@@ -130,6 +130,12 @@ func buildWalkGrid(w *World) (*WalkGrid, error) {
 	return buildWalkGridWithTerrainCost(w, TerrainCost)
 }
 
+// NewWalkGrid builds the walk grid of a map that is not a running world: the
+// village generator (villagegen) checks its layouts by the rules villagers walk by.
+func NewWalkGrid(terrain *Terrain, assets map[AssetID]*Asset, objects map[VillageObjectID]*VillageObject) (*WalkGrid, error) {
+	return buildWalkGrid(&World{Terrain: terrain, Assets: assets, VillageObjects: objects})
+}
+
 // buildWaterfowlWalkGrid is buildWalkGrid with water opened for waterfowl
 // (LLM-579). Obstacle stamping, overhang surcharge and door carve-outs are
 // identical, so the two grids can never disagree about buildings. A bridge is

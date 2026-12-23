@@ -1,0 +1,371 @@
+package villagegen
+
+import (
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+)
+
+const (
+	squareRadius = 4.3 // of the cobbles
+	squareGround = 5   // tiles kept clear each way from the middle
+
+	// draws is how many places are tried for one building; the best is taken.
+	draws = 6000
+
+	// margin is the ground kept between two buildings.
+	margin = 4
+
+	noTile = math.MaxFloat64
+)
+
+// want scores a tile for a building: lower is better, noTile is never.
+type want func(sim.TilePos) float64
+
+// between wants a tile lo to hi tiles from c.
+func between(c sim.TilePos, lo, hi float64) want {
+	return func(t sim.TilePos) float64 {
+		d := dist(c, t)
+		return 4 * (max(0, lo-d) + max(0, d-hi))
+	}
+}
+
+func (b *builder) placeAll() error {
+	if err := b.placeSquare(); err != nil {
+		return err
+	}
+	// Round the square, in no fixed order but for the meeting house, which is
+	// always among the first.
+	core := slices.Clone(b.plan.core)
+	b.rng.Shuffle(len(core), func(i, j int) { core[i], core[j] = core[j], core[i] })
+	slices.SortStableFunc(core, func(x, y sim.VillageObjectID) int { return b.rank(x) - b.rank(y) })
+	for i, id := range core {
+		out := 9 + 2.2*float64(i)
+		if err := b.place(id, between(b.square, out-2, out+4)); err != nil {
+			return err
+		}
+	}
+	for _, id := range b.plan.water {
+		if err := b.place(id, func(t sim.TilePos) float64 {
+			wet := b.shore[cell(t)]
+			if wet > 12 {
+				return noTile
+			}
+			d := dist(b.square, t)
+			return float64(3*max(0, wet-6)) + max(0, 32-d) + max(0, d-65)
+		}); err != nil {
+			return err
+		}
+	}
+	for _, f := range b.plan.fields {
+		if err := b.placeField(f); err != nil {
+			return err
+		}
+	}
+	for _, id := range b.plan.farms {
+		near := b.square
+		if f := b.fieldOf(b.m.Objects[id].OwnerActorID); f != nil {
+			r := f.rect()
+			near = r.center()
+			if err := b.place(id, func(t sim.TilePos) float64 { return 4 * max(0, gapTo(r, t)-6) }); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := b.place(id, between(near, 25, 45)); err != nil {
+			return err
+		}
+	}
+	return b.placeHouses()
+}
+
+func (b *builder) rank(id sim.VillageObjectID) int {
+	if slices.Contains(b.m.Objects[id].Tags, sim.TagMeetingHouse) {
+		return 0
+	}
+	return 1
+}
+
+// placeSquare finds dry, wide ground near the middle of the map.
+func (b *builder) placeSquare() error {
+	land := 0
+	for _, v := range b.land {
+		if !isWater(v) {
+			land++
+		}
+	}
+	for try := 0; try < draws; try++ {
+		t := sim.TilePos{X: mapW*3/10 + b.rng.IntN(mapW*4/10), Y: mapH*3/10 + b.rng.IntN(mapH*4/10)}
+		if b.shore[cell(t)] < 14 {
+			continue
+		}
+		reach := b.reachFrom(t)
+		n := 0
+		for _, ok := range reach {
+			if ok {
+				n++
+			}
+		}
+		if n*2 < land {
+			continue
+		}
+		b.square, b.inReach = t, reach
+		ground := rect{t.X, t.Y, t.X, t.Y}.grow(squareGround)
+		ground.each(func(t sim.TilePos) { b.used[cell(t)] = true })
+		return nil
+	}
+	return fmt.Errorf("%w: no ground for the square", errLayout)
+}
+
+// open reports that r and a margin round it are free, dry, on the map and can
+// be come to by road.
+func (b *builder) open(r rect, m int) bool {
+	g := r.grow(m)
+	if g.x0 < 2 || g.y0 < 2 || g.x1 > mapW-3 || g.y1 > mapH-3 {
+		return false
+	}
+	for y := g.y0; y <= g.y1; y++ {
+		for x := g.x0; x <= g.x1; x++ {
+			i := y*mapW + x
+			if b.used[i] || !b.inReach[i] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// place puts a building on the best tile of many drawn at random.
+func (b *builder) place(id sim.VillageObjectID, w want) error {
+	a := b.asset(id)
+	best, at := noTile, sim.TilePos{}
+	for i := 0; i < draws; i++ {
+		t := sim.TilePos{X: b.rng.IntN(mapW), Y: b.rng.IntN(mapH)}
+		s := w(t)
+		if s == noTile {
+			continue
+		}
+		s += 6 * b.rng.Float64()
+		if s < best && b.open(footprint(a, t), margin-1) {
+			best, at = s, t
+		}
+	}
+	if best == noTile {
+		return fmt.Errorf("%w: no ground for %s (%s)", errLayout, a.Name, id)
+	}
+	b.at[id] = at
+	r := footprint(a, at)
+	r.each(func(t sim.TilePos) { b.solid[cell(t)] = true })
+	r.grow(1).each(func(t sim.TilePos) { b.used[cell(t)] = true })
+	return nil
+}
+
+// placeField puts a field at the edge of the village and lays its soil.
+func (b *builder) placeField(f *field) error {
+	w, h := f.from.x1-f.from.x0, f.from.y1-f.from.y0
+	best := noTile
+	for i := 0; i < draws; i++ {
+		r := rect{x0: b.rng.IntN(mapW), y0: b.rng.IntN(mapH)}
+		r.x1, r.y1 = r.x0+w, r.y0+h
+		d := dist(b.square, r.center())
+		s := 3*max(0, 42-d) + 2*max(0, d-62) + 20*b.rng.Float64()
+		if s < best && b.open(r, 3) {
+			best, f.to = s, sim.TilePos{X: r.x0, Y: r.y0}
+		}
+	}
+	if best == noTile {
+		return fmt.Errorf("%w: no ground for a field %d by %d", errLayout, w+1, h+1)
+	}
+	r := f.rect()
+	r.each(func(t sim.TilePos) {
+		b.solid[cell(t)] = true
+		edge := min(t.X-r.x0, r.x1-t.X, t.Y-r.y0, r.y1-t.Y)
+		if f.soil && (edge > 0 || b.rng.IntN(10) < 6) {
+			b.land[cell(t)] = sim.TerrainDirt
+		}
+	})
+	r.grow(2).each(func(t sim.TilePos) { b.used[cell(t)] = true })
+	return nil
+}
+
+// fieldOf is the field a farm's owner has the most of; a farmer with no crops
+// keeps the beasts.
+func (b *builder) fieldOf(owner sim.ActorID) *field {
+	var most *field
+	n := 0
+	for _, f := range b.plan.fields {
+		c := 0
+		for _, id := range f.objects {
+			if owner != "" && b.m.Objects[id].OwnerActorID == owner {
+				c++
+			}
+		}
+		if c > n {
+			most, n = f, c
+		}
+	}
+	if most != nil {
+		return most
+	}
+	for _, f := range b.plan.fields {
+		if f.pen {
+			return f
+		}
+	}
+	return nil
+}
+
+// gapTo is how far t is outside r.
+func gapTo(r rect, t sim.TilePos) float64 {
+	return math.Hypot(float64(max(0, r.x0-t.X, t.X-r.x1)), float64(max(0, r.y0-t.Y, t.Y-r.y1)))
+}
+
+// placeHouses puts the houses of the outlying workers by their work, and the
+// rest in three loose clusters round the square.
+func (b *builder) placeHouses() error {
+	turn := b.rng.Float64() * 2 * math.Pi
+	var hubs [3]sim.TilePos
+	for i := range hubs {
+		a, r := turn+float64(i)*2*math.Pi/3, 28+10*b.rng.Float64()
+		hubs[i] = sim.TilePos{X: b.square.X + int(r*math.Cos(a)), Y: b.square.Y + int(r*math.Sin(a))}
+	}
+	houses := slices.Clone(b.plan.houses)
+	b.rng.Shuffle(len(houses), func(i, j int) { houses[i], houses[j] = houses[j], houses[i] })
+	n := 0
+	for _, id := range houses {
+		w := between(hubs[n%len(hubs)], 0, 15)
+		if work, ok := b.plan.nearWork[id]; ok {
+			w = between(b.at[work], 7, 15)
+		} else {
+			n++
+		}
+		if err := b.place(id, w); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// placeLoose puts everything that is not a building: what belongs to a building
+// or a field goes with it, and wild things keep their ground unless something
+// new stands there.
+func (b *builder) placeLoose() error {
+	front := make([]bool, mapW*mapH) // a tree here would hide a building
+	for _, id := range slices.Sorted(maps.Keys(b.at)) {
+		r := footprint(b.asset(id), b.at[id])
+		rect{r.x0 - 1, r.y1 + 1, r.x1 + 1, r.y1 + 5}.each(func(t sim.TilePos) { front[cell(t)] = true })
+		// Standing room round the walls, where the visitors wait.
+		r.grow(2).each(func(t sim.TilePos) { b.solid[cell(t)] = true })
+	}
+	if b.plan.well != "" {
+		b.settle(b.plan.well, sim.TilePos{X: b.square.X, Y: b.square.Y + 1})
+	}
+	for _, id := range b.ids {
+		if _, done := b.at[id]; done || b.m.Objects[id].AttachedTo != "" || b.asset(id).IsPassage {
+			continue
+		}
+		a, home := b.asset(id), b.flip(b.old[id])
+		if f := b.plan.inField[id]; f != nil {
+			b.at[id] = f.move(b.old[id])
+			continue
+		}
+		moved := false
+		if s, ok := b.plan.member[id]; ok {
+			d := b.old[id]
+			home = sim.TilePos{X: b.at[s].X + d.X - b.old[s].X, Y: b.at[s].Y + d.Y - b.old[s].Y}
+			moved = true
+		}
+		// What floats stays on its water.
+		if a.Category == catWater && isWater(b.land[cell(home)]) {
+			b.at[id] = home
+			continue
+		}
+		free := func(t sim.TilePos) bool {
+			if a.Category == catTree && inMap(t) && front[cell(t)] {
+				return false
+			}
+			ok := true
+			r := footprint(a, t)
+			for y := r.y0; y <= r.y1 && ok; y++ {
+				for x := r.x0; x <= r.x1 && ok; x++ {
+					n := sim.TilePos{X: x, Y: y}
+					ok = inMap(n) && !b.solid[cell(n)] && !b.road[cell(n)] && !isWater(b.land[cell(n)]) &&
+						!(moved && b.taken[cell(n)])
+				}
+			}
+			return ok
+		}
+		to, ok := home, free(home)
+		for r := 1; r < 40 && !ok; r++ {
+			moved = true
+			for try := 0; try < 8*r && !ok; try++ {
+				to = sim.TilePos{X: home.X + b.rng.IntN(2*r+1) - r, Y: home.Y + b.rng.IntN(2*r+1) - r}
+				ok = free(to)
+			}
+		}
+		if !ok {
+			return fmt.Errorf("%w: no ground for %s (%s)", errLayout, a.Name, id)
+		}
+		b.settle(id, to)
+	}
+	return nil
+}
+
+func (b *builder) settle(id sim.VillageObjectID, t sim.TilePos) {
+	b.at[id] = t
+	footprint(b.asset(id), t).grow(1).each(func(n sim.TilePos) { b.taken[cell(n)] = true })
+}
+
+func sortedActors(actors map[sim.ActorID]*sim.Actor) []sim.ActorID {
+	return slices.Sorted(maps.Keys(actors))
+}
+
+// placeActors puts whoever is indoors at the same building's door, the beasts in
+// their pen, and everyone else where they stood, or as near as the ground lets.
+func (b *builder) placeActors() map[sim.ActorID]sim.TilePos {
+	out := make(map[sim.ActorID]sim.TilePos, len(b.m.Actors))
+	for _, id := range sortedActors(b.m.Actors) {
+		a := b.m.Actors[id]
+		if s := sim.VillageObjectID(a.InsideStructureID); s != "" {
+			if at, ok := b.at[s]; ok {
+				out[id] = standAt(b.m.Objects[s], b.asset(s), at)
+				continue
+			}
+		}
+		var pen *field
+		for _, f := range b.plan.fields {
+			if f.pen && f.from.has(a.Pos) {
+				pen = f
+			}
+		}
+		if pen != nil {
+			out[id] = pen.move(a.Pos)
+			continue
+		}
+		home := b.flip(a.Pos)
+		to := home
+		for r := 1; r < mapW && !b.canStand(to); r++ {
+			to = sim.TilePos{X: home.X + b.rng.IntN(2*r+1) - r, Y: home.Y + b.rng.IntN(2*r+1) - r}
+		}
+		out[id] = to
+	}
+	return out
+}
+
+// canStand is ground or water with nothing built on it. The ducks are out on
+// the ponds, and the water did not move.
+func (b *builder) canStand(t sim.TilePos) bool {
+	return inMap(t) && !b.solid[cell(t)] && !b.taken[cell(t)]
+}
+
+// standAt is a building's door tile, or its visitors' spot when it has no door.
+func standAt(o *sim.VillageObject, a *sim.Asset, at sim.TilePos) sim.TilePos {
+	if a.DoorOffsetX != nil && a.DoorOffsetY != nil {
+		return at.Add(sim.TileOffset{DX: *a.DoorOffsetX, DY: *a.DoorOffsetY})
+	}
+	dx, dy := sim.EffectiveLoiterOffset(o, a)
+	return at.Add(sim.TileOffset{DX: dx, DY: dy})
+}
