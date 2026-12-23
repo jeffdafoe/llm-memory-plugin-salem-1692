@@ -203,6 +203,12 @@ func (r *ActionLogRepo) writeOne(row sim.DurableActionLogRow) {
 	}
 }
 
+// saysWhereSQL is true for a row that tells where its author stood: in the conversation of
+// its huddle_id, or in none. The engine rows in the list have no huddle on purpose and tell
+// nothing (LoadDayEvents, "NULL-huddle invariant").
+const saysWhereSQL = `NOT (source = 'engine' AND huddle_id IS NULL
+                AND action_type IN ('order_lapsed', 'booking_lapsed', 'farm_tools_worn', 'refunded', 'settled', 'labor_unpaid', 'labor_lapsed'))`
+
 // loadDayEventsSQL pulls one actor's day of agent_action_log rows for the daily
 // sim-conversation push — the actor's own committed actions PLUS the speech it
 // overheard from huddle-mates while co-present. See LoadDayEvents for the CTE
@@ -214,8 +220,7 @@ WITH actor_seed AS (
      WHERE actor_id = $1
        AND occurred_at < $2
        AND result = 'ok'
-       AND NOT (source = 'engine' AND huddle_id IS NULL
-                AND action_type IN ('order_lapsed', 'booking_lapsed', 'farm_tools_worn', 'refunded', 'settled', 'labor_unpaid', 'labor_lapsed'))
+       AND ` + saysWhereSQL + `
      ORDER BY occurred_at DESC, id DESC
      LIMIT 1
 ),
@@ -229,8 +234,7 @@ actor_raw AS (
        AND occurred_at >= $2
        AND occurred_at < $3
        AND result = 'ok'
-       AND NOT (source = 'engine' AND huddle_id IS NULL
-                AND action_type IN ('order_lapsed', 'booking_lapsed', 'farm_tools_worn', 'refunded', 'settled', 'labor_unpaid', 'labor_lapsed'))
+       AND ` + saysWhereSQL + `
 ),
 actor_rows AS (
     SELECT huddle_id,
@@ -643,7 +647,7 @@ func fillSettlementPayload(raw []byte, row *sim.SettlementRow, actorID string) {
 // occurred_at). UNION drops a row two branches both return.
 //
 // $1/$2 actor ids, $3/$4 their display names, $5/$6 the window, $7 the row cap.
-const loadDealingsBetweenSQL = `
+var loadDealingsBetweenSQL = `
 WITH shared AS (
     SELECT huddle_id FROM agent_action_log
      WHERE actor_id = $1::uuid AND huddle_id IS NOT NULL
@@ -663,39 +667,44 @@ rows AS (
       FROM agent_action_log al
      WHERE al.actor_id = $1::uuid
        AND al.occurred_at >= $5 AND al.occurred_at < $6 AND al.result = 'ok'
-       AND (COALESCE(al.payload->>'recipient_actor_id' = $2::text, al.payload->>'recipient' = $4)
-            OR COALESCE(al.payload->>'employer_actor_id' = $2::text, al.payload->>'employer' = $4)
-            OR COALESCE(al.payload->>'payer_actor_id' = $2::text, al.payload->>'payer' = $4)
-            OR $4 IN (al.payload->>'worker', al.payload->>'buyer', al.payload->>'seller')
-            OR (al.action_type IN ('order_lapsed', 'booking_lapsed')
-                AND COALESCE(al.payload->>'counterparty_actor_id' = $2::text,
-                             al.payload->>'counterparty_visitor' IS NULL AND al.payload->>'counterparty' = $4))
-            OR (al.action_type IN ('labor_unpaid', 'labor_lapsed') AND al.payload->>'counterparty_actor_id' = $2::text))
+       AND ` + rowNamesVillagerSQL("$2", "$4") + `
     UNION
     SELECT al.id, al.occurred_at, al.action_type, al.payload, al.speaker_name, COALESCE(al.source, '') AS source
       FROM agent_action_log al
      WHERE al.actor_id = $2::uuid
        AND al.occurred_at >= $5 AND al.occurred_at < $6 AND al.result = 'ok'
-       AND (COALESCE(al.payload->>'recipient_actor_id' = $1::text, al.payload->>'recipient' = $3)
-            OR COALESCE(al.payload->>'employer_actor_id' = $1::text, al.payload->>'employer' = $3)
-            OR COALESCE(al.payload->>'payer_actor_id' = $1::text, al.payload->>'payer' = $3)
-            OR $3 IN (al.payload->>'worker', al.payload->>'buyer', al.payload->>'seller')
-            OR (al.action_type IN ('order_lapsed', 'booking_lapsed')
-                AND COALESCE(al.payload->>'counterparty_actor_id' = $1::text,
-                             al.payload->>'counterparty_visitor' IS NULL AND al.payload->>'counterparty' = $3))
-            OR (al.action_type IN ('labor_unpaid', 'labor_lapsed') AND al.payload->>'counterparty_actor_id' = $1::text))
+       AND ` + rowNamesVillagerSQL("$1", "$3") + `
 )
 SELECT occurred_at, action_type, payload, speaker_name, source
   FROM rows
  ORDER BY occurred_at ASC, id ASC
  LIMIT $7`
 
+// rowNamesVillagerSQL is the test of loadDealingsBetweenSQL that a row (al) names a villager
+// as its other party. id and name are the query's parameters for the villager ("$2").
+func rowNamesVillagerSQL(id, name string) string {
+	return `(COALESCE(al.payload->>'recipient_actor_id' = ` + id + `::text, al.payload->>'recipient' = ` + name + `)
+            OR COALESCE(al.payload->>'employer_actor_id' = ` + id + `::text, al.payload->>'employer' = ` + name + `)
+            OR COALESCE(al.payload->>'payer_actor_id' = ` + id + `::text, al.payload->>'payer' = ` + name + `)
+            OR ` + name + ` IN (al.payload->>'worker', al.payload->>'buyer', al.payload->>'seller')
+            OR (al.action_type IN ('order_lapsed', 'booking_lapsed')
+                AND COALESCE(al.payload->>'counterparty_actor_id' = ` + id + `::text,
+                             al.payload->>'counterparty_visitor' IS NULL AND al.payload->>'counterparty' = ` + name + `))
+            OR (al.action_type IN ('labor_unpaid', 'labor_lapsed') AND al.payload->>'counterparty_actor_id' = ` + id + `::text))`
+}
+
 // LoadDealingsBetween returns what passed between two villagers in [start, end),
 // oldest first, at most limit rows. See loadDealingsBetweenSQL.
 func (r *ActionLogRepo) LoadDealingsBetween(ctx context.Context, a, b sim.ActorID, aName, bName string, start, end time.Time, limit int) ([]sim.SimDayEvent, error) {
-	rows, err := r.pool.Query(ctx, loadDealingsBetweenSQL, string(a), string(b), aName, bName, start, end, limit)
+	return r.queryDealings(ctx, fmt.Sprintf("between %q and %q", a, b), loadDealingsBetweenSQL, string(a), string(b), aName, bName, start, end, limit)
+}
+
+// queryDealings runs a query that returns the five columns of a record row. what names the
+// read in an error.
+func (r *ActionLogRepo) queryDealings(ctx context.Context, what, query string, args ...any) ([]sim.SimDayEvent, error) {
+	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("query dealings between %q and %q: %w", a, b, err)
+		return nil, fmt.Errorf("query dealings %s: %w", what, err)
 	}
 	defer rows.Close()
 	events := []sim.SimDayEvent{}
@@ -722,6 +731,182 @@ func (r *ActionLogRepo) LoadDealingsBetween(ctx context.Context, a, b sim.ActorI
 		return nil, fmt.Errorf("iterate dealings rows: %w", err)
 	}
 	return events, nil
+}
+
+// A traveler in the record (LLM-1505). His rows have actor_id NULL and his name in
+// speaker_name (LLM-573, World.AppendActionLogDurable). The Magistrate's rows are without
+// an id too, so a NULL alone does not make a row a traveler's: the name must have the form
+// "<name> the <trade>", which every traveler's has and "Magistrate" has not.
+//
+// The table is never trimmed, and has no index on speaker_name. A btree index holds NULLs,
+// so "actor_id IS NULL" with a range of occurred_at goes through idx_agent_action_log_npc
+// (actor_id, occurred_at) as an id does, and few rows are without an id. The speech goes
+// through idx_agent_action_log_huddle. The rows of the others go through the first index
+// again, once for each id in actor; the foreign key makes sure that no id is missing there.
+
+// loadTravelerNamesSQL lists the travelers of the window: those with rows of their own, and
+// those that a row of somebody else names. For the first the day before it is in too: a
+// traveler can sit through midnight in a conversation, and then he is there on a day on
+// which he does nothing.
+//
+// LATERAL unnest makes one row of each name in a log row, so that each can be tested.
+//
+// $1/$2 the window.
+const loadTravelerNamesSQL = `
+SELECT speaker_name AS name
+  FROM agent_action_log
+ WHERE actor_id IS NULL AND speaker_name LIKE '% the %'
+   AND occurred_at >= $1::timestamptz - interval '1 day' AND occurred_at < $2 AND result = 'ok'
+UNION
+SELECT named.name
+  FROM agent_action_log al
+ CROSS JOIN LATERAL unnest(` + otherPartyNamesSQL + `) AS named(name)
+ WHERE al.actor_id = ANY(ARRAY(SELECT id FROM actor))
+   AND al.occurred_at >= $1 AND al.occurred_at < $2 AND al.result = 'ok'
+   AND named.name LIKE '% the %'
+UNION
+SELECT named.name
+  FROM agent_action_log al
+ CROSS JOIN LATERAL unnest(` + otherPartyNamesSQL + `) AS named(name)
+ WHERE al.actor_id IS NULL
+   AND al.occurred_at >= $1 AND al.occurred_at < $2 AND al.result = 'ok'
+   AND named.name LIKE '% the %'
+ ORDER BY name`
+
+// LoadTravelerNames returns those names, as the record has them.
+func (r *ActionLogRepo) LoadTravelerNames(ctx context.Context, start, end time.Time) ([]string, error) {
+	rows, err := r.pool.Query(ctx, loadTravelerNamesSQL, start, end)
+	if err != nil {
+		return nil, fmt.Errorf("query traveler names: %w", err)
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("scan traveler name: %w", err)
+		}
+		names = append(names, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate traveler names: %w", err)
+	}
+	return names, nil
+}
+
+// otherPartyNamesSQL is the names of the other party in a row (al). A key that the row does
+// not have is a NULL in the array.
+const otherPartyNamesSQL = `ARRAY[al.payload->>'recipient', al.payload->>'employer', al.payload->>'payer',
+                 al.payload->>'worker', al.payload->>'buyer', al.payload->>'seller',
+                 CASE WHEN al.action_type IN ('order_lapsed', 'booking_lapsed', 'labor_unpaid', 'labor_lapsed')
+                      THEN al.payload->>'counterparty' END]`
+
+// rowNamesTravelerSQL is the test that a row (al) names the traveler as its other party. $1
+// is his names. A name is enough: no villager is named that way, and a player cannot take a
+// traveler's name (playerNameTaken). `settled` stays out too, as in loadDealingsBetweenSQL.
+//
+// && is true when the two arrays have a value in common; a NULL is like nothing.
+const rowNamesTravelerSQL = `$1::text[] && ` + otherPartyNamesSQL
+
+// loadTravelerEventsSQL is a traveler's record: his own rows, the speech of the
+// conversations he was in, and the rows of the others that name him. The others' rows are
+// here and not in a villager's day, because half of a sale to a traveler is only there: he
+// is gone, and nobody can ask for the record of each one he may have met.
+//
+// presence is the intervals of LoadDayEvents: a row of his puts him in its conversation
+// until his next row. The last one goes on to the end of the window, because the record has
+// no row for his leaving.
+//
+// $1 his names, $2/$3 the window.
+const loadTravelerEventsSQL = `
+WITH own AS (
+    SELECT id, occurred_at, action_type, payload, speaker_name, source, huddle_id
+      FROM agent_action_log
+     WHERE actor_id IS NULL AND speaker_name = ANY($1::text[])
+       AND occurred_at >= $2::timestamptz - interval '1 day' AND occurred_at < $3 AND result = 'ok'
+),
+presence AS (
+    SELECT huddle_id, GREATEST(occurred_at, $2::timestamptz) AS start_at,
+           COALESCE(LEAD(occurred_at) OVER (ORDER BY occurred_at, id), $3::timestamptz) AS end_at
+      FROM own
+     WHERE ` + saysWhereSQL + `
+),
+rows AS (
+    SELECT id, occurred_at, action_type, payload, speaker_name, COALESCE(source, '') AS source
+      FROM own
+     WHERE occurred_at >= $2
+    UNION
+    SELECT al.id, al.occurred_at, al.action_type, al.payload, al.speaker_name, COALESCE(al.source, '') AS source
+      FROM presence p
+      JOIN agent_action_log al ON al.huddle_id = p.huddle_id
+       AND al.occurred_at >= p.start_at AND al.occurred_at < p.end_at
+     WHERE al.action_type = 'spoke' AND al.result = 'ok'
+    UNION
+    SELECT al.id, al.occurred_at, al.action_type, al.payload, al.speaker_name, COALESCE(al.source, '') AS source
+      FROM agent_action_log al
+     WHERE al.actor_id = ANY(ARRAY(SELECT id FROM actor))
+       AND al.occurred_at >= $2 AND al.occurred_at < $3 AND al.result = 'ok'
+       AND ` + rowNamesTravelerSQL + `
+    UNION
+    SELECT al.id, al.occurred_at, al.action_type, al.payload, al.speaker_name, COALESCE(al.source, '') AS source
+      FROM agent_action_log al
+     WHERE al.actor_id IS NULL
+       AND al.occurred_at >= $2 AND al.occurred_at < $3 AND al.result = 'ok'
+       AND ` + rowNamesTravelerSQL + `
+)
+SELECT occurred_at, action_type, payload, speaker_name, source
+  FROM rows
+ ORDER BY occurred_at ASC, id ASC`
+
+// LoadTravelerEvents returns the record of the traveler with these names in [start, end),
+// oldest first. See loadTravelerEventsSQL.
+func (r *ActionLogRepo) LoadTravelerEvents(ctx context.Context, names []string, start, end time.Time) ([]sim.SimDayEvent, error) {
+	return r.queryDealings(ctx, fmt.Sprintf("of traveler %q", names), loadTravelerEventsSQL, names, start, end)
+}
+
+// loadTravelerDealingsSQL is loadDealingsBetweenSQL for a traveler and a villager. Whether
+// both were in a conversation is asked from the day before the window on, because one that
+// goes on past midnight can have the word of one of them only from before it.
+//
+// $1 the traveler's names, $2 the villager's id, $3 the villager's name, $4/$5 the window,
+// $6 the row cap.
+var loadTravelerDealingsSQL = `
+WITH shared AS (
+    SELECT huddle_id FROM agent_action_log
+     WHERE actor_id IS NULL AND speaker_name = ANY($1::text[]) AND huddle_id IS NOT NULL
+       AND occurred_at >= $4::timestamptz - interval '1 day' AND occurred_at < $5 AND result = 'ok'
+    INTERSECT
+    SELECT huddle_id FROM agent_action_log
+     WHERE actor_id = $2::uuid AND huddle_id IS NOT NULL
+       AND occurred_at >= $4::timestamptz - interval '1 day' AND occurred_at < $5 AND result = 'ok'
+),
+rows AS (
+    SELECT al.id, al.occurred_at, al.action_type, al.payload, al.speaker_name, COALESCE(al.source, '') AS source
+      FROM agent_action_log al
+      JOIN shared s ON s.huddle_id = al.huddle_id
+     WHERE al.occurred_at >= $4 AND al.occurred_at < $5 AND al.result = 'ok'
+    UNION
+    SELECT al.id, al.occurred_at, al.action_type, al.payload, al.speaker_name, COALESCE(al.source, '') AS source
+      FROM agent_action_log al
+     WHERE al.actor_id IS NULL AND al.speaker_name = ANY($1::text[])
+       AND al.occurred_at >= $4 AND al.occurred_at < $5 AND al.result = 'ok'
+       AND ` + rowNamesVillagerSQL("$2", "$3") + `
+    UNION
+    SELECT al.id, al.occurred_at, al.action_type, al.payload, al.speaker_name, COALESCE(al.source, '') AS source
+      FROM agent_action_log al
+     WHERE al.actor_id = $2::uuid
+       AND al.occurred_at >= $4 AND al.occurred_at < $5 AND al.result = 'ok'
+       AND ` + rowNamesTravelerSQL + `
+)
+SELECT occurred_at, action_type, payload, speaker_name, source
+  FROM rows
+ ORDER BY occurred_at ASC, id ASC
+ LIMIT $6`
+
+// LoadTravelerDealings returns what passed between a traveler and a villager in [start,
+// end), oldest first, at most limit rows. See loadTravelerDealingsSQL.
+func (r *ActionLogRepo) LoadTravelerDealings(ctx context.Context, names []string, villager sim.ActorID, villagerName string, start, end time.Time, limit int) ([]sim.SimDayEvent, error) {
+	return r.queryDealings(ctx, fmt.Sprintf("between traveler %q and %q", names, villager), loadTravelerDealingsSQL, names, string(villager), villagerName, start, end, limit)
 }
 
 // loadDealingsSQL pulls the rows of some villagers that can be a dealing between two people
