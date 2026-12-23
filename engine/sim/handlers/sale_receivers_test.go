@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
@@ -46,5 +47,48 @@ func TestSettledPayContent_ForSomeoneElse(t *testing.T) {
 		if !strings.Contains(got, tc.want) || strings.Contains(got, "The goods are in your pack") {
 			t.Errorf("%s: %q, want it to say %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+// The whole path of a treat: Alice's call names Carol and leaves consume_now out, as
+// the models do. Carol drinks, Alice pays, and Alice is told who has it.
+func TestPayWithItem_TreatEndToEnd(t *testing.T) {
+	w := buildPayResponseWorld(t)
+	w.Actors["bob"].Inventory["ale"] = 3
+	alice := w.Actors["alice"]
+	alice.Needs = map[sim.NeedKey]int{"thirst": 19}
+	carol := &sim.Actor{ID: "carol", DisplayName: "Carol", Kind: sim.KindPC, State: sim.StateIdle,
+		InsideStructureID: "tavern", Needs: map[sim.NeedKey]int{"thirst": 19},
+		Inventory: map[sim.ItemKind]int{}, RecentActions: sim.NewRingBuffer[sim.Action](4)}
+	w.Actors["carol"] = carol
+	// The three talk together: a conversation, and the scene it is in.
+	for _, id := range []sim.ActorID{"alice", "carol"} {
+		if _, err := sim.EnsureColocatedHuddle(id, time.Now().UTC()).Fn(w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if carol.CurrentHuddleID == "" || carol.CurrentHuddleID != alice.CurrentHuddleID {
+		t.Fatalf("Carol is in %q and Alice in %q, want one conversation", carol.CurrentHuddleID, alice.CurrentHuddleID)
+	}
+	var scene sim.SceneID
+	for id, sc := range w.Scenes {
+		if _, in := sc.Huddles[alice.CurrentHuddleID]; in {
+			scene = id
+		}
+	}
+	w.Quotes[12] = &sim.SceneQuote{ID: 12, SceneID: scene, SellerID: "bob", TargetBuyer: "alice", ConsumeNow: true,
+		Lines: []sim.QuoteLine{{ItemKind: "ale", Qty: 1}}, Amount: 1,
+		State: sim.SceneQuoteStateActive, ExpiresAt: time.Now().Add(10 * time.Minute)}
+	coins := alice.Coins
+
+	_, text := placeFromJSON(t, w, `{"quote_id":12,"item":"ale","qty":1,"amount":1,"consumers":["Carol"],"say":"A coin it is. Hand it to Carol."}`)
+	if carol.Needs["thirst"] >= 19 || alice.Needs["thirst"] != 19 {
+		t.Errorf("thirst: Carol %d, Alice %d; want only Carol's to fall from 19", carol.Needs["thirst"], alice.Needs["thirst"])
+	}
+	if alice.Coins != coins-1 || alice.Inventory["ale"] != 0 || carol.Inventory["ale"] != 0 {
+		t.Errorf("Alice has %d coins and %d ale, Carol %d ale; want %d, 0 and 0", alice.Coins, alice.Inventory["ale"], carol.Inventory["ale"], coins-1)
+	}
+	if !strings.Contains(text, "Carol has it now, not you.") {
+		t.Errorf("Alice is told %q, want who has it", text)
 	}
 }

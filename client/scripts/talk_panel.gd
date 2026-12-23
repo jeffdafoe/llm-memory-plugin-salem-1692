@@ -2025,6 +2025,9 @@ static func treat_line(data: Dictionary, pc_id: String) -> String:
             or not (receivers is Array and receivers.has(pc_id)):
         return ""
     var line := "%s bought you %s from %s" % [str(data.get("buyer_name", "")), goods_phrase(data), str(data.get("seller_name", ""))]
+    # Paid for and still to be made: nobody has it yet.
+    if bool(data.get("still_to_come", false)):
+        return line + ". It is still to come."
     return line + (", and you had it right away." if bool(data.get("consume_now", false)) else ". It is in your pack.")
 
 

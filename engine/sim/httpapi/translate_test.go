@@ -1456,13 +1456,16 @@ func TestTranslateEvent_PayResolved_Receivers(t *testing.T) {
 	} {
 		frame, ok := TranslateEvent(&sim.PayWithItemResolved{
 			BuyerID: "whitcombe", SellerID: "john", ItemKind: "water", QtyPerConsumer: 1,
-			ConsumerIDs: tc.consumers, TerminalState: sim.PayTerminalStateAccepted,
+			ConsumerIDs: tc.consumers, TerminalState: sim.PayTerminalStateAccepted, StillToCome: tc.want != "",
 		})
 		if !ok {
 			t.Fatalf("%s: not translated", name)
 		}
 		if got := strings.Join(frame.Data.(payResolvedWireDTO).ConsumerIDs, " "); got != tc.want {
 			t.Errorf("%s: consumer_ids = %q, want %q", name, got, tc.want)
+		}
+		if got := frame.Data.(payResolvedWireDTO).StillToCome; got != (tc.want != "") {
+			t.Errorf("%s: still_to_come = %v, not the event's", name, got)
 		}
 	}
 }

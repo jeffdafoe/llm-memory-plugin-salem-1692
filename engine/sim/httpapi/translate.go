@@ -478,6 +478,7 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			Payment:        e.Payment,
 			ConsumeNow:     e.ConsumeNow,
 			ConsumerIDs:    saleConsumerWireIDs(e.BuyerID, e.ConsumerIDs),
+			StillToCome:    e.StillToCome,
 			TerminalState:  string(e.TerminalState),
 			BuyerTookQuote: e.BuyerTookQuote,
 			Message:        e.Message,
@@ -1501,13 +1502,15 @@ type payResolvedWireDTO struct {
 	ConsumeNow bool             `json:"consume_now"`
 	// ConsumerIDs are the people who get the goods, each the full qty or lines.
 	// Left out when that is the buyer alone (LLM-1520).
-	ConsumerIDs    []string `json:"consumer_ids,omitempty"`
-	TerminalState  string   `json:"terminal_state"`
-	BuyerTookQuote bool     `json:"buyer_took_quote,omitempty"`
-	Message        string   `json:"message,omitempty"`
-	HuddleID       string   `json:"huddle_id,omitempty"`
-	SceneID        string   `json:"scene_id,omitempty"`
-	At             string   `json:"at"`
+	ConsumerIDs []string `json:"consumer_ids,omitempty"`
+	// StillToCome: paid for, and nothing handed over yet (LLM-1520).
+	StillToCome    bool   `json:"still_to_come,omitempty"`
+	TerminalState  string `json:"terminal_state"`
+	BuyerTookQuote bool   `json:"buyer_took_quote,omitempty"`
+	Message        string `json:"message,omitempty"`
+	HuddleID       string `json:"huddle_id,omitempty"`
+	SceneID        string `json:"scene_id,omitempty"`
+	At             string `json:"at"`
 }
 
 // saleConsumerWireIDs is who gets the goods of a sale, nil for the buyer alone.

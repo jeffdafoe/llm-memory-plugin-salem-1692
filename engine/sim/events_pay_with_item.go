@@ -278,6 +278,11 @@ type PayWithItemResolved struct {
 	// expire, fail). ZBBS-WORK-420.
 	BuyerTookQuote bool
 
+	// StillToCome is true on an accepted sale that left an open order: goods the
+	// seller has yet to make, work done later, or a room for another night. Nobody
+	// has anything yet, so the client must not show or say so (LLM-1520).
+	StillToCome bool
+
 	// IsGift mirrors the resolving entry's IsGift (LLM-138) so a subscriber can
 	// tell a sale from a one-way gift without reading the ledger back. Carried on
 	// the event rather than looked up for the reason LLM-525 documents for this

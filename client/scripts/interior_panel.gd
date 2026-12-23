@@ -5070,9 +5070,11 @@ func _draw_goods() -> void:
 ## character at the door. A good the keeper buys lies on the bar until they
 ## take it. A sale that names who gets it (consumer_ids: someone paid for
 ## another, or for a few) goes to each of them, not to the one who paid
-## (LLM-1520).
+## (LLM-1520). A good that is still to be made (still_to_come) is not drawn.
 func on_pay_resolved(data: Dictionary) -> void:
     if not visible or not (is_stall() or room.has("bar")) or str(data.get("terminal_state", "")) != "accepted":
+        return
+    if bool(data.get("still_to_come", false)):
         return
     var keeper := _tending()
     if keeper == null:

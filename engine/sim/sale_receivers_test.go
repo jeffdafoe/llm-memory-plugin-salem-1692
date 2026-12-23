@@ -106,7 +106,9 @@ func TestTreat_TheNamedOneGetsTheDrink(t *testing.T) {
 	}
 }
 
-// Several goods on one offer go to the one the payer names too.
+// Several goods on one offer go to the one the payer names too. A lot is taken whole,
+// on the seller's terms: the payer's own word on eat here or take away is not read
+// (LLM-101), so false still settles here.
 func TestTreat_AWholeLotForTheNamedOne(t *testing.T) {
 	at := time.Now().UTC()
 	w, stop := tavernTreat(t, at, []sim.QuoteLine{{ItemKind: "water", Qty: 1}, {ItemKind: "bread", Qty: 1}})
@@ -135,5 +137,82 @@ func TestTreat_OnePriceIsForOnePerson(t *testing.T) {
 	}
 	if got, want := readTreated(t, w, "whitcombe"), (treated{coins: 5, thirst: 19}); got != want {
 		t.Errorf("payer = %+v, want nothing moved", got)
+	}
+}
+
+// A refused treat moves no coins and no goods: the one named has left the
+// conversation, or the sale is of something done for its buyer only.
+func TestTreat_RefusedMovesNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		lines  []sim.QuoteLine
+		before func(world *sim.World)
+		want   string
+	}{
+		{"he has left", oneWater, func(world *sim.World) {
+			delete(world.Huddles["h1"].Members, "jefferey")
+			world.Actors["jefferey"].CurrentHuddleID = ""
+			sim.RebuildIndicesForTest(world)
+		}, "Jefferey"},
+		{"a room is for its buyer", []sim.QuoteLine{{ItemKind: "nights_stay", Qty: 1}}, func(world *sim.World) {
+			world.ItemKinds["nights_stay"] = &sim.ItemKindDef{Name: "nights_stay", DisplayLabel: "Night's stay",
+				Category: sim.ItemCategoryMaterial, Capabilities: []string{"service", "lodging"}}
+			// John keeps an inn with a room, so the refusal is for the other person.
+			world.Actors["john"].WorkStructureID = "tavern"
+			world.Structures["tavern"] = &sim.Structure{ID: "tavern", DisplayName: "Tavern",
+				Rooms: []*sim.Room{{ID: 1, StructureID: "tavern", Kind: sim.RoomKindPrivate}}}
+		}, "can't be booked for someone else"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			at := time.Now().UTC()
+			w, stop := tavernTreat(t, at, tc.lines)
+			defer stop()
+			if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) { tc.before(world); return nil, nil }}); err != nil {
+				t.Fatal(err)
+			}
+			_, err := w.Send(sim.PayWithItem("whitcombe", "", "", 0, 1, true, []string{"Jefferey"}, nil, 12, 0, "", at))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want a refusal that says %q", err, tc.want)
+			}
+			t.Logf("refused: %v", err)
+			if got, want := readTreated(t, w, "whitcombe"), (treated{coins: 5, thirst: 19}); got != want {
+				t.Errorf("payer = %+v, want %+v", got, want)
+			}
+			if got, want := readTreated(t, w, "john"), (treated{water: 20, bread: 5}); got != want {
+				t.Errorf("seller = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+// Goods bought for another that are still to be made are handed to nobody, and the
+// event says so.
+func TestTreat_StillToBeMade(t *testing.T) {
+	w, stop := buildCommissionWorld(t, produceNail(), nil, 50, nil)
+	defer stop()
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["jefferey"] = &sim.Actor{ID: "jefferey", DisplayName: "Jefferey", Kind: sim.KindPC, State: sim.StateIdle,
+			CurrentHuddleID: "h1", Inventory: map[sim.ItemKind]int{}, RecentActions: sim.NewRingBuffer[sim.Action](4)}
+		world.Huddles["h1"].Members["jefferey"] = struct{}{}
+		sim.RebuildIndicesForTest(world)
+		return nil, nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	events := capturePayWithItemEvents(t, w)
+	at := time.Now().UTC()
+	seedLedgerEntry(t, w, sim.PayLedgerEntry{
+		ID: 1, BuyerID: "alice", SellerID: "smith", ConsumerIDs: []sim.ActorID{"jefferey"},
+		ItemKind: "nail", Qty: 1, Amount: 6, State: sim.PayLedgerStatePending,
+		CreatedAt: at, ExpiresAt: at.Add(3 * time.Minute), SceneID: "sc1", HuddleID: "h1",
+	})
+	if _, err := w.Send(sim.AcceptPay("smith", 1, at)); err != nil {
+		t.Fatalf("AcceptPay: %v", err)
+	}
+	if got := readHoldings(t, w, "jefferey").inv["nail"]; got != 0 {
+		t.Errorf("he has %d nails, want none yet", got)
+	}
+	if len(events.Resolved) != 1 || !events.Resolved[0].StillToCome {
+		t.Errorf("resolved = %+v, want one that is still to come", events.Resolved)
 	}
 }

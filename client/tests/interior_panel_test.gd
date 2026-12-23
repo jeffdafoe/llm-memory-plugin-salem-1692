@@ -3495,6 +3495,10 @@ func _test_tavern_serves_the_one_it_was_bought_for() -> void:
     sale["consumer_ids"] = ["carter", "guest"]
     _panel.on_pay_resolved(sale)
     _check("for both: one each", [_panel._handoff_now.get("other"), _panel._handoffs.map(func(h): return h["other"])], ["carter", ["guest"]])
+    _tavern_with_guest(0)
+    sale["still_to_come"] = true
+    _panel.on_pay_resolved(sale)
+    _check("still to be made: nothing is served", [_panel._handoff_now, _panel._handoffs.size()], [{}, 0])
     _panel.close()
     _done()
 

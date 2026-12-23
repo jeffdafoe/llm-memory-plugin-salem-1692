@@ -1852,6 +1852,7 @@ func runPayWithItemFastPath(
 		Payment:        formatPayment(w.ItemKinds, entry.Amount, entry.PayItems),
 		TerminalState:  PayTerminalStateAccepted,
 		BuyerTookQuote: true, // ZBBS-WORK-420: this IS the instant quote-take path
+		StillToCome:    out.stillToCome(),
 		IsGift:         entry.IsGift,
 		SceneID:        sceneID,
 		HuddleID:       buyer.CurrentHuddleID,
@@ -2388,6 +2389,7 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 		TerminalState:  PayTerminalStateAccepted,
 		IsGift:         entry.IsGift,
 		GivenAtOnce:    entry.GivenAtOnce,
+		StillToCome:    out.stillToCome(),
 		SceneID:        entry.SceneID,
 		HuddleID:       entry.HuddleID,
 		At:             at,
@@ -3678,6 +3680,11 @@ type payTransferOutcome struct {
 	feltAfter       string  // buyer's post-consume felt label(s); "" = sated
 	mealMinutes     int     // buyer's eat-here dwell duration in minutes; 0 = no ongoing meal/drink (ZBBS-WORK-409)
 	charged         int     // coin actually moved buyer→seller: the deposit on a partial-payment commission, else Amount (LLM-1015)
+}
+
+// stillToCome reports whether the sale left an open order, with nothing handed over.
+func (o payTransferOutcome) stillToCome() bool {
+	return o.commissioned || o.serviceBooked || o.booked
 }
 
 // preflightMendingEntry rejects, before commitPayTransfer mutates anything, a

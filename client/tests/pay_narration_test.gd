@@ -55,6 +55,9 @@ func _test_treat_line() -> void:
     _check("to take away", _talk.treat_line(sale, "pc"), "Master Whitcombe bought you a flask of water from John Ellis. It is in your pack.")
     _check("for someone else", _talk.treat_line(sale, "other"), "")
     _check("player not known yet", _talk.treat_line(sale, ""), "")
+    sale["still_to_come"] = true
+    _check("still to be made", _talk.treat_line(sale, "pc"), "Master Whitcombe bought you a flask of water from John Ellis. It is still to come.")
+    sale.erase("still_to_come")
     sale["terminal_state"] = "declined"
     _check("no sale", _talk.treat_line(sale, "pc"), "")
     sale["terminal_state"] = "accepted"
