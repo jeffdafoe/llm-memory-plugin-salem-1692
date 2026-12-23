@@ -1,0 +1,258 @@
+package pg
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+)
+
+const (
+	starterPlayer   = "00000000-0000-4000-8000-00000000aaaa"
+	starterTraveler = "vstr-0000bbbb"
+	starterCastle   = "00000000-0000-4000-8000-00000000cccc"
+	starterTree     = "00000000-0000-4000-8000-00000000dddd"
+	starterFence    = "00000000-0000-4000-8000-00000000eeee"
+	starterMoatDuck = "00000000-0000-4000-8000-00000000ffff"
+	starterTent     = "00000000-0000-4000-8000-0000000000ab"
+
+	// starterSecret is written to every column that must not be copied.
+	starterSecret = "zzprivate"
+)
+
+func execAll(t *testing.T, f *integrationFixture, statements ...string) {
+	t.Helper()
+	for _, q := range statements {
+		if _, err := f.Pool.Exec(t.Context(), q); err != nil {
+			t.Fatalf("%v\n%.300s", err, q)
+		}
+	}
+}
+
+// livedInVillage is the test village with everything in it that a copy must not
+// have.
+func livedInVillage(t *testing.T) *integrationFixture {
+	t.Helper()
+	f := newFixture(t)
+	seedVillageMap(t, f)
+	ids := strings.NewReplacer("{player}", starterPlayer, "{traveler}", starterTraveler, "{castle}", starterCastle,
+		"{tree}", starterTree, "{fence}", starterFence, "{duck}", starterMoatDuck, "{tent}", starterTent)
+	at := func(x, y int) string { // the middle of a tile
+		p := sim.TilePos{X: x, Y: y}.Center()
+		return fmt.Sprintf("%v, %v", p.X, p.Y)
+	}
+	for _, q := range []string{
+		// One state for every asset that has none, in our own art.
+		`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h)
+		 SELECT id, 'default', 'res://assets/x.png', 0, 0, 1, 1 FROM asset a WHERE NOT EXISTS (SELECT 1 FROM asset_state s WHERE s.asset_id = a.id)`,
+		`UPDATE asset_state SET sheet = 'res://assets/x.png' WHERE sheet NOT LIKE 'res://%'`,
+		// A player with a tent, and a traveler.
+		`INSERT INTO actor (id, display_name, current_x, current_y, login_username, admin, coins) VALUES ('{player}', 'Playername', 69, 123, 'playerlogin', true, 77)`,
+		`INSERT INTO visitor (actor_id, display_name, archetype, origin, disposition, position_x, position_y, expires_at, phase, snapshot_gen, payload)
+		 VALUES ('{traveler}', 'Travelername', 'peddler', 'Boston', 'kind', 60, 120, now(), 'arriving', 1, '')`,
+		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, owner_actor_id)
+		 SELECT '{tent}', id, ` + at(69, 123) + `, '', 'Tentname', '{player}' FROM asset WHERE name = 'Smithy' LIMIT 1`,
+		`INSERT INTO structure (id, display_name) VALUES ('{tent}', 'Tentname')`,
+		// A building and a tree in bought art; the building has a moat with a duck.
+		`INSERT INTO asset (id, name, category, is_obstacle) VALUES ('{castle}', 'Blue Castle', 'structure', true), ('{tree}', 'Tree 1', 'tree', true)`,
+		`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h) VALUES
+		 ('{castle}', 'default', '/tilesets/tiny-swords/castle.png', 0, 0, 1, 1), ('{tree}', 'boughtstate', '/tilesets/tiny-swords/tree.png', 0, 0, 1, 1)`,
+		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name) VALUES ('{castle}', '{castle}', ` + at(136, 147) + `, '', 'Castlename')`,
+		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, current_state) VALUES ('{tree}', '{tree}', ` + at(50, 100) + `, '', '', 'boughtstate')`,
+		`INSERT INTO structure (id, display_name) VALUES ('{castle}', 'Castlename')`,
+		`UPDATE village_terrain SET data = set_byte(set_byte(data, 134 * 220 + 140, 6), 100 * 220 + 5, 5)`,
+		`INSERT INTO actor (id, display_name, current_x, current_y) VALUES ('{duck}', 'Moatduck', 140, 134)`,
+		// A broken fence.
+		`INSERT INTO asset (id, name, category) VALUES ('{fence}', 'Test Fence', 'fence')`,
+		`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h) VALUES
+		 ('{fence}', 'h', 'res://assets/f.png', 0, 0, 1, 1), ('{fence}', 'h-broken', 'res://assets/f.png', 0, 0, 1, 1)`,
+		`INSERT INTO asset_state_tag (state_id, tag) SELECT id, 'minor-of-h' FROM asset_state WHERE asset_id = '{fence}' AND state = 'h-broken'`,
+		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, current_state, tags, damaged_at)
+		 VALUES ('{fence}', '{fence}', ` + at(80, 100) + `, '', '', 'h-broken', '{minor-work,keep}', now())`,
+		// Settings: one of the engine's, one of this server's, and one nobody knows.
+		`INSERT INTO setting (key, value) VALUES ('road_stump_days', '4'), ('agent_ticks_paused', 'true'), ('secret_token', '` + starterSecret + `')`,
+		`UPDATE world_state SET town_chest_coins = 123`,
+		`INSERT INTO actor_need (actor_id, key, value) SELECT id, 'hunger', 9 FROM actor`,
+		`INSERT INTO actor_inventory (actor_id, item_kind, quantity, bought_from)
+		 SELECT a.id, (SELECT min(name) FROM item_kind), 3, '` + starterSecret + `' FROM actor a`,
+		`INSERT INTO actor_narrative_state (actor_id, seed_text, evolving_summary, about_me)
+		 SELECT id, '` + starterSecret + `', '` + starterSecret + `', '` + starterSecret + `' FROM actor`,
+		`INSERT INTO refresh_attribute (name, display_label, sort_order) VALUES ('hunger', 'Hunger', 1) ON CONFLICT DO NOTHING`,
+		`INSERT INTO object_refresh (object_id, amount, attribute, available_quantity, max_quantity, refresh_mode, refresh_period_hours)
+		 SELECT o.id, -1, 'hunger', 1, 8, 'periodic', 24 FROM village_object o JOIN asset a ON a.id = o.asset_id WHERE a.category = 'crops'`,
+		`INSERT INTO migrations_applied (migration_name) VALUES ('LLM-2-b'), ('LLM-10-a')`,
+		`UPDATE village_object SET placed_by = 'wendy', wear = 50, equipment_use = 50, damaged_at = COALESCE(damaged_at, NULL)`,
+	} {
+		execAll(t, f, ids.Replace(q))
+	}
+	// Mark every other text column that must not be copied. Those with a rule of
+	// their own refuse it, and that is fine.
+	marked := 0
+	for _, table := range starterTables {
+		for _, c := range strings.Fields(table.leave) {
+			if table.name == "actor" && c == "login_username" {
+				continue // it is what makes a player
+			}
+			if _, err := f.Pool.Exec(t.Context(), fmt.Sprintf(`UPDATE public.%s SET %s = '%s'`, table.name, c, starterSecret)); err == nil {
+				marked++
+			}
+		}
+	}
+	if marked < 8 {
+		t.Fatalf("only %d columns were marked", marked)
+	}
+	return f
+}
+
+func mustExport(t *testing.T, f *integrationFixture) *StarterVillage {
+	t.Helper()
+	v, err := ExportStarterVillage(t.Context(), f.Pool)
+	if err != nil {
+		t.Fatalf("ExportStarterVillage: %v", err)
+	}
+	return v
+}
+
+func count(t *testing.T, f *integrationFixture, q string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := f.Pool.QueryRow(t.Context(), q, args...).Scan(&n); err != nil {
+		t.Fatalf("%v\n%.300s", err, q)
+	}
+	return n
+}
+
+func TestIntegration_StarterVillage(t *testing.T) {
+	live := livedInVillage(t)
+	before := mapDigest(t, live)
+	v := mustExport(t, live)
+	if mapDigest(t, live) != before {
+		t.Error("the export changed the village it read")
+	}
+	for _, word := range []string{starterSecret, "Playername", "playerlogin", "Travelername", "Tentname", "Castlename",
+		"Moatduck", "Blue Castle", "tiny-swords", "wendy", "secret_token", "agent_ticks_paused"} {
+		if bytes.Contains(v.SQL, []byte(word)) {
+			t.Errorf("the copy has %q in it", word)
+		}
+	}
+	if got := strings.Join(v.Migrations, " "); got != "LLM-10-a LLM-2-b" {
+		t.Errorf("migrations = %q", got)
+	}
+	if notes := strings.Join(v.Notes, "\n"); !strings.Contains(notes, "secret_token") || strings.Contains(notes, starterSecret) {
+		t.Errorf("the notes must name the unknown setting and not its value:\n%s", notes)
+	}
+	for _, note := range []string{"left out: 1 x Blue Castle", "left out: 1 x Smithy (owned)", "left out: 1 x Storm Stump"} {
+		if !strings.Contains(strings.Join(v.Notes, "\n"), note) {
+			t.Errorf("no note %q in:\n%s", note, strings.Join(v.Notes, "\n"))
+		}
+	}
+	if again := mustExport(t, live); !bytes.Equal(v.SQL, again.SQL) {
+		t.Error("two exports of one village differ")
+	}
+
+	f := newFixture(t)
+	execAll(t, f, `INSERT INTO world_state (id, phase) VALUES (1, 'night')`, string(v.SQL))
+	if _, err := f.Pool.Exec(t.Context(), string(v.SQL)); err == nil {
+		t.Error("the copy loaded a second time, over a village")
+	}
+
+	for _, c := range []struct {
+		what, query string
+		want        int
+	}{
+		{"players", `SELECT count(*) FROM actor WHERE login_username IS NOT NULL OR admin`, 0},
+		{"villagers and beasts", `SELECT count(*) FROM actor`, 44},
+		// The test map's, with a fence and a tree, and without its storm stump.
+		{"objects", `SELECT count(*) FROM village_object`, 513 + 2 - 1},
+		{"things with a placer", `SELECT count(*) FROM village_object WHERE placed_by <> ''`, 0},
+		{"worn or broken things", `SELECT count(*) FROM village_object WHERE wear + equipment_use > 0 OR damaged_at IS NOT NULL`, 0},
+		{"the fence is whole", `SELECT count(*) FROM village_object WHERE id = '` + starterFence + `' AND current_state = 'h' AND tags = '{keep}'`, 1},
+		{"the bought tree is one of ours", `SELECT count(*) FROM village_object o JOIN asset a ON a.id = o.asset_id
+			WHERE o.id = '` + starterTree + `' AND a.category = 'tree' AND a.id <> '` + starterTree + `' AND o.current_state = a.default_state`, 1},
+		{"assets with no state", `SELECT count(*) FROM asset a WHERE NOT EXISTS (SELECT 1 FROM asset_state s WHERE s.asset_id = a.id)`, 0},
+		{"the moat is grass", `SELECT get_byte(data, 134 * 220 + 140) FROM village_terrain`, int(sim.TerrainLightGrass)},
+		{"other water stays", `SELECT get_byte(data, 100 * 220 + 5) FROM village_terrain`, int(sim.TerrainShallowWater)},
+		{"needs above zero", `SELECT count(*) FROM actor_need WHERE value <> 0`, 0},
+		{"villagers with stock", `SELECT count(*) FROM actor_inventory WHERE quantity = 3 AND bought_from IS NULL`, 44},
+		{"sources not full", `SELECT count(*) FROM object_refresh WHERE available_quantity <> max_quantity`, 0},
+		{"the town chest", `SELECT town_chest_coins FROM world_state`, 123},
+		{"settings", `SELECT count(*) FROM setting`, 2},
+		{"the starter mark", `SELECT count(*) FROM setting WHERE key = 'village_layout' AND value = 'starter'`, 1},
+		{"villagers away from home", `SELECT count(*) FROM actor WHERE home_structure_id IS NOT NULL AND inside_structure_id IS DISTINCT FROM home_structure_id`, 0},
+	} {
+		if got := count(t, f, c.query); got != c.want {
+			t.Errorf("%s: %d, want %d", c.what, got, c.want)
+		}
+	}
+	for _, table := range strings.Fields(starterLeftOut) {
+		if n := count(t, f, `SELECT count(*) FROM public.`+quoteIdent(table)); n != 0 {
+			t.Errorf("%s has %d rows", table, n)
+		}
+	}
+	// The id counters are past the copied ids.
+	execAll(t, f, `INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h) SELECT id, 'new', 'res://n.png', 0, 0, 1, 1 FROM asset LIMIT 1`)
+
+	// The engine starts on it, the generator lays it out, and the engine starts again.
+	for _, step := range []string{"as shipped", "laid out"} {
+		if step == "laid out" {
+			if _, err := LayVillageOut(t.Context(), f.Pool, 21); err != nil {
+				t.Fatalf("LayVillageOut on the copy: %v", err)
+			}
+		}
+		w, err := LoadWorld(context.Background(), NewRepository(f.Pool), false)
+		if err != nil {
+			t.Fatalf("LoadWorld, %s: %v", step, err)
+		}
+		if len(w.Actors) != 44 {
+			t.Errorf("%s: %d actors in the world, want 44", step, len(w.Actors))
+		}
+		grid, err := sim.NewWalkGrid(w.Terrain, w.Assets, w.VillageObjects)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for id, a := range w.Actors {
+			if a.HomeStructureID != "" && !grid.CanWalk(a.Pos.X, a.Pos.Y) {
+				t.Errorf("%s: villager %s stands in a wall at %v", step, id, a.Pos)
+			}
+		}
+	}
+}
+
+// A column that starter_tables.go does not name stops the export: someone has to
+// decide whether it may be published.
+func TestIntegration_StarterVillageRefusesUnknownColumns(t *testing.T) {
+	f := newFixture(t)
+	seedVillageMap(t, f)
+	for _, c := range []struct{ change, back, want string }{
+		{`ALTER TABLE actor ADD COLUMN diary text`, `ALTER TABLE actor DROP COLUMN diary`, "actor.diary is not named"},
+		{`CREATE TABLE gossip (id int)`, `DROP TABLE gossip`, "gossip.id is not named"},
+		{`ALTER TABLE actor DROP COLUMN role`, `ALTER TABLE actor ADD COLUMN role varchar(50)`, "actor.role is not in the database"},
+	} {
+		execAll(t, f, c.change)
+		if _, err := ExportStarterVillage(t.Context(), f.Pool); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err = %v, want %q", c.change, err, c.want)
+		}
+		execAll(t, f, c.back)
+	}
+	mustExport(t, f)
+}
+
+func TestHasWord(t *testing.T) {
+	for _, c := range []struct {
+		line, word string
+		want       bool
+	}{
+		{"('Jeff', 1)", "jeff", true},
+		{"jefferson and jeff.", "jeff", true},
+		{"jefferson", "jeff", false},
+		{"homework", "work", false},
+		{"", "jeff", false},
+	} {
+		if got := hasWord(c.line, c.word); got != c.want {
+			t.Errorf("hasWord(%q, %q) = %v", c.line, c.word, got)
+		}
+	}
+}
