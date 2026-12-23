@@ -37,7 +37,7 @@ func (l *longRecords) events(start time.Time) []sim.SimDayEvent {
 	return out
 }
 
-func (l *longRecords) LoadDayEvents(_ context.Context, _ sim.ActorID, start, _ time.Time) ([]sim.SimDayEvent, error) {
+func (l *longRecords) LoadPersonEvents(_ context.Context, _ sim.ActorID, _ string, start, _ time.Time) ([]sim.SimDayEvent, error) {
 	return l.events(start), nil
 }
 

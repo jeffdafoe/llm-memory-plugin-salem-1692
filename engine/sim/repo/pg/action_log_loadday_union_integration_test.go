@@ -122,12 +122,29 @@ func requireBoundedScans(t *testing.T, name string, plan []string) {
 
 // The log is never trimmed, so the read of one villager's day may not walk through all of it.
 //
-// The log here is big enough for Postgres to plan as it does on the live one: four weeks, a
-// line each minute, and one conversation goes on all day. That is the worst case for the speech:
+// The one conversation of seedLongLog that goes on all day is the worst case for the speech:
 // a plain join of the stays with the log makes Postgres read all of the log.
 func TestLoadDayEvents_GoesThroughAnIndex(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
+	seedLongLog(t, ctx, f.Pool)
+	conn, err := f.Pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	requireLogReadThroughIndex(t, ctx, conn, "one day", loadDayEventsSQL, longLogVillager, loadDayStart, loadDayEnd)
+	requireLogReadThroughIndex(t, ctx, conn, "seven days", loadDayEventsSQL, longLogVillager, loadDayEnd.AddDate(0, 0, -7), loadDayEnd)
+	requireGenericPlanThroughIndex(t, ctx, conn, loadDayEventsSQL)
+}
+
+// longLogVillager is one of the 30 villagers of seedLongLog.
+const longLogVillager = "00000000-0000-0000-0000-000000000007"
+
+// seedLongLog writes a log that is big enough for Postgres to plan as it does on the live one:
+// four weeks, a line each minute, and one conversation goes on all day.
+func seedLongLog(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
 	for _, sql := range []string{
 		`INSERT INTO actor (id, display_name, current_x, current_y)
 		 SELECT ('00000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid, 'Villager ' || n, 0, 0
@@ -140,23 +157,19 @@ func TestLoadDayEvents_GoesThroughAnIndex(t *testing.T) {
 		// The planner decides by what ANALYZE counts.
 		`ANALYZE agent_action_log`,
 	} {
-		if _, err := f.Pool.Exec(ctx, sql); err != nil {
+		if _, err := pool.Exec(ctx, sql); err != nil {
 			t.Fatal(err)
 		}
 	}
-	conn, err := f.Pool.Acquire(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Release()
-	const villager = "00000000-0000-0000-0000-000000000007"
-	requireLogReadThroughIndex(t, ctx, conn, "one day", loadDayEventsSQL, villager, loadDayStart, loadDayEnd)
-	requireLogReadThroughIndex(t, ctx, conn, "seven days", loadDayEventsSQL, villager, loadDayEnd.AddDate(0, 0, -7), loadDayEnd)
+}
 
-	// pgx prepares each query, and after five runs Postgres may keep one plan for all values:
-	// the generic plan, made without a look at the villager or the days. GENERIC_PLAN shows it,
-	// with $1 to $3 still open, so this goes past pgx, which wants a value for each.
-	results, err := conn.Conn().PgConn().Exec(ctx, "EXPLAIN (GENERIC_PLAN) "+loadDayEventsSQL).ReadAll()
+// requireGenericPlanThroughIndex is requireLogReadThroughIndex for the plan that Postgres may
+// keep for all values. pgx prepares each query, and after five runs Postgres can choose the
+// generic plan, made without a look at the villager or the days. GENERIC_PLAN shows it, with
+// $1 and the others still open, so this goes past pgx, which wants a value for each.
+func requireGenericPlanThroughIndex(t *testing.T, ctx context.Context, conn *pgxpool.Conn, query string) {
+	t.Helper()
+	results, err := conn.Conn().PgConn().Exec(ctx, "EXPLAIN (GENERIC_PLAN) "+query).ReadAll()
 	if err != nil {
 		t.Fatal(err)
 	}
