@@ -25,21 +25,26 @@ const (
 	// defaultSpanDays is the window when he gives no dates: today and the two
 	// days before.
 	defaultSpanDays = 3
-	// maxRecordLines caps one read_record answer.
+	// maxRecordLines caps one read_record answer, with maxPartUnits (size.go). The rest is
+	// read with part.
 	maxRecordLines = 250
+	// maxDealingRows caps the rows read for a record between two villagers. It is far above
+	// what a week holds; a record that reaches it says so.
+	maxDealingRows = 20000
 )
 
 var toolSpecs = []llm.ToolSpec{
 	{
 		Name:        "read_record",
-		Description: "Read the village's record for one villager over a span of days: everything they did (what they paid, sold, handed over, gathered, ate, where they went) and every word said in the conversations they were part of, by them and by others. With `with`, only what passed between the two of them: the conversations both were in, and each one's dealings naming the other — and after it, the orders still open between them now, whatever the dates, each with its number: what was paid, what is not yet handed over, and when each order runs out and gives its coin back on its own. The record does not say which order a handover was for; the open orders do. Dates are village dates, YYYY-MM-DD, both days included; at most 7 days at a time. With no dates, today and the two days before.",
+		Description: "Read the village's record for one villager over a span of days: everything they did (what they paid, sold, handed over, gathered, ate, where they went) and every word said in the conversations they were part of, by them and by others. With `with`, only what passed between the two of them: the conversations both were in, and each one's dealings naming the other — and after it, the orders still open between them now, whatever the dates, each with its number: what was paid, what is not yet handed over, and when each order runs out and gives its coin back on its own. The record does not say which order a handover was for; the open orders do. Dates are village dates, YYYY-MM-DD, both days included; at most 7 days at a time. With no dates, today and the two days before. A long record comes in parts: the answer says how many there are, and you read the others with `part`.",
 		Schema: json.RawMessage(`{
             "type": "object",
             "properties": {
                 "person": {"type": "string", "description": "The villager whose record to read."},
                 "with":   {"type": "string", "description": "Optional. Another villager: read only what passed between the two."},
                 "from":   {"type": "string", "description": "Optional. First day, YYYY-MM-DD."},
-                "to":     {"type": "string", "description": "Optional. Last day, YYYY-MM-DD."}
+                "to":     {"type": "string", "description": "Optional. Last day, YYYY-MM-DD."},
+                "part":   {"type": "integer", "minimum": 1, "description": "Optional. Which part of a long record to read; the first when left out. Give the same person, with and dates as before."}
             },
             "required": ["person"],
             "additionalProperties": false
@@ -127,11 +132,14 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 	}
 	switch call.Name {
 	case "read_record":
-		var a struct{ Person, With, From, To string }
+		var a struct {
+			Person, With, From, To string
+			Part                   int
+		}
 		if err := decodeArgs(call.Arguments, &a); err != nil {
 			return err.Error()
 		}
-		return s.readRecord(ctx, a.Person, a.With, a.From, a.To)
+		return s.readRecord(ctx, a.Person, a.With, a.From, a.To, a.Part)
 	case "look_in_purse":
 		var a struct{ Person string }
 		if err := decodeArgs(call.Arguments, &a); err != nil {
@@ -292,8 +300,9 @@ func (s *session) resolve(ctx context.Context, name string) (sim.CourtVillager, 
 	return v, ""
 }
 
-// readRecord answers read_record from the durable record.
-func (s *session) readRecord(ctx context.Context, person, with, from, to string) string {
+// readRecord answers read_record from the durable record. part counts from 1; 0 is the
+// first part too (left out).
+func (s *session) readRecord(ctx context.Context, person, with, from, to string, part int) string {
 	loc := s.info.Location
 	if loc == nil {
 		loc = time.Local
@@ -314,7 +323,7 @@ func (s *session) readRecord(ctx context.Context, person, with, from, to string)
 		if msg != "" {
 			return msg
 		}
-		events, err = s.r.records.LoadDealingsBetween(ctx, who.ID, other.ID, who.Name, other.Name, start, end, maxRecordLines+1)
+		events, err = s.r.records.LoadDealingsBetween(ctx, who.ID, other.ID, who.Name, other.Name, start, end, maxDealingRows+1)
 		header = fmt.Sprintf("What passed between %s and %s", who.Name, other.Name)
 		// LLM-1266: the open orders are live state, not the record, and do not
 		// depend on the span read; they go after it whatever it holds.
@@ -335,12 +344,21 @@ func (s *session) readRecord(ctx context.Context, person, with, from, to string)
 	if len(lines) == 0 {
 		return fmt.Sprintf("%s, %s: nothing is recorded.%s", header, span, openOrders)
 	}
-	more := ""
-	if len(lines) > maxRecordLines {
-		more = fmt.Sprintf("\n(The record goes on past this point; read a shorter span to see the rest.)")
-		lines = lines[:maxRecordLines]
+	parts := recordParts(lines)
+	part = max(part, 1)
+	if part > len(parts) {
+		return fmt.Sprintf("[refused] %s, %s, has %d part(s); there is no part %d.", header, span, len(parts), part)
 	}
-	return fmt.Sprintf("%s, %s:\n%s%s%s", header, span, strings.Join(lines, "\n"), more, openOrders)
+	more := ""
+	if len(parts) > 1 {
+		span += fmt.Sprintf(", part %d of %d", part, len(parts))
+	}
+	if part < len(parts) {
+		more = fmt.Sprintf("\n(The record goes on. Read on with part %d.)", part+1)
+	} else if openOrders != "" && len(events) > maxDealingRows {
+		more = "\n(The record goes on past this point; read fewer days to see the rest.)"
+	}
+	return fmt.Sprintf("%s, %s:\n%s%s%s", header, span, strings.Join(parts[part-1], "\n"), more, openOrders)
 }
 
 // recordWindow turns village dates into [start, end) instants. The record
@@ -414,12 +432,12 @@ func (s *session) earlierRulings(ctx context.Context, person string) string {
 	if loc == nil {
 		loc = time.Local
 	}
-	var b strings.Builder
+	rulings := make([]string, 0, len(cases))
 	for _, c := range cases {
-		fmt.Fprintf(&b, "On %s the court ruled on the matter %s brought (%q), concerning %s: %s. The court said: %q\n",
-			c.RuledAt.In(loc).Format("January 2"), c.FiledByName, c.Complaint, partyNames(c), resultPhrase(c), c.Words)
+		rulings = append(rulings, fmt.Sprintf("On %s the court ruled on the matter %s brought (%q), concerning %s: %s. The court said: %q",
+			c.RuledAt.In(loc).Format("January 2"), c.FiledByName, c.Complaint, partyNames(c), resultPhrase(c), c.Words))
 	}
-	return strings.TrimRight(b.String(), "\n")
+	return latestThatFit(rulings)
 }
 
 func partyNames(c *sim.CourtCase) string {
