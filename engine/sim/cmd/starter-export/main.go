@@ -11,7 +11,8 @@
 // of someone who placed things, is a word in the text, it prints where and writes
 // nothing. A name such as "home" is also a plain word: look at each place, and give the
 // names that are harmless to -allow. Read the difference to the last starter.sql before
-// you commit the files.
+// you commit the files: they are in migrations/ of this repository, and
+// TestIntegration_StarterVillageMayBePublished checks them there.
 package main
 
 import (
