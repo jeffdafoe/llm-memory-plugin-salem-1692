@@ -3,10 +3,11 @@ extends Node
 ## as a client event (LLM-1527), so the frame rate on a tablet is known without
 ## a player reading numbers off the screen.
 ##
-## Play is cut into windows of WINDOW_SECONDS. Every REPORT_SECONDS of play the
-## slowest window since the last report goes out as one `frame_rate` event, with
-## where the camera was then, the zoom and how many trees were in view: a
-## stutter that comes only among the trees must not be averaged away.
+## Play is cut into windows of WINDOW_SECONDS. When REPORT_SECONDS of play are
+## over, the slowest window since the last report goes out as one `frame_rate`
+## event: a stutter that comes only among the trees must not be averaged away.
+## With it go the most trees that were in view during that window, and where the
+## camera was then.
 
 const WINDOW_SECONDS := 20.0
 const REPORT_SECONDS := 180.0
@@ -14,8 +15,11 @@ const REPORT_SECONDS := 180.0
 const FIRST_REPORT_SECONDS := 60.0
 ## The game loads its art and the village fades in; none of that is play.
 const SETTLE_SECONDS := 15.0
-## A longer gap is a browser tab in the background, not a slow frame.
-const AWAY_SECONDS := 1.0
+## The view is looked at this often within a window.
+const LOOK_SECONDS := 2.0
+## A longer gap is a device that slept, not a slow frame. A tab in the background
+## is told by the browser (_watch_the_tab), so a real freeze still counts.
+const AWAY_SECONDS := 10.0
 const TILE := 32.0
 
 var world: Node2D = null
@@ -27,7 +31,36 @@ var _settle_left := SETTLE_SECONDS
 var _report_left := FIRST_REPORT_SECONDS
 var _frames := PackedFloat32Array()  # ms of each frame of the current window
 var _window := 0.0
+var _look_left := 0.0
+var _view := {}       # what the current window saw with the most trees in it
 var _slowest := {}
+var _worst_ms := 0    # the longest frame since the last report, in any window
+var _hidden := false
+var _on_visibility: JavaScriptObject = null  # kept, or the browser's callback dies
+
+
+func _ready() -> void:
+    _watch_the_tab()
+
+
+## A hidden tab gets few frames or none. The browser says when that begins and
+## ends; nothing is measured in between.
+func _watch_the_tab() -> void:
+    if not OS.has_feature("web"):
+        return
+    var document := JavaScriptBridge.get_interface("document")
+    if document == null:
+        return
+    _on_visibility = JavaScriptBridge.create_callback(
+        func(_event: Array) -> void: set_hidden(bool(document.hidden)))
+    document.addEventListener("visibilitychange", _on_visibility)
+    set_hidden(bool(document.hidden))
+
+
+func set_hidden(hidden: bool) -> void:
+    _hidden = hidden
+    _last_usec = 0  # the next frame starts the clock anew
+    _start_window()
 
 
 func _process(_delta: float) -> void:
@@ -41,8 +74,9 @@ func _process(_delta: float) -> void:
 
 
 func tick(seconds: float) -> void:
+    if _hidden:
+        return
     if seconds > AWAY_SECONDS:
-        # Back from another tab or a sleeping screen: start the window anew.
         _start_window()
         return
     if _settle_left > 0.0:
@@ -51,28 +85,40 @@ func tick(seconds: float) -> void:
     _frames.append(seconds * 1000.0)
     _window += seconds
     _report_left -= seconds
+    _look_left -= seconds
+    if _look_left <= 0.0:
+        _look_left = LOOK_SECONDS
+        var seen := _surroundings()
+        if _view.is_empty() or seen["trees"] > _view["trees"]:
+            _view = seen
     if _window < WINDOW_SECONDS:
         return
     var measured := summary(_frames)
+    _worst_ms = maxi(_worst_ms, measured["worst_ms"])
     if _slowest.is_empty() or measured["slow_fps"] < _slowest["slow_fps"]:
-        measured.merge(_surroundings())
+        measured.merge(_view)
         _slowest = measured
     _start_window()
     if _report_left <= 0.0:
         _report_left = REPORT_SECONDS
+        _slowest["worst_ms"] = _worst_ms
         _slowest.merge(_device())
         report.call("frame_rate", _slowest)
         _slowest = {}
+        _worst_ms = 0
 
 
 func _start_window() -> void:
     _frames.clear()
     _window = 0.0
+    _look_left = 0.0
+    _view = {}
 
 
-## fps: frames a second over the window. slow_fps: the rate its slowest
-## twentieth stays under, which is what a player feels as stutter. worst_ms: the
-## longest single frame.
+## fps: frames a second over the window. slow_fps: the 95th percentile frame time
+## as a rate, so one frame in twenty is slower still; that is what a player feels
+## as stutter. worst_ms: the longest single frame (the report's own covers every
+## window since the last one).
 static func summary(frames: PackedFloat32Array) -> Dictionary:
     var sorted := frames.duplicate()
     sorted.sort()
