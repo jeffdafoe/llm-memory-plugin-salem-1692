@@ -18,8 +18,10 @@ func TestCategoryGroupMigration_Integration(t *testing.T) {
 	if got := groups(); !slices.Equal(got, want) {
 		t.Fatalf("groups = %v, want %v", got, want)
 	}
-	if left := column(t, f, `SELECT name FROM asset WHERE category IN ('burying-ground', 'camp') AND category_group IS NULL`); len(left) > 0 {
-		t.Errorf("not under scenes: %v", left)
+	// The group is on each asset, so a migration that adds one to a grouped category must
+	// set it too: else the editor has that category twice, inside the group and on top.
+	if split := column(t, f, `SELECT category FROM asset GROUP BY category HAVING count(DISTINCT COALESCE(category_group, '')) > 1`); len(split) > 0 {
+		t.Errorf("categories with assets in more than one place: %v", split)
 	}
 
 	// A rerun leaves a group that somebody set.
@@ -30,7 +32,11 @@ func TestCategoryGroupMigration_Integration(t *testing.T) {
 	}
 
 	// The down can run twice, and the up after it gives the same groups again.
-	execAll(t, f, down, down, up)
+	execAll(t, f, down, down)
+	if left := column(t, f, `SELECT column_name FROM information_schema.columns WHERE table_name = 'asset' AND column_name = 'category_group'`); len(left) > 0 {
+		t.Error("the down leaves the column")
+	}
+	execAll(t, f, up)
 	if got := groups(); !slices.Equal(got, want) {
 		t.Errorf("after down and up: groups = %v, want %v", got, want)
 	}
