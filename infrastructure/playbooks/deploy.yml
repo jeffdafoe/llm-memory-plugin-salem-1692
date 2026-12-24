@@ -9,6 +9,17 @@
     - name: Load secrets
       include_tasks: ../tasks/load-secrets.yml
 
+    # The engine key in the file may not be on llm-memory-api yet. An engine that
+    # starts with it can call no villager.
+    - name: Check that the villagers have their accounts
+      assert:
+        that: villager_accounts | default('done') == 'done'
+        fail_msg: >-
+          The villagers' accounts on llm-memory-api are not made yet. Run
+          sudo bash {{ repo_root }}/install.sh to finish that. The engine was not
+          stopped, and still runs as it was.
+        quiet: true
+
     # The rest of the postgresql role runs only from setup.yml; this part runs
     # on every deploy so a server that already exists keeps the guard.
     - name: Guard PostgreSQL against a missing conf.d

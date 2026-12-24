@@ -16,6 +16,12 @@
     - name: Load secrets
       include_tasks: ../tasks/load-secrets.yml
 
+    # First, so that all the questions come together and a wrong answer shows
+    # before the long part.
+    - name: Make the villagers' accounts
+      include_tasks: ../tasks/villager-accounts.yml
+      when: villager_accounts is defined
+
   roles:
     - role: ../roles/common
     - role: ../roles/postgresql
