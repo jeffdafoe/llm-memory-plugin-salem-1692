@@ -133,11 +133,17 @@ def import_pair(leaf, bare, name):
     k = tall * S / (box[3] - box[1])
     foot = solid_box(leaf.crop((0, box[3] - 14, leaf.width, box[3])))
     x = round(B.W / 2 - (foot[0] + foot[2]) / 2 * k)
+    canvases = {}
     for which, im in (("leaf", leaf), ("bare", bare)):
         big = im.convert("RGBa").resize((round(im.width * k), round(im.height * k)), Image.LANCZOS).convert("RGBA")
         y = round(B.BASE_Y + S - solid_box(im)[3] * k)
+        left, top, right, _ = solid_box(big)
+        if x + left < 0 or y + top < 0 or x + right > B.W:
+            raise SystemExit("%s: the %s tree does not fit its frame; make it lower in TREES" % (name, which))
         canvas = Image.new("RGBA", (B.W, B.H))
         canvas.paste(big.crop((max(0, -x), max(0, -y), big.width, big.height)), (max(0, x), max(0, y)))
+        canvases[which] = canvas
+    for which, canvas in canvases.items():
         canvas.save(painting(name, which), lossless=True, quality=100, method=6)
 
 
