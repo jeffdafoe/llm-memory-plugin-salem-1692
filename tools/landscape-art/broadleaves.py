@@ -1,5 +1,5 @@
-"""Finishes salem's broadleaf trees from large paintings: red oaks, white ashes
-and sugar maples.
+"""Finishes salem's broadleaf trees from large paintings: red oaks, white ashes,
+sugar maples, American chestnuts and paper birches.
 
     python tools/landscape-art/broadleaves.py            # client/assets/trees/<name>.png
     python tools/landscape-art/broadleaves.py --out DIR --trees red-oak-1,sugar-maple-2
@@ -55,16 +55,17 @@ def turning(start, speed, most=1.0):
 class Kind:
     """What makes one kind of broadleaf its own."""
 
-    def __init__(self, frame, bark, ramps, pale, fallen, foot, migration):
+    def __init__(self, frame, bark, ramps, pale, fallen, foot, migration, twig=None, marks=(), fatten=((-1, 0), (1, 0), (0, -1), (0, 1))):
         self.fw, self.fh = frame
         self.loop, self.fps = (36, 6) if self.fw * 36 <= E.MAX_TEXTURE else (28, 5)
         self.ramps = ramps            # leafy look -> (ramp, ramp, turning)
         self.pale = pale              # leafy look -> a leaf's underside, shown in the wind
         self.fallen, self.foot = fallen, foot
+        self.fatten = fatten          # which ways a bare twig grows a painting pixel; four on dense, fine twigs makes clots
         self.migration = os.path.join(B.ROOT, "migrations", migration)
         self.species = B.Species(
             frame=(self.fw, self.fh, ANCHOR), looks=LEAFY + STILL, leafy=tuple(LEAFY), crown=(self.fw * S * 0.5, self.fh * S * 0.4, 1, 1),
-            bark=bark, twig=bark, crown_bark=bark, extra_bark=[], ramps={k: (a, b, None) for k, (a, b, _) in ramps.items()},
+            bark=bark, twig=twig or bark, crown_bark=bark + (twig or []), extra_bark=(twig or []) + list(marks), ramps={k: (a, b, None) for k, (a, b, _) in ramps.items()},
             underside={}, fallen=fallen, foot={"autumn-leaves": foot, "autumn-bare": foot}, foot_spread=self.fw * 0.15)
 
 
@@ -97,6 +98,20 @@ KINDS = {
                "autumn-leaves": (B.YELLOW, B.RED, turning(0, 1))},
         pale={"default": "93b47c", "autumn-clean": "c8bf72", "autumn-leaves": "e8bc72"},
         fallen=B.LEAVES, foot=24),
+    # The painted chestnuts and birches of build.py, their colours kept.
+    "american-chestnut": Kind(
+        frame=(136, 144), bark=B.CHESTNUT_BARK, migration="LLM-1525e-chestnut-birch_up.sql",
+        ramps={"default": (B.CHESTNUT_GREEN, B.CHESTNUT_OLIVE, turning(0, 0.55)), "autumn-clean": (B.CHESTNUT_GREEN, B.CHESTNUT_GOLD, turning(0.5, 2.5)),
+               "autumn-leaves": (B.CHESTNUT_GOLD, B.RUSSET, turning(0, 1))},
+        pale={"default": "8cb08a", "autumn-clean": "c4b46a", "autumn-leaves": "e0bc7c"},
+        fallen=["d99a3a", "b8862e", "c8702a"], foot=30),
+    "paper-birch": Kind(
+        frame=(96, 144), bark=B.BIRCH_BARK, twig=B.BIRCH_TWIG, marks=B.BIRCH_MARK, fatten=((-1, 0), (0, -1)),
+        migration="LLM-1525e-chestnut-birch_up.sql",
+        ramps={"default": (B.BIRCH_GREEN, B.BIRCH_LIME, turning(0, 0.6)), "autumn-clean": (B.BIRCH_GREEN, B.BIRCH_GOLD, turning(0.5, 2.5)),
+               "autumn-leaves": (B.BIRCH_GOLD, B.BIRCH_AMBER, turning(0, 0.55))},
+        pale={"default": "b0cc8c", "autumn-clean": "dccf7a", "autumn-leaves": "f4e28e"},
+        fallen=["f0d03c", "d8b024", "d89628"], foot=18),
 }
 
 # name -> (foot to top in frame px, seed)
@@ -104,6 +119,8 @@ TREES = {
     "red-oak-1": (128, 31), "red-oak-2": (136, 47), "red-oak-3": (132, 11),
     "white-ash-1": (128, 12), "white-ash-2": (122, 5), "white-ash-3": (120, 26),
     "sugar-maple-1": (110, 9), "sugar-maple-2": (108, 38), "sugar-maple-3": (112, 21),
+    "american-chestnut-1": (112, 3), "american-chestnut-2": (126, 14), "american-chestnut-3": (128, 45),
+    "paper-birch-1": (126, 5), "paper-birch-2": (124, 17), "paper-birch-3": (122, 33),
 }
 
 
@@ -175,10 +192,10 @@ def along(ramp, v):
     return c[i] * (1 - t) + c[i + 1] * t
 
 
-def thicken(im):
+def thicken(im, ways):
     """A twig finer than a frame pixel would break into dots in the shrink."""
     fat = Image.new("RGBA", im.size)
-    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+    for dx, dy in ways:
         fat.alpha_composite(im.transform(im.size, Image.AFFINE, (1, 0, dx, 0, 1, dy)))
     fat.alpha_composite(im)
     return fat
@@ -244,7 +261,7 @@ def looks(name):
     sp = kind.species
     B.use_frame(sp)
     leaf = Image.open(painting(name, "leaf")).convert("RGBA")
-    bare = thicken(Image.open(painting(name, "bare")).convert("RGBA"))
+    bare = thicken(Image.open(painting(name, "bare")).convert("RGBA"), kind.fatten)
     a = np.asarray(leaf)
     crown = crown_of(a)
     mask = Image.fromarray((crown * 255).astype("uint8"))
