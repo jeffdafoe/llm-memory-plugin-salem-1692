@@ -92,7 +92,17 @@ var _pan_start: Vector2 = Vector2.ZERO
 ## touch pinch as two InputEventScreenDrag streams, never as the trackpad's
 ## InputEventMagnifyGesture, so the camera follows the fingers itself.
 var _touches: Dictionary = {}  # finger index -> screen position
+## The span and the midpoint of the pinch that the view shows now.
 var _pinch_span: float = 0.0
+var _pinch_center: Vector2 = Vector2.ZERO
+## A pinching finger moved since the view last followed (see _follow_pinch).
+var _pinch_moved: bool = false
+## The view's span trails the fingers' span by up to this many screen pixels,
+## so trembling fingers do not zoom in and out.
+const PINCH_SLACK: float = 6.0
+## Fingers closer than this count as this far apart: at a tiny span, a pixel of
+## movement would be a large share of it.
+const PINCH_MIN_SPAN: float = 40.0
 ## True from the moment a second finger lands until the next first finger
 ## lands, so main.gd never reads a finger that took part in a pinch as a tap.
 var touch_gesture_was_pinch: bool = false
@@ -179,6 +189,7 @@ func _clamp_panel_insets() -> Vector4:
 ## left-only. Add symmetric branches here when a future panel needs
 ## them.
 func _process(_delta: float) -> void:
+    _follow_pinch()
     var current := _clamp_panel_insets()
     if current == _last_clamp_insets:
         return
@@ -220,6 +231,7 @@ func _input(event: InputEvent) -> void:
     # Finger bookkeeping runs even under a modal: a finger lifted while one is
     # open must not stay recorded as down and make the next drag a "pinch".
     if event is InputEventScreenTouch:
+        _follow_pinch()
         if event.pressed:
             if _touches.is_empty():
                 touch_gesture_was_pinch = false
@@ -228,7 +240,19 @@ func _input(event: InputEvent) -> void:
                 touch_gesture_was_pinch = true
         else:
             _touches.erase(event.index)
-        _pinch_span = _touch_span()
+        _start_pinch()
+
+    # How far this finger moved, from its own last position. Not
+    # event.relative: Godot's web build measures that from the last finger in
+    # the same place in the browser's list of changed touches, which is often
+    # the OTHER finger. After a pinch it threw the view by the whole distance
+    # between the fingers.
+    var finger_delta := Vector2.ZERO
+    if event is InputEventScreenDrag:
+        finger_delta = event.position - _touches.get(event.index, event.position)
+        _touches[event.index] = event.position
+        if _touches.size() >= 2:
+            _pinch_moved = true
 
     if modal_open:
         return
@@ -305,26 +329,49 @@ func _input(event: InputEvent) -> void:
     # Touch support — single finger pan. Same UI-area gate as mouse motion
     # so a touch drag inside the panel doesn't pan the map underneath.
     if event is InputEventScreenDrag:
-        _touches[event.index] = event.position
         if _touches.size() >= 2:
-            var span := _touch_span()
-            var center := _touch_center()
-            if _pinch_span > 0.0 and span > 0.0 and not _is_over_ui(center):
-                _zoom_to(center, zoom.x * span / _pinch_span)
-            _pinch_span = span
             get_viewport().set_input_as_handled()
             return
         if _is_over_ui(event.position):
             return
-        position -= event.relative / zoom
+        position -= finger_delta / zoom
         _clamp_position()
 
-## Distance between the first two fingers down; 0 with fewer than two.
+## Measure the pinch from where the fingers are now, without moving the view.
+func _start_pinch() -> void:
+    _pinch_moved = false
+    if _touches.size() >= 2:
+        _pinch_span = _touch_span()
+        _pinch_center = _touch_center()
+
+## Zoom and pan so that the world point that was under the midpoint of the two
+## fingers is under it again. Runs once a frame, not once an event: each finger
+## has its own drag event, and between the two the span is wrong. At a zoom
+## limit that wrong span was cut off on one side only, so two fingers moving
+## together changed the zoom.
+func _follow_pinch() -> void:
+    if not _pinch_moved:
+        return
+    _pinch_moved = false
+    var center := _touch_center()
+    if modal_open or _is_over_ui(center):
+        _start_pinch()
+        return
+    var fingers := _touch_span()
+    var span := maxf(clampf(_pinch_span, fingers - PINCH_SLACK, fingers + PINCH_SLACK), PINCH_MIN_SPAN)
+    var half_view: Vector2 = get_viewport_rect().size / 2.0
+    var held: Vector2 = position + (_pinch_center - half_view) / zoom.x
+    var new_zoom: float = clampf(zoom.x * span / _pinch_span, ZOOM_MIN, ZOOM_MAX)
+    zoom = Vector2(new_zoom, new_zoom)
+    position = held - (center - half_view) / new_zoom
+    _clamp_position()
+    _pinch_span = span
+    _pinch_center = center
+
+## Distance between the first two fingers down, at least PINCH_MIN_SPAN.
 func _touch_span() -> float:
-    if _touches.size() < 2:
-        return 0.0
     var points: Array = _touches.values()
-    return (points[0] as Vector2).distance_to(points[1])
+    return maxf((points[0] as Vector2).distance_to(points[1]), PINCH_MIN_SPAN)
 
 func _touch_center() -> Vector2:
     var points: Array = _touches.values()

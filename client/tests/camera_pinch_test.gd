@@ -5,30 +5,47 @@ extends SceneTree
 ## streams, never as InputEventMagnifyGesture, so the camera tracks fingers by
 ## index and zooms by the change in their span.
 ##
-## Covers: spreading two fingers zooms in by the span ratio and pinching them
-## zooms out; the zoom clamps to ZOOM_MAX; a pinch does not pan; one finger
-## still pans; and touch_gesture_was_pinch — the flag main.gd reads so a finger
-## from a pinch never walks the player — is set by the second finger and
-## cleared by the next first finger.
+## Every event goes in through Input, as the browser's do: Input merges drags,
+## adds the mouse events it emulates from the first finger, and delivers them.
+## _touch and _move build the events as Godot 4.8's web build does
+## (DisplayServerWeb::_touch_callback), `relative` included: it is measured from
+## the last finger in the same place in the browser's list of changed touches,
+## not from the same finger.
+##
+## Covers: the zoom follows the fingers' span; the world point under their
+## midpoint stays under it; the zoom limits; nothing moves when a finger lands
+## or lifts, or on the first drag of the finger that stays; two fingers moving
+## together pan and do not zoom, also at a zoom limit; trembling fingers do not
+## zoom; one finger still pans; a modal; three fingers; and
+## touch_gesture_was_pinch, the flag main.gd reads so a finger from a pinch
+## never walks the player.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/camera_pinch_test.gd
 ## Exits 0 when every check passes, 1 if any check fails.
 ##
-## The camera runs in the tree (zoom math reads the viewport size); every
-## event is pushed through the root viewport, as real input would be.
+## The camera runs in the tree (zoom math reads the viewport size). It follows a
+## pinch once a frame, so _move waits for one.
 
 const TESTS := [
-    "_test_spread_zooms_in_by_span_ratio",
-    "_test_pinch_zooms_out",
-    "_test_zoom_clamps_to_max",
+    "_test_spread_doubles_the_picture_off_centre",
+    "_test_pinch_halves_the_picture_off_centre",
+    "_test_one_moving_finger_keeps_the_midpoint",
+    "_test_zoom_stops_at_its_limits",
+    "_test_two_fingers_moving_together_pan",
+    "_test_landing_finger_moves_nothing",
+    "_test_lifting_either_finger_moves_nothing",
+    "_test_move_and_lift_in_one_frame",
+    "_test_trembling_fingers_do_not_zoom",
     "_test_second_finger_marks_pinch_until_next_gesture",
     "_test_one_finger_still_pans",
     "_test_finger_lifted_under_modal_is_forgotten",
+    "_test_pinch_under_modal_or_panel_does_nothing",
     "_test_third_finger_keeps_first_pair",
 ]
 
 var _camera: Camera2D = null
+var _web_slots := {}  # place in the changed-touches list -> last window position there
 var _failures := 0
 var _checks := 0
 var _completed := {}
@@ -41,7 +58,7 @@ func _initialize() -> void:
 
 func _run_once() -> void:
     _check_test_list()
-    _run_all()
+    await _run_all()
     _check_all_tests_ran()
     print("\n[camera_pinch_test] %d checks, %d failure(s)" % [_checks, _failures])
     if _failures == 0:
@@ -67,8 +84,10 @@ func _run_all() -> void:
     for t in TESTS:
         _current = t
         _fresh_camera()
-        call(t)
+        await call(t)
         _camera.free()
+        for index in 3:
+            _touch(index, Vector2.ZERO, false)
 
 
 func _done() -> void:
@@ -92,54 +111,194 @@ func _check_test_list() -> void:
             _check("harness — %s is registered in TESTS" % name, listed.has(name), true)
 
 
-## A camera at zoom 1, centred on the map, with the ZOOM_MIN floor low enough
-## that a pinch-out has room.
+## A camera at zoom 1 in the middle of a map with room on every side, with the
+## ZOOM_MIN floor low enough that a pinch-out has room.
 func _fresh_camera() -> void:
     _camera = load("res://scripts/camera.gd").new()
     root.add_child(_camera)
+    _camera.map_bounds = Rect2(-5000, -5000, 10000, 10000)
     _camera.ZOOM_MIN = 0.3
     _camera.zoom = Vector2.ONE
-    _camera.position = _camera.map_bounds.get_center()
-    _camera._clamp_position()
+    _camera.position = Vector2.ZERO
 
 
-func _touch(index: int, pos: Vector2, pressed: bool) -> void:
+## The canvas is what the camera works in; events carry window positions, and the
+## headless window is far smaller than the canvas.
+func _window(at: Vector2) -> Vector2:
+    return root.get_final_transform() * at
+
+
+## A finger lands or lifts. The browser lists only that finger as changed.
+func _touch(index: int, at: Vector2, pressed: bool) -> void:
     var e := InputEventScreenTouch.new()
     e.index = index
-    e.position = pos
+    e.position = _window(at)
     e.pressed = pressed
-    root.push_input(e)
+    _web_slots[0] = e.position
+    Input.parse_input_event(e)
+    Input.flush_buffered_events()
 
 
-func _drag(index: int, from: Vector2, to: Vector2) -> void:
-    var e := InputEventScreenDrag.new()
-    e.index = index
-    e.position = to
-    e.relative = to - from
-    root.push_input(e)
+## Fingers move in one browser event: finger index -> its new canvas position.
+func _move(fingers: Dictionary) -> void:
+    var slot := 0
+    for index in fingers:
+        var e := InputEventScreenDrag.new()
+        e.index = index
+        e.position = _window(fingers[index])
+        e.relative = e.position - _web_slots.get(slot, Vector2.ZERO)
+        _web_slots[slot] = e.position
+        slot += 1
+        Input.parse_input_event(e)
+    Input.flush_buffered_events()
+    # process_frame comes before the nodes' _process, so the second one is
+    # after it.
+    await process_frame
+    await process_frame
 
 
-func _test_spread_zooms_in_by_span_ratio() -> void:
-    _touch(0, Vector2(300, 300), true)
-    _touch(1, Vector2(400, 300), true)
-    _drag(1, Vector2(400, 300), Vector2(450, 300))  # span 100 -> 150
-    _check_near("span x1.5 zooms to 1.5", _camera.zoom.x, 1.5)
+## The world point drawn at a canvas position.
+func _world_at(at: Vector2) -> Vector2:
+    return _camera.position + (at - root.get_visible_rect().size / 2.0) / _camera.zoom.x
+
+
+func _check_close(label: String, got: Vector2, want: Vector2, within: float) -> void:
+    var ok := got.distance_to(want) <= within
+    _check(label, ok, true)
+    if not ok:
+        printerr("       %s: got %s, want %s" % [label, got, want])
+
+
+func _check_zoom(label: String, want: float) -> void:
+    var ok := absf(_camera.zoom.x - want) <= want * 0.05
+    _check(label, ok, true)
+    if not ok:
+        printerr("       %s: got %f, want about %f" % [label, _camera.zoom.x, want])
+
+
+func _test_spread_doubles_the_picture_off_centre() -> void:
+    var held := _world_at(Vector2(350, 300))
+    _touch(0, Vector2(250, 300), true)
+    _touch(1, Vector2(450, 300), true)
+    for k in range(1, 11):
+        await _move({0: Vector2(250 - 10 * k, 300), 1: Vector2(450 + 10 * k, 300)})
+        _check_close("spread step %d keeps the point under the fingers" % k, _world_at(Vector2(350, 300)), held, 0.1)
+    _check_zoom("span x2 doubles the picture", 2.0)
     _done()
 
 
-func _test_pinch_zooms_out() -> void:
+func _test_pinch_halves_the_picture_off_centre() -> void:
+    var held := _world_at(Vector2(900, 800))
+    _touch(0, Vector2(700, 800), true)
+    _touch(1, Vector2(1100, 800), true)
+    for k in range(1, 11):
+        await _move({0: Vector2(700 + 10 * k, 800), 1: Vector2(1100 - 10 * k, 800)})
+        _check_close("pinch step %d keeps the point under the fingers" % k, _world_at(Vector2(900, 800)), held, 0.1)
+    _check_zoom("span x0.5 halves the picture", 0.5)
+    _done()
+
+
+## One finger rests and the other does all the moving: the midpoint travels.
+func _test_one_moving_finger_keeps_the_midpoint() -> void:
+    var held := _world_at(Vector2(400, 300))
     _touch(0, Vector2(300, 300), true)
     _touch(1, Vector2(500, 300), true)
-    _drag(1, Vector2(500, 300), Vector2(400, 300))  # span 200 -> 100
-    _check_near("span x0.5 zooms to 0.5", _camera.zoom.x, 0.5)
+    await _move({1: Vector2(600, 340)})
+    await _move({1: Vector2(700, 380)})
+    _check_close("the point follows the midpoint", _world_at(Vector2(500, 340)), held, 0.1)
     _done()
 
 
-func _test_zoom_clamps_to_max() -> void:
-    _touch(0, Vector2(300, 300), true)
-    _touch(1, Vector2(310, 300), true)
-    _drag(1, Vector2(310, 300), Vector2(700, 300))  # span 10 -> 400
+func _test_zoom_stops_at_its_limits() -> void:
+    _touch(0, Vector2(500, 600), true)
+    _touch(1, Vector2(600, 600), true)
+    await _move({0: Vector2(200, 600), 1: Vector2(1000, 600)})
     _check_near("zoom stops at ZOOM_MAX", _camera.zoom.x, _camera.ZOOM_MAX)
+    await _move({0: Vector2(560, 600), 1: Vector2(600, 600)})
+    _check_near("zoom stops at ZOOM_MIN", _camera.zoom.x, _camera.ZOOM_MIN)
+    _done()
+
+
+func _test_two_fingers_moving_together_pan() -> void:
+    for zoom_level in [1.0, _camera.ZOOM_MAX, 0.6]:
+        _camera.ZOOM_MIN = 0.6
+        _camera.zoom = Vector2(zoom_level, zoom_level)
+        _camera.position = Vector2.ZERO
+        var held := _world_at(Vector2(500, 600))
+        _touch(0, Vector2(400, 600), true)
+        _touch(1, Vector2(600, 600), true)
+        for k in range(1, 6):
+            await _move({0: Vector2(400 - 30 * k, 600), 1: Vector2(600 - 30 * k, 600)})
+        _check_near("moving together at zoom %.1f does not zoom" % zoom_level, _camera.zoom.x, zoom_level)
+        _check_close("moving together at zoom %.1f takes the village along" % zoom_level, _world_at(Vector2(350, 600)), held, 0.1)
+        _touch(1, Vector2(450, 600), false)
+        _touch(0, Vector2(250, 600), false)
+    _done()
+
+
+## A second finger that lands late, in the middle of a one-finger drag.
+func _test_landing_finger_moves_nothing() -> void:
+    _touch(0, Vector2(300, 300), true)
+    await _move({0: Vector2(340, 300)})
+    var position: Vector2 = _camera.position
+    _touch(1, Vector2(800, 700), true)
+    await process_frame
+    _check("the view stays when the second finger lands", _camera.position, position)
+    _check("the zoom stays when the second finger lands", _camera.zoom, Vector2.ONE)
+    await _move({0: Vector2(341, 300)})
+    _check_close("its first drag moves the view a little", _camera.position, position, 2.0)
+    _done()
+
+
+func _test_lifting_either_finger_moves_nothing() -> void:
+    for lifted in [0, 1]:
+        _camera.position = Vector2.ZERO
+        var spots := [Vector2(300, 300), Vector2(700, 500)]
+        _touch(0, spots[0], true)
+        _touch(1, spots[1], true)
+        spots = [Vector2(280, 300), Vector2(720, 500)]
+        await _move({0: spots[0], 1: spots[1]})
+        var position: Vector2 = _camera.position
+        var zoom: Vector2 = _camera.zoom
+        _touch(lifted, spots[lifted], false)
+        await process_frame
+        _check("finger %d lifts: the view stays" % lifted, _camera.position, position)
+        var stays: int = 1 - lifted
+        await _move({stays: spots[stays] + Vector2(1, 0)})
+        _check_close("finger %d lifted: the other's first pixel is no jump" % lifted, _camera.position, position, 3.0)
+        await _move({stays: spots[stays] + Vector2(41, 0)})
+        _check("finger %d lifted: the other pans on" % lifted, _camera.position.x < position.x - 20.0, true)
+        _check("finger %d lifted: the other does not zoom" % lifted, _camera.zoom, zoom)
+        _touch(stays, spots[stays] + Vector2(41, 0), false)
+    _done()
+
+
+## The last move of a pinch and the lift can come in the same frame: the move
+## still counts, and the lift adds nothing.
+func _test_move_and_lift_in_one_frame() -> void:
+    _touch(0, Vector2(300, 600), true)
+    _touch(1, Vector2(500, 600), true)
+    _move({0: Vector2(200, 600), 1: Vector2(600, 600)})
+    _touch(1, Vector2(600, 600), false)
+    _check_zoom("the last move zoomed", 2.0)
+    await process_frame
+    await process_frame
+    _check_zoom("and only once", 2.0)
+    _done()
+
+
+func _test_trembling_fingers_do_not_zoom() -> void:
+    _touch(0, Vector2(500, 600), true)
+    _touch(1, Vector2(700, 600), true)
+    await _move({0: Vector2(450, 600), 1: Vector2(750, 600)})
+    await _move({0: Vector2(448, 600), 1: Vector2(752, 600)})
+    var zoom: Vector2 = _camera.zoom
+    var position: Vector2 = _camera.position
+    for k in 10:
+        var shake := 2.0 if k % 2 == 0 else 0.0
+        await _move({0: Vector2(448 + shake, 600), 1: Vector2(752 - shake, 600)})
+        _check("tremble %d leaves the zoom" % k, _camera.zoom, zoom)
+        _check_close("tremble %d leaves the view" % k, _camera.position, position, 0.1)
     _done()
 
 
@@ -158,16 +317,12 @@ func _test_second_finger_marks_pinch_until_next_gesture() -> void:
     _done()
 
 
-## push_input maps event coordinates from the window into the root viewport,
-## and the headless window is far smaller than the viewport (a 20 px drag
-## arrives as 400), so the expected pan is read off the same transform.
-## Distance ratios — all the pinch tests use — are unaffected by it.
+## The first finger pans twice, by its own drag and by the mouse motion that
+## Input emulates from it, so the village moves two pixels for one.
 func _test_one_finger_still_pans() -> void:
-    var start: Vector2 = _camera.position
-    var window_to_viewport: float = root.get_final_transform().affine_inverse().basis_xform(Vector2(1, 0)).x
     _touch(0, Vector2(300, 300), true)
-    _drag(0, Vector2(300, 300), Vector2(280, 300))
-    _check_near("one-finger drag pans right by the drag distance", _camera.position.x - start.x, 20.0 * window_to_viewport)
+    await _move({0: Vector2(280, 300)})
+    _check_close("one-finger drag pans", _camera.position, Vector2(40, 0), 0.01)
     _check("one-finger drag leaves zoom alone", _camera.zoom, Vector2.ONE)
     _done()
 
@@ -175,28 +330,51 @@ func _test_one_finger_still_pans() -> void:
 ## code_review (LLM-704): a finger lifted while a modal is open must be
 ## forgotten, or the next one-finger drag reads as a pinch and never pans.
 func _test_finger_lifted_under_modal_is_forgotten() -> void:
-    var window_to_viewport: float = root.get_final_transform().affine_inverse().basis_xform(Vector2(1, 0)).x
     _touch(0, Vector2(300, 300), true)
     _camera.modal_open = true
     _touch(0, Vector2(300, 300), false)
     _camera.modal_open = false
     _check("no finger left recorded", _camera._touches.size(), 0)
-    var start: Vector2 = _camera.position
     _touch(1, Vector2(300, 300), true)
-    _drag(1, Vector2(300, 300), Vector2(280, 300))
-    _check_near("next one-finger drag pans", _camera.position.x - start.x, 20.0 * window_to_viewport)
+    await _move({1: Vector2(280, 300)})
+    _check_close("next one-finger drag pans", _camera.position, Vector2(40, 0), 0.01)
     _check("next one-finger drag leaves zoom alone", _camera.zoom, Vector2.ONE)
+    _done()
+
+
+## Under a modal or over a panel a pinch does nothing, and what the fingers did
+## there is not made up for afterwards.
+func _test_pinch_under_modal_or_panel_does_nothing() -> void:
+    _touch(0, Vector2(400, 600), true)
+    _touch(1, Vector2(600, 600), true)
+    _camera.modal_open = true
+    await _move({0: Vector2(300, 600), 1: Vector2(700, 600)})
+    _check("no zoom under a modal", _camera.zoom, Vector2.ONE)
+    _camera.modal_open = false
+    await _move({0: Vector2(299, 600), 1: Vector2(701, 600)})
+    _check("no zoom made up for after the modal", _camera.zoom, Vector2.ONE)
+    var panel := Control.new()
+    root.add_child(panel)
+    panel.position = Vector2(450, 550)
+    panel.size = Vector2(100, 100)
+    _camera.register_ui_panel(panel)
+    await _move({0: Vector2(200, 600), 1: Vector2(800, 600)})
+    _check("no zoom over a panel", _camera.zoom, Vector2.ONE)
+    _check("no pan over a panel", _camera.position, Vector2.ZERO)
+    _camera.unregister_ui_panel(panel)
+    panel.free()
     _done()
 
 
 ## A third finger joins without changing the pinch pair (the first two
 ## fingers down); moving it alone does not zoom.
 func _test_third_finger_keeps_first_pair() -> void:
-    _touch(0, Vector2(300, 300), true)
-    _touch(1, Vector2(400, 300), true)
-    _touch(2, Vector2(350, 500), true)
-    _drag(2, Vector2(350, 500), Vector2(350, 600))
-    _check_near("third finger alone does not zoom", _camera.zoom.x, 1.0)
-    _drag(1, Vector2(400, 300), Vector2(500, 300))  # pair span 100 -> 200
-    _check_near("first pair still drives the zoom", _camera.zoom.x, 2.0)
+    _touch(0, Vector2(300, 600), true)
+    _touch(1, Vector2(500, 600), true)
+    _touch(2, Vector2(350, 700), true)
+    await _move({2: Vector2(350, 900)})
+    _check("third finger alone does not zoom", _camera.zoom, Vector2.ONE)
+    _check("third finger alone does not pan", _camera.position, Vector2.ZERO)
+    await _move({1: Vector2(700, 600)})
+    _check_zoom("first pair still drives the zoom", 2.0)
     _done()
