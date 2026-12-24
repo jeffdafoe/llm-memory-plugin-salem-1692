@@ -51,7 +51,8 @@ const (
 	// leastAfterRuling is how long those it concerns have after a ruling at the least,
 	// when another matter waits and this one has used up its time.
 	leastAfterRuling = 2 * time.Minute
-	// leastQuestion is the shortest time in which somebody can answer.
+	// leastQuestion is the shortest time in which somebody can answer, when the question
+	// has been read.
 	leastQuestion = 20 * time.Second
 	// lastRounds is how many calls he still has for the record and the ruling when the
 	// time for questions is over. roundsWarning is when he hears that they run out.
@@ -639,7 +640,7 @@ func (s *session) ask(ctx context.Context, words, to string) string {
 	if !s.quiet(ctx) {
 		return "[error] It could not be said just now."
 	}
-	if s.timeLeft() < leastQuestion {
+	if s.timeLeft() < sim.CourtReadingTime(words)+leastQuestion { // they answer when it has been read
 		if s.ruled {
 			return "[refused] There is no time left for an answer. Close the court."
 		}
