@@ -28,6 +28,7 @@ const TESTS := [
     "_test_work_clothes_and_wear",
     "_test_outfit_change_keeps_the_look",
     "_test_lean_moves_patches_above_the_waist_only",
+    "_test_bend_reaches_down_and_push_holds_the_pole",
 ]
 
 var _world: Node2D = null
@@ -424,6 +425,30 @@ func _test_work_aim_points() -> void:
         _check("%s strike point uses the rig" % figure,
             WorkAim.strike_point(Vector2.ZERO, Vector2.ZERO, "east", 1.0, strike), Vector2(east[0], east[1]))
         doll.free()
+    _done()
+
+
+## LLM-1561: everybody can bend to something low and push a pole. Bending, the
+## reaching hand stays low for the whole round, so it never looks like pumping;
+## pushing, both hands stay on the pole while the legs walk. Neither holds a thing.
+func _test_bend_reaches_down_and_push_holds_the_pole() -> void:
+    for figure in SalemRig.FIGURES:
+        for facing in ["south", "north", "east"]:
+            for pose in ["bend", "push"]:
+                var name := "%s_%s" % [facing, pose]
+                _check("%s holds nothing" % name, SalemRig.ANIMATIONS[name].has("prop"), false)
+                _check("%s frames" % name, SalemRig.ANIMATIONS[name]["frames"].size(), 4 if pose == "bend" else 6)
+        for i in 4:
+            var hand: Array = SalemRig.POINTS[figure]["east_bend"][i]["hands"][1]
+            _check("%s bend %d: the hand is out in front and below the hip" % [figure, i], hand[0] > 15.0 and hand[1] > -18.0, true)
+        # Where the two hands grip, px from the feet: the pole is laid there.
+        var grip := {"south": [[6.5, -23.0], [-6.5, -23.0]], "north": [[6.5, -25.0], [-6.5, -25.0]], "east": [[19.5, -28.0], [18.5, -26.0]]}
+        for facing in grip:
+            for i in 6:
+                var hands: Array = SalemRig.POINTS[figure][facing + "_push"][i]["hands"]
+                for h in 2:
+                    _check("%s %s push %d: hand %d stays on the pole" % [figure, facing, i, h],
+                        Vector2(hands[h][0], hands[h][1]), Vector2(grip[facing][h][0], grip[facing][h][1]))
     _done()
 
 
