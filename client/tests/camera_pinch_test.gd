@@ -42,6 +42,7 @@ const TESTS := [
     "_test_finger_lifted_under_modal_is_forgotten",
     "_test_pinch_under_modal_or_panel_does_nothing",
     "_test_pinch_under_modal_closed_in_the_same_frame",
+    "_test_finger_that_never_landed_is_ignored",
     "_test_third_finger_keeps_first_pair",
     "_test_third_finger_lands_between_two_drags",
     "_test_third_finger_takes_over_from_a_lifted_one",
@@ -413,6 +414,17 @@ func _test_third_finger_takes_over_from_a_lifted_one() -> void:
     await _move({1: Vector2(551, 600)})
     _check("the handover leaves the zoom", _camera.zoom, zoom)
     _check_close("the handover leaves the view", _camera.position, position, 1.0)
+    _done()
+
+
+## code_review (LLM-1566): the tablet's cover takes the landing of two fingers
+## and is gone when they move.
+func _test_finger_that_never_landed_is_ignored() -> void:
+    await _move({0: Vector2(400, 600), 1: Vector2(600, 600)})
+    await _move({0: Vector2(300, 600), 1: Vector2(700, 600)})
+    _check("no zoom", _camera.zoom, Vector2.ONE)
+    _check("no pan", _camera.position, Vector2.ZERO)
+    _check("no finger recorded", _camera._touches.size(), 0)
     _done()
 
 

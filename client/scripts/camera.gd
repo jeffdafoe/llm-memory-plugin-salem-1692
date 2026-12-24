@@ -253,7 +253,11 @@ func _input(event: InputEvent) -> void:
     # between the fingers.
     var finger_delta := Vector2.ZERO
     if event is InputEventScreenDrag:
-        finger_delta = event.position - _touches.get(event.index, event.position)
+        # A finger whose landing never came here (the tablet's cover took it)
+        # has no place to measure from, and would count as down for good.
+        if not _touches.has(event.index):
+            return
+        finger_delta = event.position - _touches[event.index]
         _touches[event.index] = event.position
         if modal_open:
             _start_pinch()
