@@ -56,6 +56,7 @@ const AUTO_QUIET_MS := 3 * 60 * 1000
 ## is bought in this time.
 const AUTO_TAP_GUARD_MS := 700
 const WORDS_MAX := 180
+const GOODS_CUT := "You no longer have all of that. Check your offer and send again."
 const HOLD_WAIT_S := 0.4
 const HOLD_STEP_S := 0.09
 
@@ -89,7 +90,7 @@ var send_hook: Callable = Callable()
 var page := Page.OFFERS
 var quotes: Array = []
 ## Counters to the player's own offers, keyed by the countered ledger id:
-## {ledger_id, seller, item, qty, amount, pay_items, payment, original_payment,
+## {ledger_id, seller, item, qty, amount, pay_items, original_payment,
 ## message, consume_now, at_ms}.
 var counters: Dictionary = {}
 ## Counters answered or dismissed, by ledger id: GET pc/quotes may list one still.
@@ -117,9 +118,12 @@ var amount := 1
 var days_ahead := 0
 ## The goods offered beside the coins or in their place: [{item, qty}].
 var pay_goods: Array = []
+## The pack took goods out of the offer: the player must see it before it is sent.
+var _goods_cut := false
 
-## The offer the box is about to open for: {kind: "quote" | "counter", id,
-## seller, at_ms, tries, asked}. Empty when there is none.
+## What the box is about to open for: {counters: [ledger id], quotes: [{id, named}],
+## at_ms, tries, asked}. All that came while it waits are kept: one that is turned
+## down must not cost another its opening. Empty when there is none.
 var _auto: Dictionary = {}
 var _auto_timer: Timer = null
 ## Offers the player closed the box on: quote_key -> when (ms).
@@ -288,7 +292,6 @@ func note_countered(data: Dictionary) -> void:
         "qty": int(data.get("qty", 1)),
         "amount": int(data.get("counter_amount", 0)),
         "pay_items": _goods_list(data.get("counter_pay_items")),
-        "payment": payment_text(data, "counter_payment", "counter_amount"),
         "original_payment": payment_text(data, "original_payment", "original_amount"),
         "message": str(data.get("message", "")),
         "consume_now": consume_now,
@@ -296,7 +299,7 @@ func note_countered(data: Dictionary) -> void:
     }
     _offer_consume_now.erase(id)
     refresh()
-    _want_auto("counter", id, str(data.get("seller_name", "")))
+    _want_auto("counters", id)
 
 
 func note_resolved(data: Dictionary) -> void:
@@ -307,7 +310,7 @@ func note_resolved(data: Dictionary) -> void:
         refresh()
 
 
-## The player said no to a counter elsewhere (the character creator).
+## The player answered a counter elsewhere (the character creator).
 func drop_counter(id: int) -> void:
     if counters.has(id):
         _drop_counter(id)
@@ -340,7 +343,6 @@ func _sync_counters(listed: Variant) -> void:
             "qty": int(c.get("qty", 1)),
             "amount": int(c.get("amount", 0)),
             "pay_items": _goods_list(c.get("counter_pay_items")),
-            "payment": payment_text(c, "counter_payment", "amount"),
             "original_payment": payment_text(c, "original_payment", "original"),
             "message": "",
             "consume_now": bool(c.get("consume_now", true)),
@@ -364,21 +366,28 @@ func note_quote_posted(data: Dictionary) -> void:
     var seller := str(data.get("seller_name", ""))
     if me == "" or str(data.get("seller_id", "")) == me:
         return
-    var here := recipients()
-    var alone := here.size() == 1 and _same(str(here[0]), seller)
-    if target != me and not (target == "" and alone):
+    if target != me and not (target == "" and _alone_with(seller)):
         return
     if visible:
         _send("quotes")
         return
-    _want_auto("quote", int(data.get("quote_id", 0)), seller)
+    _want_auto("quotes", {"id": int(data.get("quote_id", 0)), "named": target == me})
 
 
-func _want_auto(kind: String, id: int, seller: String) -> void:
-    if visible or id == 0:
+func _alone_with(seller: String) -> bool:
+    var here := recipients()
+    return here.size() == 1 and _same(str(here[0]), seller)
+
+
+func _want_auto(kind: String, what: Variant) -> void:
+    if visible:
         return
-    _auto = {"kind": kind, "id": id, "seller": seller, "at_ms": Time.get_ticks_msec(), "tries": 0, "asked": false}
-    if _auto_timer != null:
+    if _auto.is_empty():
+        _auto = {"counters": [], "quotes": [], "asked": false}
+    _auto[kind].append(what)
+    _auto["at_ms"] = Time.get_ticks_msec()
+    _auto["tries"] = 0
+    if _auto_timer != null and _auto_timer.is_stopped():
         _auto_timer.start()
 
 
@@ -399,47 +408,62 @@ func _on_auto_tick() -> void:
         return
     if _must_wait():
         return
-    if _auto["kind"] == "counter":
-        var waiting: bool = visible_counters().any(func(c): return int(c["ledger_id"]) == int(_auto["id"]))
-        if waiting:
-            _open_by_itself()
-        else:
-            _stop_auto()
+    var answers := visible_counters().filter(func(c): return _auto["counters"].has(int(c["ledger_id"])))
+    if not answers.is_empty():
+        _open_by_itself(str(answers[-1]["seller"]))
+        return
+    if _auto["quotes"].is_empty():
+        _stop_auto()
         return
     # A quote: its terms are on pc/quotes only, so ask, and open on the answer.
     if not _auto["asked"]:
-        _auto["asked"] = true
-        if not _send("quotes"):
-            _auto["asked"] = false
+        _auto["asked"] = _send("quotes")
 
 
 ## The answer to the question _on_auto_tick asked. ok false: no answer came.
 func _auto_quotes_came(ok: bool) -> void:
-    if _auto.is_empty() or _auto["kind"] != "quote" or not _auto["asked"]:
+    if _auto.is_empty() or not _auto["asked"]:
         return
     _auto["asked"] = false
     if visible:
         _stop_auto()
         return
-    var found: Array = visible_quotes().filter(func(q): return int(q.get("quote_id", 0)) == int(_auto["id"])) if ok else []
-    if found.is_empty():
-        _auto["tries"] += 1
-        if int(_auto["tries"]) >= AUTO_TRIES:
-            _stop_auto()
+    var listed := {}
+    for q in (visible_quotes() if ok else []):
+        listed[int(q.get("quote_id", 0))] = q
+    var seller := ""
+    var unlisted: Array = []
+    for want in _auto["quotes"]:
+        if not listed.has(want["id"]):
+            unlisted.append(want)
+            continue
+        var q: Dictionary = listed[want["id"]]
+        # Somebody may have joined the two of them since it was posted.
+        if not _is_quiet(q) and (want["named"] or _alone_with(str(q.get("seller", "")))):
+            seller = str(q.get("seller", ""))
+    if seller != "":
+        # Began to type meanwhile: ask again on a later tick.
+        if not _must_wait():
+            _open_by_itself(seller)
         return
-    var key := quote_key(found[0])
-    if _auto_quiet.has(key) and Time.get_ticks_msec() - int(_auto_quiet[key]) < AUTO_QUIET_MS:
+    _auto["quotes"] = unlisted
+    _auto["tries"] += 1
+    if unlisted.is_empty() or int(_auto["tries"]) >= AUTO_TRIES:
         _stop_auto()
-        return
-    if not _must_wait():
-        _open_by_itself()
 
 
-func _open_by_itself() -> void:
-    _words_of = str(_auto.get("seller", ""))
+func _is_quiet(q: Dictionary) -> bool:
+    var key := quote_key(q)
+    return _auto_quiet.has(key) and Time.get_ticks_msec() - int(_auto_quiet[key]) < AUTO_QUIET_MS
+
+
+func _open_by_itself(seller: String) -> void:
+    _words_of = seller
     _stop_auto()
     _auto_opened_ms = Time.get_ticks_msec()
     _show_box()
+    # All that stands open now, not only what it opened for.
+    _send("quotes")
 
 
 func _tap_too_soon() -> bool:
@@ -762,13 +786,13 @@ func _counter_card(c: Dictionary) -> Control:
 
 
 func counter_text(c: Dictionary) -> String:
-    return "%s asks %s for %s. You offered %s." % [str(c.get("seller", "")), str(c.get("payment", "")),
+    return "%s asks %s for %s. You offered %s." % [str(c.get("seller", "")), _words_for(c.get("pay_items", []), int(c.get("amount", 0))),
         goods_count(str(c.get("item", "")), int(c.get("qty", 1))), str(c.get("original_payment", ""))]
 
 
 func counter_button_text(c: Dictionary) -> String:
     var verb := "Pay" if c.get("pay_items", []).is_empty() else "Give"
-    return "%s %s" % [verb, str(c.get("payment", ""))]
+    return "%s %s" % [verb, _words_for(c.get("pay_items", []), int(c.get("amount", 0)))]
 
 
 ## What the player lacks of all a counter asks, or "".
@@ -947,6 +971,7 @@ func start_deal(seller: String, item: String, for_qty: int = 1, for_amount: int 
     amount = for_amount if for_amount > 0 else maxi(unit * qty, 1)
     days_ahead = 0
     pay_goods = []
+    _goods_cut = false
     pack_flow.visible = false
     _set_status("")
     _show_page(Page.DEAL)
@@ -968,12 +993,17 @@ func unit_price(seller: String, item: String) -> int:
     return _heard_price(seller, item)
 
 
-## All the player gives, in words: "1 bag of flour and 1 coin", or "".
-func give_words() -> String:
-    var parts: Array = pay_goods.map(func(g): return goods_count(str(g["item"]), int(g["qty"])))
-    if amount > 0:
-        parts.append(_coins(amount))
+## Goods and coins in words, "1 bag of flour and 1 coin", or "" for nothing. Made
+## from the very goods and coins that are sent, so a button never says less.
+func _words_for(goods: Array, coins: int) -> String:
+    var parts: Array = goods.map(func(g): return goods_count(str(g["item"]), int(g["qty"])))
+    if coins > 0:
+        parts.append(_coins(coins))
     return _and(parts)
+
+
+func give_words() -> String:
+    return _words_for(pay_goods, amount)
 
 
 func send_text() -> String:
@@ -1019,11 +1049,16 @@ func _seller_here() -> bool:
     return false
 
 
-## The pack changed: an offer holds no more of a good than can be given now.
+## The pack changed: an offer holds no more of a good than can be given now. Says
+## so, and holds the next send back: the button may change under the finger.
 func _keep_goods_held() -> void:
+    var before := pay_goods.duplicate(true)
     for g in pay_goods:
         g["qty"] = mini(int(g["qty"]), tradeable(str(g["item"])))
     pay_goods = pay_goods.filter(func(g): return int(g["qty"]) > 0)
+    if pay_goods != before:
+        _goods_cut = true
+        _set_status(GOODS_CUT)
 
 
 ## A line per good given. The lines are rebuilt only when the goods or the most
@@ -1129,14 +1164,14 @@ func _on_night(v: int) -> void:
 func _on_send() -> void:
     if not _seller_here():
         return
-    var offered := give_words()
     _keep_goods_held()
-    if give_words() != offered:
+    if _goods_cut:
         # Changed under the player: show what is left, send nothing yet.
         _rebuild_deal_page()
-        _set_status("You no longer have all of that. Check your offer and send again.")
+        _goods_cut = false
+        _set_status(GOODS_CUT)
         return
-    if offered == "":
+    if give_words() == "":
         _set_status("Offer some coins, some goods, or both.")
         return
     if amount > _coins_held():
@@ -1698,7 +1733,7 @@ func _rebuild_coins() -> void:
 ## A list scrolls when it is taller than its share of the free height. Under a room
 ## window the box has its height already, and the list takes what the buttons leave.
 func _fit_scroll() -> void:
-    if offers_box == null or deal_box == null:
+    if offers_box == null or deal_box == null or not is_inside_tree():
         return
     var filled := sheet.size_flags_vertical == Control.SIZE_FILL
     var tall: float = get_viewport().get_visible_rect().size.y * (1.0 - _keyboard_covers)
@@ -1708,9 +1743,13 @@ func _fit_scroll() -> void:
         var cap := maxf(160.0, tall * float(part[2]))
         scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL if filled else Control.SIZE_FILL
         scroll.custom_minimum_size.y = minf(want, 160.0 if filled else cap)
-    # Room between the buttons and the scroll bar, when there is one: known once
-    # the list has its height.
-    await get_tree().process_frame
+    # Known once the lists have their height.
+    if not get_tree().process_frame.is_connected(_fit_gutters):
+        get_tree().process_frame.connect(_fit_gutters, CONNECT_ONE_SHOT)
+
+
+## Room between the buttons and the scroll bar, when there is one.
+func _fit_gutters() -> void:
     for part in [[offers_scroll, offers_box], [deal_scroll, deal_box]]:
         var bar: bool = part[1].get_combined_minimum_size().y > part[0].size.y + 0.5
         part[1].get_parent().add_theme_constant_override("margin_right", 8 if bar else 0)
@@ -1819,10 +1858,17 @@ func _hold_to_count(b: Button, step: Callable) -> void:
         b.set_meta("counted", false)
         timer.start(HOLD_WAIT_S))
     b.button_up.connect(timer.stop)
+    # The box shut or the line gone under the finger: a button that is no longer
+    # there reports no release.
+    b.visibility_changed.connect(func():
+        if not b.is_visible_in_tree():
+            timer.stop())
+    b.tree_exiting.connect(timer.stop)
     timer.timeout.connect(func():
         b.set_meta("counted", true)
-        timer.start(HOLD_STEP_S)
-        step.call())
+        step.call()
+        if b.is_visible_in_tree() and not timer.is_stopped():
+            timer.start(HOLD_STEP_S))
 
 
 func _set_stepper(s: Dictionary, v: int) -> void:

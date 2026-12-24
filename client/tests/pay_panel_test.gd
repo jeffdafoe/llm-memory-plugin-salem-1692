@@ -632,6 +632,17 @@ func _test_goods_leave_the_pack() -> void:
     _check("says so", p.status_label.text, "You no longer have all of that. Check your offer and send again.")
     p._on_send()
     _check("sent once checked", sent[-1][1]["pay_items"], [{"item": "flour", "qty": 1}])
+    # A refresh cuts the offer between the press and the release of the button.
+    p._on_pay_response(HTTPRequest.RESULT_SUCCESS, 422, PackedStringArray(), JSON.stringify({"error": "no"}).to_utf8_buffer())
+    p.host.pc_inventory = PACK
+    p._on_good_qty(2, "flour")
+    p.host.pc_inventory = [{"item_kind": "flour", "quantity": 1, "tradeable": 1, "actions": []}]
+    p.refresh()
+    _check("a refresh says so too", p.status_label.text, p.GOODS_CUT)
+    p._on_send()
+    _check("and holds the send back", _routes(sent).count("pay"), 1)
+    p._on_send()
+    _check("until it is pressed again", _routes(sent).count("pay"), 2)
     p.host.pc_inventory = []
     p.refresh()
     _check("all gone: the line goes", p.goods_box.get_child_count(), 0)
@@ -934,11 +945,16 @@ func _test_counter_asks_for_goods() -> void:
     var before := sent.size()
     p._on_counter_pay(80)
     _check("not sent without it", sent.size(), before)
+    # No words from the server: the button still names all that is sent.
+    p.note_countered({"ledger_id": 83, "buyer_id": "pc-1", "seller_name": "Hannah Boggs", "item": "ale", "qty": 1,
+        "original_amount": 4, "counter_amount": 0, "counter_pay_items": [{"item": "duck_pendant", "qty": 1}], "counter_payment": ""})
+    _check("never less than is sent", p.counter_button_text(p.counters[83]), "Give 1 duck pendant")
+    p._drop_counter(83)
     # The same counter from pc/quotes, and one in coins alone.
     p._drop_counter(80)
     p._on_quotes_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), JSON.stringify({"quotes": [], "counters": [
         {"ledger_id": 81, "seller": "Hannah Boggs", "item": "flour", "qty": 2, "amount": 0, "original": 4, "age_seconds": 5,
-            "counter_pay_items": [{"item": "duck_pendant", "qty": 1}], "counter_payment": "1 duck pendant", "original_payment": "4 coins"},
+            "counter_pay_items": [{"item": "duck_pendant", "qty": 1}], "original_payment": "4 coins"},
         {"ledger_id": 82, "seller": "John Ellis", "item": "ale", "qty": 1, "amount": 3, "original": 2, "age_seconds": 5}]}).to_utf8_buffer())
     _check("listed with goods", p.counter_button_text(p.counters[81]), "Give 1 duck pendant")
     _check("coins alone", p.counter_button_text(p.counters[82]), "Pay 3 coins")
@@ -969,6 +985,7 @@ func _test_opens_for_an_offer_to_the_player() -> void:
     _answer_quotes(p, [STEW_QUOTE])
     _check("open", p.visible, true)
     _check("on the offers", p.visible_quotes().size(), 1)
+    _check("and asks for all that stands open", sent[-1][0], "quotes")
     _check("his words", p.words_label.text, "John Ellis: “A bowl of stew, six coins.”")
     var before := sent.size()
     p._on_take(STEW_QUOTE)
@@ -1000,6 +1017,13 @@ func _test_opens_not_for_others() -> void:
     p.host.huddle_members = [{"name": "John Ellis"}, {"name": "Mary Pell"}]
     p.note_quote_posted(_posted(7, ""))
     _check("to nobody by name, the two alone", p._auto.is_empty(), false)
+    var everyone: Array = p.host.huddle_members
+    p._on_auto_tick()
+    p.host.huddle_members = everyone + [{"name": "Hannah Boggs"}]
+    _answer_quotes(p, [STEW_QUOTE])
+    _check("a third joins first: no box", [p.visible, p._auto.is_empty()], [false, true])
+    p.host.huddle_members = everyone
+    p.note_quote_posted(_posted(7, ""))
     p.reset_huddle()
     _check("he walks away: no box", p._auto.is_empty(), true)
     p.note_quote_posted(_posted(7, "pc-1"))
@@ -1073,6 +1097,16 @@ func _test_closed_offer_stays_quiet() -> void:
     p._on_auto_tick()
     _answer_quotes(p, [again])
     _check("a better price: open", p.visible, true)
+    # An offer that is waiting is not lost to a later one that is turned down.
+    p.close()
+    p.host.busy = true
+    p.note_quote_posted(_posted(20, "pc-1"))
+    p.note_quote_posted(_posted(8, "pc-1"))
+    p.host.busy = false
+    p._on_auto_tick()
+    var ale := {"quote_id": 20, "seller": "John Ellis", "item": "ale", "qty": 1, "amount": 2, "lines": [{"item": "ale", "qty": 1}]}
+    _answer_quotes(p, [again, ale])
+    _check("the first still opens it", p.visible, true)
     _free(p)
     _done()
 
@@ -1095,5 +1129,19 @@ func _test_a_held_button_counts_on() -> void:
     _check("held for three", p.qty, 5)
     press.call(0)
     _check("a tap again", p.qty, 6)
+    plus.button_down.emit()
+    _check("counting", plus.get_child(0).is_stopped(), false)
+    p.close()
+    _check("the box shut under the finger: it stops", plus.get_child(0).is_stopped(), true)
+    # Held down to none: the good's own line goes away under the finger.
+    p.host.pc_inventory = PACK
+    p.open()
+    p.start_deal("John Ellis", "ale")
+    p._on_add_good("flour")
+    var minus: Button = p.goods_steppers["flour"]["row"].get_child(0)
+    minus.button_down.emit()
+    minus.get_child(0).timeout.emit()
+    _check("the line is gone", p.goods_box.get_child_count(), 0)
+    _check("and counts no more", minus.get_child(0).is_stopped(), true)
     _free(p)
     _done()

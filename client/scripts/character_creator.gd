@@ -24,8 +24,8 @@ extends Control
 
 signal saved(character_name: String)
 signal closed
-## The player said no to a seller's counter here, so the Pay box drops it too.
-signal counter_refused(ledger_id: int)
+## The player answered a seller's counter here, so the Pay box drops it.
+signal counter_answered(ledger_id: int)
 
 const COLOR_BG = Color(0.05, 0.03, 0.02, 0.7)
 const COLOR_PANEL_BG = Color(0.12, 0.09, 0.07, 0.98)
@@ -712,6 +712,8 @@ func _on_buy_sent(result: int, code: int, _headers: PackedStringArray, body: Pac
         # The engine's refusal names the cause (too few coins, the seller left).
         _buy_failed(good, str(data.get("error", "")) if data is Dictionary else "")
         return
+    if terms.has("in_response_to"):
+        counter_answered.emit(int(terms["in_response_to"]))
     var seller := str(terms.get("seller", ""))
     var amount := int(terms.get("amount", 0))
     var early: Dictionary = _early_frames.get(int(data.get("ledger_id", 0)), {})
@@ -742,7 +744,7 @@ func _on_accept_counter(good: String) -> void:
 
 ## The countered offer is already closed; saying no needs no request.
 func _on_refuse_counter(good: String) -> void:
-    counter_refused.emit(int(_buys.get(good, {}).get("ledger_id", 0)))
+    counter_answered.emit(int(_buys.get(good, {}).get("ledger_id", 0)))
     _buys.erase(good)
     _rebuild_rows()
 

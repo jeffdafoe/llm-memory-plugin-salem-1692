@@ -225,10 +225,15 @@ func _test_buy_button_only_with_a_holder() -> void:
     _check("buy — no Accept on it", _line_buttons("felt_hat"), ["No"])
     _creator._on_accept_counter("felt_hat")
     _check("buy — nothing is sent for it", _creator._buys["felt_hat"]["state"], "countered")
-    var refused := []
-    _creator.counter_refused.connect(func(id: int): refused.append(id), CONNECT_ONE_SHOT)
+    var answered := []
+    var hear := func(id: int): answered.append(id)
+    _creator.counter_answered.connect(hear)
     _creator._on_refuse_counter("felt_hat")
-    _check("buy — the Pay box hears the No", refused, [7])
+    _check("buy — the Pay box hears the No", answered, [7])
+    _creator._on_buy_sent(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _pay_body({"ledger_id": 12, "state": "pending"}),
+        "felt_hat", {"seller": "Josiah Thorne", "amount": 9, "in_response_to": 11})
+    _check("buy — and an Accept", answered, [7, 11])
+    _creator.counter_answered.disconnect(hear)
     _creator._buys = {"felt_hat": {"state": "declined", "seller": "Josiah Thorne", "message": "x"}}
     _check("buy — Buy again after a no", _line_buttons("felt_hat"), ["Buy"])
     _creator._buys = {}

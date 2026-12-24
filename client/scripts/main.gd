@@ -559,7 +559,7 @@ func _build_ui() -> void:
     config_layer.add_child(character_creator)
     character_creator.visible = false
     character_creator.saved.connect(_on_character_saved)
-    character_creator.counter_refused.connect(func(ledger_id: int): talk_panel_layer.pay_panel.drop_counter(ledger_id))
+    character_creator.counter_answered.connect(func(ledger_id: int): talk_panel_layer.pay_panel.drop_counter(ledger_id))
     character_creator.closed.connect(func():
         _set_modal_blocker("character_creator", false)
         editor.popup_open = false

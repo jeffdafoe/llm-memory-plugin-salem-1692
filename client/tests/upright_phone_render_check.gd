@@ -191,8 +191,7 @@ func _step_pay_opens() -> void:
     _talk.vendor_last_lines = {"John Ellis": "There is, and it's hot. Three coins the bowl, with bread."}
     box.quotes = [{"quote_id": 1, "seller": "John Ellis", "item": "stew", "qty": 1, "amount": 3,
         "consume_now": true, "targeted": true, "lines": []}]
-    box._auto = {"kind": "quote", "id": 1, "seller": "John Ellis"}
-    box._open_by_itself()
+    box._open_by_itself("John Ellis")
 
 
 func _step_pay_deal() -> void:
