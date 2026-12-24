@@ -1670,3 +1670,8 @@ type roomEventWireDTO struct {
 	// only when the player walked to the work.
 	WalkedTo string `json:"walked_to,omitempty"`
 }
+
+// privateTo tells the hub who the line is for (selfAddressed).
+func (d roomEventWireDTO) privateTo() (sim.ActorID, bool) {
+	return sim.ActorID(d.ActorID), d.Private
+}

@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"log"
 	"net/http/httptest"
-	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -133,14 +133,15 @@ func TestPrivateFrame_NoPlayerIsDroppedAndRecorded(t *testing.T) {
 	onWorld(t, w, func(world *sim.World) {
 		world.Actors["nologin"] = &sim.Actor{ID: "nologin", DisplayName: "Nobody", Kind: sim.KindPC}
 	})
-	var logs bytes.Buffer
+	var logs lockedLog
+	before := log.Writer()
 	log.SetOutput(&logs)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	t.Cleanup(func() { log.SetOutput(before) })
 
 	for actorID, reason := range map[sim.ActorID]string{"gone": "no such actor", "nologin": "the actor has no login", "": "the event names no actor"} {
 		for name, evt := range privateEvents(actorID) {
 			hub := NewHub(TranslateEvent) // Run is not started: a frame let through stays queued
-			logs.Reset()
+			logs.reset()
 			onWorld(t, w, func(world *sim.World) { hub.Handle(world, evt) })
 
 			if n := len(hub.broadcast); n != 0 {
@@ -157,11 +158,11 @@ func TestPrivateFrame_NoPlayerIsDroppedAndRecorded(t *testing.T) {
 			if alarm.Consecutive != 1 || !strings.Contains(alarm.Detail, reason) {
 				t.Errorf("%s for %q: alarm = %+v, want one drop with reason %q", name, actorID, alarm, reason)
 			}
-			if !strings.Contains(logs.String(), reason) {
-				t.Errorf("%s for %q: log = %q, want the reason %q", name, actorID, logs.String(), reason)
+			if !strings.Contains(logs.text(), reason) {
+				t.Errorf("%s for %q: log = %q, want the reason %q", name, actorID, logs.text(), reason)
 			}
 			raised, _ := json.Marshal(alarm)
-			if strings.Contains(string(raised), "SECRET") || strings.Contains(logs.String(), "SECRET") {
+			if strings.Contains(string(raised), "SECRET") || strings.Contains(logs.text(), "SECRET") {
 				t.Errorf("%s for %q: the private text is in the alarm or the log", name, actorID)
 			}
 		}
@@ -228,15 +229,20 @@ func TestRoomEvent_PayloadDecidesWhoGetsIt(t *testing.T) {
 	w := triggerWorld(t)
 	for _, tc := range []struct {
 		name       string
-		dto        roomEventWireDTO
+		data       any
+		target     string
 		wantQueued bool
 		wantTarget string
 	}{
-		{"private", roomEventWireDTO{ActorID: "bram", Kind: "new_kind", Private: true}, true, "alice"},
-		{"private, no player", roomEventWireDTO{ActorID: "gone", Kind: "new_kind", Private: true}, false, ""},
-		{"public", roomEventWireDTO{ActorID: "bram", Kind: "new_kind"}, true, ""},
+		{"private", roomEventWireDTO{ActorID: "bram", Kind: "new_kind", Private: true}, "", true, "alice"},
+		{"private, as a pointer", &roomEventWireDTO{ActorID: "bram", Kind: "new_kind", Private: true}, "", true, "alice"},
+		{"private, wrong target on the frame", roomEventWireDTO{ActorID: "bram", Kind: "new_kind", Private: true}, "bob", true, "alice"},
+		{"private, no player", roomEventWireDTO{ActorID: "gone", Kind: "new_kind", Private: true}, "", false, ""},
+		{"public", roomEventWireDTO{ActorID: "bram", Kind: "new_kind"}, "", true, ""},
 	} {
-		hub := NewHub(func(sim.Event) (WireFrame, bool) { return WireFrame{Type: "room_event", Data: tc.dto}, true })
+		hub := NewHub(func(sim.Event) (WireFrame, bool) {
+			return WireFrame{Type: "room_event", Target: tc.target, Data: tc.data}, true
+		})
 		onWorld(t, w, func(world *sim.World) { hub.Handle(world, nil) })
 		f, queued := queuedFrame(hub)
 		if queued != tc.wantQueued || f.target != tc.wantTarget {
@@ -259,6 +265,31 @@ func TestPrivateFrame_StampedLoginWins(t *testing.T) {
 			t.Errorf("%s: queued=%v target=%q, want alice", name, ok, f.target)
 		}
 	}
+}
+
+// lockedLog captures the process-wide log. Locked, because another goroutine may
+// log while the test reads.
+type lockedLog struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *lockedLog) reset() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.buf.Reset()
+}
+
+func (l *lockedLog) text() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
 }
 
 // queuedFrame takes a frame from a hub whose Run is not started, without waiting.

@@ -26,7 +26,7 @@ type WireFrame struct {
 	// Private says the frame is for one player (LLM-1530), so an empty Target
 	// must never be read as "every client". The hub then takes the login from
 	// ForActor, and drops the frame when there is none. Neither is on the wire.
-	// onlyFor sets both; the hub calls it itself for a private room_event.
+	// onlyFor sets both; the hub calls it itself for a selfAddressed payload.
 	Private  bool        `json:"-"`
 	ForActor sim.ActorID `json:"-"`
 }
@@ -38,6 +38,12 @@ func onlyFor(actorID sim.ActorID, frame WireFrame) WireFrame {
 	frame.Private = true
 	frame.ForActor = actorID
 	return frame
+}
+
+// selfAddressed is a payload that itself says whether it is for one player, and
+// for which. Go matches the method set, so a pointer to the payload counts too.
+type selfAddressed interface {
+	privateTo() (actorID sim.ActorID, private bool)
 }
 
 // hubFrame is one marshalled frame on its way to the hub goroutine, with the
@@ -226,10 +232,13 @@ func (h *Hub) Handle(w *sim.World, evt sim.Event) {
 	if !ok {
 		return
 	}
-	// A room_event says in its payload whether it is private. Reading that here,
-	// not at each place that builds one, means none can forget it and broadcast.
-	if d, isRoomEvent := frame.Data.(roomEventWireDTO); isRoomEvent && d.Private {
-		frame = onlyFor(sim.ActorID(d.ActorID), frame)
+	// Ask the payload here, not at each place that builds one, so that none can
+	// forget it and broadcast. The payload also wins over a Target on the frame.
+	if p, ok := frame.Data.(selfAddressed); ok {
+		if actorID, private := p.privateTo(); private {
+			frame = onlyFor(actorID, frame)
+			frame.Target = ""
+		}
 	}
 	if frame.Private && frame.Target == "" {
 		login, reason := loginOf(w, frame.ForActor)
