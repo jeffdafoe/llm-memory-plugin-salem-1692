@@ -1,7 +1,7 @@
 // The loading screen's lamp (LLM-1539). It flickers over the page while the game
 // loads. When the game is ready it sets window.salemGameReady and calls
 // window.salemLamp.out(): the flame is gone at once, the screen goes black,
-// lightning strikes, and the game is there. The flag is for a game that is ready
+// lightning strikes, and the game fades in. The flag is for a game that is ready
 // before this script has come.
 //
 // The bar is for the whole load. Godot knows only its own download, which is the
@@ -59,17 +59,17 @@
     // The end, from the call to out(). It is meant to startle: the bar fills, and
     // with no sign before it the flame is gone in one frame. The dark lantern
     // shows for a moment, the screen cuts to black, lightning strikes twice, the
-    // second time nearer, and after one second of black the game is there. Nothing
-    // fades: each thing is there or not. All parts run for the same time, so that
-    // none ends before the others.
+    // second time nearer, and after one second of black the game fades in, very
+    // quickly. Nothing else fades: each thing is there or not. All parts run for
+    // the same time, so that none ends before the others.
     //
     // Two flashes, and no more: three in one second can start a seizure.
     const BAR_FILLS = 150;
     const BLACK_AT = 400;
     const GAME_SHOWS_AT = 2180;
-    const END = GAME_SHOWS_AT + 20;
+    const END = GAME_SHOWS_AT + 250;
     const LIGHT_GOES = [[0, 1], [BAR_FILLS, 1], [BAR_FILLS + 1, 0], [END, 0]];
-    const DARK_COMES_AND_GOES = shownBetween(BLACK_AT, GAME_SHOWS_AT);
+    const DARK_COMES_AND_GOES = [[0, 0], [BLACK_AT, 0], [BLACK_AT + 1, 1], [GAME_SHOWS_AT, 1], [END, 0]];
     // The lamp leaves while the black is solid.
     const LAMP_LEAVES = [[0, 1], [500, 1], [600, 0], [END, 0]];
     // Each has its clap at the same moment: the far one higher and quieter.
