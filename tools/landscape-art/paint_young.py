@@ -56,8 +56,9 @@ def main():
             "output_format": "png", "background": "transparent", "prompt": prompt,
             "input_references": [{"type": "image_url", "image_url": {"url": "data:image/png;base64," + reference}}],
         }, key)
-        with open(path, "wb") as f:
+        with open(path + ".part", "wb") as f:       # a half-written picture must not pass for one
             f.write(picture)
+        os.replace(path + ".part", path)
         print("wrote %s, cost $%s" % (path, cost), flush=True)
 
     for name in [args.name] if args.name else book["pictures"]:

@@ -120,8 +120,9 @@ def snow(sprite, face):
     pale = face & solid & (sprite[..., :3] @ E.LUMA > 128)      # not the bark that the face's edge took in
     for x in np.nonzero(pale.any(0))[0]:
         top, low = np.nonzero(pale[:, x])[0][[0, -1]]
-        for y in range(top, low):
-            a[y, x] = lit if y < low - 2 else mid
+        for y in range(top, low):          # over the dark step in the face too
+            if solid[y, x]:
+                a[y, x] = lit if y < low - 2 else mid
     for y, x in zip(*np.nonzero(face & solid)):
         if y and not solid[y - 1, x]:
             a[y - 1, x] = B.rgb("8d9eae")
