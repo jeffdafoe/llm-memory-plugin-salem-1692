@@ -38,6 +38,7 @@ const TALK := [
 
 ## Popup -> its steps, methods here, in the order a player meets them.
 const POPUPS := {
+    "credits": ["_step_credits", "_step_credits_end"],
     "pay": ["_step_typing", "_step_pay_opens", "_step_pay_deal", "_step_pay_give_note"],
 }
 const STEP_FRAMES := 30
@@ -166,6 +167,21 @@ func _follow_keys() -> void:
         _build_phone_keys()
     if _keys != null:
         _keys.visible = up
+
+
+# --- the credits scroll ---
+
+var _credits: CanvasLayer = null
+
+func _step_credits() -> void:
+    _credits = load("res://scripts/credits_scroll.gd").new()
+    _vp.add_child(_credits)
+    _credits.open()
+
+
+func _step_credits_end() -> void:
+    _credits._roll = _credits.Roll.OFF
+    _credits.body_scroll.scroll_vertical = 100000
 
 
 # --- the Pay box (LLM-1499) ---

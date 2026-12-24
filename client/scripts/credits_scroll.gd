@@ -114,7 +114,7 @@ const CREDITS := [
         ["Godot Engine", "https://godotengine.org/", []],
     ]],
     ["Inspired by", [
-        ["Brunnfeld agentic village", "https://github.com/marcopatzelt/brunnfeld-agentic-world", [
+        ["Brunnfeld Agentic World", "https://github.com/marcopatzelt/brunnfeld-agentic-world", [
             [["by Marco Patzelt", "https://github.com/marcopatzelt"]],
         ]],
     ]],
@@ -134,6 +134,9 @@ var _font: Font = null
 var _italic: Font = null
 var _heading_font: FontVariation = null
 var _rod_width_px := 0
+## Design px per art pixel of the rods: ROD_PIXEL, and 3 on a touch screen, where
+## the text and with it the paper are half as big again.
+var _rod_pixel := ROD_PIXEL
 var _paper_height := 0.0
 var _tween: Tween = null
 ## Each rod's pictures at the current width (0 top, 1 bottom), indexed
@@ -173,6 +176,7 @@ func _ready() -> void:
     _heading_font = FontVariation.new()
     _heading_font.base_font = _font
     _heading_font.spacing_glyph = 3
+    _rod_pixel = OrientationGuard.text_size(ROD_PIXEL)
     _build_ui()
     visible = false
     set_process_unhandled_input(true)
@@ -495,10 +499,10 @@ func _turn_rods() -> void:
     top_step = roll_step(up)
     bottom_step = roll_step(still_below)
 
-    _top_angle += (scrolled - _top_moved) / (ROD_PIXEL * roll_radius(top_step))
+    _top_angle += (scrolled - _top_moved) / (_rod_pixel * roll_radius(top_step))
     _top_moved = scrolled
     var bottom_moved := scrolled - clip
-    _bottom_angle += (bottom_moved - _bottom_moved) / (ROD_PIXEL * roll_radius(bottom_step))
+    _bottom_angle += (bottom_moved - _bottom_moved) / (_rod_pixel * roll_radius(bottom_step))
     _bottom_moved = bottom_moved
     top_frame = rod_frame_at(_top_angle)
     bottom_frame = rod_frame_at(_bottom_angle)
@@ -568,24 +572,25 @@ static func rod_body_radius(height_px: int) -> float:
     return (float(height_px - 4) - 3.0) / 2.0
 
 
-## Size the paper to the viewport: full width up to PAPER_WIDTH, and the text
+## Size the paper to the viewport: full width up to PAPER_WIDTH (as much
+## bigger as the text on a touch screen), and the text
 ## scrolls inside it when the credits run taller than the room left over.
 func _layout() -> void:
     var view := root.get_viewport_rect().size
-    var overhang := float(ROD_OVERHANG_PX * ROD_PIXEL)
-    var paper_width := minf(PAPER_WIDTH, view.x - 2.0 * SIDE_MARGIN - 2.0 * overhang)
-    paper_width = floorf(paper_width / ROD_PIXEL) * ROD_PIXEL
+    var overhang := float(ROD_OVERHANG_PX * _rod_pixel)
+    var paper_width := minf(OrientationGuard.text_size(int(PAPER_WIDTH)), view.x - 2.0 * SIDE_MARGIN - 2.0 * overhang)
+    paper_width = floorf(paper_width / _rod_pixel) * _rod_pixel
 
-    var rod_width_px := int(paper_width / ROD_PIXEL) + 2 * ROD_OVERHANG_PX
+    var rod_width_px := int(paper_width / _rod_pixel) + 2 * ROD_OVERHANG_PX
     if rod_width_px != _rod_width_px:
         _rod_width_px = rod_width_px
-        var rod_size := Vector2(rod_width_px * ROD_PIXEL, ROD_HEIGHT_PX * ROD_PIXEL)
+        var rod_size := Vector2(rod_width_px * _rod_pixel, ROD_HEIGHT_PX * _rod_pixel)
         _build_rod_frames(rod_width_px)
         top_rod.custom_minimum_size = rod_size
         bottom_rod.custom_minimum_size = rod_size
         _turn_rods()
 
-    var chrome := 2.0 * ROD_HEIGHT_PX * ROD_PIXEL + 2.0 * CURL_HEIGHT + 2.0 * PAD_Y
+    var chrome := 2.0 * ROD_HEIGHT_PX * _rod_pixel + 2.0 * CURL_HEIGHT + 2.0 * PAD_Y
     var room := maxf(80.0, view.y - 2.0 * VIEWPORT_MARGIN - chrome)
     var content_height := content.get_combined_minimum_size().y
     body_scroll.custom_minimum_size = Vector2(paper_width - 2.0 * (PAD_X + PAPER_BORDER), minf(content_height, room))

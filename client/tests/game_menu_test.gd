@@ -25,6 +25,7 @@ const TESTS := [
     "_test_name",
     "_test_sound",
     "_test_phone_sizes",
+    "_test_as_tall_as_its_contents",
     "_test_standing",
     "_test_standing_reaches_the_menu",
     "_test_editor_leaves_the_menu_alone",
@@ -358,6 +359,33 @@ func _test_phone_sizes() -> void:
     _check("turned: under the lower bar", panel.get_global_rect().position.y, 66.0)
     _check("turned: fits the 720 design height", panel.get_global_rect().end.y <= 720.0, true)
     _check("turned: lower rows, and the panel shrank", panel.size.y < tall, true)
+    _done()
+
+
+## As in the game: everything arrives while the menu is shut, and only then is
+## it opened. The wrapped lines take their real height a frame or two after they
+## show, and the panel must follow them down.
+func _test_as_tall_as_its_contents() -> void:
+    _menu.set_username("jeff")
+    _menu.set_village_date("1692-12-24", "winter")
+    _menu.set_village_hour(10)
+    for i in 3:
+        await process_frame
+    _menu.set_character_name("Jefferey")
+    _menu.set_clothes_visible(true)
+    _menu.set_lodging("Tavern", "through tomorrow")
+    _menu.set_story(STORY)
+    for i in 3:
+        await process_frame
+    for opened in ["first", "second"]:
+        await _click(_centre(_bar.menu_button))
+        for i in 5:
+            await process_frame
+        var panel: Control = _menu.ui_panel()
+        _check("%s opening: no empty space under Logout" % opened,
+            [panel.size.y, panel.get_global_rect().end.y - _menu.logout_row.get_global_rect().end.y],
+            [panel.get_combined_minimum_size().y, 1.0])
+        _menu.close()
     _done()
 
 
