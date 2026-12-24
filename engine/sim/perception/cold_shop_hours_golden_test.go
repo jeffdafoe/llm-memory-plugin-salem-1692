@@ -125,7 +125,7 @@ func init() {
 // coldLinesOf renders the subject's cold lines alone.
 func coldLinesOf(snap *sim.Snapshot, a *sim.ActorSnapshot) string {
 	var b strings.Builder
-	renderColdSelf(&b, buildColdSelf(snap, a))
+	renderColdSelf(&b, buildColdSelf(snap, "", a))
 	return b.String()
 }
 

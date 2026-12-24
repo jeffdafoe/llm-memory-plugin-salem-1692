@@ -1263,7 +1263,7 @@ func buildActorView(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 		PackBoundHome:          travelerPackBoundHome(snap, a),
 		HoursAwake:             computeHoursAwake(snap.LocalMinuteOfDay, a.ScheduleStartMin, a.ScheduleEndMin),
 		InFlightProduction:     buildInFlightProduction(snap, actorID, a),
-		Cold:                   buildColdSelf(snap, a),
+		Cold:                   buildColdSelf(snap, actorID, a),
 	}
 }
 

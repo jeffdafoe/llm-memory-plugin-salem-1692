@@ -29,6 +29,8 @@ var clientTriggerKinds = map[string]struct{}{
 	// LLM-844: show the figure at the treeline now (forced: no cooldown, no
 	// roll, no time-since-dusk check).
 	"treeline_figure": {},
+	// LLM-1503: a line for the player to read as a popup, {"text": …}.
+	clientTriggerNotice: {},
 }
 
 var (

@@ -57,6 +57,8 @@ func NewEnvironmentRepo() *EnvironmentRepo {
 			ColdWarmRecoveryPerMinuteX100:      sim.DefaultColdWarmRecoveryPerMinuteX100,
 			ColdClearRecoveryPerMinuteX100:     sim.DefaultColdClearRecoveryPerMinuteX100,
 			ColdFrostPerMinuteX100:             sim.DefaultColdFrostPerMinuteX100,
+			ColdWearyChilledPerMinuteX100:      sim.DefaultColdWearyChilledPerMinuteX100,
+			ColdWearyRedPerMinuteX100:          sim.DefaultColdWearyRedPerMinuteX100,
 			ColdProduceSapPct:                  sim.DefaultColdProduceSapPct,
 			// Snow cover (LLM-850) — mirror the pg parse fallbacks.
 			SnowBuildPerMinuteX100:     sim.DefaultSnowBuildPerMinuteX100,

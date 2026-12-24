@@ -71,7 +71,7 @@ func TestColdSelf_LowHomeHearthIsNotPromised(t *testing.T) {
 	}{{0, false}, {time.Minute, false}, {59 * time.Minute, false}, {time.Hour, true}, {3 * time.Hour, true}} {
 		snap, id, _ := homeWithHearth(hearthClock.Add(tt.left)) // "low" is under 60 minutes here
 		var b strings.Builder
-		renderColdSelf(&b, buildColdSelf(snap, snap.Actors[id]))
+		renderColdSelf(&b, buildColdSelf(snap, id, snap.Actors[id]))
 		if got := strings.Contains(b.String(), "the fire there will warm you through"); got != tt.want {
 			t.Errorf("%v of fire left: promises the fire = %v, want %v:\n%s", tt.left, got, tt.want, b.String())
 		}
@@ -141,7 +141,7 @@ func TestColdSelf_HomeFireFollowsTheSweep(t *testing.T) {
 					t.Fatalf("the sweep moved the cold by %d in ten minutes, want warm=%v", moved, tt.warm)
 				}
 				var b strings.Builder
-				renderColdSelf(&b, buildColdSelf(snap, a))
+				renderColdSelf(&b, buildColdSelf(snap, "", a))
 				if got := strings.Contains(b.String(), "the fire here is working the chill out of you"); got != tt.warm {
 					t.Errorf("says the fire warms = %v, want %v:\n%s", got, tt.warm, b.String())
 				}
