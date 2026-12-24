@@ -54,6 +54,9 @@ type RecordStore interface {
 	LoadTravelerEvents(ctx context.Context, names []string, start, end time.Time) ([]sim.SimDayEvent, error)
 	// LoadTravelerDealings: LoadDealingsBetween for a traveler and a villager.
 	LoadTravelerDealings(ctx context.Context, names []string, villager sim.ActorID, villagerName string, start, end time.Time, limit int) ([]sim.SimDayEvent, error)
+	// LoadVillageRecord: every row of everybody, travelers too, in [start, end), oldest
+	// first, at most limit rows (LLM-1562).
+	LoadVillageRecord(ctx context.Context, start, end time.Time, limit int) ([]sim.SimDayEvent, error)
 	// LoadDealings: the rows of these people that can be a trade, a payment or a job
 	// (sim.CourtDealingKinds), in [start, end), oldest first.
 	LoadDealings(ctx context.Context, ids []sim.ActorID, start, end time.Time) ([]sim.CourtRecordRow, error)

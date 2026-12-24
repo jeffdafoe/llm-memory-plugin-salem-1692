@@ -47,7 +47,7 @@ func TestReadRecord_Traveler(t *testing.T) {
 		},
 		{
 			name: "a villager, and no traveler of the name", person: "Lewis Walker", travelers: []string{peddler},
-			want: []string{"The record of Lewis Walker, Dec 22 to Dec 23:\nDec 22"},
+			want: []string{"The record of Lewis Walker, Dec 22 to Dec 23:\n(Lines, by kind: talk 1.)\nDec 22"},
 			not:  []string{"traveler"},
 		},
 		{
@@ -89,7 +89,7 @@ func TestReadRecord_Traveler(t *testing.T) {
 			}
 			r := &Runner{ctx: ctx, w: w, records: records}
 			s := &session{r: r, info: sim.CourtSessionInfo{Case: &sim.CourtCase{ID: caseID}}}
-			got := s.readRecord(ctx, c.person, c.with, "2026-12-22", "2026-12-23", 0)
+			got := s.readRecord(ctx, c.person, c.with, "2026-12-22", "2026-12-23", everything, 0)
 			for _, want := range c.want {
 				if !strings.Contains(got, want) {
 					t.Errorf("the answer lacks %q:\n%s", want, got)

@@ -33,10 +33,13 @@ const (
 	maxDealingRows = 20000
 )
 
+// kindsSchema is the argument `kinds` of read_record and search_record (search.go).
+const kindsSchema = `{"type": "array", "items": {"type": "string", "enum": ["deals", "made", "goods", "work", "moves", "court", "other", "talk"]}, "description": "Optional. Only lines of these kinds: deals (paid, sold, handed over, offered, turned down, given back, orders that ran out), made (goods made at a trade or baked, and what that used up), goods (gathered, eaten, used), work (hires, jobs, wages), moves (where they went, and when they shut), court, other, talk (every word said, and notes left at a door). Left out: every kind but talk."}`
+
 var toolSpecs = []llm.ToolSpec{
 	{
 		Name:        "read_record",
-		Description: "Read the village's record for one person, a villager or a traveler, over a span of days: everything they did (what they paid, sold, handed over, gathered, made at their trade and what it used up, ate, where they went), every word said in the conversations they were part of, by them and by others, and what others handed over, gave, paid or paid back to them. Each line begins with the one who did it, so a sale can have two lines: one says that the buyer paid, the other that the seller handed over the goods. A meal eaten on the spot, and several goods bought together, are handed over as they are paid and have no line for it, so there a payment alone does not show that nothing came. A line for something made has the time when it was finished. At a trade, the materials left the maker's goods when the work was begun, and salt or sage added to better it at the end; the flour for bread baked at home went at the end. With `with`, only what passed between the two of them: the conversations both were in, and each one's dealings naming the other — and after it, the orders still open between them now, whatever the dates, each with its number: what was paid, what is not yet handed over, and when each order runs out and gives its coin back on its own. The record does not say which order a handover was for; the open orders do. A traveler who came through the village can be read too, also after he has left, by his name with or without his trade: the answer says that he is a traveler, and has what he did, what was said where he was, and what others did with him. Dates are village dates, YYYY-MM-DD, both days included; at most 7 days at a time. With no dates, today and the two days before. A long record comes in parts: the answer says how many there are, and you read the others with `part`.",
+		Description: "Read the village's record for one person, a villager or a traveler, over a span of days: everything they did (what they paid, sold, handed over, gathered, made at their trade and what it used up, ate, where they went), and what others handed over, gave, paid or paid back to them. The words said in the conversations they were part of, by them and by others, are left out unless you ask for them with `kinds`, because they are most of a record; the answer says how many there are. Ask for them when the matter turns on what somebody said, promised or threatened. With `about`, only the lines that name a word. To follow a thing through the village, use search_record and not one person after another. Each line begins with the one who did it, so a sale can have two lines: one says that the buyer paid, the other that the seller handed over the goods. A meal eaten on the spot, and several goods bought together, are handed over as they are paid and have no line for it, so there a payment alone does not show that nothing came. A line for something made has the time when it was finished. At a trade, the materials left the maker's goods when the work was begun, and salt or sage added to better it at the end; the flour for bread baked at home went at the end. With `with`, only what passed between the two of them: each one's dealings naming the other, and with the kind talk the conversations both were in — and after it, the orders still open between them now, whatever the dates, each with its number: what was paid, what is not yet handed over, and when each order runs out and gives its coin back on its own. The record does not say which order a handover was for; the open orders do. A traveler who came through the village can be read too, also after he has left, by his name with or without his trade: the answer says that he is a traveler, and has what he did, what was said where he was, and what others did with him. Dates are village dates, YYYY-MM-DD, both days included; at most 7 days at a time. With no dates, today and the two days before. A long record comes in parts: the answer says how many there are, and you read the others with `part`.",
 		Schema: json.RawMessage(`{
             "type": "object",
             "properties": {
@@ -44,9 +47,27 @@ var toolSpecs = []llm.ToolSpec{
                 "with":   {"type": "string", "description": "Optional. Another villager, or a traveler: read only what passed between the two. One of the two must be a villager."},
                 "from":   {"type": "string", "description": "Optional. First day, YYYY-MM-DD."},
                 "to":     {"type": "string", "description": "Optional. Last day, YYYY-MM-DD."},
-                "part":   {"type": "integer", "minimum": 1, "description": "Optional. Which part of a long record to read; the first when left out. Give the same person, with and dates as before."}
+                "about":  {"type": "string", "description": "Optional. A good, a name or another word: only the lines that name it, such as salt, or grey coat. A line must have every word that you give."},
+                "kinds":  ` + kindsSchema + `,
+                "part":   {"type": "integer", "minimum": 1, "description": "Optional. Which part of a long record to read; the first when left out. Give the same person, with, dates, about and kinds as before."}
             },
             "required": ["person"],
+            "additionalProperties": false
+        }`),
+	},
+	{
+		Name:        "search_record",
+		Description: "Search the record of the whole village, villagers and travelers, for a good, a name or another word, and read only the lines that name it, from everybody, in the order of time. This is the way to follow a thing: who had it, who sold it, what it was used for. Talk that names it is left out unless you ask for it with `kinds`; the answer says how many such lines there are. A deal can have a line from each side, and an order one when it is paid and one when it is handed over, so two lines are not always two deals. A line names a good as the village calls it: if nothing is found, ask_about_goods has the name. Dates are village dates, YYYY-MM-DD, both days included; at most 14 days at a time. With no dates, today and the six days before.",
+		Schema: json.RawMessage(`{
+            "type": "object",
+            "properties": {
+                "about": {"type": "string", "description": "What to look for: a good, a name or another word, such as salt, or grey coat. A line must have every word that you give, so give few."},
+                "kinds": ` + kindsSchema + `,
+                "from":  {"type": "string", "description": "Optional. First day, YYYY-MM-DD."},
+                "to":    {"type": "string", "description": "Optional. Last day, YYYY-MM-DD."},
+                "part":  {"type": "integer", "minimum": 1, "description": "Optional. Which part of a long answer to read; the first when left out. Give the rest as before."}
+            },
+            "required": ["about"],
             "additionalProperties": false
         }`),
 	},
@@ -132,13 +153,28 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 	switch call.Name {
 	case "read_record":
 		var a struct {
-			Person, With, From, To string
-			Part                   int
+			Person, With, From, To, About string
+			Kinds                         []string
+			Part                          int
 		}
 		if err := decodeArgs(call.Arguments, &a); err != nil {
 			return err.Error()
 		}
-		return s.readRecord(ctx, a.Person, a.With, a.From, a.To, a.Part)
+		filter, err := newRecordFilter(a.About, a.Kinds)
+		if err != nil {
+			return err.Error() + "."
+		}
+		return s.readRecord(ctx, a.Person, a.With, a.From, a.To, filter, a.Part)
+	case "search_record":
+		var a struct {
+			About, From, To string
+			Kinds           []string
+			Part            int
+		}
+		if err := decodeArgs(call.Arguments, &a); err != nil {
+			return err.Error()
+		}
+		return s.searchRecord(ctx, a.About, a.Kinds, a.From, a.To, a.Part)
 	case "look_in_purse":
 		var a struct{ Person string }
 		if err := decodeArgs(call.Arguments, &a); err != nil {
@@ -345,17 +381,13 @@ func (s *session) recordParty(ctx context.Context, name string, start, end time.
 
 // readRecord answers read_record from the durable record. part counts from 1; 0 is the
 // first part too (left out).
-func (s *session) readRecord(ctx context.Context, person, with, from, to string, part int) string {
-	loc := s.info.Location
-	if loc == nil {
-		loc = time.Local
-	}
-	start, end, err := recordWindow(from, to, s.r.time(), loc)
+func (s *session) readRecord(ctx context.Context, person, with, from, to string, filter recordFilter, part int) string {
+	loc := s.location()
+	start, end, err := recordWindow(from, to, s.r.time(), loc, defaultSpanDays, maxSpanDays)
 	if err != nil {
 		return "[refused] " + err.Error()
 	}
-	lastDay := end.Add(-time.Nanosecond).In(loc)
-	span := fmt.Sprintf("%s to %s", start.In(loc).Format("Jan 2"), lastDay.Format("Jan 2"))
+	span := spanWords(start, end, loc)
 	who, msg := s.recordParty(ctx, person, start, end, span)
 	if msg != "" {
 		return msg
@@ -401,25 +433,11 @@ func (s *session) readRecord(ctx context.Context, person, with, from, to string,
 		log.Printf("court: %s: read_record: %v", s.info.Case.ID, err)
 		return recordUnreadable
 	}
-	lines := renderEvents(events, loc, s.info.ItemKinds)
-	if len(lines) == 0 {
-		return strings.TrimSuffix(fmt.Sprintf("%s, %s: nothing is recorded.\n%s", header, span, notes), "\n") + openOrders
+	after := openOrders
+	if openOrders != "" && len(events) > maxDealingRows {
+		after = "\n(The record goes on past this point; read fewer days to see the rest.)" + openOrders
 	}
-	parts := recordParts(lines)
-	part = max(part, 1)
-	if part > len(parts) {
-		return fmt.Sprintf("[refused] %s, %s, has %d part(s); there is no part %d.", header, span, len(parts), part)
-	}
-	more := ""
-	if len(parts) > 1 {
-		span += fmt.Sprintf(", part %d of %d", part, len(parts))
-	}
-	if part < len(parts) {
-		more = fmt.Sprintf("\n(The record goes on. Read on with part %d.)", part+1)
-	} else if openOrders != "" && len(events) > maxDealingRows {
-		more = "\n(The record goes on past this point; read fewer days to see the rest.)"
-	}
-	return fmt.Sprintf("%s, %s:\n%s%s%s%s", header, span, notes, strings.Join(parts[part-1], "\n"), more, openOrders)
+	return recordAnswer(header, span, notes, renderRecord(events, loc, s.info.ItemKinds), filter, part, after)
 }
 
 // heading is the person as the heading of a record names them.
@@ -431,8 +449,8 @@ func (p recordParty) heading() string {
 }
 
 // recordWindow turns village dates into [start, end) instants. The record
-// reaches back to April 2026.
-func recordWindow(from, to string, now time.Time, loc *time.Location) (time.Time, time.Time, error) {
+// reaches back to April 2026. days is the window without dates, maxDays the longest one.
+func recordWindow(from, to string, now time.Time, loc *time.Location, days, maxDays int) (time.Time, time.Time, error) {
 	day := func(t time.Time) time.Time {
 		y, m, d := t.In(loc).Date()
 		return time.Date(y, m, d, 0, 0, 0, 0, loc)
@@ -463,7 +481,7 @@ func recordWindow(from, to string, now time.Time, loc *time.Location) (time.Time
 		}
 		last = t
 	}
-	first := last.AddDate(0, 0, -(defaultSpanDays - 1))
+	first := last.AddDate(0, 0, -(days - 1))
 	if strings.TrimSpace(from) != "" {
 		t, err := parse(from)
 		if err != nil {
@@ -471,7 +489,7 @@ func recordWindow(from, to string, now time.Time, loc *time.Location) (time.Time
 		}
 		first = t
 		if strings.TrimSpace(to) == "" {
-			last = first.AddDate(0, 0, defaultSpanDays-1)
+			last = first.AddDate(0, 0, days-1)
 			if last.After(day(now)) {
 				last = day(now)
 			}
@@ -482,8 +500,8 @@ func recordWindow(from, to string, now time.Time, loc *time.Location) (time.Time
 	}
 	// Calendar days, not elapsed hours: across a clock change a day is 23 or 25
 	// hours long.
-	if !last.Before(first.AddDate(0, 0, maxSpanDays)) {
-		return time.Time{}, time.Time{}, fmt.Errorf("read at most %d days at a time", maxSpanDays)
+	if !last.Before(first.AddDate(0, 0, maxDays)) {
+		return time.Time{}, time.Time{}, fmt.Errorf("read at most %d days at a time", maxDays)
 	}
 	return first, last.AddDate(0, 0, 1), nil
 }
