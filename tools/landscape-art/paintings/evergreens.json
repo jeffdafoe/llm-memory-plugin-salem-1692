@@ -1,13 +1,28 @@
 {
   "model": "google/gemini-nano-banana-3",
   "painted": "2026-12-24, through OpenRouter",
-  "note": "white-pine-4 is the storm-battered one.",
-  "subject": "A single mature eastern white pine tree (Pinus strobus), the whole tree from root flare to tip, painted as scenery for a 2D village game set in New England in 1692. The reference picture is a maple from the same game: match its light, colors' softness and level of detail, so both look painted by the same artist, but do not copy its shape or species.",
-  "trees": {
-    "white-pine-1": "The shape: tall and slender, about two and a half times as tall as it is wide. Long level limbs of very uneven length, upswept at the tips, in loose layers with sky showing between a few of them. The top is ragged and open, a little lopsided, with two or three tufts reaching up at different heights.",
-    "white-pine-2": "The shape: an old forest-grown pine, narrow, about two and a half times as tall as wide, with a tall bare lower trunk for the bottom quarter, then full plumed foliage. The silhouette is jagged: limbs reach out farther on the right than on the left, and the crown ends in a broken, windswept, flat-ish top.",
-    "white-pine-3": "The shape: a slim, full pine, about 2.3 times as tall as wide, dense foliage that mostly hides the trunk, broken into overlapping feathery plumes that point outward and slightly up. The outline is ragged everywhere, never a smooth oval or a cone. The top is a loose uneven tuft, not a point.",
-    "white-pine-4": "The shape: a windswept coastal New England pine, slender, about two and a half times as tall as wide, plumes streaming slightly toward the right, uneven gaps between the limb layers, one long low limb on the right side, and a ragged, irregular top."
-  },
-  "style": "Soft, feathery blue-green needles in plumes, dark in the gaps and lit on top; dark grey-brown trunk with rough bark. Large clear clusters of light and shade that still read when the picture is shrunk to 230 pixels tall. Seen from the front and slightly above, soft daylight from the upper left. A smooth hand-painted illustration with visible brush shapes: not pixel art, no blocky pixels, not a photograph. One tree only, centered, with a small margin on every side. No ground, no grass, no cast shadow, no other objects, no text, no border. Transparent background."
+  "kinds": {
+    "white-pine": {
+      "aspect_ratio": "9:16",
+      "note": "white-pine-4 is the storm-battered one.",
+      "subject": "A single mature eastern white pine tree (Pinus strobus), the whole tree from root flare to tip, painted as scenery for a 2D village game set in New England in 1692. The reference picture is a maple from the same game: match its light, colors' softness and level of detail, so both look painted by the same artist, but do not copy its shape or species.",
+      "trees": {
+        "white-pine-1": "The shape: tall and slender, about two and a half times as tall as it is wide. Long level limbs of very uneven length, upswept at the tips, in loose layers with sky showing between a few of them. The top is ragged and open, a little lopsided, with two or three tufts reaching up at different heights.",
+        "white-pine-2": "The shape: an old forest-grown pine, narrow, about two and a half times as tall as wide, with a tall bare lower trunk for the bottom quarter, then full plumed foliage. The silhouette is jagged: limbs reach out farther on the right than on the left, and the crown ends in a broken, windswept, flat-ish top.",
+        "white-pine-3": "The shape: a slim, full pine, about 2.3 times as tall as wide, dense foliage that mostly hides the trunk, broken into overlapping feathery plumes that point outward and slightly up. The outline is ragged everywhere, never a smooth oval or a cone. The top is a loose uneven tuft, not a point.",
+        "white-pine-4": "The shape: a windswept coastal New England pine, slender, about two and a half times as tall as wide, plumes streaming slightly toward the right, uneven gaps between the limb layers, one long low limb on the right side, and a ragged, irregular top."
+      },
+      "style": "Soft, feathery blue-green needles in plumes, dark in the gaps and lit on top; dark grey-brown trunk with rough bark. Large clear clusters of light and shade that still read when the picture is shrunk to 230 pixels tall. Seen from the front and slightly above, soft daylight from the upper left. A smooth hand-painted illustration with visible brush shapes: not pixel art, no blocky pixels, not a photograph. One tree only, centered, with a small margin on every side. No ground, no grass, no cast shadow, no other objects, no text, no border. Transparent background."
+    },
+    "hemlock": {
+      "aspect_ratio": "3:4",
+      "subject": "A single eastern hemlock tree (Tsuga canadensis), the whole tree from root flare to tip, painted as scenery for a 2D village game set in New England in 1692. The reference picture is a maple from the same game: match its light, colors' softness and level of detail, so both look painted by the same artist, but do not copy its shape or species.",
+      "trees": {
+        "hemlock-1": "The shape: a soft, dense, broad pyramid, about 1.6 times as tall as it is wide, with foliage nearly to the ground and only a short bare trunk. Its thin top shoot nods over to one side. The outline is feathery and uneven, never a neat cone.",
+        "hemlock-2": "The shape: a graceful old hemlock, about 1.7 times as tall as wide, with long arching limbs that sweep outward and hang down at the tips like lace, in loose overlapping layers with a few dark gaps, and a short trunk showing at the foot. The nodding top leans gently to the right.",
+        "hemlock-3": "The shape: a slender younger hemlock, about 2 times as tall as wide, loose and airy, with fine drooping branch tips all round, a slightly wavering trunk, a short bare foot, and a long nodding top shoot."
+      },
+      "style": "Fine, short, flat needles in lacy, feathery sprays that droop at the tips; deep forest green, a little warm, lighter yellow-green on the lit tips, dark in the gaps; reddish-brown furrowed trunk, mostly hidden. Large clear clusters of light and shade that still read when the picture is shrunk to 180 pixels tall. Seen from the front and slightly above, soft daylight from the upper left. A smooth hand-painted illustration with visible brush shapes: not pixel art, no blocky pixels, not a photograph. One tree only, centered, with a small margin on every side. No ground, no grass, no cast shadow, no other objects, no cones hanging, no text, no border. Transparent background."
+    }
+  }
 }

@@ -56,10 +56,11 @@ def main():
         book = json.load(f)
     with open(args.key_file, encoding="utf-8-sig") as f:
         key = f.read().strip()
+    kind = book["kinds"][args.name.rsplit("-", 1)[0]]
     body = {
-        "model": book["model"], "n": 1, "resolution": "1K", "aspect_ratio": "9:16",
+        "model": book["model"], "n": 1, "resolution": "1K", "aspect_ratio": kind["aspect_ratio"],
         "output_format": "png", "background": "transparent",
-        "prompt": " ".join((book["subject"], book["trees"][args.name], book["style"])),
+        "prompt": " ".join((kind["subject"], kind["trees"][args.name], kind["style"])),
         "input_references": [{"type": "image_url", "image_url": {"url": "data:image/png;base64," + example()}}],
     }
     request = urllib.request.Request(URL, data=json.dumps(body).encode(),
