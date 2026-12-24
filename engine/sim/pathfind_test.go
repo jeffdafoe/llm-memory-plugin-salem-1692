@@ -27,6 +27,7 @@ func TestTerrainCost(t *testing.T) {
 		{sim.TerrainCobblestone, 1},
 		{sim.TerrainLightGrass, 3},
 		{sim.TerrainDarkGrass, 3},
+		{sim.TerrainRoughGrass, 3},
 		{sim.TerrainShallowWater, 0},
 		{sim.TerrainDeepWater, 0},
 		{99, 1}, // unknown → walkable, cheap

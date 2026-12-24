@@ -45,10 +45,10 @@ STONE = 0.75
 COBBLE_SEED = 4
 
 # terrain.gd ids
-DIRT, LIGHT_GRASS, DARK_GRASS, COBBLESTONE, SHALLOW_WATER, DEEP_WATER = 1, 2, 3, 4, 5, 6
-# Bottom to top: land overlaps water, dark grass grows over light, the cobbled
-# paths lie on everything.
-LAYER_ORDER = [DEEP_WATER, SHALLOW_WATER, DIRT, LIGHT_GRASS, DARK_GRASS, COBBLESTONE]
+DIRT, LIGHT_GRASS, DARK_GRASS, COBBLESTONE, SHALLOW_WATER, DEEP_WATER, ROUGH_GRASS = 1, 2, 3, 4, 5, 6, 7
+# Bottom to top: land overlaps water, dark grass grows over light and rough
+# grass over both, the cobbled paths lie on everything.
+LAYER_ORDER = [DEEP_WATER, SHALLOW_WATER, DIRT, LIGHT_GRASS, DARK_GRASS, ROUGH_GRASS, COBBLESTONE]
 SEASONS = ["summer", "autumn", "winter", "snowy"]
 
 
@@ -325,6 +325,30 @@ def paint_grass(seed, pal, dense):
     return cv.img
 
 
+def paint_rough(seed, pal):
+    """Old grass that nobody cuts or grazes (the burying ground, LLM-1557): long
+    blades fallen every way, not combed upright, with thin places where the
+    earth shows."""
+    rnd = random.Random(seed)
+    tones = tone_map(rnd)
+    cv = Canvas(pal["base"])
+    tone_blobs(cv, rnd, [pal["shade"], pal["lit"]], 170, 70, 220, 90, 45)
+    lay = cv.layer()
+    d = ImageDraw.Draw(lay)
+    for _ in range(26):
+        x = rnd.uniform(0, W)
+        y = rnd.uniform(0, W)
+        for _ in range(9):
+            r = rnd.uniform(18, 58)
+            bx = x + rnd.uniform(-80, 80)
+            by = y + rnd.uniform(-45, 45)
+            cv.wrap_draw(d, lambda dr, xx, yy, r=r: dr.ellipse((xx - r * 1.3, yy - r * 0.7, xx + r * 1.3, yy + r * 0.7), fill=rgb(pal["earth"])), bx, by, r * 1.4)
+    cv.blend(lay, 5)
+    speckle(cv, rnd, [pal["earth_lit"], pal["dark"]], 5000, 2.5, 5)
+    blades(cv, rnd, 17000, (30, 70), 62, (6, 9), pal["dark"], pal["mid"], pal["light"], tones)
+    return cv.img
+
+
 def paint_dirt(seed, pal):
     rnd = random.Random(seed)
     cv = Canvas(pal["base"])
@@ -530,6 +554,8 @@ SUMMER = {
                       clover="76a64a", petals=["f2eee0", "f4d65a", "e9e4f2"], centre="e0b23a"),
     DARK_GRASS: dict(base="456f31", shade="375c29", lit="5a8139", dark="2c4d23", mid="4f7a35", light="7aa24a",
                      clover="5e9140", petals=["eae6d8"], centre="d4a83a"),
+    ROUGH_GRASS: dict(base="5d7436", shade="4a5f2e", lit="7b8a42", dark="38492a", mid="68803a", light="a2a858",
+                      earth="6b5540", earth_lit="86705a"),
     DIRT: dict(base="7d6044", damp="634a34", dry="94765a", dark="533d2a", light="a3876a",
                stones=["8d8274", "9a8f80", "7e7466"], stone_lit="bdb3a3"),
     COBBLESTONE: dict(gap="4a4036", gap_dark="2f2922", moss="4f5a33",
@@ -544,7 +570,7 @@ SUMMER = {
 LEAVES = ["c8702a", "d99a3a", "a8452a", "b8862e"]
 # Leaves per texture. A third of the first counts (1100 / 850 / 500 / 310),
 # which littered the ground (Jeff, 2026-11-12).
-LEAF_COUNTS = {LIGHT_GRASS: 370, DARK_GRASS: 280, DIRT: 170, COBBLESTONE: 100}
+LEAF_COUNTS = {LIGHT_GRASS: 370, DARK_GRASS: 280, ROUGH_GRASS: 280, DIRT: 170, COBBLESTONE: 100}
 LEAF_SEED = 500
 
 AUTUMN = {
@@ -552,6 +578,8 @@ AUTUMN = {
                       clover="909345", leaves=LEAVES),
     DARK_GRASS: dict(base="6b7137", shade="595e2e", lit="81853f", dark="484c26", mid="757a3b", light="9f9d4e",
                      clover="7c823e", leaves=LEAVES),
+    ROUGH_GRASS: dict(base="7c763c", shade="645f33", lit="958c4a", dark="4f4a2a", mid="867f42", light="b7a861",
+                      earth="66513c", earth_lit="806a54", leaves=LEAVES),
     DIRT: dict(SUMMER[DIRT], base="76593f", damp="5d4532", dry="8b6d50", dark="4d3826", light="9c7f62", leaves=LEAVES),
     COBBLESTONE: dict(SUMMER[COBBLESTONE], moss="5a5a33", leaves=LEAVES),
     SHALLOW_WATER: dict(SUMMER[SHALLOW_WATER], base="4c8592", deep="3d717e", lit="5f9ba5"),
@@ -561,6 +589,8 @@ AUTUMN = {
 WINTER = {
     LIGHT_GRASS: dict(base="7c7d57", shade="686a49", lit="908f68", dark="56583d", mid="838561", light="a5a179", clover="7d835e"),
     DARK_GRASS: dict(base="646b48", shade="535a3c", lit="787d56", dark="454b33", mid="6c734e", light="8b8e66", clover="6f7652"),
+    ROUGH_GRASS: dict(base="6b6746", shade="54523a", lit="85805a", dark="47442f", mid="767150", light="989069",
+                      earth="5d4d3c", earth_lit="75634e"),
     DIRT: dict(SUMMER[DIRT], base="6c5644", damp="574536", dry="7f6853", dark="4a3a2d", light="917b66",
                stones=["858078", "918b82", "79746c"], stone_lit="b0aaa0"),
     COBBLESTONE: dict(SUMMER[COBBLESTONE], gap="433b33", moss="4a4e36", stones=["86847f", "94918b", "7a7874", "9c9993"], warm="8a7d6c"),
@@ -575,6 +605,7 @@ SNOWY = {
     # The same seed as light grass under snow: the two grasses look alike, so
     # the patches of dark grass disappear under the snow.
     DARK_GRASS: dict(SNOW, through="grass", poke="7d8263", poke_dark="5c6149"),
+    ROUGH_GRASS: dict(SNOW, through="grass", poke="857d58", poke_dark="5f593f"),
     DIRT: dict(SNOW, base="d8dfe5", through="mud", mud="9c9188", mud_dark="6f645b"),
     COBBLESTONE: dict(SUMMER[COBBLESTONE], gap="b9c4ce", gap_dark="8d99a5", moss="c9d3dc", cap="eef3f7",
                       stones=["8e8c88", "9c9995", "84827e"], warm="8e857a"),
@@ -598,12 +629,16 @@ def paint(terrain, season):
 def paint_ground(terrain, season, pal):
     if season == "snowy" and terrain in (LIGHT_GRASS, DARK_GRASS):
         return paint_snow(20, pal)
+    if season == "snowy" and terrain == ROUGH_GRASS:
+        return paint_snow(22, pal)
     if season == "snowy" and terrain == DIRT:
         return paint_snow(21, pal)
     if terrain == LIGHT_GRASS:
         return paint_grass(1, pal, False)
     if terrain == DARK_GRASS:
         return paint_grass(2, pal, True)
+    if terrain == ROUGH_GRASS:
+        return paint_rough(11, pal)
     if terrain == DIRT:
         return paint_dirt(3, pal)
     if terrain == COBBLESTONE:
@@ -832,13 +867,13 @@ def write_pack_script():
         "const EDGE_WOBBLE: float = 0.6",
         "",
         "## Terrains whose blade tips reach past their edge.",
-        "const FRINGE_TERRAINS: Array[int] = [%d, %d]" % (LIGHT_GRASS, DARK_GRASS),
+        "const FRINGE_TERRAINS: Array[int] = [%d, %d, %d]" % (LIGHT_GRASS, DARK_GRASS, ROUGH_GRASS),
         "## Terrains that meet with no shadow or dark rim between them, per",
         "## season (default for a season not named). Under snow the land types",
         "## all look alike, so only cobbles and water keep their edges.",
         "const SOFT_EDGE_TERRAINS: Dictionary = {",
-        '    "default": [%d, %d],' % (LIGHT_GRASS, DARK_GRASS),
-        '    "snowy": [%d, %d, %d],' % (DIRT, LIGHT_GRASS, DARK_GRASS),
+        '    "default": [%d, %d, %d],' % (LIGHT_GRASS, DARK_GRASS, ROUGH_GRASS),
+        '    "snowy": [%d, %d, %d, %d],' % (DIRT, LIGHT_GRASS, DARK_GRASS, ROUGH_GRASS),
         "}",
         "## Water: no edge shading of its own; it lies below the land, with a",
         "## bank face, a shaded margin and a broken line of foam at the shore.",
