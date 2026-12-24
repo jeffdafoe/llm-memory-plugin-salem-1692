@@ -111,6 +111,7 @@ func TestClientEvent_NoPCAndEmptyDetail(t *testing.T) {
 	for _, body := range []string{
 		`{"kind":"treeline_figure_shown"}`,
 		`{"kind":"treeline_figure_shown","detail":null}`,
+		`{"kind":"frame_rate"}`,
 	} {
 		if rec := postBody(t, h, "/api/village/client-event", "tok", body, nil); rec.Code != http.StatusNoContent {
 			t.Fatalf("%s = %d, want 204; body=%s", body, rec.Code, rec.Body.String())

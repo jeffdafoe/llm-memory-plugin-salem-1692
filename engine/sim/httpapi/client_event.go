@@ -48,6 +48,9 @@ var clientEventKinds = map[string]struct{}{
 	"treeline_figure_shown":   {},
 	"treeline_figure_gone":    {},
 	"treeline_figure_skipped": {},
+	// LLM-1527: how smoothly the village runs on a player's device, one row per
+	// few minutes of play.
+	"frame_rate": {},
 }
 
 // ClientEventStore writes and reads client_event rows. *pg.ClientEventsRepo
