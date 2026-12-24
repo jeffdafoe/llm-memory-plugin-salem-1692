@@ -106,6 +106,10 @@ func TestTownRepairNamedFromAfarOnlyWhenItFits(t *testing.T) {
 	}
 }
 
+// The page's half of the limit, with a fixed clock, is
+// perception.TestWorkThatEndsAsAPromisedJobBeginsIsOffered; the command's is
+// TestTaskMayEndAsAPromisedJobBegins.
+
 // A player's repair is a short game, so the length of a hand's window does not bar it.
 func TestPlayerMendsWhateverHeHasPromised(t *testing.T) {
 	w, cancel := buildBusinessDamageWorld(t)

@@ -405,14 +405,15 @@ func startWrightJob(w *World, actor *Actor, o *Order, obj *VillageObject, svc Wr
 	if workerHasLiveJob(w, actor.ID) {
 		return nil, ModelFacingError{Msg: "you have taken a hired job — see it through first, then do this work. The order stays open."}
 	}
-	// LLM-1522: or promised to begin one before this work would end.
-	takes := WrightJobDuration(w.Settings, svc)
-	if err := refuseTaskPastPromisedJob(w, actor, takes, now); err != nil {
-		return nil, ModelFacingError{Msg: err.Error() + " The order stays open."}
-	}
 	if !o.ExpiresAt.IsZero() && !now.Before(o.ExpiresAt) {
 		finalizeOrderTerminal(w, o, OrderStateExpired, now)
 		return nil, ModelFacingError{Msg: "that order has run out of time and is closed, so there is no job here now."}
+	}
+	// LLM-1522: nor does he start work that would run past a job he has promised. Below the
+	// expiry, because the refusal says that the order stays open.
+	takes := WrightJobDuration(w.Settings, svc)
+	if err := refuseTaskPastPromisedJob(w, actor, takes, now); err != nil {
+		return nil, ModelFacingError{Msg: err.Error() + " The order stays open."}
 	}
 	name := sourceActivityObjectName(w, obj)
 	if WrightServiceDueBusiness(w.VillageObjects, o.BuyerID, svc, w.Settings) != obj {

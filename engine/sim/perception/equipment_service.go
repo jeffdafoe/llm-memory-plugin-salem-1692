@@ -89,7 +89,8 @@ type WrightRoundsView struct {
 	Start *WrightJobView
 	// Short is the buy steer for the first job whose stone or nails he lacks
 	// (the LLM-717 resupply, generalized to both materials). Nil when a job
-	// starts here, every job has what it takes, or there are no jobs.
+	// starts here, every job has what it takes or waits (WaitsFor), or there
+	// are no jobs.
 	Short *WrightMaterialBuyView
 	// WalkTo is the job to walk to when nothing starts here and nothing is
 	// short: the first job he is not standing at. Nil otherwise.
@@ -454,7 +455,9 @@ func buildWrightRounds(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.A
 	if v.Start == nil {
 		for i := range v.Jobs {
 			j := &v.Jobs[i]
-			if j.Have < j.Need {
+			// A job that waits needs nothing yet, and must not send him shopping past
+			// one that fits (LLM-1522).
+			if j.Have < j.Need && j.WaitsFor == nil {
 				v.Short = buildWrightMaterialBuy(snap, actorID, actorSnap, j.Material, j.Need-j.Have)
 				break
 			}
