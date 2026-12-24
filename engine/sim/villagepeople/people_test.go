@@ -307,7 +307,10 @@ func checkNotes(t *testing.T, seed uint64, p Person, c character, o outfit) {
 		ok := true
 		if ramps, isHair := hairWords[note]; isHair {
 			for layer, colours := range o { // hair and beard. Under a coif there is neither
-				if hair, has := colours["hair"]; has && !slices.Contains(ramps, hair) {
+				if !strings.HasPrefix(layer, "hair") && !strings.HasPrefix(layer, "beard") {
+					continue
+				}
+				if hair, has := colours["hair"]; !has || !slices.Contains(ramps, hair) {
 					t.Errorf("seed %d: %s: %s in colour %d", seed, p.Name, layer, hair)
 				}
 			}
