@@ -182,7 +182,7 @@
             ],
             "door": {"square": [5, 9], "at": [88, 159], "facing": "north"},
             "keeper": {"square": [8, 8], "at": [136, 142], "facing": "south"},
-            "court": {"square": [5, 2], "at": [88, 47], "facing": "south", "door": [28, 75], "way": [[54, 76], [74, 52]]},
+            "court": {"square": [5, 2], "at": [88, 47], "facing": "south", "door": [28, 75], "way": [[48, 73], [74, 50]]},
             "stations": [
                 {"id": "deacon_west", "kind": "seat", "square": [4, 5], "at": [72, 84], "facing": "south", "pose": "seat"},
                 {"id": "deacon_east", "kind": "seat", "square": [6, 5], "at": [104, 84], "facing": "south", "pose": "seat"},

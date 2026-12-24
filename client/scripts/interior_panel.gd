@@ -149,7 +149,8 @@ const BUBBLE_ANCHOR_Y := -36.0
 const WARES_SECONDS := 5.0
 ## Coming and going (LLM-754): someone who leaves turns and walks off this far
 ## (art px) toward the way out, fading over the last FADE_SECONDS; a newcomer
-## walks in the same way. WALK_SPEED is art px a second.
+## walks in the same way. Whoever goes by a door that is drawn does not fade:
+## they walk through it (THROUGH). WALK_SPEED is art px a second.
 const WALK_OFF := 40.0
 const WALK_SPEED := 24.0
 const FADE_SECONDS := 0.5
@@ -163,6 +164,22 @@ const DOOR_PAST := 8.0
 ## reaches left of and above their feet.
 const DOOR_CUT := "DoorCut"
 const DOOR_CUT_ROOM := Vector2(64, 96)
+## The meta of someone going through one of a room's drawn doors (LLM-1534): which
+## door it is, by what _swing_open calls it. By the near door they walk on until
+## they are out of sight, cut off at the room's bottom edge; NEAR_DOOR_PAST is how
+## far below it (art px) nothing of them shows. In a doorway in the back wall (the
+## Magistrate's, the upstairs hall's) they stand DOORWAY_IN behind the sill: the
+## door opens on them, and shuts over them. A hall's open doorway is HALL_DOORWAY
+## in its door's tap rect (which is wider), right of the open door. A vacant room's
+## door stands open and shuts over nobody: they go on DOORWAY_ASIDE past the
+## doorway's right side, behind the wall.
+const THROUGH := "through"
+const NEAR_DOOR_PAST := 40.0
+## How long (s) a door stays open after someone is through it.
+const DOORWAY_HOLD := 0.2
+const DOORWAY_IN := 2.0
+const DOORWAY_ASIDE := 12.0
+const HALL_DOORWAY := Rect2(12, 4, 20, 30)
 ## How long a stall that has just shut waits to hear that its keeper left.
 const SHUT_WAIT := 0.5
 const LEAVING_PREFIX := "leaving_"
@@ -2027,19 +2044,20 @@ func _sprite_of(holder: Node2D) -> AnimatedSprite2D:
 
 
 ## Where someone at `at` comes in from and goes out to: a stall's nearer side
-## (whoever is behind its counter goes by _by_door instead), a room's door — or, for a room's
-## keeper, the room's `keeper_door` when it has one (the Inn's stairs).
-func _doorway(at: Vector2, keeper := false) -> Vector2:
+## (whoever is behind its counter goes by _by_door instead), a room's door — or, by
+## the `stairs` up, the room's `keeper_door` when it has one.
+func _doorway(at: Vector2, stairs := false) -> Vector2:
     if is_stall() or not room.has("door"):
         var size: Vector2i = room.get("size", Vector2i(128, 112))
         var middle := (float(room.get("counter_from", 0)) + size.x) / 2.0
         return at + Vector2(-WALK_OFF if at.x < middle else WALK_OFF, 0)
-    var door := _spot_point(room["keeper_door"] if keeper and room.has("keeper_door") else room["door"])
+    var door := _spot_point(room["keeper_door"] if stairs and room.has("keeper_door") else room["door"])
     return door + Vector2(0, 8) if at.distance_to(door) < 4.0 else door
 
 
-## A newcomer walks in from the doorway to their spot, fading in — from the
-## doorway, or (`from_doorway` false) on from wherever a redraw caught them.
+## A newcomer walks in from the doorway to their spot, through a door that is
+## drawn, or fading in where there is none — from the doorway, or
+## (`from_doorway` false) on from wherever a redraw caught them.
 ## The holder carries an "entering" meta until they are there.
 func _walk_in(holder: Node2D, spot: Dictionary, from_doorway: bool) -> void:
     var home: Vector2 = holder.get_meta("home")
@@ -2061,62 +2079,202 @@ func _walk_in(holder: Node2D, spot: Dictionary, from_doorway: bool) -> void:
         # in from the village, they use the front door, as anyone does (LLM-1245).
         # (_doorway_seen still holds who was in the building before this redraw.)
         var from_within := _doorway_seen.has(str(holder.name))
-        holder.position = _doorway(home, holder.has_meta("keeper") and from_within)
-        holder.modulate.a = 0.0
-        if not from_within:
-            _swing_open(InteriorRooms.OUTSIDE)
+        var by := _way_by(str(_doorway_seen[str(holder.name)]["room"]) if from_within else InteriorRooms.OUTSIDE)
+        if _swings(by):
+            holder.position = _aside(by) if vacant_rooms.has(by) else _past_door(by)
+            _swing_open(by)
+        else:
+            holder.position = _doorway(home, _is_stairs_up(by) or (holder.has_meta("keeper") and from_within))
+            holder.modulate.a = 0.0
     holder.set_meta("entering", true)
-    if holder.has_meta("keeper"):
+    # Someone fading in goes by no drawn door, wherever they stand.
+    var door := _doorway_at(holder.position) if holder.modulate.a >= 1.0 else ""
+    if door != "":
+        # Out of the doorway first, and on from there.
+        var at := holder.position
+        holder.set_meta(THROUGH, door)
+        holder.position = _way_point(door)
+        if holder.has_meta("keeper"):
+            _by_the_way_out(holder, home)
+        var out: Array = [_way_point(door)]
+        if not _is_near_door(door) and at.x > _door_frame(door).end.x:
+            out.push_front(_past_door(door))
+        holder.set_meta("via", out + (holder.get_meta("via", []) as Array))
+        holder.position = at
+        _go_through(holder)
+    elif holder.has_meta("keeper"):
         _by_the_way_out(holder, home)
     _walk(holder, home, WALK_SPEED, str(spot.get("facing", "south")), str(spot.get("pose", "stand")),
-        func(): holder.remove_meta("entering"), 1.0, 0.0, FADE_SECONDS * (1.0 - holder.modulate.a))
+        _arrived.bind(holder), 1.0, 0.0, FADE_SECONDS * (1.0 - holder.modulate.a))
 
 
-## The Magistrate comes in (LLM-1326): by his own door, up the stair and into the
+## A newcomer is where they were going, whole.
+func _arrived(holder: Node2D) -> void:
+    holder.remove_meta("entering")
+    if holder.has_meta(THROUGH):
+        holder.remove_meta(THROUGH)
+        _uncut(holder)
+
+
+## The Magistrate comes in (LLM-1326): by his own door, once it is open, up the stair and into the
 ## pulpit — or, redrawn on the way, on from where he had got to.
 func _court_in(holder: Node2D, home: Vector2, spot: Dictionary, from_doorway: bool) -> void:
     var way: Array = (room["court"]["way"] as Array).duplicate()
     if from_doorway:
-        holder.position = room["court"]["door"]
-        holder.modulate.a = 0.0
+        holder.position = _past_door(COURT_DOOR)
+        way.push_front(room["court"]["door"])
         _swing_open(COURT_DOOR)
     elif holder.has_meta("court_left"):
         way = (holder.get_meta("court_left") as Array).slice(0, -1)
         holder.remove_meta("court_left")
     holder.set_meta("entering", true)
+    holder.set_meta(THROUGH, COURT_DOOR)
+    _go_through(holder)
     holder.set_meta("via", way)
     _walk(holder, home, WALK_SPEED, str(spot.get("facing", "south")), str(spot.get("pose", "stand")), func():
-        holder.remove_meta("entering")
+        _arrived(holder)
         _set_for_occasion())
-    var fades := holder.create_tween()
-    fades.tween_property(holder, "modulate:a", 1.0, maxf(FADE_SECONDS * (1.0 - holder.modulate.a), 0.01))
-    holder.set_meta("fade", fades)
 
 
 ## He goes as he came: down the stair and out by his own door, which opens as he
 ## reaches it. `was` is how he was drawn: one who leaves on his way in turns round
-## and goes back by the points he had passed. (On so short a way his door may
-## still be opening as he fades, as the front door does for anyone.)
+## and goes back by the points he had passed.
 func _court_out(ghost: Node2D, was: Dictionary) -> void:
     var way: Array = (room["court"]["way"] as Array).duplicate()
     if bool(was["entering"]) and was["route_left"] is Array:
         way = way.slice(0, maxi(0, way.size() - (was["route_left"] as Array).size() + 1))
     way.reverse()
-    var out: Vector2 = room["court"]["door"]
-    var seconds := 0.0
-    var at := ghost.position
-    for point in way + [out]:
-        seconds += at.distance_to(point) / WALK_SPEED
-        at = point
+    # Unless he is caught in his doorway still: straight back out.
+    if not _in_doorway(COURT_DOOR, ghost.position):
+        way.append(room["court"]["door"])
+    _walk_through(ghost, COURT_DOOR, way)
+
+
+## Someone leaving walks by `way` to the drawn door `door` (THROUGH), and through
+## it. It is open when they reach it; on a walk too short for that it opens at
+## once. The tween lives on the ghost, so it goes with them.
+func _walk_through(ghost: Node2D, door: String, way: Array) -> void:
+    ghost.modulate.a = 1.0
+    ghost.set_meta(THROUGH, door)
+    _go_through(ghost)
     ghost.set_meta("via", way)
-    _walk(ghost, out, WALK_SPEED, "south", "stand", ghost.queue_free)
-    var fade := minf(FADE_SECONDS, seconds)
-    var fades := ghost.create_tween()
-    fades.tween_property(ghost, "modulate:a", 0.0, maxf(fade, 0.01)).set_delay(seconds - fade)
-    ghost.set_meta("fade", fades)
     var opens := ghost.create_tween()
-    opens.tween_callback(_swing_open.bind(COURT_DOOR)).set_delay(maxf(0.0, seconds - FADE_SECONDS - HALL_DOOR_SWING))
+    opens.tween_callback(_swing_open.bind(door)) \
+        .set_delay(maxf(0.0, _walk_seconds(ghost.position, way) - HALL_DOOR_SWING))
     ghost.set_meta("door_swing", opens)
+    # Behind a door in the back wall _go_through sees them gone, once it is shut.
+    if _is_near_door(door):
+        _walk(ghost, _past_door(door), WALK_SPEED, "south", "stand", ghost.queue_free)
+    else:
+        _walk(ghost, _past_door(door), WALK_SPEED, "north")
+
+
+## Which of this room's ways someone takes to or from `other`, a room of the
+## building or OUTSIDE, by where the way leads: the way there, or else by the
+## hall (from the common room to a room upstairs). "" when it is this room, or
+## has no such way.
+func _way_by(other: String) -> String:
+    if is_stall() or other == room_name:
+        return ""
+    # The common room has no name of its own; a way to it says "common".
+    var where := other if other != "" else "common"
+    for to in [where, "hall"] if where != InteriorRooms.OUTSIDE else [where]:
+        if InteriorRooms.way_square(room, to) != Vector2i(-1, -1):
+            return to
+    return ""
+
+
+## Where feet stand before the way that leads to `to`.
+func _way_point(to: String) -> Vector2:
+    for spot in [room.get("door", {})] + room.get("spots", []):
+        if str(spot.get("leads", "")) == to:
+            return _spot_point(spot)
+    return _spot_point(room.get("door", {}))
+
+
+## Whether the way that leads to `by` is the stairs up from the common room (its
+## `keeper_door`), not the room's own way out.
+func _is_stairs_up(by: String) -> bool:
+    return by != "" and room.has("keeper_door") and str(room.get("door", {}).get("leads", "")) != by
+
+
+## Where someone going through the drawn door `door` is gone: out of sight, below
+## the near door, or in the doorway of one in the back wall, where it shuts over them.
+func _past_door(door: String) -> Vector2:
+    if _is_near_door(door):
+        return Vector2(_way_point(door).x, room["size"].y + NEAR_DOOR_PAST)
+    var frame := _door_frame(door)
+    return Vector2(frame.get_center().x, frame.end.y - DOORWAY_IN)
+
+
+## Out of sight in a vacant room, behind the wall at the right of its doorway.
+func _aside(door: String) -> Vector2:
+    return Vector2(_door_frame(door).end.x + DOORWAY_ASIDE, _past_door(door).y)
+
+
+## The doorway of a door in the back wall, as it is with the door open.
+func _door_frame(door: String) -> Rect2:
+    if door == COURT_DOOR:
+        return room["court_art"]["opening"]
+    for spot in room.get("spots", []):
+        if str(spot.get("leads", "")) == door and spot.get("tap", null) is Rect2:
+            return Rect2((spot["tap"] as Rect2).position + HALL_DOORWAY.position, HALL_DOORWAY.size)
+    return Rect2()
+
+
+## Whether feet at `at` are in the doorway of `door`: past the near door's
+## square, or over the sill of one in the back wall (or, upstairs, behind the wall
+## beside it: _aside).
+func _in_doorway(door: String, at: Vector2) -> bool:
+    if _is_near_door(door):
+        return at.y > _way_point(door).y + 0.5
+    var frame := _door_frame(door)
+    var beside := 0.0 if door == COURT_DOOR else DOORWAY_ASIDE
+    return at.y < frame.end.y and at.x >= frame.position.x and at.x <= frame.end.x + beside
+
+
+## The door whose doorway feet at `at` are in, "" for none. (Not the
+## Magistrate's: only he goes by it, _court_in.)
+func _doorway_at(at: Vector2) -> String:
+    for spot in [room.get("door", {})] + room.get("spots", []):
+        var to := str(spot.get("leads", ""))
+        if _swings(to) and _in_doorway(to, at):
+            return to
+    return ""
+
+
+## Each frame for someone going through a door (LLM-1534): in the doorway they
+## are cut off at its edge and the door is held open; clear of it, drawn whole.
+## One who has stopped in it on the way out is gone when it has shut. `delta` is
+## what this frame then takes off the door's hold: however long the frame, a door
+## does not shut on someone going through.
+func _go_through(holder: Node2D, delta := 0.0) -> void:
+    var door := str(holder.get_meta(THROUGH))
+    if not _in_doorway(door, holder.position):
+        _uncut(holder)
+        return
+    _cut_at_door(holder)
+    _cut_here(holder)
+    var stopped := _stopped_leaving(holder)
+    var held := DOORWAY_HOLD + delta
+    if _is_near_door(door):
+        _near_hold = maxf(_near_hold, held)
+    elif door == COURT_DOOR:
+        _court_hold = minf(_court_hold, DOORWAY_HOLD) if stopped else maxf(_court_hold, held)
+        if stopped and _court_swing <= 0.0:
+            holder.queue_free()
+    elif _door_open_left.has(door):
+        var left := float(_door_open_left[door])
+        _door_open_left[door] = minf(left, DOORWAY_HOLD) if stopped else maxf(left, held)
+    elif stopped and vacant_rooms.has(door):
+        _walk(holder, _aside(door), WALK_SPEED, "east", "stand", holder.queue_free)
+    elif stopped:
+        holder.queue_free()
+
+
+## Whether someone on the way out has come to the end of their walk.
+func _stopped_leaving(holder: Node2D) -> bool:
+    return holder.has_meta("leaving") and not holder.has_meta("walking")
 
 
 ## Walk a drawn person through `points` (room art px; the last is where they
@@ -2145,7 +2303,8 @@ func _stop_leaving(id: String) -> void:
 
 
 ## Someone no longer here turns and walks from where they were drawn out
-## through the doorway, fading as they go, then is gone. Not clickable.
+## through the doorway, then is gone: on through a door that is drawn, or
+## fading as they go where there is none. Not clickable.
 func _walk_out(id: String, was: Dictionary) -> void:
     _stop_leaving(id)
     var spr := _sprite(was["sprite_data"])
@@ -2172,20 +2331,21 @@ func _walk_out(id: String, was: Dictionary) -> void:
     # A keeper goes up the stairs only to elsewhere in the building: out to the
     # village, they use the front door, as anyone does (LLM-1245).
     var within := _in_building(id)
-    var to := _doorway(ghost.position, bool(was["keeper"]) and within)
+    var by := _way_by(str(world.placed_npcs[id].get_meta("room", "")) if within else InteriorRooms.OUTSIDE)
+    if _swings(by):
+        var way: Array = []
+        if not _in_doorway(by, ghost.position):
+            if bool(was["keeper"]):
+                _by_the_way_out(ghost, _way_point(by))
+            way = (ghost.get_meta("via", []) as Array) + [_way_point(by)]
+        _walk_through(ghost, by, way)
+        return
+    var to := _doorway(ghost.position, _is_stairs_up(by) or (bool(was["keeper"]) and within))
     if bool(was["keeper"]):
         _by_the_way_out(ghost, to)
     var seconds := _walk_seconds(ghost.position, (ghost.get_meta("via", []) as Array) + [to])
     _walk(ghost, to, WALK_SPEED, "south", "stand", ghost.queue_free,
         0.0, maxf(0.0, seconds - FADE_SECONDS), minf(FADE_SECONDS, seconds))
-    # Out of the building, the front door opens as they reach it: fully open
-    # when they start to fade, or on a walk too short for that, opening at once.
-    # The tween lives on the ghost, so it goes with them.
-    if not within:
-        var opens := ghost.create_tween()
-        opens.tween_callback(_swing_open.bind(InteriorRooms.OUTSIDE)) \
-            .set_delay(maxf(0.0, seconds - FADE_SECONDS - HALL_DOOR_SWING))
-        ghost.set_meta("door_swing", opens)
 
 
 ## Whether `id` is still in this building after leaving this room: upstairs, or
@@ -2214,9 +2374,10 @@ func _beyond_door() -> Vector2:
     return Vector2(room["size"].x + DOOR_PAST, _door_sill().y)
 
 
-## Draw someone only as far right as the door's front jamb: past it they are
-## outside, behind the booth's side. Their sprite goes into a clipping node of
-## their own, so a speech bubble over them stays whole.
+## Draw someone only as far as the edge of the door they go by (_door_edge):
+## past it they are outside, behind the booth's side or the room's wall. Their
+## sprite goes into a clipping node of their own, so a speech bubble over them
+## stays whole.
 func _cut_at_door(holder: Node2D) -> void:
     var spr := _sprite_of(holder)
     if spr == null or holder.has_node(DOOR_CUT):
@@ -2237,9 +2398,35 @@ func _cut_at_door(holder: Node2D) -> void:
 
 
 func _cut_here(holder: Node2D) -> void:
-    var jamb := float(room["size"].x - int(StallScenes.DOORWAY["jamb"]))
-    (holder.get_node(DOOR_CUT) as Control).size = DOOR_CUT_ROOM * 2.0 \
-        + Vector2(minf(0.0, jamb - holder.position.x - DOOR_CUT_ROOM.x), 0.0)
+    var shown := _door_edge(holder)
+    var cut: Control = holder.get_node(DOOR_CUT)
+    cut.position = shown.position
+    cut.size = shown.size
+    (cut.get_child(0) as Node2D).position = -shown.position
+
+
+## What shows of someone cut off at a door, round their feet: at a stall as far
+## right as the door's front jamb; in a room as far down as its bottom edge, or,
+## at a door in the back wall, what the door leaves of its doorway.
+func _door_edge(holder: Node2D) -> Rect2:
+    var shown := Rect2(holder.position - DOOR_CUT_ROOM, DOOR_CUT_ROOM * 2.0)
+    var door := str(holder.get_meta(THROUGH, ""))
+    if door == "":
+        var jamb := float(room["size"].x - int(StallScenes.DOORWAY["jamb"]))
+        shown.size.x = clampf(jamb - shown.position.x, 0.0, shown.size.x)
+    elif _is_near_door(door):
+        shown.size.y = clampf(float(room["size"].y) - shown.position.y, 0.0, shown.size.y)
+    else:
+        var frame := _door_frame(door)
+        # How far right the door covers its doorway.
+        var leaf := frame.position.x
+        if door == COURT_DOOR:
+            leaf = float(room["court_art"]["leaf"][_court_door.frame if is_instance_valid(_court_door) else 0])
+        elif not _door_open_left.has(door) and not vacant_rooms.has(door):
+            leaf = frame.end.x
+        shown = shown.intersection(Rect2(leaf, frame.position.y, frame.end.x - leaf, frame.size.y))
+    shown.position -= holder.position
+    return shown
 
 
 func _uncut(holder: Node2D) -> void:
@@ -2293,7 +2480,7 @@ func _walk(holder: Node2D, to: Vector2, speed: float, facing: String, pose := "s
     holder.set_meta("route_left", points.duplicate())
     for point in points:
         var dist := at.distance_to(point)
-        var wait := _flap_wait(point, first)
+        var wait := _flap_wait(point, first) + (_door_wait(holder) if first else 0.0)
         if wait > 0.0:
             var ahead := str(world.facing_from_vec(point - at))
             if spr != null:
@@ -2412,6 +2599,15 @@ func _flap_wait(point: Vector2, now: bool) -> float:
     if not room.has("flap") or point != _flap_point():
         return 0.0
     return FLAP_SWING * (1.0 - (_flap_swing if now else 0.0))
+
+
+## The seconds the Magistrate stands in his doorway before he comes in: until his
+## door is open.
+func _door_wait(holder: Node2D) -> float:
+    if str(holder.get_meta(THROUGH, "")) != COURT_DOOR or not holder.has_meta("entering") \
+            or not _in_doorway(COURT_DOOR, holder.position):
+        return 0.0
+    return HALL_DOOR_SWING * (1.0 - _court_swing)
 
 
 ## How long a walk from `from` through `points` takes, the stand at the bar's
@@ -4214,6 +4410,12 @@ func _swing_open(to: String) -> void:
 
 ## Each frame in a room: a swung door shuts once its hold runs out (LLM-1227).
 func _shut_doors(delta: float) -> void:
+    # Whoever has stopped in a doorway lets its door shut; whoever is still going
+    # through comes after them, and holds it open.
+    for stopped in [true, false]:
+        for holder in _people.get_children():
+            if holder.has_meta(THROUGH) and _stopped_leaving(holder) == stopped:
+                _go_through(holder, delta)
     _swing_near_door(delta)
     _swing_court_door(delta)
     _swing_flap(delta)
@@ -4849,7 +5051,7 @@ func _draw_anims() -> void:
                 spr.set_meta("sort_y", int(p.get("sort_y", 0)))
             _people.add_child(spr)
     _draw_flap()
-    _draw_court_papers()
+    _draw_court_pieces()
     _set_for_occasion()
     _draw_seats()
     # Sleepers drawn before the sheet landed get their covers now.
@@ -4889,17 +5091,20 @@ func _draw_anims() -> void:
     _animate(0.0)
 
 
-## The front of the pulpit with the court's papers on it (LLM-1326), a piece of the
-## room with a sheet of its own (_set_for_occasion shows it).
-func _draw_court_papers() -> void:
+## The court's pieces of the room with a sheet of their own: the rail of the
+## pulpit's stair (LLM-1534), and the front of the pulpit with the court's papers
+## on it (LLM-1326; _set_for_occasion shows it).
+func _draw_court_pieces() -> void:
     var art: Dictionary = room.get("court_art", {})
-    var sheet := _texture(str(art.get("papers", ""))) if not art.is_empty() else null
-    if sheet == null:
-        return
-    var at: Vector2i = art["papers_at"]
-    var spr := _piece(sheet, at.x, at.y, int(art["papers_sort"]))
-    spr.set_meta("when", "court")
-    _people.add_child(spr)
+    for piece in ["rail", "papers"]:
+        var sheet := _texture(str(art.get(piece, ""))) if not art.is_empty() else null
+        if sheet == null:
+            continue
+        var at: Vector2i = art[piece + "_at"]
+        var spr := _piece(sheet, at.x, at.y, int(art[piece + "_sort"]))
+        if piece == "papers":
+            spr.set_meta("when", "court")
+        _people.add_child(spr)
 
 
 ## The room's chairs and benches (InteriorRooms `seats`): what is behind the

@@ -9,7 +9,8 @@ Writes to client/assets/interiors/:
   meeting_house_common.png, meeting_house_pieces.png, meeting_house_daylight.png
                                           the meetinghouse (its own structure
                                           id in interior_rooms.gd)
-  court_door.png, court_papers.png        the Magistrate's (LLM-1326): his
+  court_door.png, court_papers.png,
+  court_stair_rail.png                    the Magistrate's (LLM-1326): his
                                           door shut, half open and open; the
                                           pulpit's front with the court's
                                           papers in the Bible's place
@@ -190,8 +191,8 @@ def pulpit(room, rnd):
     """The pulpit in the middle of the back wall, what is behind whoever
     stands in it: the panelled backboard up the wall to the sounding board
     hung over it under the beam, the box's dark inside, and the
-    stair climbing to it from the left, its rail and turned balusters. The
-    box's front is a piece (pulpit_front), drawn over him."""
+    stair climbing to it from the left. The box's front (pulpit_front) and the
+    stair's rail (stair_rail) are drawn over him."""
     cx = W / 2
     # The backboard: wide enough to frame him, in two tiers: a dark panel
     # behind his pale hair, and under the rail at his shoulders paler ones,
@@ -227,8 +228,8 @@ def pulpit(room, rnd):
     room.rect(cx - 7.6, WALL - 3.4, cx + 7.6, WALL - 2.7, ramp(PEW, 0.66))
     # The stair, climbing from the floor at the left to the box's side, its
     # treads worn at the middle.
-    s0x, s0y, s1x, s1y = cx - 36, WALL, cx - 13, 49
-    steps = 8
+    (s0x, s0y), (s1x, s1y) = stair_line()
+    steps = STAIR_STEPS
     rise = (s0y - s1y) / steps
     for k in range(steps):
         t0, t1 = k / steps, (k + 1) / steps
@@ -238,7 +239,31 @@ def pulpit(room, rnd):
         room.rect(xa, ya - rise, xb + 1.2, ya - rise + 0.8, ramp(PEW, 0.74))
         room.rect(xa + 1.0, ya - rise, xb, ya - rise + 0.5, ramp(PEW, 0.94))
         room.rect(xa, ya - rise + 0.8, xa + 0.5, ya, ramp(PEW, 0.18))
-    # Its far rail, against the wall: he climbs in front of it.
+    # The rail's balusters were painted here with this rnd (stair_rail now): the
+    # same draws are taken, so what is painted after them stays as it was.
+    for _ in range(steps):
+        rnd.uniform(0, 1)
+
+
+# The rail of the pulpit's stair (LLM-1534): rect and sort line, below his feet
+# on the stair and above them on the floor.
+STAIR_RAIL = (49, 32, 27, 41, 74)
+STAIR_STEPS = 8
+
+
+def stair_line():
+    """The foot and the head of the pulpit's stair: (x, y), (x, y)."""
+    return (W / 2 - 36, WALL), (W / 2 - 13, 49)
+
+
+def stair_rail(room, x, y, w, h, rnd):
+    """The rail on the near side of the pulpit's stair, its turned balusters and
+    its newel post, over whoever climbs behind it."""
+    # The stair's line, from the room's to the rect's place on this canvas.
+    dx, dy = x - STAIR_RAIL[0], y - STAIR_RAIL[1]
+    (s0x, s0y), (s1x, s1y) = ((sx + dx, sy + dy) for sx, sy in stair_line())
+    steps = STAIR_STEPS
+    rise = (s0y - s1y) / steps
     rail = [(s0x + 1.2, s0y - 14), (s1x + 0.5, s1y - 12.5)]
     for k in range(steps):
         t = (k + 0.5) / steps
@@ -389,6 +414,17 @@ def court_papers_piece():
     d = C.DENSITY
     rnd = random.Random(1305)
     sheet = C.paint_pieces(W, H, [((x, y, w, h), lambda room, px, py, pw, ph: pulpit_front(room, px, py, pw, ph, rnd, court_papers))],
+                           PIECE_PALETTE, outline=0.45, ring=0.26)
+    return sheet.crop((x * d, y * d, (x + w) * d, (y + h) * d))
+
+
+def stair_rail_piece():
+    """The stair's rail (stair_rail), cut to its rect: a sheet of its own, for its
+    rect lies over those of the pulpit's front and the deacons' pew."""
+    x, y, w, h = STAIR_RAIL[:4]
+    d = C.DENSITY
+    rnd = random.Random(1534)
+    sheet = C.paint_pieces(W, H, [((x, y, w, h), lambda room, px, py, pw, ph: stair_rail(room, px, py, pw, ph, rnd))],
                            PIECE_PALETTE, outline=0.45, ring=0.26)
     return sheet.crop((x * d, y * d, (x + w) * d, (y + h) * d))
 
@@ -737,6 +773,7 @@ SHEETS = {
     "meeting_house_pieces": pieces_sheet,
     "court_door": court_door_strip,
     "court_papers": court_papers_piece,
+    "court_stair_rail": stair_rail_piece,
 }
 
 # The benches, a rect each: (x, row), the men's side on the left (three
@@ -782,6 +819,7 @@ ROOMS = {
 SIZES = {name: (W * 2, H * 2) for name in SHEETS}
 SIZES["court_door"] = ((COURT_DOOR[2] - COURT_DOOR[0]) * 2 * 3, (WALL - COURT_DOOR[1]) * 2)
 SIZES["court_papers"] = (PULPIT_FRONT[2] * 2, PULPIT_FRONT[3] * 2)
+SIZES["court_stair_rail"] = (STAIR_RAIL[2] * 2, STAIR_RAIL[3] * 2)
 
 
 PERSON = 32                  # how tall a villager is drawn, room px
@@ -799,16 +837,17 @@ def check_scale():
 
 
 def check_court(path=C.ROOMS_GD):
-    """The entry's court_art puts his door over the one in the room's wall and
-    the papers over the pulpit's front."""
+    """The entry's court_art puts his door over the one in the room's wall, the
+    papers over the pulpit's front and the rail on the pulpit's stair."""
     text = open(path, encoding="utf-8").read()
     start = text.index('"%s": {' % MEETING_HOUSE_KEY)
     body = text[start:text.index("\n    },", start)]
-    at = {k: (int(x), int(y)) for k, x, y in re.findall(r'"(door_at|papers_at)": Vector2i\((\d+), (\d+)\)', body)}
-    sort = re.findall(r'"papers_sort": (\d+)', body)
-    want = {"door_at": COURT_DOOR[:2], "papers_at": PULPIT_FRONT[:2]}
-    if at != want or sort != [str(PULPIT_FRONT[4])]:
-        print("meeting_house: court_art has %s, sort %s; the art is at %s, sort %d" % (at, sort, want, PULPIT_FRONT[4]))
+    at = {k: (int(x), int(y)) for k, x, y in re.findall(r'"(door_at|papers_at|rail_at)": Vector2i\((\d+), (\d+)\)', body)}
+    sort = {k: int(y) for k, y in re.findall(r'"(papers_sort|rail_sort)": (\d+)', body)}
+    want = {"door_at": COURT_DOOR[:2], "papers_at": PULPIT_FRONT[:2], "rail_at": STAIR_RAIL[:2]}
+    want_sort = {"papers_sort": PULPIT_FRONT[4], "rail_sort": STAIR_RAIL[4]}
+    if at != want or sort != want_sort:
+        print("meeting_house: court_art has %s, sort %s; the art is at %s, sort %s" % (at, sort, want, want_sort))
         return False
     return True
 

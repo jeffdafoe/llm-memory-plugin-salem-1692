@@ -290,10 +290,15 @@ const ROOMS := {
         "anims": [],
         # The Magistrate's (LLM-1326): his door in the back wall, COURT_DOOR_FRAMES
         # pictures of it side by side from shut to open, its top left at door_at;
-        # and the pulpit's front with the court's papers on it, shown in the place
-        # of the piece at papers_at while he stands there.
+        # `opening` its doorway in room px, and `leaf` how far right the door
+        # covers it in each picture; the pulpit's front with the court's papers
+        # on it, shown in the place of the piece at papers_at while he stands
+        # there; and the rail of the pulpit's stair, always there, over him as he
+        # climbs behind it (LLM-1534).
         "court_art": {"door": "res://assets/interiors/court_door.png", "door_at": Vector2i(20, 36),
-            "papers": "res://assets/interiors/court_papers.png", "papers_at": Vector2i(73, 30), "papers_sort": 60},
+            "opening": Rect2(24, 37, 13, 35), "leaf": [37, 32, 24],
+            "papers": "res://assets/interiors/court_papers.png", "papers_at": Vector2i(73, 30), "papers_sort": 60,
+            "rail": "res://assets/interiors/court_stair_rail.png", "rail_at": Vector2i(49, 32), "rail_sort": 74},
     },
     # Homes (LLM-782): one room per house type, keyed by the plan's `art` — every
     # home placed as that type shares it; the title is the home's name. Built
