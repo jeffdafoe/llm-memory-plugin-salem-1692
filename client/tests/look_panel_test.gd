@@ -214,6 +214,19 @@ func _test_meant() -> void:
         _check("a thing with a use: " + use[0], main._look_meant(near), "")
         _check("right on the stone", main._look_meant(Vector2(400, 280)), "stone")
         other.remove_meta(use[0])
+    # A big stone with a small one beside it: right on the edge of the big one the
+    # middle of the small one is nearer, and its room reaches there.
+    world.get_viewport().free()
+    world = _yard([
+        {"id": "big", "at": Vector2(400, 300), "column": 4, "look": true},
+        {"id": "small", "at": Vector2(438, 300), "column": 8, "look": true},
+    ])
+    main.world = world
+    var node: Node2D = world.placed_objects["big"]
+    var big: Rect2 = world._look_press_rect(node.get_child(0), world.compute_object_hit_rect(node, node.get_child(0)), Transform2D.IDENTITY, true)
+    var on_edge := Vector2(big.end.x - 1.0, 292.0)
+    _check("the small one's room wins there", world.look_object_at(on_edge), "small")
+    _check("but the press is right on the big one", main._look_meant(on_edge), "big")
     guard._touch_text = false
     main.free()
     world.get_viewport().free()

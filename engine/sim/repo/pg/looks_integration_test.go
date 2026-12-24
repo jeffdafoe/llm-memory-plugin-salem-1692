@@ -129,6 +129,7 @@ func TestLooks_Integration(t *testing.T) {
 		t.Fatal(err)
 	}
 	run("down")
+	run("down")
 	if x, y := stand(tall); x != nil || y != nil {
 		t.Errorf("the down left the standing place at %v, %v", *x, *y)
 	}

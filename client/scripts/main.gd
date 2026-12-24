@@ -2007,9 +2007,12 @@ func _forget_look() -> void:
 ## Only near it, a door, a notice board or a named place under the press comes
 ## first; grass and trees do not. (A villager under it is taken before, in _input.)
 func _look_meant(screen_pos: Vector2) -> String:
+    var right_on: String = world.look_object_at(screen_pos, true)
+    if right_on != "":
+        return right_on
     var id: String = world.look_object_at(screen_pos)
-    if id == "" or world.look_object_at(screen_pos, true) == id:
-        return id
+    if id == "":
+        return ""
     var other: String = str(world.find_object_at(screen_pos).get("id", ""))
     if other == "" or other == id:
         return id
