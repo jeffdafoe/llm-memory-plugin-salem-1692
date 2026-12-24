@@ -199,10 +199,10 @@ var _pc_http_me: HTTPRequest = null
 ## creator (LLM-691).
 var _pc_character_name: String = ""
 var _pc_sprite: Dictionary = {}
-# Set after the camera tweens to the PC's spawn position the first time
-# /pc/me reports a placed PC. _ready hardcodes the camera at the village
-# crossroads as a pre-PC default; subsequent /pc/me polls don't re-center.
-var _pc_initial_camera_centered: bool = false
+# The next /pc/me that reports a placed PC moves the camera to them: at login,
+# where _ready has put it at the village crossroads, and after every rebuild of
+# the village (_on_ws_reconnected). Other /pc/me answers leave the view alone.
+var _camera_to_pc: bool = true
 
 # Walk-then-read state (ZBBS-112). Click on a noticeboard sets this to
 # the placement id; on PC arrival we open the notice panel if the id
@@ -481,6 +481,7 @@ func _on_ws_reconnected() -> void:
         login_screen.visible = true
         login_screen.hide_form()
     _set_modal_blocker("world_loading", true)
+    _camera_to_pc = true
     world.reset_world_state()
     _flush_unsaved_terrain_or_reload()
     world._load_world_phase()
@@ -1397,15 +1398,15 @@ func _on_pc_me_completed(result: int, code: int, _headers: PackedStringArray, bo
     _sync_sleep(str(data.get("sleeping_until", "")))
     # A character already inside at login opens its room (LLM-750).
     _sync_interior()
-    # Slide camera to the PC's actual position on the first /pc/me that
-    # reports a placed PC. Login default is the village crossroads, so
-    # without this the player has to find their own PC on the map after
-    # logging in. center_on tweens 0.3s — feels intentional, not jarring.
-    if _pc_exists and not _pc_initial_camera_centered:
-        # pc/me x/y are TILE coords (the v2 wire contract); convert to a
-        # world-pixel position via the one tile->pixel home before centering.
-        camera.center_on(VillageApi.tile_to_world(int(data.get("x", 0)), int(data.get("y", 0))))
-        _pc_initial_camera_centered = true
+    # Slide the camera to the PC, so the player does not have to look for them
+    # on the map after a login or a rebuild. center_on tweens 0.3s, most often
+    # behind the loading curtain. An admin at work on the map keeps their place.
+    if _pc_exists and _camera_to_pc:
+        _camera_to_pc = false
+        if editor == null or not editor.active:
+            # pc/me x/y are TILE coords (the v2 wire contract); convert to a
+            # world-pixel position via the one tile->pixel home before centering.
+            camera.center_on(VillageApi.tile_to_world(int(data.get("x", 0)), int(data.get("y", 0))))
     # Cached for the character creator (LLM-691): it opens on the current
     # name and, for a layered outfit, the current clothes.
     _pc_character_name = str(data.get("character_name", ""))
@@ -1444,6 +1445,9 @@ func _bootstrap_pc_refetch() -> void:
     if _pc_http_me == null:
         _bootstrap_pc()
         return
+    # One still on its way would make this request fail as busy, and its answer
+    # is from before the save or the reconnect.
+    _pc_http_me.cancel_request()
     var headers := Auth.auth_headers()
     _pc_sleep_frame = false
     var err := _pc_http_me.request(Auth.api_base + "/api/village/pc/me",

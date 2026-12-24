@@ -15,6 +15,7 @@ extends SceneTree
 const TESTS := [
     "_test_agents_load_brings_back_walk_meal_and_room",
     "_test_pc_me_says_whether_the_player_sleeps",
+    "_test_view_goes_to_the_player_after_a_rebuild",
 ]
 
 var _world: Node2D = null
@@ -146,7 +147,7 @@ func _test_agents_load_brings_back_walk_meal_and_room() -> void:
 
 func _test_pc_me_says_whether_the_player_sleeps() -> void:
     var main: Node2D = load("res://scripts/main.gd").new()
-    main._pc_initial_camera_centered = true
+    main._camera_to_pc = false
     var me := {"exists": true, "actor_id": "pc", "sprite_id": "s", "sleeping_until": "2026-12-05T11:00:00Z"}
     main._on_pc_me_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _answer(me))
     _check("loaded asleep: the sleep screen is up", main._pc_sleeping_until, "2026-12-05T11:00:00Z")
@@ -165,4 +166,94 @@ func _test_pc_me_says_whether_the_player_sleeps() -> void:
     main._on_pc_me_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _answer(me))
     _check("woke while disconnected: it is down", main._pc_sleeping_until, "")
     main.free()
+    _done()
+
+
+## What main.gd asks of these on a reconnect, without the loading.
+class QuietWorld extends Node2D:
+    var pc_actor_id := ""
+    var placed_npcs := {}
+    var terrain_saver := QuietSaver.new()
+    var rebuilds := 0
+
+    func reset_world_state() -> void:
+        rebuilds += 1
+
+    func reload_terrain() -> void:
+        pass
+
+    func load_objects() -> void:
+        pass
+
+    func _load_world_phase() -> void:
+        pass
+
+
+class QuietSaver:
+    func restore() -> bool:
+        return false
+
+
+class QuietEditor extends CanvasLayer:
+    var active := false
+
+    func _deselect() -> void:
+        pass
+
+    func _deselect_npc() -> void:
+        pass
+
+
+class SeenCamera extends Camera2D:
+    var modal_open := false
+    var went_to: Array[Vector2] = []
+
+    func center_on(at: Vector2) -> void:
+        went_to.append(at)
+
+
+## At login and after every rebuild of the village, once; not on the other /pc/me
+## answers, and not while an admin works on the map (LLM-1574).
+func _test_view_goes_to_the_player_after_a_rebuild() -> void:
+    var main: Node2D = load("res://tests/fixtures/quiet_main.gd").new()
+    var world := QuietWorld.new()
+    var camera := SeenCamera.new()
+    var editor := QuietEditor.new()
+    main.world = world
+    main.camera = camera
+    main.editor = editor
+    var me := {"exists": true, "actor_id": "pc", "sprite_id": "s", "x": 142, "y": 161}
+    var answer := func() -> void:
+        main._on_pc_me_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _answer(me))
+    var first: Vector2 = _api().tile_to_world(142, 161)
+    var second: Vector2 = _api().tile_to_world(120, 150)
+
+    answer.call()
+    _check("login: to the player", camera.went_to, [first] as Array[Vector2])
+    me["x"] = 120
+    me["y"] = 150
+    answer.call()
+    _check("a later answer: the view stays", camera.went_to, [first] as Array[Vector2])
+
+    main._on_ws_reconnected()
+    _check("the village is rebuilt and the player asked for", [world.rebuilds, main.refetches], [1, 1])
+    main._on_pc_me_completed(HTTPRequest.RESULT_SUCCESS, 502, PackedStringArray(), PackedByteArray())
+    _check("the view waits for a good answer", camera.went_to, [first] as Array[Vector2])
+    answer.call()
+    _check("rebuilt: to where the player is now", camera.went_to, [first, second] as Array[Vector2])
+    answer.call()
+    _check("once for each rebuild", camera.went_to, [first, second] as Array[Vector2])
+
+    editor.active = true
+    main._on_ws_reconnected()
+    answer.call()
+    _check("in edit mode the view stays", camera.went_to, [first, second] as Array[Vector2])
+    editor.active = false
+    answer.call()
+    _check("and does not jump when edit mode ends", camera.went_to, [first, second] as Array[Vector2])
+
+    main.free()
+    world.free()
+    camera.free()
+    editor.free()
     _done()
