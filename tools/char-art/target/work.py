@@ -15,6 +15,8 @@ import seat as S
 import views as V
 import walk as W
 
+W_MS = 135                     # a walk frame, ms (frames.py WALK_MS)
+
 RAMPS = {            # outline, light, middle, dark
     "sleeve": "1432", "sleeve_far": "1322", "skin": "klSs", "skin_far": "kSss",
     "breeches": "qytr", "breeches_far": "qtrr", "stocking": "uzxv", "stocking_far": "uvvv",
@@ -1153,4 +1155,32 @@ def fiddle_east(who):
             f[(x, y + low)] = Hand(ch)
         arm(f, who, (sx, sy + low), (hand[0], hand[1] + low), el=(15, 36 + low))
         out.append((f, ms))
+    return out
+
+
+def drive_east(who):
+    """Walking beside the oxen (LLM-1578): the near arm bent, the goad over its
+    fist, a thin peeled stick longer than his arm with its point ahead and up."""
+    out = []
+    near = ((W.LEG_FWD, W.LEG_BACK), (W.LEG_STRAIGHT, W.LEG_LIFT), (W.LEG_STRAIGHT, W.LEG_PASS), (W.LEG_BACK, W.LEG_FWD),
+            (W.LEG_LIFT, W.LEG_STRAIGHT), (W.LEG_PASS, W.LEG_STRAIGHT))
+    for i, (n, fa) in enumerate(near):
+        bob = W.BOB[i]
+        if who == "man":
+            legs_ = [W.planted(g, bob) if g is W.LEG_STRAIGHT else W.lifted(g, bob) for g in (n, fa)]
+            grid = W._frame_e(legs_[0], legs_[1], [], W.FAR_HAND_FWD if i == 0 else W.FAR_HAND_BACK if i == 3 else None, bob)
+            f = {(x, y): ch for y, r in enumerate(grid) for x, ch in enumerate(r) if ch != "."}
+        else:
+            f = {(x, y): ch for y, r in enumerate(W.woman_east()[i]) for x, ch in enumerate(r) if ch != "."}
+        sway = (0, 1, 1, 0, -1, -1)[i]
+        sx, sy = SHOULDER[(who, "east")][0]
+        hand = (sx + 11 + sway, sy + 9 - bob)
+        meta(f)["head"] = (0, -bob)
+        tip = (hand[0] + 17, hand[1] - 37 + sway)
+        stick(f, (hand[0] - 5, hand[1] + 11), tip, thick=1)
+        for k in (0, 1):
+            f[(tip[0] + k // 2, tip[1] - k)] = Tool("P")
+        meta(f)["tool"] = tip
+        arm(f, who, (sx, sy - bob), hand, el=(sx - 0.5, sy + 9.5 - bob))
+        out.append((f, W_MS))
     return out
