@@ -8,6 +8,7 @@ extends Control
 ## top_bar.gd makes it, on a layer of its own; main.gd feeds it and listens to
 ## it directly. A press outside closes it.
 
+signal story_pressed
 signal clothes_pressed
 signal credits_pressed
 signal edit_toggled(active: bool)
@@ -29,6 +30,7 @@ const COLOR_HOME := Color(0.72, 0.86, 0.74)
 const COLOR_TRACK := Color(0.25, 0.20, 0.14)
 
 # Lucide glyphs. See the codebase note icon-fonts.
+const ICON_STORY := 0xE05F     # book-open
 const ICON_SHIRT := 0xE1CA
 const ICON_VOLUME := 0xE1AB
 const ICON_VOLUME_X := 0xE1AC
@@ -69,6 +71,7 @@ var rank_label: Label = null
 var next_rank_label: Label = null
 var standing_bar: ProgressBar = null
 var prose_label: Label = null
+var story_row: Button = null
 var clothes_row: Button = null
 var sound_row: PanelContainer = null
 var mute_button: Button = null
@@ -82,6 +85,7 @@ var _panel: PanelContainer = null
 var _date_box: VBoxContainer = null
 var _sound_icon: Label = null
 var _edit_text: Label = null
+var _story_text: Label = null
 var _font: Font = null
 var _icon_font: Font = null
 
@@ -128,6 +132,13 @@ func _ready() -> void:
     _panel.add_child(column)
     column.add_child(_build_head())
 
+    # The open step of the player's story, to read again (LLM-893).
+    story_row = _row(ICON_STORY, "", story_pressed.emit)
+    _story_text = story_row.get_child(0).get_child(1)
+    # A long title is cut, not let run out of the menu.
+    _story_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _story_text.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+    column.add_child(story_row)
     clothes_row = _row(ICON_SHIRT, "Your clothes", clothes_pressed.emit)
     clothes_row.visible = false
     column.add_child(clothes_row)
@@ -206,7 +217,7 @@ func _fit() -> void:
     var row_height := ROW_HEIGHT
     if OrientationGuard.is_touch():
         row_height = UPRIGHT_ROW_HEIGHT if upright else TOUCH_ROW_HEIGHT
-    for row in [clothes_row, sound_row, credits_row, edit_row, config_row, logout_row]:
+    for row in [story_row, clothes_row, sound_row, credits_row, edit_row, config_row, logout_row]:
         row.custom_minimum_size.y = row_height
     mute_button.custom_minimum_size.y = row_height * 0.72
     sound_slider.custom_minimum_size.y = row_height * 0.9
@@ -419,6 +430,9 @@ func set_story(story: Dictionary) -> void:
         standing_bar.value = standing_share(int(story.get("standing", 0)), rank, next)
         prose_label.text = str(story.get("prose", ""))
         prose_label.visible = prose_label.text != ""
+    var mission = story.get("mission")
+    _story_text.text = str(mission.get("title", "")) if mission is Dictionary else ""
+    story_row.visible = _story_text.text != ""
     _shrink.call_deferred()
 
 

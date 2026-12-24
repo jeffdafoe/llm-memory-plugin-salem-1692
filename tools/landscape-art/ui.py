@@ -1,6 +1,6 @@
 """Paints salem's small UI art (LLM-970): the speech bubble, the note pinned
-to a door and the room window's wear plaque (LLM-858). Every pixel is drawn
-here, no pack art.
+to a door, the room window's wear plaque (LLM-858) and the story popup's wax
+seal (LLM-893). Every pixel is drawn here, no pack art.
 
     python tools/landscape-art/ui.py
     python tools/landscape-art/ui.py --out DIR   # elsewhere (prototypes)
@@ -12,6 +12,7 @@ Writes client/assets/ui/:
     door-note.png       16x21, the paper world.gd pins to a door
     wear-plaque.png     37x32, the 9-slice interior_panel.gd lays on the room
                         window's title band when the place is worn
+    wax-seal.png        40x40, the seal story_panel.gd sets on a finished step
 
 The bubble keeps the layout speech_bubble.gd's constants describe, so the
 code reads it unchanged: column 40 and the columns beside it are the same top
@@ -26,6 +27,7 @@ around it.
 """
 
 import argparse
+import math
 import os
 import sys
 
@@ -331,12 +333,84 @@ def check_plaque(im):
 
 # --- output -----------------------------------------------------------------
 
+# --- the wax seal (LLM-893) ---
+
+SEAL = (40, 40)
+WAX = [rgb(h) for h in ("4a0e0e", "681412", "8b1e19", "a82b21", "c54230", "e0684e")]
+WAX_BODY = 2
+SEAL_RIM = 12.6      # where the raised rim starts, in px from the middle
+SEAL_LETTER_AT = (10, 13)
+SEAL_LETTER = [
+    "........######......",
+    ".......##...##......",
+    ".......##....#......",
+    "......###...........",
+    ".......##...........",
+    ".......####.........",
+    "........#####.......",
+    ".........#####......",
+    "...........###......",
+    "............###.....",
+    "......#......##.....",
+    "......#......##.....",
+    "......##....##......",
+    "......#######.......",
+]
+
+
+def seal_edge(angle):
+    """How far the wax ran from the middle, in px: poured by hand, not round."""
+    return 17.0 + 0.7 * math.sin(3 * angle + 4.95) + 0.6 * math.sin(5 * angle + 4.03) + 0.4 * math.sin(8 * angle + 2.28)
+
+
+def seal_height(x, y):
+    """The wax's height: a raised rim round a flat middle; None off the seal."""
+    dx, dy = x - (SEAL[0] - 1) / 2, y - (SEAL[1] - 1) / 2
+    r = math.hypot(dx, dy)
+    edge = seal_edge(math.atan2(dy, dx))
+    if r > edge:
+        return None
+    if r <= SEAL_RIM:
+        return 0.0
+    across = (r - (SEAL_RIM + edge) / 2) / ((edge - SEAL_RIM) / 2 + 0.6)
+    return 3.2 * math.sqrt(max(0.0, 1 - across * across))
+
+
+def on_seal_letter(x, y):
+    col, row = x - SEAL_LETTER_AT[0], y - SEAL_LETTER_AT[1]
+    return 0 <= row < len(SEAL_LETTER) and 0 <= col < len(SEAL_LETTER[row]) and SEAL_LETTER[row][col] == "#"
+
+
+def paint_seal():
+    im = Image.new("RGBA", SEAL, (0, 0, 0, 0))
+    px = im.load()
+    for y in range(SEAL[1]):
+        for x in range(SEAL[0]):
+            here = seal_height(x, y)
+            if here is None:
+                continue
+            if any(seal_height(x + dx, y + dy) is None for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                tone = 0
+            elif on_seal_letter(x, y):
+                tone = 4
+            elif on_seal_letter(x - 1, y - 1):
+                tone = 0                      # the letter's shadow
+            else:
+                # Light from the upper left: a slope that rises away from it is lit.
+                before, after = seal_height(x - 1, y - 1), seal_height(x + 1, y + 1)
+                rise = (here if after is None else after) - (here if before is None else before)
+                tone = WAX_BODY + round(max(-2.0, min(3.0, rise * 0.9)))
+            px[x, y] = WAX[tone] + (255,)
+    return im
+
+
 def paint_all():
     return {"speech-bubble.png": paint_bubble(), "door-note.png": paint_door_note(),
-            "wear-plaque.png": paint_plaque()}
+            "wear-plaque.png": paint_plaque(), "wax-seal.png": paint_seal()}
 
 
-SIZES = {"speech-bubble.png": BUBBLE, "door-note.png": NOTE, "wear-plaque.png": PLAQUE}
+SIZES = {"speech-bubble.png": BUBBLE, "door-note.png": NOTE, "wear-plaque.png": PLAQUE,
+         "wax-seal.png": SEAL}
 
 
 def check_bubble(im):
