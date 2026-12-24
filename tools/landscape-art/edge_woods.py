@@ -35,13 +35,15 @@ TREES = os.path.join(CLIENT, "assets", "trees")
 FRAMES_GD = os.path.join(CLIENT, "scripts", "village_edge_sheet.gd")
 
 WIDTH = 1024
-EVERGREENS = {"white-pine": (144, 256), "hemlock": (144, 208)}
+EVERGREENS = {"white-pine": (96, 160), "hemlock": (104, 144)}
 LEAFY = {"red-oak": (144, 152), "white-ash": (112, 144), "sugar-maple": (112, 128),
          "american-chestnut": (136, 144), "paper-birch": (96, 144)}
 LOOKS = ["summer", "autumn", "winter", "snowy"]
-# The smaller sizes. A pine is so tall that it takes this much off as well.
+# Half-grown trees and saplings: evergreen, leafy.
+YOUNG = ((68, 92), (88, 104))
+SAPLING = ((48, 48), (56, 60))
+# The smaller sizes.
 SIZES = {"m": 0.82, "s": 0.68}
-PINE = 0.76
 
 # Colours from dark to light, each with the lightness it stands for.
 PINE_NEEDLES = [(0, (24, 36, 34)), (.45, (48, 70, 60)), (.75, (76, 100, 82)), (1, (108, 130, 106))]
@@ -60,8 +62,8 @@ def pictures():
         for kind, (w, h) in kinds.items():
             for n in (1, 2, 3):
                 out["%s-%d" % (kind, n)] = (w, h)
-            out["young-%s-1" % kind] = (88, 120 if kinds is EVERGREENS else 104)
-            out["sapling-%s-1" % kind] = (56, 60)
+            out["young-%s-1" % kind] = YOUNG[kinds is LEAFY]
+            out["sapling-%s-1" % kind] = SAPLING[kinds is LEAFY]
     return out
 
 
@@ -158,8 +160,8 @@ def picture(name, look):
     return cut(name, 0, 2 if look == "autumn" and not is_evergreen(name) else 0, w, h)
 
 
-def small_size(w, h, name, size):
-    share = SIZES[size] * (PINE if "white-pine" in name else 1)
+def small_size(w, h, size):
+    share = SIZES[size]
     return round(w * share / 2) * 2, round(h * share / 2) * 2
 
 
@@ -186,7 +188,7 @@ def layout():
         sizes[name] = (w, h)
         if is_full(name):
             for size in SIZES:
-                sizes["%s@%s" % (name, size)] = small_size(w, h, name, size)
+                sizes["%s@%s" % (name, size)] = small_size(w, h, size)
     frames, x, y, row = {}, 0, 0, 0
     for name, (w, h) in sorted(sizes.items(), key=lambda s: (-s[1][1], s[0])):
         if x + w > WIDTH:

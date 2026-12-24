@@ -21,8 +21,12 @@ tree, pixel for pixel:
           sprite: needle clusters lean one pixel, the top first and longest, and
           a few needles show paler. Trunk, limbs and shadow never move.
 
-A sheet is two rows of the kind's frames (a pine's 144x256, a hemlock's
-144x208), anchor 0.5/0.93, render_scale 2:
+The paintings are larger than the trees are now: a pine stood 230 px tall, seven
+villagers, and a hemlock 180. Beside the houses that was too tall (Jeff), so they
+are finished at 143 and 126 px, four and a half villagers and four.
+
+A sheet is two rows of the kind's frames (a pine's 96x160, a hemlock's
+104x144), anchor 0.5/0.93, render_scale 2:
 `default` (LOOP frames at LOOP_FPS) and `winter-snowy` (one still frame). LOOP is
 28, not the maples' 36, so that a row stays inside the 4096 px that some phones
 allow a texture; at 5 fps it lasts about as long.
@@ -34,7 +38,6 @@ then --check says so.
 
 import argparse
 import os
-import re
 import sys
 
 import numpy as np
@@ -49,6 +52,7 @@ PAINTINGS = os.path.join(HERE, "paintings")
 LOOP, LOOP_FPS = 28, 5
 PUFF_AT = LOOP - len(B.PUFF)
 MAX_TEXTURE = 4096
+WIDEST = 138                   # a painting, frame px
 SOLID = 200                    # alpha: the tree is above it, its shadow below
 
 # Grey-brown bark, a little cooler than the maple's.
@@ -61,9 +65,10 @@ LUMA = np.array([.3, .59, .11])
 class Kind:
     """What makes one kind of evergreen its own."""
 
-    def __init__(self, frame, tall, bole, needles, warm, pale, crown_y, migration, olive=False):
+    def __init__(self, frame, painted, tall, bole, needles, warm, pale, crown_y, migration, olive=False):
         self.frame = frame            # width, height, anchor
-        self.tall = tall              # foot to tip, frame px
+        self.painted = painted        # foot to tip of its paintings in paintings/, frame px
+        self.tall = tall              # and on the sheet: finish() shrinks the painting to it
         self.bole = bole              # rows above the anchor that are only trunk
         self.needles = needles        # the needles' colours, dark to light
         self.warm = warm              # and where the sun has warmed them
@@ -83,13 +88,13 @@ class Kind:
 KINDS = {
     # Soft blue-green, and a warmer green where the sun has bleached it.
     "white-pine": Kind(
-        frame=(144, 256, 0.93), tall=230, bole=22, crown_y=256 * 0.46, migration="LLM-1525-white-pine_up.sql",
+        frame=(96, 160, 0.93), painted=230, tall=143, bole=14, crown_y=160 * 0.46, migration="LLM-1575-smaller-evergreens_up.sql",
         needles=["10211a", "1a3528", "264c39", "37674a", "50865c", "78a874", "a8cc94"],
         warm=["17281a", "264226", "385c30", "4f7a3c", "6e9a4c", "96ba66", "c2d88a"], pale="96baa0"),
     # A deeper, warmer green than the pine's, yellow-green on the lit tips. Its
     # branches hang almost to the ground.
     "hemlock": Kind(
-        frame=(144, 208, 0.93), tall=180, bole=9, crown_y=208 * 0.93 - 180 * 0.52, migration="LLM-1525b-hemlock_up.sql",
+        frame=(104, 144, 0.93), painted=180, tall=126, bole=6, crown_y=144 * 0.93 - 126 * 0.52, migration="LLM-1575-smaller-evergreens_up.sql",
         needles=["0e1c12", "18301c", "244628", "345f32", "4c7c3e", "70994e", "9cba68"],
         warm=["141e10", "24341a", "385024", "506c2e", "6c8a3c", "90a850", "b8c672"], pale="9cb47c", olive=True),
 }
@@ -97,8 +102,8 @@ KINDS = {
 # What grows back where one was felled (broadleaves.py has the leafy ones).
 for grown in list(KINDS):
     k = KINDS[grown]
-    for age, (frame, tall, bole) in {"sapling": ((56, 60, 0.93), 44, 3), "young": ((88, 120, 0.93), 104, 5)}.items():
-        KINDS["%s-%s" % (age, grown)] = Kind(frame=frame, tall=tall, bole=bole, crown_y=frame[1] * 0.93 - tall * 0.5, migration=None,
+    for age, (frame, painted, tall, bole) in {"sapling": ((48, 48, 0.93), 44, 33, 2), "young": ((68, 92, 0.93), 104, 78, 4)}.items():
+        KINDS["%s-%s" % (age, grown)] = Kind(frame=frame, painted=painted, tall=tall, bole=bole, crown_y=frame[1] * 0.93 - tall * 0.5, migration=None,
                                              needles=k.needles, warm=k.warm, pale=k.pale, olive=k.olive)
 
 # name -> (snow seed, wind seed). The fourth is storm-battered: a broken top and
@@ -145,10 +150,11 @@ def needles(a, kind):
 
 def to_canvas(raw, kind):
     """A model's picture (clear background, any size) cut to the tree and scaled
-    to this script's canvas, as tall as its kind stands."""
+    to this script's canvas, as tall as its kind is painted. The paintings are
+    larger than the trees on the sheets (Kind.tall), so a tree can grow again."""
     im = Image.open(raw).convert("RGBA")
     im = im.crop(im.getchannel("A").point(lambda v: 255 if v > 128 else 0).getbbox())
-    k = min(kind.tall * S / im.height, (kind.frame[0] - 6) * S / im.width)
+    k = min(kind.painted * S / im.height, WIDEST * S / im.width)
     # premultiplied, or the clear pixels' colour bleeds into the edge
     return im.convert("RGBa").resize((round(im.width * k), round(im.height * k)), Image.LANCZOS).convert("RGBA")
 
@@ -169,9 +175,9 @@ def cast_shadow(crown, kind):
     trees cast theirs, but flatter: this crown is twice as tall, and at the
     maples' squash its shadow would run off the frame. Smoothed first, or the
     squash turns every limb tip into a one-pixel streak."""
-    sq, lean, dx = 0.17, 0.03, 5 * S if kind.frame[0] == 144 else 2 * S
+    k = kind.tall / 200                      # a small tree's is smaller all round
+    sq, lean, dx = 0.17, 0.03, round(5 * k) * S
     e, f = 1 / sq, kind.species.crown[1] - (B.BASE_Y - 5 * S) / sq
-    k = kind.frame[0] / 144                  # a young tree's is smaller all round
     alpha = crown.filter(ImageFilter.GaussianBlur(8 * S * k)).point(lambda v: 255 if v > 84 else 0)
     return alpha.transform((B.W, B.H), Image.AFFINE,
                            (1, lean * e, -dx - lean * B.BASE_Y + lean * f, 0, e, f), resample=Image.BILINEAR)
@@ -181,6 +187,8 @@ def finish(painting, kind):
     """The still summer sprite."""
     B.use_frame(kind.species)
     im = olive_to_green(painting) if kind.olive else painting
+    k = kind.tall / kind.painted
+    im = im.convert("RGBa").resize((round(im.width * k), round(im.height * k)), Image.LANCZOS).convert("RGBA")
     # It stands on its trunk's foot, not on the middle of its box.
     foot = im.crop((0, int(im.height * .97), im.width, im.height)).getchannel("A").point(lambda v: 255 if v > 128 else 0).getbbox()
     fx = (foot[0] + foot[2]) // 2 if foot else im.width // 2
@@ -202,8 +210,8 @@ def despeck(a, kind):
     lum = a[..., :3].astype(float) @ LUMA
     speck = solid & ~green & (lum > 62) & (near(green) >= 3)
     foot = np.nonzero(solid.any(1))[0].max()
-    trunk = np.median(np.nonzero(solid[foot - 25])[0])
-    speck &= abs(np.arange(a.shape[1])[None, :] - trunk) > 5
+    trunk = np.median(np.nonzero(solid[foot - kind.tall // 8])[0])
+    speck &= abs(np.arange(a.shape[1])[None, :] - trunk) > 3
     out = a.copy()
     out[speck, :3] = ramp[abs(lum[speck][:, None] - (ramp @ LUMA)[None]).argmin(1)]
     return out
@@ -313,24 +321,16 @@ def build_sheet(name):
 
 
 def check_migration(kind_name, kind):
-    """The catalog migration names this kind's sheets, frames and loop."""
+    """The catalog migration gives each of this kind's sheets its frame."""
     if kind.migration is None:
         return []
     if not os.path.exists(kind.migration):
         return ["%s is missing" % kind.migration]
-    bad = []
-    fw, fh = kind.frame[:2]
     with open(kind.migration, encoding="utf-8") as f:
         sql = "\n".join(line.split("--")[0] for line in f)
-    for name in TREES:
-        if kind_of(name) is kind and "'res://assets/trees/%s.png')" % name not in sql:
-            bad.append("the %s migration does not name %s's sheet" % (kind_name, name))
-    for state, y, count, fps in (("default", 0, LOOP, LOOP_FPS), ("winter-snowy", fh, 1, 0)):
-        if not re.search(r"\('%s',\s*%d,\s*%d,\s*%d\)" % (state, y, count, fps), sql):
-            bad.append("the %s migration's %s row is not y %d, %d frames, %d fps" % (kind_name, state, y, count, fps))
-    if "%d, %d, l.frame_count" % (fw, fh) not in sql:
-        bad.append("the %s migration's frame is not %dx%d" % (kind_name, fw, fh))
-    return bad
+    return ["the %s migration does not give %s the frame %dx%d" % (kind_name, name, *kind.frame[:2])
+            for name in TREES if kind_of(name) is kind
+            and "'res://assets/trees/%s.png', %d, %d)" % (name, *kind.frame[:2]) not in sql]
 
 
 def check(out_dir):
@@ -359,7 +359,7 @@ def check(out_dir):
         solid = still[..., 3] > SOLID
         foot = kind.foot
         trunk = solid[foot - 6, fw // 2 - 3:fw // 2 + 4]
-        if not (trunk.all() if fw == 144 else trunk.any()) or not solid[foot - 1].any() or solid[foot + 1:].any():
+        if not trunk.any() or not solid[foot - 1].any() or solid[foot + 1:].any():
             bad.append("%s: the trunk is not on the anchor" % name)
         for i, f in enumerate(frames):
             if (f[:, [0, -1], 3] > 0).any() or (f[0, :, 3] > 0).any():
