@@ -1,14 +1,24 @@
 package villagegen
 
-import "github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+import (
+	"slices"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+)
 
 func isWater(b byte) bool { return b == sim.TerrainShallowWater || b == sim.TerrainDeepWater }
 
 func isRoad(b byte) bool { return b == sim.TerrainDirt || b == sim.TerrainCobblestone }
 
-// prepareLand takes the roads and the field soil up and mirrors what is left.
+// prepareLand takes the roads, the field soil and the woods round the village up and
+// mirrors what is left.
 func (b *builder) prepareLand() {
-	src := b.m.Terrain.Data
+	src := slices.Clone(b.m.Terrain.Data)
+	for i, v := range src {
+		if v == sim.TerrainThickWoods {
+			src[i] = sim.TerrainDarkGrass
+		}
+	}
 	bare := make([]byte, len(src))
 	for y := 0; y < mapH; y++ {
 		for x := 0; x < mapW; x++ {

@@ -37,6 +37,7 @@ extends Node2D
 ## rain's — but not on ground already white: no snow lands visibly on a
 ## snow-covered floor, so they stop once the snowy ground is down.
 
+const Terrain = preload("res://scripts/terrain.gd")
 const SPLASH_SHEET: String = "res://assets/weather/rain-splash.png"
 const SNOW_SPLASH_SHEET: String = "res://assets/weather/snow-splash.png"
 const FRAME_SIZE: Vector2i = Vector2i(32, 32)
@@ -197,6 +198,9 @@ func _gather_cover_rects() -> Array[Rect2]:
 
 
 func _is_covered(point: Vector2, rects: Array[Rect2]) -> bool:
+    # Under the crowns of the woods round the village.
+    if world != null and world.terrain_at(point) == Terrain.THICK_WOODS:
+        return true
     for rect in rects:
         if rect.has_point(point):
             return true
