@@ -50,7 +50,7 @@ func TestSetTerrain(t *testing.T) {
 	// The client works the version out for itself (client/tests/terrain_saver_test.gd
 	// has the same one).
 	grass := &sim.Terrain{Data: bytes.Repeat([]byte{sim.TerrainLightGrass}, sim.MapW*sim.MapH)}
-	if got := grass.Version(); got != "21f529a74846ed91ef7a1fe7f32f1625bb9ee0ae170efd35f3c712b21ac08e1c" {
+	if got := grass.Version(); got != "b04dbd616cfc4867486824e8373a1767370196ba0e30ea794f30bfb63be496e0" {
 		t.Errorf("version of an all-grass land = %q", got)
 	}
 }

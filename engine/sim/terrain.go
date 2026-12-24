@@ -21,15 +21,16 @@ const (
 	TileSize = 32.0
 
 	// PadX / PadY map world (0,0) to internal tile (PadX, PadY).
-	// Matches client-side terrain rendering offset. PadX goes up when the map
-	// grows to the west (LLM-1526); no saved place depends on it (VillageTile).
+	// Matches client-side terrain rendering offset. They go up when the
+	// map grows to the west or the north (LLM-1526); no saved place depends on them
+	// (VillageTile).
 	PadX = 100
-	PadY = 112
+	PadY = 136
 
 	// MapW / MapH are the internal grid dimensions in tiles. Matches the
 	// terrain blob's expected byte count (MapW * MapH).
 	MapW = 260
-	MapH = 180
+	MapH = 204
 )
 
 // Terrain types — one byte per tile in the data blob. Names mirror

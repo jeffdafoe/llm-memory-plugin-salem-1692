@@ -13,16 +13,16 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
 
-// withWestLand puts the land that migrations/LLM-1526b-west-land_up.sql draws on the
-// west side of the starter village's 220 columns.
-func withWestLand(t testing.TB, old []byte) []byte {
+// onWiderMap puts the starter village's 220x180 tiles into the land that
+// migrations/LLM-1526b-wider-map_up.sql draws round them.
+func onWiderMap(t testing.TB, old []byte) []byte {
 	t.Helper()
-	sql, err := os.ReadFile("../../../migrations/LLM-1526b-west-land_up.sql")
+	sql, err := os.ReadFile("../../../migrations/LLM-1526b-wider-map_up.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows := regexp.MustCompile(`(?m)^ {8}'([1-6]{40})',?$`).FindAllSubmatch(sql, -1)
-	if len(rows) != mapH || len(old) != 220*mapH {
+	rows := regexp.MustCompile(`(?m)^ {8}'([1-6]{260}|[1-6]{40})',?$`).FindAllSubmatch(sql, -1)
+	if len(rows) != mapH || len(old) != 220*180 {
 		t.Fatalf("%d rows of new land for %d old tiles", len(rows), len(old))
 	}
 	var land []byte
@@ -30,7 +30,9 @@ func withWestLand(t testing.TB, old []byte) []byte {
 		for _, digit := range row[1] {
 			land = append(land, digit-'0')
 		}
-		land = append(land, old[y*220:(y+1)*220]...)
+		if y >= mapH-180 {
+			land = append(land, old[(y-mapH+180)*220:][:220]...)
+		}
 	}
 	return land
 }
@@ -82,8 +84,8 @@ func loadVillage(t testing.TB) Map {
 			t.Fatal(err)
 		}
 		if row["width"] == "220" {
-			m.Terrain.Data = withWestLand(t, m.Terrain.Data)
-			row["width"] = "260"
+			m.Terrain.Data = onWiderMap(t, m.Terrain.Data)
+			row["width"], row["height"] = "260", "204"
 		}
 		if whole(row["width"]) != mapW || whole(row["height"]) != mapH || len(m.Terrain.Data) != mapW*mapH {
 			t.Fatalf("the land is %s x %s with %d tiles", row["width"], row["height"], len(m.Terrain.Data))

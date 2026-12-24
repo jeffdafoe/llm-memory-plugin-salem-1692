@@ -121,8 +121,8 @@ const (
 	VisitorAgentName = "salem-visitor"
 
 	// VisitorEdgeScanMaxDepth caps how far inward the edge-tile picker
-	// scans from each map edge. 30 tiles is roughly 1/6 of map width
-	// (200 tiles) — enough slack for villages with a setback approach
+	// scans from each map edge. 30 tiles is about 1/9 of the map's
+	// width — enough slack for villages with a setback approach
 	// road, tight enough that "arriving from outside" still reads.
 	VisitorEdgeScanMaxDepth = 30
 

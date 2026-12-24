@@ -309,7 +309,7 @@ func _test_news_during_a_save() -> void:
 ## land, so it must not be lost, not even when the tab was closed in between.
 func _test_answer_lost() -> void:
     # The engine's version of the same land (engine/sim/terrain_test.go).
-    _check("version", _saver._version_of(_saver._flat()), "21f529a74846ed91ef7a1fe7f32f1625bb9ee0ae170efd35f3c712b21ac08e1c")
+    _check("version", _saver._version_of(_saver._flat()), "b04dbd616cfc4867486824e8373a1767370196ba0e30ea794f30bfb63be496e0")
     for closed in [false, true]:
         _saver.version = "v1"
         _asked = []

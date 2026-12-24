@@ -25,7 +25,12 @@ import (
 // the object). On malformed/oversize/trailing input it writes a 400 and returns
 // false; the caller must return.
 func decodeAdminBody(w http.ResponseWriter, r *http.Request, dst any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, maxAdminBodyBytes)
+	return decodeBodyUpTo(w, r, dst, maxAdminBodyBytes)
+}
+
+// decodeBodyUpTo is decodeAdminBody with a limit of its own.
+func decodeBodyUpTo(w http.ResponseWriter, r *http.Request, dst any, limit int64) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(dst); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
