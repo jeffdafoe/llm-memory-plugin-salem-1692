@@ -137,3 +137,27 @@ func TestReadGivesWhatWasDrawn(t *testing.T) {
 		}
 	}
 }
+
+func TestReadRefusesAVillageWithAPartMissing(t *testing.T) {
+	for name, spoil := range map[string]func(*Village){
+		"a person is missing":       func(v *Village) { v.People = v.People[:len(v.People)-1] },
+		"another person's place":    func(v *Village) { v.People[1].Actor = v.People[2].Actor },
+		"an account is missing":     func(v *Village) { v.People[0].Mind = nil },
+		"an account too many":       func(v *Village) { v.People[7].Mind = v.People[0].Mind },
+		"another person's account":  func(v *Village) { v.People[0].Mind.Agent = v.People[1].Mind.Agent },
+		"no instructions":           func(v *Village) { v.People[0].Mind.Instructions = "" },
+		"two people with one name":  func(v *Village) { v.People[8].Name = v.People[9].Name },
+		"a constable without title": func(v *Village) { v.People[6].Name = "Abel Hoyt" },
+		"no look":                   func(v *Village) { v.People[3].Layers = nil },
+		"a building is missing":     func(v *Village) { v.Buildings = v.Buildings[1:] },
+		"a building without a name": func(v *Village) { v.Buildings[2].Name = "" },
+	} {
+		v := mustDraw(t, 5)
+		if err := v.check(); err != nil {
+			t.Fatal(err)
+		}
+		if spoil(v); v.check() == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}

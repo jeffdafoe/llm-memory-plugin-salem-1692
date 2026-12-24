@@ -27,7 +27,7 @@ set -euo pipefail
 BINARY=/usr/local/bin/memory-api
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SET="$HERE/agents/agents.json"
-if [ -e "$HERE/village-people.json" ]; then
+if grep -qs '^village_people:' "$HERE/local-secrets.yml"; then
     SET="$HERE/village-agents/agents.json"
 fi
 

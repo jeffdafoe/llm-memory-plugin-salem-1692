@@ -311,6 +311,25 @@ jobs:
                   test "$(systemctl is-active salem-engine)" = inactive
                   test "$(layout)" = starter
 
+                  # The people had moved in, and are the same after the next run. Without the
+                  # file that has them, neither the village nor the accounts are made.
+                  people="$REPO/infrastructure/village-people.json"
+                  sudo mv "$people" "$people.away"
+                  if sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/lost.log"; then
+                      echo "the install went on without its people"
+                      exit 1
+                  fi
+                  grep -q 'village-people.json is missing' "$RUNNER_TEMP/lost.log"
+                  test "$(layout)" = starter
+                  sudo rm /root/agents
+                  if (cd "$REPO/infrastructure" && sudo ANSIBLE_CONFIG="$PWD/ansible.cfg" ansible-playbook -i inventory/production.yml playbooks/setup.yml) > "$RUNNER_TEMP/lost2.log"; then
+                      echo "the accounts were made without its people"
+                      exit 1
+                  fi
+                  grep -q 'village-people.json is missing' "$RUNNER_TEMP/lost2.log"
+                  sudo test ! -e /root/agents
+                  sudo mv "$people.away" "$people"
+
                   sql "INSERT INTO village_terrain SELECT * FROM ci_land"
                   sql "DROP TABLE ci_land"
                   sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/layout.log"
@@ -350,18 +369,20 @@ jobs:
                   test "$(sudo sha256sum /etc/salem-1692/env)" = "$env"
                   sudo mv "$settings.bak" "$settings"
 
-            # A server from before LLM-1555 has the accounts of our villagers and no
-            # village-people.json. setup.yml must not draw people for it.
+            # A server from before LLM-1555 has the accounts of our villagers, and neither
+            # village-people.json nor the line about it. setup.yml must not draw people
+            # for it.
             - name: Check that an older install keeps its people
               run: |
                   set -euo pipefail
                   cd "$REPO/infrastructure"
                   sudo rm -r village-people.json village-agents
+                  sudo sed -i.bak '/^village_people:/d' local-secrets.yml
                   sudo ANSIBLE_CONFIG="$PWD/ansible.cfg" ansible-playbook -i inventory/production.yml playbooks/setup.yml > "$RUNNER_TEMP/older.log"
                   test ! -e village-people.json
                   test ! -e village-agents
                   sudo grep -q '^zbbs-john-ellis$' /root/agents
-                  sudo cp "$RUNNER_TEMP/people.json" village-people.json
+                  if sudo grep '^village_people:' local-secrets.yml; then exit 1; fi
 
             - name: Show the engine's log
               if: always()
