@@ -231,7 +231,9 @@ func _input(event: InputEvent) -> void:
     # Finger bookkeeping runs even under a modal: a finger lifted while one is
     # open must not stay recorded as down and make the next drag a "pinch".
     if event is InputEventScreenTouch:
-        _follow_pinch()
+        var pair := _pinch_fingers()
+        if event.index in pair:
+            _follow_pinch()
         if event.pressed:
             if _touches.is_empty():
                 touch_gesture_was_pinch = false
@@ -240,7 +242,9 @@ func _input(event: InputEvent) -> void:
                 touch_gesture_was_pinch = true
         else:
             _touches.erase(event.index)
-        _start_pinch()
+        # A third finger that lands or lifts leaves the pinch alone.
+        if event.index in pair or _pinch_fingers() != pair:
+            _start_pinch()
 
     # How far this finger moved, from its own last position. Not
     # event.relative: Godot's web build measures that from the last finger in
@@ -251,7 +255,9 @@ func _input(event: InputEvent) -> void:
     if event is InputEventScreenDrag:
         finger_delta = event.position - _touches.get(event.index, event.position)
         _touches[event.index] = event.position
-        if _touches.size() >= 2:
+        if modal_open:
+            _start_pinch()
+        elif _touches.size() >= 2 and event.index in _pinch_fingers():
             _pinch_moved = true
 
     if modal_open:
@@ -336,6 +342,10 @@ func _input(event: InputEvent) -> void:
             return
         position -= finger_delta / zoom
         _clamp_position()
+
+## The fingers that pinch: the first two down.
+func _pinch_fingers() -> Array:
+    return _touches.keys().slice(0, 2)
 
 ## Measure the pinch from where the fingers are now, without moving the view.
 func _start_pinch() -> void:

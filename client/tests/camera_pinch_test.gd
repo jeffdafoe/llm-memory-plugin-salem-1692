@@ -41,7 +41,10 @@ const TESTS := [
     "_test_one_finger_still_pans",
     "_test_finger_lifted_under_modal_is_forgotten",
     "_test_pinch_under_modal_or_panel_does_nothing",
+    "_test_pinch_under_modal_closed_in_the_same_frame",
     "_test_third_finger_keeps_first_pair",
+    "_test_third_finger_lands_between_two_drags",
+    "_test_third_finger_takes_over_from_a_lifted_one",
 ]
 
 var _camera: Camera2D = null
@@ -363,6 +366,53 @@ func _test_pinch_under_modal_or_panel_does_nothing() -> void:
     _check("no pan over a panel", _camera.position, Vector2.ZERO)
     _camera.unregister_ui_panel(panel)
     panel.free()
+    _done()
+
+
+## code_review (LLM-1566): a drag under a modal that closes before the next
+## frame.
+func _test_pinch_under_modal_closed_in_the_same_frame() -> void:
+    _touch(0, Vector2(400, 600), true)
+    _touch(1, Vector2(600, 600), true)
+    _camera.modal_open = true
+    _move({0: Vector2(300, 700), 1: Vector2(700, 700)})
+    _camera.modal_open = false
+    await process_frame
+    await process_frame
+    _check("the drag under the modal does not zoom", _camera.zoom, Vector2.ONE)
+    _check("the drag under the modal does not pan", _camera.position, Vector2.ZERO)
+    _done()
+
+
+## code_review (LLM-1566): the third finger lands when one finger of the pair
+## has moved and the other has not yet.
+func _test_third_finger_lands_between_two_drags() -> void:
+    _camera.zoom = Vector2(_camera.ZOOM_MAX, _camera.ZOOM_MAX)
+    var held := _world_at(Vector2(500, 600))
+    _touch(0, Vector2(400, 600), true)
+    _touch(1, Vector2(600, 600), true)
+    _move({0: Vector2(370, 600)})
+    _touch(2, Vector2(800, 900), true)
+    await _move({1: Vector2(570, 600)})
+    _check_near("the third finger leaves the zoom", _camera.zoom.x, _camera.ZOOM_MAX)
+    _check_close("the village still follows the pair", _world_at(Vector2(470, 600)), held, 0.1)
+    _done()
+
+
+## code_review (LLM-1566): a finger of the pair lifts and the third takes its
+## place, from where it is.
+func _test_third_finger_takes_over_from_a_lifted_one() -> void:
+    _touch(0, Vector2(300, 600), true)
+    _touch(1, Vector2(500, 600), true)
+    _touch(2, Vector2(900, 900), true)
+    await _move({0: Vector2(250, 600), 1: Vector2(550, 600)})
+    var zoom: Vector2 = _camera.zoom
+    var position: Vector2 = _camera.position
+    _touch(0, Vector2(250, 600), false)
+    await process_frame
+    await _move({1: Vector2(551, 600)})
+    _check("the handover leaves the zoom", _camera.zoom, zoom)
+    _check_close("the handover leaves the view", _camera.position, position, 1.0)
     _done()
 
 
