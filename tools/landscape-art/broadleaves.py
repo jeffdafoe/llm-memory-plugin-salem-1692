@@ -234,19 +234,49 @@ def shadow_row(y, middle):
     return B.BASE_Y - 6 * S + (y - middle) * SQUASH
 
 
-def cast_shadow(body, crown_rows):
+def widest_run(row):
+    """The longest unbroken run of True in a row."""
+    ends = np.flatnonzero(np.diff(np.r_[0, np.asarray(row, int), 0]))
+    return int(max(ends[1::2] - ends[::2], default=0))
+
+
+def trunk_width(alpha, low):
+    """How wide the trunk is just under the crown, canvas px."""
+    return int(np.median([widest_run(row) for row in np.asarray(alpha)[low + 1:low + 1 + 4 * S] > 128]))
+
+
+def cast_shadow(body, crown_rows, crown=None):
     """build.py's shadow, hung on the crown's own middle and pushed less far
-    right: these crowns nearly fill their frames. Only the crown casts it: the
-    trunk is below the crown, so its shadow would fall in front of the foot, a
-    stub sticking out toward us."""
+    right: these crowns nearly fill their frames. The trunk casts none in front
+    of the foot, where it would be a stub sticking out toward us: not the bare
+    trunk under the crown, nor what of it shows between the low limbs. There
+    only the leaves cast it (crown: which pixels they are), or on a bare tree
+    all wood much thinner than the trunk."""
     top, low = crown_rows
     middle = (top + low) / 2
+    alpha = body.getchannel("A")
+    a = np.array(alpha)
+    a[low + 1:] = 0
+    front = round(middle + 6 * S / SQUASH)      # from this row down it falls in front of the foot
+    if front <= low:
+        if crown is not None:
+            casts = crown
+        else:
+            n = max(3, int(trunk_width(alpha, low) * .6) | 1)
+            thick = alpha.point(lambda v: 255 if v > 128 else 0).filter(ImageFilter.MinFilter(n)).filter(ImageFilter.MaxFilter(n + 4))
+            casts = np.asarray(thick) == 0
+        a[front:][~casts[front:]] = 0
     lean, dx = 0.03, 2 * S
     e, f = 1 / SQUASH, middle - (B.BASE_Y - 6 * S) / SQUASH
-    alpha = body.getchannel("A")
-    alpha.paste(0, (0, low + 1, B.W, B.H))
-    return alpha.transform((B.W, B.H), Image.AFFINE,
-                           (1, lean * e, -dx - lean * B.BASE_Y + lean * f, 0, e, f), resample=Image.BILINEAR)
+    return Image.fromarray(a).transform((B.W, B.H), Image.AFFINE,
+                                        (1, lean * e, -dx - lean * B.BASE_Y + lean * f, 0, e, f), resample=Image.BILINEAR)
+
+
+def stub(still, foot, trunk):
+    """Whether a bare tree's shadow has a block near the trunk's width (frame
+    px) in front of the foot, two rows deep. The limbs' own hatch is finer."""
+    dark = still[foot + 1:, :, 3] == B.SHADOW[3]
+    return trunk >= 4 and any(widest_run(a & b) >= .75 * trunk for a, b in zip(dark, dark[1:]))
 
 
 # ---------------------------------------------------------------- the snow
@@ -304,6 +334,11 @@ def in_leaf(name):
     return leaf, crown_of(np.asarray(leaf), kind.bole)
 
 
+def in_winter(name):
+    """The bare painting."""
+    return thicken(Image.open(painting(name, "bare")).convert("RGBA"), kind_of(name).fatten)
+
+
 def rows_of(crown):
     """The crown's top and lowest row."""
     rows = np.nonzero(crown.any(1))[0]
@@ -315,7 +350,7 @@ def looks(name):
     kind, (_, seed) = kind_of(name), TREES[name]
     sp = kind.species
     leaf, crown = in_leaf(name)
-    bare = thicken(Image.open(painting(name, "bare")).convert("RGBA"), kind.fatten)
+    bare = in_winter(name)
     a = np.asarray(leaf)
     mask = Image.fromarray((crown * 255).astype("uint8"))
     lum = a[..., :3].astype(float) @ E.LUMA
@@ -334,7 +369,7 @@ def looks(name):
             body, ramps, crown_mask = Image.fromarray(c), (first, second), mask
         else:
             body = bare.copy()
-        shadow = cast_shadow(body, crown_rows)
+        shadow = cast_shadow(body, crown_rows, crown if look in LEAFY else None)
         if look in sp.foot:
             B.foot_leaves(ImageDraw.Draw(body), random.Random(seed + 3), sp.foot[look], sp.fallen, sp)
         if look == "winter-leaves":
@@ -386,16 +421,17 @@ def check(out_dir, names):
         if (a != np.asarray(build_sheet(name))).any():
             bad.append("%s: is not what this script paints" % name)
         top, low = rows_of(in_leaf(name)[1])
-        ground = int(shadow_row(low, (top + low) / 2) / S) + 1      # the row below the crown's shadow, frame px
+        ground = int(shadow_row(low, (top + low) / 2) / S) + 1      # the first row below the crown's shadow, frame px
+        trunk = trunk_width(in_winter(name).getchannel("A"), low) / S
         for look in LEAFY + STILL:
             x, y, count, _ = rect(kind, look)
             frames = [a[y:y + fh, x + i * fw:x + (i + 1) * fw] for i in range(count)]
             still = frames[0]
             solid = still[..., 3] > E.SOLID
-            trunk = solid[foot - 6, fw // 2 - 2:fw // 2 + 2]
-            if not (trunk[1:].all() if fw > 56 else trunk.any()):       # a sapling's stem is a pixel or two wide
+            stem = solid[foot - 6, fw // 2 - 2:fw // 2 + 2]
+            if not (stem[1:].all() if fw > 56 else stem.any()):       # a sapling's stem is a pixel or two wide
                 bad.append("%s %s: the trunk is not on the anchor" % (name, look))
-            if (still[ground + 1:, :, 3] == B.SHADOW[3]).any():
+            if (still[ground:, :, 3] == B.SHADOW[3]).any() or look in STILL and stub(still, foot, trunk):
                 bad.append("%s %s: the trunk's shadow sticks out in front" % (name, look))
             if count > 1 and any((f != still).any() for f in frames[:count - len(B.PUFF)]):
                 bad.append("%s %s: moves outside the puff" % (name, look))
