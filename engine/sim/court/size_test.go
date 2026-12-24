@@ -136,9 +136,9 @@ func TestRecordParts_ALineLongerThanAPart(t *testing.T) {
 func TestReadRecord_TheRowCap(t *testing.T) {
 	for lines, cut := range map[int]bool{maxDealingRows: false, maxDealingRows + 1: true} {
 		s, ctx := longSession(t, &longRecords{lines: lines, width: 1})
-		last := (lines + maxRecordLines - 1) / maxRecordLines
+		last := (min(lines, maxDealingRows) + maxRecordLines - 1) / maxRecordLines
 		got := s.readRecord(ctx, "Josiah Thorne", "Lewis Walker", "2026-12-22", "2026-12-22", everything, last)
-		if strings.HasPrefix(got, "[refused]") || strings.Contains(got, "read fewer days") != cut {
+		if strings.HasPrefix(got, "[refused]") || strings.Contains(got, "nothing after that was looked at") != cut {
 			t.Fatalf("%d rows: the last part starts %.120q, and says that rows are missing = %v", lines, got, !cut)
 		}
 	}

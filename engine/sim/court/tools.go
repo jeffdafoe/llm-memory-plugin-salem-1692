@@ -34,12 +34,12 @@ const (
 )
 
 // kindsSchema is the argument `kinds` of read_record and search_record (search.go).
-const kindsSchema = `{"type": "array", "items": {"type": "string", "enum": ["deals", "made", "goods", "work", "moves", "court", "other", "talk"]}, "description": "Optional. Only lines of these kinds: deals (paid, sold, handed over, offered, turned down, given back, orders that ran out), made (goods made at a trade or baked, and what that used up), goods (gathered, eaten, used), work (hires, jobs, wages), moves (where they went, and when they shut), court, other, talk (every word said, and notes left at a door). Left out: every kind but talk."}`
+const kindsSchema = `{"type": "array", "items": {"type": "string", "enum": ["deals", "made", "goods", "work", "moves", "court", "other", "talk"]}, "description": "Optional. Only lines of these kinds: deals (paid, sold, handed over, offered, turned down, given back, orders that ran out), made (goods made at a trade or baked, and what that used up), goods (gathered, eaten, used), work (hires, jobs, wages), moves (where they went, and when they shut), court, other, talk (every word said, and notes left at a door). Without this, you get every kind except talk."}`
 
 var toolSpecs = []llm.ToolSpec{
 	{
 		Name:        "read_record",
-		Description: "Read the village's record for one person, a villager or a traveler, over a span of days: everything they did (what they paid, sold, handed over, gathered, made at their trade and what it used up, ate, where they went), and what others handed over, gave, paid or paid back to them. The words said in the conversations they were part of, by them and by others, are left out unless you ask for them with `kinds`, because they are most of a record; the answer says how many there are. Ask for them when the matter turns on what somebody said, promised or threatened. With `about`, only the lines that name a word. To follow a thing through the village, use search_record and not one person after another. Each line begins with the one who did it, so a sale can have two lines: one says that the buyer paid, the other that the seller handed over the goods. A meal eaten on the spot, and several goods bought together, are handed over as they are paid and have no line for it, so there a payment alone does not show that nothing came. A line for something made has the time when it was finished. At a trade, the materials left the maker's goods when the work was begun, and salt or sage added to better it at the end; the flour for bread baked at home went at the end. With `with`, only what passed between the two of them: each one's dealings naming the other, and with the kind talk the conversations both were in — and after it, the orders still open between them now, whatever the dates, each with its number: what was paid, what is not yet handed over, and when each order runs out and gives its coin back on its own. The record does not say which order a handover was for; the open orders do. A traveler who came through the village can be read too, also after he has left, by his name with or without his trade: the answer says that he is a traveler, and has what he did, what was said where he was, and what others did with him. Dates are village dates, YYYY-MM-DD, both days included; at most 7 days at a time. With no dates, today and the two days before. A long record comes in parts: the answer says how many there are, and you read the others with `part`.",
+		Description: "Read the village's record for one person, a villager or a traveler, over a span of days: everything they did (what they paid, sold, handed over, gathered, made at their trade and what it used up, ate, where they went), and what others handed over, gave, paid or paid back to them. The words said in the conversations they were part of, by them and by others, are left out unless you ask for them with `kinds`, because they are most of a record; the answer says how many there are. Ask for them when the matter turns on what somebody said, promised or threatened; then read the talk of those two without `about` as well, because a promise need not name the thing. With `about`, only the lines that name a word. To follow a thing through the village, use search_record and not one person after another. Each line begins with the one who did it, so a sale can have two lines: one says that the buyer paid, the other that the seller handed over the goods. A meal eaten on the spot, and several goods bought together, are handed over as they are paid and have no line for it, so there a payment alone does not show that nothing came. A line for something made has the time when it was finished. At a trade, the materials left the maker's goods when the work was begun, and salt or sage added to better it at the end; the flour for bread baked at home went at the end. With `with`, only what passed between the two of them: each one's dealings naming the other, and with the kind talk the conversations both were in — and after it, the orders still open between them now, whatever the dates, each with its number: what was paid, what is not yet handed over, and when each order runs out and gives its coin back on its own. The record does not say which order a handover was for; the open orders do. A traveler who came through the village can be read too, also after he has left, by his name with or without his trade: the answer says that he is a traveler, and has what he did, what was said where he was, and what others did with him. Dates are village dates, YYYY-MM-DD, both days included; at most 7 days at a time. With no dates, today and the two days before. A long record comes in parts: the answer says how many there are, and you read the others with `part`.",
 		Schema: json.RawMessage(`{
             "type": "object",
             "properties": {
@@ -47,7 +47,7 @@ var toolSpecs = []llm.ToolSpec{
                 "with":   {"type": "string", "description": "Optional. Another villager, or a traveler: read only what passed between the two. One of the two must be a villager."},
                 "from":   {"type": "string", "description": "Optional. First day, YYYY-MM-DD."},
                 "to":     {"type": "string", "description": "Optional. Last day, YYYY-MM-DD."},
-                "about":  {"type": "string", "description": "Optional. A good, a name or another word: only the lines that name it, such as salt, or grey coat. A line must have every word that you give."},
+                "about":  {"type": "string", "description": "Optional. A good, a name or another word: only the lines that name it, such as salt, or grey coat. A line must have all the words that you give, in any order."},
                 "kinds":  ` + kindsSchema + `,
                 "part":   {"type": "integer", "minimum": 1, "description": "Optional. Which part of a long record to read; the first when left out. Give the same person, with, dates, about and kinds as before."}
             },
@@ -61,7 +61,7 @@ var toolSpecs = []llm.ToolSpec{
 		Schema: json.RawMessage(`{
             "type": "object",
             "properties": {
-                "about": {"type": "string", "description": "What to look for: a good, a name or another word, such as salt, or grey coat. A line must have every word that you give, so give few."},
+                "about": {"type": "string", "description": "What to look for: a good, a name or another word, such as salt, or grey coat. A line must have all the words that you give, in any order, so give few."},
                 "kinds": ` + kindsSchema + `,
                 "from":  {"type": "string", "description": "Optional. First day, YYYY-MM-DD."},
                 "to":    {"type": "string", "description": "Optional. Last day, YYYY-MM-DD."},
@@ -160,7 +160,7 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 		if err := decodeArgs(call.Arguments, &a); err != nil {
 			return err.Error()
 		}
-		filter, err := newRecordFilter(a.About, a.Kinds)
+		filter, err := newRecordFilter(a.About, a.Kinds, s.info.ItemKinds)
 		if err != nil {
 			return err.Error() + "."
 		}
@@ -433,11 +433,12 @@ func (s *session) readRecord(ctx context.Context, person, with, from, to string,
 		log.Printf("court: %s: read_record: %v", s.info.Case.ID, err)
 		return recordUnreadable
 	}
-	after := openOrders
-	if openOrders != "" && len(events) > maxDealingRows {
-		after = "\n(The record goes on past this point; read fewer days to see the rest.)" + openOrders
+	if openOrders != "" { // only the reads between two people have a cap
+		var cut string
+		events, cut = capped(events, maxDealingRows, loc)
+		notes = cut + notes
 	}
-	return recordAnswer(header, span, notes, renderRecord(events, loc, s.info.ItemKinds), filter, part, after)
+	return recordAnswer(header, span, notes, renderRecord(events, loc, s.info.ItemKinds), filter, part, openOrders)
 }
 
 // heading is the person as the heading of a record names them.

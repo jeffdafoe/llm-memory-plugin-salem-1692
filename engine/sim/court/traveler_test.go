@@ -47,7 +47,7 @@ func TestReadRecord_Traveler(t *testing.T) {
 		},
 		{
 			name: "a villager, and no traveler of the name", person: "Lewis Walker", travelers: []string{peddler},
-			want: []string{"The record of Lewis Walker, Dec 22 to Dec 23:\n(Lines, by kind: talk 1.)\nDec 22"},
+			want: []string{"The record of Lewis Walker, Dec 22 to Dec 23:\n(Lines, by kind, in all parts: talk 1.)\nDec 22"},
 			not:  []string{"traveler"},
 		},
 		{

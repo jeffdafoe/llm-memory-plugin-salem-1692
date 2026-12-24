@@ -2,6 +2,7 @@ package court
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -39,7 +40,7 @@ var saltKinds = map[sim.ItemKind]*sim.ItemKindDef{
 
 func mustFilter(t *testing.T, about string, kinds ...string) recordFilter {
 	t.Helper()
-	f, err := newRecordFilter(about, kinds)
+	f, err := newRecordFilter(about, kinds, saltKinds)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,15 +56,15 @@ func TestRecordFilter(t *testing.T) {
 		note        string
 	}{
 		{"nothing asked: all but the talk", "", nil, []string{"9:00 AM", "3:01 PM", "3:01 PM", "6:00 PM", "7:00 PM"},
-			"(Lines, by kind: deals 3, made 1, moves 1. Left out: talk 2. Ask for them with `kinds`, and with `about` for only the lines that name a word.)\n"},
+			"(Lines, by kind, in all parts: deals 3, made 1, moves 1. Left out: talk 2. Ask for them with `kinds`, and with `about` for only the lines that name a word.)\n"},
 		{"a good", "salt", nil, []string{"3:01 PM", "3:01 PM", "6:00 PM"},
-			"(Lines that name \"salt\", by kind: deals 2, made 1. Left out that name \"salt\": talk 1. Ask for them with `kinds`.)\n"},
+			"(Lines that name \"salt\", by kind, in all parts: deals 2, made 1. Left out that name \"salt\": talk 1. Ask for them with `kinds`.)\n"},
 		{"a good as the record calls it", "Sacks of Salt", []string{"deals"}, []string{"3:01 PM", "3:01 PM"},
-			"(Lines that name \"Sacks of Salt\", by kind: deals 2. Left out that name \"Sacks of Salt\": made 1, talk 1. Ask for them with `kinds`.)\n"},
+			"(Lines that name \"Sacks of Salt\", by kind, in all parts: deals 2. Left out that name \"Sacks of Salt\": made 1, talk 1. Ask for them with `kinds`.)\n"},
 		{"the talk of it", "salt", []string{"Talk"}, []string{"3:00 PM"},
-			"(Lines that name \"salt\", by kind: talk 1. Left out that name \"salt\": deals 2, made 1. Ask for them with `kinds`.)\n"},
+			"(Lines that name \"salt\", by kind, in all parts: talk 1. Left out that name \"salt\": deals 2, made 1. Ask for them with `kinds`.)\n"},
 		{"what was made", "", []string{"made"}, []string{"6:00 PM"},
-			"(Lines, by kind: made 1. Left out: deals 3, moves 1, talk 2. Ask for them with `kinds`, and with `about` for only the lines that name a word.)\n"},
+			"(Lines, by kind, in all parts: made 1. Left out: deals 3, moves 1, talk 2. Ask for them with `kinds`, and with `about` for only the lines that name a word.)\n"},
 		{"only in the talk", "cold day", nil, nil,
 			"(No line of the kinds you asked for names \"cold day\". Left out that name \"cold day\": talk 1. Ask for them with `kinds`.)\n"},
 		{"nowhere", "ledger", lineKinds, nil, "(No line of the kinds you asked for names \"ledger\".)\n"},
@@ -84,7 +85,7 @@ func TestRecordFilter(t *testing.T) {
 		about string
 		kinds []string
 	}{{"the of", nil}, {"", []string{"gossip"}}, {"?!", nil}} {
-		if _, err := newRecordFilter(bad.about, bad.kinds); err == nil || !strings.HasPrefix(err.Error(), "[refused]") {
+		if _, err := newRecordFilter(bad.about, bad.kinds, saltKinds); err == nil || !strings.HasPrefix(err.Error(), "[refused]") {
 			t.Errorf("%+v: %v, want a refusal", bad, err)
 		}
 	}
@@ -111,11 +112,43 @@ func TestRootWords(t *testing.T) {
 		{"grey coat", "a man in a grey-brown coat", true},
 		{"grey coat", "a grey horse", false},
 		{"hannah", "Hannah’s purse", true},
-		{"glass", "a glass", true},
+		{"glass", "3 glasses", true},
+		{"glasses", "a glass", true},
+		{"knife", "2 knives", true},
+		{"knives", "a knife", true},
+		{"glove", "a pair of gloves", true},
+		{"witch bottle", "2 witch bottles", true},
+		{"horseshoes", "1 horseshoe", true},
+		{"pie", "2 pies", true},
+		{"cheeses", "a cheese", true},
+		{"axe", "2 axes", true},
 		{"iron", "Malcolm Reid, ironmaster", false},
 	} {
 		if got := mustFilter(t, c.about).names(c.line); got != c.want {
 			t.Errorf("%q in %q = %v, want %v", c.about, c.line, got, c.want)
+		}
+	}
+}
+
+// Goods of the village whose plural is not the singular and an s, or whose record has two
+// names for them. He can write either, and the line can have either.
+func TestRecordFilter_AGoodByAnyOfItsNames(t *testing.T) {
+	for _, g := range [][3]string{
+		{"Salt", "sack of salt", "sacks of salt"}, {"Bog Ore", "lump of bog ore", "bog ore"}, {"Bread", "loaf of bread", "loaves of bread"},
+		{"Wheat", "sheaf of wheat", "sheaves of wheat"}, {"Blueberries", "blueberry", "blueberries"}, {"Axe", "axe", "axes"},
+		{"Frilly Dress", "frilly dress", "frilly dresses"}, {"Gloves", "pair of gloves", "pairs of gloves"}, {"Journeycake", "journeycake", "journeycakes"},
+	} {
+		goods := map[sim.ItemKind]*sim.ItemKindDef{"it": {Name: "it", DisplayLabel: g[0], DisplayLabelSingular: g[1], DisplayLabelPlural: g[2]}}
+		for _, about := range g {
+			f, err := newRecordFilter(about, nil, goods)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, line := range []string{"bought 1 " + strings.ToLower(g[0]) + " from you", "paid 2 coins for 1 " + g[1], "paid 2 coins for 3 " + g[2]} {
+				if !f.names(line) {
+					t.Errorf("%q does not find %q", about, line)
+				}
+			}
 		}
 	}
 }
@@ -146,7 +179,7 @@ func TestSearchRecord(t *testing.T) {
 
 	got := s.searchRecord(ctx, "salt", nil, "", "", 0)
 	want := "Every line in the village that names \"salt\", Dec 18 to Dec 24:\n" +
-		"(Lines that name \"salt\", by kind: deals 2, made 1. Left out that name \"salt\": talk 1. Ask for them with `kinds`.)\n" +
+		"(Lines that name \"salt\", by kind, in all parts: deals 2, made 1. Left out that name \"salt\": talk 1. Ask for them with `kinds`.)\n" +
 		"Dec 22, 3:01 PM — Hannah Boggs paid Asa Larkin the salt-peddler 10 coins for 2 sacks of salt\n" +
 		"Dec 22, 3:01 PM — Asa Larkin the salt-peddler handed over 2 sacks of salt to Hannah Boggs\n" +
 		"Dec 22, 6:00 PM — Hannah Boggs made 8 bowls of porridge, and used 2 sacks of flour and 1 sack of salt"
@@ -178,25 +211,28 @@ func TestSearchRecord(t *testing.T) {
 	}
 }
 
-// Everybody whom a ruling concerns has a row with all of its words; a search shows it once.
-func TestSearchRecord_ARulingOnce(t *testing.T) {
-	ruled := func(who, caseID, words string) sim.SimDayEvent {
+// Everybody whom a ruling concerns has a row with all of its words. A search shows it once,
+// and finds it by the name of each of them.
+func TestRecordFilter_ARulingOnce(t *testing.T) {
+	ruled := func(who, caseID string) sim.SimDayEvent {
 		return sim.SimDayEvent{At: time.Date(2026, 12, 23, 14, 0, 0, 0, time.UTC), Kind: sim.ActionTypeRuled, Speaker: who,
-			Payload: map[string]any{"case_id": caseID, "words": words}}
+			Payload: map[string]any{"case_id": caseID, "words": "No salt was owed."}}
 	}
-	rows := []sim.SimDayEvent{
-		ruled("Hannah Boggs", "case-1", "No salt was owed."), ruled("Constable Gideon Marsh", "case-1", "No salt was owed."),
-		ruled("Hannah Boggs", "case-2", "No salt was owed."), ruled("Hannah Boggs", "", ""), ruled("Joseph Scott", "", ""),
+	lines := renderRecord([]sim.SimDayEvent{ruled("Hannah Boggs", "1"), ruled("Gideon Marsh", "1"), ruled("Hannah Boggs", "2"),
+		ruled("Hannah Boggs", ""), ruled("Joseph Scott", "")}, time.UTC, nil)
+	for about, want := range map[string]int{"salt": 4, "Gideon": 1, "Boggs": 3} {
+		shown, note := mustFilter(t, about).apply(lines)
+		if len(shown) != want || !strings.Contains(note, fmt.Sprintf("court %d.", want)) {
+			t.Errorf("%s: %d rulings, want %d\n%s%s", about, len(shown), want, note, strings.Join(shown, "\n"))
+		}
 	}
-	var got []string
-	for _, e := range oncePerRuling(rows) {
-		got = append(got, e.Speaker+" "+str(e.Payload, "case_id"))
-	}
-	if want := []string{"Hannah Boggs case-1", "Hannah Boggs case-2", "Hannah Boggs ", "Joseph Scott "}; !slices.Equal(got, want) {
-		t.Errorf("rulings %q, want %q", got, want)
-	}
-	if len(rows) != 5 || rows[1].Speaker != "Constable Gideon Marsh" {
-		t.Error("the rows that were read are changed")
+}
+
+// The date of a line is not in it: whom he looks for can be called May.
+func TestRecordFilter_NotTheDate(t *testing.T) {
+	shown, note := mustFilter(t, "Dec").apply(renderRecord(saltRows(), time.UTC, saltKinds))
+	if len(shown) != 0 || note != "(No line of the kinds you asked for names \"Dec\". Left out that name \"Dec\": talk 0. Ask for them with `kinds`.)\n" {
+		t.Errorf("%q %s", shown, note)
 	}
 }
 
@@ -210,8 +246,21 @@ func TestSearchRecord_TheRowCap(t *testing.T) {
 		}
 		s := &session{r: &Runner{ctx: ctx, w: w, records: &fakeRecords{village: village}},
 			info: sim.CourtSessionInfo{Case: &sim.CourtCase{ID: caseID}, Location: time.UTC, ItemKinds: saltKinds}}
-		if got := s.searchRecord(ctx, "salt", nil, "2026-12-22", "2026-12-22", 0); strings.Contains(got, "stopped before the last day") != cut {
+		if got := s.searchRecord(ctx, "salt", nil, "2026-12-22", "2026-12-22", 0); strings.Contains(got, "nothing after that was looked at") != cut {
 			t.Errorf("%d rows: says that it stopped = %v", rows, !cut)
 		}
+	}
+}
+
+// Between two people the talk is left out too, and the open orders are still there.
+func TestReadRecord_BetweenTwoWithoutTheTalk(t *testing.T) {
+	s, ctx := longSession(t, &longRecords{lines: 3, width: 10})
+	got := s.readRecord(ctx, "Josiah Thorne", "Lewis Walker", "2026-12-22", "2026-12-22", mustFilter(t, ""), 0)
+	if !strings.Contains(got, "Left out: talk 3.") || strings.Contains(got, "line-") || !strings.Contains(got, "No order is open between") {
+		t.Errorf("without the talk:\n%s", got)
+	}
+	got = s.readRecord(ctx, "Josiah Thorne", "Lewis Walker", "2026-12-22", "2026-12-22", mustFilter(t, "", "talk"), 0)
+	if strings.Count(got, "line-") != 3 || !strings.Contains(got, "No order is open between") {
+		t.Errorf("the talk:\n%s", got)
 	}
 }

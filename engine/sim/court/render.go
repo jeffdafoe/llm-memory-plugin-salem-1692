@@ -102,7 +102,7 @@ func renderEvents(events []sim.SimDayEvent, loc *time.Location, kinds map[sim.It
 	lines := renderRecord(events, loc, kinds)
 	out := make([]string, 0, len(lines))
 	for _, l := range lines {
-		out = append(out, l.text)
+		out = append(out, l.text())
 	}
 	return out
 }
@@ -137,7 +137,11 @@ func renderRecord(events []sim.SimDayEvent, loc *time.Location, kinds map[sim.It
 			}
 			shown[k] = struct{}{}
 		}
-		out = append(out, recordLine{kindOfLine(e.Kind), e.At.In(loc).Format("Jan 2, 3:04 PM") + " — " + line})
+		l := recordLine{kind: kindOfLine(e.Kind), when: e.At.In(loc).Format("Jan 2, 3:04 PM"), what: line}
+		if e.Kind == sim.ActionTypeRuled {
+			l.ruling = str(e.Payload, "case_id")
+		}
+		out = append(out, l)
 	}
 	return out
 }

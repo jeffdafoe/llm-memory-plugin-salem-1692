@@ -74,8 +74,15 @@ func kindOfLine(t sim.ActionType) string {
 	return kindOther
 }
 
-// recordLine is one line of a record, and its kind.
-type recordLine struct{ kind, text string }
+// recordLine is one line of a record: its kind, when it was, and what was.
+type recordLine struct {
+	kind, when, what string
+	// ruling is the case of a court's ruling. Each person whom it concerns has a row with
+	// all of its words; the record of the whole village shows the first that he looks for.
+	ruling string
+}
+
+func (l recordLine) text() string { return l.when + " — " + l.what }
 
 // recordFilter is what he asked to see of a record.
 type recordFilter struct {
@@ -85,11 +92,21 @@ type recordFilter struct {
 }
 
 // newRecordFilter reads the two arguments. The error is the answer to him.
-func newRecordFilter(about string, kinds []string) (recordFilter, error) {
+func newRecordFilter(about string, kinds []string, goods map[sim.ItemKind]*sim.ItemKindDef) (recordFilter, error) {
 	f := recordFilter{about: strings.TrimSpace(about)}
-	for _, w := range rootWords(f.about) {
-		if w != "" && !slices.Contains(smallWords, w) {
-			f.words = append(f.words, w)
+	f.words = searchWords(f.about)
+	// A good has more than one name in the record: "2 sacks of salt", and in the engine's own
+	// words "1 salt". Under any of them, look for the one that is in all, the bare good.
+	for _, def := range goods {
+		if def == nil || def.DisplayLabel == "" {
+			continue
+		}
+		for _, label := range []string{def.DisplayLabelSingular, def.DisplayLabelPlural} {
+			if len(f.words) > 0 && slices.Equal(f.words, searchWords(label)) && f.names(def.DisplayLabel+" "+label) {
+				if bare := searchWords(def.DisplayLabel); len(bare) > 0 && len(bare) < len(f.words) {
+					f.words = bare
+				}
+			}
 		}
 	}
 	if f.about != "" && len(f.words) == 0 {
@@ -110,6 +127,11 @@ func newRecordFilter(about string, kinds []string) (recordFilter, error) {
 		}
 	}
 	return f, nil
+}
+
+// searchWords is the words of a text without the small ones.
+func searchWords(text string) []string {
+	return slices.DeleteFunc(rootWords(text), func(w string) bool { return w == "" || slices.Contains(smallWords, w) })
 }
 
 // smallWords do not tell one line from another ("a sack of salt").
@@ -140,18 +162,37 @@ func rootWords(text string) []string {
 	}
 	for i, w := range words {
 		w = strings.ReplaceAll(w, "’", "'")
-		w = strings.Trim(strings.TrimSuffix(w, "'s"), "'")
-		switch {
-		case len(w) > 4 && strings.HasSuffix(w, "ies"):
-			w = w[:len(w)-3] + "y"
-		case len(w) > 4 && strings.HasSuffix(w, "ves"):
-			w = w[:len(w)-3] + "f"
-		case len(w) > 3 && strings.HasSuffix(w, "s") && !strings.HasSuffix(w, "ss"):
-			w = w[:len(w)-1]
-		}
-		words[i] = w
+		words[i] = singular(strings.Trim(strings.TrimSuffix(w, "'s"), "'"))
 	}
 	return words
+}
+
+// singular brings the singular and the plural of a word to one form. The form need not be a
+// word ("knives" and "knife" are both "knif"): it is only ever compared with another one.
+func singular(w string) string {
+	if len(w) > 3 && strings.HasSuffix(w, "s") && !strings.HasSuffix(w, "ss") {
+		w = w[:len(w)-1]
+	}
+	if len(w) < 3 {
+		return w
+	}
+	stem := w[:len(w)-2]
+	switch w[len(w)-2:] {
+	case "ie": // berries, berry
+		return stem + "y"
+	case "ve", "fe": // loaves, loaf; knives, knife
+		return stem + "f"
+	case "oe": // potatoes, potato
+		return stem + "o"
+	case "xe": // axes, axe
+		return stem + "x"
+	}
+	for _, end := range []string{"sse", "che", "she"} { // glasses, glass; witches, witch
+		if strings.HasSuffix(w, end) {
+			return w[:len(w)-1]
+		}
+	}
+	return w
 }
 
 // names reports whether the text has every word that he looks for.
@@ -173,19 +214,26 @@ func (f recordFilter) names(text string) bool {
 // is what he needs to know, not how much talk there is.
 func (f recordFilter) apply(lines []recordLine) (shown []string, note string) {
 	count := map[string]int{}
+	ruled := map[string]bool{}
 	for _, l := range lines {
-		if !f.names(l.text) {
+		// Not in l.when: "may" is not every line of May.
+		if !f.names(l.what) || ruled[l.ruling] {
 			continue
+		}
+		if l.ruling != "" {
+			ruled[l.ruling] = true
 		}
 		count[l.kind]++
 		if slices.Contains(f.kinds, l.kind) {
-			shown = append(shown, l.text)
+			shown = append(shown, l.text())
 		}
 	}
 	var here, left []string
 	for _, k := range lineKinds {
 		switch {
-		case count[k] == 0:
+		case count[k] == 0 && (k != kindTalk || slices.Contains(f.kinds, k)):
+			// Talk that is left out is always named, also when there is none: he must know
+			// that the answer is without it.
 		case slices.Contains(f.kinds, k):
 			here = append(here, fmt.Sprintf("%s %d", k, count[k]))
 		default:
@@ -197,7 +245,7 @@ func (f recordFilter) apply(lines []recordLine) (shown []string, note string) {
 		naming, names = fmt.Sprintf(" that name %q", f.about), fmt.Sprintf(" names %q", f.about)
 	}
 	if len(here) > 0 {
-		note = fmt.Sprintf("Lines%s, by kind: %s.", naming, strings.Join(here, ", "))
+		note = fmt.Sprintf("Lines%s, by kind, in all parts: %s.", naming, strings.Join(here, ", "))
 	} else {
 		note = "There is no line of the kinds you asked for."
 		if names != "" {
@@ -219,7 +267,7 @@ func (s *session) searchRecord(ctx context.Context, about string, kinds []string
 	if strings.TrimSpace(about) == "" {
 		return "[refused] Say with `about` what to look for: a good, a name or another word."
 	}
-	filter, err := newRecordFilter(about, kinds)
+	filter, err := newRecordFilter(about, kinds, s.info.ItemKinds)
 	if err != nil {
 		return err.Error() + "."
 	}
@@ -234,28 +282,20 @@ func (s *session) searchRecord(ctx context.Context, about string, kinds []string
 		log.Printf("court: %s: search_record: %v", s.info.Case.ID, err)
 		return recordUnreadable
 	}
-	after := ""
-	if len(events) > maxVillageRows {
-		events = events[:maxVillageRows]
-		after = "\n(The search stopped before the last day: there is too much in these days. Search fewer days for the rest.)"
-	}
-	return recordAnswer(header, spanWords(start, end, loc), "", renderRecord(oncePerRuling(events), loc, s.info.ItemKinds), filter, part, after)
+	events, notes := capped(events, maxVillageRows, loc)
+	return recordAnswer(header, spanWords(start, end, loc), notes, renderRecord(events, loc, s.info.ItemKinds), filter, part, "")
 }
 
-// oncePerRuling leaves one row of every ruling. Each person whom it concerns has a row with
-// all of its words, and in the record of the whole village they would stand there four times.
-func oncePerRuling(events []sim.SimDayEvent) []sim.SimDayEvent {
-	seen := map[string]bool{}
-	return slices.DeleteFunc(slices.Clone(events), func(e sim.SimDayEvent) bool {
-		words := str(e.Payload, "words")
-		if e.Kind != sim.ActionTypeRuled || words == "" {
-			return false
-		}
-		key := str(e.Payload, "case_id") + "|" + words
-		had := seen[key]
-		seen[key] = true
-		return had
-	})
+// capped takes off the rows past limit. note, a line for the top of the answer, says where
+// the reading stopped: nothing after it was looked at, so a line that is not there proves
+// nothing.
+func capped(events []sim.SimDayEvent, limit int, loc *time.Location) (_ []sim.SimDayEvent, note string) {
+	if len(events) <= limit {
+		return events, ""
+	}
+	events = events[:limit]
+	return events, fmt.Sprintf("(These days hold too much for one answer. It goes no further than %s, and nothing after that was looked at. Ask again from that day on, or for fewer days.)\n",
+		events[limit-1].At.In(loc).Format("Jan 2, 3:04 PM"))
 }
 
 // recordAnswer is the part of a record that he asked for, with what stands around it: the
@@ -272,7 +312,7 @@ func recordAnswer(header, span, notes string, lines []recordLine, filter recordF
 	parts := recordParts(shown)
 	part = max(part, 1)
 	if part > len(parts) {
-		return fmt.Sprintf("[refused] %s, %s, has %d part(s); there is no part %d.", header, span, len(parts), part)
+		return fmt.Sprintf("[refused] %s, %s, has %d part(s) with what you asked for; there is no part %d.", header, span, len(parts), part)
 	}
 	more := ""
 	if len(parts) > 1 {
