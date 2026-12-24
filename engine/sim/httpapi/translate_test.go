@@ -932,14 +932,40 @@ func TestTranslateEvent_ItemDwellEndedIsMealEnded(t *testing.T) {
 	}
 }
 
-// Resting under a tree or drinking at a well is an object-source dwell: no
-// dish, no frame.
-func TestTranslateEvent_ObjectDwellEndedIsDropped(t *testing.T) {
-	if frame, ok := TranslateEvent(&sim.DwellEnded{
-		ActorID: "alice", ObjectID: "well", Source: sim.DwellSourceObject,
-		Attribute: "thirst", Reason: sim.DwellEndFloorHit,
-	}); ok {
-		t.Errorf("object-source DwellEnded translated to %q, want dropped", frame.Type)
+// Resting under a tree is an object-source dwell with no dish and no trips to a
+// bucket: no frame at either end.
+func TestTranslateEvent_RestDwellIsDropped(t *testing.T) {
+	for _, evt := range []sim.Event{
+		&sim.SourceDwellStarted{ActorID: "alice", ObjectID: "oak", Attribute: "tiredness"},
+		&sim.DwellEnded{ActorID: "alice", ObjectID: "oak", Source: sim.DwellSourceObject,
+			Attribute: "tiredness", Reason: sim.DwellEndFloorHit},
+	} {
+		if frame, ok := TranslateEvent(evt); ok {
+			t.Errorf("%T for a rest translated to %q, want dropped", evt, frame.Type)
+		}
+	}
+}
+
+// LLM-1569: drinking on at a well is told to the client at both ends.
+func TestTranslateEvent_DrinkingAtASource(t *testing.T) {
+	at := time.Date(1692, 5, 14, 12, 30, 0, 0, time.FixedZone("local", -4*3600))
+	want := drinkingWireDTO{ID: "alice", ObjectID: "well", At: at.UTC().Format(time.RFC3339)}
+	for _, tc := range []struct {
+		evt  sim.Event
+		want string
+	}{
+		{&sim.SourceDwellStarted{ActorID: "alice", ObjectID: "well", Attribute: "thirst", At: at}, "npc_drinking_started"},
+		{&sim.DwellEnded{ActorID: "alice", ObjectID: "well", Source: sim.DwellSourceObject,
+			Attribute: "thirst", Reason: sim.DwellEndFloorHit, At: at}, "npc_drinking_ended"},
+	} {
+		frame, ok := TranslateEvent(tc.evt)
+		if !ok || frame.Type != tc.want {
+			t.Errorf("%T translated to %q (ok %v), want %q", tc.evt, frame.Type, ok, tc.want)
+			continue
+		}
+		if d := frame.Data.(drinkingWireDTO); d != want {
+			t.Errorf("%s payload = %+v, want %+v", frame.Type, d, want)
+		}
 	}
 }
 

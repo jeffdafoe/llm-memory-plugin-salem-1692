@@ -42,7 +42,8 @@ import (
 // structure, restoring the v1 broadcast the rewrite dropped, ZBBS-WORK-373),
 // and MEALS (DwellStarted → npc_meal_started, item-source DwellEnded →
 // npc_meal_ended — the room window keeps a dish on the table while it is
-// eaten, LLM-758), and CLIENT TRIGGERS (ClientTrigger → client_trigger, a
+// eaten, LLM-758), and DRINKING ON AT A SOURCE (thirst SourceDwellStarted →
+// npc_drinking_started, its DwellEnded → npc_drinking_ended, LLM-1569), and CLIENT TRIGGERS (ClientTrigger → client_trigger, a
 // client-only effect for one player, LLM-881).
 //
 // A frame for one player goes to that player's sockets alone (LLM-1530). The hub
@@ -499,9 +500,28 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			Credits:     len(e.Credits),
 			At:          e.At.UTC().Format(time.RFC3339),
 		}}, true
+	case *sim.SourceDwellStarted:
+		// LLM-1569: still thirsty after the first drink at a well, they go on
+		// drinking there. A rest is not sent: the client seats anyone who stands
+		// at a rest spot.
+		if e.Attribute != "thirst" {
+			return WireFrame{}, false
+		}
+		return WireFrame{Type: "npc_drinking_started", Data: drinkingWireDTO{
+			ID:       string(e.ActorID),
+			ObjectID: string(e.ObjectID),
+			At:       e.At.UTC().Format(time.RFC3339),
+		}}, true
 	case *sim.DwellEnded:
-		// Object-source dwells (resting under a tree, drinking at a well) have
-		// no dish to clear.
+		// An object-source dwell (resting under a tree, drinking at a well) has
+		// no dish to clear; the drinking one ends the drinker's trips to the well.
+		if e.Source == sim.DwellSourceObject && e.Attribute == "thirst" {
+			return WireFrame{Type: "npc_drinking_ended", Data: drinkingWireDTO{
+				ID:       string(e.ActorID),
+				ObjectID: string(e.ObjectID),
+				At:       e.At.UTC().Format(time.RFC3339),
+			}}, true
+		}
 		if e.Source != sim.DwellSourceItem {
 			return WireFrame{}, false
 		}
@@ -1607,6 +1627,17 @@ type mealEndedWireDTO struct {
 	StructureID string `json:"structure_id"`
 	Reason      string `json:"reason"`
 	At          string `json:"at"`
+}
+
+// drinkingWireDTO is the npc_drinking_started and npc_drinking_ended payload
+// (LLM-1569) — an actor still thirsty after their first drink at object_id goes
+// on drinking there, or is done. The start is sent again at every new drink. The
+// end can come up to one credit period after they walked off, so the client
+// drops an end that names another object than the one they drink at now.
+type drinkingWireDTO struct {
+	ID       string `json:"id"`
+	ObjectID string `json:"object_id"`
+	At       string `json:"at"`
 }
 
 // pcSleepStartedWireDTO is the pc_sleep_started payload — a PC bedded down

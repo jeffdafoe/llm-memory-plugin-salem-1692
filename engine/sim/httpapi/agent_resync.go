@@ -40,6 +40,28 @@ func agentMeal(a *sim.ActorSnapshot) *mealDTO {
 	return meal
 }
 
+// agentDrinkingAt is the object the actor goes on drinking at, or "". The
+// credit outlives their leaving by up to one period (the dwell tick finds them
+// gone when it next comes due), so it counts only while they stand there: the
+// outdoor half of the tick's own test (actorAtCreditObject).
+func agentDrinkingAt(s *sim.Snapshot, a *sim.ActorSnapshot) string {
+	if a.MoveDestKind != "" || a.InsideStructureID != "" {
+		return ""
+	}
+	at := ""
+	for _, c := range a.DwellCredits {
+		if c == nil || c.Source != sim.DwellSourceObject || c.Attribute != "thirst" ||
+			!sim.ActorAtObjectPin(s.VillageObjects, s.Assets, a.Pos, c.ObjectID) {
+			continue
+		}
+		// Two wells in reach at once: the lower id, so every read agrees.
+		if id := string(c.ObjectID); at == "" || id < at {
+			at = id
+		}
+	}
+	return at
+}
+
 // agentWalk is the rest of the walk the actor is on, in npc_walking's shape, or
 // nil. The path starts on the actor's own tile; one who stepped off the path
 // announced (round someone in the way) rejoins it at its nearest tile.

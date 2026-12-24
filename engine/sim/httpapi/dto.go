@@ -290,6 +290,9 @@ type AgentDTO struct {
 	// client that missed npc_walking or npc_meal_started. Omitted otherwise.
 	Walk *walkWireDTO `json:"walk,omitempty"`
 	Meal *mealDTO     `json:"meal,omitempty"`
+	// DrinkingAt is the object they go on drinking at after the first drink
+	// there (LLM-1569), for a client that missed npc_drinking_started.
+	DrinkingAt string `json:"drinking_at,omitempty"`
 }
 
 // LivestockDTO is what a milking animal gives and what she is fed.

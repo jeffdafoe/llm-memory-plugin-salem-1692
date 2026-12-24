@@ -781,6 +781,7 @@ func agentsFromSnapshot(s *sim.Snapshot, sprites map[sim.SpriteID]*sim.Sprite) [
 			SourceActivityTarget:   saTarget,
 			Walk:                   agentWalk(id, a),
 			Meal:                   agentMeal(a),
+			DrinkingAt:             agentDrinkingAt(s, a),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
