@@ -1,7 +1,11 @@
 // The loading screen's lamp (LLM-1539). It flickers over the page while the game
 // loads. When the game is ready it sets window.salemGameReady and calls
-// window.salemLamp.out(): the flame goes out, the screen goes black, and the game
-// fades in. The flag is for a game that is ready before this script has come.
+// window.salemLamp.out(): the flame is gone at once, the screen goes black,
+// lightning strikes, and the game is there. The flag is for a game that is ready
+// before this script has come.
+//
+// The bar is for the whole load. Godot knows only its own download, which is the
+// first part; the game reports the rest with window.salemLamp.loaded(share).
 //
 // It lies over Godot's own loading page, which shows the same lantern as a still
 // picture (boot_splash/image). That page stays if this script or its art
@@ -16,23 +20,21 @@
     const CSS = `
 #salem-lamp, #salem-dark { position: fixed; inset: 0; z-index: 10; }
 #salem-lamp { background: #111921; display: flex; align-items: center; justify-content: center; }
-#salem-dark { background: #000; opacity: 0; }
+#salem-dark { background: #000; opacity: 0; overflow: hidden; }
+#salem-dark .sky, #salem-dark .bolt {
+    position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; will-change: opacity;
+}
+#salem-dark .bolt { fill: none; stroke-linejoin: round; stroke-linecap: round; }
 #salem-lamp .picture { position: relative; flex: none; width: min(100vw, 100vh, 1024px); aspect-ratio: 1; }
 #salem-lamp .layer { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
 #salem-lamp .light, #salem-lamp .flame { will-change: opacity, transform; }
 #salem-lamp .flame { position: absolute; display: block; }
-#salem-lamp .smoke {
-    position: absolute; left: 49.3%; top: 41%; width: 1.4%; height: 10%; border-radius: 50%;
-    background: linear-gradient(to top, rgba(170, 190, 210, .75), rgba(170, 190, 210, 0));
-    filter: blur(4px); opacity: 0; transform-origin: 50% 100%;
-}
 #salem-lamp .bar {
     position: absolute; left: 30%; width: 40%; bottom: 9%; height: 6px; border-radius: 3px;
     background: #2a3138; overflow: hidden;
 }
 #salem-lamp .fill {
     height: 100%; background: #d9a24a; transform: scaleX(0); transform-origin: 0 50%;
-    transition: transform .3s linear;
 }`;
 
     // [milliseconds, value] pairs. The light is uneven, and once in a round it
@@ -52,20 +54,34 @@
         [4000, 'scale(1, 1) skewX(2deg)'], [4600, 'scale(.96, .86) skewX(7deg)'],
         [4900, 'scale(.98, 1.06) skewX(-2deg)'], [5300, 'scale(1, 1) skewX(0deg)'],
     ];
-    // The end, from the call to out(): two jumps, dark lantern, black, the game.
-    const LIGHT_GOES = [[0, 1], [80, .35], [170, .95], [300, .2], [430, .8], [560, .7], [600, 0]];
-    const LIGHT_GOES_CALMLY = [[0, 1], [600, 0]];
-    const SMOKE_AT = 620;
-    const SMOKE_SHOWS = [[0, 0], [250, .5], [1300, 0]];
-    const SMOKE_RISES = [
-        [0, 'translateY(30%) scale(.7, .3)'], [1300, 'translateY(-70%) scale(1.8, 1.3) skewX(-8deg)'],
+    // The end, from the call to out(). It is meant to startle: the bar fills, and
+    // with no sign before it the flame is gone in one frame. The dark lantern
+    // shows for a moment, the screen cuts to black, lightning strikes twice in one
+    // place, and after a last dark moment the game is there. All parts run for the
+    // same time, so that none ends before the others.
+    //
+    // Two flashes, and no more: three in one second can start a seizure.
+    const BAR_FILLS = 150;
+    const GAME_SHOWS_AT = 1700;
+    const END = GAME_SHOWS_AT + 20;
+    const LIGHT_GOES = [[0, 1], [BAR_FILLS, 1], [BAR_FILLS + 1, 0], [END, 0]];
+    const DARK_COMES_AND_GOES = [[0, 0], [400, 0], [401, 1], [GAME_SHOWS_AT, 1], [GAME_SHOWS_AT + 1, 0], [END, 0]];
+    // The lamp leaves while the black is solid.
+    const LAMP_LEAVES = [[0, 1], [500, 1], [600, 0], [END, 0]];
+    const BOLT_STRIKES = [
+        [0, 0], [900, 0], [901, 1], [960, .9], [1040, .05], [1110, .05], [1111, 1], [1200, .85], [1500, 0], [END, 0],
     ];
-    // Black is solid from 500 to 850 ms of its own time, and the lamp leaves
-    // inside that.
-    const DARK_AT = 1500;
-    const DARK_COMES_AND_GOES = [[0, 0], [500, 1], [850, 1], [2350, 0]];
-    const LAMP_LEAVES_AT = DARK_AT + 550;
-    const LAMP_LEAVES = [[0, 1], [200, 0]];
+    const SKY_FLASHES = [
+        [0, 0], [900, 0], [901, .55], [1040, .04], [1110, .04], [1111, .9], [1190, .5], [1450, 0], [END, 0],
+    ];
+
+    // The download's part of the bar. After it the engine starts, which nothing
+    // reports, so the bar creeps on to the second share. It sets off a little
+    // before the download's end: Godot's last report can come after the engine has
+    // stopped the page's main thread, too late to be drawn.
+    const DOWNLOADED = 0.7;
+    const NEARLY_DOWNLOADED = 0.9;
+    const STARTING = 0.78;
 
     const art = window.salemLampArt;
     const progress = document.getElementById('status-progress');
@@ -75,6 +91,7 @@
     let lamp = null;
     let dark = null;
     let ended = false;
+    let shown = 0;
 
     function animate(element, property, points, options) {
         const length = points[points.length - 1][0];
@@ -96,7 +113,6 @@
         lamp.setAttribute('aria-hidden', 'true');
         const picture = add(lamp, 'picture');
         add(picture, 'layer', 'img').src = art.unlit;
-        add(picture, 'smoke');
         const goes = add(picture, 'layer light goes');
         const flickers = add(goes, 'layer light flickers');
         add(flickers, 'layer', 'img').src = art.lit;
@@ -110,6 +126,51 @@
         dark.setAttribute('aria-hidden', 'true');
     }
 
+    // A jagged line of points from one place to another: the middle of each piece
+    // is pushed aside, by less each time.
+    function jagged(from, to, push) {
+        if (push < 2) return [from, to];
+        const middle = [
+            (from[0] + to[0]) / 2 + (Math.random() - .5) * push,
+            (from[1] + to[1]) / 2 + (Math.random() - .5) * push * .5,
+        ];
+        return jagged(from, middle, push / 2).concat(jagged(middle, to, push / 2).slice(1));
+    }
+
+    // Lightning from the top of the screen to near its foot, with branches: a new
+    // one each time. The sky is brightest where it comes from.
+    function buildLightning() {
+        const [width, height] = [window.innerWidth, window.innerHeight];
+        const top = width * (.3 + Math.random() * .4);
+        const trunk = jagged([top, -10], [top + (Math.random() - .5) * width * .3, height * .92], height * .28);
+        const lines = [[trunk, 1]];
+        for (let i = 0; i < 5; i++) {
+            const start = trunk[Math.floor(trunk.length * (.12 + .15 * i))];
+            const side = Math.random() < .5 ? -1 : 1;
+            const reach = height * (.12 + Math.random() * .2);
+            lines.push([jagged(start, [start[0] + side * reach, start[1] + reach * 1.1], reach * .4), .45]);
+        }
+
+        const sky = add(dark, 'sky');
+        sky.style.background = `radial-gradient(ellipse 90% 110% at ${top}px 0, #c9d6ff, #4a5a94 45%, #10152b)`;
+        const bolt = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        bolt.setAttribute('class', 'bolt');
+        const thick = Math.max(3, height / 170);
+        // A wide faint line, a narrower one and a white core make the glow.
+        [['#7f9bff', 6, .18], ['#b9c8ff', 2.6, .45], ['#ffffff', 1, 1]].forEach(([colour, wide, strength]) => {
+            lines.forEach(([points, share]) => {
+                const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+                line.setAttribute('points', points.map((point) => point.map(Math.round).join()).join(' '));
+                line.setAttribute('stroke', colour);
+                line.setAttribute('stroke-width', thick * wide * share);
+                line.setAttribute('stroke-opacity', strength);
+                bolt.appendChild(line);
+            });
+        });
+        dark.appendChild(bolt);
+        return [sky, bolt];
+    }
+
     function part(name) {
         return lamp.querySelector('.' + name);
     }
@@ -120,10 +181,27 @@
         watchers.push(watcher);
     }
 
+    // The bar only goes forward.
+    function fillBar(share, time, easing) {
+        if (!lamp || share <= shown) return;
+        shown = Math.min(share, 1);
+        const fill = part('fill');
+        fill.style.transition = `transform ${time}ms ${easing}`;
+        fill.style.transform = `scaleX(${shown})`;
+    }
+
     function showProgress() {
-        if (progress.max > 0 && progress.hasAttribute('value')) {
-            part('fill').style.transform = `scaleX(${progress.value / progress.max})`;
+        if (!progress.hasAttribute('value') || !(progress.max > 0)) return;
+        const share = progress.value / progress.max;
+        if (share < NEARLY_DOWNLOADED) {
+            fillBar(DOWNLOADED * share, 300, 'linear');
+        } else {
+            fillBar(STARTING, 8000, 'ease-out');
         }
+    }
+
+    function loaded(share) {
+        if (!ended) fillBar(share, 800, 'ease-out');
     }
 
     function remove() {
@@ -172,22 +250,24 @@
     }
 
     function goOut() {
-        animate(part('goes'), 'opacity', calm ? LIGHT_GOES_CALMLY : LIGHT_GOES);
+        fillBar(1, BAR_FILLS, 'linear');
+        animate(part('goes'), 'opacity', LIGHT_GOES);
+        animate(lamp, 'opacity', LAMP_LEAVES);
         if (!calm) {
-            animate(part('smoke'), 'opacity', SMOKE_SHOWS, { delay: SMOKE_AT });
-            animate(part('smoke'), 'transform', SMOKE_RISES, { delay: SMOKE_AT });
+            const [sky, bolt] = buildLightning();
+            animate(sky, 'opacity', SKY_FLASHES);
+            animate(bolt, 'opacity', BOLT_STRIKES);
         }
-        animate(lamp, 'opacity', LAMP_LEAVES, { delay: LAMP_LEAVES_AT });
-        const darkness = animate(dark, 'opacity', DARK_COMES_AND_GOES, { delay: DARK_AT });
-        // Taps reach the game again as soon as it begins to show.
+        const darkness = animate(dark, 'opacity', DARK_COMES_AND_GOES);
+        // Taps reach the game again when it shows.
         setTimeout(() => {
             lamp.style.pointerEvents = 'none';
             dark.style.pointerEvents = 'none';
-        }, DARK_AT + DARK_COMES_AND_GOES[2][0]);
+        }, GAME_SHOWS_AT);
         darkness.finished.then(remove, remove);
     }
 
-    window.salemLamp = { out };
+    window.salemLamp = { loaded, out };
     if (!art || !progress || !notice) return;
     build();
     Promise.all(Array.from(lamp.querySelectorAll('img'), (img) => img.decode())).then(() => orRemove(light), () => { ended = true; });

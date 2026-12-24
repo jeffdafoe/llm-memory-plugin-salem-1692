@@ -23,6 +23,8 @@ signal npc_list_changed
 ## fetch. Latched once per session (or once per WS-reconnect resync via
 ## reset_world_state). ZBBS-HOME-210.
 signal world_ready
+## The village's objects are on the map; its people come next.
+signal village_loaded
 
 ## The village date ("1692-10-22") or season changed on a /api/village/world
 ## read (LLM-840). The top bar shows the date in its title, marked while the
@@ -3147,6 +3149,7 @@ func _on_village_loaded(result: int, response_code: int, headers: PackedStringAr
     # ZBBS-HOME-210: village fetch + render done. Re-check world_ready
     # so the curtain can fade once NPCs also finish.
     _village_loaded = true
+    village_loaded.emit()
     _check_world_ready()
 
     # ZBBS-HOME-211: village objects are on the map; now fire the NPC
