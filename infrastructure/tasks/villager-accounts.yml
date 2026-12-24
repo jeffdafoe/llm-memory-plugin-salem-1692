@@ -34,6 +34,72 @@
     new_openrouter_key: "{{ prompt_openrouter_key.user_input | default('') | trim }}"
   no_log: true
 
+# A new village gets people of its own (LLM-1555). Seven of them have an account, and
+# llm-memory-api reads a villager's name out of the name of his account. So the people
+# are drawn here, before the accounts are made and long before there is a village.
+# deploy.yml puts them into it.
+#
+# They are drawn once. village-people.json stays on the server, as local-secrets.yml
+# does, and a later run makes the same list of accounts from it. "village_people: drawn"
+# in local-secrets.yml says that there must be such a file.
+#
+# llm_memory_admin is stored when the accounts are made. A server that has it, and
+# neither the line nor the file, was installed before this with copies of our villagers,
+# and keeps them: new accounts would be of people who are not in its village.
+- name: Look for the people of the village
+  stat:
+    path: "{{ playbook_dir }}/../village-people.json"
+  register: people_file
+
+- name: Stop if the people of the village are lost
+  fail:
+    msg: >-
+      infrastructure/village-people.json is missing. It says who the people of this
+      village are, and their accounts cannot be made without it. Put it back from a
+      backup and run this again. Nothing was changed.
+  when: village_people is defined and not people_file.stat.exists
+
+- name: Work out whether the village gets people of its own
+  set_fact:
+    draws_people: "{{ not people_file.stat.exists and llm_memory_admin is not defined }}"
+
+- name: Give the village people of its own
+  when: draws_people or people_file.stat.exists
+  block:
+    # The rest of setup.yml comes after this and finds it installed.
+    - name: Install Go
+      include_role:
+        name: ../roles/golang
+
+    - name: Draw the people
+      command:
+        cmd: go run ./sim/cmd/village-people draw -people "{{ playbook_dir }}/../village-people.json"
+        chdir: "{{ playbook_dir }}/../../engine"
+      environment: &go_run
+        GOPATH: /root/go
+        PATH: "{{ go_install_dir }}/bin:/root/go/bin:{{ ansible_env.PATH }}"
+        GOTOOLCHAIN: local
+      when: draws_people
+
+    # Before the accounts, so that no run after this takes the server for an older one.
+    - name: Remember that the village has people of its own
+      lineinfile:
+        path: "{{ playbook_dir }}/../local-secrets.yml"
+        regexp: "^village_people:"
+        line: "village_people: drawn"
+        mode: '0600'
+
+    # create-agents.sh takes this list in place of ours. It is made anew each time, so
+    # that it has what a newer version of ours has.
+    - name: Make the list of their accounts
+      command:
+        cmd: >-
+          go run ./sim/cmd/village-people agents -people "{{ playbook_dir }}/../village-people.json"
+          -from "{{ playbook_dir }}/../agents" -to "{{ playbook_dir }}/../village-agents"
+        chdir: "{{ playbook_dir }}/../../engine"
+      environment: *go_run
+      changed_when: false
+
 # The values go in on stdin. Ansible puts "environment:" on a command line,
 # which every user on the server can read. A key that was typed also replaces
 # the one that an agent has.

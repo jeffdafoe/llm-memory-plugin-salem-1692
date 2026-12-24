@@ -99,6 +99,16 @@ func renderOpening(info sim.CourtSessionInfo, bench, asked string, now time.Time
 // kinds is the item catalog: the rows have each good by its key, and he reads the words
 // of the village (LLM-1429).
 func renderEvents(events []sim.SimDayEvent, loc *time.Location, kinds map[sim.ItemKind]*sim.ItemKindDef) []string {
+	lines := renderRecord(events, loc, kinds)
+	out := make([]string, 0, len(lines))
+	for _, l := range lines {
+		out = append(out, l.text())
+	}
+	return out
+}
+
+// renderRecord is renderEvents with the kind of each line (LLM-1562).
+func renderRecord(events []sim.SimDayEvent, loc *time.Location, kinds map[sim.ItemKind]*sim.ItemKindDef) []recordLine {
 	// First pass: the orders whose lapse renders as a full third-person line.
 	stated := map[int]bool{}
 	for _, e := range events {
@@ -106,7 +116,7 @@ func renderEvents(events []sim.SimDayEvent, loc *time.Location, kinds map[sim.It
 			stated[num(e.Payload, "order_id")] = true
 		}
 	}
-	out := make([]string, 0, len(events))
+	out := make([]recordLine, 0, len(events))
 	// struct{} values: the map is a set. The key pairs the event with its
 	// line, so each distinct line shows once per event.
 	shown := map[[2]string]struct{}{}
@@ -127,7 +137,11 @@ func renderEvents(events []sim.SimDayEvent, loc *time.Location, kinds map[sim.It
 			}
 			shown[k] = struct{}{}
 		}
-		out = append(out, e.At.In(loc).Format("Jan 2, 3:04 PM")+" — "+line)
+		l := recordLine{kind: kindOfLine(e.Kind), when: e.At.In(loc).Format("Jan 2, 3:04 PM"), what: line}
+		if e.Kind == sim.ActionTypeRuled {
+			l.ruling = str(e.Payload, "case_id")
+		}
+		out = append(out, l)
 	}
 	return out
 }

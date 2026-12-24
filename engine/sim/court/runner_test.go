@@ -35,6 +35,21 @@ type fakeRecords struct {
 	travelers   []string
 	noTravelers error
 	readFor     []string
+	// village is the rows for LoadVillageRecord, noVillage its error, and searched the
+	// windows that it was asked for.
+	village   []sim.SimDayEvent
+	noVillage error
+	searched  [][2]time.Time
+}
+
+// everything is the filter that leaves nothing out.
+var everything = recordFilter{kinds: lineKinds}
+
+func (f *fakeRecords) LoadVillageRecord(_ context.Context, start, end time.Time, limit int) ([]sim.SimDayEvent, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.searched = append(f.searched, [2]time.Time{start, end})
+	return f.village[:min(len(f.village), limit)], f.noVillage
 }
 
 func (f *fakeRecords) LoadTravelerNames(_ context.Context, _, _ time.Time) ([]string, error) {
@@ -268,7 +283,7 @@ func TestRecordWindow_AcrossClockChanges(t *testing.T) {
 		{"fall back", "2026-10-29", "2026-11-04"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			start, end, err := recordWindow(c.from, c.to, now, loc)
+			start, end, err := recordWindow(c.from, c.to, now, loc, defaultSpanDays, maxSpanDays)
 			if err != nil {
 				t.Fatalf("seven days refused: %v", err)
 			}
@@ -276,7 +291,7 @@ func TestRecordWindow_AcrossClockChanges(t *testing.T) {
 				t.Fatalf("window %v..%v is not seven village days", start, end)
 			}
 			last, _ := time.ParseInLocation("2006-01-02", c.to, loc)
-			if _, _, err := recordWindow(c.from, last.AddDate(0, 0, 1).Format("2006-01-02"), now, loc); err == nil {
+			if _, _, err := recordWindow(c.from, last.AddDate(0, 0, 1).Format("2006-01-02"), now, loc, defaultSpanDays, maxSpanDays); err == nil {
 				t.Fatal("eight days accepted")
 			}
 		})
@@ -305,7 +320,7 @@ func TestRecordWindow(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			start, end, err := recordWindow(c.from, c.to, now, time.UTC)
+			start, end, err := recordWindow(c.from, c.to, now, time.UTC, defaultSpanDays, maxSpanDays)
 			if c.bad {
 				if err == nil {
 					t.Fatalf("want an error, got %v..%v", start, end)

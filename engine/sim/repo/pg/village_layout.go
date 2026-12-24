@@ -54,16 +54,8 @@ func LayVillageOut(ctx context.Context, pool Pool, seed uint64) (*villagegen.Lay
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var state string
-	err = tx.QueryRow(ctx, `SELECT COALESCE(value, '') FROM setting WHERE key = $1 FOR UPDATE`, villageLayoutSetting).Scan(&state)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNotStarterVillage
-	}
-	if err != nil {
-		return nil, fmt.Errorf("village layout: read %s: %w", villageLayoutSetting, err)
-	}
-	if state != villageLayoutStarter {
-		return nil, fmt.Errorf("%w (%s is %q)", ErrNotStarterVillage, villageLayoutSetting, state)
+	if err := lockStarterVillage(ctx, tx); err != nil {
+		return nil, err
 	}
 
 	m, err := loadVillageMap(ctx, tx)
@@ -85,6 +77,24 @@ func LayVillageOut(ctx context.Context, pool Pool, seed uint64) (*villagegen.Lay
 		return nil, fmt.Errorf("village layout: commit: %w", err)
 	}
 	return layout, nil
+}
+
+// lockStarterVillage fails with ErrNotStarterVillage unless this is a starter village
+// that no engine has started on and that has no layout yet. An engine that starts
+// waits until the transaction ends.
+func lockStarterVillage(ctx context.Context, tx pgx.Tx) error {
+	var state string
+	err := tx.QueryRow(ctx, `SELECT COALESCE(value, '') FROM setting WHERE key = $1 FOR UPDATE`, villageLayoutSetting).Scan(&state)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotStarterVillage
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", villageLayoutSetting, err)
+	}
+	if state != villageLayoutStarter {
+		return fmt.Errorf("%w (%s is %q)", ErrNotStarterVillage, villageLayoutSetting, state)
+	}
+	return nil
 }
 
 func loadVillageMap(ctx context.Context, tx pgx.Tx) (villagegen.Map, error) {

@@ -77,7 +77,7 @@ func TestReadRecord_EveryLineOfALongRecordIsReadOnce(t *testing.T) {
 			s, ctx := longSession(t, records)
 			seen := 0
 			for part := 1; part <= tc.parts; part++ {
-				got := s.readRecord(ctx, "Josiah Thorne", tc.with, "2026-12-22", "2026-12-22", part)
+				got := s.readRecord(ctx, "Josiah Thorne", tc.with, "2026-12-22", "2026-12-22", everything, part)
 				if n := apiUnits(got); n > apiLimit {
 					t.Fatalf("part %d has %d units", part, n)
 				}
@@ -100,11 +100,11 @@ func TestReadRecord_EveryLineOfALongRecordIsReadOnce(t *testing.T) {
 			if seen != tc.lines {
 				t.Fatalf("read %d of %d lines", seen, tc.lines)
 			}
-			if got := s.readRecord(ctx, "Josiah Thorne", tc.with, "2026-12-22", "2026-12-22", tc.parts+1); !strings.HasPrefix(got, "[refused]") {
+			if got := s.readRecord(ctx, "Josiah Thorne", tc.with, "2026-12-22", "2026-12-22", everything, tc.parts+1); !strings.HasPrefix(got, "[refused]") {
 				t.Fatalf("a part past the end answered %.80q", got)
 			}
-			first := s.readRecord(ctx, "Josiah Thorne", tc.with, "2026-12-22", "2026-12-22", 1)
-			if got := s.readRecord(ctx, "Josiah Thorne", tc.with, "2026-12-22", "2026-12-22", 0); got != first {
+			first := s.readRecord(ctx, "Josiah Thorne", tc.with, "2026-12-22", "2026-12-22", everything, 1)
+			if got := s.readRecord(ctx, "Josiah Thorne", tc.with, "2026-12-22", "2026-12-22", everything, 0); got != first {
 				t.Fatal("no part given is not the first part")
 			}
 			if tc.with != "" && records.limit <= maxDealingRows {
@@ -123,7 +123,7 @@ func TestRecordParts_ALineLongerThanAPart(t *testing.T) {
 	}
 	// The way to the next part and the open orders are still there after round's own limit.
 	s, ctx := longSession(t, &longRecords{lines: 2, width: maxPartUnits + 20000})
-	got := clip(s.readRecord(ctx, "Josiah Thorne", "Lewis Walker", "2026-12-22", "2026-12-22", 1), maxMessageUnits)
+	got := clip(s.readRecord(ctx, "Josiah Thorne", "Lewis Walker", "2026-12-22", "2026-12-22", everything, 1), maxMessageUnits)
 	if !strings.Contains(got, "Read on with part 2.") || !strings.Contains(got, "No order is open between") {
 		t.Fatalf("the end of the answer is %q", got[len(got)-200:])
 	}
@@ -136,9 +136,9 @@ func TestRecordParts_ALineLongerThanAPart(t *testing.T) {
 func TestReadRecord_TheRowCap(t *testing.T) {
 	for lines, cut := range map[int]bool{maxDealingRows: false, maxDealingRows + 1: true} {
 		s, ctx := longSession(t, &longRecords{lines: lines, width: 1})
-		last := (lines + maxRecordLines - 1) / maxRecordLines
-		got := s.readRecord(ctx, "Josiah Thorne", "Lewis Walker", "2026-12-22", "2026-12-22", last)
-		if strings.HasPrefix(got, "[refused]") || strings.Contains(got, "read fewer days") != cut {
+		last := (min(lines, maxDealingRows) + maxRecordLines - 1) / maxRecordLines
+		got := s.readRecord(ctx, "Josiah Thorne", "Lewis Walker", "2026-12-22", "2026-12-22", everything, last)
+		if strings.HasPrefix(got, "[refused]") || strings.Contains(got, "nothing after that was looked at") != cut {
 			t.Fatalf("%d rows: the last part starts %.120q, and says that rows are missing = %v", lines, got, !cut)
 		}
 	}
@@ -193,10 +193,10 @@ func TestHear_ALongRecordDoesNotEndTheSession(t *testing.T) {
 	w, ctx, _ := courtTestWorld(t)
 	client := &strictClient{t: t, FakeClient: llm.NewFakeClient(
 		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{
-			call("c1", "read_record", map[string]string{"person": "Constable Gideon Marsh", "from": "2026-12-22", "to": "2026-12-22"}),
+			call("c1", "read_record", map[string]any{"person": "Constable Gideon Marsh", "from": "2026-12-22", "to": "2026-12-22", "kinds": []string{"talk"}}),
 		}}},
 		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{
-			call("c2", "read_record", map[string]any{"person": "Constable Gideon Marsh", "from": "2026-12-22", "to": "2026-12-22", "part": 2}),
+			call("c2", "read_record", map[string]any{"person": "Constable Gideon Marsh", "from": "2026-12-22", "to": "2026-12-22", "kinds": []string{"talk"}, "part": 2}),
 		}}},
 		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{
 			call("c3", "rule", map[string]any{"result": "no_case", "words": "Nothing is shown."}),

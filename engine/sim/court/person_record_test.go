@@ -45,7 +45,7 @@ func TestReadRecord_ABuyersRecordHasTheHandover(t *testing.T) {
 			s, ctx := longSession(t, records)
 			var all strings.Builder
 			for part := range c.parts {
-				all.WriteString(s.readRecord(ctx, "josiah thorne", "", "2026-12-22", "2026-12-22", part+1) + "\n")
+				all.WriteString(s.readRecord(ctx, "josiah thorne", "", "2026-12-22", "2026-12-22", everything, part+1) + "\n")
 			}
 			if records.askedName != "Josiah Thorne" {
 				t.Errorf("asked for the rows that name %q", records.askedName)
