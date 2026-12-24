@@ -43,6 +43,7 @@ const (
 	TerrainShallowWater byte = 5
 	TerrainDeepWater    byte = 6
 	TerrainRoughGrass   byte = 7 // uncut grass, as in the burying ground (LLM-1557)
+	TerrainCleared      byte = 9 // sod off and earth turned, ready to build on: the house lots (LLM-1556); 8 is LLM-1564's
 )
 
 // Terrain holds the raw per-tile terrain bytes. Data is row-major,
@@ -63,7 +64,7 @@ func (t *Terrain) Validate() error {
 		return fmt.Errorf("%w: %d tiles, want %d", ErrInvalidTerrain, len(t.Data), MapW*MapH)
 	}
 	for i, b := range t.Data {
-		if b < TerrainDirt || b > TerrainRoughGrass {
+		if (b < TerrainDirt || b > TerrainRoughGrass) && b != TerrainCleared {
 			return fmt.Errorf("%w: tile (%d,%d) is %d", ErrInvalidTerrain, i%MapW, i/MapW, b)
 		}
 	}

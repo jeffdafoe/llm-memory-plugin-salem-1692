@@ -45,10 +45,11 @@ STONE = 0.75
 COBBLE_SEED = 4
 
 # terrain.gd ids
-DIRT, LIGHT_GRASS, DARK_GRASS, COBBLESTONE, SHALLOW_WATER, DEEP_WATER, ROUGH_GRASS = 1, 2, 3, 4, 5, 6, 7
+DIRT, LIGHT_GRASS, DARK_GRASS, COBBLESTONE, SHALLOW_WATER, DEEP_WATER, ROUGH_GRASS, CLEARED = 1, 2, 3, 4, 5, 6, 7, 9
 # Bottom to top: land overlaps water, dark grass grows over light and rough
-# grass over both, the cobbled paths lie on everything.
-LAYER_ORDER = [DEEP_WATER, SHALLOW_WATER, DIRT, LIGHT_GRASS, DARK_GRASS, ROUGH_GRASS, COBBLESTONE]
+# grass over both, the cobbled paths lie on everything. Cleared ground lies on
+# the plain dirt, and every grass grows in over its edge.
+LAYER_ORDER = [DEEP_WATER, SHALLOW_WATER, DIRT, CLEARED, LIGHT_GRASS, DARK_GRASS, ROUGH_GRASS, COBBLESTONE]
 SEASONS = ["summer", "autumn", "winter", "snowy"]
 
 
@@ -360,6 +361,55 @@ def paint_dirt(seed, pal):
     return cv.img
 
 
+def clods(cv, rnd, count, rmin, rmax, pal):
+    """Lumps of turned earth: an uneven body, its shaded lee, its lit top."""
+    lay = cv.layer()
+    d = ImageDraw.Draw(lay)
+    spots = sorted(((rnd.uniform(0, W), rnd.uniform(0, W)) for _ in range(count)), key=lambda p: p[1])
+    for x, y in spots:
+        r = rnd.uniform(rmin, rmax)
+        wob = [rnd.uniform(0.72, 1.2) for _ in range(9)]
+        body, top = rnd.choice(pal["clods"]), rnd.choice(pal["tops"])
+
+        def draw_clod(dr, bx, by, r=r, wob=wob, body=body, top=top):
+            def ring(k, ox, oy, flat):
+                return [(bx + ox + math.cos(math.tau * i / 9) * r * k * wob[i],
+                         by + oy + math.sin(math.tau * i / 9) * r * k * flat * wob[i]) for i in range(9)]
+            dr.polygon(ring(1.08, r * 0.22, r * 0.26, 0.74), fill=rgb(pal["dark"]))
+            dr.polygon(ring(0.95, 0, 0, 0.72), fill=rgb(body))
+            dr.polygon(ring(0.58, -r * 0.16, -r * 0.2, 0.55), fill=rgb(top))
+
+        cv.wrap_draw(d, draw_clod, x, y, r * 1.6)
+    cv.blend(lay)
+
+
+def paint_cleared(seed, pal):
+    """Ground cleared for building (LLM-1556): sod off, stumps out, the earth
+    turned and left in clods, with cut roots and the odd tuft that came back.
+    No furrows: those would make it a field."""
+    rnd = random.Random(seed)
+    cv = Canvas(pal["base"])
+    tone_blobs(cv, rnd, [pal["damp"], pal["damp"], pal["dry"]], 210, 60, 210, 90, 40)
+    speckle(cv, rnd, [pal["dark"], pal["light"], pal["damp"]], 16000, 2.5, 5)
+    clods(cv, rnd, 1500, 9, 17, pal)
+    clods(cv, rnd, 520, 18, 32, pal)
+    roots = cv.layer()
+    d = ImageDraw.Draw(roots)
+    for _ in range(90):
+        x, y, a = rnd.uniform(0, W), rnd.uniform(0, W), rnd.uniform(0, math.tau)
+        pts = [(0.0, 0.0)]
+        for _ in range(rnd.randint(2, 4)):
+            a += rnd.uniform(-0.6, 0.6)
+            step = rnd.uniform(14, 26)
+            pts.append((pts[-1][0] + math.cos(a) * step, pts[-1][1] + math.sin(a) * step * 0.7))
+        cv.wrap_draw(d, lambda dr, bx, by, pts=pts: dr.line([(bx + px, by + py) for px, py in pts], fill=rgb(pal["root"]), width=6), x, y, 120)
+    cv.blend(roots)
+    pebbles(cv, rnd, 130, 9, 20, pal["stones"], pal["stone_lit"], pal["dark"])
+    if pal.get("tuft"):
+        tufts(cv, rnd, 120, pal["tuft_dark"], pal["tuft"], pal["dark"])
+    return cv.img
+
+
 def _clip(poly, nx, ny, limit):
     """Sutherland-Hodgman: keep the part of poly where x*nx + y*ny <= limit."""
     out = []
@@ -543,6 +593,11 @@ def paint_snow(seed, pal):
         tone_blobs(cv, rnd, [pal["mud"]], 80, 30, 80, 70, 25)
         speckle(cv, rnd, [pal["mud_dark"], pal["shadow"]], 5000, 2.5, 4.5)
         pebbles(cv, rnd, 160, 7, 14, [pal["mud_dark"]], pal["mud"], pal["deep_shadow"])
+    elif through == "clods":
+        # Turned earth holds the snow in its hollows; the clods stand out of it.
+        tone_blobs(cv, rnd, [pal["mud"]], 170, 35, 120, 130, 22)
+        clods(cv, rnd, 420, 9, 16, pal)
+        clods(cv, rnd, 260, 17, 30, pal)
     speckle(cv, rnd, [pal["glint"]], 2200, 2, 4)
     return cv.img
 
@@ -558,6 +613,9 @@ SUMMER = {
                       earth="6b5540", earth_lit="86705a"),
     DIRT: dict(base="7d6044", damp="634a34", dry="94765a", dark="533d2a", light="a3876a",
                stones=["8d8274", "9a8f80", "7e7466"], stone_lit="bdb3a3"),
+    CLEARED: dict(base="5b4230", damp="453022", dry="6e523b", dark="35241a", light="856649",
+                  clods=["624834", "6b4f39", "573e2c"], tops=["7d5f45", "886a4d"], root="9a8060",
+                  stones=["8d8274", "9a8f80"], stone_lit="bdb3a3", tuft="6a9440", tuft_dark="3e6129"),
     COBBLESTONE: dict(gap="4a4036", gap_dark="2f2922", moss="4f5a33",
                       stones=["8b877f", "9a958c", "7f7a72", "a39d92", "7d8288", "8f7e6a", "968a78"],
                       warm="9a8466", lit="c9c3b6"),
@@ -570,7 +628,7 @@ SUMMER = {
 LEAVES = ["c8702a", "d99a3a", "a8452a", "b8862e"]
 # Leaves per texture. A third of the first counts (1100 / 850 / 500 / 310),
 # which littered the ground (Jeff, 2026-11-12).
-LEAF_COUNTS = {LIGHT_GRASS: 370, DARK_GRASS: 280, ROUGH_GRASS: 280, DIRT: 170, COBBLESTONE: 100}
+LEAF_COUNTS = {LIGHT_GRASS: 370, DARK_GRASS: 280, ROUGH_GRASS: 280, DIRT: 170, COBBLESTONE: 100, CLEARED: 150}
 LEAF_SEED = 500
 
 AUTUMN = {
@@ -581,6 +639,9 @@ AUTUMN = {
     ROUGH_GRASS: dict(base="7c763c", shade="645f33", lit="958c4a", dark="4f4a2a", mid="867f42", light="b7a861",
                       earth="66513c", earth_lit="806a54", leaves=LEAVES),
     DIRT: dict(SUMMER[DIRT], base="76593f", damp="5d4532", dry="8b6d50", dark="4d3826", light="9c7f62", leaves=LEAVES),
+    CLEARED: dict(base="573f2e", damp="422e21", dry="6a4f39", dark="332319", light="806246",
+                  clods=["5e4532", "674c37", "533b2a"], tops=["795b42", "846649"], root="957b5c",
+                  stones=["8d8274", "9a8f80"], stone_lit="bdb3a3", tuft="8e8f42", tuft_dark="595a2c", leaves=LEAVES),
     COBBLESTONE: dict(SUMMER[COBBLESTONE], moss="5a5a33", leaves=LEAVES),
     SHALLOW_WATER: dict(SUMMER[SHALLOW_WATER], base="4c8592", deep="3d717e", lit="5f9ba5"),
     DEEP_WATER: dict(SUMMER[DEEP_WATER], base="336473", deep="2c5868", lit="3d6f80"),
@@ -593,6 +654,9 @@ WINTER = {
                       earth="5d4d3c", earth_lit="75634e"),
     DIRT: dict(SUMMER[DIRT], base="6c5644", damp="574536", dry="7f6853", dark="4a3a2d", light="917b66",
                stones=["858078", "918b82", "79746c"], stone_lit="b0aaa0"),
+    CLEARED: dict(base="51402f", damp="3e3025", dry="624e3c", dark="2f251c", light="786451",
+                  clods=["584534", "614c3a", "4d3c2e"], tops=["715b47", "7c6550"], root="8d785e",
+                  stones=["8d8274", "9a8f80"], stone_lit="bdb3a3", tuft="838561", tuft_dark="56583d"),
     COBBLESTONE: dict(SUMMER[COBBLESTONE], gap="433b33", moss="4a4e36", stones=["86847f", "94918b", "7a7874", "9c9993"], warm="8a7d6c"),
     SHALLOW_WATER: dict(base="4f7a87", deep="416a77", lit="618b96", light="9cc0c8", glint="dff0f2", bed="627a74", bed_lit="7f9389"),
     DEEP_WATER: dict(base="385e6b", deep="30535f", lit="416977", light="7099a5", glint="c9dde3"),
@@ -607,6 +671,9 @@ SNOWY = {
     DARK_GRASS: dict(SNOW, through="grass", poke="7d8263", poke_dark="5c6149"),
     ROUGH_GRASS: dict(SNOW, through="grass", poke="857d58", poke_dark="5f593f"),
     DIRT: dict(SNOW, base="d8dfe5", through="mud", mud="9c9188", mud_dark="6f645b"),
+    # Turned earth shows through the snow, so a lot reads as a lot all winter.
+    CLEARED: dict(SNOW, base="cfd6dc", shadow="b4bdc6", through="clods", mud="8b7c6e", dark="54453a",
+                  clods=["75624f", "7f6b57", "69574a"], tops=["f1f5f8", "dfe6ec", "94806b"]),
     COBBLESTONE: dict(SUMMER[COBBLESTONE], gap="b9c4ce", gap_dark="8d99a5", moss="c9d3dc", cap="eef3f7",
                       stones=["8e8c88", "9c9995", "84827e"], warm="8e857a"),
     SHALLOW_WATER: WINTER[SHALLOW_WATER],
@@ -633,6 +700,8 @@ def paint_ground(terrain, season, pal):
         return paint_snow(22, pal)
     if season == "snowy" and terrain == DIRT:
         return paint_snow(21, pal)
+    if terrain == CLEARED:
+        return paint_snow(23, pal) if season == "snowy" else paint_cleared(12, pal)
     if terrain == LIGHT_GRASS:
         return paint_grass(1, pal, False)
     if terrain == DARK_GRASS:

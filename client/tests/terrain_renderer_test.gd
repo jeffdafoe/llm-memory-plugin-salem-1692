@@ -117,9 +117,9 @@ func _test_rank_table_follows_the_layer_order() -> void:
     for rank in _pack.LAYER_ORDER.size():
         _check("rank of terrain %d" % _pack.LAYER_ORDER[rank], table[_pack.LAYER_ORDER[rank]], rank)
     _check("id 0 is not a layer", table[0], -1)
-    # terrain.gd's ids run from DIRT (1) to ROUGH_GRASS (7); one with no layer
-    # would draw as deep water.
-    for terrain in range(1, 8):
+    # terrain.gd's ids: DIRT (1) to ROUGH_GRASS (7), and CLEARED (9). One with no
+    # layer would draw as deep water.
+    for terrain in [1, 2, 3, 4, 5, 6, 7, 9]:
         _check("terrain %d has a layer" % terrain, _pack.LAYER_ORDER.has(terrain), true)
     _done()
 
@@ -137,7 +137,7 @@ func _test_rebuild_writes_a_rank_per_cell() -> void:
     var map_data := _uniform_map(2)
     map_data[0][0] = 6
     map_data[1][3] = 4
-    map_data[4][4] = 9
+    map_data[4][4] = 99
     var renderer := _renderer_on(map_data)
     var ranks := _ranks(renderer)
     _check("deep water", ranks[0], _rank(6))

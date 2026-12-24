@@ -12,6 +12,11 @@ const COLOR_TEXT = Color(0.85, 0.75, 0.55, 1.0)
 const COLOR_TEXT_DIM = Color(0.63, 0.56, 0.44, 1.0)
 const COLOR_REPAIR = Color(0.93, 0.66, 0.45, 1.0)
 
+## Scenery that says what it is, by its asset's category (LLM-1556). For players
+## only: such a thing has no display_name, since a named thing is a place to the
+## villagers, and one of them who stands near it would count as being there.
+const SCENERY_LABELS := {"survey": "Survey stake"}
+
 var _tooltip_panel: PanelContainer = null
 var _name_label: Label = null
 var _owner_label: Label = null
@@ -234,10 +239,13 @@ func _show_tooltip(node: Node2D) -> void:
     # Set the name now (display_name override, else catalog asset name) even when
     # the sync content isn't yet informative, so the async berry handler can
     # reveal a name-bearing tooltip for a bare, unowned wild bush.
+    var asset: Dictionary = Catalog.assets.get(asset_id, {})
+    var scenery: String = SCENERY_LABELS.get(str(asset.get("category", "")), "")
     if display_name_meta != "":
         _name_label.text = display_name_meta
+    elif scenery != "" and not is_editing:
+        _name_label.text = scenery
     else:
-        var asset = Catalog.assets.get(asset_id, {})
         _name_label.text = asset.get("name", asset_id)
 
     if owner != "":
@@ -253,11 +261,11 @@ func _show_tooltip(node: Node2D) -> void:
     else:
         _inside_label.visible = false
 
-    # Show now if the sync content is informative (owner / custom name /
-    # occupants, or the editor is open); otherwise stay hidden and let the count
+    # Show now if the sync content is informative (owner / custom name / scenery
+    # label / occupants, or the editor is open); otherwise stay hidden and let the count
     # fetch reveal it for a gatherable bush. Visibility is decoupled from
     # _hovered_node so a pending fetch can still resolve.
-    var informative: bool = is_editing or owner != "" or display_name_meta != "" or inside_names != ""
+    var informative: bool = is_editing or owner != "" or display_name_meta != "" or scenery != "" or inside_names != ""
     _tooltip_panel.visible = informative
 
 ## Pull-on-hover gather count (LLM-52). Fetches the hovered object's live
