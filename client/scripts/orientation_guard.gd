@@ -29,10 +29,11 @@ const COLOR_BG := Color(0.05, 0.03, 0.02, 1.0)
 const COLOR_TITLE := Color(0.93, 0.86, 0.70)
 const COLOR_TEXT := Color(0.80, 0.74, 0.62)
 
-## The full-screen and upright request, with the last few attempts and any refusal reason kept
-## in window.__salemGuardLog (read it from the browser console on a device). The
-## flag on window keeps a second autoload instance (a scene reload) from
-## redefining it.
+## The full-screen and upright request, with the last few attempts and any refusal
+## reason kept in window.__salemGuardLog (read it from the browser console on a
+## device). The flag on window keeps a second autoload instance (a scene reload)
+## from redefining it. __salemLocked: the lock was given, or there is none to ask
+## for; leaving full screen ends a lock, so entering it again clears the flag.
 const UPRIGHT_SUPPORT_JS := """
 (function () {
     if (window.__salemGoUpright) return;
@@ -49,7 +50,11 @@ const UPRIGHT_SUPPORT_JS := """
     // One request at a time: a second tap while one is pending sends nothing.
     var busy = false;
     function lock(source) {
-        if (!(screen.orientation && screen.orientation.lock)) { window.__salemLog(source + ': no lock API'); return Promise.resolve(); }
+        if (!(screen.orientation && screen.orientation.lock)) {
+            window.__salemLocked = true;
+            window.__salemLog(source + ': no lock API');
+            return Promise.resolve();
+        }
         return screen.orientation.lock('portrait').then(function () {
             window.__salemLocked = true;
             window.__salemLog(source + ': lock ok');
@@ -63,6 +68,7 @@ const UPRIGHT_SUPPORT_JS := """
         var step = window.__salemIsFullscreen()
             ? lock(source)
             : root.requestFullscreen({ navigationUI: 'hide' }).then(function () {
+                window.__salemLocked = false;
                 window.__salemLog(source + ': fullscreen ok');
                 return lock(source);
             });
@@ -74,14 +80,13 @@ const UPRIGHT_SUPPORT_JS := """
 """
 
 ## Installed only when the guard is enabled: a tap while not fullscreen asks for
-## fullscreen and the lock. In the installed app the taps ask only for the lock,
-## until it is given.
+## fullscreen and the lock. In full screen already, as the installed app is from
+## the start, the taps ask only for the lock, until it is given.
 const FULLSCREEN_LISTENER_JS := """
 (function () {
     if (window.__salemUprightGuard) return;
     window.__salemUprightGuard = true;
     document.addEventListener('pointerup', function (e) {
-        if (document.fullscreenElement) return;
         if (window.__salemIsFullscreen() && window.__salemLocked) return;
         window.__salemGoUpright('tap ' + e.pointerType);
     }, true);
@@ -101,8 +106,12 @@ const BUBBLE_TOUCH_TEXT_SCALE := 1.2
 const PHONE_MAX_SHORT_SIDE := 500.0
 
 ## The way the device itself is held, "portrait-primary" or the like, or "" from
-## a browser that does not say.
-const SCREEN_HELD_JS := "(screen.orientation && screen.orientation.type) || ''"
+## a browser that does not say. window.orientation (degrees) is for iOS before
+## 16.4, which has no screen.orientation.
+const SCREEN_HELD_JS := """
+(screen.orientation && screen.orientation.type)
+    || (typeof window.orientation === 'number' ? (window.orientation % 180 ? 'landscape' : 'portrait') : '')
+"""
 
 ## Calls the guard when the device is turned: the window's own resize may come
 ## before screen.orientation has changed.
@@ -112,9 +121,10 @@ if (screen.orientation && screen.orientation.addEventListener)
 """
 
 ## The design size the UI is scaled from (project.godot's window size), and the
-## one for a phone or tablet held upright (LLM-1410). With stretch aspect "expand" the
-## visible rect is never smaller than this on either side. Upright it is square,
-## so the width alone sets the scale: always 720 wide, as tall as the screen.
+## one for a phone or tablet held upright (LLM-1410). With stretch aspect
+## "expand" the visible rect is never smaller than this on either side. Upright it
+## is square, so the width alone sets the scale: always 720 wide, as tall as the
+## screen.
 const SIDEWAYS_BASE := Vector2i(1280, 720)
 const UPRIGHT_BASE := Vector2i(720, 720)
 
