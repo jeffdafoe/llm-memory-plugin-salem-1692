@@ -273,6 +273,8 @@ func _apply_theme() -> void:
         bs.corner_radius_top_right = 6
         bs.corner_radius_bottom_left = 6
         bs.corner_radius_bottom_right = 6
+        bs.content_margin_left = 12
+        bs.content_margin_right = 12
         var hover := bs.duplicate()
         hover.bg_color = Color(0.40, 0.27, 0.14, 1.0)
         b.add_theme_stylebox_override("normal", bs)

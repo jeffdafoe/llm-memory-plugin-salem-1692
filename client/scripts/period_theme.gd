@@ -70,6 +70,27 @@ static func make_primary(b: Button) -> void:
     b.add_theme_color_override("font_color", Color(1.0, 0.95, 0.85))
     b.add_theme_color_override("font_hover_color", Color(1.0, 0.95, 0.85))
 
+## A finger that moved further than this has scrolled, not tapped.
+const TAP_SLACK := 16.0
+
+## Call act on a tap on c, which sits in a list that scrolls. The list gets the
+## touches too (MOUSE_FILTER_PASS), so a drag that begins on c scrolls it, and
+## only a release near the press is a tap.
+static func on_tap(c: Control, act: Callable) -> void:
+    c.mouse_filter = Control.MOUSE_FILTER_PASS
+    c.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+    var pressed_at := [Vector2.INF]
+    c.gui_input.connect(func(event: InputEvent) -> void:
+        if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
+            return
+        if event.pressed:
+            pressed_at[0] = event.global_position
+            return
+        var from: Vector2 = pressed_at[0]
+        pressed_at[0] = Vector2.INF
+        if from.is_finite() and from.distance_to(event.global_position) <= TAP_SLACK:
+            act.call())
+
 static func box(fill: Color, stroke: Color) -> StyleBoxFlat:
     var sb := StyleBoxFlat.new()
     sb.bg_color = fill

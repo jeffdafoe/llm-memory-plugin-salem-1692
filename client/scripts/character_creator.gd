@@ -55,11 +55,20 @@ const SLOT_LABELS := {"skin": "Skin", "hair": "Hair", "c3": "Trim", "c4": "Cloth
 ## The preview turns through the four facings while walking.
 const PREVIEW_FACINGS := ["south", "west", "north", "east"]
 const PREVIEW_TURN_SECONDS := 2.0
+## A row's name upright: the longest one, at the touch text size, so that the
+## arrows stand in a column.
+const UPRIGHT_ROW_TITLE := 225.0
 
 var world: Node = null
 
 var _font: Font = null
 var _panel: PanelContainer = null
+## The character beside the choices, or above them on a phone or tablet held
+## upright (LLM-1410), and in it the name, the figure and the village figure.
+var _body: BoxContainer = null
+var _figure: BoxContainer = null
+var _footer_gap: Control = null
+var _upright := false
 var _title: Label = null
 var _rows: VBoxContainer = null
 var _name_edit: LineEdit = null
@@ -130,10 +139,6 @@ func _ready() -> void:
     add_child(bg)
 
     _panel = PanelContainer.new()
-    _panel.anchor_left = 0.08
-    _panel.anchor_right = 0.92
-    _panel.anchor_top = 0.05
-    _panel.anchor_bottom = 0.95
     var panel_style := StyleBoxFlat.new()
     panel_style.bg_color = COLOR_PANEL_BG
     panel_style.set_border_width_all(2)
@@ -153,14 +158,14 @@ func _ready() -> void:
     _title = _label("Your Character", 18, COLOR_TEXT)
     content.add_child(_title)
 
-    var body := HBoxContainer.new()
-    body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    body.add_theme_constant_override("separation", 18)
-    content.add_child(body)
+    _body = BoxContainer.new()
+    _body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    _body.add_theme_constant_override("separation", 18)
+    content.add_child(_body)
 
-    var left := VBoxContainer.new()
-    left.add_theme_constant_override("separation", 8)
-    body.add_child(left)
+    _figure = BoxContainer.new()
+    _figure.add_theme_constant_override("separation", 8)
+    _body.add_child(_figure)
     # The name sits above the character it names.
     _name_edit = LineEdit.new()
     _name_edit.max_length = 100
@@ -168,28 +173,37 @@ func _ready() -> void:
     _name_edit.add_theme_font_size_override("font_size", OrientationGuard.text_size(15))
     _name_edit.custom_minimum_size.y = PeriodTheme.TAP_H
     _name_edit.text_changed.connect(func(_t): _error.text = "")
-    left.add_child(_name_edit)
+    _figure.add_child(_name_edit)
     _preview_box = Control.new()
     _preview_box.clip_contents = true
     _preview_box.resized.connect(_place_doll)
-    left.add_child(_preview_box)
+    _figure.add_child(_preview_box)
+    var village := VBoxContainer.new()
+    village.add_theme_constant_override("separation", 8)
+    village.alignment = BoxContainer.ALIGNMENT_CENTER
+    _figure.add_child(village)
     _village_box = Control.new()
     _village_box.clip_contents = true
     _village_box.resized.connect(_place_doll)
-    left.add_child(_village_box)
+    village.add_child(_village_box)
     _village_caption = _label("In the village", 12, COLOR_TEXT_DIM)
     _village_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    left.add_child(_village_caption)
+    village.add_child(_village_caption)
 
     var scroll := ScrollContainer.new()
     scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-    body.add_child(scroll)
+    _body.add_child(scroll)
     _rows = VBoxContainer.new()
     _rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     _rows.add_theme_constant_override("separation", 10)
-    scroll.add_child(_rows)
+    # Clear of the scroll bar.
+    var beside_bar := MarginContainer.new()
+    beside_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    beside_bar.add_theme_constant_override("margin_right", 10)
+    scroll.add_child(beside_bar)
+    beside_bar.add_child(_rows)
 
     _buy_panel = PanelContainer.new()
     var buy_style := StyleBoxFlat.new()
@@ -228,6 +242,9 @@ func _ready() -> void:
     _error.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     _error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     footer.add_child(_error)
+    _footer_gap = Control.new()
+    _footer_gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    footer.add_child(_footer_gap)
     _cancel_button = _button("Cancel")
     _cancel_button.pressed.connect(_close)
     footer.add_child(_cancel_button)
@@ -250,6 +267,8 @@ func _ready() -> void:
         world.pay_countered.connect(_on_pay_countered)
 
     get_viewport().size_changed.connect(_size_preview)
+    get_viewport().size_changed.connect(_fit)
+    _fit()
     _size_preview()
     _refresh_save()
 
@@ -380,6 +399,35 @@ func _rebuild_rows() -> void:
     _rebuild_buy_section()
     _refresh_save()
 
+## Lay the window out for the way the screen is held. Upright it is nearly as
+## wide as the screen, with the character over the choices and an error on a line
+## of its own over the buttons.
+func _fit() -> void:
+    _upright = OrientationGuard.is_upright()
+    var side := 0.02 if _upright else 0.08
+    _panel.anchor_left = side
+    _panel.anchor_right = 1.0 - side
+    _panel.anchor_top = 0.05
+    _panel.anchor_bottom = 0.95
+    _name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _name_edit.size_flags_vertical = Control.SIZE_SHRINK_CENTER if _upright else Control.SIZE_FILL
+    _footer_gap.visible = _upright
+    if _body.vertical == _upright:
+        return
+    _body.vertical = _upright
+    _figure.vertical = not _upright
+    var footer: Control = _footer_gap.get_parent()
+    var content: Control = footer.get_parent()
+    _error.get_parent().remove_child(_error)
+    if _upright:
+        content.add_child(_error)
+        content.move_child(_error, footer.get_index())
+    else:
+        footer.add_child(_error)
+        footer.move_child(_error, _footer_gap.get_index())
+    if not _wardrobe.is_empty():
+        _rebuild_rows()
+
 func _category_row(category: Dictionary) -> Control:
     var id := str(category.get("id", ""))
     var row := VBoxContainer.new()
@@ -388,7 +436,7 @@ func _category_row(category: Dictionary) -> Control:
     head.add_theme_constant_override("separation", 8)
     row.add_child(head)
     var title := _label(str(category.get("label", id)), 15, COLOR_TEXT)
-    title.custom_minimum_size.x = 150
+    title.custom_minimum_size.x = UPRIGHT_ROW_TITLE if _upright else 150.0
     head.add_child(title)
     var prev := _button("<")
     var next := _button(">")
@@ -396,6 +444,11 @@ func _category_row(category: Dictionary) -> Control:
     next.custom_minimum_size.x = PeriodTheme.TAP_H
     var current := _label(_choice_label(id), 15, COLOR_TEXT_DIM)
     current.custom_minimum_size.x = 140
+    if _upright:
+        current.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    # The arrows let a drag through to the list.
+    prev.mouse_filter = Control.MOUSE_FILTER_PASS
+    next.mouse_filter = Control.MOUSE_FILTER_PASS
     current.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     prev.pressed.connect(func(): _cycle(id, -1))
     next.pressed.connect(func(): _cycle(id, 1))
@@ -623,7 +676,6 @@ func _swatch_row(category: String, slot: String, selected: int) -> Control:
             swatch.modulate.a = LOCKED_SWATCH_ALPHA
             swatch.tooltip_text = Outfit.good_label(_wardrobe, dye) + " — sold at the Store"
         swatch.custom_minimum_size = Vector2(size, size)
-        swatch.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
         var style := StyleBoxFlat.new()
         style.bg_color = Color.html(str(ramp[tone]))
         style.set_corner_radius_all(2)
@@ -631,11 +683,7 @@ func _swatch_row(category: String, slot: String, selected: int) -> Control:
             style.set_border_width_all(2)
             style.border_color = COLOR_SWATCH_RING
         swatch.add_theme_stylebox_override("panel", style)
-        var chosen := index
-        swatch.gui_input.connect(func(event: InputEvent):
-            if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-                _set_colour(category, slot, chosen)
-        )
+        PeriodTheme.on_tap(swatch, _set_colour.bind(category, slot, index))
         flow.add_child(swatch)
     return flow
 
