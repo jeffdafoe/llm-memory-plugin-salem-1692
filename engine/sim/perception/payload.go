@@ -1294,6 +1294,12 @@ type ResolvedOfferView struct {
 	ConsumeNow bool
 	KeptUnits  int
 
+	// Receivers names the people other than the buyer who got the goods, and
+	// BuyerToo says that the buyer got a share as well (LLM-1520). Receivers is
+	// empty when the buyer alone got them.
+	Receivers []string
+	BuyerToo  bool
+
 	// DeliveryPending is true when this accepted offer minted an Order the seller
 	// has NOT delivered yet (LLM-512): the goods are still in the seller's hands,
 	// not the buyer's pack. The render must then say "not in your pack yet — the

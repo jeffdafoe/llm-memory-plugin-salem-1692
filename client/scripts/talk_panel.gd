@@ -136,17 +136,14 @@ var vendor_mentions: Dictionary = {}
 # Resets on huddle change alongside vendor_mentions.
 # Shape: { speaker_name: { item_kind: int unit_price } }
 var vendor_mention_prices: Dictionary = {}
-# ZBBS-HOME-238: separate cache for the LATEST speak's mentions (not
-# accumulated). The pay-modal pre-fill wants "is the vendor currently
-# narrowed to a single item?" — the accumulated vendor_mentions set
-# above stays stuck wide once the vendor's first speak listed several
-# options ("I have ale, water, bread, cheese"), even after a follow-up
-# narrows to one ("the cheese is 5 coins"). Updated only on speaks
-# with non-empty mentions so a chatter speak ("how's business?") doesn't
-# clobber the latest quote context. Resets on huddle change.
-# Shape: { speaker_name: PackedStringArray of lowercase item_kinds from
-# the most recent mention-bearing speak }
-var vendor_latest_mentions: Dictionary = {}
+## The last line each person here has said, by name. The Pay box covers the talk,
+## so when it opens by itself it repeats the seller's.
+var vendor_last_lines: Dictionary = {}
+## Set by main.gd: true while another window has the player's attention, so the
+## Pay box does not open by itself over it.
+var other_window_open: Callable = Callable()
+## The player was in the talk box when the Pay box opened; it goes back there.
+var _was_typing_at_pay := false
 ## Last /pc/me snapshot of coins + inventory. Reused by the modal to
 ## show the player what they can afford.
 var pc_coins: int = 0
@@ -370,7 +367,7 @@ func _build_tree() -> void:
     pay_panel = PayPanelScript.new()
     pay_panel.host = self
     add_child(pay_panel)
-    pay_panel.open_changed.connect(func(open: bool): modal_open_changed.emit(open))
+    pay_panel.open_changed.connect(_on_pay_open_changed)
     pay_panel.offer_pending.connect(_on_pay_offer_pending)
     pay_panel.paid.connect(_refresh_state)
     pay_panel.gave.connect(_on_pay_gave)
@@ -1140,6 +1137,8 @@ func _connect_world_signal() -> void:
     # render "You"-framed narration lines into the log.
     if world.has_signal("pay_offer"):
         world.pay_offer.connect(_on_pay_offer)
+    if world.has_signal("quote_posted"):
+        world.quote_posted.connect(_on_quote_posted)
     if world.has_signal("pay_countered"):
         world.pay_countered.connect(_on_pay_countered)
     if world.has_signal("pay_resolved"):
@@ -1392,7 +1391,7 @@ func _maybe_apply_recent_speech(data: Dictionary) -> void:
         child.queue_free()
     vendor_mentions.clear()
     vendor_mention_prices.clear()
-    vendor_latest_mentions.clear()
+    vendor_last_lines.clear()
     # Dismissals share the accumulators' lifecycle: walk away and come
     # back = clean slate. (ZBBS-WORK-401)
     if pay_panel != null:
@@ -1729,6 +1728,39 @@ func _push_needs_to_top_bar() -> void:
     needs_changed.emit(pc_needs)
 
 
+## Keys must not go into the talk box behind the open Pay box. On a desktop the
+## player is put back in it after; on a touch screen that would raise a keyboard.
+func _on_pay_open_changed(open: bool) -> void:
+    if open:
+        # An upright phone: the keyboard goes away and the box takes its place.
+        _stop_typing()
+        _was_typing_at_pay = speech_input.has_focus()
+        speech_input.release_focus()
+    elif _was_typing_at_pay and not OrientationGuard.is_touch() and speech_input.is_visible_in_tree():
+        _was_typing_at_pay = false
+        speech_input.grab_focus()
+    modal_open_changed.emit(open)
+
+
+## The Pay box asks before it opens by itself: not over a half-written line, nor
+## over another window.
+func pay_box_must_wait() -> bool:
+    if not speech_input.text.strip_edges().is_empty():
+        return true
+    return other_window_open.is_valid() and bool(other_window_open.call())
+
+
+## Where the Pay box begins on a phone held upright: under the room window, where
+## this panel begins; 0 with no room open.
+func pay_box_top() -> float:
+    return _room_bottom if _fills_under_room() else 0.0
+
+
+func _on_quote_posted(data: Dictionary) -> void:
+    if pay_panel != null:
+        pay_panel.note_quote_posted(data)
+
+
 func _on_pay_pressed() -> void:
     if pay_panel != null:
         pay_panel.open()
@@ -1833,6 +1865,7 @@ func _on_npc_spoke(speaker_id: String, speaker_name: String, text: String, kind:
     if not addressee_name.is_empty() and not is_self_addressed:
         rendered_speaker = "%s (to %s)" % [speaker_name, addressee_name]
     _append_log_line(rendered_speaker, text, panel_kind, false, at)
+    vendor_last_lines[speaker_name] = text
     # Phase C of sales-and-gifts: accumulate this speaker's mentions for
     # the customer's pay-modal item dropdown. Per-speaker, deduped,
     # lowercase. Resets when the player leaves the huddle (see
@@ -1847,30 +1880,17 @@ func _on_npc_spoke(speaker_id: String, speaker_name: String, text: String, kind:
         for s in existing:
             updated.append(str(s))
         # Build a normalized list of THIS speak's mentions (lowercase,
-        # deduped within the speak). Drives both the accumulated
-        # vendor_mentions union and the per-speak vendor_latest_mentions
-        # snapshot the pay-modal pre-fill reads.
-        var this_speak: Array = []
+        # deduped within the speak) into the accumulated vendor_mentions.
         var this_seen := {}
         for m in mentions:
             var k := str(m).strip_edges().to_lower()
             if k.is_empty() or this_seen.has(k):
                 continue
             this_seen[k] = true
-            this_speak.append(k)
             if not seen.has(k):
                 seen[k] = true
                 updated.append(k)
         vendor_mentions[speaker_name] = updated
-        # Pre-fill (vendor_latest_mentions) only follows lines aimed at
-        # US — an addressee-stamped line to someone else (the vendor
-        # countering or quoting another buyer) must not overwrite what
-        # this player is about to pay for. The union + prices still
-        # accumulate from every line so the dropdown stays complete.
-        # (ZBBS-HOME-423: John's "1 ale for 6 coins" to Hannah was
-        # clobbering the PC's 4-coin room context.)
-        if addressee_id.is_empty() or pc_actor_id.is_empty() or addressee_id == pc_actor_id:
-            vendor_latest_mentions[speaker_name] = this_speak
         # Merge mention_prices into per-speaker price cache. Newer
         # quotes override older — vendor's most recent price wins.
         if not mention_prices.is_empty():
@@ -2017,10 +2037,18 @@ static func goods_phrase(data: Dictionary) -> String:
     return goods if goods != "" else "an item"
 
 
-func _coins_phrase(n: int) -> String:
-    if n == 1:
-        return "1 coin"
-    return "%d coins" % n
+## The line for a player whom somebody else bought something: consumer_ids on the
+## sale has the player, and another one paid (LLM-1520). "" when it is not so.
+static func treat_line(data: Dictionary, pc_id: String) -> String:
+    var receivers = data.get("consumer_ids", null)
+    if pc_id == "" or str(data.get("terminal_state", "")) != "accepted" \
+            or not (receivers is Array and receivers.has(pc_id)):
+        return ""
+    var line := "%s bought you %s from %s" % [str(data.get("buyer_name", "")), goods_phrase(data), str(data.get("seller_name", ""))]
+    # Paid for and still to be made: nobody has it yet.
+    if bool(data.get("still_to_come", false)):
+        return line + ". It is still to come."
+    return line + (", and you had it right away." if bool(data.get("consume_now", false)) else ". It is in your pack.")
 
 
 func _on_pay_offer(data: Dictionary) -> void:
@@ -2031,13 +2059,13 @@ func _on_pay_offer(data: Dictionary) -> void:
     if not _pc_is_party(buyer_id, seller_id):
         return
     var item_phrase := goods_phrase(data)
-    var coins := _coins_phrase(int(data.get("amount", 0)))
+    var payment: String = PayPanelScript.payment_text(data, "payment", "amount")
     var at := str(data.get("at", ""))
     var text: String
     if buyer_id == pc_actor_id:
-        text = "You offered %s %s for %s." % [str(data.get("seller_name", "")), coins, item_phrase]
+        text = "You offered %s %s for %s." % [str(data.get("seller_name", "")), payment, item_phrase]
     else:
-        text = "%s offered you %s for %s." % [str(data.get("buyer_name", "")), coins, item_phrase]
+        text = "%s offered you %s for %s." % [str(data.get("buyer_name", "")), payment, item_phrase]
     append_local_narration(text, at)
 
 
@@ -2048,8 +2076,8 @@ func _on_pay_countered(data: Dictionary) -> void:
         pay_panel.note_countered(data)
     if not _pc_is_party(buyer_id, seller_id):
         return
-    var counter := _coins_phrase(int(data.get("counter_amount", 0)))
-    var original := _coins_phrase(int(data.get("original_amount", 0)))
+    var counter: String = PayPanelScript.payment_text(data, "counter_payment", "counter_amount")
+    var original: String = PayPanelScript.payment_text(data, "original_payment", "original_amount")
     var msg := str(data.get("message", ""))
     var at := str(data.get("at", ""))
     var text: String
@@ -2071,12 +2099,16 @@ func _on_pay_resolved(data: Dictionary) -> void:
     if pay_panel != null:
         pay_panel.note_resolved(data)
     if not _pc_is_party(buyer_id, seller_id):
+        # Someone else paid, and the goods are the player's (LLM-1520).
+        var treat := treat_line(data, pc_actor_id)
+        if treat != "":
+            append_local_narration(treat, str(data.get("at", "")))
         return
     var pc_is_buyer := buyer_id == pc_actor_id
     var seller_name := str(data.get("seller_name", ""))
     var buyer_name := str(data.get("buyer_name", ""))
     var item_phrase := goods_phrase(data)
-    var coins := _coins_phrase(int(data.get("amount", 0)))
+    var payment: String = PayPanelScript.payment_text(data, "payment", "amount")
     var state := str(data.get("terminal_state", ""))
     var msg := str(data.get("message", ""))
     var at := str(data.get("at", ""))
@@ -2091,15 +2123,15 @@ func _on_pay_resolved(data: Dictionary) -> void:
         "accepted":
             if pc_is_buyer:
                 if buyer_took_quote:
-                    text = "You took %s's offer — %s for %s." % [seller_name, coins, item_phrase]
+                    text = "You took %s's offer — %s for %s." % [seller_name, payment, item_phrase]
                 else:
-                    text = "%s accepted your offer — %s for %s." % [seller_name, coins, item_phrase]
+                    text = "%s accepted your offer — %s for %s." % [seller_name, payment, item_phrase]
             else:
                 # Seller side: the PC accepted a buyer's pending offer. A
                 # PC-posted quote an NPC took would also land here with
                 # buyer_took_quote true, but PCs don't post scene_quotes today,
                 # so that case can't occur — revisit this copy if they ever do.
-                text = "You accepted %s's offer — %s for %s." % [buyer_name, coins, item_phrase]
+                text = "You accepted %s's offer — %s for %s." % [buyer_name, payment, item_phrase]
         "declined":
             if pc_is_buyer:
                 text = "%s declined your offer." % seller_name
@@ -2670,6 +2702,8 @@ func set_room_bottom(y: float) -> void:
     # A drag of the top edge under way ends: the edge is no longer the player's.
     _resize_dragging = false
     _update_responsive_layout()
+    if pay_panel != null:
+        pay_panel._layout()
 
 
 func _fills_under_room() -> bool:

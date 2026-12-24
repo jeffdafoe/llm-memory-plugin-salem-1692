@@ -333,15 +333,18 @@ type PayWithItemArgs struct {
 	Qty    int    `json:"qty"`
 	// Lines are the goods of one offer for several goods (LLM-1316). Item and Qty
 	// are then left out.
-	Lines        offerLineList `json:"lines"`
-	Amount       int           `json:"amount"`
-	ConsumeNow   bool          `json:"consume_now"`
-	Consumers    []string      `json:"consumers"`
-	PayItems     payItemList   `json:"pay_items"`
-	QuoteID      LenientID     `json:"quote_id"`
-	InResponseTo LenientID     `json:"in_response_to"`
-	For          string        `json:"for"`
-	ReadyInDays  int           `json:"ready_in_days"`
+	Lines      offerLineList `json:"lines"`
+	Amount     int           `json:"amount"`
+	ConsumeNow bool          `json:"consume_now"`
+	// ConsumeNowUnstated is set when the call left consume_now out. The schema
+	// requires it, but models leave it out on a quote take (LLM-1520).
+	ConsumeNowUnstated bool        `json:"-"`
+	Consumers          []string    `json:"consumers"`
+	PayItems           payItemList `json:"pay_items"`
+	QuoteID            LenientID   `json:"quote_id"`
+	InResponseTo       LenientID   `json:"in_response_to"`
+	For                string      `json:"for"`
+	ReadyInDays        int         `json:"ready_in_days"`
 	// Deposit is the coins to put down NOW on a made-to-order commission
 	// (LLM-357); the balance settles at pickup. Coin-only, takeaway only, and
 	// only honored when the offer resolves to a commission. 0 = pay in full.
@@ -412,7 +415,7 @@ var payWithItemSchema = json.RawMessage(`{
                 "minLength": 1,
                 "maxLength": 100
             },
-            "description": "Optional list of display names for a group order. Empty means you (the buyer) are the sole consumer, or, with a quote_id, everyone the quote is for when you are one of them."
+            "description": "Who gets the goods, by display name. When you pay for someone else, name them here and leave yourself out; if you don't, the goods are yours and they get nothing. For a group, name everyone. Empty means you, or, with a quote_id, everyone the quote is for when you are one of them."
         },
         "pay_items": ` + payItemsSchemaFragment + `,
         "quote_id": {
@@ -496,9 +499,9 @@ func DecodePayWithItemArgs(raw json.RawMessage) (any, error) {
 		Qty          LenientInt    `json:"qty"`
 		Lines        offerLineList `json:"lines"`
 		Amount       LenientInt    `json:"amount"`
-		Coins        LenientInt    `json:"coins"`   // synonym → amount
-		Payment      *coinPayment  `json:"payment"` // synonym → amount
-		ConsumeNow   LenientBool   `json:"consume_now"`
+		Coins        LenientInt    `json:"coins"`       // synonym → amount
+		Payment      *coinPayment  `json:"payment"`     // synonym → amount
+		ConsumeNow   *LenientBool  `json:"consume_now"` // a pointer, to tell "left out" (nil) from false
 		Consumers    []string      `json:"consumers"`
 		PayItems     payItemList   `json:"pay_items"`
 		QuoteID      LenientID     `json:"quote_id"`
@@ -519,14 +522,17 @@ func DecodePayWithItemArgs(raw json.RawMessage) (any, error) {
 		return nil, fmt.Errorf("pay_with_item: malformed trailing data: %w", err)
 	}
 	args := PayWithItemArgs{
-		Seller:       wire.Seller,
-		Item:         wire.Item,
-		Qty:          int(wire.Qty),
-		Lines:        wire.Lines,
-		Amount:       resolveCoinAmount(int(wire.Amount), wire.Coins, wire.Payment),
-		ConsumeNow:   bool(wire.ConsumeNow),
-		Consumers:    wire.Consumers,
-		PayItems:     wire.PayItems,
+		Seller:     wire.Seller,
+		Item:       wire.Item,
+		Qty:        int(wire.Qty),
+		Lines:      wire.Lines,
+		Amount:     resolveCoinAmount(int(wire.Amount), wire.Coins, wire.Payment),
+		ConsumeNow: wire.ConsumeNow != nil && bool(*wire.ConsumeNow),
+		Consumers:  wire.Consumers,
+		PayItems:   wire.PayItems,
+
+		ConsumeNowUnstated: wire.ConsumeNow == nil,
+
 		QuoteID:      wire.QuoteID,
 		InResponseTo: wire.InResponseTo,
 		For:          wire.For,
@@ -790,7 +796,7 @@ func HandlePayWithItem(in HandlerInput) (sim.Command, error) {
 		sim.LedgerID(args.InResponseTo),
 		forText,
 		now,
-		sim.PayWithItemOpts{ReadyInDays: args.ReadyInDays, Deposit: args.Deposit, Tool: args.Tool, Lines: lines},
+		sim.PayWithItemOpts{ReadyInDays: args.ReadyInDays, Deposit: args.Deposit, Tool: args.Tool, Lines: lines, ConsumeNowUnstated: args.ConsumeNowUnstated},
 	)
 
 	// Offer FIRST, then the words — sell's ordering (LLM-343), for its reason: an

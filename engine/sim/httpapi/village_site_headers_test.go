@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,7 +20,7 @@ func TestVillageSiteSecurityHeaders(t *testing.T) {
 	defer upstream.Close()
 	site := startVillageSite(t, strings.TrimPrefix(upstream.URL, "http://"))
 
-	const policy = "Content-Security-Policy-Report-Only"
+	const policy = "Content-Security-Policy"
 	for path, isPage := range map[string]bool{
 		"/":                          true,
 		"/index.html":                true,
@@ -50,6 +51,19 @@ func TestVillageSiteSecurityHeaders(t *testing.T) {
 		}
 		if hasPolicy := resp.Header.Get(policy) != ""; hasPolicy != isPage {
 			t.Errorf("%s: has a %s = %v, want %v", path, policy, hasPolicy, isPage)
+		}
+		// The policy must be the real one, not the report-only one that stops
+		// nothing (LLM-1457), and must let the game open its live connection.
+		if got := resp.Header.Get(policy + "-Report-Only"); got != "" {
+			t.Errorf("%s: has a report-only policy %q, want none", path, got)
+		}
+		if isPage {
+			// Whole directives, so that one more allowed site in them fails too.
+			for _, want := range []string{"connect-src 'self' wss://village.test", "frame-ancestors 'self'"} {
+				if got := resp.Header.Get(policy); !slices.Contains(strings.Split(got, "; "), want) {
+					t.Errorf("%s: %s = %q, want %q in it", path, policy, got, want)
+				}
+			}
 		}
 	}
 }

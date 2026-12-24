@@ -906,9 +906,12 @@ def sweep_south(who):
 
 
 def wipe_east(who):
-    at = [(35, 37), (31, 39), (26, 40), (31, 39)]
-    return _side(who, [(0, 4, at[0], None, (29, 40), 200), (0, 3, at[1], None, (28, 40), 110),
-                       (0, 1, at[2], None, (26, 40), 200), (0, 3, at[3], None, (28, 40), 110)], lambda f, i, hand: rag(f, hand))
+    """Bent over a table's end, the far hand steady on its edge: the whole stroke
+    lies past the feet by 14 px or more, on the table and not in the air before
+    it (LLM-1517)."""
+    #       lean  low  near hand
+    turn = ((12, 5, (44, 41), 200), (11, 5, (40, 43), 110), (9, 4, (36, 43), 200), (11, 5, (40, 41), 110))
+    return _side(who, [(low, lean, hand, None, (33, 40), ms) for lean, low, hand, ms in turn], lambda f, i, hand: rag(f, hand))
 
 
 def wipe_south(who):

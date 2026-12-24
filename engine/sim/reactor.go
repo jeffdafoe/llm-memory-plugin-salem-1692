@@ -600,7 +600,9 @@ type ServeHandoverWarrantReason struct {
 	PaidAhead bool
 	// Lines are the goods of a bundle quote-take, as on
 	// PayResolvedWarrantReason.Lines (LLM-867).
-	Lines           []QuoteLine
+	Lines []QuoteLine
+	// ConsumerIDs are the people who got the goods; empty means the buyer (LLM-1520).
+	ConsumerIDs     []ActorID
 	ResolvedEventID EventID
 }
 

@@ -2735,6 +2735,9 @@ func buildWarrantActorNames(snap *sim.Snapshot, subject *sim.ActorSnapshot, subj
 			add(r.Seller)
 		case sim.ServeHandoverWarrantReason:
 			add(r.Buyer)
+			for _, id := range r.ConsumerIDs { // who the goods were for (LLM-1520)
+				add(id)
+			}
 		case sim.HuddlePartReason:
 			// LLM-438: the actor's own join/leave names the huddle peers, so
 			// each resolves through the same acquaintance gate — an
@@ -2751,6 +2754,9 @@ func buildWarrantActorNames(snap *sim.Snapshot, subject *sim.ActorSnapshot, subj
 	// warranted tick has passed.
 	for _, o := range payOffers {
 		add(o.Buyer)
+		for _, id := range o.ConsumerIDs { // who the goods are for (LLM-1520)
+			add(id)
+		}
 	}
 	// LLM-26: the standing labor views render counterparties on ticks carrying
 	// no warrant — the workers offering to me (LaborOffersForMe) and the
@@ -5326,7 +5332,14 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 				}
 			}
 		}
+		others, buyerToo := sim.SaleReceivers(e.BuyerID, e.ConsumerIDs)
+		receivers := make([]string, 0, len(others))
+		for _, id := range others {
+			receivers = append(receivers, resolveSeller(id))
+		}
 		views = append(views, ResolvedOfferView{
+			Receivers:       receivers,
+			BuyerToo:        buyerToo,
 			LedgerID:        e.ID,
 			SellerName:      resolveSeller(e.SellerID),
 			Item:            e.ItemKind,

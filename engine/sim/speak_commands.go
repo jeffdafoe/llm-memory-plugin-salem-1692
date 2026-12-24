@@ -361,7 +361,7 @@ func SpeakTo(speakerID ActorID, text, to string, mentions []SpeakMention, hasNew
 				if _, err := RecordInteraction(speakerID, peerID, InteractionSpoke, text, at).Fn(w); err != nil {
 					log.Printf("sim.Speak: RecordInteraction speaker→peer %q→%q: %v", speakerID, peerID, err)
 				}
-				if _, err := RecordInteraction(peerID, speakerID, InteractionHeard, text, at).Fn(w); err != nil {
+				if _, err := recordInteractionFact(peerID, speakerID, heardByReturner(w, peerID, actor, addressedID, peerIDs, text, at)).Fn(w); err != nil {
 					log.Printf("sim.Speak: RecordInteraction peer→speaker %q→%q: %v", peerID, speakerID, err)
 				}
 			}

@@ -181,14 +181,19 @@ type PayWithItemResult struct {
 	// These fields let the harness voice what the settle actually did,
 	// computed on the world goroutine from LIVE post-commit state. All zero
 	// for slow-path (pending) entries.
-	BuyerAte        int  // units the buyer themself ate now
-	KeptToInventory int  // surplus units pocketed into the buyer's pack (needs-clamp)
-	TookHome        bool // physical goods handed over at accept
-	Booked          bool // future-night lodging Order minted, awaiting keeper check-in
-	StaysOn         bool // that night follows on from the buyer's own stay there: they keep the room, and nobody checks them in (LLM-1431)
-	LodgedNow       bool // same-day walk-in room granted on the spot (LLM-84)
-	MendedNow       bool // worn garments mended on the spot (LLM-625)
-	ServiceBooked   bool // the wright's work booked as an open order, done later on site (LLM-1092)
+	BuyerAte        int // units the buyer themself ate now
+	KeptToInventory int // surplus units pocketed into the buyer's pack (needs-clamp)
+	// Receivers names the people other than the buyer who get the goods, and
+	// BuyerToo says that the buyer gets a share as well (LLM-1520). Receivers is
+	// empty when the buyer alone gets them.
+	Receivers     []string
+	BuyerToo      bool
+	TookHome      bool // physical goods handed over at accept
+	Booked        bool // future-night lodging Order minted, awaiting keeper check-in
+	StaysOn       bool // that night follows on from the buyer's own stay there: they keep the room, and nobody checks them in (LLM-1431)
+	LodgedNow     bool // same-day walk-in room granted on the spot (LLM-84)
+	MendedNow     bool // worn garments mended on the spot (LLM-625)
+	ServiceBooked bool // the wright's work booked as an open order, done later on site (LLM-1092)
 	// BalanceDue is, for a sale paid by deposit, what the buyer has still to pay:
 	// on a commission when the goods are handed over, on the wright's work when
 	// the job lands (up to what the buyer then holds). 0 for a full prepay or any
@@ -325,6 +330,11 @@ func PayWithItem(
 				sellerName, itemName, qty, quoteSellerID, err = quoteTakeTerms(w, quoteID, sellerName, itemName, qty)
 				if err != nil {
 					return nil, err
+				}
+				// LLM-1520: the same for eat here or take away. Read as takeaway, a
+				// cup offered to drink here went into a pack and eased nobody.
+				if quote := w.Quotes[quoteID]; quote != nil && len(opts) > 0 && opts[0].ConsumeNowUnstated {
+					consumeNow = quote.ConsumeNow
 				}
 			}
 
@@ -1555,6 +1565,9 @@ func runPayWithItemFastPath(
 		}
 		entryConsumeNow = quote.ConsumeNow
 		entryConsumerIDs = quote.ConsumerIDs
+		if payerNamesReceiver(w, quote, consumerIDs) {
+			entryConsumerIDs = consumerIDs
+		}
 		entryLines = cloneQuoteLines(quote.Lines)
 		deliverLines = quote.Lines
 	} else {
@@ -1595,7 +1608,7 @@ func runPayWithItemFastPath(
 			entryConsumerIDs = quote.ConsumerIDs
 			// Cannot overflow: the quote was posted with this qty and these people.
 			needed = qty * len(entryConsumerIDs)
-		} else if !sameConsumers(buyer.ID, quote.ConsumerIDs, consumerIDs) {
+		} else if !sameConsumers(buyer.ID, quote.ConsumerIDs, consumerIDs) && !payerNamesReceiver(w, quote, consumerIDs) {
 			return nil, quoteConsumersMismatch(w, quote)
 		}
 		entryItemKind = kind
@@ -1839,6 +1852,7 @@ func runPayWithItemFastPath(
 		Payment:        formatPayment(w.ItemKinds, entry.Amount, entry.PayItems),
 		TerminalState:  PayTerminalStateAccepted,
 		BuyerTookQuote: true, // ZBBS-WORK-420: this IS the instant quote-take path
+		StillToCome:    out.stillToCome(),
 		IsGift:         entry.IsGift,
 		SceneID:        sceneID,
 		HuddleID:       buyer.CurrentHuddleID,
@@ -1867,9 +1881,12 @@ func runPayWithItemFastPath(
 	// Here, not at the callers, so every quote take does it (LLM-1122).
 	withdrawCrossingOffers(w, entry, at)
 
+	others, buyerToo := SaleReceivers(buyer.ID, entryConsumerIDs)
 	return PayWithItemResult{
 		LedgerID:        id,
 		State:           PayLedgerStateAccepted,
+		Receivers:       displayNames(w, others),
+		BuyerToo:        buyerToo,
 		FastPath:        true,
 		Lines:           cloneQuoteLines(entryLines),
 		SellerName:      seller.DisplayName,
@@ -1929,6 +1946,12 @@ func absentConsumersRefusal(w *World, buyer *Actor, quote *SceneQuote) error {
 // the quote does. It gives the buyer the consumers that would settle.
 func quoteConsumersMismatch(w *World, quote *SceneQuote) error {
 	if len(quote.ConsumerIDs) == 0 {
+		if len(quote.Lines) > 0 && !buyerOnlyService(w, quote.Lines[0].ItemKind) {
+			return fmt.Errorf(
+				"quote %d is for one person — retry pay_with_item with quote_id %d and only the one who gets it in consumers, or no consumers if it is for you.",
+				quote.ID, quote.ID,
+			)
+		}
 		return fmt.Errorf(
 			"quote %d is for its buyer alone — retry pay_with_item with quote_id %d and no consumers.",
 			quote.ID, quote.ID,
@@ -2366,6 +2389,7 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 		TerminalState:  PayTerminalStateAccepted,
 		IsGift:         entry.IsGift,
 		GivenAtOnce:    entry.GivenAtOnce,
+		StillToCome:    out.stillToCome(),
 		SceneID:        entry.SceneID,
 		HuddleID:       entry.HuddleID,
 		At:             at,
@@ -3656,6 +3680,11 @@ type payTransferOutcome struct {
 	feltAfter       string  // buyer's post-consume felt label(s); "" = sated
 	mealMinutes     int     // buyer's eat-here dwell duration in minutes; 0 = no ongoing meal/drink (ZBBS-WORK-409)
 	charged         int     // coin actually moved buyer→seller: the deposit on a partial-payment commission, else Amount (LLM-1015)
+}
+
+// stillToCome reports whether the sale left an open order, with nothing handed over.
+func (o payTransferOutcome) stillToCome() bool {
+	return o.commissioned || o.serviceBooked || o.booked
 }
 
 // preflightMendingEntry rejects, before commitPayTransfer mutates anything, a

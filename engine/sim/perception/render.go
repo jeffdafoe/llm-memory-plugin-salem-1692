@@ -4239,6 +4239,10 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 		// the same way they judge coins.
 		payment := formatOfferPayment(o.Amount, o.PayItems, nouns)
 		goods := offerGoodsPhrase(o.Item, o.Qty, o.Lines, len(o.ConsumerIDs), nouns)
+		// Several goods for several people already read "for each of 2 people".
+		if len(o.Lines) == 0 || len(o.ConsumerIDs) == 1 {
+			goods += goodsForPhrase(o.Buyer, o.ConsumerIDs, nameOf)
+		}
 		if len(o.Lines) > 0 {
 			// One price for the lot: the seller takes it whole or not at all.
 			item = "goods"
@@ -5235,6 +5239,9 @@ func renderRecentlyResolvedOffersFromMe(b *strings.Builder, offers []ResolvedOff
 					gotIt = "you had all of it right away"
 				}
 			}
+			if len(o.Receivers) > 0 {
+				gotIt = receiversHaveIt(o)
+			}
 			fmt.Fprintf(b, "%d. %s accepted your offer — you paid %s for %s; %s. That deal is done — don't offer for %s again (offer id %d).\n",
 				i+1, seller, payment, goods, gotIt, again, o.LedgerID)
 			continue
@@ -5265,6 +5272,52 @@ func renderRecentlyResolvedOffersFromMe(b *strings.Builder, offers []ResolvedOff
 		fmt.Fprintf(b, "%d. Your offer of %s to %s for %s didn't go through — %s (offer id %d).\n",
 			i+1, offered, seller, goods, reason, o.LedgerID)
 	}
+}
+
+// receiversHaveIt says who has the goods of a sale that were not for the buyer alone
+// (LLM-1520). The buyer's own line would say that they are in the buyer's pack, and a
+// payer who reads that tells the other person nothing useful.
+func receiversHaveIt(o ResolvedOfferView) string {
+	who := joinNames(o.Receivers)
+	has := "has"
+	if len(o.Receivers) > 1 {
+		has = "have"
+	}
+	var s string
+	switch {
+	case o.BuyerToo && o.ConsumeNow:
+		s = "you and " + who + " had it right away"
+	case o.BuyerToo:
+		s = "your share is in your pack now, and " + who + " " + has + " theirs"
+	case o.ConsumeNow:
+		s = who + " had it right away, not you"
+	default:
+		s = who + " " + has + " it now, not you"
+	}
+	if o.KeptUnits > 0 {
+		s += fmt.Sprintf("; %d uneaten went into your pack", o.KeptUnits)
+	}
+	return s
+}
+
+// goodsForPhrase says who a sale's goods are for, to put after the goods: " for Ann",
+// or " apiece for Ann and Bob". It is "" when they are for the buyer alone.
+func goodsForPhrase(buyer sim.ActorID, consumerIDs []sim.ActorID, nameOf func(sim.ActorID) string) string {
+	others, buyerToo := sim.SaleReceivers(buyer, consumerIDs)
+	if len(others) == 0 {
+		return ""
+	}
+	var names []string
+	if buyerToo {
+		names = append(names, nameOf(buyer))
+	}
+	for _, id := range others {
+		names = append(names, nameOf(id))
+	}
+	if len(names) == 1 {
+		return " for " + joinNames(names)
+	}
+	return " apiece for " + joinNames(names)
 }
 
 // settledServiceState says what a buyer has from a service they have just paid for
@@ -5621,7 +5674,7 @@ func renderWarrantLine(n int, w sim.WarrantMeta, nameOf func(sim.ActorID) string
 	case sim.PayResolvedWarrantReason:
 		return renderPayResolvedWarrantLine(n, nameOf(r.Seller), r, maxTextBytes, nouns), false
 	case sim.ServeHandoverWarrantReason:
-		return renderServeHandoverWarrantLine(n, nameOf(r.Buyer), r, nouns), false
+		return renderServeHandoverWarrantLine(n, nameOf(r.Buyer), r, nameOf, nouns), false
 	case sim.ProductionChoiceWarrantReason:
 		// LLM-116/LLM-319: nothing is in the works at the actor's post — the
 		// "## Your trade" cue carries the scene + the produce tool; this line is
@@ -6186,7 +6239,7 @@ func renderPayResolvedWarrantLine(n int, seller string, r sim.PayResolvedWarrant
 // sale). "Nothing is left to hand over" is load-bearing: told to hand the goods
 // over, sellers gave them a second time with the give tool (LLM-1207). The model voices the line in character; the engine doesn't
 // supply the words. buyer is pre-resolved by the caller.
-func renderServeHandoverWarrantLine(n int, buyer string, r sim.ServeHandoverWarrantReason, nouns itemNouns) string {
+func renderServeHandoverWarrantLine(n int, buyer string, r sim.ServeHandoverWarrantReason, nameOf func(sim.ActorID) string, nouns itemNouns) string {
 	if buyer == "" {
 		buyer = "someone"
 	}
@@ -6194,7 +6247,7 @@ func renderServeHandoverWarrantLine(n int, buyer string, r sim.ServeHandoverWarr
 	if r.Amount == 1 {
 		unit = "coin"
 	}
-	qty := warrantGoodsPhrase(r.ItemKind, r.Qty, r.Lines, nouns)
+	qty := warrantGoodsPhrase(r.ItemKind, r.Qty, r.Lines, nouns) + goodsForPhrase(r.Buyer, r.ConsumerIDs, nameOf)
 	// A deposit is only ever paid on goods or work still to come, so there is
 	// nothing to hand over yet (LLM-1124).
 	if r.Deposit > 0 {

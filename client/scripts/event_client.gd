@@ -423,6 +423,9 @@ func _handle_message(data: String) -> void:
             # movement frames), so name resolution is client-side.
             if world != null:
                 world.apply_pay_offer(event_data)
+        "quote_posted":
+            if world != null:
+                world.apply_quote_posted(event_data)
         "pay_countered":
             if world != null:
                 world.apply_pay_countered(event_data)

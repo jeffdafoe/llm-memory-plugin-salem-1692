@@ -4390,6 +4390,8 @@ func apply_npc_spoke(data: Dictionary) -> void:
 signal pay_offer(data: Dictionary)
 signal pay_countered(data: Dictionary)
 signal pay_resolved(data: Dictionary)
+## A seller posted an offer (LLM-1499). The Pay box opens for one to the player.
+signal quote_posted(data: Dictionary)
 
 
 ## Resolve an actor id to its display name from the rendered roster
@@ -4423,6 +4425,11 @@ func apply_pay_countered(data: Dictionary) -> void:
     data["buyer_name"] = display_name_for(str(data.get("buyer_id", "")))
     data["seller_name"] = display_name_for(str(data.get("seller_id", "")))
     pay_countered.emit(data)
+
+
+func apply_quote_posted(data: Dictionary) -> void:
+    data["seller_name"] = display_name_for(str(data.get("seller_id", "")))
+    quote_posted.emit(data)
 
 
 func apply_pay_resolved(data: Dictionary) -> void:

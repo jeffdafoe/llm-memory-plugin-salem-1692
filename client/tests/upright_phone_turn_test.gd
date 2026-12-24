@@ -4,7 +4,8 @@ extends "res://tests/interior_panel_test.gd"
 ## window and talk panel, wired as main.gd wires them, with a room open and our
 ## keyboard up, turned sideways -> upright -> sideways through the root's own
 ## size_changed. Upright has no use for our keyboard, so it is down after. Again
-## with the room zoomed in.
+## with the room zoomed in. Upright, the Pay box takes the talk panel's place and
+## puts the phone's keyboard away (LLM-1499).
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/upright_phone_turn_test.gd
@@ -99,6 +100,7 @@ func _turn_there_and_back(what: String) -> void:
     if _panel.zoom_steps == 0:
         _check("%s, upright: the room's whole height shows" % what, _panel._view.y, float(_panel.room["size"].y))
     _check("%s, upright: no grip" % what, _talk.resize_grip.visible, false)
+    await _pay_box_upright(what, up_room)
 
     root.size = SIDEWAYS
     await _settle()
@@ -106,6 +108,43 @@ func _turn_there_and_back(what: String) -> void:
     _check("%s, back: so is the talk panel" % what, _near(_talk.talk_sheet.get_global_rect(), talk), true)
     _check("%s, back: the grip" % what, _talk.resize_grip.visible, true)
     _check("%s, back: the saved height" % what, _talk._persisted_panel_height, SAVED_HEIGHT)
+
+
+func _pay_box_upright(what: String, room: Rect2) -> void:
+    var talk: Rect2 = _talk.talk_sheet.get_global_rect()
+    var box: CanvasLayer = _talk.pay_panel
+    box.send_hook = func(_route, _body): pass
+    # A keyboard over two fifths of the screen while a field has the focus.
+    _talk.keyboard_share = func() -> float: return 0.4
+    _talk._start_typing()
+    await _settle()
+    box.open()
+    await _settle()
+    _check("%s, Pay box: the talk's keyboard is away" % what, _talk.typing, false)
+    _check("%s, Pay box: in the talk panel's place" % what, _near(box.sheet.get_global_rect(), talk), true)
+    _check("%s, Pay box: clear of the room" % what, box.sheet.get_global_rect().position.y >= room.end.y - 0.5, true)
+    _check("%s, Pay box: a count raises no keyboard" % what, box.amount_stepper["field"].focus_mode, Control.FOCUS_NONE)
+    # Held for real: a step after the wait, then one after another.
+    var steps := [0]
+    var held: Button = box._button("+", Callable())
+    box.offers_page.add_child(held)
+    box._hold_to_count(held, func(): steps[0] += 1)
+    held.button_down.emit()
+    await create_timer(box.HOLD_WAIT_S + 4.0 * box.HOLD_STEP_S).timeout
+    held.button_up.emit()
+    _check("%s, Pay box: a held button counts on" % what, steps[0] >= 2, true)
+    var counted: int = steps[0]
+    await create_timer(3.0 * box.HOLD_STEP_S).timeout
+    _check("%s, Pay box: and stops when let go" % what, steps[0], counted)
+    held.free()
+    box._show_page(box.Page.GIVE)
+    box.give_for_field.grab_focus()
+    await _settle()
+    var tall: float = root.get_visible_rect().size.y
+    _check("%s, Pay box: its own field stays over the keyboard" % what, absf(box.sheet.get_global_rect().end.y - tall * 0.6) < 2.0, true)
+    box.close()
+    await _settle()
+    _check("%s, Pay box shut: the talk panel as it was" % what, _near(_talk.talk_sheet.get_global_rect(), talk), true)
 
 
 func _near(a: Rect2, b: Rect2) -> bool:

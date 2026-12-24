@@ -3755,6 +3755,7 @@ func _chores(delta: float) -> void:
         _talk_hold[id] = float(_talk_hold[id]) - delta
         if float(_talk_hold[id]) <= 0.0:
             _talk_hold.erase(id)
+    var wiped := {}
     for entry in _hits:
         var holder: Node2D = entry["holder"]
         if not is_instance_valid(holder):
@@ -3770,14 +3771,16 @@ func _chores(delta: float) -> void:
         if holder.has_meta("chore_step") and (_talk_hold.has(id) or _speaking(holder)):
             _stop_chore_step(holder)
         # A walk, a sale, mending and a meal have motions of their own.
-        if holder.has_meta("walking") or holder.has_meta("entering") or holder.has_meta("leaving") \
-                or holder.has_meta("mend") or holder.has_meta("eating") or str(_handoff_now.get("keeper", "")) == id:
+        var busy: bool = holder.has_meta("entering") or holder.has_meta("leaving") \
+                or holder.has_meta("mend") or holder.has_meta("eating") or str(_handoff_now.get("keeper", "")) == id
+        # Side on, they reach over the table's end, a step along it included.
+        if not busy and str(spot["do"]) == "wipe" and str(spot["facing"]) != "south" \
+                and (not holder.has_meta("walking") or holder.has_meta("chore_step")):
+            wiped[str(spot["piece"])] = holder.position.y - 1.0
+        if busy or holder.has_meta("walking"):
             _chore_beat.erase(id)
             continue
         var anim := "%s_%s" % [spot["facing"], spot["do"]]
-        # Side on, they reach over the table's end (_eat puts everyone back).
-        if str(spot["do"]) == "wipe" and str(spot["facing"]) != "south":
-            holder.z_index = 1
         var pc := _holder(pc_actor_id) if pc_actor_id != "" else null
         var facing := str(spot["facing"])
         var toward_pc := str(world.facing_from_vec(pc.position - holder.position)) if pc != null else "south"
@@ -3809,6 +3812,23 @@ func _chores(delta: float) -> void:
                 anim = (toward_pc if bool(beat["glance"]) else facing) + "_idle"
         if spr.animation != anim and spr.sprite_frames.has_animation(anim):
             spr.play(anim)
+    _sort_wiped(wiped)
+
+
+## A table wiped from its end sorts just behind the wiper's feet (LLM-1517), so
+## the hand and cloth show over it while the chair and whoever is in front of
+## the wiper stay in front. `wiped` is piece id -> that line; every other piece
+## goes back to its own.
+func _sort_wiped(wiped: Dictionary) -> void:
+    for child in _people.get_children():
+        if not child.has_meta("of"):
+            continue
+        var own := float(child.get_meta("sort_y"))
+        var line := minf(own, float(wiped.get(child.get_meta("of"), own)))
+        if child.position.y != line:
+            # The picture stays where it is: the offset takes up the move.
+            child.offset.y += (child.position.y - line) * _density()
+            child.position.y = line
 
 
 ## A bout of work starting now for `holder`, the node they are drawn as, at
@@ -4826,6 +4846,9 @@ func _draw_anims() -> void:
             spr.region_rect = _sheet_rect(int(p.get("x", 0)), int(p.get("y", 0)), int(p.get("w", 0)), int(p.get("h", 0)))
             if p.has("when"):
                 spr.set_meta("when", p["when"])
+            if p.has("piece"):
+                spr.set_meta("of", str(p["piece"]))
+                spr.set_meta("sort_y", int(p.get("sort_y", 0)))
             _people.add_child(spr)
     _draw_flap()
     _draw_court_papers()
@@ -5068,9 +5091,13 @@ func _draw_goods() -> void:
 ## seated buyer, where it stays until they are done and the keeper clears it
 ## (LLM-758); anything else toward the buyer, standing, seated or the player's
 ## character at the door. A good the keeper buys lies on the bar until they
-## take it.
+## take it. A sale that names who gets it (consumer_ids: someone paid for
+## another, or for a few) goes to each of them, not to the one who paid
+## (LLM-1520). A good that is still to be made (still_to_come) is not drawn.
 func on_pay_resolved(data: Dictionary) -> void:
     if not visible or not (is_stall() or room.has("bar")) or str(data.get("terminal_state", "")) != "accepted":
+        return
+    if bool(data.get("still_to_come", false)):
         return
     var keeper := _tending()
     if keeper == null:
@@ -5096,10 +5123,16 @@ func on_pay_resolved(data: Dictionary) -> void:
         _request_wares(true)
     # With the goods sheet still downloading the sale waits in line; its
     # arrival starts it (_on_texture_arrived, LLM-772).
-    _handoffs.append({"item": str(lines[0]["item"]) if lines.size() == 1 else "", "qty": int(lines[0]["qty"]),
-        "lines": lines, "selling": selling,
-        "other": str(data.get("buyer_id", "")) if selling else str(data.get("seller_id", "")),
-        "eaten": bool(data.get("consume_now", false))})
+    var others: Array = [str(data.get("seller_id", ""))]
+    if selling:
+        others = [str(data.get("buyer_id", ""))]
+        var receivers = data.get("consumer_ids", null)
+        if receivers is Array and not receivers.is_empty():
+            others = receivers
+    for other in others:
+        _handoffs.append({"item": str(lines[0]["item"]) if lines.size() == 1 else "", "qty": int(lines[0]["qty"]),
+            "lines": lines, "selling": selling, "other": str(other),
+            "eaten": bool(data.get("consume_now", false))})
     if _handoff_now.is_empty():
         _next_handoff()
 

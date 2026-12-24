@@ -303,3 +303,38 @@ func TestBuildReturnerFoldPrompt_AttributesHeard(t *testing.T) {
 		}
 	}
 }
+
+// TestBuildReturnerFoldPrompt_SaysWhereAndToWhom — a returner overhears a player far
+// more than the player talks to him. The fold must show the place and the audience of
+// each line and forbid additions: without them a player who ordered stew from the
+// tavern keeper was remembered as a beggar at the traveler's own door.
+func TestBuildReturnerFoldPrompt_SaysWhereAndToWhom(t *testing.T) {
+	heard := func(text, place, audience string) sim.SalientFact {
+		f := sim.NewSalientFact(time.Now(), sim.InteractionHeard, text)
+		f.Place, f.Audience = place, audience
+		return f
+	}
+	prompt := buildReturnerFoldPrompt(sim.ConsolidationCandidate{
+		ActorName: "Master Whitcombe", PeerName: "Jeff",
+		Facts: []sim.SalientFact{
+			heard("john, I'd love some stew", "Inn", "with Hannah Boggs also there"),
+			// A name at the end resolves to nobody, so the record names the company only.
+			heard("I'm starving, John", "Tavern", "with John Ellis also there"),
+			heard("stew", "Tavern", "to John Ellis"),
+			heard("good day", "", "to me"),
+		},
+	})
+	for _, want := range []string{
+		`- Jeff said at the Inn with Hannah Boggs also there: "john, I'd love some stew"`,
+		`- Jeff said at the Tavern to John Ellis: "stew"`,
+		`- Jeff said at the Tavern with John Ellis also there: "I'm starving, John"`,
+		`- Jeff said to me: "good day"`,
+		`A line was said to you only where it says "to me"; where it names nobody, you only overheard it`,
+		"You met Jeff in Salem, not at your own home",
+		"add no place, look, mood or deed that is not there",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("prompt lacks %q:\n%s", want, prompt)
+		}
+	}
+}

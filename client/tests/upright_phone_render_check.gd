@@ -1,7 +1,9 @@
 extends "res://tests/rooms_render_check.gd"
 
-## Rendered check of the Tavern on a phone after a bit of talk, sideways and
-## upright (LLM-1410). Not a CI suite: the headless renderer draws nothing.
+## THE tool for seeing any play screen or popup on a phone (LLM-1410, LLM-1499):
+## the real top bar, room window and talk panel, with the phone's keyboard, and a
+## popup over them. Look at a phone layout here, never at a popup alone on a plain
+## field. A new popup gets a line in POPUPS and its steps below. Not a CI suite: the headless renderer draws nothing.
 ## Runs windowed, by hand, once per picture:
 ##   godot_console --path client --resolution 640x360 --script res://tests/upright_phone_render_check.gd -- upright
 ##   godot_console --path client --resolution 460x990 --script res://tests/upright_phone_render_check.gd -- upright window
@@ -15,7 +17,10 @@ extends "res://tests/rooms_render_check.gd"
 ## upright one is taller than a monitor. Its 2D override stands in for the
 ## project's stretch. Clothes come out in the wrong colours there when the room
 ## is cut; in a window, as in the game, they do not.
-## Saves OUT_DIR/tavern-<words>.png.
+## A name from POPUPS plays that popup's steps, one picture each, joined left to
+## right. Works with "upright", "outside" and "inn" too:
+##   godot_console --path client --resolution 640x360 --script res://tests/upright_phone_render_check.gd -- upright pay
+## Saves PHONE_OUT_DIR/tavern-<words>.png.
 
 const PHONE_OUT_DIR := "C:/tmp/llm/upright/"
 const PHONE_KEYS := 0.39     # the share of the screen, from a screenshot of an Android phone
@@ -29,6 +34,17 @@ const TALK := [
     ["You", "Is he any good?"],
     ["Lewis Walker", "Good enough that nobody's thrown a cup at me yet."],
 ]
+
+## Popup -> its steps, methods here, in the order a player meets them.
+const POPUPS := {
+    "pay": ["_step_typing", "_step_pay_opens", "_step_pay_deal", "_step_pay_give_note"],
+}
+const STEP_FRAMES := 30
+const STEP_GAP := 24
+
+var _steps: Array = []
+var _shots: Array = []
+var _keys: CanvasLayer = null
 
 var _vp: Viewport = null
 var _words: PackedStringArray = []
@@ -86,6 +102,10 @@ func _run_once() -> void:
         # The player's character is the first guest.
         _panel.pc_actor_id = "p0"
         _open(SCENES[2] if _words.has("inn") else SCENES[0])
+    for word in _words:
+        _steps.append_array(POPUPS.get(word, []))
+    if not _steps.is_empty():
+        call(_steps[0])
     process_frame.connect(_tick)
 
 
@@ -131,6 +151,60 @@ func _build_phone_keys() -> void:
     keys.anchor_bottom = 1.0
     layer.add_child(keys)
     _vp.add_child(layer)
+    _keys = layer
+
+
+## The keyboard is drawn while some field has the phone's focus, as on a phone.
+func _follow_keys() -> void:
+    if _steps.is_empty():
+        return
+    var field: Control = _vp.gui_get_focus_owner()
+    var up := field is LineEdit or field is TextEdit
+    if up and _keys == null:
+        _build_phone_keys()
+    if _keys != null:
+        _keys.visible = up
+
+
+# --- the Pay box (LLM-1499) ---
+
+func _step_typing() -> void:
+    _talk.keyboard_share = func() -> float: return PHONE_KEYS if _keys != null and _keys.visible else 0.0
+    _talk.speech_input.text = ""
+    if _words.has("upright"):
+        _talk._start_typing()
+
+
+func _step_pay_opens() -> void:
+    var box = _talk.pay_panel
+    box.send_hook = func(_route, _body): pass
+    box.set_catalog([
+        {"name": "stew", "display_label": "Stew", "disposition": "eat_here", "one": "bowl of stew", "many": "bowls of stew"},
+        {"name": "ale", "display_label": "Ale", "disposition": "choice", "one": "mug of ale", "many": "mugs of ale"},
+        {"name": "bread", "display_label": "Bread", "disposition": "choice", "one": "loaf of bread", "many": "loaves of bread"},
+        {"name": "flour", "display_label": "Flour", "disposition": "take_home", "one": "bag of flour", "many": "bags of flour"}])
+    _talk.character_name = "Jefferey"
+    _talk.pc_coins = 14
+    _talk.pc_inventory = [{"item_kind": "flour", "quantity": 2, "tradeable": 2, "actions": []}]
+    _talk.vendor_mentions = {"John Ellis": ["ale", "bread"]}
+    _talk.vendor_mention_prices = {"John Ellis": {"ale": 2, "bread": 2}}
+    _talk.vendor_last_lines = {"John Ellis": "There is, and it's hot. Three coins the bowl, with bread."}
+    box.quotes = [{"quote_id": 1, "seller": "John Ellis", "item": "stew", "qty": 1, "amount": 3,
+        "consume_now": true, "targeted": true, "lines": []}]
+    box._open_by_itself("John Ellis")
+
+
+func _step_pay_deal() -> void:
+    var box = _talk.pay_panel
+    box.start_deal("John Ellis", "ale")
+    box._on_qty(2)
+    box._on_add_good("flour")
+    box._on_amount(1)
+
+
+func _step_pay_give_note() -> void:
+    _talk.pay_panel.start_give("John Ellis")
+    _talk.pay_panel.give_for_field.grab_focus()
 
 
 func _build_top_bar() -> void:
@@ -153,7 +227,18 @@ func _build_top_bar() -> void:
 
 func _tick() -> void:
     _frames += 1
-    if _frames < 30:
+    _follow_keys()
+    if _frames < STEP_FRAMES:
+        return
+    if not _steps.is_empty():
+        _shots.append(_vp.get_texture().get_image())
+        _steps.pop_front()
+        _frames = 0
+        if not _steps.is_empty():
+            call(_steps[0])
+            return
+        _save_steps()
+        quit(0)
         return
     DirAccess.make_dir_recursive_absolute(PHONE_OUT_DIR)
     var path := "%stavern-%s.png" % [PHONE_OUT_DIR, "-".join(_words)]
@@ -161,3 +246,16 @@ func _tick() -> void:
     print("saved ", path, " visible ", _vp.get_visible_rect().size, " stretch ", _panel._stretch,
         " room k ", _panel.k, " talk ", _panel.talk_height(), " stage ", _panel.stage.custom_minimum_size)
     quit(0)
+
+
+func _save_steps() -> void:
+    var one: Vector2i = _shots[0].get_size()
+    var strip := Image.create(one.x * _shots.size() + STEP_GAP * (_shots.size() - 1), one.y, false, Image.FORMAT_RGBA8)
+    strip.fill(Color.WHITE)
+    for i in _shots.size():
+        _shots[i].convert(Image.FORMAT_RGBA8)
+        strip.blit_rect(_shots[i], Rect2i(Vector2i.ZERO, one), Vector2i(i * (one.x + STEP_GAP), 0))
+    DirAccess.make_dir_recursive_absolute(PHONE_OUT_DIR)
+    var path := "%stavern-%s.png" % [PHONE_OUT_DIR, "-".join(_words)]
+    strip.save_png(path)
+    print("saved ", path, " steps ", _shots.size())

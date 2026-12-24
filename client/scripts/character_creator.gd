@@ -24,6 +24,8 @@ extends Control
 
 signal saved(character_name: String)
 signal closed
+## The player answered a seller's counter here, so the Pay box drops it.
+signal counter_answered(ledger_id: int)
 
 const COLOR_BG = Color(0.05, 0.03, 0.02, 0.7)
 const COLOR_PANEL_BG = Color(0.12, 0.09, 0.07, 0.98)
@@ -510,7 +512,10 @@ func _store_line(good: String) -> Control:
     line.add_child(text)
     match str(_buys.get(good, {}).get("state", "")):
         "countered":
-            line.add_child(_line_button("Accept", _on_accept_counter.bind(good)))
+            # A counter that asks for goods is answered in the Pay box, which
+            # opens on it when this window closes (LLM-1499).
+            if not _buys[good].get("asks_goods", false):
+                line.add_child(_line_button("Accept", _on_accept_counter.bind(good)))
             line.add_child(_line_button("No", _on_refuse_counter.bind(good), false))
         "sending", "waiting", "bought":
             pass
@@ -531,7 +536,9 @@ func _store_text(good: String) -> String:
         "waiting":
             return "%s: waiting for %s…" % [label, seller]
         "countered":
-            var asks := "%s: %s asks %d coins." % [label, seller, int(buy.get("amount", 0))]
+            var asks := "%s: %s asks %s." % [label, seller, str(buy.get("payment", "%d coins" % int(buy.get("amount", 0))))]
+            if buy.get("asks_goods", false):
+                asks += " Close this window to answer in the Pay box."
             var note := str(buy.get("message", ""))
             return asks + (" \"%s\"" % note if note != "" else "")
         "declined":
@@ -705,6 +712,8 @@ func _on_buy_sent(result: int, code: int, _headers: PackedStringArray, body: Pac
         # The engine's refusal names the cause (too few coins, the seller left).
         _buy_failed(good, str(data.get("error", "")) if data is Dictionary else "")
         return
+    if terms.has("in_response_to"):
+        counter_answered.emit(int(terms["in_response_to"]))
     var seller := str(terms.get("seller", ""))
     var amount := int(terms.get("amount", 0))
     var early: Dictionary = _early_frames.get(int(data.get("ledger_id", 0)), {})
@@ -723,7 +732,7 @@ func _on_buy_sent(result: int, code: int, _headers: PackedStringArray, body: Pac
 
 func _on_accept_counter(good: String) -> void:
     var buy: Dictionary = _buys.get(good, {})
-    if str(buy.get("state", "")) != "countered":
+    if str(buy.get("state", "")) != "countered" or buy.get("asks_goods", false):
         return
     var terms := {"seller": str(buy.get("seller", "")), "item": good, "qty": 1,
         "amount": int(buy.get("amount", 0)), "consume_now": false,
@@ -735,6 +744,7 @@ func _on_accept_counter(good: String) -> void:
 
 ## The countered offer is already closed; saying no needs no request.
 func _on_refuse_counter(good: String) -> void:
+    counter_answered.emit(int(_buys.get(good, {}).get("ledger_id", 0)))
     _buys.erase(good)
     _rebuild_rows()
 
@@ -775,6 +785,9 @@ func _on_pay_countered(data: Dictionary) -> void:
     _buys[good] = {"state": "countered", "seller": str(_buys[good].get("seller", "")),
         "ledger_id": int(data.get("ledger_id", 0)), "amount": int(data.get("counter_amount", 0)),
         "message": str(data.get("message", ""))}
+    if not data.get("counter_pay_items", []).is_empty():
+        _buys[good]["asks_goods"] = true
+        _buys[good]["payment"] = str(data.get("counter_payment", "some goods"))
     if visible:
         _rebuild_rows()
 

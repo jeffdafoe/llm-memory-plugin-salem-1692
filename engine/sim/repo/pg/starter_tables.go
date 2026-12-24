@@ -48,7 +48,7 @@ var starterTables = []starterTable{
 	},
 	{
 		name:  "attribute_definition",
-		copy:  "slug display_name description scope tools instructions behaviors",
+		copy:  "slug display_name description scope",
 		leave: "created_at updated_at",
 		order: "t.slug",
 	},
@@ -128,8 +128,11 @@ var starterTables = []starterTable{
 	{
 		name: "world_state",
 		copy: "id town_chest_coins",
-		set:  map[string]string{"phase": "'day'"},
-		leave: "last_transition_at last_rotation_at weather atmosphere last_needs_tick_at input_shortages " +
+		// The engine compares last_transition_at with the last dawn or dusk. The old
+		// date makes it set the phase, the lamps and the lit windows at its first
+		// start. With the column's default, now(), it would wait for the next one.
+		set: map[string]string{"phase": "'day'", "last_transition_at": "'1970-01-01 00:00:00+00'"},
+		leave: "last_rotation_at weather atmosphere last_needs_tick_at input_shortages " +
 			"last_carter_at omens snow_cover_x100 sightings_since durable_log_seq market_prices",
 		order: "t.id",
 	},
@@ -231,7 +234,9 @@ var starterTables = []starterTable{
 }
 
 // starterLeftOut are the tables with nothing for a starter village: players and
-// logins, what villagers remember of each other, and what has happened.
+// logins, what villagers remember of each other, and what has happened. The
+// dropped_asset tables are in our village and not in schema.sql: a migration made each
+// one to keep what it dropped, and its down does nothing without it.
 const starterLeftOut = `
 	user user_profile pc_story_mission client_event
 	visitor recurring_visitor recurring_visitor_acquaintance
@@ -240,6 +245,7 @@ const starterLeftOut = `
 	agent_action_log pay_ledger labor_contract court_case court_visibility_request
 	scene scenes scene_huddle scene_huddle_ref scene_quote huddle_member
 	narration_pool_expansion messenger_messages migrations_applied
+	llm1295_dropped_asset llm1299_dropped_asset llm1309_dropped_asset
 	zchat_action zchat_invite zchat_message zchat_presence zchat_private_message zchat_room zchat_squelch
 	zchat_trivia_game zchat_trivia_player zchat_trivia_question zchat_trivia_team`
 

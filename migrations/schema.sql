@@ -569,9 +569,6 @@ CREATE TABLE public.attribute_definition (
     display_name character varying(100) NOT NULL,
     description text DEFAULT ''::text NOT NULL,
     scope character varying(16) DEFAULT 'actor'::character varying NOT NULL,
-    tools jsonb DEFAULT '[]'::jsonb NOT NULL,
-    instructions text DEFAULT ''::text NOT NULL,
-    behaviors jsonb DEFAULT '[]'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT attribute_definition_scope_check CHECK (((scope)::text = ANY ((ARRAY['actor'::character varying, 'object'::character varying, 'both'::character varying])::text[])))

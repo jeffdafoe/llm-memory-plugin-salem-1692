@@ -1192,21 +1192,28 @@ func TestTranslateEvent_UnmappedDropped(t *testing.T) {
 	}
 }
 
-// TestTranslateEvent_SceneQuoteCreated_NoFrame: a posted quote produces NO
-// client wire frame (ZBBS-HOME-470). A PC learns the offer from the seller's
-// own spoken price and the Pay modal's /pc/quotes read; the old buyer-facing
-// npc_spoke (ZBBS-HOME-408) duplicated the seller's speech and was removed.
-func TestTranslateEvent_SceneQuoteCreated_NoFrame(t *testing.T) {
-	if _, ok := TranslateEvent(&sim.SceneQuoteCreated{
-		QuoteID:  7,
-		SceneID:  "sc1",
-		SellerID: "josiah",
-		HuddleID: "h1",
-		Lines:    []sim.QuoteLine{{ItemKind: "Bread", Qty: 1}},
-		Amount:   1,
-		At:       time.Now().UTC(),
-	}); ok {
-		t.Error("SceneQuoteCreated should produce no wire frame (ZBBS-HOME-470)")
+// TestTranslateEvent_SceneQuoteCreated: a posted quote tells the client whom it is
+// for and nothing of its terms; the Pay box reads those from /pc/quotes (LLM-1499).
+func TestTranslateEvent_SceneQuoteCreated(t *testing.T) {
+	at := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	for _, target := range []sim.ActorID{"jefferey", ""} {
+		frame, ok := TranslateEvent(&sim.SceneQuoteCreated{
+			QuoteID:     7,
+			SceneID:     "sc1",
+			SellerID:    "josiah",
+			TargetBuyer: target,
+			HuddleID:    "h1",
+			Lines:       []sim.QuoteLine{{ItemKind: "Bread", Qty: 1}},
+			Amount:      1,
+			At:          at,
+		})
+		if !ok || frame.Type != "quote_posted" {
+			t.Fatalf("target %q: frame = %+v, ok = %v, want a quote_posted frame", target, frame, ok)
+		}
+		want := quotePostedWireDTO{QuoteID: 7, SellerID: "josiah", TargetBuyerID: string(target), HuddleID: "h1", At: "2026-12-23T12:00:00Z"}
+		if frame.Data != want {
+			t.Errorf("target %q: data = %+v, want %+v", target, frame.Data, want)
+		}
 	}
 }
 
@@ -1439,5 +1446,33 @@ func TestTranslateEvent_PCOmenNarrated(t *testing.T) {
 	}
 	if _, ok := TranslateEvent(&sim.PCOmenNarrated{ActorID: "pc"}); ok {
 		t.Error("an empty line was sent")
+	}
+}
+
+// LLM-1520: the frame names who gets the goods when that is not the buyer alone, so
+// that the room window serves them and not the one who paid.
+func TestTranslateEvent_PayResolved_Receivers(t *testing.T) {
+	for name, tc := range map[string]struct {
+		consumers []sim.ActorID
+		want      string
+	}{
+		"nobody named":         {nil, ""},
+		"the buyer by name":    {[]sim.ActorID{"whitcombe"}, ""},
+		"someone else":         {[]sim.ActorID{"jefferey"}, "jefferey"},
+		"the buyer and others": {[]sim.ActorID{"whitcombe", "jefferey"}, "whitcombe jefferey"},
+	} {
+		frame, ok := TranslateEvent(&sim.PayWithItemResolved{
+			BuyerID: "whitcombe", SellerID: "john", ItemKind: "water", QtyPerConsumer: 1,
+			ConsumerIDs: tc.consumers, TerminalState: sim.PayTerminalStateAccepted, StillToCome: tc.want != "",
+		})
+		if !ok {
+			t.Fatalf("%s: not translated", name)
+		}
+		if got := strings.Join(frame.Data.(payResolvedWireDTO).ConsumerIDs, " "); got != tc.want {
+			t.Errorf("%s: consumer_ids = %q, want %q", name, got, tc.want)
+		}
+		if got := frame.Data.(payResolvedWireDTO).StillToCome; got != (tc.want != "") {
+			t.Errorf("%s: still_to_come = %v, not the event's", name, got)
+		}
 	}
 }
