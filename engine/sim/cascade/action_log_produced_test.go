@@ -186,3 +186,30 @@ func TestProducedRecord(t *testing.T) {
 		})
 	}
 }
+
+// A household's own bread is a batch too: made, and flour gone for it (LLM-1538). Nothing
+// is recorded when no bread came of it for this person.
+func TestProducedRecord_HomeBake(t *testing.T) {
+	w, stop := buildActionLogCascadeWorld(t)
+	defer stop()
+	sink := &recordingActionLogSink{}
+	at := time.Now().UTC()
+	invokeOnWorld(t, w, func(world *sim.World) {
+		world.SetActionLogSink(sink)
+		for _, e := range []sim.SourceActivityCompleted{
+			{ActorID: "hannah", Kind: sim.SourceActivityBake, Item: "bread", Qty: 3, Flour: 2, At: at},
+			{ActorID: "bob", Kind: sim.SourceActivityBake, Item: "bread", At: at},                                    // helped her
+			{ActorID: "bob", Kind: sim.SourceActivityBake, Item: "bread", Flour: 2, Omen: sim.OmenFlatBread, At: at}, // spoiled
+			{ActorID: "bob", ObjectID: "well", Kind: sim.SourceActivityHarvest, Item: "water", Qty: 5, At: at},       // `gathered` has it
+		} {
+			handleProducedActionLog(world, &e)
+		}
+	})
+	rows := sink.snapshot()
+	if len(rows) != 1 || rows[0].ActorID != "hannah" || rows[0].ActionType != sim.ActionTypeProduced {
+		t.Fatalf("rows = %+v, want Hannah's bread alone", rows)
+	}
+	if got, _ := json.Marshal(rows[0].Payload); string(got) != `{"inputs":[{"item":"flour","qty":2}],"item":"bread","qty":3}` {
+		t.Errorf("payload = %s", got)
+	}
+}

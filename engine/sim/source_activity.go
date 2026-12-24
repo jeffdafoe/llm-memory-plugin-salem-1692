@@ -231,6 +231,7 @@ type SourceActivityCompleted struct {
 	Kind           SourceActivityKind
 	Item           ItemKind // harvest only: the kind credited
 	Qty            int      // harvest only: units actually gathered
+	Flour          int      // bake only: the flour used up, by the one who began the batch (LLM-1538)
 	SourceDepleted bool     // harvest only: the finite source was emptied (bush picked clean) — drives the "it's bare now" beat (LLM-175)
 	Attribute      NeedKey  // refresh only: the primary need eased
 	SourceName     string   // resolved object display name (both kinds)
@@ -901,7 +902,7 @@ func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *
 		// mid-bake forfeits nothing; a joiner just finishes the evening's work with
 		// no batch of its own (minted == 0). Bound to the home the window began at
 		// (act.ObjectID == the home structure id, shared under the WORK-342 id bridge).
-		minted := completeHomeBake(w, actorID, actor, StructureID(act.ObjectID))
+		minted, flour := completeHomeBake(w, actorID, actor, StructureID(act.ObjectID))
 		// LLM-843: the flat-bread omen takes a batch that landed — the flour is
 		// spent and the loaves that just minted are not fit to eat.
 		var omen OmenKind
@@ -919,6 +920,7 @@ func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *
 			Kind:       act.Kind,
 			Item:       BakeBreadItem,
 			Qty:        minted,
+			Flour:      flour,
 			SourceName: sourceActivityObjectName(w, w.VillageObjects[act.ObjectID]),
 			Continues:  false,
 			Omen:       omen,

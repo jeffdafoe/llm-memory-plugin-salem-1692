@@ -171,8 +171,8 @@ const (
 	ActionTypeGathered ActionType = "gathered"
 
 	// ActionTypeProduced — a keeper's batch was finished (LLM-1538, event-sourced off
-	// ProductionCycleCompleted). ActorID is the maker; Text and Goods are what was made,
-	// the bonus in the number. No HuddleID: the produce tick writes it, and it says
+	// ProductionCycleCompleted), or a household's own bread was baked. ActorID is the maker; Text and Goods are what was made,
+	// the bonus in the number. No HuddleID: a sweep of the engine writes it, and it says
 	// nothing about a conversation. Durable {item, qty, inputs, boosters, bonus}:
 	// inputs = what the start took, the speed boosters too; no `inputs` key = not known
 	// (a batch begun before LLM-1538), an empty list = none needed. boosters = what the

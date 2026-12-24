@@ -810,16 +810,33 @@ func handleGatheredActionLog(w *sim.World, evt sim.Event) {
 }
 
 // handleProducedActionLog records a finished batch and what went into it (LLM-1538), in
-// the shape of handleGatheredActionLog. See sim.ActionTypeProduced for the payload.
+// the shape of handleGatheredActionLog. See sim.ActionTypeProduced for the payload. The
+// bread that a household bakes for itself (LLM-454) is such a batch too, though it comes
+// from another event: goods made, and flour gone for them.
 //
-// The durable row has no huddle and the source "engine", because the produce tick writes
-// it, not the keeper's turn. saysWhereSQL (repo/pg/action_log.go) has the type in its
-// list, so the row does not change which speech counts as overheard in her day note.
+// The durable row has no huddle and the source "engine", because a sweep of the
+// engine writes it, not the maker's turn. saysWhereSQL (repo/pg/action_log.go) has the type in its
+// list, so the row does not change which speech counts as overheard in the maker's day note.
 func handleProducedActionLog(w *sim.World, evt sim.Event) {
-	done, ok := evt.(*sim.ProductionCycleCompleted)
-	if !ok {
-		return
+	// A type switch: `e` has the type of the case that matched.
+	switch e := evt.(type) {
+	case *sim.ProductionCycleCompleted:
+		recordProduced(w, *e)
+	case *sim.SourceActivityCompleted:
+		// No loaves: a hand lent to somebody else's batch, or bread that an omen spoiled.
+		if e.Kind == sim.SourceActivityBake && e.Qty > 0 {
+			recordProduced(w, sim.ProductionCycleCompleted{
+				ActorID: e.ActorID,
+				Item:    e.Item,
+				Qty:     e.Qty,
+				Inputs:  []sim.ItemKindQty{{Kind: sim.BakeFlourItem, Qty: e.Flour}},
+				At:      e.At,
+			})
+		}
 	}
+}
+
+func recordProduced(w *sim.World, done sim.ProductionCycleCompleted) {
 	entry := sim.ActionLogEntry{
 		ActorID:    done.ActorID,
 		OccurredAt: done.At,
@@ -828,8 +845,7 @@ func handleProducedActionLog(w *sim.World, evt sim.Event) {
 		Goods:      []sim.ItemKindQty{{Kind: done.Item, Qty: done.Qty}},
 	}
 	if _, err := sim.AppendActionLogEntry(entry).Fn(w); err != nil {
-		log.Printf("cascade/action_log: append produced (actor %q event %d): %v",
-			done.ActorID, done.EventID(), err)
+		log.Printf("cascade/action_log: append produced (actor %q, %s): %v", done.ActorID, done.Item, err)
 		return
 	}
 	payload := map[string]any{"item": string(done.Item), "qty": done.Qty}
