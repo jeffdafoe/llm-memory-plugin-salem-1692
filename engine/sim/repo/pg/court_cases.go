@@ -26,15 +26,15 @@ func NewCourtCasesRepo(pool Pool) *CourtCasesRepo {
 const loadCourtCasesSQL = `
 SELECT id, filed_at, filed_by_actor_id, filed_by_name, parties, complaint, status, seeded,
        ruled_at, result, found_for_actor_id, payer_actor_id, payee_actor_id,
-       amount_ordered, amount_paid, words, ended_orders, in_person, from_floor
+       amount_ordered, amount_paid, words, ended_orders, in_person, from_floor, settled_wages
   FROM court_case`
 
 const upsertCourtCaseSQL = `
 INSERT INTO court_case (
     id, filed_at, filed_by_actor_id, filed_by_name, parties, complaint, status, seeded,
     ruled_at, result, found_for_actor_id, payer_actor_id, payee_actor_id,
-    amount_ordered, amount_paid, words, ended_orders, in_person, from_floor
-) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $16, $8, $9, $10, $11, $12, $13, $14, $15, $17::jsonb, $18, $19)
+    amount_ordered, amount_paid, words, ended_orders, in_person, from_floor, settled_wages
+) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $16, $8, $9, $10, $11, $12, $13, $14, $15, $17::jsonb, $18, $19, $20::jsonb)
 ON CONFLICT (id) DO UPDATE SET
     filed_by_name      = EXCLUDED.filed_by_name,
     parties            = EXCLUDED.parties,
@@ -51,7 +51,8 @@ ON CONFLICT (id) DO UPDATE SET
     words              = EXCLUDED.words,
     ended_orders       = EXCLUDED.ended_orders,
     in_person          = EXCLUDED.in_person,
-    from_floor         = EXCLUDED.from_floor`
+    from_floor         = EXCLUDED.from_floor,
+    settled_wages      = EXCLUDED.settled_wages`
 
 // saveOpenedCourtCaseSQL writes a new case and never changes one that is there: the
 // checkpoint may have written it already, with its ruling.
@@ -75,6 +76,12 @@ type courtEndedOrderWire struct {
 	Paid    int    `json:"paid"`
 }
 
+// courtSettledWageWire is one element of court_case.settled_wages (LLM-1536).
+type courtSettledWageWire struct {
+	LaborID uint64 `json:"labor_id"`
+	Owed    string `json:"owed"`
+}
+
 // LoadAll loads every case. A malformed parties array fails the boot rather than
 // dropping a case: a lost pending case is a matter never heard.
 func (r *CourtCasesRepo) LoadAll(ctx context.Context) (map[sim.CourtCaseID]*sim.CourtCase, error) {
@@ -90,13 +97,13 @@ func (r *CourtCasesRepo) LoadAll(ctx context.Context) (map[sim.CourtCaseID]*sim.
 			filedAt                            time.Time
 			filedBy, result, foundFor          *string
 			payer, payee, words                *string
-			partiesJSON, endedJSON             []byte
+			partiesJSON, endedJSON, wagesJSON  []byte
 			ruledAt                            *time.Time
 			amountOrdered, amountPaid          *int
 			seeded, inPerson, fromFloor        bool
 		)
 		if err := rows.Scan(&id, &filedAt, &filedBy, &filedByName, &partiesJSON, &complaint, &status, &seeded,
-			&ruledAt, &result, &foundFor, &payer, &payee, &amountOrdered, &amountPaid, &words, &endedJSON, &inPerson, &fromFloor); err != nil {
+			&ruledAt, &result, &foundFor, &payer, &payee, &amountOrdered, &amountPaid, &words, &endedJSON, &inPerson, &fromFloor, &wagesJSON); err != nil {
 			return nil, fmt.Errorf("pg court_cases LoadAll scan: %w", err)
 		}
 		var wire []courtPartyWire
@@ -128,6 +135,13 @@ func (r *CourtCasesRepo) LoadAll(ctx context.Context) (map[sim.CourtCaseID]*sim.
 		}
 		for _, e := range ended {
 			c.EndedOrders = append(c.EndedOrders, sim.CourtEndedOrder{OrderID: sim.OrderID(e.OrderID), Goods: e.Goods, Paid: e.Paid})
+		}
+		var wages []courtSettledWageWire
+		if err := json.Unmarshal(wagesJSON, &wages); err != nil {
+			return nil, fmt.Errorf("pg court_cases LoadAll id=%s settled_wages: %w", id, err)
+		}
+		for _, s := range wages {
+			c.SettledWages = append(c.SettledWages, sim.CourtSettledWage{LaborID: sim.LaborID(s.LaborID), Owed: s.Owed})
 		}
 		if ruledAt != nil {
 			c.RuledAt = *ruledAt
@@ -212,6 +226,14 @@ func (r *CourtCasesRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, cases map[
 		if err != nil {
 			return fmt.Errorf("pg court_cases SaveSnapshot: marshal ended_orders id=%s: %w", c.ID, err)
 		}
+		wagesWire := make([]courtSettledWageWire, 0, len(c.SettledWages))
+		for _, s := range c.SettledWages {
+			wagesWire = append(wagesWire, courtSettledWageWire{LaborID: uint64(s.LaborID), Owed: s.Owed})
+		}
+		wagesJSON, err := json.Marshal(wagesWire)
+		if err != nil {
+			return fmt.Errorf("pg court_cases SaveSnapshot: marshal settled_wages id=%s: %w", c.ID, err)
+		}
 		var ruledAt, amountOrdered, amountPaid any
 		if c.Status == sim.CourtCaseStatusRuled {
 			ruledAt = c.RuledAt
@@ -240,6 +262,7 @@ func (r *CourtCasesRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, cases map[
 			string(endedJSON),              // $17 ended_orders (::jsonb)
 			c.InPerson,                     // $18 in_person
 			c.FromFloor,                    // $19 from_floor
+			string(wagesJSON),              // $20 settled_wages (::jsonb)
 		); err != nil {
 			return fmt.Errorf("pg court_cases SaveSnapshot: upsert id=%s: %w", c.ID, err)
 		}

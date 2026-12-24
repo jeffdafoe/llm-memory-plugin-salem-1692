@@ -129,9 +129,9 @@ type CourtCase struct {
 	// payer still owed the payee, each named by the magistrate. Persisted with
 	// the case so the parties' standing line can name them after a restart.
 	EndedOrders []CourtEndedOrder
-	// SettledWages are the unpaid wages, by job, that a pay ruling settled (LLM-1536). For
-	// the rows of the ruling, written in the same step; not saved with the case.
-	SettledWages []LaborID
+	// SettledWages are the unpaid wages that a pay ruling settled (LLM-1536). Persisted with
+	// the case: they decide what its texts say of a sum that the payer could not cover.
+	SettledWages []CourtSettledWage
 	// InPerson: the Magistrate gave the ruling in the Meeting House (LLM-1321). The
 	// texts about it then say so even with the live court switched off, as after an
 	// operator's test.
@@ -153,7 +153,7 @@ func (c *CourtCase) Clone() *CourtCase {
 	cp := *c
 	cp.Parties = append([]CourtParty(nil), c.Parties...)
 	cp.EndedOrders = append([]CourtEndedOrder(nil), c.EndedOrders...)
-	cp.SettledWages = append([]LaborID(nil), c.SettledWages...)
+	cp.SettledWages = append([]CourtSettledWage(nil), c.SettledWages...)
 	return &cp
 }
 
@@ -576,7 +576,7 @@ type CourtRuling struct {
 	// none: recovery replays what the ruling decided, never a fresh scan.
 	RecoveredEndedOrders []CourtEndedOrder
 	// RecoveredSettledWages are the unpaid wages the recorded ruling settled (LLM-1536).
-	RecoveredSettledWages []LaborID
+	RecoveredSettledWages []CourtSettledWage
 }
 
 // CourtRecord is what the durable record holds for one case: every `ruled`
@@ -807,7 +807,7 @@ func casePartyByName(c *CourtCase, name string) (CourtParty, error) {
 }
 
 // ApplyCourtRuling records the ruling and carries it out: a pay order moves
-// min(ordered, payer's coins) and no debt is carried; each party and the filer
+// min(ordered, payer's coins) and no debt is carried, except on an unpaid wage (court_wages.go); each party and the filer
 // get the ruling as a beat (their next prompt), a ring entry (the talk panel and
 // a shared NPC's consolidation) and a durable `ruled` row (the night's dream).
 // A ruling the engine cannot apply comes back as a ModelFacingError so the
@@ -889,7 +889,7 @@ func ApplyCourtRuling(caseID CourtCaseID, r CourtRuling, now time.Time) Command 
 			}
 		}
 
-		var wages []LaborID
+		var wages []CourtSettledWage
 		if r.Result == CourtResultPay {
 			var err error
 			if wages, err = courtWagesToSettle(w, r, payer, payee); err != nil {
@@ -1188,7 +1188,7 @@ func courtDeliverRuling(w *World, c *CourtCase, id ActorID, now time.Time, durab
 			payload["ended_orders"] = courtEndedOrdersPayload(c.EndedOrders)
 		}
 		if len(c.SettledWages) > 0 {
-			payload["settled_wages"] = c.SettledWages // LLM-1536
+			payload["settled_wages"] = courtSettledWagesPayload(c.SettledWages) // LLM-1536
 		}
 	}
 	if c.Result == CourtResultFoundFor {
@@ -1331,15 +1331,15 @@ func courtPayClause(c *CourtCase, recipient ActorID, order string) string {
 		if recipient == c.PayerID {
 			have = "you had"
 		}
-		return fmt.Sprintf("%s %s %s to hand %s %s, but %s no coin to hand over, and the court asks no more.",
-			order, payerSubj, was, payeeObj, ordered, have)
+		return fmt.Sprintf("%s %s %s to hand %s %s, but %s no coin to hand over, and %s.",
+			order, payerSubj, was, payeeObj, ordered, have, courtAsksNoMore(c))
 	default:
 		have := payer + " had"
 		if recipient == c.PayerID {
 			have = "you had"
 		}
-		return fmt.Sprintf("%s %s %s to hand %s %s; %s only %s, and those were handed over. The court asks no more.",
-			order, payerSubj, was, payeeObj, ordered, have, coinCount(c.AmountPaid))
+		return fmt.Sprintf("%s %s %s to hand %s %s; %s only %s, and those were handed over. %s.",
+			order, payerSubj, was, payeeObj, ordered, have, coinCount(c.AmountPaid), upperFirst(courtAsksNoMore(c)))
 	}
 }
 

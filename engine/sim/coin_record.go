@@ -162,7 +162,7 @@ const (
 	// The retroactive read is only sound if a goods marker's presence on a `paid`
 	// row means goods-for-coin and nothing else, so the writers were audited
 	// (code_review). Three write ActionTypePaid: handlePaidActionLog (bare coin, no
-	// goods marker), handlePayResolvedActionLog (stamps ledger_id) and
+	// goods marker; a payment on an unpaid wage has wage_labor_id, LLM-1536), handlePayResolvedActionLog (stamps ledger_id) and
 	// lodger_rebook (stamps lodging_grant). All three now call RecordCoinPaid on
 	// the same path that writes the row, so the audit covers both halves — which
 	// writers stamp what, AND that no writer credits one reader without the other.

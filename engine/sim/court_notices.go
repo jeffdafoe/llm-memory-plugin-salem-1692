@@ -104,9 +104,9 @@ func courtRulingOutcome(c *CourtCase, they string) string {
 		line := they + " ordered " + c.PartyName(c.PayerID) + " to hand " + c.PartyName(c.PayeeID) + " " + coinCount(c.AmountOrdered) + "."
 		// For a player who was away, this line is all that explains their purse (LLM-1329).
 		if c.AmountPaid <= 0 {
-			line += " There was no coin to hand over, and the court asks no more."
+			line += " There was no coin to hand over, and " + courtAsksNoMore(c) + "."
 		} else if c.AmountPaid < c.AmountOrdered {
-			line += " Only " + coinCount(c.AmountPaid) + " could be handed over, and the court asks no more."
+			line += " Only " + coinCount(c.AmountPaid) + " could be handed over, and " + courtAsksNoMore(c) + "."
 		}
 		return line
 	case CourtResultNoSuchCharge:

@@ -12,10 +12,14 @@
 -- No CHECK on the amounts: a refused value would stop the checkpoint of the whole village.
 -- The engine owns the rules, and drops a row that it cannot use, with a log line.
 --
+-- court_case.settled_wages: the unpaid wages that a pay ruling settled, [{labor_id, owed}],
+-- so that its texts say after a restart too that the rest of such a wage is still owed.
+-- '[]' for every other ruling and every older case.
+--
 -- Starts empty. Jobs that went unpaid before this do not become debts (decided 2026-12-24).
 --
 -- ENGINE-OWNED TABLE. Apply with the engine STOPPED (stop -> migrate -> start, the
--- standard deploy order). Additive: the old binary does not know the table.
+-- standard deploy order). Additive: the old binary knows neither the table nor the column.
 
 BEGIN;
 
@@ -27,5 +31,7 @@ CREATE TABLE IF NOT EXISTS public.wage_debt (
     goods       jsonb       NOT NULL DEFAULT '[]'::jsonb,
     since       timestamptz NOT NULL CHECK (isfinite(since))
 );
+
+ALTER TABLE public.court_case ADD COLUMN IF NOT EXISTS settled_wages jsonb NOT NULL DEFAULT '[]'::jsonb;
 
 COMMIT;

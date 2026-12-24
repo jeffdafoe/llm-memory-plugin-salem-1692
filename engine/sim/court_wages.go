@@ -32,74 +32,111 @@ func courtUnpaidWagesText(w *World, a, b ActorID, loc *time.Location) string {
 	return "\n\nWages still unpaid between them now:\n" + strings.Join(lines, "\n")
 }
 
+// CourtSettledWage is one unpaid wage that a pay ruling settled. Owed is what was still owed
+// on it before the ruling, in words: a recovery compares it.
+type CourtSettledWage struct {
+	LaborID LaborID
+	Owed    string
+}
+
 // courtWagesToSettle checks the unpaid wages that a pay ruling settles. The magistrate must
 // say whether the payment is for one, when the payer owes the payee any: a payment for a
 // broken shovel leaves the wage as it was, and only he knows which it is.
 //
-// A recovered ruling settles what the record says. A wage that is no longer owed was paid
-// another way since, so the case is left for the operator, as with an order.
-func courtWagesToSettle(w *World, r CourtRuling, payer, payee CourtParty) ([]LaborID, error) {
-	owed := w.WageDebtsBetween(payer.ActorID, payee.ActorID)
-	isOwed := func(id LaborID) bool {
-		return slices.ContainsFunc(owed, func(d *WageDebt) bool { return d.LaborID == id })
+// A recovered ruling settles what the record says, as long as each wage stands as it stood
+// then. A crash also takes back what the employer had paid on it since the last save. The
+// ruling was only for the rest, and would close the whole wage. So a wage that is gone, or
+// that has another sum, is left for the operator, as an order is.
+func courtWagesToSettle(w *World, r CourtRuling, payer, payee CourtParty) ([]CourtSettledWage, error) {
+	owed := map[LaborID]string{}
+	var list []string
+	for _, d := range w.WageDebtsBetween(payer.ActorID, payee.ActorID) {
+		owed[d.LaborID] = formatPayment(w.ItemKinds, d.Coins, d.Goods)
+		list = append(list, fmt.Sprintf("wage %d, %s", d.LaborID, owed[d.LaborID]))
 	}
 	if r.Recovered {
-		for _, id := range r.RecoveredSettledWages {
-			if !isOwed(id) {
-				return nil, fmt.Errorf("court: the recorded ruling settled wage %d, which %s no longer owes %s; left for the operator", id, payer.Name, payee.Name)
+		for _, s := range r.RecoveredSettledWages {
+			if owed[s.LaborID] != s.Owed {
+				return nil, fmt.Errorf("court: the recorded ruling settled wage %d with %s owed, and now %s owes %s %q on it; left for the operator",
+					s.LaborID, s.Owed, payer.Name, payee.Name, owed[s.LaborID])
 			}
 		}
-		return append([]LaborID(nil), r.RecoveredSettledWages...), nil
+		return slices.Clone(r.RecoveredSettledWages), nil
 	}
 	if r.SettlesWages == nil && len(owed) > 0 {
-		var list []string
-		for _, d := range owed {
-			list = append(list, fmt.Sprintf("wage %d, %s", d.LaborID, formatPayment(w.ItemKinds, d.Coins, d.Goods)))
-		}
 		return nil, ModelFacingError{Msg: fmt.Sprintf(
 			"%s still owes %s for finished work: %s. Say in settles_wages which of these the payment is for, or give an empty list when it is for something else.",
 			payer.Name, payee.Name, strings.Join(list, "; "))}
 	}
-	var out []LaborID
+	var out []CourtSettledWage
 	for _, id := range r.SettlesWages {
-		if !isOwed(id) {
+		if owed[id] == "" {
 			return nil, ModelFacingError{Msg: fmt.Sprintf(
 				"wage %d is not one that %s still owes %s; read_record for the two of them lists the ones that are.", id, payer.Name, payee.Name)}
 		}
-		if !slices.Contains(out, id) {
-			out = append(out, id)
+		if !slices.ContainsFunc(out, func(s CourtSettledWage) bool { return s.LaborID == id }) {
+			out = append(out, CourtSettledWage{LaborID: id, Owed: owed[id]})
 		}
 	}
 	return out, nil
 }
 
-// courtSettleWages closes the wages that the ruling settled. The court's sum is the last word
-// on them, also when it is less than the wage. When the payer's purse held less than the sum,
-// what moved is taken off, the oldest wage first, and the rest stays owed.
-func courtSettleWages(w *World, c *CourtCase) {
-	debts := make([]*WageDebt, 0, len(c.SettledWages))
-	for _, d := range w.WageDebtsBetween(c.PayerID, c.PayeeID) {
-		if slices.Contains(c.SettledWages, d.LaborID) {
-			debts = append(debts, d)
-		}
+// courtWageShortfall is what the payer still owes after a ruling on an unpaid wage: the part
+// of the sum that his purse did not hold. 0 for every other ruling, where the court asks no
+// more than there was.
+func courtWageShortfall(c *CourtCase) int {
+	if len(c.SettledWages) == 0 {
+		return 0
 	}
-	moved := c.AmountPaid
-	for _, d := range debts {
-		if c.AmountPaid < c.AmountOrdered {
-			part := min(moved, d.Coins)
-			moved -= part
-			d.take(part, nil)
-			if !d.paid() {
-				continue
-			}
+	return max(c.AmountOrdered-c.AmountPaid, 0)
+}
+
+// courtAsksNoMore ends the sentence on a sum that the payer could not cover.
+func courtAsksNoMore(c *CourtCase) string {
+	short := courtWageShortfall(c)
+	switch {
+	case short == 0:
+		return "the court asks no more"
+	case c.AmountPaid <= 0:
+		return "the whole sum is still owed as wages"
+	case short == 1:
+		return "the other coin is still owed as wages"
+	}
+	return fmt.Sprintf("the other %d coins are still owed as wages", short)
+}
+
+// courtSettleWages puts the court's sum in the place of the wages that it settled, coins and
+// goods. The sum is the last word on them, also when it is less than they were. What the
+// payer's purse did not hold of it stays owed, on the newest of them, and no more than that:
+// the wages together then come to exactly what is left of the sum. An order that the same
+// ruling ended is always covered by what moved (ApplyCourtRuling), so the rest is all wages.
+func courtSettleWages(w *World, c *CourtCase) {
+	short := courtWageShortfall(c)
+	debts := w.WageDebtsBetween(c.PayerID, c.PayeeID)
+	for _, d := range slices.Backward(debts) {
+		if !slices.ContainsFunc(c.SettledWages, func(s CourtSettledWage) bool { return s.LaborID == d.LaborID }) {
+			continue
+		}
+		if short > 0 {
+			d.Coins, d.Goods, short = short, nil, 0
+			continue
 		}
 		delete(w.WageDebts, d.LaborID)
 	}
 }
 
+// courtSettledWagesPayload is the settled_wages value of a `ruled` row.
+func courtSettledWagesPayload(wages []CourtSettledWage) []map[string]any {
+	out := make([]map[string]any, 0, len(wages))
+	for _, s := range wages {
+		out = append(out, map[string]any{"labor_id": uint64(s.LaborID), "owed": s.Owed})
+	}
+	return out
+}
+
 // courtRecordedSettledWages reads settled_wages of a `ruled` row strictly: absent means none,
-// and anything but a non-empty list of different whole numbers above zero is an error.
-func courtRecordedSettledWages(p map[string]any) ([]LaborID, error) {
+// and anything but a non-empty list of different jobs with what was owed is an error.
+func courtRecordedSettledWages(p map[string]any) ([]CourtSettledWage, error) {
 	v, present := p["settled_wages"]
 	if !present {
 		return nil, nil
@@ -108,13 +145,16 @@ func courtRecordedSettledWages(p map[string]any) ([]LaborID, error) {
 	if !ok || len(list) == 0 {
 		return nil, fmt.Errorf("not a non-empty array: %v", v)
 	}
-	out := make([]LaborID, 0, len(list))
+	var out []CourtSettledWage
 	for _, x := range list {
-		f, ok := x.(float64)
-		if !ok || f != math.Trunc(f) || f < 1 || f > maxCourtRecordedOrderID || slices.Contains(out, LaborID(f)) {
-			return nil, fmt.Errorf("bad job number: %v", x)
+		m, _ := x.(map[string]any)
+		id, isNumber := m["labor_id"].(float64)
+		owed, _ := m["owed"].(string)
+		if !isNumber || id != math.Trunc(id) || id < 1 || id > maxCourtRecordedOrderID || owed == "" ||
+			slices.ContainsFunc(out, func(s CourtSettledWage) bool { return s.LaborID == LaborID(id) }) {
+			return nil, fmt.Errorf("not a job and what was owed: %v", x)
 		}
-		out = append(out, LaborID(f))
+		out = append(out, CourtSettledWage{LaborID: LaborID(id), Owed: owed})
 	}
 	return out, nil
 }

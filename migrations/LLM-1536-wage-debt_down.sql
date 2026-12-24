@@ -3,6 +3,7 @@
 
 BEGIN;
 
+ALTER TABLE public.court_case DROP COLUMN IF EXISTS settled_wages;
 DROP TABLE IF EXISTS public.wage_debt;
 
 COMMIT;

@@ -54,10 +54,18 @@ func TestIntegration_WageDebt_SurvivesAndIsPaidAcrossARestart(t *testing.T) {
 	debt("after a restart that kept it", 2, 26)
 
 	pay(2)
-	v.do(func(w *sim.World) { // the rest is in goods: take it off, so that nothing is owed
-		delete(w.WageDebts, 145)
+	v.do(func(w *sim.World) { w.Actors[owes].Inventory["milk"] = 3 })
+	v.do(func(w *sim.World) {
+		w.Actors[owes].CurrentHuddleID, w.Actors[owed].CurrentHuddleID = "h1", "h1"
 	})
-	v.save()
+	v.send(sim.PayWage(owes, 145, 0, []sim.PayItemInput{{Item: "milk", Qty: 2}}, "", false, v.now))
+	v.do(func(w *sim.World) { w.Actors[owes].CurrentHuddleID, w.Actors[owed].CurrentHuddleID = "", "" })
+	v.restart()
+	v.do(func(w *sim.World) {
+		if a, b := w.Actors[owes].Inventory["milk"], w.Actors[owed].Inventory["milk"]; a != 1 || b != 2 || len(w.WageDebts) != 0 {
+			t.Errorf("after the goods: %d and %d milk, debts %+v; want 1, 2 and none", a, b, w.WageDebts)
+		}
+	})
 	var rows int
 	if err := v.f.Pool.QueryRow(t.Context(), `SELECT count(*) FROM wage_debt`).Scan(&rows); err != nil || rows != 0 {
 		t.Errorf("%d rows left (%v), want none: a paid debt must not come back", rows, err)
@@ -76,6 +84,69 @@ func TestIntegration_WageDebt_ABadRowIsLeftOut(t *testing.T) {
 			t.Errorf("debts %+v, want number 145 alone", w.WageDebts)
 		}
 	})
+}
+
+// TestIntegration_WageDebt_CrashAfterThePayment: the rows of a late payment reach the table,
+// and the engine dies before it saves. The purse, the debt and the record then go back
+// together: nobody counts the payment, and paid again it counts once (LLM-1370).
+func TestIntegration_WageDebt_CrashAfterThePayment(t *testing.T) {
+	v := newCrashVillage(t)
+	v.w.WageDebts = map[sim.LaborID]*sim.WageDebt{145: {LaborID: 145, EmployerID: crashKeeper, WorkerID: crashGuest, Coins: 6, Since: v.now}}
+	v.save()
+	v.crash()
+	check := func(when string, purse, owed, received, inCourt int) {
+		t.Helper()
+		left := 0
+		if d := v.w.WageDebts[145]; d != nil {
+			left = d.Coins
+		}
+		got := v.w.CoinDealingsFor(crashGuest, crashKeeper, v.now.Add(time.Minute))
+		if v.w.Actors[crashKeeper].Coins != purse || left != owed || got.ReceivedTotal != received || got.ReceivedUnaccountedTotal() != 0 {
+			t.Errorf("%s: purse %d, owed %d, received %d (%d unaccounted); want %d, %d, %d (0)", when,
+				v.w.Actors[crashKeeper].Coins, left, got.ReceivedTotal, got.ReceivedUnaccountedTotal(), purse, owed, received)
+		}
+		rows, err := v.log.LoadPersonEvents(t.Context(), crashGuest, "Lewis Walker", v.now.Add(-time.Hour), v.now.Add(time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, r := range rows {
+			if r.Kind == sim.ActionTypeSettled || r.Kind == sim.ActionTypePaid {
+				n++
+			}
+		}
+		if n != inCourt {
+			t.Errorf("%s: the court reads %d payments in the worker's record, want %d", when, n, inCourt)
+		}
+	}
+	v.do(sim.PayWage(crashKeeper, 145, 4, nil, "", false, v.now))
+	v.flush()
+	check("paid", 16, 2, 4, 1)
+	v.crash()
+	check("after the crash", 20, 6, 0, 0)
+	v.do(sim.PayWage(crashKeeper, 145, 4, nil, "", false, v.now))
+	v.flush()
+	v.save()
+	v.crash()
+	check("paid again and saved", 16, 2, 4, 1)
+}
+
+// A ruling keeps the wages that it settled, for its texts after a restart.
+func TestIntegration_CourtCase_KeepsTheSettledWages(t *testing.T) {
+	v := newCrashVillage(t)
+	want := sim.CourtSettledWage{LaborID: 145, Owed: "6 coins"}
+	v.w.CourtCases = map[sim.CourtCaseID]*sim.CourtCase{"case-00001536": {
+		ID: "case-00001536", FiledAt: v.now, FiledByID: crashGuest, FiledByName: "Lewis Walker", Complaint: "My wage.", Status: sim.CourtCaseStatusRuled,
+		Parties: []sim.CourtParty{{ActorID: crashGuest, Name: "Lewis Walker"}, {ActorID: crashKeeper, Name: "Hannah Boggs"}},
+		RuledAt: v.now, Result: sim.CourtResultPay, PayerID: crashKeeper, PayeeID: crashGuest, AmountOrdered: 6, AmountPaid: 2, Words: "Pay.",
+		SettledWages: []sim.CourtSettledWage{want},
+	}}
+	v.save()
+	v.crash()
+	c := v.w.CourtCases["case-00001536"]
+	if c == nil || len(c.SettledWages) != 1 || c.SettledWages[0] != want {
+		t.Errorf("after a restart: %+v", c)
+	}
 }
 
 // The boot seed of the coin record reads the marker off the real row.
