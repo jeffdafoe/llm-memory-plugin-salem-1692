@@ -382,15 +382,15 @@ func TestScenesRepo_SaveSnapshot_HappyPath(t *testing.T) {
 			OriginAt:       originAt,
 			OriginKind:     "pc_speak",
 			Bound:          sim.NewStructureBound(sim.StructureID(strA)),
-			OriginPosition: sim.Position{X: 5, Y: 10},
+			OriginPosition: sim.VillageTile{X: 5, Y: 10}.Grid(),
 			Huddles:        map[sim.HuddleID]struct{}{sim.HuddleID(hudA): {}},
 		},
 		sim.SceneID(sceB): {
 			ID:             sim.SceneID(sceB),
 			OriginAt:       originAt,
 			OriginKind:     "idle_backstop",
-			Bound:          sim.NewAreaBound(sim.Position{X: 8, Y: 12}, 3),
-			OriginPosition: sim.Position{X: 8, Y: 12},
+			Bound:          sim.NewAreaBound(sim.VillageTile{X: 8, Y: 12}.Grid(), 3),
+			OriginPosition: sim.VillageTile{X: 8, Y: 12}.Grid(),
 			Huddles:        map[sim.HuddleID]struct{}{sim.HuddleID(hudB): {}},
 		},
 		unboundedID: {

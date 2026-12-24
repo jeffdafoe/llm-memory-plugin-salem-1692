@@ -460,7 +460,7 @@ func (r *VisitorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Loaded
 		lv := &sim.LoadedVisitor{
 			ID:                sim.ActorID(actorID),
 			DisplayName:       displayName,
-			Pos:               sim.TilePos{X: posX, Y: posY},
+			Pos:               sim.VillageTile{X: posX, Y: posY}.Grid(),
 			InsideStructureID: inside,
 			VisitorState: &sim.VisitorState{
 				Archetype:   archetype,
@@ -550,20 +550,20 @@ func (r *VisitorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[s
 			return fmt.Errorf("pg visitors SaveSnapshot: encode plan id=%s: %w", a.ID, err)
 		}
 		if _, err := tx.Exec(ctx, upsertSQLV,
-			string(a.ID),     // $1  actor_id
-			a.DisplayName,    // $2  display_name
-			vs.Archetype,     // $3  archetype
-			vs.Origin,        // $4  origin
-			vs.Disposition,   // $5  disposition
-			a.Pos.X,          // $6  position_x
-			a.Pos.Y,          // $7  position_y
-			insideArg,        // $8  inside_structure_id (nullable)
-			vs.ExpiresAt,     // $9  expires_at
-			string(vs.Phase), // $10 phase
-			vs.Payload,       // $11 payload
-			recurringArg,     // $12 recurring_visitor_id (nullable)
-			planJSON,         // $13 plan (::jsonb)
-			gen,              // $14 snapshot_gen
+			string(a.ID),      // $1  actor_id
+			a.DisplayName,     // $2  display_name
+			vs.Archetype,      // $3  archetype
+			vs.Origin,         // $4  origin
+			vs.Disposition,    // $5  disposition
+			a.Pos.Village().X, // $6  position_x
+			a.Pos.Village().Y, // $7  position_y
+			insideArg,         // $8  inside_structure_id (nullable)
+			vs.ExpiresAt,      // $9  expires_at
+			string(vs.Phase),  // $10 phase
+			vs.Payload,        // $11 payload
+			recurringArg,      // $12 recurring_visitor_id (nullable)
+			planJSON,          // $13 plan (::jsonb)
+			gen,               // $14 snapshot_gen
 		); err != nil {
 			return fmt.Errorf("pg visitors SaveSnapshot: upsert id=%s: %w", a.ID, err)
 		}

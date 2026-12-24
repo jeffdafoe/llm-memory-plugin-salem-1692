@@ -37,6 +37,26 @@ func TestTilePosCenter_AndRoundTrip(t *testing.T) {
 	}
 }
 
+// The number that is saved is the world's own tile number, whatever the pad is.
+func TestVillageTile(t *testing.T) {
+	for _, tc := range []struct {
+		w    WorldPos
+		want VillageTile
+	}{
+		{WorldPos{0, 0}, VillageTile{0, 0}},
+		{WorldPos{5*TileSize + 1, 9 * TileSize}, VillageTile{5, 9}},
+		{WorldPos{-1, -3 * TileSize}, VillageTile{-1, -3}},
+	} {
+		tile := tc.w.Tile()
+		if got := tile.Village(); got != tc.want {
+			t.Errorf("%v is saved as %v, want %v", tc.w, got, tc.want)
+		}
+		if got := tc.want.Grid(); got != tile {
+			t.Errorf("%v is loaded as %v, want %v", tc.want, got, tile)
+		}
+	}
+}
+
 func TestTilePosOrigin(t *testing.T) {
 	if got := (TilePos{PadX + 1, PadY + 2}).Origin(); got.X != TileSize || got.Y != 2*TileSize {
 		t.Errorf("Origin() = %v, want {%g,%g}", got, TileSize, 2*TileSize)

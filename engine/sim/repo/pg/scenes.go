@@ -142,7 +142,7 @@ func (r *ScenesRepo) LoadAll(ctx context.Context) (map[sim.SceneID]*sim.Scene, e
 			OriginAt:       originAt,
 			OriginKind:     originKind,
 			Bound:          bound,
-			OriginPosition: sim.Position{X: originX, Y: originY},
+			OriginPosition: sim.VillageTile{X: originX, Y: originY}.Grid(),
 			Huddles:        make(map[sim.HuddleID]struct{}),
 		}
 	}
@@ -189,7 +189,7 @@ func scanBound(kind string, structureID *string, anchorX, anchorY, radius *int) 
 		if *radius < 0 {
 			return sim.SceneBound{}, fmt.Errorf("bound_kind=area but bound_radius=%d is negative (schema drift; NewAreaBound clamps to 0 which would hide this)", *radius)
 		}
-		return sim.NewAreaBound(sim.Position{X: *anchorX, Y: *anchorY}, *radius), nil
+		return sim.NewAreaBound(sim.VillageTile{X: *anchorX, Y: *anchorY}.Grid(), *radius), nil
 	default:
 		return sim.SceneBound{}, fmt.Errorf("unknown bound_kind=%q (schema drift or new variant not handled here)", kind)
 	}
@@ -300,17 +300,17 @@ func (r *ScenesRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, scenes map[sim
 		}
 		structureArg, anchorXArg, anchorYArg, radiusArg := boundUpsertArgs(s.Bound)
 		if _, err := tx.Exec(ctx, upsertSQLSc,
-			string(s.ID),         // $1 id
-			s.OriginAt,           // $2 origin_at
-			s.OriginKind,         // $3 origin_kind
-			string(s.Bound.Kind), // $4 bound_kind
-			structureArg,         // $5 bound_structure_id
-			anchorXArg,           // $6 bound_anchor_x
-			anchorYArg,           // $7 bound_anchor_y
-			radiusArg,            // $8 bound_radius
-			s.OriginPosition.X,   // $9 origin_position_x
-			s.OriginPosition.Y,   // $10 origin_position_y
-			sceneGen,             // $11 snapshot_gen
+			string(s.ID),                 // $1 id
+			s.OriginAt,                   // $2 origin_at
+			s.OriginKind,                 // $3 origin_kind
+			string(s.Bound.Kind),         // $4 bound_kind
+			structureArg,                 // $5 bound_structure_id
+			anchorXArg,                   // $6 bound_anchor_x
+			anchorYArg,                   // $7 bound_anchor_y
+			radiusArg,                    // $8 bound_radius
+			s.OriginPosition.Village().X, // $9 origin_position_x
+			s.OriginPosition.Village().Y, // $10 origin_position_y
+			sceneGen,                     // $11 snapshot_gen
 		); err != nil {
 			return fmt.Errorf("pg scenes SaveSnapshot: upsert scene id=%s: %w", s.ID, err)
 		}
@@ -403,8 +403,9 @@ func boundUpsertArgs(b sim.SceneBound) (structureArg, anchorXArg, anchorYArg, ra
 	case sim.SceneBoundStructure:
 		structureArg = string(*b.StructureID)
 	case sim.SceneBoundArea:
-		anchorXArg = b.Anchor.X
-		anchorYArg = b.Anchor.Y
+		at := b.Anchor.Village()
+		anchorXArg = at.X
+		anchorYArg = at.Y
 		radiusArg = *b.Radius
 	}
 	return

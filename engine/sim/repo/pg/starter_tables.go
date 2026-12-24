@@ -164,8 +164,8 @@ var starterTables = []starterTable{
 		name: "actor",
 		copy: "id display_name sprite_id coins llm_memory_agent role schedule_start_minute schedule_end_minute wearing",
 		set: map[string]string{
-			"current_x":           `COALESCE((SELECT 60 + floor(h.x / 32) + COALESCE(a.door_offset_x, 0) FROM public.village_object h JOIN public.asset a ON a.id = h.asset_id WHERE h.id::text = {start}), t.current_x)`,
-			"current_y":           `COALESCE((SELECT 112 + floor(h.y / 32) + COALESCE(a.door_offset_y, 0) FROM public.village_object h JOIN public.asset a ON a.id = h.asset_id WHERE h.id::text = {start}), t.current_y)`,
+			"current_x":           `COALESCE((SELECT floor(h.x / 32) + COALESCE(a.door_offset_x, 0) FROM public.village_object h JOIN public.asset a ON a.id = h.asset_id WHERE h.id::text = {start}), t.current_x)`,
+			"current_y":           `COALESCE((SELECT floor(h.y / 32) + COALESCE(a.door_offset_y, 0) FROM public.village_object h JOIN public.asset a ON a.id = h.asset_id WHERE h.id::text = {start}), t.current_y)`,
 			"inside_structure_id": `{start}`,
 			"home_structure_id":   `CASE WHEN t.home_structure_id IN {structures} THEN t.home_structure_id END`,
 			"work_structure_id":   `CASE WHEN t.work_structure_id IN {structures} THEN t.work_structure_id END`,
