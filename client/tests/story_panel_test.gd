@@ -343,8 +343,16 @@ func _test_escape() -> void:
     key.echo = false
     root.push_input(key)
     _check("Escape is the button", [_panel.visible, _sent, root.is_input_handled()], [false, ["offer:arrival-2"], true])
+    key.echo = true
     root.push_input(key)
-    _check("closed: Escape is for the others", root.is_input_handled(), false)
+    _check("still held: it stays here", root.is_input_handled(), true)
+    key.echo = false
+    key.pressed = false
+    root.push_input(key)
+    _check("and its release", root.is_input_handled(), true)
+    key.pressed = true
+    root.push_input(key)
+    _check("a new press is for the others", root.is_input_handled(), false)
     _done()
 
 
@@ -363,6 +371,16 @@ func _test_a_long_page_keeps_its_button() -> void:
         _check("%s: the button is on the screen" % case[0], button.end.y <= screen.y and button.position.y >= 0.0, true)
         _check("%s: the sheet too" % case[0], _panel.sheet.size.y <= screen.y, true)
         _check("%s: the words scroll" % case[0], _panel._words.scroll_active, case[2])
+    # The screen turns twice before the first fit is done: the last one counts.
+    _panel._show({"key": "k", "kind": "offer", "title": "T", "text": "You carry a tent. ".repeat(150)})
+    var was: Vector2i = root.size
+    root.size = Vector2i(was.x, was.y * 2)
+    root.size = Vector2i(was.x, was.y * 3 / 4)
+    for i in 6:
+        await process_frame
+    _check("turned twice: the button is on the screen",
+        _panel.turn_button.get_global_rect().end.y <= root.get_visible_rect().size.y, true)
+    root.size = was
     guard._touch_text = false
     _done()
 

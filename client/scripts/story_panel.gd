@@ -82,6 +82,8 @@ var _shown_msec := 0
 var _tween: Tween = null
 ## The field that had the keyboard when the sheet came, on a desktop.
 var _typing_in: Control = null
+## Escape went down on the sheet and is not up yet.
+var _escape_held := false
 
 static var _textures: Dictionary = {}
 var _fetching: Dictionary = {}
@@ -272,10 +274,18 @@ func _show(entry: Dictionary) -> void:
 ## _input, not _unhandled_input: a stall's window under the sheet closes on Escape
 ## too, and would be asked first.
 func _input(event: InputEvent) -> void:
-    if visible and event is InputEventKey and event.keycode == KEY_ESCAPE:
-        get_viewport().set_input_as_handled()
-        if event.pressed and not event.echo:
-            turn_page()
+    if not event is InputEventKey or event.keycode != KEY_ESCAPE:
+        return
+    if event.pressed and not event.echo:
+        _escape_held = visible
+    # The rest of a press that began here stays here, though it closed the sheet.
+    if not visible and not _escape_held:
+        return
+    get_viewport().set_input_as_handled()
+    if not event.pressed:
+        _escape_held = false
+    elif not event.echo:
+        turn_page()
 
 
 # --- the page ---
@@ -398,18 +408,19 @@ func _fit() -> void:
         _words.scroll_active = false
         _words.custom_minimum_size.y = 0.0
         _words.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        _fit_height.call_deferred(room.y)
+        _fit_height.call_deferred()
     # A sheet that needs less than the last one does not shrink by itself.
     sheet.set_deferred("size", Vector2.ZERO)
 
 
 ## Words too long for the screen scroll, so that the button, a phone's only way
 ## out, is always on it. Their height is known once they are laid out.
-func _fit_height(room: float) -> void:
+func _fit_height() -> void:
     await get_tree().process_frame
     if not visible or not is_instance_valid(_words) or not _words.fit_content:
         return
-    var over := sheet.get_combined_minimum_size().y - room
+    # The screen as it is now: it can have turned since this was asked for.
+    var over := sheet.get_combined_minimum_size().y - (get_viewport().get_visible_rect().size.y - SCREEN_MARGIN * 2.0)
     if over <= 0.0:
         return
     var height := _words.get_combined_minimum_size().y - over
