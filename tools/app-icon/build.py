@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make the game's icon and loading screen from two paintings: a lantern in the fog.
+r"""Make the game's icon and loading screen from two paintings: a lantern in the fog.
 
     python tools/app-icon/build.py     (from the repository root; needs Pillow, numpy)
 
@@ -23,7 +23,10 @@ sending lantern.png back to the model (lantern-out.json). The two line up.
   flickers and goes out (client/web/loading.js): lit but without its flame, the
   flame, and unlit. They are data: addresses in one script, so they come
   together, and nginx has the browser check them for a new copy like the game's
-  other scripts.
+  other scripts. The clap of its lightning is in there too: thunder.mp3, the
+  first 3 seconds of the game's thunder_close.ogg from where the strike begins:
+    ffmpeg -ss 0.1 -t 3 -i client/assets/sound/thunder_close.ogg \
+      -af "volume=0.6,afade=t=out:st=1.2:d=1.8" -ac 1 -b:a 64k thunder.mp3
 """
 import base64
 import io
@@ -50,6 +53,7 @@ FONT = "client/assets/fonts/IMFellEnglish-Regular.ttf"
 NAME, NAME_SIZE, NAME_Y, NAME_COLOUR = "Salem 1692", 92, 826, (222, 196, 146)
 
 UNLIT_SOURCE = Path(__file__).with_name("lantern-out.png")
+THUNDER = Path(__file__).with_name("thunder.mp3")
 ART = "client/web/loading-art.js"
 NAME_UNLIT = (52, 62, 76)
 # The flame in lantern.png, in its px: the box painted over, the part of the box
@@ -157,6 +161,7 @@ def loading_art(whole):
             "transformOrigin": share((FLAME_FOOT[0] - FLAME_BOX[0]) / flame.width) + " "
                                + share((FLAME_FOOT[1] - FLAME_BOX[1]) / flame.height),
         },
+        "thunder": base64.b64encode(THUNDER.read_bytes()).decode(),
     }
     return ("// Written by tools/app-icon/build.py. Do not edit.\n"
             f"window.salemLampArt = {json.dumps(art, indent=4)};\n")

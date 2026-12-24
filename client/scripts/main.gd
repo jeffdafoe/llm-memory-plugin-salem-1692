@@ -184,6 +184,12 @@ var _world_ready_fired: bool = false
 # the village or the login form is ready. If neither comes in this time, it goes
 # out and shows the game as it is, with any message it has for the player.
 const _LOADING_LAMP_LONGEST_SECONDS: float = 30.0
+# How full its bar is after each step. The download comes before these and fills
+# it to 0.7 (DOWNLOADED in loading.js); the lamp going out fills the rest.
+const _LAMP_BAR_STARTED: float = 0.8
+const _LAMP_BAR_LOGGED_IN: float = 0.85
+const _LAMP_BAR_CATALOG: float = 0.9
+const _LAMP_BAR_VILLAGE: float = 0.95
 # PC's actor.id from /pc/me — used to recognize the player's own PC in
 # WS broadcasts like npc_arrived. Empty until the first /pc/me response.
 var _pc_actor_id: String = ""
@@ -311,6 +317,9 @@ func _ready() -> void:
     Auth.session_expired.connect(_on_session_expired)
 
     get_tree().create_timer(_LOADING_LAMP_LONGEST_SECONDS).timeout.connect(_put_out_loading_lamp)
+    _fill_loading_bar(_LAMP_BAR_STARTED)
+    Catalog.catalog_loaded.connect(_fill_loading_bar.bind(_LAMP_BAR_CATALOG))
+    world.village_loaded.connect(_fill_loading_bar.bind(_LAMP_BAR_VILLAGE))
 
 func _on_auth_ready() -> void:
     if Auth.authenticated:
@@ -319,13 +328,21 @@ func _on_auth_ready() -> void:
         # The login screen is already there, under the lamp.
         _put_out_loading_lamp()
 
-## The flame of the page's loading lamp goes out, the screen goes black, and the
-## game fades in (LLM-1539). Does nothing after the first time. While the page is
-## black, the game's own curtain fades unseen.
+## The loading lamp's bar. It never goes back, and after the lamp is out this does
+## nothing.
+func _fill_loading_bar(share: float) -> void:
+    if OS.has_feature("web"):
+        JavaScriptBridge.eval("window.salemLamp && window.salemLamp.loaded(%.2f);" % share)
+
+## The flame of the page's loading lamp goes out, the screen goes black, lightning
+## strikes, and the game is there (LLM-1539, LLM-1565). Does nothing after the
+## first time. While the page is black, the game's own curtain fades unseen.
 func _put_out_loading_lamp() -> void:
     if OS.has_feature("web"):
-        # The flag tells a lamp whose script comes later that it is not needed.
-        JavaScriptBridge.eval("window.salemGameReady = true; window.salemLamp && window.salemLamp.out();")
+        # The flag tells a lamp whose script comes later that it is not needed. The
+        # page plays the thunder, at the player's own volume.
+        var volume := 0.0 if Sound.muted else Sound.volume
+        JavaScriptBridge.eval("window.salemGameReady = true; window.salemLamp && window.salemLamp.out(%.2f);" % volume)
 
 func _on_authenticated() -> void:
     # A login after a session expiry starts over from a fresh page (LLM-1223):
@@ -358,6 +375,7 @@ func _on_authenticated() -> void:
     # accept_event() so a click fired during the load doesn't fire
     # when the lock releases.
     _set_modal_blocker("world_loading", true)
+    _fill_loading_bar(_LAMP_BAR_LOGGED_IN)
 
     if world != null and not world.world_ready.is_connected(_on_world_ready):
         world.world_ready.connect(_on_world_ready)
