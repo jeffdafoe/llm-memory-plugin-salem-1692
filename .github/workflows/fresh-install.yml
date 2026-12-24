@@ -116,6 +116,36 @@ jobs:
             - name: Check the server after the deploy
               run: *check
 
+            # Nobody can log in here without llm-memory-api, so the player is put in
+            # the database, while the engine is down: it saves only whom it knows.
+            - name: Check that make-admin.sh makes a player an admin
+              run: |
+                  set -euo pipefail
+                  sql() { sudo -u postgres psql -d salem -v ON_ERROR_STOP=1 -tAc "$1"; }
+                  pid() { systemctl show salem-engine -p MainPID --value; }
+                  sudo systemctl stop salem-engine
+                  sql "INSERT INTO actor (display_name, current_x, current_y, login_username) VALUES ('Goody Test', 70, 120, 'o''test')"
+                  sudo systemctl start salem-engine
+                  curl -s -o /dev/null --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:8090/
+
+                  before="$(pid)"
+                  test "$before" != 0
+                  if sudo bash "$REPO/infrastructure/make-admin.sh" nobody 2> "$RUNNER_TEMP/nobody.log"; then
+                      echo "it made an admin of nobody"
+                      exit 1
+                  fi
+                  grep -q 'No player logs in as nobody' "$RUNNER_TEMP/nobody.log"
+                  test "$(pid)" = "$before"
+                  test "$(sql 'SELECT count(*) FROM actor WHERE admin')" = 0
+
+                  sudo bash "$REPO/infrastructure/make-admin.sh" "o'test"
+                  systemctl is-active salem-engine
+                  test "$(pid)" != "$before"
+
+                  # The mark is still there after the engine has saved the player.
+                  sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/deploy2.log"
+                  test "$(sql 'SELECT login_username FROM actor WHERE admin')" = "o'test"
+
             # Our own server is one of these: set up before the host name was in
             # this file. Its deploy must stop while the engine still runs.
             - name: Check that a deploy without a host name leaves the engine running
