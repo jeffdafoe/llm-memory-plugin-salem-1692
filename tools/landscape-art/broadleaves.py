@@ -1,5 +1,6 @@
 """Finishes salem's broadleaf trees from large paintings: red oaks, white ashes,
-sugar maples, American chestnuts and paper birches.
+sugar maples, American chestnuts and paper birches, and the saplings and
+half-grown trees of each (paint_young.py), for a forest that grows back.
 
     python tools/landscape-art/broadleaves.py            # client/assets/trees/<name>.png
     python tools/landscape-art/broadleaves.py --out DIR --trees red-oak-1,sugar-maple-2

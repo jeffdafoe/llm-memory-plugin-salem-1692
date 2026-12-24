@@ -1,5 +1,5 @@
 """Finishes salem's evergreens from large paintings: the white pines and the
-hemlocks.
+hemlocks, and a sapling and a half-grown tree of each (paint_young.py).
 
     python tools/landscape-art/evergreens.py            # client/assets/trees/white-pine-1..4.png, hemlock-1..3.png
     python tools/landscape-art/evergreens.py --out DIR  # somewhere else

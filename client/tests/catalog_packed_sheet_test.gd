@@ -58,8 +58,9 @@ const EVERGREEN_LOOKS := 2
 const EVERGREEN_FRAMES := 28
 const PHONE_TEXTURE := 4096
 # migrations/LLM-1525c-oak-ash_up.sql, LLM-1525d-sugar-maple_up.sql and
-# LLM-1525e-chestnut-birch_up.sql: four rows; three leafy looks' loops, then the
-# five still looks side by side.
+# LLM-1525e-chestnut-birch_up.sql, and the forest's saplings and half-grown
+# trees, which no migration names yet (LLM-1527): four rows; three leafy looks'
+# loops, then the five still looks side by side.
 # Sheet path -> [frame width, frame height, loop].
 const BROADLEAVES := {
     "res://assets/trees/red-oak-1.png": [144, 152, 28],
@@ -77,7 +78,27 @@ const BROADLEAVES := {
     "res://assets/trees/paper-birch-1.png": [96, 144, 36],
     "res://assets/trees/paper-birch-2.png": [96, 144, 36],
     "res://assets/trees/paper-birch-3.png": [96, 144, 36],
+    "res://assets/trees/sapling-red-oak-1.png": [56, 60, 36],
+    "res://assets/trees/sapling-white-ash-1.png": [56, 60, 36],
+    "res://assets/trees/sapling-sugar-maple-1.png": [56, 60, 36],
+    "res://assets/trees/sapling-american-chestnut-1.png": [56, 60, 36],
+    "res://assets/trees/sapling-paper-birch-1.png": [56, 60, 36],
+    "res://assets/trees/young-red-oak-1.png": [88, 104, 36],
+    "res://assets/trees/young-white-ash-1.png": [88, 104, 36],
+    "res://assets/trees/young-sugar-maple-1.png": [88, 104, 36],
+    "res://assets/trees/young-american-chestnut-1.png": [88, 104, 36],
+    "res://assets/trees/young-paper-birch-1.png": [88, 104, 36],
 }
+# The forest's young evergreens (evergreens.py): a loop of 28 and one snowy
+# frame under it. Sheet path -> [frame width, frame height].
+const YOUNG_EVERGREENS := {
+    "res://assets/trees/sapling-white-pine-1.png": [56, 60],
+    "res://assets/trees/sapling-hemlock-1.png": [56, 60],
+    "res://assets/trees/young-white-pine-1.png": [88, 120],
+    "res://assets/trees/young-hemlock-1.png": [88, 120],
+}
+# The forest's cut stumps (cut_stumps.py): four looks of 48x40 side by side.
+const CUT_STUMPS := ["red-oak", "white-ash", "sugar-maple", "american-chestnut", "paper-birch", "white-pine", "hemlock"]
 # migrations/LLM-967d-apple-tree_up.sql and LLM-967e-apple-winter_up.sql: four
 # leafy looks of 36 frames, then four one-frame winter looks, all 48x64.
 const APPLES := ["res://assets/trees/apple-1.png", "res://assets/trees/apple-2.png", "res://assets/trees/apple-3.png"]
@@ -418,6 +439,19 @@ func _test_the_tree_sheets_fit_the_migration_rects() -> void:
             _check("%s is four rows of up to %d frames" % [path, size[2]],
                 texture.get_width() == size[2] * size[0] and texture.get_height() == 4 * size[1])
             _check("%s fits a phone's texture" % path, texture.get_width() <= PHONE_TEXTURE)
+    for path in YOUNG_EVERGREENS:
+        var texture := load(path) as Texture2D
+        var size: Array = YOUNG_EVERGREENS[path]
+        _check("%s is packed" % path, texture != null)
+        if texture != null:
+            _check("%s is two rows of up to 28 frames" % path,
+                texture.get_width() == EVERGREEN_FRAMES * size[0] and texture.get_height() == EVERGREEN_LOOKS * size[1])
+    for kind in CUT_STUMPS:
+        var path := "res://assets/trees/stump-%s.png" % kind
+        var texture := load(path) as Texture2D
+        _check("%s is packed" % path, texture != null)
+        if texture != null:
+            _check("%s is four looks of 48x40" % path, texture.get_width() == 4 * 48 and texture.get_height() == 40)
     for path in APPLES:
         var texture := load(path) as Texture2D
         _check("%s is packed" % path, texture != null)

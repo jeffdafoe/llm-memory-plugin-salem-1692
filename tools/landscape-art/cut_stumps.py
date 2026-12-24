@@ -22,7 +22,7 @@ import random
 import sys
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 import broadleaves as L
 import build as B
@@ -56,7 +56,7 @@ def species(name):
     bark = kind.species.bark
     return B.Species(frame=(FW, FH, ANCHOR), looks=LOOKS, leafy=(), crown=(FW * S / 2, FH * S / 2, 1, 1), bark=bark, twig=bark,
                      crown_bark=bark, extra_bark=[h for h in kind.species.extra_bark if h not in kind.species.twig], ramps={}, underside={}, foot={"autumn": 7}, foot_spread=11,
-                     fallen=getattr(kind, "fallen", B.DRY_LEAVES))
+                     fallen=getattr(kind, "fallen", B.LEAVES))    # a few from the neighbours, by an evergreen
 
 
 def painting(name):
@@ -98,10 +98,16 @@ def looks(name):
     small = np.asarray(face.resize((FW, FH), Image.BOX)) >= 128
     out = {}
     for look in LOOKS:
-        body = stump.copy()
+        sprite = np.asarray(B.shrink(sp, "summer", stump, shadow, face, (WOOD, WOOD)))
         if look == "autumn":
+            # Only the leaves come from the autumn picture: its colours have the
+            # leaves' too, and a reddish bark would take them.
+            body = stump.copy()
             B.foot_leaves(ImageDraw.Draw(body), random.Random(seed), sp.foot[look], sp.fallen, sp)
-        sprite = np.asarray(B.shrink(sp, look, body, shadow, face, (WOOD, WOOD)))
+            lies = np.asarray(ImageChops.difference(body.convert("RGB"), stump.convert("RGB")).convert("L").point(lambda v: 255 if v else 0)
+                              .resize((FW, FH), Image.BOX)) >= 96
+            leafy = np.asarray(B.shrink(sp, look, body, shadow, face, (WOOD, WOOD)))
+            sprite = np.where(lies[..., None], leafy, sprite)
         out[look] = snow(sprite, small) if look == "winter-snowy" else sprite
     return out
 
