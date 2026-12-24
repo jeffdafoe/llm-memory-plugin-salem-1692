@@ -676,6 +676,23 @@ func (s *Snapshot) PublicWorksTerms(kind string) (bounty, seconds int) {
 	return s.PublicWorksBounty, s.PublicWorksRepairSeconds
 }
 
+// PublicWorksRepairTime is how long a hand works at a site of kind, for the work
+// seconds its terms give: the kind's default when they are not set. The start
+// and the cue both ask it, so they agree on when the work would end (LLM-1522).
+func PublicWorksRepairTime(kind string, seconds int) time.Duration {
+	if seconds <= 0 {
+		switch kind {
+		case PublicWorksBusiness:
+			seconds = DefaultPublicWorksBusinessRepairSeconds
+		case PublicWorksRoad:
+			seconds = DefaultPublicWorksRoadRepairSeconds
+		default:
+			seconds = DefaultPublicWorksRepairSeconds
+		}
+	}
+	return time.Duration(seconds) * time.Second
+}
+
 // RepairSiteView is a site the town pays to mend, as anyone hovering it sees it
 // (LLM-698): what is broken, the pay, and whether it is on offer.
 type RepairSiteView struct {
@@ -1009,22 +1026,20 @@ func startPublicWorksRepair(w *World, actor *Actor, site *VillageObject, now tim
 	if workerHasLiveJob(w, actor.ID) {
 		return nil, errors.New("you already have a job to see through — finish it before taking the town's work.")
 	}
+	bounty, seconds := w.Settings.publicWorksTerms(kind)
+	takes := PublicWorksRepairTime(kind, seconds)
+	// LLM-1522: nor one who has promised a job that begins before the work ends.
+	// Not a player: his repair is a short game, not this window.
+	if actor.Kind != KindPC {
+		if err := refuseTaskPastPromisedJob(w, actor, takes, now); err != nil {
+			return nil, err
+		}
+	}
 	if objectUnderRepair(w, site.ID, actor.ID) {
 		return nil, errors.New("someone is already mending it.")
 	}
-	bounty, seconds := w.Settings.publicWorksTerms(kind)
 	if !PublicWorksBountyOpen(w.Environment.TownChest, bounty, w.Settings.PublicWorksChestReserve) {
 		return nil, errors.New("the town chest cannot pay for the mending just now.")
-	}
-	if seconds <= 0 {
-		switch kind {
-		case PublicWorksBusiness:
-			seconds = DefaultPublicWorksBusinessRepairSeconds
-		case PublicWorksRoad:
-			seconds = DefaultPublicWorksRoadRepairSeconds
-		default:
-			seconds = DefaultPublicWorksRepairSeconds
-		}
 	}
 	// The bounty is fixed now, on the terms the hand was offered — a live
 	// retune during the work changes nothing they were promised. PublicWorks
@@ -1034,7 +1049,7 @@ func startPublicWorksRepair(w *World, actor *Actor, site *VillageObject, now tim
 		Kind:        SourceActivityRepair,
 		ObjectID:    site.ID,
 		StartedAt:   now,
-		Until:       now.Add(time.Duration(seconds) * time.Second),
+		Until:       now.Add(takes),
 		Bounty:      bounty,
 		PublicWorks: true,
 	}

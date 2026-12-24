@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/starterfile"
 )
 
 // onWiderMap puts the starter village's 220x180 tiles into the land that
@@ -79,7 +80,7 @@ func loadVillage(t testing.TB) Map {
 		Objects: map[sim.VillageObjectID]*sim.VillageObject{},
 		Actors:  map[sim.ActorID]*sim.Actor{},
 	}
-	for _, row := range starterRows(t, file, "village_terrain") {
+	for _, row := range starterfile.Rows(t, file, "village_terrain") {
 		if m.Terrain.Data, err = hex.DecodeString(row["data"]); err != nil {
 			t.Fatal(err)
 		}
@@ -91,7 +92,7 @@ func loadVillage(t testing.TB) Map {
 			t.Fatalf("the land is %s x %s with %d tiles", row["width"], row["height"], len(m.Terrain.Data))
 		}
 	}
-	for _, row := range starterRows(t, file, "asset") {
+	for _, row := range starterfile.Rows(t, file, "asset") {
 		a := &sim.Asset{
 			ID: sim.AssetID(row["id"]), Name: row["name"], Category: row["category"],
 			FootprintLeft: whole(row["footprint_left"]), FootprintRight: whole(row["footprint_right"]),
@@ -103,7 +104,7 @@ func loadVillage(t testing.TB) Map {
 		a.DoorOffsetX, a.DoorOffsetY = offset(x, hasX), offset(y, hasY)
 		m.Assets[a.ID] = a
 	}
-	for _, row := range starterRows(t, file, "village_object") {
+	for _, row := range starterfile.Rows(t, file, "village_object") {
 		o := &sim.VillageObject{
 			ID: sim.VillageObjectID(row["id"]), AssetID: sim.AssetID(row["asset_id"]),
 			Pos:        sim.WorldPos{X: number(row["x"]), Y: number(row["y"])},
@@ -120,13 +121,13 @@ func loadVillage(t testing.TB) Map {
 		o.LoiterOffsetX, o.LoiterOffsetY = offset(x, hasX), offset(y, hasY)
 		m.Objects[o.ID] = o
 	}
-	for _, row := range starterRows(t, file, "object_refresh") {
+	for _, row := range starterfile.Rows(t, file, "object_refresh") {
 		o := m.Objects[sim.VillageObjectID(row["object_id"])]
 		o.Refreshes = append(o.Refreshes, &sim.ObjectRefresh{Attribute: sim.NeedKey(row["attribute"])})
 	}
 	// The file is from before LLM-1526, whose migrations a new install runs on it:
 	// it has the narrower land and counts the actors' tiles from its corner.
-	for _, row := range starterRows(t, file, "actor") {
+	for _, row := range starterfile.Rows(t, file, "actor") {
 		a := &sim.Actor{
 			ID: sim.ActorID(row["id"]), Pos: sim.VillageTile{X: whole(row["current_x"]) - 60, Y: whole(row["current_y"]) - 112}.Grid(),
 			InsideStructureID: sim.StructureID(row["inside_structure_id"]),
@@ -135,77 +136,6 @@ func loadVillage(t testing.TB) Map {
 		m.Actors[a.ID] = a
 	}
 	return m
-}
-
-// starterRows reads the rows of one table out of starter.sql, as the exporter
-// writes them (repo/pg/starter_export.go). This package has no database, and the
-// village it is tested on must be the one that is installed. A NULL is not in the
-// row's map.
-func starterRows(t testing.TB, file, table string) []map[string]string {
-	t.Helper()
-	insert := "\nINSERT INTO public." + table + " ("
-	if n := strings.Count(file, insert); n != 1 {
-		t.Fatalf("starter.sql fills %s %d times, want once", table, n)
-	}
-	_, rest, _ := strings.Cut(file, insert)
-	names, rest, _ := strings.Cut(rest, ")")
-	columns := strings.Split(names, ", ")
-	_, rest, _ = strings.Cut(rest, "VALUES\n")
-
-	// take removes what the rest must begin with.
-	take := func(want string) {
-		if !strings.HasPrefix(rest, want) {
-			t.Fatalf("starter.sql, %s: want %q at %.60q", table, want, rest)
-		}
-		rest = rest[len(want):]
-	}
-	// quoted takes a string with its quotes. A quote in it is written twice.
-	quoted := func() string {
-		take("'")
-		var b strings.Builder
-		for {
-			part, after, ok := strings.Cut(rest, "'")
-			if !ok {
-				t.Fatalf("starter.sql, %s: a string does not end", table)
-			}
-			b.WriteString(part)
-			rest = after
-			if !strings.HasPrefix(rest, "'") {
-				return b.String()
-			}
-			b.WriteByte('\'')
-			rest = rest[1:]
-		}
-	}
-	var rows []map[string]string
-	for {
-		row := map[string]string{}
-		take("(")
-		for i, c := range columns {
-			if i > 0 {
-				take(", ")
-			}
-			switch {
-			case strings.HasPrefix(rest, "NULL"):
-				take("NULL")
-			case strings.HasPrefix(rest, "decode("): // the land, one string to a line
-				take("decode(")
-				for strings.HasPrefix(rest, "\n") {
-					take("\n")
-					row[c] += quoted()
-				}
-				take(", 'hex')")
-			default:
-				row[c] = quoted()
-			}
-		}
-		take(")")
-		rows = append(rows, row)
-		if strings.HasPrefix(rest, ";") {
-			return rows
-		}
-		take(",\n")
-	}
 }
 
 func mustGenerate(t testing.TB, m Map, seed uint64) *Layout {

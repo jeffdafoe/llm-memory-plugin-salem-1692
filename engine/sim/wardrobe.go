@@ -728,6 +728,50 @@ func OutfitSpriteID(id ActorID) SpriteID {
 	return SpriteID(fmt.Sprintf("%x-%x-%x-%x-%x", sum[0:4], sum[4:6], sum[6:8], sum[8:10], sum[10:16]))
 }
 
+// OutfitPiece is one rig layer that somebody wears, by its name in salemLayerOrder,
+// with the colour of each ramp slot.
+type OutfitPiece struct {
+	Layer string
+	Ramps map[string]int
+}
+
+// OutfitLayers writes pieces as the layer list of an npc_sprite row, in the order
+// the rig stacks them, with the sheets of the curved or the straight figure. The
+// body must be among them. It does not ask whether a player may wear them.
+func OutfitLayers(curved bool, pieces []OutfitPiece) (json.RawMessage, error) {
+	var body, behind, front []outfitLayer
+	sorted := slices.Clone(pieces)
+	slices.SortStableFunc(sorted, func(a, b OutfitPiece) int {
+		return slices.Index(salemLayerOrder, a.Layer) - slices.Index(salemLayerOrder, b.Layer)
+	})
+	for i, p := range sorted {
+		if !slices.Contains(salemLayerOrder, p.Layer) {
+			return nil, fmt.Errorf("%w: %s is not a rig layer", ErrInvalidOutfit, p.Layer)
+		}
+		if i > 0 && sorted[i-1].Layer == p.Layer {
+			return nil, fmt.Errorf("%w: %s is worn twice", ErrInvalidOutfit, p.Layer)
+		}
+		sheet := SalemSheetRoot + p.Layer + ".png"
+		if curved && !salemSharedLayers[p.Layer] {
+			sheet = SalemSheetRoot + p.Layer + "_curved.png"
+		}
+		l := outfitLayer{Sheet: sheet, Ramps: p.Ramps}
+		switch p.Layer {
+		case "body":
+			body = append(body, l)
+		case "cloak_back":
+			l.Behind = true
+			behind = append(behind, l)
+		default:
+			front = append(front, l)
+		}
+	}
+	if len(body) != 1 {
+		return nil, fmt.Errorf("%w: no body", ErrInvalidOutfit)
+	}
+	return json.Marshal(slices.Concat(body, behind, front))
+}
+
 // NewOutfitSprite builds the rig sprite for an actor's outfit from a validated
 // layer list, on the salem_base rig. Sheet is the body layer's sheet (what a
 // one-sheet consumer would show); the name is the actor's, cut to
