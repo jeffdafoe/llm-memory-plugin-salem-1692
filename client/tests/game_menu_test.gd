@@ -17,6 +17,8 @@ const TESTS := [
     "_test_bar_works_inside_a_room",
     "_test_press_outside_closes",
     "_test_pack_and_menu_change_over",
+    "_test_touch",
+    "_test_another_window_closes_it",
     "_test_logout_puts_it_away",
     "_test_rows",
     "_test_admin_rows",
@@ -203,6 +205,59 @@ func _test_pack_and_menu_change_over() -> void:
     _done()
 
 
+## A finger, as the browser sends it: touch events, from which Godot makes the
+## mouse press and release that the GUI and main.gd's walk read.
+func _tap(at: Vector2) -> void:
+    for down in [true, false]:
+        var touch := InputEventScreenTouch.new()
+        touch.pressed = down
+        touch.position = at
+        Input.parse_input_event(touch)
+        Input.flush_buffered_events()
+        await process_frame
+
+
+## The whole tap: nothing of one that closes the menu may start a walk, which
+## main.gd arms on the press and sends on the release.
+func _test_touch() -> void:
+    var world: Node = Node.new()
+    var script := GDScript.new()
+    script.source_code = "extends Node\nvar armed := false\nvar walks := 0\nfunc _input(e: InputEvent) -> void:\n    if e is InputEventMouseButton:\n        if e.pressed:\n            armed = true\n        elif armed:\n            armed = false\n            walks += 1\n"
+    script.reload()
+    world.set_script(script)
+    root.add_child(world)
+    root.move_child(world, 0)
+    await process_frame
+    await _tap(Vector2(100, 400))
+    _check("a tap on the village walks", world.get("walks"), 1)
+    await _tap(_centre(_bar.menu_button))
+    _check("a tap on Menu opens it", _menu.visible, true)
+    await _tap(_centre(_bar.menu_button))
+    _check("and closes it", _menu.visible, false)
+    _menu.toggle()
+    world.set("walks", 0)
+    await _tap(Vector2(100, 400))
+    _check("a tap outside closes it and does not walk", [_menu.visible, world.get("walks")], [false, 0])
+    world.free()
+    _done()
+
+
+## main.gd's own path: the Pay box can open by itself over the open menu, which
+## would then take the first press on it. A room's window leaves the menu be.
+func _test_another_window_closes_it() -> void:
+    var main: Node2D = load("res://scripts/main.gd").new()
+    main.camera = load("res://scripts/camera.gd").new()
+    main.top_bar = _bar
+    _menu.toggle()
+    main._set_modal_blocker("interior", true)
+    _check("a room opens: the menu stays", _menu.visible, true)
+    main._set_modal_blocker("talk_pay", true)
+    _check("the Pay box opens: the menu goes", _menu.visible, false)
+    main.camera.free()
+    main.free()
+    _done()
+
+
 func _test_logout_puts_it_away() -> void:
     _menu.toggle()
     _bar.visible = false
@@ -292,6 +347,8 @@ func _test_phone_sizes() -> void:
     _check("under the bar", panel.get_global_rect().position.y, _guard.top_bar_height() + 6.0)
     _check("long names wrap, the panel is no wider", panel.size.x, 460.0)
     var tall := panel.size.y
+    # The shortest phone, 360x640 CSS px, is 1280 design px high upright.
+    _check("fits a short phone", panel.get_global_rect().end.y <= 1000.0, true)
     # Turned sideways it is lower: every row and the bar.
     _guard._upright = false
     root.size_changed.emit()

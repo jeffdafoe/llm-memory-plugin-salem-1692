@@ -2162,6 +2162,11 @@ func _set_modal_blocker(blocker_name: String, enabled: bool) -> void:
         return
     if enabled:
         _modal_blockers[blocker_name] = true
+        # The menu closes on any press outside it, so left open it would take
+        # the first press on a window that opens over it (the Pay box can open by
+        # itself). A room's window is under the bar, and the menu works in it.
+        if blocker_name != "interior" and top_bar != null:
+            top_bar.menu.close()
     else:
         _modal_blockers.erase(blocker_name)
     camera.modal_open = not _modal_blockers.is_empty()
