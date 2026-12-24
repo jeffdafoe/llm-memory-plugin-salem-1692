@@ -164,6 +164,7 @@ func _ready() -> void:
     content.add_child(_body)
 
     _figure = BoxContainer.new()
+    _figure.vertical = true
     _figure.add_theme_constant_override("separation", 8)
     _body.add_child(_figure)
     # The name sits above the character it names.

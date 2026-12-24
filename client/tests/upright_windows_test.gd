@@ -28,6 +28,7 @@ func _run_once() -> void:
     _guard._touch_text = true
     # Connected before the windows are built, as the guard's own handler is.
     root.size_changed.connect(_guard._apply_base)
+    await _test_character_window_on_a_desktop()
     for screen in [PHONE, TABLET]:
         await _test_character_window(screen)
         await _test_notice_board(screen)
@@ -60,6 +61,22 @@ func _buttons_off_screen(window: Node) -> Array:
     return window.find_children("*", "Button", true, false).filter(func(b: Button) -> bool:
         var at := b.get_global_rect()
         return b.is_visible_in_tree() and (at.position.x < 0.0 or at.end.x > wide)).map(func(b: Button) -> String: return b.text)
+
+
+## Opened on a desktop, never upright: the name over the figure, the choices beside.
+func _test_character_window_on_a_desktop() -> void:
+    _guard._touch_text = false
+    await _turn(SIDEWAYS)
+    var creator: Control = load("res://scripts/character_creator.gd").new()
+    root.add_child(creator)
+    creator._in_flight = true
+    creator.open(true, "Tess", {})
+    await _settle()
+    _check("desktop: the name over the figure", creator._name_edit.get_global_rect().end.y <= creator._preview_box.get_global_rect().position.y, true)
+    _check("desktop: a name of one line", creator._name_edit.size.y < 60.0, true)
+    _check("desktop: the figure is beside the choices", creator._figure.get_global_rect().end.x <= creator._rows.get_global_rect().position.x, true)
+    creator.free()
+    _guard._touch_text = true
 
 
 func _test_character_window(screen: Vector2i) -> void:
