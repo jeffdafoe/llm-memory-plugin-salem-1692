@@ -282,8 +282,10 @@ var (
 	// with no regrow clock) are unreachable through the world: the regen sweep
 	// that would drive the clock also restocks the plant, which flips it ripe
 	// before the clamp can be observed.
-	CropStageStateAtPct = cropStageState
-	ScaledRegrowPeriod  = scaledRegrowPeriod
+	CropStageStateAtPct = func(asset *Asset, row *ObjectRefresh, hasStock bool, now time.Time, pct int) string {
+		return cropStageState(asset, row, hasStock, now, pct, seasonLookChain(time.June, SnowTierNone))
+	}
+	ScaledRegrowPeriod = scaledRegrowPeriod
 
 	// The LLM-849 season art pick, for the month × tier × asset table.
 	SeasonLookChain = seasonLookChain
@@ -292,7 +294,7 @@ var (
 	// CropStageState is CropStageStateAtPct with no regrow scaling, the shape
 	// the LLM-576 tests were written against.
 	CropStageState = func(asset *Asset, row *ObjectRefresh, hasStock bool, now time.Time) string {
-		return cropStageState(asset, row, hasStock, now, 100)
+		return cropStageState(asset, row, hasStock, now, 100, seasonLookChain(time.June, SnowTierNone))
 	}
 )
 

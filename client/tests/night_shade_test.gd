@@ -228,6 +228,14 @@ func _test_tree_tiles_reads_only_trees_on_the_grid() -> void:
     stub.add_object("w1", "well", Vector2(0.0, 0.0))
     var tiles: Array[Vector2i] = _shade.tree_tiles()
     _check("only the tree is read", tiles.size() == 1)
+    # A felled forest tree (LLM-1527) is no wood until it stands again.
+    var tree: Node2D = stub.placed_objects["t1"]
+    for look in ["growth-1", "winter-snowy-growth-2"]:
+        tree.set_meta("current_state", look)
+        _check("%s darkens nothing" % look, _shade.tree_tiles().is_empty())
+    for look in ["autumn-bare-growth-3", "growth-4"]:
+        tree.set_meta("current_state", look)
+        _check("%s is a tree" % look, _shade.tree_tiles().size() == 1)
     # world (64, -32) is tile (2, -1) from the origin; the origin sits at (pad_x, pad_y).
     _check("its tile is offset by the grid padding", tiles.size() == 1 and tiles[0] == Vector2i(12, 4))
     _teardown_world(stub)

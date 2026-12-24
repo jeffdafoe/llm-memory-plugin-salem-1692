@@ -22,6 +22,8 @@ extends Node2D
 ## Unlike the dark it is drawn, not subtracted: a node under the tint that lamp
 ## light falls on.
 
+const ForestTree = preload("res://scripts/forest_tree.gd")
+
 const WOODS_RADIUS_TILES := 3.0
 ## Full darkness inside this many tiles of a tree; fades out to WOODS_RADIUS_TILES.
 const WOODS_CORE_TILES := 1.0
@@ -122,7 +124,7 @@ func tree_tiles() -> Array[Vector2i]:
     for node in world.placed_objects.values():
         if not is_instance_valid(node):
             continue
-        if not is_tree.call(str(node.get_meta("asset_id", ""))):
+        if not is_tree.call(str(node.get_meta("asset_id", ""))) or ForestTree.is_low(node):
             continue
         out.append(Vector2i(int(floor(node.position.x / TILE)) + world.pad_x,
                 int(floor(node.position.y / TILE)) + world.pad_y))

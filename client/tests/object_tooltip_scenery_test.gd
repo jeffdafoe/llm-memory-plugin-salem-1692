@@ -14,6 +14,7 @@ const TESTS := [
     "_test_other_scenery_is_silent",
     "_test_a_name_wins",
     "_test_the_editor_shows_the_asset",
+    "_test_a_forest_tree_says_its_logs",
 ]
 const ASSETS := {
     "stake": {"name": "Survey Stake 2", "category": "survey"},
@@ -59,6 +60,16 @@ func _check(label: String, got, want) -> void:
 
 func _done() -> void:
     _completed[_current] = true
+
+
+## A forest tree (LLM-1527): the logs of a full one, and why a growing one gives none.
+func _test_a_forest_tree_says_its_logs() -> void:
+    var forest = load("res://scripts/forest_tree.gd")
+    _check("a full tree", forest.logs_text(6, "winter-leaves-growth-4"), "6 logs")
+    _check("a stump", forest.logs_text(0, "winter-growth-1"), "Felled, and growing back")
+    _check("a sapling", forest.logs_text(0, "growth-2"), "Too young to fell")
+    _check("no growth in a village tree's look", forest.stage("autumn-clean"), 0)
+    _done()
 
 
 ## What the tooltip says over an object, or "" when it is not shown.

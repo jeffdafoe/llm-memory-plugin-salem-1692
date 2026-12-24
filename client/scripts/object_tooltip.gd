@@ -6,6 +6,8 @@ extends CanvasLayer
 ## UI Controls on CanvasLayers consume events between _input and
 ## _unhandled_input, so hover detection must happen in _input.
 
+const ForestTree = preload("res://scripts/forest_tree.gd")
+
 const COLOR_BG = Color(0.10, 0.08, 0.06, 0.92)
 const COLOR_BORDER = Color(0.45, 0.35, 0.22, 0.8)
 const COLOR_TEXT = Color(0.85, 0.75, 0.55, 1.0)
@@ -309,7 +311,9 @@ func _on_count_loaded(result: int, response_code: int, _headers: PackedStringArr
         return
     var n: int = int(json.get("available", 0))
     var item: String = str(json.get("item", "berries"))
-    if n <= 0:
+    if item == ForestTree.YIELD:
+        _berry_label.text = ForestTree.logs_text(n, str(_hovered_node.get_meta("current_state", "")))
+    elif n <= 0:
         # A source that still satisfies a need in place — a well you can still
         # drink from whose water-pail forage stock is spent — is not exhausted,
         # so suppress the berry-bush "Picked clean" line for it (LLM-282). A

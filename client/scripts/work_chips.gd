@@ -25,8 +25,8 @@ var _age := 0.0
 ## wood for the rest.
 static func palette(name: String) -> Array:
     var n := name.to_lower()
-    for word in ["tree", "maple", "oak", "elm", "pine", "log", "branch", "bough"]:
-        if n.contains(word):
+    for word in ["tree", "maple", "oak", "elm", "pine", "hemlock", "chestnut", "birch", " ash", "log", "branch", "bough"]:
+        if (" " + n).contains(word):
             return BARK + BARK + LEAF
     if n.contains("well"):
         return STONE + STONE + WOOD
