@@ -87,7 +87,8 @@ jobs:
 
             # It knows one admin, "keeper", and writes down the keys it gets.
             # create-agents.sh looks for the text "memory-api create-agents" in it,
-            # and restarts nothing after "No changes.".
+            # and restarts nothing after "No changes.". The second part answers the
+            # deploy, which asks whether the engine's key is known.
             - name: Put a stand-in for llm-memory-api in place
               run: |
                   sudo tee /usr/local/bin/memory-api > /dev/null <<'SH'
@@ -104,6 +105,21 @@ jobs:
                   echo "No changes."
                   SH
                   sudo chmod 755 /usr/local/bin/memory-api
+                  sudo tee /opt/memory-api.py > /dev/null <<'PY'
+                  import http.server, os
+                  class Handler(http.server.BaseHTTPRequestHandler):
+                      def do_POST(self):
+                          keys = []
+                          if os.path.exists("/root/accounts"):
+                              keys = [line.split("|")[0] for line in open("/root/accounts")]
+                          known = self.headers["Authorization"] == "Bearer " + (keys or ["none"])[-1]
+                          self.send_response(200 if known else 403)
+                          self.send_header("Content-Length", "2")
+                          self.end_headers()
+                          self.wfile.write(b"{}")
+                  http.server.HTTPServer(("127.0.0.1", 3100), Handler).serve_forever()
+                  PY
+                  sudo systemd-run --unit=memory-api-stand-in /usr/bin/python3 /opt/memory-api.py
 
             - name: Check that an install stops at a wrong admin account
               run: |
@@ -119,10 +135,12 @@ jobs:
                       echo "the deploy went on without the accounts"
                       exit 1
                   fi
-                  grep -q 'are not made yet' "$RUNNER_TEMP/pending.log"
+                  grep -q "does not know the engine's key" "$RUNNER_TEMP/pending.log"
 
             - name: Run install.sh again and give the right one
-              run: sudo --preserve-env=HOST,OPENROUTER_KEY expect .github/scripts/fresh-install.exp accounts keeper
+              run: |
+                  set -o pipefail
+                  sudo --preserve-env=HOST,OPENROUTER_KEY expect .github/scripts/fresh-install.exp accounts keeper | tee "$RUNNER_TEMP/right.log"
 
             - name: Check the keys
               run: |
@@ -142,8 +160,8 @@ jobs:
                       echo "the OpenRouter key is in these files"
                       exit 1
                   fi
-                  sudo journalctl --no-pager > "$RUNNER_TEMP/journal"
-                  if sudo grep -rlFf "$RUNNER_TEMP/keys" /var/log || grep -qFf "$RUNNER_TEMP/keys" "$RUNNER_TEMP/journal"; then
+                  sudo journalctl --no-pager > "$RUNNER_TEMP/journal.log"
+                  if sudo grep -rlFf "$RUNNER_TEMP/keys" /var/log "$RUNNER_TEMP"/*.log; then
                       echo "a key is in a log"
                       exit 1
                   fi
@@ -287,6 +305,22 @@ jobs:
                   fi
                   grep -q 'must set village_server_name' "$RUNNER_TEMP/refused.log"
                   test "$(systemctl show salem-engine -p MainPID --value)" = "$before"
+                  sudo mv "$settings.bak" "$settings"
+
+            - name: Check that a deploy with an unknown engine key leaves the engine running
+              run: |
+                  set -euo pipefail
+                  settings="$REPO/infrastructure/local-secrets.yml"
+                  before="$(systemctl show salem-engine -p MainPID --value)"
+                  env="$(sudo sha256sum /etc/salem-1692/env)"
+                  sudo sed -i.bak "s/^llm_memory_engine_key:.*/llm_memory_engine_key: \"$(printf '0%.0s' {1..64})\"/" "$settings"
+                  if sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/unknown-key.log"; then
+                      echo "the deploy did not stop"
+                      exit 1
+                  fi
+                  grep -q "does not know the engine's key" "$RUNNER_TEMP/unknown-key.log"
+                  test "$(systemctl show salem-engine -p MainPID --value)" = "$before"
+                  test "$(sudo sha256sum /etc/salem-1692/env)" = "$env"
                   sudo mv "$settings.bak" "$settings"
 
             - name: Show the engine's log
