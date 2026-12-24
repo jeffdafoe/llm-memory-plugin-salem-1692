@@ -44,10 +44,10 @@ func seedChurch(t *testing.T, f *integrationFixture) (land []byte) {
 		{`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h)
 		  VALUES ($1, 'default', '/tilesets/tiny-swords/buildings/blue/Monastery.png', 0, 0, 192, 320)`, []any{buryingChurchArt}},
 		{`INSERT INTO asset (id, name, category) VALUES ('9ea9d7d9-f0d9-4ba1-8262-3a12642abad4', 'Thick Grass', 'nature') ON CONFLICT (id) DO NOTHING`, nil},
-		{`INSERT INTO village_object (id, x, y, asset_id, display_name, entry_policy, snapshot_gen) VALUES
-		  ($1, 4310.22998046875, 476.857757568359, $2, 'Church', 'open', 7),
-		  ('019d98bd-98f7-7f16-a38f-e1ac806d18df', 4191.296875, 533.656982421875, '9ea9d7d9-f0d9-4ba1-8262-3a12642abad4', '', 'closed', 7),
-		  ('019d98bd-d54e-7cd2-acc3-acd75b1a55da', 4304.26806640625, 551.230163574219, '9ea9d7d9-f0d9-4ba1-8262-3a12642abad4', '', 'closed', 7)`,
+		{`INSERT INTO village_object (id, x, y, asset_id, display_name, entry_policy, snapshot_gen, placed_by) VALUES
+		  ($1, 4310.22998046875, 476.857757568359, $2, 'Church', 'open', 7, 'wendy'),
+		  ('019d98bd-98f7-7f16-a38f-e1ac806d18df', 4191.296875, 533.656982421875, '9ea9d7d9-f0d9-4ba1-8262-3a12642abad4', '', 'closed', 7, 'wendy'),
+		  ('019d98bd-d54e-7cd2-acc3-acd75b1a55da', 4304.26806640625, 551.230163574219, '9ea9d7d9-f0d9-4ba1-8262-3a12642abad4', '', 'closed', 7, 'wendy')`,
 			[]any{buryingChurch, buryingChurchArt}},
 		{`INSERT INTO structure (id, display_name, snapshot_gen) VALUES ($1, 'Church', 9)`, []any{buryingChurch}},
 		{`INSERT INTO village_terrain (id, width, height, data) VALUES (1, $1, $2, $3)
@@ -109,19 +109,28 @@ func TestBuryingGroundMigration_Integration(t *testing.T) {
 	rows := func() (s string) {
 		t.Helper()
 		// snapshot_gen aside, which the down moves up to the last checkpoint's.
+		// (The land's updated_by and updated_at change too.)
 		if err := f.Pool.QueryRow(ctx, `SELECT concat_ws(' ',
 			(SELECT jsonb_agg(to_jsonb(o) - 'snapshot_gen' ORDER BY o.id) FROM village_object o),
 			(SELECT jsonb_agg(to_jsonb(o) - 'snapshot_gen' ORDER BY o.id) FROM structure o),
-			(SELECT to_jsonb(a) FROM asset a WHERE id = $1), (SELECT jsonb_agg(to_jsonb(s) - 'id') FROM asset_state s WHERE asset_id = $1))`, buryingChurchArt).Scan(&s); err != nil {
+			(SELECT to_jsonb(a) FROM asset a WHERE id = $1), (SELECT jsonb_agg(to_jsonb(s)) FROM asset_state s WHERE asset_id = $1))`, buryingChurchArt).Scan(&s); err != nil {
 			t.Fatal(err)
 		}
 		return s
 	}
 	was := rows()
 	up, down := buryingSQL(t, "up"), buryingSQL(t, "down")
+	var first string
 	for _, run := range []string{"first run", "rerun"} {
 		if _, err := f.Pool.Exec(ctx, up); err != nil {
 			t.Fatalf("%s: %v", run, err)
+		}
+		now := rows() + string(buryingLand(t, f))
+		if first == "" {
+			first = now
+		}
+		if now != first {
+			t.Error("the rerun changed the village")
 		}
 		if n := buryingCount(t, f, placed); n != buryingPieces {
 			t.Errorf("%s: %d pieces, want %d", run, n, buryingPieces)
@@ -134,8 +143,7 @@ func TestBuryingGroundMigration_Integration(t *testing.T) {
 		{"the Church, its structure and the plants", `SELECT (SELECT count(*) FROM village_object WHERE display_name = 'Church' OR id::text LIKE '019d98bd%') + (SELECT count(*) FROM structure WHERE display_name = 'Church')`, 0},
 		{"the Blue Monastery", `SELECT count(*) FROM asset WHERE name = 'Blue Monastery'`, 0},
 		{"states of the Blue Monastery", `SELECT count(*) FROM asset_state WHERE asset_id = '` + buryingChurchArt + `'`, 0},
-		{"rows the next checkpoint would sweep", `SELECT count(*) FROM village_object WHERE snapshot_gen < 7`, 0},
-		{"a named place", `SELECT count(*) FROM structure WHERE id = '` + buryingGate + `' AND display_name = 'Burying Ground' AND snapshot_gen >= 9`, 1},
+		{"a named place", `SELECT count(*) FROM structure WHERE id = '` + buryingGate + `' AND display_name = 'Burying Ground'`, 1},
 		{"rough grass", `SELECT count(*) FROM llm1557_ground WHERE now = 7`, 146},
 		{"season looks", `SELECT count(*) FROM asset_state_tag t JOIN asset_state s ON s.id = t.state_id WHERE s.sheet LIKE 'res://assets/burying-ground/%' AND t.tag <> 'season-' || s.state`, 0},
 	} {
@@ -193,6 +201,45 @@ func TestBuryingGroundOnTheWiderMap_Integration(t *testing.T) {
 			t.Errorf("tile (%d, %d) is %d, want %d", c.x, c.y, b, c.want)
 		}
 	}
+	if _, err := f.Pool.Exec(t.Context(), buryingSQL(t, "down")); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(buryingLand(t, f), wide) {
+		t.Error("the down did not put the wider land back")
+	}
+}
+
+// The engine's own save sweeps every row older than the newest generation. What the
+// up placed and what the down brings back must both live through one.
+func TestBuryingGroundOutlivesACheckpoint_Integration(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	seedChurch(t, f)
+	seedBuryingWorldState(t, f)
+	save := func() {
+		t.Helper()
+		w := loadBuryingWorld(ctx, t, f)
+		if err := SaveWorld(ctx, NewRepository(f.Pool), w.BuildCheckpointSnapshot()); err != nil {
+			t.Fatalf("SaveWorld: %v", err)
+		}
+	}
+	for _, c := range []struct {
+		way                string
+		objects, buildings int
+		name               string
+	}{{"up", buryingPieces, 1, "Burying Ground"}, {"down", 3, 1, "Church"}} {
+		if _, err := f.Pool.Exec(ctx, buryingSQL(t, c.way)); err != nil {
+			t.Fatalf("%s: %v", c.way, err)
+		}
+		save()
+		save()
+		if n := buryingCount(t, f, `SELECT count(*) FROM village_object`); n != c.objects {
+			t.Errorf("after the %s and two saves: %d things, want %d", c.way, n, c.objects)
+		}
+		if n := buryingCount(t, f, `SELECT count(*) FROM structure WHERE display_name = $1`, c.name); n != c.buildings {
+			t.Errorf("after the %s and two saves: %d structures named %s", c.way, n, c.name)
+		}
+	}
 }
 
 func TestBuryingGroundMigrationRefuses_Integration(t *testing.T) {
@@ -201,8 +248,12 @@ func TestBuryingGroundMigrationRefuses_Integration(t *testing.T) {
 		{"a tent on the site", "up", `INSERT INTO village_object (x, y, asset_id) VALUES (4400, 600, '9ea9d7d9-f0d9-4ba1-8262-3a12642abad4')`, "stand on the site"},
 		{"water on the site", "up", `UPDATE village_terrain SET data = set_byte(data, (15 + 112) * width + 130 + width - 160, 5)`, "not dry land"},
 		{"a map of another size", "up", `UPDATE village_terrain SET width = 180, height = 220`, "not one this knows"},
+		{"a plant moved away", "up", `UPDATE village_object SET x = 0 WHERE id = '019d98bd-98f7-7f16-a38f-e1ac806d18df'`, "was moved"},
 		{"a second Blue Monastery", "up", `INSERT INTO village_object (x, y, asset_id) VALUES (0, 0, '` + buryingChurchArt + `')`, "more on it"},
-		{"a stone moved", "down", `UPDATE village_object SET x = x + 1 WHERE id = '` + buryingGate + `'`, "where the up put them"},
+		{"a stone moved", "down", `UPDATE village_object SET x = x + 1 WHERE id = '` + buryingGate + `'`, "as the up put them"},
+		{"a stone changed for another", "down", `UPDATE village_object SET asset_id = (SELECT id FROM asset WHERE name = 'Headstone 2') WHERE asset_id = (SELECT id FROM asset WHERE name = 'Headstone 1')`, "as the up put them"},
+		{"someone works there", "down", `INSERT INTO actor (id, display_name, current_x, current_y, work_structure_id) VALUES ('019d0000-0000-7000-8000-000000001558', 'Sexton', 0, 0, '` + buryingGate + `')`, "lives, works or is in it"},
+		{"a map of another size on the way back", "down", `UPDATE village_terrain SET width = 180, height = 220`, "not one this knows"},
 		{"a second headstone elsewhere", "down", `INSERT INTO village_object (x, y, asset_id) SELECT 0, 0, id FROM asset WHERE name = 'Headstone 1'`, "use its assets"},
 		{"rough grass elsewhere", "down", `UPDATE village_terrain SET data = set_byte(data, 0, 7)`, "rough grass elsewhere"},
 	} {
@@ -252,9 +303,7 @@ func TestAVillagerWalksIntoTheBuryingGround_Integration(t *testing.T) {
 	if _, err := f.Pool.Exec(ctx, `INSERT INTO actor (id, display_name, llm_memory_agent, current_x, current_y) VALUES ($1, 'Test Walker', 'test-walker', 110, 22)`, walker); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.Pool.Exec(ctx, `INSERT INTO world_state (id, phase) VALUES (1, 'day') ON CONFLICT DO NOTHING`); err != nil {
-		t.Fatal(err)
-	}
+	seedBuryingWorldState(t, f)
 	w := loadBuryingWorld(ctx, t, f)
 	for _, name := range []string{"Burying Ground", "the burying ground", buryingGate} {
 		out, err := sim.MoveToDestination(walker, name, nil, sim.RememberedPlaces{}, time.Now().UTC()).Fn(w)
@@ -278,6 +327,13 @@ func TestAVillagerWalksIntoTheBuryingGround_Integration(t *testing.T) {
 			t.Errorf("move_to %q ends at tile (%d, %d), through the gate %v", name, x, y, gate)
 		}
 		w.Actors[walker].MoveIntent = nil
+	}
+}
+
+func seedBuryingWorldState(t *testing.T, f *integrationFixture) {
+	t.Helper()
+	if _, err := f.Pool.Exec(t.Context(), `INSERT INTO world_state (id, phase) VALUES (1, 'day') ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
 	}
 }
 

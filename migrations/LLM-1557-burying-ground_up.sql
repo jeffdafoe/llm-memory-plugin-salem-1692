@@ -242,6 +242,12 @@ BEGIN
         RAISE EXCEPTION 'LLM-1557: something is attached to the Church, or someone lives, works or is in it';
     END IF;
 
+    -- The two plants, if they are still there, are still plants on the site.
+    IF EXISTS (SELECT 1 FROM village_object o JOIN (VALUES ('019d98bd-98f7-7f16-a38f-e1ac806d18df'::uuid, 130, 16), ('019d98bd-d54e-7cd2-acc3-acd75b1a55da'::uuid, 134, 17)) p (id, x, y) ON p.id = o.id
+                WHERE o.asset_id IS DISTINCT FROM '9ea9d7d9-f0d9-4ba1-8262-3a12642abad4' OR floor(o.x / 32) <> p.x OR floor(o.y / 32) <> p.y) THEN
+        RAISE EXCEPTION 'LLM-1557: a Thick Grass on the site was moved, or is something else now';
+    END IF;
+
     CREATE TEMP TABLE llm1557_place (id uuid PRIMARY KEY, name text, x double precision, y double precision) ON COMMIT DROP;
     INSERT INTO llm1557_place VALUES
         ('9ee80317-9064-5951-8179-e29707f1704c', 'Stone Wall 2', 4112, 378),
