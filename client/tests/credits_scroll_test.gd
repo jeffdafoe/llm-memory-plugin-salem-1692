@@ -20,6 +20,7 @@ const TESTS := [
     "_test_credit_links_are_https",
     "_test_open_unrolls_and_close_ends",
     "_test_fits_design_canvas",
+    "_test_no_line_is_wider_than_the_paper",
     "_test_link_opens_on_tap_not_drag",
     "_test_menu_row_opens_credits",
     "_test_every_freesound_sound_is_credited",
@@ -169,12 +170,41 @@ func _test_fits_design_canvas() -> void:
     _check("text fits, or the paper has room to roll", content_height <= scroll.body_scroll.size.y or scroll.roll_room() > 0.0, true)
     _check("scroll fits the canvas height", column.size.y <= view.y - 2.0 * scroll.VIEWPORT_MARGIN, true)
     _check("scroll fits the canvas width", column.size.x <= view.x, true)
-    _check("rods are pixel art at an integer scale", scroll.top_rod.size, Vector2(scroll._rod_width_px, scroll.ROD_HEIGHT_PX) * scroll.ROD_PIXEL)
+    _check("rods are pixel art at an integer scale", scroll.top_rod.size, Vector2(scroll._rod_width_px, scroll.ROD_HEIGHT_PX) * scroll._rod_pixel)
     _check("paper sits between the rods", scroll.clipper.size.x, scroll.paper.size.x)
     scroll.close()
     scroll.queue_free()
     root.size = old_size
     await process_frame
+    _done()
+
+
+## Every line must fit across the paper: a wider one pushes the text off to the
+## right, where the paper cuts it. Text is half as big again on a touch screen,
+## and a phone held upright is the narrowest place there is (720 design px).
+func _test_no_line_is_wider_than_the_paper() -> void:
+    var guard: Node = root.get_node("OrientationGuard")
+    for place in [["desktop", false, Vector2i(1280, 720)], ["tablet, sideways", true, Vector2i(1280, 720)],
+            ["phone, upright", true, Vector2i(720, 1558)]]:
+        guard._touch_text = place[1]
+        var viewport := SubViewport.new()
+        viewport.size = place[2]
+        root.add_child(viewport)
+        var scroll: CanvasLayer = _scroll_script().new()
+        viewport.add_child(scroll)
+        scroll.open()
+        await create_timer(scroll.UNROLL_SEC + 0.2).timeout
+        var paper: Rect2 = scroll.paper.get_global_rect()
+        var widest := 0.0
+        for line in scroll.content.get_children():
+            widest = maxf(widest, line.get_combined_minimum_size().x)
+        _check("%s: the widest line (%d) fits the text's width (%d)" % [place[0], widest, scroll.body_scroll.custom_minimum_size.x],
+            widest <= scroll.body_scroll.custom_minimum_size.x, true)
+        _check("%s: the paper is as wide as the part that shows" % place[0], paper.size.x, scroll.clipper.size.x)
+        _check("%s: the scroll fits the screen" % place[0], scroll.top_rod.size.x <= place[2].x, true)
+        _check("%s: rods in whole pixels" % place[0], fmod(scroll.top_rod.size.y, scroll.ROD_HEIGHT_PX), 0.0)
+        viewport.free()
+    guard._touch_text = false
     _done()
 
 

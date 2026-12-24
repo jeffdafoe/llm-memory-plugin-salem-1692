@@ -52,6 +52,6 @@ Fonts, sounds and the talk keyboard's word list (`client/assets/words/`, from SC
 
 ## Credits
 
-Heavily inspired by [Brunnfeld Agentic World](https://github.com/Dominien/brunnfeld-agentic-world).
+Heavily inspired by [Brunnfeld Agentic World](https://github.com/marcopatzelt/brunnfeld-agentic-world).
 
 The code is released under the [MIT License](LICENSE). The art is CC0, as above.
