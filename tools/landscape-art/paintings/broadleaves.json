@@ -1,0 +1,54 @@
+{
+  "model": "google/gemini-nano-banana-3",
+  "painted": "2026-12-24, through OpenRouter",
+  "style": "for a 2D village game set in New England in 1692. The reference picture is a hemlock from the same game: match its painting style, brushwork, depth, softness, light and level of detail, so both look painted by the same artist, but do not copy its shape, species or colors. ",
+  "finish": "Large clear clusters of light and shade that still read when the picture is shrunk to 120 pixels tall. Soft daylight from the upper left, seen from the front and slightly above. A smooth hand-painted illustration with visible brush shapes: not pixel art, no blocky pixels, not a photograph. One tree only, centered, whole, with a small margin. No ground, no grass, no cast shadow, no fallen leaves, no snow, no other objects, no text, no border. Transparent background.",
+  "bare": "This is a tree from a 2D village game. Paint the very same tree in winter, completely bare: remove every leaf. Keep the picture's size, the trunk, the roots and the limbs that show exactly where they are, and let the limbs carry on through where the leaves were, dividing into finer branches and twigs that fill the same outline as the crown had. Limbs have thickness, bends and bark; twigs are fine but not thin as wire. Same painting style, same light from the upper left. No leaves, no snow, no ground, no cast shadow, no text, no border. Transparent background.",
+  "trees": {
+    "red-oak-1": {
+      "aspect_ratio": "1:1",
+      "subject": "A single old northern red oak (Quercus rubra), the whole tree from root flare to top, painted as scenery ",
+      "shape": "The shape: broad and grand, a little wider than a circle, about 1.15 times as tall as it is wide. A stout dark grey trunk with rough ridges divides low into heavy limbs that reach out nearly level. The crown is six or seven big, separate, rounded masses of leaves at different heights, each brightly lit on top and dark underneath, with deep shadowed gaps between them where the limbs show. An uneven, bumpy outline, one mass reaching out farther on the left. Clumps of lobed oak leaves in deep summer green, yellow-green on the lit tops. "
+    },
+    "red-oak-2": {
+      "aspect_ratio": "4:5",
+      "subject": "A single northern red oak (Quercus rubra), the whole tree from root flare to top, painted as scenery ",
+      "shape": "The shape: tall and strong, about 1.3 times as tall as wide, with a thick dark grey trunk and one great limb low on the right that carries its own mass of leaves. The crown is several big stacked, rounded masses of leaves, each brightly lit on top and dark underneath, with a few clear gaps of sky and limb between them, ending in an uneven, rounded top. Clumps of lobed oak leaves in deep summer green, yellow-green on the lit tops. "
+    },
+    "red-oak-3": {
+      "aspect_ratio": "4:5",
+      "subject": "A single northern red oak (Quercus rubra), the whole tree from root flare to top, painted as scenery ",
+      "shape": "The shape: an old, wind-shaped oak, about 1.15 times as tall as wide, its thick dark grey trunk leaning a little to the left and forking into two great limbs. The crown is lopsided: a high mass of leaves on the right, a lower, wider one on the left, and three or four smaller ones between, each brightly lit on top and dark underneath, with clear gaps of sky and limb between them. Clumps of lobed oak leaves in deep summer green, yellow-green on the lit tops. "
+    },
+    "white-ash-1": {
+      "aspect_ratio": "2:3",
+      "subject": "A single white ash (Fraxinus americana), the whole tree from root flare to top, painted as scenery ",
+      "shape": "The shape: slim and upright, about 1.6 times as tall as wide, a straight ash-grey trunk with fine ridges, steep rising limbs, and a light, airy, upright oval crown made of loose, feathery sprays of slender leaflets in five or six separate tufts, each lit on top and dark underneath, with small gaps where the pale limbs show. An uneven, soft outline. Fresh summer green, lighter on the lit tops. "
+    },
+    "white-ash-2": {
+      "aspect_ratio": "9:16",
+      "subject": "A single young white ash (Fraxinus americana), the whole tree from root flare to top, painted as scenery ",
+      "shape": "The shape: slender, about 1.7 times as tall as wide, with a straight pale grey trunk that forks once into two rising limbs, and an open, slightly lopsided crown of drooping, feathery sprays of slender leaflets in separate tufts, fuller on the right, each lit on top and dark underneath, with sky between them. Fresh summer green, lighter on the lit tops. "
+    },
+    "white-ash-3": {
+      "aspect_ratio": "3:4",
+      "subject": "A single white ash (Fraxinus americana), the whole tree from root flare to top, painted as scenery ",
+      "shape": "The shape: about 1.4 times as tall as wide, a straight pale ash-grey trunk with fine ridges, rising limbs, and a fuller, rounded, light crown of loose, feathery sprays of slender leaflets in seven or eight separate tufts, each lit on top and dark underneath, with small gaps where the pale limbs show. An uneven, soft outline. Fresh summer green, lighter on the lit tops. "
+    },
+    "sugar-maple-1": {
+      "aspect_ratio": "3:4",
+      "subject": "A single sugar maple (Acer saccharum), the whole tree from root flare to top, painted as scenery ",
+      "shape": "The shape: about 1.35 times as tall as wide, a short, sturdy brown-grey trunk that divides into rising limbs, and a full, upright, egg-shaped crown made of eight or nine big, soft, overlapping masses of leaves, each brightly lit on top and shaded underneath, with a few dark gaps where limbs show. A gently bumpy, uneven outline. Clumps of small pointed maple leaves in bright, warm summer green, yellow-green on the lit tops. "
+    },
+    "sugar-maple-2": {
+      "aspect_ratio": "4:5",
+      "subject": "A single sugar maple (Acer saccharum), the whole tree from root flare to top, painted as scenery ",
+      "shape": "The shape: broad and friendly, about 1.2 times as tall as wide, a brown-grey trunk forking low into three limbs, and a wide, rounded crown of separate, billowing masses of leaves, fuller on the left, each brightly lit on top and shaded underneath, with one clear gap near the middle where the fork shows. An uneven outline. Clumps of small pointed maple leaves in bright, warm summer green, yellow-green on the lit tops. "
+    },
+    "sugar-maple-3": {
+      "aspect_ratio": "2:3",
+      "subject": "A single sugar maple (Acer saccharum), the whole tree from root flare to top, painted as scenery ",
+      "shape": "The shape: taller and narrower, about 1.5 times as tall as wide, a straight brown-grey trunk, steep limbs, and a crown of soft, stacked masses of leaves that narrows to an uneven, rounded top, one low mass hanging out on the right, each brightly lit on top and shaded underneath, with small gaps between. Clumps of small pointed maple leaves in bright, warm summer green, yellow-green on the lit tops. "
+    }
+  }
+}
