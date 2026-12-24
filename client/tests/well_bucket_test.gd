@@ -28,11 +28,22 @@ const TESTS := [
     "_test_turns_wait_for_a_place",
     "_test_turn_not_taken",
     "_test_walking_off_ends_a_turn",
+    "_test_turn_gives_way",
+    "_test_map_walk_takes_over",
     "_test_turn_timer",
     "_test_drinking_at_from_the_agents_read",
 ]
 
 const Villager = preload("res://tests/villager_fixture.gd")
+
+# world.gd on the tree without its start-up (the village fetch). Compiled when
+# the test runs: world.gd needs the autoloads, which are not there at load.
+const QUIET_WORLD := """extends "res://scripts/world.gd"
+func _ready() -> void:
+    pass
+func _process(_delta: float) -> void:
+    pass
+"""
 
 var _world: Node2D = null
 var _failures := 0
@@ -530,6 +541,97 @@ func _test_walking_off_ends_a_turn() -> void:
     _done()
 
 
+## A turn breaks off for a new well, a real drink and sleep, and its timer does
+## not end what took over.
+func _test_turn_gives_way() -> void:
+    var there := _at_the_well(1)
+    var a: Node2D = there[1]
+    var bucket = null
+    _first_drink(there, 0)
+    bucket = there[0].get_node("WellBucket")
+
+    _world._on_well_turn_timer(a)
+    _started(0, "w2")
+    _check("drinking at another well: off this one's bucket",
+        [a.has_meta("well_turn"), a.has_meta("well_drink_at"), a.get_meta("drinking_at")], [false, false, "w2"])
+    _check("which goes down", bucket.state, WellBucket.State.SINKING)
+    _ended(0, "w1")
+    _check("the first well's late end: still drinking at the second", a.get_meta("drinking_at"), "w2")
+    _finish(bucket)
+
+    _started(0)
+    _world._on_well_turn_timer(a)
+    _finish(bucket)
+    _world.apply_npc_source_activity_changed({"id": "p0", "kind": "refresh", "object_id": "w1"})
+    _check("a real drink: takes the turn over at the bucket",
+        [a.has_meta("well_turn"), _doll(a).animation.ends_with("_kneel")], [false, true])
+    _world._on_well_turn_timer(a)
+    _check("the timer leaves it alone", [a.has_meta("well_turn"), _doll(a).animation.ends_with("_kneel")], [false, true])
+    _world.apply_npc_source_activity_changed({"id": "p0"})
+    _check("over: back to idle, the bucket up", [_doll(a).animation.ends_with("_idle"), bucket.state], [true, WellBucket.State.UP])
+
+    _world._on_well_turn_timer(a)
+    _world.apply_npc_dormancy_changed({"id": "p0", "state": "sleeping"})
+    _check("asleep: no turn", [a.has_meta("well_turn"), a.has_meta("well_drink_at")], [false, false])
+    _clear(there)
+    _done()
+
+
+## A walk on the map through the real npc_walking and npc_arrived handlers, with
+## the drawn steps running: started while they step in to the bucket, while they
+## drink, and while they step back.
+func _test_map_walk_takes_over() -> void:
+    var quiet := GDScript.new()
+    quiet.source_code = QUIET_WORLD
+    quiet.reload()
+    var off_tree := _world
+    _world = quiet.new()
+    root.add_child(_world)
+    _world._npc_sheets = Villager.sheets()
+    var events = load("res://scripts/event_client.gd").new()
+    events.world = _world
+    var api = root.get_node("VillageApi")
+    for phase in ["stepping in", "drinking", "stepping back"]:
+        var there := _at_the_well(1)
+        var a: Node2D = there[1]
+        var doll := _doll(a)
+        _world.add_child(a)
+        a.position = api.tile_to_world(0, 2)
+        there[0].position = api.tile_to_world(0, 0)
+        var stands := doll.position
+        _started(0)
+        _world._on_well_turn_timer(a)
+        if phase != "stepping in":
+            # Along the walk to the crank, the haul and the step in to drink.
+            for i in 8:
+                if doll.has_meta("work_tween") and doll.get_meta("work_tween").is_valid():
+                    doll.get_meta("work_tween").custom_step(10.0)
+                _finish(there[0].get_node("WellBucket"))
+            _check("%s: got to the bucket" % phase, a.get_meta("well_turn", ""), "drinking")
+        if phase == "stepping back":
+            _world._on_well_turn_timer(a)
+            _check("%s: on the way" % phase, doll.has_meta("well_walk_back"), true)
+        events._on_npc_walking({"id": "p0", "attempt_id": 1, "path": [{"x": 0, "y": 2}, {"x": 1, "y": 2}, {"x": 5, "y": 2}]})
+        _check("%s: the map walk has the sprite" % phase, doll.animation, &"east_walk")
+        await create_timer(0.5).timeout
+        _check("%s: and keeps it" % phase, doll.animation, &"east_walk")
+        _check("%s: drawn where they are" % phase, doll.position.is_equal_approx(stands), true)
+        events._on_npc_arrived({"id": "p0", "attempt_id": 1, "x": 5, "y": 2})
+        if a.has_meta("walking"):
+            _world._walk_clock_override_s = Time.get_ticks_msec() / 1000.0 + 60.0
+            _world._tick_npc_walk(a)
+            _world._walk_clock_override_s = -1.0
+        _check("%s: idle on arrival" % phase, doll.animation.ends_with("_idle"), true)
+        _check("%s: nothing left of the turn" % phase,
+            [a.has_meta("well_turn"), a.has_meta("well_drink_at"), doll.has_meta("well_walk"), doll.has_meta("well_walk_back"), doll.has_meta("work_base")],
+            [false, false, false, false, false])
+        _clear(there)
+    events.free()
+    _world.free()
+    _world = off_tree
+    _done()
+
+
 ## On the tree the turns come by themselves.
 func _test_turn_timer() -> void:
     var there := _at_the_well(1)
@@ -569,7 +671,8 @@ func _test_drinking_at_from_the_agents_read() -> void:
         _check("drawn", c != null, true)
         if c != null:
             _check("drinking at %s" % [at], str(c.get_meta("drinking_at", "")), at)
-            _check("turns to come: %s" % [at != ""], c.has_node("WellTurns"), at != "")
+            var timer: Timer = c.get_node_or_null("WellTurns")
+            _check("turns to come: %s" % [at != ""], timer != null and not timer.is_stopped(), at != "")
             _world.placed_npcs.erase("loaded")
             c.free()
     _world.objects_node = null
