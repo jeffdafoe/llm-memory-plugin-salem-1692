@@ -117,6 +117,10 @@ func _test_rank_table_follows_the_layer_order() -> void:
     for rank in _pack.LAYER_ORDER.size():
         _check("rank of terrain %d" % _pack.LAYER_ORDER[rank], table[_pack.LAYER_ORDER[rank]], rank)
     _check("id 0 is not a layer", table[0], -1)
+    # terrain.gd's ids run from DIRT (1) to ROUGH_GRASS (7); one with no layer
+    # would draw as deep water.
+    for terrain in range(1, 8):
+        _check("terrain %d has a layer" % terrain, _pack.LAYER_ORDER.has(terrain), true)
     _done()
 
 

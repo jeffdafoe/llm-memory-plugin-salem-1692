@@ -10,7 +10,7 @@ const TEXTURE_PX: int = 512
 const ATLAS_COLS: int = 3
 
 ## terrain.gd ids, drawn bottom to top.
-const LAYER_ORDER: Array[int] = [6, 5, 1, 2, 3, 4]
+const LAYER_ORDER: Array[int] = [6, 5, 1, 2, 3, 7, 4]
 
 ## The ground atlas per season. A season not named here draws summer.
 ## snowy is the ground under light or deep snow, any season.
@@ -27,13 +27,13 @@ const EDGE_NOISE: String = "res://assets/terrain/edge-noise.png"
 const EDGE_WOBBLE: float = 0.6
 
 ## Terrains whose blade tips reach past their edge.
-const FRINGE_TERRAINS: Array[int] = [2, 3]
+const FRINGE_TERRAINS: Array[int] = [2, 3, 7]
 ## Terrains that meet with no shadow or dark rim between them, per
 ## season (default for a season not named). Under snow the land types
 ## all look alike, so only cobbles and water keep their edges.
 const SOFT_EDGE_TERRAINS: Dictionary = {
-    "default": [2, 3],
-    "snowy": [1, 2, 3],
+    "default": [2, 3, 7],
+    "snowy": [1, 2, 3, 7],
 }
 ## Water: no edge shading of its own; it lies below the land, with a
 ## bank face, a shaded margin and a broken line of foam at the shore.

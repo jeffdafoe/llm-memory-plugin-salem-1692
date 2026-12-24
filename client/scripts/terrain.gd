@@ -8,6 +8,7 @@ const DARK_GRASS: int = 3
 const COBBLESTONE: int = 4
 const SHALLOW_WATER: int = 5
 const DEEP_WATER: int = 6
+const ROUGH_GRASS: int = 7
 
 # Logical terrain aliases
 const GRASS: int = LIGHT_GRASS

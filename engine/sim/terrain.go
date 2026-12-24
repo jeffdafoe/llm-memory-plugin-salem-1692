@@ -40,6 +40,7 @@ const (
 	TerrainCobblestone  byte = 4
 	TerrainShallowWater byte = 5
 	TerrainDeepWater    byte = 6
+	TerrainRoughGrass   byte = 7 // uncut grass, as in the burying ground (LLM-1557)
 )
 
 // Terrain holds the raw per-tile terrain bytes. Data is row-major,
@@ -60,7 +61,7 @@ func (t *Terrain) Validate() error {
 		return fmt.Errorf("%w: %d tiles, want %d", ErrInvalidTerrain, len(t.Data), MapW*MapH)
 	}
 	for i, b := range t.Data {
-		if b < TerrainDirt || b > TerrainDeepWater {
+		if b < TerrainDirt || b > TerrainRoughGrass {
 			return fmt.Errorf("%w: tile (%d,%d) is %d", ErrInvalidTerrain, i%MapW, i/MapW, b)
 		}
 	}
