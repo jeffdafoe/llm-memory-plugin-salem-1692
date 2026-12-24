@@ -12,8 +12,8 @@
 --      are day beats, the talk now before the meal (seq).
 --   3. next_mission_id of all five is chapter 2's first beat: for a beat with a
 --      part of the day it says what follows when the chapter has none left.
---   4. The talk's offer sends the player somewhere, as it is now often the first
---      thing they read. Only the text LLM-892 wrote is replaced.
+--   4. The talk's offer says where to find somebody, as it is now often the first
+--      thing they read. It must be true at any hour: it can be read at night too. Only the text LLM-892 wrote is replaced.
 --
 -- Players' progress rows are not touched: a player in the middle of the chapter
 -- keeps the open beat. ENGINE-OWNED reference data, read at boot; deploy.sh runs
@@ -37,7 +37,7 @@ UPDATE public.story_mission SET part_of_day = v.part, seq = v.seq, next_mission_
  WHERE story_mission.id = v.id;
 
 UPDATE public.story_mission
-   SET offer_text = 'No one in Salem knows who you are yet. The shops keep their doors open to anyone. Go in at one of them, and speak with whoever keeps it.'
+   SET offer_text = 'No one in Salem knows who you are yet. Find one of the villagers and talk with them. By day the shops keep their doors open, and whoever keeps one will hear you out.'
  WHERE id = 'arrival-5'
    AND offer_text = 'No one in Salem knows who you are yet. Find one of the villagers and talk with them.';
 

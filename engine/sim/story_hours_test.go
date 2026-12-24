@@ -140,6 +140,29 @@ func TestStoryByHourCatchesUp(t *testing.T) {
 	}
 }
 
+// A player in the middle of the old chain when the hours come in: the open beat
+// stays, and after it they get what fits the hour, once.
+func TestStoryByHourTakesOverTheOldChain(t *testing.T) {
+	w, pc := storyHoursWorld(t)
+	pc.Standing = 10
+	w.StoryProgress[pc.ID] = map[StoryMissionID]*StoryProgress{
+		"arrival-1": {MissionID: "arrival-1", OfferedAt: storyAt(1, 0), FinishedAt: storyAt(1, 0), CaughtUp: true},
+		"arrival-2": {MissionID: "arrival-2", OfferedAt: storyAt(1, 0)},
+	}
+	w.startStory(pc, storyAt(9, 0))
+	if got := openBeat(t, w, pc); got != "arrival-2" {
+		t.Fatalf("after the load: %q, want the fire still open", got)
+	}
+	w.finishStoryBeatsByTrigger(pc, StoryTriggerCampFireLit, nil, storyAt(10, 0))
+	for _, at := range []time.Time{storyAt(10, 1), storyAt(23, 0)} { // two more loads, one by night
+		w.startStory(pc, at)
+		if got := openBeat(t, w, pc); got != "arrival-5" || pc.Standing != 20 || len(w.StoryProgress[pc.ID]) != 3 {
+			t.Errorf("load at %s: %q open, Standing %d, %d rows; want the talk, 20 and 3",
+				at.Format("15:04"), got, pc.Standing, len(w.StoryProgress[pc.ID]))
+		}
+	}
+}
+
 // startStory also runs for every player at each load.
 func TestStoryByHourAtLoad(t *testing.T) {
 	done := func(id StoryMissionID) *StoryProgress {

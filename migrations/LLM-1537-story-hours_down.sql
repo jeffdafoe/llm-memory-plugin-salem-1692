@@ -16,7 +16,7 @@ UPDATE public.story_mission SET seq = v.seq, next_mission_id = v.next
 UPDATE public.story_mission
    SET offer_text = 'No one in Salem knows who you are yet. Find one of the villagers and talk with them.'
  WHERE id = 'arrival-5'
-   AND offer_text = 'No one in Salem knows who you are yet. The shops keep their doors open to anyone. Go in at one of them, and speak with whoever keeps it.';
+   AND offer_text = 'No one in Salem knows who you are yet. Find one of the villagers and talk with them. By day the shops keep their doors open, and whoever keeps one will hear you out.';
 
 -- next_mission_id is a deferred FK; fire its checks now, since ALTER TABLE
 -- refuses a table with pending trigger events.

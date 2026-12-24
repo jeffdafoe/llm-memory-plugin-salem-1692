@@ -13,7 +13,14 @@ import (
 )
 
 func TestIntegration_Story_ChaptersAreSeeded(t *testing.T) {
-	f := newFixture(t)
+	t.Run("our database", func(t *testing.T) { checkSeededChapters(t, newFixture(t)) })
+	// The starter copy brings the rows as they were when it was made; the later
+	// migrations must change those too.
+	t.Run("a new install", func(t *testing.T) { checkSeededChapters(t, newInstall(t)) })
+}
+
+func checkSeededChapters(t *testing.T, f *integrationFixture) {
+	t.Helper()
 	repo := NewRepository(f.Pool)
 	missions, err := repo.Story.LoadMissions(t.Context())
 	if err != nil {
