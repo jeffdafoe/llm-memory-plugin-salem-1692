@@ -159,7 +159,7 @@ func _land(tile: int, version: String) -> Array:
     var bytes := PackedByteArray()
     bytes.resize(_world.map_width * _world.map_height)
     bytes.fill(tile)
-    return [200, JSON.stringify({"map_w": _world.map_width, "map_h": _world.map_height, "pad_x": 60, "pad_y": 112,
+    return [200, JSON.stringify({"map_w": _world.map_width, "map_h": _world.map_height, "pad_x": _world.pad_x, "pad_y": _world.pad_y,
         "tile_size": 32, "data": Marshalls.raw_to_base64(bytes), "version": version})]
 
 
@@ -309,7 +309,7 @@ func _test_news_during_a_save() -> void:
 ## land, so it must not be lost, not even when the tab was closed in between.
 func _test_answer_lost() -> void:
     # The engine's version of the same land (engine/sim/terrain_test.go).
-    _check("version", _saver._version_of(_saver._flat()), "e3cacab543627ac907199a2939420b1900a452b6aa1cd54a644dd251f6686dd8")
+    _check("version", _saver._version_of(_saver._flat()), "21f529a74846ed91ef7a1fe7f32f1625bb9ee0ae170efd35f3c712b21ac08e1c")
     for closed in [false, true]:
         _saver.version = "v1"
         _asked = []

@@ -40,11 +40,11 @@ func walk_speed_px_per_s() -> float:
 ## Engine grid geometry. The v2 engine places actors on an internal tile grid
 ## where world (0,0) maps to internal tile (pad_x, pad_y) and one tile spans
 ## tile_size world pixels. These defaults mirror the engine constants
-## (engine/sim/pathfind.go padX=60 / padY=112, tile size 32) and the values
+## (engine/sim/pathfind.go padX=100 / padY=112, tile size 32) and the values
 ## world.gd already uses; refresh_geometry() re-seeds them from the terrain DTO
 ## (which carries pad/tile_size) so the conversion can't drift if the engine
 ## ever changes the grid.
-var pad_x: int = 60
+var pad_x: int = 100
 var pad_y: int = 112
 var tile_size: int = 32
 

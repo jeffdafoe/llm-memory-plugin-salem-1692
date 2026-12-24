@@ -26,6 +26,12 @@ const (
 	starterSecret = "zzprivate"
 )
 
+// cell is the place of a village tile in the land's bytes.
+func cell(x, y int) string {
+	t := sim.VillageTile{X: x, Y: y}.Grid()
+	return fmt.Sprint(t.Y*sim.MapW + t.X)
+}
+
 func execAll(t *testing.T, f *integrationFixture, statements ...string) {
 	t.Helper()
 	for _, q := range statements {
@@ -45,8 +51,8 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		"{lamp}", starterLamp, "{unlitlamp}", starterUnlitLamp,
 		"{playerlook}", string(sim.OutfitSpriteID(starterPlayer)), "{oldlook}", string(sim.OutfitSpriteID("someone gone")),
 		"{villagerlook}", string(sim.OutfitSpriteID("a villager")))
-	at := func(x, y int) string { // the middle of a tile
-		p := sim.TilePos{X: x, Y: y}.Center()
+	at := func(x, y int) string { // the middle of a village tile
+		p := sim.VillageTile{X: x, Y: y}.Grid().Center()
 		return fmt.Sprintf("%v, %v", p.X, p.Y)
 	}
 	for _, q := range []string{
@@ -59,7 +65,7 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		`INSERT INTO visitor (actor_id, display_name, archetype, origin, disposition, position_x, position_y, expires_at, phase, snapshot_gen, payload)
 		 VALUES ('{traveler}', 'Travelername', 'peddler', 'Boston', 'kind', 0, 8, now(), 'arriving', 1, '')`,
 		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, owner_actor_id)
-		 SELECT '{tent}', id, ` + at(69, 123) + `, '', 'Tentname', '{player}' FROM asset WHERE name = 'Smithy' LIMIT 1`,
+		 SELECT '{tent}', id, ` + at(9, 11) + `, '', 'Tentname', '{player}' FROM asset WHERE name = 'Smithy' LIMIT 1`,
 		`INSERT INTO structure (id, display_name) VALUES ('{tent}', 'Tentname')`,
 		// Looks made for one actor: a player's, one that nobody wears any more, and a
 		// villager's. And looks of the game: one that only a player wears, and one that
@@ -81,11 +87,10 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		`INSERT INTO asset (id, name, category, is_obstacle) VALUES ('{castle}', 'Blue Castle', 'structure', true), ('{tree}', 'Tree 1', 'tree', true)`,
 		`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h) VALUES
 		 ('{castle}', 'default', '/tilesets/tiny-swords/castle.png', 0, 0, 1, 1), ('{tree}', 'boughtstate', '/tilesets/tiny-swords/tree.png', 0, 0, 1, 1)`,
-		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name) VALUES ('{castle}', '{castle}', ` + at(136, 147) + `, '', 'Castlename')`,
-		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, current_state) VALUES ('{tree}', '{tree}', ` + at(50, 100) + `, '', '', 'boughtstate')`,
+		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name) VALUES ('{castle}', '{castle}', ` + at(76, 35) + `, '', 'Castlename')`,
+		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, current_state) VALUES ('{tree}', '{tree}', ` + at(-10, -12) + `, '', '', 'boughtstate')`,
 		`INSERT INTO structure (id, display_name) VALUES ('{castle}', 'Castlename')`,
-		`UPDATE village_terrain SET data = set_byte(set_byte(data, 134 * 220 + 140, 6), 100 * 220 + 5, 5)`,
-		// The duck's tile, 140, 134 on the map, as the database keeps it.
+		`UPDATE village_terrain SET data = set_byte(set_byte(data, ` + cell(80, 22) + `, 6), ` + cell(-55, -12) + `, 5)`,
 		`INSERT INTO actor (id, display_name, current_x, current_y) VALUES ('{duck}', 'Moatduck', 80, 22)`,
 		// A broken fence.
 		`INSERT INTO asset (id, name, category) VALUES ('{fence}', 'Test Fence', 'fence')`,
@@ -93,10 +98,10 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		 ('{fence}', 'h', 'res://assets/f.png', 0, 0, 1, 1), ('{fence}', 'h-broken', 'res://assets/f.png', 0, 0, 1, 1)`,
 		`INSERT INTO asset_state_tag (state_id, tag) SELECT id, 'minor-of-h' FROM asset_state WHERE asset_id = '{fence}' AND state = 'h-broken'`,
 		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, current_state, tags, damaged_at)
-		 VALUES ('{fence}', '{fence}', ` + at(80, 100) + `, '', '', 'h-broken', '{minor-work,keep}', now())`,
+		 VALUES ('{fence}', '{fence}', ` + at(20, -12) + `, '', '', 'h-broken', '{minor-work,keep}', now())`,
 		// What a storm left on a road.
 		`INSERT INTO village_object (asset_id, x, y, placed_by, display_name)
-		 SELECT id, ` + at(83, 100) + `, '', '' FROM asset WHERE name = 'Storm Stump'`,
+		 SELECT id, ` + at(23, -12) + `, '', '' FROM asset WHERE name = 'Storm Stump'`,
 		// Two lamps, one lit and one not, as an export at some hour finds them.
 		`INSERT INTO asset (id, name, category) VALUES ('{lamp}', 'Test Lamp', 'prop')`,
 		`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h) VALUES
@@ -104,7 +109,7 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		`INSERT INTO asset_state_tag (state_id, tag) SELECT id, CASE state WHEN 'lit' THEN 'night-active' ELSE 'day-active' END
 		 FROM asset_state WHERE asset_id = '{lamp}'`,
 		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, current_state) VALUES
-		 ('{lamp}', '{lamp}', ` + at(81, 100) + `, '', '', 'lit'), ('{unlitlamp}', '{lamp}', ` + at(82, 100) + `, '', '', 'unlit')`,
+		 ('{lamp}', '{lamp}', ` + at(21, -12) + `, '', '', 'lit'), ('{unlitlamp}', '{lamp}', ` + at(22, -12) + `, '', '', 'unlit')`,
 		// Settings: one of the engine's, one of this server's, and one nobody knows.
 		`INSERT INTO setting (key, value) VALUES ('road_stump_days', '4'), ('agent_ticks_paused', 'true'), ('court_request_mail_to', 'clerk'), ('secret_token', '` + starterSecret + `')`,
 		`UPDATE world_state SET town_chest_coins = 123`,
@@ -120,7 +125,7 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		`INSERT INTO migrations_applied (migration_name) VALUES ('LLM-2-b'), ('LLM-10-a')`,
 		// Things of a traveler and of nobody known, and a lamp on a lamp on the tent.
 		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, owner_actor_id, attached_to)
-		 SELECT n.id::uuid, a.id, ` + at(70, 100) + `, '', 'Lostname', n.owner, n.parent::uuid FROM (SELECT id FROM asset WHERE name = 'Notice Board' LIMIT 1) a, (VALUES
+		 SELECT n.id::uuid, a.id, ` + at(10, -12) + `, '', 'Lostname', n.owner, n.parent::uuid FROM (SELECT id FROM asset WHERE name = 'Notice Board' LIMIT 1) a, (VALUES
 		   ('00000000-0000-4000-8000-0000000000b1', '{traveler}', NULL), ('00000000-0000-4000-8000-0000000000b2', 'gone', NULL),
 		   ('00000000-0000-4000-8000-0000000000b3', NULL, '{tent}'), ('00000000-0000-4000-8000-0000000000b4', NULL, '00000000-0000-4000-8000-0000000000b3')) n (id, owner, parent)`,
 		`INSERT INTO object_refresh (object_id, amount, attribute, refresh_mode) VALUES ('00000000-0000-4000-8000-0000000000b4', -1, 'hunger', 'continuous')`,
@@ -230,8 +235,8 @@ func TestIntegration_StarterVillage(t *testing.T) {
 		{"the bought tree is one of ours", `SELECT count(*) FROM village_object o JOIN asset a ON a.id = o.asset_id
 			WHERE o.id = '` + starterTree + `' AND a.category = 'tree' AND a.id <> '` + starterTree + `' AND o.current_state = a.default_state`, 1},
 		{"assets with no state", `SELECT count(*) FROM asset a WHERE NOT EXISTS (SELECT 1 FROM asset_state s WHERE s.asset_id = a.id)`, 0},
-		{"the moat is grass", `SELECT get_byte(data, 134 * 220 + 140) FROM village_terrain`, int(sim.TerrainLightGrass)},
-		{"other water stays", `SELECT get_byte(data, 100 * 220 + 5) FROM village_terrain`, int(sim.TerrainShallowWater)},
+		{"the moat is grass", `SELECT get_byte(data, ` + cell(80, 22) + `) FROM village_terrain`, int(sim.TerrainLightGrass)},
+		{"other water stays", `SELECT get_byte(data, ` + cell(-55, -12) + `) FROM village_terrain`, int(sim.TerrainShallowWater)},
 		{"looks of a villager and of the game", `SELECT count(*) FROM npc_sprite WHERE name IN ('Villagerlook', 'Stocklook', 'Unwornlook')`, 3},
 		{"needs above zero", `SELECT count(*) FROM actor_need WHERE value <> 0`, 0},
 		{"villagers with stock", `SELECT count(*) FROM actor_inventory WHERE quantity = 3 AND bought_from IS NULL`, actors},

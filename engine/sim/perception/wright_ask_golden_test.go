@@ -49,7 +49,7 @@ func wrightAskRateCoversScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 
 func wrightAskGiftStoneScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, actors := equipmentScenarioBase(150, 1, "")
-	actors["lewis"].Pos = sim.TilePos{X: 90, Y: 90}
+	actors["lewis"].Pos = sim.VillageTile{X: 30, Y: -22}.Grid()
 	addStoneCostHistory(snap, nil, nil)
 	old := sim.NewRingBuffer[sim.PriceObservation](8)
 	old.Push(sim.PriceObservation{BuyerID: "lewis", Amount: 5, Qty: 1, Consumers: 1,
