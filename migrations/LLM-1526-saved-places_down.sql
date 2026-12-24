@@ -3,6 +3,9 @@
 
 BEGIN;
 
+-- Two runs at once: the second waits here, and then sees what the first one did.
+LOCK TABLE public.actor IN SHARE ROW EXCLUSIVE MODE;
+
 DO $$
 BEGIN
     IF col_description('public.actor'::regclass,
