@@ -53,6 +53,17 @@ func speechLastBubbleAfter(line string) time.Duration {
 // With a reason to act that cannot wait (a player's words, an offer, a need) the whole
 // turn goes ahead, as it does in eco mode.
 func speechAnswerableAt(warrants []WarrantMeta) (time.Time, bool) {
+	for _, m := range warrants {
+		if m.Force || !isUnhurriedWarrantKind(m.Kind()) {
+			return time.Time{}, false
+		}
+	}
+	return speechLastBubbleAt(warrants)
+}
+
+// speechLastBubbleAt is speechAnswerableAt whatever else is waiting: when the last bubble
+// of the line they are going to answer comes up, and false when they have heard none.
+func speechLastBubbleAt(warrants []WarrantMeta) (time.Time, bool) {
 	type heard struct {
 		NPCSpeechWarrantReason
 		at time.Time
@@ -60,9 +71,6 @@ func speechAnswerableAt(warrants []WarrantMeta) (time.Time, bool) {
 	var lines []heard
 	answering := map[ActorID]bool{}
 	for _, m := range warrants {
-		if m.Force || !isUnhurriedWarrantKind(m.Kind()) {
-			return time.Time{}, false
-		}
 		if r, ok := m.Reason.(NPCSpeechWarrantReason); ok {
 			lines = append(lines, heard{r, m.OccurredAt})
 			if r.Addressed {
@@ -104,9 +112,29 @@ func speechWaitUntil(a *Actor, now time.Time, s WorldSettings) (time.Time, bool)
 	if !ok {
 		return time.Time{}, false
 	}
-	// maxEcoGap is the longest that a wake can be put off before it counts as stale.
-	if latest := a.WarrantedSince.Add(min(maxSpeechWait, maxEcoGap(s))); at.After(latest) {
+	if latest := a.WarrantedSince.Add(speechWaitLimit(s)); at.After(latest) {
 		at = latest
 	}
 	return at, at.After(now)
+}
+
+// speechWaitLimit bounds the wait. maxEcoGap is the longest that a wake can be put off
+// before it counts as stale.
+func speechWaitLimit(s WorldSettings) time.Duration {
+	return min(maxSpeechWait, maxEcoGap(s))
+}
+
+// speechHeldFor is how much of the age of a's wake went into hearing a line out. A turn
+// that then has to wait for a place in the shared agent's rate (admitAgentRateFair) is not
+// stale for that part: without this, the answer to a long line would be dropped after a
+// much shorter wait for a place than the answer to a short one.
+func speechHeldFor(a *Actor, s WorldSettings) time.Duration {
+	if a.WarrantedSince == nil {
+		return 0
+	}
+	at, ok := speechLastBubbleAt(a.Warrants)
+	if !ok {
+		return 0
+	}
+	return max(0, min(at.Sub(*a.WarrantedSince), speechWaitLimit(s)))
 }

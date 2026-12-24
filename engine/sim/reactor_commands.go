@@ -920,7 +920,11 @@ func EvaluateReactors(now time.Time) Command {
 				// climbing toward the reserved band and the ceiling.
 				if !hasForcedWarrant(actor.Warrants) &&
 					!admitAgentRateFair(w, actor, now) {
-					shed := warrantCycleStale(actor, now, w.Settings)
+					waited := now
+					if watched {
+						waited = now.Add(-speechHeldFor(actor, w.Settings))
+					}
+					shed := warrantCycleStale(actor, waited, w.Settings)
 					if shed {
 						clearWarrant(actor)
 					} else {

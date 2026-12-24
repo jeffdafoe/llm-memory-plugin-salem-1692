@@ -258,3 +258,35 @@ func TestCourtQuestionIsReadFirst(t *testing.T) {
 	c.pass(6 * time.Second)
 	c.want(asked, "time: Jeff silent")
 }
+
+// Ten villagers share one agent, and its rate can make a turn wait for a place. The time
+// in which they heard a long line out does not make their wake stale there.
+func TestHearingALineOutDoesNotLoseTheTurn(t *testing.T) {
+	p := newPaceTest(t, true, "anne", "john")
+	p.w.SetAgentRateLimits(map[string]AgentRateLimit{"john": {Cap: 2, Window: time.Minute}})
+	full := func() { // others of the same agent take every place
+		recordAgentTick(p.w, "john", p.now)
+		recordAgentTick(p.w, "john", p.now)
+	}
+	p.says("anne", 954, "john", "john") // the last bubble after 55 s
+	p.pass(50 * time.Second)
+	full()
+	p.pass(50 * time.Second)
+	full()
+	p.pass(70 * time.Second)
+	p.want("john", 160*time.Second)
+}
+
+// The court's time ends before the question has been read: nobody gets the turn, and the
+// one who asked is not left waiting.
+func TestCourtQuestionCutShortWhileItIsRead(t *testing.T) {
+	for _, to := range []string{"John Ellis", ""} {
+		c := newCourtTest(t)
+		asked := mustCourt(t, c.w, AskInCourt(CourtAsk{Text: strings.Repeat("Speak. ", 60), To: to, Until: c.now.Add(10 * time.Second)}, c.now)).(CourtAsked)
+		c.pass(12 * time.Second)
+		if r := over(asked); r == nil || r.End != CourtEndTime {
+			t.Errorf("%q: %s", to, outcome(r))
+		}
+		c.nothingLeft()
+	}
+}
