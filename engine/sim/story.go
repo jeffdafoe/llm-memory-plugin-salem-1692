@@ -36,6 +36,13 @@ import (
 // in one "catch_up" popup. Event-only beats (a night's sleep, a meal, a word with
 // a villager) have no state check.
 //
+// Beats that make sense only at some hours carry a PartOfDay (LLM-1537): nobody
+// pitches a tent at noon, and by night the shops are shut. Those of a chapter
+// are not a fixed chain. The next one offered is the first undone beat that fits
+// the hour, or, when none fits, the first undone one (pickStoryBeat). One is open
+// at a time, and it stays open when the hour passes. The other beats follow
+// NextID, one after another.
+//
 // The popups the player has not closed yet are derived from durable state
 // (BuildStoryView → Unseen), so a player who was offline sees them at the next
 // login. Closing one is MarkStorySeen.
@@ -82,10 +89,25 @@ type StoryTriggerArgs struct {
 	Omens []OmenKind `json:"omens,omitempty"`
 }
 
+// StoryPartOfDay says when a beat is best begun.
+type StoryPartOfDay string
+
+const (
+	// StoryPartAny: the hour does not matter; the beat has its fixed place in
+	// the chain.
+	StoryPartAny StoryPartOfDay = ""
+	// StoryPartDay: between dawn and dusk.
+	StoryPartDay StoryPartOfDay = "day"
+	// StoryPartEvening: from dusk to dawn.
+	StoryPartEvening StoryPartOfDay = "evening"
+)
+
 // StoryMission is one authored story beat. Immutable once loaded.
 type StoryMission struct {
-	ID        StoryMissionID
-	Chapter   string
+	ID      StoryMissionID
+	Chapter string
+	// Seq orders the beats of a chapter. Among beats of the same PartOfDay it is
+	// the order they are offered in.
 	Seq       int
 	Title     string
 	OfferText string
@@ -96,9 +118,14 @@ type StoryMission struct {
 	Trigger        StoryTriggerKind
 	TriggerArgs    StoryTriggerArgs
 	StandingReward int
-	NextID         StoryMissionID
-	// IsStart beats are offered to every player who has no row for them yet.
-	IsStart bool
+	// NextID is the beat offered after this one. For a beat with a PartOfDay it is
+	// what follows when the chapter has no undone beat with one left.
+	NextID StoryMissionID
+	// IsStart beats are offered to every player who has no row for them yet. One
+	// with a PartOfDay opens its chapter: the player gets the beat that fits the
+	// hour, which can be another one.
+	IsStart   bool
+	PartOfDay StoryPartOfDay
 }
 
 // StoryProgress is one player's record of one beat.
@@ -615,15 +642,65 @@ func (w *World) finishStoryMission(actor *Actor, m *StoryMission, p *StoryProgre
 	p.FinishedAt = now
 	p.CaughtUp = caughtUp
 	actor.Standing = addStanding(actor.Standing, m.StandingReward)
-	if m.NextID == "" {
-		return
-	}
-	next := w.StoryMissions[m.NextID]
-	if next == nil {
+	if next := w.storyBeatAfter(actor, m, now); next != nil {
+		w.offerStoryMission(actor, next, now)
+	} else if m.NextID != "" && w.StoryMissions[m.NextID] == nil {
 		log.Printf("sim: story: mission %s names unknown next mission %s", m.ID, m.NextID)
-		return
 	}
-	w.offerStoryMission(actor, next, now)
+}
+
+// storyBeatAfter is the beat to offer once m is done, nil for none.
+func (w *World) storyBeatAfter(actor *Actor, m *StoryMission, now time.Time) *StoryMission {
+	if m.PartOfDay != StoryPartAny {
+		next, open := w.pickStoryBeat(actor, m.Chapter, now)
+		if open {
+			return nil // the player has one to do already
+		}
+		if next != nil {
+			return next
+		}
+	}
+	return w.StoryMissions[m.NextID]
+}
+
+// pickStoryBeat chooses among the chapter's beats that carry a PartOfDay: the
+// first one by Seq that the player was never offered and that fits the hour,
+// else the first never offered. nil when all were offered. open reports that one
+// of them is offered and not done.
+func (w *World) pickStoryBeat(actor *Actor, chapter string, now time.Time) (next *StoryMission, open bool) {
+	part := StoryPartEvening
+	// The visitors' day, dawn to dusk, is the shops' day too.
+	if visitorDaytime(w, now) {
+		part = StoryPartDay
+	}
+	rows := w.StoryProgress[actor.ID]
+	for _, m := range w.StoryMissions {
+		if m.Chapter != chapter || m.PartOfDay == StoryPartAny {
+			continue
+		}
+		if p := rows[m.ID]; p != nil {
+			open = open || p.Open()
+			continue
+		}
+		// Go gives a map in no fixed order, so every beat is weighed against the
+		// best one so far.
+		fits, bestFits := m.PartOfDay == part, next != nil && next.PartOfDay == part
+		if next == nil || (fits && !bestFits) || (fits == bestFits && storyMissionLess(m, next)) {
+			next = m
+		}
+	}
+	return next, open
+}
+
+// storyChapterBegun reports whether the player was offered any of the chapter's
+// beats that carry a PartOfDay.
+func (w *World) storyChapterBegun(actor *Actor, chapter string) bool {
+	for id := range w.StoryProgress[actor.ID] {
+		if m := w.StoryMissions[id]; m != nil && m.Chapter == chapter && m.PartOfDay != StoryPartAny {
+			return true
+		}
+	}
+	return false
 }
 
 // startStory offers every start beat the player has no row for, offers the
@@ -634,6 +711,12 @@ func (w *World) finishStoryMission(actor *Actor, m *StoryMission, p *StoryProgre
 func (w *World) startStory(actor *Actor, now time.Time) bool {
 	changed := false
 	for _, m := range w.storyStartMissions() {
+		if m.PartOfDay != StoryPartAny {
+			if w.storyChapterBegun(actor, m.Chapter) {
+				continue
+			}
+			m, _ = w.pickStoryBeat(actor, m.Chapter, now)
+		}
 		if w.offerStoryMission(actor, m, now) {
 			changed = true
 		}
@@ -651,7 +734,7 @@ func (w *World) startStory(actor *Actor, now time.Time) bool {
 			}
 			continue
 		}
-		if next := w.StoryMissions[m.NextID]; next != nil && w.offerStoryMission(actor, next, now) {
+		if next := w.storyBeatAfter(actor, m, now); next != nil && w.offerStoryMission(actor, next, now) {
 			changed = true
 		}
 	}

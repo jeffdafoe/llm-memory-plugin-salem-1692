@@ -10,7 +10,8 @@ import (
 
 var storyNow = time.Date(2026, 11, 2, 18, 0, 0, 0, time.UTC)
 
-// storyChapterOne mirrors the LLM-892 migration's chapter 1 rows.
+// storyChapterOne is chapter 1 as LLM-892 wrote it: one fixed chain. The chapter
+// as it is now, by the hour, is storyChapterByHour.
 func storyChapterOne() map[StoryMissionID]*StoryMission {
 	ms := []*StoryMission{
 		{ID: "arrival-1", Chapter: "Arrival", Seq: 1, Title: "Make Camp", OfferText: "pitch it", DoneText: "tent stands",
