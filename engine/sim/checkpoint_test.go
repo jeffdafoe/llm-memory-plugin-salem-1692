@@ -261,10 +261,16 @@ func TestRunCheckpointer_PeriodicAndStop(t *testing.T) {
 		close(done)
 	}()
 
-	select {
-	case <-saved:
-	case <-time.After(2 * time.Second):
-		t.Fatal("no checkpoint fired within 2s at a 20ms interval")
+	// Wait for two saves, not one. The signal comes from inside save, before the
+	// loop records the success, and the loop records nothing once its context is
+	// cancelled. The loop is sequential, so a second save proves that the first
+	// success is recorded (LLM-1523).
+	for i := 1; i <= 2; i++ {
+		select {
+		case <-saved:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("checkpoint %d did not fire within 2s at a 20ms interval", i)
+		}
 	}
 
 	cancelCP()
