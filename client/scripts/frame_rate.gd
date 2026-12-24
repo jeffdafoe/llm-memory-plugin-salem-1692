@@ -57,6 +57,16 @@ func _watch_the_tab() -> void:
     set_hidden(bool(document.hidden))
 
 
+## The page outlives the village: take the listener off it again.
+func _exit_tree() -> void:
+    if _on_visibility == null:
+        return
+    var document := JavaScriptBridge.get_interface("document")
+    if document != null:
+        document.removeEventListener("visibilitychange", _on_visibility)
+    _on_visibility = null
+
+
 func set_hidden(hidden: bool) -> void:
     _hidden = hidden
     _last_usec = 0  # the next frame starts the clock anew
@@ -83,6 +93,9 @@ func tick(seconds: float) -> void:
         _settle_left -= seconds
         return
     _frames.append(seconds * 1000.0)
+    # Kept here, not from the window's summary: a window that is broken off, by a
+    # switch to another tab, still had its freeze.
+    _worst_ms = maxi(_worst_ms, roundi(seconds * 1000.0))
     _window += seconds
     _report_left -= seconds
     _look_left -= seconds
@@ -94,7 +107,6 @@ func tick(seconds: float) -> void:
     if _window < WINDOW_SECONDS:
         return
     var measured := summary(_frames)
-    _worst_ms = maxi(_worst_ms, measured["worst_ms"])
     if _slowest.is_empty() or measured["slow_fps"] < _slowest["slow_fps"]:
         measured.merge(_view)
         _slowest = measured

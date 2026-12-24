@@ -98,6 +98,15 @@ func _run() -> void:
     _check(_sent.size() == 1 and _sent[0][1]["worst_ms"] == 1200, "a freeze is reported")
     _check(_sent.size() == 1 and _sent[0][1]["slow_fps"] < 31.0, "with the slowest window")
 
+    # The same freeze, and away to another tab before its window is over.
+    meter = _new_meter()
+    _play(meter, FrameRate.SETTLE_SECONDS, 60.0)
+    meter.tick(1.2)
+    meter.set_hidden(true)
+    meter.set_hidden(false)
+    _play(meter, 80.0, 60.0)
+    _check(_sent.size() == 1 and _sent[0][1]["worst_ms"] == 1200, "a freeze in a broken-off window is reported")
+
     # A hidden tab that still gets a frame a second.
     meter = _new_meter()
     _play(meter, FrameRate.SETTLE_SECONDS, 60.0)
