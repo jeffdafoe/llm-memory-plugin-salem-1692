@@ -57,8 +57,9 @@ const EVERGREEN_W := 144
 const EVERGREEN_LOOKS := 2
 const EVERGREEN_FRAMES := 28
 const PHONE_TEXTURE := 4096
-# migrations/LLM-1525c-oak-ash_up.sql and LLM-1525d-sugar-maple_up.sql: four
-# rows; three leafy looks' loops, then the five still looks side by side.
+# migrations/LLM-1525c-oak-ash_up.sql, LLM-1525d-sugar-maple_up.sql and
+# LLM-1525e-chestnut-birch_up.sql: four rows; three leafy looks' loops, then the
+# five still looks side by side.
 # Sheet path -> [frame width, frame height, loop].
 const BROADLEAVES := {
     "res://assets/trees/red-oak-1.png": [144, 152, 28],
@@ -70,6 +71,12 @@ const BROADLEAVES := {
     "res://assets/trees/sugar-maple-1.png": [112, 128, 36],
     "res://assets/trees/sugar-maple-2.png": [112, 128, 36],
     "res://assets/trees/sugar-maple-3.png": [112, 128, 36],
+    "res://assets/trees/american-chestnut-1.png": [136, 144, 28],
+    "res://assets/trees/american-chestnut-2.png": [136, 144, 28],
+    "res://assets/trees/american-chestnut-3.png": [136, 144, 28],
+    "res://assets/trees/paper-birch-1.png": [96, 144, 36],
+    "res://assets/trees/paper-birch-2.png": [96, 144, 36],
+    "res://assets/trees/paper-birch-3.png": [96, 144, 36],
 }
 # migrations/LLM-967d-apple-tree_up.sql and LLM-967e-apple-winter_up.sql: four
 # leafy looks of 36 frames, then four one-frame winter looks, all 48x64.

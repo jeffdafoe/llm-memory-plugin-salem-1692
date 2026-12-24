@@ -49,6 +49,36 @@
       "aspect_ratio": "2:3",
       "subject": "A single sugar maple (Acer saccharum), the whole tree from root flare to top, painted as scenery ",
       "shape": "The shape: taller and narrower, about 1.5 times as tall as wide, a straight brown-grey trunk, steep limbs, and a crown of soft, stacked masses of leaves that narrows to an uneven, rounded top, one low mass hanging out on the right, each brightly lit on top and shaded underneath, with small gaps between. Clumps of small pointed maple leaves in bright, warm summer green, yellow-green on the lit tops. "
+    },
+    "american-chestnut-1": {
+      "aspect_ratio": "1:1",
+      "subject": "A single American chestnut (Castanea dentata), the whole tree from root flare to top, painted as scenery ",
+      "shape": "The shape: a great, broad dome, about as wide as it is tall. A short, very stout grey-brown trunk with ridges that spiral a little divides low into heavy, wide-spreading limbs. The crown is seven or eight big, rounded lobes of leaves, each brightly lit on top and dark underneath, with a few deep gaps between them where the limbs show. An uneven, bumpy outline. Coarse clumps of long, slender, toothed chestnut leaves that fan out like stars, in deep, glossy summer green, warmer olive-green on the lit tops. "
+    },
+    "american-chestnut-2": {
+      "aspect_ratio": "4:5",
+      "subject": "A single American chestnut (Castanea dentata), the whole tree from root flare to top, painted as scenery ",
+      "shape": "The shape: about 1.2 times as tall as wide, a stout grey-brown trunk with ridges that spiral a little, forking into three rising limbs, and a full, rounded crown of six or seven big lobes of leaves, one low lobe reaching out on the left, each brightly lit on top and dark underneath, with clear gaps of limb between them. Coarse clumps of long, slender, toothed chestnut leaves that fan out like stars, in deep, glossy summer green, warmer olive-green on the lit tops. "
+    },
+    "american-chestnut-3": {
+      "aspect_ratio": "4:5",
+      "subject": "A single American chestnut (Castanea dentata), the whole tree from root flare to top, painted as scenery ",
+      "shape": "The shape: tall and strong, about 1.3 times as tall as wide, a straight, stout grey-brown trunk with ridges that spiral a little, and big stacked lobes of leaves on wide limbs, heavier on the right, each brightly lit on top and dark underneath, ending in a broad, uneven top. Coarse clumps of long, slender, toothed chestnut leaves that fan out like stars, in deep, glossy summer green, warmer olive-green on the lit tops. "
+    },
+    "paper-birch-1": {
+      "aspect_ratio": "9:16",
+      "subject": "A single paper birch (Betula papyrifera), the whole tree from root flare to top, painted as scenery ",
+      "shape": "The shape: slender and upright, about 1.7 times as tall as wide, a single slim, slightly curving stem with chalk-white bark, shaded soft grey on its right side, with short dark dashes and a few black chevrons under the limbs and a darker foot. The white stem can be followed up through a narrow, airy crown of eight or nine small, separate tufts of leaves, with sky between them and fine dark twigs that hang at their tips. Small, light, fluttering birch leaves in fresh, light summer green, yellow-green on the lit tops. "
+    },
+    "paper-birch-2": {
+      "aspect_ratio": "2:3",
+      "subject": "A single paper birch (Betula papyrifera), the whole tree from root flare to top, painted as scenery ",
+      "shape": "The shape: about 1.5 times as tall as wide, a birch with two slim stems that rise from one foot and lean gently apart, with chalk-white bark, shaded soft grey on its right side, with short dark dashes and a few black chevrons under the limbs and a darker foot. Both white stems can be followed up into one loose, airy crown of small, separate tufts of leaves with sky between them and fine dark twigs that hang at their tips. Small, light, fluttering birch leaves in fresh, light summer green, yellow-green on the lit tops. "
+    },
+    "paper-birch-3": {
+      "aspect_ratio": "2:3",
+      "subject": "A single paper birch (Betula papyrifera), the whole tree from root flare to top, painted as scenery ",
+      "shape": "The shape: about 1.5 times as tall as wide, a single slim stem that leans a little to the right, with chalk-white bark, shaded soft grey on its right side, with short dark dashes and a few black chevrons under the limbs and a darker foot. The white stem shows in the gaps of a soft, open, egg-shaped crown of drooping tufts of leaves, fuller on the left, with fine dark twigs that hang at their tips. Small, light, fluttering birch leaves in fresh, light summer green, yellow-green on the lit tops. "
     }
   }
 }
