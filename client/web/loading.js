@@ -39,23 +39,15 @@
     height: 100%; background: #d9a24a; transform: scaleX(0); transform-origin: 0 50%;
 }`;
 
-    // [milliseconds, value] pairs. The light is uneven, and once in a round it
-    // sinks until it almost goes out.
-    const FLICKER_LIGHT = [
-        [0, 1], [220, .86], [330, .97], [700, .9], [790, .72], [880, .95], [1500, 1], [1900, .88],
-        [2050, .98], [2700, .8], [3000, .42], [3120, .55], [3260, .3], [3420, .34], [3560, .85],
-        [3650, .7], [3800, 1], [4500, .9], [4600, .78], [4700, .96], [5300, 1],
-    ];
-    const FLICKER_FLAME = [
-        [0, 'scale(1, 1) skewX(0deg)'], [260, 'scale(.96, 1.08) skewX(-4deg)'],
-        [600, 'scale(1.03, .93) skewX(3deg)'], [800, 'scale(.94, .8) skewX(9deg)'],
-        [1000, 'scale(.98, 1.08) skewX(-3deg)'], [1700, 'scale(1, 1) skewX(2deg)'],
-        [2300, 'scale(.96, 1.1) skewX(-2deg)'], [2700, 'scale(.95, .82) skewX(-8deg)'],
-        [3000, 'scale(.75, .5) skewX(-14deg)'], [3260, 'scale(.62, .36) skewX(10deg)'],
-        [3420, 'scale(.66, .42) skewX(4deg)'], [3600, 'scale(.92, 1.14) skewX(-3deg)'],
-        [4000, 'scale(1, 1) skewX(2deg)'], [4600, 'scale(.96, .86) skewX(7deg)'],
-        [4900, 'scale(.98, 1.06) skewX(-2deg)'], [5300, 'scale(1, 1) skewX(0deg)'],
-    ];
+    // The flame is on two springs, one for its lean and one for its height. Gusts
+    // push it from its place and it bounces back, past the middle and back again.
+    // Once in a round it sinks until it almost goes out, then leaps up. Each load
+    // has its own gusts. The round ends at rest, as it starts, so it can repeat.
+    const FLAME_ROUND = 9000;
+    const FLAME_STEP = 40;
+    const FLAME_SINKS = [4600, 5500];
+    const FLAME_STARTS = 200;
+    const FLAME_SETTLES = 700;
     // The end, from the call to out(). It is meant to startle: the bar fills, and
     // with no sign before it the flame is gone in one frame. The dark lantern
     // shows for a moment, the screen cuts to black, lightning strikes twice, the
@@ -193,6 +185,45 @@
         ['pointerdown', 'pointerup', 'keydown'].forEach((name) => window[change](name, wakeAudio, true));
     }
 
+    // One round of the flame, as points for animate(). The light follows the
+    // flame's height, but only a little: a whole screen that flashes with every
+    // bounce could start a seizure.
+    function blowFlame() {
+        const between = (low, high) => low + Math.random() * (high - low);
+        const seconds = FLAME_STEP / 1000;
+        const light = [];
+        const flame = [];
+        let lean = 0;
+        let leanSpeed = 0;
+        let height = 1;
+        let heightSpeed = 0;
+        let glow = 1;
+        let nextGust = FLAME_STARTS;
+        for (let time = 0; time <= FLAME_ROUND; time += FLAME_STEP) {
+            const sinks = time >= FLAME_SINKS[0] && time < FLAME_SINKS[1];
+            if (time >= nextGust && time < FLAME_ROUND - 2 * FLAME_SETTLES) {
+                // Mostly against the last lean, so that it is thrown from side to side.
+                const side = Math.random() < .75 ? -Math.sign(lean || between(-1, 1)) : Math.sign(lean);
+                leanSpeed += side * between(200, 460);
+                heightSpeed += between(-9, 13);
+                nextGust = time + between(220, 750);
+            }
+            leanSpeed += (-110 * lean - 4 * leanSpeed) * seconds;
+            lean += leanSpeed * seconds;
+            heightSpeed += (260 * ((sinks ? .4 : 1) - height) - 8 * heightSpeed) * seconds;
+            height += heightSpeed * seconds;
+            glow += ((sinks ? .38 : 1) - glow) * .3;
+
+            const free = Math.min(1, time / FLAME_STARTS, (FLAME_ROUND - time) / FLAME_SETTLES);
+            const tall = 1 + (Math.min(1.55, Math.max(.32, height)) - 1 + between(-.05, .05)) * free;
+            const wide = Math.min(1.2, Math.max(.7, 1 / Math.sqrt(tall)));
+            const skew = Math.min(30, Math.max(-30, lean)) * free;
+            flame.push([time, `scale(${wide.toFixed(3)}, ${tall.toFixed(3)}) skewX(${skew.toFixed(1)}deg)`]);
+            light.push([time, Math.min(1, glow * (.95 + .16 * (tall - 1)))]);
+        }
+        return { light, flame };
+    }
+
     function prepareThunder() {
         try {
             audio = new (window.AudioContext || window.webkitAudioContext)();
@@ -305,8 +336,9 @@
         document.body.append(lamp, dark);
         if (!calm) {
             prepareThunder();
-            animate(part('flickers'), 'opacity', FLICKER_LIGHT, { iterations: Infinity });
-            animate(part('flame'), 'transform', FLICKER_FLAME, { iterations: Infinity });
+            const { light, flame } = blowFlame();
+            animate(part('flickers'), 'opacity', light, { iterations: Infinity });
+            animate(part('flame'), 'transform', flame, { iterations: Infinity });
         }
         showProgress();
         watch(progress, { attributes: true }, showProgress);
