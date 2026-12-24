@@ -656,3 +656,46 @@ func TestDwellRearm_BurstGapIsPerSource(t *testing.T) {
 		t.Errorf("rearmBursts holds %d entries after the gap, want 1 (the stale entry is pruned)", n)
 	}
 }
+
+// TestSourceDwellStarted (LLM-1569): a drink that leaves some thirst says the
+// drinker goes on drinking at the well, and the credit's end says they are done.
+// A drink that quenches them stamps no credit and says nothing.
+func TestSourceDwellStarted(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0).UTC()
+	for _, tc := range []struct {
+		thirst int
+		want   int
+	}{{13, 1}, {8, 0}} {
+		w, actor, well := rearmTestWorld()
+		var started []SourceDwellStarted
+		var ended []DwellEnded
+		w.Subscribe(SubscriberFunc(func(_ *World, evt Event) {
+			switch e := evt.(type) {
+			case *SourceDwellStarted:
+				started = append(started, *e)
+			case *DwellEnded:
+				ended = append(ended, *e)
+			}
+		}))
+		actor.Needs["thirst"] = tc.thirst
+		applyObjectRefreshEffect(w, actor.ID, well.ID, well, now)
+		if len(started) != tc.want {
+			t.Fatalf("thirst %d: %d starts, want %d", tc.thirst, len(started), tc.want)
+		}
+		if tc.want == 0 {
+			continue
+		}
+		if e := started[0]; e.ActorID != actor.ID || e.ObjectID != well.ID || e.Attribute != "thirst" || !e.At.Equal(now) {
+			t.Errorf("start = %+v", e)
+		}
+		// 5 left, 2 off every 30 minutes: done at the third.
+		for i := 1; i <= 3; i++ {
+			if _, err := ApplyDwellTick(now.Add(time.Duration(i) * 30 * time.Minute)).Fn(w); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(started) != 1 || len(ended) != 1 || ended[0].Reason != DwellEndFloorHit || ended[0].Source != DwellSourceObject {
+			t.Errorf("after the drip: %d starts, ends %+v; want one start and one floor-hit end", len(started), ended)
+		}
+	}
+}

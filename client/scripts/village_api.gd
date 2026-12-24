@@ -196,6 +196,8 @@ func normalize_agent(dto: Dictionary) -> Dictionary:
         # meal, in the shapes npc_walking and npc_meal_started send; null if none.
         "walk": dto.get("walk", null),
         "meal": dto.get("meal", null),
+        # The well they go on drinking at after their first drink (LLM-1569).
+        "drinking_at": str(dto.get("drinking_at", "")),
     }
     # Sprite is already inlined on the v2 DTO in the exact render subset the
     # renderer expects (sheet / frame_width / frame_height / id / name /

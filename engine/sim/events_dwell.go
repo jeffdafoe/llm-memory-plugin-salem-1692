@@ -84,6 +84,24 @@ type DwellStarted struct {
 
 func (DwellStarted) isSimEvent() {}
 
+// SourceDwellStarted fires when an actor goes on recovering a need at an object
+// after the first drink or rest there: each time a refresh stamps an open-ended
+// object-source credit (applyObjectRefreshRows), so again at every new drink at
+// the same place. It ends with that credit's DwellEnded (Source=object).
+//
+// Apart from DwellStarted, which is a meal: its subscribers seat the eater and
+// count the meal, and neither fits a well. This one is for the client, which
+// draws the drinker going back to the bucket until the thirst is gone (LLM-1569).
+type SourceDwellStarted struct {
+	EventBase
+	ActorID   ActorID
+	ObjectID  VillageObjectID
+	Attribute NeedKey
+	At        time.Time
+}
+
+func (SourceDwellStarted) isSimEvent() {}
+
 // DwellTickApplied fires per applied credit in ApplyDwellTick — once
 // the period has elapsed since LastCreditedAt and the actor is still
 // at the pin. One event per credit per tick.

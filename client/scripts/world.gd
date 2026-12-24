@@ -1077,6 +1077,8 @@ func apply_npc_source_activity_changed(data: Dictionary) -> void:
     container.set_meta("source_activity_object_id", str(data.get("object_id", "")))
     container.set_meta("source_activity_animal_id", str(data.get("animal_id", "")))
     _set_camp_beat(container, str(data.get("beat", "")), data.get("target", null))
+    if str(container.get_meta("source_activity_kind", "")) != "":
+        _cancel_well_turn(container)
     _apply_activity_animation(container)
 
 ## Apply a livestock_fed broadcast (LLM-797): an animal was fed — by a player's
@@ -1425,6 +1427,8 @@ func _render_npc(npc: Dictionary) -> void:
     # (snapshot load carries source_activity_kind seeded above); live
     # transitions after this ride apply_npc_source_activity_changed.
     _apply_activity_animation(container)
+    # Still drinking at a well (LLM-1569).
+    _set_drinking_at(container, str(npc.get("drinking_at", "")))
     # Already walking when this client loaded (LLM-1201).
     if npc.get("walk", null) is Dictionary and event_client != null:
         event_client.resume_walk(npc["walk"])
@@ -1503,6 +1507,9 @@ func _work_animation(container: Node2D) -> String:
             var into := (Time.get_ticks_msec() - int(container.get_meta("source_activity_beat_msec", 0))) / 1000.0
             return Camp.motion(str(container.get_meta("source_activity_kind", "")),
                 str(container.get_meta("source_activity_beat", "")), into)
+    if container.has_meta("well_drink_at"):
+        # Back at the bucket for another drink (_begin_well_turn).
+        return "crank" if _hauling(container) else "kneel"
     if str(container.get_meta("dormant", "")) == "resting":
         return "sit"
     if _rest_spot(container) != null:
@@ -1556,9 +1563,12 @@ func _worked_refresh(container: Node2D, field: String) -> String:
     return ""
 
 ## The well the container is drinking at, or "": a refresh at an object that
-## is a well (WellBucket.is_well) and eases thirst.
+## is a well (WellBucket.is_well) and eases thirst, or a turn at the bucket.
 func _well_drink_target(container: Node2D) -> String:
-    if str(container.get_meta("source_activity_kind", "")) != "refresh":
+    var kind := str(container.get_meta("source_activity_kind", ""))
+    if kind == "" and container.has_meta("well_turn"):
+        return _drinking_on_at(container)
+    if kind != "refresh":
         return ""
     var id := str(container.get_meta("source_activity_object_id", ""))
     var well: Node2D = placed_objects.get(id, null)
@@ -1645,12 +1655,135 @@ func _well_taken(container: Node2D) -> Array:
             taken.append(int(c.get_meta("well_place", -1)))
     return taken
 
-## How many are drinking at the well.
-func _well_drinkers(well_id: String) -> int:
+## Someone still thirsty after their drink at a well goes on drinking there
+## while they stay (LLM-1569): the engine eases the thirst a little at a time and
+## says when that starts and ends (npc_drinking_started / _ended, or `drinking_at`
+## on an /agents row). They wait on their tile and step in to the bucket for a few
+## dips now and then: a turn. The turns are this client's own and change nothing
+## in the engine. Metas: drinking_at is the well's id; well_turn is "going" from
+## the start of a turn, "drinking" once the dipper is in the bucket.
+## Seconds between two turns, drawn afresh each time so a pair drifts apart.
+const WELL_TURN_WAIT_MIN := 20.0
+const WELL_TURN_WAIT_MAX := 30.0
+## Seconds until the next try when every place at the bucket is taken.
+const WELL_TURN_RETRY := 4.0
+## Two dips of the dipper: twice round the rig's kneel (salem_rig.gd, 1.91 s).
+const WELL_TURN_DRINK := 3.8
+## The longest a turn runs without getting to drink.
+const WELL_TURN_LIMIT := 15.0
+
+func apply_npc_drinking_started(data: Dictionary) -> void:
+    var container: Node2D = placed_npcs.get(str(data.get("id", "")), null)
+    if container != null and is_instance_valid(container):
+        _set_drinking_at(container, str(data.get("object_id", "")))
+
+## An end can come late, after they walked to another well and drank: it is only
+## for the place it names.
+func apply_npc_drinking_ended(data: Dictionary) -> void:
+    var container: Node2D = placed_npcs.get(str(data.get("id", "")), null)
+    if container != null and is_instance_valid(container) \
+            and str(container.get_meta("drinking_at", "")) == str(data.get("object_id", "")):
+        _set_drinking_at(container, "")
+
+func _set_drinking_at(container: Node2D, id: String) -> void:
+    var was := str(container.get_meta("drinking_at", ""))
+    if id == was:
+        # Sent again at every new drink there: a turn under way goes on.
+        if id != "" and not container.has_meta("well_turn"):
+            _wait_well_turn(container)
+        return
+    if id == "":
+        container.remove_meta("drinking_at")
+    else:
+        container.set_meta("drinking_at", id)
+        _wait_well_turn(container)
+    if _cancel_well_turn(container):
+        _apply_activity_animation(container)
+    if id == "":
+        (container.get_node("WellTurns") as Timer).stop()
+    if was != "":
+        _settle_well_bucket(was)
+
+## Break off a turn at the bucket, for whatever has the drinker now; the next one
+## is a full wait away. The caller draws them. False when they were in none.
+func _cancel_well_turn(container: Node2D) -> bool:
+    if not container.has_meta("well_turn"):
+        return false
+    container.remove_meta("well_turn")
+    _wait_well_turn(container)
+    return true
+
+## The well the container goes on drinking at, or "" while they are not standing
+## at it: the engine's own test (ActorAtObjectPin), so someone who walks off stops
+## at once, before the engine's end comes. "" too at a broken well.
+func _drinking_on_at(container: Node2D) -> String:
+    var id := str(container.get_meta("drinking_at", ""))
+    if id == "" or container.has_meta("walking") or bool(container.get_meta("inside", false)):
+        return ""
+    var well: Node2D = placed_objects.get(id, null)
+    if well == null or not is_instance_valid(well) or not WellBucket.is_well(well) \
+            or str(well.get_meta("current_state", "")) == "damaged":
+        return ""
+    return id if StallScenes.at_pin(StallScenes.standing_tile(container), StallScenes.pin_tile(well)) else ""
+
+## Call _on_well_turn_timer for the container in so many seconds, or after the
+## wait between two turns. The timer is the container's child, so it goes when
+## they do.
+func _wait_well_turn(container: Node2D, seconds: float = randf_range(WELL_TURN_WAIT_MIN, WELL_TURN_WAIT_MAX)) -> void:
+    var timer := container.get_node_or_null("WellTurns") as Timer
+    if timer == null:
+        timer = Timer.new()
+        timer.name = "WellTurns"
+        timer.one_shot = true
+        timer.timeout.connect(_on_well_turn_timer.bind(container))
+        container.add_child(timer)
+    if timer.is_inside_tree():
+        timer.start(seconds)
+
+func _on_well_turn_timer(container: Node2D) -> void:
+    if _cancel_well_turn(container):
+        # Had their dips: back to their tile until the next turn.
+        _apply_activity_animation(container)
+        return
+    _begin_well_turn(container)
+
+func _begin_well_turn(container: Node2D) -> void:
+    var id := _drinking_on_at(container)
+    var sprite := _npc_sprite(container)
+    if id == "" or str(container.get_meta("source_activity_kind", "")) != "" \
+            or str(container.get_meta("dormant", "")) != "" \
+            or sprite == null or sprite.sprite_frames == null or not sprite.sprite_frames.has_animation("east_kneel"):
+        _wait_well_turn(container)
+        return
+    if _at_well_bucket(id) >= WellBucket.PLACES.size():
+        _wait_well_turn(container, WELL_TURN_RETRY)
+        return
+    container.set_meta("well_turn", "going")
+    _wait_well_turn(container, WELL_TURN_LIMIT)
+    _apply_activity_animation(container)
+
+## The dipper is in the bucket: the turn ends so many seconds from now.
+func _well_turn_drinks(container: Node2D) -> void:
+    if str(container.get_meta("well_turn", "")) == "going":
+        container.set_meta("well_turn", "drinking")
+        _wait_well_turn(container, WELL_TURN_DRINK)
+
+## How many are at the well's bucket, or waiting for a place at it.
+func _at_well_bucket(well_id: String) -> int:
     var n := 0
     for npc_id in placed_npcs:
         var c: Node2D = placed_npcs[npc_id]
         if is_instance_valid(c) and str(c.get_meta("well_drink_at", "")) == well_id:
+            n += 1
+    return n
+
+## How many are drinking at the well, those between two turns too: the bucket
+## stays up for them.
+func _well_drinkers(well_id: String) -> int:
+    var n := 0
+    for npc_id in placed_npcs:
+        var c: Node2D = placed_npcs[npc_id]
+        if is_instance_valid(c) and (str(c.get_meta("well_drink_at", "")) == well_id or _drinking_on_at(c) == well_id):
             n += 1
     return n
 
@@ -1743,6 +1876,8 @@ func _apply_activity_animation(container: Node2D) -> void:
             var rising: bool = bucket != null and bucket.state == WellBucket.State.RISING
             play_npc_animation(container, facing, "idle" if work == "kneel" and rising else work)
             _step_work_sprite(sprite, step)
+            if work == "kneel" and not rising:
+                _well_turn_drinks(container)
             return
     if work != "" and work != "chop" and work != "reach" and sprite.sprite_frames.has_animation(facing + "_" + work):
         # Face the worked object, or the rest spot (a break away from one keeps
@@ -1898,10 +2033,16 @@ func _walk_back_from_well(container: Node2D, sprite: AnimatedSprite2D, was_at_we
     return true
 
 ## A walk on the map is starting (event_client._on_npc_walking): it takes the
-## sprite over from a walk back from a well still on its way, easing the rest of
-## the way back onto the container while the map walk animates.
+## sprite over from a turn at a well (_begin_well_turn), or from a walk back from
+## one still on its way, easing the rest of the way back onto the container while
+## the map walk animates.
 func end_well_walk_back(container: Node2D) -> void:
     var sprite := _npc_sprite(container)
+    if _cancel_well_turn(container):
+        _sync_well_drink(container)
+        if sprite != null:
+            _step_work_sprite(sprite, Vector2.ZERO)
+        return
     if sprite != null and sprite.has_meta("well_walk_back"):
         _step_work_sprite(sprite, Vector2.ZERO)
 
@@ -4725,6 +4866,8 @@ func apply_npc_dormancy_changed(data: Dictionary) -> void:
     if container == null:
         return
     _apply_dormant_visual(container, _dormant_token(str(data.get("state", ""))))
+    if str(container.get_meta("dormant", "")) != "":
+        _cancel_well_turn(container)
     # A villager resting outdoors sits (LLM-719); waking stands them back up.
     _apply_activity_animation(container)
 

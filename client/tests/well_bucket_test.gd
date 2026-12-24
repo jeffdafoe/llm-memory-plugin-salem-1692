@@ -3,7 +3,8 @@ extends SceneTree
 ## Headless harness for the well's shared bucket (well_bucket.gd) and the
 ## drinkers world.gd counts at it: the first drinker hauls the bucket up and
 ## then drinks, later drinkers drink, the bucket stays up while anyone drinks
-## and goes down after the last one.
+## and goes down after the last one. Someone still thirsty comes back to it for
+## a turn now and then until the engine says they are done (LLM-1569).
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/well_bucket_test.gd
@@ -23,9 +24,26 @@ const TESTS := [
     "_test_world_removed_drinker",
     "_test_world_cranks",
     "_test_world_hauler_leaves",
+    "_test_turns",
+    "_test_turns_wait_for_a_place",
+    "_test_turn_not_taken",
+    "_test_walking_off_ends_a_turn",
+    "_test_turn_gives_way",
+    "_test_map_walk_takes_over",
+    "_test_turn_timer",
+    "_test_drinking_at_from_the_agents_read",
 ]
 
 const Villager = preload("res://tests/villager_fixture.gd")
+
+# world.gd on the tree without its start-up (the village fetch). Compiled when
+# the test runs: world.gd needs the autoloads, which are not there at load.
+const QUIET_WORLD := """extends "res://scripts/world.gd"
+func _ready() -> void:
+    pass
+func _process(_delta: float) -> void:
+    pass
+"""
 
 var _world: Node2D = null
 var _failures := 0
@@ -370,4 +388,300 @@ func _test_world_hauler_leaves() -> void:
             a.free()
         b.free()
         well.free()
+    _done()
+
+
+func _doll(c: Node2D) -> AnimatedSprite2D:
+    return c.get_node("CharacterSprite")
+
+
+## A well on the map as "w1" with its pin on the drinkers' tile, and so many
+## drinkers there.
+func _at_the_well(n: int) -> Array:
+    var well := _well()
+    well.set_meta("effective_loiter_offset_x", 0)
+    well.set_meta("effective_loiter_offset_y", 2)
+    _world.placed_objects["w1"] = well
+    var out := [well]
+    for i in n:
+        var c := _drinker()
+        _world.placed_npcs["p%d" % i] = c
+        out.append(c)
+    return out
+
+
+func _clear(there: Array) -> void:
+    for i in there.size() - 1:
+        _world.placed_npcs.erase("p%d" % i)
+    _world.placed_objects.erase("w1")
+    for node in there:
+        node.free()
+
+
+func _started(i: int, well_id: String = "w1") -> void:
+    _world.apply_npc_drinking_started({"id": "p%d" % i, "object_id": well_id})
+
+
+func _ended(i: int, well_id: String = "w1") -> void:
+    _world.apply_npc_drinking_ended({"id": "p%d" % i, "object_id": well_id})
+
+
+## The first drink, the engine's frames in the order it sends them.
+func _first_drink(there: Array, i: int) -> void:
+    _drink(there[i + 1], "w1")
+    _finish(there[0].get_node("WellBucket"))
+    _started(i)
+    _stop(there[i + 1])
+
+
+func _test_turns() -> void:
+    var there := _at_the_well(1)
+    var a: Node2D = there[1]
+    _first_drink(there, 0)
+    var bucket = there[0].get_node("WellBucket")
+    _check("after the first drink: off the bucket", [_doll(a).animation.ends_with("_idle"), a.has_meta("well_drink_at")], [true, false])
+    _check("still thirsty: the bucket stays up", bucket.state, WellBucket.State.UP)
+    bucket.check_drinkers()
+    _check("and its own check leaves it up", bucket.state, WellBucket.State.UP)
+    for turn in 2:
+        _world._on_well_turn_timer(a)
+        _check("turn %d: drinks, no crank" % turn, _doll(a).animation.ends_with("_kneel"), true)
+        _check("turn %d: the dips are timed from the bucket" % turn, a.get_meta("well_turn"), "drinking")
+        _started(0)
+        _check("turn %d: the start sent again leaves it be" % turn, a.get_meta("well_turn"), "drinking")
+        _world._on_well_turn_timer(a)
+        _check("turn %d over: steps back" % turn, [_doll(a).animation.ends_with("_idle"), a.has_meta("well_turn")], [true, false])
+        _check("turn %d over: the bucket stays up" % turn, bucket.state, WellBucket.State.UP)
+    _world._on_well_turn_timer(a)
+    _ended(0, "w2")
+    _check("the end of a drink elsewhere: not theirs", a.has_meta("well_turn"), true)
+    _ended(0)
+    _check("quenched mid-turn: steps back", [_doll(a).animation.ends_with("_idle"), a.has_meta("drinking_at")], [true, false])
+    _check("nobody thirsty left: the bucket goes down", bucket.state, WellBucket.State.SINKING)
+    _finish(bucket)
+    _world._on_well_turn_timer(a)
+    _check("and no more turns", a.has_meta("well_turn"), false)
+
+    # Loaded while someone is between two turns: the bucket is down, so the turn
+    # hauls it up first and drinks once it is there.
+    _started(0)
+    _world._on_well_turn_timer(a)
+    _check("bucket down: the turn hauls it", _doll(a).animation.ends_with("_crank"), true)
+    _check("not drinking yet", a.get_meta("well_turn"), "going")
+    _finish(bucket)
+    _check("then drinks", [_doll(a).animation.ends_with("_kneel"), a.get_meta("well_turn")], [true, "drinking"])
+    _clear(there)
+    _done()
+
+
+## Two places at the bucket: a third takes no turn until one is free.
+func _test_turns_wait_for_a_place() -> void:
+    var there := _at_the_well(3)
+    for i in 3:
+        _first_drink(there, i)
+        _check("%d: the bucket stays up for the thirsty" % i, there[0].get_node("WellBucket").state, WellBucket.State.UP)
+    for i in 3:
+        _world._on_well_turn_timer(there[i + 1])
+    _check("two take their turn, the third keeps to their tile",
+        [there[1].has_meta("well_turn"), there[2].has_meta("well_turn"), there[3].has_meta("well_turn")], [true, true, false])
+    _check("on either side", there[1].get_meta("well_place") != there[2].get_meta("well_place"), true)
+    _world._on_well_turn_timer(there[1])
+    _world._on_well_turn_timer(there[3])
+    _check("a place free: the third drinks", _doll(there[3]).animation.ends_with("_kneel"), true)
+    _clear(there)
+    _done()
+
+
+func _test_turn_not_taken() -> void:
+    var there := _at_the_well(1)
+    var a: Node2D = there[1]
+    var set_up := {
+        "off the well's pin": func(): a.position = Vector2(320, 64),
+        "busy at something": func(): a.set_meta("source_activity_kind", "harvest"),
+        "asleep": func(): a.set_meta("dormant", "sleeping"),
+        "indoors": func(): a.set_meta("inside", true),
+        "the well is broken": func(): there[0].set_meta("current_state", "damaged"),
+    }
+    _started(0)
+    for why in set_up:
+        set_up[why].call()
+        _world._on_well_turn_timer(a)
+        _check("no turn: %s" % why, a.has_meta("well_turn"), false)
+        a.position = Vector2(0, 64)
+        a.set_meta("source_activity_kind", "")
+        a.set_meta("dormant", "")
+        a.set_meta("inside", false)
+        there[0].set_meta("current_state", "default")
+    _world._on_well_turn_timer(a)
+    _check("none of those: a turn", a.has_meta("well_turn"), true)
+    _clear(there)
+    _done()
+
+
+## The walk owns the sprite from its start; the engine's end comes later.
+func _test_walking_off_ends_a_turn() -> void:
+    for in_turn in [true, false]:
+        var there := _at_the_well(1)
+        var a: Node2D = there[1]
+        _first_drink(there, 0)
+        var bucket = there[0].get_node("WellBucket")
+        if in_turn:
+            _world._on_well_turn_timer(a)
+        a.set_meta("walking", {"path": [Vector2(320, 64)]})
+        _world.end_well_walk_back(a)
+        _doll(a).play("east_walk")
+        _check("walking off (in a turn: %s): no turn" % in_turn, [a.has_meta("well_turn"), a.has_meta("well_drink_at")], [false, false])
+        bucket.check_drinkers()
+        _check("the bucket goes down", bucket.state, WellBucket.State.SINKING)
+        _world._on_well_turn_timer(a)
+        _check("no turn on the way", a.has_meta("well_turn"), false)
+        _ended(0)
+        _check("the late end leaves the walk alone", _doll(a).animation, &"east_walk")
+        _clear(there)
+    _done()
+
+
+## A turn breaks off for a new well, a real drink and sleep, and its timer does
+## not end what took over.
+func _test_turn_gives_way() -> void:
+    var there := _at_the_well(1)
+    var a: Node2D = there[1]
+    var bucket = null
+    _first_drink(there, 0)
+    bucket = there[0].get_node("WellBucket")
+
+    _world._on_well_turn_timer(a)
+    _started(0, "w2")
+    _check("drinking at another well: off this one's bucket",
+        [a.has_meta("well_turn"), a.has_meta("well_drink_at"), a.get_meta("drinking_at")], [false, false, "w2"])
+    _check("which goes down", bucket.state, WellBucket.State.SINKING)
+    _ended(0, "w1")
+    _check("the first well's late end: still drinking at the second", a.get_meta("drinking_at"), "w2")
+    _finish(bucket)
+
+    _started(0)
+    _world._on_well_turn_timer(a)
+    _finish(bucket)
+    _world.apply_npc_source_activity_changed({"id": "p0", "kind": "refresh", "object_id": "w1"})
+    _check("a real drink: takes the turn over at the bucket",
+        [a.has_meta("well_turn"), _doll(a).animation.ends_with("_kneel")], [false, true])
+    _world._on_well_turn_timer(a)
+    _check("the timer leaves it alone", [a.has_meta("well_turn"), _doll(a).animation.ends_with("_kneel")], [false, true])
+    _world.apply_npc_source_activity_changed({"id": "p0"})
+    _check("over: back to idle, the bucket up", [_doll(a).animation.ends_with("_idle"), bucket.state], [true, WellBucket.State.UP])
+
+    _world._on_well_turn_timer(a)
+    _world.apply_npc_dormancy_changed({"id": "p0", "state": "sleeping"})
+    _check("asleep: no turn", [a.has_meta("well_turn"), a.has_meta("well_drink_at")], [false, false])
+    _clear(there)
+    _done()
+
+
+## A walk on the map through the real npc_walking and npc_arrived handlers, with
+## the drawn steps running: started while they step in to the bucket, while they
+## drink, and while they step back.
+func _test_map_walk_takes_over() -> void:
+    var quiet := GDScript.new()
+    quiet.source_code = QUIET_WORLD
+    quiet.reload()
+    var off_tree := _world
+    _world = quiet.new()
+    root.add_child(_world)
+    _world._npc_sheets = Villager.sheets()
+    var events = load("res://scripts/event_client.gd").new()
+    events.world = _world
+    var api = root.get_node("VillageApi")
+    for phase in ["stepping in", "drinking", "stepping back"]:
+        var there := _at_the_well(1)
+        var a: Node2D = there[1]
+        var doll := _doll(a)
+        _world.add_child(a)
+        a.position = api.tile_to_world(0, 2)
+        there[0].position = api.tile_to_world(0, 0)
+        var stands := doll.position
+        _started(0)
+        _world._on_well_turn_timer(a)
+        if phase != "stepping in":
+            # Along the walk to the crank, the haul and the step in to drink.
+            for i in 8:
+                if doll.has_meta("work_tween") and doll.get_meta("work_tween").is_valid():
+                    doll.get_meta("work_tween").custom_step(10.0)
+                _finish(there[0].get_node("WellBucket"))
+            _check("%s: got to the bucket" % phase, a.get_meta("well_turn", ""), "drinking")
+        if phase == "stepping back":
+            _world._on_well_turn_timer(a)
+            _check("%s: on the way" % phase, doll.has_meta("well_walk_back"), true)
+        events._on_npc_walking({"id": "p0", "attempt_id": 1, "path": [{"x": 0, "y": 2}, {"x": 1, "y": 2}, {"x": 5, "y": 2}]})
+        _check("%s: the map walk has the sprite" % phase, doll.animation, &"east_walk")
+        await create_timer(0.5).timeout
+        _check("%s: and keeps it" % phase, doll.animation, &"east_walk")
+        _check("%s: drawn where they are" % phase, doll.position.is_equal_approx(stands), true)
+        events._on_npc_arrived({"id": "p0", "attempt_id": 1, "x": 5, "y": 2})
+        if a.has_meta("walking"):
+            _world._walk_clock_override_s = Time.get_ticks_msec() / 1000.0 + 60.0
+            _world._tick_npc_walk(a)
+            _world._walk_clock_override_s = -1.0
+        _check("%s: idle on arrival" % phase, doll.animation.ends_with("_idle"), true)
+        _check("%s: nothing left of the turn" % phase,
+            [a.has_meta("well_turn"), a.has_meta("well_drink_at"), doll.has_meta("well_walk"), doll.has_meta("well_walk_back"), doll.has_meta("work_base")],
+            [false, false, false, false, false])
+        _clear(there)
+    events.free()
+    _world.free()
+    _world = off_tree
+    _done()
+
+
+## On the tree the turns come by themselves.
+func _test_turn_timer() -> void:
+    var there := _at_the_well(1)
+    var a: Node2D = there[1]
+    root.add_child(a)
+    _started(0)
+    var timer: Timer = a.get_node("WellTurns")
+    _check("the first turn: in 20 to 30 seconds", timer.time_left >= 19.0 and timer.time_left <= 30.0, true)
+    timer.start(0.05)
+    await create_timer(0.3).timeout
+    _check("the timer starts the turn", a.has_meta("well_turn"), true)
+    _finish(there[0].get_node("WellBucket"))
+    _check("two dips long", timer.time_left > 3.0 and timer.time_left <= _world.WELL_TURN_DRINK, true)
+    timer.start(0.05)
+    await create_timer(0.3).timeout
+    _check("and ends it", a.has_meta("well_turn"), false)
+    _check("the next one is on its way", timer.time_left >= 19.0, true)
+    _world._on_well_turn_timer(a)
+    _check("in a turn: the short wait", timer.time_left <= _world.WELL_TURN_LIMIT, true)
+    _started(0, "w2")
+    _check("another well: a full wait again", timer.time_left >= 19.0, true)
+    _ended(0, "w1")
+    _check("the first well's late end leaves it running", timer.is_stopped(), false)
+    _ended(0, "w2")
+    _check("done: no timer", timer.is_stopped(), true)
+    _clear(there)
+    _done()
+
+
+## A client that loads while someone is drinking on: the read names the well,
+## through normalize_agent and _render_npc.
+func _test_drinking_at_from_the_agents_read() -> void:
+    var there := _at_the_well(0)
+    var objects := Node2D.new()
+    root.add_child(objects)
+    _world.objects_node = objects
+    for at in ["w1", ""]:
+        var dto := {"id": "loaded", "x": 0, "y": 0, "facing": "south", "sprite": Villager.sprite()}
+        if at != "":
+            dto["drinking_at"] = at
+        _world._render_npc(root.get_node("VillageApi").normalize_agent(dto))
+        var c: Node2D = _world.placed_npcs.get("loaded", null)
+        _check("drawn", c != null, true)
+        if c != null:
+            _check("drinking at %s" % [at], str(c.get_meta("drinking_at", "")), at)
+            var timer: Timer = c.get_node_or_null("WellTurns")
+            _check("turns to come: %s" % [at != ""], timer != null and not timer.is_stopped(), at != "")
+            _world.placed_npcs.erase("loaded")
+            c.free()
+    _world.objects_node = null
+    objects.free()
+    _clear(there)
     _done()

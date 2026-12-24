@@ -448,6 +448,12 @@ func _handle_message(data: String) -> void:
         "npc_meal_ended":
             if world != null:
                 world.apply_npc_meal_ended(event_data)
+        "npc_drinking_started":
+            if world != null:
+                world.apply_npc_drinking_started(event_data)
+        "npc_drinking_ended":
+            if world != null:
+                world.apply_npc_drinking_ended(event_data)
 
 ## Apply a server-broadcast footprint change to the local catalog and
 ## redraw the selection border if the affected asset is the one currently

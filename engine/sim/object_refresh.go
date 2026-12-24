@@ -528,6 +528,7 @@ func applyObjectRefreshRows(w *World, actorID ActorID, objID VillageObjectID, ob
 				DwellDelta:         *r.DwellDelta,
 				DwellPeriodMinutes: *r.DwellPeriodMinutes,
 			}
+			w.emit(&SourceDwellStarted{ActorID: actorID, ObjectID: objID, Attribute: r.Attribute, At: now})
 		}
 	}
 	// A drink that landed is one unit toward the well's damage hazard (LLM-654).

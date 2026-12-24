@@ -309,6 +309,9 @@ func _format_activity(node: Node2D) -> String:
             return "Pitching a tent"
         "strike":
             return "Striking a tent"
+    # Back at a well's bucket for another drink (world.gd, LLM-1569).
+    if node.has_meta("well_turn"):
+        return "Drinking"
     return ""
 
 ## Title-case the first attribute slug. Slugs are role identifiers

@@ -52,6 +52,8 @@ var frameResync = map[string]string{
 	"npc_deleted":                       "agents.id",
 	"npc_display_name_changed":          "agents.display_name",
 	"npc_dormancy_changed":              "agents.state",
+	"npc_drinking_ended":                "agents.drinking_at",
+	"npc_drinking_started":              "agents.drinking_at",
 	"npc_home_structure_changed":        "agents.home_structure_id",
 	"npc_inside_changed":                "agents.inside_structure_id",
 	"npc_lantern_changed":               "agents.lantern_lit_until",
@@ -219,6 +221,41 @@ func TestAgentsCarryWalkAndMeal(t *testing.T) {
 	for _, id := range []string{"on path", "resting"} {
 		if got := byID[id].Meal; got != nil {
 			t.Errorf("%s meal = %+v, want none", id, got)
+		}
+	}
+}
+
+// TestAgentsCarryDrinkingAt: the read names the well only while the drinker
+// stands at it; the credit alone outlives their leaving (LLM-1569).
+func TestAgentsCarryDrinkingAt(t *testing.T) {
+	zero := 0
+	well := &sim.VillageObject{ID: "well", DisplayName: "Well", AssetID: "stone",
+		LoiterOffsetX: &zero, LoiterOffsetY: &zero, Pos: sim.WorldPos{X: 100, Y: 100}}
+	at := well.Pos.Tile()
+	credit := func(need sim.NeedKey, source sim.DwellCreditSource) map[sim.DwellCreditKey]*sim.DwellCredit {
+		return map[sim.DwellCreditKey]*sim.DwellCredit{
+			{ObjectID: "well", Attribute: need, Source: source}: {ObjectID: "well", Attribute: need, Source: source},
+		}
+	}
+	thirst := credit("thirst", sim.DwellSourceObject)
+	snap := &sim.Snapshot{
+		VillageObjects: map[sim.VillageObjectID]*sim.VillageObject{"well": well},
+		Assets:         map[sim.AssetID]*sim.Asset{"stone": {ID: "stone"}},
+		Actors: map[sim.ActorID]*sim.ActorSnapshot{
+			"drinking":    {Pos: at, DwellCredits: thirst},
+			"beside":      {Pos: sim.TilePos{X: at.X + 1, Y: at.Y}, DwellCredits: thirst},
+			"gone":        {Pos: sim.TilePos{X: at.X + 5, Y: at.Y}, DwellCredits: thirst},
+			"setting off": {Pos: at, MoveDestKind: "position", DwellCredits: thirst},
+			"indoors":     {Pos: at, InsideStructureID: "inn", DwellCredits: thirst},
+			"resting":     {Pos: at, DwellCredits: credit("tiredness", sim.DwellSourceObject)},
+			"ale":         {Pos: at, DwellCredits: credit("thirst", sim.DwellSourceItem)},
+			"quenched":    {Pos: at},
+		},
+	}
+	want := map[string]string{"drinking": "well", "beside": "well"}
+	for _, a := range agentsFromSnapshot(snap, nil) {
+		if a.DrinkingAt != want[a.ID] {
+			t.Errorf("%s: drinking_at = %q, want %q", a.ID, a.DrinkingAt, want[a.ID])
 		}
 	}
 }
