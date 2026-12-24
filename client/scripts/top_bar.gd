@@ -32,8 +32,10 @@ var menu_button: Button = null
 ## mouse is hovering over so admins can place things at specific
 ## coordinates and interpret list-view "at X,Y" fallbacks.
 var cursor_tile_label: Label = null
-## Coin chip — displays the player's purse. Hidden until /pc/me reports an
-## existing PC; talk panel calls set_purse() each time it polls.
+## Coin chip — displays the player's purse: a coin stack and the number. Hidden
+## until /pc/me reports an existing PC; talk panel calls set_purse() each time it
+## polls.
+var purse_chip: HBoxContainer = null
 var coins_label: Label = null
 ## Sleep marker chip (ZBBS-WORK-204 Stage B). Shown only while the
 ## local PC is sleeping. While visible, the purse / needs / inventory
@@ -53,6 +55,10 @@ var _sleeping: bool = false
 ## the tooltip. Hidden until /pc/me reports an existing PC. Updated alongside
 ## the coin chip via the talk panel's needs_changed signal (ZBBS-123).
 var needs_label: HBoxContainer = null
+
+## The picture is several times larger than this (tools/landscape-art/coin_stack.py).
+const COIN_STACK := preload("res://assets/ui/coin-stack.png")
+const COIN_STACK_SIZE := 26
 
 ## The gaps in the row and between the needs, and on a phone held upright.
 const ROW_GAP := 14
@@ -185,10 +191,21 @@ func _ready() -> void:
     # can update them in place.
     _build_needs_segments()
 
+    purse_chip = HBoxContainer.new()
+    purse_chip.visible = false
+    purse_chip.mouse_filter = Control.MOUSE_FILTER_PASS
+    purse_chip.add_theme_constant_override("separation", OrientationGuard.text_size(5))
+    var stack := TextureRect.new()
+    stack.texture = COIN_STACK
+    stack.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+    stack.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    stack.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    stack.custom_minimum_size = Vector2.ONE * OrientationGuard.text_size(COIN_STACK_SIZE)
+    stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    purse_chip.add_child(stack)
     coins_label = _text_label("", 18, Color(0.92, 0.78, 0.42, 1.0))
-    coins_label.visible = false
-    coins_label.mouse_filter = Control.MOUSE_FILTER_PASS
-    right_box.add_child(coins_label)
+    purse_chip.add_child(coins_label)
+    right_box.add_child(purse_chip)
 
     # Sleep marker chip (ZBBS-WORK-204 Stage B). Hidden by default;
     # set_sleep_state(true, ...) shows it and hides the per-PC chips.
@@ -320,18 +337,18 @@ func _button_box(lit: bool) -> StyleBoxFlat:
 ## Update the coins chip and show Pack. Hidden when the player has no PC yet
 ## (called with -1). inventory_lines is unused: the pack has its own panel.
 func set_purse(coins: int, _inventory_lines: Array) -> void:
-    if coins_label == null:
+    if purse_chip == null:
         return
     if coins < 0 or _sleeping:
         # Sleeping: chips read oddly mid-dream; hide until wake.
         # The cached value reapplies on the next set_purse poll
         # after wake (talk_panel polls every 10s).
-        coins_label.visible = false
+        purse_chip.visible = false
         pack_button.visible = false
         return
-    coins_label.text = "%d c" % coins
-    coins_label.tooltip_text = "Your purse: %d coins." % coins
-    coins_label.visible = true
+    coins_label.text = str(coins)
+    purse_chip.tooltip_text = "Your purse: %d coins." % coins
+    purse_chip.visible = true
     pack_button.visible = true
 
 
@@ -486,8 +503,8 @@ func set_sleep_state(sleeping: bool, structure_label: String, wake_at_iso: Strin
         # Each chip's prior text/color survived hidden, so showing
         # it back exposes the value the player had before they slept.
         # The next poll refreshes any drift.
-        if coins_label != null and coins_label.text != "":
-            coins_label.visible = true
+        if purse_chip != null and coins_label.text != "":
+            purse_chip.visible = true
             pack_button.visible = true
         if needs_label != null and not _need_segments.is_empty():
             needs_label.visible = true
@@ -507,8 +524,8 @@ func set_sleep_state(sleeping: bool, structure_label: String, wake_at_iso: Strin
     # next set_purse / set_needs poll (~10s cadence). The chips' state
     # reads as stale-from-pre-sleep until the poll runs, which is a
     # visible glitch.
-    if coins_label != null:
-        coins_label.visible = false
+    if purse_chip != null:
+        purse_chip.visible = false
         pack_button.visible = false
     if needs_label != null:
         needs_label.visible = false

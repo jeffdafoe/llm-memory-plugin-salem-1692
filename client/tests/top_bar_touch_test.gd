@@ -2,8 +2,8 @@ extends SceneTree
 
 ## Headless harness for the top bar (client/scripts/top_bar.gd): its height on a
 ## desktop, a touch screen (LLM-705) and a phone held upright (LLM-1393), with
-## the camera's tap-blocking strip and the ticker following it; the needs; and
-## that the row fits the design width awake and asleep.
+## the camera's tap-blocking strip and the ticker following it; the needs; the
+## purse; and that the row fits the design width awake and asleep.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/top_bar_touch_test.gd
@@ -18,6 +18,7 @@ const TESTS := [
     "_test_desktop_bar",
     "_test_touch_bar_is_taller",
     "_test_needs_meters",
+    "_test_purse",
     "_test_touch_row_fits_design_width",
     "_test_upright_phone",
 ]
@@ -98,7 +99,7 @@ func _test_desktop_bar() -> void:
     _check("desktop camera blocks taps above 40", _camera_strip(), 40.0)
     _check("the name", bar.title_label.text, "Salem 1692")
     _check("no character yet: Menu alone", [bar.menu_button.visible, bar.pack_button.visible,
-        bar.coins_label.visible, bar.needs_label.visible], [true, false, false, false])
+        bar.purse_chip.visible, bar.needs_label.visible], [true, false, false, false])
     bar.free()
     _done()
 
@@ -130,6 +131,23 @@ func _test_needs_meters() -> void:
         != bar._need_segments["thirst"].word.get_theme_color("font_color"), true)
     bar.set_needs({})
     _check("no character: hidden", bar.needs_label.visible, false)
+    bar.free()
+    _done()
+
+
+## LLM-1571: a coin stack and the bare number. "47 c" read as a temperature.
+func _test_purse() -> void:
+    var bar := _make_bar(false)
+    bar.set_purse(47, [])
+    await process_frame
+    var stack: TextureRect = bar.purse_chip.get_child(0)
+    _check("the number alone", bar.coins_label.text, "47")
+    _check("the stack is left of it", [stack.texture != null, stack.custom_minimum_size, stack.position.x < bar.coins_label.position.x],
+        [true, Vector2(26, 26), true])
+    _check("the words on hover", bar.purse_chip.tooltip_text, "Your purse: 47 coins.")
+    _check("the bar grows no taller", bar.get_combined_minimum_size().y, 40.0)
+    bar.set_purse(-1, [])
+    _check("no character: hidden", bar.purse_chip.visible, false)
     bar.free()
     _done()
 
@@ -171,7 +189,7 @@ func _test_upright_phone() -> void:
     await process_frame
     _check("asleep: fits 720", bar.get_combined_minimum_size().x <= 720.0, true)
     _check("asleep: Wake up and Menu alone", [bar.sleep_chip.visible, bar.menu_button.visible, bar.pack_button.visible,
-        bar.coins_label.visible, bar.needs_label.visible], [true, true, false, false, false])
+        bar.purse_chip.visible, bar.needs_label.visible], [true, true, false, false, false])
     _check("asleep: Wake up is a finger high", bar.wake_button.custom_minimum_size.y, 80.0)
     _check("asleep: says when they wake", bar.sleep_label.text.contains("wake "), true)
     _check("asleep: the place is off", bar.sleep_label.text.contains("Boggs"), false)
@@ -182,7 +200,7 @@ func _test_upright_phone() -> void:
     _check("turned sideways: the bar, the camera and the ticker", [bar.offset_bottom, _camera_strip(), ticker.offset_top], [60.0, 60.0, 60.0])
     _check("turned sideways: the name on one line", bar.title_label.text, "Salem 1692")
     bar.set_sleep_state(false, "", "")
-    _check("awake again: all back", [bar.pack_button.visible, bar.coins_label.visible, bar.needs_label.visible], [true, true, true])
+    _check("awake again: all back", [bar.pack_button.visible, bar.purse_chip.visible, bar.needs_label.visible], [true, true, true])
     ticker.free()
     bar.free()
     _done()
