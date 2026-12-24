@@ -16,6 +16,8 @@
       - gnupg
       - lsb-release
       - acl
+      # deploy.yml copies the code with it (the synchronize module).
+      - rsync
     state: present
 
 - name: Create project directory

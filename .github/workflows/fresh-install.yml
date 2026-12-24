@@ -1,0 +1,146 @@
+name: "Fresh install"
+
+# Runs the real install.sh on a machine that has never had Salem, then deploy.sh
+# on top of it (LLM-1470). Our own server was set up long ago, so a fault in the
+# install does not show there.
+#
+# What it does not cover: getting the certificate from Let's Encrypt (the job
+# puts a self-signed one in its place), llm-memory-api, and Debian itself (the
+# runner is Ubuntu).
+
+on:
+    push:
+        branches: ["main"]
+        paths: &paths
+            - "infrastructure/**"
+            - "migrations/schema.sql"
+            - "migrations/seed.sql"
+            - "install.sh"
+            - "deploy.sh"
+            - "reinstall.sh"
+            - ".github/workflows/fresh-install.yml"
+            - ".github/scripts/fresh-install.exp"
+    pull_request:
+        branches: ["main"]
+        paths: *paths
+
+permissions:
+    contents: read
+
+jobs:
+    fresh-install:
+        name: Fresh install
+        runs-on: ubuntu-latest
+        timeout-minutes: 45
+        env:
+            REPO: /opt/llm-memory-salem-1692
+            HOST: village.test
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 0
+
+            # The runner image has its own PostgreSQL, Go and web servers. A new
+            # server does not.
+            - name: Make the machine like a new server
+              run: |
+                  sudo systemctl stop postgresql apache2 nginx || true
+                  sudo apt-get purge -y 'postgresql*' 'apache2*' 'nginx*'
+                  sudo rm -rf /etc/postgresql /var/lib/postgresql /usr/local/go /etc/nginx
+                  sudo apt-get update
+                  sudo apt-get install -y expect
+                  test ! -e /usr/bin/psql
+
+            # install.sh clones from GitHub and deploy.sh resets to origin/main.
+            # Git takes this checkout for that address, so both get the commit
+            # under test.
+            #
+            # One line is different: the site listens on 127.0.0.1 only. Some
+            # runners have a program of GitHub on 127.0.0.2:443, and then nginx
+            # cannot take the port on all addresses
+            # (https://github.com/actions/runner-images/issues/15496).
+            - name: Make git use the commit under test
+              run: |
+                  git checkout -q -B main
+                  site=infrastructure/roles/nginx/templates/site-village.conf.j2
+                  sed -i 's/^    listen 443 ssl;$/    listen 127.0.0.1:443 ssl;/' "$site"
+                  git -c user.name=ci -c user.email=ci@example.com \
+                      commit -q -m "CI: listen on 127.0.0.1" "$site"
+                  sudo git config --system --add safe.directory '*'
+                  sudo git config --system "url.file://$GITHUB_WORKSPACE.insteadOf" \
+                      https://github.com/jeffdafoe/llm-memory-plugin-salem-1692.git
+
+            # certbot is not run for a host that has a certificate already.
+            - name: Put a self-signed certificate in place
+              run: |
+                  dir="/etc/letsencrypt/live/$HOST"
+                  sudo mkdir -p "$dir"
+                  sudo openssl req -x509 -newkey rsa:2048 -nodes -days 2 \
+                      -subj "/CN=$HOST" -keyout "$dir/privkey.pem" -out "$dir/fullchain.pem"
+
+            - name: Run install.sh and answer its questions
+              run: sudo --preserve-env=HOST expect .github/scripts/fresh-install.exp
+
+            - name: Check the installed server
+              run: &check |
+                  set -euo pipefail
+                  # Longer than RestartSec, so an engine that cannot start shows.
+                  sleep 15
+                  systemctl is-active salem-engine
+                  test "$(systemctl show salem-engine -p NRestarts --value)" = 0
+
+                  sql() { sudo -u postgres psql -d salem -tAc "$1"; }
+                  test "$(sql 'SELECT count(*) FROM world_state')" = 1
+                  test "$(sql 'SELECT count(*) FROM migrations_applied')" = "$(ls migrations/*_up.sql | wc -l)"
+
+                  get() { curl -sk --resolve "$HOST:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$HOST$1"; }
+                  for path in / /index.html /index.js /index.wasm /index.pck; do
+                      code="$(get "$path")"
+                      echo "$path $code"
+                      test "$code" = 200
+                  done
+                  # The engine answers this one, and refuses it without a login.
+                  test "$(get /api/village/world)" = 401
+
+            # A deploy asks the running engine to save and stop, and fails if the
+            # save fails. So this also shows that the engine can write to the
+            # database that the install made.
+            - name: Run deploy.sh on the installed server
+              run: |
+                  set -euo pipefail
+                  sudo bash "$REPO/deploy.sh" | tee "$RUNNER_TEMP/deploy.log"
+                  grep -q 'final checkpoint written, nothing lost' "$RUNNER_TEMP/deploy.log"
+
+            - name: Check the server after the deploy
+              run: *check
+
+            # Our own server is one of these: set up before the host name was in
+            # this file. Its deploy must stop while the engine still runs.
+            - name: Check that a deploy without a host name leaves the engine running
+              run: |
+                  set -euo pipefail
+                  settings="$REPO/infrastructure/local-secrets.yml"
+                  before="$(systemctl show salem-engine -p MainPID --value)"
+                  sudo sed -i.bak '/^village_server_name:/d' "$settings"
+                  if sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/refused.log"; then
+                      echo "the deploy did not stop"
+                      exit 1
+                  fi
+                  grep -q 'must set village_server_name' "$RUNNER_TEMP/refused.log"
+                  test "$(systemctl show salem-engine -p MainPID --value)" = "$before"
+                  sudo mv "$settings.bak" "$settings"
+
+            - name: Show the engine's log
+              if: always()
+              run: sudo journalctl -u salem-engine --no-pager -n 200
+
+            # A reload that nginx refuses shows only in nginx's own log.
+            - name: Show nginx's state and log
+              if: always()
+              run: |
+                  sudo systemctl status nginx --no-pager || true
+                  sudo ss -ltnp
+                  sudo journalctl -u nginx --no-pager -n 100
+                  sudo tail -n 100 /var/log/nginx/error.log || true

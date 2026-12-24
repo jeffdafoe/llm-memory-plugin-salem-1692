@@ -6,19 +6,23 @@
     - ../group_vars/all.yml
 
   pre_tasks:
+    # The Go and Godot downloads are for this processor only.
+    - name: Check the processor type
+      assert:
+        that: ansible_facts['architecture'] == 'x86_64'
+        fail_msg: "Salem needs an amd64 (x86_64) server. This one is {{ ansible_facts['architecture'] }}."
+        quiet: true
+
     - name: Load secrets
       include_tasks: ../tasks/load-secrets.yml
-      when: deploy_environment == 'development'
-
-    - name: Display environment
-      debug:
-        msg: "Setting up {{ deploy_environment }} environment on {{ inventory_hostname }}"
 
   roles:
     - role: ../roles/common
     - role: ../roles/postgresql
     - role: ../roles/godot
     - role: ../roles/golang
+    # Before the nginx role: it needs a running nginx, not a site of ours.
+    - role: ../roles/certbot
     - role: ../roles/nginx
 
   post_tasks:
@@ -28,23 +32,11 @@
         dest: /etc/profile.d/golang.sh
         mode: '0644'
 
-    - name: Check hosts file for development entry
-      shell: grep -q "{{ server_name }}" /mnt/c/Windows/System32/drivers/etc/hosts
-      register: hosts_check
-      changed_when: false
-      failed_when: false
-      when: deploy_environment == 'development'
-
-    - name: Remind to add hosts file entry
-      debug:
-        msg: "Add this line to C:\\Windows\\System32\\drivers\\etc\\hosts: 127.0.0.1 {{ server_name }}"
-      when: deploy_environment == 'development' and hosts_check.rc != 0
-
     - name: Display setup complete
       debug:
         msg: >-
           Setup complete!
-          Environment: {{ deploy_environment }},
+          Village: {{ village_server_name }},
           Project root: {{ project_root }},
           Go: {{ go_version }},
           PostgreSQL: {{ postgresql_version }},
