@@ -22,9 +22,10 @@ BEGIN
     IF EXISTS (SELECT 1 FROM village_object WHERE x < -60 * 32 OR y < -112 * 32) THEN
         RAISE EXCEPTION 'LLM-1526b down: something stands on the new land; move or delete it first';
     END IF;
-    IF EXISTS (SELECT 1 FROM actor WHERE current_x < -60 OR current_y < -112)
+    IF EXISTS (SELECT 1 FROM actor WHERE current_x < -60 OR current_y < -112
+                  OR (move_destination ->> 'x')::numeric < -60 OR (move_destination ->> 'y')::numeric < -112)
        OR EXISTS (SELECT 1 FROM visitor WHERE position_x < -60 OR position_y < -112) THEN
-        RAISE EXCEPTION 'LLM-1526b down: somebody is on the new land';
+        RAISE EXCEPTION 'LLM-1526b down: somebody is on the new land, or on the way there';
     END IF;
     UPDATE village_terrain
        SET width = 220, height = 180, updated_by = 'LLM-1526b down', updated_at = NOW(),

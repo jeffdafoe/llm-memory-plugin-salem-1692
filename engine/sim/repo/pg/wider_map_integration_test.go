@@ -2,6 +2,7 @@ package pg
 
 import (
 	"bytes"
+	"fmt"
 	"testing"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
@@ -27,7 +28,8 @@ func TestIntegration_WiderMap(t *testing.T) {
 
 	// Edges that the land was not drawn for. In the west water at row 60, a road at 90 to 92,
 	// a field at 100 to 110, a cobbled road at 170. In the north a road at columns 50 and 51,
-	// one along the edge from 80 to 99, and a river at 150 and 151.
+	// one along the edge from 80 to 99 and another, half cobbled, from 120 to 127, and a
+	// river at 150 and 151.
 	otherWest := func(y int) byte {
 		switch {
 		case y == 60:
@@ -41,8 +43,10 @@ func TestIntegration_WiderMap(t *testing.T) {
 	}
 	otherNorth := func(x int) byte {
 		switch {
-		case x == 50, x == 51, x >= 80 && x <= 99:
+		case x == 50, x == 51, x >= 80 && x <= 99, x >= 120 && x <= 123:
 			return sim.TerrainDirt
+		case x >= 124 && x <= 127:
+			return sim.TerrainCobblestone
 		case x == 150, x == 151:
 			return sim.TerrainDeepWater
 		}
@@ -96,7 +100,7 @@ func TestIntegration_WiderMap(t *testing.T) {
 				}
 				for x := range oldMapW {
 					for y := range north {
-						goesOn(x+west, y, old[x], x >= 80 && x <= 99)
+						goesOn(x+west, y, old[x], x >= 80 && x <= 99 || x >= 120 && x <= 127)
 					}
 				}
 			}
@@ -105,7 +109,14 @@ func TestIntegration_WiderMap(t *testing.T) {
 			if _, again := readLand(t, f); !bytes.Equal(again, land) {
 				t.Error("a second run changed the land")
 			}
-			execAll(t, f, down)
+			// The way back waits for whoever is on the way to the new land. (The failed
+			// script leaves its transaction open on the connection, which the pool drops.)
+			walk := `UPDATE actor SET move_destination = %s WHERE id = (SELECT min(id::text)::uuid FROM actor)`
+			execAll(t, f, fmt.Sprintf(walk, `'{"kind": "position", "x": -70, "y": 3}'`))
+			if _, err := f.Pool.Exec(t.Context(), down); err == nil {
+				t.Fatal("the down cut off the end of somebody's walk")
+			}
+			execAll(t, f, fmt.Sprintf(walk, `NULL`), down)
 			if w, back := readLand(t, f); w != oldMapW || !bytes.Equal(back, old) {
 				t.Error("the down does not give the old map back")
 			}

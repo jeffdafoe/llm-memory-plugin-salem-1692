@@ -17,7 +17,7 @@
 --
 -- A village that was laid out anew (LLM-1489) or painted at its edges does not fit the
 -- drawn land. There each row and column goes on with its own edge tile where that is water
--- or a road, and with the drawn woods everywhere else. More than 6 tiles of dirt side by
+-- or a road, and with the drawn woods everywhere else. More than 6 road tiles side by
 -- side are a field, or a road along the edge, and do not go on.
 --
 -- Converts only the 220x180 grid; a rerun finds 260x204 and changes nothing; any other
@@ -269,10 +269,11 @@ BEGIN
         UNION ALL
         SELECT 'n', c, get_byte(old, c) FROM generate_series(0, 219) AS c
     ), run AS (
-        -- Neighbours with one kind of ground share a number.
-        SELECT side, at, tile, at - row_number() OVER (PARTITION BY side, tile ORDER BY at) AS n FROM edge
+        -- Neighbours of one kind share a number; a road is one kind, dirt or cobbled.
+        SELECT side, at, tile, kind, at - row_number() OVER (PARTITION BY side, kind ORDER BY at) AS n
+          FROM (SELECT *, CASE WHEN tile IN (1, 4) THEN 'road' ELSE tile::text END AS kind FROM edge) AS k
     ), goes_on AS (
-        SELECT side, at, CASE WHEN tile IN (5, 6) OR tile IN (1, 4) AND count(*) OVER (PARTITION BY side, tile, n) <= 6
+        SELECT side, at, CASE WHEN tile IN (5, 6) OR tile IN (1, 4) AND count(*) OVER (PARTITION BY side, kind, n) <= 6
                               THEN tile END AS tile
           FROM run
     ), land AS (
