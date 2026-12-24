@@ -706,3 +706,34 @@ func TestRenderEvent_TheVillagerReadsTheSameTerms(t *testing.T) {
 		}
 	}
 }
+
+// LLM-1538: what a keeper made, and where her goods went. The payloads are as the database
+// gives them back.
+func TestRenderEvents_ABatchAndItsMaterials(t *testing.T) {
+	kinds := map[sim.ItemKind]*sim.ItemKindDef{
+		"porridge": {DisplayLabelSingular: "bowl of porridge", DisplayLabelPlural: "bowls of porridge"},
+		"flour":    {DisplayLabelSingular: "sack of flour", DisplayLabelPlural: "sacks of flour"},
+		"water":    {DisplayLabelSingular: "pail of water", DisplayLabelPlural: "pails of water"},
+		"salt":     {DisplayLabelSingular: "sack of salt", DisplayLabelPlural: "sacks of salt"},
+	}
+	at := time.Date(2026, 12, 23, 6, 40, 0, 0, time.UTC)
+	for _, c := range []struct{ payload, want string }{
+		{`{"item":"porridge","qty":9,"inputs":[{"item":"flour","qty":2},{"item":"water","qty":5}],"boosters":[{"item":"salt","qty":1}],"bonus":[{"cause":"salt","qty":3}]}`,
+			"Hannah Boggs made 9 bowls of porridge, and used 2 sacks of flour, 5 pails of water, and 1 sack of salt"},
+		{`{"item":"porridge","qty":6,"inputs":[{"item":"flour","qty":1}]}`, "Hannah Boggs made 6 bowls of porridge, and used 1 sack of flour"},
+		{`{"item":"water","qty":1,"inputs":[]}`, "Hannah Boggs made 1 pail of water"},
+		// Begun before the record had the materials: it must not read as "used nothing".
+		{`{"item":"porridge","qty":6}`, "Hannah Boggs made 6 bowls of porridge; the record does not name the materials"},
+		{`{"item":"porridge","qty":9,"boosters":[{"item":"salt","qty":1}]}`,
+			"Hannah Boggs made 9 bowls of porridge, and used 1 sack of salt; the record does not name the other materials"},
+	} {
+		e := sim.SimDayEvent{At: at, Kind: sim.ActionTypeProduced, Speaker: "Hannah Boggs", Source: "engine"}
+		if err := json.Unmarshal([]byte(c.payload), &e.Payload); err != nil {
+			t.Fatal(err)
+		}
+		got := renderEvents([]sim.SimDayEvent{e}, time.UTC, kinds)
+		if want := "Dec 23, 6:40 AM — " + c.want; len(got) != 1 || got[0] != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}

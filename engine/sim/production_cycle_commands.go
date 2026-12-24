@@ -144,6 +144,7 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 			// rides the result separately so the model reads wear, not spend.
 			var used []string
 			var wornTools []string
+			taken := []ItemKindQty{} // not nil: nil would say "not known" (ProductionActivity.Inputs)
 			for _, in := range recipe.Inputs {
 				if in.Qty <= 0 {
 					continue
@@ -157,6 +158,7 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 					a.removeStock(in.Item)
 				}
 				used = append(used, inputCountPhrase(w, in.Item, in.Qty))
+				taken = append(taken, ItemKindQty{Kind: in.Item, Qty: in.Qty})
 			}
 			// Speed boosters (LLM-511): an elective, START-committed rate cut. If the
 			// actor holds Qty of a speed input, consume it here — like a required
@@ -182,6 +184,7 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 					a.removeStock(si.Item)
 				}
 				used = append(used, inputCountPhrase(w, si.Item, si.Qty))
+				taken = append(taken, ItemKindQty{Kind: si.Item, Qty: si.Qty})
 				duration = SpeededCycleSeconds(duration, si.RatePct)
 			}
 			batchQty := recipeBatchQty(recipe)
@@ -192,6 +195,7 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 				RemainingSeconds: duration,
 				TotalSeconds:     duration,
 				LastProgressAt:   now,
+				Inputs:           taken,
 			}
 			w.emit(&ProductionCycleStarted{
 				ActorID:         id,

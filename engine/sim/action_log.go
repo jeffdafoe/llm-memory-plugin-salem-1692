@@ -170,6 +170,20 @@ const (
 	// which both actor kinds emit post-validation (LLM-273).
 	ActionTypeGathered ActionType = "gathered"
 
+	// ActionTypeProduced — a keeper's batch was finished (LLM-1538, event-sourced off
+	// ProductionCycleCompleted). ActorID is the maker; Text and Goods are what was made,
+	// the bonus in the number. No HuddleID: the produce tick writes it, and it says
+	// nothing about a conversation. Durable {item, qty, inputs, boosters, bonus}:
+	// inputs = what the start took, the speed boosters too; no `inputs` key = not known
+	// (a batch begun before LLM-1538), an empty list = none needed. boosters = what the
+	// finish took (salt, sage). bonus = [{cause, qty}], the cause being the booster's
+	// item or a RecipeBoostState (hearth_lit). The last two only when there are any.
+	// A tool that only wears (a skillet) is in none of them.
+	//
+	// For the court and the operator. FEED-ONLY (isFeedOnlyActionType): no villager
+	// reads it, and the talk panel has no line for it.
+	ActionTypeProduced ActionType = "produced"
+
 	// ActionTypeRepairing — a committed `repair` tool call opened the mending
 	// window on a worn business (LLM-354). ActorID is the mender: the owner, or
 	// the hired hand mending the employer's business (LLM-271). Text is the
@@ -201,7 +215,7 @@ const (
 	// missing). Gift offers (give_goods, IsGift) are excluded by the subscriber —
 	// they're a one-way flow, not a purchase haggle. FEED-ONLY: the live per-tick
 	// NPC consumers (atmosphere digest + narrative consolidation) drop it via
-	// isNegotiationActionType, and the durable mirror — written for barter tracing
+	// isFeedOnlyActionType, and the durable mirror — written for barter tracing
 	// — is dropped from dream narration by the distiller (memory-api), so no
 	// NPC-facing path (live or dream) sees it; only the Village debugging window.
 	ActionTypeOffered ActionType = "offered"
@@ -347,23 +361,25 @@ const (
 	ActionTypePlacedWard ActionType = "placed_ward"
 )
 
-// isNegotiationActionType reports whether t is one of the pay-ledger negotiation
-// beats (offered / declined / countered, LLM-283). These are FEED-ONLY: they
-// render in the Village debugging window (httpapi.renderActionLogEntry) but are
-// filtered OUT of every LIVE, in-memory NPC-facing consumer of the ring — the
-// atmosphere activity digest (buildVillageContextActivityDigest) and the
-// per-actor narrative consolidation (snapshotEventsForActor / actorHasEventSince).
-// The OTHER NPC-facing path — the durable agent_action_log rows that feed offline
-// dream distillation — is gated separately, distiller-side in memory-api (the
-// sim-conversation distiller drops unmapped kinds rather than narrating them),
-// because this guard only sees the in-process ring. Together they keep a live
-// haggle a debugging affordance rather than a change to NPC perception or memory;
-// surfacing negotiation to co-present NPCs would be a separate, deliberate
-// decision. Single source of truth so a fourth negotiation type can't be added to
-// the vocabulary and silently leak into one of the live consumers.
-func isNegotiationActionType(t ActionType) bool {
+// isFeedOnlyActionType reports whether t is a type that no villager may read. Two
+// groups: the pay-ledger negotiation beats (offered / declined / countered, LLM-283)
+// and a finished batch (produced, LLM-1538). They show in the operator's views (the
+// Village tab, /umbilical/actions) but are filtered OUT of every LIVE, in-memory
+// NPC-facing consumer of the ring: the atmosphere activity digest
+// (buildVillageContextActivityDigest) and the per-actor narrative consolidation
+// (snapshotEventsForActor / actorHasEventSince). The self-action trail of the prompt
+// has a list of the types it shows (perception.selfActionTrailTypes) and these are not
+// in it.
+//
+// The OTHER NPC-facing path, the durable agent_action_log rows that feed the day note
+// and the dream, is gated separately in memory-api (NarrateEvent in its
+// go/server/internal/sim leaves these kinds out), because this guard only sees the
+// in-process ring. To show one of them to villagers is a separate, deliberate
+// decision. Single source of truth, so a new type of this sort can't silently leak
+// into one of the live consumers.
+func isFeedOnlyActionType(t ActionType) bool {
 	switch t {
-	case ActionTypeOffered, ActionTypeDeclined, ActionTypeCountered:
+	case ActionTypeOffered, ActionTypeDeclined, ActionTypeCountered, ActionTypeProduced:
 		return true
 	default:
 		return false

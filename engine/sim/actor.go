@@ -3,6 +3,7 @@ package sim
 import (
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -1900,8 +1901,8 @@ func CloneActor(a *Actor) *Actor {
 		cp.KnownPlaces = cloneKnownPlaces(a.KnownPlaces)
 	}
 	if a.ProductionActivity != nil {
-		// Value struct with no nested pointers — a shallow copy breaks aliasing.
 		pa := *a.ProductionActivity
+		pa.Inputs = slices.Clone(pa.Inputs) // keeps nil apart from empty
 		cp.ProductionActivity = &pa
 	}
 	if a.RecentProduce != nil {

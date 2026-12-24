@@ -259,7 +259,7 @@ type ActionLogEntryDTO struct {
 // UmbilicalActionsDTO is the GET /api/village/umbilical/actions response: a tail
 // of the committed-action log (chronological, oldest-first within the window).
 // Total is the full log size before filtering; Returned is how many entries
-// this response carries after the optional actor filter + limit.
+// this response carries after the optional actor and type filters + limit.
 type UmbilicalActionsDTO struct {
 	ContractVersion int                 `json:"contract_version"`
 	Total           int                 `json:"total"`
@@ -270,7 +270,8 @@ type UmbilicalActionsDTO struct {
 // handleUmbilicalActions serves a tail of the world's committed action log off
 // the published snapshot. Query params: `actor` (optional — filter to one
 // ActorID, e.g. to inspect a single NPC's recent behavior for an oscillation
-// pattern), `limit` (optional — max entries, default 200, capped at 1000).
+// pattern), `type` (optional — filter to one action_type, e.g. "produced"; a type that
+// is not in the log gives an empty list), `limit` (optional — max entries, default 200, capped at 1000).
 // Read-only and lock-free over the snapshot, like the other read routes.
 func (s *Server) handleUmbilicalActions(w http.ResponseWriter, r *http.Request) {
 	var log []sim.ActionLogEntry
@@ -280,10 +281,11 @@ func (s *Server) handleUmbilicalActions(w http.ResponseWriter, r *http.Request) 
 	total := len(log)
 
 	q := r.URL.Query()
-	if actor := q.Get("actor"); actor != "" {
+	actor, actionType := q.Get("actor"), q.Get("type")
+	if actor != "" || actionType != "" {
 		filtered := make([]sim.ActionLogEntry, 0, len(log))
 		for _, e := range log {
-			if string(e.ActorID) == actor {
+			if (actor == "" || string(e.ActorID) == actor) && (actionType == "" || string(e.ActionType) == actionType) {
 				filtered = append(filtered, e)
 			}
 		}
@@ -478,7 +480,7 @@ func (s *Server) umbilicalRoutes() []umbilicalRoute {
 		{http.MethodGet, umbilicalBasePath + "/telemetry", "Dump the tick-telemetry ring buffer (redacted per-tick lifecycle records, oldest first) with retention accounting.", false, s.handleUmbilicalTelemetry},
 		{http.MethodGet, umbilicalBasePath + "/telemetry/summary", "Rolled-up telemetry rates: counts by kind / terminal status / LLM error class, plus mean and p95 tick duration.", false, s.handleUmbilicalTelemetrySummary},
 		{http.MethodGet, umbilicalBasePath + "/state", "Coarse engine introspection: phase/tick, in-flight tick count, and per-table entity counts off the published snapshot.", false, s.handleUmbilicalState},
-		{http.MethodGet, umbilicalBasePath + "/actions", "Tail of the committed action log (behavioral trail). Query params: actor, limit.", false, s.handleUmbilicalActions},
+		{http.MethodGet, umbilicalBasePath + "/actions", "Tail of the committed action log (behavioral trail). Query params: actor, type (an action_type, e.g. produced), limit.", false, s.handleUmbilicalActions},
 		{http.MethodGet, umbilicalBasePath + "/agent", "One actor's full live picture: needs, position, inventory, rest windows, reactor/warrant state, in-flight move target, recent ticks and actions. Query param: id (required).", false, s.handleUmbilicalAgent},
 		{http.MethodGet, umbilicalBasePath + "/agent/prompts", "One actor's recent RENDERED DELIBERATION PROMPTS (what it actually perceived per tick), raw text, oldest first. Query params: id (required), limit (optional, default all retained). Empty when prompt capture is off.", false, s.handleUmbilicalAgentPrompts},
 		{http.MethodGet, umbilicalBasePath + "/chat", "One scene's engine<->model exchange: the rendered perception (tx) and the model's responses + tool calls (rx) for that scene_id, oldest first. Query params: scene (required), limit (optional, default all retained). Empty when chat capture is off.", false, s.handleUmbilicalChat},

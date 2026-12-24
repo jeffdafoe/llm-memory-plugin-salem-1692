@@ -239,6 +239,31 @@ func TestUmbilical_Actions(t *testing.T) {
 		}
 	}
 
+	// The type filter, alone and together with the actor (LLM-1538).
+	for query, want := range map[string]int{
+		"type=walked":              2,
+		"type=spoke":               1,
+		"type=walked&actor=bram":   2,
+		"type=walked&actor=hannah": 0,
+		"type=walked&limit=1":      1,
+		"type=produced":            0,
+		"type=no_such_type":        0,
+	} {
+		var some UmbilicalActionsDTO
+		rec = req(t, h, "/api/village/umbilical/actions?"+query, "tok")
+		if err := json.Unmarshal(rec.Body.Bytes(), &some); err != nil {
+			t.Fatalf("decode %s: %v", query, err)
+		}
+		if some.Total != 3 || some.Returned != want || len(some.Actions) != want {
+			t.Errorf("%s: total/returned = %d/%d with %d rows, want 3/%d", query, some.Total, some.Returned, len(some.Actions), want)
+		}
+		for _, a := range some.Actions {
+			if !strings.Contains(query, "type="+a.ActionType) {
+				t.Errorf("%s: a %s row", query, a.ActionType)
+			}
+		}
+	}
+
 	// Limit keeps the most-recent N (chronological tail).
 	var lim UmbilicalActionsDTO
 	rec = req(t, h, "/api/village/umbilical/actions?limit=1", "tok")

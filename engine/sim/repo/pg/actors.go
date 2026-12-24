@@ -138,7 +138,8 @@ SELECT
     room_square_room,
     room_chore,
     room_square_structure_id,
-    production_total_seconds
+    production_total_seconds,
+    production_inputs
   FROM actor`
 
 // loadAllNeedsSQLA selects every actor_need row. Joined to actors in
@@ -193,7 +194,8 @@ INSERT INTO actor (
     wright_job_kind, wright_job_order_id,
     room_square_x, room_square_y, room_square_room, room_chore,
     room_square_structure_id,
-    production_total_seconds
+    production_total_seconds,
+    production_inputs
 ) VALUES (
     $1, $2, $3, $4,
     $5, $6, $7,
@@ -215,7 +217,8 @@ INSERT INTO actor (
     $45, $46,
     $47, $48, $49, $50,
     $51,
-    $52
+    $52,
+    $53
 )
 ON CONFLICT (id) DO UPDATE SET
     display_name           = EXCLUDED.display_name,
@@ -268,7 +271,8 @@ ON CONFLICT (id) DO UPDATE SET
     room_square_room       = EXCLUDED.room_square_room,
     room_chore             = EXCLUDED.room_chore,
     room_square_structure_id = EXCLUDED.room_square_structure_id,
-    production_total_seconds = EXCLUDED.production_total_seconds`
+    production_total_seconds = EXCLUDED.production_total_seconds,
+    production_inputs      = EXCLUDED.production_inputs`
 
 // upsertNeedSQLA writes one actor_need row. PK is (actor_id, key)
 // per the table definition — UPSERT inserts new (actor, need)
@@ -636,6 +640,7 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			roomChore            string
 			roomSquareStructure  string
 			productionTotal      int64
+			productionInputs     []byte
 		)
 		if err := rows.Scan(
 			&id, &displayName, &currentX, &currentY,
@@ -661,6 +666,7 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			&roomSquareX, &roomSquareY, &roomSquareRoom, &roomChore,
 			&roomSquareStructure,
 			&productionTotal,
+			&productionInputs,
 		); err != nil {
 			return nil, fmt.Errorf("pg actors LoadAll scan: %w", err)
 		}
@@ -675,6 +681,7 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 				BatchQty:         productionBatchQty,
 				RemainingSeconds: productionRemaining,
 				TotalSeconds:     productionTotal,
+				Inputs:           decodeProductionInputs(id, productionInputs),
 			}
 		}
 
@@ -1886,6 +1893,7 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 			a.RoomChore,                                  // $50 room_chore (LLM-1250)
 			roomSquareStructureArg(a),                    // $51 room_square_structure_id (LLM-1250)
 			productionTotalArg(a.ProductionActivity),     // $52 production_total_seconds (LLM-1256)
+			encodeProductionInputs(a.ProductionActivity), // $53 production_inputs (LLM-1538)
 		); err != nil {
 			return fmt.Errorf("pg actors SaveSnapshot: upsert actor id=%s: %w", a.ID, err)
 		}
