@@ -2945,6 +2945,8 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 	snap.PublicWorksRoadBounty = w.Settings.PublicWorksRoadBounty
 	snap.PublicWorksRoadRepairSeconds = w.Settings.PublicWorksRoadRepairSeconds
 	snap.PublicWorksMinorBounty = w.Settings.PublicWorksMinorBounty
+	snap.EquipmentServiceDurationSeconds = w.Settings.EquipmentServiceDurationSeconds
+	snap.StallRepairDurationSeconds = w.Settings.StallRepairDurationSeconds
 	snap.CourtDocket, snap.CourtFiledToday, snap.CourtRecentRulings = courtDocketForSnapshot(w, now)
 	snap.CourtDailyCaseLimit = courtDailyCaseLimit(w)
 	snap.CourtSittingTime = w.Settings.CourtSittingTime

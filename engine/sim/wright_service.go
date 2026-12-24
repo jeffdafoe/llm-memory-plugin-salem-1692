@@ -235,18 +235,19 @@ func wrightServiceOrderExpiresAt(w *World, at time.Time) time.Time {
 	return at.Add(time.Duration(hours) * time.Hour)
 }
 
-// wrightJobDurationFor is how long one job takes: an equipment-service job runs
+// WrightJobDuration is how long one job takes: an equipment-service job runs
 // equipment_service_duration_seconds; a repair runs the same window an owner's
-// own mend does (stall_repair_duration_seconds).
-func wrightJobDurationFor(w *World, svc WrightService) time.Duration {
+// own mend does (stall_repair_duration_seconds). It takes the settings, not the
+// World, so the rounds cue can ask it too (LLM-1522).
+func WrightJobDuration(settings WorldSettings, svc WrightService) time.Duration {
 	if svc.Capability == CapabilityEquipmentService {
-		secs := w.Settings.EquipmentServiceDurationSeconds
+		secs := settings.EquipmentServiceDurationSeconds
 		if secs <= 0 {
 			secs = DefaultEquipmentServiceDurationSeconds
 		}
 		return time.Duration(secs) * time.Second
 	}
-	secs := w.Settings.StallRepairDurationSeconds
+	secs := settings.StallRepairDurationSeconds
 	if secs <= 0 {
 		secs = DefaultStallRepairDurationSeconds
 	}
@@ -408,6 +409,12 @@ func startWrightJob(w *World, actor *Actor, o *Order, obj *VillageObject, svc Wr
 		finalizeOrderTerminal(w, o, OrderStateExpired, now)
 		return nil, ModelFacingError{Msg: "that order has run out of time and is closed, so there is no job here now."}
 	}
+	// LLM-1522: nor does he start work that would run past a job he has promised. Below the
+	// expiry, because the refusal says that the order stays open.
+	takes := WrightJobDuration(w.Settings, svc)
+	if err := refuseTaskPastPromisedJob(w, actor, takes, now); err != nil {
+		return nil, ModelFacingError{Msg: err.Error() + " The order stays open."}
+	}
 	name := sourceActivityObjectName(w, obj)
 	if WrightServiceDueBusiness(w.VillageObjects, o.BuyerID, svc, w.Settings) != obj {
 		closeWrightOrderNotNeeded(w, o, now)
@@ -430,7 +437,7 @@ func startWrightJob(w *World, actor *Actor, o *Order, obj *VillageObject, svc Wr
 		ObjectID:  obj.ID,
 		OrderID:   o.ID,
 		StartedAt: now,
-		Until:     now.Add(wrightJobDurationFor(w, svc)),
+		Until:     now.Add(takes),
 	}
 	w.emit(&SourceActivityStarted{
 		ActorID:    actor.ID,
