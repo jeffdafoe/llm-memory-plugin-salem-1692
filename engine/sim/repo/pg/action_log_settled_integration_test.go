@@ -78,7 +78,7 @@ func TestLoadDayEvents_EngineRowWithNoHuddleKeepsTheInterval(t *testing.T) {
 		t.Fatalf("LoadDayEvents: %v", err)
 	}
 	heard := map[string]bool{}
-	ownSettled, ownUnpaid, ownBooking := false, false, false
+	ownSettled, ownUnpaid, ownBooking, ownBatch := false, false, false, false
 	for _, e := range got {
 		if e.Speaker == "Bob" {
 			heard[e.Payload["text"].(string)] = true
@@ -91,6 +91,9 @@ func TestLoadDayEvents_EngineRowWithNoHuddleKeepsTheInterval(t *testing.T) {
 		}
 		if e.Speaker == "Hannah" && e.Kind == "booking_lapsed" {
 			ownBooking = true
+		}
+		if e.Speaker == "Hannah" && e.Kind == "produced" {
+			ownBatch = true
 		}
 	}
 	for _, want := range []string{"b-after-midnight", "b-before-settle", "b-after-settle", "b-after-unpaid", "b-after-booking", "b-after-lapse", "b-after-batch"} {
@@ -109,6 +112,10 @@ func TestLoadDayEvents_EngineRowWithNoHuddleKeepsTheInterval(t *testing.T) {
 	}
 	if !ownBooking {
 		t.Errorf("her own booking_lapsed row is missing from the day: %+v", got)
+	}
+	// The court's record of her is built on this read (LLM-1538).
+	if !ownBatch {
+		t.Errorf("her own produced row is missing from the day: %+v", got)
 	}
 }
 
