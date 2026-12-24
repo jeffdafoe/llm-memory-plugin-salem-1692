@@ -5062,12 +5062,11 @@ func _draw_anims() -> void:
     # The player's own room (LLM-847): a pointer on its door (LLM-855), its tip
     # at the door's middle, so a guest finds it among the shut doors. Only a
     # hall's doors lead to a bedroom, so it shows nowhere else.
-    var pointer_art := _texture(Pointer.ART) if my_room != "" else null
-    if pointer_art != null:
+    if my_room != "":
         for spot in room.get("spots", []):
             var tap = spot.get("tap", null)
             if tap is Rect2 and str(spot.get("leads", "")) == my_room:
-                _anims.add_child(Pointer.on(pointer_art, tap as Rect2))
+                _anims.add_child(Pointer.on(tap as Rect2))
     for anim in room.get("anims", []):
         var strip := _texture(str(anim.get("sheet", "")))
         if strip == null:

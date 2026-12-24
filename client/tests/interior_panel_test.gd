@@ -6269,16 +6269,13 @@ func _test_upstairs() -> void:
     _check("let again: shut", _panel._anims.get_child_count(), 0)
 
     # Their own room (LLM-847): a pointer on its door (LLM-855), and only there.
-    var arrow_hook: Callable = _panel.texture_hook
-    _panel.texture_hook = func(path: String) -> Texture2D:
-        return _blank(11, 15) if path == _panel.Pointer.ART else arrow_hook.call(path)
     _panel.set_my_room("bedroom_2")
     var tips: Array = []
     for child in _panel._anims.get_children():
         if child.get_script() == _panel.Pointer:
-            tips.append([child.tip, child.position])
+            tips.append(child.tip)
     # Door 2's tap rect is (62, 14, 36, 34): its middle is (80, 31).
-    _check("a pointer on their own door, tip at its middle", tips, [[Vector2(80, 31), Vector2(80, 31)]])
+    _check("a pointer on their own door, tip at its middle", tips, [Vector2(80, 31)])
     _panel.open(INN)
     var downstairs := 0
     for child in _panel._anims.get_children():
@@ -6288,7 +6285,6 @@ func _test_upstairs() -> void:
     _panel.open(INN, "hall")
     _panel.set_my_room("")
     _check("no room: no arrow", _panel._anims.get_child_count(), 0)
-    _panel.texture_hook = arrow_hook
 
     # Their own room: the bed puts them to bed; the door back to the hall.
     var guest: Dictionary = _catalog().room_plan(INN, "bedroom_2")
