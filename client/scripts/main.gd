@@ -19,6 +19,7 @@ const RepairPanelScript = preload("res://scripts/repair_panel.gd")
 const DoorPanelScript = preload("res://scripts/door_panel.gd")
 const FirePanelScript = preload("res://scripts/fire_panel.gd")
 const NotePanelScript = preload("res://scripts/note_panel.gd")
+const StoryPanelScript = preload("res://scripts/story_panel.gd")
 ## No tile to walk to (_walk_out_tile).
 const NO_TILE := Vector2i(-1000000, -1000000)
 const InteriorPanelScript = preload("res://scripts/interior_panel.gd")
@@ -61,6 +62,8 @@ var fire_panel_layer: CanvasLayer = null
 ## The note window (LLM-19): after a knock nobody answered, a note for one of
 ## the people of the house. See client/scripts/note_panel.gd.
 var note_panel_layer: CanvasLayer = null
+## The story popup (LLM-893): each step of the player's story, on parchment.
+var story_panel_layer: CanvasLayer = null
 ## The room of the building the player's character is in (LLM-750).
 ## See client/scripts/interior_panel.gd.
 var interior_panel_layer: CanvasLayer = null
@@ -374,7 +377,7 @@ func _on_authenticated() -> void:
         event_client.pc_sleep_started.connect(_on_pc_sleep_started)
         event_client.pc_sleep_ended.connect(_on_pc_sleep_ended)
         event_client.pc_needs_changed.connect(_on_event_pc_needs_changed)
-        event_client.story_changed.connect(top_bar.menu.set_story)
+        event_client.story_changed.connect(_on_story)
         event_client.pc_idle_prompt.connect(_on_pc_idle_prompt)
         event_client.pc_idle_prompt_cleared.connect(_on_pc_idle_prompt_cleared)
         event_client.damage_news_changed.connect(_on_damage_news_changed)
@@ -625,7 +628,7 @@ func _build_ui() -> void:
         talk_panel_layer.lodging_changed.connect(_on_pc_lodging_changed)
     if talk_panel_layer.has_signal("camp_changed") and top_bar != null:
         talk_panel_layer.camp_changed.connect(top_bar.menu.set_camp)
-        talk_panel_layer.story_changed.connect(top_bar.menu.set_story)
+        talk_panel_layer.story_changed.connect(_on_story)
     # Pay modal blocks world input. Without this, a click on the
     # Confirm button propagates into the world's PC-walk handler and
     # the character starts walking under the open modal.
@@ -741,6 +744,19 @@ func _build_ui() -> void:
     note_panel_layer.opened.connect(func(): _set_modal_blocker("note", true))
     note_panel_layer.closed.connect(func(): _set_modal_blocker("note", false))
     note_panel_layer.pinned.connect(_on_note_pinned)
+
+    # Story popup (LLM-893). Modal tier; it opens by itself, when it may.
+    story_panel_layer = CanvasLayer.new()
+    story_panel_layer.name = "StoryPanelLayer"
+    story_panel_layer.set_script(StoryPanelScript)
+    story_panel_layer.must_wait = _story_must_wait
+    story_panel_layer.talk_fresh = func() -> bool:
+        return talk_panel_layer != null and talk_panel_layer.talk_is_fresh()
+    add_child(story_panel_layer)
+    story_panel_layer.opened.connect(func(): _set_modal_blocker("story", true))
+    story_panel_layer.closed.connect(func(): _set_modal_blocker("story", false))
+    story_panel_layer.seen.connect(_on_story_seen)
+    top_bar.menu.story_pressed.connect(story_panel_layer.open_mission)
 
     # Interior window (LLM-750): opens when the player's character goes into
     # a building that has a room; modal like the repair panel.
@@ -1075,6 +1091,8 @@ func _show_login_screen(message: String) -> void:
         repair_panel_layer.reset()
     if credits_scroll_layer != null:
         credits_scroll_layer.close()
+    if story_panel_layer != null:
+        story_panel_layer.reset()
     if top_bar != null:
         top_bar.menu.set_admin(false)
         top_bar.visible = false
@@ -1966,6 +1984,47 @@ func _on_note_pinned(sid: String, recipient_id: String, text: String) -> void:
     if err != OK:
         http.queue_free()
         note_panel_layer.show_error("The note could not be sent.")
+
+## The player's story moved, or /pc/me told it again (LLM-893).
+func _on_story(story: Dictionary) -> void:
+    if top_bar != null:
+        top_bar.menu.set_story(story)
+    if story_panel_layer != null:
+        story_panel_layer.set_story(story)
+
+
+## What keeps a story popup from opening by itself: another window (a room is
+## not one: people live in there), the menu or the pack open, a player asleep, at
+## work in the editor, or writing.
+func _story_must_wait() -> bool:
+    if _modal_blockers.keys().any(func(b): return b != "interior"):
+        return true
+    if _pc_sleeping_until != "" or (editor != null and editor.active):
+        return true
+    if top_bar != null and top_bar.menu.visible:
+        return true
+    if inventory_panel_layer != null and inventory_panel_layer.get_child(0).visible:
+        return true
+    return talk_panel_layer != null and talk_panel_layer.is_writing()
+
+
+## The player closed a story popup: tell the engine, so it does not come again.
+## A failure is told to the popup, which sends the key again at the next /pc/me.
+func _on_story_seen(key: String) -> void:
+    var http := HTTPRequest.new()
+    http.accept_gzip = false
+    add_child(http)
+    http.request_completed.connect(func(_r: int, code: int, _h: PackedStringArray, _body: PackedByteArray):
+        http.queue_free()
+        Auth.check_response(code)
+        if story_panel_layer != null:
+            story_panel_layer.seen_answer(key, code >= 200 and code < 300))
+    var err := http.request(Auth.api_base + "/api/village/pc/story/seen",
+        Auth.auth_headers(), HTTPClient.METHOD_POST, JSON.stringify({"key": key}))
+    if err != OK:
+        http.queue_free()
+        story_panel_layer.seen_answer(key, false)
+
 
 ## A Your Pack button (LLM-800): POST /pc/item/use. The answer carries the pack
 ## as it now stands and the panel redraws from it; /pc/me is refreshed too so the

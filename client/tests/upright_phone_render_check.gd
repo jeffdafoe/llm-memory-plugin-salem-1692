@@ -42,6 +42,7 @@ const POPUPS := {
     "cold": ["_step_cold"],
     "credits": ["_step_credits", "_step_credits_end"],
     "pay": ["_step_typing", "_step_pay_opens", "_step_pay_deal", "_step_pay_give_note"],
+    "story": ["_step_story_catch_up", "_step_story_omen", "_step_story_finish", "_step_story_rank", "_step_story_rank_down", "_step_story_offer"],
 }
 const STEP_FRAMES := 30
 const STEP_GAP := 24
@@ -231,6 +232,50 @@ func _step_pay_give_note() -> void:
     _talk.pay_panel.give_for_field.grab_focus()
 
 
+# --- the story popup (LLM-893) ---
+
+const STORY_ART := "C:/dev/llm-memory-village-tiles"     # the private art, not in this repo
+
+var _story: CanvasLayer = null
+
+func _story_sheet(item: Dictionary, more: bool = false) -> void:
+    if _story == null:
+        _story = load("res://scripts/story_panel.gd").new()
+        _story.texture_hook = func(path: String) -> Texture2D:
+            var img := Image.load_from_file(OS.get_environment("STORY_ART") + path if OS.has_environment("STORY_ART") else STORY_ART + path)
+            return ImageTexture.create_from_image(img) if img != null else null
+        _vp.add_child(_story)
+    _story._queue = [{}] if more else []
+    _story._show(item)
+
+
+func _step_story_catch_up() -> void:
+    _story_sheet({"kind": "catch_up", "chapter": "Arrival", "titles": ["Make Camp", "A Fire of Your Own"], "standing_gain": 20,
+        "text": "You have already made a start here: your tent stands and your fire burns."}, true)
+
+
+func _step_story_omen() -> void:
+    _story_sheet({"kind": "omen", "text": "The fire sinks all at once, as if a hand were laid on it, and then burns on as before."}, true)
+
+
+func _step_story_finish() -> void:
+    _story_sheet({"kind": "finish", "chapter": "Arrival", "title": "Make Camp", "standing_gain": 10,
+        "text": "Your tent stands. Whatever else this place gives you, you have a roof of your own."}, true)
+
+
+func _step_story_rank() -> void:
+    _story_sheet({"kind": "rank", "title": "Sojourner", "text": "The town has marked you a Sojourner."}, true)
+
+
+func _step_story_rank_down() -> void:
+    _story_sheet({"kind": "rank_down", "title": "Sojourner", "text": "The town no longer counts you among its Inhabitants."})
+
+
+func _step_story_offer() -> void:
+    _story_sheet({"kind": "offer", "chapter": "Arrival", "title": "A Word with Your Neighbors",
+        "text": "The common room at the Inn is crowded, and a bed there costs coin. You carry a tent. Find a patch of open grass, away from the doors and the pens, and pitch it."})
+
+
 func _build_top_bar() -> void:
     var layer := CanvasLayer.new()
     var bar_script: GDScript = load("res://scripts/top_bar.gd")
@@ -246,7 +291,8 @@ func _build_top_bar() -> void:
     bar.menu.set_clothes_visible(true)
     bar.menu.set_lodging("the Inn", "through 23 December")
     bar.menu.set_story({"standing": 10, "rank": {"id": "stranger", "name": "Stranger", "at": 0},
-        "next_rank": {"id": "sojourner", "name": "Sojourner", "at": 50}, "prose": "No one here knows your name."})
+        "next_rank": {"id": "sojourner", "name": "Sojourner", "at": 50}, "prose": "No one here knows your name.",
+        "mission": {"title": "A Fire of Your Own"}})
     if _words.has("menu"):
         bar.menu.set_admin(_words.has("desktop"))
         bar.menu.toggle()

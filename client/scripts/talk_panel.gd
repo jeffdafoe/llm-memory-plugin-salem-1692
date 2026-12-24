@@ -142,6 +142,9 @@ var vendor_last_lines: Dictionary = {}
 ## Set by main.gd: true while another window has the player's attention, so the
 ## Pay box does not open by itself over it.
 var other_window_open: Callable = Callable()
+## When the last live line came into the log (ms), -1 before the first.
+var _last_line_msec := -1
+const TALK_FRESH_MSEC := 8000
 ## The player was in the talk box when the Pay box opened; it goes back there.
 var _was_typing_at_pay := false
 ## Last /pc/me snapshot of coins + inventory. Reused by the modal to
@@ -1748,6 +1751,17 @@ func _on_pay_open_changed(open: bool) -> void:
     modal_open_changed.emit(open)
 
 
+## Somebody spoke here a moment ago, the player too: an answer may be on its way,
+## and a line needs its time to be read (LLM-893).
+func talk_is_fresh() -> bool:
+    return _last_line_msec >= 0 and Time.get_ticks_msec() - _last_line_msec < TALK_FRESH_MSEC
+
+
+## The player is writing: a phone's keyboard is up, or a line is half written.
+func is_writing() -> bool:
+    return typing or not speech_input.text.strip_edges().is_empty()
+
+
 ## The Pay box asks before it opens by itself: not over a half-written line, nor
 ## over another window.
 func pay_box_must_wait() -> bool:
@@ -2178,6 +2192,8 @@ func _on_pay_resolved(data: Dictionary) -> void:
 
 func _append_log_line(speaker: String, text: String, kind: String = "", is_backload: bool = false, at: String = "") -> void:
     var was_at_bottom := _is_log_near_bottom()
+    if not is_backload:
+        _last_line_msec = Time.get_ticks_msec()
 
     # Timestamp prefix — short clock format like "[3:47p]". Dimmed gray so
     # it sits visually behind the speech content. Empty when no `at` was
