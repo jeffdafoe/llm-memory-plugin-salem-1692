@@ -1,0 +1,87 @@
+---
+# Makes the accounts that the villagers think with, on the llm-memory-api of this
+# server (create-agents.sh), and gives it the engine's key.
+#
+# villager_accounts in local-secrets.yml:
+#   pending  the questions below are asked. load-secrets.yml writes this each
+#            time it asks its own questions.
+#   done     nothing is asked. The script runs all the same: it adds what is
+#            missing, and an engine key that was changed in the file by hand
+#            takes effect.
+#   no line  this file is not used (load-secrets.yml says why).
+
+- name: Prompt for the llm-memory-api admin account
+  pause:
+    prompt: "Your admin account on llm-memory-api [{{ llm_memory_admin | default('admin', true) }}]"
+  register: prompt_llm_memory_admin
+  when: villager_accounts == 'pending'
+  delegate_to: localhost
+  become: no
+
+- name: Prompt for the OpenRouter key
+  pause:
+    prompt: "OpenRouter API key for all the villagers{{ ' [keep current]' if llm_memory_admin is defined else '' }}"
+    echo: no
+  register: prompt_openrouter_key
+  when: villager_accounts == 'pending'
+  delegate_to: localhost
+  become: no
+  no_log: true
+
+- name: Take the answers
+  set_fact:
+    new_llm_memory_admin: "{{ prompt_llm_memory_admin.user_input | default('') | trim | default(llm_memory_admin | default('admin', true), true) }}"
+    new_openrouter_key: "{{ prompt_openrouter_key.user_input | default('') | trim }}"
+  no_log: true
+
+# The values go in on stdin. Ansible puts "environment:" on a command line,
+# which every user on the server can read. A key that was typed also replaces
+# the one that an agent has.
+- name: Run create-agents.sh
+  shell:
+    executable: /bin/bash
+    cmd: |
+      set -eu
+      IFS= read -r SALEM_ENGINE_KEY
+      IFS= read -r SALEM_OWNER
+      IFS= read -r SALEM_OPENROUTER_KEY
+      export SALEM_ENGINE_KEY SALEM_OWNER SALEM_OPENROUTER_KEY
+      if [ -n "$SALEM_OPENROUTER_KEY" ]; then
+          set -- --replace-provider-key
+      fi
+      exec bash "{{ playbook_dir }}/../create-agents.sh" "$@"
+    stdin: "{{ llm_memory_engine_key }}\n{{ new_llm_memory_admin }}\n{{ new_openrouter_key }}"
+  register: create_agents
+  changed_when: "'No changes.' not in create_agents.stdout_lines"
+  failed_when: false
+  no_log: true
+
+- name: Stop if the accounts were not made
+  fail:
+    msg: >-
+      The villagers' accounts were not made: {{ create_agents.stderr_lines | join(' ') }}
+      {% if villager_accounts == 'pending' %}
+      Run this script again. It asks for the admin account and the OpenRouter key
+      again; the other answers are stored.
+      {% else %}
+      To give other answers, run sudo bash {{ repo_root }}/reinstall.sh.
+      {% endif %}
+  when: create_agents.rc != 0
+
+# The script has restarted the server already, so that line is left out.
+- name: Show what create-agents.sh did
+  debug:
+    msg: "{{ create_agents.stdout_lines | reject('match', 'Restart the server') | list + create_agents.stderr_lines }}"
+
+- name: Remember that the accounts are made
+  lineinfile:
+    path: "{{ playbook_dir }}/../local-secrets.yml"
+    regexp: "^{{ item.key }}:"
+    line: "{{ item.key }}: {{ item.value }}"
+    mode: '0600'
+  loop:
+    - { key: llm_memory_admin, value: "{{ new_llm_memory_admin | to_json }}" }
+    - { key: villager_accounts, value: done }
+  delegate_to: localhost
+  become: no
+  no_log: true

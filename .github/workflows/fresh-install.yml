@@ -5,8 +5,9 @@ name: "Fresh install"
 # install does not show there.
 #
 # What it does not cover: getting the certificate from Let's Encrypt (the job
-# puts a self-signed one in its place), llm-memory-api, and Debian itself (the
-# runner is Ubuntu).
+# puts a self-signed one in its place), llm-memory-api (a stand-in takes the
+# call that makes the villagers' accounts), and Debian itself (the runner is
+# Ubuntu).
 
 on:
     push:
@@ -38,6 +39,7 @@ jobs:
         env:
             REPO: /opt/llm-memory-salem-1692
             HOST: village.test
+            OPENROUTER_KEY: ci-openrouter-key
         steps:
             - name: Checkout repository
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,8 +85,86 @@ jobs:
                   sudo openssl req -x509 -newkey rsa:2048 -nodes -days 2 \
                       -subj "/CN=$HOST" -keyout "$dir/privkey.pem" -out "$dir/fullchain.pem"
 
-            - name: Run install.sh and answer its questions
-              run: sudo --preserve-env=HOST expect .github/scripts/fresh-install.exp
+            # It knows one admin, "keeper", and writes down the keys it gets.
+            # create-agents.sh looks for the text "memory-api create-agents" in it,
+            # and restarts nothing after "No changes.". The second part answers the
+            # deploy, which asks whether the engine's key is known.
+            - name: Put a stand-in for llm-memory-api in place
+              run: |
+                  sudo tee /usr/local/bin/memory-api > /dev/null <<'SH'
+                  #!/bin/bash
+                  # memory-api create-agents
+                  set -eu
+                  test "$1" = create-agents
+                  if [[ " $* " != *" -owner keeper "* ]]; then
+                      echo "Failed: there is no such web user" >&2
+                      exit 1
+                  fi
+                  umask 077
+                  echo "$MEMORY_API_SERVICE_KEY|$MEMORY_API_PROVIDER_KEY" >> /root/accounts
+                  echo "No changes."
+                  SH
+                  sudo chmod 755 /usr/local/bin/memory-api
+                  sudo tee /opt/memory-api.py > /dev/null <<'PY'
+                  import http.server, os
+                  class Handler(http.server.BaseHTTPRequestHandler):
+                      def do_POST(self):
+                          keys = []
+                          if os.path.exists("/root/accounts"):
+                              keys = [line.split("|")[0] for line in open("/root/accounts")]
+                          known = self.headers["Authorization"] == "Bearer " + (keys or ["none"])[-1]
+                          self.send_response(200 if known else 403)
+                          self.send_header("Content-Length", "2")
+                          self.end_headers()
+                          self.wfile.write(b"{}")
+                  http.server.HTTPServer(("127.0.0.1", 3100), Handler).serve_forever()
+                  PY
+                  sudo systemd-run --unit=memory-api-stand-in /usr/bin/python3 /opt/memory-api.py
+
+            - name: Check that an install stops at a wrong admin account
+              run: |
+                  set -euo pipefail
+                  settings="$REPO/infrastructure/local-secrets.yml"
+                  if sudo --preserve-env=HOST,OPENROUTER_KEY expect .github/scripts/fresh-install.exp all nobody | tee "$RUNNER_TEMP/wrong.log"; then
+                      echo "the install went on without the accounts"
+                      exit 1
+                  fi
+                  grep -q 'there is no such web user' "$RUNNER_TEMP/wrong.log"
+                  sudo grep -q '^villager_accounts: pending$' "$settings"
+                  if sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/pending.log" 2>&1; then
+                      echo "the deploy went on without the accounts"
+                      exit 1
+                  fi
+                  grep -q "does not know the engine's key" "$RUNNER_TEMP/pending.log"
+
+            - name: Run install.sh again and give the right one
+              run: |
+                  set -o pipefail
+                  sudo --preserve-env=HOST,OPENROUTER_KEY expect .github/scripts/fresh-install.exp accounts keeper | tee "$RUNNER_TEMP/right.log"
+
+            - name: Check the keys
+              run: |
+                  set -euo pipefail
+                  settings="$REPO/infrastructure/local-secrets.yml"
+                  sudo grep -q '^villager_accounts: done$' "$settings"
+                  sudo grep -q '^llm_memory_admin: "keeper"$' "$settings"
+                  # The engine has the key that llm-memory-api got.
+                  key="$(sudo sed -n 's/^LLM_MEMORY_ENGINE_KEY=//p' /etc/salem-1692/env)"
+                  [[ "$key" =~ ^[0-9a-f]{64}$ ]]
+                  test "$(sudo cat /root/accounts)" = "$key|$OPENROUTER_KEY"
+                  # The OpenRouter key is not kept, and neither key is in a log. The
+                  # keys are in a file here, because sudo logs its command lines.
+                  echo "$OPENROUTER_KEY" > "$RUNNER_TEMP/openrouter-key"
+                  printf '%s\n' "$OPENROUTER_KEY" "$key" > "$RUNNER_TEMP/keys"
+                  if sudo grep -rlFf "$RUNNER_TEMP/openrouter-key" /etc "$REPO/infrastructure"; then
+                      echo "the OpenRouter key is in these files"
+                      exit 1
+                  fi
+                  sudo journalctl --no-pager > "$RUNNER_TEMP/journal.log"
+                  if sudo grep -rlFf "$RUNNER_TEMP/keys" /var/log "$RUNNER_TEMP"/*.log; then
+                      echo "a key is in a log"
+                      exit 1
+                  fi
 
             - name: Check the installed server
               run: &check |
@@ -225,6 +305,22 @@ jobs:
                   fi
                   grep -q 'must set village_server_name' "$RUNNER_TEMP/refused.log"
                   test "$(systemctl show salem-engine -p MainPID --value)" = "$before"
+                  sudo mv "$settings.bak" "$settings"
+
+            - name: Check that a deploy with an unknown engine key leaves the engine running
+              run: |
+                  set -euo pipefail
+                  settings="$REPO/infrastructure/local-secrets.yml"
+                  before="$(systemctl show salem-engine -p MainPID --value)"
+                  env="$(sudo sha256sum /etc/salem-1692/env)"
+                  sudo sed -i.bak "s/^llm_memory_engine_key:.*/llm_memory_engine_key: \"$(printf '0%.0s' {1..64})\"/" "$settings"
+                  if sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/unknown-key.log" 2>&1; then
+                      echo "the deploy did not stop"
+                      exit 1
+                  fi
+                  grep -q "does not know the engine's key" "$RUNNER_TEMP/unknown-key.log"
+                  test "$(systemctl show salem-engine -p MainPID --value)" = "$before"
+                  test "$(sudo sha256sum /etc/salem-1692/env)" = "$env"
                   sudo mv "$settings.bak" "$settings"
 
             - name: Show the engine's log

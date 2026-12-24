@@ -9,6 +9,45 @@
     - name: Load secrets
       include_tasks: ../tasks/load-secrets.yml
 
+    # The key in the file may not be on llm-memory-api: the accounts are not made
+    # yet, or somebody changed the key by hand. An engine that starts with such a
+    # key can call no villager. The question is one that the engine asks too.
+    # Not on a server that has no villager_accounts line (load-secrets.yml).
+    - name: Ask llm-memory-api whether it knows the engine's key
+      uri:
+        url: "{{ llm_memory_api_url }}/v1/agent/rate-limit"
+        method: POST
+        timeout: 5
+        headers:
+          Authorization: "Bearer {{ llm_memory_engine_key }}"
+        body_format: json
+        body:
+          agents: [salem-vendor]
+      register: engine_key_check
+      # It may still be starting: setup.yml can have restarted it.
+      until: engine_key_check.status | default(-1) in [200, 401, 403]
+      retries: 10
+      delay: 2
+      failed_when: false
+      no_log: true
+      when: villager_accounts is defined
+
+    - name: Stop if it does not
+      fail:
+        msg: >-
+          {% if engine_key_check.status | default(-1) in [401, 403] %}
+          llm-memory-api does not know the engine's key. Run
+          sudo bash {{ repo_root }}/install.sh, which makes the villagers' accounts
+          and stores the key.
+          {% else %}
+          llm-memory-api does not answer as it should (status {{ engine_key_check.status | default(-1) }}).
+          Look at: systemctl status memory-api-go
+          {% endif %}
+          The engine was not stopped, and still runs as it was.
+      when:
+        - villager_accounts is defined
+        - engine_key_check.status | default(-1) != 200
+
     # The rest of the postgresql role runs only from setup.yml; this part runs
     # on every deploy so a server that already exists keeps the guard.
     - name: Guard PostgreSQL against a missing conf.d
