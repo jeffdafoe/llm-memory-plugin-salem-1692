@@ -15,6 +15,7 @@ import (
 //   dirt, cobblestone     1   roads/paths, preferred
 //   light/dark/rough grass 3   off-road, NPCs detour onto roads when possible
 //   shallow/deep water    0   impassable
+//   thick woods           0   impassable
 //
 // OBSTACLE STAMPING:
 //   - Asset.IsObstacle = true tiles the asset's footprint as
@@ -94,7 +95,7 @@ func TerrainCost(b byte) uint8 {
 		return 1
 	case TerrainLightGrass, TerrainDarkGrass, TerrainRoughGrass:
 		return 3
-	case TerrainShallowWater, TerrainDeepWater:
+	case TerrainShallowWater, TerrainDeepWater, TerrainThickWoods:
 		return 0
 	default:
 		return 1 // unknown terrain — assume walkable, cheap

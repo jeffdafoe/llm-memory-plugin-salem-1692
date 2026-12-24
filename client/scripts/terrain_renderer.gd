@@ -11,6 +11,8 @@ extends Node2D
 
 const TerrainPack = preload("res://scripts/terrain_pack.gd")
 const GroundShader = preload("res://scripts/terrain_ground.gdshader")
+const Terrain = preload("res://scripts/terrain.gd")
+const VillageEdge = preload("res://scripts/village_edge.gd")
 
 # Rendered tile size in world space. The ground textures are drawn one texel
 # per world pixel, so this must equal TerrainPack.TILE_PX.
@@ -171,6 +173,9 @@ func _process(_delta: float) -> void:
 ## Layer rank of a terrain id. An id the pack does not draw takes the lowest
 ## layer, so the cell still shows ground.
 func _rank_for(terrain: int) -> int:
+    # village_edge.gd draws the thick woods, over this floor.
+    if terrain == Terrain.THICK_WOODS:
+        terrain = Terrain.DARK_GRASS
     if terrain < 0 or terrain >= _rank_of.size() or _rank_of[terrain] < 0:
         return 0
     return _rank_of[terrain]
@@ -178,4 +183,7 @@ func _rank_for(terrain: int) -> int:
 func _draw() -> void:
     if _ranks_texture == null or ground_texture == null:
         return
-    draw_rect(Rect2(-pad_x * TILE_SIZE, -pad_y * TILE_SIZE, map_width * TILE_SIZE, map_height * TILE_SIZE), Color.WHITE)
+    # Past the map's edge the shader draws the edge's own ground on and on: the
+    # floor of the woods round the village (village_edge.gd).
+    var map := Rect2(-pad_x * TILE_SIZE, -pad_y * TILE_SIZE, map_width * TILE_SIZE, map_height * TILE_SIZE)
+    draw_rect(map.grow(VillageEdge.MARGIN * TILE_SIZE), Color.WHITE)
