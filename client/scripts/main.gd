@@ -746,8 +746,8 @@ func _build_ui() -> void:
     repair_panel_layer.set_script(RepairPanelScript)
     add_child(repair_panel_layer)
     repair_panel_layer.world = world
-    if top_bar != null and "coins_label" in top_bar:
-        repair_panel_layer.coin_target = top_bar.coins_label
+    if top_bar != null and "purse_chip" in top_bar:
+        repair_panel_layer.coin_target = top_bar.purse_chip
     repair_panel_layer.opened.connect(func(): _set_modal_blocker("repair", true))
     repair_panel_layer.closed.connect(func(): _set_modal_blocker("repair", false))
     # Paid: re-read /pc/me so the coin chip shows the new purse at once.
