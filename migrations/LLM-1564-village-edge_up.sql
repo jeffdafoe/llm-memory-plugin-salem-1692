@@ -412,6 +412,13 @@ BEGIN
                           ORDER BY (k.x - l.x) ^ 2 + (k.y - l.y) ^ 2, k.tile LIMIT 1) AS o
      WHERE l.x = v.position_x + pad_x AND l.y = v.position_y + pad_y AND l.now IN (5, 6, 8) AND l.now <> l.was;
 
+    IF EXISTS (SELECT 1 FROM land l JOIN (SELECT current_x AS x, current_y AS y FROM actor
+                                          UNION ALL SELECT position_x, position_y FROM visitor) AS p
+                                      ON l.x = p.x + pad_x AND l.y = p.y + pad_y
+                WHERE l.now = 8) THEN
+        RAISE EXCEPTION 'LLM-1564: somebody stands where the woods come, and there is no place to put him';
+    END IF;
+
     RAISE NOTICE 'LLM-1564: % tiles of woods, the corner %, the east road %',
         (SELECT count(*) FROM land l WHERE l.now = 8), CASE WHEN corner THEN 'closed' ELSE 'left open' END,
         CASE WHEN EXISTS (SELECT 1 FROM land l WHERE l.now = 1 AND l.was <> 1 AND l.x > 237) THEN 'goes on' ELSE 'as it was' END;

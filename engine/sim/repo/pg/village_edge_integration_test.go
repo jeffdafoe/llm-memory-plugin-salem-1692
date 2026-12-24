@@ -189,10 +189,14 @@ func TestIntegration_VillageEdge(t *testing.T) {
 	// The river does not run over something that stands in its way.
 	execAll(t, f, `INSERT INTO village_object (asset_id, x, y, current_state)
 		SELECT asset_id, (161 - 100) * 32 + 16, (202 - 136) * 32 + 16, current_state
-		  FROM village_object o JOIN asset a ON a.id = o.asset_id WHERE a.category = 'tree' LIMIT 1`, up)
+		  FROM village_object o JOIN asset a ON a.id = o.asset_id WHERE a.category = 'tree' LIMIT 1`)
+	if n := count(t, f, `SELECT count(*) FROM village_object WHERE x = (161 - 100) * 32 + 16 AND y = (202 - 136) * 32 + 16`); n != 1 {
+		t.Fatalf("%d trees by the river, want 1", n)
+	}
+	execAll(t, f, up)
 	_, land = readLand(t, f)
 	for i := (sim.MapH - 8) * w; i < len(land); i++ {
-		if x := i % w; x >= 145 && x < 182 && land[i] != before[i] && land[i] != sim.TerrainThickWoods {
+		if x := i % w; x >= 145 && x <= 182 && land[i] != before[i] && land[i] != sim.TerrainThickWoods {
 			t.Fatalf("the river goes on at tile (%d, %d) with a tree beside it", x, i/w)
 		}
 	}

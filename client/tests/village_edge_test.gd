@@ -356,6 +356,26 @@ func _test_view_glides_round_a_corner() -> void:
             astray += 1
     _check("no step of the glide does", [astray, steps > 2], [0, true])
     _check("it arrives", _camera.position.distance_to(end) < 1.0, true)
+
+    # The woods grow while the view is on its way to a place that they close.
+    _camera.position = from
+    _camera.center_on(to)
+    await process_frame
+    var map := _land()
+    for y in range(HEIGHT - 45, HEIGHT):
+        for x in range(0, 90):
+            map[y][x] = Terrain.THICK_WOODS
+    _edge.set_land(map, WIDTH, HEIGHT, PAD.x, PAD.y, _layer, 10)
+    _camera.view_limits = _edge.limits
+    _check("the old end is closed now", end.distance_to(_camera._clamp_position_value(end)) > 32.0, true)
+    astray = 0
+    steps = 0
+    while _camera._center_on_tween.is_running() and steps < 600:
+        await process_frame
+        steps += 1
+        if _camera.position.distance_to(_camera._clamp_position_value(_camera.position)) > 1.0:
+            astray += 1
+    _check("the rest of the glide keeps to the new outline", [astray, steps > 2], [0, true])
     _done("_test_view_glides_round_a_corner")
 
 
@@ -457,6 +477,7 @@ func _test_world_refreshes_the_edge() -> void:
     # He waits there while the woods go: nothing hides him any more.
     world.placed_npcs["vstr-0123abcd"] = guest
     world._show_on_the_way("vstr-0123abcd", guest)
+    _check("he is hidden first", guest.modulate.a, 0.0)
     world.map_data = _land(false)
     world._refresh_edge()
     _check("a visitor who waits is seen when the woods are gone", guest.modulate.a, 1.0)
