@@ -25,6 +25,8 @@ signal npc_list_changed
 signal world_ready
 ## The village's objects are on the map; its people come next.
 signal village_loaded
+## The woods round the village are new: the camera has other limits.
+signal edge_changed
 
 ## The village date ("1692-10-22") or season changed on a /api/village/world
 ## read (LLM-840). The top bar shows the date in its title, marked while the
@@ -37,6 +39,8 @@ signal village_hour_changed(hour: int)
 
 const MapGenerator = preload("res://scripts/map_generator.gd")
 const TerrainRendererScript = preload("res://scripts/terrain_renderer.gd")
+const VillageEdgeScript = preload("res://scripts/village_edge.gd")
+const Terrain = preload("res://scripts/terrain.gd")
 const SpeechBubbleScript = preload("res://scripts/speech_bubble.gd")
 const RainSplashesScript = preload("res://scripts/rain_splashes.gd")
 const NightShadeScript = preload("res://scripts/night_shade.gd")
@@ -80,6 +84,9 @@ var pc_actor_id := ""
 var _outhouse_visits := {}
 
 var terrain_renderer: Node2D = null
+## The thick woods round the village (LLM-1564).
+var village_edge: Node2D = null
+var _edge_timer: Timer = null
 @onready var objects_node: Node2D = $Objects
 
 # Day/night atmosphere — CanvasModulate tints the whole World subtree at night.
@@ -164,6 +171,8 @@ var terrain_saver: Node = null
 # everything except passages so the catalog already returns the right value;
 # OBJECT_Z is the in-code default for NPCs and the legacy fallback.
 const OBJECT_Z: int = 10
+## Visitors' ids begin with this (sim.VisitorActorIDPrefix in the engine).
+const VISITOR_ID_PREFIX := "vstr-"
 
 # A duck under a bridge (LLM-1191): above the terrain, which is drawn first at
 # the same z, and below the deck (asset.z_index = 1).
@@ -299,6 +308,16 @@ func build_terrain() -> void:
     # sit at z = OBJECT_Z = 10 (see _place_object / _place_npc).
     add_child(terrain_renderer)
     move_child(terrain_renderer, 0)
+    village_edge = VillageEdgeScript.new()
+    village_edge.name = "VillageEdge"
+    add_child(village_edge)
+    move_child(village_edge, 1)
+    # A brush stroke changes many tiles; the woods follow when it rests.
+    _edge_timer = Timer.new()
+    _edge_timer.one_shot = true
+    _edge_timer.wait_time = 0.5
+    _edge_timer.timeout.connect(_refresh_edge)
+    add_child(_edge_timer)
 
     # CanvasModulate tints everything under World (terrain + objects) for the
     # day/night cycle. UI lives on separate CanvasLayers and stays bright.
@@ -1383,6 +1402,7 @@ func _render_npc(npc: Dictionary) -> void:
     container.set_meta("inside_structure_id", inside_structure_id)
     container.visible = _compute_npc_visible(inside, inside_structure_id)
     container.position = Vector2(npc.get("current_x", 0.0), npc.get("current_y", 0.0))
+    _show_on_the_way(str(npc.get("id", "")), container)
     _set_room_square(container, npc.get("room_square", null), str(npc.get("room_chore", "")))
     _set_room(container, str(npc.get("room", "")))
     # Stand offset overrides the server-provided current_x/y when inside
@@ -2427,6 +2447,7 @@ func _process(delta: float) -> void:
         var container: Node2D = placed_npcs[npc_id]
         if container.has_meta("walking"):
             _tick_npc_walk(container)
+            _show_on_the_way(npc_id, container)
     stall_doors.tick(delta)
     light_ramps.tick(delta)     # before the doors, which take their building's level
     building_doors.tick(delta)
@@ -2437,6 +2458,11 @@ func _process(delta: float) -> void:
 ## real clock, so the headless harness can assert exact interpolation points
 ## instead of racing the wall clock. Production never sets it.
 var _walk_clock_override_s: float = -1.0
+
+## A traveler comes out of the woods round the village and goes back into them.
+func _show_on_the_way(npc_id: String, container: Node2D) -> void:
+    if village_edge != null and npc_id.begins_with(VISITOR_ID_PREFIX):
+        container.modulate.a = village_edge.seen_on_the_way(container.position)
 
 func _tick_npc_walk(container: Node2D) -> void:
     var walk = container.get_meta("walking")
@@ -2508,6 +2534,8 @@ func paint_terrain(tile_x: int, tile_y: int, terrain_type: int) -> void:
     water_version += 1
     if terrain_renderer != null:
         terrain_renderer.refresh_cell(ax, ay)
+    if _edge_timer != null:
+        _edge_timer.start()
 
 ## Reload terrain from the server. Called on initial load and
 ## when another client saves terrain changes.
@@ -2787,6 +2815,8 @@ func set_snow_tier(tier: String) -> void:
     snow_tier = tier if SNOW_DEPTH.has(tier) else "none"
     if terrain_renderer != null:
         terrain_renderer.set_season(village_season, snowy_ground())
+    if village_edge != null:
+        village_edge.set_look(VillageEdgeScript.look_for(village_season, snowy_ground()))
     if rain_splashes != null:
         rain_splashes.set_storm(current_weather == "storm", is_snowing(), snowy_ground())
     if not is_inside_tree():
@@ -3268,6 +3298,16 @@ func _sync_renderer() -> void:
     terrain_renderer.pad_x = pad_x
     terrain_renderer.pad_y = pad_y
     terrain_renderer.rebuild()
+    _refresh_edge()
+
+func _refresh_edge() -> void:
+    if village_edge == null:
+        return
+    village_edge.set_land(map_data, map_width, map_height, pad_x, pad_y, objects_node, OBJECT_Z)
+    village_edge.set_look(VillageEdgeScript.look_for(village_season, snowy_ground()))
+    for npc_id in placed_npcs:
+        _show_on_the_way(str(npc_id), placed_npcs[npc_id])
+    edge_changed.emit()
 
 func _load_village() -> void:
     var http = HTTPRequest.new()

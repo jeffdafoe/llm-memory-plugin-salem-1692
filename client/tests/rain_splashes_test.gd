@@ -37,6 +37,7 @@ const TESTS := [
     "_test_shipped_sheets_load_whole",
     "_test_cover_rejection_is_exact",
     "_test_pick_point_respects_cover",
+    "_test_thick_woods_are_cover",
     "_test_gathers_cover_rects_from_the_world",
     "_test_spawning_follows_the_storm",
     "_test_splashes_avoid_covered_ground",
@@ -48,6 +49,7 @@ const TESTS := [
     "_test_world_snowstorm_follows_season_and_snow_tier",
 ]
 
+const Terrain := preload("res://scripts/terrain.gd")
 const FRAME := Vector2i(32, 32)
 const FRAME_COUNT := 8
 
@@ -70,6 +72,12 @@ class StubWorld:
     var map_height: int = 1000
     var pad_x: int = 100
     var pad_y: int = 100
+
+    # Thick woods lie where a test puts them (LLM-1564).
+    var woods := Rect2()
+
+    func terrain_at(world_pos: Vector2) -> int:
+        return Terrain.THICK_WOODS if woods.has_point(world_pos) else Terrain.LIGHT_GRASS
 
     func compute_object_hit_rect(container: Node2D, _sprite_node: Node2D) -> Rect2:
         return container.get_meta("rect", Rect2())
@@ -279,6 +287,17 @@ func _test_cover_rejection_is_exact() -> void:
     _check("no rects covers nothing",
         not _splashes._is_covered(Vector2(50, 50), [] as Array[Rect2]))
     _done()
+
+func _test_thick_woods_are_cover() -> void:
+    var stub := StubWorld.new()
+    stub.woods = Rect2(0, 0, 100, 100)
+    _splashes.world = stub
+    _check("the woods round the village are cover", _splashes._is_covered(Vector2(50, 50), [] as Array[Rect2]))
+    _check("open ground beside them is not", not _splashes._is_covered(Vector2(150, 50), [] as Array[Rect2]))
+    _splashes.world = null
+    stub.free()
+    _done()
+
 
 func _test_pick_point_respects_cover() -> void:
     var view := Rect2(0, 0, 400, 400)
