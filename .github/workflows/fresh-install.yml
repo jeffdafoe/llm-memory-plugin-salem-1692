@@ -134,10 +134,17 @@ jobs:
                   key="$(sudo sed -n 's/^LLM_MEMORY_ENGINE_KEY=//p' /etc/salem-1692/env)"
                   [[ "$key" =~ ^[0-9a-f]{64}$ ]]
                   test "$(sudo cat /root/accounts)" = "$key|$OPENROUTER_KEY"
-                  # The OpenRouter key is not kept, and neither key is in the log.
-                  if sudo grep -rlF "$OPENROUTER_KEY" /etc /var/log "$REPO/infrastructure"; then exit 1; fi
-                  if sudo journalctl --no-pager | grep -v 'COMMAND=' | grep -qF -e "$OPENROUTER_KEY" -e "$key"; then
-                      echo "a key is in the journal"
+                  # The OpenRouter key is not kept, and neither key is in a log. The
+                  # keys are in a file here, because sudo logs its command lines.
+                  echo "$OPENROUTER_KEY" > "$RUNNER_TEMP/openrouter-key"
+                  printf '%s\n' "$OPENROUTER_KEY" "$key" > "$RUNNER_TEMP/keys"
+                  if sudo grep -rlFf "$RUNNER_TEMP/openrouter-key" /etc "$REPO/infrastructure"; then
+                      echo "the OpenRouter key is in these files"
+                      exit 1
+                  fi
+                  sudo journalctl --no-pager > "$RUNNER_TEMP/journal"
+                  if sudo grep -rlFf "$RUNNER_TEMP/keys" /var/log || grep -qFf "$RUNNER_TEMP/keys" "$RUNNER_TEMP/journal"; then
+                      echo "a key is in a log"
                       exit 1
                   fi
 
