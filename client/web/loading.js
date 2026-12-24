@@ -59,14 +59,14 @@
     // The end, from the call to out(). It is meant to startle: the bar fills, and
     // with no sign before it the flame is gone in one frame. The dark lantern
     // shows for a moment, the screen cuts to black, lightning strikes twice, the
-    // second time nearer, and after one second of black the game fades in, very
+    // second time nearer, and after two seconds of black the game fades in, very
     // quickly. Nothing else fades: each thing is there or not. All parts run for
     // the same time, so that none ends before the others.
     //
     // Two flashes, and no more: three in one second can start a seizure.
     const BAR_FILLS = 150;
     const BLACK_AT = 400;
-    const GAME_SHOWS_AT = 2180;
+    const GAME_SHOWS_AT = 3180;
     const END = GAME_SHOWS_AT + 250;
     const LIGHT_GOES = [[0, 1], [BAR_FILLS, 1], [BAR_FILLS + 1, 0], [END, 0]];
     const DARK_COMES_AND_GOES = [[0, 0], [BLACK_AT, 0], [BLACK_AT + 1, 1], [GAME_SHOWS_AT, 1], [END, 0]];
