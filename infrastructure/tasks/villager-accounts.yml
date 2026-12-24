@@ -56,14 +56,10 @@
   failed_when: false
   no_log: true
 
-- name: Show what create-agents.sh did
-  debug:
-    msg: "{{ create_agents.stdout_lines + create_agents.stderr_lines }}"
-
 - name: Stop if the accounts were not made
   fail:
     msg: >-
-      create-agents.sh failed; its message is above.
+      The villagers' accounts were not made: {{ create_agents.stderr_lines | join(' ') }}
       {% if villager_accounts == 'pending' %}
       Run this script again. It asks for the admin account and the OpenRouter key
       again; the other answers are stored.
@@ -71,6 +67,11 @@
       To give other answers, run sudo bash {{ repo_root }}/reinstall.sh.
       {% endif %}
   when: create_agents.rc != 0
+
+# The script has restarted the server already, so that line is left out.
+- name: Show what create-agents.sh did
+  debug:
+    msg: "{{ create_agents.stdout_lines | reject('match', 'Restart the server') | list + create_agents.stderr_lines }}"
 
 - name: Remember that the accounts are made
   lineinfile:
