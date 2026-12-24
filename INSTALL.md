@@ -29,7 +29,7 @@ Both installers are scripts from the `main` branch on GitHub that run as root. R
 
 ```bash
 sudo apt update
-sudo apt install -y curl rsync unzip
+sudo apt install -y curl
 curl -fsSL https://raw.githubusercontent.com/jeffdafoe/llm-memory-api/main/install.sh -o /tmp/install-memory.sh
 sudo bash /tmp/install-memory.sh
 ```
