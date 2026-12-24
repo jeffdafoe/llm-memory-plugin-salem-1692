@@ -255,8 +255,28 @@ func TestApplyCourtRuling_ShortPurseAndTwoWages(t *testing.T) {
 	}
 	// The words of the ruling and the debt say the same.
 	text := CourtRulingNarration(res.(CourtRulingApplied).Case, "josiah", false)
-	if !strings.Contains(text, "The other 2 coins are still owed as wages.") || strings.Contains(text, "asks no more") {
+	if !strings.Contains(text, "The other 2 coins were left owing as wages.") || strings.Contains(text, "asks no more") {
 		t.Errorf("Josiah reads %q", text)
+	}
+}
+
+// One sum for an open order and a wage, and a short purse: what moved covers the order first
+// (LLM-1312), so all that is missing is wages.
+func TestApplyCourtRuling_OrderAndWageInOneSum(t *testing.T) {
+	w, _, c := owedInCourt(t, 13)
+	addOpenOrder(w, 1, "josiah", "lewis", "shovel", 1, 10, courtMorning.Add(-time.Hour), courtMorning.Add(48*time.Hour))
+	r := wageRuling(16, []LaborID{145})
+	r.EndsOrders = []OrderID{1}
+	if _, err := ApplyCourtRuling(c.ID, r, courtMorning.Add(time.Hour)).Fn(w); err != nil {
+		t.Fatal(err)
+	}
+	if d := w.WageDebts[145]; w.Orders[1].State != OrderStateClosedByCourt || w.Actors["josiah"].Coins != 0 || d == nil || d.Coins != 3 {
+		t.Errorf("order %s, purse %d, debt %+v; want it closed, 0 and 3 coins", w.Orders[1].State, w.Actors["josiah"].Coins, d)
+	}
+	short, _, c2 := owedInCourt(t, 9)
+	addOpenOrder(short, 1, "josiah", "lewis", "shovel", 1, 10, courtMorning.Add(-time.Hour), courtMorning.Add(48*time.Hour))
+	if _, err := ApplyCourtRuling(c2.ID, r, courtMorning.Add(time.Hour)).Fn(short); err == nil || short.Actors["josiah"].Coins != 9 || short.WageDebts[145].Coins != 6 {
+		t.Errorf("a purse that does not cover the order: err %v, debt %+v", err, short.WageDebts[145])
 	}
 }
 
@@ -302,7 +322,7 @@ func TestApplyCourtRuling_RecoversTheSettledWage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(r.RecoveredSettledWages, []CourtSettledWage{{LaborID: 145, Owed: "6 coins"}}) {
+	if !reflect.DeepEqual(r.RecoveredSettledWages, []CourtSettledWage{{LaborID: 145, Owed: "6 coins", Since: courtMorning.UTC().Format(time.RFC3339Nano)}}) {
 		t.Fatalf("recovered wages = %v", r.RecoveredSettledWages)
 	}
 	r.Recovered = true
@@ -322,8 +342,14 @@ func TestApplyCourtRuling_RecoversTheSettledWage(t *testing.T) {
 	if _, err := ApplyCourtRuling(c4.ID, r, at).Fn(more); err == nil || more.Actors["josiah"].Coins != 100 || more.WageDebts[145].Coins != 10 {
 		t.Errorf("a wage with another sum: err %v, purse %d, debt %+v", err, more.Actors["josiah"].Coins, more.WageDebts[145])
 	}
-	for _, bad := range []string{`[]`, `null`, `7`, `[145]`, `[{"labor_id":1.5,"owed":"x"}]`, `[{"labor_id":0,"owed":"x"}]`, `[{"labor_id":"145","owed":"x"}]`,
-		`[{"labor_id":145}]`, `[{"labor_id":145,"owed":"x"},{"labor_id":145,"owed":"x"}]`} {
+	// Another wage of the same two, with the same number and the same sum.
+	other, _, c5 := owedInCourt(t, 100)
+	other.WageDebts[145].Since = courtMorning.Add(-72 * time.Hour)
+	if _, err := ApplyCourtRuling(c5.ID, r, at).Fn(other); err == nil || other.Actors["josiah"].Coins != 100 || other.WageDebts[145] == nil {
+		t.Errorf("another wage with this number: err %v, purse %d, debts %v", err, other.Actors["josiah"].Coins, other.WageDebts)
+	}
+	for _, bad := range []string{`[]`, `null`, `7`, `[145]`, `[{"labor_id":1.5,"owed":"x","since":"y"}]`, `[{"labor_id":0,"owed":"x","since":"y"}]`, `[{"labor_id":"145","owed":"x","since":"y"}]`,
+		`[{"labor_id":145}]`, `[{"labor_id":145,"owed":"x"}]`, `[{"labor_id":145,"owed":"x","since":"y"},{"labor_id":145,"owed":"x","since":"y"}]`} {
 		var v any
 		if err := json.Unmarshal([]byte(bad), &v); err != nil {
 			t.Fatal(err)

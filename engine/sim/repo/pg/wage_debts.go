@@ -48,8 +48,8 @@ func (r *WageDebtsRepo) LoadAll(ctx context.Context) ([]*sim.WageDebt, error) {
 			return nil, fmt.Errorf("pg wage_debts LoadAll scan: %w", err)
 		}
 		// The sign would be lost in the unsigned id, and the next job is numbered after the
-		// highest one. 1<<53 is what a number in the log holds exactly.
-		if laborID <= 0 || laborID > 1<<53 {
+		// highest one. A number in the log is exact up to 1<<53.
+		if laborID <= 0 || laborID >= 1<<53 {
 			log.Printf("pg wage_debts LoadAll: skipping a row with labor_id %d", laborID)
 			continue
 		}

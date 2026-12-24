@@ -32,7 +32,7 @@ type WageDebt struct {
 	WorkerID   ActorID
 	Coins      int
 	Goods      []ItemKindQty // one line for each kind, each with a quantity above zero
-	Since      time.Time     // when the job ended
+	Since      time.Time     // when the job ended, to the microsecond, as the table keeps it
 }
 
 // Clone copies the debt with its goods.
@@ -123,7 +123,7 @@ func openWageDebt(w *World, offer *LaborOffer, now time.Time) {
 		WorkerID:   worker.ID,
 		Coins:      offer.Reward,
 		Goods:      cloneItemKindQtys(offer.RewardItems),
-		Since:      now,
+		Since:      now.Truncate(time.Microsecond),
 	}
 	if d.paid() {
 		return // a job for nothing

@@ -33,10 +33,16 @@ func courtUnpaidWagesText(w *World, a, b ActorID, loc *time.Location) string {
 }
 
 // CourtSettledWage is one unpaid wage that a pay ruling settled. Owed is what was still owed
-// on it before the ruling, in words: a recovery compares it.
+// on it before the ruling, in words. A recovery compares all of it: job numbers start again
+// after a restart, so the number alone does not say which wage it was.
 type CourtSettledWage struct {
 	LaborID LaborID
 	Owed    string
+	Since   string // when the job ended, as RFC 3339
+}
+
+func courtSettledWage(w *World, d *WageDebt) CourtSettledWage {
+	return CourtSettledWage{LaborID: d.LaborID, Owed: formatPayment(w.ItemKinds, d.Coins, d.Goods), Since: d.Since.UTC().Format(time.RFC3339Nano)}
 }
 
 // courtWagesToSettle checks the unpaid wages that a pay ruling settles. The magistrate must
@@ -48,17 +54,17 @@ type CourtSettledWage struct {
 // ruling was only for the rest, and would close the whole wage. So a wage that is gone, or
 // that has another sum, is left for the operator, as an order is.
 func courtWagesToSettle(w *World, r CourtRuling, payer, payee CourtParty) ([]CourtSettledWage, error) {
-	owed := map[LaborID]string{}
+	owed := map[LaborID]CourtSettledWage{}
 	var list []string
 	for _, d := range w.WageDebtsBetween(payer.ActorID, payee.ActorID) {
-		owed[d.LaborID] = formatPayment(w.ItemKinds, d.Coins, d.Goods)
-		list = append(list, fmt.Sprintf("wage %d, %s", d.LaborID, owed[d.LaborID]))
+		owed[d.LaborID] = courtSettledWage(w, d)
+		list = append(list, fmt.Sprintf("wage %d, %s", d.LaborID, owed[d.LaborID].Owed))
 	}
 	if r.Recovered {
 		for _, s := range r.RecoveredSettledWages {
-			if owed[s.LaborID] != s.Owed {
-				return nil, fmt.Errorf("court: the recorded ruling settled wage %d with %s owed, and now %s owes %s %q on it; left for the operator",
-					s.LaborID, s.Owed, payer.Name, payee.Name, owed[s.LaborID])
+			if owed[s.LaborID] != s {
+				return nil, fmt.Errorf("court: the recorded ruling settled the wage %+v, and what %s owes %s by that number is now %+v; left for the operator",
+					s, payer.Name, payee.Name, owed[s.LaborID])
 			}
 		}
 		return slices.Clone(r.RecoveredSettledWages), nil
@@ -70,12 +76,13 @@ func courtWagesToSettle(w *World, r CourtRuling, payer, payee CourtParty) ([]Cou
 	}
 	var out []CourtSettledWage
 	for _, id := range r.SettlesWages {
-		if owed[id] == "" {
+		wage, isOwed := owed[id]
+		if !isOwed {
 			return nil, ModelFacingError{Msg: fmt.Sprintf(
 				"wage %d is not one that %s still owes %s; read_record for the two of them lists the ones that are.", id, payer.Name, payee.Name)}
 		}
 		if !slices.ContainsFunc(out, func(s CourtSettledWage) bool { return s.LaborID == id }) {
-			out = append(out, CourtSettledWage{LaborID: id, Owed: owed[id]})
+			out = append(out, wage)
 		}
 	}
 	return out, nil
@@ -91,18 +98,19 @@ func courtWageShortfall(c *CourtCase) int {
 	return max(c.AmountOrdered-c.AmountPaid, 0)
 }
 
-// courtAsksNoMore ends the sentence on a sum that the payer could not cover.
+// courtAsksNoMore ends the sentence on a sum that the payer could not cover. In the past
+// tense for a wage: the ruling is told for days, and the rest may have been paid since.
 func courtAsksNoMore(c *CourtCase) string {
 	short := courtWageShortfall(c)
 	switch {
 	case short == 0:
 		return "the court asks no more"
 	case c.AmountPaid <= 0:
-		return "the whole sum is still owed as wages"
+		return "the whole sum was left owing as wages"
 	case short == 1:
-		return "the other coin is still owed as wages"
+		return "the other coin was left owing as wages"
 	}
-	return fmt.Sprintf("the other %d coins are still owed as wages", short)
+	return fmt.Sprintf("the other %d coins were left owing as wages", short)
 }
 
 // courtSettleWages puts the court's sum in the place of the wages that it settled, coins and
@@ -129,7 +137,7 @@ func courtSettleWages(w *World, c *CourtCase) {
 func courtSettledWagesPayload(wages []CourtSettledWage) []map[string]any {
 	out := make([]map[string]any, 0, len(wages))
 	for _, s := range wages {
-		out = append(out, map[string]any{"labor_id": uint64(s.LaborID), "owed": s.Owed})
+		out = append(out, map[string]any{"labor_id": uint64(s.LaborID), "owed": s.Owed, "since": s.Since})
 	}
 	return out
 }
@@ -150,11 +158,12 @@ func courtRecordedSettledWages(p map[string]any) ([]CourtSettledWage, error) {
 		m, _ := x.(map[string]any)
 		id, isNumber := m["labor_id"].(float64)
 		owed, _ := m["owed"].(string)
-		if !isNumber || id != math.Trunc(id) || id < 1 || id > maxCourtRecordedOrderID || owed == "" ||
+		since, _ := m["since"].(string)
+		if !isNumber || id != math.Trunc(id) || id < 1 || id > maxCourtRecordedOrderID || owed == "" || since == "" ||
 			slices.ContainsFunc(out, func(s CourtSettledWage) bool { return s.LaborID == LaborID(id) }) {
-			return nil, fmt.Errorf("not a job and what was owed: %v", x)
+			return nil, fmt.Errorf("not a job, what was owed and since when: %v", x)
 		}
-		out = append(out, CourtSettledWage{LaborID: LaborID(id), Owed: owed})
+		out = append(out, CourtSettledWage{LaborID: LaborID(id), Owed: owed, Since: since})
 	}
 	return out, nil
 }

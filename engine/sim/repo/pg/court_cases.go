@@ -80,6 +80,7 @@ type courtEndedOrderWire struct {
 type courtSettledWageWire struct {
 	LaborID uint64 `json:"labor_id"`
 	Owed    string `json:"owed"`
+	Since   string `json:"since"`
 }
 
 // LoadAll loads every case. A malformed parties array fails the boot rather than
@@ -141,7 +142,7 @@ func (r *CourtCasesRepo) LoadAll(ctx context.Context) (map[sim.CourtCaseID]*sim.
 			return nil, fmt.Errorf("pg court_cases LoadAll id=%s settled_wages: %w", id, err)
 		}
 		for _, s := range wages {
-			c.SettledWages = append(c.SettledWages, sim.CourtSettledWage{LaborID: sim.LaborID(s.LaborID), Owed: s.Owed})
+			c.SettledWages = append(c.SettledWages, sim.CourtSettledWage{LaborID: sim.LaborID(s.LaborID), Owed: s.Owed, Since: s.Since})
 		}
 		if ruledAt != nil {
 			c.RuledAt = *ruledAt
@@ -228,7 +229,7 @@ func (r *CourtCasesRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, cases map[
 		}
 		wagesWire := make([]courtSettledWageWire, 0, len(c.SettledWages))
 		for _, s := range c.SettledWages {
-			wagesWire = append(wagesWire, courtSettledWageWire{LaborID: uint64(s.LaborID), Owed: s.Owed})
+			wagesWire = append(wagesWire, courtSettledWageWire{LaborID: uint64(s.LaborID), Owed: s.Owed, Since: s.Since})
 		}
 		wagesJSON, err := json.Marshal(wagesWire)
 		if err != nil {

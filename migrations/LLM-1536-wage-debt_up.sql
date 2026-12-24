@@ -12,7 +12,7 @@
 -- No CHECK on the amounts: a refused value would stop the checkpoint of the whole village.
 -- The engine owns the rules, and drops a row that it cannot use, with a log line.
 --
--- court_case.settled_wages: the unpaid wages that a pay ruling settled, [{labor_id, owed}],
+-- court_case.settled_wages: the unpaid wages that a pay ruling settled, [{labor_id, owed, since}],
 -- so that its texts say after a restart too that the rest of such a wage is still owed.
 -- '[]' for every other ruling and every older case.
 --
