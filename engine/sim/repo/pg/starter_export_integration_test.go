@@ -6,18 +6,21 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
 
 const (
-	starterPlayer   = "00000000-0000-4000-8000-00000000aaaa"
-	starterTraveler = "vstr-0000bbbb"
-	starterCastle   = "00000000-0000-4000-8000-00000000cccc"
-	starterTree     = "00000000-0000-4000-8000-00000000dddd"
-	starterFence    = "00000000-0000-4000-8000-00000000eeee"
-	starterMoatDuck = "00000000-0000-4000-8000-00000000ffff"
-	starterTent     = "00000000-0000-4000-8000-0000000000ab"
+	starterPlayer    = "00000000-0000-4000-8000-00000000aaaa"
+	starterTraveler  = "vstr-0000bbbb"
+	starterCastle    = "00000000-0000-4000-8000-00000000cccc"
+	starterTree      = "00000000-0000-4000-8000-00000000dddd"
+	starterFence     = "00000000-0000-4000-8000-00000000eeee"
+	starterMoatDuck  = "00000000-0000-4000-8000-00000000ffff"
+	starterTent      = "00000000-0000-4000-8000-0000000000ab"
+	starterLamp      = "00000000-0000-4000-8000-0000000000ac"
+	starterUnlitLamp = "00000000-0000-4000-8000-0000000000ad"
 
 	// starterSecret is written to every column that must not be copied.
 	starterSecret = "zzprivate"
@@ -40,6 +43,7 @@ func livedInVillage(t *testing.T) *integrationFixture {
 	seedVillageMap(t, f)
 	ids := strings.NewReplacer("{player}", starterPlayer, "{traveler}", starterTraveler, "{castle}", starterCastle,
 		"{tree}", starterTree, "{fence}", starterFence, "{duck}", starterMoatDuck, "{tent}", starterTent,
+		"{lamp}", starterLamp, "{unlitlamp}", starterUnlitLamp,
 		"{playerlook}", string(sim.OutfitSpriteID(starterPlayer)), "{oldlook}", string(sim.OutfitSpriteID("someone gone")),
 		"{villagerlook}", string(sim.OutfitSpriteID("a villager")))
 	at := func(x, y int) string { // the middle of a tile
@@ -90,6 +94,14 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		`INSERT INTO asset_state_tag (state_id, tag) SELECT id, 'minor-of-h' FROM asset_state WHERE asset_id = '{fence}' AND state = 'h-broken'`,
 		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, current_state, tags, damaged_at)
 		 VALUES ('{fence}', '{fence}', ` + at(80, 100) + `, '', '', 'h-broken', '{minor-work,keep}', now())`,
+		// Two lamps, one lit and one not, as an export at some hour finds them.
+		`INSERT INTO asset (id, name, category) VALUES ('{lamp}', 'Test Lamp', 'prop')`,
+		`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h) VALUES
+		 ('{lamp}', 'lit', 'res://assets/l.png', 0, 0, 1, 1), ('{lamp}', 'unlit', 'res://assets/l.png', 0, 0, 1, 1)`,
+		`INSERT INTO asset_state_tag (state_id, tag) SELECT id, CASE state WHEN 'lit' THEN 'night-active' ELSE 'day-active' END
+		 FROM asset_state WHERE asset_id = '{lamp}'`,
+		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, current_state) VALUES
+		 ('{lamp}', '{lamp}', ` + at(81, 100) + `, '', '', 'lit'), ('{unlitlamp}', '{lamp}', ` + at(82, 100) + `, '', '', 'unlit')`,
 		// Settings: one of the engine's, one of this server's, and one nobody knows.
 		`INSERT INTO setting (key, value) VALUES ('road_stump_days', '4'), ('agent_ticks_paused', 'true'), ('court_request_mail_to', 'clerk'), ('secret_token', '` + starterSecret + `')`,
 		`UPDATE world_state SET town_chest_coins = 123`,
@@ -203,8 +215,8 @@ func TestIntegration_StarterVillage(t *testing.T) {
 	}{
 		{"players", `SELECT count(*) FROM actor WHERE login_username IS NOT NULL OR admin`, 0},
 		{"villagers and beasts", `SELECT count(*) FROM actor`, 44},
-		// The test map's, with a fence and a tree, and without its storm stump.
-		{"objects", `SELECT count(*) FROM village_object`, 513 + 2 - 1},
+		// The test map's, with a fence, a tree and two lamps, and without its storm stump.
+		{"objects", `SELECT count(*) FROM village_object`, 513 + 4 - 1},
 		{"things with a placer", `SELECT count(*) FROM village_object WHERE placed_by <> ''`, 0},
 		{"worn or broken things", `SELECT count(*) FROM village_object WHERE wear + equipment_use > 0 OR damaged_at IS NOT NULL`, 0},
 		{"the fence is whole", `SELECT count(*) FROM village_object WHERE id = '` + starterFence + `' AND current_state = 'h' AND tags = '{keep}'`, 1},
@@ -259,6 +271,43 @@ func TestIntegration_StarterVillage(t *testing.T) {
 			if a.HomeStructureID != "" && !grid.CanWalk(a.Pos.X, a.Pos.Y) {
 				t.Errorf("%s: villager %s stands in a wall at %v", step, id, a.Pos)
 			}
+		}
+	}
+}
+
+// A new village has the right phase and the right lamps as soon as the engine runs,
+// at any hour, and whatever the hour of the export was.
+func TestIntegration_StarterVillageStartsInTheRightPhase(t *testing.T) {
+	v := mustExport(t, livedInVillage(t))
+	f := newFixture(t)
+	execAll(t, f, string(v.SQL))
+	// Nearly all day is day with the first hours, and night with the second. The two
+	// swap for the last minute of the day, so one run always has both.
+	for _, hours := range []struct{ dawn, dusk int }{{0, 23*60 + 59}, {23*60 + 59, 0}} {
+		w, err := LoadWorld(t.Context(), NewRepository(f.Pool), false)
+		if err != nil {
+			t.Fatalf("LoadWorld: %v", err)
+		}
+		w.Settings.DawnTime = fmt.Sprintf("%02d:%02d", hours.dawn/60, hours.dawn%60)
+		w.Settings.DuskTime = fmt.Sprintf("%02d:%02d", hours.dusk/60, hours.dusk%60)
+		w.Settings.Location = time.UTC
+		want, _ := sim.MostRecentBoundary(time.Now().UTC(), hours.dawn/60, hours.dawn%60, hours.dusk/60, hours.dusk%60)
+		lamps := map[sim.Phase]string{sim.PhaseDay: "unlit", sim.PhaseNight: "lit"}[want]
+
+		ctx, cancel := context.WithCancel(t.Context())
+		go w.Run(ctx)
+		go sim.RunPhaseTicker(ctx, w)
+		var got string
+		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			s := w.Published()
+			got = fmt.Sprint(s.Phase, " ", s.VillageObjects[starterLamp].CurrentState, " ", s.VillageObjects[starterUnlitLamp].CurrentState)
+			if got == fmt.Sprint(want, " ", lamps, " ", lamps) {
+				break
+			}
+		}
+		cancel()
+		if got != fmt.Sprint(want, " ", lamps, " ", lamps) {
+			t.Errorf("after the start: %s, want %s with both lamps %s", got, want, lamps)
 		}
 	}
 }

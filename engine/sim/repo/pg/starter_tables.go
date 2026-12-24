@@ -128,8 +128,11 @@ var starterTables = []starterTable{
 	{
 		name: "world_state",
 		copy: "id town_chest_coins",
-		set:  map[string]string{"phase": "'day'"},
-		leave: "last_transition_at last_rotation_at weather atmosphere last_needs_tick_at input_shortages " +
+		// The engine compares last_transition_at with the last dawn or dusk. The old
+		// date makes it set the phase, the lamps and the lit windows at its first
+		// start. With the column's default, now(), it would wait for the next one.
+		set: map[string]string{"phase": "'day'", "last_transition_at": "'1970-01-01 00:00:00+00'"},
+		leave: "last_rotation_at weather atmosphere last_needs_tick_at input_shortages " +
 			"last_carter_at omens snow_cover_x100 sightings_since durable_log_seq market_prices",
 		order: "t.id",
 	},
