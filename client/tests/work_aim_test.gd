@@ -663,10 +663,15 @@ func _test_world_well_drinkers_step_up_and_queue() -> void:
 
 ## LLM-1231 rig: one villager drinking at a well, driven through the real
 ## movement path (event_client's npc_walking / npc_arrived handlers). She stands
-## on tile (60,114), world (16,80); the well's art at (0,0) puts her place beside
+## on the village's tile (0,2), world (16,80); the well's art at (0,0) puts her place beside
 ## it at (47,-7), so her drawn sprite is stepped (31,-87) off her tile. Off the
 ## map (objects_node is off the tree), so she steps there rather than walking.
 const DRINK_STEP := Vector2(31, -87)
+
+## The village's tile (x, 2) as the engine sends it, counted from the map's corner.
+func _her_row(x: int) -> Dictionary:
+    var api: Node = root.get_node("VillageApi")
+    return {"x": api.pad_x + x, "y": api.pad_y + 2}
 
 func _well_drinker_rig() -> Dictionary:
     var world = load("res://scripts/world.gd").new()
@@ -674,7 +679,7 @@ func _well_drinker_rig() -> Dictionary:
     events.world = world
     var doll := _villager()
     var npc := Node2D.new()
-    npc.position = root.get_node("VillageApi").tile_to_world(60, 114)
+    npc.position = root.get_node("VillageApi").tile_to_world(_her_row(0)["x"], _her_row(0)["y"])
     npc.add_child(doll)
     root.add_child(npc)
     world.placed_npcs["d1"] = npc
@@ -703,7 +708,7 @@ func _end_drink(world, npc: Node2D) -> void:
 
 ## Two tiles east from her tile, as the engine sends a walk.
 func _walk_east(events) -> void:
-    events._on_npc_walking({"id": "d1", "path": [{"x": 60, "y": 114}, {"x": 61, "y": 114}, {"x": 62, "y": 114}]})
+    events._on_npc_walking({"id": "d1", "path": [_her_row(0), _her_row(1), _her_row(2)]})
 
 ## Move the map walk's clock to `seconds` into the walk and tick it once.
 func _tick_walk(world, npc: Node2D, seconds: float) -> void:
@@ -744,7 +749,7 @@ func _test_well_walk_back_then_map_walk() -> void:
     await create_timer(2.0).timeout
     _check("map walk: not stood up by the old walk back", doll.animation, &"east_walk")
     _tick_walk(world, npc, 5.0)
-    rig["events"]._on_npc_arrived({"id": "d1", "x": 62, "y": 114})
+    rig["events"]._on_npc_arrived({"id": "d1"}.merged(_her_row(2)))
     _check("arrived: idle", doll.animation, &"east_idle")
     _check("arrived: on the container", doll.position.is_equal_approx(BASE), true)
     _check("arrived: no flag", doll.has_meta("well_walk_back"), false)
@@ -772,7 +777,7 @@ func _test_map_walk_then_well_clears() -> void:
     _check("map walk: sprite back on the container", doll.position.is_equal_approx(BASE), true)
     _check("map walk: no stand offset left", doll.has_meta("work_base"), false)
     _tick_walk(world, npc, 5.0)
-    rig["events"]._on_npc_arrived({"id": "d1", "x": 62, "y": 114})
+    rig["events"]._on_npc_arrived({"id": "d1"}.merged(_her_row(2)))
     _check("arrived: idle", doll.animation, &"east_idle")
     _check("arrived: no flag", doll.has_meta("well_walk_back"), false)
     world._walk_clock_override_s = -1.0
