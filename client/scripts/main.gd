@@ -1457,8 +1457,6 @@ func _bootstrap_pc_refetch() -> void:
 ## machine handles the camera-pan vs walk-click ambiguity; see the
 ## _PC_CLICK_DRAG_THRESHOLD comment block above.
 func _input(event: InputEvent) -> void:
-    if event is InputEventMouseMotion:
-        _point_at_look(event.position)
     if not _pc_exists:
         return
     if editor != null and editor.active:
@@ -1503,17 +1501,6 @@ func _input(event: InputEvent) -> void:
             if event.position.distance_to(_pc_walk_press_screen) > _PC_CLICK_DRAG_THRESHOLD:
                 _pc_walk_pending = false
                 _pc_actor_press = null
-
-## On a desktop the pointer is a hand over a thing to look at closely (LLM-1563).
-## Nothing on the map marks one.
-func _point_at_look(screen_pos: Vector2) -> void:
-    if OrientationGuard.is_touch() or world == null or camera == null:
-        return
-    var over: bool = _pc_exists and not camera.modal_open and not (editor != null and editor.active) \
-        and not camera._is_over_ui(screen_pos) and world.look_object_at(screen_pos) != ""
-    var shape := Input.CURSOR_POINTING_HAND if over else Input.CURSOR_ARROW
-    if Input.get_current_cursor_shape() != shape:
-        Input.set_default_cursor_shape(shape)
 
 ## On a touch device, a tap on the village while a text field has focus only
 ## takes the focus away, which puts the on-screen keyboard down; it does not
