@@ -55,9 +55,9 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		 SELECT id, 'default', 'res://assets/x.png', 0, 0, 1, 1 FROM asset a WHERE NOT EXISTS (SELECT 1 FROM asset_state s WHERE s.asset_id = a.id)`,
 		`UPDATE asset_state SET sheet = 'res://assets/x.png' WHERE sheet NOT LIKE 'res://%'`,
 		// A player with a tent, and a traveler.
-		`INSERT INTO actor (id, display_name, current_x, current_y, login_username, admin, coins) VALUES ('{player}', 'Playername', 69, 123, 'playerlogin', true, 77)`,
+		`INSERT INTO actor (id, display_name, current_x, current_y, login_username, admin, coins) VALUES ('{player}', 'Playername', 9, 11, 'playerlogin', true, 77)`,
 		`INSERT INTO visitor (actor_id, display_name, archetype, origin, disposition, position_x, position_y, expires_at, phase, snapshot_gen, payload)
-		 VALUES ('{traveler}', 'Travelername', 'peddler', 'Boston', 'kind', 60, 120, now(), 'arriving', 1, '')`,
+		 VALUES ('{traveler}', 'Travelername', 'peddler', 'Boston', 'kind', 0, 8, now(), 'arriving', 1, '')`,
 		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, owner_actor_id)
 		 SELECT '{tent}', id, ` + at(69, 123) + `, '', 'Tentname', '{player}' FROM asset WHERE name = 'Smithy' LIMIT 1`,
 		`INSERT INTO structure (id, display_name) VALUES ('{tent}', 'Tentname')`,
@@ -76,7 +76,7 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		`UPDATE actor SET sprite_id = '{villagerlook}'
 		 WHERE id = (SELECT id FROM actor WHERE login_username IS NULL ORDER BY id LIMIT 1)`,
 		`INSERT INTO actor (id, display_name, current_x, current_y, login_username, sprite_id)
-		 VALUES ('00000000-0000-4000-8000-0000000000c4', 'Playertwo', 69, 123, 'secondlogin', '00000000-0000-4000-8000-0000000000c2')`,
+		 VALUES ('00000000-0000-4000-8000-0000000000c4', 'Playertwo', 9, 11, 'secondlogin', '00000000-0000-4000-8000-0000000000c2')`,
 		// A building and a tree in bought art; the building has a moat with a duck.
 		`INSERT INTO asset (id, name, category, is_obstacle) VALUES ('{castle}', 'Blue Castle', 'structure', true), ('{tree}', 'Tree 1', 'tree', true)`,
 		`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h) VALUES
@@ -85,7 +85,8 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, current_state) VALUES ('{tree}', '{tree}', ` + at(50, 100) + `, '', '', 'boughtstate')`,
 		`INSERT INTO structure (id, display_name) VALUES ('{castle}', 'Castlename')`,
 		`UPDATE village_terrain SET data = set_byte(set_byte(data, 134 * 220 + 140, 6), 100 * 220 + 5, 5)`,
-		`INSERT INTO actor (id, display_name, current_x, current_y) VALUES ('{duck}', 'Moatduck', 140, 134)`,
+		// The duck's tile, 140, 134 on the map, as the database keeps it.
+		`INSERT INTO actor (id, display_name, current_x, current_y) VALUES ('{duck}', 'Moatduck', 80, 22)`,
 		// A broken fence.
 		`INSERT INTO asset (id, name, category) VALUES ('{fence}', 'Test Fence', 'fence')`,
 		`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h) VALUES

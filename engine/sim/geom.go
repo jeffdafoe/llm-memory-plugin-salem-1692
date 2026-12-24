@@ -15,6 +15,9 @@ import "math"
 //   - WorldPos — a world-pixel coordinate. This is the space VillageObject.Pos
 //     and the client wire use.
 //
+// A third type, VillageTile, is only for what is SAVED: the same tiles as
+// TilePos, counted from world (0,0) instead of from the map's corner.
+//
 // You cannot subtract or compare across spaces directly; convert explicitly
 // with WorldPos.Tile() / TilePos.Center(). The legacy free functions
 // WorldToTile / TileToWorld now delegate to these methods (terrain.go) and the
@@ -44,6 +47,33 @@ type WorldPos struct {
 type TileOffset struct {
 	DX int
 	DY int
+}
+
+// VillageTile is a tile counted from world (0,0), the fixed point that buildings
+// and trees are measured from too; west and north of it the numbers are negative.
+// It is how the database keeps the place of an actor, a visitor, a scene and a
+// walk's end (LLM-1526).
+//
+// TilePos counts from the map's north-west corner, and that corner moves when the
+// map grows to the west or the north (PadX, PadY). A TilePos in the database would
+// then mean another spot. A VillageTile always means the same one, so the map can
+// grow on any side and no saved row has to change.
+//
+// It is a type of its own so that the compiler refuses a TilePos that was not
+// converted. Use it only where the engine reads or writes the database.
+type VillageTile struct {
+	X int
+	Y int
+}
+
+// Village is the tile as the database keeps it.
+func (t TilePos) Village() VillageTile {
+	return VillageTile{X: t.X - PadX, Y: t.Y - PadY}
+}
+
+// Grid is a saved tile on today's map.
+func (v VillageTile) Grid() TilePos {
+	return TilePos{X: v.X + PadX, Y: v.Y + PadY}
 }
 
 // Tile converts a world-pixel coordinate to its padded grid tile, flooring so
