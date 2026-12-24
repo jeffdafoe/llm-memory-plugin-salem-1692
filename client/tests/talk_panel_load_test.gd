@@ -8,7 +8,7 @@ extends SceneTree
 ##   godot --headless --path client --script res://tests/talk_panel_load_test.gd
 ## Exits 0 when every check passes, 1 if any check fails.
 
-const CHECKS := 13
+const CHECKS := 16
 
 var _talk: CanvasLayer = null
 var _failures := 0
@@ -24,6 +24,7 @@ func _run_once() -> void:
     _test_loads_alone_then_meets_someone()
     _test_new_character_starts_shut()
     _test_an_answered_knock_opens_it()
+    _test_comes_back_after_a_failed_answer()
     # An abort in a test skips its last checks, so the count is part of the test.
     if _checks != CHECKS:
         _failures += 1
@@ -104,3 +105,15 @@ func _test_an_answered_knock_opens_it() -> void:
     _check("a knock alone does not open it", _talk.is_open, false)
     _answer(1)
     _check("an answered knock opens it", _talk.is_open, true)
+
+
+## A request that fails hides the panel; the talk must not stay lost.
+func _test_comes_back_after_a_failed_answer() -> void:
+    _new_panel()
+    _answer(2)
+    _talk.open()
+    _check("the player opened it", _talk.is_open, true)
+    _talk._on_me_completed(HTTPRequest.RESULT_TIMEOUT, 0, PackedStringArray(), PackedByteArray())
+    _check("a failed answer hides it", _talk.is_open, false)
+    _answer(2)
+    _check("the next good answer brings it back", _talk.is_open, true)
