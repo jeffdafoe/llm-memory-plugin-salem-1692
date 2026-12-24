@@ -235,11 +235,12 @@ func StartOrJoinBake(actorID ActorID, say string, hasNewNews bool, now time.Time
 // finishes: it consumes the initiator's flour (re-checked; the baker was shelved so
 // it is still on hand) and mints the loaves to it. Returns the minted qty (0 for a
 // joiner, an orphaned/concluded session, or a vanished-flour edge) so the caller's
-// completion beat can name the yield. Deletes the session on the initiator's landing.
-func completeHomeBake(w *World, actorID ActorID, actor *Actor, home StructureID) int {
+// completion beat can name the yield, and the flour spent on it. Deletes the session on
+// the initiator's landing.
+func completeHomeBake(w *World, actorID ActorID, actor *Actor, home StructureID) (minted, flour int) {
 	session := w.HomeBakes[home]
 	if session == nil || session.InitiatorID != actorID {
-		return 0 // a joiner, or the session already concluded — a hand lent, no batch
+		return 0, 0 // a joiner, or the session already concluded — a hand lent, no batch
 	}
 	// The session concludes on the initiator's landing regardless of outcome, so a
 	// spent-flour or moved-out completion can't leave it to orphan.
@@ -250,20 +251,20 @@ func completeHomeBake(w *World, actorID ActorID, actor *Actor, home StructureID)
 	// (an operator command) between start and completion. The read/consume/mint is
 	// serialized on the world goroutine, so it is atomic.
 	if actor.InsideStructureID != home {
-		return 0
+		return 0, 0
 	}
 	if actor.Inventory == nil {
 		actor.Inventory = map[ItemKind]int{}
 	}
 	if actor.Inventory[BakeFlourItem] < session.FlourCost {
-		return 0 // flour gone — nothing to show for it, and the session is already cleared
+		return 0, 0 // flour gone — nothing to show for it, and the session is already cleared
 	}
 	actor.Inventory[BakeFlourItem] -= session.FlourCost
 	if actor.Inventory[BakeFlourItem] == 0 {
 		actor.removeStock(BakeFlourItem)
 	}
 	actor.putStock(BakeBreadItem, session.BatchQty, nil)
-	return session.BatchQty
+	return session.BatchQty, session.FlourCost
 }
 
 // homeBakeLive reports whether the session's initiator is still actively baking it —

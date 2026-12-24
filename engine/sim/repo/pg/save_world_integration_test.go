@@ -213,6 +213,39 @@ func TestIntegration_SaveWorld_ProductionActivityRoundTrip(t *testing.T) {
 	}
 }
 
+// LLM-1538: a batch that was begun before a restart keeps what was taken for it, so its
+// record can name the materials. "Not known" (nil, a batch from before the column) and
+// "needs none" (empty) must stay two different things.
+func TestIntegration_SaveWorld_ProductionInputsRoundTrip(t *testing.T) {
+	f := newFixture(t)
+	repo := NewRepository(f.Pool)
+	const id = sim.ActorID("dddddddd-0000-0000-0000-000000001538")
+	for name, want := range map[string][]sim.ItemKindQty{
+		"materials": {{Kind: "flour", Qty: 2}, {Kind: "water", Qty: 5}},
+		"none":      {},
+		"not known": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := checkpointableWorld(repo)
+			w.Actors = map[sim.ActorID]*sim.Actor{id: {
+				ID: id, DisplayName: "Cook", State: sim.StateIdle,
+				ProductionActivity: &sim.ProductionActivity{Item: "porridge", BatchQty: 6, RemainingSeconds: 1800, Inputs: want},
+			}}
+			if err := SaveWorld(t.Context(), repo, w.BuildCheckpointSnapshot()); err != nil {
+				t.Fatalf("SaveWorld: %v", err)
+			}
+			loaded, err := LoadWorld(t.Context(), repo, true /*requireAllImpl*/)
+			if err != nil {
+				t.Fatalf("LoadWorld: %v", err)
+			}
+			pa := loaded.Actors[id].ProductionActivity
+			if pa == nil || !slices.Equal(pa.Inputs, want) || (pa.Inputs == nil) != (want == nil) {
+				t.Errorf("after the restart: %+v, want inputs %#v", pa, want)
+			}
+		})
+	}
+}
+
 // LLM-1192: a restart does not make a worn spare new.
 func TestIntegration_SaveWorld_WornSparesRoundTrip(t *testing.T) {
 	f := newFixture(t)

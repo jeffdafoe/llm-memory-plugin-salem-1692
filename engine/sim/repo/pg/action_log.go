@@ -207,7 +207,7 @@ func (r *ActionLogRepo) writeOne(row sim.DurableActionLogRow) {
 // its huddle_id, or in none. The engine rows in the list have no huddle on purpose and tell
 // nothing (LoadDayEvents, "NULL-huddle invariant").
 const saysWhereSQL = `NOT (source = 'engine' AND huddle_id IS NULL
-                AND action_type IN ('order_lapsed', 'booking_lapsed', 'farm_tools_worn', 'refunded', 'settled', 'labor_unpaid', 'labor_lapsed'))`
+                AND action_type IN ('order_lapsed', 'booking_lapsed', 'farm_tools_worn', 'refunded', 'settled', 'labor_unpaid', 'labor_lapsed', 'produced'))`
 
 // loadDayEventsSQL pulls one actor's day of agent_action_log rows for the daily
 // sim-conversation push — the actor's own committed actions PLUS the speech it
@@ -333,8 +333,8 @@ SELECT occurred_at, action_type, payload, speaker_name, source
 // becomes SQL NULL, and such a row acts as an interval boundary rather than
 // presence. The exception is the engine-written types whose writers omit the
 // huddle ON PURPOSE (LLM-1018): order_lapsed, booking_lapsed (LLM-1013),
-// farm_tools_worn, refunded, settled, labor_unpaid (LLM-1014) and labor_lapsed record
-// something done TO the actor by a sweep and say nothing about where the actor
+// farm_tools_worn, refunded, settled, labor_unpaid (LLM-1014), labor_lapsed and
+// produced (LLM-1538) record something that a sweep of the engine finished and say nothing about where the actor
 // stood. actor_seed and actor_raw skip those, by explicit type, so they neither
 // start nor end an interval; the final SELECT still returns
 // them as the actor's own rows. Without the skip, a sweep row landing while a

@@ -142,6 +142,14 @@ func TestBake_CompletionMintsBatchToInitiatorAndConsumesFlour(t *testing.T) {
 		t.Fatalf("start: %v", err)
 	}
 	until := res.(sim.SourceActivityStartResult).Until
+	flour := -1 // what the completion event says was used, for the record (LLM-1538)
+	mustSend(t, w, func(world *sim.World) {
+		world.Subscribe(sim.SubscriberFunc(func(_ *sim.World, evt sim.Event) {
+			if done, ok := evt.(*sim.SourceActivityCompleted); ok {
+				flour = done.Flour
+			}
+		}))
+	})
 	// Drive the completion sweep past the window (bedtime).
 	after := until.Add(time.Second)
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
@@ -157,6 +165,9 @@ func TestBake_CompletionMintsBatchToInitiatorAndConsumesFlour(t *testing.T) {
 	}
 	if hb := homeBakeSession(t, w); hb != nil {
 		t.Errorf("session still present after completion: %+v", hb)
+	}
+	if flour != sim.BakeFlourCost {
+		t.Errorf("the event says %d flour, want %d", flour, sim.BakeFlourCost)
 	}
 }
 

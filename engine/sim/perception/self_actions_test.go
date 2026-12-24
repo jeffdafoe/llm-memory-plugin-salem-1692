@@ -324,3 +324,15 @@ func TestSelfActionLine_WorkPaidInGoods(t *testing.T) {
 		}
 	}
 }
+
+// No villager reads a finished batch in what they have recently done (LLM-1538).
+func TestBuildSelfActions_NoFinishedBatch(t *testing.T) {
+	published := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	snap, subject := selfActionsFixture(published, []sim.ActionLogEntry{
+		{Seq: 1, ActorID: "ezekiel", OccurredAt: published.Add(-2 * time.Minute), ActionType: sim.ActionTypeWalked, Text: "Blacksmith"},
+		{Seq: 2, ActorID: "ezekiel", OccurredAt: published.Add(-time.Minute), ActionType: sim.ActionTypeProduced, Text: "4x nail", Goods: []sim.ItemKindQty{{Kind: "nail", Qty: 4}}},
+	}, "")
+	if got := buildSelfActions(snap, "ezekiel", subject); len(got) != 1 || got[0].ActionType != sim.ActionTypeWalked {
+		t.Errorf("trail = %+v, want the walk alone", got)
+	}
+}

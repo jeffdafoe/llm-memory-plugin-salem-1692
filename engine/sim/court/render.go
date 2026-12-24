@@ -237,6 +237,8 @@ func renderEvent(e sim.SimDayEvent, kinds map[sim.ItemKind]*sim.ItemKindDef) str
 			line += " from " + s
 		}
 		return line
+	case sim.ActionTypeProduced:
+		return producedLine(who, p, kinds)
 	case sim.ActionTypeWalked:
 		if d := str(p, "destination"); d != "" {
 			return who + " went to " + d
@@ -352,6 +354,37 @@ func renderEvent(e sim.SimDayEvent, kinds map[sim.ItemKind]*sim.ItemKindDef) str
 		return who + ": " + t
 	}
 	return ""
+}
+
+// producedLine is a finished batch, and what was used up for it: the materials taken when
+// it was begun, and the boosters (salt) taken when it was finished (LLM-1538).
+func producedLine(who string, p map[string]any, kinds map[sim.ItemKind]*sim.ItemKindDef) string {
+	line := fmt.Sprintf("%s made %s", who, qtyItem(p, kinds))
+	inputs, known := goodsOf(p["inputs"])
+	boosters, _ := goodsOf(p["boosters"])
+	used := append(inputs, boosters...)
+	if len(used) > 0 {
+		line += ", and used " + sim.FormatPayment(kinds, 0, used)
+	}
+	switch {
+	case known:
+	case len(used) > 0:
+		line += "; the record does not name the other materials"
+	default:
+		line += "; the record does not name the materials"
+	}
+	return line
+}
+
+// goodsOf reads a list of goods from a payload. ok is false when the row has no list.
+func goodsOf(v any) (goods []sim.ItemKindQty, ok bool) {
+	list, ok := v.([]any)
+	for _, el := range list {
+		if m, isGood := el.(map[string]any); isGood {
+			goods = append(goods, sim.ItemKindQty{Kind: sim.ItemKind(str(m, "item")), Qty: num(m, "qty")})
+		}
+	}
+	return goods, ok
 }
 
 // serviceDoneLine is a `delivered` row of a service: nothing was handed over (LLM-1440).

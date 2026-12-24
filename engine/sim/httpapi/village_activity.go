@@ -161,6 +161,13 @@ func villageActivityEntry(snap *sim.Snapshot, e sim.ActionLogEntry) VillageActiv
 		dto.Line = e.PanelLine
 		return dto
 	}
+	if made := e.ForWords(snap.ItemKinds); e.ActionType == sim.ActionTypeProduced && name != "" && made != "" {
+		// A finished batch (LLM-1538) is for the operator only, so it is not in
+		// renderActionLogEntry either: that one makes the lines of the talk panel.
+		dto.Kind = "act"
+		dto.Line = name + " finishes " + made + "."
+		return dto
+	}
 	if speaker, text, kind, ok := renderActionLogEntry(snap, e); ok {
 		dto.Kind = kind
 		if kind == "act" {

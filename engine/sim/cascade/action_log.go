@@ -38,6 +38,7 @@ import (
 //   ├─> w.Subscribe(handleCounteredActionLog)
 //   ├─> w.Subscribe(handleConsumedActionLog)
 //   ├─> w.Subscribe(handleGatheredActionLog)
+//   ├─> w.Subscribe(handleProducedActionLog)
 //   ├─> w.Subscribe(handleRepairingActionLog)
 //   ├─> w.Subscribe(handleOrderDeliveredActionLog)
 //   ├─> w.Subscribe(handleActorArrivedActionLog)
@@ -62,7 +63,7 @@ import (
 //   - Pay-ledger deliberation outcomes DO port (LLM-283): offered /
 //     declined / countered rows drive the Village activity feed so a
 //     multi-round haggle no longer reads as dead air. They are FEED-ONLY —
-//     isNegotiationActionType filters them out of the atmosphere digest and
+//     isFeedOnlyActionType filters them out of the atmosphere digest and
 //     narrative consolidation so NPC behavior is unchanged. Gift offers /
 //     declines (IsGift) are skipped: a one-way give isn't a purchase haggle
 //     and would render with backwards buy-phrasing.
@@ -102,6 +103,7 @@ func RegisterActionLog(ctx context.Context, w *sim.World) {
 	w.Subscribe(sim.SubscriberFunc(handleCounteredActionLog))
 	w.Subscribe(sim.SubscriberFunc(handleConsumedActionLog))
 	w.Subscribe(sim.SubscriberFunc(handleGatheredActionLog))
+	w.Subscribe(sim.SubscriberFunc(handleProducedActionLog))
 	w.Subscribe(sim.SubscriberFunc(handleRepairingActionLog))
 	w.Subscribe(sim.SubscriberFunc(handleOrderDeliveredActionLog))
 	w.Subscribe(sim.SubscriberFunc(handleActorArrivedActionLog))
@@ -804,6 +806,75 @@ func handleGatheredActionLog(w *sim.World, evt sim.Event) {
 		SpeakerName: display,
 		HuddleID:    huddleID,
 		Source:      src,
+	})
+}
+
+// handleProducedActionLog records a finished batch and what went into it (LLM-1538), in
+// the shape of handleGatheredActionLog. See sim.ActionTypeProduced for the payload. The
+// bread that a household bakes for itself (LLM-454) is such a batch too, though it comes
+// from another event: goods made, and flour gone for them.
+//
+// The durable row has no huddle and the source "engine", because a sweep of the
+// engine writes it, not the maker's turn. saysWhereSQL (repo/pg/action_log.go) has the type in its
+// list, so the row does not change which speech counts as overheard in the maker's day note.
+func handleProducedActionLog(w *sim.World, evt sim.Event) {
+	// A type switch: `e` has the type of the case that matched.
+	switch e := evt.(type) {
+	case *sim.ProductionCycleCompleted:
+		recordProduced(w, *e)
+	case *sim.SourceActivityCompleted:
+		// No loaves: a hand lent to somebody else's batch, or bread that an omen spoiled.
+		if e.Kind == sim.SourceActivityBake && e.Qty > 0 {
+			recordProduced(w, sim.ProductionCycleCompleted{
+				ActorID: e.ActorID,
+				Item:    e.Item,
+				Qty:     e.Qty,
+				Inputs:  []sim.ItemKindQty{{Kind: sim.BakeFlourItem, Qty: e.Flour}},
+				At:      e.At,
+			})
+		}
+	}
+}
+
+func recordProduced(w *sim.World, done sim.ProductionCycleCompleted) {
+	entry := sim.ActionLogEntry{
+		ActorID:    done.ActorID,
+		OccurredAt: done.At,
+		ActionType: sim.ActionTypeProduced,
+		Text:       formatItemQty(done.Item, done.Qty),
+		Goods:      []sim.ItemKindQty{{Kind: done.Item, Qty: done.Qty}},
+	}
+	if _, err := sim.AppendActionLogEntry(entry).Fn(w); err != nil {
+		log.Printf("cascade/action_log: append produced (actor %q, %s): %v", done.ActorID, done.Item, err)
+		return
+	}
+	payload := map[string]any{"item": string(done.Item), "qty": done.Qty}
+	// nil is "not known", and then the row has no `inputs`: a reader must be able to
+	// tell it from an empty list, a batch that needed none.
+	if done.Inputs != nil {
+		payload["inputs"] = goodsPayload(done.Inputs)
+	}
+	if len(done.Boosters) > 0 {
+		payload["boosters"] = goodsPayload(done.Boosters)
+	}
+	if len(done.Bonuses) > 0 {
+		bonus := make([]map[string]any, 0, len(done.Bonuses))
+		for _, b := range done.Bonuses {
+			cause := string(b.Item)
+			if cause == "" {
+				cause = string(b.State)
+			}
+			bonus = append(bonus, map[string]any{"cause": cause, "qty": b.Qty})
+		}
+		payload["bonus"] = bonus
+	}
+	w.AppendActionLogDurable(sim.DurableActionLogRow{
+		ActorID:     done.ActorID,
+		OccurredAt:  done.At,
+		ActionType:  sim.ActionTypeProduced,
+		Payload:     payload,
+		SpeakerName: actorDisplayName(w, done.ActorID),
+		Source:      "engine",
 	})
 }
 

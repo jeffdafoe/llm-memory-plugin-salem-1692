@@ -200,3 +200,21 @@ func TestVillageActivity_Gate(t *testing.T) {
 		t.Errorf("no token = %d, want 401", rec.Code)
 	}
 }
+
+// LLM-1538: a finished batch has a line of its own in the operator's Village tab, and none
+// in the talk panel of a player who stands in the room.
+func TestVillageActivity_AFinishedBatch(t *testing.T) {
+	snap := &sim.Snapshot{ItemKinds: map[sim.ItemKind]*sim.ItemKindDef{
+		"porridge": {DisplayLabelSingular: "bowl of porridge", DisplayLabelPlural: "bowls of porridge"},
+	}}
+	e := sim.ActionLogEntry{
+		ActorID: "hannah", ActorName: "Hannah Boggs", ActionType: sim.ActionTypeProduced,
+		Text: "9x porridge", Goods: []sim.ItemKindQty{{Kind: "porridge", Qty: 9}},
+	}
+	if got := villageActivityEntry(snap, e); got.Kind != "act" || got.Line != "Hannah Boggs finishes 9 bowls of porridge." {
+		t.Errorf("Village tab: %s %q", got.Kind, got.Line)
+	}
+	if _, text, _, ok := renderActionLogEntry(snap, e); ok {
+		t.Errorf("talk panel: %q, want no line", text)
+	}
+}

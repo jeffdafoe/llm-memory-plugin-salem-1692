@@ -265,7 +265,7 @@ func buildVillageContextActivityDigest(w *World) []ActivityDigestEntry {
 		// LLM-283: negotiation beats (offered/declined/countered) are feed-only —
 		// keep them out of the NPC atmosphere digest so a haggle doesn't alter
 		// perceived village activity.
-		if isNegotiationActionType(e.ActionType) {
+		if isFeedOnlyActionType(e.ActionType) {
 			continue
 		}
 		a, ok := w.Actors[e.ActorID]

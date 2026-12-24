@@ -67,6 +67,9 @@ func TestLoadDayEvents_EngineRowWithNoHuddleKeepsTheInterval(t *testing.T) {
 	// LLM-1352: a promised job that never began writes labor_lapsed with no huddle.
 	insertActionRowWithSource(t, ctx, f.Pool, a, "engine", "labor_lapsed", "Hannah", "", `{"role":"employer","text":"lapsed"}`, at(9, 56))
 	insertActionRowWithSource(t, ctx, f.Pool, b, "agent", "spoke", "Bob", "hud-1", `{"text":"b-after-lapse"}`, at(9, 58))
+	// LLM-1538: a finished batch writes produced with no huddle, too.
+	insertActionRowWithSource(t, ctx, f.Pool, a, "engine", "produced", "Hannah", "", `{"item":"porridge","qty":6,"inputs":[]}`, at(9, 58))
+	insertActionRowWithSource(t, ctx, f.Pool, b, "agent", "spoke", "Bob", "hud-1", `{"text":"b-after-batch"}`, at(9, 59))
 	insertActionRowWithSource(t, ctx, f.Pool, a, "agent", "walked", "Hannah", "", `{"destination":"the Square"}`, at(10, 0))
 	insertActionRowWithSource(t, ctx, f.Pool, b, "agent", "spoke", "Bob", "hud-1", `{"text":"b-after-walk"}`, at(10, 10))
 
@@ -75,7 +78,7 @@ func TestLoadDayEvents_EngineRowWithNoHuddleKeepsTheInterval(t *testing.T) {
 		t.Fatalf("LoadDayEvents: %v", err)
 	}
 	heard := map[string]bool{}
-	ownSettled, ownUnpaid, ownBooking := false, false, false
+	ownSettled, ownUnpaid, ownBooking, ownBatch := false, false, false, false
 	for _, e := range got {
 		if e.Speaker == "Bob" {
 			heard[e.Payload["text"].(string)] = true
@@ -89,8 +92,11 @@ func TestLoadDayEvents_EngineRowWithNoHuddleKeepsTheInterval(t *testing.T) {
 		if e.Speaker == "Hannah" && e.Kind == "booking_lapsed" {
 			ownBooking = true
 		}
+		if e.Speaker == "Hannah" && e.Kind == "produced" {
+			ownBatch = true
+		}
 	}
-	for _, want := range []string{"b-after-midnight", "b-before-settle", "b-after-settle", "b-after-unpaid", "b-after-booking", "b-after-lapse"} {
+	for _, want := range []string{"b-after-midnight", "b-before-settle", "b-after-settle", "b-after-unpaid", "b-after-booking", "b-after-lapse", "b-after-batch"} {
 		if !heard[want] {
 			t.Errorf("missing overheard %q: %+v", want, got)
 		}
@@ -106,6 +112,10 @@ func TestLoadDayEvents_EngineRowWithNoHuddleKeepsTheInterval(t *testing.T) {
 	}
 	if !ownBooking {
 		t.Errorf("her own booking_lapsed row is missing from the day: %+v", got)
+	}
+	// The court's record of her is built on this read (LLM-1538).
+	if !ownBatch {
+		t.Errorf("her own produced row is missing from the day: %+v", got)
 	}
 }
 

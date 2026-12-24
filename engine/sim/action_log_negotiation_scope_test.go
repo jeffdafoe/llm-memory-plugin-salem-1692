@@ -7,11 +7,11 @@ import (
 
 // action_log_negotiation_scope_test.go — LLM-283: the pay-ledger negotiation
 // beats (offered/declined/countered) are FEED-ONLY. These tests lock the shared
-// isNegotiationActionType guard at every NPC-facing action-log consumer — the
+// isFeedOnlyActionType guard at every NPC-facing action-log consumer — the
 // atmosphere activity digest, the per-actor narrative event window, and the
 // reflection activity gate — so a haggle changes the Village debugging window and
-// nothing an NPC perceives. If a fourth negotiation type is added to the
-// vocabulary without wiring the guard, one of these leaks and a test here fails.
+// nothing an NPC perceives. A finished batch (produced, LLM-1538) is under the same
+// guard and in the same tests.
 
 // TestNarrativeConsumersExcludeNegotiationBeats covers the two
 // narrative_consolidation readers directly: snapshotEventsForActor (the event
@@ -24,6 +24,7 @@ func TestNarrativeConsumersExcludeNegotiationBeats(t *testing.T) {
 		{ActorID: "hannah", OccurredAt: cutoff.Add(11 * time.Minute), ActionType: ActionTypeOffered, CounterpartyName: "Bob", Amount: 3, Text: "3x milk"},
 		{ActorID: "hannah", OccurredAt: cutoff.Add(12 * time.Minute), ActionType: ActionTypeDeclined, CounterpartyName: "Bob"},
 		{ActorID: "hannah", OccurredAt: cutoff.Add(13 * time.Minute), ActionType: ActionTypeCountered, CounterpartyName: "Bob", Amount: 5},
+		{ActorID: "hannah", OccurredAt: cutoff.Add(14 * time.Minute), ActionType: ActionTypeProduced, Text: "6x porridge"},
 	}}
 
 	events := snapshotEventsForActor(mixed, "hannah", cutoff)
@@ -44,6 +45,7 @@ func TestNarrativeConsumersExcludeNegotiationBeats(t *testing.T) {
 		{ActorID: "hannah", OccurredAt: cutoff.Add(11 * time.Minute), ActionType: ActionTypeOffered, CounterpartyName: "Bob", Amount: 3},
 		{ActorID: "hannah", OccurredAt: cutoff.Add(12 * time.Minute), ActionType: ActionTypeDeclined, CounterpartyName: "Bob"},
 		{ActorID: "hannah", OccurredAt: cutoff.Add(13 * time.Minute), ActionType: ActionTypeCountered, CounterpartyName: "Bob", Amount: 5},
+		{ActorID: "hannah", OccurredAt: cutoff.Add(14 * time.Minute), ActionType: ActionTypeProduced, Text: "6x porridge"},
 	}}
 	if actorHasEventSince(haggleOnly, "hannah", cutoff) {
 		t.Error("actorHasEventSince = true for a haggle-only window, want false (negotiation excluded)")
@@ -63,6 +65,7 @@ func TestAtmosphereDigestExcludesNegotiationBeats(t *testing.T) {
 		{ActorID: "hannah", OccurredAt: priorAt.Add(11 * time.Minute), ActionType: ActionTypeOffered, CounterpartyName: "Bob", Amount: 3},
 		{ActorID: "hannah", OccurredAt: priorAt.Add(12 * time.Minute), ActionType: ActionTypeDeclined, CounterpartyName: "Bob"},
 		{ActorID: "hannah", OccurredAt: priorAt.Add(13 * time.Minute), ActionType: ActionTypeCountered, CounterpartyName: "Bob", Amount: 5},
+		{ActorID: "hannah", OccurredAt: priorAt.Add(14 * time.Minute), ActionType: ActionTypeProduced, Text: "6x porridge"},
 	}
 
 	v := runAtmosphereCmd(t, w, FetchAtmosphereContext(priorAt.Add(4*time.Hour)))
@@ -74,7 +77,7 @@ func TestAtmosphereDigestExcludesNegotiationBeats(t *testing.T) {
 	if counts[ActionTypeSpoke] != 1 {
 		t.Errorf("Counts[spoke] = %d, want 1", counts[ActionTypeSpoke])
 	}
-	for _, nt := range []ActionType{ActionTypeOffered, ActionTypeDeclined, ActionTypeCountered} {
+	for _, nt := range []ActionType{ActionTypeOffered, ActionTypeDeclined, ActionTypeCountered, ActionTypeProduced} {
 		if c, ok := counts[nt]; ok {
 			t.Errorf("Counts[%s] = %d present, want absent (feed-only, excluded from digest)", nt, c)
 		}

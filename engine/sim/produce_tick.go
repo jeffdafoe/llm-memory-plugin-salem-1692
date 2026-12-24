@@ -37,10 +37,9 @@ import (
 
 // ProductionActivity is an actor's single in-flight production cycle. Opened
 // by StartProductionCycle (inputs already consumed), advanced and landed by
-// ApplyProduceTick. Value struct (no nested pointers) so CloneActor copies it
-// shallowly.
+// ApplyProduceTick.
 //
-// Item/BatchQty/RemainingSeconds/TotalSeconds are CHECKPOINTED (a cycle runs tens of
+// Item/BatchQty/RemainingSeconds/TotalSeconds/Inputs are CHECKPOINTED (a cycle runs tens of
 // minutes and its inputs are already spent — losing it on restart would eat
 // the inputs). LastProgressAt is deliberately NOT: a reload leaves it zero, so
 // the first post-restart tick stamps the anchor without crediting and the
@@ -55,6 +54,12 @@ type ProductionActivity struct {
 	// before it was kept); BatchProgress then reads the batch as just begun.
 	TotalSeconds   int64
 	LastProgressAt time.Time
+	// Inputs is what the start took out of the pack for this batch, the speed boosters
+	// too, for the `produced` record at landing (LLM-1538). A tool that only wears
+	// (a skillet) is not in it. In Go an empty slice and a nil one are two different
+	// values, and both have a meaning here: empty = the batch needs no materials,
+	// nil = not known (a batch saved before this was kept).
+	Inputs []ItemKindQty
 }
 
 // BatchProgress is how far along a cycle with remaining of total seconds of
@@ -340,11 +345,26 @@ type ProductionCycleCompleted struct {
 	EventBase
 	ActorID ActorID
 	Item    ItemKind
-	Qty     int
-	At      time.Time
+	Qty     int // the full number made, the bonus in it
+	// Inputs is ProductionActivity.Inputs: nil = not known, empty = none.
+	Inputs []ItemKindQty
+	// Boosters is what the finish took out of the pack (salt, sage). A booster whose
+	// bonus the stock limit cut down is still taken whole.
+	Boosters []ItemKindQty
+	Bonuses  []BatchBonus
+	At       time.Time
 }
 
 func (ProductionCycleCompleted) isSimEvent() {}
+
+// BatchBonus is a part of a batch that a booster added, after the stock limit.
+// Exactly one of Item and State is set: the good that was used up for it, or the
+// condition that was met (the lit hearth), which uses up nothing.
+type BatchBonus struct {
+	Item  ItemKind
+	State RecipeBoostState
+	Qty   int
+}
 
 // ProductionDoneWarrantReason captures the NPC completion beat for a landed
 // production cycle (LLM-319): the batch is in the stores and the actor should
@@ -489,6 +509,8 @@ type produceChange struct {
 // unmet.
 func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *ProductionActivity, now time.Time) produceChange {
 	total := act.BatchQty
+	var boosters []ItemKindQty
+	var bonuses []BatchBonus
 	if recipe := w.Recipes[act.Item]; recipe != nil {
 		cap := 0
 		if entry, ok := produceEntry(actor, act.Item); ok {
@@ -518,6 +540,8 @@ func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *Productio
 				actor.removeStock(bi.Item)
 			}
 			total += bonus
+			boosters = append(boosters, ItemKindQty{Kind: bi.Item, Qty: bi.Qty})
+			bonuses = append(bonuses, BatchBonus{Item: bi.Item, Qty: bonus})
 		}
 		// State boosters (LLM-474): the same elective posture as the item
 		// boosters above, keyed on a world condition instead of inventory and
@@ -538,6 +562,7 @@ func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *Productio
 				continue
 			}
 			total += bonus
+			bonuses = append(bonuses, BatchBonus{State: bs.State, Qty: bonus})
 		}
 	}
 	actor.putStock(act.Item, total, nil)
@@ -552,10 +577,13 @@ func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *Productio
 	// the turn it asks for already reads the order as ready.
 	markFinishedOrders(w, actorID, now)
 	w.emit(&ProductionCycleCompleted{
-		ActorID: actorID,
-		Item:    act.Item,
-		Qty:     total,
-		At:      now,
+		ActorID:  actorID,
+		Item:     act.Item,
+		Qty:      total,
+		Inputs:   act.Inputs,
+		Boosters: boosters,
+		Bonuses:  bonuses,
+		At:       now,
 	})
 	return produceChange{
 		Item:   act.Item,
