@@ -40,6 +40,9 @@ STUMPS = {
     "stump-white-ash": ("white-ash", 32, 12),
     "stump-sugar-maple": ("sugar-maple", 33, 9),
     "stump-american-chestnut": ("american-chestnut", 40, 3),
+    "stump-paper-birch": ("paper-birch", 26, 5),
+    "stump-white-pine": ("white-pine", 36, 7),
+    "stump-hemlock": ("hemlock", 34, 8),
 }
 
 
@@ -52,7 +55,7 @@ def species(name):
     kind = tree_kind(name)
     bark = kind.species.bark
     return B.Species(frame=(FW, FH, ANCHOR), looks=LOOKS, leafy=(), crown=(FW * S / 2, FH * S / 2, 1, 1), bark=bark, twig=bark,
-                     crown_bark=bark, extra_bark=kind.species.extra_bark, ramps={}, underside={}, foot={"autumn": 7}, foot_spread=11,
+                     crown_bark=bark, extra_bark=[h for h in kind.species.extra_bark if h not in kind.species.twig], ramps={}, underside={}, foot={"autumn": 7}, foot_spread=11,
                      fallen=getattr(kind, "fallen", B.DRY_LEAVES))
 
 

@@ -112,6 +112,9 @@ TREES = {
     "hemlock-2": (7, 98),
     "hemlock-3": (7, 100),
     "sapling-white-pine-1": (7, 97),
+    "sapling-hemlock-1": (7, 98),
+    "young-white-pine-1": (7, 99),
+    "young-hemlock-1": (7, 100),
 }
 
 

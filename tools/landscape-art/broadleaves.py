@@ -141,7 +141,9 @@ TREES = {
     "american-chestnut-1": (112, 3), "american-chestnut-2": (126, 14), "american-chestnut-3": (128, 45),
     "paper-birch-1": (126, 5), "paper-birch-2": (124, 17), "paper-birch-3": (122, 33),
     "sapling-red-oak-1": (44, 31), "sapling-white-ash-1": (48, 12), "sapling-sugar-maple-1": (45, 9),
-    "young-red-oak-1": (84, 31), "young-white-ash-1": (88, 12), "young-american-chestnut-1": (84, 3),
+    "sapling-american-chestnut-1": (44, 3), "sapling-paper-birch-1": (48, 5),
+    "young-red-oak-1": (84, 31), "young-white-ash-1": (88, 12), "young-sugar-maple-1": (82, 9),
+    "young-american-chestnut-1": (84, 3), "young-paper-birch-1": (90, 5),
 }
 
 
