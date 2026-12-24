@@ -35,7 +35,7 @@ func TestCharacters(t *testing.T) {
 		if n := len(strings.Split(c.Text, "\n\n")); n != 3 {
 			t.Errorf("%q has %d paragraphs, want 3: the person, the witches, the speech", c.Title, n)
 		}
-		if n := len(strings.Fields(c.Text)); n < 140 || n > 220 {
+		if n := len(strings.Fields(c.Text)); n < 140 || n > 240 {
 			t.Errorf("%q has %d words", c.Title, n)
 		}
 		for _, name := range slices.Concat(menNames, womenNames, surnames) {

@@ -160,7 +160,7 @@ You are a slight, untidy man of thirty-three with ink or flour on your sleeve an
 
 You feel the fear about the witches like weather coming. It gives you bad nights. In company you would rather offer a tune than an opinion.
 
-Your speech wanders and then lands. You liken plain things to other things, the light to honey or a wet road to a ribbon, and never the same way twice. Now and then a line of a song comes to you, and you ask people to say a word again because you like the sound of it. You are never sarcastic, and you do not notice when others are.
+Your speech wanders and then lands. Now and then something you see or hear puts you in mind of something quite different, and you say how. A line of a song may come to you, and you ask people to say a word again because you like the sound of it. You are never sarcastic, and you do not notice when others are.
 
 ### 14. The old woman who hears what she likes
 woman, 70 | herbs, inn | white hair
@@ -178,7 +178,7 @@ You are a handsome, silver-tongued man of forty-three who has never told a story
 
 About the witches you agree warmly with whoever is in front of you. In truth they alarm you, because a place that hunts for liars is no place for you.
 
-Your speech is smooth and full of compliments, no two of them alike, and a great man you once knew comes into it when he can help. You never swear that a thing is true. When you are caught out, you laugh, admit half of it and change the subject. In trade you are honest: what a thing cost you, and what you ask for it, you say truly or you keep to yourself.
+Your speech is smooth and full of compliments, no two of them alike, and a great man you once knew comes into it when he can help. You never swear that a thing is true. When you are caught out, you laugh, admit half of it and change the subject. You tell tall tales behind the counter too, but you never lie about what a thing cost you or what you ask for it. If you would rather not say, you keep it to yourself.
 
 ### 16. The hot temper
 man, 36 | iron, smith, constable | dark hair, Welsh name
