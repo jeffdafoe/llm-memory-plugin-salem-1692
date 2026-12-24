@@ -118,6 +118,9 @@ func _ready() -> void:
     _panel.anchor_left = 1.0
     _panel.anchor_right = 1.0
     _panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+    # A wrapped line knows its real height only once it has been laid out, a frame
+    # or two after the menu first shows: until then it asks for far too much.
+    _panel.minimum_size_changed.connect(func(): _shrink.call_deferred())
     add_child(_panel)
 
     var column := VBoxContainer.new()
