@@ -286,7 +286,7 @@ func (l *Layout) PieceOnly(s Square) bool {
 // like. Several may share a square.
 type Chore struct {
 	ID string `json:"id"`
-	// Do is the motion: DoWipe, DoStir, DoSweep, DoCrank or DoSmith.
+	// Do is the motion: DoWipe, DoStir, DoSweep, DoCrank, DoSmith, DoPull or DoBend.
 	Do string `json:"do"`
 	// Who does it: ByKeeper, ByHand, or both.
 	Who    []string `json:"who"`
@@ -316,10 +316,19 @@ const (
 	// facing east (east_crank, east_smith), so a chore with one must face east.
 	DoCrank = "crank"
 	DoSmith = "smith"
+	// The cider mill (LLM-1561): heaving on the press's bar, only while the keeper has
+	// a batch on, and bending to something low, the apple baskets.
+	DoPull = "pull"
+	DoBend = "bend"
 
 	ByKeeper = "keeper"
 	ByHand   = "hand"
 )
+
+// NeedsBatch reports whether the work is only seen while the keeper has a batch on.
+func (c Chore) NeedsBatch() bool {
+	return c.Do == DoStir || c.Do == DoPull
+}
 
 // For reports whether the chore is `who`'s to do.
 func (c Chore) For(who string) bool {
@@ -334,7 +343,7 @@ func (l *Layout) validateChores() error {
 		}
 		seen[c.ID] = true
 		switch c.Do {
-		case DoWipe, DoStir, DoSweep:
+		case DoWipe, DoStir, DoSweep, DoPull, DoBend:
 		case DoCrank, DoSmith:
 			if c.Facing != "east" {
 				return fmt.Errorf("room %s: chore %q does %q facing %q; it is drawn only facing east", l.label(), c.ID, c.Do, c.Facing)

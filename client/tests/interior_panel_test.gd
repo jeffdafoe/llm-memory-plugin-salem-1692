@@ -5718,7 +5718,7 @@ func _test_wiping_spots_off_the_tables() -> void:
                         var reach: float = f["hands"].map(func(h): return h[0]).max()
                         _check("%s %s %s: the cloth reaches past the end" % [id, c["id"], figure], reach - 5.5 >= gap, true)
             seen += 1
-    _check("the Tavern's three and the Inn's two", seen, 5)
+    _check("the Tavern's three, the Inn's two and the cider mill's one", seen, 6)
     _done()
 
 
@@ -7551,7 +7551,7 @@ func _test_packed_room_sheets() -> void:
             var tex := load(path) as Texture2D
             _check("%s anim %s: packed" % [key, path], tex != null, true)
             if tex != null:
-                _check("%s anim %s: whole frames" % [key, path], tex.get_width() % int(anim.get("frames", 1)), 0)
+                _check("%s anim %s: whole frames" % [key, path], tex.get_width() % int(anim.get("across", anim.get("frames", 1))), 0)
     _check("at least the red tiny home is packed", packed >= 2, true)
     # The near door and its shadow (LLM-1233): packed, NEAR_DOOR_FRAMES frames
     # of NEAR_DOOR_FRAME room px at density 2, and named by the rooms that
@@ -7567,7 +7567,7 @@ func _test_packed_room_sheets() -> void:
         if InteriorRooms.ROOMS[key].has("near_door"):
             near += 1
             _check("%s: the near door at density 2" % key, int(InteriorRooms.ROOMS[key].get("density", 1)), 2)
-    _check("twelve rooms have a near door", near, 12)
+    _check("thirteen rooms have a near door", near, 13)
     _done()
 
 

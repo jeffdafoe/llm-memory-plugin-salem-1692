@@ -5080,8 +5080,20 @@ func _draw_anims() -> void:
         var spr := _piece(strip, int(anim.get("x", 0)), int(anim.get("y", 0)), int(anim.get("sort_y", anim.get("y", 0))))
         if not sorted:
             spr.remove_meta("piece")
-        spr.hframes = maxi(1, int(anim.get("frames", 1)))
-        spr.set_meta("fps", float(anim.get("fps", 6.0)))
+        var frames := maxi(1, int(anim.get("frames", 1)))
+        # A long one lies in rows ("across"): some phones hold no picture wider than 4096.
+        spr.hframes = int(anim.get("across", frames))
+        spr.vframes = ceili(frames / float(spr.hframes))
+        spr.set_meta("frames", frames)
+        if anim.has("frame"):
+            spr.frame = clampi(int(anim["frame"]), 0, frames - 1)     # it shows how many, and does not move
+        else:
+            spr.set_meta("fps", float(anim.get("fps", 6.0)))
+        # The cider press (LLM-1561) moves only as somebody works it.
+        if anim.has("worked_at"):
+            spr.set_meta("worked_at", str(anim["worked_at"]))
+            spr.set_meta("hold", anim.get("hold", []))
+            spr.frame = _worked_frame.get(str(anim["worked_at"]), 0)
         # The Mill's gearing (LLM-1258) turns with the wheel outside, not on
         # its own clock.
         if anim.has("turns_with"):
@@ -5187,8 +5199,41 @@ func _animate(delta: float) -> void:
     for spr in _anims.get_children() + _people.get_children():
         if spr.has_meta("turns_with"):
             spr.frame = world.building_doors.wheel_step(structure_id, spr.hframes) if world != null else 0
+        elif spr.has_meta("worked_at"):
+            _run_worked(spr, delta)
         elif spr.has_meta("fps"):
-            spr.frame = int(_anim_time * float(spr.get_meta("fps"))) % spr.hframes
+            spr.frame = int(_anim_time * float(spr.get_meta("fps"))) % int(spr.get_meta("frames", spr.hframes))
+
+
+## A piece that moves as somebody works it (its "worked_at" is the plan's chore): it
+## goes on while they are at the motion and stands while they pause, talk or are away.
+## "hold" says where the thing in their hands is on each frame, room px from the first:
+## the worker goes with it.
+func _run_worked(spr: Sprite2D, delta: float) -> void:
+    var chore := str(spr.get_meta("worked_at"))
+    for entry in _hits:
+        var holder: Node2D = entry["holder"]
+        var spot: Dictionary = _spot_of.get(str(entry["id"]), {})
+        if not is_instance_valid(holder) or str(holder.get_meta("chore", "")) != chore:
+            continue
+        var who := _sprite_of(holder)
+        if who == null:
+            continue
+        if not who.has_meta("hold_base"):
+            who.set_meta("hold_base", who.position)
+        var working: bool = String(who.animation) == "%s_%s" % [spot.get("facing", ""), spot.get("do", "")] and not holder.has_meta("walking")
+        if working:
+            var frames := int(spr.get_meta("frames"))
+            _worked_time[chore] = fposmod(float(_worked_time.get(chore, 0.0)) + delta, frames / float(spr.get_meta("fps")))
+            spr.frame = mini(int(float(_worked_time[chore]) * float(spr.get_meta("fps"))), frames - 1)
+            _worked_frame[chore] = spr.frame
+        var hold: Array = spr.get_meta("hold", [])
+        who.position = (who.get_meta("hold_base") as Vector2) + (hold[spr.frame] if working and spr.frame < hold.size() else Vector2.ZERO)
+        return
+
+## chore id -> how far its piece is, kept when the room is drawn again.
+var _worked_time := {}
+var _worked_frame := {}
 
 
 ## The room's hearth fires (HearthFire, LLM-1262) run on, lit by the day in

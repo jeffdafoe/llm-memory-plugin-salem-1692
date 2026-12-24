@@ -1,0 +1,32 @@
+{
+ "model": "google/gemini-nano-banana-3",
+ "resolution": "1K",
+ "note": "The first painting of the whole mill was the example for the three after it; only its basket is used. Paintings are kept, because a model does not paint the same thing twice.",
+ "pictures": {
+  "cider-basket": {
+   "aspect_ratio": "4:3",
+   "example": "our Workshop, painted large",
+   "prompt": "One cider house of a New England village in the 1690s, for a game. The single building is centred with a small margin. A small low cider barn with a steep sagging roof of split cedar shingles, no chimney, its walls of wide vertical boards on a fieldstone footing, a broad open bay in the middle of the front between two oak posts. In the bay, close to us and large, stands the oak screw press: two thick uprights, a heavy beam, one big upright wooden screw with a long bar through its head, and a square stack of layered straw and dark apple pulp whose juice runs from a wooden tray into a tub. In front of the right end of the building, in the open, lies the grinding mill: a round trough of grey stone, wide and low, with one upright stone wheel standing in it on a wooden axle, joined to a post in the middle, and a long worn pole reaching out for a horse. Before the left end stand five oak casks, two of them stacked, and a big basket of red apples. The attached picture is only an example of the painting style, the high view and the level of detail: match those, not its subject, its shape or its colours. Seen from above and in front, as in a village-building game: the long front faces us, turned a little so that the left gable end is also seen as a narrow lit side. No perspective narrowing. A smooth hand-painted illustration with visible brush shapes: not pixel art, no blocky pixels, not a photograph. Soft daylight from the upper left, the left faces lit, the right faces in shade. Large clear shapes of light and shade that still read when the whole picture is shrunk to 290 pixels wide. Weathered silver-grey and brown wood, muted natural colours. Nothing is ruled straight: the ridge sags, the boards are uneven, every shingle and post differs, and it shows years of use, moss and stains. Fully transparent background. No ground, no grass, no paving, no cast shadow, no people, no animals, no trees, no text, no sign, no border."
+  },
+  "cider-barn": {
+   "aspect_ratio": "4:3",
+   "example": "the first painting",
+   "prompt": "The very same cider barn as in the attached picture, painted again: the same size and place in the picture, the same walls, posts, roof and shingles, and the same casks at its left corner. One change: the press, the tub, the basket of apples and the stone grinder are gone. The open bay is empty, and through it we see the dark inside of the barn: a trodden earth floor, a plain board back wall and, against it in the shade, a rack with three casks lying on it. The right wall is whole, with its fieldstone footing. Keep the same high view, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border."
+  },
+  "cider-trough": {
+   "aspect_ratio": "4:3",
+   "example": "the first painting",
+   "prompt": "The round stone grinding trough from the attached picture, painted again large and alone, at the same angle: the same wide low ring of weathered grey stone with its flat rim, its open channel and the low round stone block in the middle. One change: the standing stone wheel, the wooden post, the axle and the pole are gone. The channel is wet and stained brown, with some crushed apple in it. The whole trough is seen, centred, with a small margin. Keep the same high view, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border."
+  },
+  "cider-press": {
+   "aspect_ratio": "3:4",
+   "example": "the first painting",
+   "prompt": "The oak cider press from the attached picture, painted again large and alone, at the same angle and the same shape: two thick uprights on heavy feet, the thick beam across the top, the wooden screw standing upright through the beam, the stack of layered yellow straw and brown apple pulp on its wooden tray with a spout, and the wooden tub under the spout. Two changes: the thin turning bar is gone, and nothing is behind the press, so that we can see through between the uprights. The whole press is seen, centred, with a small margin. Keep the same high view, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border."
+  },
+  "cider-yard": {
+   "aspect_ratio": "4:3",
+   "example": "our Workshop, painted large",
+   "prompt": "Four separate things from the yard of a New England cider house in the 1690s, for a game, in two rows of two with wide empty space between them, none touching another. Top row: a big loose heap of small red and yellow-green cider apples lying on old straw, low and wide, a few apples rolled away from it; a small two-wheeled wooden hand cart with worn spoked wheels, loaded with two baskets of apples. Bottom row: three empty oak casks, two standing and one lying in front of them; two empty woven baskets, one standing in the other, with a wooden apple shovel leaning on them. The attached picture is only an example of the painting style, the high view and the level of detail: match those, not its subject, its shape or its colours. Seen from above and in front. A smooth hand-painted illustration with visible brush shapes: not pixel art, no blocky pixels, not a photograph. Soft daylight from the upper left, the left faces lit, the right faces in shade. Large clear shapes of light and shade that still read when the whole picture is shrunk to 50 pixels tall for each thing.  Weathered wood, muted natural colours. Worn and used, nothing ruled straight. Fully transparent background. No ground, no grass, no paving, no cast shadow, no people, no animals, no trees, no text, no sign, no border."
+  }
+ }
+}

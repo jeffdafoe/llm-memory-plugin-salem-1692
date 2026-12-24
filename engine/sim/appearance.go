@@ -35,12 +35,17 @@ type Appearance struct {
 	// the workClothesTags tag of their post. The client knows what each looks like.
 	WorkClothes string
 	Clothes     ClothesWear
+	// Making is the good on the actor's bench while the work on it goes forward: a
+	// batch is on, and they are awake inside their own workplace (the gate of
+	// produceTickGate). "" otherwise. The client shows the work (the cider mill's
+	// grinder and press, LLM-1561).
+	Making ItemKind
 }
 
 // workClothesTags are the workplace tags that have working clothes, the more
 // particular first: the Tavern takes lodgers too. The Bloomery (LLM-1261) has
 // its own ironmaster's leathers.
-var workClothesTags = []string{"bloomery", "smithy", TagWright, "tavern", "shop", "lodging"}
+var workClothesTags = []string{"bloomery", TagCiderMill, "smithy", TagWright, "tavern", "shop", "lodging"}
 
 // SnapshotAppearance reads an actor's appearance off a published snapshot.
 //
@@ -62,6 +67,10 @@ func SnapshotAppearance(snap *Snapshot, a *ActorSnapshot) Appearance {
 				out.WorkClothes = workClothesTags[i]
 			}
 		}
+	}
+	if a.ProductionItem != "" && a.WorkStructureID != "" && a.InsideStructureID == a.WorkStructureID &&
+		a.State != StateSleeping && a.State != StateResting {
+		out.Making = a.ProductionItem
 	}
 	seller := (a.VisitorState != nil && a.VisitorState.Trade != nil) || ActorIsDistributor(snap.VillageObjects, a.WorkStructureID)
 	if !seller {

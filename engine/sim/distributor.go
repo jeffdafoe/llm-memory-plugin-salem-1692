@@ -52,6 +52,11 @@ func ActorIsDistributor(objects map[VillageObjectID]*VillageObject, workStructur
 // farm-upkeep tax), the mill carries only wholesaler.
 const TagWholesaler = "wholesaler"
 
+// TagCiderMill marks the cider mill (LLM-1561): the wright services its press and
+// grinder, and who works there wears its apron. Not a wholesaler: the Inn, the Tavern
+// and the store all buy there themselves.
+const TagCiderMill = "cider-mill"
+
 // IsWholesalerStructure reports whether obj carries the wholesaler tag. Nil-safe.
 // Like IsDistributorStructure (and unlike IsFarmStructure) it does NOT require an
 // owner: the tag alone marks the wholesale channel, resolved from where the

@@ -70,6 +70,10 @@ const FLAP_FRAMES := 3
 const COURT_DOOR_FRAMES := 3
 const NEAR_DOOR_FRAME := Vector2i(32, 24)
 
+## Where the cider press's bar is on each frame of its pressing, room px from the first
+## (tools/interior-art/cider_mill.py; its --check holds this).
+const CIDER_PRESS_HOLD := [Vector2(0.0, 0.0), Vector2(0.0, 0.5), Vector2(-1.0, 2.0), Vector2(-2.0, 4.0), Vector2(-4.0, 5.5), Vector2(-5.5, 6.5), Vector2(-6.0, 7.0), Vector2(-3.0, 5.0), Vector2(-1.0, 2.5), Vector2(0.0, 1.0), Vector2(0.0, 1.0), Vector2(-0.5, 2.0), Vector2(-1.5, 4.0), Vector2(-3.0, 5.5), Vector2(-5.0, 7.0), Vector2(-6.0, 8.0), Vector2(-4.0, 7.0), Vector2(-1.5, 5.0), Vector2(0.0, 2.5), Vector2(0.0, 2.0), Vector2(0.0, 2.5), Vector2(-1.0, 4.0), Vector2(-2.0, 6.0), Vector2(-4.0, 7.5), Vector2(-5.5, 8.5), Vector2(-6.0, 9.0), Vector2(-3.0, 7.0), Vector2(-1.0, 4.5), Vector2(0.0, 3.0), Vector2(0.0, 3.0), Vector2(-0.5, 4.0), Vector2(-1.5, 6.0), Vector2(-3.0, 7.5), Vector2(-5.0, 9.0), Vector2(-6.0, 10.0), Vector2(-4.0, 9.0), Vector2(-1.5, 6.5), Vector2(0.0, 4.5), Vector2(0.0, 4.0), Vector2(0.0, 4.5), Vector2(-1.0, 6.0), Vector2(-2.0, 7.5), Vector2(-4.0, 9.5), Vector2(-5.5, 10.5), Vector2(-6.0, 11.0), Vector2(-3.0, 9.0), Vector2(-1.0, 6.5), Vector2(0.0, 5.0)]
+
 const ROOMS := {
     # The Tavern ("Black House (Medium)"): 18 x 7 tiles. The keeper stands in
     # the gap inside the C bar: its back arm sorts behind them, its front arm
@@ -206,6 +210,32 @@ const ROOMS := {
             {"x": 98, "y": 82, "w": 12, "h": 16, "sort_y": 97, "piece": "keg"},
         ],
         "anims": [],
+    },
+    # The cider mill (LLM-1561), Reuben Winslade's: 10 x 8 tiles, its own room
+    # (tools/interior-art/cider_mill.py). The keg rack along the back wall, a frame for
+    # each number of kegs; the press in the middle, moving as he pulls the bar; the
+    # tapping bench at the right; a cask with two stools; the apple baskets by the door.
+    "019d98b1-5e4d-73fa-9fd3-21b119c37965": {
+        "title": "Cider Mill",
+        "sheet": "res://assets/interiors/cider_common.png",
+        "pieces_sheet": "res://assets/interiors/cider_pieces.png",
+        "daylight": "res://assets/interiors/cider_daylight.png",
+        "near_door": "res://assets/interiors/near_door.png",
+        "density": 2,
+        "size": Vector2i(160, 128),
+        "pieces": [
+            {"x": 113, "y": 47, "w": 46, "h": 42, "sort_y": 88, "piece": "bench"},
+            {"x": 18, "y": 78, "w": 21, "h": 32, "sort_y": 109, "piece": "cask"},
+            {"x": 114, "y": 97, "w": 43, "h": 25, "sort_y": 121, "piece": "baskets"},
+        ],
+        "anims": [
+            {"sheet": "res://assets/interiors/cider_rack.png", "frames": 15, "frame": 14, "x": 13, "y": 23, "sort_y": 58, "piece": "rack"},
+            {"sheet": "res://assets/interiors/cider_press.png", "frames": 48, "across": 12, "fps": 3.0, "x": 26, "y": 44, "sort_y": 98, "worked_at": "press_apples", "hold": CIDER_PRESS_HOLD, "piece": "press"},
+        ],
+        "seats": [
+            {"kind": "stool", "seat": "stool_west"},
+            {"kind": "stool", "seat": "stool_east", "west": true},
+        ],
     },
     # Joseph's Mill (LLM-1258), the stone floor: 10 x 9 tiles, its own room
     # (tools/interior-art/mill.py). The stage (the hurst) across the back
