@@ -47,10 +47,9 @@ var starterTables = []starterTable{
 		order: "t.output_item",
 	},
 	{
-		// tools and instructions are the prompts of the first version. Nothing reads them.
 		name:  "attribute_definition",
-		copy:  "slug display_name description scope behaviors",
-		leave: "tools instructions created_at updated_at",
+		copy:  "slug display_name description scope",
+		leave: "created_at updated_at",
 		order: "t.slug",
 	},
 	{name: "standing_rank", copy: "id name at_standing up_text down_text prose", order: "t.at_standing, t.id"},

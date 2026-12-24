@@ -15,9 +15,8 @@ package sim
 // was retired in ZBBS-113); the data is the attribute catalog.
 //
 // Slug is the attribute_definition PK (actor_attribute.slug references it).
-// DisplayName is the human-readable label the editor renders. The richer
-// columns (description, tools, instructions, behaviors) aren't needed by the
-// read surface, so they're left unloaded.
+// DisplayName is the human-readable label the editor renders. The table's
+// description is for people who read the table, and is not loaded.
 type AttributeDefinition struct {
 	Slug        string
 	DisplayName string
