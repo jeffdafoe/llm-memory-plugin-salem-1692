@@ -281,33 +281,32 @@ func TestIntegration_StarterVillageStartsInTheRightPhase(t *testing.T) {
 	v := mustExport(t, livedInVillage(t))
 	f := newFixture(t)
 	execAll(t, f, string(v.SQL))
-	// Nearly all day is day with the first hours, and night with the second. The two
-	// swap for the last minute of the day, so one run always has both.
-	for _, hours := range []struct{ dawn, dusk int }{{0, 23*60 + 59}, {23*60 + 59, 0}} {
+	// The last change was 6 hours ago and the next is 6 hours away, so the test never
+	// runs near one.
+	now := time.Now().UTC()
+	last, next := now.Add(-6*time.Hour).Format("15:04"), now.Add(6*time.Hour).Format("15:04")
+	for _, c := range []struct {
+		phase             sim.Phase
+		dawn, dusk, lamps string
+	}{{sim.PhaseDay, last, next, "unlit"}, {sim.PhaseNight, next, last, "lit"}} {
 		w, err := LoadWorld(t.Context(), NewRepository(f.Pool), false)
 		if err != nil {
 			t.Fatalf("LoadWorld: %v", err)
 		}
-		w.Settings.DawnTime = fmt.Sprintf("%02d:%02d", hours.dawn/60, hours.dawn%60)
-		w.Settings.DuskTime = fmt.Sprintf("%02d:%02d", hours.dusk/60, hours.dusk%60)
-		w.Settings.Location = time.UTC
-		want, _ := sim.MostRecentBoundary(time.Now().UTC(), hours.dawn/60, hours.dawn%60, hours.dusk/60, hours.dusk%60)
-		lamps := map[sim.Phase]string{sim.PhaseDay: "unlit", sim.PhaseNight: "lit"}[want]
+		w.Settings.DawnTime, w.Settings.DuskTime, w.Settings.Location = c.dawn, c.dusk, time.UTC
 
 		ctx, cancel := context.WithCancel(t.Context())
 		go w.Run(ctx)
 		go sim.RunPhaseTicker(ctx, w)
+		want := fmt.Sprint(c.phase, " ", c.lamps, " ", c.lamps)
 		var got string
-		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		for deadline := time.Now().Add(3 * time.Second); got != want && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 			s := w.Published()
 			got = fmt.Sprint(s.Phase, " ", s.VillageObjects[starterLamp].CurrentState, " ", s.VillageObjects[starterUnlitLamp].CurrentState)
-			if got == fmt.Sprint(want, " ", lamps, " ", lamps) {
-				break
-			}
 		}
 		cancel()
-		if got != fmt.Sprint(want, " ", lamps, " ", lamps) {
-			t.Errorf("after the start: %s, want %s with both lamps %s", got, want, lamps)
+		if got != want {
+			t.Errorf("phase and lamps after the start: %s, want %s", got, want)
 		}
 	}
 }
