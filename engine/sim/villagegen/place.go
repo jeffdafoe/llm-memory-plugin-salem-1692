@@ -60,6 +60,12 @@ func (b *builder) placeAll() error {
 			return err
 		}
 	}
+	// The yards before the fields: they are the largest.
+	for _, y := range b.plan.yards {
+		if err := b.placeYard(y); err != nil {
+			return err
+		}
+	}
 	for _, f := range b.plan.fields {
 		if err := b.placeField(f); err != nil {
 			return err
@@ -163,31 +169,40 @@ func (b *builder) place(id sim.VillageObjectID, w want) error {
 	return nil
 }
 
-// placeField puts a field at the edge of the village and lays its soil.
-func (b *builder) placeField(f *field) error {
+// placeBlock finds ground for f, lo to hi tiles from the square, and takes it.
+func (b *builder) placeBlock(f *block, what string, lo, hi float64) error {
 	w, h := f.from.x1-f.from.x0, f.from.y1-f.from.y0
 	best := noTile
 	for i := 0; i < draws; i++ {
 		r := rect{x0: b.rng.IntN(mapW), y0: b.rng.IntN(mapH)}
 		r.x1, r.y1 = r.x0+w, r.y0+h
 		d := dist(b.square, r.center())
-		s := 3*max(0, 42-d) + 2*max(0, d-62) + 20*b.rng.Float64()
+		s := 3*max(0, lo-d) + 2*max(0, d-hi) + 20*b.rng.Float64()
 		if s < best && b.open(r, 3) {
 			best, f.to = s, sim.TilePos{X: r.x0, Y: r.y0}
 		}
 	}
 	if best == noTile {
-		return fmt.Errorf("%w: no ground for a field %d by %d", errLayout, w+1, h+1)
+		return fmt.Errorf("%w: no ground for %s %d by %d", errLayout, what, w+1, h+1)
+	}
+	r := f.rect()
+	r.each(func(t sim.TilePos) { b.solid[cell(t)] = true })
+	r.grow(2).each(func(t sim.TilePos) { b.used[cell(t)] = true })
+	return nil
+}
+
+// placeField puts a field at the edge of the village and lays its soil.
+func (b *builder) placeField(f *field) error {
+	if err := b.placeBlock(&f.block, "a field", 42, 62); err != nil {
+		return err
 	}
 	r := f.rect()
 	r.each(func(t sim.TilePos) {
-		b.solid[cell(t)] = true
 		edge := min(t.X-r.x0, r.x1-t.X, t.Y-r.y0, r.y1-t.Y)
 		if f.soil && (edge > 0 || b.rng.IntN(10) < 6) {
 			b.land[cell(t)] = sim.TerrainDirt
 		}
 	})
-	r.grow(2).each(func(t sim.TilePos) { b.used[cell(t)] = true })
 	return nil
 }
 
@@ -253,10 +268,16 @@ func (b *builder) placeHouses() error {
 // or a field goes with it, and wild things keep their ground unless something
 // new stands there.
 func (b *builder) placeLoose() error {
-	front := make([]bool, mapW*mapH) // a tree here would hide a building
+	front := make([]bool, mapW*mapH) // a tree here would hide a building or a yard
+	keepClear := func(r rect) {
+		rect{r.x0 - 1, r.y1 + 1, r.x1 + 1, r.y1 + 5}.each(func(t sim.TilePos) { front[cell(t)] = true })
+	}
+	for _, y := range b.plan.yards {
+		keepClear(y.rect())
+	}
 	for _, id := range slices.Sorted(maps.Keys(b.at)) {
 		r := footprint(b.asset(id), b.at[id])
-		rect{r.x0 - 1, r.y1 + 1, r.x1 + 1, r.y1 + 5}.each(func(t sim.TilePos) { front[cell(t)] = true })
+		keepClear(r)
 		// Standing room round the walls, where the visitors wait.
 		r.grow(2).each(func(t sim.TilePos) { b.solid[cell(t)] = true })
 	}
@@ -272,7 +293,14 @@ func (b *builder) placeLoose() error {
 			b.at[id] = f.move(b.old[id])
 			continue
 		}
+		if y := b.plan.inYard[id]; y != nil {
+			b.at[id] = y.move(b.old[id])
+			continue
+		}
 		moved := false
+		if y := b.plan.byYard[id]; y != nil {
+			home, moved = y.move(b.old[id]), true
+		}
 		if s, ok := b.plan.member[id]; ok {
 			d := b.old[id]
 			home = sim.TilePos{X: b.at[s].X + d.X - b.old[s].X, Y: b.at[s].Y + d.Y - b.old[s].Y}

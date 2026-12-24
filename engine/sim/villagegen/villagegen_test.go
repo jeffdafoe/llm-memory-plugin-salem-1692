@@ -74,6 +74,7 @@ func loadVillage(t testing.TB) Map {
 		n := whole(s)
 		return &n
 	}
+	old := false
 	m := Map{
 		Terrain: &sim.Terrain{},
 		Assets:  map[sim.AssetID]*sim.Asset{},
@@ -86,7 +87,7 @@ func loadVillage(t testing.TB) Map {
 		}
 		if row["width"] == "220" {
 			m.Terrain.Data = onWiderMap(t, m.Terrain.Data)
-			row["width"], row["height"] = "260", "204"
+			row["width"], row["height"], old = "260", "204", true
 		}
 		if whole(row["width"]) != mapW || whole(row["height"]) != mapH || len(m.Terrain.Data) != mapW*mapH {
 			t.Fatalf("the land is %s x %s with %d tiles", row["width"], row["height"], len(m.Terrain.Data))
@@ -107,7 +108,7 @@ func loadVillage(t testing.TB) Map {
 	for _, row := range starterfile.Rows(t, file, "village_object") {
 		o := &sim.VillageObject{
 			ID: sim.VillageObjectID(row["id"]), AssetID: sim.AssetID(row["asset_id"]),
-			Pos:        sim.WorldPos{X: number(row["x"]), Y: number(row["y"])},
+			DisplayName: row["display_name"], Pos: sim.WorldPos{X: number(row["x"]), Y: number(row["y"])},
 			AttachedTo: sim.VillageObjectID(row["attached_to"]), OwnerActorID: sim.ActorID(row["owner_actor_id"]),
 		}
 		if strings.ContainsAny(row["tags"], `"\`) {
@@ -125,11 +126,15 @@ func loadVillage(t testing.TB) Map {
 		o := m.Objects[sim.VillageObjectID(row["object_id"])]
 		o.Refreshes = append(o.Refreshes, &sim.ObjectRefresh{Attribute: sim.NeedKey(row["attribute"])})
 	}
-	// The file is from before LLM-1526, whose migrations a new install runs on it:
-	// it has the narrower land and counts the actors' tiles from its corner.
 	for _, row := range starterfile.Rows(t, file, "actor") {
+		at := sim.VillageTile{X: whole(row["current_x"]), Y: whole(row["current_y"])}
+		if old {
+			// The file is from before LLM-1526, whose migrations a new install runs on it:
+			// it has the narrower land and counts the actors' tiles from its corner.
+			at.X, at.Y = at.X-60, at.Y-112
+		}
 		a := &sim.Actor{
-			ID: sim.ActorID(row["id"]), Pos: sim.VillageTile{X: whole(row["current_x"]) - 60, Y: whole(row["current_y"]) - 112}.Grid(),
+			ID: sim.ActorID(row["id"]), Pos: at.Grid(),
 			InsideStructureID: sim.StructureID(row["inside_structure_id"]),
 			HomeStructureID:   sim.StructureID(row["home_structure_id"]), WorkStructureID: sim.StructureID(row["work_structure_id"]),
 		}
@@ -154,7 +159,7 @@ func TestGenerateManySeeds(t *testing.T) {
 	if testing.Short() {
 		seeds = 20
 	}
-	m := loadVillage(t)
+	m := villageWithYards(t)
 	layouts := make([]*Layout, seeds)
 	t.Run("seeds", func(t *testing.T) {
 		const parts = 8
@@ -164,6 +169,7 @@ func TestGenerateManySeeds(t *testing.T) {
 				for seed := part; seed < seeds; seed += parts {
 					layouts[seed] = mustGenerate(t, m, uint64(seed))
 					checkLayout(t, m, layouts[seed])
+					checkYards(t, m, layouts[seed])
 				}
 			})
 		}
@@ -219,8 +225,9 @@ func checkLayout(t *testing.T, m Map, l *Layout) {
 		if _, ok := owner[at]; ok {
 			t.Errorf("seed %d: %s stands in a building", l.Seed, a.Name)
 		}
-		// A crop belongs on the soil of its field, which no road crosses.
-		if a.IsObstacle && a.Category != catCrops && l.Terrain.Data[cell(at)] == sim.TerrainDirt {
+		// A crop belongs on the soil of its field, which no road crosses, and a gate
+		// stone at the end of its yard's own path.
+		if a.IsObstacle && a.Category != catCrops && a.Category != catBurying && l.Terrain.Data[cell(at)] == sim.TerrainDirt {
 			t.Errorf("seed %d: %s stands on a road or a field", l.Seed, a.Name)
 		}
 		wasWater := isWater(m.Terrain.Data[cell(o.Pos.Tile())])
@@ -394,7 +401,7 @@ func TestGeneratePeopleOnBridges(t *testing.T) {
 // Thick woods close the edge of the map. Only roads and water lead through, with the
 // verge that belongs to them, and the woods keep off whatever stands in the village.
 func TestGenerateWoods(t *testing.T) {
-	m := loadVillage(t)
+	m := villageWithYards(t)
 	for seed := uint64(0); seed < 12; seed++ {
 		l := mustGenerate(t, m, seed)
 		land := l.Terrain.Data

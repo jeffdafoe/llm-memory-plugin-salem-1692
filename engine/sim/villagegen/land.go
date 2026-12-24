@@ -10,8 +10,11 @@ func isWater(b byte) bool { return b == sim.TerrainShallowWater || b == sim.Terr
 
 func isRoad(b byte) bool { return b == sim.TerrainDirt || b == sim.TerrainCobblestone }
 
-// prepareLand takes the roads, the field soil and the woods round the village up and
-// mirrors what is left.
+// isYardGround reports ground that was made for a yard (yards.go).
+func isYardGround(b byte) bool { return b == sim.TerrainRoughGrass || b == sim.TerrainCleared }
+
+// prepareLand takes the roads, the field soil, the ground of the yards and the woods
+// round the village up and mirrors what is left.
 func (b *builder) prepareLand() {
 	src := slices.Clone(b.m.Terrain.Data)
 	for i, v := range src {
@@ -24,7 +27,7 @@ func (b *builder) prepareLand() {
 		for x := 0; x < mapW; x++ {
 			t := sim.TilePos{X: x, Y: y}
 			v := src[cell(t)]
-			if isRoad(v) {
+			if isRoad(v) || isYardGround(v) {
 				v = b.grassNear(src, t)
 			}
 			bare[cell(b.flip(t))] = v

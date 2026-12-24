@@ -14,7 +14,8 @@ import (
 // The engine itself walks a generated village. Every villager with a home and a job
 // sets out from where the layout put him, goes to work (or home, if he is at work) by
 // the locomotion code, tile by tile, and arrives. The engine also finds a way to
-// every building and everything to eat, drink or pick.
+// every building, every grave, the gates of the yards and everything to eat, drink or
+// pick.
 func TestVillagersWalk(t *testing.T) {
 	for _, seed := range []uint64{1, 2, 3, 4} {
 		t.Run("", func(t *testing.T) {
@@ -25,7 +26,7 @@ func TestVillagersWalk(t *testing.T) {
 }
 
 func walkVillage(t *testing.T, seed uint64) {
-	m := loadVillage(t)
+	m := villageWithYards(t)
 	l := mustGenerate(t, m, seed)
 	repo, handles := mem.NewRepository()
 	handles.Terrain.Seed(l.Terrain)
@@ -37,7 +38,7 @@ func walkVillage(t *testing.T, seed uint64) {
 		o := *m.Objects[id]
 		o.Pos, o.EntryPolicy = pos, sim.EntryPolicyOpen
 		objects[id] = &o
-		if a := m.Assets[o.AssetID]; a.Category == catStructure {
+		if a := m.Assets[o.AssetID]; a.Category == catStructure || id == lotsGate || id == graveGate {
 			structures[sim.StructureID(id)] = &sim.Structure{ID: sim.StructureID(id), DisplayName: a.Name}
 		}
 	}
@@ -81,7 +82,7 @@ func walkVillage(t *testing.T, seed uint64) {
 		dest := sim.NewObjectVisitDestination(id)
 		if _, ok := structures[sim.StructureID(id)]; ok {
 			dest = sim.NewStructureVisitDestination(sim.StructureID(id))
-		} else if len(o.Refreshes) == 0 {
+		} else if len(o.Refreshes) == 0 && o.LoiterOffsetX == nil {
 			continue
 		}
 		if _, err := w.Send(sim.MoveActor(walker, dest, false, now)); err != nil {

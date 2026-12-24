@@ -5,7 +5,8 @@
 //
 // The land and the water stay, mirrored on either axis by the seed. The roads
 // come up, the buildings are placed by what they are (place.go), and new roads
-// are laid to them (roads.go). Thick woods close the edge of the map (woods.go). Every layout is checked by the engine's own walk
+// are laid to them (roads.go). A place of many separate pieces, such as the burying
+// ground, moves whole (yards.go). Thick woods close the edge of the map (woods.go). Every layout is checked by the engine's own walk
 // grid (verify.go), and one that fails is drawn again.
 package villagegen
 
@@ -260,6 +261,11 @@ func sortTiles(ts []sim.TilePos) {
 type rect struct{ x0, y0, x1, y1 int }
 
 func (r rect) grow(n int) rect { return rect{r.x0 - n, r.y0 - n, r.x1 + n, r.y1 + n} }
+
+// around is the smallest block with both r and o in it.
+func (r rect) around(o rect) rect {
+	return rect{min(r.x0, o.x0), min(r.y0, o.y0), max(r.x1, o.x1), max(r.y1, o.y1)}
+}
 
 func (r rect) has(t sim.TilePos) bool {
 	return t.X >= r.x0 && t.X <= r.x1 && t.Y >= r.y0 && t.Y <= r.y1

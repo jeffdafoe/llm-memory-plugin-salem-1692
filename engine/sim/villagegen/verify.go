@@ -8,7 +8,7 @@ import (
 
 // verify walks the finished layout by the engine's own rules. Every building and
 // everything a villager eats, drinks or picks from must be reached on foot from
-// the square, and a road must run in from at least two edges of the map. It
+// the square, so must what people visit in a yard, and a road must run in from at least two edges of the map. It
 // returns the ground that can be walked to from the square.
 func (b *builder) verify(l *Layout) ([]bool, error) {
 	objects := make(map[sim.VillageObjectID]*sim.VillageObject, len(l.Objects))
@@ -48,7 +48,9 @@ func (b *builder) verify(l *Layout) ([]bool, error) {
 				return nil, fmt.Errorf("%w: no way to the door of %s (%s)", errLayout, a.Name, id)
 			}
 		}
-		if !building && len(o.Refreshes) == 0 {
+		y := b.plan.inYard[id]
+		inYard := y != nil && (id == y.gate || o.LoiterOffsetX != nil && o.LoiterOffsetY != nil)
+		if !building && !inYard && len(o.Refreshes) == 0 {
 			continue
 		}
 		// The engine sends a visitor to one of the eight tiles round the pin,
