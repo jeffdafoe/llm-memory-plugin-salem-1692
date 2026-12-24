@@ -23,6 +23,10 @@ engine/jwt/
 # Infrastructure secrets (prompted on first Ansible run)
 infrastructure/local-secrets.yml
 
+# The people of an installed village and the list of their accounts (LLM-1555)
+infrastructure/village-people.json
+infrastructure/village-agents/
+
 # Tilesets — commercial assets are NOT tracked in git
 # Deployed manually via scp to the VPS. Only free/ is tracked.
 client/assets/tilesets/*

@@ -19,6 +19,8 @@ on:
             - "migrations/starter.sql"
             - "migrations/starter-migrations.txt"
             - "engine/sim/cmd/village-layout/**"
+            - "engine/sim/cmd/village-people/**"
+            - "engine/sim/villagepeople/**"
             - "install.sh"
             - "deploy.sh"
             - "reinstall.sh"
@@ -85,7 +87,8 @@ jobs:
                   sudo openssl req -x509 -newkey rsa:2048 -nodes -days 2 \
                       -subj "/CN=$HOST" -keyout "$dir/privkey.pem" -out "$dir/fullchain.pem"
 
-            # It knows one admin, "keeper", and writes down the keys it gets.
+            # It knows one admin, "keeper", and writes down the keys and the accounts it
+            # gets.
             # create-agents.sh looks for the text "memory-api create-agents" in it,
             # and restarts nothing after "No changes.". The second part answers the
             # deploy, which asks whether the engine's key is known.
@@ -102,6 +105,7 @@ jobs:
                   fi
                   umask 077
                   echo "$MEMORY_API_SERVICE_KEY|$MEMORY_API_PROVIDER_KEY" >> /root/accounts
+                  python3 -c 'import json, sys; print(*sorted(a["name"] for a in json.load(open(sys.argv[1]))["agents"]), sep="\n")' "${!#}" > /root/agents
                   echo "No changes."
                   SH
                   sudo chmod 755 /usr/local/bin/memory-api
@@ -136,6 +140,8 @@ jobs:
                       exit 1
                   fi
                   grep -q "does not know the engine's key" "$RUNNER_TEMP/pending.log"
+                  # The people are drawn already. The next run must keep them.
+                  sudo cp "$REPO/infrastructure/village-people.json" "$RUNNER_TEMP/people.json"
 
             - name: Run install.sh again and give the right one
               run: |
@@ -165,6 +171,24 @@ jobs:
                       echo "a key is in a log"
                       exit 1
                   fi
+
+            # Who was drawn is who lives there, and the villagers' accounts are theirs.
+            - name: Check that the village has people of its own
+              run: &people |
+                  set -euo pipefail
+                  sudo cmp "$REPO/infrastructure/village-people.json" "$RUNNER_TEMP/people.json"
+                  sql() { sudo -u postgres psql -d salem -tAc "$1"; }
+                  drawn() { sudo python3 -c "import json; v = json.load(open('$RUNNER_TEMP/people.json')); print(*sorted($1), sep='\n')"; }
+                  drawn "p['actor'] + '|' + p['name'] for p in v['people']" > "$RUNNER_TEMP/drawn"
+                  test "$(wc -l < "$RUNNER_TEMP/drawn")" = 25
+                  sql "SELECT a.id || '|' || a.display_name FROM actor a JOIN npc_sprite s ON s.id = a.sprite_id WHERE s.rig IS NOT NULL AND a.login_username IS NULL" \
+                      | LC_ALL=C sort | diff "$RUNNER_TEMP/drawn" -
+                  test "$(sql "SELECT count(*) FROM actor WHERE display_name IN ('John Ellis', 'Hannah Boggs', 'Elizabeth Ellis')")" = 0
+                  test "$(sql "SELECT count(*) FROM structure WHERE display_name IN ('Ellis Farm', 'Thorne Residence')")" = 0
+                  sql "SELECT DISTINCT llm_memory_agent FROM actor WHERE llm_memory_agent LIKE 'zbbs-%'" | LC_ALL=C sort > "$RUNNER_TEMP/minds"
+                  test "$(wc -l < "$RUNNER_TEMP/minds")" = 7
+                  sudo grep '^zbbs-' /root/agents | LC_ALL=C sort | diff "$RUNNER_TEMP/minds" -
+                  sudo grep -q '^salem-vendor$' /root/agents
 
             - name: Check the installed server
               run: &check |
@@ -234,6 +258,9 @@ jobs:
                   SELECT id, x, y FROM village_object WHERE id::text IN (SELECT id FROM structure) ORDER BY id;
                   SQL
 
+            - name: Check that the same people live in it
+              run: *people
+
             # Nobody can log in here without llm-memory-api, so the player is put in
             # the database, while the engine is down: it saves only whom it knows. The
             # place is counted from world (0,0) (sim.VillageTile), and must be on the
@@ -286,6 +313,25 @@ jobs:
                   test "$(systemctl is-active salem-engine)" = inactive
                   test "$(layout)" = starter
 
+                  # The people had moved in, and are the same after the next run. Without the
+                  # file that has them, neither the village nor the accounts are made.
+                  people="$REPO/infrastructure/village-people.json"
+                  sudo mv "$people" "$people.away"
+                  if sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/lost.log"; then
+                      echo "the install went on without its people"
+                      exit 1
+                  fi
+                  grep -q 'village-people.json is missing' "$RUNNER_TEMP/lost.log"
+                  test "$(layout)" = starter
+                  sudo rm /root/agents
+                  if (cd "$REPO/infrastructure" && sudo ANSIBLE_CONFIG="$PWD/ansible.cfg" ansible-playbook -i inventory/production.yml playbooks/setup.yml) > "$RUNNER_TEMP/lost2.log"; then
+                      echo "the accounts were made without its people"
+                      exit 1
+                  fi
+                  grep -q 'village-people.json is missing' "$RUNNER_TEMP/lost2.log"
+                  sudo test ! -e /root/agents
+                  sudo mv "$people.away" "$people"
+
                   sql "INSERT INTO village_terrain SELECT * FROM ci_land"
                   sql "DROP TABLE ci_land"
                   sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/layout.log"
@@ -324,6 +370,21 @@ jobs:
                   test "$(systemctl show salem-engine -p MainPID --value)" = "$before"
                   test "$(sudo sha256sum /etc/salem-1692/env)" = "$env"
                   sudo mv "$settings.bak" "$settings"
+
+            # A server from before LLM-1555 has the accounts of our villagers, and neither
+            # village-people.json nor the line about it. setup.yml must not draw people
+            # for it.
+            - name: Check that an older install keeps its people
+              run: |
+                  set -euo pipefail
+                  cd "$REPO/infrastructure"
+                  sudo rm -r village-people.json village-agents
+                  sudo sed -i.bak '/^village_people:/d' local-secrets.yml
+                  sudo ANSIBLE_CONFIG="$PWD/ansible.cfg" ansible-playbook -i inventory/production.yml playbooks/setup.yml > "$RUNNER_TEMP/older.log"
+                  test ! -e village-people.json
+                  test ! -e village-agents
+                  sudo grep -q '^zbbs-john-ellis$' /root/agents
+                  if sudo grep '^village_people:' local-secrets.yml; then exit 1; fi
 
             - name: Show the engine's log
               if: always()

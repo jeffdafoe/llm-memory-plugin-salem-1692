@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"os"
 	"slices"
 	"strings"
 
@@ -57,6 +58,59 @@ type Mind struct {
 type Building struct {
 	Structure sim.StructureID `json:"structure"`
 	Name      string          `json:"name"`
+}
+
+// Read reads a village's people from the file that they were written to.
+func Read(file string) (*Village, error) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	var v Village
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	if err := v.check(); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	return &v, nil
+}
+
+// check refuses a village with a person or a building too few, or with an account that
+// is not its person's. The file lies on a server for years.
+func (v *Village) check() error {
+	if len(v.People) != len(places) || len(v.Buildings) != len(buildings) {
+		return fmt.Errorf("%d people and %d buildings, want %d and %d", len(v.People), len(v.Buildings), len(places), len(buildings))
+	}
+	names, accounts := map[string]bool{}, map[string]bool{}
+	for i, p := range v.People {
+		pl := places[i]
+		name, titled := strings.CutPrefix(p.Name, pl.title())
+		switch {
+		case p.Actor != pl.Actor || p.Trade != pl.Trade:
+			return fmt.Errorf("person %d is not the one of place %s", i+1, pl.Actor)
+		case !titled || name == "" || names[name]:
+			return fmt.Errorf("%q is not a name for place %s, or two people have it", p.Name, pl.Actor)
+		case len(p.Layers) == 0:
+			return fmt.Errorf("%s has no look", p.Name)
+		case (p.Mind != nil) != (pl.OurAgent != ""):
+			return fmt.Errorf("%s has an account and needs none, or needs one", p.Name)
+		case p.Mind != nil && (p.Mind.Agent != agentPrefix+sim.Slugify(name) || p.Mind.Instructions == ""):
+			return fmt.Errorf("the account %q is not that of %s", p.Mind.Agent, p.Name)
+		case p.Mind != nil && accounts[p.Mind.Agent]:
+			return fmt.Errorf("two people have the account %q", p.Mind.Agent)
+		}
+		names[name] = true
+		if p.Mind != nil {
+			accounts[p.Mind.Agent] = true
+		}
+	}
+	for i, b := range v.Buildings {
+		if b.Structure != buildings[i].ID || b.Name == "" {
+			return fmt.Errorf("building %d is not %s", i+1, buildings[i].ID)
+		}
+	}
+	return nil
 }
 
 // Draw draws the people of a village.
