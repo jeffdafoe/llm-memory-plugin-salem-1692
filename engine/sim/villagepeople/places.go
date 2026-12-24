@@ -45,19 +45,22 @@ type place struct {
 	Kin string
 	// Woman is for a person without a written character. A character brings its own.
 	Woman bool
+	// OurAgent is the llm-memory-api account of our own villager in this place, "" for one
+	// without an account of his own. The new person's account gets its settings.
+	OurAgent string
 	// OurHead is the hair or coif of our own villager in this place. The new person
 	// with a written character does not wear it, so that he does not look like ours.
 	OurHead string
 }
 
 var places = []place{
-	{Actor: "019da6b2-7074-7b19-ab19-89b6fc3a29a1", Trade: Tavern, Kin: "tavern", OurHead: "hair"},
-	{Actor: "70419d0c-3668-428c-8bd8-633993c3aa60", Trade: Inn, Kin: "inn", OurHead: "coif"},
-	{Actor: "019dcac2-e78a-715e-91b7-101f339b0891", Trade: Store, Kin: "store", OurHead: "hair_balding"},
-	{Actor: "019da6f9-1b4c-7dda-bb6b-3248cdafb2c4", Trade: Smith, Kin: "smith", OurHead: "hair_cropped"},
-	{Actor: "5d6d1163-ffc7-46e2-9e1d-4a65ff0c432f", Trade: Iron, Kin: "iron", OurHead: "hair_balding"},
-	{Actor: "019dbcec-1149-7149-8a49-2cdb54680b86", Trade: Herbs, Kin: "herbs", OurHead: "hair_bound"},
-	{Actor: "4561da54-eb08-46c8-8f05-ddc0aadaebff", Trade: Constable, Kin: "constable", OurHead: "hair"},
+	{Actor: "019da6b2-7074-7b19-ab19-89b6fc3a29a1", Trade: Tavern, Kin: "tavern", OurAgent: "zbbs-john-ellis", OurHead: "hair"},
+	{Actor: "70419d0c-3668-428c-8bd8-633993c3aa60", Trade: Inn, Kin: "inn", OurAgent: "zbbs-hannah-boggs", OurHead: "coif"},
+	{Actor: "019dcac2-e78a-715e-91b7-101f339b0891", Trade: Store, Kin: "store", OurAgent: "zbbs-josiah-thorne", OurHead: "hair_balding"},
+	{Actor: "019da6f9-1b4c-7dda-bb6b-3248cdafb2c4", Trade: Smith, Kin: "smith", OurAgent: "zbbs-ezekiel-crane", OurHead: "hair_cropped"},
+	{Actor: "5d6d1163-ffc7-46e2-9e1d-4a65ff0c432f", Trade: Iron, Kin: "iron", OurAgent: "zbbs-malcolm-reid", OurHead: "hair_balding"},
+	{Actor: "019dbcec-1149-7149-8a49-2cdb54680b86", Trade: Herbs, Kin: "herbs", OurAgent: "zbbs-prudence-ward", OurHead: "hair_bound"},
+	{Actor: "4561da54-eb08-46c8-8f05-ddc0aadaebff", Trade: Constable, Kin: "constable", OurAgent: "zbbs-gideon-marsh", OurHead: "hair"},
 
 	{Actor: "019da6af-c8c9-7eb8-aead-759142785789", Trade: Dairy, Kin: "dairy", Woman: true},
 	{Actor: "019da6ae-3376-73fc-8872-1cbb3ada1c78", Trade: Farmer, Kin: "farm"},

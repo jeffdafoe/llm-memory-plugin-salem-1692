@@ -109,8 +109,9 @@ func TestPlacesAreTheStarterVillage(t *testing.T) {
 		seen[p.Actor] = true
 
 		// An account of his own needs a written character, and the other way round.
-		if own := strings.HasPrefix(our.Agent, agentPrefix); own != slices.Contains(writtenTrades, p.Trade) {
-			t.Errorf("%s: account %q, trade %q", our.Name, our.Agent, p.Trade)
+		own := strings.HasPrefix(our.Agent, agentPrefix)
+		if own != slices.Contains(writtenTrades, p.Trade) || own && p.OurAgent != our.Agent || !own && p.OurAgent != "" {
+			t.Errorf("%s: account %q, trade %q, OurAgent %q", our.Name, our.Agent, p.Trade, p.OurAgent)
 		}
 		if woman := strings.HasSuffix(our.Layers[0].Sheet, "_curved.png"); woman != p.Woman && !slices.Contains(writtenTrades, p.Trade) {
 			t.Errorf("%s: Woman is %v", our.Name, p.Woman)
@@ -307,7 +308,10 @@ func checkNotes(t *testing.T, seed uint64, p Person, c character, o outfit) {
 		ok := true
 		if ramps, isHair := hairWords[note]; isHair {
 			for layer, colours := range o { // hair and beard. Under a coif there is neither
-				if hair, has := colours["hair"]; has && !slices.Contains(ramps, hair) {
+				if !strings.HasPrefix(layer, "hair") && !strings.HasPrefix(layer, "beard") {
+					continue
+				}
+				if hair, has := colours["hair"]; !has || !slices.Contains(ramps, hair) {
 					t.Errorf("seed %d: %s: %s in colour %d", seed, p.Name, layer, hair)
 				}
 			}

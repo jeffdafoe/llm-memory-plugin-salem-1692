@@ -3,7 +3,9 @@ set -euo pipefail
 
 # Creates the accounts of the village on the llm-memory-api of this server: the
 # engine's own account, the agents that the villagers think with, and the agents
-# that write the villagers' memories at night. agents/agents.json lists them.
+# that write the villagers' memories at night. agents/agents.json lists them. A village
+# with people of its own (LLM-1555) has its own list, village-agents/agents.json, which
+# the installer makes (tasks/villager-accounts.yml).
 #
 # Run it as root, on the server that runs llm-memory-api, before the first start
 # of the engine:
@@ -23,7 +25,11 @@ set -euo pipefail
 # agents, add --replace-provider-key.
 
 BINARY=/usr/local/bin/memory-api
-SET="$(cd "$(dirname "$0")" && pwd)/agents/agents.json"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SET="$HERE/agents/agents.json"
+if [ -e "$HERE/village-people.json" ]; then
+    SET="$HERE/village-agents/agents.json"
+fi
 
 if [ "$EUID" -ne 0 ]; then
     echo "Please run as root (sudo)" >&2
@@ -39,6 +45,10 @@ case "${1:-}" in
     --replace-provider-key) OPTIONS+=("$1") ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
 esac
+if [ ! -e "$SET" ]; then
+    echo "$SET is missing. Run install.sh, which makes it." >&2
+    exit 1
+fi
 if [ ! -x "$BINARY" ]; then
     echo "llm-memory-api is not installed on this server ($BINARY is missing). Install it first." >&2
     exit 1

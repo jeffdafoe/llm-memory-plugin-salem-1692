@@ -1,6 +1,6 @@
 # Install your own village
 
-This page tells you how to run Salem on your own server. You get a village of your own: the same houses and people as ours, in other places, and nobody remembers anything yet.
+This page tells you how to run Salem on your own server. You get a village of your own: the same houses and trades as ours, in other places, with people of its own. The installer draws their names, looks and characters at random, and nobody remembers anything yet.
 
 You run two installers: first the one of [llm-memory-api](https://github.com/jeffdafoe/llm-memory-api), which gives the villagers their memory and calls the AI models for them, and then the one of the village.
 
@@ -86,7 +86,7 @@ The village has no sign-up page. In the llm-memory-api dashboard, open Configura
 | Change a villager's model or cost limits | Open the villager under Agents in the llm-memory-api dashboard. An update keeps your changes. |
 | See what the village does | `journalctl -u salem-engine -e` |
 
-Your answers, without the OpenRouter key, are in `/opt/llm-memory-salem-1692/infrastructure/local-secrets.yml`. Keep that file, and keep it secret: it holds a password and a key. Do not change other files under `/opt/llm-memory-salem-1692`: each update overwrites them.
+Your answers, without the OpenRouter key, are in `/opt/llm-memory-salem-1692/infrastructure/local-secrets.yml`. Keep that file, and keep it secret: it holds a password and a key. Keep `village-people.json` beside it too: it says who the people of your village are, and `reinstall.sh` needs it. Do not change other files under `/opt/llm-memory-salem-1692`: each update overwrites them.
 
 A nightly job of llm-memory-api saves both databases in `/var/backups/postgresql`. The copies are on the same disk, so copy them to another machine too, and keep them as secret as the server. Its [install page](https://github.com/jeffdafoe/llm-memory-api/blob/main/docs/install.md#backups) says when the job runs, how long the copies stay and how to restore one.
 

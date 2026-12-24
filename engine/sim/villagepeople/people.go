@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"os"
 	"slices"
 	"strings"
 
@@ -57,6 +58,22 @@ type Mind struct {
 type Building struct {
 	Structure sim.StructureID `json:"structure"`
 	Name      string          `json:"name"`
+}
+
+// Read reads a village's people from the file that they were written to.
+func Read(file string) (*Village, error) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	var v Village
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	if len(v.People) == 0 {
+		return nil, fmt.Errorf("%s has no people in it", file)
+	}
+	return &v, nil
 }
 
 // Draw draws the people of a village.

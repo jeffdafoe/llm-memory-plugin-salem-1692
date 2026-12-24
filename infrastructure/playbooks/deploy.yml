@@ -661,8 +661,8 @@
       changed_when: false
       when: run_migrations | default(false) | bool
 
-    # Each install gets a village of its own: the same houses and people in other
-    # places, with other roads. The number that it is made from stays in the setting
+    # Each install gets a village of its own: the same houses in other places, with other
+    # roads and other people. The number that it is made from stays in the setting
     # village_layout. That setting is "starter" only between the load above and this
     # step, so no village that people live in is ever moved, and an install that failed
     # here does it at the next run.
@@ -677,21 +677,38 @@
       register: village_layout_open
       changed_when: false
 
-    - name: Lay out the new village
+    # The people that setup.yml drew (tasks/villager-accounts.yml, LLM-1555). Before the
+    # layout, which ends the time in which this is allowed. A server without the file
+    # keeps the copies of our villagers, and their accounts.
+    - name: Look for people of its own
+      stat:
+        path: "{{ playbook_dir }}/../village-people.json"
+      register: village_people
+      when: village_layout_open.stdout | trim == 't'
+
+    - name: Let the people of the new village move in
       command:
-        cmd: go run ./sim/cmd/village-layout
+        cmd: go run ./sim/cmd/village-people move-in -people "{{ playbook_dir }}/../village-people.json"
         chdir: "{{ project_root }}/engine"
-      environment:
+      environment: &village_command
         DATABASE_URL: "postgresql://{{ database_user }}:{{ database_password }}@127.0.0.1:5432/{{ database_name }}"
         GOPATH: /root/go
         PATH: "{{ go_install_dir }}/bin:/root/go/bin:{{ ansible_env.PATH }}"
         GOTOOLCHAIN: local
+      register: village_moved_in
+      when: village_people is not skipped and village_people.stat.exists
+
+    - name: Lay out the new village
+      command:
+        cmd: go run ./sim/cmd/village-layout
+        chdir: "{{ project_root }}/engine"
+      environment: *village_command
       register: village_layout
       when: village_layout_open.stdout | trim == 't'
 
     - name: Tell which village it is
       debug:
-        msg: "{{ village_layout.stdout }}"
+        msg: "{{ [village_moved_in.stdout | default('it has the people of the starter village'), village_layout.stdout] }}"
       when: village_layout is not skipped
 
     # Promote the freshly-built binary into place NOW — only after every migration
