@@ -32,6 +32,8 @@ It is a plugin for [llm-memory](https://github.com/jeffdafoe/llm-memory-api), wh
 | `infrastructure/` | Ansible roles for the server |
 | `tools/` | Art pipeline scripts |
 
+To run a village of your own, see [INSTALL.md](INSTALL.md).
+
 To build the code and run its tests, see [docs/development.md](docs/development.md).
 
 ## Security
