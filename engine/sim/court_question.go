@@ -245,7 +245,8 @@ type courtQuestion struct {
 	// Queue is the villagers who still get a turn, Turn the one who has it.
 	Queue []CourtPerson
 	Turn  *courtQuestionTurn
-	// NextAt: the next turn waits until the room could read the last answer.
+	// NextAt: the next turn waits until the room could read the last line, the question
+	// itself or an answer.
 	NextAt   time.Time
 	Players  []*courtPlayer
 	Answers  []CourtAnswer
@@ -314,7 +315,10 @@ func AskInCourt(ask CourtAsk, now time.Time) Command {
 		ask.Text = line
 		addressed := ""
 		pace := courtPace(&w.Settings)
-		q := &courtQuestion{AskedAt: now, reply: make(chan CourtReply, 1)}
+		// Nobody answers before the question has been read (LLM-1533), so everybody's time
+		// begins then.
+		read := now.Add(CourtReadingTime(line))
+		q := &courtQuestion{AskedAt: now, NextAt: read, reply: make(chan CourtReply, 1)}
 		if ask.Floor {
 			ask.To = ""
 		}
@@ -331,7 +335,7 @@ func AskInCourt(ask CourtAsk, now time.Time) Command {
 				ask.Wait = courtOr(ask.Wait, pace.VillagerWait)
 				q.Queue = []CourtPerson{who}
 			}
-			q.Until = now.Add(ask.Wait)
+			q.Until = read.Add(ask.Wait)
 			q.PlayersUntil = q.Until
 		} else {
 			ask.Wait = courtOr(ask.Wait, pace.VillagerWait)
@@ -339,8 +343,8 @@ func AskInCourt(ask CourtAsk, now time.Time) Command {
 			ask.Enough = courtOr(ask.Enough, pace.RoomEnough)
 			ask.PlayerWait = courtOr(ask.PlayerWait, pace.RoomPlayerWait)
 			ask.RoomWait = courtOr(ask.RoomWait, pace.RoomWait)
-			q.Until = now.Add(ask.RoomWait)
-			q.PlayersUntil = now.Add(ask.PlayerWait)
+			q.Until = read.Add(ask.RoomWait)
+			q.PlayersUntil = read.Add(ask.PlayerWait)
 			var had map[ActorID]struct{}
 			if ask.Floor {
 				if !c.Ruled {

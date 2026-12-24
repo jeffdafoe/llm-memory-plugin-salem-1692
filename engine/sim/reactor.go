@@ -198,10 +198,14 @@ func (r PCSpeechWarrantReason) DedupDiscriminator() uint64 { return uint64(r.Spe
 // NPCSpeechWarrantReason captures speech by an NPC that warranted the
 // listening peer NPC's tick. Parallel to PCSpeechWarrantReason; see that
 // type's doc for the SpeechID / Excerpt invariants.
+//
+// Addressed: the line was said to this listener, and not to somebody else or to
+// everybody (Spoke.AddressedID). It decides which line they wait for (speech_pace.go).
 type NPCSpeechWarrantReason struct {
-	SpeechID SpeechID
-	Speaker  ActorID
-	Excerpt  string
+	SpeechID  SpeechID
+	Speaker   ActorID
+	Excerpt   string
+	Addressed bool
 }
 
 func (NPCSpeechWarrantReason) isWarrantReason()             {}

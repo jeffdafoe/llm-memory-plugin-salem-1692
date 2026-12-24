@@ -730,6 +730,9 @@ func EvaluateReactors(now time.Time) Command {
 			// switch on AND no fresh player presence"; the per-cycle gap below
 			// decides whether a given actor is actually paced.
 			ecoEngaged := ecoModeEngaged(w, now)
+			// Somebody reads the speech bubbles (LLM-1533). Not the same as !ecoEngaged:
+			// that is also true with the eco switch off and nobody there.
+			watched := AudienceActive(w, now)
 
 			for _, id := range reactorScanOrder(w, now) {
 				// Checked again: a tick emitted earlier in this scan runs its
@@ -857,6 +860,18 @@ func EvaluateReactors(now time.Time) Command {
 							actor.WarrantDueAt = &next
 							continue
 						}
+					}
+				}
+
+				// A line that is still being said (LLM-1533): the answer waits until
+				// its last bubble is up. The jitter spreads out several who waited for
+				// the same line. More from the same speaker, or a line said to them,
+				// moves the moment on, and a reason that cannot wait ends the wait.
+				if watched {
+					if until, wait := speechWaitUntil(actor, now, w.Settings); wait {
+						next := until.Add(pickWarrantJitter(w.Settings, now))
+						actor.WarrantDueAt = &next
+						continue
 					}
 				}
 

@@ -119,9 +119,10 @@ func handleSpokeWarrants(w *sim.World, evt sim.Event) {
 			}
 		} else {
 			reason = sim.NPCSpeechWarrantReason{
-				SpeechID: sim.SpeechID(spoke.EventID()),
-				Speaker:  spoke.SpeakerID,
-				Excerpt:  excerpt,
+				SpeechID:  sim.SpeechID(spoke.EventID()),
+				Speaker:   spoke.SpeakerID,
+				Excerpt:   excerpt,
+				Addressed: spoke.AddressedID == peerID,
 			}
 		}
 		meta := sim.WarrantMeta{

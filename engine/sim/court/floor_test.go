@@ -594,12 +594,13 @@ func TestFloorPlayerTalksOn(t *testing.T) {
 		}
 	}
 	d := newCourtDayWith(t, &sim.Actor{ID: "wendy", DisplayName: "Wendy", Kind: sim.KindPC, State: sim.StateIdle, LastPCSeenAt: &seen},
-		summon(), onlyRules(), hearsFloor(opensWords), talks("And another thing!", hearsFloor(nextWords)), talks("And one more!", closes(lastWords)))
+		summon(), onlyRules(), hearsFloor(opensWords), talks("And another thing!", hearsFloor(nextWords)), talks("And one more!", hearsFloor(nextWords)), closes(lastWords))
 	d.change(func(w *sim.World) { w.Settings.CourtFloor = true })
 	d.answers["Constable Gideon Marsh"] = []string{"The pump is broken, sir."}
 	d.answers["Wendy"] = []string{"He sold me a bad shovel.", "Hear me!"}
 	d.file(clock(9, 0), "The ledger was stolen.", "Josiah Thorne")
 	d.tick()
-	d.wantTold(`Constable Gideon Marsh: "The pump is broken, sir."`+"\nStill to have the floor: Josiah Thorne, Wendy (a newcomer).",
-		"Had the word and kept silent: Josiah Thorne.", `Wendy (a newcomer): "He sold me a bad shovel.`)
+	// She speaks while his words are still being read, so she is the first.
+	d.wantTold(`Wendy (a newcomer): "He sold me a bad shovel. Hear me!"`+"\nStill to have the floor: Constable Gideon Marsh, Josiah Thorne.",
+		`Constable Gideon Marsh: "The pump is broken, sir."`+"\nStill to have the floor: Josiah Thorne.", "Had the word and kept silent: Josiah Thorne.")
 }

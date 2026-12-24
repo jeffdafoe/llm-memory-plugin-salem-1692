@@ -112,6 +112,13 @@ func courtTestimonyByHand(t *testing.T, srv *Server, h http.Handler, room string
 	if rec := postReq(t, h, room+"/ask", "tok", `{"text":"And then?","to":"john"}`); rec.Code != http.StatusConflict {
 		t.Errorf("a second question = %d, want 409", rec.Code)
 	}
+	// He has the turn only when the question has been read (LLM-1533).
+	if got := read("?since=2"); got.Standing == nil || got.Standing.Turn != nil || len(got.Standing.Waiting) != 1 {
+		t.Errorf("while the question is read: %+v", got.Standing)
+	}
+	if _, err := srv.world.Send(sim.EvaluateFamiliarTick(time.Now().Add(sim.CourtReadingTime("What did you see?")))); err != nil {
+		t.Fatal(err)
+	}
 	got := read("?since=2")
 	if got.Standing == nil || got.Reply == nil || got.Standing.ID != 2 || got.Reply.ID != 1 || got.Standing.Turn == nil || got.Standing.Turn.Name != "John Ellis" || got.Standing.Waiting == nil || got.Standing.Answers == nil || len(got.Lines) != 1 || got.Last != 3 {
 		t.Errorf("while he thinks: %+v", got)
