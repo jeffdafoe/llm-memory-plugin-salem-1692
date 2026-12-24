@@ -1,0 +1,10 @@
+{
+  "model": "google/gemini-nano-banana-3",
+  "note": "The prompt of the pointer's arrow (LLM-1558). Sent with no example picture, resolution 1K, transparent background. pointer.webp is the picture cut to the arrow.",
+  "paintings": {
+    "pointer": {
+      "aspect_ratio": "1:1",
+      "prompt": "A classic pointer arrow like a mouse cursor, a wide arrowhead with a short thick straight tail, in warm candle-light gold: pale yellow on the lit side, amber on the shaded side. One single object, centred, with a small margin, on a transparent background. It points diagonally to the UPPER LEFT corner of the picture: the sharp tip is the point nearest that corner, the rest trails to the lower right. Simple stylised game art with smooth clean edges, only three or four broad flat tones of paint, an even dark brown outline, no fine texture, no realism, no gloss. Soft light from the upper left. A bold, compact, chunky silhouette, about as wide as it is long, that reads at once when the picture is shrunk to 50 pixels. Not pixel art, no blocky pixels, not a photograph. No hand, no handle, no feather, no cast shadow, no text, no border, no other objects."
+    }
+  }
+}

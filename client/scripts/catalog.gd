@@ -160,7 +160,7 @@ func _download_sheet(sheet_path: String) -> void:
     http.accept_gzip = false
     add_child(http)
 
-    # Sheet paths are like "/tilesets/tiny-swords/..." — served by nginx
+    # Sheet paths are like "/tilesets/..." — served by nginx
     var url: String = api_base + sheet_path
 
     http.request_completed.connect(_on_sheet_downloaded.bind(http, sheet_path))
