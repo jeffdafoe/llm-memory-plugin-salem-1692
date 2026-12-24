@@ -2,8 +2,9 @@ extends SceneTree
 
 ## The web app manifest that makes the game installable on a home screen
 ## (LLM-1532): client/web/manifest.json, the link to it in the exported page, and
-## the icon. A mistake here shows no error in play: the browser only stops
-## offering the install, or Chrome's full-screen notice comes back.
+## the icon and the loading screen. A mistake here shows no error in play: the
+## browser only stops offering the install, or Chrome's full-screen notice comes
+## back.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/app_manifest_test.gd
@@ -20,10 +21,11 @@ func _initialize() -> void:
     _test_manifest()
     _test_page_links_it()
     _test_icon()
+    _test_loading_screen()
     # An abort in a test skips its last checks, so the count is part of the test.
-    if _checks != 13:
+    if _checks != 15:
         _failures += 1
-        printerr("[FAIL] %d checks ran, want 13" % _checks)
+        printerr("[FAIL] %d checks ran, want 15" % _checks)
     print("\n[app_manifest_test] %d checks, %d failure(s)" % [_checks, _failures])
     if _failures == 0:
         print("[app_manifest_test] ALL PASS")
@@ -77,3 +79,14 @@ func _test_icon() -> void:
     var path: String = ProjectSettings.get_setting("application/config/icon", "")
     var icon := load(path) as Texture2D if path != "" else null
     _check("the icon is 512 x 512", icon.get_size() if icon != null else Vector2.ZERO, Vector2(512, 512))
+
+
+## The picture fades out to its corner colour, so the page behind it must have the
+## same one, or its square edge shows (tools/app-icon/build.py).
+func _test_loading_screen() -> void:
+    var path: String = ProjectSettings.get_setting("application/boot_splash/image", "")
+    var picture := load(path) as Texture2D if path != "" else null
+    _check("the loading screen has a picture", picture != null, true)
+    var corner := picture.get_image().get_pixel(0, 0) if picture != null else Color.WHITE
+    var page: Color = ProjectSettings.get_setting("application/boot_splash/bg_color", Color.BLACK)
+    _check("the page has the picture's edge colour", page.to_html(false), corner.to_html(false))
