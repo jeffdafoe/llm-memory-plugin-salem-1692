@@ -201,7 +201,8 @@ BEGIN
         RAISE EXCEPTION 'LLM-1527: planted % trees, want 31', bad;
     END IF;
 
-    -- Nobody is left standing in a trunk.
+    -- Nobody is left standing in a trunk. The tile south of every tree is open grass.
+    -- The down leaves him there: he only took a step.
     UPDATE actor a SET current_y = floor(a.current_y) + 1 FROM llm1527_tree t
      WHERE floor(a.current_x) = floor(t.x / 32) AND floor(a.current_y) = floor(t.y / 32) AND a.inside_structure_id IS NULL;
 END $$;

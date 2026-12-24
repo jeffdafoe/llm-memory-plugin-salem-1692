@@ -165,8 +165,8 @@ func applyGatherMint(w *World, actor *Actor, objID VillageObjectID, obj *Village
 		if avail <= 0 {
 			return GatherResult{}, fmt.Errorf("Gather: %w", ErrGatherableDepleted)
 		}
-		if actual > avail {
-			actual = avail
+		if actual > avail || kind == LogItemKind {
+			actual = avail // a tree is felled whole (LLM-1527)
 		}
 	}
 	cur := actor.Inventory[kind]

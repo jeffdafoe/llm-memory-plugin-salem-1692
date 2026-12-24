@@ -96,6 +96,41 @@ func TestFelling_OnlyWithALineForLogs(t *testing.T) {
 	}
 }
 
+// TestFelling_WholeTreeAndOneManOnly: asking for one log fells the whole tree, by
+// the timed harvest and by the instant gather that a player's click uses. Of two men
+// at one tree the first gets all of it and the second nothing.
+func TestFelling_WholeTreeAndOneManOnly(t *testing.T) {
+	w := buildForestWorld(t)
+	placeAtObjectPin(t, w, "woodsman", "pine")
+	if _, err := w.Send(sim.Gather("woodsman", 1, time.Now().UTC())); err != nil {
+		t.Fatalf("Gather: %v", err)
+	}
+	mustSend(t, w, func(world *sim.World) {
+		if n := world.Actors["woodsman"].Inventory["log"]; n != 6 {
+			t.Errorf("one log asked for, %d taken; want the whole tree, 6", n)
+		}
+		world.Actors["woodsman"].Inventory["log"] = 0
+		world.Actors["smith"].RestockPolicy = world.Actors["woodsman"].RestockPolicy
+	})
+	placeAtObjectPin(t, w, "woodsman", "oak")
+	placeAtObjectPin(t, w, "smith", "oak")
+	for _, id := range []sim.ActorID{"woodsman", "smith"} {
+		if _, err := w.Send(sim.StartHarvest(id, 1)); err != nil {
+			t.Fatalf("StartHarvest %s: %v", id, err)
+		}
+	}
+	mustSend(t, w, func(world *sim.World) {
+		sim.CompleteDueSourceActivities(world, time.Now().UTC().Add(2*sim.FellingDuration))
+		a, b := world.Actors["woodsman"].Inventory["log"], world.Actors["smith"].Inventory["log"]
+		if a+b != 6 || a*b != 0 {
+			t.Errorf("two men at one tree got %d and %d logs, want 6 for one of them", a, b)
+		}
+		if left := *world.VillageObjects["oak"].Refreshes[0].AvailableQuantity; left != 0 {
+			t.Errorf("%d logs are left in a felled tree", left)
+		}
+	})
+}
+
 // TestFelling_TreeFallsAndGrowsBack drives the real path: a minute of felling,
 // six logs, a stump, then a sapling and a half-grown tree that cannot be felled,
 // and a full tree after 28 days.
