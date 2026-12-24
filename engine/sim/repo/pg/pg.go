@@ -58,6 +58,7 @@ func NewRepository(pool Pool) sim.Repository {
 		Sightings:            &SightingsRepo{pool: pool},
 		CoinRecords:          &CoinRecordsRepo{pool: pool},
 		UndoneActions:        &UndoneActionsRepo{pool: pool},
+		Looks:                &LooksRepo{pool: pool},
 		ActionLog:            notImplActionLog{},
 		TickTelemetry:        notImplTickTelemetry{},
 		Begin: func(ctx context.Context) (sim.Tx, error) {

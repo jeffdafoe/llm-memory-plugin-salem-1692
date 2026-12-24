@@ -400,6 +400,11 @@ type ObjectDTO struct {
 	// changes ride door_note_changed.
 	HasNote bool `json:"has_note,omitempty"`
 
+	// Look (LLM-1563): a player can look at this closely. No text and no picture:
+	// those come from GET /pc/look, for a player who stands beside it. A change is
+	// not pushed; a client has it from its next load of the objects.
+	Look bool `json:"look,omitempty"`
+
 	// Refreshes — the object's per-attribute need-decrement-on-arrival policies,
 	// surfaced for the editor's refresh panel (it has no standalone GET; the v2
 	// read path is here). Same wire shape the admin/object/set-refresh route

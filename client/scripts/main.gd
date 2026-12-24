@@ -20,6 +20,7 @@ const DoorPanelScript = preload("res://scripts/door_panel.gd")
 const FirePanelScript = preload("res://scripts/fire_panel.gd")
 const NotePanelScript = preload("res://scripts/note_panel.gd")
 const StoryPanelScript = preload("res://scripts/story_panel.gd")
+const LookPanelScript = preload("res://scripts/look_panel.gd")
 ## No tile to walk to (_walk_out_tile).
 const NO_TILE := Vector2i(-1000000, -1000000)
 const InteriorPanelScript = preload("res://scripts/interior_panel.gd")
@@ -274,6 +275,10 @@ var _pending_feed_animal_id := ""
 ## The outhouse to go into once the walk to it ends (LLM-806).
 var _pending_outhouse_id := ""
 var _pc_http_outhouse: HTTPRequest = null
+## The thing to look at closely once the walk to it ends (LLM-1563).
+var _pending_look_id := ""
+var _pc_http_look: HTTPRequest = null
+var look_panel_layer: CanvasLayer = null
 ## The player's pack as the talk panel last reported it (LLM-797).
 var _pc_items: Array = []
 var _pc_http_feed: HTTPRequest = null
@@ -792,6 +797,14 @@ func _build_ui() -> void:
     story_panel_layer.seen.connect(_on_story_seen)
     top_bar.menu.story_pressed.connect(story_panel_layer.open_mission)
 
+    # A thing looked at closely (LLM-1563): a gravestone, large, with its words.
+    look_panel_layer = CanvasLayer.new()
+    look_panel_layer.name = "LookPanelLayer"
+    look_panel_layer.set_script(LookPanelScript)
+    add_child(look_panel_layer)
+    look_panel_layer.opened.connect(func(): _set_modal_blocker("look", true))
+    look_panel_layer.closed.connect(func(): _set_modal_blocker("look", false))
+
     # Interior window (LLM-750): opens when the player's character goes into
     # a building that has a room; modal like the repair panel.
     interior_panel_layer = CanvasLayer.new()
@@ -1127,6 +1140,8 @@ func _show_login_screen(message: String) -> void:
         credits_scroll_layer.close()
     if story_panel_layer != null:
         story_panel_layer.reset()
+    if look_panel_layer != null:
+        look_panel_layer.close()
     if top_bar != null:
         top_bar.menu.set_admin(false)
         top_bar.visible = false
@@ -1435,6 +1450,8 @@ func _bootstrap_pc_refetch() -> void:
 ## machine handles the camera-pan vs walk-click ambiguity; see the
 ## _PC_CLICK_DRAG_THRESHOLD comment block above.
 func _input(event: InputEvent) -> void:
+    if event is InputEventMouseMotion:
+        _point_at_look(event.position)
     if not _pc_exists:
         return
     if editor != null and editor.active:
@@ -1479,6 +1496,17 @@ func _input(event: InputEvent) -> void:
             if event.position.distance_to(_pc_walk_press_screen) > _PC_CLICK_DRAG_THRESHOLD:
                 _pc_walk_pending = false
                 _pc_actor_press = null
+
+## On a desktop the pointer is a hand over a thing to look at closely (LLM-1563).
+## Nothing on the map marks one.
+func _point_at_look(screen_pos: Vector2) -> void:
+    if OrientationGuard.is_touch() or world == null or camera == null:
+        return
+    var over: bool = _pc_exists and not camera.modal_open and not (editor != null and editor.active) \
+        and not camera._is_over_ui(screen_pos) and world.look_object_at(screen_pos) != ""
+    var shape := Input.CURSOR_POINTING_HAND if over else Input.CURSOR_ARROW
+    if Input.get_current_cursor_shape() != shape:
+        Input.set_default_cursor_shape(shape)
 
 ## On a touch device, a tap on the village while a text field has focus only
 ## takes the focus away, which puts the on-screen keyboard down; it does not
@@ -1647,6 +1675,7 @@ func _post_pc_move_to_screen(screen_pos: Vector2, repair_probed: bool = false) -
     # and no outhouse (LLM-806).
     _pending_feed_animal_id = ""
     _pending_outhouse_id = ""
+    _pending_look_id = ""
     # A click on the building the character is already in reopens its room
     # (LLM-750), and on the stall they stand at its counter (LLM-753) — the ✕
     # only hid it.
@@ -1663,12 +1692,16 @@ func _post_pc_move_to_screen(screen_pos: Vector2, repair_probed: bool = false) -
         fire_panel_layer.open(_pending_fire_id)
         _pending_fire_id = ""
         return
+    # A thing to look at closely (LLM-1563) is what was meant, not the grass beside it.
+    var look_id: String = world.look_object_at(screen_pos)
     # A click on an object first asks whether it is town's work the player
     # stands at (LLM-690): if so the repair panel opens and there is no walk;
     # otherwise the walk goes on as below. Ground clicks walk at once.
     if not repair_probed and repair_panel_layer != null:
         var probe_hit: Dictionary = world.find_object_at(screen_pos)
         var probe_id: String = str(probe_hit.get("id", "")) if probe_hit.has("id") else ""
+        if look_id != "":
+            probe_id = look_id
         if probe_id != "":
             # Walk only on a plain "no work here" — not when the panel has
             # opened meanwhile (the arrival thought can open it first).
@@ -1678,9 +1711,16 @@ func _post_pc_move_to_screen(screen_pos: Vector2, repair_probed: bool = false) -
             return
     if repair_panel_layer != null:
         repair_panel_layer.close()
+    # Beside it: it opens. From further off the walk there opens it on arrival
+    # (_open_look_if_there).
+    if look_id != "" and _near_look(look_id):
+        _open_look(look_id)
+        return
     _ensure_pc_http_move()
     var headers := Auth.auth_headers()
     var hit: Dictionary = world.find_object_at(screen_pos)
+    if look_id != "":
+        hit = {"id": look_id, "has_interior": world.placed_objects[look_id].get_meta("has_interior", false)}
     var payload: String
     var hit_id: String = str(hit.get("id", "")) if hit.has("id") else ""
     # The house this walk names (LLM-785), kept for its answer only once the
@@ -1745,6 +1785,7 @@ func _post_pc_move_to_screen(screen_pos: Vector2, repair_probed: bool = false) -
         _pc_move_target = move_target
         _pending_knock = false
         _pending_knock_structure_id = ""
+        _pending_look_id = look_id
     if err != OK:
         # Local request failure — never reached the server. Clear the
         # pending notice flag and the purpose discriminator so a later
@@ -1789,6 +1830,7 @@ func _ensure_pc_http_move() -> void:
                     var outhouse_id := _pending_outhouse_id
                     _pending_outhouse_id = ""
                     _post_pc_outhouse(outhouse_id)
+                _pending_look_id = ""
                 _pc_move_purpose = ""
                 return
             _pc_move_purpose = ""
@@ -1927,6 +1969,44 @@ func _open_fire_if_there() -> void:
     var node = world.placed_objects.get(fid, null)
     if node != null and Camp.fire_out(str(node.get_meta("current_state", ""))):
         fire_panel_layer.open(fid)
+
+## Whether the character stands near enough a thing to look at it (LookSpots.near).
+func _near_look(id: String) -> bool:
+    var pc = world.placed_npcs.get(_pc_actor_id, null) if world != null else null
+    var node = world.placed_objects.get(id, null) if world != null else null
+    if pc == null or node == null or not is_instance_valid(pc) or not is_instance_valid(node):
+        return false
+    return LookSpots.near(pc, node)
+
+## Open the thing the player walked to (LLM-1563), once they stand near it.
+func _open_look_if_there() -> void:
+    if _pending_look_id == "" or not _near_look(_pending_look_id):
+        return
+    var id := _pending_look_id
+    _pending_look_id = ""
+    _open_look(id)
+
+## Look closely at a thing: the engine gives its picture and its words to a player
+## who stands beside it, and the window shows them. An answer that comes when another
+## window is open is dropped.
+func _open_look(id: String) -> void:
+    if _pc_http_look == null:
+        _pc_http_look = HTTPRequest.new()
+        _pc_http_look.accept_gzip = false
+        _pc_http_look.timeout = 15.0
+        add_child(_pc_http_look)
+        _pc_http_look.request_completed.connect(func(_r: int, code: int, _h: PackedStringArray, body: PackedByteArray):
+            Auth.check_response(code)
+            if camera != null and camera.modal_open:
+                return
+            var parsed = JSON.parse_string(body.get_string_from_utf8())
+            if code >= 200 and code < 300 and parsed is Dictionary \
+                    and look_panel_layer.open_look(str(parsed.get("picture", "")), str(parsed.get("text", ""))):
+                return
+            Toast.notice("You cannot make it out just now."))
+    _pc_http_look.cancel_request()
+    if _pc_http_look.request(Auth.api_base + "/api/village/pc/look?object_id=" + id.uri_encode(), Auth.auth_headers(false)) != OK:
+        Toast.notice("You cannot make it out just now.")
 
 ## A placed building's name, for the door popup's title ("" when unknown).
 func _place_title(sid: String) -> String:
@@ -2310,6 +2390,7 @@ func _on_event_npc_arrived(npc_id: String, _x: float, _y: float, _facing: String
     if _pc_actor_id != "" and npc_id == _pc_actor_id:
         _open_door_if_there()
         _open_fire_if_there()
+        _open_look_if_there()
     # Walk-then-feed (LLM-797): the player said Yes from further off.
     if _pc_actor_id != "" and npc_id == _pc_actor_id and _pending_feed_animal_id != "":
         var animal_id := _pending_feed_animal_id

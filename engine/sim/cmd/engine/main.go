@@ -179,6 +179,9 @@ type runtime struct {
 	// TerrainWriter is the durable write behind the editor's PUT /api/village/terrain
 	// (LLM-1489), wired like AssetGeometryWriter.
 	TerrainWriter *pg.TerrainRepo
+	// LookWriter stores texts and the things that show them (LLM-1563), wired like
+	// TerrainWriter.
+	LookWriter *pg.LooksRepo
 	// SpriteWriter is the durable outfit-sprite upsert behind the player route
 	// POST /api/village/pc/outfit (LLM-691), wired whenever pg is present. Nil in
 	// the headless lifecycle test → that route answers 503.
@@ -391,6 +394,7 @@ func main() {
 		StandingRankWriter:  pg.NewStoryRepo(pool),
 		AssetGeometryWriter: pg.NewAssetsRepo(pool),
 		TerrainWriter:       pg.NewTerrainRepo(pool),
+		LookWriter:          pg.NewLooksRepo(pool),
 		SpriteWriter:        pg.NewSpritesRepo(pool),
 		PromptRing:          promptRing,
 		ChatRing:            chatRing,
@@ -823,6 +827,10 @@ func run(rt runtime, stop stopSignals) error {
 		// Backs PUT /api/village/terrain (LLM-1489). Same typed-nil guard.
 		if rt.TerrainWriter != nil {
 			server.SetTerrainWriter(rt.TerrainWriter)
+		}
+		// Backs the operator's text and look routes (LLM-1563). Same typed-nil guard.
+		if rt.LookWriter != nil {
+			server.SetLookWriter(rt.LookWriter)
 		}
 		// Backs the character creator's POST /pc/outfit (LLM-691). Same typed-nil guard.
 		if rt.SpriteWriter != nil {

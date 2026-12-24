@@ -125,6 +125,11 @@ type Server struct {
 	terrainBehind bool
 	// terrainSaveTimeout is defaultTerrainSaveTimeout, except in a test.
 	terrainSaveTimeout time.Duration
+	// lookWriter stores texts and the things that show them (LLM-1563), behind POST
+	// /umbilical/text/set and /umbilical/object/set-look. Nil when unwired → 503.
+	lookWriter LookWriter
+	// lookEditMu makes the durable write and the live swap of one edit a single step.
+	lookEditMu sync.Mutex
 	// assetGeometryWriter backs the admin-gated PATCH /api/assets/{id}/door
 	// | /footprint | /stand editor routes (LLM-263) — the durable asset-geometry
 	// UPDATE. Injected (set by cmd/engine via SetAssetGeometryWriter) so httpapi
@@ -373,6 +378,12 @@ func (s *Server) SetTerrainWriter(wr TerrainWriter) {
 	s.terrainWriter = wr
 }
 
+// SetLookWriter injects the durable write behind the operator's text and look
+// routes (LLM-1563). Optional: unset → they answer 503. Call it before Handler.
+func (s *Server) SetLookWriter(wr LookWriter) {
+	s.lookWriter = wr
+}
+
 // SetAssetGeometryWriter injects the durable asset-geometry UPDATE behind the
 // admin PATCH /api/assets/{id}/door | /footprint | /stand routes (LLM-263).
 // asset is reference data with no checkpoint path, so the edit's durable half is
@@ -495,6 +506,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/village/pc/camp/strike", s.playerAction(s.handlePCCampStrike))
 	mux.HandleFunc("POST /api/village/pc/camp/light", s.playerAction(s.handlePCCampLight))
 	// LLM-892: the player closed a story popup.
+	mux.HandleFunc("GET /api/village/pc/look", s.playerAction(s.handlePCLook)) // LLM-1563
 	mux.HandleFunc("POST /api/village/pc/story/seen", s.playerAction(s.handlePCStorySeen))
 	// Admin world-config read (ZBBS-WORK-363) — the config panel's populate
 	// fetch. Admin-only despite being a GET: requireAdmin + an in-command
@@ -974,6 +986,7 @@ func objectsFromSnapshot(s *sim.Snapshot, assets map[sim.AssetID]*sim.Asset) []O
 			dto.ContentPostedAt = &postedAt
 		}
 		dto.HasNote = sim.StructureHasUnreadNote(s.DoorNotes, sim.StructureID(id))
+		_, dto.Look = s.Looks[id]
 		dto.Condition = sim.BusinessCondition(o, s.StallWearRepairThreshold, s.StallWearDegradeThreshold)
 		if sim.IsHearth(o) {
 			dto.HearthLitUntil = lanternLitUntilWire(o.HearthLitUntil, s.PublishedAt)

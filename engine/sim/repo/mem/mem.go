@@ -35,6 +35,7 @@ func NewRepository() (sim.Repository, *Handles) {
 	contacts := NewContactsRepo()
 	sightings := NewSightingsRepo()
 	wageDebts := NewWageDebtsRepo()
+	looks := NewLooksRepo()
 	h := &Handles{
 		Actors:               actors,
 		Huddles:              huddles,
@@ -58,6 +59,7 @@ func NewRepository() (sim.Repository, *Handles) {
 		Contacts:             contacts,
 		Sightings:            sightings,
 		WageDebts:            wageDebts,
+		Looks:                looks,
 	}
 	return sim.Repository{
 		Actors:               actors,
@@ -82,6 +84,7 @@ func NewRepository() (sim.Repository, *Handles) {
 		Contacts:             contacts,
 		Sightings:            sightings,
 		WageDebts:            wageDebts,
+		Looks:                looks,
 		ActionLog:            noopActionLog{},
 		TickTelemetry:        noopTickTelemetry{},
 		Begin: func(_ context.Context) (sim.Tx, error) {
@@ -117,6 +120,7 @@ type Handles struct {
 	Story                *StoryRepo
 	Contacts             *ContactsRepo
 	Sightings            *SightingsRepo
+	Looks                *LooksRepo
 }
 
 // noopActionLog accepts appends silently; tests don't need to assert

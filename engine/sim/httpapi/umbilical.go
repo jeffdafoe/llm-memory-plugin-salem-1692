@@ -557,6 +557,11 @@ func (s *Server) umbilicalRoutes() []umbilicalRoute {
 		{http.MethodPost, umbilicalBasePath + "/object/remove-tag", "Remove a per-instance tag from a placed object (idempotent). Body: {object_id, tag}.", true, s.handleUmbilicalObjectRemoveTag},
 		{http.MethodPost, umbilicalBasePath + "/object/set-refresh", "Replace a placed object's refresh-policy set wholesale (empty rows clears; the partner to set-display-name for fixing a gather/eat source live). Body: {object_id, rows}.", true, s.handleUmbilicalObjectSetRefresh},
 
+		// Things to look at closely (LLM-1563), and the words on them.
+		{http.MethodGet, umbilicalBasePath + "/texts", "The texts a player can find, by group, index and language, and which placed objects show which (LLM-1563). SPOILERS: what the stones say is for players to discover. Query param: group (filter to one).", false, s.handleUmbilicalTexts},
+		{http.MethodPost, umbilicalBasePath + "/text/set", "Write one text (LLM-1563); PERSISTED. The words are kept on this server only, never in the public repository. Lines: \"# \" before a line makes it large, \"_\" makes it slanted, letters between \"~\" are worn away, an empty line is a gap. An empty body removes the text. Body: {group, index, language? (default \"en\"), body}.", true, s.handleUmbilicalTextSet},
+		{http.MethodPost, umbilicalBasePath + "/object/set-look", "Make a placed object one that a player can look at closely (LLM-1563); PERSISTED. picture is a file in client/assets/looks/ without its extension; group and index name the text on it. An empty picture takes the look away. A player already in the game sees the change after their next load. Body: {object_id, picture, group, index}.", true, s.handleUmbilicalObjectSetLook},
+
 		// Restock policy (LLM-95) — live per-entry edit of what an NPC
 		// produces / restocks / forages at work. Mutates the actor's attribute
 		// params and re-projects RestockPolicy; durability rides the attribute

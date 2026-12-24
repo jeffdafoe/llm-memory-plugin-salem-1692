@@ -514,6 +514,11 @@ type Snapshot struct {
 	// the editor puts new land in its place (SetTerrain) and never writes to this one.
 	// nil when the village has no land.
 	Terrain *Terrain
+
+	// Looks is an ALIASED reference to World.Looks: which objects a player can look
+	// at closely (LLM-1563). A change swaps the World's map and never writes to this
+	// one. The words are not here: they leave the engine only through LookAt.
+	Looks map[VillageObjectID]ObjectLook
 }
 
 // VillageMonthDay is the village's calendar month and day at publish, with the

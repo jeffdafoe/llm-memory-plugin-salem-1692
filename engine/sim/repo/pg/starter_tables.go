@@ -225,6 +225,14 @@ var starterTables = []starterTable{
 		order: "t.id",
 	},
 	{
+		// Which things can be looked at. Their words stay on our server: game_text is
+		// left out, and a starter village writes its own.
+		name:  "object_look",
+		copy:  "object_id picture text_group text_index",
+		where: "t.object_id IN {objects}",
+		order: "t.object_id",
+	},
+	{
 		// Everything starts full.
 		name: "object_refresh",
 		copy: "id object_id attribute amount max_quantity refresh_mode refresh_period_hours dwell_amount " +
@@ -241,7 +249,7 @@ var starterTables = []starterTable{
 // dropped_asset tables are in our village and not in schema.sql: a migration made each
 // one to keep what it dropped, and its down does nothing without it.
 const starterLeftOut = `
-	user user_profile pc_story_mission client_event
+	user user_profile pc_story_mission client_event game_text
 	visitor recurring_visitor recurring_visitor_acquaintance
 	actor_relationship actor_narrative_state npc_acquaintance actor_known_place actor_contact actor_sighting
 	actor_dwell_credit actor_interaction_cooldown room_access change_notice door_note
