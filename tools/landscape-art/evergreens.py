@@ -1,0 +1,317 @@
+"""Finishes salem's evergreens from large paintings: the white pines.
+
+    python tools/landscape-art/evergreens.py            # client/assets/trees/white-pine-1..4.png
+    python tools/landscape-art/evergreens.py --out DIR  # somewhere else
+    python tools/landscape-art/evergreens.py --check    # the sheets are these paintings, and sound
+    python tools/landscape-art/evergreens.py --import RAW.png --name white-pine-5
+
+Unlike the other trees, these are not drawn by a script. An image model painted
+each one large (paint_evergreen.py; paintings/evergreens.json keeps the model
+and the prompts), and paintings/<name>.png is that painting on the canvas this
+script works on, with a clear background. A model does not paint the same tree
+twice, so the paintings are sources: keep them.
+
+Everything after the painting is done here, so every look of a pine is the same
+tree, pixel for pixel:
+
+- finish: build.py's shrink to frame size, our own colours, outline and shadow.
+- snow:   lies on each needle mass that is lighter than what is above it.
+- wind:   the maples' light-wind puff (build.PUFF / LEAN), made from the still
+          sprite: needle clusters lean one pixel, the top first and longest, and
+          a few needles show paler. Trunk, limbs and shadow never move.
+
+A sheet is two rows of 144x256 frames, anchor 0.5/0.93, render_scale 2:
+`default` (LOOP frames at LOOP_FPS) and `winter-snowy` (one still frame). LOOP is
+28, not the maples' 36, so that a row stays inside the 4096 px that some phones
+allow a texture; at 5 fps it lasts about as long.
+
+Needs Pillow and numpy.
+"""
+
+import argparse
+import os
+import re
+import sys
+
+import numpy as np
+from PIL import Image, ImageChops, ImageFilter
+
+import build as B
+
+S = B.S
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAINTINGS = os.path.join(HERE, "paintings")
+MIGRATION = os.path.join(B.ROOT, "migrations", "LLM-1525-white-pine_up.sql")
+
+FRAME = (144, 256, 0.93)
+TALL = 230                     # foot to tip, frame px
+LOOP, LOOP_FPS = 28, 5
+PUFF_AT = LOOP - len(B.PUFF)
+MAX_TEXTURE = 4096
+BOLE = 22                      # rows above the anchor that are only trunk
+SOLID = 200                    # alpha: the tree is above it, its shadow below
+
+# Grey-brown bark, a little cooler than the maple's.
+BARK = ["221c1a", "3b322d", "574a42", "76675b", "998a7a"]
+# Soft blue-green needles, and a warmer green where the sun has bleached them.
+BLUE = ["10211a", "1a3528", "264c39", "37674a", "50865c", "78a874", "a8cc94"]
+WARM = ["17281a", "264226", "385c30", "4f7a3c", "6e9a4c", "96ba66", "c2d88a"]
+SNOW_SHADE = "9fb2c4"          # the underside of lying snow
+SNOW_EDGE = "8499ae"           # the outline where snow meets the air
+LUMA = np.array([.3, .59, .11])
+
+PINE = B.Species(
+    frame=FRAME, looks=["default"], leafy=("default",),
+    crown=(FRAME[0] * S * 0.5, FRAME[1] * S * 0.46, 48 * S, 100 * S),
+    bark=BARK, twig=BARK, crown_bark=BARK, extra_bark=[],
+    ramps={"default": (BLUE, WARM, None)}, underside={}, foot={},
+)
+
+# name -> (snow seed, wind seed). The fourth is storm-battered: a broken top and
+# one long low limb. Place it rarely.
+TREES = {
+    "white-pine-1": (7, 97),
+    "white-pine-2": (7, 98),
+    "white-pine-3": (7, 99),
+    "white-pine-4": (7, 100),
+}
+
+
+def near(mask):
+    """How many of a pixel's eight neighbours are in the mask."""
+    return sum(np.roll(np.roll(mask, dy, 0), dx, 1).astype(int) for dy in (-1, 0, 1) for dx in (-1, 0, 1)) - mask
+
+
+def blur(a, radius):
+    im = Image.fromarray(np.clip(a * 255, 0, 255).astype("uint8"))
+    return np.asarray(im.filter(ImageFilter.GaussianBlur(radius)), float) / 255
+
+
+def needles(a):
+    """The green of the tree. Never the lowest BOLE rows, where a greenish bark
+    pixel would sway or take snow."""
+    c = a[..., :3].astype(int)
+    green = (a[..., 3] > SOLID) & (c[..., 1] > c[..., 0] + 3)
+    green[round(FRAME[1] * FRAME[2]) - BOLE:] = False
+    return green
+
+
+# ---------------------------------------------------------------- the painting
+
+def to_canvas(raw):
+    """A model's picture (clear background, any size) cut to the tree and scaled
+    to this script's canvas, TALL frame pixels high."""
+    im = Image.open(raw).convert("RGBA")
+    im = im.crop(im.getchannel("A").point(lambda v: 255 if v > 128 else 0).getbbox())
+    k = min(TALL * S / im.height, (FRAME[0] - 6) * S / im.width)
+    # premultiplied, or the clear pixels' colour bleeds into the edge
+    return im.convert("RGBa").resize((round(im.width * k), round(im.height * k)), Image.LANCZOS).convert("RGBA")
+
+
+def cast_shadow(crown):
+    """The crown's shape squashed onto the ground and pushed right, as build.py's
+    trees cast theirs, but flatter: this crown is twice as tall, and at the
+    maples' squash its shadow would run off the frame. Smoothed first, or the
+    squash turns every limb tip into a one-pixel streak."""
+    sq, lean, dx = 0.17, 0.03, 5 * S
+    e, f = 1 / sq, PINE.crown[1] - (B.BASE_Y - 5 * S) / sq
+    alpha = crown.filter(ImageFilter.GaussianBlur(8 * S)).point(lambda v: 255 if v > 84 else 0)
+    return alpha.transform((B.W, B.H), Image.AFFINE,
+                           (1, lean * e, -dx - lean * B.BASE_Y + lean * f, 0, e, f), resample=Image.BILINEAR)
+
+
+def finish(painting):
+    """The still summer sprite."""
+    B.use_frame(PINE)
+    im = painting
+    # It stands on its trunk's foot, not on the middle of its box.
+    foot = im.crop((0, int(im.height * .97), im.width, im.height)).getchannel("A").point(lambda v: 255 if v > 128 else 0).getbbox()
+    fx = (foot[0] + foot[2]) // 2 if foot else im.width // 2
+    x = max(2 * S, min(B.W // 2 - fx, B.W - im.width - 2 * S))
+    body = Image.new("RGBA", (B.W, B.H))
+    body.alpha_composite(im, (x, max(0, int(B.BASE_Y) - im.height + S)))
+    r, g, _, alpha = body.split()
+    green = ImageChops.subtract(g, r).point(lambda v: 255 if v > 4 else 0)
+    crown = ImageChops.multiply(green, alpha.point(lambda v: 255 if v > 128 else 0))
+    return despeck(np.asarray(B.shrink(PINE, "default", body, cast_shadow(crown), crown, (BLUE, WARM))))
+
+
+def despeck(a):
+    """The shrink reads a pale, greyish needle tip as bark, a pink speck among
+    the needles: give it the needle colour of its own lightness."""
+    ramp = np.array([B.rgb(h)[:3] for h in BLUE], float)
+    solid, green = a[..., 3] > SOLID, needles(a)
+    lum = a[..., :3].astype(float) @ LUMA
+    speck = solid & ~green & (lum > 62) & (near(green) >= 3)
+    foot = np.nonzero(solid.any(1))[0].max()
+    trunk = np.median(np.nonzero(solid[foot - 25])[0])
+    speck &= abs(np.arange(a.shape[1])[None, :] - trunk) > 5
+    out = a.copy()
+    out[speck, :3] = ramp[abs(lum[speck][:, None] - (ramp @ LUMA)[None]).argmin(1)]
+    return out
+
+
+# ---------------------------------------------------------------- the snow
+
+def snow(a, seed):
+    """Snow where a needle mass is lighter than what is above it: open air, or
+    the shade under the next mass up."""
+    h, w = a.shape[:2]
+    c = a.astype(float)
+    solid, green = c[..., 3] > SOLID, needles(a)
+    lum = c[..., :3] @ LUMA / 255 * solid
+    soft = blur(lum, 1.6)
+    up4, up7 = np.zeros_like(soft), np.zeros_like(soft)
+    up4[4:], up7[7:] = soft[:-4], soft[:-7]
+    # judged against the light around it, so the shaded side gets its snow too
+    around = blur(lum, 14) / np.maximum(blur(solid.astype(float), 14), .05)
+    gain = np.clip(.42 / np.maximum(around, .12), .85, 1.9)
+    ledge = np.maximum(soft - up7, (soft - up4) * 1.3) * gain
+    rnd = np.random.default_rng(seed)
+    drift = blur(rnd.random((h, w)), 3.0)
+    drift = (drift - drift.mean()) / drift.std()
+    score = blur(np.clip(ledge * 3.2, 0, 1), 0.9) + drift * .085 + (rnd.random((h, w)) - .5) * .06
+    lies = green & (score > .40 / .95)
+    for _ in range(2):         # no single flecks, no single holes
+        n = near(lies)
+        lies = (lies & (n >= 3)) | (green & (n >= 6))
+
+    out = c.copy()
+    out[green, :3] = np.clip(c[green, :3] * [.90, .96, 1.04], 0, 255)     # colder needles under a winter sky
+    dull, mid, bright = (np.array(B.rgb(x)[:3], float) for x in B.SNOW)
+    for y, x in zip(*np.nonzero(lies)):
+        top, bottom = not lies[y - 1, x], y + 1 < h and not lies[y + 1, x]
+        right = x + 1 < w and not lies[y, x + 1]
+        v = soft[y, x]
+        out[y, x, :3] = B.rgb(SNOW_SHADE)[:3] if bottom else dull if (right or v < .28) else bright if (top or v > .42) else mid
+    # The dark outline over snow reads as loose dots: it becomes the snow's own edge.
+    air = ~solid
+    for y in range(1, h - 1):
+        for x in range(1, w - 1):
+            if solid[y, x] and not lies[y, x] and lies[y:y + 2, x - 1:x + 2].any() and air[y - 1:y + 2, x - 1:x + 2].any():
+                out[y, x, :3] = B.rgb(SNOW_EDGE)[:3]
+    return np.clip(out, 0, 255).astype("uint8")
+
+
+# ---------------------------------------------------------------- the wind
+
+def wind(a, seed):
+    """LOOP frames: the still tree, then the puff at the end of the loop."""
+    h, w = a.shape[:2]
+    rnd = np.random.default_rng(seed)
+    solid, green = a[..., 3] > SOLID, needles(a)
+    total = a[..., :3].astype(int).sum(2)
+    leaf = green | (solid & (total < 110) & (near(green) >= 2))            # the needles and their outline
+    ys, xs = np.nonzero(leaf)
+    top, foot = ys.min(), ys.max()
+    # Clusters: the needle pixels nearest each of n random ones, wider than tall
+    # as the plumes are.
+    n = max(24, len(ys) // 70)
+    seeds = np.stack([ys, xs], 1)[rnd.choice(len(ys), n, replace=False)]
+    yy, xx = np.mgrid[:h, :w]
+    best, cell = np.full((h, w), 1e9), np.zeros((h, w), int)
+    for i, (y, x) in enumerate(seeds):
+        d = (yy - y) ** 2 * 1.9 + (xx - x) ** 2
+        closer = d < best
+        best[closer], cell[closer] = d[closer], i
+    height = np.clip((foot - seeds[:, 0]) / (foot - top), 0, 1)
+    threshold = .30 + .55 * rnd.random(n)
+    period, phase, stirs = rnd.integers(4, 7, n), rnd.integers(0, 6, n), rnd.random(n)
+    fleck = rnd.random((h, w))
+
+    frames = [a] * LOOP
+    for i, (stir, lean) in enumerate(zip(B.PUFF, B.LEAN)):
+        f = a.copy()
+        moving = leaf & (lean * (.25 + .75 * height) >= threshold)[cell]
+        for y, x in zip(*np.nonzero(moving)):     # what a leaning cluster uncovers at the crown's edge
+            if x and not moving[y, x - 1] and not solid[y, x - 1]:
+                f[y, x] = a[y, x - 1]
+        y, x = np.nonzero(moving[:, :-1])
+        f[y, x + 1] = a[y, x]
+        turned = ((i + phase) % period < 2) & (stirs < stir * .42)
+        pale = np.roll(green & turned[cell] & (fleck < .34) & (total > 135), 0, 1)
+        f[pale, :3] = np.clip(f[pale, :3] * .72 + np.array([150, 186, 160]) * .28, 0, 255).astype("uint8")
+        frames[PUFF_AT + i] = f
+    return frames
+
+
+# ---------------------------------------------------------------- sheets
+
+def build_sheet(name):
+    snow_seed, wind_seed = TREES[name]
+    still = finish(Image.open(os.path.join(PAINTINGS, name + ".png")).convert("RGBA"))
+    sheet = Image.new("RGBA", (LOOP * FRAME[0], 2 * FRAME[1]))
+    for i, f in enumerate(wind(still, wind_seed)):
+        sheet.paste(Image.fromarray(f), (i * FRAME[0], 0))
+    sheet.paste(Image.fromarray(snow(still, snow_seed)), (0, FRAME[1]))
+    return sheet
+
+
+def check(out_dir):
+    """The sheets are these paintings, finished; and each is sound."""
+    bad = []
+    fw, fh = FRAME[:2]
+    for name in TREES:
+        path = os.path.join(out_dir, name + ".png")
+        if not os.path.exists(path):
+            bad.append("%s: missing" % name)
+            continue
+        have = Image.open(path).convert("RGBA")
+        if have.size != (LOOP * fw, 2 * fh) or have.width > MAX_TEXTURE:
+            bad.append("%s: is %s" % (name, have.size))
+            continue
+        a = np.asarray(have)
+        if (a != np.asarray(build_sheet(name))).any():
+            bad.append("%s: is not what this script paints" % name)
+        frames = [a[:fh, i * fw:(i + 1) * fw] for i in range(LOOP)] + [a[fh:, :fw]]
+        still = frames[0]
+        if (a[fh:, fw:, 3] > 0).any():
+            bad.append("%s: the snowy row has more than one frame" % name)
+        if any((f != still).any() for f in frames[:PUFF_AT]):
+            bad.append("%s: moves outside the puff" % name)
+        solid = still[..., 3] > SOLID
+        foot = round(fh * FRAME[2])
+        if not solid[foot - 6, fw // 2 - 3:fw // 2 + 4].all() or not solid[foot - 1].any() or solid[foot + 1:].any():
+            bad.append("%s: the trunk is not on the anchor" % name)
+        for i, f in enumerate(frames):
+            if (f[:, [0, -1], 3] > 0).any() or (f[0, :, 3] > 0).any():
+                bad.append("%s: frame %d touches the frame's edge" % (name, i))
+            if (f[foot - BOLE:] != still[foot - BOLE:]).any():
+                bad.append("%s: frame %d moves the trunk's foot" % (name, i))
+        if ((frames[-1][..., 3] > SOLID) != solid).any():
+            bad.append("%s: the snowy tree has another shape" % name)
+    if os.path.exists(MIGRATION):
+        sql = open(MIGRATION, encoding="utf-8").read()
+        for state, y, count, fps in (("default", 0, LOOP, LOOP_FPS), ("winter-snowy", fh, 1, 0)):
+            if not re.search(r"\('%s',\s*%d,\s*%d,\s*%d\)" % (state, y, count, fps), sql):
+                bad.append("the migration's %s row is not y %d, %d frames, %d fps" % (state, y, count, fps))
+        if "%d, %d, l.frame_count" % (fw, fh) not in sql:
+            bad.append("the migration's frame is not %dx%d" % (fw, fh))
+    for line in bad:
+        print("BAD", line)
+    print("%d evergreens checked, %d problems" % (len(TREES), len(bad)))
+    return not bad
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Finish salem's evergreens from their paintings.")
+    parser.add_argument("--out", default=B.OUT_DIR, help="where the sheets go (default client/assets/trees)")
+    parser.add_argument("--check", action="store_true", help="check the sheets instead of making them")
+    parser.add_argument("--import", dest="raw", help="cut a model's picture to the canvas, into paintings/")
+    parser.add_argument("--name", help="with --import: the painting's name")
+    args = parser.parse_args()
+    if args.raw:
+        if not args.name:
+            parser.error("--import needs --name")
+        to_canvas(args.raw).save(os.path.join(PAINTINGS, args.name + ".png"), optimize=True)
+        return
+    if args.check:
+        sys.exit(0 if check(args.out) else 1)
+    os.makedirs(args.out, exist_ok=True)
+    for name in TREES:
+        build_sheet(name).save(os.path.join(args.out, name + ".png"), optimize=True)
+        print("painted", name)
+
+
+if __name__ == "__main__":
+    main()

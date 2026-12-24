@@ -40,6 +40,16 @@ const LOOP_FRAMES := 36
 const LOOP_FPS := 6.0
 const FRAME_W := 80
 const FRAME_H := 112
+# migrations/LLM-1525-white-pine_up.sql: two looks (summer, winter-snowy) of
+# 144x256; the summer row 28 frames at 5 fps, so it stays inside the 4096 px
+# that some phones allow a texture. The snowy row is one frame.
+const PINES := ["res://assets/trees/white-pine-1.png", "res://assets/trees/white-pine-2.png",
+    "res://assets/trees/white-pine-3.png", "res://assets/trees/white-pine-4.png"]
+const PINE_W := 144
+const PINE_H := 256
+const PINE_LOOKS := 2
+const PINE_FRAMES := 28
+const PHONE_TEXTURE := 4096
 # migrations/LLM-967d-apple-tree_up.sql and LLM-967e-apple-winter_up.sql: four
 # leafy looks of 36 frames, then four one-frame winter looks, all 48x64.
 const APPLES := ["res://assets/trees/apple-1.png", "res://assets/trees/apple-2.png", "res://assets/trees/apple-3.png"]
@@ -365,6 +375,13 @@ func _test_the_tree_sheets_fit_the_migration_rects() -> void:
         if texture != null:
             _check("%s is eight rows of up to 36 frames" % path,
                 texture.get_width() == LOOP_FRAMES * FRAME_W and texture.get_height() == LOOKS * FRAME_H)
+    for path in PINES:
+        var texture := load(path) as Texture2D
+        _check("%s is packed" % path, texture != null)
+        if texture != null:
+            _check("%s is two rows of up to 28 frames" % path,
+                texture.get_width() == PINE_FRAMES * PINE_W and texture.get_height() == PINE_LOOKS * PINE_H)
+            _check("%s fits a phone's texture" % path, texture.get_width() <= PHONE_TEXTURE)
     for path in APPLES:
         var texture := load(path) as Texture2D
         _check("%s is packed" % path, texture != null)
