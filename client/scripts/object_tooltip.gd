@@ -122,7 +122,7 @@ func _touch_input(event: InputEvent) -> void:
         eligible = not (camera.modal_open or camera._is_over_ui(event.position))
     match _touch.tap_for(event, eligible):
         TouchTooltip.Tap.HIDE:
-            _touch_hide()
+            _hide_and_forget()
         TouchTooltip.Tap.SHOW:
             _update_hover(event.position)
             # A bare bush stays hidden until its berry count comes in, so the
@@ -133,13 +133,17 @@ func _touch_input(event: InputEvent) -> void:
                 _touch.start(Time.get_ticks_msec())
 
 func _process(_delta: float) -> void:
+    # A window that opens over the village hides a tooltip already up, on a
+    # desktop too: no mouse motion need come to hide it (LLM-1535).
     if camera != null and camera.modal_open:
         _touch.cancel_tap()
+        _hide_and_forget()
+        return
     if not _touch.is_running():
         return
     var a := _touch.alpha(Time.get_ticks_msec())
-    if a <= 0.0 or (camera != null and camera.modal_open):
-        _touch_hide()
+    if a <= 0.0:
+        _hide_and_forget()
         return
     _tooltip_panel.modulate.a = a
     # Placed again each frame: the panel's size is only measured after the
@@ -147,9 +151,9 @@ func _process(_delta: float) -> void:
     if _tooltip_panel.visible:
         _place_tooltip(_touch_pos)
 
-## Hide on a touch screen. Unlike _hide_tooltip it also forgets an object whose
-## panel was never shown, so a late berry count can't reveal it after the tap.
-func _touch_hide() -> void:
+## Unlike _hide_tooltip this also forgets an object whose panel was never shown,
+## so a late berry count or repair answer can't reveal it afterwards.
+func _hide_and_forget() -> void:
     _touch.stop()
     _hide_tooltip()
     _hovered_node = null
@@ -157,6 +161,12 @@ func _touch_hide() -> void:
 
 func _update_hover(screen_pos: Vector2) -> void:
     if world == null:
+        return
+
+    # The village is covered here: a window is open (a room, the Pay box), or a
+    # UI panel is under the pointer (LLM-1535). As in actor_tooltip.gd.
+    if camera != null and (camera.modal_open or camera._is_over_ui(screen_pos)):
+        _hide_and_forget()
         return
 
     # Skip if over top bar area

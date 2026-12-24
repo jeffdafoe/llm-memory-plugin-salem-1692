@@ -15,12 +15,20 @@ extends SceneTree
 ## forgets the object when the time is up (so a late berry count cannot show
 ## it), and hides it at once under a modal.
 ##
+## Also the same tooltip on a desktop mouse (LLM-1535), driven through _input
+## with a stub village: the house under the pointer shows its tooltip, but not
+## while a modal window (a room) is open or a UI panel is under the pointer; a
+## tooltip already up hides when a modal opens with no mouse motion; and a
+## repair answer that comes in later does not bring it back.
+##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/touch_tooltip_test.gd
 ## Exits 0 when every check passes, 1 if any check fails.
 ##
-## The object tooltip is instantiated off-tree via .new() so _ready() never
-## fires; the test hands it the panel, label and hovered node _process touches.
+## In the touch tests the object tooltip is instantiated off-tree via .new() so
+## _ready() never fires; the test hands it the panel, label and hovered node
+## _process touches. The mouse tests put it in the tree, for its real panel and
+## the viewport.
 
 const TESTS := [
     "_test_alpha_holds_then_fades",
@@ -35,14 +43,33 @@ const TESTS := [
     "_test_object_tooltip_late_count_after_expiry_is_dropped",
     "_test_object_tooltip_hides_under_modal",
     "_test_object_tooltip_modal_during_tap_cancels_it",
+    "_test_mouse_shows_the_house_under_it",
+    "_test_mouse_shows_nothing_under_a_modal",
+    "_test_mouse_shows_nothing_over_a_ui_panel",
+    "_test_mouse_tooltip_hides_when_a_modal_opens",
+    "_test_mouse_late_answer_under_a_modal_is_dropped",
 ]
 
 const CAMERA_STUB_SOURCE := """
 extends Node
 var modal_open := false
+var over_ui := false
 func _is_over_ui(_pos: Vector2) -> bool:
-    return false
+    return over_ui
 """
+
+## The village the mouse tests hover: every object's hit rect covers HOUSE_RECT.
+const WORLD_STUB_SOURCE := """
+extends Node2D
+class Fish:
+    func hides(_node: Node2D) -> bool:
+        return false
+var roaming_fish := Fish.new()
+var placed_npcs := {}
+func compute_object_hit_rect(_child: Node2D, _sprite: Node2D) -> Rect2:
+    return Rect2(100, 100, 200, 200)
+"""
+const ON_HOUSE := Vector2(150, 150)
 
 var _failures := 0
 var _checks := 0
@@ -320,4 +347,100 @@ func _test_object_tooltip_modal_during_tap_cancels_it() -> void:
     parts.tip._process(0.0)
     _check("next clean tap shows", t.tap_for(_button(Vector2(60, 60), false), true), TouchTooltip.Tap.SHOW)
     _free(parts)
+    _done()
+
+
+## The object tooltip in the tree on a desktop, over a stub village with one
+## named house. The house has no object_id, so a hover sends no request.
+func _mouse_tooltip() -> Dictionary:
+    var world_stub := GDScript.new()
+    world_stub.source_code = WORLD_STUB_SOURCE
+    world_stub.reload()
+    var world := Node2D.new()
+    world.set_script(world_stub)
+    var objects := Node2D.new()
+    objects.name = "Objects"
+    world.add_child(objects)
+    var house := Node2D.new()
+    house.set_meta("display_name", "Boggs House")
+    house.add_child(Sprite2D.new())
+    objects.add_child(house)
+    var camera_stub := GDScript.new()
+    camera_stub.source_code = CAMERA_STUB_SOURCE
+    camera_stub.reload()
+    var camera := Node.new()
+    camera.set_script(camera_stub)
+    var tip = load("res://scripts/object_tooltip.gd").new()
+    tip.world = world
+    tip.camera = camera
+    root.add_child(tip)
+    return {"tip": tip, "world": world, "house": house, "camera": camera}
+
+
+func _free_mouse(parts: Dictionary) -> void:
+    for key in ["tip", "world", "camera"]:
+        parts[key].free()
+
+
+func _test_mouse_shows_the_house_under_it() -> void:
+    var parts := _mouse_tooltip()
+    parts.tip._input(_motion(ON_HOUSE))
+    _check("shown over the house", parts.tip._tooltip_panel.visible, true)
+    _check("with its name", parts.tip._name_label.text, "Boggs House")
+    parts.tip._process(0.0)
+    _check("still shown the next frame", parts.tip._tooltip_panel.visible, true)
+    _free_mouse(parts)
+    _done()
+
+
+func _test_mouse_shows_nothing_under_a_modal() -> void:
+    var parts := _mouse_tooltip()
+    parts.camera.modal_open = true
+    parts.tip._input(_motion(ON_HOUSE))
+    _check("nothing shown behind a room window", parts.tip._tooltip_panel.visible, false)
+    _check("nothing hovered", parts.tip._hovered_node, null)
+    parts.camera.modal_open = false
+    parts.tip._input(_motion(ON_HOUSE))
+    _check("shown again once the window is shut", parts.tip._tooltip_panel.visible, true)
+    _free_mouse(parts)
+    _done()
+
+
+func _test_mouse_shows_nothing_over_a_ui_panel() -> void:
+    var parts := _mouse_tooltip()
+    parts.tip._input(_motion(ON_HOUSE))
+    parts.camera.over_ui = true
+    parts.tip._input(_motion(ON_HOUSE))
+    _check("hidden over a panel", parts.tip._tooltip_panel.visible, false)
+    _check("nothing hovered", parts.tip._hovered_node, null)
+    _free_mouse(parts)
+    _done()
+
+
+func _test_mouse_tooltip_hides_when_a_modal_opens() -> void:
+    var parts := _mouse_tooltip()
+    parts.tip._input(_motion(ON_HOUSE))
+    parts.camera.modal_open = true
+    parts.tip._process(0.0)
+    _check("hidden with no mouse motion", parts.tip._tooltip_panel.visible, false)
+    _check("house forgotten", parts.tip._hovered_node, null)
+    _free_mouse(parts)
+    _done()
+
+
+## An unnamed object (a fence rail) keeps its panel hidden until the server says
+## it needs repair. If a room opens first, that answer must not show the panel.
+func _test_mouse_late_answer_under_a_modal_is_dropped() -> void:
+    var body := JSON.stringify({"repair": {"fact": "The rail is broken", "bounty": 2, "chest_can_pay": true}}).to_utf8_buffer()
+    for modal in [false, true]:
+        var parts := _mouse_tooltip()
+        parts.house.remove_meta("display_name")
+        parts.tip._input(_motion(ON_HOUSE))
+        _check("unnamed object waits hidden", parts.tip._tooltip_panel.visible, false)
+        parts.house.set_meta("object_id", "obj-1")
+        parts.camera.modal_open = modal
+        parts.tip._process(0.0)
+        parts.tip._on_count_loaded(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), body, HTTPRequest.new(), "obj-1")
+        _check("late repair answer shows the panel, modal %s" % modal, parts.tip._tooltip_panel.visible, not modal)
+        _free_mouse(parts)
     _done()
