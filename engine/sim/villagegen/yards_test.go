@@ -301,3 +301,52 @@ func TestGenerateRefusesAShutYard(t *testing.T) {
 		t.Errorf("err = %v, want no way in", err)
 	}
 }
+
+// What belongs to a yard is found whole: ground that runs on past the stakes, all of a
+// solid thing that stands half outside, and a path that the gate stands beside. A yard
+// inside the box of another keeps its own pieces.
+func TestPlanYards(t *testing.T) {
+	m := villageWithYards(t)
+	at := func(x, y int) sim.TilePos { return sim.VillageTile{X: x, Y: y}.Grid() }
+	for x := 88; x <= 92; x++ {
+		m.Terrain.Data[cell(at(x, 30))] = sim.TerrainCleared
+	}
+	m.Terrain.Data[cell(at(133, 21))] = sim.TerrainDarkGrass // under the gate stone
+	m.Assets["wide"] = &sim.Asset{ID: "wide", Name: "Log", Category: catTree, IsObstacle: true, FootprintLeft: 6}
+	m.Objects["log"] = &sim.VillageObject{ID: "log", AssetID: "wide", Pos: at(70, 37).Center()}
+	var stake sim.AssetID
+	for id, a := range m.Assets {
+		if a.Category == catSurvey {
+			stake = id
+		}
+	}
+	for i := range minField {
+		id := sim.VillageObjectID(fmt.Sprint("stake-", i))
+		m.Objects[id] = &sim.VillageObject{ID: id, AssetID: stake, Pos: at(128+i, 16).Center()}
+	}
+
+	plan := newBuilder(m, 1, 0).makePlan()
+	if len(plan.yards) != 3 {
+		t.Fatalf("%d yards, want 3", len(plan.yards))
+	}
+	graves, lots := plan.inYard[graveGate], plan.inYard[lotsGate]
+	if graves == nil || lots == nil || graves.gate != graveGate || lots.gate != lotsGate {
+		t.Fatal("a yard has lost its gate")
+	}
+	if lots.ground[at(92, 30)] != sim.TerrainCleared {
+		t.Error("the ground past the stakes is left behind")
+	}
+	if !lots.from.has(at(64, 37)) || plan.inYard["log"] != lots {
+		t.Error("a thing in the yard has no ground kept for all of it")
+	}
+	if !isRoad(graves.ground[at(134, 18)]) {
+		t.Error("the path beside the gate stone is left behind")
+	}
+	for id, o := range m.Objects {
+		if c := m.Assets[o.AssetID].Category; c == catBurying || c == catSurvey {
+			if y := plan.inYard[id]; y == nil || y.kind.category != c || !slices.Contains(y.objects, id) {
+				t.Errorf("%s is not with the other pieces of its yard", id)
+			}
+		}
+	}
+}

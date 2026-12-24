@@ -46,27 +46,63 @@ func (b *builder) planYards(p *plan) {
 			y.from = footprint(b.asset(group[0]), b.old[group[0]])
 			for _, id := range group {
 				y.from = y.from.around(footprint(b.asset(id), b.old[id]))
+				p.inYard[id] = y
 			}
-			if y.gate = b.gateOf(group, y.from); y.gate != "" {
-				y.from = y.from.around(footprint(b.asset(y.gate), b.old[y.gate]))
-			}
-			b.fillYard(p, y)
 			p.yards = append(p.yards, y)
+		}
+	}
+	// Each yard has its own pieces and its gate before any takes what stands about, so
+	// that two yards side by side do not take from each other.
+	for _, y := range p.yards {
+		if y.gate = b.gateOf(p, y); y.gate != "" {
+			p.inYard[y.gate] = y
+			y.from = y.from.around(footprint(b.asset(y.gate), b.old[y.gate]))
+		}
+	}
+	for _, y := range p.yards {
+		b.growYard(p, y)
+		b.fillYard(p, y)
+	}
+}
+
+// goesAlong reports that a thing in the yard's box goes with the yard.
+func (b *builder) goesAlong(p *plan, y *yard, id sim.VillageObjectID) bool {
+	if owner := p.inYard[id]; owner != nil {
+		return owner == y
+	}
+	a := b.asset(id)
+	return b.m.Objects[id].AttachedTo == "" && !a.IsPassage && a.Category != catStructure && a.Category != catWater
+}
+
+// growYard widens the yard's box over the ground of its kind that runs on past the
+// pieces, and over the whole of any solid thing that stands in it.
+func (b *builder) growYard(p *plan, y *yard) {
+	for was := (rect{}); was != y.from; {
+		was = y.from
+		was.grow(1).each(func(t sim.TilePos) {
+			if isYardGround(b.m.Terrain.Data[cell(t)]) {
+				y.from = y.from.around(rect{t.X, t.Y, t.X, t.Y})
+			}
+		})
+		for _, id := range b.ids {
+			if a := b.asset(id); a.IsObstacle && was.has(b.old[id]) && b.goesAlong(p, y, id) {
+				y.from = y.from.around(footprint(a, b.old[id]))
+			}
 		}
 	}
 }
 
 // gateOf is the thing that carries a yard's name: one of its pieces, or a gate beside
 // them. A bush has a name too, so a name alone does not make a gate.
-func (b *builder) gateOf(pieces []sim.VillageObjectID, r rect) sim.VillageObjectID {
-	for _, id := range pieces {
-		if b.m.Objects[id].DisplayName != "" {
+func (b *builder) gateOf(p *plan, y *yard) sim.VillageObjectID {
+	for _, id := range b.ids {
+		if p.inYard[id] == y && b.m.Objects[id].DisplayName != "" {
 			return id
 		}
 	}
 	for _, id := range b.ids {
 		o := b.m.Objects[id]
-		if o.DisplayName != "" && o.AttachedTo == "" && b.asset(id).Category == catFence && r.grow(gateReach).has(b.old[id]) {
+		if o.DisplayName != "" && o.AttachedTo == "" && p.inYard[id] == nil && b.asset(id).Category == catFence && y.from.grow(gateReach).has(b.old[id]) {
 			return id
 		}
 	}
@@ -76,7 +112,7 @@ func (b *builder) gateOf(pieces []sim.VillageObjectID, r rect) sim.VillageObject
 func (b *builder) fillYard(p *plan, y *yard) {
 	for _, id := range b.ids {
 		a := b.asset(id)
-		if b.m.Objects[id].AttachedTo != "" || a.IsPassage || a.Category == catStructure || a.Category == catWater || p.inYard[id] != nil {
+		if !b.goesAlong(p, y, id) {
 			continue
 		}
 		switch t := b.old[id]; {
@@ -96,7 +132,9 @@ func (b *builder) fillYard(p *plan, y *yard) {
 		return
 	}
 	// Of the roads only the one that runs in at the gate. Another may touch the yard.
-	queue := []sim.TilePos{b.old[y.gate]}
+	// The gate itself may stand beside it.
+	var queue []sim.TilePos
+	footprint(b.asset(y.gate), b.old[y.gate]).grow(1).each(func(t sim.TilePos) { queue = append(queue, t) })
 	for len(queue) > 0 {
 		t := queue[0]
 		queue = queue[1:]
