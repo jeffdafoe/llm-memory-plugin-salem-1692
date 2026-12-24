@@ -56,9 +56,18 @@ jobs:
             # install.sh clones from GitHub and deploy.sh resets to origin/main.
             # Git takes this checkout for that address, so both get the commit
             # under test.
+            #
+            # One line is different: the site listens on 127.0.0.1 only. Some
+            # runners have a program of GitHub on 127.0.0.2:443, and then nginx
+            # cannot take the port on all addresses
+            # (https://github.com/actions/runner-images/issues/15496).
             - name: Make git use the commit under test
               run: |
                   git checkout -q -B main
+                  site=infrastructure/roles/nginx/templates/site-village.conf.j2
+                  sed -i 's/^    listen 443 ssl;$/    listen 127.0.0.1:443 ssl;/' "$site"
+                  git -c user.name=ci -c user.email=ci@example.com \
+                      commit -q -m "CI: listen on 127.0.0.1" "$site"
                   sudo git config --system --add safe.directory '*'
                   sudo git config --system "url.file://$GITHUB_WORKSPACE.insteadOf" \
                       https://github.com/jeffdafoe/llm-memory-plugin-salem-1692.git

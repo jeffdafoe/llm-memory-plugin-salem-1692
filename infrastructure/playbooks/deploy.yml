@@ -709,6 +709,24 @@
         name: nginx
         state: reloaded
 
+    # nginx -t and the reload both report success when another program has the
+    # port, on any address of this server. nginx then keeps its old
+    # configuration, and on a new install nobody can open the village.
+    - name: Check that nginx listens on port 443
+      shell: |
+        if ! ss -ltnpH 'sport = :443' | grep -q '"nginx"'; then
+            echo "nginx does not listen on port 443. The reason is in /var/log/nginx/error.log."
+            echo "Programs on that port now:"
+            ss -ltnpH 'sport = :443'
+            exit 1
+        fi
+      register: nginx_listens
+      changed_when: false
+      # The reload returns before nginx has opened its ports.
+      retries: 5
+      delay: 1
+      until: nginx_listens.rc == 0
+
     - name: Display deployment complete message
       debug:
         msg: "Deploy complete! Village: https://{{ village_server_name }}/, Branch: {{ deploy_branch | default('main') }}"
