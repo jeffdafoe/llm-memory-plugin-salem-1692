@@ -40,20 +40,19 @@ const LOOP_FRAMES := 36
 const LOOP_FPS := 6.0
 const FRAME_W := 80
 const FRAME_H := 112
-# migrations/LLM-1525-white-pine_up.sql and LLM-1525b-hemlock_up.sql: two looks
-# (summer, winter-snowy), a pine's 144x256, a hemlock's 144x208; the summer row 28 frames at 5 fps, so it stays inside the 4096 px
+# migrations/LLM-1575-smaller-evergreens_up.sql: two looks
+# (summer, winter-snowy), a pine's 96x160, a hemlock's 104x144; the summer row 28 frames at 5 fps, so it stays inside the 4096 px
 # that some phones allow a texture. The snowy row is one frame.
-# Sheet path -> frame height.
+# Sheet path -> [frame width, frame height].
 const EVERGREENS := {
-    "res://assets/trees/white-pine-1.png": 256,
-    "res://assets/trees/white-pine-2.png": 256,
-    "res://assets/trees/white-pine-3.png": 256,
-    "res://assets/trees/white-pine-4.png": 256,
-    "res://assets/trees/hemlock-1.png": 208,
-    "res://assets/trees/hemlock-2.png": 208,
-    "res://assets/trees/hemlock-3.png": 208,
+    "res://assets/trees/white-pine-1.png": [96, 160],
+    "res://assets/trees/white-pine-2.png": [96, 160],
+    "res://assets/trees/white-pine-3.png": [96, 160],
+    "res://assets/trees/white-pine-4.png": [96, 160],
+    "res://assets/trees/hemlock-1.png": [104, 144],
+    "res://assets/trees/hemlock-2.png": [104, 144],
+    "res://assets/trees/hemlock-3.png": [104, 144],
 }
-const EVERGREEN_W := 144
 const EVERGREEN_LOOKS := 2
 const EVERGREEN_FRAMES := 28
 const PHONE_TEXTURE := 4096
@@ -92,10 +91,10 @@ const BROADLEAVES := {
 # The forest's young evergreens (evergreens.py): a loop of 28 and one snowy
 # frame under it. Sheet path -> [frame width, frame height].
 const YOUNG_EVERGREENS := {
-    "res://assets/trees/sapling-white-pine-1.png": [56, 60],
-    "res://assets/trees/sapling-hemlock-1.png": [56, 60],
-    "res://assets/trees/young-white-pine-1.png": [88, 120],
-    "res://assets/trees/young-hemlock-1.png": [88, 120],
+    "res://assets/trees/sapling-white-pine-1.png": [48, 48],
+    "res://assets/trees/sapling-hemlock-1.png": [48, 48],
+    "res://assets/trees/young-white-pine-1.png": [68, 92],
+    "res://assets/trees/young-hemlock-1.png": [68, 92],
 }
 # The forest's cut stumps (cut_stumps.py): four looks of 48x40 side by side.
 const CUT_STUMPS := ["red-oak", "white-ash", "sugar-maple", "american-chestnut", "paper-birch", "white-pine", "hemlock"]
@@ -429,7 +428,7 @@ func _test_the_tree_sheets_fit_the_migration_rects() -> void:
         _check("%s is packed" % path, texture != null)
         if texture != null:
             _check("%s is two rows of up to 28 frames" % path,
-                texture.get_width() == EVERGREEN_FRAMES * EVERGREEN_W and texture.get_height() == EVERGREEN_LOOKS * EVERGREENS[path])
+                texture.get_width() == EVERGREEN_FRAMES * EVERGREENS[path][0] and texture.get_height() == EVERGREEN_LOOKS * EVERGREENS[path][1])
             _check("%s fits a phone's texture" % path, texture.get_width() <= PHONE_TEXTURE)
     for path in BROADLEAVES:
         var texture := load(path) as Texture2D

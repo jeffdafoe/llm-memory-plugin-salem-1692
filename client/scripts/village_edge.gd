@@ -59,7 +59,7 @@ const DARK := {
 
 ## North of the village the woods are seen from the front and stand dense: a
 ## tree in each cell of this many tiles, moved about inside it.
-const NORTH_STEP := Vector2(2.9, 1.8)
+const NORTH_STEP := Vector2(2.55, 1.6)
 const NORTH_KINDS := ["white-pine", "white-pine", "white-pine", "hemlock", "hemlock", "hemlock",
     "red-oak", "red-oak", "white-ash", "sugar-maple", "american-chestnut", "paper-birch"]
 ## Elsewhere such rows would pile up into a steep wall and spoil the tilt of the
