@@ -346,6 +346,21 @@ func keeperAtDeadHearthStorm() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	return snap, "hannah", warrants
 }
 
+// keeperRedColdWithBatchOnStorm: the dead-hearth storm scene with Hannah herself
+// red-cold and a porridge batch on, which goes at half its pace for it (LLM-1503).
+func keeperRedColdWithBatchOnStorm() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, id, warrants := keeperAtDeadHearthStorm()
+	snap.ColdProduceSapPct = sim.DefaultColdProduceSapPct
+	snap.Recipes = boostedPorridgeRecipes()
+	hannah := snap.Actors[id]
+	hannah.Needs[sim.ColdNeedKey] = 18
+	hannah.RestockPolicy = producePolicy("porridge", 20)
+	hannah.ProductionItem = "porridge"
+	hannah.ProductionBatchQty = 10
+	hannah.ProductionRemainingSeconds = 2400
+	return snap, id, warrants
+}
+
 // keeperMidStokeNoRestoke: Hannah mid-stoke of her own tavern hearth (a stoke
 // SourceActivity in flight), the fire still reading OUT because the extension
 // lands only at completion, wood still in hand under a storm. The "## Your
@@ -567,6 +582,57 @@ func TestGoldensColdAlwaysShowsFreeRelief(t *testing.T) {
 	}
 }
 
+// TestColdSelf_SlowWorkFollowsTheProduceTick (LLM-1503) holds the line about slow
+// work to the cases in which the produce tick slows the batch, one change from the
+// keeper scene at a time.
+func TestColdSelf_SlowWorkFollowsTheProduceTick(t *testing.T) {
+	const half = "the work goes at half its pace."
+	const slower = "the work goes slower for it."
+	cases := []struct {
+		name   string
+		change func(snap *sim.Snapshot, hannah *sim.ActorSnapshot)
+		want   string
+	}{
+		{"red-cold with a batch on", func(*sim.Snapshot, *sim.ActorSnapshot) {}, half},
+		{"at the red line", func(_ *sim.Snapshot, h *sim.ActorSnapshot) { h.Needs[sim.ColdNeedKey] = sim.DefaultColdRedThreshold }, half},
+		{"only chilled", func(_ *sim.Snapshot, h *sim.ActorSnapshot) {
+			h.Needs[sim.ColdNeedKey] = sim.DefaultColdRedThreshold - 1
+		}, ""},
+		{"by a lit fire, still red-cold", func(s *sim.Snapshot, _ *sim.ActorSnapshot) {
+			s.VillageObjects["tavern"].HearthLitUntil = hearthClock.Add(3 * time.Hour)
+		}, half},
+		{"no batch on", func(_ *sim.Snapshot, h *sim.ActorSnapshot) { h.ProductionItem, h.ProductionRemainingSeconds = "", 0 }, ""},
+		{"away from the post", func(_ *sim.Snapshot, h *sim.ActorSnapshot) { h.InsideStructureID = "" }, ""},
+		{"another share", func(s *sim.Snapshot, _ *sim.ActorSnapshot) { s.ColdProduceSapPct = 80 }, slower},
+		{"the sap turned off with 0", func(s *sim.Snapshot, _ *sim.ActorSnapshot) { s.ColdProduceSapPct = 0 }, ""},
+		{"the sap turned off with 100", func(s *sim.Snapshot, _ *sim.ActorSnapshot) { s.ColdProduceSapPct = 100 }, ""},
+		{"the business worn to a stop", func(s *sim.Snapshot, _ *sim.ActorSnapshot) {
+			s.StallDegradedProducePct = 0
+			s.StallWearRepairThreshold, s.StallWearDegradeThreshold = 180, 270
+			s.VillageObjects["tavern"].Wear = 300
+		}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			snap, id, _ := keeperRedColdWithBatchOnStorm()
+			tc.change(snap, snap.Actors[id])
+			var b strings.Builder
+			renderColdSelf(&b, buildColdSelf(snap, id, snap.Actors[id]))
+			got := b.String()
+			if coldLineOf(got) == "" {
+				t.Fatalf("no cold line at all: %q", got)
+			}
+			if tc.want == "" {
+				if strings.Contains(got, "hands are stiff") {
+					t.Errorf("says the work is slow when it is not: %q", got)
+				}
+			} else if !strings.Contains(got, "Your hands are stiff with it, and "+tc.want) {
+				t.Errorf("want %q in %q", tc.want, got)
+			}
+		})
+	}
+}
+
 // coldLineOf returns the subject's cold line from a rendered prompt, or "".
 func coldLineOf(prompt string) string {
 	for _, line := range strings.Split(prompt, "\n") {
@@ -715,7 +781,7 @@ func TestColdSelf_FrostLineFollowsTheSweep(t *testing.T) {
 				t.Fatalf("the sweep moved the cold by %d, want growing=%v", moved, tt.growing)
 			}
 			var b strings.Builder
-			renderColdSelf(&b, buildColdSelf(snap, a))
+			renderColdSelf(&b, buildColdSelf(snap, "", a))
 			line := b.String()
 			if got := strings.Contains(line, "you grow colder the longer you stay out"); got != tt.growing {
 				t.Errorf("says growing = %v while the sweep moved the cold by %d:\n%s", got, moved, line)

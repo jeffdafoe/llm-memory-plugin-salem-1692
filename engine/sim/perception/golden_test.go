@@ -5232,6 +5232,13 @@ var perceptionScenarios = []perceptionScenario{
 		build: keeperAtDeadHearthStorm,
 	},
 	{
+		name: "keeper_red_cold_with_batch_on_storm",
+		summary: "LLM-1503: Hannah at her post in a storm, her hearth out and a porridge batch on, cold through to her " +
+			"clothes. The golden pins the line that says what the cold does to her: her hands are stiff and the work goes at " +
+			"half its pace (cold_produce_sap_pct 50), right under the cold line and above the hearth cue it is a reason for.",
+		build: keeperRedColdWithBatchOnStorm,
+	},
+	{
 		name: "keeper_low_hearth_short_wood_with_supplier",
 		summary: "LLM-412: Hannah at her post under a calm sky, fire down to embers with a porridge batch on (the boosted " +
 			"batch is what lets the stoke cue speak under a calm sky), holding NO firewood, while Ezekiel — " +
@@ -8616,7 +8623,8 @@ func TestGoldensHearthCookingLineOnlyForHearthCooks(t *testing.T) {
 			sc.name == "cook_at_cold_hearth_nothing_on" ||
 			sc.name == "cook_at_cold_hearth_nothing_on_storm" ||
 			sc.name == "cook_at_dead_hearth_no_wood" ||
-			sc.name == "keeper_low_hearth_short_wood_with_supplier"
+			sc.name == "keeper_low_hearth_short_wood_with_supplier" ||
+			sc.name == "keeper_red_cold_with_batch_on_storm"
 		if has := strings.Contains(got, marker); has != want {
 			t.Errorf("scenario %q: hearth-cooking line present=%v, want %v", sc.name, has, want)
 		}

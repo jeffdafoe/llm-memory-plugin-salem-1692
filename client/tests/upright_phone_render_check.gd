@@ -38,6 +38,8 @@ const TALK := [
 
 ## Popup -> its steps, methods here, in the order a player meets them.
 const POPUPS := {
+    # A popup of the Toast autoload is in the window, not the SubViewport: "window".
+    "cold": ["_step_cold"],
     "credits": ["_step_credits", "_step_credits_end"],
     "pay": ["_step_typing", "_step_pay_opens", "_step_pay_deal", "_step_pay_give_note"],
 }
@@ -167,6 +169,10 @@ func _follow_keys() -> void:
         _build_phone_keys()
     if _keys != null:
         _keys.visible = up
+
+
+func _step_cold() -> void:
+    root.get_node("Toast").notice("You are getting cold. Any roof will help, and a lit fire is better.")
 
 
 # --- the credits scroll ---

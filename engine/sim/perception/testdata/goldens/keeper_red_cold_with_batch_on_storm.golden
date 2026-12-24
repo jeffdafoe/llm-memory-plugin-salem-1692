@@ -1,0 +1,26 @@
+# Your turn
+
+## Since your last turn
+1. The storm outside puts you in mind of the fire at your Tavern — it is burning low, if it burns at all.
+
+
+## You
+You're cold through to your clothes. The roof here keeps the rain off you, and you grow no colder under it. You do best under it until the storm has passed and the chill can ease; only a lit fire would warm you through before then.
+Your hands are stiff with it, and the work goes at half its pace.
+Coins in your purse: 25.
+You are carrying: firewood (x2).
+You are making a batch of porridge — about 40 minutes of work left; it only moves along while you're at your post.
+
+## Around you
+You are inside the Tavern, your workplace, with no one else here to hear you speak.
+It is midday.
+It is about noon.
+Rain falls steady over the village, and the lanes are turning to mud.
+
+You're at your workplace.
+
+## Your hearth
+The hearth at your Tavern sits cold and dark, and the storm outside is pressing its chill into the room. Folk in the room are feeling the cold. You carry enough firewood (2) to feed it — use the stoke tool now to build the fire back up (it takes a moment).
+## The fire and your cooking
+There is no fire under the porridge in your pot at your Tavern, and a cold hearth makes a mean batch — it will go nowhere near as far.
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

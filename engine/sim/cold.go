@@ -29,7 +29,7 @@ import (
 //     chill fades once the weather passes; faster by a fire)
 //
 // A player who is away (PCPresenceStale) does not accrue, but does recover
-// (LLM-1364).
+// (LLM-1364). One who is there also grows weary with it (cold_player.go).
 //
 // Night presses harder in a storm: storm accrual (only) is scaled by
 // ColdNightMultiplierX100 during PhaseNight. Frost comes only at night, so its
@@ -233,6 +233,8 @@ func AdjustCold(elapsedMinutes int) Command {
 			now := time.Now().UTC()
 			storm := w.Environment.Weather == WeatherStorm
 			touched := 0
+			// Sent after the loop, as an event's subscribers run inside emit.
+			told := make(map[*Actor]string)
 			for _, a := range w.Actors {
 				if !coldEligible(a) {
 					continue
@@ -243,7 +245,8 @@ func AdjustCold(elapsedMinutes int) Command {
 				// held: a chill may still fade while they are away. With a rate of 0
 				// the sweep leaves both the cold and the stored fraction as they are,
 				// so on return the cold goes on from where it stopped.
-				if rate > 0 && a.Kind == KindPC && PCPresenceStale(a.LastPCSeenAt, now, PCPresenceStaleAfter(w)) {
+				away := a.Kind == KindPC && PCPresenceStale(a.LastPCSeenAt, now, PCPresenceStaleAfter(w))
+				if rate > 0 && away {
 					rate = 0
 				}
 				if rate != 0 {
@@ -272,6 +275,14 @@ func AdjustCold(elapsedMinutes int) Command {
 					}
 				}
 
+				// LLM-1503: the cold wears a player out, and they are told.
+				asleep := a.SleepingUntil != nil && a.SleepingUntil.After(now)
+				if a.Kind == KindPC && !away && !asleep {
+					if text := coldTellsOnPlayer(w, a, rate, elapsedMinutes); text != "" {
+						told[a] = text
+					}
+				}
+
 				// Storm wake for the fire-keeper (owner path; the hired twin is
 				// stamped at startLaborWork). Level-triggered while the storm
 				// runs and the fire wants wood; the WarrantedSince/TickInFlight
@@ -289,6 +300,9 @@ func AdjustCold(elapsedMinutes int) Command {
 						}, now)
 					}
 				}
+			}
+			for a, text := range told {
+				tellPlayerCold(w, a, text, now)
 			}
 			return touched, nil
 		},

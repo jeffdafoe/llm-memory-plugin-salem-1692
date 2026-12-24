@@ -35,6 +35,10 @@ type ColdSelfView struct {
 	// (sim.StormRateX100 of the indoor rate). False when the settings make that 0.
 	RoofLeaksCold bool
 
+	// WorkSlowedPct: the subject is red-cold at their post with a batch on, and the
+	// batch goes at this percentage of its pace (LLM-1503). 0 when it does not.
+	WorkSlowedPct int
+
 	// HasWarmGarment: the subject is carrying a coat/cloak (CapabilityWarms), so the
 	// storm's cold is being held off outdoors (LLM-410), and a sound one stops the
 	// frost (LLM-1361). Set only outdoors in a storm or a frost; renders a
@@ -69,7 +73,7 @@ type ShutCoatShop struct {
 // buildColdSelf classifies the subject's cold for the self-state line, or nil
 // when it is below the awareness floor. Pure over the snapshot; PublishedAt is
 // the fire clock, mirroring the sim-side actorIsWarm.
-func buildColdSelf(snap *sim.Snapshot, a *sim.ActorSnapshot) *ColdSelfView {
+func buildColdSelf(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot) *ColdSelfView {
 	if snap == nil || a == nil {
 		return nil
 	}
@@ -96,6 +100,7 @@ func buildColdSelf(snap *sim.Snapshot, a *sim.ActorSnapshot) *ColdSelfView {
 
 		RoofLeaksCold: sim.StormRateX100(snap.ColdStormIndoorsPerMinuteX100, snap.Phase, snap.ColdNightMultiplierX100) > 0,
 	}
+	view.WorkSlowedPct = coldSlowsBatch(snap, actorID, a, tier)
 	// The concrete free-relief destination for an actor caught in the open: their
 	// own home, rendered as a move_to target (the LLM-274 lesson — a steer with no
 	// destination gets narrated, not walked). Only when they have one and aren't
@@ -138,6 +143,20 @@ func buildColdSelf(snap *sim.Snapshot, a *sim.ActorSnapshot) *ColdSelfView {
 		}
 	}
 	return view
+}
+
+// coldSlowsBatch returns the percentage of its pace that the subject's own cold
+// leaves to the batch they have on, or 0 when no batch is slowed by it. It
+// follows the produce tick: the sap counts at the red line (sim.actorRedCold)
+// and between 1 and 99, and a batch goes on only at the post
+// (sim.produceTickGate) of a business not worn to a stop.
+func coldSlowsBatch(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot, tier sim.NeedTier) int {
+	sap := snap.ColdProduceSapPct
+	atPost := a.WorkStructureID != "" && a.InsideStructureID == a.WorkStructureID
+	if tier < sim.NeedRed || sap <= 0 || sap >= 100 || !atPost || !batchRunning(a) || ownerBusinessProduceBlocked(snap, actorID) {
+		return 0
+	}
+	return sap
 }
 
 // coatSellersFor splits the warm-garment sellers into those worth a walk and those
@@ -190,6 +209,20 @@ func renderColdSelf(b *strings.Builder, v *ColdSelfView) {
 	if v == nil {
 		return
 	}
+	renderColdLine(b, v)
+	// What the cold does to them (LLM-1503), after what helps: a reason to see to
+	// the fire first. Half is said as half; any other share only as slower.
+	switch {
+	case v.WorkSlowedPct == 50:
+		b.WriteString("Your hands are stiff with it, and the work goes at half its pace.\n")
+	case v.WorkSlowedPct > 0:
+		b.WriteString("Your hands are stiff with it, and the work goes slower for it.\n")
+	}
+}
+
+// renderColdLine is the felt cold and the relief: one line, and in the open the
+// garment tail under it.
+func renderColdLine(b *strings.Builder, v *ColdSelfView) {
 	var lead string
 	switch v.Tier {
 	case sim.NeedMild:

@@ -392,6 +392,8 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	s.ColdWarmRecoveryPerMinuteX100 = clampNonNegSetting(values, "cold_warm_recovery_per_minute_x100", sim.DefaultColdWarmRecoveryPerMinuteX100, &s.SettingWarnings)
 	s.ColdClearRecoveryPerMinuteX100 = clampNonNegSetting(values, "cold_clear_recovery_per_minute_x100", sim.DefaultColdClearRecoveryPerMinuteX100, &s.SettingWarnings)
 	s.ColdFrostPerMinuteX100 = clampNonNegSetting(values, "cold_frost_per_minute_x100", sim.DefaultColdFrostPerMinuteX100, &s.SettingWarnings)
+	s.ColdWearyChilledPerMinuteX100 = clampNonNegSetting(values, "cold_weary_chilled_per_minute_x100", sim.DefaultColdWearyChilledPerMinuteX100, &s.SettingWarnings)
+	s.ColdWearyRedPerMinuteX100 = clampNonNegSetting(values, "cold_weary_red_per_minute_x100", sim.DefaultColdWearyRedPerMinuteX100, &s.SettingWarnings)
 	s.ColdProduceSapPct = clampNonNegSetting(values, "cold_produce_sap_pct", sim.DefaultColdProduceSapPct, &s.SettingWarnings)
 	s.HearthBurnMinutesPerWood = parseIntSetting(values, "hearth_burn_minutes_per_wood", sim.DefaultHearthBurnMinutesPerWood)
 	s.HearthMaxBankMinutes = parseIntSetting(values, "hearth_max_bank_minutes", sim.DefaultHearthMaxBankMinutes)

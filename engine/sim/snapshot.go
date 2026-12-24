@@ -336,6 +336,11 @@ type Snapshot struct {
 	ColdStormIndoorsPerMinuteX100 int
 	ColdNightMultiplierX100       int
 
+	// ColdProduceSapPct mirrors the WorldSettings knob so the cold self-line tells
+	// a producer the work goes slower only while the produce tick slows it. 0 (also
+	// on a hand-built snapshot) is no sap, as it is for the tick.
+	ColdProduceSapPct int
+
 	// Appearances is each actor's clothes as last announced to clients (LLM-1067,
 	// AnnounceAppearances): what a client loading now is given, so the next change
 	// announced finds every client with the same. Replaced whole, never written.

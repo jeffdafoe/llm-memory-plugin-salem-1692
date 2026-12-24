@@ -692,6 +692,8 @@ var coldRateKnobs = []struct {
 	{"cold_warm_recovery_per_minute_x100", func(s sim.WorldSettings) int { return s.ColdWarmRecoveryPerMinuteX100 }},
 	{"cold_clear_recovery_per_minute_x100", func(s sim.WorldSettings) int { return s.ColdClearRecoveryPerMinuteX100 }},
 	{"cold_frost_per_minute_x100", func(s sim.WorldSettings) int { return s.ColdFrostPerMinuteX100 }},
+	{"cold_weary_chilled_per_minute_x100", func(s sim.WorldSettings) int { return s.ColdWearyChilledPerMinuteX100 }},
+	{"cold_weary_red_per_minute_x100", func(s sim.WorldSettings) int { return s.ColdWearyRedPerMinuteX100 }},
 	{"cold_produce_sap_pct", func(s sim.WorldSettings) int { return s.ColdProduceSapPct }},
 }
 

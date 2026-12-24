@@ -380,6 +380,7 @@ func _on_authenticated() -> void:
         event_client.damage_news_changed.connect(_on_damage_news_changed)
         event_client.npc_walking.connect(world.treeline_figure.on_npc_walking)
         event_client.register_client_trigger("treeline_figure", world.treeline_figure.force_show)
+        event_client.register_client_trigger("notice", _on_notice)
     event_client.world = world
     world.event_client = event_client
     event_client.connect_to_server()
@@ -971,6 +972,12 @@ func _on_pc_needs_changed(needs: Dictionary) -> void:
     if top_bar == null or not top_bar.has_method("set_needs"):
         return
     top_bar.set_needs(needs)
+
+## A line from the engine to this player alone, shown as a popup: they are
+## getting cold (LLM-1503). The engine writes the words, as it knows what helps.
+func _on_notice(detail: Dictionary) -> void:
+    Toast.notice(str(detail.get("text", "")))
+
 
 ## LLM-56: realtime per-bite need push. The engine broadcasts pc_needs_changed
 ## on every eat/drink bite (auto-repeat included); filter to the local PC and

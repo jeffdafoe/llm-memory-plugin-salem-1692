@@ -1170,6 +1170,13 @@ type Actor struct {
 	// value copy.
 	ColdCarryX100 int
 
+	// ColdWearyCarryX100 is the same remainder for the weariness that being cold
+	// adds to a player, and ColdToldTier the coldest tier they have been told of
+	// since they were last warm (cold_player.go, LLM-1503). TRANSIENT: a restart
+	// loses a fraction of a unit, and may tell a player once more.
+	ColdWearyCarryX100 int
+	ColdToldTier       NeedTier
+
 	// LastPCInputAt is the wall-clock instant of this PC's last deliberate
 	// action (move / speak / pay), stamped by touchPCInput. It drives two PC
 	// sleep behaviors (pc_sleep.go): the idle-auto-bed sweep beds a lodger PC

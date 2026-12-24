@@ -16,6 +16,7 @@ const TESTS := [
     "_test_unknown_kind_is_ignored",
     "_test_missing_or_bad_detail_is_empty",
     "_test_reregister_replaces_handler",
+    "_test_notice_shows_a_popup",
 ]
 
 var _events = null
@@ -131,4 +132,23 @@ func _test_reregister_replaces_handler() -> void:
     _events._handle_message(_frame("treeline_figure", {}))
     _check("latest handler called", _calls.size(), 1)
     _check("replaced handler not called", _other_calls.size(), 0)
+    _done()
+
+
+## LLM-1503: the engine's line to the player ("You are getting cold. …") comes up
+## as a popup, through main.gd's own handler; one with no text shows nothing.
+func _test_notice_shows_a_popup() -> void:
+    var main: Node = load("res://scripts/main.gd").new()
+    var stack: Control = root.get_node("Toast").ui_panel()
+    var before := stack.get_child_count()
+    _events.register_client_trigger("notice", main._on_notice)
+    _events._handle_message(_frame("notice", {"text": "You are getting cold."}))
+    _check("one popup", stack.get_child_count(), before + 1)
+    var words: Array = []
+    for label in stack.get_child(stack.get_child_count() - 1).find_children("*", "Label", true, false):
+        words.append(label.text)
+    _check("with the engine's words", words, ["You are getting cold."])
+    _events._handle_message(_frame("notice", {}))
+    _check("no text: no popup", stack.get_child_count(), before + 1)
+    main.free()
     _done()

@@ -247,6 +247,10 @@ type WorldSettings struct {
 	// outdoors (LLM-1361; FrostAbroad). The final rate: the night multiplier does
 	// not apply. 0 turns the frost off, and a clear night recovers as any other.
 	ColdFrostPerMinuteX100 int
+	// ColdWearyChilledPerMinuteX100 / ColdWearyRedPerMinuteX100 are the weariness
+	// a player gains while chilled and while red-cold (LLM-1503). 0 is none.
+	ColdWearyChilledPerMinuteX100 int
+	ColdWearyRedPerMinuteX100     int
 
 	// Garment wear (LLM-422; garment_wear.go). A working actor's in-use unit of a
 	// wearable garment (item_kind.wear_minutes > 0) loses GarmentWearPerMinute
@@ -2899,6 +2903,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		ColdFrostPerMinuteX100:        w.Settings.ColdFrostPerMinuteX100,
 		ColdStormIndoorsPerMinuteX100: w.Settings.ColdStormIndoorsPerMinuteX100,
 		ColdNightMultiplierX100:       w.Settings.ColdNightMultiplierX100,
+		ColdProduceSapPct:             w.Settings.ColdProduceSapPct,
 		Appearances:                   w.appearances,
 		FarmUpkeepFloor:               w.Settings.FarmUpkeepFloor,
 		FarmUpkeepCoinsPerShovel:      w.Settings.FarmUpkeepCoinsPerShovel,
