@@ -49,6 +49,23 @@ func lotsSQL(t *testing.T, way string) string {
 
 func lotsCell(x, y int) int { return (y+sim.PadY)*sim.MapW + x + sim.PadX }
 
+// lotsMoat is the tiles of the moat, by the migration; live, that is checked by it.
+func lotsMoat(t *testing.T) (tiles [][2]int) {
+	t.Helper()
+	for _, m := range regexp.MustCompile(`\((\d+), (\d+), (\d+), true, \d\)`).FindAllStringSubmatch(lotsSQL(t, "up"), -1) {
+		y, _ := strconv.Atoi(m[1])
+		first, _ := strconv.Atoi(m[2])
+		last, _ := strconv.Atoi(m[3])
+		for x := first; x <= last; x++ {
+			tiles = append(tiles, [2]int{x, y})
+		}
+	}
+	if len(tiles) != 63 {
+		t.Fatalf("the migration names %d tiles of moat, want 63", len(tiles))
+	}
+	return tiles
+}
+
 // seedMansion puts the Large Mansion, its moat, the river, the road, the gate, the
 // bushes and birches, a duck on the moat and a man where a stake will come into a
 // fresh database, as the live village has them.
@@ -65,19 +82,8 @@ func seedMansion(t *testing.T, f *integrationFixture) (land []byte) {
 		}
 		land[lotsCell(63, y)], land[lotsCell(64, y)], land[lotsCell(65, y)] = sim.TerrainShallowWater, sim.TerrainDeepWater, sim.TerrainShallowWater
 	}
-	// The moat is where the migration says that it was; live, that is checked by it.
-	moat := 0
-	for _, m := range regexp.MustCompile(`\((\d+), (\d+), (\d+), true, \d\)`).FindAllStringSubmatch(lotsSQL(t, "up"), -1) {
-		y, _ := strconv.Atoi(m[1])
-		first, _ := strconv.Atoi(m[2])
-		last, _ := strconv.Atoi(m[3])
-		for x := first; x <= last; x++ {
-			land[lotsCell(x, y)] = sim.TerrainDeepWater
-			moat++
-		}
-	}
-	if moat != 63 {
-		t.Fatalf("the migration names %d tiles of moat, want 63", moat)
+	for _, at := range lotsMoat(t) {
+		land[lotsCell(at[0], at[1])] = sim.TerrainDeepWater
 	}
 	for _, q := range []struct {
 		sql  string

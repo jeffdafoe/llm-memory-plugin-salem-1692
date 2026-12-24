@@ -16,7 +16,8 @@ const (
 	cropGap  = 9
 	fenceGap = 2
 
-	// minField is the fewest crops or fence pieces that make a field.
+	// minField is the fewest crops or fence pieces that make a field, and the fewest
+	// pieces that make a yard. One gravestone alone is only scenery.
 	minField = 8
 )
 
@@ -31,6 +32,9 @@ const (
 	catSign      = "sign"
 	catTree      = "tree"
 	catWater     = "water-features"
+	catNature    = "nature"
+	catBurying   = "burying-ground"
+	catSurvey    = "survey"
 )
 
 // tagBloomery is the furnace's object tag; its bog ore comes out of wet ground.
@@ -52,26 +56,34 @@ type plan struct {
 	// nearWork is the outlying work of a house's people: they live by it.
 	nearWork map[sim.VillageObjectID]sim.VillageObjectID
 	fields   []*field
+	yards    []*yard // see yards.go
 	// member is the building a loose thing belongs to.
 	member  map[sim.VillageObjectID]sim.VillageObjectID
 	inField map[sim.VillageObjectID]*field
+	inYard  map[sim.VillageObjectID]*yard
+	byYard  map[sim.VillageObjectID]*yard // grows round the yard, outside it
 }
 
-// field is a stretch of crops or a fenced pen, moved as one piece.
-type field struct {
+// block is things and their ground, moved as one piece. It is never mirrored.
+type block struct {
 	objects []sim.VillageObjectID
 	from    rect // where it lay on the old map
 	to      sim.TilePos
-	soil    bool // bare earth under the crops
-	pen     bool
 }
 
-func (f *field) rect() rect {
+func (f *block) rect() rect {
 	return rect{f.to.X, f.to.Y, f.to.X + f.from.x1 - f.from.x0, f.to.Y + f.from.y1 - f.from.y0}
 }
 
-func (f *field) move(t sim.TilePos) sim.TilePos {
+func (f *block) move(t sim.TilePos) sim.TilePos {
 	return sim.TilePos{X: t.X - f.from.x0 + f.to.X, Y: t.Y - f.from.y0 + f.to.Y}
+}
+
+// field is a stretch of crops or a fenced pen.
+type field struct {
+	block
+	soil bool // bare earth under the crops
+	pen  bool
 }
 
 func (b *builder) makePlan() plan {
@@ -79,13 +91,18 @@ func (b *builder) makePlan() plan {
 		nearWork: map[sim.VillageObjectID]sim.VillageObjectID{},
 		member:   map[sim.VillageObjectID]sim.VillageObjectID{},
 		inField:  map[sim.VillageObjectID]*field{},
+		inYard:   map[sim.VillageObjectID]*yard{},
+		byYard:   map[sim.VillageObjectID]*yard{},
 	}
+	b.planYards(&p)
 	var buildings, crops, fences []sim.VillageObjectID
 	for _, id := range b.ids {
 		o, a := b.m.Objects[id], b.asset(id)
 		switch {
 		case o.AttachedTo != "":
 			// An overlay goes where its object goes.
+		case p.inYard[id] != nil:
+			// So does what stands in a yard.
 		case a.IsPassage:
 			p.bridges = append(p.bridges, id)
 		case a.Category == catStructure:
@@ -117,9 +134,10 @@ func (b *builder) makePlan() plan {
 	return p
 }
 
-// gather puts things that stand within gap tiles of each other together.
-func (b *builder) gather(ids []sim.VillageObjectID, gap int, pen bool) []*field {
-	var fields []*field
+// cluster puts things that stand within gap tiles of each other together, and leaves
+// out groups of fewer than minField.
+func (b *builder) cluster(ids []sim.VillageObjectID, gap int) [][]sim.VillageObjectID {
+	var groups [][]sim.VillageObjectID
 	seen := map[sim.VillageObjectID]bool{}
 	for _, first := range ids {
 		if seen[first] {
@@ -135,11 +153,19 @@ func (b *builder) gather(ids []sim.VillageObjectID, gap int, pen bool) []*field 
 				}
 			}
 		}
-		if len(group) < minField {
-			continue
+		if len(group) >= minField {
+			groups = append(groups, group)
 		}
-		f := &field{objects: group, pen: pen}
-		at := b.old[first]
+	}
+	return groups
+}
+
+// gather makes fields of the crops or the fences.
+func (b *builder) gather(ids []sim.VillageObjectID, gap int, pen bool) []*field {
+	var fields []*field
+	for _, group := range b.cluster(ids, gap) {
+		f := &field{block: block{objects: group}, pen: pen}
+		at := b.old[group[0]]
 		f.from = rect{at.X, at.Y, at.X, at.Y}
 		for _, id := range group {
 			t := b.old[id]
@@ -182,7 +208,7 @@ func (b *builder) planMembers(p *plan, buildings []sim.VillageObjectID) {
 	most := 0
 	for _, id := range b.ids {
 		o, a := b.m.Objects[id], b.asset(id)
-		if o.AttachedTo != "" || a.IsPassage || a.Category == catStructure || p.inField[id] != nil {
+		if o.AttachedTo != "" || a.IsPassage || a.Category == catStructure || p.inField[id] != nil || p.inYard[id] != nil {
 			continue
 		}
 		prop := a.Category == catProp || a.Category == catCamp || a.Category == catSign

@@ -104,6 +104,9 @@ func (b *builder) growWoods(l *Layout) {
 	for id, pos := range l.Objects {
 		thing(id, pos.Tile())
 	}
+	for _, y := range b.plan.yards {
+		y.rect().grow(clearOfThing).each(func(t sim.TilePos) { things[cell(t)] = true })
+	}
 	for _, pos := range l.NewBridges {
 		thing(l.BridgeLike, pos.Tile())
 	}

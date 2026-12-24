@@ -109,7 +109,7 @@ func (r *roadmaker) highways() error {
 	return nil
 }
 
-// lanes join each building and field to the nearest road, the nearest first.
+// lanes join each building, field and yard to the nearest road, the nearest first.
 func (r *roadmaker) lanes() error {
 	b := r.b
 	type stop struct {
@@ -128,6 +128,11 @@ func (r *roadmaker) lanes() error {
 	}
 	for _, f := range b.plan.fields {
 		stops = append(stops, stop{"a field", b.fieldGates(f)})
+	}
+	for _, y := range b.plan.yards {
+		if y.gate != "" {
+			stops = append(stops, stop{"the yard of " + y.kind.category, []sim.TilePos{b.yardGate(y)}})
+		}
 	}
 	slices.SortStableFunc(stops, func(x, y stop) int {
 		return int(16*dist(b.square, x.from[0])) - int(16*dist(b.square, y.from[0]))
