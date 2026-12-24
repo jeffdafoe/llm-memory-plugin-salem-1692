@@ -2,9 +2,9 @@ extends SceneTree
 
 ## The web app manifest that makes the game installable on a home screen
 ## (LLM-1532): client/web/manifest.json, the link to it in the exported page, and
-## the icon and the loading screen. A mistake here shows no error in play: the
-## browser only stops offering the install, or Chrome's full-screen notice comes
-## back.
+## the icon and the loading screen with its lamp (LLM-1539). A mistake here shows
+## no error in play: the browser only stops offering the install, Chrome's
+## full-screen notice comes back, or the loading screen is a still picture.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/app_manifest_test.gd
@@ -12,6 +12,7 @@ extends SceneTree
 
 const MANIFEST_PATH := "res://web/manifest.json"
 const PRESETS_PATH := "res://export_presets.cfg"
+const DEPLOY_PATH := "res://../infrastructure/playbooks/deploy.yml"
 
 var _failures := 0
 var _checks := 0
@@ -22,10 +23,11 @@ func _initialize() -> void:
     _test_page_links_it()
     _test_icon()
     _test_loading_screen()
+    _test_loading_lamp()
     # An abort in a test skips its last checks, so the count is part of the test.
-    if _checks != 15:
+    if _checks != 22:
         _failures += 1
-        printerr("[FAIL] %d checks ran, want 15" % _checks)
+        printerr("[FAIL] %d checks ran, want 22" % _checks)
     print("\n[app_manifest_test] %d checks, %d failure(s)" % [_checks, _failures])
     if _failures == 0:
         print("[app_manifest_test] ALL PASS")
@@ -90,3 +92,25 @@ func _test_loading_screen() -> void:
     var corner := picture.get_image().get_pixel(0, 0) if picture != null else Color.WHITE
     var page: Color = ProjectSettings.get_setting("application/boot_splash/bg_color", Color.BLACK)
     _check("the page has the picture's edge colour", page.to_html(false), corner.to_html(false))
+
+
+## The lamp needs both scripts in the page, the art before the lamp, both files on
+## the server, and the game's call to put it out. Without that call it covers the
+## game for good.
+func _test_loading_lamp() -> void:
+    var presets := ConfigFile.new()
+    presets.load(PRESETS_PATH)
+    var head: String = presets.get_value("preset.0.options", "html/head_include", "")
+    var art := head.find('<script src="loading-art.js" defer></script>')
+    var lamp := head.find('<script src="loading.js" defer></script>')
+    _check("the page has the lamp after its art", art >= 0 and lamp > art, true)
+    var deploy := FileAccess.get_file_as_string(ProjectSettings.globalize_path(DEPLOY_PATH))
+    for file: String in DirAccess.get_files_at("res://web"):
+        if file != ".gdignore":
+            _check("the deploy copies %s" % file, deploy.contains("\n        - %s\n" % file), true)
+    var script := FileAccess.get_file_as_string("res://web/loading.js")
+    var main := FileAccess.get_file_as_string("res://scripts/main.gd")
+    _check("the game puts out the lamp that the page has",
+        script.contains("window.salemLamp = { out }") and main.contains("window.salemLamp.out()"), true)
+    _check("a late lamp sees that the game is ready",
+        script.contains("window.salemGameReady ||") and main.contains("window.salemGameReady = true;"), true)

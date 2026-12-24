@@ -1,0 +1,8 @@
+{
+  "model": "google/gemini-nano-banana-3",
+  "painted": "2026-12-24, through OpenRouter",
+  "aspect_ratio": "1:1",
+  "resolution": "1K",
+  "input_reference": "lantern.png",
+  "prompt": "This is the very same painting a moment after the candle in the lantern has gone out. Repaint this exact picture with the flame gone and no light of any kind coming from the lantern. Keep everything exactly where it is, at the same size and with the same outlines: the lantern, its ring handle, roof, latch and panes, the candle and its holder, the crooked branch and the pale branches behind. The candle now has only a bare black wick. The panes are dull, dark and cold. The amber glow in the fog is completely gone; where it was there is only the same cold blue-grey night fog, dim and dark. The metal is lit only by faint blue night light, with no orange or amber anywhere. Same smooth hand-painted style with visible brush shapes. No smoke, no flame, no ember, no text, no border, nothing added."
+}
