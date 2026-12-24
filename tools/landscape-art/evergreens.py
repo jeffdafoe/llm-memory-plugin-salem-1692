@@ -1,5 +1,5 @@
 """Finishes salem's evergreens from large paintings: the white pines and the
-hemlocks.
+hemlocks, and a sapling and a half-grown tree of each (paint_young.py).
 
     python tools/landscape-art/evergreens.py            # client/assets/trees/white-pine-1..4.png, hemlock-1..3.png
     python tools/landscape-art/evergreens.py --out DIR  # somewhere else
@@ -69,7 +69,7 @@ class Kind:
         self.warm = warm              # and where the sun has warmed them
         self.pale = pale              # a needle's underside, shown in the wind
         self.crown_y = crown_y        # the crown's middle, frame px: the shadow hangs on it
-        self.migration = os.path.join(B.ROOT, "migrations", migration)
+        self.migration = migration and os.path.join(B.ROOT, "migrations", migration)
         self.olive = olive            # its needles run to olive (olive_to_green)
         self.foot = round(frame[1] * frame[2])
         self.species = B.Species(
@@ -94,6 +94,13 @@ KINDS = {
         warm=["141e10", "24341a", "385024", "506c2e", "6c8a3c", "90a850", "b8c672"], pale="9cb47c", olive=True),
 }
 
+# What grows back where one was felled (broadleaves.py has the leafy ones).
+for grown in list(KINDS):
+    k = KINDS[grown]
+    for age, (frame, tall, bole) in {"sapling": ((56, 60, 0.93), 44, 3), "young": ((88, 120, 0.93), 104, 5)}.items():
+        KINDS["%s-%s" % (age, grown)] = Kind(frame=frame, tall=tall, bole=bole, crown_y=frame[1] * 0.93 - tall * 0.5, migration=None,
+                                             needles=k.needles, warm=k.warm, pale=k.pale, olive=k.olive)
+
 # name -> (snow seed, wind seed). The fourth is storm-battered: a broken top and
 # one long low limb. Place it rarely.
 TREES = {
@@ -104,6 +111,10 @@ TREES = {
     "hemlock-1": (7, 97),
     "hemlock-2": (7, 98),
     "hemlock-3": (7, 100),
+    "sapling-white-pine-1": (7, 97),
+    "sapling-hemlock-1": (7, 98),
+    "young-white-pine-1": (7, 99),
+    "young-hemlock-1": (7, 100),
 }
 
 
@@ -158,9 +169,10 @@ def cast_shadow(crown, kind):
     trees cast theirs, but flatter: this crown is twice as tall, and at the
     maples' squash its shadow would run off the frame. Smoothed first, or the
     squash turns every limb tip into a one-pixel streak."""
-    sq, lean, dx = 0.17, 0.03, 5 * S
+    sq, lean, dx = 0.17, 0.03, 5 * S if kind.frame[0] == 144 else 2 * S
     e, f = 1 / sq, kind.species.crown[1] - (B.BASE_Y - 5 * S) / sq
-    alpha = crown.filter(ImageFilter.GaussianBlur(8 * S)).point(lambda v: 255 if v > 84 else 0)
+    k = kind.frame[0] / 144                  # a young tree's is smaller all round
+    alpha = crown.filter(ImageFilter.GaussianBlur(8 * S * k)).point(lambda v: 255 if v > 84 else 0)
     return alpha.transform((B.W, B.H), Image.AFFINE,
                            (1, lean * e, -dx - lean * B.BASE_Y + lean * f, 0, e, f), resample=Image.BILINEAR)
 
@@ -302,6 +314,8 @@ def build_sheet(name):
 
 def check_migration(kind_name, kind):
     """The catalog migration names this kind's sheets, frames and loop."""
+    if kind.migration is None:
+        return []
     if not os.path.exists(kind.migration):
         return ["%s is missing" % kind.migration]
     bad = []
@@ -344,7 +358,8 @@ def check(out_dir):
             bad.append("%s: moves outside the puff" % name)
         solid = still[..., 3] > SOLID
         foot = kind.foot
-        if not solid[foot - 6, fw // 2 - 3:fw // 2 + 4].all() or not solid[foot - 1].any() or solid[foot + 1:].any():
+        trunk = solid[foot - 6, fw // 2 - 3:fw // 2 + 4]
+        if not (trunk.all() if fw == 144 else trunk.any()) or not solid[foot - 1].any() or solid[foot + 1:].any():
             bad.append("%s: the trunk is not on the anchor" % name)
         for i, f in enumerate(frames):
             if (f[:, [0, -1], 3] > 0).any() or (f[0, :, 3] > 0).any():

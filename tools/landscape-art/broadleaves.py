@@ -1,5 +1,6 @@
 """Finishes salem's broadleaf trees from large paintings: red oaks, white ashes,
-sugar maples, American chestnuts and paper birches.
+sugar maples, American chestnuts and paper birches, and the saplings and
+half-grown trees of each (paint_young.py), for a forest that grows back.
 
     python tools/landscape-art/broadleaves.py            # client/assets/trees/<name>.png
     python tools/landscape-art/broadleaves.py --out DIR --trees red-oak-1,sugar-maple-2
@@ -44,7 +45,10 @@ S = B.S
 LEAFY = ["default", "autumn-clean", "autumn-leaves"]
 STILL = ["autumn-bare", "winter-clean", "winter-leaves", "winter-snowy-top", "winter-snowy"]
 ANCHOR = 0.93
-BOLE = 22                      # rows above the anchor that are only trunk, frame px
+
+
+ALL_WAYS = ((-1, 0), (1, 0), (0, -1), (0, 1))
+UP_LEFT = ((-1, 0), (0, -1))
 
 
 def turning(start, speed, most=1.0):
@@ -55,18 +59,28 @@ def turning(start, speed, most=1.0):
 class Kind:
     """What makes one kind of broadleaf its own."""
 
-    def __init__(self, frame, bark, ramps, pale, fallen, foot, migration, twig=None, marks=(), fatten=((-1, 0), (1, 0), (0, -1), (0, 1))):
+    def __init__(self, frame, bark, ramps, pale, fallen, foot, migration, twig=None, marks=(), fatten=ALL_WAYS, leaf_fatten=(), bole=22):
         self.fw, self.fh = frame
         self.loop, self.fps = (36, 6) if self.fw * 36 <= E.MAX_TEXTURE else (28, 5)
         self.ramps = ramps            # leafy look -> (ramp, ramp, turning)
         self.pale = pale              # leafy look -> a leaf's underside, shown in the wind
         self.fallen, self.foot = fallen, foot
-        self.fatten = fatten          # which ways a bare twig grows a painting pixel; four on dense, fine twigs makes clots
-        self.migration = os.path.join(B.ROOT, "migrations", migration)
+        # Which ways a bare twig grows by a painting pixel (four on dense, fine
+        # twigs makes clots), and the same for the tree in leaf: a sapling's stem.
+        self.fatten, self.leaf_fatten = fatten, leaf_fatten
+        self.migration = migration and os.path.join(B.ROOT, "migrations", migration)
+        self.bole = bole              # rows above the anchor that are only trunk, frame px
+        self.look_args = dict(bark=bark, ramps=ramps, pale=pale, fallen=fallen, twig=twig, marks=marks)
         self.species = B.Species(
             frame=(self.fw, self.fh, ANCHOR), looks=LEAFY + STILL, leafy=tuple(LEAFY), crown=(self.fw * S * 0.5, self.fh * S * 0.4, 1, 1),
             bark=bark, twig=twig or bark, crown_bark=bark + (twig or []), extra_bark=(twig or []) + list(marks), ramps={k: (a, b, None) for k, (a, b, _) in ramps.items()},
             underside={}, fallen=fallen, foot={"autumn-leaves": foot, "autumn-bare": foot}, foot_spread=self.fw * 0.15)
+
+
+    def younger(self, frame, bole, foot, **kw):
+        """The same tree not yet grown: its colours, on a smaller frame. The
+        catalog has no row for it yet, so there is no migration to check."""
+        return Kind(frame=frame, bole=bole, foot=foot, migration=None, **kw, **self.look_args)
 
 
 OAK_GREEN = ["14281a", "20402a", "2f5830", "437036", "5c8a3e", "7ca64c", "a2c266"]
@@ -106,13 +120,19 @@ KINDS = {
         pale={"default": "8cb08a", "autumn-clean": "c4b46a", "autumn-leaves": "e0bc7c"},
         fallen=["d99a3a", "b8862e", "c8702a"], foot=30),
     "paper-birch": Kind(
-        frame=(96, 144), bark=B.BIRCH_BARK, twig=B.BIRCH_TWIG, marks=B.BIRCH_MARK, fatten=((-1, 0), (0, -1)),
+        frame=(96, 144), bark=B.BIRCH_BARK, twig=B.BIRCH_TWIG, marks=B.BIRCH_MARK, fatten=UP_LEFT,
         migration="LLM-1525e-chestnut-birch_up.sql",
         ramps={"default": (B.BIRCH_GREEN, B.BIRCH_LIME, turning(0, 0.6)), "autumn-clean": (B.BIRCH_GREEN, B.BIRCH_GOLD, turning(0.5, 2.5)),
                "autumn-leaves": (B.BIRCH_GOLD, B.BIRCH_AMBER, turning(0, 0.55))},
         pale={"default": "b0cc8c", "autumn-clean": "dccf7a", "autumn-leaves": "f4e28e"},
         fallen=["f0d03c", "d8b024", "d89628"], foot=18),
 }
+
+# What grows back where a tree was felled: a sapling a little taller than a
+# man, then a half-grown tree.
+for grown in list(KINDS):
+    KINDS["sapling-" + grown] = KINDS[grown].younger((56, 60), bole=6, foot=6, fatten=UP_LEFT, leaf_fatten=ALL_WAYS)
+    KINDS["young-" + grown] = KINDS[grown].younger((88, 104), bole=12, foot=14, fatten=UP_LEFT)
 
 # name -> (foot to top in frame px, seed)
 TREES = {
@@ -121,6 +141,10 @@ TREES = {
     "sugar-maple-1": (110, 9), "sugar-maple-2": (108, 38), "sugar-maple-3": (112, 21),
     "american-chestnut-1": (112, 3), "american-chestnut-2": (126, 14), "american-chestnut-3": (128, 45),
     "paper-birch-1": (126, 5), "paper-birch-2": (124, 17), "paper-birch-3": (122, 33),
+    "sapling-red-oak-1": (44, 31), "sapling-white-ash-1": (48, 12), "sapling-sugar-maple-1": (45, 9),
+    "sapling-american-chestnut-1": (44, 3), "sapling-paper-birch-1": (48, 5),
+    "young-red-oak-1": (84, 31), "young-white-ash-1": (88, 12), "young-sugar-maple-1": (82, 9),
+    "young-american-chestnut-1": (84, 3), "young-paper-birch-1": (90, 5),
 }
 
 
@@ -164,7 +188,7 @@ def import_pair(leaf, bare, name):
         canvas.save(painting(name, which), lossless=True, quality=100, method=6)
 
 
-def crown_of(a):
+def crown_of(a, bole):
     """Which pixels of the summer painting are leaves: green, or the yellow-olive
     of a sunlit tuft. Bark is redder and greyer; its few greenish flecks are
     alone among bark, or down at the foot, and would turn and sway like leaves."""
@@ -173,7 +197,7 @@ def crown_of(a):
     leaf = (alpha > 40) & ((g > r + 2) | ((g - b > .27 * top) & (r - g < .12 * top)))
     most = np.asarray(Image.fromarray((leaf * 255).astype("uint8")).filter(ImageFilter.MedianFilter(9))) > 0
     leaf &= most
-    leaf[int(B.BASE_Y) - BOLE * S:] = False
+    leaf[int(B.BASE_Y) - bole * S:] = False
     return leaf
 
 
@@ -212,7 +236,7 @@ def cast_shadow(body, middle):
 
 # ---------------------------------------------------------------- the snow
 
-def snow(im, seed, floor=None):
+def snow(im, seed, bole, floor=None):
     """Snow along the upper side of the limbs, deeper on the thick ones, and here
     and there on a twig. floor: only above this row, a dusting on the top."""
     a = np.asarray(im).copy()
@@ -227,7 +251,7 @@ def snow(im, seed, floor=None):
         thick[y] = run
     top = solid.copy()
     top[1:] &= ~solid[:-1]
-    top[foot - 26:] = False
+    top[foot - bole - 4:] = False
     if floor is not None:
         top[floor:] = False
     lit, mid, edge = B.rgb(B.SNOW[2]), B.rgb(B.SNOW[0]), B.rgb("8d9eae")
@@ -248,7 +272,7 @@ def snow(im, seed, floor=None):
             a[y + 2, x] = mid
     out = Image.fromarray(a)
     if floor is None:
-        half = max(14, w * .13)
+        half = max(min(14, bole), w * .13)
         ImageDraw.Draw(out).ellipse((w / 2 - half, foot - 2, w / 2 + half + 2, foot + 3), fill=B.rgb("eef3f7"))
     return out
 
@@ -261,9 +285,11 @@ def looks(name):
     sp = kind.species
     B.use_frame(sp)
     leaf = Image.open(painting(name, "leaf")).convert("RGBA")
+    if kind.leaf_fatten:
+        leaf = thicken(leaf, kind.leaf_fatten)
     bare = thicken(Image.open(painting(name, "bare")).convert("RGBA"), kind.fatten)
     a = np.asarray(leaf)
-    crown = crown_of(a)
+    crown = crown_of(a, kind.bole)
     mask = Image.fromarray((crown * 255).astype("uint8"))
     lum = a[..., :3].astype(float) @ E.LUMA
     dark, light = np.percentile(lum[crown & (a[..., 3] > E.SOLID)], (1, 99))
@@ -289,9 +315,9 @@ def looks(name):
             B.foot_leaves(ImageDraw.Draw(body), random.Random(seed + 4), 16, B.DRY_LEAVES, sp)
         sprite = B.shrink(sp, look, body, shadow, crown_mask, ramps)
         if look == "winter-snowy":
-            sprite = snow(sprite, seed)
+            sprite = snow(sprite, seed, kind.bole)
         if look == "winter-snowy-top":
-            sprite = snow(sprite, seed, floor=round(middle / S))
+            sprite = snow(sprite, seed, kind.bole, floor=round(middle / S))
         out[look] = np.asarray(sprite)
     small = np.asarray(mask.resize((kind.fw, kind.fh), Image.BOX)) >= 128
     return out, small
@@ -338,14 +364,15 @@ def check(out_dir, names):
             frames = [a[y:y + fh, x + i * fw:x + (i + 1) * fw] for i in range(count)]
             still = frames[0]
             solid = still[..., 3] > E.SOLID
-            if not solid[foot - 6, fw // 2 - 1:fw // 2 + 2].all():
+            trunk = solid[foot - 6, fw // 2 - 2:fw // 2 + 2]
+            if not (trunk[1:].all() if fw > 56 else trunk.any()):       # a sapling's stem is a pixel or two wide
                 bad.append("%s %s: the trunk is not on the anchor" % (name, look))
             if count > 1 and any((f != still).any() for f in frames[:count - len(B.PUFF)]):
                 bad.append("%s %s: moves outside the puff" % (name, look))
             for i, f in enumerate(frames):
                 if (f[:, [0, -1], 3] > E.SOLID).any() or (f[0, :, 3] > 0).any():
                     bad.append("%s %s: frame %d touches the frame's edge" % (name, look, i))
-                if (f[foot - BOLE:] != still[foot - BOLE:]).any():
+                if (f[foot - kind.bole:] != still[foot - kind.bole:]).any():
                     bad.append("%s %s: frame %d moves the trunk's foot" % (name, look, i))
         if (a[3 * fh:, len(STILL) * fw:, 3] > 0).any():
             bad.append("%s: something lies beside the still looks" % name)
@@ -359,6 +386,8 @@ def check(out_dir, names):
 
 def check_migration(kind_name):
     kind = KINDS[kind_name]
+    if kind.migration is None:
+        return []
     if not os.path.exists(kind.migration):
         return ["%s is missing" % kind.migration]
     with open(kind.migration, encoding="utf-8") as f:
