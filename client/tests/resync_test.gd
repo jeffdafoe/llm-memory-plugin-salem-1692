@@ -237,7 +237,8 @@ func _test_view_goes_to_the_player_after_a_rebuild() -> void:
 
     main._on_ws_reconnected()
     _check("the village is rebuilt and the player asked for", [world.rebuilds, main.refetches], [1, 1])
-    _check("the view waits for the answer", camera.went_to, [first] as Array[Vector2])
+    main._on_pc_me_completed(HTTPRequest.RESULT_SUCCESS, 502, PackedStringArray(), PackedByteArray())
+    _check("the view waits for a good answer", camera.went_to, [first] as Array[Vector2])
     answer.call()
     _check("rebuilt: to where the player is now", camera.went_to, [first, second] as Array[Vector2])
     answer.call()

@@ -1445,6 +1445,9 @@ func _bootstrap_pc_refetch() -> void:
     if _pc_http_me == null:
         _bootstrap_pc()
         return
+    # One still on its way would make this request fail as busy, and its answer
+    # is from before the save or the reconnect.
+    _pc_http_me.cancel_request()
     var headers := Auth.auth_headers()
     _pc_sleep_frame = false
     var err := _pc_http_me.request(Auth.api_base + "/api/village/pc/me",
