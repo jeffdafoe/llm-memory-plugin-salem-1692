@@ -251,8 +251,8 @@ func settleCompletedLabor(w *World, offer *LaborOffer, now time.Time) {
 	// EITHER leg resolves the whole reward unpaid (failed_unavailable,
 	// WorkPerformed=true → the LLM-165 stiffed-worker facts, and the LLM-1014
 	// labor_unpaid notice and rows for each party) rather than
-	// part-paying — a partial wage is a new ambiguity the fiction then has
-	// to explain, and the unpaid path already narrates cleanly.
+	// part-paying: the unpaid path narrates cleanly, and the employer can hand
+	// over what he has afterwards, in his own words (PayWage, LLM-1536).
 	canPay := worker != nil &&
 		employer != nil &&
 		employerCanCoverLaborReward(w, employer, offer) &&
@@ -269,6 +269,7 @@ func settleCompletedLabor(w *World, offer *LaborOffer, now time.Time) {
 		if employer == nil || worker == nil {
 			log.Printf("sim/labor: completion of offer %d found worker/employer missing — resolving unpaid", offer.ID)
 		}
+		openWageDebt(w, offer, now) // LLM-1536: what stays owed, for the employer to pay later
 		finalizeLaborTerminal(w, offer, LaborTerminalStateFailedUnavailable, true, now)
 		return
 	}

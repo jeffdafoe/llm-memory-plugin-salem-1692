@@ -1107,7 +1107,8 @@ func registerTools(r *handlers.Registry, searcher llm.MemorySearcher, writer llm
 		// pay_with_item — the commerce/purchase path (family split for cache
 		// order, LLM-328). NPCs have no bare-coin tool (LLM-726): its free-text
 		// memo let coin move for goods that never moved and for remembered
-		// debts paid again and again. Coin moves only against goods or a hire.
+		// debts paid again and again. Coin moves only against goods, a hire, or a
+		// wage that the engine recorded as unpaid (pay_wage, LLM-1536).
 		// PCs still pay via /pc/pay.
 		{"pay_with_item", handlers.RegisterPayWithItem},
 		{"sell", handlers.RegisterSceneQuote},
@@ -1139,6 +1140,7 @@ func registerTools(r *handlers.Registry, searcher llm.MemorySearcher, writer llm
 		{"accept_work", handlers.RegisterAcceptWork},
 		{"decline_work", handlers.RegisterDeclineWork},
 		{"call_off_work", handlers.RegisterCallOffWork},
+		{"pay_wage", handlers.RegisterPayWage}, // LLM-1536: only an employer with an unpaid wage, its worker beside him
 		// pay-with-item resolution group: advertised only to a seller with a
 		// pending offer (accept/decline/counter) or a buyer with a standing one
 		// (withdraw) — the pay_with_item head itself is in the common block above.

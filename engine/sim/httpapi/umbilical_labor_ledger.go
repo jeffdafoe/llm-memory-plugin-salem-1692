@@ -85,6 +85,20 @@ type UmbilicalLaborLedgerDTO struct {
 	Total           int             `json:"total"`
 	Returned        int             `json:"returned"`
 	Offers          []LaborOfferDTO `json:"offers"`
+	// WageDebts: the wages still owed for finished jobs, all of them (LLM-1536).
+	WageDebts []WageDebtDTO `json:"wage_debts,omitempty"`
+}
+
+// WageDebtDTO is one wage that the employer could not pay when the job ended. Owed is what
+// is left of it.
+type WageDebtDTO struct {
+	LaborID      uint64    `json:"labor_id"`
+	EmployerID   string    `json:"employer_id"`
+	EmployerName string    `json:"employer_name,omitempty"`
+	WorkerID     string    `json:"worker_id"`
+	WorkerName   string    `json:"worker_name,omitempty"`
+	Owed         string    `json:"owed"`
+	Since        time.Time `json:"since"`
 }
 
 // handleUmbilicalLaborLedger dumps the live labor ledger off the published
@@ -109,6 +123,17 @@ func umbilicalLaborLedgerFromSnapshot(snap *sim.Snapshot, limit int) UmbilicalLa
 	}
 	if snap == nil {
 		return out
+	}
+	for _, d := range sim.SortedWageDebts(snap.WageDebts, func(*sim.WageDebt) bool { return true }) {
+		out.WageDebts = append(out.WageDebts, WageDebtDTO{
+			LaborID:      uint64(d.LaborID),
+			EmployerID:   string(d.EmployerID),
+			EmployerName: snapshotActorName(snap.Actors, d.EmployerID),
+			WorkerID:     string(d.WorkerID),
+			WorkerName:   snapshotActorName(snap.Actors, d.WorkerID),
+			Owed:         sim.FormatPayment(snap.ItemKinds, d.Coins, d.Goods),
+			Since:        d.Since,
+		})
 	}
 	offers := make([]*sim.LaborOffer, 0, len(snap.LaborLedger))
 	for _, o := range snap.LaborLedger {

@@ -331,6 +331,8 @@ func courtPaidText(in func(mine, theirs string) string, other string, r CourtRec
 		after = " for " + bought
 	case rowText(r, "lodging_grant") != "":
 		after = " for " + purpose
+	case rowNumber(r.Payload, "wage_labor_id") > 0: // the engine's words (LLM-1536)
+		after = " for " + purpose
 	case purpose != "":
 		// Coins handed over with no sale. Only the payer reads their own words for it: to
 		// the other one they are a claim, not something that happened (LLM-1019).

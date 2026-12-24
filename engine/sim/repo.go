@@ -29,6 +29,7 @@ type Repository struct {
 	CourtCases           CourtCasesRepo
 	DoorNotes            DoorNotesRepo
 	ChangeNotices        ChangeNoticesRepo
+	WageDebts            WageDebtsRepo
 	Story                StoryRepo
 	Contacts             ContactsRepo
 	Sightings            SightingsRepo
@@ -270,6 +271,14 @@ type DoorNotesRepo interface {
 type ChangeNoticesRepo interface {
 	LoadAll(ctx context.Context) ([]StoredNotice, error)
 	SaveSnapshot(ctx context.Context, tx Tx, notices []StoredNotice) error
+}
+
+// WageDebtsRepo loads and checkpoints the wages still owed for finished jobs (LLM-1536).
+// SaveSnapshot replaces the whole set, in the SaveWorld Tx, so a debt and the purses it is
+// paid from are saved together. LoadAll runs at FinalizeLoad.
+type WageDebtsRepo interface {
+	LoadAll(ctx context.Context) ([]*WageDebt, error)
+	SaveSnapshot(ctx context.Context, tx Tx, debts map[LaborID]*WageDebt) error
 }
 
 // StoryRepo loads the story catalog and loads + checkpoints each player's

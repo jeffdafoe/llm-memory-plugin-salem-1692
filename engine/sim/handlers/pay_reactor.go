@@ -62,6 +62,10 @@ func handlePaidWarrants(w *sim.World, evt sim.Event) {
 	}
 	now := time.Now().UTC()
 	excerpt := paid.ForText
+	payment := ""
+	if paid.Wage != nil {
+		payment = paid.Wage.Payment
+	}
 	meta := sim.WarrantMeta{
 		TriggerActorID: paid.BuyerID,
 		Force:          false,
@@ -70,6 +74,7 @@ func handlePaidWarrants(w *sim.World, evt sim.Event) {
 			Buyer:   paid.BuyerID,
 			Amount:  paid.Amount,
 			ForText: excerpt,
+			Payment: payment,
 		},
 		SourceEventID: paid.EventID(),
 		RootEventID:   paid.RootEventID(),

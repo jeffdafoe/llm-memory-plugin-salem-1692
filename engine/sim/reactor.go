@@ -250,6 +250,9 @@ type PaidWarrantReason struct {
 	Buyer   ActorID
 	Amount  int
 	ForText string
+	// Payment is what was handed over, in words, for a payment on an unpaid wage
+	// (LLM-1536), which can be in goods. "" for coins alone, which Amount gives.
+	Payment string
 }
 
 func (PaidWarrantReason) isWarrantReason()             {}

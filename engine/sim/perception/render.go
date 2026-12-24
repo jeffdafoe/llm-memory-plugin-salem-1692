@@ -305,6 +305,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	renderHandsOnTheWay(&ephemeral, p.HandsOnTheWay, nameOf, p.ItemNouns)
 	renderBookedWork(&ephemeral, p.BookedWork, nameOf, p.ItemNouns)
 	renderBookedHands(&ephemeral, p.BookedHands, nameOf, p.ItemNouns)
+	renderWageDebts(&ephemeral, p.WageDebts, nameOf, p.ItemNouns)
 	renderPendingLaborOfferOut(&ephemeral, p.PendingLaborOfferOut, nameOf, p.ItemNouns)
 	// Stable: the identity block renders to its own stream (LLM-501) — the
 	// adapter routes it to the provider-cached system zone, so the memoir
@@ -5581,6 +5582,9 @@ func renderWarrantLine(n int, w sim.WarrantMeta, nameOf func(sim.ActorID) string
 	case sim.NPCSpeechWarrantReason:
 		return renderSpeechWarrantLine(n, nameOf(r.Speaker), r.Excerpt, maxTextBytes)
 	case sim.PaidWarrantReason:
+		if r.Payment != "" { // on an unpaid wage, and perhaps in goods (LLM-1536)
+			return fmt.Sprintf("%d. %s paid you %s, for %s.\n", n, nameOf(r.Buyer), sanitizeInline(r.Payment), sanitizeInline(r.ForText)), false
+		}
 		return renderPaidWarrantLine(n, nameOf(r.Buyer), r.Amount, r.ForText, maxTextBytes)
 	case sim.IdleBackstopWarrantReason:
 		return renderIdleBackstopWarrantLine(n, r.QuietDuration), false

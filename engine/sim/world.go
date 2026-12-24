@@ -1331,6 +1331,10 @@ type World struct {
 	// lost offer is just a deal that didn't happen. See labor_ledger.go.
 	LaborLedger map[LaborID]*LaborOffer
 
+	// WageDebts are the wages of finished jobs that the employer could not pay, by job
+	// (LLM-1536, wage_debt.go). Saved with the checkpoint. World-goroutine-only.
+	WageDebts map[LaborID]*WageDebt
+
 	// GuestPasses: who a resident has let into their home, and until when
 	// (LLM-20, let_in.go) — structure → guest → pass. A pass is one more leg of
 	// structureMembershipAllows. Memory only and restart-lossy: a lost pass is a
@@ -2323,6 +2327,10 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	if err := w.rehydrateLaborContractsOnLoad(ctx); err != nil {
 		return fmt.Errorf("sim: FinalizeLoad: rehydrate labor contracts: %w", err)
 	}
+	// LLM-1536: the wages still owed for finished jobs. After the actors, whom they name.
+	if err := w.rehydrateWageDebtsOnLoad(ctx); err != nil {
+		return fmt.Errorf("sim: FinalizeLoad: rehydrate wage debts: %w", err)
+	}
 	// LLM-654: notice-board content is in-memory only, so a well still broken
 	// at boot gets its pinned notices reposted now rather than at the crier's
 	// next visit.
@@ -3003,6 +3011,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 	for id, o := range w.LaborLedger {
 		snap.LaborLedger[id] = CloneLaborOffer(o)
 	}
+	snap.WageDebts = cloneWageDebts(w.WageDebts)
 	for id, n := range w.NoticeboardContent {
 		if n == nil {
 			continue

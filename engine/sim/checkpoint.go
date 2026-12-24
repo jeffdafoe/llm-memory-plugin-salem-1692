@@ -44,7 +44,10 @@ type CheckpointSnapshot struct {
 	// — en_route + working offers only (LLM-259). Filtered at build time (below):
 	// pending and terminal offers are never checkpointed. SaveWorld mirrors this
 	// exact set into labor_contract, so a restart resumes the arrangement.
-	LaborContracts  map[LaborID]*LaborOffer
+	LaborContracts map[LaborID]*LaborOffer
+	// WageDebts: the wages still owed for finished jobs (LLM-1536), in the same Tx as the
+	// purses they are paid from.
+	WageDebts       map[LaborID]*WageDebt
 	Environment     WorldEnvironment
 	Phase           Phase
 	MutableSettings MutableWorldSettings
@@ -255,6 +258,7 @@ func (w *World) BuildCheckpointSnapshot() *CheckpointSnapshot {
 		}
 		cp.LaborContracts[id] = CloneLaborOffer(o)
 	}
+	cp.WageDebts = cloneWageDebts(w.WageDebts)
 	return cp
 }
 
