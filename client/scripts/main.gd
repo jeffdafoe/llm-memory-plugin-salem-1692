@@ -180,6 +180,10 @@ var _pc_exists: bool = false
 # umbilical instead of a silently-frozen curtain. _world_ready_fired guards it.
 const _WORLD_READY_WATCHDOG_SECONDS: float = 20.0
 var _world_ready_fired: bool = false
+# The web page's loading lamp (client/web/loading.js) lies over the game until
+# the village or the login form is ready. If neither comes in this time, it goes
+# out and shows the game as it is, with any message it has for the player.
+const _LOADING_LAMP_LONGEST_SECONDS: float = 30.0
 # PC's actor.id from /pc/me — used to recognize the player's own PC in
 # WS broadcasts like npc_arrived. Empty until the first /pc/me response.
 var _pc_actor_id: String = ""
@@ -306,10 +310,21 @@ func _ready() -> void:
     # React to mid-session 401s — drop the user back on the login screen.
     Auth.session_expired.connect(_on_session_expired)
 
+    get_tree().create_timer(_LOADING_LAMP_LONGEST_SECONDS).timeout.connect(_put_out_loading_lamp)
+
 func _on_auth_ready() -> void:
     if Auth.authenticated:
         _on_authenticated()
-    # If not authenticated, the login screen is already visible
+    else:
+        # The login screen is already there, under the lamp.
+        _put_out_loading_lamp()
+
+## The flame of the page's loading lamp goes out, the screen goes black, and the
+## game fades in (LLM-1539). Does nothing after the first time. While the page is
+## black, the game's own curtain fades unseen.
+func _put_out_loading_lamp() -> void:
+    if OS.has_feature("web"):
+        JavaScriptBridge.eval("window.salemLamp && window.salemLamp.out();")
 
 func _on_authenticated() -> void:
     # A login after a session expiry starts over from a fresh page (LLM-1223):
@@ -1103,6 +1118,7 @@ func _show_login_screen(message: String) -> void:
     editor.active = false
     camera.editor_active = false
     world.roaming_fish.editing = false
+    _put_out_loading_lamp()
     if login_screen != null:
         login_screen.modulate = Color(1, 1, 1, 1)
         login_screen.visible = true
@@ -2398,6 +2414,7 @@ const _WORLD_READY_FADE_DURATION: float = 0.4
 func _on_world_ready() -> void:
     _world_ready_fired = true
     _set_modal_blocker("world_loading", false)
+    _put_out_loading_lamp()
     if login_screen == null:
         return
     var t: Tween = create_tween()
