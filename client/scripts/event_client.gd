@@ -48,6 +48,11 @@ signal pc_idle_prompt_cleared(actor_id: String)
 ## bar immediately, instead of waiting on the ~10s /pc/me poll.
 signal pc_needs_changed(actor_id: String, needs: Dictionary)
 
+## The local player's story moved (LLM-893): Standing, rank, open mission. The
+## engine sends it to this player's sockets only, so there is no actor to check.
+## The same object as /pc/me's story.
+signal story_changed(story: Dictionary)
+
 ## LLM-654: the town's broken-things news changed (a well broke or was mended,
 ## or the chest crossed the line where it can pay the bounty). The sprite and
 ## the boards ride their own frames; main.gd uses this to refresh the ticker's
@@ -415,6 +420,8 @@ func _handle_message(data: String) -> void:
                 str(event_data.get("actor_id", "")),
                 event_data.get("needs", {})
             )
+        "story_changed":
+            story_changed.emit(event_data)
         "pay_offer":
             # pay-with-item lifecycle (ZBBS-WORK-296). Routed through world
             # like npc_spoke: world resolves buyer/seller ids -> display

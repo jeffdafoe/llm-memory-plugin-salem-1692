@@ -355,9 +355,8 @@ func _on_authenticated() -> void:
         _build_ui()
 
     # Update username display
-    top_bar.set_username(Auth.username)
-    top_bar.set_edit_visible(Auth.can_edit)
-    top_bar.set_config_visible(Auth.can_edit)
+    top_bar.menu.set_username(Auth.username)
+    top_bar.menu.set_admin(Auth.can_edit)
     top_bar.visible = true
 
     # Connect WebSocket event stream for real-time sync
@@ -375,6 +374,7 @@ func _on_authenticated() -> void:
         event_client.pc_sleep_started.connect(_on_pc_sleep_started)
         event_client.pc_sleep_ended.connect(_on_pc_sleep_ended)
         event_client.pc_needs_changed.connect(_on_event_pc_needs_changed)
+        event_client.story_changed.connect(top_bar.menu.set_story)
         event_client.pc_idle_prompt.connect(_on_pc_idle_prompt)
         event_client.pc_idle_prompt_cleared.connect(_on_pc_idle_prompt_cleared)
         event_client.damage_news_changed.connect(_on_damage_news_changed)
@@ -477,25 +477,32 @@ func _on_npc_attributes_changed_from_world(npc_id: String, attributes: Array) ->
         editor_panel.apply_npc_attributes_external(npc_id, attributes)
 
 func _build_ui() -> void:
-    # Top bar — lives on the editor CanvasLayer
+    # Top bar — on a layer of its own, above the room window: that window's
+    # dimming fills the screen, and the bar must work inside a room (LLM-1393).
     # Set script before adding to tree so _ready() fires correctly
+    var top_bar_layer := CanvasLayer.new()
+    top_bar_layer.name = "TopBarLayer"
+    top_bar_layer.layer = TopBarScript.LAYER
+    add_child(top_bar_layer)
     top_bar = PanelContainer.new()
     top_bar.set_script(TopBarScript)
-    editor.add_child(top_bar)
+    top_bar_layer.add_child(top_bar)
 
     # Wire top bar signals after it's in the tree and _ready has run
-    top_bar.edit_toggled.connect(_on_edit_toggled)
-    top_bar.config_pressed.connect(_on_config_pressed)
-    top_bar.logout_pressed.connect(_on_logout)
-    top_bar.dress_pressed.connect(_open_character_creator)
+    top_bar.menu.edit_toggled.connect(_on_edit_toggled)
+    top_bar.menu.config_pressed.connect(_on_config_pressed)
+    top_bar.menu.logout_pressed.connect(_on_logout)
+    top_bar.menu.clothes_pressed.connect(_open_character_creator)
+    camera.register_ui_panel(top_bar.menu.ui_panel())
+    editor.menu_panel = top_bar.menu.ui_panel()
     # The village date and hour in the title (LLM-840, LLM-854). Seeded from the
     # world's cache in case its first /api/village/world read landed before this
     # connect.
     if world != null:
-        world.village_date_changed.connect(top_bar.set_village_date)
-        world.village_hour_changed.connect(top_bar.set_village_hour)
-        top_bar.set_village_date(world.village_date, world.village_season, world.village_month_overridden)
-        top_bar.set_village_hour(world.village_hour)
+        world.village_date_changed.connect(top_bar.menu.set_village_date)
+        world.village_hour_changed.connect(top_bar.menu.set_village_hour)
+        top_bar.menu.set_village_date(world.village_date, world.village_season, world.village_month_overridden)
+        top_bar.menu.set_village_hour(world.village_hour)
 
     # Config panel — full-screen overlay on a higher CanvasLayer
     var config_layer = CanvasLayer.new()
@@ -606,17 +613,18 @@ func _build_ui() -> void:
     # state on every poll, not just on detected client-side decreases.
     if talk_panel_layer.has_signal("dwelling_attributes_changed") and top_bar != null:
         talk_panel_layer.dwelling_attributes_changed.connect(_on_pc_dwelling_attributes_changed)
-    # Character name → top bar's username slot. Talk panel emits the
-    # display_name from /pc/me; top bar shows it instead of the login,
+    # Character name → the menu's name line. Talk panel emits the
+    # display_name from /pc/me; the menu shows it instead of the login,
     # falling back to the login when no PC exists (empty payload).
     if talk_panel_layer.has_signal("character_name_changed") and top_bar != null:
         talk_panel_layer.character_name_changed.connect(_on_pc_character_name_changed)
-    # Lodging → top bar's "Lodged at …" chip (LLM-38). Talk panel emits the
-    # PC's active lodging from /pc/me; top bar shows/hides the chip.
+    # Lodging → the menu's "Lodged at …" line (LLM-38). Talk panel emits the
+    # PC's active lodging from /pc/me; the menu shows/hides the line.
     if talk_panel_layer.has_signal("lodging_changed") and top_bar != null:
         talk_panel_layer.lodging_changed.connect(_on_pc_lodging_changed)
-    if talk_panel_layer.has_signal("camp_changed") and top_bar != null and top_bar.has_method("set_camp"):
-        talk_panel_layer.camp_changed.connect(top_bar.set_camp)
+    if talk_panel_layer.has_signal("camp_changed") and top_bar != null:
+        talk_panel_layer.camp_changed.connect(top_bar.menu.set_camp)
+        talk_panel_layer.story_changed.connect(top_bar.menu.set_story)
     # Pay modal blocks world input. Without this, a click on the
     # Confirm button propagates into the world's PC-walk handler and
     # the character starts walking under the open modal.
@@ -673,14 +681,14 @@ func _build_ui() -> void:
     notice_panel_layer.closed.connect(func(): _set_modal_blocker("notice", false))
 
     # Credits scroll (LLM-777) — the build and the credits, opened from the
-    # top bar's title. Modal tier, like the notice panel.
+    # menu. Modal tier, like the notice panel.
     credits_scroll_layer = CanvasLayer.new()
     credits_scroll_layer.name = "CreditsScrollLayer"
     credits_scroll_layer.set_script(CreditsScrollScript)
     add_child(credits_scroll_layer)
     credits_scroll_layer.opened.connect(func(): _set_modal_blocker("credits", true))
     credits_scroll_layer.closed.connect(func(): _set_modal_blocker("credits", false))
-    top_bar.title_pressed.connect(credits_scroll_layer.open)
+    top_bar.menu.credits_pressed.connect(credits_scroll_layer.open)
 
     # Repair panel (LLM-690) — the town's repair work: opens on the arrival
     # thought's offer (talk panel) when the walk was to that work
@@ -739,7 +747,6 @@ func _build_ui() -> void:
     interior_panel_layer.name = "InteriorPanelLayer"
     interior_panel_layer.set_script(InteriorPanelScript)
     add_child(interior_panel_layer)
-    _place_interior_under_talk()
     interior_panel_layer.world = world
     interior_panel_layer.opened.connect(func(): _set_modal_blocker("interior", true))
     interior_panel_layer.closed.connect(func(): _set_modal_blocker("interior", false))
@@ -999,14 +1006,14 @@ func _on_pc_dwelling_attributes_changed(attrs: PackedStringArray) -> void:
 ## override layer happens here on every /pc/me poll.
 func _on_pc_character_name_changed(name: String) -> void:
     _pc_character_name = name
-    if top_bar == null or not top_bar.has_method("set_character_name"):
+    if top_bar == null:
         return
-    top_bar.set_character_name(name)
+    top_bar.menu.set_character_name(name)
 
 func _on_pc_lodging_changed(inn_name: String, until_label: String) -> void:
-    if top_bar == null or not top_bar.has_method("set_lodging"):
+    if top_bar == null:
         return
-    top_bar.set_lodging(inn_name, until_label)
+    top_bar.menu.set_lodging(inn_name, until_label)
 
 func _on_edit_toggled(active: bool) -> void:
     editor_panel.visible = active
@@ -1062,8 +1069,7 @@ func _show_login_screen(message: String) -> void:
     if credits_scroll_layer != null:
         credits_scroll_layer.close()
     if top_bar != null:
-        top_bar.set_edit_visible(false)
-        top_bar.set_config_visible(false)
+        top_bar.menu.set_admin(false)
         top_bar.visible = false
     if editor_panel != null:
         editor_panel.visible = false
@@ -1323,8 +1329,8 @@ func _on_pc_me_completed(result: int, code: int, _headers: PackedStringArray, bo
     _pc_character_name = str(data.get("character_name", ""))
     var sprite = data.get("sprite", null)
     _pc_sprite = sprite if sprite is Dictionary else {}
-    if top_bar != null and top_bar.has_method("set_dress_visible"):
-        top_bar.set_dress_visible(_pc_exists)
+    if top_bar != null:
+        top_bar.menu.set_clothes_visible(_pc_exists)
     if str(data.get("sprite_id", "")) != "":
         # PC already has a sprite — nothing to bootstrap. The shirt icon
         # reopens the creator.
@@ -1332,7 +1338,7 @@ func _on_pc_me_completed(result: int, code: int, _headers: PackedStringArray, bo
     _open_character_creator()
 
 ## Open the character creator (LLM-691) — on first login (no PC, or a PC
-## with no sprite yet) and from the top bar's shirt icon.
+## with no sprite yet) and from the menu's Your clothes.
 func _open_character_creator() -> void:
     if character_creator == null or character_creator.visible:
         return
@@ -2062,13 +2068,6 @@ func _local_pc_counter() -> String:
         return ""
     return StallScenes.stall_at(world, Catalog.assets, StallScenes.standing_tile(world.placed_npcs[_pc_actor_id]))
 
-## Put the room one layer under the talk panel (which sets its own layer in
-## _ready), so talk opened from the room comes up in front of it and the room
-## stays in view behind the conversation.
-func _place_interior_under_talk() -> void:
-    if interior_panel_layer != null and talk_panel_layer != null:
-        interior_panel_layer.layer = talk_panel_layer.layer - 1
-
 ## A click on a person in the room opens the talk panel (talk goes through
 ## the huddle; there is no per-person target). The room stays open behind it.
 func _on_interior_person_clicked(_npc_id: String) -> void:
@@ -2163,6 +2162,11 @@ func _set_modal_blocker(blocker_name: String, enabled: bool) -> void:
         return
     if enabled:
         _modal_blockers[blocker_name] = true
+        # The menu closes on any press outside it, so left open it would take
+        # the first press on a window that opens over it (the Pay box can open by
+        # itself). A room's window is under the bar, and the menu works in it.
+        if blocker_name != "interior" and top_bar != null:
+            top_bar.menu.close()
     else:
         _modal_blockers.erase(blocker_name)
     camera.modal_open = not _modal_blockers.is_empty()

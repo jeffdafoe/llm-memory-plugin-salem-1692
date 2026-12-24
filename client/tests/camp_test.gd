@@ -13,7 +13,7 @@ const TESTS := [
     "_test_tent_raised",
     "_test_world_faces_the_piece",
     "_test_beat_from_frame_and_dto",
-    "_test_home_chip",
+    "_test_home_line",
     "_test_fire_game",
     "_test_fire_helpers",
     "_test_fire_panel",
@@ -146,21 +146,24 @@ func _test_beat_from_frame_and_dto() -> void:
     _completed[_current] = true
 
 
-## The top bar's home chip: a paid room shows first, else a pitched tent.
-func _test_home_chip() -> void:
-    var bar: Control = load("res://scripts/top_bar.gd").new()
-    root.add_child(bar)
-    bar.set_camp(true, "by the Inn")
-    _check("tent pitched: home chip", bar.lodging_label.text, "Home: your tent")
-    _check("tent pitched: says where", bar.lodging_label.tooltip_text, "Your tent is pitched by the Inn.")
-    _check("tent pitched: shown", bar.lodging_label.visible, true)
-    bar.set_lodging("Inn", "")
-    _check("a room as well: the room shows", bar.lodging_label.text, "Lodged at Inn")
-    bar.set_lodging("", "")
-    _check("room gone: back to the tent", bar.lodging_label.text, "Home: your tent")
-    bar.set_camp(false, "")
-    _check("tent struck: hidden", bar.lodging_label.visible, false)
-    bar.queue_free()
+## The menu's home line: a paid room shows first, else a pitched tent.
+func _test_home_line() -> void:
+    var menu: Control = load("res://scripts/game_menu.gd").new()
+    root.add_child(menu)
+    menu.set_camp(true, "by the Inn")
+    _check("tent pitched: says where", menu.lodging_label.text, "Home: your tent, by the Inn")
+    _check("tent pitched: shown", menu.lodging_label.visible, true)
+    menu.set_camp(true, "")
+    _check("tent pitched, no place known", menu.lodging_label.text, "Home: your tent")
+    menu.set_lodging("the Inn", "through 23 December")
+    _check("a room as well: the room shows", menu.lodging_label.text, "Lodged at the Inn, paid through 23 December")
+    menu.set_lodging("the Inn", "")
+    _check("a room with no end known", menu.lodging_label.text, "Lodged at the Inn")
+    menu.set_lodging("", "")
+    _check("room gone: back to the tent", menu.lodging_label.text, "Home: your tent")
+    menu.set_camp(false, "")
+    _check("tent struck: hidden", menu.lodging_label.visible, false)
+    menu.queue_free()
     _completed[_current] = true
 
 

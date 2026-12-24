@@ -752,7 +752,6 @@ func _test_click_to_talk() -> void:
     main.world = _world
     main.talk_panel_layer = talk
     main.interior_panel_layer = _panel
-    main._place_interior_under_talk()
     var on_click := Callable(main, "_on_interior_person_clicked")
     _panel.person_clicked.connect(on_click)
 
@@ -767,7 +766,10 @@ func _test_click_to_talk() -> void:
     click.position = (Vector2(_panel.room["keeper"]["x"], _panel.room["keeper"]["y"]) + Vector2(0, -10)) * 4
     _tap_stage(click.position)
     _check("a click on a person opens the talk panel", talk.get("opened"), 1)
-    _check("talk sits above the room", talk.layer > _panel.layer, true)
+    # The bar in between: the room's backdrop would take its presses (LLM-1393).
+    var bar_layer: int = load("res://scripts/top_bar.gd").LAYER
+    _check("the top bar sits above the room, the talk above both",
+        _panel.layer < bar_layer and bar_layer < talk.layer, true)
     _check("the room stays open behind the talk", _panel.is_open(), true)
     click.position = Vector2(2, 2) * 4
     _tap_stage(click.position)

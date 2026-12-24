@@ -1,7 +1,7 @@
 extends SceneTree
 
-## Headless harness for LLM-840: the village date and season in the top bar
-## title, the village hour (LLM-854), the ground sheet for each season
+## Headless harness for LLM-840: the village date and season in the game
+## menu, the village hour (LLM-854), the ground sheet for each season
 ## (LLM-834), and the re-read of the world when that date ends.
 ##
 ## Run headless (CI and local):
@@ -12,20 +12,20 @@ extends SceneTree
 ## season-swap test instances the terrain renderer outside the tree.
 
 const TESTS := [
-    "_test_title_shows_the_date",
-    "_test_title_marks_the_month_override",
-    "_test_title_shows_the_season",
-    "_test_title_shows_the_hour",
+    "_test_menu_shows_the_date",
+    "_test_menu_marks_the_month_override",
+    "_test_menu_shows_the_season",
+    "_test_menu_shows_the_hour",
     "_test_village_clock_from_a_read",
     "_test_refresh_at_the_offset_change",
-    "_test_title_falls_back_without_a_date",
+    "_test_menu_falls_back_without_a_date",
     "_test_ground_sheet_by_season",
     "_test_set_season_swaps_the_sheet",
     "_test_refresh_wait_measures_engine_time",
     "_test_refresh_wait_without_times",
 ]
 
-var _top_bar: GDScript = null
+var _game_menu: GDScript = null
 var _world: GDScript = null
 var _terrain: GDScript = null
 var _failures := 0
@@ -39,7 +39,7 @@ func _initialize() -> void:
 
 
 func _run_once() -> void:
-    _top_bar = load("res://scripts/top_bar.gd")
+    _game_menu = load("res://scripts/game_menu.gd")
     _world = load("res://scripts/world.gd")
     _terrain = load("res://scripts/terrain_renderer.gd")
     _check_test_list()
@@ -53,14 +53,14 @@ func _run_once() -> void:
     quit(1 if _failures > 0 else 0)
 
 
-## A top bar in the tree (its _ready builds the title) showing a date,
+## A game menu in the tree (its _ready builds the date line) showing a date,
 ## season and hour. The caller frees it.
-func _bar_showing(village_date: String, season: String, hour: int) -> Control:
-    var bar: Control = _top_bar.new()
-    root.add_child(bar)
-    bar.set_village_date(village_date, season)
-    bar.set_village_hour(hour)
-    return bar
+func _menu_showing(village_date: String, season: String, hour: int) -> Control:
+    var menu: Control = _game_menu.new()
+    root.add_child(menu)
+    menu.set_village_date(village_date, season)
+    menu.set_village_hour(hour)
+    return menu
 
 
 func _check(label: String, got, want) -> void:
@@ -92,61 +92,58 @@ func _check_test_list() -> void:
             _check("harness — %s is registered in TESTS" % name, listed.has(name), true)
 
 
-func _test_title_shows_the_date() -> void:
-    _check("October 22", _top_bar.date_line("1692-10-22"), "22 October")
-    _check("January 1", _top_bar.date_line("1692-01-01"), "1 January")
-    _check("December 31", _top_bar.date_line("1692-12-31"), "31 December")
-    var bar: Control = _bar_showing("1692-10-22", "", -1)
-    _check("the name keeps the year", bar.title_label.text, "Salem 1692")
-    _check("the date stack shows", bar._title_stack.visible, true)
-    _check("the date line", bar.date_label.text, "22 October")
-    _check("no hour or season: no second line", bar._title_when.visible, false)
-    bar.free()
+func _test_menu_shows_the_date() -> void:
+    _check("October 22", _game_menu.date_line("1692-10-22"), "22 October")
+    _check("January 1", _game_menu.date_line("1692-01-01"), "1 January")
+    _check("December 31", _game_menu.date_line("1692-12-31"), "31 December")
+    var menu: Control = _menu_showing("1692-10-22", "", -1)
+    _check("the date line shows", menu._date_box.visible, true)
+    _check("the date line", menu.date_label.text, "22 October")
+    _check("no hour or season: the date alone", [menu.hour_label.visible, menu.season_label.visible], [false, false])
+    menu.free()
     _done()
 
 
 ## While the operator month override is on (LLM-889) the date line says so,
 ## so the override is not left on unseen; off again, the mark goes.
-func _test_title_marks_the_month_override() -> void:
-    var bar: Control = _top_bar.new()
-    root.add_child(bar)
-    bar.set_village_date("1692-01-02", "winter", true)
-    _check("marked while overridden", bar.date_label.text, "2 January (override)")
-    bar.set_village_date("1692-11-02", "autumn", false)
-    _check("unmarked when off", bar.date_label.text, "2 November")
-    bar.set_village_date("", "winter", true)
-    _check("no date, no mark", bar.date_label.text, "")
-    _check("no date, stack hidden", bar._title_stack.visible, false)
-    bar.free()
+func _test_menu_marks_the_month_override() -> void:
+    var menu: Control = _game_menu.new()
+    root.add_child(menu)
+    menu.set_village_date("1692-01-02", "winter", true)
+    _check("marked while overridden", menu.date_label.text, "2 January (override)")
+    menu.set_village_date("1692-11-02", "autumn", false)
+    _check("unmarked when off", menu.date_label.text, "2 November")
+    menu.set_village_date("", "winter", true)
+    _check("no date, no mark", menu.date_label.text, "")
+    _check("no date, the line hidden", menu._date_box.visible, false)
+    menu.free()
     _done()
 
 
-func _test_title_shows_the_season() -> void:
-    _check("autumn", _top_bar.season_name("autumn"), "Autumn")
-    _check("winter", _top_bar.season_name("winter"), "Winter")
-    _check("no season", _top_bar.season_name(""), "")
-    _check("unknown season", _top_bar.season_name("monsoon"), "")
-    var bar: Control = _bar_showing("1692-10-22", "autumn", -1)
-    _check("season name", bar.season_label.text, "Autumn")
-    _check("season icon is the leaf", bar.season_icon.text, String.chr(0xE2DE))
-    _check("no hour: hour hidden", bar.hour_label.visible, false)
-    bar.set_village_date("1692-10-22", "monsoon")
-    _check("unknown season: icon hidden", bar.season_icon.visible, false)
-    _check("unknown season: name hidden", bar.season_label.visible, false)
-    _check("unknown season, no hour: no second line", bar._title_when.visible, false)
-    bar.free()
+func _test_menu_shows_the_season() -> void:
+    _check("autumn", _game_menu.season_name("autumn"), "Autumn")
+    _check("winter", _game_menu.season_name("winter"), "Winter")
+    _check("no season", _game_menu.season_name(""), "")
+    _check("unknown season", _game_menu.season_name("monsoon"), "")
+    var menu: Control = _menu_showing("1692-10-22", "autumn", -1)
+    _check("season name", menu.season_label.text, "Autumn")
+    _check("season icon is the leaf", menu.season_icon.text, String.chr(0xE2DE))
+    _check("no hour: hour hidden", menu.hour_label.visible, false)
+    menu.set_village_date("1692-10-22", "monsoon")
+    _check("unknown season: icon hidden", menu.season_icon.visible, false)
+    _check("unknown season: name hidden", menu.season_label.visible, false)
+    menu.free()
     _done()
 
 
-func _test_title_falls_back_without_a_date() -> void:
+func _test_menu_falls_back_without_a_date() -> void:
     for bad in ["", "1692", "1692-13-01", "1692-00-10", "1692-10-00", "1692-10-xx", "not-a-date"]:
-        _check("no date line for %s" % bad, _top_bar.date_line(bad), "")
-    var bar: Control = _bar_showing("", "autumn", 15)
-    _check("no date: the name alone", bar.title_label.text, "Salem 1692")
-    _check("no date: the stack hidden", bar._title_stack.visible, false)
-    bar.set_village_date("1692-10-22", "autumn")
-    _check("a date arrives: the stack shows", bar._title_stack.visible, true)
-    bar.free()
+        _check("no date line for %s" % bad, _game_menu.date_line(bad), "")
+    var menu: Control = _menu_showing("", "autumn", 15)
+    _check("no date: the line hidden", menu._date_box.visible, false)
+    menu.set_village_date("1692-10-22", "autumn")
+    _check("a date arrives: the line shows", menu._date_box.visible, true)
+    menu.free()
     _done()
 
 
@@ -191,18 +188,16 @@ func _test_set_season_swaps_the_sheet() -> void:
     _done()
 
 
-func _test_title_shows_the_hour() -> void:
-    var bar: Control = _bar_showing("1692-10-23", "autumn", 15)
-    _check("3pm before the season", bar.hour_label.text, "3pm ·")
-    bar.set_village_date("1692-10-23", "")
-    _check("no season: no dot", bar.hour_label.text, "3pm")
-    bar.set_village_hour(9)
-    _check("the hour turns", bar.hour_label.text, "9am")
-    bar.set_village_hour(-1)
-    _check("unknown hour: hidden", bar.hour_label.visible, false)
-    bar.free()
+func _test_menu_shows_the_hour() -> void:
+    var menu: Control = _menu_showing("1692-10-23", "autumn", 15)
+    _check("3pm beside the date", menu.hour_label.text, "3pm")
+    menu.set_village_hour(9)
+    _check("the hour turns", menu.hour_label.text, "9am")
+    menu.set_village_hour(-1)
+    _check("unknown hour: hidden", menu.hour_label.visible, false)
+    menu.free()
     for pair in [[0, "12am"], [1, "1am"], [11, "11am"], [12, "12pm"], [13, "1pm"], [23, "11pm"], [-1, ""], [24, ""]]:
-        _check("hour_text(%d)" % pair[0], _top_bar.hour_text(pair[0]), pair[1])
+        _check("hour_text(%d)" % pair[0], _game_menu.hour_text(pair[0]), pair[1])
     _done()
 
 

@@ -1,16 +1,9 @@
 extends SceneTree
 
-## Headless harness for the LLM-705 top bar on a touch screen
-## (client/scripts/top_bar.gd): bigger text, a taller bar, no editor buttons,
-## and a row that still fits the 1280-wide design.
-##
-## Covers: the bar is 40 tall on desktop and 60 on touch; the camera's
-## top-bar tap-blocking strip follows it; Edit and Config never show on touch
-## even when an admin turns them on; and, with realistic values filled in, the
-## touch row's minimum width stays inside the 1280 design width (measured
-## 1179 when the ticket was written, 1381 with the admin buttons and an
-## unclipped title) — and still does when the row is crowded, because the
-## title clips.
+## Headless harness for the top bar (client/scripts/top_bar.gd): its height on a
+## desktop, a touch screen (LLM-705) and a phone held upright (LLM-1393), with
+## the camera's tap-blocking strip and the ticker following it; the needs; and
+## that the row fits the design width awake and asleep.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/top_bar_touch_test.gd
@@ -22,11 +15,11 @@ extends SceneTree
 const DESIGN_WIDTH := 1280.0
 
 const TESTS := [
-    "_test_desktop_bar_unchanged",
+    "_test_desktop_bar",
     "_test_touch_bar_is_taller",
-    "_test_touch_hides_editor_buttons",
+    "_test_needs_meters",
     "_test_touch_row_fits_design_width",
-    "_test_upright_phone_row_fits",
+    "_test_upright_phone",
 ]
 
 var _guard: Node = null
@@ -47,6 +40,7 @@ func _run_once() -> void:
         _current = t
         await call(t)
     _guard._touch_text = false
+    _guard._upright = false
     _check_all_tests_ran()
     print("\n[top_bar_touch_test] %d checks, %d failure(s)" % [_checks, _failures])
     if _failures == 0:
@@ -90,17 +84,21 @@ func _make_bar(touch: bool) -> Control:
     return bar
 
 
-func _test_desktop_bar_unchanged() -> void:
+func _camera_strip() -> float:
+    var cam: Camera2D = load("res://scripts/camera.gd").new()
+    var height: float = cam._top_bar_height()
+    cam.free()
+    return height
+
+
+func _test_desktop_bar() -> void:
     var bar := _make_bar(false)
     _check("desktop bar min height 40", bar.custom_minimum_size.y, 40.0)
     _check("desktop bar bottom at 40", bar.offset_bottom, 40.0)
-    bar.set_edit_visible(true)
-    bar.set_config_visible(true)
-    _check("desktop admin sees Edit", bar.edit_button.visible, true)
-    _check("desktop admin sees Config", bar.config_button.visible, true)
-    var cam: Camera2D = load("res://scripts/camera.gd").new()
-    _check("desktop camera blocks taps above 40", cam._top_bar_height(), 40.0)
-    cam.free()
+    _check("desktop camera blocks taps above 40", _camera_strip(), 40.0)
+    _check("the name", bar.title_label.text, "Salem 1692")
+    _check("no character yet: Menu alone", [bar.menu_button.visible, bar.pack_button.visible,
+        bar.coins_label.visible, bar.needs_label.visible], [true, false, false, false])
     bar.free()
     _done()
 
@@ -117,83 +115,74 @@ func _test_touch_bar_is_taller() -> void:
     _done()
 
 
-func _test_touch_hides_editor_buttons() -> void:
-    var bar := _make_bar(true)
-    bar.set_edit_visible(true)
-    bar.set_config_visible(true)
-    _check("touch admin: Edit hidden", bar.edit_button.visible, false)
-    _check("touch admin: Config hidden", bar.config_button.visible, false)
+## A need is a word over a meter; the numbers are in the tooltip.
+func _test_needs_meters() -> void:
+    var bar := _make_bar(false)
+    bar.set_needs({"hunger": 6, "thirst": 18, "tiredness": 24, "cold": 12})
+    var shown: Array = []
+    for key in ["hunger", "thirst", "tiredness"]:
+        shown.append([bar._need_segments[key].word.text, bar._need_segments[key].meter.value])
+    _check("words and meters", shown, [["Hunger", 6.0], ["Thirst", 18.0], ["Weariness", 24.0]])
+    _check("a full meter is the peak", bar._need_segments["tiredness"].meter.max_value, 24.0)
+    _check("cold has none (LLM-1503)", bar.needs_label.get_child_count(), 3)
+    _check("the numbers on hover", bar.needs_label.tooltip_text, "Hunger: 6 / 24\nThirst: 18 / 24\nWeariness: 24 / 24")
+    _check("each has its own colour", bar._need_segments["hunger"].word.get_theme_color("font_color")
+        != bar._need_segments["thirst"].word.get_theme_color("font_color"), true)
+    bar.set_needs({})
+    _check("no character: hidden", bar.needs_label.visible, false)
     bar.free()
     _done()
 
 
-## The values the ticket's measurement used, with the admin buttons requested.
 func _test_touch_row_fits_design_width() -> void:
     var bar := _make_bar(true)
-    bar.set_username("jeff")
-    bar.set_character_name("Thomas Prescott")
-    bar.set_purse(1234, [{"kind": "bread", "qty": 2}])
-    bar.set_lodging("the Blue Anchor Inn", "through tonight")
+    bar.set_purse(1234, [])
     bar.set_needs({"hunger": 14, "thirst": 9, "tiredness": 20})
-    bar.set_edit_visible(true)
-    bar.set_config_visible(true)
     await process_frame
-    var width: float = bar.get_combined_minimum_size().x
-    _check("touch row fits the 1280 design width", width <= DESIGN_WIDTH, true)
-    if width > DESIGN_WIDTH:
-        printerr("       touch row min width %.0f" % width)
-    # Crowd the row past what its items need: the title, with its date stack
-    # showing (LLM-864), must give way.
-    bar.set_village_date("1692-10-23", "autumn")
-    bar.set_village_hour(17)
-    bar.edit_button.visible = true
-    bar.config_button.visible = true
+    _check("touch row fits the 1280 design width", bar.get_combined_minimum_size().x <= DESIGN_WIDTH, true)
+    bar.set_sleep_state(true, "the Hannah Boggs Inn", "2026-12-22T11:00:00Z")
     await process_frame
-    var crowded: float = bar.get_combined_minimum_size().x
-    _check("crowded touch row still fits (title clips)", crowded <= DESIGN_WIDTH, true)
-    if crowded > DESIGN_WIDTH:
-        printerr("       crowded touch row min width %.0f" % crowded)
+    _check("asleep: fits too", bar.get_combined_minimum_size().x <= DESIGN_WIDTH, true)
     bar.free()
     _done()
 
 
-## LLM-1410: on a phone held upright the row is 720 wide. Awake and asleep, what
-## stays on it fits, and turning the phone brings the rest back.
-func _test_upright_phone_row_fits() -> void:
-    _guard._touch_text = true
+## LLM-1410, LLM-1393: on a phone held upright the row is 720 wide. Awake and
+## asleep it fits, Pack and Menu are a finger's size, and turning the phone
+## changes the bar with everything that keeps clear of it.
+func _test_upright_phone() -> void:
     _guard._upright = true
-    var bar: PanelContainer = load("res://scripts/top_bar.gd").new()
-    root.add_child(bar)
-    bar.set_village_date("1692-09-28", "autumn")
-    bar.set_village_hour(23)
-    bar.set_username("jeff")
-    bar.set_character_name("Goodwife Temperance Whitcombe")
+    var bar: PanelContainer = _make_bar(true)
+    var ticker: PanelContainer = load("res://scripts/village_ticker.gd").new()
+    root.add_child(ticker)
     bar.set_needs({"hunger": 24, "thirst": 24, "tiredness": 24})
-    bar.set_purse(1234, [])
-    bar.set_dress_visible(true)
-    bar.set_lodging("the Hannah Boggs Inn", "through 23 December")
+    bar.set_purse(12345, [])
     await process_frame
     _check("awake: fits 720", bar.get_combined_minimum_size().x <= 720.0, true)
-    _check("awake: name, character and lodging are off",
-        [bar.title_label.visible, bar.username_label.visible, bar.lodging_label.visible], [false, false, false])
-    _check("awake: purse, pack, clothes, sound and Logout are on",
-        [bar.coins_label.visible, bar.inventory_icon.visible, bar.dress_icon.visible, bar.sound_icon.visible, bar.logout_button.visible],
-        [true, true, true, true, true])
-    var row: Control = bar.get_child(0)
-    _check("awake: the date is not cut", bar._title_row.get_combined_minimum_size().x
-        + row.get_combined_minimum_size().x + 24.0 <= 720.0, true)
+    _check("the name on two lines", bar.title_label.text, "Salem\n1692")
+    # 81 design px is 44 CSS px at 390 CSS px across, the least for a finger;
+    # the buttons lose 8 of the bar's 88.
+    for button in [bar.pack_button, bar.menu_button]:
+        _check("a finger's size", button.custom_minimum_size, Vector2(80, 80))
+    _check("the bar, the camera and the ticker agree", [bar.offset_bottom, _camera_strip(), ticker.offset_top], [88.0, 88.0, 88.0])
+    _check("the bar grows no taller than that", bar.get_combined_minimum_size().y, 88.0)
 
-    bar.set_sleep_state(true, "the Hannah Boggs Inn", "1692-12-22T11:00:00Z")
+    bar.set_sleep_state(true, "the Hannah Boggs Inn", "2026-12-22T11:00:00Z")
     await process_frame
     _check("asleep: fits 720", bar.get_combined_minimum_size().x <= 720.0, true)
-    _check("asleep: Wake up and Logout are on", [bar.sleep_chip.visible, bar.logout_button.visible], [true, true])
+    _check("asleep: Wake up and Menu alone", [bar.sleep_chip.visible, bar.menu_button.visible, bar.pack_button.visible,
+        bar.coins_label.visible, bar.needs_label.visible], [true, true, false, false, false])
+    _check("asleep: Wake up is a finger high", bar.wake_button.custom_minimum_size.y, 80.0)
+    _check("asleep: says when they wake", bar.sleep_label.text.contains("wake "), true)
     _check("asleep: the place is off", bar.sleep_label.text.contains("Boggs"), false)
 
     _guard._upright = false
-    bar._fit_width()
+    root.size_changed.emit()
     _check("turned sideways: the place is back", bar.sleep_label.text.contains("Boggs"), true)
+    _check("turned sideways: the bar, the camera and the ticker", [bar.offset_bottom, _camera_strip(), ticker.offset_top], [60.0, 60.0, 60.0])
+    _check("turned sideways: the name on one line", bar.title_label.text, "Salem 1692")
     bar.set_sleep_state(false, "", "")
-    _check("turned sideways, awake: all back",
-        [bar.title_label.visible, bar.username_label.visible, bar.lodging_label.visible], [true, true, true])
+    _check("awake again: all back", [bar.pack_button.visible, bar.coins_label.visible, bar.needs_label.visible], [true, true, true])
+    ticker.free()
     bar.free()
     _done()
