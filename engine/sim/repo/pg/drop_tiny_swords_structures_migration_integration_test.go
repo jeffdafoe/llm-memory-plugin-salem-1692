@@ -22,6 +22,9 @@ import (
 // against both being wrong the same way.
 func TestDropTinySwordsStructuresMigration_Integration(t *testing.T) {
 	f := newFixture(t)
+	// The files here compare whole asset rows with a record from before LLM-1572 added a
+	// column. A rollback to them has run its down first.
+	execAll(t, f, readMigrationsFile(t, "LLM-1572-category-group_down.sql"))
 	ctx := context.Background()
 	dir, err := findMigrationsDir()
 	if err != nil {
