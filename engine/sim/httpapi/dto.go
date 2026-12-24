@@ -444,7 +444,8 @@ type TerrainDTO struct {
 type AssetDTO struct {
 	ID                string          `json:"id"` // asset.id UUID; ObjectDTO.asset_id references it
 	Name              string          `json:"name"`
-	Category          string          `json:"category"` // tree | nature | structure | prop
+	Category          string          `json:"category"`                 // tree | nature | structure | prop
+	CategoryGroup     string          `json:"category_group,omitempty"` // the editor's heading over category, such as scenes; absent for none
 	DefaultState      string          `json:"default_state"`
 	AnchorX           float64         `json:"anchor_x"`
 	AnchorY           float64         `json:"anchor_y"`

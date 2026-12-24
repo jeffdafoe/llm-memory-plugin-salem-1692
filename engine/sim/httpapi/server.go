@@ -1045,6 +1045,7 @@ func assetDTO(id sim.AssetID, a *sim.Asset) AssetDTO {
 		ID:                string(id),
 		Name:              a.Name,
 		Category:          a.Category,
+		CategoryGroup:     a.CategoryGroup,
 		DefaultState:      a.DefaultState,
 		AnchorX:           a.AnchorX,
 		AnchorY:           a.AnchorY,

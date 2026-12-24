@@ -55,6 +55,11 @@ type Asset struct {
 	IsObstacle   bool // pathfind treats as blocked
 	IsPassage    bool // bridges / passages that override IsObstacle for movement
 
+	// CategoryGroup is the heading that Category sits under in the editor's
+	// list of things to place, such as "scenes" (LLM-1572). Empty means the
+	// category is itself a top heading. The simulation never reads it.
+	CategoryGroup string
+
 	// RenderScale is the client draw scale for this asset's sprites
 	// (LLM-599) — the object-side counterpart of NPCSprite.RenderScale.
 	// Default 2.0 matches the scale the client historically hardcoded;

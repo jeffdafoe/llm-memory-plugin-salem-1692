@@ -81,7 +81,7 @@ func seededWorld(t *testing.T) *sim.World {
 		packURL := "https://cdn.example/tavern.png"
 		world.Assets = map[sim.AssetID]*sim.Asset{
 			"asset-x": {
-				ID: "asset-x", Name: "Tavern", Category: "structure",
+				ID: "asset-x", Name: "Tavern", Category: "structure", CategoryGroup: "scenes",
 				DefaultState: "unlit", AnchorX: 1.5, AnchorY: 2, Layer: "objects",
 				ZIndex: 3, VisibleWhenInside: false,
 				FootprintLeft: 1, FootprintRight: 1, FootprintTop: 0, FootprintBottom: 2,
@@ -770,6 +770,13 @@ func TestHandleAssets(t *testing.T) {
 	}
 	if _, present := raw[0]["is_passage"]; present {
 		t.Errorf("is_passage should be omitted for an asset that is not a passage")
+	}
+	// The editor puts a category under its group (LLM-1572); most have none.
+	if raw[0]["category_group"] != "scenes" {
+		t.Errorf("category_group = %v, want scenes", raw[0]["category_group"])
+	}
+	if _, present := bush["category_group"]; present {
+		t.Errorf("category_group should be omitted for a category with no group")
 	}
 	// asset-y has no slots and no door offset → those keys are omitted entirely.
 	if _, present := bush["slots"]; present {

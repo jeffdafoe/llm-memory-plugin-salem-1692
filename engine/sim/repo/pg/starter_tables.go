@@ -61,7 +61,7 @@ var starterTables = []starterTable{
 	},
 	{
 		name: "asset",
-		copy: "id name category default_state anchor_x anchor_y layer interior fits_slot source_file rotation_algo " +
+		copy: "id name category category_group default_state anchor_x anchor_y layer interior fits_slot source_file rotation_algo " +
 			"transition_spread_seconds is_obstacle is_passage z_index footprint_left footprint_right footprint_top " +
 			"footprint_bottom door_offset_x door_offset_y visible_when_inside stand_offset_x stand_offset_y " +
 			"occupied_min_count occupied_night_only render_scale",

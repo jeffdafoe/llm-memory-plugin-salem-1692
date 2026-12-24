@@ -56,6 +56,7 @@ const TOP_BAR_HEIGHT: float = 40.0
 # rounding artifact in the marquee band's bottom edge.
 const TICKER_HEIGHT: float = 23.0
 const CELL_SIZE: int = 52  # Grid cell size — sprites render proportionally within
+const GROUPED_HEADER_INDENT: int = 12  # A category's heading under its group's
 
 var _font: Font = null
 # Lucide icon font — loaded alongside the body font so any control that
@@ -290,9 +291,6 @@ var _npc_sprites_loaded: bool = false
 
 # Reference to world for agent name lookups — set by main.gd
 var world: Node2D = null
-
-# Track category sections for collapsing
-var _category_sections: Dictionary = {}
 
 # Terrain type names and colors for the picker
 const TERRAIN_TYPES = [
@@ -1134,38 +1132,74 @@ func build_catalog() -> void:
     # Clear existing items
     for child in _catalog_container.get_children():
         child.queue_free()
-    _category_sections.clear()
     _npc_catalog_section = null
     _npc_catalog_grid = null
     _npc_name_input = null
     _animal_catalog_grid = null
 
-    # Sort categories for consistent ordering
-    var cat_names: Array = Catalog.categories.keys()
-    cat_names.sort()
-
-    for cat_name in cat_names:
-        var assets: Array = Catalog.categories[cat_name]
-        _add_category_section(cat_name, assets)
+    _add_catalog_sections(Catalog.categories, Catalog.category_groups)
 
     # NPCs catalog — always appears at the bottom. Populated asynchronously
     # from GET /api/village/sprites once thumbnails' sheets download.
     _build_npc_catalog_section()
     _load_npc_sprites()
 
-func _add_category_section(cat_name: String, assets: Array) -> void:
+## The headings of the list, by name: the categories with no group, and the
+## groups, such as SCENES, with their own categories inside (LLM-1572).
+func _add_catalog_sections(categories: Dictionary, groups: Dictionary) -> void:
+    var names: Array = categories.keys()
+    for group_name in groups:
+        if not names.has(group_name):
+            names.append(group_name)
+    names.sort()
+
+    for heading in names:
+        if groups.has(heading):
+            _add_category_group(heading, groups[heading])
+        if categories.has(heading):
+            _add_category_section(_catalog_container, heading, categories[heading])
+
+## One group: a heading that opens to the headings of its categories.
+func _add_category_group(group_name: String, by_category: Dictionary) -> void:
     var section = VBoxContainer.new()
     section.add_theme_constant_override("separation", 4)
     _catalog_container.add_child(section)
 
-    # Category header (clickable to collapse)
-    var header = Button.new()
-    header.text = cat_name.to_upper()
+    var header := _catalog_header(group_name)
+    section.add_child(header)
+
+    var body = VBoxContainer.new()
+    body.add_theme_constant_override("separation", 4)
+    body.visible = false
+    section.add_child(body)
+    header.pressed.connect(func(): body.visible = not body.visible)
+
+    var cat_names: Array = by_category.keys()
+    cat_names.sort()
+    for cat_name in cat_names:
+        _add_category_section(body, cat_name, by_category[cat_name], GROUPED_HEADER_INDENT)
+
+## A heading of the list, to click open and closed.
+func _catalog_header(title: String) -> Button:
+    var header := Button.new()
+    header.text = title.to_upper()
     header.flat = true
     header.add_theme_color_override("font_color", COLOR_LABEL)
     header.add_theme_font_size_override("font_size", 11)
     header.alignment = HORIZONTAL_ALIGNMENT_LEFT
-    section.add_child(header)
+    return header
+
+func _add_category_section(parent: Container, cat_name: String, assets: Array, indent: int = 0) -> void:
+    var section = VBoxContainer.new()
+    section.add_theme_constant_override("separation", 4)
+    parent.add_child(section)
+
+    # Only the heading is indented: the grid needs the panel's full width.
+    var header := _catalog_header(cat_name)
+    var header_margin = MarginContainer.new()
+    header_margin.add_theme_constant_override("margin_left", indent)
+    header_margin.add_child(header)
+    section.add_child(header_margin)
 
     # Grid of asset thumbnails
     var grid = GridContainer.new()
@@ -1178,8 +1212,6 @@ func _add_category_section(cat_name: String, assets: Array) -> void:
 
     # Toggle collapse on header click
     header.pressed.connect(func(): grid.visible = not grid.visible)
-
-    _category_sections[cat_name] = {"section": section, "grid": grid}
 
     # Sort assets by name for consistent ordering
     var sorted_assets = assets.duplicate()
