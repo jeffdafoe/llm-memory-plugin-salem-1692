@@ -30,8 +30,9 @@ import (
 // himself. No tool: the town pays a hand, not him.
 //
 // Silence when nothing is damaged, and for a hand when the chest cannot pay
-// (PublicWorksBountyOpen — the same predicate StartRepair gates on) or someone
-// is already at the mending. The keeper and the constable read who is at it in
+// (PublicWorksBountyOpen — the same predicate StartRepair gates on), someone
+// is already at the mending, or the work would run past the start of a job he
+// has promised (LLM-1522, sim.HireDueBefore — StartRepair's own test). The keeper and the constable read who is at it in
 // place of the bounty (withMender).
 
 // PublicWorksSite is one damaged site as the subject sees it.
@@ -185,6 +186,11 @@ func buildPublicWorks(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 	for _, obj := range damaged {
 		s := publicWorksSite(snap, obj)
 		if !s.BountyOpen || siteUnderRepair(snap, obj.ID, actorID) {
+			continue
+		}
+		// The walk to a site further off is not counted, only the work.
+		_, seconds := snap.PublicWorksTerms(s.Kind)
+		if sim.HireDueBefore(snap.LaborLedger, actorID, snap.PublishedAt.Add(sim.PublicWorksRepairTime(s.Kind, seconds))) != nil {
 			continue
 		}
 		if atPublicWorksSite(snap, actorSnap, obj) {

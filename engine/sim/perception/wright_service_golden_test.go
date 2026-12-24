@@ -63,6 +63,23 @@ func init() {
 			build: wrightEquipmentJobInsideWithStoneScenario,
 		},
 		perceptionScenario{
+			name: "wright_equipment_waits_for_promised_work",
+			summary: "LLM-1522: Lewis inside the Blacksmith with Ezekiel's two paid orders and what both take, and work promised at " +
+				"the Inn in 30 minutes. The hour of equipment work waits and says why; the 15-minute mend fits, so the start line " +
+				"names the repair tool.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				return wrightPromisedAtTheInn(30 * time.Minute), "lewis", nil
+			},
+		},
+		perceptionScenario{
+			name: "wright_late_for_promised_work",
+			summary: "LLM-1522: the same, 20 minutes after the promised job was to begin. Both orders wait, and no line starts " +
+				"either or sends him to one.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				return wrightPromisedAtTheInn(-20 * time.Minute), "lewis", nil
+			},
+		},
+		perceptionScenario{
 			name: "wright_jobs_walk_from_post",
 			summary: "LLM-1092: Lewis at his own workshop, on shift, nails in hand, with Ezekiel's paid repair across the " +
 				"village. The rounds steer the walk (move_to the Blacksmith), and the at-post line takes its work-away form " +
@@ -241,6 +258,29 @@ func wrightEquipmentJobInsideWithStoneScenario() (*sim.Snapshot, sim.ActorID, []
 	lewis.InsideStructureID = "smithy"
 	lewis.Inventory[sim.WhetstoneKind] = 1
 	return snap, "lewis", nil
+}
+
+// wrightPromisedAtTheInn has Lewis inside the Blacksmith with an equipment order and a
+// repair order of Ezekiel's, the stone and the nails, and a job of Hannah's that begins
+// in `in`.
+func wrightPromisedAtTheInn(in time.Duration) *sim.Snapshot {
+	snap := wrightVillageBase(200, 150)
+	snap.EquipmentServiceDurationSeconds, snap.StallRepairDurationSeconds = 3600, 900
+	bookWright(snap, 51, "equipment_service", 16, 0)
+	bookWright(snap, 52, sim.BusinessRepairKind, 16, 0)
+	lewis := snap.Actors["lewis"]
+	lewis.Pos, lewis.InsideStructureID = sim.TilePos{X: 10, Y: 10}, "smithy"
+	lewis.AttributeSlugs = []string{sim.AttrWorker}
+	lewis.Acquaintances = map[string]sim.Acquaintance{"Hannah Boggs": {}, "Ezekiel Crane": {}}
+	lewis.Inventory[sim.WhetstoneKind], lewis.Inventory[sim.NailItemKind] = 1, 5
+	snap.Actors["hannah"] = &sim.ActorSnapshot{Kind: sim.KindNPCShared, DisplayName: "Hannah Boggs", State: sim.StateIdle,
+		Pos: sim.TilePos{X: 40, Y: 40}, WorkStructureID: "inn", InsideStructureID: "inn"}
+	snap.Structures["inn"] = plainStructure("inn", "Inn")
+	snap.LaborLedger = map[sim.LaborID]*sim.LaborOffer{39: {
+		ID: 39, WorkerID: "lewis", EmployerID: "hannah", Reward: 8, DurationMin: 240,
+		State: sim.LaborStateBooked, StartsAt: snap.PublishedAt.Add(in),
+	}}
+	return snap
 }
 
 func wrightJobsWalkFromPostScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {

@@ -63,6 +63,22 @@ func init() {
 			build: handInDamagedShopScenario,
 		},
 		perceptionScenario{
+			name: "hand_in_damaged_shop_promised_work_soon",
+			summary: "LLM-1522: the same, but Anne has promised Gideon work at the Meeting House in 30 minutes, and the mending " +
+				"takes 2 hours. The golden pins the promise and its hour, and that the town's work is not offered.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				return handInDamagedShopPromised(30 * time.Minute), pwAnne, nil
+			},
+		},
+		perceptionScenario{
+			name: "hand_in_damaged_shop_promised_work_later",
+			summary: "LLM-1522: the same with the job 3 hours off. The mending ends before it, so the golden pins 'Call repair' " +
+				"beside the promise.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				return handInDamagedShopPromised(3 * time.Hour), pwAnne, nil
+			},
+		},
+		perceptionScenario{
 			name: "keeper_of_damaged_shop_hears_town_pays",
 			summary: "LLM-675: Josiah keeps the storm-damaged General Store and stands in it. He is told what the " +
 				"storm did, that he can take in no new shelf stock and works slowly until it is mended, and that the " +
@@ -423,6 +439,19 @@ func handInDamagedShopScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)
 	a.Pos = sim.WorldPos{X: 1600, Y: 1200}.Tile()
 	a.InsideStructureID = "store"
 	return snap, pwAnne, nil
+}
+
+// handInDamagedShopPromised is handInDamagedShopScenario at 10:00, with a job at the
+// Meeting House promised to Gideon that begins in `in`.
+func handInDamagedShopPromised(in time.Duration) *sim.Snapshot {
+	snap, _, _ := handInDamagedShopScenario()
+	snap.PublishedAt = time.Date(2026, 9, 26, 10, 0, 0, 0, time.UTC)
+	snap.Actors[pwAnne].Acquaintances = map[string]sim.Acquaintance{"Constable Gideon Marsh": {}}
+	snap.LaborLedger = map[sim.LaborID]*sim.LaborOffer{39: {
+		ID: 39, WorkerID: pwAnne, EmployerID: pwGideon, Reward: 6, DurationMin: 240,
+		State: sim.LaborStateBooked, StartsAt: snap.PublishedAt.Add(in),
+	}}
+	return snap
 }
 
 func keeperOfDamagedShopScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
