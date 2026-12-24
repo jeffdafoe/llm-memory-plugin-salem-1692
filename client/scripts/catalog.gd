@@ -19,8 +19,12 @@ var loaded: bool = false
 # All assets keyed by asset id
 var assets: Dictionary = {}
 
-# Assets grouped by category
+# Assets grouped by category: the categories that have no group
 var categories: Dictionary = {}
+
+# The other categories, under their group (asset.category_group, LLM-1572):
+# group -> {category -> [assets]}, such as scenes -> {camp -> [...]}
+var category_groups: Dictionary = {}
 
 # Tileset packs keyed by pack id
 var packs: Dictionary = {}
@@ -391,11 +395,13 @@ func _parse_catalog(data: Array) -> void:
             item["footprint_top"]    = 0
             item["footprint_bottom"] = 0
 
-        # Group by category
+        # Group by category, under the category's group if it has one
         var cat: String = item.get("category", "uncategorized")
-        if not categories.has(cat):
-            categories[cat] = []
-        categories[cat].append(item)
+        var group: String = item.get("category_group", "")
+        var by_category: Dictionary = categories
+        if group != "":
+            by_category = category_groups.get_or_add(group, {})
+        by_category.get_or_add(cat, []).append(item)
 
         # Track packs
         var pack = item.get("pack", null)
