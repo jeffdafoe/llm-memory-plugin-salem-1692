@@ -1,6 +1,7 @@
 // The loading screen's lamp (LLM-1539). It flickers over the page while the game
-// loads. When the game is ready it calls window.salemLamp.out(): the flame goes
-// out, the screen goes black, and the game fades in.
+// loads. When the game is ready it sets window.salemGameReady and calls
+// window.salemLamp.out(): the flame goes out, the screen goes black, and the game
+// fades in. The flag is for a game that is ready before this script has come.
 //
 // It lies over Godot's own loading page, which shows the same lantern as a still
 // picture (boot_splash/image). That page stays if this script or its art
@@ -132,9 +133,20 @@
         dark.remove();
     }
 
+    // Runs a step of the show. If the browser cannot do it, the lamp leaves: it
+    // must never stay over the game or over Godot's message.
+    function orRemove(step) {
+        try {
+            step();
+        } catch (error) {
+            console.warn('loading lamp:', error);
+            remove();
+        }
+    }
+
     function light() {
         // The game was ready, or could not start, before the pictures were.
-        if (ended || notice.hasChildNodes()) {
+        if (ended || window.salemGameReady || notice.hasChildNodes()) {
             ended = true;
             return;
         }
@@ -156,6 +168,10 @@
         if (ended) return;
         ended = true;
         if (!lamp || !lamp.isConnected) return;
+        orRemove(goOut);
+    }
+
+    function goOut() {
         animate(part('goes'), 'opacity', calm ? LIGHT_GOES_CALMLY : LIGHT_GOES);
         if (!calm) {
             animate(part('smoke'), 'opacity', SMOKE_SHOWS, { delay: SMOKE_AT });
@@ -168,11 +184,11 @@
             lamp.style.pointerEvents = 'none';
             dark.style.pointerEvents = 'none';
         }, DARK_AT + DARK_COMES_AND_GOES[2][0]);
-        darkness.finished.then(remove);
+        darkness.finished.then(remove, remove);
     }
 
     window.salemLamp = { out };
     if (!art || !progress || !notice) return;
     build();
-    Promise.all(Array.from(lamp.querySelectorAll('img'), (img) => img.decode())).then(light, () => { ended = true; });
+    Promise.all(Array.from(lamp.querySelectorAll('img'), (img) => img.decode())).then(() => orRemove(light), () => { ended = true; });
 })();

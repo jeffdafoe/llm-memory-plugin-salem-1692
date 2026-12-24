@@ -25,9 +25,9 @@ func _initialize() -> void:
     _test_loading_screen()
     _test_loading_lamp()
     # An abort in a test skips its last checks, so the count is part of the test.
-    if _checks != 21:
+    if _checks != 22:
         _failures += 1
-        printerr("[FAIL] %d checks ran, want 21" % _checks)
+        printerr("[FAIL] %d checks ran, want 22" % _checks)
     print("\n[app_manifest_test] %d checks, %d failure(s)" % [_checks, _failures])
     if _failures == 0:
         print("[app_manifest_test] ALL PASS")
@@ -112,3 +112,5 @@ func _test_loading_lamp() -> void:
     var main := FileAccess.get_file_as_string("res://scripts/main.gd")
     _check("the game puts out the lamp that the page has",
         script.contains("window.salemLamp = { out }") and main.contains("window.salemLamp.out()"), true)
+    _check("a late lamp sees that the game is ready",
+        script.contains("window.salemGameReady ||") and main.contains("window.salemGameReady = true;"), true)

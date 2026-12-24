@@ -324,7 +324,8 @@ func _on_auth_ready() -> void:
 ## black, the game's own curtain fades unseen.
 func _put_out_loading_lamp() -> void:
     if OS.has_feature("web"):
-        JavaScriptBridge.eval("window.salemLamp && window.salemLamp.out();")
+        # The flag tells a lamp whose script comes later that it is not needed.
+        JavaScriptBridge.eval("window.salemGameReady = true; window.salemLamp && window.salemLamp.out();")
 
 func _on_authenticated() -> void:
     # A login after a session expiry starts over from a fresh page (LLM-1223):
