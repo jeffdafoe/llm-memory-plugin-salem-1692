@@ -393,7 +393,10 @@ func SpeakTo(speakerID ActorID, text, to string, mentions []SpeakMention, hasNew
 			// huddle, addressedID == ""), AND its utterance satisfies any peer
 			// that was awaiting a reply from it — any speak by the awaited party
 			// IS the reply that takes the turn.
-			actor.awaitReply(addressedID, at)
+			//
+			// The time to answer runs from the last bubble of the line, because the
+			// one spoken to waits for that (LLM-1533).
+			actor.awaitReply(addressedID, at.Add(speechLastBubbleAfter(text)))
 			for _, peerID := range peerIDs {
 				if peer, ok := w.Actors[peerID]; ok {
 					peer.satisfyAwaitedReplyFrom(speakerID)

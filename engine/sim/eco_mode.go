@@ -214,18 +214,32 @@ func ecoWarrantGap(k WarrantKind, s WorldSettings) time.Duration {
 	if isSocialCadenceWarrantKind(k) {
 		return effectiveEcoSocialGap(s)
 	}
+	if isEconomyPacingWarrantKind(k) {
+		return effectiveEcoEconomyGap(s)
+	}
+	return 0
+}
+
+// isEconomyPacingWarrantKind reports whether k is periodic economic housekeeping with
+// no counterparty blocked on the answer.
+func isEconomyPacingWarrantKind(k WarrantKind) bool {
 	switch k {
-	// Economy pacing: periodic economic housekeeping with no counterparty
-	// blocked on the answer.
 	case WarrantKindRestock,
 		WarrantKindProductionChoice,
 		WarrantKindFarmUpkeep,
 		WarrantKindStallRepair,
 		WarrantKindSeekWork:
-		return effectiveEcoEconomyGap(s)
+		return true
 	default:
-		return 0
+		return false
 	}
+}
+
+// isUnhurriedWarrantKind reports whether a turn for k can wait a moment: the two eco
+// buckets, whatever their gaps are set to. A villager who has only such reasons hears a
+// line out before they answer it (speech_pace.go).
+func isUnhurriedWarrantKind(k WarrantKind) bool {
+	return isSocialCadenceWarrantKind(k) || isEconomyPacingWarrantKind(k)
 }
 
 // isSocialCadenceWarrantKind reports whether k belongs to the social-cadence

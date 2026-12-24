@@ -174,7 +174,7 @@ func (s *session) hearFloor(ctx context.Context, words string) string {
 	}
 	ends, last := h.floorSpan(now)
 	until := ends.Add(-floorReserve)
-	if until.Sub(now) < leastQuestion || last-h.rounds < floorReserveRounds {
+	if until.Sub(now) < sim.CourtReadingTime(words)+leastQuestion || last-h.rounds < floorReserveRounds {
 		return "[refused] There is no time left to hear anybody else. Answer what was brought to you, and close the court."
 	}
 	reply, err := sim.AskCourtAndWait(ctx, s.r.w, sim.CourtAsk{Text: words, Floor: true, Since: h.since, Until: until}, s.r.time)

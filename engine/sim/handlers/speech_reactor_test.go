@@ -157,6 +157,34 @@ func TestSpeechReactor_WarrantShape(t *testing.T) {
 	}
 }
 
+// The wake says whether the line was said to this listener (LLM-1533), and the speaker does
+// not press for an answer while a long line is still being said.
+func TestSpeechReactor_SaidToOneOfThem(t *testing.T) {
+	w, stop := buildSpeechReactorWorld(t,
+		speakActor{id: "hannah", displayName: "Hannah", kind: sim.KindNPCShared, huddleID: "h1"},
+		speakActor{id: "bob", displayName: "Bob", kind: sim.KindNPCShared, huddleID: "h1"},
+		speakActor{id: "alice", displayName: "Alice", kind: sim.KindNPCShared, huddleID: "h1"},
+	)
+	defer stop()
+	at := time.Now().UTC()
+	if _, err := w.Send(sim.SpeakTo("hannah", strings.Repeat("A long tale. ", 60), "Bob", nil, true, at)); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[sim.ActorID]bool{"bob": true, "alice": false} {
+		got := peekWarrants(t, w, id)
+		if len(got) != 1 || got[0].Reason.(sim.NPCSpeechWarrantReason).Addressed != want {
+			t.Errorf("%s: %+v, want one wake, said to them: %v", id, got, want)
+		}
+	}
+	// 780 characters: the last bubble is up after 46 seconds, and Bob has a minute then.
+	if _, err := w.Send(sim.SpeakTo("hannah", "Well?", "Bob", nil, false, at.Add(90*time.Second))); err == nil {
+		t.Error("she asks again before Bob could answer")
+	}
+	if _, err := w.Send(sim.SpeakTo("hannah", "Well?", "Bob", nil, false, at.Add(2*time.Minute))); err != nil {
+		t.Errorf("she can never ask again: %v", err)
+	}
+}
+
 // --- TestSpeechReactor_NoHuddleNoWarrants ----------------------------
 // Speaker with no huddle: Spoke event emits with empty RecipientIDs,
 // subscriber sees empty list, no warrants minted. Uses a PC speaker — an NPC

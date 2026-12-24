@@ -4,11 +4,11 @@ This page tells you how to run Salem on your own server. You get a village of yo
 
 You run two installers: first the one of [llm-memory-api](https://github.com/jeffdafoe/llm-memory-api), which gives the villagers their memory and calls the AI models for them, and then the one of the village.
 
-> **What was tested** (2026-12-24): every step on this page, on a clean Debian 13, with llm-memory-api 1.3.0. The test used a stand-in for OpenRouter and a test server in place of Let's Encrypt. Not tested yet: a new village on a public server, with real certificates and real model calls.
+> **What was tested** (2026-12-24): every step on this page, on a clean Debian 13 on a PC, with llm-memory-api 1.3.0, both installers held to about 2 GB of memory, and real model calls through OpenRouter. A test server took the place of Let's Encrypt. Not tested yet: a public server with real certificates.
 
 ## What you need
 
-- **A server** with Debian 13, amd64 (x86_64), with 4 GB of memory and 10 GB of free disk space. The installers are made for a server that does nothing else: they set up PostgreSQL and nginx, and turn off automatic system upgrades, so you install those yourself.
+- **A server** with Debian 13, amd64 (x86_64), with 2 GB of memory and 10 GB of free disk space. The first installer adds a 2 GB swap file if the server has no swap. The installers are made for a server that does nothing else: they set up PostgreSQL and nginx, and turn off automatic system upgrades, so you install those yourself.
 - **A user on it who can use `sudo`, with an SSH key, and SSH on port 22.** The first installer turns off SSH logins with a password and SSH logins as `root`, and its firewall opens only the ports 22, 80 and 443. Before you start, log in with the key in a second window and check that `sudo` works, or you can lock yourself out.
 - **Two host names** that point to the server in DNS:
   - one for llm-memory-api, for example `memory.example.com`. `www.memory.example.com` must point to the server too.

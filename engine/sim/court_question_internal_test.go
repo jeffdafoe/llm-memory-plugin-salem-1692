@@ -50,9 +50,15 @@ func (c *courtTest) pass(long time.Duration) {
 	}
 }
 
+// ask puts the question, and lets the room read it: nobody has the turn before that.
 func (c *courtTest) ask(ask CourtAsk) CourtAsked {
 	c.t.Helper()
-	return mustCourt(c.t, c.w, AskInCourt(ask, c.now)).(CourtAsked)
+	asked := mustCourt(c.t, c.w, AskInCourt(ask, c.now)).(CourtAsked)
+	if q := c.w.courtRoom.Question; q != nil {
+		c.now = q.NextAt
+		mustCourt(c.t, c.w, EvaluateFamiliarTick(c.now))
+	}
+	return asked
 }
 
 func (c *courtTest) callOn(name string) CourtAsked {
@@ -384,7 +390,7 @@ func TestCourtQuestionCutShort(t *testing.T) {
 		{"Jeff", "time: Jeff silent"},
 		{"", "time: Constable Gideon Marsh silent; Jeff silent | not asked: Elizabeth Ellis, John Ellis"},
 	} {
-		asked := c.ask(CourtAsk{Text: "Well?", To: tc.to, Until: c.now.Add(20 * time.Second)})
+		asked := c.ask(CourtAsk{Text: "Well?", To: tc.to, Until: c.now.Add(CourtReadingTime("Well?") + 20*time.Second)})
 		c.pass(18 * time.Second)
 		if r := over(asked); r != nil {
 			t.Fatalf("%q: over too early: %s", tc.to, outcome(r))
@@ -1060,6 +1066,8 @@ func TestAskCourtAndWait(t *testing.T) {
 	// The world goes on while the caller waits, and the answer reaches them.
 	got := ask(context.Background())
 	if _, err := w.Send(Command{Fn: func(w *World) (any, error) {
+		w.courtRoom.Question.NextAt = time.Now() // the question has been read
+		tendCourtQuestion(w, time.Now())
 		john := w.Actors["john"]
 		john.TickInFlight, john.TickAttemptID = true, "t1"
 		if _, err := ClaimTickScope("john", "t1").Fn(w); err != nil {

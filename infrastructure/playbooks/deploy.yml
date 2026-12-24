@@ -785,6 +785,22 @@
       environment:
         GODOT_SILENCE_ROOT_WARNING: "1"
 
+    # The page links the manifest (head_include in export_presets.cfg), so the game
+    # can be installed on a phone's home screen. The larger icon is the export's own
+    # index.icon.png. Without a file nginx answers with the village page and a 200.
+    # Godot's own PWA export stays off: its service worker serves the game from a
+    # saved copy, so a player would not get a new deploy.
+    - name: Install the web app manifest and its small icon
+      copy:
+        src: "{{ project_root }}/client/web/{{ item }}"
+        dest: "{{ project_root }}/client/dist/{{ item }}"
+        remote_src: yes
+        owner: root
+        mode: "0644"
+      loop:
+        - manifest.json
+        - icon-192.png
+
     # Sync repo tilesets to persistent tilesets directory (no --delete so purchased assets survive)
     - name: Sync free tilesets to persistent location
       synchronize:
