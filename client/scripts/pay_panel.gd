@@ -311,10 +311,12 @@ func note_resolved(data: Dictionary) -> void:
 
 
 ## The player answered a counter elsewhere (the character creator).
+## Kept as answered even with no card here: pc/quotes may list it still.
 func drop_counter(id: int) -> void:
-    if counters.has(id):
-        _drop_counter(id)
-        refresh()
+    if id == 0:
+        return
+    _drop_counter(id)
+    refresh()
 
 
 func _drop_counter(id: int) -> void:

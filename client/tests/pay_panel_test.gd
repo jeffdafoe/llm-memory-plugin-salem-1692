@@ -1077,6 +1077,11 @@ func _test_opens_for_a_counter() -> void:
     p.drop_counter(61)
     p._on_auto_tick()
     _check("refused elsewhere first: stays shut", p.visible, false)
+    # Answered elsewhere before this box knew of it; an older list still has it.
+    p.drop_counter(62)
+    p._on_quotes_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), JSON.stringify({"quotes": [], "counters": [
+        {"ledger_id": 62, "seller": "John Ellis", "item": "ale", "qty": 1, "amount": 3, "original": 2, "age_seconds": 5}]}).to_utf8_buffer())
+    _check("answered before it was listed: no card", p.visible_counters().size(), 0)
     _free(p)
     _done()
 
