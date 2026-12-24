@@ -131,7 +131,7 @@ jobs:
                   fi
                   grep -q 'there is no such web user' "$RUNNER_TEMP/wrong.log"
                   sudo grep -q '^villager_accounts: pending$' "$settings"
-                  if sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/pending.log"; then
+                  if sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/pending.log" 2>&1; then
                       echo "the deploy went on without the accounts"
                       exit 1
                   fi
@@ -314,7 +314,7 @@ jobs:
                   before="$(systemctl show salem-engine -p MainPID --value)"
                   env="$(sudo sha256sum /etc/salem-1692/env)"
                   sudo sed -i.bak "s/^llm_memory_engine_key:.*/llm_memory_engine_key: \"$(printf '0%.0s' {1..64})\"/" "$settings"
-                  if sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/unknown-key.log"; then
+                  if sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/unknown-key.log" 2>&1; then
                       echo "the deploy did not stop"
                       exit 1
                   fi

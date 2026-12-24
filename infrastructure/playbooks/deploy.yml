@@ -17,6 +17,7 @@
       uri:
         url: "{{ llm_memory_api_url }}/v1/agent/rate-limit"
         method: POST
+        timeout: 5
         headers:
           Authorization: "Bearer {{ llm_memory_engine_key }}"
         body_format: json
