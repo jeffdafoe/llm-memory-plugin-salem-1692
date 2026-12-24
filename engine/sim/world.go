@@ -1656,6 +1656,11 @@ type World struct {
 	// Loaded at startup; only SetTerrain replaces it.
 	Terrain *Terrain
 
+	// Texts and Looks are what a player finds by looking closely at a thing
+	// (LLM-1563, look.go). Loaded at startup; a change puts a new map there.
+	Texts map[TextKey]string
+	Looks map[VillageObjectID]ObjectLook
+
 	// Secondary indices — rebuildable from primary state at LoadWorld time
 	// and kept consistent by command handlers thereafter.
 	actorsByStructure map[StructureID]map[ActorID]struct{}
@@ -2308,6 +2313,10 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	if err := w.rehydrateDoorNotesOnLoad(ctx); err != nil {
 		return fmt.Errorf("sim: FinalizeLoad: rehydrate door notes: %w", err)
 	}
+	// LLM-1563: the texts, and the things that show them. Order-free.
+	if err := w.loadLooks(ctx); err != nil {
+		return fmt.Errorf("sim: FinalizeLoad: load looks: %w", err)
+	}
 	// LLM-572: seed the per-pair coin tally from the durable action log. This one
 	// IS order-dependent — it resolves each historical row's recipient against
 	// w.Actors by display name, so the actor aggregate has to be loaded first.
@@ -2938,6 +2947,8 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		RecipeUses: w.ensureRecipeUses(),
 		Sprites:    w.Sprites,
 		Terrain:    w.Terrain,
+		Looks:      w.Looks,
+		Texts:      w.Texts,
 	}
 	// The business repair's terms (LLM-675), beside the well's in the literal.
 	snap.PublicWorksBusinessBounty = w.Settings.PublicWorksBusinessBounty

@@ -35,6 +35,7 @@ type Repository struct {
 	Sightings            SightingsRepo
 	CoinRecords          CoinRecordsRepo
 	UndoneActions        UndoneActionsRepo
+	Looks                LooksRepo
 
 	// Event sinks — write-through per-event, NOT part of the checkpoint tx.
 	// agent-action-log is an audit trail appended outside the checkpoint.

@@ -3156,6 +3156,9 @@ func find_object_at(screen_pos: Vector2) -> Dictionary:
         var rect: Rect2 = compute_object_hit_rect(node, sprite_node)
         if rect.size == Vector2.ZERO:
             continue
+        # A press on the ground beside a small thing to look at walks there.
+        if LookSpots.can_look(node):
+            rect = _look_press_rect(sprite_node, rect, canvas_transform)
         if not rect.has_point(world_pos):
             continue
         var dist: float = node.position.distance_to(world_pos)
@@ -3168,6 +3171,40 @@ func find_object_at(screen_pos: Vector2) -> Dictionary:
     if best_id == "":
         return {}
     return {"id": best_id, "asset_id": best_asset_id, "has_interior": best_has_interior}
+
+## The thing to look at closely (LLM-1563) under a screen position, or "". Asked
+## before find_object_at: what is nearest there can be a clump of grass. Between two
+## of them the one whose middle is nearer. exact: on what is drawn of it, without the
+## room round it that a press is given.
+func look_object_at(screen_pos: Vector2, exact := false) -> String:
+    var canvas_transform: Transform2D = get_viewport().get_canvas_transform()
+    var world_pos: Vector2 = canvas_transform.affine_inverse() * screen_pos
+    var best := ""
+    var best_dist := INF
+    for obj_id in placed_objects:
+        var node: Node2D = placed_objects[obj_id]
+        if node == null or not LookSpots.can_look(node):
+            continue
+        for child in node.get_children():
+            if not (child is Sprite2D or child is AnimatedSprite2D):
+                continue
+            var rect := compute_object_hit_rect(node, child)
+            if rect.size != Vector2.ZERO:
+                rect = _look_press_rect(child, rect, canvas_transform, exact)
+                var dist := rect.get_center().distance_to(world_pos)
+                if rect.has_point(world_pos) and dist < best_dist:
+                    best_dist = dist
+                    best = str(obj_id)
+            break
+    return best
+
+
+func _look_press_rect(sprite_node: Node2D, frame: Rect2, canvas_transform: Transform2D, exact := false) -> Rect2:
+    var texture: Texture2D = sprite_node.texture if sprite_node is Sprite2D else sprite_node.sprite_frames.get_frame_texture("default", 0)
+    if exact:
+        return LookSpots.drawn_rect(texture, frame)
+    return LookSpots.press_rect(texture, frame, canvas_transform.get_scale().x, OrientationGuard.is_touch(), OrientationGuard.is_phone())
+
 
 ## Texture size from either Sprite2D or AnimatedSprite2D — same logic
 ## the editor / tooltip helpers use for click hit-testing.
@@ -3386,6 +3423,8 @@ func _place_object(data: Dictionary) -> void:
     # has_interior -> structure_enter (walk inside); bare prop -> object_visit
     # (walk to its loiter slot). Always emitted by the server; default false.
     container.set_meta("has_interior", bool(data.get("has_interior", false)))
+    # A thing to look at closely (LLM-1563, LookSpots). Sent only when true.
+    container.set_meta("look", bool(data.get("look", false)))
     # Per-instance object_refresh policies. In v2 these ride the ObjectDTO
     # (there is no standalone GET); the editor reads them off this meta on
     # selection rather than fetching. Server omits the field for objects with
