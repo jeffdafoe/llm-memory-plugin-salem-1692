@@ -43,8 +43,13 @@ import (
 // and MEALS (DwellStarted → npc_meal_started, item-source DwellEnded →
 // npc_meal_ended — the room window keeps a dish on the table while it is
 // eaten, LLM-758), and CLIENT TRIGGERS (ClientTrigger → client_trigger, a
-// client-only effect for one player; the only frame with a Target, so the hub
-// sends it to that player's sockets alone, LLM-881).
+// client-only effect for one player, LLM-881).
+//
+// A frame for one player goes to that player's sockets alone (LLM-1530). The hub
+// knows a room_event is private from its payload; every other such frame is
+// marked with onlyFor. The sleep frames are not among them: every client draws a
+// sleeping player.
+//
 // Per-tile ActorMoved is deliberately NOT mapped — it stays internal; nor are
 // spawn/despawn or object create (no sim bus source until those write routes
 // exist). An unmapped event returns ok=false and is dropped, so adding cases
@@ -74,10 +79,10 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 		for k, v := range e.Needs {
 			needs[string(k)] = v
 		}
-		return WireFrame{Type: "pc_needs_changed", Data: pcNeedsChangedWireDTO{
+		return onlyFor(e.ActorID, WireFrame{Type: "pc_needs_changed", Data: pcNeedsChangedWireDTO{
 			ActorID: string(e.ActorID),
 			Needs:   needs,
-		}}, true
+		}}), true
 	case *sim.ActorArrived:
 		return WireFrame{Type: "npc_arrived", Data: arrivedWireDTO{
 			ID:          string(e.ActorID),
@@ -538,41 +543,32 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			At:      e.At.UTC().Format(time.RFC3339),
 		}}, true
 	case *sim.ClientTrigger:
-		// LLM-881: a client-only effect for ONE player. Target sends it only to
-		// that login's sockets. With no login there is no client to target, and
-		// an empty Target would broadcast it to everyone, so drop it.
-		if e.Login == "" {
-			return WireFrame{}, false
-		}
+		// LLM-881: a client-only effect for ONE player, sent only to the sockets
+		// of the login stamped on the event.
 		detail := e.Detail
 		if len(detail) == 0 {
 			detail = []byte("{}")
 		}
-		return WireFrame{Type: "client_trigger", Target: e.Login, Data: clientTriggerWireDTO{
+		return onlyFor(e.ActorID, WireFrame{Type: "client_trigger", Target: e.Login, Data: clientTriggerWireDTO{
 			Kind:   e.Kind,
 			Detail: detail,
-		}}, true
+		}}), true
 	case *sim.StoryChanged:
 		// LLM-892: a player's whole story view, to that player's sockets only.
-		// Same no-login drop as client_trigger: an empty Target broadcasts.
-		if e.Login == "" {
-			return WireFrame{}, false
-		}
-		return WireFrame{Type: "story_changed", Target: e.Login, Data: storyWire(e.View)}, true
+		return onlyFor(e.ActorID, WireFrame{Type: "story_changed", Target: e.Login, Data: storyWire(e.View)}), true
 	case *sim.PCIdlePromptShown:
 		// LLM-466: this PC's client has gone an hour without input, so it no
 		// longer counts as an audience. The client raises the candle overlay; a
-		// click POSTs /pc/attend. Broadcast unscoped like the sleep frames — the
-		// client matches actor_id against its own PC.
-		return WireFrame{Type: "pc_idle_prompt", Data: pcIdlePromptWireDTO{
+		// click POSTs /pc/attend.
+		return onlyFor(e.ActorID, WireFrame{Type: "pc_idle_prompt", Data: pcIdlePromptWireDTO{
 			ActorID: string(e.ActorID),
 			At:      e.At.UTC().Format(time.RFC3339),
-		}}, true
+		}}), true
 	case *sim.PCIdlePromptCleared:
-		return WireFrame{Type: "pc_idle_prompt_cleared", Data: pcIdlePromptWireDTO{
+		return onlyFor(e.ActorID, WireFrame{Type: "pc_idle_prompt_cleared", Data: pcIdlePromptWireDTO{
 			ActorID: string(e.ActorID),
 			At:      e.At.UTC().Format(time.RFC3339),
-		}}, true
+		}}), true
 	case *sim.PCRelocatedToCommon:
 		if e.Text == "" {
 			// No narration line (empty pool) — drop rather than send a room_event
@@ -1651,12 +1647,13 @@ type pcIdlePromptWireDTO struct {
 // roomEventWireDTO is the room_event payload — a private, second-person
 // brown-panel narration line addressed to one PC (the v1 room_event shape the
 // Godot client's _on_room_event already renders; see world.gd apply_room_event).
-// private=true + actor_id scope it to the one PC client-side and bypass the
-// talk-panel room-scope filter, so the line surfaces even while the PC's loaded
-// scope is mid-change (e.g. just relocated). actor_name is "" by convention for
-// these speaker-less felt lines. kind is informational (the relocation reason).
-// structure_id is where the relocation happened. No room_id: private events skip
-// the subspace filter, so it is not needed.
+// private=true makes the hub send it only to the sockets of the player actor_id
+// (LLM-1530). Client-side the two also bypass the talk-panel room-scope filter, so
+// the line surfaces even while the PC's loaded scope is mid-change (e.g. just
+// relocated). actor_name is "" by convention for these speaker-less felt lines.
+// kind is informational (the relocation reason). structure_id is where the
+// relocation happened. No room_id: private events skip the subspace filter, so it
+// is not needed.
 type roomEventWireDTO struct {
 	ActorID     string `json:"actor_id"`
 	ActorName   string `json:"actor_name"`
@@ -1672,4 +1669,9 @@ type roomEventWireDTO struct {
 	// object_condition frame (LLM-793): the client opens the repair dialog
 	// only when the player walked to the work.
 	WalkedTo string `json:"walked_to,omitempty"`
+}
+
+// privateTo tells the hub who the line is for (selfAddressed).
+func (d roomEventWireDTO) privateTo() (sim.ActorID, bool) {
+	return sim.ActorID(d.ActorID), d.Private
 }

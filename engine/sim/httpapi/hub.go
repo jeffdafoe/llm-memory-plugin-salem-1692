@@ -23,6 +23,27 @@ type WireFrame struct {
 	// Not on the wire: the hub delivers a targeted frame only to the sockets of
 	// that login.
 	Target string `json:"-"`
+	// Private says the frame is for one player (LLM-1530), so an empty Target
+	// must never be read as "every client". The hub then takes the login from
+	// ForActor, and drops the frame when there is none. Neither is on the wire.
+	// onlyFor sets both; the hub calls it itself for a selfAddressed payload.
+	Private  bool        `json:"-"`
+	ForActor sim.ActorID `json:"-"`
+}
+
+// onlyFor marks frame as being for the player actorID and nobody else. The
+// events carry the actor and not the login, and a translator is pure, so
+// Hub.Handle looks the login up.
+func onlyFor(actorID sim.ActorID, frame WireFrame) WireFrame {
+	frame.Private = true
+	frame.ForActor = actorID
+	return frame
+}
+
+// selfAddressed is a payload that itself says whether it is for one player, and
+// for which. Go matches the method set, so a pointer to the payload counts too.
+type selfAddressed interface {
+	privateTo() (actorID sim.ActorID, private bool)
 }
 
 // hubFrame is one marshalled frame on its way to the hub goroutine, with the
@@ -102,6 +123,10 @@ type Hub struct {
 	clientsOverLimit  atomic.Uint64
 	clientsLoginEnded atomic.Uint64
 	clientsConnected  atomic.Int64
+
+	// undeliverable records the private frames dropped because no login could be
+	// found for them; it feeds the private_event_undeliverable alarm.
+	undeliverable undeliverableHealth
 
 	// connectedLogins refcounts the login of every live WS client (LLM-342), so
 	// the PC presence heartbeat (sim.RunPCPresenceHeartbeat) can tell which PCs
@@ -198,10 +223,30 @@ func (h *Hub) ConnectedLogins() map[string]struct{} {
 // never block on client delivery. A dropped frame is recovered by the client's
 // REST resync on reconnect; live drops under extreme load are cosmetic for a
 // read-only viewer.
-func (h *Hub) Handle(_ *sim.World, evt sim.Event) {
+//
+// A private frame is given its player's login here, because this runs on the
+// world goroutine and may read the world. It fails closed: with no login the
+// frame is dropped and recorded, never broadcast.
+func (h *Hub) Handle(w *sim.World, evt sim.Event) {
 	frame, ok := h.translate(evt)
 	if !ok {
 		return
+	}
+	// Ask the payload here, not at each place that builds one, so that none can
+	// forget it and broadcast. The payload also wins over a Target on the frame.
+	if p, ok := frame.Data.(selfAddressed); ok {
+		if actorID, private := p.privateTo(); private {
+			frame = onlyFor(actorID, frame)
+			frame.Target = ""
+		}
+	}
+	if frame.Private && frame.Target == "" {
+		login, reason := loginOf(w, frame.ForActor)
+		if login == "" {
+			h.undeliverable.record(time.Now().UTC(), frame, reason)
+			return
+		}
+		frame.Target = login
 	}
 	data, err := json.Marshal(frame)
 	if err != nil {
@@ -358,6 +403,9 @@ func (h *Hub) Run(ctx context.Context) {
 //     live) is the confirming signal — low-frequency frames (a board flips ~twice
 //     daily) don't self-heal from a drop the way frequent ones (lamp phase flips)
 //     do.
+//   - frames_undeliverable: private frames dropped because the engine found no
+//     login for the player they were for (cumulative). Always a bug; it also
+//     raises the private_event_undeliverable alarm (LLM-1530).
 //   - clients_evicted: slow-consumer evictions — a client whose own send buffer
 //     filled and was dropped (cumulative).
 //   - clients_over_limit: connections closed because their login had opened more
@@ -366,26 +414,28 @@ func (h *Hub) Run(ctx context.Context) {
 //     valid while they were open (cumulative).
 //   - clients_connected: WS clients connected right now.
 type WSDeliveryStatsDTO struct {
-	FramesBroadcast   uint64 `json:"frames_broadcast"`
-	FramesDropped     uint64 `json:"frames_dropped"`
-	ClientsEvicted    uint64 `json:"clients_evicted"`
-	ClientsOverLimit  uint64 `json:"clients_over_limit"`
-	ClientsLoginEnded uint64 `json:"clients_login_ended"`
-	ClientsConnected  int64  `json:"clients_connected"`
+	FramesBroadcast     uint64 `json:"frames_broadcast"`
+	FramesDropped       uint64 `json:"frames_dropped"`
+	FramesUndeliverable uint64 `json:"frames_undeliverable"`
+	ClientsEvicted      uint64 `json:"clients_evicted"`
+	ClientsOverLimit    uint64 `json:"clients_over_limit"`
+	ClientsLoginEnded   uint64 `json:"clients_login_ended"`
+	ClientsConnected    int64  `json:"clients_connected"`
 }
 
 // Stats snapshots the hub's delivery counters. Safe to call from any goroutine
-// (all fields atomic). The loads are independent, so the snapshot is
-// near-consistent rather than a single atomic instant — fine for an operator
-// health read.
+// (all fields atomic or behind their own mutex). The loads are independent, so
+// the snapshot is near-consistent rather than a single atomic instant — fine for
+// an operator health read.
 func (h *Hub) Stats() WSDeliveryStatsDTO {
 	return WSDeliveryStatsDTO{
-		FramesBroadcast:   h.framesBroadcast.Load(),
-		FramesDropped:     h.framesDropped.Load(),
-		ClientsEvicted:    h.clientsEvicted.Load(),
-		ClientsOverLimit:  h.clientsOverLimit.Load(),
-		ClientsLoginEnded: h.clientsLoginEnded.Load(),
-		ClientsConnected:  h.clientsConnected.Load(),
+		FramesBroadcast:     h.framesBroadcast.Load(),
+		FramesDropped:       h.framesDropped.Load(),
+		FramesUndeliverable: h.undeliverable.snapshot().total,
+		ClientsEvicted:      h.clientsEvicted.Load(),
+		ClientsOverLimit:    h.clientsOverLimit.Load(),
+		ClientsLoginEnded:   h.clientsLoginEnded.Load(),
+		ClientsConnected:    h.clientsConnected.Load(),
 	}
 }
 
