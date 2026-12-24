@@ -49,13 +49,6 @@ type StarterRows struct {
 // which may not be given away.
 const ourArt = `LIKE 'res://%'`
 
-// boughtGround is ground that was shaped for a building in bought art, by asset name
-// and as tiles from its anchor. It goes when the building goes: the water becomes
-// grass, and the fence pieces and the beasts on the water are left out.
-var boughtGround = map[string]struct{ left, top, right, bottom int }{
-	"Blue Castle": {-9, -14, 13, 5}, // the moat of the Large Mansion
-}
-
 // ExportStarterVillage makes a starter village from the village in the database. It
 // only reads.
 func ExportStarterVillage(ctx context.Context, pool Pool) (*StarterVillage, error) {
@@ -231,20 +224,6 @@ func starterScope(ctx context.Context, tx pgx.Tx) (*sim.Terrain, starterWords, e
 	if terrain == nil {
 		return nil, starterWords{}, errors.New("starter village: the village has no terrain")
 	}
-	assets, err := NewAssetsRepo(tx).LoadAll(ctx)
-	if err != nil {
-		return nil, starterWords{}, err
-	}
-	objects, err := NewVillageObjectsRepo(tx).LoadAll(ctx)
-	if err != nil {
-		return nil, starterWords{}, err
-	}
-	actors, err := NewActorsRepo(tx).LoadAll(ctx)
-	if err != nil {
-		return nil, starterWords{}, err
-	}
-	noObjects, noActors := clearBoughtGround(terrain, assets, objects, actors)
-
 	var settings []string
 	for _, key := range sim.SettingKeys() {
 		if !starterSettingsLeftOut[key] {
@@ -264,8 +243,7 @@ func starterScope(ctx context.Context, tx pgx.Tx) (*sim.Terrain, starterWords, e
 		"{sprites}", `(SELECT n.id FROM public.npc_sprite n WHERE n.sheet `+ourArt+`
 			AND (substr(n.id::text, 15, 1) <> '5' OR n.id IN (SELECT w.sprite_id FROM public.actor w WHERE w.id IN {actors})))`,
 		// The villagers and their beasts, not the players. Travelers have no actor row.
-		"{actors}", `(SELECT v.id FROM public.actor v WHERE COALESCE(v.login_username, '') = ''
-			AND v.id::text NOT IN `+sqlList(noActors)+`)`,
+		"{actors}", `(SELECT v.id FROM public.actor v WHERE COALESCE(v.login_username, '') = '')`,
 		// The lasting things. What belongs to someone who is not in the copy is not in
 		// it either, nor a storm's wreckage, a building in bought art, or anything
 		// attached to what is left out.
@@ -274,7 +252,6 @@ func starterScope(ctx context.Context, tx pgx.Tx) (*sim.Terrain, starterWords, e
 				 WHERE (o.asset_id IN {assets} OR o.asset_id IN `+boughtTree+`)
 				   AND o.expires_at IS NULL AND oa.category <> 'debris' AND NOT 'road_obstacle' = ANY (o.tags)
 				   AND (COALESCE(o.owner_actor_id, '') = '' OR o.owner_actor_id IN (SELECT id::text FROM public.actor WHERE id IN {actors}))
-				   AND o.id::text NOT IN `+sqlList(noObjects)+`
 			), kept AS (
 				SELECT id FROM fit WHERE attached_to IS NULL
 				UNION SELECT fit.id FROM fit JOIN kept ON fit.attached_to = kept.id
@@ -309,44 +286,6 @@ func (s starterWords) fill(q string) string {
 		}
 		q = next
 	}
-}
-
-// clearBoughtGround takes up the ground that was shaped for a building in bought
-// art, and names what stood on it and must go too.
-func clearBoughtGround(terrain *sim.Terrain, assets map[sim.AssetID]*sim.Asset, objects map[sim.VillageObjectID]*sim.VillageObject,
-	actors map[sim.ActorID]*sim.Actor) (noObjects, noActors []string) {
-	for _, building := range objects {
-		a := assets[building.AssetID]
-		if a == nil {
-			continue
-		}
-		ground, ok := boughtGround[a.Name]
-		if !ok {
-			continue
-		}
-		at := building.Pos.Tile()
-		on := func(t sim.TilePos) bool {
-			return t.X >= at.X+ground.left && t.X <= at.X+ground.right && t.Y >= at.Y+ground.top && t.Y <= at.Y+ground.bottom
-		}
-		for id, o := range objects {
-			if fence := assets[o.AssetID]; fence != nil && fence.Category == "fence" && on(o.Pos.Tile()) {
-				noObjects = append(noObjects, string(id))
-			}
-		}
-		for i, b := range terrain.Data {
-			t := sim.TilePos{X: i % sim.MapW, Y: i / sim.MapW}
-			if !on(t) || b != sim.TerrainShallowWater && b != sim.TerrainDeepWater {
-				continue
-			}
-			terrain.Data[i] = sim.TerrainLightGrass
-			for id, beast := range actors {
-				if beast.Pos == t && beast.HomeStructureID == "" && beast.WorkStructureID == "" {
-					noActors = append(noActors, string(id))
-				}
-			}
-		}
-	}
-	return noObjects, noActors
 }
 
 // sqlList is a SQL list of strings. NULL stands for an empty one; the lists here are

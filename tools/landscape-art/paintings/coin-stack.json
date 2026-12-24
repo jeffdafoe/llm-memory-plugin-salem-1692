@@ -1,0 +1,10 @@
+{
+  "model": "google/gemini-nano-banana-3",
+  "note": "The prompt of the top bar's coin stack (LLM-1571). Sent with no example picture, resolution 1K, transparent background. coin-stack.webp is the picture cut to the stack.",
+  "paintings": {
+    "coin-stack": {
+      "aspect_ratio": "1:1",
+      "prompt": "A short stack of three thick old gold coins seen from slightly above, a little crooked, with one more coin leaning upright against the front of the stack. Each coin is thick, with a clear dark line between coins. It is a small icon for the status bar of a game set in a New England village in 1692, shown on a very dark brown bar, and it will be shrunk to 24 pixels tall, so it must still read at that size: one bold simple silhouette, very few parts, a strong dark brown outline, three or four broad flat tones, smooth clean edges, no realism. Warm muted old gold, lit softly from the upper left, darker gold at the lower right. One subject, centred, filling the square with a small margin. A smooth hand-painted illustration: not pixel art, no blocky pixels, not a photograph, not glossy, not a mobile game icon. Transparent background. No letters, no numbers, no currency signs, no text, no border, no ground, no cast shadow, no sparkles, no other objects."
+    }
+  }
+}

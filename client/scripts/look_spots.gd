@@ -2,6 +2,9 @@ class_name LookSpots
 ## Where a player presses, and stands, to look closely at a thing (LLM-1563). A
 ## placed object can be looked at when the engine says so (`look` in the object
 ## list). The window is look_panel.gd; main.gd joins the two.
+##
+## Nothing shows that a thing can be looked at, neither a mark on the map nor the
+## pointer over it: a player finds it out of curiosity.
 
 ## How near the thing's own tile, and the tile where its visitors stand, the player
 ## reads it, in king's moves: the engine's lookReach and lookPinReach (sim/look.go).
