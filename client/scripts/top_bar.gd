@@ -204,6 +204,11 @@ func _ready() -> void:
     stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
     purse_chip.add_child(stack)
     coins_label = _text_label("", 18, Color(0.92, 0.78, 0.42, 1.0))
+    # The font's figures sit low on the line: room under them brings them up to
+    # the middle of the stack.
+    var raised := StyleBoxEmpty.new()
+    raised.content_margin_bottom = OrientationGuard.text_size(5)
+    coins_label.add_theme_stylebox_override("normal", raised)
     purse_chip.add_child(coins_label)
     right_box.add_child(purse_chip)
 
