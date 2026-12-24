@@ -582,9 +582,45 @@ func TestGoldensColdAlwaysShowsFreeRelief(t *testing.T) {
 	}
 }
 
+// batchAfterTick runs one minute of the real produce tick on the subject and
+// returns the seconds of work it took off the batch, all that was left if it landed.
+func batchAfterTick(t *testing.T, snap *sim.Snapshot, a *sim.ActorSnapshot, cold int) int64 {
+	t.Helper()
+	now := time.Now().UTC()
+	actor := &sim.Actor{
+		ID: "hannah", Kind: a.Kind, WorkStructureID: a.WorkStructureID, InsideStructureID: a.InsideStructureID,
+		Needs:     map[sim.NeedKey]int{sim.ColdNeedKey: cold},
+		Inventory: map[sim.ItemKind]int{},
+	}
+	if a.ProductionItem != "" {
+		actor.ProductionActivity = &sim.ProductionActivity{
+			Item: a.ProductionItem, BatchQty: a.ProductionBatchQty,
+			RemainingSeconds: a.ProductionRemainingSeconds, LastProgressAt: now.Add(-time.Minute),
+		}
+	}
+	w := &sim.World{
+		Settings: sim.WorldSettings{
+			ColdProduceSapPct:         snap.ColdProduceSapPct,
+			StallDegradedProducePct:   snap.StallDegradedProducePct,
+			StallWearDegradeThreshold: snap.StallWearDegradeThreshold,
+			NeedThresholds:            sim.DefaultNeedThresholds(),
+		},
+		Recipes:        snap.Recipes,
+		VillageObjects: snap.VillageObjects,
+		Actors:         map[sim.ActorID]*sim.Actor{actor.ID: actor},
+	}
+	if _, err := sim.ApplyProduceTick(now).Fn(w); err != nil {
+		t.Fatalf("ApplyProduceTick: %v", err)
+	}
+	if actor.ProductionActivity == nil {
+		return a.ProductionRemainingSeconds
+	}
+	return a.ProductionRemainingSeconds - actor.ProductionActivity.RemainingSeconds
+}
+
 // TestColdSelf_SlowWorkFollowsTheProduceTick (LLM-1503) holds the line about slow
-// work to the cases in which the produce tick slows the batch, one change from the
-// keeper scene at a time.
+// work against the real produce tick, one change from the keeper scene at a time:
+// it is said exactly when the same minute does less for her than for a warm keeper.
 func TestColdSelf_SlowWorkFollowsTheProduceTick(t *testing.T) {
 	const half = "the work goes at half its pace."
 	const slower = "the work goes slower for it."
@@ -606,6 +642,12 @@ func TestColdSelf_SlowWorkFollowsTheProduceTick(t *testing.T) {
 		{"another share", func(s *sim.Snapshot, _ *sim.ActorSnapshot) { s.ColdProduceSapPct = 80 }, slower},
 		{"the sap turned off with 0", func(s *sim.Snapshot, _ *sim.ActorSnapshot) { s.ColdProduceSapPct = 0 }, ""},
 		{"the sap turned off with 100", func(s *sim.Snapshot, _ *sim.ActorSnapshot) { s.ColdProduceSapPct = 100 }, ""},
+		{"a batch with no work left", func(_ *sim.Snapshot, h *sim.ActorSnapshot) { h.ProductionRemainingSeconds = 0 }, ""},
+		{"the business worn, but still at work", func(s *sim.Snapshot, _ *sim.ActorSnapshot) {
+			s.StallDegradedProducePct = 50
+			s.StallWearRepairThreshold, s.StallWearDegradeThreshold = 180, 270
+			s.VillageObjects["tavern"].Wear = 300
+		}, half},
 		{"the business worn to a stop", func(s *sim.Snapshot, _ *sim.ActorSnapshot) {
 			s.StallDegradedProducePct = 0
 			s.StallWearRepairThreshold, s.StallWearDegradeThreshold = 180, 270
@@ -615,9 +657,14 @@ func TestColdSelf_SlowWorkFollowsTheProduceTick(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			snap, id, _ := keeperRedColdWithBatchOnStorm()
-			tc.change(snap, snap.Actors[id])
+			hannah := snap.Actors[id]
+			tc.change(snap, hannah)
+			cold, warm := batchAfterTick(t, snap, hannah, hannah.Needs[sim.ColdNeedKey]), batchAfterTick(t, snap, hannah, 0)
+			if slowed := cold < warm; slowed != (tc.want != "") {
+				t.Fatalf("the tick did %ds of work cold and %ds warm, want slowed=%v", cold, warm, tc.want != "")
+			}
 			var b strings.Builder
-			renderColdSelf(&b, buildColdSelf(snap, id, snap.Actors[id]))
+			renderColdSelf(&b, buildColdSelf(snap, id, hannah))
 			got := b.String()
 			if coldLineOf(got) == "" {
 				t.Fatalf("no cold line at all: %q", got)

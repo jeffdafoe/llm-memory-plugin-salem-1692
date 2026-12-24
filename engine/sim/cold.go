@@ -277,9 +277,12 @@ func AdjustCold(elapsedMinutes int) Command {
 
 				// LLM-1503: the cold wears a player out, and they are told.
 				asleep := a.SleepingUntil != nil && a.SleepingUntil.After(now)
-				if a.Kind == KindPC && !away && !asleep {
-					if text := coldTellsOnPlayer(w, a, rate, elapsedMinutes); text != "" {
-						told[a] = text
+				if a.Kind == KindPC {
+					forgetColdTold(a)
+					if !away && !asleep {
+						if text := coldTellsOnPlayer(w, a, rate, elapsedMinutes); text != "" {
+							told[a] = text
+						}
 					}
 				}
 

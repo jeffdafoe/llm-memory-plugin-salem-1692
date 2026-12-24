@@ -2,6 +2,7 @@ package sim
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 	"time"
 )
@@ -225,5 +226,55 @@ func TestColdPlayer_LineFitsThePlace(t *testing.T) {
 			adjustColdMinutes(t, w, 5)
 			wantTold(t, rec, tc.want...)
 		})
+	}
+}
+
+// TestColdPlayer_ToldAnewAfterWarmingUnseen: a player who warms up asleep, or
+// while away, is told again when they next get cold.
+func TestColdPlayer_ToldAnewAfterWarmingUnseen(t *testing.T) {
+	asleep := func(a *Actor) { until := time.Now().Add(8 * time.Hour); a.SleepingUntil = &until }
+	cases := []struct {
+		name      string
+		goes      func(a *Actor)
+		comesBack func(a *Actor)
+	}{
+		{"asleep", asleep, func(a *Actor) { a.SleepingUntil = nil }},
+		{"away", func(a *Actor) { seenAgo(a, time.Hour) }, func(a *Actor) { seenAgo(a, 0) }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w, a, _, rec := coldPlayerWorld()
+			adjustColdMinutes(t, w, 50)
+			wantTold(t, rec, toldChilledOut)
+			a.InsideStructureID = "smithy"
+			tc.goes(a)
+			adjustColdMinutes(t, w, 60)
+			if a.Needs[ColdNeedKey] != 0 {
+				t.Fatalf("cold %d, want 0 after an hour under a roof", a.Needs[ColdNeedKey])
+			}
+			// Back on the very sweep that takes them over the line, so that nothing
+			// they did while there can have let the popup go again.
+			a.Needs[ColdNeedKey], a.ColdCarryX100 = needSilentFloor-1, 80
+			a.InsideStructureID = ""
+			tc.comesBack(a)
+			adjustColdMinutes(t, w, 1)
+			wantTold(t, rec, toldChilledOut, toldChilledOut)
+		})
+	}
+}
+
+// TestColdPlayer_AbsurdSettingDoesNotOverflow: any number passes the settings
+// route, and the most it can do is fill the need.
+func TestColdPlayer_AbsurdSettingDoesNotOverflow(t *testing.T) {
+	w, a, _, _ := coldPlayerWorld()
+	w.Settings.ColdWearyRedPerMinuteX100 = math.MaxInt
+	a.Needs[ColdNeedKey] = 20
+	a.ColdWearyCarryX100 = 99
+	adjustColdMinutes(t, w, 3)
+	if got := a.Needs["tiredness"]; got != NeedMax {
+		t.Errorf("weariness = %d, want %d", got, NeedMax)
+	}
+	if a.ColdWearyCarryX100 < 0 || a.ColdWearyCarryX100 >= 100 {
+		t.Errorf("remainder = %d, want 0 to 99", a.ColdWearyCarryX100)
 	}
 }

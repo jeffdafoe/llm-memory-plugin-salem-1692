@@ -40,6 +40,14 @@ func coldTier(w *World, a *Actor) NeedTier {
 	return need.Tier(a.Needs[ColdNeedKey], w.Settings.NeedThresholds.Get(ColdNeedKey))
 }
 
+// forgetColdTold lets a player be told anew once they have been warm. It runs for
+// every player, also one who warms up asleep or away.
+func forgetColdTold(a *Actor) {
+	if a.Needs[ColdNeedKey] <= needSilentFloor-coldToldResetMargin {
+		a.ColdToldTier = NeedSilent
+	}
+}
+
 // coldTellsOnPlayer applies elapsedMinutes of being cold to a player who is
 // there and awake, and returns the line to tell them, or "" for none. rate is
 // the sweep's, after which it runs: a player is told only while the cold grows,
@@ -47,9 +55,6 @@ func coldTier(w *World, a *Actor) NeedTier {
 func coldTellsOnPlayer(w *World, a *Actor, rate, elapsedMinutes int) string {
 	tier := coldTier(w, a)
 	if tier == NeedSilent {
-		if a.Needs[ColdNeedKey] <= needSilentFloor-coldToldResetMargin {
-			a.ColdToldTier = NeedSilent
-		}
 		return ""
 	}
 
@@ -57,8 +62,10 @@ func coldTellsOnPlayer(w *World, a *Actor, rate, elapsedMinutes int) string {
 	if tier >= NeedRed {
 		perMinute = w.Settings.ColdWearyRedPerMinuteX100
 	}
-	// The remainder is kept when the cold passes, so that short chills add up.
-	a.ColdWearyCarryX100 += max(0, perMinute) * elapsedMinutes
+	// The remainder is kept when the cold passes, so that short chills add up. The
+	// caps are the whole need in a minute, and a day: more would change nothing,
+	// and the sum cannot overflow whatever the live setting says.
+	a.ColdWearyCarryX100 += min(max(0, perMinute), NeedMax*100) * min(elapsedMinutes, 24*60)
 	if units := a.ColdWearyCarryX100 / 100; units > 0 {
 		a.ColdWearyCarryX100 -= units * 100
 		a.Needs["tiredness"] = ClampNeed(a.Needs["tiredness"] + units)
