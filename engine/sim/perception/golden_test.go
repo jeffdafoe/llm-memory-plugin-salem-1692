@@ -20787,7 +20787,7 @@ func TestSeekWorkSuppressedByRedNeed(t *testing.T) {
 // this slice fails there with a pointer back to this test. LLM-350.
 var terminalToolNames = []string{
 	"accept_pay", "accept_work", "bake", "call_off_work", "counter_pay", "decline_pay", "decline_work",
-	"gather", "move_to", "offer_trade", "offer_work", "pay_with_item", "repair",
+	"gather", "move_to", "offer_trade", "offer_work", "pay_wage", "pay_with_item", "repair",
 	"sell", "service_equipment", "solicit_work", "speak", "stoke", "stop", "summon", "turn_in",
 	"withdraw_pay",
 }

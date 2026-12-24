@@ -36,7 +36,7 @@ type SettlementKind string
 
 const (
 	SettlementCarterBuy  SettlementKind = "carter_buy" // a carter's buy leg took the holder's goods
-	SettlementWage       SettlementKind = "wage"       // a labor contract completed and paid the worker
+	SettlementWage       SettlementKind = "wage"       // a labor contract completed and paid the worker, or an employer paid on an unpaid wage (LLM-1536)
 	SettlementRent       SettlementKind = "rent"       // the rebook sweep charged a lodger the night's rate
 	SettlementPayment    SettlementKind = "payment"    // a bare pay put coin in the seller's hand (LLM-1019)
 	SettlementSale       SettlementKind = "sale"       // an accepted pay-with-item handed goods over (LLM-1019)

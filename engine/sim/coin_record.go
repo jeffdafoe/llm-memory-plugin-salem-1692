@@ -847,6 +847,10 @@ type CoinPaymentRow struct {
 	// recordOrderBalancePaid). Its PRESENCE is the fourth goods classification: the
 	// goods are handed over in the same command. Forward-only; never parsed.
 	OrderBalance string
+	// WageLaborID is the raw payload text naming the job whose unpaid wage a `paid` row paid
+	// on (PayWage, LLM-1536). Its PRESENCE makes the coin a wage, like a `labored` row's.
+	// Forward-only; never parsed.
+	WageLaborID string
 	// Service is the ServiceKind of what a sale sold, "" for goods and for a row from
 	// before LLM-1440. It never makes a sale of a row by itself: it only says what a row
 	// with one of the markers above bought.
@@ -890,6 +894,9 @@ func coinPaymentKindFromRow(row CoinPaymentRow) CoinPaymentKind {
 	}
 	if row.Source == CoinPaymentSourceRefunded {
 		return CoinPaymentRefund
+	}
+	if strings.TrimSpace(row.WageLaborID) != "" {
+		return CoinPaymentForWork
 	}
 	if settled, err := strconv.Atoi(strings.TrimSpace(row.RateSettled)); err == nil && settled > 0 {
 		return CoinPaymentForDue

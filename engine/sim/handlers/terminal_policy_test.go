@@ -51,6 +51,7 @@ func TestCommitVerbs_TerminalPolicy(t *testing.T) {
 		{"accept_work", TerminalOnSuccess},
 		{"decline_work", TerminalOnSuccess},
 		{"call_off_work", TerminalOnSuccess},
+		{"pay_wage", TerminalOnSuccess},
 		// Terminal (LLM-321): a successful speak ends the tick — the trailing
 		// done() round it used to cost is gone.
 		{"speak", TerminalOnSuccess},

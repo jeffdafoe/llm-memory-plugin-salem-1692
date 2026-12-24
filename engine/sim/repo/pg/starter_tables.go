@@ -242,7 +242,7 @@ const starterLeftOut = `
 	visitor recurring_visitor recurring_visitor_acquaintance
 	actor_relationship actor_narrative_state npc_acquaintance actor_known_place actor_contact actor_sighting
 	actor_dwell_credit actor_interaction_cooldown room_access change_notice door_note
-	agent_action_log pay_ledger labor_contract court_case court_visibility_request
+	agent_action_log pay_ledger labor_contract wage_debt court_case court_visibility_request
 	scene scenes scene_huddle scene_huddle_ref scene_quote huddle_member
 	narration_pool_expansion messenger_messages migrations_applied
 	llm1295_dropped_asset llm1299_dropped_asset llm1309_dropped_asset

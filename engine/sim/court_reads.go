@@ -142,6 +142,7 @@ func CourtTravelersNamed(names []string, asked string) (found []string, men int)
 // when the order runs out and what happens then, and whether a pay ruling can
 // end it (courtCanEndOrder, the same test ApplyCourtRuling applies to the
 // orders named in ends_orders). A room booking is left out: no ruling ends one.
+// The wages still unpaid between the two follow (LLM-1536).
 func CourtOpenOrdersBetween(a, b ActorID) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		loc := worldLocation(w)
@@ -166,14 +167,15 @@ func CourtOpenOrdersBetween(a, b ActorID) Command {
 			}
 			return string(id)
 		}
+		wages := courtUnpaidWagesText(w, a, b, loc)
 		if len(open) == 0 {
-			return fmt.Sprintf("No order is open between %s and %s now.", name(a), name(b)), nil
+			return fmt.Sprintf("No order is open between %s and %s now.", name(a), name(b)) + wages, nil
 		}
 		var lines []string
 		for _, o := range open {
 			lines = append(lines, "- "+courtOpenOrderLine(w, o, name(o.BuyerID), name(o.SellerID), loc))
 		}
-		return fmt.Sprintf("Orders still open between %s and %s now:\n%s", name(a), name(b), strings.Join(lines, "\n")), nil
+		return fmt.Sprintf("Orders still open between %s and %s now:\n%s", name(a), name(b), strings.Join(lines, "\n")) + wages, nil
 	}}
 }
 

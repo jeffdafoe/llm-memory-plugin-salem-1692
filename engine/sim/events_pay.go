@@ -36,6 +36,9 @@ type Paid struct {
 	Amount   int
 	ForText  string
 	At       time.Time
+	// Wage is set when an employer paid on a wage that he owed (PayWage, LLM-1536), and
+	// only then can Amount be 0: a wage can be owed in goods.
+	Wage *WagePayment
 }
 
 func (Paid) isSimEvent() {}

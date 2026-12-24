@@ -110,6 +110,10 @@ type Snapshot struct {
 	// machine; like PayLedger it has no durable projection. LLM-26.
 	LaborLedger map[LaborID]*LaborOffer
 
+	// WageDebts are the wages still owed for finished jobs (World.WageDebts, LLM-1536),
+	// copied. nil when nobody owes one.
+	WageDebts map[LaborID]*WageDebt
+
 	// ActionLog is the published snapshot of World.ActionLog — the
 	// append-only audit trail of committed agent + engine-source
 	// actions, shared via publishedActionLog. Consumed by the

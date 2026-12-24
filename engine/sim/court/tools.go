@@ -92,7 +92,7 @@ var toolSpecs = []llm.ToolSpec{
 	},
 	{
 		Name:        "rule",
-		Description: "Give the court's ruling. It is final and ends the hearing. `result` is one of: no_case (no case for want of proof — also the answer to a matter brought again after the court has ruled on it); found_for (the court finds for one party; name them in found_for); pay (one party is to hand another a sum of coin; give payer, payee and amount — order within what the payer holds. When the sum settles orders the payer still owes the payee, name them in ends_orders: they end, and nothing more is owed or given back on them, so the sum must cover the coins paid on them and the payer must hold it. An order you leave out stays open, and if it runs out it still gives its coin back on its own, so do not count it in the sum as well. A room booking is never ended); no_such_charge (a charge of witchcraft, which this court does not hear). `words` is the ruling as everyone the matter concerns will hear it, in the court's own voice.",
+		Description: "Give the court's ruling. It is final and ends the hearing. `result` is one of: no_case (no case for want of proof — also the answer to a matter brought again after the court has ruled on it); found_for (the court finds for one party; name them in found_for); pay (one party is to hand another a sum of coin; give payer, payee and amount — order within what the payer holds. When the sum settles orders the payer still owes the payee, name them in ends_orders: they end, and nothing more is owed or given back on them, so the sum must cover the coins paid on them and the payer must hold it. An order you leave out stays open, and if it runs out it still gives its coin back on its own, so do not count it in the sum as well. A room booking is never ended. When the sum is for a wage that read_record lists as still unpaid from the payer to the payee, name its number in settles_wages); no_such_charge (a charge of witchcraft, which this court does not hear). `words` is the ruling as everyone the matter concerns will hear it, in the court's own voice.",
 		Schema: json.RawMessage(`{
             "type": "object",
             "properties": {
@@ -102,6 +102,7 @@ var toolSpecs = []llm.ToolSpec{
                 "payee":     {"type": "string"},
                 "amount":    {"type": "integer", "minimum": 1},
                 "ends_orders": {"type": "array", "items": {"type": "integer"}, "description": "Only with pay: the numbers of the open orders this payment settles, as read_record lists them for the two."},
+                "settles_wages": {"type": "array", "items": {"type": "integer"}, "description": "Only with pay: the numbers of the unpaid wages this payment is for, as read_record lists them for the two. An empty list says that it is for none of them."},
                 "words":     {"type": "string", "maxLength": 1500},
                 "visibility_request": {
                     "type": "object",
@@ -227,6 +228,8 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 			Amount     int      `json:"amount"`
 			Words      string   `json:"words"`
 			EndsOrders []uint64 `json:"ends_orders"`
+			// nil when he leaves it out, which is not the same as an empty list.
+			SettlesWages []sim.LaborID `json:"settles_wages"`
 			// Left unread here: a request in a wrong shape must not cost him the ruling.
 			Request json.RawMessage `json:"visibility_request"`
 			// Not in the schema: the why of the request, when he puts it beside it (LLM-1511).
@@ -249,6 +252,7 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 				}
 				return out
 			}(),
+			SettlesWages: a.SettlesWages,
 		}, a.Request, a.Why)
 	}
 	return fmt.Sprintf("[error] There is no tool named %q.", call.Name)

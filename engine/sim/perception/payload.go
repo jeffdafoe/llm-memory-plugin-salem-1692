@@ -599,6 +599,11 @@ type Payload struct {
 	BookedWork  *BookedJobView
 	BookedHands []BookedJobView
 
+	// WageDebts are the wages for finished jobs that the subject still owes or is still
+	// owed (LLM-1536). They give both sides their line and, through CanPayWage, the
+	// employer his tool.
+	WageDebts []WageDebtView
+
 	// Laboring is non-nil when the subject is a WORKER currently fulfilling an
 	// accepted job (a Working LaborOffer where WorkerID == subject). It carries
 	// the employer and the completion deadline so the self-state line can say

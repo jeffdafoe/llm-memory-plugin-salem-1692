@@ -201,8 +201,11 @@ func renderEvent(e sim.SimDayEvent, kinds map[sim.ItemKind]*sim.ItemKindDef) str
 		f := str(p, "for")
 		_, sale := p["ledger_id"]
 		_, carter := p["carter_leg"]
+		_, wage := p["wage_labor_id"]
 		switch {
 		case f == "":
+		case wage: // the engine's words, on a wage that went unpaid when the job ended (LLM-1536)
+			line += " for " + f
 		case sale || balance || carter: // goods, as the engine stores them: "5x flour, 2x meat"
 			line += " for " + sim.BoughtInWords(kinds, f)
 		default: // the payer's own words

@@ -34,6 +34,7 @@ func NewRepository() (sim.Repository, *Handles) {
 	story := NewStoryRepo()
 	contacts := NewContactsRepo()
 	sightings := NewSightingsRepo()
+	wageDebts := NewWageDebtsRepo()
 	h := &Handles{
 		Actors:               actors,
 		Huddles:              huddles,
@@ -56,6 +57,7 @@ func NewRepository() (sim.Repository, *Handles) {
 		Story:                story,
 		Contacts:             contacts,
 		Sightings:            sightings,
+		WageDebts:            wageDebts,
 	}
 	return sim.Repository{
 		Actors:               actors,
@@ -79,6 +81,7 @@ func NewRepository() (sim.Repository, *Handles) {
 		Story:                story,
 		Contacts:             contacts,
 		Sightings:            sightings,
+		WageDebts:            wageDebts,
 		ActionLog:            noopActionLog{},
 		TickTelemetry:        noopTickTelemetry{},
 		Begin: func(_ context.Context) (sim.Tx, error) {
@@ -106,6 +109,7 @@ type Handles struct {
 	Structures           *StructuresRepo
 	VillageObjects       *VillageObjectsRepo
 	LaborContracts       *LaborContractsRepo
+	WageDebts            *WageDebtsRepo
 	Visitors             *VisitorsRepo
 	RecurringVisitors    *RecurringVisitorsRepo
 	CourtCases           *CourtCasesRepo

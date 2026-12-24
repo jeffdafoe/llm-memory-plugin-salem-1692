@@ -187,6 +187,9 @@ func handlePaidActionLog(w *sim.World, evt sim.Event) {
 		CounterpartyName: actorDisplayNameOrEmpty(w, paid.SellerID),
 		Amount:           paid.Amount,
 	}
+	if paid.Wage != nil {
+		entry.PayItems = append([]sim.ItemKindQty(nil), paid.Wage.Goods...)
+	}
 	if _, err := sim.AppendActionLogEntry(entry).Fn(w); err != nil {
 		log.Printf("cascade/action_log: append paid (buyer %q event %d): %v",
 			paid.BuyerID, paid.EventID(), err)
@@ -222,7 +225,20 @@ func handlePaidActionLog(w *sim.World, evt sim.Event) {
 	// LLM-557 town rate; that levy is retired, and the estate rate that replaced it
 	// is engine-collected and never passes through here. Rows already carrying the
 	// marker still read back as dues at boot.)
-	w.RecordCoinPaid(paid.BuyerID, paid.SellerID, paid.Amount, paid.At, sim.CoinPaymentUnstated)
+	//
+	// A payment on a recorded wage debt (LLM-1536) is the exception: the engine knows what
+	// it was for. wage_labor_id is its marker, for the boot seed and for the court.
+	kind := sim.CoinPaymentUnstated
+	if paid.Wage != nil {
+		kind = sim.CoinPaymentForWork
+		payload["wage_labor_id"] = uint64(paid.Wage.LaborID)
+		if len(paid.Wage.Goods) > 0 {
+			payload["pay_items"] = goodsPayload(paid.Wage.Goods)
+		}
+	}
+	if paid.Amount > 0 { // a wage can be paid in goods alone
+		w.RecordCoinPaid(paid.BuyerID, paid.SellerID, paid.Amount, paid.At, kind)
+	}
 	w.AppendActionLogDurable(sim.DurableActionLogRow{
 		ActorID:     paid.BuyerID,
 		OccurredAt:  paid.At,
@@ -240,13 +256,18 @@ func handlePaidActionLog(w *sim.World, evt sim.Event) {
 	if paid.ForText != "" {
 		extra = map[string]any{"for": paid.ForText}
 	}
+	settlement, text := sim.SettlementPayment, sim.PaymentSettledNarration(buyerName, paid.Amount)
+	if paid.Wage != nil {
+		settlement, text = sim.SettlementWage, sim.LateWageSettledNarration(buyerName, paid.Wage.Payment, paid.Wage.Left)
+		extra["labor_id"] = uint64(paid.Wage.LaborID) // a wage payment always has a ForText
+	}
 	sim.RecordPassiveSettlement(w, sim.PassiveSettlement{
 		PartyID:          paid.SellerID,
 		CounterpartyID:   paid.BuyerID,
 		CounterpartyName: buyerName,
-		Kind:             sim.SettlementPayment,
+		Kind:             settlement,
 		Amount:           paid.Amount,
-		Text:             sim.PaymentSettledNarration(buyerName, paid.Amount),
+		Text:             text,
 		Extra:            extra,
 		At:               paid.At,
 	})

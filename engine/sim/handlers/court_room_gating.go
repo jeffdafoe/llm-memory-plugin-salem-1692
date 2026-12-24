@@ -27,6 +27,7 @@ var courtRoomOffTools = map[string]struct{}{
 	"accept_work":       {},
 	"decline_work":      {},
 	callOffWorkToolName: {},
+	payWageToolName:     {}, // the wage may be the matter that the court hears
 	// Sending a messenger for somebody takes the sender out to the summoning place, and
 	// word of a finished order is sent from the sender's shop.
 	"summon":              {},

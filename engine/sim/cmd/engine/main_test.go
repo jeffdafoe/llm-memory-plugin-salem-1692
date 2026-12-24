@@ -219,7 +219,7 @@ func TestRegisterTools_CacheStableOrder(t *testing.T) {
 	// cross-actor common/situational cache seam.
 	situationalTail := []string{
 		"gather", "produce", "repair", "service_equipment", "stoke", "bake", "place_ward", "let_in", "turn_in", "take_break", "stay_open", "deliver_order", "send_messenger", "stop",
-		"solicit_work", "offer_work", "accept_work", "decline_work", "call_off_work",
+		"solicit_work", "offer_work", "accept_work", "decline_work", "call_off_work", "pay_wage",
 		"accept_pay", "decline_pay", "counter_pay", "withdraw_pay",
 		"accept_gift", "decline_gift", "summon", "bring_before_magistrates",
 	}
@@ -271,7 +271,7 @@ func TestRegisterTools_AdvertisedToolNamesExact(t *testing.T) {
 	want := []string{
 		"speak", "move_to", "consume", "pay_with_item", "sell", "offer_trade", "give",
 		"gather", "produce", "repair", "service_equipment", "stoke", "bake", "place_ward", "let_in", "turn_in", "take_break", "stay_open", "deliver_order", "send_messenger", "stop",
-		"solicit_work", "offer_work", "accept_work", "decline_work", "call_off_work",
+		"solicit_work", "offer_work", "accept_work", "decline_work", "call_off_work", "pay_wage",
 		"accept_pay", "decline_pay", "counter_pay", "withdraw_pay",
 		"accept_gift", "decline_gift", "summon", "bring_before_magistrates", "done", "recall", "memorize",
 	}
@@ -335,6 +335,7 @@ func TestRegisterTools_FamilyMembership(t *testing.T) {
 			[]func(*handlers.Registry) error{
 				handlers.RegisterSolicitWork, handlers.RegisterOfferWork,
 				handlers.RegisterAcceptWork, handlers.RegisterDeclineWork, handlers.RegisterCallOffWork,
+				handlers.RegisterPayWage,
 			},
 		},
 	}
@@ -501,7 +502,7 @@ func TestTerminalToolsMatchPerceptionInvariantList(t *testing.T) {
 	// Keep sorted; mirrors perception/golden_test.go's terminalToolNames.
 	wantTerminal := []string{
 		"accept_pay", "accept_work", "bake", "call_off_work", "counter_pay", "decline_pay", "decline_work",
-		"gather", "move_to", "offer_trade", "offer_work", "pay_with_item", "repair",
+		"gather", "move_to", "offer_trade", "offer_work", "pay_wage", "pay_with_item", "repair",
 		"sell", "service_equipment", "solicit_work", "speak", "stoke", "stop", "summon", "turn_in",
 		"withdraw_pay",
 	}
@@ -568,7 +569,7 @@ func TestEveryToolIsKeptOrWithheldAtCourt(t *testing.T) {
 			t.Errorf("%s: not a tool for an answer to the court", name)
 		}
 	}
-	if withheld != 18 {
-		t.Errorf("%d registered tools are withheld at court, want 18: does the list name one that is gone?", withheld)
+	if withheld != 19 {
+		t.Errorf("%d registered tools are withheld at court, want 19: does the list name one that is gone?", withheld)
 	}
 }

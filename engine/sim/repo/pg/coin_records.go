@@ -103,6 +103,9 @@ func NewCoinRecordsRepo(pool Pool) *CoinRecordsRepo {
 // or a row from before the ticket. It is a string there. The `service` of an order_lapsed
 // row is a bool, and this query does not read those rows.
 //
+// wage_labor_id (LLM-1536) is on the `paid` row of an employer who paid on a wage that he
+// could not pay when the job ended. Forward-only and presence-only.
+//
 // No index is needed or added: the scan is bounded by the occurred_at window and
 // runs exactly once, at boot.
 const loadPaymentsSinceSQL = `
@@ -119,7 +122,8 @@ SELECT action_type,
        COALESCE(payload->>'lodging_grant', ''),
        COALESCE(payload->>'carter_leg', ''),
        COALESCE(payload->>'order_balance', ''),
-       COALESCE(payload->>'service', '')
+       COALESCE(payload->>'service', ''),
+       COALESCE(payload->>'wage_labor_id', '')
   FROM agent_action_log
  WHERE action_type IN ('paid', 'labored', 'refunded')
    AND result = 'ok'
@@ -158,8 +162,9 @@ func (r *CoinRecordsRepo) LoadPaymentsSince(ctx context.Context, since time.Time
 			carterLeg        string
 			orderBalance     string
 			service          string
+			wageLaborID      string
 		)
-		if err := rows.Scan(&actionType, &actorID, &at, &amount, &counterpartyID, &counterpartyName, &rateSettled, &ledgerID, &lodgingGrant, &carterLeg, &orderBalance, &service); err != nil {
+		if err := rows.Scan(&actionType, &actorID, &at, &amount, &counterpartyID, &counterpartyName, &rateSettled, &ledgerID, &lodgingGrant, &carterLeg, &orderBalance, &service, &wageLaborID); err != nil {
 			return nil, fmt.Errorf("pg coin records LoadPaymentsSince scan: %w", err)
 		}
 		// The predicate admits exactly these three, so anything else is unreachable;
@@ -185,6 +190,7 @@ func (r *CoinRecordsRepo) LoadPaymentsSince(ctx context.Context, since time.Time
 			CarterLeg:           carterLeg,
 			OrderBalance:        orderBalance,
 			Service:             service,
+			WageLaborID:         wageLaborID,
 		})
 	}
 	if err := rows.Err(); err != nil {

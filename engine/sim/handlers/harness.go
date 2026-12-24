@@ -2218,6 +2218,19 @@ func commitResultContent(vc *ValidatedCall, cmdResult any) string {
 			return strings.TrimRight(fmt.Sprintf("[ok] You called off the work agreed with %s. The promise is over and nothing is owed. %s", r.OtherName, said), " ")
 		}
 	}
+	if vc.Name == payWageToolName {
+		if r, ok := cmdResult.(sim.WagePaidResult); ok {
+			said := ""
+			if args, ok := vc.DecodedArgs.(PayWageArgs); ok {
+				said = sayEcho(args.Say, r.Announced, r.SayRefused)
+			}
+			left := "The wage is paid in full."
+			if r.Left != "" {
+				left = fmt.Sprintf("You still owe them %s.", r.Left)
+			}
+			return strings.TrimRight(fmt.Sprintf("[ok] You paid %s %s. %s %s", r.WorkerName, r.Payment, left, said), " ")
+		}
+	}
 	// decline_work (LLM-163): a declined offer passed in silence on a bare [ok],
 	// reading to the worker as ignored, with no reason for the employer to stop
 	// re-firing. The refusal now rides on decline_work's `say` (LLM-350).

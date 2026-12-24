@@ -1,7 +1,7 @@
 package handlers
 
 // register_labor.go — LLM-26 production registration helpers for the four
-// service-for-pay tools (solicit_work, offer_work, accept_work, decline_work, call_off_work).
+// service-for-pay tools (solicit_work, offer_work, accept_work, decline_work, call_off_work, pay_wage).
 // Same opt-in-piecewise + composite pattern as register_pay_with_item.go.
 //
 // Every one of them is terminal-on-success, and so is speak (LLM-321). Any cue
@@ -117,7 +117,20 @@ func RegisterCallOffWork(r *Registry) error {
 	)
 }
 
-// RegisterLaborFamily registers all five service-for-pay tools in one
+// RegisterPayWage adds the pay_wage tool to r (LLM-1536). Terminal, like the other tools
+// that move coins: the words go out with it, in say.
+func RegisterPayWage(r *Registry) error {
+	return r.RegisterCommit(
+		payWageToolName,
+		payWageSchema,
+		DecodePayWageArgs,
+		HandlePayWage,
+		true,
+		WithDescription(payWageDescription),
+	)
+}
+
+// RegisterLaborFamily registers all six service-for-pay tools in one
 // call. Stops at the first registration error so a downstream composer
 // fails loud on startup misconfiguration rather than registering a partial
 // family (a worker that can solicit but no one that can accept, or a keeper who
@@ -138,5 +151,5 @@ func RegisterLaborFamily(r *Registry) error {
 	if err := RegisterCallOffWork(r); err != nil {
 		return err
 	}
-	return nil
+	return RegisterPayWage(r)
 }

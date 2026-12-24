@@ -220,6 +220,13 @@ func SaveWorld(ctx context.Context, repo sim.Repository, cp *sim.CheckpointSnaps
 	if err := repo.LaborContracts.SaveSnapshot(ctx, tx, cp.LaborContracts); err != nil {
 		return fmt.Errorf("pg SaveWorld: LaborContracts.SaveSnapshot: %w", err)
 	}
+	// LLM-1536: the wages still owed for finished jobs. Same Tx as Actors: a payment on one
+	// moves coins and lowers the debt, and a crash undoes both or neither.
+	if repo.WageDebts != nil {
+		if err := repo.WageDebts.SaveSnapshot(ctx, tx, cp.WageDebts); err != nil {
+			return fmt.Errorf("pg SaveWorld: WageDebts.SaveSnapshot: %w", err)
+		}
+	}
 	if err := repo.Environment.SaveSnapshot(ctx, tx, cp.Environment, cp.Phase); err != nil {
 		return fmt.Errorf("pg SaveWorld: Environment.SaveSnapshot: %w", err)
 	}

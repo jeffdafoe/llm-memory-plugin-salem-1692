@@ -64,6 +64,11 @@ var laborResponseTools = map[string]struct{}{
 // (perception.CanCallOffWork), because sim.CallOffWork refuses it otherwise.
 const callOffWorkToolName = "call_off_work"
 
+// payWageToolName — an employer's payment on a wage that he could not pay when the job ended
+// (LLM-1536). Advertised ONLY beside the line that names the debt while the worker is in the
+// conversation and there is something to hand over (perception.CanPayWage).
+const payWageToolName = "pay_wage"
+
 // laborAbandonTools are the commerce/trade tools stripped from a LABORING
 // worker's advertised set (LLM-230): each would turn her from the job she
 // committed to toward trade of her own (selling, bartering, hiring), and none
@@ -563,6 +568,7 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 	canSolicitWork := payload.CanSolicitWork
 	canOfferWork := len(payload.HireableWorkers) > 0
 	canCallOffWork := perception.CanCallOffWork(payload)
+	canPayWage := perception.CanPayWage(payload)
 	canLetIn := len(payload.AtYourDoor) > 0
 	hasGift := len(perception.PendingGiftsForMe(payload)) > 0
 	// LLM-455 talk-only rounds: strip a merchant visitor's commerce tools when he is on his
@@ -816,6 +822,9 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 		// the tools appear exactly when there's an offer to answer and never as
 		// noise + a labor_id-hallucination vector.
 		if _, gated := laborResponseTools[spec.Name]; gated && !hasLaborOffer {
+			continue
+		}
+		if spec.Name == payWageToolName && !canPayWage {
 			continue
 		}
 		if spec.Name == callOffWorkToolName && !canCallOffWork {

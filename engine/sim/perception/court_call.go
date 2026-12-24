@@ -164,6 +164,9 @@ func applyCourtCall(p *Payload, snap *sim.Snapshot, a *sim.ActorSnapshot) {
 	for i := range p.BookedHands {
 		p.BookedHands[i].AtCourt = true
 	}
+	for i := range p.WageDebts {
+		p.WageDebts[i].AtCourt = true
+	}
 }
 
 // courtCallFloorText tells a villager who is not there yet that the court can be the place
