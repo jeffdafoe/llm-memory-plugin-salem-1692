@@ -533,16 +533,77 @@
       debug:
         msg: "Migrations: {{ migration_files.files | length }} total, {{ applied_list | length }} applied, {{ pending_migrations | length }} pending"
 
+    # A new village starts as a copy of ours, migrations/starter.sql (LLM-1489). The
+    # copy has the result of the migrations in starter-migrations.txt already, and not
+    # of later ones. So those in the list run first, on the empty catalogs, then the
+    # copy goes in, and then the later ones, which change the copied rows too.
+    #
+    # Looked at in the database and not remembered from the baseline step above, so that
+    # an install that failed halfway goes on where it stopped. A database with people,
+    # things or a past is never new. Nor is one that has had a later migration: the copy
+    # would come after it and undo it.
+    - name: Read which migrations the starter village has had
+      command: cat "{{ project_root }}/migrations/starter-migrations.txt"
+      register: starter_migrations
+      changed_when: false
+
+    - name: Check whether anybody has lived here
+      shell: |
+        sudo -u postgres psql -d {{ database_name }} -v ON_ERROR_STOP=1 -tAc "
+          SELECT EXISTS (SELECT 1 FROM actor) OR EXISTS (SELECT 1 FROM village_object)
+              OR EXISTS (SELECT 1 FROM agent_action_log);"
+      register: village_lived_in
+      changed_when: false
+
+    - name: Decide whether the village is new
+      set_fact:
+        village_is_new: "{{ village_lived_in.stdout | trim == 'f' and applied_list | difference(starter_migrations.stdout_lines) | length == 0 }}"
+
+    - name: Split the pending migrations round the starter village
+      set_fact:
+        migrations_first: >-
+          {%- set out = [] -%}
+          {%- for f in pending_migrations -%}
+          {%- if not village_is_new or (f.name | replace('_up.sql', '')) in starter_migrations.stdout_lines -%}
+          {%- set _ = out.append(f) -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ out }}
+        migrations_after_starter: >-
+          {%- set out = [] -%}
+          {%- for f in pending_migrations -%}
+          {%- if village_is_new and (f.name | replace('_up.sql', '')) not in starter_migrations.stdout_lines -%}
+          {%- set _ = out.append(f) -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ out }}
+
     # ON_ERROR_STOP=1 makes psql exit non-zero on the first SQL error.
     # Without it, psql swallows errors inside BEGIN/COMMIT blocks and
     # exits 0 anyway, so the && chain still records the migration as
     # applied even when its SQL rolled back. ZBBS-119 hit this when its
     # description strings overflowed setting.description varchar(255).
     - name: Run pending SQL migrations
-      shell: |
+      shell: &run_migration |
         sudo -u postgres psql -d {{ database_name }} -v ON_ERROR_STOP=1 -f "{{ item.path }}" && \
         sudo -u postgres psql -d {{ database_name }} -v ON_ERROR_STOP=1 -c "INSERT INTO migrations_applied (migration_name) VALUES ('{{ item.path | basename | replace('_up.sql', '') }}');"
-      loop: "{{ pending_migrations }}"
+      loop: "{{ migrations_first }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+      when: run_migrations | default(false) | bool
+
+    # The file itself refuses a database where anybody has lived.
+    - name: Load the starter village into a new database
+      shell: |
+        sudo -u postgres psql -q -d {{ database_name }} -v ON_ERROR_STOP=1 --single-transaction \
+          -f "{{ project_root }}/migrations/starter.sql"
+      when:
+        - run_migrations | default(false) | bool
+        - village_is_new
+
+    - name: Run the SQL migrations that are newer than the starter village
+      shell: *run_migration
+      loop: "{{ migrations_after_starter }}"
       loop_control:
         label: "{{ item.path | basename }}"
       when: run_migrations | default(false) | bool
@@ -560,6 +621,39 @@
         "
       changed_when: false
       when: run_migrations | default(false) | bool
+
+    # Each install gets a village of its own: the same houses and people in other
+    # places, with other roads. The number that it is made from stays in the setting
+    # village_layout. That setting is "starter" only between the load above and this
+    # step, so no village that people live in is ever moved, and an install that failed
+    # here does it at the next run.
+    #
+    # After the rights, because it connects as the engine does. Before the engine: its
+    # first start ends the time in which the village may be laid out. If this fails,
+    # the install stops with the engine down.
+    - name: Check whether the village still has to be laid out
+      shell: |
+        sudo -u postgres psql -d {{ database_name }} -v ON_ERROR_STOP=1 -tAc "
+          SELECT EXISTS (SELECT 1 FROM setting WHERE key = 'village_layout' AND value = 'starter');"
+      register: village_layout_open
+      changed_when: false
+
+    - name: Lay out the new village
+      command:
+        cmd: go run ./sim/cmd/village-layout
+        chdir: "{{ project_root }}/engine"
+      environment:
+        DATABASE_URL: "postgresql://{{ database_user }}:{{ database_password }}@127.0.0.1:5432/{{ database_name }}"
+        GOPATH: /root/go
+        PATH: "{{ go_install_dir }}/bin:/root/go/bin:{{ ansible_env.PATH }}"
+        GOTOOLCHAIN: local
+      register: village_layout
+      when: village_layout_open.stdout | trim == 't'
+
+    - name: Tell which village it is
+      debug:
+        msg: "{{ village_layout.stdout }}"
+      when: village_layout is not skipped
 
     # Promote the freshly-built binary into place NOW — only after every migration
     # has applied for real. The build wrote engine/salem.new (staging); this moves
