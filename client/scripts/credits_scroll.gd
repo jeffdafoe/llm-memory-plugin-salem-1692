@@ -73,9 +73,6 @@ const COLOR_WOOD_OUTLINE := Color(0.18, 0.11, 0.055)
 ## is a list of [work, work_url] shown on one row, joined by middle dots.
 const CREDITS := [
     ["Artwork", [
-        ["Pixel Frog", "https://pixelfrog-assets.itch.io/", [
-            [["Tiny Swords", "https://pixelfrog-assets.itch.io/tiny-swords"]],
-        ]],
         # The kit's quill icon is Open Pixel Project's, credited on the same line.
         ["The Bee's Knees", "https://the-bees-knees-games.itch.io/", [
             [["Pixel Parchment UI Kit", "https://the-bees-knees-games.itch.io/pixel-parchment-ui-kit"], ["quill: Open Pixel Project", "https://openpixelproject.com/"]],
