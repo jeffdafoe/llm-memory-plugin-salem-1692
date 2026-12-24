@@ -235,14 +235,16 @@ jobs:
                   SQL
 
             # Nobody can log in here without llm-memory-api, so the player is put in
-            # the database, while the engine is down: it saves only whom it knows.
+            # the database, while the engine is down: it saves only whom it knows. The
+            # place is counted from world (0,0) (sim.VillageTile), and must be on the
+            # map: the layout further down refuses a village with somebody off it.
             - name: Check that make-admin.sh makes a player an admin
               run: |
                   set -euo pipefail
                   sql() { sudo -u postgres psql -d salem -v ON_ERROR_STOP=1 -tAc "$1"; }
                   pid() { systemctl show salem-engine -p MainPID --value; }
                   sudo systemctl stop salem-engine
-                  sql "INSERT INTO actor (display_name, current_x, current_y, login_username) VALUES ('Goody Test', 70, 120, 'o''test')"
+                  sql "INSERT INTO actor (display_name, current_x, current_y, login_username) VALUES ('Goody Test', 10, 8, 'o''test')"
                   sudo systemctl start salem-engine
                   curl -s -o /dev/null --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:8090/
 
