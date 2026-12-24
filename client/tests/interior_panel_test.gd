@@ -136,6 +136,8 @@ const TESTS := [
     "_test_tavern_upstairs",
     "_test_wake_walk_after_a_reload",
     "_test_hall_doors_swing",
+    "_test_through_the_hall_doors",
+    "_test_by_the_stairs",
     "_test_ways_face_into_the_room",
     "_test_near_door",
     "_test_bar_flap",
@@ -4289,7 +4291,8 @@ func _test_inn_keeper_behind_the_desk() -> void:
     var kc := _person("keeper", _farmer(), INN, {"work_structure_id": INN})
     _panel.refresh()
     keeper = _panel._people.get_node_or_null("keeper")
-    _check("in from the village by the front door", keeper != null and keeper.position == door and keeper.has_meta("entering"), true)
+    _check("in from the village by the front door, from out of sight below it", keeper != null and keeper.position == _panel._past_door(InteriorRooms.OUTSIDE)
+        and keeper.get_meta("route_left")[0] == door and keeper.has_meta("entering"), true)
     _check("the front door opens for them", _panel._near_hold > 0.0, true)
     _finish_walk(keeper)
     _check("then at the desk", keeper.position, keeper.get_meta("home"))
@@ -4325,29 +4328,31 @@ func _test_inn_keeper_behind_the_desk() -> void:
     ghost = _panel._leaving("keeper")
     _check("the keeper walks out to the village", ghost != null and ghost.has_meta("door_swing"), true)
     if ghost != null and ghost.has_meta("door_swing"):
-        # The walk, the door's timer and the door's swing run together: shut
-        # on the way, fully open as they begin to fade (code_review).
+        # The walk, the door's timer and the door's swing run together: shut on
+        # the way, fully open as they reach it, and solid all the while.
         var walk: Tween = ghost.get_meta("walking")
         var opens: Tween = ghost.get_meta("door_swing")
-        var fades: Tween = ghost.get_meta("fade")
-        var seconds: float = _panel._walk_seconds(ghost.position, ghost.get_meta("route_left"))
-        var fade_at: float = seconds - _panel.FADE_SECONDS
-        _check("a walk long enough to open the door first", fade_at > _panel.HALL_DOOR_SWING, true)
-        var before: float = fade_at - _panel.HALL_DOOR_SWING - 0.05
+        var way: Array = (ghost.get_meta("route_left") as Array).slice(0, -1)
+        _check("by the door's own square", way.back(), door)
+        var before: float = _panel._walk_seconds(ghost.position, way) - _panel.HALL_DOOR_SWING - 0.05
+        _check("a walk long enough to open the door first", before > 0.0, true)
         walk.custom_step(before)
-        fades.custom_step(before)
         opens.custom_step(before)
         _panel._shut_doors(before)
         _check("the door shut on the way to it", [_panel._near_hold, door_frame()], [0.0, 0])
-        var rest: float = 0.05 + _panel.HALL_DOOR_SWING + 0.01
+        var rest: float = 0.05 + _panel.HALL_DOOR_SWING + 0.1
         walk.custom_step(rest)
-        fades.custom_step(rest)
         opens.custom_step(rest)
         _panel._shut_doors(_panel.HALL_DOOR_SWING + 0.01)
-        _check("fully open as they begin to fade",
-            [door_frame(), ghost.modulate.a > 0.95, ghost.modulate.a < 1.0], [2, true, true])
+        _check("in the doorway: fully open, and they are solid",
+            [door_frame(), ghost.position.y > door.y, ghost.modulate.a], [2, true, 1.0])
+        var cut: Control = ghost.get_node(_panel.DOOR_CUT)
+        _check("cut off at the room's bottom edge", is_equal_approx(ghost.position.y + cut.position.y + cut.size.y, float(_panel.room["size"].y)), true)
+        for i in 40:
+            _panel._shut_doors(0.1)
+        _check("the door held open while they are in it", door_frame(), 2)
         _finish_walk(ghost)
-        _check("out by the front door", ghost.position, door)
+        _check("out by the front door, out of sight", ghost.position, _panel._past_door(InteriorRooms.OUTSIDE))
     _panel.close()
     _done()
 
@@ -6355,7 +6360,10 @@ func _test_hall_doors_swing() -> void:
     silas.set_meta("room", "hall")
     silas.set_meta("room_square", [11, 3])
     _panel.refresh()
-    _check("back from a room at another room's door: no swing", _open_hall_doors(), [])
+    # He comes out by the door of the room he was in (LLM-1534), not that one's.
+    _check("back from a room at another room's door: his own swings", _open_hall_doors(), ["bedroom_4"])
+    _finish_walk(_panel._holder("silas"))
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD + 0.1)
     _check("the stairs never swing", _panel._swings("common"), false)
 
     # The player goes in by their own door: it opens, then they step through.
@@ -6383,6 +6391,91 @@ func _test_hall_doors_swing() -> void:
     pc.set_meta("room_square", [2, 3])
     _panel.open(INN, "hall")
     _check("out of their room: its door swings behind them", _open_hall_doors(), ["bedroom_1"])
+    _panel.close()
+    _clear_people()
+    _done()
+
+
+## LLM-1534: someone goes into a guest room, and comes out of it, by its own door,
+## not by the stairs: into the doorway, and the door shuts over them; the door opens
+## on them, and they walk out of it. Solid all the while.
+func _test_through_the_hall_doors() -> void:
+    _clear_people()
+    _panel.close()
+    var silas := _person("silas", _farmer(), INN)
+    silas.set_meta("room", "hall")
+    silas.set_meta("room_square", [5, 3])
+    _panel.open(INN, "hall")
+    _panel._shut_doors(5.0)
+    var at: Vector2 = _panel._holder("silas").position
+    silas.set_meta("room", "bedroom_2")
+    _panel.refresh()
+    var ghost: Node2D = _panel._leaving("silas")
+    var behind: Vector2 = _panel._past_door("bedroom_2")
+    _check("in by the door they stand at", ghost.get_meta("route_left"), [at, behind])
+    _check("it is their door: over its sill", absf(behind.x - at.x) < 8.0 and behind.y < at.y, true)
+    var seen := _walk_with_flap(ghost)
+    _check("solid", seen.all(func(s): return s[2] == 1.0), true)
+    _panel._shut_doors(0.01)
+    _check("in the doorway, the door open", [ghost.is_queued_for_deletion(), _open_hall_doors()], [false, ["bedroom_2"]])
+    _check("only what the doorway shows", ghost.get_node(_panel.DOOR_CUT).size.x <= _panel.HALL_DOORWAY.size.x, true)
+    _panel._shut_doors(_panel.DOORWAY_HOLD + 0.01)
+    _panel._shut_doors(0.01)
+    _check("the door shuts over them", [ghost.is_queued_for_deletion(), _open_hall_doors()], [true, []])
+    ghost.free()
+
+    silas.set_meta("room", "hall")
+    silas.set_meta("room_square", [12, 4])
+    _panel.refresh()
+    var holder: Node2D = _panel._holder("silas")
+    _check("out of the doorway, the door open", [holder.position, holder.get_meta("route_left")[0], _open_hall_doors()], [behind, at, ["bedroom_2"]])
+    (holder.get_meta("walking") as Tween).custom_step(0.05)
+    var part := holder.position
+    _person("late", _farmer(), INN).set_meta("room", "hall")
+    _panel.refresh()
+    holder = _panel._holder("silas")
+    _check("redrawn in the doorway: on from there", [holder.position, holder.get_meta("route_left")[0]], [part, at])
+    seen = _walk_with_flap(holder)
+    _check("solid, then whole where they were going", [seen.all(func(s): return s[2] == 1.0), holder.position == holder.get_meta("home"),
+        holder.has_node(_panel.DOOR_CUT), holder.has_meta(_panel.THROUGH)], [true, true, false, false])
+
+    # Down the stairs, which have no door: fading there.
+    silas.remove_meta("room")
+    _panel.refresh()
+    ghost = _panel._leaving("silas")
+    _check("down by the stairs", ghost.get_meta("route_left").back(), _panel._way_point("common"))
+    _check("they fade there", ghost.has_meta(_panel.THROUGH), false)
+    _panel.close()
+    _clear_people()
+    _done()
+
+
+## LLM-1534: a guest goes up from the common room by the stairs, and comes down
+## them, not by the front door, which stays shut; a guest room's one door is the way
+## to anywhere in the building.
+func _test_by_the_stairs() -> void:
+    _clear_people()
+    _panel.close()
+    var guest := _person("guest", _farmer(), INN)
+    _panel.open(INN)
+    _panel._shut_doors(5.0)
+    _panel._shut_doors(5.0)
+    var stairs := Vector2(_panel.room["keeper_door"]["x"], _panel.room["keeper_door"]["y"])
+    for to in ["hall", "bedroom_1"]:
+        guest.set_meta("room", to)
+        _panel.refresh()
+        _check("up to %s by the stairs" % to, _panel._leaving("guest").get_meta("route_left").back(), stairs)
+        guest.remove_meta("room")
+        _panel.refresh()
+        _check("down from %s by the stairs" % to, _panel._holder("guest").position, stairs)
+        _finish_walk(_panel._holder("guest"))
+    _check("the front door stays shut", _panel._near_hold, 0.0)
+
+    guest.set_meta("room", "bedroom_1")
+    _panel.open(INN, "bedroom_1")
+    guest.set_meta("room", "hall")
+    _panel.refresh()
+    _check("out of a guest room by its door, solid", str(_panel._leaving("guest").get_meta(_panel.THROUGH)), "hall")
     _panel.close()
     _clear_people()
     _done()
@@ -6531,13 +6624,16 @@ func _test_keeper_comes_and_goes_by_the_flap() -> void:
             break
         seen = _walk_with_flap(ghost)
         _check("%s: out by the flap" % way, [_through_the_bar(seen), _lifts(seen)], ["", 1])
-        # Solid until the last FADE_SECONDS, then fading to nothing at the door.
+        # By the door solid all the way; up the stairs solid until the last
+        # FADE_SECONDS, then fading to nothing.
         var fading: Array = seen.filter(func(s): return s[2] < 1.0)
-        _check("%s: solid at the flap" % way, seen.filter(func(s): return s[1] == 2).all(func(s): return s[2] == 1.0), true)
-        _check("%s: fading only over the last of the way" % way, [absf(fading.size() * 0.05 - _panel.FADE_SECONDS) <= 0.06,
-            seen.back()[2] < 0.2, seen.slice(-fading.size()) == fading], [true, true, true])
         if way == "the front door":
-            _check("the front door is open as they begin to fade", fading[0][3], 1.0)
+            _check("the front door: never fading", fading, [])
+            _check("open while they are in it", seen.filter(func(s): return _panel._in_doorway(InteriorRooms.OUTSIDE, s[0])).all(func(s): return s[3] == 1.0), true)
+        else:
+            _check("the stairs: solid at the flap", seen.filter(func(s): return s[1] == 2).all(func(s): return s[2] == 1.0), true)
+            _check("the stairs: fading only over the last of the way", [absf(fading.size() * 0.05 - _panel.FADE_SECONDS) <= 0.06,
+                seen.back()[2] < 0.2, seen.slice(-fading.size()) == fading], [true, true, true])
         # Back down from the hall, for the second round.
         kc.set_meta("inside", true)
         kc.set_meta("inside_structure_id", _sid)
@@ -6773,6 +6869,7 @@ func _test_near_door() -> void:
     silas.set_meta("inside_structure_id", _sid)
     silas.set_meta("room_square", [door_square.x, door_square.y - 1])
     _panel.refresh()
+    _finish_walk(_panel._holder("silas"))
     _panel._shut_doors(_panel.HALL_DOOR_HOLD + _panel.HALL_DOOR_SWING + 0.1)
     silas.set_meta("room_square", [door_square.x, door_square.y])
     _panel.refresh()
@@ -7404,26 +7501,32 @@ func _test_magistrate_comes_and_goes() -> void:
     him.set_meta("room_square", [court["square"].x, court["square"].y])
     _panel.refresh()
     var holder: Node2D = _panel._holder("court-magistrate")
-    _check("he starts at his own door, unseen", [holder.position, holder.modulate.a], [court["door"], 0.0])
-    _check("and goes up the stair to his place", holder.get_meta("route_left"), way + [home])
+    var behind: Vector2 = _panel._past_door(_panel.COURT_DOOR)
+    _check("he starts behind his own shut door, unseen", [holder.position, holder.get_node(_panel.DOOR_CUT).size.x], [behind, 0.0])
+    _check("and goes up the stair to his place", holder.get_meta("route_left"), [court["door"]] + way + [home])
+    (holder.get_meta("walking") as Tween).custom_step(_panel.HALL_DOOR_SWING - 0.05)
+    _check("he stands there while it opens", holder.position, behind)
     _check("his door opens, the front door does not", [_panel._court_hold > 0.0, _panel._near_hold], [true, 0.0])
     _panel._shut_doors(_panel.HALL_DOOR_SWING)
     _check("open as he steps in", [_panel._court_door.visible, _panel._court_door.frame], [true, InteriorRooms.COURT_DOOR_FRAMES - 1])
     _check("no papers before he is there", _on_the_pulpit(), ["no_court"])
 
     # Redrawn past the stair's foot (somebody comes in): on from there, not back.
-    var first_leg: float = (court["door"] as Vector2).distance_to(way[0]) / _panel.WALK_SPEED
-    (holder.get_meta("walking") as Tween).custom_step(first_leg + 0.2)
+    var first_leg: float = _panel._walk_seconds(behind, [court["door"], way[0]])
+    (holder.get_meta("walking") as Tween).custom_step(first_leg + 0.25)
     var part: Vector2 = holder.position
     _person("late", _farmer(), MEETING)
     _panel.refresh()
     holder = _panel._holder("court-magistrate")
     _check("a redraw leaves him where he was", holder.position.distance_to(part) < 0.01, true)
     _check("with the rest of his way before him", holder.get_meta("route_left"), [way[1], home])
+    _finish_walk(_panel._holder("late"))
     _finish_walk(holder)
     _check("in the pulpit, facing the benches", [holder.position, holder.has_meta("entering"), _panel._sprite_of(holder).animation], [home, false, &"south_idle"])
     _check("the papers lie there now, and only they", _on_the_pulpit(), ["court"])
     var front: Array = _panel._people.get_children().filter(func(c): return c.has_meta("when") and c.visible)
+    _check("the stair's rail is over him as he climbs, and under who stands on the floor", _panel.room["court_art"]["rail_sort"] > way[0].y
+        and _panel.room["court_art"]["rail_sort"] < court["door"].y, true)
     _check("he stands behind its front", holder.position.y < front[0].position.y, true)
     _panel._shut_doors(_panel.HALL_DOOR_HOLD + 0.1)
     _panel._shut_doors(_panel.HALL_DOOR_SWING + 0.1)
@@ -7433,12 +7536,18 @@ func _test_magistrate_comes_and_goes() -> void:
     _world.placed_npcs.erase("court-magistrate")
     _panel.refresh()
     var ghost: Node2D = _panel._leaving("court-magistrate")
-    _check("down the stair and out by his door", ghost.get_meta("route_left"), [way[1], way[0], court["door"]])
+    _check("down the stair and out by his door", ghost.get_meta("route_left"), [way[1], way[0], court["door"], behind])
     _check("he takes his papers", _on_the_pulpit(), ["no_court"])
     (ghost.get_meta("door_swing") as Tween).custom_step(600.0)
     _check("his door opens for him, the front door does not", [_panel._court_hold > 0.0, _panel._near_hold], [true, 0.0])
+    _panel._shut_doors(_panel.HALL_DOOR_SWING)
     _finish_walk(ghost)
-    _check("gone, at his door", [ghost.is_queued_for_deletion(), ghost.position], [true, court["door"]])
+    _panel._shut_doors(0.01)
+    _check("in his doorway, there still", [ghost.is_queued_for_deletion(), ghost.position], [false, behind])
+    _panel._shut_doors(_panel.DOORWAY_HOLD)
+    _panel._shut_doors(_panel.HALL_DOOR_SWING)
+    _panel._shut_doors(0.01)
+    _check("gone, once it has shut", [ghost.is_queued_for_deletion(), _panel._court_door.visible], [true, false])
     ghost.free()
 
     # Away again before the stair: straight back.
@@ -7448,7 +7557,7 @@ func _test_magistrate_comes_and_goes() -> void:
     _world.placed_npcs.erase("court-magistrate")
     _panel.refresh()
     ghost = _panel._leaving("court-magistrate")
-    _check("caught at his door: not up the stair first", ghost.get_meta("route_left"), [court["door"]])
+    _check("caught in his doorway: straight back, not out first", ghost.get_meta("route_left"), [behind])
     ghost.free()
 
     # A window opened while he sits: he is there, with his papers, and no door moves.
@@ -7464,10 +7573,10 @@ func _test_magistrate_comes_and_goes() -> void:
     _done()
 
 
-## LLM-1326: his walk out, its fade and his door run together: the door stands open
-## before he starts to fade at its sill. Back while he is still going out, or with the
-## window shut and opened again, nothing of the old way out is left: he is whole, and
-## no door moves for a ghost.
+## LLM-1326, LLM-1534: his walk out and his door run together: it stands open before
+## he is over its sill, and shuts over him, solid all the while. Back while he is
+## still going out, or with the window shut and opened again, nothing of the old way
+## out is left: he is whole, and no door moves for a ghost.
 func _test_magistrate_out_on_one_clock() -> void:
     _clear_people()
     _panel.close()
@@ -7482,36 +7591,46 @@ func _test_magistrate_out_on_one_clock() -> void:
     _panel.refresh()
     var ghost: Node2D = _panel._leaving("court-magistrate")
     var walks: Tween = ghost.get_meta("walking")
-    var fades: Tween = ghost.get_meta("fade")
     var opens: Tween = ghost.get_meta("door_swing")
-    var open_at_fade := -1
-    for i in 400:
-        for tween in [walks, fades, opens]:
+    var behind: Vector2 = _panel._past_door(_panel.COURT_DOOR)
+    var open_at_sill := -1
+    var shown := []
+    for i in 600:
+        for tween in [walks, opens]:
             if tween.is_valid():
                 tween.custom_step(0.02)
         _panel._shut_doors(0.02)
-        if open_at_fade < 0 and ghost.modulate.a < 1.0:
-            open_at_fade = _panel._court_door.frame
+        if _panel._in_doorway(_panel.COURT_DOOR, ghost.position):
+            if open_at_sill < 0:
+                open_at_sill = _panel._court_door.frame
+            if ghost.position == behind and ghost.has_node(_panel.DOOR_CUT):
+                shown.append(ghost.get_node(_panel.DOOR_CUT).size.x)
         if ghost.is_queued_for_deletion():
             break
-    _check("the door is open when he starts to fade", open_at_fade, InteriorRooms.COURT_DOOR_FRAMES - 1)
-    _check("gone at the sill, faded, the door still open",
-        [ghost.position, ghost.modulate.a, _panel._court_door.frame], [court["door"], 0.0, InteriorRooms.COURT_DOOR_FRAMES - 1])
+    _check("the door is open when he comes to its sill", open_at_sill, InteriorRooms.COURT_DOOR_FRAMES - 1)
+    var narrows := shown.duplicate()
+    narrows.sort()
+    narrows.reverse()
+    _check("it shuts over him: less and less of him shows, then nothing", [shown == narrows, shown.front() > 0.0, shown.back()], [true, true, 0.0])
+    _check("gone in his doorway, solid, the door shut",
+        [ghost.is_queued_for_deletion(), ghost.position, ghost.modulate.a, _panel._court_door.frame], [true, behind, 1.0, 0])
     ghost.free()
 
-    # Redrawn half faded in: on from that, up to whole.
+    # Redrawn while the door opens on him: he waits out the rest of it.
     _world.placed_npcs["court-magistrate"] = him
     _panel.refresh()
     var holder: Node2D = _panel._holder("court-magistrate")
-    (holder.get_meta("fade") as Tween).custom_step(_panel.FADE_SECONDS / 2.0)
-    var part: float = holder.modulate.a
+    (holder.get_meta("walking") as Tween).custom_step(_panel.HALL_DOOR_SWING / 2.0)
+    _panel._shut_doors(_panel.HALL_DOOR_SWING / 2.0)
     _person("late", _farmer(), MEETING)
     _panel.refresh()
     holder = _panel._holder("court-magistrate")
-    _check("a redraw keeps how far he had come in", [part > 0.2 and part < 0.8, is_equal_approx(holder.modulate.a, part)], [true, true])
-    (holder.get_meta("fade") as Tween).custom_step(_panel.FADE_SECONDS)
-    _check("then whole", holder.modulate.a, 1.0)
+    _check("a redraw leaves him behind the door", [holder.position, holder.get_meta("route_left")[0]], [behind, court["door"]])
+    (holder.get_meta("walking") as Tween).custom_step(_panel.HALL_DOOR_SWING / 2.0 + 0.1)
+    _check("then he comes out", holder.position.y > behind.y, true)
     _finish_walk(holder)
+    _finish_walk(_panel._holder("late"))
+    _check("whole", [holder.modulate.a, holder.has_node(_panel.DOOR_CUT)], [1.0, false])
 
     # Back while he is on his way out.
     _world.placed_npcs.erase("court-magistrate")
@@ -7524,7 +7643,6 @@ func _test_magistrate_out_on_one_clock() -> void:
     _check("back: the one walking out is gone, and can no longer open the door",
         [_panel._leaving("court-magistrate") == null, _panel._court_hold], [true, 0.0])
     holder = _panel._holder("court-magistrate")
-    (holder.get_meta("fade") as Tween).custom_step(600.0)
     _finish_walk(holder)
     _check("and he is whole in the pulpit", [holder.position, holder.modulate.a], [home, 1.0])
 
@@ -7560,6 +7678,10 @@ func _test_court_art_packed() -> void:
     var papers := load(art["papers"]) as Texture2D
     _check("the papers stand in for the pulpit's front", [Vector2i(papers.get_size()), art["papers_at"], art["papers_sort"]],
         [Vector2i(front["w"], front["h"]) * d, Vector2i(front["x"], front["y"]), front["sort_y"]])
+    _check("one place for the door's edge in each of its pictures, shut first",
+        [art["leaf"].size(), float(art["leaf"][0]), float(art["leaf"].back())],
+        [InteriorRooms.COURT_DOOR_FRAMES, (art["opening"] as Rect2).end.x, (art["opening"] as Rect2).position.x])
+    _check("the stair's rail is packed", load(art["rail"]) is Texture2D, true)
     _done()
 
 
