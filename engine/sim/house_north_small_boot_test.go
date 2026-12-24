@@ -18,7 +18,7 @@ import (
 // back in through the same door, and the visitor is left where she waits.
 
 // wardAnchor is the Ward Residence's anchor tile at world (80, -144).
-var wardAnchor = sim.Position{X: 62, Y: 107}
+var wardAnchor = sim.VillageTile{X: 2, Y: -5}.Grid()
 
 func buildWardHouseNorthWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	t.Helper()

@@ -26,8 +26,8 @@
 -- client) inside the wall, a trodden way in, and grass over the last tile of the
 -- old cobbled path to the Church and over one stray road tile. The old ground is
 -- kept in llm1557_ground. Tiles are counted from world (0, 0), and the grid's own
--- place for that is worked out from its width, since LLM-1526 widens the map on
--- the west: 220 wide has it at column 60, 260 wide at column 100.
+-- place for that is worked out from its size, since LLM-1526 grows the map in the
+-- west and the north: 220x180 has it at tile (60, 112), 260x204 at (100, 136).
 --
 -- ENGINE-OWNED data, read at boot; deploy.sh runs stop -> migrate -> start. The
 -- engine before this one refuses land with a tile 7, so going back to it needs
@@ -337,7 +337,7 @@ BEGIN
 
     -- The ground.
     SELECT width, height, data INTO wide, high, land FROM village_terrain WHERE id = 1;
-    IF NOT FOUND OR wide NOT IN (220, 260) OR high <> 180 OR length(land) <> wide * high THEN
+    IF NOT FOUND OR (wide, high) NOT IN ((220, 180), (260, 204)) OR length(land) <> wide * high THEN
         RAISE EXCEPTION 'LLM-1557: the land is % by %, not one this knows', wide, high;
     END IF;
     CREATE TABLE llm1557_ground (x integer NOT NULL, y integer NOT NULL, was integer NOT NULL, now integer NOT NULL, PRIMARY KEY (x, y));
@@ -346,7 +346,7 @@ BEGIN
          WHERE (x, y) NOT IN ((134, 20), (133, 20), (134, 19), (134, 18))
         UNION ALL SELECT * FROM (VALUES (134, 20, 1), (133, 20, 1), (134, 19, 1), (134, 18, 1), (134, 21, 1), (133, 21, 1), (132, 21, 3), (137, 22, 3)) v
     LOOP
-        spot := (tile.y + 112) * wide + tile.x + wide - 160;
+        spot := (tile.y + high - 68) * wide + tile.x + wide - 160;
         IF get_byte(land, spot) NOT IN (1, 2, 3, 4) THEN
             RAISE EXCEPTION 'LLM-1557: tile (%, %) is %, not dry land', tile.x, tile.y, get_byte(land, spot);
         END IF;

@@ -126,7 +126,7 @@ BEGIN
             RAISE EXCEPTION 'LLM-1557 down: the Burying Ground has a room, or someone lives, works or is in it';
         END IF;
         SELECT width, height, data INTO wide, high, land FROM village_terrain WHERE id = 1;
-        IF NOT FOUND OR wide NOT IN (220, 260) OR high <> 180 OR length(land) <> wide * high THEN
+        IF NOT FOUND OR (wide, high) NOT IN ((220, 180), (260, 204)) OR length(land) <> wide * high THEN
             RAISE EXCEPTION 'LLM-1557 down: the land is % by %, not one this knows', wide, high;
         END IF;
 
@@ -136,7 +136,7 @@ BEGIN
         DELETE FROM village_object WHERE id IN (SELECT id FROM llm1557_place);
 
         FOR tile IN SELECT * FROM llm1557_ground LOOP
-            spot := (tile.y + 112) * wide + tile.x + wide - 160;
+            spot := (tile.y + high - 68) * wide + tile.x + wide - 160;
             IF get_byte(land, spot) = tile.now THEN
                 land := set_byte(land, spot, tile.was);
             END IF;

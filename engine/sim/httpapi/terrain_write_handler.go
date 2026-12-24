@@ -34,6 +34,11 @@ type TerrainWriter interface {
 // on the request, so a closed tab cannot stop a save halfway.
 const defaultTerrainSaveTimeout = 10 * time.Second
 
+// maxTerrainBodyBytes caps the body of a save: the whole land in base64 (four letters
+// for three tiles) and room for the fields round it. It follows the map's size; the
+// 64 KiB of the other admin writes became too small for it when the map grew (LLM-1526).
+const maxTerrainBodyBytes = (sim.MapW*sim.MapH+2)/3*4 + 4<<10
+
 type terrainSaveRequest struct {
 	Width  int     `json:"width"`
 	Height int     `json:"height"`
@@ -63,7 +68,7 @@ func (s *Server) handleTerrainSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req terrainSaveRequest
-	if !decodeAdminBody(w, r, &req) {
+	if !decodeBodyUpTo(w, r, &req, maxTerrainBodyBytes) {
 		return
 	}
 	if req.Base == nil {

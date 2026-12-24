@@ -832,8 +832,8 @@ func TestVisitorArrivesAndLeavesByAWalledInTavern(t *testing.T) {
 	if passer == "" {
 		t.Fatal("ForceVisitorSpawn returned no actor")
 	}
-	// He walks a whole planned path from the edge to the door, (108, 133).
-	door := sim.GridPoint{X: 108, Y: 133}
+	// He walks a whole planned path from the edge to the door.
+	door := sim.VillageTile{X: 48, Y: 21}.Grid()
 	if mi := moveIntentOf(t, w, passer); mi == nil || len(mi.Path) == 0 || mi.Path[len(mi.Path)-1] != door {
 		t.Fatalf("the passer has no planned walk to the Tavern door %v: %+v", door, mi)
 	}

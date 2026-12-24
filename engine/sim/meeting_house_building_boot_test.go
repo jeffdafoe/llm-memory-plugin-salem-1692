@@ -10,8 +10,8 @@ import (
 )
 
 // LLM-1303: the Meeting House moves from the Tiny Swords Red Monastery to its
-// own painted building, its anchor on the centre of tile (77, 65) so the new
-// door, (-1, 1) on the footprint's bottom row, is the old door tile (76, 66).
+// own painted building, its anchor on the centre of village tile (17, -47) so the new
+// door, (-1, 1) on the footprint's bottom row, is the old door tile (16, -46).
 // This loads it as the migration leaves it (footprint L5 R5 T8 B1, pin
 // (2, 2)), with the constable inside one row below the door, on the square
 // the live world has saved for him, and a visitor on the pin. At boot he must
@@ -20,7 +20,7 @@ import (
 // where she waits.
 
 // meetingHouseAnchor is the Meeting House's anchor tile at world (560, -1488).
-var meetingHouseAnchor = sim.Position{X: 77, Y: 65}
+var meetingHouseAnchor = sim.VillageTile{X: 17, Y: -47}.Grid()
 
 func buildMeetingHouseWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	t.Helper()
@@ -49,7 +49,7 @@ func buildMeetingHouseWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 		"gideon": {
 			ID: "gideon", DisplayName: "Gideon Marsh", Kind: sim.KindNPCStateful,
 			WorkStructureID: "meeting-house", InsideStructureID: "meeting-house",
-			Pos: sim.Position{X: 76, Y: 67},
+			Pos: sim.VillageTile{X: 16, Y: -45}.Grid(),
 		},
 		// A visitor waiting on the pin, east of the door's corridor.
 		"hannah": {
@@ -72,7 +72,7 @@ func TestMeetingHouseBuilding_ConstableAtBoot(t *testing.T) {
 	if got := w.Published().VillageObjects["meeting-house"]; got == nil || got.Pos.Tile() != meetingHouseAnchor {
 		t.Fatalf("the Meeting House's anchor tile is not %v", meetingHouseAnchor)
 	}
-	door := sim.Position{X: 76, Y: 66}
+	door := sim.VillageTile{X: 16, Y: -46}.Grid()
 	if got := (sim.Position{X: meetingHouseAnchor.X - 1, Y: meetingHouseAnchor.Y + 1}); got != door {
 		t.Fatalf("the door offset (-1, 1) from the anchor is %v, want the old door tile %v", got, door)
 	}

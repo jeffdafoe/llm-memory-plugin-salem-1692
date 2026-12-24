@@ -19,7 +19,7 @@ import (
 // walks out by the west and back in through the same door.
 
 // colbyAnchor is the Colby Residence's anchor tile at world (1616, -1552).
-var colbyAnchor = sim.Position{X: 110, Y: 63}
+var colbyAnchor = sim.VillageTile{X: 50, Y: -49}.Grid()
 
 func buildColbyHouseWestWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	t.Helper()

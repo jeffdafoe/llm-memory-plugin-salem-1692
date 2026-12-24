@@ -81,13 +81,13 @@ func carterActor(selling bool) *sim.ActorSnapshot {
 	trade := &sim.TradeErrand{Direction: sim.TradeDirectionSell, Carter: true, Legs: carterLegs(selling),
 		Good: "wheat", Counterparty: carterScenarioFarm, Keeper: carterHolderID}
 	inside := carterScenarioFarm
-	pos := sim.TilePos{X: 10, Y: 10}
+	pos := sim.VillageTile{X: -50, Y: -102}.Grid()
 	coins := 45
 	inventory := map[sim.ItemKind]int{}
 	if selling {
 		trade.Counterparty, trade.Keeper, trade.ShipmentQty = carterScenarioMill, carterKeeperID, 25
 		inside = carterScenarioMill
-		pos = sim.TilePos{X: 30, Y: 30}
+		pos = sim.VillageTile{X: -30, Y: -82}.Grid()
 		coins = 20
 		inventory = map[sim.ItemKind]int{"wheat": 25}
 	}
@@ -122,7 +122,7 @@ func carterHolder(withWheat bool) *sim.ActorSnapshot {
 		DisplayName:        "Elizabeth Ellis",
 		Role:               "dairykeeper",
 		State:              sim.StateIdle,
-		Pos:                sim.TilePos{X: 11, Y: 10},
+		Pos:                sim.VillageTile{X: -49, Y: -102}.Grid(),
 		WorkStructureID:    carterScenarioFarm,
 		InsideStructureID:  carterScenarioFarm,
 		HomeStructureID:    carterScenarioFarm,
@@ -144,7 +144,7 @@ func carterKeeper() *sim.ActorSnapshot {
 		DisplayName:        "Joseph Scott",
 		Role:               "miller",
 		State:              sim.StateIdle,
-		Pos:                sim.TilePos{X: 31, Y: 30},
+		Pos:                sim.VillageTile{X: -29, Y: -82}.Grid(),
 		WorkStructureID:    carterScenarioMill,
 		InsideStructureID:  carterScenarioMill,
 		HomeStructureID:    carterScenarioMill,
@@ -228,7 +228,7 @@ func holderViewsCarterWithCustomerScenario() (*sim.Snapshot, sim.ActorID, []sim.
 		DisplayName:       "Hannah Pratt",
 		Role:              "weaver",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 12, Y: 10},
+		Pos:               sim.VillageTile{X: -48, Y: -102}.Grid(),
 		InsideStructureID: carterScenarioFarm,
 		CurrentHuddleID:   carterScenarioHuddle,
 		Coins:             30,
@@ -457,7 +457,7 @@ func TestCarterBuyLegShopMateStillSeesCustom(t *testing.T) {
 		DisplayName:        "Ruth Ellis",
 		Role:               "dairykeeper",
 		State:              sim.StateIdle,
-		Pos:                sim.TilePos{X: 12, Y: 11},
+		Pos:                sim.VillageTile{X: -48, Y: -101}.Grid(),
 		WorkStructureID:    carterScenarioFarm,
 		InsideStructureID:  carterScenarioFarm,
 		CurrentHuddleID:    carterScenarioHuddle,

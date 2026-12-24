@@ -152,7 +152,7 @@ func equipmentScenarioBase(millUse, lewisStones int, huddle sim.HuddleID) (*sim.
 		DisplayName:        "Joseph Scott",
 		Role:               "miller",
 		State:              sim.StateIdle,
-		Pos:                sim.TilePos{X: 40, Y: 40},
+		Pos:                sim.VillageTile{X: -20, Y: -72}.Grid(),
 		WorkStructureID:    "mill",
 		InsideStructureID:  "mill",
 		CurrentHuddleID:    huddle,
@@ -165,7 +165,7 @@ func equipmentScenarioBase(millUse, lewisStones int, huddle sim.HuddleID) (*sim.
 		DisplayName:     "Lewis Walker",
 		Role:            "wright",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 41, Y: 40},
+		Pos:             sim.VillageTile{X: -19, Y: -72}.Grid(),
 		WorkStructureID: "workshop",
 		CurrentHuddleID: huddle,
 		Coins:           24,
@@ -214,7 +214,7 @@ func equipmentScenarioBase(millUse, lewisStones int, huddle sim.HuddleID) (*sim.
 func ownerEquipmentDueScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, actors := equipmentScenarioBase(120, 2, "")
 	// No wright around: Lewis stays across the village, out of any huddle.
-	actors["lewis"].Pos = sim.TilePos{X: 90, Y: 90}
+	actors["lewis"].Pos = sim.VillageTile{X: 30, Y: -22}.Grid()
 	return snap, "joseph", nil
 }
 
@@ -226,7 +226,7 @@ func ownerEquipmentWrightCopresentScenario() (*sim.Snapshot, sim.ActorID, []sim.
 func wrightRoundsWalkScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, actors := equipmentScenarioBase(200, 2, "")
 	// Lewis far from the mill so the steer carries a bearing.
-	actors["lewis"].Pos = sim.TilePos{X: 90, Y: 90}
+	actors["lewis"].Pos = sim.VillageTile{X: 30, Y: -22}.Grid()
 	return snap, "lewis", nil
 }
 
@@ -238,7 +238,7 @@ func wrightRoundsCopresentScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 func wrightNoStoneScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, actors := equipmentScenarioBase(150, 0, "")
 	addOpenServiceOrder(snap, "equipment_service", 0)
-	actors["lewis"].Pos = sim.TilePos{X: 90, Y: 90}
+	actors["lewis"].Pos = sim.VillageTile{X: 30, Y: -22}.Grid()
 	return snap, "lewis", nil
 }
 
@@ -273,7 +273,7 @@ func addStoneSmith(snap *sim.Snapshot, stones int) {
 		DisplayName:       "Ezekiel Crane",
 		Role:              "blacksmith",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 60, Y: 60},
+		Pos:               sim.VillageTile{X: 0, Y: -52}.Grid(),
 		WorkStructureID:   "smithy",
 		InsideStructureID: "smithy",
 		Coins:             40,
@@ -323,7 +323,7 @@ func wrightNoStoneSmithCopresentScenario() (*sim.Snapshot, sim.ActorID, []sim.Wa
 	addStoneSmith(snap, 2)
 	addOpenServiceOrder(snap, "equipment_service", 0)
 	lewis := actors["lewis"]
-	lewis.Pos = sim.TilePos{X: 61, Y: 60}
+	lewis.Pos = sim.VillageTile{X: 1, Y: -52}.Grid()
 	lewis.InsideStructureID = "smithy"
 	lewis.CurrentHuddleID = "h3"
 	snap.Actors["ezekiel"].CurrentHuddleID = "h3"
@@ -337,7 +337,7 @@ func wrightNoStoneSmithBlockedScenario() (*sim.Snapshot, sim.ActorID, []sim.Warr
 	snap, actors := equipmentScenarioBase(150, 0, "")
 	addStoneSmith(snap, 2)
 	addOpenServiceOrder(snap, "equipment_service", 0)
-	actors["lewis"].Pos = sim.TilePos{X: 90, Y: 90}
+	actors["lewis"].Pos = sim.VillageTile{X: 30, Y: -22}.Grid()
 	actors["lewis"].Coins = 0
 	return snap, "lewis", nil
 }
@@ -474,7 +474,7 @@ func wellOffWrightNoOddJobBidScenario() (*sim.Snapshot, sim.ActorID, []sim.Warra
 	lewis.Needs = map[sim.NeedKey]int{"hunger": 10}
 	lewis.ScheduleStartMin = &start
 	lewis.ScheduleEndMin = &end
-	lewis.Pos = sim.TilePos{X: 61, Y: 60}
+	lewis.Pos = sim.VillageTile{X: 1, Y: -52}.Grid()
 	lewis.InsideStructureID = "smithy"
 	lewis.CurrentHuddleID = "h1"
 	lewis.Acquaintances = map[string]sim.Acquaintance{"Ezekiel Crane": {}}
@@ -664,7 +664,7 @@ func TestLaborCuesReturnWhenNothingIsDue(t *testing.T) {
 // outrank a due wearable business, however high its counter reads.
 func TestWrightRoundsSkipsNonBusinessObjects(t *testing.T) {
 	snap, actors := equipmentScenarioBase(150, 2, "")
-	actors["lewis"].Pos = sim.TilePos{X: 90, Y: 90}
+	actors["lewis"].Pos = sim.VillageTile{X: 30, Y: -22}.Grid()
 	// A stray owned decoration carrying a higher counter than the due mill —
 	// no TagBusiness, so ServiceEquipment could never reset it.
 	snap.VillageObjects["shed"] = &sim.VillageObject{
@@ -816,7 +816,7 @@ func wrightRoundsCopresentStoneDearScenario() (*sim.Snapshot, sim.ActorID, []sim
 
 func wrightRoundsWalkStoneDearScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, actors := equipmentScenarioBase(200, 2, "")
-	actors["lewis"].Pos = sim.TilePos{X: 90, Y: 90}
+	actors["lewis"].Pos = sim.VillageTile{X: 30, Y: -22}.Grid()
 	addStoneCostHistory(snap, []int{7, 7}, nil)
 	return snap, "lewis", nil
 }

@@ -176,17 +176,18 @@ func TestBuryingGroundMigration_Integration(t *testing.T) {
 	}
 }
 
-// LLM-1526 widens the map by 40 columns on the west: the yard must land on the same
-// place of the village, not 40 tiles off.
-func TestBuryingGroundOnTheWiderMap_Integration(t *testing.T) {
+// LLM-1526 grew the map in the west and the north. On the map from before it the yard
+// must land on the same place of the village too, not 40 tiles off.
+func TestBuryingGroundOnTheOldMap_Integration(t *testing.T) {
 	f := newFixture(t)
 	land := seedChurch(t, f)
-	var wide []byte
-	for y := range sim.MapH {
-		row := land[y*sim.MapW : (y+1)*sim.MapW]
-		wide = append(append(wide, bytes.Repeat(row[:1], 260-sim.MapW)...), row...)
+	const w, h, padX, padY = 220, 180, 60, 112
+	var old []byte
+	for y := range h {
+		start := (y+sim.PadY-padY)*sim.MapW + sim.PadX - padX
+		old = append(old, land[start:start+w]...)
 	}
-	if _, err := f.Pool.Exec(t.Context(), `UPDATE village_terrain SET width = 260, data = $1`, wide); err != nil {
+	if _, err := f.Pool.Exec(t.Context(), `UPDATE village_terrain SET width = $1, height = $2, data = $3`, w, h, old); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.Pool.Exec(t.Context(), buryingSQL(t, "up")); err != nil {
@@ -197,15 +198,15 @@ func TestBuryingGroundOnTheWiderMap_Integration(t *testing.T) {
 		x, y int
 		want byte
 	}{{127, 11, sim.TerrainRoughGrass}, {141, 20, sim.TerrainRoughGrass}, {134, 21, sim.TerrainDirt}, {126, 15, sim.TerrainDarkGrass}} {
-		if b := got[(c.y+112)*260+c.x+100]; b != c.want {
+		if b := got[(c.y+padY)*w+c.x+padX]; b != c.want {
 			t.Errorf("tile (%d, %d) is %d, want %d", c.x, c.y, b, c.want)
 		}
 	}
 	if _, err := f.Pool.Exec(t.Context(), buryingSQL(t, "down")); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(buryingLand(t, f), wide) {
-		t.Error("the down did not put the wider land back")
+	if !bytes.Equal(buryingLand(t, f), old) {
+		t.Error("the down did not put the old land back")
 	}
 }
 
@@ -246,7 +247,7 @@ func TestBuryingGroundMigrationRefuses_Integration(t *testing.T) {
 	for _, c := range []struct{ name, way, change, want string }{
 		{"the Church moved", "up", `UPDATE village_object SET x = x + 64 WHERE display_name = 'Church'`, "not where it stood"},
 		{"a tent on the site", "up", `INSERT INTO village_object (x, y, asset_id) VALUES (4400, 600, '9ea9d7d9-f0d9-4ba1-8262-3a12642abad4')`, "stand on the site"},
-		{"water on the site", "up", `UPDATE village_terrain SET data = set_byte(data, (15 + 112) * width + 130 + width - 160, 5)`, "not dry land"},
+		{"water on the site", "up", `UPDATE village_terrain SET data = set_byte(data, (15 + height - 68) * width + 130 + width - 160, 5)`, "not dry land"},
 		{"a map of another size", "up", `UPDATE village_terrain SET width = 180, height = 220`, "not one this knows"},
 		{"a plant moved away", "up", `UPDATE village_object SET x = 0 WHERE id = '019d98bd-98f7-7f16-a38f-e1ac806d18df'`, "was moved"},
 		{"a second Blue Monastery", "up", `INSERT INTO village_object (x, y, asset_id) VALUES (0, 0, '` + buryingChurchArt + `')`, "more on it"},

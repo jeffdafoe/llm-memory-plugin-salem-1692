@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +13,30 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/starterfile"
 )
+
+// onWiderMap puts the starter village's 220x180 tiles into the land that
+// migrations/LLM-1526b-wider-map_up.sql draws round them.
+func onWiderMap(t testing.TB, old []byte) []byte {
+	t.Helper()
+	sql, err := os.ReadFile("../../../migrations/LLM-1526b-wider-map_up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := regexp.MustCompile(`(?m)^ {8}'([1-6]{260}|[1-6]{40})',?$`).FindAllSubmatch(sql, -1)
+	if len(rows) != mapH || len(old) != 220*180 {
+		t.Fatalf("%d rows of new land for %d old tiles", len(rows), len(old))
+	}
+	var land []byte
+	for y, row := range rows {
+		for _, digit := range row[1] {
+			land = append(land, digit-'0')
+		}
+		if y >= mapH-180 {
+			land = append(land, old[(y-mapH+180)*220:][:220]...)
+		}
+	}
+	return land
+}
 
 // loadVillage reads the starter village that a new install is laid out from,
 // migrations/starter.sql.
@@ -59,6 +84,10 @@ func loadVillage(t testing.TB) Map {
 		if m.Terrain.Data, err = hex.DecodeString(row["data"]); err != nil {
 			t.Fatal(err)
 		}
+		if row["width"] == "220" {
+			m.Terrain.Data = onWiderMap(t, m.Terrain.Data)
+			row["width"], row["height"] = "260", "204"
+		}
 		if whole(row["width"]) != mapW || whole(row["height"]) != mapH || len(m.Terrain.Data) != mapW*mapH {
 			t.Fatalf("the land is %s x %s with %d tiles", row["width"], row["height"], len(m.Terrain.Data))
 		}
@@ -96,9 +125,11 @@ func loadVillage(t testing.TB) Map {
 		o := m.Objects[sim.VillageObjectID(row["object_id"])]
 		o.Refreshes = append(o.Refreshes, &sim.ObjectRefresh{Attribute: sim.NeedKey(row["attribute"])})
 	}
+	// The file is from before LLM-1526, whose migrations a new install runs on it:
+	// it has the narrower land and counts the actors' tiles from its corner.
 	for _, row := range starterfile.Rows(t, file, "actor") {
 		a := &sim.Actor{
-			ID: sim.ActorID(row["id"]), Pos: sim.TilePos{X: whole(row["current_x"]), Y: whole(row["current_y"])},
+			ID: sim.ActorID(row["id"]), Pos: sim.VillageTile{X: whole(row["current_x"]) - 60, Y: whole(row["current_y"]) - 112}.Grid(),
 			InsideStructureID: sim.StructureID(row["inside_structure_id"]),
 			HomeStructureID:   sim.StructureID(row["home_structure_id"]), WorkStructureID: sim.StructureID(row["work_structure_id"]),
 		}
