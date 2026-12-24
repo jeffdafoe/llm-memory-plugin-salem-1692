@@ -124,5 +124,9 @@ func _test_notice_board(screen: Vector2i) -> void:
     board.update_for_object("board", "\n".join(range(60).map(func(i: int) -> String: return "Notice number %d." % i)), null)
     await _settle()
     _check("%s, a full board: scrolls" % screen, board.body_label.size.y > board.body_scroll.size.y, true)
-    _check("%s, a full board: on the screen" % screen, root.get_visible_rect().encloses(board.sheet.get_global_rect()), true)
+    var tall: float = root.get_visible_rect().size.y
+    _check("%s, a full board: three quarters of the screen" % screen, absf(board.sheet.size.y - tall * 0.75) < 2.0, true)
+    board.update_for_object("board", "The well is mended.", null)
+    await _settle()
+    _check("%s, one notice again: small again" % screen, board.sheet.size.y <= board.PANEL_MIN_HEIGHT + 1.0, true)
     board.free()

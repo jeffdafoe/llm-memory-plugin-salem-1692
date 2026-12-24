@@ -635,9 +635,13 @@ func _name_label(p: Control, row_label: String) -> Label:
     return null
 
 
-## A press on c and its release `far` px lower.
-func _drag(c: Control, far: float) -> void:
+## A press on c and its release `far` px lower, having been `out` px lower.
+func _drag(c: Control, far: float, out := 0.0) -> void:
     for pressed in [true, false]:
+        if not pressed and out > 0.0:
+            var motion := InputEventMouseMotion.new()
+            motion.global_position = Vector2(50, 50 + out)
+            c.gui_input.emit(motion)
         var event := InputEventMouseButton.new()
         event.button_index = MOUSE_BUTTON_LEFT
         event.pressed = pressed
@@ -671,6 +675,12 @@ func _test_full_pack_scrolls() -> void:
         await process_frame
     _check("short: no scroll", p._content.size.y <= p._scroll.size.y, true)
     _check("short: small again", p._panel.size.y < screen.y / 2.0, true)
+    var small: float = p._panel.size.y
+    p.set_inventory(many)
+    p.set_inventory(ITEMS)
+    for i in 4:
+        await process_frame
+    _check("full and short in one frame: small", p._panel.size.y, small)
     p.free()
     _done()
 
@@ -696,6 +706,8 @@ func _test_description_box() -> void:
 
     _drag(_name_label(p, "Bread"), 40.0)
     _check("a drag that begins on a name opens nothing", _descriptions(p), [])
+    _drag(_name_label(p, "Bread"), 0.0, 40.0)
+    _check("nor one that comes back to it", _descriptions(p), [])
     _tap_name(p, "Bread")
     _check("a tap opens it", _descriptions(p), ["A round loaf."])
     _check("the box sits under its row", p._content.get_child(p._content.get_children().find(_name_label(p, "Bread").get_parent()) + 1) is PanelContainer, true)

@@ -267,11 +267,12 @@ func _resize_sheet_for_viewport() -> void:
     _fit_body()
 
 
-## All the notices show, so a short one looks like a small placard; past
-## PANEL_MAX_HEIGHT_FRAC of the screen they scroll. A ScrollContainer's own
+## All the notices show, so a short one looks like a small placard; with the sheet
+## at PANEL_MAX_HEIGHT_FRAC of the screen they scroll. A ScrollContainer's own
 ## minimum height leaves out what is in it.
 func _fit_body() -> void:
-    var most: float = get_viewport().get_visible_rect().size.y * PANEL_MAX_HEIGHT_FRAC
+    var rest: float = sheet.get_minimum_size().y - body_scroll.get_combined_minimum_size().y
+    var most: float = get_viewport().get_visible_rect().size.y * PANEL_MAX_HEIGHT_FRAC - rest
     body_scroll.custom_minimum_size.y = minf(body_label.get_combined_minimum_size().y, most)
 
 
