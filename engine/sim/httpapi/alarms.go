@@ -116,6 +116,14 @@ const alarmKindCommandPanic = "command_panic"
 // journald.
 const alarmKindEngineCrashed = "engine_crashed"
 
+// alarmKindPrivateEventUndeliverable fires when the event hub has dropped a
+// private frame in the last undeliverableAlarmWindow because it found no login
+// for the player the frame was for (LLM-1530). The village itself is not in
+// danger, so by the bar above it would belong on a health route. It is here
+// because a drop is always an engine bug (a player character has a login by
+// definition) and the player who lost the message cannot know to report it.
+const alarmKindPrivateEventUndeliverable = "private_event_undeliverable"
+
 // worldCommandTimeoutStreakThreshold is how many CONSECUTIVE probe timeouts raise
 // the alarm.
 //
@@ -206,6 +214,12 @@ func (s *Server) evaluateAlarms(now time.Time) []Alarm {
 	if a, ok := engineCrashedAlarm(s.engineCrash, now); ok {
 		out = append(out, a)
 	}
+	// No hub in a headless or test server.
+	if s.hub != nil {
+		if a, ok := privateEventUndeliverableAlarm(s.hub.undeliverable.snapshot(), now); ok {
+			out = append(out, a)
+		}
+	}
 	// Nil-guarded: unlike the health recorders, s.world is a bare pointer whose
 	// methods are not nil-safe, and this runs on EVERY umbilical response — a
 	// worldless test server must not panic the whole surface.
@@ -256,6 +270,31 @@ func engineCrashedAlarm(c *sim.EngineCrash, now time.Time) (Alarm, bool) {
 		Since:     c.CrashedAt,
 		LastError: c.Message,
 		Detail:    detail,
+	}, true
+}
+
+// privateEventUndeliverableAlarm classifies the hub's record of dropped private
+// frames: it fires from the first drop and clears itself undeliverableAlarmWindow
+// after the last one. Since is the first drop of the current run (stable across
+// reads) and Consecutive is the run's count. The prose names the event and never
+// its text, which is private to the player.
+func privateEventUndeliverableAlarm(h undeliverableSnapshot, now time.Time) (Alarm, bool) {
+	if h.count <= 0 || now.Sub(h.lastAt) >= undeliverableAlarmWindow {
+		return Alarm{}, false
+	}
+	detail := "A PLAYER'S PRIVATE EVENT WAS DROPPED: the engine threw away " + strconv.Itoa(h.count) + " private event(s)"
+	if h.count > 1 {
+		detail += " since " + humanizeSince(now.Sub(h.firstAt)) + " ago"
+	}
+	detail += " because it could not tell which player they were for, the latest " + humanizeSince(now.Sub(h.lastAt)) +
+		" ago: " + h.last + ". They were not shown to anyone. A player character always has a login, so this is a bug in " +
+		"the code that sends the event. Each drop has a line in the engine log. This alarm clears an hour after the last drop."
+	return Alarm{
+		Kind:        alarmKindPrivateEventUndeliverable,
+		Since:       h.firstAt,
+		Consecutive: h.count,
+		LastError:   h.last,
+		Detail:      detail,
 	}, true
 }
 

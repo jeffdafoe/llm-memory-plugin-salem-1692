@@ -53,10 +53,12 @@ func TestTranslateEvent_ClientTrigger(t *testing.T) {
 	}
 }
 
-func TestTranslateEvent_ClientTriggerNoLoginDropped(t *testing.T) {
-	// An empty Target would broadcast a private effect to everyone.
-	if _, ok := TranslateEvent(&sim.ClientTrigger{ActorID: "bram", Kind: "treeline_figure"}); ok {
-		t.Error("ClientTrigger with no login translated; want dropped")
+func TestTranslateEvent_ClientTriggerNoLoginStaysPrivate(t *testing.T) {
+	// An empty Target broadcasts unless the frame is private. The hub then drops
+	// it and raises the alarm (TestPrivateFrame_NoPlayerIsDroppedAndRecorded).
+	frame, ok := TranslateEvent(&sim.ClientTrigger{ActorID: "bram", Kind: "treeline_figure"})
+	if !ok || !frame.Private || frame.ForActor != "bram" || frame.Target != "" {
+		t.Errorf("frame = %+v ok=%v, want a private frame for bram with no target", frame, ok)
 	}
 }
 

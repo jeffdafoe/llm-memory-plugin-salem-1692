@@ -42,8 +42,10 @@ func TestTranslateEvent_StoryChanged(t *testing.T) {
 		t.Errorf("wire =\n%s\nwant\n%s", b, want)
 	}
 
-	if _, ok := TranslateEvent(&sim.StoryChanged{ActorID: "bram", View: view}); ok {
-		t.Error("StoryChanged with no login translated; want dropped (an empty Target broadcasts)")
+	// With no login the frame must stay private: an empty Target broadcasts.
+	frame, ok = TranslateEvent(&sim.StoryChanged{ActorID: "bram", View: view})
+	if !ok || !frame.Private || frame.ForActor != "bram" || frame.Target != "" {
+		t.Errorf("no login: private=%v for=%q target=%q ok=%v, want a private frame for bram", frame.Private, frame.ForActor, frame.Target, ok)
 	}
 }
 
