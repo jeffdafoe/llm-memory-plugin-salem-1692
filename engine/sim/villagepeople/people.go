@@ -82,7 +82,7 @@ func (v *Village) check() error {
 	if len(v.People) != len(places) || len(v.Buildings) != len(buildings) {
 		return fmt.Errorf("%d people and %d buildings, want %d and %d", len(v.People), len(v.Buildings), len(places), len(buildings))
 	}
-	names := map[string]bool{}
+	names, accounts := map[string]bool{}, map[string]bool{}
 	for i, p := range v.People {
 		pl := places[i]
 		name, titled := strings.CutPrefix(p.Name, pl.title())
@@ -97,8 +97,13 @@ func (v *Village) check() error {
 			return fmt.Errorf("%s has an account and needs none, or needs one", p.Name)
 		case p.Mind != nil && (p.Mind.Agent != agentPrefix+sim.Slugify(name) || p.Mind.Instructions == ""):
 			return fmt.Errorf("the account %q is not that of %s", p.Mind.Agent, p.Name)
+		case p.Mind != nil && accounts[p.Mind.Agent]:
+			return fmt.Errorf("two people have the account %q", p.Mind.Agent)
 		}
 		names[name] = true
+		if p.Mind != nil {
+			accounts[p.Mind.Agent] = true
+		}
 	}
 	for i, b := range v.Buildings {
 		if b.Structure != buildings[i].ID || b.Name == "" {
