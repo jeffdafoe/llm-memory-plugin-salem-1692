@@ -7,6 +7,9 @@
 // The bar is for the whole load. Godot knows only its own download, which is the
 // first part; the game reports the rest with window.salemLamp.loaded(share).
 //
+// out(volume) takes the player's volume, 0 to 1, for the thunder. A browser may
+// refuse sound until the player has tapped the page; then the lightning is silent.
+//
 // It lies over Godot's own loading page, which shows the same lantern as a still
 // picture (boot_splash/image). That page stays if this script or its art
 // (loading-art.js) does not load, and shows again if the game cannot start, with
@@ -21,9 +24,8 @@
 #salem-lamp, #salem-dark { position: fixed; inset: 0; z-index: 10; }
 #salem-lamp { background: #111921; display: flex; align-items: center; justify-content: center; }
 #salem-dark { background: #000; opacity: 0; overflow: hidden; }
-#salem-dark .sky, #salem-dark .bolt {
-    position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; will-change: opacity;
-}
+#salem-dark .strike, #salem-dark .sky, #salem-dark .bolt { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+#salem-dark .strike { opacity: 0; will-change: opacity; }
 #salem-dark .bolt { fill: none; stroke-linejoin: round; stroke-linecap: round; }
 #salem-lamp .picture { position: relative; flex: none; width: min(100vw, 100vh, 1024px); aspect-ratio: 1; }
 #salem-lamp .layer { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
@@ -56,23 +58,24 @@
     ];
     // The end, from the call to out(). It is meant to startle: the bar fills, and
     // with no sign before it the flame is gone in one frame. The dark lantern
-    // shows for a moment, the screen cuts to black, lightning strikes twice in one
-    // place, and after a last dark moment the game is there. All parts run for the
-    // same time, so that none ends before the others.
+    // shows for a moment, the screen cuts to black, lightning strikes twice, the
+    // second time nearer, and the game is there. Nothing fades: each thing is
+    // there or not. All parts run for the same time, so that none ends before the
+    // others.
     //
     // Two flashes, and no more: three in one second can start a seizure.
     const BAR_FILLS = 150;
-    const GAME_SHOWS_AT = 1700;
+    const BLACK_AT = 400;
+    const GAME_SHOWS_AT = 1330;
     const END = GAME_SHOWS_AT + 20;
     const LIGHT_GOES = [[0, 1], [BAR_FILLS, 1], [BAR_FILLS + 1, 0], [END, 0]];
-    const DARK_COMES_AND_GOES = [[0, 0], [400, 0], [401, 1], [GAME_SHOWS_AT, 1], [GAME_SHOWS_AT + 1, 0], [END, 0]];
+    const DARK_COMES_AND_GOES = shownBetween(BLACK_AT, GAME_SHOWS_AT);
     // The lamp leaves while the black is solid.
     const LAMP_LEAVES = [[0, 1], [500, 1], [600, 0], [END, 0]];
-    const BOLT_STRIKES = [
-        [0, 0], [900, 0], [901, 1], [960, .9], [1040, .05], [1110, .05], [1111, 1], [1200, .85], [1500, 0], [END, 0],
-    ];
-    const SKY_FLASHES = [
-        [0, 0], [900, 0], [901, .55], [1040, .04], [1110, .04], [1111, .9], [1190, .5], [1450, 0], [END, 0],
+    // Each has its clap at the same moment: the far one higher and quieter.
+    const STRIKES = [
+        { at: 900, shown: shownBetween(900, 980), left: .2, sky: .5, thick: 1, pitch: 1.25, loud: .4 },
+        { at: 1070, shown: shownBetween(1070, 1180), left: .55, sky: 1, thick: 2.2, pitch: .92, loud: .8 },
     ];
 
     // The download's part of the bar. After it the engine starts, which nothing
@@ -92,6 +95,13 @@
     let dark = null;
     let ended = false;
     let shown = 0;
+    let audio = null;
+    let thunder = null;
+    let thundering = false;
+
+    function shownBetween(start, end) {
+        return [[0, 0], [start, 0], [start + 1, 1], [end, 1], [end + 1, 0], [END, 0]];
+    }
 
     function animate(element, property, points, options) {
         const length = points[points.length - 1][0];
@@ -139,9 +149,9 @@
 
     // Lightning from the top of the screen to near its foot, with branches: a new
     // one each time. The sky is brightest where it comes from.
-    function buildLightning() {
+    function buildStrike({ left, sky: brightness, thick: nearness }) {
         const [width, height] = [window.innerWidth, window.innerHeight];
-        const top = width * (.3 + Math.random() * .4);
+        const top = width * (left + Math.random() * .25);
         const trunk = jagged([top, -10], [top + (Math.random() - .5) * width * .3, height * .92], height * .28);
         const lines = [[trunk, 1]];
         for (let i = 0; i < 5; i++) {
@@ -151,11 +161,13 @@
             lines.push([jagged(start, [start[0] + side * reach, start[1] + reach * 1.1], reach * .4), .45]);
         }
 
-        const sky = add(dark, 'sky');
-        sky.style.background = `radial-gradient(ellipse 90% 110% at ${top}px 0, #c9d6ff, #4a5a94 45%, #10152b)`;
+        const strike = add(dark, 'strike');
+        const sky = add(strike, 'sky');
+        sky.style.opacity = brightness;
+        sky.style.background = `radial-gradient(ellipse 90% 110% at ${top}px 0, #e6ecff, #7486c8 45%, #1d2650)`;
         const bolt = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         bolt.setAttribute('class', 'bolt');
-        const thick = Math.max(3, height / 170);
+        const thick = Math.max(3, height / 170) * nearness;
         // A wide faint line, a narrower one and a white core make the glow.
         [['#7f9bff', 6, .18], ['#b9c8ff', 2.6, .45], ['#ffffff', 1, 1]].forEach(([colour, wide, strength]) => {
             lines.forEach(([points, share]) => {
@@ -167,8 +179,61 @@
                 bolt.appendChild(line);
             });
         });
-        dark.appendChild(bolt);
-        return [sky, bolt];
+        strike.appendChild(bolt);
+        return strike;
+    }
+
+    // Sound is an extra: whatever goes wrong with it, the show goes on.
+    function wakeAudio() {
+        if (audio && audio.state === 'suspended') audio.resume().catch(() => {});
+    }
+
+    function prepareThunder() {
+        try {
+            audio = new (window.AudioContext || window.webkitAudioContext)();
+            const bytes = Uint8Array.from(atob(art.thunder), (letter) => letter.charCodeAt(0));
+            audio.decodeAudioData(bytes.buffer).then((sound) => { thunder = sound; }, () => {});
+            // A tap while the lamp burns lets the browser play sound.
+            ['pointerdown', 'pointerup', 'keydown'].forEach((name) => window.addEventListener(name, wakeAudio, true));
+        } catch (error) {
+            audio = null;
+        }
+    }
+
+    function closeAudio() {
+        ['pointerdown', 'pointerup', 'keydown'].forEach((name) => window.removeEventListener(name, wakeAudio, true));
+        if (audio) audio.close().catch(() => {});
+        audio = null;
+    }
+
+    // Only on audio that runs now: a sound started on audio that the browser holds
+    // back would come later, at the player's first tap in the game.
+    //
+    // started is when the ending began, on performance.now()'s clock. The page is
+    // busy at that moment, so it can be well before now; the sound's own way to the
+    // speaker also takes time.
+    function clap(volume, started) {
+        if (!audio || audio.state !== 'running' || !thunder || !(volume > 0)) return;
+        try {
+            // An MP3 begins with a little silence; the clap must be on the flash.
+            const begins = thunder.getChannelData(0).findIndex((level) => Math.abs(level) > .05);
+            const offset = Math.max(0, begins) / thunder.sampleRate;
+            const start = audio.currentTime + (started - performance.now()) / 1000 - (audio.outputLatency || 0);
+            STRIKES.forEach((strike, i) => {
+                const source = audio.createBufferSource();
+                source.buffer = thunder;
+                source.playbackRate.value = strike.pitch;
+                const gain = audio.createGain();
+                gain.gain.value = strike.loud * Math.min(volume, 1);
+                source.connect(gain).connect(audio.destination);
+                source.start(Math.max(audio.currentTime, start + strike.at / 1000), offset);
+                // The thunder rolls on into the game.
+                if (i === STRIKES.length - 1) source.onended = closeAudio;
+            });
+            thundering = true;
+        } catch (error) {
+            console.warn('loading lamp, thunder:', error);
+        }
     }
 
     function part(name) {
@@ -209,6 +274,7 @@
         watchers.forEach((watcher) => watcher.disconnect());
         lamp.remove();
         dark.remove();
+        if (!thundering) closeAudio();
     }
 
     // Runs a step of the show. If the browser cannot do it, the lamp leaves: it
@@ -233,6 +299,7 @@
         document.head.appendChild(style);
         document.body.append(lamp, dark);
         if (!calm) {
+            prepareThunder();
             animate(part('flickers'), 'opacity', FLICKER_LIGHT, { iterations: Infinity });
             animate(part('flame'), 'transform', FLICKER_FLAME, { iterations: Infinity });
         }
@@ -242,28 +309,23 @@
         watch(notice, { childList: true }, remove);
     }
 
-    function out() {
+    function out(volume) {
         if (ended) return;
         ended = true;
         if (!lamp || !lamp.isConnected) return;
-        orRemove(goOut);
+        orRemove(() => goOut(volume));
     }
 
-    function goOut() {
+    function goOut(volume) {
         fillBar(1, BAR_FILLS, 'linear');
         animate(part('goes'), 'opacity', LIGHT_GOES);
         animate(lamp, 'opacity', LAMP_LEAVES);
         if (!calm) {
-            const [sky, bolt] = buildLightning();
-            animate(sky, 'opacity', SKY_FLASHES);
-            animate(bolt, 'opacity', BOLT_STRIKES);
+            STRIKES.forEach((strike) => animate(buildStrike(strike), 'opacity', strike.shown));
         }
         const darkness = animate(dark, 'opacity', DARK_COMES_AND_GOES);
-        // Taps reach the game again when it shows.
-        setTimeout(() => {
-            lamp.style.pointerEvents = 'none';
-            dark.style.pointerEvents = 'none';
-        }, GAME_SHOWS_AT);
+        if (!calm) darkness.ready.then(() => clap(volume, darkness.startTime), () => {});
+        // Taps reach the game again when the layers are gone.
         darkness.finished.then(remove, remove);
     }
 

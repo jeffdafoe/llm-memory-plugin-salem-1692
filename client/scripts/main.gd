@@ -339,8 +339,10 @@ func _fill_loading_bar(share: float) -> void:
 ## first time. While the page is black, the game's own curtain fades unseen.
 func _put_out_loading_lamp() -> void:
     if OS.has_feature("web"):
-        # The flag tells a lamp whose script comes later that it is not needed.
-        JavaScriptBridge.eval("window.salemGameReady = true; window.salemLamp && window.salemLamp.out();")
+        # The flag tells a lamp whose script comes later that it is not needed. The
+        # page plays the thunder, at the player's own volume.
+        var volume := 0.0 if Sound.muted else Sound.volume
+        JavaScriptBridge.eval("window.salemGameReady = true; window.salemLamp && window.salemLamp.out(%.2f);" % volume)
 
 func _on_authenticated() -> void:
     # A login after a session expiry starts over from a fresh page (LLM-1223):

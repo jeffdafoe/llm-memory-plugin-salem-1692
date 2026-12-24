@@ -111,7 +111,7 @@ func _test_loading_lamp() -> void:
     var script := FileAccess.get_file_as_string("res://web/loading.js")
     var main := FileAccess.get_file_as_string("res://scripts/main.gd")
     _check("the game puts out the lamp that the page has",
-        script.contains("window.salemLamp = { loaded, out }") and main.contains("window.salemLamp.out()"), true)
+        script.contains("window.salemLamp = { loaded, out }") and main.contains("window.salemLamp.out(%.2f)"), true)
     _check("the game fills the bar that the page has", main.contains("window.salemLamp.loaded("), true)
     _check("a late lamp sees that the game is ready",
         script.contains("window.salemGameReady ||") and main.contains("window.salemGameReady = true;"), true)
