@@ -496,6 +496,11 @@ type Snapshot struct {
 	// (InstallSprite), never by writing the published one. nil only before the
 	// first LoadWorld.
 	Sprites map[SpriteID]*Sprite
+
+	// Terrain is an ALIASED reference to World.Terrain, for GET /terrain. A save in
+	// the editor puts new land in its place (SetTerrain) and never writes to this one.
+	// nil when the village has no land.
+	Terrain *Terrain
 }
 
 // VillageMonthDay is the village's calendar month and day at publish, with the

@@ -423,6 +423,7 @@ type TerrainDTO struct {
 	PadY            int    `json:"pad_y"`
 	TileSize        int    `json:"tile_size"` // world pixels per tile
 	Data            string `json:"data"`      // base64 of the flat map_w*map_h byte grid
+	Version         string `json:"version"`   // sha256 of the grid (hex), "" for none; a save sends it back as base
 }
 
 // AssetDTO is one catalog entry in the GET /api/village/assets response — the

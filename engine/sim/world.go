@@ -1644,8 +1644,8 @@ type World struct {
 	// (e.g. via a Command), so it can't race a republish reading this field.
 	ItemKinds map[ItemKind]*ItemKindDef
 
-	// Terrain — reference state, loaded once at startup. MapW * MapH
-	// bytes of per-tile terrain type. Hot-reload on SIGHUP if needed.
+	// Terrain — reference state, MapW * MapH bytes of per-tile terrain type.
+	// Loaded at startup; only SetTerrain replaces it.
 	Terrain *Terrain
 
 	// Secondary indices — rebuildable from primary state at LoadWorld time
@@ -2924,6 +2924,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		Recipes:    w.Recipes,
 		RecipeUses: w.ensureRecipeUses(),
 		Sprites:    w.Sprites,
+		Terrain:    w.Terrain,
 	}
 	// The business repair's terms (LLM-675), beside the well's in the literal.
 	snap.PublicWorksBusinessBounty = w.Settings.PublicWorksBusinessBounty

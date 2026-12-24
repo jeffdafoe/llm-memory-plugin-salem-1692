@@ -853,6 +853,8 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			Top:     e.Top,
 			Bottom:  e.Bottom,
 		}}, true
+	case *sim.TerrainChanged:
+		return WireFrame{Type: "terrain_updated", Data: terrainUpdatedWireDTO{Version: e.Version}}, true
 	case *sim.AssetStandOffsetChanged:
 		// Twin of asset_door_updated for the orange stand marker (the render offset
 		// for NPCs inside a visible_when_inside structure). x/y null = cleared; the
@@ -882,6 +884,12 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 	default:
 		return WireFrame{}, false
 	}
+}
+
+// terrainUpdatedWireDTO is the terrain_updated frame payload (LLM-1489). It does not
+// carry the land: a client that has another version loads it again.
+type terrainUpdatedWireDTO struct {
+	Version string `json:"version"`
 }
 
 // pcNeedsChangedWireDTO is the pc_needs_changed frame payload (LLM-56): the PC

@@ -34,7 +34,8 @@ import (
 //
 //   - Assets / Recipes / Terrain — reference data, loaded at startup and
 //     hot-reloaded on SIGHUP, never written by the engine loop. They have no
-//     SaveSnapshot. ItemKinds is reference data too: the operator's item/set
+//     SaveSnapshot. A save of painted land writes village_terrain directly
+//     (TerrainRepo.Save). ItemKinds is reference data too: the operator's item/set
 //     edit writes item_kind directly (UpsertItemKind), never the checkpoint.
 //   - ActionLog / TickTelemetry — append-only sinks, not snapshot state. The number
 //     of the last action-log row is in the checkpoint (Environment.DurableLogSeq), so

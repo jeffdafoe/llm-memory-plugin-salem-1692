@@ -602,6 +602,17 @@ type AssetFootprintChanged struct {
 
 func (AssetFootprintChanged) isSimEvent() {}
 
+// TerrainChanged — an admin saved painted land in the editor (LLM-1489). Version is
+// Terrain.Version of the new land. Frame: terrain_updated; the client loads the land
+// again unless it has that version.
+type TerrainChanged struct {
+	EventBase
+	Version string
+	At      time.Time
+}
+
+func (TerrainChanged) isSimEvent() {}
+
 // AssetStandOffsetChanged — the per-asset render position for NPCs inside a
 // visible_when_inside structure (the client repositions the sprite to
 // anchor + stand_offset post-arrival). X/Y are the new offset in tiles from the
