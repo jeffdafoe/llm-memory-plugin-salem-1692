@@ -435,7 +435,7 @@ func _on_ws_reconnected() -> void:
         login_screen.hide_form()
     _set_modal_blocker("world_loading", true)
     world.reset_world_state()
-    world.reload_terrain()
+    _flush_unsaved_terrain_or_reload()
     world._load_world_phase()
     if Catalog.loaded:
         world.load_objects()
@@ -446,10 +446,7 @@ func _on_ws_reconnected() -> void:
     _bootstrap_pc_refetch()
 
 func _flush_unsaved_terrain_or_reload() -> void:
-    var pending = world.get_unsaved_terrain()
-    if pending is Dictionary:
-        world.restore_unsaved_terrain(pending)
-    else:
+    if not world.terrain_saver.restore():
         world.reload_terrain()
 
 func _on_catalog_ready() -> void:

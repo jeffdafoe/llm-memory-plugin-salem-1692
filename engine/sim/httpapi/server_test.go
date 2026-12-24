@@ -682,12 +682,12 @@ func TestHandleTerrain(t *testing.T) {
 func TestHandleTerrain_NilTerrain(t *testing.T) {
 	// A world with no terrain loaded still answers with the metadata header and
 	// an empty data string (decodes to a zero-length grid client-side).
-	repo, _ := mem.NewRepository()
+	repo, handles := mem.NewRepository()
+	handles.Terrain.Seed(nil)
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
-	w.Terrain = nil
 	srv := NewServer(w, okAuth{})
 	rec := get(t, srv, "/api/village/terrain")
 
@@ -695,7 +695,7 @@ func TestHandleTerrain_NilTerrain(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &dto); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if dto.MapW != sim.MapW || dto.MapH != sim.MapH || dto.Data != "" {
+	if dto.MapW != sim.MapW || dto.MapH != sim.MapH || dto.Data != "" || dto.Version != "" {
 		t.Errorf("nil-terrain response wrong: %+v", dto)
 	}
 }

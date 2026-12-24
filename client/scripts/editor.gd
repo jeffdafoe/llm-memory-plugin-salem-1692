@@ -2123,7 +2123,7 @@ func _process(delta: float) -> void:
     if _terrain_save_timer > 0:
         _terrain_save_timer -= delta
         if _terrain_save_timer <= 0:
-            world.save_terrain()
+            world.terrain_saver.save()
     if _should_edge_pan():
         _edge_pan(delta)
 

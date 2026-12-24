@@ -1,5 +1,13 @@
 package sim
 
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"time"
+)
+
 // Terrain — in-memory port of village_terrain.go data shape.
 //
 // The terrain is a fixed-size grid of bytes (one byte per tile) loaded
@@ -36,8 +44,50 @@ const (
 
 // Terrain holds the raw per-tile terrain bytes. Data is row-major,
 // length must equal MapW * MapH.
+//
+// It is never changed in place: HTTP readers hold it outside the world goroutine
+// (Snapshot.Terrain). SetTerrain puts a new one in its place.
 type Terrain struct {
 	Data []byte // length MapW * MapH; one tile per byte
+}
+
+// ErrInvalidTerrain is land that does not fit the grid or has an unknown tile.
+var ErrInvalidTerrain = errors.New("invalid terrain")
+
+// Validate checks land that comes from outside.
+func (t *Terrain) Validate() error {
+	if len(t.Data) != MapW*MapH {
+		return fmt.Errorf("%w: %d tiles, want %d", ErrInvalidTerrain, len(t.Data), MapW*MapH)
+	}
+	for i, b := range t.Data {
+		if b < TerrainDirt || b > TerrainDeepWater {
+			return fmt.Errorf("%w: tile (%d,%d) is %d", ErrInvalidTerrain, i%MapW, i/MapW, b)
+		}
+	}
+	return nil
+}
+
+// Version names the land by its content. An editor sends back the version he painted
+// on, so that his save cannot undo somebody else's (LLM-1489). A village without land
+// has the empty version.
+func (t *Terrain) Version() string {
+	if t == nil {
+		return ""
+	}
+	sum := sha256.Sum256(t.Data)
+	return hex.EncodeToString(sum[:])
+}
+
+// SetTerrain puts new land under the village. Paths are found on the new land from the next walk on. It does not look at
+// what stands on a tile. The caller has validated and stored the land.
+func SetTerrain(t *Terrain) Command {
+	return Command{
+		Fn: func(w *World) (any, error) {
+			w.Terrain = t
+			w.emit(&TerrainChanged{Version: t.Version(), At: time.Now().UTC()})
+			return nil, nil
+		},
+	}
 }
 
 // GridPoint is an internal-grid tile coordinate (NOT world-pixel). Alias of

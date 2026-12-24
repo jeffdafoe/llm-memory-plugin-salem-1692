@@ -11,8 +11,8 @@ import (
 )
 
 // TerrainRepo reads the singleton village_terrain blob (id=1). Reference
-// state — read-only, no checkpoint path (admin terrain edits write
-// directly to village_terrain through the editor HTTP port).
+// state with no checkpoint path: a save of painted land in the editor writes it
+// with Save.
 type TerrainRepo struct {
 	pool Pool
 }
@@ -60,4 +60,18 @@ func (r *TerrainRepo) Load(ctx context.Context) (*sim.Terrain, error) {
 			len(data), expected, sim.MapW, sim.MapH)
 	}
 	return &sim.Terrain{Data: data}, nil
+}
+
+const saveTerrainSQL = `
+INSERT INTO village_terrain (id, width, height, data, updated_by, updated_at)
+VALUES (1, $1, $2, $3, $4, now())
+ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height,
+    data = EXCLUDED.data, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`
+
+// Save stores land that an admin painted (LLM-1489). The caller has validated it.
+func (r *TerrainRepo) Save(ctx context.Context, t *sim.Terrain, username string) error {
+	if _, err := r.pool.Exec(ctx, saveTerrainSQL, sim.MapW, sim.MapH, t.Data, username); err != nil {
+		return fmt.Errorf("pg terrain Save: %w", err)
+	}
+	return nil
 }

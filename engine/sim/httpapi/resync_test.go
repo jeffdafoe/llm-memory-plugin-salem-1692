@@ -25,6 +25,7 @@ var resyncReads = map[string]any{
 	"config":  WorldConfigDTO{},
 	"pc_me":   pcMeResponse{},
 	"quotes":  pcQuotesResponse{},
+	"terrain": TerrainDTO{},
 }
 
 // frameResync says, for every frame the engine sends, which field of which read
@@ -81,6 +82,7 @@ var frameResync = map[string]string{
 	"pc_sleep_started":                  "pc_me.sleeping_until",
 	"snow_tier_changed":                 "world.snow_tier",
 	"story_changed":                     "pc_me.story",
+	"terrain_updated":                   "terrain.version",
 	"village_object_tags_updated":       "objects.tags",
 	"weather_changed":                   "world.weather",
 	"world_phase_changed":               "world.phase",

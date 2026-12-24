@@ -41,6 +41,7 @@ const NightShadeScript = preload("res://scripts/night_shade.gd")
 const LanternLightsScript = preload("res://scripts/lantern_lights.gd")
 const WindowLightScript = preload("res://scripts/window_light.gd")
 const TreelineFigureScript = preload("res://scripts/treeline_figure.gd")
+const TerrainSaverScript = preload("res://scripts/terrain_saver.gd")
 const WorkAim = preload("res://scripts/work_aim.gd")
 const WorkChipsScript = preload("res://scripts/work_chips.gd")
 const WellBucket = preload("res://scripts/well_bucket.gd")
@@ -152,6 +153,8 @@ var night_shade: Node2D = null
 var lantern_lights: Node = null
 # The figure at the treeline (LLM-844, treeline_figure.gd).
 var treeline_figure: Node = null
+# Saves the painted land (LLM-1489, terrain_saver.gd).
+var terrain_saver: Node = null
 
 # Layer baseline — terrain renders at z=0 (default), ground overlays sit at
 # asset.z_index = 1 (bridges, future road decals), everything else (objects,
@@ -318,6 +321,11 @@ func build_terrain() -> void:
     # Splash layer under the modulate too — ground contact darkens with the
     # world at night / in the storm tint, unlike the screen-space overlay.
     _create_rain_splashes()
+
+    terrain_saver = Node.new()
+    terrain_saver.set_script(TerrainSaverScript)
+    terrain_saver.world = self
+    add_child(terrain_saver)
 
     _generate_terrain()  # Generate first so something is visible immediately
     _load_terrain()      # Then try to load saved terrain (overwrites if found)
@@ -2344,112 +2352,18 @@ func paint_terrain(tile_x: int, tile_y: int, terrain_type: int) -> void:
 
     if ax < 0 or ax >= map_width or ay < 0 or ay >= map_height:
         return
+    # Until the village's land is here, this is a made-up map (_generate_terrain).
+    if terrain_saver != null and not terrain_saver.loaded:
+        return
 
+    if map_data[ay][ax] == terrain_type:
+        return
     map_data[ay][ax] = terrain_type
+    if terrain_saver != null:
+        terrain_saver.painted()
     water_version += 1
     if terrain_renderer != null:
         terrain_renderer.refresh_cell(ax, ay)
-
-## Save the current terrain to the server. Caches the payload to localStorage
-## first so an unsent / failed save survives a refresh — main.gd flushes the
-## cache after re-auth (see _flush_unsaved_terrain).
-func save_terrain() -> void:
-    # Flatten map_data to a byte array
-    var bytes: PackedByteArray = PackedByteArray()
-    bytes.resize(map_width * map_height)
-    var idx: int = 0
-    for y in range(map_height):
-        for x in range(map_width):
-            bytes[idx] = map_data[y][x]
-            idx += 1
-
-    var b64: String = Marshalls.raw_to_base64(bytes)
-
-    # Persist before send. If the request is rejected, dies on the wire, or the
-    # tab is closed before the response, the bytes are still recoverable on the
-    # next authenticated session.
-    _cache_unsaved_terrain(b64)
-
-    # No token → no point in sending. The cache will be flushed after re-auth.
-    # This stops the silent retry storm that masked the original wendy-paint bug.
-    if not Auth.is_authenticated():
-        return
-
-    var http_req = HTTPRequest.new()
-    http_req.accept_gzip = false
-    add_child(http_req)
-
-    var payload = JSON.stringify({
-        "width": map_width,
-        "height": map_height,
-        "data": b64
-    })
-
-    var headers_arr = Auth.auth_headers()
-    http_req.request_completed.connect(func(r, c, h, b):
-        http_req.queue_free()
-        if c == 204:
-            _clear_unsaved_terrain()
-        Auth.check_response(c)
-    )
-    http_req.request(api_base + "/api/village/terrain", headers_arr, HTTPClient.METHOD_PUT, payload)
-
-# --- Unsaved-terrain localStorage cache ---
-#
-# Painted bytes that haven't been confirmed by the server live here. Web-only
-# (no localStorage off-web); main.gd flushes after _on_authenticated.
-
-const UNSAVED_TERRAIN_KEY: String = "salem_terrain_unsaved"
-
-func _cache_unsaved_terrain(b64: String) -> void:
-    if not OS.has_feature("web"):
-        return
-    var payload: String = JSON.stringify({
-        "width": map_width,
-        "height": map_height,
-        "data": b64,
-        "saved_at": Time.get_unix_time_from_system(),
-    })
-    # Wrap in JSON.stringify on the JS side too so embedded quotes survive.
-    JavaScriptBridge.eval("localStorage.setItem('%s', %s)" % [UNSAVED_TERRAIN_KEY, JSON.stringify(payload)])
-
-func _clear_unsaved_terrain() -> void:
-    if not OS.has_feature("web"):
-        return
-    JavaScriptBridge.eval("localStorage.removeItem('%s')" % UNSAVED_TERRAIN_KEY)
-
-## Returns the cached payload (width/height/data/saved_at dict) or null if
-## nothing is pending. Called from main.gd after re-auth.
-func get_unsaved_terrain() -> Variant:
-    if not OS.has_feature("web"):
-        return null
-    var raw = JavaScriptBridge.eval("localStorage.getItem('%s') || ''" % UNSAVED_TERRAIN_KEY, true)
-    if not (raw is String) or raw == "":
-        return null
-    return JSON.parse_string(raw)
-
-## Restore a cached payload into map_data and immediately re-attempt the save.
-## Used by main.gd after re-auth to recover paints the user did while offline
-## or against a stale token.
-func restore_unsaved_terrain(payload: Dictionary) -> void:
-    var saved_width: int = int(payload.get("width", 0))
-    var saved_height: int = int(payload.get("height", 0))
-    var data_b64: String = payload.get("data", "")
-    if saved_width != map_width or saved_height != map_height:
-        # Map dimensions changed under us — safer to discard than corrupt.
-        _clear_unsaved_terrain()
-        return
-    var bytes: PackedByteArray = Marshalls.base64_to_raw(data_b64)
-    if bytes.size() != map_width * map_height:
-        _clear_unsaved_terrain()
-        return
-    var idx: int = 0
-    for y in range(map_height):
-        for x in range(map_width):
-            map_data[y][x] = bytes[idx]
-            idx += 1
-    _sync_renderer()
-    save_terrain()
 
 ## Reload terrain from the server. Called on initial load and
 ## when another client saves terrain changes.
@@ -2984,11 +2898,12 @@ func _load_terrain() -> void:
     http_req.accept_gzip = false
     add_child(http_req)
 
-    http_req.request_completed.connect(_on_terrain_loaded.bind(http_req))
+    http_req.request_completed.connect(_on_terrain_loaded.bind(http_req, terrain_saver.version))
     var headers: PackedStringArray = Auth.auth_headers(false)
     http_req.request(api_base + "/api/village/terrain", headers)
 
-func _on_terrain_loaded(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray, http_req: HTTPRequest) -> void:
+## asked_at is the version of the land here when the request went out.
+func _on_terrain_loaded(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray, http_req: HTTPRequest, asked_at: String) -> void:
     http_req.queue_free()
 
     if not Auth.check_response(response_code):
@@ -3015,12 +2930,28 @@ func _on_terrain_loaded(result: int, response_code: int, headers: PackedStringAr
         push_warning("Saved terrain size mismatch, ignoring")
         return
 
+    if data_b64 == "":
+        # The village has no land yet. The first save gives it this one.
+        terrain_saver.loaded = true
+        return
     var bytes: PackedByteArray = Marshalls.base64_to_raw(data_b64)
     if bytes.size() != map_width * map_height:
         push_warning("Terrain data size mismatch")
         return
 
-    # Overwrite map_data with saved terrain
+    # Painting that is not saved stays: its save finds out if the land has changed.
+    if terrain_saver.unsaved():
+        return
+    # A save ended while this was on its way, so this can be the land from before it.
+    if terrain_saver.version != asked_at:
+        _load_terrain()
+        return
+    terrain_saver.version = str(json.get("version", ""))
+    terrain_saver.loaded = true
+    set_terrain_bytes(bytes)
+
+## Puts the land of a flat byte grid, row by row, on the map.
+func set_terrain_bytes(bytes: PackedByteArray) -> void:
     var idx: int = 0
     for y in range(map_height):
         for x in range(map_width):

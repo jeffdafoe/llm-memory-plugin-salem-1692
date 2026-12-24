@@ -176,6 +176,9 @@ type runtime struct {
 	// run wires it via SetAssetGeometryWriter. Nil in the headless lifecycle test
 	// (mem-backed, no pg) → those routes answer 503.
 	AssetGeometryWriter *pg.AssetsRepo
+	// TerrainWriter is the durable write behind the editor's PUT /api/village/terrain
+	// (LLM-1489), wired like AssetGeometryWriter.
+	TerrainWriter *pg.TerrainRepo
 	// SpriteWriter is the durable outfit-sprite upsert behind the player route
 	// POST /api/village/pc/outfit (LLM-691), wired whenever pg is present. Nil in
 	// the headless lifecycle test → that route answers 503.
@@ -387,6 +390,7 @@ func main() {
 		ItemKindWriter:      pg.NewItemKindsRepo(pool),
 		StandingRankWriter:  pg.NewStoryRepo(pool),
 		AssetGeometryWriter: pg.NewAssetsRepo(pool),
+		TerrainWriter:       pg.NewTerrainRepo(pool),
 		SpriteWriter:        pg.NewSpritesRepo(pool),
 		PromptRing:          promptRing,
 		ChatRing:            chatRing,
@@ -815,6 +819,10 @@ func run(rt runtime, stop stopSignals) error {
 			// (LLM-363) — reference data, no checkpoint path, wired whenever pg is
 			// present. Guarded by the same non-nil check for the same typed-nil reason.
 			server.SetAssetRefreshDefaultWriter(rt.AssetGeometryWriter)
+		}
+		// Backs PUT /api/village/terrain (LLM-1489). Same typed-nil guard.
+		if rt.TerrainWriter != nil {
+			server.SetTerrainWriter(rt.TerrainWriter)
 		}
 		// Backs the character creator's POST /pc/outfit (LLM-691). Same typed-nil guard.
 		if rt.SpriteWriter != nil {

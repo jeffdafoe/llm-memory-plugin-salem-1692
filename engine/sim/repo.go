@@ -192,8 +192,8 @@ type ItemKindsRepo interface {
 }
 
 // TerrainRepo loads the village_terrain blob. Reference state — one
-// row in the table, hot-reload on SIGHUP if the operator edits the
-// terrain at runtime.
+// row in the table, written only by a save in the editor (httpapi
+// TerrainWriter), never by the checkpoint.
 type TerrainRepo interface {
 	Load(ctx context.Context) (*Terrain, error)
 }

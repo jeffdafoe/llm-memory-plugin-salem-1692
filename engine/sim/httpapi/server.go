@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/chatlog"
@@ -113,6 +114,17 @@ type Server struct {
 	// rankEditMu serializes a threshold edit's durable write, read-back and
 	// live swap, so two edits cannot interleave (LLM-895).
 	rankEditMu sync.Mutex
+	// terrainWriter stores the land that an admin painted, behind PUT
+	// /api/village/terrain (LLM-1489). Nil when unwired → 503.
+	terrainWriter TerrainWriter
+	// terrainEditMu makes the version check, the durable write and the live swap of
+	// one save a single step, so two saves cannot interleave.
+	terrainEditMu sync.Mutex
+	// terrainBehind: the database has land that the village did not take. Under
+	// terrainEditMu.
+	terrainBehind bool
+	// terrainSaveTimeout is defaultTerrainSaveTimeout, except in a test.
+	terrainSaveTimeout time.Duration
 	// assetGeometryWriter backs the admin-gated PATCH /api/assets/{id}/door
 	// | /footprint | /stand editor routes (LLM-263) — the durable asset-geometry
 	// UPDATE. Injected (set by cmd/engine via SetAssetGeometryWriter) so httpapi
@@ -145,6 +157,7 @@ func NewServer(w *sim.World, auth Authenticator) *Server {
 		world:              w,
 		auth:               auth,
 		errorLog:           newErrorRing(0),
+		terrainSaveTimeout: defaultTerrainSaveTimeout,
 		clientLog:          newClientErrorRing(0),
 		clientLogLimiter:   newClientLogRateLimiter(clientLogRateMax, clientLogRateWindow),
 		clientEventLimiter: newClientLogRateLimiter(clientEventRateMax, clientEventRateWindow),
@@ -354,6 +367,12 @@ func (s *Server) SetStandingRankWriter(wr StandingRankWriter) {
 	s.standingRankWriter = wr
 }
 
+// SetTerrainWriter injects the durable write behind PUT /api/village/terrain
+// (LLM-1489). Optional: unset → the route answers 503. Call it before Handler.
+func (s *Server) SetTerrainWriter(wr TerrainWriter) {
+	s.terrainWriter = wr
+}
+
 // SetAssetGeometryWriter injects the durable asset-geometry UPDATE behind the
 // admin PATCH /api/assets/{id}/door | /footprint | /stand routes (LLM-263).
 // asset is reference data with no checkpoint path, so the edit's durable half is
@@ -392,6 +411,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/village/objects", s.requireAuth(s.handleObjects))
 	mux.HandleFunc("GET /api/village/object/gather", s.requireAuth(s.handleObjectGather)) // LLM-52: hover berry count
 	mux.HandleFunc("GET /api/village/terrain", s.requireAuth(s.handleTerrain))
+	mux.HandleFunc("PUT /api/village/terrain", s.requireAdmin(s.handleTerrainSave)) // LLM-1489
 	mux.HandleFunc("GET /api/village/assets", s.requireAuth(s.handleAssets))
 	mux.HandleFunc("GET /api/village/sprites", s.requireAuth(s.handleSprites))
 	mux.HandleFunc("GET /api/village/rooms", s.requireAuth(s.handleRooms))
@@ -590,24 +610,25 @@ func (s *Server) handleObjects(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, objectsFromSnapshot(snap, s.world.Assets))
 }
 
-// handleTerrain serves the terrain grid. Unlike the per-tick handlers above it
-// reads world.Terrain directly — reference state loaded once at startup and
-// never written by the engine loop, so the read is lock-free with no snapshot
-// or command channel. The DTO aliases Terrain.Data (no defensive copy) because
-// that immutability holds.
-//
-// INVARIANT for the future SIGHUP hot-reload (not yet wired — cmd/engine
-// registers only SIGINT/SIGTERM): a reload MUST publish a NEW *sim.Terrain /
-// asset map and swap it atomically (e.g. atomic.Pointer, the way world.Publish
-// works for per-tick state). It must NOT mutate the existing Terrain.Data slice
-// or world.Assets map in place — these handlers read them concurrently without
-// synchronization, so an in-place mutation would race.
+// handleTerrain serves the terrain grid from the published snapshot, which aliases
+// World.Terrain: a save in the editor puts new land in its place and never writes to
+// the published one, so this lock-free read does not race it.
 func (s *Server) handleTerrain(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, terrainDTO(s.world.Terrain))
+	var terrain *sim.Terrain
+	if snap := s.world.Published(); snap != nil {
+		terrain = snap.Terrain
+	}
+	writeJSON(w, terrainDTO(terrain))
 }
 
-// handleAssets serves the asset catalog. Reads world.Assets directly — same
-// lock-free reference-state posture and same SIGHUP invariant as handleTerrain.
+// handleAssets serves the asset catalog. Reads world.Assets directly, with no lock:
+// reference state loaded at startup.
+//
+// INVARIANT for the future SIGHUP hot-reload (not yet wired — cmd/engine
+// registers only SIGINT/SIGTERM): a reload MUST publish a NEW asset map and swap it
+// atomically (e.g. atomic.Pointer, the way world.Publish works for per-tick state).
+// It must NOT mutate the existing map in place — the handlers read it concurrently
+// without synchronization, so an in-place mutation would race.
 func (s *Server) handleAssets(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, assetsFromCatalog(s.world.Assets))
 }
@@ -985,6 +1006,7 @@ func terrainDTO(t *sim.Terrain) TerrainDTO {
 	}
 	if t != nil {
 		dto.Data = base64.StdEncoding.EncodeToString(t.Data)
+		dto.Version = t.Version()
 	}
 	return dto
 }
