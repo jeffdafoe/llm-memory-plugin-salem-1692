@@ -3078,7 +3078,7 @@ func _test_upright_phone_room() -> void:
     var tops: Array = []
     var note := func(y: float) -> void: tops.append(y)
     _panel.talk_top_changed.connect(note)
-    guard._phone = true
+    guard._touch_text = true
     root.size = Vector2i(780, 1688)
     guard._apply_base()
     # The narrow Inn first, then the wide Tavern: the same space for both.
@@ -3110,7 +3110,7 @@ func _test_upright_phone_room() -> void:
     _panel.close()
     _check("closed: the talk panel has its own height again", tops.back() if not tops.is_empty() else -1.0, 0.0)
     _panel.talk_top_changed.disconnect(note)
-    guard._phone = false
+    guard._touch_text = false
     root.size = was_size
     guard._apply_base()
     root.content_scale_size = was_base
@@ -3127,7 +3127,7 @@ func _test_upright_view_follows_the_player() -> void:
     var was_size := root.size
     var was_base := root.content_scale_size
     var was_pc: String = _panel.pc_actor_id
-    guard._phone = true
+    guard._touch_text = true
     root.size = Vector2i(780, 1688)
     guard._apply_base()
     _panel.pc_actor_id = ""
@@ -3245,7 +3245,7 @@ func _test_upright_view_follows_the_player() -> void:
     me.free()
     _panel.close()
     _panel.pc_actor_id = was_pc
-    guard._phone = false
+    guard._touch_text = false
     root.size = was_size
     guard._apply_base()
     root.content_scale_size = was_base

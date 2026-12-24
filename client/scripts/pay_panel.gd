@@ -76,9 +76,6 @@ signal gave(recipient: String, amount: int)
 ## A take of a made-to-order lot: the coin moved, the seller still owes the
 ## goods (pc/pay commissioned). The host writes it in the talk log.
 signal commissioned(seller: String, what: String)
-## The item catalog arrived (catalog_labels is filled). LLM-1401: the talk
-## keyboard's autocorrect learns the goods' names from it.
-signal catalog_loaded
 
 enum Page { OFFERS, DEAL, GIVE }
 
@@ -1461,7 +1458,6 @@ func set_catalog(entries: Array) -> void:
             if noun != "":
                 pair[0][n.to_lower()] = noun
     refresh()
-    catalog_loaded.emit()
 
 
 # --- building ------------------------------------------------------------------
@@ -1568,7 +1564,7 @@ func _room_bottom() -> float:
 
 ## Keep the box above the phone's keyboard while the player writes in it.
 func _process(_delta: float) -> void:
-    if not visible or not OrientationGuard.is_phone():
+    if not visible or not OrientationGuard.is_touch():
         return
     var covers := 0.0
     if give_for_field.has_focus():

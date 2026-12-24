@@ -51,8 +51,8 @@ func _test_manifest() -> void:
     _check("display", manifest.get("display"), "fullscreen")
     _check("name", manifest.get("name"), ProjectSettings.get_setting("application/config/name"))
     _check("start_url", manifest.get("start_url"), "/")
-    # A phone may be held either way; the guard locks a tablet.
-    _check("no orientation", manifest.has("orientation"), false)
+    # As the guard locks it (orientation_guard.gd).
+    _check("held upright", manifest.get("orientation"), "portrait")
     var maskable := false
     var known := true
     var small := Image.load_from_file("res://web/icon-192.png")

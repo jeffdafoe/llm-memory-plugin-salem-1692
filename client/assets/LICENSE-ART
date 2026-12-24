@@ -15,9 +15,8 @@ dedicated to the public domain under CC0 1.0 Universal (legal code below):
 
 Use it in anything, commercial or not, changed or not. No credit is needed.
 
-Not covered: client/assets/fonts/ (each font has its own OFL or license file),
-client/assets/sound/ (see sound/CREDITS.txt) and client/assets/words/ (the
-SCOWL word list; see words/SCOWL-Copyright.txt). The scripts in tools/ are
+Not covered: client/assets/fonts/ (each font has its own OFL or license file)
+and client/assets/sound/ (see sound/CREDITS.txt). The scripts in tools/ are
 code, under the MIT License in the repository root.
 
 ------------------------------------------------------------------------------

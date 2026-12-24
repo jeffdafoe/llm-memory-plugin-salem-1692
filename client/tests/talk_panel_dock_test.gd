@@ -3,7 +3,7 @@ extends SceneTree
 ## Headless harness for LLM-1372: the open talk panel docks along the bottom of
 ## the screen, centered and at most 960 wide, as short as its content allows;
 ## the top-edge grip drags the height only, and the saved height is the
-## player's request, never a floor that our keyboard or a long draft raised.
+## player's request, never a floor that a long draft raised.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/talk_panel_dock_test.gd
@@ -22,11 +22,8 @@ const TESTS := [
     "_test_drag_up_saves_the_request",
     "_test_drag_to_floor_resets_to_automatic",
     "_test_saved_height_is_capped_not_raised",
-    "_test_keyboard_grows_panel_without_saving",
     "_test_input_grows_to_four_lines",
-    "_test_tablet_panel_stays_centered",
-    "_test_phone_panel_runs_edge_to_edge",
-    "_test_phone_focus_and_tap_keep_the_dock",
+    "_test_touch_panel_runs_edge_to_edge",
     "_test_upright_phone_panel_fills_under_the_room",
 ]
 
@@ -109,8 +106,8 @@ func _restore_height_file() -> void:
 
 
 ## A talk panel shown open, with no saved height. touch builds it as on a
-## touch device, with our keyboard. A phone layout is set by the caller
-## (_set_phone), since the panel reads it on every layout pass.
+## touch device. The touch layout is set by the caller (_set_touch), since the
+## panel reads it on every layout pass.
 func _open_panel(touch: bool = false) -> void:
     if FileAccess.file_exists(HEIGHT_PATH):
         DirAccess.remove_absolute(ProjectSettings.globalize_path(HEIGHT_PATH))
@@ -314,23 +311,6 @@ func _test_saved_height_is_capped_not_raised() -> void:
     _done()
 
 
-func _test_keyboard_grows_panel_without_saving() -> void:
-    await _open_panel(true)
-    var resting: float = _sheet().size.y
-    _talk._show_own_keyboard()
-    _talk._update_responsive_layout()
-    await _settle()
-    _check("keyboard up: the panel grows", _sheet().size.y > resting + 100.0, true)
-    _check("keyboard up: no custom height set", _sheet().custom_minimum_size.y, 0.0)
-    _check("keyboard up: nothing saved", _talk._persisted_panel_height, 0.0)
-    _check_near("keyboard up: still flush with the bottom", _sheet().get_global_rect().end.y, _viewport().y)
-    _talk._hide_own_keyboard()
-    _talk._update_responsive_layout()
-    await _settle()
-    _check_near("keyboard down: back to the resting height", _sheet().size.y, resting)
-    _done()
-
-
 func _test_input_grows_to_four_lines() -> void:
     await _open_panel()
     var input: TextEdit = _talk.speech_input
@@ -355,87 +335,30 @@ func _test_input_grows_to_four_lines() -> void:
     _done()
 
 
-func _set_phone(phone: bool) -> void:
-    root.get_node("OrientationGuard")._phone = phone
+func _set_touch(touch: bool) -> void:
+    root.get_node("OrientationGuard")._touch_text = touch
 
 
-## LLM-1402: a touch device that is not a phone (Wendy's tablet) keeps the
-## desktop layout: 960 wide, centered, the grip shown.
-func _test_tablet_panel_stays_centered() -> void:
-    await _open_panel(true)
-    var vp := _viewport()
-    var rect := _sheet().get_global_rect()
-    _check("tablet: not the phone layout", _talk.is_mobile, false)
-    _check_near("tablet: 960 wide", rect.size.x, minf(960.0, vp.x - 40.0))
-    _check_near("tablet: centered", rect.position.x, (vp.x - rect.size.x) / 2.0)
-    _check("tablet: grip shown", _talk.resize_grip.is_visible_in_tree(), true)
-    _done()
-
-
-## LLM-1402: on a phone the panel and our keyboard run the screen's full
-## width, so the outer keys are at the phone's sides under the thumbs. The
+## LLM-1402: on a phone or tablet the panel runs the screen's full width. The
 ## grip and the saved height work as elsewhere.
-func _test_phone_panel_runs_edge_to_edge() -> void:
-    _set_phone(true)
+func _test_touch_panel_runs_edge_to_edge() -> void:
     await _open_panel(true)
-    var vp := _viewport()
-    var rect := _sheet().get_global_rect()
-    _check("phone: the phone layout", _talk.is_mobile, true)
-    _check_near("phone: starts at the left edge", rect.position.x, 0.0)
-    _check_near("phone: full width", rect.size.x, vp.x)
-    _check_near("phone: flush with the bottom edge", rect.end.y, vp.y)
-    _check("phone: grip shown", _talk.resize_grip.is_visible_in_tree(), true)
-    _talk._show_own_keyboard()
-    _talk._update_responsive_layout()
-    await _settle()
-    var keys: Rect2 = _talk.own_keyboard.get_global_rect()
-    # Only the panel's padding (14 px) and border lie between a key and the
-    # screen's edge.
-    _check("phone: keyboard reaches the left edge", keys.position.x <= 20.0, true)
-    _check("phone: keyboard reaches the right edge", keys.end.x >= vp.x - 20.0, true)
-    _check_near("phone: keyboard up, still full width", _sheet().get_global_rect().size.x, vp.x)
-    _talk._persisted_panel_height = 300.0
-    _talk._hide_own_keyboard()
-    _talk._update_responsive_layout()
-    await _settle()
-    _check_near("phone: a saved height applies", _sheet().size.y, maxf(300.0, _sheet().get_minimum_size().y))
-    _check_near("phone: the saved height keeps full width", _sheet().get_global_rect().size.x, vp.x)
-    _set_phone(false)
-    _done()
-
-
-## LLM-1402: on a phone the real path (focus the field, tap it for our
-## keyboard, then focus leaves) settles to the same dock: full width, flush
-## with the bottom, the saved height kept. The focus handler's phone-only
-## refit (_mobile_refit_after_keyboard) runs here for the first time.
-func _test_phone_focus_and_tap_keep_the_dock() -> void:
-    _set_phone(true)
-    await _open_panel(true)
-    _talk._persisted_panel_height = 300.0
+    _set_touch(true)
     _talk._update_responsive_layout()
     await _settle()
     var vp := _viewport()
-    var resting: float = _sheet().size.y
-    _check_near("phone: the saved height applies", resting, maxf(300.0, _sheet().get_minimum_size().y))
-    _talk.speech_input.grab_focus()
-    var tap := InputEventMouseButton.new()
-    tap.button_index = MOUSE_BUTTON_LEFT
-    tap.pressed = true
-    _talk._on_speech_input_gui_input(tap)
-    # The refit waits two frames after focus.
+    var rect := _sheet().get_global_rect()
+    _check("touch: the touch layout", _talk.is_mobile, true)
+    _check_near("touch: starts at the left edge", rect.position.x, 0.0)
+    _check_near("touch: full width", rect.size.x, vp.x)
+    _check_near("touch: flush with the bottom edge", rect.end.y, vp.y)
+    _check("touch: grip shown", _talk.resize_grip.is_visible_in_tree(), true)
+    _talk._persisted_panel_height = 300.0
+    _talk._update_responsive_layout()
     await _settle()
-    await _settle()
-    _check("focused and tapped: our keyboard up", _talk.own_keyboard.visible, true)
-    _check_near("focused: full width", _sheet().get_global_rect().size.x, vp.x)
-    _check_near("focused: flush with the bottom", _sheet().get_global_rect().end.y, vp.y)
-    _talk.speech_input.release_focus()
-    await _settle()
-    await _settle()
-    _check("focus left: our keyboard down", _talk.own_keyboard.visible, false)
-    _check_near("focus left: full width", _sheet().get_global_rect().size.x, vp.x)
-    _check_near("focus left: back to the saved height", _sheet().size.y, resting)
-    _check("focus left: the saved height kept", _talk._persisted_panel_height, 300.0)
-    _set_phone(false)
+    _check_near("touch: a saved height applies", _sheet().size.y, maxf(300.0, _sheet().get_minimum_size().y))
+    _check_near("touch: the saved height keeps full width", _sheet().get_global_rect().size.x, vp.x)
+    _set_touch(false)
     _done()
 
 
@@ -444,8 +367,7 @@ func _test_phone_focus_and_tap_keep_the_dock() -> void:
 func _test_upright_phone_panel_fills_under_the_room() -> void:
     await _open_panel(true)
     var guard: Node = root.get_node("OrientationGuard")
-    var was_phone: bool = guard._phone
-    guard._phone = true
+    _set_touch(true)
     _talk._update_responsive_layout()
     await _settle()
     var sideways_rest: float = _sheet().size.y
@@ -469,5 +391,5 @@ func _test_upright_phone_panel_fills_under_the_room() -> void:
     _talk.set_room_bottom(bottom)
     await _settle()
     _check_near("sideways: a room does not set the height", _sheet().size.y, sideways_rest)
-    guard._phone = was_phone
+    _set_touch(false)
     _done()

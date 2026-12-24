@@ -9,7 +9,7 @@ extends "res://tests/rooms_render_check.gd"
 ##   godot_console --path client --resolution 460x990 --script res://tests/upright_phone_render_check.gd -- upright window
 ## The words after "--": "upright" (else sideways); "typing", upright with the
 ## phone's keyboard open, a grey block here; "draft", upright with words not
-## sent; "nokeys", sideways with our keyboard down;
+## sent; "tablet", a tablet (800x1280 CSS px) in place of a phone;
 ## "asleep", the top bar of a sleeper; "menu", the game menu open; "desktop", a
 ## desktop in place of a phone, in the window (--resolution 1280x720); "outside", no room open; "inn", the Inn
 ## for the Tavern; "dpr3", three
@@ -25,6 +25,7 @@ extends "res://tests/rooms_render_check.gd"
 
 const PHONE_OUT_DIR := "C:/tmp/llm/upright/"
 const PHONE_KEYS := 0.39     # the share of the screen, from a screenshot of an Android phone
+const TABLET_KEYS := 0.3     # a guess
 const TALK := [
     ["You", "Evening. Is there stew tonight?"],
     ["John Ellis", "There is, and it's hot. Three coins the bowl, with bread."],
@@ -64,15 +65,17 @@ func _run_once() -> void:
     var guard: Node = root.get_node("OrientationGuard")
     var desktop := _words.has("desktop")
     guard._touch_text = not desktop
-    guard._phone = not desktop
+    guard._phone = not desktop and not _words.has("tablet")
     ThemeDB.fallback_font_size = guard.text_size(ThemeDB.fallback_font_size)
     if desktop or _words.has("window"):
         guard._apply_base()
         _vp = root
     else:
-        var screen := Vector2i(390, 844) if _words.has("upright") else Vector2i(844, 390)
+        var screen := Vector2i(800, 1280) if _words.has("tablet") else Vector2i(390, 844)
+        if not _words.has("upright"):
+            screen = Vector2i(screen.y, screen.x)
         screen *= 3 if _words.has("dpr3") else 2
-        guard._upright = guard.is_upright_phone(true, screen)
+        guard._upright = not guard.is_sideways(screen, "")
         var base := Vector2(guard.design_base(guard._upright))
         var scale := minf(screen.x / base.x, screen.y / base.y)
         var sub := SubViewport.new()
@@ -138,12 +141,13 @@ func _build_talk() -> void:
     if upright:
         _talk._update_tap_hint()
         if _words.has("typing"):
-            _talk.keyboard_share = func() -> float: return PHONE_KEYS
+            _talk.keyboard_share = _keys_share
             _talk._start_typing()
             _build_phone_keys()
-    elif not (_words.has("nokeys") or _words.has("desktop")):
-        _talk._show_own_keyboard()
-        _talk._update_responsive_layout()
+
+
+func _keys_share() -> float:
+    return TABLET_KEYS if _words.has("tablet") else PHONE_KEYS
 
 
 ## Where the phone draws its own keyboard over the page.
@@ -152,7 +156,7 @@ func _build_phone_keys() -> void:
     layer.layer = 100
     var keys := ColorRect.new()
     keys.color = Color(0.82, 0.84, 0.86)
-    keys.anchor_top = 1.0 - PHONE_KEYS
+    keys.anchor_top = 1.0 - _keys_share()
     keys.anchor_right = 1.0
     keys.anchor_bottom = 1.0
     layer.add_child(keys)
@@ -194,7 +198,7 @@ func _step_credits_end() -> void:
 # --- the Pay box (LLM-1499) ---
 
 func _step_typing() -> void:
-    _talk.keyboard_share = func() -> float: return PHONE_KEYS if _keys != null and _keys.visible else 0.0
+    _talk.keyboard_share = func() -> float: return _keys_share() if _keys != null and _keys.visible else 0.0
     _talk.speech_input.text = ""
     if _words.has("upright"):
         _talk._start_typing()
