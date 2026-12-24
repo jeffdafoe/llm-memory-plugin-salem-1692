@@ -19,7 +19,11 @@ import (
 // goes to the database first (the repo's Save methods) and then into the running
 // village (SetText, SetObjectLook). World.Looks and World.Texts are never written
 // in place: a change puts a new map there, because the published Snapshot aliases
-// Looks and is read without a lock.
+// both and is read without a lock.
+//
+// A look whose text is not there is nothing to look at: the object is an ordinary
+// one until somebody writes the words. So a village without texts of its own has
+// gravestones that simply do not open.
 //
 // Villagers know nothing of either: no perception reads them.
 
@@ -120,12 +124,19 @@ func (w *World) loadLooks(ctx context.Context) error {
 	return nil
 }
 
-// textFor is a text in language, or in DefaultLanguage when it has none, or "".
-func (w *World) textFor(group string, index int, language string) string {
-	if body, ok := w.Texts[TextKey{group, index, language}]; ok {
+// textIn is a text in language, or in DefaultLanguage when it has none, or "".
+func textIn(texts map[TextKey]string, group string, index int, language string) string {
+	if body, ok := texts[TextKey{group, index, language}]; ok {
 		return body
 	}
-	return w.Texts[TextKey{group, index, DefaultLanguage}]
+	return texts[TextKey{group, index, DefaultLanguage}]
+}
+
+// CanLook reports whether a player can look at an object closely: it has a look,
+// and the look has its words.
+func (s *Snapshot) CanLook(id VillageObjectID) bool {
+	look, ok := s.Looks[id]
+	return ok && textIn(s.Texts, look.TextGroup, look.TextIndex, DefaultLanguage) != ""
 }
 
 // SetText puts a text into the running village; an empty body takes it out. The
@@ -171,7 +182,7 @@ func SetObjectLook(id VillageObjectID, look *ObjectLook) Command {
 type LookResult struct {
 	ObjectID VillageObjectID
 	Picture  string
-	Text     string // "" when nothing is written on it
+	Text     string
 }
 
 // LookAt reads a thing for a player who is beside it. The words leave the engine
@@ -189,10 +200,14 @@ func LookAt(actorID ActorID, id VillageObjectID) Command {
 		if obj == nil || !ok {
 			return nil, ErrLookNothing
 		}
+		text := textIn(w.Texts, look.TextGroup, look.TextIndex, DefaultLanguage)
+		if text == "" {
+			return nil, ErrLookNothing
+		}
 		if actor.InsideStructureID != "" || !lookNear(actor.Pos, obj, w.Assets[obj.AssetID]) {
 			return nil, ErrLookTooFar
 		}
-		return LookResult{ObjectID: id, Picture: look.Picture, Text: w.textFor(look.TextGroup, look.TextIndex, DefaultLanguage)}, nil
+		return LookResult{ObjectID: id, Picture: look.Picture, Text: text}, nil
 	}}
 }
 

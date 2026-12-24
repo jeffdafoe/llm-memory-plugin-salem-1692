@@ -7,7 +7,8 @@
 --
 -- NO WORDS ARE IN THIS FILE, on purpose: the repository is public, and what the
 -- stones say is for players to find. They are set on the server, with POST
--- /api/village/umbilical/text/set. Until then a stone opens with nothing on it.
+-- /api/village/umbilical/text/set. A stone without its text does not open: it is
+-- a stone like any other, here and in every village that has no texts.
 --
 -- The 14 graves of the burying ground (LLM-1557) get their pictures here, where
 -- they stand. They also get the place where a visitor stands: at the foot of the

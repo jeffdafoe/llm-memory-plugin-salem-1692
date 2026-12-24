@@ -22,13 +22,16 @@ func lookWorld(t *testing.T) *sim.World {
 		"stone": {ID: "stone", Pos: at(50, 50), LoiterOffsetX: pin(0), LoiterOffsetY: pin(1)},
 		"wide":  {ID: "wide", Pos: at(80, 80), LoiterOffsetX: pin(0), LoiterOffsetY: pin(6)},
 		"plain": {ID: "plain", Pos: at(50, 52)},
+		"blank": {ID: "blank", Pos: at(51, 51)},
 	})
 	h.Looks.Seed(map[sim.TextKey]string{
 		{Group: "yard", Index: 1, Language: "en"}: "# A NAME",
 		{Group: "yard", Index: 1, Language: "fr"}: "# UN NOM",
+		{Group: "yard", Index: 3, Language: "en"}: "a heart",
 	}, map[sim.VillageObjectID]sim.ObjectLook{
 		"stone": {Picture: "stone-1", TextGroup: "yard", TextIndex: 1},
-		"wide":  {Picture: "tree-1", TextGroup: "yard", TextIndex: 2},
+		"wide":  {Picture: "tree-1", TextGroup: "yard", TextIndex: 3},
+		"blank": {Picture: "stone-2", TextGroup: "yard", TextIndex: 4},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {
@@ -48,7 +51,7 @@ func TestLookAt(t *testing.T) {
 	if got, err := look("stone"); err != nil || got.Picture != "stone-1" || got.Text != "# A NAME" {
 		t.Errorf("beside the stone: %+v, %v", got, err)
 	}
-	for id, why := range map[sim.VillageObjectID]string{"plain": "a thing with no look", "gone": "no such thing"} {
+	for id, why := range map[sim.VillageObjectID]string{"plain": "a thing with no look", "blank": "a look without its text", "gone": "no such thing"} {
 		if _, err := look(id); !errors.Is(err, sim.ErrLookNothing) {
 			t.Errorf("%s: %v, want ErrLookNothing", why, err)
 		}
@@ -96,7 +99,7 @@ func TestSetLookAndText(t *testing.T) {
 		t.Errorf("a look taken away: %v", err)
 	}
 	run(sim.SetText(sim.TextKey{Group: "yard", Index: 1, Language: "en"}, ""))
-	if len(w.Texts) != 2 || len(oldTexts) != 2 || len(oldLooks) != 2 || oldLooks["stone"].Picture == "" || oldTexts[sim.TextKey{Group: "yard", Index: 1, Language: "en"}] == "" {
+	if len(w.Texts) != 3 || len(oldTexts) != 3 || len(oldLooks) != 3 || oldLooks["stone"].Picture == "" || oldTexts[sim.TextKey{Group: "yard", Index: 1, Language: "en"}] == "" {
 		t.Errorf("the old maps were written to: %v, %v; now %v", oldTexts, oldLooks, w.Texts)
 	}
 	if _, err := sim.SetObjectLook("gone", nil).Fn(w); !errors.Is(err, sim.ErrVillageObjectNotFound) {

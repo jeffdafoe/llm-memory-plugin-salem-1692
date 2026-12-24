@@ -83,7 +83,7 @@ func TestLooks_Integration(t *testing.T) {
 
 	// The repo's writes, and a rerun that keeps them.
 	key := sim.TextKey{Group: "burying-ground", Index: 1, Language: "en"}
-	for _, body := range []string{"first", "# A NAME\naged 50 years"} {
+	for _, body := range []string{"first", "# A NAME\na line under it"} {
 		if err := r.SaveText(ctx, key, body); err != nil {
 			t.Fatal(err)
 		}
@@ -103,7 +103,7 @@ func TestLooks_Integration(t *testing.T) {
 		t.Errorf("after the writes: %v, %v", looks, err)
 	}
 	texts, err := r.LoadTexts(ctx)
-	if err != nil || len(texts) != 1 || texts[key] != "# A NAME\naged 50 years" {
+	if err != nil || len(texts) != 1 || texts[key] != "# A NAME\na line under it" {
 		t.Errorf("texts: %v, %v", texts, err)
 	}
 	run("up")

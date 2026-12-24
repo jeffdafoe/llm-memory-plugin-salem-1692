@@ -2948,6 +2948,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		Sprites:    w.Sprites,
 		Terrain:    w.Terrain,
 		Looks:      w.Looks,
+		Texts:      w.Texts,
 	}
 	// The business repair's terms (LLM-675), beside the well's in the literal.
 	snap.PublicWorksBusinessBounty = w.Settings.PublicWorksBusinessBounty

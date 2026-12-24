@@ -42,7 +42,7 @@ func _check(label: String, got, want) -> void:
 
 
 func _test_text() -> void:
-    var lines: Array = _look.lines_of("Here lyes\n# A ~NA~ME\n\n_Lost_\n  x ")
+    var lines: Array = _look.lines_of("Some words\n# A ~NA~ME\n\n_Lost_\n  x ")
     _check("the kinds", lines.map(func(l): return l["kind"]), ["plain", "large", "gap", "slanted", "plain"])
     _check("a mark is not a letter", _word(lines[1]), "A NAME")
     _check("worn letters", lines[1]["letters"].map(func(l): return l[1]), [false, false, true, true, false, false])
@@ -256,7 +256,7 @@ func _test_pictures() -> void:
     var looks: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/looks/looks.json"))
     _check("the fourteen graves", looks.size() >= 14, true)
     for name in looks:
-        _check(name + " opens", _look.open_look(name, "Here lyes ye body of\n# A LONG ENOUGH NAME\naged 50 years"), true)
+        _check(name + " opens", _look.open_look(name, "A first line of plain words\n# A LONG ENOUGH NAME\nand one more line"), true)
         _check(name + ": the words are inside it", Rect2(0, 0, 1, 1).encloses(_look._area), true)
         var widest := 0.0
         for line in _look._lines:

@@ -986,7 +986,7 @@ func objectsFromSnapshot(s *sim.Snapshot, assets map[sim.AssetID]*sim.Asset) []O
 			dto.ContentPostedAt = &postedAt
 		}
 		dto.HasNote = sim.StructureHasUnreadNote(s.DoorNotes, sim.StructureID(id))
-		_, dto.Look = s.Looks[id]
+		dto.Look = s.CanLook(id)
 		dto.Condition = sim.BusinessCondition(o, s.StallWearRepairThreshold, s.StallWearDegradeThreshold)
 		if sim.IsHearth(o) {
 			dto.HearthLitUntil = lanternLitUntilWire(o.HearthLitUntil, s.PublishedAt)
