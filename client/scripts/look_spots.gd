@@ -32,13 +32,18 @@ static func near(pc: Node2D, node: Node2D) -> bool:
     return maxi(absi(tile.x - at.x), absi(tile.y - at.y)) <= REACH or maxi(absi(tile.x - pin.x), absi(tile.y - pin.y)) <= PIN_REACH
 
 
+## Where it is drawn, in world px, without its frame's empty margin and its shadow.
+static func drawn_rect(texture: Texture2D, frame: Rect2) -> Rect2:
+    var solid := solid_part(texture)
+    var scale := frame.size / texture.get_size()
+    return Rect2(frame.position + solid.position * scale, solid.size * scale)
+
+
 ## Where a press lands on it, in world px. frame is where its whole picture is
 ## drawn, zoom the camera's. Its frame alone will not do: a small stone's is three
 ## times as wide as the stone.
 static func press_rect(texture: Texture2D, frame: Rect2, zoom: float, touch: bool, phone: bool) -> Rect2:
-    var solid := solid_part(texture)
-    var scale := frame.size / texture.get_size()
-    var rect := Rect2(frame.position + solid.position * scale, solid.size * scale)
+    var rect := drawn_rect(texture, frame)
     if not touch:
         return rect.grow(EDGE)
     var want := (FINGER_PHONE if phone else FINGER) / maxf(zoom, 0.01)

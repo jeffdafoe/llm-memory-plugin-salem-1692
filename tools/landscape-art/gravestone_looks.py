@@ -53,12 +53,16 @@ class Grave:
         self.area, self.sink, self.height, self.slope = area, sink, height, slope
 
 
+# Paintings whose dark cracks are softened where the words go, and by how much.
+MENDED = {"plum": 0.72}
+
+
 GRAVES = [
-    Grave(1, "Headstone 1", "tall-blue", (0.095, 0.275, 0.75, 0.585)),
-    Grave(2, "Headstone 2", "plum", (0.115, 0.36, 0.72, 0.52), height=940),
-    Grave(3, "Headstone 3", "tall-blue", (0.095, 0.275, 0.75, 0.585)),
-    Grave(4, "Headstone 4", "plum", (0.115, 0.36, 0.72, 0.52), height=940),
-    Grave(5, "Headstone 5", "wide", (0.12, 0.31, 0.72, 0.54), height=760),
+    Grave(1, "Headstone 1", "tall-blue", (0.095, 0.325, 0.72, 0.54)),
+    Grave(2, "Headstone 2", "plum", (0.10, 0.40, 0.69, 0.49), height=940),
+    Grave(3, "Headstone 3", "tall-blue", (0.095, 0.325, 0.72, 0.54)),
+    Grave(4, "Headstone 4", "plum", (0.10, 0.40, 0.69, 0.49), height=940),
+    Grave(5, "Headstone 5", "wide", (0.20, 0.355, 0.55, 0.49), height=760),
     Grave(6, "Headstone 6", "small-blue", (0.08, 0.27, 0.78, 0.50), height=880),
     Grave(7, "Headstone 7", "broken", (0.09, 0.33, 0.77, 0.52), height=960),
     Grave(8, "Headstone 8", "split", (0.09, 0.36, 0.61, 0.48), height=920),
@@ -73,6 +77,24 @@ GRAVES = [
 
 def painting(name):
     return Image.open(os.path.join(HERE, "paintings", "look-%s.webp" % name)).convert("RGBA")
+
+
+def mended(im, grave):
+    """A crack that runs through the words' place, fainter there: a dark line thinner
+    than the brush of a dilate and erode is what those two take away."""
+    share = MENDED.get(grave.painting)
+    if not share:
+        return im
+    rgb = im.convert("RGB")
+    whole = rgb.filter(ImageFilter.MaxFilter(15)).filter(ImageFilter.MinFilter(15)).filter(ImageFilter.GaussianBlur(2))
+    dark = ImageChops.subtract(whole, rgb).convert("L").point(lambda v: min(255, max(0, v - 10) * 9)).filter(ImageFilter.GaussianBlur(1.5))
+    x, y, w, h = grave.area
+    place = Image.new("L", im.size, 0)
+    ImageDraw.Draw(place).rectangle((x * im.width, y * im.height, (x + w) * im.width, (y + h) * im.height), fill=int(255 * share))
+    place = place.filter(ImageFilter.GaussianBlur(14))
+    out = Image.composite(whole, rgb, ImageChops.multiply(dark, place)).convert("RGBA")
+    out.putalpha(im.getchannel("A"))
+    return out
 
 
 def tilt_of(grave):
@@ -94,7 +116,7 @@ def build(grave):
     """The picture, and where its words go."""
     ground = painting("ground")
     rnd = random.Random(grave.name)
-    raw = painting(grave.painting)
+    raw = mended(painting(grave.painting), grave)
     raw = raw.resize((round(raw.width * grave.height / raw.height), grave.height), Image.LANCZOS)
     tilt = tilt_of(grave)
     turn = math.radians(tilt)

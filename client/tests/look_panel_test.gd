@@ -10,7 +10,7 @@ extends SceneTree
 ## The map and the main script are the real ones without their start
 ## (fixtures/quiet_world.gd, quiet_main.gd), as that asks a server.
 
-const TESTS := ["_test_text", "_test_press_rect", "_test_find", "_test_tap", "_test_near", "_test_pictures", "_test_close"]
+const TESTS := ["_test_text", "_test_press_rect", "_test_find", "_test_tap", "_test_meant", "_test_near", "_test_pictures", "_test_close"]
 const SHEET := "res://assets/burying-ground/headstones.png"
 
 var _failures := 0
@@ -172,9 +172,52 @@ func _test_tap() -> void:
     me.position = Vector2(400, 330)
     main._on_event_npc_arrived("me", 400, 330, "north")
     _check("a walk elsewhere forgets it", main.looked, [])
+
+    # The walk ended out of reach: a later walk that passes there opens nothing.
+    main.looked.clear()
+    me.position = Vector2(100, 100)
+    main._pc_http_move.cancel_request()
+    main._post_pc_move_to_screen(on_stone)
+    main._look_walk_taken = true
+    main._on_event_npc_arrived("me", 100, 100, "north")
+    _check("its own walk ended elsewhere", main._pending_look_id, "")
+
+    # An answer still on its way is dropped when the player does something else.
+    main._pc_http_look = HTTPRequest.new()
+    main.add_child(main._pc_http_look)
+    main._pc_http_look.request("http://127.0.0.1:9/")
+    main._pc_http_move.cancel_request()
+    main._post_pc_move_to_screen(Vector2(700, 500))
+    _check("the look's request is cancelled", main._pc_http_look.get_http_client_status(), HTTPClient.STATUS_DISCONNECTED)
     main.free()
     world.get_viewport().free()
     _completed["_test_tap"] = true
+
+
+## Near a stone, but on something with a use of its own: that comes first. Grass does
+## not, and right on the stone the stone is meant.
+func _test_meant() -> void:
+    var world := _yard([
+        {"id": "stone", "at": Vector2(400, 300), "column": 0, "look": true},
+        {"id": "other", "at": Vector2(424, 302), "column": 0, "look": false},
+    ])
+    var main: Node = load("res://tests/fixtures/quiet_main.gd").new()
+    root.add_child(main)
+    main.world = world
+    var guard: Node = root.get_node("OrientationGuard")
+    guard._touch_text = true
+    var near := Vector2(400 + 20, 285)
+    var other: Node2D = world.placed_objects["other"]
+    _check("grass beside it", main._look_meant(near), "stone")
+    for use in [["has_interior", true], ["display_name", "Well"], ["tags", ["outhouse"]]]:
+        other.set_meta(use[0], use[1])
+        _check("a thing with a use: " + use[0], main._look_meant(near), "")
+        _check("right on the stone", main._look_meant(Vector2(400, 280)), "stone")
+        other.remove_meta(use[0])
+    guard._touch_text = false
+    main.free()
+    world.get_viewport().free()
+    _completed["_test_meant"] = true
 
 
 func _test_near() -> void:

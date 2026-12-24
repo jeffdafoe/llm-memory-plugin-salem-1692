@@ -174,8 +174,10 @@ type LookResult struct {
 	Text     string // "" when nothing is written on it
 }
 
-// LookAt reads a thing for a player who stands beside it. The words leave the
-// engine only here, so that they are found by going there.
+// LookAt reads a thing for a player who is beside it. The words leave the engine
+// only here, so that they are found by going there. A player walking past may read
+// too: the client asks only once its character has stopped, which can be a moment
+// before the engine's has.
 func LookAt(actorID ActorID, id VillageObjectID) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		actor := w.Actors[actorID]

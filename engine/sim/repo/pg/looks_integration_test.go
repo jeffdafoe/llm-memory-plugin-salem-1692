@@ -35,14 +35,19 @@ func TestLooks_Integration(t *testing.T) {
 		t.Fatal(err)
 	}
 	const (
-		tall  = "dc12fc3b-7cd2-5de3-b174-2311001b44a1"
-		rail  = "0e6ee418-7277-5609-99ee-b02161fe971d"
-		broke = "dded07ec-5635-5443-a1c3-3c5990eb4918"
+		tall   = "dc12fc3b-7cd2-5de3-b174-2311001b44a1"
+		rail   = "0e6ee418-7277-5609-99ee-b02161fe971d"
+		broke  = "dded07ec-5635-5443-a1c3-3c5990eb4918"
+		chosen = "b1466f60-7df1-57ce-90f5-c252ebe25afd"
 	)
-	// One grave has a standing place that somebody chose.
-	if _, err := f.Pool.Exec(ctx, `UPDATE village_object SET loiter_offset_x = 2, loiter_offset_y = 2 WHERE id = $1`, broke); err != nil {
-		t.Fatal(err)
+	// Two graves have a standing place that somebody chose, one of them the very
+	// place the migration would give it.
+	for id, at := range map[string]int{broke: 2, chosen: 1} {
+		if _, err := f.Pool.Exec(ctx, `UPDATE village_object SET loiter_offset_x = 2 * ($2::integer - 1), loiter_offset_y = $2::integer WHERE id = $1`, id, at); err != nil {
+			t.Fatal(err)
+		}
 	}
+	run("down")
 	run("up")
 
 	r := NewLooksRepo(f.Pool)
@@ -102,8 +107,8 @@ func TestLooks_Integration(t *testing.T) {
 		t.Errorf("texts: %v, %v", texts, err)
 	}
 	run("up")
-	if looks, err = r.LoadLooks(ctx); err != nil || looks[rail] != other {
-		t.Errorf("the rerun changed a look: %v, %v", looks[rail], err)
+	if looks, err = r.LoadLooks(ctx); err != nil || len(looks) != 13 || looks[rail] != other {
+		t.Errorf("the rerun changed the looks: %v, %v", looks, err)
 	}
 	if err := r.SaveText(ctx, key, ""); err != nil {
 		t.Fatal(err)
@@ -119,12 +124,18 @@ func TestLooks_Integration(t *testing.T) {
 		t.Error("a look without its object")
 	}
 
+	// The down goes by what the up set, whatever became of the look since.
+	if err := r.SaveLook(ctx, tall, nil); err != nil {
+		t.Fatal(err)
+	}
 	run("down")
 	if x, y := stand(tall); x != nil || y != nil {
 		t.Errorf("the down left the standing place at %v, %v", *x, *y)
 	}
-	if x, _ := stand(broke); x == nil {
-		t.Error("the down took away a standing place that somebody chose")
+	for _, id := range []string{broke, chosen} {
+		if x, _ := stand(id); x == nil {
+			t.Errorf("the down took away the standing place that somebody chose for %s", id)
+		}
 	}
 	run("up")
 }

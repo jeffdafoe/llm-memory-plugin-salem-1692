@@ -277,6 +277,8 @@ var _pending_outhouse_id := ""
 var _pc_http_outhouse: HTTPRequest = null
 ## The thing to look at closely once the walk to it ends (LLM-1563).
 var _pending_look_id := ""
+## The engine has taken the walk to it: that walk's end is next.
+var _look_walk_taken := false
 var _pc_http_look: HTTPRequest = null
 var look_panel_layer: CanvasLayer = null
 ## The player's pack as the talk panel last reported it (LLM-797).
@@ -1141,6 +1143,7 @@ func _show_login_screen(message: String) -> void:
     if story_panel_layer != null:
         story_panel_layer.reset()
     if look_panel_layer != null:
+        _forget_look()
         look_panel_layer.close()
     if top_bar != null:
         top_bar.menu.set_admin(false)
@@ -1568,6 +1571,7 @@ func _on_feed_answered(animal_id: String, feed: bool) -> void:
     # The engine picks the tile beside her and holds her while the player walks
     # (the livestock destination), so she is still there on arrival.
     _ensure_pc_http_move()
+    _forget_look()
     _pending_notice_object_id = ""
     var payload := JSON.stringify({"destination": {"kind": "livestock", "actor_id": animal_id}})
     if _pc_http_move.request(Auth.api_base + "/api/village/pc/move", Auth.auth_headers(), HTTPClient.METHOD_POST, payload) == OK:
@@ -1675,7 +1679,7 @@ func _post_pc_move_to_screen(screen_pos: Vector2, repair_probed: bool = false) -
     # and no outhouse (LLM-806).
     _pending_feed_animal_id = ""
     _pending_outhouse_id = ""
-    _pending_look_id = ""
+    _forget_look()
     # A click on the building the character is already in reopens its room
     # (LLM-750), and on the stall they stand at its counter (LLM-753) — the ✕
     # only hid it.
@@ -1693,7 +1697,7 @@ func _post_pc_move_to_screen(screen_pos: Vector2, repair_probed: bool = false) -
         _pending_fire_id = ""
         return
     # A thing to look at closely (LLM-1563) is what was meant, not the grass beside it.
-    var look_id: String = world.look_object_at(screen_pos)
+    var look_id := _look_meant(screen_pos)
     # A click on an object first asks whether it is town's work the player
     # stands at (LLM-690): if so the repair panel opens and there is no walk;
     # otherwise the walk goes on as below. Ground clicks walk at once.
@@ -1786,6 +1790,7 @@ func _post_pc_move_to_screen(screen_pos: Vector2, repair_probed: bool = false) -
         _pending_knock = false
         _pending_knock_structure_id = ""
         _pending_look_id = look_id
+        _look_walk_taken = false
     if err != OK:
         # Local request failure — never reached the server. Clear the
         # pending notice flag and the purpose discriminator so a later
@@ -1833,6 +1838,7 @@ func _ensure_pc_http_move() -> void:
                 _pending_look_id = ""
                 _pc_move_purpose = ""
                 return
+            _look_walk_taken = true
             _pc_move_purpose = ""
             # Knock outcome (ZBBS-101 / ZBBS-HOME-445): the server resolved
             # the structure click as a knock. The service huddle forms on
@@ -1980,11 +1986,38 @@ func _near_look(id: String) -> bool:
 
 ## Open the thing the player walked to (LLM-1563), once they stand near it.
 func _open_look_if_there() -> void:
-    if _pending_look_id == "" or not _near_look(_pending_look_id):
+    if _pending_look_id == "":
         return
-    var id := _pending_look_id
+    if _near_look(_pending_look_id):
+        var id := _pending_look_id
+        _pending_look_id = ""
+        _open_look(id)
+    elif _look_walk_taken:
+        # That walk ended somewhere else: a later one is not to open it.
+        _pending_look_id = ""
+
+## The player does something else: neither a walk to a thing nor an answer about one
+## that is still on its way opens the window.
+func _forget_look() -> void:
     _pending_look_id = ""
-    _open_look(id)
+    if _pc_http_look != null:
+        _pc_http_look.cancel_request()
+
+## The thing to look at closely that a press means, or "". Right on it, always.
+## Only near it, a door, a notice board or a named place under the press comes
+## first; grass and trees do not. (A villager under it is taken before, in _input.)
+func _look_meant(screen_pos: Vector2) -> String:
+    var id: String = world.look_object_at(screen_pos)
+    if id == "" or world.look_object_at(screen_pos, true) == id:
+        return id
+    var other: String = str(world.find_object_at(screen_pos).get("id", ""))
+    if other == "" or other == id:
+        return id
+    var node: Node2D = world.placed_objects[other]
+    if bool(node.get_meta("has_interior", false)) or str(node.get_meta("display_name", "")) != "" \
+            or _is_readable_noticeboard(other) or _is_outhouse(other):
+        return ""
+    return id
 
 ## Look closely at a thing: the engine gives its picture and its words to a player
 ## who stands beside it, and the window shows them. An answer that comes when another

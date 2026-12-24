@@ -29,9 +29,10 @@ type LookWriter interface {
 	SaveLook(ctx context.Context, id sim.VillageObjectID, look *sim.ObjectLook) error
 }
 
-// lookSaveTimeout bounds one write. It does not depend on the request, so a dropped
-// call cannot stop between the two halves.
-const lookSaveTimeout = 10 * time.Second
+// lookStepTimeout bounds each half of a write. Neither depends on the request, so a
+// dropped call cannot stop between the two, and a slow save leaves the live half its
+// own time.
+const lookStepTimeout = 10 * time.Second
 
 type umbilicalTextDTO struct {
 	Group    string `json:"group"`
@@ -155,16 +156,19 @@ func (s *Server) beginLookEdit(w http.ResponseWriter, r *http.Request, req any) 
 func (s *Server) applyLookEdit(w http.ResponseWriter, r *http.Request, what string, save func(context.Context) error, live sim.Command, done any) {
 	s.lookEditMu.Lock()
 	defer s.lookEditMu.Unlock()
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), lookSaveTimeout)
+	base := context.WithoutCancel(r.Context())
+	saving, cancel := context.WithTimeout(base, lookStepTimeout)
 	defer cancel()
-	if err := save(ctx); err != nil {
+	if err := save(saving); err != nil {
 		log.Printf("umbilical %s: %v", what, err)
 		writeError(w, http.StatusInternalServerError, "the "+what+" could not be saved; an object placed in the last few minutes has to be checkpointed first")
 		return
 	}
-	if _, err := s.world.SendContext(ctx, live); err != nil {
-		log.Printf("umbilical %s: saved, not live: %v", what, err)
-		writeError(w, http.StatusInternalServerError, "the "+what+" is saved but not live until the next start")
+	applying, cancelApply := context.WithTimeout(base, lookStepTimeout)
+	defer cancelApply()
+	if _, err := s.world.SendContext(applying, live); err != nil {
+		log.Printf("umbilical %s: saved, perhaps not live: %v", what, err)
+		writeError(w, http.StatusInternalServerError, "the "+what+" is saved, but the village may not show it yet; read it back with /umbilical/texts, or send it again")
 		return
 	}
 	writeJSON(w, done)

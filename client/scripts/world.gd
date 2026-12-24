@@ -3033,8 +3033,9 @@ func find_object_at(screen_pos: Vector2) -> Dictionary:
 
 ## The thing to look at closely (LLM-1563) under a screen position, or "". Asked
 ## before find_object_at: what is nearest there can be a clump of grass. Between two
-## of them the one whose middle is nearer.
-func look_object_at(screen_pos: Vector2) -> String:
+## of them the one whose middle is nearer. exact: on what is drawn of it, without the
+## room round it that a press is given.
+func look_object_at(screen_pos: Vector2, exact := false) -> String:
     var canvas_transform: Transform2D = get_viewport().get_canvas_transform()
     var world_pos: Vector2 = canvas_transform.affine_inverse() * screen_pos
     var best := ""
@@ -3048,7 +3049,7 @@ func look_object_at(screen_pos: Vector2) -> String:
                 continue
             var rect := compute_object_hit_rect(node, child)
             if rect.size != Vector2.ZERO:
-                rect = _look_press_rect(child, rect, canvas_transform)
+                rect = _look_press_rect(child, rect, canvas_transform, exact)
                 var dist := rect.get_center().distance_to(world_pos)
                 if rect.has_point(world_pos) and dist < best_dist:
                     best_dist = dist
@@ -3057,8 +3058,10 @@ func look_object_at(screen_pos: Vector2) -> String:
     return best
 
 
-func _look_press_rect(sprite_node: Node2D, frame: Rect2, canvas_transform: Transform2D) -> Rect2:
+func _look_press_rect(sprite_node: Node2D, frame: Rect2, canvas_transform: Transform2D, exact := false) -> Rect2:
     var texture: Texture2D = sprite_node.texture if sprite_node is Sprite2D else sprite_node.sprite_frames.get_frame_texture("default", 0)
+    if exact:
+        return LookSpots.drawn_rect(texture, frame)
     return LookSpots.press_rect(texture, frame, canvas_transform.get_scale().x, OrientationGuard.is_touch(), OrientationGuard.is_phone())
 
 
