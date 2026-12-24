@@ -46,6 +46,7 @@
     const FLAME_ROUND = 9000;
     const FLAME_STEP = 40;
     const FLAME_SINKS = [4600, 5500];
+    const FLAME_STARTS = 200;
     const FLAME_SETTLES = 700;
     // The end, from the call to out(). It is meant to startle: the bar fills, and
     // with no sign before it the flame is gone in one frame. The dark lantern
@@ -197,7 +198,7 @@
         let height = 1;
         let heightSpeed = 0;
         let glow = 1;
-        let nextGust = 200;
+        let nextGust = FLAME_STARTS;
         for (let time = 0; time <= FLAME_ROUND; time += FLAME_STEP) {
             const sinks = time >= FLAME_SINKS[0] && time < FLAME_SINKS[1];
             if (time >= nextGust && time < FLAME_ROUND - 2 * FLAME_SETTLES) {
@@ -213,10 +214,10 @@
             height += heightSpeed * seconds;
             glow += ((sinks ? .38 : 1) - glow) * .3;
 
-            const rest = Math.min(1, (FLAME_ROUND - time) / FLAME_SETTLES);
-            const tall = 1 + (Math.min(1.55, Math.max(.32, height)) - 1 + between(-.05, .05)) * rest;
+            const free = Math.min(1, time / FLAME_STARTS, (FLAME_ROUND - time) / FLAME_SETTLES);
+            const tall = 1 + (Math.min(1.55, Math.max(.32, height)) - 1 + between(-.05, .05)) * free;
             const wide = Math.min(1.2, Math.max(.7, 1 / Math.sqrt(tall)));
-            const skew = Math.min(30, Math.max(-30, lean)) * rest;
+            const skew = Math.min(30, Math.max(-30, lean)) * free;
             flame.push([time, `scale(${wide.toFixed(3)}, ${tall.toFixed(3)}) skewX(${skew.toFixed(1)}deg)`]);
             light.push([time, Math.min(1, glow * (.95 + .16 * (tall - 1)))]);
         }
