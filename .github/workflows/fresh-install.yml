@@ -15,6 +15,9 @@ on:
             - "infrastructure/**"
             - "migrations/schema.sql"
             - "migrations/seed.sql"
+            - "migrations/starter.sql"
+            - "migrations/starter-migrations.txt"
+            - "engine/sim/cmd/village-layout/**"
             - "install.sh"
             - "deploy.sh"
             - "reinstall.sh"
@@ -95,6 +98,23 @@ jobs:
                   test "$(sql 'SELECT count(*) FROM world_state')" = 1
                   test "$(sql 'SELECT count(*) FROM migrations_applied')" = "$(ls migrations/*_up.sql | wc -l)"
 
+                  # The starter village is there, with a layout of its own and nothing of
+                  # our players or our past. TestIntegration_StarterVillageMayBePublished
+                  # looks closer.
+                  sql "SELECT 'layout: ' || value FROM setting WHERE key = 'village_layout'"
+                  test "$(sql "SELECT count(*) FROM setting WHERE key = 'village_layout' AND value ~ '^seed [0-9]+$'")" = 1
+                  test "$(sql 'SELECT count(*) FROM actor')" -ge 40
+                  test "$(sql 'SELECT count(*) FROM village_object')" -ge 450
+                  test "$(sql 'SELECT count(*) FROM actor WHERE login_username IS NOT NULL')" = 0
+                  test "$(sql "SELECT count(*) FROM asset_state WHERE sheet NOT LIKE 'res://%'")" = 0
+                  for table in pay_ledger labor_contract court_case recurring_visitor; do
+                      test "$(sql "SELECT count(*) FROM $table")" = 0
+                  done
+                  if sudo journalctl -u salem-engine --no-pager -o cat | grep -E 'pg (LoadWorld|assets).*(unknown|missing|unparseable)'; then
+                      echo "the engine found faults in the village it loaded"
+                      exit 1
+                  fi
+
                   get() { curl -sk --resolve "$HOST:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$HOST$1"; }
                   for path in / /index.html /index.js /index.wasm /index.pck; do
                       code="$(get "$path")"
@@ -103,6 +123,15 @@ jobs:
                   done
                   # The engine answers this one, and refuses it without a login.
                   test "$(get /api/village/world)" = 401
+
+            - name: Remember the village
+              run: |
+                  sudo -u postgres psql -d salem -tA > "$RUNNER_TEMP/village" <<'SQL'
+                  SELECT value FROM setting WHERE key = 'village_layout';
+                  SELECT md5(data) FROM village_terrain;
+                  SELECT id, x, y FROM village_object WHERE id::text IN (SELECT id FROM structure) ORDER BY id;
+                  SQL
+                  test "$(wc -l < "$RUNNER_TEMP/village")" -gt 20
 
             # A deploy asks the running engine to save and stop, and fails if the
             # save fails. So this also shows that the engine can write to the
@@ -115,6 +144,15 @@ jobs:
 
             - name: Check the server after the deploy
               run: *check
+
+            # A deploy must not move a village that people live in.
+            - name: Check that it is the same village
+              run: |
+                  sudo -u postgres psql -d salem -tA <<'SQL' | diff "$RUNNER_TEMP/village" -
+                  SELECT value FROM setting WHERE key = 'village_layout';
+                  SELECT md5(data) FROM village_terrain;
+                  SELECT id, x, y FROM village_object WHERE id::text IN (SELECT id FROM structure) ORDER BY id;
+                  SQL
 
             # Nobody can log in here without llm-memory-api, so the player is put in
             # the database, while the engine is down: it saves only whom it knows.
@@ -145,6 +183,33 @@ jobs:
                   # The mark is still there after the engine has saved the player.
                   sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/deploy2.log"
                   test "$(sql 'SELECT login_username FROM actor WHERE admin')" = "o'test"
+
+            # The state of an install that stopped before the layout, with a map that
+            # cannot be laid out. The player from the step above shows that the starter
+            # village is not loaded a second time.
+            - name: Check that an install whose layout failed stops, and goes on later
+              run: |
+                  set -euo pipefail
+                  sql() { sudo -u postgres psql -d salem -v ON_ERROR_STOP=1 -tAc "$1"; }
+                  layout() { sql "SELECT value FROM setting WHERE key = 'village_layout'"; }
+                  sudo systemctl stop salem-engine
+                  sql "UPDATE setting SET value = 'starter' WHERE key = 'village_layout'"
+                  sql "CREATE TABLE ci_land AS SELECT * FROM village_terrain"
+                  sql "DELETE FROM village_terrain"
+                  if sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/no-layout.log"; then
+                      echo "the install went on without a layout"
+                      exit 1
+                  fi
+                  grep -q 'the map has no' "$RUNNER_TEMP/no-layout.log"
+                  test "$(systemctl is-active salem-engine)" = inactive
+                  test "$(layout)" = starter
+
+                  sql "INSERT INTO village_terrain SELECT * FROM ci_land"
+                  sql "DROP TABLE ci_land"
+                  sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/layout.log"
+                  systemctl is-active salem-engine
+                  layout | grep -E '^seed [0-9]+$'
+                  test "$(sql 'SELECT count(*) FROM actor WHERE admin')" = 1
 
             # Our own server is one of these: set up before the host name was in
             # this file. Its deploy must stop while the engine still runs.
