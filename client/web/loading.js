@@ -188,20 +188,25 @@
         if (audio && audio.state === 'suspended') audio.resume().catch(() => {});
     }
 
+    function listenForTaps(listen) {
+        const change = listen ? 'addEventListener' : 'removeEventListener';
+        ['pointerdown', 'pointerup', 'keydown'].forEach((name) => window[change](name, wakeAudio, true));
+    }
+
     function prepareThunder() {
         try {
             audio = new (window.AudioContext || window.webkitAudioContext)();
             const bytes = Uint8Array.from(atob(art.thunder), (letter) => letter.charCodeAt(0));
             audio.decodeAudioData(bytes.buffer).then((sound) => { thunder = sound; }, () => {});
             // A tap while the lamp burns lets the browser play sound.
-            ['pointerdown', 'pointerup', 'keydown'].forEach((name) => window.addEventListener(name, wakeAudio, true));
+            listenForTaps(true);
         } catch (error) {
-            audio = null;
+            closeAudio();
         }
     }
 
     function closeAudio() {
-        ['pointerdown', 'pointerup', 'keydown'].forEach((name) => window.removeEventListener(name, wakeAudio, true));
+        listenForTaps(false);
         if (audio) audio.close().catch(() => {});
         audio = null;
     }
@@ -219,7 +224,7 @@
             const begins = thunder.getChannelData(0).findIndex((level) => Math.abs(level) > .05);
             const offset = Math.max(0, begins) / thunder.sampleRate;
             const start = audio.currentTime + (started - performance.now()) / 1000 - (audio.outputLatency || 0);
-            STRIKES.forEach((strike, i) => {
+            STRIKES.forEach((strike) => {
                 const source = audio.createBufferSource();
                 source.buffer = thunder;
                 source.playbackRate.value = strike.pitch;
@@ -227,10 +232,10 @@
                 gain.gain.value = strike.loud * Math.min(volume, 1);
                 source.connect(gain).connect(audio.destination);
                 source.start(Math.max(audio.currentTime, start + strike.at / 1000), offset);
-                // The thunder rolls on into the game.
-                if (i === STRIKES.length - 1) source.onended = closeAudio;
             });
+            // The thunder rolls on into the game, and is over by then.
             thundering = true;
+            setTimeout(closeAudio, 6000);
         } catch (error) {
             console.warn('loading lamp, thunder:', error);
         }
@@ -312,6 +317,8 @@
     function out(volume) {
         if (ended) return;
         ended = true;
+        // From here a tap is for the game, and must not start the thunder.
+        listenForTaps(false);
         if (!lamp || !lamp.isConnected) return;
         orRemove(() => goOut(volume));
     }
