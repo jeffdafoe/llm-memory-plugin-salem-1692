@@ -6,7 +6,10 @@
 -- Every row comes back as it was, but for two marks of the save system: the
 -- rows' snapshot_gen, and who changed the land last and when.
 --
--- It refuses if a piece of the yard was moved, changed or taken away, if anything else in
+-- A new name, policy or pin given to a piece of the yard in the editor goes with
+-- the yard, on purpose: the down takes the place away, whatever it is called.
+--
+-- It refuses if a piece of the yard was moved, swapped for another or taken away, if anything else in
 -- the village uses the new assets, or if rough grass was painted anywhere else:
 -- that is somebody's work, to be cleared by hand first. A tile of the yard that
 -- was painted since is left as it is. The Church's picture must still be on the
