@@ -15,8 +15,18 @@ import (
 // The colours were picked by eye with Jeff (LLM-1555): the greys, browns and soft
 // dyes that our own villagers wear. The bright ones look wrong on a whole skirt.
 
-// lookWords are what a line in characters.md may ask of a look.
-var lookWords = []string{"white hair", "grey hair", "fair hair", "dark hair", "red hair", "full hair", "no beard", "spectacles"}
+// lookWords are what a line in characters.md may ask of a look, besides a word of
+// hairWords. A woman's coif may still cover her hair, as it does on Hannah Boggs.
+var lookWords = []string{"full hair", "no beard", "spectacles"}
+
+// hairWords are the colours of hair that a line may ask for, one at most.
+var hairWords = map[string][]int{
+	"white hair": whiteHair,
+	"grey hair":  greyHair,
+	"fair hair":  fairHair,
+	"dark hair":  darkHair,
+	"red hair":   redHair,
+}
 
 var (
 	greyHair  = []int{1, 2, 3}
@@ -67,8 +77,8 @@ func dress(r *rand.Rand, p person) outfit {
 }
 
 func hairColour(r *rand.Rand, p person) int {
-	for word, ramps := range map[string][]int{"white hair": whiteHair, "grey hair": greyHair, "fair hair": fairHair, "dark hair": darkHair, "red hair": redHair} {
-		if slices.Contains(p.notes, word) { // one of them at most, so the order of the map does not matter
+	for _, note := range p.notes {
+		if ramps, ok := hairWords[note]; ok {
 			return one(r, ramps)
 		}
 	}
@@ -82,11 +92,13 @@ func hairColour(r *rand.Rand, p person) int {
 	}
 }
 
-func cloth(r *rand.Rand) int {
+// cloth is a colour of clothes, never one of not.
+func cloth(r *rand.Rand, not ...int) int {
+	from := undyed
 	if chance(r, 0.45) {
-		return one(r, dyed)
+		from = dyed
 	}
-	return one(r, undyed)
+	return one(r, slices.DeleteFunc(slices.Clone(from), func(c int) bool { return slices.Contains(not, c) }))
 }
 
 func dressMan(r *rand.Rand, p person, o outfit, hair int) {
@@ -114,11 +126,7 @@ func dressMan(r *rand.Rand, p person, o outfit, hair int) {
 	}
 
 	if chance(r, 0.75) {
-		over := cloth(r)
-		for over == low {
-			over = cloth(r)
-		}
-		o["waistcoat"] = map[string]int{"c3": over}
+		o["waistcoat"] = map[string]int{"c3": cloth(r, low)}
 	} else {
 		o["shirt"] = map[string]int{"c4": one(r, aloneShirt)}
 		o["belt"] = map[string]int{"c3": one(r, []int{3, 28, 32}), "tool_metal": 1}

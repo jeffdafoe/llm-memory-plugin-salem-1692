@@ -66,8 +66,8 @@ func TestCharacters(t *testing.T) {
 	}
 }
 
-// TestEveryTradeHasAChoice: with few characters for a trade, many villages would have
-// the same man in it.
+// TestEveryTradeHasAChoice: with as many characters for each trade as there are trades,
+// drawCast always finds one, whatever the others took.
 func TestEveryTradeHasAChoice(t *testing.T) {
 	for _, trade := range writtenTrades {
 		n := 0
@@ -76,8 +76,8 @@ func TestEveryTradeHasAChoice(t *testing.T) {
 				n++
 			}
 		}
-		if n < 6 {
-			t.Errorf("%d characters suit the %s, want 6 or more", n, trade)
+		if n < len(writtenTrades) {
+			t.Errorf("%d characters suit the %s, want %d or more", n, trade, len(writtenTrades))
 		}
 	}
 }
@@ -89,6 +89,8 @@ func TestReadTextsRefusesFaults(t *testing.T) {
 		"no age":             {"man, 54 | tavern", "man | tavern"},
 		"unknown trade":      {"man, 54 | tavern", "man, 54 | tavernkeeper"},
 		"unknown note":       {"| red hair, Irish name", "| red hair, Irish"},
+		"two hair colours":   {"| red hair, Irish name", "| red hair, dark hair"},
+		"two kinds of name":  {"| red hair, Irish name", "| Welsh name, Irish name"},
 	} {
 		if !strings.Contains(charactersFile, change[0]) {
 			t.Fatalf("%s: characters.md does not have %q", name, change[0])

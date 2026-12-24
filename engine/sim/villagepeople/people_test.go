@@ -220,6 +220,8 @@ func TestDrawManySeeds(t *testing.T) {
 			t.Fatalf("seed %d: %d people, %d buildings", seed, len(v.People), len(v.Buildings))
 		}
 		names, tones, characters := map[string]bool{}, map[tone]bool{}, map[string]bool{}
+		surnameOf, nameOf := map[string]string{}, map[sim.ActorID]string{}
+		kinOf := map[string]string{}
 		for i, p := range v.People {
 			pl, our := places[i], villagers[places[i].Actor]
 			if p.Actor != pl.Actor || p.Trade != pl.Trade {
@@ -231,6 +233,17 @@ func TestDrawManySeeds(t *testing.T) {
 				t.Errorf("seed %d: %q: no name, or a first name that two people have", seed, p.Name)
 			}
 			names[first] = true
+			nameOf[p.Actor] = name
+			// Kin and surname go together, both ways.
+			if surnameOf[pl.Kin] == "" {
+				surnameOf[pl.Kin] = last
+			}
+			if kinOf[last] == "" {
+				kinOf[last] = pl.Kin
+			}
+			if surnameOf[pl.Kin] != last || kinOf[last] != pl.Kin {
+				t.Errorf("seed %d: %s of %q: a surname is one family's, and a family has one", seed, p.Name, pl.Kin)
+			}
 
 			o := asOutfit(readLayers(t, p.Layers))
 			if tones[o.tone()] {
@@ -255,12 +268,65 @@ func TestDrawManySeeds(t *testing.T) {
 			if !agent.MatchString(p.Mind.Agent) || len(p.Mind.Agent) > 50 || p.Mind.Agent != agentPrefix+sim.Slugify(name) {
 				t.Errorf("seed %d: %s has the account %q", seed, p.Name, p.Mind.Agent)
 			}
-			if !strings.HasPrefix(p.Mind.Instructions, "You are "+name+", ") || strings.ContainsAny(p.Mind.Instructions, "{}") {
-				t.Errorf("seed %d: %s: %.60q", seed, p.Name, p.Mind.Instructions)
+			c := characterCalled(t, p.Mind.Character)
+			want := strings.Replace(written.Trades[p.Trade], "{name}", name, 1) + "\n\n" + c.Text + "\n\n" + written.Ending + "\n"
+			if p.Mind.Instructions != want || !strings.HasPrefix(want, "You are "+name+", ") {
+				t.Errorf("seed %d: %s: %q", seed, p.Name, p.Mind.Instructions)
+			}
+			if !slices.Contains(c.Suits, p.Trade) {
+				t.Errorf("seed %d: %q is the %s", seed, c.Title, p.Trade)
+			}
+			checkNotes(t, seed, p, c, o)
+		}
+		for i, b := range v.Buildings {
+			of := buildings[i]
+			if b.Structure != of.ID || b.Name != of.Name(splitName(nameOf[of.Of])) {
+				t.Errorf("seed %d: building %s is %q", seed, b.Structure, b.Name)
 			}
 		}
 		if t.Failed() {
 			return
+		}
+	}
+}
+
+func characterCalled(t *testing.T, title string) character {
+	t.Helper()
+	i := slices.IndexFunc(written.Characters, func(c character) bool { return c.Title == title })
+	if i < 0 {
+		t.Fatalf("no character is called %q", title)
+	}
+	return written.Characters[i]
+}
+
+// checkNotes: the look and the name do what the character's line asks for.
+func checkNotes(t *testing.T, seed uint64, p Person, c character, o outfit) {
+	t.Helper()
+	first, last := splitName(untitled(p.Name))
+	for _, note := range c.Notes {
+		ok := true
+		if ramps, isHair := hairWords[note]; isHair {
+			for layer, colours := range o { // hair and beard. Under a coif there is neither
+				if hair, has := colours["hair"]; has && !slices.Contains(ramps, hair) {
+					t.Errorf("seed %d: %s: %s in colour %d", seed, p.Name, layer, hair)
+				}
+			}
+		} else if own, isName := foreignNames[note]; isName {
+			ok = slices.Contains(own.First, first) && (own.Last == nil || slices.Contains(own.Last, last))
+		} else {
+			switch note {
+			case "full hair":
+				ok = o["hair_balding"] == nil
+			case "no beard":
+				ok = o["beard"] == nil && o["beard_short"] == nil
+			case "spectacles":
+				ok = o["spectacles"] != nil
+			default:
+				t.Fatalf("no check for the note %q", note)
+			}
+		}
+		if !ok {
+			t.Errorf("seed %d: %s (%s): not %q", seed, p.Name, c.Title, note)
 		}
 	}
 }
@@ -330,7 +396,8 @@ func TestTwoInstallsHaveDifferentPeople(t *testing.T) {
 }
 
 // TestLayersAsTheStarterVillageHasThem: OutfitLayers writes our own villagers' looks
-// as they are in starter.sql.
+// with the sheets, colours and marks that starter.sql has. The order there is the one
+// they were written in, so the order is checked by itself below.
 func TestLayersAsTheStarterVillageHasThem(t *testing.T) {
 	for _, our := range ourVillagers(t) {
 		raw, err := sim.OutfitLayers(strings.HasSuffix(our.Layers[0].Sheet, "_curved.png"), asOutfit(our.Layers).pieces())
@@ -339,13 +406,42 @@ func TestLayersAsTheStarterVillageHasThem(t *testing.T) {
 		}
 		byName := func(a, b layer) int { return strings.Compare(a.Sheet, b.Sheet) }
 		got, want := readLayers(t, raw), slices.Clone(our.Layers)
-		if got[0].name() != "body" {
-			t.Errorf("%s: the first layer is %s", our.Name, got[0].name())
-		}
 		slices.SortFunc(got, byName)
 		slices.SortFunc(want, byName)
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s:\ngot  %v\nwant %v", our.Name, got, want)
 		}
+	}
+}
+
+// TestLayersAreStacked: the body, then what hangs behind it, then the rest from the
+// skin outwards.
+func TestLayersAreStacked(t *testing.T) {
+	o := outfit{}
+	for _, name := range []string{"hat_felt", "cape", "cloak", "waistcoat", "beard", "body", "shirt", "hair", "boots", "breeches", "cloak_back"} {
+		o[name] = map[string]int{}
+	}
+	raw, err := sim.OutfitLayers(false, o.pieces())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, l := range readLayers(t, raw) {
+		got = append(got, l.name())
+		if l.Behind != (l.name() == "cloak_back") {
+			t.Errorf("%s: behind is %v", l.name(), l.Behind)
+		}
+	}
+	want := []string{"body", "cloak_back", "breeches", "boots", "shirt", "waistcoat", "cloak", "cape", "beard", "hair", "hat_felt"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %v\nwant %v", got, want)
+	}
+
+	delete(o, "body")
+	if _, err := sim.OutfitLayers(false, o.pieces()); err == nil {
+		t.Error("an outfit without a body has no error")
+	}
+	if _, err := sim.OutfitLayers(false, []sim.OutfitPiece{{Layer: "body"}, {Layer: "crown"}}); err == nil {
+		t.Error("an unknown layer has no error")
 	}
 }

@@ -3,7 +3,7 @@
 A new install does not get our own villagers. Seven of the people that its village
 draws have a character of their own, and it comes from this file: a trade text, a
 character text and the ending, in that order. {name} is filled in, so no text has a
-name in it. people.go reads this file, and characters_test.go says what a text must have.
+name in it. characters.go reads this file, and characters_test.go says what a text must have.
 
 The line under a character's title is: man or woman, age | the trades that suit the
 character | what the text asks of the look and of the name, if it does. The titles are for us, and

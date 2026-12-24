@@ -17,7 +17,7 @@ type character struct {
 	Woman bool
 	Age   int
 	Suits []Trade
-	Notes []string // what the text asks of the look and the name: lookWords, foreignNames
+	Notes []string // what the text asks of the look and the name: hairWords, lookWords, foreignNames
 	Text  string
 }
 
@@ -96,10 +96,21 @@ func readCharacter(part string) (character, error) {
 	}
 	if len(fields) == 3 {
 		c.Notes = strings.Split(fields[2], ", ")
+		hair, names := 0, 0
 		for _, w := range c.Notes {
-			if _, name := foreignNames[w]; !name && !slices.Contains(lookWords, w) {
+			_, isHair := hairWords[w]
+			_, isName := foreignNames[w]
+			switch {
+			case isHair:
+				hair++
+			case isName:
+				names++
+			case !slices.Contains(lookWords, w):
 				return c, fmt.Errorf("%q: unknown note %q", title, w)
 			}
+		}
+		if hair > 1 || names > 1 {
+			return c, fmt.Errorf("%q: two colours of hair, or two kinds of name", title)
 		}
 	}
 	return c, nil

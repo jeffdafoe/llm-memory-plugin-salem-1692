@@ -13,7 +13,6 @@ package villagepeople
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -27,12 +26,8 @@ import (
 // have the name that he has in the village, without his title.
 const agentPrefix = "zbbs-"
 
-const (
-	// drawCast tries this many times to give every trade a character that suits it,
-	// and drawLook to find a look that nobody else has. Neither has come near it.
-	maxCasts = 100
-	maxLooks = 500
-)
+// maxLooks is how often drawLook tries to find a look that nobody else has.
+const maxLooks = 500
 
 // Village is everybody of a new village. It is written to a file at install.
 type Village struct {
@@ -135,29 +130,26 @@ func Draw(seed uint64) (*Village, error) {
 	return v, nil
 }
 
-// drawCast gives each written trade a character that suits it, nobody twice.
+// drawCast gives each written trade a character that suits it, nobody twice. At
+// least as many characters suit each trade as there are trades (TestEveryTradeHasAChoice),
+// so somebody is always left.
 func drawCast(r *rand.Rand) (map[Trade]*character, error) {
-	for range maxCasts {
-		left := make([]*character, len(written.Characters))
-		for i := range written.Characters {
-			left[i] = &written.Characters[i]
-		}
-		r.Shuffle(len(left), func(i, j int) { left[i], left[j] = left[j], left[i] })
-		cast := map[Trade]*character{}
-		// In another order each time, so that no trade always has the first choice.
-		for _, trade := range shuffled(r, writtenTrades) {
-			i := slices.IndexFunc(left, func(c *character) bool { return slices.Contains(c.Suits, trade) })
-			if i < 0 {
-				break
-			}
-			cast[trade] = left[i]
-			left = slices.Delete(left, i, i+1)
-		}
-		if len(cast) == len(writtenTrades) {
-			return cast, nil
-		}
+	left := make([]*character, len(written.Characters))
+	for i := range written.Characters {
+		left[i] = &written.Characters[i]
 	}
-	return nil, errors.New("no character left for a trade")
+	left = shuffled(r, left)
+	cast := map[Trade]*character{}
+	// In another order each time, so that no trade always has the first choice.
+	for _, trade := range shuffled(r, writtenTrades) {
+		i := slices.IndexFunc(left, func(c *character) bool { return slices.Contains(c.Suits, trade) })
+		if i < 0 {
+			return nil, fmt.Errorf("no character is left for the %s", trade)
+		}
+		cast[trade] = left[i]
+		left = slices.Delete(left, i, i+1)
+	}
+	return cast, nil
 }
 
 // drawLook dresses a person so that he is told from everybody drawn before him, and,
