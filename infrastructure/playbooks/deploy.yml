@@ -717,7 +717,7 @@
     # On a server that had the village before, the old configuration also passes.
     - name: Check that nginx serves the village
       shell: |
-        if ! curl -sSk --max-time 10 \
+        if ! curl -sSk --noproxy '*' --max-time 3 \
                 --resolve "{{ village_server_name }}:443:127.0.0.1" \
                 "https://{{ village_server_name }}/index.html" \
                 | cmp - "{{ project_root }}/client/dist/index.html"; then
