@@ -95,20 +95,7 @@ type recordFilter struct {
 func newRecordFilter(about string, kinds []string, goods map[sim.ItemKind]*sim.ItemKindDef) (recordFilter, error) {
 	f := recordFilter{about: strings.TrimSpace(about)}
 	f.words = searchWords(f.about)
-	// A good has more than one name in the record: "2 sacks of salt", and in the engine's own
-	// words "1 salt". Under any of them, look for the one that is in all, the bare good.
-	for _, def := range goods {
-		if def == nil || def.DisplayLabel == "" {
-			continue
-		}
-		for _, label := range []string{def.DisplayLabelSingular, def.DisplayLabelPlural} {
-			if len(f.words) > 0 && slices.Equal(f.words, searchWords(label)) && f.names(def.DisplayLabel+" "+label) {
-				if bare := searchWords(def.DisplayLabel); len(bare) > 0 && len(bare) < len(f.words) {
-					f.words = bare
-				}
-			}
-		}
-	}
+	f.words = goodWords(f.words, goods)
 	if f.about != "" && len(f.words) == 0 {
 		return f, fmt.Errorf("[refused] %q names nothing to look for. Give a good, a name or another word", f.about)
 	}
@@ -127,6 +114,30 @@ func newRecordFilter(about string, kinds []string, goods map[sim.ItemKind]*sim.I
 		}
 	}
 	return f, nil
+}
+
+// goodWords is the words to look for when words are one of the names of a good. The record
+// has more than one for it: "2 sacks of salt", and in the engine's own words "1 salt". So
+// under any of them, in any order, he gets the lines with the one that is in all: the bare
+// good. Anything else comes back as it is.
+func goodWords(words []string, goods map[sim.ItemKind]*sim.ItemKindDef) []string {
+	sorted := func(w []string) []string { return slices.Sorted(slices.Values(w)) }
+	asked, best := sorted(words), words
+	for _, def := range goods {
+		if def == nil {
+			continue
+		}
+		bare := searchWords(def.DisplayLabel)
+		for _, label := range []string{def.DisplayLabelSingular, def.DisplayLabelPlural} {
+			// Fewer words, and all of them his: a map has no fixed order, so of two goods
+			// with one name the same one must win every time.
+			if len(bare) > 0 && len(bare) < len(best) && slices.Equal(asked, sorted(searchWords(label))) &&
+				!slices.ContainsFunc(bare, func(w string) bool { return !slices.Contains(words, w) }) {
+				best = bare
+			}
+		}
+	}
+	return best
 }
 
 // searchWords is the words of a text without the small ones.
@@ -312,7 +323,7 @@ func recordAnswer(header, span, notes string, lines []recordLine, filter recordF
 	parts := recordParts(shown)
 	part = max(part, 1)
 	if part > len(parts) {
-		return fmt.Sprintf("[refused] %s, %s, has %d part(s) with what you asked for; there is no part %d.", header, span, len(parts), part)
+		return fmt.Sprintf("[refused] %s, %s, has %d part(s) with what you asked for; there is no part %d.\n%s", header, span, len(parts), part, strings.TrimSuffix(notes, "\n"))
 	}
 	more := ""
 	if len(parts) > 1 {

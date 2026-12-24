@@ -139,7 +139,9 @@ func TestRecordFilter_AGoodByAnyOfItsNames(t *testing.T) {
 		{"Frilly Dress", "frilly dress", "frilly dresses"}, {"Gloves", "pair of gloves", "pairs of gloves"}, {"Journeycake", "journeycake", "journeycakes"},
 	} {
 		goods := map[sim.ItemKind]*sim.ItemKindDef{"it": {Name: "it", DisplayLabel: g[0], DisplayLabelSingular: g[1], DisplayLabelPlural: g[2]}}
-		for _, about := range g {
+		words := strings.Fields(g[2])
+		slices.Reverse(words)
+		for _, about := range append(g[:], strings.Join(words, " ")) {
 			f, err := newRecordFilter(about, nil, goods)
 			if err != nil {
 				t.Fatal(err)
@@ -244,10 +246,20 @@ func TestSearchRecord_TheRowCap(t *testing.T) {
 		for i := range village {
 			village[i] = saltRows()[0]
 		}
+		village[maxVillageRows-1] = saltRows()[3]
+		if cut {
+			village[maxVillageRows] = saltRows()[3] // the row past the cap, which nobody may see
+		}
 		s := &session{r: &Runner{ctx: ctx, w: w, records: &fakeRecords{village: village}},
 			info: sim.CourtSessionInfo{Case: &sim.CourtCase{ID: caseID}, Location: time.UTC, ItemKinds: saltKinds}}
-		if got := s.searchRecord(ctx, "salt", nil, "2026-12-22", "2026-12-22", 0); strings.Contains(got, "nothing after that was looked at") != cut {
-			t.Errorf("%d rows: says that it stopped = %v", rows, !cut)
+		if got := s.searchRecord(ctx, "salt", nil, "2026-12-22", "2026-12-22", 0); strings.Contains(got, "nothing after that was looked at") != cut ||
+			strings.Count(got, "handed over") != 1 || !strings.Contains(got, "deals 1.") {
+			t.Errorf("%d rows: cut = %v, and the answer is\n%s", rows, cut, got)
+		}
+		// A part that is not there: the answer still says what it is without.
+		got := s.searchRecord(ctx, "salt", nil, "2026-12-22", "2026-12-22", 2)
+		if !strings.HasPrefix(got, "[refused]") || strings.Contains(got, "nothing after that was looked at") != cut || !strings.Contains(got, "talk 0") {
+			t.Errorf("%d rows, a part past the end: %s", rows, got)
 		}
 	}
 }
