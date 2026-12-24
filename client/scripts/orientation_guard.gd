@@ -17,6 +17,10 @@ extends CanvasLayer
 ##      fullscreen only inside a real user gesture, which is why this is a DOM
 ##      listener and not a Godot input handler. iPadOS Safari has no lock; there
 ##      the user rotates the tablet and the cover below goes away.
+##      Installed on the home screen from Chrome (client/web/manifest.json), the
+##      game is full screen from the start. The listener must not ask again
+##      there: the request is what makes Chrome show its "how to exit full
+##      screen" notice (LLM-1532). A tablet then only gets the lock.
 ##   2. While the window is taller than wide, a cover asks the user to turn the
 ##      tablet sideways and swallows every pointer event.
 
@@ -41,21 +45,26 @@ const LANDSCAPE_SUPPORT_JS := """
         log.push(new Date().toISOString().substr(11, 8) + ' ' + line);
         if (log.length > 6) log.shift();
     };
+    // True also in the installed app, where fullscreenElement stays empty.
+    window.__salemIsFullscreen = function () {
+        return !!document.fullscreenElement || window.matchMedia('(display-mode: fullscreen)').matches;
+    };
     // One request at a time: a second tap while one is pending sends nothing.
     var busy = false;
     function lock(source) {
         if (window.__salemPhone) { window.__salemLog(source + ': phone, no lock'); return Promise.resolve(); }
         if (!(screen.orientation && screen.orientation.lock)) { window.__salemLog(source + ': no lock API'); return Promise.resolve(); }
         return screen.orientation.lock('landscape').then(function () {
+            window.__salemLocked = true;
             window.__salemLog(source + ': lock ok');
         });
     }
     window.__salemGoLandscape = function (source) {
         var root = document.documentElement;
         if (busy) return;
-        if (!document.fullscreenElement && !root.requestFullscreen) { window.__salemLog(source + ': no fullscreen API'); return; }
+        if (!window.__salemIsFullscreen() && !root.requestFullscreen) { window.__salemLog(source + ': no fullscreen API'); return; }
         busy = true;
-        var step = document.fullscreenElement
+        var step = window.__salemIsFullscreen()
             ? lock(source)
             : root.requestFullscreen({ navigationUI: 'hide' }).then(function () {
                 window.__salemLog(source + ': fullscreen ok');
@@ -69,13 +78,15 @@ const LANDSCAPE_SUPPORT_JS := """
 """
 
 ## Installed only when the guard is enabled: a tap while not fullscreen asks for
-## fullscreen + landscape.
+## fullscreen + landscape. In the installed app a tablet's taps ask for the lock
+## until it is given, and a phone's for nothing.
 const FULLSCREEN_LISTENER_JS := """
 (function () {
     if (window.__salemLandscapeGuard) return;
     window.__salemLandscapeGuard = true;
     document.addEventListener('pointerup', function (e) {
         if (document.fullscreenElement) return;
+        if (window.__salemIsFullscreen() && (window.__salemPhone || window.__salemLocked)) return;
         window.__salemGoLandscape('tap ' + e.pointerType);
     }, true);
     window.__salemLog('listener installed');
