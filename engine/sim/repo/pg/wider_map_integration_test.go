@@ -3,6 +3,7 @@ package pg
 import (
 	"bytes"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
@@ -113,8 +114,14 @@ func TestIntegration_WiderMap(t *testing.T) {
 			// script leaves its transaction open on the connection, which the pool drops.)
 			walk := `UPDATE actor SET move_destination = %s WHERE id = (SELECT min(id::text)::uuid FROM actor)`
 			execAll(t, f, fmt.Sprintf(walk, `'{"kind": "position", "x": -70, "y": 3}'`))
-			if _, err := f.Pool.Exec(t.Context(), down); err == nil {
-				t.Fatal("the down cut off the end of somebody's walk")
+			if n := count(t, f, `SELECT count(*) FROM actor WHERE move_destination ->> 'x' = '-70'`); n != 1 {
+				t.Fatalf("%d walks to the new land, want 1", n)
+			}
+			if _, err := f.Pool.Exec(t.Context(), down); err == nil || !strings.Contains(err.Error(), "or on the way there") {
+				t.Fatalf("the down with somebody on the way to the new land: %v, want its refusal", err)
+			}
+			if w, still := readLand(t, f); w != sim.MapW || !bytes.Equal(still, land) {
+				t.Error("the refused down changed the land")
 			}
 			execAll(t, f, fmt.Sprintf(walk, `NULL`), down)
 			if w, back := readLand(t, f); w != oldMapW || !bytes.Equal(back, old) {
