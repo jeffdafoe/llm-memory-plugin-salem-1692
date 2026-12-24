@@ -6452,6 +6452,36 @@ func _test_through_the_hall_doors() -> void:
     _check("solid, then whole where they were going", [seen.all(func(s): return s[2] == 1.0), holder.position == holder.get_meta("home"),
         holder.has_node(_panel.DOOR_CUT), holder.has_meta(_panel.THROUGH)], [true, true, false, false])
 
+    # One stopped in the doorway on the way in to the room, another coming out of it:
+    # however they are ordered, a long frame does not shut the door on the second.
+    _all_through()
+    silas.set_meta("room", "hall")
+    silas.set_meta("room_square", [5, 3])
+    var other := _person("other", _farmer(), INN)
+    other.set_meta("room", "bedroom_2")
+    _panel.refresh()
+    _all_through()
+    for first in [true, false]:
+        silas.set_meta("room", "bedroom_2")
+        other.set_meta("room", "hall")
+        other.set_meta("room_square", [8, 4])
+        _panel.refresh()
+        ghost = _panel._leaving("silas")
+        _finish_walk(ghost)
+        _panel._people.move_child(ghost, 0 if first else -1)
+        _panel._shut_doors(5.0)
+        _check("two in the doorway, the leaver %s: open for the other" % ("first" if first else "last"),
+            [_panel._holder("other").position, _open_hall_doors()], [behind, ["bedroom_2"]])
+        _all_through()
+        _panel._stop_leaving("silas")
+        _panel._shut_doors(5.0)
+        silas.set_meta("room", "hall")
+        other.set_meta("room", "bedroom_2")
+        _panel.refresh()
+        _all_through()
+        _panel._stop_leaving("other")
+        _panel._shut_doors(5.0)
+
     # A vacant room's door stands open: in, and aside behind the wall; and back.
     _panel._shut_doors(5.0)
     _panel.set_vacant_rooms(["bedroom_2"])

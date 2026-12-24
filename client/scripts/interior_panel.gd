@@ -2255,7 +2255,7 @@ func _go_through(holder: Node2D, delta := 0.0) -> void:
         return
     _cut_at_door(holder)
     _cut_here(holder)
-    var stopped := holder.has_meta("leaving") and not holder.has_meta("walking")
+    var stopped := _stopped_leaving(holder)
     var held := DOORWAY_HOLD + delta
     if _is_near_door(door):
         _near_hold = maxf(_near_hold, held)
@@ -2270,6 +2270,11 @@ func _go_through(holder: Node2D, delta := 0.0) -> void:
         _walk(holder, _aside(door), WALK_SPEED, "east", "stand", holder.queue_free)
     elif stopped:
         holder.queue_free()
+
+
+## Whether someone on the way out has come to the end of their walk.
+func _stopped_leaving(holder: Node2D) -> bool:
+    return holder.has_meta("leaving") and not holder.has_meta("walking")
 
 
 ## Walk a drawn person through `points` (room art px; the last is where they
@@ -4405,9 +4410,12 @@ func _swing_open(to: String) -> void:
 
 ## Each frame in a room: a swung door shuts once its hold runs out (LLM-1227).
 func _shut_doors(delta: float) -> void:
-    for holder in _people.get_children():
-        if holder.has_meta(THROUGH):
-            _go_through(holder, delta)
+    # Whoever has stopped in a doorway lets its door shut; whoever is still going
+    # through comes after them, and holds it open.
+    for stopped in [true, false]:
+        for holder in _people.get_children():
+            if holder.has_meta(THROUGH) and _stopped_leaving(holder) == stopped:
+                _go_through(holder, delta)
     _swing_near_door(delta)
     _swing_court_door(delta)
     _swing_flap(delta)
