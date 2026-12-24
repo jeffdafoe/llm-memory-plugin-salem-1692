@@ -142,6 +142,7 @@ const TESTS := [
     "_test_near_door",
     "_test_bar_flap",
     "_test_keeper_comes_and_goes_by_the_flap",
+    "_test_keeper_redrawn_in_the_front_doorway",
     "_test_inn_keeper_goes_round_the_desk",
     "_test_keeper_leaves_mid_walk_round_the_counter",
     "_test_near_door_kept_open_by_keeper",
@@ -1335,6 +1336,16 @@ func _drawn_at(good: Node2D) -> Vector2:
 func _finish_walk(holder: Node) -> void:
     if holder != null and holder.has_meta("walking"):
         (holder.get_meta("walking") as Tween).custom_step(600.0)
+
+
+## Run everyone's walk to its end: nobody is left in a doorway, holding its door open
+## (LLM-1534).
+func _all_through() -> void:
+    for child in _panel._people.get_children():
+        _finish_walk(child)
+        # The frame's end, which a test does not reach, would free it.
+        if child.is_queued_for_deletion():
+            child.free()
 
 
 func _leavers() -> Array:
@@ -4348,9 +4359,8 @@ func _test_inn_keeper_behind_the_desk() -> void:
             [door_frame(), ghost.position.y > door.y, ghost.modulate.a], [2, true, 1.0])
         var cut: Control = ghost.get_node(_panel.DOOR_CUT)
         _check("cut off at the room's bottom edge", is_equal_approx(ghost.position.y + cut.position.y + cut.size.y, float(_panel.room["size"].y)), true)
-        for i in 40:
-            _panel._shut_doors(0.1)
-        _check("the door held open while they are in it", door_frame(), 2)
+        _panel._shut_doors(5.0)
+        _check("the door held open while they are in it, however long the frame", door_frame(), 2)
         _finish_walk(ghost)
         _check("out by the front door, out of sight", ghost.position, _panel._past_door(InteriorRooms.OUTSIDE))
     _panel.close()
@@ -6342,6 +6352,7 @@ func _test_hall_doors_swing() -> void:
     silas.set_meta("room_square", [5, 3])
     _panel.refresh()
     _check("come out of a room: its door swings", _open_hall_doors(), ["bedroom_2"])
+    _all_through()
     _panel._shut_doors(_panel.HALL_DOOR_HOLD + 0.1)
     silas.set_meta("room_square", [12, 4])
     _panel.refresh()
@@ -6429,6 +6440,8 @@ func _test_through_the_hall_doors() -> void:
     _panel.refresh()
     var holder: Node2D = _panel._holder("silas")
     _check("out of the doorway, the door open", [holder.position, holder.get_meta("route_left")[0], _open_hall_doors()], [behind, at, ["bedroom_2"]])
+    _panel._shut_doors(5.0)
+    _check("a long frame does not shut it on them", _open_hall_doors(), ["bedroom_2"])
     (holder.get_meta("walking") as Tween).custom_step(0.05)
     var part := holder.position
     _person("late", _farmer(), INN).set_meta("room", "hall")
@@ -6438,6 +6451,32 @@ func _test_through_the_hall_doors() -> void:
     seen = _walk_with_flap(holder)
     _check("solid, then whole where they were going", [seen.all(func(s): return s[2] == 1.0), holder.position == holder.get_meta("home"),
         holder.has_node(_panel.DOOR_CUT), holder.has_meta(_panel.THROUGH)], [true, true, false, false])
+
+    # A vacant room's door stands open: in, and aside behind the wall; and back.
+    _panel._shut_doors(5.0)
+    _panel.set_vacant_rooms(["bedroom_2"])
+    silas.set_meta("room", "bedroom_2")
+    _panel.refresh()
+    ghost = _panel._leaving("silas")
+    _walk_with_flap(ghost)
+    _panel._shut_doors(0.01)
+    _panel._shut_doors(5.0)
+    _panel._shut_doors(0.01)
+    _check("vacant: not gone in plain sight", [ghost.is_queued_for_deletion(), ghost.has_meta("walking")], [false, true])
+    (ghost.get_meta("walking") as Tween).custom_step(0.7)
+    _panel._shut_doors(0.01)
+    var some: float = ghost.get_node(_panel.DOOR_CUT).size.x
+    (ghost.get_meta("walking") as Tween).custom_step(600.0)
+    _panel._shut_doors(0.01)
+    var none: float = ghost.get_node(_panel.DOOR_CUT).size.x + ghost.get_node(_panel.DOOR_CUT).position.x
+    _check("gone behind the wall", [ghost.is_queued_for_deletion(), ghost.position, some > 0.0, none <= -_panel.DOORWAY_ASIDE], [true, _panel._aside("bedroom_2"), true, true])
+    ghost.free()
+    silas.set_meta("room", "hall")
+    _panel.refresh()
+    holder = _panel._holder("silas")
+    _check("out from behind the wall", [holder.position, holder.get_meta("route_left").slice(0, 2)], [_panel._aside("bedroom_2"), [behind, at]])
+    _finish_walk(holder)
+    _panel.set_vacant_rooms([])
 
     # Down the stairs, which have no door: fading there.
     silas.remove_meta("room")
@@ -6648,6 +6687,38 @@ func _test_keeper_comes_and_goes_by_the_flap() -> void:
     _done()
 
 
+## LLM-1534: redrawn while they come in through the Tavern's front door, the keeper
+## goes on from there: out of the doorway, then by the bar's flap to their place.
+func _test_keeper_redrawn_in_the_front_doorway() -> void:
+    _clear_people()
+    _panel.close()
+    _way_out(_sid, true)
+    _panel.open(_sid)
+    _person("keeper", _farmer(), _sid, {"work_structure_id": _sid})
+    _panel.refresh()
+    var k: Node2D = _panel._people.get_node("keeper")
+    var door: Vector2 = _panel._way_point(InteriorRooms.OUTSIDE)
+    _check("from below the front door", k.position, _panel._past_door(InteriorRooms.OUTSIDE))
+    (k.get_meta("walking") as Tween).custom_step(0.8)
+    var part := k.position
+    _check("part way through it", part.y > door.y and part.y < _panel._past_door(InteriorRooms.OUTSIDE).y, true)
+    _person("late", _farmer(), _sid)
+    _panel.refresh()
+    k = _panel._people.get_node("keeper")
+    _check("redrawn there, cut off at the edge", [k.position, k.has_node(_panel.DOOR_CUT), k.modulate.a], [part, true, 1.0])
+    var left: Array = k.get_meta("route_left")
+    _check("out of the doorway first, then by the flap", [left[0], left.has(_panel._flap_point()), left.back()], [door, true, k.get_meta("home")])
+    var seen := _walk_with_flap(k)
+    var sideways := seen.filter(func(s): return s[0].y > door.y + 0.5 and absf(s[0].x - door.x) > 0.5)
+    _check("never sideways in the doorway", sideways, [])
+    _check("in by the flap", [_through_the_bar(seen), _lifts(seen)], ["", 1])
+    _check("at their place, whole", [k.position, k.has_node(_panel.DOOR_CUT), k.has_meta("entering")], [k.get_meta("home"), false, false])
+    _panel.close()
+    _way_out(_sid, false)
+    _clear_people()
+    _done()
+
+
 ## The first of `seen` (_walk_with_flap) with the feet inside the Inn's desk, as
 ## text; "" for none. Its top is drawn from y 58 and its front ends at y 90: on
 ## the floor it stands from y 76, from x 20 to 68.
@@ -6834,6 +6905,9 @@ func _test_near_door() -> void:
     _check("half open on the way", door.frame, 1)
     _panel._shut_doors(_panel.HALL_DOOR_SWING / 2.0 + 0.01)
     _check("open", door.frame, 2)
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD * 2.0)
+    _check("open still, with them in it", door.frame, 2)
+    _all_through()
     _panel._shut_doors(_panel.HALL_DOOR_HOLD)
     _panel._shut_doors(_panel.HALL_DOOR_SWING + 0.01)
     _check("shut again after its hold", door.frame, 0)
@@ -6842,6 +6916,7 @@ func _test_near_door() -> void:
     silas.remove_meta("room_square")
     _panel.refresh()
     _check("someone out by it: it opens", _panel._near_hold > 0.0, true)
+    _all_through()
     _panel._shut_doors(_panel.HALL_DOOR_HOLD + _panel.HALL_DOOR_SWING + 0.1)
     _panel._shut_doors(_panel.HALL_DOOR_SWING + 0.1)
 
@@ -6952,6 +7027,7 @@ func _test_near_door_kept_open_by_keeper() -> void:
     lewis.set_meta("inside", false)
     lewis.remove_meta("room_square")
     _panel.refresh()
+    _all_through()
     _panel._shut_doors(_panel.HALL_DOOR_HOLD + _panel.HALL_DOOR_SWING + 0.1)
     _panel._shut_doors(_panel.HALL_DOOR_SWING + 0.1)
     _check("Lewis out: it swings shut", door.frame, 0)
@@ -6962,12 +7038,14 @@ func _test_near_door_kept_open_by_keeper() -> void:
     lewis.set_meta("room_square", [door_square.x, door_square.y])
     _panel.refresh()
     _check("Lewis in by the shut door: no creak", plays.call(before), 0)
+    _all_through()
     _panel._shut_doors(_panel.HALL_DOOR_HOLD + _panel.HALL_DOOR_SWING + 0.1)
     _panel._shut_doors(_panel.HALL_DOOR_SWING + 0.1)
     _check("Lewis in: it stays open past the hold", door.frame, 2)
     lewis.set_meta("inside", false)
     lewis.remove_meta("room_square")
     _panel.refresh()
+    _all_through()
     _panel._shut_doors(_panel.HALL_DOOR_HOLD + _panel.HALL_DOOR_SWING + 0.1)
     _panel._shut_doors(_panel.HALL_DOOR_SWING + 0.1)
     before = sound._next_voice
