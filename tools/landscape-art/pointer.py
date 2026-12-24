@@ -89,6 +89,10 @@ def check(images, out):
         bad.append("pointer.gd should say: %s" % want)
     if not re.search(r"^const ART_LONG := %d\.0$" % LONG, source, re.M):
         bad.append("pointer.gd should say: const ART_LONG := %d.0" % LONG)
+    ys, xs = np.nonzero(np.asarray(images["pointer.png"])[..., 3] > 200)
+    long = int(max(np.ptp(xs), np.ptp(ys))) + 1
+    if abs(long - LONG) > 2:
+        bad.append("the arrow is %d long, not %d: cut the painting to the arrow" % (long, LONG))
     edge = np.asarray(images["pointer-glow.png"])[..., 3]
     if max(edge[0].max(), edge[-1].max(), edge[:, 0].max(), edge[:, -1].max()) > 3:
         bad.append("the glow is cut off at the picture's edge: raise PAD")
