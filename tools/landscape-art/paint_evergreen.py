@@ -46,6 +46,18 @@ def example():
     return base64.b64encode(out.getvalue()).decode()
 
 
+def ask(body, key):
+    """One picture from the model: its PNG bytes and what it cost, dollars."""
+    request = urllib.request.Request(URL, data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
+    try:
+        with urllib.request.urlopen(request, timeout=300) as response:
+            answer = json.load(response)
+    except urllib.error.HTTPError as e:
+        raise SystemExit("OpenRouter said %d: %s" % (e.code, e.read().decode()[:500]))
+    return base64.b64decode(answer["data"][0]["b64_json"]), answer.get("usage", {}).get("cost")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Have an image model paint one large evergreen.")
     parser.add_argument("--name", required=True, help="a tree in paintings/evergreens.json")
@@ -63,18 +75,12 @@ def main():
         "prompt": " ".join((kind["subject"], kind["trees"][args.name], kind["style"])),
         "input_references": [{"type": "image_url", "image_url": {"url": "data:image/png;base64," + example()}}],
     }
-    request = urllib.request.Request(URL, data=json.dumps(body).encode(),
-                                     headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
-    try:
-        with urllib.request.urlopen(request, timeout=300) as response:
-            answer = json.load(response)
-    except urllib.error.HTTPError as e:
-        raise SystemExit("OpenRouter said %d: %s" % (e.code, e.read().decode()[:500]))
+    picture, cost = ask(body, key)
     os.makedirs(args.out, exist_ok=True)
     path = os.path.join(args.out, args.name + ".png")
     with open(path, "wb") as f:
-        f.write(base64.b64decode(answer["data"][0]["b64_json"]))
-    print("wrote %s, cost $%s" % (path, answer.get("usage", {}).get("cost")))
+        f.write(picture)
+    print("wrote %s, cost $%s" % (path, cost))
 
 
 if __name__ == "__main__":

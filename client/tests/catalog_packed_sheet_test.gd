@@ -57,6 +57,20 @@ const EVERGREEN_W := 144
 const EVERGREEN_LOOKS := 2
 const EVERGREEN_FRAMES := 28
 const PHONE_TEXTURE := 4096
+# migrations/LLM-1525c-oak-ash_up.sql and LLM-1525d-sugar-maple_up.sql: four
+# rows; three leafy looks' loops, then the five still looks side by side.
+# Sheet path -> [frame width, frame height, loop].
+const BROADLEAVES := {
+    "res://assets/trees/red-oak-1.png": [144, 152, 28],
+    "res://assets/trees/red-oak-2.png": [144, 152, 28],
+    "res://assets/trees/red-oak-3.png": [144, 152, 28],
+    "res://assets/trees/white-ash-1.png": [112, 144, 36],
+    "res://assets/trees/white-ash-2.png": [112, 144, 36],
+    "res://assets/trees/white-ash-3.png": [112, 144, 36],
+    "res://assets/trees/sugar-maple-1.png": [112, 128, 36],
+    "res://assets/trees/sugar-maple-2.png": [112, 128, 36],
+    "res://assets/trees/sugar-maple-3.png": [112, 128, 36],
+}
 # migrations/LLM-967d-apple-tree_up.sql and LLM-967e-apple-winter_up.sql: four
 # leafy looks of 36 frames, then four one-frame winter looks, all 48x64.
 const APPLES := ["res://assets/trees/apple-1.png", "res://assets/trees/apple-2.png", "res://assets/trees/apple-3.png"]
@@ -388,6 +402,14 @@ func _test_the_tree_sheets_fit_the_migration_rects() -> void:
         if texture != null:
             _check("%s is two rows of up to 28 frames" % path,
                 texture.get_width() == EVERGREEN_FRAMES * EVERGREEN_W and texture.get_height() == EVERGREEN_LOOKS * EVERGREENS[path])
+            _check("%s fits a phone's texture" % path, texture.get_width() <= PHONE_TEXTURE)
+    for path in BROADLEAVES:
+        var texture := load(path) as Texture2D
+        var size: Array = BROADLEAVES[path]
+        _check("%s is packed" % path, texture != null)
+        if texture != null:
+            _check("%s is four rows of up to %d frames" % [path, size[2]],
+                texture.get_width() == size[2] * size[0] and texture.get_height() == 4 * size[1])
             _check("%s fits a phone's texture" % path, texture.get_width() <= PHONE_TEXTURE)
     for path in APPLES:
         var texture := load(path) as Texture2D
