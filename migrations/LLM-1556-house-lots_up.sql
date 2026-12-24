@@ -166,9 +166,13 @@ BEGIN
     INSERT INTO llm1556_removed SELECT 'structure', to_jsonb(s) FROM structure s WHERE s.id::text = mansion::text;
     INSERT INTO llm1556_removed SELECT 'asset', to_jsonb(a) FROM asset a WHERE a.id = castle;
     INSERT INTO llm1556_removed SELECT 'asset_state', to_jsonb(s) FROM asset_state s WHERE s.asset_id = castle;
-    -- What stands on the site already and stays: the bushes, the birches, the rocks.
-    INSERT INTO llm1556_removed SELECT 'stays', jsonb_build_object('id', o.id) FROM village_object o
-     WHERE o.id NOT IN (mansion, gate) AND floor(o.x / 32) BETWEEN 66 AND 88 AND floor(o.y / 32) BETWEEN 22 AND 48;
+    -- What stands on the site already, by any part of it, and stays: the bushes, the
+    -- birches, the rocks. The down measures the same way.
+    INSERT INTO llm1556_removed SELECT 'stays', jsonb_build_object('id', o.id, 'asset_id', o.asset_id, 'x', o.x, 'y', o.y)
+      FROM village_object o JOIN asset a ON a.id = o.asset_id
+     WHERE o.attached_to IS NULL AND o.id NOT IN (mansion, gate)
+       AND floor(o.x / 32) - a.footprint_left <= 88 AND floor(o.x / 32) + a.footprint_right >= 66
+       AND floor(o.y / 32) - a.footprint_top <= 48 AND floor(o.y / 32) + a.footprint_bottom >= 22;
     DELETE FROM structure WHERE id::text = mansion::text;
     DELETE FROM village_object WHERE id = mansion;
     DELETE FROM asset_state WHERE asset_id = castle;

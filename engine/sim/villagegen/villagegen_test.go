@@ -390,3 +390,65 @@ func TestGeneratePeopleOnBridges(t *testing.T) {
 		}
 	}
 }
+
+// Thick woods close the edge of the map. Only roads and water lead through, with the
+// verge that belongs to them, and the woods keep off whatever stands in the village.
+func TestGenerateWoods(t *testing.T) {
+	m := loadVillage(t)
+	for seed := uint64(0); seed < 12; seed++ {
+		l := mustGenerate(t, m, seed)
+		land := l.Terrain.Data
+		near := func(at sim.TilePos, reach int, is func(byte) bool) bool {
+			found := false
+			rect{at.X, at.Y, at.X, at.Y}.grow(reach).each(func(n sim.TilePos) {
+				found = found || inMap(n) && is(land[cell(n)])
+			})
+			return found
+		}
+		woods, bare := 0, 0
+		for i, v := range land {
+			at := sim.TilePos{X: i % mapW, Y: i / mapW}
+			if v == sim.TerrainThickWoods {
+				woods++
+				continue
+			}
+			if fromEdge(at) == 0 && !isRoad(v) && !near(at, clearOfWater, isWater) {
+				bare++
+			}
+		}
+		if share := float64(woods) / (mapW * mapH); share < 0.08 || share > 0.35 {
+			t.Errorf("seed %d: woods on %.0f%% of the map", seed, share*100)
+		}
+		if bare > 0 {
+			t.Errorf("seed %d: %d tiles of open grass at the edge of the map", seed, bare)
+		}
+		for id, pos := range l.Objects {
+			a := m.Assets[m.Objects[id].AssetID]
+			if a.Category == catWater {
+				continue
+			}
+			footprint(a, pos.Tile()).grow(clearOfThing).each(func(n sim.TilePos) {
+				if inMap(n) && land[cell(n)] == sim.TerrainThickWoods {
+					t.Errorf("seed %d: the woods come up to %s", seed, a.Name)
+				}
+			})
+		}
+	}
+}
+
+// The woods of the village that is laid out anew do not stay where they stood: only the
+// new layout says where they grow.
+func TestGenerateTakesTheOldWoodsUp(t *testing.T) {
+	m := loadVillage(t)
+	plain := mustGenerate(t, m, 5)
+	for y := range mapH {
+		for x := range 40 {
+			if i := y*mapW + x; m.Terrain.Data[i] == sim.TerrainDarkGrass {
+				m.Terrain.Data[i] = sim.TerrainThickWoods
+			}
+		}
+	}
+	if !reflect.DeepEqual(plain.Terrain.Data, mustGenerate(t, m, 5).Terrain.Data) {
+		t.Error("woods on the old map change the new layout")
+	}
+}

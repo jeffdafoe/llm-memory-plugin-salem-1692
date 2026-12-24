@@ -41,10 +41,30 @@ func set_zoom_floor(value: float) -> void:
 # Map bounds in world coordinates (set by Main after terrain is built)
 var map_bounds: Rect2 = Rect2(0, 0, 2304, 1664)  # 72*32, 52*32
 
+## The edge the view may reach, row by row and column by column, from
+## village_edge.gd's limits (LLM-1564). Empty: map_bounds is the edge.
+var view_limits: Dictionary = {}:
+    set(value):
+        view_limits = value
+        if is_inside_tree():
+            _clamp_position()
+## The edge the view keeps to at one height is the furthest out of the rows
+## within this share of half a view of its middle...
+const LIMIT_BAND := 0.35
+## ...and further rows count too, but give way by this much for each pixel away.
+## So the view slides along the outline without a jump, and every tile inside
+## it can still be brought into view.
+const LIMIT_SLOPE := 1.6
+
 # When true, left-click is reserved for the editor — only middle/right-click pans.
 # Exception: if the editor didn't consume the left-click (empty space hit),
 # the editor_ref.left_click_used flag will be false and we allow panning.
-var editor_active: bool = false
+# The editor has the whole map to work on, up to map_bounds.
+var editor_active: bool = false:
+    set(value):
+        editor_active = value
+        if is_inside_tree():
+            _clamp_position()
 
 # Reference to the editor node — set by main.gd so camera can check left_click_used
 var editor_ref: CanvasLayer = null
@@ -195,7 +215,8 @@ func _process(_delta: float) -> void:
         return
     var viewport_size: Vector2 = get_viewport_rect().size
     if current.x > _last_clamp_insets.x:
-        var screen_x_map_left: float = (map_bounds.position.x - position.x) * zoom.x + viewport_size.x / 2.0
+        var left: float = _limits_across("west", "east", position.y, viewport_size.y / (2.0 * zoom.y)).x
+        var screen_x_map_left: float = (left - position.x) * zoom.x + viewport_size.x / 2.0
         if screen_x_map_left >= 0.0 and screen_x_map_left < current.x:
             position.x -= (current.x - screen_x_map_left) / zoom.x
     _last_clamp_insets = current
@@ -409,32 +430,9 @@ func _zoom_to(mouse_pos: Vector2, target: float) -> void:
     zoom = Vector2(new_zoom, new_zoom)
     _clamp_position()
 
-## Keep the camera within map bounds so grey void is never visible
-## inside the unobstructed viewport area. The visible area depends on
-## viewport size, zoom level, and clamp_panel insets — a left-anchored
-## panel of width L lets the camera shift L/zoom further left without
-## leaking grey void into view, since the leftmost L screen-pixels are
-## hidden behind the panel anyway.
+## Keep the camera within the village's edge (_clamp_position_value).
 func _clamp_position() -> void:
-    var viewport_size: Vector2 = get_viewport_rect().size
-    var half_view: Vector2 = viewport_size / (2.0 * zoom)
-    var insets := _clamp_panel_insets()
-
-    var min_x: float = map_bounds.position.x + half_view.x - insets.x / zoom.x
-    var min_y: float = map_bounds.position.y + half_view.y - insets.z / zoom.y
-    var max_x: float = map_bounds.end.x - half_view.x + insets.y / zoom.x
-    var max_y: float = map_bounds.end.y - half_view.y + insets.w / zoom.y
-
-    # If the map is smaller than the viewport at this zoom, center it
-    if min_x > max_x:
-        position.x = map_bounds.position.x + map_bounds.size.x / 2.0
-    else:
-        position.x = clampf(position.x, min_x, max_x)
-
-    if min_y > max_y:
-        position.y = map_bounds.position.y + map_bounds.size.y / 2.0
-    else:
-        position.y = clampf(position.y, min_y, max_y)
+    position = _clamp_position_value(position)
 
 ## Smooth tween duration when center_on is called from the sidebar list.
 const CENTER_ON_DURATION: float = 0.3
@@ -452,26 +450,54 @@ func center_on(world_pos: Vector2) -> void:
         _center_on_tween.kill()
     _center_on_tween = create_tween()
     _center_on_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-    _center_on_tween.tween_property(self, "position", target, CENTER_ON_DURATION)
+    # Between two places in sight the straight way can cross a corner of the woods,
+    # and the limits can change on the way: clamp every step.
+    _center_on_tween.tween_method(func(at: Vector2) -> void: position = _clamp_position_value(at),
+            position, target, CENTER_ON_DURATION)
 
-## Compute the clamped position for an arbitrary target without mutating
-## the camera. Mirrors the logic in _clamp_position so the tween lands
-## inside map bounds instead of being clamped mid-flight.
+## The clamped position for an arbitrary target, without moving the camera.
+## The visible area depends on viewport size, zoom level, and clamp_panel
+## insets — a left-anchored panel of width L lets the camera shift L/zoom
+## further left, since the leftmost L screen-pixels are hidden behind the panel
+## anyway.
 func _clamp_position_value(target: Vector2) -> Vector2:
-    var viewport_size: Vector2 = get_viewport_rect().size
-    var half_view: Vector2 = viewport_size / (2.0 * zoom)
+    var half_view: Vector2 = get_viewport_rect().size / (2.0 * zoom)
     var insets := _clamp_panel_insets()
-    var min_x: float = map_bounds.position.x + half_view.x - insets.x / zoom.x
-    var min_y: float = map_bounds.position.y + half_view.y - insets.z / zoom.y
-    var max_x: float = map_bounds.end.x - half_view.x + insets.y / zoom.x
-    var max_y: float = map_bounds.end.y - half_view.y + insets.w / zoom.y
-    var out := Vector2.ZERO
-    if min_x > max_x:
-        out.x = map_bounds.position.x + map_bounds.size.x / 2.0
-    else:
-        out.x = clampf(target.x, min_x, max_x)
-    if min_y > max_y:
-        out.y = map_bounds.position.y + map_bounds.size.y / 2.0
-    else:
-        out.y = clampf(target.y, min_y, max_y)
+    var out := target
+    # How far left the view may go depends on how high it is, and the other way
+    # round: the second pass settles the corners.
+    for _pass in 2:
+        out.x = _clamp_axis(out.x, _limits_across("west", "east", out.y, half_view.y),
+                half_view.x, insets.x / zoom.x, insets.y / zoom.x)
+        out.y = _clamp_axis(out.y, _limits_across("north", "south", out.x, half_view.x),
+                half_view.y, insets.z / zoom.y, insets.w / zoom.y)
     return out
+
+## One axis of the clamp. When all there is to see is narrower than the view,
+## it stands in the middle.
+func _clamp_axis(at: float, limits: Vector2, half: float, inset_low: float, inset_high: float) -> float:
+    var low: float = limits.x + half - inset_low
+    var high: float = limits.y - half + inset_high
+    return (limits.x + limits.y) / 2.0 if low > high else clampf(at, low, high)
+
+## The near and far edge (world pixels) for a view whose middle is at `at` on
+## the other axis and reaches `half` to each side of it.
+func _limits_across(near: String, far: String, at: float, half: float) -> Vector2:
+    if view_limits.is_empty() or editor_active:
+        if near == "west":
+            return Vector2(map_bounds.position.x, map_bounds.end.x)
+        return Vector2(map_bounds.position.y, map_bounds.end.y)
+    var tile: float = view_limits["tile"]
+    var origin: Vector2 = view_limits["origin"]
+    var start: float = origin.y if near == "west" else origin.x
+    var lows: PackedFloat32Array = view_limits[near]
+    var highs: PackedFloat32Array = view_limits[far]
+    var low := INF
+    var high := -INF
+    for i in lows.size():
+        if lows[i] == INF:
+            continue
+        var away: float = maxf(0.0, absf(start + (i + 0.5) * tile - at) - half * LIMIT_BAND) * LIMIT_SLOPE
+        low = minf(low, lows[i] + away)
+        high = maxf(high, highs[i] - away)
+    return Vector2(low, high)

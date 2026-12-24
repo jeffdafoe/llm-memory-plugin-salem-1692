@@ -75,10 +75,13 @@ BEGIN
            OR EXISTS (SELECT 1 FROM actor WHERE gate::text IN (home_structure_id::text, work_structure_id::text, inside_structure_id::text)) THEN
             RAISE EXCEPTION 'LLM-1556 down: the House Lots have a room, or someone lives, works or is there';
         END IF;
-        -- Any part of a thing on the site, from the moat's first row to the last stake.
+        -- Any part of a thing on the site, from the moat's first row to the last stake,
+        -- but for what stood there before the up and has not moved.
         SELECT count(*) INTO bad FROM village_object o JOIN asset a ON a.id = o.asset_id
          WHERE o.attached_to IS NULL AND o.id <> gate AND o.id NOT IN (SELECT id FROM llm1556_place)
-           AND o.id::text NOT IN (SELECT row_data->>'id' FROM llm1556_removed WHERE what = 'stays')
+           AND NOT EXISTS (SELECT 1 FROM llm1556_removed r WHERE r.what = 'stays' AND r.row_data->>'id' = o.id::text
+                            AND r.row_data->>'asset_id' = o.asset_id::text
+                            AND (r.row_data->>'x')::double precision = o.x AND (r.row_data->>'y')::double precision = o.y)
            AND floor(o.x / 32) - a.footprint_left <= 88 AND floor(o.x / 32) + a.footprint_right >= 66
            AND floor(o.y / 32) - a.footprint_top <= 48 AND floor(o.y / 32) + a.footprint_bottom >= 22;
         IF bad > 0 THEN

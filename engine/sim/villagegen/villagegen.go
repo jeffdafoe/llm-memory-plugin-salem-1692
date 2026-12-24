@@ -5,7 +5,7 @@
 //
 // The land and the water stay, mirrored on either axis by the seed. The roads
 // come up, the buildings are placed by what they are (place.go), and new roads
-// are laid to them (roads.go). Every layout is checked by the engine's own walk
+// are laid to them (roads.go). Thick woods close the edge of the map (woods.go). Every layout is checked by the engine's own walk
 // grid (verify.go), and one that fails is drawn again.
 package villagegen
 
@@ -143,6 +143,7 @@ func (b *builder) build() (*Layout, error) {
 		return nil, err
 	}
 	layout := b.layout()
+	b.growWoods(layout)
 	reached, err := b.verify(layout)
 	if err != nil {
 		return nil, err

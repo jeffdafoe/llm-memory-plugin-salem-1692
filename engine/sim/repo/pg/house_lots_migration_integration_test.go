@@ -247,6 +247,21 @@ func TestHouseLotsOnTheOldMap_Integration(t *testing.T) {
 	}
 }
 
+// A house that stands beside the site, with a part of it on the site's edge and none on
+// a lot, was there before: the up leaves it, and the down does not take it for new.
+func TestHouseLotsBesideAnOldHouse_Integration(t *testing.T) {
+	f := newFixture(t)
+	seedMansion(t, f)
+	if tag, err := f.Pool.Exec(t.Context(), `INSERT INTO village_object (x, y, asset_id, display_name) SELECT 2064, 1456, id, '' FROM asset WHERE name = 'House South (Small)'`); err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("the house: %v, %d rows", err, tag.RowsAffected())
+	}
+	mustLots(t, f, "up")
+	if n := buryingCount(t, f, `SELECT count(*) FROM llm1556_removed WHERE what = 'stays'`); n != 7 {
+		t.Errorf("%d things stay, want the house, four bushes and two birches", n)
+	}
+	mustLots(t, f, "down")
+}
+
 // The engine's own save sweeps every row older than the newest generation.
 func TestHouseLotsOutliveACheckpoint_Integration(t *testing.T) {
 	f := newFixture(t)
@@ -294,6 +309,7 @@ func TestHouseLotsMigrationRefuses_Integration(t *testing.T) {
 		{"a lot has an owner", "down", `UPDATE village_object SET owner_actor_id = '` + lotsWalker + `' WHERE id = ` + post, "a lot has an owner"},
 		{"a house on a lot", "down", `INSERT INTO village_object (x, y, asset_id) SELECT 2288, 1008, id FROM asset WHERE name = 'House West (Medium)'`, "stand on the site"},
 		{"a house on a southern lot", "down", `INSERT INTO village_object (x, y, asset_id) SELECT 2672, 1456, id FROM asset WHERE name = 'House West (Medium)'`, "stand on the site"},
+		{"a bush moved onto a lot", "down", `UPDATE village_object SET y = 1360 WHERE id = '` + lotsBushes[0] + `'`, "stand on the site"},
 		{"a stake elsewhere", "down", `INSERT INTO village_object (x, y, asset_id) SELECT 0, 0, id FROM asset WHERE name = 'Survey Stake 1'`, "use its assets"},
 		{"cleared ground elsewhere", "down", setTile(0, 0, 9), "cleared ground elsewhere"},
 	} {

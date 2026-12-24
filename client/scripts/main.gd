@@ -302,6 +302,8 @@ func _ready() -> void:
         world.map_width * 32, world.map_height * 32
     )
 
+    world.edge_changed.connect(func() -> void: camera.view_limits = world.village_edge.limits)
+
     # Center camera on the village crossroads (same position as always)
     camera.position = Vector2(40 * 32.0, 22 * 32.0)
 
@@ -1093,6 +1095,7 @@ func _on_edit_toggled(active: bool) -> void:
     camera.editor_active = active
     # A school's home shows only in the editor (LLM-1269).
     world.roaming_fish.editing = active
+    world.village_edge.set_editing(active)
     if top_bar != null:
         top_bar.set_cursor_tile_visible(active)
     if active:
@@ -1155,6 +1158,7 @@ func _show_login_screen(message: String) -> void:
     editor.active = false
     camera.editor_active = false
     world.roaming_fish.editing = false
+    world.village_edge.set_editing(false)
     _put_out_loading_lamp()
     if login_screen != null:
         login_screen.modulate = Color(1, 1, 1, 1)

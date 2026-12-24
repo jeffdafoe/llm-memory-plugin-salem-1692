@@ -118,7 +118,7 @@ func _test_rank_table_follows_the_layer_order() -> void:
         _check("rank of terrain %d" % _pack.LAYER_ORDER[rank], table[_pack.LAYER_ORDER[rank]], rank)
     _check("id 0 is not a layer", table[0], -1)
     # terrain.gd's ids: DIRT (1) to ROUGH_GRASS (7), and CLEARED (9). One with no
-    # layer would draw as deep water.
+    # layer would draw as deep water; THICK_WOODS (8) has none (village_edge.gd).
     for terrain in [1, 2, 3, 4, 5, 6, 7, 9]:
         _check("terrain %d has a layer" % terrain, _pack.LAYER_ORDER.has(terrain), true)
     _done()

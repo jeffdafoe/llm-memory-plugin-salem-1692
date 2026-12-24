@@ -13,7 +13,7 @@ func TestTerrainValidate(t *testing.T) {
 	if err := (&sim.Terrain{Data: grid()}).Validate(); err != nil {
 		t.Errorf("good land: %v", err)
 	}
-	for _, tile := range []byte{1, 2, 3, 4, 5, 6, 7, sim.TerrainCleared} {
+	for tile := sim.TerrainDirt; tile <= sim.TerrainCleared; tile++ {
 		if err := (&sim.Terrain{Data: bytes.Repeat([]byte{tile}, sim.MapW*sim.MapH)}).Validate(); err != nil {
 			t.Errorf("land of tile %d: %v", tile, err)
 		}
