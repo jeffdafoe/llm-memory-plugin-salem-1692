@@ -17,7 +17,6 @@ const (
 	starterCastle    = "00000000-0000-4000-8000-00000000cccc"
 	starterTree      = "00000000-0000-4000-8000-00000000dddd"
 	starterFence     = "00000000-0000-4000-8000-00000000eeee"
-	starterMoatDuck  = "00000000-0000-4000-8000-00000000ffff"
 	starterTent      = "00000000-0000-4000-8000-0000000000ab"
 	starterLamp      = "00000000-0000-4000-8000-0000000000ac"
 	starterUnlitLamp = "00000000-0000-4000-8000-0000000000ad"
@@ -47,7 +46,7 @@ func livedInVillage(t *testing.T) *integrationFixture {
 	t.Helper()
 	f := livingVillage(t)
 	ids := strings.NewReplacer("{player}", starterPlayer, "{traveler}", starterTraveler, "{castle}", starterCastle,
-		"{tree}", starterTree, "{fence}", starterFence, "{duck}", starterMoatDuck, "{tent}", starterTent,
+		"{tree}", starterTree, "{fence}", starterFence, "{tent}", starterTent,
 		"{lamp}", starterLamp, "{unlitlamp}", starterUnlitLamp,
 		"{playerlook}", string(sim.OutfitSpriteID(starterPlayer)), "{oldlook}", string(sim.OutfitSpriteID("someone gone")),
 		"{villagerlook}", string(sim.OutfitSpriteID("a villager")))
@@ -83,15 +82,14 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		 WHERE id = (SELECT id FROM actor WHERE login_username IS NULL ORDER BY id LIMIT 1)`,
 		`INSERT INTO actor (id, display_name, current_x, current_y, login_username, sprite_id)
 		 VALUES ('00000000-0000-4000-8000-0000000000c4', 'Playertwo', 9, 11, 'secondlogin', '00000000-0000-4000-8000-0000000000c2')`,
-		// A building and a tree in bought art; the building has a moat with a duck.
-		`INSERT INTO asset (id, name, category, is_obstacle) VALUES ('{castle}', 'Blue Castle', 'structure', true), ('{tree}', 'Tree 1', 'tree', true)`,
+		// A building and a tree in bought art.
+		`INSERT INTO asset (id, name, category, is_obstacle) VALUES ('{castle}', 'Bought House', 'structure', true), ('{tree}', 'Tree 1', 'tree', true)`,
 		`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h) VALUES
-		 ('{castle}', 'default', '/tilesets/tiny-swords/castle.png', 0, 0, 1, 1), ('{tree}', 'boughtstate', '/tilesets/tiny-swords/tree.png', 0, 0, 1, 1)`,
+		 ('{castle}', 'default', '/tilesets/tiny-swords/house.png', 0, 0, 1, 1), ('{tree}', 'boughtstate', '/tilesets/tiny-swords/tree.png', 0, 0, 1, 1)`,
 		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name) VALUES ('{castle}', '{castle}', ` + at(76, 35) + `, '', 'Castlename')`,
 		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, current_state) VALUES ('{tree}', '{tree}', ` + at(-10, -12) + `, '', '', 'boughtstate')`,
 		`INSERT INTO structure (id, display_name) VALUES ('{castle}', 'Castlename')`,
-		`UPDATE village_terrain SET data = set_byte(set_byte(data, ` + cell(80, 22) + `, 6), ` + cell(-55, -12) + `, 5)`,
-		`INSERT INTO actor (id, display_name, current_x, current_y) VALUES ('{duck}', 'Moatduck', 80, 22)`,
+		`UPDATE village_terrain SET data = set_byte(set_byte(data, ` + cell(80, 25) + `, 9), ` + cell(-55, -12) + `, 5)`,
 		// A broken fence.
 		`INSERT INTO asset (id, name, category) VALUES ('{fence}', 'Test Fence', 'fence')`,
 		`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h) VALUES
@@ -188,7 +186,7 @@ func TestIntegration_StarterVillage(t *testing.T) {
 		t.Error("the export changed the village it read")
 	}
 	for _, word := range []string{starterSecret, "Playername", "playerlogin", "Playertwo", "secondlogin", "Playerlook", "Oldlook",
-		"Travelername", "Tentname", "Lostname", "Castlename", "dropped_asset", "Moatduck", "Blue Castle", "tiny-swords", "wendy", "secret_token", "agent_ticks_paused", "court_request_mail_to"} {
+		"Travelername", "Tentname", "Lostname", "Castlename", "dropped_asset", "Bought House", "tiny-swords", "wendy", "secret_token", "agent_ticks_paused", "court_request_mail_to"} {
 		if bytes.Contains(v.SQL, []byte(word)) {
 			t.Errorf("the copy has %q in it", word)
 		}
@@ -199,7 +197,7 @@ func TestIntegration_StarterVillage(t *testing.T) {
 	if notes := strings.Join(v.Notes, "\n"); !strings.Contains(notes, "secret_token") || strings.Contains(notes, starterSecret) {
 		t.Errorf("the notes must name the unknown setting and not its value:\n%s", notes)
 	}
-	for _, note := range []string{"left out: 1 x Blue Castle", "left out: 1 x Smithy (owned)", "left out: 1 x Storm Stump"} {
+	for _, note := range []string{"left out: 1 x Bought House", "left out: 1 x Smithy (owned)", "left out: 1 x Storm Stump"} {
 		if !strings.Contains(strings.Join(v.Notes, "\n"), note) {
 			t.Errorf("no note %q in:\n%s", note, strings.Join(v.Notes, "\n"))
 		}
@@ -235,8 +233,8 @@ func TestIntegration_StarterVillage(t *testing.T) {
 		{"the bought tree is one of ours", `SELECT count(*) FROM village_object o JOIN asset a ON a.id = o.asset_id
 			WHERE o.id = '` + starterTree + `' AND a.category = 'tree' AND a.id <> '` + starterTree + `' AND o.current_state = a.default_state`, 1},
 		{"assets with no state", `SELECT count(*) FROM asset a WHERE NOT EXISTS (SELECT 1 FROM asset_state s WHERE s.asset_id = a.id)`, 0},
-		{"the moat is grass", `SELECT get_byte(data, ` + cell(80, 22) + `) FROM village_terrain`, int(sim.TerrainLightGrass)},
-		{"other water stays", `SELECT get_byte(data, ` + cell(-55, -12) + `) FROM village_terrain`, int(sim.TerrainShallowWater)},
+		{"a house lot stays cleared", `SELECT get_byte(data, ` + cell(80, 25) + `) FROM village_terrain`, int(sim.TerrainCleared)},
+		{"water stays", `SELECT get_byte(data, ` + cell(-55, -12) + `) FROM village_terrain`, int(sim.TerrainShallowWater)},
 		{"looks of a villager and of the game", `SELECT count(*) FROM npc_sprite WHERE name IN ('Villagerlook', 'Stocklook', 'Unwornlook')`, 3},
 		{"needs above zero", `SELECT count(*) FROM actor_need WHERE value <> 0`, 0},
 		{"villagers with stock", `SELECT count(*) FROM actor_inventory WHERE quantity = 3 AND bought_from IS NULL`, actors},

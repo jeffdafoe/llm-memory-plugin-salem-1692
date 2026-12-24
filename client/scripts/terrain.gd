@@ -11,6 +11,8 @@ const DEEP_WATER: int = 6
 const ROUGH_GRASS: int = 7
 ## The woods round the village, where nobody walks (village_edge.gd).
 const THICK_WOODS: int = 8
+## Sod off and earth turned, ready to build on: the house lots (LLM-1556).
+const CLEARED: int = 9
 
 # Logical terrain aliases
 const GRASS: int = LIGHT_GRASS

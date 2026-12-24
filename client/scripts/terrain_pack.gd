@@ -10,7 +10,7 @@ const TEXTURE_PX: int = 512
 const ATLAS_COLS: int = 3
 
 ## terrain.gd ids, drawn bottom to top.
-const LAYER_ORDER: Array[int] = [6, 5, 1, 2, 3, 7, 4]
+const LAYER_ORDER: Array[int] = [6, 5, 1, 9, 2, 3, 7, 4]
 
 ## The ground atlas per season. A season not named here draws summer.
 ## snowy is the ground under light or deep snow, any season.

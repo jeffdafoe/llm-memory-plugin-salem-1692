@@ -13,7 +13,7 @@ import (
 //
 // SURFACE COSTS (TerrainCost):
 //   dirt, cobblestone     1   roads/paths, preferred
-//   light/dark/rough grass 3   off-road, NPCs detour onto roads when possible
+//   grass, cleared ground 3   off-road, NPCs detour onto roads when possible
 //   shallow/deep water    0   impassable
 //   thick woods           0   impassable
 //
@@ -93,7 +93,7 @@ func TerrainCost(b byte) uint8 {
 	switch b {
 	case TerrainDirt, TerrainCobblestone:
 		return 1
-	case TerrainLightGrass, TerrainDarkGrass, TerrainRoughGrass:
+	case TerrainLightGrass, TerrainDarkGrass, TerrainRoughGrass, TerrainCleared:
 		return 3
 	case TerrainShallowWater, TerrainDeepWater, TerrainThickWoods:
 		return 0

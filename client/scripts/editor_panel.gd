@@ -297,6 +297,7 @@ var _category_sections: Dictionary = {}
 # Terrain type names and colors for the picker
 const TERRAIN_TYPES = [
     {"id": 1, "name": "Dirt", "color": Color(0.55, 0.38, 0.22)},
+    {"id": 9, "name": "Cleared Ground", "color": Color(0.36, 0.26, 0.19)},
     {"id": 2, "name": "Light Grass", "color": Color(0.40, 0.55, 0.25)},
     {"id": 3, "name": "Dark Grass", "color": Color(0.25, 0.40, 0.15)},
     {"id": 7, "name": "Rough Grass", "color": Color(0.42, 0.44, 0.24)},
