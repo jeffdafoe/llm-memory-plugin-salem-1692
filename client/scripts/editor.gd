@@ -39,6 +39,9 @@ var _npc_selection_border: Node2D = null
 
 # When true, a popup overlay is open — skip all map input
 var popup_open: bool = false
+## The game menu's panel (LLM-1393), which can hang over the map while editing.
+## Set by main.gd.
+var menu_panel: Control = null
 
 # Set to true when the editor consumes a left-click (object hit, placement, etc.)
 # Camera checks this to decide whether left-click should pan.
@@ -170,6 +173,8 @@ func _is_over_ui(pos: Vector2) -> bool:
     if pos.y < TOP_BAR_HEIGHT:
         return true
     if pos.x < _panel_right_edge():
+        return true
+    if menu_panel != null and menu_panel.is_visible_in_tree() and menu_panel.get_global_rect().has_point(pos):
         return true
     return false
 

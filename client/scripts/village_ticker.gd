@@ -78,17 +78,20 @@ var _client_build: String = ""
 var _stale_line: String = ""
 
 
+## Just below the top bar, which is taller while a phone is held upright.
+func _place() -> void:
+    offset_top = OrientationGuard.top_bar_height()
+    offset_bottom = offset_top + TICKER_HEIGHT
+
+
 func _ready() -> void:
     custom_minimum_size = Vector2(0, TICKER_HEIGHT)
     anchor_left = 0.0
     anchor_right = 1.0
     anchor_top = 0.0
     anchor_bottom = 0.0
-    # Sit just below the top bar (TopBar offset_bottom: 40, taller on a touch
-    # screen).
-    var bar_height := float(OrientationGuard.text_size(40))
-    offset_top = bar_height
-    offset_bottom = bar_height + TICKER_HEIGHT
+    get_tree().root.size_changed.connect(_place)
+    _place()
     mouse_filter = Control.MOUSE_FILTER_STOP
 
     var panel_style := StyleBoxFlat.new()

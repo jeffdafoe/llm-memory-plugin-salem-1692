@@ -90,9 +90,10 @@ const BUBBLE_HEADROOM := 200.0
 ## Canvas px kept clear above the window (below the top bar, LLM-1392) and
 ## below it (above the talk panel's top while it is open, LLM-1387).
 const TALK_GAP := 6.0
-## The game's top bar's height on a desktop, in canvas px (camera.gd's
-## TOP_BAR_HEIGHT; top_bar_height scales it for a touch screen).
-const TOP_BAR_HEIGHT := 40.0
+## Under the top bar (3), as the backdrop fills the screen and would take the
+## bar's presses (LLM-1393), and under the talk panel (4), so that a talk opened
+## from the room shows in front of it and the room stays in view behind.
+const LAYER := 2
 ## Canvas px of room the stage keeps however tall the talk panel is (our
 ## keyboard can take it past half the screen): past that, the talk panel
 ## covers the window's bottom rather than the window losing its title row.
@@ -714,9 +715,7 @@ var _sleep_tween: Tween = null
 
 
 func _ready() -> void:
-    # Under the talk panel (4): a conversation opened from the room shows in
-    # front of it. main.gd sets this from the talk panel's layer.
-    layer = 3
+    layer = LAYER
     _font = load(FONT_PATH) if ResourceLoader.exists(FONT_PATH) else ThemeDB.fallback_font
     _build_ui()
     visible = false
@@ -3448,10 +3447,9 @@ func talk_height() -> float:
     return clampf(screen.y - talk_sheet.get_global_rect().position.y, 0.0, screen.y)
 
 
-## The game's top bar's height in canvas px (top_bar.gd; camera.gd
-## _top_bar_height): taller on a touch screen, where its text is bigger.
+## The game's top bar's height in canvas px.
 func top_bar_height() -> float:
-    return float(OrientationGuard.text_size(int(TOP_BAR_HEIGHT)))
+    return OrientationGuard.top_bar_height()
 
 
 ## main.gd gives the talk panel's sheet: the window lays itself out again as
@@ -4724,7 +4722,7 @@ func _place_tag() -> void:
 ## engine's pc/move); from a room upstairs it takes them down and out, as the
 ## window's × did (LLM-787). Known on release: a press that moves DRAG_START
 ## on the way is no tap, nor is one that goes down or comes up on the top
-## bar's strip (dimmed under the backdrop, not the village) or comes up on the
+## bar's strip (the bar is over the backdrop) or comes up on the
 ## window. The click is taken either way, so it does not reach the village
 ## under the window. Esc closes a stall's window alone.
 func _on_backdrop_input(event: InputEvent) -> void:

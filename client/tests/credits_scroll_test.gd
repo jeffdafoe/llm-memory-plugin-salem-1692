@@ -1,15 +1,15 @@
 extends SceneTree
 
 ## Headless harness for the LLM-777 credits scroll
-## (client/scripts/credits_scroll.gd) and the top-bar title that opens it.
+## (client/scripts/credits_scroll.gd) and the menu row that opens it.
 ##
 ## Covers: the rod art (transparent outside the rod, opaque across it, an
 ## outline on the body's edge, different grain per seed); every credit link is
 ## https; open() unrolls the paper from 0 to its full height and close() ends
 ## it; the scroll fits the 1280x720 design canvas on desktop; a link opens on
 ## the release of a tap but not after a drag or a scroll of the paper, and its
-## press is left for the ScrollContainer; and a click on the title's text opens
-## the scroll while a click in the empty bar beside it does not.
+## press is left for the ScrollContainer; and the menu's Credits row
+## opens the scroll.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/credits_scroll_test.gd
@@ -21,7 +21,7 @@ const TESTS := [
     "_test_open_unrolls_and_close_ends",
     "_test_fits_design_canvas",
     "_test_link_opens_on_tap_not_drag",
-    "_test_title_text_opens_credits",
+    "_test_menu_row_opens_credits",
     "_test_every_freesound_sound_is_credited",
     "_test_rod_turns_and_loops",
     "_test_rod_frame_follows_the_paper",
@@ -247,41 +247,16 @@ func _test_link_opens_on_tap_not_drag() -> void:
     _done()
 
 
-func _test_title_text_opens_credits() -> void:
-    var bar: Control = load("res://scripts/top_bar.gd").new()
-    root.add_child(bar)
-    await process_frame
+func _test_menu_row_opens_credits() -> void:
+    var menu: Control = load("res://scripts/game_menu.gd").new()
+    root.add_child(menu)
     var pressed := [0]
-    bar.title_pressed.connect(func(): pressed[0] += 1)
-    var click := InputEventMouseButton.new()
-    click.button_index = MOUSE_BUTTON_LEFT
-    click.pressed = true
-    click.position = Vector2(10, 10)
-    bar._on_title_input(click)
-    _check("a click on the title text opens the credits", pressed[0], 1)
-    _check("the title shows a hand over its text", bar._title_box.mouse_default_cursor_shape, Control.CURSOR_POINTING_HAND)
-    # With a date the stack is part of the link too.
-    bar.set_village_date("1692-10-23", "autumn")
-    bar.set_village_hour(15)
-    await process_frame
-    click.position = Vector2(bar._title_stack.position.x + 4, 10)
-    bar._on_title_input(click)
-    _check("a click on the date opens the credits", pressed[0], 2)
-    click.position = Vector2(bar._title_box.size.x - 2, 10)
-    var beside := InputEventMouseMotion.new()
-    beside.position = click.position
-    bar._on_title_input(beside)
-    _check("no hand in the empty bar beside the title", bar._title_box.mouse_default_cursor_shape, Control.CURSOR_ARROW)
-    bar._on_title_input(click)
-    _check("a click beside the title does nothing", pressed[0], 2)
-    # The date goes away: the link shrinks back to the name.
-    var stack_x: float = bar._title_stack.position.x + 4
-    bar.set_village_date("", "")
-    await process_frame
-    click.position = Vector2(stack_x, 10)
-    bar._on_title_input(click)
-    _check("no date: a click where the date was does nothing", pressed[0], 2)
-    bar.free()
+    menu.credits_pressed.connect(func(): pressed[0] += 1)
+    menu.toggle()
+    menu.credits_row.pressed.emit()
+    _check("the Credits row opens the credits", pressed[0], 1)
+    _check("and puts the menu away", menu.visible, false)
+    menu.free()
     _done()
 
 

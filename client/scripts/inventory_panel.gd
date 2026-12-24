@@ -381,6 +381,8 @@ func _input(event: InputEvent) -> void:
         if _icon_rect.has_point(event.position):
             return
         # Click anywhere else: close and consume so the click doesn't
-        # also register as a /pc/move on the world below.
+        # also register as a /pc/move on the world below. The top bar is
+        # never a walk, and its Menu button must open on this press.
         close()
-        get_viewport().set_input_as_handled()
+        if event.position.y >= OrientationGuard.top_bar_height():
+            get_viewport().set_input_as_handled()

@@ -33,10 +33,8 @@ const FADE_SECONDS: float = 0.6
 const MAX_VISIBLE: int = 4
 
 const TOAST_WIDTH: float = 460.0
-## Clears the top bar so a banner never covers the clock / wake button. Scaled
-## like the bar, which is taller on a touch screen (OrientationGuard is the
-## autoload before this one, so its touch flag is already set).
-const TOP_MARGIN: float = 64.0
+## Below the top bar by this much, so a banner never covers the wake button.
+const TOP_GAP: float = 24.0
 
 const COLOR_TEXT := Color(0.96, 0.96, 0.96)
 const COLOR_ERROR_BG := Color(0.42, 0.11, 0.11, 0.96)
@@ -59,12 +57,18 @@ func _ready() -> void:
     _stack.anchor_right = 0.5
     _stack.grow_horizontal = Control.GROW_DIRECTION_BOTH
     _stack.grow_vertical = Control.GROW_DIRECTION_END
-    _stack.offset_top = OrientationGuard.text_size(int(TOP_MARGIN))
+    # The bar is taller while a phone is held upright. OrientationGuard is the
+    # autoload before this one, so it already knows how the screen is held.
+    get_tree().root.size_changed.connect(_place)
+    _place()
     _stack.add_theme_constant_override("separation", 8)
     # The container itself must never eat clicks aimed at the map behind it; only
     # the individual banners are interactive (click-to-dismiss).
     _stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
     add_child(_stack)
+
+func _place() -> void:
+    _stack.offset_top = OrientationGuard.top_bar_height() + TOP_GAP
 
 ## The banner column, for main.gd to register with the camera (LLM-803):
 ## main.gd._input runs before GUI, so without that a click that dismisses a

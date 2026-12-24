@@ -100,6 +100,11 @@ const PHONE_MAX_SHORT_SIDE := 500.0
 const SIDEWAYS_BASE := Vector2i(1280, 720)
 const UPRIGHT_BASE := Vector2i(720, 720)
 
+## The game's top bar (top_bar.gd), in design px: on a desktop, and on a phone
+## held upright, where its buttons are a finger's height (about 48 CSS px).
+const TOP_BAR_HEIGHT := 40
+const UPRIGHT_TOP_BAR_HEIGHT := 88
+
 var _enabled := false
 var _phone := false
 var _upright := false
@@ -151,6 +156,11 @@ func is_phone() -> bool:
 ## panels use their upright layout (LLM-1410).
 func is_upright() -> bool:
     return _upright
+
+## The top bar's height as the screen is held now, for the bar itself and for
+## whatever must stay clear of it. Taller on a touch screen, where text is bigger.
+func top_bar_height() -> float:
+    return float(UPRIGHT_TOP_BAR_HEIGHT if _upright else text_size(TOP_BAR_HEIGHT))
 
 ## Pure, for the test: a phone whose window is taller than wide.
 static func is_upright_phone(phone: bool, window_size: Vector2i) -> bool:

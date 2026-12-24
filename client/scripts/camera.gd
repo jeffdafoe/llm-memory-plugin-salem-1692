@@ -97,11 +97,6 @@ var _pinch_span: float = 0.0
 ## lands, so main.gd never reads a finger that took part in a pinch as a tap.
 var touch_gesture_was_pinch: bool = false
 
-## Top bar height — the editor's top toolbar is always present and pinned
-## to the top of the viewport, so a constant suffices. Could become a
-## registered Control later if the toolbar ever becomes optional.
-const TOP_BAR_HEIGHT: float = 40.0
-
 ## Register a UI panel. Wheel/pan events whose pointer position falls
 ## inside the panel's global rect (and whose panel is visible in tree)
 ## are treated as UI input, not world input — _is_over_ui returns true,
@@ -203,9 +198,8 @@ func _process(_delta: float) -> void:
 ## Panels self-register via register_ui_panel(self); the editor sidebar
 ## and talk panel both go through that. Adding a new panel requires no
 ## camera changes.
-## The top bar is taller on a touch screen, where its text is bigger.
 func _top_bar_height() -> float:
-    return OrientationGuard.text_size(int(TOP_BAR_HEIGHT))
+    return OrientationGuard.top_bar_height()
 
 func _is_over_ui(pos: Vector2) -> bool:
     if pos.y < _top_bar_height():

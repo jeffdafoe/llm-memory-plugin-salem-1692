@@ -1,70 +1,40 @@
 extends PanelContainer
-## Top bar — title on the left, Edit/Logout buttons on the right.
+## Top bar (LLM-1393): the game's name on the left; on the right the needs, the
+## purse, Pack and Menu. What is wanted less often is in the menu the Menu
+## button opens (game_menu.gd), which the bar makes as `menu`.
 ## Built programmatically to match the dark brown/gold theme.
 
-signal edit_toggled(active: bool)
-signal config_pressed
-signal logout_pressed
-## Inventory icon toggled — payload is the icon's global rect so the
-## inventory panel can anchor itself relative to it. main.gd forwards
-## to the inventory panel's show_at() / close().
+## Pack pressed — payload is the button's global rect so the inventory panel can
+## anchor itself relative to it. main.gd forwards to the inventory panel's
+## show_at() / close().
 signal inventory_toggle_requested(icon_rect: Rect2)
 ## Player clicked the Wake-up button while sleeping (ZBBS-WORK-204
 ## Stage B). main.gd POSTs /api/village/pc/wake; the engine clears
 ## sleeping_until and broadcasts pc_sleep_ended which drives the
 ## fade-out + dream-snippet stop on every connected client.
 signal wake_pressed
-## Shirt icon clicked (LLM-691) — main.gd opens the character creator.
-signal dress_pressed
-## The "Salem 1692" title clicked (LLM-777) — main.gd opens the credits scroll.
-signal title_pressed
 
-const GAME_TITLE := "Salem 1692"
+const GameMenuScript := preload("res://scripts/game_menu.gd")
 
-## The game's name. Beside it, once the world read gives a date, the date
-## stacked over the hour and season.
+## The layer main.gd puts the bar on: above the room window (2), whose dimming
+## fills the screen and takes every press under it, and below the talk panel
+## and the popups (4).
+const LAYER := 3
+
+## The menu's panel. main.gd feeds it and listens to it directly.
+var menu: Control = null
+
 var title_label: Label = null
-var date_label: Label = null
-var hour_label: Label = null
-var season_icon: Label = null
-var season_label: Label = null
-## The whole title group, the credits link (LLM-777).
-var _title_box: Control = null
-var _title_row: HBoxContainer = null
-var _title_stack: PanelContainer = null
-var _title_when: HBoxContainer = null
-
-var edit_button: Button = null
-var config_button: Button = null
-var logout_button: Button = null
-var username_label: Label = null
-## Backing fields for the username label so login_username and
-## character_name can layer cleanly. set_username sets the login
-## fallback; set_character_name overrides while a PC exists. Clearing
-## the character name (PC stops existing, /pc/me returns exists=false)
-## reverts to the login.
-var _login_username: String = ""
-var _character_name: String = ""
-## Inventory icon — clickable Lucide glyph between coin chip and
-## username. Hidden until /pc/me reports an existing PC; toggles a
-## floating panel of the player's pack.
-var inventory_icon: Label = null
-## Shirt icon — opens the character creator. Hidden until /pc/me reports an
-## existing PC (set_dress_visible).
-var dress_icon: Label = null
+## Pack and Menu: a glyph and its word, the glyph alone on a phone held upright.
+var pack_button: Button = null
+var menu_button: Button = null
 ## Cursor tile readout — only visible in edit mode. Shows the tile the
 ## mouse is hovering over so admins can place things at specific
 ## coordinates and interpret list-view "at X,Y" fallbacks.
 var cursor_tile_label: Label = null
-## Coin chip — displays the player's purse with a tooltip listing
-## inventory. Hidden until /pc/me reports an existing PC; talk panel
-## calls set_purse() each time it polls.
+## Coin chip — displays the player's purse. Hidden until /pc/me reports an
+## existing PC; talk panel calls set_purse() each time it polls.
 var coins_label: Label = null
-## Lodging chip (LLM-38). Shows "Lodged at <inn>" when the PC holds a room,
-## so the player knows they already have lodging and doesn't ask a keeper for
-## another. Hidden when the PC holds no room, and (like the coin chip) while
-## sleeping. set_lodging() drives it off /pc/me's lodging field.
-var lodging_label: Label = null
 ## Sleep marker chip (ZBBS-WORK-204 Stage B). Shown only while the
 ## local PC is sleeping. While visible, the purse / needs / inventory
 ## chips are hidden — they read oddly mid-dream, and the sleep
@@ -78,41 +48,31 @@ var wake_button: Button = null
 ## continues polling /pc/me normally, we just keep the chips hidden
 ## until wake. Reset to false on pc_sleep_ended.
 var _sleeping: bool = false
-## Needs chip — displays the PC's hunger / thirst / tiredness as a
-## spelled-out "Hunger 8  Thirst 12  Weariness 4" readout where each
-## word's leading letter is rendered larger than the rest. Each segment
-## is tier-tinted by its own value (so a fine W stays dim even when H
-## peaks). Hidden until /pc/me reports an existing PC. Updated alongside
+## Needs chip — the PC's hunger, thirst and tiredness, each a word over a meter
+## that fills toward NEED_MAX, both tinted by its own value. The numbers are in
+## the tooltip. Hidden until /pc/me reports an existing PC. Updated alongside
 ## the coin chip via the talk panel's needs_changed signal (ZBBS-123).
-##
-## Implemented as a horizontal container whose children are rebuilt on
-## every set_needs() call. Avoids RichTextLabel because its fit_content
-## sizing inside an HBoxContainer interacts poorly with the surrounding
-## layout when the chip starts hidden then becomes visible later.
 var needs_label: HBoxContainer = null
-## The gaps in the row and between the needs, and on a phone held upright.
-const ROW_GAP := 8
-const NEEDS_GAP := 12
-const UPRIGHT_ROW_GAP := 4
-const UPRIGHT_NEEDS_GAP := 6
-var _right_box: HBoxContainer = null
-var _editor_active: bool = false
 
-# Persistent-segment state for the needs HUD (ZBBS-HOME-215). Pre-215
-# set_needs rebuilt the chip's children every poll, killing in-flight
-# tweens and snapping numbers to their new value with no transition.
-# Now segments are built once in _build_needs_chip and updated in
-# place — value changes "gas-pump" tween from old to new, recoveries
-# (new < old) flash a warm brightening on the segment that fades back
-# over ~1.6s. Polling cadence is 10s (talk_panel REFRESH_INTERVAL),
-# well outside the longest animation, so consecutive polls don't
-# overlap their effects.
+## The gaps in the row and between the needs, and on a phone held upright.
+const ROW_GAP := 14
+const NEEDS_GAP := 14
+const UPRIGHT_ROW_GAP := 11
+const UPRIGHT_NEEDS_GAP := 11
+## The name on two lines, and Pack's and Menu's glyphs, upright.
+const UPRIGHT_TITLE := 34
+const UPRIGHT_TITLE_LEADING := -12
+const UPRIGHT_GLYPH := 40
+## Pack and Menu are this much lower than the bar.
+const BUTTON_INSET := 8.0
+var _right_box: HBoxContainer = null
+
+# The needs' segments (ZBBS-HOME-215) are built once in _build_needs_segments
+# and updated in place, so a poll does not break off a recovery pulse.
 const _NEED_KEYS: Array = ["hunger", "thirst", "tiredness"]
-const _NEED_DISPLAY: Dictionary = {
-    "hunger":    ["H", "unger "],
-    "thirst":    ["T", "hirst "],
-    "tiredness": ["W", "eariness "],
-}
+const _NEED_WORDS: Dictionary = {"hunger": "Hunger", "thirst": "Thirst", "tiredness": "Weariness"}
+## A need runs from 0 to this, where its meter is full.
+const NEED_MAX := 24
 const RECOVERY_FLASH_COLOR := Color(1.35, 1.25, 1.05, 1.0)
 # ZBBS-HOME-227: bidirectional pulse amplitude per RGB channel. The
 # pulse oscillates ABOVE white toward warm-flash AND BELOW white
@@ -146,15 +106,8 @@ const RECOVERING_PULSE_PERIOD: float = 1.8        # full sin cycle, seconds
 const RECOVERING_WINDOW_MS: int = 30 * 1000       # 30s — outlives one missed poll
 const RECOVERING_FADE_DURATION: float = 1.0       # post-window settle, seconds
 
-# Per-need segment record: container + the three labels + the
-# in-flight value tween + the currently-rendered integer value (used
-# as the start point for the next gas-pump tween, since the label
-# text is already showing it).
+# Per-need segment record: container, the word and its meter.
 var _need_segments: Dictionary = {}
-# Last value seen per need. -1 sentinel = "no value yet" — first set
-# snaps without animation so the chip shows the right number on the
-# first /pc/me response without a 0→24 roll-up.
-var _prior_needs: Dictionary = {"hunger": -1, "thirst": -1, "tiredness": -1}
 # Per-need pulse-window expiry timestamp (Time.get_ticks_msec()
 # value, NOT a Unix timestamp). 0 = not currently in a pulse window.
 var _recovering_until: Dictionary = {"hunger": 0, "thirst": 0, "tiredness": 0}
@@ -164,11 +117,9 @@ const COLOR_BG = Color(0.12, 0.09, 0.07, 0.95)
 const COLOR_BORDER = Color(0.45, 0.35, 0.22, 1.0)
 const COLOR_TEXT = Color(0.85, 0.75, 0.55, 1.0)
 const COLOR_TEXT_DIM = Color(0.63, 0.56, 0.44, 1.0)
-const COLOR_TITLE_HOVER = Color(0.95, 0.82, 0.58, 1.0)
 const COLOR_BTN_BG = Color(0.35, 0.25, 0.12, 1.0)
 const COLOR_BTN_BORDER = Color(0.55, 0.42, 0.25, 1.0)
-const COLOR_BTN_ACTIVE_BG = Color(0.29, 0.29, 0.19, 1.0)
-const COLOR_BTN_ACTIVE_BORDER = Color(0.54, 0.48, 0.31, 1.0)
+const COLOR_METER = Color(0.25, 0.20, 0.14, 1.0)
 
 var _font: Font = null
 var _icon_font: Font = null
@@ -178,24 +129,8 @@ var _icon_font: Font = null
 # which feel modern). See `notes/codebase/salem/icon-fonts` for the
 # loading + materialization pattern.
 const ICON_CODEPOINT_PACKAGE: int = 0xE129
-# Lucide "volume-2" / "volume-x" — the sound control (LLM-703).
-const ICON_CODEPOINT_VOLUME: int = 0xE1AB
-const ICON_CODEPOINT_VOLUME_X: int = 0xE1AC
-# Lucide "shirt" — the character creator (LLM-691).
-const ICON_CODEPOINT_SHIRT: int = 0xE1CA
-# Lucide season glyphs beside the season's name in the title.
-const SEASON_ICONS := {
-    "winter": 0xE165,  # snowflake
-    "spring": 0xE1EB,  # sprout
-    "summer": 0xE178,  # sun
-    "autumn": 0xE2DE,  # leaf
-}
+const ICON_CODEPOINT_MENU: int = 0xE115
 
-## The speaker icon, and the popup it opens: a volume slider and a mute button.
-var sound_icon: Label = null
-var _sound_popup: PopupPanel = null
-var _sound_slider: HSlider = null
-var _mute_button: Button = null
 
 func _ready() -> void:
     _font = load("res://assets/fonts/IMFellEnglish-Regular.ttf")
@@ -207,387 +142,183 @@ func _ready() -> void:
     panel_style.border_width_bottom = 1
     panel_style.border_color = COLOR_BORDER
     panel_style.content_margin_left = 12.0
-    panel_style.content_margin_right = 12.0
+    panel_style.content_margin_right = 6.0
     panel_style.content_margin_top = 0.0
     panel_style.content_margin_bottom = 0.0
     add_theme_stylebox_override("panel", panel_style)
 
-    # Size: full width, 40px tall (taller on a touch screen, where its text is
-    # bigger), anchored to top
-    custom_minimum_size = Vector2(0, OrientationGuard.text_size(40))
+    # Full width, anchored to top; _fit sets the height.
     anchor_left = 0.0
     anchor_right = 1.0
     anchor_top = 0.0
     anchor_bottom = 0.0
-    offset_bottom = OrientationGuard.text_size(40)
 
-    # HBox: title on left, buttons on right
     var hbox = HBoxContainer.new()
     hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     add_child(hbox)
 
-    # Title: the name, then the date stacked over the hour and season. The box
-    # gives way first when the row is crowded (bigger text on a touch screen),
-    # so the purse, needs and buttons never overflow. It is a plain Control,
-    # not a container, so its minimum width is 0 and the row inside it clips.
-    _title_box = Control.new()
-    _title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    _title_box.clip_contents = true
-    _title_box.mouse_filter = Control.MOUSE_FILTER_STOP
-    _title_box.gui_input.connect(_on_title_input)
-    _title_box.mouse_exited.connect(func(): _set_title_hover(false))
-    hbox.add_child(_title_box)
-
-    # Full height, left edge, as wide as its contents.
-    _title_row = HBoxContainer.new()
-    _title_row.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
-    _title_row.add_theme_constant_override("separation", 12)
-    _title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    _title_box.add_child(_title_row)
-
-    title_label = _title_part(GAME_TITLE, 26, COLOR_TEXT)
-    _title_row.add_child(title_label)
-
-    # The divider is the stack's left border, so it is only as tall as the
-    # two lines, not the whole bar.
-    _title_stack = PanelContainer.new()
-    var divider := StyleBoxFlat.new()
-    divider.draw_center = false
-    divider.border_width_left = 1
-    divider.border_color = COLOR_BORDER
-    divider.content_margin_left = 12.0
-    _title_stack.add_theme_stylebox_override("panel", divider)
-    _title_stack.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-    _title_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    _title_stack.visible = false
-    _title_row.add_child(_title_stack)
-
-    var lines := VBoxContainer.new()
-    lines.add_theme_constant_override("separation", -2)
-    lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    _title_stack.add_child(lines)
-    date_label = _title_part("", 16, COLOR_TEXT)
-    lines.add_child(date_label)
-
-    _title_when = HBoxContainer.new()
-    _title_when.add_theme_constant_override("separation", 4)
-    _title_when.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    lines.add_child(_title_when)
-    hour_label = _title_part("", 14, COLOR_TEXT_DIM)
-    _title_when.add_child(hour_label)
-    season_icon = _title_part("", 12, COLOR_TEXT_DIM)
-    season_icon.add_theme_font_override("font", _icon_font)
-    _title_when.add_child(season_icon)
-    season_label = _title_part("", 14, COLOR_TEXT_DIM)
-    _title_when.add_child(season_label)
+    title_label = _text_label("", 26, COLOR_TEXT)
+    title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    hbox.add_child(title_label)
 
     # Right side container
     _right_box = HBoxContainer.new()
     var right_box := _right_box
-    right_box.add_theme_constant_override("separation", ROW_GAP)
+    right_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     right_box.alignment = BoxContainer.ALIGNMENT_END
     hbox.add_child(right_box)
 
-    # Cursor tile readout. Placed before the username so it reads
-    # "Tile: 42, 17   jeff   Edit  Config  Logout" from left to right.
     # Hidden outside edit mode — this is admin-only information.
-    cursor_tile_label = Label.new()
-    cursor_tile_label.text = ""
+    cursor_tile_label = _text_label("", 14, COLOR_TEXT_DIM)
     cursor_tile_label.visible = false
-    cursor_tile_label.add_theme_color_override("font_color", COLOR_TEXT_DIM)
-    cursor_tile_label.add_theme_font_override("font", _font)
-    cursor_tile_label.add_theme_font_size_override("font_size", OrientationGuard.text_size(14))
-    cursor_tile_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     right_box.add_child(cursor_tile_label)
 
-    # Body-needs chip (ZBBS-123). Spells out "Hunger 24  Thirst 24
-    # Weariness 0" with the leading letter at font_size 18 and the rest
-    # of each word + value at font_size 10. Each need is tier-tinted by
-    # its own value (default → dim, mild → amber, red → orange, peak →
-    # bright red), so a fine W stays dim even when H peaks. Sits before
-    # the coin chip so personal stats (body, then purse) read together
-    # left-to-right. Built as nested HBoxContainers so each segment can
-    # combine two Label children of different sizes; the chip's children
-    # are rebuilt by set_needs() on each update. Hidden until set_needs
-    # is called with non-empty data.
+    # Body-needs chip (ZBBS-123). Each need is tier-tinted by its own value
+    # (default → dim, mild → amber, red → orange, peak → bright red), so a fine
+    # one stays dim even when another peaks. Hidden until set_needs is called
+    # with non-empty data.
     needs_label = HBoxContainer.new()
-    needs_label.add_theme_constant_override("separation", NEEDS_GAP)
     needs_label.visible = false
     needs_label.mouse_filter = Control.MOUSE_FILTER_PASS
     right_box.add_child(needs_label)
-
     # ZBBS-HOME-215: build the per-need segments once, here, so set_needs
-    # can update them in place (preserving in-flight tweens). The chip
-    # stays hidden until set_needs receives a non-empty dictionary, but
-    # the segment children sit ready under it.
+    # can update them in place.
     _build_needs_segments()
 
-    # Coins chip — period-flavored "P 25" (silver pence). Hidden until
-    # the talk panel reports the player has a PC with coins. Tooltip
-    # spelled out via mouse hover handler since Label.tooltip_text only
-    # renders on a delay; for now the label-only readout is enough.
-    coins_label = Label.new()
-    coins_label.text = ""
+    coins_label = _text_label("", 18, Color(0.92, 0.78, 0.42, 1.0))
     coins_label.visible = false
-    coins_label.add_theme_color_override("font_color", Color(0.92, 0.78, 0.42, 1.0))
-    coins_label.add_theme_font_override("font", _font)
-    coins_label.add_theme_font_size_override("font_size", OrientationGuard.text_size(16))
-    coins_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     coins_label.mouse_filter = Control.MOUSE_FILTER_PASS
     right_box.add_child(coins_label)
 
-    # Lodging chip (LLM-38) — "Lodged at <inn>" when the PC holds a room. Hidden
-    # until set_lodging() reports active lodging; the full "paid through …" detail
-    # lives in the tooltip to keep the bar compact.
-    lodging_label = Label.new()
-    lodging_label.text = ""
-    lodging_label.visible = false
-    lodging_label.add_theme_color_override("font_color", Color(0.72, 0.86, 0.74, 1.0))
-    lodging_label.add_theme_font_override("font", _font)
-    lodging_label.add_theme_font_size_override("font_size", OrientationGuard.text_size(16))
-    lodging_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    lodging_label.mouse_filter = Control.MOUSE_FILTER_PASS
-    right_box.add_child(lodging_label)
-
-    # Inventory icon — Lucide "package" glyph, clickable Label rather
-    # than a Button so it sits flush in the bar (Buttons drag in their
-    # own border / padding / focus rect; Labels look like part of the
-    # text flow). Hidden until set_inventory() reports a non-empty
-    # state; visibility tracks the coin chip.
-    inventory_icon = Label.new()
-    inventory_icon.text = String.chr(ICON_CODEPOINT_PACKAGE)
-    inventory_icon.add_theme_font_override("font", _icon_font)
-    inventory_icon.add_theme_font_size_override("font_size", OrientationGuard.text_size(18))
-    inventory_icon.add_theme_color_override("font_color", COLOR_TEXT_DIM)
-    inventory_icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    inventory_icon.visible = false
-    inventory_icon.tooltip_text = "Your pack"
-    inventory_icon.mouse_filter = Control.MOUSE_FILTER_STOP
-    inventory_icon.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-    inventory_icon.gui_input.connect(_on_inventory_icon_input)
-    inventory_icon.mouse_entered.connect(func(): inventory_icon.add_theme_color_override("font_color", COLOR_TEXT))
-    inventory_icon.mouse_exited.connect(func(): inventory_icon.add_theme_color_override("font_color", COLOR_TEXT_DIM))
-    right_box.add_child(inventory_icon)
-
-    dress_icon = Label.new()
-    dress_icon.text = String.chr(ICON_CODEPOINT_SHIRT)
-    dress_icon.add_theme_font_override("font", _icon_font)
-    dress_icon.add_theme_font_size_override("font_size", OrientationGuard.text_size(18))
-    dress_icon.add_theme_color_override("font_color", COLOR_TEXT_DIM)
-    dress_icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    dress_icon.visible = false
-    dress_icon.tooltip_text = "Your clothes"
-    dress_icon.mouse_filter = Control.MOUSE_FILTER_STOP
-    dress_icon.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-    dress_icon.gui_input.connect(_on_dress_icon_input)
-    dress_icon.mouse_entered.connect(func(): dress_icon.add_theme_color_override("font_color", COLOR_TEXT))
-    dress_icon.mouse_exited.connect(func(): dress_icon.add_theme_color_override("font_color", COLOR_TEXT_DIM))
-    right_box.add_child(dress_icon)
-
-    _build_sound_control(right_box)
-
-    # Username label
-    username_label = Label.new()
-    username_label.text = ""
-    username_label.add_theme_color_override("font_color", COLOR_TEXT_DIM)
-    username_label.add_theme_font_override("font", _font)
-    username_label.add_theme_font_size_override("font_size", OrientationGuard.text_size(16))
-    username_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    right_box.add_child(username_label)
-
-    # Edit button (hidden until auth confirms can_edit)
-    edit_button = _make_button("Edit")
-    edit_button.visible = false
-    edit_button.pressed.connect(_on_edit_pressed)
-    right_box.add_child(edit_button)
-
-    # Config button — hidden until auth confirms can_edit, since the panel now
-    # contains admin-only world controls instead of the old asset reference.
-    config_button = _make_button("Config")
-    config_button.visible = false
-    config_button.pressed.connect(_on_config_pressed)
-    right_box.add_child(config_button)
-
-    # Sleep marker chip (ZBBS-WORK-204 Stage B). Sits between the
-    # username and the Edit button so the wake button reads as a
-    # primary action while the marker is up. Hidden by default;
-    # set_sleep_state(true, ...) shows it and hides the per-PC
-    # chips alongside.
+    # Sleep marker chip (ZBBS-WORK-204 Stage B). Hidden by default;
+    # set_sleep_state(true, ...) shows it and hides the per-PC chips.
     sleep_chip = HBoxContainer.new()
     sleep_chip.add_theme_constant_override("separation", 8)
     sleep_chip.visible = false
-    sleep_label = Label.new()
-    sleep_label.text = ""
-    sleep_label.add_theme_color_override("font_color", Color(0.78, 0.82, 0.95, 1.0))
-    sleep_label.add_theme_font_override("font", _font)
-    sleep_label.add_theme_font_size_override("font_size", OrientationGuard.text_size(16))
-    sleep_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    sleep_label = _text_label("", 16, Color(0.78, 0.82, 0.95, 1.0))
     sleep_chip.add_child(sleep_label)
-    wake_button = _make_button("Wake up")
+    wake_button = _make_button()
+    wake_button.text = "Wake up"
     wake_button.pressed.connect(_on_wake_pressed)
     sleep_chip.add_child(wake_button)
     right_box.add_child(sleep_chip)
 
-    # Logout button
-    logout_button = _make_button("Logout")
-    logout_button.pressed.connect(_on_logout_pressed)
-    right_box.add_child(logout_button)
+    # Hidden until /pc/me reports a PC; visibility tracks the coin chip.
+    pack_button = _make_icon_button(ICON_CODEPOINT_PACKAGE, "Pack")
+    pack_button.tooltip_text = "Your pack"
+    pack_button.visible = false
+    pack_button.pressed.connect(func(): inventory_toggle_requested.emit(pack_button.get_global_rect()))
+    right_box.add_child(pack_button)
 
-    get_tree().root.size_changed.connect(_fit_width)
-    _fit_width()
+    menu_button = _make_icon_button(ICON_CODEPOINT_MENU, "Menu")
+    right_box.add_child(menu_button)
 
-## On a phone held upright (LLM-1410) the row is 720 design px wide: the game's
-## name, the character's and the lodging chip stay off it, so the needs, the
-## purse, the icons, Wake up and Logout fit.
-func _fit_width() -> void:
+    var menu_layer := CanvasLayer.new()
+    menu_layer.layer = GameMenuScript.LAYER
+    menu = GameMenuScript.new()
+    menu.opener = menu_button
+    menu_layer.add_child(menu)
+    add_child(menu_layer)
+    menu_button.pressed.connect(menu.toggle)
+    menu.visibility_changed.connect(_show_menu_open)
+    # A CanvasLayer does not follow its parent: at logout the bar goes, and an
+    # open menu would stay over the login screen.
+    visibility_changed.connect(func():
+        if not visible:
+            menu.close())
+
+    get_tree().root.size_changed.connect(_fit)
+    _fit()
+
+
+## Size the bar for the screen as it is held now. Upright, a phone is 720
+## design px wide (LLM-1410): the name goes on two lines, the buttons show their
+## glyph alone, and the bar is as tall as a finger.
+func _fit() -> void:
     var upright: bool = OrientationGuard.is_upright()
-    username_label.visible = not upright
+    var height: float = OrientationGuard.top_bar_height()
+    custom_minimum_size.y = height
+    offset_bottom = height
+    title_label.text = "Salem\n1692" if upright else "Salem 1692"
+    title_label.add_theme_font_size_override("font_size", UPRIGHT_TITLE if upright else OrientationGuard.text_size(26))
+    title_label.add_theme_constant_override("line_spacing", UPRIGHT_TITLE_LEADING if upright else 0)
     _right_box.add_theme_constant_override("separation", UPRIGHT_ROW_GAP if upright else ROW_GAP)
     needs_label.add_theme_constant_override("separation", UPRIGHT_NEEDS_GAP if upright else NEEDS_GAP)
-    _refresh_title()
-    _show_home_chip()
+    var button_height := height - BUTTON_INSET
+    wake_button.custom_minimum_size.y = button_height
+    for button in [pack_button, menu_button]:
+        var row: HBoxContainer = button.get_child(0)
+        row.get_child(0).add_theme_font_size_override("font_size",
+            UPRIGHT_GLYPH if upright else OrientationGuard.text_size(17))
+        row.get_child(1).visible = not upright
+        # A Button does not grow round its children.
+        button.custom_minimum_size = Vector2(button_height if upright \
+            else row.get_combined_minimum_size().x + 2.0 * OrientationGuard.text_size(10), button_height)
     if _sleeping:
         set_sleep_state(true, _sleep_place, _sleep_wake_at)
 
-## The speaker icon (a clickable Label, like the inventory icon) and its
-## popup. The popup is a PopupPanel so a click anywhere else closes it.
-func _build_sound_control(box: HBoxContainer) -> void:
-    sound_icon = Label.new()
-    sound_icon.add_theme_font_override("font", _icon_font)
-    sound_icon.add_theme_font_size_override("font_size", OrientationGuard.text_size(18))
-    sound_icon.add_theme_color_override("font_color", COLOR_TEXT_DIM)
-    sound_icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    sound_icon.tooltip_text = "Sound"
-    sound_icon.mouse_filter = Control.MOUSE_FILTER_STOP
-    sound_icon.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-    sound_icon.gui_input.connect(_on_sound_icon_input)
-    sound_icon.mouse_entered.connect(func(): sound_icon.add_theme_color_override("font_color", COLOR_TEXT))
-    sound_icon.mouse_exited.connect(func(): sound_icon.add_theme_color_override("font_color", COLOR_TEXT_DIM))
-    box.add_child(sound_icon)
 
-    _sound_popup = PopupPanel.new()
-    var style := StyleBoxFlat.new()
-    style.bg_color = COLOR_BG
-    style.border_color = COLOR_BTN_BORDER
-    style.set_border_width_all(1)
-    style.set_corner_radius_all(3)
-    style.set_content_margin_all(10.0)
-    _sound_popup.add_theme_stylebox_override("panel", style)
-    var row := HBoxContainer.new()
-    row.add_theme_constant_override("separation", 10)
-    _mute_button = _make_button("Mute")
-    _mute_button.pressed.connect(func(): _set_sound(Sound.volume, not Sound.muted))
-    row.add_child(_mute_button)
-    _sound_slider = HSlider.new()
-    _sound_slider.min_value = 0.0
-    _sound_slider.max_value = 1.0
-    _sound_slider.step = 0.05
-    _sound_slider.custom_minimum_size = Vector2(140, 0)
-    _sound_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-    _sound_slider.value_changed.connect(func(v: float): _set_sound(v, false))
-    row.add_child(_sound_slider)
-    _sound_popup.add_child(row)
-    add_child(_sound_popup)
-    _sync_sound_control()
+## Menu looks pressed while its panel is open.
+func _show_menu_open() -> void:
+    menu_button.add_theme_stylebox_override("normal",
+        menu_button.get_theme_stylebox("hover") if menu.visible else _button_box(false))
 
 
-func _on_sound_icon_input(event: InputEvent) -> void:
-    if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-        get_viewport().set_input_as_handled()
-        _sync_sound_control()
-        var r := sound_icon.get_global_rect()
-        _sound_popup.reset_size()
-        var x := r.end.x - _sound_popup.size.x
-        _sound_popup.popup(Rect2i(Vector2i(int(maxf(x, 0.0)), int(r.end.y + 6.0)), _sound_popup.size))
+## A bar label: the village font at a touch-scaled size, centred in the bar.
+func _text_label(text: String, font_size: int, color: Color) -> Label:
+    var label := Label.new()
+    label.text = text
+    label.add_theme_color_override("font_color", color)
+    label.add_theme_font_override("font", _font)
+    label.add_theme_font_size_override("font_size", OrientationGuard.text_size(font_size))
+    label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    return label
 
 
-## Moving the slider unmutes — a player turning it up wants to hear it.
-func _set_sound(v: float, mute: bool) -> void:
-    if not is_equal_approx(v, Sound.volume):
-        Sound.set_volume(v)
-    if mute != Sound.muted:
-        Sound.set_muted(mute)
-    _sync_sound_control()
-
-
-func _sync_sound_control() -> void:
-    var silent: bool = Sound.muted or Sound.volume <= 0.0
-    sound_icon.text = String.chr(ICON_CODEPOINT_VOLUME_X if silent else ICON_CODEPOINT_VOLUME)
-    _mute_button.text = "Unmute" if Sound.muted else "Mute"
-    _sound_slider.set_value_no_signal(Sound.volume)
-
-
-func _make_button(label: String) -> Button:
-    var btn = Button.new()
-    btn.text = label
-    btn.flat = false
-    btn.add_theme_color_override("font_color", COLOR_TEXT_DIM)
-    btn.add_theme_color_override("font_hover_color", COLOR_TEXT)
+func _make_button() -> Button:
+    var btn := Button.new()
+    btn.focus_mode = Control.FOCUS_NONE
+    btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+    for state in ["font_color", "font_hover_color", "font_pressed_color"]:
+        btn.add_theme_color_override(state, COLOR_TEXT)
     btn.add_theme_font_override("font", _font)
-    btn.add_theme_font_size_override("font_size", OrientationGuard.text_size(16))
-
-    var normal_style = StyleBoxFlat.new()
-    normal_style.bg_color = Color(0.17, 0.14, 0.10, 1.0)
-    normal_style.border_width_left = 1
-    normal_style.border_width_top = 1
-    normal_style.border_width_right = 1
-    normal_style.border_width_bottom = 1
-    normal_style.border_color = Color(0.35, 0.28, 0.18, 1.0)
-    normal_style.corner_radius_top_left = 3
-    normal_style.corner_radius_top_right = 3
-    normal_style.corner_radius_bottom_left = 3
-    normal_style.corner_radius_bottom_right = 3
-    normal_style.content_margin_left = 12.0
-    normal_style.content_margin_right = 12.0
-    normal_style.content_margin_top = 4.0
-    normal_style.content_margin_bottom = 4.0
-    btn.add_theme_stylebox_override("normal", normal_style)
-
-    var hover_style = normal_style.duplicate()
-    hover_style.bg_color = COLOR_BTN_BG
-    hover_style.border_color = COLOR_BTN_BORDER
-    btn.add_theme_stylebox_override("hover", hover_style)
-
-    var pressed_style = normal_style.duplicate()
-    pressed_style.bg_color = Color(0.25, 0.18, 0.08, 1.0)
-    btn.add_theme_stylebox_override("pressed", pressed_style)
-
+    btn.add_theme_font_size_override("font_size", OrientationGuard.text_size(17))
+    btn.add_theme_stylebox_override("normal", _button_box(false))
+    btn.add_theme_stylebox_override("hover", _button_box(true))
+    btn.add_theme_stylebox_override("pressed", _button_box(true))
     return btn
 
-## Set the login username — the fallback label shown before /pc/me lands
-## or when the player has no PC yet. set_character_name overrides this
-## while a PC exists; clearing the character name (empty string) reverts
-## to whatever was stashed here.
-func set_username(name: String) -> void:
-    _login_username = name
-    _refresh_name_label()
+
+## The glyph and the word are two labels, as each needs its own font.
+func _make_icon_button(icon: int, word: String) -> Button:
+    var btn := _make_button()
+    btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+    var row := HBoxContainer.new()
+    row.set_anchors_preset(Control.PRESET_FULL_RECT)
+    row.alignment = BoxContainer.ALIGNMENT_CENTER
+    row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    row.add_theme_constant_override("separation", OrientationGuard.text_size(7))
+    var glyph := _text_label(String.chr(icon), 17, COLOR_TEXT)
+    glyph.add_theme_font_override("font", _icon_font)
+    row.add_child(glyph)
+    row.add_child(_text_label(word, 17, COLOR_TEXT))
+    btn.add_child(row)
+    return btn
 
 
-## Set the in-world character name for the active PC. Empty string
-## clears the override and reverts to the login username — used when
-## /pc/me reports the PC no longer exists (deletion, mid-session
-## logout-elsewhere). Called by main.gd whenever the talk panel emits
-## character_name_changed from a fresh /pc/me snapshot.
-func set_character_name(name: String) -> void:
-    _character_name = name
-    _refresh_name_label()
+func _button_box(lit: bool) -> StyleBoxFlat:
+    var box := StyleBoxFlat.new()
+    box.bg_color = COLOR_BTN_BG if lit else Color(0.17, 0.14, 0.10, 1.0)
+    box.border_color = COLOR_BTN_BORDER if lit else Color(0.35, 0.28, 0.18, 1.0)
+    box.set_border_width_all(1)
+    box.set_corner_radius_all(4)
+    box.content_margin_left = 12.0
+    box.content_margin_right = 12.0
+    return box
 
 
-func _refresh_name_label() -> void:
-    if username_label == null:
-        return
-    if _character_name != "":
-        username_label.text = _character_name
-        username_label.add_theme_color_override("font_color", COLOR_TEXT)
-    else:
-        username_label.text = _login_username
-        username_label.add_theme_color_override("font_color", COLOR_TEXT_DIM)
-
-## Update the coins chip. Hidden when the player has no PC yet (called
-## with -1). Inventory rendering moved to the dedicated panel post the
-## pack-icon ship; this method now only owns the coin chip itself, and
-## inventory_lines is preserved as a parameter for backward compat with
-## the existing main.gd wiring (ignored here).
+## Update the coins chip and show Pack. Hidden when the player has no PC yet
+## (called with -1). inventory_lines is unused: the pack has its own panel.
 func set_purse(coins: int, _inventory_lines: Array) -> void:
     if coins_label == null:
         return
@@ -596,202 +327,22 @@ func set_purse(coins: int, _inventory_lines: Array) -> void:
         # The cached value reapplies on the next set_purse poll
         # after wake (talk_panel polls every 10s).
         coins_label.visible = false
-        if inventory_icon != null:
-            inventory_icon.visible = false
+        pack_button.visible = false
         return
     coins_label.text = "%d c" % coins
     coins_label.tooltip_text = "Your purse: %d coins." % coins
     coins_label.visible = true
-    if inventory_icon != null:
-        inventory_icon.visible = true
-
-
-## Drive the lodging chip from /pc/me's lodging field (LLM-38). An empty
-## inn_name means the PC holds no room — clear and hide the chip. Hidden while
-## sleeping like the other per-PC chips; set_sleep_state restores it on wake.
-func set_lodging(inn_name: String, until_label: String) -> void:
-    _lodged_inn = inn_name
-    _lodged_until = until_label
-    _show_home_chip()
-
-
-## Drive the same chip from /pc/me's camp field (LLM-798): with no room, a
-## pitched tent reads "Home: your tent". place is where it stands ("by the Inn").
-func set_camp(pitched: bool, place: String) -> void:
-    _camp_pitched = pitched
-    _camp_place = place
-    _show_home_chip()
+    pack_button.visible = true
 
 
 ## What the sleep chip was last told, to write it again when the phone turns.
 var _sleep_place := ""
 var _sleep_wake_at := ""
-var _lodged_inn := ""
-var _lodged_until := ""
-var _camp_pitched := false
-var _camp_place := ""
 
 
-## A paid room shows first ("Lodged at …"); else a pitched tent; else nothing.
-func _show_home_chip() -> void:
-    if lodging_label == null:
-        return
-    if _lodged_inn != "":
-        lodging_label.text = "Lodged at %s" % _lodged_inn
-        if _lodged_until != "":
-            lodging_label.tooltip_text = "You have a room at %s, paid %s." % [_lodged_inn, _lodged_until]
-        else:
-            lodging_label.tooltip_text = "You have a room at %s." % _lodged_inn
-    elif _camp_pitched:
-        lodging_label.text = "Home: your tent"
-        lodging_label.tooltip_text = "Your tent is pitched %s." % _camp_place if _camp_place != "" else "Your tent is pitched."
-    else:
-        # Clear so a stale value can't reappear when set_sleep_state restores
-        # chips on wake.
-        lodging_label.text = ""
-        lodging_label.visible = false
-        return
-    lodging_label.visible = not _sleeping and not OrientationGuard.is_upright()
-
-
-## gui_input handler on the inventory icon. Treat any left-click as a
-## toggle request and emit upward; main.gd routes to the inventory
-## panel's show_at() / close() based on its current visibility. The
-## global rect of the icon goes along so the panel can anchor itself.
-func _on_inventory_icon_input(event: InputEvent) -> void:
-    if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-        inventory_toggle_requested.emit(inventory_icon.get_global_rect())
-        get_viewport().set_input_as_handled()
-
-const MONTH_NAMES := ["January", "February", "March", "April", "May", "June",
-    "July", "August", "September", "October", "November", "December"]
-
-var _title_date: String = ""
-var _title_season: String = ""
-var _title_month_overridden: bool = false
-var _title_hour: int = -1
-
-## Show the village date and season in the title (LLM-840). village_date is
-## the world read's "1692-10-22", season its "autumn". month_overridden marks
-## the date while the operator month override is on (LLM-889).
-func set_village_date(village_date: String, season: String, month_overridden: bool = false) -> void:
-    _title_date = village_date
-    _title_season = season
-    _title_month_overridden = month_overridden
-    _refresh_title()
-
-## Show the village's hour in the title (LLM-854); -1 leaves it off.
-func set_village_hour(hour: int) -> void:
-    _title_hour = hour
-    _refresh_title()
-
-## The date over "5pm · <leaf> Autumn". The hour is left off when it is -1
-## (unknown), the season when it is missing or not one the engine names; the
-## whole stack is hidden when the date is missing or malformed, leaving only
-## the game's name.
-func _refresh_title() -> void:
-    if _title_stack == null:
-        return
-    var date := date_line(_title_date)
-    _title_stack.visible = date != ""
-    # A phone held upright has no room for both: the date stands for the name.
-    title_label.visible = not (OrientationGuard.is_upright() and _title_stack.visible)
-    if date != "" and _title_month_overridden:
-        date += " (override)"
-    date_label.text = date
-    var hour := hour_text(_title_hour)
-    var season := season_name(_title_season)
-    hour_label.text = hour + (" ·" if hour != "" and season != "" else "")
-    hour_label.visible = hour != ""
-    season_icon.text = String.chr(SEASON_ICONS[_title_season]) if season != "" else ""
-    season_icon.visible = season != ""
-    season_label.text = season
-    season_label.visible = season != ""
-    _title_when.visible = hour != "" or season != ""
-
-## "22 October" for a well-formed "YYYY-MM-DD" date — the year is in the game's
-## name; "" when the date is missing or malformed.
-static func date_line(village_date: String) -> String:
-    var parts := village_date.split("-")
-    if parts.size() == 3 and parts[0].is_valid_int() and parts[1].is_valid_int() and parts[2].is_valid_int():
-        var month := int(parts[1])
-        var day := int(parts[2])
-        if month >= 1 and month <= 12 and day >= 1 and day <= 31:
-            return "%d %s" % [day, MONTH_NAMES[month - 1]]
-    return ""
-
-## "Autumn" for a season the engine names (sim.SeasonOf); "" otherwise.
-static func season_name(season: String) -> String:
-    return season.capitalize() if SEASON_ICONS.has(season) else ""
-
-## "3pm" for hour 15, "12am" midnight, "12pm" noon; "" for an hour out of 0–23.
-static func hour_text(hour: int) -> String:
-    if hour < 0 or hour > 23:
-        return ""
-    var twelve := hour % 12
-    if twelve == 0:
-        twelve = 12
-    return "%d%s" % [twelve, "am" if hour < 12 else "pm"]
-
-## The title box fills the row's spare width, so only the title itself is the
-## credits link: hover, the hand cursor and the click all stop at its end.
-func _on_title_input(event: InputEvent) -> void:
-    if not (event is InputEventMouse):
-        return
-    var over_text: bool = event.position.x <= _title_width()
-    _set_title_hover(over_text)
-    if over_text and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-        title_pressed.emit()
-        get_viewport().set_input_as_handled()
-
-## How far the name and, when shown, the date stack reach into the title box.
-func _title_width() -> float:
-    var last: Control = _title_stack if _title_stack.visible else title_label
-    return _title_row.position.x + last.position.x + last.size.x
-
-func _set_title_hover(on: bool) -> void:
-    var color: Color = COLOR_TITLE_HOVER if on else COLOR_TEXT
-    title_label.add_theme_color_override("font_color", color)
-    date_label.add_theme_color_override("font_color", color)
-    _title_box.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if on else Control.CURSOR_ARROW
-
-## A title label: the village font at a touch-scaled size, no extra line gap,
-## centred in the bar, clicks passing to the title box.
-func _title_part(text: String, font_size: int, color: Color) -> Label:
-    var label := Label.new()
-    label.text = text
-    label.add_theme_color_override("font_color", color)
-    label.add_theme_font_override("font", _font)
-    label.add_theme_font_size_override("font_size", OrientationGuard.text_size(font_size))
-    label.add_theme_constant_override("line_spacing", 0)
-    label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    return label
-
-func _on_dress_icon_input(event: InputEvent) -> void:
-    if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-        dress_pressed.emit()
-        get_viewport().set_input_as_handled()
-
-func set_dress_visible(show: bool) -> void:
-    if dress_icon != null:
-        dress_icon.visible = show
-
-## Update the body-needs chip (ZBBS-123, animated ZBBS-HOME-215).
-## `needs` is a Dictionary keyed by 'hunger' / 'thirst' / 'tiredness'
-## with int values 0..24. Empty dictionary hides the chip.
-##
-## Animation behavior:
-##   - First non-empty call snaps each value into place (no tween),
-##     so the chip shows the right number on the first /pc/me response
-##     without a 0→24 roll-up.
-##   - Subsequent calls tween the displayed integer from the prior
-##     value to the new one over VALUE_TWEEN_DURATION ("gas-pump"
-##     style — the digits roll instead of snap).
-##   - When a need decreases (recovery, e.g. dwelling at a Shade Tree
-##     pulls tiredness down), the segment flashes a warm brightening
-##     and fades back over RECOVERY_FLASH_DURATION. Player gets a
-##     visible signal that resting is doing something.
+## Update the body-needs chip (ZBBS-123). `needs` is a Dictionary keyed by
+## 'hunger' / 'thirst' / 'tiredness' with int values 0..24. Empty dictionary
+## hides the chip.
 ##
 ## Tier thresholds are hardcoded to engine defaults (mild ≥ 8, red ≥
 ## 18, peak = 24). If an admin tunes the server thresholds the HUD
@@ -808,71 +359,58 @@ func set_needs(needs: Dictionary) -> void:
         needs_label.visible = false
         return
     needs_label.visible = true
-    var h := int(needs.get("hunger", 0))
-    var t := int(needs.get("thirst", 0))
-    var w := int(needs.get("tiredness", 0))
-    needs_label.tooltip_text = "Hunger: %d / 24\nThirst: %d / 24\nTiredness: %d / 24" % [h, t, w]
-    _update_need_segment("hunger", h)
-    _update_need_segment("thirst", t)
-    _update_need_segment("tiredness", w)
+    var lines: PackedStringArray = []
+    for key in _NEED_KEYS:
+        var value := int(needs.get(key, 0))
+        lines.append("%s: %d / %d" % [_NEED_WORDS[key], value, NEED_MAX])
+        _update_need_segment(key, value)
+    needs_label.tooltip_text = "\n".join(lines)
 
-## Build the persistent per-need segments under needs_label. Called
-## once from _ready. Each segment is a horizontal triplet —
-## cap (16pt) + lowercase rest (10pt) + value (16pt) — kept alive
-## across set_needs calls so the recovery pulse modulate is stable.
-##
-## ZBBS-HOME-218: the slot-reel from #217 broke the segment layout
-## (the Control wrapper made values render as superscripts) and was
-## reverted. The value just snaps to its new text. The continuous
-## pulse window does the visual signaling.
+
+## Build the persistent per-need segments under needs_label: the word over its
+## meter. Called once from _ready and kept alive across set_needs calls so the
+## recovery pulse modulate is stable. The meters are all as long, so that two
+## needs can be compared.
 func _build_needs_segments() -> void:
     for key in _NEED_KEYS:
-        var meta: Array = _NEED_DISPLAY[key]
-        var segment := HBoxContainer.new()
-        segment.add_theme_constant_override("separation", 0)
-        var cap_label := _make_need_label(meta[0], 16, COLOR_TEXT_DIM)
-        var rest_label := _make_need_label(meta[1], 10, COLOR_TEXT_DIM)
-        var value_label := _make_need_label("0", 16, COLOR_TEXT_DIM)
-        segment.add_child(cap_label)
-        segment.add_child(rest_label)
-        segment.add_child(value_label)
+        var segment := VBoxContainer.new()
+        segment.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        segment.add_theme_constant_override("separation", OrientationGuard.text_size(2))
+        segment.mouse_filter = Control.MOUSE_FILTER_PASS
+        var word := _text_label(_NEED_WORDS[key], 16, COLOR_TEXT_DIM)
+        word.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        segment.add_child(word)
+        var meter := ProgressBar.new()
+        meter.max_value = NEED_MAX
+        meter.show_percentage = false
+        meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        meter.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+        meter.custom_minimum_size = Vector2(OrientationGuard.text_size(48), OrientationGuard.text_size(6))
+        meter.add_theme_stylebox_override("background", _meter_box(COLOR_METER))
+        meter.add_theme_stylebox_override("fill", _meter_box(COLOR_TEXT_DIM))
+        segment.add_child(meter)
         needs_label.add_child(segment)
-        _need_segments[key] = {
-            "container":  segment,
-            "cap_label":  cap_label,
-            "rest_label": rest_label,
-            "value_label": value_label,
-        }
+        _need_segments[key] = {"container": segment, "word": word, "meter": meter}
 
-## Apply a need value update to a single segment. Color always
-## refreshes (so a tier crossover paints immediately). The value
-## label snaps to the new text — the visual recovery signal is the
-## continuous pulse engaged from server-side dwelling state, not
-## from the value transition itself. ZBBS-HOME-218 reverted the
-## #217 slot-reel after the Control wrapper broke the segment's
-## layout (values rendered as superscripts).
+
+func _meter_box(color: Color) -> StyleBoxFlat:
+    var box := StyleBoxFlat.new()
+    box.bg_color = color
+    box.set_corner_radius_all(2)
+    return box
+
+
+## Apply a need value to its segment. Color always refreshes, so a tier
+## crossover paints immediately. The visual recovery signal is the continuous
+## pulse engaged from server-side dwelling state, not the value's change.
 func _update_need_segment(key: String, new_val: int) -> void:
     var seg = _need_segments.get(key)
     if seg == null:
         return
     var color := _tier_color(new_val)
-    seg.cap_label.add_theme_color_override("font_color", color)
-    seg.rest_label.add_theme_color_override("font_color", color)
-    seg.value_label.add_theme_color_override("font_color", color)
-    seg.value_label.text = "%d" % new_val
-    _prior_needs[key] = new_val
-
-## Construct a single Label inside a need segment with the given size
-## and color. Vertically centered so labels of different sizes line up
-## around the middle of the bar — matches the coin chip's alignment.
-func _make_need_label(text: String, size: int, color: Color) -> Label:
-    var label := Label.new()
-    label.text = text
-    label.add_theme_color_override("font_color", color)
-    label.add_theme_font_override("font", _font)
-    label.add_theme_font_size_override("font_size", OrientationGuard.text_size(size))
-    label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    return label
+    seg.word.add_theme_color_override("font_color", color)
+    seg.meter.add_theme_stylebox_override("fill", _meter_box(color))
+    seg.meter.value = new_val
 
 ## ZBBS-HOME-218: engage the recovery pulse on every segment whose
 ## attribute appears in `attrs`, refreshing the window from now.
@@ -904,7 +442,6 @@ func _tier_color(value: int) -> Color:
         return Color(0.88, 0.74, 0.35, 1.0)
     return COLOR_TEXT_DIM
 
-
 ## Update the cursor tile readout. Called from main.gd when the editor
 ## emits a cursor_tile_changed signal.
 func set_cursor_tile(x: int, y: int) -> void:
@@ -921,76 +458,11 @@ func set_cursor_tile_visible(show: bool) -> void:
     if not show:
         cursor_tile_label.text = ""
 
-## The editor is desktop-only, so Edit and Config never show on a touch screen.
-func set_edit_visible(show: bool) -> void:
-    edit_button.visible = show and not OrientationGuard.is_touch()
-
-func set_config_visible(show: bool) -> void:
-    config_button.visible = show and not OrientationGuard.is_touch()
-
-func _on_edit_pressed() -> void:
-    _editor_active = not _editor_active
-    _update_edit_button_style()
-    edit_toggled.emit(_editor_active)
-
-func _update_edit_button_style() -> void:
-    if _editor_active:
-        var active_style = StyleBoxFlat.new()
-        active_style.bg_color = COLOR_BTN_ACTIVE_BG
-        active_style.border_width_left = 1
-        active_style.border_width_top = 1
-        active_style.border_width_right = 1
-        active_style.border_width_bottom = 1
-        active_style.border_color = COLOR_BTN_ACTIVE_BORDER
-        active_style.corner_radius_top_left = 3
-        active_style.corner_radius_top_right = 3
-        active_style.corner_radius_bottom_left = 3
-        active_style.corner_radius_bottom_right = 3
-        active_style.content_margin_left = 12.0
-        active_style.content_margin_right = 12.0
-        active_style.content_margin_top = 4.0
-        active_style.content_margin_bottom = 4.0
-        edit_button.add_theme_stylebox_override("normal", active_style)
-        edit_button.add_theme_color_override("font_color", Color(0.78, 0.72, 0.48, 1.0))
-    else:
-        # Reset to default style (must match _make_button's normal style)
-        var normal_style = StyleBoxFlat.new()
-        normal_style.bg_color = Color(0.17, 0.14, 0.10, 1.0)
-        normal_style.border_width_left = 1
-        normal_style.border_width_top = 1
-        normal_style.border_width_right = 1
-        normal_style.border_width_bottom = 1
-        normal_style.border_color = Color(0.35, 0.28, 0.18, 1.0)
-        normal_style.corner_radius_top_left = 3
-        normal_style.corner_radius_top_right = 3
-        normal_style.corner_radius_bottom_left = 3
-        normal_style.corner_radius_bottom_right = 3
-        normal_style.content_margin_left = 12.0
-        normal_style.content_margin_right = 12.0
-        normal_style.content_margin_top = 4.0
-        normal_style.content_margin_bottom = 4.0
-        edit_button.add_theme_stylebox_override("normal", normal_style)
-        edit_button.add_theme_color_override("font_color", COLOR_TEXT_DIM)
-
-## Force the edit button to a specific state (called externally when edit
-## mode is closed by something other than the button, e.g., ESC key).
-func set_edit_active(active: bool) -> void:
-    _editor_active = active
-    _update_edit_button_style()
-
-func _on_config_pressed() -> void:
-    config_pressed.emit()
-
-func _on_logout_pressed() -> void:
-    _editor_active = false
-    _update_edit_button_style()
-    logout_pressed.emit()
-
 ## Show or hide the sleep marker (ZBBS-WORK-204 Stage B). When
 ## sleeping=true, displays "Sleeping — wake HH:MM" + the Wake-up
-## button, and hides the per-PC chips (purse, needs, inventory)
+## button, and hides the per-PC chips (purse, needs, pack)
 ## that would otherwise read oddly mid-dream. When sleeping=false,
-## hides the marker; the next set_purse / set_needs / set_inventory
+## hides the marker; the next set_purse / set_needs
 ## poll restores the chips.
 ##
 ## structure_label is optional period-flavor — when non-empty we
@@ -1016,11 +488,9 @@ func set_sleep_state(sleeping: bool, structure_label: String, wake_at_iso: Strin
         # The next poll refreshes any drift.
         if coins_label != null and coins_label.text != "":
             coins_label.visible = true
-        if inventory_icon != null and coins_label != null and coins_label.text != "":
-            inventory_icon.visible = true
+            pack_button.visible = true
         if needs_label != null and not _need_segments.is_empty():
             needs_label.visible = true
-        _show_home_chip()
         return
     _sleep_place = structure_label
     _sleep_wake_at = wake_at_iso
@@ -1039,12 +509,9 @@ func set_sleep_state(sleeping: bool, structure_label: String, wake_at_iso: Strin
     # visible glitch.
     if coins_label != null:
         coins_label.visible = false
-    if inventory_icon != null:
-        inventory_icon.visible = false
+        pack_button.visible = false
     if needs_label != null:
         needs_label.visible = false
-    if lodging_label != null:
-        lodging_label.visible = false
 
 
 ## Parse a wake-at ISO-8601 timestamp into "HH:MM" wall-clock.

@@ -10,7 +10,8 @@ extends "res://tests/rooms_render_check.gd"
 ## The words after "--": "upright" (else sideways); "typing", upright with the
 ## phone's keyboard open, a grey block here; "draft", upright with words not
 ## sent; "nokeys", sideways with our keyboard down;
-## "asleep", the top bar of a sleeper; "outside", no room open; "inn", the Inn
+## "asleep", the top bar of a sleeper; "menu", the game menu open; "desktop", a
+## desktop in place of a phone, in the window (--resolution 1280x720); "outside", no room open; "inn", the Inn
 ## for the Tavern; "dpr3", three
 ## device px to a CSS px, else two; "window", drawn in the window itself.
 ## Without "window" the phone's screen (390x844 CSS px) is a SubViewport, as an
@@ -57,10 +58,11 @@ func _run_once() -> void:
     _words = OS.get_cmdline_user_args()
     # Set as the web build sets them on a phone, before any panel is built.
     var guard: Node = root.get_node("OrientationGuard")
-    guard._touch_text = true
-    guard._phone = true
+    var desktop := _words.has("desktop")
+    guard._touch_text = not desktop
+    guard._phone = not desktop
     ThemeDB.fallback_font_size = guard.text_size(ThemeDB.fallback_font_size)
-    if _words.has("window"):
+    if desktop or _words.has("window"):
         guard._apply_base()
         _vp = root
     else:
@@ -135,7 +137,7 @@ func _build_talk() -> void:
             _talk.keyboard_share = func() -> float: return PHONE_KEYS
             _talk._start_typing()
             _build_phone_keys()
-    elif not _words.has("nokeys"):
+    elif not (_words.has("nokeys") or _words.has("desktop")):
         _talk._show_own_keyboard()
         _talk._update_responsive_layout()
 
@@ -209,20 +211,25 @@ func _step_pay_give_note() -> void:
 
 func _build_top_bar() -> void:
     var layer := CanvasLayer.new()
-    layer.layer = _talk.layer + 1
+    var bar_script: GDScript = load("res://scripts/top_bar.gd")
+    layer.layer = bar_script.LAYER
     _vp.add_child(layer)
-    var bar: PanelContainer = load("res://scripts/top_bar.gd").new()
+    var bar: PanelContainer = bar_script.new()
     layer.add_child(bar)
-    bar.set_village_date("1692-12-21", "winter")
-    bar.set_village_hour(19)
+    bar.menu.set_village_date("1692-12-21", "winter")
+    bar.menu.set_village_hour(19)
     bar.set_needs({"hunger": 6, "thirst": 4, "tiredness": 9})
     bar.set_purse(14, [])
-    bar.set_username("jeff")
-    bar.set_character_name("Jefferey Dafoe")
-    bar.set_dress_visible(true)
-    bar.set_lodging("the Inn", "through 23 December")
+    bar.menu.set_character_name("Jefferey Dafoe")
+    bar.menu.set_clothes_visible(true)
+    bar.menu.set_lodging("the Inn", "through 23 December")
+    bar.menu.set_story({"standing": 10, "rank": {"id": "stranger", "name": "Stranger", "at": 0},
+        "next_rank": {"id": "sojourner", "name": "Sojourner", "at": 50}, "prose": "No one here knows your name."})
+    if _words.has("menu"):
+        bar.menu.set_admin(_words.has("desktop"))
+        bar.menu.toggle()
     if _words.has("asleep"):
-        bar.set_sleep_state(true, "the Hannah Boggs Inn", "1692-12-22T11:00:00Z")
+        bar.set_sleep_state(true, "the Hannah Boggs Inn", "2026-12-22T12:00:00Z")
 
 
 func _tick() -> void:
