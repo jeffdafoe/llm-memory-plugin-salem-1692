@@ -175,6 +175,11 @@ type integrationFixture struct {
 func newFixture(t *testing.T) *integrationFixture {
 	t.Helper()
 	requireIntegration(t)
+	return cloneDatabase(t, templateDB)
+}
+
+func cloneDatabase(t *testing.T, template string) *integrationFixture {
+	t.Helper()
 
 	dbName := integrationDBPrefix + randomHex16()
 	ctx := t.Context()
@@ -186,7 +191,7 @@ func newFixture(t *testing.T) *integrationFixture {
 	defer admin.Close()
 
 	if _, err := admin.Exec(ctx,
-		fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s", quoteIdent(dbName), quoteIdent(templateDB))); err != nil {
+		fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s", quoteIdent(dbName), quoteIdent(template))); err != nil {
 		t.Fatalf("clone test db: %v", err)
 	}
 
@@ -242,9 +247,22 @@ func applyAllMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	defer conn.Release()
 
-	// 1. Baseline: migrations/schema.sql (prod pg_dump). Strip psql
-	//    meta-commands (\restrict / \unrestrict) — those are psql client
-	//    directives, not SQL, and the pgx wire protocol can't run them.
+	if err := applyBaseline(ctx, conn, dir); err != nil {
+		return err
+	}
+
+	// Post-baseline migrations, sorted by ticket number (sortMigrations).
+	ups, err := upMigrations(dir)
+	if err != nil {
+		return err
+	}
+	return applyMigrationFiles(ctx, conn, dir, ups)
+}
+
+// applyBaseline loads migrations/schema.sql (prod pg_dump), without its psql
+// meta-commands (\restrict / \unrestrict): those are psql client directives, not
+// SQL, and the pgx wire protocol can't run them.
+func applyBaseline(ctx context.Context, conn *pgxpool.Conn, dir string) error {
 	baseline, err := os.ReadFile(filepath.Join(dir, "schema.sql"))
 	if err != nil {
 		return fmt.Errorf("read schema baseline: %w", err)
@@ -259,13 +277,11 @@ func applyAllMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		return fmt.Errorf("reset search_path: %w", err)
 	}
 
-	// 2. Post-baseline migrations, sorted. The ZBBS-WORK-NNN- prefix
-	//    sorts chronologically by lexical order (zero-padded numbers).
-	ups, err := upMigrations(dir)
-	if err != nil {
-		return err
-	}
-	for _, name := range ups {
+	return nil
+}
+
+func applyMigrationFiles(ctx context.Context, conn *pgxpool.Conn, dir string, names []string) error {
+	for _, name := range names {
 		sqlBytes, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			return fmt.Errorf("read migration %s: %w", name, err)

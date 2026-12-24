@@ -177,6 +177,8 @@ func texts(ctx context.Context, tx pgx.Tx, q string, args ...any) ([]string, err
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
+var errStarterColumns = errors.New("starter_tables.go does not fit this database")
+
 // checkStarterColumns refuses a database with a table or column that
 // starter_tables.go does not name, or without one that it does.
 func checkStarterColumns(ctx context.Context, tx pgx.Tx) error {
@@ -214,7 +216,7 @@ SELECT c.table_name || '.' || c.column_name
 	}
 	if len(wrong) > 0 {
 		slices.Sort(wrong)
-		return fmt.Errorf("starter village: starter_tables.go does not fit this database: %s", strings.Join(wrong, "; "))
+		return fmt.Errorf("starter village: %w: %s", errStarterColumns, strings.Join(wrong, "; "))
 	}
 	return nil
 }

@@ -1,44 +1,52 @@
 package villagegen
 
 import (
-	"encoding/json"
+	"encoding/hex"
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
 
-// loadVillage reads testdata/village.json: our village's map on 2026-12-23,
-// without its players and its bought art.
+// loadVillage reads the starter village that a new install is laid out from,
+// migrations/starter.sql.
 func loadVillage(t testing.TB) Map {
 	t.Helper()
-	raw, err := os.ReadFile("testdata/village.json")
+	raw, err := os.ReadFile("../../../migrations/starter.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var doc struct {
-		Terrain []string
-		Assets  []struct {
-			ID, Name, Category string
-			Footprint          [4]int // left, top, right, bottom
-			Door               *[2]int
-			Obstacle, Passage  bool
+	file := string(raw)
+	number := func(s string) float64 {
+		n, err := strconv.ParseFloat(s, 64)
+		if err != nil {
+			t.Fatal(err)
 		}
-		Objects []struct {
-			ID, Asset, Owner string
-			X, Y             float64
-			Loiter           *[2]int
-			Tags, Refreshes  []string
-		}
-		Actors []struct {
-			ID, Inside, Home, Work string
-			X, Y                   int
-		}
+		return n
 	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatal(err)
+	whole := func(s string) int {
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	truth := func(s string) bool {
+		if s != "true" && s != "false" {
+			t.Fatalf("%q is not true or false", s)
+		}
+		return s == "true"
+	}
+	offset := func(s string, ok bool) *int {
+		if !ok {
+			return nil
+		}
+		n := whole(s)
+		return &n
 	}
 	m := Map{
 		Terrain: &sim.Terrain{},
@@ -46,44 +54,127 @@ func loadVillage(t testing.TB) Map {
 		Objects: map[sim.VillageObjectID]*sim.VillageObject{},
 		Actors:  map[sim.ActorID]*sim.Actor{},
 	}
-	for _, row := range doc.Terrain {
-		for _, c := range row {
-			m.Terrain.Data = append(m.Terrain.Data, byte(c-'0'))
+	for _, row := range starterRows(t, file, "village_terrain") {
+		if m.Terrain.Data, err = hex.DecodeString(row["data"]); err != nil {
+			t.Fatal(err)
+		}
+		if whole(row["width"]) != mapW || whole(row["height"]) != mapH || len(m.Terrain.Data) != mapW*mapH {
+			t.Fatalf("the land is %s x %s with %d tiles", row["width"], row["height"], len(m.Terrain.Data))
 		}
 	}
-	for _, a := range doc.Assets {
-		s := &sim.Asset{
-			ID: sim.AssetID(a.ID), Name: a.Name, Category: a.Category,
-			FootprintLeft: a.Footprint[0], FootprintTop: a.Footprint[1],
-			FootprintRight: a.Footprint[2], FootprintBottom: a.Footprint[3],
-			IsObstacle: a.Obstacle, IsPassage: a.Passage,
+	for _, row := range starterRows(t, file, "asset") {
+		a := &sim.Asset{
+			ID: sim.AssetID(row["id"]), Name: row["name"], Category: row["category"],
+			FootprintLeft: whole(row["footprint_left"]), FootprintRight: whole(row["footprint_right"]),
+			FootprintTop: whole(row["footprint_top"]), FootprintBottom: whole(row["footprint_bottom"]),
+			IsObstacle: truth(row["is_obstacle"]), IsPassage: truth(row["is_passage"]),
 		}
-		if a.Door != nil {
-			s.DoorOffsetX, s.DoorOffsetY = &a.Door[0], &a.Door[1]
-		}
-		m.Assets[s.ID] = s
+		x, hasX := row["door_offset_x"]
+		y, hasY := row["door_offset_y"]
+		a.DoorOffsetX, a.DoorOffsetY = offset(x, hasX), offset(y, hasY)
+		m.Assets[a.ID] = a
 	}
-	for _, o := range doc.Objects {
-		v := &sim.VillageObject{
-			ID: sim.VillageObjectID(o.ID), AssetID: sim.AssetID(o.Asset),
-			Pos: sim.WorldPos{X: o.X, Y: o.Y}, Tags: o.Tags, OwnerActorID: sim.ActorID(o.Owner),
+	for _, row := range starterRows(t, file, "village_object") {
+		o := &sim.VillageObject{
+			ID: sim.VillageObjectID(row["id"]), AssetID: sim.AssetID(row["asset_id"]),
+			Pos:        sim.WorldPos{X: number(row["x"]), Y: number(row["y"])},
+			AttachedTo: sim.VillageObjectID(row["attached_to"]), OwnerActorID: sim.ActorID(row["owner_actor_id"]),
 		}
-		if o.Loiter != nil {
-			v.LoiterOffsetX, v.LoiterOffsetY = &o.Loiter[0], &o.Loiter[1]
+		if strings.ContainsAny(row["tags"], `"\`) {
+			t.Fatalf("this test cannot read the tags %s", row["tags"])
 		}
-		for _, r := range o.Refreshes {
-			v.Refreshes = append(v.Refreshes, &sim.ObjectRefresh{Attribute: sim.NeedKey(r)})
+		if tags := strings.Trim(row["tags"], "{}"); tags != "" {
+			o.Tags = strings.Split(tags, ",")
 		}
-		m.Objects[v.ID] = v
+		x, hasX := row["loiter_offset_x"]
+		y, hasY := row["loiter_offset_y"]
+		o.LoiterOffsetX, o.LoiterOffsetY = offset(x, hasX), offset(y, hasY)
+		m.Objects[o.ID] = o
 	}
-	for _, a := range doc.Actors {
-		m.Actors[sim.ActorID(a.ID)] = &sim.Actor{
-			ID: sim.ActorID(a.ID), Pos: sim.TilePos{X: a.X, Y: a.Y},
-			InsideStructureID: sim.StructureID(a.Inside),
-			HomeStructureID:   sim.StructureID(a.Home), WorkStructureID: sim.StructureID(a.Work),
+	for _, row := range starterRows(t, file, "object_refresh") {
+		o := m.Objects[sim.VillageObjectID(row["object_id"])]
+		o.Refreshes = append(o.Refreshes, &sim.ObjectRefresh{Attribute: sim.NeedKey(row["attribute"])})
+	}
+	for _, row := range starterRows(t, file, "actor") {
+		a := &sim.Actor{
+			ID: sim.ActorID(row["id"]), Pos: sim.TilePos{X: whole(row["current_x"]), Y: whole(row["current_y"])},
+			InsideStructureID: sim.StructureID(row["inside_structure_id"]),
+			HomeStructureID:   sim.StructureID(row["home_structure_id"]), WorkStructureID: sim.StructureID(row["work_structure_id"]),
 		}
+		m.Actors[a.ID] = a
 	}
 	return m
+}
+
+// starterRows reads the rows of one table out of starter.sql, as the exporter
+// writes them (repo/pg/starter_export.go). This package has no database, and the
+// village it is tested on must be the one that is installed. A NULL is not in the
+// row's map.
+func starterRows(t testing.TB, file, table string) []map[string]string {
+	t.Helper()
+	insert := "\nINSERT INTO public." + table + " ("
+	if n := strings.Count(file, insert); n != 1 {
+		t.Fatalf("starter.sql fills %s %d times, want once", table, n)
+	}
+	_, rest, _ := strings.Cut(file, insert)
+	names, rest, _ := strings.Cut(rest, ")")
+	columns := strings.Split(names, ", ")
+	_, rest, _ = strings.Cut(rest, "VALUES\n")
+
+	// take removes what the rest must begin with.
+	take := func(want string) {
+		if !strings.HasPrefix(rest, want) {
+			t.Fatalf("starter.sql, %s: want %q at %.60q", table, want, rest)
+		}
+		rest = rest[len(want):]
+	}
+	// quoted takes a string with its quotes. A quote in it is written twice.
+	quoted := func() string {
+		take("'")
+		var b strings.Builder
+		for {
+			part, after, ok := strings.Cut(rest, "'")
+			if !ok {
+				t.Fatalf("starter.sql, %s: a string does not end", table)
+			}
+			b.WriteString(part)
+			rest = after
+			if !strings.HasPrefix(rest, "'") {
+				return b.String()
+			}
+			b.WriteByte('\'')
+			rest = rest[1:]
+		}
+	}
+	var rows []map[string]string
+	for {
+		row := map[string]string{}
+		take("(")
+		for i, c := range columns {
+			if i > 0 {
+				take(", ")
+			}
+			switch {
+			case strings.HasPrefix(rest, "NULL"):
+				take("NULL")
+			case strings.HasPrefix(rest, "decode("): // the land, one string to a line
+				take("decode(")
+				for strings.HasPrefix(rest, "\n") {
+					take("\n")
+					row[c] += quoted()
+				}
+				take(", 'hex')")
+			default:
+				row[c] = quoted()
+			}
+		}
+		take(")")
+		rows = append(rows, row)
+		if strings.HasPrefix(rest, ";") {
+			return rows
+		}
+		take(",\n")
+	}
 }
 
 func mustGenerate(t testing.TB, m Map, seed uint64) *Layout {
@@ -167,7 +258,8 @@ func checkLayout(t *testing.T, m Map, l *Layout) {
 		if _, ok := owner[at]; ok {
 			t.Errorf("seed %d: %s stands in a building", l.Seed, a.Name)
 		}
-		if a.IsObstacle && l.Terrain.Data[cell(at)] == sim.TerrainDirt {
+		// A crop belongs on the soil of its field, which no road crosses.
+		if a.IsObstacle && a.Category != catCrops && l.Terrain.Data[cell(at)] == sim.TerrainDirt {
 			t.Errorf("seed %d: %s stands on a road or a field", l.Seed, a.Name)
 		}
 		wasWater := isWater(m.Terrain.Data[cell(o.Pos.Tile())])

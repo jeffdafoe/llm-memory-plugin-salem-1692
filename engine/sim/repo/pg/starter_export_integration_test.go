@@ -35,12 +35,11 @@ func execAll(t *testing.T, f *integrationFixture, statements ...string) {
 	}
 }
 
-// livedInVillage is the test village with everything in it that a copy must not
+// livedInVillage is the starter village with everything in it that a copy must not
 // have.
 func livedInVillage(t *testing.T) *integrationFixture {
 	t.Helper()
-	f := newFixture(t)
-	seedVillageMap(t, f)
+	f := livingVillage(t)
 	ids := strings.NewReplacer("{player}", starterPlayer, "{traveler}", starterTraveler, "{castle}", starterCastle,
 		"{tree}", starterTree, "{fence}", starterFence, "{duck}", starterMoatDuck, "{tent}", starterTent,
 		"{lamp}", starterLamp, "{unlitlamp}", starterUnlitLamp,
@@ -94,6 +93,9 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		`INSERT INTO asset_state_tag (state_id, tag) SELECT id, 'minor-of-h' FROM asset_state WHERE asset_id = '{fence}' AND state = 'h-broken'`,
 		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, current_state, tags, damaged_at)
 		 VALUES ('{fence}', '{fence}', ` + at(80, 100) + `, '', '', 'h-broken', '{minor-work,keep}', now())`,
+		// What a storm left on a road.
+		`INSERT INTO village_object (asset_id, x, y, placed_by, display_name)
+		 SELECT id, ` + at(83, 100) + `, '', '' FROM asset WHERE name = 'Storm Stump'`,
 		// Two lamps, one lit and one not, as an export at some hour finds them.
 		`INSERT INTO asset (id, name, category) VALUES ('{lamp}', 'Test Lamp', 'prop')`,
 		`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h) VALUES
@@ -105,6 +107,7 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		// Settings: one of the engine's, one of this server's, and one nobody knows.
 		`INSERT INTO setting (key, value) VALUES ('road_stump_days', '4'), ('agent_ticks_paused', 'true'), ('court_request_mail_to', 'clerk'), ('secret_token', '` + starterSecret + `')`,
 		`UPDATE world_state SET town_chest_coins = 123`,
+		`DELETE FROM actor_need`, `DELETE FROM actor_inventory`, `DELETE FROM object_refresh`,
 		`INSERT INTO actor_need (actor_id, key, value) SELECT id, 'hunger', 9 FROM actor`,
 		`INSERT INTO actor_inventory (actor_id, item_kind, quantity, bought_from)
 		 SELECT a.id, (SELECT min(name) FROM item_kind), 3, '` + starterSecret + `' FROM actor a`,
@@ -203,6 +206,9 @@ func TestIntegration_StarterVillage(t *testing.T) {
 		t.Error("two exports of one village differ")
 	}
 
+	plain := livingVillage(t)
+	objects, actors := count(t, plain, `SELECT count(*) FROM village_object`), count(t, plain, `SELECT count(*) FROM actor`)
+
 	f := newFixture(t)
 	execAll(t, f, `INSERT INTO world_state (id, phase) VALUES (1, 'night')`, string(v.SQL))
 	if _, err := f.Pool.Exec(t.Context(), string(v.SQL)); err == nil {
@@ -214,9 +220,9 @@ func TestIntegration_StarterVillage(t *testing.T) {
 		want        int
 	}{
 		{"players", `SELECT count(*) FROM actor WHERE login_username IS NOT NULL OR admin`, 0},
-		{"villagers and beasts", `SELECT count(*) FROM actor`, 44},
-		// The test map's, with a fence, a tree and two lamps, and without its storm stump.
-		{"objects", `SELECT count(*) FROM village_object`, 513 + 4 - 1},
+		{"villagers and beasts", `SELECT count(*) FROM actor`, actors},
+		// The starter village's own, with a fence, a tree and two lamps.
+		{"objects", `SELECT count(*) FROM village_object`, objects + 4},
 		{"things with a placer", `SELECT count(*) FROM village_object WHERE placed_by <> ''`, 0},
 		{"worn or broken things", `SELECT count(*) FROM village_object WHERE wear + equipment_use > 0 OR damaged_at IS NOT NULL`, 0},
 		{"the fence is whole", `SELECT count(*) FROM village_object WHERE id = '` + starterFence + `' AND current_state = 'h' AND tags = '{keep}'`, 1},
@@ -227,7 +233,7 @@ func TestIntegration_StarterVillage(t *testing.T) {
 		{"other water stays", `SELECT get_byte(data, 100 * 220 + 5) FROM village_terrain`, int(sim.TerrainShallowWater)},
 		{"looks of a villager and of the game", `SELECT count(*) FROM npc_sprite WHERE name IN ('Villagerlook', 'Stocklook', 'Unwornlook')`, 3},
 		{"needs above zero", `SELECT count(*) FROM actor_need WHERE value <> 0`, 0},
-		{"villagers with stock", `SELECT count(*) FROM actor_inventory WHERE quantity = 3 AND bought_from IS NULL`, 44},
+		{"villagers with stock", `SELECT count(*) FROM actor_inventory WHERE quantity = 3 AND bought_from IS NULL`, actors},
 		{"sources not full", `SELECT count(*) FROM object_refresh WHERE available_quantity <> max_quantity`, 0},
 		{"the town chest", `SELECT town_chest_coins FROM world_state`, 123},
 		{"settings", `SELECT count(*) FROM setting`, 2},
@@ -260,8 +266,8 @@ func TestIntegration_StarterVillage(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadWorld, %s: %v", step, err)
 		}
-		if len(w.Actors) != 44 {
-			t.Errorf("%s: %d actors in the world, want 44", step, len(w.Actors))
+		if len(w.Actors) != actors {
+			t.Errorf("%s: %d actors in the world, want %d", step, len(w.Actors), actors)
 		}
 		grid, err := sim.NewWalkGrid(w.Terrain, w.Assets, w.VillageObjects)
 		if err != nil {
@@ -313,16 +319,14 @@ func TestIntegration_StarterVillageStartsInTheRightPhase(t *testing.T) {
 
 // The export does without the logins of the first version.
 func TestIntegration_StarterVillageWithoutOldLogins(t *testing.T) {
-	f := newFixture(t)
-	seedVillageMap(t, f)
+	f := livingVillage(t)
 	execAll(t, f, `DROP TABLE IF EXISTS user_profile, "user" CASCADE`)
 	mustExport(t, f)
 }
 
 // A villager in a bought sprite stops the export.
 func TestIntegration_StarterVillageRefusesBoughtSprites(t *testing.T) {
-	f := newFixture(t)
-	seedVillageMap(t, f)
+	f := livingVillage(t)
 	execAll(t, f, `INSERT INTO npc_sprite (id, name, sheet, frame_width, frame_height) VALUES ('`+starterTree+`', 'Bought', '/tilesets/x.png', 1, 1)`,
 		`UPDATE actor SET sprite_id = '`+starterTree+`', display_name = 'Drawnname' WHERE id = (SELECT id FROM actor ORDER BY id LIMIT 1)`)
 	if _, err := ExportStarterVillage(t.Context(), f.Pool); err == nil || !strings.Contains(err.Error(), "Drawnname") {
@@ -355,8 +359,7 @@ func TestIntegration_StarterVillageLoadsWhollyOrNotAtAll(t *testing.T) {
 // A column that starter_tables.go does not name stops the export: someone has to
 // decide whether it may be published.
 func TestIntegration_StarterVillageRefusesUnknownColumns(t *testing.T) {
-	f := newFixture(t)
-	seedVillageMap(t, f)
+	f := livingVillage(t)
 	for _, c := range []struct{ change, back, want string }{
 		{`ALTER TABLE actor ADD COLUMN diary text`, `ALTER TABLE actor DROP COLUMN diary`, "actor.diary is not named"},
 		{`CREATE TABLE gossip (id int)`, `DROP TABLE gossip`, "gossip.id is not named"},
