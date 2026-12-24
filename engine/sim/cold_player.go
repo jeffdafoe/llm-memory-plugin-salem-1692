@@ -62,10 +62,12 @@ func coldTellsOnPlayer(w *World, a *Actor, rate, elapsedMinutes int) string {
 	if tier >= NeedRed {
 		perMinute = w.Settings.ColdWearyRedPerMinuteX100
 	}
-	// The remainder is kept when the cold passes, so that short chills add up. The
-	// caps are the whole need in a minute, and a day: more would change nothing,
-	// and the sum cannot overflow whatever the live setting says.
-	a.ColdWearyCarryX100 += min(max(0, perMinute), NeedMax*100) * min(elapsedMinutes, 24*60)
+	// The remainder is kept when the cold passes, so that short chills add up. At
+	// either cap the whole need is filled (the smallest rate, 1, takes NeedMax*100
+	// minutes), so more would change nothing, and the sum cannot overflow whatever
+	// the live setting says.
+	const fills = NeedMax * 100
+	a.ColdWearyCarryX100 += min(max(0, perMinute), fills) * min(elapsedMinutes, fills)
 	if units := a.ColdWearyCarryX100 / 100; units > 0 {
 		a.ColdWearyCarryX100 -= units * 100
 		a.Needs["tiredness"] = ClampNeed(a.Needs["tiredness"] + units)
