@@ -25,7 +25,9 @@ A sheet is two rows of 144x256 frames, anchor 0.5/0.93, render_scale 2:
 28, not the maples' 36, so that a row stays inside the 4096 px that some phones
 allow a texture; at 5 fps it lasts about as long.
 
-Needs Pillow and numpy.
+Needs Pillow and numpy. The committed sheets were made with Pillow 13.0.0 and
+numpy 2.5.5; another version may round or draw random numbers differently, and
+then --check says so.
 """
 
 import argparse
@@ -280,8 +282,14 @@ def check(out_dir):
                 bad.append("%s: frame %d moves the trunk's foot" % (name, i))
         if ((frames[-1][..., 3] > SOLID) != solid).any():
             bad.append("%s: the snowy tree has another shape" % name)
-    if os.path.exists(MIGRATION):
-        sql = open(MIGRATION, encoding="utf-8").read()
+    if not os.path.exists(MIGRATION):
+        bad.append("%s is missing" % MIGRATION)
+    else:
+        with open(MIGRATION, encoding="utf-8") as f:
+            sql = "\n".join(line.split("--")[0] for line in f)
+        for name in TREES:
+            if "'res://assets/trees/%s.png')" % name not in sql:
+                bad.append("the migration does not name %s's sheet" % name)
         for state, y, count, fps in (("default", 0, LOOP, LOOP_FPS), ("winter-snowy", fh, 1, 0)):
             if not re.search(r"\('%s',\s*%d,\s*%d,\s*%d\)" % (state, y, count, fps), sql):
                 bad.append("the migration's %s row is not y %d, %d frames, %d fps" % (state, y, count, fps))
