@@ -1,6 +1,6 @@
 extends SceneTree
 
-## Headless harness for typing on a phone held upright (LLM-1410): the talk
+## Headless harness for typing on a phone or tablet held upright (LLM-1410): the talk
 ## panel is all talk until a tap on it opens the phone's own keyboard, with the
 ## input row just above it; a message sent, or the keyboard put away, brings
 ## the talk back. The keyboard's height and its Enter key are set here, as no
@@ -12,6 +12,7 @@ extends SceneTree
 
 const UPRIGHT := Vector2i(780, 1688)
 const SIDEWAYS := Vector2i(1688, 780)
+const TABLET := Vector2i(1200, 1920)
 const ROOM_BOTTOM := 740.0
 const PhoneKeyboard = preload("res://scripts/phone_keyboard.gd")
 ## The panel without its server: what it would send is kept instead.
@@ -41,6 +42,8 @@ const TESTS := [
     "_test_page_made_shorter_is_not_guessed",
     "_test_village_tab_does_not_type",
     "_test_turning_sideways_and_back",
+    "_test_on_a_tablet",
+    "_test_world_tap_releases_text_focus",
     "_test_share_reading",
 ]
 
@@ -188,7 +191,7 @@ func _test_tap_on_the_talk_types() -> void:
         _tap(at)
         await _settle()
         _check("a tap at %s types" % at, [_talk.typing, _talk.speech_input.has_focus(), _talk.input_row.is_visible_in_tree()], [true, true, true])
-        _check("the phone's keyboard, not ours", [_talk.speech_input.virtual_keyboard_enabled, _talk.own_keyboard.visible], [true, false])
+        _check("the phone's keyboard may open", _talk.speech_input.virtual_keyboard_enabled, true)
         _check("the header, the names and the hint are off",
             [_talk.header_row.visible, _talk.nearby_scroll.visible, _talk.tap_hint.visible], [false, false, false])
         _talk._stop_typing()
@@ -298,7 +301,7 @@ func _test_touches_while_typing() -> void:
     _talk.speech_input.text = "Is there"
     _tap(_middle(_talk.speech_input))
     await _settle()
-    _check("a tap on the field goes on typing", [_talk.typing, _talk.speech_input.has_focus(), _talk.own_keyboard.visible], [true, true, false])
+    _check("a tap on the field goes on typing", [_talk.typing, _talk.speech_input.has_focus()], [true, true])
     # The keyboard's height is still reported: the press alone must end it.
     var at := _middle(_talk.log_scroll)
     _button(at, true)
@@ -421,19 +424,50 @@ func _test_turning_sideways_and_back() -> void:
     _covered = 0.0
     root.size = SIDEWAYS
     await _settle()
-    _check("sideways: the input row and our keyboard's key",
-        [_talk.tap_to_type, _talk.typing, _talk.input_row.visible, _talk.keyboard_button.visible, _talk.tap_hint.visible], [false, false, true, true, false])
-    _check("sideways: the phone's keyboard is off", _talk.speech_input.virtual_keyboard_enabled, false)
+    _check("sideways: the input row, nobody types",
+        [_talk.tap_to_type, _talk.typing, _talk.input_row.visible, _talk.tap_hint.visible], [false, false, true, false])
+    _talk._focus_input_after_open()
+    await _settle()
+    _check("sideways, under the cover: no keyboard is raised", _talk.speech_input.has_focus(), false)
     _check("sideways: Pay beside Speak", _talk.pay_button.get_index(), _talk.speak_button.get_index() - 1)
     _check("sideways: Speak as it was", [_talk.speak_button.action_mode, _talk.speak_button.focus_mode],
         [BaseButton.ACTION_MODE_BUTTON_RELEASE, Control.FOCUS_ALL])
     _check("sideways: the draft is in the field", _talk.speech_input.text, "Half a line")
     _check_near("sideways: at the bottom", _talk.talk_sheet.get_global_rect().end.y, _screen().y)
-    _talk._show_own_keyboard()
     root.size = UPRIGHT
     await _settle()
-    _check("upright again: ours is down, the draft is the hint", [_talk.own_keyboard.visible, _talk.tap_hint.text], [false, "Half a line"])
+    _check("upright again: the draft is the hint", _talk.tap_hint.text, "Half a line")
     _completed["_test_turning_sideways_and_back"] = true
+
+
+## A tablet is not a phone to the guard, and types the same way.
+func _test_on_a_tablet() -> void:
+    _guard._phone = false
+    root.size = TABLET
+    await _settle()
+    _check("tablet: a tap on the talk types", _talk.tap_to_type, true)
+    _check_near("tablet: edge to edge", _talk.talk_sheet.get_global_rect().size.x, _screen().x)
+    _check_near("tablet: up to the room", _talk.talk_sheet.get_global_rect().position.y, ROOM_BOTTOM)
+    _tap(_middle(_talk.log_scroll))
+    _covered = 0.33
+    await _settle()
+    _check("tablet: typing", [_talk.typing, _talk.speech_input.has_focus()], [true, true])
+    _check_near("tablet: the input is just over the keyboard", _talk.talk_sheet.get_global_rect().end.y, _screen().y * 0.67)
+    _covered = 0.0
+    await create_timer(0.6).timeout
+    _check("tablet: the keyboard put away ends it", _talk.typing, false)
+    _guard._phone = true
+    _completed["_test_on_a_tablet"] = true
+
+
+## LLM-828: a tap on the village takes the focus from a field, and does not walk.
+func _test_world_tap_releases_text_focus() -> void:
+    var main: GDScript = load("res://scripts/main.gd")
+    await _start()
+    _check("a focused field: the tap takes the focus", main.release_text_focus(root), true)
+    _check("the field lost focus", _talk.speech_input.has_focus(), false)
+    _check("nothing focused: the tap walks", main.release_text_focus(root), false)
+    _completed["_test_world_tap_releases_text_focus"] = true
 
 
 func _test_share_reading() -> void:

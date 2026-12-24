@@ -50,7 +50,7 @@ These checks watch the code and its dependencies:
 
 All the art made by the pipeline scripts in `tools/` is free to use in anything: commercial or not, changed or not, with no credit needed. That includes the full character system (bodies, poses and clothing), the animals, the buildings and interiors, and the landscape: terrain, trees, crops and props. It is dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). See [`client/assets/LICENSE-ART`](client/assets/LICENSE-ART) for the folders it covers. The scripts themselves are code, under the MIT License with the rest of the repository.
 
-Fonts, sounds and the talk keyboard's word list (`client/assets/words/`, from SCOWL) are not covered. They come from other authors and carry their own licenses.
+Fonts and sounds are not covered. They come from other authors and carry their own licenses.
 
 ## Credits
 

@@ -1,28 +1,25 @@
 extends CanvasLayer
-## Autoloaded singleton — keeps the web client landscape-only on a tablet
-## (LLM-702). The UI is laid out for a 1280x720 design scaled by the smaller
-## ratio, so in portrait the 1280 design width is squeezed into the short side
-## and every panel shrinks to an unreadable size.
-##
-## A phone may be held either way (LLM-1410): it is not locked or covered, and
-## upright the design is UPRIGHT_BASE wide instead, so everything keeps the size
-## it has sideways. Panels ask is_upright() for their upright layout.
+## Autoloaded singleton — keeps the web client upright on a phone or a tablet
+## (LLM-1410), where the device's own keyboard leaves room for the game. The UI
+## is laid out for a 1280x720 design; upright the design is UPRIGHT_BASE wide
+## instead, so everything keeps the size it has sideways. Panels ask
+## is_upright() for their upright layout.
 ##
 ## Two parts, both only in the web build on a tablet or phone (see
 ## is_touch_device; a Windows touch-screen laptop or a Surface is left alone):
 ##
 ##   1. A DOM listener requests fullscreen on a tap while the page is not
 ##      fullscreen — which hides the browser's address bar and tabs — then locks
-##      the screen to landscape. Browsers allow the lock only in fullscreen, and
+##      the screen upright. Browsers allow the lock only in fullscreen, and
 ##      fullscreen only inside a real user gesture, which is why this is a DOM
-##      listener and not a Godot input handler. iPadOS Safari has no lock; there
-##      the user rotates the tablet and the cover below goes away.
+##      listener and not a Godot input handler. iPhones and iPads have no lock;
+##      there the user turns the device and the cover below goes away.
 ##      Installed on the home screen from Chrome (client/web/manifest.json), the
 ##      game is full screen from the start. The listener must not ask again
 ##      there: the request is what makes Chrome show its "how to exit full
-##      screen" notice (LLM-1532). A tablet then only gets the lock.
-##   2. While the window is taller than wide, a cover asks the user to turn the
-##      tablet sideways and swallows every pointer event.
+##      screen" notice (LLM-1532). It then only asks for the lock.
+##   2. While the screen is held sideways, a cover asks the user to turn it
+##      upright and swallows every pointer event.
 
 ## Below Toast (128) so an admin failure message still reads over the cover, and
 ## above everything else (login_layer is 10).
@@ -32,13 +29,13 @@ const COLOR_BG := Color(0.05, 0.03, 0.02, 1.0)
 const COLOR_TITLE := Color(0.93, 0.86, 0.70)
 const COLOR_TEXT := Color(0.80, 0.74, 0.62)
 
-## The landscape request, with the last few attempts and any refusal reason kept
+## The full-screen and upright request, with the last few attempts and any refusal reason kept
 ## in window.__salemGuardLog (read it from the browser console on a device). The
 ## flag on window keeps a second autoload instance (a scene reload) from
 ## redefining it.
-const LANDSCAPE_SUPPORT_JS := """
+const UPRIGHT_SUPPORT_JS := """
 (function () {
-    if (window.__salemGoLandscape) return;
+    if (window.__salemGoUpright) return;
     window.__salemGuardLog = [];
     window.__salemLog = function (line) {
         var log = window.__salemGuardLog;
@@ -52,14 +49,13 @@ const LANDSCAPE_SUPPORT_JS := """
     // One request at a time: a second tap while one is pending sends nothing.
     var busy = false;
     function lock(source) {
-        if (window.__salemPhone) { window.__salemLog(source + ': phone, no lock'); return Promise.resolve(); }
         if (!(screen.orientation && screen.orientation.lock)) { window.__salemLog(source + ': no lock API'); return Promise.resolve(); }
-        return screen.orientation.lock('landscape').then(function () {
+        return screen.orientation.lock('portrait').then(function () {
             window.__salemLocked = true;
             window.__salemLog(source + ': lock ok');
         });
     }
-    window.__salemGoLandscape = function (source) {
+    window.__salemGoUpright = function (source) {
         var root = document.documentElement;
         if (busy) return;
         if (!window.__salemIsFullscreen() && !root.requestFullscreen) { window.__salemLog(source + ': no fullscreen API'); return; }
@@ -78,16 +74,16 @@ const LANDSCAPE_SUPPORT_JS := """
 """
 
 ## Installed only when the guard is enabled: a tap while not fullscreen asks for
-## fullscreen + landscape. In the installed app a tablet's taps ask for the lock
-## until it is given, and a phone's for nothing.
+## fullscreen and the lock. In the installed app the taps ask only for the lock,
+## until it is given.
 const FULLSCREEN_LISTENER_JS := """
 (function () {
-    if (window.__salemLandscapeGuard) return;
-    window.__salemLandscapeGuard = true;
+    if (window.__salemUprightGuard) return;
+    window.__salemUprightGuard = true;
     document.addEventListener('pointerup', function (e) {
         if (document.fullscreenElement) return;
-        if (window.__salemIsFullscreen() && (window.__salemPhone || window.__salemLocked)) return;
-        window.__salemGoLandscape('tap ' + e.pointerType);
+        if (window.__salemIsFullscreen() && window.__salemLocked) return;
+        window.__salemGoUpright('tap ' + e.pointerType);
     }, true);
     window.__salemLog('listener installed');
 })();
@@ -104,14 +100,25 @@ const BUBBLE_TOUCH_TEXT_SCALE := 1.2
 ## tablets about 600 and more (an iPad mini is 744).
 const PHONE_MAX_SHORT_SIDE := 500.0
 
+## The way the device itself is held, "portrait-primary" or the like, or "" from
+## a browser that does not say.
+const SCREEN_HELD_JS := "(screen.orientation && screen.orientation.type) || ''"
+
+## Calls the guard when the device is turned: the window's own resize may come
+## before screen.orientation has changed.
+const TURN_LISTENER_JS := """
+if (screen.orientation && screen.orientation.addEventListener)
+    screen.orientation.addEventListener('change', function () { window.__salemTurned(); });
+"""
+
 ## The design size the UI is scaled from (project.godot's window size), and the
-## one for a phone held upright (LLM-1410). With stretch aspect "expand" the
+## one for a phone or tablet held upright (LLM-1410). With stretch aspect "expand" the
 ## visible rect is never smaller than this on either side. Upright it is square,
 ## so the width alone sets the scale: always 720 wide, as tall as the screen.
 const SIDEWAYS_BASE := Vector2i(1280, 720)
 const UPRIGHT_BASE := Vector2i(720, 720)
 
-## The game's top bar (top_bar.gd), in design px: on a desktop, and on a phone
+## The game's top bar (top_bar.gd), in design px: on a desktop, and on a device
 ## held upright, where its buttons are a finger's height (about 48 CSS px).
 const TOP_BAR_HEIGHT := 40
 const UPRIGHT_TOP_BAR_HEIGHT := 88
@@ -122,6 +129,10 @@ var _upright := false
 var _covering := false
 var _cover: ColorRect = null
 var _touch_text := false
+## SCREEN_HELD_JS's last answer.
+var _screen_held := ""
+## Kept, as the browser holds no reference of its own to it.
+var _turned: JavaScriptObject = null
 
 func _ready() -> void:
     layer = LAYER_INDEX
@@ -135,15 +146,18 @@ func _ready() -> void:
     if not _enabled:
         return
     _touch_text = true
-    _probe_phone()
+    _probe_screen()
     _apply_base()
     # Text with no font size of its own (login fields, toasts, plain buttons).
     # Set here, before the main scene builds its UI.
     ThemeDB.fallback_font_size = text_size(ThemeDB.fallback_font_size)
-    JavaScriptBridge.eval(LANDSCAPE_SUPPORT_JS)
+    JavaScriptBridge.eval(UPRIGHT_SUPPORT_JS)
     JavaScriptBridge.eval(FULLSCREEN_LISTENER_JS)
     _build_cover()
     get_tree().root.size_changed.connect(_refresh)
+    _turned = JavaScriptBridge.create_callback(func(_args: Array) -> void: _refresh())
+    JavaScriptBridge.get_interface("window").__salemTurned = _turned
+    JavaScriptBridge.eval(TURN_LISTENER_JS, true)
     _watch_root()
     # Deferred: the root is still adding its children during an autoload's
     # _ready, and _apply may move this node among them.
@@ -163,8 +177,8 @@ func is_touch() -> bool:
 func is_phone() -> bool:
     return _phone
 
-## True on a phone held upright: the screen is 720 design px wide and tall, and
-## panels use their upright layout (LLM-1410).
+## True on a phone or tablet held upright: the screen is 720 design px wide and
+## tall, and panels use their upright layout (LLM-1410).
 func is_upright() -> bool:
     return _upright
 
@@ -173,9 +187,11 @@ func is_upright() -> bool:
 func top_bar_height() -> float:
     return float(UPRIGHT_TOP_BAR_HEIGHT if _upright else text_size(TOP_BAR_HEIGHT))
 
-## Pure, for the test: a phone whose window is taller than wide.
-static func is_upright_phone(phone: bool, window_size: Vector2i) -> bool:
-    return phone and window_size.y > window_size.x
+## Pure, for the test: whether the device is held sideways. A window wider than
+## tall is not enough: a browser that makes the page shorter for its keyboard, or
+## a split screen, does that to one held upright.
+static func is_sideways(window_size: Vector2i, screen_held: String) -> bool:
+    return window_size.x > window_size.y and not screen_held.begins_with("portrait")
 
 static func design_base(upright: bool) -> Vector2i:
     return UPRIGHT_BASE if upright else SIDEWAYS_BASE
@@ -199,8 +215,8 @@ static func is_touch_device(user_agent: String, max_touch_points: int) -> bool:
     return not (user_agent.contains("Windows") or user_agent.contains("CrOS"))
 
 ## The whole decision, kept pure so the headless test can drive it.
-static func should_cover(touch_device: bool, window_size: Vector2i, phone: bool = false) -> bool:
-    return touch_device and not phone and window_size.y > window_size.x
+static func should_cover(touch_device: bool, window_size: Vector2i, screen_held: String = "") -> bool:
+    return touch_device and is_sideways(window_size, screen_held)
 
 static func is_pointer_event(event: InputEvent) -> bool:
     return event is InputEventMouse \
@@ -208,34 +224,34 @@ static func is_pointer_event(event: InputEvent) -> bool:
         or event is InputEventScreenDrag \
         or event is InputEventGesture
 
-## Sets _phone from the screen's short side. Called again on every window
+## Sets _phone from the screen's short side, and the way it is held. Called again on every window
 ## resize, as a foldable opened or closed changes the screen. The guard's
 ## resize handler runs before the play-mode panels' own (it connects first),
 ## so they lay out with the new answer.
-func _probe_phone() -> void:
+func _probe_screen() -> void:
     # screen.width and screen.height are CSS px, so the device pixel ratio does
     # not enter, and the short side is the same in both orientations. One
     # number: eval converts only primitive values, not a JavaScript array.
     var short_side: Variant = JavaScriptBridge.eval("Math.min(screen.width || 0, screen.height || 0)", true)
     _phone = is_phone_screen(_enabled,
         float(short_side) if typeof(short_side) in [TYPE_INT, TYPE_FLOAT] else 0.0)
-    # Read by the fullscreen listener's lock().
-    JavaScriptBridge.eval("window.__salemPhone = %s;" % ("true" if _phone else "false"))
+    var held: Variant = JavaScriptBridge.eval(SCREEN_HELD_JS, true)
+    _screen_held = held if held is String else ""
 
-## Scale the UI from the design for the way the phone is held. A new base makes
+## Scale the UI from the design for the way the device is held. A new base makes
 ## the root emit size_changed again at once, so it is set only when it differs;
 ## the panels' own handlers run after this one and see the new size.
 func _apply_base() -> void:
     var window := get_window()
-    _upright = is_upright_phone(_phone, window.size)
+    _upright = _touch_text and not is_sideways(window.size, _screen_held)
     var base := design_base(_upright)
     if window.content_scale_size != base:
         window.content_scale_size = base
 
 func _refresh() -> void:
-    _probe_phone()
+    _probe_screen()
     _apply_base()
-    _apply(should_cover(_enabled, get_window().size, _phone))
+    _apply(should_cover(_enabled, get_window().size, _screen_held))
 
 func _apply(covering: bool) -> void:
     _covering = covering
@@ -262,7 +278,7 @@ func _input(event: InputEvent) -> void:
 
 func _build_cover() -> void:
     _cover = ColorRect.new()
-    _cover.name = "LandscapeCover"
+    _cover.name = "SidewaysCover"
     _cover.color = COLOR_BG
     _cover.set_anchors_preset(Control.PRESET_FULL_RECT)
     _cover.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -278,8 +294,8 @@ func _build_cover() -> void:
     box.mouse_filter = Control.MOUSE_FILTER_IGNORE
     _cover.add_child(box)
 
-    box.add_child(_label("Turn your tablet sideways", 44, COLOR_TITLE))
-    box.add_child(_label("Salem is played in landscape.\nTap to play full screen.", 28, COLOR_TEXT))
+    box.add_child(_label("Turn your %s upright" % ("phone" if _phone else "tablet"), 44, COLOR_TITLE))
+    box.add_child(_label("Salem is played upright.\nTap to play full screen.", 28, COLOR_TEXT))
 
 func _label(text: String, size: int, color: Color) -> Label:
     var label := Label.new()

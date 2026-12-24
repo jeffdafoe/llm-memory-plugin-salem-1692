@@ -1,10 +1,10 @@
 extends "res://tests/interior_panel_test.gd"
 
 ## Headless harness for turning a phone during play (LLM-1410): the real room
-## window and talk panel, wired as main.gd wires them, with a room open and our
-## keyboard up, turned sideways -> upright -> sideways through the root's own
-## size_changed. Upright has no use for our keyboard, so it is down after. Again
-## with the room zoomed in. Upright, the Pay box takes the talk panel's place and
+## window and talk panel, wired as main.gd wires them, with a room open, turned
+## sideways -> upright -> sideways through the root's own size_changed. Sideways
+## a cover is over all of it (orientation_guard.gd). Again with the room zoomed
+## in. Upright, the Pay box takes the talk panel's place and
 ## puts the phone's keyboard away (LLM-1499).
 ##
 ## Run headless (CI and local):
@@ -45,7 +45,6 @@ func _run_once() -> void:
     _panel.set_talk_sheet(_talk.talk_sheet)
     _panel.talk_top_changed.connect(_talk.set_room_bottom)
     _talk.sheet_anchor.visible = true
-    _talk._show_own_keyboard()
     _talk._persisted_panel_height = SAVED_HEIGHT
     _talk._update_responsive_layout()
     _panel.open(_tavern())
@@ -72,20 +71,12 @@ func _settle() -> void:
 
 
 func _turn_there_and_back(what: String) -> void:
-    # Where all is with our keyboard down; then up, to turn with.
-    _talk._hide_own_keyboard()
-    await _settle()
     var room: Rect2 = _panel.sheet.get_global_rect()
     var talk: Rect2 = _talk.talk_sheet.get_global_rect()
     _check("%s, sideways: the design is 720 high" % what, roundi(root.get_visible_rect().size.y), 720)
 
-    _talk._show_own_keyboard()
-    await _settle()
-    _check("%s, sideways: our keyboard is up" % what, _talk.own_keyboard.visible, true)
-
     root.size = UPRIGHT
     await _settle()
-    _check("%s, upright: our keyboard is down" % what, _talk.own_keyboard.visible, false)
     var screen: Vector2 = root.get_visible_rect().size
     var up_room: Rect2 = _panel.sheet.get_global_rect()
     var up_talk: Rect2 = _talk.talk_sheet.get_global_rect()
