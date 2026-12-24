@@ -51,7 +51,7 @@ func TestIntegration_VillageEdge(t *testing.T) {
 		t.Fatalf("%d columns, or woods left after the down", w)
 	}
 	// Somebody in the west of the map, where the woods come, and somebody on the square.
-	execAll(t, f, `WITH two AS (SELECT id, row_number() OVER (ORDER BY id) AS n FROM actor LIMIT 2)
+	execAll(t, f, `WITH two AS (SELECT id, row_number() OVER (ORDER BY id::text) AS n FROM actor ORDER BY id::text LIMIT 2)
 		UPDATE actor a SET current_x = CASE n WHEN 1 THEN -98 ELSE 40 END, current_y = CASE n WHEN 1 THEN -36 ELSE 21 END FROM two WHERE two.id = a.id`, up)
 	_, land := readLand(t, f)
 	if err := (&sim.Terrain{Data: land}).Validate(); err != nil {
@@ -83,6 +83,14 @@ func TestIntegration_VillageEdge(t *testing.T) {
 	// Only roads and water lead through the edge, and a road from every side runs in to
 	// the middle of the village.
 	grid, seen := onFoot(t, f)
+	// Whoever was moved can walk into the village from there.
+	var moved sim.VillageTile
+	if err := f.Pool.QueryRow(t.Context(), `SELECT a.current_x, a.current_y FROM actor a WHERE a.id = (SELECT min(id::text)::uuid FROM actor)`).Scan(&moved.X, &moved.Y); err != nil {
+		t.Fatal(err)
+	}
+	if p := moved.Grid(); !seen[p.Y*w+p.X] {
+		t.Errorf("somebody was put at %v, where no way leads into the village", p)
+	}
 	sides := map[string]bool{}
 	for i, v := range land {
 		x, y := i%w, i/w
@@ -176,5 +184,16 @@ func TestIntegration_VillageEdge(t *testing.T) {
 	want[painted] = sim.TerrainCobblestone
 	if _, back := readLand(t, f); !bytes.Equal(back, want) {
 		t.Error("the down does not give the old ground back")
+	}
+
+	// The river does not run over something that stands in its way.
+	execAll(t, f, `INSERT INTO village_object (asset_id, x, y, current_state)
+		SELECT asset_id, (161 - 100) * 32 + 16, (202 - 136) * 32 + 16, current_state
+		  FROM village_object o JOIN asset a ON a.id = o.asset_id WHERE a.category = 'tree' LIMIT 1`, up)
+	_, land = readLand(t, f)
+	for i := (sim.MapH - 8) * w; i < len(land); i++ {
+		if x := i % w; x >= 145 && x < 182 && land[i] != before[i] && land[i] != sim.TerrainThickWoods {
+			t.Fatalf("the river goes on at tile (%d, %d) with a tree beside it", x, i/w)
+		}
 	}
 }

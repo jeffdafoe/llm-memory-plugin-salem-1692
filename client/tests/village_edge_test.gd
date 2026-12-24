@@ -22,6 +22,7 @@ const TESTS := [
     "_test_view_stays_in_sight",
     "_test_view_reaches_everything",
     "_test_view_slides",
+    "_test_view_glides_round_a_corner",
     "_test_view_of_the_whole_village",
     "_test_panel_loosens_the_view",
     "_test_view_in_the_editor",
@@ -322,6 +323,42 @@ func _test_view_slides() -> void:
     _done("_test_view_slides")
 
 
+## A glide to a villager keeps to the outline at every step, and to limits that
+## change on the way.
+func _test_view_glides_round_a_corner() -> void:
+    _grow()
+    _camera.view_limits = _edge.limits
+    _camera.zoom = Vector2.ONE * 3.0
+    # The two places whose straight way cuts the deepest through the woods.
+    var from := Vector2.ZERO
+    var to := Vector2.ZERO
+    var deepest := 0.0
+    for y in range(60, HEIGHT, 4):
+        for x in range(0, 60, 4):
+            var a: Vector2 = _camera._clamp_position_value(Vector2(0 - PAD.x, y - PAD.y) * 32.0)
+            var b: Vector2 = _camera._clamp_position_value(Vector2(x - PAD.x, HEIGHT - PAD.y) * 32.0)
+            var middle := (a + b) / 2.0
+            var off: float = middle.distance_to(_camera._clamp_position_value(middle))
+            if off > deepest:
+                deepest = off
+                from = a
+                to = b
+    _check("a straight way leaves the outline", deepest > 32.0, true)
+    _camera.position = from
+    var end: Vector2 = _camera._clamp_position_value(to)
+    _camera.center_on(to)
+    var astray := 0
+    var steps := 0
+    while _camera._center_on_tween.is_running() and steps < 600:
+        await process_frame
+        steps += 1
+        if _camera.position.distance_to(_camera._clamp_position_value(_camera.position)) > 1.0:
+            astray += 1
+    _check("no step of the glide does", [astray, steps > 2], [0, true])
+    _check("it arrives", _camera.position.distance_to(end) < 1.0, true)
+    _done("_test_view_glides_round_a_corner")
+
+
 func _test_view_of_the_whole_village() -> void:
     _grow()
     _camera.view_limits = _edge.limits
@@ -417,5 +454,12 @@ func _test_world_refreshes_the_edge() -> void:
     guest.modulate.a = 1.0
     world._show_on_the_way("019e5f00-c401-7a10-9e00-000000000001", guest)
     _check("a villager there is", guest.modulate.a, 1.0)
+    # He waits there while the woods go: nothing hides him any more.
+    world.placed_npcs["vstr-0123abcd"] = guest
+    world._show_on_the_way("vstr-0123abcd", guest)
+    world.map_data = _land(false)
+    world._refresh_edge()
+    _check("a visitor who waits is seen when the woods are gone", guest.modulate.a, 1.0)
+    world.placed_npcs.clear()
     world.free()
     _done("_test_world_refreshes_the_edge")

@@ -25,7 +25,7 @@
 --   mixed anew.
 --
 -- NOBODY IS LEFT IN THE WOODS: villagers and visitors on a tile that becomes woods or water
--- are put on the nearest open grass or road.
+-- are put on the nearest free grass or road that is joined to a road of the village.
 --
 -- The old ground is kept in llm1564_ground for the down. A village that has woods already
 -- is left alone. ENGINE-OWNED data, read at boot: deploy.sh runs stop -> migrate -> start.
@@ -60,6 +60,7 @@ DECLARE
     ty integer;
     beside integer;
     in_use boolean;
+    has_road boolean;
     woods constant text[] := ARRAY[
         '11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111',
         '11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111',
@@ -301,7 +302,10 @@ BEGIN
     -- The south river: every row after its last whole one repeats that row, bending a little.
     SELECT max(y) INTO river FROM (SELECT y FROM land WHERE x BETWEEN 155 AND 171 AND y > 150 AND was IN (5, 6)
                                     GROUP BY y HAVING count(*) >= 3) AS k;
-    IF river BETWEEN h - 8 AND h - 2 THEN
+    IF river BETWEEN h - 8 AND h - 2
+       AND NOT EXISTS (SELECT 1 FROM village_object o JOIN asset a ON a.id = o.asset_id
+                        WHERE a.category <> 'water-features' AND floor(o.y / 32) + pad_y > river - 4
+                          AND floor(o.x / 32) + pad_x BETWEEN 145 AND 182) THEN
         UPDATE land l SET now = k.was
           FROM land k, generate_series(river + 1, h - 1) AS r
          WHERE k.y = river AND k.x BETWEEN 150 AND 177 AND k.was IN (5, 6)
@@ -343,15 +347,19 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM closed c WHERE c.tile = l.tile);
 
     -- The pieces that are cut off, found by walking out from each open tile in turn.
-    -- ground: 0 woods, water or walked already, 1 open, 2 open with a road or a thing.
+    -- ground: 0 woods, water or walked already, 1 open, 2 open with a thing, 3 a road.
     SELECT array_agg(CASE WHEN l.now IN (5, 6, 8) THEN 0
-                          WHEN l.now IN (1, 4) OR EXISTS (SELECT 1 FROM thing t WHERE t.x = l.x AND t.y = l.y) THEN 2
+                          WHEN l.now IN (1, 4) THEN 3
+                          WHEN EXISTS (SELECT 1 FROM thing t WHERE t.x = l.x AND t.y = l.y) THEN 2
                           ELSE 1 END ORDER BY l.tile)
       INTO ground FROM land l;
     CREATE TEMP TABLE pocket (tile integer PRIMARY KEY) ON COMMIT DROP;
+    -- Land that a road leads to: where somebody can be put down.
+    CREATE TEMP TABLE reached (tile integer PRIMARY KEY) ON COMMIT DROP;
     FOR start IN 0 .. w * h - 1 LOOP
         CONTINUE WHEN ground[start + 1] = 0;
-        in_use := ground[start + 1] = 2;
+        in_use := ground[start + 1] >= 2;
+        has_road := ground[start + 1] = 3;
         ground[start + 1] := 0;
         part := ARRAY[start];
         n := 1;
@@ -363,7 +371,8 @@ BEGIN
             FOREACH beside IN ARRAY ARRAY[CASE WHEN tx > 0 THEN part[n] - 1 END, CASE WHEN tx < w - 1 THEN part[n] + 1 END,
                                           CASE WHEN ty > 0 THEN part[n] - w END, CASE WHEN ty < h - 1 THEN part[n] + w END] LOOP
                 IF beside IS NOT NULL AND ground[beside + 1] > 0 THEN
-                    in_use := in_use OR ground[beside + 1] = 2;
+                    in_use := in_use OR ground[beside + 1] >= 2;
+                    has_road := has_road OR ground[beside + 1] = 3;
                     ground[beside + 1] := 0;
                     part[array_length(part, 1) + 1] := beside;
                 END IF;
@@ -372,6 +381,8 @@ BEGIN
         END LOOP;
         IF NOT in_use AND array_length(part, 1) < 600 AND edge <= 30 THEN
             INSERT INTO pocket SELECT unnest(part);
+        ELSIF has_road AND array_length(part, 1) >= 600 THEN
+            INSERT INTO reached SELECT unnest(part);
         END IF;
     END LOOP;
     UPDATE land l SET now = 8 FROM pocket p
@@ -385,15 +396,19 @@ BEGIN
     END IF;
     UPDATE village_terrain SET data = new, updated_by = 'LLM-1564', updated_at = NOW() WHERE id = 1;
 
-    -- Places are saved counted from world (0, 0) (LLM-1526).
+    -- Nobody is put where a thing stands, or beside a building. Places are saved counted
+    -- from world (0, 0) (LLM-1526).
+    DELETE FROM reached r USING land l, thing t
+     WHERE l.tile = r.tile AND abs(t.x - l.x) <= CASE WHEN t.reach > 4 THEN 6 ELSE 1 END
+       AND abs(t.y - l.y) <= CASE WHEN t.reach > 4 THEN 6 ELSE 1 END;
     UPDATE actor a SET current_x = o.x - pad_x, current_y = o.y - pad_y
       FROM land l
-     CROSS JOIN LATERAL (SELECT k.x, k.y FROM land k WHERE k.now IN (1, 2, 3, 4, 7)
+     CROSS JOIN LATERAL (SELECT k.x, k.y FROM land k JOIN reached r ON r.tile = k.tile
                           ORDER BY (k.x - l.x) ^ 2 + (k.y - l.y) ^ 2, k.tile LIMIT 1) AS o
      WHERE l.x = a.current_x + pad_x AND l.y = a.current_y + pad_y AND l.now IN (5, 6, 8) AND l.now <> l.was;
     UPDATE visitor v SET position_x = o.x - pad_x, position_y = o.y - pad_y
       FROM land l
-     CROSS JOIN LATERAL (SELECT k.x, k.y FROM land k WHERE k.now IN (1, 2, 3, 4, 7)
+     CROSS JOIN LATERAL (SELECT k.x, k.y FROM land k JOIN reached r ON r.tile = k.tile
                           ORDER BY (k.x - l.x) ^ 2 + (k.y - l.y) ^ 2, k.tile LIMIT 1) AS o
      WHERE l.x = v.position_x + pad_x AND l.y = v.position_y + pad_y AND l.now IN (5, 6, 8) AND l.now <> l.was;
 

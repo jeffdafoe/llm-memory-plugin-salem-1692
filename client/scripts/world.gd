@@ -3305,6 +3305,8 @@ func _refresh_edge() -> void:
         return
     village_edge.set_land(map_data, map_width, map_height, pad_x, pad_y, objects_node, OBJECT_Z)
     village_edge.set_look(VillageEdgeScript.look_for(village_season, snowy_ground()))
+    for npc_id in placed_npcs:
+        _show_on_the_way(str(npc_id), placed_npcs[npc_id])
     edge_changed.emit()
 
 func _load_village() -> void:

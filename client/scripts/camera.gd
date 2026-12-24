@@ -450,7 +450,10 @@ func center_on(world_pos: Vector2) -> void:
         _center_on_tween.kill()
     _center_on_tween = create_tween()
     _center_on_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-    _center_on_tween.tween_property(self, "position", target, CENTER_ON_DURATION)
+    # Between two places in sight the straight way can cross a corner of the woods,
+    # and the limits can change on the way: clamp every step.
+    _center_on_tween.tween_method(func(at: Vector2) -> void: position = _clamp_position_value(at),
+            position, target, CENTER_ON_DURATION)
 
 ## The clamped position for an arbitrary target, without moving the camera.
 ## The visible area depends on viewport size, zoom level, and clamp_panel
