@@ -642,6 +642,10 @@ func _build_village_log(parent: Control) -> void:
 ## by setting a one-shot flag — _apply_pc_state honors it after wiring
 ## state from the response.
 var _open_after_next_refresh := false
+## False until the first answer about the player's character. The company in that
+## answer is where the player starts, not people they have just met, so the game
+## loads with the panel shut.
+var _company_known := false
 
 func force_open_after_refresh() -> void:
     _open_after_next_refresh = true
@@ -1356,12 +1360,14 @@ func _apply_pc_state(data: Dictionary) -> void:
     # forever afterward, even at a fresh location.
     if prev_huddle_size > 0 and huddle_members.is_empty():
         user_closed = false
+    var met_someone := _company_known and prev_huddle_size == 0 and not huddle_members.is_empty()
+    _company_known = true
 
     var should_auto_open := false
     if _open_after_next_refresh and not huddle_members.is_empty():
         _open_after_next_refresh = false
         should_auto_open = true
-    elif prev_huddle_size == 0 and not huddle_members.is_empty() and not user_closed:
+    elif met_someone and not user_closed:
         should_auto_open = true
     if should_auto_open:
         open()
