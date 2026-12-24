@@ -429,7 +429,8 @@
 
     # Here and not in setup.yml, so the engine is stopped: reinstall.sh can give a
     # new password, and a running engine has only the old one. Before the file, so
-    # a failure leaves both as they were. On stdin, because every user of the
+    # a password that PostgreSQL refuses leaves both as they were. If the file
+    # then fails, the next run sets both again. On stdin, because every user of the
     # server can read the arguments of a running command.
     - name: Set the database user's password
       command:
@@ -709,23 +710,28 @@
         name: nginx
         state: reloaded
 
-    # nginx -t and the reload both report success when another program has the
-    # port, on any address of this server. nginx then keeps its old
-    # configuration, and on a new install nobody can open the village.
-    - name: Check that nginx listens on port 443
+    # nginx listens on every address of the server. When another program has port
+    # 443 on only one of them, nginx keeps its old configuration, but nginx -t and
+    # the reload report success. On a new install nobody can open the village then.
+    #
+    # On a server that had the village before, the old configuration also passes.
+    - name: Check that nginx serves the village
       shell: |
-        if ! ss -ltnpH 'sport = :443' | grep -q '"nginx"'; then
-            echo "nginx does not listen on port 443. The reason is in /var/log/nginx/error.log."
-            echo "Programs on that port now:"
+        if ! curl -sSk --max-time 10 \
+                --resolve "{{ village_server_name }}:443:127.0.0.1" \
+                "https://{{ village_server_name }}/index.html" \
+                | cmp - "{{ project_root }}/client/dist/index.html"; then
+            echo "nginx does not serve the village on port 443."
+            echo "The reason can be in /var/log/nginx/error.log. Programs on the port:"
             ss -ltnpH 'sport = :443'
             exit 1
         fi
-      register: nginx_listens
+      register: village_page
       changed_when: false
       # The reload returns before nginx has opened its ports.
-      retries: 5
+      retries: 10
       delay: 1
-      until: nginx_listens.rc == 0
+      until: village_page.rc == 0
 
     - name: Display deployment complete message
       debug:
