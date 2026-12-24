@@ -2013,6 +2013,8 @@ func _story_must_wait() -> bool:
 func _on_story_seen(key: String) -> void:
     var http := HTTPRequest.new()
     http.accept_gzip = false
+    # Without an end the key would wait for good and never be sent again.
+    http.timeout = 15.0
     add_child(http)
     http.request_completed.connect(func(_r: int, code: int, _h: PackedStringArray, _body: PackedByteArray):
         http.queue_free()

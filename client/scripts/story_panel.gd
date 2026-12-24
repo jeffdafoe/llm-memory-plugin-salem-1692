@@ -68,6 +68,7 @@ var turn_button: Button = null
 var item: Dictionary = {}
 
 var _root: Control = null
+var _words: RichTextLabel = null
 var _font: Font = null
 var _italic: Font = null
 var _caps: Font = null
@@ -94,7 +95,7 @@ func _ready() -> void:
     _build_ui()
     visible = false
     set_process(false)
-    get_viewport().size_changed.connect(_fit_width)
+    get_viewport().size_changed.connect(_fit)
 
 
 func _build_ui() -> void:
@@ -218,6 +219,8 @@ func reset() -> void:
     _mission = {}
     _closed_keys = {}
     _sending = {}
+    # The login form has the keyboard now.
+    _typing_in = null
     set_process(false)
     _hide()
 
@@ -244,7 +247,7 @@ func _show(entry: Dictionary) -> void:
     _shown_msec = clock.call()
     _apply_art()
     _fill_page()
-    _fit_width()
+    _fit()
     set_process(false)
     if _tween != null:
         _tween.kill()
@@ -266,10 +269,13 @@ func _show(entry: Dictionary) -> void:
     opened.emit()
 
 
-func _unhandled_input(event: InputEvent) -> void:
-    if visible and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-        turn_page()
+## _input, not _unhandled_input: a stall's window under the sheet closes on Escape
+## too, and would be asked first.
+func _input(event: InputEvent) -> void:
+    if visible and event is InputEventKey and event.keycode == KEY_ESCAPE:
         get_viewport().set_input_as_handled()
+        if event.pressed and not event.echo:
+            turn_page()
 
 
 # --- the page ---
@@ -286,7 +292,8 @@ func _fill_page() -> void:
     if heading != "":
         page.add_child(_label(heading, _font, 30, COLOR_INK))
     page.add_child(_ornament())
-    page.add_child(_story_text(str(item.get("text", ""))))
+    _words = _story_text(str(item.get("text", "")))
+    page.add_child(_words)
     var gain := int(item.get("standing_gain", 0))
     var kind := str(item.get("kind", ""))
     if kind in ["finish", "catch_up", "rank"]:
@@ -383,10 +390,33 @@ func _ornament() -> Control:
     return rule
 
 
-func _fit_width() -> void:
-    var room := get_viewport().get_visible_rect().size.x - SCREEN_MARGIN * 2.0
-    sheet.custom_minimum_size.x = minf(OrientationGuard.text_size(SHEET_WIDTH), room)
+func _fit() -> void:
+    var room := get_viewport().get_visible_rect().size - Vector2.ONE * SCREEN_MARGIN * 2.0
+    sheet.custom_minimum_size.x = minf(OrientationGuard.text_size(SHEET_WIDTH), room.x)
+    if _words != null:
+        _words.fit_content = true
+        _words.scroll_active = false
+        _words.custom_minimum_size.y = 0.0
+        _words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        _fit_height.call_deferred(room.y)
     # A sheet that needs less than the last one does not shrink by itself.
+    sheet.set_deferred("size", Vector2.ZERO)
+
+
+## Words too long for the screen scroll, so that the button, a phone's only way
+## out, is always on it. Their height is known once they are laid out.
+func _fit_height(room: float) -> void:
+    await get_tree().process_frame
+    if not visible or not is_instance_valid(_words) or not _words.fit_content:
+        return
+    var over := sheet.get_combined_minimum_size().y - room
+    if over <= 0.0:
+        return
+    var height := _words.get_combined_minimum_size().y - over
+    _words.fit_content = false
+    _words.scroll_active = true
+    _words.mouse_filter = Control.MOUSE_FILTER_STOP
+    _words.custom_minimum_size.y = maxf(height, OrientationGuard.text_size(60))
     sheet.set_deferred("size", Vector2.ZERO)
 
 

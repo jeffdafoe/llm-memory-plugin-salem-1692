@@ -33,6 +33,7 @@ const TESTS := [
     "_test_art_and_stand_in",
     "_test_the_words_are_not_markup",
     "_test_escape",
+    "_test_a_long_page_keeps_its_button",
     "_test_keyboard_does_not_reach_the_talk_box",
     "_test_menu_row",
     "_test_talk_panel_says_when",
@@ -64,7 +65,7 @@ func _run_once() -> void:
     for t in TESTS:
         _current = t
         _open_panel()
-        call(t)
+        await call(t)
         _panel.free()
     for t in TESTS:
         _check("harness — %s ran to completion" % t, _completed.has(t), true)
@@ -332,9 +333,37 @@ func _test_escape() -> void:
     key.pressed = true
     _panel.set_story(_story([OFFER]))
     _panel._process(0.1)
+    # As the engine sends it: whatever is under the sheet must not get it too.
+    root.push_input(key)
+    _check("too soon: held, and not passed on", [_panel.visible, root.is_input_handled()], [true, true])
     _now += 1000
-    _panel._unhandled_input(key)
-    _check("Escape is the button", [_panel.visible, _sent], [false, ["offer:arrival-2"]])
+    key.echo = true
+    root.push_input(key)
+    _check("a held key does not turn pages", [_panel.visible, root.is_input_handled()], [true, true])
+    key.echo = false
+    root.push_input(key)
+    _check("Escape is the button", [_panel.visible, _sent, root.is_input_handled()], [false, ["offer:arrival-2"], true])
+    root.push_input(key)
+    _check("closed: Escape is for the others", root.is_input_handled(), false)
+    _done()
+
+
+func _test_a_long_page_keeps_its_button() -> void:
+    var guard: Node = root.get_node("OrientationGuard")
+    guard._touch_text = true
+    _panel.free()
+    _open_panel()
+    var screen: Vector2 = root.get_visible_rect().size
+    for case in [["short", 1, false], ["long", 60, true], ["short again", 1, false]]:
+        _panel._show({"key": "k", "kind": "offer", "chapter": "Arrival", "title": "Make Camp",
+            "text": "You carry a tent, and the evening is coming on. ".repeat(case[1])})
+        for i in 6:
+            await process_frame
+        var button: Rect2 = _panel.turn_button.get_global_rect()
+        _check("%s: the button is on the screen" % case[0], button.end.y <= screen.y and button.position.y >= 0.0, true)
+        _check("%s: the sheet too" % case[0], _panel.sheet.size.y <= screen.y, true)
+        _check("%s: the words scroll" % case[0], _panel._words.scroll_active, case[2])
+    guard._touch_text = false
     _done()
 
 
@@ -355,6 +384,10 @@ func _test_keyboard_does_not_reach_the_talk_box() -> void:
     _turn()
     _check("not on a touch screen", field.has_focus(), false)
     guard._touch_text = false
+    field.grab_focus()
+    _panel._show(OFFER)
+    _panel.reset()
+    _check("nor after a logout", field.has_focus(), false)
     field.free()
     _done()
 
