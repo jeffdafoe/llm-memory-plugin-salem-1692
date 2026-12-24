@@ -243,9 +243,15 @@ def snow(a, seed, kind):
 
 def wind(a, seed, kind):
     """LOOP frames: the still tree, then the puff at the end of the loop."""
+    return rustle(a, seed, needles(a, kind), kind.pale, LOOP)
+
+
+def rustle(a, seed, green, pale_colour, loop):
+    """`loop` frames of a still sprite in a light wind. `green` is what may move
+    (broadleaves.py passes a crown of any colour), `pale_colour` the undersides."""
     h, w = a.shape[:2]
     rnd = np.random.default_rng(seed)
-    solid, green = a[..., 3] > SOLID, needles(a, kind)
+    solid = a[..., 3] > SOLID
     total = a[..., :3].astype(int).sum(2)
     leaf = green | (solid & (total < 110) & (near(green) >= 2))            # the needles and their outline
     ys, xs = np.nonzero(leaf)
@@ -265,7 +271,7 @@ def wind(a, seed, kind):
     period, phase, stirs = rnd.integers(4, 7, n), rnd.integers(0, 6, n), rnd.random(n)
     fleck = rnd.random((h, w))
 
-    frames = [a] * LOOP
+    frames = [a] * loop
     for i, (stir, lean) in enumerate(zip(B.PUFF, B.LEAN)):
         f = a.copy()
         moving = leaf & (lean * (.25 + .75 * height) >= threshold)[cell]
@@ -276,8 +282,8 @@ def wind(a, seed, kind):
         f[y, x + 1] = a[y, x]
         turned = ((i + phase) % period < 2) & (stirs < stir * .42)
         pale = np.roll(green & turned[cell] & (fleck < .34) & (total > 135), 0, 1)
-        f[pale, :3] = np.clip(f[pale, :3] * .72 + np.array(B.rgb(kind.pale)[:3]) * .28, 0, 255).astype("uint8")
-        frames[PUFF_AT + i] = f
+        f[pale, :3] = np.clip(f[pale, :3] * .72 + np.array(B.rgb(pale_colour)[:3]) * .28, 0, 255).astype("uint8")
+        frames[loop - len(B.PUFF) + i] = f
     return frames
 
 
