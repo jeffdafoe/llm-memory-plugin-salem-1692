@@ -166,16 +166,25 @@ BEGIN
     INSERT INTO llm1556_removed SELECT 'structure', to_jsonb(s) FROM structure s WHERE s.id::text = mansion::text;
     INSERT INTO llm1556_removed SELECT 'asset', to_jsonb(a) FROM asset a WHERE a.id = castle;
     INSERT INTO llm1556_removed SELECT 'asset_state', to_jsonb(s) FROM asset_state s WHERE s.asset_id = castle;
+    -- What stands on the site already and stays: the bushes, the birches, the rocks.
+    INSERT INTO llm1556_removed SELECT 'stays', jsonb_build_object('id', o.id) FROM village_object o
+     WHERE o.id NOT IN (mansion, gate) AND floor(o.x / 32) BETWEEN 66 AND 88 AND floor(o.y / 32) BETWEEN 22 AND 48;
     DELETE FROM structure WHERE id::text = mansion::text;
     DELETE FROM village_object WHERE id = mansion;
     DELETE FROM asset_state WHERE asset_id = castle;
     DELETE FROM asset WHERE id = castle;
 
-    -- The lots, the lane between them and the gate's spot must be clear.
-    SELECT count(*) INTO bad FROM village_object
-     WHERE attached_to IS NULL AND id <> gate
-       AND (floor(x / 32) BETWEEN 67 AND 88 AND (floor(y / 32) BETWEEN 25 AND 34 OR floor(y / 32) BETWEEN 39 AND 48)
-            OR floor(x / 32) BETWEEN 76 AND 80 AND floor(y / 32) BETWEEN 23 AND 24);
+    -- The lots with their stakes, the lane between them and the gate's spot must be
+    -- clear, of a thing's whole footprint.
+    CREATE TEMP TABLE llm1556_thing ON COMMIT DROP AS
+    SELECT o.id, floor(o.x / 32) - a.footprint_left AS x1, floor(o.x / 32) + a.footprint_right AS x2,
+           floor(o.y / 32) - a.footprint_top AS y1, floor(o.y / 32) + a.footprint_bottom AS y2
+      FROM village_object o JOIN asset a ON a.id = o.asset_id
+     WHERE o.attached_to IS NULL AND o.id <> gate;
+    SELECT count(DISTINCT t.id) INTO bad
+      FROM llm1556_thing t
+      JOIN (VALUES (67, 25, 88, 34), (67, 39, 88, 48), (77, 23, 78, 48), (76, 23, 80, 24)) s (x1, y1, x2, y2)
+        ON t.x1 <= s.x2 AND t.x2 >= s.x1 AND t.y1 <= s.y2 AND t.y2 >= s.y1;
     IF bad > 0 THEN
         RAISE EXCEPTION 'LLM-1556: % other thing(s) stand on the site', bad;
     END IF;
@@ -238,12 +247,13 @@ BEGIN
     END IF;
     UPDATE village_terrain SET data = land, updated_by = 'LLM-1556', updated_at = now() WHERE id = 1;
 
-    -- Nobody is left on dry land that was his pond, or in a stake. Tile (63, y) is
-    -- the river all along the moat. An actor's saved tile counts from world (0, 0).
-    UPDATE actor a SET current_x = 63 FROM llm1556_ground g
-     WHERE a.current_x = g.x AND a.current_y = g.y AND g.was IN (5, 6) AND a.inside_structure_id IS NULL;
-    UPDATE actor a SET current_y = a.current_y + 1 FROM llm1556_place p
-     WHERE a.current_x = floor(p.x / 32) AND a.current_y = floor(p.y / 32) AND a.inside_structure_id IS NULL;
+    -- Nobody is left on dry land that was his pond (only a duck can be on water), or
+    -- in a stake. Tile (63, y) is the river from the bridge's south side, y 24, down
+    -- past the moat. An actor's saved tile counts from world (0, 0).
+    UPDATE actor a SET current_x = 63, current_y = GREATEST(floor(a.current_y), 24) FROM llm1556_ground g
+     WHERE floor(a.current_x) = g.x AND floor(a.current_y) = g.y AND g.was IN (5, 6) AND a.inside_structure_id IS NULL;
+    UPDATE actor a SET current_y = floor(a.current_y) + 1 FROM llm1556_place p
+     WHERE floor(a.current_x) = floor(p.x / 32) AND floor(a.current_y) = floor(p.y / 32) AND a.inside_structure_id IS NULL;
 END $$;
 
 COMMIT;

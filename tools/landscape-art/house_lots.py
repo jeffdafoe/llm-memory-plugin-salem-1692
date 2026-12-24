@@ -32,14 +32,14 @@ FRAME = (60, 64)                    # a column of the sheet, and the post's fram
 FOOT = (24, 54)
 STAKE_TOP = 15                      # a stake's frame leaves out this much air above it
 LOOKS = ("default", "autumn", "winter-clean", "winter-snowy")
-LINEN = ["6d6455", "978c78", "c2b79f", "e4dcc6"]
+LINEN = ["6d6455", "a1957f", "d6ccb4", "f3ecda"]
 
 # name -> (height, width, lean as a share of the height, seed, stones)
 PIECES = {
     "Survey Post": (46, 8.0, 0.03, 11, 7),
-    "Survey Stake 1": (31, 5.0, 0.10, 23, 5),
-    "Survey Stake 2": (29, 5.0, -0.08, 37, 5),
-    "Survey Stake 3": (33, 4.6, 0.04, 52, 4),
+    "Survey Stake 1": (32, 5.4, 0.15, 23, 5),
+    "Survey Stake 2": (29, 5.4, -0.13, 37, 6),
+    "Survey Stake 3": (34, 5.0, 0.03, 52, 4),
 }
 
 
@@ -72,15 +72,20 @@ def paint_stake(d, h, w, lean, seed):
     tx = fx + dx
     d.polygon(s([(tx - w / 2, top + 1.5), (tx - w * 0.1, top - 1.6), (tx + w / 2, top + 0.2), (tx + w / 2, top + 2.2), (tx + w * 0.16, top + 1.8)]), fill=B.ramp(F.CUT, 0.75))
     # A strip of linen tied on, so that it can be found in long grass.
-    t = 0.76
+    t = (0.76, 0.7, 0.8, 0.73)[seed % 4]
     x, y = fx + dx * t, fy - h * t
-    band = w * 0.62
-    d.polygon(s([(x - band, y - 2.0), (x + band, y - 2.7), (x + band, y + 1.4), (x - band, y + 2.2)]), fill=B.rgb(LINEN[2]))
-    d.polygon(s([(x + band * 0.3, y - 2.5), (x + band, y - 2.7), (x + band, y + 1.4), (x + band * 0.3, y + 1.7)]), fill=B.rgb(LINEN[1]))
-    d.polygon(s([(x - band, y - 2.0), (x + band * 0.2, y - 2.4), (x + band * 0.2, y - 1.0), (x - band, y - 0.6)]), fill=B.rgb(LINEN[3]))
-    # Two tails off the knot, lifted a little by the wind.
-    d.polygon(s([(x + band - 1, y - 1.4), (x + band + 5.5, y + 1.5), (x + band + 7.5, y + 5.5), (x + band + 4.2, y + 4.6), (x + band - 0.8, y + 1.4)]), fill=B.rgb(LINEN[2]))
-    d.polygon(s([(x + band - 1, y), (x + band + 3.0, y + 4.5), (x + band + 3.4, y + 9.5), (x + band + 0.6, y + 7.6), (x + band - 1.6, y + 1.6)]), fill=B.rgb(LINEN[1]))
+    band = w * 0.66
+    wrap = lambda up, down: [(x - band, y - up + 0.7), (x + band, y - up), (x + band, y + down - 0.7), (x - band, y + down)]
+    d.polygon(s(wrap(3.6, 3.0)), fill=B.rgb(LINEN[0]))                  # its dark edge on the wood
+    d.polygon(s(wrap(3.0, 2.4)), fill=B.rgb(LINEN[2]))
+    d.polygon(s([(x + band * 0.35, y - 2.8), (x + band, y - 3.0), (x + band, y + 1.7), (x + band * 0.35, y + 2.0)]), fill=B.rgb(LINEN[1]))
+    d.polygon(s([(x - band, y - 2.3), (x + band * 0.2, y - 2.7), (x + band * 0.2, y - 0.8), (x - band, y - 0.4)]), fill=B.rgb(LINEN[3]))
+    # Two tails off the knot, lifted a little by the wind; no two alike.
+    far, fall = rnd.uniform(7.0, 10.5), rnd.uniform(2.5, 7.0)
+    kx, ky = x + band - 1, y - 0.6
+    d.polygon(s([(kx, ky + 1.6), (kx + 3.6, ky + 5.0 + fall * 0.4), (kx + 4.6, ky + 11.0), (kx + 0.8, ky + 9.0), (kx - 1.6, ky + 2.6)]), fill=B.rgb(LINEN[1]))
+    d.polygon(s([(kx, ky - 1.8), (kx + far * 0.6, ky + fall * 0.3), (kx + far, ky + fall), (kx + far * 0.62, ky + fall + 1.6), (kx - 0.4, ky + 2.0)]), fill=B.rgb(LINEN[2]))
+    d.polygon(s([(kx, ky - 1.8), (kx + far * 0.6, ky + fall * 0.3), (kx + far, ky + fall), (kx + far * 0.5, ky + fall * 0.5 + 0.4)]), fill=B.rgb(LINEN[3]))
 
 
 def paint_heap(d, w, seed, count):
@@ -89,8 +94,8 @@ def paint_heap(d, w, seed, count):
     reach = w * 0.5 + 6.0
     spots = [(-1.0, 0.4), (1.0, 0.2), (-0.35, 1.0), (0.5, 1.05), (0.02, 1.7), (-1.55, 1.2), (1.5, 1.3)][:count]
     for i, (kx, ky) in enumerate(sorted(spots, key=lambda p: p[1])):
-        size = rnd.uniform(7.0, 10.0) * (0.8 if abs(kx) > 1.2 else 1)
-        G.lump(d, rnd, fx + kx * reach * 0.72, fy - 2.2 + ky * 3.0, size, size * 0.72, rnd.uniform(0.48, 0.72))
+        size = rnd.uniform(7.5, 12.0) * (0.8 if abs(kx) > 1.2 else 1)
+        G.lump(d, rnd, fx + (kx + rnd.uniform(-0.18, 0.18)) * reach * 0.76, fy - 2.4 + ky * 3.0, size, size * 0.72, rnd.uniform(0.54, 0.8))
 
 
 def build_markers():

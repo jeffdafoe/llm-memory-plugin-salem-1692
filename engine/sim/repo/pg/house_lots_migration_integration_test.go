@@ -21,6 +21,7 @@ const (
 	lotsWalker  = "019d0000-0000-7000-8000-000000001556"
 	lotsDuck    = "019d0000-0000-7000-8000-000000001557"
 	lotsLoafer  = "019d0000-0000-7000-8000-000000001558"
+	lotsDuck2   = "019d0000-0000-7000-8000-000000001559"
 	lotsStakes  = 16
 	lotsGround  = 314
 	lotsCleared = 193
@@ -110,7 +111,7 @@ func seedMansion(t *testing.T, f *integrationFixture) (land []byte) {
 		{`INSERT INTO village_terrain (id, width, height, data) VALUES (1, $1, $2, $3)
 		  ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, data = EXCLUDED.data`, []any{sim.MapW, sim.MapH, land}},
 		{`INSERT INTO actor (id, display_name, llm_memory_agent, current_x, current_y) VALUES
-		  ($1, 'Test Walker', 'test-walker', 50, 22), ($2, 'Duck', NULL, 80, 38), ($3, 'Test Loafer', 'test-loafer', 76, 48)`, []any{lotsWalker, lotsDuck, lotsLoafer}},
+		  ($1, 'Test Walker', 'test-walker', 50, 22), ($2, 'Duck', NULL, 80, 38), ($3, 'Test Loafer', 'test-loafer', 76, 48), ($4, 'Duck', NULL, 76, 22)`, []any{lotsWalker, lotsDuck, lotsLoafer, lotsDuck2}},
 	} {
 		if _, err := f.Pool.Exec(ctx, q.sql, q.args...); err != nil {
 			t.Fatalf("seed: %v\n%.200s", err, q.sql)
@@ -180,6 +181,7 @@ func TestHouseLotsMigration_Integration(t *testing.T) {
 		{"tiles changed", `SELECT count(*) FROM llm1556_ground`, lotsGround},
 		{"season looks", `SELECT count(*) FROM asset_state_tag t JOIN asset_state s ON s.id = t.state_id JOIN asset a ON a.id = s.asset_id WHERE a.category = 'survey' AND t.tag = 'season-' || s.state`, 12},
 		{"the duck, on the river", `SELECT count(*) FROM actor WHERE id = '` + lotsDuck + `' AND current_x = 63 AND current_y = 38`, 1},
+		{"the duck from the hole in the road, on the river and not on the bridge", `SELECT count(*) FROM actor WHERE id = '` + lotsDuck2 + `' AND current_x = 63 AND current_y = 24`, 1},
 		{"the man, out of the stake", `SELECT count(*) FROM actor WHERE id = '` + lotsLoafer + `' AND current_x = 76 AND current_y = 49`, 1},
 	} {
 		if n := buryingCount(t, f, c.sql); n != c.want {
@@ -282,6 +284,8 @@ func TestHouseLotsMigrationRefuses_Integration(t *testing.T) {
 		{"someone lives there", "up", `UPDATE actor SET home_structure_id = '` + lotsMansion + `' WHERE id = '` + lotsWalker + `'`, "lives, works or is in it"},
 		{"a second castle", "up", `INSERT INTO village_object (x, y, asset_id) VALUES (0, 0, '` + lotsCastle + `')`, "more on it"},
 		{"a tent on a lot", "up", `INSERT INTO village_object (x, y, asset_id) VALUES (2240, 1360, 'db4b428c-9ab6-4457-85fb-3f85fe86c946')`, "stand on the site"},
+		{"a thing in the middle of the lane", "up", `INSERT INTO village_object (x, y, asset_id) VALUES (2480, 1168, 'db4b428c-9ab6-4457-85fb-3f85fe86c946')`, "stand on the site"},
+		{"a house beside a lot that reaches onto it", "up", `INSERT INTO village_object (x, y, asset_id) SELECT 2896, 1008, id FROM asset WHERE name = 'House West (Medium)'`, "stand on the site"},
 		{"a pond on a lot", "up", setTile(70, 43, 5), "not dry land"},
 		{"a moat already filled", "up", setTile(66, 24, 2), "not the moat"},
 		{"a map of another size", "up", `UPDATE village_terrain SET width = 180, height = 220`, "not one this knows"},
@@ -289,6 +293,7 @@ func TestHouseLotsMigrationRefuses_Integration(t *testing.T) {
 		{"the gate moved again", "down", `UPDATE village_object SET x = x + 1 WHERE id = '` + lotsGate + `'`, "as the up put them"},
 		{"a lot has an owner", "down", `UPDATE village_object SET owner_actor_id = '` + lotsWalker + `' WHERE id = ` + post, "a lot has an owner"},
 		{"a house on a lot", "down", `INSERT INTO village_object (x, y, asset_id) SELECT 2288, 1008, id FROM asset WHERE name = 'House West (Medium)'`, "stand on the site"},
+		{"a house on a southern lot", "down", `INSERT INTO village_object (x, y, asset_id) SELECT 2672, 1456, id FROM asset WHERE name = 'House West (Medium)'`, "stand on the site"},
 		{"a stake elsewhere", "down", `INSERT INTO village_object (x, y, asset_id) SELECT 0, 0, id FROM asset WHERE name = 'Survey Stake 1'`, "use its assets"},
 		{"cleared ground elsewhere", "down", setTile(0, 0, 9), "cleared ground elsewhere"},
 	} {

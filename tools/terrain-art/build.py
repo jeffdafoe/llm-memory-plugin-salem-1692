@@ -595,9 +595,10 @@ def paint_snow(seed, pal):
         pebbles(cv, rnd, 160, 7, 14, [pal["mud_dark"]], pal["mud"], pal["deep_shadow"])
     elif through == "clods":
         # Turned earth holds the snow in its hollows; the clods stand out of it.
-        tone_blobs(cv, rnd, [pal["mud"]], 170, 35, 120, 130, 22)
-        clods(cv, rnd, 420, 9, 16, pal)
-        clods(cv, rnd, 260, 17, 30, pal)
+        tone_blobs(cv, rnd, [pal["mud"]], 210, 40, 125, 165, 20)
+        tone_blobs(cv, rnd, [pal["bare"]], 120, 30, 85, 175, 14)
+        clods(cv, rnd, 520, 9, 16, pal)
+        clods(cv, rnd, 320, 17, 30, pal)
     speckle(cv, rnd, [pal["glint"]], 2200, 2, 4)
     return cv.img
 
@@ -672,7 +673,7 @@ SNOWY = {
     ROUGH_GRASS: dict(SNOW, through="grass", poke="857d58", poke_dark="5f593f"),
     DIRT: dict(SNOW, base="d8dfe5", through="mud", mud="9c9188", mud_dark="6f645b"),
     # Turned earth shows through the snow, so a lot reads as a lot all winter.
-    CLEARED: dict(SNOW, base="cfd6dc", shadow="b4bdc6", through="clods", mud="8b7c6e", dark="54453a",
+    CLEARED: dict(SNOW, base="cfd6dc", shadow="b4bdc6", through="clods", mud="86766a", bare="6a5747", dark="4e3f34",
                   clods=["75624f", "7f6b57", "69574a"], tops=["f1f5f8", "dfe6ec", "94806b"]),
     COBBLESTONE: dict(SUMMER[COBBLESTONE], gap="b9c4ce", gap_dark="8d99a5", moss="c9d3dc", cap="eef3f7",
                       stones=["8e8c88", "9c9995", "84827e"], warm="8e857a"),

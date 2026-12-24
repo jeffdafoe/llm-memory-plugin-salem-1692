@@ -6,6 +6,9 @@
 -- Every row comes back as it was, but for two marks of the save system: the rows'
 -- snapshot_gen, and who changed the land last and when.
 --
+-- A new name, policy or pin given to a stake or to the gate in the editor goes with
+-- the lots, on purpose: the down takes the place away, whatever it is called.
+--
 -- It refuses if a stake or the gate was moved, swapped for another or taken away, if
 -- a lot has an owner, if somebody lives or works at the place, if something else was
 -- put on the site or uses the new assets, or if cleared ground was painted anywhere
@@ -72,10 +75,12 @@ BEGIN
            OR EXISTS (SELECT 1 FROM actor WHERE gate::text IN (home_structure_id::text, work_structure_id::text, inside_structure_id::text)) THEN
             RAISE EXCEPTION 'LLM-1556 down: the House Lots have a room, or someone lives, works or is there';
         END IF;
-        SELECT count(*) INTO bad FROM village_object
-         WHERE attached_to IS NULL AND id <> gate AND id NOT IN (SELECT id FROM llm1556_place)
-           AND floor(x / 32) BETWEEN 66 AND 88 AND floor(y / 32) BETWEEN 22 AND 35
-           AND id NOT IN ('019d98b4-a16c-73c3-a664-b1859a13b940');      -- the birch by the river, there before
+        -- Any part of a thing on the site, from the moat's first row to the last stake.
+        SELECT count(*) INTO bad FROM village_object o JOIN asset a ON a.id = o.asset_id
+         WHERE o.attached_to IS NULL AND o.id <> gate AND o.id NOT IN (SELECT id FROM llm1556_place)
+           AND o.id::text NOT IN (SELECT row_data->>'id' FROM llm1556_removed WHERE what = 'stays')
+           AND floor(o.x / 32) - a.footprint_left <= 88 AND floor(o.x / 32) + a.footprint_right >= 66
+           AND floor(o.y / 32) - a.footprint_top <= 48 AND floor(o.y / 32) + a.footprint_bottom >= 22;
         IF bad > 0 THEN
             RAISE EXCEPTION 'LLM-1556 down: % other thing(s) stand on the site', bad;
         END IF;
@@ -93,6 +98,8 @@ BEGIN
             spot := (tile.y + high - 68) * wide + tile.x + wide - 160;
             IF get_byte(land, spot) = tile.now THEN
                 land := set_byte(land, spot, tile.was);
+            ELSE
+                DELETE FROM llm1556_ground WHERE x = tile.x AND y = tile.y;     -- not put back
             END IF;
         END LOOP;
         UPDATE village_terrain SET data = land, updated_by = 'LLM-1556 down', updated_at = now() WHERE id = 1;
@@ -108,8 +115,8 @@ BEGIN
         -- The mansion's footprint is tiles (66, 24) to (85, 35).
         UPDATE actor SET current_x = 77, current_y = 21
          WHERE inside_structure_id IS NULL
-           AND (current_x BETWEEN 66 AND 85 AND current_y BETWEEN 24 AND 35
-                OR (current_x, current_y) IN (SELECT x, y FROM llm1556_ground WHERE was IN (5, 6)));
+           AND (floor(current_x) BETWEEN 66 AND 85 AND floor(current_y) BETWEEN 24 AND 35
+                OR (floor(current_x), floor(current_y)) IN (SELECT x, y FROM llm1556_ground WHERE was IN (5, 6)));
         DROP TABLE llm1556_removed;
         DROP TABLE llm1556_ground;
     END IF;
