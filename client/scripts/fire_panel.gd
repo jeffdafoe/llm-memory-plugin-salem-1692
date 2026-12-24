@@ -163,6 +163,7 @@ func open(fid: String) -> void:
     _gen += 1
     fire_id = fid
     prompt_label.text = Camp.FIRE_PROMPT
+    title_label.visible = true
     prompt_label.visible = true
     stage.visible = false
     hint_label.text = ""
@@ -196,6 +197,7 @@ func is_open() -> bool:
 
 func _on_light_pressed() -> void:
     var layers := fire_layers()
+    title_label.visible = false     # the stage draws it
     prompt_label.visible = false
     light_button.visible = false
     status_label.text = ""
