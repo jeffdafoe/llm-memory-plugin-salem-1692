@@ -49,10 +49,9 @@ type SceneQuoteCreated struct {
 	ExpiresAt   time.Time
 	At          time.Time
 
-	// HuddleID scopes the quote to the seller's conversation. (ZBBS-HOME-470
-	// removed PCRecipientIDs: a quote no longer produces a buyer-facing wire
-	// frame — a PC learns the offer from the seller's own speech and the Pay
-	// modal's /pc/quotes read, so there is no per-PC audience to carry.)
+	// HuddleID scopes the quote to the seller's conversation. There is no
+	// per-PC audience to carry: a PC reads the terms from /pc/quotes, and the
+	// quote_posted frame only tells the client that there is something to read.
 	HuddleID HuddleID
 }
 

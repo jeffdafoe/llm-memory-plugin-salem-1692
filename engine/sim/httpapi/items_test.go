@@ -27,7 +27,7 @@ func setItemKinds(t *testing.T, w *sim.World, kinds map[sim.ItemKind]*sim.ItemKi
 func TestHandleItems_SortedCatalog(t *testing.T) {
 	w := seededWorld(t)
 	setItemKinds(t, w, map[sim.ItemKind]*sim.ItemKindDef{
-		"stew":        {Name: "stew", DisplayLabel: "Stew", Category: "food", SortOrder: 2},
+		"stew":        {Name: "stew", DisplayLabel: "Stew", DisplayLabelSingular: "bowl of stew", DisplayLabelPlural: "bowls of stew", Category: "food", SortOrder: 2},
 		"ale":         {Name: "ale", DisplayLabel: "Ale", Category: "drink", SortOrder: 1},
 		"nights_stay": {Name: "nights_stay", DisplayLabel: "Night's Stay", Category: "service", SortOrder: 1},
 	})
@@ -53,6 +53,9 @@ func TestHandleItems_SortedCatalog(t *testing.T) {
 	}
 	if items[1].DisplayLabel != "Night's Stay" || items[1].Category != "service" {
 		t.Errorf("nights_stay row = %+v, want label Night's Stay / category service", items[1])
+	}
+	if items[2].One != "bowl of stew" || items[2].Many != "bowls of stew" {
+		t.Errorf("stew counts as %q / %q, want bowl of stew / bowls of stew", items[2].One, items[2].Many)
 	}
 }
 

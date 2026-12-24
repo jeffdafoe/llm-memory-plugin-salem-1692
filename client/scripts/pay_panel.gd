@@ -3,16 +3,16 @@ extends CanvasLayer
 ## The Pay box (LLM-722) — the player buys from, or pays, someone they are
 ## talking with. Opened from the talk sheet's Pay button (talk_panel.gd).
 ##
-## Two pages:
-##   OFFERS — what is offered to the player right now, one card each: a
-##     seller's counter to the player's own offer (answered with
-##     in_response_to), a posted quote (GET pc/quotes; Buy takes it by
-##     quote_id, the fast path), and per seller the goods they have spoken of
+## Pages:
+##   OFFERS — what the player can answer or buy right now. On top, a seller's
+##     counter to the player's own offer (answered with in_response_to). Then
+##     one list per seller: posted quotes (GET pc/quotes; Buy takes one by
+##     quote_id, the fast path) and the goods they have spoken of
 ##     (speak.mentions, gathered by talk_panel.gd). A remark is not a binding
-##     offer, so a spoken good opens the OFFER page filled in instead of paying.
-##   OFFER — the player's own offer: who, what, how many, how much. The goods
-##     listed are the seller's spoken mentions plus anything they have a posted
-##     quote for. The send button names the whole deal.
+##     offer, so a spoken good opens the DEAL page instead of paying.
+##   DEAL — the player's own offer for one good: what they get, and what they
+##     give for it: coins, goods from the pack, or both (LLM-1499). The send
+##     button names the whole deal.
 ##   GIVE — coins handed to anyone here, nothing bought (LLM-725): a gift, a
 ##     tip, a debt paid back. Who, how much, an optional "what for". POST
 ##     pc/give; the recipient may be another player.
@@ -23,11 +23,15 @@ extends CanvasLayer
 ##
 ## The panel reads the talk panel's live state through `host`: huddle_members,
 ## character_name, pc_actor_id, pc_coins, pc_lodging, vendor_mentions,
-## vendor_mention_prices, vendor_latest_mentions.
+## vendor_mention_prices, vendor_last_lines, pc_inventory.
+##
+## The box opens by itself when a seller puts an offer to the player or answers
+## the player's own (note_quote_posted, note_countered; see "opening by itself").
 ##
 ## Layer 30, above the talk sheet. talk_panel.gd forwards open_changed as its
 ## modal_open_changed, so main.gd blocks world input while the box is open.
 
+const PhoneKeyboard = preload("res://scripts/phone_keyboard.gd")
 const FONT_PATH := "res://assets/fonts/IMFellEnglish-Regular.ttf"
 const TAP_H := 44.0
 ## The engine's PayLedgerInResponseToWindow: a counter older than this can no
@@ -35,6 +39,26 @@ const TAP_H := 44.0
 const COUNTER_WINDOW_MS := 60 * 60 * 1000
 ## The engine's cap on a gift's "what for" line (pc/give, maxPayForChars).
 const GIVE_FOR_MAX := 200
+## The engine's cap on the goods of one offer (MaxPayWithItemPayItems).
+const PAY_GOODS_MAX := 8
+## How long the box waits before it opens by itself, and how often it looks
+## again while the player is typing or busy. The pause lets the seller's words
+## arrive first.
+const AUTO_TICK_S := 1.0
+## An offer the player could not be shown in this time is left for the Pay button.
+const AUTO_GIVE_UP_MS := 3 * 60 * 1000
+## The published village state can lag the offer's own message: ask this often.
+const AUTO_TRIES := 4
+## After the player closes the box on an offer, the same offer posted again does
+## not open it for this long.
+const AUTO_QUIET_MS := 3 * 60 * 1000
+## A tap meant for the village can land on a box that has just opened: nothing
+## is bought in this time.
+const AUTO_TAP_GUARD_MS := 700
+const WORDS_MAX := 180
+const GOODS_CUT := "You no longer have all of that. Check your offer and send again."
+const HOLD_WAIT_S := 0.4
+const HOLD_STEP_S := 0.09
 
 const COLOR_TITLE := Color(0.92, 0.78, 0.42)
 const COLOR_TEXT := Color(0.92, 0.84, 0.70)
@@ -56,7 +80,7 @@ signal commissioned(seller: String, what: String)
 ## keyboard's autocorrect learns the goods' names from it.
 signal catalog_loaded
 
-enum Page { OFFERS, OFFER, GIVE }
+enum Page { OFFERS, DEAL, GIVE }
 
 var host: Node = null
 ## Test seam, like repair_panel.gd's: when set, called as
@@ -65,9 +89,9 @@ var send_hook: Callable = Callable()
 
 var page := Page.OFFERS
 var quotes: Array = []
-var dismissed_quotes: Dictionary = {}
 ## Counters to the player's own offers, keyed by the countered ledger id:
-## {ledger_id, seller, item, qty, amount, original, consume_now, at_ms}.
+## {ledger_id, seller, item, qty, amount, pay_items, original_payment,
+## message, consume_now, at_ms}.
 var counters: Dictionary = {}
 ## Counters answered or dismissed, by ledger id: GET pc/quotes may list one still.
 var done_counters: Dictionary = {}
@@ -78,6 +102,8 @@ var _offer_consume_now: Dictionary = {}
 
 var catalog_labels: Dictionary = {}  # lowercase item name -> display label
 var catalog_dispo: Dictionary = {}   # lowercase item name -> choice | eat_here | tonight
+var catalog_one: Dictionary = {}     # lowercase item name -> "bag of flour"
+var catalog_many: Dictionary = {}    # lowercase item name -> "bags of flour"
 var _catalog_requested := false
 
 ## Have it here (true) or take it home. One choice for both pages; kept for
@@ -90,6 +116,21 @@ var sel_item := ""
 var qty := 1
 var amount := 1
 var days_ahead := 0
+## The goods offered beside the coins or in their place: [{item, qty}].
+var pay_goods: Array = []
+## The pack took goods out of the offer: the player must see it before it is sent.
+var _goods_cut := false
+
+## What the box is about to open for: {counters: [ledger id], quotes: [{id, named}],
+## at_ms, tries, asked}. All that came while it waits are kept: one that is turned
+## down must not cost another its opening. Empty when there is none.
+var _auto: Dictionary = {}
+var _auto_timer: Timer = null
+## Offers the player closed the box on: quote_key -> when (ms).
+var _auto_quiet: Dictionary = {}
+var _auto_opened_ms := -AUTO_TAP_GUARD_MS
+## The seller whose words stand on top of a box that opened by itself.
+var _words_of := ""
 
 ## The player's gift.
 var give_to := ""
@@ -116,23 +157,30 @@ var _http_items: HTTPRequest = null
 var _http_give: HTTPRequest = null
 
 var root: Control = null
+var backdrop: ColorRect = null
+var frame: MarginContainer = null     # holds the sheet; see _layout
 var sheet: PanelContainer = null
+## The share of the screen under the phone's keyboard while a field here has it.
+var _keyboard_covers := 0.0
 var coins_label: Label = null
 var title_label: Label = null
 var status_label: Label = null
 var offers_page: VBoxContainer = null
-var offers_header: Label = null
+var words_label: Label = null
 var offers_scroll: ScrollContainer = null
 var offers_box: VBoxContainer = null
 var offers_dispo_row: Control = null
-var own_offer_button: Button = null
 var give_button: Button = null
-var offer_page: VBoxContainer = null
-var who_flow: HFlowContainer = null
-var what_flow: HFlowContainer = null
-var what_empty_label: Label = null
+var deal_page: VBoxContainer = null
+var deal_scroll: ScrollContainer = null
+var deal_box: VBoxContainer = null
+var get_label: Label = null
 var qty_stepper: Dictionary = {}
 var amount_stepper: Dictionary = {}
+var goods_box: VBoxContainer = null
+var goods_steppers: Dictionary = {}   # item -> stepper
+var add_good_button: Button = null
+var pack_flow: HFlowContainer = null
 var price_hint: Label = null
 var offer_dispo_row: Control = null
 var night_row: Control = null
@@ -151,25 +199,45 @@ func _ready() -> void:
     layer = 30
     _font = load(FONT_PATH) if ResourceLoader.exists(FONT_PATH) else ThemeDB.fallback_font
     _build_ui()
+    _auto_timer = Timer.new()
+    _auto_timer.wait_time = AUTO_TICK_S
+    _auto_timer.timeout.connect(_on_auto_tick)
+    add_child(_auto_timer)
     visible = false
 
 
 # --- public ------------------------------------------------------------------
 
 func open() -> void:
-    _open_gen += 1
-    _ensure_catalog()
+    _stop_auto()
     quotes = []
     _send("quotes")
+    _words_of = ""
+    _show_box()
+
+
+func _show_box() -> void:
+    _open_gen += 1
+    _keyboard_covers = 0.0
+    _layout()
+    _ensure_catalog()
     _set_status("")
     _show_page(Page.OFFERS)
     visible = true
     open_changed.emit(true)
 
 
+## Close, and leave the offers it showed in peace: a seller who posts the same
+## one again soon does not bring the box back.
 func close() -> void:
     if not visible:
         return
+    for q in visible_quotes():
+        _auto_quiet[quote_key(q)] = Time.get_ticks_msec()
+    _hide()
+
+
+func _hide() -> void:
     visible = false
     open_changed.emit(false)
 
@@ -187,19 +255,20 @@ func refresh() -> void:
         _rebuild_offers()
     else:
         _refreshing = true
-        if page == Page.OFFER:
-            _rebuild_offer_page()
+        if page == Page.DEAL:
+            _rebuild_deal_page()
         else:
             _rebuild_give_page()
         _refreshing = false
 
 
-## The player left the conversation: hidden quotes and the bookkeeping of
-## their own offers do not carry over.
+## The player left the conversation: the bookkeeping of their own offers, and
+## the offers they closed the box on, do not carry over.
 func reset_huddle() -> void:
-    dismissed_quotes.clear()
     done_counters.clear()
     _offer_consume_now.clear()
+    _auto_quiet.clear()
+    _stop_auto()
 
 
 func note_pay_offer(data: Dictionary) -> void:
@@ -222,12 +291,15 @@ func note_countered(data: Dictionary) -> void:
         "item": item,
         "qty": int(data.get("qty", 1)),
         "amount": int(data.get("counter_amount", 0)),
-        "original": int(data.get("original_amount", 0)),
+        "pay_items": _goods_list(data.get("counter_pay_items")),
+        "original_payment": payment_text(data, "original_payment", "original_amount"),
+        "message": str(data.get("message", "")),
         "consume_now": consume_now,
         "at_ms": Time.get_ticks_msec(),
     }
     _offer_consume_now.erase(id)
     refresh()
+    _want_auto("counters", id)
 
 
 func note_resolved(data: Dictionary) -> void:
@@ -236,6 +308,15 @@ func note_resolved(data: Dictionary) -> void:
     if counters.has(id):
         _drop_counter(id)
         refresh()
+
+
+## The player answered a counter elsewhere (the character creator).
+## Kept as answered even with no card here: pc/quotes may list it still.
+func drop_counter(id: int) -> void:
+    if id == 0:
+        return
+    _drop_counter(id)
+    refresh()
 
 
 func _drop_counter(id: int) -> void:
@@ -263,7 +344,9 @@ func _sync_counters(listed: Variant) -> void:
             "item": str(c.get("item", "")),
             "qty": int(c.get("qty", 1)),
             "amount": int(c.get("amount", 0)),
-            "original": int(c.get("original", 0)),
+            "pay_items": _goods_list(c.get("counter_pay_items")),
+            "original_payment": payment_text(c, "original_payment", "original"),
+            "message": "",
             "consume_now": bool(c.get("consume_now", true)),
             "at_ms": Time.get_ticks_msec() - int(c.get("age_seconds", 0)) * 1000,
         }
@@ -272,6 +355,139 @@ func _sync_counters(listed: Variant) -> void:
 ## The catalog label for an item name, else the name itself.
 func item_label(item_name: String) -> String:
     return str(catalog_labels.get(item_name.to_lower(), item_name))
+
+
+# --- opening by itself ---------------------------------------------------------
+
+## A seller posted an offer (the quote_posted frame). The box opens for one put
+## to the player: addressed to them, or to nobody by name while the two of them
+## are alone together. An open box shows it in its list.
+func note_quote_posted(data: Dictionary) -> void:
+    var me := _pc_id()
+    var target := str(data.get("target_buyer_id", ""))
+    var seller := str(data.get("seller_name", ""))
+    if me == "" or str(data.get("seller_id", "")) == me:
+        return
+    if target != me and not (target == "" and _alone_with(seller)):
+        return
+    if visible:
+        _send("quotes")
+        return
+    _want_auto("quotes", {"id": int(data.get("quote_id", 0)), "named": target == me})
+
+
+func _alone_with(seller: String) -> bool:
+    var here := recipients()
+    return here.size() == 1 and _same(str(here[0]), seller)
+
+
+func _want_auto(kind: String, what: Variant) -> void:
+    if visible:
+        return
+    if _auto.is_empty():
+        _auto = {"counters": [], "quotes": [], "asked": false}
+    _auto[kind].append(what)
+    _auto["at_ms"] = Time.get_ticks_msec()
+    _auto["tries"] = 0
+    if _auto_timer != null and _auto_timer.is_stopped():
+        _auto_timer.start()
+
+
+func _stop_auto() -> void:
+    _auto = {}
+    if _auto_timer != null:
+        _auto_timer.stop()
+
+
+## The player is in the middle of something: a half-written line, a repair game.
+func _must_wait() -> bool:
+    return host != null and host.has_method("pay_box_must_wait") and bool(host.pay_box_must_wait())
+
+
+func _on_auto_tick() -> void:
+    if _auto.is_empty() or visible or Time.get_ticks_msec() - int(_auto["at_ms"]) > AUTO_GIVE_UP_MS:
+        _stop_auto()
+        return
+    if _must_wait():
+        return
+    var answers := visible_counters().filter(func(c): return _auto["counters"].has(int(c["ledger_id"])))
+    if not answers.is_empty():
+        _open_by_itself(str(answers[-1]["seller"]))
+        return
+    if _auto["quotes"].is_empty():
+        _stop_auto()
+        return
+    # A quote: its terms are on pc/quotes only, so ask, and open on the answer.
+    if not _auto["asked"]:
+        _auto["asked"] = _send("quotes")
+
+
+## The answer to the question _on_auto_tick asked. ok false: no answer came.
+func _auto_quotes_came(ok: bool) -> void:
+    if _auto.is_empty() or not _auto["asked"]:
+        return
+    _auto["asked"] = false
+    if visible:
+        _stop_auto()
+        return
+    var listed := {}
+    for q in (visible_quotes() if ok else []):
+        listed[int(q.get("quote_id", 0))] = q
+    var seller := ""
+    var unlisted: Array = []
+    for want in _auto["quotes"]:
+        if not listed.has(want["id"]):
+            unlisted.append(want)
+            continue
+        var q: Dictionary = listed[want["id"]]
+        # Somebody may have joined the two of them since it was posted.
+        if not _is_quiet(q) and (want["named"] or _alone_with(str(q.get("seller", "")))):
+            seller = str(q.get("seller", ""))
+    if seller != "":
+        # Began to type meanwhile: ask again on a later tick.
+        if not _must_wait():
+            _open_by_itself(seller)
+        return
+    _auto["quotes"] = unlisted
+    _auto["tries"] += 1
+    if unlisted.is_empty() or int(_auto["tries"]) >= AUTO_TRIES:
+        _stop_auto()
+
+
+func _is_quiet(q: Dictionary) -> bool:
+    var key := quote_key(q)
+    return _auto_quiet.has(key) and Time.get_ticks_msec() - int(_auto_quiet[key]) < AUTO_QUIET_MS
+
+
+func _open_by_itself(seller: String) -> void:
+    _words_of = seller
+    _stop_auto()
+    _auto_opened_ms = Time.get_ticks_msec()
+    _show_box()
+    # All that stands open now, not only what it opened for.
+    _send("quotes")
+
+
+func _tap_too_soon() -> bool:
+    return Time.get_ticks_msec() - _auto_opened_ms < AUTO_TAP_GUARD_MS
+
+
+## The same seller, goods and price: one offer, however often it is posted.
+func quote_key(q: Dictionary) -> String:
+    return "%s|%s|%d" % [str(q.get("seller", "")).to_lower(), quote_what(q), int(q.get("amount", 0))]
+
+
+## The box covers the talk, so one that opened by itself repeats what the seller
+## said last.
+func words_text() -> String:
+    if _words_of == "" or host == null:
+        return ""
+    var said := str(host.vendor_last_lines.get(_words_of, "")).strip_edges()
+    if said == "":
+        return ""
+    if said.length() > WORDS_MAX:
+        said = said.left(WORDS_MAX).strip_edges() + "…"
+    return "%s: “%s”" % [_words_of, said]
 
 
 # --- state the host owns -----------------------------------------------------
@@ -308,6 +524,34 @@ func _mentions_of(seller: String) -> Array:
             if s != "" and not out.has(s):
                 out.append(s)
     return out
+
+
+## The pack rows the player can pay with now: {item, have, worn}. The engine says
+## how many of each (tradeable); the good being bought does not pay for itself.
+func pack_goods() -> Array:
+    var out: Array = []
+    if host == null:
+        return out
+    for row in host.pc_inventory:
+        if typeof(row) != TYPE_DICTIONARY:
+            continue
+        var item := str(row.get("item_kind", ""))
+        var have := int(row.get("tradeable", 0))
+        if item == "" or have < 1 or _same(item, sel_item):
+            continue
+        var actions = row.get("actions", [])
+        # The pack's own sign that a thing is worn: it can be taken off.
+        out.append({"item": item, "have": have, "worn": typeof(actions) == TYPE_ARRAY and actions.has("remove")})
+    return out
+
+
+func tradeable(item: String) -> int:
+    if host == null:
+        return 0
+    for row in host.pc_inventory:
+        if typeof(row) == TYPE_DICTIONARY and _same(str(row.get("item_kind", "")), item):
+            return int(row.get("tradeable", 0))
+    return 0
 
 
 func _heard_price(seller: String, item: String) -> int:
@@ -371,10 +615,10 @@ func take_body(q: Dictionary) -> Dictionary:
     }
 
 
-## Answer a counter at the seller's price. Still a slow-path offer: the seller
-## answers it on a later tick.
+## Answer a counter with all the seller asks, coins and goods. Still a slow-path
+## offer: the seller answers it on a later tick.
 func counter_body(c: Dictionary) -> Dictionary:
-    return {
+    var body := {
         "seller": str(c.get("seller", "")),
         "item": str(c.get("item", "")),
         "qty": int(c.get("qty", 1)),
@@ -382,6 +626,9 @@ func counter_body(c: Dictionary) -> Dictionary:
         "consume_now": bool(c.get("consume_now", true)),
         "in_response_to": int(c.get("ledger_id", 0)),
     }
+    if not c.get("pay_items", []).is_empty():
+        body["pay_items"] = c["pay_items"].duplicate(true)
+    return body
 
 
 ## The player's own offer. A room is never consumed on the spot; an
@@ -396,20 +643,20 @@ func offer_body() -> Dictionary:
     }
     if sel_item.to_lower() == "nights_stay" and days_ahead > 0:
         body["ready_in_days"] = days_ahead
+    if not pay_goods.is_empty():
+        body["pay_items"] = pay_goods.duplicate(true)
     return body
 
 
 # --- offers page ---------------------------------------------------------------
 
-## The quotes and counters with a card now: seller still here, not hidden,
+## The quotes and counters with a card now: seller still here, the
 ## counter not too old to answer.
 func visible_quotes() -> Array:
     var here := recipients()
     var out: Array = []
     for q in quotes:
         if typeof(q) != TYPE_DICTIONARY:
-            continue
-        if dismissed_quotes.has(int(q.get("quote_id", 0))):
             continue
         if not _has_name(here, str(q.get("seller", ""))):
             continue
@@ -438,6 +685,13 @@ static func _has_name(names: Array, n: String) -> bool:
     return false
 
 
+static func _name_in(names: Array, n: String) -> String:
+    for x in names:
+        if _same(str(x), n):
+            return str(x)
+    return n
+
+
 ## Spoken goods per seller, leaving out any the seller has a quote card for.
 func spoken_goods() -> Array:
     var quoted := {}
@@ -459,27 +713,36 @@ func _rebuild_offers() -> void:
     for child in offers_box.get_children():
         offers_box.remove_child(child)
         child.queue_free()
-    var any_choice := false
+    words_label.text = words_text()
+    words_label.visible = words_label.text != ""
     for c in visible_counters():
         offers_box.add_child(_counter_card(c))
-    for q in visible_quotes():
-        offers_box.add_child(_quote_card(q))
-        if _quote_items(q).size() == 1 and _dispo(str(q.get("item", ""))) == "choice":
-            any_choice = true
-    for g in spoken_goods():
-        offers_box.add_child(_spoken_card(g))
-    var any_card := offers_box.get_child_count() > 0
-    offers_header.visible = any_card
-    if not any_card:
+    var any_choice := false
+    var spoken := spoken_goods()
+    for seller in recipients():
+        var rows: Array = []
+        for q in visible_quotes():
+            if not _same(str(q.get("seller", "")), seller):
+                continue
+            rows.append(_quote_row(q))
+            if _quote_items(q).size() == 1 and _dispo(str(q.get("item", ""))) == "choice":
+                any_choice = true
+        for g in spoken:
+            if g["seller"] == seller:
+                for item in g["items"]:
+                    rows.append(_spoken_row(seller, str(item)))
+        if rows.is_empty():
+            continue
+        offers_box.add_child(_label(seller, 17, COLOR_TITLE))
+        for r in rows:
+            offers_box.add_child(_rule())
+            offers_box.add_child(r)
+    if offers_box.get_child_count() == 0:
         var lines := empty_lines()
         for i in lines.size():
             offers_box.add_child(_label(lines[i], 16 if i == 0 else 15, COLOR_TEXT if i == 0 else COLOR_DIM))
     offers_dispo_row.visible = any_choice
-    # The empty box has no own-offer button: every good someone has named or
-    # quoted is already a card here, so its What list would be empty (10-08).
-    var anyone := not recipients().is_empty()
-    own_offer_button.visible = anyone and any_card
-    give_button.visible = anyone
+    give_button.visible = not recipients().is_empty()
     _fit_scroll.call_deferred()
 
 
@@ -502,54 +765,97 @@ func empty_lines() -> Array:
 
 
 func _counter_card(c: Dictionary) -> Control:
+    var id := int(c.get("ledger_id", 0))
     var card := _card()
     var vb: VBoxContainer = card.get_child(0)
-    vb.add_child(_label(_what(str(c.get("item", "")), int(c.get("qty", 1))), 17, COLOR_TEXT))
-    vb.add_child(_label("%s asks %s. You offered %s." % [
-        str(c.get("seller", "")), _coins(int(c.get("amount", 0))), _coins(int(c.get("original", 0)))],
-        14, COLOR_DIM))
-    vb.add_child(_card_buttons(
-        "Pay %s" % _coins(int(c.get("amount", 0))), _on_counter_pay.bind(int(c.get("ledger_id", 0))),
-        _on_counter_dismiss.bind(int(c.get("ledger_id", 0)))))
-    return card
-
-
-func _quote_card(q: Dictionary) -> Control:
-    var card := _card()
-    var vb: VBoxContainer = card.get_child(0)
-    vb.add_child(_label(quote_what(q), 17, COLOR_TEXT))
-    vb.add_child(_label(quote_sub(q), 14, COLOR_DIM))
-    vb.add_child(_card_buttons(quote_button_text(q), _on_take.bind(q),
-        _on_quote_dismiss.bind(int(q.get("quote_id", 0)))))
-    return card
-
-
-func _spoken_card(g: Dictionary) -> Control:
-    var seller := str(g.get("seller", ""))
-    var card := _card()
-    var vb: VBoxContainer = card.get_child(0)
-    vb.add_child(_label("%s spoke of" % seller, 17, COLOR_TEXT))
-    vb.add_child(_label("Tap one to make an offer.", 14, COLOR_DIM))
-    var flow := HFlowContainer.new()
-    flow.add_theme_constant_override("h_separation", 6)
-    flow.add_theme_constant_override("v_separation", 6)
-    for item in g.get("items", []):
-        var b := _chip(_good_chip_text(seller, str(item)))
-        b.toggle_mode = false
-        b.pressed.connect(_on_spoken_pressed.bind(seller, str(item)))
-        flow.add_child(b)
-    vb.add_child(flow)
-    return card
-
-
-func _card_buttons(primary_text: String, on_primary: Callable, on_dismiss: Callable) -> Control:
+    vb.add_child(_label("An answer to your offer", 17, COLOR_TEXT))
+    vb.add_child(_label(counter_text(c), 15, COLOR_DIM))
+    if str(c.get("message", "")) != "" and _words_of == "":
+        vb.add_child(_label("“%s”" % str(c["message"]), 15, COLOR_DIM))
+    var short := counter_short(c)
+    if short != "":
+        vb.add_child(_label(short, 15, COLOR_ERROR))
     var row := HBoxContainer.new()
     row.add_theme_constant_override("separation", 8)
-    var buy := _button(primary_text, on_primary, true)
-    buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    row.add_child(buy)
-    row.add_child(_button("Not now", on_dismiss))
+    var give := _button(counter_button_text(c), _on_counter_pay.bind(id), true)
+    give.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    give.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    give.disabled = short != ""
+    row.add_child(give)
+    row.add_child(_button("Not now", _on_counter_dismiss.bind(id)))
+    vb.add_child(row)
+    return card
+
+
+func counter_text(c: Dictionary) -> String:
+    return "%s asks %s for %s. You offered %s." % [str(c.get("seller", "")), _words_for(c.get("pay_items", []), int(c.get("amount", 0))),
+        goods_count(str(c.get("item", "")), int(c.get("qty", 1))), str(c.get("original_payment", ""))]
+
+
+func counter_button_text(c: Dictionary) -> String:
+    var verb := "Pay" if c.get("pay_items", []).is_empty() else "Give"
+    return "%s %s" % [verb, _words_for(c.get("pay_items", []), int(c.get("amount", 0)))]
+
+
+## What the player lacks of all a counter asks, or "".
+func counter_short(c: Dictionary) -> String:
+    var parts: Array = []
+    for g in c.get("pay_items", []):
+        var lack := int(g["qty"]) - tradeable(str(g["item"]))
+        if lack > 0:
+            parts.append(goods_count(str(g["item"]), lack))
+    var coins_lack := int(c.get("amount", 0)) - _coins_held()
+    if coins_lack > 0:
+        parts.append(_coins(coins_lack))
+    return "" if parts.is_empty() else "You still need %s." % _and(parts)
+
+
+## A posted quote: Buy pays it as it stands, Haggle opens the deal page on it.
+func _quote_row(q: Dictionary) -> Control:
+    var buttons: Array = []
+    if can_haggle(q):
+        buttons.append(_button("Haggle", _on_haggle.bind(q)))
+    buttons.append(_button(quote_button_text(q), _on_take.bind(q), true))
+    return _row(quote_what(q), quote_sub(q), buttons)
+
+
+## An own offer is for one good, had now: not a bundle, not a thing still to be
+## made.
+func can_haggle(q: Dictionary) -> bool:
+    return _quote_items(q).size() == 1 and not bool(q.get("make_to_order", false))
+
+
+func _spoken_row(seller: String, item: String) -> Control:
+    return _row(item_label(item), "spoken of", [_button(spoken_button_text(seller, item), _on_spoken_pressed.bind(seller, item))])
+
+
+func spoken_button_text(seller: String, item: String) -> String:
+    var unit := unit_price(seller, item)
+    return "%s each" % _coins(unit) if unit > 0 else "Make an offer"
+
+
+func _row(title: String, sub: String, buttons: Array) -> Control:
+    var row := HBoxContainer.new()
+    row.add_theme_constant_override("separation", 8)
+    var words := VBoxContainer.new()
+    words.add_theme_constant_override("separation", 0)
+    words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+    for l in [_label(title, 17, COLOR_TEXT), _label(sub, 14, COLOR_DIM)]:
+        l.custom_minimum_size = Vector2.ZERO
+        words.add_child(l)
+    row.add_child(words)
+    for b in buttons:
+        b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        row.add_child(b)
     return row
+
+
+func _rule() -> Control:
+    var line := ColorRect.new()
+    line.color = Color(0.42, 0.32, 0.19, 0.6)
+    line.custom_minimum_size = Vector2(0, 1)
+    return line
 
 
 ## The goods of a quote — every line of a bundle (LLM-101).
@@ -585,10 +891,10 @@ func quote_what(q: Dictionary) -> String:
     return " + ".join(parts)
 
 
-## "from John Ellis · to eat here · for you". A choice-class good carries no
-## disposition — the have-it-here choice below the cards governs it.
+## "to eat here · for you", under the seller's name. A choice-class good carries
+## no disposition — the have-it-here choice below the list governs it.
 func quote_sub(q: Dictionary) -> String:
-    var parts: Array = ["from %s" % str(q.get("seller", ""))]
+    var parts: Array = []
     var item := str(q.get("item", ""))
     var bundle := _quote_items(q).size() > 1
     var dispo := _dispo(item)
@@ -604,7 +910,7 @@ func quote_sub(q: Dictionary) -> String:
         parts.append("to eat here" if bool(q.get("consume_now", false)) else "to take home")
     # Said before the player pays: the coin goes now, the goods when made.
     if bool(q.get("make_to_order", false)):
-        parts = ["from %s" % str(q.get("seller", "")), "made to order", "pay now, yours when ready"]
+        parts = ["made to order", "pay now, yours when ready"]
     if bool(q.get("targeted", false)):
         parts.append("for you")
     return " · ".join(parts)
@@ -614,17 +920,12 @@ func quote_button_text(q: Dictionary) -> String:
     var verb := "Book" if str(q.get("item", "")).to_lower() == "nights_stay" else "Buy"
     if bool(q.get("make_to_order", false)):
         verb = "Order"
-    return "%s — %s" % [verb, _coins(int(q.get("amount", 0)))]
-
-
-func _good_chip_text(seller: String, item: String) -> String:
-    var unit := unit_price(seller, item)
-    if unit > 0:
-        return "%s · %d each" % [item_label(item), unit]
-    return item_label(item)
+    return "%s, %s" % [verb, _coins(int(q.get("amount", 0)))]
 
 
 func _on_take(q: Dictionary) -> void:
+    if _tap_too_soon():
+        return
     if int(q.get("amount", 0)) > _coins_held():
         _set_status("You only have %s." % _coins(_coins_held()))
         return
@@ -634,18 +935,13 @@ func _on_take(q: Dictionary) -> void:
 
 func _on_counter_pay(ledger_id: int) -> void:
     var c: Dictionary = counters.get(ledger_id, {})
-    if c.is_empty():
+    if c.is_empty() or _tap_too_soon():
         return
-    if int(c.get("amount", 0)) > _coins_held():
-        _set_status("You only have %s." % _coins(_coins_held()))
+    var short := counter_short(c)
+    if short != "":
+        _set_status(short)
         return
     _post_pay(counter_body(c), "counter", str(c.get("seller", "")), ledger_id)
-
-
-func _on_quote_dismiss(quote_id: int) -> void:
-    if quote_id != 0:
-        dismissed_quotes[quote_id] = true
-    _rebuild_offers()
 
 
 func _on_counter_dismiss(ledger_id: int) -> void:
@@ -654,79 +950,33 @@ func _on_counter_dismiss(ledger_id: int) -> void:
 
 
 func _on_spoken_pressed(seller: String, item: String) -> void:
-    start_offer(seller, item)
+    start_deal(seller, item)
 
 
-func _on_own_offer_pressed() -> void:
-    start_offer("", "")
+func _on_haggle(q: Dictionary) -> void:
+    start_deal(str(q.get("seller", "")), str(q.get("item", "")), int(q.get("qty", 1)), int(q.get("amount", 1)))
 
 
 func _on_give_pressed() -> void:
     start_give("")
 
 
-# --- offer page ----------------------------------------------------------------
+# --- deal page -----------------------------------------------------------------
 
-## Open the offer page. An empty seller keeps the last one if still here, else
-## the first person here; an empty item takes the seller's latest single
-## mention, else their first good.
-func start_offer(seller: String, item: String) -> void:
-    var here := recipients()
-    if seller == "" or not _has_name(here, seller):
-        seller = sel_seller if _has_name(here, sel_seller) else (str(here[0]) if not here.is_empty() else "")
-    _set_status("")
-    _select_seller(seller, item)
-    _show_page(Page.OFFER)
-
-
-func _select_seller(seller: String, item: String = "") -> void:
+## Open the deal page on one good of one seller. for_qty and for_amount start it
+## at a quote's own terms; without them it is one at the price heard, or 1 coin.
+func start_deal(seller: String, item: String, for_qty: int = 1, for_amount: int = 0) -> void:
     sel_seller = seller
-    var goods := goods_of(seller)
-    if item == "":
-        item = _latest_single_mention(seller)
-    if item == "" or not _has_name(goods, item):
-        item = str(goods[0]) if not goods.is_empty() else ""
-    _select_item(_name_in(goods, item))
-
-
-func _select_item(item: String) -> void:
     sel_item = item
-    qty = 1
-    var unit := unit_price(sel_seller, item)
-    amount = unit if unit > 0 else 1
+    qty = maxi(for_qty, 1)
+    var unit := unit_price(seller, item)
+    amount = for_amount if for_amount > 0 else maxi(unit * qty, 1)
     days_ahead = 0
-
-
-static func _name_in(names: Array, n: String) -> String:
-    for x in names:
-        if _same(str(x), n):
-            return str(x)
-    return n
-
-
-func _latest_single_mention(seller: String) -> String:
-    if host == null:
-        return ""
-    var m = host.vendor_latest_mentions.get(seller, [])
-    if (typeof(m) == TYPE_ARRAY or typeof(m) == TYPE_PACKED_STRING_ARRAY) and m.size() == 1:
-        return str(m[0])
-    return ""
-
-
-## What the seller can be offered for: what they have spoken of, plus what
-## they have a posted quote for (a quote is an offer too — the old box left
-## those out and said "hasn't named anything for sale").
-func goods_of(seller: String) -> Array:
-    var out: Array = []
-    for item in _mentions_of(seller):
-        out.append(item)
-    for q in visible_quotes():
-        if not _same(str(q.get("seller", "")), seller):
-            continue
-        for item in _quote_items(q):
-            if not _has_name(out, item):
-                out.append(item)
-    return out
+    pay_goods = []
+    _goods_cut = false
+    pack_flow.visible = false
+    _set_status("")
+    _show_page(Page.DEAL)
 
 
 ## The seller's price for one unit: a single-good quote's price per unit when
@@ -745,23 +995,35 @@ func unit_price(seller: String, item: String) -> int:
     return _heard_price(seller, item)
 
 
+## Goods and coins in words, "1 bag of flour and 1 coin", or "" for nothing. Made
+## from the very goods and coins that are sent, so a button never says less.
+func _words_for(goods: Array, coins: int) -> String:
+    var parts: Array = goods.map(func(g): return goods_count(str(g["item"]), int(g["qty"])))
+    if coins > 0:
+        parts.append(_coins(coins))
+    return _and(parts)
+
+
+func give_words() -> String:
+    return _words_for(pay_goods, amount)
+
+
 func send_text() -> String:
-    if sel_seller == "":
-        return "Make an offer"
-    if sel_item == "":
-        return "Pick what you want"
-    return "Offer %s %s for %s" % [sel_seller, _coins(amount), _what(sel_item, qty)]
+    var give := give_words()
+    if give == "":
+        return "Choose what you give"
+    return "Offer %s for %s" % [give, goods_count(sel_item, qty)]
 
 
 func price_hint_text() -> String:
-    if sel_item == "":
-        return ""
     if amount > _coins_held():
         return "You only have %s." % _coins(_coins_held())
     var unit := unit_price(sel_seller, sel_item)
     if unit <= 0:
         return "They haven't named a price. They may say no, or ask for more."
     var ask := unit * qty
+    if not pay_goods.is_empty():
+        return "The asking price is %s. They may say no, or ask for more." % _coins(ask)
     if amount == ask:
         return "%s in all — the asking price." % _coins(amount)
     if amount < ask:
@@ -769,87 +1031,150 @@ func price_hint_text() -> String:
     return "More than the asking price of %s." % _coins(ask)
 
 
-func _rebuild_offer_page() -> void:
-    _reconcile_offer()
-    _fill_chips(who_flow, recipients(), sel_seller, func(n: String) -> String: return n, _on_who)
-    var goods := goods_of(sel_seller)
-    _fill_chips(what_flow, goods, sel_item, func(n: String) -> String: return _good_chip_text(sel_seller, n), _on_what)
-    what_flow.visible = not goods.is_empty()
-    what_empty_label.visible = goods.is_empty() and sel_seller != ""
-    what_empty_label.text = "%s hasn't named anything for sale yet. Ask them in the talk box." % sel_seller
-    _sync_offer_values()
-
-
-## The chosen seller left, or the chosen good is no longer offered (a room or
-## roster change, a quote gone): choose again rather than keep a stale deal.
-## A still-valid choice is left as it is, with its amounts.
-func _reconcile_offer() -> void:
-    var here := recipients()
-    if not _has_name(here, sel_seller):
-        _select_seller(str(here[0]) if not here.is_empty() else "")
+func _rebuild_deal_page() -> void:
+    if not _seller_here():
         return
-    var goods := goods_of(sel_seller)
-    if sel_item == "" and goods.is_empty():
-        return
-    if not _has_name(goods, sel_item):
-        _select_seller(sel_seller)
+    title_label.text = "Deal with %s" % sel_seller
+    get_label.text = item_label(sel_item)
+    _keep_goods_held()
+    _rebuild_goods()
+    _sync_deal_values()
 
 
-## The parts that change on every tap, without rebuilding the chips.
-func _sync_offer_values() -> void:
+## The seller left: there is no deal to make. Back to the list, saying why.
+func _seller_here() -> bool:
+    if _has_name(recipients(), sel_seller):
+        return true
+    var gone := sel_seller
+    _show_page(Page.OFFERS)
+    _set_status("%s has gone." % gone)
+    return false
+
+
+## The pack changed: an offer holds no more of a good than can be given now. Says
+## so, and holds the next send back: the button may change under the finger.
+func _keep_goods_held() -> void:
+    var before := pay_goods.duplicate(true)
+    for g in pay_goods:
+        g["qty"] = mini(int(g["qty"]), tradeable(str(g["item"])))
+    pay_goods = pay_goods.filter(func(g): return int(g["qty"]) > 0)
+    if pay_goods != before:
+        _goods_cut = true
+        _set_status(GOODS_CUT)
+
+
+## A line per good given. The lines are rebuilt only when the goods or the most
+## of one change, so a count being typed keeps its field.
+func _rebuild_goods() -> void:
+    var want := {}
+    for g in pay_goods:
+        want[str(g["item"])] = tradeable(str(g["item"]))
+    var have := {}
+    for item in goods_steppers:
+        have[item] = goods_steppers[item]["hi"]
+    if want.keys() != have.keys() or want != have:
+        for child in goods_box.get_children():
+            goods_box.remove_child(child)
+            child.queue_free()
+        goods_steppers = {}
+        for g in pay_goods:
+            var item := str(g["item"])
+            var s := _stepper(0, want[item], _on_good_qty.bind(item))
+            goods_steppers[item] = s
+            goods_box.add_child(_counted(_pack_text(item), s))
+    var left := pack_goods().filter(func(p): return not want.has(p["item"]))
+    for child in pack_flow.get_children():
+        pack_flow.remove_child(child)
+        child.queue_free()
+    for p in left:
+        var b := _chip(_pack_text(p["item"]))
+        b.toggle_mode = false
+        b.pressed.connect(_on_add_good.bind(p["item"]))
+        pack_flow.add_child(b)
+    var room := pay_goods.size() < PAY_GOODS_MAX
+    add_good_button.visible = not left.is_empty() and room and not pack_flow.visible
+    if left.is_empty() or not room:
+        pack_flow.visible = false
+
+
+## "Flour (you have 2)", "Duck pendant (you are wearing it)".
+func _pack_text(item: String) -> String:
+    for p in pack_goods():
+        if _same(p["item"], item):
+            return "%s (%s)" % [item_label(item), "you are wearing it" if p["worn"] else "you have %d" % p["have"]]
+    return item_label(item)
+
+
+## The parts that change on every tap, without rebuilding the lines.
+func _sync_deal_values() -> void:
     _set_stepper(qty_stepper, qty)
     _set_stepper(amount_stepper, amount)
     _set_stepper(night_stepper, days_ahead)
+    for g in pay_goods:
+        _set_stepper(goods_steppers.get(str(g["item"]), {}), int(g["qty"]))
     var booking := sel_item.to_lower() == "nights_stay"
     night_row.visible = booking
-    offer_dispo_row.visible = sel_item != "" and not booking and not (_dispo(sel_item) in ["eat_here", "take_home"])
+    offer_dispo_row.visible = not booking and not (_dispo(sel_item) in ["eat_here", "take_home"])
     price_hint.text = price_hint_text()
     price_hint.add_theme_color_override("font_color", COLOR_ERROR if amount > _coins_held() else COLOR_DIM)
-    price_hint.visible = price_hint.text != ""
     send_button.text = send_text()
+    _fit_scroll.call_deferred()
 
 
-func _on_who(n: String) -> void:
-    _select_seller(n)
-    _rebuild_offer_page()
+func _on_open_pack() -> void:
+    pack_flow.visible = true
+    _rebuild_goods()
+    _fit_scroll.call_deferred()
 
 
-func _on_what(n: String) -> void:
-    _select_item(n)
-    _rebuild_offer_page()
+func _on_add_good(item: String) -> void:
+    pay_goods.append({"item": item, "qty": 1})
+    pack_flow.visible = false
+    _rebuild_goods()
+    _sync_deal_values()
+
+
+func _on_good_qty(v: int, item: String) -> void:
+    for g in pay_goods:
+        if g["item"] == item:
+            g["qty"] = v
+    if v == 0:
+        pay_goods = pay_goods.filter(func(g): return int(g["qty"]) > 0)
+        _rebuild_goods()
+    _sync_deal_values()
 
 
 func _on_qty(v: int) -> void:
     qty = v
     var unit := unit_price(sel_seller, sel_item)
-    if unit > 0:
+    # Goods are part of the price now, so the coins are the player's to set.
+    if unit > 0 and pay_goods.is_empty():
         amount = clampi(unit * qty, 1, 999)
-    _sync_offer_values()
+    _sync_deal_values()
 
 
 func _on_amount(v: int) -> void:
     amount = v
-    _sync_offer_values()
+    _sync_deal_values()
 
 
 func _on_night(v: int) -> void:
     days_ahead = v
-    _sync_offer_values()
+    _sync_deal_values()
 
 
 func _on_send() -> void:
-    var chosen := [sel_seller, sel_item]
-    _reconcile_offer()
-    if [sel_seller, sel_item] != chosen:
-        # Changed under the player: show the new choice, send nothing yet.
-        _rebuild_offer_page()
-        _set_status("That is no longer on offer. Check your offer and send again.")
+    if not _seller_here():
         return
-    if sel_seller == "":
-        _set_status("There is nobody here to pay.")
+    _keep_goods_held()
+    if _goods_cut:
+        # Changed under the player: show what is left, send nothing yet.
+        _rebuild_deal_page()
+        _goods_cut = false
+        _set_status(GOODS_CUT)
         return
-    if sel_item == "":
-        _set_status("Pick what you want first.")
+    if give_words() == "":
+        _set_status("Offer some coins, some goods, or both.")
         return
     if amount > _coins_held():
         _set_status("You only have %s." % _coins(_coins_held()))
@@ -1061,8 +1386,9 @@ func _on_pay_response(result: int, code: int, _h: PackedStringArray, body: Packe
     _busy_what = ""
     # The player may have closed the box and opened it again since; that
     # newer open stays.
-    if _busy_gen == _open_gen:
-        close()
+    # A deal was made: nothing the box showed is turned down.
+    if _busy_gen == _open_gen and visible:
+        _hide()
     paid.emit()
 
 
@@ -1095,14 +1421,14 @@ func _on_give_response(result: int, code: int, _h: PackedStringArray, body: Pack
 
 
 func _on_quotes_response(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
-    if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-        return
-    var parsed = _parse(body)
+    var parsed = _parse(body) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else null
     if typeof(parsed) != TYPE_DICTIONARY or typeof(parsed.get("quotes", null)) != TYPE_ARRAY:
+        _auto_quotes_came(false)
         return
     quotes = parsed["quotes"]
     _sync_counters(parsed.get("counters", []))
     refresh()
+    _auto_quotes_came(true)
 
 
 func _on_items_response(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
@@ -1117,6 +1443,8 @@ func set_catalog(entries: Array) -> void:
     _catalog_requested = true
     catalog_labels.clear()
     catalog_dispo.clear()
+    catalog_one.clear()
+    catalog_many.clear()
     for e in entries:
         if typeof(e) != TYPE_DICTIONARY:
             continue
@@ -1128,6 +1456,10 @@ func set_catalog(entries: Array) -> void:
         var d := str(e.get("disposition", "")).strip_edges()
         if d != "":
             catalog_dispo[n.to_lower()] = d
+        for pair in [[catalog_one, "one"], [catalog_many, "many"]]:
+            var noun := str(e.get(pair[1], "")).strip_edges()
+            if noun != "":
+                pair[0][n.to_lower()] = noun
     refresh()
     catalog_loaded.emit()
 
@@ -1140,21 +1472,19 @@ func _build_ui() -> void:
     root.mouse_filter = Control.MOUSE_FILTER_STOP
     add_child(root)
 
-    var backdrop := ColorRect.new()
-    backdrop.color = Color(0, 0, 0, 0.5)
+    backdrop = ColorRect.new()
     backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
     backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
     root.add_child(backdrop)
 
-    var center := CenterContainer.new()
-    center.set_anchors_preset(Control.PRESET_FULL_RECT)
-    center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    root.add_child(center)
+    frame = MarginContainer.new()
+    frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+    frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    root.add_child(frame)
 
     sheet = PanelContainer.new()
-    sheet.custom_minimum_size = Vector2(360, 0)
     sheet.theme = _build_theme()
-    center.add_child(sheet)
+    frame.add_child(sheet)
 
     var pad := MarginContainer.new()
     for side in ["margin_left", "margin_right"]:
@@ -1181,12 +1511,71 @@ func _build_ui() -> void:
     vb.add_child(header)
 
     _build_offers_page(vb)
-    _build_offer_page(vb)
+    _build_deal_page(vb)
     _build_give_page(vb)
 
     status_label = _label("", 15, COLOR_ERROR)
     vb.add_child(status_label)
     status_label.visible = false
+    for box in [offers_page, deal_page, give_page]:
+        box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    get_viewport().size_changed.connect(func(): _layout.call_deferred())
+    _layout()
+
+
+# --- where the box stands -------------------------------------------------------
+
+## On a phone held upright the box takes the talk panel's place: edge to edge,
+## from under the room window to the bottom of the screen, so the room and the
+## seller in it stay in view. With no room open it is as tall as its content.
+## Anywhere else it stands in the middle over the dimmed screen.
+func _layout() -> void:
+    if sheet == null:
+        return
+    var docked := OrientationGuard.is_upright()
+    var tall: float = get_viewport().get_visible_rect().size.y
+    var keyboard := ceilf(_keyboard_covers * tall)
+    # Over the phone's keyboard the box needs the room's height too.
+    var top := _room_bottom() if docked and keyboard == 0.0 else 0.0
+    frame.add_theme_constant_override("margin_top", int(top))
+    frame.add_theme_constant_override("margin_bottom", int(keyboard))
+    backdrop.color = Color(0, 0, 0, 0.0 if docked else 0.5)
+    if docked:
+        sheet.custom_minimum_size = Vector2.ZERO
+        sheet.size_flags_horizontal = Control.SIZE_FILL
+        sheet.size_flags_vertical = Control.SIZE_FILL if top > 0.0 else Control.SIZE_SHRINK_END
+        var flat: StyleBoxFlat = sheet.theme.get_stylebox("panel", "PanelContainer").duplicate()
+        flat.corner_radius_bottom_left = 0
+        flat.corner_radius_bottom_right = 0
+        flat.border_width_bottom = 0
+        flat.shadow_size = 0
+        # The talk is right behind it: none of it may show through.
+        flat.bg_color.a = 1.0
+        sheet.add_theme_stylebox_override("panel", flat)
+    else:
+        # Wide enough for a good's name beside its buttons, at the touch text size too.
+        sheet.custom_minimum_size = Vector2(OrientationGuard.text_size(430), 0)
+        sheet.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+        sheet.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        sheet.remove_theme_stylebox_override("panel")
+    _fit_scroll.call_deferred()
+
+
+## The y just under the room window, 0 with no room open.
+func _room_bottom() -> float:
+    return float(host.pay_box_top()) if host != null and host.has_method("pay_box_top") else 0.0
+
+
+## Keep the box above the phone's keyboard while the player writes in it.
+func _process(_delta: float) -> void:
+    if not visible or not OrientationGuard.is_phone():
+        return
+    var covers := 0.0
+    if give_for_field.has_focus():
+        covers = float(host.keyboard_share.call()) if host != null and "keyboard_share" in host else PhoneKeyboard.share()
+    if absf(covers - _keyboard_covers) > 0.002:
+        _keyboard_covers = covers
+        _layout()
 
 
 ## The status line takes no room while empty.
@@ -1199,8 +1588,8 @@ func _build_offers_page(parent: Control) -> void:
     offers_page = VBoxContainer.new()
     offers_page.add_theme_constant_override("separation", 10)
     parent.add_child(offers_page)
-    offers_header = _label("They offer you", 15, COLOR_DIM)
-    offers_page.add_child(offers_header)
+    words_label = _label("", 16, COLOR_TEXT)
+    offers_page.add_child(words_label)
 
     offers_scroll = ScrollContainer.new()
     offers_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -1208,67 +1597,83 @@ func _build_offers_page(parent: Control) -> void:
     offers_box = VBoxContainer.new()
     offers_box.add_theme_constant_override("separation", 8)
     offers_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    offers_scroll.add_child(offers_box)
+    offers_scroll.add_child(_beside_bar(offers_box))
     offers_box.minimum_size_changed.connect(func(): _fit_scroll.call_deferred())
 
     offers_dispo_row = _dispo_row()
     offers_page.add_child(offers_dispo_row)
 
-    # Own offer on its own row: hidden in the empty box, which then shows just
-    # Give coins and Close.
-    own_offer_button = _button("Make your own offer", _on_own_offer_pressed)
-    offers_page.add_child(own_offer_button)
     var buttons := HBoxContainer.new()
     buttons.add_theme_constant_override("separation", 8)
     offers_page.add_child(buttons)
     give_button = _button("Give coins", _on_give_pressed)
     give_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     buttons.add_child(give_button)
-    buttons.add_child(_button("Close", close))
+    var close_button := _button("Close", close)
+    close_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    buttons.add_child(close_button)
 
 
-func _build_offer_page(parent: Control) -> void:
-    offer_page = VBoxContainer.new()
-    offer_page.add_theme_constant_override("separation", 8)
-    parent.add_child(offer_page)
+func _build_deal_page(parent: Control) -> void:
+    deal_page = VBoxContainer.new()
+    deal_page.add_theme_constant_override("separation", 8)
+    parent.add_child(deal_page)
 
-    offer_page.add_child(_label("Who", 15, COLOR_DIM))
-    who_flow = _flow()
-    offer_page.add_child(who_flow)
+    deal_scroll = ScrollContainer.new()
+    deal_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    deal_page.add_child(deal_scroll)
+    deal_box = VBoxContainer.new()
+    deal_box.add_theme_constant_override("separation", 8)
+    deal_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    deal_scroll.add_child(_beside_bar(deal_box))
+    deal_box.minimum_size_changed.connect(func(): _fit_scroll.call_deferred())
 
-    offer_page.add_child(_label("What", 15, COLOR_DIM))
-    what_flow = _flow()
-    offer_page.add_child(what_flow)
-    what_empty_label = _label("", 15, COLOR_ERROR)
-    offer_page.add_child(what_empty_label)
-
-    var nums := HBoxContainer.new()
-    nums.add_theme_constant_override("separation", 12)
-    offer_page.add_child(nums)
+    deal_box.add_child(_label("You get", 15, COLOR_DIM))
     qty_stepper = _stepper(1, 99, _on_qty)
-    nums.add_child(_titled("How many", qty_stepper["row"]))
-    amount_stepper = _stepper(1, 999, _on_amount)
-    nums.add_child(_titled("You pay (coins)", amount_stepper["row"]))
-
-    price_hint = _label("", 14, COLOR_DIM)
-    offer_page.add_child(price_hint)
-
+    var get_row := _counted("", qty_stepper)
+    get_label = get_row.get_child(0)
+    deal_box.add_child(get_row)
     offer_dispo_row = _dispo_row()
-    offer_page.add_child(offer_dispo_row)
-
+    deal_box.add_child(offer_dispo_row)
     night_stepper = _stepper(0, 30, _on_night, func(v: int) -> String:
         return "Tonight" if v == 0 else ("In 1 day" if v == 1 else "In %d days" % v))
     night_row = _titled("Which night", night_stepper["row"])
-    offer_page.add_child(night_row)
+    deal_box.add_child(night_row)
 
+    deal_box.add_child(_rule())
+    deal_box.add_child(_label("You give", 15, COLOR_DIM))
+    amount_stepper = _stepper(0, 999, _on_amount)
+    deal_box.add_child(_counted("Coins", amount_stepper))
+    goods_box = VBoxContainer.new()
+    goods_box.add_theme_constant_override("separation", 8)
+    deal_box.add_child(goods_box)
+    add_good_button = _button("Add something from your pack", _on_open_pack)
+    deal_box.add_child(add_good_button)
+    pack_flow = _flow()
+    pack_flow.visible = false
+    deal_box.add_child(pack_flow)
+
+    price_hint = _label("", 15, COLOR_DIM)
+    deal_page.add_child(price_hint)
     send_button = _button("Make an offer", _on_send, true)
     send_button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    offer_page.add_child(send_button)
-    offer_page.add_child(_label("They answer in a moment. They may say no, or ask for more.", 14, COLOR_DIM))
-
+    deal_page.add_child(send_button)
+    deal_page.add_child(_label("You can't take an offer back. It stands until they answer, or for 3 minutes.", 14, COLOR_DIM))
     var back := _button("Back", func(): _show_page(Page.OFFERS))
-    back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-    offer_page.add_child(back)
+    deal_page.add_child(back)
+
+
+## A line with a name on the left and its stepper on the right.
+func _counted(text: String, stepper: Dictionary) -> Control:
+    var row := HBoxContainer.new()
+    row.add_theme_constant_override("separation", 8)
+    var l := _label(text, 17, COLOR_TEXT)
+    l.custom_minimum_size = Vector2.ZERO
+    l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+    row.add_child(l)
+    row.add_child(stepper["row"])
+    return row
 
 
 func _build_give_page(parent: Control) -> void:
@@ -1303,13 +1708,13 @@ func _build_give_page(parent: Control) -> void:
 func _show_page(p: Page) -> void:
     page = p
     offers_page.visible = p == Page.OFFERS
-    offer_page.visible = p == Page.OFFER
+    deal_page.visible = p == Page.DEAL
     give_page.visible = p == Page.GIVE
     match p:
         Page.OFFERS:
             title_label.text = "Pay"
-        Page.OFFER:
-            title_label.text = "Make an offer"
+        Page.DEAL:
+            title_label.text = "Deal with %s" % sel_seller
         Page.GIVE:
             title_label.text = "Give coins"
     _sync_dispo_buttons()
@@ -1317,8 +1722,8 @@ func _show_page(p: Page) -> void:
     match p:
         Page.OFFERS:
             _rebuild_offers()
-        Page.OFFER:
-            _rebuild_offer_page()
+        Page.DEAL:
+            _rebuild_deal_page()
         Page.GIVE:
             _rebuild_give_page()
 
@@ -1327,15 +1732,36 @@ func _rebuild_coins() -> void:
     coins_label.text = "You have %s" % _coins(_coins_held())
 
 
-## The cards scroll once they would pass about half the screen.
+## A list scrolls when it is taller than its share of the free height. Under a room
+## window the box has its height already, and the list takes what the buttons leave.
 func _fit_scroll() -> void:
-    if offers_scroll == null or offers_box == null:
+    if offers_box == null or deal_box == null or not is_inside_tree():
         return
-    var cap := 330.0
-    var vp := get_viewport()
-    if vp != null:
-        cap = maxf(160.0, vp.get_visible_rect().size.y * 0.55)
-    offers_scroll.custom_minimum_size.y = minf(offers_box.get_combined_minimum_size().y, cap)
+    var filled := sheet.size_flags_vertical == Control.SIZE_FILL
+    var tall: float = get_viewport().get_visible_rect().size.y * (1.0 - _keyboard_covers)
+    for part in [[offers_scroll, offers_box, 0.55], [deal_scroll, deal_box, 0.5]]:
+        var scroll: ScrollContainer = part[0]
+        var want: float = part[1].get_combined_minimum_size().y
+        var cap := maxf(160.0, tall * float(part[2]))
+        scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL if filled else Control.SIZE_FILL
+        scroll.custom_minimum_size.y = minf(want, 160.0 if filled else cap)
+    # Known once the lists have their height.
+    if not get_tree().process_frame.is_connected(_fit_gutters):
+        get_tree().process_frame.connect(_fit_gutters, CONNECT_ONE_SHOT)
+
+
+## Room between the buttons and the scroll bar, when there is one.
+func _fit_gutters() -> void:
+    for part in [[offers_scroll, offers_box], [deal_scroll, deal_box]]:
+        var bar: bool = part[1].get_combined_minimum_size().y > part[0].size.y + 0.5
+        part[1].get_parent().add_theme_constant_override("margin_right", 8 if bar else 0)
+
+
+func _beside_bar(box: Control) -> MarginContainer:
+    var m := MarginContainer.new()
+    m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    m.add_child(box)
+    return m
 
 
 ## "Have it here, or take it home?" — one choice, shown on both pages.
@@ -1399,14 +1825,19 @@ func _stepper(lo: int, hi: int, on_change: Callable, fmt: Callable = Callable())
     field.alignment = HORIZONTAL_ALIGNMENT_CENTER
     field.custom_minimum_size = Vector2(56, TAP_H)
     field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    field.editable = not fmt.is_valid()
+    # On a touch screen a field that types would raise the keyboard over the box:
+    # there the buttons count, and go on counting while they are held.
+    field.editable = not fmt.is_valid() and not OrientationGuard.is_touch()
+    if not field.editable:
+        field.focus_mode = Control.FOCUS_NONE
+        field.mouse_filter = Control.MOUSE_FILTER_IGNORE
     field.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
     row.add_child(minus)
     row.add_child(field)
     row.add_child(plus)
     var s := {"row": row, "field": field, "lo": lo, "hi": hi, "fmt": fmt, "value": lo}
-    minus.pressed.connect(func(): on_change.call(clampi(int(s["value"]) - 1, lo, hi)))
-    plus.pressed.connect(func(): on_change.call(clampi(int(s["value"]) + 1, lo, hi)))
+    _hold_to_count(minus, func(): on_change.call(clampi(int(s["value"]) - 1, lo, hi)))
+    _hold_to_count(plus, func(): on_change.call(clampi(int(s["value"]) + 1, lo, hi)))
     # Typed numbers apply as they are typed; a cleared field waits, and
     # leaving the field puts the current value back.
     field.text_changed.connect(func(t: String):
@@ -1416,6 +1847,30 @@ func _stepper(lo: int, hi: int, on_change: Callable, fmt: Callable = Callable())
             on_change.call(v))
     field.focus_exited.connect(func(): _set_stepper(s, int(s["value"])))
     return s
+
+
+## One step a press; held down, a step every HOLD_STEP_S after HOLD_WAIT_S.
+func _hold_to_count(b: Button, step: Callable) -> void:
+    b.pressed.connect(func():
+        if not b.get_meta("counted", false):
+            step.call())
+    var timer := Timer.new()
+    b.add_child(timer)
+    b.button_down.connect(func():
+        b.set_meta("counted", false)
+        timer.start(HOLD_WAIT_S))
+    b.button_up.connect(timer.stop)
+    # The box shut or the line gone under the finger: a button that is no longer
+    # there reports no release.
+    b.visibility_changed.connect(func():
+        if not b.is_visible_in_tree():
+            timer.stop())
+    b.tree_exiting.connect(timer.stop)
+    timer.timeout.connect(func():
+        b.set_meta("counted", true)
+        step.call()
+        if b.is_visible_in_tree() and not timer.is_stopped():
+            timer.start(HOLD_STEP_S))
 
 
 func _set_stepper(s: Dictionary, v: int) -> void:
@@ -1530,9 +1985,35 @@ static func _coins(n: int) -> String:
     return "1 coin" if n == 1 else "%d coins" % n
 
 
-## "stew" / "2× bowl of stew".
-func _what(item: String, n: int) -> String:
-    return _qty_phrase(item_label(item), n)
+## "1 bag of flour", "2 bags of flour", with the catalog's own words. Without them
+## (an older server) "2× Flour".
+func goods_count(item: String, n: int) -> String:
+    var noun := str((catalog_one if n == 1 else catalog_many).get(item.to_lower(), ""))
+    return "%d %s" % [n, noun] if noun != "" else _qty_phrase(item_label(item), n)
+
+
+## Goods and coins together as the engine words them ("1 bar of iron and 4
+## coins"); the coins alone when a frame has no words.
+static func payment_text(data: Dictionary, words_key: String, coins_key: String) -> String:
+    var words := str(data.get(words_key, ""))
+    return words if words != "" else _coins(int(data.get(coins_key, 0)))
+
+
+## A frame's goods as [{item, qty}]; absent for coins alone.
+static func _goods_list(raw: Variant) -> Array:
+    var out: Array = []
+    if typeof(raw) == TYPE_ARRAY:
+        for g in raw:
+            if typeof(g) == TYPE_DICTIONARY and str(g.get("item", "")) != "":
+                out.append({"item": str(g["item"]), "qty": int(g.get("qty", 1))})
+    return out
+
+
+## "a", "a and b", "a, b and c".
+static func _and(parts: Array) -> String:
+    if parts.size() < 2:
+        return "" if parts.is_empty() else str(parts[0])
+    return "%s and %s" % [", ".join(parts.slice(0, -1)), parts[-1]]
 
 
 static func _qty_phrase(label: String, n: int) -> String:

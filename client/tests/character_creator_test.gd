@@ -216,6 +216,24 @@ func _test_buy_button_only_with_a_holder() -> void:
     _check("buy — no button while waiting", _line_buttons("felt_hat"), [])
     _creator._buys = {"felt_hat": {"state": "countered", "seller": "Josiah Thorne", "ledger_id": 7, "amount": 9}}
     _check("buy — Accept and No on a counter", _line_buttons("felt_hat"), ["Accept", "No"])
+    # LLM-1499: a counter for goods is answered in the Pay box, never in coins here.
+    _creator._buys = {"felt_hat": {"state": "waiting", "seller": "Josiah Thorne", "ledger_id": 7, "amount": 9}}
+    _creator._on_pay_countered({"ledger_id": 7, "counter_amount": 0, "message": "",
+        "counter_pay_items": [{"item": "flour", "qty": 1}], "counter_payment": "1 bag of flour"})
+    _check("buy — a counter for goods names them", _creator._store_text("felt_hat"),
+        "Felt hat: Josiah Thorne asks 1 bag of flour. Close this window to answer in the Pay box.")
+    _check("buy — no Accept on it", _line_buttons("felt_hat"), ["No"])
+    _creator._on_accept_counter("felt_hat")
+    _check("buy — nothing is sent for it", _creator._buys["felt_hat"]["state"], "countered")
+    var answered := []
+    var hear := func(id: int): answered.append(id)
+    _creator.counter_answered.connect(hear)
+    _creator._on_refuse_counter("felt_hat")
+    _check("buy — the Pay box hears the No", answered, [7])
+    _creator._on_buy_sent(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _pay_body({"ledger_id": 12, "state": "pending"}),
+        "felt_hat", {"seller": "Josiah Thorne", "amount": 9, "in_response_to": 11})
+    _check("buy — and an Accept", answered, [7, 11])
+    _creator.counter_answered.disconnect(hear)
     _creator._buys = {"felt_hat": {"state": "declined", "seller": "Josiah Thorne", "message": "x"}}
     _check("buy — Buy again after a no", _line_buttons("felt_hat"), ["Buy"])
     _creator._buys = {}
