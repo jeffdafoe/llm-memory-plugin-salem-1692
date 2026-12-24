@@ -157,7 +157,7 @@ func takeRoomChore(w *World, a *Actor, layout *roomlayout.Layout, who string, co
 	taken := takenRoomSquares(w, a.InsideStructureID, "", a.ID)
 	var options []work
 	for _, c := range layout.Chores {
-		if c.For(who) && !taken[c.Square] && (c.Do != roomlayout.DoStir || cooking) {
+		if c.For(who) && !taken[c.Square] && (!c.NeedsBatch() || cooking) {
 			options = append(options, work{c.ID, c.Square})
 		}
 	}

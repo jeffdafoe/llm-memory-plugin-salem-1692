@@ -24,6 +24,7 @@ const BUILDINGS := {
     "house_south_small": [Vector2(256, 256), Vector2(144, 181), 100, Vector2(24, -20), 30],
     "house_west_medium": [Vector2(256, 256), Vector2(107, 189), 100, Vector2(25, -20), 30],
     "house_north_small": [Vector2(192, 224), Vector2(91, 172), 100, Vector2(-19, -19), 19],
+    "cider-mill": [Vector2(332, 244), Vector2(149, 228), 130, Vector2(5, -60), 0],
 }
 
 var _out := ""

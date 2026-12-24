@@ -287,6 +287,8 @@ func equipmentGearPhrase(obj *sim.VillageObject) string {
 	// "millstones".
 	case obj.HasTag("bloomery"):
 		return "bellows and furnace"
+	case obj.HasTag(sim.TagCiderMill):
+		return "press and grinder"
 	case obj.HasTag(sim.TagWholesaler):
 		return "millstones"
 	default:

@@ -60,6 +60,7 @@ const ForgeFire = preload("res://scripts/forge_fire.gd")
 const OuthouseDoor = preload("res://scripts/outhouse_door.gd")
 const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
 const FurnaceWork = preload("res://scripts/furnace_work.gd")
+const CiderWork = preload("res://scripts/cider_work.gd")
 const RoamingFish = preload("res://scripts/roaming_fish.gd")
 const DoorPanelScript = preload("res://scripts/door_panel.gd")
 
@@ -665,7 +666,7 @@ func _swap_npc_sprite(npc_id: String, sprite_data: Dictionary) -> void:
     # The change is the outfit: how the clothes look stays (LLM-1067). Read now,
     # not when the sheets were asked for: it may have changed since.
     var worn: Dictionary = container.get_meta("sprite_data", {})
-    for key in ["work_clothes", "clothes_wear"]:
+    for key in ["work_clothes", "clothes_wear", "making"]:
         if worn.has(key):
             sprite_data[key] = worn[key]
     var sheet: Texture2D = _npc_sheets.get(str(sprite_data.get("sheet", "")), null)
@@ -3722,6 +3723,7 @@ const HEARTH_SMOKE := "HearthSmoke"
 func sync_inside_smoke(container) -> void:
     sync_furnace_smoke(container)
     sync_home_smoke(container)
+    sync_cider_work(container)
 
 ## Whether a villager (not a player) is inside the building `id`: a home's fire
 ## burns while one is home (LLM-1277).
@@ -3827,6 +3829,18 @@ func _sync_furnace_work(npc: Node2D, bloomery: Node2D, here: bool) -> void:
         npc.remove_child(work)
         work.queue_free()
 
+## The cider mill (LLM-1561) has its yard worked by whoever is inside while a batch is
+## on (cider_work.gd). One node on the mill, there as long as the mill is.
+func sync_cider_work(container) -> void:
+    if not container is Node2D or str(container.get_meta("asset_id", "")) != CiderWork.MILL or container.has_node(CIDER_WORK):
+        return
+    var work := CiderWork.new()
+    work.name = CIDER_WORK
+    work.world = self
+    work.mill = container
+    container.add_child(work)
+
+const CIDER_WORK := "CiderWork"
 const FURNACE_WORK := "FurnaceWork"
 const FURNACE_STACK := "FurnaceStack"
 const FURNACE_HAZE := "FurnaceHaze"
@@ -4903,8 +4917,8 @@ func apply_npc_needs_changed(data: Dictionary) -> void:
         container.set_meta("tiredness", int(data.get("tiredness", 0)))
     npc_metadata_changed.emit(npc_id)
 
-## WS event — how an actor's clothes look changed (LLM-1067): the working clothes
-## they have on, and how worn everything is.
+## WS event — how an actor looks changed (LLM-1067): the working clothes they have
+## on, how worn everything is, and the good they are at work on (LLM-1561).
 func apply_npc_appearance_changed(data: Dictionary) -> void:
     var container: Node2D = placed_npcs.get(str(data.get("id", "")), null)
     if container == null:
@@ -4913,6 +4927,7 @@ func apply_npc_appearance_changed(data: Dictionary) -> void:
     var sprite_data: Dictionary = (container.get_meta("sprite_data", {}) as Dictionary).duplicate()
     sprite_data["work_clothes"] = str(data.get("work_clothes", ""))
     sprite_data["clothes_wear"] = int(data.get("clothes_wear", 0))
+    sprite_data["making"] = str(data.get("making", ""))
     container.set_meta("sprite_data", sprite_data)
     var sprite := _npc_sprite(container)
     if sprite is PaperDoll:
