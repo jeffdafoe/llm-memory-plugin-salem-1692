@@ -129,7 +129,8 @@ func upForPromisedJob(w *World, a *Actor, now time.Time) *LaborOffer {
 // HireDueBefore returns a job that workerID has taken and that begins before by: one he was
 // sent to, or one booked for an opening ahead of it. Nil when there is none. A task that
 // runs until by would keep him from it (LLM-1498: a bake, which lasts until dusk). It takes
-// the ledger for the reason PromisedJobUpFor does: perception asks it too.
+// the ledger for the reason PromisedJobUpFor does: perception asks it too. A booked job
+// whose hour has passed counts until it begins or lapses (LLM-1522): its worker is expected.
 func HireDueBefore(ledger map[LaborID]*LaborOffer, workerID ActorID, by time.Time) *LaborOffer {
 	var best *LaborOffer
 	for _, o := range ledger {
@@ -144,6 +145,33 @@ func HireDueBefore(ledger map[LaborID]*LaborOffer, workerID ActorID, by time.Tim
 		}
 	}
 	return best
+}
+
+// refuseTaskPastPromisedJob refuses a timed task of length takes that would still run when
+// a job the worker has promised begins, or nil when there is no such job (LLM-1522).
+// bookingHeld waits for a timed task to end, so the job would begin late. The town's repair
+// and the wright's paid jobs ask it; their cues withhold the same tasks on HireDueBefore.
+// World-goroutine-only.
+func refuseTaskPastPromisedJob(w *World, worker *Actor, takes time.Duration, now time.Time) error {
+	hire := HireDueBefore(w.LaborLedger, worker.ID, now.Add(takes))
+	if hire == nil {
+		return nil
+	}
+	employer := actorDisplayName(w, hire.EmployerID)
+	if employer == "" {
+		employer = "someone"
+	}
+	when := LaborStartProse(hire.StartsAt, now, w.Settings.Location)
+	if !hire.StartsAt.After(now) {
+		if when != "" {
+			when = " " + when
+		}
+		return ModelFacingError{Msg: fmt.Sprintf(
+			"you were to begin work for %s%s, and they expect you. Go to that job first.", employer, when)}
+	}
+	return ModelFacingError{Msg: fmt.Sprintf(
+		"you have promised to begin work for %s %s, and this work takes about %s, so it would run past that. Keep your word to them first.",
+		employer, when, HumanizeWorkDuration(int64(takes/time.Second)))}
 }
 
 // workerBooking returns the job workerID has promised and not begun, or nil. The mints

@@ -131,6 +131,10 @@ type WrightJobView struct {
 	// Walk is the bearing phrase to the business ("a fair walk east"); "" when
 	// he is there or the bearing does not resolve.
 	Walk string
+	// WaitsFor is the job he has promised that begins before this work would
+	// end: the work is neither started nor walked to until that is done
+	// (LLM-1522). Nil when it fits.
+	WaitsFor *BookedJobView
 }
 
 // WrightMaterialBuyView is the buy steer for the stone or nails a job lacks —
@@ -442,7 +446,7 @@ func buildWrightRounds(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.A
 	v := &WrightRoundsView{Jobs: buildWrightJobs(snap, actorID, actorSnap)}
 	for i := range v.Jobs {
 		j := &v.Jobs[i]
-		if j.Here && j.Have >= j.Need {
+		if j.Here && j.Have >= j.Need && j.WaitsFor == nil {
 			v.Start = j
 			break
 		}
@@ -460,16 +464,16 @@ func buildWrightRounds(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.A
 		// The first job he has everything for and is not standing at.
 		var stocked *WrightJobView
 		for i := range v.Jobs {
-			if !v.Jobs[i].Here && v.Jobs[i].Have >= v.Jobs[i].Need {
+			if !v.Jobs[i].Here && v.Jobs[i].Have >= v.Jobs[i].Need && v.Jobs[i].WaitsFor == nil {
 				stocked = &v.Jobs[i]
 				break
 			}
 		}
 		switch {
 		case v.Short == nil:
-			// Nothing short: walk to the first job he is not at.
+			// Nothing short: walk to the first job he is not at and has time for.
 			for i := range v.Jobs {
-				if !v.Jobs[i].Here {
+				if !v.Jobs[i].Here && v.Jobs[i].WaitsFor == nil {
 					v.WalkTo = &v.Jobs[i]
 					break
 				}
@@ -560,6 +564,12 @@ func buildWrightJobs(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		}
 		if !j.Here {
 			j.Walk = walkPhrase(actorSnap.Pos, obj.Pos.Tile())
+		}
+		// startWrightJob refuses on the same test.
+		ends := snap.PublishedAt.Add(sim.WrightJobDuration(wrightSettings(snap), svc))
+		if hire := sim.HireDueBefore(snap.LaborLedger, actorID, ends); hire != nil {
+			waits := bookedView(snap, hire, actorID, hire.EmployerID)
+			j.WaitsFor = &waits
 		}
 		jobs = append(jobs, j)
 	}
@@ -967,8 +977,8 @@ func renderWrightRounds(b *strings.Builder, v *WrightRoundsView) {
 }
 
 // renderWrightJobLine writes one "- #N: ..." line for a paid job: what, for
-// whom, where it is done, what it takes against what he holds, and any balance
-// still to come.
+// whom, where it is done, what it takes against what he holds, any balance
+// still to come, and whether it waits for a job he has promised.
 func renderWrightJobLine(b *strings.Builder, j WrightJobView) {
 	owner := sanitizeInline(j.OwnerName)
 	place := sim.WithDefiniteArticle(sanitizeInline(j.Business))
@@ -992,6 +1002,16 @@ func renderWrightJobLine(b *strings.Builder, j WrightJobView) {
 	}
 	if j.HoursLeft > 0 {
 		fmt.Fprintf(b, "; if it isn't done within %s, the order lapses and you must give back what you were paid, as much as you still have", hoursPhrase(j.HoursLeft))
+	}
+	// "This work", not "the work at the Blacksmith": he may hold two orders at one
+	// business, one that waits and one that fits.
+	if j.WaitsFor != nil {
+		elsewhere := sim.WithDefiniteArticle(sanitizeInline(j.WaitsFor.Place))
+		if j.WaitsFor.Due {
+			fmt.Fprintf(b, ". You are expected at %s now, so this work waits until that job is done.", elsewhere)
+		} else {
+			fmt.Fprintf(b, ". This work would run past the hour you are expected at %s, so it waits until that job is done.", elsewhere)
+		}
 	}
 	b.WriteString("\n")
 }

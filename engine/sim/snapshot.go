@@ -294,8 +294,8 @@ type Snapshot struct {
 	// perception can gate the owner repair cue, the co-present "battered stall"
 	// line, and the degraded-sales steer on the SAME boundaries the engine
 	// enforces — pure over the snapshot rather than racing on w.Settings. The
-	// engine-only knobs (StallWearPerCoin, StallRepairDurationSeconds) are not
-	// carried; perception never reads them. StallDegradedProducePct (LLM-446)
+	// engine-only knob StallWearPerCoin is not carried; perception never reads
+	// it. StallDegradedProducePct (LLM-446)
 	// is carried so the degraded cues describe the state the engine actually
 	// applies — slowed production at a positive pct, the legacy full block at 0.
 	StallWearRepairThreshold  int
@@ -308,7 +308,11 @@ type Snapshot struct {
 	// EquipmentServiceDueThreshold is the LLM-648 due level for the wright's
 	// equipment service; 0 = the mechanism is off (nothing is ever due).
 	EquipmentServiceDueThreshold int
-	StallDegradedProducePct      int
+	// The lengths of the wright's two jobs (WrightJobDuration), so his rounds
+	// can tell which would run past a job he has promised (LLM-1522).
+	EquipmentServiceDurationSeconds int
+	StallRepairDurationSeconds      int
+	StallDegradedProducePct         int
 
 	// Hearth knobs (LLM-412) mirror the WorldSettings values so the hearth
 	// cue, the stoke-tool gate, and the cold relief steer classify a fire

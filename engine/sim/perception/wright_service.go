@@ -21,7 +21,7 @@ import (
 // business" repair cue (and its repair tool) is replaced by the cue below,
 // which sends the work to the wright instead.
 
-// wrightSettings is the WorldSettings subset the sim's due predicates read,
+// wrightSettings is the WorldSettings subset the sim's due predicates and job lengths read,
 // built from the snapshot's copies of those settings, so perception asks
 // exactly the question the sale and job gates ask.
 func wrightSettings(snap *sim.Snapshot) sim.WorldSettings {
@@ -30,6 +30,9 @@ func wrightSettings(snap *sim.Snapshot) sim.WorldSettings {
 		StallWearRepairThreshold:     snap.StallWearRepairThreshold,
 		StallWearDegradeThreshold:    snap.StallWearDegradeThreshold,
 		StallNailsPerRepair:          snap.StallNailsPerRepair,
+
+		EquipmentServiceDurationSeconds: snap.EquipmentServiceDurationSeconds,
+		StallRepairDurationSeconds:      snap.StallRepairDurationSeconds,
 	}
 }
 
