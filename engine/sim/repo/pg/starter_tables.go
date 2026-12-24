@@ -56,7 +56,7 @@ var starterTables = []starterTable{
 	{
 		name: "story_mission",
 		copy: "id chapter seq title offer_text done_text already_text trigger_kind trigger_args " +
-			"standing_reward next_mission_id is_start",
+			"standing_reward next_mission_id is_start part_of_day",
 		order: "t.chapter, t.seq, t.id",
 	},
 	{

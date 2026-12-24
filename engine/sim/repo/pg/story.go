@@ -33,7 +33,7 @@ func NewStoryRepo(pool Pool) *StoryRepo {
 
 const loadStoryMissionsSQL = `
 SELECT id, chapter, seq, title, offer_text, done_text, already_text,
-       trigger_kind, trigger_args, standing_reward, next_mission_id, is_start
+       trigger_kind, trigger_args, standing_reward, next_mission_id, is_start, part_of_day
   FROM story_mission`
 
 const loadStoryProgressSQL = `
@@ -117,13 +117,13 @@ func (r *StoryRepo) LoadMissions(ctx context.Context) (map[sim.StoryMissionID]*s
 	for rows.Next() {
 		var (
 			id, chapter, title, offerText, doneText, trigger string
-			alreadyText, nextID                              *string
+			alreadyText, nextID, partOfDay                   *string
 			seq, reward                                      int
 			argsRaw                                          []byte
 			isStart                                          bool
 		)
 		if err := rows.Scan(&id, &chapter, &seq, &title, &offerText, &doneText, &alreadyText,
-			&trigger, &argsRaw, &reward, &nextID, &isStart); err != nil {
+			&trigger, &argsRaw, &reward, &nextID, &isStart, &partOfDay); err != nil {
 			return nil, fmt.Errorf("pg story LoadMissions scan: %w", err)
 		}
 		var args sim.StoryTriggerArgs
@@ -145,6 +145,7 @@ func (r *StoryRepo) LoadMissions(ctx context.Context) (map[sim.StoryMissionID]*s
 			StandingReward: reward,
 			NextID:         sim.StoryMissionID(deref(nextID)),
 			IsStart:        isStart,
+			PartOfDay:      sim.StoryPartOfDay(deref(partOfDay)),
 		}
 	}
 	if err := rows.Err(); err != nil {

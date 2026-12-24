@@ -1,7 +1,7 @@
 package pg
 
 // Real-pg integration tests for story missions (LLM-892): the migrations seed
-// chapters 1 and 2 (LLM-898), progress and Standing round-trip through
+// chapters 1 and 2 (LLM-898), chapter 1 by the hour (LLM-1537), progress and Standing round-trip through
 // SaveWorld → LoadWorld, and a player's rows dropped from the world are swept
 // at the next checkpoint.
 
@@ -23,16 +23,18 @@ func TestIntegration_Story_ChaptersAreSeeded(t *testing.T) {
 		chapter string
 		trigger sim.StoryTriggerKind
 		next    sim.StoryMissionID
+		part    sim.StoryPartOfDay
+		seq     int
 	}{
-		"arrival-1": {"Arrival", sim.StoryTriggerCampPitched, "arrival-2"},
-		"arrival-2": {"Arrival", sim.StoryTriggerCampFireLit, "arrival-3"},
-		"arrival-3": {"Arrival", sim.StoryTriggerSleptAtHome, "arrival-4"},
-		"arrival-4": {"Arrival", sim.StoryTriggerMealAt, "arrival-5"},
-		"arrival-5": {"Arrival", sim.StoryTriggerSpokeWithVillager, "signs-1"},
-		"signs-1":   {"Signs", sim.StoryTriggerOmenWitnessed, "signs-2"},
-		"signs-2":   {"Signs", sim.StoryTriggerSpokeWithVillager, "signs-3"},
-		"signs-3":   {"Signs", sim.StoryTriggerItemAcquired, "signs-4"},
-		"signs-4":   {"Signs", sim.StoryTriggerWardPlaced, ""},
+		"arrival-1": {"Arrival", sim.StoryTriggerCampPitched, "signs-1", sim.StoryPartEvening, 1},
+		"arrival-2": {"Arrival", sim.StoryTriggerCampFireLit, "signs-1", sim.StoryPartEvening, 2},
+		"arrival-3": {"Arrival", sim.StoryTriggerSleptAtHome, "signs-1", sim.StoryPartEvening, 3},
+		"arrival-4": {"Arrival", sim.StoryTriggerMealAt, "signs-1", sim.StoryPartDay, 5},
+		"arrival-5": {"Arrival", sim.StoryTriggerSpokeWithVillager, "signs-1", sim.StoryPartDay, 4},
+		"signs-1":   {"Signs", sim.StoryTriggerOmenWitnessed, "signs-2", sim.StoryPartAny, 1},
+		"signs-2":   {"Signs", sim.StoryTriggerSpokeWithVillager, "signs-3", sim.StoryPartAny, 2},
+		"signs-3":   {"Signs", sim.StoryTriggerItemAcquired, "signs-4", sim.StoryPartAny, 3},
+		"signs-4":   {"Signs", sim.StoryTriggerWardPlaced, "", sim.StoryPartAny, 4},
 	}
 	if len(missions) != len(want) {
 		t.Fatalf("loaded %d missions, want %d", len(missions), len(want))
@@ -40,7 +42,7 @@ func TestIntegration_Story_ChaptersAreSeeded(t *testing.T) {
 	totals := map[string]int{}
 	for id, w := range want {
 		m := missions[id]
-		if m == nil || m.Trigger != w.trigger || m.NextID != w.next || m.Chapter != w.chapter || m.Title == "" || m.OfferText == "" || m.DoneText == "" {
+		if m == nil || m.Trigger != w.trigger || m.NextID != w.next || m.Chapter != w.chapter || m.PartOfDay != w.part || m.Seq != w.seq || m.Title == "" || m.OfferText == "" || m.DoneText == "" {
 			t.Errorf("%s = %+v", id, m)
 			continue
 		}
