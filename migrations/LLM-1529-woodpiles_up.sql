@@ -32,16 +32,21 @@ BEGIN
                     WHERE o.id = mill AND s.name = 'Sawmill' AND a.work_structure_id::text = mill::text) THEN
         RETURN;
     END IF;
-    CREATE TABLE IF NOT EXISTS llm1529_removed (what text NOT NULL, row_data jsonb NOT NULL);
+    -- What was there first is kept: a rerun that takes away something put back by hand
+    -- does not write over it.
+    CREATE TABLE IF NOT EXISTS llm1529_removed (what text NOT NULL, key text NOT NULL, row_data jsonb NOT NULL, PRIMARY KEY (what, key));
     INSERT INTO llm1529_removed
-    SELECT 'object_refresh', to_jsonb(r) FROM object_refresh r WHERE r.object_id = ANY (piles) AND r.gather_item = 'firewood';
+    SELECT 'object_refresh', r.object_id::text, to_jsonb(r) FROM object_refresh r WHERE r.object_id = ANY (piles) AND r.gather_item = 'firewood'
+     ORDER BY r.id
+    ON CONFLICT DO NOTHING;
     DELETE FROM object_refresh WHERE object_id = ANY (piles) AND gather_item = 'firewood';
 
     -- Whoever owns the village's pile and gathers from it.
     INSERT INTO llm1529_removed
-    SELECT 'actor_attribute', to_jsonb(t)
+    SELECT 'actor_attribute', t.actor_id || ' ' || t.slug, to_jsonb(t)
       FROM actor_attribute t JOIN village_object o ON o.owner_actor_id = t.actor_id::text
-     WHERE o.id = piles[1] AND t.params -> 'restock' @> '[{"item": "firewood", "source": "forage"}]';
+     WHERE o.id = piles[1] AND t.params -> 'restock' @> '[{"item": "firewood", "source": "forage"}]'
+    ON CONFLICT DO NOTHING;
     UPDATE actor_attribute t
        SET params = jsonb_set(t.params, '{restock}', COALESCE((SELECT jsonb_agg(line ORDER BY n) FROM jsonb_array_elements(t.params -> 'restock') WITH ORDINALITY e (line, n)
                                                                 WHERE NOT line @> '{"item": "firewood", "source": "forage"}'), '[]'))
