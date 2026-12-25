@@ -45,6 +45,14 @@ BEGIN
            OR EXISTS (SELECT 1 FROM actor WHERE range_::text IN (home_structure_id::text, work_structure_id::text, inside_structure_id::text)) THEN
             RAISE EXCEPTION 'LLM-1528 down: the Sawmill is somebody''s, or something is attached to it, or someone works or is there';
         END IF;
+        -- The Range's footprint, tiles (-49, -14) to (-39, -6), must be free for it.
+        SELECT count(*) INTO bad FROM village_object o JOIN asset a ON a.id = o.asset_id
+         WHERE o.attached_to IS NULL AND o.id <> range_ AND o.id <> ALL (things)
+           AND floor(o.x / 32) - a.footprint_left <= -39 AND floor(o.x / 32) + a.footprint_right >= -49
+           AND floor(o.y / 32) - a.footprint_top <= -6 AND floor(o.y / 32) + a.footprint_bottom >= -14;
+        IF bad > 0 THEN
+            RAISE EXCEPTION 'LLM-1528 down: % thing(s) stand where the Archery Range was', bad;
+        END IF;
         SELECT width, height, data INTO wide, high, land FROM village_terrain WHERE id = 1;
         IF NOT FOUND OR (wide, high) <> (260, 204) OR length(land) <> wide * high THEN
             RAISE EXCEPTION 'LLM-1528 down: the land is % by %, not one this knows', wide, high;

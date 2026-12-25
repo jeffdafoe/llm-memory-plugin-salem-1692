@@ -7,7 +7,7 @@ extends Node2D
 ## While somebody inside has a batch on (the engine's `making`, on the villager's
 ## sprite_data) the wheel turns, the saw goes up and down, and the log rides past it: on
 ## the far side of the blade it is drawn sawn in two. At the end of a cut the carriage
-## runs back for the next one. The sawyer stands on the floor by the saw. Nothing making:
+## brings the sawn log back, and a fresh one lies on it for the next. The sawyer stands on the floor by the saw. Nothing making:
 ## the gate is shut, the wheel only drips, and saw and log stand where they were.
 ##
 ## The sheets and the numbers are painted by tools/structure-art/sawmill.py; its --check
@@ -79,7 +79,7 @@ func _process(delta: float) -> void:
         if cutting(at):
             stroke_at = fposmod(stroke_at + delta * STROKES, 1.0)
         _pose()
-    var now := [int(wheel_at), log_corner(at), saw_lift(stroke_at), lit(), wheel_pace > WHEEL_RUN * 0.25]
+    var now := [int(wheel_at), log_corner(at), saw_lift(stroke_at), lit(), wheel_pace > WHEEL_RUN * 0.25, cut_end(at)]
     if now != _drawn:
         _drawn = now
         queue_redraw()
@@ -111,6 +111,14 @@ static func cut_done(t: float) -> float:
 static func log_corner(t: float) -> Vector2:
     var along := CUT_LENGTH * cut_done(t)
     return (CUT_FROM + Vector2(along, along * SLOPE)).round()
+
+
+## Where the log's cut ends on the mill's frame: at the blade, and on the way back where
+## the blade left it.
+static func cut_end(t: float) -> Vector2:
+    if t <= CUT_SECONDS + REST_SECONDS:
+        return BLADE
+    return BLADE + log_corner(t) - log_corner(CUT_SECONDS)
 
 
 ## How far the saw is lifted, px.
@@ -174,6 +182,10 @@ func _pose() -> void:
     var npc := _npc()
     if npc == null:
         return
+    if npc.position != stand(mill.position):
+        # A fresh read of the village has put him back at the steps.
+        _home = npc.position
+        npc.position = stand(mill.position)
     var kind := "pull" if not cutting(at) and cut_done(at) < 1.0 and cut_done(at) > 0.0 else "idle"
     if str(npc.get_meta("saw_pose", "")) == kind and world._npc_sprite(npc).animation == StringName("west_" + kind):
         return
@@ -190,33 +202,33 @@ func _draw() -> void:
     draw_texture_rect_region(WHEEL_SHEET, Rect2(WHEEL_AT - ANCHOR, WHEEL_CELL),
         Rect2(Vector2(_drawn[0] * WHEEL_CELL.x, 0.0 if _drawn[4] else WHEEL_CELL.y), WHEEL_CELL))
     var corner: Vector2 = _drawn[1]
-    _draw_log(corner, 0.0, tint)
+    _draw_log(corner, false, tint)
     draw_texture_rect_region(SASH_SHEET, Rect2(SASH_AT - ANCHOR - Vector2(0, _drawn[2]), SASH_FRAME),
         Rect2(Vector2.ZERO, SASH_FRAME), tint)
-    _draw_log(corner, 1.0, tint)
+    _draw_log(corner, true, tint)
     draw_texture_rect_region(FRONT_SHEET, Rect2(-ANCHOR, FRAME), Rect2(Vector2(row * FRAME.x, 0), FRAME))
 
 
-## The part of the log this side of the blade (sawn 0: the sheet's upper picture) or past
-## it (1: the lower one), cut off along the blade's plane.
-func _draw_log(corner: Vector2, sawn: float, tint: Color) -> void:
-    var piece := log_piece(corner, sawn > 0.5)
+## The part of the log that is whole (the sheet's upper picture) or the part that is sawn
+## (the lower one), parted along the blade's plane.
+func _draw_log(corner: Vector2, sawn: bool, tint: Color) -> void:
+    var piece := log_piece(corner, sawn, _drawn[5])
     if piece.size() < 3:
         return
     var uv := PackedVector2Array()
     var out := PackedVector2Array()
     for p in piece:
-        uv.append((p - corner + Vector2(0, sawn * LOG_FRAME.y)) / LOG_SHEET.get_size())
+        uv.append((p - corner + Vector2(0, LOG_FRAME.y if sawn else 0.0)) / LOG_SHEET.get_size())
         out.append(p - ANCHOR)
     draw_colored_polygon(out, tint, uv, LOG_SHEET)
 
 
 ## That part's outline on the mill's frame.
-static func log_piece(corner: Vector2, past: bool) -> PackedVector2Array:
+static func log_piece(corner: Vector2, sawn: bool, end := BLADE) -> PackedVector2Array:
     var box := PackedVector2Array([corner, corner + Vector2(LOG_FRAME.x, 0), corner + LOG_FRAME, corner + Vector2(0, LOG_FRAME.y)])
-    var a := BLADE - DEPTH * 20.0
-    var b := BLADE + DEPTH * 20.0
-    var side := PackedVector2Array([a, b, b + Vector2(900, 0), a + Vector2(900, 0)]) if past \
+    var a := end - DEPTH * 20.0
+    var b := end + DEPTH * 20.0
+    var side := PackedVector2Array([a, b, b + Vector2(900, 0), a + Vector2(900, 0)]) if sawn \
         else PackedVector2Array([a, b, b - Vector2(900, 0), a - Vector2(900, 0)])
     var parts := Geometry2D.intersect_polygons(box, side)
     return parts[0] if not parts.is_empty() else PackedVector2Array()

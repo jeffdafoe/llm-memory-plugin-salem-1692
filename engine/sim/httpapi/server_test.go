@@ -884,7 +884,7 @@ func TestHandleObjectTags(t *testing.T) {
 	}
 	want := []string{
 		"business", "cider-mill", "farm", "lodging", "meeting-house", "mending", "noticeboard_content",
-		"outhouse", "shop", "smithy", "summon_point", "tavern", "well", "wholesaler",
+		"outhouse", "sawmill", "shop", "smithy", "summon_point", "tavern", "well", "wholesaler",
 	}
 	if len(tags) != len(want) {
 		t.Fatalf("object-tags = %v (len %d), want len %d", tags, len(tags), len(want))

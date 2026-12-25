@@ -260,6 +260,7 @@ func TestSawmillMigrationRefuses_Integration(t *testing.T) {
 		{"the mill has an owner", "down", `UPDATE village_object SET owner_actor_id = '` + sawWalker + `' WHERE id = '` + sawRange + `'`, "somebody's"},
 		{"someone works there", "down", `UPDATE actor SET work_structure_id = '` + sawRange + `' WHERE id = '` + sawWalker + `'`, "somebody's"},
 		{"another stack", "down", at(0, 0), "use its assets"},
+		{"something where the Range was", "down", at(-44, -8), "where the Archery Range was"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)

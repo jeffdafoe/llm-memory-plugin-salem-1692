@@ -13,6 +13,10 @@ var _shots := 0
 
 func _run() -> void:
     var args := OS.get_cmdline_user_args()
+    if args.is_empty() or not DirAccess.dir_exists_absolute(args[0]):
+        printerr("give a directory that exists for the pictures")
+        quit(1)
+        return
     _out = args[0]
     _shots = int(float(args[1] if args.size() > 1 else "20") * 12.0)
     root.size = Vector2i(960, 640)
@@ -42,8 +46,11 @@ func _run() -> void:
 
 func _shoot() -> void:
     if _n > 3:
-        root.get_texture().get_image().save_jpg("%s/saw-%03d.jpg" % [_out, _n - 4], 0.95)
+        var path := "%s/saw-%03d.jpg" % [_out, _n - 4]
+        if root.get_texture().get_image().save_jpg(path, 0.95) != OK:
+            printerr("cannot write ", path)
+            quit(1)
     _n += 1
-    if _n > _shots + 4:
+    if _n >= _shots + 4:
         quit()
     _work._process(1.0 / 12.0)

@@ -15,7 +15,7 @@ const MILL_ID := "mill"
 const MILL_AT := Vector2(-848, -496)
 const DOOR := Vector2(-912, -432)
 const LAYERS := [["body", {"skin": 2}], ["breeches", {"c3": 3}], ["shirt", {"c4": 26}], ["shoes", {"c4": 37}], ["hair", {"hair": 2}]]
-const TESTS := ["_test_the_round_of_a_cut", "_test_the_log_is_sawn_past_the_blade", "_test_nobody_works_without_a_batch",
+const TESTS := ["_test_the_round_of_a_cut", "_test_the_log_is_sawn_past_the_blade", "_test_the_log_comes_back_sawn", "_test_nobody_works_without_a_batch",
     "_test_the_sawyer_stands_by_the_saw", "_test_a_walk_wins", "_test_it_stays_on_top", "_test_the_sheets_fit"]
 
 var _failures := 0
@@ -139,6 +139,21 @@ func _test_the_log_is_sawn_past_the_blade() -> void:
         _check("%.0f s: the parts are the log" % t, absf(absf(area) - SawWork.LOG_FRAME.x * SawWork.LOG_FRAME.y) < 2.0, true)
 
 
+## On the way back the cut goes with the log: it does not heal as it passes the blade.
+func _test_the_log_comes_back_sawn() -> void:
+    var width := func(t: float) -> float:
+        var xs := []
+        for p in SawWork.log_piece(SawWork.log_corner(t), true, SawWork.cut_end(t)):
+            xs.append(p.x)
+        return xs.max() - xs.min()
+    var done: float = width.call(SawWork.CUT_SECONDS)
+    var t := SawWork.CUT_SECONDS
+    while t < SawWork.round_seconds():
+        _check("%.1f s: as much of it is sawn" % t, absf(width.call(t) - done) < 1.5, true)
+        t += 0.4
+    _check("a fresh log for the next cut", width.call(0.0) < done * 0.5, true)
+
+
 func _test_nobody_works_without_a_batch() -> void:
     var npc := _person("jotham")
     var at: float = _work.at
@@ -174,6 +189,16 @@ func _test_a_walk_wins() -> void:
     npc.position = DOOR + Vector2(0, 40)
     _run_for(0.2)
     _check("he walks on from where he is", npc.position, DOOR + Vector2(0, 40))
+    # A read of the village while he is at work puts him on the engine's tile again.
+    npc.remove_meta("walking")
+    npc.position = DOOR
+    _run_for(1.0)
+    npc.position = DOOR + Vector2(32, 0)
+    _run_for(0.2)
+    _check("put on his tile again: back to the saw", npc.position, SawWork.stand(MILL_AT))
+    (npc.get_meta("sprite_data") as Dictionary)["making"] = ""
+    _run_for(0.2)
+    _check("and home to the tile the engine gave him last", npc.position, DOOR + Vector2(32, 0))
 
 
 ## At dusk the mill's picture is made anew, after this node.
