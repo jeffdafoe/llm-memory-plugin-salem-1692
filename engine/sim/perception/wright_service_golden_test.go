@@ -105,6 +105,21 @@ func init() {
 				"makes nails — in his huddle with 10. The rounds list the job and give the co-present nail buy; no start line.",
 			build: wrightRepairJobShortNailsOwnerSellsScenario,
 		},
+		perceptionScenario{
+			name: "wright_repair_job_short_boards",
+			summary: "LLM-1528: a repair takes 2 boards besides its 5 nails. Lewis is at the Blacksmith with the nails and " +
+				"one board. The job names both, the rounds send him to the sawyer for the board he lacks, and no start line.",
+			build: wrightRepairJobShortBoardsScenario,
+		},
+		perceptionScenario{
+			name:    "wright_repair_job_here_with_nails_and_boards",
+			summary: "LLM-1528: the same with both in hand: the start line names the repair tool, the nails and the boards.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				snap, id, warrants := wrightRepairJobShortBoardsScenario()
+				snap.Actors["lewis"].Inventory[sim.BoardItemKind] = 2
+				return snap, id, warrants
+			},
+		},
 	)
 }
 
@@ -347,6 +362,32 @@ func wrightRepairJobShortNailsOwnerSellsScenario() (*sim.Snapshot, sim.ActorID, 
 	return snap, "lewis", nil
 }
 
+// withBoards makes a repair in snap take 2 boards, at the live prices, and adds Jotham
+// Garrick, who saws and sells them at the Sawmill (LLM-1528).
+func withBoards(snap *sim.Snapshot) {
+	zero := 0
+	snap.StallBoardsPerRepair = 2
+	snap.ItemKinds[sim.BoardItemKind] = &sim.ItemKindDef{Name: sim.BoardItemKind, DisplayLabel: "Board",
+		DisplayLabelSingular: "board", DisplayLabelPlural: "boards", Category: sim.ItemCategoryMaterial, Capabilities: []string{"portable"}}
+	snap.Recipes[sim.BoardItemKind] = &sim.ItemRecipe{OutputItem: sim.BoardItemKind, OutputQty: 4, RateQty: 2, RatePerHours: 1, WholesalePrice: 2, RetailPrice: 3}
+	snap.Recipes[sim.BusinessRepairKind].RetailPrice = 22
+	snap.Structures["sawmill"] = plainStructure("sawmill", "Sawmill")
+	snap.VillageObjects["sawmill"] = &sim.VillageObject{ID: "sawmill", DisplayName: "Sawmill", Pos: sim.WorldPos{X: 1000, Y: 1000},
+		OwnerActorID: "jotham", Tags: []string{sim.TagBusiness, sim.TagSawmill}, LoiterOffsetX: &zero, LoiterOffsetY: &zero}
+	snap.Actors["jotham"] = &sim.ActorSnapshot{Kind: sim.KindNPCShared, DisplayName: "Jotham Garrick", Role: "sawyer", State: sim.StateIdle,
+		Pos: sim.WorldPos{X: 1000, Y: 1000}.Tile(), WorkStructureID: "sawmill", InsideStructureID: "sawmill", Needs: map[sim.NeedKey]int{},
+		Inventory:     map[sim.ItemKind]int{sim.BoardItemKind: 12},
+		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: sim.BoardItemKind, Source: sim.RestockSourceProduce, Max: 20}}}}
+}
+
+func wrightRepairJobShortBoardsScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, id, warrants := wrightRepairJobHereWithNailsScenario()
+	withBoards(snap)
+	snap.Actors["lewis"].Inventory[sim.BoardItemKind] = 1
+	snap.Actors["lewis"].Coins = 20
+	return snap, id, warrants
+}
+
 // TestWrightServiceGoldenTokens pins each LLM-1092 scenario by its
 // load-bearing tokens, beneath the byte goldens, so a wording drift that keeps
 // the meaning still fails loudly when it drops the part the model acts on.
@@ -395,6 +436,9 @@ func TestWrightServiceGoldenTokens(t *testing.T) {
 		{"wright short nails", wrightRepairJobShortNailsOwnerSellsScenario,
 			[]string{"it takes 5 nails, and you have 2", "You're short of nails for the work you've taken on"},
 			[]string{"(repair)"}},
+		{"wright short boards", wrightRepairJobShortBoardsScenario,
+			[]string{"it takes 5 nails and 2 boards, and you have 1 of the 2 boards", "You're short of boards for the work you've taken on", "buy from Sawmill (destination: sawmill)"},
+			[]string{"(repair)", "short of nails"}},
 	}
 	for _, c := range cases {
 		out := renderScenario(perceptionScenario{build: c.build})

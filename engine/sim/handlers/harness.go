@@ -1605,10 +1605,17 @@ func wrightJobTakenLead(j sim.WrightJobTaken) string {
 	} else if j.Charged > 0 {
 		fmt.Fprintf(&b, "You've taken %s's %s. ", j.BuyerName, coinCount(j.Charged))
 	}
-	fmt.Fprintf(&b, "The work is not done yet — you owe it as order #%d: %s, on site, with %d %s", uint64(j.OrderID), j.Work, j.Need, j.Noun)
-	if j.Have >= j.Need {
+	takes := fmt.Sprintf("%d %s", j.Need, j.Noun)
+	if j.Takes != "" {
+		takes = j.Takes
+	}
+	fmt.Fprintf(&b, "The work is not done yet — you owe it as order #%d: %s, on site, with %s", uint64(j.OrderID), j.Work, takes)
+	switch {
+	case j.Have >= j.Need:
 		b.WriteString(" (you have them). ")
-	} else {
+	case j.Takes != "":
+		fmt.Fprintf(&b, " (you have %d of the %d %s — get the rest first). ", j.Have, j.Need, j.Noun)
+	default:
 		fmt.Fprintf(&b, " (you have %d — get the rest first). ", j.Have)
 	}
 	return b.String()

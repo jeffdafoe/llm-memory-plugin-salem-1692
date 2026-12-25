@@ -36,7 +36,7 @@ const ANCHORS := {"meeting_house": Vector2i(197, 407), "tavern": Vector2i(182, 3
     "workshop": Vector2i(142, 180), "mill": Vector2i(158, 239), "ironmaster_cottage": Vector2i(106, 124),
     "house_west_small": Vector2i(144, 181), "house_south_small": Vector2i(144, 181),
     "house_west_medium": Vector2i(107, 189), "house_north_small": Vector2i(91, 172),
-    "bloomery": Vector2i(102, 144), "cider-mill": Vector2i(149, 228)}
+    "bloomery": Vector2i(102, 144), "cider-mill": Vector2i(149, 228), "sawmill": Vector2i(176, 200)}
 
 var _world: Node2D = null
 var _failures := 0
@@ -147,7 +147,7 @@ func _test_a_building_gets_its_own_light() -> void:
 ## nothing on the roof, 12 px under its top edge in the columns over the anchor.
 func _test_every_building_light() -> void:
     var WindowLight: GDScript = load("res://scripts/window_light.gd")
-    _check("twelve buildings", WindowLight.GLOWS.size() == 12)
+    _check("thirteen buildings", WindowLight.GLOWS.size() == 13)
     for sheet in WindowLight.GLOWS:
         var glow: Image = (WindowLight.GLOWS[sheet]["glow"] as Texture2D).get_image()
         var art: Image = (load(sheet) as Texture2D).get_image()

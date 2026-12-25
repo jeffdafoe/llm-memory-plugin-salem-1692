@@ -9908,11 +9908,15 @@ func TestVendorOperatingCueOnlyDuringOperatingHours(t *testing.T) {
 		"miller_at_degraded_mill_keeps_water_forage_cue": true,
 		// LLM-1261: Malcolm Reid at his Bloomery, on shift, at post, no sales on record.
 		// LLM-1561: the cider maker and the innkeeper at their posts.
-		"cider_keeper_with_a_customer":            true,
-		"cider_keeper_chooses_his_work":           true,
-		"cider_keeper_out_of_apples":              true,
-		"cider_keeper_views_the_trader":           true,
-		"innkeeper_restocks_cider_from_the_mill":  true,
+		"cider_keeper_with_a_customer":           true,
+		"cider_keeper_chooses_his_work":          true,
+		"cider_keeper_out_of_apples":             true,
+		"cider_keeper_views_the_trader":          true,
+		"innkeeper_restocks_cider_from_the_mill": true,
+		// LLM-1528: the sawyer at his post.
+		"sawyer_chooses_his_work":                 true,
+		"sawyer_short_of_logs_son_in_the_mill":    true,
+		"sawyer_short_of_logs_son_out":            true,
 		"ironmaster_makings_on_hand":              true,
 		"ironmaster_out_of_ore_own_pit":           true,
 		"ironmaster_out_of_firewood":              true,
@@ -10070,11 +10074,15 @@ func TestVendorConcessionLineOnlyWhenTradeSlow(t *testing.T) {
 		"miller_at_degraded_mill_keeps_water_forage_cue": true,
 		// LLM-1261: Malcolm Reid at his Bloomery, on shift, at post, no sales on record.
 		// LLM-1561: the cider maker and the innkeeper at their posts.
-		"cider_keeper_with_a_customer":            true,
-		"cider_keeper_chooses_his_work":           true,
-		"cider_keeper_out_of_apples":              true,
-		"cider_keeper_views_the_trader":           true,
-		"innkeeper_restocks_cider_from_the_mill":  true,
+		"cider_keeper_with_a_customer":           true,
+		"cider_keeper_chooses_his_work":          true,
+		"cider_keeper_out_of_apples":             true,
+		"cider_keeper_views_the_trader":          true,
+		"innkeeper_restocks_cider_from_the_mill": true,
+		// LLM-1528: the sawyer at his post.
+		"sawyer_chooses_his_work":                 true,
+		"sawyer_short_of_logs_son_in_the_mill":    true,
+		"sawyer_short_of_logs_son_out":            true,
 		"ironmaster_makings_on_hand":              true,
 		"ironmaster_out_of_ore_own_pit":           true,
 		"ironmaster_out_of_firewood":              true,

@@ -61,6 +61,11 @@ const GLOWS := {
     "res://assets/structures/cider-mill.png": {
         "glow": preload("res://assets/structures/cider-mill-glow.png"), "glow_at": Vector2(-239, -318),
     },
+    # The sawmill (LLM-1528) is open in front: a lantern by the saw
+    # (tools/structure-art/sawmill.py).
+    "res://assets/structures/sawmill.png": {
+        "glow": preload("res://assets/structures/sawmill-glow.png"), "glow_at": Vector2(-266, -290),
+    },
 }
 ## How much brighter than the row's energy: these lights are spread thin, and
 ## the panes must show their painted fire at full.

@@ -1,0 +1,52 @@
+{
+ "model": "google/gemini-nano-banana-3",
+ "resolution": "1K",
+ "note": "Allowed by Jeff on 2026-12-25. Paintings are kept, because a model does not paint the same thing twice.",
+ "pictures": {
+  "woodpile-axe": {
+   "example": "sawmill-firewood",
+   "prompt": "A small household woodpile of a New England village in the 1690s, for a game: the firewood that one family keeps beside the house. About twenty thick split billets of oak and birch, stacked in four rows, a little higher in the middle, between two short crooked stakes, a few billets laid crosswise on top, one with white birch bark, and a small chopping block with a hatchet in it standing close at the right end, two chips beside it. The attached picture is the big firewood rick of the sawmill from the same game: match its painting style, its high view, its angle, its colours and its fine detail, but this pile is much smaller and shorter, only about one and a half times as wide as it is high, and its billets are drawn much larger, so that each one is seen. Seen from above and in front, its long side facing down and to the left, the sawn and split ends toward us. Fresh split faces pale gold and warm, older ones silver-grey, rough dark bark, rings and cracks on the ends, no two alike, a little uneven and sagging. A smooth hand-painted illustration with visible brush shapes: not pixel art, no blocky pixels, not a photograph. Soft daylight from the upper left. Large clear shapes of light and shade that still read when the picture is shrunk to 75 pixels wide. Fully transparent background. No ground, no grass, no cast shadow, no people, no house, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "woodpile-axe-low": {
+   "example": "woodpile-axe",
+   "prompt": "The very same small household woodpile as in the attached picture, painted again, but nearly used up: of the whole stack only the lowest row is left between the stakes, five or six split billets lying side by side with gaps, one of them with white birch bark, and one more lying across them. Above them there is nothing: we see the stakes standing free, nearly their whole length. The four stakes and the chopping block with the axe and its two chips stand exactly where they were, at the same size. The same high view, the same angle, the same size and place in the picture, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "woodpile-axe-empty": {
+   "example": "woodpile-axe",
+   "prompt": "The very same place as in the attached picture, painted again, but the firewood is all gone: between the stakes only two thin worn poles lie on the ground, side by side along the length of the old pile, with a few strips of bark and splinters about. The four stakes and the chopping block with the axe and its two chips stand exactly where they were, at the same size. The same high view, the same angle, the same size and place in the picture, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "woodpile-basket": {
+   "example": "woodpile-axe mirrored, and woodpile-axe",
+   "prompt": "A small household woodpile of a New England village in the 1690s, for a game, turned the other way. Two pictures are attached. The FIRST shows the angle and the place to use: the stack runs from the upper left down to the lower right, its long side with the split ends facing down and to the right; its light is wrong, so take only the layout from it. The SECOND shows the painting style and the right light. Paint a different pile at the angle of the first: about twenty thick split billets of oak and maple in four rows between short crooked stakes, sagging a little in the middle, with three broad slabs of bark laid over the top against the rain. No chopping block and no axe: instead an old basket of woven splint stands at the front left end, half full of kindling, and one round uncut log lies on the ground before the pile. Fresh split faces pale gold and warm, older ones silver-grey, rough dark bark, no two billets alike, a little uneven and sagging. The billets are large and few, so that each one is seen. The same painting style, colours and fine detail as in the attached picture. A smooth hand-painted illustration with visible brush shapes: not pixel art, no blocky pixels, not a photograph. Soft daylight from the upper LEFT: tops and left-hand sides are lit, right-hand sides lie in shade. Large clear shapes that still read when the picture is shrunk to 75 pixels wide. Fully transparent background. No ground, no grass, no cast shadow, no people, no house, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "woodpile-saw": {
+   "example": "woodpile-axe",
+   "prompt": "A small household woodpile of a New England village in the 1690s, for a game, seen from another side. The attached picture shows another pile of the same game: match its painting style, its height of view and its light, but not its angle. This pile is seen straight from the front and a little from above: it runs level from left to right across the picture, its long side with all the split ends facing straight toward us, and we look down on a narrow strip of its top. About eighteen thick billets, round and split, in four rows that step in toward the top, so it is rounded like a loaf, between one leaning stake at each end. A wooden bucksaw leans against its right end, and three fallen billets lie before it at the left. No chopping block, no axe. Fresh split faces pale gold and warm, older ones silver-grey, rough dark bark, no two billets alike, a little uneven and sagging. The billets are large and few, so that each one is seen. The same painting style, colours and fine detail as in the attached picture. A smooth hand-painted illustration with visible brush shapes: not pixel art, no blocky pixels, not a photograph. Soft daylight from the upper LEFT: tops and left-hand sides are lit, right-hand sides lie in shade. Large clear shapes that still read when the picture is shrunk to 75 pixels wide. Fully transparent background. No ground, no grass, no cast shadow, no people, no house, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "woodpile-basket-low": {
+   "example": "woodpile-basket",
+   "prompt": "The very same small woodpile as in the attached picture, painted again, but nearly used up: the bark slabs and the upper rows are gone, and only the lowest row of split billets is left between the stakes, six or seven lying side by side with gaps, one more across them. Above them there is nothing: the stakes stand free, nearly their whole length. The four stakes, the basket of kindling at the left and the round log on the ground in front stand and lie exactly where they were, at the same size. The same high view, the same angle, the same size and place in the picture, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "woodpile-basket-empty": {
+   "example": "woodpile-basket",
+   "prompt": "The very same place as in the attached picture, painted again, but the stacked firewood is all gone: between the stakes only two thin worn poles lie on the ground, side by side along the length of the old pile, with strips of bark and splinters about. The four stakes, the basket, now empty, at the left and the round log on the ground in front stand and lie exactly where they were, at the same size. The same high view, the same angle, the same size and place in the picture, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "woodpile-saw-low": {
+   "example": "woodpile-saw",
+   "prompt": "The very same small woodpile as in the attached picture, painted again, but nearly used up: only the lowest row of billets is left between the stakes, their ends toward us, seven lying side by side with gaps, one more across them. Above them there is nothing: the stakes stand free, nearly their whole length. The four stakes, the bucksaw leaning at the right and the fallen billets at the left stand and lie exactly where they were, at the same size. The same high view, the same angle, the same size and place in the picture, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "woodpile-saw-empty": {
+   "example": "woodpile-saw",
+   "prompt": "The very same place as in the attached picture, painted again, but the stacked firewood is all gone: between the stakes only two thin worn poles lie on the ground, level from left to right, one behind the other, with strips of bark and splinters about. The fallen billets at the left are gone too. The four stakes and the bucksaw leaning at the right stand exactly where they were, at the same size. The same high view, the same angle, the same size and place in the picture, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  }
+ }
+}

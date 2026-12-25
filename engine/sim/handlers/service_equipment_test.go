@@ -81,6 +81,17 @@ func TestAcceptSettleLead_WrightJob(t *testing.T) {
 	if strings.Contains(got, "settled") {
 		t.Errorf("a booked job must not read as settled:\n%s", got)
 	}
+
+	// A job that takes two things names both, and the one he lacks.
+	job := sim.WrightJobTaken{OrderID: 51, BuyerName: "Ezekiel Crane", Work: "mend the Blacksmith",
+		Need: 2, Noun: "boards", Have: 1, Takes: "5 nails and 2 boards"}
+	if got, want := wrightJobTakenLead(job), "on site, with 5 nails and 2 boards (you have 1 of the 2 boards — get the rest first). "; !strings.HasSuffix(got, want) {
+		t.Errorf("lead %q, want it to end %q", got, want)
+	}
+	job.Have = 2
+	if got, want := wrightJobTakenLead(job), "with 5 nails and 2 boards (you have them). "; !strings.HasSuffix(got, want) {
+		t.Errorf("lead %q, want it to end %q", got, want)
+	}
 }
 
 // code_review round 1: the buyer's settle line for a booked service says a

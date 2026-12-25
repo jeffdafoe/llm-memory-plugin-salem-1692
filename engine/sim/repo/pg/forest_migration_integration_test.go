@@ -176,6 +176,8 @@ func TestIntegration_ForestPlanting(t *testing.T) {
 		t.Errorf("after a rerun: %d full trees, want %d", n, full)
 	}
 
+	// What is made from logs came later, and goes first (LLM-1528b).
+	must(sawSQL(t, "goods down"))
 	must(`INSERT INTO actor (id, display_name, llm_memory_agent, current_x, current_y) VALUES ('019d0000-0000-7000-8000-000000001527', 'Woodsman', 'test-woodsman', 0, 0)`)
 	must(`INSERT INTO actor_inventory (actor_id, item_kind, quantity) VALUES ('019d0000-0000-7000-8000-000000001527', 'log', 1)`)
 	if err := exec(forestSQL(t, "down")); err == nil || !strings.Contains(err.Error(), "in use") {

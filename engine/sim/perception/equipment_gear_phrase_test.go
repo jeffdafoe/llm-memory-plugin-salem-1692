@@ -18,6 +18,7 @@ func TestEquipmentGearPhrase(t *testing.T) {
 		{"bloomery", []string{"business", sim.TagWholesaler, "bloomery"}, "bellows and furnace"},
 		{"mill", []string{"business", sim.TagWholesaler}, "millstones"},
 		{"cider mill", []string{"business", sim.TagCiderMill}, "press and grinder"},
+		{"sawmill", []string{"business", sim.TagSawmill}, "wheel and saw"},
 		{"smithy", []string{"business", "smithy", sim.TagMarketStall}, "bellows and anvil"},
 		{"no trade tag", []string{"business"}, "tools of the trade"},
 	}

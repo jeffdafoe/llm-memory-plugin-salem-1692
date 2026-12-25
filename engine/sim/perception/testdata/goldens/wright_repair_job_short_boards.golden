@@ -1,0 +1,28 @@
+## Who you are
+You are Lewis Walker.
+
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 20.
+You are carrying: board (x1), nails (x5).
+
+## Around you
+You are outdoors by the Blacksmith, with no one else here to hear you speak.
+It is morning in the village.
+It is about 10 in the morning.
+
+You keep your trade at Lewis's Workshop (destination: workshop) — you can head back there whenever you wish.
+
+The Blacksmith here looks worn and run-down from hard use.
+## The wright's rounds
+Work you've been paid for:
+- #51: mend the Blacksmith for Ezekiel Crane (work at it from outside, or from within if you can go in) — it takes 5 nails and 2 boards, and you have 1 of the 2 boards; if it isn't done within 23 hours, the order lapses and you must give back what you were paid, as much as you still have
+You're short of boards for the work you've taken on — you need 1 more before it can start. Buy them first. Use move_to to reach a supplier, then pay_with_item once you arrive:
+  - buy from Sawmill (destination: sawmill)
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

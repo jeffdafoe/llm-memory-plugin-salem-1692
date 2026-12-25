@@ -301,6 +301,7 @@ type Snapshot struct {
 	StallWearRepairThreshold  int
 	StallWearDegradeThreshold int
 	StallNailsPerRepair       int
+	StallBoardsPerRepair      int
 	// OmenWardWantDays mirrors the WorldSettings knob (LLM-897) so the ward
 	// cue reads the same window the setting holds; perception resolves it
 	// through OmenWardWantWindow (0 or less → the default).

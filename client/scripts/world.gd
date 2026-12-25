@@ -63,6 +63,7 @@ const OuthouseDoor = preload("res://scripts/outhouse_door.gd")
 const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
 const FurnaceWork = preload("res://scripts/furnace_work.gd")
 const CiderWork = preload("res://scripts/cider_work.gd")
+const SawWork = preload("res://scripts/saw_work.gd")
 const RoamingFish = preload("res://scripts/roaming_fish.gd")
 const DoorPanelScript = preload("res://scripts/door_panel.gd")
 
@@ -3744,6 +3745,7 @@ func sync_inside_smoke(container) -> void:
     sync_furnace_smoke(container)
     sync_home_smoke(container)
     sync_cider_work(container)
+    sync_saw_work(container)
 
 ## Whether a villager (not a player) is inside the building `id`: a home's fire
 ## burns while one is home (LLM-1277).
@@ -3860,7 +3862,19 @@ func sync_cider_work(container) -> void:
     work.mill = container
     container.add_child(work)
 
+## The sawmill (LLM-1528): its wheel, its saw and its log are drawn by a node of their
+## own (saw_work.gd), there as long as the mill is.
+func sync_saw_work(container) -> void:
+    if not container is Node2D or str(container.get_meta("asset_id", "")) != SawWork.MILL or container.has_node(SAW_WORK):
+        return
+    var work := SawWork.new()
+    work.name = SAW_WORK
+    work.world = self
+    work.mill = container
+    container.add_child(work)
+
 const CIDER_WORK := "CiderWork"
+const SAW_WORK := "SawWork"
 const FURNACE_WORK := "FurnaceWork"
 const FURNACE_STACK := "FurnaceStack"
 const FURNACE_HAZE := "FurnaceHaze"
