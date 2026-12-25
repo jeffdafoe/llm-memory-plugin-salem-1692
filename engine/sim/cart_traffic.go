@@ -1,6 +1,9 @@
 package sim
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // cart_traffic.go — LLM-1582. Carts mind each other, and people mind carts.
 //
@@ -11,7 +14,8 @@ import "time"
 //	there is none      ──▶ he waits: mostly the other one is past in a moment
 //	it comes towards him, and has no room either
 //	                   ──▶ one of the two gives way: he drives off the other's way,
-//	                       waits there (goOnFromAside), and goes on
+//	                       turns the cart by hand there if it still stands in it, waits
+//	                       (goOnFromAside), and goes on
 //
 // So two carts never go through each other and never wait for each other for good.
 // People go round a cart as they go round people (walk_round.go).
@@ -225,7 +229,53 @@ func giveWay(w *World, a *Actor, c, other *Cart, now time.Time) bool {
 			}
 		}
 	}
+	// None where the cart comes to stand clear by itself. Then a place where it is clear
+	// when they turn it by hand.
+	places := map[GridPoint]int{}
+	turnTo := map[GridPoint]string{}
+	for h, facing := range cartFacings {
+		under := straightCart(cartBuilds[c.Kind], cartHeading(h))
+		for y := c.At.Y - cartAsideReach; y <= c.At.Y+cartAsideReach; y++ {
+			for x := c.At.X - cartAsideReach; x <= c.At.X+cartAsideReach; x++ {
+				p := GridPoint{X: x, Y: y}
+				if turnTo[p] == "" && inCartMap(p) && ground.fits(p) && !slices.ContainsFunc(under, func(off GridPoint) bool {
+					tile := GridPoint{X: p.X + off.X, Y: p.Y + off.Y}
+					return clear[tile] || ground.isBlocked(tile.X, tile.Y)
+				}) {
+					places[p], turnTo[p] = 0, facing
+				}
+			}
+		}
+	}
+	for range cartAsideTries {
+		way, touched, facing := wayOrTurned(w, c, ground, places)
+		if way == nil {
+			return false
+		}
+		end := way[len(way)-1]
+		if len(touched) == 0 {
+			dest := a.MoveIntent.Destination
+			turnCartByHand(w, c.ID, facing, now)
+			startCartWalk(w, a, c.ID, way, nil, avoid, *dest.Position, postOf(dest), now)
+			w.stateOf(c.ID).trip.aside = turnTo[end]
+			return true
+		}
+		delete(places, end)
+	}
 	return false
+}
+
+// straightCart is the tiles under a cart that stands straight behind its team, as steps
+// from its block.
+func straightCart(build *cartBuild, heading cartHeading) []GridPoint {
+	at := GridPoint{X: MapW / 2, Y: MapH / 2}
+	on := tileSet(tilesOfBlock(at))
+	newCartRig(build, at, heading).touches(everyTile, on)
+	out := make([]GridPoint, 0, len(on))
+	for tile := range on {
+		out = append(out, GridPoint{X: tile.X - at.X, Y: tile.Y - at.Y})
+	}
+	return out
 }
 
 // tileNear reports whether one of the tiles is less than room tiles from the block at p.
@@ -259,6 +309,11 @@ func cartEndsOn(w *World, c *Cart, facing string, way []GridPoint) map[GridPoint
 // goOnFromAside is a step of a cart that made way: it stands until there is a way on
 // that is clear of the carts on the road.
 func goOnFromAside(w *World, a *Actor, c *Cart, trip *cartOnTheRoad, now time.Time) {
+	if trip.aside != "" {
+		turnCartByHand(w, c.ID, trip.aside, now)
+		trip.aside = ""
+		return
+	}
 	held := trip.heldByCart
 	trip.heldByCart++
 	trip.traffic.held++

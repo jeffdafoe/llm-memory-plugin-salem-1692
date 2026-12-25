@@ -389,3 +389,79 @@ func TestCartKeepsItsKind(t *testing.T) {
 		t.Errorf("put elsewhere: %+v", c)
 	}
 }
+
+// The engine stops while two carts are on a bridge as wide as one of them, and goes on:
+// both get there. The one whose turn comes second is no cart that stands.
+func TestTwoCartsGoOnAfterARestart(t *testing.T) {
+	now := time.Now()
+	const bridge = `
+...............~~~~~~~~~~~~~~...............
+...............~~~~~~~~~~~~~~...............
+...............~~~~~~~~~~~~~~...............
+############################################
+############################################
+...............~~~~~~~~~~~~~~...............
+...............~~~~~~~~~~~~~~...............
+...............~~~~~~~~~~~~~~...............
+`
+	for _, tc := range []struct {
+		name   string
+		x      int
+		facing string
+		to     GridPoint
+	}{{"one behind the other", 16, "east", cartTile(42, 0)}, {"head-on", 36, "west", cartTile(5, 0)}} {
+		for at := 1; at < 50; at += 6 {
+			t.Run(fmt.Sprintf("%s, after %d ticks", tc.name, at), func(t *testing.T) {
+				w := cartVillage(t, bridge, carter("amos", 7, 5), carter("ned", tc.x, 4))
+				putCart(t, w, "a", CartKindOx, 7, 3, "east", now)
+				putCart(t, w, "b", CartKindHorse, tc.x, 3, tc.facing, now)
+				if _, err := driveCartToBlock(w, "ned", "b", tc.to, "", now); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := driveCartToBlock(w, "amos", "a", cartTile(42, 6), "", now); err != nil {
+					t.Fatal(err)
+				}
+				e := watchCart(w)
+				tickCart(t, w, now, at)
+				for _, a := range w.Actors {
+					if a.MoveIntent != nil {
+						dest := cloneMoveDestination(a.MoveIntent.Destination)
+						a.ResumeDestination, a.MoveIntent = &dest, nil
+					}
+				}
+				carts := map[CartID]*Cart{}
+				for id, c := range w.Environment.Carts {
+					saved := *c
+					saved.Driver = ""
+					carts[id] = &saved
+				}
+				w.Environment.Carts, w.cartStates = carts, nil
+				if res := mustRun(t, w, ResumeCheckpointedWalks(now)).(ResumeWalksResult); res.Dropped != 0 {
+					t.Errorf("%d trips lost at the restart", res.Dropped)
+				}
+				tickApart(t, w, now, 600)
+				if e.arrived != 2 || e.stopped != 0 {
+					t.Errorf("%d arrivals and %d stops", e.arrived, e.stopped)
+				}
+			})
+		}
+	}
+}
+
+// One whose driver went to bed is left standing, and is in the way of the other again.
+func TestCartOfASleeperStandsAfterARestart(t *testing.T) {
+	now := time.Now()
+	w := cartVillage(t, straightRoad, carter("ned", 9, 4), carter("amos", 3, 4))
+	putCart(t, w, "a", CartKindOx, 9, 2, "east", now)
+	to := cartTile(25, 2)
+	w.Actors["ned"].ResumeDestination = &MoveDestination{Kind: MoveDestinationCart, CartID: "a", Position: &to}
+	ground, _ := newCartGround(w, "", nil)
+	if len(ground.carts) != 0 {
+		t.Error("it stands in the way although he is about to go on with it")
+	}
+	w.Actors["ned"].State = StateSleeping
+	mustRun(t, w, ResumeCheckpointedWalks(now))
+	if ground, _ = newCartGround(w, "", nil); len(ground.carts) == 0 {
+		t.Error("he sleeps, and his cart is not in anybody's way")
+	}
+}

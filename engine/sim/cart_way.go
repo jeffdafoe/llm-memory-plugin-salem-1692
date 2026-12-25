@@ -117,8 +117,14 @@ func newCartGround(w *World, cart CartID, avoid []Position) (*cartGround, error)
 			}
 		}
 	}
+	goOn := map[CartID]bool{}
+	for _, a := range w.Actors {
+		if id := cartToGoOnWith(a); id != "" {
+			goOn[id] = true
+		}
+	}
 	for id, c := range w.Environment.Carts {
-		if id != cart && c.Driver == "" {
+		if id != cart && c.Driver == "" && !goOn[id] {
 			for tile := range cartStandsOn(w, c) {
 				g.block(tile.X, tile.Y)
 				if g.carts == nil {

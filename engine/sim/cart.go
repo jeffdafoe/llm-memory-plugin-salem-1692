@@ -251,6 +251,9 @@ type cartOnTheRoad struct {
 	// Steps it has waited: for people, for a thing, and for another cart.
 	heldByFolk, heldByThis, heldByCart int
 	traffic                            cartTraffic
+	// aside is the facing to which they turn the cart by hand at the end of a way that only
+	// makes way for another one; empty: it stands clear as it comes there.
+	aside string
 }
 
 // CartChanged is emitted when a cart is put down or taken away, taken or left
@@ -575,12 +578,22 @@ func tileSet(tiles []GridPoint) map[GridPoint]bool {
 	return set
 }
 
+// cartToGoOnWith is the cart that somebody was on the road with when the engine stopped,
+// while ResumeCheckpointedWalks has not come to them yet, and empty for everybody else.
+// Neither they nor the cart stand there: they are about to go on.
+func cartToGoOnWith(a *Actor) CartID {
+	if a == nil || a.ResumeDestination == nil || a.ResumeDestination.Kind != MoveDestinationCart {
+		return ""
+	}
+	return a.ResumeDestination.CartID
+}
+
 // standingFolk are the tiles of the people and animals who stand about outdoors,
 // the driver left out. Those who walk will be gone when the cart comes.
 func standingFolk(w *World, driver ActorID) []Position {
 	var out []Position
 	for id, a := range w.Actors {
-		if a != nil && id != driver && a.MoveIntent == nil && a.InsideStructureID == "" {
+		if a != nil && id != driver && a.MoveIntent == nil && a.InsideStructureID == "" && cartToGoOnWith(a) == "" {
 			out = append(out, a.Pos)
 		}
 	}
