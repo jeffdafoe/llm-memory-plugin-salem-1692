@@ -1,6 +1,7 @@
 package sim_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ func buildYard(t *testing.T, withCart bool) (*sim.World, func()) {
 		{id: "jotham", displayName: "Jotham", kind: sim.KindNPCStateful, huddleID: "h1", coins: 10, inventory: map[sim.ItemKind]int{"firewood": 30, "board": 10}},
 		{id: "joseph", displayName: "Joseph", kind: sim.KindNPCStateful, huddleID: "h1", inventory: map[sim.ItemKind]int{"firewood": 30}},
 		{id: "hannah", displayName: "Hannah", kind: sim.KindNPCStateful, huddleID: "h1", coins: 100, inventory: map[sim.ItemKind]int{"bread": 5}},
+		{id: "enos", displayName: "Enos", kind: sim.KindNPCStateful, huddleID: "h1", coins: 100},
 		{id: "wendy", displayName: "Wendy", kind: sim.KindPC, huddleID: "h1", coins: 100},
 	})
 	if _, err := w.Send(sim.Command{Fn: func(w *sim.World) (any, error) {
@@ -29,7 +31,10 @@ func buildYard(t *testing.T, withCart bool) (*sim.World, func()) {
 		w.Structures["inn"] = &sim.Structure{ID: "inn", DisplayName: "Inn"}
 		w.Actors["jotham"].WorkStructureID = "mill"
 		w.Actors["hannah"].WorkStructureID = "inn"
-		w.Actors["hannah"].RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "firewood", Source: sim.RestockSourceBuy, Max: 12}}}
+		w.Actors["enos"].WorkStructureID = "mill"
+		for _, id := range []sim.ActorID{"hannah", "enos"} {
+			w.Actors[id].RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "firewood", Source: sim.RestockSourceBuy, Max: 12}}}
+		}
 		if withCart {
 			w.Environment.Carts = map[sim.CartID]*sim.Cart{"ox-cart": {ID: "ox-cart", Kind: sim.CartKindOx, Owner: "jotham", Facing: "east"}}
 		}
@@ -163,6 +168,7 @@ func TestCartLoad_WhoCanHaveHowMuch(t *testing.T) {
 		{name: "a player carries an armful", buyer: "wendy", seller: "Jotham", item: "firewood", qty: 5, amount: 5},
 		{name: "a player has no cart coming", buyer: "wendy", seller: "Jotham", item: "firewood", qty: 6, amount: 9, refusal: "more than you can carry: 5 bundles of firewood"},
 		{name: "a seller without a cart", buyer: "hannah", seller: "Joseph", item: "firewood", qty: 6, amount: 9, refusal: "more than you can carry"},
+		{name: "somebody of the yard itself", buyer: "enos", seller: "Jotham", item: "firewood", qty: 6, amount: 9, refusal: "more than you can carry"},
 		{name: "boards", buyer: "wendy", seller: "Jotham", item: "board", qty: 3, amount: 9, refusal: "2 boards at a time"},
 		{name: "a business that has no use for boards", buyer: "hannah", seller: "Jotham", item: "board", qty: 3, amount: 9, refusal: "2 boards at a time"},
 		{name: "paid in goods", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 6, goods: bread, refusal: "paid in coins"},
@@ -370,6 +376,11 @@ func TestCartLoad_WhoGetsTheCoins(t *testing.T) {
 				}
 				if got := w.Actors["jotham"].Coins; got != tc.jotham {
 					t.Errorf("he has %d coins, want %d", got, tc.jotham)
+				}
+				// He is told that the coins went back to her exactly when they did.
+				told := slices.ContainsFunc(w.Actors["jotham"].Notices, func(n sim.ChangeNotice) bool { return n.Data.Kind() == sim.NoticeKindOrderLapsed })
+				if back := tc.hannah == 100; told != back {
+					t.Errorf("he is told of a refund: %v, and there was one: %v", told, back)
 				}
 				return nil, nil
 			}}); err != nil {

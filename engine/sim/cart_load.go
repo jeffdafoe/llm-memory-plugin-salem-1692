@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"math"
 	"time"
 )
 
@@ -416,22 +415,26 @@ func workplaceName(w *World, id ActorID) string {
 
 // settleCartLoad pays out the coins that a cart load's order has held since the sale: to
 // the seller when it is delivered or a court closes it, back to the buyer when it lapses.
-// refunded is what the buyer got; blocked, that there is nobody to give it back to, and
-// the seller has it then.
+// The seller has them after a lapse only when the buyer is gone from the village: then
+// blocked is true and nobody is told of a refund. With both gone there is no purse left to
+// put them in.
 //
 // MUST be called from inside a Command.Fn, once per order (finalizeOrderTerminal).
 func settleCartLoad(w *World, o *Order, terminal OrderState) (refunded int, blocked bool) {
-	buyer, seller := w.Actors[o.BuyerID], w.Actors[o.SellerID]
-	if terminal == OrderStateExpired && buyer != nil && buyer.Coins <= math.MaxInt-o.Amount {
-		buyer.Coins += o.Amount
-		return o.Amount, false
+	to := w.Actors[o.SellerID]
+	if buyer := w.Actors[o.BuyerID]; buyer != nil && terminal == OrderStateExpired {
+		to = buyer
 	}
-	if seller == nil || seller.Coins > math.MaxInt-o.Amount {
-		log.Printf("sim/cart_load: nobody to take the %d coins of order %d (%s)", o.Amount, o.ID, terminal)
+	if to == nil {
+		log.Printf("sim/cart_load: buyer and seller of order %d are gone, and its %d coins with them", o.ID, o.Amount)
 		return 0, true
 	}
-	seller.Coins += o.Amount
-	return 0, true
+	// These coins were in a purse of the village before, so no purse can overflow by them.
+	to.Coins += o.Amount
+	if to.ID != o.BuyerID {
+		return 0, true
+	}
+	return o.Amount, false
 }
 
 // CartLoadLapsedNarration is either party's line for a load that the ox cart never
