@@ -148,6 +148,15 @@ def catalogue():
     out["north_haul"] = _work(_keep(K.haul_north), "north")
     out["south_fiddle"] = _work(_keep(K.fiddle_south), "south")
     out["east_fiddle"] = _work(_keep(K.fiddle_east), "east")
+    # Beside the ox cart: the walk with a goad, and standing with it.
+    for f in ("south", "north", "east"):
+        sway = W.SWAY if f != "east" else (0, -1, -1, 0, -1, -1)
+        kick = W.KICK.get(f, [(0, 0)] * 6)
+        for name, fn in (("drive", K.drive), ("goad", K.goad)):
+            got = [_keep(lambda who, fn=fn: fn(who, f))(who) for who in ("man", "woman")]
+            out["%s_%s" % (f, name)] = [tuple(Frame(px, f, drop=K.meta(px)["head"][1], closed=True, sway=sway[i] if name == "drive" else 0,
+                                                    kick=kick[i] if name == "drive" else (0, 0), meta=K.meta(px)) for px in (man, woman))
+                                        + (ms if name == "drive" else 0,) for i, ((man, ms), (woman, _)) in enumerate(zip(*got))]
     out["south_doze"] = [(Frame(_plain(V.MAN_SOUTH), "south", shut=True), Frame(_plain(V.WOMAN_SOUTH), "south", shut=True), 0)]
     # Eating: at a table, on a bench from behind, and standing at the bar.
     for name, fn, f, low in (("east_eat", K.eat_east, "east", S.DROP), ("north_eat", K.eat_north, "north", S.DROP),
@@ -169,7 +178,7 @@ def catalogue():
 
 
 PROP = {"chop": "axe", "scythe": "scythe", "drink": "mug", "smith": "hammer", "tongs": "tongs", "quench": "tongs", "eat": "spoon", "snack": "bread", "kneel": "dipper", "crank": "crank",
-        "sweep": "broom", "wipe": "rag", "stir": "ladle", "fiddle": "fiddle"}
+        "sweep": "broom", "wipe": "rag", "stir": "ladle", "fiddle": "fiddle", "drive": "goad", "goad": "goad"}
 
 # ---- cutting -------------------------------------------------------------------
 
@@ -299,7 +308,7 @@ def _judge(fr, own):
     stands or walks: nobody else wears them, and he does nothing else, so every
     other pose's cells are empty. The sleeves follow the frame's hands, and
     whatever shows of the clothes under the gown is his coat."""
-    if not fr.closed:
+    if not fr.closed or fr.prop:
         return {"gown": {}, "bands": {}}
     hands = [p for p in fr.arms if fr.px[p] in SKIN and p[1] > 30]
     if fr.facing == "east":

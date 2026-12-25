@@ -1154,3 +1154,76 @@ def fiddle_east(who):
         arm(f, who, (sx, sy + low), (hand[0], hand[1] + low), el=(15, 36 + low))
         out.append((f, ms))
     return out
+
+
+def _goad(f, hand, butt, tip):
+    """The drover's goad (LLM-1578): a thin peeled stick longer than his arm, an
+    iron point at its tip."""
+    stick(f, butt, tip, thick=1)
+    f[tip] = f[(tip[0], tip[1] - 1)] = Tool("P")
+    meta(f)["tool"] = tip
+
+
+def _armless(who, facing, grid):
+    """A walking or standing grid without the arm that takes the goad: the near one
+    side on, his right one from in front and behind."""
+    f = {(x, y): ch for y, r in enumerate(grid) for x, ch in enumerate(r) if ch != "."}
+    if facing == "east":
+        return f
+    right = facing == "north"                                # of the picture
+    lo, hi = ((25, 31) if right else (0, 6)) if who == "man" else ((24, 31) if right else (0, 7))
+    return {(x, y): ch for (x, y), ch in f.items() if not (lo <= x <= hi and 21 <= y <= 40)}
+
+
+def _drive_grid(who, facing, i):
+    """Frame i of the walk, or standing (i None), its near arm left out side on."""
+    if facing != "east":
+        return getattr(W, "%s_%s" % (who, facing))()[i] if i is not None else getattr(V, "%s_%s" % (who.upper(), facing.upper()))
+    if who == "man":
+        if i is None:
+            return W._frame_e(W.LEG_STRAIGHT, W.LEG_STRAIGHT, [], None, 0)
+        bob = W.BOB[i]
+        near, far = ((W.LEG_FWD, W.LEG_BACK), (W.LEG_STRAIGHT, W.LEG_LIFT), (W.LEG_STRAIGHT, W.LEG_PASS), (W.LEG_BACK, W.LEG_FWD),
+                     (W.LEG_LIFT, W.LEG_STRAIGHT), (W.LEG_PASS, W.LEG_STRAIGHT))[i]
+        near, far = (W.planted(g, bob) if g is W.LEG_STRAIGHT else W.lifted(g, bob) for g in (near, far))
+        return W._frame_e(near, far, [], W.FAR_HAND_FWD if i == 0 else W.FAR_HAND_BACK if i == 3 else None, bob)
+    bob = 0 if i is None else W.BOB[i]
+    grid = V.WOMAN_EAST if i is None else W.woman_east()[i]
+    torso = GRIDS[("woman", "east")]
+    return [torso[y + bob] if y + bob < 38 else grid[y] for y in range(64)]
+
+
+def _drive(who, facing, frames):
+    out = []
+    for i in frames:
+        f = _armless(who, facing, _drive_grid(who, facing, i))
+        bob = 0 if i is None else W.BOB[i]
+        sway = 0 if i is None else (0, 1, 1, 0, -1, -1)[i]
+        meta(f)["head"] = (0, -bob)
+        left, right = SHOULDER[(who, facing)]
+        if facing == "east":
+            hand = (left[0] + 11 + sway, left[1] + 9 - bob)
+            _goad(f, hand, (hand[0] - 5, hand[1] + 11), (hand[0] + 17, hand[1] - 37 + sway))
+            arm(f, who, (left[0], left[1] - bob), hand, el=(left[0] - 0.5, left[1] + 9.5 - bob))
+        elif facing == "south":
+            hand = (0, 34 - bob + sway)
+            _goad(f, hand, (hand[0] + 3, hand[1] + 12), (hand[0] - 11, hand[1] - 37 + sway))
+            arm(f, who, (left[0], left[1] - bob), hand, el=(left[0] - 4.5, left[1] + 8.5 - bob))
+        else:
+            hand = (31, 32 - bob - sway)
+            _goad(f, hand, (hand[0] - 3, hand[1] + 12), (hand[0] + 11, hand[1] - 37 - sway))
+            back_arm(f, who, (right[0], right[1] - bob), (right[0] + 3, right[1] + 9 - bob), dark=True)
+            meta(f)["hands"].append(hand)
+        out.append((f, 135))
+    return out
+
+
+def drive(who, facing):
+    """Walking beside the oxen, the goad over the fist."""
+    return _drive(who, facing, range(6))
+
+
+def goad(who, facing):
+    """Standing by them with it."""
+    return _drive(who, facing, [None])
+
