@@ -341,6 +341,11 @@ func SceneQuoteCreate(
 				}
 			}
 
+			// LLM-1578: a lot that nobody could carry off, and no cart would bring.
+			if err := quoteLoadRefusal(w, sellerID, targetBuyerID, resolvedLines, effectiveConsumers, at); err != nil {
+				return nil, err
+			}
+
 			// Naming the target buyer alone says what an empty list says. One form is
 			// kept, so a re-priced quote replaces the old one (LLM-1188).
 			if targetBuyerID != "" && sameConsumers(targetBuyerID, consumerIDs, nil) {

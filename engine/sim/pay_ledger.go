@@ -349,6 +349,10 @@ type PayLedgerEntry struct {
 	// which persists it.
 	Deposit int
 
+	// CartFee is the part of Amount that is for the ox cart, when the load is more than
+	// the buyer can carry (cart_load.go, LLM-1578). Zero for goods carried off.
+	CartFee int
+
 	// PayItems are the goods the buyer offers to pay WITH (barter leg,
 	// ZBBS-HOME-393). Empty for a pure-coin offer. Kinds are canonical
 	// (resolved at intake) and validated to be held by the buyer at mint
@@ -444,6 +448,10 @@ type PayLedgerEntry struct {
 	SceneID  SceneID
 	HuddleID HuddleID
 }
+
+// GoodsAmount is the coins that are for the goods themselves: Amount without the ox
+// cart's part. Whatever learns or taxes a price reads this one.
+func (e *PayLedgerEntry) GoodsAmount() int { return e.Amount - e.CartFee }
 
 // ClonePayLedgerEntry returns a deep copy suitable for the published
 // Snapshot or the mem-repo serialization boundary. The ConsumerIDs

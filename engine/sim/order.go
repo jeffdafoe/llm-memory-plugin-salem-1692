@@ -130,6 +130,11 @@ type Order struct {
 	// than directly. Persisted so a deposit obligation survives restart.
 	Deposit int
 
+	// CartFee is the part of Amount that is for the ox cart, which brings these goods to
+	// the buyer's business (cart_load.go, LLM-1578). Zero for every other order. Saved:
+	// it is what makes the order the cart's to deliver.
+	CartFee int
+
 	// PayItems are the goods the buyer paid WITH, carried over from the accepted
 	// PayLedger entry (LLM-493). Empty for an ordinary coin purchase.
 	//

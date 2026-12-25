@@ -762,6 +762,13 @@ type Payload struct {
 	// generic looping coda renders.
 	NeedRedirect *NeedRedirectView
 
+	// CartLoads tells the keeper of the yard what goes by the ox cart (LLM-1578).
+	CartLoads *CartLoadsView
+
+	// QuoteLoads says, for each lot the subject could take now that they could not
+	// simply carry off, how it would get to them (LLM-1578).
+	QuoteLoads map[sim.QuoteID]sim.LoadVerdict
+
 	// Restocking surfaces how a reseller could replenish its low `buy` stock —
 	// each item below the reorder threshold (current/cap) and the suppliers
 	// selling it (workplace + structure_id + per-buyer price hint). nil when the
@@ -1153,6 +1160,11 @@ type OrderView struct {
 	// order_ready.go). nil otherwise.
 	SetBy   *SetByView
 	Collect *CollectView
+	// ByCart marks a load that the ox cart brings to the buyer's business (LLM-1578), and
+	// CartTo names that business ("the Inn"). The buyer need not wait for it, and the
+	// seller hands nothing over: his side is in CartLoads.
+	ByCart bool
+	CartTo string
 	// ServiceWork (LLM-1092) is set on the buyer side for an order for one of
 	// the wright's services: the work he is to do ("mend the Blacksmith"). The
 	// line then says he will come and do it, and that any balance comes out of
@@ -1315,6 +1327,10 @@ type ResolvedOfferView struct {
 	// (non-accepted) view.
 	DeliveryPending bool
 
+	// ByCart marks that undelivered order as a load for the ox cart (LLM-1578), which
+	// brings it to CartTo.
+	ByCart bool
+	CartTo string
 	// BalanceDue is what the buyer still owes on that undelivered order when they
 	// paid only a deposit; 0 otherwise (LLM-1124).
 	BalanceDue int

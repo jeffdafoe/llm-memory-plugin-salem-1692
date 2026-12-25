@@ -62,6 +62,9 @@ func quietForCourt(p *Payload) {
 	p.UncoverableOffersFromMe = nil
 	p.OfferableCustomers = nil
 	p.TradeValue = nil
+	if p.CartLoads != nil {
+		p.CartLoads.Explain = nil // nobody sells at court; a load that is paid for still waits
+	}
 	p.Satiation = withoutPeerOffers(p.Satiation)
 	p.GiftsForMe = nil
 	p.GiftsFromMe = nil

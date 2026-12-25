@@ -209,6 +209,16 @@ func CommissionSettledNarration(w *World, buyerName string, goods []ItemKindQty,
 		buyerName, lot, formatPayment(w.ItemKinds, charged, payItems))
 }
 
+// CartLoadSettledNarration is the seller's line for a load that goes by the ox cart
+// (LLM-1578). Like CommissionSettledNarration it states only what was agreed.
+func CartLoadSettledNarration(w *World, buyerName string, goods []ItemKindQty, load CartLoadTaken) string {
+	if buyerName == "" {
+		buyerName = "A customer"
+	}
+	return fmt.Sprintf("%s ordered %s from you by the ox cart and paid %s in advance.",
+		buyerName, saleLotPhrase(w, goods), formatPayment(nil, load.Charged, nil))
+}
+
 // WorkSettledNarration is the wright's line for an accept that took coin for work he
 // does later (LLM-1428). Like CommissionSettledNarration it states only what was
 // agreed at the accept. The rest of a deposit is not a debt: it is taken from the

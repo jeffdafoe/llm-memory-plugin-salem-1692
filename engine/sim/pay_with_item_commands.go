@@ -198,8 +198,13 @@ type PayWithItemResult struct {
 	// on a commission when the goods are handed over, on the wright's work when
 	// the job lands (up to what the buyer then holds). 0 for a full prepay or any
 	// other sale (LLM-1092, LLM-1124).
-	BalanceDue    int
-	Commissioned  bool    // paid for goods the seller has yet to make; a commission Order holds them
+	BalanceDue   int
+	Commissioned bool // paid for goods the seller has yet to make; a commission Order holds them
+	// CartFee is the ox cart's part of the price when the load is more than the buyer
+	// can carry (LLM-1578): on a settled take the cart brings the goods to CartTo, on a
+	// placed offer it would. 0 otherwise.
+	CartFee       int
+	CartTo        string  // the buyer's own business, "" when it has no name
 	SatisfiesNeed NeedKey // primary need the consumed item satisfies ("" when n/a)
 	FeltAfter     string  // buyer's post-meal felt label(s) for the item's needs; "" = sated
 	// MealMinutes is the buyer's eat-here dwell duration in minutes when this
@@ -1008,6 +1013,12 @@ func PayWithItem(
 				), player)
 			}
 
+			// LLM-1578: what the buyer can carry off, and what comes by the ox cart.
+			cartFee, err := saleCartFee(w, buyer, seller, goods, consumerIDs, amount, resolvedPayItems, depositForEntry, at)
+			if err != nil {
+				return nil, err
+			}
+
 			// Slow path: mint pending entry + emit PayOfferReceived.
 			//
 			// Offer-time funds fast-fail (ZBBS-WORK-231) — an
@@ -1051,6 +1062,7 @@ func PayWithItem(
 				ReadyBy:     readyBy,
 				Amount:      amount,
 				Deposit:     depositForEntry,
+				CartFee:     cartFee,
 				PayItems:    cloneItemKindQtys(resolvedPayItems),
 				QuoteID:     0, // slow path didn't reference a quote
 				ParentID:    parentRefForLineage,
@@ -1100,6 +1112,8 @@ func PayWithItem(
 				Lines:              cloneQuoteLines(lines),
 				EatHereClamped:     eatHereClamped,
 				ReroutedSellerName: reroutedSellerName,
+				CartFee:            cartFee,
+				CartTo:             workplaceName(w, buyerID),
 			}, nil
 		},
 	}
@@ -1761,6 +1775,12 @@ func runPayWithItemFastPath(
 		}
 	}
 
+	// LLM-1578: a lot is no lighter for having been offered.
+	cartFee, err := saleCartFee(w, buyer, seller, deliverLines, entryConsumerIDs, amount, nil, deposit, at)
+	if err != nil {
+		return nil, err
+	}
+
 	// The entry goes directly to Accepted (skips Pending). Its CreatedAt and
 	// ResolvedAt are both `at` to capture the fast-path's single-instant
 	// resolution. It is built before the funds check, which asks for what this
@@ -1783,6 +1803,7 @@ func runPayWithItemFastPath(
 		ReadyBy:     readyBy,
 		Amount:      amount,
 		Deposit:     deposit, // charged alone only on goods or work still to come (depositChargeForEntry)
+		CartFee:     cartFee,
 		QuoteID:     quoteID,
 		ParentID:    parentRefForLineage,
 		Depth:       depth,
@@ -1853,6 +1874,7 @@ func runPayWithItemFastPath(
 		TerminalState:  PayTerminalStateAccepted,
 		BuyerTookQuote: true, // ZBBS-WORK-420: this IS the instant quote-take path
 		StillToCome:    out.stillToCome(),
+		CartFee:        entry.CartFee,
 		IsGift:         entry.IsGift,
 		SceneID:        sceneID,
 		HuddleID:       buyer.CurrentHuddleID,
@@ -1902,6 +1924,8 @@ func runPayWithItemFastPath(
 		ServiceBooked:   out.serviceBooked,
 		BalanceDue:      out.balanceDue,
 		Commissioned:    out.commissioned,
+		CartFee:         entry.CartFee,
+		CartTo:          workplaceName(w, buyer.ID),
 		SatisfiesNeed:   out.satisfiesNeed,
 		FeltAfter:       out.feltAfter,
 		MealMinutes:     out.mealMinutes,
@@ -2209,6 +2233,15 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 		}
 	}
 
+	// Gate 9b: what the buyer can still carry off (LLM-1578). Another sale may have
+	// been settled since this offer was made. Like the stock gate, it tells the seller.
+	if err := acceptLoadRefusal(w, entry, at); err != nil {
+		if viaAcceptTool {
+			return entry.State, ModelFacingError{Msg: err.Error()}
+		}
+		return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedUnavailable, "", at), nil
+	}
+
 	// Gate 10: stock. Skipped for "service"-capability items (e.g.
 	// nights_stay), which carry no inventory — infinite-stock
 	// (ZBBS-HOME-296). Must mirror the fast-path skip in
@@ -2390,6 +2423,7 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 		IsGift:         entry.IsGift,
 		GivenAtOnce:    entry.GivenAtOnce,
 		StillToCome:    out.stillToCome(),
+		CartFee:        entry.CartFee,
 		SceneID:        entry.SceneID,
 		HuddleID:       entry.HuddleID,
 		At:             at,
@@ -3675,6 +3709,7 @@ type payTransferOutcome struct {
 	mendedNow       bool    // worn garments mended on the spot (LLM-625)
 	serviceBooked   bool    // the wright's work booked as an open order, done later on site (LLM-1092)
 	balanceDue      int     // the balance a deposit-paid order has still to collect (LLM-1092, LLM-1124)
+	byCart          bool    // cart load Order minted: paid for, the ox cart brings it (LLM-1578)
 	commissioned    bool    // commission Order minted: paid for, the seller has yet to make it
 	satisfiesNeed   NeedKey // primary need the consumed item satisfies
 	feltAfter       string  // buyer's post-consume felt label(s); "" = sated
@@ -3684,7 +3719,7 @@ type payTransferOutcome struct {
 
 // stillToCome reports whether the sale left an open order, with nothing handed over.
 func (o payTransferOutcome) stillToCome() bool {
-	return o.commissioned || o.serviceBooked || o.booked
+	return o.commissioned || o.serviceBooked || o.booked || o.byCart
 }
 
 // preflightMendingEntry rejects, before commitPayTransfer mutates anything, a
@@ -3934,7 +3969,7 @@ func quoteCommissionable(w *World, seller *Actor, lines []QuoteLine, consumeNow 
 // for tonight) or books a room at its full price, so a deposit on it counts for
 // nothing and the whole price is charged.
 func DepositHonored(kinds map[ItemKind]*ItemKindDef, entry *PayLedgerEntry, commission bool) bool {
-	if entry == nil || entry.Deposit <= 0 || entry.Deposit >= entry.Amount {
+	if entry == nil || entry.Deposit <= 0 || entry.Deposit >= entry.Amount || entry.CartFee > 0 {
 		return false
 	}
 	if commission {
@@ -4088,6 +4123,9 @@ func commitPayTransfer(
 	if err := preflightBundleEntry(w, buyer, seller, entry); err != nil {
 		return payTransferOutcome{}, err
 	}
+	if err := preflightCartLoadEntry(entry); err != nil {
+		return payTransferOutcome{}, err
+	}
 	// Two-way swap (ZBBS-HOME-393): the buyer pays with coins AND/OR goods.
 	// Validate the goods leg in full BEFORE mutating anything so a single
 	// bad line aborts the whole swap (validate-all-then-apply, mirroring
@@ -4148,8 +4186,8 @@ func commitPayTransfer(
 	accrueStallWear(w, seller, saleWear{
 		Lines:     entry.SaleLines(),
 		Consumers: len(entry.ConsumerIDs),
-		Amount:    entry.Amount,
-		Charge:    charge,
+		Amount:    entry.GoodsAmount(), // the ox cart's part is not his earning
+		Charge:    charge - entry.CartFee,
 	}, at)
 	for kind, qty := range totals {
 		worn := buyer.takeStock(kind, qty)
@@ -4421,6 +4459,16 @@ func commitPayTransfer(
 		if o := w.Orders[bookedID]; o != nil {
 			out.balanceDue = orderBalanceDue(o)
 		}
+	} else if entry.CartFee > 0 {
+		// A load for the ox cart (LLM-1578): it stays with the seller, set aside by the
+		// Ready order, until the cart brings it. Before the commission arm: a load that is
+		// still to be made waits for the cart as well.
+		id := createOrderForPayWithItem(w, entry, at)
+		if o := w.Orders[id]; o != nil {
+			o.ExpiresAt = at.Add(cartLoadWaits)
+		}
+		orderMinted = w.Orders[id] != nil
+		out.byCart = orderMinted
 	} else if isCommissionOrder(w, seller, entry) {
 		// Commission (LLM-338): the seller MAKES this good but doesn't hold enough
 		// to hand over now, so mint a DEFERRED Ready Order — the same shape as an

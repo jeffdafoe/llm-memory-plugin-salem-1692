@@ -189,8 +189,10 @@ type RestockItemView struct {
 	Kind       sim.ItemKind
 	ItemLabel  string
 	CurrentQty int
-	Cap        int
-	Vendors    []RestockVendor
+	// ComingQty is what the ox cart is still to bring of it (LLM-1578).
+	ComingQty int
+	Cap       int
+	Vendors   []RestockVendor
 
 	// Blocked names the suppliers of this item the buyer cannot transact with right
 	// now, with the reason for each (LLM-406). Populated ONLY for an item with no
@@ -243,6 +245,10 @@ type RestockItemView struct {
 	// hard insufficient-funds failure that conserve mode would not.
 	SellerStock int
 	Block       copresentBuyBlock
+
+	// Load is what the buyer can carry off from CoPresentSeller, nil for a good without
+	// a limit (LLM-1578).
+	Load *LoadLimitView
 
 	// AffordableQty is how many units the reseller's purse covers at the rate
 	// they last paid for this item (newest price-book observation, across all
@@ -500,6 +506,7 @@ func buildRestocking(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 	// recipe input surfaces here on the same batch-coverage line the warrant wakes
 	// on. 0 for pure-resale goods, which stay on the cap fraction.
 	floors := sim.ReorderFloors(snap.Recipes, actorSnap.RestockPolicy)
+	loads := sim.LoadsOfSnapshot(snap)
 	var items []RestockItemView
 	for _, e := range buyEntries {
 		if degraded && !productionInputs[e.Item] {
@@ -507,7 +514,9 @@ func buildRestocking(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		}
 		cap := e.Cap()
 		current := actorSnap.Inventory[e.Item]
-		if !sim.RestockReorderThresholdMet(current, cap, pct, floors[e.Item]) {
+		// What the ox cart is still to bring counts as here (LLM-1578): it is paid for.
+		coming := loads.OnOrder(actorID, e.Item)
+		if !sim.RestockReorderThresholdMet(current+coming, cap, pct, floors[e.Item]) {
 			continue
 		}
 		// Coins-bound the buy plan (ZBBS-HOME-459). -1 (no price on record)
@@ -585,6 +594,8 @@ func buildRestocking(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			Kind:                          e.Item,
 			ItemLabel:                     itemDisplayLabel(snap, e.Item),
 			CurrentQty:                    current,
+			ComingQty:                     coming,
+			Load:                          buildLoadLimit(loads, actorID, coID, e.Item),
 			Cap:                           cap,
 			Vendors:                       vendors,
 			Blocked:                       blocked,
@@ -1498,7 +1509,7 @@ func renderRestocking(b *strings.Builder, v *RestockingView) {
 			renderBlockedItem(b, it)
 			continue
 		}
-		headroom := it.Cap - it.CurrentQty
+		headroom := it.Cap - it.CurrentQty - it.ComingQty
 		if headroom < 0 {
 			headroom = 0
 		}
@@ -1512,6 +1523,9 @@ func renderRestocking(b *strings.Builder, v *RestockingView) {
 		// restates it at the buy moment.
 		fmt.Fprintf(b, "- You have %d %s on hand and room for %d more at the most.",
 			it.CurrentQty, sanitizeInline(it.ItemLabel), headroom)
+		if it.ComingQty > 0 {
+			fmt.Fprintf(b, " %d more are paid for and come by the ox cart.", it.ComingQty)
+		}
 		// The week's demand, spoken as a judgment with its evidence (LLM-427): the
 		// tier carries the conclusion, the unit count grounds it. What died here is
 		// the LLM-63 aggregate P&L tail ("at a cost of X coins and sales of Y
@@ -1667,7 +1681,18 @@ func renderRestocking(b *strings.Builder, v *RestockingView) {
 		// unchanged from ZBBS-HOME-388, so a healthy buy still renders byte-identically.
 		if it.CoPresentSeller != "" {
 			b.WriteString("\n  - ")
+			// LLM-1578: no more than he has, and than she can get home.
+			wanted := headroom
+			if it.SellerStock > 0 {
+				wanted = min(headroom, it.SellerStock)
+			}
+			most := it.Load.most(wanted)
+			if v.Pay == PayAvailable && !it.Block.holdsOff() {
+				b.WriteString(it.Load.lead(wanted))
+			}
 			switch {
+			case most == 0 && headroom > 0 && !it.Block.holdsOff():
+				renderArmsFull(b, it.CoPresentSeller, it.ItemLabel)
 			case it.Block.holdsOff():
 				// The negotiation has dead-ended (>=2 declines), the purse can't take it on, or
 				// he's out of stock — soften instead of goading the buy, so the cue stops
@@ -1675,7 +1700,7 @@ func renderRestocking(b *strings.Builder, v *RestockingView) {
 				renderCoPresentBuySoften(b, it.CoPresentSeller, it.ItemLabel, it.Block)
 			case it.Block == copresentBuyToOrder:
 				renderCoPresentBuyToOrder(b, it.CoPresentSeller, it.ItemLabel, it.kind, v.Pay)
-			case it.SellerStock > 0 && it.SellerStock < headroom:
+			case it.SellerStock > 0 && it.SellerStock < headroom && it.SellerStock == most:
 				// He can't cover the whole headroom — cap the ask at what he holds so "qty up to
 				// N" never exceeds his stock (the live "buy it now … a qty up to 3" against a
 				// seller holding 1).
@@ -1688,7 +1713,7 @@ func renderRestocking(b *strings.Builder, v *RestockingView) {
 				// call, walk-to list skipped (he is already here).
 				seller := sanitizeInline(it.CoPresentSeller)
 				fmt.Fprintf(b, "%s is here with you and sells %s. Buy it now — call pay_with_item with seller \"%s\", item \"%s\", a qty up to %d, a payment: coins (amount), goods you carry (pay_items), or both, with consume_now false, and your handoff line in say. Do not speak first: speaking ends your turn, and the offer would never be made. They will accept or counter your offer.\n",
-					seller, sanitizeInline(it.ItemLabel), seller, sanitizeInline(string(it.kind)), headroom)
+					seller, sanitizeInline(it.ItemLabel), seller, sanitizeInline(string(it.kind)), most)
 			}
 			continue
 		}

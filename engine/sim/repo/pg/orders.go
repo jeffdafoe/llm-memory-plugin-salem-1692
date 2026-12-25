@@ -83,7 +83,8 @@ SELECT
     COALESCE(deposit_amount, 0),
     goods_ready_at,
     word_given_at,
-    agreed_expires_at
+    agreed_expires_at,
+    cart_fee
 FROM pay_ledger
 WHERE state = 'accepted'
   AND fulfillment_status IN ('ready', 'pending')
@@ -114,7 +115,7 @@ ORDER BY id`
 //
 // On conflict, only the fields the in-memory Order owns get updated.
 // We deliberately don't UPDATE buyer_id, seller_id, item_kind, qty,
-// offered_amount, consumer_actor_ids, created_at, deposit_amount —
+// offered_amount, consumer_actor_ids, created_at, deposit_amount, cart_fee —
 // those are immutable post-acceptance (the deposit is set once at
 // accept, LLM-357) and re-asserting them in the UPDATE risks papering
 // over a real corruption.
@@ -123,12 +124,12 @@ INSERT INTO pay_ledger (
     id, buyer_id, seller_id, item_kind, qty, offered_amount,
     consumer_actor_ids, state, fulfillment_status,
     ready_by, expires_at, created_at, resolved_at, delivered_on,
-    deposit_amount, pay_items, goods_ready_at, word_given_at, agreed_expires_at
+    deposit_amount, pay_items, goods_ready_at, word_given_at, agreed_expires_at, cart_fee
 ) VALUES (
     $1, $2, $3, $4, $5, $6,
     $7, 'accepted', $8,
     $9::date, $10, $11, $11, $12,
-    $13, $14, $15, $16, $17
+    $13, $14, $15, $16, $17, $18
 )
 ON CONFLICT (id) DO UPDATE SET
     fulfillment_status = EXCLUDED.fulfillment_status,
@@ -210,11 +211,12 @@ func (r *OrdersRepo) LoadAll(ctx context.Context) (map[sim.OrderID]*sim.Order, e
 			goodsReady  *time.Time
 			wordGiven   *time.Time
 			agreed      *time.Time
+			cartFee     int
 		)
 		if err := rows.Scan(
 			&id, &buyerID, &sellerID, &itemKind, &qty, &offeredAmt,
 			&consumerIDs, &status, &createdAt, &deliveredOn, &expiresAt, &readyBy,
-			&depositAmt, &goodsReady, &wordGiven, &agreed,
+			&depositAmt, &goodsReady, &wordGiven, &agreed, &cartFee,
 		); err != nil {
 			return nil, fmt.Errorf("pg orders LoadAll scan: %w", err)
 		}
@@ -271,6 +273,7 @@ func (r *OrdersRepo) LoadAll(ctx context.Context) (map[sim.OrderID]*sim.Order, e
 			Qty:         qty,
 			Amount:      offeredAmt,
 			Deposit:     depositAmt,
+			CartFee:     cartFee,
 			ConsumerIDs: consumers,
 			LedgerID:    sim.LedgerID(id),
 			CreatedAt:   createdAt,
@@ -399,6 +402,7 @@ func (r *OrdersRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, orders map[sim
 			o.GoodsReadyAt,     // $15 goods_ready_at — LLM-1362
 			o.WordGivenAt,      // $16 word_given_at — LLM-1362
 			o.AgreedExpiresAt,  // $17 agreed_expires_at — LLM-1362
+			o.CartFee,          // $18 cart_fee (0 = not the ox cart's) — LLM-1578
 		); err != nil {
 			return fmt.Errorf("pg orders SaveSnapshot: upsert id=%d: %w", o.ID, err)
 		}
@@ -589,6 +593,9 @@ func (r *OrdersRepo) WriteOrderlessSettlement(ctx context.Context, e *sim.PayLed
 //     and the wrong rate propagates into every buy anchor and margin verdict
 //     derived from it.
 //
+// cart_fee is the ox cart's part of offered_amount (LLM-1578, 0 on every other row): the
+// goods cost what is left, as the subscriber has it.
+//
 // Why that expression and not the simpler `pay_items IS NULL`: the subscriber's
 // rule is `len(resolved.PayItems) > 0`, under which an EMPTY slice is pure coin and
 // gets recorded. `IS NULL` would exclude a stored '[]', so the two paths would
@@ -629,10 +636,10 @@ func (r *OrdersRepo) WriteOrderlessSettlement(ctx context.Context, e *sim.PayLed
 // (seller_id, item_kind, created_at DESC) ordering is the part that is clearly
 // right.
 const loadRecentPricesSQL = `
-SELECT seller_id, item_kind, buyer_id, offered_amount, qty,
+SELECT seller_id, item_kind, buyer_id, offered_amount - cart_fee, qty,
        cardinality(consumer_actor_ids), created_at
   FROM (
-        SELECT seller_id, item_kind, buyer_id, offered_amount, qty,
+        SELECT seller_id, item_kind, buyer_id, offered_amount, cart_fee, qty,
                consumer_actor_ids, created_at,
                ROW_NUMBER() OVER (
                    PARTITION BY seller_id, item_kind
@@ -642,7 +649,7 @@ SELECT seller_id, item_kind, buyer_id, offered_amount, qty,
          WHERE state = 'accepted'
            AND created_at >= $1
            AND item_kind IS NOT NULL
-           AND offered_amount > 0
+           AND offered_amount > cart_fee
            AND COALESCE(jsonb_array_length(pay_items), 0) = 0
        ) t
  WHERE rn <= $2

@@ -90,6 +90,9 @@ func markFinished(w *World, sellerID ActorID, now time.Time, pastDeadline bool) 
 			stock -= need
 			at := now
 			o.GoodsReadyAt = &at
+			if o.CartFee > 0 {
+				continue // set by for the ox cart: nobody comes to collect it (LLM-1578)
+			}
 			if until := finishedOrderDeadline(w, seller, now); !o.ExpiresAt.IsZero() && o.ExpiresAt.Before(until) {
 				if o.AgreedExpiresAt == nil {
 					agreed := o.ExpiresAt

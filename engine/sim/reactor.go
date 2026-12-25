@@ -374,6 +374,10 @@ type PayOfferWarrantReason struct {
 	// seller's offer-decision section (renderPayOffers) can show the payment is a
 	// deposit — not a full-price sale — without a live ledger lookup.
 	Deposit int
+	// CartFee is the ox cart's part of Amount when the load is more than the buyer can
+	// carry (LLM-1578). Set, like Deposit, on the projection from the ledger that the
+	// seller's prompt reads, not on the wake-up warrant.
+	CartFee int
 	// Service says which service the offer is for; NotAService for goods. A service is
 	// not "to keep" (LLM-1431), and the rest of a deposit on the wright's work comes
 	// when the work is done, as far as the buyer's purse goes, and not when goods are

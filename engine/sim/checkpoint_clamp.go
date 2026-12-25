@@ -414,6 +414,11 @@ func clampOrders(orders map[OrderID]*Order, r *ClampReport) {
 			r.record("pay_ledger", "deposit_amount", key, o.Deposit, c)
 			o.Deposit = c
 		}
+		// pay_ledger.cart_fee — INTEGER, CHECK (>= 0 AND <= offered_amount) (LLM-1578).
+		if c := clampInt(o.CartFee, 0, o.Amount); c != o.CartFee {
+			r.record("pay_ledger", "cart_fee", key, o.CartFee, c)
+			o.CartFee = c
+		}
 		// pay_ledger.ready_by DATE, expires_at TIMESTAMPTZ (LLM-1148).
 		clampTime(&o.ReadyBy, "pay_ledger", "ready_by", key, r)
 		clampTime(&o.ExpiresAt, "pay_ledger", "expires_at", key, r)

@@ -1553,6 +1553,12 @@ func acceptSettleLead(cmdResult any) string {
 	if r, isResp := cmdResult.(payResponseResult); isResp && r.WrightJob != nil {
 		return wrightJobTakenLead(*r.WrightJob)
 	}
+	// LLM-1578: a cart load is sold, and there is nothing to hand over.
+	if r, isResp := cmdResult.(payResponseResult); isResp && r.CartLoad != nil {
+		l := r.CartLoad
+		return fmt.Sprintf("You've taken %s's %s for %s, %d of them for the cart. The ox cart brings the load to %s as order #%d, so there is nothing for you to hand over. ",
+			l.BuyerName, coinCount(l.Charged), l.Goods, l.Fee, theirPlace(l.Place), uint64(l.OrderID))
+	}
 	c, ok := payResponseCommission(cmdResult)
 	if !ok {
 		return "The sale is settled. "
@@ -1619,6 +1625,31 @@ func wrightJobTakenLead(j sim.WrightJobTaken) string {
 		fmt.Fprintf(&b, " (you have %d — get the rest first). ", j.Have)
 	}
 	return b.String()
+}
+
+// cartLoadNote tells the buyer that the load is more than they can carry and comes by the
+// ox cart (LLM-1578): settled once it is paid for, before that what would happen. "" for
+// goods they carry off.
+func cartLoadNote(r sim.PayWithItemResult, settled bool) string {
+	if r.CartFee == 0 {
+		return ""
+	}
+	place := "your business"
+	if r.CartTo != "" {
+		place = sim.WithDefiniteArticle(r.CartTo)
+	}
+	if settled {
+		return fmt.Sprintf(" It is more than you can carry, so the ox cart brings it to %s; do not wait for it. %d of your coins are for the cart.", place, r.CartFee)
+	}
+	return fmt.Sprintf(" It is more than you can carry, so if they accept, the ox cart brings it to %s; %d of your coins are for the cart.", place, r.CartFee)
+}
+
+// theirPlace is the buyer's business as the seller reads it.
+func theirPlace(name string) string {
+	if name == "" {
+		return "their business"
+	}
+	return sim.WithDefiniteArticle(name)
 }
 
 // coinCount is "1 coin" / "N coins".
@@ -2088,8 +2119,8 @@ func commitResultContent(vc *ValidatedCall, cmdResult any) string {
 				}
 				return fmt.Sprintf(
 					"[ok] %s is before %s — bide for their answer. %sThey may accept, "+
-						"decline, or counter.%s",
-					lead, other, said, clampNote,
+						"decline, or counter.%s%s",
+					lead, other, said, clampNote, cartLoadNote(placed, false),
 				)
 			}
 		}
@@ -2425,6 +2456,7 @@ func settledPayContent(args PayWithItemArgs, r sim.PayWithItemResult, clampNote 
 	// Part of the lot may already be on hand (a commission covers a shortfall,
 	// not only an empty shelf), so name what is owed rather than claim all of
 	// it is still to be made.
+	b.WriteString(cartLoadNote(r, true))
 	if r.Commissioned {
 		if r.BalanceDue > 0 {
 			fmt.Fprintf(&b, " Your deposit is paid. %s still owes you %s and will hand them over when the order is ready. You pay the other %s then.", seller, goods, coinCount(r.BalanceDue))

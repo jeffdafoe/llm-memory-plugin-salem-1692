@@ -88,7 +88,10 @@ func handlePayWithItemResolvedPriceBook(w *sim.World, evt sim.Event) {
 	// The boot seed applies the identical predicate over pay_ledger.pay_items
 	// (loadRecentPricesSQL). Both ingestion paths must agree or a restart re-imports
 	// what the live path declined (LLM-285).
-	if resolved.Amount <= 0 || len(resolved.PayItems) > 0 {
+	//
+	// The ox cart's part is no part of the price either (LLM-1578), here and there.
+	amount := resolved.Amount - resolved.CartFee
+	if amount <= 0 || len(resolved.PayItems) > 0 {
 		return
 	}
 	// A bundle quote-take carries its goods in Lines and leaves ItemKind
@@ -108,7 +111,7 @@ func handlePayWithItemResolvedPriceBook(w *sim.World, evt sim.Event) {
 	}
 	obs := sim.PriceObservation{
 		BuyerID:   resolved.BuyerID,
-		Amount:    resolved.Amount,
+		Amount:    amount,
 		Qty:       resolved.QtyPerConsumer,
 		Consumers: consumers,
 		At:        resolved.At,

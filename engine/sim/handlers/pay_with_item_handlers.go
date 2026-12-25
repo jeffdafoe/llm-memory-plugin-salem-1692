@@ -869,6 +869,8 @@ type payResponseResult struct {
 	// WrightJob is set when an Accepted settle booked one of the wright's
 	// services (LLM-1092): the work is owed, done later on site. Nil otherwise.
 	WrightJob *sim.WrightJobTaken
+	// CartLoad is set when an Accepted settle left a load for the ox cart (LLM-1578).
+	CartLoad *sim.CartLoadTaken
 }
 
 // payResponseCommission returns the commission an accept minted, if the result
@@ -904,6 +906,14 @@ func withCommissionNote(actorID sim.ActorID, ledgerID sim.LedgerID, cmd sim.Comm
 				out = payResponseResult{State: state}
 			}
 			out.WrightJob = &job
+			return out, nil
+		}
+		if load, byCart := sim.CartLoadTakenFor(w, actorID, ledgerID); byCart {
+			out, wrapped := res.(payResponseResult)
+			if !wrapped {
+				out = payResponseResult{State: state}
+			}
+			out.CartLoad = &load
 			return out, nil
 		}
 		taken, isCommission := sim.CommissionTakenFor(w, actorID, ledgerID)

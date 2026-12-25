@@ -1,0 +1,133 @@
+package perception
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+)
+
+// cart_load_golden_test.go — LLM-1578. Hannah Boggs of the Inn is at the sawmill, nearly
+// out of firewood, and wants 10 more: she can carry 5, and the yard's ox cart brings more.
+
+func init() {
+	scene := func(name, summary string, who sim.ActorID, change func(*sim.Snapshot)) {
+		perceptionScenarios = append(perceptionScenarios, perceptionScenario{name: name, summary: summary,
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				snap := yardSnapshot()
+				if change != nil {
+					change(snap)
+				}
+				return snap, who, nil
+			}})
+	}
+	scene("innkeeper_wants_a_load_of_firewood", "LLM-1578: she may ask for all 10; the line before the call says what she can carry and what the rest costs.", "hannah", nil)
+	scene("innkeeper_wants_a_load_and_no_cart", "LLM-1578: the yard has no ox cart. She may ask for the 5 that she can carry.", "hannah", func(s *sim.Snapshot) {
+		s.Environment.Carts["ox-cart"].Owner = "somebody else"
+	})
+	scene("innkeeper_has_her_arms_full", "LLM-1578: she had 5 from him ten minutes ago and burned them, and he has no cart. She is told to come back, and nothing names a call to buy.", "hannah", func(s *sim.Snapshot) {
+		s.Environment.Carts["ox-cart"].Owner = "somebody else"
+		s.PayLedger[40] = &sim.PayLedgerEntry{ID: 40, State: sim.PayLedgerStateAccepted, BuyerID: "hannah", SellerID: sawyerID, ItemKind: "firewood", Qty: 5, Amount: 5, ResolvedAt: s.PublishedAt.Add(-10 * time.Minute)}
+	})
+	scene("innkeeper_firewood_comes_by_cart", "LLM-1578: 10 bundles are paid for and wait for the cart. She reads where they go, just after the sale, and is not told to buy firewood again.", "hannah", loadForTheInn)
+	scene("innkeeper_offered_a_load", "LLM-1578: he offers her 10 for 8 coins. The offer says that the cart brings them.", "hannah", func(s *sim.Snapshot) {
+		s.Quotes = map[sim.QuoteID]*sim.SceneQuote{7: {ID: 7, State: sim.SceneQuoteStateActive, SceneID: "sc1", SellerID: sawyerID, TargetBuyer: "hannah",
+			Lines: []sim.QuoteLine{{ItemKind: "firewood", Qty: 10}}, Amount: 8, ExpiresAt: s.PublishedAt.Add(5 * time.Minute)}}
+	})
+	scene("sawyer_offered_coins_for_a_load", "LLM-1578: Jotham reads her offer for 10, that his cart would bring them, and what is the cart's; and what nobody carries off.", sawyerID, func(s *sim.Snapshot) {
+		s.PayLedger[41] = &sim.PayLedgerEntry{ID: 41, State: sim.PayLedgerStatePending, BuyerID: "hannah", SellerID: sawyerID, ItemKind: "firewood", Qty: 10, Amount: 8, CartFee: 2,
+			CreatedAt: s.PublishedAt.Add(-time.Minute), ExpiresAt: s.PublishedAt.Add(2 * time.Minute), HuddleID: "h1", SceneID: "sc1"}
+	})
+	scene("sawyer_has_a_load_waiting", "LLM-1578: the load is sold. He reads that the cart takes it, with no order to hand over and no tool for it.", sawyerID, loadForTheInn)
+}
+
+func loadForTheInn(s *sim.Snapshot) {
+	at := s.PublishedAt.Add(-time.Minute)
+	s.PayLedger[42] = &sim.PayLedgerEntry{ID: 42, State: sim.PayLedgerStateAccepted, BuyerID: "hannah", SellerID: sawyerID, ItemKind: "firewood", Qty: 10, Amount: 8, CartFee: 2, CreatedAt: at, ResolvedAt: at, HuddleID: "h1"}
+	s.Orders = map[sim.OrderID]*sim.Order{42: {ID: 42, LedgerID: 42, State: sim.OrderStateReady, BuyerID: "hannah", SellerID: sawyerID, Item: "firewood", Qty: 10, Amount: 8, CartFee: 2,
+		ConsumerIDs: []sim.ActorID{"hannah"}, CreatedAt: at, ReadyBy: s.LocalDateUTC, ExpiresAt: at.Add(48 * time.Hour)}}
+}
+
+// yardSnapshot is the sawmill at 10:00 with Hannah in it, talking to Jotham.
+func yardSnapshot() *sim.Snapshot {
+	s := garrickSnapshot(14, 0, false)
+	s.LocalDateUTC = time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+	s.Structures["inn"] = plainStructure("inn", "Inn")
+	s.PayLedger = map[sim.LedgerID]*sim.PayLedgerEntry{}
+	s.Environment.Carts = map[sim.CartID]*sim.Cart{"ox-cart": {ID: "ox-cart", Kind: sim.CartKindOx, Owner: sawyerID, Facing: "east"}}
+	jotham := s.Actors[sawyerID]
+	jotham.Inventory["firewood"] = 30
+	jotham.CurrentHuddleID = "h1"
+	jotham.Acquaintances["Hannah Boggs"] = sim.Acquaintance{}
+	open, shut := 360, 1320
+	s.Actors["hannah"] = &sim.ActorSnapshot{
+		Kind: sim.KindNPCStateful, DisplayName: "Hannah Boggs", Role: "innkeeper", State: sim.StateIdle,
+		WorkStructureID: "inn", InsideStructureID: sawmillID, CurrentHuddleID: "h1", Pos: jotham.Pos, ScheduleStartMin: &open, ScheduleEndMin: &shut,
+		Coins: 60, Inventory: map[sim.ItemKind]int{"firewood": 2}, Needs: map[sim.NeedKey]int{},
+		Acquaintances: map[string]sim.Acquaintance{"Jotham Garrick": {}},
+		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "firewood", Source: sim.RestockSourceBuy, Max: 12}}},
+	}
+	s.Huddles = map[sim.HuddleID]*sim.Huddle{"h1": {ID: "h1", Members: map[sim.ActorID]struct{}{sawyerID: {}, "hannah": {}}, StartedAt: s.PublishedAt.Add(-5 * time.Minute)}}
+	return s
+}
+
+// What each of those pages must and must not say.
+func TestGoldensCartLoad(t *testing.T) {
+	for name, tc := range map[string]struct{ says, never []string }{
+		"innkeeper_wants_a_load_of_firewood": {[]string{"a qty up to 10", "comes to you by the ox cart, paid in coins, 2 of them for the cart"}, nil},
+		"innkeeper_wants_a_load_and_no_cart": {[]string{"a qty up to 5", "You can carry only 5"}, []string{"ox cart", "up to 10"}},
+		"innkeeper_has_her_arms_full":        {[]string{"come back for more in an hour"}, []string{"pay_with_item with seller", "ox cart"}},
+		"innkeeper_firewood_comes_by_cart":   {[]string{"the ox cart brings it to the Inn", "don't offer for it again"}, []string{"## Restocking", "expires in", "will hand it over"}},
+		"innkeeper_offered_a_load":           {[]string{"which the ox cart brings to your business", "quote_id 7"}, nil},
+		"sawyer_offered_coins_for_a_load":    {[]string{"so your ox cart would bring it to them, and 2 of the coins", "Nobody carries off more than 2 boards or 5 bundles of firewood"}, nil},
+		"sawyer_has_a_load_waiting":          {[]string{"10 bundles of firewood for Hannah Boggs, paid for: the cart takes it to the Inn"}, []string{"## Orders to deliver", "deliver_order", "still to make"}},
+	} {
+		found := false
+		for _, sc := range perceptionScenarios {
+			if sc.name != name {
+				continue
+			}
+			found = true
+			page := renderScenario(sc)
+			for _, want := range tc.says {
+				if !strings.Contains(page, want) {
+					t.Errorf("%s does not say %q:\n%s", name, want, page)
+				}
+			}
+			for _, no := range tc.never {
+				if strings.Contains(page, no) {
+					t.Errorf("%s says %q:\n%s", name, no, page)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("no scenario %s", name)
+		}
+	}
+}
+
+// How many she may ask for, and what she reads before it.
+func TestLoadLimitView(t *testing.T) {
+	const byCart, noMore = "comes to you by the ox cart", "buy no more than that"
+	for _, tc := range []struct {
+		view   *LoadLimitView
+		wanted int
+		most   int
+		says   string // "" for no line at all
+	}{
+		{nil, 10, 10, ""},
+		{&LoadLimitView{Armful: 5, Left: 5}, 4, 4, ""},
+		{&LoadLimitView{Armful: 5, Left: 5}, 10, 5, noMore},
+		{&LoadLimitView{Armful: 5, Left: 2}, 4, 2, noMore},
+		{&LoadLimitView{Armful: 5, Left: 0}, 4, 0, ""},
+		{&LoadLimitView{Armful: 5, Left: 5, Cart: true}, 10, 10, byCart},
+		{&LoadLimitView{Armful: 5, Left: 0, Cart: true}, 10, 10, byCart},
+		{&LoadLimitView{Armful: 5, Left: 2, Cart: true}, 4, 2, noMore},
+	} {
+		lead := tc.view.lead(tc.wanted)
+		if got := tc.view.most(tc.wanted); got != tc.most || (lead == "") != (tc.says == "") || !strings.Contains(lead, tc.says) {
+			t.Errorf("%+v wants %d: may ask for %d after %q, want %d and %q", tc.view, tc.wanted, got, lead, tc.most, tc.says)
+		}
+	}
+}
