@@ -449,7 +449,8 @@ func StartHarvest(actorID ActorID, qty int) Command {
 			if obj.Damaged() {
 				return nil, fmt.Errorf("StartHarvest: %w", ErrSourceDamaged)
 			}
-			if _, ok := resolveItemKind(w, string(row.GatherItem)); !ok {
+			yield, ok := resolveItemKind(w, string(row.GatherItem))
+			if !ok {
 				return nil, fmt.Errorf("StartHarvest: %w %q (source %s gather_item)", ErrUnknownItemKind, row.GatherItem, objID)
 			}
 			if row.IsFinite() && *row.AvailableQuantity <= 0 {
@@ -472,7 +473,7 @@ func StartHarvest(actorID ActorID, qty int) Command {
 				Kind:      SourceActivityHarvest,
 				ObjectID:  objID,
 				StartedAt: now,
-				Until:     now.Add(HarvestActivityDuration),
+				Until:     now.Add(harvestDuration(yield)),
 				Qty:       requested,
 			}
 			w.emit(&SourceActivityStarted{
@@ -804,7 +805,8 @@ func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *
 		// LLM-843: the withered-bush omen. A bush with fruit on it is found withered
 		// on the stem: nothing is picked, and the bush is stripped to regrow as it
 		// would after any picking. Wells and other unlimited sources are never bushes.
-		if row.IsFinite() && *row.AvailableQuantity > 0 && !obj.HasTag(TagWell) &&
+		// Nor is a tree that is being felled.
+		if row.IsFinite() && *row.AvailableQuantity > 0 && !obj.HasTag(TagWell) && kind != LogItemKind &&
 			takeArmedOmen(w, OmenWitheredBush, actorID, now) {
 			drawDownStock(row, *row.AvailableQuantity, now)
 			refreshObjectBerryState(w, obj, now)
@@ -1195,6 +1197,13 @@ func SourceActivityCompletionNarration(kinds map[ItemKind]*ItemKindDef, kind Sou
 		yield := "what you gathered"
 		if item != "" {
 			yield = countGood(kinds, item, qty)
+		}
+		if item == LogItemKind {
+			tree := "the tree"
+			if sourceName != "" {
+				tree = WithDefiniteArticle(sourceName)
+			}
+			return fmt.Sprintf("You fell %s and cut it up; only the stump is left, and a new tree will grow there in time. You now have %s more to carry.", tree, yield)
 		}
 		if sourceDepleted {
 			// LLM-175: gather picks a finite source clean (LLM-87), so name the

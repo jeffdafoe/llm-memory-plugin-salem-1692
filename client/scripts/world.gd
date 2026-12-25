@@ -48,6 +48,7 @@ const LanternLightsScript = preload("res://scripts/lantern_lights.gd")
 const VillageOxCartScript = preload("res://scripts/village_ox_cart.gd")
 const WindowLightScript = preload("res://scripts/window_light.gd")
 const TreelineFigureScript = preload("res://scripts/treeline_figure.gd")
+const ForestTree = preload("res://scripts/forest_tree.gd")
 const FrameRateScript = preload("res://scripts/frame_rate.gd")
 const TerrainSaverScript = preload("res://scripts/terrain_saver.gd")
 const WorkAim = preload("res://scripts/work_aim.gd")
@@ -1506,7 +1507,8 @@ func play_npc_animation(container: Node2D, facing: String, kind: String) -> void
 ## an animal keeps standing. A hand mending a well, a
 ## stall or a fence, or clearing a road, swings a hatchet (chop). A harvest
 ## picks its motion by the crop (HARVEST_ANIMATIONS, else pick: bog ore is dug
-## with the hatchet's swing, as a mattock, LLM-1261); a bush or a
+## with the hatchet's swing, as a mattock, LLM-1261, and a tree is felled with it,
+## LLM-1527); a bush or a
 ## tree is reached into, and so is a bush eaten at — any other source eaten at
 ## picks; drinking at a well hauls its bucket up (crank) or dips into it beside
 ## the well (kneel), and anywhere else drinks; a villager on a break, or anyone
@@ -1514,7 +1516,7 @@ func play_npc_animation(container: Node2D, facing: String, kind: String) -> void
 const WORK_ANIMATIONS := ["chop", "scythe", "pull", "pick", "reach", "drink", "kneel", "crank", "sit", "milk"]
 const HARVEST_ANIMATIONS := {"wheat": "scythe", "carrots": "pull",
     "blueberries": "reach", "raspberries": "reach", "sage": "reach", "apples": "reach",
-    "bog_ore": "chop"}
+    "bog_ore": "chop", ForestTree.YIELD: "chop"}
 ## The need a rest spot (the Picnic Area, a Shade Tree) eases.
 const REST_NEED := "tiredness"
 
@@ -1987,6 +1989,11 @@ func _work_aim(container: Node2D, sprite: AnimatedSprite2D,
         points = WorkAim.strike_points(sprite)
     var rect := object_map_rect(target)
     var wood := object_map_wood(target)
+    if ForestTree.stage(str(target.get_meta("current_state", ""))) > 0 \
+            and _worked_refresh(container, "gather_item") == ForestTree.YIELD:
+        # A tree is cut at the trunk, not at the nearest leaf.
+        rect = Rect2(target.position + ForestTree.TRUNK.position, ForestTree.TRUNK.size)
+        wood = PackedVector2Array()
     return WorkAim.aim(container.position, rect, sprite.scale.x, WORK_MAX_STEP_TILES * VillageApi.tile_size, points, facings, wood)
 
 ## A well drinker this close to their place (px) steps to it; farther, they walk.

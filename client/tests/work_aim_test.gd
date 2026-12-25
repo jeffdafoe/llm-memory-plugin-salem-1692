@@ -21,6 +21,7 @@ const TESTS := [
     "_test_debris_is_the_mark",
     "_test_reach_is_side_on",
     "_test_world_reach_steps_to_the_bush",
+    "_test_world_fells_a_tree_at_the_trunk",
     "_test_world_well_drinkers_step_up_and_queue",
     "_test_well_walk_back_then_map_walk",
     "_test_map_walk_then_well_clears",
@@ -139,6 +140,8 @@ func _test_chip_palette() -> void:
     var well: Array = _chips.palette("Well by the Mill")
     _check("well: stone", well.has(_chips.STONE[0]), true)
     _check("well: wood", well.has(_chips.WOOD[0]), true)
+    for name in ["White Ash", "Paper Birch", "Chestnut", "Hemlock", "Red Oak"]:
+        _check("%s: bark" % name, _chips.palette(name).has(_chips.BARK[0]), true)
     _check("fence: wood only", _chips.palette("North fence"), _chips.WOOD)
     _check("unknown: wood", _chips.palette(""), _chips.WOOD)
     _done()
@@ -518,6 +521,42 @@ func _test_reach_is_side_on() -> void:
 ## world.gd end to end: Ezekiel's complaint. A gatherer a tile off a berry bush
 ## turns to it, reaches, and steps in so the hands land on it; done, he steps
 ## back to his stand.
+## A forest tree (LLM-1527) is felled with the axe, and the blow lands on the
+## trunk, though the crown hangs nearer to the man.
+func _test_world_fells_a_tree_at_the_trunk() -> void:
+    var world = load("res://scripts/world.gd").new()
+    var doll := _villager()
+    var npc := Node2D.new()
+    npc.add_child(doll)
+    root.add_child(npc)
+    world.placed_npcs["n1"] = npc
+    npc.set_meta("facing", "south")
+    npc.set_meta("source_activity_kind", "harvest")
+    npc.set_meta("source_activity_object_id", "t1")
+
+    # A tree 200 px wide, drawn whole, its foot 60 px to the east of the man.
+    var img := Image.create(200, 200, false, Image.FORMAT_RGBA8)
+    img.fill(Color.WHITE)
+    var catalog: Node = root.get_node("Catalog")
+    catalog.sheet_cache["test://oak"] = ImageTexture.create_from_image(img)
+    catalog.assets["test-oak"] = {"anchor_x": 0.5, "anchor_y": 0.93, "render_scale": 1.0, "category": "tree",
+        "states": [{"state": "growth-4", "sheet": "test://oak", "src_x": 0, "src_y": 0, "src_w": 200, "src_h": 200}]}
+    world.objects_node = Node2D.new()
+    world._place_object({"id": "t1", "asset_id": "test-oak", "x": 60.0, "y": 0.0, "current_state": "growth-4",
+        "refreshes": [{"attribute": "", "gather_item": "log"}]})
+    _check("felling: the axe swings east", doll.animation, &"east_chop")
+    var aim: Dictionary = world._work_aim(npc, doll)
+    var hit: Vector2 = _aim.strike_point(npc.position, aim.get("step", Vector2.ZERO), "east", doll.scale.x, _aim.strike_points(doll))
+    _check("felling: the blow is on the trunk", Rect2(50, -44, 20, 40).has_point(hit), true)
+
+    npc.queue_free()
+    world.objects_node.free()
+    catalog.assets.erase("test-oak")
+    catalog.sheet_cache.erase("test://oak")
+    world.free()
+    _done()
+
+
 func _test_world_reach_steps_to_the_bush() -> void:
     var world = load("res://scripts/world.gd").new()
     var doll := _villager()

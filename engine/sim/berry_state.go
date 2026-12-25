@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,6 +19,9 @@ import (
 //   - CROP (LLM-576): states tagged 'growth-1'..'growth-N'. The HIGHEST-numbered
 //     stage is ripe and renders whenever there is stock; the lower stages render
 //     while the source is spent, selected by how far the regrow period has run.
+//     A forest tree (LLM-1527) is such a crop: stump, sapling, half-grown, full.
+//     Its states carry a season tag as well, and stage and season are picked
+//     together.
 //   - BUSH (LLM-12): states tagged 'berries' + 'bare'. Binary — berries whenever
 //     there is stock.
 //
@@ -75,10 +79,14 @@ func refreshObjectBerryState(w *World, obj *VillageObject, now time.Time) {
 
 	row, hasStock := gatherableSupply(obj)
 
+	// The season looks of this month under the snow that lies now (season_art.go).
+	month, _ := VillageMonthDay(w, now)
+	looks := seasonLookChain(month, SnowTierNow(w))
+
 	target := ""
 	switch {
 	case len(growthStates(asset)) > 0:
-		target = cropStageState(asset, row, hasStock, now, regrowPct(w, row, now))
+		target = cropStageState(asset, row, hasStock, now, regrowPct(w, row, now), looks)
 	default:
 		// The stock half: a bush with berries / bare states shows one or the
 		// other. stockTag stays "" for an asset that is not stock-tracked.
@@ -93,8 +101,7 @@ func refreshObjectBerryState(w *World, obj *VillageObject, now time.Time) {
 		// stock and the season together, under the snow that lies now.
 		switch {
 		case hasSeasonArt(asset):
-			month, _ := VillageMonthDay(w, now)
-			target = seasonState(asset, stockTag, seasonLookChain(month, SnowTierNow(w)))
+			target = seasonState(asset, stockTag, looks)
 		case stockTag != "":
 			target = asset.StateForTag(stockTag).State
 		default:
@@ -153,19 +160,21 @@ func refreshOrderKey(r *ObjectRefresh) string {
 	return string(r.GatherItem) + "\x00" + string(r.Attribute)
 }
 
-// growthState pairs a crop stage's ordinal with the state name that renders it.
-type growthState struct {
+// growthStage is one stage of a crop: its ordinal and the tag its states carry.
+type growthStage struct {
 	stage int
-	state string
+	tag   string
 }
 
 // growthStates returns asset's crop stages ordered by their trailing integer,
 // or nil when the asset carries none (every non-crop asset, so this is also the
-// "is this a crop?" test). A malformed or non-positive suffix is skipped rather
-// than defaulting to a stage number, so a typo drops one variant instead of
-// silently colliding with a real stage.
-func growthStates(asset *Asset) []growthState {
-	var out []growthState
+// "is this a crop?" test). A stage counts once, however many states show it: a
+// forest tree has one state for each stage and season look (LLM-1527). A
+// malformed or non-positive suffix is skipped rather than defaulting to a stage
+// number, so a typo drops one variant instead of silently colliding with a real
+// stage.
+func growthStates(asset *Asset) []growthStage {
+	var out []growthStage
 	for i := range asset.States {
 		for _, t := range asset.States[i].Tags {
 			if !strings.HasPrefix(t, TagGrowthPrefix) {
@@ -175,18 +184,13 @@ func growthStates(asset *Asset) []growthState {
 			if err != nil || n < 1 {
 				break
 			}
-			out = append(out, growthState{stage: n, state: asset.States[i].State})
+			if !slices.ContainsFunc(out, func(g growthStage) bool { return g.stage == n }) {
+				out = append(out, growthStage{stage: n, tag: t})
+			}
 			break
 		}
 	}
-	// Ordinal first, state name as a deterministic tie-break for two states
-	// sharing a stage number (authoring error — pick one, don't flap).
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].stage != out[j].stage {
-			return out[i].stage < out[j].stage
-		}
-		return out[i].state < out[j].state
-	})
+	sort.Slice(out, func(i, j int) bool { return out[i].stage < out[j].stage })
 	return out
 }
 
@@ -206,42 +210,55 @@ func growthStates(asset *Asset) []growthState {
 // pct is the regrow scale regenRefreshRow applies to the same row (the winter
 // factor, LLM-848), so the stages stretch with the slower regrow and the plant
 // is not shown at its last stage for weeks before it ripens.
-func cropStageState(asset *Asset, row *ObjectRefresh, hasStock bool, now time.Time, pct int) string {
-	stages := growthStates(asset)
-	if len(stages) == 0 {
+//
+// looks is the season look chain (seasonLookChain). It picks among the states of
+// the stage: a sapling in snow, a half-grown maple in October (LLM-1527). A crop
+// with no season art has only summer states, and every chain ends in summer.
+func cropStageState(asset *Asset, row *ObjectRefresh, hasStock bool, now time.Time, pct int, looks []string) string {
+	stage, ok := cropStage(growthStates(asset), row, hasStock, now, pct)
+	if !ok {
 		return ""
 	}
-	ripe := stages[len(stages)-1].state
+	return seasonState(asset, stage.tag, looks)
+}
+
+// cropStage is the stage half of cropStageState: which of stages the plant is at.
+// ok is false only for an asset without stages.
+func cropStage(stages []growthStage, row *ObjectRefresh, hasStock bool, now time.Time, pct int) (stage growthStage, ok bool) {
+	if len(stages) == 0 {
+		return growthStage{}, false
+	}
+	ripe := stages[len(stages)-1]
 	if hasStock {
-		return ripe
+		return ripe, true
 	}
 	immature := stages[:len(stages)-1]
 	if len(immature) == 0 {
-		return ripe // single-stage crop: nothing to show but the one variant
+		return ripe, true // single-stage crop: nothing to show but the one variant
 	}
 	// A spent plant with no anchor has not started regrowing that we can date
 	// (freshly loaded, or a hand-built row) — show it just cut.
 	if row == nil || row.LastRefreshAt == nil || row.RefreshPeriodHours == nil || *row.RefreshPeriodHours <= 0 {
-		return immature[0].state
+		return immature[0], true
 	}
 	// Bound the hours BEFORE converting: time.Duration is int64 nanoseconds, so
 	// anything past ~292 years wraps the multiply — and it can wrap onto a
 	// plausible POSITIVE value, which a post-hoc period <= 0 check would miss.
 	// scaledRegrowPeriod carries that bound.
-	period, ok := scaledRegrowPeriod(*row.RefreshPeriodHours, pct)
-	if !ok || period <= 0 {
-		return immature[0].state
+	period, valid := scaledRegrowPeriod(*row.RefreshPeriodHours, pct)
+	if !valid || period <= 0 {
+		return immature[0], true
 	}
 	elapsed := now.Sub(*row.LastRefreshAt)
 	if elapsed <= 0 {
-		return immature[0].state // clock skew / a future anchor: treat as just cut
+		return immature[0], true // clock skew / a future anchor: treat as just cut
 	}
 	// Overdue (regen has not run since the period elapsed — an outage, or a row
 	// whose anchor predates the engine) holds at the last immature stage.
 	// Returning here ALSO keeps the index arithmetic below overflow-free: it
 	// bounds elapsed by period before any division.
 	if elapsed >= period {
-		return immature[len(immature)-1].state
+		return immature[len(immature)-1], true
 	}
 	// Divide the period into stage-width slices and count how many have passed,
 	// rather than scaling elapsed by the stage count. `elapsed * len(immature)`
@@ -250,11 +267,11 @@ func cropStageState(asset *Asset, row *ObjectRefresh, hasStock bool, now time.Ti
 	// alone would not catch, so it would index off the front of the slice.
 	stageWidth := period / time.Duration(len(immature))
 	if stageWidth <= 0 {
-		return immature[0].state // more stages than the period has nanoseconds
+		return immature[0], true // more stages than the period has nanoseconds
 	}
 	idx := int(elapsed / stageWidth)
 	if idx >= len(immature) {
 		idx = len(immature) - 1
 	}
-	return immature[idx].state
+	return immature[idx], true
 }

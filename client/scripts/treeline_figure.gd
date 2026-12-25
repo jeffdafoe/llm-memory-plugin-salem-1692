@@ -26,6 +26,7 @@ extends Node
 ## player outdoors and a tree in view, and leaves the cooldown untouched.
 
 const Terrain = preload("res://scripts/terrain.gd")
+const ForestTree = preload("res://scripts/forest_tree.gd")
 
 ## The figure shader (waver and breathing alpha) colours the body; the
 ## container's modulate alpha carries only the final fade.
@@ -143,7 +144,7 @@ func pick_spot() -> Variant:
     var cover := _cover_rects()
     var spots: Array[Vector2] = []
     for node in world.placed_objects.values():
-        if not is_instance_valid(node) or not is_tree.call(str(node.get_meta("asset_id", ""))):
+        if not is_instance_valid(node) or not is_tree.call(str(node.get_meta("asset_id", ""))) or ForestTree.is_low(node):
             continue
         var spot := _spot_beside(node)
         var tiles := spot.distance_to(pc.position) / TILE
