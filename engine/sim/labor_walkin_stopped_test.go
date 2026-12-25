@@ -405,7 +405,7 @@ func TestLaborWalkIn_OwnerBackWhileWorkerWalksBack(t *testing.T) {
 	s.workerWaits()
 	s.ownerComesIn()
 	s.tickUntil("worker on his way in", 6, func(world *sim.World) bool {
-		return world.Actors[wiWorker].Pos.Chebyshev(wiPin) >= 4
+		return world.Actors[wiWorker].Pos.Chebyshev(wiPin) >= 5
 	})
 	s.ownerGoesOut()
 	s.tickUntil("worker walking back to the spot", 5, func(world *sim.World) bool {

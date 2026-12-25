@@ -67,6 +67,7 @@ var frameResync = map[string]string{
 	"npc_spoke":                         "pc_me.recent_speech",
 	"npc_sprite_changed":                "agents.sprite",
 	"npc_walking":                       "agents.walk",
+	"npc_way_changed":                   "agents.walk",
 	"npc_work_structure_changed":        "agents.work_structure_id",
 	"object_condition_changed":          "objects.condition",
 	"object_hearth_changed":             "objects.hearth_lit_until",

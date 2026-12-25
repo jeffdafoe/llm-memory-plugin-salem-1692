@@ -873,6 +873,9 @@ func TestLocomotion_Livelock_NetProgressWatchdogSqueezesThrough(t *testing.T) {
 			world.Actors["center_blocker"] = &sim.Actor{ID: "center_blocker", DisplayName: "Center", Pos: progressTile}
 			world.Actors["west_blocker"] = &sim.Actor{ID: "west_blocker", DisplayName: "West", Pos: sim.TilePos{X: sim.PadX + 4, Y: sim.PadY + 5}}
 			world.Actors["east_blocker"] = &sim.Actor{ID: "east_blocker", DisplayName: "East", Pos: sim.TilePos{X: sim.PadX + 6, Y: sim.PadY + 5}}
+			// And two more beside them, or the walker goes round them all (chooseWay).
+			world.Actors["far_west_blocker"] = &sim.Actor{ID: "far_west_blocker", DisplayName: "Far West", Pos: sim.TilePos{X: sim.PadX + 3, Y: sim.PadY + 5}}
+			world.Actors["far_east_blocker"] = &sim.Actor{ID: "far_east_blocker", DisplayName: "Far East", Pos: sim.TilePos{X: sim.PadX + 7, Y: sim.PadY + 5}}
 			return nil, nil
 		},
 	}); err != nil {
@@ -941,6 +944,7 @@ func TestLocomotion_Livelock_PushesThroughTwoActorsInARow(t *testing.T) {
 		{X: sim.PadX + 5, Y: sim.PadY + 4}, {X: sim.PadX + 5, Y: sim.PadY + 3},
 		{X: sim.PadX + 4, Y: sim.PadY + 5}, {X: sim.PadX + 6, Y: sim.PadY + 5},
 		{X: sim.PadX + 4, Y: sim.PadY + 4}, {X: sim.PadX + 6, Y: sim.PadY + 4},
+		{X: sim.PadX + 3, Y: sim.PadY + 5}, {X: sim.PadX + 7, Y: sim.PadY + 5}, // or the way round them all is short
 	}
 	if _, err := w.Send(sim.Command{
 		Fn: func(world *sim.World) (any, error) {

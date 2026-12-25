@@ -39,10 +39,9 @@ import (
 // TargetPosition). FromPosition / TargetPosition are retained as
 // convenience accessors for those endpoints.
 //
-// The Path is a VISUAL PREVIEW: the locomotion ticker re-plans one tile
-// per LocomotionTickInterval and may diverge under dynamic actor-
-// occupancy contention the static grid does not model. The engine stays
-// authoritative on the outcome — ActorArrived on success, ActorMoveStopped
+// The Path is the way as planned at the start. The locomotion ticker re-plans
+// every tick, and tells of another way or a wait with ActorWayChanged. The
+// engine stays authoritative on the outcome — ActorArrived on success, ActorMoveStopped
 // on failure, both carrying the same MovementAttemptID — and the client
 // reconciles any in-transit drift by snapping on arrival.
 //
@@ -64,6 +63,20 @@ type ActorMoveStarted struct {
 }
 
 func (ActorMoveStarted) isSimEvent() {}
+
+// ActorWayChanged fires when a walk goes on by another way than the clients were
+// told, round somebody or to another spot, and when the walker has to wait
+// (LLM-1583, tellWay). Path begins on the tile they stand on, and is that one tile
+// while they wait. The walk is the same: same MovementAttemptID, same destination.
+type ActorWayChanged struct {
+	EventBase
+	ActorID           ActorID
+	Path              []GridPoint
+	MovementAttemptID MovementAttemptID
+	At                time.Time
+}
+
+func (ActorWayChanged) isSimEvent() {}
 
 // ActorMoved fires once per tile the locomotion ticker advances an actor.
 // The event bus is synchronous with world mutation, so subscribers MUST
