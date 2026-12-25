@@ -1709,7 +1709,9 @@ type World struct {
 	Speech             *SpeechHelper
 	reactorEval        reactorEvaluatorState
 	locomotionTick     locomotionTickerState
-	oxCartBeat         int // counts locomotion ticks for the ox cart's half pace (ox_cart.go)
+	oxCartBeat         int            // counts locomotion ticks for the ox cart's half pace (ox_cart.go)
+	oxCartRig          *cartRig       // how the oxen and the cart stand to each other; nil: straight, as after a restart
+	oxCartTrip         *cartOnTheRoad // the trip under way, nil while the cart stands
 	waterfowlTick      waterfowlTickerState
 	familiarTick       familiarTickerState
 	music              Music        // who is playing the fiddle (fiddle.go)

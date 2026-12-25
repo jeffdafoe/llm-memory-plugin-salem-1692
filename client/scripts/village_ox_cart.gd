@@ -1,17 +1,28 @@
 extends Node
 ## The village's ox cart as the engine has it (LLM-1578; engine ox_cart.go). There is
-## one or none. world.gd feeds it the world read's `ox_cart`, the ox_cart_changed
-## frames, and the walk of whoever leads it (a walk of kind "ox_cart"); OxCart draws
-## the oxen and the cart.
+## one or none. world.gd feeds it the world read's `ox_cart` and the ox_cart_changed
+## frames; OxCart draws the oxen and the cart.
 ##
-## The engine moves the team a tile at a time, on a block of 2x2 tiles named by its
-## north-west one, and tells only the way. This walks that way at the engine's pace on
-## the middles of the blocks, leads the cart along it, and puts the driver beside the
-## oxen, on their left. When he has arrived the cart rolls on to its last block by
-## itself, and he is an ordinary villager again.
+## A frame comes for every tile the engine moves the team, on a block of 2x2 tiles named
+## by its north-west one. The cart is led along the middles of those blocks and never
+## farther, so it waits when the engine waits, and goes round when the engine goes
+## round. The way the driver's walk announces is not used for that: the engine can
+## change it.
+##
+## While somebody leads it, he is drawn beside the oxen, on their left. The engine has
+## him on the team's own tile.
 
+## How fast it goes, as a share of walking pace: the engine moves it on every second step
+## of the walkers (engine/sim/ox_cart.go OxCartStepDivisor).
+const OX_CART_PACE := 0.5
 const FACING_WAYS := {"east": Vector2.RIGHT, "south": Vector2.DOWN, "west": Vector2.LEFT, "north": Vector2.UP}
-const DRIVE_KIND := "ox_cart"
+## Farther than this from where it is bound, a new place is no step, px: it was put
+## there, or a stretch was missed.
+const NO_STEP := 72.0
+## Its pace by how far the engine is ahead, px: a little slow at first, so that it does
+## not stand at the end of every tile until the next frame comes.
+const NEAR := 32.0
+const FAR := 72.0
 ## Where the driver walks, from the middle of the pair: this far to their left, when
 ## they go up or down the screen and when they go across it; and a little lower, where
 ## the near ox's hooves are.
@@ -27,124 +38,109 @@ var world: Node2D = null
 ## The cart on the map, or null.
 var cart: OxCart = null
 
-var _led := Vector2.INF             # the last place it was led to
-var _goal := Vector2.INF            # where the standing cart belongs
-var _driver: Node2D = null          # who leads it, while he is on his way
+var _led := Vector2.ZERO            # the last place it was led to
+var _steps: Array[Vector2] = []     # the blocks the engine has gone on to since
+var _facing := ""
+var _driver := ""                   # the id of who leads it, "" while it stands
 
 ## The middle of the block of a north-west tile, in the world.
 static func block_middle(tile_x: int, tile_y: int) -> Vector2:
     return VillageApi.tile_to_world(tile_x, tile_y) + Vector2.ONE * float(VillageApi.tile_size) / 2.0
 
-## The cart as the engine tells it: the world read's ox_cart, or null for none.
+## The cart as the engine tells it: the ox_cart of the world read or of a frame, or
+## null for none.
 func apply(state) -> void:
+    var driver := str(state.get("driver", "")) if state is Dictionary else ""
+    if _driver != "" and driver != _driver:
+        _let_go(_driver)
+    _driver = driver
     if not (state is Dictionary):
-        _clear()
+        if cart != null and is_instance_valid(cart):
+            cart.queue_free()
+        cart = null
+        _steps.clear()
         return
     var at := block_middle(int(state.get("x", 0)), int(state.get("y", 0)))
-    var way: Vector2 = FACING_WAYS.get(str(state.get("facing", "south")), Vector2.DOWN)
-    if cart == null or not is_instance_valid(cart):
+    var facing := str(state.get("facing", "south"))
+    var bound: Vector2 = _led if _steps.is_empty() else _steps[-1]
+    var is_new := cart == null or not is_instance_valid(cart)
+    if is_new:
         cart = OxCart.new()
         cart.z_index = 10                       # among the villagers and the buildings
         world.objects_node.add_child(cart)
-        _put(at, way)
+    # On the same block with another facing: they turned it by hand.
+    if is_new or bound.distance_to(at) > NO_STEP or (bound == at and facing != _facing):
+        _led = at
+        _steps.clear()
+        cart.start(at, FACING_WAYS.get(facing, Vector2.DOWN))
+    elif bound != at:
+        _steps.append(at)
+    _facing = facing
     cart.set_load(int(state.get("wood", 0)), int(state.get("boards", 0)))
-    if str(state.get("driver", "")) != "":
-        _goal = Vector2.INF                     # his walk leads it
+
+## Whether this villager is on the road with the cart: then walk_driver draws him.
+func leads(npc_id: String) -> bool:
+    return cart != null and npc_id != "" and npc_id == _driver
+
+## He leads it no more. The frame that says where he stands comes next.
+func _let_go(npc_id: String) -> void:
+    var container: Node2D = world.placed_npcs.get(npc_id, null)
+    if container == null or not container.has_meta("walking") or not container.get_meta("walking").has("ox_cart"):
         return
-    _goal = at
-    if _led.distance_to(at) > OxCart.ROUNDING * 2.0:
-        _put(at, way)                           # put somewhere else, or a stretch was missed
+    container.remove_meta("walking")
+    world.play_npc_animation(container, str(container.get_meta("facing", "south")), "idle")
 
-func _clear() -> void:
-    if cart != null and is_instance_valid(cart):
-        cart.queue_free()
-    cart = null
-    _led = Vector2.INF
-    _goal = Vector2.INF
-
-func _put(at: Vector2, way: Vector2) -> void:
-    _led = at
-    cart.start(at, way)
-
-## A walk with the oxen (npc_walking of kind "ox_cart", or the rest of one when this
-## client loads).
-func take(container: Node2D, data: Dictionary) -> void:
+## His walk with the oxen, as npc_walking announces it. It marks him as walking for
+## whoever asks, and is what is drawn of him only when this client has not read the cart
+## yet.
+func announce(container: Node2D, data: Dictionary) -> void:
     var path: Array = []
     for p in data.get("path", []):
         path.append(block_middle(int(p.get("x", 0)), int(p.get("y", 0))))
     if path.is_empty():
         return
-    var start: Vector2 = path[0]
-    if _led != Vector2.INF and _led.distance_to(start) <= OxCart.ROUNDING:
-        # From where the cart is drawn, which is a little behind the engine's or ahead
-        # of it. Not back to the way's first block when that is passed already.
-        start = _led
-        if path.size() > 1 and start.distance_to(path[1]) <= path[0].distance_to(path[1]):
-            path.pop_front()
-    _driver = container
-    _goal = Vector2.INF
     container.set_meta("inside", false)
     container.visible = true
     container.set_meta("walking", {
-        "start_pos": start,
+        "start_pos": path[0],
         "path": path,
-        "speed": VillageApi.walk_speed_px_per_s() * world.OX_CART_PACE,
-        "started_at_s": _now(),
+        "speed": _pace(),
+        "started_at_s": Time.get_ticks_msec() / 1000.0,
         "attempt_id": int(data.get("attempt_id", 0)),
         "doors": [],
         "ox_cart": true,
     })
-    if cart != null and _led.distance_to(start) > OxCart.ROUNDING:
-        _put(start, path[1] - start if path.size() > 1 else Vector2.DOWN)
 
-## Each frame while somebody is on a walk with the oxen; world._process calls it in
-## place of the ordinary step.
+## Each frame while he leads it; world._process calls it in place of the ordinary step.
 func walk_driver(container: Node2D, delta: float) -> void:
-    var walk: Dictionary = container.get_meta("walking")
-    var left: float = (_now() - float(walk["started_at_s"])) * float(walk["speed"])
-    var at: Vector2 = walk["start_pos"]
-    var there := true
-    for to: Vector2 in walk["path"]:
-        var leg := at.distance_to(to)
-        if left < leg:
-            at = at.move_toward(to, left)
-            there = false
-            break
-        left -= leg
-        at = to
-    if cart == null:
-        container.position = at                 # its frame is still to come
-        return
-    if at != _led:
-        _led = at
-        cart.lead(at)
     var place := his_place()
     container.position = container.position.move_toward(place, CATCH_UP * delta)
     var by_them := container.position.distance_to(place) <= AT_HIS_PLACE
     var facing: String = cart.ox_facing if by_them else world.facing_from_vec(place - container.position)
     container.set_meta("facing", facing)
-    if there and bool(walk.get("finish_idle", false)):
-        container.remove_meta("walking")        # the arrival was before this client came
-        world.play_npc_animation(container, facing, "idle")
-        return
-    world.play_npc_animation(container, facing, "goad" if there and by_them else "drive" if by_them else "walk")
+    world.play_npc_animation(container, facing, "walk" if not by_them else "goad" if cart.is_standing() else "drive")
 
 ## Where the driver walks: on the left of the pair.
 func his_place() -> Vector2:
     var way := cart.axle_at().direction_to(cart.pair_at())
     return cart.pair_at() + Vector2(way.y, -way.x) * BESIDE + LOWER
 
+static func _pace() -> float:
+    return VillageApi.walk_speed_px_per_s() * OX_CART_PACE
+
 func _process(delta: float) -> void:
-    if _driver != null and (not is_instance_valid(_driver) or not is_driving(_driver)):
-        _driver = null
-    if cart == null or _driver != null or _goal == Vector2.INF or _led == _goal:
+    if cart == null or _steps.is_empty():
         return
-    _led = _led.move_toward(_goal, VillageApi.walk_speed_px_per_s() * world.OX_CART_PACE * delta)
-    cart.lead(_led)
-
-static func is_driving(container: Node2D) -> bool:
-    var walk = container.get_meta("walking") if container.has_meta("walking") else null
-    return walk is Dictionary and walk.has("ox_cart")
-
-func _now() -> float:
-    return world._walk_clock_override_s if world._walk_clock_override_s >= 0.0 else Time.get_ticks_msec() / 1000.0
+    var ahead := 0.0
+    var from := _led
+    for to in _steps:
+        ahead += from.distance_to(to)
+        from = to
+    var far := _pace() * delta * (0.85 if ahead < NEAR else 1.0 if ahead < FAR else 1.4)
+    while far > 0.0 and not _steps.is_empty():
+        var step := minf(far, _led.distance_to(_steps[0]))
+        _led = _led.move_toward(_steps[0], step)
+        far -= step
+        if _led == _steps[0]:
+            _steps.pop_front()
+        cart.lead(_led)

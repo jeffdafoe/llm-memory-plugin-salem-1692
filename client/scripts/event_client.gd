@@ -838,9 +838,9 @@ func _on_npc_walking(data: Dictionary) -> void:
         return
     var container: Node2D = world.placed_npcs[npc_id]
     if str(data.get("dest_kind", "")) == "ox_cart" and world.ox_cart != null:
-        # He leads the oxen (LLM-1578): the cart has the walk.
+        # He leads the oxen (LLM-1578), and is drawn beside them.
         world.end_well_walk_back(container)
-        world.ox_cart.take(container, data)
+        world.ox_cart.announce(container, data)
         npc_walking.emit(npc_id)
         return
 

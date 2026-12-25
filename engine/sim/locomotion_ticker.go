@@ -254,7 +254,7 @@ func EvaluateLocomotion(now time.Time) Command {
 					}
 				}
 				if actor.MoveIntent.Destination.Kind == MoveDestinationOxCart {
-					advanceOxCart(w, actor, grid, now) // on a way of its own, at half pace
+					advanceOxCart(w, actor, now) // on a way of its own, at half pace
 					continue
 				}
 				actorGrid := grid

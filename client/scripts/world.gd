@@ -165,9 +165,6 @@ var lantern_lights: Node = null
 
 ## The village's ox cart (LLM-1578, village_ox_cart.gd).
 var ox_cart: Node = null
-## How fast it goes, as a share of walking pace: the engine moves it on every second
-## step of the walkers (engine/sim/ox_cart.go OxCartStepDivisor).
-const OX_CART_PACE := 0.5
 # The figure at the treeline (LLM-844, treeline_figure.gd).
 var treeline_figure: Node = null
 # Saves the painted land (LLM-1489, terrain_saver.gd).
@@ -2463,7 +2460,7 @@ func _update_ground_decal(container: Node2D, on_water: bool) -> void:
 func _process(delta: float) -> void:
     for npc_id in placed_npcs:
         var container: Node2D = placed_npcs[npc_id]
-        if ox_cart != null and VillageOxCartScript.is_driving(container):
+        if ox_cart != null and ox_cart.leads(npc_id):
             ox_cart.walk_driver(container, delta)
         elif container.has_meta("walking"):
             _tick_npc_walk(container)

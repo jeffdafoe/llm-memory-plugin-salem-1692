@@ -3,6 +3,7 @@ package sim
 import (
 	"container/heap"
 	"math"
+	"sort"
 )
 
 // ox_cart_way.go — LLM-1578. How the ox cart finds its way.
@@ -48,11 +49,12 @@ const (
 	cartRoadCost = 20
 	cartRoomCost = 24  // for each blocked tile right beside the block
 	cartTurnCost = 60  // for a turn
+	cartLaneCost = 80  // for each blocked tile where the driver walks, on the left of the team
 	cartShyCost  = 120 // for each tile nearer than cartShyReach to a place it touched
 	cartShyReach = 4.0
 	// Where to stand near a door: how much a tile of carrying costs, and a tile of
 	// the block that is off the road.
-	cartCarryCost   = 200
+	cartCarryCost   = 400
 	cartOffRoadCost = 20
 )
 
@@ -127,6 +129,15 @@ func newCartGround(w *World, avoid []Position) (*cartGround, error) {
 	return g, nil
 }
 
+// cartFolkGround is an empty ground with nothing in the way but people.
+func cartFolkGround(standing []Position) *cartGround {
+	g := &cartGround{blocked: make([]bool, MapW*MapH)}
+	for _, p := range standing {
+		g.block(p.X, p.Y)
+	}
+	return g
+}
+
 func (g *cartGround) block(x, y int) {
 	if x >= 0 && x < MapW && y >= 0 && y < MapH {
 		g.blocked[y*MapW+x] = true
@@ -178,8 +189,8 @@ func (g *cartGround) blockCost(p GridPoint, shy []GridPoint) int {
 }
 
 // search finds the cheapest way from the block at from to any of the goals, each
-// with a price for ending there. The first step may be in any direction but back
-// where heading came from. The result begins with from. nil: there is no way.
+// with a price for ending there. The first step may be in any direction but straight
+// back into its own cart. The result begins with from. nil: there is no way.
 //
 // A* over (block, heading), because a turn costs.
 func (g *cartGround) search(from GridPoint, heading cartHeading, goals map[GridPoint]int, shy []GridPoint) []GridPoint {
@@ -233,7 +244,7 @@ func (g *cartGround) search(from GridPoint, heading cartHeading, goals map[GridP
 			if price[i] < 0 {
 				continue
 			}
-			c := cost + price[i]
+			c := cost + price[i] + g.laneCost(n, e)
 			if d != cartAnyway && e != d {
 				c += cartTurnCost
 			}
@@ -278,6 +289,29 @@ func (g *cartGround) search(from GridPoint, heading cartHeading, goals map[GridP
 		way = append(way, back[i])
 	}
 	return way
+}
+
+// cartLane are the two tiles beside the block at p where the driver walks when the
+// team goes on heading: on its left, as a drover does.
+func cartLane(p GridPoint, heading cartHeading) [2]GridPoint {
+	d := cartStep[heading]
+	left := GridPoint{X: d.Y, Y: -d.X}
+	if left.X != 0 {
+		x := p.X + (1+3*left.X)/2
+		return [2]GridPoint{{X: x, Y: p.Y}, {X: x, Y: p.Y + 1}}
+	}
+	y := p.Y + (1+3*left.Y)/2
+	return [2]GridPoint{{X: p.X, Y: y}, {X: p.X + 1, Y: y}}
+}
+
+func (g *cartGround) laneCost(p GridPoint, heading cartHeading) int {
+	cost := 0
+	for _, t := range cartLane(p, heading) {
+		if g.isBlocked(t.X, t.Y) {
+			cost += cartLaneCost
+		}
+	}
+	return cost
 }
 
 func inCartMap(p GridPoint) bool {
@@ -386,6 +420,33 @@ func (r *cartRig) mean() cartPlace {
 	return m
 }
 
+func (r *cartRig) clone() *cartRig {
+	cp := *r
+	cp.track = append([]cartPlace(nil), r.track...)
+	return &cp
+}
+
+// step leads it from one block to the next, and adds what it touches on the way to
+// each of the grounds' sets.
+func (r *cartRig) step(from, to GridPoint, on ...cartTouching) {
+	a, b := cartMiddle(from), cartMiddle(to)
+	steps := int(TileSize / cartDriveStep)
+	for s := 1; s <= steps; s++ {
+		t := float64(s) / float64(steps)
+		r.lead(cartPlace{x: a.x + (b.x-a.x)*t, y: a.y + (b.y-a.y)*t})
+		if s%2 == 0 {
+			for _, o := range on {
+				r.touches(o.ground, o.into)
+			}
+		}
+	}
+}
+
+type cartTouching struct {
+	ground *cartGround
+	into   map[GridPoint]bool
+}
+
 func (r *cartRig) lead(to cartPlace) {
 	r.track = append(r.track[1:], to)
 	r.pair = r.mean()
@@ -428,45 +489,26 @@ func (g *cartGround) under(at cartPlace, dx, dy, dist, halfLength, halfWidth flo
 	}
 }
 
-// touchedOn drives a way in the head and lists the blocked tiles that the oxen or
-// the cart would go over, in reading order. What they are over before the first step
-// does not count: they stand there already.
-func (g *cartGround) touchedOn(way []GridPoint, heading cartHeading) []GridPoint {
-	if len(way) < 2 {
-		return nil
-	}
-	if heading == cartAnyway {
-		heading = cartHeadingOf(way[0], way[1])
-	}
-	rig := newCartRig(way[0], heading)
+// touchedOn drives a way in the head, from the pose the rig is in, and lists the
+// blocked tiles that the oxen or the cart would go over, in reading order. What they
+// are over before the first step does not count: they stand there already.
+func (g *cartGround) touchedOn(way []GridPoint, rig *cartRig) []GridPoint {
+	rig = rig.clone()
 	before, over := map[GridPoint]bool{}, map[GridPoint]bool{}
 	rig.touches(g, before)
-	steps := int(TileSize / cartDriveStep)
 	for i := 1; i < len(way); i++ {
-		a, b := cartMiddle(way[i-1]), cartMiddle(way[i])
-		for s := 1; s <= steps; s++ {
-			t := float64(s) / float64(steps)
-			rig.lead(cartPlace{x: a.x + (b.x-a.x)*t, y: a.y + (b.y-a.y)*t})
-			if s%2 == 0 {
-				rig.touches(g, over)
-			}
-		}
+		rig.step(way[i-1], way[i], cartTouching{g, over})
 	}
 	var out []GridPoint
-	for y := 0; y < MapH && len(out) < len(over); y++ {
-		for x := 0; x < MapW; x++ {
-			if p := (GridPoint{X: x, Y: y}); over[p] {
-				out = append(out, p)
-			}
-		}
-	}
-	kept := out[:0]
-	for _, p := range out {
+	for p := range over {
 		if !before[p] {
-			kept = append(kept, p)
+			out = append(out, p)
 		}
 	}
-	return kept
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Y < out[j].Y || out[i].Y == out[j].Y && out[i].X < out[j].X
+	})
+	return out
 }
 
 func cartHeadingOf(a, b GridPoint) cartHeading {
@@ -478,17 +520,18 @@ func cartHeadingOf(a, b GridPoint) cartHeading {
 	return cartAnyway
 }
 
-// way finds the cart's way to one of the goals and checks it: searched again round
-// what it would touch, up to cartWayTries times. The second result is what the way
-// still touches, nil for a clear one. A nil way: there is none.
-func (g *cartGround) way(from GridPoint, heading cartHeading, goals map[GridPoint]int) ([]GridPoint, []GridPoint) {
+// way finds the cart's way to one of the goals, from the pose the rig is in, and
+// checks it: searched again round what it would touch, up to cartWayTries times. The
+// second result is what the way still touches, nil for a clear one. A nil way: there
+// is none.
+func (g *cartGround) way(from GridPoint, heading cartHeading, rig *cartRig, goals map[GridPoint]int) ([]GridPoint, []GridPoint) {
 	var shy, best, bestTouched []GridPoint
 	for range cartWayTries {
 		way := g.search(from, heading, goals, shy)
 		if way == nil {
 			break
 		}
-		touched := g.touchedOn(way, heading)
+		touched := g.touchedOn(way, rig)
 		if best == nil || len(touched) < len(bestTouched) {
 			best, bestTouched = way, touched
 		}
