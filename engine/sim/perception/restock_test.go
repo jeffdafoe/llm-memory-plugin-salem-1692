@@ -1719,3 +1719,51 @@ func TestRestockMarginVerdictAsksWhenNotEarning(t *testing.T) {
 		}
 	}
 }
+
+// TestRestocking_AHandOfHisOwnPlace (LLM-1528): the sawyer's son has logs to sell and works
+// at the same mill. The sawyer never reads a way to his own mill: he reads "buy it here"
+// when the two can deal, and otherwise who has them.
+func TestRestocking_AHandOfHisOwnPlace(t *testing.T) {
+	const waits = "Enos Garrick, who works at the Sawmill with you, has log to sell, but is not with you just now."
+	for _, c := range []struct {
+		name            string
+		sawyerIn, sonIn sim.StructureID
+		sawyerTalk      sim.HuddleID
+		here            bool
+	}{
+		{"the son is out", "mill", "", "", false},
+		{"both are in", "mill", "mill", "", true},
+		{"the sawyer talks to a customer", "mill", "mill", "customer", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sawyer := &sim.ActorSnapshot{DisplayName: "Jotham Garrick", Coins: 40, WorkStructureID: "mill", InsideStructureID: c.sawyerIn, CurrentHuddleID: c.sawyerTalk,
+				Inventory: map[sim.ItemKind]int{}, RestockPolicy: buyPolicy("log", 24), Acquaintances: map[string]sim.Acquaintance{"Enos Garrick": {}}}
+			son := &sim.ActorSnapshot{DisplayName: "Enos Garrick", WorkStructureID: "mill", InsideStructureID: c.sonIn,
+				Inventory: map[sim.ItemKind]int{"log": 12}, RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "log", Source: sim.RestockSourceForage, Max: 48}}}}
+			snap := &sim.Snapshot{
+				PublishedAt:       time.Date(2026, 5, 30, 12, 0, 0, 0, time.UTC),
+				Actors:            map[sim.ActorID]*sim.ActorSnapshot{"sawyer": sawyer, "son": son},
+				Structures:        map[sim.StructureID]*sim.Structure{"mill": {ID: "mill", DisplayName: "Sawmill"}},
+				ItemKinds:         map[sim.ItemKind]*sim.ItemKindDef{"log": {Name: "log", DisplayLabel: "log"}},
+				RestockReorderPct: 25,
+			}
+			v := buildRestocking(snap, "sawyer", sawyer)
+			if v == nil || len(v.Items) != 1 {
+				t.Fatalf("no line about logs: %+v", v)
+			}
+			var b strings.Builder
+			renderRestocking(&b, v)
+			out := b.String()
+			if len(v.Items[0].Vendors) != 0 || strings.Contains(out, "destination") {
+				t.Errorf("he is sent to his own mill:\n%s", out)
+			}
+			if got := v.Items[0].CoPresentSeller == "Enos Garrick"; got != c.here {
+				t.Errorf("buy it here = %v, want %v:\n%s", got, c.here, out)
+			}
+			if got := strings.Contains(out, waits) && strings.Contains(out, "Buy it when they come to you."); got == c.here {
+				t.Errorf("the waiting line = %v, want %v:\n%s", got, !c.here, out)
+			}
+			t.Log(out)
+		})
+	}
+}

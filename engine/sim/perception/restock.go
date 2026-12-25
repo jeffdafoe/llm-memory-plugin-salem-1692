@@ -419,6 +419,10 @@ const (
 	// the churn round trip, not a restock. Like its siblings it is a remembered
 	// outcome, and the supplier returns as a destination when the memory lapses.
 	restockBlockSoldToThem
+	// restockBlockHandOut — the seller works at the buyer's own place and is not with him
+	// (LLM-1528: the sawyer's son, with the logs he felled). "Walk to the Sawmill" is no
+	// way for the man who stands in it, so he waits for the other to come to him.
+	restockBlockHandOut
 )
 
 // RestockBlockedSupplier is a supplier of a low item that the buyer cannot transact
@@ -436,6 +440,8 @@ const (
 type RestockBlockedSupplier struct {
 	StructureLabel string
 	Reason         restockBlockReason
+	// Seller is the hand's name for restockBlockHandOut, "" when the buyer does not know it.
+	Seller string
 }
 
 // buildRestocking builds the restock view for actorSnap, or nil when the actor
@@ -997,6 +1003,14 @@ func vendorsFromOffers(snap *sim.Snapshot, buyerID sim.ActorID, buyerSnap *sim.A
 	var blocked []RestockBlockedSupplier
 	for structureID, p := range best {
 		label := vendorStructureLabel(p.structure)
+		// LLM-1528: a hand of the buyer's own place is no destination. In the room, the
+		// buy-here line names him (coPresentSellerForItem); else he is waited for.
+		if structureID == buyerSnap.WorkStructureID {
+			if seller := snap.Actors[p.vendorID]; seller == nil || !sc.sellerCoPresent(seller) {
+				blocked = append(blocked, RestockBlockedSupplier{StructureLabel: label, Reason: restockBlockHandOut, Seller: knownKeeperName(snap, buyerSnap, p.vendorID)})
+			}
+			continue
+		}
 		// LLM-216: a supplier the buyer remembers finding shut is not a destination,
 		// mirroring the seek-work directory (buildSeekWorkPlaces). Annotating it — the
 		// old ZBBS-HOME-353 / LLM-126 "found it shut up" posture — left the weak model
@@ -1762,7 +1776,7 @@ func renderWalkToVendors(b *strings.Builder, vendors []RestockVendor) {
 func renderBlockedItem(b *strings.Builder, it RestockItemView) {
 	fmt.Fprintf(b, "- You have %d %s on hand, and no way to restock just now.\n",
 		it.CurrentQty, sanitizeInline(it.ItemLabel))
-	noMeans, shut, standoff, soldToThem := false, false, false, false
+	noMeans, shut, standoff, soldToThem, handOut := false, false, false, false, false
 	for _, bl := range it.Blocked {
 		switch bl.Reason {
 		case restockBlockNoMeans:
@@ -1781,6 +1795,14 @@ func renderBlockedItem(b *strings.Builder, it RestockItemView) {
 			soldToThem = true
 			fmt.Fprintf(b, "  - %s sells %s, but that is where your own went — you sold it to them yourself a few hours past.\n",
 				sanitizeInline(bl.StructureLabel), sanitizeInline(it.ItemLabel))
+		case restockBlockHandOut:
+			handOut = true
+			who := sanitizeInline(bl.Seller)
+			if who == "" {
+				who = "Somebody"
+			}
+			fmt.Fprintf(b, "  - %s, who works at %s with you, has %s to sell, but is not with you just now.\n",
+				who, sim.WithDefiniteArticle(sanitizeInline(bl.StructureLabel)), sanitizeInline(it.ItemLabel))
 		default:
 			shut = true
 			fmt.Fprintf(b, "  - %s sells %s, but you called there and found it shut.\n",
@@ -1811,6 +1833,9 @@ func renderBlockedItem(b *strings.Builder, it RestockItemView) {
 		// So the resolution points at the other suppliers, or at making more, and
 		// leaves the sale standing as the settled thing it is.
 		b.WriteString("  Let it go — what you sold is theirs now. Look to another supplier, or to your own making, before you go buying it back.\n")
+	}
+	if handOut {
+		b.WriteString("  Buy it when they come to you.\n")
 	}
 }
 

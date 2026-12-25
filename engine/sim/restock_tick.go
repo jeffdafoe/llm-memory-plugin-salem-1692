@@ -346,6 +346,16 @@ func actorHasBuyPath(w *World, a *Actor, item ItemKind, now time.Time) bool {
 		if a.CurrentHuddleID != "" && vendor.CurrentHuddleID == a.CurrentHuddleID && vendor.DisplayName != "" {
 			return true
 		}
+		// LLM-1528: a seller who works at the buyer's own place (the sawyer's son with his
+		// logs). There is nowhere to walk: he is in the room and the buyer free to turn to
+		// him (the cue's sellerCoPresent), or he is no path.
+		if vendor.WorkStructureID == a.WorkStructureID {
+			if vendor.DisplayName != "" && a.CurrentHuddleID == "" && a.InsideStructureID == a.WorkStructureID && vendor.InsideStructureID == a.WorkStructureID &&
+				DrawableIntoBuildingConversation(vendor.State, RoomScopeIn(w.Structures, vendor.InsideStructureID, vendor.InsideRoomID)) {
+				return true
+			}
+			continue
+		}
 		// Walk-to drops (LLM-216): a supplier remembered shut, or one whose
 		// remembered price the purse can't cover, is not a destination. A
 		// batch-pinned buyer has no walk-to path at all (see doc above).

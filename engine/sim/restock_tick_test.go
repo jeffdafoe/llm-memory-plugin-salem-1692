@@ -1237,3 +1237,34 @@ func TestActorHasBuyPath_Gates(t *testing.T) {
 		t.Error("a buyer with neither coin nor goods must not have a buy path — nothing could settle the payment")
 	}
 }
+
+// TestActorHasBuyPath_AHandOfHisOwnPlace (LLM-1528): the sawyer's son sells him logs and
+// works at the same mill. He is a path when the two can deal in the room, never a walk.
+func TestActorHasBuyPath_AHandOfHisOwnPlace(t *testing.T) {
+	now := time.Now().UTC()
+	for _, c := range []struct {
+		name   string
+		change func(sawyer, son *Actor)
+		want   bool
+	}{
+		{"the son is out", func(_, son *Actor) { son.InsideStructureID = "" }, false},
+		{"both are in", func(_, _ *Actor) {}, true},
+		{"both are in, mid-batch", func(sawyer, _ *Actor) { sawyer.ProductionActivity = &ProductionActivity{} }, true},
+		{"the sawyer talks to a customer", func(sawyer, _ *Actor) { sawyer.CurrentHuddleID = "customer" }, false},
+		{"they talk to each other", func(sawyer, son *Actor) { sawyer.CurrentHuddleID, son.CurrentHuddleID = "both", "both" }, true},
+		{"the son sleeps there", func(_, son *Actor) { son.State = StateSleeping }, false},
+		{"the sawyer is out, the son in", func(sawyer, _ *Actor) { sawyer.InsideStructureID = "" }, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sawyer := reseller("sawyer", KindNPCStateful, "log", 24, 0)
+			w := restockWorld(sawyer)
+			son := addSupplier(w, "son", "log")
+			sawyer.WorkStructureID = son.WorkStructureID
+			sawyer.InsideStructureID, son.InsideStructureID = son.WorkStructureID, son.WorkStructureID
+			c.change(sawyer, son)
+			if got := actorHasBuyPath(w, sawyer, "log", now); got != c.want {
+				t.Errorf("a path = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
