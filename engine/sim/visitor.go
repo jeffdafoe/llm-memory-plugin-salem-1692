@@ -431,6 +431,7 @@ func TickVisitorCascade(inputs VisitorTickInputs) Command {
 			// at dusk. Cost is bounded by VisitorMaxConcurrent and the spawn
 			// permille. Pacing before spawn so a freshly-spawned visitor
 			// (still walking in from the road) isn't paced on its spawn tick.
+			tendVisitorCarts(w, inputs.Now)
 			dispatchVisitorPacing(w, inputs, &t)
 			dispatchVisitorSpawn(w, inputs, &t)
 			return t, nil
@@ -494,6 +495,16 @@ const (
 // MoveActor (its pre-LLM-701 telemetry); DepartVisitor reports a walk only for
 // despawnWalkStarted. MUST run on the world goroutine.
 func beginVisitorDespawn(w *World, id ActorID, actor *Actor, now time.Time, r *rand.Rand) despawnOutcome {
+	if c := visitorCart(w, id); c != nil {
+		// Home the way he came, with his horse and cart (visitor_cart.go). On the road
+		// with it already, he is sent out from where he ties it up.
+		if c.Driver == id || leaveWithCart(w, actor, c, now) {
+			actor.VisitorState.Phase = VisitorPhaseDeparting
+			return despawnWalkStarted
+		}
+		// He cannot: he goes on foot, and nobody sees the cart again.
+		removeVisitorCart(w, id, now)
+	}
 	// Pick a fresh anchor (any visitor destination) to validate the
 	// edge tile is connected to the village core. If no destination
 	// is placed at all, leave the visitor alone — cleanup will
@@ -544,52 +555,64 @@ func dispatchVisitorCleanup(w *World, inputs VisitorTickInputs, t *VisitorCascad
 		if actor == nil || actor.VisitorState == nil {
 			continue
 		}
-		if !now.After(actor.VisitorState.ExpiresAt.Add(grace)) {
+		until := actor.VisitorState.ExpiresAt.Add(grace)
+		if c := visitorCart(w, id); c != nil && c.Driver == id {
+			until = until.Add(2 * grace) // on his way out, which with a cart takes longer
+		}
+		if !now.After(until) {
 			continue
 		}
-		// LLM-372: a promoted returner leaving schedules its comeback — stamp
-		// last_seen + next_return_at on the durable row before the actor row goes.
-		// A one-shot (unpromoted) visitor has no RecurringID and is simply gone.
-		if actor.VisitorState.RecurringID != "" {
-			w.scheduleReturnerDeparture(RecurringVisitorID(actor.VisitorState.RecurringID),
-				now, r, w.Settings.VisitorReturnMinDays, w.Settings.VisitorReturnMaxDays)
-		}
-		// LLM-1114: his open orders close now, while he is still in w.Actors, so
-		// the settlement can find him. His id comes back with him on his next
-		// visit, so an order left open would refund or deliver into that visit.
-		expireVisitorOrdersAtDeparture(w, id, now)
-		// A persona who arrived before LLM-1114 carries a random id for this
-		// visit; his records move to his fixed id as he leaves, so the village's
-		// memory of him is found under the id he will come back with.
-		rekeyLegacyVisitorRecords(w, id, actor.DisplayName)
-		// LLM-901: a visitor can still be in a huddle here although his despawn
-		// walk left one (live: the messenger was eating breakfast at the Inn when
-		// cleanup ran). He must leave it properly, or he stays in Members as
-		// "a stranger" to everyone present.
-		leaveHuddleBeforeRemoval(w, actor, now)
-		// Capture before-removal state for the event.
-		evt := &ActorDeparted{
-			ActorID:               id,
-			DisplayName:           actor.DisplayName,
-			LastInsideStructureID: actor.InsideStructureID,
-			LastPosition:          actor.Pos,
-			VisitorContext:        cloneVisitorState(actor.VisitorState),
-			At:                    now,
-		}
-		// Emit BEFORE removal so subscribers can still look up the actor
-		// in w.Actors mid-event if they need to. The event already carries
-		// the load-bearing pre-removal fields directly, but the actor row
-		// remains reachable for any subscriber that wants more (e.g. a
-		// future debug logger reading Acquaintances).
-		w.emit(evt)
-		// Remove from secondary indices. setActorInsideStructure handles
-		// outdoorActors / actorsByStructure transitions when we drop the
-		// actor's inside flag; huddle membership was already left above.
-		setActorInsideStructure(w, actor, "")
-		delete(w.outdoorActors, id)
-		delete(w.Actors, id)
+		removeVisitor(w, id, actor, now, r)
 		t.CleanedUp++
 	}
+}
+
+// removeVisitor takes a traveler out of the village, with all that hangs on him.
+//
+// MUST be called from inside a Command.Fn.
+func removeVisitor(w *World, id ActorID, actor *Actor, now time.Time, r *rand.Rand) {
+	removeVisitorCart(w, id, now)
+	// LLM-372: a promoted returner leaving schedules its comeback — stamp
+	// last_seen + next_return_at on the durable row before the actor row goes.
+	// A one-shot (unpromoted) visitor has no RecurringID and is simply gone.
+	if actor.VisitorState.RecurringID != "" {
+		w.scheduleReturnerDeparture(RecurringVisitorID(actor.VisitorState.RecurringID),
+			now, r, w.Settings.VisitorReturnMinDays, w.Settings.VisitorReturnMaxDays)
+	}
+	// LLM-1114: his open orders close now, while he is still in w.Actors, so
+	// the settlement can find him. His id comes back with him on his next
+	// visit, so an order left open would refund or deliver into that visit.
+	expireVisitorOrdersAtDeparture(w, id, now)
+	// A persona who arrived before LLM-1114 carries a random id for this
+	// visit; his records move to his fixed id as he leaves, so the village's
+	// memory of him is found under the id he will come back with.
+	rekeyLegacyVisitorRecords(w, id, actor.DisplayName)
+	// LLM-901: a visitor can still be in a huddle here although his despawn
+	// walk left one (live: the messenger was eating breakfast at the Inn when
+	// cleanup ran). He must leave it properly, or he stays in Members as
+	// "a stranger" to everyone present.
+	leaveHuddleBeforeRemoval(w, actor, now)
+	// Capture before-removal state for the event.
+	evt := &ActorDeparted{
+		ActorID:               id,
+		DisplayName:           actor.DisplayName,
+		LastInsideStructureID: actor.InsideStructureID,
+		LastPosition:          actor.Pos,
+		VisitorContext:        cloneVisitorState(actor.VisitorState),
+		At:                    now,
+	}
+	// Emit BEFORE removal so subscribers can still look up the actor
+	// in w.Actors mid-event if they need to. The event already carries
+	// the load-bearing pre-removal fields directly, but the actor row
+	// remains reachable for any subscriber that wants more (e.g. a
+	// future debug logger reading Acquaintances).
+	w.emit(evt)
+	// Remove from secondary indices. setActorInsideStructure handles
+	// outdoorActors / actorsByStructure transitions when we drop the
+	// actor's inside flag; huddle membership was already left above.
+	setActorInsideStructure(w, actor, "")
+	delete(w.outdoorActors, id)
+	delete(w.Actors, id)
 }
 
 // expireVisitorOrdersAtDeparture closes every Ready order in which the departing
@@ -995,10 +1018,23 @@ func spawnVisitor(w *World, inputs VisitorTickInputs, t *VisitorCascadeTelemetry
 		log.Printf("sim/visitor: dispatchSpawn build walk grid: %v", err)
 		return
 	}
-	edgeTile, ok := pickVisitorEdgeTileFor(w, grid, destID, destAnchor, r)
-	if !ok {
-		log.Printf("sim/visitor: dispatchSpawn: no valid edge tile this cycle; skipping")
-		return
+	// The cider mill's trader has a horse and a cart (visitor_cart.go), if there is a
+	// post to tie it to and a road for it. Else he comes on foot, like everybody.
+	ciderTrader := trade != nil && trade == shortageErrand && trade.Direction == TradeDirectionBuy
+	var edgeTile Position
+	var cartFacing string
+	var cartPost VillageObjectID
+	withCart := false
+	if ciderTrader {
+		if cartPost, withCart = hitchingPostNear(w, destID); withCart {
+			edgeTile, cartFacing, withCart = visitorCartStart(w, cartPost, r)
+		}
+	}
+	if !withCart {
+		if edgeTile, ok = pickVisitorEdgeTileFor(w, grid, destID, destAnchor, r); !ok {
+			log.Printf("sim/visitor: dispatchSpawn: no valid edge tile this cycle; skipping")
+			return
+		}
 	}
 
 	// Departure is schedule-anchored to the next daybreak (LLM-373), replacing the
@@ -1031,7 +1067,6 @@ func spawnVisitor(w *World, inputs VisitorTickInputs, t *VisitorCascadeTelemetry
 	// lodging barter + trade-talk flavor).
 	var pack map[ItemKind]int
 	var purse int
-	ciderTrader := trade != nil && trade == shortageErrand && trade.Direction == TradeDirectionBuy
 	switch {
 	case trade != nil && trade.Carter:
 		// A carter (carter.go) arrives empty-packed with the coin his route's buy
@@ -1210,7 +1245,9 @@ func spawnVisitor(w *World, inputs VisitorTickInputs, t *VisitorCascadeTelemetry
 	// Entry policy decides interior vs a visitor slot; leaveHuddle=false (a fresh spawn
 	// is in no conversation). A dead-end leaves him at the edge tile for despawn/cleanup
 	// after the stay window.
-	issueVisitorWalk(w, id, destID, inputs.Now)
+	if !withCart || !bringVisitorCart(w, visitor, cartPost, cartFacing, inputs.Now) {
+		issueVisitorWalk(w, id, destID, inputs.Now)
+	}
 	t.Spawned++
 	log.Printf("sim/visitor: spawn %s (id=%s, archetype=%s, origin=%s, disposition=%s, depart=%s, anchor=%s, edge=(%d,%d))",
 		displayName, id, profile.Archetype, profile.Origin, profile.Disposition,

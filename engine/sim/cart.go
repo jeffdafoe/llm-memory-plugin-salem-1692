@@ -385,8 +385,8 @@ func DriveCartToObject(id ActorID, cart CartID, object VillageObjectID, now time
 			return nil, ErrVillageObjectNotFound
 		}
 		if isHitchingPost(w, obj) {
-			return driveCart(w, id, cart, object, now, func(*cartGround, *WalkGrid) map[GridPoint]int {
-				return stopsAtPost(obj.Pos.Tile())
+			return driveCart(w, id, cart, object, now, func(ground *cartGround, _ *WalkGrid) map[GridPoint]int {
+				return roomAtPost(ground, cartBuilds[w.Environment.Carts[cart].Kind], obj.Pos.Tile())
 			})
 		}
 		at, ok := effectiveObjectLoiterTile(w, object)
@@ -778,8 +778,12 @@ func arriveWithCart(w *World, a *Actor, now time.Time) {
 	if left.Post != "" {
 		faceThePost(w, id, now)
 	}
-	stepBesideCart(w, a, w.Environment.Carts[id])
+	c := w.Environment.Carts[id]
+	stepBesideCart(w, a, c)
 	finishArrival(w, a, dest, attempt, now)
+	if a.MoveIntent == nil {
+		visitorDroveCart(w, a, c, now)
+	}
 }
 
 // stopCart ends a trip that cannot go on. The cart stands where it is.

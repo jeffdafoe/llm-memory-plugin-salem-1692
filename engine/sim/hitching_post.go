@@ -25,6 +25,35 @@ func stopsAtPost(post Position) map[GridPoint]int {
 	return stops
 }
 
+// roomAtPost lists those of them where the cart has room when its team looks at the post;
+// where there is none, those where the team itself fits.
+func roomAtPost(ground *cartGround, build *cartBuild, post Position) map[GridPoint]int {
+	fits, room := map[GridPoint]int{}, map[GridPoint]int{}
+	for p, price := range stopsAtPost(post) {
+		if !inCartMap(p) || !ground.fits(p) {
+			continue
+		}
+		fits[p] = price
+		under := map[GridPoint]bool{}
+		c := Cart{At: p, Facing: facingPost(p, post)}
+		if newCartRig(build, p, c.heading()).touches(ground, under); len(under) == 0 {
+			room[p] = price
+		}
+	}
+	if len(room) > 0 {
+		return room
+	}
+	return fits
+}
+
+// facingPost is the way a team on a block at a post looks at it.
+func facingPost(at GridPoint, post Position) string {
+	if post.X > at.X {
+		return "east"
+	}
+	return "west"
+}
+
 // faceThePost turns a team that has come to its post toward it, if there is room.
 func faceThePost(w *World, id CartID, now time.Time) {
 	c := w.Environment.Carts[id]
@@ -32,10 +61,7 @@ func faceThePost(w *World, id CartID, now time.Time) {
 	if post == nil {
 		return
 	}
-	facing := "west"
-	if post.Pos.Tile().X > c.At.X {
-		facing = "east"
-	}
+	facing := facingPost(c.At, post.Pos.Tile())
 	turned := *c
 	turned.Facing = facing
 	ground, err := newCartGround(w, id, movingCarts(w, id, c.At))

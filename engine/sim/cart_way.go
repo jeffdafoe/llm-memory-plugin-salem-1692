@@ -540,3 +540,15 @@ func (g *cartGround) way(from GridPoint, heading cartHeading, rig *cartRig, goal
 	}
 	return best, bestTouched
 }
+
+// sortedTiles lists the tiles of a map in reading order.
+func sortedTiles[V any](tiles map[GridPoint]V) []GridPoint {
+	out := make([]GridPoint, 0, len(tiles))
+	for p := range tiles {
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Y < out[j].Y || out[i].Y == out[j].Y && out[i].X < out[j].X
+	})
+	return out
+}

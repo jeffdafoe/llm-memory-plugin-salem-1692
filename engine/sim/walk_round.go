@@ -54,20 +54,29 @@ func chooseWay(w *World, actor *Actor, grid *WalkGrid, path []GridPoint) []GridP
 	if on := wayTheyAreOn(actor, grid, path[len(path)-1]); on != nil && len(on) <= longest {
 		path = on
 	}
-	avoid := peopleInTheWay(w, actor, path)
+	people := peopleInTheWay(w, actor, path)
+	var cart []GridPoint
 	if ahead := path[1:min(len(path), 1+walkSeesOncoming)]; slices.ContainsFunc(ahead, func(tile GridPoint) bool { return carts[tile] }) {
-		avoid = slices.AppendSeq(avoid, maps.Keys(carts))
+		cart = slices.Collect(maps.Keys(carts))
 	}
-	if len(avoid) == 0 {
+	if len(people) == 0 && len(cart) == 0 {
 		return path
 	}
 	here, goal := path[0], path[len(path)-1]
-	avoid = slices.DeleteFunc(avoid, func(tile GridPoint) bool { return tile == here || tile == goal })
-	round := FindPathBlocking(grid, here, goal, avoid)
-	if len(round) < 2 || len(round) > longest {
-		return shortest // and wait, or squeeze past (advanceActorViaReroute)
+	// Round all of them, or else round the cart, or else round the people.
+	for _, avoid := range [3][]GridPoint{append(slices.Clone(people), cart...), cart, people} {
+		avoid = slices.DeleteFunc(slices.Clone(avoid), func(tile GridPoint) bool { return tile == here || tile == goal })
+		if len(avoid) == 0 {
+			continue
+		}
+		if round := FindPathBlocking(grid, here, goal, avoid); len(round) >= 2 && len(round) <= longest {
+			return round
+		}
+		if len(people) == 0 || len(cart) == 0 {
+			break // the other tries are the same one
+		}
 	}
-	return round
+	return shortest // and wait, or squeeze past (advanceActorViaReroute)
 }
 
 // cartsNear is the tiles under the carts near a walker, with those that a cart on the
