@@ -20,9 +20,13 @@ const (
 	// cartGivesWayAfter is how many steps the one who has the right of way waits before
 	// he gives way himself, because the other one cannot.
 	cartGivesWayAfter = 8
-	// cartHoldsLong is how many steps a cart waits for another one at most. Then the
-	// trip ends there, and the other finds a way round a cart that stands.
-	cartHoldsLong = 90
+	// cartHoldsLong is how many steps a cart waits for another one at a time, and
+	// cartHoldsInAll on a whole trip. Then the trip ends there, and the other finds a way
+	// round a cart that stands.
+	cartHoldsLong  = 90
+	cartHoldsInAll = 240
+	// cartGivesWayMost is how often he gives way on a trip.
+	cartGivesWayMost = 4
 	// cartTurnsForCarts is how often he takes another way round carts on one trip. After
 	// that he waits: two who both go round each other could do it for ever.
 	cartTurnsForCarts = 6
@@ -37,6 +41,11 @@ const (
 // cartAsideRoom is how many tiles off the other's way the team stands there, tried in
 // this order: the farther, the surer that the cart behind it is off that way as well.
 var cartAsideRoom = [4]int{5, 3, 2, 1}
+
+// cartTraffic counts what other carts have cost a trip so far, over all the ways it took.
+type cartTraffic struct {
+	turned, gaveWay, held int
+}
 
 // everyTile is a ground on which nothing is free, to ask which tiles something is over.
 var everyTile = func() *cartGround {
@@ -154,18 +163,25 @@ func cartAhead(w *World, c *Cart, ahead []GridPoint) *Cart {
 func mindOtherCart(w *World, a *Actor, c, other *Cart, trip *cartOnTheRoad, left int, now time.Time) {
 	held := trip.heldByCart
 	trip.heldByCart++
-	// Every third step: a search costs, and the other one has to move for a new answer.
-	turned := trip.turnedForCarts
-	if held%3 == 0 && turned < cartTurnsForCarts && turnCartAside(w, a, c, inTheWayOfCart(w, a.ID, c), left+cartRoundPeople, now) {
-		w.stateOf(c.ID).trip.turnedForCarts = turned + 1
+	trip.traffic.held++
+	if held >= cartHoldsLong || trip.traffic.held >= cartHoldsInAll {
+		stopCart(w, a, MoveStoppedBlocked, now)
 		return
+	}
+	// Every third step: a search costs, and the other one has to move for a new answer.
+	if held%3 == 0 && trip.traffic.turned < cartTurnsForCarts {
+		trip.traffic.turned++
+		if turnCartAside(w, a, c, inTheWayOfCart(w, a.ID, c), left+cartRoundPeople, now) {
+			return
+		}
+		trip.traffic.turned--
 	}
 	towardsMe := meet(cartGoesOver(w, other, cartWayAhead(w, other, 2*cartLooksAhead)), cartStandsOn(w, c))
-	if towardsMe && held%3 == 0 && (c.ID > other.ID || held >= cartGivesWayAfter) && giveWay(w, a, c, other, now) {
-		return
-	}
-	if held >= cartHoldsLong {
-		stopCart(w, a, MoveStoppedBlocked, now)
+	if towardsMe && held%3 == 0 && trip.traffic.gaveWay < cartGivesWayMost && (c.ID > other.ID || held >= cartGivesWayAfter) {
+		trip.traffic.gaveWay++
+		if !giveWay(w, a, c, other, now) {
+			trip.traffic.gaveWay--
+		}
 	}
 }
 
@@ -245,7 +261,8 @@ func cartEndsOn(w *World, c *Cart, facing string, way []GridPoint) map[GridPoint
 func goOnFromAside(w *World, a *Actor, c *Cart, trip *cartOnTheRoad, now time.Time) {
 	held := trip.heldByCart
 	trip.heldByCart++
-	if held >= cartHoldsLong {
+	trip.traffic.held++
+	if held >= cartHoldsLong || trip.traffic.held >= cartHoldsInAll {
 		stopCart(w, a, MoveStoppedBlocked, now)
 		return
 	}

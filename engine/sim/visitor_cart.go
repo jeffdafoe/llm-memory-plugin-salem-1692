@@ -17,7 +17,8 @@ import (
 //
 // Nothing of this can hold him up: where there is no post, no way for a cart, or the
 // cart is stuck, he comes, stays and leaves on foot. The cart is his (Cart.Owner), and
-// goes when he goes, however that is.
+// goes when he goes, however that is. A cart that is stuck on its way in stands there
+// till he goes home; one that is stuck on its way out is given up (goHomeWithCart).
 
 const (
 	// visitorPostReach is how far a hitching post may be from where he is bound.
@@ -25,6 +26,8 @@ const (
 	// visitorCartTries is at how many of the roads' ends he looks for a way in. A search
 	// costs the most when there is none.
 	visitorCartTries = 8
+	// visitorCartGivesUp is how long after daybreak a traveler tries to get his cart away.
+	visitorCartGivesUp = 2 * time.Minute
 	// visitorCartApples is how many apples are seen as one basket.
 	visitorCartApples = 10
 )
@@ -185,7 +188,7 @@ func tendVisitorCarts(w *World, now time.Time) {
 			}
 		case c.Driver != "" || a.VisitorState == nil:
 		case a.VisitorState.Phase == VisitorPhaseDeparting:
-			leaveWithCart(w, a, c, now)
+			goHomeWithCart(w, a, c, now)
 		default:
 			tendVisitorCart(w, a, c, now)
 		}
@@ -209,7 +212,9 @@ func tendVisitorCart(w *World, a *Actor, c *Cart, now time.Time) {
 	}
 	if post, ok := hitchingPostNear(w, dest); ok {
 		if _, err := DriveCartToObject(a.ID, c.ID, post, now).Fn(w); err != nil {
+			// It stands there till he goes home. He goes on on foot.
 			log.Printf("sim/visitor_cart: %s leaves his cart where it is: %v", a.DisplayName, err)
+			issueVisitorWalk(w, a.ID, dest, now)
 		}
 	}
 }
@@ -252,6 +257,17 @@ func leaveWithCart(w *World, a *Actor, c *Cart, now time.Time) bool {
 		return false
 	}
 	return true
+}
+
+// goHomeWithCart is leaveWithCart for one who is on his way home already. If he still
+// cannot get the cart away visitorCartGivesUp after his time was over, he goes on foot,
+// and nobody sees the cart again.
+func goHomeWithCart(w *World, a *Actor, c *Cart, now time.Time) {
+	if leaveWithCart(w, a, c, now) || now.Before(a.VisitorState.ExpiresAt.Add(visitorCartGivesUp)) {
+		return
+	}
+	removeVisitorCart(w, a.ID, now)
+	beginVisitorDespawn(w, a.ID, a, now, inputsRandOrDefault(nil))
 }
 
 // besideCart is where somebody stands who is about to take a cart: the driver's place

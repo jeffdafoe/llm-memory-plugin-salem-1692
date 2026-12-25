@@ -943,7 +943,7 @@ func finishArrival(w *World, actor *Actor, dest MoveDestination, attemptID Movem
 	// Last: a traveler who is back at his cart to go home takes it (LLM-1582).
 	if actor.MoveIntent == nil && actor.VisitorState != nil && actor.VisitorState.Phase == VisitorPhaseDeparting && dest.Kind == MoveDestinationPosition {
 		if c := visitorCart(w, actor.ID); c != nil && c.Driver == "" {
-			leaveWithCart(w, actor, c, now)
+			goHomeWithCart(w, actor, c, now)
 		}
 	}
 }

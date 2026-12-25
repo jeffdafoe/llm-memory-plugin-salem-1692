@@ -3,6 +3,7 @@ package sim
 import (
 	"container/heap"
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -65,6 +66,9 @@ type cartGround struct {
 	blocked []bool  // MapW*MapH: it may not go here
 	cost    []uint8 // the walk grid's cost, at most grass's
 	road    []bool
+	// carts is those of the blocked tiles that a standing cart is on. The best way may
+	// brush a bush where there is no clear one, and never another cart.
+	carts map[GridPoint]bool
 }
 
 // cartMinds reports whether the cart goes round an asset that people walk through:
@@ -117,6 +121,10 @@ func newCartGround(w *World, cart CartID, avoid []Position) (*cartGround, error)
 		if id != cart && c.Driver == "" {
 			for tile := range cartStandsOn(w, c) {
 				g.block(tile.X, tile.Y)
+				if g.carts == nil {
+					g.carts = map[GridPoint]bool{}
+				}
+				g.carts[tile] = true
 			}
 		}
 	}
@@ -520,8 +528,8 @@ func cartHeadingOf(a, b GridPoint) cartHeading {
 
 // way finds the cart's way to one of the goals, from the pose the rig is in, and
 // checks it: searched again round what it would touch, up to cartWayTries times. The
-// second result is what the way still touches, nil for a clear one. A nil way: there
-// is none.
+// second result is what the way still touches, nil for a clear one, and never another
+// cart. A nil way: there is none.
 func (g *cartGround) way(from GridPoint, heading cartHeading, rig *cartRig, goals map[GridPoint]int) ([]GridPoint, []GridPoint) {
 	var shy, best, bestTouched []GridPoint
 	for range cartWayTries {
@@ -530,7 +538,8 @@ func (g *cartGround) way(from GridPoint, heading cartHeading, rig *cartRig, goal
 			break
 		}
 		touched := g.touchedOn(way, rig)
-		if best == nil || len(touched) < len(bestTouched) {
+		overCart := slices.ContainsFunc(touched, func(p GridPoint) bool { return g.carts[p] })
+		if !overCart && (best == nil || len(touched) < len(bestTouched)) {
 			best, bestTouched = way, touched
 		}
 		if len(touched) == 0 {

@@ -21,6 +21,9 @@ type cartJSON struct {
 	Facing string         `json:"facing"`
 	Load   map[string]int `json:"load,omitempty"`
 	Post   string         `json:"post,omitempty"`
+	// Trail is the last blocks it came over, [x, y] each: how the cart stands behind its
+	// team follows from it.
+	Trail [][2]int `json:"trail,omitempty"`
 }
 
 // encodeCarts is the column's value: NULL for no cart.
@@ -32,7 +35,12 @@ func encodeCarts(carts map[sim.CartID]*sim.Cart) (any, error) {
 	for _, id := range slices.Sorted(maps.Keys(carts)) {
 		c := carts[id]
 		at := c.At.Village()
-		list = append(list, cartJSON{ID: string(c.ID), Kind: string(c.Kind), Owner: string(c.Owner), X: at.X, Y: at.Y, Facing: c.Facing, Load: c.Load, Post: string(c.Post)})
+		out := cartJSON{ID: string(c.ID), Kind: string(c.Kind), Owner: string(c.Owner), X: at.X, Y: at.Y, Facing: c.Facing, Load: c.Load, Post: string(c.Post)}
+		for _, p := range c.Trail() {
+			at := p.Village()
+			out.Trail = append(out.Trail, [2]int{at.X, at.Y})
+		}
+		list = append(list, out)
 	}
 	out, err := json.Marshal(list)
 	if err != nil {
@@ -57,6 +65,11 @@ func decodeCarts(blob []byte) (map[sim.CartID]*sim.Cart, error) {
 			bad = fmt.Errorf("no such cart: %+v", in)
 			continue
 		}
+		var trail []sim.Position
+		for _, p := range in.Trail {
+			trail = append(trail, sim.VillageTile{X: p[0], Y: p[1]}.Grid())
+		}
+		c.CameOver(trail)
 		carts[c.ID] = c
 	}
 	return carts, bad

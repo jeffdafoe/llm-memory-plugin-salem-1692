@@ -1,6 +1,7 @@
 package sim_test
 
 import (
+	"fmt"
 	"math/rand"
 	"testing"
 	"time"
@@ -214,6 +215,78 @@ func TestTheTradersCartGoesWhenHeIsTakenAway(t *testing.T) {
 			if w.Actors[c.Owner] == nil {
 				t.Errorf("his cart was left behind: %+v", c)
 			}
+		}
+	})
+}
+
+// shutIn puts crates round the cart, which people walk through and no cart does.
+func shutIn(w *sim.World, at sim.Position) {
+	w.Assets["crate"] = &sim.Asset{ID: "crate", Category: "prop"}
+	for dx := -7; dx <= 7; dx++ {
+		for dy := -7; dy <= 7; dy++ {
+			if at.Chebyshev(sim.Position{X: at.X + dx, Y: at.Y + dy}) == 7 {
+				id := sim.VillageObjectID(fmt.Sprintf("crate %d,%d", dx, dy))
+				w.VillageObjects[id] = &sim.VillageObject{ID: id, AssetID: "crate", Pos: sim.Position{X: at.X + dx, Y: at.Y + dy}.Center()}
+			}
+		}
+	}
+}
+
+// The road is shut when he is already on it: he leaves the cart there and walks on to the
+// mill. It is still shut at daybreak: he goes home on foot, and the cart is gone.
+func TestTheTraderWhoseCartIsShutIn(t *testing.T) {
+	now := visitorSpawnDaytime
+	w, tick, in := ciderTraderWorld(t, postByTheMill)
+	tick(now)
+	walk := func(n int) {
+		t.Helper()
+		for range n {
+			now = now.Add(sim.LocomotionTickInterval)
+			tickLoco(t, w, now)
+		}
+	}
+	walk(40)
+	var id sim.ActorID
+	in(func(w *sim.World) {
+		c := theCart(t, w)
+		id = c.Owner
+		shutIn(w, c.At)
+	})
+	walk(30)
+	in(func(w *sim.World) {
+		if c := theCart(t, w); c.Driver != "" {
+			t.Errorf("he still leads it: %+v", c)
+		}
+	})
+	now = now.Add(time.Minute)
+	tick(now)
+	in(func(w *sim.World) {
+		mi := w.Actors[id].MoveIntent
+		if mi == nil || mi.Destination.StructureID == nil || *mi.Destination.StructureID != "cider_mill" {
+			t.Errorf("he does not walk on to the mill: %+v", mi)
+		}
+	})
+	walk(400)
+	in(func(w *sim.World) {
+		if a := w.Actors[id]; a.InsideStructureID != "cider_mill" {
+			t.Errorf("he is at %v, not in the mill", a.Pos)
+		}
+		theCart(t, w) // still where he left it
+		now = w.Actors[id].VisitorState.ExpiresAt.Add(time.Second)
+	})
+	tick(now)
+	walk(300) // back to the cart, which does not come away
+	tick(now) // more than two minutes later
+	in(func(w *sim.World) {
+		if a := w.Actors[id]; a.MoveIntent == nil || len(w.Environment.Carts) != 0 {
+			t.Errorf("he is not on his way home on foot: walk %+v, carts %v", a.MoveIntent, w.Environment.Carts)
+		}
+	})
+	now = now.Add(time.Hour)
+	tick(now)
+	in(func(w *sim.World) {
+		if w.Actors[id] != nil {
+			t.Error("he never went home")
 		}
 	})
 }

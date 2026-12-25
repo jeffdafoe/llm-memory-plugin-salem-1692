@@ -1,6 +1,7 @@
 package pg
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -55,8 +56,8 @@ func TestIntegration_Cart_GoesOnAfterARestart(t *testing.T) {
 	if got == nil || got.At != was.At || got.Facing != was.Facing || got.Load["wood"] != 3 || got.Load["boards"] != 1 || got.Driver != "" {
 		t.Fatalf("the cart after the restart: %+v, want %+v without its driver", got, was)
 	}
-	// It stands straight behind its team then, for the engine as for the clients.
-	if len(got.Trail()) != 0 || len(was.Trail()) == 0 {
+	// It stands behind its team as it did, for the engine as for the clients.
+	if len(was.Trail()) == 0 || !slices.Equal(got.Trail(), was.Trail()) {
 		t.Errorf("before the restart it came over %v, after it over %v", was.Trail(), got.Trail())
 	}
 	if got := run(again, sim.ResumeCheckpointedWalks(now)).(sim.ResumeWalksResult); got.Resumed != 1 {

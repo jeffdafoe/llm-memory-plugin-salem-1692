@@ -136,7 +136,8 @@ type Cart struct {
 	Post VillageObjectID
 
 	// The last blocks it came over, oldest first, for a client that comes when the
-	// cart is not straight behind its team (Trail). Not saved: after a restart it is.
+	// cart is not straight behind its team (Trail), and for the engine after a restart
+	// (rigOf).
 	trail   [cartTrail]Position
 	trailed int
 }
@@ -145,6 +146,25 @@ type Cart struct {
 // without the one it is on. Empty: it stands straight behind its team.
 func (c *Cart) Trail() []Position {
 	return append([]Position(nil), c.trail[:c.trailed]...)
+}
+
+// CameOver gives a cart from outside the engine the way it has come, as Trail has it. A
+// way that does not lead to where it stands, step by step, is left out.
+func (c *Cart) CameOver(trail []Position) {
+	c.trailed = 0
+	if len(trail) > cartTrail {
+		return
+	}
+	for i, p := range trail {
+		next := c.At
+		if i+1 < len(trail) {
+			next = trail[i+1]
+		}
+		if cartHeadingOf(p, next) == cartAnyway {
+			return
+		}
+	}
+	c.trailed = copy(c.trail[:], trail)
 }
 
 // comeFrom adds the block it leaves to the trail.
@@ -184,7 +204,7 @@ func (b *cartBuild) carries(load CartLoad) bool {
 
 // cartState is what the engine knows of a cart beyond what is told and saved.
 type cartState struct {
-	rig  *cartRig       // how the team and the cart stand to each other; nil: straight, as after a restart
+	rig  *cartRig       // how the team and the cart stand to each other; nil: not worked out yet (rigOf)
 	beat int            // counts locomotion ticks for its pace
 	trip *cartOnTheRoad // the trip under way, nil while the cart stands
 }
@@ -202,12 +222,22 @@ func (w *World) stateOf(id CartID) *cartState {
 	return st
 }
 
-// rigOf is how a cart stands on the ground now.
+// rigOf is how a cart stands on the ground now. After a restart it is led over the last
+// blocks it came by once more: it stood there swung out, and must not take other ground.
 func rigOf(w *World, c *Cart) *cartRig {
-	if rig := w.stateOf(c.ID).rig; rig != nil {
-		return rig
+	st := w.stateOf(c.ID)
+	if st.rig == nil {
+		way := append(c.Trail(), c.At)
+		heading := c.heading()
+		if len(way) > 1 {
+			heading = cartHeadingOf(way[0], way[1])
+		}
+		st.rig = newCartRig(cartBuilds[c.Kind], way[0], heading)
+		for i := 1; i < len(way); i++ {
+			st.rig.step(way[i-1], way[i])
+		}
 	}
-	return newCartRig(cartBuilds[c.Kind], c.At, c.heading())
+	return st.rig
 }
 
 // cartOnTheRoad is what the engine knows of a trip under way. Not saved: after a restart
@@ -220,7 +250,7 @@ type cartOnTheRoad struct {
 	folk map[GridPoint]bool
 	// Steps it has waited: for people, for a thing, and for another cart.
 	heldByFolk, heldByThis, heldByCart int
-	turnedForCarts                     int // how often it took another way round one
+	traffic                            cartTraffic
 }
 
 // CartChanged is emitted when a cart is put down or taken away, taken or left
@@ -294,7 +324,10 @@ func PlaceCart(c Cart, now time.Time) Command {
 			if c.Kind == "" {
 				c.Kind = was.Kind
 			}
-			if c.Load == nil && c.Kind == was.Kind {
+			if c.Kind != was.Kind {
+				return nil, ErrCartKind // the clients draw it as what it was
+			}
+			if c.Load == nil {
 				c.Load = was.Load
 			}
 			if c.Owner == "" {
@@ -509,7 +542,11 @@ func turnCartByHand(w *World, id CartID, facing string, now time.Time) {
 // round. to is where the trip ends: another block than the way's last when he only makes
 // way for another cart.
 func startCartWalk(w *World, a *Actor, cart CartID, way, over []GridPoint, avoid []Position, to GridPoint, post VillageObjectID, now time.Time) {
-	w.stateOf(cart).trip = &cartOnTheRoad{over: tileSet(over), folk: tileSet(avoid)}
+	trip := &cartOnTheRoad{over: tileSet(over), folk: tileSet(avoid)}
+	if was := w.stateOf(cart).trip; was != nil {
+		trip.traffic = was.traffic // another way on the same trip
+	}
+	w.stateOf(cart).trip = trip
 	a.Pos = way[0]
 	updateInsideStructureIDFromTileOwnership(w, a)
 	a.GatherTargetObjectID, a.VisitTargetObjectID, a.HerdTargetID = "", "", ""
@@ -732,7 +769,7 @@ func lookAheadOfCart(w *World, driver ActorID, c *Cart, trip *cartOnTheRoad, ahe
 		}
 	}
 	for p := range things {
-		thing = thing || !thingsNow[p] && !trip.over[p]
+		thing = thing || !thingsNow[p] && (!trip.over[p] || ground.carts[p])
 	}
 	for p := range who {
 		if !whoNow[p] {

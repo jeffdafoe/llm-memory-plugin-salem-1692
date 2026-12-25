@@ -3,6 +3,8 @@ package sim
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"testing"
 	"time"
 )
@@ -222,5 +224,170 @@ func TestCartAtAHitchingPost(t *testing.T) {
 		if got := w.Environment.Carts["a"].Post; got != "" {
 			t.Errorf("on the road and still tied to %q", got)
 		}
+	}
+}
+
+// The only way leads the team past a cart that stands, but the body behind it would go
+// over it in the turn. Then there is no way, however much a bush in its place would do.
+func TestCartNeverBrushesOneThatStands(t *testing.T) {
+	now := time.Now()
+	const bend = `
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~##################~~~~~~
+~~##################~~~~~~
+~~~~~~~~~~~~~~#####~~~~~~~
+~~~~~~~~~~~~~~#####~~~~~~~
+~~~~~~~~~~~~~~#####~~~~~~~
+~~~~~~~~~~~~~~#####~~~~~~~
+~~~~~~~~~~~~~~#####~~~~~~~
+~~~~~~~~~~~~~~#####~~~~~~~
+~~~~~~~~~~~~~~#####~~~~~~~
+~~~~~~~~~~~~~~#####~~~~~~~
+`
+	setUp := func() (*World, *Cart) {
+		w := cartVillage(t, bend, carter("ned", 8, 3))
+		putCart(t, w, "a", CartKindOx, 8, 2, "east", now)
+		return w, w.Environment.Carts["a"]
+	}
+	goals := map[GridPoint]int{cartTile(17, 9): 0}
+	w, c := setUp()
+	free, err := newCartGround(w, "a", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	way, _ := free.way(c.At, c.heading(), rigOf(w, c), goals)
+	if way == nil {
+		t.Fatal("no way round the bend at all; the test shows nothing")
+	}
+	// Every tile that only the body comes over, one at a time under another cart.
+	block := map[GridPoint]bool{}
+	for _, p := range way {
+		for _, tile := range cartBlockTiles(p) {
+			block[tile] = true
+		}
+	}
+	tried := 0
+	for tile := range cartGoesOver(w, c, way) {
+		if block[tile] || free.isBlocked(tile.X, tile.Y) || cartStandsOn(w, c)[tile] {
+			continue
+		}
+		tried++
+		ground, _ := newCartGround(w, "a", nil)
+		ground.block(tile.X, tile.Y)
+		ground.carts = map[GridPoint]bool{tile: true}
+		if got, touched := ground.way(c.At, c.heading(), rigOf(w, c), goals); got != nil {
+			for _, p := range touched {
+				if p == tile {
+					t.Errorf("a way over the cart at %v is taken", tile)
+				}
+			}
+			if slices.Contains(ground.touchedOn(got, rigOf(w, c)), tile) {
+				t.Errorf("the body goes over the cart at %v and nobody says so", tile)
+			}
+		}
+	}
+	if tried == 0 {
+		t.Fatal("the body never leaves the team's blocks; the test shows nothing")
+	}
+}
+
+// Whatever ways a trip takes for other carts, it ends: what they have cost it is counted
+// over all of them.
+func TestCartTrafficIsCountedOverTheWholeTrip(t *testing.T) {
+	now := time.Now()
+	w := cartVillage(t, narrowRoad, carter("amos", 5, 5), carter("ned", 28, 5))
+	putCart(t, w, "a", CartKindOx, 5, 3, "east", now)
+	putCart(t, w, "b", CartKindHorse, 28, 3, "west", now)
+	for _, one := range []struct {
+		who ActorID
+		id  CartID
+		to  GridPoint
+	}{{"amos", "a", cartTile(32, 6)}, {"ned", "b", cartTile(5, 0)}} {
+		if _, err := driveCartToBlock(w, one.who, one.id, one.to, "", now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := cartTraffic{}
+	for range 400 {
+		tickCart(t, w, now, 1)
+		trip := w.stateOf("b").trip
+		if trip == nil {
+			break
+		}
+		if trip.traffic.gaveWay < seen.gaveWay || trip.traffic.turned < seen.turned || trip.traffic.held < seen.held {
+			t.Fatalf("forgotten on a new way: %+v after %+v", trip.traffic, seen)
+		}
+		seen = trip.traffic
+	}
+	if seen.gaveWay != 1 || seen.held == 0 {
+		t.Fatalf("%+v: it never gave way; the test shows nothing", seen)
+	}
+
+	// One who has used it all up stops where he is.
+	putCart(t, w, "b", CartKindHorse, 28, 3, "west", now)
+	w.Actors["ned"].Pos, w.Actors["amos"].Pos = cartTile(28, 5), cartTile(5, 5)
+	putCart(t, w, "a", CartKindOx, 5, 3, "east", now)
+	if _, err := driveCartToBlock(w, "ned", "b", cartTile(5, 0), "", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := driveCartToBlock(w, "amos", "a", cartTile(32, 6), "", now); err != nil {
+		t.Fatal(err)
+	}
+	w.stateOf("b").trip.traffic = cartTraffic{turned: cartTurnsForCarts, gaveWay: cartGivesWayMost, held: cartHoldsInAll - 3}
+	w.stateOf("a").trip.traffic = w.stateOf("b").trip.traffic
+	e := watchCart(w)
+	tickCart(t, w, now, 200)
+	if e.stopped == 0 {
+		t.Error("nobody stopped, though both had waited long enough")
+	}
+	if meet(cartStandsOn(w, w.Environment.Carts["a"]), cartStandsOn(w, w.Environment.Carts["b"])) {
+		t.Error("they stand in each other")
+	}
+}
+
+// After a restart a cart stands on the ground it stood on, also when it was swung out.
+func TestCartStandsAsBeforeAfterARestart(t *testing.T) {
+	now := time.Now()
+	w := cartVillage(t, cornerRoad, carter("ned", 5, 4))
+	putCart(t, w, "a", CartKindOx, 5, 1, "east", now)
+	mustRun(t, w, DriveCart("ned", "a", cartTile(13, 11), now))
+	swung := false
+	for range 60 {
+		tickCart(t, w, now, 1)
+		c := w.Environment.Carts["a"]
+		was := cartStandsOn(w, c)
+		again := *c
+		again.CameOver(c.Trail())
+		w2 := cartVillage(t, cornerRoad)
+		w2.Environment.Carts = map[CartID]*Cart{"a": &again}
+		now, straight := cartStandsOn(w2, &again), tileSet(tilesOfBlock(c.At))
+		newCartRig(cartBuilds[c.Kind], c.At, c.heading()).touches(everyTile, straight)
+		swung = swung || !maps.Equal(was, straight)
+		off := 0
+		for tile := range now {
+			if !was[tile] {
+				off++
+			}
+		}
+		if off > 1 { // the very first block of a trip may be a hair off
+			t.Errorf("at %v it stood on %v, and after the restart on %v", c.At, was, now)
+		}
+	}
+	if !swung {
+		t.Error("it was straight all the time; the test shows nothing")
+	}
+}
+
+func TestCartKeepsItsKind(t *testing.T) {
+	now := time.Now()
+	w := cartVillage(t, straightRoad)
+	putCart(t, w, "a", CartKindOx, 9, 2, "east", now)
+	if _, err := PlaceCart(Cart{ID: "a", Kind: CartKindHorse, At: cartTile(15, 2), Facing: "east"}, now).Fn(w); !errors.Is(err, ErrCartKind) {
+		t.Errorf("an ox cart made into a horse cart: %v", err)
+	}
+	mustRun(t, w, PlaceCart(Cart{ID: "a", At: cartTile(15, 2), Facing: "west"}, now))
+	if c := w.Environment.Carts["a"]; c.Kind != CartKindOx || c.At != cartTile(15, 2) {
+		t.Errorf("put elsewhere: %+v", c)
 	}
 }

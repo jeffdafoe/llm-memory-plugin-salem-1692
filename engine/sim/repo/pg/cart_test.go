@@ -12,13 +12,14 @@ func TestCartsRoundTrip(t *testing.T) {
 		"ox-cart": {ID: "ox-cart", Kind: sim.CartKindOx, At: sim.VillageTile{X: -12, Y: 7}.Grid(), Facing: "north", Driver: "amos", Load: sim.CartLoad{"wood": 2, "boards": 1}},
 		"horse-1": {ID: "horse-1", Kind: sim.CartKindHorse, Owner: "ned", At: sim.VillageTile{X: 3, Y: 4}.Grid(), Facing: "west", Post: "post-1"},
 	}
+	carts["ox-cart"].CameOver([]sim.Position{sim.VillageTile{X: -13, Y: 8}.Grid(), sim.VillageTile{X: -12, Y: 8}.Grid()})
 	blob, err := encodeCarts(carts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A saved place does not move when the map grows (sim.VillageTile).
 	want := `[{"id":"horse-1","kind":"horse","owner":"ned","x":3,"y":4,"facing":"west","post":"post-1"},` +
-		`{"id":"ox-cart","kind":"ox","x":-12,"y":7,"facing":"north","load":{"boards":1,"wood":2}}]`
+		`{"id":"ox-cart","kind":"ox","x":-12,"y":7,"facing":"north","load":{"boards":1,"wood":2},"trail":[[-13,8],[-12,8]]}]`
 	if blob != want {
 		t.Errorf("saved %v, want %s", blob, want)
 	}
