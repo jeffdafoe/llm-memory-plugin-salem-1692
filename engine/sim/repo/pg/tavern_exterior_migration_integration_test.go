@@ -2,6 +2,7 @@ package pg
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -97,15 +98,27 @@ func TestTavernExteriorMigration_Integration(t *testing.T) {
 		t.Fatalf("the catalog before is %q, want %q", got, oldCatalog)
 	}
 
-	// Something solid in the way: nothing moves.
-	execAll(t, f, `INSERT INTO village_object (id, x, y, asset_id, display_name, snapshot_gen, placed_by) VALUES ('019d0000-0000-7000-8000-000000001590', 1680, 720, '019d0000-0000-7000-8000-000000001588', '', 7, 'home')`)
-	if _, err := f.Pool.Exec(t.Context(), up); err == nil || !strings.Contains(err.Error(), "stands where the new Tavern comes") {
-		t.Fatalf("something before the door: err = %v, want the refusal", err)
+	// Something solid in the way: before the door, on the road where people are put, on the
+	// board's new place, before the pile's. Nothing moves.
+	blocker := func(x, y int) string {
+		return fmt.Sprintf(`INSERT INTO village_object (id, x, y, asset_id, display_name, snapshot_gen, placed_by) VALUES ('019d0000-0000-7000-8000-000000001590', %d, %d, '019d0000-0000-7000-8000-000000001588', '', 7, 'home')`, x*32+16, y*32+16)
 	}
-	if got := read(catalog); got != oldCatalog {
-		t.Errorf("the refused up left the catalog as %q", got)
+	const unblock = `DELETE FROM village_object WHERE id = '019d0000-0000-7000-8000-000000001590'`
+	refused := func(when, script, want string) {
+		t.Helper()
+		wasPlaces, wasCatalog, wasGround := read(places), read(catalog), ground()
+		if _, err := f.Pool.Exec(t.Context(), script); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", when, err, want)
+		}
+		if read(places) != wasPlaces || read(catalog) != wasCatalog || !bytes.Equal(ground(), wasGround) {
+			t.Errorf("%s: the refused migration changed something", when)
+		}
 	}
-	execAll(t, f, `DELETE FROM village_object WHERE id = '019d0000-0000-7000-8000-000000001590'`)
+	for _, at := range [][2]int{{52, 23}, {55, 23}, {61, 20}, {52, 12}} {
+		execAll(t, f, blocker(at[0], at[1]))
+		refused(fmt.Sprint("blocked at ", at), up, "comes")
+		execAll(t, f, unblock)
+	}
 
 	var moved []byte
 	for pass := 1; pass <= 2; pass++ {
@@ -149,6 +162,17 @@ func TestTavernExteriorMigration_Integration(t *testing.T) {
 		}
 	}
 
+	for _, spot := range [][2]int{{54, 22}, {52, 11}} {
+		if !grid.CanWalk(spot[0]+sim.PadX, spot[1]+sim.PadY) {
+			t.Errorf("somebody was put on (%d, %d), where nobody can stand", spot[0], spot[1])
+		}
+	}
+
+	// The down stops too when something stands where the old things come back.
+	execAll(t, f, blocker(53, 22))
+	refused("down, blocked before the board", down, "LLM-1584 down: Test Prop")
+	execAll(t, f, unblock)
+
 	// Down with the crate moved since and a tile painted since: both stay.
 	execAll(t, f, `UPDATE village_object SET x = 1300, y = 300 WHERE id = '`+crate+`'`)
 	painted := bytes.Clone(moved)
@@ -171,9 +195,27 @@ func TestTavernExteriorMigration_Integration(t *testing.T) {
 		}
 	}
 
-	// A Tavern somewhere else: the catalog changes, the place and the ground do not.
-	execAll(t, f, `UPDATE village_object SET x = 720 WHERE id = '`+tavern+`'`)
-	was, soil := read(places), ground()
+	// A board that somebody had put where the up would: the up leaves it, and so does the down.
+	execAll(t, f, `UPDATE village_object SET x = 1936 WHERE id = '`+board+`'`)
+	was := read(places)
+	execAll(t, f, up, down)
+	if got := read(places); got != was {
+		t.Errorf("a board that was there already: the places are %q, want %q", got, was)
+	}
+
+	// The Tavern moved since the up: it stays, the props and the path go back.
+	execAll(t, f, up, `UPDATE village_object SET x = 720 WHERE id = '`+tavern+`'`, down)
+	if got, want := read(places), strings.Replace(was, "1520,656,-1,2", "720,656,1,2", 1); got != strings.Replace(want, "1520,656", "1584,656", 1) {
+		t.Errorf("a Tavern moved since: the places are %q", got)
+	}
+
+	// A Tavern somewhere else: the catalog changes, the place and the ground do not. The wider
+	// house must have room there too.
+	execAll(t, f, blocker(17, 15))
+	refused("a Tavern elsewhere, no room", up, "stands where the new Tavern comes")
+	execAll(t, f, unblock)
+	was = read(places)
+	soil := ground()
 	execAll(t, f, up)
 	if got := read(places); got != was || !bytes.Equal(ground(), soil) {
 		t.Errorf("a Tavern elsewhere: the places are %q, want %q, and the ground as it was", got, was)

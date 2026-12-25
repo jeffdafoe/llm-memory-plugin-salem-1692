@@ -101,9 +101,9 @@ DOORWAY = [(631, 649), (716, 657), (716, 797), (631, 793)]      # the leaf, shut
 FLUE = [(305, 19), (342, 25), (332, 36), (297, 32)]
 LAMP = [(739, 680), (753, 681), (750, 701), (741, 700)]         # the horn of the lantern by the door
 # The glass: a box round each light, how bright its fire is, and what stands in it.
-WINDOWS = [((372, 600, 424, 682), 1.0, ""), ((424, 604, 480, 692), 0.92, "figure"), ((130, 570, 192, 658), 0.72, ""),
-           ((612, 468, 650, 546), 0.66, "cloth"), ((650, 470, 690, 550), 0.74, ""), ((690, 474, 724, 552), 0.6, "cloth"),
-           ((128, 370, 192, 460), 0.4, "cloth"), ((866, 590, 884, 680), 0.6, "")]
+WINDOWS = [((372, 600, 424, 682), 1.0, ""), ((424, 604, 480, 692), 0.86, "figure"), ((130, 570, 192, 658), 0.6, ""),
+           ((612, 468, 650, 546), 0.5, "cloth"), ((650, 470, 690, 550), 0.76, ""), ((690, 474, 724, 552), 0.4, "cloth"),
+           ((128, 370, 192, 460), 0.3, "cloth"), ((866, 590, 884, 680), 0.55, "")]
 
 
 def painting():
@@ -143,10 +143,12 @@ def lighted(im):
         warmth[y0:y1, x0:x1][here] = k[..., 0][here]
     horn = np.array(polygon(im.size, LAMP)) > 0
     out[..., :3][horn] = (255, 226, 146)
-    halo = np.array(Image.fromarray((warmth * 255).astype("uint8")).filter(ImageFilter.GaussianBlur(9))).astype(float) / 255
+    lit = Image.fromarray((warmth * 255).astype("uint8"))
+    near, wide = (np.array(lit.filter(ImageFilter.GaussianBlur(q))).astype(float) / 255 for q in (9, 24))
+    halo = near + 0.9 * wide
     x, y = np.mean(LAMP, axis=0)
     yy, xx = np.mgrid[0:a.shape[0], 0:a.shape[1]]
-    halo = np.maximum(halo, 0.5 * np.exp(-((xx - x) ** 2 + (yy - y - 8) ** 2) / 34.0 ** 2))
+    halo = np.maximum(halo, 0.7 * np.exp(-(((xx - x) / 44.0) ** 2 + ((yy - y - 22) / 70.0) ** 2)))
     rest = ~(horn | (warmth > 0))
     glow = halo[..., None] * np.array([92, 52, 14]) * (0.35 + a[..., :3].mean(-1, keepdims=True) / 200)
     out[..., :3] = np.where(rest[..., None], np.clip(out[..., :3] + glow, 0, 255), out[..., :3])
@@ -271,7 +273,8 @@ def problems(sheets, out):
     bad = []
     for name, sheet in sheets.items():
         path = os.path.join(out, name)
-        if not os.path.exists(path) or Image.open(path).convert("RGBA").tobytes() != sheet.tobytes():
+        saved = Image.open(path).convert("RGBA") if os.path.exists(path) else None
+        if saved is None or saved.size != sheet.size or saved.tobytes() != sheet.tobytes():
             bad.append("%s is not what the script paints" % name)
     for k, name in enumerate(FRAMES):
         f = np.array(sheets["tavern.png"])[:, k * FRAME[0]:(k + 1) * FRAME[0], 3]

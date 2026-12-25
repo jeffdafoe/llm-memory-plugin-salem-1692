@@ -1,6 +1,7 @@
 -- LLM-1584 down: the Tavern's old house (LLM-1224, LLM-1225) back where it stood, with the
--- props round it and the stone path. A thing or a tile that was changed since stays as it
--- is. The client must be the older one too: the art keeps its name.
+-- props round it and the stone path. It puts back what the up moved (llm1584_moved,
+-- llm1584_ground) and nothing else; a thing or a tile that was changed since stays as it
+-- is. Something solid in the way fails it. The client must be the older one too: the art keeps its name.
 
 BEGIN;
 
@@ -15,6 +16,8 @@ DECLARE
     high integer;
     spot integer;
     tile record;
+    thing record;
+    here boolean := false;
 BEGIN
     UPDATE asset
        SET anchor_x = (182.0 / 352.0)::double precision, anchor_y = (310.0 / 400.0)::double precision,
@@ -28,22 +31,50 @@ BEGIN
       FROM asset_state s WHERE s.id = l.state_id AND s.asset_id = tavern_art AND s.state = 'lit';
     UPDATE asset_slot SET offset_x = -8, offset_y = 52 WHERE asset_id = tavern_art AND slot_name = 'debris';
 
-    IF EXISTS (SELECT 1 FROM village_object WHERE id = tavern AND asset_id = tavern_art AND x = 1584 AND y = 656) THEN
-        UPDATE village_object SET x = 1520 WHERE id = tavern OR (attached_to = tavern AND x = 1584 AND y = 656);
-        UPDATE village_object SET loiter_offset_x = -1 WHERE id = tavern AND (loiter_offset_x, loiter_offset_y) = (1, 2);
-        UPDATE village_object o SET x = v.x, y = v.y
-          FROM (VALUES ('019da70b-75c7-75e2-8511-c88c30fb7853'::uuid, 1712, 656, 1936, 656),
-                       ('620d0bf0-006a-4099-b136-a10b49eb2cb6', 1716, 462, 1876, 430),
-                       ('10df0b54-3250-534f-8ca2-beaf29b17db9', 1682, 530, 1680, 336)) v (id, x, y, new_x, new_y)
-         WHERE o.id = v.id AND abs(o.x - v.new_x) < 0.01 AND abs(o.y - v.new_y) < 0.01;
+    IF to_regclass('llm1584_moved') IS NOT NULL THEN
+        here := EXISTS (SELECT 1 FROM village_object o JOIN llm1584_moved m ON m.id = o.id
+                         WHERE o.id = tavern AND abs(o.x - m.now_x) < 0.01 AND abs(o.y - m.now_y) < 0.01);
+        IF here THEN
+            UPDATE village_object SET x = 1520 WHERE attached_to = tavern AND x = 1584 AND y = 656;
+        END IF;
+        UPDATE village_object o
+           SET x = m.was_x, y = m.was_y,
+               loiter_offset_x = CASE WHEN m.pin AND (o.loiter_offset_x, o.loiter_offset_y) IS NOT DISTINCT FROM (1, 2) THEN -1 ELSE o.loiter_offset_x END
+          FROM llm1584_moved m
+         WHERE o.id = m.id AND abs(o.x - m.now_x) < 0.01 AND abs(o.y - m.now_y) < 0.01;
+        DROP TABLE llm1584_moved;
+    END IF;
+
+    -- Room for the old house, wherever one stands, and where people step to. The woodpile
+    -- always reached one column into it (LLM-1529).
+    FOR thing IN
+        SELECT o.id, a.name, r.what
+          FROM (SELECT t.id AS self, 'the old Tavern' AS what, floor(t.x / 32) - 3 AS x0, floor(t.x / 32) + 4 AS x1, floor(t.y / 32) - 7 AS y0,
+                       floor(t.y / 32) + CASE WHEN here AND t.id = tavern THEN 2 ELSE 1 END AS y1
+                  FROM village_object t WHERE t.asset_id = tavern_art
+                UNION ALL
+                SELECT p.id, pa.name, floor(p.x / 32) - pa.footprint_left, floor(p.x / 32) + pa.footprint_right,
+                       floor(p.y / 32) - pa.footprint_top, floor(p.y / 32) + pa.footprint_bottom + 1
+                  FROM village_object p JOIN asset pa ON pa.id = p.asset_id
+                 WHERE here AND pa.is_obstacle AND p.id IN ('019da70b-75c7-75e2-8511-c88c30fb7853', '10df0b54-3250-534f-8ca2-beaf29b17db9')) r
+          JOIN village_object o ON o.id <> r.self AND o.attached_to IS NULL AND o.id <> tavern
+               AND NOT (r.self = tavern AND o.id = '10df0b54-3250-534f-8ca2-beaf29b17db9')
+          JOIN asset a ON a.id = o.asset_id AND a.is_obstacle
+         WHERE floor(o.x / 32) - a.footprint_left <= r.x1 AND floor(o.x / 32) + a.footprint_right >= r.x0
+           AND floor(o.y / 32) - a.footprint_top <= r.y1 AND floor(o.y / 32) + a.footprint_bottom >= r.y0
+    LOOP
+        RAISE EXCEPTION 'LLM-1584 down: % (%) stands where % comes', thing.name, thing.id, thing.what;
+    END LOOP;
+    IF here THEN
         -- Out of the old house, the board and the pile, to the ground before each.
         UPDATE actor SET current_y = 22
          WHERE inside_structure_id IS NULL AND floor(current_x) BETWEEN 44 AND 51 AND floor(current_y) BETWEEN 13 AND 21;
-        UPDATE actor a SET current_y = floor(o.y / 32) + 1
-          FROM village_object o
-         WHERE o.id IN ('019da70b-75c7-75e2-8511-c88c30fb7853', '10df0b54-3250-534f-8ca2-beaf29b17db9')
-           AND a.inside_structure_id IS NULL AND floor(a.current_x) BETWEEN floor(o.x / 32) - 1 AND floor(o.x / 32) + 1
-           AND floor(a.current_y) BETWEEN floor(o.y / 32) - 1 AND floor(o.y / 32);
+        UPDATE actor a SET current_y = floor(p.y / 32) + pa.footprint_bottom + 1
+          FROM village_object p JOIN asset pa ON pa.id = p.asset_id
+         WHERE p.id IN ('019da70b-75c7-75e2-8511-c88c30fb7853', '10df0b54-3250-534f-8ca2-beaf29b17db9') AND pa.is_obstacle
+           AND a.inside_structure_id IS NULL
+           AND floor(a.current_x) BETWEEN floor(p.x / 32) - pa.footprint_left AND floor(p.x / 32) + pa.footprint_right
+           AND floor(a.current_y) BETWEEN floor(p.y / 32) - pa.footprint_top AND floor(p.y / 32) + pa.footprint_bottom;
     END IF;
 
     IF to_regclass('llm1584_ground') IS NOT NULL THEN
