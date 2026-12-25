@@ -100,7 +100,7 @@ func start(at: Vector2, heading: Vector2) -> void:
 
 ## Lead the pair on to a place, straight from the last one. A place farther off than
 ## ROUNDING is no road driven (the driver was moved, or the client missed a stretch):
-## the cart is put down there, facing as it did.
+## it is put down there, the pair and the cart in one line along the pole as it lay.
 func lead(to: Vector2) -> void:
     if _track.is_empty():
         start(to, Vector2.DOWN)

@@ -236,6 +236,15 @@ func _test_jumps_and_going_back() -> void:
         _check("a jump to %s puts it down there" % to, cart.pair_at().is_equal_approx(to - Vector2(OxCart.ROUNDING / 2, 0)), true)
         _check("a jump to %s: facing as it did, the cart behind" % to, [cart.cart_facing, cart.axle_at().is_equal_approx(cart.pair_at() - Vector2(OxCart.REACH, 0))], ["east", true])
         cart.free()
+    # In a turn, the oxen already south and the cart still nearer east: in one line after it.
+    cart = _cart(Vector2.ZERO, Vector2.RIGHT)
+    _drive(cart, [Vector2.ZERO, Vector2(0, 50)])
+    var pole := (cart.pair_at() - cart.axle_at()).normalized()
+    _check("in a turn the two face apart", [cart.ox_facing, cart.cart_facing], ["south", "east"])
+    cart.lead(Vector2(2000, 2000))
+    _check("a jump in a turn puts both in line along the pole", [cart.ox_facing, cart.cart_facing], ["east", "east"])
+    _check("which keeps its direction", (cart.pair_at() - cart.axle_at()).normalized().is_equal_approx(pole), true)
+    cart.free()
     _done()
 
 
