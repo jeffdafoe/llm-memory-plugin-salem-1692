@@ -101,6 +101,12 @@ type RoundsErrand struct {
 	LotQty     int
 	LotUnit    int
 	AskPrice   int
+
+	// The cider mill's trader (sim/cider_trader.go) buys ONE of the good from one keeper:
+	// One marks him, AskPrice is what it goes for. ThenGood is what he offers the same
+	// keeper afterwards, "" for nothing.
+	One      bool
+	ThenGood string
 }
 
 // RoundsShop is one still-open shop on the traveler's rounds: its name and a bearing
@@ -160,6 +166,15 @@ func buildTravelerRounds(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, membe
 			e.HolderName = carterLegHolderName(snap, vs.Trade, leg)
 		} else if vs.Trade.Carter {
 			e.Carter = true
+		}
+		if e.Buy && vs.Trade.Keeper != "" {
+			e.One = true
+			if vp, ok := liveVillagePrice(snap, vs.Trade.Good); ok {
+				e.AskPrice = vp.Unit
+			}
+			if then := vs.Trade.Then; then != nil {
+				e.ThenGood = bulkGoodLabel(snap.ItemKinds[then.Good], string(then.Good))
+			}
 		}
 		if st := snap.Structures[counterparty]; st != nil && st.DisplayName != "" {
 			e.ShopLabel = st.DisplayName
@@ -394,9 +409,20 @@ func renderRoundsErrand(b *strings.Builder, e *RoundsErrand, bedTime bool) {
 	// one at random. "Most" is also literally true at the settle boundary, where up to a quarter
 	// of the shipment may still be undelivered by design (sellErrandRemainderDivisor).
 	case e.Settled && bedTime:
-		fmt.Fprintf(b, "Most of the %s you brought is into the village and your business here is done; the tavern's the place now, for your supper and a bed before the road.\n", good)
+		fmt.Fprintf(b, "The village has most of the %s you brought, and your business here is done; the tavern's the place now, for your supper and a bed before the road.\n", good)
 	case e.Settled:
-		fmt.Fprintf(b, "Most of the %s you brought is into the village and your business here is done; the rest of the day is yours to look in on the other shops and pass the news.\n", good)
+		fmt.Fprintf(b, "The village has most of the %s you brought, and your business here is done; the rest of the day is yours to look in on the other shops and pass the news.\n", good)
+	// The cider mill's trader: one keg, at the price kegs go for, then his apples.
+	case e.One && e.AtShop:
+		price := ""
+		if e.AskPrice > 0 {
+			price = fmt.Sprintf(" Hereabouts it goes for about %s.", coinsPhrase(e.AskPrice))
+		}
+		fmt.Fprintf(b, "You're with %s at %s — the one keeper you came to deal with. Buy one %s to carry home.%s Call pay_with_item with seller \"%s\", item \"%s\", qty 1, consume_now false, coins in amount, and your words in say.%s\n",
+			keeper, shop, good, price, keeper, sanitizeInline(e.GoodKind), thenGoodAside(e.ThenGood, "them"))
+	case e.One:
+		fmt.Fprintf(b, "You came to buy one %s at %s, %s — that is your business here, so make for it.%s %s\n",
+			good, shop, roundsDistPhrase(e.Steps, e.Direction), thenGoodAside(e.ThenGood, "the same keeper"), otherShopsAside(shop))
 	case e.AtShop && e.Buy:
 		fmt.Fprintf(b, "You're with %s at %s — the one keeper you came to deal with. Buy the %s you're after: call pay_with_item with seller \"%s\", item \"%s\", the quantity you want, consume_now false, coins in amount, and your words in say.\n",
 			keeper, shop, good, keeper, sanitizeInline(e.GoodKind))
@@ -473,6 +499,15 @@ func boughtClause(e *RoundsErrand, good string) string {
 		return "the " + sanitizeInline(e.PackGoodNoun) + " are bought"
 	}
 	return "the " + sanitizeInline(e.PackGoodNoun) + " is bought"
+}
+
+// thenGoodAside says whom the rest of the trader's load is for and that it comes second;
+// "" when he brought nothing.
+func thenGoodAside(good, whom string) string {
+	if good == "" {
+		return ""
+	}
+	return " The " + sanitizeInline(good) + " in your pack are for " + whom + " as well, once that is bought."
 }
 
 // otherShopsAside is the one-line reminder that the other shops are for news, not trade —

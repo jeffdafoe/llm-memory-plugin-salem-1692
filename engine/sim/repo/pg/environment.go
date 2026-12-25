@@ -60,7 +60,7 @@ func NewEnvironmentRepo(pool Pool) *EnvironmentRepo {
 const loadWorldStateSQL = `
 SELECT phase, last_transition_at, last_rotation_at, weather, atmosphere, last_needs_tick_at,
        town_chest_coins, input_shortages, last_carter_at, omens, snow_cover_x100, sightings_since,
-       durable_log_seq, market_prices, ox_cart
+       durable_log_seq, market_prices, ox_cart, last_cider_trader_at
   FROM world_state
  WHERE id = 1`
 
@@ -82,9 +82,9 @@ const upsertWorldStateSQL = `
 INSERT INTO world_state (
     id, phase, last_transition_at, last_rotation_at,
     weather, atmosphere, last_needs_tick_at, town_chest_coins, input_shortages, last_carter_at, omens,
-    snow_cover_x100, sightings_since, durable_log_seq, market_prices, ox_cart
+    snow_cover_x100, sightings_since, durable_log_seq, market_prices, ox_cart, last_cider_trader_at
 ) VALUES (
-    1, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, $13, $14::jsonb, $15::jsonb
+    1, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, $13, $14::jsonb, $15::jsonb, $16
 )
 ON CONFLICT (id) DO UPDATE SET
     phase              = EXCLUDED.phase,
@@ -101,7 +101,8 @@ ON CONFLICT (id) DO UPDATE SET
     sightings_since    = EXCLUDED.sightings_since,
     durable_log_seq    = EXCLUDED.durable_log_seq,
     market_prices      = EXCLUDED.market_prices,
-    ox_cart            = EXCLUDED.ox_cart`
+    ox_cart            = EXCLUDED.ox_cart,
+    last_cider_trader_at = EXCLUDED.last_cider_trader_at`
 
 // Load reads the world_state singleton + every setting row, returning
 // a fully populated (env, phase, settings) triple. Missing setting rows
@@ -144,12 +145,13 @@ func (r *EnvironmentRepo) loadWorldState(ctx context.Context) (sim.WorldEnvironm
 		durableLogSeq       int64
 		marketPrices        []byte
 		oxCart              []byte
+		lastCiderTraderAt   *time.Time
 	)
 	err := r.pool.QueryRow(ctx, loadWorldStateSQL).Scan(
 		&phase, &lastTransitionAt, &lastRotationAt,
 		&weather, &atmosphere, &lastNeedsTickAt,
 		&townChest, &inputShortages, &lastCarterAt, &omens, &snowCoverX100, &sightingsSince,
-		&durableLogSeq, &marketPrices, &oxCart,
+		&durableLogSeq, &marketPrices, &oxCart, &lastCiderTraderAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -176,6 +178,10 @@ func (r *EnvironmentRepo) loadWorldState(ctx context.Context) (sim.WorldEnvironm
 	// Carter cooldown anchor (carter.go): NULL = no carter has come yet.
 	if lastCarterAt != nil {
 		env.LastCarterAt = *lastCarterAt
+	}
+	// The same for the cider mill's trader (cider_trader.go).
+	if lastCiderTraderAt != nil {
+		env.LastCiderTraderAt = *lastCiderTraderAt
 	}
 	// Sighting coverage start (LLM-1110): NULL = no sighting sweep has run yet.
 	if sightingsSince != nil {
@@ -508,6 +514,7 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	// Carter (carter.go): days defaults only when the key is absent (0 is the
 	// explicit off-switch), the thresholds re-default at the consumer when zero.
 	s.CarterDays = parseIntSetting(values, "carter_days", sim.DefaultCarterDays)
+	s.CiderTraderDays = parseIntSetting(values, "cider_trader_days", sim.DefaultCiderTraderDays)
 	s.CourtSittingTime = parseStringSetting(values, "court_sitting_time", sim.DefaultCourtSittingTime)
 	s.CourtDailyCaseLimit = parseIntSetting(values, "court_daily_case_limit", sim.DefaultCourtDailyCaseLimit)
 	// LLM-1321: the live court is off until an operator switches it on.
@@ -963,6 +970,10 @@ func (r *EnvironmentRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, env sim.W
 	if !env.LastCarterAt.IsZero() {
 		lastCarterArg = env.LastCarterAt
 	}
+	var lastCiderTraderArg any
+	if !env.LastCiderTraderAt.IsZero() {
+		lastCiderTraderArg = env.LastCiderTraderAt
+	}
 	// Sighting coverage start (LLM-1110): zero = no sweep yet, stored NULL.
 	var sightingsSinceArg any
 	if !env.SightingsSince.IsZero() {
@@ -988,6 +999,7 @@ func (r *EnvironmentRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, env sim.W
 		env.DurableLogSeq,     // $13 durable_log_seq (LLM-1370)
 		string(pricesJSON),    // $14 market_prices (LLM-1379)
 		oxCartArg,             // $15 ox_cart (LLM-1578, nullable)
+		lastCiderTraderArg,    // $16 last_cider_trader_at (LLM-1561, nullable)
 	); err != nil {
 		return fmt.Errorf("pg environment SaveSnapshot: upsert: %w", err)
 	}
