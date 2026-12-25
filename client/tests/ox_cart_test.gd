@@ -16,6 +16,10 @@ const TESTS := [
     "_test_the_load",
     "_test_standing_and_walking",
     "_test_the_order_on_the_ground",
+    "_test_the_pole_stays_on_the_cart_in_a_turn",
+    "_test_jumps_and_going_back",
+    "_test_small_and_equal_steps",
+    "_test_a_view_holds",
 ]
 const TILE := 32.0
 
@@ -32,7 +36,7 @@ func _initialize() -> void:
 func _run_once() -> void:
     for t: String in TESTS:
         _current = t
-        call(t)
+        await call(t)
     for t: String in TESTS:
         _check("harness — %s ran to completion" % t, _completed.has(t), true)
     print("\n[ox_cart_test] %d checks, %d failure(s)" % [_checks, _failures])
@@ -62,7 +66,7 @@ func _cart(at: Vector2, way: Vector2) -> OxCart:
 ## Lead the cart along a road in small steps; after each, call each_step.
 func _drive(cart: OxCart, road: Array, each_step := Callable()) -> void:
     for i in range(1, road.size()):
-        var n := int((road[i] as Vector2).distance_to(road[i - 1]) / 2.0)
+        var n := ceili((road[i] as Vector2).distance_to(road[i - 1]) / 2.0)
         for k in range(1, n + 1):
             cart.lead((road[i - 1] as Vector2).lerp(road[i], float(k) / n))
             if each_step.is_valid():
@@ -193,4 +197,76 @@ func _test_the_order_on_the_ground() -> void:
         var near: Dictionary = {"at": cart._near.position + Vector2(cart._near.cells[0][4], cart._near.cells[0][5]) - cart._near.lift}
         _check("%s: a part's place on the ground does not move its picture" % cart.cart_facing, near.at, cart.pair_at() + Vector2(cart._near.cells[0][4], cart._near.cells[0][5]))
         cart.free()
+    _done()
+
+
+## A pole that is only moved keeps what it drew: it must draw again when its place in
+## the sorting changes, or its picture leaves the cart.
+func _test_the_pole_stays_on_the_cart_in_a_turn() -> void:
+    var cart := _cart(Vector2(700, 1000), Vector2.RIGHT)
+    await process_frame
+    var seen := {"drawn": Vector2.INF, "off": 0.0, "lifts": {}}
+    # What _draw() put on the screen: the lift it was called with.
+    cart._pole.draw.connect(func(): seen.drawn = cart._pole.lift)
+    cart._pole.queue_redraw()
+    for i in 60:
+        cart.lead(Vector2(700, 1000) + Vector2(minf(i, 20) * 6, maxf(i - 20, 0) * 6))
+        await process_frame
+        seen.off = maxf(seen.off, (cart._pole.position - seen.drawn).distance_to(cart.axle_at()))
+        if cart.cart_facing == "southeast":
+            seen.lifts[seen.drawn] = true
+    _check("the pole's picture stays at the axle", seen.off < 0.01, true)
+    _check("while its place in the sorting moved under one picture", seen.lifts.size() > 5, true)
+    cart.free()
+    _done()
+
+
+func _test_jumps_and_going_back() -> void:
+    var cart := _cart(Vector2.ZERO, Vector2.RIGHT)
+    var short := {"reach": INF}
+    # Straight back over the axle, in the longest steps that are driven.
+    for i in range(1, 6):
+        cart.lead(Vector2(-60 * i, 0))
+        short.reach = minf(short.reach, cart.pair_at().distance_to(cart.axle_at()))
+    _check("going back never shortens the pole", absf(short.reach - OxCart.REACH) < 0.01, true)
+    cart.free()
+    for to in [Vector2(-142, 0), Vector2(-400, 0), Vector2(5000, 3000)]:
+        cart = _cart(Vector2.ZERO, Vector2.RIGHT)
+        cart.lead(to)
+        _check("a jump to %s puts it down there" % to, cart.pair_at().is_equal_approx(to - Vector2(OxCart.ROUNDING / 2, 0)), true)
+        _check("a jump to %s: facing as it did, the cart behind" % to, [cart.cart_facing, cart.axle_at().is_equal_approx(cart.pair_at() - Vector2(OxCart.REACH, 0))], ["east", true])
+        cart.free()
+    _done()
+
+
+func _test_small_and_equal_steps() -> void:
+    var cart := _cart(Vector2.ZERO, Vector2.RIGHT)
+    cart.lead(Vector2(0.4, 0))
+    _check("a first step of less than a pixel is driven", [cart.is_standing(), cart.pair_at().is_equal_approx(Vector2(0.4 - OxCart.ROUNDING / 2, 0))], [false, true])
+    cart._process(OxCart.STOPS_AFTER * 0.6)
+    cart.lead(Vector2(0.4, 0))
+    _check("the same place again is no step: still walking", cart.is_standing(), false)
+    cart._process(OxCart.STOPS_AFTER * 0.6)
+    cart.lead(Vector2(0.4, 0))
+    _check("and it does not keep the oxen walking", cart.is_standing(), true)
+    var poses := {}
+    for i in 6:
+        cart._process(OxCart.STILL_TIME * 1.01)
+        poses[cart._near.cells] = true
+    _check("standing, they chew and blink", poses.size() > 2, true)
+    cart.free()
+    _done()
+
+
+func _test_a_view_holds() -> void:
+    for one in [[8, 22.5], [4, 45.0]]:
+        var line: float = one[1]
+        for side in [1.0, -1.0]:
+            var inside := Vector2.RIGHT.rotated(deg_to_rad(side * (line + OxCart.HOLD - 0.5)))
+            var past := Vector2.RIGHT.rotated(deg_to_rad(side * (line + OxCart.HOLD + 0.5)))
+            _check("%d views, side %d: east holds inside the margin" % [one[0], side], OxCart._view(inside, one[0], "east"), "east")
+            _check("%d views, side %d: and turns past it" % [one[0], side], OxCart._view(past, one[0], "east") != "east", true)
+            # West is where an angle goes over from 180 to -180.
+            _check("%d views, side %d: west holds" % [one[0], side], OxCart._view(-inside, one[0], "west"), "west")
+            _check("%d views, side %d: west turns" % [one[0], side], OxCart._view(-past, one[0], "west") != "west", true)
     _done()

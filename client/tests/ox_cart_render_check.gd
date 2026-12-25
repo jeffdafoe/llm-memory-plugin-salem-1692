@@ -3,7 +3,7 @@ extends SceneTree
 ## Rendered check of the ox cart (LLM-1578; not a CI suite: the headless renderer
 ## draws nothing). Runs windowed, by hand:
 ##   godot_console --path client --script res://tests/ox_cart_render_check.gd
-## Drives four carts at an ox's pace on the real ground: round a square, along steps
+## Drives four carts at twice an ox's pace on the real ground: round a square, along steps
 ## (a road on the slant), and two that stand; a driver walks beside the first. Saves a
 ## frame every 0.5 s of driving as OUT_DIR/ox-cart-<n>.png. "-- parade" after the
 ## script saves one picture instead: every direction with a full, a half and an empty
@@ -11,9 +11,9 @@ extends SceneTree
 
 const OUT_DIR := "C:/tmp/llm/ox-cart/check/"
 const VIEW := Vector2i(1280, 880)
-const W := 42
-const H := 30
-const SPEED := 24.0
+const W := 50
+const H := 36
+const SPEED := 48.0
 const SHOTS := 64
 const DRIVE := 0.5                 # seconds driven between two pictures
 const L := "res://assets/characters/layers/"
@@ -43,7 +43,7 @@ func _build() -> void:
     for y in H:
         var row: Array = []
         for x in W:
-            row.append(1 if _parade or (x in range(2, 5) or x in range(18, 21) or y in range(3, 6) or y in range(21, 24)) and x < 21 or absi(x - y - 12) < 3 else 2)
+            row.append(1 if _parade or (x in range(2, 5) or x in range(12, 15) or y in range(3, 6) or y in range(16, 19)) and x < 21 or absi(x - y - 12) < 3 else 2)
         map.append(row)
     var ground := Node2D.new()
     ground.set_script(load("res://scripts/terrain_renderer.gd"))
@@ -57,23 +57,23 @@ func _build() -> void:
     _village.z_index = 10
     get_root().add_child(_village)
     var camera := Camera2D.new()
-    camera.position = Vector2(W * 16, H * 16)
-    camera.zoom = Vector2.ONE * (1.0 if _parade else 0.95)
+    camera.position = Vector2(672, 480) if not _parade else Vector2(800, 576)
+    camera.zoom = Vector2.ONE * (0.85 if _parade else 0.95)
     get_root().add_child(camera)
     camera.make_current()
     if _parade:
         var i := 0
         for facing: String in WAYS:
             for k in 3:
-                _add(Vector2(150 + (i % 4) * 330, 150 + (i / 4) * 440 + k * 135) + (WAYS[facing] as Vector2).normalized() * 40, WAYS[facing], [3, 1, 0][k], [2, 1, 0][k])
+                _add(Vector2(270 + (i % 4) * 350, 235 + (i / 4) * 480 + k * 155) + (WAYS[facing] as Vector2).normalized() * 40, WAYS[facing], [3, 1, 0][k], [2, 1, 0][k])
             i += 1
     else:
-        _drive([Vector2(110, 130), Vector2(110, 720), Vector2(624, 720), Vector2(624, 144), Vector2(110, 144)], 3, 1)
+        _drive([Vector2(112, 144), Vector2(112, 560), Vector2(432, 560), Vector2(432, 144), Vector2(112, 144)], 3, 1)
         var steps: Array = [Vector2(560, 144)]
         for n in 20:
             steps.append(steps[-1] + (Vector2(32, 0) if n % 2 == 0 else Vector2(0, 32)))
         _drive(steps, 0, 2)
-        _add(Vector2(330, 420), Vector2.LEFT, 2, 0)
+        _add(Vector2(230, 350), Vector2.LEFT, 2, 0)
         _add(Vector2(1180, 300), Vector2.UP, 1, 1)
         _man = _driver()
     _shot = 0

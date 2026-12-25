@@ -33,9 +33,13 @@ const STOPS_AFTER := 0.15
 ## picture changes, degrees: a pair going exactly on the slant does not flicker.
 const HOLD := 8.0
 const FACINGS := ["east", "southeast", "south", "southwest", "west", "northwest", "north", "northeast"]
-## Side on, the far ox and the pole lie this far up the screen from the near ox: they
-## sort behind it.
+## Where the far ox and the near one stand, from the middle of the pair, px down the
+## screen: their places in the sorting.
 const FAR_OX := -12.0
+const NEAR_OX := 11.0
+## The longest step the cart is pulled in at once, px. The axle stays behind the pair
+## only while a step is much shorter than the pole.
+const STEP := 8.0
 
 ## A node that draws some pictures of the sheet at its own place. lift is how far its
 ## place is from the ground point the pictures are measured from.
@@ -44,10 +48,11 @@ class Part extends Node2D:
     var cells: Array = []
     var lift := Vector2.ZERO
 
-    func show_cells(at: Vector2, now: Array) -> void:
-        position = at + lift
-        if now != cells:
+    func show_cells(at: Vector2, now: Array, up := Vector2.ZERO) -> void:
+        position = at + up
+        if now != cells or up != lift:       # the drawing has the lift in it
             cells = now
+            lift = up
             queue_redraw()
 
     func _draw() -> void:
@@ -80,7 +85,9 @@ func _init() -> void:
         part.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
         add_child(part)
 
-## Put the pair at a place, looking along heading, with the cart straight behind.
+## Put it down as if it had come straight along heading and been led to a place. Like
+## after any lead(), the pair itself is half of ROUNDING short of that place
+## (pair_at()), with the cart straight behind.
 func start(at: Vector2, heading: Vector2) -> void:
     var way := heading.normalized() if heading.length() > 0.0 else Vector2.DOWN
     _track = [at - way * ROUNDING, at]
@@ -91,13 +98,29 @@ func start(at: Vector2, heading: Vector2) -> void:
     _since_led = INF
     _show()
 
-## Lead the pair on to a place.
+## Lead the pair on to a place, straight from the last one. A place farther off than
+## ROUNDING is no road driven (the driver was moved, or the client missed a stretch):
+## the cart is put down there, facing as it did.
 func lead(to: Vector2) -> void:
     if _track.is_empty():
         start(to, Vector2.DOWN)
         return
-    if to.distance_to(_track[-1]) < 0.01:
+    var from := _track[-1]
+    var far := from.distance_to(to)
+    if far < 0.01:
         return
+    if far > ROUNDING:
+        start(to, _pair - _axle)
+        return
+    var steps := ceili(far / STEP)
+    for i in range(1, steps + 1):
+        _pull(from.lerp(to, float(i) / steps))
+    ox_facing = _view(_track[-1] - _tail(ROUNDING), 4, ox_facing)
+    cart_facing = _view(_pair - _axle, 8, cart_facing)
+    _since_led = 0.0
+    _show()
+
+func _pull(to: Vector2) -> void:
     _track.append(to)
     while _track.size() > 2 and _length() - _track[0].distance_to(_track[1]) >= ROUNDING:
         _track.remove_at(0)
@@ -107,10 +130,6 @@ func lead(to: Vector2) -> void:
     var axle := _pair - _axle.direction_to(_pair) * REACH
     _rolled += axle.distance_to(_axle)
     _axle = axle
-    ox_facing = _view(_track[-1] - _tail(ROUNDING), 4, ox_facing)
-    cart_facing = _view(_pair - _axle, 8, cart_facing)
-    _since_led = 0.0
-    _show()
 
 ## What lies on the cart: cordwood 0 (none) to 3 (a full load), boards 0 to 2.
 func set_load(wood: int, boards: int) -> void:
@@ -131,10 +150,13 @@ func is_standing() -> bool:
 func _process(delta: float) -> void:
     if _track.is_empty():
         return
+    var stood := is_standing()
+    var pose := int(_still / STILL_TIME)
     _since_led += delta
     if is_standing():
         _still += delta
-        _show()
+        if not stood or int(_still / STILL_TIME) != pose:
+            _show()
 
 func _length() -> float:
     var sum := 0.0
@@ -152,13 +174,16 @@ func _tail(back: float) -> Vector2:
         left -= step
     return _track[0]
 
-## The middle of the last ROUNDING px of the track: on a straight road half of that
+## The mean of the last ROUNDING px of the track: on a straight road half of that
 ## behind the last place, and at a corner inside it.
 func _rounded() -> Vector2:
     var sum := Vector2.ZERO
-    for i in 9:
-        sum += _tail(ROUNDING * i / 8.0)
-    return sum / 9.0
+    var left := ROUNDING
+    for i in range(_track.size() - 1, 0, -1):
+        var step := minf(_track[i].distance_to(_track[i - 1]), left)
+        sum += (_track[i] + _track[i].move_toward(_track[i - 1], step)) / 2.0 * step
+        left -= step
+    return (sum + _track[0] * left) / ROUNDING
 
 ## Which of the views (4 or 8 of them) faces along way; now is kept while way is no
 ## more than HOLD past the line to the next one.
@@ -177,12 +202,9 @@ func _show() -> void:
     var turn := int(_rolled / TREAD) % OxCartTable.TURNS
     var near: Array = cells["ox-%s-front-%s" % [ox_facing, gait]]
     var far: Array = cells.get("ox-%s-back-%s" % [ox_facing, gait], [])
-    _far.lift = Vector2(0, FAR_OX)
-    _far.show_cells(_pair, [far[pace % far.size()]] if not far.is_empty() else [])
-    _near.lift = Vector2(0, 11)
-    _near.show_cells(_pair, [near[pace % near.size()]])
+    _far.show_cells(_pair, [far[pace % far.size()]] if not far.is_empty() else [], Vector2(0, FAR_OX))
+    _near.show_cells(_pair, [near[pace % near.size()]], Vector2(0, NEAR_OX))
     _cart.show_cells(_axle, [cells[cart_facing + "-shadow"][0], cells[cart_facing + "-back"][turn], cells[cart_facing + "-load"][_load], cells[cart_facing + "-front"][turn]])
     # A hair behind the pair: so behind the near ox, and behind the cart unless the
     # cart is farther up the screen.
-    _pole.lift = Vector2(0, _pair.y - _axle.y - 1.0)
-    _pole.show_cells(_axle, [cells[cart_facing + "-pole"][0]])
+    _pole.show_cells(_axle, [cells[cart_facing + "-pole"][0]], Vector2(0, _pair.y - _axle.y - 1.0))
