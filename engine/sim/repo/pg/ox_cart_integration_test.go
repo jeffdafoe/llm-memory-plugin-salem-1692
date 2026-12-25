@@ -51,9 +51,13 @@ func TestIntegration_OxCart_GoesOnAfterARestart(t *testing.T) {
 		t.Fatalf("LoadWorld: %v", err)
 	}
 	again.Terrain = land
-	was.Driver = ""
-	if got := again.Environment.OxCart; got == nil || *got != was {
-		t.Fatalf("the cart after the restart: %+v, want %+v", got, was)
+	got := again.Environment.OxCart
+	if got == nil || got.At != was.At || got.Facing != was.Facing || got.Wood != 3 || got.Boards != 1 || got.Driver != "" {
+		t.Fatalf("the cart after the restart: %+v, want %+v without its driver", got, was)
+	}
+	// It stands straight behind its team then, for the engine as for the clients.
+	if len(got.Trail()) != 0 || len(was.Trail()) == 0 {
+		t.Errorf("before the restart it came over %v, after it over %v", was.Trail(), got.Trail())
 	}
 	if got := run(again, sim.ResumeCheckpointedWalks(now)).(sim.ResumeWalksResult); got.Resumed != 1 {
 		t.Fatalf("resumed %+v", got)
