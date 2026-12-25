@@ -90,7 +90,7 @@ BEGIN
        SET sheet = EXCLUDED.sheet, src_x = EXCLUDED.src_x, src_y = EXCLUDED.src_y, src_w = EXCLUDED.src_w,
            src_h = EXCLUDED.src_h, frame_count = EXCLUDED.frame_count, frame_rate = EXCLUDED.frame_rate;
     -- Day and night: the day/night switch flips the mill's two looks (LLM-1215).
-    DELETE FROM asset_state_tag t USING asset_state s, llm1528_asset a WHERE s.id = t.state_id AND s.asset_id = a.id;
+    DELETE FROM asset_state_tag t USING asset_state s WHERE s.id = t.state_id AND s.asset_id = mill;
     INSERT INTO asset_state_tag (state_id, tag)
     SELECT id, CASE state WHEN 'lit' THEN 'night-active' ELSE 'day-active' END FROM asset_state WHERE asset_id = mill;
     -- The lantern by the saw.
@@ -100,7 +100,8 @@ BEGIN
        SET color = EXCLUDED.color, radius = EXCLUDED.radius, energy = EXCLUDED.energy, offset_x = EXCLUDED.offset_x, offset_y = EXCLUDED.offset_y,
            flicker_amplitude = EXCLUDED.flicker_amplitude, flicker_period_ms = EXCLUDED.flicker_period_ms, pair_offset_x = EXCLUDED.pair_offset_x;
 
-    SELECT count(*) INTO bad FROM asset_state s JOIN llm1528_asset a ON a.id = s.asset_id;
+    -- Not all of them: a later file gives the stacks more looks (LLM-1528b).
+    SELECT count(*) INTO bad FROM asset_state s JOIN llm1528_asset a ON a.id = s.asset_id WHERE s.state IN ('default', 'lit');
     IF bad <> 5 THEN
         RAISE EXCEPTION 'LLM-1528: % states on the new assets, want 5', bad;
     END IF;
