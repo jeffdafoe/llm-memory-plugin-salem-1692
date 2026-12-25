@@ -41,7 +41,7 @@ BEGIN
     INSERT INTO llm1582_post VALUES
         ('9b6ffe52-9c3d-535d-a6c1-c3ee5938efc9', '019d98b1-5e4d-73fa-9fd3-21b119c37965', 75, 8),
         ('b2ff99cf-fd0d-5d69-9123-97125cd44b60', '019d98af-ac9b-7833-8e03-5a7015bb5b0c', 67, 23),
-        ('4d34c6e6-169e-55aa-a4f4-9cdb301c1519', '019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9', 47, 25),
+        ('4d34c6e6-169e-55aa-a4f4-9cdb301c1519', '019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9', 52, 24),
         ('ed1067c4-65cd-5023-96e6-81f361dfdb74', '019d79ef-d9df-7f74-b155-4b413d04c1bd', 30, 17);
     -- The newest snapshot_gen, so that the first checkpoint keeps the rows. An unnamed
     -- thing has an empty name, never NULL: the engine will not start on one.
