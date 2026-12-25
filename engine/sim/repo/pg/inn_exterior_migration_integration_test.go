@@ -76,16 +76,19 @@ func TestInnExteriorMigration_Integration(t *testing.T) {
 		return s
 	}
 	const (
-		catalog = `SELECT concat_ws(' ', footprint_left, footprint_right, footprint_top, footprint_bottom, door_offset_x, door_offset_y,
+		catalog = `SELECT concat_ws(' ', footprint_left, footprint_right, footprint_top, footprint_bottom, door_offset_x, door_offset_y, round(anchor_x::numeric, 4), round(anchor_y::numeric, 4),
 		             (SELECT string_agg(concat_ws(',', src_x, src_w, src_h), ' ' ORDER BY state) FROM asset_state WHERE asset_id = a.id),
-		             (SELECT concat_ws(',', offset_x, offset_y) FROM asset_slot WHERE asset_id = a.id AND slot_name = 'debris')) FROM asset a WHERE id = '` + art + `'`
+		             (SELECT concat_ws(',', offset_x, offset_y) FROM asset_slot WHERE asset_id = a.id AND slot_name = 'debris'),
+		             (SELECT concat_ws(',', l.offset_x, l.offset_y, l.pair_offset_x) FROM asset_state_light l JOIN asset_state s ON s.id = l.state_id WHERE s.asset_id = a.id)) FROM asset a WHERE id = '` + art + `'`
 		places = `SELECT string_agg(concat_ws(',', x, y, loiter_offset_x, loiter_offset_y), ' ' ORDER BY id) FROM village_object`
 		people = `SELECT string_agg(concat_ws(',', current_x, current_y), ' ' ORDER BY id) FROM actor`
 
+		// The old one as the live village had it (LLM-1241, LLM-1264), read there on 2026-12-25.
+		oldCatalog = "3 3 7 1 -1 1 0.5114 0.7850 0,352,400 352,352,400 36,50 -6,-30,32"
+		newCatalog = "4 4 7 1 1 1 0.4521 0.8095 0,376,336 376,376,336 84,50 0,-6,56"
 		// By id: the debris, the Inn, the Workshop, the crate, the pile.
-		oldCatalog, newCatalog = "3 3 7 1 -1 1 0,352,400 352,352,400 36,50", "4 4 7 1 1 1 0,376,336 376,376,336 84,46"
-		oldPlaces              = "2288,592 2288,592,-3,2 2608,496 2406,603 2411,648"
-		newPlaces              = "2320,592 2320,592,-1,2 2608,496 2680,610 2256,304"
+		oldPlaces = "2288,592 2288,592,-3,2 2608,496 2406,603 2411,648"
+		newPlaces = "2320,592 2320,592,-1,2 2608,496 2680,610 2256,304"
 	)
 	if got := read(catalog); got != oldCatalog {
 		t.Fatalf("the catalog before is %q, want %q", got, oldCatalog)
@@ -188,8 +191,13 @@ func TestInnExteriorMigration_Integration(t *testing.T) {
 		t.Errorf("an Inn moved since: the places are %q, want %q", got, want)
 	}
 
-	// An Inn somewhere else: the catalog changes, the places do not. The wider house must have
-	// room there too.
+	// Its guest is by its old door there.
+	if got := read(people); !strings.HasSuffix(got, " 21,19") {
+		t.Errorf("an Inn moved since: the people are at %q", got)
+	}
+
+	// An Inn somewhere else: the catalog changes, the places do not, and the guest goes to its
+	// new door. The wider house must have room there too.
 	execAll(t, f, blocker(17, 15))
 	refused("an Inn elsewhere, no room", up, "stands where the new Inn comes")
 	execAll(t, f, unblock)
@@ -197,5 +205,19 @@ func TestInnExteriorMigration_Integration(t *testing.T) {
 	execAll(t, f, up)
 	if got := read(places); got != was {
 		t.Errorf("an Inn elsewhere: the places are %q, want %q", got, was)
+	}
+	if got := read(people); !strings.HasSuffix(got, " 23,19") {
+		t.Errorf("an Inn elsewhere: the people are at %q", got)
+	}
+
+	// The Inn on its old spot and its pile where somebody put it, something solid before that:
+	// the pile is nothing to the up, and neither is who stands at it.
+	execAll(t, f, down, `UPDATE village_object SET x = 2288 WHERE id = '`+inn+`'`, `UPDATE village_object SET x = 336, y = 336 WHERE id = '`+pile+`'`,
+		`UPDATE actor SET current_x = 10, current_y = 10 WHERE id = '`+atPile+`'`, blocker(10, 12), up)
+	if got := read(`SELECT concat_ws(',', current_x, current_y) FROM actor WHERE id = '` + atPile + `'`); got != "10,10" {
+		t.Errorf("a pile somebody moved: who stands at it is at %q", got)
+	}
+	if got := read(`SELECT concat_ws(',', x, y) FROM village_object WHERE id = '` + pile + `'`); got != "336,336" {
+		t.Errorf("a pile somebody moved: it is at %q", got)
 	}
 }

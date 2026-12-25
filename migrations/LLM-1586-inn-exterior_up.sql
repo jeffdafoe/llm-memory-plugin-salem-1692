@@ -36,6 +36,7 @@ DECLARE
     inn     CONSTANT uuid := '019d98af-ac9b-7833-8e03-5a7015bb5b0c';
     pile    CONSTANT uuid := '668dedcc-25da-5c61-bbfd-c2d9a86ec639';
     here boolean;
+    went uuid[] := '{}';
     thing record;
 BEGIN
     IF (SELECT count(*) FROM asset_state WHERE asset_id = inn_art AND state IN ('default', 'lit')) <> 2 THEN
@@ -51,7 +52,7 @@ BEGIN
      WHERE s.asset_id = inn_art AND s.state = v.state;
     UPDATE asset_state_light l SET offset_x = 0, offset_y = -6, pair_offset_x = 56
       FROM asset_state s WHERE s.id = l.state_id AND s.asset_id = inn_art AND s.state = 'lit';
-    UPDATE asset_slot SET offset_x = 84, offset_y = 46 WHERE asset_id = inn_art AND slot_name = 'debris';
+    UPDATE asset_slot SET offset_x = 84, offset_y = 50 WHERE asset_id = inn_art AND slot_name = 'debris';
 
     -- Only from where LLM-1241 left it: a rerun finds it moved, and a village that has it
     -- elsewhere, or not at all, is left as it is.
@@ -72,6 +73,7 @@ BEGIN
           JOIN village_object o ON o.id = v.id AND abs(o.x - v.was_x) < 0.01 AND abs(o.y - v.was_y) < 0.01;
         UPDATE village_object o SET x = m.now_x, y = m.now_y, loiter_offset_x = CASE WHEN m.pin THEN -1 ELSE o.loiter_offset_x END
           FROM llm1586_moved m WHERE o.id = m.id;
+        SELECT array_agg(id) INTO went FROM llm1586_moved;
         -- What hangs on the Inn (storm debris) lies at the Inn's own spot, always
         -- (sim.placeDebris): it goes where the Inn goes, here and in the down.
         UPDATE village_object SET x = 2320 WHERE attached_to = inn AND x = 2288 AND y = 592;
@@ -92,7 +94,7 @@ BEGIN
                 SELECT p.id, pa.name, floor(p.x / 32) - pa.footprint_left, floor(p.x / 32) + pa.footprint_right,
                        floor(p.y / 32) - pa.footprint_top, floor(p.y / 32) + pa.footprint_bottom + 1
                   FROM village_object p JOIN asset pa ON pa.id = p.asset_id
-                 WHERE here AND pa.is_obstacle AND p.id = pile) r
+                 WHERE pa.is_obstacle AND p.id = pile AND p.id = ANY (went)) r
           JOIN village_object o ON o.id <> r.self AND o.attached_to IS NULL
           JOIN asset a ON a.id = o.asset_id AND a.is_obstacle
          WHERE floor(o.x / 32) - a.footprint_left <= r.x1 AND floor(o.x / 32) + a.footprint_right >= r.x0
@@ -100,19 +102,22 @@ BEGIN
     LOOP
         RAISE EXCEPTION 'LLM-1586: % (%) stands where % comes', thing.name, thing.id, thing.what;
     END LOOP;
+
+    -- Whoever is inside an Inn, wherever it stands, is saved on its door's tile
+    -- (sim/inside_door). An actor's saved tile counts from world (0, 0).
+    UPDATE actor a SET current_x = floor(o.x / 32) + 1, current_y = floor(o.y / 32) + 1
+      FROM village_object o WHERE o.asset_id = inn_art AND a.inside_structure_id::text = o.id::text;
     IF NOT here THEN
         RETURN;
     END IF;
 
-    -- People: out of the house to the ground before it, out of the pile to the tile before
-    -- it, all free of solid things by the check above. An actor's saved tile counts from
-    -- world (0, 0). Whoever is inside is saved on the door's tile (sim/inside_door).
-    UPDATE actor SET current_x = 73, current_y = 19 WHERE inside_structure_id::text = inn::text;
+    -- People outside: out of the house to the ground before it, out of the pile to the tile
+    -- before it, all free of solid things by the check above.
     UPDATE actor SET current_y = 20
      WHERE inside_structure_id IS NULL AND floor(current_x) BETWEEN 68 AND 76 AND floor(current_y) BETWEEN 11 AND 19;
     UPDATE actor a SET current_y = floor(p.y / 32) + pa.footprint_bottom + 1
       FROM village_object p JOIN asset pa ON pa.id = p.asset_id
-     WHERE p.id = pile AND pa.is_obstacle AND a.inside_structure_id IS NULL
+     WHERE p.id = pile AND p.id = ANY (went) AND pa.is_obstacle AND a.inside_structure_id IS NULL
        AND floor(a.current_x) BETWEEN floor(p.x / 32) - pa.footprint_left AND floor(p.x / 32) + pa.footprint_right
        AND floor(a.current_y) BETWEEN floor(p.y / 32) - pa.footprint_top AND floor(p.y / 32) + pa.footprint_bottom;
 END $$;

@@ -95,7 +95,7 @@ FLUE = [(521, 9), (566, 5), (580, 12), (529, 17)]
 LAMP = [(574, 659), (588, 657), (588, 674), (575, 676)]         # the horn of the lantern by the door
 # The glass: a box round each light, how bright its fire is, and what stands in it. Two of
 # the guests' rooms are dark.
-WINDOWS = [((702, 608, 750, 698), 1.0, "figure"), ((257, 655, 306, 751), 0.8, ""), ((78, 622, 95, 722), 0.55, ""),
+WINDOWS = [((702, 608, 750, 698), 0.84, "figure"), ((257, 655, 306, 751), 0.7, ""), ((78, 622, 95, 722), 0.55, ""),
            ((259, 455, 309, 549), 0.5, "cloth"), ((703, 410, 751, 501), 0.34, "cloth"), ((267, 290, 307, 358), 0.42, "")]
 
 

@@ -66,10 +66,12 @@ BEGIN
         RAISE EXCEPTION 'LLM-1586 down: % (%) stands where % comes', thing.name, thing.id, thing.what;
     END LOOP;
 
-    -- People: out of the old house first (the column the pile's west end is under goes one
+    -- Whoever is inside an Inn, wherever it stands, is saved on its door's tile.
+    UPDATE actor a SET current_x = floor(o.x / 32) - 1, current_y = floor(o.y / 32) + 1
+      FROM village_object o WHERE o.asset_id = inn_art AND a.inside_structure_id::text = o.id::text;
+    -- People outside: out of the old house first (the column the pile's west end is under goes one
     -- further west), then out of the pile to the road before it.
     IF inn = ANY (back) THEN
-        UPDATE actor SET current_x = 70, current_y = 19 WHERE inside_structure_id::text = inn::text;
         UPDATE actor SET current_x = LEAST(floor(current_x), 73), current_y = 20
          WHERE inside_structure_id IS NULL AND floor(current_x) BETWEEN 68 AND 74 AND floor(current_y) BETWEEN 11 AND 19;
     END IF;
