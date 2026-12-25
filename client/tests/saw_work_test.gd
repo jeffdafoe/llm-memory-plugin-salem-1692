@@ -16,7 +16,7 @@ const MILL_AT := Vector2(-848, -496)
 const DOOR := Vector2(-912, -432)
 const LAYERS := [["body", {"skin": 2}], ["breeches", {"c3": 3}], ["shirt", {"c4": 26}], ["shoes", {"c4": 37}], ["hair", {"hair": 2}]]
 const TESTS := ["_test_the_round_of_a_cut", "_test_the_log_is_sawn_past_the_blade", "_test_the_log_comes_back_sawn", "_test_nobody_works_without_a_batch",
-    "_test_the_sawyer_stands_by_the_saw", "_test_a_walk_wins", "_test_it_stays_on_top", "_test_the_sheets_fit"]
+    "_test_the_sawyer_stands_by_the_saw", "_test_the_blade_goes_into_the_log", "_test_dust_flies_while_it_cuts", "_test_the_lever_is_in_his_hands", "_test_a_walk_wins", "_test_it_stays_on_top", "_test_the_sheets_fit"]
 
 var _failures := 0
 var _checks := 0
@@ -182,6 +182,94 @@ func _test_the_sawyer_stands_by_the_saw() -> void:
     _check("done: the wheel runs down", _work.wheel_pace, SawWork.WHEEL_DRIP)
 
 
+## The near half of the log hides the blade: it is seen down to the cut on the log's top,
+## which stays at one height while the log rides past.
+func _test_the_blade_goes_into_the_log() -> void:
+    var log_art := SawWork.LOG_SHEET.get_image()
+    if log_art.is_compressed():
+        log_art.decompress()
+    for t in [5.0, 10.0, 20.0, SawWork.CUT_SECONDS]:       # before 4 s the log has not come to it
+        var corner := SawWork.log_corner(t)
+        var y := SawWork.kerf(corner)
+        _check("%.0f s: the cut is where the blade is" % t, absf(y - 169.0) <= 1.5, true)
+        var x := int(SawWork.BLADE.x - corner.x)
+        var top := 0
+        while top < int(SawWork.LOG_FRAME.y) and log_art.get_pixel(x, top).a < 0.5:
+            top += 1
+        _check("%.0f s: it goes in on the log's top, not at its near side" % t, y - corner.y - top >= 0.0 and y - corner.y - top <= 14.0, true)
+    for stroke in [0.0, 0.5]:
+        var above := SawWork.kerf(SawWork.log_corner(10.0)) - (SawWork.SASH_AT.y - SawWork.saw_lift(stroke))
+        _check("some of the blade is seen above it", above > 30.0 and above < SawWork.SASH_FRAME.y, true)
+
+
+func _test_dust_flies_while_it_cuts() -> void:
+    _work.at = 1.0
+    _check("nobody saws: no dust", _work.dusty(), false)
+    var npc := _person("jotham", "board")
+    _run_for(1.0)
+    _check("the log has not come to the blade: none", _work.dusty() or not _work.grains().is_empty(), false)
+    while not SawWork.biting(_work.at):
+        _work._process(1.0 / 30.0)
+    _check("it comes to it soon", _work.at < 5.0, true)
+    var most := 0
+    for i in 60:
+        _work._process(1.0 / 30.0)
+        most = maxi(most, _work.grains().size())
+        for grain in _work.grains():
+            var at: Vector2 = grain[0]
+            if absf(at.x - SawWork.BLADE.x) > 30.0 or at.y < 150.0 or at.y > 222.0:
+                _check("a grain is at %s, away from the saw" % at, true, false)
+    _check("dust flies, and not too much of it", most >= 5 and most <= SawWork.GRAINS, true)
+    # Wherever in a stroke the cut ends: nothing new is in the air afterwards.
+    for part in 6:
+        _work.at = SawWork.CUT_SECONDS - 0.7
+        _work.stroke_at = part / 6.0
+        while SawWork.biting(_work.at):
+            _work._process(1.0 / 30.0)
+        var before: int = _work.grains().size()
+        _check("the last of it falls after the cut", _work.dusty(), true)
+        for i in 20:
+            _work._process(1.0 / 30.0)
+            _check("and it only gets less", _work.grains().size() <= before, true)
+            before = _work.grains().size()
+    _run_for(1.0)
+    _check("none while the carriage waits", _work.dusty() or not _work.grains().is_empty(), false)
+    _work.at = SawWork.round_seconds() - 0.05
+    most = 0
+    for i in 180:
+        _work._process(1.0 / 30.0)
+        most = maxi(most, _work.grains().size())
+    _check("and again with the next log", most > 0, true)
+    npc.set_meta("walking", true)
+    _run_for(1.0)
+    _check("he has left it: none", _work.dusty() or not _work.grains().is_empty(), false)
+
+
+func _test_the_lever_is_in_his_hands() -> void:
+    var npc := _person("jotham", "board")
+    _work.at = 5.0
+    _run_for(0.2)
+    _check("while it cuts, the lever stands", _work.lever_step(), 0)
+    _work.at = SawWork.CUT_SECONDS + SawWork.REST_SECONDS + 0.5
+    _run_for(0.2)
+    var doll: AnimatedSprite2D = _world._npc_sprite(npc)
+    var art := SawWork.LEVER_SHEET.get_image()
+    if art.is_compressed():
+        art.decompress()
+    for figure in ["straight", "curved"]:
+        var points: Array = SalemRig.POINTS[figure]["east_pull"]
+        for frame in points.size():
+            doll.frame = frame
+            var step: int = _work.lever_step()
+            _check("pose %d has a lever of its own" % frame, step, [1, 2, 3, 2][frame])
+            # He faces west: the points are mirrored. The lever's wood is at his nearer hand.
+            var hand: Vector2 = SawWork.SAWYER + Vector2(-points[frame]["hands"][0][0], points[frame]["hands"][0][1]) - SawWork.LEVER_AT
+            var held := false
+            for dx in range(-2, 3):
+                held = held or art.get_pixel(int(step * SawWork.LEVER_FRAME.x + hand.x) + dx, int(hand.y)).a > 0.5
+            _check("%s, pose %d: it is in his hand" % [figure, frame], held, true)
+
+
 func _test_a_walk_wins() -> void:
     var npc := _person("jotham", "board")
     _run_for(1.0)
@@ -216,4 +304,5 @@ func _test_the_sheets_fit() -> void:
     _check("front", SawWork.FRONT_SHEET.get_size(), SawWork.FRAME * Vector2(2, 1))
     _check("wheel", SawWork.WHEEL_SHEET.get_size(), SawWork.WHEEL_CELL * Vector2(SawWork.WHEEL_STEPS, 2))
     _check("log", SawWork.LOG_SHEET.get_size(), SawWork.LOG_FRAME * Vector2(1, 2))
-    _check("sash", SawWork.SASH_SHEET.get_size(), SawWork.SASH_FRAME)
+    _check("sash", SawWork.SASH_SHEET.get_size(), SawWork.SASH_FRAME * Vector2(2, 1))
+    _check("lever", SawWork.LEVER_SHEET.get_size(), SawWork.LEVER_FRAME * Vector2(4, 1))
