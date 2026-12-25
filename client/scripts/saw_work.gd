@@ -1,0 +1,222 @@
+extends Node2D
+## The sawmill at work (LLM-1528). A child of the mill's container (world.gd
+## sync_saw_work), it draws what moves in it over the mill's empty picture: the water
+## wheel, the log on its carriage and the saw, and over those the mill's own front (the
+## roof, the posts, the channel's lining).
+##
+## While somebody inside has a batch on (the engine's `making`, on the villager's
+## sprite_data) the wheel turns, the saw goes up and down, and the log rides past it: on
+## the far side of the blade it is drawn sawn in two. At the end of a cut the carriage
+## runs back for the next one. The sawyer stands on the floor by the saw. Nothing making:
+## the gate is shut, the wheel only drips, and saw and log stand where they were.
+##
+## The sheets and the numbers are painted by tools/structure-art/sawmill.py; its --check
+## holds them together. An art pixel is a world pixel. Looks only: the engine reads none
+## of it.
+
+const MILL := "7d0e4b52-1528-5a11-9c01-5a3711d00001"
+const FRONT_SHEET := preload("res://assets/structures/sawmill-front.png")
+const WHEEL_SHEET := preload("res://assets/structures/sawmill-wheel.png")
+const LOG_SHEET := preload("res://assets/structures/sawmill-log.png")
+const SASH_SHEET := preload("res://assets/structures/sawmill-sash.png")
+
+const FRAME := Vector2(400, 300)
+const ANCHOR := Vector2(176, 200)
+const WHEEL_AT := Vector2(251, 146)
+const WHEEL_CELL := Vector2(104, 134)
+const WHEEL_STEPS := 16
+const LOG_FRAME := Vector2(156, 92)
+const SASH_AT := Vector2(172, 108)
+const SASH_FRAME := Vector2(30, 92)
+## The rails' fall, and the log's place at the start and at the end of a cut (its frame's
+## corner on the mill's frame).
+const SLOPE := 0.283
+const CUT_FROM := Vector2(38, 127)
+const CUT_LENGTH := 84.0
+## Where the blade meets the log, and which way its plane runs back into the mill.
+const BLADE := Vector2(186, 196)
+const DEPTH := Vector2(18, -14.4)
+
+const CUT_SECONDS := 34.0
+const BACK_SECONDS := 5.0
+const REST_SECONDS := 1.6
+const STROKES := 1.7            # up and down, a second
+const STROKE := 9.0             # px
+const WHEEL_RUN := 11.0         # steps a second
+const WHEEL_DRIP := 0.4
+const WHEEL_EASE := 5.0         # steps a second, each second
+## Where the sawyer's feet are on the mill's frame.
+const SAWYER := Vector2(216, 222)
+const LIT_TINT := Color(1.12, 1.0, 0.82)
+
+var world: Node
+var mill: Node2D
+
+## The place in the round of a cut, in seconds: the cut, a rest, the way back, a rest.
+var at := CUT_SECONDS * 0.5
+var stroke_at := 0.0
+var wheel_at := 0.0
+var wheel_pace := WHEEL_DRIP
+var _sawyer := ""
+var _home := Vector2.ZERO
+var _drawn := []
+
+
+func _process(delta: float) -> void:
+    if world == null or not is_instance_valid(mill):
+        return
+    if get_index() < mill.get_child_count() - 1:
+        mill.move_child(self, -1)      # the mill's picture was made anew, at dusk or dawn
+    var maker := sawyer()
+    if maker != _sawyer:
+        _release()
+        _take(maker)
+    var working := _sawyer != ""
+    wheel_pace = move_toward(wheel_pace, WHEEL_RUN if working else WHEEL_DRIP, WHEEL_EASE * delta)
+    wheel_at = fposmod(wheel_at + wheel_pace * delta, float(WHEEL_STEPS))
+    if working:
+        at = fposmod(at + delta, round_seconds())
+        if cutting(at):
+            stroke_at = fposmod(stroke_at + delta * STROKES, 1.0)
+        _pose()
+    var now := [int(wheel_at), log_corner(at), saw_lift(stroke_at), lit(), wheel_pace > WHEEL_RUN * 0.25]
+    if now != _drawn:
+        _drawn = now
+        queue_redraw()
+
+
+func _exit_tree() -> void:
+    _release()
+
+
+static func round_seconds() -> float:
+    return CUT_SECONDS + BACK_SECONDS + 2.0 * REST_SECONDS
+
+
+static func cutting(t: float) -> bool:
+    return t < CUT_SECONDS
+
+
+## How much of the cut is done at t of the round, 0 to 1.
+static func cut_done(t: float) -> float:
+    if t < CUT_SECONDS:
+        return t / CUT_SECONDS
+    t -= CUT_SECONDS + REST_SECONDS
+    if t < 0.0:
+        return 1.0
+    return clampf(1.0 - t / BACK_SECONDS, 0.0, 1.0)
+
+
+## The log's frame's corner on the mill's frame, on whole pixels.
+static func log_corner(t: float) -> Vector2:
+    var along := CUT_LENGTH * cut_done(t)
+    return (CUT_FROM + Vector2(along, along * SLOPE)).round()
+
+
+## How far the saw is lifted, px.
+static func saw_lift(stroke: float) -> float:
+    return round(STROKE * (0.5 - 0.5 * cos(stroke * TAU)))
+
+
+func lit() -> bool:
+    return str(mill.get_meta("current_state", "")) == "lit"
+
+
+## The one inside who has a batch on and whom nothing else moves or poses, or "".
+func sawyer() -> String:
+    var id := str(mill.get_meta("object_id", ""))
+    var makers := []
+    for npc_id in world.placed_npcs:
+        var npc = world.placed_npcs[npc_id]
+        if is_instance_valid(npc) and str(npc.get_meta("inside_structure_id", "")) == id \
+                and str((npc.get_meta("sprite_data", {}) as Dictionary).get("making", "")) != "" and _free(npc):
+            makers.append(str(npc_id))
+    makers.sort()
+    return makers[0] if not makers.is_empty() else ""
+
+
+func _free(npc: Node2D) -> bool:
+    return not npc.has_meta("walking") and str(npc.get_meta("dormant", "")) == "" and world._work_animation(npc) == ""
+
+
+func _npc() -> Node2D:
+    var npc = world.placed_npcs.get(_sawyer, null) if _sawyer != "" and is_instance_valid(world) else null
+    return npc if is_instance_valid(npc) else null
+
+
+## His place on the map while he saws: his container moves, so his name, his words and a
+## tap go with him, and he sorts before the mill. His tile for the engine stays the door.
+static func stand(mill_at: Vector2) -> Vector2:
+    return mill_at + SAWYER - ANCHOR
+
+
+func _take(id: String) -> void:
+    _sawyer = id
+    var npc := _npc()
+    if npc == null:
+        return
+    _home = npc.position
+    npc.position = stand(mill.position)
+
+
+func _release() -> void:
+    var npc := _npc()
+    _sawyer = ""
+    # Somebody who has set off, or whom the engine has put elsewhere, is not ours to move.
+    if npc != null and not npc.has_meta("walking") and npc.position.is_equal_approx(stand(mill.position) if is_instance_valid(mill) else npc.position):
+        npc.position = _home
+        if _free(npc):
+            world.play_npc_animation(npc, "south", "idle")
+
+
+## He watches the cut; when it is through he hauls the carriage back.
+func _pose() -> void:
+    var npc := _npc()
+    if npc == null:
+        return
+    var kind := "pull" if not cutting(at) and cut_done(at) < 1.0 and cut_done(at) > 0.0 else "idle"
+    if str(npc.get_meta("saw_pose", "")) == kind and world._npc_sprite(npc).animation == StringName("west_" + kind):
+        return
+    npc.set_meta("saw_pose", kind)
+    npc.set_meta("facing", "west")
+    world.play_npc_animation(npc, "west", kind)
+
+
+func _draw() -> void:
+    if _drawn.is_empty():
+        return
+    var row := 1.0 if _drawn[3] else 0.0
+    var tint := LIT_TINT if _drawn[3] else Color.WHITE
+    draw_texture_rect_region(WHEEL_SHEET, Rect2(WHEEL_AT - ANCHOR, WHEEL_CELL),
+        Rect2(Vector2(_drawn[0] * WHEEL_CELL.x, 0.0 if _drawn[4] else WHEEL_CELL.y), WHEEL_CELL))
+    var corner: Vector2 = _drawn[1]
+    _draw_log(corner, 0.0, tint)
+    draw_texture_rect_region(SASH_SHEET, Rect2(SASH_AT - ANCHOR - Vector2(0, _drawn[2]), SASH_FRAME),
+        Rect2(Vector2.ZERO, SASH_FRAME), tint)
+    _draw_log(corner, 1.0, tint)
+    draw_texture_rect_region(FRONT_SHEET, Rect2(-ANCHOR, FRAME), Rect2(Vector2(row * FRAME.x, 0), FRAME))
+
+
+## The part of the log this side of the blade (sawn 0: the sheet's upper picture) or past
+## it (1: the lower one), cut off along the blade's plane.
+func _draw_log(corner: Vector2, sawn: float, tint: Color) -> void:
+    var piece := log_piece(corner, sawn > 0.5)
+    if piece.size() < 3:
+        return
+    var uv := PackedVector2Array()
+    var out := PackedVector2Array()
+    for p in piece:
+        uv.append((p - corner + Vector2(0, sawn * LOG_FRAME.y)) / LOG_SHEET.get_size())
+        out.append(p - ANCHOR)
+    draw_colored_polygon(out, tint, uv, LOG_SHEET)
+
+
+## That part's outline on the mill's frame.
+static func log_piece(corner: Vector2, past: bool) -> PackedVector2Array:
+    var box := PackedVector2Array([corner, corner + Vector2(LOG_FRAME.x, 0), corner + LOG_FRAME, corner + Vector2(0, LOG_FRAME.y)])
+    var a := BLADE - DEPTH * 20.0
+    var b := BLADE + DEPTH * 20.0
+    var side := PackedVector2Array([a, b, b + Vector2(900, 0), a + Vector2(900, 0)]) if past \
+        else PackedVector2Array([a, b, b - Vector2(900, 0), a - Vector2(900, 0)])
+    var parts := Geometry2D.intersect_polygons(box, side)
+    return parts[0] if not parts.is_empty() else PackedVector2Array()

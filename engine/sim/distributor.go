@@ -57,6 +57,11 @@ const TagWholesaler = "wholesaler"
 // and the store all buy there themselves.
 const TagCiderMill = "cider-mill"
 
+// TagSawmill marks the sawmill (LLM-1528): the wright services its wheel and saw, and
+// who works there wears its apron. Not a wholesaler either: anybody may buy boards and
+// firewood there.
+const TagSawmill = "sawmill"
+
 // IsWholesalerStructure reports whether obj carries the wholesaler tag. Nil-safe.
 // Like IsDistributorStructure (and unlike IsFarmStructure) it does NOT require an
 // owner: the tag alone marks the wholesale channel, resolved from where the
