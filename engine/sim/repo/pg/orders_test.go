@@ -89,17 +89,17 @@ func TestOrdersRepo_LoadAll_HappyPath(t *testing.T) {
 	rows := pgxmock.NewRows([]string{
 		"id", "buyer_id", "seller_id", "item_kind", "qty",
 		"offered_amount", "consumer_actor_ids", "fulfillment_status",
-		"created_at", "delivered_on", "expires_at", "ready_by", "deposit_amount", "goods_ready_at", "word_given_at", "agreed_expires_at",
+		"created_at", "delivered_on", "expires_at", "ready_by", "deposit_amount", "goods_ready_at", "word_given_at", "agreed_expires_at", "cart_fee",
 	}).
 		AddRow(int64(1), "alice", "bob", "stew", 2,
 			6, []string{"alice", "carol"}, "ready",
-			now, (*time.Time)(nil), &expires, readyBy, 4, &delivered, &now, &readyBy). // partial-payment deposit
+			now, (*time.Time)(nil), &expires, readyBy, 4, &delivered, &now, &readyBy, 0). // partial-payment deposit
 		AddRow(int64(2), "dave", "bob", "ale", 1,
 			3, []string{}, "pending",
-			now, (*time.Time)(nil), &expires, readyBy, 0, (*time.Time)(nil), (*time.Time)(nil), (*time.Time)(nil)).
+			now, (*time.Time)(nil), &expires, readyBy, 0, (*time.Time)(nil), (*time.Time)(nil), (*time.Time)(nil), 2).
 		AddRow(int64(3), "eve", "bob", "bread", 1,
 			2, []string{}, "ready",
-			now, &delivered, (*time.Time)(nil), readyBy, 0, (*time.Time)(nil), (*time.Time)(nil), (*time.Time)(nil)) // legacy row: NULL expires_at
+			now, &delivered, (*time.Time)(nil), readyBy, 0, (*time.Time)(nil), (*time.Time)(nil), (*time.Time)(nil), 0) // legacy row: NULL expires_at
 
 	mock.ExpectQuery(`SELECT[\s\S]+FROM pay_ledger[\s\S]+WHERE state = 'accepted'[\s\S]+ORDER BY id`).
 		WillReturnRows(rows)
@@ -178,11 +178,11 @@ func TestOrdersRepo_LoadAll_UnknownStatusErrors(t *testing.T) {
 	rows := pgxmock.NewRows([]string{
 		"id", "buyer_id", "seller_id", "item_kind", "qty",
 		"offered_amount", "consumer_actor_ids", "fulfillment_status",
-		"created_at", "delivered_on", "expires_at", "ready_by", "deposit_amount", "goods_ready_at", "word_given_at", "agreed_expires_at",
+		"created_at", "delivered_on", "expires_at", "ready_by", "deposit_amount", "goods_ready_at", "word_given_at", "agreed_expires_at", "cart_fee",
 	}).
 		AddRow(int64(1), "alice", "bob", "stew", 1,
 			3, []string{}, "weirdo_status",
-			now, (*time.Time)(nil), &expires, now, 0, (*time.Time)(nil), (*time.Time)(nil), (*time.Time)(nil))
+			now, (*time.Time)(nil), &expires, now, 0, (*time.Time)(nil), (*time.Time)(nil), (*time.Time)(nil), 0)
 
 	mock.ExpectQuery(`SELECT[\s\S]+FROM pay_ledger`).WillReturnRows(rows)
 
@@ -259,7 +259,7 @@ func TestOrdersRepo_SaveSnapshot_UpsertsEachOrder(t *testing.T) {
 		WithArgs(
 			int64(1), "alice", "bob", "stew", 2, 6,
 			[]string{"alice"}, "ready",
-			readyBy, expires, now, (*time.Time)(nil), 4, []byte(nil), &delivered, &now, &readyBy,
+			readyBy, expires, now, (*time.Time)(nil), 4, []byte(nil), &delivered, &now, &readyBy, 0,
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 
@@ -267,7 +267,7 @@ func TestOrdersRepo_SaveSnapshot_UpsertsEachOrder(t *testing.T) {
 		WithArgs(
 			int64(2), "dave", "bob", "ale", 1, 3,
 			[]string{}, "delivered",
-			now, expires, now, &delivered, 0, []byte(nil), (*time.Time)(nil), (*time.Time)(nil), (*time.Time)(nil),
+			now, expires, now, &delivered, 0, []byte(nil), (*time.Time)(nil), (*time.Time)(nil), (*time.Time)(nil), 0,
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 

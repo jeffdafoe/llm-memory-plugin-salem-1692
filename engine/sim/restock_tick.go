@@ -216,11 +216,13 @@ func firstActionableLowEntry(a *Actor, w *World, pct int, now time.Time, conserv
 	// buy entries entirely while conserving. Forage entries still wake below: harvesting
 	// one's own bushes costs no coin, so the coin gate does not apply to them.
 	if !conserving {
+		loads := loadsOfWorld(w, now)
 		for _, e := range EffectiveBuyEntries(w.Recipes, policy) {
 			if degraded && !productionInputs[e.Item] {
 				continue
 			}
-			if RestockReorderThresholdMet(a.Inventory[e.Item], e.Cap(), pct, floors[e.Item]) && actorHasBuyPath(w, a, e.Item, now) {
+			// What the ox cart is still to bring counts as here, as in the cue (LLM-1578).
+			if RestockReorderThresholdMet(a.Inventory[e.Item]+loads.OnOrder(a.ID, e.Item), e.Cap(), pct, floors[e.Item]) && actorHasBuyPath(w, a, e.Item, now) {
 				return e, RestockSourceBuy, true
 			}
 		}

@@ -1,0 +1,32 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 60.
+You are carrying: bundles of firewood (x2, kept to work with — not for trade).
+
+## Around you
+You are inside the Sawmill, with Jotham Garrick.
+It is morning in the village.
+It is about 10 in the morning.
+
+You keep your trade at the Inn (destination: inn) — you can head back there whenever you wish.
+
+It is your working hours and you are away from your post at the Inn (you close at 10 at night).
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Jotham Garrick.
+
+## What your wares fetch
+What your wares fetch in coin — use it to set a fair price or weigh a trade:
+- Firewood: the 2 you carry you keep to work with — makings, not wares. Selling them leaves you nothing to work with.
+
+## Restocking
+Your shop stock of these bought-in goods is running low. You choose how much to buy.
+- You have 2 Firewood on hand and room for 10 more at the most. It is generally worth about 1 coin each — pay much above that and you're overpaying.
+  - Jotham Garrick is here with you, but you have carried off all the Firewood you can for now — come back for more in an hour.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

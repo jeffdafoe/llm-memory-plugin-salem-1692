@@ -90,6 +90,8 @@ type OrderLapsedChange struct {
 	// away, not because time ran out.
 	Service   bool `json:"service"`
 	NotNeeded bool `json:"not_needed"`
+	// ByCart marks a load that the ox cart was to bring (LLM-1578).
+	ByCart bool `json:"by_cart,omitempty"`
 }
 
 func (OrderLapsedChange) isNoticeData()    {}
@@ -99,6 +101,9 @@ func (OrderLapsedChange) Kind() NoticeKind { return NoticeKindOrderLapsed }
 func (c OrderLapsedChange) Line() string {
 	if c.Service {
 		return WrightOrderLapsedNarration(c.Role, c.CounterpartyName, c.Lot, c.Amount, c.Refunded, c.Deposit, c.NotNeeded)
+	}
+	if c.ByCart {
+		return CartLoadLapsedNarration(c.Role, c.CounterpartyName, c.Lot, c.Amount)
 	}
 	if c.Role == OrderRoleSeller {
 		return OrderLapsedSellerNarration(c.CounterpartyName, c.Lot, c.Amount, c.Refunded, c.Deposit, c.Forfeited)

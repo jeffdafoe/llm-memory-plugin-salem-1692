@@ -447,6 +447,8 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.Satiation = buildSatiation(snap, actorID, actorSnap)
 	p.NeedRedirect = buildNeedRedirect(snap, actorSnap, p.Satiation) // LLM-176: looping-coda redirect; reads p.Satiation
 	p.Restocking = buildRestocking(snap, actorID, actorSnap)
+	p.CartLoads = buildCartLoads(snap, actorID, actorSnap, len(p.Surroundings.HuddleMembers) > 0)
+	p.QuoteLoads = buildQuoteLoads(snap, actorID, actorSnap)
 	p.ProductionInputs = buildProductionInputs(snap, actorID, actorSnap)
 	p.ForgeChoice = buildForgeChoice(snap, actorID, actorSnap)
 	// TradeValue (LLM-125): the coin worth of the actor's own-trade goods, shown
@@ -4877,6 +4879,9 @@ func buildPendingOrderViews(snap *sim.Snapshot, subject sim.ActorID) (fromMe, to
 			if isWrightServiceOrderSnap(snap, o) {
 				continue
 			}
+			if o.CartFee > 0 {
+				continue // the ox cart's to deliver (CartLoads, LLM-1578)
+			}
 			fromIDs = append(fromIDs, id)
 			continue
 		}
@@ -4965,7 +4970,11 @@ func buildPendingOrderViews(snap *sim.Snapshot, subject sim.ActorID) (fromMe, to
 			v.Service = isWrightServiceOrderSnap(snap, o)
 			v.ServiceWork = serviceOrderWork(snap, o)
 			v.ServiceAtWork = wrightAtWork(snap, o)
-			v.Collect = buildCollect(snap, subject, snap.Actors[subject], o)
+			if o.CartFee > 0 {
+				v.ByCart, v.CartTo = true, workplaceLabel(snap, snap.Actors[o.BuyerID])
+			} else {
+				v.Collect = buildCollect(snap, subject, snap.Actors[subject], o)
+			}
 			v.ExpiresAt = sim.OrderExpiryKnownToBuyer(o, snap.PublishedAt)
 			toMe = append(toMe, v)
 		}
@@ -5363,6 +5372,8 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 			Accepted:        accepted,
 			ConsumeNow:      e.ConsumeNow,
 			DeliveryPending: accepted && pendingByLedger[e.ID],
+			ByCart:          e.CartFee > 0,
+			CartTo:          workplaceLabel(snap, snap.Actors[e.BuyerID]),
 			BalanceDue:      balanceByLedger[e.ID],
 			Work:            work,
 			Service:         service,
@@ -6018,6 +6029,7 @@ func buildPayOffersForMe(snap *sim.Snapshot, subject sim.ActorID, resolvedThisTi
 			Lines:       e.Lines,
 			Amount:      e.Amount,
 			Deposit:     deposit,
+			CartFee:     e.CartFee,
 			Service:     service,
 			BookedNight: bookedNight,
 			PayItems:    e.PayItems,

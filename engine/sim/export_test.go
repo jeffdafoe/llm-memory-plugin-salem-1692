@@ -805,3 +805,8 @@ func ErrandStates(w *World) map[ErrandID]string {
 
 // OpenCourtAtForTest has the court sitting in a structure.
 func OpenCourtAtForTest(w *World, at StructureID) { w.courtRoom = &courtRoom{At: at} }
+
+// FinalizeOrderTerminalForTest closes an order as the sweep, a delivery or a court does.
+func FinalizeOrderTerminalForTest(w *World, o *Order, terminal OrderState, at time.Time) {
+	finalizeOrderTerminal(w, o, terminal, at)
+}

@@ -283,6 +283,10 @@ type PayWithItemResolved struct {
 	// has anything yet, so the client must not show or say so (LLM-1520).
 	StillToCome bool
 
+	// CartFee is the part of Amount that is for the ox cart (LLM-1578), 0 for goods the
+	// buyer carried off. What the goods cost is Amount without it.
+	CartFee int
+
 	// IsGift mirrors the resolving entry's IsGift (LLM-138) so a subscriber can
 	// tell a sale from a one-way gift without reading the ledger back. Carried on
 	// the event rather than looked up for the reason LLM-525 documents for this

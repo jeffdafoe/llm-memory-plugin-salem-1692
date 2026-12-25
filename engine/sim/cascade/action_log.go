@@ -465,7 +465,13 @@ func recordSellerSaleSettlement(w *sim.World, resolved *sim.PayWithItemResolved,
 
 	kind := sim.SettlementSale
 	text := sim.SaleSettledNarration(w, buyerName, goods, resolved.Charged, resolved.PayItems)
-	if taken, isCommission := sim.CommissionTakenFor(w, resolved.SellerID, resolved.LedgerID); isCommission {
+	if load, byCart := sim.CartLoadTakenFor(w, resolved.SellerID, resolved.LedgerID); byCart {
+		// LLM-1578: sold, and still in the yard until the ox cart takes it.
+		kind = sim.SettlementCommission
+		text = sim.CartLoadSettledNarration(w, buyerName, goods, load)
+		extra["balance_due"] = 0
+		extra["cart_fee"] = load.Fee
+	} else if taken, isCommission := sim.CommissionTakenFor(w, resolved.SellerID, resolved.LedgerID); isCommission {
 		kind = sim.SettlementCommission
 		text = sim.CommissionSettledNarration(w, buyerName, goods, resolved.Charged, resolved.PayItems, taken.BalanceDue)
 		extra["balance_due"] = taken.BalanceDue

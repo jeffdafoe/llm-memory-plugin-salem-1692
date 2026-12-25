@@ -46,7 +46,8 @@ type CommissionTaken struct {
 // The test is "an undelivered Ready order on a kind the seller can commission".
 // Every other accept that mints an Order leaves it Delivered before the commit
 // returns (take-home stock, walk-in room, mending, equipment service), except an
-// advance lodging booking, which CommissionableKind excludes by capability. So no
+// advance lodging booking, which CommissionableKind excludes by capability, and a load
+// for the ox cart (CartLoadTakenFor). So no
 // second copy of isCommissionOrder's stock arithmetic is needed here, and none
 // could drift from it: after the accept that arithmetic would see the new order's
 // own reservation and answer differently anyway.
@@ -54,7 +55,7 @@ type CommissionTaken struct {
 // MUST run inside a Command.Fn (reads w.Orders / w.Actors / w.Recipes).
 func CommissionTakenFor(w *World, sellerID ActorID, ledgerID LedgerID) (CommissionTaken, bool) {
 	o := w.Orders[OrderID(ledgerID)]
-	if o == nil || o.State != OrderStateReady || o.SellerID != sellerID {
+	if o == nil || o.State != OrderStateReady || o.SellerID != sellerID || o.CartFee > 0 {
 		return CommissionTaken{}, false
 	}
 	seller := w.Actors[sellerID]

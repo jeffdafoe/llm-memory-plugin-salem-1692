@@ -225,6 +225,7 @@ func createOrderForPayWithItem(w *World, entry *PayLedgerEntry, at time.Time) Or
 		Item:     entry.ItemKind,
 		Qty:      entry.Qty,
 		Amount:   entry.Amount,
+		CartFee:  entry.CartFee,
 		// LLM-493: carried purely so it reaches pay_ledger.pay_items on the
 		// checkpoint upsert, which is what lets the boot price seed apply the same
 		// barter guard as the live subscriber. Cloned, not aliased — the entry is
@@ -352,6 +353,12 @@ func DeliverOrder(sellerID ActorID, orderID OrderID, at time.Time) Command {
 			if !o.ExpiresAt.IsZero() && !at.Before(o.ExpiresAt) && !wrightJobInFlightOn(w, o.ID) && !orderErrandOut(w, o.ID) {
 				finalizeOrderTerminal(w, o, OrderStateExpired, at)
 				return nil, fmt.Errorf("deliver_order: order %d expired at %v", orderID, o.ExpiresAt)
+			}
+
+			// LLM-1578: a load for the ox cart is too big to hand over.
+			if o.CartFee > 0 {
+				return nil, ModelFacingError{Msg: fmt.Sprintf(
+					"order %d goes to them by the ox cart — there is nothing for you to hand over.", orderID)}
 			}
 
 			// LLM-1092: a wright's service order is not handed over — it is done on

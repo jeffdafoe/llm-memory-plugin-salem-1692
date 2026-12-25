@@ -307,3 +307,18 @@ func TestHandlePayWithItemResolvedPriceBook_RecordsOnlyPureCoinSettlements(t *te
 		})
 	}
 }
+
+// LLM-1578: the ox cart's part of the price is not what the wood cost.
+func TestHandlePayWithItemResolvedPriceBook_CartFeeLeftOut(t *testing.T) {
+	w, stop := buildPriceBookCascadeWorld(t)
+	defer stop()
+	invokeOnWorld(t, w, func(world *sim.World) {
+		handlePayWithItemResolvedPriceBook(world, &sim.PayWithItemResolved{
+			LedgerID: 43, BuyerID: "hannah", SellerID: "jotham", ItemKind: "firewood", QtyPerConsumer: 12, ConsumerIDs: []sim.ActorID{"hannah"},
+			Amount: 8, CartFee: 2, TerminalState: sim.PayTerminalStateAccepted, At: time.Now().UTC(),
+		})
+	})
+	if got := readPriceBook(t, w, sim.PriceBookKey{SellerID: "jotham", Item: "firewood"}); len(got) != 1 || got[0].Amount != 6 {
+		t.Errorf("learned %+v, want 12 for 6 coins", got)
+	}
+}

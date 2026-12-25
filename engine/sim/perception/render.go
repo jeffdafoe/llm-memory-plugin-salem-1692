@@ -398,6 +398,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// out, what fell through, what has been put to me.
 	renderStandingQuotesToMe(&ephemeral, p.StandingQuotesToMe, buyRedundancy, quoteAbility(p), nameOf, p.ItemNouns)
 	renderPendingDeliveriesFromMe(&ephemeral, p.PendingDeliveriesFromMe, p.LocalDateUTC, p.RenderedAt)
+	renderCartLoads(&ephemeral, p.CartLoads)
 	if showsReadyTime(&p) {
 		ephemeral.WriteString(readyTimeHint)
 	}
@@ -3691,8 +3692,9 @@ func renderPendingDeliveriesToMe(b *strings.Builder, orders []OrderView, today, 
 	var waiting, overdue []OrderView
 	for _, o := range orders {
 		// A finished order the buyer has had word of is not overdue, however long ago
-		// it was placed: it waits for them (LLM-1362).
-		if o.Collect == nil && !o.ReadyBy.IsZero() && startOfUTCDay(o.ReadyBy).Before(today) {
+		// it was placed: it waits for them (LLM-1362). Nor is a load for the ox cart,
+		// which goes out once a day (LLM-1578).
+		if o.Collect == nil && !o.ByCart && !o.ReadyBy.IsZero() && startOfUTCDay(o.ReadyBy).Before(today) {
 			overdue = append(overdue, o)
 		} else {
 			waiting = append(waiting, o)
@@ -3743,6 +3745,10 @@ func renderOrdersWaitingOn(b *strings.Builder, orders []OrderView, today, now ti
 		// the seller the goods (LLM-512). "owes you" is unflippable. The count is
 		// always shown so the singular reads naturally ("owes you 1 shovel").
 		fmt.Fprintf(b, "- #%d: %s owes you %d %s", uint64(o.ID), seller, o.Qty, o.qtyNoun())
+		if o.ByCart {
+			fmt.Fprintf(b, " — paid for, and the ox cart brings it to %s; you need not wait for it or fetch it\n", o.CartTo)
+			continue
+		}
 		// A room for a later night: name it, or the guest waits for it tonight. The words
 		// are those of the keeper's own list (renderFutureReservations).
 		if o.Room && startOfUTCDay(o.ReadyBy).After(today) {
@@ -4164,6 +4170,8 @@ type quoteTakeAbility struct {
 	// buyFor names the people of a quote that is not for her (forPeople). Her take
 	// must name them.
 	buyFor []string
+	// loads holds the lots she could not simply carry off (Payload.QuoteLoads).
+	loads map[sim.QuoteID]sim.LoadVerdict
 }
 
 func quoteAbility(p Payload) quoteTakeAbility {
@@ -4175,7 +4183,7 @@ func quoteAbility(p Payload) quoteTakeAbility {
 			peerNames[m.ID] = m.DisplayName
 		}
 	}
-	return quoteTakeAbility{self: p.ActorID, canBarter: CanOfferTrade(p), pay: payAvailabilityOf(p), peers: peers, peerNames: peerNames}
+	return quoteTakeAbility{self: p.ActorID, canBarter: CanOfferTrade(p), pay: payAvailabilityOf(p), peers: peers, peerNames: peerNames, loads: p.QuoteLoads}
 }
 
 // forSeller narrows the ability to one quote's seller (code_review, LLM-1007): the
@@ -4266,6 +4274,10 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 			} else {
 				fmt.Fprintf(b, " — %d down now as a deposit, the remaining %d when they collect", o.Deposit, o.Amount-o.Deposit)
 			}
+		}
+		// LLM-1578: more than the buyer can carry goes by the seller's ox cart.
+		if o.CartFee > 0 {
+			fmt.Fprintf(b, " — more than they can carry, so your ox cart would bring it to them, and %d of the coins are for the cart", o.CartFee)
 		}
 		// ZBBS-HOME-459: when the buyer asks for more than the seller actually
 		// holds, surface the gap so they counter or decline against real stock
@@ -5115,6 +5127,7 @@ func renderStandingQuotesToMe(
 		case "atcap":
 			take = " But you already hold all of these you can carry — there's no reason to buy more. Decline and move on."
 		}
+		disposition, take = ability.withLoad(q.QuoteID, disposition, take)
 		who, each, covers := quoteFor(ability.self, q.ConsumerIDs, nameOf)
 		// A make-to-order lot is not on the counter: "set out for you" would
 		// promise goods the seller has yet to make, so say what the coin buys.
@@ -5201,6 +5214,11 @@ func renderRecentlyResolvedOffersFromMe(b *strings.Builder, offers []ResolvedOff
 				// LLM-1431: a service is never in a pack, before or after.
 				fmt.Fprintf(b, "%d. %s accepted your offer — you paid %s for %s; %s (offer id %d).\n",
 					i+1, seller, payment, goods, settledServiceState(o, seller), o.LedgerID)
+				continue
+			}
+			if o.DeliveryPending && o.ByCart {
+				fmt.Fprintf(b, "%d. %s accepted your offer — you paid %s for %s; the ox cart brings it to %s, so don't wait for it here. You've already ordered it, so don't offer for it again (offer id %d).\n",
+					i+1, seller, payment, goods, o.CartTo, o.LedgerID)
 				continue
 			}
 			if o.DeliveryPending {
@@ -6048,6 +6066,7 @@ func renderQuoteWarrantLine(n int, seller string, r sim.SceneQuoteTargetedWarran
 	case "atcap":
 		take = " But you already hold all of these you can carry — there's no reason to buy more. Decline and move on."
 	}
+	disposition, take = ability.withLoad(r.QuoteID, disposition, take)
 	who, each, covers := quoteFor(ability.self, r.ConsumerIDs, nameOf)
 	// An overheard public quote (huddle fan-out, ZBBS-HOME-431) is an ad
 	// announced to the conversation, not a direct address — "offers" not

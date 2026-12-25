@@ -59,8 +59,8 @@ var noticeKindSamples = map[sim.NoticeKind]struct {
 		stored: `{"inn_name":"the Tavern","room_id":7,"expires_at":"2026-12-16T11:00:00Z"}`,
 	},
 	sim.NoticeKindOrderLapsed: {
-		data:   sim.OrderLapsedChange{Role: sim.OrderRoleBuyer, Lot: "5 shovels", CounterpartyName: "Ezekiel Crane", Amount: 10, Refunded: 6, Deposit: true, Forfeited: true, Service: true, NotNeeded: true},
-		stored: `{"role":"buyer","lot":"5 shovels","counterparty_name":"Ezekiel Crane","amount":10,"refunded":6,"deposit":true,"forfeited":true,"service":true,"not_needed":true}`,
+		data:   sim.OrderLapsedChange{Role: sim.OrderRoleBuyer, Lot: "5 shovels", CounterpartyName: "Ezekiel Crane", Amount: 10, Refunded: 6, Deposit: true, Forfeited: true, Service: true, NotNeeded: true, ByCart: true},
+		stored: `{"role":"buyer","lot":"5 shovels","counterparty_name":"Ezekiel Crane","amount":10,"refunded":6,"deposit":true,"forfeited":true,"service":true,"not_needed":true,"by_cart":true}`,
 	},
 	sim.NoticeKindOrderReady: {
 		data:   sim.OrderReadyChange{MessengerName: "Lewis Walker", SellerName: "Ezekiel Crane", Goods: "5 shovels", Plural: true, Place: "the Blacksmith", BalanceDue: 4},

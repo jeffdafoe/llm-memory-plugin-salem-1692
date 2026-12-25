@@ -347,6 +347,11 @@ func SceneQuoteCreate(
 				consumerIDs = nil
 			}
 
+			// LLM-1578: a lot that nobody could carry off, and no cart would bring.
+			if err := quoteLoadRefusal(w, sellerID, targetBuyerID, resolvedLines, consumerIDs, amount, at); err != nil {
+				return nil, err
+			}
+
 			// Nobody could take such a bundle (LLM-1126).
 			if targetBuyerID != "" && !BundleOpenTo(resolvedLines, consumerIDs, targetBuyerID) {
 				target := actorDisplayName(w, targetBuyerID)

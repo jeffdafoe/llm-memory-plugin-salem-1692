@@ -197,6 +197,7 @@ func narrateLapsedOrder(w *World, o *Order, settled expirySettlement, at time.Ti
 			Forfeited:        forfeited,
 			Service:          service,
 			NotNeeded:        service && o.notNeeded,
+			ByCart:           o.CartFee > 0,
 		}
 		narration := change.Line()
 		RecordChangeNotice(w, party, change, at)
