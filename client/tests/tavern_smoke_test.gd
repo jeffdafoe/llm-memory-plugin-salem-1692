@@ -2,7 +2,7 @@ extends SceneTree
 
 ## Headless harness for the Tavern's chimney smoke (LLM-1224): the Tavern
 ## smokes while its hearth burns. Places the Tavern the way world.gd does
-## (_place_object, the catalog values migration LLM-1224-tavern-building sets)
+## (_place_object, the catalog values migration LLM-1584-tavern-exterior sets)
 ## and checks:
 ##   - the flue the client puffs from is the dark mouth of the chimney painted
 ##     on the sheet (tools/structure-art/tavern.py), so the smoke leaves the chimney;
@@ -30,12 +30,12 @@ const TESTS := [
 
 const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
 
-## As migration LLM-1224-tavern-building sets them.
+## As migration LLM-1584-tavern-exterior sets them.
 const TAVERN := "c0931ece-b4ae-4e51-9ba8-a095b7687300"
 const SHEET := "res://assets/structures/tavern.png"
-const FRAME := Vector2i(352, 400)
-const ANCHOR := Vector2(182.0 / 352.0, 310.0 / 400.0)
-const AT := Vector2(1520, 656)
+const FRAME := Vector2i(464, 392)
+const ANCHOR := Vector2(220.0 / 464.0, 329.0 / 392.0)
+const AT := Vector2(1584, 656)
 const NOW := 1796500000.0
 
 var _failures := 0
