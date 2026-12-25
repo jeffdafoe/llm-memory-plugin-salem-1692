@@ -2,8 +2,8 @@ extends SceneTree
 
 ## Headless harness for the Tavern's front door (LLM-1225): it swings inward for
 ## whoever goes in or comes out and shuts behind them. Places the Tavern the way
-## world.gd does (_place_object, the catalog values migrations LLM-1224 and
-## LLM-1225 set) and checks:
+## world.gd does (_place_object, the catalog values migration LLM-1584 sets)
+## and checks:
 ##   - the door sheet's box lines up with the building's picture (its one-pixel
 ##     rim, which the door never changes, matches the picture under it);
 ##   - the door tile is the asset's door offset from the anchor tile;
@@ -37,14 +37,14 @@ const TESTS := [
 ## preload at compile time would not find.
 var Doors: GDScript
 
-## As migrations LLM-1224-tavern-building and LLM-1225-tavern-door set them.
+## As migration LLM-1584-tavern-exterior sets them.
 const TAVERN := "c0931ece-b4ae-4e51-9ba8-a095b7687300"
 const SHEET := "res://assets/structures/tavern.png"
-const FRAME := Vector2i(352, 400)
-const ANCHOR := Vector2(182.0 / 352.0, 310.0 / 400.0)
-const DOOR := Vector2i(1, 1)
-const AT := Vector2(1520, 656)
-const DOOR_TILE_CENTRE := Vector2(1552, 688)
+const FRAME := Vector2i(464, 392)
+const ANCHOR := Vector2(220.0 / 464.0, 329.0 / 392.0)
+const DOOR := Vector2i(3, 1)
+const AT := Vector2(1584, 656)
+const DOOR_TILE_CENTRE := Vector2(1680, 688)
 
 var _failures := 0
 var _checks := 0
@@ -241,7 +241,7 @@ func _test_lit_look_and_redraw() -> void:
 
 const STEP := 1.0 / 30.0
 ## The door tile, and three tiles south of it, as tile coordinates (unpadded).
-const DOOR_T := Vector2i(48, 21)
+const DOOR_T := Vector2i(52, 21)
 
 
 func _padded(tile: Vector2i) -> Dictionary:

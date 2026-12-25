@@ -28,14 +28,14 @@ extends RefCounted
 ## world.gd registers each placed building (placed()), ticks this every frame,
 ## and calls draw() when it draws a building anew.
 
-## The Tavern (migration LLM-1224-tavern-building) and its door sheet
-## (tools/structure-art/tavern.py build_door_sheet): TAVERN_DOOR_STEPS frames of the
+## The Tavern (migration LLM-1584-tavern-exterior) and its door sheet
+## (tools/structure-art/tavern.py): TAVERN_DOOR_STEPS frames of the
 ## swing across, the day look then the lit one down, each a box over the
 ## doorway that lies TAVERN_DOOR_AT world px from the anchor. tavern.py --check
 ## reads these three lines.
 const TAVERN := "c0931ece-b4ae-4e51-9ba8-a095b7687300"
-const TAVERN_DOOR_AT := Vector2(14, -40)
-const TAVERN_DOOR_FRAME := Vector2(26, 80)
+const TAVERN_DOOR_AT := Vector2(69, -30)
+const TAVERN_DOOR_FRAME := Vector2(43, 72)
 const TAVERN_DOOR_STEPS := 3
 ## The Inn (migration LLM-1241-inn-building) and its door sheet, the same way
 ## (tools/structure-art/inn.py build_door_sheet); inn.py --check reads these
