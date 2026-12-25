@@ -57,8 +57,8 @@ light. The houses keep the way their door points (Jeff, 2026-12-06), and the
 name says it: House West goes in from the west, House South from the south.
 (Small): one room and a loft, for a couple or a small household; (Medium):
 the same room longer, for a bigger one.
-The generic pieces (clapboard, shingles, the sill wall, the shrink) are the
-Inn's (inn.py); the painting kit lives in tools/landscape-art.
+The generic pieces (clapboard, shingles, the sill wall, the shrink) are
+house_kit.py's; the painting kit lives in tools/landscape-art.
 
 Each house's SEED drives every random draw. The same house painted with
 another seed is the same plan with its own boards, shingles, stones, wear and
@@ -80,7 +80,7 @@ sys.path.insert(0, HERE)
 import build as B       # noqa: E402  (the kit is on the path above)
 import plants as P      # noqa: E402
 import fences as F      # noqa: E402
-import inn as I         # noqa: E402  (the Inn's generic pieces: they take a face, not the Inn's plan)
+import house_kit as I   # noqa: E402  (pieces that take a face, not a plan)
 
 OUT_DIR = os.path.join(B.ROOT, "client", "assets", "structures")
 DENSITY = 2

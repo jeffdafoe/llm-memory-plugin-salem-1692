@@ -4,7 +4,7 @@ extends SceneTree
 ## chimney smoke, which run on the Tavern's machinery (building_doors.gd,
 ## chimney_smoke.gd; tavern_door_test.gd and tavern_smoke_test.gd test how
 ## those behave). Places the Inn the way world.gd does (_place_object, the
-## catalog values migration LLM-1241-inn-building sets) and checks what is the
+## catalog values migration LLM-1586-inn-exterior sets) and checks what is the
 ## Inn's own:
 ##   - the door sheet's box lines up with the building's picture (its one-pixel
 ##     rim, which the door never changes, matches the picture under it), in
@@ -35,14 +35,14 @@ const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
 ## preload at compile time would not find.
 var Doors: GDScript
 
-## As migration LLM-1241-inn-building sets them.
+## As migration LLM-1586-inn-exterior sets them.
 const INN := "cc041321-f924-4204-ad41-0e6688cafb0e"
 const SHEET := "res://assets/structures/inn.png"
-const FRAME := Vector2i(352, 400)
-const ANCHOR := Vector2(180.0 / 352.0, 314.0 / 400.0)
-const DOOR := Vector2i(-1, 1)
-const AT := Vector2(2288, 592)
-const DOOR_TILE_CENTRE := Vector2(2256, 624)
+const FRAME := Vector2i(376, 336)
+const ANCHOR := Vector2(170.0 / 376.0, 272.0 / 336.0)
+const DOOR := Vector2i(1, 1)
+const AT := Vector2(2320, 592)
+const DOOR_TILE_CENTRE := Vector2(2352, 624)
 const NOW := 1796500000.0
 
 var _failures := 0
@@ -187,9 +187,9 @@ func _test_smoke_leaves_the_chimney() -> void:
 
 
 const STEP := 1.0 / 30.0
-## The door tile, as tile coordinates (unpadded): the anchor's tile (71, 18)
+## The door tile, as tile coordinates (unpadded): the anchor's tile (72, 18)
 ## plus the door offset.
-const DOOR_T := Vector2i(70, 19)
+const DOOR_T := Vector2i(73, 19)
 
 
 func _padded(tile: Vector2i) -> Dictionary:

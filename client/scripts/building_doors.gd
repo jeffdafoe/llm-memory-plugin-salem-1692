@@ -37,12 +37,11 @@ const TAVERN := "c0931ece-b4ae-4e51-9ba8-a095b7687300"
 const TAVERN_DOOR_AT := Vector2(69, -30)
 const TAVERN_DOOR_FRAME := Vector2(43, 72)
 const TAVERN_DOOR_STEPS := 3
-## The Inn (migration LLM-1241-inn-building) and its door sheet, the same way
-## (tools/structure-art/inn.py build_door_sheet); inn.py --check reads these
-## four lines.
+## The Inn (migration LLM-1586-inn-exterior) and its door sheet, the same way
+## (tools/structure-art/inn.py); inn.py --check reads the three lines under its id.
 const INN := "cc041321-f924-4204-ad41-0e6688cafb0e"
-const INN_DOOR_AT := Vector2(-30, -42)
-const INN_DOOR_FRAME := Vector2(26, 70)
+const INN_DOOR_AT := Vector2(8, -27)
+const INN_DOOR_FRAME := Vector2(36, 65)
 const INN_DOOR_STEPS := 3
 ## The Workshop (migration LLM-1246-workshop-building) and its barn doors'
 ## sheet (tools/structure-art/workshop.py build_door_sheet), the same way;

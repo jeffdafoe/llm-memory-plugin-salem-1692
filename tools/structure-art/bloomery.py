@@ -36,7 +36,7 @@ Seen corner-on like every building: the front faces down and left, in the
 light; the east end faces down and right, in shade. It is turned a few
 degrees clockwise from the common angle (TURN), so more of the east end
 shows. The generic pieces (shingles, rough lines, the shrink) are
-the Inn's (inn.py), the weathered boards the Workshop's (workshop.py); the
+house_kit.py's, the weathered boards the Workshop's (workshop.py); the
 painting kit lives in tools/landscape-art. stones() is the fieldstone the
 ironmaster's cottage shares (ironmaster_cottage.py).
 """
@@ -57,7 +57,7 @@ sys.path.insert(0, HERE)
 import build as B       # noqa: E402  (the kit is on the path above)
 import plants as P      # noqa: E402
 import fences as F      # noqa: E402
-import inn as I         # noqa: E402  (the Inn's generic pieces: they take a face, not the Inn's plan)
+import house_kit as I   # noqa: E402  (pieces that take a face, not a plan)
 import workshop as Wk   # noqa: E402  (the Workshop's weathered boards)
 
 OUT_DIR = os.path.join(B.ROOT, "client", "assets", "structures")

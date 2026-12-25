@@ -46,7 +46,7 @@ const INN := "cc041321-f924-4204-ad41-0e6688cafb0e"
 const WORKSHOP := "6d5f8a2a-e5e8-4bb8-a867-40d96b2435ca"
 const HOUSE := "247ac978-d75a-44c9-8287-4aa6c0840d8d"
 const LAMP_POST := "734bb07d-001f-4cd7-8514-9d72113cd8b7"
-const SHEETS := {INN: ["res://assets/structures/inn.png", Vector2i(352, 400)],
+const SHEETS := {INN: ["res://assets/structures/inn.png", Vector2i(376, 336)],
     WORKSHOP: ["res://assets/structures/workshop.png", Vector2i(304, 256)],
     HOUSE: ["res://assets/structures/house_west_small.png", Vector2i(256, 256)],
     LAMP_POST: ["res://assets/trees/lamp-post.png", Vector2i(96, 160)]}
