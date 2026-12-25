@@ -16,6 +16,7 @@ const (
 	winsladeCottage = "e0fcdc80-4595-5f05-928a-eb6235c4f662"
 	winsladesUp     = "LLM-1561c-winslades_up.sql"
 	winsladesDown   = "LLM-1561c-winslades_down.sql"
+	millDoorUp      = "LLM-1561d-mill-door_up.sql"
 )
 
 // seedCiderVillage is a village with the mill and the goods, and no keeper yet.
@@ -24,6 +25,7 @@ func seedCiderVillage(t *testing.T, f *integrationFixture) {
 	seedCiderMansion(t, f)
 	mustCider(t, f, "up")
 	mustCiderGoods(t, f, "up")
+	execAll(t, f, readMigrationsFile(t, millDoorUp))
 	execAll(t, f, `INSERT INTO attribute_definition (slug, display_name) VALUES ('merchant', 'Merchant'), ('businessowner', 'Business Owner'), ('worker', 'Worker') ON CONFLICT DO NOTHING`)
 }
 
@@ -102,11 +104,20 @@ func TestTheWinsladesMoveIn_Integration(t *testing.T) {
 	if mill.OwnerActorID != reubenID || strings.Join(mill.Tags, " ") != "business cider-mill" {
 		t.Errorf("the mill is %q's, tags %v", mill.OwnerActorID, mill.Tags)
 	}
-	if _, err := sim.MoveActor(reubenID, sim.NewStructureEnterDestination(ciderMansion), false, time.Now().UTC()).Fn(w); err != nil {
+	// The engine walks him from his door to his work, and there he is inside: a way that
+	// ends at the bay is not enough.
+	now := time.Now().UTC()
+	if _, err := sim.MoveActor(reubenID, sim.NewStructureEnterDestination(ciderMansion), false, now).Fn(w); err != nil {
 		t.Fatalf("from his door to the mill: %v", err)
 	}
-	if reuben.MoveIntent == nil || len(reuben.MoveIntent.Path) == 0 {
-		t.Error("no way from his door to the mill")
+	for i := 0; i < 80 && reuben.MoveIntent != nil; i++ {
+		now = now.Add(sim.LocomotionTickInterval)
+		if _, err := sim.EvaluateLocomotion(now).Fn(w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if reuben.MoveIntent != nil || reuben.InsideStructureID != ciderMansion {
+		t.Errorf("he stands at (%d, %d), inside %q, still walking: %v", reuben.Pos.X-sim.PadX, reuben.Pos.Y-sim.PadY, reuben.InsideStructureID, reuben.MoveIntent != nil)
 	}
 }
 
@@ -140,5 +151,32 @@ func TestTheWinsladesRefuse_Integration(t *testing.T) {
 				t.Error("a refused run changed the village")
 			}
 		})
+	}
+}
+
+// A building's door is on its own ground. Somebody is inside while they stand on that
+// ground, so with a door outside it nobody ever gets in.
+func TestEveryDoorIsOnItsBuildingsGround_Integration(t *testing.T) {
+	f := newFixture(t)
+	// IS NOT TRUE: a door with only one of its two numbers is a fault as well.
+	rows, err := f.Pool.Query(t.Context(), `SELECT name, COALESCE(door_offset_x::text, 'none'), COALESCE(door_offset_y::text, 'none') FROM asset
+		WHERE (door_offset_x IS NOT NULL OR door_offset_y IS NOT NULL)
+		  AND (door_offset_x BETWEEN -footprint_left AND footprint_right AND door_offset_y BETWEEN -footprint_top AND footprint_bottom) IS NOT TRUE`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name, x, y string
+		if err := rows.Scan(&name, &x, &y); err != nil {
+			t.Fatal(err)
+		}
+		t.Errorf("%s: the door at (%s, %s) is outside its ground", name, x, y)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if n := buryingCount(t, f, `SELECT count(*) FROM asset WHERE door_offset_x IS NOT NULL`); n < 5 {
+		t.Errorf("only %d buildings with a door were looked at", n)
 	}
 }

@@ -214,6 +214,7 @@ func TestAVillagerAtTheCiderMill_Integration(t *testing.T) {
 	ctx := t.Context()
 	seedCiderMansion(t, f)
 	mustCider(t, f, "up")
+	execAll(t, f, readMigrationsFile(t, millDoorUp))
 	w := loadBuryingWorld(ctx, t, f)
 	walker := w.Actors[ciderWalker]
 	tile := func(p sim.Position) [2]int { return [2]int{p.X - sim.PadX, p.Y - sim.PadY} }
