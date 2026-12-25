@@ -493,11 +493,12 @@ func driveCart(w *World, id ActorID, cart CartID, post VillageObjectID, now time
 		return trip, err
 	}
 	// Round a cart that comes by, if there is a way. Else he sets out all the same, and
-	// minds it when he comes to it.
+	// minds it when he comes to it. The same for people who stand round him: they shut no
+	// road, and he waits for them and then goes past (advanceCart).
 	var way, touched []GridPoint
 	var facing string
 	avoid := inTheWayOfCart(w, id, c)
-	for _, round := range [2][]Position{avoid, folkNearCart(w, id, c.At)} {
+	for _, round := range [3][]Position{avoid, folkNearCart(w, id, c.At), nil} {
 		ground, err := newCartGround(w, cart, round)
 		if err != nil {
 			return trip, err

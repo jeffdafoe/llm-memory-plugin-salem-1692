@@ -12,7 +12,10 @@ BEGIN
     IF to_regclass('public.llm1578_changed') IS NULL THEN
         RETURN;
     END IF;
-    IF EXISTS (SELECT 1 FROM llm1578_changed WHERE item = 'ox-cart') THEN
+    -- Its home says that it is still the one: it keeps that wherever it goes, and one that
+    -- an operator has put in its stead has another.
+    IF EXISTS (SELECT 1 FROM llm1578_changed WHERE item = 'ox-cart')
+       AND EXISTS (SELECT 1 FROM world_state WHERE carts @> '[{"id": "ox-cart", "home": {"x": -30, "y": -11, "facing": "west"}}]') THEN
         UPDATE actor SET move_destination = NULL WHERE move_destination ->> 'kind' = 'cart' AND move_destination ->> 'cart_id' = 'ox-cart';
         UPDATE world_state SET carts = (SELECT jsonb_agg(c) FROM jsonb_array_elements(carts) c WHERE c ->> 'id' <> 'ox-cart')
          WHERE carts @> '[{"id": "ox-cart"}]';

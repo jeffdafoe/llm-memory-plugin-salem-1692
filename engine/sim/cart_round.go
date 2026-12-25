@@ -178,15 +178,22 @@ func cartLoadIsOut(w *World, id OrderID, now time.Time) bool {
 	return false
 }
 
-// yardCarts lists the carts that go on rounds, one for each yard: with two, both would
-// set out with the same loads.
+// yardCarts lists the carts that go on rounds, one for each yard: with two, both would set
+// out with the same loads. One that is out stays the yard's until it is home, whatever is
+// put beside it meanwhile.
 func yardCarts(w *World) []*Cart {
 	var out []*Cart
-	served := map[StructureID]bool{}
 	for _, c := range cartsInOrder(w) {
-		if yard := yardOf(w, c); c.Home != nil && c.Kind == CartKindOx && yard != "" && !served[yard] {
-			served[yard] = true
+		yard := yardOf(w, c)
+		if c.Home == nil || c.Kind != CartKindOx || yard == "" {
+			continue
+		}
+		i := slices.IndexFunc(out, func(other *Cart) bool { return yardOf(w, other) == yard })
+		switch {
+		case i < 0:
 			out = append(out, c)
+		case c.Out && !out[i].Out:
+			out[i] = c
 		}
 	}
 	return out
@@ -228,7 +235,7 @@ func SendCartRound(id CartID, now time.Time) Command {
 		switch {
 		case c == nil:
 			return nil, ErrNoCart
-		case c.Home == nil:
+		case !slices.Contains(yardCarts(w), c):
 			return nil, ErrCartNoYard
 		case !c.atHome() || c.Out || w.cartRounds[id] != nil:
 			return nil, ErrCartOut

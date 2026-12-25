@@ -96,6 +96,14 @@ func TestDeliveryRoundMigration_Integration(t *testing.T) {
 	if got := keeps(garrickWright); got != changed || !strings.Contains(got, `"max": 16`) {
 		t.Errorf("the way back undid an operator's change: %s", got)
 	}
+	// One that he put in its stead, by the same name, is his too.
+	runMigration(t, f, up)
+	execAll(t, f, `UPDATE world_state SET carts = '[{"id": "ox-cart", "kind": "ox", "owner": "`+jothamID+`", "x": 7, "y": 6, "facing": "east", "home": {"x": 7, "y": 6, "facing": "east"}}]'`)
+	runMigration(t, f, down)
+	if n := buryingCount(t, f, carts+` AS c WHERE c ->> 'x' = '7'`); n != 1 {
+		t.Error("the way back took away the cart that an operator put in the place of the first")
+	}
+	execAll(t, f, `UPDATE world_state SET carts = NULL`)
 	// So is a cart that did not come from here: one with a home on both ways, and one
 	// without is not taken over.
 	execAll(t, f, `UPDATE actor_attribute SET params = '`+wasInn+`' WHERE actor_id = '`+garrickWright+`'`,

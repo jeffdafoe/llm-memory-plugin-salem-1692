@@ -353,18 +353,63 @@ func TestCartRound_AHandoverThatFails(t *testing.T) {
 	}
 }
 
-// Two carts of one yard do not set out with the same loads.
+// Two carts of one yard do not set out with the same loads, and one that comes while the
+// other is out does not take its round away, though it is the first by name.
 func TestCartRound_OneCartForAYard(t *testing.T) {
+	for name, after := range map[string]time.Duration{"there from the start": 0, "put there while the other is out": 40 * time.Second} {
+		t.Run(name, func(t *testing.T) {
+			w := roundVillage(t)
+			o := orderLoad(w, 1, "hannah", "firewood", 10, fourOClock.Add(-time.Hour))
+			now := liveOn(t, w, fourOClock, after, nil)
+			mustRun(t, w, PlaceCart(Cart{ID: "a-second", Kind: CartKindOx, Owner: "jotham", At: cartTile(16, 8), Facing: "east", Home: &CartStand{At: cartTile(16, 8), Facing: "east"}}, now))
+			if o.State == OrderStateReady && w.Environment.Carts[ox].Out {
+				o.ExpiresAt = now
+				mustRun(t, w, EvaluateOrderSweep(now))
+			}
+			liveOn(t, w, now, 6*time.Minute, func(time.Time) {
+				if w.Environment.Carts[ox].Out && w.Environment.Carts["a-second"].Out {
+					t.Fatal("both are out")
+				}
+			})
+			if w.Actors["hannah"].Inventory["firewood"] != 10 || w.Actors["enos"].Coins != 3 || onCartRound(w, "enos") {
+				t.Errorf("the Inn has %d, Enos %d coins, still on the round: %v", w.Actors["hannah"].Inventory["firewood"], w.Actors["enos"].Coins, onCartRound(w, "enos"))
+			}
+			for _, c := range w.Environment.Carts {
+				if !c.atHome() || c.Out {
+					t.Errorf("%s is at %v, out: %v", c.ID, c.At, c.Out)
+				}
+			}
+			first := yardCarts(w)
+			if len(first) != 1 || first[0].ID != "a-second" {
+				t.Fatalf("at home again the yard's cart is %+v", first)
+			}
+			orderLoad(w, 2, "hannah", "firewood", 6, now)
+			if _, err := SendCartRound(ox, now).Fn(w); !errors.Is(err, ErrCartNoYard) {
+				t.Errorf("the other one is sent out too: %v", err)
+			}
+		})
+	}
+}
+
+// People who stand all round the cart do not keep it there.
+func TestCartRound_PeopleRoundTheCart(t *testing.T) {
 	w := roundVillage(t)
-	orderLoad(w, 1, "hannah", "firewood", 10, fourOClock.Add(-time.Hour))
-	mustRun(t, w, PlaceCart(Cart{ID: "second", Kind: CartKindOx, Owner: "jotham", At: cartTile(16, 8), Facing: "east", Home: &CartStand{At: cartTile(16, 8), Facing: "east"}}, fourOClock))
-	liveOn(t, w, fourOClock, 5*time.Minute, func(time.Time) {
-		if w.Environment.Carts[ox].Out && w.Environment.Carts["second"].Out {
-			t.Fatal("both are out")
+	o := orderLoad(w, 1, "hannah", "firewood", 10, fourOClock.Add(-time.Hour))
+	for y := 4; y <= 8; y++ {
+		for _, x := range []int{4, 11, 12} {
+			id := ActorID(fmt.Sprintf("folk-%d-%d", x, y))
+			w.Actors[id] = carter(id, x, y)
 		}
-	})
-	if w.Actors["hannah"].Inventory["firewood"] != 10 || w.Actors["enos"].Coins != 3 {
-		t.Errorf("the Inn has %d, Enos %d coins", w.Actors["hannah"].Inventory["firewood"], w.Actors["enos"].Coins)
+	}
+	for x := 5; x <= 10; x++ {
+		for _, y := range []int{4, 8} {
+			id := ActorID(fmt.Sprintf("folk-%d-%d", x, y))
+			w.Actors[id] = carter(id, x, y)
+		}
+	}
+	liveOn(t, w, fourOClock, 7*time.Minute, nil)
+	if o.State != OrderStateDelivered || !w.Environment.Carts[ox].atHome() {
+		t.Errorf("the load is %s, the cart at %v", o.State, w.Environment.Carts[ox].At)
 	}
 }
 
