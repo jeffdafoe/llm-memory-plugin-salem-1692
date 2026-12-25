@@ -1,6 +1,7 @@
 package pg
 
 import (
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -106,7 +107,8 @@ func TestWoodpilesStopRefilling_Integration(t *testing.T) {
 	// down gives back what was there first, once.
 	execAll(t, f,
 		`INSERT INTO village_object (id, x, y, asset_id, display_name, owner_actor_id, snapshot_gen, placed_by) SELECT '`+village+`', 1300, 640, id, 'Wood Pile', '`+smith+`', 7, 'home' FROM asset WHERE name = 'Bloomery Woodpile'`,
-		`INSERT INTO object_refresh (object_id, amount, available_quantity, max_quantity, refresh_mode, refresh_period_hours, gather_item, snapshot_gen) VALUES ('`+village+`', 0, 9, 9, 'periodic', 12, 'firewood', 7)`,
+		`INSERT INTO refresh_attribute (name, display_label) VALUES ('thirst', 'Thirst') ON CONFLICT DO NOTHING`,
+		`INSERT INTO object_refresh (object_id, amount, available_quantity, max_quantity, refresh_mode, refresh_period_hours, attribute, gather_item, snapshot_gen) VALUES ('`+village+`', 0, 9, 9, 'periodic', 12, 'thirst', 'firewood', 7)`,
 		`UPDATE actor_attribute SET params = '{"restock": [{"max": 3, "item": "firewood", "source": "forage"}]}' WHERE actor_id = '`+smith+`'`, up, down)
 	if got := stock(all); got != wasAll {
 		t.Errorf("after a pile was put back by hand, up and down: %q, want %q", got, wasAll)
@@ -116,6 +118,26 @@ func TestWoodpilesStopRefilling_Integration(t *testing.T) {
 	}
 	if n := buryingCount(t, f, `SELECT count(*) FROM actor_attribute WHERE actor_id = '`+smith+`' AND params = '{"restock": [`+wood+`]}'`); n != 1 {
 		t.Error("the smith did not get his first line back")
+	}
+
+	// A line to buy wood that he had all along stays beside the one he gets back; one that
+	// he was given since stands in its place.
+	const buys = `{"max": 4, "item": "firewood", "source": "buy"}`
+	set := func(lines string) string {
+		return `UPDATE actor_attribute SET params = '{"restock": [` + lines + `]}' WHERE actor_id = '` + smith + `'`
+	}
+	for _, c := range []struct{ what, before, since, want string }{
+		{"he bought wood all along", buys + ", " + wood, "", buys + ", " + wood},
+		{"he buys wood since", wood, buys, buys},
+	} {
+		execAll(t, f, set(c.before), up)
+		if c.since != "" {
+			execAll(t, f, set(c.since))
+		}
+		execAll(t, f, down)
+		if n := buryingCount(t, f, `SELECT count(*) FROM actor_attribute WHERE actor_id = '`+smith+`' AND params = '{"restock": [`+c.want+`]}'`); n != 1 {
+			t.Errorf("%s: his lines are not %s", c.what, c.want)
+		}
 	}
 
 	// Saved by the engine with no other stock left in the village: what comes back outlives
@@ -139,34 +161,50 @@ func TestWoodpilesStopRefilling_Integration(t *testing.T) {
 	}
 }
 
-// The pile beside the Inn shows what its keeper holds, and the art has the three looks.
-func TestTheBuyersPileShowsHisWood_Integration(t *testing.T) {
-	const inn = "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
+// Each of the four who buy wood has a pile beside his place, with the three looks that
+// follow his stock, and the art has them.
+func TestTheBuyersPiles_Integration(t *testing.T) {
+	places := []struct {
+		name, id, owner, asset string
+		dx, dy                 float64
+	}{
+		{"Inn", "019d98af-ac9b-7833-8e03-5a7015bb5b0c", "019d0000-0000-7000-8000-000000001541", "Firewood Pile", 168, 30},
+		{"Tavern", "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9", "019d0000-0000-7000-8000-000000001542", "Firewood Pile", 152, -114},
+		{"General Store", "019d79ef-d9df-7f74-b155-4b413d04c1bd", "019d0000-0000-7000-8000-000000001543", "Firewood Pile", -86, -48},
+		{"Bloomery", "f8cfa3c4-29f4-495e-aa4e-9a91005acde8", "019d0000-0000-7000-8000-000000001544", "Furnace Firewood", -110, -3},
+	}
 	f := newFixture(t)
 	seedSawmillVillage(t, f)
-	execAll(t, f,
-		`INSERT INTO actor_attribute (actor_id, slug, params) VALUES ('`+garrickWright+`', 'merchant', '{"restock": [{"max": 6, "item": "firewood", "source": "buy"}]}')`,
-		`INSERT INTO village_object (id, x, y, asset_id, display_name, owner_actor_id, snapshot_gen, placed_by) SELECT '`+inn+`', 1600, -640, id, 'Shop', '`+garrickWright+`', 7, 'home' FROM asset WHERE name = 'Bloomery Woodpile'`,
-		readMigrationsFile(t, garricksUp), readMigrationsFile(t, "LLM-1529-woodpiles_up.sql"))
+	for i, p := range places {
+		execAll(t, f,
+			fmt.Sprintf(`INSERT INTO actor (id, display_name, llm_memory_agent, current_x, current_y) VALUES ('%s', 'Keeper of the %s', 'test-keeper-%d', 14, -10)`, p.owner, p.name, i),
+			fmt.Sprintf(`INSERT INTO actor_attribute (actor_id, slug, params) VALUES ('%s', 'merchant', '{"restock": [{"max": 6, "item": "firewood", "source": "buy"}]}')`, p.owner),
+			fmt.Sprintf(`INSERT INTO village_object (id, x, y, asset_id, display_name, owner_actor_id, snapshot_gen, placed_by) SELECT '%s', %d, -640, id, '%s', '%s', 7, 'home' FROM asset WHERE name = 'Bloomery Woodpile'`, p.id, 1600+200*i, p.name, p.owner))
+	}
+	execAll(t, f, readMigrationsFile(t, garricksUp), readMigrationsFile(t, "LLM-1529-woodpiles_up.sql"))
 	w := loadBuryingWorld(t.Context(), t, f)
-	var pile *sim.VillageObject
-	for _, o := range w.VillageObjects {
-		if asset := w.Assets[o.AssetID]; asset != nil && asset.Name == "Firewood Pile" {
-			pile = o
+	for i, p := range places {
+		var pile *sim.VillageObject
+		for _, o := range w.VillageObjects {
+			if string(o.OwnerActorID) == p.owner && string(o.ID) != p.id {
+				pile = o
+			}
 		}
-	}
-	if pile == nil || pile.OwnerActorID != garrickWright || pile.Pos != (sim.WorldPos{X: 1768, Y: -610}) || pile.DisplayName != "" {
-		t.Fatalf("the pile beside the Inn is %+v", pile)
-	}
-	// Which look for how many: the engine's part is TestStockStateFollowsWhatTheOwnerHolds's.
-	for _, want := range []string{"default stock-firewood-3", "empty stock-firewood-0", "low stock-firewood-1"} {
-		state, tag, _ := strings.Cut(want, " ")
-		found := false
-		for _, st := range w.Assets[pile.AssetID].States {
-			found = found || (st.State == state && strings.Join(st.Tags, " ") == tag)
+		if pile == nil {
+			t.Errorf("%s: no pile", p.name)
+			continue
 		}
-		if !found {
-			t.Errorf("the pile has no look %q with the tag %q", state, tag)
+		asset := w.Assets[pile.AssetID]
+		if asset.Name != p.asset || pile.Pos != (sim.WorldPos{X: float64(1600+200*i) + p.dx, Y: -640 + p.dy}) || pile.DisplayName != "" || len(pile.Refreshes) != 0 {
+			t.Errorf("%s: the pile is a %s: %+v", p.name, asset.Name, pile)
+		}
+		// Which look for how many: the engine's part is TestStockStateFollowsWhatTheOwnerHolds's.
+		looks := map[string]string{}
+		for _, st := range asset.States {
+			looks[st.State] = strings.Join(st.Tags, " ")
+		}
+		if len(looks) != 3 || looks["default"] != "stock-firewood-3" || looks["low"] != "stock-firewood-1" || looks["empty"] != "stock-firewood-0" {
+			t.Errorf("%s: the looks are %v", p.name, looks)
 		}
 	}
 

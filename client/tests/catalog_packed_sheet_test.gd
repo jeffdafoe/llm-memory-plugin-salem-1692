@@ -272,8 +272,9 @@ const WAGONS := {
     # migrations/LLM-968n-painted-signs_up.sql (tools/landscape-art/signs.py).
     "res://assets/trees/sign-post.png": Vector2i(192, 128),
     "res://assets/trees/sign-board.png": Vector2i(32, 32),
-    # migrations/LLM-968o-painted-wood_up.sql (tools/landscape-art/wood.py).
-    "res://assets/trees/wood-pile.png": Vector2i(64, 64),
+    # migrations/LLM-968o-painted-wood_up.sql (tools/landscape-art/wood.py). The pile is
+    # three frames, full, low and empty (LLM-1529-woodpiles).
+    "res://assets/trees/wood-pile.png": Vector2i(192, 64),
     "res://assets/trees/wood-shelter.png": Vector2i(64, 64),
     # migrations/LLM-968q-painted-debris_up.sql (tools/landscape-art/debris.py):
     # worn and storm, two 128x80 frames.

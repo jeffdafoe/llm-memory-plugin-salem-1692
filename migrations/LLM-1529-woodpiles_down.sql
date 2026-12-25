@@ -1,6 +1,7 @@
 -- LLM-1529 down: the buyers' piles and their two assets go, the three free piles stand
 -- again and refill, and the smith gathers from his. The line goes back at the end of his
--- list, so whatever changed in it since stays.
+-- list, so whatever changed in it since stays; and not at all if somebody has given him
+-- another line for firewood since.
 
 BEGIN;
 
@@ -38,7 +39,9 @@ BEGIN
                  || (SELECT jsonb_agg(line) FROM jsonb_array_elements(m.row_data -> 'params' -> 'restock') line WHERE line @> '{"item": "firewood", "source": "forage"}'))
       FROM llm1529_removed m
      WHERE m.what = 'actor_attribute' AND t.actor_id::text = m.row_data ->> 'actor_id' AND t.slug = m.row_data ->> 'slug'
-       AND NOT COALESCE(t.params -> 'restock', '[]') @> '[{"item": "firewood"}]';
+       AND NOT COALESCE(t.params -> 'restock', '[]') @> '[{"item": "firewood", "source": "forage"}]'
+       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(t.params -> 'restock', '[]')) line
+                        WHERE line ->> 'item' = 'firewood' AND NOT (m.row_data -> 'params' -> 'restock') @> jsonb_build_array(line));
     DROP TABLE llm1529_removed;
 END $$;
 

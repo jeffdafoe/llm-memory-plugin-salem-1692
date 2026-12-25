@@ -67,9 +67,9 @@ BEGIN
         RETURN;
     END IF;
 
-    -- The buyers' piles, so many pixels from the place's own spot. snapshot_gen rides the
-    -- newest, so the first checkpoint keeps the rows.
-    SELECT max(snapshot_gen) INTO gen FROM village_object;
+    -- The buyers' piles, so many pixels from the place's own spot. snapshot_gen is that of
+    -- the last checkpoint, so the next one keeps the rows.
+    SELECT last_value INTO gen FROM village_object_snapshot_gen_seq;
     INSERT INTO village_object (id, x, y, placed_by, current_state, display_name, asset_id, owner_actor_id, entry_policy, snapshot_gen)
     SELECT p.id, o.x + p.dx, o.y + p.dy, 'home', 'default', '', p.asset_id, o.owner_actor_id, 'closed', gen
       FROM (VALUES ('668dedcc-25da-5c61-bbfd-c2d9a86ec639'::uuid, '019d98af-ac9b-7833-8e03-5a7015bb5b0c'::uuid, pile, 168, 30),        -- the Inn
@@ -80,12 +80,12 @@ BEGIN
      WHERE EXISTS (SELECT 1 FROM actor_attribute t WHERE t.actor_id::text = o.owner_actor_id AND t.params -> 'restock' @> '[{"item": "firewood", "source": "buy"}]')
     ON CONFLICT (id) DO NOTHING;
 
-    -- What was there first is kept: a rerun that takes away something put back by hand
-    -- does not write over it.
+    -- A pile is kept as it was the first time, with its stock: a rerun that takes away one
+    -- that was put back by hand writes nothing.
     CREATE TABLE IF NOT EXISTS llm1529_removed (what text NOT NULL, key text NOT NULL, row_data jsonb NOT NULL, PRIMARY KEY (what, key));
     INSERT INTO llm1529_removed
-    SELECT 'object_refresh', r.object_id || ' ' || COALESCE(r.attribute, '') || ' ' || COALESCE(r.gather_item, ''), to_jsonb(r) FROM object_refresh r WHERE r.object_id = ANY (free)
-    ON CONFLICT DO NOTHING;
+    SELECT 'object_refresh', r.id::text, to_jsonb(r) FROM object_refresh r
+     WHERE r.object_id = ANY (free) AND NOT EXISTS (SELECT 1 FROM llm1529_removed m WHERE m.what = 'village_object' AND m.key = r.object_id::text);
     -- Whoever owns the village's pile and gathers from it; then the piles, and with them
     -- their stock (ON DELETE CASCADE).
     INSERT INTO llm1529_removed
