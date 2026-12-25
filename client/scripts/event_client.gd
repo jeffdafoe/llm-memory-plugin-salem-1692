@@ -392,9 +392,9 @@ func _handle_message(data: String) -> void:
             if world != null:
                 world.music_at = str(event_data.get("music_at", ""))
                 world.music_by = str(event_data.get("music_by", ""))
-        "ox_cart_changed":
-            if world != null and world.ox_cart != null:
-                world.ox_cart.apply(event_data.get("ox_cart", null))
+        "cart_changed":
+            if world != null and world.carts != null:
+                world.carts.changed(str(event_data.get("id", "")), event_data.get("cart", null))
         "snow_tier_changed":
             # The snow lying on the village changed tier (LLM-850).
             if world != null:
@@ -839,10 +839,10 @@ func _on_npc_walking(data: Dictionary) -> void:
     if not world.placed_npcs.has(npc_id):
         return
     var container: Node2D = world.placed_npcs[npc_id]
-    if str(data.get("dest_kind", "")) == "ox_cart" and world.ox_cart != null:
-        # He leads the oxen (LLM-1578), and is drawn beside them.
+    if str(data.get("dest_kind", "")) == "cart" and world.carts != null:
+        # He leads a cart (LLM-1578), and is drawn beside its team.
         world.end_well_walk_back(container)
-        world.ox_cart.announce(container, data)
+        world.carts.announce(container, data)
         npc_walking.emit(npc_id)
         return
 

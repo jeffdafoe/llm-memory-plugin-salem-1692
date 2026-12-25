@@ -63,8 +63,9 @@ const (
 type MoveDestination struct {
 	Kind        MoveDestinationKind
 	StructureID *StructureID     // set iff Kind is StructureEnter or StructureVisit
-	ObjectID    *VillageObjectID // set iff Kind is ObjectVisit
-	Position    *Position        // set iff Kind is Position
+	ObjectID    *VillageObjectID // set iff Kind is ObjectVisit, or Cart to a hitching post
+	Position    *Position        // set iff Kind is Position or Cart
+	CartID      CartID           // set iff Kind is Cart
 
 	// Knock marks a StructureVisit as a deliberate knock (ZBBS-HOME-445):
 	// EnterOrKnock routed an owner-only non-member to the loiter slot. The
@@ -115,7 +116,7 @@ func NewPositionDestination(pos Position) MoveDestination {
 // published-Snapshot and mem-repo boundary once MoveIntent rides on
 // Actor. Mirrors cloneSceneBound.
 func cloneMoveDestination(d MoveDestination) MoveDestination {
-	cp := MoveDestination{Kind: d.Kind, Knock: d.Knock}
+	cp := MoveDestination{Kind: d.Kind, Knock: d.Knock, CartID: d.CartID}
 	if d.StructureID != nil {
 		id := *d.StructureID
 		cp.StructureID = &id

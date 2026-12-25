@@ -45,7 +45,7 @@ const SpeechBubbleScript = preload("res://scripts/speech_bubble.gd")
 const RainSplashesScript = preload("res://scripts/rain_splashes.gd")
 const NightShadeScript = preload("res://scripts/night_shade.gd")
 const LanternLightsScript = preload("res://scripts/lantern_lights.gd")
-const VillageOxCartScript = preload("res://scripts/village_ox_cart.gd")
+const VillageCartsScript = preload("res://scripts/village_carts.gd")
 const WindowLightScript = preload("res://scripts/window_light.gd")
 const TreelineFigureScript = preload("res://scripts/treeline_figure.gd")
 const ForestTree = preload("res://scripts/forest_tree.gd")
@@ -166,8 +166,8 @@ var night_shade: Node2D = null
 # Carried lantern lights (LLM-846, lantern_lights.gd).
 var lantern_lights: Node = null
 
-## The village's ox cart (LLM-1578, village_ox_cart.gd).
-var ox_cart: Node = null
+## The village's carts (LLM-1578, LLM-1582, village_carts.gd).
+var carts: Node = null
 # The figure at the treeline (LLM-844, treeline_figure.gd).
 var treeline_figure: Node = null
 # Saves the painted land (LLM-1489, terrain_saver.gd).
@@ -353,10 +353,9 @@ func build_terrain() -> void:
     lantern_lights.world = self
     add_child(lantern_lights)
 
-    ox_cart = Node.new()
-    ox_cart.set_script(VillageOxCartScript)
-    ox_cart.world = self
-    add_child(ox_cart)
+    carts = VillageCartsScript.new()
+    carts.world = self
+    add_child(carts)
 
     # Splash layer under the modulate too — ground contact darkens with the
     # world at night / in the storm tint, unlike the screen-space overlay.
@@ -2469,8 +2468,9 @@ func _update_ground_decal(container: Node2D, on_water: bool) -> void:
 func _process(delta: float) -> void:
     for npc_id in placed_npcs:
         var container: Node2D = placed_npcs[npc_id]
-        if ox_cart != null and ox_cart.leads(npc_id):
-            ox_cart.walk_driver(container, delta)
+        var cart: Node = carts.led_by(npc_id) if carts != null else null
+        if cart != null:
+            cart.walk_driver(container, delta)
         elif container.has_meta("walking"):
             _tick_npc_walk(container)
             _show_on_the_way(npc_id, container)
@@ -2961,8 +2961,8 @@ func _on_world_phase_loaded(result: int, response_code: int, headers: PackedStri
     # The snow tier sets the ground with the season (LLM-850), and the season
     # turns a storm to snow — so both land before the weather below.
     set_snow_tier(str(json.get("snow_tier", "none")))
-    if ox_cart != null:
-        ox_cart.apply(json.get("ox_cart", null))
+    if carts != null:
+        carts.apply_all(json.get("carts", []))
     music_at = str(json.get("music_at", ""))
     music_by = str(json.get("music_by", ""))
     var refresh_at := village_refresh_at(str(json.get("village_date_ends_at", "")), str(json.get("village_utc_offset_until", "")))

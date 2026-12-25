@@ -38,7 +38,7 @@ var worldStateColumns = []string{
 	"phase", "last_transition_at", "last_rotation_at",
 	"weather", "atmosphere", "last_needs_tick_at",
 	"town_chest_coins", "input_shortages", "last_carter_at", "omens",
-	"snow_cover_x100", "sightings_since", "durable_log_seq", "market_prices", "ox_cart",
+	"snow_cover_x100", "sightings_since", "durable_log_seq", "market_prices", "carts",
 	"last_cider_trader_at",
 }
 
@@ -129,7 +129,7 @@ func programWorldStateRowWithPrices(mock pgxmock.PgxPoolIface, phase sim.Phase,
 	mock.ExpectQuery(`SELECT[\s\S]+FROM world_state[\s\S]+WHERE id = 1`).
 		WillReturnRows(pgxmock.NewRows(worldStateColumns).
 			AddRow(string(phase), lastTransitionAt, lastRotationAt,
-				weather, atmosphere, lastNeedsTickAt, townChest, inputShortages, lastCarterAt, omens, snowCoverX100, nil /*sightings_since*/, int64(77) /*durable_log_seq*/, marketPrices, nil /*ox_cart*/, nil /*last_cider_trader_at*/))
+				weather, atmosphere, lastNeedsTickAt, townChest, inputShortages, lastCarterAt, omens, snowCoverX100, nil /*sightings_since*/, int64(77) /*durable_log_seq*/, marketPrices, nil /*carts*/, nil /*last_cider_trader_at*/))
 }
 
 // programSettingsRows programs the setting kv query returning the

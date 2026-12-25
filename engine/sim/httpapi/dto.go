@@ -138,9 +138,9 @@ type WorldStateDTO struct {
 	// Additive — no contract_version bump.
 	SnowTier string `json:"snow_tier"`
 
-	// OxCart is the lumberyard's ox cart (LLM-1578), left out when there is none.
+	// Carts are the carts in the village (LLM-1578, LLM-1582), left out when there is none.
 	// While somebody leads it, his /agents row's walk has the way ahead of it.
-	OxCart *oxCartDTO `json:"ox_cart,omitempty"`
+	Carts []*cartDTO `json:"carts,omitempty"`
 	// MusicAt is the building somebody plays the fiddle in (LLM-1205), absent in
 	// silence. Live changes ride music_changed. Additive — no contract_version bump.
 	MusicAt string `json:"music_at,omitempty"`

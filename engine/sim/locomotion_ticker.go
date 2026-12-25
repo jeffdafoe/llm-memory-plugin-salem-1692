@@ -187,7 +187,7 @@ func evaluateLocomotionAndRearm(now time.Time) Command {
 func EvaluateLocomotion(now time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
-			releaseLostOxCart(w, now)
+			releaseLostCarts(w, now)
 			// Collect the movers, then process them in a deterministic
 			// ActorID order. Each actor's step is applied immediately and
 			// classifyTileBlocker reads live positions, so iteration order
@@ -253,8 +253,8 @@ func EvaluateLocomotion(now time.Time) Command {
 						continue
 					}
 				}
-				if actor.MoveIntent.Destination.Kind == MoveDestinationOxCart {
-					advanceOxCart(w, actor, now) // on a way of its own, at half pace
+				if actor.MoveIntent.Destination.Kind == MoveDestinationCart {
+					advanceCart(w, actor, now) // on a way and at a pace of its own
 					continue
 				}
 				actorGrid := grid
@@ -505,10 +505,20 @@ func advanceActorViaReroute(w *World, actor *Actor, dest MoveDestination, attemp
 	occupiedNext := Position{X: path[1].X, Y: path[1].Y}
 	masked := make([]GridPoint, 0, maxReroutePathsPerTick)
 	masked = append(masked, GridPoint{X: occupiedNext.X, Y: occupiedNext.Y})
+	goal := GridPoint{X: target.X, Y: target.Y}
+	// Not aside into a cart (LLM-1582), if there is another way.
+	for tile := range cartsNear(w, actor.Pos) {
+		if tile != goal && tile != path[0] {
+			masked = append(masked, tile)
+		}
+	}
+	if round := FindPathBlocking(grid, path[0], goal, masked); len(round) < 2 || len(round) > len(path)+walkRoundCart {
+		masked = masked[:1]
+	}
 
 	replanFailed := false
 	for attempt := 0; attempt < maxReroutePathsPerTick; attempt++ {
-		altPath := FindPathBlocking(grid, actor.Pos, GridPoint{X: target.X, Y: target.Y}, masked)
+		altPath := FindPathBlocking(grid, actor.Pos, goal, masked)
 		if altPath == nil || len(altPath) < 2 {
 			// No path exists given the current mask. The interpretation
 			// depends on whether the mask widened past the original
@@ -930,6 +940,12 @@ func finishArrival(w *World, actor *Actor, dest MoveDestination, attemptID Movem
 	emitStallConditionNarration(w, actor, arrivedEvt, now)
 	// LLM-654: a PC who walks up to a broken well is told it is broken.
 	emitDamagedObjectNarration(w, actor, arrivedEvt, now)
+	// Last: a traveler who is back at his cart to go home takes it (LLM-1582).
+	if actor.MoveIntent == nil && actor.VisitorState != nil && actor.VisitorState.Phase == VisitorPhaseDeparting && dest.Kind == MoveDestinationPosition {
+		if c := visitorCart(w, actor.ID); c != nil && c.Driver == "" {
+			goHomeWithCart(w, actor, c, now)
+		}
+	}
 }
 
 // emitArrivalNarration emits the observer-facing arrival narration to co-present

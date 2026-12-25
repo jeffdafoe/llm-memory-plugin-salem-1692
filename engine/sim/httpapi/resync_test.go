@@ -83,7 +83,7 @@ var frameResync = map[string]string{
 	"pc_needs_changed":                  "pc_me.needs",
 	"pc_sleep_ended":                    "pc_me.sleeping_until",
 	"pc_sleep_started":                  "pc_me.sleeping_until",
-	"ox_cart_changed":                   "world.ox_cart",
+	"cart_changed":                      "world.carts",
 	"snow_tier_changed":                 "world.snow_tier",
 	"story_changed":                     "pc_me.story",
 	"terrain_updated":                   "terrain.version",

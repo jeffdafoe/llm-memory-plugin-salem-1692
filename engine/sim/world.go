@@ -56,11 +56,11 @@ type WorldEnvironment struct {
 	// snapshot and the checkpoint may share it.
 	MarketPrices map[ItemKind]MarketPrice
 
-	// OxCart is the lumberyard's ox cart (ox_cart.go, LLM-1578), nil when the
-	// village has none. Durable — persisted in world_state.ox_cart, in the same
-	// checkpoint as its driver's walk. REPLACED whole on every change, never edited
-	// in place, so the snapshot and the checkpoint may share it.
-	OxCart *OxCart
+	// Carts are the carts in the village (cart.go, LLM-1578, LLM-1582). Durable —
+	// persisted in world_state.carts, in the same checkpoint as their drivers' walks.
+	// REPLACED whole on every change (setCart), never edited in place, and so is each
+	// cart, so the snapshot and the checkpoint may share them.
+	Carts map[CartID]*Cart
 }
 
 // WorldSettings carries world-level config — checkpoint cadence, phase
@@ -1716,9 +1716,7 @@ type World struct {
 	Speech             *SpeechHelper
 	reactorEval        reactorEvaluatorState
 	locomotionTick     locomotionTickerState
-	oxCartBeat         int            // counts locomotion ticks for the ox cart's half pace (ox_cart.go)
-	oxCartRig          *cartRig       // how the oxen and the cart stand to each other; nil: straight, as after a restart
-	oxCartTrip         *cartOnTheRoad // the trip under way, nil while the cart stands
+	cartStates         map[CartID]*cartState // pace, pose and trip of each cart (cart.go)
 	waterfowlTick      waterfowlTickerState
 	familiarTick       familiarTickerState
 	music              Music        // who is playing the fiddle (fiddle.go)

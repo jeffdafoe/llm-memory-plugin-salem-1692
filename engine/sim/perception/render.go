@@ -1503,7 +1503,10 @@ func renderFeltState(state sim.ActorState) string {
 // dwell-credit line already prevents for meals. ZBBS-HOME-336.
 func renderInFlightMove(m InFlightMoveView) string {
 	dest := m.DestinationLabel
-	if m.Kind == sim.MoveDestinationOxCart {
+	if m.Kind == sim.MoveDestinationCart {
+		if dest == string(sim.CartKindHorse) {
+			return "on the road, leading your horse with the cart behind it"
+		}
 		return "on the road, leading the oxen with the cart behind them"
 	}
 	if dest == "" {

@@ -60,7 +60,7 @@ func NewEnvironmentRepo(pool Pool) *EnvironmentRepo {
 const loadWorldStateSQL = `
 SELECT phase, last_transition_at, last_rotation_at, weather, atmosphere, last_needs_tick_at,
        town_chest_coins, input_shortages, last_carter_at, omens, snow_cover_x100, sightings_since,
-       durable_log_seq, market_prices, ox_cart, last_cider_trader_at
+       durable_log_seq, market_prices, carts, last_cider_trader_at
   FROM world_state
  WHERE id = 1`
 
@@ -82,7 +82,7 @@ const upsertWorldStateSQL = `
 INSERT INTO world_state (
     id, phase, last_transition_at, last_rotation_at,
     weather, atmosphere, last_needs_tick_at, town_chest_coins, input_shortages, last_carter_at, omens,
-    snow_cover_x100, sightings_since, durable_log_seq, market_prices, ox_cart, last_cider_trader_at
+    snow_cover_x100, sightings_since, durable_log_seq, market_prices, carts, last_cider_trader_at
 ) VALUES (
     1, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, $13, $14::jsonb, $15::jsonb, $16
 )
@@ -101,7 +101,7 @@ ON CONFLICT (id) DO UPDATE SET
     sightings_since    = EXCLUDED.sightings_since,
     durable_log_seq    = EXCLUDED.durable_log_seq,
     market_prices      = EXCLUDED.market_prices,
-    ox_cart            = EXCLUDED.ox_cart,
+    carts              = EXCLUDED.carts,
     last_cider_trader_at = EXCLUDED.last_cider_trader_at`
 
 // Load reads the world_state singleton + every setting row, returning
@@ -144,14 +144,14 @@ func (r *EnvironmentRepo) loadWorldState(ctx context.Context) (sim.WorldEnvironm
 		sightingsSince      *time.Time
 		durableLogSeq       int64
 		marketPrices        []byte
-		oxCart              []byte
+		carts               []byte
 		lastCiderTraderAt   *time.Time
 	)
 	err := r.pool.QueryRow(ctx, loadWorldStateSQL).Scan(
 		&phase, &lastTransitionAt, &lastRotationAt,
 		&weather, &atmosphere, &lastNeedsTickAt,
 		&townChest, &inputShortages, &lastCarterAt, &omens, &snowCoverX100, &sightingsSince,
-		&durableLogSeq, &marketPrices, &oxCart, &lastCiderTraderAt,
+		&durableLogSeq, &marketPrices, &carts, &lastCiderTraderAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -211,11 +211,11 @@ func (r *EnvironmentRepo) loadWorldState(ctx context.Context) (sim.WorldEnvironm
 			env.MarketPrices = prices
 		}
 	}
-	// The ox cart (LLM-1578): NULL when the village has none. An unreadable one is
-	// logged and left out: an operator can put it back, and the boot goes on.
-	if len(oxCart) > 0 {
-		if env.OxCart, err = decodeOxCart(oxCart); err != nil {
-			log.Printf("pg environment Load: world_state.ox_cart unreadable (%v); starting without a cart", err)
+	// The carts (LLM-1578, LLM-1582): NULL when the village has none. An unreadable one
+	// is logged and left out: an operator can put it back, and the boot goes on.
+	if len(carts) > 0 {
+		if env.Carts, err = decodeCarts(carts); err != nil {
+			log.Printf("pg environment Load: world_state.carts: %v; starting without it", err)
 		}
 	}
 	// Omens (LLM-843): a jsonb object, '{}' when none. A malformed document (only
@@ -980,9 +980,9 @@ func (r *EnvironmentRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, env sim.W
 	if !env.SightingsSince.IsZero() {
 		sightingsSinceArg = env.SightingsSince
 	}
-	oxCartArg, err := encodeOxCart(env.OxCart)
+	cartsArg, err := encodeCarts(env.Carts)
 	if err != nil {
-		return fmt.Errorf("pg environment SaveSnapshot: encode ox_cart: %w", err)
+		return fmt.Errorf("pg environment SaveSnapshot: encode carts: %w", err)
 	}
 	if _, err := tx.Exec(ctx, upsertWorldStateSQL,
 		string(phase),         // $1 phase
@@ -999,7 +999,7 @@ func (r *EnvironmentRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, env sim.W
 		sightingsSinceArg,     // $12 sightings_since (LLM-1110, nullable)
 		env.DurableLogSeq,     // $13 durable_log_seq (LLM-1370)
 		string(pricesJSON),    // $14 market_prices (LLM-1379)
-		oxCartArg,             // $15 ox_cart (LLM-1578, nullable)
+		cartsArg,              // $15 carts (LLM-1582, nullable)
 		lastCiderTraderArg,    // $16 last_cider_trader_at (LLM-1561, nullable)
 	); err != nil {
 		return fmt.Errorf("pg environment SaveSnapshot: upsert: %w", err)

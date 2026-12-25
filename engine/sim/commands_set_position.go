@@ -83,7 +83,7 @@ func SetActorPosition(actorID ActorID, target Position, now time.Time) Command {
 				attemptID := actor.MoveIntent.AttemptID
 				actor.MoveIntent = nil
 				emitMoveStopped(w, actor, dest, MoveStoppedCancelled, attemptID, now)
-				releaseLostOxCart(w, now) // if he led it, it stands there (LLM-1578)
+				releaseLostCarts(w, now) // if he led it, it stands there (LLM-1578)
 				moveCancelled = true
 			}
 
