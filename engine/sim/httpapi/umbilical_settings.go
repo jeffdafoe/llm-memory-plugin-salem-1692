@@ -115,6 +115,7 @@ type UmbilicalSettingsDTO struct {
 	StallWearRepairThreshold   int `json:"stall_wear_repair_threshold"`
 	StallWearDegradeThreshold  int `json:"stall_wear_degrade_threshold"`
 	StallNailsPerRepair        int `json:"stall_nails_per_repair"`
+	StallBoardsPerRepair       int `json:"stall_boards_per_repair"`
 	StallRepairDurationSeconds int `json:"stall_repair_duration_seconds"`
 	StallDegradedProducePct    int `json:"stall_degraded_produce_pct"`
 
@@ -320,6 +321,7 @@ func (s *Server) handleUmbilicalSettings(w http.ResponseWriter, r *http.Request)
 			StallWearRepairThreshold:                world.Settings.StallWearRepairThreshold,
 			StallWearDegradeThreshold:               world.Settings.StallWearDegradeThreshold,
 			StallNailsPerRepair:                     world.Settings.StallNailsPerRepair,
+			StallBoardsPerRepair:                    world.Settings.StallBoardsPerRepair,
 			StallRepairDurationSeconds:              world.Settings.StallRepairDurationSeconds,
 			StallDegradedProducePct:                 world.Settings.StallDegradedProducePct,
 			EcoEnabled:                              world.Settings.EcoEnabled,
