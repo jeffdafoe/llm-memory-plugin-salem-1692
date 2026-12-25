@@ -64,7 +64,8 @@ const DefaultWrightServiceOrderHours = 24
 type WrightService struct {
 	// Capability is CapabilityEquipmentService or CapabilityBusinessRepair.
 	Capability string
-	// Material is what one job draws from the wright: a whetstone or nails.
+	// Material is what one job draws from the wright: a whetstone or nails. A repair
+	// takes boards besides, where the village has a sawmill (WrightMaterials).
 	Material ItemKind
 	// Inside is true when the job is done inside the business (equipment), false
 	// when it is done outside at the loiter pin (repair).
@@ -111,6 +112,30 @@ func WrightMaterialPerJob(svc WrightService, nailsPerRepair int) int {
 		return nailsPerRepair
 	}
 	return WhetstonesPerService
+}
+
+// WrightMaterials is everything one job draws, the service's own material first: a
+// stone, or nails and, where the village has a sawmill, boards (LLM-1528,
+// stall_boards_per_repair). The boards are the wright's alone: an owner who mends his
+// own business takes only nails (StartRepair), so that nobody is stuck with a worn
+// business for want of a board (the LLM-446 rule).
+func WrightMaterials(svc WrightService, settings WorldSettings) []ItemKindQty {
+	out := []ItemKindQty{{Kind: svc.Material, Qty: WrightMaterialPerJob(svc, settings.StallNailsPerRepair)}}
+	if svc.Capability == CapabilityBusinessRepair && settings.StallBoardsPerRepair > 0 {
+		out = append(out, ItemKindQty{Kind: BoardItemKind, Qty: settings.StallBoardsPerRepair})
+	}
+	return out
+}
+
+// ShortMaterial is the first of materials that the pack has too few of; ok is false
+// when it has them all.
+func ShortMaterial(pack map[ItemKind]int, materials []ItemKindQty) (short ItemKindQty, ok bool) {
+	for _, m := range materials {
+		if pack[m.Kind] < m.Qty {
+			return m, true
+		}
+	}
+	return ItemKindQty{}, false
 }
 
 // WrightServiceDueBusiness returns the buyer's business when it needs this
@@ -421,16 +446,10 @@ func startWrightJob(w *World, actor *Actor, o *Order, obj *VillageObject, svc Wr
 		return nil, ModelFacingError{Msg: fmt.Sprintf(
 			"%s no longer needs the work — the order is closed.", WithDefiniteArticle(name))}
 	}
-	need := WrightMaterialPerJob(svc, w.Settings.StallNailsPerRepair)
-	if have := actor.Inventory[svc.Material]; have < need {
-		noun := string(svc.Material)
-		if def := w.ItemKinds[svc.Material]; def != nil {
-			if n := def.CountNoun(need); n != "" {
-				noun = n
-			}
-		}
+	if short, ok := ShortMaterial(actor.Inventory, WrightMaterials(svc, w.Settings)); ok {
 		return nil, ModelFacingError{Msg: fmt.Sprintf(
-			"the work takes %d %s and you have %d — get them first, then come back.", need, noun, have)}
+			"the work takes %s and you have %d — get them first, then come back.",
+			countGood(w.ItemKinds, short.Kind, short.Qty), actor.Inventory[short.Kind])}
 	}
 	actor.SourceActivity = &SourceActivity{
 		Kind:      svc.Activity,
@@ -517,16 +536,18 @@ func landWrightJob(w *World, actor *Actor, act *SourceActivity, now time.Time) b
 		closeWrightOrderNotNeeded(w, o, now)
 		return false
 	}
-	need := WrightMaterialPerJob(svc, w.Settings.StallNailsPerRepair)
-	if actor.Inventory[svc.Material] < need {
+	materials := WrightMaterials(svc, w.Settings)
+	if short, ok := ShortMaterial(actor.Inventory, materials); ok {
 		log.Printf("sim/wright: %q finished the job on order %d without the %d %s it takes — nothing lands, the order stays open",
-			actor.ID, o.ID, need, svc.Material)
+			actor.ID, o.ID, short.Qty, short.Kind)
 		return false
 	}
 	// Draw the materials now that the work is done (delete-on-zero inventory).
-	actor.Inventory[svc.Material] -= need
-	if actor.Inventory[svc.Material] <= 0 {
-		actor.removeStock(svc.Material)
+	for _, m := range materials {
+		actor.Inventory[m.Kind] -= m.Qty
+		if actor.Inventory[m.Kind] <= 0 {
+			actor.removeStock(m.Kind)
+		}
 	}
 	if svc.Capability == CapabilityEquipmentService {
 		obj.EquipmentUse = 0
@@ -768,10 +789,13 @@ type WrightJobTaken struct {
 	// BalanceDue what comes from the owner when the job lands.
 	Charged    int
 	BalanceDue int
-	// Need / Noun / Have: what the job draws, and what he holds now.
-	Need int
-	Noun string
-	Have int
+	// Need / Noun / Have: what the job draws, and what he holds now. A job that takes
+	// more than one thing (LLM-1528) names here the first that he is short of, or its
+	// first, and Takes is all of it: "5 nails and 2 boards".
+	Need  int
+	Noun  string
+	Have  int
+	Takes string
 }
 
 // WrightJobTakenFor reports whether ledgerID's accept booked a wright job for
@@ -804,12 +828,14 @@ func WrightJobTakenFor(w *World, sellerID ActorID, ledgerID LedgerID) (WrightJob
 	if svc.Capability == CapabilityEquipmentService {
 		work = "service the equipment inside " + place
 	}
-	need := WrightMaterialPerJob(svc, w.Settings.StallNailsPerRepair)
-	noun := string(svc.Material)
-	if def := w.ItemKinds[svc.Material]; def != nil {
-		if n := def.CountNoun(need); n != "" {
-			noun = n
-		}
+	materials := WrightMaterials(svc, w.Settings)
+	first, short := ShortMaterial(seller.Inventory, materials)
+	if !short {
+		first = materials[0]
+	}
+	takes := ""
+	if len(materials) > 1 {
+		takes = joinWithAnd(countedGoods(w.ItemKinds, materials))
 	}
 	return WrightJobTaken{
 		OrderID:    o.ID,
@@ -817,8 +843,9 @@ func WrightJobTakenFor(w *World, sellerID ActorID, ledgerID LedgerID) (WrightJob
 		Work:       work,
 		Charged:    orderAmountPaidAtAccept(o),
 		BalanceDue: orderBalanceDue(o),
-		Need:       need,
-		Noun:       noun,
-		Have:       seller.Inventory[svc.Material],
+		Need:       first.Qty,
+		Noun:       goodNoun(w.ItemKinds, first.Kind, first.Qty),
+		Have:       seller.Inventory[first.Kind],
+		Takes:      takes,
 	}, true
 }

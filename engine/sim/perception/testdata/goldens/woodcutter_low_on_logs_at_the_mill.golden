@@ -1,0 +1,23 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 12.
+You are carrying: logs (x4).
+
+## Around you
+You are inside the Sawmill, your workplace. Jotham Garrick is here with you.
+It is morning in the village.
+It is about 10 in the morning.
+
+You're at your workplace.
+
+It is your working hours and you are at your post (you close at 6 in the evening), but your shelves are bare — step out to gather what you need, then return to your post.
+
+## Free sources you can gather from
+You know of these unowned sources out in the town and countryside. No one owns them, so you may take freely — walk out to gather when your own stock runs low. You choose how much to take.
+- Log: 4 on hand of 48 cap (room for 44 more). The Red Oak is a fair walk to the west, 6 ready to gather now. Use move_to with destination "oak_far" to walk out to it.
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

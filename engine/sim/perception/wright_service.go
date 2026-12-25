@@ -30,6 +30,7 @@ func wrightSettings(snap *sim.Snapshot) sim.WorldSettings {
 		StallWearRepairThreshold:     snap.StallWearRepairThreshold,
 		StallWearDegradeThreshold:    snap.StallWearDegradeThreshold,
 		StallNailsPerRepair:          snap.StallNailsPerRepair,
+		StallBoardsPerRepair:         snap.StallBoardsPerRepair,
 
 		EquipmentServiceDurationSeconds: snap.EquipmentServiceDurationSeconds,
 		StallRepairDurationSeconds:      snap.StallRepairDurationSeconds,

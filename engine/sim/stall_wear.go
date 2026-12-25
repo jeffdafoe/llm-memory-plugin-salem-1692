@@ -50,6 +50,10 @@ const TagMarketStall = "market_stall"
 // smith and spent mending a stall: the demand half of the nail loop.
 const NailItemKind ItemKind = "nail"
 
+// BoardItemKind is a sawn board, from the sawmill (LLM-1528). The wright's paid repair
+// takes some besides the nails (WrightMaterials).
+const BoardItemKind ItemKind = "board"
+
 // IsWearableStall reports whether obj is an owned business — the scope gate for
 // all wear accrual, the repair tool, and the degrade block. Despite the name
 // (kept from LLM-118), the gate is the TagBusiness tag, not market_stall

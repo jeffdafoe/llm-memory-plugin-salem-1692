@@ -1,0 +1,72 @@
+{
+ "model": "google/gemini-nano-banana-3",
+ "resolution": "1K",
+ "note": "The first painting was the example for the others. Paintings are kept, because a model does not paint the same thing twice.",
+ "pictures": {
+  "the whole mill (not kept as a sheet)": {
+   "example": "a sketch by an earlier sawmill.py, and paintings/cider-barn.webp",
+   "prompt": "One water-driven sawmill of a New England village in the 1690s, for a game. Two pictures are attached. The FIRST is a rough sketch of the layout: keep its view, its angle, its proportions and where everything stands. The SECOND is a finished barn from the same game: match its painting style, its natural colours and its fine level of detail, not its subject.\nThe building: a long, low, open-sided shed with a sagging roof of split cedar shingles, mossy and patched, on hewn oak posts with pegged braces, standing on a rough fieldstone base. Under the roof, clearly lit from the open front, stands the up-and-down saw: a tall heavy wooden frame of two thick posts and a head beam, and in it a lighter wooden sash with one long toothed iron blade held upright. A big log with rough bark lies on a long wooden carriage with iron dogs and rails, and the blade is halfway through it: past the blade the log is two pale fresh-cut halves. Behind it a back wall of old boards with daylight in the gaps, and on it hang a coil of rope, a cant hook, a spare saw blade and an axe; a big wooden cog wheel and its shaft stand at the right end of the floor. Sawdust lies thick on the plank floor and spills over the front edge into a golden heap on the ground. At the front left, two poles lean up from the ground to the floor as skids, with a fat log on them, its bark peeling. A few rough stone steps. At the front right a small stack of fresh boards, uneven, and some bark slabs. At the right end wall, over a narrow channel lined with oak planks, hangs a large wooden undershot water wheel, dark and wet, with weed on its paddles and white water at its foot, and a small sluice gate behind it.\nSeen from above and in front, as in a village-building game, the long front facing down and to the left, the right end wall in shade. No perspective narrowing. A smooth hand-painted illustration with visible brush shapes: not pixel art, no blocky pixels, not a photograph. Soft daylight from the upper left. Large clear shapes of light and shade that still read when the whole picture is shrunk to 330 pixels wide. Weathered silver-grey and brown wood, the fresh-cut wood pale gold. Nothing is ruled straight: the ridge sags, posts and boards are uneven, no two shingles alike, and it shows years of hard use, stains, moss and wear. Fully transparent background. No ground, no grass, no cast shadow, no people, no animals, no trees, no text, no sign, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "sawmill-empty": {
+   "example": "the whole mill",
+   "prompt": "The very same sawmill as in the attached picture, painted again: the same size and place in the picture, the same roof, posts, walls, tools on the back wall, cog wheel, stone base, steps, sawdust heap, boards and slabs on the ground, the log on the skids at the left, and the same oak-lined channel with the sluice gate at the right. Three things are gone. One: the big water wheel is gone; where it hung we see the stone foot and the plank end wall of the building, a round hole in the wall with a short stub of the wooden axle, and the dark water of the channel, calm. Two: the long log on the saw floor and its wooden carriage are gone; the plank floor is empty there, with only two long worn wooden rails lying on it from one end to the other and sawdust strewn about. Three: the saw blade and the light sash that held it are gone; the two heavy posts of the saw frame and their head beam stay exactly where they are, with nothing between them. Same high view, same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "sawmill-log": {
+   "example": "the whole mill",
+   "prompt": "One long log from a sawmill, lying on its low wooden carriage, painted large and alone. The attached picture shows it in the sawmill: paint only that log and that carriage, at exactly the same angle, with nothing in front of it, as one whole uncut log with rough brown bark over all its length, some bark peeled, its round sawn end with rings toward us at the right. It is held by four black iron dogs. The carriage is a long narrow frame of two worn beams with short crosspieces, as long as the log. Same high view, same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "sawmill-log-cut": {
+   "example": "sawmill-log",
+   "prompt": "The very same log on the very same carriage as in the attached picture, painted again at the same size, place and angle, with the same bark, the same iron dogs and the same worn beams. One change: the saw has gone through it from end to end. The log is now two halves side by side, split along its whole length by one straight upright cut, with a narrow dark gap between them that runs along the top from the left end to the right end; the back half leans a finger's breadth away, so that along the whole gap a strip of its fresh, pale golden, flat sawn face is seen, with fine saw marks. The round end toward us at the right shows the same cut as an upright dark line through the middle of its rings. A little golden sawdust lies on top along the cut and on the carriage. Same high view, same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "sawmill-logs": {
+   "example": "the whole mill",
+   "prompt": "A pile of eleven felled logs from the forest, for a game: trunks of clearly different thickness, oak, pine and one white birch, rough bark, some of it peeling, a knot and a sawn-off branch stub here and there, stacked crosswise to us so that we look at their sawn ends, with rings, cracks and a dab of moss; two stakes hold the pile, and a cant hook leans on it. The attached picture is a sawmill from the same game: match its painting style, its high view, its angle, its colours and its fine detail, but paint only this one thing, alone and centred. Seen from above and in front, its long side facing down and to the left. A smooth hand-painted illustration with visible brush shapes: not pixel art, no blocky pixels, not a photograph. Soft daylight from the upper left. Clear shapes of light and shade that still read when the picture is shrunk to 100 pixels wide. Nothing is ruled straight. Fully transparent background. No ground, no grass, no cast shadow, no building, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "sawmill-boards": {
+   "example": "the whole mill",
+   "prompt": "A long stack of sawn boards drying in a lumberyard, for a game: eight uneven layers of rough boards of different widths and lengths with small sticks between the layers so that air passes, the lower boards weathered silver-grey, the upper ones fresh and pale gold, some ends sticking out, a few boards leaning against the near end, the whole on two squared timbers, two flat stones on top to hold them down. The attached picture is a sawmill from the same game: match its painting style, its high view, its angle, its colours and its fine detail, but paint only this one thing, alone and centred. Seen from above and in front, its long side facing down and to the left. A smooth hand-painted illustration with visible brush shapes: not pixel art, no blocky pixels, not a photograph. Soft daylight from the upper left. Clear shapes of light and shade that still read when the picture is shrunk to 100 pixels wide. Nothing is ruled straight. Fully transparent background. No ground, no grass, no cast shadow, no building, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "sawmill-firewood": {
+   "example": "the whole mill",
+   "prompt": "A long low rick of split firewood in a lumberyard, for a game: hundreds of split billets stacked neatly between two pairs of stakes, their pale split ends and dark bark toward us, a few fallen off in front, a chopping block with an axe stuck in it at the right end, chips round it. The attached picture is a sawmill from the same game: match its painting style, its high view, its angle, its colours and its fine detail, but paint only this one thing, alone and centred. Seen from above and in front, its long side facing down and to the left. A smooth hand-painted illustration with visible brush shapes: not pixel art, no blocky pixels, not a photograph. Soft daylight from the upper left. Clear shapes of light and shade that still read when the picture is shrunk to 100 pixels wide. Nothing is ruled straight. Fully transparent background. No ground, no grass, no cast shadow, no building, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "sawmill-logs-low": {
+   "example": "sawmill-logs",
+   "prompt": "The very same place in a lumberyard as in the attached picture, painted again, but nearly used up: of the whole pile only three logs are left lying side by side on the ground, one of them the white birch, between the same stakes, with torn strips of bark lying about and the cant hook leaning on them. The same high view, the same angle, the same size and place in the picture, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "sawmill-logs-empty": {
+   "example": "sawmill-logs",
+   "prompt": "The very same place in a lumberyard as in the attached picture, painted again, but the logs are all gone: only the wooden stakes still stand where they were, two thin worn poles lie on the ground where the logs rested, and some torn strips of bark and chips lie about. The same high view, the same angle, the same size and place in the picture, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "sawmill-boards-low": {
+   "example": "sawmill-boards",
+   "prompt": "The very same stack of boards as in the attached picture, painted again, but nearly sold out: only the two lowest layers of boards are left on the same squared timbers, one weathered grey, one fresh and pale, with the small sticks between them. The same high view, the same angle, the same size and place in the picture, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "sawmill-boards-empty": {
+   "example": "sawmill-boards",
+   "prompt": "The very same place as in the attached picture, painted again, but the boards are all gone: only the squared timbers they rested on lie there, with a few small sticks and one short grey offcut on them. The same high view, the same angle, the same size and place in the picture, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "sawmill-firewood-low": {
+   "example": "sawmill-firewood",
+   "prompt": "The very same rick of split firewood as in the attached picture, painted again, but nearly used up: between the same stakes only the two lowest rows of billets are left, uneven, and a few lie fallen in front. The chopping block with the axe stands where it was, with chips round it. The same high view, the same angle, the same size and place in the picture, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "sawmill-firewood-empty": {
+   "example": "sawmill-firewood",
+   "prompt": "The very same place as in the attached picture, painted again, but the firewood is all gone: only the stakes at both ends still stand where they were, with some bark and splinters between them. The chopping block with the axe stands where it was, with chips round it. The same high view, the same angle, the same size and place in the picture, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  }
+ }
+}

@@ -213,6 +213,7 @@ type WorldSettings struct {
 	StallWearRepairThreshold   int
 	StallWearDegradeThreshold  int
 	StallNailsPerRepair        int
+	StallBoardsPerRepair       int // the wright's repair only; 0: none (LLM-1528)
 	StallRepairDurationSeconds int
 	StallDegradedProducePct    int
 
@@ -2927,6 +2928,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		StallWearDegradeThreshold:     w.Settings.StallWearDegradeThreshold,
 		EquipmentServiceDueThreshold:  w.Settings.EquipmentServiceDueThreshold,
 		StallNailsPerRepair:           w.Settings.StallNailsPerRepair,
+		StallBoardsPerRepair:          w.Settings.StallBoardsPerRepair,
 		OmenWardWantDays:              w.Settings.OmenWardWantDays,
 		StallDegradedProducePct:       w.Settings.StallDegradedProducePct,
 		HearthLowMinutes:              w.Settings.HearthLowMinutes,

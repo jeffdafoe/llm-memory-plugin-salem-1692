@@ -156,6 +156,7 @@ func buildSettingRegistry() []SettingSpec {
 		intSetting("stall_wear_repair_threshold", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.StallWearRepairThreshold }),
 		intSetting("stall_wear_degrade_threshold", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.StallWearDegradeThreshold }),
 		intSetting("stall_nails_per_repair", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.StallNailsPerRepair }),
+		intSetting("stall_boards_per_repair", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.StallBoardsPerRepair }),
 		intSetting("stall_repair_duration_seconds", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.StallRepairDurationSeconds }),
 		intSetting("stall_degraded_produce_pct", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.StallDegradedProducePct }),
 		intSetting("equipment_service_due_threshold", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.EquipmentServiceDueThreshold }),

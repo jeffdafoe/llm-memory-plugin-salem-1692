@@ -346,6 +346,15 @@ func actorHasBuyPath(w *World, a *Actor, item ItemKind, now time.Time) bool {
 		if a.CurrentHuddleID != "" && vendor.CurrentHuddleID == a.CurrentHuddleID && vendor.DisplayName != "" {
 			return true
 		}
+		// LLM-1528: a seller who works at the buyer's own place (the sawyer's son with his
+		// logs). There is nowhere to walk: the buyer can turn to him where he stands, at
+		// the mill or at home, or he is no path.
+		if vendor.WorkStructureID == a.WorkStructureID {
+			if vendor.DisplayName != "" && canTurnTo(w, a, vendor) {
+				return true
+			}
+			continue
+		}
 		// Walk-to drops (LLM-216): a supplier remembered shut, or one whose
 		// remembered price the purse can't cover, is not a destination. A
 		// batch-pinned buyer has no walk-to path at all (see doc above).
@@ -361,6 +370,16 @@ func actorHasBuyPath(w *World, a *Actor, item ItemKind, now time.Time) bool {
 		return true
 	}
 	return false
+}
+
+// canTurnTo reports whether an unhuddled buyer's pay call would draw this seller into a
+// conversation where the two stand: the live half of the cue's sellerCoPresent
+// (perception/restock.go), without its shared-huddle arm, which actorHasBuyPath tests first.
+func canTurnTo(w *World, buyer, seller *Actor) bool {
+	scope := conversationalScopeStructure(w, buyer)
+	return buyer.CurrentHuddleID == "" && scope != "" && seller.InsideStructureID == scope &&
+		RoomScopeIn(w.Structures, buyer.InsideStructureID, buyer.InsideRoomID) == 0 &&
+		DrawableIntoBuildingConversation(seller.State, RoomScopeIn(w.Structures, seller.InsideStructureID, seller.InsideRoomID))
 }
 
 // vendorCanSupply reports whether a buyer who can wait gets item from vendor: from what
