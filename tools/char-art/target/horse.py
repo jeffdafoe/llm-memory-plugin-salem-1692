@@ -4,7 +4,7 @@ sturdy, a big head, upright ears, a mane of loose locks, a tail to its hocks. Ea
 is a function -> {(x, y): colour}, hooves on row 63; east is mirrored for west.
 
 It stands alone and knows nothing of a cart: with halter it wears a rope halter, with
-harness the collar, the girth and the strap round its haunches. The shafts lie along
+harness, over it, the collar, the girth and the strap round its haunches. The shafts lie along
 row SHAFT, and the girth is at column GIRTH.
 
     python tools/char-art/target/horse.py OUT.png     # every view, coat and step
