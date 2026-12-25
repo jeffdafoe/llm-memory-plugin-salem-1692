@@ -83,7 +83,7 @@ def west_gable(m):
 # Each building: its painter; the walls a halo may fall on; the ground-floor
 # windows that throw light on the ground, (wall, s, s, head, share of the full
 # strength), a wall being "front" (s along u), "east" or "west" (s along v); the
-# door's wall; the lantern that hangs by it, (u, h) on the front (the painter's
+# door's wall ("porch": the front of a porch that stands m.PORCH before the front); the lantern that hangs by it, (u, h) on the front (the painter's
 # lantern()), or None.
 def of_house(m):
     return dict(walls=[box(m.front(0), 0, m.UW, 0, m.E - 1.0), west_gable(m)],
@@ -106,15 +106,13 @@ def of_inn(m):
 
 
 def of_tavern(m):
-    u0, u1, rise = m.XG
-    end = m.side(m.UW)
-    return dict(walls=[box(m.front(0), 0, m.UW, 0, m.G), box(m.front(-m.J), 0, m.UW, m.G, m.E - m.OV),
-                       outline(m.front(-m.J), ((u0, m.E - 3.0), (u1, m.E - 3.0), ((u0 + u1) / 2, m.E + rise - m.OV))),
-                       box(end, 0, m.VD, 0, m.G),
-                       outline(end, ((-m.J, m.G), (m.VD, m.G), (m.VD, m.E), (m.RV, m.E + m.PEAK - m.OV), (-m.J, m.E)))],
-                windows=[("front", 3.5, 11.0, 29.0, 0.5), ("front", 17.0, 30.0, 31.0, 1.0), ("front", 36.5, 48.0, 30.0, 1.0),
-                         ("east", 26.0, 37.0, 30.0, 0.8)],
-                door="front", lantern=(m.DOOR[0] - 3.4, m.DOOR[2] + 3.0))
+    p0, p1 = m.PORCH_U
+    porch, end = m.front(-m.PORCH), m.side(m.UW)
+    # The two lights of the taproom's window, the small room's by the barrels, the end wall's.
+    return dict(walls=[box(m.front(0), 0, m.UW, 0, m.E), box(porch, p0, p1, 0, m.E - 4.0),
+                       outline(porch, ((p0, m.E - 4.0), (p1, m.E - 4.0), ((p0 + p1) / 2, m.E + 22.0))), box(end, 0, m.VD, 0, m.E)],
+                windows=[("front", 75.5, 97.5, 35.0, 1.0), ("front", 20.5, 33.0, 34.0, 0.8), ("east", 19.0, 31.0, 32.0, 0.6)],
+                door="porch", lantern=(m.DOOR[1] + 5.5, 28.0))
 
 
 def of_workshop(m):
@@ -214,7 +212,7 @@ def away(m, point):
 def patch(m, wall, s0, s1, strength, carry, spread):
     """Light on the ground out from an opening s0 to s1 along its wall."""
     u, v = ground(m)
-    along, out = {"front": (u, -v), "east": (v, u - m.UW), "west": (v, -u)}[wall]
+    along, out = {"front": (u, -v), "porch": (u, -v - getattr(m, "PORCH", 0.0)), "east": (v, u - m.UW), "west": (v, -u)}[wall]
     ahead = np.maximum(out, 0.0)
     half = (s1 - s0) / 2 + spread * ahead
     edge = 1.6 + 0.30 * ahead          # sharp at the wall, softer further out
@@ -396,12 +394,13 @@ def paint(name):
     if plan["lantern"] is not None:
         u, h = plan["lantern"]
         strength, reach = LANTERN_WALL
-        light = np.maximum(light, strength * np.exp(-(away(m, m.gp(u, 0, h)) / reach) ** 2) * wall_mask)
-        light = np.maximum(light, patch(m, "front", u - 3, u + 3, *LANTERN))
+        wall = "porch" if plan["door"] == "porch" else "front"
+        light = np.maximum(light, strength * np.exp(-(away(m, m.gp(u, -m.PORCH if wall == "porch" else 0, h)) / reach) ** 2) * wall_mask)
+        light = np.maximum(light, patch(m, wall, u - 3, u + 3, *LANTERN))
     pictures = {name + "-glow": picture(light)}
     if swings(name):
         s0, s1, head = m.DOOR
-        f = m.front(0) if plan["door"] == "front" else m.side(0)
+        f = {"front": lambda: m.front(0), "porch": lambda: m.front(-m.PORCH), "west": lambda: m.side(0)}[plan["door"]]()
         bands = 12
         doorway = np.zeros(canvas(m)[::-1])
         for k in range(bands):
