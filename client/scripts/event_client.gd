@@ -935,9 +935,9 @@ func _on_npc_walking(data: Dictionary) -> void:
     world.play_npc_animation(container, facing, "walk")
     npc_walking.emit(npc_id)
 
-## Further than this from the way they are said to be on (world px), a walker is
-## put on it; nearer, they walk over to it.
-const WAY_JUMP := 96.0
+## Up to this far from the way they are said to be on (world px), a walker goes
+## straight over to it. From further off that could lead through a wall.
+const WAY_NEAR := 48.0
 ## How far a walker's pace may change to be in step with the engine again.
 const WAY_PACE_MIN := 0.85
 const WAY_PACE_MAX := 1.25
@@ -970,9 +970,13 @@ func _on_npc_way_changed(data: Dictionary) -> void:
     else:
         # The door behind them shuts once they are away from it.
         doors.append_array(was.get("doors", []).filter(func(d): return d["leaving"]) if was is Dictionary else [])
-        if container.position.distance_to(way[0]) > WAY_JUMP:
-            _snap_npc_to(container, way[0])
         waypoints = _way_from(container.position, way)
+        if container.position.distance_to(waypoints[0]) > WAY_NEAR:
+            # Drawn behind, they come by the way they were on. Else they are put there.
+            var behind := _way_up_to(container.position, was.get("path", []) if was is Dictionary else [], way[0])
+            if behind.is_empty():
+                _snap_npc_to(container, way[0])
+            waypoints = behind + way
         if not waits:
             var length := 0.0
             var at := container.position
@@ -1015,6 +1019,21 @@ func _way_from(at: Vector2, way: Array) -> Array:
             nearest = at.distance_to(beside)
             first = i
     return way.slice(first)
+
+## What is left to walk of an old way, for somebody drawn at `at`, up to where the new
+## one's first tile is the next step. Empty when it does not come by there.
+func _way_up_to(at: Vector2, old: Array, first: Vector2) -> Array:
+    var from := 0
+    var nearest := INF
+    for i in range(1, old.size()):
+        var off := at.distance_to(Geometry2D.get_closest_point_to_segment(at, old[i - 1], old[i]))
+        if off < nearest:
+            nearest = off
+            from = i
+    for i in range(from, old.size()):
+        if (old[i] as Vector2).distance_to(first) < VillageApi.tile_size * 1.01:
+            return old.slice(from, i + 1)
+    return []
 
 ## The rest of a walk someone was on when this client loaded (an /agents row's
 ## `walk`, LLM-1201). Its npc_arrived may have come while they were not drawn

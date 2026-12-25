@@ -14,6 +14,7 @@ const TESTS := [
     "_test_waits_and_goes_on",
     "_test_old_walk_is_left_alone",
     "_test_far_off_is_put_there",
+    "_test_far_behind_comes_by_the_old_way",
 ]
 const NPC := "walker"
 const FRAMES := 30
@@ -150,6 +151,17 @@ func _test_old_walk_is_left_alone() -> void:
     _events._on_npc_way_changed(_frame([Vector2i(9, 9), Vector2i(9, 8)], 3))
     _check("a change of the walk before says nothing", _npc.get_meta("walking"), walk)
     _completed["_test_old_walk_is_left_alone"] = true
+
+
+## Round the corner of a house on (1, 1): straight over would lead through it.
+func _test_far_behind_comes_by_the_old_way() -> void:
+    _events._on_npc_walking(_frame([Vector2i(0, 1), Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(2, 1), Vector2i(2, 2)], 3))
+    _walk_on(0.2)
+    _events._on_npc_way_changed(_frame([Vector2i(3, 0), Vector2i(3, 1), Vector2i(3, 2)], 3))
+    for place in _walk_on(7.0):
+        _check("not through the house", place.distance_to(_at(1, 1)) > _tile * 0.7, true)
+    _check("comes to the end", _npc.position, _at(3, 2))
+    _completed["_test_far_behind_comes_by_the_old_way"] = true
 
 
 func _test_far_off_is_put_there() -> void:

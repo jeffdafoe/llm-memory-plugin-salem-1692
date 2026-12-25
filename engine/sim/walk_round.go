@@ -27,8 +27,6 @@ const (
 	// walkCrowd is how near other people who stand about are kept clear of too, so
 	// that the way round one of them does not lead into the next.
 	walkCrowd = 6
-	// walkToldAhead is how many tiles of a plan are held against the told path.
-	walkToldAhead = 4
 )
 
 // chooseWay returns the way a walker goes on by, from the tile they stand on. path is
@@ -138,24 +136,9 @@ func tellWay(w *World, actor *Actor, attemptID MovementAttemptID, way []GridPoin
 	w.emit(&ActorWayChanged{ActorID: actor.ID, Path: way, MovementAttemptID: attemptID, At: now})
 }
 
-// onToldWay reports whether way leads on as the clients were told: over the same
-// next tiles, to the same end.
+// onToldWay reports whether way leads on as the clients were told.
 func onToldWay(actor *Actor, way []GridPoint) bool {
-	told := toldAhead(actor)
-	way = way[1:]
-	if len(told) == 0 || len(way) == 0 {
-		// Nothing ahead in both means that they were told of the wait already.
-		last := len(actor.MoveIntent.Path) - 1
-		return len(told) == len(way) && last >= 0 &&
-			actor.MoveIntent.Path[last] == GridPoint{X: actor.Pos.X, Y: actor.Pos.Y}
-	}
-	for i := 0; i < walkToldAhead; i++ {
-		if i >= len(told) || i >= len(way) {
-			return len(told) == len(way)
-		}
-		if told[i] != way[i] {
-			return false
-		}
-	}
-	return told[len(told)-1] == way[len(way)-1]
+	told := actor.MoveIntent.Path
+	ahead := toldAhead(actor)
+	return len(told) > 0 && told[len(told)-len(ahead)-1] == way[0] && slices.Equal(ahead, way[1:])
 }
