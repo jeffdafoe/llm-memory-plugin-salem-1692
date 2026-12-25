@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
@@ -22,7 +23,7 @@ func TestWoodpilesStopRefilling_Integration(t *testing.T) {
 		millers2 = "9db54c39-acea-4d85-9ebf-69241fdc1a02"
 		inn      = "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
 		store    = "019d79ef-d9df-7f74-b155-4b413d04c1bd"
-		buyers   = `village_object o JOIN asset a ON a.id = o.asset_id WHERE a.name IN ('Firewood Pile', 'Furnace Firewood')`
+		buyers   = `village_object o JOIN asset a ON a.id = o.asset_id WHERE a.name IN ('Woodpile (Axe)', 'Woodpile (Basket)', 'Woodpile (Saw)')`
 		smith    = "019d0000-0000-7000-8000-000000001531"
 		miller   = "019d0000-0000-7000-8000-000000001532"
 		wood     = `{"max": 10, "item": "firewood", "source": "forage"}`
@@ -162,16 +163,16 @@ func TestWoodpilesStopRefilling_Integration(t *testing.T) {
 }
 
 // Each of the four who buy wood has a pile beside his place, with the three looks that
-// follow his stock, and the art has them.
+// follow his stock; people walk round it; and the art has the looks.
 func TestTheBuyersPiles_Integration(t *testing.T) {
 	places := []struct {
 		name, id, owner, asset string
 		dx, dy                 float64
 	}{
-		{"Inn", "019d98af-ac9b-7833-8e03-5a7015bb5b0c", "019d0000-0000-7000-8000-000000001541", "Firewood Pile", 168, 30},
-		{"Tavern", "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9", "019d0000-0000-7000-8000-000000001542", "Firewood Pile", 152, -114},
-		{"General Store", "019d79ef-d9df-7f74-b155-4b413d04c1bd", "019d0000-0000-7000-8000-000000001543", "Firewood Pile", -86, -48},
-		{"Bloomery", "f8cfa3c4-29f4-495e-aa4e-9a91005acde8", "019d0000-0000-7000-8000-000000001544", "Furnace Firewood", -110, -3},
+		{"Inn", "019d98af-ac9b-7833-8e03-5a7015bb5b0c", "019d0000-0000-7000-8000-000000001541", "Woodpile (Saw)", 123, 56},
+		{"Tavern", "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9", "019d0000-0000-7000-8000-000000001542", "Woodpile (Axe)", 162, -126},
+		{"General Store", "019d79ef-d9df-7f74-b155-4b413d04c1bd", "019d0000-0000-7000-8000-000000001543", "Woodpile (Basket)", -108, -46},
+		{"Bloomery", "f8cfa3c4-29f4-495e-aa4e-9a91005acde8", "019d0000-0000-7000-8000-000000001544", "Woodpile (Axe)", -140, 9},
 	}
 	f := newFixture(t)
 	seedSawmillVillage(t, f)
@@ -179,7 +180,7 @@ func TestTheBuyersPiles_Integration(t *testing.T) {
 		execAll(t, f,
 			fmt.Sprintf(`INSERT INTO actor (id, display_name, llm_memory_agent, current_x, current_y) VALUES ('%s', 'Keeper of the %s', 'test-keeper-%d', 14, -10)`, p.owner, p.name, i),
 			fmt.Sprintf(`INSERT INTO actor_attribute (actor_id, slug, params) VALUES ('%s', 'merchant', '{"restock": [{"max": 6, "item": "firewood", "source": "buy"}]}')`, p.owner),
-			fmt.Sprintf(`INSERT INTO village_object (id, x, y, asset_id, display_name, owner_actor_id, snapshot_gen, placed_by) SELECT '%s', %d, -640, id, '%s', '%s', 7, 'home' FROM asset WHERE name = 'Bloomery Woodpile'`, p.id, 1600+200*i, p.name, p.owner))
+			fmt.Sprintf(`INSERT INTO village_object (id, x, y, asset_id, display_name, owner_actor_id, snapshot_gen, placed_by) SELECT '%s', %d, -640, id, '%s', '%s', 7, 'home' FROM asset WHERE name = 'Bloomery Woodpile'`, p.id, 640+640*i, p.name, p.owner))
 	}
 	execAll(t, f, readMigrationsFile(t, garricksUp), readMigrationsFile(t, "LLM-1529-woodpiles_up.sql"))
 	w := loadBuryingWorld(t.Context(), t, f)
@@ -195,8 +196,23 @@ func TestTheBuyersPiles_Integration(t *testing.T) {
 			continue
 		}
 		asset := w.Assets[pile.AssetID]
-		if asset.Name != p.asset || pile.Pos != (sim.WorldPos{X: float64(1600+200*i) + p.dx, Y: -640 + p.dy}) || pile.DisplayName != "" || len(pile.Refreshes) != 0 {
+		if asset.Name != p.asset || pile.Pos != (sim.WorldPos{X: float64(640+640*i) + p.dx, Y: -640 + p.dy}) || pile.DisplayName != "" || len(pile.Refreshes) != 0 {
 			t.Errorf("%s: the pile is a %s: %+v", p.name, asset.Name, pile)
+		}
+		// From one side of it to the other, and from before it to behind it: round its ground.
+		at := pile.Pos.Tile()
+		x, y := at.X-sim.PadX, at.Y-sim.PadY
+		walker := w.Actors[sawWalker]
+		for _, way := range [][4]int{{x - 3, y, x + 3, y}, {x, y + 3, x, y - 4}} {
+			walker.Pos, walker.MoveIntent = sim.VillageTile{X: way[0], Y: way[1]}.Grid(), nil
+			if _, err := sim.MoveActor(sawWalker, sim.NewPositionDestination(sim.VillageTile{X: way[2], Y: way[3]}.Grid()), false, time.Now().UTC()).Fn(w); err != nil || walker.MoveIntent == nil || len(walker.MoveIntent.Path) == 0 {
+				t.Fatalf("%s: no way past the pile: %v", p.name, err)
+			}
+			for _, step := range walker.MoveIntent.Path {
+				if sx, sy := step.X-sim.PadX, step.Y-sim.PadY; sx >= x-1 && sx <= x+1 && sy <= y && sy >= y-asset.FootprintTop {
+					t.Errorf("%s: the way goes through the pile at (%d, %d)", p.name, sx, sy)
+				}
+			}
 		}
 		// Which look for how many: the engine's part is TestStockStateFollowsWhatTheOwnerHolds's.
 		looks := map[string]string{}
@@ -212,7 +228,7 @@ func TestTheBuyersPiles_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"Firewood Pile", "Furnace Firewood"} {
+	for _, name := range []string{"Woodpile (Axe)", "Woodpile (Basket)", "Woodpile (Saw)"} {
 		var sheet string
 		var right, high int
 		if err := f.Pool.QueryRow(t.Context(), `SELECT min(sheet), max(src_x + src_w), max(src_y + src_h) FROM asset_state s JOIN asset a ON a.id = s.asset_id WHERE a.name = $1 HAVING count(*) = 3 AND count(DISTINCT sheet) = 1`, name).Scan(&sheet, &right, &high); err != nil {
@@ -227,5 +243,56 @@ func TestTheBuyersPiles_Integration(t *testing.T) {
 		if err != nil || cfg.Width != right || cfg.Height != high {
 			t.Errorf("%s: the sheet is %dx%d (%v), its looks reach to %dx%d", name, cfg.Width, cfg.Height, err, right, high)
 		}
+	}
+}
+
+// The miller's one pile is a new one in the middle of where his two were. He can walk to it
+// and take from it, and it shows when it is bare.
+func TestTheMillersPile_Integration(t *testing.T) {
+	const (
+		pile   = "db542217-2f17-4874-83f6-6300e770bf12"
+		miller = "019d0000-0000-7000-8000-000000001532"
+	)
+	f := newFixture(t)
+	seedSawmillVillage(t, f)
+	execAll(t, f,
+		`INSERT INTO actor (id, display_name, llm_memory_agent, current_x, current_y) VALUES ('`+miller+`', 'Test Miller', 'test-miller', 90, -60)`,
+		`INSERT INTO actor_attribute (actor_id, slug, params) VALUES ('`+miller+`', 'worker', '{"restock": [{"max": 10, "item": "firewood", "source": "forage"}]}')`,
+		`INSERT INTO village_object (id, x, y, asset_id, display_name, owner_actor_id, snapshot_gen, placed_by) SELECT '`+pile+`', 3145, -2117, id, 'Firewood', '`+miller+`', 7, 'home' FROM asset WHERE name = 'Bloomery Woodpile'`,
+		`INSERT INTO object_refresh (object_id, amount, available_quantity, max_quantity, refresh_mode, refresh_period_hours, gather_item, snapshot_gen) VALUES ('`+pile+`', 0, 10, 10, 'periodic', 24, 'firewood', 7)`)
+	was := winsladeRows(t, f)
+	up, down := readMigrationsFile(t, "LLM-1529-woodpiles_up.sql"), readMigrationsFile(t, "LLM-1529-woodpiles_down.sql")
+	execAll(t, f, readMigrationsFile(t, garricksUp), up, up, down, readMigrationsFile(t, garricksDown))
+	if got := winsladeRows(t, f); got != was {
+		t.Errorf("up and down left something:\n got %s\nwant %s", got, was)
+	}
+	execAll(t, f, readMigrationsFile(t, garricksUp), up)
+
+	w := loadBuryingWorld(t.Context(), t, f)
+	o := w.VillageObjects[pile]
+	if o == nil || w.Assets[o.AssetID].Name != "Woodpile (Free)" || !w.Assets[o.AssetID].IsObstacle || o.DisplayName != "Firewood" {
+		t.Fatalf("the miller's pile is %+v", o)
+	}
+	now := time.Now().UTC()
+	if _, err := sim.MoveActor(miller, sim.NewObjectVisitDestination(pile), false, now).Fn(w); err != nil {
+		t.Fatalf("to his pile: %v", err)
+	}
+	him := w.Actors[miller]
+	if him.MoveIntent == nil || len(him.MoveIntent.Path) == 0 {
+		t.Fatal("no way to his pile")
+	}
+	him.Pos, him.MoveIntent = him.MoveIntent.Path[len(him.MoveIntent.Path)-1], nil
+	if x, y := him.Pos.X-sim.PadX, him.Pos.Y-sim.PadY; x < 96 || x > 98 || y != -66 {
+		t.Errorf("he stands at (%d, %d), want right before the pile", x, y)
+	}
+	if _, got, row := sim.ResolveGatherSource(w.VillageObjects, w.Assets, him.Pos, miller, "", nil, sim.ForageItems(him.RestockPolicy)); got == nil || got.ID != pile || row == nil {
+		t.Error("he cannot take from it where he stands")
+	}
+	looks := map[string]string{}
+	for _, st := range w.Assets[o.AssetID].States {
+		looks[st.State] = strings.Join(st.Tags, " ")
+	}
+	if len(looks) != 2 || looks["default"] != sim.TagBerries || looks["empty"] != sim.TagBare {
+		t.Errorf("its looks are %v", looks)
 	}
 }

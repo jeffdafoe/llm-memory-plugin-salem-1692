@@ -1,7 +1,7 @@
--- LLM-1529 down: the buyers' piles and their two assets go, the three free piles stand
--- again and refill, and the smith gathers from his. The line goes back at the end of his
--- list, so whatever changed in it since stays; and not at all if somebody has given him
--- another line for firewood since.
+-- LLM-1529 down: the buyers' piles and the four assets go, the three free piles stand again
+-- and refill, Joseph's is what and where it was, and the smith gathers from his. The line
+-- goes back at the end of his list, so whatever changed in it since stays; and not at all
+-- if somebody has given him another line for firewood since.
 
 BEGIN;
 
@@ -9,9 +9,15 @@ LOCK TABLE actor_attribute, asset, asset_state, asset_state_tag, object_refresh,
 
 DO $$
 DECLARE
-    ours CONSTANT uuid[] := ARRAY['cc30f31c-84fb-5f67-bf9d-c7a0f218aa6d', '39f82cee-07f6-58c1-ac66-bb40f82161dd']::uuid[];
+    ours CONSTANT uuid[] := ARRAY['2ff1789a-056e-59d0-ae42-dbb05de88544', '428e05f7-6b48-5930-907c-16a688a4b55c', 'c56d393e-2702-5b6f-8a8e-dad039277714', 'a9fad924-ccc3-5d7b-a793-3e94cddaa91a']::uuid[];
     bad integer;
 BEGIN
+    IF to_regclass('public.llm1529_removed') IS NOT NULL THEN
+        UPDATE village_object o
+           SET asset_id = (m.row_data ->> 'asset_id')::uuid, current_state = m.row_data ->> 'current_state', x = (m.row_data ->> 'x')::double precision, y = (m.row_data ->> 'y')::double precision,
+               loiter_offset_x = (m.row_data ->> 'loiter_offset_x')::integer, loiter_offset_y = (m.row_data ->> 'loiter_offset_y')::integer
+          FROM llm1529_removed m WHERE m.what = 'moved' AND o.id::text = m.key AND o.asset_id = 'a9fad924-ccc3-5d7b-a793-3e94cddaa91a';
+    END IF;
     DELETE FROM village_object WHERE id IN ('668dedcc-25da-5c61-bbfd-c2d9a86ec639', '10df0b54-3250-534f-8ca2-beaf29b17db9', 'f3809be2-ba55-53bb-b566-cfc14d73337a', '1f9853a7-abfe-5e14-b113-70dee2712cca');
     SELECT count(*) INTO bad FROM village_object WHERE asset_id = ANY (ours);
     IF bad > 0 THEN

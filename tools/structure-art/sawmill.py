@@ -323,10 +323,14 @@ STOCK = ("", "-low", "-empty")      # a frame for each: full, nearly sold out, n
 
 
 def stack(name, stock=""):
+    return lying(painting(name), painting(name + stock), STACKS[name])
+
+
+def lying(full, raw, w):
+    """A pile on the ground, w px wide, with its shadow (woodpiles.py uses it too)."""
     # The three were painted in one place: all are cut to the full one's box.
-    box = painting(name).getchannel("A").point(lambda v: 255 * (v > 110)).getbbox()
-    raw = painting(name + stock).crop(box)
-    w = STACKS[name]
+    box = full.getchannel("A").point(lambda v: 255 * (v > 110)).getbbox()
+    raw = raw.crop(box)
     h = round(raw.height * w / raw.width)
     art = C.snap(raw, (w, h), 130, PALETTE)
     frame = Image.new("RGBA", (w + 18, h + 12))

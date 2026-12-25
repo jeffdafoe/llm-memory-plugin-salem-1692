@@ -5,10 +5,8 @@ Shelter. Every pixel is drawn here, no pack art.
     python tools/landscape-art/wood.py --out DIR   # elsewhere (prototypes)
     python tools/landscape-art/wood.py --check     # margins, sizes, a fresh paint
 
-Writes client/assets/trees/wood-pile.png and wood-shelter.png. The shelter is
-one 64x64 frame; the pile is three, side by side: full, low and empty, for the
-Firewood Pile that shows what its owner has (LLM-1529). Wood Pile (Large) uses
-the first alone. A frame is 64x64 (32x32 pack px drawn at density 2, shown at render_scale 1: the
+Writes client/assets/trees/wood-pile.png and wood-shelter.png, one 64x64
+frame each (32x32 pack px drawn at density 2, shown at render_scale 1: the
 same size in the world, twice the detail). Anchor 0.5/0.85 as the pack art,
 so the placed piles keep their place.
 
@@ -82,25 +80,24 @@ def split_end(d, rnd, x, y, r, tone=0.6):
 
 # ---------------------------------------------------------------- wood pile
 
-def paint_wood_pile(counts=(5, 4, 3, 2), seed=731):
+def paint_wood_pile(seed=731):
     """A rick of split cordwood end-on: courses of billets between two
-    driven stakes, domed on top. counts: the billets of each course, bottom up;
-    none leaves the stakes, a sleeper between them and what fell."""
+    driven stakes, domed on top."""
     P.use_frame(*FRAME, density=DENSITY)
     lay, d, shade, sd = new_layers()
     rnd = random.Random(seed)
     cx, base = 16.0, FEET * FRAME[1]
-    if counts:
-        sd.ellipse(sc([(cx - 12.0, base - 1.8), (cx + 14.0, base + 1.8)]), fill=255)
+    sd.ellipse(sc([(cx - 12.0, base - 1.8), (cx + 14.0, base + 1.8)]), fill=255)
     # The courses, bottom up, each a whole number of billets on a fixed
     # pitch, each course one fewer and sitting in the hollows of the one
     # below, so the rick steps in at the shoulders to a domed top; a dark
     # gap shows round every end.
     r, pitch, rise = 2.3, 5.1, 4.2
+    counts = (5, 4, 3, 2)
     rows = [(cx, base - r - 0.4 - i * rise, n) for i, n in enumerate(counts)]
     # The stakes, driven behind the bottom course's outer ends: only their
     # tops show, at the shoulders.
-    for sx in (cx - 2 * pitch, cx + 2 * pitch):
+    for sx in (cx - (counts[0] - 1) * pitch / 2, cx + (counts[0] - 1) * pitch / 2):
         F.draw_post(d, sx, base - 2 * rise - 1.6, base - 2.0, rnd.randint(0, 999), w=1.4, tone=0.4)
     # The dark behind the billets: one block per course, inset to the ends
     # so the silhouette follows the billets, not a box.
@@ -112,27 +109,7 @@ def paint_wood_pile(counts=(5, 4, 3, 2), seed=731):
         for k in range(n):
             ex = x - n * pitch / 2 + pitch * (k + 0.5) + rnd.uniform(-0.2, 0.2)
             split_end(d, rnd, ex, y, r * rnd.uniform(0.94, 1.04), tone=0.62)
-    if len(counts) < 2:
-        # Two poles on the ground kept the wood off the wet, with bark and chips about.
-        for k in range(16 if not counts else 6):
-            x, y = cx + rnd.uniform(-9.5, 9.5), base + rnd.uniform(-2.6, 0.9)
-            w = rnd.uniform(0.5, 1.3)
-            d.line(sc([(x - w, y + rnd.uniform(-0.4, 0.4)), (x + w, y)]), fill=B.ramp(SPLIT if rnd.random() < 0.5 else WOOD, rnd.uniform(0.3, 0.75)), width=int(0.7 * P.S))
-    if not counts:
-        for y in (base - 2.4, base - 0.4):
-            d.line(sc([(cx - 9.6, y), (cx + 9.6, y - 0.3)]), fill=B.ramp(WOOD, 0.1), width=int(1.7 * P.S))
-            d.line(sc([(cx - 9.6, y - 0.3), (cx + 9.6, y - 0.6)]), fill=B.ramp(WOOD, 0.5), width=int(0.7 * P.S))
     return F.shrink_shaded(lay, shade, PALETTE)
-
-
-def paint_wood_piles():
-    """Full, low and empty, side by side."""
-    frames = [paint_wood_pile(), paint_wood_pile((3,)), paint_wood_pile(())]
-    w, h = frames[0].size
-    sheet = Image.new("RGBA", (w * len(frames), h), (0, 0, 0, 0))
-    for k, frame in enumerate(frames):
-        sheet.paste(frame, (k * w, 0))
-    return sheet
 
 
 # ---------------------------------------------------------------- wood shelter
@@ -252,14 +229,13 @@ def paint_wood_shelter(seed=741):
     return F.shrink_shaded(lay, shade, PALETTE)
 
 
-# Each sheet's first frame is the default state of one catalog asset.
+# Each sheet is one frame, the default state of one catalog asset.
 PILE_ID = "74881601-00fd-4c07-898b-a9d3c155b4cc"      # Wood Pile (Large)
 SHELTER_ID = "57229387-1773-4bf8-89f0-3dc0b090ed4d"   # Wood Shelter
-LAYOUT = {"wood-pile": (PILE_ID, "default", paint_wood_piles),
+LAYOUT = {"wood-pile": (PILE_ID, "default", paint_wood_pile),
           "wood-shelter": (SHELTER_ID, "default", paint_wood_shelter)}
 SHEETS = {name: (lambda paint=paint: paint()) for name, (_, _, paint) in LAYOUT.items()}
 FRAMES = {name: (FRAME[0] * DENSITY, FRAME[1] * DENSITY) for name in LAYOUT}
-COUNTS = {"wood-pile": 3, "wood-shelter": 1}
 MIGRATION = os.path.join(B.ROOT, "migrations", "LLM-968o-painted-wood_up.sql")
 STATE_ROW = re.compile(r"\('([0-9a-f-]{36})', '([^']+)', '([^']+)', (\d+), (\d+), (\d+), (\d+), (\d+), ([\d.]+)\)")
 
@@ -288,7 +264,7 @@ def migration_states(path=MIGRATION):
 
 
 def migration_problems(path=MIGRATION):
-    """The migration must point each asset's state at its sheet's first frame,
+    """The migration must point each asset's state at its sheet's one frame,
     still (frame_count 1, frame_rate 0), and write no other state."""
     rows, out = migration_states(path)
     # One still frame each: frame_count 1, frame_rate 0.
@@ -301,9 +277,9 @@ def migration_problems(path=MIGRATION):
 
 
 def check(out_dir):
-    """Each sheet is exactly what this script paints now, its count of frames,
-    with no art on a frame's outer rows or columns; and the migration points each
-    state at its sheet."""
+    """Each sheet is exactly what this script paints now, one frame of its
+    size, with no art on its outer rows or columns; and the migration points
+    each state at its sheet."""
     ok = True
     for name, build in SHEETS.items():
         sheet = Image.open(os.path.join(out_dir, name + ".png")).convert("RGBA")
@@ -312,15 +288,13 @@ def check(out_dir):
             print("%s: the saved sheet differs from a fresh paint (rerun wood.py)" % name)
             ok = False
             continue
-        w, h = FRAMES[name]
-        if sheet.size != (w * COUNTS[name], h):
-            print("%s: sheet %dx%d is not %d frames of %dx%d" % ((name,) + sheet.size + (COUNTS[name], w, h)))
+        if sheet.size != FRAMES[name]:
+            print("%s: sheet %dx%d is not one %dx%d frame" % ((name,) + sheet.size + FRAMES[name]))
             ok = False
             continue
-        for k in range(COUNTS[name]):
-            if any(F.edges_touched(sheet.crop((k * w, 0, (k + 1) * w, h)))):
-                print("%s: art on the edge of frame %d" % (name, k))
-                ok = False
+        if any(F.edges_touched(sheet)):
+            print("%s: art on the frame edge" % name)
+            ok = False
     for problem in migration_problems():
         print(problem)
         ok = False
