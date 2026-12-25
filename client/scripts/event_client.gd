@@ -265,6 +265,8 @@ func _handle_message(data: String) -> void:
             _on_world_weather_changed(event_data)
         "npc_walking":
             _on_npc_walking(event_data)
+        "npc_way_changed":
+            _on_npc_way_changed(event_data)
         "npc_arrived":
             _on_npc_arrived(event_data)
         "npc_move_stopped":
@@ -857,10 +859,10 @@ func _on_npc_walking(data: Dictionary) -> void:
     # Interpolation origin. The engine emits npc_walking only when a
     # destination is first set or CHANGED, and maps NO per-tile event to the
     # client — so between npc_walking and npc_arrived the client interpolates
-    # the preview path off its OWN clock at a nominal constant speed, with no
-    # tile-by-tile truth correction. The engine paces variably (and stalls
-    # under tile contention), so over a route the sprite drifts AHEAD of the
-    # engine's real tile.
+    # the path off its OWN clock at a nominal constant speed, with no
+    # tile-by-tile truth correction. A detour and a wait are told
+    # (npc_way_changed), but the engine paces variably, so over a route the
+    # sprite drifts AHEAD of the engine's real tile.
     #
     # On a SUPERSEDE (a new npc_walking while one is still in flight),
     # world_path[0] is the engine's REAL current tile — which is BEHIND the
@@ -932,6 +934,106 @@ func _on_npc_walking(data: Dictionary) -> void:
     container.set_meta("facing", facing)
     world.play_npc_animation(container, facing, "walk")
     npc_walking.emit(npc_id)
+
+## Up to this far from the way they are said to be on (world px), a walker goes
+## straight over to it. From further off that could lead through a wall.
+const WAY_NEAR := 48.0
+## How far a walker's pace may change to be in step with the engine again.
+const WAY_PACE_MIN := 0.85
+const WAY_PACE_MAX := 1.25
+
+## Server says a walk goes on by another way, round somebody or to another spot, or
+## that the walker has to wait: a path of the one tile they stand on (LLM-1583).
+## They go over to it from where they are drawn. The walk itself is the same, so
+## nothing else about it changes.
+func _on_npc_way_changed(data: Dictionary) -> void:
+    if world == null:
+        return
+    var npc_id: String = data.get("id", "")
+    var way: Array = data.get("path", []).map(func(p): return VillageApi.tile_to_world(int(p.get("x", 0)), int(p.get("y", 0))))
+    if way.is_empty() or not world.placed_npcs.has(npc_id):
+        return
+    var container: Node2D = world.placed_npcs[npc_id]
+    if _is_superseded_terminal(container, data):
+        return
+    var was = container.get_meta("walking") if container.has_meta("walking") else {}
+    var speed: float = VillageApi.walk_speed_px_per_s() * world.npc_walk_speed_factor(container)
+    var waits := way.size() == 1
+    # Whoever has not come out by their stall's door yet still does so first.
+    var doors: Array = []
+    var way_out: Dictionary = world.stall_doors.way_out(container, way)
+    var waypoints: Array
+    if not way_out.is_empty():
+        waypoints = way_out["path"]
+        speed *= way_out["speed"]
+        doors.append(way_out["door"])
+    else:
+        # The door behind them shuts once they are away from it.
+        doors.append_array(was.get("doors", []).filter(func(d): return d["leaving"]) if was is Dictionary else [])
+        waypoints = _way_from(container.position, way)
+        if container.position.distance_to(waypoints[0]) > WAY_NEAR:
+            # Drawn behind, they come by the way they were on. Else they are put there.
+            var behind := _way_up_to(container.position, was.get("path", []) if was is Dictionary else [], way[0])
+            if behind.is_empty():
+                _snap_npc_to(container, way[0])
+            waypoints = behind + way
+        if not waits:
+            var length := 0.0
+            var at := container.position
+            for point in waypoints:
+                length += at.distance_to(point)
+                at = point
+            # Half a tile behind the engine's tile, which jumps ahead at each step.
+            var told := (way.size() - 0.5) * VillageApi.tile_size
+            speed *= clampf(length / told, WAY_PACE_MIN, WAY_PACE_MAX)
+    if not waits:
+        var door_ahead: Dictionary = world.stall_doors.door_at(way[-1])
+        if not door_ahead.is_empty():
+            doors.append(door_ahead)
+    container.set_meta("walking", {
+        "start_pos": container.position,
+        "path": waypoints,
+        "speed": speed,
+        "started_at_s": Time.get_ticks_msec() / 1000.0,
+        "attempt_id": int(data.get("attempt_id", 0)),
+        "doors": doors,
+        "waits": waits,
+        # Walking on after this client loaded: see resume_walk.
+        "finish_idle": was is Dictionary and bool(was.get("finish_idle", false)) and not waits,
+    })
+    for point in waypoints:
+        if container.position.distance_to(point) > 0.01:
+            var facing: String = world.facing_from_vec(point - container.position)
+            container.set_meta("facing", facing)
+            world.play_npc_animation(container, facing, "walk")
+            break
+
+## The points of a way still to walk for somebody drawn at `at`: from the first tile,
+## or, for one who is drawn past it, from the end of the piece they are beside.
+func _way_from(at: Vector2, way: Array) -> Array:
+    var first := 0
+    var nearest := at.distance_to(way[0])
+    for i in range(1, mini(way.size(), 4)):
+        var beside := Geometry2D.get_closest_point_to_segment(at, way[i - 1], way[i])
+        if at.distance_to(beside) < nearest - 0.01:
+            nearest = at.distance_to(beside)
+            first = i
+    return way.slice(first)
+
+## What is left to walk of an old way, for somebody drawn at `at`, up to where the new
+## one's first tile is the next step. Empty when it does not come by there.
+func _way_up_to(at: Vector2, old: Array, first: Vector2) -> Array:
+    var from := 0
+    var nearest := INF
+    for i in range(1, old.size()):
+        var off := at.distance_to(Geometry2D.get_closest_point_to_segment(at, old[i - 1], old[i]))
+        if off < nearest:
+            nearest = off
+            from = i
+    for i in range(from, old.size()):
+        if (old[i] as Vector2).distance_to(first) < VillageApi.tile_size * 1.01:
+            return old.slice(from, i + 1)
+    return []
 
 ## The rest of a walk someone was on when this client loaded (an /agents row's
 ## `walk`, LLM-1201). Its npc_arrived may have come while they were not drawn
@@ -1112,7 +1214,7 @@ func _on_npc_move_stopped(data: Dictionary) -> void:
         facing = "south"
     world.play_npc_animation(container, facing, "idle")
 
-## True when a terminal walk frame (npc_arrived / npc_move_stopped) belongs to a
+## True when a walk frame (npc_arrived / npc_move_stopped / npc_way_changed) belongs to a
 ## leg the client has already superseded with a newer npc_walking. attempt_id
 ## increments once per dispatched leg (engine MoveActor), and _on_npc_walking
 ## stores the attempt_id of the walk it installed; a terminal frame whose

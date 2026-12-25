@@ -14,7 +14,8 @@ import (
 //
 // Mapped so far: MOVEMENT (the engine announces a walk with the full
 // cost-weighted tile path it computed — npc_walking — and is authoritative on
-// the outcome via npc_arrived / npc_move_stopped; the client follows the path
+// the outcome via npc_arrived / npc_move_stopped, and tells of a detour or a
+// wait on the way with npc_way_changed; the client follows the path
 // tile by tile and snaps to the engine's arrival; broadcasting the path vs only
 // the destination keeps road-preferring / building-avoiding routing on screen
 // without the client re-implementing the cost model), SPEECH (Spoke →
@@ -63,17 +64,19 @@ import (
 func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 	switch e := evt.(type) {
 	case *sim.ActorMoveStarted:
-		path := make([]tilePointDTO, len(e.Path))
-		for i, p := range e.Path {
-			path[i] = tilePointDTO{X: p.X, Y: p.Y}
-		}
 		return WireFrame{Type: "npc_walking", Data: walkWireDTO{
 			ID:          string(e.ActorID),
-			Path:        path,
+			Path:        tilePath(e.Path),
 			DestKind:    string(e.DestinationKind),
 			StructureID: string(e.StructureID),
 			ObjectID:    string(e.ObjectID),
 			AttemptID:   uint64(e.MovementAttemptID),
+		}}, true
+	case *sim.ActorWayChanged:
+		return WireFrame{Type: "npc_way_changed", Data: wayChangedWireDTO{
+			ID:        string(e.ActorID),
+			Path:      tilePath(e.Path),
+			AttemptID: uint64(e.MovementAttemptID),
 		}}, true
 	case *sim.PCNeedsChanged:
 		needs := make(map[string]int, len(e.Needs))
@@ -951,6 +954,24 @@ type walkWireDTO struct {
 type tilePointDTO struct {
 	X int `json:"x"`
 	Y int `json:"y"`
+}
+
+func tilePath(path []sim.GridPoint) []tilePointDTO {
+	out := make([]tilePointDTO, len(path))
+	for i, p := range path {
+		out[i] = tilePointDTO{X: p.X, Y: p.Y}
+	}
+	return out
+}
+
+// wayChangedWireDTO is the npc_way_changed payload — a walk under way that goes on
+// by another path (LLM-1583). Path is as in walkWireDTO and begins on the tile the
+// actor stands on; that one tile alone means that they wait there. attempt_id is the
+// walk's own: the client goes over from where it draws the actor, with no jump.
+type wayChangedWireDTO struct {
+	ID        string         `json:"id"`
+	Path      []tilePointDTO `json:"path"`
+	AttemptID uint64         `json:"attempt_id"`
 }
 
 // arrivedWireDTO is the npc_arrived payload — the authoritative end of a walk.

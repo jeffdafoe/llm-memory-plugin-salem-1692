@@ -356,6 +356,7 @@ func advanceActorLocomotion(w *World, actor *Actor, grid *WalkGrid, now time.Tim
 		mi.NoProgressTicks++
 	}
 
+	path = chooseWay(w, actor, grid, path)
 	nextTile := Position{X: path[1].X, Y: path[1].Y}
 	hard, soft := classifyTileBlocker(grid, w, nextTile, actor.ID)
 	if hard {
@@ -403,7 +404,9 @@ func advanceActorLocomotion(w *World, actor *Actor, grid *WalkGrid, now time.Tim
 
 		if walkFinished(w, actor, dest, target) {
 			finishArrival(w, actor, dest, attemptID, now)
+			return
 		}
+		tellWay(w, actor, attemptID, path[1:], now)
 		return
 	}
 	if soft {
@@ -417,7 +420,7 @@ func advanceActorLocomotion(w *World, actor *Actor, grid *WalkGrid, now time.Tim
 		// DeadlockStuckThreshold consecutive ticks we hard-stop with
 		// MoveStoppedDeadlocked and record the entry for the umbilical
 		// /deadlocks view. See ZBBS-WORK-340.
-		advanceActorViaReroute(w, actor, dest, attemptID, grid, path[1], target, now)
+		advanceActorViaReroute(w, actor, dest, attemptID, grid, path, target, now)
 		return
 	}
 
@@ -449,7 +452,9 @@ func advanceActorLocomotion(w *World, actor *Actor, grid *WalkGrid, now time.Tim
 
 	if walkFinished(w, actor, dest, target) {
 		finishArrival(w, actor, dest, attemptID, now)
+		return
 	}
+	tellWay(w, actor, attemptID, path[1:], now)
 }
 
 // maxReroutePathsPerTick bounds the iterative widening of the masked-tile
@@ -490,13 +495,14 @@ const maxReroutePathsPerTick = 4
 // the planner had nothing left to offer). NPC behavior trees and the
 // operator surface use the distinction.
 //
-// occupiedNext is path[1] from the just-rejected straight-line plan — the
+// path is the just-rejected plan; occupiedNext, its path[1], is the
 // tile classifyTileBlocker soft-blocked on. target is the goal grid point
 // resolvePathTarget already produced. Caller guarantees actor.MoveIntent
 // is non-nil.
 //
 // MUST be called from inside a Command.Fn.
-func advanceActorViaReroute(w *World, actor *Actor, dest MoveDestination, attemptID MovementAttemptID, grid *WalkGrid, occupiedNext Position, target Position, now time.Time) {
+func advanceActorViaReroute(w *World, actor *Actor, dest MoveDestination, attemptID MovementAttemptID, grid *WalkGrid, path []GridPoint, target Position, now time.Time) {
+	occupiedNext := Position{X: path[1].X, Y: path[1].Y}
 	masked := make([]GridPoint, 0, maxReroutePathsPerTick)
 	masked = append(masked, GridPoint{X: occupiedNext.X, Y: occupiedNext.Y})
 
@@ -549,7 +555,9 @@ func advanceActorViaReroute(w *World, actor *Actor, dest MoveDestination, attemp
 
 			if walkFinished(w, actor, dest, target) {
 				finishArrival(w, actor, dest, attemptID, now)
+				return
 			}
+			tellWay(w, actor, attemptID, altPath[1:], now)
 			return
 		}
 
@@ -621,7 +629,9 @@ func advanceActorViaReroute(w *World, actor *Actor, dest MoveDestination, attemp
 
 		if walkFinished(w, actor, dest, target) {
 			finishArrival(w, actor, dest, attemptID, now)
+			return
 		}
+		tellWay(w, actor, attemptID, path[1:], now)
 		return
 	}
 
@@ -630,6 +640,7 @@ func advanceActorViaReroute(w *World, actor *Actor, dest MoveDestination, attemp
 	// occupant moving off the tile in the meantime resolves it.
 	actor.MoveIntent.StuckTicks++
 	if actor.MoveIntent.StuckTicks < DeadlockStuckThreshold {
+		tellWay(w, actor, attemptID, path[:1], now) // they stand and wait
 		return
 	}
 
@@ -724,7 +735,9 @@ func advanceActorViaReroute(w *World, actor *Actor, dest MoveDestination, attemp
 
 	if walkFinished(w, actor, dest, target) {
 		finishArrival(w, actor, dest, attemptID, now)
+		return
 	}
+	tellWay(w, actor, attemptID, path[1:], now)
 }
 
 // walkFinished reports whether the actor's walk to dest ends on its current tile.

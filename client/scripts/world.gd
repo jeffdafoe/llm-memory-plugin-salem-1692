@@ -2521,6 +2521,11 @@ func _tick_npc_walk(container: Node2D) -> void:
         prev = wp
     # Past the end — park on the final waypoint.
     container.position = path[path.size() - 1]
+    if bool(walk.get("waits", false)):
+        # They wait for somebody (event_client._on_npc_way_changed). The walk is
+        # still on: npc_way_changed or its end moves them again.
+        play_npc_animation(container, String(container.get_meta("facing", "south")), "idle")
+        return
     if bool(walk.get("finish_idle", false)):
         # LLM-640: this walk is an arrival's finishing lerp — the endpoint is
         # already authoritative, so the walk owns its own cleanup: clear the

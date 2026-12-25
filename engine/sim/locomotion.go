@@ -141,18 +141,19 @@ type MovementAttemptID uint64
 // MoveIntent is an actor's in-flight movement state — carried on
 // Actor.MoveIntent, nil when the actor is not moving.
 //
-// MoveIntent deliberately does NOT cache a path. The locomotion ticker
-// re-plans from the actor's CURRENT position to the destination every
-// tick, so resume-after-huddle, dynamic blockers, and displacement are
-// all handled by the next tick's replan with no stale-path bookkeeping.
+// The locomotion ticker re-plans from the actor's CURRENT position to the
+// destination every tick, so resume-after-huddle, dynamic blockers, and
+// displacement are all handled by the next tick's replan. The told way (Path)
+// is only a preference: chooseWay keeps to it while it still leads there and
+// is not much longer than the fresh plan.
 type MoveIntent struct {
 	Destination MoveDestination
 	AttemptID   MovementAttemptID
 
-	// Path is the tile path announced when the walk began (ActorMoveStarted),
-	// kept for a client that loads partway through it (LLM-1201). Locomotion
-	// plans its own steps and never reads it. Never changed after it is set, so
-	// clones and snapshots share it.
+	// Path is the tile path the clients were last told (ActorMoveStarted, then
+	// ActorWayChanged), kept for a client that loads partway through it
+	// (LLM-1201), and for the walker and others who meet them (chooseWay). A new way is a
+	// new slice, never a change to this one: clones and snapshots share it.
 	Path []GridPoint
 
 	// StuckTicks counts consecutive locomotion ticks during which the mover
