@@ -121,6 +121,15 @@ func TestWoodpilesStopRefilling_Integration(t *testing.T) {
 		t.Error("the smith did not get his first line back")
 	}
 
+	// A pile put back by hand somewhere else, without stock, is left as it is by the down.
+	execAll(t, f, up,
+		`INSERT INTO village_object (id, x, y, asset_id, display_name, owner_actor_id, snapshot_gen, placed_by) SELECT '`+village+`', 1300, 640, id, 'Wood Pile', '`+smith+`', 7, 'home' FROM asset WHERE name = 'Bloomery Woodpile'`, down)
+	if n := buryingCount(t, f, `SELECT (SELECT count(*) FROM village_object WHERE id = '`+village+`' AND x = 1300) * 10 + (SELECT count(*) FROM object_refresh WHERE object_id = '`+village+`')`); n != 10 {
+		t.Errorf("the pile that was put back by hand: %d, want it there and without stock (10)", n)
+	}
+	execAll(t, f, `UPDATE village_object SET x = 960 WHERE id = '`+village+`'`,
+		`INSERT INTO object_refresh (object_id, amount, available_quantity, max_quantity, refresh_mode, refresh_period_hours, gather_item, snapshot_gen) VALUES ('`+village+`', 0, 2, 10, 'periodic', 24, 'firewood', 7)`)
+
 	// A line to buy wood that he had all along stays beside the one he gets back; one that
 	// he was given since stands in its place.
 	const buys = `{"max": 4, "item": "firewood", "source": "buy"}`
@@ -295,4 +304,55 @@ func TestTheMillersPile_Integration(t *testing.T) {
 	if len(looks) != 2 || looks["default"] != sim.TagBerries || looks["empty"] != sim.TagBare {
 		t.Errorf("its looks are %v", looks)
 	}
+}
+
+// Who stands on a pile's ground steps out before it, and the up refuses where he could not,
+// and where it would stand in somebody's way. The down leaves alone what is not its own.
+func TestTheBuyersPilesKeepClear_Integration(t *testing.T) {
+	const (
+		inn  = "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
+		pile = "668dedcc-25da-5c61-bbfd-c2d9a86ec639" // the Inn's, at tile (23, -19)
+	)
+	// The Inn's own spot is tile (20, -20).
+	seed := func(t *testing.T) *integrationFixture {
+		t.Helper()
+		f := newFixture(t)
+		seedSawmillVillage(t, f)
+		execAll(t, f,
+			`INSERT INTO actor_attribute (actor_id, slug, params) VALUES ('`+garrickWright+`', 'merchant', '{"restock": [{"max": 6, "item": "firewood", "source": "buy"}]}')`,
+			`INSERT INTO village_object (id, x, y, asset_id, display_name, owner_actor_id, snapshot_gen, placed_by) SELECT '`+inn+`', 640, -640, id, 'Inn', '`+garrickWright+`', 7, 'home' FROM asset WHERE name = 'Bloomery Woodpile'`,
+			`DELETE FROM village_object WHERE id = '`+garrickWorkshop+`'`,
+			`UPDATE actor SET current_x = 24, current_y = -19 WHERE id = '`+sawWalker+`'`,
+			readMigrationsFile(t, garricksUp))
+		return f
+	}
+	up, down := readMigrationsFile(t, "LLM-1529-woodpiles_up.sql"), readMigrationsFile(t, "LLM-1529-woodpiles_down.sql")
+
+	f := seed(t)
+	execAll(t, f, up)
+	if n := buryingCount(t, f, `SELECT count(*) FROM actor WHERE id = '`+sawWalker+`' AND current_x = 23 AND current_y = -18`); n != 1 {
+		t.Error("the man on the pile's ground did not step out before it")
+	}
+
+	for _, c := range []struct{ name, thing, want string }{
+		{"a thing before it", `INSERT INTO village_object (x, y, asset_id, display_name) SELECT 23 * 32, -18 * 32, id, '' FROM asset WHERE name = 'Woodpile (Saw)'`, "no free ground"},
+		{"where people wait", `INSERT INTO village_object (x, y, asset_id, display_name, loiter_offset_x, loiter_offset_y) SELECT 26 * 32, -19 * 32, id, 'Well', -2, 0 FROM asset WHERE name = 'Bloomery Woodpile'`, "in the way"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := seed(t)
+			execAll(t, f, c.thing)
+			_, err := f.Pool.Exec(t.Context(), up)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err = %v, want %q", err, c.want)
+			}
+		})
+	}
+
+	t.Run("another thing with its id", func(t *testing.T) {
+		f := seed(t)
+		execAll(t, f, `INSERT INTO village_object (id, x, y, asset_id, display_name, snapshot_gen, placed_by) SELECT '`+pile+`', 2000, 0, id, '', 7, 'home' FROM asset WHERE name = 'Bloomery Woodpile'`, up, down)
+		if n := buryingCount(t, f, `SELECT count(*) FROM village_object WHERE id = '`+pile+`' AND x = 2000`); n != 1 {
+			t.Error("the down took what the up had not put there")
+		}
+	})
 }

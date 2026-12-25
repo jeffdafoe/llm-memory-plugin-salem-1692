@@ -18,7 +18,13 @@ BEGIN
                loiter_offset_x = (m.row_data ->> 'loiter_offset_x')::integer, loiter_offset_y = (m.row_data ->> 'loiter_offset_y')::integer
           FROM llm1529_removed m WHERE m.what = 'moved' AND o.id::text = m.key AND o.asset_id = 'a9fad924-ccc3-5d7b-a793-3e94cddaa91a';
     END IF;
-    DELETE FROM village_object WHERE id IN ('668dedcc-25da-5c61-bbfd-c2d9a86ec639', '10df0b54-3250-534f-8ca2-beaf29b17db9', 'f3809be2-ba55-53bb-b566-cfc14d73337a', '1f9853a7-abfe-5e14-b113-70dee2712cca');
+    IF to_regclass('public.llm1529_removed') IS NOT NULL THEN
+        SELECT count(*) INTO bad FROM village_object o JOIN llm1529_removed m ON m.what = 'placed' AND m.key = o.id::text WHERE o.asset_id <> ALL (ours);
+        IF bad > 0 THEN
+            RAISE EXCEPTION 'LLM-1529 down: % of its piles have been made into something else', bad;
+        END IF;
+        DELETE FROM village_object WHERE id::text IN (SELECT key FROM llm1529_removed WHERE what = 'placed');
+    END IF;
     SELECT count(*) INTO bad FROM village_object WHERE asset_id = ANY (ours);
     IF bad > 0 THEN
         RAISE EXCEPTION 'LLM-1529 down: % other thing(s) in the village use its assets', bad;
@@ -32,14 +38,15 @@ BEGIN
     END IF;
     -- The rows are older than the last checkpoint: bring them up to it, or the next one
     -- would sweep them away. Each table's checkpoints are counted by its own sequence.
+    -- Where somebody has put a pile back by hand, his stays as it is, without the old stock.
+    DELETE FROM llm1529_removed m USING village_object o
+     WHERE (m.what = 'village_object' AND m.key = o.id::text) OR (m.what = 'object_refresh' AND m.row_data ->> 'object_id' = o.id::text);
     INSERT INTO village_object
     SELECT (jsonb_populate_record(NULL::village_object, row_data || jsonb_build_object('snapshot_gen', (SELECT last_value FROM village_object_snapshot_gen_seq)))).*
-      FROM llm1529_removed WHERE what = 'village_object'
-    ON CONFLICT (id) DO NOTHING;
+      FROM llm1529_removed WHERE what = 'village_object';
     INSERT INTO object_refresh OVERRIDING SYSTEM VALUE
     SELECT (jsonb_populate_record(NULL::object_refresh, row_data || jsonb_build_object('snapshot_gen', (SELECT last_value FROM object_refresh_snapshot_gen_seq)))).*
-      FROM llm1529_removed WHERE what = 'object_refresh'
-    ON CONFLICT DO NOTHING;
+      FROM llm1529_removed WHERE what = 'object_refresh';
     UPDATE actor_attribute t
        SET params = jsonb_set(t.params, '{restock}', COALESCE(t.params -> 'restock', '[]')
                  || (SELECT jsonb_agg(line) FROM jsonb_array_elements(m.row_data -> 'params' -> 'restock') line WHERE line @> '{"item": "firewood", "source": "forage"}'))

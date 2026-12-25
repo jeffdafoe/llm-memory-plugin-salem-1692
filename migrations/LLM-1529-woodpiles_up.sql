@@ -118,14 +118,26 @@ BEGIN
         ('10df0b54-3250-534f-8ca2-beaf29b17db9', '019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9', '2ff1789a-056e-59d0-ae42-dbb05de88544', 162, -126),     -- the Tavern
         ('f3809be2-ba55-53bb-b566-cfc14d73337a', '019d79ef-d9df-7f74-b155-4b413d04c1bd', '428e05f7-6b48-5930-907c-16a688a4b55c', -108, -46),     -- the General Store
         ('1f9853a7-abfe-5e14-b113-70dee2712cca', 'f8cfa3c4-29f4-495e-aa4e-9a91005acde8', '2ff1789a-056e-59d0-ae42-dbb05de88544', -140, 9);       -- the Bloomery
-    INSERT INTO village_object (id, x, y, placed_by, current_state, display_name, asset_id, owner_actor_id, entry_policy, snapshot_gen)
-    SELECT p.id, o.x + p.dx, o.y + p.dy, 'home', 'default', '', p.asset_id, o.owner_actor_id, 'closed', gen
-      FROM llm1529_pile p JOIN village_object o ON o.id = p.place
-     WHERE EXISTS (SELECT 1 FROM actor_attribute t WHERE t.actor_id::text = o.owner_actor_id AND t.params -> 'restock' @> '[{"item": "firewood", "source": "buy"}]')
-    ON CONFLICT (id) DO NOTHING;
+    WITH placed AS (
+        INSERT INTO village_object (id, x, y, placed_by, current_state, display_name, asset_id, owner_actor_id, entry_policy, snapshot_gen)
+        SELECT p.id, o.x + p.dx, o.y + p.dy, 'home', 'default', '', p.asset_id, o.owner_actor_id, 'closed', gen
+          FROM llm1529_pile p JOIN village_object o ON o.id = p.place
+         WHERE EXISTS (SELECT 1 FROM actor_attribute t WHERE t.actor_id::text = o.owner_actor_id AND t.params -> 'restock' @> '[{"item": "firewood", "source": "buy"}]')
+        ON CONFLICT (id) DO NOTHING
+        RETURNING id
+    )
+    INSERT INTO llm1529_removed SELECT 'placed', id::text, '{}' FROM placed ON CONFLICT DO NOTHING;
 
     -- The five are solid now: none of them may stand in a door or before it, or where
-    -- people wait or work.
+    -- people wait or work; and the tile before its middle must be free of other things.
+    SELECT count(*) INTO bad
+      FROM village_object p JOIN asset pa ON pa.id = p.asset_id JOIN llm1529_asset mine ON mine.id = pa.id
+      JOIN village_object o ON o.id <> p.id AND o.attached_to IS NULL JOIN asset a ON a.id = o.asset_id
+     WHERE a.is_obstacle AND floor(p.x / 32) BETWEEN floor(o.x / 32) - a.footprint_left AND floor(o.x / 32) + a.footprint_right
+       AND floor(p.y / 32) + pa.footprint_bottom + 1 BETWEEN floor(o.y / 32) - a.footprint_top AND floor(o.y / 32) + a.footprint_bottom;
+    IF bad > 0 THEN
+        RAISE EXCEPTION 'LLM-1529: no free ground before % woodpile(s)', bad;
+    END IF;
     SELECT count(*) INTO bad
       FROM village_object p JOIN asset pa ON pa.id = p.asset_id JOIN llm1529_asset mine ON mine.id = pa.id
       JOIN village_object o ON o.id <> p.id AND o.attached_to IS NULL JOIN asset a ON a.id = o.asset_id
@@ -138,8 +150,8 @@ BEGIN
     IF bad > 0 THEN
         RAISE EXCEPTION 'LLM-1529: a woodpile stands in the way of % other thing(s)', bad;
     END IF;
-    -- Whoever stands where one comes steps out before it.
-    UPDATE actor a SET current_y = floor(p.y / 32) + pa.footprint_bottom + 1
+    -- Whoever stands where one comes steps out before it, to that tile.
+    UPDATE actor a SET current_x = floor(p.x / 32), current_y = floor(p.y / 32) + pa.footprint_bottom + 1
       FROM village_object p JOIN asset pa ON pa.id = p.asset_id JOIN llm1529_asset mine ON mine.id = pa.id
      WHERE a.inside_structure_id IS NULL
        AND floor(a.current_x) BETWEEN floor(p.x / 32) - pa.footprint_left AND floor(p.x / 32) + pa.footprint_right
