@@ -69,11 +69,17 @@ func _test_the_press_is_worked() -> void:
     for node in _panel._people.get_children():
         if node is Sprite2D and node.hframes == 15:
             kegs = node
-    _check("the rack is full", kegs.frame if kegs != null else -1, 14)
+    # One keg drawn for each three he has, and one as soon as he has any.
+    for held in [[0, 0], [1, 1], [3, 1], [4, 2], [30, 10], [42, 14], [90, 14]]:
+        _panel.wares_hook = func(_sid): return {"wares": [], "kegs": held[0]}
+        _panel._request_wares()
+        _check("%d kegs on the rack" % held[0], kegs.frame, held[1])
+    _panel.wares_hook = func(_sid): return {"wares": [], "kegs": 30}
+    _panel._request_wares()
     for i in 60:
         _panel._process(0.1)
     _check("nobody at it: it stands", press.frame, 0)
-    _check("and the kegs do not run through", kegs.frame, 14)
+    _check("and the kegs do not run through", kegs.frame, 10)
 
     reuben.set_meta("room_chore", "press_apples")
     _panel.refresh() if _panel.has_method("refresh") else _panel.open(MILL_ID)
@@ -91,11 +97,19 @@ func _test_the_press_is_worked() -> void:
     _check("he pulls, and it goes down", most > 3, true)
     _check("his hands go with the bar", held, true)
 
+    # Opened again, the rack has no kegs of last time until the engine has answered.
+    var before_answer := []
+    _panel.close()
+    _panel.wares_hook = func(_sid): before_answer.append(_panel._kegs); return {"wares": [], "kegs": 30}
+    _panel.open(MILL_ID)
+    _check("kegs drawn before the answer", before_answer, [0])
+
     reuben.remove_meta("room_chore")
     _panel.refresh() if _panel.has_method("refresh") else _panel.open(MILL_ID)
     press = _anim_of("worked_at", "press_apples")
     var stood := press.frame
     _check("it stands where he left it", stood > 0, true)
+    _check("the rack drawn again has the same kegs", _panel._people.get_children().any(func(n): return n is Sprite2D and n.hframes == 15 and n.frame == 10), true)
     for i in 30:
         _panel._process(0.1)
     _check("and stays so", press.frame, stood)

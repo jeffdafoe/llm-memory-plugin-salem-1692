@@ -258,7 +258,7 @@ const starterLeftOut = `
 	scene scenes scene_huddle scene_huddle_ref scene_quote huddle_member
 	narration_pool_expansion messenger_messages migrations_applied
 	llm1556_removed llm1556_ground llm1557_removed llm1557_ground llm1563_stand llm1564_ground
-	llm1561_removed llm1561_ground
+	llm1561_removed llm1561_ground llm1561b_ground
 	llm1295_dropped_asset llm1299_dropped_asset llm1309_dropped_asset
 	zchat_action zchat_invite zchat_message zchat_presence zchat_private_message zchat_room zchat_squelch
 	zchat_trivia_game zchat_trivia_player zchat_trivia_question zchat_trivia_team`

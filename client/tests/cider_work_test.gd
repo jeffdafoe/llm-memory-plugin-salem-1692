@@ -14,7 +14,7 @@ const MILL_ID := "mill"
 const BAY := Vector2(2288, 112)
 const LAYERS := [["body", {"skin": 2}], ["breeches", {"c3": 3}], ["shirt", {"c4": 26}], ["shoes", {"c4": 37}], ["hair", {"hair": 2}]]
 const TESTS := ["_test_the_hands_hold_the_pole", "_test_the_hands_hold_the_bar", "_test_the_way_round", "_test_nobody_works_without_a_batch",
-    "_test_one_alone_takes_turns", "_test_three_share_the_work", "_test_a_walk_wins", "_test_the_appearance_event_starts_and_stops_it"]
+    "_test_one_alone_takes_turns", "_test_three_share_the_work", "_test_a_walk_wins", "_test_tapping_a_keg_is_no_yard_work", "_test_the_appearance_event_starts_and_stops_it"]
 
 var _failures := 0
 var _checks := 0
@@ -220,6 +220,16 @@ func _test_a_walk_wins() -> void:
     npc.set_meta("walking", true)
     _run_for(0.2)
     _check("the walk's start is left alone", npc.position, spot)
+
+
+## Only a keg is pressed: who taps one into mugs stays out of the yard.
+func _test_tapping_a_keg_is_no_yard_work() -> void:
+    var tapper := _person("reuben", "cider")
+    _run_for(12.0)
+    _check("alone at the tap: he stays", tapper.position, BAY)
+    _person("jerusha", "cider_keg")
+    _run_for(12.0)
+    _check("nor is he taken as her helper", tapper.position, BAY)
 
 
 func _test_the_appearance_event_starts_and_stops_it() -> void:

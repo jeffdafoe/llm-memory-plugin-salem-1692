@@ -1318,7 +1318,7 @@ GOODS = [
     (["madder"], g_dye(C.MADDER), p_dye(C.MADDER)),
     (["logwood"], g_dye(LOGWOOD), p_dye(LOGWOOD)),
     (["weld"], g_dye(WELD), p_dye(WELD)),
-    (["ale", "small_ale", "mulled_ale"], g_ale, p_ale),
+    (["ale", "small_ale", "mulled_ale", "cider"], g_ale, p_ale),
     (["calming_draught"], g_draught, p_draught),
     (["locket", "silver_locket", "duck_pendant"], g_locket, on_crate(g_locket)),
     (["whalebone_charm"], g_charm, on_crate(g_charm)),

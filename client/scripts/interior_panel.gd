@@ -362,13 +362,13 @@ const BUNDLE_STEP := 10.0
 const DOZE_DROP := 4.0
 ## Drinks a guest at the bar holds rather than leaves on it
 ## (LLM-781).
-const BAR_DRINKS := ["ale", "small_ale", "mulled_ale"]
+const BAR_DRINKS := ["ale", "small_ale", "mulled_ale", "cider"]
 ## What nobody eats with a spoon: someone served it at a table sits still.
 const DRINKS := BAR_DRINKS + ["water", "water_from_the_well", "water_from_well", "well_water", "milk", "coca_tea", "calming_draught"]
 ## A finished meal's dish shows its empty picture (the goods sheet's kinds)
 ## until it is cleared.
 const EMPTY_DISH := {"porridge": "porridge_empty", "stew": "stew_empty",
-    "ale": "ale_empty", "small_ale": "ale_empty", "mulled_ale": "ale_empty",
+    "ale": "ale_empty", "small_ale": "ale_empty", "mulled_ale": "ale_empty", "cider": "ale_empty",
     "fried_meat": "plate_empty", "journeycake": "plate_empty"}
 
 ## A name tag (LLM-761): hovering a person shows their name and role (the
@@ -982,6 +982,7 @@ func open(sid: String, in_room := "") -> void:
     _sheet_retry_left = SHEET_RETRY_SECONDS
     if not visible or sid != structure_id or in_room != room_name:
         zoom_steps = 0
+        _kegs = 0     # not what stood here last time: the engine says in a moment
     if sid != structure_id or in_room != room_name:
         _assigned = {}
         _assigned_hands = {}
@@ -1058,7 +1059,7 @@ func open(sid: String, in_room := "") -> void:
     _texture(StallScenes.GOODS_SHEET)
     _refresh_left = REFRESH_SECONDS
     _wares_left = 0.0
-    if is_stall():
+    if _asks_wares():
         _request_wares()
         _wares_left = WARES_SECONDS
     set_process(true)
@@ -1451,6 +1452,12 @@ func is_stall() -> bool:
     return str(room.get("kind", "")) == "stall"
 
 
+## Whether the window reads what the keepers here have: a stall its shelf, the cider
+## mill its rack (LLM-1561).
+func _asks_wares() -> bool:
+    return is_stall() or room.get("anims", []).any(func(anim): return anim.has("kegs_each"))
+
+
 ## The player closes the window: hide it and say so (dismissed).
 func dismiss() -> void:
     if not visible:
@@ -1565,11 +1572,12 @@ func _process(delta: float) -> void:
         _turn_fiddler(delta)
         _chores(delta)
         _dance()
-    if is_stall():
+    if _asks_wares():
         _wares_left -= delta
         if _wares_left <= 0.0:
             _wares_left = WARES_SECONDS
             _request_wares()
+    if is_stall():
         _bustle(delta)
         _hands_turn(delta)
         _swing_door(delta)
@@ -5085,8 +5093,9 @@ func _draw_anims() -> void:
         spr.hframes = int(anim.get("across", frames))
         spr.vframes = ceili(frames / float(spr.hframes))
         spr.set_meta("frames", frames)
-        if anim.has("frame"):
-            spr.frame = clampi(int(anim["frame"]), 0, frames - 1)     # it shows how many, and does not move
+        if anim.has("kegs_each"):
+            spr.set_meta("kegs_each", int(anim["kegs_each"]))     # it shows how many, and does not move
+            spr.frame = _keg_frame(spr)
         else:
             spr.set_meta("fps", float(anim.get("fps", 6.0)))
         # The cider press (LLM-1561) moves only as somebody works it.
@@ -5231,6 +5240,19 @@ func _run_worked(spr: Sprite2D, delta: float) -> void:
         who.position = (who.get_meta("hold_base") as Vector2) + (hold[spr.frame] if working and spr.frame < hold.size() else Vector2.ZERO)
         return
 
+## The kegs that stand here (pc/stall `kegs`), on the rack's own frame for so many: one
+## drawn for each "kegs_each", and one as soon as there is any.
+func _set_kegs(kegs: int) -> void:
+    _kegs = kegs
+    for spr in _people.get_children():
+        if spr is Sprite2D and spr.has_meta("kegs_each"):
+            spr.frame = _keg_frame(spr)
+
+
+func _keg_frame(spr: Sprite2D) -> int:
+    return clampi(ceili(_kegs / float(spr.get_meta("kegs_each"))), 0, int(spr.get_meta("frames")) - 1)
+
+var _kegs := 0
 ## chore id -> how far its piece is, kept when the room is drawn again.
 var _worked_time := {}
 var _worked_frame := {}
@@ -6110,6 +6132,7 @@ func _request_wares(fresh := false) -> void:
             _making = got.get("making", [])
             _making_progress = got.get("making_progress", {})
             _last_made = got.get("last_made", {})
+            _set_kegs(int(got.get("kegs", 0)))
             set_wares(got.get("wares", []))
         else:
             set_wares(got)
@@ -6132,7 +6155,7 @@ func _request_wares(fresh := false) -> void:
 
 func _on_wares(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
     # An answer for a stall the window has since left is dropped.
-    if str(_http_wares.get_meta("structure_id", "")) != structure_id or not is_stall():
+    if str(_http_wares.get_meta("structure_id", "")) != structure_id or not _asks_wares():
         return
     if result != HTTPRequest.RESULT_SUCCESS or code != 200:
         return
@@ -6143,6 +6166,8 @@ func _on_wares(result: int, code: int, _headers: PackedStringArray, body: Packed
         _making_progress = data["making_progress"]
     if data is Dictionary and data.get("last_made", null) is Dictionary:
         _last_made = data["last_made"]
+    if data is Dictionary:
+        _set_kegs(int(data.get("kegs", 0)))
     if data is Dictionary and data.get("wares", null) is Array:
         set_wares(data["wares"])
 

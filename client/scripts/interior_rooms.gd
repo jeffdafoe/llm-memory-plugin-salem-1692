@@ -212,8 +212,8 @@ const ROOMS := {
         "anims": [],
     },
     # The cider mill (LLM-1561), Reuben Winslade's: 10 x 8 tiles, its own room
-    # (tools/interior-art/cider_mill.py). The keg rack along the back wall, a frame for
-    # each number of kegs; the press in the middle, moving as he pulls the bar; the
+    # (tools/interior-art/cider_mill.py). The keg rack along the back wall, one
+    # keg drawn for each three he has; the press in the middle, moving as he pulls the bar; the
     # tapping bench at the right; a cask with two stools; the apple baskets by the door.
     "019d98b1-5e4d-73fa-9fd3-21b119c37965": {
         "title": "Cider Mill",
@@ -229,7 +229,7 @@ const ROOMS := {
             {"x": 114, "y": 97, "w": 43, "h": 25, "sort_y": 121, "piece": "baskets"},
         ],
         "anims": [
-            {"sheet": "res://assets/interiors/cider_rack.png", "frames": 15, "frame": 14, "x": 13, "y": 23, "sort_y": 58, "piece": "rack"},
+            {"sheet": "res://assets/interiors/cider_rack.png", "frames": 15, "kegs_each": 3, "x": 13, "y": 23, "sort_y": 58, "piece": "rack"},
             {"sheet": "res://assets/interiors/cider_press.png", "frames": 48, "across": 12, "fps": 3.0, "x": 26, "y": 44, "sort_y": 98, "worked_at": "press_apples", "hold": CIDER_PRESS_HOLD, "piece": "press"},
         ],
         "seats": [

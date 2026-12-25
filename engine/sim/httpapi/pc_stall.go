@@ -49,6 +49,9 @@ type pcStallResponse struct {
 	// milliseconds (sim.StallLastMade, LLM-1256): the smithy window quenches
 	// its piece when this moves on. Never null on the wire.
 	LastMade map[string]int64 `json:"last_made"`
+	// Kegs is how many kegs of cider stand there (sim.KegsKept, LLM-1561): the rack in
+	// the cider mill's room shows them.
+	Kegs int `json:"kegs"`
 }
 
 // stallStockTier maps a spare count (>= 1) to its shelf tier.
@@ -75,7 +78,8 @@ func (s *Server) handlePCStall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp := pcStallResponse{StructureID: string(structureID), Wares: []pcStallWareDTO{}, Making: []string{},
-		MakingProgress: map[string]float64{}, LastMade: map[string]int64{}}
+		MakingProgress: map[string]float64{}, LastMade: map[string]int64{},
+		Kegs: sim.KegsKept(snap, structureID)}
 	for _, kind := range sim.StallMaking(snap, structureID) {
 		resp.Making = append(resp.Making, string(kind))
 	}

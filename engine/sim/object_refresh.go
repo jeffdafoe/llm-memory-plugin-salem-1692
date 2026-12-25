@@ -681,6 +681,7 @@ func regenObjectRefresh(w *World, now time.Time) int {
 		// those are dated off the regrow clock, not off a supply change, so they
 		// need a recompute on a tick rather than on an event.
 		refreshObjectBerryState(w, obj, now)
+		refreshObjectStockState(w, obj)
 	}
 	// A milking animal's row is a bush's row and regrows on the same tick
 	// (LLM-797); its feed bonus lands on the refill that brings it back to full.

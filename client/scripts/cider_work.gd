@@ -91,9 +91,10 @@ func workers() -> Array:
         var npc = world.placed_npcs[npc_id]
         if not is_instance_valid(npc) or str(npc.get_meta("inside_structure_id", "")) != id or not _free(npc):
             continue
-        if str((npc.get_meta("sprite_data", {}) as Dictionary).get("making", "")) != "":
+        var making := str((npc.get_meta("sprite_data", {}) as Dictionary).get("making", ""))
+        if making == "cider_keg":
             makers.append(npc_id)
-        elif str(npc.get_meta("actor_kind", "")) != "pc":
+        elif making == "" and str(npc.get_meta("actor_kind", "")) != "pc":
             others.append(npc_id)
     if makers.is_empty():
         return []

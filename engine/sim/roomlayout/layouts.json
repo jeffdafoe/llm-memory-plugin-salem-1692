@@ -166,7 +166,7 @@
                 {"id": "baskets", "kind": "store", "squares": [[7, 6], [8, 6], [9, 6], [7, 7], [8, 7], [9, 7]]}
             ],
             "chores": [
-                {"id": "press_apples", "do": "pull", "who": ["keeper"], "square": [6, 5], "at": [109, 84], "facing": "west", "piece": "press"},
+                {"id": "press_apples", "do": "pull", "of": "cider_keg", "who": ["keeper"], "square": [6, 5], "at": [109, 84], "facing": "west", "piece": "press"},
                 {"id": "sort_apples", "do": "bend", "who": ["keeper", "hand"], "square": [6, 6], "at": [102, 113], "facing": "east", "piece": "baskets"},
                 {"id": "wipe_bench", "do": "wipe", "who": ["keeper", "hand"], "square": [6, 4], "at": [108, 78], "facing": "east", "piece": "bench"},
                 {"id": "sweep_floor", "do": "sweep", "who": ["keeper", "hand"], "square": [3, 4], "facing": "south"}

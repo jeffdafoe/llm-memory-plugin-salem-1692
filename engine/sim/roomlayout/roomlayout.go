@@ -299,6 +299,15 @@ type Chore struct {
 	// wiped, the grindstone cranked. The chore's square is beside it. A sweep
 	// or a stir at the hearth names none.
 	Piece string `json:"piece,omitempty"`
+	// Of is the good a batch must be of, for work that needs one (NeedsBatch); absent,
+	// any batch. The cider press is worked for a keg, not while one is tapped.
+	Of string `json:"of,omitempty"`
+}
+
+// On reports whether the work can be done while the keeper has a batch of making under
+// way ("" = no batch).
+func (c Chore) On(making string) bool {
+	return !c.NeedsBatch() || making != "" && (c.Of == "" || c.Of == making)
 }
 
 // choreSeatGap is how near, in room art px, the feet of someone at a chore may
@@ -350,6 +359,9 @@ func (l *Layout) validateChores() error {
 			}
 		default:
 			return fmt.Errorf("room %s: chore %q does %q", l.label(), c.ID, c.Do)
+		}
+		if c.Of != "" && !c.NeedsBatch() {
+			return fmt.Errorf("room %s: chore %q is of %q, but %q needs no batch", l.label(), c.ID, c.Of, c.Do)
 		}
 		if !c.For(ByKeeper) && !c.For(ByHand) {
 			return fmt.Errorf("room %s: chore %q is nobody's", l.label(), c.ID)
