@@ -14,7 +14,7 @@ const MILL_ID := "mill"
 const BAY := Vector2(2288, 112)
 const LAYERS := [["body", {"skin": 2}], ["breeches", {"c3": 3}], ["shirt", {"c4": 26}], ["shoes", {"c4": 37}], ["hair", {"hair": 2}]]
 const TESTS := ["_test_the_hands_hold_the_pole", "_test_the_hands_hold_the_bar", "_test_the_way_round", "_test_nobody_works_without_a_batch",
-    "_test_one_alone_takes_turns", "_test_three_share_the_work", "_test_a_walk_wins", "_test_tapping_a_keg_is_no_yard_work", "_test_the_appearance_event_starts_and_stops_it"]
+    "_test_one_alone_takes_turns", "_test_three_share_the_work", "_test_a_walk_wins", "_test_tapping_a_keg_is_no_yard_work", "_test_a_customer_does_not_work", "_test_the_appearance_event_starts_and_stops_it"]
 
 var _failures := 0
 var _checks := 0
@@ -78,11 +78,11 @@ func _setup() -> void:
     _work.set_process(false)        # stepped by hand
 
 
-func _person(id: String, making := "", inside := MILL_ID) -> Node2D:
+func _person(id: String, making := "", inside := MILL_ID, clothes := "") -> Node2D:
     var layers := []
     for e in LAYERS:
         layers.append({"sheet": "res://assets/characters/layers/%s.png" % e[0], "ramps": e[1]})
-    var data := {"rig": SalemRig.RIG, "layers": layers, "making": making}
+    var data := {"rig": SalemRig.RIG, "layers": layers, "making": making, "work_clothes": clothes}
     var sheets := {}
     for path in PaperDoll.sheet_paths(data):
         sheets[path] = load(path)
@@ -179,10 +179,10 @@ func _test_one_alone_takes_turns() -> void:
 
 
 func _test_three_share_the_work() -> void:
-    # The keeper is the one who makes, whatever the order of the ids.
-    var keeper := _person("z-keeper", "cider_keg")
-    var hand := _person("a-hand")
-    var carrier := _person("b-hand")
+    # The keeper is the one in the mill's clothes, whatever the order of the ids.
+    var keeper := _person("z-keeper", "cider_keg", MILL_ID, "cider-mill")
+    var hand := _person("a-hand", "cider_keg")
+    var carrier := _person("b-hand", "cider_keg")
     var tipped := {"full": false, "emptied": false, "near": 1000.0}
     _run_for(12.0)
     _check("the keeper presses", _anim(keeper), "west_pull")
@@ -230,6 +230,24 @@ func _test_tapping_a_keg_is_no_yard_work() -> void:
     _person("jerusha", "cider_keg")
     _run_for(12.0)
     _check("nor is he taken as her helper", tapper.position, BAY)
+
+
+func _test_a_customer_does_not_work() -> void:
+    var keeper := _person("z-keeper", "cider_keg", MILL_ID, "cider-mill")
+    var customer := _person("a-customer")
+    _run_for(12.0)
+    _check("the keeper is alone at the work", _work.workers(), ["z-keeper"])
+    _check("he works", keeper.position != BAY, true)
+    _check("the customer stays at the bay", customer.position, BAY)
+    # Hired: the engine's event brings them to the pole, and the next one back.
+    _world.apply_npc_appearance_changed({"id": "a-customer", "work_clothes": "", "clothes_wear": 0, "making": "cider_keg"})
+    _run_for(12.0)
+    _check("hired: they are at the pole", _anim(customer).ends_with("_push"), true)
+    _check("and the keeper presses", _anim(keeper), "west_pull")
+    _world.apply_npc_appearance_changed({"id": "a-customer", "work_clothes": "", "clothes_wear": 0, "making": ""})
+    _run_for(0.2)
+    _check("the job is done: back at the bay", customer.position, BAY)
+    _check("the keeper goes on", _work.workers(), ["z-keeper"])
 
 
 func _test_the_appearance_event_starts_and_stops_it() -> void:
