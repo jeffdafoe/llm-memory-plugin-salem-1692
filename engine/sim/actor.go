@@ -638,6 +638,10 @@ type TradeErrand struct {
 	// persisted in the plan jsonb.
 	Carter bool
 	Legs   []CarterLeg
+	// Then is the errand that follows once this one is settled, nil for none: the cider
+	// mill's trader buys a keg and then offers his apples (cider_trader.go). followErrand
+	// puts it in this one's place. Persisted in the plan jsonb.
+	Then *TradeErrand
 }
 
 // Archetype / Origin / Disposition come from per-spawn random pools in
@@ -876,6 +880,10 @@ func cloneVisitorState(src *VisitorState) *VisitorState {
 	}
 	if src.Trade != nil {
 		trade := *src.Trade
+		if trade.Then != nil {
+			then := *trade.Then
+			trade.Then = &then
+		}
 		cp.Trade = &trade
 	}
 	return &cp

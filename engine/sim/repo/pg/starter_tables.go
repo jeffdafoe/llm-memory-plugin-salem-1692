@@ -133,7 +133,7 @@ var starterTables = []starterTable{
 		// start. With the column's default, now(), it would wait for the next one.
 		set: map[string]string{"phase": "'day'", "last_transition_at": "'1970-01-01 00:00:00+00'"},
 		leave: "last_rotation_at weather atmosphere last_needs_tick_at input_shortages " +
-			"last_carter_at omens snow_cover_x100 sightings_since durable_log_seq market_prices ox_cart",
+			"last_carter_at omens snow_cover_x100 sightings_since durable_log_seq market_prices ox_cart last_cider_trader_at",
 		order: "t.id",
 	},
 	{

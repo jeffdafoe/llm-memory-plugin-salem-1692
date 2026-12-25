@@ -41,6 +41,7 @@ type WorldEnvironment struct {
 	LastBusinessRepairAt    time.Time       // the same anchor for business damage (LLM-675), kept apart so a well repair never holds off a shop break or the reverse. Transient.
 	LastRoadRepairAt        time.Time       // the same anchor for road damage (LLM-677). Transient.
 	LastCarterAt            time.Time       // when a carter last came on a residue run (carter.go), the cooldown anchor; zero = never. Durable — persisted in world_state.last_carter_at: the cooldown is counted in days and the village restarts several times a day, so an in-memory stamp would send one every restart.
+	LastCiderTraderAt       time.Time       // when the cider mill's trader last came (cider_trader.go); zero = never. Durable — persisted in world_state.last_cider_trader_at
 	Omens                   OmenRecord      // armed omens and each resident's last omen (omen.go, LLM-843). Durable — persisted in world_state.omens: the cooldown is counted in days and an armed omen waits up to a day for its moment, both across the village's restarts.
 	SnowCoverX100           int             // the snow lying on the village, 0..SnowCoverMax×100 (snow.go, LLM-850). Durable — persisted in world_state.snow_cover_x100: a restart must not melt the snow.
 	LastSnowTierEmitted     SnowTier        // the tier the last SnowTierChanged carried, the emit dedupe (snow.go). Transient — FinalizeLoad sets it to the loaded cover's tier.
@@ -843,6 +844,11 @@ type WorldSettings struct {
 	CarterResidueFloorCoins int
 	CarterResidueSpawnCoins int
 	CarterPurseMax          int
+
+	// CiderTraderDays is the days between two visits of the cider mill's trader
+	// (cider_trader.go); 0 is the off-switch (the pg loader seeds the default only when
+	// the key is absent); settings key cider_trader_days.
+	CiderTraderDays int
 
 	// Coin-valve band (LLM-455). A merchant visitor's trade direction — buy (pays the
 	// village, injects coin) vs sell (the factor; the village pays him, drains coin) — is

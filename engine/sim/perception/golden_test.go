@@ -8834,6 +8834,7 @@ func TestWaresWorthCueOnlyInCompanyWithOwnTrade(t *testing.T) {
 			sc.name == "smith_asked_when_before_any_offer" || // LLM-688: same forge, no offer yet
 			sc.name == "smith_with_every_shovel_owed" || // LLM-1421: same forge, his only shovel owed
 			sc.name == "cider_keeper_with_a_customer" || // LLM-1561: the cider maker with a customer
+			sc.name == "cider_keeper_views_the_trader" || // LLM-1561: the same with the out-of-town trader
 			sc.name == "ironmaster_offered_old_rate_iron_short" || // LLM-1486: the ironmaster weighing the shop's offer
 			strings.HasPrefix(sc.name, "miller_") && strings.Contains(sc.name, "_hand_") // idle-hand: the miller in company with a hand, priced own flour (incidental to the hire line they test)
 		if has := strings.Contains(got, marker); has != want {
@@ -9910,6 +9911,7 @@ func TestVendorOperatingCueOnlyDuringOperatingHours(t *testing.T) {
 		"cider_keeper_with_a_customer":            true,
 		"cider_keeper_chooses_his_work":           true,
 		"cider_keeper_out_of_apples":              true,
+		"cider_keeper_views_the_trader":           true,
 		"innkeeper_restocks_cider_from_the_mill":  true,
 		"ironmaster_makings_on_hand":              true,
 		"ironmaster_out_of_ore_own_pit":           true,
@@ -10071,6 +10073,7 @@ func TestVendorConcessionLineOnlyWhenTradeSlow(t *testing.T) {
 		"cider_keeper_with_a_customer":            true,
 		"cider_keeper_chooses_his_work":           true,
 		"cider_keeper_out_of_apples":              true,
+		"cider_keeper_views_the_trader":           true,
 		"innkeeper_restocks_cider_from_the_mill":  true,
 		"ironmaster_makings_on_hand":              true,
 		"ironmaster_out_of_ore_own_pit":           true,
