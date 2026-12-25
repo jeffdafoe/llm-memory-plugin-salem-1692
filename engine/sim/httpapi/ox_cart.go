@@ -26,6 +26,20 @@ type oxCartDTO struct {
 	Driver string `json:"driver,omitempty"`
 	Wood   int    `json:"wood"`
 	Boards int    `json:"boards"`
+	// Trail is the way it came, oldest block first, on the world read only: a client that
+	// comes when the cart has just turned draws it as the others see it.
+	Trail []tilePointDTO `json:"trail,omitempty"`
+}
+
+// oxCartOnLoad is the cart as the world read has it.
+func oxCartOnLoad(c *sim.OxCart) *oxCartDTO {
+	dto := oxCartToDTO(c)
+	if dto != nil {
+		for _, p := range c.Trail() {
+			dto.Trail = append(dto.Trail, tilePointDTO{X: p.X, Y: p.Y})
+		}
+	}
+	return dto
 }
 
 func oxCartToDTO(c *sim.OxCart) *oxCartDTO {

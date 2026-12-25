@@ -62,3 +62,31 @@ func TestOxCartOnTheWire(t *testing.T) {
 		t.Errorf("the world read: %+v", dto.OxCart)
 	}
 }
+
+// The way it came is on the world read, for a client that comes late, and not in the
+// frame of every step.
+func TestOxCartTrailIsOnTheWorldReadOnly(t *testing.T) {
+	land := &sim.Terrain{Data: make([]byte, sim.MapW*sim.MapH)}
+	for i := range land.Data {
+		land.Data[i] = sim.TerrainDirt
+	}
+	w := &sim.World{Terrain: land, Actors: map[sim.ActorID]*sim.Actor{"amos": {ID: "amos", Kind: sim.KindNPCStateful, Pos: sim.Position{X: 101, Y: 103}}}}
+	now := time.Now()
+	for _, cmd := range []sim.Command{
+		sim.PlaceOxCart(sim.Position{X: 100, Y: 100}, "east", now), sim.DriveOxCart("amos", sim.Position{X: 130, Y: 100}, now),
+		sim.EvaluateLocomotion(now), sim.EvaluateLocomotion(now), sim.EvaluateLocomotion(now), sim.EvaluateLocomotion(now),
+	} {
+		if _, err := cmd.Fn(w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snap := &sim.Snapshot{}
+	snap.Environment.OxCart = w.Environment.OxCart
+	if got := worldStateFromSnapshot(snap).OxCart.Trail; len(got) != 2 || got[0] != (tilePointDTO{X: 100, Y: 100}) {
+		t.Errorf("after two tiles the world read says it came over %+v", got)
+	}
+	f, _ := TranslateEvent(&sim.OxCartChanged{Cart: w.Environment.OxCart, At: now})
+	if got := f.Data.(oxCartChangedWireDTO).OxCart.Trail; got != nil {
+		t.Errorf("the frame has the trail too: %+v", got)
+	}
+}

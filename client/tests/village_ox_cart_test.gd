@@ -17,6 +17,8 @@ const TESTS := [
     "_test_loading_in_the_middle_of_a_wait",
     "_test_arriving_while_it_is_still_behind",
     "_test_turned_by_hand",
+    "_test_turned_by_hand_while_it_is_still_behind",
+    "_test_loading_after_a_turn",
     "_test_the_cart_is_taken_from_under_him",
 ]
 const SHEET := "/tilesets/test/villager.png"
@@ -264,6 +266,7 @@ func _test_turned_by_hand() -> void:
     var oc = _world.ox_cart
     oc.apply(_state(100, 100, "east"))
     oc.apply(_state(100, 100, "west"))
+    _run(0.1)
     _check("on the same tiles, the other way round", [oc.cart.cart_facing, oc.cart.pair_at().is_equal_approx(_pair_of(_middle(100, 100), Vector2.LEFT))], ["west", true])
     oc.apply(_state(100, 100, "west", "amos"))
     _step([100, 100], [99, 100])
@@ -281,4 +284,50 @@ func _test_the_cart_is_taken_from_under_him() -> void:
     var at := amos.position
     _run(2.0)
     _check("he stands, and does not go on alone", [oc.cart, amos.has_meta("walking"), amos.position, _anim(amos)], [null, false, at, "east_idle"])
+    _done()
+
+
+## The next trip begins with a turn by hand, while the end of the last one is still to
+## come here.
+func _test_turned_by_hand_while_it_is_still_behind() -> void:
+    var tiles := [[100, 100], [101, 100], [102, 100], [102, 101], [102, 102]]
+    _set_out(tiles, "east")
+    var oc = _world.ox_cart
+    for i in range(1, tiles.size()):
+        _step(tiles[i - 1], tiles[i])
+    oc.apply(_state(102, 102, "south"))
+    oc.apply(_state(102, 102, "west"))
+    oc.apply(_state(102, 102, "west", "amos"))
+    _step([102, 102], [101, 102])
+    var seen := {"corner": INF, "end": INF}
+    _run(11.0, func():
+        seen.corner = minf(seen.corner, oc._led.distance_to(_middle(102, 100)))
+        seen.end = minf(seen.end, oc._led.distance_to(_middle(102, 102))))
+    _check("it still goes round the last corner, to the end", [seen.corner < 3.0, seen.end < 3.0], [true, true])
+    _check("and then away, turned", [oc._led.is_equal_approx(_middle(101, 102)), oc.cart.cart_facing], [true, "west"])
+    _done()
+
+
+## One client saw the cart come round a corner; another comes while it waits there. They
+## see it standing alike.
+func _test_loading_after_a_turn() -> void:
+    var tiles := []
+    for i in 10:
+        tiles.append([100 + i, 100])
+    tiles.append_array([[109, 101], [109, 102]])
+    _set_out(tiles, "east")
+    var oc = _world.ox_cart
+    for i in range(1, tiles.size()):
+        _step(tiles[i - 1], tiles[i])
+    _run(25.0)
+    var saw := [oc.cart.pair_at(), oc.cart.axle_at(), oc.cart.cart_facing, oc.cart.ox_facing]
+    _check("the cart is not straight behind them, or this shows nothing", absf(saw[1].x - saw[0].x) > 20.0, true)
+
+    oc.apply(null)
+    var state := _state(109, 102, "south", "amos")
+    state["trail"] = _path(tiles.slice(tiles.size() - 9, tiles.size() - 1))
+    oc.apply(state)
+    _check("the pair", oc.cart.pair_at().distance_to(saw[0]) < 0.5, true)
+    _check("the cart behind it", oc.cart.axle_at().distance_to(saw[1]) < 3.0, true)
+    _check("facing alike", [oc.cart.cart_facing, oc.cart.ox_facing], [saw[2], saw[3]])
     _done()

@@ -45,6 +45,9 @@ const (
 	oxCartRoundPeople = 12
 	// oxCartLooksAhead is how many tiles ahead he watches.
 	oxCartLooksAhead = 5
+	// oxCartTrail is how many blocks of the way it came a client is told: over these the
+	// cart has swung into its place behind the team, to within a few pixels.
+	oxCartTrail = 8
 	// OxCartMaxWood and OxCartMaxBoards are full loads, in the levels that the
 	// client has pictures for.
 	OxCartMaxWood   = 3
@@ -80,6 +83,27 @@ type OxCart struct {
 	Driver ActorID
 	Wood   int // 0 to OxCartMaxWood
 	Boards int // 0 to OxCartMaxBoards
+
+	// The last blocks it came over, oldest first, for a client that comes when the
+	// cart is not straight behind its team (Trail). Not saved: after a restart it is.
+	trail   [oxCartTrail]Position
+	trailed int
+}
+
+// Trail is the way the cart has come, up to oxCartTrail blocks, oldest first and
+// without the one it is on. Empty: it stands straight behind its team.
+func (c *OxCart) Trail() []Position {
+	return append([]Position(nil), c.trail[:c.trailed]...)
+}
+
+// comeFrom adds the block it leaves to the trail.
+func (c *OxCart) comeFrom(at Position) {
+	if c.trailed == len(c.trail) {
+		copy(c.trail[:], c.trail[1:])
+		c.trailed--
+	}
+	c.trail[c.trailed] = at
+	c.trailed++
 }
 
 func (c *OxCart) heading() cartHeading {
@@ -299,7 +323,7 @@ func turnOxCartByHand(w *World, ground *cartGround, goals map[GridPoint]int, now
 		}
 		if got, over := ground.way(c.At, cartHeading(h), turned, goals); got != nil && (way == nil || len(over) < len(touched)) {
 			way, touched, rig = got, over, turned
-			c.Facing = facing
+			c.Facing, c.trailed = facing, 0
 		}
 	}
 	if way != nil {
@@ -443,14 +467,17 @@ func advanceOxCart(w *World, a *Actor, now time.Time) {
 	switch {
 	case thing:
 		// Something was put there, or fell there, since the way was found.
-		if trip.heldByThis == 0 && turnOxCartAside(w, a, c, math.MaxInt, now) {
+		// Round the people too if it can be; else a way that they stand in now: he
+		// minds them when he comes to them.
+		if trip.heldByThis == 0 && (turnOxCartAside(w, a, c, folkNearOxCart(w, a.ID, c.At), math.MaxInt, now) ||
+			turnOxCartAside(w, a, c, nil, math.MaxInt, now)) {
 			return
 		}
 		if trip.heldByThis++; trip.heldByThis >= oxCartPatience {
 			stopOxCart(w, a, MoveStoppedBlocked, now)
 		}
 		return
-	case newFolk && turnOxCartAside(w, a, c, len(mi.Path)-trip.at+oxCartRoundPeople, now):
+	case newFolk && turnOxCartAside(w, a, c, folkNearOxCart(w, a.ID, c.At), len(mi.Path)-trip.at+oxCartRoundPeople, now):
 		return
 	case folk && trip.heldByFolk < oxCartPatience:
 		trip.heldByFolk++
@@ -470,6 +497,7 @@ func advanceOxCart(w *World, a *Actor, now time.Time) {
 	from, fromStructure := a.Pos, a.InsideStructureID
 	moved := *c
 	moved.At, moved.Facing = next, oxCartFacings[heading]
+	moved.comeFrom(c.At)
 	trip.at++
 	trip.rig.step(c.At, next)
 	a.Pos = next
@@ -521,11 +549,10 @@ func lookAheadOfOxCart(w *World, driver ActorID, trip *cartOnTheRoad, ahead []Gr
 	return thing, folk, newFolk, nil
 }
 
-// turnOxCartAside looks for another way to the same place, round what and who is
-// there now, and takes it if it is clear and no longer than most. The people are known then, whether there is
-// a way round them or not.
-func turnOxCartAside(w *World, a *Actor, c *OxCart, most int, now time.Time) bool {
-	standing := folkNearOxCart(w, a.ID, c.At)
+// turnOxCartAside looks for another way to the same place, round what is there now and
+// round the people standing where it is told, and takes it if it is clear and no longer
+// than most. Those people are known then, whether there is a way round them or not.
+func turnOxCartAside(w *World, a *Actor, c *OxCart, standing []Position, most int, now time.Time) bool {
 	trip := w.oxCartTrip
 	trip.folk = tileSet(standing)
 	ground, err := newCartGround(w, standing)

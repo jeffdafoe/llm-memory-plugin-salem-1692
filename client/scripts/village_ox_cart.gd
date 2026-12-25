@@ -39,8 +39,10 @@ var world: Node2D = null
 var cart: OxCart = null
 
 var _led := Vector2.ZERO            # the last place it was led to
-var _steps: Array[Vector2] = []     # the blocks the engine has gone on to since
-var _facing := ""
+## What the engine has done since, in order: {at}, a block it went on to; or {at, turned},
+## they turned the cart there by hand to that facing.
+var _steps: Array[Dictionary] = []
+var _facing := ""                   # after all of those
 var _driver := ""                   # the id of who leads it, "" while it stands
 
 ## The middle of the block of a north-west tile, in the world.
@@ -62,21 +64,34 @@ func apply(state) -> void:
         return
     var at := block_middle(int(state.get("x", 0)), int(state.get("y", 0)))
     var facing := str(state.get("facing", "south"))
-    var bound: Vector2 = _led if _steps.is_empty() else _steps[-1]
+    var bound: Vector2 = _led if _steps.is_empty() else _steps[-1]["at"]
     var is_new := cart == null or not is_instance_valid(cart)
     if is_new:
         cart = OxCart.new()
         cart.z_index = 10                       # among the villagers and the buildings
         world.objects_node.add_child(cart)
-    # On the same block with another facing: they turned it by hand.
-    if is_new or bound.distance_to(at) > NO_STEP or (bound == at and facing != _facing):
+    if is_new or bound.distance_to(at) > NO_STEP:
         _led = at
         _steps.clear()
-        cart.start(at, FACING_WAYS.get(facing, Vector2.DOWN))
+        _put(at, facing, state.get("trail", []))
     elif bound != at:
-        _steps.append(at)
+        _steps.append({"at": at})
+    elif facing != _facing:
+        _steps.append({"at": at, "turned": facing})
     _facing = facing
     cart.set_load(int(state.get("wood", 0)), int(state.get("boards", 0)))
+
+## Put the cart down. With the way it came (blocks, oldest first), it is drawn over that
+## first, so that it stands as it does for those who saw it come.
+func _put(at: Vector2, facing: String, trail) -> void:
+    var way: Array[Vector2] = []
+    if trail is Array:
+        for p in trail:
+            way.append(block_middle(int(p.get("x", 0)), int(p.get("y", 0))))
+    way.append(at)
+    cart.start(way[0], way[1] - way[0] if way.size() > 1 else FACING_WAYS.get(facing, Vector2.DOWN))
+    for place in way.slice(1):
+        cart.lead(place)
 
 ## Whether this villager is on the road with the cart: then walk_driver draws him.
 func leads(npc_id: String) -> bool:
@@ -133,14 +148,18 @@ func _process(delta: float) -> void:
         return
     var ahead := 0.0
     var from := _led
-    for to in _steps:
-        ahead += from.distance_to(to)
-        from = to
+    for step in _steps:
+        ahead += from.distance_to(step["at"])
+        from = step["at"]
     var far := _pace() * delta * (0.85 if ahead < NEAR else 1.0 if ahead < FAR else 1.4)
-    while far > 0.0 and not _steps.is_empty():
-        var step := minf(far, _led.distance_to(_steps[0]))
-        _led = _led.move_toward(_steps[0], step)
-        far -= step
-        if _led == _steps[0]:
-            _steps.pop_front()
+    while not _steps.is_empty():
+        var to: Vector2 = _steps[0]["at"]
+        var leg := minf(far, _led.distance_to(to))
+        _led = _led.move_toward(to, leg)
+        far -= leg
         cart.lead(_led)
+        if _led != to:
+            return
+        var turned := str(_steps.pop_front().get("turned", ""))
+        if turned != "":
+            _put(_led, turned, [])

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -811,5 +812,58 @@ func TestOxCartGoesFarRoundForThingsOnly(t *testing.T) {
 		if e.arrived != 1 || far != tc.far {
 			t.Errorf("%s on the bridge: %d arrivals, by the far bridge %v, want %v", tc.name, e.arrived, far, tc.far)
 		}
+	}
+}
+
+// A tree falls on the way and somebody stands on the only other one. It takes that way
+// all the same, waits for her there, and goes on when she has moved.
+func TestOxCartSomebodyOnTheWayRoundATree(t *testing.T) {
+	now := time.Now()
+	const twoWays = `
+############~~~~~~~~~~######
+############################
+############################
+############~~~~~~~~~~######
+############~~~~~~~~~~######
+############~~~~~~~~~~######
+############################
+############################
+############~~~~~~~~~~######
+`
+	w := cartVillage(t, twoWays, driver(8, 5))
+	mustRun(t, w, PlaceOxCart(cartTile(9, 6), "east", now))
+	e := watchCart(w)
+	mustRun(t, w, DriveOxCart("amos", cartTile(26, 7), now))
+	putCartObject(w, "tree", cartTile(13, 6))
+	w.Actors["ruth"] = &Actor{ID: "ruth", Kind: KindNPCStateful, Pos: cartTile(14, 2)}
+	waited := false
+	for range 200 {
+		tickCart(t, w, now, 1)
+		if trip := w.oxCartTrip; trip != nil && trip.heldByFolk == 3 {
+			waited = true
+			delete(w.Actors, "ruth")
+		}
+	}
+	if !waited || e.arrived != 1 || e.stopped != 0 {
+		t.Errorf("waited for her %v, %d arrivals, %d stops, the cart %+v", waited, e.arrived, e.stopped, w.Environment.OxCart)
+	}
+}
+
+func TestOxCartTrail(t *testing.T) {
+	now := time.Now()
+	w := cartVillage(t, straightRoad, driver(5, 5))
+	mustRun(t, w, PlaceOxCart(cartTile(5, 2), "east", now))
+	if got := w.Environment.OxCart.Trail(); len(got) != 0 {
+		t.Errorf("put there, it came from %v", got)
+	}
+	mustRun(t, w, DriveOxCart("amos", cartTile(24, 0), now))
+	way := w.Actors["amos"].MoveIntent.Path
+	tickCart(t, w, now, 2*3)
+	if got := w.Environment.OxCart.Trail(); !slices.Equal(got, way[:3]) {
+		t.Errorf("after three tiles it came over %v, want %v", got, way[:3])
+	}
+	tickCart(t, w, now, 2*9)
+	if got := w.Environment.OxCart.Trail(); !slices.Equal(got, way[12-oxCartTrail:12]) {
+		t.Errorf("after twelve it came over %v, want %v", got, way[12-oxCartTrail:12])
 	}
 }
