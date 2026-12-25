@@ -419,9 +419,10 @@ const (
 	// the churn round trip, not a restock. Like its siblings it is a remembered
 	// outcome, and the supplier returns as a destination when the memory lapses.
 	restockBlockSoldToThem
-	// restockBlockHandOut — the seller works at the buyer's own place and is not with him
-	// (LLM-1528: the sawyer's son, with the logs he felled). "Walk to the Sawmill" is no
-	// way for the man who stands in it, so he waits for the other to come to him.
+	// restockBlockHandOut — the seller works at the buyer's own place and the two cannot
+	// trade now: he is out, or the buyer is in talk with others (LLM-1528: the sawyer's
+	// son, with the logs he felled). "Walk to the Sawmill" is no way for the man who
+	// stands in it, so it waits until they are together.
 	restockBlockHandOut
 )
 
@@ -1801,7 +1802,7 @@ func renderBlockedItem(b *strings.Builder, it RestockItemView) {
 			if who == "" {
 				who = "Somebody"
 			}
-			fmt.Fprintf(b, "  - %s, who works at %s with you, has %s to sell, but is not with you just now.\n",
+			fmt.Fprintf(b, "  - %s, who works at %s with you, has %s to sell, but cannot trade with you just now.\n",
 				who, sim.WithDefiniteArticle(sanitizeInline(bl.StructureLabel)), sanitizeInline(it.ItemLabel))
 		default:
 			shut = true
@@ -1835,7 +1836,7 @@ func renderBlockedItem(b *strings.Builder, it RestockItemView) {
 		b.WriteString("  Let it go — what you sold is theirs now. Look to another supplier, or to your own making, before you go buying it back.\n")
 	}
 	if handOut {
-		b.WriteString("  Buy it when they come to you.\n")
+		b.WriteString("  Buy it once the two of you are together and free.\n")
 	}
 }
 

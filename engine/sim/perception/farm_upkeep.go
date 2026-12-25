@@ -362,7 +362,7 @@ func renderFarmUpkeep(b *strings.Builder, v *FarmUpkeepView) {
 			case restockBlockSoldToThem:
 				fmt.Fprintf(b, " You sold your own at %s a few hours past.", place)
 			case restockBlockHandOut:
-				fmt.Fprintf(b, " Whoever has them at %s is not there just now.", place)
+				fmt.Fprintf(b, " Whoever has them at %s cannot trade with you just now.", place)
 			default:
 				fmt.Fprintf(b, " You have not the means to pay for them at %s.", place)
 			}

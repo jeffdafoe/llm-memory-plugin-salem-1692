@@ -1724,7 +1724,7 @@ func TestRestockMarginVerdictAsksWhenNotEarning(t *testing.T) {
 // at the same mill. The sawyer never reads a way to his own mill: he reads "buy it here"
 // when the two can deal, and otherwise who has them.
 func TestRestocking_AHandOfHisOwnPlace(t *testing.T) {
-	const waits = "Enos Garrick, who works at the Sawmill with you, has log to sell, but is not with you just now."
+	const waits = "Enos Garrick, who works at the Sawmill with you, has log to sell, but cannot trade with you just now."
 	for _, c := range []struct {
 		name            string
 		sawyerIn, sonIn sim.StructureID
@@ -1734,6 +1734,7 @@ func TestRestocking_AHandOfHisOwnPlace(t *testing.T) {
 		{"the son is out", "mill", "", "", false},
 		{"both are in", "mill", "mill", "", true},
 		{"the sawyer talks to a customer", "mill", "mill", "customer", false},
+		{"both are at home", "cottage", "cottage", "", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			sawyer := &sim.ActorSnapshot{DisplayName: "Jotham Garrick", Coins: 40, WorkStructureID: "mill", InsideStructureID: c.sawyerIn, CurrentHuddleID: c.sawyerTalk,
@@ -1760,7 +1761,7 @@ func TestRestocking_AHandOfHisOwnPlace(t *testing.T) {
 			if got := v.Items[0].CoPresentSeller == "Enos Garrick"; got != c.here {
 				t.Errorf("buy it here = %v, want %v:\n%s", got, c.here, out)
 			}
-			if got := strings.Contains(out, waits) && strings.Contains(out, "Buy it when they come to you."); got == c.here {
+			if got := strings.Contains(out, waits) && strings.Contains(out, "Buy it once the two of you are together and free."); got == c.here {
 				t.Errorf("the waiting line = %v, want %v:\n%s", got, !c.here, out)
 			}
 			t.Log(out)

@@ -38,7 +38,7 @@ func init() {
 		perceptionScenario{
 			name: "sawyer_short_of_logs_son_out",
 			summary: "Sawmill: 1 log left, and Enos with 12 on his way in from the wood. The section names who has logs " +
-				"and that he is not here, and never sends the sawyer to the mill that he stands in.",
+				"and that he cannot trade now, and never sends the sawyer to the mill that he stands in.",
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 				return garrickSnapshot(1, 12, false), sawyerID, nil
 			},
@@ -151,7 +151,7 @@ func TestGoldensSawmillLoopCues(t *testing.T) {
 		t.Errorf("his son is in the mill with logs, and he does not read to buy them here:\n%s", in)
 	}
 	out := scene("sawyer_short_of_logs_son_out")
-	if s := restockingSection(out); !strings.Contains(s, "is not with you just now") || strings.Contains(s, "destination") {
+	if s := restockingSection(out); !strings.Contains(s, "cannot trade with you just now") || strings.Contains(s, "destination") {
 		t.Errorf("his son is out, and he does not read to wait for him:\n%s", out)
 	}
 	wood := scene("woodcutter_low_on_logs_at_the_mill")

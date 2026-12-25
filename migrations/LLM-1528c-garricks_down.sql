@@ -39,9 +39,15 @@ BEGIN
     DELETE FROM structure WHERE id::text = cottage::text;
     DELETE FROM village_object WHERE id = cottage;
     UPDATE actor_attribute t
-       SET params = jsonb_set(t.params, '{restock}', (SELECT jsonb_agg(r ORDER BY n) FROM jsonb_array_elements(t.params -> 'restock') WITH ORDINALITY e (r, n) WHERE r <> '{"max": 6, "item": "board", "source": "buy"}'))
-      FROM actor a JOIN village_object o ON o.id::text = a.work_structure_id::text
-     WHERE t.actor_id = a.id AND 'wright' = ANY (o.tags) AND t.params -> 'restock' @> '[{"item": "nail", "source": "buy"}, {"max": 6, "item": "board", "source": "buy"}]';
+       SET params = jsonb_set(t.params, '{restock}', (SELECT jsonb_agg(line ORDER BY n) FROM jsonb_array_elements(t.params -> 'restock') WITH ORDINALITY e (line, n) WHERE line <> '{"max": 6, "item": "board", "source": "buy"}'))
+      FROM llm1528_removed r
+     WHERE r.what = 'boards' AND t.actor_id::text = r.row_data ->> 'id' AND t.slug = r.row_data ->> 'slug'
+       AND t.params -> 'restock' @> '[{"max": 6, "item": "board", "source": "buy"}]';
+    -- Whoever stepped out of the way and still stands there goes back.
+    UPDATE actor a SET current_x = (r.row_data ->> 'x')::double precision, current_y = (r.row_data ->> 'y')::double precision
+      FROM llm1528_removed r
+     WHERE r.what = 'moved' AND a.id::text = r.row_data ->> 'id' AND a.inside_structure_id IS NULL AND a.current_x = -45 AND a.current_y = -9;
+    DELETE FROM llm1528_removed WHERE what IN ('boards', 'moved');
     -- The path, where it is still as it was laid.
     SELECT width, height, data INTO wide, high, land FROM village_terrain WHERE id = 1;
     FOR tile IN SELECT * FROM llm1528_ground WHERE (y = -11 AND x = -45) OR (y = -10 AND x BETWEEN -46 AND -41) OR (y = -9 AND x BETWEEN -45 AND -41) LOOP

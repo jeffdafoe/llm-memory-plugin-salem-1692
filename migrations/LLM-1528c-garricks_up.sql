@@ -94,8 +94,10 @@ BEGIN
     END LOOP;
     UPDATE village_terrain SET data = land, updated_by = 'LLM-1528c', updated_at = now() WHERE id = 1;
     -- Whoever stands where the house comes steps out before it.
-    UPDATE actor SET current_x = -45, current_y = -9
+    INSERT INTO llm1528_removed
+    SELECT 'moved', jsonb_build_object('id', id, 'x', current_x, 'y', current_y) FROM actor
      WHERE inside_structure_id IS NULL AND floor(current_x) BETWEEN -48 AND -44 AND floor(current_y) BETWEEN -16 AND -11;
+    UPDATE actor SET current_x = -45, current_y = -9 WHERE id::text IN (SELECT row_data ->> 'id' FROM llm1528_removed WHERE what = 'moved');
 
     -- The two. Their looks are rows of their own, with the id the engine gives a villager's
     -- outfit (sim.OutfitSpriteID).
@@ -129,11 +131,14 @@ BEGIN
     UPDATE village_object SET tags = ARRAY['business', 'sawmill'] WHERE id = mill;
 
     -- The wright: whoever works at the place tagged 'wright' and keeps nails.
-    UPDATE actor_attribute t
-       SET params = jsonb_set(t.params, '{restock}', t.params -> 'restock' || '[{"max": 6, "item": "board", "source": "buy"}]')
-      FROM actor a JOIN village_object o ON o.id::text = a.work_structure_id::text
+    INSERT INTO llm1528_removed
+    SELECT 'boards', jsonb_build_object('id', t.actor_id, 'slug', t.slug)
+      FROM actor_attribute t JOIN actor a ON t.actor_id = a.id JOIN village_object o ON o.id::text = a.work_structure_id::text
      WHERE t.actor_id = a.id AND 'wright' = ANY (o.tags)
        AND t.params -> 'restock' @> '[{"item": "nail", "source": "buy"}]' AND NOT t.params -> 'restock' @> '[{"item": "board"}]';
+    UPDATE actor_attribute t
+       SET params = jsonb_set(t.params, '{restock}', t.params -> 'restock' || '[{"max": 6, "item": "board", "source": "buy"}]')
+      FROM llm1528_removed r WHERE r.what = 'boards' AND t.actor_id::text = r.row_data ->> 'id' AND t.slug = r.row_data ->> 'slug';
 END $$;
 
 COMMIT;

@@ -1254,6 +1254,7 @@ func TestActorHasBuyPath_AHandOfHisOwnPlace(t *testing.T) {
 		{"they talk to each other", func(sawyer, son *Actor) { sawyer.CurrentHuddleID, son.CurrentHuddleID = "both", "both" }, true},
 		{"the son sleeps there", func(_, son *Actor) { son.State = StateSleeping }, false},
 		{"the sawyer is out, the son in", func(sawyer, _ *Actor) { sawyer.InsideStructureID = "" }, false},
+		{"both are at home", func(sawyer, son *Actor) { sawyer.InsideStructureID, son.InsideStructureID = "cottage", "cottage" }, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			sawyer := reseller("sawyer", KindNPCStateful, "log", 24, 0)

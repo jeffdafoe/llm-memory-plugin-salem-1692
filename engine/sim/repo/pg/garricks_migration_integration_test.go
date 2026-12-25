@@ -16,11 +16,14 @@ const (
 	garrickCottage  = "2315e78e-45f6-5156-a9fc-b5bf0891e015"
 	garrickWright   = "019d0000-0000-7000-8000-00000000152a"
 	garrickWorkshop = "019d0000-0000-7000-8000-00000000152b"
+	garrickJoiner   = "019d0000-0000-7000-8000-00000000152d"
+	garrickDozer    = "019d0000-0000-7000-8000-00000000152e"
 	garricksUp      = "LLM-1528c-garricks_up.sql"
 	garricksDown    = "LLM-1528c-garricks_down.sql"
 )
 
-// seedSawmillVillage is a village with the sawmill, its goods and a wright, and no sawyer yet.
+// seedSawmillVillage is a village with the sawmill, its goods, a wright, another who buys
+// boards already, a man who stands where the cottage comes, and no sawyer yet.
 func seedSawmillVillage(t *testing.T, f *integrationFixture) {
 	t.Helper()
 	seedArcheryRange(t, f)
@@ -33,7 +36,10 @@ func seedSawmillVillage(t *testing.T, f *integrationFixture) {
 		`INSERT INTO village_object (id, x, y, asset_id, display_name, entry_policy, tags, snapshot_gen, placed_by) SELECT '`+garrickWorkshop+`', 640, -640, id, 'Workshop', 'open', '{business,wright}', 7, 'home' FROM asset WHERE name = 'House South (Small)'`,
 		`INSERT INTO structure (id, display_name, snapshot_gen) VALUES ('`+garrickWorkshop+`', 'Workshop', 9)`,
 		`INSERT INTO actor (id, display_name, llm_memory_agent, current_x, current_y, work_structure_id) VALUES ('`+garrickWright+`', 'Test Wright', 'test-wright', 10, -10, '`+garrickWorkshop+`')`,
-		`INSERT INTO actor_attribute (actor_id, slug, params) VALUES ('`+garrickWright+`', 'worker', '{"restock": [{"max": 10, "item": "nail", "source": "buy"}]}')`)
+		`INSERT INTO actor_attribute (actor_id, slug, params) VALUES ('`+garrickWright+`', 'worker', '{"restock": [{"max": 10, "item": "nail", "source": "buy"}]}')`,
+		`INSERT INTO actor (id, display_name, llm_memory_agent, current_x, current_y, work_structure_id) VALUES
+		 ('`+garrickJoiner+`', 'Test Joiner', 'test-joiner', 11, -10, '`+garrickWorkshop+`'), ('`+garrickDozer+`', 'Test Dozer', 'test-dozer', -46, -13, NULL)`,
+		`INSERT INTO actor_attribute (actor_id, slug, params) VALUES ('`+garrickJoiner+`', 'worker', '{"restock": [{"max": 10, "item": "nail", "source": "buy"}, {"max": 6, "item": "board", "source": "buy"}]}')`)
 }
 
 // The village, its people and its land.
@@ -67,6 +73,9 @@ func TestTheGarricksMoveIn_Integration(t *testing.T) {
 	}
 	execAll(t, f, up)
 	first := garrickRows(t, f)
+	if n := buryingCount(t, f, `SELECT count(*) FROM actor WHERE id = '`+garrickDozer+`' AND current_x = -45 AND current_y = -9`); n != 1 {
+		t.Error("the man who stood where the cottage comes did not step out")
+	}
 	execAll(t, f, up)
 	if garrickRows(t, f) != first {
 		t.Error("the rerun changed the village")
