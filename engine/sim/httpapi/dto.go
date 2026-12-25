@@ -289,6 +289,8 @@ type AgentDTO struct {
 	// npc_appearance_changed.
 	WorkClothes string `json:"work_clothes,omitempty"`
 	ClothesWear int    `json:"clothes_wear,omitempty"`
+	// Making is the good the actor is at work on now, omitted when none (sim.Appearance).
+	Making string `json:"making,omitempty"`
 
 	// Walk and Meal are what the actor is in the middle of (LLM-1201), for a
 	// client that missed npc_walking or npc_meal_started. Omitted otherwise.

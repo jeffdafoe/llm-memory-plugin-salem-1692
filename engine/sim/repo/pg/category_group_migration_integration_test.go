@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// The camp and the burying ground are the two sets under the editor's SCENES, in a new
+// The camp, the burying ground and the cider yard (LLM-1561) are the sets under the editor's SCENES, in a new
 // install as in the live village, and every other category stays a top heading
 // (LLM-1572).
 func TestCategoryGroupMigration_Integration(t *testing.T) {
@@ -14,7 +14,7 @@ func TestCategoryGroupMigration_Integration(t *testing.T) {
 		t.Helper()
 		return column(t, f, `SELECT DISTINCT category_group || ' > ' || category FROM asset WHERE category_group IS NOT NULL ORDER BY 1`)
 	}
-	want := []string{"scenes > burying-ground", "scenes > camp"}
+	want := []string{"scenes > burying-ground", "scenes > camp", "scenes > cider-mill"}
 	if got := groups(); !slices.Equal(got, want) {
 		t.Fatalf("groups = %v, want %v", got, want)
 	}
@@ -27,17 +27,18 @@ func TestCategoryGroupMigration_Integration(t *testing.T) {
 	// A rerun leaves a group that somebody set.
 	up, down := readMigrationsFile(t, "LLM-1572-category-group_up.sql"), readMigrationsFile(t, "LLM-1572-category-group_down.sql")
 	execAll(t, f, `UPDATE asset SET category_group = 'outdoors' WHERE category = 'camp'`, up)
-	if got, want := groups(), []string{"outdoors > camp", "scenes > burying-ground"}; !slices.Equal(got, want) {
+	if got, want := groups(), []string{"outdoors > camp", "scenes > burying-ground", "scenes > cider-mill"}; !slices.Equal(got, want) {
 		t.Errorf("after a rerun: groups = %v, want %v", got, want)
 	}
 
-	// The down can run twice, and the up after it gives the same groups again.
+	// The down can run twice, and the up after it gives its own two groups again: a
+	// later set's group comes from the migration that adds the set.
 	execAll(t, f, down, down)
 	if left := column(t, f, `SELECT column_name FROM information_schema.columns WHERE table_name = 'asset' AND column_name = 'category_group'`); len(left) > 0 {
 		t.Error("the down leaves the column")
 	}
 	execAll(t, f, up)
-	if got := groups(); !slices.Equal(got, want) {
+	if got, want := groups(), want[:2]; !slices.Equal(got, want) {
 		t.Errorf("after down and up: groups = %v, want %v", got, want)
 	}
 }

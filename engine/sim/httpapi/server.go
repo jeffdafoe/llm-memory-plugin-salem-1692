@@ -759,6 +759,7 @@ func agentsFromSnapshot(s *sim.Snapshot, sprites map[sim.SpriteID]*sim.Sprite) [
 		out = append(out, AgentDTO{
 			WorkClothes:            look.WorkClothes,
 			ClothesWear:            int(look.Clothes),
+			Making:                 string(look.Making),
 			ID:                     string(id),
 			DisplayName:            a.DisplayName,
 			Kind:                   actorKindString(a.Kind),

@@ -119,3 +119,27 @@ func TestAnnounceAppearances(t *testing.T) {
 		t.Fatalf("shift over: %d changes, want 1", n)
 	}
 }
+
+// What somebody is making shows only while the work on it goes forward: awake, inside
+// their own workplace (LLM-1561).
+func TestSnapshotAppearance_Making(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		change func(*ActorSnapshot)
+		want   ItemKind
+	}{
+		{"at work", func(*ActorSnapshot) {}, "cider_keg"},
+		{"no batch on", func(a *ActorSnapshot) { a.ProductionItem = "" }, ""},
+		{"stepped out", func(a *ActorSnapshot) { a.InsideStructureID = "" }, ""},
+		{"at somebody else's", func(a *ActorSnapshot) { a.InsideStructureID = "inn" }, ""},
+		{"asleep", func(a *ActorSnapshot) { a.State = StateSleeping }, ""},
+		{"resting", func(a *ActorSnapshot) { a.State = StateResting }, ""},
+		{"a player", func(a *ActorSnapshot) { a.Kind = KindPC }, ""},
+	} {
+		a := &ActorSnapshot{Kind: KindNPCStateful, WorkStructureID: "mill", InsideStructureID: "mill", ProductionItem: "cider_keg"}
+		c.change(a)
+		if got := SnapshotAppearance(appearanceSnap(720), a).Making; got != c.want {
+			t.Errorf("%s: making %q, want %q", c.name, got, c.want)
+		}
+	}
+}
