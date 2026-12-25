@@ -39,7 +39,7 @@ BEGIN
     DELETE FROM structure WHERE id::text = cottage::text;
     DELETE FROM village_object WHERE id = cottage;
     UPDATE actor_attribute t
-       SET params = jsonb_set(t.params, '{restock}', (SELECT jsonb_agg(line ORDER BY n) FROM jsonb_array_elements(t.params -> 'restock') WITH ORDINALITY e (line, n) WHERE line <> '{"max": 6, "item": "board", "source": "buy"}'))
+       SET params = jsonb_set(t.params, '{restock}', COALESCE((SELECT jsonb_agg(line ORDER BY n) FROM jsonb_array_elements(t.params -> 'restock') WITH ORDINALITY e (line, n) WHERE line <> '{"max": 6, "item": "board", "source": "buy"}'), '[]'))
       FROM llm1528_removed r
      WHERE r.what = 'boards' AND t.actor_id::text = r.row_data ->> 'id' AND t.slug = r.row_data ->> 'slug'
        AND t.params -> 'restock' @> '[{"max": 6, "item": "board", "source": "buy"}]';

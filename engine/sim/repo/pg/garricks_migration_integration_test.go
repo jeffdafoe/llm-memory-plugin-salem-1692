@@ -71,6 +71,12 @@ func TestTheGarricksMoveIn_Integration(t *testing.T) {
 	if got := garrickRows(t, f); got != empty {
 		t.Errorf("up and down left something:\n got %s\nwant %s", got, empty)
 	}
+	// The boards can be all that the wright still keeps by then.
+	execAll(t, f, up, `UPDATE actor_attribute SET params = '{"trade": "carts", "restock": [{"max": 6, "item": "board", "source": "buy"}]}' WHERE actor_id = '`+garrickWright+`'`, down)
+	if n := buryingCount(t, f, `SELECT count(*) FROM actor_attribute WHERE actor_id = '`+garrickWright+`' AND params = '{"trade": "carts", "restock": []}'`); n != 1 {
+		t.Error("the down spoiled what else the wright's row says")
+	}
+	execAll(t, f, `UPDATE actor_attribute SET params = '{"restock": [{"max": 10, "item": "nail", "source": "buy"}]}' WHERE actor_id = '`+garrickWright+`'`)
 	execAll(t, f, up)
 	first := garrickRows(t, f)
 	if n := buryingCount(t, f, `SELECT count(*) FROM actor WHERE id = '`+garrickDozer+`' AND current_x = -45 AND current_y = -9`); n != 1 {
