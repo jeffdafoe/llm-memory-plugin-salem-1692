@@ -191,9 +191,8 @@ func TestOxCartStopsByTheDoorNotInIt(t *testing.T) {
 	}
 }
 
-// It goes as a client draws it: twice as slowly as people, and by the client's own
-// numbers.
-func TestOxCartMatchesTheClient(t *testing.T) {
+// Each kind goes as a client draws it, by the client's own numbers.
+func TestCartsMatchTheClient(t *testing.T) {
 	number := func(file, name string) float64 {
 		src, err := os.ReadFile("../../client/scripts/" + file)
 		if err != nil {
@@ -206,14 +205,17 @@ func TestOxCartMatchesTheClient(t *testing.T) {
 		v, _ := strconv.ParseFloat(string(m[1]), 64)
 		return v
 	}
-	if got := number("ox_cart.gd", "ROUNDING"); got != cartBuilds[CartKindOx].rounding {
-		t.Errorf("client ROUNDING %v, engine %v", got, cartBuilds[CartKindOx].rounding)
-	}
-	if got := number("ox_cart.gd", "REACH"); got != cartBuilds[CartKindOx].reach {
-		t.Errorf("client REACH %v, engine %v", got, cartBuilds[CartKindOx].reach)
-	}
-	if got := number("village_ox_cart.gd", "OX_CART_PACE"); got*float64(cartBuilds[CartKindOx].stepDivisor) != 1 {
-		t.Errorf("client OX_CART_PACE %v, engine a step every %d ticks", got, cartBuilds[CartKindOx].stepDivisor)
+	for kind, of := range map[CartKind][2]string{CartKindOx: {"ox_cart.gd", "PACE_OX"}, CartKindHorse: {"horse_cart.gd", "PACE_HORSE"}} {
+		build := cartBuilds[kind]
+		if got := number("drawn_cart.gd", "ROUNDING"); got != build.rounding {
+			t.Errorf("client ROUNDING %v, engine %v for %s", got, build.rounding, kind)
+		}
+		if got := number(of[0], "REACH"); got != build.reach {
+			t.Errorf("client REACH %v in %s, engine %v", got, of[0], build.reach)
+		}
+		if got := number("village_cart.gd", of[1]); got*float64(build.stepDivisor) != 1 {
+			t.Errorf("client %s %v, engine a step every %d ticks", of[1], got, build.stepDivisor)
+		}
 	}
 }
 

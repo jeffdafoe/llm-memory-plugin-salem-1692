@@ -1,15 +1,16 @@
 extends SceneTree
 
-## Rendered check of the ox cart (LLM-1578; not a CI suite: the headless renderer
+## Rendered check of the carts (LLM-1578, LLM-1582; not a CI suite: the headless renderer
 ## draws nothing). Runs windowed, by hand:
-##   godot_console --path client --script res://tests/ox_cart_render_check.gd
+##   godot_console --path client --script res://tests/carts_render_check.gd
 ## Drives four carts at twice an ox's pace on the real ground: round a square, along steps
 ## (a road on the slant), and two that stand; a driver walks beside the first. Saves a
-## frame every 0.5 s of driving as OUT_DIR/ox-cart-<n>.png. "-- parade" after the
+## frame every 0.5 s of driving as OUT_DIR/<kind>-<n>.png. "-- parade" after the
 ## script saves one picture instead: every direction with a full, a half and an empty
-## cart. Run the --import step first.
+## cart. "horse" beside it draws horse carts, and one of those that stand is tied to a
+## post. Run the --import step first.
 
-const OUT_DIR := "C:/tmp/llm/ox-cart/check/"
+const OUT_DIR := "C:/tmp/llm/carts/check/"
 const VIEW := Vector2i(1280, 880)
 const W := 50
 const H := 36
@@ -28,10 +29,12 @@ var _man: PaperDoll = null
 var _shot := 0
 var _wait := 0
 var _parade := false
+var _horse := false
 
 
 func _initialize() -> void:
     _parade = OS.get_cmdline_user_args().has("parade")
+    _horse = OS.get_cmdline_user_args().has("horse")
     create_timer(55.0).timeout.connect(quit.bind(2))     # never left running
     process_frame.connect(_build, CONNECT_ONE_SHOT)
 
@@ -73,18 +76,38 @@ func _build() -> void:
         for n in 20:
             steps.append(steps[-1] + (Vector2(32, 0) if n % 2 == 0 else Vector2(0, 32)))
         _drive(steps, 0, 2)
-        _add(Vector2(230, 350), Vector2.LEFT, 2, 0)
+        var tied := _add(Vector2(230, 350), Vector2.LEFT, 2, 0)
+        if _horse:
+            _post_for(tied)
         _add(Vector2(1180, 300), Vector2.UP, 1, 1)
         _man = _driver()
     _shot = 0
 
 
-func _add(at: Vector2, way: Vector2, wood: int, boards: int) -> OxCart:
-    var cart := OxCart.new()
+func _add(at: Vector2, way: Vector2, wood: int, boards: int) -> DrawnCart:
+    var cart: DrawnCart = HorseCart.new() if _horse else OxCart.new()
     _village.add_child(cart)
     cart.start(at, way)
-    cart.set_load(wood, boards)
+    if cart is HorseCart:
+        cart.set_coat_of(str(at))
+        cart.set_load([{}, {"keg": 1}, {"basket": 3}, {"keg": 1, "crate": 1, "sack": 1, "basket": 1}][wood])
+    else:
+        cart.set_load({"wood": wood, "boards": boards})
     return cart
+
+
+func _post_for(cart: HorseCart) -> void:
+    var post := Sprite2D.new()
+    var cell: Array = HorseCartTable.CART["post"][0]
+    post.texture = load(HorseCartTable.CART_SHEET)
+    post.region_enabled = true
+    post.region_rect = Rect2(cell[0], cell[1], cell[2], cell[3])
+    post.centered = false
+    post.offset = Vector2(cell[4], cell[5])
+    post.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+    post.position = cart.pair_at() + Vector2(-80, 0)
+    _village.add_child(post)
+    cart.tie(post.position)
 
 
 func _drive(road: Array, wood: int, boards: int) -> void:
@@ -126,15 +149,17 @@ func _process(_delta: float) -> bool:
                 one[0].lead(_along(one[1], one[2]))
         if _man != null:
             # On the left of the pair, as a drover walks.
-            var cart: OxCart = _driven[0][0]
-            var way: Vector2 = {"south": Vector2.DOWN, "north": Vector2.UP, "east": Vector2.RIGHT, "west": Vector2.LEFT}[cart.ox_facing]
+            var cart: DrawnCart = _driven[0][0]
+            var way: Vector2 = {"south": Vector2.DOWN, "north": Vector2.UP, "east": Vector2.RIGHT, "west": Vector2.LEFT}[cart.team_facing]
             var left := Vector2(way.y, -way.x)
             (_man.get_parent() as Node2D).position = cart.pair_at() + left * (44.0 if way.x == 0.0 else 32.0) + Vector2(0, 6)
-            _man.play(cart.ox_facing + "_drive")
+            if _horse:
+                (_man.get_parent() as Node2D).position = cart.pair_at() + left * (28.0 if way.x == 0.0 else 30.0) + way * 22.0 + Vector2(0, 6)
+            _man.play(cart.team_facing + ("_walk" if _horse else "_drive"))
             _man.pause()
             _man.frame = _shot * 4 % 6
     elif _wait == 4:
         _wait = 0
-        get_root().get_texture().get_image().save_png(OUT_DIR + ("parade.png" if _parade else "ox-cart-%02d.png" % _shot))
+        get_root().get_texture().get_image().save_png(OUT_DIR + ("horse" if _horse else "ox") + ("-parade.png" if _parade else "-%02d.png" % _shot))
         _shot += 1
     return _parade and _shot > 0 or _shot >= SHOTS

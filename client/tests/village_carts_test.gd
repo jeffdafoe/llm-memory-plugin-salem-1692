@@ -1,12 +1,12 @@
 extends SceneTree
 
-## Headless harness for the village's ox cart (LLM-1578, village_ox_cart.gd): what the
-## engine sends (the world read, ox_cart_changed for every tile, a walk of kind "ox_cart",
+## Headless harness for the village's carts (LLM-1578, LLM-1582, village_carts.gd): what the
+## engine sends (the world read, cart_changed for every tile, a walk of kind "cart",
 ## the arrival) through event_client.gd and world.gd's own step, to the cart and its driver
 ## on the map.
 ##
 ## Run headless (CI and local):
-##   godot --headless --path client --script res://tests/village_ox_cart_test.gd
+##   godot --headless --path client --script res://tests/village_carts_test.gd
 ## Exits 0 when every check passes, 1 if any check fails.
 
 const TESTS := [
@@ -20,10 +20,32 @@ const TESTS := [
     "_test_turned_by_hand_while_it_is_still_behind",
     "_test_loading_after_a_turn",
     "_test_the_cart_is_taken_from_under_him",
+    "_test_two_carts_and_the_world_read",
+    "_test_a_horse_cart",
 ]
 const SHEET := "/tilesets/test/villager.png"
 
+## The one cart that most of the tests are about, whether the village has it or not.
+class OneCart extends RefCounted:
+    var carts: Node
+    var it: Node:
+        get: return carts.carts.get("c", null)
+    var cart: DrawnCart:
+        get: return it.cart if it != null else null
+    var _led: Vector2:
+        get: return it._led
+
+    func apply(state) -> void:
+        carts.changed("c", state)
+
+    func leads(npc: String) -> bool:
+        return carts.led_by(npc) != null
+
+    func his_place() -> Vector2:
+        return it.his_place()
+
 var _world: Node2D = null
+var oc: OneCart = null
 var _events = null
 var _failures := 0
 var _checks := 0
@@ -41,12 +63,12 @@ func _run_once() -> void:
         _build()
         call(t)
         _world.objects_node.free()
-        _world.ox_cart.free()
+        _world.carts.free()
         _world.free()
         _events.free()
     for t: String in TESTS:
         _check("harness — %s ran to completion" % t, _completed.has(t), true)
-    print("\n[village_ox_cart_test] %d checks, %d failure(s)" % [_checks, _failures])
+    print("\n[village_carts_test] %d checks, %d failure(s)" % [_checks, _failures])
     quit(1 if _failures > 0 else 0)
 
 
@@ -62,14 +84,15 @@ func _done() -> void:
     _completed[_current] = true
 
 
-## world.gd off the tree, so that nothing is fetched, with its ox cart and one villager.
+## world.gd off the tree, so that nothing is fetched, with its carts and one villager.
 func _build() -> void:
     _world = load("res://scripts/world.gd").new()
     _world._npc_sheets = {SHEET: ImageTexture.create_from_image(Image.create(128, 128, false, Image.FORMAT_RGBA8))}
     _world.objects_node = Node2D.new()
-    _world.ox_cart = Node.new()
-    _world.ox_cart.set_script(load("res://scripts/village_ox_cart.gd"))
-    _world.ox_cart.world = _world
+    _world.carts = load("res://scripts/village_carts.gd").new()
+    _world.carts.world = _world
+    oc = OneCart.new()
+    oc.carts = _world.carts
     _events = load("res://scripts/event_client.gd").new()
     _events.world = _world
     _world.event_client = _events
@@ -88,7 +111,7 @@ func _amos(more := {}) -> Node2D:
 
 
 func _state(x: int, y: int, facing: String, driver := "", wood := 0) -> Dictionary:
-    var s := {"x": x, "y": y, "facing": facing, "wood": wood, "boards": 0}
+    var s := {"x": x, "y": y, "id": "c", "kind": "ox", "facing": facing, "load": {"wood": wood} if wood > 0 else {}}
     if driver != "":
         s["driver"] = driver
     return s
@@ -107,13 +130,14 @@ func _run(seconds: float, each := Callable()) -> void:
     for i in roundi(seconds * 20.0):
         for id in _world.placed_npcs:
             var c: Node2D = _world.placed_npcs[id]
-            if _world.ox_cart.leads(id):
-                _world.ox_cart.walk_driver(c, 0.05)
+            var led: Node = _world.carts.led_by(id)
+            if led != null:
+                led.walk_driver(c, 0.05)
             elif c.has_meta("walking"):
                 _world._tick_npc_walk(c)
-        _world.ox_cart._process(0.05)
-        if _world.ox_cart.cart != null:
-            _world.ox_cart.cart._process(0.05)
+        for cart: Node in _world.carts.carts.values():
+            cart._process(0.05)
+            cart.cart._process(0.05)
         if each.is_valid():
             each.call()
 
@@ -128,15 +152,14 @@ func _pair_of(place: Vector2, way: Vector2) -> Vector2:
 
 
 func _test_the_cart_comes_goes_and_moves() -> void:
-    var oc = _world.ox_cart
     oc.apply(null)
     _check("no cart in the village", oc.cart, null)
     oc.apply(_state(100, 100, "west", "", 3))
     _check("the cart stands where the engine says", oc.cart.pair_at().is_equal_approx(_pair_of(_middle(100, 100), Vector2.LEFT)), true)
-    _check("facing as it says", [oc.cart.ox_facing, oc.cart.cart_facing], ["west", "west"])
+    _check("facing as it says", [oc.cart.team_facing, oc.cart.cart_facing], ["west", "west"])
     _check("with its load", oc.cart._load, 3 * OxCartTable.BOARD_LEVELS)
     _check("among the villagers", oc.cart.get_parent(), _world.objects_node)
-    var first: OxCart = oc.cart
+    var first: DrawnCart = oc.cart
     oc.apply(_state(100, 100, "west", "", 1))
     _check("the same cart, unloaded", [oc.cart == first, oc.cart._load], [true, OxCartTable.BOARD_LEVELS])
     oc.apply(_state(140, 90, "south"))
@@ -152,15 +175,15 @@ const STEP_TIME := 4.0 / 3.0
 ## Lead Amos and the cart over tiles as the engine does: the walk, then a frame a tile.
 func _set_out(tiles: Array, facing: String) -> Node2D:
     var amos := _amos()
-    _world.ox_cart.apply(_state(tiles[0][0], tiles[0][1], facing))
-    _world.ox_cart.apply(_state(tiles[0][0], tiles[0][1], facing, "amos"))
-    _events._on_npc_walking({"id": "amos", "path": _path(tiles), "dest_kind": "ox_cart", "attempt_id": 1})
+    oc.apply(_state(tiles[0][0], tiles[0][1], facing))
+    oc.apply(_state(tiles[0][0], tiles[0][1], facing, "amos"))
+    _events._on_npc_walking({"id": "amos", "path": _path(tiles), "dest_kind": "cart", "attempt_id": 1})
     return amos
 
 
 func _step(from: Array, to: Array, driver := "amos") -> void:
     var facing: String = {[1, 0]: "east", [0, 1]: "south", [-1, 0]: "west", [0, -1]: "north"}[[to[0] - from[0], to[1] - from[1]]]
-    _world.ox_cart.apply(_state(to[0], to[1], facing, driver))
+    oc.apply(_state(to[0], to[1], facing, driver))
 
 
 func _test_a_trip() -> void:
@@ -168,7 +191,6 @@ func _test_a_trip() -> void:
     for i in 9:
         tiles.append([100 + i, 100])
     var amos := _set_out(tiles, "east")
-    var oc = _world.ox_cart
     _check("he is on the way with the oxen", [oc.leads("amos"), amos.has_meta("walking")], [true, true])
     var seen := {"stood": 0, "anims": {}}
     for i in range(1, 9):
@@ -187,7 +209,6 @@ func _test_a_trip() -> void:
 
 func _test_it_waits_when_the_engine_waits() -> void:
     var amos := _set_out([[100, 100], [101, 100], [102, 100], [102, 101], [102, 102]], "east")
-    var oc = _world.ox_cart
     _step([100, 100], [101, 100])
     _run(STEP_TIME)
     # Somebody stands at the turn: the engine says nothing for a while.
@@ -203,7 +224,6 @@ func _test_it_waits_when_the_engine_waits() -> void:
 func _test_it_takes_every_turn_and_never_jumps() -> void:
     var tiles := [[100, 100], [101, 100], [102, 100], [102, 101], [102, 102], [103, 102], [104, 102], [104, 101], [104, 100], [104, 99]]
     _set_out(tiles, "east")
-    var oc = _world.ox_cart
     var seen := {"at": oc._led, "jump": 0.0, "off": 0.0}
     for i in range(1, tiles.size()):
         _step(tiles[i - 1], tiles[i])
@@ -223,8 +243,7 @@ func _test_it_takes_every_turn_and_never_jumps() -> void:
 ## A client that comes while the engine waits. The world read and the people come in
 ## either order.
 func _test_loading_in_the_middle_of_a_wait() -> void:
-    var walk := {"x": 110, "walk": {"id": "amos", "path": _path([[110, 100], [111, 100], [112, 100]]), "dest_kind": "ox_cart", "attempt_id": 5}}
-    var oc = _world.ox_cart
+    var walk := {"x": 110, "walk": {"id": "amos", "path": _path([[110, 100], [111, 100], [112, 100]]), "dest_kind": "cart", "attempt_id": 5}}
     var amos := _amos(walk)
     _run(0.1)
     _check("no cart yet: he is on his way all the same", [oc.cart, amos.has_meta("walking")], [null, true])
@@ -241,7 +260,6 @@ func _test_loading_in_the_middle_of_a_wait() -> void:
 func _test_arriving_while_it_is_still_behind() -> void:
     var tiles := [[100, 100], [101, 100], [102, 100], [102, 101], [102, 102]]
     var amos := _set_out(tiles, "east")
-    var oc = _world.ox_cart
     # A slow connection: the last tiles, the end of the trip and the arrival at once.
     for i in range(1, tiles.size()):
         _step(tiles[i - 1], tiles[i])
@@ -263,7 +281,6 @@ func _test_arriving_while_it_is_still_behind() -> void:
 
 func _test_turned_by_hand() -> void:
     var amos := _amos()
-    var oc = _world.ox_cart
     oc.apply(_state(100, 100, "east"))
     oc.apply(_state(100, 100, "west"))
     _run(0.1)
@@ -277,7 +294,6 @@ func _test_turned_by_hand() -> void:
 
 func _test_the_cart_is_taken_from_under_him() -> void:
     var amos := _set_out([[100, 100], [101, 100], [102, 100]], "east")
-    var oc = _world.ox_cart
     _step([100, 100], [101, 100])
     _run(STEP_TIME)
     oc.apply(null)
@@ -292,7 +308,6 @@ func _test_the_cart_is_taken_from_under_him() -> void:
 func _test_turned_by_hand_while_it_is_still_behind() -> void:
     var tiles := [[100, 100], [101, 100], [102, 100], [102, 101], [102, 102]]
     _set_out(tiles, "east")
-    var oc = _world.ox_cart
     for i in range(1, tiles.size()):
         _step(tiles[i - 1], tiles[i])
     oc.apply(_state(102, 102, "south"))
@@ -316,11 +331,10 @@ func _test_loading_after_a_turn() -> void:
         tiles.append([100 + i, 100])
     tiles.append_array([[109, 101], [109, 102]])
     _set_out(tiles, "east")
-    var oc = _world.ox_cart
     for i in range(1, tiles.size()):
         _step(tiles[i - 1], tiles[i])
     _run(25.0)
-    var saw := [oc.cart.pair_at(), oc.cart.axle_at(), oc.cart.cart_facing, oc.cart.ox_facing]
+    var saw := [oc.cart.pair_at(), oc.cart.axle_at(), oc.cart.cart_facing, oc.cart.team_facing]
     _check("the cart is not straight behind them, or this shows nothing", absf(saw[1].x - saw[0].x) > 20.0, true)
 
     oc.apply(null)
@@ -329,5 +343,57 @@ func _test_loading_after_a_turn() -> void:
     oc.apply(state)
     _check("the pair", oc.cart.pair_at().distance_to(saw[0]) < 0.5, true)
     _check("the cart behind it", oc.cart.axle_at().distance_to(saw[1]) < 3.0, true)
-    _check("facing alike", [oc.cart.cart_facing, oc.cart.ox_facing], [saw[2], saw[3]])
+    _check("facing alike", [oc.cart.cart_facing, oc.cart.team_facing], [saw[2], saw[3]])
+    _done()
+
+
+func _horse(id: String, x: int, y: int, facing: String, more := {}) -> Dictionary:
+    var state := {"id": id, "kind": "horse", "x": x, "y": y, "facing": facing}
+    state.merge(more)
+    return state
+
+
+func _test_two_carts_and_the_world_read() -> void:
+    _world.carts.apply_all([_state(100, 100, "east"), _horse("h", 120, 100, "west")])
+    var ox: DrawnCart = _world.carts.carts["c"].cart
+    var horse: DrawnCart = _world.carts.carts["h"].cart
+    _check("each is drawn as what it is", [ox is OxCart, horse is HorseCart], [true, true])
+    _world.carts.changed("h", _horse("h", 119, 100, "west"))
+    _run(2.0)
+    _check("one goes, the other stays", [_world.carts.carts["h"]._led, _world.carts.carts["c"]._led], [_middle(119, 100), _middle(100, 100)])
+    _world.carts.apply_all([_horse("h", 119, 100, "west")])
+    _check("the next world read has one left", [_world.carts.carts.keys(), _world.carts.carts["h"].cart == horse], [["h"], true])
+    _world.carts.apply_all(null)
+    _check("and one without carts has none", _world.carts.carts.size(), 0)
+    _done()
+
+
+func _test_a_horse_cart() -> void:
+    var amos := _amos()
+    _world.carts.changed("h", _horse("h", 100, 100, "east", {"load": {"keg": 1, "basket": 2}}))
+    _world.carts.changed("h", _horse("h", 100, 100, "east", {"driver": "amos", "load": {"keg": 1, "basket": 2}}))
+    var it: Node = _world.carts.carts["h"]
+    _check("its goods", it.cart._goods, ["keg", "basket", "basket"] as Array[String])
+    _events._on_npc_walking({"id": "amos", "path": _path([[100, 100], [101, 100], [102, 100], [103, 100], [104, 100]]), "dest_kind": "cart", "attempt_id": 1})
+    var api = root.get_node("VillageApi")
+    _check("announced at a walker's pace", is_equal_approx(amos.get_meta("walking")["speed"], api.walk_speed_px_per_s()), true)
+    var seen := {}
+    for i in range(1, 5):
+        _world.carts.changed("h", _horse("h", 100 + i, 100, "east", {"driver": "amos"}))
+        _run(float(api.tile_size) / api.walk_speed_px_per_s(), func():
+            if i > 2:
+                seen[_anim(amos)] = true)
+        _check("tile %d: no more than two behind the engine" % i, _middle(100 + i, 100).x - it._led.x <= 64.0, true)
+    _check("he leads it on foot, without a goad", seen.keys(), ["east_walk"])
+    _check("by its head, on its left", [amos.position.y < it.cart.pair_at().y, amos.position.x > it.cart.pair_at().x], [true, true])
+    var post := Node2D.new()
+    post.position = _middle(108, 100)
+    _world.placed_objects["post"] = post
+    _world.carts.changed("h", _horse("h", 104, 100, "east", {"post": "post"}))
+    _run(3.0)
+    _check("tied to the post", [it.cart._post, it.cart._rope.visible], [post.position, true])
+    _world.carts.changed("h", _horse("h", 104, 100, "east", {"driver": "amos"}))
+    _check("and loose again", [it.cart._post, it.cart._rope.visible], [null, false])
+    _world.placed_objects.clear()
+    post.free()
     _done()

@@ -118,8 +118,8 @@ func _test_a_corner_keeps_the_pole_and_is_rounded() -> void:
     _drive(cart, [Vector2(700, 1000), corner, Vector2(1000, 1400)], func():
         seen.reach = maxf(seen.reach, absf(cart.pair_at().distance_to(cart.axle_at()) - OxCart.REACH))
         seen.corner = minf(seen.corner, cart.pair_at().distance_to(corner))
-        if seen.ox[-1] != cart.ox_facing:
-            seen.ox.append(cart.ox_facing)
+        if seen.ox[-1] != cart.team_facing:
+            seen.ox.append(cart.team_facing)
         if seen.cart[-1] != cart.cart_facing:
             seen.cart.append(cart.cart_facing))
     _check("the pole keeps its length", seen.reach < 0.01, true)
@@ -139,8 +139,8 @@ func _test_a_stepped_road_is_driven_straight() -> void:
     _drive(cart, road, func():
         if cart.pair_at().x < 1100:
             return
-        if not seen.ox.has(cart.ox_facing):
-            seen.ox.append(cart.ox_facing)
+        if not seen.ox.has(cart.team_facing):
+            seen.ox.append(cart.team_facing)
         if not seen.cart.has(cart.cart_facing):
             seen.cart.append(cart.cart_facing)
         # The middle of the steps runs half a step beside their first corner.
@@ -156,11 +156,11 @@ func _test_the_load() -> void:
     var cart := _cart(Vector2.ZERO, Vector2.LEFT)
     var loads: Array = OxCartTable.CELLS["west-load"]
     _check("empty at first", cart._cart.cells[2], loads[0])
-    cart.set_load(3, 2)
+    cart.set_load({"wood": 3, "boards": 2})
     _check("a full load", cart._cart.cells[2], loads[-1])
-    cart.set_load(0, 1)
+    cart.set_load({"boards": 1})
     _check("some boards", cart._cart.cells[2], loads[1])
-    cart.set_load(9, -4)
+    cart.set_load({"wood": 9, "boards": -4})
     _check("no more than there are pictures for", cart._cart.cells[2], loads[(OxCartTable.WOOD_LEVELS - 1) * OxCartTable.BOARD_LEVELS])
     cart.free()
     _done()
@@ -240,9 +240,9 @@ func _test_jumps_and_going_back() -> void:
     cart = _cart(Vector2.ZERO, Vector2.RIGHT)
     _drive(cart, [Vector2.ZERO, Vector2(0, 50)])
     var pole := (cart.pair_at() - cart.axle_at()).normalized()
-    _check("in a turn the two face apart", [cart.ox_facing, cart.cart_facing], ["south", "east"])
+    _check("in a turn the two face apart", [cart.team_facing, cart.cart_facing], ["south", "east"])
     cart.lead(Vector2(2000, 2000))
-    _check("a jump in a turn puts both in line along the pole", [cart.ox_facing, cart.cart_facing], ["east", "east"])
+    _check("a jump in a turn puts both in line along the pole", [cart.team_facing, cart.cart_facing], ["east", "east"])
     _check("which keeps its direction", (cart.pair_at() - cart.axle_at()).normalized().is_equal_approx(pole), true)
     cart.free()
     _done()

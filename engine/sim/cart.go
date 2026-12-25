@@ -105,7 +105,7 @@ var cartBuilds = map[CartKind]*cartBuild{
 	},
 	// Four places on the cart, for one piece of anything each.
 	CartKindHorse: {
-		stepDivisor: 1, rounding: 48, reach: 65,
+		stepDivisor: 1, rounding: 64, reach: 65,
 		teamHalfLength: 28, teamHalfWidth: 12, cartHalfLength: 28, cartHalfWidth: 18,
 		goods: map[string]int{"basket": 4, "keg": 4, "sack": 4, "bundle": 4, "crate": 4}, room: 4,
 	},
