@@ -313,7 +313,7 @@ func TestSawmillGoodsMigration_Integration(t *testing.T) {
 		dear     = `item_recipe WHERE output_item = 'business_repair' AND retail_price = 22`
 		cheap    = `item_recipe WHERE output_item = 'business_repair' AND retail_price = 16`
 		sawn     = `item_recipe WHERE output_item IN ('board', 'firewood') AND inputs = '[{"item": "log", "qty": 2}]'`
-		looks    = `asset_state_tag WHERE tag LIKE 'stock-log-%' OR tag LIKE 'stock-board-%' OR tag LIKE 'stock-firewood-%'`
+		looks    = `asset_state_tag t JOIN asset_state s ON s.id = t.state_id JOIN asset a ON a.id = s.asset_id WHERE a.category = 'sawmill' AND t.tag LIKE 'stock-%'`
 		logPrice = `item_recipe WHERE output_item = 'log' AND wholesale_price = 2 AND retail_price = 3`
 	)
 	check("no sawmill", map[string]int{boards: 0, dear: 0, cheap: 1, sawn: 2, looks: 9, logPrice: 1})
