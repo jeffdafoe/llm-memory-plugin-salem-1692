@@ -173,7 +173,7 @@ func _dust(was_cutting: bool, delta: float) -> void:
         dust_from = dust_at
         dust_to = dust_from - 1.0      # under way
     elif was_cutting and not biting(at):
-        dust_to = dust_at
+        dust_to = dust_at - delta      # when the saw last moved
 
 
 ## Whether a grain is in the air.
