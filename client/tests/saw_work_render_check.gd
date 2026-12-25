@@ -18,7 +18,12 @@ func _run() -> void:
         quit(1)
         return
     _out = args[0]
-    _shots = int(float(args[1] if args.size() > 1 else "20") * 12.0)
+    var seconds := args[1] if args.size() > 1 else "20"
+    _shots = int(float(seconds) * 12.0) if seconds.is_valid_float() else 0
+    if _shots < 1:
+        printerr("give a number of seconds, not ", seconds)
+        quit(1)
+        return
     root.size = Vector2i(960, 640)
     var ground := ColorRect.new()
     ground.color = Color("6a9a45")
@@ -50,6 +55,7 @@ func _shoot() -> void:
         if root.get_texture().get_image().save_jpg(path, 0.95) != OK:
             printerr("cannot write ", path)
             quit(1)
+            return
     _n += 1
     if _n >= _shots + 4:
         quit()

@@ -90,9 +90,9 @@ BEGIN
        SET sheet = EXCLUDED.sheet, src_x = EXCLUDED.src_x, src_y = EXCLUDED.src_y, src_w = EXCLUDED.src_w,
            src_h = EXCLUDED.src_h, frame_count = EXCLUDED.frame_count, frame_rate = EXCLUDED.frame_rate;
     -- Day and night: the day/night switch flips the mill's two looks (LLM-1215).
-    DELETE FROM asset_state_tag t USING asset_state s WHERE s.id = t.state_id AND s.asset_id = mill;
+    DELETE FROM asset_state_tag t USING asset_state s WHERE s.id = t.state_id AND s.asset_id = mill AND s.state IN ('default', 'lit');
     INSERT INTO asset_state_tag (state_id, tag)
-    SELECT id, CASE state WHEN 'lit' THEN 'night-active' ELSE 'day-active' END FROM asset_state WHERE asset_id = mill;
+    SELECT id, CASE state WHEN 'lit' THEN 'night-active' ELSE 'day-active' END FROM asset_state WHERE asset_id = mill AND state IN ('default', 'lit');
     -- The lantern by the saw.
     INSERT INTO asset_state_light (state_id, color, radius, energy, offset_x, offset_y, flicker_amplitude, flicker_period_ms, pair_offset_x)
     SELECT id, '#FFB872', 130, 1, 44, -68, 0.1, 1500, 0 FROM asset_state WHERE asset_id = mill AND state = 'lit'
