@@ -436,6 +436,32 @@ func TestWrightJob_RepairTakesBoards(t *testing.T) {
 	}
 }
 
+// A board that he parts with during the work: nothing lands and nothing is drawn, also
+// not the nails, which he has.
+func TestWrightJob_RepairLandsWithAllOrNothing(t *testing.T) {
+	w, done := buildWrightWorld(t)
+	defer done()
+	mustSend(t, w, func(world *sim.World) { world.Settings.StallBoardsPerRepair = 2 })
+	id := bookWrightJob(t, w, sim.BusinessRepairKind, 22, 0)
+	giveLewis(t, w, sim.NailItemKind, 5)
+	giveLewis(t, w, sim.BoardItemKind, 2)
+	standOutside(t, w)
+	if _, err := w.Send(sim.StartRepair("lewis")); err != nil {
+		t.Fatalf("StartRepair: %v", err)
+	}
+	giveLewis(t, w, sim.BoardItemKind, 1)
+	forceComplete(t, w)
+	if nails, boards := inventoryOf(t, w, "lewis", sim.NailItemKind), inventoryOf(t, w, "lewis", sim.BoardItemKind); nails != 5 || boards != 1 {
+		t.Errorf("%d nails and %d boards, want 5 and 1", nails, boards)
+	}
+	if got := objectOf(t, w, "stall").Wear; got != 200 {
+		t.Errorf("wear = %d, want 200", got)
+	}
+	if o := orderOf(t, w, id); o == nil || o.State == sim.OrderStateDelivered || o.State == sim.OrderStateExpired {
+		t.Errorf("order = %+v, want it open", o)
+	}
+}
+
 // An owner whose business is badly worn mends it with nails alone: a village without a
 // board to sell must not leave him stuck (LLM-446).
 func TestOwnerRepair_TakesNoBoards(t *testing.T) {

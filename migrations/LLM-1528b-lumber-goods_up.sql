@@ -43,9 +43,16 @@ INSERT INTO item_recipe (output_item, output_qty, rate_qty, rate_per_hours, inpu
     ('board', 4, 2, 1, '[{"item": "log", "qty": 2}]', 2, 3)
 ON CONFLICT (output_item) DO UPDATE
    SET output_qty = EXCLUDED.output_qty, rate_qty = EXCLUDED.rate_qty, rate_per_hours = EXCLUDED.rate_per_hours, inputs = EXCLUDED.inputs, updated_at = now();
--- Firewood keeps its prices.
-UPDATE item_recipe SET output_qty = 6, rate_qty = 6, rate_per_hours = 1, inputs = '[{"item": "log", "qty": 2}]', updated_at = now()
- WHERE output_item = 'firewood';
+-- Firewood, which a village made from the bare schema does not have yet. Where it is, it
+-- keeps its words and its prices.
+INSERT INTO item_kind (name, display_label, category, sort_order, capabilities, display_label_singular, display_label_plural, description)
+VALUES ('firewood', 'Firewood', 'material', 0, '{portable}', 'bundle of firewood', 'bundles of firewood',
+        'Split logs of oak and maple, seasoned dry enough to burn well.')
+ON CONFLICT (name) DO NOTHING;
+INSERT INTO item_recipe (output_item, output_qty, rate_qty, rate_per_hours, inputs, wholesale_price, retail_price) VALUES
+    ('firewood', 6, 6, 1, '[{"item": "log", "qty": 2}]', 1, 2)
+ON CONFLICT (output_item) DO UPDATE
+   SET output_qty = EXCLUDED.output_qty, rate_qty = EXCLUDED.rate_qty, rate_per_hours = EXCLUDED.rate_per_hours, inputs = EXCLUDED.inputs, updated_at = now();
 
 DO $$
 DECLARE

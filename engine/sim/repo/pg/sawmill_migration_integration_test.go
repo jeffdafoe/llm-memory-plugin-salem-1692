@@ -316,20 +316,21 @@ func TestSawmillGoodsMigration_Integration(t *testing.T) {
 		looks    = `asset_state_tag WHERE tag LIKE 'stock-log-%' OR tag LIKE 'stock-board-%' OR tag LIKE 'stock-firewood-%'`
 		logPrice = `item_recipe WHERE output_item = 'log' AND wholesale_price = 2 AND retail_price = 3`
 	)
-	check("no sawmill", map[string]int{boards: 0, dear: 0, cheap: 1, sawn: 1, looks: 9, logPrice: 1})
+	check("no sawmill", map[string]int{boards: 0, dear: 0, cheap: 1, sawn: 2, looks: 9, logPrice: 1})
 	// The live village's firewood: made of nothing, and by nobody.
-	if _, err := f.Pool.Exec(t.Context(), `INSERT INTO item_kind (name, display_label, category) VALUES ('firewood', 'Firewood', 'material') ON CONFLICT (name) DO NOTHING`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.Pool.Exec(t.Context(), `INSERT INTO item_recipe (output_item, output_qty, rate_qty, rate_per_hours, inputs, wholesale_price, retail_price) VALUES ('firewood', 1, 2, 1, '[]', 1, 2)`); err != nil {
+	if _, err := f.Pool.Exec(t.Context(), `UPDATE item_recipe SET output_qty = 1, rate_qty = 2, inputs = '[]', retail_price = 4 WHERE output_item = 'firewood'`); err != nil {
 		t.Fatal(err)
 	}
 	seedArcheryRange(t, f)
 	mustSaw(t, f, "up")
 	for range 2 {
 		mustSaw(t, f, "goods up")
-		check("with the sawmill", map[string]int{boards: 1, dear: 1, sawn: 2, looks: 9, logPrice: 1})
+		check("with the sawmill", map[string]int{boards: 1, dear: 1, sawn: 2, looks: 9, logPrice: 1,
+			`item_recipe WHERE output_item = 'firewood' AND retail_price = 4`: 1})
 	}
+	// The building's own file, run again, leaves the stacks their looks.
+	mustSaw(t, f, "up")
+	check("part 1 again", map[string]int{looks: 9})
 	// A setting or a price that somebody has changed since stays.
 	for _, q := range []string{`UPDATE setting SET value = '1' WHERE key = 'stall_boards_per_repair'`, `UPDATE item_recipe SET retail_price = 5 WHERE output_item = 'board'`} {
 		if _, err := f.Pool.Exec(t.Context(), q); err != nil {
@@ -340,8 +341,20 @@ func TestSawmillGoodsMigration_Integration(t *testing.T) {
 	check("changed since", map[string]int{boards: 0, `setting WHERE key = 'stall_boards_per_repair' AND value = '1'`: 1,
 		`item_recipe WHERE output_item = 'board' AND retail_price = 5`: 1})
 
+	// The down takes only its own: a tag and a look that somebody else gave a stack stay.
+	for _, q := range []string{
+		`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h) SELECT asset_id, 'snowy', sheet, 0, 0, src_w, src_h FROM asset_state s JOIN asset a ON a.id = s.asset_id WHERE a.name = 'Log Stack' AND state = 'default'`,
+		`INSERT INTO asset_state_tag (state_id, tag) SELECT s.id, 'day-active' FROM asset_state s WHERE s.state = 'snowy'`,
+		`UPDATE village_object o SET current_state = CASE a.name WHEN 'Log Stack' THEN 'snowy' ELSE 'low' END FROM asset a WHERE a.id = o.asset_id AND a.category = 'sawmill'`,
+	} {
+		if _, err := f.Pool.Exec(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
 	mustSaw(t, f, "goods down")
-	check("down", map[string]int{`setting WHERE key = 'stall_boards_per_repair'`: 0, cheap: 1, sawn: 0, looks: 0,
+	check("down", map[string]int{`asset_state_tag t JOIN asset_state s ON s.id = t.state_id WHERE s.state = 'snowy'`: 1,
+		`village_object WHERE current_state = 'snowy'`: 1, `village_object WHERE current_state IN ('low', 'empty')`: 0,
+		`setting WHERE key = 'stall_boards_per_repair'`: 0, cheap: 1, sawn: 0, looks: 0,
 		`item_kind WHERE name = 'board'`: 0, logPrice: 1, `item_recipe WHERE output_item = 'firewood' AND inputs = '[]'`: 1})
 	mustSaw(t, f, "down")
 	mustSaw(t, f, "up")
