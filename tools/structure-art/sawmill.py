@@ -45,7 +45,7 @@ sys.path.insert(0, HERE)
 
 import build as B       # noqa: E402  (the kit is on the path above)
 import plants as P      # noqa: E402
-import inn as I         # noqa: E402
+import house_kit as I   # noqa: E402
 import mill as M        # noqa: E402  (the wheel)
 import wood as Wd       # noqa: E402
 import workshop as Wk   # noqa: E402

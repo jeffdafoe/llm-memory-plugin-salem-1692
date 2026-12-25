@@ -32,7 +32,7 @@ any other building's, so it stands square and solid: the long front faces
 down, in the light; the east end faces down and right, in shade. The
 painting kit (build, plants, fences) lives in tools/landscape-art; the
 generic face painters (window, clapboards, footing, shingles) come from
-inn.py.
+house_kit.py.
 """
 
 import argparse
@@ -50,7 +50,7 @@ sys.path.insert(0, HERE)
 import build as B       # noqa: E402  (the kit is on the path above)
 import plants as P      # noqa: E402
 import fences as F      # noqa: E402
-import inn as I         # noqa: E402
+import house_kit as I   # noqa: E402
 
 OUT_DIR = os.path.join(B.ROOT, "client", "assets", "structures")
 DENSITY = 2

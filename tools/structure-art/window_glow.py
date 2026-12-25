@@ -46,11 +46,12 @@ import inn
 import ironmaster_cottage
 import meeting_house
 import mill
+import painted_house
 import tavern
 import workshop
 
-ART = inn.OUT_DIR
-CLIENT = os.path.join(inn.B.ROOT, "client", "scripts", "window_light.gd")
+ART = painted_house.OUT_DIR
+CLIENT = os.path.join(painted_house.SCRIPTS, "window_light.gd")
 DENSITY = 2
 WINDOW_PAD, FURNACE_PAD = 48, 76     # pack px round the building's frame: the ground light runs past it
 
@@ -99,10 +100,10 @@ def of_meeting_house(m):
 
 
 def of_inn(m):
-    return dict(walls=[box(m.front(0), 0, m.UW, 0, m.E - m.OV), outline(m.side(m.UW), m.gable_outline())],
-                windows=[("front", w[0], w[1], w[3], 1.0 - w[5]) for w in m.LOWER]
-                + [("east", 9.0, 19.0, 27.0, 0.8), ("east", 42.0, 48.5, 27.0, 0.5)],
-                door="front", lantern=(m.DOOR[0] - 4.4, m.DOOR[2] - 4.0))
+    # The common room's two windows and the one in the west end. The dormer has its painted light only.
+    return dict(walls=[box(m.front(0), 0, m.UW, 0, m.E), box(m.side(0), 0, m.VD, 0, m.E)],
+                windows=[("front", 25.5, 34.5, 32.0, 0.8), ("front", 109.0, 118.0, 32.0, 1.0), ("west", 13.0, 22.5, 31.0, 0.5)],
+                door="front", lantern=(m.DOOR[1] + 7.0, 23.0))
 
 
 def of_tavern(m):

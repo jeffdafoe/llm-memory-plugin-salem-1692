@@ -23,8 +23,8 @@ const GLOWS := {
         "door": preload("res://assets/structures/tavern-door-glow.png"), "door_at": Vector2(-11, -28),
     },
     "res://assets/structures/inn.png": {
-        "glow": preload("res://assets/structures/inn-glow.png"), "glow_at": Vector2(-171, -125),
-        "door": preload("res://assets/structures/inn-door-glow.png"), "door_at": Vector2(-120, -42),
+        "glow": preload("res://assets/structures/inn-glow.png"), "glow_at": Vector2(-266, -164),
+        "door": preload("res://assets/structures/inn-door-glow.png"), "door_at": Vector2(-14, -26),
     },
     "res://assets/structures/workshop.png": {
         "glow": preload("res://assets/structures/workshop-glow.png"), "glow_at": Vector2(-171, -95),

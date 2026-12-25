@@ -24,7 +24,7 @@ yard behind a wattle fence: a Scot's garden.
 Seen corner-on like every building, with the Inn's and the Workshop's turn:
 the front faces down and left, in the light; the gable end faces down and
 right, in shade. The generic pieces (clapboard, casements, shingles, the
-sill wall, the shrink) are the Inn's (inn.py), the fieldstone the
+sill wall, the shrink) are house_kit.py's, the fieldstone the
 Bloomery's (bloomery.py); the painting kit lives in tools/landscape-art.
 """
 
@@ -44,7 +44,7 @@ sys.path.insert(0, HERE)
 import build as B       # noqa: E402  (the kit is on the path above)
 import plants as P      # noqa: E402
 import fences as F      # noqa: E402
-import inn as I         # noqa: E402  (the Inn's generic pieces: they take a face, not the Inn's plan)
+import house_kit as I   # noqa: E402  (pieces that take a face, not a plan)
 import bloomery as Bl   # noqa: E402  (the fieldstone)
 
 OUT_DIR = os.path.join(B.ROOT, "client", "assets", "structures")

@@ -35,7 +35,7 @@ Seen corner-on like every building, but turned the other way from the Inn's:
 the near corner is the west one, so the west end with its wheel faces down
 and left, in the light, and the long front faces down and right, in shade.
 The generic pieces (casements, clapboard, shingles, the stone sill wall, the
-shrink) are the Inn's (inn.py), the cart wheel the Workshop's; the painting
+shrink) are house_kit.py's, the cart wheel the Workshop's; the painting
 kit lives in tools/landscape-art.
 """
 
@@ -54,7 +54,7 @@ sys.path.insert(0, HERE)
 import build as B       # noqa: E402  (the kit is on the path above)
 import plants as P      # noqa: E402
 import fences as F      # noqa: E402
-import inn as I         # noqa: E402  (the Inn's generic pieces: they take a face, not the Inn's plan)
+import house_kit as I   # noqa: E402  (pieces that take a face, not a plan)
 import workshop as W    # noqa: E402  (its cart wheel and plank boards)
 
 OUT_DIR = os.path.join(B.ROOT, "client", "assets", "structures")

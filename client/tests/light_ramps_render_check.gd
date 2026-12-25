@@ -11,7 +11,7 @@ extends SceneTree
 const TerrainRenderer = preload("res://scripts/terrain_renderer.gd")
 ## [live id, asset id, sheet, frame size, anchor px, light radius, tags, x]
 const BUILDINGS := [
-    ["019d98af-ac9b-7833-8e03-5a7015bb5b0c", "cc041321-f924-4204-ad41-0e6688cafb0e", "inn", Vector2(352, 400), Vector2(180, 314), ["business", "lodging"], -420],
+    ["019d98af-ac9b-7833-8e03-5a7015bb5b0c", "cc041321-f924-4204-ad41-0e6688cafb0e", "inn", Vector2(376, 336), Vector2(170, 272), ["business", "lodging"], -420],
     ["019e0e3c-56fb-71a2-96b3-0f0740b6077b", "6d5f8a2a-e5e8-4bb8-a867-40d96b2435ca", "workshop", Vector2(304, 256), Vector2(142, 180), ["business"], -90],
     ["019d9dd2-846d-7648-90ed-0744921c130f", "247ac978-d75a-44c9-8287-4aa6c0840d8d", "house_west_small", Vector2(256, 256), Vector2(144, 181), [], 210],
     ["019da653-985d-7d6b-886f-6520b275655e", "f77dcbcb-e869-4ede-80c6-62abb5726fdf", "house_south_small", Vector2(256, 256), Vector2(144, 181), [], 470],
