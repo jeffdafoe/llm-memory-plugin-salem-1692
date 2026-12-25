@@ -762,6 +762,10 @@ type Payload struct {
 	// generic looping coda renders.
 	NeedRedirect *NeedRedirectView
 
+	// CartRound is the round that the subject drives with the ox cart (LLM-1578), nil for
+	// everybody else.
+	CartRound *sim.CartRoundView
+
 	// CartLoads tells the keeper of the yard what goes by the ox cart (LLM-1578).
 	CartLoads *CartLoadsView
 

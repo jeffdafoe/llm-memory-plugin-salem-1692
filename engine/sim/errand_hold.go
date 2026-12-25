@@ -347,8 +347,8 @@ func DegeneracyThinned(a *ActorSnapshot) bool {
 // RestockCuesWithheld reports whether perception leaves the restock cues out of a's
 // prompt for a reason that is not in its stock: the evening at the tavern
 // (ErrandsYieldToLeisure), a live summons (SummonsActive), the court in session in
-// the room it is in (AtCourt, from atCourt), or the degeneracy thinning
-// (DegeneracyThinned). firstActionableLowEntry asks it so that no restock wake is
+// the room it is in (AtCourt, from atCourt), the degeneracy thinning
+// (DegeneracyThinned), or a round with the ox cart (CartRound, LLM-1578). firstActionableLowEntry asks it so that no restock wake is
 // stamped for a prompt that will not carry the section the wake points at.
 //
 // A villager who is ANSWERING the court is not in this list: tryStampWarrant already
@@ -358,5 +358,5 @@ func RestockCuesWithheld(snap *Snapshot, a *ActorSnapshot) bool {
 	if snap == nil || a == nil {
 		return false
 	}
-	return ErrandsYieldToLeisure(snap, a) || SummonsActive(snap, a) || a.AtCourt || DegeneracyThinned(a)
+	return ErrandsYieldToLeisure(snap, a) || SummonsActive(snap, a) || a.AtCourt || DegeneracyThinned(a) || a.CartRound != nil
 }

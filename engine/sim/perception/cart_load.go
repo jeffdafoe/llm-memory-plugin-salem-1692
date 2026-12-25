@@ -166,7 +166,7 @@ func renderCartLoads(b *strings.Builder, v *CartLoadsView) {
 	}
 	b.WriteString("## The ox cart\n")
 	if len(v.Explain) > 0 {
-		fmt.Fprintf(b, "Nobody carries off more than %s at a time. A business that wants more has it brought by your ox cart: %s of the price are for the cart, so ask that much more.\n",
+		fmt.Fprintf(b, "Nobody carries off more than %s at a time. A business that wants more has it brought by your ox cart, which goes out at 4 in the afternoon: %s of the price are for the cart, so ask that much more.\n",
 			strings.Join(v.Explain, " or "), coinsPhrase(sim.CartLoadFee))
 	}
 	for _, l := range v.Loads {
@@ -177,4 +177,35 @@ func renderCartLoads(b *strings.Builder, v *CartLoadsView) {
 		b.WriteString("\n")
 	}
 	b.WriteString("\n")
+}
+
+// renderCartRound writes the round for the man who drives it. The engine sends him, so
+// there is nothing for him to do about it; what he can do is talk to whoever is there.
+func renderCartRound(b *strings.Builder, v *sim.CartRoundView) {
+	if v == nil {
+		return
+	}
+	b.WriteString("## Your round with the ox cart\n")
+	after := "Then you bring the cart home."
+	if len(v.Next) > 0 {
+		places := make([]string, len(v.Next))
+		for i, p := range v.Next {
+			places[i] = sanitizeInline(p)
+		}
+		if v.ToCart {
+			fmt.Fprintf(b, "It is time for the ox cart to go out, and you drive it. The wood on it is for %s. You are on your way to the cart now.\n\n", joinPhrases(places))
+			return
+		}
+		after = fmt.Sprintf("The rest is for %s, and then you bring the cart home.", joinPhrases(places))
+	}
+	switch {
+	case v.ToCart:
+		b.WriteString("You are on your way to the ox cart.\n\n")
+		return
+	case v.Brought != "":
+		fmt.Fprintf(b, "You have just set down %s. %s ", sanitizeInline(v.Brought), after)
+	default:
+		fmt.Fprintf(b, "You are out with the ox cart, bringing wood that is paid for. %s ", after)
+	}
+	b.WriteString("You go on in a moment, and you do not leave the oxen meanwhile. If somebody is here, you have time for a word with them.\n\n")
 }

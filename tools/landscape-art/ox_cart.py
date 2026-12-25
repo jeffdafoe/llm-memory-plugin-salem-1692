@@ -207,6 +207,14 @@ def side_pole(d):
     W.timber(d, [Bed.p(8.0 - 21.0 * k / 10, mid, BED - 1.6 + 2.0 * k / 10 + 0.5 * math.sin(k * 0.6)) for k in range(11)], 2.7, 2.1, 0.55)
 
 
+def side_stand(d):
+    """The whole pole, with nobody in front of it, on the prop that holds the bed level
+    while the oxen are away."""
+    mid = WIDTH / 2 + 1.0
+    W.timber(d, [Bed.p(-16.5 + 0.35 * k, mid - 0.6, (BED + 0.6) * k / 4) for k in range(5)], 2.2, 1.8, 0.4)
+    W.timber(d, [Bed.p(8.0 - 31.0 * k / 12, mid, BED - 1.6 + 2.0 * k / 12 + 0.5 * math.sin(k * 0.6)) for k in range(13)], 2.7, 1.8, 0.55)
+
+
 def side_back(d, turn):
     p, bed = Bed.p, BED
     wheel(d, WIDTH + 1.2, turn, 0.55)
@@ -589,7 +597,8 @@ def cart(facing):
     else:
         parts, args, shadow = (slant_pole, slant_back, slant_load, slant_front), (coming,), slant_shadow(coming, mirror)
     pole, back, load, front = parts
-    return {"shadow": [shadow], "pole": [one(pole, *args)], "back": [one(back, *args, t) for t in range(TURNS)],
+    stand = {"stand": [one(side_stand)]} if side else {}       # in the pole's place, in the yard at night
+    return {"shadow": [shadow], "pole": [one(pole, *args)], **stand, "back": [one(back, *args, t) for t in range(TURNS)],
             "load": [one(load, *args, w, b) for w, b in LOADS], "front": [one(front, *args, t) for t in range(TURNS)]}
 
 

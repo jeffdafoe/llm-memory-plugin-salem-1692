@@ -20,6 +20,7 @@ const FAR_OX := -12.0
 const NEAR_OX := 11.0
 
 var _load := 0
+var _on_prop := false               # no oxen: the pole rests on its prop (painted side on)
 var _far: Part
 var _pole: Part
 var _cart: Part
@@ -39,6 +40,14 @@ func set_load(goods: Dictionary) -> void:
     _load = clampi(int(goods.get("wood", 0)), 0, OxCartTable.WOOD_LEVELS - 1) * OxCartTable.BOARD_LEVELS + clampi(int(goods.get("boards", 0)), 0, OxCartTable.BOARD_LEVELS - 1)
     if not _track.is_empty():
         _show()
+
+func set_hitched(hitched: bool) -> void:
+    _far.visible = hitched
+    _near.visible = hitched
+    if _on_prop == hitched:
+        _on_prop = not hitched
+        if not _track.is_empty():
+            _show()
 
 func _face(anew: bool) -> void:
     team_facing = _view(_track[-1] - _tail(ROUNDING), 4, "" if anew else team_facing)
@@ -66,4 +75,7 @@ func _show() -> void:
     _cart.show_cells(_axle, [cells[cart_facing + "-shadow"][0], cells[cart_facing + "-back"][turn], cells[cart_facing + "-load"][_load], cells[cart_facing + "-front"][turn]])
     # A hair behind the pair: so behind the near ox, and behind the cart unless the
     # cart is farther up the screen.
-    _pole.show_cells(_axle, [cells[cart_facing + "-pole"][0]], Vector2(0, _pair.y - _axle.y - 1.0))
+    var pole: Array = cells[cart_facing + "-pole"]
+    if _on_prop:
+        pole = cells.get(cart_facing + "-stand", pole)
+    _pole.show_cells(_axle, [pole[0]], Vector2(0, _pair.y - _axle.y - 1.0))

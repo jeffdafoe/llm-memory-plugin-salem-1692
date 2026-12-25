@@ -210,6 +210,10 @@ type Order struct {
 	// Set only inside the command that flips the order Delivered, like notNeeded: it
 	// only rides the OrderDelivered event.
 	byMessenger bool
+
+	// broughtBy is who brought a load with the ox cart, and has the CartFee for it
+	// (cart_round.go). Set only inside the command that flips the order Delivered.
+	broughtBy ActorID
 }
 
 // CloneOrder deep-copies an Order. ConsumerIDs slice is copied (Order
@@ -412,13 +416,15 @@ func finalizeOrderTerminal(w *World, o *Order, terminal OrderState, at time.Time
 		return
 	}
 	o.State = terminal
+	if terminal == OrderStateDelivered {
+		t := at
+		o.DeliveredAt = &t
+	}
 	if o.CartFee > 0 && terminal != OrderStateExpired {
 		settleCartLoad(w, o, terminal)
 	}
 	switch terminal {
 	case OrderStateDelivered:
-		t := at
-		o.DeliveredAt = &t
 		w.emit(&OrderDelivered{
 			OrderID:     o.ID,
 			BuyerID:     o.BuyerID,

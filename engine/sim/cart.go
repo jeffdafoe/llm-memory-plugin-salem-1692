@@ -65,7 +65,10 @@ var (
 	ErrCartLoad       = errors.New("no such load")
 	ErrCartTooFar     = errors.New("too far from the cart to take it")
 	ErrCartNotTheirs  = errors.New("the cart belongs to somebody else")
+	ErrCartNoYard     = errors.New("the cart belongs to no yard, and goes on no round")
+	ErrCartNoLoads    = errors.New("there is no load for the cart to bring")
 	ErrCannotDriveNow = errors.New("cannot take the cart now")
+	ErrOnCartRound    = errors.New("you are out with the ox cart, and the loads on it are paid for — see the round through first")
 	ErrLeadsCart      = errors.New("you are leading a cart, and cannot leave it on the road — see it to its place first")
 )
 
@@ -134,6 +137,13 @@ type Cart struct {
 	Load   CartLoad
 	// Post is the hitching post the team is tied to, empty when it is not.
 	Post VillageObjectID
+	// Home is where a yard's cart belongs; nil for every other. A cart with a home goes
+	// out on a round every day that there is a load to bring (cart_round.go), SetOut is
+	// when it last did.
+	Home   *CartStand
+	SetOut time.Time
+	// Unhitched: the cart stands there without its team, as a yard's cart does at night.
+	Unhitched bool
 
 	// The last blocks it came over, oldest first, for a client that comes when the
 	// cart is not straight behind its team (Trail), and for the engine after a restart
@@ -188,6 +198,9 @@ func (c *Cart) heading() cartHeading {
 
 // Valid reports whether a cart from outside the engine is one it can have.
 func (c *Cart) Valid() bool {
+	if c.Home != nil && (!inCartMap(c.Home.At) || (&Cart{Facing: c.Home.Facing}).heading() == cartAnyway) {
+		return false
+	}
 	return c.ID != "" && cartBuilds[c.Kind] != nil && c.heading() != cartAnyway && inCartMap(c.At) && cartBuilds[c.Kind].carries(c.Load)
 }
 
@@ -336,6 +349,10 @@ func PlaceCart(c Cart, now time.Time) Command {
 			if c.Owner == "" {
 				c.Owner = was.Owner
 			}
+			if c.Home == nil {
+				c.Home = was.Home
+			}
+			c.SetOut = was.SetOut
 		}
 		build := cartBuilds[c.Kind]
 		switch {
@@ -463,7 +480,7 @@ func driveCart(w *World, id ActorID, cart CartID, post VillageObjectID, now time
 	case !mayTakeCart(w, a, c):
 		return trip, ErrCartNotTheirs
 	case a.Kind == KindPC || actorIsAmbient(w, a) || actorAsleepAt(a, now) || actorIsResting(a, now) || a.SourceActivity != nil ||
-		a.State == StateLaboring || a.InsideStructureID != "" || RouteInFlight(w, id):
+		a.State == StateLaboring || a.InsideStructureID != "" || w.ActiveRoutes[id].InFlight() || LeadsCart(w, id):
 		return trip, ErrCannotDriveNow
 	case a.Pos.Chebyshev(c.At) > cartReachTiles:
 		return trip, ErrCartTooFar
@@ -499,7 +516,7 @@ func driveCart(w *World, id ActorID, cart CartID, post VillageObjectID, now time
 	st.beat = cartBuilds[c.Kind].stepDivisor - 1 // the first tick steps
 	turnCartByHand(w, cart, facing, now)
 	taken := *w.Environment.Carts[cart]
-	taken.Driver, taken.Post = id, ""
+	taken.Driver, taken.Post, taken.Unhitched = id, "", false
 	setCart(w, cart, &taken, now)
 	end := way[len(way)-1]
 	startCartWalk(w, a, cart, way, touched, avoid, end, post, now)

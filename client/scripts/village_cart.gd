@@ -50,6 +50,7 @@ var _led := Vector2.ZERO            # the last place it was led to
 var _steps: Array[Dictionary] = []
 var _facing := ""                   # after all of those
 var _driver := ""                   # the id of who leads it, "" while it stands
+var _unhitched := false             # it stands without its team, for the night
 
 ## The middle of the block of a north-west tile, in the world.
 static func block_middle(tile_x: int, tile_y: int) -> Vector2:
@@ -91,6 +92,12 @@ func apply(state) -> void:
     var goods = state.get("load", {})
     cart.set_load(goods if goods is Dictionary else {})
     _tie(str(state.get("post", "")))
+    _unhitched = bool(state.get("unhitched", false))
+    _hitch()
+
+## The team is led away only when the cart is where it belongs, also here.
+func _hitch() -> void:
+    cart.set_hitched(not _unhitched or not _steps.is_empty())
 
 ## Tie the team to a hitching post, "" for none.
 func _tie(post_id: String) -> void:
@@ -188,3 +195,4 @@ func _process(delta: float) -> void:
         var turned := str(_steps.pop_front().get("turned", ""))
         if turned != "":
             _put(_led, turned, [])
+    _hitch()
