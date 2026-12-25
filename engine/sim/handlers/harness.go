@@ -1556,8 +1556,8 @@ func acceptSettleLead(cmdResult any) string {
 	// LLM-1578: a cart load is sold, and there is nothing to hand over.
 	if r, isResp := cmdResult.(payResponseResult); isResp && r.CartLoad != nil {
 		l := r.CartLoad
-		return fmt.Sprintf("You've taken %s's %s for %s, %d of them for the cart. The ox cart brings the load to %s as order #%d, so there is nothing for you to hand over. ",
-			l.BuyerName, coinCount(l.Charged), l.Goods, l.Fee, theirPlace(l.Place), uint64(l.OrderID))
+		return fmt.Sprintf("%s has paid %s for %s. The ox cart brings the load to %s as order #%d, so there is nothing for you to hand over. When it is there, %s of that are yours, and %d are for the cart. ",
+			l.BuyerName, coinCount(l.Charged), l.Goods, theirPlace(l.Place), uint64(l.OrderID), coinCount(l.Charged-l.Fee), l.Fee)
 	}
 	c, ok := payResponseCommission(cmdResult)
 	if !ok {

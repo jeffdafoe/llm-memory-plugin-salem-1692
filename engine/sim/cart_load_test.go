@@ -84,8 +84,8 @@ func TestCartLoad_OrderedPaidAndSetAside(t *testing.T) {
 	}
 
 	hannah, jotham := readBundleActorState(t, w, "hannah"), readBundleActorState(t, w, "jotham")
-	if hannah.coins != 92 || jotham.coins != 18 {
-		t.Errorf("purses %d and %d, want 92 and 18: the price that she named and no more", hannah.coins, jotham.coins)
+	if hannah.coins != 92 || jotham.coins != 10 {
+		t.Errorf("purses %d and %d, want 92 and 10: the price that she named and no more, and none of it his yet", hannah.coins, jotham.coins)
 	}
 	if hannah.inv["firewood"] != 0 || jotham.inv["firewood"] != 30 {
 		t.Errorf("firewood %d and %d, want it all in the yard", hannah.inv["firewood"], jotham.inv["firewood"])
@@ -167,8 +167,8 @@ func TestCartLoad_WhoCanHaveHowMuch(t *testing.T) {
 		{name: "a business that has no use for boards", buyer: "hannah", seller: "Jotham", item: "board", qty: 3, amount: 9, refusal: "2 boards at a time"},
 		{name: "paid in goods", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 6, goods: bread, refusal: "paid in coins"},
 		{name: "a deposit", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 6, amount: 9, opts: []sim.PayWithItemOpts{{Deposit: 4}}, refusal: "no deposit"},
-		{name: "no more than the fee", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 6, amount: 2, refusal: "2 coins of what you pay are for the cart"},
-		{name: "for two people", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 3, amount: 9, consumer: []string{"Hannah", "Wendy"}, refusal: "for yourself alone"},
+		{name: "no more than the fee", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 6, amount: 2, refusal: "2 coins of the price are for the cart"},
+		{name: "for two people", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 3, amount: 9, consumer: []string{"Hannah", "Wendy"}, refusal: "for the buyer alone"},
 		{name: "with other goods", buyer: "hannah", seller: "Jotham", qty: 0, amount: 12,
 			opts: []sim.PayWithItemOpts{{Lines: []sim.QuoteLineInput{{ItemName: "firewood", Qty: 8}, {ItemName: "board", Qty: 1}}}}, refusal: "one good at a time"},
 	} {
@@ -274,22 +274,27 @@ func TestCartLoad_AcceptedTooLate(t *testing.T) {
 func TestCartLoad_Lots(t *testing.T) {
 	at := time.Now().UTC()
 	for _, tc := range []struct {
-		name    string
-		seller  sim.ActorID
-		qty     int
-		target  string
-		refusal string
+		name     string
+		seller   sim.ActorID
+		qty      int
+		amount   int
+		target   string
+		consumer []string
+		refusal  string
 	}{
-		{"to the room", "jotham", 12, "", "name that buyer"},
-		{"to a player", "jotham", 12, "Wendy", "Wendy cannot carry off more than 5 bundles"},
-		{"without a cart", "joseph", 12, "Hannah", "nobody can carry off more"},
-		{"an armful to the room", "jotham", 5, "", ""},
-		{"a load to the Inn", "jotham", 12, "Hannah", ""},
+		{"to the room", "jotham", 12, 8, "", nil, "name that buyer"},
+		{"to a player", "jotham", 12, 8, "Wendy", nil, "Wendy cannot carry off more than 5 bundles"},
+		{"without a cart", "joseph", 12, 8, "Hannah", nil, "nobody can carry off more"},
+		{"for no more than the fee", "jotham", 12, 2, "Hannah", nil, "2 coins of the price are for the cart"},
+		{"for somebody else", "jotham", 12, 8, "Hannah", []string{"Wendy"}, "for the buyer alone"},
+		{"an armful to the room", "jotham", 5, 8, "", nil, ""},
+		{"a load to the Inn", "jotham", 12, 8, "Hannah", nil, ""},
+		{"a load to the Inn, for her by name", "jotham", 12, 8, "Hannah", []string{"Hannah"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, stop := buildYard(t, true)
 			defer stop()
-			res, err := w.Send(sim.SceneQuoteCreate(tc.seller, []sim.QuoteLineInput{{ItemName: "firewood", Qty: tc.qty}}, 8, false, tc.target, nil, at))
+			res, err := w.Send(sim.SceneQuoteCreate(tc.seller, []sim.QuoteLineInput{{ItemName: "firewood", Qty: tc.qty}}, tc.amount, false, tc.target, tc.consumer, at))
 			if tc.refusal != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.refusal) {
 					t.Errorf("got %v, want a refusal with %q", err, tc.refusal)
@@ -317,22 +322,145 @@ func TestCartLoad_Lots(t *testing.T) {
 
 // What each party reads when the cart never came.
 func TestCartLoadLapsedNarration(t *testing.T) {
-	const lot = "12 bundles of firewood"
-	for _, tc := range []struct {
-		role     string
-		refunded int
-		want     string
-	}{
-		{sim.OrderRoleBuyer, 8, "The ox cart never brought you the 12 bundles of firewood you paid Jotham for, so your 8 coins came back to you."},
-		{sim.OrderRoleBuyer, 3, "Jotham had already spent your 8 coins, so only 3 came back to you."},
-		{sim.OrderRoleBuyer, 0, "none of it came back to you."},
-		{sim.OrderRoleSeller, 8, "so the 8 coins they paid went back to them out of your purse."},
-		{sim.OrderRoleSeller, 3, "so you could give back only the 3 you had left."},
-		{sim.OrderRoleSeller, 0, "nothing went back to them."},
+	for role, want := range map[string]string{
+		sim.OrderRoleBuyer:  "The ox cart never brought you the 12 bundles of firewood you paid Jotham for, so your 8 coins came back to you.",
+		sim.OrderRoleSeller: "The ox cart never got 12 bundles of firewood to Jotham in time, so the 8 coins they paid went back to them.",
 	} {
-		c := sim.OrderLapsedChange{Role: tc.role, Lot: lot, CounterpartyName: "Jotham", Amount: 8, Refunded: tc.refunded, ByCart: true}
-		if got := c.Line(); !strings.Contains(got, tc.want) {
-			t.Errorf("%s, %d back: %q, want %q in it", tc.role, tc.refunded, got, tc.want)
+		c := sim.OrderLapsedChange{Role: role, Lot: "12 bundles of firewood", CounterpartyName: "Jotham", Amount: 8, Refunded: 8, ByCart: true}
+		if got := c.Line(); got != want {
+			t.Errorf("%s: %q, want %q", role, got, want)
 		}
 	}
+}
+
+// The coins stay with the order until it closes, whatever the seller does with his own
+// purse meanwhile, and are paid out once.
+func TestCartLoad_WhoGetsTheCoins(t *testing.T) {
+	at := time.Now().UTC()
+	for _, tc := range []struct {
+		name           string
+		change         func(*sim.World)
+		end            sim.OrderState
+		hannah, jotham int
+	}{
+		{"it lapses after he has spent all he had", func(w *sim.World) { w.Actors["jotham"].Coins = 0 }, sim.OrderStateExpired, 100, 0},
+		{"it is delivered", nil, sim.OrderStateDelivered, 92, 18},
+		{"a court closes it", nil, sim.OrderStateClosedByCourt, 92, 18},
+		{"it lapses and she is gone", func(w *sim.World) { delete(w.Actors, "hannah") }, sim.OrderStateExpired, 0, 18},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, stop := buildYard(t, true)
+			defer stop()
+			placed, err := buyWood(w, "hannah", "Jotham", "firewood", 12, 8, at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Send(sim.AcceptPay("jotham", placed.LedgerID, at)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Send(sim.Command{Fn: func(w *sim.World) (any, error) {
+				if tc.change != nil {
+					tc.change(w)
+				}
+				for range 2 {
+					sim.FinalizeOrderTerminalForTest(w, w.Orders[sim.OrderID(placed.LedgerID)], tc.end, at)
+				}
+				if a := w.Actors["hannah"]; a != nil && a.Coins != tc.hannah {
+					t.Errorf("she has %d coins, want %d", a.Coins, tc.hannah)
+				}
+				if got := w.Actors["jotham"].Coins; got != tc.jotham {
+					t.Errorf("he has %d coins, want %d", got, tc.jotham)
+				}
+				return nil, nil
+			}}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// Wood that somebody pays with is carried off by the one who is paid.
+func TestCartLoad_WoodAsPayment(t *testing.T) {
+	w, stop := buildYard(t, true)
+	defer stop()
+	at := time.Now().UTC()
+	swap := func(wood, bread int, at time.Time) error {
+		t.Helper()
+		res, err := w.Send(sim.PayWithItem("jotham", "Hannah", "bread", bread, 0, false, nil, []sim.PayItemInput{{Item: "firewood", Qty: wood}}, 0, 0, "", at))
+		if err != nil {
+			return err
+		}
+		if state, err := w.Send(sim.AcceptPay("hannah", res.(sim.PayWithItemResult).LedgerID, at)); err != nil || state != sim.PayLedgerStateAccepted {
+			t.Fatalf("accept: %v, %v", state, err)
+		}
+		return nil
+	}
+	if err := swap(12, 1, at); err == nil || !strings.Contains(err.Error(), "Hannah can carry off only 5 bundles") {
+		t.Errorf("12 for a loaf: %v", err)
+	}
+	if err := swap(4, 1, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := buyWood(w, "hannah", "Jotham", "firewood", 2, 2, at); err == nil || !strings.Contains(err.Error(), "only 1 bundle of firewood more") {
+		t.Errorf("2 more for coins after 4 for a loaf: %v", err)
+	}
+	if err := swap(4, 1, at.Add(time.Hour)); err != nil {
+		t.Errorf("an hour later: %v", err)
+	}
+}
+
+// The other two ways to a sale: an answer to a counter, and an offer that meets a lot.
+// Each takes the price once, leaves one order and hands nothing over.
+func TestCartLoad_CounterAndLot(t *testing.T) {
+	at := time.Now().UTC()
+	check := func(t *testing.T, w *sim.World, coins int) {
+		t.Helper()
+		orders := openOrders(t, w)
+		if got := readBundleActorState(t, w, "hannah"); got.coins != coins || got.inv["firewood"] != 0 || len(orders) != 1 || orders[0].CartFee != 2 || orders[0].Amount != 100-coins {
+			t.Errorf("she has %d coins and %d firewood, orders %+v; want %d coins and one load for the rest", got.coins, got.inv["firewood"], orders, coins)
+		}
+	}
+	t.Run("counter", func(t *testing.T) {
+		w, stop := buildYard(t, true)
+		defer stop()
+		first, err := buyWood(w, "hannah", "Jotham", "firewood", 12, 6, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Send(sim.CounterPay("jotham", first.LedgerID, 9, nil, "", at)); err != nil {
+			t.Fatal(err)
+		}
+		res, err := w.Send(sim.PayWithItem("hannah", "Jotham", "firewood", 12, 9, false, nil, nil, 0, first.LedgerID, "", at))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Send(sim.AcceptPay("jotham", res.(sim.PayWithItemResult).LedgerID, at)); err != nil {
+			t.Fatal(err)
+		}
+		check(t, w, 91)
+	})
+	t.Run("a counter at what she offered", func(t *testing.T) {
+		w, stop := buildYard(t, true)
+		defer stop()
+		first, err := buyWood(w, "hannah", "Jotham", "firewood", 12, 8, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state, err := w.Send(sim.CounterPay("jotham", first.LedgerID, 8, nil, "", at)); err != nil || state != sim.PayLedgerStateAccepted {
+			t.Fatalf("%v, %v", state, err)
+		}
+		check(t, w, 92)
+	})
+	t.Run("an offer that meets his lot", func(t *testing.T) {
+		w, stop := buildYard(t, true)
+		defer stop()
+		if _, err := w.Send(sim.SceneQuoteCreate("jotham", []sim.QuoteLineInput{{ItemName: "firewood", Qty: 12}}, 8, false, "Hannah", nil, at)); err != nil {
+			t.Fatal(err)
+		}
+		r, err := buyWood(w, "hannah", "Jotham", "firewood", 12, 8, at)
+		if err != nil || !r.FastPath {
+			t.Fatalf("not settled against the lot: %+v, %v", r, err)
+		}
+		check(t, w, 92)
+	})
 }

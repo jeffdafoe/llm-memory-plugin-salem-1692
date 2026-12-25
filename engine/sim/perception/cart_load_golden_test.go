@@ -22,7 +22,7 @@ func init() {
 				return snap, who, nil
 			}})
 	}
-	scene("innkeeper_wants_a_load_of_firewood", "LLM-1578: she may ask for all 10; the line before the call says what she can carry and what the rest costs.", "hannah", nil)
+	scene("innkeeper_wants_a_load_of_firewood", "LLM-1578: she may order 6 to 10 for coins alone, or carry off 5; the two ways are apart, because 5 and 6 are bought on other terms.", "hannah", nil)
 	scene("innkeeper_wants_a_load_and_no_cart", "LLM-1578: the yard has no ox cart. She may ask for the 5 that she can carry.", "hannah", func(s *sim.Snapshot) {
 		s.Environment.Carts["ox-cart"].Owner = "somebody else"
 	})
@@ -38,6 +38,10 @@ func init() {
 	scene("sawyer_offered_coins_for_a_load", "LLM-1578: Jotham reads her offer for 10, that his cart would bring them, and what is the cart's; and what nobody carries off.", sawyerID, func(s *sim.Snapshot) {
 		s.PayLedger[41] = &sim.PayLedgerEntry{ID: 41, State: sim.PayLedgerStatePending, BuyerID: "hannah", SellerID: sawyerID, ItemKind: "firewood", Qty: 10, Amount: 8, CartFee: 2,
 			CreatedAt: s.PublishedAt.Add(-time.Minute), ExpiresAt: s.PublishedAt.Add(2 * time.Minute), HuddleID: "h1", SceneID: "sc1"}
+	})
+	scene("sawyer_has_a_load_waiting_and_no_cart", "LLM-1578: the same load, and the cart is not his any more. It is still owed, so it is still on his page; the explanation of new loads is not.", sawyerID, func(s *sim.Snapshot) {
+		loadForTheInn(s)
+		s.Environment.Carts = nil
 	})
 	scene("sawyer_has_a_load_waiting", "LLM-1578: the load is sold. He reads that the cart takes it, with no order to hand over and no tool for it.", sawyerID, loadForTheInn)
 }
@@ -75,13 +79,14 @@ func yardSnapshot() *sim.Snapshot {
 // What each of those pages must and must not say.
 func TestGoldensCartLoad(t *testing.T) {
 	for name, tc := range map[string]struct{ says, never []string }{
-		"innkeeper_wants_a_load_of_firewood": {[]string{"a qty up to 10", "comes to you by the ox cart, paid in coins, 2 of them for the cart"}, nil},
-		"innkeeper_wants_a_load_and_no_cart": {[]string{"a qty up to 5", "You can carry only 5"}, []string{"ox cart", "up to 10"}},
-		"innkeeper_has_her_arms_full":        {[]string{"come back for more in an hour"}, []string{"pay_with_item with seller", "ox cart"}},
-		"innkeeper_firewood_comes_by_cart":   {[]string{"the ox cart brings it to the Inn", "don't offer for it again"}, []string{"## Restocking", "expires in", "will hand it over"}},
-		"innkeeper_offered_a_load":           {[]string{"which the ox cart brings to your business", "quote_id 7"}, nil},
-		"sawyer_offered_coins_for_a_load":    {[]string{"so your ox cart would bring it to them, and 2 of the coins", "Nobody carries off more than 2 boards or 5 bundles of firewood"}, nil},
-		"sawyer_has_a_load_waiting":          {[]string{"10 bundles of firewood for Hannah Boggs, paid for: the cart takes it to the Inn"}, []string{"## Orders to deliver", "deliver_order", "still to make"}},
+		"innkeeper_wants_a_load_of_firewood":    {[]string{"a qty from 6 to 10, and coins alone (amount), 2 of them for the cart", "a qty up to 5"}, []string{"up to 10"}},
+		"innkeeper_wants_a_load_and_no_cart":    {[]string{"a qty up to 5", "You can carry only 5"}, []string{"ox cart", "up to 10"}},
+		"innkeeper_has_her_arms_full":           {[]string{"come back for more in an hour"}, []string{"pay_with_item with seller", "ox cart"}},
+		"innkeeper_firewood_comes_by_cart":      {[]string{"the ox cart brings it to the Inn", "don't offer for it again"}, []string{"## Restocking", "expires in", "will hand it over"}},
+		"innkeeper_offered_a_load":              {[]string{"which the ox cart brings to your business", "quote_id 7"}, nil},
+		"sawyer_offered_coins_for_a_load":       {[]string{"so your ox cart would bring it to them, and 2 of the coins", "Nobody carries off more than 2 boards or 5 bundles of firewood"}, nil},
+		"sawyer_has_a_load_waiting_and_no_cart": {[]string{"10 bundles of firewood for Hannah Boggs, paid for"}, []string{"Nobody carries off"}},
+		"sawyer_has_a_load_waiting":             {[]string{"10 bundles of firewood for Hannah Boggs, paid for: the cart takes it to the Inn"}, []string{"## Orders to deliver", "deliver_order", "still to make"}},
 	} {
 		found := false
 		for _, sc := range perceptionScenarios {
@@ -107,27 +112,37 @@ func TestGoldensCartLoad(t *testing.T) {
 	}
 }
 
-// How many she may ask for, and what she reads before it.
-func TestLoadLimitView(t *testing.T) {
-	const byCart, noMore = "comes to you by the ox cart", "buy no more than that"
+// What she may ask for, and in how many ways, for each limit.
+func TestLoadLimitLines(t *testing.T) {
+	const load, carry, only = "To have a load brought", "Or, to carry it off yourself: the same call with a qty up to", "You can carry only"
 	for _, tc := range []struct {
-		view   *LoadLimitView
-		wanted int
-		most   int
-		says   string // "" for no line at all
+		name  string
+		view  *LoadLimitView
+		stock int
+		says  []string
+		never []string
 	}{
-		{nil, 10, 10, ""},
-		{&LoadLimitView{Armful: 5, Left: 5}, 4, 4, ""},
-		{&LoadLimitView{Armful: 5, Left: 5}, 10, 5, noMore},
-		{&LoadLimitView{Armful: 5, Left: 2}, 4, 2, noMore},
-		{&LoadLimitView{Armful: 5, Left: 0}, 4, 0, ""},
-		{&LoadLimitView{Armful: 5, Left: 5, Cart: true}, 10, 10, byCart},
-		{&LoadLimitView{Armful: 5, Left: 0, Cart: true}, 10, 10, byCart},
-		{&LoadLimitView{Armful: 5, Left: 2, Cart: true}, 4, 2, noMore},
+		{"no limit", nil, 30, []string{"a qty up to 10"}, []string{load, only}},
+		{"an armful, no cart", &LoadLimitView{Armful: 5, Left: 5}, 30, []string{"a qty up to 5", only + " 5"}, []string{load}},
+		{"what is left of it", &LoadLimitView{Armful: 5, Left: 2}, 30, []string{"a qty up to 2", only + " 2"}, []string{load}},
+		{"arms full", &LoadLimitView{Armful: 5}, 30, []string{"in an hour"}, []string{"pay_with_item"}},
+		{"a cart", &LoadLimitView{Armful: 5, Left: 2, Cart: true}, 30, []string{load, "a qty from 6 to 10", "coins alone", carry + " 2"}, []string{"up to 10"}},
+		{"a cart, arms full", &LoadLimitView{Armful: 5, Cart: true}, 30, []string{load, "a qty from 6 to 10", "all you can yourself"}, []string{carry}},
+		{"a cart, and he has 6", &LoadLimitView{Armful: 5, Left: 5, Cart: true}, 6, []string{load, "a qty of 6"}, []string{"to 10"}},
+		{"a cart, and he has 4", &LoadLimitView{Armful: 5, Left: 5, Cart: true}, 4, []string{"a qty up to 4", "can spare only 4"}, []string{load}},
 	} {
-		lead := tc.view.lead(tc.wanted)
-		if got := tc.view.most(tc.wanted); got != tc.most || (lead == "") != (tc.says == "") || !strings.Contains(lead, tc.says) {
-			t.Errorf("%+v wants %d: may ask for %d after %q, want %d and %q", tc.view, tc.wanted, got, lead, tc.most, tc.says)
+		var b strings.Builder
+		renderRestocking(&b, &RestockingView{BuyerCoins: 60, Items: []RestockItemView{{Kind: "firewood", kind: "firewood", ItemLabel: "Firewood", CurrentQty: 2, Cap: 12,
+			CoPresentSeller: "Jotham Garrick", SellerStock: tc.stock, AffordableQty: -1, Load: tc.view}}})
+		for _, want := range tc.says {
+			if !strings.Contains(b.String(), want) {
+				t.Errorf("%s: no %q in\n%s", tc.name, want, b.String())
+			}
+		}
+		for _, no := range tc.never {
+			if strings.Contains(b.String(), no) {
+				t.Errorf("%s: %q in\n%s", tc.name, no, b.String())
+			}
 		}
 	}
 }

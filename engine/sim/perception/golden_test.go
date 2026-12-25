@@ -8840,7 +8840,7 @@ func TestWaresWorthCueOnlyInCompanyWithOwnTrade(t *testing.T) {
 			sc.name == "ironmaster_offered_old_rate_iron_short" || // LLM-1486: the ironmaster weighing the shop's offer
 			strings.HasPrefix(sc.name, "innkeeper_wants_a_load") || sc.name == "innkeeper_has_her_arms_full" || // LLM-1578: the innkeeper at the sawmill, firewood on her own policy
 			sc.name == "innkeeper_firewood_comes_by_cart" || sc.name == "innkeeper_offered_a_load" || // LLM-1578: the same
-			sc.name == "sawyer_offered_coins_for_a_load" || sc.name == "sawyer_has_a_load_waiting" || // LLM-1578: the sawyer with her, priced own boards and firewood
+			sc.name == "sawyer_offered_coins_for_a_load" || strings.HasPrefix(sc.name, "sawyer_has_a_load_waiting") || // LLM-1578: the sawyer with her, priced own boards and firewood
 			strings.HasPrefix(sc.name, "miller_") && strings.Contains(sc.name, "_hand_") // idle-hand: the miller in company with a hand, priced own flour (incidental to the hire line they test)
 		if has := strings.Contains(got, marker); has != want {
 			t.Errorf("scenario %q: wares-worth cue present=%v, want %v", sc.name, has, want)
@@ -9924,6 +9924,7 @@ func TestVendorOperatingCueOnlyDuringOperatingHours(t *testing.T) {
 		"sawyer_short_of_logs_son_out":            true,
 		"sawyer_offered_coins_for_a_load":         true, // LLM-1578: the same with a customer
 		"sawyer_has_a_load_waiting":               true,
+		"sawyer_has_a_load_waiting_and_no_cart":   true,
 		"ironmaster_makings_on_hand":              true,
 		"ironmaster_out_of_ore_own_pit":           true,
 		"ironmaster_out_of_firewood":              true,
@@ -10092,6 +10093,7 @@ func TestVendorConcessionLineOnlyWhenTradeSlow(t *testing.T) {
 		"sawyer_short_of_logs_son_out":            true,
 		"sawyer_offered_coins_for_a_load":         true, // LLM-1578: the same with a customer
 		"sawyer_has_a_load_waiting":               true,
+		"sawyer_has_a_load_waiting_and_no_cart":   true,
 		"ironmaster_makings_on_hand":              true,
 		"ironmaster_out_of_ore_own_pit":           true,
 		"ironmaster_out_of_firewood":              true,

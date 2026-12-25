@@ -103,7 +103,7 @@ func (c OrderLapsedChange) Line() string {
 		return WrightOrderLapsedNarration(c.Role, c.CounterpartyName, c.Lot, c.Amount, c.Refunded, c.Deposit, c.NotNeeded)
 	}
 	if c.ByCart {
-		return CartLoadLapsedNarration(c.Role, c.CounterpartyName, c.Lot, c.Amount, c.Refunded)
+		return CartLoadLapsedNarration(c.Role, c.CounterpartyName, c.Lot, c.Amount)
 	}
 	if c.Role == OrderRoleSeller {
 		return OrderLapsedSellerNarration(c.CounterpartyName, c.Lot, c.Amount, c.Refunded, c.Deposit, c.Forfeited)

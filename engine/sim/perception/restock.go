@@ -1687,11 +1687,10 @@ func renderRestocking(b *strings.Builder, v *RestockingView) {
 				wanted = min(headroom, it.SellerStock)
 			}
 			most := it.Load.most(wanted)
-			if v.Pay == PayAvailable && !it.Block.holdsOff() {
-				b.WriteString(it.Load.lead(wanted))
-			}
 			switch {
-			case most == 0 && headroom > 0 && !it.Block.holdsOff():
+			case v.Pay == PayAvailable && !it.Block.holdsOff() && it.Load.byCart(wanted):
+				renderCoPresentBuyLoad(b, it.CoPresentSeller, it.ItemLabel, it.kind, it.Load, wanted)
+			case most == 0 && wanted > 0 && !it.Block.holdsOff():
 				renderArmsFull(b, it.CoPresentSeller, it.ItemLabel)
 			case it.Block.holdsOff():
 				// The negotiation has dead-ended (>=2 declines), the purse can't take it on, or
@@ -1709,6 +1708,9 @@ func renderRestocking(b *strings.Builder, v *RestockingView) {
 				// LLM-1007: pay_with_item is not offered this turn; say what she can do instead.
 				renderCoPresentBuyUnavailable(b, sanitizeInline(it.CoPresentSeller), sanitizeInline(it.ItemLabel), v.Pay)
 			default:
+				if most < wanted {
+					fmt.Fprintf(b, "You can carry only %d for now, so buy no more than that. ", most)
+				}
 				// Stock covers the headroom and the deal is plausible — the exact pay_with_item
 				// call, walk-to list skipped (he is already here).
 				seller := sanitizeInline(it.CoPresentSeller)

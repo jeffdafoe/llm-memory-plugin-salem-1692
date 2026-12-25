@@ -4123,7 +4123,7 @@ func commitPayTransfer(
 	if err := preflightBundleEntry(w, buyer, seller, entry); err != nil {
 		return payTransferOutcome{}, err
 	}
-	if err := preflightCartLoadEntry(entry); err != nil {
+	if err := preflightCartLoadEntry(w, entry); err != nil {
 		return payTransferOutcome{}, err
 	}
 	// Two-way swap (ZBBS-HOME-393): the buyer pays with coins AND/OR goods.
@@ -4174,7 +4174,9 @@ func commitPayTransfer(
 	// depositChargeForEntry is the full Amount for every non-partial offer.
 	charge := depositChargeForEntry(w, seller, entry)
 	buyer.Coins -= charge
-	seller.Coins += charge
+	if entry.CartFee == 0 {
+		seller.Coins += charge
+	} // else the order holds them until the ox cart has brought the load (settleCartLoad)
 	out.charged = charge
 	// LLM-644: visitor spending draws down the trip budget — coin top-ups on
 	// barter legs included, since charge is whatever coin actually moved.
@@ -4463,12 +4465,8 @@ func commitPayTransfer(
 		// A load for the ox cart (LLM-1578): it stays with the seller, set aside by the
 		// Ready order, until the cart brings it. Before the commission arm: a load that is
 		// still to be made waits for the cart as well.
-		id := createOrderForPayWithItem(w, entry, at)
-		if o := w.Orders[id]; o != nil {
-			o.ExpiresAt = at.Add(cartLoadWaits)
-		}
-		orderMinted = w.Orders[id] != nil
-		out.byCart = orderMinted
+		w.Orders[createOrderForPayWithItem(w, entry, at)].ExpiresAt = at.Add(cartLoadWaits)
+		orderMinted, out.byCart = true, true
 	} else if isCommissionOrder(w, seller, entry) {
 		// Commission (LLM-338): the seller MAKES this good but doesn't hold enough
 		// to hand over now, so mint a DEFERRED Ready Order — the same shape as an

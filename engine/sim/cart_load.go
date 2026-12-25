@@ -3,6 +3,8 @@ package sim
 import (
 	"errors"
 	"fmt"
+	"log"
+	"math"
 	"time"
 )
 
@@ -13,12 +15,15 @@ import (
 //	   up to an armful     ──▶ an ordinary sale, handed over at once
 //	   more than an armful ──▶ from the yard, by a business that buys the good in:
 //	                             a cart load. The accept mints a Ready order with
-//	                             CartFee, paid in full, and nothing changes hands.
-//	                             It lapses after cartLoadWaits and refunds all of it.
+//	                             CartFee, paid in full. The goods stay in the yard and
+//	                             the coins stay with the order, in nobody's purse.
+//	                             Delivered, they go to the seller; after cartLoadWaits
+//	                             without the cart, all of them go back.
 //	                       ──▶ from or by anybody else: refused, with what they can carry
 //
 // The armful holds for every seller, and a buyer gets one from each in an hour, or they
-// would just buy twice.
+// would just buy twice. It holds for wood that somebody pays with too: then the one who
+// is paid carries it off. A gift is not limited.
 //
 // The fee is part of what the buyer offers: nobody is charged more than they said. It
 // is left out wherever the engine learns what the goods themselves cost
@@ -152,13 +157,21 @@ func (l Loads) ArmsLeft(buyer, seller ActorID, kind ItemKind) (units int, ok boo
 	// Settled entries stay in the ledger for an hour at least
 	// (effectivePayLedgerTerminalRetention).
 	for _, e := range l.ledger {
-		if e == nil || e.State != PayLedgerStateAccepted || e.IsGift || e.CartFee > 0 ||
-			e.BuyerID != buyer || e.SellerID != seller || !e.ResolvedAt.After(l.now.Add(-armfulEvery)) {
+		if e == nil || e.State != PayLedgerStateAccepted || e.IsGift || e.CartFee > 0 || !e.ResolvedAt.After(l.now.Add(-armfulEvery)) {
 			continue
 		}
-		for _, line := range e.SaleLines() {
-			if line.ItemKind == kind {
-				units -= line.Qty * effectivePayConsumerCount(e.ConsumerIDs)
+		switch {
+		case e.BuyerID == buyer && e.SellerID == seller:
+			for _, line := range e.SaleLines() {
+				if line.ItemKind == kind {
+					units -= line.Qty * effectivePayConsumerCount(e.ConsumerIDs)
+				}
+			}
+		case e.BuyerID == seller && e.SellerID == buyer: // paid with it
+			for _, paid := range e.PayItems {
+				if paid.Kind == kind {
+					units -= paid.Qty
+				}
 			}
 		}
 	}
@@ -198,6 +211,47 @@ func (l Loads) Judge(buyer, seller ActorID, kind ItemKind, units int) LoadVerdic
 	return LoadCarried
 }
 
+// tenderFits reports whether the one who is paid can carry off the goods that the buyer
+// pays with. No cart brings those. short is the first good that is too much.
+func (l Loads) tenderFits(buyer, seller ActorID, payItems []ItemKindQty) (short ItemKind, ok bool) {
+	for _, paid := range payItems {
+		if l.Judge(seller, buyer, paid.Kind, paid.Qty) != LoadCarried {
+			return paid.Kind, false
+		}
+	}
+	return "", true
+}
+
+// cartOrderRefusal is why a load cannot be ordered on these terms, "" when it can: an
+// order is one good, for its buyer alone, and the price must leave something for it. The
+// same for an offer, a lot and the line about a lot.
+func cartOrderRefusal(goods int, buyer ActorID, consumerIDs []ActorID, amount int) string {
+	switch {
+	case goods != 1:
+		return "the cart takes an order for one good at a time, on its own."
+	case len(consumerIDs) > 1 || len(consumerIDs) == 1 && consumerIDs[0] != buyer:
+		return "it goes only to the buyer's own business, for the buyer alone."
+	case amount <= CartLoadFee:
+		return fmt.Sprintf("%s of the price are for the cart, so it must be more than that.", coinCount(CartLoadFee))
+	}
+	return ""
+}
+
+// JudgeLot is Judge for a whole lot that a seller has offered this buyer: the first good
+// that they could not simply carry off decides.
+func (l Loads) JudgeLot(buyer ActorID, q *SceneQuote) LoadVerdict {
+	for _, line := range q.Lines {
+		verdict := l.Judge(buyer, q.SellerID, line.ItemKind, line.Qty*effectivePayConsumerCount(q.ConsumerIDs))
+		if verdict == LoadByCart && cartOrderRefusal(len(q.Lines), buyer, q.ConsumerIDs, q.Amount) != "" {
+			return LoadTooMuch
+		}
+		if verdict != LoadCarried {
+			return verdict
+		}
+	}
+	return LoadCarried
+}
+
 // saleCartFee is the one gate every purchase passes before it is made: it returns the fee
 // of a cart load, 0 for goods the buyer carries off, or why the buyer cannot have this
 // much. The words name no tool, so a player can read them too.
@@ -205,6 +259,13 @@ func (l Loads) Judge(buyer, seller ActorID, kind ItemKind, units int) LoadVerdic
 // MUST run inside a Command.Fn.
 func saleCartFee(w *World, buyer, seller *Actor, goods []QuoteLine, consumerIDs []ActorID, amount int, payItems []ItemKindQty, deposit int, at time.Time) (int, error) {
 	loads := loadsOfWorld(w, at)
+	if kind, ok := loads.tenderFits(buyer.ID, seller.ID, payItems); !ok {
+		left, _ := loads.ArmsLeft(seller.ID, buyer.ID, kind)
+		if left == 0 {
+			return 0, fmt.Errorf("%s can carry off no more %s from you within the hour. Pay with something else.", seller.DisplayName, goodNoun(w.ItemKinds, kind, 2))
+		}
+		return 0, fmt.Errorf("%s can carry off only %s from you for now. Pay with that or less of it.", seller.DisplayName, countGood(w.ItemKinds, kind, left))
+	}
 	people := effectivePayConsumerCount(consumerIDs)
 	for _, good := range goods {
 		armful, limited := loads.Armful(good.ItemKind)
@@ -227,15 +288,11 @@ func saleCartFee(w *World, buyer, seller *Actor, goods []QuoteLine, consumerIDs 
 			onOrder := loads.OnOrder(buyer.ID, good.ItemKind)
 			return 0, fmt.Errorf("%s you have already paid for will come to you by the ox cart. Wait for that load before you order another.", countGood(w.ItemKinds, good.ItemKind, onOrder))
 		case LoadByCart:
-			switch {
-			case len(goods) > 1:
-				return 0, fmt.Errorf("%s is more than you can carry, so it would come by the ox cart, and the cart takes an order for one good at a time. Ask for it on its own.", countGood(w.ItemKinds, good.ItemKind, good.Qty*people))
-			case people != 1 || len(consumerIDs) == 1 && consumerIDs[0] != buyer.ID:
-				return 0, errors.New("a load that big comes by the ox cart, and only to the buyer's own business. Buy it for yourself alone.")
-			case len(payItems) > 0 || deposit > 0:
+			if len(payItems) > 0 || deposit > 0 {
 				return 0, errors.New("a load that big comes by the ox cart, and it is paid in coins, all of it when you order. Offer coins alone, and no deposit.")
-			case amount <= CartLoadFee:
-				return 0, fmt.Errorf("a load that big comes by the ox cart, and %s of what you pay are for the cart. Offer more than that.", coinCount(CartLoadFee))
+			}
+			if why := cartOrderRefusal(len(goods), buyer.ID, consumerIDs, amount); why != "" {
+				return 0, errors.New("a load that big comes by the ox cart: " + why)
 			}
 			return CartLoadFee, nil
 		}
@@ -252,6 +309,9 @@ func acceptLoadRefusal(w *World, entry *PayLedgerEntry, at time.Time) error {
 		return nil
 	}
 	loads := loadsOfWorld(w, at)
+	if kind, ok := loads.tenderFits(entry.BuyerID, entry.SellerID, entry.PayItems); !ok {
+		return fmt.Errorf("you have carried off all the %s you can from them for now — decline_pay it.", goodNoun(w.ItemKinds, kind, 2))
+	}
 	want := LoadCarried
 	if entry.CartFee > 0 {
 		want = LoadByCart
@@ -272,15 +332,18 @@ func acceptLoadRefusal(w *World, entry *PayLedgerEntry, at time.Time) error {
 }
 
 // preflightCartLoadEntry rejects, before commitPayTransfer moves anything, a cart load
-// that its order could not hold: an order is one good for one buyer, and a lapse gives
-// back coins only.
-func preflightCartLoadEntry(entry *PayLedgerEntry) error {
+// that its order could not hold. The order holds the coins too, so a load without one
+// would be paid for nothing.
+func preflightCartLoadEntry(w *World, entry *PayLedgerEntry) error {
 	if entry.CartFee == 0 {
 		return nil
 	}
-	if entry.CartFee < 0 || entry.IsGift || entry.ConsumeNow || len(entry.Lines) > 0 || len(entry.PayItems) > 0 || entry.Amount <= entry.CartFee ||
-		len(entry.ConsumerIDs) > 1 || len(entry.ConsumerIDs) == 1 && entry.ConsumerIDs[0] != entry.BuyerID {
+	if entry.CartFee < 0 || entry.IsGift || entry.ConsumeNow || len(entry.PayItems) > 0 || entry.Amount <= entry.CartFee ||
+		cartOrderRefusal(len(entry.SaleLines()), entry.BuyerID, entry.ConsumerIDs, entry.Amount) != "" {
 		return fmt.Errorf("commitPayTransfer: ledger %d is no cart load an order can hold: %+v", entry.ID, *entry)
+	}
+	if w.Orders == nil || w.Orders[OrderID(entry.ID)] != nil {
+		return fmt.Errorf("commitPayTransfer: no room for the order of cart load %d", entry.ID)
 	}
 	return nil
 }
@@ -289,8 +352,9 @@ func preflightCartLoadEntry(entry *PayLedgerEntry) error {
 // ox cart takes a load only to somebody who has a business for it. nil when they can.
 //
 // MUST run inside a Command.Fn.
-func quoteLoadRefusal(w *World, sellerID, target ActorID, lines []QuoteLine, people int, at time.Time) error {
+func quoteLoadRefusal(w *World, sellerID, target ActorID, lines []QuoteLine, consumerIDs []ActorID, amount int, at time.Time) error {
 	loads := loadsOfWorld(w, at)
+	people := effectivePayConsumerCount(consumerIDs)
 	for _, line := range lines {
 		armful, limited := loads.Armful(line.ItemKind)
 		if !limited || line.Qty*people <= armful {
@@ -306,8 +370,9 @@ func quoteLoadRefusal(w *World, sellerID, target ActorID, lines []QuoteLine, peo
 			return fmt.Errorf("%s cannot carry off more than %s at a time, and the ox cart takes a bigger load only to a business that uses it — offer that or less.", actorDisplayName(w, target), most)
 		case loads.OnOrder(target, line.ItemKind) > 0:
 			return fmt.Errorf("the ox cart is already to bring %s a load they have paid for — offer %s or less until it is there.", actorDisplayName(w, target), most)
-		case len(lines) > 1 || people > 1:
-			return errors.New("the ox cart takes an order for one good, to one buyer — offer it on its own, without consumers.")
+		}
+		if why := cartOrderRefusal(len(lines), target, consumerIDs, amount); why != "" {
+			return errors.New("more than an armful goes by the ox cart: " + why)
 		}
 	}
 	return nil
@@ -349,33 +414,37 @@ func workplaceName(w *World, id ActorID) string {
 	return ""
 }
 
+// settleCartLoad pays out the coins that a cart load's order has held since the sale: to
+// the seller when it is delivered or a court closes it, back to the buyer when it lapses.
+// refunded is what the buyer got; blocked, that there is nobody to give it back to, and
+// the seller has it then.
+//
+// MUST be called from inside a Command.Fn, once per order (finalizeOrderTerminal).
+func settleCartLoad(w *World, o *Order, terminal OrderState) (refunded int, blocked bool) {
+	buyer, seller := w.Actors[o.BuyerID], w.Actors[o.SellerID]
+	if terminal == OrderStateExpired && buyer != nil && buyer.Coins <= math.MaxInt-o.Amount {
+		buyer.Coins += o.Amount
+		return o.Amount, false
+	}
+	if seller == nil || seller.Coins > math.MaxInt-o.Amount {
+		log.Printf("sim/cart_load: nobody to take the %d coins of order %d (%s)", o.Amount, o.ID, terminal)
+		return 0, true
+	}
+	seller.Coins += o.Amount
+	return 0, true
+}
+
 // CartLoadLapsedNarration is either party's line for a load that the ox cart never
-// brought. It is never the buyer's fault, so there is no forfeit.
-func CartLoadLapsedNarration(role, counterpartyName, lot string, amount, refunded int) string {
+// brought. The coins never were in the seller's purse, so all of them went back.
+func CartLoadLapsedNarration(role, counterpartyName, lot string, amount int) string {
 	if role == OrderRoleSeller {
 		if counterpartyName == "" {
 			counterpartyName = "your customer"
 		}
-		why := fmt.Sprintf("The ox cart never got %s to %s in time", lot, counterpartyName)
-		switch {
-		case refunded >= amount:
-			return fmt.Sprintf("%s, so the %s they paid went back to them out of your purse.", why, coinCount(amount))
-		case refunded > 0:
-			return fmt.Sprintf("%s. You had already spent the %s they paid, so you could give back only the %d you had left.", why, coinCount(amount), refunded)
-		default:
-			return fmt.Sprintf("%s. You had already spent the %s they paid and your purse was empty, so nothing went back to them.", why, coinCount(amount))
-		}
+		return fmt.Sprintf("The ox cart never got %s to %s in time, so the %s they paid went back to them.", lot, counterpartyName, coinCount(amount))
 	}
 	if counterpartyName == "" {
 		counterpartyName = "the yard"
 	}
-	why := fmt.Sprintf("The ox cart never brought you the %s you paid %s for", lot, counterpartyName)
-	switch {
-	case refunded >= amount:
-		return fmt.Sprintf("%s, so your %s came back to you.", why, coinCount(amount))
-	case refunded > 0:
-		return fmt.Sprintf("%s. %s had already spent your %s, so only %d came back to you.", why, counterpartyName, coinCount(amount), refunded)
-	default:
-		return fmt.Sprintf("%s. %s had already spent your %s, so none of it came back to you.", why, counterpartyName, coinCount(amount))
-	}
+	return fmt.Sprintf("The ox cart never brought you the %s you paid %s for, so your %s came back to you.", lot, counterpartyName, coinCount(amount))
 }

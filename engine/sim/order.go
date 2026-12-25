@@ -132,7 +132,8 @@ type Order struct {
 
 	// CartFee is the part of Amount that is for the ox cart, which brings these goods to
 	// the buyer's business (cart_load.go, LLM-1578). Zero for every other order. Saved:
-	// it is what makes the order the cart's to deliver.
+	// it is what makes the order the cart's to deliver, and what says that while it is
+	// Ready the order itself holds the whole Amount (settleCartLoad).
 	CartFee int
 
 	// PayItems are the goods the buyer paid WITH, carried over from the accepted
@@ -411,6 +412,9 @@ func finalizeOrderTerminal(w *World, o *Order, terminal OrderState, at time.Time
 		return
 	}
 	o.State = terminal
+	if o.CartFee > 0 && terminal != OrderStateExpired {
+		settleCartLoad(w, o, terminal)
+	}
 	switch terminal {
 	case OrderStateDelivered:
 		t := at
@@ -550,6 +554,10 @@ func sellerHoldsOrderGoods(w *World, o *Order) bool {
 func settleExpiredOrder(w *World, o *Order) expirySettlement {
 	if o == nil {
 		return expirySettlement{RefundBlocked: true}
+	}
+	if o.CartFee > 0 {
+		refunded, blocked := settleCartLoad(w, o, OrderStateExpired) // out of the order, not the seller's purse
+		return expirySettlement{Refunded: refunded, RefundBlocked: blocked}
 	}
 	// LLM-1092: a wright's service order is never the buyer's fault. The owner has
 	// nothing to do for the job to happen (the wright works on site, at the pin or

@@ -19,7 +19,7 @@ func TestCartLoadResults(t *testing.T) {
 		"settled": {cartLoadNote(load, true), "the ox cart brings it to the Inn; do not wait for it"},
 		"seller": {acceptSettleLead(payResponseResult{State: sim.PayLedgerStateAccepted,
 			CartLoad: &sim.CartLoadTaken{OrderID: 42, BuyerName: "Hannah Boggs", Goods: "10 bundles of firewood", Charged: 8, Fee: 2, Place: "Inn"}}),
-			"You've taken Hannah Boggs's 8 coins for 10 bundles of firewood, 2 of them for the cart. The ox cart brings the load to the Inn as order #42"},
+			"Hannah Boggs has paid 8 coins for 10 bundles of firewood. The ox cart brings the load to the Inn as order #42, so there is nothing for you to hand over. When it is there, 6 coins of that are yours, and 2 are for the cart."},
 	} {
 		if !strings.Contains(tc.got, tc.want) {
 			t.Errorf("%s: %q, want %q in it", name, tc.got, tc.want)

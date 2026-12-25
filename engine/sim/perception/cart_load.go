@@ -32,31 +32,35 @@ func buildLoadLimit(loads sim.Loads, buyer, seller sim.ActorID, kind sim.ItemKin
 	return &LoadLimitView{Armful: armful, Left: left, Cart: loads.Reaches(buyer, seller, kind) && loads.OnOrder(buyer, kind) == 0}
 }
 
-// most is how many of wanted units the buyer can ask for in one offer.
+// byCart reports whether wanted units can be ordered as one load.
+func (l *LoadLimitView) byCart(wanted int) bool { return l != nil && l.Cart && wanted > l.Armful }
+
+// most is how many of wanted units the buyer can carry off now.
 func (l *LoadLimitView) most(wanted int) int {
-	if l == nil || l.Cart && wanted > l.Armful {
+	if l == nil {
 		return wanted
 	}
 	return min(wanted, l.Left)
 }
 
-// lead is the sentence before the call to buy, for a buyer who wants more than they can
-// carry; "" for anybody else.
-func (l *LoadLimitView) lead(wanted int) string {
-	if l == nil || wanted <= l.Left {
-		return ""
+// renderCoPresentBuyLoad writes the buy for somebody who wants more than they can carry,
+// from a yard with an ox cart. The two ways are apart because their terms are: a number in
+// between them can neither be carried nor ordered.
+func renderCoPresentBuyLoad(b *strings.Builder, seller, itemLabel string, kind sim.ItemKind, l *LoadLimitView, wanted int) {
+	s := sanitizeInline(seller)
+	call := fmt.Sprintf("call pay_with_item with seller \"%s\", item \"%s\"", s, sanitizeInline(string(kind)))
+	fmt.Fprintf(b, "%s is here with you and sells %s. Buy it now. ", s, sanitizeInline(itemLabel))
+	load := fmt.Sprintf("a qty from %d to %d", l.Armful+1, wanted)
+	if wanted == l.Armful+1 {
+		load = fmt.Sprintf("a qty of %d", wanted)
 	}
-	can := fmt.Sprintf("You can carry only %d for now", l.Left)
-	if l.Left == 0 {
-		can = "You have carried off all you can for now"
+	fmt.Fprintf(b, "To have a load brought to your business by the ox cart: %s, %s, and coins alone (amount), %d of them for the cart. ", call, load, sim.CartLoadFee)
+	if l.Left > 0 {
+		fmt.Fprintf(b, "Or, to carry it off yourself: the same call with a qty up to %d, and coins (amount), goods you carry (pay_items), or both. ", l.Left)
+	} else {
+		b.WriteString("You have carried off all you can yourself for now. ")
 	}
-	switch {
-	case l.Cart && wanted > l.Armful:
-		return fmt.Sprintf("%s; a load of more than %d comes to you by the ox cart, paid in coins, %d of them for the cart. ", can, l.Armful, sim.CartLoadFee)
-	case l.Left > 0:
-		return can + ", so buy no more than that. "
-	}
-	return ""
+	b.WriteString("Call it with consume_now false, and your handoff line in say. Do not speak first: speaking ends your turn, and the offer would never be made. They will accept or counter your offer.\n")
 }
 
 // renderArmsFull writes the line for a buyer who has had an armful from this seller
@@ -89,16 +93,14 @@ func buildQuoteLoads(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.A
 		if q == nil || q.State != sim.SceneQuoteStateActive || q.SellerID == subject || q.TargetBuyer != "" && q.TargetBuyer != subject {
 			continue
 		}
-		for _, line := range q.Lines {
-			verdict := loads.Judge(subject, q.SellerID, line.ItemKind, line.Qty*max(1, len(q.ConsumerIDs)))
-			if verdict == sim.LoadCarried {
-				continue
-			}
-			if out == nil {
-				out = map[sim.QuoteID]sim.LoadVerdict{}
-			}
-			out[id] = verdict
+		verdict := loads.JudgeLot(subject, q)
+		if verdict == sim.LoadCarried {
+			continue
 		}
+		if out == nil {
+			out = map[sim.QuoteID]sim.LoadVerdict{}
+		}
+		out[id] = verdict
 	}
 	return out
 }
@@ -118,17 +120,17 @@ type CartLoadView struct {
 	Short int    // how many of them are still to be made
 }
 
-// buildCartLoads returns nil for everybody but the seller of a yard with an ox cart.
+// buildCartLoads returns nil for everybody but the seller of a yard with an ox cart, or of
+// loads that wait for one.
 func buildCartLoads(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.ActorSnapshot, inCompany bool) *CartLoadsView {
 	if snap == nil || subjectSnap == nil {
 		return nil
 	}
 	loads := sim.LoadsOfSnapshot(snap)
-	if !loads.HasOxCart(subject) {
-		return nil
-	}
 	v := &CartLoadsView{}
-	if inCompany && subjectSnap.RestockPolicy != nil {
+	// A load that is paid for is listed also when he has no cart any more: it is still
+	// owed, and its goods are set aside.
+	if inCompany && subjectSnap.RestockPolicy != nil && loads.HasOxCart(subject) {
 		for _, e := range subjectSnap.RestockPolicy.ProduceEntries() {
 			if armful, limited := loads.Armful(e.Item); limited {
 				v.Explain = append(v.Explain, fmt.Sprintf("%d %s", armful, orderCountNoun(snap, e.Item, armful)))
@@ -168,7 +170,7 @@ func renderCartLoads(b *strings.Builder, v *CartLoadsView) {
 			strings.Join(v.Explain, " or "), coinsPhrase(sim.CartLoadFee))
 	}
 	for _, l := range v.Loads {
-		fmt.Fprintf(b, "- %s for %s, paid for: the cart takes it to %s", sanitizeInline(l.Goods), sanitizeInline(l.Buyer), l.To)
+		fmt.Fprintf(b, "- %s for %s, paid for: the cart takes it to %s, and then you have your coins for it", sanitizeInline(l.Goods), sanitizeInline(l.Buyer), l.To)
 		if l.Short > 0 {
 			fmt.Fprintf(b, " — you have %d of it still to make", l.Short)
 		}
