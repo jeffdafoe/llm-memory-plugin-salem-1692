@@ -32,7 +32,7 @@ const TESTS := [
 
 const MEETING_HOUSE := "res://assets/structures/meeting_house.png"
 ## Each building's anchor in its frame, px (its painter's ANCHOR_PX).
-const ANCHORS := {"meeting_house": Vector2i(197, 407), "tavern": Vector2i(182, 310), "inn": Vector2i(180, 314),
+const ANCHORS := {"meeting_house": Vector2i(197, 407), "tavern": Vector2i(220, 329), "inn": Vector2i(180, 314),
     "workshop": Vector2i(142, 180), "mill": Vector2i(158, 239), "ironmaster_cottage": Vector2i(106, 124),
     "house_west_small": Vector2i(144, 181), "house_south_small": Vector2i(144, 181),
     "house_west_medium": Vector2i(107, 189), "house_north_small": Vector2i(91, 172),

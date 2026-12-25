@@ -15,7 +15,7 @@ const COLOR := Color("#FFB872")
 ## pair offset (asset_state_light, 2026-12-15).
 const BUILDINGS := {
     "meeting_house": [Vector2(416, 512), Vector2(197, 407), 150, Vector2(-21, 0), 60],
-    "tavern": [Vector2(352, 400), Vector2(182, 310), 160, Vector2(-30, -40), 40],
+    "tavern": [Vector2(464, 392), Vector2(220, 329), 160, Vector2(50, -24), 72],
     "inn": [Vector2(352, 400), Vector2(180, 314), 150, Vector2(-6, -30), 32],
     "workshop": [Vector2(304, 256), Vector2(142, 180), 150, Vector2(-26, -18), 40],
     "mill": [Vector2(312, 312), Vector2(158, 239), 160, Vector2(40, -26), 27],
