@@ -63,17 +63,15 @@ func chooseWay(w *World, actor *Actor, grid *WalkGrid, path []GridPoint) []GridP
 		return path
 	}
 	here, goal := path[0], path[len(path)-1]
-	// Round all of them, or else round the cart, or else round the people.
-	for _, avoid := range [3][]GridPoint{append(slices.Clone(people), cart...), cart, people} {
+	// Round all of them, or else round the cart alone: rather past somebody who stands
+	// beside it than through it.
+	for _, avoid := range [2][]GridPoint{append(slices.Clone(people), cart...), cart} {
 		avoid = slices.DeleteFunc(slices.Clone(avoid), func(tile GridPoint) bool { return tile == here || tile == goal })
 		if len(avoid) == 0 {
 			continue
 		}
 		if round := FindPathBlocking(grid, here, goal, avoid); len(round) >= 2 && len(round) <= longest {
 			return round
-		}
-		if len(people) == 0 || len(cart) == 0 {
-			break // the other tries are the same one
 		}
 	}
 	return shortest // and wait, or squeeze past (advanceActorViaReroute)
