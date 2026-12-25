@@ -352,7 +352,7 @@ func TestCartStandsAsBeforeAfterARestart(t *testing.T) {
 	w := cartVillage(t, cornerRoad, carter("ned", 5, 4))
 	putCart(t, w, "a", CartKindOx, 5, 1, "east", now)
 	mustRun(t, w, DriveCart("ned", "a", cartTile(13, 11), now))
-	swung := false
+	swung, full := false, false
 	for range 60 {
 		tickCart(t, w, now, 1)
 		c := w.Environment.Carts["a"]
@@ -364,15 +364,13 @@ func TestCartStandsAsBeforeAfterARestart(t *testing.T) {
 		now, straight := cartStandsOn(w2, &again), tileSet(tilesOfBlock(c.At))
 		newCartRig(cartBuilds[c.Kind], c.At, c.heading()).touches(everyTile, straight)
 		swung = swung || !maps.Equal(was, straight)
-		off := 0
-		for tile := range now {
-			if !was[tile] {
-				off++
-			}
-		}
-		if off > 1 { // the very first block of a trip may be a hair off
+		full = full || len(c.Trail()) == cartTrail && !maps.Equal(was, straight)
+		if !maps.Equal(was, now) {
 			t.Errorf("at %v it stood on %v, and after the restart on %v", c.At, was, now)
 		}
+	}
+	if !full {
+		t.Error("it was never swung out with a full trail; the test shows less than it says")
 	}
 	if !swung {
 		t.Error("it was straight all the time; the test shows nothing")

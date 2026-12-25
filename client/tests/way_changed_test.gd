@@ -158,8 +158,11 @@ func _test_far_behind_comes_by_the_old_way() -> void:
     _events._on_npc_walking(_frame([Vector2i(0, 1), Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(2, 1), Vector2i(2, 2)], 3))
     _walk_on(0.2)
     _events._on_npc_way_changed(_frame([Vector2i(3, 0), Vector2i(3, 1), Vector2i(3, 2)], 3))
+    var by_the_way := INF
     for place in _walk_on(7.0):
         _check("not through the house", place.distance_to(_at(1, 1)) > _tile * 0.7, true)
+        by_the_way = minf(by_the_way, place.distance_to(_at(1, 0)))
+    _check("walks there by the old way, and is not put there", by_the_way < _tile * 0.2, true)
     _check("comes to the end", _npc.position, _at(3, 2))
     _completed["_test_far_behind_comes_by_the_old_way"] = true
 
