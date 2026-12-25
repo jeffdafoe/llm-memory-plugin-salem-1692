@@ -37,8 +37,9 @@ type Appearance struct {
 	Clothes     ClothesWear
 	// Making is the good on the actor's bench while the work on it goes forward: a
 	// batch is on, and they are awake inside their own workplace (the gate of
-	// produceTickGate). "" otherwise. The client shows the work (the cider mill's
-	// grinder and press, LLM-1561).
+	// produceTickGate). A hired hand at work beside such a keeper has the keeper's
+	// good: they help to make it. "" otherwise, so for a customer too. The client shows
+	// the work (the cider mill's grinder and press, LLM-1561).
 	Making ItemKind
 }
 
@@ -54,7 +55,7 @@ var workClothesTags = []string{"bloomery", TagCiderMill, "smithy", TagWright, "t
 //
 // Players keep the clothes they chose as they are, and so do the clothing
 // sellers, whose garments are stock (the same exclusion as wearsGarments).
-func SnapshotAppearance(snap *Snapshot, a *ActorSnapshot) Appearance {
+func SnapshotAppearance(snap *Snapshot, id ActorID, a *ActorSnapshot) Appearance {
 	if snap == nil || a == nil || a.Kind == KindPC {
 		return Appearance{}
 	}
@@ -68,9 +69,13 @@ func SnapshotAppearance(snap *Snapshot, a *ActorSnapshot) Appearance {
 			}
 		}
 	}
-	if a.ProductionItem != "" && a.WorkStructureID != "" && a.InsideStructureID == a.WorkStructureID &&
-		a.State != StateSleeping && a.State != StateResting {
-		out.Making = a.ProductionItem
+	out.Making = makingAtOwnPost(a)
+	if out.Making == "" && a.State == StateLaboring && a.InsideStructureID != "" {
+		if job := WorkerWorkingOffer(snap.LaborLedger, id); job != nil {
+			if keeper := snap.Actors[job.EmployerID]; keeper != nil && keeper.InsideStructureID == a.InsideStructureID {
+				out.Making = makingAtOwnPost(keeper)
+			}
+		}
 	}
 	seller := (a.VisitorState != nil && a.VisitorState.Trade != nil) || ActorIsDistributor(snap.VillageObjects, a.WorkStructureID)
 	if !seller {
@@ -118,6 +123,14 @@ type NPCAppearanceChanged struct {
 
 func (NPCAppearanceChanged) isSimEvent() {}
 
+// makingAtOwnPost is the good a keeper is at work on inside their own workplace, "" for none.
+func makingAtOwnPost(a *ActorSnapshot) ItemKind {
+	if a.WorkStructureID == "" || a.InsideStructureID != a.WorkStructureID || a.State == StateSleeping || a.State == StateResting {
+		return ""
+	}
+	return a.ProductionItem
+}
+
 // AnnounceAppearances returns a Command that emits NPCAppearanceChanged for every
 // actor whose appearance is not the one last announced. It reads the snapshot
 // published before this command, the view clients load from.
@@ -130,7 +143,7 @@ func AnnounceAppearances() Command {
 			}
 			next, changed := make(map[ActorID]Appearance, len(snap.Actors)), 0
 			for id, a := range snap.Actors {
-				look := SnapshotAppearance(snap, a)
+				look := SnapshotAppearance(snap, id, a)
 				next[id] = look
 				// An actor not seen before loaded as Appearance{}.
 				if w.appearances[id] != look {

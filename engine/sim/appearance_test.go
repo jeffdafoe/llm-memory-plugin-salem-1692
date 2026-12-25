@@ -48,7 +48,7 @@ func TestSnapshotAppearance_WorkClothes(t *testing.T) {
 		if c.change != nil {
 			c.change(a)
 		}
-		if got := SnapshotAppearance(appearanceSnap(c.minute), a).WorkClothes; got != c.want {
+		if got := SnapshotAppearance(appearanceSnap(c.minute), "a", a).WorkClothes; got != c.want {
 			t.Errorf("%s: work clothes %q, want %q", c.name, got, c.want)
 		}
 	}
@@ -73,14 +73,14 @@ func TestSnapshotAppearance_Clothes(t *testing.T) {
 		{"none, with a post: worn out", nil, nil, "tavern", ClothesThreadbare},
 	} {
 		a := &ActorSnapshot{Kind: KindNPCStateful, WorkStructureID: c.post, Inventory: c.inv, GarmentWear: c.left}
-		if got := SnapshotAppearance(appearanceSnap(0), a).Clothes; got != c.want {
+		if got := SnapshotAppearance(appearanceSnap(0), "a", a).Clothes; got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 	// A visiting clothier's stock is not what he has on.
 	factor := &ActorSnapshot{Kind: KindNPCShared, VisitorState: &VisitorState{Trade: &TradeErrand{}},
 		Inventory: map[ItemKind]int{"vest": 1}, GarmentWear: map[ItemKind]int{"vest": 5}}
-	if got := SnapshotAppearance(appearanceSnap(0), factor).Clothes; got != ClothesSound {
+	if got := SnapshotAppearance(appearanceSnap(0), "a", factor).Clothes; got != ClothesSound {
 		t.Errorf("a clothing seller: %v, want sound", got)
 	}
 }
@@ -138,7 +138,37 @@ func TestSnapshotAppearance_Making(t *testing.T) {
 	} {
 		a := &ActorSnapshot{Kind: KindNPCStateful, WorkStructureID: "mill", InsideStructureID: "mill", ProductionItem: "cider_keg"}
 		c.change(a)
-		if got := SnapshotAppearance(appearanceSnap(720), a).Making; got != c.want {
+		if got := SnapshotAppearance(appearanceSnap(720), "a", a).Making; got != c.want {
+			t.Errorf("%s: making %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// A hired hand helps to make what the keeper beside them makes; a customer does not.
+func TestSnapshotAppearance_MakingAsAHiredHand(t *testing.T) {
+	until := time.Now().Add(time.Hour)
+	for _, c := range []struct {
+		name   string
+		change func(hand, keeper *ActorSnapshot, job *LaborOffer)
+		want   ItemKind
+	}{
+		{"hired and at work", func(_, _ *ActorSnapshot, _ *LaborOffer) {}, "cider_keg"},
+		{"a customer", func(hand, _ *ActorSnapshot, job *LaborOffer) { hand.State, job.WorkerID = StateIdle, "other" }, ""},
+		{"hired by somebody else", func(_, _ *ActorSnapshot, job *LaborOffer) { job.EmployerID = "hannah" }, ""},
+		{"the keeper is out", func(_, keeper *ActorSnapshot, _ *LaborOffer) { keeper.InsideStructureID = "" }, ""},
+		{"no batch on", func(_, keeper *ActorSnapshot, _ *LaborOffer) { keeper.ProductionItem = "" }, ""},
+		{"on an errand", func(hand, _ *ActorSnapshot, _ *LaborOffer) { hand.InsideStructureID = "" }, ""},
+	} {
+		hand := &ActorSnapshot{Kind: KindNPCStateful, State: StateLaboring, InsideStructureID: "mill"}
+		keeper := &ActorSnapshot{Kind: KindNPCStateful, WorkStructureID: "mill", InsideStructureID: "mill", ProductionItem: "cider_keg"}
+		job := &LaborOffer{ID: 1, WorkerID: "jerusha", EmployerID: "reuben", State: LaborStateWorking, WorkingUntil: &until}
+		c.change(hand, keeper, job)
+		snap := appearanceSnap(720)
+		// Hannah is busy with a batch of her own, at the Inn.
+		hannah := &ActorSnapshot{Kind: KindNPCStateful, WorkStructureID: "inn", InsideStructureID: "inn", ProductionItem: "porridge"}
+		snap.Actors = map[ActorID]*ActorSnapshot{"jerusha": hand, "reuben": keeper, "hannah": hannah}
+		snap.LaborLedger = map[LaborID]*LaborOffer{1: job}
+		if got := SnapshotAppearance(snap, "jerusha", hand).Making; got != c.want {
 			t.Errorf("%s: making %q, want %q", c.name, got, c.want)
 		}
 	}

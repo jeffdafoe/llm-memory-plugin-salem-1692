@@ -2,7 +2,8 @@ extends Node
 ## The cider mill at work (LLM-1561). The barn is open, so whoever is inside is seen
 ## at it; this node, a child of the mill's container (world.gd sync_cider_work), puts
 ## them to the work in the yard while the keeper has a batch on: the engine's
-## `making`, on the villager's sprite_data.
+## `making`, on the sprite_data of the keeper and of those hired there. A customer has
+## none and stands at the bay.
 ##   - One alone takes turns: some rounds at the grinder, then a pressing.
 ##   - The second, a hired hand, walks the grinder's pole while the keeper presses.
 ##   - The third carries apples from the heap to the trough.
@@ -85,22 +86,23 @@ func _exit_tree() -> void:
 ## Who works now, the keeper first: nobody unless somebody inside has a batch on.
 func workers() -> Array:
     var id := str(mill.get_meta("object_id", ""))
-    var makers := []
-    var others := []
+    var keepers := []
+    var hands := []
     for npc_id in world.placed_npcs:
         var npc = world.placed_npcs[npc_id]
         if not is_instance_valid(npc) or str(npc.get_meta("inside_structure_id", "")) != id or not _free(npc):
             continue
-        var making := str((npc.get_meta("sprite_data", {}) as Dictionary).get("making", ""))
-        if making == "cider_keg":
-            makers.append(npc_id)
-        elif making == "" and str(npc.get_meta("actor_kind", "")) != "pc":
-            others.append(npc_id)
-    if makers.is_empty():
-        return []
-    makers.sort()
-    others.sort()
-    return makers + others
+        var data: Dictionary = npc.get_meta("sprite_data", {})
+        if str(data.get("making", "")) != "cider_keg":
+            continue
+        # The keeper wears the mill's working clothes; a hired hand comes in their own.
+        if str(data.get("work_clothes", "")) == "cider-mill":
+            keepers.append(npc_id)
+        else:
+            hands.append(npc_id)
+    keepers.sort()
+    hands.sort()
+    return keepers + hands
 
 
 ## The jobs for that many people. One alone goes on with what he is at.
