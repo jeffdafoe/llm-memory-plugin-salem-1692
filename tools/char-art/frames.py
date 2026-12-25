@@ -161,6 +161,10 @@ def catalogue():
     for name in ("south_sweep", "east_sweep", "south_wipe", "east_wipe", "east_stir"):
         f, motion = name.split("_")
         out[name] = _work(_keep(getattr(K, "%s_%s" % (motion, f))), f)
+    for f in ("south", "north", "east"):
+        out[f + "_bend"] = _work(_keep(getattr(K, "bend_" + f)), f)
+    for f in ("south", "north", "east"):
+        out[f + "_push"] = _work(_keep(getattr(K, "push_" + f)), f)
     return out
 
 
