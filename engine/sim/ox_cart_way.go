@@ -1,0 +1,501 @@
+package sim
+
+import (
+	"container/heap"
+	"math"
+)
+
+// ox_cart_way.go — LLM-1578. How the ox cart finds its way.
+//
+// A villager's path (pathfind.go) is one tile wide, turns as often as the road
+// steps, and goes over crates, torches and bushes, which are no obstacles. A
+// yoked pair with a cart behind it is about two tiles wide and five long, and it
+// swings wide in a turn. So the cart has a search of its own:
+//
+//   - It moves a BLOCK of 2x2 tiles, named by its north-west tile. The oxen walk
+//     along the block's middle.
+//   - Small standing things block it (cartMinds).
+//   - Room beside the way is worth a detour, and so is a way without turns.
+//   - The way found is driven once in the head (cartTouches) with the client's own
+//     rules. Where the oxen or the cart would go over something, the search is done
+//     again with that place made dear.
+//
+// All of it is a pure function of the ground, so a test can drive a whole village.
+// It runs on the world goroutine, once when the driver sets out and again only when
+// something new is in the way.
+
+// The client draws the team and the cart by these numbers (client/scripts/
+// ox_cart.gd ROUNDING and REACH); TestOxCartMatchesTheClient holds them together.
+const (
+	oxCartRounding = 64.0 // px of the way over which the pair's line is averaged
+	oxCartReach    = 78.0 // px from the middle of the pair to the middle of the axle
+)
+
+// What the ground under the oxen and under the cart is taken to be, px: half its
+// length along the way and half its width across it.
+const (
+	oxPairHalfLength, oxPairHalfWidth = 30.0, 26.0
+	oxCartHalfLength, oxCartHalfWidth = 36.0, 20.0
+	// Half of the middle part of a blocked tile that must stay clear. The rim of a
+	// tile may be brushed: no crate fills one.
+	cartTouchHalf = 10.0
+	// px between two places at which the drive in the head looks.
+	cartDriveStep = 4.0
+)
+
+// Costs of the search, in twentieths of a tile of road.
+const (
+	cartRoadCost = 20
+	cartRoomCost = 24  // for each blocked tile right beside the block
+	cartTurnCost = 60  // for a turn
+	cartShyCost  = 120 // for each tile nearer than cartShyReach to a place it touched
+	cartShyReach = 4.0
+	// Where to stand near a door: how much a tile of carrying costs, and a tile of
+	// the block that is off the road.
+	cartCarryCost   = 200
+	cartOffRoadCost = 20
+)
+
+const (
+	cartWayTries  = 6  // searches before it takes the best way it has found
+	cartStopReach = 14 // tiles a man carries, at most, from the cart to the place it calls at
+)
+
+// cartHeading is a way the team can face: an index into cartStep, or cartAnyway.
+type cartHeading int
+
+const cartAnyway cartHeading = -1
+
+// cartStep is one tile on in each heading, in the order of OxCart.Facing.
+var cartStep = [4]GridPoint{{X: 1}, {Y: 1}, {X: -1}, {Y: -1}}
+
+// cartGround is the village as the cart sees it.
+type cartGround struct {
+	blocked []bool  // MapW*MapH: it may not go here
+	cost    []uint8 // the walk grid's cost, at most grass's
+	road    []bool
+}
+
+// cartMinds reports whether the cart goes round an asset that people walk through:
+// everything that stands up. Plants on the ground and things in the water it does
+// not mind, a bridge is its road, and a fence that is no obstacle is a gate.
+func cartMinds(a *Asset) bool {
+	if a == nil || a.IsObstacle || a.IsPassage {
+		return false // an obstacle blocks everybody, on the walk grid already
+	}
+	switch a.Category {
+	case "nature", "water-features", "fence":
+		return false
+	}
+	return true
+}
+
+// newCartGround reads the ground for the cart. avoid is tiles that are taken just
+// now, by people standing about.
+//
+// MUST be called from inside a Command.Fn.
+func newCartGround(w *World, avoid []Position) (*cartGround, error) {
+	grid, err := buildWalkGrid(w)
+	if err != nil {
+		return nil, err
+	}
+	g := &cartGround{blocked: make([]bool, MapW*MapH), cost: make([]uint8, MapW*MapH), road: make([]bool, MapW*MapH)}
+	for i, c := range grid.cost {
+		g.blocked[i] = c == 0
+		g.road[i] = c == 1
+		// The dear ring round a building is for people. The cart has cartRoomCost.
+		g.cost[i] = min(c, 3)
+	}
+	for _, obj := range w.VillageObjects {
+		if obj == nil || obj.AttachedTo != "" {
+			continue
+		}
+		a := w.Assets[obj.AssetID]
+		if !cartMinds(a) {
+			continue
+		}
+		at := obj.Pos.Tile()
+		for y := at.Y - a.FootprintTop; y <= at.Y+a.FootprintBottom; y++ {
+			for x := at.X - a.FootprintLeft; x <= at.X+a.FootprintRight; x++ {
+				g.block(x, y)
+			}
+		}
+	}
+	for _, p := range avoid {
+		g.block(p.X, p.Y)
+	}
+	return g, nil
+}
+
+func (g *cartGround) block(x, y int) {
+	if x >= 0 && x < MapW && y >= 0 && y < MapH {
+		g.blocked[y*MapW+x] = true
+	}
+}
+
+func (g *cartGround) isBlocked(x, y int) bool {
+	return x < 0 || x >= MapW || y < 0 || y >= MapH || g.blocked[y*MapW+x]
+}
+
+// cartBlockTiles are the four tiles of the block at p.
+func cartBlockTiles(p GridPoint) [4]GridPoint {
+	return [4]GridPoint{p, {X: p.X + 1, Y: p.Y}, {X: p.X, Y: p.Y + 1}, {X: p.X + 1, Y: p.Y + 1}}
+}
+
+// fits reports whether the block at p is free.
+func (g *cartGround) fits(p GridPoint) bool {
+	for _, t := range cartBlockTiles(p) {
+		if g.isBlocked(t.X, t.Y) {
+			return false
+		}
+	}
+	return true
+}
+
+// blockCost is the cost of moving onto the block at p, or -1 when it does not fit.
+func (g *cartGround) blockCost(p GridPoint, shy []GridPoint) int {
+	if !g.fits(p) {
+		return -1
+	}
+	cost := 0
+	for _, t := range cartBlockTiles(p) {
+		cost += int(g.cost[t.Y*MapW+t.X]) * cartRoadCost / 4
+	}
+	for y := p.Y - 1; y <= p.Y+2; y++ {
+		for x := p.X - 1; x <= p.X+2; x++ {
+			if g.isBlocked(x, y) {
+				cost += cartRoomCost
+			}
+		}
+	}
+	for _, q := range shy {
+		off := math.Max(math.Abs(float64(p.X-q.X)+0.5), math.Abs(float64(p.Y-q.Y)+0.5))
+		if off < cartShyReach {
+			cost += int(cartShyCost * (cartShyReach - off))
+		}
+	}
+	return cost
+}
+
+// search finds the cheapest way from the block at from to any of the goals, each
+// with a price for ending there. The first step may be in any direction but back
+// where heading came from. The result begins with from. nil: there is no way.
+//
+// A* over (block, heading), because a turn costs.
+func (g *cartGround) search(from GridPoint, heading cartHeading, goals map[GridPoint]int, shy []GridPoint) []GridPoint {
+	if len(goals) == 0 || !inCartMap(from) {
+		return nil
+	}
+	// The goals lie close together: the nearest side of the box round them is never
+	// farther than the way there.
+	lo, hi := GridPoint{X: MapW, Y: MapH}, GridPoint{X: -1, Y: -1}
+	for p := range goals {
+		lo.X, lo.Y = min(lo.X, p.X), min(lo.Y, p.Y)
+		hi.X, hi.Y = max(hi.X, p.X), max(hi.Y, p.Y)
+	}
+	ahead := func(p GridPoint) int {
+		return cartRoadCost * (max(lo.X-p.X, 0) + max(p.X-hi.X, 0) + max(lo.Y-p.Y, 0) + max(p.Y-hi.Y, 0))
+	}
+
+	const unknown = -2
+	price := make([]int, MapW*MapH)
+	for i := range price {
+		price[i] = unknown
+	}
+	best := make([]int, MapW*MapH*4)
+	came := make([]int, MapW*MapH*4) // state before, plus 1; 0 is the start
+	key := func(p GridPoint, d cartHeading) int { return (p.Y*MapW+p.X)*4 + int(d) }
+
+	open := &cartQueue{}
+	seq := 0
+	push := func(p GridPoint, d cartHeading, cost, before int) {
+		k := key(p, d)
+		if best[k] != 0 && best[k] <= cost {
+			return
+		}
+		best[k], came[k] = cost, before
+		seq++
+		heap.Push(open, cartQueued{state: k, cost: cost, rank: cost + ahead(p), seq: seq})
+	}
+	step := func(p GridPoint, d cartHeading, cost, before int) {
+		for e := cartHeading(0); e < 4; e++ {
+			if d != cartAnyway && e == (d+2)%4 {
+				continue
+			}
+			n := GridPoint{X: p.X + cartStep[e].X, Y: p.Y + cartStep[e].Y}
+			if !inCartMap(n) {
+				continue
+			}
+			i := n.Y*MapW + n.X
+			if price[i] == unknown {
+				price[i] = g.blockCost(n, shy)
+			}
+			if price[i] < 0 {
+				continue
+			}
+			c := cost + price[i]
+			if d != cartAnyway && e != d {
+				c += cartTurnCost
+			}
+			push(n, e, c, before)
+		}
+	}
+
+	// Ending where it stands: when no other goal is cheaper than that one's price.
+	endHere, canEndHere := goals[from]
+	bestEnd, bestState := math.MaxInt, -1
+	if canEndHere {
+		bestEnd = endHere
+	}
+	step(from, heading, 0, 0)
+	for open.Len() > 0 {
+		q := heap.Pop(open).(cartQueued)
+		if q.rank >= bestEnd {
+			break
+		}
+		if best[q.state] != q.cost {
+			continue // a dearer way to a state done already
+		}
+		p := GridPoint{X: q.state / 4 % MapW, Y: q.state / 4 / MapW}
+		if end, ok := goals[p]; ok && q.cost+end < bestEnd {
+			bestEnd, bestState = q.cost+end, q.state
+		}
+		step(p, cartHeading(q.state%4), q.cost, q.state+1)
+	}
+	if bestState < 0 {
+		if canEndHere {
+			return []GridPoint{from}
+		}
+		return nil
+	}
+	var back []GridPoint
+	for k := bestState + 1; k != 0; k = came[k-1] {
+		back = append(back, GridPoint{X: (k - 1) / 4 % MapW, Y: (k - 1) / 4 / MapW})
+	}
+	way := make([]GridPoint, 0, len(back)+1)
+	way = append(way, from)
+	for i := len(back) - 1; i >= 0; i-- {
+		way = append(way, back[i])
+	}
+	return way
+}
+
+func inCartMap(p GridPoint) bool {
+	return p.X >= 0 && p.X < MapW-1 && p.Y >= 0 && p.Y < MapH-1
+}
+
+type cartQueued struct{ state, cost, rank, seq int }
+
+// cartQueue is the open list, cheapest first; equal ones in the order they came, so
+// that the same village always gives the same way.
+type cartQueue []cartQueued
+
+func (q cartQueue) Len() int { return len(q) }
+func (q cartQueue) Less(i, j int) bool {
+	if q[i].rank != q[j].rank {
+		return q[i].rank < q[j].rank
+	}
+	return q[i].seq < q[j].seq
+}
+func (q cartQueue) Swap(i, j int) { q[i], q[j] = q[j], q[i] }
+func (q *cartQueue) Push(x any)   { *q = append(*q, x.(cartQueued)) }
+func (q *cartQueue) Pop() any {
+	old := *q
+	last := old[len(old)-1]
+	*q = old[:len(old)-1]
+	return last
+}
+
+// stopsNear lists the blocks where the cart can stand to serve someone who stands
+// at a tile (a door's step, a woodpile), each with what it costs: the way he
+// carries, on foot from there, and standing off the road. Never right at the tile
+// itself, so the door stays free.
+func (g *cartGround) stopsNear(grid *WalkGrid, at GridPoint) map[GridPoint]int {
+	stops := map[GridPoint]int{}
+	far := map[GridPoint]int{at: 0}
+	queue := []GridPoint{at}
+	for len(queue) > 0 {
+		p := queue[0]
+		queue = queue[1:]
+		if inCartMap(p) && g.fits(p) && !cartBlockIsAt(p, at) {
+			cost := far[p] * cartCarryCost
+			for _, t := range cartBlockTiles(p) {
+				if !g.road[t.Y*MapW+t.X] {
+					cost += cartOffRoadCost
+				}
+			}
+			stops[p] = cost
+		}
+		if far[p] == cartStopReach {
+			continue
+		}
+		for _, d := range cartStep {
+			n := GridPoint{X: p.X + d.X, Y: p.Y + d.Y}
+			if _, seen := far[n]; !seen && grid.CanWalk(n.X, n.Y) {
+				far[n] = far[p] + 1
+				queue = append(queue, n)
+			}
+		}
+	}
+	return stops
+}
+
+// cartBlockIsAt reports whether the block at p covers a tile or one right beside it.
+func cartBlockIsAt(p, tile GridPoint) bool {
+	return tile.X >= p.X-1 && tile.X <= p.X+2 && tile.Y >= p.Y-1 && tile.Y <= p.Y+2
+}
+
+// cartRig is the pair and the cart on the ground, moved as the client's OxCart moves
+// them: the pair at the mean of the last oxCartRounding px it was led over, the axle
+// pulled behind it. Places are in px of the grid.
+type cartRig struct {
+	track      []cartPlace // oldest first, cartDriveStep apart
+	pair, axle cartPlace
+}
+
+type cartPlace struct{ x, y float64 }
+
+func (a cartPlace) to(b cartPlace) (dx, dy, dist float64) {
+	dx, dy = b.x-a.x, b.y-a.y
+	return dx, dy, math.Hypot(dx, dy)
+}
+
+// cartMiddle is the middle of the block at p, where the pair is led.
+func cartMiddle(p GridPoint) cartPlace {
+	return cartPlace{x: float64(p.X+1) * TileSize, y: float64(p.Y+1) * TileSize}
+}
+
+func newCartRig(at GridPoint, heading cartHeading) *cartRig {
+	m, d := cartMiddle(at), cartStep[heading]
+	r := &cartRig{}
+	for back := oxCartRounding; back >= 0; back -= cartDriveStep {
+		r.track = append(r.track, cartPlace{x: m.x - float64(d.X)*back, y: m.y - float64(d.Y)*back})
+	}
+	r.pair = r.mean()
+	r.axle = cartPlace{x: r.pair.x - float64(d.X)*oxCartReach, y: r.pair.y - float64(d.Y)*oxCartReach}
+	return r
+}
+
+func (r *cartRig) mean() cartPlace {
+	var m cartPlace
+	n := float64(len(r.track) - 1)
+	for i := 1; i < len(r.track); i++ {
+		m.x += (r.track[i-1].x + r.track[i].x) / 2 / n
+		m.y += (r.track[i-1].y + r.track[i].y) / 2 / n
+	}
+	return m
+}
+
+func (r *cartRig) lead(to cartPlace) {
+	r.track = append(r.track[1:], to)
+	r.pair = r.mean()
+	if dx, dy, dist := r.axle.to(r.pair); dist > 0 {
+		r.axle = cartPlace{x: r.pair.x - dx/dist*oxCartReach, y: r.pair.y - dy/dist*oxCartReach}
+	}
+}
+
+// touches adds the blocked tiles that the ground under the oxen or the cart is over.
+func (r *cartRig) touches(g *cartGround, into map[GridPoint]bool) {
+	first, last := r.track[0], r.track[len(r.track)-1]
+	wx, wy, wd := first.to(last)
+	cx, cy, cd := r.axle.to(r.pair)
+	g.under(r.pair, wx, wy, wd, oxPairHalfLength, oxPairHalfWidth, into)
+	g.under(r.axle, cx, cy, cd, oxCartHalfLength, oxCartHalfWidth, into)
+}
+
+// under adds the blocked tiles under a box that is turned along (dx, dy).
+func (g *cartGround) under(at cartPlace, dx, dy, dist, halfLength, halfWidth float64, into map[GridPoint]bool) {
+	if dist == 0 {
+		return
+	}
+	ux, uy := dx/dist, dy/dist
+	reach := math.Hypot(halfLength, halfWidth) + TileSize
+	for y := int(math.Floor((at.y - reach) / TileSize)); y <= int(math.Floor((at.y+reach)/TileSize)); y++ {
+		for x := int(math.Floor((at.x - reach) / TileSize)); x <= int(math.Floor((at.x+reach)/TileSize)); x++ {
+			if x < 0 || x >= MapW || y < 0 || y >= MapH || !g.blocked[y*MapW+x] {
+				continue
+			}
+			mx, my := (float64(x)+0.5)*TileSize-at.x, (float64(y)+0.5)*TileSize-at.y
+			for _, ox := range [3]float64{-cartTouchHalf, 0, cartTouchHalf} {
+				for _, oy := range [3]float64{-cartTouchHalf, 0, cartTouchHalf} {
+					px, py := mx+ox, my+oy
+					if math.Abs(px*ux+py*uy) < halfLength && math.Abs(py*ux-px*uy) < halfWidth {
+						into[GridPoint{X: x, Y: y}] = true
+					}
+				}
+			}
+		}
+	}
+}
+
+// touchedOn drives a way in the head and lists the blocked tiles that the oxen or
+// the cart would go over, in reading order. What they are over before the first step
+// does not count: they stand there already.
+func (g *cartGround) touchedOn(way []GridPoint, heading cartHeading) []GridPoint {
+	if len(way) < 2 {
+		return nil
+	}
+	if heading == cartAnyway {
+		heading = cartHeadingOf(way[0], way[1])
+	}
+	rig := newCartRig(way[0], heading)
+	before, over := map[GridPoint]bool{}, map[GridPoint]bool{}
+	rig.touches(g, before)
+	steps := int(TileSize / cartDriveStep)
+	for i := 1; i < len(way); i++ {
+		a, b := cartMiddle(way[i-1]), cartMiddle(way[i])
+		for s := 1; s <= steps; s++ {
+			t := float64(s) / float64(steps)
+			rig.lead(cartPlace{x: a.x + (b.x-a.x)*t, y: a.y + (b.y-a.y)*t})
+			if s%2 == 0 {
+				rig.touches(g, over)
+			}
+		}
+	}
+	var out []GridPoint
+	for y := 0; y < MapH && len(out) < len(over); y++ {
+		for x := 0; x < MapW; x++ {
+			if p := (GridPoint{X: x, Y: y}); over[p] {
+				out = append(out, p)
+			}
+		}
+	}
+	kept := out[:0]
+	for _, p := range out {
+		if !before[p] {
+			kept = append(kept, p)
+		}
+	}
+	return kept
+}
+
+func cartHeadingOf(a, b GridPoint) cartHeading {
+	for h, d := range cartStep {
+		if a.X+d.X == b.X && a.Y+d.Y == b.Y {
+			return cartHeading(h)
+		}
+	}
+	return cartAnyway
+}
+
+// way finds the cart's way to one of the goals and checks it: searched again round
+// what it would touch, up to cartWayTries times. The second result is what the way
+// still touches, nil for a clear one. A nil way: there is none.
+func (g *cartGround) way(from GridPoint, heading cartHeading, goals map[GridPoint]int) ([]GridPoint, []GridPoint) {
+	var shy, best, bestTouched []GridPoint
+	for range cartWayTries {
+		way := g.search(from, heading, goals, shy)
+		if way == nil {
+			break
+		}
+		touched := g.touchedOn(way, heading)
+		if best == nil || len(touched) < len(bestTouched) {
+			best, bestTouched = way, touched
+		}
+		if len(touched) == 0 {
+			break
+		}
+		shy = append(shy, touched...)
+	}
+	return best, bestTouched
+}

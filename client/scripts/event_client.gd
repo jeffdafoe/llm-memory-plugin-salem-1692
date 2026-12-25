@@ -390,6 +390,9 @@ func _handle_message(data: String) -> void:
             if world != null:
                 world.music_at = str(event_data.get("music_at", ""))
                 world.music_by = str(event_data.get("music_by", ""))
+        "ox_cart_changed":
+            if world != null and world.ox_cart != null:
+                world.ox_cart.apply(event_data.get("ox_cart", null))
         "snow_tier_changed":
             # The snow lying on the village changed tier (LLM-850).
             if world != null:
@@ -834,6 +837,12 @@ func _on_npc_walking(data: Dictionary) -> void:
     if not world.placed_npcs.has(npc_id):
         return
     var container: Node2D = world.placed_npcs[npc_id]
+    if str(data.get("dest_kind", "")) == "ox_cart" and world.ox_cart != null:
+        # He leads the oxen (LLM-1578): the cart has the walk.
+        world.end_well_walk_back(container)
+        world.ox_cart.take(container, data)
+        npc_walking.emit(npc_id)
+        return
 
     # v2 path: tile waypoints (internal-grid coords), inclusive of the start
     # tile at index 0. Convert each to a world-pixel position.

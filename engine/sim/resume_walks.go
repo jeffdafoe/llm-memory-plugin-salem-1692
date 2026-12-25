@@ -78,6 +78,16 @@ func ResumeCheckpointedWalks(now time.Time) Command {
 					res.Dropped++
 					continue
 				}
+				if dest.Kind == MoveDestinationOxCart {
+					if err := resumeOxCart(w, id, *dest.Position, now); err != nil {
+						log.Printf("sim/resume_walks: %q was on the road with the ox cart, which now stands there: %v", id, err)
+						res.Dropped++
+						continue
+					}
+					log.Printf("sim/resume_walks: %q goes on with the ox cart", id)
+					res.Resumed++
+					continue
+				}
 				moveCmd := MoveActor(id, cloneMoveDestination(dest), false, now)
 				if _, err := moveCmd.Fn(w); err != nil {
 					log.Printf("sim/resume_walks: %q checkpointed walk (kind=%s) not resumable: %v",

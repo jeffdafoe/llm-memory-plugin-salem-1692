@@ -2439,7 +2439,7 @@ func decodeMoveDestination(blob []byte) (*sim.MoveDestination, error) {
 		}
 		id := sim.VillageObjectID(in.ObjectID)
 		out.ObjectID = &id
-	case sim.MoveDestinationPosition:
+	case sim.MoveDestinationPosition, sim.MoveDestinationOxCart:
 		if in.X == nil || in.Y == nil {
 			return nil, fmt.Errorf("kind %q missing x/y", in.Kind)
 		}

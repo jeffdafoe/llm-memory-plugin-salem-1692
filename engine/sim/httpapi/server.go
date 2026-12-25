@@ -689,6 +689,7 @@ func worldStateFromSnapshot(s *sim.Snapshot) WorldStateDTO {
 		ZoomMinRegular: s.ZoomMinRegular,
 		NightColor:     s.NightColor,
 		SnowTier:       s.SnowTier.String(),
+		OxCart:         oxCartToDTO(s.Environment.OxCart),
 		MusicAt:        string(s.Music.StructureID),
 		MusicBy:        string(s.Music.ActorID),
 		Build:          BuildCommit,
