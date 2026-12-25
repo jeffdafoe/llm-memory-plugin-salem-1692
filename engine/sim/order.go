@@ -416,15 +416,13 @@ func finalizeOrderTerminal(w *World, o *Order, terminal OrderState, at time.Time
 		return
 	}
 	o.State = terminal
-	if terminal == OrderStateDelivered {
-		t := at
-		o.DeliveredAt = &t
-	}
 	if o.CartFee > 0 && terminal != OrderStateExpired {
-		settleCartLoad(w, o, terminal)
+		settleCartLoad(w, o, terminal, at)
 	}
 	switch terminal {
 	case OrderStateDelivered:
+		t := at
+		o.DeliveredAt = &t
 		w.emit(&OrderDelivered{
 			OrderID:     o.ID,
 			BuyerID:     o.BuyerID,
@@ -562,7 +560,7 @@ func settleExpiredOrder(w *World, o *Order) expirySettlement {
 		return expirySettlement{RefundBlocked: true}
 	}
 	if o.CartFee > 0 {
-		refunded, blocked := settleCartLoad(w, o, OrderStateExpired) // out of the order, not the seller's purse
+		refunded, blocked := settleCartLoad(w, o, OrderStateExpired, time.Time{}) // out of the order, not the seller's purse
 		return expirySettlement{Refunded: refunded, RefundBlocked: blocked}
 	}
 	// LLM-1092: a wright's service order is never the buyer's fault. The owner has
@@ -886,7 +884,7 @@ func restartExpirePendingOrders(w *World, now time.Time) {
 		if o.ExpiresAt.IsZero() {
 			continue
 		}
-		if now.Before(o.ExpiresAt) {
+		if now.Before(o.ExpiresAt) || cartLoadIsOut(w, o.ID, now) {
 			continue
 		}
 		// Restart-flip path. We DO emit OrderExpired here (subscribers

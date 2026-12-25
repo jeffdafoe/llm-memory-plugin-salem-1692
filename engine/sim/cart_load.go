@@ -421,7 +421,7 @@ func workplaceName(w *World, id ActorID) string {
 // put them in.
 //
 // MUST be called from inside a Command.Fn, once per order (finalizeOrderTerminal).
-func settleCartLoad(w *World, o *Order, terminal OrderState) (refunded int, blocked bool) {
+func settleCartLoad(w *World, o *Order, terminal OrderState, at time.Time) (refunded int, blocked bool) {
 	to := w.Actors[o.SellerID]
 	if buyer := w.Actors[o.BuyerID]; buyer != nil && terminal == OrderStateExpired {
 		to = buyer
@@ -435,7 +435,7 @@ func settleCartLoad(w *World, o *Order, terminal OrderState) (refunded int, bloc
 	if driver := w.Actors[o.broughtBy]; driver != nil && terminal == OrderStateDelivered {
 		driver.Coins += o.CartFee
 		amount -= o.CartFee
-		w.RecordCoinPaidForSale(o.SellerID, driver.ID, o.CartFee, *o.DeliveredAt, ServiceOther)
+		w.RecordCoinPaidForSale(o.SellerID, driver.ID, o.CartFee, at, ServiceOther)
 	}
 	to.Coins += amount
 	if to.ID != o.BuyerID {

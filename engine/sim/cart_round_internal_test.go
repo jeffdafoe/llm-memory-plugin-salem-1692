@@ -228,38 +228,172 @@ func TestCartRound_Storm(t *testing.T) {
 	}
 }
 
-// The engine stops, again and again: on the road, at a door, on the way home. The rest is
-// brought each time, nothing twice, and the cart gets home.
+// stopAndStart is what a restart keeps: the carts without their drivers, and the drivers'
+// walks.
+func stopAndStart(t *testing.T, w *World, now time.Time) {
+	t.Helper()
+	carts := map[CartID]*Cart{}
+	for id, c := range w.Environment.Carts {
+		saved := *c
+		saved.Driver = ""
+		carts[id] = &saved
+	}
+	for _, a := range w.Actors {
+		if a.MoveIntent != nil {
+			dest := cloneMoveDestination(a.MoveIntent.Destination)
+			a.ResumeDestination, a.MoveIntent = &dest, nil
+		}
+	}
+	w.Environment.Carts, w.cartStates, w.cartRounds, w.cartRoundRests = carts, nil, nil, nil
+	mustRun(t, w, ResumeCheckpointedWalks(now))
+}
+
+// The engine stops at every moment of a round, and right after each thing that happens on
+// it. The rest is brought each time, nothing twice and nothing back to the buyer, and the
+// cart gets home the same afternoon.
 func TestCartRound_GoesOnAfterARestart(t *testing.T) {
-	for _, after := range []time.Duration{20 * time.Second, 40 * time.Second, 70 * time.Second, 110 * time.Second, 150 * time.Second, 200 * time.Second, 240 * time.Second} {
-		t.Run(after.String(), func(t *testing.T) {
+	type moment struct {
+		name string
+		at   func(*World) bool
+	}
+	cart := func(w *World) *Cart { return w.Environment.Carts[ox] }
+	moments := []moment{
+		{"loaded, and still in the yard", func(w *World) bool { return cart(w).Out && cart(w).atHome() && w.Actors["enos"].MoveIntent == nil }},
+		{"first tile", func(w *World) bool { return !cart(w).atHome() }},
+		{"just before the first door", func(w *World) bool {
+			mi := w.Actors["enos"].MoveIntent
+			return mi != nil && cart(w).Driver != "" && len(mi.Path) > 1 && mi.Path[len(mi.Path)-2] == cart(w).At
+		}},
+		{"at the first door", func(w *World) bool { return w.Orders[1].State == OrderStateDelivered }},
+		{"at the last door", func(w *World) bool { return w.Orders[2].State == OrderStateDelivered }},
+		{"just before home", func(w *World) bool {
+			return w.Orders[2].State == OrderStateDelivered && cart(w).Driver != "" && cart(w).At.Chebyshev(cart(w).Home.At) == 1
+		}},
+	}
+	for after := 5; after < 300; after += 23 {
+		start := time.Duration(after) * time.Second
+		began := time.Time{}
+		moments = append(moments, moment{start.String(), func(w *World) bool {
+			if began.IsZero() {
+				began = w.LoadedAt
+			}
+			return w.LoadedAt.Sub(began) >= start
+		}})
+	}
+	for _, m := range moments {
+		t.Run(m.name, func(t *testing.T) {
 			w := roundVillage(t)
 			orderLoad(w, 1, "hannah", "firewood", 10, fourOClock.Add(-time.Hour))
 			orderLoad(w, 2, "john", "firewood", 12, fourOClock.Add(-time.Hour))
-			now := liveOn(t, w, fourOClock, after, nil)
-			// What is saved: the carts without their drivers, and the drivers' walks.
-			carts := map[CartID]*Cart{}
-			for id, c := range w.Environment.Carts {
-				saved := *c
-				saved.Driver = ""
-				carts[id] = &saved
+			now := fourOClock
+			for {
+				w.LoadedAt = now // the village's clock, for the moments that are times
+				if m.at(w) {
+					break
+				}
+				if now.After(fourOClock.Add(8 * time.Minute)) {
+					t.Fatal("the moment never comes")
+				}
+				now = liveOn(t, w, now, CartRoundTickInterval, nil)
 			}
-			for _, a := range w.Actors {
-				if a.MoveIntent != nil {
-					dest := cloneMoveDestination(a.MoveIntent.Destination)
-					a.ResumeDestination, a.MoveIntent = &dest, nil
+			// Both loads would lapse now, if they did not lie on the cart.
+			for _, o := range w.Orders {
+				if o.State == OrderStateReady && cart(w).Out {
+					o.ExpiresAt = now
 				}
 			}
-			w.Environment.Carts, w.cartStates, w.cartRounds = carts, nil, nil
-			mustRun(t, w, ResumeCheckpointedWalks(now))
+			stopAndStart(t, w, now)
+			restartExpirePendingOrders(w, now)
+			mustRun(t, w, EvaluateOrderSweep(now))
+			trips := map[MovementAttemptID]bool{}
+			stops := 0
+			w.Subscribe(SubscriberFunc(func(_ *World, evt Event) {
+				if e, ok := evt.(*ActorMoveStarted); ok && e.DestinationKind == MoveDestinationCart {
+					trips[e.MovementAttemptID] = true
+				}
+				if e, ok := evt.(*ActorArrived); ok && e.ActorID == "enos" {
+					stops++
+				}
+			}))
 			liveOn(t, w, now, 9*time.Minute, nil)
 			if w.Orders[1].State != OrderStateDelivered || w.Orders[2].State != OrderStateDelivered || w.Actors["hannah"].Inventory["firewood"] != 10 || w.Actors["john"].Inventory["firewood"] != 12 {
 				t.Errorf("orders %s and %s, the Inn has %d and the Tavern %d", w.Orders[1].State, w.Orders[2].State, w.Actors["hannah"].Inventory["firewood"], w.Actors["john"].Inventory["firewood"])
 			}
-			if c := w.Environment.Carts[ox]; !c.atHome() || w.cartRounds[ox] != nil {
-				t.Errorf("the cart is at %v", c.At)
+			if w.Actors["hannah"].Coins != 0 || w.Actors["enos"].Coins != 5 || w.Actors["jotham"].Coins != 17 {
+				t.Errorf("coins: Hannah %d, Enos %d, Jotham %d", w.Actors["hannah"].Coins, w.Actors["enos"].Coins, w.Actors["jotham"].Coins)
+			}
+			if c := cart(w); !c.atHome() || c.Out || len(c.Load) != 0 || w.cartRounds[ox] != nil {
+				t.Errorf("the cart is %+v", c)
+			}
+			// He does not drive to a door that he stands at. The two doors and home are three
+			// trips at most.
+			if m.name == "just before the first door" && len(trips) > 3-1 {
+				t.Errorf("%d trips after the restart: the one to the Tavern and the one home are enough", len(trips))
 			}
 		})
+	}
+}
+
+// A load that cannot be handed over stays an open order, and nobody is paid for it.
+func TestCartRound_AHandoverThatFails(t *testing.T) {
+	w := roundVillage(t)
+	o := orderLoad(w, 1, "hannah", "firewood", 10, fourOClock.Add(-time.Hour))
+	jotham, hannah, enos := w.Actors["jotham"], w.Actors["hannah"], w.Actors["enos"]
+	jotham.Inventory["firewood"] = 4 // and nobody has looked at the orders since
+	if err := handOverCartLoad(w, o, hannah, enos, fourOClock); err == nil {
+		t.Fatal("ten handed over out of four")
+	}
+	if o.State != OrderStateReady || o.broughtBy != "" || jotham.Inventory["firewood"] != 4 || hannah.Inventory["firewood"] != 0 || jotham.Coins != 5 || enos.Coins != 1 {
+		t.Errorf("order %s, wood %d and %d, coins %d and %d", o.State, jotham.Inventory["firewood"], hannah.Inventory["firewood"], jotham.Coins, enos.Coins)
+	}
+	// A court that closes it hands nothing over, and he has no fee.
+	finalizeOrderTerminal(w, o, OrderStateClosedByCourt, fourOClock)
+	if hannah.Inventory["firewood"] != 0 || jotham.Coins != 13 || enos.Coins != 1 {
+		t.Errorf("after the court: wood %d, coins %d and %d", hannah.Inventory["firewood"], jotham.Coins, enos.Coins)
+	}
+}
+
+// Two carts of one yard do not set out with the same loads.
+func TestCartRound_OneCartForAYard(t *testing.T) {
+	w := roundVillage(t)
+	orderLoad(w, 1, "hannah", "firewood", 10, fourOClock.Add(-time.Hour))
+	mustRun(t, w, PlaceCart(Cart{ID: "second", Kind: CartKindOx, Owner: "jotham", At: cartTile(16, 8), Facing: "east", Home: &CartStand{At: cartTile(16, 8), Facing: "east"}}, fourOClock))
+	liveOn(t, w, fourOClock, 5*time.Minute, func(time.Time) {
+		if w.Environment.Carts[ox].Out && w.Environment.Carts["second"].Out {
+			t.Fatal("both are out")
+		}
+	})
+	if w.Actors["hannah"].Inventory["firewood"] != 10 || w.Actors["enos"].Coins != 3 {
+		t.Errorf("the Inn has %d, Enos %d coins", w.Actors["hannah"].Inventory["firewood"], w.Actors["enos"].Coins)
+	}
+}
+
+// Neighbours: a load is set down at its own door, not at one from which it could be
+// carried over.
+func TestCartRound_EachAtItsOwnDoor(t *testing.T) {
+	w := roundVillage(t)
+	near := cartTile(31, 2)
+	dx, dy := 1, 1
+	w.Structures["shop"] = &Structure{ID: "shop", DisplayName: "Workshop"}
+	w.VillageObjects["shop"] = &VillageObject{ID: "shop", AssetID: "door", DisplayName: "Workshop", Pos: near.Center(), LoiterOffsetX: &dx, LoiterOffsetY: &dy}
+	lewis := carter("lewis", 32, 2)
+	lewis.WorkStructureID, lewis.InsideStructureID, lewis.Inventory, lewis.RecentActions = "shop", "shop", map[ItemKind]int{}, NewRingBuffer[Action](4)
+	w.Actors["lewis"] = lewis
+	orderLoad(w, 1, "hannah", "firewood", 10, fourOClock.Add(-time.Hour))
+	orderLoad(w, 2, "lewis", "board", 6, fourOClock.Add(-time.Hour))
+	doors := map[ActorID]Position{"hannah": cartTile(25, 3), "lewis": cartTile(32, 3)}
+	told := 0
+	w.Subscribe(SubscriberFunc(func(w *World, evt Event) {
+		if s, ok := evt.(*Spoke); ok {
+			told++
+			if c := w.Environment.Carts[ox]; c.At.Chebyshev(doors[s.RecipientIDs[0]]) > cartDoorNear {
+				t.Errorf("%q at %v, their door is %v", s.Text, c.At, doors[s.RecipientIDs[0]])
+			}
+		}
+	}))
+	liveOn(t, w, fourOClock, 6*time.Minute, nil)
+	if told != 2 {
+		t.Errorf("%d loads brought", told)
 	}
 }
 
@@ -269,6 +403,7 @@ func TestCartRound_HoldsItsMan(t *testing.T) {
 	orderLoad(w, 1, "hannah", "firewood", 10, fourOClock.Add(-time.Hour))
 	enos := w.Actors["enos"]
 	enos.Pos = cartTile(20, 9) // he has some way to the cart
+	mustRun(t, w, PlaceCart(Cart{ID: "other", Kind: CartKindHorse, At: cartTile(18, 8), Facing: "west"}, fourOClock))
 	at := map[string]bool{}
 	liveOn(t, w, fourOClock, 5*time.Minute, func(now time.Time) {
 		if w.cartRounds[ox] == nil {
@@ -280,6 +415,9 @@ func TestCartRound_HoldsItsMan(t *testing.T) {
 		}
 		if !RouteInFlight(w, "enos") {
 			t.Fatal("he counts as free")
+		}
+		if _, err := DriveCart("enos", "other", cartTile(2, 5), now).Fn(w); !errors.Is(err, ErrOnCartRound) && !errors.Is(err, ErrCannotDriveNow) {
+			t.Fatalf("given another cart: %v", err)
 		}
 	})
 	if len(at) != 2 || !w.Environment.Carts[ox].atHome() {

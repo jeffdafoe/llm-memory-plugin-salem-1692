@@ -2,6 +2,7 @@ package pg
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
@@ -85,6 +86,30 @@ func TestDeliveryRoundMigration_Integration(t *testing.T) {
 	if keeps(garrickWright) != wasInn || keeps(garrickJoiner) != wasStore {
 		t.Errorf("after the way back they keep %s and %s", keeps(garrickWright), keeps(garrickJoiner))
 	}
+
+	// What an operator has changed since is left alone, also when it is a number that the
+	// up gives to somebody else.
+	runMigration(t, f, up)
+	execAll(t, f, `UPDATE actor_attribute SET params = replace(params::text, '"max": 12', '"max": 16')::jsonb WHERE actor_id = '`+garrickWright+`'`)
+	changed := keeps(garrickWright)
+	runMigration(t, f, down)
+	if got := keeps(garrickWright); got != changed || !strings.Contains(got, `"max": 16`) {
+		t.Errorf("the way back undid an operator's change: %s", got)
+	}
+	// So is a cart that did not come from here: one with a home on both ways, and one
+	// without is not taken over.
+	execAll(t, f, `UPDATE actor_attribute SET params = '`+wasInn+`' WHERE actor_id = '`+garrickWright+`'`,
+		`UPDATE world_state SET carts = '[{"id": "ox-cart", "kind": "ox", "x": 5, "y": 6, "facing": "east", "home": {"x": 5, "y": 6, "facing": "east"}}]'`)
+	runMigration(t, f, up)
+	runMigration(t, f, down)
+	if n := buryingCount(t, f, carts+` AS c WHERE c ->> 'x' = '5'`); n != 1 {
+		t.Error("the way back took a cart away that the migration did not bring")
+	}
+	execAll(t, f, `UPDATE world_state SET carts = '[{"id": "ox-cart", "kind": "ox", "x": 5, "y": 6, "facing": "east"}]'`)
+	if _, err := f.Pool.Exec(ctx, readMigrationsFile(t, up+".sql")); err == nil {
+		t.Error("an operator's cart was taken for the yard's")
+	}
+	execAll(t, f, `UPDATE world_state SET carts = NULL`)
 
 	// Something in its place: nothing is put on top of it.
 	execAll(t, f, `INSERT INTO village_object (id, x, y, asset_id, display_name, snapshot_gen, placed_by) SELECT '019d0000-0000-7000-8000-0000000015c1', -28 * 32, -10 * 32, id, '', 7, 'home' FROM asset WHERE name = 'House South (Small)'`)

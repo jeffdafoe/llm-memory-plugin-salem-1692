@@ -138,10 +138,11 @@ type Cart struct {
 	// Post is the hitching post the team is tied to, empty when it is not.
 	Post VillageObjectID
 	// Home is where a yard's cart belongs; nil for every other. A cart with a home goes
-	// out on a round every day that there is a load to bring (cart_round.go), SetOut is
-	// when it last did.
+	// out on a round every day that there is a load to bring (cart_round.go). SetOut is
+	// when it last did, and Out is true from then until it is home again.
 	Home   *CartStand
 	SetOut time.Time
+	Out    bool
 	// Unhitched: the cart stands there without its team, as a yard's cart does at night.
 	Unhitched bool
 
@@ -352,7 +353,7 @@ func PlaceCart(c Cart, now time.Time) Command {
 			if c.Home == nil {
 				c.Home = was.Home
 			}
-			c.SetOut = was.SetOut
+			c.SetOut, c.Out = was.SetOut, was.Out
 		}
 		build := cartBuilds[c.Kind]
 		switch {
@@ -482,6 +483,8 @@ func driveCart(w *World, id ActorID, cart CartID, post VillageObjectID, now time
 	case a.Kind == KindPC || actorIsAmbient(w, a) || actorAsleepAt(a, now) || actorIsResting(a, now) || a.SourceActivity != nil ||
 		a.State == StateLaboring || a.InsideStructureID != "" || w.ActiveRoutes[id].InFlight() || LeadsCart(w, id):
 		return trip, ErrCannotDriveNow
+	case onCartRound(w, id) && !w.cartRoundMoves:
+		return trip, ErrOnCartRound
 	case a.Pos.Chebyshev(c.At) > cartReachTiles:
 		return trip, ErrCartTooFar
 	}

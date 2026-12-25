@@ -12,7 +12,7 @@ func TestCartsRoundTrip(t *testing.T) {
 	carts := map[sim.CartID]*sim.Cart{
 		"ox-cart": {ID: "ox-cart", Kind: sim.CartKindOx, At: sim.VillageTile{X: -12, Y: 7}.Grid(), Facing: "north", Driver: "amos", Load: sim.CartLoad{"wood": 2, "boards": 1}},
 		"horse-1": {ID: "horse-1", Kind: sim.CartKindHorse, Owner: "ned", At: sim.VillageTile{X: 3, Y: 4}.Grid(), Facing: "west", Post: "post-1"},
-		"yard": {ID: "yard", Kind: sim.CartKindOx, Owner: "jotham", At: sim.VillageTile{X: -30, Y: -11}.Grid(), Facing: "south", Unhitched: true,
+		"yard": {ID: "yard", Kind: sim.CartKindOx, Owner: "jotham", At: sim.VillageTile{X: -30, Y: -11}.Grid(), Facing: "south", Out: true, Unhitched: true,
 			Home: &sim.CartStand{At: sim.VillageTile{X: -30, Y: -11}.Grid(), Facing: "west"}, SetOut: time.Date(2026, 12, 28, 16, 0, 5, 0, time.UTC)},
 	}
 	carts["ox-cart"].CameOver([]sim.Position{sim.VillageTile{X: -13, Y: 8}.Grid(), sim.VillageTile{X: -12, Y: 8}.Grid()})
@@ -23,7 +23,7 @@ func TestCartsRoundTrip(t *testing.T) {
 	// A saved place does not move when the map grows (sim.VillageTile).
 	want := `[{"id":"horse-1","kind":"horse","owner":"ned","x":3,"y":4,"facing":"west","post":"post-1"},` +
 		`{"id":"ox-cart","kind":"ox","x":-12,"y":7,"facing":"north","load":{"boards":1,"wood":2},"trail":[[-13,8],[-12,8]]},` +
-		`{"id":"yard","kind":"ox","owner":"jotham","x":-30,"y":-11,"facing":"south","home":{"x":-30,"y":-11,"facing":"west"},"set_out":"2026-12-28T16:00:05Z","unhitched":true}]`
+		`{"id":"yard","kind":"ox","owner":"jotham","x":-30,"y":-11,"facing":"south","home":{"x":-30,"y":-11,"facing":"west"},"set_out":"2026-12-28T16:00:05Z","out":true,"unhitched":true}]`
 	if blob != want {
 		t.Errorf("saved %v, want %s", blob, want)
 	}

@@ -23,7 +23,7 @@ import (
 //	a storm at 4      ──▶ he goes when it is over, if it is still light; else the next day
 //	a storm on the way──▶ he finishes the round
 //	a trip cut short  ──▶ he tries again, then goes on to the next door
-//	not at home, and nobody on a round with it (after a restart, or he gave up)
+//	out, or not at home, and nobody on a round with it (a restart, or he gave up)
 //	                  ──▶ somebody brings the rest, and the cart home
 //
 // The engine sends him, like the town crier: the buyers have paid, and it must not hang on
@@ -31,8 +31,8 @@ import (
 // when he stands at a door he has his turns and can talk.
 //
 // What must outlive a restart is little and lies in the cart itself: where it stands, its
-// Home, and SetOut. The loads that are on it are the open orders from before SetOut, so
-// there is no list of them that could disagree. Where he is on the round is worked out
+// Home, SetOut and Out. The loads that are on it are the open orders that lay ready at
+// SetOut, so there is no list of them that could disagree. Where he is on the round is worked out
 // anew from that, in memory.
 
 const (
@@ -51,6 +51,13 @@ const (
 	cartRoundWaits = 20 * time.Second
 	cartRoundTries = 4
 	cartRoundRests = 10 * time.Minute
+	// cartRoundLasts is how long a load on a cart that is out does not lapse. A round takes
+	// a quarter of an hour; past this nobody is coming with it, and the buyer gets the
+	// coins back.
+	cartRoundLasts = 6 * time.Hour
+	// cartDoorNear is how far from a buyer's door the cart may stand and still serve it
+	// when he did not come for that one. He stops two tiles off where he can.
+	cartDoorNear = 3
 )
 
 // CartStand is where a cart belongs: its block and the way the team faces there.
@@ -64,7 +71,8 @@ func (c *Cart) atHome() bool { return c.Home != nil && c.At == c.Home.At }
 // cartRound is a round under way. In memory only (see above).
 type cartRound struct {
 	driver  ActorID
-	loaded  bool      // he has loaded up, or took the cart over where it stood
+	loaded  bool      // he has loaded up, or took over a cart that was out
+	looked  bool      // he has looked whether a load belongs where he took it over
 	driving bool      // he was leading it when we last looked
 	bound   ActorID   // the buyer whose door he makes for, empty for home
 	until   time.Time // he stands till then
@@ -132,10 +140,13 @@ func freeForRound(w *World, a *Actor, now time.Time) bool {
 }
 
 // cartLoads lists the open loads that a yard's cart is to bring, oldest first. onRound:
-// only those that it set out with, which lay ready before SetOut.
+// only those that lie on it now, which are the ones that lay ready when it set out.
 func cartLoads(w *World, c *Cart, onRound bool) []*Order {
 	yard := yardOf(w, c)
 	var out []*Order
+	if onRound && !c.Out {
+		return nil
+	}
 	for _, o := range w.Orders {
 		if o == nil || o.State != OrderStateReady || o.CartFee == 0 || o.GoodsReadyAt == nil {
 			continue
@@ -156,14 +167,29 @@ func cartLoads(w *World, c *Cart, onRound bool) []*Order {
 	return out
 }
 
-// cartLoadIsOut reports whether a load lies on a cart that is out on its round.
-func cartLoadIsOut(w *World, id OrderID) bool {
-	for cart, r := range w.cartRounds {
-		if c := w.Environment.Carts[cart]; c != nil && r.loaded && slices.ContainsFunc(cartLoads(w, c, true), func(o *Order) bool { return o.ID == id }) {
+// cartLoadIsOut reports whether a load lies on a cart that is out on its round. It asks
+// the cart and not whoever drives it, who may still be on the way to it after a restart.
+func cartLoadIsOut(w *World, id OrderID, now time.Time) bool {
+	for _, c := range yardCarts(w) {
+		if now.Before(c.SetOut.Add(cartRoundLasts)) && slices.ContainsFunc(cartLoads(w, c, true), func(o *Order) bool { return o.ID == id }) {
 			return true
 		}
 	}
 	return false
+}
+
+// yardCarts lists the carts that go on rounds, one for each yard: with two, both would
+// set out with the same loads.
+func yardCarts(w *World) []*Cart {
+	var out []*Cart
+	served := map[StructureID]bool{}
+	for _, c := range cartsInOrder(w) {
+		if yard := yardOf(w, c); c.Home != nil && c.Kind == CartKindOx && yard != "" && !served[yard] {
+			served[yard] = true
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // loadShown is what is seen on the cart with these loads.
@@ -204,7 +230,7 @@ func SendCartRound(id CartID, now time.Time) Command {
 			return nil, ErrNoCart
 		case c.Home == nil:
 			return nil, ErrCartNoYard
-		case !c.atHome() || w.cartRounds[id] != nil:
+		case !c.atHome() || c.Out || w.cartRounds[id] != nil:
 			return nil, ErrCartOut
 		}
 		markFinishedOrders(w, "", now)
@@ -255,10 +281,8 @@ func RunCartRoundTicker(ctx context.Context, w *World) {
 // TendCartRounds is one look at every yard's cart.
 func TendCartRounds(now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
-		for _, c := range cartsInOrder(w) {
-			if c.Home != nil {
-				tendCartRound(w, c.ID, now)
-			}
+		for _, c := range yardCarts(w) {
+			tendCartRound(w, c.ID, now)
 		}
 		for id := range w.cartRounds {
 			if w.Environment.Carts[id] == nil {
@@ -274,9 +298,9 @@ func tendCartRound(w *World, id CartID, now time.Time) {
 	if r == nil {
 		if r = beginCartRound(w, c, now); r == nil {
 			// In the yard at night only the cart stands there.
-			if out := c.atHome() && c.Driver == "" && w.Phase == PhaseNight; out != c.Unhitched {
+			if alone := c.atHome() && !c.Out && c.Driver == "" && w.Phase == PhaseNight; alone != c.Unhitched {
 				changed := *c
-				changed.Unhitched = out
+				changed.Unhitched = alone
 				setCart(w, id, &changed, now)
 			}
 			return
@@ -319,15 +343,23 @@ func tendCartRound(w *World, id CartID, now time.Time) {
 		}
 		return
 	}
+	if r.loaded && !r.looked {
+		// He took it over, perhaps right at a door.
+		r.looked = true
+		if bringLoads(w, c, a, r, now) {
+			r.until = now.Add(cartRoundStands)
+			return
+		}
+	}
 	if !r.loaded {
 		loads := cartLoads(w, c, false)
 		if len(loads) == 0 {
 			endCartRound(w, id, now)
 			return
 		}
-		r.loaded, r.until = true, now.Add(cartRoundLoads)
+		r.loaded, r.looked, r.until = true, true, now.Add(cartRoundLoads)
 		laden := *c
-		laden.SetOut, laden.Load = now, loadShown(loads)
+		laden.SetOut, laden.Out, laden.Load = now, true, loadShown(loads)
 		setCart(w, id, &laden, now)
 		if w.cartRoundAsked == id {
 			w.cartRoundAsked = ""
@@ -341,28 +373,28 @@ func tendCartRound(w *World, id CartID, now time.Time) {
 // beginCartRound returns a round that is to begin now, or that has to be taken up where
 // the cart stands, nil when there is nothing to do or nobody free.
 func beginCartRound(w *World, c *Cart, now time.Time) *cartRound {
-	home := c.atHome()
+	idle := c.atHome() && !c.Out
 	// Led by somebody: after a restart he first ends the trip he was on
 	// (ResumeCheckpointedWalks).
-	if c.Driver != "" || now.Before(w.cartRoundRests[c.ID]) || home && !roundDue(w, c, now) {
+	if c.Driver != "" || now.Before(w.cartRoundRests[c.ID]) || idle && !roundDue(w, c, now) {
 		return nil
 	}
 	a := cartRoundDriver(w, c)
 	if !freeForRound(w, a, now) {
 		return nil
 	}
-	if home {
+	if idle {
 		markFinishedOrders(w, "", now)
 		if len(cartLoads(w, c, false)) == 0 {
 			return nil
 		}
 	}
-	r := &cartRound{driver: a.ID, loaded: !home}
+	r := &cartRound{driver: a.ID, loaded: !idle}
 	if w.cartRounds == nil {
 		w.cartRounds = map[CartID]*cartRound{}
 	}
 	w.cartRounds[c.ID] = r
-	log.Printf("sim/cart_round: %s goes for %s, which stands at (%d,%d), at home: %v", a.ID, c.ID, c.At.X, c.At.Y, home)
+	log.Printf("sim/cart_round: %s goes for %s, which stands at (%d,%d), in the yard: %v", a.ID, c.ID, c.At.X, c.At.Y, idle)
 	return r
 }
 
@@ -370,7 +402,7 @@ func beginCartRound(w *World, c *Cart, now time.Time) *cartRound {
 func endCartRound(w *World, id CartID, now time.Time) {
 	delete(w.cartRounds, id)
 	c := *w.Environment.Carts[id]
-	c.Load = nil
+	c.Load, c.Out = nil, false
 	setCart(w, id, &c, now)
 	turned := newCartRig(cartBuilds[c.Kind], c.At, (&Cart{Facing: c.Home.Facing}).heading())
 	if ground, err := newCartGround(w, id, movingCarts(w, id, c.At)); err == nil {
@@ -429,6 +461,8 @@ func driveOnRound(w *World, c *Cart, a *Actor, r *cartRound, now time.Time) {
 		endCartRound(w, c.ID, now)
 		return
 	}
+	w.cartRoundMoves = true
+	defer func() { w.cartRoundMoves = false }()
 	var err error
 	if next != "" {
 		_, err = DriveCartToObject(a.ID, c.ID, door, now).Fn(w)
@@ -444,8 +478,9 @@ func driveOnRound(w *World, c *Cart, a *Actor, r *cartRound, now time.Time) {
 	r.driving = true
 }
 
-// bringLoads hands over every load whose buyer's door the cart stands at. It asks where
-// the cart stands, not where it was bound, so a restart on the way changes nothing.
+// bringLoads hands over the load of the buyer he was bound for, if the cart stands where it
+// can serve that door, and every other load whose door is right here: after a restart
+// nobody knows where he was bound.
 func bringLoads(w *World, c *Cart, a *Actor, r *cartRound, now time.Time) bool {
 	grid, err := buildWalkGrid(w)
 	if err != nil {
@@ -463,7 +498,7 @@ func bringLoads(w *World, c *Cart, a *Actor, r *cartRound, now time.Time) bool {
 		if !ok {
 			at = w.VillageObjects[place].Pos.Tile()
 		}
-		if _, here := ground.stopsNear(grid, at)[c.At]; !here {
+		if _, serves := ground.stopsNear(grid, at)[c.At]; !serves || o.BuyerID != r.bound && c.At.Chebyshev(at) > cartDoorNear {
 			continue
 		}
 		if err := handOverCartLoad(w, o, buyer, a, now); err != nil {

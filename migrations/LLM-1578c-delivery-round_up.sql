@@ -13,7 +13,8 @@
 --
 -- Nothing at all where the sawmill has no sawyer. ENGINE-OWNED data, read at boot;
 -- deploy.sh runs stop -> migrate -> start. Convergent: a rerun puts no second cart
--- anywhere, and leaves one that is out or was moved as it is.
+-- anywhere, and leaves one that is out or was moved as it is. llm1578_changed keeps what
+-- this did, so that the down undoes that and nothing else.
 
 BEGIN;
 
@@ -31,8 +32,8 @@ BEGIN
         RETURN;
     END IF;
 
-    -- What every line was, for the way back.
-    CREATE TABLE IF NOT EXISTS llm1578_stock (actor_id text NOT NULL, slug text NOT NULL, item text NOT NULL, was integer NOT NULL, PRIMARY KEY (actor_id, slug, item));
+    -- A stock line as it was and as it is now; and the cart, when it came from here.
+    CREATE TABLE IF NOT EXISTS llm1578_changed (actor_id text NOT NULL, slug text NOT NULL, item text NOT NULL, was integer, now integer, PRIMARY KEY (actor_id, slug, item));
     CREATE TEMP TABLE llm1578_line ON COMMIT DROP AS
     SELECT t.actor_id::text AS actor_id, t.slug, v.item, v.most, (e ->> 'max')::integer AS was
       FROM (VALUES ('f8cfa3c4-29f4-495e-aa4e-9a91005acde8', 'firewood', 12),       -- the Bloomery
@@ -44,7 +45,7 @@ BEGIN
       JOIN actor_attribute t ON t.actor_id::text = o.owner_actor_id
       CROSS JOIN LATERAL jsonb_array_elements(CASE jsonb_typeof(t.params -> 'restock') WHEN 'array' THEN t.params -> 'restock' ELSE '[]' END) e
      WHERE e ->> 'item' = v.item AND e ->> 'source' = 'buy' AND (e ->> 'max')::integer < v.most;
-    INSERT INTO llm1578_stock SELECT actor_id, slug, item, was FROM llm1578_line ON CONFLICT DO NOTHING;
+    INSERT INTO llm1578_changed SELECT actor_id, slug, item, was, most FROM llm1578_line ON CONFLICT DO NOTHING;
     UPDATE actor_attribute t
        SET params = jsonb_set(t.params, '{restock}', (
                SELECT jsonb_agg(CASE WHEN l.most IS NULL THEN e.line ELSE e.line || jsonb_build_object('max', l.most) END ORDER BY e.n)
@@ -52,8 +53,11 @@ BEGIN
                  LEFT JOIN llm1578_line l ON l.actor_id = t.actor_id::text AND l.slug = t.slug AND l.item = e.line ->> 'item' AND e.line ->> 'source' = 'buy'))
      WHERE EXISTS (SELECT 1 FROM llm1578_line l WHERE l.actor_id = t.actor_id::text AND l.slug = t.slug);
 
-    IF EXISTS (SELECT 1 FROM world_state, jsonb_array_elements(COALESCE(carts, '[]')) c WHERE c ->> 'id' = 'ox-cart') THEN
+    IF EXISTS (SELECT 1 FROM world_state, jsonb_array_elements(COALESCE(carts, '[]')) c WHERE c ->> 'id' = 'ox-cart' AND c -> 'home' IS NOT NULL) THEN
         RETURN;
+    END IF;
+    IF EXISTS (SELECT 1 FROM world_state, jsonb_array_elements(COALESCE(carts, '[]')) c WHERE c ->> 'id' = 'ox-cart') THEN
+        RAISE EXCEPTION 'LLM-1578: an operator''s ox cart that belongs to no yard is in the village; take it away first (POST /cart/remove)';
     END IF;
     -- The ground under the team and the cart, and before it to the road.
     SELECT count(*) INTO bad FROM village_object o JOIN asset a ON a.id = o.asset_id
@@ -66,6 +70,7 @@ BEGIN
     UPDATE world_state SET carts = COALESCE(carts, '[]') || jsonb_build_array(jsonb_build_object(
         'id', 'ox-cart', 'kind', 'ox', 'owner', sawyer, 'x', -30, 'y', -11, 'facing', 'west',
         'home', jsonb_build_object('x', -30, 'y', -11, 'facing', 'west')));
+    INSERT INTO llm1578_changed VALUES ('', '', 'ox-cart', NULL, NULL) ON CONFLICT DO NOTHING;
 END $$;
 
 COMMIT;
