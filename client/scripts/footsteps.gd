@@ -38,7 +38,7 @@ func _process(_delta: float) -> void:
         return
     var anim := String(sprite.animation)
     var frame := sprite.frame
-    var walking := container.visible and container.has_meta("walking") and anim.ends_with("_walk") and sprite.is_playing()
+    var walking := container.visible and container.has_meta("walking") and (anim.ends_with("_walk") or anim.ends_with("_drive")) and sprite.is_playing()
     var stepped := frame != _last_frame or anim != _last_anim
     _last_anim = anim
     _last_frame = frame

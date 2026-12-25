@@ -1380,6 +1380,12 @@ func actorCanReactNow(w *World, a *Actor, now time.Time) (eligible bool, stale b
 	if a.SleepingUntil != nil && a.SleepingUntil.After(now) {
 		return false, false
 	}
+	// On the road with the ox cart he watches his team (LLM-1578). It takes a few
+	// minutes, and what came up waits until he has arrived.
+	if a.MoveIntent != nil && a.MoveIntent.Destination.Kind == MoveDestinationOxCart &&
+		!hasOperatorNudgeWarrant(a.Warrants) && !hasPCSpeechWarrant(a.Warrants) {
+		return false, false
+	}
 	// A timed source activity (eat/drink/harvest in flight, LLM-54) shelves the
 	// tick: the actor deliberately engaged the source and is occupied for a few
 	// seconds, so a passer-by / huddle / idle warrant should not yank it off

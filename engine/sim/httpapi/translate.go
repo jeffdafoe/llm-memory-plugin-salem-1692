@@ -293,6 +293,8 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 		return WireFrame{Type: "snow_tier_changed", Data: snowTierChangedWireDTO{
 			SnowTier: e.Tier.String(),
 		}}, true
+	case *sim.OxCartChanged:
+		return WireFrame{Type: "ox_cart_changed", Data: oxCartChangedWireDTO{OxCart: oxCartToDTO(e.Cart)}}, true
 	case *sim.MusicChanged:
 		// LLM-1205: the fiddle started or stopped; an empty structure is silence.
 		return WireFrame{Type: "music_changed", Data: musicChangedWireDTO{

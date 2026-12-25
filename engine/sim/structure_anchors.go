@@ -349,7 +349,7 @@ func ResolveMoveTargetTile(w *World, a *Actor) (TilePos, bool) {
 	}
 	dest := a.MoveIntent.Destination
 	switch dest.Kind {
-	case MoveDestinationPosition:
+	case MoveDestinationPosition, MoveDestinationOxCart:
 		if dest.Position == nil {
 			return TilePos{}, false
 		}
