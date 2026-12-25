@@ -37,8 +37,10 @@ const (
 //
 // MUST be called from inside a Command.Fn.
 func chooseWay(w *World, actor *Actor, grid *WalkGrid, path []GridPoint) []GridPoint {
-	if actor.MoveIntent.PushingThrough {
-		return path // a way round would lead back out again (advanceActorLocomotion)
+	if mi := actor.MoveIntent; mi.PushingThrough || mi.NoProgressTicks >= LivelockNoProgressThreshold {
+		// A way round would lead back out again, or has led nowhere so far: straight on,
+		// and past whoever stands there (advanceActorLocomotion).
+		return path
 	}
 	shortest, longest := path, len(path)+walkRoundPeople
 	if on := wayTheyAreOn(actor, grid, path[len(path)-1]); on != nil && len(on) <= longest {
