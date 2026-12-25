@@ -1072,33 +1072,43 @@ func keptForUseWhy(reason SpokenForReason) string {
 // because one side is a merchant visitor who deals only with his errand's keeper.
 // Which trades are allowed is that rule's answer alone, so the two halves cannot
 // drift apart; only the words are chosen here, because the rule speaks to a buyer
-// and this answer goes to the seller. It names the good, so that a seller whose
-// lot also holds a meal can offer the meal alone. Returns nil when the offer may
-// stand.
+// and this answer goes to the seller. A lot is refused whole, so the answer says
+// which of its goods may still be offered. Returns nil when the offer may stand.
 func quoteErrandRefusal(w *World, seller, target *Actor, lines []QuoteLine) error {
+	var refused, allowed []string
 	for _, ln := range lines {
-		steer := TradeErrandSteer(w.VillageObjects, w.Actors, target, seller, w.ItemKinds[ln.ItemKind])
-		if steer == "" {
-			continue
-		}
-		sellerErrand := ActorTradeErrand(seller)
-		targetErrand := ActorTradeErrand(target)
-		if sellerErrand != nil && targetErrand != nil {
-			return errors.New(steer) // two travelers: this one fits either side
-		}
 		goods := goodNoun(w.ItemKinds, ln.ItemKind, ln.Qty)
-		if targetErrand != nil {
-			return fmt.Errorf(
-				"%s came to trade with %s alone and can't buy the %s from you — offer it to someone else.",
-				target.DisplayName, errandKeeperName(w, targetErrand), goods,
-			)
+		if TradeErrandSteer(w.VillageObjects, w.Actors, target, seller, w.ItemKinds[ln.ItemKind]) == "" {
+			allowed = append(allowed, goods)
+		} else {
+			refused = append(refused, goods)
 		}
+	}
+	if len(refused) == 0 {
+		return nil
+	}
+	sellerErrand := ActorTradeErrand(seller)
+	targetErrand := ActorTradeErrand(target)
+	if sellerErrand != nil && targetErrand != nil {
 		return fmt.Errorf(
-			"you came to trade with %s alone — you can't sell the %s to %s.",
-			errandKeeperName(w, sellerErrand), goods, target.DisplayName,
+			"you can't sell the %s to %s — travelers who come here to trade don't trade with each other.",
+			joinWithAnd(refused), target.DisplayName,
 		)
 	}
-	return nil
+	if sellerErrand != nil {
+		return fmt.Errorf(
+			"you came to trade with %s alone — you can't sell the %s to %s.",
+			errandKeeperName(w, sellerErrand), joinWithAnd(refused), target.DisplayName,
+		)
+	}
+	next := "Look for another buyer."
+	if len(allowed) > 0 {
+		next = fmt.Sprintf("You can still offer the %s without that.", joinWithAnd(allowed))
+	}
+	return fmt.Errorf(
+		"%s came to trade with %s alone and can't buy the %s from you. %s",
+		target.DisplayName, errandKeeperName(w, targetErrand), joinWithAnd(refused), next,
+	)
 }
 
 // errandKeeperName names the person a merchant visitor came to deal with: the

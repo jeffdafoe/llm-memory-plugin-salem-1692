@@ -27,11 +27,11 @@ func TestSceneQuoteCreate_ErrandGate(t *testing.T) {
 		want []string
 	}{
 		{"villager_offers_factor_a_trade_good", "hannah", []sim.QuoteLineInput{line("wheat", 2)}, factor,
-			[]string{factor, "Josiah Thorne alone", "wheat", "someone else"}},
+			[]string{factor, "Josiah Thorne alone", "can't buy the", "wheat", "Look for another buyer"}},
 		{"villager_offers_factor_a_meal", "hannah", []sim.QuoteLineInput{line("bread", 1)}, factor, nil},
-		// The lot is refused for the wheat, and says so: the bread alone may be offered.
+		// The lot is refused for the wheat, and the bread may still be offered.
 		{"villager_offers_factor_a_meal_with_a_trade_good", "hannah", []sim.QuoteLineInput{line("bread", 1), line("wheat", 2)}, factor,
-			[]string{"Josiah Thorne alone", "can't buy the", "wheat"}},
+			[]string{"Josiah Thorne alone", "can't buy the", "wheat", "You can still offer the", "bread"}},
 		{"villager_offers_the_room_a_trade_good", "hannah", []sim.QuoteLineInput{line("wheat", 2)}, "", nil},
 		{"villager_offers_villager_a_trade_good", "hannah", []sim.QuoteLineInput{line("wheat", 2)}, "Josiah Thorne", nil},
 		{"errand_keeper_offers_factor_a_trade_good", "josiah", []sim.QuoteLineInput{line("wheat", 2)}, factor, nil},

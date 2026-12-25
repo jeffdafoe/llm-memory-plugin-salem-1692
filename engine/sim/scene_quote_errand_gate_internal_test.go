@@ -45,7 +45,7 @@ func TestQuoteErrandRefusal_OtherTravelers(t *testing.T) {
 		{"peddler_offers_his_keeper", peddler, liz, "salt", ""},
 		// A peddler's errand is with one person, not with everybody at that post (LLM-656).
 		{"peddler_offers_his_keepers_shop_mate", peddler, mate, "salt", "you came to trade with Elizabeth Ellis alone"},
-		{"two_travelers", peddler, carter, "salt", "not with another traveler"},
+		{"two_travelers", peddler, carter, "salt", "you can't sell the salt to Asa Larkin the carter"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -64,5 +64,33 @@ func TestQuoteErrandRefusal_OtherTravelers(t *testing.T) {
 				t.Errorf("refusal %q is worded for the buyer", err)
 			}
 		})
+	}
+}
+
+// The whole path for a carter's holder: her offer to him is posted, and the buy
+// leg closes it (LLM-681). A gate that refused her here would leave nothing for
+// closeCarterQuotes to close.
+func TestSceneQuoteCreate_CarterHolderOfferIsPostedThenSettled(t *testing.T) {
+	w := carterWorld()
+	carter, _ := carterOnRoute(w)
+	liz := w.Actors["liz"]
+	liz.CurrentHuddleID, carter.CurrentHuddleID = "h1", "h1"
+	w.actorsByHuddle = map[HuddleID]map[ActorID]struct{}{"h1": {"liz": {}, carter.ID: {}}}
+	w.Scenes = map[SceneID]*Scene{"s1": {ID: "s1", Huddles: map[HuddleID]struct{}{"h1": {}}}}
+	w.Quotes = map[QuoteID]*SceneQuote{}
+
+	res, err := SceneQuoteCreate("liz", []QuoteLineInput{{ItemName: "wheat", Qty: 25}}, 40, false, carter.DisplayName, nil, carterNow).Fn(w)
+	if err != nil {
+		t.Fatalf("the holder's offer to the carter on his buy leg: %v", err)
+	}
+	id := res.(SceneQuoteCreateResult).QuoteID
+	if got := w.Quotes[id]; got.TargetBuyer != carter.ID || got.State != SceneQuoteStateActive {
+		t.Fatalf("posted offer = %+v, want active and addressed to the carter", got)
+	}
+
+	carter.InsideStructureID = "farm"
+	advanceCarter(w, carter, carterNow)
+	if got := w.Quotes[id].State; got != SceneQuoteStateCarterSettled {
+		t.Errorf("after the buy leg: state %s, want carter_settled", got)
 	}
 }
