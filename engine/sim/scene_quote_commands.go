@@ -395,6 +395,19 @@ func SceneQuoteCreate(
 				}
 			}
 
+			// LLM-1587: seller-side half of the merchant visitor's errand gate
+			// (LLM-455). pay_with_item refuses a trade off his errand, so an offer
+			// posted across that line can never be taken, yet it stands in the
+			// buyer's prompt with the call that pays for it. Live 2026-12-24: Anne
+			// Walker offered the factor 2 spools of thread, and he tried to pay and
+			// was refused until he swapped thread for thread with his own keeper to
+			// feel square.
+			if targetBuyerID != "" {
+				if refusal := quoteErrandRefusal(w, seller, w.Actors[targetBuyerID], resolvedLines); refusal != nil {
+					return nil, refusal
+				}
+			}
+
 			// LLM-645: seller-side churn gate — the other half of the LLM-555
 			// buy-back memory. The buyer-side gate (pay_with_item_commands.go)
 			// refuses buying a good back off the person you sold it to within
@@ -1057,6 +1070,59 @@ func keptForUseWhy(reason SpokenForReason) string {
 		return "for the farm's upkeep"
 	}
 	return "kept to work with"
+}
+
+// quoteErrandRefusal is the seller's half of TradeErrandSteer (LLM-1587): it
+// refuses an offer to target when one of its goods could not be sold to them
+// because one side is a merchant visitor who deals only with his errand's keeper.
+// Which trades are allowed is that rule's answer alone, so the two halves cannot
+// drift apart; only the words are chosen here, because the rule speaks to a buyer
+// and this answer goes to the seller. A lot is refused whole, so the answer says
+// which of its goods may still be offered. Returns nil when the offer may stand.
+func quoteErrandRefusal(w *World, seller, target *Actor, lines []QuoteLine) error {
+	var refused, allowed []string
+	for _, ln := range lines {
+		goods := goodNoun(w.ItemKinds, ln.ItemKind, ln.Qty)
+		if TradeErrandSteer(w.VillageObjects, w.Actors, target, seller, w.ItemKinds[ln.ItemKind]) == "" {
+			allowed = append(allowed, goods)
+		} else {
+			refused = append(refused, goods)
+		}
+	}
+	if len(refused) == 0 {
+		return nil
+	}
+	sellerErrand := ActorTradeErrand(seller)
+	targetErrand := ActorTradeErrand(target)
+	if sellerErrand != nil && targetErrand != nil {
+		return fmt.Errorf(
+			"you can't sell the %s to %s — travelers who come here to trade don't trade with each other.",
+			joinWithAnd(refused), target.DisplayName,
+		)
+	}
+	if sellerErrand != nil {
+		return fmt.Errorf(
+			"you came to trade with %s alone — you can't sell the %s to %s.",
+			errandKeeperName(w, sellerErrand), joinWithAnd(refused), target.DisplayName,
+		)
+	}
+	next := "Look for another buyer."
+	if len(allowed) > 0 {
+		next = fmt.Sprintf("You can still offer the %s without that.", joinWithAnd(allowed))
+	}
+	return fmt.Errorf(
+		"%s came to trade with %s alone and can't buy the %s from you. %s",
+		target.DisplayName, errandKeeperName(w, targetErrand), joinWithAnd(refused), next,
+	)
+}
+
+// errandKeeperName names the person a merchant visitor came to deal with: the
+// keeper his errand names, else whoever keeps the errand's shop.
+func errandKeeperName(w *World, errand *TradeErrand) string {
+	if keeper := w.Actors[errand.Keeper]; keeper != nil && keeper.DisplayName != "" {
+		return keeper.DisplayName
+	}
+	return errandKeeperLabel(w.VillageObjects, w.Actors, errand.Counterparty)
 }
 
 // quoteKeptForUseError is the sell refusal for goods the seller keeps for his

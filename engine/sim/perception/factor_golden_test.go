@@ -48,7 +48,37 @@ func init() {
 				"the same ones the factor had off him earlier; the Boston goods get no such clause.",
 			build: distributorViewsFactorHoldingHisOwnGoodsScenario,
 		},
+		perceptionScenario{
+			name: "customer_views_factor_at_the_store",
+			summary: "LLM-1587: the live Anne Walker scene. A villager with two spools of thread to spare stands at " +
+				"the General Store's counter with its keeper and the factor. The factor deals with the keeper alone, " +
+				"so nothing here may cast him as her buyer: '## A trader's come to deal' is the keeper's cue and " +
+				"stays out of her prompt. An offer she makes him with sell is refused by the engine " +
+				"(quoteErrandRefusal).",
+			build: customerViewsFactorAtTheStoreScenario,
+		},
 	)
+}
+
+// customerViewsFactorAtTheStoreScenario is distributor_views_factor seen by a
+// third person in the same conversation, who keeps no shop and holds a little
+// thread the factor may not buy from her.
+func customerViewsFactorAtTheStoreScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	const anneID = sim.ActorID("anne")
+	snap, _, _ := distributorViewsFactorScenario()
+	snap.Actors[anneID] = &sim.ActorSnapshot{
+		Kind:              sim.KindNPCShared,
+		DisplayName:       "Anne Walker",
+		State:             sim.StateIdle,
+		Pos:               sim.VillageTile{X: -18, Y: -72}.Grid(),
+		InsideStructureID: "general_store",
+		CurrentHuddleID:   "h1",
+		Coins:             14,
+		Inventory:         map[sim.ItemKind]int{"thread": 2},
+		Needs:             map[sim.NeedKey]int{},
+	}
+	snap.Huddles["h1"].Members[anneID] = struct{}{}
+	return snap, anneID, nil
 }
 
 // distributorViewsFactorHoldingHisOwnGoodsScenario is distributor_views_factor
