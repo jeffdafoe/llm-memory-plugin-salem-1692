@@ -330,6 +330,7 @@ func buildSettingRegistry() []SettingSpec {
 		intSetting("carter_residue_floor_coins", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CarterResidueFloorCoins }),
 		intSetting("carter_residue_spawn_coins", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CarterResidueSpawnCoins }),
 		intSetting("carter_purse_max", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CarterPurseMax }),
+		intSetting("cider_trader_days", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CiderTraderDays }),
 		// --- the magistrates (LLM-695) -------------------------------------
 		stringSetting("court_sitting_time", SettingEffectImmediate, func(s *WorldSettings) *string { return &s.CourtSittingTime }),
 		intSetting("court_daily_case_limit", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CourtDailyCaseLimit }),

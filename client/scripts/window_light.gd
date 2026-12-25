@@ -56,6 +56,11 @@ const GLOWS := {
         "glow": preload("res://assets/structures/bloomery-glow.png"), "glow_at": Vector2(-254, -140),
         "haze": preload("res://assets/structures/bloomery-haze-glow.png"), "haze_at": Vector2(-229, -149),
     },
+    # The cider mill (LLM-1561) has no door: a lantern in its open bay. Its light is
+    # painted with the barn, by tools/structure-art/cider_mill.py.
+    "res://assets/structures/cider-mill.png": {
+        "glow": preload("res://assets/structures/cider-mill-glow.png"), "glow_at": Vector2(-239, -318),
+    },
 }
 ## How much brighter than the row's energy: these lights are spread thin, and
 ## the panes must show their painted fire at full.

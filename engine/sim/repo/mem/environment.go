@@ -94,6 +94,7 @@ func NewEnvironmentRepo() *EnvironmentRepo {
 			ShortagePeddlerBatches: sim.DefaultShortagePeddlerBatches,
 			// Carter cooldown + thresholds (carter.go) — same mirror.
 			CarterDays:              sim.DefaultCarterDays,
+			CiderTraderDays:         sim.DefaultCiderTraderDays,
 			CarterResidueFloorCoins: sim.DefaultCarterResidueFloorCoins,
 			CarterResidueSpawnCoins: sim.DefaultCarterResidueSpawnCoins,
 			CarterPurseMax:          sim.DefaultCarterPurseMax,

@@ -371,6 +371,7 @@ type VisitorCascadeTelemetry struct {
 	Spawned          int // new visitors created (0 or 1 per tick)
 	SpawnedPeddler   int // 1 if the spawn was a shortage peddler (LLM-656), counted within Spawned
 	SpawnedCarter    int // 1 if the spawn was a carter (carter.go), counted within Spawned
+	SpawnedTrader    int // 1 if the spawn was the cider mill's trader (cider_trader.go), counted within Spawned
 	RoundsPaced      int // stationary travelers woken this tick to reconsider their rounds (LLM-379 pacing)
 	CircuitToLodging int // visitors that turned to the lodging phase this tick (dusk)
 	SpawnSkipChance  int // 1 if spawn skipped — chance=0 OR unlucky roll; check SpawnSkipReason
@@ -870,6 +871,16 @@ func dispatchVisitorSpawn(w *World, inputs VisitorTickInputs, t *VisitorCascadeT
 			carterDue = false
 		}
 	}
+	// The cider mill's trader (cider_trader.go) comes on his own days: after a keeper's
+	// shortage, which is work standing still, and before a carter who is after leftovers.
+	if !carterShortageRun && shortageErrand == nil {
+		if errand, purse, ok := dueCiderTrader(w, inputs.Now); ok {
+			// His purse, and not that of a carter who was planned this minute.
+			shortageErrand, carterLegs, carterPurse = errand, nil, purse
+			roll = visitorSpawnRoll{Class: visitorSpawnMerchant, Direction: errand.Direction, Shortage: true}
+			carterDue = false
+		}
+	}
 	if carterDue {
 		shortageErrand = &TradeErrand{Direction: TradeDirectionSell, Carter: true, Legs: carterLegs}
 		// The first leg is projected here, before the arrival target is picked
@@ -887,7 +898,8 @@ func dispatchVisitorSpawn(w *World, inputs VisitorTickInputs, t *VisitorCascadeT
 
 // spawnVisitor brings in the visitor a spawn decision called for: persona,
 // errand, arrival target and edge tile, then the actor, its broadcast and its
-// walk in. carterLegs / carterPurse are a carter's route (nil for none);
+// walk in. carterLegs / carterPurse are a carter's route (nil for none; the cider mill's
+// trader has no route and his purse comes the same way);
 // shortageIdx and shortageErrand a shortage peddler's (-1 and nil for none).
 // Any bail-out (every persona already here, no destination, no edge tile) logs
 // and spawns nothing.
@@ -1019,6 +1031,7 @@ func spawnVisitor(w *World, inputs VisitorTickInputs, t *VisitorCascadeTelemetry
 	// lodging barter + trade-talk flavor).
 	var pack map[ItemKind]int
 	var purse int
+	ciderTrader := trade != nil && trade == shortageErrand && trade.Direction == TradeDirectionBuy
 	switch {
 	case trade != nil && trade.Carter:
 		// A carter (carter.go) arrives empty-packed with the coin his route's buy
@@ -1065,6 +1078,13 @@ func spawnVisitor(w *World, inputs VisitorTickInputs, t *VisitorCascadeTelemetry
 		// units knob: seedFactorPack jitters the count, and the errand Good is the bale's
 		// headline kind, so the pack is the one place the true arrival quantity exists.
 		trade.ShipmentQty = pack[trade.Good]
+	case ciderTrader:
+		// The cider mill's trader: the price of a keg and a little more, and the apples
+		// that he offers afterwards.
+		pack, purse = map[ItemKind]int{}, carterPurse
+		if trade.Then != nil {
+			pack[trade.Then.Good] = trade.Then.ShipmentQty
+		}
 	case trade != nil && trade.Direction == TradeDirectionBuy:
 		pack, purse = seedBuyerPack(r)
 	default:
@@ -1124,6 +1144,12 @@ func spawnVisitor(w *World, inputs VisitorTickInputs, t *VisitorCascadeTelemetry
 		t.SpawnedCarter = 1
 		log.Printf("sim/visitor: dispatchSpawn: carter %q with %d coin on a %d-leg route: %s",
 			displayName, purse, len(carterLegs), describeCarterRoute(w, carterLegs))
+	}
+	if ciderTrader {
+		commitCiderTrader(w, trade, inputs.Now)
+		t.SpawnedTrader = 1
+		log.Printf("sim/visitor: dispatchSpawn: cider trader %q with %d coin and %v, for a keg at %s",
+			displayName, purse, pack, trade.Counterparty)
 	}
 	if shortageIdx >= 0 && shortageIdx < len(w.Environment.InputShortages) {
 		// The peddler is committed: start this shortage's cooldown so the next
@@ -1370,6 +1396,7 @@ func dispatchVisitorPacing(w *World, inputs VisitorTickInputs, t *VisitorCascade
 		}
 		if tr := vs.Trade; tr != nil && tr.Direction == TradeDirectionBuy && !tr.Settled && actor.Inventory[tr.Good] > 0 {
 			tr.Settled = true
+			followErrand(actor) // the cider mill's trader has his apples to offer yet
 		}
 		// Settle a SELL errand once the shipment he came to deliver is substantially
 		// landed (LLM-553). The mirror of the buy check above: a buyer settles on HOLDING
@@ -1997,6 +2024,10 @@ func visitorMerchantLabel(w *World, trade *TradeErrand) string {
 			return ProvisionerArchetype
 		}
 		noun = def.Singular()
+		// "keg of cider": he is a cider-buyer, not a "keg of cider-buyer".
+		if i := strings.LastIndex(noun, " of "); i >= 0 {
+			noun = noun[i+len(" of "):]
+		}
 	}
 	return noun + "-buyer"
 }

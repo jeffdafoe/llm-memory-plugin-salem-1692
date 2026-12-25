@@ -133,7 +133,7 @@ var starterTables = []starterTable{
 		// start. With the column's default, now(), it would wait for the next one.
 		set: map[string]string{"phase": "'day'", "last_transition_at": "'1970-01-01 00:00:00+00'"},
 		leave: "last_rotation_at weather atmosphere last_needs_tick_at input_shortages " +
-			"last_carter_at omens snow_cover_x100 sightings_since durable_log_seq market_prices",
+			"last_carter_at omens snow_cover_x100 sightings_since durable_log_seq market_prices ox_cart last_cider_trader_at",
 		order: "t.id",
 	},
 	{
@@ -258,6 +258,7 @@ const starterLeftOut = `
 	scene scenes scene_huddle scene_huddle_ref scene_quote huddle_member
 	narration_pool_expansion messenger_messages migrations_applied
 	llm1556_removed llm1556_ground llm1557_removed llm1557_ground llm1563_stand llm1564_ground
+	llm1561_removed llm1561_ground llm1561b_ground
 	llm1295_dropped_asset llm1299_dropped_asset llm1309_dropped_asset
 	zchat_action zchat_invite zchat_message zchat_presence zchat_private_message zchat_room zchat_squelch
 	zchat_trivia_game zchat_trivia_player zchat_trivia_question zchat_trivia_team`

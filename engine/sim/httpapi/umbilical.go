@@ -602,6 +602,12 @@ func (s *Server) umbilicalRoutes() []umbilicalRoute {
 		// without a restart; applied in memory and persisted on the next checkpoint.
 		{http.MethodPost, umbilicalBasePath + "/farm-upkeep/set", "Live-tune the farm wealth-tax knobs (LLM-215) without a restart. Both fields optional (at least one required), non-negative ints; farm_upkeep_coins_per_shovel=0 disables the feature. Body: {farm_upkeep_floor?, farm_upkeep_coins_per_shovel?}.", true, s.handleUmbilicalFarmUpkeepSet},
 
+		// The ox cart (LLM-1578).
+		{http.MethodPost, umbilicalBasePath + "/ox-cart/place", "Put the ox cart in the village, or put a standing one somewhere else (LLM-1578). x, y is the north-west grid tile of the 2x2 block its team stands on, as /actors gives tiles; facing is east, south, west or north. 409 when it does not fit there with the cart behind the team, or is out with somebody. Body: {x, y, facing}. Response: {ox_cart: {x, y, facing, driver?, wood, boards}}.", true, s.handleUmbilicalOxCartPlace},
+		{http.MethodPost, umbilicalBasePath + "/ox-cart/remove", "Take the standing ox cart out of the village. Body: {}. Response: {ox_cart: null}.", true, s.handleUmbilicalOxCartRemove},
+		{http.MethodPost, umbilicalBasePath + "/ox-cart/load", "Set what is seen lying on the ox cart: wood 0 (none) to 3 (full), boards 0 to 2. It moves no goods. Body: {wood, boards}. Response: as /ox-cart/place.", true, s.handleUmbilicalOxCartLoad},
+		{http.MethodPost, umbilicalBasePath + "/ox-cart/drive", "Have a villager take the ox cart and lead it, at half a walker's pace, to where it can serve a building's door or an object, or somebody at a tile. He must be outdoors, free and within 4 tiles of it. Body: {actor_id, object_id} or {actor_id, x, y}. Response: {tiles, stop_x, stop_y, touches}: touches is how many blocked tiles the way goes over, 0 when it is clear.", true, s.handleUmbilicalOxCartDrive},
+
 		// Constable rounds (LLM-514) — live-tune how often the constable walks his
 		// rounds and how long he pauses at each business; applied in memory and
 		// persisted on the next checkpoint.

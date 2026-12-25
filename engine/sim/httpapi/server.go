@@ -689,6 +689,7 @@ func worldStateFromSnapshot(s *sim.Snapshot) WorldStateDTO {
 		ZoomMinRegular: s.ZoomMinRegular,
 		NightColor:     s.NightColor,
 		SnowTier:       s.SnowTier.String(),
+		OxCart:         oxCartOnLoad(s.Environment.OxCart),
 		MusicAt:        string(s.Music.StructureID),
 		MusicBy:        string(s.Music.ActorID),
 		Build:          BuildCommit,
@@ -758,6 +759,7 @@ func agentsFromSnapshot(s *sim.Snapshot, sprites map[sim.SpriteID]*sim.Sprite) [
 		out = append(out, AgentDTO{
 			WorkClothes:            look.WorkClothes,
 			ClothesWear:            int(look.Clothes),
+			Making:                 string(look.Making),
 			ID:                     string(id),
 			DisplayName:            a.DisplayName,
 			Kind:                   actorKindString(a.Kind),

@@ -52,6 +52,9 @@ var allowedObjectTags = map[string]bool{
 	// mending (LLM-625) marks a placement whose keeper takes in clothing
 	// repair — the seller-eligibility anchor for the mending service item.
 	"mending": true,
+	// cider-mill (LLM-1561): the keeper presses apples there; names the gear the wright
+	// services and the apron worn.
+	"cider-mill": true,
 	// summon_point marks a placement (loiter point, future bell) where a
 	// summoner walks to ring for a messenger. Underscore form by convention.
 	"summon_point": true,

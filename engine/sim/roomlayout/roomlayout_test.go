@@ -13,14 +13,16 @@ const inn = "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
 const workshop = "019e0e3c-56fb-71a2-96b3-0f0740b6077b"
 const mill = "b6f5fdfb-ca48-492d-978e-55239b8e53a1"
 const meetingHouse = "019d9dd0-27db-728f-843a-5c9276b340d1"
+const ciderMill = "019d98b1-5e4d-73fa-9fd3-21b119c37965"
 
 func TestSeedParses(t *testing.T) {
 	// The Inn's room is its footprint; the Tavern's runs on west of the stairs
 	// (LLM-1213), a row deeper for the strip in front of the near benches
 	// (LLM-1356); the Workshop has its own shop (LLM-1246), the Mill its stone
 	// floor (LLM-1258), two rows deeper for the stage across its back; the
-	// Meeting House its great room (LLM-1304), its building's footprint.
-	for id, size := range map[string][2]int{tavern: {18, 8}, inn: {8, 7}, workshop: {7, 7}, mill: {10, 9}, meetingHouse: {11, 10}} {
+	// Meeting House its great room (LLM-1304), its building's footprint; the cider mill
+	// one room with its press and its kegs (LLM-1561).
+	for id, size := range map[string][2]int{tavern: {18, 8}, inn: {8, 7}, workshop: {7, 7}, mill: {10, 9}, meetingHouse: {11, 10}, ciderMill: {10, 8}} {
 		l := For(id)
 		if l == nil {
 			t.Fatalf("no plan for %s", id)
@@ -32,8 +34,8 @@ func TestSeedParses(t *testing.T) {
 	if For("nowhere") != nil {
 		t.Error("a structure without a room has a plan")
 	}
-	if got := len(All()); got != 5 {
-		t.Errorf("All() = %d plans, want 5", got)
+	if got := len(All()); got != 6 {
+		t.Errorf("All() = %d plans, want 6", got)
 	}
 }
 
@@ -823,5 +825,33 @@ func TestPathCrossesTheFewestSeats(t *testing.T) {
 	path := l.Path(l.Door.Square, Square{4, 1})
 	if crossed := seatsCrossed(l, path); len(crossed) != 1 || crossed[0] != (Square{2, 3}) || len(path) != 9 {
 		t.Errorf("door to t = %v, crossing %v; want round the bottom, over the one seat", path, crossed)
+	}
+}
+
+// The pot is stirred and the cider press worked only with a batch on (LLM-1561); the
+// rest of a room's work goes on any day.
+func TestWorkThatNeedsABatch(t *testing.T) {
+	for do, want := range map[string]bool{DoStir: true, DoPull: true, DoWipe: false, DoSweep: false, DoCrank: false, DoSmith: false, DoBend: false} {
+		if got := (Chore{Do: do}).NeedsBatch(); got != want {
+			t.Errorf("%s needs a batch: %v, want %v", do, got, want)
+		}
+	}
+	pressing := 0
+	for _, c := range For(ciderMill).Chores {
+		if c.NeedsBatch() {
+			pressing++
+		}
+	}
+	press := Chore{Do: DoPull, Of: "cider_keg"}
+	for making, want := range map[string]bool{"cider_keg": true, "cider": false, "": false} {
+		if got := press.On(making); got != want {
+			t.Errorf("the press with a batch of %q on: %v, want %v", making, got, want)
+		}
+	}
+	if !(Chore{Do: DoStir}).On("stew") || (Chore{Do: DoStir}).On("") || !(Chore{Do: DoSweep}).On("") {
+		t.Error("a pot is stirred with any batch on, and a floor swept without one")
+	}
+	if pressing != 1 {
+		t.Errorf("%d kinds of work in the cider mill need a batch, want the press alone", pressing)
 	}
 }

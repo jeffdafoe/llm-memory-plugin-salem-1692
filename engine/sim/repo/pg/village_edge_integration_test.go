@@ -164,7 +164,8 @@ func TestIntegration_VillageEdge(t *testing.T) {
 			striped++
 		}
 	}
-	if striped < 150 {
+	// The orchard of LLM-1561 takes 21 of the rows.
+	if striped < 130 {
 		t.Errorf("only %d striped rows before the migration: that case was not tested", striped)
 	}
 	if n := count(t, f, `SELECT count(*) FROM village_object o JOIN asset a ON a.id = o.asset_id

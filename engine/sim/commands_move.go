@@ -79,6 +79,10 @@ func MoveActor(actorID ActorID, dest MoveDestination, leaveHuddleFirst bool, now
 			if !ok {
 				return MoveActorResult{}, fmt.Errorf("actor %q not found", actorID)
 			}
+			// He would leave the oxen standing in the road (LLM-1578).
+			if LeadsOxCart(w, actorID) {
+				return MoveActorResult{}, ErrLeadsOxCart
+			}
 
 			// Step 2 — destination validity. The explicit checks here
 			// produce specific error messages; resolvePathTarget below is

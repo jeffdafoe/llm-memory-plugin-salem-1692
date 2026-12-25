@@ -187,6 +187,7 @@ func evaluateLocomotionAndRearm(now time.Time) Command {
 func EvaluateLocomotion(now time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
+			releaseLostOxCart(w, now)
 			// Collect the movers, then process them in a deterministic
 			// ActorID order. Each actor's step is applied immediately and
 			// classifyTileBlocker reads live positions, so iteration order
@@ -251,6 +252,10 @@ func EvaluateLocomotion(now time.Time) Command {
 					if actor == nil || actor.MoveIntent == nil {
 						continue
 					}
+				}
+				if actor.MoveIntent.Destination.Kind == MoveDestinationOxCart {
+					advanceOxCart(w, actor, now) // on a way of its own, at half pace
+					continue
 				}
 				actorGrid := grid
 				if actorIsWaterfowl(w, actor) {

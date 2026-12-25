@@ -29,6 +29,7 @@ const TESTS := [
     "_test_outfit_change_keeps_the_look",
     "_test_lean_moves_patches_above_the_waist_only",
     "_test_bend_reaches_down_and_push_holds_the_pole",
+    "_test_the_drover_holds_his_goad",
 ]
 
 var _world: Node2D = null
@@ -562,3 +563,36 @@ func _test_outfit_change_keeps_the_look() -> void:
     _world.placed_npcs.erase("look")
     c.free()
     _done()
+
+
+## The walk and the stance beside the ox cart (LLM-1578), for both figures: the goad is
+## drawn in every frame, up to the hand (which covers it: 5 px round its middle).
+func _test_the_drover_holds_his_goad() -> void:
+    for facing in ["south", "north", "east"]:
+        for motion in {"drive": 6, "goad": 1}:
+            var anim: String = "%s_%s" % [facing, motion]
+            var frames: Array = SalemRig.ANIMATIONS[anim]["frames"]
+            _check("%s frames" % anim, frames.size(), {"drive": 6, "goad": 1}[motion])
+            for figure: String in SalemRig.FIGURES:
+                var prop: Dictionary = SalemRig.PROPS["goad"]
+                var path := str(prop.get("curved" if figure == "curved" else "sheet", prop["sheet"]))
+                var image: Image = (load(path) as Texture2D).get_image()
+                var missed := []
+                for i in frames.size():
+                    var cell: Array = PaperDoll.cells_of(path)[int(frames[i]["prop"]["pose"])]
+                    var hand: Vector2 = SalemRig.GROUND + Vector2(SalemRig.POINTS[figure][anim][i]["hands"][0][0], SalemRig.POINTS[figure][anim][i]["hands"][0][1])
+                    if not _paint_near(image, cell, hand, 5):
+                        missed.append(i)
+                _check("%s %s: the goad is at the hand" % [figure, anim], missed, [])
+    _done()
+
+
+## Whether a packed cell (PaperDoll.cells_of) has a painted pixel within reach px of a
+## point of the cell.
+func _paint_near(image: Image, cell: Array, at: Vector2, reach: int) -> bool:
+    var on_sheet := Rect2i(cell[0])
+    for y in on_sheet.size.y:
+        for x in on_sheet.size.x:
+            if (cell[1] + Vector2(x, y)).distance_to(at) <= reach and image.get_pixel(on_sheet.position.x + x, on_sheet.position.y + y).a > 0.5:
+                return true
+    return false

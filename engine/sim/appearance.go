@@ -35,12 +35,18 @@ type Appearance struct {
 	// the workClothesTags tag of their post. The client knows what each looks like.
 	WorkClothes string
 	Clothes     ClothesWear
+	// Making is the good on the actor's bench while the work on it goes forward: a
+	// batch is on, and they are awake inside their own workplace (the gate of
+	// produceTickGate). A hired hand at work beside such a keeper has the keeper's
+	// good: they help to make it. "" otherwise, so for a customer too. The client shows
+	// the work (the cider mill's grinder and press, LLM-1561).
+	Making ItemKind
 }
 
 // workClothesTags are the workplace tags that have working clothes, the more
 // particular first: the Tavern takes lodgers too. The Bloomery (LLM-1261) has
 // its own ironmaster's leathers.
-var workClothesTags = []string{"bloomery", "smithy", TagWright, "tavern", "shop", "lodging"}
+var workClothesTags = []string{"bloomery", TagCiderMill, "smithy", TagWright, "tavern", "shop", "lodging"}
 
 // SnapshotAppearance reads an actor's appearance off a published snapshot.
 //
@@ -49,7 +55,7 @@ var workClothesTags = []string{"bloomery", "smithy", TagWright, "tavern", "shop"
 //
 // Players keep the clothes they chose as they are, and so do the clothing
 // sellers, whose garments are stock (the same exclusion as wearsGarments).
-func SnapshotAppearance(snap *Snapshot, a *ActorSnapshot) Appearance {
+func SnapshotAppearance(snap *Snapshot, id ActorID, a *ActorSnapshot) Appearance {
 	if snap == nil || a == nil || a.Kind == KindPC {
 		return Appearance{}
 	}
@@ -60,6 +66,14 @@ func SnapshotAppearance(snap *Snapshot, a *ActorSnapshot) Appearance {
 			OnShiftAtMinute(a.ScheduleStartMin, a.ScheduleEndMin, *snap.LocalMinuteOfDay) {
 			if i := slices.IndexFunc(workClothesTags, func(tag string) bool { return slices.Contains(post.Tags, tag) }); i >= 0 {
 				out.WorkClothes = workClothesTags[i]
+			}
+		}
+	}
+	out.Making = makingAtOwnPost(a)
+	if out.Making == "" && a.State == StateLaboring && a.InsideStructureID != "" {
+		if job := WorkerWorkingOffer(snap.LaborLedger, id); job != nil {
+			if keeper := snap.Actors[job.EmployerID]; keeper != nil && keeper.InsideStructureID == a.InsideStructureID {
+				out.Making = makingAtOwnPost(keeper)
 			}
 		}
 	}
@@ -109,6 +123,14 @@ type NPCAppearanceChanged struct {
 
 func (NPCAppearanceChanged) isSimEvent() {}
 
+// makingAtOwnPost is the good a keeper is at work on inside their own workplace, "" for none.
+func makingAtOwnPost(a *ActorSnapshot) ItemKind {
+	if a.WorkStructureID == "" || a.InsideStructureID != a.WorkStructureID || a.State == StateSleeping || a.State == StateResting {
+		return ""
+	}
+	return a.ProductionItem
+}
+
 // AnnounceAppearances returns a Command that emits NPCAppearanceChanged for every
 // actor whose appearance is not the one last announced. It reads the snapshot
 // published before this command, the view clients load from.
@@ -121,7 +143,7 @@ func AnnounceAppearances() Command {
 			}
 			next, changed := make(map[ActorID]Appearance, len(snap.Actors)), 0
 			for id, a := range snap.Actors {
-				look := SnapshotAppearance(snap, a)
+				look := SnapshotAppearance(snap, id, a)
 				next[id] = look
 				// An actor not seen before loaded as Appearance{}.
 				if w.appearances[id] != look {

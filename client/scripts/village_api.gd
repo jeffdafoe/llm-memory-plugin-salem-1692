@@ -209,4 +209,5 @@ func normalize_agent(dto: Dictionary) -> Dictionary:
         if out["sprite"] is Dictionary:
             out["sprite"]["work_clothes"] = str(dto.get("work_clothes", ""))
             out["sprite"]["clothes_wear"] = int(dto.get("clothes_wear", 0))
+            out["sprite"]["making"] = str(dto.get("making", ""))     # what they are at work on (LLM-1561)
     return out

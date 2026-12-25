@@ -1,0 +1,36 @@
+{
+ "model": "google/gemini-nano-banana-3",
+ "resolution": "1K",
+ "note": "The first painting, the whole room furnished, was approved by Jeff and is the example for the six after it; they are what the script uses.",
+ "first": {
+  "aspect_ratio": "5:4",
+  "examples": "the Workshop's and the Mill's rooms, the press outside",
+  "prompt": "The inside of a New England cider house in the 1690s, one room for a village game, the whole picture filled by the room edge to edge. The first two attached pictures are other rooms of the same game: match exactly their way of showing a room. The back wall is seen flat and head-on across the top third of the picture. Below it the floor is seen from above at a slant, and it fills the lower two thirds down to the bottom edge, where a low dark beam of the near wall runs along with a wide gap in it for the doorway. No side walls, no perspective, no vanishing point. The furniture stands on the floor, seen from the front and above. Against the back wall stands a long strong rack with two rows of oak kegs lying on their sides, their round heads towards us, twelve or more, and one small leaded window is in the wall at the left above it; hoops, a funnel, a wooden mallet and spare taps hang on the wall. In the middle of the floor stands the great oak cider press of the third attached picture, whole, with its wooden screw, its stack of layered straw and brown apple pulp, its tray and the tub under the spout. At the right stands the tapping bench: a table with one keg lying on a cradle on it, a wooden tap in its head, a pewter jug under the tap and a row of wooden and pewter mugs. In front at the left are three low stools round an upturned cask that serves as a table. At the right front stand two baskets, one with red apples, and a stack of folded pressing cloths and clean straw. A person in this room is one quarter as tall as the picture, so the furniture is in that scale, and there is open floor to walk on between the pieces: a free way from the doorway up to the press and to the tapping bench. Warm brown timber, wide worn floorboards with dark juice stains, a little spilled straw and some apple pulp by the press, cobwebs under the beams, years of use. Soft daylight from the window on the left and warm light from two lanterns. A smooth hand-painted illustration with visible brush shapes and clear shapes of light and shade that still read when the picture is shrunk to 320 pixels wide: not pixel art, no blocky pixels, not a photograph. No people, no animals, no text, no sign, no border, no fireplace, no stove, no chimney."
+ },
+ "pictures": {
+  "cider-room": {
+   "aspect_ratio": "5:4",
+   "prompt": "The very same room as in the attached picture, painted again at the same size: the same back wall with its boards, beams, cobwebs, the leaded window at the left, the two hanging lanterns and the things that hang on the wall, the same wide floorboards, and the same low dark beam of the near wall along the bottom edge with the gap for the doorway in the same place. One change: every piece of furniture is gone. No rack, no kegs, no press, no tub, no bench, no jug, no mugs, no cask, no stools, no baskets, no cloths. Where they stood the bare floorboards and the bare board wall are seen, with a little scattered straw and faint brown stains of apple juice, never red. No people, no text. A smooth hand-painted illustration, not pixel art."
+  },
+  "cider-rack": {
+   "aspect_ratio": "16:9",
+   "prompt": "The long wooden keg rack from the attached picture, painted again alone and EMPTY: two rows of bearers, one above the other, between stout posts, with the shallow notches in which kegs would lie. No kegs on it at all. Keep the same view (from the front and above), the same brushwork, colours and light. It is seen whole, centred, with a small margin. Fully transparent background. No floor, no wall, no cast shadow, no people, no text, no border. A smooth hand-painted illustration, not pixel art, not a photograph."
+  },
+  "cider-keg": {
+   "aspect_ratio": "1:1",
+   "prompt": "One of the oak kegs from the attached picture, painted again large and alone: it lies on its side, its round head towards us, seen from the front and a little above, with four iron hoops and a small wooden tap low in the head. Keep the same view (from the front and above), the same brushwork, colours and light. It is seen whole, centred, with a small margin. Fully transparent background. No floor, no wall, no cast shadow, no people, no text, no border. A smooth hand-painted illustration, not pixel art, not a photograph."
+  },
+  "cider-bench": {
+   "aspect_ratio": "4:3",
+   "prompt": "The tapping bench from the attached picture, painted again large and alone: a stout trestle table, on it an oak keg lying on a cradle with a wooden tap in its head at the left, and at the right end two wooden and three pewter mugs; a pewter jug stands on the ground under the tap. Nothing runs from the tap. Keep the same view (from the front and above), the same brushwork, colours and light. It is seen whole, centred, with a small margin. Fully transparent background. No floor, no wall, no cast shadow, no people, no text, no border. A smooth hand-painted illustration, not pixel art, not a photograph."
+  },
+  "cider-cask": {
+   "aspect_ratio": "3:4",
+   "prompt": "The upright oak cask from the attached picture that serves as a small table, painted again large and alone, its flat round top seen from above, with two wooden mugs on it. Keep the same view (from the front and above), the same brushwork, colours and light. It is seen whole, centred, with a small margin. Fully transparent background. No floor, no wall, no cast shadow, no people, no text, no border. A smooth hand-painted illustration, not pixel art, not a photograph."
+  },
+  "cider-baskets": {
+   "aspect_ratio": "4:3",
+   "prompt": "The things from the attached picture painted again large, together as one group: two round woven baskets, the left one full of small red and yellow-green apples, the right one nearly empty, and to their right a stack of folded linen pressing cloths lying on a little clean straw. Keep the same view (from the front and above), the same brushwork, colours and light. It is seen whole, centred, with a small margin. Fully transparent background. No floor, no wall, no cast shadow, no people, no text, no border. A smooth hand-painted illustration, not pixel art, not a photograph."
+  }
+ }
+}

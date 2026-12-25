@@ -167,6 +167,34 @@ type tradeErrandJSON struct {
 	// every other errand's document is unchanged.
 	Carter bool            `json:"carter,omitempty"`
 	Legs   []carterLegJSON `json:"legs,omitempty"`
+	// Then is the errand that follows this one (sim/cider_trader.go); absent for none.
+	Then *tradeErrandJSON `json:"then,omitempty"`
+}
+
+// encodeTradeErrand is one errand as it is stored, with the one that follows it.
+func encodeTradeErrand(t *sim.TradeErrand) *tradeErrandJSON {
+	if t == nil {
+		return nil
+	}
+	out := &tradeErrandJSON{
+		Direction:    string(t.Direction),
+		Good:         string(t.Good),
+		Counterparty: string(t.Counterparty),
+		Settled:      t.Settled,
+		ShipmentQty:  t.ShipmentQty,
+		Delivered:    t.Delivered,
+		Peddler:      t.Peddler,
+		Keeper:       string(t.Keeper),
+		Carter:       t.Carter,
+		Then:         encodeTradeErrand(t.Then),
+	}
+	for _, l := range t.Legs {
+		out.Legs = append(out.Legs, carterLegJSON{
+			Buy: l.Buy, Good: string(l.Good), Qty: l.Qty,
+			Counterparty: string(l.Counterparty), Keeper: string(l.Keeper), Unit: l.Unit, Done: l.Done,
+		})
+	}
+	return out
 }
 
 // carterLegJSON is the on-disk shape of one sim.CarterLeg.
@@ -209,23 +237,7 @@ func encodeVisitorPlan(a *sim.Actor) (string, error) {
 		WornSpares:  a.WornSpares,
 	}
 	if vs.Trade != nil {
-		plan.Trade = &tradeErrandJSON{
-			Direction:    string(vs.Trade.Direction),
-			Good:         string(vs.Trade.Good),
-			Counterparty: string(vs.Trade.Counterparty),
-			Settled:      vs.Trade.Settled,
-			ShipmentQty:  vs.Trade.ShipmentQty,
-			Delivered:    vs.Trade.Delivered,
-			Peddler:      vs.Trade.Peddler,
-			Keeper:       string(vs.Trade.Keeper),
-			Carter:       vs.Trade.Carter,
-		}
-		for _, l := range vs.Trade.Legs {
-			plan.Trade.Legs = append(plan.Trade.Legs, carterLegJSON{
-				Buy: l.Buy, Good: string(l.Good), Qty: l.Qty,
-				Counterparty: string(l.Counterparty), Keeper: string(l.Keeper), Unit: l.Unit, Done: l.Done,
-			})
-		}
+		plan.Trade = encodeTradeErrand(vs.Trade)
 	}
 	for _, sid := range vs.VisitedBusinesses {
 		plan.VisitedBusinesses = append(plan.VisitedBusinesses, string(sid))
@@ -331,52 +343,7 @@ func applyVisitorPlan(raw []byte, lv *sim.LoadedVisitor) error {
 			row[sim.ItemKind(kind)] = qty
 		}
 	}
-	if plan.Trade != nil {
-		// Validate the persisted errand against the Go-owned allowlist before rebuilding it
-		// (code_review): a corrupt/stale plan (only possible from an out-of-band edit — a
-		// consistent checkpoint writes a valid errand) with an unknown direction or a missing
-		// good/counterparty is DROPPED, so the traveler rehydrates as a passer-through rather
-		// than a merchant with an errand the rest of the engine reads inconsistently.
-		dir := sim.TradeDirection(plan.Trade.Direction)
-		if dir.Valid() && plan.Trade.Good != "" && plan.Trade.Counterparty != "" {
-			// Negative quantities are nonsense the settle arithmetic should never see
-			// (only reachable from an out-of-band edit); clamp both to 0, which reads as
-			// "no baseline" and leaves the traveler to the dusk wind-down rather than
-			// settling him on arrival.
-			shipmentQty := plan.Trade.ShipmentQty
-			if shipmentQty < 0 {
-				shipmentQty = 0
-			}
-			delivered := plan.Trade.Delivered
-			if delivered < 0 {
-				delivered = 0
-			}
-			lv.VisitorState.Trade = &sim.TradeErrand{
-				Direction:    dir,
-				Good:         sim.ItemKind(plan.Trade.Good),
-				Counterparty: sim.StructureID(plan.Trade.Counterparty),
-				Settled:      plan.Trade.Settled,
-				ShipmentQty:  shipmentQty,
-				Delivered:    delivered,
-				Peddler:      plan.Trade.Peddler,
-				Keeper:       sim.ActorID(plan.Trade.Keeper),
-				Carter:       plan.Trade.Carter,
-			}
-			for _, l := range plan.Trade.Legs {
-				// A leg with no stop, no quantity or no price is not a leg: the
-				// planner never writes one, so it is an out-of-band edit, and a
-				// zero-unit buy leg would move residue for free (code_review).
-				// Dropped rather than normalized into something executable.
-				if l.Good == "" || l.Counterparty == "" || l.Keeper == "" || l.Qty <= 0 || l.Unit <= 0 {
-					continue
-				}
-				lv.VisitorState.Trade.Legs = append(lv.VisitorState.Trade.Legs, sim.CarterLeg{
-					Buy: l.Buy, Good: sim.ItemKind(l.Good), Qty: l.Qty,
-					Counterparty: sim.StructureID(l.Counterparty), Keeper: sim.ActorID(l.Keeper), Unit: l.Unit, Done: l.Done,
-				})
-			}
-		}
-	}
+	lv.VisitorState.Trade = decodeTradeErrand(plan.Trade)
 	lv.Coins = plan.Coins
 	// Spend budget (LLM-644). Absent = a row written before the field
 	// existed: rehydrate with budget = wallet, the old uncapped behavior,
@@ -573,4 +540,59 @@ func (r *VisitorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[s
 		return fmt.Errorf("pg visitors SaveSnapshot: delete stale: %w", err)
 	}
 	return nil
+}
+
+// decodeTradeErrand rebuilds a stored errand, or nil for one that is not whole. An errand
+// that follows and is not whole is dropped alone.
+func decodeTradeErrand(t *tradeErrandJSON) *sim.TradeErrand {
+	if t == nil {
+		return nil
+	}
+	// Validate the persisted errand against the Go-owned allowlist before rebuilding it
+	// (code_review): a corrupt/stale plan (only possible from an out-of-band edit — a
+	// consistent checkpoint writes a valid errand) with an unknown direction or a missing
+	// good/counterparty is DROPPED, so the traveler rehydrates as a passer-through rather
+	// than a merchant with an errand the rest of the engine reads inconsistently.
+	dir := sim.TradeDirection(t.Direction)
+	if !dir.Valid() || t.Good == "" || t.Counterparty == "" {
+		return nil
+	}
+	// Negative quantities are nonsense the settle arithmetic should never see
+	// (only reachable from an out-of-band edit); clamp both to 0, which reads as
+	// "no baseline" and leaves the traveler to the dusk wind-down rather than
+	// settling him on arrival.
+	shipmentQty := t.ShipmentQty
+	if shipmentQty < 0 {
+		shipmentQty = 0
+	}
+	delivered := t.Delivered
+	if delivered < 0 {
+		delivered = 0
+	}
+	out := &sim.TradeErrand{
+		Direction:    dir,
+		Good:         sim.ItemKind(t.Good),
+		Counterparty: sim.StructureID(t.Counterparty),
+		Settled:      t.Settled,
+		ShipmentQty:  shipmentQty,
+		Delivered:    delivered,
+		Peddler:      t.Peddler,
+		Keeper:       sim.ActorID(t.Keeper),
+		Carter:       t.Carter,
+	}
+	for _, l := range t.Legs {
+		// A leg with no stop, no quantity or no price is not a leg: the
+		// planner never writes one, so it is an out-of-band edit, and a
+		// zero-unit buy leg would move residue for free (code_review).
+		// Dropped rather than normalized into something executable.
+		if l.Good == "" || l.Counterparty == "" || l.Keeper == "" || l.Qty <= 0 || l.Unit <= 0 {
+			continue
+		}
+		out.Legs = append(out.Legs, sim.CarterLeg{
+			Buy: l.Buy, Good: sim.ItemKind(l.Good), Qty: l.Qty,
+			Counterparty: sim.StructureID(l.Counterparty), Keeper: sim.ActorID(l.Keeper), Unit: l.Unit, Done: l.Done,
+		})
+	}
+	out.Then = decodeTradeErrand(t.Then)
+	return out
 }
