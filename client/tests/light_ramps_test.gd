@@ -273,7 +273,7 @@ func _test_picture_light_and_door_agree() -> void:
         _near("%s: the picture's lit look" % at, picture.get_instance_shader_parameter("lit_level"), step[1])
         _near("%s: the door's lit look" % at, leaf.get_instance_shader_parameter("lit_level"), step[1])
         _check("%s: the lit look is the next frame over" % at,
-            picture.get_instance_shader_parameter("lit_shift") * picture.texture.atlas.get_size(), Vector2(352, 0))
+            picture.get_instance_shader_parameter("lit_shift") * picture.texture.atlas.get_size(), Vector2(SHEETS[INN][1].x, 0))
     _done()
 
 
