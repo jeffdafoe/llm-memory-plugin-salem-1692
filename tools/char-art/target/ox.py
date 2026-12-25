@@ -165,24 +165,210 @@ def step(i, coat, lag=0):
                 nod=(0, 1, 1, 0, 0, 1, 1, 0)[(i + lag) % 8])
 
 
-MATE = (15, -23)                # where the far ox stands from the near one
+MATE = (15, -23)               # side on, where the far ox stands from the near one
+SPAN = 32                      # from in front or behind, from one ox to the other
 
 
-def pair_east(i):
-    """The yoked pair walking east, frame i: (behind the pole, before the pole)."""
-    far, near = {}, {}
-    bob = 1 if i % 4 in (1, 2) else 0
-    mate = step(i, "dark", 3)
+def _over(f, px, x0=0, y0=0):
+    f.update({(x + x0, y + y0): c for (x, y), c in px.items()})
+
+
+def _stand(i):
+    """The standing loop: (blink, flick, chew) of frame i of STILL."""
+    return ((False, 0, 0), (False, 0, 1), (False, 1, 0), (False, 1, 1), (True, 0, 0), (False, -1, 0))[i % STILL]
+
+
+STILL = 6
+STILL_MS = 330
+
+
+def pair_east(i, near="red", far="dark", still=False):
+    """The yoked pair side on, frame i, walking or standing: (behind the pole,
+    before the pole)."""
+    bob = 0 if still else 1 if i % 4 in (1, 2) else 0
+    if still:
+        blink, flick, _ = _stand(i)
+        mate, body = east(far, blink=_stand(i + 3)[0], flick=_stand(i + 3)[1]), east(near, blink=blink, flick=flick)
+    else:
+        mate, body = step(i, far, 3), step(i, near)
     bow(mate, bob)
-    far.update({(x + MATE[0], y + MATE[1]): c for (x, y), c in mate.items()})
-    near.update(beam(*MATE, bob))
-    body = step(i, "red")
+    back, front = {}, {}
+    _over(back, mate, *MATE)
     end = beam(*MATE, bob)
-    near.update(body)
+    front.update(end)
+    front.update(body)
     # The beam lies on his neck: over it, but behind his horns, ears and head.
-    front = {(x, y) for (x, y) in body if x > 56}
-    near.update({p: c for p, c in end.items() if p not in front})
-    bow(near, bob)
-    face = {p: c for p, c in end.items() if p[1] > WITHERS[1] - bob - 5 and p not in front}
-    near.update(face)
-    return far, near
+    ahead = {(x, y) for (x, y) in body if x > 56}
+    front.update({p: c for p, c in end.items() if p not in ahead})
+    bow(front, bob)
+    front.update({p: c for p, c in end.items() if p[1] > WITHERS[1] - bob - 5 and p not in ahead})
+    return back, front
+
+
+# ---- from in front and from behind ----------------------------------------------
+
+# A horn from in front: out to the side, then up, its tip in. The right-hand one;
+# the root is at the lower left.
+_HORN_FRONT = ("........##.",
+               ".......#tT#",
+               ".......#tT#",
+               ".......#wT#",
+               "......#whh#",
+               ".....#whh#.",
+               "..###whhd#.",
+               ".#wwwhhd#..",
+               ".#hhhhd#...",
+               "..#####....")
+
+
+def _horns(f, cx, cy, back=False):
+    tones = {"#": TIP[0], "t": TIP[2], "T": TIP[1], "w": HORN[3], "h": HORN[2], "d": HORN[1]}
+    if back:
+        tones.update({"w": HORN[2], "h": HORN[1]})
+    for j, row in enumerate(_HORN_FRONT):
+        for i, ch in enumerate(row):
+            if ch != ".":
+                f[(cx + 4 + i, cy - 9 + j)] = tones[ch]
+                f[(cx - 4 - i, cy - 9 + j)] = tones[{"w": "h", "h": "h", "d": "w"}.get(ch, ch)]
+
+
+def _ears(f, c, cx, cy, back=False):
+    for s in (-1, 1):
+        ball(f, egg(cx + s * 14, cy, 6, 3) | egg(cx + s * 13, cy, 3, 3.6), c[1:5], cx + s * 14, cy, 6, 4, c[0])
+        if not back:
+            for q in egg(cx + s * 14, cy + 0.6, 3, 1.2):
+                f[q] = PINK[1]
+
+
+def _south_body(c, cx, lift, by):
+    f = {}
+    leg(f, c, cx - 13, 44, 59, True, 8)
+    leg(f, c, cx + 6, 44, 59, True, 8)
+    ball(f, egg(cx, 35 + by, 16, 17), c[1:5], cx, 35 + by, 17, 18, c[0])
+    leg(f, c, cx - 11, 46, 63 - lift[0], False, 8)
+    leg(f, c, cx + 4, 46, 63 - lift[1], False, 8)
+    for k, w in enumerate((5, 5, 4, 3, 2)):                  # the brisket, hanging between his forelegs
+        for x in range(-w, w + 1):
+            f[(cx + x, 47 + by + k)] = c[0] if abs(x) == w or k == 4 else c[2]
+    return f
+
+
+def _south_head(c, cx, hy, blink, chew):
+    f = {}
+    _ears(f, c, cx, hy - 4)
+    skull = egg(cx, hy, 11.5, 11) | egg(cx, hy + 6, 9, 8)
+    ball(f, skull, c[1:5], cx, hy, 12.5, 12, c[0])
+    for x, y in egg(cx, hy + 1, 2.6, 7.5):
+        f[(x, y)] = c[7] if x < cx + 2 else c[6]
+    ball(f, egg(cx, hy + 11 + chew * 0.5, 8.4, 5.4), MUZZLE[1:], cx, hy + 11, 8.6, 5.8, MUZZLE[0])
+    for s in (-1, 1):
+        f[(cx + s * 4, hy + 9)] = f[(cx + s * 4, hy + 10)] = f[(cx + s * 5, hy + 9)] = MUZZLE[0]
+    for x, dy in ((-2, 0), (-1, 1), (0, 1), (1, 1), (2, 0)):
+        f[(cx + x, hy + 13 + dy + chew)] = MUZZLE[0]
+    for x0 in (cx - 9, cx + 5):
+        eye_side(f, x0, hy - 3, blink)
+    _horns(f, cx, hy - 9)
+    for i, n in enumerate((2, 4, 6, 7, 6, 4, 2)):            # the curls between the horns
+        for k in range(n):
+            f[(cx - 3 + i, hy - 13 + k)] = c[2] if k < n - 1 else c[1]
+    return f
+
+
+LIFTS = [(0, 0), (2, 0), (4, 0), (2, 0), (0, 0), (0, 2), (0, 4), (0, 2)]
+
+
+def _across(y, x0, x1):
+    """The yoke from in front or behind: a hewn beam with a swell over each neck,
+    a ring in the middle for the pole."""
+    f, px = {}, {}
+    mid = (x0 + x1) / 2
+    for x in range(x0, x1 + 1):
+        swell = abs(abs(x - mid) - SPAN / 2) < 7
+        for k in range(-3 - swell, 4):
+            px[(x, y + k - (1 if abs(x - mid) < 6 else 0))] = k
+    for p, k in px.items():
+        f[p] = WOOD[0] if _edge(px, p) else WOOD[4] if k < -1 else WOOD[3] if k < 1 else WOOD[2]
+    for x, k in ((-2, 0), (-2, 1), (-1, 2), (0, 2), (1, 2), (2, 0), (2, 1)):
+        f[(round(mid) + x, y + 3 + k)] = "4a4a52"
+    return f
+
+
+def _bow_front(f, cx, by):
+    """The bow's loop under his throat."""
+    px = {}
+    for s in (-1, 1):
+        for x, y in ((11, 30), (11, 34), (11, 38), (10, 41), (9, 44), (7, 46), (4, 48), (0, 48)):
+            px[(cx + s * x, y + by)] = 1
+    pts = sorted((x, y) for x, y in px)
+    line = {}
+    for (ax, ay), (bx, b_y) in zip(pts, pts[1:]):
+        n = max(abs(bx - ax), abs(b_y - ay)) or 1
+        if n > 12:
+            continue
+        for i in range(n + 1):
+            x, y = round(ax + (bx - ax) * i / n), round(ay + (b_y - ay) * i / n)
+            line[(x, y)] = WOOD[4]
+            line[(x, y + 1)] = WOOD[2]
+    for x, y in line:
+        for q in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if q not in line:
+                f[q] = WOOD[0]
+    f.update(line)
+
+
+def pair_south(i, right="red", left="dark", still=False):
+    """The pair coming toward us, frame i. right and left are on the screen: his own
+    left ox, the one the driver walks by, is on our right. All of it is before the
+    pole."""
+    f = {}
+    each = []
+    for s, coat, lag in ((-1, left, 3), (1, right, 0)):
+        blink, _, chew = _stand(i + lag) if still else (False, 0, 0)
+        k = (i + lag) % 8
+        bob = 0 if still else 1 if k % 4 in (1, 2) else 0
+        each.append((s * SPAN // 2, OXEN[coat], (0, 0) if still else LIFTS[k], -bob, blink, chew))
+    for cx, c, lift, by, _, _ in each:
+        _over(f, _south_body(c, cx, lift, by))
+        _bow_front(f, cx, by)
+    f.update(_across(17, -SPAN // 2 - 9, SPAN // 2 + 9))
+    for cx, c, _, by, blink, chew in each:
+        _over(f, _south_head(c, cx, 31 + by, blink, chew))
+    return {}, f
+
+
+def pair_north(i, left="red", right="dark", still=False):
+    """The pair going away, frame i: the driver's ox on our left."""
+    f = {}
+    each = []
+    for s, coat, lag in ((-1, left, 0), (1, right, 3)):
+        _, flick, _ = _stand(i + lag) if still else (0, (0, 1, 1, 1, 0, -1, -1, -1)[(i + lag) % 8], 0)
+        k = (i + lag) % 8
+        bob = 0 if still else 1 if k % 4 in (1, 2) else 0
+        each.append((s * SPAN // 2, OXEN[coat], (0, 0) if still else LIFTS[k], -bob, flick))
+    for cx, c, _, by, _ in each:                             # the heads, low and beyond the yoke
+        head = {}
+        _ears(head, c, cx, 19 + by, True)
+        ball(head, egg(cx, 19 + by, 10, 9), c[1:5], cx, 19 + by, 10, 9, c[0])
+        _horns(head, cx, 14 + by, True)
+        _over(f, head)
+    f.update(_across(20, -SPAN // 2 - 9, SPAN // 2 + 9))
+    for cx, c, lift, by, flick in each:
+        body = {}
+        leg(body, c, cx - 13, 44, 59, True, 8)
+        leg(body, c, cx + 6, 44, 59, True, 8)
+        mask = egg(cx, 38 + by, 16, 16.5)
+        ball(body, mask, c[1:5], cx, 38 + by, 17, 17, c[0])
+        for s in (-1, 1):                                    # his hips
+            for q in egg(cx + s * 8, 31 + by, 4, 3):
+                if q in mask:
+                    body[q] = c[4]
+        leg(body, c, cx - 12, 46, 63 - lift[0], False, 8)
+        leg(body, c, cx + 5, 46, 63 - lift[1], False, 8)
+        for y in range(45 + by, 53 + by):                    # the cleft between his thighs
+            body[(cx, y)] = c[1]
+        _tail(body, c, cx + 3, 25 + by, flick)
+        _over(f, body)
+    return {}, f
+
+
+VIEWS = {"west": pair_east, "east": pair_east, "south": pair_south, "north": pair_north}
