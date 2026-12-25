@@ -29,7 +29,11 @@ func sawSQL(t *testing.T, way string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "LLM-1528-sawmill_"+way+".sql"))
+	file := "LLM-1528-sawmill_"
+	if goods, isGoods := strings.CutPrefix(way, "goods "); isGoods {
+		file, way = "LLM-1528b-lumber-goods_", goods
+	}
+	b, err := os.ReadFile(filepath.Join(dir, file+way+".sql"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,4 +294,57 @@ func TestSawmillMigrationRefuses_Integration(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The goods, the stacks' looks and the boards in a repair. A fresh database has run the
+// up already, without a sawmill: there a repair takes no boards and costs what it did.
+func TestSawmillGoodsMigration_Integration(t *testing.T) {
+	f := newFixture(t)
+	check := func(when string, wants map[string]int) {
+		t.Helper()
+		for sql, want := range wants {
+			if n := buryingCount(t, f, `SELECT count(*) FROM `+sql); n != want {
+				t.Errorf("%s: %d of %s, want %d", when, n, sql, want)
+			}
+		}
+	}
+	const (
+		boards   = `setting WHERE key = 'stall_boards_per_repair' AND value = '2'`
+		dear     = `item_recipe WHERE output_item = 'business_repair' AND retail_price = 22`
+		cheap    = `item_recipe WHERE output_item = 'business_repair' AND retail_price = 16`
+		sawn     = `item_recipe WHERE output_item IN ('board', 'firewood') AND inputs = '[{"item": "log", "qty": 2}]'`
+		looks    = `asset_state_tag WHERE tag LIKE 'stock-log-%' OR tag LIKE 'stock-board-%' OR tag LIKE 'stock-firewood-%'`
+		logPrice = `item_recipe WHERE output_item = 'log' AND wholesale_price = 2 AND retail_price = 3`
+	)
+	check("no sawmill", map[string]int{boards: 0, dear: 0, cheap: 1, sawn: 1, looks: 9, logPrice: 1})
+	// The live village's firewood: made of nothing, and by nobody.
+	if _, err := f.Pool.Exec(t.Context(), `INSERT INTO item_kind (name, display_label, category) VALUES ('firewood', 'Firewood', 'material') ON CONFLICT (name) DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Pool.Exec(t.Context(), `INSERT INTO item_recipe (output_item, output_qty, rate_qty, rate_per_hours, inputs, wholesale_price, retail_price) VALUES ('firewood', 1, 2, 1, '[]', 1, 2)`); err != nil {
+		t.Fatal(err)
+	}
+	seedArcheryRange(t, f)
+	mustSaw(t, f, "up")
+	for range 2 {
+		mustSaw(t, f, "goods up")
+		check("with the sawmill", map[string]int{boards: 1, dear: 1, sawn: 2, looks: 9, logPrice: 1})
+	}
+	// A setting or a price that somebody has changed since stays.
+	for _, q := range []string{`UPDATE setting SET value = '1' WHERE key = 'stall_boards_per_repair'`, `UPDATE item_recipe SET retail_price = 5 WHERE output_item = 'board'`} {
+		if _, err := f.Pool.Exec(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustSaw(t, f, "goods up")
+	check("changed since", map[string]int{boards: 0, `setting WHERE key = 'stall_boards_per_repair' AND value = '1'`: 1,
+		`item_recipe WHERE output_item = 'board' AND retail_price = 5`: 1})
+
+	mustSaw(t, f, "goods down")
+	check("down", map[string]int{`setting WHERE key = 'stall_boards_per_repair'`: 0, cheap: 1, sawn: 0, looks: 0,
+		`item_kind WHERE name = 'board'`: 0, logPrice: 1, `item_recipe WHERE output_item = 'firewood' AND inputs = '[]'`: 1})
+	mustSaw(t, f, "down")
+	mustSaw(t, f, "up")
+	mustSaw(t, f, "goods up")
+	check("up again", map[string]int{boards: 1, dear: 1, looks: 9})
 }

@@ -404,6 +404,58 @@ func TestWrightJob_RepairAtBusiness(t *testing.T) {
 	}
 }
 
+// LLM-1528: where the village has a sawmill the wright's repair takes boards too. He is
+// told of them at the accept, cannot start without them, and both are drawn at the end.
+func TestWrightJob_RepairTakesBoards(t *testing.T) {
+	w, done := buildWrightWorld(t)
+	defer done()
+	mustSend(t, w, func(world *sim.World) { world.Settings.StallBoardsPerRepair = 2 })
+	id := bookWrightJob(t, w, sim.BusinessRepairKind, 22, 0)
+	giveLewis(t, w, sim.NailItemKind, 5)
+	giveLewis(t, w, sim.BoardItemKind, 1)
+	standOutside(t, w)
+	mustSend(t, w, func(world *sim.World) {
+		job, ok := sim.WrightJobTakenFor(world, "lewis", sim.LedgerID(id))
+		if !ok || job.Need != 2 || job.Have != 1 || job.Noun != "board" || job.Takes != "5 nails and 2 board" {
+			t.Errorf("job taken = %+v, %v; want 1 of 2 boards, and 5 nails", job, ok)
+		}
+	})
+	_, err := w.Send(sim.StartRepair("lewis"))
+	wantModelFacing(t, err, "the work takes 2 board and you have 1")
+
+	giveLewis(t, w, sim.BoardItemKind, 3)
+	if _, err := w.Send(sim.StartRepair("lewis")); err != nil {
+		t.Fatalf("StartRepair with both: %v", err)
+	}
+	forceComplete(t, w)
+	if nails, boards := inventoryOf(t, w, "lewis", sim.NailItemKind), inventoryOf(t, w, "lewis", sim.BoardItemKind); nails != 0 || boards != 1 {
+		t.Errorf("%d nails and %d boards after the job, want 0 and 1", nails, boards)
+	}
+	if o := orderOf(t, w, id); o == nil || o.State != sim.OrderStateDelivered {
+		t.Errorf("order = %+v, want it delivered", o)
+	}
+}
+
+// An owner whose business is badly worn mends it with nails alone: a village without a
+// board to sell must not leave him stuck (LLM-446).
+func TestOwnerRepair_TakesNoBoards(t *testing.T) {
+	w, done := buildWrightWorld(t)
+	defer done()
+	mustSend(t, w, func(world *sim.World) {
+		world.Settings.StallBoardsPerRepair = 2
+		world.VillageObjects["stall"].Wear = 300
+		world.Actors["ezekiel"].Inventory[sim.NailItemKind] = 5
+		world.Actors["ezekiel"].Pos = sim.WorldPos{X: 100, Y: 100}.Tile()
+	})
+	if _, err := w.Send(sim.StartRepair("ezekiel")); err != nil {
+		t.Fatalf("owner StartRepair without a board: %v", err)
+	}
+	forceComplete(t, w)
+	if got := objectOf(t, w, "stall").Wear; got != 0 {
+		t.Errorf("wear = %d, want 0", got)
+	}
+}
+
 // The balance is taken wherever the owner is, up to what he holds: a shortfall
 // is the wright's loss, no debt, and the work still lands.
 func TestWrightJob_BalanceShortfallNoDebt(t *testing.T) {

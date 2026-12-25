@@ -116,11 +116,15 @@ type WrightJobView struct {
 	Business  string
 	Gear      string
 	// Material is what the job draws when it lands; Need the units, Have what
-	// he holds; Noun the count-aware noun for Need ("whetstone", "nails").
+	// he holds; Noun the count-aware noun for Need ("whetstone", "nails"). A job
+	// that takes more than one thing (a repair with boards, LLM-1528) has here the
+	// first that he is short of, or its first, and Takes is all of it: "5 nails and
+	// 2 boards". So Have >= Need means that he has everything.
 	Material sim.ItemKind
 	Need     int
 	Have     int
 	Noun     string
+	Takes    string
 	// BalanceDue is what the owner still owes on a deposit order, taken from
 	// his purse when the job lands.
 	BalanceDue int
@@ -545,16 +549,29 @@ func buildWrightJobs(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		if !ok || label == "" {
 			label = obj.DisplayName
 		}
-		need := sim.WrightMaterialPerJob(svc, snap.StallNailsPerRepair)
+		materials := sim.WrightMaterials(svc, wrightSettings(snap))
+		first, short := sim.ShortMaterial(actorSnap.Inventory, materials)
+		if !short {
+			first = materials[0]
+		}
+		takes := ""
+		if len(materials) > 1 {
+			parts := make([]string, 0, len(materials))
+			for _, m := range materials {
+				parts = append(parts, fmt.Sprintf("%d %s", m.Qty, orderCountNoun(snap, m.Kind, m.Qty)))
+			}
+			takes = joinAnd(parts)
+		}
 		j := WrightJobView{
 			OrderID:    o.ID,
 			Repair:     svc.Capability == sim.CapabilityBusinessRepair,
 			OwnerName:  owner,
 			Business:   label,
-			Material:   svc.Material,
-			Need:       need,
-			Have:       actorSnap.Inventory[svc.Material],
-			Noun:       orderCountNoun(snap, svc.Material, need),
+			Material:   first.Kind,
+			Need:       first.Qty,
+			Have:       actorSnap.Inventory[first.Kind],
+			Noun:       orderCountNoun(snap, first.Kind, first.Qty),
+			Takes:      takes,
 			BalanceDue: sim.OrderBalanceDue(o),
 			HoursLeft:  serviceHoursLeft(o.ExpiresAt, snap.PublishedAt),
 		}
@@ -718,6 +735,9 @@ func buildWrightCall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		}
 		if c.repair {
 			s := &WrightCallService{MaterialWord: "nails"}
+			if snap.StallBoardsPerRepair > 0 {
+				s.MaterialWord = "nails and boards"
+			}
 			s.WrightAsk = wrightServiceAsk(snap, actorID, sim.CapabilityBusinessRepair)
 			v.Repair = s
 		}
@@ -751,7 +771,7 @@ func buildWrightCall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 //
 // The ask is material cost PLUS THE CATALOG'S OWN MARGIN — service retail less
 // the material's retail times the units one job draws (equipment 10 − 4 = 6;
-// repair 16 − 5 × 2 = 6, as seeded) — never below service retail. It is not the
+// repair 16 − 5 × 2 = 6, as seeded; with 2 boards at 3 besides, 22 − 10 − 6 = 6) — never below service retail. It is not the
 // reseller's cost-plus-a-quarter (TradeValueItem.AskUnit): a reseller sells the
 // good it bought, the wright sells his labour, and a quarter of a stone does
 // not pay for a call. Keeping the designed margin means a rise in the
@@ -783,28 +803,30 @@ func wrightServiceAsk(snap *sim.Snapshot, actorID sim.ActorID, capability string
 	if kind == "" || !ok || retail <= 0 {
 		return WrightAsk{}
 	}
-	material := snap.Recipes[svc.Material]
-	if material == nil || material.RetailPrice <= 0 {
-		return WrightAsk{}
+	var a WrightAsk
+	margin := retail
+	for _, m := range sim.WrightMaterials(svc, wrightSettings(snap)) {
+		material := snap.Recipes[m.Kind]
+		if material == nil || material.RetailPrice <= 0 {
+			return WrightAsk{}
+		}
+		margin -= material.RetailPrice * m.Qty
+		if paid := buyerGoingPrice(snap, actorID, m.Kind, restockSalesWindow); paid.known() {
+			// Nearest coin per unit, the rounding the wares cue displays, so the
+			// figure he is shown and the sum built on it agree (7 + 6 = 13 on his
+			// own page).
+			a.MaterialCost += paid.nearest() * m.Qty
+		} else {
+			// No coin purchase in the window: the stone came as a gift or in
+			// barter, or his last buy is old. Price it at the catalog — what it
+			// would fetch — rather than fall silent (LLM-1107: silent, the model
+			// took its figure from an unrelated memory and sold below the stone).
+			a.MaterialCost += material.RetailPrice * m.Qty
+			a.MaterialAtCatalog = true
+		}
 	}
-	units := sim.WrightMaterialPerJob(svc, snap.StallNailsPerRepair)
-	margin := retail - material.RetailPrice*units
 	if margin <= 0 {
 		return WrightAsk{}
-	}
-	var a WrightAsk
-	if paid := buyerGoingPrice(snap, actorID, svc.Material, restockSalesWindow); paid.known() {
-		// Nearest coin per unit, the rounding the wares cue displays, so the
-		// figure he is shown and the sum built on it agree (7 + 6 = 13 on his
-		// own page).
-		a.MaterialCost = paid.nearest() * units
-	} else {
-		// No coin purchase in the window: the stone came as a gift or in
-		// barter, or his last buy is old. Price it at the catalog — what it
-		// would fetch — rather than fall silent (LLM-1107: silent, the model
-		// took its figure from an unrelated memory and sold below the stone).
-		a.MaterialCost = material.RetailPrice * units
-		a.MaterialAtCatalog = true
 	}
 	a.Ask = a.MaterialCost + margin
 	if a.Ask < retail {
@@ -995,7 +1017,14 @@ func renderWrightJobLine(b *strings.Builder, j WrightJobView) {
 		fmt.Fprintf(b, "- #%d: service the %s inside %s for %s (you may go in while the job is open)", uint64(j.OrderID), sanitizeInline(j.Gear), place, owner)
 	}
 	noun := sanitizeInline(j.Noun)
-	if j.Have >= j.Need {
+	if j.Takes != "" {
+		fmt.Fprintf(b, " — it takes %s, and you have ", sanitizeInline(j.Takes))
+		if j.Have >= j.Need {
+			b.WriteString("them")
+		} else {
+			fmt.Fprintf(b, "%d of the %d %s", j.Have, j.Need, noun)
+		}
+	} else if j.Have >= j.Need {
 		them := "them"
 		if j.Need == 1 {
 			them = "it"
@@ -1029,7 +1058,11 @@ func renderWrightJobLine(b *strings.Builder, j WrightJobView) {
 func renderWrightJobStart(b *strings.Builder, j *WrightJobView) {
 	place := sim.WithDefiniteArticle(sanitizeInline(j.Business))
 	if j.Repair {
-		fmt.Fprintf(b, "You're at %s with the nails in hand — start mending it now (repair). It takes a while; stay with it until it's done, and the nails are used only when the work is finished.\n", place)
+		what := "nails"
+		if j.Takes != "" {
+			what = "nails and boards"
+		}
+		fmt.Fprintf(b, "You're at %s with the %s in hand — start mending it now (repair). It takes a while; stay with it until it's done, and the %s are used only when the work is finished.\n", place, what, what)
 		return
 	}
 	fmt.Fprintf(b, "You're inside %s with the stone in hand — start on the %s now (service_equipment). It is a long job; stay with it until it's done, and the stone is used only when the work is finished.\n", place, sanitizeInline(j.Gear))

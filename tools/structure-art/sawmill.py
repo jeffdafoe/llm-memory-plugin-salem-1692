@@ -21,7 +21,8 @@ The sheets, all shown at render_scale 1:
   sawmill-log.png    the log on its carriage: whole, and below it sawn in two
   sawmill-sash.png   the saw in its sash
   sawmill-glow.png   the light of its lantern at night (window_light.gd)
-  sawmill-logs.png, sawmill-boards.png, sawmill-firewood.png   the yard's stacks
+  sawmill-logs.png, sawmill-boards.png, sawmill-firewood.png   the yard's stacks: full,
+                     nearly sold out, nothing left
 
 client/scripts/saw_work.gd puts them together: the log moves along the rails, and past
 the blade it is drawn sawn. An art pixel is a world pixel. The view: u runs along the
@@ -318,8 +319,13 @@ def glow(day, lit):
 STACKS = {"logs": 160, "boards": 156, "firewood": 150}
 
 
-def stack(name):
-    raw = C.trimmed(painting(name))
+STOCK = ("", "-low", "-empty")      # a frame for each: full, nearly sold out, nothing
+
+
+def stack(name, stock=""):
+    # The three were painted in one place: all are cut to the full one's box.
+    box = painting(name).getchannel("A").point(lambda v: 255 * (v > 110)).getbbox()
+    raw = painting(name + stock).crop(box)
     w = STACKS[name]
     h = round(raw.height * w / raw.width)
     art = C.snap(raw, (w, h), 130, PALETTE)
@@ -357,7 +363,7 @@ def paint():
         "sawmill-sash.png": sash(),
         "sawmill-glow.png": glow(day, lit),
     }
-    sheets.update({"sawmill-%s.png" % n: stack(n) for n in STACKS})
+    sheets.update({"sawmill-%s.png" % n: C.grid([stack(n, k) for k in STOCK], len(STOCK)) for n in STACKS})
     return sheets
 
 
@@ -372,7 +378,7 @@ def problems(sheets, out):
         if not os.path.exists(path) or Image.open(path).convert("RGBA").tobytes() != sheet.tobytes():
             bad.append("%s is not what the script paints" % name)
     for name in ["sawmill.png"] + ["sawmill-%s.png" % n for n in STACKS]:
-        w = FRAME[0] if name == "sawmill.png" else sheets[name].width
+        w = FRAME[0] if name == "sawmill.png" else sheets[name].width // len(STOCK)
         for x in range(0, sheets[name].width, w):
             f = np.array(sheets[name])[:, x:x + w, 3]
             if f[0].any() or f[-1].any() or f[:, 0].any() or f[:, -1].any():
@@ -380,7 +386,7 @@ def problems(sheets, out):
     with open(MIGRATION, encoding="utf-8") as f:
         sql = f.read()
     rows = ["'Sawmill', 'structure', 'sawmill', %d, %d, %d, %d," % (*ANCHOR, *FRAME)]
-    rows += ["'%s', 'sawmill', 'sawmill-%s', %d, %d, %d, %d," % (NAMES[n], n, *ANCHORS[n], *sheets["sawmill-%s.png" % n].size) for n in STACKS]
+    rows += ["'%s', 'sawmill', 'sawmill-%s', %d, %d, %d, %d," % (NAMES[n], n, *ANCHORS[n], sheets["sawmill-%s.png" % n].width // len(STOCK), sheets["sawmill-%s.png" % n].height) for n in STACKS]
     bad += ["the migration has no row %s" % r for r in rows if r not in sql]
     with open(LIGHTS, encoding="utf-8") as f:
         if 'sawmill-glow.png"), "glow_at": Vector2(%d, %d)' % GLOW_AT not in f.read():

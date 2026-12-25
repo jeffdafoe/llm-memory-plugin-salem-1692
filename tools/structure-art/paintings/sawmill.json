@@ -37,6 +37,36 @@
    "example": "the whole mill",
    "prompt": "A long low rick of split firewood in a lumberyard, for a game: hundreds of split billets stacked neatly between two pairs of stakes, their pale split ends and dark bark toward us, a few fallen off in front, a chopping block with an axe stuck in it at the right end, chips round it. The attached picture is a sawmill from the same game: match its painting style, its high view, its angle, its colours and its fine detail, but paint only this one thing, alone and centred. Seen from above and in front, its long side facing down and to the left. A smooth hand-painted illustration with visible brush shapes: not pixel art, no blocky pixels, not a photograph. Soft daylight from the upper left. Clear shapes of light and shade that still read when the picture is shrunk to 100 pixels wide. Nothing is ruled straight. Fully transparent background. No ground, no grass, no cast shadow, no building, no people, no text, no border.",
    "aspect_ratio": "4:3"
+  },
+  "sawmill-logs-low": {
+   "example": "sawmill-logs",
+   "prompt": "The very same place in a lumberyard as in the attached picture, painted again, but nearly used up: of the whole pile only three logs are left lying side by side on the ground, one of them the white birch, between the same stakes, with torn strips of bark lying about and the cant hook leaning on them. The same high view, the same angle, the same size and place in the picture, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "sawmill-logs-empty": {
+   "example": "sawmill-logs",
+   "prompt": "The very same place in a lumberyard as in the attached picture, painted again, but the logs are all gone: only the wooden stakes still stand where they were, two thin worn poles lie on the ground where the logs rested, and some torn strips of bark and chips lie about. The same high view, the same angle, the same size and place in the picture, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "sawmill-boards-low": {
+   "example": "sawmill-boards",
+   "prompt": "The very same stack of boards as in the attached picture, painted again, but nearly sold out: only the two lowest layers of boards are left on the same squared timbers, one weathered grey, one fresh and pale, with the small sticks between them. The same high view, the same angle, the same size and place in the picture, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "sawmill-boards-empty": {
+   "example": "sawmill-boards",
+   "prompt": "The very same place as in the attached picture, painted again, but the boards are all gone: only the squared timbers they rested on lie there, with a few small sticks and one short grey offcut on them. The same high view, the same angle, the same size and place in the picture, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "sawmill-firewood-low": {
+   "example": "sawmill-firewood",
+   "prompt": "The very same rick of split firewood as in the attached picture, painted again, but nearly used up: between the same stakes only the two lowest rows of billets are left, uneven, and a few lie fallen in front. The chopping block with the axe stands where it was, with chips round it. The same high view, the same angle, the same size and place in the picture, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
+  },
+  "sawmill-firewood-empty": {
+   "example": "sawmill-firewood",
+   "prompt": "The very same place as in the attached picture, painted again, but the firewood is all gone: only the stakes at both ends still stand where they were, with some bark and splinters between them. The chopping block with the axe stands where it was, with chips round it. The same high view, the same angle, the same size and place in the picture, the same brushwork, colours and light from the upper left. A smooth hand-painted illustration, not pixel art, not a photograph. Fully transparent background. No ground, no grass, no cast shadow, no people, no text, no border.",
+   "aspect_ratio": "4:3"
   }
  }
 }
