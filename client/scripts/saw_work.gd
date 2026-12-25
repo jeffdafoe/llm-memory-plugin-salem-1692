@@ -2,7 +2,10 @@ extends Node2D
 ## The sawmill at work (LLM-1528). A child of the mill's container (world.gd
 ## sync_saw_work), it draws what moves in it over the mill's empty picture: the water
 ## wheel, the log on its carriage and the saw, and over those the mill's own front (the
-## roof, the posts, the channel's lining).
+## roof, the posts, the channel's lining). The blade stands in the middle of the log and
+## splits it along its length: it goes into the top of the log, and the near half hides the
+## rest of it. A little dust flies at the cut and runs out below. To bring the carriage
+## back he pulls a lever by the saw.
 ##
 ## While somebody inside has a batch on (the engine's `making`, on the villager's
 ## sprite_data) the wheel turns, the saw goes up and down, and the log rides past it: on
@@ -19,6 +22,7 @@ const FRONT_SHEET := preload("res://assets/structures/sawmill-front.png")
 const WHEEL_SHEET := preload("res://assets/structures/sawmill-wheel.png")
 const LOG_SHEET := preload("res://assets/structures/sawmill-log.png")
 const SASH_SHEET := preload("res://assets/structures/sawmill-sash.png")
+const LEVER_SHEET := preload("res://assets/structures/sawmill-lever.png")
 
 const FRAME := Vector2(400, 300)
 const ANCHOR := Vector2(176, 200)
@@ -28,6 +32,8 @@ const WHEEL_STEPS := 16
 const LOG_FRAME := Vector2(156, 92)
 const SASH_AT := Vector2(172, 108)
 const SASH_FRAME := Vector2(30, 92)
+const LEVER_AT := Vector2(182, 178)
+const LEVER_FRAME := Vector2(44, 44)
 ## The rails' fall, and the log's place at the start and at the end of a cut (its frame's
 ## corner on the mill's frame).
 const SLOPE := 0.283
@@ -45,6 +51,18 @@ const STROKE := 9.0             # px
 const WHEEL_RUN := 11.0         # steps a second
 const WHEEL_DRIP := 0.4
 const WHEEL_EASE := 5.0         # steps a second, each second
+## The cut on top of the log, on its frame: how far down its near lip is at x 40, and how
+## it falls from there. Below it the near half of the log hides the blade.
+const KERF_Y := 13.0
+const KERF_SLOPE := 0.2625
+## The blade's columns on the saw's frame.
+const BLADE_X := 9.0
+const BLADE_WIDE := 8.0
+## The sawdust: grains, how long one flies, how fast it falls (px a second, each second).
+const GRAINS := 42
+const GRAIN_SECONDS := 0.55
+const GRAIN_FALL := 95.0
+const DUST := [Color8(226, 200, 140), Color8(204, 170, 106), Color8(242, 224, 176), Color8(176, 138, 78)]
 ## Where the sawyer's feet are on the mill's frame.
 const SAWYER := Vector2(216, 222)
 const LIT_TINT := Color(1.12, 1.0, 0.82)
@@ -55,6 +73,10 @@ var mill: Node2D
 ## The place in the round of a cut, in seconds: the cut, a rest, the way back, a rest.
 var at := CUT_SECONDS * 0.5
 var stroke_at := 0.0
+## The dust's own clock, and when on it the cut under way began and the last one ended.
+var dust_at := 1.0
+var dust_from := 0.0
+var dust_to := 0.0
 var wheel_at := 0.0
 var wheel_pace := WHEEL_DRIP
 var _sawyer := ""
@@ -75,11 +97,17 @@ func _process(delta: float) -> void:
     wheel_pace = move_toward(wheel_pace, WHEEL_RUN if working else WHEEL_DRIP, WHEEL_EASE * delta)
     wheel_at = fposmod(wheel_at + wheel_pace * delta, float(WHEEL_STEPS))
     if working:
+        var cut := cutting(at)
         at = fposmod(at + delta, round_seconds())
         if cutting(at):
             stroke_at = fposmod(stroke_at + delta * STROKES, 1.0)
         _pose()
-    var now := [int(wheel_at), log_corner(at), saw_lift(stroke_at), lit(), wheel_pace > WHEEL_RUN * 0.25, cut_end(at)]
+        _dust(cut, delta)
+    elif dust_to < dust_from:
+        dust_to = dust_at              # he has left it in the middle of a cut
+    else:
+        dust_at += delta
+    var now := [int(wheel_at), log_corner(at), saw_lift(stroke_at), lit(), wheel_pace > WHEEL_RUN * 0.25, cut_end(at), int(dust_at * 30.0) if dusty() else -1, lever_step()]
     if now != _drawn:
         _drawn = now
         queue_redraw()
@@ -124,6 +152,52 @@ static func cut_end(t: float) -> Vector2:
 ## How far the saw is lifted, px.
 static func saw_lift(stroke: float) -> float:
     return round(STROKE * (0.5 - 0.5 * cos(stroke * TAU)))
+
+
+## Where on the mill's frame the blade goes into the log whose frame's corner is there: the
+## near lip of the cut.
+static func kerf(corner: Vector2) -> float:
+    return round(corner.y + KERF_Y + (BLADE.x - corner.x - 40.0) * KERF_SLOPE)
+
+
+func _dust(was_cutting: bool, delta: float) -> void:
+    dust_at += delta
+    if cutting(at) and (not was_cutting or dust_to >= dust_from):
+        dust_from = dust_at
+        dust_to = dust_from - 1.0      # under way
+    elif was_cutting and not cutting(at):
+        dust_to = dust_at
+
+
+## Whether a grain is in the air.
+func dusty() -> bool:
+    return dust_to < dust_from or dust_at - dust_to < GRAIN_SECONDS
+
+
+## The grains in the air now, on the mill's frame: [place, which colour, how wide]. Each flies for
+## GRAIN_SECONDS and then again; it is seen when it left the blade on a down stroke of a
+## cut. Two of three fly up at the cut, the third runs out below the log.
+func grains() -> Array:
+    var out := []
+    var top := Vector2(BLADE.x - 2.0, kerf(log_corner(at)))
+    for i in GRAINS:
+        var turn := dust_at / GRAIN_SECONDS + i * 0.618
+        var age := fposmod(turn, 1.0) * GRAIN_SECONDS
+        var born := dust_at - age
+        if born < dust_from or (dust_to >= dust_from and born > dust_to):
+            continue
+        if fposmod(stroke_at - age * STROKES, 1.0) < 0.5 and dust_to < dust_from:
+            continue                   # the saw was going up
+        var r := hash(Vector2i(i, int(floor(turn))))
+        var side := float(r % 100) / 100.0
+        var lift := float((r / 100) % 100) / 100.0
+        var from := top
+        var speed := Vector2(lerpf(-44.0, 30.0, side), lerpf(-46.0, -10.0, lift))
+        if i % 3 == 2:
+            from = Vector2(BLADE.x - 5.0 + 9.0 * side, top.y + 21.0)
+            speed = Vector2(lerpf(-9.0, 9.0, lift), 6.0)
+        out.append([(from + speed * age + Vector2(0, 0.5 * GRAIN_FALL * age * age)).round(), (r / 10000) % DUST.size(), 2 if i % 4 == 0 else 1])
+    return out
 
 
 func lit() -> bool:
@@ -177,6 +251,18 @@ func _release() -> void:
             world.play_npc_animation(npc, "south", "idle")
 
 
+## The lever's picture: 0 where it stands, 1 to 3 where his hands have it in the pose that
+## he is in.
+func lever_step() -> int:
+    var npc := _npc()
+    if npc == null or str(npc.get_meta("saw_pose", "")) != "pull":
+        return 0
+    var doll: AnimatedSprite2D = world._npc_sprite(npc)
+    if doll == null or doll.animation != &"west_pull":
+        return 0
+    return [1, 2, 3, 2][clampi(doll.frame, 0, 3)]
+
+
 ## He watches the cut; when it is through he hauls the carriage back.
 func _pose() -> void:
     var npc := _npc()
@@ -202,11 +288,21 @@ func _draw() -> void:
     draw_texture_rect_region(WHEEL_SHEET, Rect2(WHEEL_AT - ANCHOR, WHEEL_CELL),
         Rect2(Vector2(_drawn[0] * WHEEL_CELL.x, 0.0 if _drawn[4] else WHEEL_CELL.y), WHEEL_CELL))
     var corner: Vector2 = _drawn[1]
+    # Behind the log: the saw but for its near stile. Before it: the blade down to the cut,
+    # then that stile, then the dust.
+    var saw := SASH_AT - Vector2(0, _drawn[2])
+    draw_texture_rect_region(SASH_SHEET, Rect2(saw - ANCHOR, SASH_FRAME), Rect2(Vector2.ZERO, SASH_FRAME), tint)
     _draw_log(corner, false, tint)
-    draw_texture_rect_region(SASH_SHEET, Rect2(SASH_AT - ANCHOR - Vector2(0, _drawn[2]), SASH_FRAME),
-        Rect2(Vector2.ZERO, SASH_FRAME), tint)
     _draw_log(corner, true, tint)
+    var seen := clampf(kerf(corner) - saw.y, 0.0, SASH_FRAME.y)
+    draw_texture_rect_region(SASH_SHEET, Rect2(saw - ANCHOR + Vector2(BLADE_X, 0), Vector2(BLADE_WIDE, seen)),
+        Rect2(BLADE_X, 0, BLADE_WIDE, seen), tint)
+    draw_texture_rect_region(SASH_SHEET, Rect2(saw - ANCHOR, SASH_FRAME), Rect2(Vector2(SASH_FRAME.x, 0), SASH_FRAME), tint)
+    if dusty():
+        for grain in grains():
+            draw_rect(Rect2(grain[0] - ANCHOR, Vector2(grain[2], 1)), DUST[grain[1]] * tint)
     draw_texture_rect_region(FRONT_SHEET, Rect2(-ANCHOR, FRAME), Rect2(Vector2(row * FRAME.x, 0), FRAME))
+    draw_texture_rect_region(LEVER_SHEET, Rect2(LEVER_AT - ANCHOR, LEVER_FRAME), Rect2(Vector2(_drawn[7] * LEVER_FRAME.x, 0), LEVER_FRAME), tint)
 
 
 ## The part of the log that is whole (the sheet's upper picture) or the part that is sawn

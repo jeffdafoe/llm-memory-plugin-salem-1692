@@ -31,6 +31,7 @@ front from the left corner (0) to the near one (UW), v back along the east end.
 
 import argparse
 import json
+import math
 import os
 import random
 import sys
@@ -141,9 +142,23 @@ def shrunk(lit):
     return Image.fromarray(a.astype("uint8"), "RGBA")
 
 
+def mended(art):
+    """The model left chinks in the back wall: nothing there, so that the ground behind
+    shows through, white on snow. They get the dark of the boards beside them."""
+    a = np.array(art)
+    bay = Image.new("L", art.size, 0)
+    ImageDraw.Draw(bay).polygon(BAY, fill=255)
+    bare_ = (a[..., 3] == 0) & (np.array(bay) > 0)
+    for y, x in zip(*np.nonzero(bare_)):
+        beside = [a[y, x + d] for d in (-2, -1, 1, 2) if a[y, x + d, 3]]
+        if len(beside) >= 2:                                                 # a chink, not the open floor
+            a[y, x] = min(beside, key=lambda c: int(c[:3].astype(int).sum()))
+    return Image.fromarray(a, "RGBA")
+
+
 def mill(lit=False):
     h = 281
-    return C.grounded(shrunk(lit), FRAME, AT, [
+    return C.grounded(mended(shrunk(lit)), FRAME, AT, [
         [(20 + AT[0], 190), (262 + AT[0], 264), (292 + AT[0], h + 7), (WIDE + 14, 224), (WIDE + 6, 208)],
         # The log on its two skids: a strip along it, a little down and to the right, and the skids' own.
         [(16, 203), (94, 220), (104, 225), (102, 231), (92, 232), (20, 216), (12, 210)],
@@ -260,9 +275,10 @@ SASH_FRAME = (30, 92)
 SASH_DEPTH = 18                     # how far it reaches back, px across
 
 
-def sash():
+def sash(near):
     """The saw: a light frame of four pieces with the blade strained upright in it, seen
-    from the side, so it leans back with the depth of the mill."""
+    from the side, so it leans back with the depth of the mill. Its near stile stands before
+    the log and is a picture of its own; the rest is the other."""
     k = 4
     im = Image.new("RGBA", (SASH_FRAME[0] * k, SASH_FRAME[1] * k), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
@@ -274,6 +290,9 @@ def sash():
     def piece(a, b, w, tone):
         for q, t in ((w, tone - 0.3), (w - 1.0, tone), (max(0.6, w - 2.2), tone + 0.14)):
             d.line([a, b], fill=B.ramp(I.WOOD, t), width=round(q * k))
+    if near:
+        piece(at(0, 0), at(0, 68), 3.6, 0.68)
+        return C.snap(im, SASH_FRAME, 120, PALETTE)
     piece(at(1, 0), at(1, 68), 3.4, 0.5)
     piece(at(0, 3), at(1, 3), 4.2, 0.62)
     piece(at(0, 66), at(1, 66), 4.2, 0.66)
@@ -288,11 +307,41 @@ def sash():
         y += 3.6 * k
     for h in (5, 63):
         d.rectangle((x - 3 * k, at(0.5, h)[1] - 2 * k, x + 3 * k, at(0.5, h)[1] + 2 * k), fill=B.ramp(I.IRON, 0.35 + rnd.random() * 0.1))
-    piece(at(0, 0), at(0, 68), 3.6, 0.68)
     return C.snap(im, SASH_FRAME, 120, PALETTE)
 
 
 # ---------------------------------------------------------------- the light
+
+LEVER_FRAME = (44, 44)
+LEVER_AT = (182, 178)               # the cell's corner on the mill's frame
+PIVOT = (196, 216)                  # its pin in the floor, on the mill's frame
+# Where the sawyer's hands are in the three poses of his pull ("west_pull", client
+# SalemRig.POINTS), on the mill's frame: he stands at SAWYER in saw_work.gd.
+GRIPS = [(198.5, 199.5), (202.5, 196.5), (209.5, 192.5)]
+
+
+def lever(step):
+    """The lever that throws the saw's gear round and brings the carriage back: an ash
+    pole on an iron pin in the floor. step: 0 standing, 1 to 3 through his hands."""
+    k = 4
+    im = Image.new("RGBA", (LEVER_FRAME[0] * k, LEVER_FRAME[1] * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    px, py = PIVOT[0] - LEVER_AT[0], PIVOT[1] - LEVER_AT[1]
+    gx, gy = (PIVOT[0] - 3.5, PIVOT[1] - 24.0) if step == 0 else GRIPS[step - 1]
+    dx, dy = gx - PIVOT[0], gy - PIVOT[1]
+    far = 32.0 / math.hypot(dx, dy)
+    tip = (px + dx * far, py + dy * far)
+    d.rounded_rectangle(((px - 5) * k, (py - 1.5) * k, (px + 5) * k, (py + 3) * k), 1.2 * k, fill=B.ramp(I.OAK, 0.22))
+    d.rounded_rectangle(((px - 4.4) * k, (py - 1.5) * k, (px + 4.2) * k, (py + 1) * k), k, fill=B.ramp(I.OAK, 0.5))
+    for q, t in ((3.6, 0.2), (2.6, 0.62), (1.0, 0.86)):
+        off = -0.5 if t > 0.8 else 0.0
+        d.line(((px + off) * k, py * k, (tip[0] + off) * k, tip[1] * k), fill=B.ramp(I.WOOD, t), width=round(q * k))
+    d.ellipse(((tip[0] - 2.1) * k, (tip[1] - 2.1) * k, (tip[0] + 2.1) * k, (tip[1] + 2.1) * k), fill=B.ramp(I.WOOD, 0.3))
+    d.ellipse(((tip[0] - 1.6) * k, (tip[1] - 1.7) * k, (tip[0] + 1.3) * k, (tip[1] + 1.2) * k), fill=B.ramp(I.WOOD, 0.78))
+    d.ellipse(((px - 1.7) * k, (py - 1.9) * k, (px + 1.7) * k, (py + 1.5) * k), fill=B.ramp(I.IRON, 0.35))
+    d.ellipse(((px - 0.9) * k, (py - 1.4) * k, (px + 0.4) * k, (py - 0.1) * k), fill=B.ramp(I.IRON, 0.8))
+    return C.snap(im, LEVER_FRAME, 120, PALETTE)
+
 
 GLOW_PAD = 90
 GLOW_AT = (-ANCHOR[0] - GLOW_PAD, -ANCHOR[1] - GLOW_PAD)      # window_light.gd's glow_at
@@ -367,7 +416,8 @@ def paint():
         "sawmill-front.png": C.grid(fronts, 2),
         "sawmill-wheel.png": C.grid([wheel(s, driven).crop(cell) for driven in (True, False) for s in range(WHEEL_STEPS)], WHEEL_STEPS),
         "sawmill-log.png": C.grid(logs_on_carriage(), 1),
-        "sawmill-sash.png": sash(),
+        "sawmill-sash.png": C.grid([sash(False), sash(True)], 2),
+        "sawmill-lever.png": C.grid([lever(s) for s in range(4)], 4),
         "sawmill-glow.png": glow(day, lit),
     }
     sheets.update({"sawmill-%s.png" % n: C.grid([stack(n, k) for k in STOCK], len(STOCK)) for n in STACKS})
@@ -400,7 +450,7 @@ def problems(sheets, out):
             bad.append("window_light.gd's glow_at of the sawmill is not Vector2(%d, %d)" % GLOW_AT)
     with open(TABLE, encoding="utf-8") as f:
         table = f.read()
-    for name, pair in (("FRAME", FRAME), ("ANCHOR", ANCHOR), ("WHEEL_AT", WHEEL_AT), ("WHEEL_CELL", WHEEL_CELL), ("LOG_FRAME", LOG_FRAME), ("SASH_FRAME", SASH_FRAME)):
+    for name, pair in (("FRAME", FRAME), ("ANCHOR", ANCHOR), ("WHEEL_AT", WHEEL_AT), ("WHEEL_CELL", WHEEL_CELL), ("LOG_FRAME", LOG_FRAME), ("SASH_FRAME", SASH_FRAME), ("LEVER_AT", LEVER_AT), ("LEVER_FRAME", LEVER_FRAME)):
         if "const %s := Vector2(%d, %d)\n" % (name, *pair) not in table:
             bad.append("saw_work.gd's %s is not Vector2(%d, %d)" % (name, *pair))
     for name, number in (("WHEEL_STEPS", "%d" % WHEEL_STEPS), ("SLOPE", "%.3f" % SLOPE)):

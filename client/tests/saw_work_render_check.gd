@@ -2,8 +2,9 @@ extends "res://tests/saw_work_test.gd"
 
 ## Rendered check of the sawmill at work (LLM-1528, saw_work.gd; not a CI suite: the
 ## headless renderer draws nothing). Runs windowed, by hand:
-##   godot_console --path client --fixed-fps 12 --script res://tests/saw_work_render_check.gd -- <out dir> [seconds] [lit]
-## The mill on plain ground, worked by one man through world.gd itself. Saves
+##   godot_console --path client --fixed-fps 12 --script res://tests/saw_work_render_check.gd -- <out dir> [seconds] [day|lit] [from]
+## The mill on plain ground, worked by one man through world.gd itself; from: where in the
+## round of a cut to begin (35 is just before he brings the carriage back). Saves
 ## <out dir>/saw-<n>.jpg.
 
 var _out := ""
@@ -32,7 +33,7 @@ func _run() -> void:
     root.add_child(ground)
     _setup()
     _world.y_sort_enabled = true
-    if args.size() > 2:
+    if args.size() > 2 and args[2] == "lit":
         _mill.get_child(0).free()
         _mill.add_child(_picture(1))
         _mill.set_meta("current_state", "lit")
@@ -40,7 +41,7 @@ func _run() -> void:
     var doll: AnimatedSprite2D = _world._npc_sprite(npc)
     doll.centered = false
     doll.position = -PaperDoll.ANCHOR * 128.0
-    _work.at = 6.0
+    _work.at = float(args[3]) if args.size() > 3 else 6.0
     var camera := Camera2D.new()
     camera.position = MILL_AT + Vector2(24, -50)
     camera.zoom = Vector2(2, 2)
