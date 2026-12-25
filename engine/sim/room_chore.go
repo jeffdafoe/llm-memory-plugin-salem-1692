@@ -137,19 +137,19 @@ func playerSpokeWith(w *World, a *Actor, now time.Time) bool {
 	return false
 }
 
-// batchOn: the structure's keeper, there, has a batch under way.
-func batchOn(w *World, ids []ActorID, sid StructureID) bool {
+// batchOn is what the structure's keeper, there, has a batch of under way, or "".
+func batchOn(w *World, ids []ActorID, sid StructureID) ItemKind {
 	for _, id := range ids {
 		if a := w.Actors[id]; a != nil && a.WorkStructureID == sid && a.ProductionActivity != nil {
-			return true
+			return a.ProductionActivity.Item
 		}
 	}
-	return false
+	return ""
 }
 
 // takeRoomChore walks a to a piece of work picked at random from what is free,
 // never the one they were just at when there is another.
-func takeRoomChore(w *World, a *Actor, layout *roomlayout.Layout, who string, cooking bool, rng *rand.Rand) bool {
+func takeRoomChore(w *World, a *Actor, layout *roomlayout.Layout, who string, making ItemKind, rng *rand.Rand) bool {
 	type work struct {
 		id string
 		at roomlayout.Square
@@ -157,7 +157,7 @@ func takeRoomChore(w *World, a *Actor, layout *roomlayout.Layout, who string, co
 	taken := takenRoomSquares(w, a.InsideStructureID, "", a.ID)
 	var options []work
 	for _, c := range layout.Chores {
-		if c.For(who) && !taken[c.Square] && (!c.NeedsBatch() || cooking) {
+		if c.For(who) && !taken[c.Square] && c.On(string(making)) {
 			options = append(options, work{c.ID, c.Square})
 		}
 	}

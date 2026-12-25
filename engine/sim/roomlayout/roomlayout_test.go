@@ -842,6 +842,15 @@ func TestWorkThatNeedsABatch(t *testing.T) {
 			pressing++
 		}
 	}
+	press := Chore{Do: DoPull, Of: "cider_keg"}
+	for making, want := range map[string]bool{"cider_keg": true, "cider": false, "": false} {
+		if got := press.On(making); got != want {
+			t.Errorf("the press with a batch of %q on: %v, want %v", making, got, want)
+		}
+	}
+	if !(Chore{Do: DoStir}).On("stew") || (Chore{Do: DoStir}).On("") || !(Chore{Do: DoSweep}).On("") {
+		t.Error("a pot is stirred with any batch on, and a floor swept without one")
+	}
 	if pressing != 1 {
 		t.Errorf("%d kinds of work in the cider mill need a batch, want the press alone", pressing)
 	}

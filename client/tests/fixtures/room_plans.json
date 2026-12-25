@@ -1555,7 +1555,8 @@
             84
           ],
           "facing": "west",
-          "piece": "press"
+          "piece": "press",
+          "of": "cider_keg"
         },
         {
           "id": "sort_apples",

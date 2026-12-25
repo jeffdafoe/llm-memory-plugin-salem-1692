@@ -232,7 +232,7 @@ def check(sheets, numbers, out):
         if want not in text:
             bad.append("interior_rooms.gd has no %s" % want)
     (x, y, _, _), sort = RACK
-    for want in ('"cider_rack.png", "frames": %d, "frame": %d, "x": %d, "y": %d, "sort_y": %d' % (KEGS + 1, KEGS, x, y, sort),
+    for want in ('"cider_rack.png", "frames": %d, "kegs_each": 3, "x": %d, "y": %d, "sort_y": %d' % (KEGS + 1, x, y, sort),
                  '"cider_press.png", "frames": %d, "across": %d, "fps": %s, "x": %d, "y": %d, "sort_y": %d' % (
                      numbers["frames"], PRESS_ROW, 3.0, *numbers["at"], PRESS_SORT), hold_line(numbers)):
         if want.replace('"cider_', '"res://assets/interiors/cider_') not in text:
