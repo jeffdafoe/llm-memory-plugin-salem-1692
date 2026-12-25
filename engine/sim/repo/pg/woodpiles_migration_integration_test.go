@@ -1,15 +1,27 @@
 package pg
 
-import "testing"
+import (
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
 
-// LLM-1529: with a sawyer in the village, the village's pile and the furnace's give no more
-// free wood, the smith gathers none, and the miller's own pile goes on.
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+)
+
+// LLM-1529: with a sawyer in the village, the smith's pile, the furnace's and one of the
+// miller's go, the smith gathers no wood, the miller's other pile goes on, and who buys
+// wood has a pile that shows it.
 func TestWoodpilesStopRefilling_Integration(t *testing.T) {
 	const (
 		village  = "a3466561-f9e2-45b8-a4a0-61dd6fd0f6ba"
 		furnace  = "e726445c-0495-451b-9b0d-180695681d59"
 		millers  = "db542217-2f17-4874-83f6-6300e770bf12"
 		millers2 = "9db54c39-acea-4d85-9ebf-69241fdc1a02"
+		inn      = "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
+		store    = "019d79ef-d9df-7f74-b155-4b413d04c1bd"
+		buyers   = `village_object o JOIN asset a ON a.id = o.asset_id WHERE a.name IN ('Firewood Pile', 'Furnace Firewood')`
 		smith    = "019d0000-0000-7000-8000-000000001531"
 		miller   = "019d0000-0000-7000-8000-000000001532"
 		wood     = `{"max": 10, "item": "firewood", "source": "forage"}`
@@ -24,6 +36,11 @@ func TestWoodpilesStopRefilling_Integration(t *testing.T) {
 		 SELECT v.id::uuid, v.x, 640, a.id, 'Wood Pile', v.own, 7, 'home' FROM (VALUES ('`+village+`', 960, '`+smith+`'), ('`+furnace+`', 1024, '`+garrickWright+`'), ('`+millers+`', 1088, '`+miller+`'), ('`+millers2+`', 1152, '`+miller+`')) v (id, x, own), asset a WHERE a.name = 'Bloomery Woodpile'`,
 		`INSERT INTO object_refresh (object_id, amount, available_quantity, max_quantity, refresh_mode, refresh_period_hours, gather_item, snapshot_gen)
 		 SELECT id, 0, (x / 64 - 13)::int, 10, 'periodic', 24, 'firewood', 7 FROM village_object WHERE display_name = 'Wood Pile'`)
+	// The Inn's keeper buys wood; the store's does not.
+	execAll(t, f,
+		`INSERT INTO actor_attribute (actor_id, slug, params) VALUES ('`+garrickWright+`', 'merchant', '{"restock": [{"max": 6, "item": "firewood", "source": "buy"}]}')`,
+		`INSERT INTO village_object (id, x, y, asset_id, display_name, owner_actor_id, snapshot_gen, placed_by)
+		 SELECT v.id::uuid, v.x, -640, a.id, 'Shop', v.own, 7, 'home' FROM (VALUES ('`+inn+`', 1600, '`+garrickWright+`'), ('`+store+`', 1900, '`+miller+`')) v (id, x, own), asset a WHERE a.name = 'Bloomery Woodpile'`)
 	// Each pile with its own stock, none of them full: 2, 3, 4 and 5.
 	stock := func(where string) (s string) {
 		t.Helper()
@@ -32,30 +49,37 @@ func TestWoodpilesStopRefilling_Integration(t *testing.T) {
 		}
 		return s
 	}
-	all, his, theirs := `<> ''`, `IN ('`+millers+`', '`+millers2+`')`, `IN ('`+village+`', '`+furnace+`')`
+	all, his, theirs := `<> ''`, `= '`+millers+`'`, `IN ('`+village+`', '`+furnace+`', '`+millers2+`')`
 	wasAll, wasHis := stock(all), stock(his)
 	up, down := readMigrationsFile(t, "LLM-1529-woodpiles_up.sql"), readMigrationsFile(t, "LLM-1529-woodpiles_down.sql")
-	check := func(when string, refilling, gatherers int) {
+	check := func(when string, refilling, gatherers, standing, buyersPiles int) {
 		t.Helper()
-		if n := buryingCount(t, f, `SELECT count(*) FROM object_refresh WHERE gather_item = 'firewood'`); n != refilling {
-			t.Errorf("%s: %d piles refill, want %d", when, n, refilling)
-		}
-		if n := buryingCount(t, f, `SELECT count(*) FROM `+withWood); n != gatherers {
-			t.Errorf("%s: %d gather wood, want %d", when, n, gatherers)
+		for _, c := range []struct {
+			what, sql string
+			want      int
+		}{
+			{"piles refill", `object_refresh WHERE gather_item = 'firewood'`, refilling},
+			{"people gather wood", withWood, gatherers},
+			{"free piles stand", `village_object WHERE display_name = 'Wood Pile'`, standing},
+			{"buyers have a pile", buyers, buyersPiles},
+		} {
+			if n := buryingCount(t, f, `SELECT count(*) FROM `+c.sql); n != c.want {
+				t.Errorf("%s: %d %s, want %d", when, n, c.what, c.want)
+			}
 		}
 	}
 	execAll(t, f, up)
-	check("no sawyer yet", 4, 2)
+	check("no sawyer yet", 4, 2, 4, 0)
 	execAll(t, f, readMigrationsFile(t, garricksUp))
 	for range 2 {
 		execAll(t, f, up)
-		check("with the sawyer", 2, 1)
+		check("with the sawyer", 1, 1, 1, 1)
 	}
 	if got := stock(his); got != wasHis {
-		t.Errorf("the miller's own piles are %q, want %q", got, wasHis)
+		t.Errorf("the miller's pile is %q, want %q", got, wasHis)
 	}
 	if got := stock(theirs); got != "" {
-		t.Errorf("the other two still give wood: %q", got)
+		t.Errorf("the others still give wood: %q", got)
 	}
 	if n := buryingCount(t, f, `SELECT count(*) FROM actor_attribute WHERE actor_id = '`+smith+`' AND params = '{"restock": [{"max": 20, "item": "nail", "source": "produce"}]}'`); n != 1 {
 		t.Error("the smith lost more than his wood")
@@ -65,7 +89,9 @@ func TestWoodpilesStopRefilling_Integration(t *testing.T) {
 		when, script string
 		refilling    int
 		gatherers    int
-	}{{"saved", `SELECT 1`, 2, 1}, {"down and saved", down, 4, 2}, {"down again", down, 4, 2}, {"up again", up, 2, 1}} {
+		standing     int
+		buyers       int
+	}{{"saved", `SELECT 1`, 1, 1, 1, 1}, {"down and saved", down, 4, 2, 4, 0}, {"down again", down, 4, 2, 4, 0}, {"up again", up, 1, 1, 1, 1}} {
 		execAll(t, f, c.script)
 		for range 2 {
 			w := loadBuryingWorld(t.Context(), t, f)
@@ -73,29 +99,95 @@ func TestWoodpilesStopRefilling_Integration(t *testing.T) {
 				t.Fatalf("SaveWorld: %v", err)
 			}
 		}
-		check(c.when, c.refilling, c.gatherers)
+		check(c.when, c.refilling, c.gatherers, c.standing, c.buyers)
 	}
 
-	// Put back by hand, full and with another line, and taken away again: the down gives
-	// back what was there first, once.
+	// The smith's pile was put back by hand somewhere else, and is taken away again. The
+	// down gives back what was there first, once.
 	execAll(t, f,
+		`INSERT INTO village_object (id, x, y, asset_id, display_name, owner_actor_id, snapshot_gen, placed_by) SELECT '`+village+`', 1300, 640, id, 'Wood Pile', '`+smith+`', 7, 'home' FROM asset WHERE name = 'Bloomery Woodpile'`,
 		`INSERT INTO object_refresh (object_id, amount, available_quantity, max_quantity, refresh_mode, refresh_period_hours, gather_item, snapshot_gen) VALUES ('`+village+`', 0, 9, 9, 'periodic', 12, 'firewood', 7)`,
 		`UPDATE actor_attribute SET params = '{"restock": [{"max": 3, "item": "firewood", "source": "forage"}]}' WHERE actor_id = '`+smith+`'`, up, down)
 	if got := stock(all); got != wasAll {
 		t.Errorf("after a pile was put back by hand, up and down: %q, want %q", got, wasAll)
 	}
+	if n := buryingCount(t, f, `SELECT count(*) FROM village_object WHERE id = '`+village+`' AND x = 960 AND owner_actor_id = '`+smith+`'`); n != 1 {
+		t.Error("the smith's pile does not stand where it did")
+	}
 	if n := buryingCount(t, f, `SELECT count(*) FROM actor_attribute WHERE actor_id = '`+smith+`' AND params = '{"restock": [`+wood+`]}'`); n != 1 {
 		t.Error("the smith did not get his first line back")
 	}
 
-	// No other stock is left in the village, and it has been saved many times since.
-	execAll(t, f, up, `DELETE FROM object_refresh`, `UPDATE village_object SET snapshot_gen = 500`, down)
-	if n := buryingCount(t, f, `SELECT count(*) FROM object_refresh WHERE snapshot_gen = 500`); n != 2 {
-		t.Errorf("%d rows came back as new as the last save, want 2", n)
+	// Saved by the engine with no other stock left in the village: what comes back outlives
+	// the next saves too.
+	save := func() {
+		t.Helper()
+		w := loadBuryingWorld(t.Context(), t, f)
+		if err := SaveWorld(t.Context(), NewRepository(f.Pool), w.BuildCheckpointSnapshot()); err != nil {
+			t.Fatalf("SaveWorld: %v", err)
+		}
 	}
+	wasTheirs := stock(theirs)
+	execAll(t, f, up, `DELETE FROM object_refresh`)
+	save()
+	save()
+	execAll(t, f, down)
+	save()
+	save()
+	if got := stock(all); got != wasTheirs {
+		t.Errorf("down with nothing else left, and saved: %q, want %q", got, wasTheirs)
+	}
+}
+
+// The pile beside the Inn shows what its keeper holds, and the art has the three looks.
+func TestTheBuyersPileShowsHisWood_Integration(t *testing.T) {
+	const inn = "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
+	f := newFixture(t)
+	seedSawmillVillage(t, f)
+	execAll(t, f,
+		`INSERT INTO actor_attribute (actor_id, slug, params) VALUES ('`+garrickWright+`', 'merchant', '{"restock": [{"max": 6, "item": "firewood", "source": "buy"}]}')`,
+		`INSERT INTO village_object (id, x, y, asset_id, display_name, owner_actor_id, snapshot_gen, placed_by) SELECT '`+inn+`', 1600, -640, id, 'Shop', '`+garrickWright+`', 7, 'home' FROM asset WHERE name = 'Bloomery Woodpile'`,
+		readMigrationsFile(t, garricksUp), readMigrationsFile(t, "LLM-1529-woodpiles_up.sql"))
 	w := loadBuryingWorld(t.Context(), t, f)
-	if err := SaveWorld(t.Context(), NewRepository(f.Pool), w.BuildCheckpointSnapshot()); err != nil {
-		t.Fatalf("SaveWorld: %v", err)
+	var pile *sim.VillageObject
+	for _, o := range w.VillageObjects {
+		if asset := w.Assets[o.AssetID]; asset != nil && asset.Name == "Firewood Pile" {
+			pile = o
+		}
 	}
-	check("down with nothing else left", 2, 2)
+	if pile == nil || pile.OwnerActorID != garrickWright || pile.Pos != (sim.WorldPos{X: 1768, Y: -610}) || pile.DisplayName != "" {
+		t.Fatalf("the pile beside the Inn is %+v", pile)
+	}
+	// Which look for how many: the engine's part is TestStockStateFollowsWhatTheOwnerHolds's.
+	for _, want := range []string{"default stock-firewood-3", "empty stock-firewood-0", "low stock-firewood-1"} {
+		state, tag, _ := strings.Cut(want, " ")
+		found := false
+		for _, st := range w.Assets[pile.AssetID].States {
+			found = found || (st.State == state && strings.Join(st.Tags, " ") == tag)
+		}
+		if !found {
+			t.Errorf("the pile has no look %q with the tag %q", state, tag)
+		}
+	}
+
+	dir, err := findMigrationsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Firewood Pile", "Furnace Firewood"} {
+		var sheet string
+		var right, high int
+		if err := f.Pool.QueryRow(t.Context(), `SELECT min(sheet), max(src_x + src_w), max(src_y + src_h) FROM asset_state s JOIN asset a ON a.id = s.asset_id WHERE a.name = $1 HAVING count(*) = 3 AND count(DISTINCT sheet) = 1`, name).Scan(&sheet, &right, &high); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		fh, err := os.Open(filepath.Join(filepath.Dir(dir), "client", strings.TrimPrefix(sheet, "res://")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := png.DecodeConfig(fh)
+		fh.Close()
+		if err != nil || cfg.Width != right || cfg.Height != high {
+			t.Errorf("%s: the sheet is %dx%d (%v), its looks reach to %dx%d", name, cfg.Width, cfg.Height, err, right, high)
+		}
+	}
 }

@@ -16,9 +16,9 @@ integration test holds the migrated rows to the manifest.
 
 It also writes the Bloomery Woodpile (LLM-1383): the shed's split firewood,
 painted alone in the shed's own frame, so it keeps the shed's angle and
-colours, then cut out to client/assets/trees/bloomery_woodpile.png, one
-frame, with bloomery_woodpile.json beside this script (migration
-LLM-1383-bloomery-woodpile). The pile is its own gatherable object, set a
+colours, then cut out to client/assets/trees/bloomery_woodpile.png, three
+frames (full, low, empty: it shows what the ironmaster has, LLM-1529), with bloomery_woodpile.json beside this script (migration
+LLM-1383-bloomery-woodpile). The pile is its own object, set a
 little west of the shed, so it is no longer painted into the shed.
 
 A country bloomery of the 1690s, the kind a Saugus-trained hand would build
@@ -522,25 +522,36 @@ def ore_heap(d, sd, rnd):
         lumps(d, lambda k: (x, y, 0.0), 1, 0.8, ORE, rnd)
 
 
-def firewood(d, sd, rnd):
+def firewood(d, sd, rnd, tall=10.5):
     """Split firewood stacked as at the shed's west end (the Bloomery
     Woodpile, painted alone by paint_woodpile), in the light: the pieces laid
     front to back so their ends face the viewer, each its own wedge and shade,
-    the pile not quite level, a few pieces fallen in front."""
+    the pile not quite level, a few pieces fallen in front. tall is its height;
+    0 leaves the two poles it lay on, and what fell."""
     u0, u1, v0, v1 = -15.0, -2.0, 4.0, 13.0
+    if tall <= 0:
+        for _ in range(26):
+            u, v = rnd.uniform(u0, u1), rnd.uniform(v0, v1)
+            d.line(sc([gp(u, v, 0.1), gp(u + rnd.uniform(0.6, 1.6), v + rnd.uniform(-0.8, 0.8), 0.1)]), fill=B.ramp(I.OAK, rnd.uniform(0.15, 0.45)), width=width(0.7))
+        for v in (v0 + 1.5, v1 - 1.5):
+            sd.line(sc([gp(u0, v - 0.6), gp(u1 + 1.0, v - 0.6)]), fill=200, width=width(1.2))
+            d.line(sc([gp(u0, v, 0.6), gp(u1, v, 0.6)]), fill=B.ramp(I.OAK, 0.12), width=width(1.7))
+            d.line(sc([gp(u0, v, 1.0), gp(u1, v, 1.0)]), fill=B.ramp(I.WOOD, 0.45), width=width(0.7))
+        fallen_splits(d, rnd, u0, u1, v0)
+        return
     f = front(v0)
     sd.polygon(sc([gp(u0, v0), gp(u1, v0), gp(u1 + 4.0, v1 + 1.0), gp(u0 + 4.0, v1 + 1.0)]), fill=200)
     tops = []
     for k in range(9):
         u = u0 + (u1 - u0) * k / 8
-        tops.append((u, 10.5 + rnd.uniform(-1.6, 1.0) - 1.8 * abs(k - 4) / 4))
+        tops.append((u, tall + rnd.uniform(-1.6, 1.0) - 1.8 * abs(k - 4) / 4))
     # The top course: the pieces' lengths running back, each its own shade
     # of bark, a dark seam between them.
     d.polygon(sc([gp(u0, v1, tops[0][1]), gp(u0, v0, tops[0][1])] + [gp(u, v0, h) for u, h in tops] + [gp(u1, v1, tops[-1][1])]), fill=B.ramp(I.OAK, 0.2))
     u = u0
     while u < u1 - 0.4:
         w = rnd.uniform(1.3, 2.2)
-        h = min((t for uu, t in tops if abs(uu - (u + w / 2)) < 1.6), default=7.0)
+        h = min((t for uu, t in tops if abs(uu - (u + w / 2)) < 1.6), default=tall - 3.5)
         a, b = u + 0.15, min(u1, u + w) - 0.15
         back = v1 - rnd.uniform(0, 1.2)
         d.polygon(sc([gp(a, v0, h), gp(b, v0, h), gp(b, back, h), gp(a, back, h)]), fill=B.ramp(I.WOOD, 0.36 + rnd.uniform(-0.12, 0.12)))
@@ -549,13 +560,13 @@ def firewood(d, sd, rnd):
     d.polygon(sc([f(u0, 0)] + [f(u, h) for u, h in tops] + [f(u1, 0)]), fill=B.ramp(I.WOOD, 0.08))
     quad(d, side(u1), v0, v1, 0, tops[-1][1], B.ramp(I.OAK, 0.3))
     h = 0.3
-    while h < 11.0:
+    while h < tall + 0.5:
         rh = rnd.uniform(1.6, 2.4)
         u = u0 + rnd.uniform(0, 1.0)
         while u < u1 - 0.8:
             w = rnd.uniform(1.4, 2.8)
             g = front(v0 - (rnd.uniform(0.3, 1.2) if rnd.random() < 0.25 else rnd.uniform(-0.2, 0.2)))
-            lim = min((t for uu, t in tops if abs(uu - (u + w / 2)) < 2.0), default=10.5)
+            lim = min((t for uu, t in tops if abs(uu - (u + w / 2)) < 2.0), default=tall)
             if h + rh * 0.8 < lim:
                 c = (u + w / 2, h + rh / 2)
                 pts = []
@@ -568,6 +579,11 @@ def firewood(d, sd, rnd):
                 d.polygon(sc([g(*lerp(c, p, 0.72)) for p in pts]), fill=B.ramp(I.WOOD, 0.74 + rnd.uniform(-0.2, 0.2)))
             u += w + rnd.uniform(0.1, 0.3)
         h += rh
+    fallen_splits(d, rnd, u0, u1, v0)
+
+
+def fallen_splits(d, rnd, u0, u1, v0):
+    """Three pieces that fell before the pile."""
     for _ in range(3):
         u, v = rnd.uniform(u0 + 1, u1 - 1), v0 - rnd.uniform(1.5, 3.5)
         a = rnd.uniform(-0.6, 0.6)
@@ -714,17 +730,25 @@ WOODPILE_ASSET_ID = "fa2c2ff1-8527-4cee-9a0f-28406c37b3a0"
 WOODPILE_BOX = (8, 98, 60, 138)
 
 
-def paint_woodpile_uncut():
+# How tall it is, full, low and empty.
+WOODPILE_STATES = (("default", 10.5), ("low", 4.6), ("empty", 0))
+
+
+def paint_woodpile_uncut(tall=10.5):
     """The firewood alone, painted where it stood in the shed's frame and
     finished the way the shed is: the whole shed-sized frame."""
     lay, d, shade, sd = canvas()
-    firewood(d, sd, random.Random(SEED + 9))
+    firewood(d, sd, random.Random(SEED + 9), tall)
     return finish(lay, shade)
 
 
 def paint_woodpile():
-    """The woodpile's one frame: WOODPILE_BOX cut out of the uncut paint."""
-    return paint_woodpile_uncut().crop(WOODPILE_BOX)
+    """The woodpile's frames, WOODPILE_BOX cut out of each uncut paint."""
+    fw, fh = WOODPILE_BOX[2] - WOODPILE_BOX[0], WOODPILE_BOX[3] - WOODPILE_BOX[1]
+    sheet = Image.new("RGBA", (fw * len(WOODPILE_STATES), fh), (0, 0, 0, 0))
+    for k, (_, tall) in enumerate(WOODPILE_STATES):
+        sheet.paste(paint_woodpile_uncut(tall).crop(WOODPILE_BOX), (k * fw, 0))
+    return sheet
 
 
 def woodpile_anchor_px():
@@ -747,7 +771,7 @@ def woodpile_catalog():
         "render_scale": 1,
         "frame": [fw, fh],
         "anchor_px": list(woodpile_anchor_px()),
-        "states": [{"state": "default", "src_x": 0, "src_y": 0, "src_w": fw, "src_h": fh, "tag": ""}],
+        "states": [{"state": name, "src_x": k * fw, "src_y": 0, "src_w": fw, "src_h": fh, "tag": ""} for k, (name, _) in enumerate(WOODPILE_STATES)],
     }
 
 
@@ -760,14 +784,15 @@ def check_woodpile(out_dir):
     shadow apart from the pile included), the pile's sheet is exactly a
     fresh paint, none of its art touches the frame edge, and its manifest is
     what the art dictates."""
-    box = paint_woodpile_uncut().getbbox()
-    if box is None:
-        print("bloomery: the woodpile paints nothing")
-        return False
-    l, t, r, b = box
-    if not (l > WOODPILE_BOX[0] and t > WOODPILE_BOX[1] and r < WOODPILE_BOX[2] and b < WOODPILE_BOX[3]):
-        print("bloomery: the woodpile's art %s is not inside WOODPILE_BOX %s (widen the box)" % ((l, t, r, b), WOODPILE_BOX))
-        return False
+    for name, tall in WOODPILE_STATES:
+        box = paint_woodpile_uncut(tall).getbbox()
+        if box is None:
+            print("bloomery: the woodpile paints nothing (%s)" % name)
+            return False
+        l, t, r, b = box
+        if not (l > WOODPILE_BOX[0] and t > WOODPILE_BOX[1] and r < WOODPILE_BOX[2] and b < WOODPILE_BOX[3]):
+            print("bloomery: the woodpile's art %s (%s) is not inside WOODPILE_BOX %s (widen the box)" % ((l, t, r, b), name, WOODPILE_BOX))
+            return False
     path = os.path.join(out_dir, WOODPILE + ".png")
     if not os.path.exists(path):
         print("bloomery: %s is missing (rerun bloomery.py)" % os.path.basename(path))

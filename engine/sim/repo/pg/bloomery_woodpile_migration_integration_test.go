@@ -68,8 +68,10 @@ func TestBloomeryWoodpileMigration_Integration(t *testing.T) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatalf("parse the manifest: %v", err)
 	}
-	if len(m.States) != 1 || m.States[0].Tag != "" || m.Light != nil {
-		t.Fatalf("the manifest is not one plain state: %+v", m)
+	// The full pile is this asset's one look; the low and the empty one beside it on the
+	// sheet belong to Furnace Firewood (LLM-1529).
+	if len(m.States) != 3 || m.States[0].State != "default" || m.States[0].SrcX != 0 || m.States[0].Tag != "" || m.Light != nil {
+		t.Fatalf("the manifest is not three plain states, the full one first: %+v", m)
 	}
 	fh, err := os.Open(filepath.Join(root, m.SheetFile))
 	if err != nil {
@@ -80,8 +82,8 @@ func TestBloomeryWoodpileMigration_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read %s: %v", m.SheetFile, err)
 	}
-	if cfg.Width != m.Frame[0] || cfg.Height != m.Frame[1] || "client/"+strings.TrimPrefix(m.Sheet, "res://") != m.SheetFile {
-		t.Errorf("%s is %dx%d at %q, want one %dx%d frame named by the sheet", m.SheetFile, cfg.Width, cfg.Height, m.Sheet, m.Frame[0], m.Frame[1])
+	if cfg.Width != len(m.States)*m.Frame[0] || cfg.Height != m.Frame[1] || "client/"+strings.TrimPrefix(m.Sheet, "res://") != m.SheetFile {
+		t.Errorf("%s is %dx%d at %q, want %d frames of %dx%d named by the sheet", m.SheetFile, cfg.Width, cfg.Height, m.Sheet, len(m.States), m.Frame[0], m.Frame[1])
 	}
 	woodpile := m.AssetID
 	const (
