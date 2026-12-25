@@ -1558,8 +1558,14 @@ func buildInFlightMove(snap *sim.Snapshot, a *sim.ActorSnapshot) *InFlightMoveVi
 		label = resolveDwellPinLabel(snap, a.MoveDestObjectID)
 	case sim.MoveDestinationPosition:
 		label = fmt.Sprintf("(%d, %d)", a.MoveDestPos.X, a.MoveDestPos.Y)
-	case sim.MoveDestinationOxCart:
-		label = "" // the line says what he is doing, not where (render.go)
+	case sim.MoveDestinationCart:
+		// The line says what they are doing, not where (render.go): the label is the
+		// kind of cart they lead.
+		for _, c := range snap.Environment.Carts {
+			if c.Driver != "" && c.At == a.Pos {
+				label = string(c.Kind)
+			}
+		}
 	default:
 		// Unrecognized kind — a corrupt snapshot or a destination kind added
 		// to the engine but not yet wired into perception. Don't render a

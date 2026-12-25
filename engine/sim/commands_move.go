@@ -79,9 +79,9 @@ func MoveActor(actorID ActorID, dest MoveDestination, leaveHuddleFirst bool, now
 			if !ok {
 				return MoveActorResult{}, fmt.Errorf("actor %q not found", actorID)
 			}
-			// He would leave the oxen standing in the road (LLM-1578).
-			if LeadsOxCart(w, actorID) {
-				return MoveActorResult{}, ErrLeadsOxCart
+			// He would leave the cart standing in the road (LLM-1578).
+			if LeadsCart(w, actorID) {
+				return MoveActorResult{}, ErrLeadsCart
 			}
 
 			// Step 2 — destination validity. The explicit checks here

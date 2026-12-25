@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"maps"
 	"slices"
 	"time"
 )
@@ -24,6 +25,9 @@ const (
 	// advanceActorViaReroute has it. It stays below LivelockNoProgressThreshold: on
 	// the way round, the distance to the goal does not shrink for as many ticks.
 	walkRoundPeople = 4
+	// walkRoundCart is walkRoundPeople for a cart, which with its team is up to five
+	// tiles long and two wide. Below LivelockNoProgressThreshold for the same reason.
+	walkRoundCart = 7
 	// walkCrowd is how near other people who stand about are kept clear of too, so
 	// that the way round one of them does not lead into the next.
 	walkCrowd = 6
@@ -32,8 +36,8 @@ const (
 // chooseWay returns the way a walker goes on by, from the tile they stand on. path is
 // the shortest one. They keep to the way they are on while it still leads there and is
 // not much longer: whoever has stepped aside for somebody would else step back at
-// once. Where the way runs into somebody who stands there or comes towards them, they
-// go round, if that is not much longer either.
+// once. Where the way runs into somebody who stands there or comes towards them, or into a
+// cart, they go round, if that is not much longer either.
 //
 // MUST be called from inside a Command.Fn.
 func chooseWay(w *World, actor *Actor, grid *WalkGrid, path []GridPoint) []GridPoint {
@@ -43,10 +47,17 @@ func chooseWay(w *World, actor *Actor, grid *WalkGrid, path []GridPoint) []GridP
 		return path
 	}
 	shortest, longest := path, len(path)+walkRoundPeople
+	carts := cartsNear(w, actor.Pos)
+	if len(carts) > 0 {
+		longest = len(path) + walkRoundCart
+	}
 	if on := wayTheyAreOn(actor, grid, path[len(path)-1]); on != nil && len(on) <= longest {
 		path = on
 	}
 	avoid := peopleInTheWay(w, actor, path)
+	if ahead := path[1:min(len(path), 1+walkSeesOncoming)]; slices.ContainsFunc(ahead, func(tile GridPoint) bool { return carts[tile] }) {
+		avoid = slices.AppendSeq(avoid, maps.Keys(carts))
+	}
 	if len(avoid) == 0 {
 		return path
 	}
@@ -57,6 +68,22 @@ func chooseWay(w *World, actor *Actor, grid *WalkGrid, path []GridPoint) []GridP
 		return shortest // and wait, or squeeze past (advanceActorViaReroute)
 	}
 	return round
+}
+
+// cartsNear is the tiles under the carts near a walker, with those that a cart on the
+// road goes over next.
+func cartsNear(w *World, at Position) map[GridPoint]bool {
+	var near map[GridPoint]bool
+	for _, c := range w.Environment.Carts {
+		if c.At.Chebyshev(at) > 2*walkCrowd {
+			continue
+		}
+		if near == nil {
+			near = map[GridPoint]bool{}
+		}
+		maps.Copy(near, cartGoesOver(w, c, cartWayAhead(w, c, walkLooksAhead)))
+	}
+	return near
 }
 
 // wayTheyAreOn returns the told way from the walker's tile on, or nil when it does not

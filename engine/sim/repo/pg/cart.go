@@ -1,0 +1,63 @@
+package pg
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+)
+
+// cartJSON is one cart in world_state.carts (LLM-1578, LLM-1582), a list. x and y are a
+// sim.VillageTile, like every saved place. Who led the cart is not in it: his own row's
+// move_destination says that he was on the road with it.
+type cartJSON struct {
+	ID     string         `json:"id"`
+	Kind   string         `json:"kind"`
+	Owner  string         `json:"owner,omitempty"`
+	X      int            `json:"x"`
+	Y      int            `json:"y"`
+	Facing string         `json:"facing"`
+	Load   map[string]int `json:"load,omitempty"`
+	Post   string         `json:"post,omitempty"`
+}
+
+// encodeCarts is the column's value: NULL for no cart.
+func encodeCarts(carts map[sim.CartID]*sim.Cart) (any, error) {
+	if len(carts) == 0 {
+		return nil, nil
+	}
+	var list []cartJSON
+	for _, id := range slices.Sorted(maps.Keys(carts)) {
+		c := carts[id]
+		at := c.At.Village()
+		list = append(list, cartJSON{ID: string(c.ID), Kind: string(c.Kind), Owner: string(c.Owner), X: at.X, Y: at.Y, Facing: c.Facing, Load: c.Load, Post: string(c.Post)})
+	}
+	out, err := json.Marshal(list)
+	if err != nil {
+		return nil, err
+	}
+	return string(out), nil
+}
+
+// decodeCarts reads the column. A cart that the engine cannot have is left out and
+// named in the error; the others are returned all the same.
+func decodeCarts(blob []byte) (map[sim.CartID]*sim.Cart, error) {
+	var list []cartJSON
+	if err := json.Unmarshal(blob, &list); err != nil {
+		return nil, err
+	}
+	carts := map[sim.CartID]*sim.Cart{}
+	var bad error
+	for _, in := range list {
+		c := &sim.Cart{ID: sim.CartID(in.ID), Kind: sim.CartKind(in.Kind), Owner: sim.ActorID(in.Owner), At: sim.VillageTile{X: in.X, Y: in.Y}.Grid(),
+			Facing: in.Facing, Load: in.Load, Post: sim.VillageObjectID(in.Post)}
+		if !c.Valid() || carts[c.ID] != nil {
+			bad = fmt.Errorf("no such cart: %+v", in)
+			continue
+		}
+		carts[c.ID] = c
+	}
+	return carts, bad
+}

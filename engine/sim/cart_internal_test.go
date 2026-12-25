@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// ox_cart_internal_test.go — LLM-1578. The village is drawn as text: '#' road, '.'
+// cart_internal_test.go — LLM-1578, the ox cart's behaviour. The village is drawn as text: '#' road, '.'
 // grass, '~' water, 'H' a building's wall, 'c' a crate on the road and 'l' a lamp on
 // the grass (neither of them stops people). Tile (0,0) of the picture is cartTestAt.
 
@@ -89,12 +89,12 @@ func mustRun(t *testing.T, w *World, c Command) any {
 
 func TestOxCartWayKeepsClearOfThings(t *testing.T) {
 	w := cartVillage(t, cornerRoad)
-	ground, err := newCartGround(w, nil)
+	ground, err := newCartGround(w, "c", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	from, to := cartTile(5, 2), cartTile(15, 11)
-	way, touched := ground.way(from, 0, newCartRig(from, 0), map[GridPoint]int{to: 0})
+	way, touched := ground.way(from, 0, newCartRig(cartBuilds[CartKindOx], from, 0), map[GridPoint]int{to: 0})
 	if way == nil || len(touched) > 0 {
 		t.Fatalf("way %v, touching %v", way, touched)
 	}
@@ -119,7 +119,7 @@ func TestOxCartWayKeepsClearOfThings(t *testing.T) {
 	for x := 5; x <= 15; x++ {
 		straight = append(straight, cartTile(x, 2))
 	}
-	if got := ground.touchedOn(straight, newCartRig(straight[0], 0)); len(got) != 1 || got[0] != cartTile(8, 3) {
+	if got := ground.touchedOn(straight, newCartRig(cartBuilds[CartKindOx], straight[0], 0)); len(got) != 1 || got[0] != cartTile(8, 3) {
 		t.Errorf("the straight line touches %v, want the crate", got)
 	}
 }
@@ -128,7 +128,7 @@ func TestOxCartWayKeepsClearOfThings(t *testing.T) {
 // over the lamp behind the oxen.
 func TestOxCartSwingsWideInATurn(t *testing.T) {
 	w := cartVillage(t, cornerRoad)
-	ground, _ := newCartGround(w, nil)
+	ground, _ := newCartGround(w, "c", nil)
 	var tight []GridPoint
 	for x := 5; x <= 14; x++ {
 		tight = append(tight, cartTile(x, 4-1))
@@ -143,7 +143,7 @@ func TestOxCartSwingsWideInATurn(t *testing.T) {
 		}
 	}
 	lamp := cartTile(13, 5)
-	for _, p := range ground.touchedOn(tight, newCartRig(tight[0], 0)) {
+	for _, p := range ground.touchedOn(tight, newCartRig(cartBuilds[CartKindOx], tight[0], 0)) {
 		if p == lamp {
 			return
 		}
@@ -153,8 +153,8 @@ func TestOxCartSwingsWideInATurn(t *testing.T) {
 
 func TestOxCartNeverGoesStraightBack(t *testing.T) {
 	w := cartVillage(t, strings.Repeat("..............................\n", 14))
-	ground, _ := newCartGround(w, nil)
-	way, touched := ground.way(cartTile(15, 6), 0, newCartRig(cartTile(15, 6), 0), map[GridPoint]int{cartTile(4, 6): 0}) // facing east, bound west
+	ground, _ := newCartGround(w, "c", nil)
+	way, touched := ground.way(cartTile(15, 6), 0, newCartRig(cartBuilds[CartKindOx], cartTile(15, 6), 0), map[GridPoint]int{cartTile(4, 6): 0}) // facing east, bound west
 	if way == nil || len(touched) > 0 {
 		t.Fatalf("way %v touching %v", way, touched)
 	}
@@ -174,11 +174,11 @@ func TestOxCartStopsByTheDoorNotInIt(t *testing.T) {
 ####################
 ....................
 `)
-	ground, _ := newCartGround(w, nil)
+	ground, _ := newCartGround(w, "c", nil)
 	grid, _ := buildWalkGrid(w)
 	step := cartTile(8, 2)
 	stops := ground.stopsNear(grid, step)
-	way, _ := ground.way(cartTile(1, 5), 0, newCartRig(cartTile(1, 5), 0), stops)
+	way, _ := ground.way(cartTile(1, 5), 0, newCartRig(cartBuilds[CartKindOx], cartTile(1, 5), 0), stops)
 	if way == nil {
 		t.Fatal("no way")
 	}
@@ -206,21 +206,21 @@ func TestOxCartMatchesTheClient(t *testing.T) {
 		v, _ := strconv.ParseFloat(string(m[1]), 64)
 		return v
 	}
-	if got := number("ox_cart.gd", "ROUNDING"); got != oxCartRounding {
-		t.Errorf("client ROUNDING %v, engine %v", got, oxCartRounding)
+	if got := number("ox_cart.gd", "ROUNDING"); got != cartBuilds[CartKindOx].rounding {
+		t.Errorf("client ROUNDING %v, engine %v", got, cartBuilds[CartKindOx].rounding)
 	}
-	if got := number("ox_cart.gd", "REACH"); got != oxCartReach {
-		t.Errorf("client REACH %v, engine %v", got, oxCartReach)
+	if got := number("ox_cart.gd", "REACH"); got != cartBuilds[CartKindOx].reach {
+		t.Errorf("client REACH %v, engine %v", got, cartBuilds[CartKindOx].reach)
 	}
-	if got := number("village_ox_cart.gd", "OX_CART_PACE"); got*OxCartStepDivisor != 1 {
-		t.Errorf("client OX_CART_PACE %v, engine a step every %d ticks", got, OxCartStepDivisor)
+	if got := number("village_ox_cart.gd", "OX_CART_PACE"); got*float64(cartBuilds[CartKindOx].stepDivisor) != 1 {
+		t.Errorf("client OX_CART_PACE %v, engine a step every %d ticks", got, cartBuilds[CartKindOx].stepDivisor)
 	}
 }
 
 type cartEvents struct {
 	started, arrived, stopped int
 	moved                     []GridPoint
-	carts                     []*OxCart
+	carts                     []*Cart
 	last                      *ActorArrived
 }
 
@@ -237,7 +237,7 @@ func watchCart(w *World) *cartEvents {
 			e.last = ev
 		case *ActorMoveStopped:
 			e.stopped++
-		case *OxCartChanged:
+		case *CartChanged:
 			e.carts = append(e.carts, ev.Cart)
 		}
 	}))
@@ -265,24 +265,24 @@ func TestOxCartTrip(t *testing.T) {
 	now := time.Date(2026, 12, 25, 15, 0, 0, 0, time.UTC)
 	w := cartVillage(t, straightRoad, driver(5, 5))
 	e := watchCart(w)
-	mustRun(t, w, PlaceOxCart(cartTile(5, 2), "east", now))
-	mustRun(t, w, LoadOxCart(3, 1, now))
-	trip := mustRun(t, w, DriveOxCart("amos", cartTile(20, 0), now)).(OxCartTrip)
+	mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(5, 2), Facing: "east"}, now))
+	mustRun(t, w, LoadCart("c", CartLoad{"wood": 3, "boards": 1}, now))
+	trip := mustRun(t, w, DriveCart("amos", "c", cartTile(20, 0), now)).(CartTrip)
 	if trip.Touches != 0 || trip.Tiles < 10 {
 		t.Fatalf("trip %+v", trip)
 	}
 	amos := w.Actors["amos"]
-	if !LeadsOxCart(w, "amos") || amos.Pos != w.Environment.OxCart.At || !RouteInFlight(w, "amos") {
-		t.Fatalf("he does not lead it: %+v, he at %v", w.Environment.OxCart, amos.Pos)
+	if !LeadsCart(w, "amos") || amos.Pos != w.Environment.Carts["c"].At || !RouteInFlight(w, "amos") {
+		t.Fatalf("he does not lead it: %+v, he at %v", w.Environment.Carts["c"], amos.Pos)
 	}
 	// Nobody sends him off meanwhile, and nobody else takes the cart.
-	if _, err := MoveActor("amos", NewPositionDestination(cartTile(2, 5)), true, now).Fn(w); !errors.Is(err, ErrLeadsOxCart) {
+	if _, err := MoveActor("amos", NewPositionDestination(cartTile(2, 5)), true, now).Fn(w); !errors.Is(err, ErrLeadsCart) {
 		t.Errorf("sent away from the oxen: %v", err)
 	}
-	if _, err := PlaceOxCart(cartTile(9, 2), "east", now).Fn(w); !errors.Is(err, ErrOxCartOut) {
+	if _, err := PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(9, 2), Facing: "east"}, now).Fn(w); !errors.Is(err, ErrCartOut) {
 		t.Errorf("placed anew while it is out: %v", err)
 	}
-	if _, err := DriveOxCart("amos", cartTile(2, 0), now).Fn(w); !errors.Is(err, ErrOxCartOut) {
+	if _, err := DriveCart("amos", "c", cartTile(2, 0), now).Fn(w); !errors.Is(err, ErrCartOut) {
 		t.Errorf("taken twice: %v", err)
 	}
 	tickCart(t, w, now, 2*4)
@@ -290,8 +290,8 @@ func TestOxCartTrip(t *testing.T) {
 		t.Errorf("%d tiles in 8 ticks, want 4: half a walker's pace", len(e.moved))
 	}
 	tickCart(t, w, now, 2*trip.Tiles)
-	cart := w.Environment.OxCart
-	if cart.Driver != "" || cart.At != trip.Stop || cart.Wood != 3 || cart.Boards != 1 || cart.Facing != "east" {
+	cart := w.Environment.Carts["c"]
+	if cart.Driver != "" || cart.At != trip.Stop || cart.Load["wood"] != 3 || cart.Load["boards"] != 1 || cart.Facing != "east" {
 		t.Errorf("the cart at the end: %+v, want it at %v", cart, trip.Stop)
 	}
 	if e.started != 1 || e.arrived != 1 || e.stopped != 0 || amos.MoveIntent != nil {
@@ -313,7 +313,7 @@ func TestOxCartIsTakenOnlyByAFreeManBesideIt(t *testing.T) {
 		change func(*Actor)
 		want   error
 	}{
-		"far away":     {func(a *Actor) { a.Pos = cartTile(20, 5) }, ErrOxCartTooFar},
+		"far away":     {func(a *Actor) { a.Pos = cartTile(20, 5) }, ErrCartTooFar},
 		"asleep":       {func(a *Actor) { a.SleepingUntil = &later }, ErrCannotDriveNow},
 		"at a job":     {func(a *Actor) { a.State = StateLaboring }, ErrCannotDriveNow},
 		"at his meal":  {func(a *Actor) { a.SourceActivity = &SourceActivity{} }, ErrCannotDriveNow},
@@ -323,11 +323,11 @@ func TestOxCartIsTakenOnlyByAFreeManBesideIt(t *testing.T) {
 		a := driver(5, 5)
 		tc.change(a)
 		w := cartVillage(t, straightRoad, a)
-		mustRun(t, w, PlaceOxCart(cartTile(5, 2), "east", now))
-		if _, err := DriveOxCart("amos", cartTile(20, 0), now).Fn(w); !errors.Is(err, tc.want) {
+		mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(5, 2), Facing: "east"}, now))
+		if _, err := DriveCart("amos", "c", cartTile(20, 0), now).Fn(w); !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v, want %v", name, err, tc.want)
 		}
-		if a.MoveIntent != nil || w.Environment.OxCart.Driver != "" {
+		if a.MoveIntent != nil || w.Environment.Carts["c"].Driver != "" {
 			t.Errorf("%s: refused, but the cart is on its way", name)
 		}
 	}
@@ -342,12 +342,12 @@ func TestOxCartPlacedOnlyWhereItFits(t *testing.T) {
 		want   error
 	}{
 		"on the road":                     {12, 1, "east", nil},
-		"on a crate":                      {8, 2, "east", ErrOxCartNoRoom},
+		"on a crate":                      {8, 2, "east", ErrCartNoRoom},
 		"the cart behind it over a lamp":  {15, 6, "south", nil},
-		"the cart behind it in the crate": {10, 2, "east", ErrOxCartNoRoom},
-		"no such way":                     {12, 1, "up", ErrOxCartFacing},
+		"the cart behind it in the crate": {10, 2, "east", ErrCartNoRoom},
+		"no such way":                     {12, 1, "up", ErrCartFacing},
 	} {
-		if _, err := PlaceOxCart(cartTile(tc.x, tc.y), tc.facing, now).Fn(w); !errors.Is(err, tc.want) {
+		if _, err := PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(tc.x, tc.y), Facing: tc.facing}, now).Fn(w); !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v, want %v", name, err, tc.want)
 		}
 	}
@@ -357,8 +357,8 @@ func TestOxCartGoesRoundSomebodyStanding(t *testing.T) {
 	now := time.Now()
 	w := cartVillage(t, straightRoad, driver(5, 5))
 	e := watchCart(w)
-	mustRun(t, w, PlaceOxCart(cartTile(5, 2), "east", now))
-	trip := mustRun(t, w, DriveOxCart("amos", cartTile(24, 0), now)).(OxCartTrip)
+	mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(5, 2), Facing: "east"}, now))
+	trip := mustRun(t, w, DriveCart("amos", "c", cartTile(24, 0), now)).(CartTrip)
 	// She comes to stand in the road when it is under way.
 	ruth := &Actor{ID: "ruth", Kind: KindNPCStateful, Pos: cartTile(13, 2)}
 	w.Actors["ruth"] = ruth
@@ -389,12 +389,12 @@ func TestOxCartWaitsThenPasses(t *testing.T) {
 `
 	w := cartVillage(t, lane, driver(6, 1))
 	e := watchCart(w)
-	mustRun(t, w, PlaceOxCart(cartTile(5, 1), "east", now))
-	mustRun(t, w, DriveOxCart("amos", cartTile(26, 1), now))
+	mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(5, 1), Facing: "east"}, now))
+	mustRun(t, w, DriveCart("amos", "c", cartTile(26, 1), now))
 	w.Actors["ruth"] = &Actor{ID: "ruth", Kind: KindNPCStateful, Pos: cartTile(12, 2)}
 	tickCart(t, w, now, 2*8)
 	held := len(e.moved)
-	at := w.Environment.OxCart.At
+	at := w.Environment.Carts["c"].At
 	if at.X+2 > cartTile(12, 0).X {
 		t.Fatalf("it did not wait: at %v", at)
 	}
@@ -402,9 +402,9 @@ func TestOxCartWaitsThenPasses(t *testing.T) {
 	if len(e.moved) != held {
 		t.Error("it moved while it should wait")
 	}
-	tickCart(t, w, now, 2*(oxCartPatience+30))
+	tickCart(t, w, now, 2*(cartPatience+30))
 	if e.arrived != 1 {
-		t.Errorf("held for good at %v", w.Environment.OxCart.At)
+		t.Errorf("held for good at %v", w.Environment.Carts["c"].At)
 	}
 }
 
@@ -412,8 +412,8 @@ func TestOxCartAndATreeAcrossTheRoad(t *testing.T) {
 	now := time.Now()
 	w := cartVillage(t, straightRoad, driver(5, 5))
 	e := watchCart(w)
-	mustRun(t, w, PlaceOxCart(cartTile(5, 2), "east", now))
-	trip := mustRun(t, w, DriveOxCart("amos", cartTile(24, 0), now)).(OxCartTrip)
+	mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(5, 2), Facing: "east"}, now))
+	trip := mustRun(t, w, DriveCart("amos", "c", cartTile(24, 0), now)).(CartTrip)
 	tickCart(t, w, now, 4)
 	putCartObject(w, "tree", cartTile(15, 3))
 	tickCart(t, w, now, 3*trip.Tiles)
@@ -423,13 +423,13 @@ func TestOxCartAndATreeAcrossTheRoad(t *testing.T) {
 
 	w = cartVillage(t, straightRoad, driver(5, 5))
 	e = watchCart(w)
-	mustRun(t, w, PlaceOxCart(cartTile(5, 2), "east", now))
-	mustRun(t, w, DriveOxCart("amos", cartTile(24, 0), now))
+	mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(5, 2), Facing: "east"}, now))
+	mustRun(t, w, DriveCart("amos", "c", cartTile(24, 0), now))
 	for y := range 7 {
 		putCartObject(w, "tree", cartTile(15, y))
 	}
 	tickCart(t, w, now, 200)
-	amos, cart := w.Actors["amos"], w.Environment.OxCart
+	amos, cart := w.Actors["amos"], w.Environment.Carts["c"]
 	if e.stopped != 1 || e.arrived != 0 || amos.MoveIntent != nil || cart.Driver != "" {
 		t.Fatalf("shut in: %d stops, %d arrivals, cart %+v", e.stopped, e.arrived, cart)
 	}
@@ -446,13 +446,13 @@ func TestOxCartLeftWhenItsDriverIsTaken(t *testing.T) {
 		"gone":    func(_ *testing.T, w *World) { delete(w.Actors, "amos") },
 	} {
 		w := cartVillage(t, straightRoad, driver(5, 5))
-		mustRun(t, w, PlaceOxCart(cartTile(5, 2), "east", now))
-		mustRun(t, w, DriveOxCart("amos", cartTile(24, 0), now))
+		mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(5, 2), Facing: "east"}, now))
+		mustRun(t, w, DriveCart("amos", "c", cartTile(24, 0), now))
 		tickCart(t, w, now, 6)
-		at := w.Environment.OxCart.At
+		at := w.Environment.Carts["c"].At
 		take(t, w)
 		tickCart(t, w, now, 6)
-		if c := w.Environment.OxCart; c.Driver != "" || c.At != at {
+		if c := w.Environment.Carts["c"]; c.Driver != "" || c.At != at {
 			t.Errorf("%s: the cart is %+v, want it standing at %v", name, c, at)
 		}
 		if a := w.Actors["amos"]; a != nil && a.Pos == at {
@@ -466,21 +466,21 @@ func TestOxCartLeftWhenItsDriverIsTaken(t *testing.T) {
 func TestOxCartGoesOnAfterARestart(t *testing.T) {
 	now := time.Now()
 	w := cartVillage(t, cornerRoad, driver(5, 4))
-	mustRun(t, w, PlaceOxCart(cartTile(5, 1), "east", now))
-	mustRun(t, w, LoadOxCart(2, 0, now))
-	trip := mustRun(t, w, DriveOxCart("amos", cartTile(13, 11), now)).(OxCartTrip)
+	mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(5, 1), Facing: "east"}, now))
+	mustRun(t, w, LoadCart("c", CartLoad{"wood": 2}, now))
+	trip := mustRun(t, w, DriveCart("amos", "c", cartTile(13, 11), now)).(CartTrip)
 	tickCart(t, w, now, 9)
 
-	saved, dest := *w.Environment.OxCart, cloneMoveDestination(w.Actors["amos"].MoveIntent.Destination)
+	saved, dest := *w.Environment.Carts["c"], cloneMoveDestination(w.Actors["amos"].MoveIntent.Destination)
 	saved.Driver = ""
 	again := cartVillage(t, cornerRoad, &Actor{ID: "amos", Kind: KindNPCStateful, Pos: w.Actors["amos"].Pos, ResumeDestination: &dest})
-	again.Environment.OxCart = &saved
+	again.Environment.Carts = map[CartID]*Cart{"c": &saved}
 	e := watchCart(again)
 	if res := mustRun(t, again, ResumeCheckpointedWalks(now)).(ResumeWalksResult); res.Resumed != 1 {
 		t.Fatalf("resumed %+v", res)
 	}
 	tickCart(t, again, now, 3*trip.Tiles)
-	if c := again.Environment.OxCart; e.arrived != 1 || c.At != trip.Stop || c.Wood != 2 {
+	if c := again.Environment.Carts["c"]; e.arrived != 1 || c.At != trip.Stop || c.Load["wood"] != 2 {
 		t.Errorf("after the restart: %d arrivals, cart %+v, want it at %v with its load", e.arrived, c, trip.Stop)
 	}
 }
@@ -489,14 +489,14 @@ func TestOxCartGoesOnAfterARestart(t *testing.T) {
 func TestOxCartDriverIsNotDisturbed(t *testing.T) {
 	now := time.Now()
 	w := cartVillage(t, straightRoad, driver(5, 5))
-	mustRun(t, w, PlaceOxCart(cartTile(5, 2), "east", now))
+	mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(5, 2), Facing: "east"}, now))
 	amos := w.Actors["amos"]
 	idle := []WarrantMeta{{Reason: IdleBackstopWarrantReason{}}}
 	amos.Warrants = idle
 	if ok, _ := actorCanReactNow(w, amos, now); !ok {
 		t.Fatal("standing about, he takes his turn; the test shows nothing otherwise")
 	}
-	mustRun(t, w, DriveOxCart("amos", cartTile(24, 0), now))
+	mustRun(t, w, DriveCart("amos", "c", cartTile(24, 0), now))
 	amos.Warrants = idle
 	if ok, _ := actorCanReactNow(w, amos, now); ok {
 		t.Error("he takes a turn on the road with the oxen")
@@ -511,7 +511,7 @@ func TestOxCartDriverIsNotDisturbed(t *testing.T) {
 // lists what the oxen and the cart were over.
 func drivenOver(t *testing.T, w *World, from GridPoint, facing string, moved []GridPoint) []GridPoint {
 	t.Helper()
-	ground, err := newCartGround(w, nil)
+	ground, err := newCartGround(w, "c", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -521,22 +521,22 @@ func drivenOver(t *testing.T, w *World, from GridPoint, facing string, moved []G
 			t.Fatalf("step %d goes from %v to %v", i, way[i-1], way[i])
 		}
 	}
-	return ground.touchedOn(way, newCartRig(from, (&OxCart{Facing: facing}).heading()))
+	return ground.touchedOn(way, newCartRig(cartBuilds[CartKindOx], from, (&Cart{Facing: facing}).heading()))
 }
 
 // A way may come over the same block twice, from two sides. Each step is taken.
 func TestOxCartWayThatCrossesItself(t *testing.T) {
 	now := time.Now()
 	w := cartVillage(t, strings.Repeat("####################\n", 14), driver(3, 5))
-	mustRun(t, w, PlaceOxCart(cartTile(4, 6), "east", now))
-	mustRun(t, w, DriveOxCart("amos", cartTile(15, 6), now))
+	mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(4, 6), Facing: "east"}, now))
+	mustRun(t, w, DriveCart("amos", "c", cartTile(15, 6), now))
 	e := watchCart(w)
 	var loop []GridPoint
 	for x := 4; x <= 10; x++ {
 		loop = append(loop, cartTile(x, 6))
 	}
 	loop = append(loop, cartTile(10, 5), cartTile(10, 4), cartTile(9, 4), cartTile(8, 4), cartTile(7, 4), cartTile(7, 5), cartTile(7, 6), cartTile(7, 7), cartTile(7, 8))
-	startOxCartWalk(w, w.Actors["amos"], loop, nil, nil, now)
+	startCartWalk(w, w.Actors["amos"], "c", loop, nil, nil, loop[len(loop)-1], "", now)
 	tickCart(t, w, now, 2*len(loop)+2)
 	if len(e.moved) != len(loop)-1 || e.arrived != 1 {
 		t.Fatalf("%d steps and %d arrivals, want %d and 1", len(e.moved), e.arrived, len(loop)-1)
@@ -553,9 +553,9 @@ func TestOxCartWayThatCrossesItself(t *testing.T) {
 func TestOxCartTellsEveryStep(t *testing.T) {
 	now := time.Now()
 	w := cartVillage(t, straightRoad, driver(5, 5))
-	mustRun(t, w, PlaceOxCart(cartTile(5, 2), "east", now))
+	mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(5, 2), Facing: "east"}, now))
 	e := watchCart(w)
-	mustRun(t, w, DriveOxCart("amos", cartTile(20, 0), now))
+	mustRun(t, w, DriveCart("amos", "c", cartTile(20, 0), now))
 	tickCart(t, w, now, 60)
 	if len(e.carts) != len(e.moved)+2 { // taken, each step, left standing
 		t.Fatalf("told of the cart %d times on %d steps", len(e.carts), len(e.moved))
@@ -584,9 +584,9 @@ func TestOxCartATreeThatOnlyTheCartWouldHit(t *testing.T) {
 ...............#####..........
 `
 	w := cartVillage(t, wide, driver(5, 5))
-	mustRun(t, w, PlaceOxCart(cartTile(5, 2), "east", now))
+	mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(5, 2), Facing: "east"}, now))
 	e := watchCart(w)
-	trip := mustRun(t, w, DriveOxCart("amos", cartTile(17, 11), now)).(OxCartTrip)
+	trip := mustRun(t, w, DriveCart("amos", "c", cartTile(17, 11), now)).(CartTrip)
 	way := w.Actors["amos"].MoveIntent.Path
 	// The tiles no block of the way covers, but that the cart swings over.
 	tree := GridPoint{}
@@ -603,8 +603,8 @@ func TestOxCartATreeThatOnlyTheCartWouldHit(t *testing.T) {
 				continue
 			}
 			id := putCartObject(w, "tree", p)
-			ground, _ := newCartGround(w, nil)
-			if len(ground.touchedOn(way, newCartRig(way[0], 0))) > 0 {
+			ground, _ := newCartGround(w, "c", nil)
+			if len(ground.touchedOn(way, newCartRig(cartBuilds[CartKindOx], way[0], 0))) > 0 {
 				tree = p
 			} else {
 				delete(w.VillageObjects, id)
@@ -614,9 +614,9 @@ func TestOxCartATreeThatOnlyTheCartWouldHit(t *testing.T) {
 	if tree == (GridPoint{}) {
 		t.Fatal("the cart swings over nothing beside its way; the test shows nothing")
 	}
-	tickCart(t, w, now, 4*trip.Tiles+4*oxCartPatience)
+	tickCart(t, w, now, 4*trip.Tiles+4*cartPatience)
 	if e.arrived != 1 {
-		t.Fatalf("it did not get there: cart %+v", w.Environment.OxCart)
+		t.Fatalf("it did not get there: cart %+v", w.Environment.Carts["c"])
 	}
 	if got := drivenOver(t, w, way[0], "east", e.moved); len(got) > 0 {
 		t.Errorf("a tree at %v, and it went over %v", tree, got)
@@ -633,31 +633,31 @@ func TestOxCartAThingBehindSomebody(t *testing.T) {
 ##############################
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 `, driver(6, 1))
-	mustRun(t, w, PlaceOxCart(cartTile(5, 1), "east", now))
+	mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(5, 1), Facing: "east"}, now))
 	e := watchCart(w)
-	mustRun(t, w, DriveOxCart("amos", cartTile(26, 1), now))
+	mustRun(t, w, DriveCart("amos", "c", cartTile(26, 1), now))
 	w.Actors["ruth"] = &Actor{ID: "ruth", Kind: KindNPCStateful, Pos: cartTile(12, 2)}
 	passed := false
 	for range 200 {
 		tickCart(t, w, now, 1)
-		if !passed && w.Environment.OxCart.At.X >= cartTile(10, 0).X {
+		if !passed && w.Environment.Carts["c"].At.X >= cartTile(10, 0).X {
 			passed = true
 			putCartObject(w, "tree", cartTile(16, 1))
 		}
-		if passed && w.oxCartTrip != nil && w.oxCartTrip.heldByThis == 1 {
-			if w.oxCartTrip.heldByFolk < oxCartPatience {
+		if passed && w.stateOf("c").trip != nil && w.stateOf("c").trip.heldByThis == 1 {
+			if w.stateOf("c").trip.heldByFolk < cartPatience {
 				t.Fatal("it does not come from a wait; the test shows nothing")
 			}
-			tickCart(t, w, now, 2*(oxCartPatience-3))
+			tickCart(t, w, now, 2*(cartPatience-3))
 			if e.stopped != 0 {
 				t.Fatal("it gave up at once")
 			}
 			break
 		}
 	}
-	tickCart(t, w, now, 4*oxCartPatience)
-	if !passed || e.stopped != 1 || w.Environment.OxCart.At.X+1 >= cartTile(16, 0).X {
-		t.Errorf("passed %v, stopped %d times, the cart %+v", passed, e.stopped, w.Environment.OxCart)
+	tickCart(t, w, now, 4*cartPatience)
+	if !passed || e.stopped != 1 || w.Environment.Carts["c"].At.X+1 >= cartTile(16, 0).X {
+		t.Errorf("passed %v, stopped %d times, the cart %+v", passed, e.stopped, w.Environment.Carts["c"])
 	}
 }
 
@@ -670,15 +670,15 @@ func TestOxCartTurnedByHand(t *testing.T) {
 ~~##############################~~~~
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 `, driver(24, 1))
-	mustRun(t, w, PlaceOxCart(cartTile(22, 1), "east", now))
+	mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(22, 1), Facing: "east"}, now))
 	e := watchCart(w)
-	mustRun(t, w, DriveOxCart("amos", cartTile(3, 1), now))
+	mustRun(t, w, DriveCart("amos", "c", cartTile(3, 1), now))
 	if len(e.carts) != 2 || e.carts[0].Facing != "west" || e.carts[0].Driver != "" || e.carts[0].At != cartTile(22, 1) || e.carts[1].Driver != "amos" {
 		t.Fatalf("told of %+v", e.carts)
 	}
 	tickCart(t, w, now, 80)
 	if e.arrived != 1 {
-		t.Fatalf("it did not get there: %+v", w.Environment.OxCart)
+		t.Fatalf("it did not get there: %+v", w.Environment.Carts["c"])
 	}
 	if got := drivenOver(t, w, cartTile(22, 1), "west", e.moved); len(got) > 0 {
 		t.Errorf("it went over %v", got)
@@ -691,9 +691,9 @@ func TestOxCartTurnedByHand(t *testing.T) {
 ~~########################~~~~
 ~~~~~~~~~~~~~~~~
 `, driver(24, 1))
-	w.Environment.OxCart = &OxCart{At: cartTile(24, 1), Facing: "east"}
-	if _, err := DriveOxCart("amos", cartTile(3, 1), now).Fn(w); !errors.Is(err, ErrOxCartNoWay) || w.Environment.OxCart.Facing != "east" {
-		t.Errorf("turned into the water: %v, %+v", err, w.Environment.OxCart)
+	w.Environment.Carts = map[CartID]*Cart{"c": &Cart{ID: "c", Kind: CartKindOx, At: cartTile(24, 1), Facing: "east"}}
+	if _, err := DriveCart("amos", "c", cartTile(3, 1), now).Fn(w); !errors.Is(err, ErrCartNoWay) || w.Environment.Carts["c"].Facing != "east" {
+		t.Errorf("turned into the water: %v, %+v", err, w.Environment.Carts["c"])
 	}
 }
 
@@ -702,19 +702,19 @@ func TestOxCartTurnedByHand(t *testing.T) {
 func TestOxCartLeftForAnotherWalk(t *testing.T) {
 	now := time.Now()
 	w := cartVillage(t, straightRoad, driver(5, 5))
-	mustRun(t, w, PlaceOxCart(cartTile(5, 2), "east", now))
-	mustRun(t, w, DriveOxCart("amos", cartTile(24, 0), now))
+	mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(5, 2), Facing: "east"}, now))
+	mustRun(t, w, DriveCart("amos", "c", cartTile(24, 0), now))
 	tickCart(t, w, now, 6)
 	amos := w.Actors["amos"]
 	at, to := amos.Pos, cartTile(2, 6)
 	amos.MoveIntent = &MoveIntent{Destination: NewPositionDestination(to), AttemptID: 99, BestRemaining: -1}
-	releaseLostOxCart(w, now)
-	if amos.Pos != at || amos.MoveIntent.AttemptID != 99 || w.Environment.OxCart.Driver != "" {
-		t.Errorf("he stands at %v, not %v; cart %+v", amos.Pos, at, w.Environment.OxCart)
+	releaseLostCarts(w, now)
+	if amos.Pos != at || amos.MoveIntent.AttemptID != 99 || w.Environment.Carts["c"].Driver != "" {
+		t.Errorf("he stands at %v, not %v; cart %+v", amos.Pos, at, w.Environment.Carts["c"])
 	}
 
 	// And a walk with a cart that is not there ends.
-	amos.MoveIntent = &MoveIntent{Destination: MoveDestination{Kind: MoveDestinationOxCart, Position: &to}, AttemptID: 100, Path: []GridPoint{at, to}}
+	amos.MoveIntent = &MoveIntent{Destination: MoveDestination{Kind: MoveDestinationCart, CartID: "c", Position: &to}, AttemptID: 100, Path: []GridPoint{at, to}}
 	e := watchCart(w)
 	tickCart(t, w, now, 1)
 	if amos.MoveIntent != nil || e.stopped != 1 || e.arrived != 0 {
@@ -725,7 +725,7 @@ func TestOxCartLeftForAnotherWalk(t *testing.T) {
 // The first goal it comes to is the dearer one to end at.
 func TestOxCartSearchEndsAtTheCheapestGoal(t *testing.T) {
 	w := cartVillage(t, straightRoad)
-	ground, _ := newCartGround(w, nil)
+	ground, _ := newCartGround(w, "c", nil)
 	from, near, far := cartTile(5, 2), cartTile(9, 2), cartTile(13, 2)
 	for _, tc := range []struct {
 		nearPrice int
@@ -743,9 +743,9 @@ func TestOxCartSearchEndsAtTheCheapestGoal(t *testing.T) {
 func TestOxCartLeavesRoomForItsDriver(t *testing.T) {
 	now := time.Now()
 	w := cartVillage(t, straightRoad, driver(5, 5))
-	mustRun(t, w, PlaceOxCart(cartTile(5, 2), "east", now))
+	mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(5, 2), Facing: "east"}, now))
 	e := watchCart(w)
-	mustRun(t, w, DriveOxCart("amos", cartTile(24, 0), now))
+	mustRun(t, w, DriveCart("amos", "c", cartTile(24, 0), now))
 	// North of the team as it goes east: on his way, and not on the oxen's.
 	way := w.Actors["amos"].MoveIntent.Path
 	ruth := cartLane(way[10], 0)[0]
@@ -800,9 +800,9 @@ func TestOxCartGoesFarRoundForThingsOnly(t *testing.T) {
 		{"a tree", func(w *World) { putCartObject(w, "tree", cartTile(15, 14)) }, true},
 	} {
 		w := cartVillage(t, twoBridges, driver(8, 13))
-		mustRun(t, w, PlaceOxCart(cartTile(7, 14), "east", now))
+		mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(7, 14), Facing: "east"}, now))
 		e := watchCart(w)
-		mustRun(t, w, DriveOxCart("amos", cartTile(27, 15), now))
+		mustRun(t, w, DriveCart("amos", "c", cartTile(27, 15), now))
 		tc.put(w)
 		tickCart(t, w, now, 400)
 		far := false
@@ -831,39 +831,39 @@ func TestOxCartSomebodyOnTheWayRoundATree(t *testing.T) {
 ############~~~~~~~~~~######
 `
 	w := cartVillage(t, twoWays, driver(8, 5))
-	mustRun(t, w, PlaceOxCart(cartTile(9, 6), "east", now))
+	mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(9, 6), Facing: "east"}, now))
 	e := watchCart(w)
-	mustRun(t, w, DriveOxCart("amos", cartTile(26, 7), now))
+	mustRun(t, w, DriveCart("amos", "c", cartTile(26, 7), now))
 	putCartObject(w, "tree", cartTile(13, 6))
 	w.Actors["ruth"] = &Actor{ID: "ruth", Kind: KindNPCStateful, Pos: cartTile(14, 2)}
 	waited := false
 	for range 200 {
 		tickCart(t, w, now, 1)
-		if trip := w.oxCartTrip; trip != nil && trip.heldByFolk == 3 {
+		if trip := w.stateOf("c").trip; trip != nil && trip.heldByFolk == 3 {
 			waited = true
 			delete(w.Actors, "ruth")
 		}
 	}
 	if !waited || e.arrived != 1 || e.stopped != 0 {
-		t.Errorf("waited for her %v, %d arrivals, %d stops, the cart %+v", waited, e.arrived, e.stopped, w.Environment.OxCart)
+		t.Errorf("waited for her %v, %d arrivals, %d stops, the cart %+v", waited, e.arrived, e.stopped, w.Environment.Carts["c"])
 	}
 }
 
 func TestOxCartTrail(t *testing.T) {
 	now := time.Now()
 	w := cartVillage(t, straightRoad, driver(5, 5))
-	mustRun(t, w, PlaceOxCart(cartTile(5, 2), "east", now))
-	if got := w.Environment.OxCart.Trail(); len(got) != 0 {
+	mustRun(t, w, PlaceCart(Cart{ID: "c", Kind: CartKindOx, At: cartTile(5, 2), Facing: "east"}, now))
+	if got := w.Environment.Carts["c"].Trail(); len(got) != 0 {
 		t.Errorf("put there, it came from %v", got)
 	}
-	mustRun(t, w, DriveOxCart("amos", cartTile(24, 0), now))
+	mustRun(t, w, DriveCart("amos", "c", cartTile(24, 0), now))
 	way := w.Actors["amos"].MoveIntent.Path
 	tickCart(t, w, now, 2*3)
-	if got := w.Environment.OxCart.Trail(); !slices.Equal(got, way[:3]) {
+	if got := w.Environment.Carts["c"].Trail(); !slices.Equal(got, way[:3]) {
 		t.Errorf("after three tiles it came over %v, want %v", got, way[:3])
 	}
 	tickCart(t, w, now, 2*9)
-	if got := w.Environment.OxCart.Trail(); !slices.Equal(got, way[12-oxCartTrail:12]) {
-		t.Errorf("after twelve it came over %v, want %v", got, way[12-oxCartTrail:12])
+	if got := w.Environment.Carts["c"].Trail(); !slices.Equal(got, way[12-cartTrail:12]) {
+		t.Errorf("after twelve it came over %v, want %v", got, way[12-cartTrail:12])
 	}
 }

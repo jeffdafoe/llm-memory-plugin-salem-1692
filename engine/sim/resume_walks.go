@@ -78,13 +78,13 @@ func ResumeCheckpointedWalks(now time.Time) Command {
 					res.Dropped++
 					continue
 				}
-				if dest.Kind == MoveDestinationOxCart {
-					if err := resumeOxCart(w, id, *dest.Position, now); err != nil {
-						log.Printf("sim/resume_walks: %q was on the road with the ox cart, which now stands there: %v", id, err)
+				if dest.Kind == MoveDestinationCart {
+					if _, err := driveCartToBlock(w, id, dest.CartID, *dest.Position, postOf(dest), now); err != nil {
+						log.Printf("sim/resume_walks: %q was on the road with a cart, which now stands there: %v", id, err)
 						res.Dropped++
 						continue
 					}
-					log.Printf("sim/resume_walks: %q goes on with the ox cart", id)
+					log.Printf("sim/resume_walks: %q goes on with the cart", id)
 					res.Resumed++
 					continue
 				}

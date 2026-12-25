@@ -2378,6 +2378,7 @@ type moveDestinationJSON struct {
 	X           *int   `json:"x,omitempty"`
 	Y           *int   `json:"y,omitempty"`
 	Knock       bool   `json:"knock,omitempty"`
+	CartID      string `json:"cart_id,omitempty"`
 }
 
 // encodeMoveDestination derives the move_destination column value from
@@ -2390,7 +2391,7 @@ func encodeMoveDestination(mi *sim.MoveIntent) any {
 		return nil
 	}
 	d := mi.Destination
-	out := moveDestinationJSON{Kind: string(d.Kind), Knock: d.Knock}
+	out := moveDestinationJSON{Kind: string(d.Kind), Knock: d.Knock, CartID: string(d.CartID)}
 	if d.StructureID != nil {
 		out.StructureID = string(*d.StructureID)
 	}
@@ -2439,12 +2440,22 @@ func decodeMoveDestination(blob []byte) (*sim.MoveDestination, error) {
 		}
 		id := sim.VillageObjectID(in.ObjectID)
 		out.ObjectID = &id
-	case sim.MoveDestinationPosition, sim.MoveDestinationOxCart:
+	case sim.MoveDestinationPosition, sim.MoveDestinationCart:
 		if in.X == nil || in.Y == nil {
 			return nil, fmt.Errorf("kind %q missing x/y", in.Kind)
 		}
 		at := sim.VillageTile{X: *in.X, Y: *in.Y}.Grid()
 		out.Position = &at
+		if out.Kind == sim.MoveDestinationCart {
+			if in.CartID == "" {
+				return nil, fmt.Errorf("kind %q missing cart_id", in.Kind)
+			}
+			out.CartID = sim.CartID(in.CartID)
+			if in.ObjectID != "" {
+				post := sim.VillageObjectID(in.ObjectID)
+				out.ObjectID = &post
+			}
+		}
 	default:
 		return nil, fmt.Errorf("unknown kind %q", in.Kind)
 	}
