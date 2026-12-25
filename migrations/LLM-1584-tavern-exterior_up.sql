@@ -67,9 +67,12 @@ BEGIN
     -- Only from where LLM-1224 and LLM-1225 left it: a rerun finds it moved, and a village
     -- that has it elsewhere, or not at all, keeps its own ground.
     here := EXISTS (SELECT 1 FROM village_object WHERE id = tavern AND asset_id = tavern_art AND x = 1520 AND y = 656);
+    IF here AND to_regclass('llm1584_moved') IS NOT NULL THEN
+        RAISE EXCEPTION 'LLM-1584: the Tavern was moved once and stands on its old spot again: run the down first';
+    END IF;
     IF here THEN
         -- What is moved, from where to where: the down puts back this and nothing else.
-        CREATE TABLE IF NOT EXISTS llm1584_moved (id uuid PRIMARY KEY, was_x double precision NOT NULL, was_y double precision NOT NULL,
+        CREATE TABLE llm1584_moved (id uuid PRIMARY KEY, was_x double precision NOT NULL, was_y double precision NOT NULL,
                                                   now_x double precision NOT NULL, now_y double precision NOT NULL, pin boolean NOT NULL);
         INSERT INTO llm1584_moved
         SELECT o.id, o.x, o.y, v.x, v.y, o.id = tavern AND (o.loiter_offset_x, o.loiter_offset_y) IS NOT DISTINCT FROM (-1, 2)
@@ -78,11 +81,11 @@ BEGIN
                        ('620d0bf0-006a-4099-b136-a10b49eb2cb6', 1716, 462, 1876, 430),      -- the crate
                        ('10df0b54-3250-534f-8ca2-beaf29b17db9', 1682, 530, 1680, 336))      -- the woodpile
                v (id, was_x, was_y, x, y)
-          JOIN village_object o ON o.id = v.id AND abs(o.x - v.was_x) < 0.01 AND abs(o.y - v.was_y) < 0.01
-        ON CONFLICT (id) DO UPDATE SET was_x = EXCLUDED.was_x, was_y = EXCLUDED.was_y, now_x = EXCLUDED.now_x, now_y = EXCLUDED.now_y, pin = EXCLUDED.pin;
+          JOIN village_object o ON o.id = v.id AND abs(o.x - v.was_x) < 0.01 AND abs(o.y - v.was_y) < 0.01;
         UPDATE village_object o SET x = m.now_x, y = m.now_y, loiter_offset_x = CASE WHEN m.pin THEN 1 ELSE o.loiter_offset_x END
           FROM llm1584_moved m WHERE o.id = m.id;
-        -- What hangs on the Tavern (storm debris) is drawn at its spot.
+        -- What hangs on the Tavern (storm debris) lies at the Tavern's own spot, always
+        -- (sim.placeDebris): it goes where the Tavern goes, here and in the down.
         UPDATE village_object SET x = 1584 WHERE attached_to = tavern AND x = 1520 AND y = 656;
     END IF;
 
@@ -140,6 +143,8 @@ BEGIN
     -- People: out of the house to the road before it, out of the board and the pile to the
     -- tile before each, all free of solid things by the check above. An actor's saved tile
     -- counts from world (0, 0).
+    -- Whoever is inside is saved on the door's tile (sim/inside_door).
+    UPDATE actor SET current_x = 52, current_y = 21 WHERE inside_structure_id::text = tavern::text;
     UPDATE actor SET current_y = 22
      WHERE inside_structure_id IS NULL AND floor(current_x) BETWEEN 43 AND 55 AND floor(current_y) BETWEEN 12 AND 21;
     UPDATE actor a SET current_y = floor(p.y / 32) + pa.footprint_bottom + 1

@@ -129,8 +129,8 @@ func TestTavernExteriorMigration_Integration(t *testing.T) {
 		if got := read(places); got != newPlaces {
 			t.Errorf("pass %d: the places are %q, want %q", pass, got, newPlaces)
 		}
-		// Out of the wall to the road, out of the pile to the tile before it; the guest stays in.
-		if got := read(people); got != "54,22 52,11 48,21" {
+		// Out of the wall to the road, out of the pile to the tile before it; the guest is by the new door.
+		if got := read(people); got != "54,22 52,11 52,21" {
 			t.Errorf("pass %d: the people are at %q", pass, got)
 		}
 		moved = ground()
@@ -203,8 +203,16 @@ func TestTavernExteriorMigration_Integration(t *testing.T) {
 		t.Errorf("a board that was there already: the places are %q, want %q", got, was)
 	}
 
-	// The Tavern moved since the up: it stays, the props and the path go back.
-	execAll(t, f, up, `UPDATE village_object SET x = 720 WHERE id = '`+tavern+`'`, down)
+	// Put back on its old spot by hand, with the board where somebody wants it: the up does
+	// not run over that.
+	execAll(t, f, up, `UPDATE village_object SET x = 1520 WHERE id = '`+tavern+`'`)
+	refused("moved back by hand", up, "run the down first")
+
+	// The Tavern moved since the up: it stays, the props and the path go back, but not onto
+	// something that stands there now.
+	execAll(t, f, `UPDATE village_object SET x = 720 WHERE id = '`+tavern+`'`, blocker(52, 15))
+	refused("a Tavern moved since, the pile's place taken", down, "stands where Test Prop comes")
+	execAll(t, f, unblock, down)
 	if got, want := read(places), strings.Replace(was, "1520,656,-1,2", "720,656,1,2", 1); got != strings.Replace(want, "1520,656", "1584,656", 1) {
 		t.Errorf("a Tavern moved since: the places are %q", got)
 	}
