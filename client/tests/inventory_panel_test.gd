@@ -37,6 +37,7 @@ const TESTS := [
     "_test_close_button_closes",
     "_test_ward_rows",
     "_test_description_box",
+    "_test_full_pack_scrolls",
     "_test_description_box_real_clicks",
 ]
 
@@ -600,7 +601,7 @@ func _test_close_button_closes() -> void:
         p.closed.connect(func(): closed[0] += 1)
         p.set_inventory(items)
         p.show_at(Rect2(600, 0, 32, 32))
-        var x := _button(p, "Your Pack")
+        var x: Button = p._head.get_child(0).get_child(2)
         _check("%d rows: the header has a button" % items.size(), x != null, true)
         if x != null:
             _check("%d rows: it reads ×" % items.size(), x.text, "×")
@@ -634,6 +635,56 @@ func _name_label(p: Control, row_label: String) -> Label:
     return null
 
 
+## A press on c and its release `far` px lower, having been `out` px lower.
+func _drag(c: Control, far: float, out := 0.0) -> void:
+    for pressed in [true, false]:
+        if not pressed and out > 0.0:
+            var motion := InputEventMouseMotion.new()
+            motion.global_position = Vector2(50, 50 + out)
+            c.gui_input.emit(motion)
+        var event := InputEventMouseButton.new()
+        event.button_index = MOUSE_BUTTON_LEFT
+        event.pressed = pressed
+        event.global_position = Vector2(50, 50 if pressed else 50 + far)
+        c.gui_input.emit(event)
+
+
+func _tap_name(p: Control, row_label: String) -> void:
+    _drag(_name_label(p, row_label), 0.0)
+
+
+## LLM-1410: more rows than the screen holds scroll under the title, and the
+## pack stays under its button; a short pack has no scroll and shrinks again.
+func _test_full_pack_scrolls() -> void:
+    var p: Control = load(PANEL_PATH).new()
+    root.add_child(p)
+    var many: Array = []
+    for i in 60:
+        many.append({"item_kind": "good%d" % i, "display_label": "Good %d" % i, "quantity": 1, "actions": ["eat"]})
+    p.set_inventory(many)
+    p.show_at(Rect2(600, 0, 32, 32))
+    for i in 4:
+        await process_frame
+    var screen: Vector2 = p.get_viewport_rect().size
+    _check("full: hangs under its button", p._panel.position.y, 36.0)
+    _check("full: ends on the screen", p._panel.get_global_rect().end.y <= screen.y, true)
+    _check("full: the rows scroll", p._content.size.y > p._scroll.size.y, true)
+    _check("full: the title stays", p._head.is_visible_in_tree(), true)
+    p.set_inventory(ITEMS)
+    for i in 4:
+        await process_frame
+    _check("short: no scroll", p._content.size.y <= p._scroll.size.y, true)
+    _check("short: small again", p._panel.size.y < screen.y / 2.0, true)
+    var small: float = p._panel.size.y
+    p.set_inventory(many)
+    p.set_inventory(ITEMS)
+    for i in 4:
+        await process_frame
+    _check("full and short in one frame: small", p._panel.size.y, small)
+    p.free()
+    _done()
+
+
 ## LLM-894: a tap on a described good's name opens its description under the
 ## row; a second tap closes it, a tap on another opens that one instead, and it
 ## stays open across a poll. A good with no description has no tappable name.
@@ -650,23 +701,24 @@ func _test_description_box() -> void:
     p.set_inventory(items)
     p.show_at(Rect2(600, 0, 32, 32))
     _check("closed at first", _descriptions(p), [])
-    _check("a described name takes taps", _name_label(p, "Bread").mouse_filter, Control.MOUSE_FILTER_STOP)
+    _check("a described name takes taps", _name_label(p, "Bread").mouse_filter, Control.MOUSE_FILTER_PASS)
     _check("a name with no description does not", _name_label(p, "Nails").mouse_filter, Control.MOUSE_FILTER_IGNORE)
 
-    var tap := InputEventMouseButton.new()
-    tap.button_index = MOUSE_BUTTON_LEFT
-    tap.pressed = true
-    _name_label(p, "Bread").gui_input.emit(tap)
+    _drag(_name_label(p, "Bread"), 40.0)
+    _check("a drag that begins on a name opens nothing", _descriptions(p), [])
+    _drag(_name_label(p, "Bread"), 0.0, 40.0)
+    _check("nor one that comes back to it", _descriptions(p), [])
+    _tap_name(p, "Bread")
     _check("a tap opens it", _descriptions(p), ["A round loaf."])
     _check("the box sits under its row", p._content.get_child(p._content.get_children().find(_name_label(p, "Bread").get_parent()) + 1) is PanelContainer, true)
     _check("the rows keep their buttons", _rows(p).get("Bread"), ["Eat"])
-    _name_label(p, "Tent").gui_input.emit(tap)
+    _tap_name(p, "Tent")
     _check("a tap on another opens that one instead", _descriptions(p), ["A canvas tent."])
     p.set_inventory(items)
     _check("a poll keeps it open", _descriptions(p), ["A canvas tent."])
-    _name_label(p, "Tent").gui_input.emit(tap)
+    _tap_name(p, "Tent")
     _check("a second tap closes it", _descriptions(p), [])
-    _name_label(p, "Bread").gui_input.emit(tap)
+    _tap_name(p, "Bread")
     p.close()
     p.show_at(Rect2(600, 0, 32, 32))
     _check("closing the pack closes it", _descriptions(p), [])

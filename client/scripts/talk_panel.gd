@@ -22,10 +22,7 @@ extends CanvasLayer
 ##   - POST /api/village/pc/speak {text}  → broadcast (indoor: huddle scope; outdoor: proximity broadcast with speaker_x/speaker_y)
 
 const PayPanelScript = preload("res://scripts/pay_panel.gd")
-const TalkKeyboardScript = preload("res://scripts/talk_keyboard.gd")
 const PhoneKeyboard = preload("res://scripts/phone_keyboard.gd")
-# Our keyboard (LLM-861) is about this share of the screen's height.
-const OWN_KEYBOARD_VH := 0.33
 
 const REFRESH_INTERVAL := 10.0
 # ZBBS-WORK-399: Village tab poll cadence. Runs only while the tab is the
@@ -33,7 +30,7 @@ const REFRESH_INTERVAL := 10.0
 # response is tiny.
 const VILLAGE_POLL_INTERVAL := 5.0
 # LLM-1372: the open panel is centered along the bottom, at most this wide.
-# On a phone (LLM-1402) it takes the screen's full width instead.
+# On a phone or tablet (LLM-1402) it takes the screen's full width instead.
 const DESKTOP_MAX_WIDTH := 960.0
 const DESKTOP_SIDE_MARGIN := 20.0
 # Lines of talk the log keeps in view at the panel's smallest height. This
@@ -290,19 +287,12 @@ var unread_count := 0
 var is_mobile := false
 var input_focused := false
 var _pending_focus := false
-# LLM-861, touch devices only: our keyboard under the Speak row, and the
-# Speak-row key that opens or hides it. system_keyboard is true while the
-# player has switched to the device's keyboard (voice typing); it ends on
-# send, on focus loss, or on that key.
-var own_keyboard: VBoxContainer = null
-var keyboard_button: Button = null
-var system_keyboard := false
 
-# LLM-1410, a phone held upright: the panel is all talk, with no input row. A
-# tap on the talk opens the phone's own keyboard, and the input row just above
-# it; the header and the names are off meanwhile. A message sent, or the
+# LLM-1410, a phone or tablet held upright: the panel is all talk, with no input
+# row. A tap on the talk opens the device's own keyboard, and the input row just
+# above it; the header and the names are off meanwhile. A message sent, or the
 # keyboard put away, brings the talk back at its full height.
-# tap_to_type says the phone is held that way, typing that the row is up.
+# tap_to_type says the device is held that way, typing that the row is up.
 var tap_to_type := false
 var typing := false
 # "Tap to speak", or the words not sent yet.
@@ -378,7 +368,6 @@ func _build_tree() -> void:
     pay_panel.paid.connect(_refresh_state)
     pay_panel.gave.connect(_on_pay_gave)
     pay_panel.commissioned.connect(_on_pay_commissioned)
-    pay_panel.catalog_loaded.connect(_on_pay_catalog_loaded)
 
     http_village = HTTPRequest.new()
     http_village.timeout = 4.0
@@ -668,8 +657,6 @@ func _on_village_tab_pressed() -> void:
 ## cursor, so the accumulated scrollback survives tab flips for free.
 func _set_active_tab(village: bool) -> void:
     village_tab_active = village
-    if village:
-        _hide_own_keyboard()
     _update_rows()
     _update_tab_buttons()
     # Poll lifecycle only reacts when the panel is actually open — open()
@@ -688,7 +675,7 @@ func _set_active_tab(village: bool) -> void:
 
 
 ## Which of the panel's rows show, for the tab and for reading or typing on a
-## phone held upright.
+## phone or tablet held upright.
 func _update_rows() -> void:
     var room := not village_tab_active
     header_row.visible = not typing
@@ -920,9 +907,6 @@ func _build_input(parent: Control) -> void:
     # text_changed.
     speech_input.text_set.connect(_fit_speech_input)
 
-    if OrientationGuard.is_touch():
-        _build_own_keyboard(parent, row)
-
 
 ## LLM-1372: size the input to its wrapped lines, 1 to INPUT_MAX_LINES; past
 ## that the TextEdit scrolls inside itself. TextEdit's own
@@ -940,27 +924,6 @@ func _fit_speech_input() -> void:
     # Only on a change: setting the size fires `resized`, which calls back here.
     if not is_equal_approx(speech_input.custom_minimum_size.y, height):
         speech_input.custom_minimum_size.y = height
-
-
-## LLM-861: on a touch device the field opens our keyboard, not the system
-## one, which covers half of a landscape tablet.
-func _build_own_keyboard(parent: Control, row: HBoxContainer) -> void:
-    speech_input.virtual_keyboard_enabled = false
-
-    keyboard_button = Button.new()
-    keyboard_button.focus_mode = Control.FOCUS_NONE
-    keyboard_button.mouse_filter = Control.MOUSE_FILTER_STOP
-    keyboard_button.custom_minimum_size = Vector2(48, 28)
-    keyboard_button.size_flags_vertical = Control.SIZE_FILL
-    keyboard_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    row.add_child(keyboard_button)
-    row.move_child(keyboard_button, speech_input.get_index() + 1)
-
-    own_keyboard = TalkKeyboardScript.new()
-    own_keyboard.target = speech_input
-    own_keyboard.visible = false
-    parent.add_child(own_keyboard)
-    _update_keyboard_button()
 
 
 # Top-edge resize grip. Parented under a Node2D child of talk_sheet: a
@@ -1036,8 +999,8 @@ func _input(event: InputEvent) -> void:
         # Top-edge grip: dragging up (negative delta.y) grows the panel.
         # The width stays as _update_responsive_layout set it. Clamped to
         # the content's minimum while dragging so there is no dead zone.
-        # With the content already at or above the cap (our keyboard up on
-        # a short screen) there is no room to drag in: nothing changes.
+        # With the content already at or above the cap (a short screen) there
+        # is no room to drag in: nothing changes.
         var floor_height: float = talk_sheet.get_minimum_size().y
         var ceiling: float = _max_panel_height()
         if floor_height < ceiling:
@@ -1050,7 +1013,7 @@ func _input(event: InputEvent) -> void:
         # or blocked drag, cannot overwrite the saved height with one capped
         # for a smaller window. A drag down to the content's floor means
         # "back to automatic" (0): the floor is not a preference, and it
-        # changes with our keyboard and the Village tab.
+        # changes with the Village tab.
         if absf(_resize_requested_height - _resize_start_height) >= 1.0:
             if _resize_requested_height <= talk_sheet.get_minimum_size().y:
                 _persisted_panel_height = 0.0
@@ -1065,10 +1028,9 @@ func _input(event: InputEvent) -> void:
 
 # The tallest the player's chosen height may make the panel: MAX_HEIGHT_VH
 # of the screen. The content's minimum (header, nearby row, the log's
-# LOG_MIN_LINES, the input, our keyboard while it is up) is never raised
-# into custom_minimum_size: the panel's real height is the larger of the
-# two at the time, so a keyboard or a Village tab switch changes it and
-# changes it back without touching the saved height.
+# LOG_MIN_LINES, the input) is never raised into custom_minimum_size: the
+# panel's real height is the larger of the two at the time, so a Village tab
+# switch changes it and changes it back without touching the saved height.
 func _max_panel_height() -> float:
     return get_viewport().get_visible_rect().size.y * MAX_HEIGHT_VH
 
@@ -1128,10 +1090,6 @@ func _connect_signals() -> void:
     speech_input.focus_exited.connect(_on_input_focus_exited)
     speech_input.gui_input.connect(_on_speech_input_gui_input)
     talk_sheet.gui_input.connect(_on_talk_sheet_gui_input)
-    if own_keyboard != null:
-        own_keyboard.send_pressed.connect(_send_current_text)
-        own_keyboard.system_pressed.connect(_start_system_keyboard)
-        keyboard_button.pressed.connect(_on_keyboard_button_pressed)
 
 
 func _connect_world_signal() -> void:
@@ -1210,16 +1168,14 @@ func open() -> void:
 func close() -> void:
     is_open = false
     user_closed = true
-    _hide_own_keyboard()
-    _end_system_keyboard()
     _stop_village_poll()
     sheet_anchor.visible = false
     _update_visibility_from_state()
 
 
 func _focus_input_after_open() -> void:
-    # On an upright phone the panel opens to read; a tap on the talk types.
-    if tap_to_type:
+    # On a touch screen the panel opens to read; a tap on the talk types.
+    if OrientationGuard.is_touch():
         return
     _pending_focus = true
     call_deferred("_deferred_focus_input")
@@ -1636,12 +1592,9 @@ func _on_speech_input_gui_input(event: InputEvent) -> void:
     # showing is idempotent.
     var tapped: bool = (event is InputEventScreenTouch and event.pressed) \
             or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed)
-    if own_keyboard != null and tapped:
-        if system_keyboard or typing:
-            # The device keyboard may have been put away; a tap brings it back.
-            _show_device_keyboard()
-        elif not own_keyboard.visible:
-            _show_own_keyboard()
+    if tapped and typing:
+        # The touch has just put the device's keyboard away; bring it back.
+        _show_device_keyboard()
     # Enter sends; Shift+Enter inserts a newline.
     if event is InputEventKey:
         var key := event as InputEventKey
@@ -1673,10 +1626,6 @@ func _send_current_text() -> void:
     # server-sourced lines.
     _append_log_line("You", text, "speech_player", false, Time.get_datetime_string_from_system(true))
     _post_speak(text)
-    # The device keyboard is for one message; the next tap opens ours.
-    _end_system_keyboard()
-    if own_keyboard != null:
-        own_keyboard.refresh_auto_shift()
     _refocus_if_open()
 
 
@@ -2466,13 +2415,11 @@ func _on_input_focus_exited() -> void:
     input_focused = false
     _stop_typing()
     _update_responsive_layout()
-    _hide_own_keyboard()
-    _end_system_keyboard()
 
 
-## The phone turned upright or back (LLM-1410): the input row with our keyboard,
-## or a tap on the talk with the phone's. Pay sits beside Speak or, as that row
-## is off while the player reads, in the header.
+## The device turned upright or back (LLM-1410): a tap on the talk types, or, as
+## on a desktop, the input row stays up. Pay sits beside Speak or, as that row is
+## off while the player reads, in the header.
 func _set_tap_to_type(on: bool) -> void:
     if on == tap_to_type:
         return
@@ -2481,11 +2428,6 @@ func _set_tap_to_type(on: bool) -> void:
     _stop_typing()
     if speech_input.has_focus():
         speech_input.release_focus()
-    _hide_own_keyboard()
-    # On, the field opens the phone's keyboard as it takes the focus.
-    speech_input.virtual_keyboard_enabled = on or own_keyboard == null
-    if keyboard_button != null:
-        keyboard_button.visible = not on
     # A touch anywhere on the page closes the phone's keyboard, and the row goes
     # with it, so Speak acts on the press and leaves the focus where it is.
     speak_button.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS if on else BaseButton.ACTION_MODE_BUTTON_RELEASE
@@ -2603,99 +2545,18 @@ func _follow_phone_keyboard(delta: float) -> void:
         _scroll_log_to_bottom_deferred()
 
 
-func _show_own_keyboard() -> void:
-    if own_keyboard == null or tap_to_type:
-        return
-    _end_system_keyboard()
-    own_keyboard.set_game_words(_game_words())
-    own_keyboard.visible = true
-    own_keyboard.refresh_auto_shift()
-    _update_keyboard_button()
-    _scroll_log_to_bottom_deferred()
-
-
-## LLM-1401: the names the keyboard's autocorrect must know: every actor, the
-## player's own character, the named places in the village, and the goods.
-func _game_words() -> Array:
-    var words: Array = [character_name]
-    var world := get_node_or_null("/root/Main/World")
-    if world != null:
-        words.append_array(world.actor_names.values())
-        for node in world.placed_npcs.values():
-            if is_instance_valid(node):
-                words.append(str(node.get_meta("display_name", "")))
-        for node in world.placed_objects.values():
-            if is_instance_valid(node):
-                words.append(str(node.get_meta("display_name", "")))
-    if pay_panel != null:
-        # The goods come with the Pay box's item catalog, fetched once.
-        pay_panel._ensure_catalog()
-        words.append_array(pay_panel.catalog_labels.values())
-    return words
-
-
-## The goods' names reach the keyboard as soon as the catalog arrives, not
-## only at the next show.
-func _on_pay_catalog_loaded() -> void:
-    if own_keyboard != null and own_keyboard.visible:
-        own_keyboard.set_game_words(_game_words())
-
-
-func _hide_own_keyboard() -> void:
-    if own_keyboard == null:
-        return
-    own_keyboard.stop_repeat()
-    own_keyboard.visible = false
-    _update_keyboard_button()
-
-
-## Our keyboard's switch key: the device keyboard on the same field, with the
-## text kept, for voice typing and autocorrect.
-func _start_system_keyboard() -> void:
-    _hide_own_keyboard()
-    system_keyboard = true
-    speech_input.virtual_keyboard_enabled = true
-    _show_device_keyboard()
-    _update_keyboard_button()
-
-
-func _end_system_keyboard() -> void:
-    if not system_keyboard:
-        return
-    system_keyboard = false
-    speech_input.virtual_keyboard_enabled = false
-    if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
-        DisplayServer.virtual_keyboard_hide()
-    _update_keyboard_button()
-
-
 # TextEdit makes this call itself only when it gains focus, and the field
 # already has focus here. The caret goes in as both selection ends: a caret,
 # no selection.
 func _show_device_keyboard() -> void:
     if not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
         return
-    var caret: int = own_keyboard.text_before_caret().length()
+    var line := speech_input.get_caret_line()
+    var caret := speech_input.get_caret_column()
+    for i in line:
+        caret += speech_input.get_line(i).length() + 1
     DisplayServer.virtual_keyboard_show(speech_input.text, speech_input.get_global_rect(),
             DisplayServer.KEYBOARD_TYPE_MULTILINE, -1, caret, caret)
-
-
-func _on_keyboard_button_pressed() -> void:
-    if own_keyboard.visible:
-        _hide_own_keyboard()
-        return
-    _show_own_keyboard()
-    if not speech_input.has_focus():
-        speech_input.grab_focus()
-
-
-# The Speak-row key shows a keyboard when ours is down, an arrow to put it
-# away when it is up.
-func _update_keyboard_button() -> void:
-    if keyboard_button == null:
-        return
-    var kind := "hide" if own_keyboard.visible else "system"
-    keyboard_button.icon = TalkKeyboardScript.make_icon(kind, 2)
 
 
 func _mobile_refit_after_keyboard() -> void:
@@ -2740,10 +2601,9 @@ func _fills_under_room() -> bool:
 
 func _update_responsive_layout() -> void:
     var size := get_viewport().get_visible_rect().size
-    # LLM-1402: a phone is found by its screen, not by this size. The design
-    # stretches with aspect "expand", so the visible rect is never narrower
-    # than 1280 on any device.
-    is_mobile = OrientationGuard.is_phone()
+    # LLM-1402: a phone or tablet is found by the guard, not by this size: the
+    # design stretches with aspect "expand".
+    is_mobile = OrientationGuard.is_touch()
     _set_tap_to_type(OrientationGuard.is_upright())
 
     if is_mobile:
@@ -2755,8 +2615,7 @@ func _update_responsive_layout() -> void:
         sheet_anchor.add_theme_constant_override("margin_left", 0)
         sheet_anchor.add_theme_constant_override("margin_right", 0)
 
-        # Edge to edge, so our keyboard's outer keys are under the thumbs at
-        # the phone's sides, as on the phone's own keyboard.
+        # Edge to edge, as the keyboard under it is.
         talk_sheet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
         talk_launcher.custom_minimum_size = Vector2(180, 52)
@@ -2785,8 +2644,7 @@ func _update_responsive_layout() -> void:
     # the margins, whichever is less. The height is the player's dragged
     # height when one is saved, re-clamped in case the window changed size
     # between sessions; otherwise 0, which leaves the content's minimum (a
-    # few lines of talk and the input). Our keyboard is a row inside the
-    # panel, so it grows the panel by its own height while it is up.
+    # few lines of talk and the input).
     var width: float = 0.0
     if not is_mobile:
         width = maxf(minf(DESKTOP_MAX_WIDTH, size.x - 2.0 * DESKTOP_SIDE_MARGIN), 0.0)
@@ -2799,10 +2657,6 @@ func _update_responsive_layout() -> void:
     if resize_grip != null:
         resize_grip.visible = not fills and not typing
     talk_sheet.custom_minimum_size = Vector2(width, height)
-
-    if own_keyboard != null:
-        var key_height: float = TalkKeyboardScript.key_height_for(size.y * OWN_KEYBOARD_VH)
-        own_keyboard.set_key_size(clampf(key_height, 34.0, 72.0), OrientationGuard.text_size(14))
 
 
 func _apply_theme() -> void:

@@ -1,11 +1,10 @@
 extends SceneTree
 
-## Headless harness for the LLM-702 landscape guard
-## (client/scripts/orientation_guard.gd): on a tablet the client covers itself
-## while the window is portrait and swallows taps under the cover.
+## Headless harness for the orientation guard (client/scripts/orientation_guard.gd,
+## LLM-702, LLM-1410): on a phone or tablet the client covers itself while the
+## screen is held sideways and swallows taps under the cover.
 ##
-## Covers the cover decision (only a coarse-pointer device, only when taller
-## than wide), which events the cover swallows, and that a covering guard
+## Covers the cover decision (only a touch device, only when held sideways), which events the cover swallows, and that a covering guard
 ## really eats a pointer event before a node that reads _input — the reason the
 ## guard moves itself to the end of the root.
 ##
@@ -23,7 +22,7 @@ const TESTS := [
     "_test_touch_device_decision",
     "_test_cover_decision_matrix",
     "_test_phone_decision",
-    "_test_phone_held_upright",
+    "_test_held_upright",
     "_test_pointer_event_classification",
     "_test_covering_guard_eats_taps_first",
     "_test_guard_stays_first_when_root_child_added",
@@ -128,9 +127,13 @@ func _test_touch_device_decision() -> void:
 
 
 func _test_cover_decision_matrix() -> void:
-    _check("tablet portrait covers", _guard_script.should_cover(true, Vector2i(1200, 2000)), true)
-    _check("tablet landscape does not cover", _guard_script.should_cover(true, Vector2i(2000, 1200)), false)
+    _check("tablet upright does not cover", _guard_script.should_cover(true, Vector2i(1200, 2000)), false)
+    _check("tablet sideways covers", _guard_script.should_cover(true, Vector2i(2000, 1200)), true)
+    _check("phone sideways covers", _guard_script.should_cover(true, Vector2i(1688, 780), "landscape-primary"), true)
     _check("square tablet does not cover", _guard_script.should_cover(true, Vector2i(1500, 1500)), false)
+    # Held upright, with the page made shorter by the browser for its keyboard.
+    _check("a shorter page is not sideways", _guard_script.should_cover(true, Vector2i(1200, 1000), "portrait-primary"), false)
+    _check("a tall half of a sideways screen does not cover", _guard_script.should_cover(true, Vector2i(900, 1200), "landscape-primary"), false)
     _check("narrow desktop window does not cover", _guard_script.should_cover(false, Vector2i(600, 900)), false)
     _check("desktop landscape does not cover", _guard_script.should_cover(false, Vector2i(1920, 1080)), false)
     _done()
@@ -155,36 +158,35 @@ func _test_phone_decision() -> void:
     _done()
 
 
-## LLM-1410: a phone plays either way up; upright the design is 720 wide.
-func _test_phone_held_upright() -> void:
-    var tall := Vector2i(780, 1688)
-    var wide := Vector2i(1688, 780)
-    _check("upright phone is not covered", _guard_script.should_cover(true, tall, true), false)
-    _check("upright tablet still is", _guard_script.should_cover(true, Vector2i(1200, 2000), false), true)
-    _check("phone, taller than wide: upright", _guard_script.is_upright_phone(true, tall), true)
-    _check("phone, wider than tall: not upright", _guard_script.is_upright_phone(true, wide), false)
-    _check("tablet is never upright", _guard_script.is_upright_phone(false, tall), false)
-
-    # Turning it swaps the root's design base, and back.
+## LLM-1410: phones and tablets play upright, where the design is 720 wide.
+func _test_held_upright() -> void:
     var was_size := root.size
     var was_base := root.content_scale_size
     var guard: Node = root.get_node("OrientationGuard")
-    guard._phone = true
-    root.size = tall
-    guard._apply_base()
-    _check("upright: the base", root.content_scale_size, Vector2i(720, 720))
-    _check("upright: is_upright", guard.is_upright(), true)
-    if root.size == tall:
-        _check("upright: 720 design px wide", roundf(root.get_visible_rect().size.x), 720.0)
-        _check("upright: as tall as the screen", root.get_visible_rect().size.y > 1500.0, true)
-    root.size = wide
-    guard._apply_base()
-    _check("sideways again: the base", root.content_scale_size, Vector2i(1280, 720))
-    _check("sideways again: is_upright", guard.is_upright(), false)
+    guard._touch_text = true
+    for device: Array in [["phone", Vector2i(780, 1688), true], ["tablet", Vector2i(1200, 1920), false]]:
+        var what: String = device[0]
+        var tall: Vector2i = device[1]
+        guard._phone = device[2]
+        root.size = tall
+        guard._apply_base()
+        _check("%s upright: the base" % what, root.content_scale_size, Vector2i(720, 720))
+        _check("%s upright: is_upright" % what, guard.is_upright(), true)
+        if root.size == tall:
+            _check("%s upright: 720 design px wide" % what, roundf(root.get_visible_rect().size.x), 720.0)
+            _check("%s upright: as tall as the screen" % what,
+                roundf(root.get_visible_rect().size.y), roundf(720.0 * tall.y / tall.x))
+        # A cover is over the sideways screen; under it, the layout of a desktop.
+        root.size = Vector2i(tall.y, tall.x)
+        guard._apply_base()
+        _check("%s sideways: the base" % what, root.content_scale_size, Vector2i(1280, 720))
+        _check("%s sideways: is_upright" % what, guard.is_upright(), false)
     guard._phone = false
-    root.size = tall
+    guard._touch_text = false
+    root.size = Vector2i(780, 1688)
     guard._apply_base()
-    _check("not a phone: the base stays", root.content_scale_size, Vector2i(1280, 720))
+    _check("a tall desktop window: the base stays", root.content_scale_size, Vector2i(1280, 720))
+    _check("a tall desktop window: not upright", guard.is_upright(), false)
     root.size = was_size
     root.content_scale_size = was_base
     _done()

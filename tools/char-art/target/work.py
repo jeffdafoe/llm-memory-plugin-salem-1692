@@ -928,6 +928,104 @@ def wipe_south(who):
     return out
 
 
+def bend_east(who):
+    """Bent at the waist over something low, on straight legs, the far hand on the
+    knee: the near arm goes out and down, then draws in to the feet. The back
+    stays down for the whole round, so it reads as gathering, not as pumping."""
+    #       lean  low  near hand
+    turn = ((14, 8, (45, 53), 320), (13, 8, (41, 56), 120), (10, 7, (33, 48), 280), (13, 8, (40, 50), 120))
+    knee = (25, 47) if who == "man" else (23, 45)
+    return _side(who, [(low, lean, hand, None, knee, ms) for lean, low, hand, ms in turn])
+
+
+def bend_south(who):
+    out = []
+    for lean, low, hand, el, ms in ((-1, 8, (3, 57), (0, 45), 320), (0, 8, (8, 58), (1, 46), 120),
+                                    (1, 7, (15, 56), (4, 46), 280), (0, 8, (8, 55), (1, 45), 120)):
+        f = {}
+        legs(f, who, "south", low)
+        upper(f, who, "south", low, lean)
+        (lx, ly), (rx, ry) = SHOULDER[(who, "south")]
+        arm(f, who, (rx + lean, ry + low), (24, 48), el=(31, 42), dark=True)
+        arm(f, who, (lx + lean, ly + low), hand, el=el)
+        out.append((f, ms))
+    return out
+
+
+def bend_north(who):
+    out = []
+    for lean, low, hand, el, ms in ((-1, 8, (3, 52), (0, 44), 320), (0, 8, (7, 53), (1, 45), 120),
+                                    (1, 7, (13, 51), (2, 44), 280), (0, 8, (7, 50), (1, 44), 120)):
+        f = {}
+        (lx, ly), (rx, ry) = SHOULDER[(who, "north")]
+        arm(f, who, (rx + lean, ry + low), (25, 47), el=(31, 42), far=True, dark=True)
+        arm(f, who, (lx + lean, ly + low), hand, el=el, far=True)
+        legs(f, who, "north", low)
+        upper(f, who, "north", low, lean)
+        back_arm(f, who, (lx + lean, ly + low), el)
+        back_arm(f, who, (rx + lean, ry + low), (31, 42), dark=True)
+        out.append((f, ms))
+    return out
+
+
+def _stride(f, who, facing, i):
+    """The legs or skirt of the walk's frame i, without the arms that swing there."""
+    grid = getattr(W, "%s_%s" % (who, facing))()[i]
+    skirt_ = W._woman_side_grid(("stride", "back", "fwd")[i % 3], hand=False) if (who, facing) == ("woman", "east") else None
+    for y in range(WAIST[who] + 1, 64):
+        for x, ch in enumerate(skirt_[y] if skirt_ and y < 61 else grid[y]):
+            # The swinging arms: beside the body from the front, by their colour side on.
+            swung = y < 46 and not skirt_ and (ch in "klSs1234" if facing == "east" else not 7 <= x <= 24)
+            if ch != "." and not swung:
+                f[(x, y)] = ch
+
+
+PUSH_MS = 165                                            # a walk against a weight
+
+
+def push_east(who):
+    """Walking a pole round: leaning in, both hands on it at the chest."""
+    out = []
+    for i in range(6):
+        f, drop = {}, 1 - W.BOB[i]
+        (sx, sy), (fx, fy) = SHOULDER[(who, "east")]
+        arm(f, who, (fx + 8, fy + drop), (35, 35), el=(28, 38), far=True)
+        _stride(f, who, "east", i)
+        upper(f, who, "east", drop, 8)
+        arm(f, who, (sx + 8, sy + drop), (34, 37), el=(22, 39))
+        out.append((f, PUSH_MS))
+    return out
+
+
+def push_south(who):
+    out = []
+    for i in range(6):
+        f, drop = {}, 3 - W.BOB[i]
+        _stride(f, who, "south", i)
+        upper(f, who, "south", drop)
+        (lx, ly), (rx, ry) = SHOULDER[(who, "south")]
+        arm(f, who, (rx, ry + drop), (22, 40), el=(30, 38), dark=True)
+        arm(f, who, (lx, ly + drop), (9, 40), el=(1, 38))
+        out.append((f, PUSH_MS))
+    return out
+
+
+def push_north(who):
+    out = []
+    for i in range(6):
+        f, drop = {}, 2 - W.BOB[i]
+        (lx, ly), (rx, ry) = SHOULDER[(who, "north")]
+        # The hands are hidden by the body, but the rig must know where they grip.
+        arm(f, who, (rx, ry + drop), (22, 38), el=(30, 37), far=True, dark=True)
+        arm(f, who, (lx, ly + drop), (9, 38), el=(1, 37), far=True)
+        _stride(f, who, "north", i)
+        upper(f, who, "north", drop)
+        back_arm(f, who, (lx, ly + drop), (1, 37))
+        back_arm(f, who, (rx, ry + drop), (30, 37), dark=True)
+        out.append((f, PUSH_MS))
+    return out
+
+
 def stir_east(who):
     #        hand      ladle's cup
     at = [((30, 23), (44, 35)), ((33, 23), (48, 34)), ((32, 25), (47, 36)), ((29, 25), (43, 36))]

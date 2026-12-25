@@ -25,7 +25,10 @@ extends CanvasLayer
 ##   - parent main.gd that listens to opened/closed for camera modal coord
 ##   - World node that emits object_content_changed so live edits propagate
 
+const FONT_PATH := "res://assets/fonts/IMFellEnglish-Regular.ttf"
 const PANEL_WIDTH := 420.0
+## Kept clear on each side of a narrow screen.
+const SCREEN_MARGIN := 24.0
 const PANEL_MIN_HEIGHT := 220.0
 const PANEL_MAX_HEIGHT_FRAC := 0.75 # cap at 75% of viewport so very long
                                     # notices stay scrollable without
@@ -120,25 +123,24 @@ func _build_ui() -> void:
     title_label = Label.new()
     title_label.text = "Notice"
     title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    title_label.add_theme_font_size_override("font_size", OrientationGuard.text_size(18))
+    title_label.add_theme_font_size_override("font_size", OrientationGuard.text_size(20))
     header.add_child(title_label)
 
-    close_button = Button.new()
-    close_button.text = "×"
-    close_button.custom_minimum_size = Vector2(28, 20)
+    close_button = PeriodTheme.button("×", OrientationGuard.text_size(14))
+    close_button.custom_minimum_size.x = PeriodTheme.TAP_H
     close_button.pressed.connect(close)
     header.add_child(close_button)
 
     posted_label = Label.new()
     posted_label.text = ""
-    posted_label.add_theme_font_size_override("font_size", OrientationGuard.text_size(11))
+    posted_label.add_theme_font_size_override("font_size", OrientationGuard.text_size(13))
     vb.add_child(posted_label)
 
     # Body scroller — caps at PANEL_MAX_HEIGHT_FRAC of viewport.
     body_scroll = ScrollContainer.new()
     body_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     body_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    body_scroll.custom_minimum_size = Vector2(PANEL_WIDTH - 24, 120)
+    body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     vb.add_child(body_scroll)
 
     body_label = RichTextLabel.new()
@@ -146,8 +148,13 @@ func _build_ui() -> void:
     body_label.fit_content = true
     body_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     body_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    body_label.add_theme_font_size_override("normal_font_size", OrientationGuard.text_size(14))
+    body_label.add_theme_font_size_override("normal_font_size", OrientationGuard.text_size(17))
+    # A drag on the words scrolls them.
+    body_label.mouse_filter = Control.MOUSE_FILTER_PASS
     body_scroll.add_child(body_label)
+    # The words' height is known once they are wrapped to the width.
+    body_label.minimum_size_changed.connect(_fit_body)
+    get_viewport().size_changed.connect(_resize_sheet_for_viewport)
 
 
 ## Open the panel for a placement. content_text and content_posted_at
@@ -255,13 +262,18 @@ func _format_posted_at(iso: String) -> String:
 func _resize_sheet_for_viewport() -> void:
     if sheet == null:
         return
-    sheet.custom_minimum_size = Vector2(PANEL_WIDTH, PANEL_MIN_HEIGHT)
-    # Width hint only — height grows to fit body_label.fit_content. A
-    # short notice should look like a small placard, not a viewport-tall
-    # empty box. The server-side 4-line content-capacity cap on
-    # noticeboards keeps the natural max sane; if a future surface needs
-    # truly long content, reintroduce a height cap here.
-    body_scroll.custom_minimum_size = Vector2(PANEL_WIDTH - 24, 0)
+    var room: float = get_viewport().get_visible_rect().size.x - 2.0 * SCREEN_MARGIN
+    sheet.custom_minimum_size = Vector2(minf(OrientationGuard.text_size(int(PANEL_WIDTH)), room), PANEL_MIN_HEIGHT)
+    _fit_body()
+
+
+## All the notices show, so a short one looks like a small placard; with the sheet
+## at PANEL_MAX_HEIGHT_FRAC of the screen they scroll. A ScrollContainer's own
+## minimum height leaves out what is in it.
+func _fit_body() -> void:
+    var rest: float = sheet.get_minimum_size().y - body_scroll.get_combined_minimum_size().y
+    var most: float = get_viewport().get_visible_rect().size.y * PANEL_MAX_HEIGHT_FRAC - rest
+    body_scroll.custom_minimum_size.y = minf(body_label.get_combined_minimum_size().y, most)
 
 
 func _on_backdrop_input(event: InputEvent) -> void:
@@ -293,6 +305,7 @@ func _on_world_content_changed(object_id: String, content_text, content_posted_a
 # modals look consistent. Dark wood-stained background, warm border,
 # soft shadow; gold-ish title, muted brown timestamp, parchment body.
 func _apply_theme() -> void:
+    sheet.theme = PeriodTheme.build(load(FONT_PATH), OrientationGuard.text_size(14))
     var sheet_style := StyleBoxFlat.new()
     sheet_style.bg_color = Color(0.115, 0.085, 0.055, 0.94)
     sheet_style.border_color = Color(0.55, 0.42, 0.24, 0.95)

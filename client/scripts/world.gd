@@ -48,6 +48,7 @@ const LanternLightsScript = preload("res://scripts/lantern_lights.gd")
 const WindowLightScript = preload("res://scripts/window_light.gd")
 const TreelineFigureScript = preload("res://scripts/treeline_figure.gd")
 const ForestTree = preload("res://scripts/forest_tree.gd")
+const FrameRateScript = preload("res://scripts/frame_rate.gd")
 const TerrainSaverScript = preload("res://scripts/terrain_saver.gd")
 const WorkAim = preload("res://scripts/work_aim.gd")
 const WorkChipsScript = preload("res://scripts/work_chips.gd")
@@ -335,6 +336,11 @@ func build_terrain() -> void:
     treeline_figure.set_script(TreelineFigureScript)
     treeline_figure.world = self
     add_child(treeline_figure)
+
+    var frame_rate := Node.new()
+    frame_rate.set_script(FrameRateScript)
+    frame_rate.world = self
+    add_child(frame_rate)
 
     lantern_lights = Node.new()
     lantern_lights.set_script(LanternLightsScript)

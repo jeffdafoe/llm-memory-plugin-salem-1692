@@ -103,6 +103,21 @@ func TestClientEvent_StoresWithEngineStamps(t *testing.T) {
 	}
 }
 
+// A frame rate report as the client sends it (LLM-1527, frame_rate.gd) is stored.
+func TestClientEvent_FrameRate(t *testing.T) {
+	store := &fakeClientEventStore{}
+	h := clientEventServer(t, operatorPerms, store)
+	body := `{"kind":"frame_rate","detail":{"fps":41.3,"slow_fps":18.2,"worst_ms":1200,"tile_x":31,"tile_y":107,` +
+		`"zoom":0.4,"trees":27,"indoors":false,"system":"web_android","width":1280,"height":800,` +
+		`"gpu":"ANGLE (ARM, Mali-G57 MC2, OpenGL ES 3.2)"}}`
+	if rec := postBody(t, h, "/api/village/client-event", "tok", body, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("frame_rate = %d, want 204; body=%s", rec.Code, rec.Body.String())
+	}
+	if len(store.inserted) != 1 || !strings.Contains(string(store.inserted[0].Detail), `"slow_fps":18.2`) {
+		t.Fatalf("stored = %+v, want the report", store.inserted)
+	}
+}
+
 // A user with no PC is stored with an empty actor id; an absent or null detail
 // is stored as an empty object.
 func TestClientEvent_NoPCAndEmptyDetail(t *testing.T) {

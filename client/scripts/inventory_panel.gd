@@ -43,6 +43,9 @@ const LIGHT_PART_BURNED_LABEL := "Light (candle part burned)"
 
 var _font: Font = null
 var _panel: PanelContainer = null
+## The title and the close button, which stay as the rows scroll.
+var _head: VBoxContainer = null
+var _scroll: ScrollContainer = null
 var _content: VBoxContainer = null
 var _items: Array = []
 var _icon_rect: Rect2 = Rect2()  # icon's global rect, for outside-click detection
@@ -52,6 +55,8 @@ var _busy: bool = false
 ## last replaced the rows: a /pc/me numbered at or below it was already sent
 ## and may predate the action.
 var _answered_seq := -1
+## Holds the rows clear of the scroll bar, when there is one.
+var _beside_bar: MarginContainer = null
 ## The item kind whose description box is open (LLM-894), "" for none.
 var _open_kind := ""
 
@@ -99,9 +104,23 @@ func _ready() -> void:
     _panel.theme = PeriodTheme.build(_font, OrientationGuard.text_size(14))
     add_child(_panel)
 
+    var column := VBoxContainer.new()
+    column.add_theme_constant_override("separation", ROW_SEPARATION)
+    _panel.add_child(column)
+    _head = VBoxContainer.new()
+    _head.add_theme_constant_override("separation", ROW_SEPARATION)
+    column.add_child(_head)
+    # As tall as its rows, up to the bottom of the screen (_reposition).
+    _scroll = ScrollContainer.new()
+    _scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    column.add_child(_scroll)
+    _beside_bar = MarginContainer.new()
+    _beside_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _scroll.add_child(_beside_bar)
     _content = VBoxContainer.new()
     _content.add_theme_constant_override("separation", ROW_SEPARATION)
-    _panel.add_child(_content)
+    _beside_bar.add_child(_content)
+    _build_head()
 
     visible = false
 
@@ -165,10 +184,7 @@ func _sorted_items(items: Array) -> Array:
     return copy
 
 
-func _rebuild() -> void:
-    for child in _content.get_children():
-        child.queue_free()
-
+func _build_head() -> void:
     # Header row: the title centred, the close button on the right (LLM-888 —
     # on a tablet there is no Esc). A spacer as wide as the button keeps the
     # title centred on the panel.
@@ -189,7 +205,7 @@ func _rebuild() -> void:
     header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     header_row.add_child(header)
     header_row.add_child(close_button)
-    _content.add_child(header_row)
+    _head.add_child(header_row)
 
     # Hairline divider under the header. ColorRect with custom min height
     # reads as a thin gold rule; matches the bar's bottom border weight.
@@ -201,7 +217,12 @@ func _rebuild() -> void:
     rule_margin.add_theme_constant_override("margin_top", 2)
     rule_margin.add_theme_constant_override("margin_bottom", 6)
     rule_margin.add_child(rule)
-    _content.add_child(rule_margin)
+    _head.add_child(rule_margin)
+
+
+func _rebuild() -> void:
+    for child in _content.get_children():
+        child.queue_free()
 
     if _items.is_empty():
         var empty := Label.new()
@@ -260,6 +281,7 @@ func _build_row(label_text: String, qty: int, item_kind: String, actions: Array,
         var b := PeriodTheme.button(text, OrientationGuard.text_size(14))
         b.disabled = _busy or item_kind == ""
         b.pressed.connect(_on_action_pressed.bind(item_kind, slug))
+        b.mouse_filter = Control.MOUSE_FILTER_PASS     # a drag on it scrolls the rows
         row.add_child(b)
 
     return row
@@ -268,16 +290,7 @@ func _build_row(label_text: String, qty: int, item_kind: String, actions: Array,
 ## A Label ignores the mouse by default; the name takes taps here so a tap
 ## opens or closes the row's description box.
 func _make_name_tappable(row: HBoxContainer, item_kind: String) -> void:
-    var name_label: Label = row.get_child(0)
-    name_label.mouse_filter = Control.MOUSE_FILTER_STOP
-    name_label.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-    name_label.gui_input.connect(_on_name_input.bind(item_kind))
-
-
-func _on_name_input(event: InputEvent, item_kind: String) -> void:
-    if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-        toggle_description(item_kind)
-        get_viewport().set_input_as_handled()
+    PeriodTheme.on_tap(row.get_child(0), toggle_description.bind(item_kind))
 
 
 ## Open item_kind's description box, or close it when it is the one open.
@@ -351,13 +364,20 @@ func action_finished(items = null, sent_seq: int = -1) -> void:
 ## settled yet at the same frame as show_at()).
 func _reposition() -> void:
     await get_tree().process_frame
-    var sz: Vector2 = _panel.size
+    var vp: Vector2 = get_viewport_rect().size
+    # The rows take the room left under the icon, and scroll when it is short.
+    _scroll.custom_minimum_size.y = 0.0
+    var room: float = vp.y - (_icon_rect.end.y + 4) - 4 - _panel.get_combined_minimum_size().y
+    var want: float = _content.get_combined_minimum_size().y
+    _scroll.custom_minimum_size.y = clampf(room, 0.0, want)
+    _beside_bar.add_theme_constant_override("margin_right", 14 if want > room else 0)
+    var sz: Vector2 = _panel.get_combined_minimum_size()
+    _panel.size = sz
     # Right-align with the icon's right edge; hang 4 px below.
     var x: float = _icon_rect.position.x + _icon_rect.size.x - sz.x
     var y: float = _icon_rect.position.y + _icon_rect.size.y + 4
     # Clamp inside the viewport so the popover never spills off-screen
     # if the player's window is narrow.
-    var vp: Vector2 = get_viewport_rect().size
     x = clamp(x, 4, vp.x - sz.x - 4)
     y = clamp(y, 4, vp.y - sz.y - 4)
     _panel.position = Vector2(x, y)

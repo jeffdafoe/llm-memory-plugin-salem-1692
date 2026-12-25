@@ -101,12 +101,6 @@ const CREDITS := [
             [["Silkscreen", "https://fonts.google.com/specimen/Silkscreen"]],
         ]],
     ]],
-    # The talk keyboard's autocorrect list (assets/words/SCOWL-Copyright.txt).
-    ["Words", [
-        ["Kevin Atkinson", "https://wordlist.aspell.net/", [
-            [["SCOWL word lists", "https://wordlist.aspell.net/"]],
-        ]],
-    ]],
     ["Built with", [
         ["Godot Engine", "https://godotengine.org/", []],
     ]],

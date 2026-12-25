@@ -9,7 +9,7 @@ extends "res://tests/rooms_render_check.gd"
 ##   godot_console --path client --resolution 460x990 --script res://tests/upright_phone_render_check.gd -- upright window
 ## The words after "--": "upright" (else sideways); "typing", upright with the
 ## phone's keyboard open, a grey block here; "draft", upright with words not
-## sent; "nokeys", sideways with our keyboard down;
+## sent; "tablet", a tablet (800x1280 CSS px) in place of a phone;
 ## "asleep", the top bar of a sleeper; "menu", the game menu open; "desktop", a
 ## desktop in place of a phone, in the window (--resolution 1280x720); "outside", no room open; "inn", the Inn
 ## for the Tavern; "dpr3", three
@@ -25,6 +25,7 @@ extends "res://tests/rooms_render_check.gd"
 
 const PHONE_OUT_DIR := "C:/tmp/llm/upright/"
 const PHONE_KEYS := 0.39     # the share of the screen, from a screenshot of an Android phone
+const TABLET_KEYS := 0.3     # a guess
 const TALK := [
     ["You", "Evening. Is there stew tonight?"],
     ["John Ellis", "There is, and it's hot. Three coins the bowl, with bread."],
@@ -41,6 +42,13 @@ const POPUPS := {
     # A popup of the Toast autoload is in the window, not the SubViewport: "window".
     "cold": ["_step_cold"],
     "credits": ["_step_credits", "_step_credits_end"],
+    "pack": ["_step_talk", "_step_pack", "_step_pack_open_row", "_step_pack_full"],
+    "clothes": ["_step_clothes", "_step_clothes_new"],
+    "mends": ["_step_mend_offer", "_step_mend_fence", "_step_mend_crate", "_step_mend_sign"],
+    "mends2": ["_step_mend_post", "_step_mend_winch", "_step_mend_road", "_step_mend_shop"],
+    "door": ["_step_door", "_step_door_unanswered", "_step_note", "_step_feed"],
+    "fire": ["_step_fire", "_step_fire_game", "_step_candle", "_step_notice"],
+    "grave": ["_step_look", "_step_look_long"],
     "pay": ["_step_typing", "_step_pay_opens", "_step_pay_deal", "_step_pay_give_note"],
     "story": ["_step_story_catch_up", "_step_story_omen", "_step_story_finish", "_step_story_rank", "_step_story_rank_down", "_step_story_offer"],
 }
@@ -54,6 +62,7 @@ var _keys: CanvasLayer = null
 var _vp: Viewport = null
 var _words: PackedStringArray = []
 var _talk: CanvasLayer = null
+var _bar: PanelContainer = null
 var _frames := 0
 
 
@@ -64,15 +73,17 @@ func _run_once() -> void:
     var guard: Node = root.get_node("OrientationGuard")
     var desktop := _words.has("desktop")
     guard._touch_text = not desktop
-    guard._phone = not desktop
+    guard._phone = not desktop and not _words.has("tablet")
     ThemeDB.fallback_font_size = guard.text_size(ThemeDB.fallback_font_size)
     if desktop or _words.has("window"):
         guard._apply_base()
         _vp = root
     else:
-        var screen := Vector2i(390, 844) if _words.has("upright") else Vector2i(844, 390)
+        var screen := Vector2i(800, 1280) if _words.has("tablet") else Vector2i(390, 844)
+        if not _words.has("upright"):
+            screen = Vector2i(screen.y, screen.x)
         screen *= 3 if _words.has("dpr3") else 2
-        guard._upright = guard.is_upright_phone(true, screen)
+        guard._upright = not guard.is_sideways(screen, "")
         var base := Vector2(guard.design_base(guard._upright))
         var scale := minf(screen.x / base.x, screen.y / base.y)
         var sub := SubViewport.new()
@@ -138,12 +149,13 @@ func _build_talk() -> void:
     if upright:
         _talk._update_tap_hint()
         if _words.has("typing"):
-            _talk.keyboard_share = func() -> float: return PHONE_KEYS
+            _talk.keyboard_share = _keys_share
             _talk._start_typing()
             _build_phone_keys()
-    elif not (_words.has("nokeys") or _words.has("desktop")):
-        _talk._show_own_keyboard()
-        _talk._update_responsive_layout()
+
+
+func _keys_share() -> float:
+    return TABLET_KEYS if _words.has("tablet") else PHONE_KEYS
 
 
 ## Where the phone draws its own keyboard over the page.
@@ -152,7 +164,7 @@ func _build_phone_keys() -> void:
     layer.layer = 100
     var keys := ColorRect.new()
     keys.color = Color(0.82, 0.84, 0.86)
-    keys.anchor_top = 1.0 - PHONE_KEYS
+    keys.anchor_top = 1.0 - _keys_share()
     keys.anchor_right = 1.0
     keys.anchor_bottom = 1.0
     layer.add_child(keys)
@@ -194,7 +206,7 @@ func _step_credits_end() -> void:
 # --- the Pay box (LLM-1499) ---
 
 func _step_typing() -> void:
-    _talk.keyboard_share = func() -> float: return PHONE_KEYS if _keys != null and _keys.visible else 0.0
+    _talk.keyboard_share = func() -> float: return _keys_share() if _keys != null and _keys.visible else 0.0
     _talk.speech_input.text = ""
     if _words.has("upright"):
         _talk._start_typing()
@@ -230,6 +242,149 @@ func _step_pay_deal() -> void:
 func _step_pay_give_note() -> void:
     _talk.pay_panel.start_give("John Ellis")
     _talk.pay_panel.give_for_field.grab_focus()
+
+
+# --- the pack, clothes, mending and the small popups (LLM-1410) ---
+
+var _shown: Node = null
+
+## One popup at a time: the last one goes. A Control gets a layer of its own.
+func _popup(node: Node) -> Node:
+    if _shown != null:
+        _shown.queue_free()
+    _shown = node
+    if node is Control:
+        _shown = CanvasLayer.new()
+        _shown.layer = 5
+        _shown.add_child(node)
+    _vp.add_child(_shown)
+    return node
+
+
+const PACK_ITEMS := [
+    {"item_kind": "bread", "display_label": "Bread", "quantity": 2, "category": "food", "actions": ["eat"]},
+    {"item_kind": "duck_pendant", "display_label": "Duck pendant", "quantity": 1, "category": "charm", "actions": ["wear"]},
+    {"item_kind": "lantern", "display_label": "Horn lantern", "quantity": 1, "category": "tool", "actions": ["light"]},
+    {"item_kind": "tent", "display_label": "Tent — pitched by the Inn", "quantity": 0, "pitched": true, "actions": ["strike"]},
+    {"item_kind": "parchment", "display_label": "Parchment", "quantity": 3, "category": "writing"},
+]
+var _pack_box: Control = null
+
+## The bare screen: the bar is laid out only after it is first drawn.
+func _step_talk() -> void:
+    pass
+
+
+func _step_pack() -> void:
+    _pack_box = _popup(load("res://scripts/inventory_panel.gd").new())
+    _pack_box.set_inventory(PACK_ITEMS)
+    _pack_box.show_at(_bar.pack_button.get_global_rect())
+
+
+func _step_pack_open_row() -> void:
+    var items := PACK_ITEMS.duplicate(true)
+    for item in items:
+        item["description"] = "Baked this morning, dark and heavy, with a crust that would turn a knife. It keeps for three days."
+    _pack_box.set_inventory(items)
+    _pack_box._open_kind = "bread"
+    _pack_box._rebuild()
+    _pack_box._reposition()
+
+
+func _step_pack_full() -> void:
+    var items := PACK_ITEMS.duplicate(true)
+    for i in 16:
+        items.append({"item_kind": "good%d" % i, "display_label": "Bundle of sage number %d" % (i + 1), "quantity": i + 1, "category": "food", "actions": ["eat"]})
+    _pack_box._open_kind = ""
+    _pack_box.set_inventory(items)
+
+
+func _step_clothes(has_pc := true) -> void:
+    var creator: Control = load("res://scripts/character_creator.gd").new()
+    creator.world = _world
+    _popup(creator)
+    creator._in_flight = true      # no request of its own
+    creator.open(has_pc, "Jefferey Dafoe" if has_pc else "", {})
+    var wardrobe: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/wardrobe.json"))
+    if has_pc:
+        wardrobe["held"] = wardrobe.get("goods", {}).keys()
+    creator._on_wardrobe_loaded(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), JSON.stringify(wardrobe).to_utf8_buffer())
+
+
+func _step_clothes_new() -> void:
+    _step_clothes(false)
+
+
+func _mend(site: String, form: String, done := 0, play := true) -> void:
+    var panel: CanvasLayer = _popup(load("res://scripts/repair_panel.gd").new())
+    panel.send_hook = func(_route): return true
+    panel.world = _world
+    panel.show_offer({"object_id": "x", "site_kind": site, "form": form, "steps": 3, "steps_done": done, "bounty": 6,
+        "chest_can_pay": true, "yours": play, "fact": "three rails of the fence by the common are down after the storm"})
+    if play:
+        panel._on_repair_pressed()
+
+
+func _step_mend_offer() -> void:
+    _mend("road", "fence", 0, false)
+
+func _step_mend_fence() -> void:
+    _mend("road", "fence")
+
+func _step_mend_crate() -> void:
+    _mend("road", "crate")
+
+func _step_mend_sign() -> void:
+    _mend("road", "signpost")
+
+func _step_mend_post() -> void:
+    _mend("well", "")
+
+func _step_mend_winch() -> void:
+    _mend("well", "", 2)
+
+func _step_mend_road() -> void:
+    _mend("road", "")
+
+func _step_mend_shop() -> void:
+    _mend("business", "")
+
+
+func _step_door() -> void:
+    _popup(load("res://scripts/door_panel.gd").new()).open("cole", "Cole Residence")
+
+func _step_door_unanswered() -> void:
+    _popup(load("res://scripts/door_panel.gd").new()).open_unanswered("cole", "Cole Residence", PEOPLE)
+
+const PEOPLE := [{"id": "a", "name": "Nathaniel Cole"}, {"id": "b", "name": "Prudence Ward"}]
+
+func _step_note() -> void:
+    _popup(load("res://scripts/note_panel.gd").new()).open("cole", "Cole Residence", PEOPLE)
+
+func _step_feed() -> void:
+    _popup(load("res://scripts/feed_prompt.gd").new()).open("cow", "Cow 2", "sage")
+
+
+func _step_fire() -> void:
+    _popup(load("res://scripts/fire_panel.gd").new()).open("fire")
+
+func _step_fire_game() -> void:
+    _shown._on_light_pressed()
+
+func _step_candle() -> void:
+    _popup(load("res://scripts/candle_prompt.gd").new()).show_prompt()
+
+func _step_notice() -> void:
+    _popup(load("res://scripts/notice_panel.gd").new()).show_for_object("board", "Notice Board",
+        "A cow has strayed from the Ellis farm. Whoever finds her shall have a cheese.\nThe Tavern has fresh stew tonight.\nThe fence by the common is down.", "2026-12-24T22:00:00Z")
+
+
+func _step_look() -> void:
+    _popup(load("res://scripts/look_panel.gd").new()).open_look("grave-1", "HERE LYES\nMERCY THORNE\nAGED 31 YEARS")
+
+func _step_look_long() -> void:
+    _popup(load("res://scripts/look_panel.gd").new()).open_look("grave-5",
+        "HERE LYES THE BODY OF\nCAPT. SAMUEL WARREN\nWHO DEPARTED THIS LIFE\nOCTOBER 3 1687\nIN THE 54 YEAR\nOF HIS AGE")
 
 
 # --- the story popup (LLM-893) ---
@@ -282,6 +437,7 @@ func _build_top_bar() -> void:
     layer.layer = bar_script.LAYER
     _vp.add_child(layer)
     var bar: PanelContainer = bar_script.new()
+    _bar = bar
     layer.add_child(bar)
     bar.menu.set_village_date("1692-12-21", "winter")
     bar.menu.set_village_hour(19)
