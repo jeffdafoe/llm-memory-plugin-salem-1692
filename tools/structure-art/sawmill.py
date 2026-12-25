@@ -145,14 +145,14 @@ def shrunk(lit):
 def mended(art):
     """The model left chinks in the back wall: nothing there, so that the ground behind
     shows through, white on snow. They get the dark of the boards beside them."""
-    a = np.array(art)
+    was = np.array(art)
+    a = was.copy()
     bay = Image.new("L", art.size, 0)
     ImageDraw.Draw(bay).polygon(BAY, fill=255)
-    bare_ = (a[..., 3] == 0) & (np.array(bay) > 0)
-    for y, x in zip(*np.nonzero(bare_)):
-        beside = [a[y, x + d] for d in (-2, -1, 1, 2) if a[y, x + d, 3]]
-        if len(beside) >= 2:                                                 # a chink, not the open floor
-            a[y, x] = min(beside, key=lambda c: int(c[:3].astype(int).sum()))
+    for y, x in zip(*np.nonzero((was[..., 3] == 0) & (np.array(bay) > 0))):
+        left, right = ([was[y, x + s * d] for d in (1, 2) if was[y, x + s * d, 3]] for s in (-1, 1))
+        if left and right:                                                   # a chink, not the edge of an opening
+            a[y, x] = min(left + right, key=lambda c: int(c[:3].astype(int).sum()))
     return Image.fromarray(a, "RGBA")
 
 

@@ -206,8 +206,13 @@ func _test_dust_flies_while_it_cuts() -> void:
     _work.at = 1.0
     _check("nobody saws: no dust", _work.dusty(), false)
     var npc := _person("jotham", "board")
+    _run_for(1.0)
+    _check("the log has not come to the blade: none", _work.dusty() or not _work.grains().is_empty(), false)
+    while not SawWork.biting(_work.at):
+        _work._process(1.0 / 30.0)
+    _check("it comes to it soon", _work.at < 5.0, true)
     var most := 0
-    for i in 120:
+    for i in 60:
         _work._process(1.0 / 30.0)
         most = maxi(most, _work.grains().size())
         for grain in _work.grains():
@@ -215,14 +220,26 @@ func _test_dust_flies_while_it_cuts() -> void:
             if absf(at.x - SawWork.BLADE.x) > 30.0 or at.y < 150.0 or at.y > 222.0:
                 _check("a grain is at %s, away from the saw" % at, true, false)
     _check("dust flies, and not too much of it", most >= 5 and most <= SawWork.GRAINS, true)
-    _work.at = SawWork.CUT_SECONDS - 0.05
-    _run_for(0.2)
-    _check("the last of it falls after the cut", _work.dusty(), true)
+    # Wherever in a stroke the cut ends: nothing new is in the air afterwards.
+    for part in 6:
+        _work.at = SawWork.CUT_SECONDS - 0.7
+        _work.stroke_at = part / 6.0
+        while SawWork.biting(_work.at):
+            _work._process(1.0 / 30.0)
+        var before: int = _work.grains().size()
+        _check("the last of it falls after the cut", _work.dusty(), true)
+        for i in 20:
+            _work._process(1.0 / 30.0)
+            _check("and it only gets less", _work.grains().size() <= before, true)
+            before = _work.grains().size()
     _run_for(1.0)
     _check("none while the carriage waits", _work.dusty() or not _work.grains().is_empty(), false)
     _work.at = SawWork.round_seconds() - 0.05
-    _run_for(1.0)
-    _check("and again with the next log", _work.grains().size() > 0, true)
+    most = 0
+    for i in 180:
+        _work._process(1.0 / 30.0)
+        most = maxi(most, _work.grains().size())
+    _check("and again with the next log", most > 0, true)
     npc.set_meta("walking", true)
     _run_for(1.0)
     _check("he has left it: none", _work.dusty() or not _work.grains().is_empty(), false)

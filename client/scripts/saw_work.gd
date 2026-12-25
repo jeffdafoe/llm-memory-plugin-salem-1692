@@ -55,6 +55,8 @@ const WHEEL_EASE := 5.0         # steps a second, each second
 ## it falls from there. Below it the near half of the log hides the blade.
 const KERF_Y := 13.0
 const KERF_SLOPE := 0.2625
+## How far along the log's frame its top reaches to: when that comes to the blade, the saw bites.
+const LOG_END := 138.0
 ## The blade's columns on the saw's frame.
 const BLADE_X := 9.0
 const BLADE_WIDE := 8.0
@@ -97,7 +99,7 @@ func _process(delta: float) -> void:
     wheel_pace = move_toward(wheel_pace, WHEEL_RUN if working else WHEEL_DRIP, WHEEL_EASE * delta)
     wheel_at = fposmod(wheel_at + wheel_pace * delta, float(WHEEL_STEPS))
     if working:
-        var cut := cutting(at)
+        var cut := biting(at)
         at = fposmod(at + delta, round_seconds())
         if cutting(at):
             stroke_at = fposmod(stroke_at + delta * STROKES, 1.0)
@@ -123,6 +125,11 @@ static func round_seconds() -> float:
 
 static func cutting(t: float) -> bool:
     return t < CUT_SECONDS
+
+
+## Whether the saw is in the log: a round begins with the log short of the blade.
+static func biting(t: float) -> bool:
+    return cutting(t) and BLADE.x - log_corner(t).x <= LOG_END
 
 
 ## How much of the cut is done at t of the round, 0 to 1.
@@ -162,10 +169,10 @@ static func kerf(corner: Vector2) -> float:
 
 func _dust(was_cutting: bool, delta: float) -> void:
     dust_at += delta
-    if cutting(at) and (not was_cutting or dust_to >= dust_from):
+    if biting(at) and (not was_cutting or dust_to >= dust_from):
         dust_from = dust_at
         dust_to = dust_from - 1.0      # under way
-    elif was_cutting and not cutting(at):
+    elif was_cutting and not biting(at):
         dust_to = dust_at
 
 
@@ -180,14 +187,15 @@ func dusty() -> bool:
 func grains() -> Array:
     var out := []
     var top := Vector2(BLADE.x - 2.0, kerf(log_corner(at)))
+    var over := dust_at - dust_to if dust_to >= dust_from else 0.0      # since the saw stood still
     for i in GRAINS:
         var turn := dust_at / GRAIN_SECONDS + i * 0.618
         var age := fposmod(turn, 1.0) * GRAIN_SECONDS
         var born := dust_at - age
         if born < dust_from or (dust_to >= dust_from and born > dust_to):
             continue
-        if fposmod(stroke_at - age * STROKES, 1.0) < 0.5 and dust_to < dust_from:
-            continue                   # the saw was going up
+        if fposmod(stroke_at - (age - over) * STROKES, 1.0) < 0.5:
+            continue                   # the saw was going up when it left
         var r := hash(Vector2i(i, int(floor(turn))))
         var side := float(r % 100) / 100.0
         var lift := float((r / 100) % 100) / 100.0
