@@ -17,6 +17,7 @@ import (
 //	POST /umbilical/cart/place   {id, kind, x, y, facing, owner_id, load}   (sim.PlaceCart)
 //	POST /umbilical/cart/remove  {id}                                       (sim.RemoveCart)
 //	POST /umbilical/cart/load    {id, load}                                 (sim.LoadCart)
+//	POST /umbilical/cart/round   {id}                                       (sim.SendCartRound)
 //	POST /umbilical/cart/drive   {id, actor_id, object_id | x and y}        (sim.DriveCart)
 
 // cartDTO is a cart on the map. x, y is the north-west tile of the 2x2 block its
@@ -31,6 +32,8 @@ type cartDTO struct {
 	Load   map[string]int `json:"load,omitempty"`
 	// Post is the hitching post that the team is tied to.
 	Post string `json:"post,omitempty"`
+	// Unhitched: the cart stands without its team, for the night.
+	Unhitched bool `json:"unhitched,omitempty"`
 	// Trail is the way it came, oldest block first, on the world read only: a client that
 	// comes when the cart has just turned draws it as the others see it.
 	Trail []tilePointDTO `json:"trail,omitempty"`
@@ -53,7 +56,7 @@ func cartToDTO(c *sim.Cart) *cartDTO {
 	if c == nil {
 		return nil
 	}
-	return &cartDTO{ID: string(c.ID), Kind: string(c.Kind), X: c.At.X, Y: c.At.Y, Facing: c.Facing, Driver: string(c.Driver), Load: c.Load, Post: string(c.Post)}
+	return &cartDTO{ID: string(c.ID), Kind: string(c.Kind), X: c.At.X, Y: c.At.Y, Facing: c.Facing, Driver: string(c.Driver), Load: c.Load, Post: string(c.Post), Unhitched: c.Unhitched}
 }
 
 // cartChangedWireDTO is the cart_changed frame; cart is null when the village does not
@@ -71,6 +74,9 @@ type cartPlaceRequest struct {
 	Facing  string         `json:"facing"`
 	OwnerID string         `json:"owner_id"`
 	Load    map[string]int `json:"load"`
+	// Home makes the spot the one where the cart belongs: a yard's cart, which goes out
+	// on a round (sim/cart_round.go).
+	Home bool `json:"home"`
 }
 
 func (s *Server) handleUmbilicalCartPlace(w http.ResponseWriter, r *http.Request) {
@@ -82,14 +88,27 @@ func (s *Server) handleUmbilicalCartPlace(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "id, x and y are required")
 		return
 	}
-	s.sendCart(w, r, req.ID, sim.PlaceCart(sim.Cart{
+	cart := sim.Cart{
 		ID: sim.CartID(req.ID), Kind: sim.CartKind(req.Kind), Owner: sim.ActorID(req.OwnerID),
 		At: sim.Position{X: *req.X, Y: *req.Y}, Facing: req.Facing, Load: req.Load,
-	}, time.Now().UTC()))
+	}
+	if req.Home {
+		cart.Home = &sim.CartStand{At: cart.At, Facing: cart.Facing}
+	}
+	s.sendCart(w, r, req.ID, sim.PlaceCart(cart, time.Now().UTC()))
 }
 
 type cartRemoveRequest struct {
 	ID string `json:"id"`
+}
+
+// handleUmbilicalCartRound sends a yard's cart out on its round (sim.SendCartRound).
+func (s *Server) handleUmbilicalCartRound(w http.ResponseWriter, r *http.Request) {
+	var req cartRemoveRequest
+	if !s.cartRequest(w, r, &req, "cart.round") {
+		return
+	}
+	s.sendCart(w, r, req.ID, sim.SendCartRound(sim.CartID(req.ID), time.Now().UTC()))
 }
 
 func (s *Server) handleUmbilicalCartRemove(w http.ResponseWriter, r *http.Request) {
@@ -174,6 +193,7 @@ func (s *Server) sendCart(w http.ResponseWriter, r *http.Request, id string, cmd
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	case errors.Is(err, sim.ErrNoCart), errors.Is(err, sim.ErrCartOut), errors.Is(err, sim.ErrCartNoWay), errors.Is(err, sim.ErrCartNoRoom),
+		errors.Is(err, sim.ErrCartNoYard), errors.Is(err, sim.ErrCartNoLoads),
 		errors.Is(err, sim.ErrCartTooFar), errors.Is(err, sim.ErrCartNotTheirs), errors.Is(err, sim.ErrCannotDriveNow):
 		writeError(w, http.StatusConflict, err.Error())
 		return

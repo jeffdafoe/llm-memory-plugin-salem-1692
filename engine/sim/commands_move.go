@@ -83,6 +83,9 @@ func MoveActor(actorID ActorID, dest MoveDestination, leaveHuddleFirst bool, now
 			if LeadsCart(w, actorID) {
 				return MoveActorResult{}, ErrLeadsCart
 			}
+			if onCartRound(w, actorID) && !w.cartRoundMoves {
+				return MoveActorResult{}, ErrOnCartRound
+			}
 
 			// Step 2 — destination validity. The explicit checks here
 			// produce specific error messages; resolvePathTarget below is

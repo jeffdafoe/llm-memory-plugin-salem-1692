@@ -2263,7 +2263,10 @@ type ActorSnapshot struct {
 	// <business>" at a stop while omitting it mid-walk. Both empty when the actor
 	// is not on a rounds route. Projected each republish from w.ActiveRoutes (NOT
 	// checkpointed), the same per-publish posture as SourceActivity*.
-	RouteLabel        string
+	RouteLabel string
+	// CartRound is the round that the actor drives with the yard's ox cart (LLM-1578),
+	// nil for everybody else.
+	CartRound         *CartRoundView
 	RouteStopObjectID VillageObjectID
 
 	// RouteStartedAt is when the rounds route now under way was installed

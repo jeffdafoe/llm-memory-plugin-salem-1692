@@ -410,10 +410,11 @@ func (r *NPCRoute) InFlight() bool {
 
 // RouteInFlight reports whether actorID has an in-flight (dispatched) route.
 // The world-level form of NPCRoute.InFlight, for callers holding only the world.
-// A villager on the road with a cart (cart.go) is carried just the same.
+// A villager on the road with a cart (cart.go) is carried just the same, and so is one
+// on a round with the yard's cart, also while he stands at a door (cart_round.go).
 // MUST be called from inside a Command.Fn (reads world maps).
 func RouteInFlight(w *World, actorID ActorID) bool {
-	return w.ActiveRoutes[actorID].InFlight() || LeadsCart(w, actorID)
+	return w.ActiveRoutes[actorID].InFlight() || LeadsCart(w, actorID) || onCartRound(w, actorID)
 }
 
 // markVisited records that the carrier called at stop idx. Tolerant of a nil/short

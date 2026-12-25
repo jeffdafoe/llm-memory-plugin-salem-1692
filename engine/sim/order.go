@@ -210,6 +210,10 @@ type Order struct {
 	// Set only inside the command that flips the order Delivered, like notNeeded: it
 	// only rides the OrderDelivered event.
 	byMessenger bool
+
+	// broughtBy is who brought a load with the ox cart, and has the CartFee for it
+	// (cart_round.go). Set only inside the command that flips the order Delivered.
+	broughtBy ActorID
 }
 
 // CloneOrder deep-copies an Order. ConsumerIDs slice is copied (Order
@@ -413,7 +417,7 @@ func finalizeOrderTerminal(w *World, o *Order, terminal OrderState, at time.Time
 	}
 	o.State = terminal
 	if o.CartFee > 0 && terminal != OrderStateExpired {
-		settleCartLoad(w, o, terminal)
+		settleCartLoad(w, o, terminal, at)
 	}
 	switch terminal {
 	case OrderStateDelivered:
@@ -556,7 +560,7 @@ func settleExpiredOrder(w *World, o *Order) expirySettlement {
 		return expirySettlement{RefundBlocked: true}
 	}
 	if o.CartFee > 0 {
-		refunded, blocked := settleCartLoad(w, o, OrderStateExpired) // out of the order, not the seller's purse
+		refunded, blocked := settleCartLoad(w, o, OrderStateExpired, time.Time{}) // out of the order, not the seller's purse
 		return expirySettlement{Refunded: refunded, RefundBlocked: blocked}
 	}
 	// LLM-1092: a wright's service order is never the buyer's fault. The owner has
@@ -880,7 +884,7 @@ func restartExpirePendingOrders(w *World, now time.Time) {
 		if o.ExpiresAt.IsZero() {
 			continue
 		}
-		if now.Before(o.ExpiresAt) {
+		if now.Before(o.ExpiresAt) || cartLoadIsOut(w, o.ID, now) {
 			continue
 		}
 		// Restart-flip path. We DO emit OrderExpired here (subscribers

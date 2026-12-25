@@ -1,0 +1,21 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 12.
+You are carrying: logs (x4).
+
+## Around you
+You are outdoors, with no one else here to hear you speak.
+The afternoon wears on.
+It is about 4 in the afternoon.
+
+You keep your trade at the Sawmill (destination: sawmill).
+
+## Your round with the ox cart
+You have just set down 10 bundles of firewood at the Inn. The rest is for the Tavern, and then you bring the cart home. You go on in a moment, and you do not leave the oxen meanwhile. If somebody is here, you have time for a word with them.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

@@ -167,6 +167,10 @@ func EvaluateOrderSweep(now time.Time) Command {
 				if orderErrandOut(w, id) {
 					continue
 				}
+				// LLM-1578: it lies on the ox cart, which is out with it.
+				if cartLoadIsOut(w, id, now) {
+					continue
+				}
 				expired = append(expired, id)
 			}
 			if len(expired) == 0 {

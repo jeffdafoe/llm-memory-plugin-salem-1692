@@ -399,6 +399,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	renderStandingQuotesToMe(&ephemeral, p.StandingQuotesToMe, buyRedundancy, quoteAbility(p), nameOf, p.ItemNouns)
 	renderPendingDeliveriesFromMe(&ephemeral, p.PendingDeliveriesFromMe, p.LocalDateUTC, p.RenderedAt)
 	renderCartLoads(&ephemeral, p.CartLoads)
+	renderCartRound(&ephemeral, p.CartRound)
 	if showsReadyTime(&p) {
 		ephemeral.WriteString(readyTimeHint)
 	}
@@ -3746,7 +3747,7 @@ func renderOrdersWaitingOn(b *strings.Builder, orders []OrderView, today, now ti
 		// always shown so the singular reads naturally ("owes you 1 shovel").
 		fmt.Fprintf(b, "- #%d: %s owes you %d %s", uint64(o.ID), seller, o.Qty, o.qtyNoun())
 		if o.ByCart {
-			fmt.Fprintf(b, " — paid for, and the ox cart brings it to %s; you need not wait for it or fetch it\n", o.CartTo)
+			fmt.Fprintf(b, " — paid for, and the ox cart brings it to %s when it goes out, at 4 in the afternoon; you need not wait for it or fetch it\n", o.CartTo)
 			continue
 		}
 		// A room for a later night: name it, or the guest waits for it tonight. The words

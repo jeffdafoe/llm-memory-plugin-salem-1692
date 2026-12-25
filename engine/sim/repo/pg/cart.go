@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
@@ -24,6 +25,18 @@ type cartJSON struct {
 	// Trail is the last blocks it came over, [x, y] each: how the cart stands behind its
 	// team follows from it.
 	Trail [][2]int `json:"trail,omitempty"`
+	// Home is where a yard's cart belongs, SetOut when it last went out on its round, Out
+	// that it is not back from it.
+	Home      *cartStandJSON `json:"home,omitempty"`
+	SetOut    *time.Time     `json:"set_out,omitempty"`
+	Out       bool           `json:"out,omitempty"`
+	Unhitched bool           `json:"unhitched,omitempty"`
+}
+
+type cartStandJSON struct {
+	X      int    `json:"x"`
+	Y      int    `json:"y"`
+	Facing string `json:"facing"`
 }
 
 // encodeCarts is the column's value: NULL for no cart.
@@ -35,7 +48,14 @@ func encodeCarts(carts map[sim.CartID]*sim.Cart) (any, error) {
 	for _, id := range slices.Sorted(maps.Keys(carts)) {
 		c := carts[id]
 		at := c.At.Village()
-		out := cartJSON{ID: string(c.ID), Kind: string(c.Kind), Owner: string(c.Owner), X: at.X, Y: at.Y, Facing: c.Facing, Load: c.Load, Post: string(c.Post)}
+		out := cartJSON{ID: string(c.ID), Kind: string(c.Kind), Owner: string(c.Owner), X: at.X, Y: at.Y, Facing: c.Facing, Load: c.Load, Post: string(c.Post), Out: c.Out, Unhitched: c.Unhitched}
+		if c.Home != nil {
+			at := c.Home.At.Village()
+			out.Home = &cartStandJSON{X: at.X, Y: at.Y, Facing: c.Home.Facing}
+		}
+		if !c.SetOut.IsZero() {
+			out.SetOut = &c.SetOut
+		}
 		for _, p := range c.Trail() {
 			at := p.Village()
 			out.Trail = append(out.Trail, [2]int{at.X, at.Y})
@@ -60,7 +80,13 @@ func decodeCarts(blob []byte) (map[sim.CartID]*sim.Cart, error) {
 	var bad error
 	for _, in := range list {
 		c := &sim.Cart{ID: sim.CartID(in.ID), Kind: sim.CartKind(in.Kind), Owner: sim.ActorID(in.Owner), At: sim.VillageTile{X: in.X, Y: in.Y}.Grid(),
-			Facing: in.Facing, Load: in.Load, Post: sim.VillageObjectID(in.Post)}
+			Facing: in.Facing, Load: in.Load, Post: sim.VillageObjectID(in.Post), Out: in.Out, Unhitched: in.Unhitched}
+		if in.Home != nil {
+			c.Home = &sim.CartStand{At: sim.VillageTile{X: in.Home.X, Y: in.Home.Y}.Grid(), Facing: in.Home.Facing}
+		}
+		if in.SetOut != nil {
+			c.SetOut = *in.SetOut
+		}
 		if !c.Valid() || carts[c.ID] != nil {
 			bad = fmt.Errorf("no such cart: %+v", in)
 			continue

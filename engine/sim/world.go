@@ -1717,6 +1717,10 @@ type World struct {
 	reactorEval        reactorEvaluatorState
 	locomotionTick     locomotionTickerState
 	cartStates         map[CartID]*cartState // pace, pose and trip of each cart (cart.go)
+	cartRounds         map[CartID]*cartRound // the yards' carts that are out (cart_round.go)
+	cartRoundRests     map[CartID]time.Time  // till when nobody tries to get a cart home again
+	cartRoundAsked     CartID                // the cart that an operator has asked to go out
+	cartRoundMoves     bool                  // the engine itself moves the man of a round just now
 	waterfowlTick      waterfowlTickerState
 	familiarTick       familiarTickerState
 	music              Music        // who is playing the fiddle (fiddle.go)
@@ -3482,6 +3486,7 @@ func (w *World) publishedActorSnapshot(a *Actor, now time.Time, ledgerLoopHuddle
 	// but not mid-walk). Stamped here, not in snapshotActor, because ActiveRoutes
 	// lives on *World. Constable-only for now — the other routes surface their
 	// effect through the object states they flip, not through route membership.
+	sa.CartRound = cartRoundViewOf(w, a.ID)
 	if r := w.ActiveRoutes[a.ID]; r != nil && r.Label == AttrConstable {
 		sa.RouteLabel = r.Label
 		sa.RouteStartedAt = r.StartedAt

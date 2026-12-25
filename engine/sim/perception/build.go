@@ -650,6 +650,20 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		p.WorkClothes = nil
 		p.WardWant = nil
 	}
+	// LLM-1578: out with the ox cart he goes where the round goes, and nothing here may
+	// name another place. Restocking is left out by sim.RestockCuesWithheld's rule too.
+	if p.CartRound = actorSnap.CartRound; p.CartRound != nil {
+		p.Restocking = nil
+		p.Forage = nil
+		p.StallRepairBuy = nil
+		p.WorkClothes = nil
+		p.WardWant = nil
+		p.SeekWorkPlaces = nil
+		p.EveningLeisure = nil
+		if p.Anchors != nil {
+			p.Anchors.HeldByJob = true // the mill is where it is, but no word of heading back
+		}
+	}
 	// LLM-1323: no trade and no errands before the Magistrate. Here, after the duty
 	// steer has read these views and before the at-post lines below read them.
 	quietForCourt(&p)
@@ -2925,7 +2939,8 @@ func buildDutySteer(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 	// perception steer must yield too, or it would argue "return to your post"
 	// against the rounds he is deliberately walking. He returns to post on his own
 	// when the tour ends and the route clears.
-	if a.RouteLabel == sim.AttrConstable {
+	// LLM-1578: nor does it call back the man who is out with the yard's cart.
+	if a.RouteLabel == sim.AttrConstable || a.CartRound != nil {
 		return nil
 	}
 	nowMin := *snap.LocalMinuteOfDay

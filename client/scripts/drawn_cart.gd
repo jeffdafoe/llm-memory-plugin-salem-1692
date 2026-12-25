@@ -86,6 +86,10 @@ func _show() -> void:
 func set_load(_load: Dictionary) -> void:
     pass
 
+## Whether the team is there. Without it the cart stands with its pole on the ground.
+func set_hitched(_hitched: bool) -> void:
+    pass
+
 ## Put it down as if it had come straight along heading and been led to a place. Like
 ## after any lead(), the team itself is half of ROUNDING short of that place
 ## (pair_at()), with the cart straight behind.

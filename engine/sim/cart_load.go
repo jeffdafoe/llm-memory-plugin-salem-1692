@@ -414,13 +414,14 @@ func workplaceName(w *World, id ActorID) string {
 }
 
 // settleCartLoad pays out the coins that a cart load's order has held since the sale: to
-// the seller when it is delivered or a court closes it, back to the buyer when it lapses.
+// the seller when it is delivered (and the cart's part to whoever brought it) or a court
+// closes it, back to the buyer when it lapses.
 // The seller has them after a lapse only when the buyer is gone from the village: then
 // blocked is true and nobody is told of a refund. With both gone there is no purse left to
 // put them in.
 //
 // MUST be called from inside a Command.Fn, once per order (finalizeOrderTerminal).
-func settleCartLoad(w *World, o *Order, terminal OrderState) (refunded int, blocked bool) {
+func settleCartLoad(w *World, o *Order, terminal OrderState, at time.Time) (refunded int, blocked bool) {
 	to := w.Actors[o.SellerID]
 	if buyer := w.Actors[o.BuyerID]; buyer != nil && terminal == OrderStateExpired {
 		to = buyer
@@ -430,7 +431,13 @@ func settleCartLoad(w *World, o *Order, terminal OrderState) (refunded int, bloc
 		return 0, true
 	}
 	// These coins were in a purse of the village before, so no purse can overflow by them.
-	to.Coins += o.Amount
+	amount := o.Amount
+	if driver := w.Actors[o.broughtBy]; driver != nil && terminal == OrderStateDelivered {
+		driver.Coins += o.CartFee
+		amount -= o.CartFee
+		w.RecordCoinPaidForSale(o.SellerID, driver.ID, o.CartFee, at, ServiceOther)
+	}
+	to.Coins += amount
 	if to.ID != o.BuyerID {
 		return 0, true
 	}

@@ -20,6 +20,7 @@ const TESTS := [
     "_test_turned_by_hand_while_it_is_still_behind",
     "_test_loading_after_a_turn",
     "_test_the_cart_is_taken_from_under_him",
+    "_test_no_oxen_at_night",
     "_test_two_carts_and_the_world_read",
     "_test_a_horse_cart",
 ]
@@ -344,6 +345,26 @@ func _test_loading_after_a_turn() -> void:
     _check("the pair", oc.cart.pair_at().distance_to(saw[0]) < 0.5, true)
     _check("the cart behind it", oc.cart.axle_at().distance_to(saw[1]) < 3.0, true)
     _check("facing alike", [oc.cart.cart_facing, oc.cart.team_facing], [saw[2], saw[3]])
+    _done()
+
+
+## At night the cart stands there without its oxen; not before it has come to its place, and
+## in the morning they are back.
+func _test_no_oxen_at_night() -> void:
+    await _build()
+    var oxen := func() -> Array: return [(oc.cart as OxCart)._far.visible, (oc.cart as OxCart)._near.visible]
+    oc.apply(_state(10, 10, "east"))
+    _check("by day they are there", oxen.call(), [true, true])
+    var home := _state(12, 10, "east")
+    home["unhitched"] = true
+    oc.apply(_state(11, 10, "east"))
+    oc.apply(home)
+    _check("on its last steps they still draw it", oxen.call(), [true, true])
+    await _run(4.0)
+    _check("in its place it stands alone", oxen.call(), [false, false])
+    _check("and is still there itself", (oc.cart as OxCart)._cart.visible, true)
+    oc.apply(_state(12, 10, "east"))
+    _check("in the morning they are back", oxen.call(), [true, true])
     _done()
 
 

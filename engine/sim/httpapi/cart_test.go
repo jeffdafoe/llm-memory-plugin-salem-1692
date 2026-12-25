@@ -33,6 +33,8 @@ func TestUmbilicalCart(t *testing.T) {
 		{"a tile and an object", h, "/drive", `{"id":"c","actor_id":"amos","x":3,"y":3,"object_id":"inn"}`, http.StatusBadRequest},
 		{"no such man", h, "/drive", `{"id":"c","actor_id":"nobody","x":3,"y":3}`, http.StatusNotFound},
 		{"no such object", h, "/drive", `{"id":"c","actor_id":"nobody","object_id":"nothing"}`, http.StatusNotFound},
+		{"no cart to send out", h, "/round", `{"id":"c"}`, http.StatusConflict},
+		{"not an operator, round", gated, "/round", `{"id":"c"}`, http.StatusForbidden},
 		{"not an operator", gated, "/place", `{"id":"c","kind":"ox","x":1,"y":1,"facing":"east"}`, http.StatusForbidden},
 		{"not an operator, drive", gated, "/drive", `{"id":"c","actor_id":"amos","x":1,"y":1}`, http.StatusForbidden},
 	} {
@@ -48,8 +50,9 @@ func TestCartOnTheWire(t *testing.T) {
 		cart *sim.Cart
 		want string
 	}{
-		"on the road": {c, `{"id":"c","cart":{"id":"c","kind":"ox","x":12,"y":34,"facing":"west","driver":"amos","load":{"boards":1,"wood":3}}}`},
-		"gone":        {nil, `{"id":"c","cart":null}`},
+		"on the road":   {c, `{"id":"c","cart":{"id":"c","kind":"ox","x":12,"y":34,"facing":"west","driver":"amos","load":{"boards":1,"wood":3}}}`},
+		"for the night": {&sim.Cart{ID: "c", Kind: sim.CartKindOx, At: sim.Position{X: 1, Y: 2}, Facing: "west", Unhitched: true}, `{"id":"c","cart":{"id":"c","kind":"ox","x":1,"y":2,"facing":"west","unhitched":true}}`},
+		"gone":          {nil, `{"id":"c","cart":null}`},
 	} {
 		f, ok := TranslateEvent(&sim.CartChanged{ID: "c", Cart: tc.cart, At: time.Now()})
 		if got, _ := json.Marshal(f.Data); !ok || f.Type != "cart_changed" || string(got) != tc.want {
