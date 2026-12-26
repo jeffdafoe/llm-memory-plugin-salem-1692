@@ -265,14 +265,20 @@ func TestVisitorPlanEmpty(t *testing.T) {
 	}
 }
 
-// A hold of nothing or less is not one that the engine wrote (LLM-1588).
+// A hold of nothing or less, or one without the budget that it came out of, is not one that
+// the engine wrote (LLM-1588).
 func TestVisitorPlanWagesHeldDecode(t *testing.T) {
-	lv := &sim.LoadedVisitor{VisitorState: &sim.VisitorState{}}
-	if err := applyVisitorPlan([]byte(`{"coins": 42, "wages_held": {"3": 8, "4": 0, "5": -2}}`), lv); err != nil {
-		t.Fatalf("applyVisitorPlan: %v", err)
-	}
-	if want := map[sim.LaborID]int{3: 8}; !maps.Equal(lv.VisitorState.WagesHeld, want) {
-		t.Errorf("WagesHeld = %v; want %v", lv.VisitorState.WagesHeld, want)
+	for js, want := range map[string]map[sim.LaborID]int{
+		`{"coins": 42, "spend_budget": 34, "wages_held": {"3": 8, "4": 0, "5": -2}}`: {3: 8},
+		`{"coins": 42, "wages_held": {"3": 8}}`:                                      nil,
+	} {
+		lv := &sim.LoadedVisitor{VisitorState: &sim.VisitorState{}}
+		if err := applyVisitorPlan([]byte(js), lv); err != nil {
+			t.Fatalf("applyVisitorPlan(%s): %v", js, err)
+		}
+		if !maps.Equal(lv.VisitorState.WagesHeld, want) {
+			t.Errorf("%s: WagesHeld = %v; want %v", js, lv.VisitorState.WagesHeld, want)
+		}
 	}
 }
 

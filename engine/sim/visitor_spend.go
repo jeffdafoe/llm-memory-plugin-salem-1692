@@ -35,26 +35,41 @@ import (
 // factor flush with bale proceeds still reads as spent-out once his
 // arrival purse is gone.
 func (a *Actor) SpendableCoins() int {
-	if a.VisitorState == nil {
-		return a.Coins
-	}
-	if a.VisitorState.SpendBudget < a.Coins {
-		return a.VisitorState.SpendBudget
-	}
-	return a.Coins
+	return a.VisitorState.spendable(a.Coins)
 }
 
 // SpendableCoins is the ActorSnapshot mirror of Actor.SpendableCoins, for
 // perception and other read-path consumers working over a published
 // snapshot. Same semantics; the VisitorState clone carries the budget.
 func (a *ActorSnapshot) SpendableCoins() int {
-	if a.VisitorState == nil {
-		return a.Coins
+	return a.VisitorState.spendable(a.Coins)
+}
+
+// spendable is what somebody with this visitor state, nil for a resident, can spend out of a
+// wallet: no more than his budget, and nothing of the wages he has promised (LLM-1588). The
+// promised coins are out of the budget already. They must stay out of the wallet's side too,
+// because a wallet can fall below the budget: a payment that the court orders, or an
+// operator's debit, takes coins and leaves the budget as it is.
+func (vs *VisitorState) spendable(wallet int) int {
+	if vs == nil {
+		return wallet
 	}
-	if a.VisitorState.SpendBudget < a.Coins {
-		return a.VisitorState.SpendBudget
+	if held := vs.promisedWages(); held > 0 {
+		wallet = max(wallet-held, 0)
 	}
-	return a.Coins
+	return min(vs.SpendBudget, wallet)
+}
+
+// promisedWages is the sum of the wages held.
+func (vs *VisitorState) promisedWages() int {
+	total := 0
+	for _, held := range vs.WagesHeld {
+		if held > math.MaxInt-total {
+			return math.MaxInt
+		}
+		total += held
+	}
+	return total
 }
 
 // drawVisitorSpend records amount coins of visitor spending against the
@@ -158,12 +173,5 @@ func (a *ActorSnapshot) PromisedWages() int {
 	if a.VisitorState == nil {
 		return 0
 	}
-	total := 0
-	for _, held := range a.VisitorState.WagesHeld {
-		if held > math.MaxInt-total {
-			return math.MaxInt
-		}
-		total += held
-	}
-	return total
+	return a.VisitorState.promisedWages()
 }

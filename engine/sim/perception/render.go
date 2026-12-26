@@ -1155,12 +1155,13 @@ func renderVisitorPurse(b *strings.Builder, a ActorView) {
 	}
 	const (
 		wages = "set aside for the wages you have promised"
-		spent = " Your buying purse for this journey is spent; trade goods you carry if you still want something.\n"
+		trade = "; trade goods you carry if you still want something.\n"
+		spent = " You have no coins left to spend on this journey" + trade
 	)
 	fmt.Fprintf(b, "Coins in your purse: %d", total)
 	switch {
 	case spendable == 0 && a.PromisedWages <= 0:
-		b.WriteString(" — but all of it is the trip's takings, bound for home." + spent)
+		b.WriteString(" — but all of it is the trip's takings, bound for home. Your buying purse for this journey is spent" + trade)
 	case spendable == 0 && a.VisitorTakings <= 0:
 		b.WriteString(" — but all of it is " + wages + "." + spent)
 	case spendable == 0:

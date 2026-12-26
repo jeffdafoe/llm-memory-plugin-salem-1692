@@ -333,6 +333,44 @@ func TestVisitorWageHeld_Restart(t *testing.T) {
 	}
 }
 
+// A wallet below the budget (the court took coins from him, or an operator did) still keeps
+// the wage.
+func TestVisitorWageHeld_WalletBelowBudget(t *testing.T) {
+	w, stop := visitorHireWorld(t, 10, 20, nil)
+	defer stop()
+	solicitHire(t, w, "anne", 8)
+	wantPurse(t, w, "after the hire", 10, 2, 1)
+	if err := spend(t, w, 3); err == nil {
+		t.Fatal("he spent a coin of the wage he had promised")
+	}
+	if err := spend(t, w, 2); err != nil {
+		t.Fatalf("spending what is his to spend: %v", err)
+	}
+	wantPurse(t, w, "spent out", 8, 0, 1)
+	sweepAt(t, w, hiredAt.Add(4*time.Hour+time.Minute))
+	if got := readActor(t, w, "anne").Coins; got != 8 {
+		t.Errorf("Anne has %d coins, want her 8", got)
+	}
+	wantPurse(t, w, "after he paid", 0, 0, 0)
+}
+
+// A snapshot keeps the holds of its own moment: other goroutines read it while the world
+// goes on.
+func TestVisitorWageHeld_SnapshotKeepsItsOwn(t *testing.T) {
+	w, stop := visitorHireWorld(t, 40, 20, nil)
+	defer stop()
+	solicitHire(t, w, "anne", 8)
+	then := w.Published().Actors["tobias"]
+	sweepAt(t, w, hiredAt.Add(4*time.Hour+time.Minute))
+	wantPurse(t, w, "after he paid", 32, 12, 0)
+	if then.PromisedWages() != 8 || then.SpendableCoins() != 12 {
+		t.Errorf("the earlier snapshot has %d promised and %d to spend, want 8 and 12", then.PromisedWages(), then.SpendableCoins())
+	}
+	if now := w.Published().Actors["tobias"]; now.PromisedWages() != 0 {
+		t.Errorf("the new snapshot still has %d promised", now.PromisedWages())
+	}
+}
+
 // A resident's wage is not held: what he cannot pay in the end, he owes (LLM-1536).
 func TestVisitorWageHeld_ResidentHoldsNothing(t *testing.T) {
 	w, stop := visitorHireWorld(t, 20, 20, nil)

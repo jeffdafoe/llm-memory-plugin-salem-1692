@@ -67,7 +67,7 @@ func TestRenderActor_VisitorPurseSumSaturates(t *testing.T) {
 
 // The purse line with a promised wage in it, with and without takings beside it (LLM-1588).
 func TestRenderActor_PromisedWagesInThePurse(t *testing.T) {
-	const spent = " Your buying purse for this journey is spent; trade goods you carry if you still want something.\n"
+	const spent = " You have no coins left to spend on this journey; trade goods you carry if you still want something.\n"
 	for _, c := range []struct {
 		spendable, wages, takings int
 		want                      string
