@@ -295,6 +295,8 @@ func _ready() -> void:
     # Give camera a reference to the editor for left-click pan coordination
     camera.editor_ref = editor
 
+    camera.find_pc = func() -> Node2D: return world.placed_npcs.get(_pc_actor_id, null)
+
     # Set camera bounds to match the terrain (2x scaled = 32px per tile)
     # Terrain extends into negative tile coordinates, so bounds start negative.
     # pad_x/pad_y live on World — asymmetric after ZBBS-041 (more space north).
@@ -712,6 +714,7 @@ func _build_ui() -> void:
         var sheet: Control = talk_panel_layer.get_input_eating_control()
         if sheet != null:
             camera.register_ui_panel(sheet)
+            camera.talk_sheet = sheet
 
     # Also register the launcher chip — main.gd._input runs before GUI,
     # so the chip's MOUSE_FILTER_STOP alone doesn't keep clicks out of

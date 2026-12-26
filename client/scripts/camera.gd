@@ -1,6 +1,7 @@
 extends Camera2D
 ## Camera with pan (left/middle-click drag or touch drag) and zoom (scroll wheel or pinch).
 ## Clamped to the map bounds so grey void is never visible.
+## Goes along with the player's character on their walks (LLM-1591).
 ##
 ## When editor_active is true, left-click pan is disabled (editor owns left-click).
 ## Middle-click pan always works regardless of editor state.
@@ -37,6 +38,16 @@ func set_zoom_floor(value: float) -> void:
     if zoom.x < ZOOM_MIN or at_floor:
         zoom = Vector2(ZOOM_MIN, ZOOM_MIN)
         _clamp_position()
+
+const ViewFollow := preload("res://scripts/view_follow.gd")
+## A press that moves this far on the screen is a drag, and no tap to walk.
+## main.gd's tap to walk goes by the same length.
+const DRAG_START: float = 10.0
+## The player's character as drawn on the map, or null (set by Main).
+var find_pc: Callable = func() -> Node2D: return null
+## The talk panel, which covers the lower part of the view while it shows.
+var talk_sheet: Control = null
+var _view_follow := ViewFollow.new()
 
 # Map bounds in world coordinates (set by Main after terrain is built)
 var map_bounds: Rect2 = Rect2(0, 0, 2304, 1664)  # 72*32, 52*32
@@ -107,6 +118,10 @@ var modal_open: bool = false
 # Pan state
 var _panning: bool = false
 var _pan_start: Vector2 = Vector2.ZERO
+## Where the press that pans landed, and whether it has become a drag. The drag
+## counts until _follow_pc has seen it, also when it is over by then.
+var _press_at: Vector2 = Vector2.ZERO
+var _dragged: bool = false
 
 ## Two-finger pinch on a touch screen (LLM-704). Godot's web build delivers a
 ## touch pinch as two InputEventScreenDrag streams, never as the trackpad's
@@ -208,8 +223,12 @@ func _clamp_panel_insets() -> Vector4:
 ## edges in their bound math; only the open-time auto-shift is
 ## left-only. Add symmetric branches here when a future panel needs
 ## them.
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
     _follow_pinch()
+    _heed_clamp_panels()
+    _follow_pc(delta)
+
+func _heed_clamp_panels() -> void:
     var current := _clamp_panel_insets()
     if current == _last_clamp_insets:
         return
@@ -303,6 +322,7 @@ func _input(event: InputEvent) -> void:
         var new_zoom: float = clampf(zoom.x * event.factor, ZOOM_MIN, ZOOM_MAX)
         zoom = Vector2(new_zoom, new_zoom)
         _clamp_position()
+        _zoomed()
         get_viewport().set_input_as_handled()
 
     # Pan: middle-click and right-click always, left-click only when editor is not active
@@ -330,6 +350,7 @@ func _input(event: InputEvent) -> void:
             _panning = event.pressed
             if _panning:
                 _pan_start = event.position
+                _press_at = event.position
 
     # Pan motion
     if event is InputEventMouseMotion and _panning:
@@ -354,6 +375,10 @@ func _input(event: InputEvent) -> void:
             return
         var delta: Vector2 = event.position - _pan_start
         _pan_start = event.position
+        # The finger left over from a pinch does not drag the view from him.
+        if not _in_pinch() and event.position.distance_to(_press_at) > DRAG_START:
+            _dragged = true
+            _view_follow.on = false
         position -= delta / zoom
         _clamp_position()
 
@@ -402,6 +427,7 @@ func _follow_pinch() -> void:
     _clamp_position()
     _pinch_span = span
     _pinch_center = center
+    _zoomed()
 
 ## Distance between the first two fingers down, at least PINCH_MIN_SPAN.
 func _touch_span() -> float:
@@ -423,12 +449,73 @@ func _zoom_to(mouse_pos: Vector2, target: float) -> void:
         return
 
     var viewport_size: Vector2 = get_viewport_rect().size
+    # On a walk the view is on its way to him: about any other point it would
+    # swing off and back at each step of the wheel.
+    var pc: Node2D = find_pc.call()
+    if _view_follow.on and _walk_of(pc) != ViewFollow.NO_WALK:
+        mouse_pos = (pc.global_position - position) * old_zoom + viewport_size / 2.0
     var mouse_offset: Vector2 = (mouse_pos - viewport_size / 2.0) / old_zoom
     var new_mouse_offset: Vector2 = (mouse_pos - viewport_size / 2.0) / new_zoom
 
     position += mouse_offset - new_mouse_offset
     zoom = Vector2(new_zoom, new_zoom)
     _clamp_position()
+    _zoomed()
+
+## The player has zoomed. While he stands the view is theirs to look around with;
+## on a walk it stays with him, or he would be out of a closer view in seconds.
+func _zoomed() -> void:
+    if _walk_of(find_pc.call()) != ViewFollow.NO_WALK:
+        _view_follow.stand(position)
+    else:
+        _view_follow.on = false
+
+## Two fingers are down, or the one left over from two.
+func _in_pinch() -> bool:
+    return touch_gesture_was_pinch and not _touches.is_empty()
+
+## The number of the walk he is on.
+func _walk_of(pc: Node2D) -> int:
+    if pc == null or not pc.has_meta("walking"):
+        return ViewFollow.NO_WALK
+    # The step in and out of an outhouse has no number: not a walk of its own.
+    return int(pc.get_meta("walking").get("attempt_id", ViewFollow.NO_WALK))
+
+## Go along with the player's character on their walks: in the middle of what the
+## top bar and the talk panel leave free, as far as the village's edge lets it.
+func _follow_pc(delta: float) -> void:
+    var pc: Node2D = find_pc.call()
+    # A release under a window never comes here, so ask whether a button is down.
+    var pressed: bool = _panning and Input.get_mouse_button_mask() != 0 and not modal_open
+    var held: bool = pressed or (_in_pinch() and not modal_open)
+    var goes: bool = _view_follow.goes(_walk_of(pc), position, held, editor_active or _dragged)
+    _dragged = _dragged and pressed
+    if not goes or pc == null:
+        return
+    if _center_on_tween != null:
+        _center_on_tween.kill()
+    var to: Vector2 = pc.global_position - Vector2(0.0, _free_middle() / zoom.y)
+    var at: Vector2 = _on_pixels(_view_follow.step(to, delta))
+    # The edge takes a slow tablet a millisecond to go through: only for a move.
+    if at != position:
+        position = _on_pixels(_clamp_position_value(at))
+
+## How far below the middle of the screen the middle of its free part is.
+func _free_middle() -> float:
+    var height: float = get_viewport_rect().size.y
+    var top: float = _top_bar_height()
+    var bottom: float = height
+    if is_instance_valid(talk_sheet) and talk_sheet.is_visible_in_tree():
+        bottom = clampf(talk_sheet.get_global_rect().position.y, top, height)
+    return (top + bottom - height) / 2.0
+
+## The nearest place that puts the world's origin on a whole screen pixel. Between
+## two, each sprite rounds by itself, and a moving view makes them tremble.
+func _on_pixels(at: Vector2) -> Vector2:
+    var half_view: Vector2 = get_viewport_rect().size / 2.0
+    var stretch: Vector2 = get_viewport().get_final_transform().get_scale()
+    var origin: Vector2 = ((half_view - at * zoom) * stretch).round()
+    return (half_view - origin / stretch) / zoom
 
 ## Keep the camera within the village's edge (_clamp_position_value).
 func _clamp_position() -> void:
@@ -467,10 +554,13 @@ func _clamp_position_value(target: Vector2) -> Vector2:
     # How far left the view may go depends on how high it is, and the other way
     # round: the second pass settles the corners.
     for _pass in 2:
+        var before := out
         out.x = _clamp_axis(out.x, _limits_across("west", "east", out.y, half_view.y),
                 half_view.x, insets.x / zoom.x, insets.y / zoom.x)
         out.y = _clamp_axis(out.y, _limits_across("north", "south", out.x, half_view.x),
                 half_view.y, insets.z / zoom.y, insets.w / zoom.y)
+        if out == before:
+            break
     return out
 
 ## One axis of the clamp. When all there is to see is narrower than the view,
