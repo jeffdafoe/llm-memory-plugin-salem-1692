@@ -19,8 +19,10 @@ extends SceneTree
 ##   - the village's breeze stays between calm and breezy, is the same for the
 ##     same place and time, rolls west to east at BREEZE_SPEED, and has both
 ##     calms and blows across a day;
-##   - the painted puffs are whole, are not a regular figure such as a star
-##     (LLM-1590) and are not one another turned, at every size drawn.
+##   - none of the painted puffs looks like a regular figure such as a star
+##     (LLM-1590), or much like another one turned;
+##   - every size of them on the sheet holds about the smoke its radius says,
+##     and each radius drawn finds its row.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/bloomery_smoke_test.gd
@@ -39,6 +41,7 @@ const TESTS := [
     "_test_smoke_follows_the_workers",
     "_test_village_breeze",
     "_test_puffs_are_uneven",
+    "_test_puff_sizes",
 ]
 
 const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
@@ -207,23 +210,12 @@ func _test_pall_levels_and_spreads() -> void:
     var puff := {"age": LIFE_CHECK, "rise": ChimneySmoke.RISE}
     _check("a chimney's smoke keeps rising", chimney._height(puff) > chimney._height({"age": LIFE_CHECK / 2.0}), true)
     chimney.free()
-    _check("big puffs come in steps of 4 px", ChimneySmoke.radius_step(101), 100)
-    _check("small puffs keep every size", ChimneySmoke.radius_step(17), 17)
-    # A chimney's puff at radius 27 draws at 27, as before; the stack's steps.
-    var grown := {"age": 1.0, "largest": 27}
-    chimney = ChimneySmoke.new()
-    chimney.life = 1.0
-    _check("a chimney draws every radius (27)", chimney._radius(grown), 27)
-    chimney.free()
+    # Puffs swell a pixel at a time, the stack's too.
     stack = ChimneySmoke.new()
     stack.stack()
     stack.life = 1.0
-    _check("the stack's puffs step (27 -> 24)", stack._radius(grown), 24)
+    _check("the stack draws every radius (27)", stack._radius({"age": 1.0, "largest": 27}), 27)
     stack.free()
-    var haze = ChimneySmoke.new()
-    haze.haze()
-    _check("the haze's puffs step too", haze.stepped, true)
-    haze.free()
     _done()
 
 
@@ -712,18 +704,16 @@ func _alike(a: PackedByteArray, b: PackedByteArray) -> float:
 
 
 func _test_puffs_are_uneven() -> void:
-    var puffs: Array[Image] = ChimneySmoke.painted_puffs()
-    _check("puffs — several shapes", puffs.size() >= 6, true)
+    var sheet: Image = ChimneySmoke.PUFFS.get_image()
+    var largest: int = ChimneySmoke.PUFF_RADII[0]
+    var puffs := []
     var grids := []
-    for i in puffs.size():
-        var img: Image = puffs[i]
-        _check("puff %d — its cell" % i, img.get_size(), Vector2i(ChimneySmoke.PUFF_CELL, ChimneySmoke.PUFF_CELL))
-        _check("puff %d — whole, clear of its cell's edge" % i, Rect2i(1, 1, ChimneySmoke.PUFF_CELL - 2, ChimneySmoke.PUFF_CELL - 2).encloses(img.get_used_rect()), true)
-        var grid := _smoke_grid(img)
-        grids.append(grid)
+    for i in ChimneySmoke.PUFF_SHAPES:
+        puffs.append(sheet.get_region(Rect2i(ChimneySmoke.puff_cell(largest, i))))
+        grids.append(_smoke_grid(puffs[i]))
         # A figure of n points looks the same turned an n-th of the way round.
         for n in range(2, 9):
-            var alike := _alike(grid, _smoke_grid(img, TAU / n))
+            var alike := _alike(grids[i], _smoke_grid(puffs[i], TAU / n))
             _check("puff %d — not a figure of %d points (%.2f)" % [i, n, alike], alike < 0.8, true)
     for a in puffs.size():
         for b in range(a + 1, puffs.size()):
@@ -731,16 +721,40 @@ func _test_puffs_are_uneven() -> void:
             for turn in 24:
                 most = maxf(most, _alike(grids[a], _smoke_grid(puffs[b], TAU * turn / 24.0)))
             _check("puffs %d and %d — not the same one turned (%.2f)" % [a, b, most], most < 0.85, true)
-    # Every size drawn holds about the smoke of a disc of its radius: a long
-    # puff less, as its cell stops it. At a wisp's 1 px it is only a few pixels.
-    for r: int in [1, 2, 4, 16, ChimneySmoke.SHAPE_MOST]:
-        for i in puffs.size():
-            var drawn: Image = ChimneySmoke._puff(r, i).get_image()
-            _check("puff %d at %d px — its size" % [i, r], drawn.get_width(), 2 * ChimneySmoke._reach(r))
+    _done()
+
+
+func _test_puff_sizes() -> void:
+    var sheet: Image = ChimneySmoke.PUFFS.get_image()
+    var whole := Rect2i(Vector2i.ZERO, sheet.get_size())
+    for r: int in ChimneySmoke.PUFF_RADII:
+        for i in ChimneySmoke.PUFF_SHAPES:
+            var cell := Rect2i(ChimneySmoke.puff_cell(r, i))
+            _check("puff %d at %d px — a cell of its own size" % [i, r], cell.size, Vector2i.ONE * ChimneySmoke.PUFF_SPAN * r)
+            _check("puff %d at %d px — on the sheet" % [i, r], whole.encloses(cell), true)
             var smoke := 0.0
-            for y in drawn.get_height():
-                for x in drawn.get_width():
-                    smoke += drawn.get_pixel(x, y).a
+            for y in range(cell.position.y, cell.end.y):
+                for x in range(cell.position.x, cell.end.x):
+                    smoke += sheet.get_pixel(x, y).a
+            # About a disc's; a long puff less, as its cell stops it.
             var share: float = smoke / (PI * r * r)
-            _check("puff %d at %d px — as much smoke as its radius says (%.2f)" % [i, r, share], share > 0.5 and share < (2.5 if r == 1 else 1.0), true)
+            _check("puff %d at %d px — as much smoke as its radius says (%.2f)" % [i, r, share], share > 0.4 and share < 1.2, true)
+            # What the client leaves undrawn is clear.
+            if r >= ChimneySmoke.PUFF_TRIM_FROM:
+                var drawn: Rect2 = ChimneySmoke._trimmed(cell, i)
+                var lost := 0
+                for y in range(cell.position.y, cell.end.y):
+                    for x in range(cell.position.x, cell.end.x):
+                        if sheet.get_pixel(x, y).a > 0.0 and not drawn.encloses(Rect2(x, y, 1, 1)):
+                            lost += 1
+                _check("puff %d at %d px — drawn whole" % [i, r], lost, 0)
+            # Nothing of it lies in the gap to the next one.
+            var spill := 0.0
+            for y in range(cell.position.y, cell.end.y):
+                for g in ChimneySmoke.PUFF_GAP:
+                    spill += sheet.get_pixel(cell.end.x + g, y).a if cell.end.x + g < sheet.get_width() else 0.0
+            _check("puff %d at %d px — a clear gap after it" % [i, r], spill, 0.0)
+    # A size between two rows shrinks the larger; past the largest, it is stretched.
+    for want in [[1, 1], [5, 6], [13, 16], [17, 24], [49, 64], [64, 64], [200, 64]]:
+        _check("a puff of %d px — from the row of %d" % want, ChimneySmoke.puff_cell(want[0], 0).size.x, float(ChimneySmoke.PUFF_SPAN * want[1]))
     _done()

@@ -6,14 +6,15 @@
 
 An image model painted them, white on black, on one page
 (paintings/smoke-puffs.webp, its prompt in paintings/smoke-puffs.json). Writes
-client/assets/smoke/puffs.png: one row of square cells, a puff in the middle of
-each. How bright the painting is becomes how thick the smoke is, and the
+client/assets/smoke/puffs.png: a row of square cells for each radius in RADII,
+one cell a puff, so the client shrinks nothing and draws all the smoke from one
+picture. How bright the painting is becomes how thick the smoke is, and the
 picture's own colour is only a light grey shade, as the client tints it: soot
 for a forge, pale for a hearth.
 
-Every puff has as much smoke in it as a disc of radius RADIUS, so a puff the
-client draws at a radius is as big as that radius says whatever its shape; a
-long one reaches further out, up to the cell's edge.
+Every puff has about as much smoke in it as a disc of its row's radius, so a
+puff the client draws at a radius is as big as that radius says whatever its
+shape; a long one reaches further out, up to the cell's edge.
 """
 
 import argparse
@@ -31,8 +32,11 @@ OUT_DIR = os.path.join(ROOT, "client", "assets", "smoke")
 SCRIPT = os.path.join(ROOT, "client", "scripts", "chimney_smoke.gd")
 NAME = "puffs.png"
 
-CELL = 192
-RADIUS = 64
+RADII = (64, 48, 32, 24, 16, 12, 8, 6, 4, 3, 2, 1)  # a row each, from the top
+SPAN = 3                # a cell's side, in radii
+GAP = 2                 # clear px between cells
+TRIM = 24               # the client trims a cell by this many parts of its side
+TRIM_FROM = 8           # and only from this radius up
 FILL = 0.8              # a disc's thickness, for the measure above
 # Each puff's box on the painting: left, top, right, bottom. The page's other
 # two have flat undersides, like clouds in a sky, and are left out.
@@ -42,6 +46,7 @@ BOXES = [
 ]
 BLACK = 24              # as dark as this is the page
 WHITE = 215             # as bright as this is the thickest smoke
+TONES = 31              # steps from clear to thickest: flat tones, a small file
 SHADE = (0.74, 1.0)     # the picture's own grey, thin smoke to thick
 
 
@@ -56,20 +61,55 @@ def cut(page, box):
     return thick[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
 
 
+def cell(thick, radius):
+    """A puff in the middle of its cell, at this radius: its thickness."""
+    side = SPAN * radius
+    scale = (FILL * np.pi * radius ** 2 / thick.sum()) ** 0.5
+    scale = min(scale, side * 0.98 / max(thick.shape))
+    h, w = (max(1, round(n * scale)) for n in thick.shape)
+    small = np.asarray(Image.fromarray(thick).resize((w, h), Image.LANCZOS)).clip(0, 1)
+    out = np.zeros((side, side), dtype=np.float32)
+    x, y = (side - w) // 2, (side - h) // 2
+    out[y:y + h, x:x + w] = small
+    return out
+
+
 def paint():
     page = np.asarray(Image.open(PAINTING).convert("L"), dtype=np.float32)
-    sheet = np.zeros((CELL, CELL * len(BOXES)), dtype=np.float32)
-    for i, box in enumerate(BOXES):
-        thick = cut(page, box)
-        scale = (FILL * np.pi * RADIUS ** 2 / thick.sum()) ** 0.5
-        scale = min(scale, (CELL - 4) / max(thick.shape))
-        h, w = (max(1, round(n * scale)) for n in thick.shape)
-        small = np.asarray(Image.fromarray(thick).resize((w, h), Image.LANCZOS)).clip(0, 1)
-        x, y = i * CELL + (CELL - w) // 2, (CELL - h) // 2
-        sheet[y:y + h, x:x + w] = small
+    puffs = [cut(page, box) for box in BOXES]
+    size = (sum(SPAN * r + GAP for r in RADII), len(BOXES) * (SPAN * RADII[0] + GAP))
+    sheet = np.zeros(size, dtype=np.float32)
+    top = 0
+    for radius in RADII:
+        side = SPAN * radius
+        for i, thick in enumerate(puffs):
+            left = i * (side + GAP)
+            sheet[top:top + side, left:left + side] = cell(thick, radius)
+        top += side + GAP
+    sheet = (sheet * TONES).round() / TONES
     grey = SHADE[0] + (SHADE[1] - SHADE[0]) * sheet
     out = np.stack([grey, grey, grey, sheet], -1)
     return Image.fromarray((out * 255).round().astype(np.uint8), "RGBA")
+
+
+def trims(image):
+    """The part of its cell each puff lies in, at every radius the client trims:
+    left, top, width and height, in TRIMths of the cell's side."""
+    alpha = np.asarray(image)[..., 3]
+    found = [[TRIM, TRIM, 0, 0] for _ in BOXES]
+    top = 0
+    for radius in RADII:
+        side = SPAN * radius
+        for i, box in enumerate(found):
+            left = i * (side + GAP)
+            ys, xs = np.nonzero(alpha[top:top + side, left:left + side])
+            if radius >= TRIM_FROM:
+                box[0] = min(box[0], int(xs.min() * TRIM // side))
+                box[1] = min(box[1], int(ys.min() * TRIM // side))
+                box[2] = max(box[2], int(-(-(xs.max() + 1) * TRIM // side)))
+                box[3] = max(box[3], int(-(-(ys.max() + 1) * TRIM // side)))
+        top += side + GAP
+    return [[x, y, right - x, bottom - y] for x, y, right, bottom in found]
 
 
 def check(path, image):
@@ -79,10 +119,11 @@ def check(path, image):
         wrong.append("%s is not a fresh paint" % NAME)
     with open(SCRIPT, encoding="utf-8") as f:
         script = f.read()
-    for name, value in (("PUFF_CELL", CELL), ("PUFF_RADIUS", RADIUS)):
-        found = re.search(r"^const %s := (\d+)" % name, script, re.M)
-        if not found or int(found.group(1)) != value:
-            wrong.append("chimney_smoke.gd %s should be %d" % (name, value))
+    for name, value in (("PUFF_SHAPES", len(BOXES)), ("PUFF_RADII", list(RADII)), ("PUFF_SPAN", SPAN), ("PUFF_GAP", GAP),
+                        ("PUFF_TRIM", TRIM), ("PUFF_TRIM_FROM", TRIM_FROM), ("PUFF_TRIMS", trims(image))):
+        found = re.search(r"^const %s := (.+)$" % name, script, re.M)
+        if not found or found.group(1).strip() != str(value):
+            wrong.append("chimney_smoke.gd %s should be %s" % (name, value))
     return wrong
 
 

@@ -162,9 +162,6 @@ var vary := 0.0
 ## is up, px/s either way at most (each its own, from 0).
 var ceiling := 0.0
 var splay := 0.0
-## Whether big puffs are drawn from a few shapes (radius_step): the Bloomery's
-## huge puffs are; a chimney's draw every radius as before.
-var stepped := false
 ## Whether the smoke comes in bursts (the Bloomery's stack and haze), and the burst held
 ## for the render check (set_burst; below 0: the clock's).
 var bursts := false
@@ -176,8 +173,6 @@ var _held_burst := -1.0
 var _haze := false
 var _held_breeze := -1.0
 
-## Puffs by radius, in each painted shape, made once.
-static var _shapes: Dictionary = {}
 var _puffs: Array = []      # {age, x, sway, shape}
 var _next := 0.0
 var _clock := 0.0
@@ -202,7 +197,6 @@ func stack() -> void:
     vary = STACK_VARY
     ceiling = STACK_CEILING
     splay = STACK_SPLAY
-    stepped = true
     bursts = true
 
 
@@ -217,7 +211,6 @@ func haze() -> void:
     smallest = HAZE_SMALLEST
     splay = HAZE_SPLAY
     vary = HAZE_VARY
-    stepped = true
     bursts = true
     trickle_every = HAZE_TRICKLE_EVERY
 
@@ -342,7 +335,7 @@ func _process(delta: float) -> void:
     if lit and _next <= 0.0:
         var burst := burst_here() if bursts else 1.0
         _next = lerpf(trickle_every, every, burst) * randf_range(0.6, 1.5)
-        var puff := {"age": 0.0, "x": 0.0, "sway": randf() * TAU, "shape": randi() % painted_puffs().size()}
+        var puff := {"age": 0.0, "x": 0.0, "sway": randf() * TAU, "shape": randi() % PUFF_SHAPES}
         if bursts and not _haze:
             puff["largest"] = lerpf(TRICKLE_LARGEST, largest, burst)
             puff["soot"] = TRICKLE_SOOT.lerp(soot, burst)
@@ -403,13 +396,13 @@ func _draw() -> void:
         var new_colour: Color = puff.get("soot", soot) + Color(tone, tone, tone, 0.0)
         var color := new_colour.lerp(puff.get("thin", thin), t)
         color.a = new_colour.a * minf(1.0, age / 0.3) * pow(1.0 - t, 1.2)
-        var reach := _reach(r)
-        var corner := (flue + at).round() - Vector2(reach, reach)
-        if r <= SHAPE_MOST:
-            draw_texture(_puff(r, puff["shape"]), corner, color)
-        else:
-            # Bigger than any shape made: the largest, stretched.
-            draw_texture_rect(_puff(SHAPE_MOST, puff["shape"]), Rect2(corner, Vector2(2 * reach, 2 * reach)), false, color)
+        var size := Vector2.ONE * PUFF_SPAN * r
+        var to := Rect2((flue + at - size / 2.0).round(), size)
+        var from := puff_cell(r, puff["shape"])
+        if r >= PUFF_TRIM_FROM:
+            to = _trimmed(to, puff["shape"])
+            from = _trimmed(from, puff["shape"])
+        draw_texture_rect_region(PUFFS, to, from, color)
 
 
 ## How high a puff is above where it started, px: it climbs at its rise,
@@ -425,58 +418,44 @@ func _height(puff: Dictionary) -> float:
 
 
 ## A puff's radius as drawn now (px): it swells from smallest to its largest
-## over its life, by its own scale; stepped (radius_step) on the Bloomery.
+## over its life, by its own scale.
 func _radius(puff: Dictionary) -> int:
     var t: float = puff["age"] / life
-    var r := int(round(lerpf(puff.get("smallest", smallest), puff.get("largest", largest), sqrt(t)) * puff.get("scale", 1.0)))
-    return radius_step(r) if stepped else r
+    return int(round(lerpf(puff.get("smallest", smallest), puff.get("largest", largest), sqrt(t)) * puff.get("scale", 1.0)))
 
 
-## A stepped puff's radius: above 24 px, in steps of 4, so few shapes are made
-## (each is made once, while the smoke plays).
-static func radius_step(r: int) -> int:
-    return r - r % 4 if r > 24 else r
+## The puffs, painted (tools/landscape-art/smoke_puffs.py). Painted, as a shape
+## made by formula shows its rule where puffs stand apart: a wave round the edge
+## was a star (LLM-1590). One sheet holds every size, so all the smoke in the
+## air goes to the graphics card together: a row for each radius in PUFF_RADII
+## from the top, PUFF_SHAPES square cells in it, each PUFF_SPAN radii wide and
+## PUFF_GAP px from the next. A puff has as much smoke as a disc of its radius.
+const PUFFS := preload("res://assets/smoke/puffs.png")
+const PUFF_SHAPES := 7
+const PUFF_RADII := [64, 48, 32, 24, 16, 12, 8, 6, 4, 3, 2, 1]
+const PUFF_SPAN := 3
+const PUFF_GAP := 2
+## The part of its cell each puff lies in, from radius PUFF_TRIM_FROM up: left,
+## top, width and height, in PUFF_TRIMths of the cell's side. Only that part is
+## drawn, as a tablet spends as long on clear pixels as on smoke.
+const PUFF_TRIM := 24
+const PUFF_TRIM_FROM := 8
+const PUFF_TRIMS := [[1, 0, 22, 24], [1, 3, 22, 18], [1, 3, 22, 18], [1, 2, 22, 19], [0, 2, 24, 20], [2, 0, 20, 24], [0, 2, 23, 20]]
 
 
-## The largest puff shape made (px): the painting's own size. A bigger puff
-## stretches it.
-const SHAPE_MOST := PUFF_RADIUS
-
-## The puffs, painted (tools/landscape-art/smoke_puffs.py): a row of square
-## cells PUFF_CELL px wide, each with one puff that holds as much smoke as a
-## disc of radius PUFF_RADIUS. Painted, as a shape made by formula shows its
-## rule where puffs stand apart: a wave round the edge was a star (LLM-1590).
-const PUFFS := "res://assets/smoke/puffs.png"
-const PUFF_CELL := 192
-const PUFF_RADIUS := 64
+static func _trimmed(cell: Rect2, shape: int) -> Rect2:
+    var trim: Array = PUFF_TRIMS[shape]
+    var part := cell.size / PUFF_TRIM
+    return Rect2(cell.position + Vector2(trim[0], trim[1]) * part, Vector2(trim[2], trim[3]) * part)
 
 
-## The painted puffs, one picture each, read off the sheet once.
-static var _painted: Array[Image] = []
-
-
-static func painted_puffs() -> Array[Image]:
-    if _painted.is_empty():
-        var sheet: Image = (load(PUFFS) as Texture2D).get_image()
-        for i in sheet.get_width() / PUFF_CELL:
-            _painted.append(sheet.get_region(Rect2i(i * PUFF_CELL, 0, PUFF_CELL, PUFF_CELL)))
-    return _painted
-
-
-## How far a puff of radius r reaches from its middle at most, px: a long one
-## goes well past the radius.
-static func _reach(r: int) -> int:
-    return ceili(r * PUFF_CELL / (2.0 * PUFF_RADIUS))
-
-
-## Painted puff `shape` at radius r, 2 * _reach(r) px square.
-static func _puff(r: int, shape: int) -> Texture2D:
-    var puffs := painted_puffs()
-    var key := r * puffs.size() + shape
-    if not _shapes.has(key):
-        var img: Image = puffs[shape].duplicate()
-        var side := 2 * _reach(r)
-        # Trilinear averages the pixels it drops; the others skip them.
-        img.resize(side, side, Image.INTERPOLATE_TRILINEAR)
-        _shapes[key] = ImageTexture.create_from_image(img)
-    return _shapes[key]
+## Where on the sheet painted puff `shape` is, to draw it at radius r: in the
+## smallest row that is not smaller than r, or the largest there is.
+static func puff_cell(r: int, shape: int) -> Rect2:
+    var top := 0
+    for i in PUFF_RADII.size():
+        var side: int = PUFF_SPAN * PUFF_RADII[i]
+        if i == PUFF_RADII.size() - 1 or PUFF_RADII[i + 1] < r:
+            return Rect2(shape * (side + PUFF_GAP), top, side, side)
+        top += side + PUFF_GAP
+    return Rect2()
