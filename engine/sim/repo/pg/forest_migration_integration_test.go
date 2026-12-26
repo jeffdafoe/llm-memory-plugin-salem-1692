@@ -275,7 +275,7 @@ func TestIntegration_ForestRest(t *testing.T) {
 	must(`UPDATE village_object SET x = -1392, y = -176 WHERE id = $1`, forestRange)
 	must(`UPDATE asset_state SET state = 'gone' WHERE state = 'growth-1' AND asset_id = '019e5f00-c401-7a10-9e00-000001527019'`)
 	refused("a birch without the look of a stump", "with a look")
-	must(`UPDATE asset_state SET state = 'growth-1' WHERE state = 'gone'`)
+	must(`UPDATE asset_state SET state = 'growth-1' WHERE state = 'gone' AND asset_id = '019e5f00-c401-7a10-9e00-000001527019'`)
 	if n := number(trees); n != forestTrees {
 		t.Fatalf("after the refusals: %d trees, want %d", n, forestTrees)
 	}
@@ -345,27 +345,48 @@ func TestIntegration_ForestRest(t *testing.T) {
 	}
 }
 
-// TestIntegration_ForestOutlivesACheckpoint: in the order of the live village, with the
-// sawmill on the range's place before the other 49 trees come, the engine loads all 80,
-// and its saves keep them and their logs.
+// TestIntegration_ForestOutlivesACheckpoint: in the order of the live village. The engine
+// has saved the first trees and the sawmill on the range's place before the other 49 come;
+// it loads all 80, and its next saves keep them, their stages and their logs.
 func TestIntegration_ForestOutlivesACheckpoint(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
 	seedArcheryRange(t, f)
-	for _, sql := range []string{forestSQL(t, "up"), sawSQL(t, "up"), forestSQL(t, "rest up")} {
+	apply := func(sql string) {
+		t.Helper()
 		if _, err := f.Pool.Exec(ctx, sql); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for range 2 {
+	loadAndSave := func() {
+		t.Helper()
 		w := loadBuryingWorld(ctx, t, f)
 		if err := SaveWorld(ctx, NewRepository(f.Pool), w.BuildCheckpointSnapshot()); err != nil {
 			t.Fatalf("SaveWorld: %v", err)
 		}
 	}
-	const logs = `SELECT count(*) FROM village_object o JOIN object_refresh r ON r.object_id = o.id
-	               WHERE r.gather_item = 'log' AND r.max_quantity = 6 AND r.available_quantity = `
-	if full, cut := buryingCount(t, f, logs+"6"), buryingCount(t, f, logs+"0"); full != 25+43 || cut != 6+6 {
-		t.Errorf("after two saves: %d full trees and %d that grow, want 68 and 12", full, cut)
+	generation := func() int { return buryingCount(t, f, `SELECT max(snapshot_gen) FROM object_refresh`) }
+	apply(forestSQL(t, "up"))
+	apply(sawSQL(t, "up"))
+	planted := generation()
+	loadAndSave()
+	loadAndSave()
+	if saved := generation(); saved <= planted {
+		t.Fatalf("the saves left the trees at generation %d, planted at %d", saved, planted)
+	}
+	apply(forestSQL(t, "rest up"))
+	loadAndSave()
+	loadAndSave()
+	const kept = `SELECT count(*) FROM village_object o JOIN object_refresh r ON r.object_id = o.id
+	               WHERE r.gather_item = 'log' AND (r.available_quantity = 6) = (o.current_state LIKE '%growth-4') AND r.available_quantity IN (0, 6)
+	                 AND o.id::text BETWEEN '019e5f00-c401-7a10-9e00-0000152710' || $1 AND '019e5f00-c401-7a10-9e00-0000152710' || $2`
+	if n := buryingCount(t, f, kept, "01", "49"); n != forestRest {
+		t.Errorf("after two saves: %d of the new trees, want %d", n, forestRest)
+	}
+	if n := buryingCount(t, f, kept, "50", "80"); n != forestTrees {
+		t.Errorf("after two saves: %d of the first trees, want %d", n, forestTrees)
+	}
+	if n := buryingCount(t, f, `SELECT count(*) FROM object_refresh WHERE gather_item = 'log' AND available_quantity = 6`); n != 25+43 {
+		t.Errorf("after two saves: %d full trees, want 68", n)
 	}
 }
