@@ -90,24 +90,24 @@ BEGIN
         RETURN;     -- planted already
     END IF;
 
-    -- Each on open grass, nothing in its tile, and a clear tile between it and the thick
-    -- woods (8), which nobody enters. Tiles count from world (0, 0); their place in the
+    -- Each on open grass, nothing in its tile, the same of the tile south of it, and a clear
+    -- tile between it and the thick woods (8), which nobody enters. Tiles count from world (0, 0); their place in the
     -- grid is worked out from its size.
     SELECT width, height, data INTO wide, high, land FROM village_terrain WHERE id = 1;
     IF NOT FOUND OR (wide, high) <> (260, 204) OR length(land) <> wide * high THEN
         RAISE EXCEPTION 'LLM-1527b: the land is % by %, not one this knows', wide, high;
     END IF;
-    SELECT count(*) INTO bad
+    SELECT count(DISTINCT t.id) INTO bad
       FROM llm1527b_tree t, generate_series(-1, 1) dx, generate_series(-1, 1) dy,
            LATERAL (SELECT get_byte(land, ((floor(t.y / 32) + dy + high - 68) * wide + floor(t.x / 32) + dx + wide - 160)::integer) AS ground) g
-     WHERE g.ground = 8 OR (dx = 0 AND dy = 0 AND g.ground NOT IN (2, 3));
+     WHERE g.ground = 8 OR (dx = 0 AND dy IN (0, 1) AND g.ground NOT IN (2, 3));
     IF bad > 0 THEN
         RAISE EXCEPTION 'LLM-1527b: % tree(s) would not stand on open grass', bad;
     END IF;
-    SELECT count(*) INTO bad
-      FROM llm1527b_tree t JOIN village_object o ON o.attached_to IS NULL JOIN asset a ON a.id = o.asset_id
+    SELECT count(DISTINCT t.id) INTO bad
+      FROM llm1527b_tree t CROSS JOIN generate_series(0, 1) dy JOIN village_object o ON o.attached_to IS NULL JOIN asset a ON a.id = o.asset_id
      WHERE floor(t.x / 32) BETWEEN floor(o.x / 32) - a.footprint_left AND floor(o.x / 32) + a.footprint_right
-       AND floor(t.y / 32) BETWEEN floor(o.y / 32) - a.footprint_top AND floor(o.y / 32) + a.footprint_bottom;
+       AND floor(t.y / 32) + dy BETWEEN floor(o.y / 32) - a.footprint_top AND floor(o.y / 32) + a.footprint_bottom;
     IF bad > 0 THEN
         RAISE EXCEPTION 'LLM-1527b: something stands where % tree(s) would', bad;
     END IF;
@@ -123,12 +123,13 @@ BEGIN
     INSERT INTO object_refresh (object_id, attribute, amount, available_quantity, max_quantity, refresh_mode, refresh_period_hours, last_refresh_at, gather_item, snapshot_gen)
     SELECT t.id, NULL, 0, CASE WHEN t.grown IS NULL THEN 6 ELSE 0 END, 6, 'periodic', 672, now() - make_interval(hours => t.grown), 'log', refresh_gen
       FROM llm1527b_tree t;
-    SELECT count(*) INTO bad FROM village_object o JOIN llm1527b_tree t ON t.id = o.id JOIN object_refresh r ON r.object_id = o.id;
+    SELECT count(*) INTO bad FROM village_object o JOIN llm1527b_tree t ON t.id = o.id JOIN object_refresh r ON r.object_id = o.id
+      JOIN asset_state s ON s.asset_id = o.asset_id AND s.state = o.current_state;
     IF bad <> 49 THEN
-        RAISE EXCEPTION 'LLM-1527b: planted % trees, want 49', bad;
+        RAISE EXCEPTION 'LLM-1527b: planted % trees with a look, want 49', bad;
     END IF;
 
-    -- Nobody is left standing in a trunk. The tile south of every tree is open grass.
+    -- Nobody is left standing in a trunk.
     -- The down leaves him there: he only took a step.
     UPDATE actor a SET current_y = floor(a.current_y) + 1 FROM llm1527b_tree t
      WHERE floor(a.current_x) = floor(t.x / 32) AND floor(a.current_y) = floor(t.y / 32) AND a.inside_structure_id IS NULL;

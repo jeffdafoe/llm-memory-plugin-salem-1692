@@ -249,6 +249,7 @@ func TestIntegration_ForestRest(t *testing.T) {
 	must(`INSERT INTO village_object (id, x, y, asset_id, display_name, placed_by, snapshot_gen)
 	      VALUES ($1, -1392, -176, '84a2e5af-59c7-4484-b272-2c577afb2c76', '', 'wendy', 7)`, forestRange)
 	must(forestSQL(t, "up"))
+	must(`UPDATE object_refresh SET snapshot_gen = 5`)
 	var before string
 	if err := f.Pool.QueryRow(ctx, first).Scan(&before); err != nil {
 		t.Fatal(err)
@@ -264,10 +265,17 @@ func TestIntegration_ForestRest(t *testing.T) {
 	setLand()
 	refused("a tree on a road", "open grass")
 	land[wood] = sim.TerrainDarkGrass
+	land[wood+sim.MapW] = sim.TerrainShallowWater
+	setLand()
+	refused("water on the tile south of a tree", "open grass")
+	land[wood+sim.MapW] = sim.TerrainDarkGrass
 	setLand()
 	must(`UPDATE village_object SET x = -2447, y = -3926 + 8 * 32 WHERE id = $1`, forestRange)
 	refused("a tree in a building's footprint", "something stands")
 	must(`UPDATE village_object SET x = -1392, y = -176 WHERE id = $1`, forestRange)
+	must(`UPDATE asset_state SET state = 'gone' WHERE state = 'growth-1' AND asset_id = '019e5f00-c401-7a10-9e00-000001527019'`)
+	refused("a birch without the look of a stump", "with a look")
+	must(`UPDATE asset_state SET state = 'growth-1' WHERE state = 'gone'`)
 	if n := number(trees); n != forestTrees {
 		t.Fatalf("after the refusals: %d trees, want %d", n, forestTrees)
 	}
@@ -280,7 +288,7 @@ func TestIntegration_ForestRest(t *testing.T) {
 	const whole = `SELECT count(*) FROM village_object o JOIN object_refresh r ON r.object_id = o.id
 	                 JOIN asset a ON a.id = o.asset_id JOIN asset_state s ON s.asset_id = a.id AND s.state = o.current_state
 	                WHERE o.id::text BETWEEN '019e5f00-c401-7a10-9e00-000015271001' AND '019e5f00-c401-7a10-9e00-000015271049'
-	                  AND o.placed_by = 'home' AND o.snapshot_gen = 7 AND o.owner_actor_id IS NULL
+	                  AND o.placed_by = 'home' AND o.snapshot_gen = 7 AND r.snapshot_gen = 5 AND o.owner_actor_id IS NULL
 	                  AND a.name LIKE 'Forest ' || CASE o.display_name WHEN 'White Pine' THEN 'Pine' WHEN 'Red Oak' THEN 'Oak' WHEN 'Sugar Maple' THEN 'Maple'
 	                                                                   WHEN 'White Ash' THEN 'Ash' WHEN 'Paper Birch' THEN 'Birch' ELSE o.display_name END || '%'
 	                  AND o.loiter_offset_x = 0 AND o.loiter_offset_y = 0 AND r.gather_item = 'log' AND r.max_quantity = 6
@@ -289,6 +297,12 @@ func TestIntegration_ForestRest(t *testing.T) {
 	                      ELSE r.available_quantity = 0 AND o.current_state = 'growth-' || (1 + floor(extract(epoch FROM now() - r.last_refresh_at) / 3600 / 224)) END`
 	if n := number(whole); n != forestRest {
 		t.Errorf("%d trees are whole, want %d", n, forestRest)
+	}
+	// Which of the three of a kind: a white pine, a chestnut, an ash.
+	if n := number(`SELECT count(*) FROM village_object o JOIN asset a ON a.id = o.asset_id
+	                 WHERE (o.id::text, a.name) IN (('019e5f00-c401-7a10-9e00-000015271001', 'Forest Pine 2'),
+	                       ('019e5f00-c401-7a10-9e00-000015271020', 'Forest Chestnut 3'), ('019e5f00-c401-7a10-9e00-000015271025', 'Forest Ash'))`); n != 3 {
+		t.Errorf("%d of 3 trees are the ones the layout names", n)
 	}
 	for stage, want := range map[string]int{"growth-1": 3, "growth-2": 2, "growth-3": 1, "growth-4": 43} {
 		if n := number(`SELECT count(*) FROM village_object WHERE current_state = $1
@@ -328,5 +342,30 @@ func TestIntegration_ForestRest(t *testing.T) {
 	must(forestSQL(t, "rest up")) // and up again
 	if n := number(trees); n != forestTrees+forestRest {
 		t.Errorf("up after the down: %d trees, want %d", n, forestTrees+forestRest)
+	}
+}
+
+// TestIntegration_ForestOutlivesACheckpoint: in the order of the live village, with the
+// sawmill on the range's place before the other 49 trees come, the engine loads all 80,
+// and its saves keep them and their logs.
+func TestIntegration_ForestOutlivesACheckpoint(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	seedArcheryRange(t, f)
+	for _, sql := range []string{forestSQL(t, "up"), sawSQL(t, "up"), forestSQL(t, "rest up")} {
+		if _, err := f.Pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		w := loadBuryingWorld(ctx, t, f)
+		if err := SaveWorld(ctx, NewRepository(f.Pool), w.BuildCheckpointSnapshot()); err != nil {
+			t.Fatalf("SaveWorld: %v", err)
+		}
+	}
+	const logs = `SELECT count(*) FROM village_object o JOIN object_refresh r ON r.object_id = o.id
+	               WHERE r.gather_item = 'log' AND r.max_quantity = 6 AND r.available_quantity = `
+	if full, cut := buryingCount(t, f, logs+"6"), buryingCount(t, f, logs+"0"); full != 25+43 || cut != 6+6 {
+		t.Errorf("after two saves: %d full trees and %d that grow, want 68 and 12", full, cut)
 	}
 }
