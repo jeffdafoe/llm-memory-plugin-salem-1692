@@ -176,7 +176,7 @@ var _held_burst := -1.0
 var _haze := false
 var _held_breeze := -1.0
 
-## Puffs by radius, in two shapes each, made once.
+## Puffs by radius, in each painted shape, made once.
 static var _shapes: Dictionary = {}
 var _puffs: Array = []      # {age, x, sway, shape}
 var _next := 0.0
@@ -342,7 +342,7 @@ func _process(delta: float) -> void:
     if lit and _next <= 0.0:
         var burst := burst_here() if bursts else 1.0
         _next = lerpf(trickle_every, every, burst) * randf_range(0.6, 1.5)
-        var puff := {"age": 0.0, "x": 0.0, "sway": randf() * TAU, "shape": randi() % 2}
+        var puff := {"age": 0.0, "x": 0.0, "sway": randf() * TAU, "shape": randi() % painted_puffs().size()}
         if bursts and not _haze:
             puff["largest"] = lerpf(TRICKLE_LARGEST, largest, burst)
             puff["soot"] = TRICKLE_SOOT.lerp(soot, burst)
@@ -403,12 +403,13 @@ func _draw() -> void:
         var new_colour: Color = puff.get("soot", soot) + Color(tone, tone, tone, 0.0)
         var color := new_colour.lerp(puff.get("thin", thin), t)
         color.a = new_colour.a * minf(1.0, age / 0.3) * pow(1.0 - t, 1.2)
-        var corner := (flue + at).round() - Vector2(r + 1, r + 1)
+        var reach := _reach(r)
+        var corner := (flue + at).round() - Vector2(reach, reach)
         if r <= SHAPE_MOST:
             draw_texture(_puff(r, puff["shape"]), corner, color)
         else:
             # Bigger than any shape made: the largest, stretched.
-            draw_texture_rect(_puff(SHAPE_MOST, puff["shape"]), Rect2(corner, Vector2(2 * r + 3, 2 * r + 3)), false, color)
+            draw_texture_rect(_puff(SHAPE_MOST, puff["shape"]), Rect2(corner, Vector2(2 * reach, 2 * reach)), false, color)
 
 
 ## How high a puff is above where it started, px: it climbs at its rise,
@@ -432,28 +433,50 @@ func _radius(puff: Dictionary) -> int:
 
 
 ## A stepped puff's radius: above 24 px, in steps of 4, so few shapes are made
-## (each is built pixel by pixel, once, while the smoke plays).
+## (each is made once, while the smoke plays).
 static func radius_step(r: int) -> int:
     return r - r % 4 if r > 24 else r
 
 
-## The largest puff shape made (px); a bigger puff stretches it. Building one
-## costs (2r+3)^2 set_pixel calls on the main thread, so the Bloomery's 200 px
-## puffs are never built whole.
-const SHAPE_MOST := 40
+## The largest puff shape made (px): the painting's own size. A bigger puff
+## stretches it.
+const SHAPE_MOST := PUFF_RADIUS
 
-## A lumpy round puff of radius r, lighter up and to the left, as the village is lit.
+## The puffs, painted (tools/landscape-art/smoke_puffs.py): a row of square
+## cells PUFF_CELL px wide, each with one puff that holds as much smoke as a
+## disc of radius PUFF_RADIUS. Painted, as a shape made by formula shows its
+## rule where puffs stand apart: a wave round the edge was a star (LLM-1590).
+const PUFFS := "res://assets/smoke/puffs.png"
+const PUFF_CELL := 192
+const PUFF_RADIUS := 64
+
+
+## The painted puffs, one picture each, read off the sheet once.
+static var _painted: Array[Image] = []
+
+
+static func painted_puffs() -> Array[Image]:
+    if _painted.is_empty():
+        var sheet: Image = (load(PUFFS) as Texture2D).get_image()
+        for i in sheet.get_width() / PUFF_CELL:
+            _painted.append(sheet.get_region(Rect2i(i * PUFF_CELL, 0, PUFF_CELL, PUFF_CELL)))
+    return _painted
+
+
+## How far a puff of radius r reaches from its middle at most, px: a long one
+## goes well past the radius.
+static func _reach(r: int) -> int:
+    return ceili(r * PUFF_CELL / (2.0 * PUFF_RADIUS))
+
+
+## Painted puff `shape` at radius r, 2 * _reach(r) px square.
 static func _puff(r: int, shape: int) -> Texture2D:
-    var key := r * 2 + shape
+    var puffs := painted_puffs()
+    var key := r * puffs.size() + shape
     if not _shapes.has(key):
-        var side := 2 * r + 3
-        var img := Image.create_empty(side, side, false, Image.FORMAT_RGBA8)
-        for y in side:
-            for x in side:
-                var v := Vector2(x - r - 1, y - r - 1)
-                var edge := r * (0.86 + 0.14 * sin(v.angle() * 5.0 + shape * 2.1))
-                if v.length() <= edge:
-                    var lift := 1.0 if v.x + v.y < -r * 0.45 else 0.72
-                    img.set_pixel(x, y, Color(lift, lift, lift, 1.0 if v.length() < edge * 0.8 else 0.6))
+        var img: Image = puffs[shape].duplicate()
+        var side := 2 * _reach(r)
+        # Trilinear averages the pixels it drops; the others skip them.
+        img.resize(side, side, Image.INTERPOLATE_TRILINEAR)
         _shapes[key] = ImageTexture.create_from_image(img)
     return _shapes[key]

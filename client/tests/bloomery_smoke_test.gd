@@ -18,7 +18,9 @@ extends SceneTree
 ##   - bog ore is dug with the hatchet's swing, throwing peat and ore;
 ##   - the village's breeze stays between calm and breezy, is the same for the
 ##     same place and time, rolls west to east at BREEZE_SPEED, and has both
-##     calms and blows across a day.
+##     calms and blows across a day;
+##   - the painted puffs are whole, are not a regular figure such as a star
+##     (LLM-1590) and are not one another turned, at every size drawn.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/bloomery_smoke_test.gd
@@ -36,6 +38,7 @@ const TESTS := [
     "_test_pit_is_dug",
     "_test_smoke_follows_the_workers",
     "_test_village_breeze",
+    "_test_puffs_are_uneven",
 ]
 
 const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
@@ -682,4 +685,62 @@ func _test_village_breeze() -> void:
         if absf(a - b) > 0.15:
             smooth = false
     _check("no sudden jumps", smooth, true)
+    _done()
+
+
+## Where a puff's picture has smoke, on a grid of 64 x 64 across it.
+func _smoke_grid(img: Image, turn := 0.0) -> PackedByteArray:
+    var out := PackedByteArray()
+    var middle := Vector2(img.get_size()) / 2.0
+    for y in 64:
+        for x in 64:
+            var at := (Vector2(x + 0.5, y + 0.5) / 64.0 * 2.0 - Vector2.ONE).rotated(turn) * middle + middle
+            var px := Vector2i(at.floor())
+            var on := Rect2i(Vector2i.ZERO, img.get_size()).has_point(px) and img.get_pixelv(px).a > 0.35
+            out.append(1 if on else 0)
+    return out
+
+
+## How alike two grids are: the smoke they share over the smoke in either.
+func _alike(a: PackedByteArray, b: PackedByteArray) -> float:
+    var both := 0
+    var either := 0
+    for i in a.size():
+        both += a[i] & b[i]
+        either += a[i] | b[i]
+    return float(both) / maxf(1.0, either)
+
+
+func _test_puffs_are_uneven() -> void:
+    var puffs: Array[Image] = ChimneySmoke.painted_puffs()
+    _check("puffs — several shapes", puffs.size() >= 6, true)
+    var grids := []
+    for i in puffs.size():
+        var img: Image = puffs[i]
+        _check("puff %d — its cell" % i, img.get_size(), Vector2i(ChimneySmoke.PUFF_CELL, ChimneySmoke.PUFF_CELL))
+        _check("puff %d — whole, clear of its cell's edge" % i, Rect2i(1, 1, ChimneySmoke.PUFF_CELL - 2, ChimneySmoke.PUFF_CELL - 2).encloses(img.get_used_rect()), true)
+        var grid := _smoke_grid(img)
+        grids.append(grid)
+        # A figure of n points looks the same turned an n-th of the way round.
+        for n in range(2, 9):
+            var alike := _alike(grid, _smoke_grid(img, TAU / n))
+            _check("puff %d — not a figure of %d points (%.2f)" % [i, n, alike], alike < 0.8, true)
+    for a in puffs.size():
+        for b in range(a + 1, puffs.size()):
+            var most := 0.0
+            for turn in 24:
+                most = maxf(most, _alike(grids[a], _smoke_grid(puffs[b], TAU * turn / 24.0)))
+            _check("puffs %d and %d — not the same one turned (%.2f)" % [a, b, most], most < 0.85, true)
+    # Every size drawn holds about the smoke of a disc of its radius: a long
+    # puff less, as its cell stops it. At a wisp's 1 px it is only a few pixels.
+    for r: int in [1, 2, 4, 16, ChimneySmoke.SHAPE_MOST]:
+        for i in puffs.size():
+            var drawn: Image = ChimneySmoke._puff(r, i).get_image()
+            _check("puff %d at %d px — its size" % [i, r], drawn.get_width(), 2 * ChimneySmoke._reach(r))
+            var smoke := 0.0
+            for y in drawn.get_height():
+                for x in drawn.get_width():
+                    smoke += drawn.get_pixel(x, y).a
+            var share: float = smoke / (PI * r * r)
+            _check("puff %d at %d px — as much smoke as its radius says (%.2f)" % [i, r, share], share > 0.5 and share < (2.5 if r == 1 else 1.0), true)
     _done()
