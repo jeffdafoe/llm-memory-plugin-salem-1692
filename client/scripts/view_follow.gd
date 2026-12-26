@@ -53,7 +53,3 @@ func start(at: Vector2) -> void:
     on = true
     _at = at
     _walk = NO_WALK
-
-
-func walking() -> bool:
-    return _walk != NO_WALK

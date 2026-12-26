@@ -28,9 +28,11 @@ const TESTS := [
     "_test_a_trembling_tap_does_not",
     "_test_a_finger_down_holds_the_view",
     "_test_a_walk_that_starts_during_a_drag",
+    "_test_a_walk_that_starts_as_a_drag_ends",
     "_test_a_zoom_on_a_walk",
     "_test_a_zoom_while_they_stand",
     "_test_a_pinch_on_a_walk",
+    "_test_they_stop_during_a_pinch",
     "_test_the_edge_of_the_village",
     "_test_over_the_talk_panel",
     "_test_whole_screen_pixels",
@@ -301,6 +303,27 @@ func _test_a_walk_that_starts_during_a_drag() -> void:
     _done()
 
 
+## No frame between the news of the walk and the drag, or the drag's end.
+func _test_a_walk_that_starts_as_a_drag_ends() -> void:
+    _walk(1)
+    _drag(Vector2(300, 300), Vector2(200, 300))
+    var at: Vector2 = _camera.position
+    _frames(20, Vector2(2.4, 0))
+    _check("a whole drag in one frame: the view is the player's", _camera.position, at)
+    _touch(0, Vector2(300, 300), true)
+    _move(0, Vector2(200, 300))
+    _frames(2)
+    _walk(2)
+    _touch(0, Vector2(200, 300), false)
+    at = _camera.position
+    _frames(20, Vector2(2.4, 0))
+    _check("set off in its last frame: the same", _camera.position, at)
+    _walk(3)
+    _frames(60)
+    _check("their next walk takes it along", _in_the_middle(), true)
+    _done()
+
+
 func _test_a_zoom_on_a_walk() -> void:
     _walk(1)
     _frames(60)
@@ -364,6 +387,23 @@ func _test_a_pinch_on_a_walk() -> void:
     at = _camera.position
     _frames(20)
     _check("while they stand, a pinch frees the view", _camera.position, at)
+    _done()
+
+
+func _test_they_stop_during_a_pinch() -> void:
+    _walk(1)
+    _frames(20)
+    _touch(0, Vector2(200, 200), true)
+    _touch(1, Vector2(400, 200), true)
+    _frames(1)
+    _stop()
+    _move(1, Vector2(500, 260))
+    _frames(1)
+    _touch(1, Vector2(500, 260), false)
+    _touch(0, Vector2(200, 200), false)
+    var at: Vector2 = _camera.position
+    _frames(20)
+    _check("they stand by now: the view is the player's", _camera.position, at)
     _done()
 
 

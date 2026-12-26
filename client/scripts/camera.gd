@@ -118,7 +118,8 @@ var modal_open: bool = false
 # Pan state
 var _panning: bool = false
 var _pan_start: Vector2 = Vector2.ZERO
-## Where the press that pans landed, and whether it has become a drag.
+## Where the press that pans landed, and whether it has become a drag. The drag
+## counts until _follow_pc has seen it, also when it is over by then.
 var _press_at: Vector2 = Vector2.ZERO
 var _dragged: bool = false
 
@@ -350,7 +351,6 @@ func _input(event: InputEvent) -> void:
             if _panning:
                 _pan_start = event.position
                 _press_at = event.position
-                _dragged = false
 
     # Pan motion
     if event is InputEventMouseMotion and _panning:
@@ -378,7 +378,6 @@ func _input(event: InputEvent) -> void:
         # The finger left over from a pinch does not drag the view from him.
         if not _in_pinch() and event.position.distance_to(_press_at) > DRAG_START:
             _dragged = true
-            _view_follow.on = false
         position -= delta / zoom
         _clamp_position()
 
@@ -452,7 +451,7 @@ func _zoom_to(mouse_pos: Vector2, target: float) -> void:
     # On a walk the view is on its way to him: about any other point it would
     # swing off and back at each step of the wheel.
     var pc: Node2D = find_pc.call()
-    if pc != null and _view_follow.on and _view_follow.walking():
+    if _view_follow.on and _walk_of(pc) != ViewFollow.NO_WALK:
         mouse_pos = (pc.global_position - position) * old_zoom + viewport_size / 2.0
     var mouse_offset: Vector2 = (mouse_pos - viewport_size / 2.0) / old_zoom
     var new_mouse_offset: Vector2 = (mouse_pos - viewport_size / 2.0) / new_zoom
@@ -465,7 +464,7 @@ func _zoom_to(mouse_pos: Vector2, target: float) -> void:
 ## The player has zoomed. While he stands the view is theirs to look around with;
 ## on a walk it stays with him, or he would be out of a closer view in seconds.
 func _zoomed() -> void:
-    if _view_follow.walking():
+    if _walk_of(find_pc.call()) != ViewFollow.NO_WALK:
         _view_follow.stand(position)
     else:
         _view_follow.on = false
@@ -474,18 +473,23 @@ func _zoomed() -> void:
 func _in_pinch() -> bool:
     return touch_gesture_was_pinch and not _touches.is_empty()
 
+## The number of the walk he is on.
+func _walk_of(pc: Node2D) -> int:
+    if pc == null or not pc.has_meta("walking"):
+        return ViewFollow.NO_WALK
+    # The step in and out of an outhouse has no number: not a walk of its own.
+    return int(pc.get_meta("walking").get("attempt_id", ViewFollow.NO_WALK))
+
 ## Go along with the player's character on their walks: in the middle of what the
 ## top bar and the talk panel leave free, as far as the village's edge lets it.
 func _follow_pc(delta: float) -> void:
     var pc: Node2D = find_pc.call()
-    var walk: int = ViewFollow.NO_WALK
-    if pc != null and pc.has_meta("walking"):
-        # The step in and out of an outhouse has no number: not a walk of its own.
-        walk = int(pc.get_meta("walking").get("attempt_id", ViewFollow.NO_WALK))
     # A release under a window never comes here, so ask whether a button is down.
     var pressed: bool = _panning and Input.get_mouse_button_mask() != 0 and not modal_open
     var held: bool = pressed or (_in_pinch() and not modal_open)
-    if not _view_follow.goes(walk, position, held, editor_active or (pressed and _dragged)) or pc == null:
+    var goes: bool = _view_follow.goes(_walk_of(pc), position, held, editor_active or _dragged)
+    _dragged = _dragged and pressed
+    if not goes or pc == null:
         return
     if _center_on_tween != null:
         _center_on_tween.kill()
