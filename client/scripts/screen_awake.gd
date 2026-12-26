@@ -27,8 +27,10 @@ const INPUT_EVENTS := ["pointerdown", "pointerup", "keydown", "input"]
 ##   time; `released` tells. A request open at that moment is refused, so one more
 ##   is made if the lock was asked for again meanwhile (`again`).
 ## - A refusal (a battery saver, say) is swallowed; the next input asks again.
+## - Made once a page: a second copy could not let go of the first one's lock.
 const KEEP_AWAKE_JS := """
 (function () {
+    if (window.__salemKeepAwake) return;
     var wanted = false, asking = false, again = false, lock = null;
     function settle() {
         if (!wanted) {
