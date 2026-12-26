@@ -123,6 +123,9 @@ type visitorPlanJSON struct {
 	// rehydrates that visitor with budget = wallet (the old uncapped
 	// behavior, for that one in-flight visit).
 	SpendBudget *int `json:"spend_budget,omitempty"`
+	// Coins set aside for agreed hires, by job — VisitorState.WagesHeld (LLM-1588).
+	// They are already out of spend_budget.
+	WagesHeld map[sim.LaborID]int `json:"wages_held,omitempty"`
 	// Booked room(s) — Actor.RoomAccess. A visitor is firewalled out of the actor
 	// aggregate that writes room_access, so its lodging grant is NOT in that table;
 	// it rides here so the room stays booked across a restart. Crash-consistent with
@@ -233,6 +236,7 @@ func encodeVisitorPlan(a *sim.Actor) (string, error) {
 	plan := visitorPlanJSON{
 		Coins:       a.Coins,
 		SpendBudget: &spendBudget,
+		WagesHeld:   vs.WagesHeld,
 		GarmentWear: a.GarmentWear,
 		WornSpares:  a.WornSpares,
 	}
@@ -359,6 +363,16 @@ func applyVisitorPlan(raw []byte, lv *sim.LoadedVisitor) error {
 		budget = 0
 	}
 	lv.VisitorState.SpendBudget = budget
+	// The writer keeps every hold positive, so any other is out-of-band data.
+	for id, held := range plan.WagesHeld {
+		if held <= 0 {
+			continue
+		}
+		if lv.VisitorState.WagesHeld == nil {
+			lv.VisitorState.WagesHeld = make(map[sim.LaborID]int, len(plan.WagesHeld))
+		}
+		lv.VisitorState.WagesHeld[id] = held
+	}
 	if len(plan.Inventory) > 0 {
 		lv.Inventory = make(map[sim.ItemKind]int, len(plan.Inventory))
 		for kind, qty := range plan.Inventory {

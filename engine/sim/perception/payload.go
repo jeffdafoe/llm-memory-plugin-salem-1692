@@ -1868,11 +1868,15 @@ type ActorView struct {
 	// view (the purse line, labor-offer weighing) then agrees with the pay
 	// tools' gates by construction.
 	Coins int
-	// VisitorTakings is the coin the subject holds ABOVE what it can spend —
-	// nonzero only for a visitor whose sales have outrun his trip budget
-	// (LLM-644). The purse line renders it as takings bound for home, so the
-	// wallet the model has watched grow doesn't silently vanish from the scene.
+	// VisitorTakings is the coin the subject holds ABOVE what it can spend or
+	// has promised — nonzero only for a visitor whose sales have outrun his trip
+	// budget (LLM-644). The purse line renders it as takings bound for home, so
+	// the wallet the model has watched grow doesn't silently vanish from the scene.
 	VisitorTakings int
+	// PromisedWages is the coin a visitor keeps back for the hires he has agreed
+	// to (LLM-1588). The purse line names it as wages: it is neither his to spend
+	// nor takings. 0 for a resident, whose wages are not held.
+	PromisedWages int
 	// EstateRatePaid is the day's estate-rate collection from this purse
 	// (LLM-1016, sim.ActorSnapshot.EstateRatePaidToday), nil on any other day.
 	// Rendered right under the purse line it explains.

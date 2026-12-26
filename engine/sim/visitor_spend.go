@@ -1,6 +1,9 @@
 package sim
 
-import "math"
+import (
+	"log"
+	"math"
+)
 
 // Visitor spend budget (LLM-644). A traveler's buying power is what he
 // ARRIVED with, not what the village has since paid him: SpendBudget seeds
@@ -17,7 +20,8 @@ import "math"
 //   - deliver_order balance (order_commands.go) — gate + draw
 //   - lodging auto-renewal (lodger_rebook.go) — gate + draw
 //   - labor settle (labor_settle.go) — gated at accept/settle via
-//     employerCanCoverLaborReward → buyerCanAfford; draw at transfer
+//     employerCanCoverLaborReward → buyerCanAfford; draw at transfer. From the
+//     hire until then the coins are held out of the budget (LLM-1588, below)
 //   - order refund (order.go) — coin RETURNING to a visitor buyer restores
 //     the budget it was drawn from (refundVisitorSpend)
 //   - AdjustActorHoldings (holdings_commands.go) — operator fiat; a positive
@@ -85,4 +89,81 @@ func refundVisitorSpend(a *Actor, amount int) {
 		return
 	}
 	a.VisitorState.SpendBudget += amount
+}
+
+// The wages a visitor has promised (LLM-1588). A hire is paid when the job ends, hours after
+// it is agreed, and nothing else kept the coins for it: a trader hired Anne Walker for 8,
+// spent his whole budget at the General Store within ten minutes, and could not pay her that
+// evening with 51 coins of takings in his purse. So the wage comes out of the budget when the
+// hire is agreed, and goes back in when the job ends, however it ends. The coins stay in his
+// purse all the time. Goods promised as a wage are not held.
+//
+// VisitorState.WagesHeld keeps each hold under its job, so a hold is given back once and no
+// more: releasing a job that holds nothing does nothing.
+
+// holdVisitorWage sets the coin wage of an agreed hire aside. A no-op for a resident
+// employer. The caller has checked that the employer can cover the reward.
+// World-goroutine-only.
+func holdVisitorWage(w *World, offer *LaborOffer) {
+	employer := w.Actors[offer.EmployerID]
+	if employer == nil || employer.VisitorState == nil || offer.Reward <= 0 {
+		return
+	}
+	vs := employer.VisitorState
+	if _, held := vs.WagesHeld[offer.ID]; held {
+		return
+	}
+	if vs.WagesHeld == nil {
+		vs.WagesHeld = make(map[LaborID]int)
+	}
+	vs.WagesHeld[offer.ID] = offer.Reward
+	drawVisitorSpend(employer, offer.Reward)
+}
+
+// releaseVisitorWage puts what is held for one job back into the employer's budget.
+func releaseVisitorWage(employer *Actor, id LaborID) {
+	if employer == nil || employer.VisitorState == nil {
+		return
+	}
+	held, ok := employer.VisitorState.WagesHeld[id]
+	if !ok {
+		return
+	}
+	delete(employer.VisitorState.WagesHeld, id)
+	refundVisitorSpend(employer, held)
+}
+
+// releaseWagesOfLostJobsOnLoad gives back what is held for a job that did not come through a
+// restart: rehydrateLaborContractsOnLoad drops a contract it cannot resume, and no sweep will
+// ever end that job. Runs in FinalizeLoad after it, before any new job can take the same id.
+func releaseWagesOfLostJobsOnLoad(w *World) {
+	for id, a := range w.Actors {
+		if a == nil || a.VisitorState == nil {
+			continue
+		}
+		for laborID, held := range a.VisitorState.WagesHeld {
+			offer := w.LaborLedger[laborID]
+			if offer != nil && offer.EmployerID == id {
+				continue
+			}
+			log.Printf("sim: visitor %q held %d coins for labor %d, which did not come through the restart — giving them back", id, held, laborID)
+			releaseVisitorWage(a, laborID)
+		}
+	}
+}
+
+// PromisedWages is how many coins the visitor is keeping for hires he has agreed to: in his
+// purse, not his to spend, and not takings. 0 for a resident.
+func (a *ActorSnapshot) PromisedWages() int {
+	if a.VisitorState == nil {
+		return 0
+	}
+	total := 0
+	for _, held := range a.VisitorState.WagesHeld {
+		if held > math.MaxInt-total {
+			return math.MaxInt
+		}
+		total += held
+	}
+	return total
 }

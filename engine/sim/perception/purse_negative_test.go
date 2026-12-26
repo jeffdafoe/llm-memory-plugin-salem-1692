@@ -64,3 +64,24 @@ func TestRenderActor_VisitorPurseSumSaturates(t *testing.T) {
 		}
 	}
 }
+
+// The purse line with a promised wage in it, with and without takings beside it (LLM-1588).
+func TestRenderActor_PromisedWagesInThePurse(t *testing.T) {
+	const spent = " Your buying purse for this journey is spent; trade goods you carry if you still want something.\n"
+	for _, c := range []struct {
+		spendable, wages, takings int
+		want                      string
+	}{
+		{49, 8, 0, "Coins in your purse: 57, of which 49 is left to spend on this trip — the other 8 is set aside for the wages you have promised.\n"},
+		{49, 8, 51, "Coins in your purse: 108, of which 49 is left to spend on this trip — 8 is set aside for the wages you have promised, and the other 51 is takings, bound for home.\n"},
+		{0, 8, 0, "Coins in your purse: 8 — but all of it is set aside for the wages you have promised." + spent},
+		{0, 8, 51, "Coins in your purse: 59 — but 8 is set aside for the wages you have promised, and the other 51 is the trip's takings, bound for home." + spent},
+		{-5, math.MaxInt, 51, "Coins in your purse: " + strconv.Itoa(math.MaxInt) + " — but "},
+	} {
+		var b strings.Builder
+		renderActor(&b, ActorView{State: sim.StateIdle, Coins: c.spendable, PromisedWages: c.wages, VisitorTakings: c.takings})
+		if !strings.Contains(b.String(), c.want) {
+			t.Errorf("%+v rendered:\n%s", c, b.String())
+		}
+	}
+}

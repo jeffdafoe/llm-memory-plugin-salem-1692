@@ -747,7 +747,7 @@ func offerWorkCannotCoverError(w *World, employer *Actor, offer *LaborOffer) err
 	case shortOnCoins && len(missing) > 0:
 		return fmt.Errorf(
 			"you have only %s and cannot spare the %s you offered as pay — offer a wage you can hand over when the work is done.",
-			laborCoinsPhrase(employer.Coins), formatPayment(w.ItemKinds, 0, missing),
+			laborCoinsPhrase(employer.SpendableCoins()), formatPayment(w.ItemKinds, 0, missing),
 		)
 	case len(missing) > 0:
 		return fmt.Errorf(
@@ -757,7 +757,7 @@ func offerWorkCannotCoverError(w *World, employer *Actor, offer *LaborOffer) err
 	default:
 		return fmt.Errorf(
 			"you have only %s — offer a wage you can hand over when the work is done.",
-			laborCoinsPhrase(employer.Coins),
+			laborCoinsPhrase(employer.SpendableCoins()),
 		)
 	}
 }
@@ -911,7 +911,9 @@ func AcceptWorkSaying(callerID ActorID, laborID LaborID, say string, hasNewNews 
 			// Both run BEFORE any relocation walk, which pulls the worker out of
 			// the huddle. No coins move at accept — the employer→worker reward
 			// transfer settles atomically at completion (labor_settle.go).
+			// The transfer waits, but a visitor's coins for it are set aside now (LLM-1588).
 			offer.AcceptedAt = timePtrLabor(at)
+			holdVisitorWage(w, offer)
 			touchHuddleProgress(w, offer.HuddleID, at)
 
 			// The acceptor's word goes out HERE, while both parties still stand
@@ -1111,6 +1113,9 @@ func finalizeLaborTerminalOpts(w *World, offer *LaborOffer, terminal LaborTermin
 	if terminal == LaborTerminalStateCompleted {
 		workPerformed = true
 	}
+	// However a job ends, a visitor's coins are not held for it any longer (LLM-1588). The
+	// settle has already released them, to pay from; then this does nothing.
+	releaseVisitorWage(w.Actors[offer.EmployerID], offer.ID)
 	priorState := offer.State
 	offer.State = LaborLedgerState(terminal)
 	offer.ResolvedAt = timePtrLabor(at)

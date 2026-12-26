@@ -244,6 +244,10 @@ func settleCompletedLabor(w *World, offer *LaborOffer, now time.Time) {
 		}
 	}
 
+	// The wage a visitor set aside at the hire goes back into his budget, and the check and
+	// the transfer below then treat him like any employer (LLM-1588).
+	releaseVisitorWage(employer, offer.ID)
+
 	// Authoritative payment re-check, both legs (LLM-225): coins + the
 	// in-kind goods promised (employerCanCoverLaborReward — the same
 	// predicate the solicit auto-decline and accept gate 8 use), plus the
