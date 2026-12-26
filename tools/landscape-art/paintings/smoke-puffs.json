@@ -1,0 +1,10 @@
+{
+  "model": "google/gemini-nano-banana-3",
+  "note": "The prompt of the chimneys' puffs of smoke (LLM-1590). Sent with no example picture, resolution 1K. smoke-puffs.webp is the whole page as it came back, in greys; smoke_puffs.py cuts the puffs out of it.",
+  "paintings": {
+    "smoke-puffs": {
+      "aspect_ratio": "1:1",
+      "prompt": "Nine separate puffs of chimney smoke for a hand-painted 2D game, laid out in a loose 3 by 3 arrangement on a perfectly plain pure black background, with wide empty black gaps between them so that no puff touches another or the edge of the picture. White and pale grey smoke only, no colour. Each is a billow of coal smoke: a few overlapping lobes of very different sizes, dense and white in one part, thinning to grey, with torn, uneven edges on the side the wind takes. Every one of the nine has a clearly different outline, size, proportion and direction: one long and leaning, one lopsided, one breaking into two, one small and ragged, and so on. No puff is round, none is symmetrical, none looks like a star, a flower, a ball or a cartoon cloud. A smooth hand-painted illustration with visible brush shapes and large clear areas of dense and thin smoke that still read when a puff is shrunk to 40 pixels: not pixel art, not a photograph. No chimney, no ground, no sky, no text, no border, no outline round the smoke."
+    }
+  }
+}

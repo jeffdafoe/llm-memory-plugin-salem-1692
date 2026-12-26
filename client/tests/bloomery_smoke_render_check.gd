@@ -2,13 +2,15 @@ extends SceneTree
 
 ## Rendered check of the Bloomery's smoke (LLM-1261; not a CI suite: the headless
 ## renderer draws nothing). Runs windowed, by hand:
-##   godot_console --path client --resolution 1280x720 --script res://tests/bloomery_smoke_render_check.gd -- out.png [chimney|bursts]
+##   godot_console --path client --resolution 1280x720 --script res://tests/bloomery_smoke_render_check.gd -- out.png [chimney|bursts|light]
 ## Three Bloomeries on grass at the game's 0.4 zoom, day art, the stack smoking and the haze held at
 ## its breeze: calm (pooled at the furnace mouth), halfway, and breezy (over
 ## the shed), a stand-in for the ironmaster at the furnace mouth. The smoke runs 80 s first so it is in its steady state. With
 ## "chimney", the stack smokes as a chimney does, to compare. With "bursts",
 ## the three are at a half breeze and show the stack's burst: midway through
-## it, a minute after it, and three minutes after (the trickle).
+## it, a minute after it, and three minutes after (the trickle). With "light",
+## one of them close up over snow in its trickle, where each puff stands alone
+## and its shape is plain (LLM-1590).
 
 const SHEET := "res://assets/structures/bloomery.png"
 const FRAME := Vector2(208, 196)
@@ -25,13 +27,17 @@ func _initialize() -> void:
     _out = args[0]
     var chimney := args.size() > 1 and args[1] == "chimney"
     var bursts := args.size() > 1 and args[1] == "bursts"
+    var light := args.size() > 1 and args[1] == "light"
     var ground := ColorRect.new()
-    ground.color = Color("7c9e54")
+    ground.color = Color("e4eaef") if light else Color("7c9e54")
     ground.size = Vector2(4000, 2400)
     get_root().add_child(ground)
     var camera := Camera2D.new()
     camera.zoom = Vector2(ZOOM, ZOOM)
     camera.position = Vector2(1600, 900)
+    if light:
+        camera.zoom = Vector2(1.5, 1.5)
+        camera.position = Vector2(1580, 1330)     # the middle one's stack
     get_root().add_child(camera)
     camera.make_current()
     var tex: Texture2D = load(SHEET)
@@ -69,7 +75,7 @@ func _initialize() -> void:
         get_root().add_child(label)
     if not bursts:
         for s in smokes:
-            s.set_burst(1.0)
+            s.set_burst(0.0 if light else 1.0)
             for step in 2400:
                 s._process(1.0 / 30.0)
         return
