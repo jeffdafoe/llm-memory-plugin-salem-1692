@@ -29,6 +29,7 @@ const SleepFadeScript = preload("res://scripts/sleep_fade.gd")
 const CandlePromptScript = preload("res://scripts/candle_prompt.gd")
 const FeedPromptScript = preload("res://scripts/feed_prompt.gd")
 const ActivityReporterScript = preload("res://scripts/activity_reporter.gd")
+const ScreenAwakeScript = preload("res://scripts/screen_awake.gd")
 const StormFXScript = preload("res://scripts/storm_fx.gd")
 const FootstepsScript = preload("res://scripts/footsteps.gd")
 const TavernMusicScript = preload("res://scripts/tavern_music.gd")
@@ -315,6 +316,15 @@ func _ready() -> void:
     login_screen = login_scene.instantiate()
     login_layer.add_child(login_screen)
     add_child(login_layer)
+
+    # Keep a tablet's screen on in the village (LLM-1589). The login screen is
+    # also the curtain while the village loads, so when it is hidden, and only
+    # then, the player is in the village.
+    var screen_awake := Node.new()
+    screen_awake.set_script(ScreenAwakeScript)
+    add_child(screen_awake)
+    login_screen.visibility_changed.connect(func() -> void:
+        screen_awake.set_in_village(not login_screen.visible, Time.get_ticks_msec()))
 
     # Wait for auth check to complete
     if Auth.authenticated:
