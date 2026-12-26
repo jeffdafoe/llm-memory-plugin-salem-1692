@@ -101,9 +101,6 @@ const MIN_STAGE_ABOVE_TALK := 120.0
 ## A phone held upright (LLM-1410): how much of the screen's height every room
 ## has, wide or narrow. The talk panel has the rest.
 const UPRIGHT_ROOM_SHARE := 0.4
-## How fast the view catches up with the player's character, per second: the
-## bigger, the tighter.
-const FOLLOW_EASE := 6.0
 ## A soft edge where the room goes on past the part shown (LLM-1387): its
 ## depth in canvas px, its darkest (at the edge itself), and its z — over the
 ## room's people and furniture and the wear sign (WEAR_Z), under speech
@@ -143,6 +140,7 @@ const WorkAim = preload("res://scripts/work_aim.gd")
 const WorkChipsScript = preload("res://scripts/work_chips.gd")
 const Pointer = preload("res://scripts/pointer.gd")
 const SleepFade = preload("res://scripts/sleep_fade.gd")
+const ViewFollow := preload("res://scripts/view_follow.gd")
 const BUBBLE_NODE := "SpeechBubble"
 const BUBBLE_ANCHOR_Y := -36.0
 ## How often an open stall re-reads its shelf.
@@ -576,10 +574,7 @@ var _fit_k := 1
 ## On a phone held upright a wide room shows only in part, and the view goes
 ## with the player's character (LLM-1410): from when the window opens or they
 ## set off, until the player drags or zooms the room to look around.
-var _following := false
-## Where the view is on its way to them, unrounded.
-var _follow_pan := Vector2.ZERO
-var _pc_walking := false
+var _view_follow := ViewFollow.new()
 ## The margins between the window's edge and what is in it.
 var _pad: MarginContainer = null
 ## The last talk_top_changed.
@@ -1046,8 +1041,7 @@ func open(sid: String, in_room := "") -> void:
             if child.has_meta("leaving"):
                 child.free()
     refresh()
-    _following = true
-    _pc_walking = false
+    _view_follow.start(_pan)
     if not is_stall():
         _follow(0.0, true)
     _entrances = true
@@ -3783,7 +3777,7 @@ func zoom_to(steps: int, focus: Vector2) -> void:
         at = (focus / shown).clamp(Vector2.ZERO, Vector2.ONE)
     var art := _pan + at * _view
     zoom_steps = to - _fit_k
-    _following = false
+    _view_follow.on = false
     hide_tag()
     _relayout()
     _set_pan(art - at * _view)
@@ -3796,32 +3790,19 @@ func scrolls() -> bool:
 
 
 ## Keep the player's character in the middle of a room that shows only in part
-## (`_following`). `at_once` jumps there: the window has just opened.
+## (`_view_follow`). `at_once` jumps there: the window has just opened.
 func _follow(delta: float, at_once := false) -> void:
     var me := _holder(pc_actor_id) if pc_actor_id != "" else null
     var walks := me != null and me.has_meta("walking")
-    # The player has hold of the view: it is theirs, also after they let go,
-    # and also if the character set off meanwhile.
-    if not _pinch.is_empty() or bool(_press.get("drag", false)):
-        _following = false
-        _pc_walking = walks
+    var theirs := not _pinch.is_empty() or bool(_press.get("drag", false))
+    if not _view_follow.goes(1 if walks else ViewFollow.NO_WALK, _pan, not _press.is_empty(), theirs):
         return
-    # A finger down is a tap or a drag to come, and a drag starts from where the
-    # view was at the press: hold still until it is known.
-    if not _press.is_empty():
-        _follow_pan = _pan
-        return
-    if walks and not _pc_walking:
-        _following = true
-        _follow_pan = _pan
-    _pc_walking = walks
-    if me == null or not _following or not scrolls() or not OrientationGuard.is_upright():
-        _follow_pan = _pan
+    if me == null or not scrolls() or not OrientationGuard.is_upright():
+        _view_follow.stand(_pan)
         return
     var most := Vector2(room.get("size", Vector2i(128, 112))) - _view
     var to := (me.position + HIT_BOX.get_center() - _view / 2.0).clamp(Vector2.ZERO, most.max(Vector2.ZERO))
-    _follow_pan = to if at_once else _follow_pan.lerp(to, 1.0 - exp(-FOLLOW_EASE * delta))
-    _set_pan(_follow_pan)
+    _set_pan(_view_follow.step(to, INF if at_once else delta))
 
 
 ## Show the room from `pan` (art px), kept inside the room: to a whole art px,
@@ -4160,7 +4141,7 @@ func _on_stage_input(event: InputEvent) -> void:
                 _press["drag"] = true
                 hide_tag()
             if bool(_press["drag"]) and scrolls():
-                _following = false
+                _view_follow.on = false
                 _set_pan(Vector2(_press["pan"]) - moved * _stretch / float(k))
             return
         # A tap's tag runs its time out: a touch screen sends motion with a
@@ -4193,7 +4174,7 @@ func _on_stage_input(event: InputEvent) -> void:
         if step.has(event.button_index):
             stage.accept_event()
             hide_tag()
-            _following = false
+            _view_follow.on = false
             _set_pan(_pan + step[event.button_index])
 
 

@@ -3147,7 +3147,7 @@ func _test_upright_view_follows_the_player() -> void:
             _panel._follow(0.05)
     if root.size == Vector2i(780, 1688):
         me.position = Vector2(20, 100)
-        _panel._following = true
+        _panel._view_follow.on = true
         _panel._follow(0.0, true)
         _check("opens on them", [sees.call(), _panel._pan.x], [true, 0.0])
         me.set_meta("walking", true)
@@ -3159,7 +3159,7 @@ func _test_upright_view_follows_the_player() -> void:
         me.remove_meta("walking")
         frames.call(1)
 
-        _panel._following = false     # as a drag does
+        _panel._view_follow.on = false     # as a drag does
         _panel._set_pan(Vector2(0, 0))
         frames.call(20)
         _check("a drag stays where it was put", _panel._pan.x, 0.0)
@@ -3170,7 +3170,7 @@ func _test_upright_view_follows_the_player() -> void:
 
         # A finger down while they walk, then dragged: the view waits at the
         # press and moves by the drag alone.
-        _panel._following = true
+        _panel._view_follow.on = true
         me.position.x = 144
         _panel._follow(0.05)
         var stage_event := func(event: InputEvent, at: Vector2) -> void:
@@ -3204,7 +3204,7 @@ func _test_upright_view_follows_the_player() -> void:
         _check("redrawn mid-walk: stays", _panel._pan, let_go)
 
         # A tap is no drag: the view goes on after them.
-        _panel._following = true
+        _panel._view_follow.on = true
         stage_event.call(down, Vector2(300, 200))
         frames.call(3)
         _panel._press = {}
@@ -3223,9 +3223,9 @@ func _test_upright_view_follows_the_player() -> void:
         me.position.x = 20
         frames.call(10)
         _check("a pinch: the view is the player's after it", _panel._pan, pinched)
-        _panel._following = true
+        _panel._view_follow.on = true
         _panel.zoom_to(1, Vector2.ZERO)
-        _check("a zoom looks around too", _panel._following, false)
+        _check("a zoom looks around too", _panel._view_follow.on, false)
         # Zoomed, the view can lie between art px: a wheel along leaves up and
         # down alone.
         _panel._set_pan(Vector2(40, 3.0 + 1.0 / _panel.k))
@@ -3237,7 +3237,7 @@ func _test_upright_view_follows_the_player() -> void:
         _check("a wheel along keeps the height", [is_equal_approx(_panel._pan.y, level), _panel._pan.x > 40.0], [true, true])
 
         guard._upright = false
-        _panel._following = true
+        _panel._view_follow.on = true
         var at: Vector2 = _panel._pan
         me.position.x = 280
         frames.call(20)
