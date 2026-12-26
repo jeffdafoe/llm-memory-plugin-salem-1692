@@ -24,6 +24,7 @@ const TESTS := [
     "_test_the_same_at_any_frame_rate",
     "_test_a_new_walk_during_a_walk",
     "_test_a_drag_ends_it",
+    "_test_a_drag_then_the_wheel_in_one_frame",
     "_test_a_mouse_drag_ends_it",
     "_test_a_trembling_tap_does_not",
     "_test_a_finger_down_holds_the_view",
@@ -246,6 +247,21 @@ func _test_a_drag_ends_it() -> void:
     _walk(2)
     _frames(60)
     _check("their next walk takes it along", _in_the_middle(), true)
+    _done()
+
+
+func _test_a_drag_then_the_wheel_in_one_frame() -> void:
+    _walk(1)
+    _frames(60)
+    _drag(Vector2(300, 300), Vector2(200, 300))
+    var pointer := Vector2(100, 100)
+    var half: Vector2 = root.get_visible_rect().size / 2.0
+    var under := func() -> Vector2: return _camera.position + (pointer - half) / _camera.zoom
+    var before: Vector2 = under.call()
+    _mouse(MOUSE_BUTTON_WHEEL_UP, pointer, true)
+    _mouse(MOUSE_BUTTON_WHEEL_UP, pointer, false)
+    _check("zoomed", _camera.zoom.x > 1.0, true)
+    _check("about the pointer", (under.call() - before).length() < 0.01, true)
     _done()
 
 

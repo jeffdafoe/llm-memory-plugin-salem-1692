@@ -378,6 +378,7 @@ func _input(event: InputEvent) -> void:
         # The finger left over from a pinch does not drag the view from him.
         if not _in_pinch() and event.position.distance_to(_press_at) > DRAG_START:
             _dragged = true
+            _view_follow.on = false
         position -= delta / zoom
         _clamp_position()
 
