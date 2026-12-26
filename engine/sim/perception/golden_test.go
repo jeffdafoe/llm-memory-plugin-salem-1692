@@ -8781,7 +8781,11 @@ func TestActiveWorkerCueOnlyForEmployerWithWorkingOffer(t *testing.T) {
 			sc.name == "miller_own_spring_unnamed_falls_back_to_the_well" ||
 			// LLM-651: the miller employing the wright on an odd job while the mill
 			// is due — the contract line is what the service pay arm yields to.
-			sc.name == "owner_with_wright_on_the_job"
+			sc.name == "owner_with_wright_on_the_job" ||
+			// LLM-1588: a visiting factor with Anne at work for him.
+			sc.name == "traveler_factor_wage_set_aside" ||
+			sc.name == "traveler_factor_wage_set_aside_with_takings" ||
+			sc.name == "traveler_factor_spent_out_wage_set_aside"
 		if has := strings.Contains(got, marker); has != want {
 			t.Errorf("scenario %q: active-worker cue present=%v, want %v", sc.name, has, want)
 		}

@@ -2354,6 +2354,8 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	if err := w.rehydrateLaborContractsOnLoad(ctx); err != nil {
 		return fmt.Errorf("sim: FinalizeLoad: rehydrate labor contracts: %w", err)
 	}
+	// LLM-1588: after both the visitors and the contracts, whose jobs his held wages name.
+	releaseWagesOfLostJobsOnLoad(w)
 	// LLM-1536: the wages still owed for finished jobs. After the actors, whom they name.
 	if err := w.rehydrateWageDebtsOnLoad(ctx); err != nil {
 		return fmt.Errorf("sim: FinalizeLoad: rehydrate wage debts: %w", err)

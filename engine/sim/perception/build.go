@@ -1268,7 +1268,8 @@ func buildActorView(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 		Position:               sim.Position{X: a.Pos.X, Y: a.Pos.Y},
 		CurrentHuddleID:        a.CurrentHuddleID,
 		Coins:                  a.SpendableCoins(),
-		VisitorTakings:         a.Coins - a.SpendableCoins(),
+		VisitorTakings:         visitorTakings(a),
+		PromisedWages:          promisedWages(a),
 		EstateRatePaid:         a.EstateRatePaidToday,
 		Needs:                  needs,
 		NeedThresholds:         snap.NeedThresholds,
@@ -7460,4 +7461,16 @@ func markPay(p *Payload, pay PayAvailability) {
 	if p.BusinessRepairService != nil {
 		p.BusinessRepairService.Pay = pay
 	}
+}
+
+// promisedWages is the coin the subject keeps back for hires (LLM-1588), never more than what
+// he holds and cannot spend.
+func promisedWages(a *sim.ActorSnapshot) int {
+	return min(a.PromisedWages(), max(a.Coins-a.SpendableCoins(), 0))
+}
+
+// visitorTakings is the coin the subject holds above what he can spend and what he keeps back
+// for hires (LLM-644).
+func visitorTakings(a *sim.ActorSnapshot) int {
+	return a.Coins - a.SpendableCoins() - promisedWages(a)
 }

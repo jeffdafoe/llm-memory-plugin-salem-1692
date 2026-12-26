@@ -1138,6 +1138,45 @@ func spokenForAnnotation(it InventoryItem, afterUse bool) string {
 	}
 }
 
+// renderVisitorPurse is the purse line of a visitor who holds coins that he cannot spend:
+// the takings of the trip (LLM-644), the wages he has promised (LLM-1588), or both. Each is
+// named for what it is, so that he neither offers the coins nor takes his hand's wage for
+// takings.
+func renderVisitorPurse(b *strings.Builder, a ActorView) {
+	spendable := max(a.Coins, 0)
+	// LLM-996: saturate rather than wrap, so that no sum prints as a negative purse.
+	total := spendable
+	for _, more := range []int{a.VisitorTakings, a.PromisedWages} {
+		if more > math.MaxInt-total {
+			total = math.MaxInt
+			break
+		}
+		total += more
+	}
+	const (
+		wages = "set aside for the wages you have promised"
+		trade = "; trade goods you carry if you still want something.\n"
+		spent = " You have no coins left to spend on this journey" + trade
+	)
+	fmt.Fprintf(b, "Coins in your purse: %d", total)
+	switch {
+	case spendable == 0 && a.PromisedWages <= 0:
+		b.WriteString(" — but all of it is the trip's takings, bound for home. Your buying purse for this journey is spent" + trade)
+	case spendable == 0 && a.VisitorTakings <= 0:
+		b.WriteString(" — but all of it is " + wages + "." + spent)
+	case spendable == 0:
+		fmt.Fprintf(b, " — but %d is %s, and the other %d is the trip's takings, bound for home.", a.PromisedWages, wages, a.VisitorTakings)
+		b.WriteString(spent)
+	case a.PromisedWages <= 0:
+		fmt.Fprintf(b, ", of which %d is left to spend on this trip — the other %d is takings, bound for home.\n", spendable, a.VisitorTakings)
+	case a.VisitorTakings <= 0:
+		fmt.Fprintf(b, ", of which %d is left to spend on this trip — the other %d is %s.\n", spendable, a.PromisedWages, wages)
+	default:
+		fmt.Fprintf(b, ", of which %d is left to spend on this trip — %d is %s, and the other %d is takings, bound for home.\n",
+			spendable, a.PromisedWages, wages, a.VisitorTakings)
+	}
+}
+
 // eatHereAnnotation is the carry-line clause for an eat-here food (LLM-445). Units
 // held for buyers are named first, in spokenForAnnotation's words, so he does not
 // take a paid-for bowl for his own supper (LLM-1421).
@@ -1202,16 +1241,8 @@ func renderActor(b *strings.Builder, a ActorView) {
 	// A wallet never goes below zero (LLM-995), so there is no debt to say; a
 	// negative figure that slipped through by some other path reads as empty
 	// rather than as a bare "-12".
-	case a.VisitorTakings > 0 && a.Coins <= 0:
-		fmt.Fprintf(b, "Coins in your purse: %d — but all of it is the trip's takings, bound for home. Your buying purse for this journey is spent; trade goods you carry if you still want something.\n", a.VisitorTakings)
-	case a.VisitorTakings > 0:
-		// LLM-996: saturate rather than wrap. Both terms are positive here, so a
-		// sum past MaxInt would otherwise print a bare negative purse.
-		total := math.MaxInt
-		if a.VisitorTakings <= math.MaxInt-a.Coins {
-			total = a.Coins + a.VisitorTakings
-		}
-		fmt.Fprintf(b, "Coins in your purse: %d, of which %d is left to spend on this trip — the other %d is takings, bound for home.\n", total, a.Coins, a.VisitorTakings)
+	case a.VisitorTakings > 0 || a.PromisedWages > 0:
+		renderVisitorPurse(b, a)
 	case a.Coins <= 0 && holdsTradeableGoods:
 		b.WriteString("Coins in your purse: 0 — you have no coins to spend, but you may be able to offer goods you carry in trade.\n")
 	case a.Coins <= 0:

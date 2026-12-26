@@ -3,6 +3,7 @@ package pg
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -41,6 +42,8 @@ func TestVisitorPlanRoundTrip(t *testing.T) {
 			// LLM-644 trip budget rides the plan jsonb. Deliberately distinct
 			// from Coins so a codec that conflated the two would fail here.
 			SpendBudget: 17,
+			// LLM-1588 wages set aside for two hires.
+			WagesHeld: map[sim.LaborID]int{154: 8, 155: 4},
 		},
 	}
 
@@ -66,6 +69,9 @@ func TestVisitorPlanRoundTrip(t *testing.T) {
 	}
 	if lv.VisitorState.SpendBudget != 17 {
 		t.Errorf("SpendBudget = %d; want 17", lv.VisitorState.SpendBudget)
+	}
+	if !maps.Equal(lv.VisitorState.WagesHeld, a.VisitorState.WagesHeld) {
+		t.Errorf("WagesHeld = %v; want %v", lv.VisitorState.WagesHeld, a.VisitorState.WagesHeld)
 	}
 	if lv.VisitorState.Trade == nil {
 		t.Fatal("Trade errand did not round-trip through the plan jsonb")
@@ -256,6 +262,23 @@ func TestVisitorPlanEmpty(t *testing.T) {
 	}
 	if lv2.Coins != 0 || len(lv2.Inventory) != 0 || len(lv2.RoomAccess) != 0 {
 		t.Errorf("empty actor did not round-trip clean: %+v", lv2)
+	}
+}
+
+// A hold of nothing or less, or one without the budget that it came out of, is not one that
+// the engine wrote (LLM-1588).
+func TestVisitorPlanWagesHeldDecode(t *testing.T) {
+	for js, want := range map[string]map[sim.LaborID]int{
+		`{"coins": 42, "spend_budget": 34, "wages_held": {"3": 8, "4": 0, "5": -2}}`: {3: 8},
+		`{"coins": 42, "wages_held": {"3": 8}}`:                                      nil,
+	} {
+		lv := &sim.LoadedVisitor{VisitorState: &sim.VisitorState{}}
+		if err := applyVisitorPlan([]byte(js), lv); err != nil {
+			t.Fatalf("applyVisitorPlan(%s): %v", js, err)
+		}
+		if !maps.Equal(lv.VisitorState.WagesHeld, want) {
+			t.Errorf("%s: WagesHeld = %v; want %v", js, lv.VisitorState.WagesHeld, want)
+		}
 	}
 }
 

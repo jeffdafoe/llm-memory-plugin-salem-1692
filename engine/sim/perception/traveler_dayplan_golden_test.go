@@ -1133,8 +1133,51 @@ func travelerFactorPurseScenario(wallet, budget int) func() (*sim.Snapshot, sim.
 	}
 }
 
+// travelerFactorHiredScenario (LLM-1588) is that factor with a hand at work for him: her 8
+// coins are out of the budget already, and still in his purse.
+func travelerFactorHiredScenario(wallet, budget int) func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	return func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+		snap, factorID, warrants := travelerFactorPurseScenario(wallet, budget)()
+		at := time.Date(2026, 6, 24, 17, 0, 0, 0, time.UTC)
+		until := at.Add(3*time.Hour + 30*time.Minute)
+		snap.PublishedAt = at
+		snap.Actors[factorID].VisitorState.WagesHeld = map[sim.LaborID]int{154: 8}
+		snap.Actors["anne"] = &sim.ActorSnapshot{
+			Kind: sim.KindNPCShared, DisplayName: "Anne Walker", State: sim.StateLaboring,
+			Pos: sim.VillageTile{X: 34, Y: 15}.Grid(), InsideStructureID: "general_store", CurrentHuddleID: "h1",
+			Needs: map[sim.NeedKey]int{},
+		}
+		snap.Actors[factorID].Acquaintances = map[string]sim.Acquaintance{"Anne Walker": {}}
+		snap.Huddles["h1"].Members["anne"] = struct{}{}
+		snap.LaborLedger = map[sim.LaborID]*sim.LaborOffer{154: {
+			ID: 154, WorkerID: "anne", EmployerID: factorID, InitiatedBy: "anne", Reward: 8, DurationMin: 240,
+			State: sim.LaborStateWorking, HuddleID: "h1", WorkingUntil: &until,
+		}}
+		return snap, factorID, warrants
+	}
+}
+
 func init() {
 	perceptionScenarios = append(perceptionScenarios,
+		perceptionScenario{
+			name: "traveler_factor_wage_set_aside",
+			summary: "LLM-1588: a factor who hired Anne for 8 coins out of 57 and has sold nothing yet. The purse " +
+				"line says that 49 is left to spend and that the other 8 is set aside for the wages he has promised, " +
+				"not that it is takings. Live, a factor with \"8 coins owed\" in his prompt spent all 57 on lockets.",
+			build: travelerFactorHiredScenario(57, 49),
+		},
+		perceptionScenario{
+			name: "traveler_factor_wage_set_aside_with_takings",
+			summary: "LLM-1588: the same factor with 51 coins of sales in the purse too. The line names each part: " +
+				"what is left to spend, the wage that he keeps for Anne, and the takings bound for home.",
+			build: travelerFactorHiredScenario(108, 49),
+		},
+		perceptionScenario{
+			name: "traveler_factor_spent_out_wage_set_aside",
+			summary: "LLM-1588: the same factor, spent out. He has nothing left to spend, and the 8 for Anne is not " +
+				"called takings, so that he does not tell her that her coin is bound for home.",
+			build: travelerFactorHiredScenario(59, 0),
+		},
 		perceptionScenario{
 			name: "traveler_factor_takings_bound_home",
 			summary: "LLM-644: a SELL factor mid-errand whose bale proceeds (wallet 131) have outrun his trip " +
@@ -1155,7 +1198,8 @@ func init() {
 
 // TestGoldensVisitorPurseNeverShowsTakingsAsSpendable — LLM-644 cross-scenario
 // invariant. Whenever the subject is a visitor whose wallet exceeds his remaining
-// trip budget, the prompt must carry the takings-bound-home purse phrasing and
+// trip budget, the prompt must say what the rest is, wages he has promised
+// (LLM-1588) or takings bound for home, and never call the one the other. It
 // must NOT state the raw wallet as a plain spendable purse figure. The plain
 // figure is exactly the render that had a proceeds-flush factor looping offers
 // the pay gates refuse; stated as a property so a future purse-line rewrite
@@ -1170,9 +1214,15 @@ func TestGoldensVisitorPurseNeverShowsTakingsAsSpendable(t *testing.T) {
 				return
 			}
 			prompt := combinedPrompt(Render(Build(snap, actorID, warrants), DefaultRenderConfig()))
-			if !strings.Contains(prompt, "bound for home") {
-				t.Errorf("scenario %q: visitor wallet %d exceeds budget %d but the prompt never names the takings as bound for home",
-					sc.name, a.Coins, a.VisitorState.SpendBudget)
+			takings := a.Coins - a.VisitorState.SpendBudget - a.PromisedWages()
+			for phrase, want := range map[string]bool{
+				"bound for home":                     takings > 0,
+				"aside for the wages you have promi": a.PromisedWages() > 0,
+			} {
+				if strings.Contains(prompt, phrase) != want {
+					t.Errorf("scenario %q: wallet %d, budget %d, promised wages %d: prompt says %q = %t, want %t",
+						sc.name, a.Coins, a.VisitorState.SpendBudget, a.PromisedWages(), phrase, !want, want)
+				}
 			}
 			if strings.Contains(prompt, fmt.Sprintf("Coins in your purse: %d.", a.Coins)) {
 				t.Errorf("scenario %q: prompt states the raw wallet (%d) as a plain spendable purse figure", sc.name, a.Coins)

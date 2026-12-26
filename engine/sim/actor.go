@@ -752,6 +752,12 @@ type VisitorState struct {
 	// is meant to be spendable (the LLM-410 float precedent).
 	SpendBudget int
 
+	// WagesHeld is the coin wage of each hire the traveler has agreed to and not yet paid,
+	// by job (LLM-1588). It is already out of SpendBudget, and still in his purse. Changed
+	// only by holdVisitorWage and releaseVisitorWage (visitor_spend.go). Persisted in the
+	// visitor.plan jsonb.
+	WagesHeld map[LaborID]int
+
 	// DepartCause says why the traveler is leaving. "" (VisitorDepartCauseStayEnded)
 	// for the natural daybreak departure and for every visitor not yet leaving;
 	// VisitorDepartCauseOperator once an operator sent him away (DepartVisitor,
@@ -878,6 +884,7 @@ func cloneVisitorState(src *VisitorState) *VisitorState {
 			cp.ReceivedFrom[id] = row
 		}
 	}
+	cp.WagesHeld = maps.Clone(src.WagesHeld)
 	if src.Trade != nil {
 		trade := *src.Trade
 		if trade.Then != nil {

@@ -1086,12 +1086,10 @@ func TestFinalizeLoad_RevertsStrandedLaboringActor(t *testing.T) {
 }
 
 // TestEvaluateLaborLedgerSweep_VisitorEmployerBudgetSpentUnpaid — the LLM-644
-// labor door: a visitor employer whose WALLET covers the reward but whose trip
-// budget was spent through other doors after accepting resolves the completion
-// unpaid (failed_unavailable), exactly like a broke resident employer. The
-// settle-time employerCanCoverLaborReward re-check reads SpendableCoins, so the
-// coin transfer is unreachable past the budget — the hard cap holds at this
-// door without any escrow.
+// labor door: takings never pay a wage. This job holds nothing of the visitor's
+// budget, which only a job agreed before LLM-1588 can do (visitor_wage_hold_test.go
+// has the hold): his WALLET covers the reward but his trip budget does not, so the
+// completion resolves unpaid (failed_unavailable), like a broke resident employer's.
 func TestEvaluateLaborLedgerSweep_VisitorEmployerBudgetSpentUnpaid(t *testing.T) {
 	w, stop := buildLaborWorld(t, "h1", "sc1", []laborActor{
 		{id: "ezekiel", displayName: "Ezekiel", huddleID: "h1", worker: true},
