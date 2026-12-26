@@ -340,6 +340,9 @@ func TestVisitorWageHeld_WalletBelowBudget(t *testing.T) {
 	defer stop()
 	solicitHire(t, w, "anne", 8)
 	wantPurse(t, w, "after the hire", 10, 2, 1)
+	if got := w.Published().Actors["tobias"].SpendableCoins(); got != 2 {
+		t.Errorf("his prompt says that he can spend %d, want 2", got)
+	}
 	if err := spend(t, w, 3); err == nil {
 		t.Fatal("he spent a coin of the wage he had promised")
 	}
