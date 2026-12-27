@@ -27,6 +27,9 @@ func TestVillagersWalk(t *testing.T) {
 
 func walkVillage(t *testing.T, seed uint64) {
 	m := villageWithYards(t)
+	if seed%2 == 0 {
+		m = withSolidProps(m)
+	}
 	l := mustGenerate(t, m, seed)
 	repo, handles := mem.NewRepository()
 	handles.Terrain.Seed(l.Terrain)
