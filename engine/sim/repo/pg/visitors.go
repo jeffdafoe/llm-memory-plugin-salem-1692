@@ -123,6 +123,10 @@ type visitorPlanJSON struct {
 	// rehydrates that visitor with budget = wallet (the old uncapped
 	// behavior, for that one in-flight visit).
 	SpendBudget *int `json:"spend_budget,omitempty"`
+	// The part of spend_budget that pays only for bed and board — VisitorState.KeptForBoard
+	// (LLM-1597). Absent means none: it is all spent, or the row is older than the field and
+	// that visit ends under the rule it began with.
+	KeptForBoard int `json:"kept_for_board,omitempty"`
 	// Coins set aside for agreed hires, by job — VisitorState.WagesHeld (LLM-1588).
 	// They are already out of spend_budget, so without one they mean nothing.
 	WagesHeld map[sim.LaborID]int `json:"wages_held,omitempty"`
@@ -234,11 +238,12 @@ func encodeVisitorPlan(a *sim.Actor) (string, error) {
 	vs := a.VisitorState
 	spendBudget := vs.SpendBudget
 	plan := visitorPlanJSON{
-		Coins:       a.Coins,
-		SpendBudget: &spendBudget,
-		WagesHeld:   vs.WagesHeld,
-		GarmentWear: a.GarmentWear,
-		WornSpares:  a.WornSpares,
+		Coins:        a.Coins,
+		SpendBudget:  &spendBudget,
+		KeptForBoard: vs.KeptForBoard,
+		WagesHeld:    vs.WagesHeld,
+		GarmentWear:  a.GarmentWear,
+		WornSpares:   a.WornSpares,
 	}
 	if vs.Trade != nil {
 		plan.Trade = encodeTradeErrand(vs.Trade)
@@ -363,6 +368,8 @@ func applyVisitorPlan(raw []byte, lv *sim.LoadedVisitor) error {
 		budget = 0
 	}
 	lv.VisitorState.SpendBudget = budget
+	// It is a part of the budget, so any figure outside it is out-of-band data.
+	lv.VisitorState.KeptForBoard = min(max(plan.KeptForBoard, 0), budget)
 	// The writer keeps every hold positive, and always writes the budget that it came out
 	// of. Any other hold is out-of-band data: given back, it would add to the budget.
 	for id, held := range plan.WagesHeld {

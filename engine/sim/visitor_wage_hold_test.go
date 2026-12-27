@@ -44,9 +44,9 @@ func wantPurse(t *testing.T, w *sim.World, when string, wallet, spendable, holds
 	t.Helper()
 	inWorld(t, w, func(world *sim.World) {
 		a := world.Actors["tobias"]
-		if a.Coins != wallet || a.SpendableCoins() != spendable || len(a.VisitorState.WagesHeld) != holds {
+		if a.Coins != wallet || a.SpendableCoins(sim.CoinForGoods) != spendable || len(a.VisitorState.WagesHeld) != holds {
 			t.Errorf("%s: wallet %d, spendable %d, holds %v; want %d, %d and %d hold(s)",
-				when, a.Coins, a.SpendableCoins(), a.VisitorState.WagesHeld, wallet, spendable, holds)
+				when, a.Coins, a.SpendableCoins(sim.CoinForGoods), a.VisitorState.WagesHeld, wallet, spendable, holds)
 		}
 	})
 }
@@ -318,16 +318,16 @@ func TestVisitorWageHeld_Restart(t *testing.T) {
 				t.Fatalf("LoadWorld: %v", err)
 			}
 			a := w.Actors["vstr-1"]
-			if a.Coins != 40 || a.SpendableCoins() != tc.spendable || len(a.VisitorState.WagesHeld) != tc.holds {
+			if a.Coins != 40 || a.SpendableCoins(sim.CoinForGoods) != tc.spendable || len(a.VisitorState.WagesHeld) != tc.holds {
 				t.Errorf("wallet %d, spendable %d, holds %v; want 40, %d and %d hold(s)",
-					a.Coins, a.SpendableCoins(), a.VisitorState.WagesHeld, tc.spendable, tc.holds)
+					a.Coins, a.SpendableCoins(sim.CoinForGoods), a.VisitorState.WagesHeld, tc.spendable, tc.holds)
 			}
 			if _, err := sim.EvaluateLaborLedgerSweep(now).Fn(w); err != nil {
 				t.Fatalf("EvaluateLaborLedgerSweep: %v", err)
 			}
-			if tc.holds == 1 && (w.Actors["anne"].Coins != 8 || a.Coins != 32 || a.SpendableCoins() != 12) {
+			if tc.holds == 1 && (w.Actors["anne"].Coins != 8 || a.Coins != 32 || a.SpendableCoins(sim.CoinForGoods) != 12) {
 				t.Errorf("after the resumed job: Anne %d, trader %d of which %d to spend; want 8, 32 and 12",
-					w.Actors["anne"].Coins, a.Coins, a.SpendableCoins())
+					w.Actors["anne"].Coins, a.Coins, a.SpendableCoins(sim.CoinForGoods))
 			}
 		})
 	}
@@ -340,7 +340,7 @@ func TestVisitorWageHeld_WalletBelowBudget(t *testing.T) {
 	defer stop()
 	solicitHire(t, w, "anne", 8)
 	wantPurse(t, w, "after the hire", 10, 2, 1)
-	if got := w.Published().Actors["tobias"].SpendableCoins(); got != 2 {
+	if got := w.Published().Actors["tobias"].SpendableCoins(sim.CoinForGoods); got != 2 {
 		t.Errorf("his prompt says that he can spend %d, want 2", got)
 	}
 	if err := spend(t, w, 3); err == nil {
@@ -366,8 +366,8 @@ func TestVisitorWageHeld_SnapshotKeepsItsOwn(t *testing.T) {
 	then := w.Published().Actors["tobias"]
 	sweepAt(t, w, hiredAt.Add(4*time.Hour+time.Minute))
 	wantPurse(t, w, "after he paid", 32, 12, 0)
-	if then.PromisedWages() != 8 || then.SpendableCoins() != 12 {
-		t.Errorf("the earlier snapshot has %d promised and %d to spend, want 8 and 12", then.PromisedWages(), then.SpendableCoins())
+	if then.PromisedWages() != 8 || then.SpendableCoins(sim.CoinForGoods) != 12 {
+		t.Errorf("the earlier snapshot has %d promised and %d to spend, want 8 and 12", then.PromisedWages(), then.SpendableCoins(sim.CoinForGoods))
 	}
 	if now := w.Published().Actors["tobias"]; now.PromisedWages() != 0 {
 		t.Errorf("the new snapshot still has %d promised", now.PromisedWages())
@@ -381,7 +381,7 @@ func TestVisitorWageHeld_ResidentHoldsNothing(t *testing.T) {
 	inWorld(t, w, func(world *sim.World) { world.Actors["tobias"].VisitorState = nil })
 	solicitHire(t, w, "anne", 8)
 	inWorld(t, w, func(world *sim.World) {
-		if got := world.Actors["tobias"].SpendableCoins(); got != 20 {
+		if got := world.Actors["tobias"].SpendableCoins(sim.CoinForGoods); got != 20 {
 			t.Errorf("resident can spend %d after a hire, want all 20", got)
 		}
 	})

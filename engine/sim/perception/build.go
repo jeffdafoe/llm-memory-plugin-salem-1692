@@ -1267,7 +1267,8 @@ func buildActorView(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 		InsideStructureID:      a.InsideStructureID,
 		Position:               sim.Position{X: a.Pos.X, Y: a.Pos.Y},
 		CurrentHuddleID:        a.CurrentHuddleID,
-		Coins:                  a.SpendableCoins(),
+		Coins:                  a.SpendableCoins(sim.CoinForBoard),
+		KeptForBoard:           a.KeptForBoard(),
 		VisitorTakings:         visitorTakings(a),
 		PromisedWages:          promisedWages(a),
 		EstateRatePaid:         a.EstateRatePaidToday,
@@ -3459,7 +3460,7 @@ func atResolvableSatiationSource(snap *sim.Snapshot, actorID sim.ActorID, a *sim
 		// so coins>0 is the affordability proxy — it cleanly excludes the broke
 		// homeless-blacksmith case while admitting the ordinary "I have money, let
 		// me buy a drink" one.
-		if a.SpendableCoins() > 0 {
+		if a.SpendableCoins(sim.CoinForBoard) > 0 {
 			for _, vc := range findVendorConsumables(snap, actorID, need, "") {
 				if vc.StructureID != "" && actorAtStructure(snap, a, vc.StructureID) {
 					return true
@@ -3567,7 +3568,7 @@ func buildNeedRedirect(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, sat *Sa
 		return nil
 	}
 	for _, nv := range pressingFirst(snap, sat.Needs) {
-		if r := needRedirectFor(nv, actorSnap.SpendableCoins()); r != nil {
+		if r := needRedirectFor(nv, actorSnap.SpendableCoins(sim.CoinForBoard)); r != nil {
 			return r
 		}
 	}
@@ -7466,11 +7467,11 @@ func markPay(p *Payload, pay PayAvailability) {
 // promisedWages is the coin the subject keeps back for hires (LLM-1588), never more than what
 // he holds and cannot spend.
 func promisedWages(a *sim.ActorSnapshot) int {
-	return min(a.PromisedWages(), max(a.Coins-a.SpendableCoins(), 0))
+	return min(a.PromisedWages(), max(a.Coins-a.SpendableCoins(sim.CoinForBoard), 0))
 }
 
 // visitorTakings is the coin the subject holds above what he can spend and what he keeps back
 // for hires (LLM-644).
 func visitorTakings(a *sim.ActorSnapshot) int {
-	return a.Coins - a.SpendableCoins() - promisedWages(a)
+	return a.Coins - a.SpendableCoins(sim.CoinForBoard) - promisedWages(a)
 }

@@ -493,7 +493,7 @@ type satiationShop struct {
 //     DROPPED. Read coin-or-goods, not coin-only (restock's gate), because the
 //     consumer can barter — a coin-only check would re-introduce false dead-ends.
 func gatherSatiationVendors(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, need sim.NeedKey) []SatiationVendor {
-	coins := actorSnap.SpendableCoins()
+	coins := actorSnap.SpendableCoins(sim.CoinForBoard)
 	hasGoods := holdsBarterableGoods(snap, actorID, actorSnap)
 	shops := make(map[sim.StructureID]*satiationShop)
 	for _, vc := range findVendorConsumables(snap, actorID, need, "ask the seller") {
@@ -939,7 +939,7 @@ func gatherCoPresentPeerOffers(snap *sim.Snapshot, actorID sim.ActorID, actorSna
 	// negotiated on their turn), so the gate is a flat coin>0-or-goods, not the
 	// vendor cue's costCoins affordability tier. Reuses holdsBarterableGoods so the
 	// two buy-food affordances read the SAME goods signal (discussion-109 no-drift).
-	coins := actorSnap.SpendableCoins()
+	coins := actorSnap.SpendableCoins(sim.CoinForBoard)
 	hasGoods := holdsBarterableGoods(snap, actorID, actorSnap)
 	if coins <= 0 && !hasGoods {
 		return nil

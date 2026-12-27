@@ -237,8 +237,8 @@ func TestPlanCarterRoute(t *testing.T) {
 		}
 		buyTotal += l.Price()
 	}
-	if buyTotal > 60-carterTravelReserve {
-		t.Errorf("export legs come to %d, over the %d the purse allows", buyTotal, 60-carterTravelReserve)
+	if buyTotal > 60-visitorBoardCoins {
+		t.Errorf("export legs come to %d, over the %d the purse allows", buyTotal, 60-visitorBoardCoins)
 	}
 	if legs[0].Good != "ale" || legs[0].Qty != 30 || legs[0].Keeper != "john" {
 		t.Errorf("the first export leg = %+v, want John's 30 spare ale, the most valuable lot", legs[0])
@@ -253,7 +253,7 @@ func TestPlanCarterRoute(t *testing.T) {
 func TestDueCarter(t *testing.T) {
 	w := carterWorld()
 	legs, purse, ok := dueCarter(w, carterNow)
-	if !ok || len(legs) != 4 || purse != 43+carterTravelReserve {
+	if !ok || len(legs) != 4 || purse != 43+visitorBoardCoins {
 		t.Fatalf("dueCarter = %v legs=%d purse=%d, want a 4-leg route with 63 coin", ok, len(legs), purse)
 	}
 	// Off switch.
@@ -948,5 +948,25 @@ func TestAdvanceCarterThroughTwoSellsAtOneKeeper(t *testing.T) {
 	advanceCarter(w, carter, carterNow)
 	if !tr.Legs[1].Done || !tr.Settled {
 		t.Errorf("after the wheat: leg done=%v settled=%v, want both", tr.Legs[1].Done, tr.Settled)
+	}
+}
+
+// LLM-1597: the coins kept for his bed and board pay for no leg, and a leg takes none of them.
+func TestSettleCarterBuyLeg_LeavesHisBedAndBoard(t *testing.T) {
+	for _, tc := range []struct{ purse, wheat int }{
+		{45, 25}, // as dueCarter sizes it: the lot, and 20 besides
+		{30, 10}, // short for the lot: he buys what the rest covers
+		{20, 0},
+	} {
+		w := carterWorld()
+		carter, tr := carterOnRoute(w)
+		carter.Coins = tc.purse
+		carter.VisitorState.SpendBudget, carter.VisitorState.KeptForBoard = tc.purse, visitorBoardCoins
+		carter.InsideStructureID = "farm"
+		advanceCarter(w, carter, carterNow)
+		if !tr.Legs[0].Done || carter.Inventory["wheat"] != tc.wheat || carter.Coins != tc.purse-tc.wheat || carter.VisitorState.KeptForBoard != 20 {
+			t.Errorf("purse %d: done=%v, %d wheat, %d coins, %d kept; want the leg done with %d wheat and 20 kept",
+				tc.purse, tr.Legs[0].Done, carter.Inventory["wheat"], carter.Coins, carter.VisitorState.KeptForBoard, tc.wheat)
+		}
 	}
 }

@@ -98,6 +98,9 @@ func TestVisitorSpawn_DayPlanSeeds(t *testing.T) {
 	if got.VisitorState.SpendBudget != got.Coins {
 		t.Errorf("SpendBudget = %d, want the purse (%d)", got.VisitorState.SpendBudget, got.Coins)
 	}
+	if got.VisitorState.KeptForBoard != 20 {
+		t.Errorf("KeptForBoard = %d of a purse of %d, want 20", got.VisitorState.KeptForBoard, got.Coins)
+	}
 	// Departure anchored to the next daybreak: 2026-07-13 06:00 ET.
 	wantDepart := time.Date(2026, 7, 13, 6, 0, 0, 0, loc)
 	if !got.VisitorState.ExpiresAt.Equal(wantDepart) {

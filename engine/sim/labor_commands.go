@@ -741,13 +741,13 @@ func PendingOfferFreedByTask(w *World, workerID ActorID, now time.Time) *LaborOf
 // and the wording says "spare" so a wage named in makings reads as the wrong
 // goods, not a miscount.
 func offerWorkCannotCoverError(w *World, employer *Actor, offer *LaborOffer) error {
-	shortOnCoins := !buyerCanAfford(employer, offer.Reward)
+	shortOnCoins := !buyerCanAfford(employer, offer.Reward, CoinForGoods)
 	missing := spokenForShortfall(w, employer, offer.RewardItems)
 	switch {
 	case shortOnCoins && len(missing) > 0:
 		return fmt.Errorf(
-			"you have only %s and cannot spare the %s you offered as pay — offer a wage you can hand over when the work is done.",
-			laborCoinsPhrase(employer.SpendableCoins()), formatPayment(w.ItemKinds, 0, missing),
+			"you have only %s and cannot spare the %s you offered as pay — offer a wage you can hand over when the work is done.%s",
+			laborCoinsPhrase(employer.SpendableCoins(CoinForGoods)), formatPayment(w.ItemKinds, 0, missing), keptForBoardNote(employer, CoinForGoods),
 		)
 	case len(missing) > 0:
 		return fmt.Errorf(
@@ -756,8 +756,8 @@ func offerWorkCannotCoverError(w *World, employer *Actor, offer *LaborOffer) err
 		)
 	default:
 		return fmt.Errorf(
-			"you have only %s — offer a wage you can hand over when the work is done.",
-			laborCoinsPhrase(employer.SpendableCoins()),
+			"you have only %s — offer a wage you can hand over when the work is done.%s",
+			laborCoinsPhrase(employer.SpendableCoins(CoinForGoods)), keptForBoardNote(employer, CoinForGoods),
 		)
 	}
 }
@@ -1455,7 +1455,7 @@ func laborCloseoutLine(payment string) string {
 // false stays per-site (auto-decline / tool reject / terminal flip / unpaid
 // settle), mirroring the buyerCanAfford posture.
 func employerCanCoverLaborReward(w *World, employer *Actor, offer *LaborOffer) bool {
-	return buyerCanAfford(employer, offer.Reward) && buyerCanSparePayItems(w, employer, offer.RewardItems)
+	return buyerCanAfford(employer, offer.Reward, CoinForGoods) && buyerCanSparePayItems(w, employer, offer.RewardItems)
 }
 
 // employerCanHireInKind reports whether the employer holds any tradeable goods

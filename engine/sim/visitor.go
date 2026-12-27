@@ -1144,6 +1144,8 @@ func spawnVisitor(w *World, inputs VisitorTickInputs, t *VisitorCascadeTelemetry
 		// credit the wallet but never this, so a seller factor cannot recycle
 		// his bale's proceeds into surplus-buying.
 		SpendBudget: purse,
+		// The first coins of it are for his room and his meals (LLM-1597).
+		KeptForBoard: min(purse, visitorBoardCoins),
 	}
 
 	// Give the traveler a visible form: resolve his sprite (by archetype for a passer, by

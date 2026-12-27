@@ -1817,13 +1817,13 @@ func runPayWithItemFastPath(
 		HuddleID: buyer.CurrentHuddleID,
 	}
 	charge := depositChargeForEntry(w, seller, entry)
-	if !buyerCanAfford(buyer, charge) {
+	if use := entryCoinUse(w, buyer, entry); !buyerCanAfford(buyer, charge, use) {
 		if charge < amount {
-			return nil, depositShortfallError(buyer, charge)
+			return nil, depositShortfallError(buyer, charge, use)
 		}
 		return nil, fmt.Errorf(
-			"insufficient coins (have %d to spend, need %d) — quote a smaller offer.",
-			buyer.SpendableCoins(), amount,
+			"insufficient coins (have %d to spend, need %d) — quote a smaller offer.%s%s",
+			buyer.SpendableCoins(use), amount, keptForBoardNote(buyer, use), eatHereNote(w, buyer, entry, charge),
 		)
 	}
 	if seller.Coins > math.MaxInt-charge {
@@ -2356,7 +2356,7 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 	// the balance is gated again at deliver_order. depositCharge is the full
 	// Amount for every non-partial offer.
 	depositCharge := depositChargeForEntry(w, seller, entry)
-	if !buyerCanAfford(buyer, depositCharge) {
+	if !buyerCanAfford(buyer, depositCharge, entryCoinUse(w, buyer, entry)) {
 		return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedInsufficientFunds, "", at), nil
 	}
 	// Gate 12: barter goods (ZBBS-HOME-393). The buyer must still hold
@@ -3158,7 +3158,8 @@ func takeMirrorsOffer(taken, offer *PayLedgerEntry) bool {
 // a visitor the answer is SpendableCoins (wallet capped by the remaining
 // trip budget), so a factor flush with bale proceeds still cannot afford
 // past the purse he arrived with. Residents are unchanged (spendable ==
-// wallet).
+// wallet). use says what the coins are for: a visitor keeps some for bed and
+// board alone (LLM-1597).
 //
 // The ACTION taken when this returns false is intentionally NOT shared,
 // because it differs by lifecycle stage: the two offer-time sites reject
@@ -3166,7 +3167,7 @@ func takeMirrorsOffer(taken, offer *PayLedgerEntry) bool {
 // accept is aborted), while AcceptPay flips an already-pending entry to
 // the failed_insufficient_funds terminal. Sharing the action would force
 // one of those behaviors onto the other.
-func buyerCanAfford(buyer *Actor, amount int) bool {
+func buyerCanAfford(buyer *Actor, amount int, use CoinUse) bool {
 	// A trade that asks for no coin (a goods-only barter) has nothing to afford,
 	// whatever the purse holds. Without this a purse below zero failed the check
 	// at amount 0, and payOfferShortfall then divided by that 0 and panicked the
@@ -3174,7 +3175,7 @@ func buyerCanAfford(buyer *Actor, amount int) bool {
 	if amount <= 0 {
 		return true
 	}
-	return buyer.SpendableCoins() >= amount
+	return buyer.SpendableCoins(use) >= amount
 }
 
 // buyerCanSparePayItems reports whether the buyer can cover every goods line they
@@ -3230,14 +3231,14 @@ func spokenForShortfall(w *World, holder *Actor, payItems []ItemKindQty) []ItemK
 func payOfferShortfall(w *World, buyer, seller *Actor, entry *PayLedgerEntry) error {
 	amount := entry.Amount
 	charge := depositChargeForEntry(w, seller, entry)
-	if !buyerCanAfford(buyer, charge) {
+	if use := entryCoinUse(w, buyer, entry); !buyerCanAfford(buyer, charge, use) {
 		if charge < amount {
-			return depositShortfallError(buyer, charge)
+			return depositShortfallError(buyer, charge, use)
 		}
-		err := coinShortfallError(buyer, entry)
+		err := coinShortfallError(w, buyer, entry, use)
 		if len(entry.PayItems) > 0 {
 			// The quantity it names is for coins alone, which this offer is not.
-			err = forPlayer(err, fmt.Sprintf("you have only %s to spend, and this offer takes %d.", coinsPhrase(max(buyer.SpendableCoins(), 0)), amount))
+			err = forPlayer(err, fmt.Sprintf("you have only %s to spend, and this offer takes %d.", coinsPhrase(max(buyer.SpendableCoins(use), 0)), amount))
 		}
 		return err
 	}
@@ -3265,8 +3266,9 @@ func payOfferShortfall(w *World, buyer, seller *Actor, entry *PayLedgerEntry) er
 }
 
 // coinShortfallError refuses a buyer who cannot cover the price they named.
-func coinShortfallError(buyer *Actor, entry *PayLedgerEntry) error {
+func coinShortfallError(w *World, buyer *Actor, entry *PayLedgerEntry, use CoinUse) error {
 	amount, qty := entry.Amount, entry.Qty
+	note := keptForBoardNote(buyer, use) + eatHereNote(w, buyer, entry, amount)
 	// Name the quantity the purse actually covers at the offered unit price,
 	// so the model lowers the QUANTITY rather than just the coins
 	// (ZBBS-HOME-459). The old "offer fewer coins" steer pointed at the wrong
@@ -3278,12 +3280,12 @@ func coinShortfallError(buyer *Actor, entry *PayLedgerEntry) error {
 	// range (code_review). SpendableCoins, not the raw wallet (LLM-644): the
 	// figure named must be the one the gate compared, or a proceeds-flush
 	// visitor is told he "has" coin the trade will still refuse.
-	spendable := buyer.SpendableCoins()
+	spendable := buyer.SpendableCoins(use)
 	if len(entry.Lines) > 0 {
 		// Several goods under one price have no unit price to divide by.
 		return fmt.Errorf(
-			"insufficient coins (have %d to spend, need %d) — offer for fewer goods, or pay with goods you carry.",
-			spendable, amount,
+			"insufficient coins (have %d to spend, need %d) — offer for fewer goods, or pay with goods you carry.%s",
+			spendable, amount, note,
 		)
 	}
 	affordable64 := int64(spendable) * int64(qty) / int64(amount)
@@ -3293,22 +3295,22 @@ func coinShortfallError(buyer *Actor, entry *PayLedgerEntry) error {
 	affordable := int(affordable64)
 	if affordable < 1 {
 		return fmt.Errorf(
-			"insufficient coins (have %d to spend, need %d) — you can't afford even one at this price; lower the quantity or pay with goods you carry.",
-			spendable, amount,
+			"insufficient coins (have %d to spend, need %d) — you can't afford even one at this price; lower the quantity or pay with goods you carry.%s",
+			spendable, amount, note,
 		)
 	}
 	return fmt.Errorf(
-		"insufficient coins (have %d to spend, need %d) — at this price you can afford %d; lower the quantity or pay with goods you carry.",
-		spendable, amount, affordable,
+		"insufficient coins (have %d to spend, need %d) — at this price you can afford %d; lower the quantity or pay with goods you carry.%s",
+		spendable, amount, affordable, note,
 	)
 }
 
 // depositShortfallError refuses a buyer who cannot cover the deposit they named.
 // The price and the quantity are not what they are short of, so it names neither.
-func depositShortfallError(buyer *Actor, deposit int) error {
+func depositShortfallError(buyer *Actor, deposit int, use CoinUse) error {
 	return fmt.Errorf(
-		"insufficient coins for the deposit (have %d to spend, need %d) — put down only what you can pay now.",
-		buyer.SpendableCoins(), deposit,
+		"insufficient coins for the deposit (have %d to spend, need %d) — put down only what you can pay now.%s",
+		buyer.SpendableCoins(use), deposit, keptForBoardNote(buyer, use),
 	)
 }
 
@@ -4173,6 +4175,8 @@ func commitPayTransfer(
 	// deposit now; the balance is collected at deliver_order.
 	// depositChargeForEntry is the full Amount for every non-partial offer.
 	charge := depositChargeForEntry(w, seller, entry)
+	// Before the goods move: what he eats on the spot changes the needs that this reads.
+	coinUse := entryCoinUse(w, buyer, entry)
 	buyer.Coins -= charge
 	if entry.CartFee == 0 {
 		seller.Coins += charge
@@ -4180,7 +4184,7 @@ func commitPayTransfer(
 	out.charged = charge
 	// LLM-644: visitor spending draws down the trip budget — coin top-ups on
 	// barter legs included, since charge is whatever coin actually moved.
-	drawVisitorSpend(buyer, charge)
+	drawVisitorSpend(buyer, charge, coinUse)
 	// LLM-118: a market stall wears in proportion to the coin its owner takes
 	// in here; crossing the repair threshold wakes them to mend it. LLM-411: the
 	// goods ride along so the wear taxes the sale's MARGIN over what the seller
@@ -4683,6 +4687,19 @@ func deliverBundleLines(w *World, buyer, seller *Actor, entry *PayLedgerEntry, c
 // share this so the accept-time clamp can't be defeated by re-consuming
 // the pocketed surplus next tick (ZBBS-WORK-391).
 func consumableUnits(actor *Actor, def *ItemKindDef, maxQty int) int {
+	if maxQty > 0 && actor == nil && !def.TakeHomeOnly() {
+		return maxQty
+	}
+	var needs map[NeedKey]int
+	if actor != nil {
+		needs = actor.Needs
+	}
+	return unitsNeedsAbsorb(needs, def, maxQty)
+}
+
+// unitsNeedsAbsorb is consumableUnits over a set of needs, for a reader who holds a snapshot
+// and no live actor (SaleCoinUse).
+func unitsNeedsAbsorb(needs map[NeedKey]int, def *ItemKindDef, maxQty int) int {
 	if maxQty <= 0 {
 		return 0
 	}
@@ -4693,7 +4710,7 @@ func consumableUnits(actor *Actor, def *ItemKindDef, maxQty int) int {
 	if def.TakeHomeOnly() {
 		return 0
 	}
-	if maxQty == 1 || actor == nil || def == nil {
+	if maxQty == 1 || def == nil {
 		return maxQty
 	}
 	units := 0
@@ -4701,7 +4718,7 @@ func consumableUnits(actor *Actor, def *ItemKindDef, maxQty int) int {
 		if s.Immediate <= 0 {
 			continue
 		}
-		need := actor.Needs[s.Attribute]
+		need := needs[s.Attribute]
 		if need <= 0 {
 			continue
 		}

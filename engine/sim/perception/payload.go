@@ -1866,8 +1866,12 @@ type ActorView struct {
 	// LLM-644) — the wallet for a resident, the wallet capped by the remaining
 	// trip budget for a visitor. Every affordability read downstream of the
 	// view (the purse line, labor-offer weighing) then agrees with the pay
-	// tools' gates by construction.
+	// tools' gates by construction. It holds KeptForBoard: a read about goods or a
+	// wage takes that off.
 	Coins int
+	// KeptForBoard is the part of Coins that a visitor can put into a room, or into food
+	// and drink he has on the spot, and into nothing else (LLM-1597). 0 for a resident.
+	KeptForBoard int
 	// VisitorTakings is the coin the subject holds ABOVE what it can spend or
 	// has promised — nonzero only for a visitor whose sales have outrun his trip
 	// budget (LLM-644). The purse line renders it as takings bound for home, so

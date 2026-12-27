@@ -752,6 +752,14 @@ type VisitorState struct {
 	// is meant to be spendable (the LLM-410 float precedent).
 	SpendBudget int
 
+	// KeptForBoard is the part of SpendBudget that pays only for a room, or for food and
+	// drink the traveler has on the spot (LLM-1597): never more than SpendBudget, never
+	// below 0. Seeded at spawn with visitorBoardCoins, or the whole purse when that is less.
+	// Read through SpendableCoins(CoinForGoods); only ever goes down, by drawVisitorSpend.
+	// Persisted in the visitor.plan jsonb; a row from before the field
+	// loads as 0.
+	KeptForBoard int
+
 	// WagesHeld is the coin wage of each hire the traveler has agreed to and not yet paid,
 	// by job (LLM-1588). It is already out of SpendBudget, and still in his purse. Changed
 	// only by holdVisitorWage and releaseVisitorWage (visitor_spend.go). Persisted in the

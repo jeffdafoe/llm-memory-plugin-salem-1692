@@ -135,7 +135,7 @@ func buildLodgingView(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 		InnName:             innName,
 		ExpiresAt:           *best.ExpiresAt,
 		NightlyRate:         sim.LodgingNightlyRate(snap.LodgingDefaultWeeklyRate),
-		Coins:               actorSnap.SpendableCoins(),
+		Coins:               actorSnap.SpendableCoins(sim.CoinForBoard),
 		DeskRememberedShut:  rememberedShut,
 		RenewalInFlight:     renewalInFlight,
 		RenewalDue:          renewalDue,

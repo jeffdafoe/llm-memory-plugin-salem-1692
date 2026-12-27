@@ -289,7 +289,7 @@ func settleCompletedLabor(w *World, offer *LaborOffer, now time.Time) {
 	// LLM-644: a visitor employer's wage draws his trip budget like any other
 	// coin he pays out (canPay above asked employerCanCoverLaborReward →
 	// buyerCanAfford, which already compared against it).
-	drawVisitorSpend(employer, offer.Reward)
+	drawVisitorSpend(employer, offer.Reward, CoinForGoods)
 	for _, ri := range offer.RewardItems {
 		worker.putStock(ri.Kind, ri.Qty, employer.takeStock(ri.Kind, ri.Qty))
 	}
