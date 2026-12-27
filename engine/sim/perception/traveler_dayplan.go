@@ -107,6 +107,19 @@ type RoundsErrand struct {
 	// keeper afterwards, "" for nothing.
 	One      bool
 	ThenGood string
+
+	// OutOfCoin: nothing is left in his purse for goods (LLM-1598). The buying lines then
+	// speak of paying in goods.
+	OutOfCoin bool
+}
+
+// paymentArg names the argument that a buyer pays with, for a cue that tells him to buy at no
+// named price: coins, or goods from his pack when he has no coin to spend.
+func paymentArg(outOfCoin bool) string {
+	if outOfCoin {
+		return "goods you carry in pay_items (you have no coin for this)"
+	}
+	return "coins in amount"
 }
 
 // RoundsShop is one still-open shop on the traveler's rounds: its name and a bearing
@@ -145,6 +158,8 @@ func buildTravelerRounds(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, membe
 			GoodKind: string(vs.Trade.Good),
 			Settled:  vs.Trade.Settled,
 		}
+		coins := actorSnap.SpendableCoins(sim.CoinForGoods)
+		e.OutOfCoin = coins <= 0
 		e.GoodLabel = e.GoodKind
 		if def := snap.ItemKinds[vs.Trade.Good]; def != nil {
 			e.GoodLabel = def.Singular()
@@ -163,6 +178,10 @@ func buildTravelerRounds(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, membe
 			e.LotQty = leg.Qty
 			e.LotUnit = leg.Unit
 			e.AskPrice = leg.Price()
+			// The leg settles for as many as his purse covers (settleCarterBuyLeg).
+			if most := coins / max(leg.Unit, 1); leg.Buy && most > 0 && most < leg.Qty {
+				e.LotQty, e.AskPrice = most, most*leg.Unit
+			}
 			e.HolderName = carterLegHolderName(snap, vs.Trade, leg)
 		} else if vs.Trade.Carter {
 			e.Carter = true
@@ -418,14 +437,14 @@ func renderRoundsErrand(b *strings.Builder, e *RoundsErrand, bedTime bool) {
 		if e.AskPrice > 0 {
 			price = fmt.Sprintf(" Hereabouts it goes for about %s.", coinsPhrase(e.AskPrice))
 		}
-		fmt.Fprintf(b, "You're with %s at %s — the one keeper you came to deal with. Buy one %s to carry home.%s Call pay_with_item with seller \"%s\", item \"%s\", qty 1, consume_now false, coins in amount, and your words in say.%s\n",
-			keeper, shop, good, price, keeper, sanitizeInline(e.GoodKind), thenGoodAside(e.ThenGood, "them"))
+		fmt.Fprintf(b, "You're with %s at %s — the one keeper you came to deal with. Buy one %s to carry home.%s Call pay_with_item with seller \"%s\", item \"%s\", qty 1, consume_now false, %s, and your words in say.%s\n",
+			keeper, shop, good, price, keeper, sanitizeInline(e.GoodKind), paymentArg(e.OutOfCoin), thenGoodAside(e.ThenGood, "them"))
 	case e.One:
 		fmt.Fprintf(b, "You came to buy one %s at %s, %s — that is your business here, so make for it.%s %s\n",
 			good, shop, roundsDistPhrase(e.Steps, e.Direction), thenGoodAside(e.ThenGood, "the same keeper"), otherShopsAside(shop))
 	case e.AtShop && e.Buy:
-		fmt.Fprintf(b, "You're with %s at %s — the one keeper you came to deal with. Buy the %s you're after: call pay_with_item with seller \"%s\", item \"%s\", the quantity you want, consume_now false, coins in amount, and your words in say.\n",
-			keeper, shop, good, keeper, sanitizeInline(e.GoodKind))
+		fmt.Fprintf(b, "You're with %s at %s — the one keeper you came to deal with. Buy the %s you're after: call pay_with_item with seller \"%s\", item \"%s\", the quantity you want, consume_now false, %s, and your words in say.\n",
+			keeper, shop, good, keeper, sanitizeInline(e.GoodKind), paymentArg(e.OutOfCoin))
 	// A shortage peddler (LLM-656) sells one thing to one keeper. Unlike the
 	// factor's two-way deal, he INITIATES: the keeper's own cues have been silent
 	// on this good for days, so the offer must come from the pack, not the counter.
@@ -433,8 +452,8 @@ func renderRoundsErrand(b *strings.Builder, e *RoundsErrand, bedTime bool) {
 		fmt.Fprintf(b, "You're with %s at %s — the one keeper you came to deal with. You've brought the %s their work has gone without. Offer it: call sell with item \"%s\", the quantity you carry in qty, your price for the lot in amount, consume_now false, target_buyer \"%s\", and your words in say. They may take it as offered, or pay you in coin or in goods from their shelves.\n",
 			keeper, shop, good, sanitizeInline(e.GoodKind), keeper)
 	case e.AtShop:
-		fmt.Fprintf(b, "You're with %s at %s — the one keeper you came to deal with. Lay out the cloth, iron, and salt you carry from the city and let them buy what the village needs; a warm coat or a bar of iron is worth most just now. Buy their surplus in turn to carry off: call pay_with_item with seller \"%s\", the item, the quantity, consume_now false, coins in amount, and your words in say.\n",
-			keeper, shop, keeper)
+		fmt.Fprintf(b, "You're with %s at %s — the one keeper you came to deal with. Lay out the cloth, iron, and salt you carry from the city and let them buy what the village needs; a warm coat or a bar of iron is worth most just now. Buy their surplus in turn to carry off: call pay_with_item with seller \"%s\", the item, the quantity, consume_now false, %s, and your words in say.\n",
+			keeper, shop, keeper, paymentArg(e.OutOfCoin))
 	case e.Buy:
 		fmt.Fprintf(b, "You came to buy %s at %s, %s — that is your business here, so make for it. %s\n",
 			good, shop, roundsDistPhrase(e.Steps, e.Direction), otherShopsAside(shop))
@@ -570,6 +589,8 @@ type TravelerSeekBedView struct {
 	KeeperName string
 	// InnLabel is the inn's display name for the prose ("Hannah's Inn").
 	InnLabel string
+	// OutOfCoin: he has no coin for a room, so the cue speaks only of goods (LLM-1598).
+	OutOfCoin bool
 }
 
 // buildTravelerSeekBed returns the seek-a-bed view when the subject is a homeless
@@ -599,7 +620,7 @@ func buildTravelerSeekBed(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, memb
 		if st := snap.Structures[ks.WorkStructureID]; st != nil {
 			inn = sim.InnLabel(st)
 		}
-		return &TravelerSeekBedView{KeeperName: m.DisplayName, InnLabel: inn}
+		return &TravelerSeekBedView{KeeperName: m.DisplayName, InnLabel: inn, OutOfCoin: actorSnap.SpendableCoins(sim.CoinForBoard) <= 0}
 	}
 	return nil
 }
@@ -615,8 +636,12 @@ func renderTravelerSeekBed(b *strings.Builder, v *TravelerSeekBedView) {
 	keeper := sanitizeInline(v.KeeperName)
 	inn := sanitizeInline(v.InnLabel)
 	b.WriteString("## A bed for the night\n")
-	fmt.Fprintf(b, "The light is going and the day's trade is behind you. You have no bed of your own in this town, but %s lets rooms here at %s. Offer them something from your pack for a night's lodging — a ware, or a few coins. Call pay_with_item with seller \"%s\", item \"nights_stay\", qty 1, consume_now false, and your payment: a ware you carry in pay_items, coins in amount, or both, with your words in say. They will take your offer or name their price.\n\n",
-		keeper, inn, keeper)
+	ware, payment := "a ware, or a few coins", "a ware you carry in pay_items, coins in amount, or both"
+	if v.OutOfCoin {
+		ware, payment = "a ware", "a ware you carry in pay_items"
+	}
+	fmt.Fprintf(b, "The light is going and the day's trade is behind you. You have no bed of your own in this town, but %s lets rooms here at %s. Offer them something from your pack for a night's lodging — %s. Call pay_with_item with seller \"%s\", item \"nights_stay\", qty 1, consume_now false, and your payment: %s, with your words in say. They will take your offer or name their price.\n\n",
+		keeper, inn, ware, keeper, payment)
 }
 
 // buildVisitorEveningLeisure is the transient-traveler arm of the evening-leisure
@@ -1071,7 +1096,7 @@ func buildPackGoods(snap *sim.Snapshot, keeperID sim.ActorID, seller *sim.ActorS
 // (LLM-455). For a seller it frames the imported bale and names pay_with_item for the leg the
 // keeper drives (buying it); for a buyer it is a light heads-up that his ordinary sale is what's
 // wanted. Content-gated.
-func renderErrandVisit(b *strings.Builder, v *ErrandVisitView) {
+func renderErrandVisit(b *strings.Builder, v *ErrandVisitView, coins int) {
 	if v == nil {
 		return
 	}
@@ -1119,7 +1144,7 @@ func renderErrandVisit(b *strings.Builder, v *ErrandVisitView) {
 	if v.Sell {
 		fmt.Fprintf(b, "%s, a factor%s, is here to deal with you. He's brought city goods to sell, and he'll buy the surplus stacking up in your store to carry off.", name, origin)
 		renderPackGoods(b, v.Pack)
-		fmt.Fprintf(b, " Buy what the village needs from his pack with pay_with_item (seller \"%s\", the item, the quantity, consume_now false, coins in amount, your words in say), and let him buy your surplus in turn.\n\n", name)
+		fmt.Fprintf(b, " Buy what the village needs from his pack with pay_with_item (seller \"%s\", the item, the quantity, consume_now false, %s, your words in say), and let him buy your surplus in turn.\n\n", name, paymentArg(coins <= 0))
 		return
 	}
 	good := sanitizeInline(v.GoodLabel)

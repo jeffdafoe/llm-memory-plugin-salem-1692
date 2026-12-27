@@ -440,7 +440,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	renderTravelerRounds(&ephemeral, p.TravelerRounds)
 	// Merchant errand keeper-facing cue (LLM-455): the counterparty keeper's "a trader's come
 	// to deal" surface (buy or sell). The trader's own errand steer is folded into the rounds cue.
-	renderErrandVisit(&ephemeral, p.ErrandVisit)
+	renderErrandVisit(&ephemeral, p.ErrandVisit, p.Actor.Coins)
 	// Equipment service (LLM-648): the owner's due-gear standing fact (+ the
 	// act-now imperative when a wright is co-present) and the wright's own
 	// rounds steer.
@@ -4231,6 +4231,8 @@ type quoteTakeAbility struct {
 	buyFor []string
 	// loads holds the lots she could not simply carry off (Payload.QuoteLoads).
 	loads map[sim.QuoteID]sim.LoadVerdict
+	// shorts holds the lots whose price she cannot pay (Payload.QuoteShorts).
+	shorts map[sim.QuoteID]QuoteShort
 }
 
 func quoteAbility(p Payload) quoteTakeAbility {
@@ -4242,7 +4244,7 @@ func quoteAbility(p Payload) quoteTakeAbility {
 			peerNames[m.ID] = m.DisplayName
 		}
 	}
-	return quoteTakeAbility{self: p.ActorID, canBarter: CanOfferTrade(p), pay: payAvailabilityOf(p), peers: peers, peerNames: peerNames, loads: p.QuoteLoads}
+	return quoteTakeAbility{self: p.ActorID, canBarter: CanOfferTrade(p), pay: payAvailabilityOf(p), peers: peers, peerNames: peerNames, loads: p.QuoteLoads, shorts: p.QuoteShorts}
 }
 
 // forSeller narrows the ability to one quote's seller (code_review, LLM-1007): the
@@ -5476,6 +5478,7 @@ func renderCountersAwaitingMyResponse(b *strings.Builder, counters []CounterOffe
 		return
 	}
 	b.WriteString("## A counter to your offer\n")
+	payable := false
 	for i, c := range counters {
 		seller := sanitizeInline(c.SellerName)
 		if seller == "" {
@@ -5492,7 +5495,17 @@ func renderCountersAwaitingMyResponse(b *strings.Builder, counters []CounterOffe
 				b.WriteString(" Name the same consumers too.")
 			}
 		}
+		// LLM-1598: a counter he cannot pay is not there to be taken.
+		if c.ShortOfCoin {
+			fmt.Fprintf(b, " You have only %s for this, so you cannot take it at that.", coinsPhrase(c.Coins))
+		} else {
+			payable = true
+		}
 		b.WriteString("\n")
+	}
+	if !payable {
+		b.WriteString("You can answer with what you do have: make a fresh offer with pay_with_item, setting in_response_to to the offer id above. Or you may simply let it go.\n")
+		return
 	}
 	b.WriteString("To take a counter, make a fresh offer at their terms with pay_with_item, setting in_response_to to the offer id above. If the new terms don't suit you, you may simply let it go.\n")
 }
@@ -6191,6 +6204,10 @@ func makeToOrderTake(take string) string {
 // pay_with_item and mints a crossing offer that deadlocks against the quote),
 // and a second copy of this text is a second place for it to go missing.
 func quoteTakeInstruction(quoteID sim.QuoteID, lines []sim.QuoteLine, amount int, ability quoteTakeAbility) string {
+	// LLM-1598: nor an amount that she cannot pay.
+	if short, ok := ability.shorts[quoteID]; ok {
+		return quoteShortInstruction(quoteID, lines, amount, short, ability)
+	}
 	// LLM-1007: never name pay_with_item on a turn it is not offered. Mid-walk,
 	// stop is the first step; otherwise the offer is stated without a call. The
 	// quote stands either way, and its quote_id stays visible (LLM-551: a buyer must

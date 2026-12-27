@@ -449,6 +449,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.Restocking = buildRestocking(snap, actorID, actorSnap)
 	p.CartLoads = buildCartLoads(snap, actorID, actorSnap, len(p.Surroundings.HuddleMembers) > 0)
 	p.QuoteLoads = buildQuoteLoads(snap, actorID, actorSnap)
+	p.QuoteShorts = buildQuoteShorts(snap, actorID, actorSnap, warrants)
 	p.ProductionInputs = buildProductionInputs(snap, actorID, actorSnap)
 	p.ForgeChoice = buildForgeChoice(snap, actorID, actorSnap)
 	// TradeValue (LLM-125): the coin worth of the actor's own-trade goods, shown
@@ -5460,7 +5461,7 @@ const counterResponseWindow = 3 * time.Minute
 // Seller name acquaintance-gated like the pending view. Returns nil for none.
 // Ordering: by LedgerID ascending, deterministic across runs.
 func buildCountersAwaitingMyResponse(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.ActorSnapshot) []CounterOfferView {
-	if snap == nil || len(snap.PayLedger) == 0 {
+	if snap == nil || subjectSnap == nil || len(snap.PayLedger) == 0 {
 		return nil
 	}
 	// A buyer's response to a counter is a fresh entry chained via ParentID, so a
@@ -5514,7 +5515,11 @@ func buildCountersAwaitingMyResponse(snap *sim.Snapshot, subject sim.ActorID, su
 	views := make([]CounterOfferView, 0, len(ids))
 	for _, id := range ids {
 		e := snap.PayLedger[id]
+		coins := max(subjectSnap.SpendableCoins(sim.SaleCoinUse(snap.ItemKinds, subjectSnap.Needs, subject, e.SaleLines(), e.ConsumeNow, e.ConsumerIDs)), 0)
 		views = append(views, CounterOfferView{
+			// A deposit on the offer means that not all of the price falls due now.
+			ShortOfCoin:   e.CounterAmount > coins && e.Deposit <= 0,
+			Coins:         coins,
 			LedgerID:      e.ID,
 			SellerName:    resolveSeller(e.SellerID),
 			Item:          e.ItemKind,

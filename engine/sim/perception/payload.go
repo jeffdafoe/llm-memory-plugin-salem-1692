@@ -773,6 +773,10 @@ type Payload struct {
 	// simply carry off, how it would get to them (LLM-1578).
 	QuoteLoads map[sim.QuoteID]sim.LoadVerdict
 
+	// QuoteShorts says, for each lot whose price the subject cannot pay, what is still open
+	// to them (LLM-1598). A lot that they can pay for has no entry.
+	QuoteShorts map[sim.QuoteID]QuoteShort
+
 	// Restocking surfaces how a reseller could replenish its low `buy` stock —
 	// each item below the reorder threshold (current/cap) and the suppliers
 	// selling it (workplace + structure_id + per-buyer price hint). nil when the
@@ -1423,6 +1427,9 @@ type CounterOfferView struct {
 	People          int             // how many people each get those Lines; 0 or 1 is the buyer alone
 	CounterAmount   int
 	CounterPayItems []sim.ItemKindQty
+	// ShortOfCoin: the subject cannot pay CounterAmount. Coins is what he could (LLM-1598).
+	ShortOfCoin bool
+	Coins       int
 }
 
 // WaitingLaborOfferView is one pending offer of work now whose worker is at a timed task.
