@@ -1,7 +1,7 @@
 extends Camera2D
 ## Camera with pan (left/middle-click drag or touch drag) and zoom (scroll wheel or pinch).
 ## Clamped to the map bounds so grey void is never visible.
-## Goes along with the player's character on their walks (LLM-1591).
+## Keeps the player's character in view on their walks (_follow_pc).
 ##
 ## When editor_active is true, left-click pan is disabled (editor owns left-click).
 ## Middle-click pan always works regardless of editor state.
@@ -43,6 +43,11 @@ const ViewFollow := preload("res://scripts/view_follow.gd")
 ## A press that moves this far on the screen is a drag, and no tap to walk.
 ## main.gd's tap to walk goes by the same length.
 const DRAG_START: float = 10.0
+## On a walk the view stands still until he comes this near to the edge of the
+## screen's free part, a share of its shorter side. Then it glides to him once. A
+## view that moves with every step judders (LLM-1591).
+const NEAR_EDGE: float = 0.2
+const RECENTRE_SECONDS: float = 0.7
 ## The player's character as drawn on the map, or null (set by Main).
 var find_pc: Callable = func() -> Node2D: return null
 ## The talk panel, which covers the lower part of the view while it shows.
@@ -223,10 +228,10 @@ func _clamp_panel_insets() -> Vector4:
 ## edges in their bound math; only the open-time auto-shift is
 ## left-only. Add symmetric branches here when a future panel needs
 ## them.
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
     _follow_pinch()
     _heed_clamp_panels()
-    _follow_pc(delta)
+    _follow_pc()
 
 func _heed_clamp_panels() -> void:
     var current := _clamp_panel_insets()
@@ -379,6 +384,7 @@ func _input(event: InputEvent) -> void:
         if not _in_pinch() and event.position.distance_to(_press_at) > DRAG_START:
             _dragged = true
             _view_follow.on = false
+            _stop_glide()
         position -= delta / zoom
         _clamp_position()
 
@@ -449,11 +455,6 @@ func _zoom_to(mouse_pos: Vector2, target: float) -> void:
         return
 
     var viewport_size: Vector2 = get_viewport_rect().size
-    # On a walk the view is on its way to him: about any other point it would
-    # swing off and back at each step of the wheel.
-    var pc: Node2D = find_pc.call()
-    if _view_follow.on and _walk_of(pc) != ViewFollow.NO_WALK:
-        mouse_pos = (pc.global_position - position) * old_zoom + viewport_size / 2.0
     var mouse_offset: Vector2 = (mouse_pos - viewport_size / 2.0) / old_zoom
     var new_mouse_offset: Vector2 = (mouse_pos - viewport_size / 2.0) / new_zoom
 
@@ -465,10 +466,9 @@ func _zoom_to(mouse_pos: Vector2, target: float) -> void:
 ## The player has zoomed. While he stands the view is theirs to look around with;
 ## on a walk it stays with him, or he would be out of a closer view in seconds.
 func _zoomed() -> void:
-    if _walk_of(find_pc.call()) != ViewFollow.NO_WALK:
-        _view_follow.stand(position)
-    else:
+    if _walk_of(find_pc.call()) == ViewFollow.NO_WALK:
         _view_follow.on = false
+        _stop_glide()
 
 ## Two fingers are down, or the one left over from two.
 func _in_pinch() -> bool:
@@ -481,36 +481,50 @@ func _walk_of(pc: Node2D) -> int:
     # The step in and out of an outhouse has no number: not a walk of its own.
     return int(pc.get_meta("walking").get("attempt_id", ViewFollow.NO_WALK))
 
-## Go along with the player's character on their walks: in the middle of what the
-## top bar and the talk panel leave free, as far as the village's edge lets it.
-func _follow_pc(delta: float) -> void:
+## Keep the player's character in view on their walks: near the edge of what the top
+## bar and the talk panel leave free, or past it, glide until he is in its middle.
+func _follow_pc() -> void:
     var pc: Node2D = find_pc.call()
     # A release under a window never comes here, so ask whether a button is down.
     var pressed: bool = _panning and Input.get_mouse_button_mask() != 0 and not modal_open
     var held: bool = pressed or (_in_pinch() and not modal_open)
     var goes: bool = _view_follow.goes(_walk_of(pc), position, held, editor_active or _dragged)
     _dragged = _dragged and pressed
-    if not goes or pc == null:
+    if held:
+        _stop_glide()
+    if not goes or pc == null or (_center_on_tween != null and _center_on_tween.is_valid()):
         return
+    var free: Rect2 = _free_part()
+    var drawn: Vector2 = (pc.global_position - position) * zoom + get_viewport_rect().size / 2.0
+    # How far he is from the edge on each axis, less than nothing past it.
+    var left: Vector2 = free.size / 2.0 - (drawn - free.get_center()).abs()
+    var near: float = NEAR_EDGE * minf(free.size.x, free.size.y)
+    if left.x >= near and left.y >= near:
+        return
+    var to: Vector2 = _clamp_position_value(position + (drawn - free.get_center()) / zoom)
+    var room: Vector2 = ((to - position) * zoom).abs()
+    # At the village's edge the view has little room, or none. Then it waits until
+    # he is as near as the room it has: else it would creep along with him there.
+    for axis in 2:
+        if left[axis] < near and room[axis] > maxf(left[axis], 1.0):
+            center_on(to, RECENTRE_SECONDS)
+            return
+
+## The part of the screen between the top bar and the talk panel.
+func _free_part() -> Rect2:
+    var size: Vector2 = get_viewport_rect().size
+    var top: float = _top_bar_height()
+    var bottom: float = size.y
+    if is_instance_valid(talk_sheet) and talk_sheet.is_visible_in_tree():
+        bottom = clampf(talk_sheet.get_global_rect().position.y, top, size.y)
+    return Rect2(0.0, top, size.x, bottom - top)
+
+func _stop_glide() -> void:
     if _center_on_tween != null:
         _center_on_tween.kill()
-    var to: Vector2 = pc.global_position - Vector2(0.0, _free_middle() / zoom.y)
-    var at: Vector2 = _on_pixels(_view_follow.step(to, delta))
-    # The edge takes a slow tablet a millisecond to go through: only for a move.
-    if at != position:
-        position = _on_pixels(_clamp_position_value(at))
-
-## How far below the middle of the screen the middle of its free part is.
-func _free_middle() -> float:
-    var height: float = get_viewport_rect().size.y
-    var top: float = _top_bar_height()
-    var bottom: float = height
-    if is_instance_valid(talk_sheet) and talk_sheet.is_visible_in_tree():
-        bottom = clampf(talk_sheet.get_global_rect().position.y, top, height)
-    return (top + bottom - height) / 2.0
 
 ## The nearest place that puts the world's origin on a whole screen pixel. Between
-## two, each sprite rounds by itself, and a moving view makes them tremble.
+## two, each sprite rounds by itself, and a gliding view makes them tremble.
 func _on_pixels(at: Vector2) -> Vector2:
     var half_view: Vector2 = get_viewport_rect().size / 2.0
     var stretch: Vector2 = get_viewport().get_final_transform().get_scale()
@@ -531,16 +545,15 @@ var _center_on_tween: Tween = null
 ## list to focus on a selected villager — especially useful when they're
 ## indoors and otherwise invisible on the map. Replaces any in-flight
 ## tween so rapid clicks always target the latest request.
-func center_on(world_pos: Vector2) -> void:
+func center_on(world_pos: Vector2, seconds: float = CENTER_ON_DURATION) -> void:
     var target: Vector2 = _clamp_position_value(world_pos)
-    if _center_on_tween != null and _center_on_tween.is_valid():
-        _center_on_tween.kill()
+    _stop_glide()
     _center_on_tween = create_tween()
     _center_on_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
     # Between two places in sight the straight way can cross a corner of the woods,
     # and the limits can change on the way: clamp every step.
-    _center_on_tween.tween_method(func(at: Vector2) -> void: position = _clamp_position_value(at),
-            position, target, CENTER_ON_DURATION)
+    _center_on_tween.tween_method(func(at: Vector2) -> void: position = _on_pixels(_clamp_position_value(at)),
+            position, target, seconds)
 
 ## The clamped position for an arbitrary target, without moving the camera.
 ## The visible area depends on viewport size, zoom level, and clamp_panel

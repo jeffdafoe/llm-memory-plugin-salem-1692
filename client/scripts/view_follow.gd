@@ -2,7 +2,8 @@ extends RefCounted
 ## Whether the view goes along with the player's character, and how: in a wide
 ## room on a phone (interior_panel.gd, LLM-1410) and in the village (camera.gd,
 ## LLM-1591). It goes from when they set off until the player takes hold of the
-## view. The owner puts the view where step() says.
+## view. A room goes along with every step (step()). The village stands still and
+## recentres near the edge of the screen: all of it moving with each step judders.
 
 ## How fast the view catches up with them, per second: the bigger, the tighter.
 const EASE := 6.0

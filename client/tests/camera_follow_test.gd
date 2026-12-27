@@ -1,9 +1,10 @@
 extends SceneTree
 
-## Headless harness for LLM-1591: the village view goes along with the player's
-## character on their walks (client/scripts/camera.gd, view_follow.gd).
+## Headless harness for LLM-1600: the village view stands still on a walk and puts the
+## player's character back in the middle when they come near the edge of the screen
+## (client/scripts/camera.gd, view_follow.gd).
 ##
-## Covers: a walk starts it, also from far off the screen and a second walk ordered
+## Covers: near the edge, on every side, and far off the screen; a second walk ordered
 ## during the first; a drag ends it until the next walk, a trembling tap does not;
 ## the view waits while a finger is down; a zoom or a pinch leaves it on during a
 ## walk and ends it while they stand; the zoom stays as the player set it; the
@@ -19,9 +20,10 @@ extends SceneTree
 ## in through Input, as the browser's do.
 
 const TESTS := [
-    "_test_a_walk_takes_the_view_along",
+    "_test_the_view_stands_still",
+    "_test_near_the_edge",
+    "_test_a_long_walk",
     "_test_from_off_the_screen",
-    "_test_the_same_at_any_frame_rate",
     "_test_a_new_walk_during_a_walk",
     "_test_a_drag_ends_it",
     "_test_a_drag_then_the_wheel_in_one_frame",
@@ -41,7 +43,7 @@ const TESTS := [
     "_test_not_in_the_editor",
     "_test_put_somewhere",
     "_test_no_new_walk",
-    "_test_a_glide_gives_way",
+    "_test_a_glide_goes_first",
     "_test_nobody_there",
 ]
 
@@ -122,11 +124,17 @@ func _frames(count: int, way := Vector2.ZERO, delta := 0.05) -> void:
         if is_instance_valid(_me):
             _me.position += way
         _camera._process(delta)
+        var glide: Tween = _camera._center_on_tween
+        if glide != null and glide.is_valid():
+            # The scene tree ends a finished tween; a step by hand does not.
+            if not glide.custom_step(delta):
+                glide.kill()
 
 
 ## Where the character is drawn, from the middle of the free part of the screen.
 func _off_middle() -> Vector2:
-    return (_me.position - _camera.position) * _camera.zoom - Vector2(0, _camera._free_middle())
+    var size: Vector2 = root.get_visible_rect().size
+    return (_me.position - _camera.position) * _camera.zoom + size / 2.0 - _camera._free_part().get_center()
 
 
 func _in_the_middle() -> bool:
@@ -171,22 +179,59 @@ func _mouse_to(at: Vector2, mask: int) -> void:
     Input.flush_buffered_events()
 
 
-func _test_a_walk_takes_the_view_along() -> void:
-    _me.position = Vector2(200, 100)
-    _frames(20)
-    _check("standing: the view stays", _camera.position, Vector2.ZERO)
+func _test_the_view_stands_still() -> void:
     _walk(1)
-    _frames(1)
-    _check("sets off after them, not at once", _camera.position.x > 0.0 and not _in_the_middle(), true)
-    _frames(60)
-    _check("they are in the middle", _in_the_middle(), true)
-    # 48 world pixels a second is the walking pace.
-    _frames(60, Vector2(2.4, 0))
-    _check("in step, a few pixels behind", _off_middle().x > 0.0 and _off_middle().x < 12.0, true)
+    _frames(80, Vector2(2.4, 1.0))
+    _check("well inside the screen: not a pixel", _camera.position, Vector2.ZERO)
     _stop()
-    _frames(60)
-    _check("comes to rest on them", _in_the_middle(), true)
+    _frames(20)
+    _check("they stop: the same", _camera.position, Vector2.ZERO)
+    _done()
+
+
+func _test_near_the_edge() -> void:
+    var free: Rect2 = _camera._free_part()
+    var near: float = _camera.NEAR_EDGE * minf(free.size.x, free.size.y)
+    var number := 0
+    for side in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+        _camera.position = Vector2.ZERO
+        _camera._view_follow.on = false
+        var middle: Vector2 = free.get_center() - root.get_visible_rect().size / 2.0
+        var edge: Vector2 = middle + side * free.size / 2.0
+        number += 1
+        _walk(number)
+        _me.position = edge - side * (near + 2.0)
+        _frames(5)
+        _check("%s, not yet near: the view stands" % side, _camera.position, Vector2.ZERO)
+        _me.position = edge - side * (near - 2.0)
+        _frames(1)
+        _check("%s, near: on its way, not there at once" % side, _camera.position != Vector2.ZERO and not _in_the_middle(), true)
+        _frames(20)
+        _check("%s, near: in the middle" % side, _in_the_middle(), true)
     _check("the zoom is as it was", _camera.zoom, Vector2.ONE)
+    _done()
+
+
+## 48 world pixels a second is the walking pace.
+func _test_a_long_walk() -> void:
+    _walk(1)
+    var glides := 0
+    var moved := 0
+    var seen := true
+    var was: Vector2 = _camera.position
+    var gliding := false
+    for i in 1200:
+        _frames(1, Vector2(2.4, 0))
+        var free: Rect2 = _camera._free_part()
+        seen = seen and absf(_off_middle().x) < free.size.x / 2.0
+        if _camera.position != was and not gliding:
+            glides += 1
+        gliding = _camera.position != was
+        moved += 1 if gliding else 0
+        was = _camera.position
+    _check("always on the screen", seen, true)
+    _check("a few glides", glides >= 3 and glides <= 8, true)
+    _check("still for the rest of the way", moved < glides * 18, true)
     _done()
 
 
@@ -194,22 +239,7 @@ func _test_from_off_the_screen() -> void:
     _me.position = Vector2(-3000, 1500)
     _walk(1)
     _frames(20)
-    var half: Vector2 = root.get_visible_rect().size / 2.0
-    _check("in sight within a second", absf(_off_middle().x) < half.x and absf(_off_middle().y) < half.y, true)
-    _check("and near the middle", _off_middle().length() < 20.0, true)
-    _done()
-
-
-func _test_the_same_at_any_frame_rate() -> void:
-    var places: Array = []
-    for rate in [20, 60]:
-        _camera.position = Vector2.ZERO
-        _me.position = Vector2(600, 0)
-        _camera._view_follow.on = false
-        _walk(rate)
-        _frames(rate / 4, Vector2.ZERO, 1.0 / rate)
-        places.append(_camera.position.x)
-    _check("as far after a quarter of a second", absf(places[0] - places[1]) < 2.0, true)
+    _check("back in the middle within a second", _in_the_middle(), true)
     _done()
 
 
@@ -217,12 +247,13 @@ func _test_a_new_walk_during_a_walk() -> void:
     _walk(1)
     _frames(2)
     _drag(Vector2(300, 300), Vector2(100, 300))
-    _me.position = Vector2(500, 0)
+    _me.position = Vector2(-600, 0)
     _frames(10)
-    _check("dragged away", _in_the_middle(), false)
+    var at: Vector2 = _camera.position
+    _check("dragged away", at.x > 100.0, true)
     _walk(2)
     _frames(60)
-    _check("a new tap takes it along again", _in_the_middle(), true)
+    _check("a new tap brings it back", _in_the_middle(), true)
     _done()
 
 
@@ -239,14 +270,21 @@ func _test_a_drag_ends_it() -> void:
     _drag(Vector2(300, 300), Vector2(200, 300))
     var at: Vector2 = _camera.position
     _check("the drag moved the view", at.x > 50.0, true)
-    _frames(20, Vector2(2.4, 0))
-    _check("let go, still walking: stays", _camera.position, at)
+    _frames(400, Vector2(-2.4, 0))
+    _check("let go, they walk off the screen: stays", _camera.position, at)
     _stop()
     _frames(5)
     _check("they stop: stays", _camera.position, at)
     _walk(2)
     _frames(60)
-    _check("their next walk takes it along", _in_the_middle(), true)
+    _check("their next walk brings it back", _in_the_middle(), true)
+    # A drag in the middle of a glide.
+    _me.position += Vector2(1500, 0)
+    _frames(3)
+    _drag(Vector2(300, 300), Vector2(200, 300))
+    at = _camera.position
+    _frames(20)
+    _check("a drag stops the glide", _camera.position, at)
     _done()
 
 
@@ -274,35 +312,35 @@ func _test_a_mouse_drag_ends_it() -> void:
     _mouse(MOUSE_BUTTON_LEFT, Vector2(250, 300), false)
     var at: Vector2 = _camera.position
     _check("the drag moved the view", at.x > 40.0, true)
-    _frames(20, Vector2(2.4, 0))
+    _frames(400, Vector2(-2.4, 0))
     _check("stays where it was put", _camera.position, at)
     _done()
 
 
 func _test_a_trembling_tap_does_not() -> void:
     _walk(1)
-    _me.position = Vector2(300, 0)
+    _me.position = Vector2(700, 0)
     _frames(2)
     _drag(Vector2(300, 300), Vector2(304, 303))
     _frames(60)
-    _check("goes on after them", _in_the_middle(), true)
+    _check("goes on to them", _in_the_middle(), true)
     _done()
 
 
 func _test_a_finger_down_holds_the_view() -> void:
     _walk(1)
-    _me.position = Vector2(300, 0)
+    _me.position = Vector2(900, 0)
     _frames(2)
     var at: Vector2 = _camera.position
     _touch(0, Vector2(300, 300), true)
     _frames(10)
-    _check("the view waits", _camera.position, at)
+    _check("the view waits, in mid-glide too", _camera.position, at)
     _touch(0, Vector2(300, 300), false)
     _frames(1)
     var first: float = _camera.position.x - at.x
-    _check("goes on from there, no jump", first > 0.0 and first < 300.0 * 0.3, true)
+    _check("goes on from there, no jump", first > 0.0 and first < 900.0 * 0.3, true)
     _frames(60)
-    _check("and catches up", _in_the_middle(), true)
+    _check("and gets there", _in_the_middle(), true)
     _done()
 
 
@@ -314,7 +352,7 @@ func _test_a_walk_that_starts_during_a_drag() -> void:
     _frames(2)
     _touch(0, Vector2(200, 300), false)
     var at: Vector2 = _camera.position
-    _frames(20, Vector2(2.4, 0))
+    _frames(500, Vector2(-2.4, 0))
     _check("the view is the player's", _camera.position, at)
     _done()
 
@@ -324,7 +362,7 @@ func _test_a_walk_that_starts_as_a_drag_ends() -> void:
     _walk(1)
     _drag(Vector2(300, 300), Vector2(200, 300))
     var at: Vector2 = _camera.position
-    _frames(20, Vector2(2.4, 0))
+    _frames(500, Vector2(-2.4, 0))
     _check("a whole drag in one frame: the view is the player's", _camera.position, at)
     _touch(0, Vector2(300, 300), true)
     _move(0, Vector2(200, 300))
@@ -332,26 +370,29 @@ func _test_a_walk_that_starts_as_a_drag_ends() -> void:
     _walk(2)
     _touch(0, Vector2(200, 300), false)
     at = _camera.position
-    _frames(20, Vector2(2.4, 0))
+    _frames(500, Vector2(-2.4, 0))
     _check("set off in its last frame: the same", _camera.position, at)
     _walk(3)
     _frames(60)
-    _check("their next walk takes it along", _in_the_middle(), true)
+    _check("their next walk brings it back", _in_the_middle(), true)
     _done()
 
 
 func _test_a_zoom_on_a_walk() -> void:
     _walk(1)
-    _frames(60)
-    _mouse(MOUSE_BUTTON_WHEEL_UP, Vector2(100, 100), true)
-    _mouse(MOUSE_BUTTON_WHEEL_UP, Vector2(100, 100), false)
+    _frames(5)
+    var pointer := Vector2(100, 100)
+    var half: Vector2 = root.get_visible_rect().size / 2.0
+    var under := func() -> Vector2: return _camera.position + (pointer - half) / _camera.zoom
+    var before: Vector2 = under.call()
+    _mouse(MOUSE_BUTTON_WHEEL_UP, pointer, true)
+    _mouse(MOUSE_BUTTON_WHEEL_UP, pointer, false)
     _check("zoomed", _camera.zoom.x > 1.0, true)
-    _check("about them, not the pointer", _in_the_middle(), true)
+    _check("about the pointer", (under.call() - before).length() < 0.01, true)
     var zoom: Vector2 = _camera.zoom
-    _frames(60, Vector2(2.4, 0))
-    _stop()
+    _me.position += Vector2(900, 0)
     _frames(60)
-    _check("still goes along", _in_the_middle(), true)
+    _check("still brings them back", _in_the_middle(), true)
     _check("at the player's zoom", _camera.zoom, zoom)
     _done()
 
@@ -361,12 +402,13 @@ func _test_a_zoom_while_they_stand() -> void:
     _frames(5)
     _stop()
     _frames(5)
-    _mouse(MOUSE_BUTTON_WHEEL_UP, Vector2(100, 100), true)
-    _mouse(MOUSE_BUTTON_WHEEL_UP, Vector2(100, 100), false)
+    for i in 8:
+        _mouse(MOUSE_BUTTON_WHEEL_UP, Vector2(20, 100), true)
+        _mouse(MOUSE_BUTTON_WHEEL_UP, Vector2(20, 100), false)
     var at: Vector2 = _camera.position
-    _check("about the pointer", _in_the_middle(), false)
+    _check("they are out of the middle, near the edge", absf(_off_middle().x) > 450.0, true)
     _frames(20)
-    _check("stays there", _camera.position, at)
+    _check("the view stays", _camera.position, at)
     _done()
 
 
@@ -381,7 +423,8 @@ func _test_a_pinch_on_a_walk() -> void:
     var zoom: Vector2 = _camera.zoom
     _check("zoomed", zoom.x > 1.2, true)
     var at: Vector2 = _camera.position
-    _frames(5, Vector2(2.4, 0))
+    _me.position += Vector2(900, 0)
+    _frames(5)
     _check("waits for the fingers", _camera.position, at)
     _touch(1, Vector2(450, 200), false)
     # The finger left over slips before it lifts too.
@@ -389,7 +432,7 @@ func _test_a_pinch_on_a_walk() -> void:
     _frames(1)
     _touch(0, Vector2(120, 200), false)
     _frames(60)
-    _check("goes along again", _in_the_middle(), true)
+    _check("brings them back", _in_the_middle(), true)
     _check("at the zoom the fingers set", _camera.zoom, zoom)
 
     _stop()
@@ -401,6 +444,7 @@ func _test_a_pinch_on_a_walk() -> void:
     _touch(1, Vector2(500, 260), false)
     _touch(0, Vector2(200, 200), false)
     at = _camera.position
+    _me.position += Vector2(900, 0)
     _frames(20)
     _check("while they stand, a pinch frees the view", _camera.position, at)
     _done()
@@ -418,6 +462,7 @@ func _test_they_stop_during_a_pinch() -> void:
     _touch(1, Vector2(500, 260), false)
     _touch(0, Vector2(200, 200), false)
     var at: Vector2 = _camera.position
+    _me.position += Vector2(900, 0)
     _frames(20)
     _check("they stand by now: the view is the player's", _camera.position, at)
     _done()
@@ -425,21 +470,36 @@ func _test_they_stop_during_a_pinch() -> void:
 
 func _test_the_edge_of_the_village() -> void:
     _camera.map_bounds = Rect2(-1000, -1000, 4000, 4000)
-    _camera.position = Vector2(500, 500)
-    _me.position = Vector2(200, 500)
-    _walk(1)
     var half: Vector2 = root.get_visible_rect().size / 2.0
-    _frames(60, Vector2(-20, 0))
-    _check("stops at the edge", absf(_camera.position.x - (-1000 + half.x)) <= 1.0, true)
-    _check("they walk on", _me.position.x, -1000.0)
-    # Back the other way, the view waits until they are in the middle again.
-    var at: Vector2 = _camera.position
-    _frames(10, Vector2(20, 0))
-    _check("they come back: the view waits", _camera.position, at)
-    _frames(60, Vector2(20, 0))
-    _stop()
-    _frames(60)
-    _check("and goes along again", _in_the_middle(), true)
+    var end: float = -1000.0 + half.x
+    # At the end already: they walk to the very edge, and along it.
+    _camera.position = Vector2(end, 500)
+    _me.position = Vector2(-500, 500)
+    _walk(1)
+    _frames(100, Vector2(-5, 0))
+    _check("the view has nowhere to go", _camera.position, Vector2(end, 500))
+    var moves := 0
+    for i in 100:
+        var was: Vector2 = _camera.position
+        _frames(1, Vector2(0, 1.0))
+        moves += 1 if _camera.position != was else 0
+    _check("along the edge: it does not creep with them", moves, 0)
+    # 60 px of room: it goes there before they leave the screen, once.
+    _camera.position = Vector2(end + 60.0, 500)
+    _me.position = Vector2(-500, 500)
+    var glides := 0
+    var gliding := false
+    var seen := true
+    for i in 200:
+        var was: Vector2 = _camera.position
+        _frames(1, Vector2(-2.4, 0))
+        if _camera.position != was and not gliding:
+            glides += 1
+        gliding = _camera.position != was
+        seen = seen and _me.position.x > _camera.position.x - half.x
+    _check("a little room: one glide", glides, 1)
+    _check("to the end", absf(_camera.position.x - end) <= 1.0, true)
+    _check("they never left the screen", seen, true)
     _done()
 
 
@@ -451,26 +511,27 @@ func _test_over_the_talk_panel() -> void:
     sheet.visible = false
     root.add_child(sheet)
     _camera.talk_sheet = sheet
-    _walk(1)
-    _frames(60)
     var drawn := func() -> float: return (_me.position.y - _camera.position.y) * _camera.zoom.y + size.y / 2.0
     var top: float = _camera._top_bar_height()
-    _check("no panel: between the top bar and the screen's end", absf(drawn.call() - (top + size.y) / 2.0) < 1.5, true)
+    _me.position = Vector2(0, size.y * 0.2)
+    _walk(1)
+    _frames(5)
     _stop()
+    _frames(5)
+    _check("no panel: the view stands", _camera.position, Vector2.ZERO)
     sheet.visible = true
-    _frames(60)
-    _check("it opens after the walk: between the two", absf(drawn.call() - (top + size.y * 0.6) / 2.0) < 1.5, true)
-    _camera.zoom = Vector2(2, 2)
-    _frames(60)
-    _check("the same closer up", absf(drawn.call() - (top + size.y * 0.6) / 2.0) < 1.5, true)
+    _frames(30)
+    _check("it opens over them: in the middle above it", absf(drawn.call() - (top + size.y * 0.6) / 2.0) < 1.5, true)
+    var at: Vector2 = _camera.position
     sheet.free()
-    _frames(60)
-    _check("gone: as before", absf(drawn.call() - (top + size.y) / 2.0) < 1.5, true)
+    _frames(30)
+    _check("gone: the view stands", _camera.position, at)
     _done()
 
 
 func _test_whole_screen_pixels() -> void:
     _camera.zoom = Vector2(1.1, 1.1)
+    _me.position = Vector2(700, 300)
     _walk(1)
     var worst := 0.0
     for i in 40:
@@ -488,11 +549,11 @@ func _test_behind_a_window() -> void:
     _camera.modal_open = true
     _touch(0, Vector2(300, 300), false)
     _walk(1)
-    _me.position = Vector2(300, 0)
+    _me.position = Vector2(700, 0)
     _frames(60)
-    _check("goes along behind it", _in_the_middle(), true)
+    _check("brings them back behind it", _in_the_middle(), true)
     _camera.modal_open = false
-    _me.position = Vector2(600, 0)
+    _me.position = Vector2(1500, 0)
     _frames(60)
     _check("a release the window took holds nothing", _in_the_middle(), true)
     _done()
@@ -503,16 +564,16 @@ func _test_not_in_the_editor() -> void:
     _frames(5)
     _camera.editor_active = true
     var at: Vector2 = _camera.position
-    _frames(20, Vector2(5, 0))
+    _frames(150, Vector2(5, 0))
     _walk(2)
-    _frames(20, Vector2(5, 0))
+    _frames(150, Vector2(5, 0))
     _check("the editor's view stays", _camera.position, at)
     _camera.editor_active = false
-    _frames(20, Vector2(5, 0))
+    _frames(150, Vector2(5, 0))
     _check("closed during the walk: stays", _camera.position, at)
     _walk(3)
     _frames(60)
-    _check("the next walk takes it along", _in_the_middle(), true)
+    _check("the next walk brings it back", _in_the_middle(), true)
     _done()
 
 
@@ -534,17 +595,20 @@ func _test_no_new_walk() -> void:
     _stop()
     _frames(1)
     _me.set_meta("walking", {"attempt_id": 0, "outhouse": true})
-    _frames(20, Vector2(2.4, 0))
+    _frames(500, Vector2(-2.4, 0))
     _check("the view stays", _camera.position, at)
     _done()
 
 
-## After a reconnect main.gd glides to them; on a walk the follow does that itself.
-func _test_a_glide_gives_way() -> void:
+## main.gd glides to them after a reconnect: the walk they are on does not cut in.
+func _test_a_glide_goes_first() -> void:
     _camera.center_on(Vector2(1000, 0))
+    var glide: Tween = _camera._center_on_tween
     _walk(1)
-    _frames(1)
-    _check("the glide ends", _camera._center_on_tween.is_valid(), false)
+    _frames(3)
+    _check("the glide goes on", _camera._center_on_tween, glide)
+    _frames(60)
+    _check("then they are far off the screen: back to them", _in_the_middle(), true)
     _done()
 
 
