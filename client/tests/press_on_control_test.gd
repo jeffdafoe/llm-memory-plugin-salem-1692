@@ -12,9 +12,9 @@ extends SceneTree
 ## Exits 0 when every check passes, 1 if any check fails.
 
 const TESTS := [
+    "_test_mouse_alone",
     "_test_open_ground_walks",
     "_test_unregistered_control_does_not_walk",
-    "_test_mouse_alone",
     "_test_box_inside_a_panel_does_not_walk",
     "_test_box_under_a_2d_node_in_a_panel",
     "_test_full_screen_boxes_let_the_walk_through",
@@ -136,6 +136,15 @@ func _taps(at: Vector2) -> Array:
     return [await _finger([at]), await _click(at)]
 
 
+## Notes the control under the pointer at each mouse press that box hears of.
+func _note_hover(box: Control) -> Array:
+    var seen := []
+    box.gui_input.connect(func(event: InputEvent):
+        if event is InputEventMouseButton and event.pressed:
+            seen.append(root.gui_get_hovered_control()))
+    return seen
+
+
 func _add(control: Control, rect: Rect2, parent: Node = null) -> Control:
     (parent if parent != null else _layer).add_child(control)
     control.position = rect.position
@@ -161,7 +170,7 @@ func _test_unregistered_control_does_not_walk() -> void:
 
 
 ## Clicks with no touch and no mouse motion before them: each has to find its own
-## control.
+## control. First in TESTS, before any touch.
 func _test_mouse_alone() -> void:
     var button: Button = _add(Button.new(), Rect2(300, 300, 200, 200))
     var pressed := [0]
@@ -179,9 +188,10 @@ func _test_box_inside_a_panel_does_not_walk() -> void:
     var panel := _add(PanelContainer.new(), Rect2(300, 300, 200, 200))
     var box := MarginContainer.new()
     panel.add_child(box)
+    var seen := _note_hover(box)
     await process_frame
     _check("a press on the box does not walk", await _taps(GROUND), [0, 0])
-    _check("the box was the control under the pointer", root.gui_get_hovered_control() == box, true)
+    _check("the box was the control under each press", seen, [box, box])
     _done()
 
 
@@ -196,15 +206,16 @@ func _test_box_under_a_2d_node_in_a_panel() -> void:
     var between := Node2D.new()
     panel.add_child(between)
     var box := _add(MarginContainer.new(), Rect2(0, 0, 200, 200), between)
+    var seen := _note_hover(box)
     await process_frame
     _check("a press on the box does not walk", await _click(GROUND), 0)
-    _check("the box was the control under the pointer", root.gui_get_hovered_control() == box, true)
+    _check("the box was the control under the press", seen, [box])
     _check("the panel gets the press", got[0], 1)
     box.top_level = true
     box.position = Vector2(300, 300)
     await process_frame
     _check("a press on a top-level box walks", await _click(GROUND), 1)
-    _check("the top-level box was under the pointer", root.gui_get_hovered_control() == box, true)
+    _check("the top-level box was under the press", seen, [box, box])
     _check("the panel does not get that press", got[0], 1)
     _done()
 
