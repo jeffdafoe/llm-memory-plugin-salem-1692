@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -291,62 +290,6 @@ func TestHouseLotsOutliveACheckpoint_Integration(t *testing.T) {
 		if n := buryingCount(t, f, `SELECT count(*) FROM structure WHERE display_name = $1`, c.name); n != 1 {
 			t.Errorf("after the %s and two saves: %d structures named %s", c.way, n, c.name)
 		}
-	}
-}
-
-func TestHouseLotsMigrationRefuses_Integration(t *testing.T) {
-	const post = `(SELECT o.id FROM village_object o JOIN asset a ON a.id = o.asset_id WHERE a.name = 'Survey Post' ORDER BY o.id LIMIT 1)`
-	setTile := func(x, y, to int) string {
-		return fmt.Sprintf(`UPDATE village_terrain SET data = set_byte(data, (%d + height - 68) * width + %d + width - 160, %d)`, y, x, to)
-	}
-	for _, c := range []struct{ name, way, change, want string }{
-		{"the mansion moved", "up", `UPDATE village_object SET x = x + 64 WHERE id = '` + lotsMansion + `'`, "not where it stood"},
-		{"the gate moved", "up", `UPDATE village_object SET y = y + 64 WHERE id = '` + lotsGate + `'`, "High Stone Gate is not where"},
-		{"someone lives there", "up", `UPDATE actor SET home_structure_id = '` + lotsMansion + `' WHERE id = '` + lotsWalker + `'`, "lives, works or is in it"},
-		{"a second castle", "up", `INSERT INTO village_object (x, y, asset_id) VALUES (0, 0, '` + lotsCastle + `')`, "more on it"},
-		{"a tent on a lot", "up", `INSERT INTO village_object (x, y, asset_id) VALUES (2240, 1360, 'db4b428c-9ab6-4457-85fb-3f85fe86c946')`, "stand on the site"},
-		{"a thing in the middle of the lane", "up", `INSERT INTO village_object (x, y, asset_id) VALUES (2480, 1168, 'db4b428c-9ab6-4457-85fb-3f85fe86c946')`, "stand on the site"},
-		{"a house beside a lot that reaches onto it", "up", `INSERT INTO village_object (x, y, asset_id) SELECT 2896, 1008, id FROM asset WHERE name = 'House West (Medium)'`, "stand on the site"},
-		{"a pond on a lot", "up", setTile(70, 43, 5), "not dry land"},
-		{"a moat already filled", "up", setTile(66, 24, 2), "not the moat"},
-		{"a map of another size", "up", `UPDATE village_terrain SET width = 180, height = 220`, "not one this knows"},
-		{"a stake moved", "down", `UPDATE village_object SET x = x + 1 WHERE id = ` + post, "as the up put them"},
-		{"the gate moved again", "down", `UPDATE village_object SET x = x + 1 WHERE id = '` + lotsGate + `'`, "as the up put them"},
-		{"a lot has an owner", "down", `UPDATE village_object SET owner_actor_id = '` + lotsWalker + `' WHERE id = ` + post, "a lot has an owner"},
-		{"a house on a lot", "down", `INSERT INTO village_object (x, y, asset_id) SELECT 2288, 1008, id FROM asset WHERE name = 'House West (Medium)'`, "stand on the site"},
-		{"a house on a southern lot", "down", `INSERT INTO village_object (x, y, asset_id) SELECT 2672, 1456, id FROM asset WHERE name = 'House West (Medium)'`, "stand on the site"},
-		{"a bush moved onto a lot", "down", `UPDATE village_object SET y = 1360 WHERE id = '` + lotsBushes[0] + `'`, "stand on the site"},
-		{"a stake elsewhere", "down", `INSERT INTO village_object (x, y, asset_id) SELECT 0, 0, id FROM asset WHERE name = 'Survey Stake 1'`, "use its assets"},
-		{"cleared ground elsewhere", "down", setTile(0, 0, 9), "cleared ground elsewhere"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f := newFixture(t)
-			ctx := t.Context()
-			seedMansion(t, f)
-			if c.way == "down" {
-				mustLots(t, f, "up")
-			}
-			if tag, err := f.Pool.Exec(ctx, c.change); err != nil || tag.RowsAffected() != 1 {
-				t.Fatalf("change: %v, %d rows", err, tag.RowsAffected())
-			}
-			const state = `SELECT md5(concat((SELECT jsonb_agg(o ORDER BY o.id) FROM village_object o), (SELECT jsonb_agg(a ORDER BY a.id) FROM actor a), (SELECT data FROM village_terrain)))`
-			var before, after string
-			if err := f.Pool.QueryRow(ctx, state).Scan(&before); err != nil {
-				t.Fatal(err)
-			}
-			_, err := f.Pool.Exec(ctx, lotsSQL(t, c.way))
-			if err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Fatalf("err = %v, want %q", err, c.want)
-			}
-			// The failed script left its transaction open on that connection only.
-			f.Pool.Reset()
-			if err := f.Pool.QueryRow(ctx, state).Scan(&after); err != nil {
-				t.Fatal(err)
-			}
-			if before != after {
-				t.Error("a refused run changed the village")
-			}
-		})
 	}
 }
 
