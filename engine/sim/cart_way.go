@@ -10,9 +10,9 @@ import (
 // cart_way.go — LLM-1578, LLM-1582. How a cart finds its way.
 //
 // A villager's path (pathfind.go) is one tile wide, turns as often as the road
-// steps, and goes over crates, torches and bushes, which are no obstacles. A
-// team with a cart behind it is up to two tiles wide and five long, and it
-// swings wide in a turn. So a cart has a search of its own:
+// steps, and goes over bushes and crops, which are no obstacles. A team with a
+// cart behind it is up to two tiles wide and five long, and it swings wide in a
+// turn. So a cart has a search of its own:
 //
 //   - It moves a BLOCK of 2x2 tiles, named by its north-west tile. The team walks
 //     along the block's middle.
@@ -72,7 +72,9 @@ type cartGround struct {
 }
 
 // cartMinds reports whether the cart goes round an asset that people walk through:
-// everything that stands up. Plants on the ground and things in the water it does
+// everything that stands up, which is the bushes, the crops and the debris. Crates, lamps
+// and the like are obstacles to everybody (LLM-1579). It names what does NOT block, so
+// that a new thing which nobody has made solid yet blocks the cart. Plants on the ground and things in the water it does
 // not mind, a bridge is its road, and a fence that is no obstacle is a gate.
 func cartMinds(a *Asset) bool {
 	if a == nil || a.IsObstacle || a.IsPassage {

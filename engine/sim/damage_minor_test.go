@@ -32,7 +32,7 @@ func buildMinorWorksWorld(t *testing.T) (*sim.World, context.CancelFunc, *eventR
 			{ID: 111, State: "h-broken-1-l", Tags: []string{"minor-of-h"}},
 			{ID: 112, State: "h-broken-1-r", Tags: []string{"minor-of-h"}},
 		}}
-		world.Assets["crate-asset"] = &sim.Asset{ID: "crate-asset", Name: "Crate", DefaultState: "default", States: []sim.AssetState{
+		world.Assets["crate-asset"] = &sim.Asset{ID: "crate-asset", Name: "Crate", DefaultState: "default", IsObstacle: true, FootprintTop: 1, States: []sim.AssetState{
 			{ID: 200, State: "default"},
 			{ID: 201, State: "lid-loose", Tags: []string{"minor-of-default", "minor-form-crate"}},
 		}}
