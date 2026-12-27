@@ -226,8 +226,8 @@ func PayWage(employerID ActorID, laborID LaborID, coins int, goods []PayItemInpu
 						inputCountPhrase(w, it.Kind, it.Qty), name, owed)
 				}
 			}
-			if !buyerCanAfford(employer, coins) {
-				return nil, fmt.Errorf("pay_wage: you have only %s — hand over what you have, and the rest stays owed.", coinsPhrase(employer.SpendableCoins()))
+			if !buyerCanAfford(employer, coins, CoinForGoods) {
+				return nil, fmt.Errorf("pay_wage: you have only %s — hand over what you have, and the rest stays owed.", coinsPhrase(employer.SpendableCoins(CoinForGoods)))
 			}
 			if short := spokenForShortfall(w, employer, items); len(short) > 0 {
 				return nil, fmt.Errorf("pay_wage: you cannot spare %s — hand over what you can, and the rest stays owed.",

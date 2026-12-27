@@ -126,6 +126,9 @@ type UmbilicalAgentDTO struct {
 	// takings bound for home. Omitted for residents (no cap). Pointer so an
 	// exhausted budget (0) still renders, distinct from absence.
 	SpendBudget *int `json:"spend_budget,omitempty"`
+	// KeptForBoard is the part of that budget that pays only for a room, or for food and
+	// drink he has on the spot (LLM-1597). Omitted at 0.
+	KeptForBoard int `json:"kept_for_board,omitempty"`
 
 	// What the actor produces / restocks at work — the read counterpart to the
 	// restock/set control route (LLM-111). RestockPolicy lists the managed items
@@ -268,6 +271,7 @@ func (s *Server) handleUmbilicalAgent(w http.ResponseWriter, r *http.Request) {
 		if a.VisitorState != nil {
 			budget := a.VisitorState.SpendBudget
 			dto.SpendBudget = &budget
+			dto.KeptForBoard = a.VisitorState.KeptForBoard
 		}
 		if len(a.Needs) > 0 {
 			dto.Needs = make(map[string]int, len(a.Needs))

@@ -129,6 +129,9 @@ func TestTickVisitorCascade_Carter(t *testing.T) {
 		if carter.Coins != 45 || carter.VisitorState.SpendBudget != 45 {
 			t.Errorf("purse = %d budget = %d, want 45 (25 for the wheat + 20 travel reserve)", carter.Coins, carter.VisitorState.SpendBudget)
 		}
+		if g := carter.SpendableCoins(sim.CoinForGoods); g != 25 {
+			t.Errorf("he has %d for goods, want the 25 of his legs: the 20 kept are not taken off twice", g)
+		}
 		if carter.VisitorState.Archetype != sim.CarterArchetype {
 			t.Errorf("archetype = %q, want carter", carter.VisitorState.Archetype)
 		}

@@ -76,9 +76,6 @@ const (
 	// carterSellMarkup is what he asks over the going rate on a sell leg: one
 	// coin a unit, his margin and a small drain in the direction the band wants.
 	carterSellMarkup = 1
-	// carterTravelReserve is the coin he keeps back for a room and a supper —
-	// the ordinary traveler's purse, not spent on residue.
-	carterTravelReserve = 20
 	// carterLarderKeep is how many units of a consumable — a good that eases a
 	// need, a keeper's larder or his hearth fuel — the carter leaves a holder
 	// even when it carries no restock line. Everything above it is residue: the
@@ -395,7 +392,7 @@ func planCarterRoute(w *World, purse int, floor int, bandOpen bool, now time.Tim
 	if len(lots) == 0 {
 		return nil
 	}
-	budget := purse - carterTravelReserve
+	budget := purse - visitorBoardCoins // what he keeps for his room and his supper buys no residue
 	var matched []carterMatch
 	// What each buyer's purse still covers once the wants planned ahead of this
 	// one are paid for: five wants each checked against the whole purse planned
@@ -577,7 +574,7 @@ func dueCarter(w *World, now time.Time) (legs []CarterLeg, purse int, ok bool) {
 	if !keeperPresentAt(w, first.Counterparty) || !actorTendsPost(w, w.Actors[first.Keeper], first.Counterparty) {
 		return nil, 0, false
 	}
-	purse = carterRouteBuyTotal(legs) + carterTravelReserve
+	purse = carterRouteBuyTotal(legs) + visitorBoardCoins
 	if purse > purseMax {
 		purse = purseMax
 	}
@@ -654,14 +651,15 @@ func settleCarterBuyLeg(w *World, carter, holder *Actor, leg *CarterLeg, now tim
 		return // never planned; an out-of-band leg must not move goods for free (code_review)
 	}
 	// SpendableCoins, not the wallet (LLM-644): what he may put into a purchase is
-	// what he arrived with, so a sell leg's takings can never widen a later buy.
+	// what he arrived with, so a sell leg's takings can never widen a later buy. The coins
+	// kept for his bed and board are not in it: his purse holds the price of the legs besides.
 	qty := min(leg.Qty, residueSpare(w, holder, leg.Good))
-	if carter.SpendableCoins()/leg.Unit < qty {
-		qty = carter.SpendableCoins() / leg.Unit
+	if carter.SpendableCoins(CoinForGoods)/leg.Unit < qty {
+		qty = carter.SpendableCoins(CoinForGoods) / leg.Unit
 	}
 	if qty <= 0 {
 		log.Printf("sim/carter: %s found no %s to buy at %s (spare %d, spendable %d)",
-			carter.DisplayName, leg.Good, holder.DisplayName, residueSpare(w, holder, leg.Good), carter.SpendableCoins())
+			carter.DisplayName, leg.Good, holder.DisplayName, residueSpare(w, holder, leg.Good), carter.SpendableCoins(CoinForGoods))
 		return
 	}
 	price := qty * leg.Unit
@@ -670,7 +668,7 @@ func settleCarterBuyLeg(w *World, carter, holder *Actor, leg *CarterLeg, now tim
 		return
 	}
 	carter.Coins -= price
-	drawVisitorSpend(carter, price)
+	drawVisitorSpend(carter, price, CoinForGoods)
 	holder.Coins += price
 	leg.Qty = qty
 	forText := formatCarterLot(leg.Good, qty)

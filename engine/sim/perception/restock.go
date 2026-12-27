@@ -999,7 +999,7 @@ func vendorsFromOffers(snap *sim.Snapshot, buyerID sim.ActorID, buyerSnap *sim.A
 	}
 	coins := buyerSnap.Coins
 	if toOrder {
-		coins = buyerSnap.SpendableCoins() // as classifyCoPresentBuy reads it on arrival
+		coins = buyerSnap.SpendableCoins(sim.CoinForGoods) // as classifyCoPresentBuy reads it on arrival
 	}
 	// Goods it could put up in trade FOR this item — the item itself excluded, since a
 	// keeper down to his last few carrots cannot buy carrots by offering carrots

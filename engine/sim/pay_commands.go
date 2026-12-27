@@ -316,11 +316,12 @@ func Pay(buyerID ActorID, recipientName string, amount int, forText string, at t
 			}
 
 			// SpendableCoins, the same spend figure every buy door reads (LLM-644;
-			// for a player it is the wallet).
-			if buyer.SpendableCoins() < amount {
+			// for a player it is the wallet). What a bare payment is for is not known here, so
+			// a visitor's bed-and-board coins do not go out by it (LLM-1597).
+			if buyer.SpendableCoins(CoinForGoods) < amount {
 				return nil, fmt.Errorf(
-					"you have only %s to spend — not enough to give %s.",
-					coinsPhrase(buyer.SpendableCoins()), coinsPhrase(amount),
+					"you have only %s to spend — not enough to give %s.%s",
+					coinsPhrase(buyer.SpendableCoins(CoinForGoods)), coinsPhrase(amount), keptForBoardNote(buyer, CoinForGoods),
 				)
 			}
 			// Seller balance overflow guard. amount is bounded by
@@ -343,7 +344,7 @@ func Pay(buyerID ActorID, recipientName string, amount int, forText string, at t
 			// needed like v1's executePayTransfer.
 			buyer.Coins -= amount
 			seller.Coins += amount
-			drawVisitorSpend(buyer, amount)
+			drawVisitorSpend(buyer, amount, CoinForGoods)
 
 			// Emit the Paid event. World.emit stamps EventID + RootEventID
 			// and dispatches subscribers synchronously inside the world

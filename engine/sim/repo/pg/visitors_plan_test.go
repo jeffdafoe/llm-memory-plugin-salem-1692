@@ -390,3 +390,26 @@ func TestVisitorPlanDropsMalformedCarterLeg(t *testing.T) {
 		t.Errorf("legs = %+v, want only the well-formed sell leg", tr.Legs)
 	}
 }
+
+// LLM-1597: the coins kept for bed and board survive a restart. A row from before the field
+// loads with none, and a figure that is no part of the budget is brought into it.
+func TestVisitorPlanKeptForBoard(t *testing.T) {
+	js, err := encodeVisitorPlan(&sim.Actor{ID: "vstr-0000beef", Coins: 30, VisitorState: &sim.VisitorState{SpendBudget: 25, KeptForBoard: 16}})
+	if err != nil {
+		t.Fatalf("encodeVisitorPlan: %v", err)
+	}
+	for plan, want := range map[string]int{
+		js:                                  16,
+		`{"coins": 42, "spend_budget": 30}`: 0,
+		`{"coins": 42, "spend_budget": 9, "kept_for_board": 20}`:  9,
+		`{"coins": 42, "spend_budget": 30, "kept_for_board": -4}`: 0,
+	} {
+		lv := &sim.LoadedVisitor{VisitorState: &sim.VisitorState{}}
+		if err := applyVisitorPlan([]byte(plan), lv); err != nil {
+			t.Fatalf("applyVisitorPlan(%s): %v", plan, err)
+		}
+		if lv.VisitorState.KeptForBoard != want {
+			t.Errorf("%s: KeptForBoard = %d, want %d", plan, lv.VisitorState.KeptForBoard, want)
+		}
+	}
+}

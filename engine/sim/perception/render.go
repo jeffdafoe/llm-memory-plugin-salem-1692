@@ -369,7 +369,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// LLM-26: the employer's pending work-offer decisions sit alongside pay
 	// offers (both are "someone wants my answer"); the worker affordance cue
 	// follows so a free worker sees the option to offer their labor.
-	renderLaborOffersIdle(&ephemeral, p.LaborOffersForMe, p.Actor.Coins, p.SubjectProducesGoods, p.IdleHand, nameOf, p.ItemNouns)
+	renderLaborOffersIdle(&ephemeral, p.LaborOffersForMe, p.Actor.Coins-p.Actor.KeptForBoard, p.SubjectProducesGoods, p.IdleHand, nameOf, p.ItemNouns)
 	renderLaborOffersWaiting(&ephemeral, p.LaborOffersWaiting, nameOf, p.ItemNouns)
 	renderLaborAffordance(&ephemeral, p.CanSolicitWork, p.SolicitableEmployers, solicitStartsClause(&p, nameOf), nameOf)
 	// LLM-346: the hiring-side twin of the affordance above. Sits immediately after
@@ -1138,10 +1138,10 @@ func spokenForAnnotation(it InventoryItem, afterUse bool) string {
 	}
 }
 
-// renderVisitorPurse is the purse line of a visitor who holds coins that he cannot spend:
-// the takings of the trip (LLM-644), the wages he has promised (LLM-1588), or both. Each is
-// named for what it is, so that he neither offers the coins nor takes his hand's wage for
-// takings.
+// renderVisitorPurse is the purse line of a visitor who holds coins that he cannot spend
+// freely: those kept for his bed and board (LLM-1597), the wages he has promised (LLM-1588)
+// and the takings of the trip (LLM-644). Each is named for what it is, so that he neither
+// offers the coins nor takes his hand's wage for takings.
 func renderVisitorPurse(b *strings.Builder, a ActorView) {
 	spendable := max(a.Coins, 0)
 	// LLM-996: saturate rather than wrap, so that no sum prints as a negative purse.
@@ -1156,10 +1156,16 @@ func renderVisitorPurse(b *strings.Builder, a ActorView) {
 	const (
 		wages = "set aside for the wages you have promised"
 		trade = "; trade goods you carry if you still want something.\n"
+		other = "; trade goods you carry if you want anything else.\n"
 		spent = " You have no coins left to spend on this journey" + trade
 	)
 	fmt.Fprintf(b, "Coins in your purse: %d", total)
+	free := spendable - a.KeptForBoard
 	switch {
+	case free <= 0 && spendable == total:
+		b.WriteString(", all of it kept for your bed and board" + other)
+	case free <= 0 && spendable > 0:
+		fmt.Fprintf(b, ", none of it for goods — %s%s", visitorPurseParts(a, wages), other)
 	case spendable == 0 && a.PromisedWages <= 0:
 		b.WriteString(" — but all of it is the trip's takings, bound for home. Your buying purse for this journey is spent" + trade)
 	case spendable == 0 && a.VisitorTakings <= 0:
@@ -1167,14 +1173,35 @@ func renderVisitorPurse(b *strings.Builder, a ActorView) {
 	case spendable == 0:
 		fmt.Fprintf(b, " — but %d is %s, and the other %d is the trip's takings, bound for home.", a.PromisedWages, wages, a.VisitorTakings)
 		b.WriteString(spent)
-	case a.PromisedWages <= 0:
-		fmt.Fprintf(b, ", of which %d is left to spend on this trip — the other %d is takings, bound for home.\n", spendable, a.VisitorTakings)
-	case a.VisitorTakings <= 0:
-		fmt.Fprintf(b, ", of which %d is left to spend on this trip — the other %d is %s.\n", spendable, a.PromisedWages, wages)
 	default:
-		fmt.Fprintf(b, ", of which %d is left to spend on this trip — %d is %s, and the other %d is takings, bound for home.\n",
-			spendable, a.PromisedWages, wages, a.VisitorTakings)
+		fmt.Fprintf(b, ", of which %d is left to spend on this trip — %s.\n", free, visitorPurseParts(a, wages))
 	}
+}
+
+// visitorPurseParts names the coins in a visitor's purse that are not for goods, each with its
+// amount: "20 is kept for your bed and board, and the other 10 is takings, bound for home".
+func visitorPurseParts(a ActorView, wages string) string {
+	var parts []string
+	for _, part := range []struct {
+		coins int
+		what  string
+	}{
+		{a.KeptForBoard, "kept for your bed and board"},
+		{a.PromisedWages, wages},
+		{a.VisitorTakings, "takings, bound for home"},
+	} {
+		if part.coins > 0 {
+			parts = append(parts, fmt.Sprintf("%d is %s", part.coins, part.what))
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	last := len(parts) - 1
+	if last == 0 {
+		return "the other " + parts[0]
+	}
+	return strings.Join(parts[:last], ", ") + ", and the other " + parts[last]
 }
 
 // eatHereAnnotation is the carry-line clause for an eat-here food (LLM-445). Units
@@ -1241,7 +1268,7 @@ func renderActor(b *strings.Builder, a ActorView) {
 	// A wallet never goes below zero (LLM-995), so there is no debt to say; a
 	// negative figure that slipped through by some other path reads as empty
 	// rather than as a bare "-12".
-	case a.VisitorTakings > 0 || a.PromisedWages > 0:
+	case a.VisitorTakings > 0 || a.PromisedWages > 0 || a.KeptForBoard > 0:
 		renderVisitorPurse(b, a)
 	case a.Coins <= 0 && holdsTradeableGoods:
 		b.WriteString("Coins in your purse: 0 — you have no coins to spend, but you may be able to offer goods you carry in trade.\n")

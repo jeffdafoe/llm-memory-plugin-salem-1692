@@ -562,7 +562,7 @@ func landWrightJob(w *World, actor *Actor, act *SourceActivity, now time.Time) b
 	paid := 0
 	if due > 0 && buyer != nil {
 		paid = due
-		if spendable := buyer.SpendableCoins(); spendable < paid {
+		if spendable := buyer.SpendableCoins(CoinForGoods); spendable < paid {
 			paid = spendable
 		}
 		if paid < 0 {
@@ -574,7 +574,7 @@ func landWrightJob(w *World, actor *Actor, act *SourceActivity, now time.Time) b
 		if paid > 0 {
 			buyer.Coins -= paid
 			actor.Coins += paid
-			drawVisitorSpend(buyer, paid)
+			drawVisitorSpend(buyer, paid, CoinForGoods)
 			// The balance leg wears the wright's own workshop the way any sale's coin
 			// does (the deliver_order balance leg, LLM-411).
 			accrueStallWear(w, actor, saleWear{

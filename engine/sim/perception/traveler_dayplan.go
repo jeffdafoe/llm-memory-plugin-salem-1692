@@ -930,7 +930,7 @@ func buildErrandVisit(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 			}
 		}
 		if !view.Peddler && !holdsGoodsHeBrought(snap, vs) {
-			if vs.SpendableCoins() <= 0 {
+			if vs.SpendableCoins(sim.CoinForGoods) <= 0 {
 				continue // nothing to sell and no coin to buy with: no deal left
 			}
 			view.SoldOut = true

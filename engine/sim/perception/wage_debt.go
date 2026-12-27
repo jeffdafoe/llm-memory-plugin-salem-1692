@@ -72,7 +72,7 @@ func buildWageDebts(snap *sim.Snapshot, subject sim.ActorID) []WageDebtView {
 		}
 		v.WithYou = me.CurrentHuddleID != "" && me.CurrentHuddleID == other.CurrentHuddleID && me.MoveDestKind == ""
 		if v.SubjectOwes {
-			v.HasSome = sim.WagePaymentPossible(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, subject, me), me.SpendableCoins(), d)
+			v.HasSome = sim.WagePaymentPossible(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, subject, me), me.SpendableCoins(sim.CoinForGoods), d)
 		}
 		out = append(out, v)
 	}

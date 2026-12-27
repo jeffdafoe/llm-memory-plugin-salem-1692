@@ -1133,6 +1133,16 @@ func travelerFactorPurseScenario(wallet, budget int) func() (*sim.Snapshot, sim.
 	}
 }
 
+// travelerFactorBoardScenario (LLM-1597) is a factor who still keeps coins for his bed and
+// board: kept of his budget pays for nothing else.
+func travelerFactorBoardScenario(wallet, budget, kept int) func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	return func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+		snap, factorID, warrants := travelerFactorPurseScenario(wallet, budget)()
+		snap.Actors[factorID].VisitorState.KeptForBoard = kept
+		return snap, factorID, warrants
+	}
+}
+
 // travelerFactorHiredScenario (LLM-1588) is that factor with a hand at work for him: her 8
 // coins are out of the budget already, and still in his purse.
 func travelerFactorHiredScenario(wallet, budget int) func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
@@ -1159,6 +1169,25 @@ func travelerFactorHiredScenario(wallet, budget int) func() (*sim.Snapshot, sim.
 
 func init() {
 	perceptionScenarios = append(perceptionScenarios,
+		perceptionScenario{
+			name: "traveler_factor_bed_and_board_kept",
+			summary: "LLM-1597: a factor just come with 57 coins. The purse line says that 37 is left to spend and " +
+				"that the other 20 is kept for his bed and board. Live, that factor spent all 57 on lockets and " +
+				"parchment within ten minutes and paid for his room with a locket.",
+			build: travelerFactorBoardScenario(57, 57, 20),
+		},
+		perceptionScenario{
+			name: "traveler_factor_bed_and_board_left",
+			summary: "LLM-1597: the same factor with his goods money spent and nothing sold. All 20 coins are for bed " +
+				"and board, and the line steers him to trade goods for anything else, as the spent-out line does.",
+			build: travelerFactorBoardScenario(20, 20, 20),
+		},
+		perceptionScenario{
+			name: "traveler_factor_bed_and_board_left_with_takings",
+			summary: "LLM-1597: the same factor after he has paid for his room and sold 51 coins of goods. 16 is kept " +
+				"for his bed and board, 51 is takings, and none of it is for goods.",
+			build: travelerFactorBoardScenario(67, 16, 16),
+		},
 		perceptionScenario{
 			name: "traveler_factor_wage_set_aside",
 			summary: "LLM-1588: a factor who hired Anne for 8 coins out of 57 and has sold nothing yet. The purse " +
@@ -1199,7 +1228,8 @@ func init() {
 // TestGoldensVisitorPurseNeverShowsTakingsAsSpendable — LLM-644 cross-scenario
 // invariant. Whenever the subject is a visitor whose wallet exceeds his remaining
 // trip budget, the prompt must say what the rest is, wages he has promised
-// (LLM-1588) or takings bound for home, and never call the one the other. It
+// (LLM-1588) or takings bound for home, and never call the one the other. The same
+// holds for the coins kept for his bed and board (LLM-1597), which are in the budget. It
 // must NOT state the raw wallet as a plain spendable purse figure. The plain
 // figure is exactly the render that had a proceeds-flush factor looping offers
 // the pay gates refuse; stated as a property so a future purse-line rewrite
@@ -1210,7 +1240,7 @@ func TestGoldensVisitorPurseNeverShowsTakingsAsSpendable(t *testing.T) {
 		t.Run(sc.name, func(t *testing.T) {
 			snap, actorID, warrants := sc.build()
 			a := snap.Actors[actorID]
-			if a == nil || a.VisitorState == nil || a.Coins <= a.VisitorState.SpendBudget {
+			if a == nil || a.VisitorState == nil || a.Coins <= a.VisitorState.SpendBudget-a.VisitorState.KeptForBoard {
 				return
 			}
 			prompt := combinedPrompt(Render(Build(snap, actorID, warrants), DefaultRenderConfig()))
@@ -1218,6 +1248,7 @@ func TestGoldensVisitorPurseNeverShowsTakingsAsSpendable(t *testing.T) {
 			for phrase, want := range map[string]bool{
 				"bound for home":                     takings > 0,
 				"aside for the wages you have promi": a.PromisedWages() > 0,
+				"kept for your bed and board":        a.KeptForBoard() > 0,
 			} {
 				if strings.Contains(prompt, phrase) != want {
 					t.Errorf("scenario %q: wallet %d, budget %d, promised wages %d: prompt says %q = %t, want %t",

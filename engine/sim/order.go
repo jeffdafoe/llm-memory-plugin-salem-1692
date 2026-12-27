@@ -651,7 +651,7 @@ func refundOrderPayment(w *World, o *Order, amount int) (refunded int, blocked b
 	// LLM-644: a deposit drawn from a visitor's trip budget comes back to it
 	// with the refund — the buy it funded never happened. Only the coins that
 	// actually came back restore the budget.
-	refundVisitorSpend(buyer, refund)
+	refundVisitorSpend(buyer, refund, orderCoinUse(w, o))
 	if seller == nil {
 		log.Printf("sim/order: expired order %d seller %q is gone — buyer credited %d, debit skipped (slight inflation)", o.ID, o.SellerID, refund)
 		return refund, false

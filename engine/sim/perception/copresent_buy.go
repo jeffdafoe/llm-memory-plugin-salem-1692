@@ -94,11 +94,11 @@ func classifyCoPresentBuy(snap *sim.Snapshot, buyer sim.ActorID, buyerSnap *sim.
 		return stock, copresentBuyBlockedOwnOrder
 	case stock <= 0 && !makes:
 		return stock, copresentBuyBlockedNoStock
-	case stock <= 0 && buyerSnap.SpendableCoins() <= 0:
+	case stock <= 0 && buyerSnap.SpendableCoins(sim.CoinForGoods) <= 0:
 		return stock, copresentBuyBlockedCoin
 	case merchantConserve(snap, buyer, buyerSnap).Active:
 		return stock, copresentBuyBlockedCoin
-	case buyerSnap.SpendableCoins() <= 0 && !sim.HoldsBarterableGoodsExcept(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, buyer, buyerSnap), kind):
+	case buyerSnap.SpendableCoins(sim.CoinForGoods) <= 0 && !sim.HoldsBarterableGoodsExcept(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, buyer, buyerSnap), kind):
 		return stock, copresentBuyBlockedCoin
 	}
 	block := coPresentBuyStandoff(snap, buyer, seller, buyerSnap.CurrentHuddleID, kind)
