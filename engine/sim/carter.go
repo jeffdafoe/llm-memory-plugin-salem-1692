@@ -38,7 +38,7 @@ import (
 // the keeper has coin, since the shortage peddler would have brought the same
 // goods from outside and taken barter for them. Pure export — buying residue
 // with no buyer lined up and carrying it away — is gated on the coin band:
-// only while resident coin is under visitor_coin_band_high.
+// only while resident coin is under the coin band's high mark.
 //
 // The carter SUPERSEDES the shortage peddler when the village already holds the
 // goods: dispatchVisitorSpawn asks dueCarter first, and a route that serves a
@@ -534,7 +534,7 @@ func carterSettings(w *World) (days, floor, spawnCoins, purseMax int) {
 // supply to lean on, the carter does only matched legs, which move coin
 // between villagers rather than into the village.
 func carterBandOpen(w *World) bool {
-	high := w.Settings.VisitorCoinBandHigh
+	high := effectiveCoinBand(w).High
 	return high > 0 && residentCoinOnMap(w) < high
 }
 

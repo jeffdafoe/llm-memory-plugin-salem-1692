@@ -77,7 +77,7 @@ const (
 	DefaultVisitorMerchantTrickleChancePermille = 0
 
 	// DefaultVisitorMerchantCorrectionChancePermille — the OUT-OF-BAND
-	// merchant roll: resident coin at/above visitor_coin_band_high forces the
+	// merchant roll: resident coin at/above the coin band's high mark forces the
 	// arrival to a SELLER (the factor, draining coin), at/below the low band
 	// a BUYER (injecting). Sized hotter than the trickle by the operator so an
 	// out-of-band state resolves in hours, not days.
@@ -1876,7 +1876,7 @@ type visitorSpawnRoll struct {
 // flows, merchant rolled first (at most one visitor spawns per tick, and the
 // corrective merchant is the roll with a job to do):
 //
-//   - MERCHANT — band-state driven. Resident coin at/above VisitorCoinBandHigh
+//   - MERCHANT — band-state driven. Resident coin at/above the coin band's high mark
 //     rolls VisitorMerchantCorrectionChancePermille for a forced SELLER (the
 //     factor, draining the excess); at/below the low band, the same knob for a
 //     forced BUYER (injecting). In-band — or the band unconfigured (high <= 0)
@@ -1894,11 +1894,11 @@ func rollVisitorSpawn(w *World, r *rand.Rand) visitorSpawnRoll {
 	merchantChance := trickleChance
 	corrective := false
 	direction := TradeDirection("")
-	if high := w.Settings.VisitorCoinBandHigh; high > 0 {
+	if band := effectiveCoinBand(w); band.High > 0 {
 		resident := residentCoinOnMap(w)
-		if resident >= high {
+		if resident >= band.High {
 			corrective, direction = true, TradeDirectionSell
-		} else if low := w.Settings.VisitorCoinBandLow; low > 0 && resident <= low {
+		} else if band.Low > 0 && resident <= band.Low {
 			corrective, direction = true, TradeDirectionBuy
 		}
 		if corrective {

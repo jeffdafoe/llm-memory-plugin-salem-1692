@@ -178,9 +178,11 @@ type UmbilicalSettingsDTO struct {
 	VisitorFactorPurseMax                   int `json:"visitor_factor_purse_max"`
 	// Grounded merchant errand coin-valve (LLM-455): the resident-coin band that drives the
 	// LLM-626 correction roll (drain vs inject) and the trickle's seller weight. Live-tunable.
-	VisitorCoinBandLow        int `json:"visitor_coin_band_low"`
-	VisitorCoinBandHigh       int `json:"visitor_coin_band_high"`
-	VisitorSellWeightPermille int `json:"visitor_sell_weight_permille"`
+	// The band is in coins per villager (LLM-1595); /state's coin_supply.band has the limits
+	// in whole coins.
+	VisitorCoinBandLowPerVillager  int `json:"visitor_coin_band_low_per_villager"`
+	VisitorCoinBandHighPerVillager int `json:"visitor_coin_band_high_per_villager"`
+	VisitorSellWeightPermille      int `json:"visitor_sell_weight_permille"`
 
 	// SettingWarnings lists settings that were out of range at load and clamped to
 	// a safe bound (LLM-439) — today the cold rate knobs, which must be >= 0. Each
@@ -344,8 +346,8 @@ func (s *Server) handleUmbilicalSettings(w http.ResponseWriter, r *http.Request)
 			VisitorFactorThreadUnits:                factorThreadUnits,
 			VisitorFactorPurseMin:                   factorPurseMin,
 			VisitorFactorPurseMax:                   factorPurseMax,
-			VisitorCoinBandLow:                      world.Settings.VisitorCoinBandLow,
-			VisitorCoinBandHigh:                     world.Settings.VisitorCoinBandHigh,
+			VisitorCoinBandLowPerVillager:           world.Settings.VisitorCoinBandLowPerVillager,
+			VisitorCoinBandHighPerVillager:          world.Settings.VisitorCoinBandHighPerVillager,
 			VisitorSellWeightPermille:               world.Settings.VisitorSellWeightPermille,
 			SettingWarnings:                         settingWarnings,
 			All:                                     sim.ReadAllSettings(&world.Settings),

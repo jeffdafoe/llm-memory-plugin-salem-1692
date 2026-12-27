@@ -376,6 +376,12 @@ type Snapshot struct {
 	// the setting's own off-switch: a hand then speeds nothing.
 	LaborProduceBoostPct int
 
+	// The coin band's per-villager settings (LLM-1595), mirrored so the operator's
+	// coin_supply can show the same limits the spawn valve uses, pure over the
+	// snapshot.
+	VisitorCoinBandLowPerVillager  int
+	VisitorCoinBandHighPerVillager int
+
 	// The magistrates (LLM-695). CourtDocket is every pending case with the
 	// sitting it will be heard at; CourtFiledToday counts each filer's cases this
 	// game-day; the limit and sitting time mirror WorldSettings — so the

@@ -697,7 +697,7 @@ func TestUmbilical_State(t *testing.T) {
 	}
 	// Coin supply (LLM-410): hannah holds 25, bram (PC) 0 — both non-decorative,
 	// neither a visitor, so 25 total across 2 resident holders.
-	if out.CoinSupply != (sim.CoinSupply{Total: 25, Resident: 25, Visitor: 0, Holders: 2}) {
+	if out.CoinSupply != (sim.CoinSupply{Total: 25, Resident: 25, Visitor: 0, Holders: 2, Band: sim.CoinBand{Villagers: 1}}) {
 		t.Errorf("coin_supply = %+v, want {Total:25 Resident:25 Visitor:0 Holders:2}", out.CoinSupply)
 	}
 }
@@ -714,9 +714,12 @@ func TestUmbilical_State_CoinSupply(t *testing.T) {
 			"statue": {Kind: sim.KindDecorative, Coins: 999},
 		},
 		Environment: sim.WorldEnvironment{TownChest: 30},
+
+		VisitorCoinBandLowPerVillager:  53,
+		VisitorCoinBandHighPerVillager: 76,
 	}
 	out := umbilicalStateFromSnapshot(snap, telemetry.Stats{})
-	if out.CoinSupply != (sim.CoinSupply{Total: 240, Resident: 40, Visitor: 200, Holders: 2, Chest: 30}) {
+	if out.CoinSupply != (sim.CoinSupply{Total: 240, Resident: 40, Visitor: 200, Holders: 2, Chest: 30, Band: sim.CoinBand{Villagers: 1, Low: 53, High: 76}}) {
 		t.Errorf("coin_supply = %+v, want {Total:240 Resident:40 Visitor:200 Holders:2 Chest:30}", out.CoinSupply)
 	}
 	raw, err := json.Marshal(out.CoinSupply)

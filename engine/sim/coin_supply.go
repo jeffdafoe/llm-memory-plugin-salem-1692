@@ -1,5 +1,7 @@
 package sim
 
+import "math"
+
 // CoinSupply is the on-map money-supply gauge: total coin held across every
 // non-decorative actor, split by whether the holder is a transient visitor or
 // a resident. It exists so an operator can watch external trade change the
@@ -34,6 +36,69 @@ type CoinSupply struct {
 	// bounties. Not part of Total, which counts purses only. Resident + Chest
 	// changes only by visitor trade, grants, and wages to visitors.
 	Chest int `json:"chest"`
+	// Band is the coin band the visitor valve and the carter judge Resident
+	// against, worked out for today's head count (LLM-1595).
+	Band CoinBand `json:"band"`
+}
+
+// CoinBand is the coin band in whole coins: the per-villager settings times the
+// number of resident villagers (LLM-1595). The band was two fixed numbers before,
+// and grew tighter per head each time a villager was added.
+type CoinBand struct {
+	// Villagers is the head count the limits were worked out from.
+	Villagers int `json:"villagers"`
+	// Low is the resident coin at or under which the valve sends a buyer. 0 means
+	// no low limit.
+	Low int `json:"low"`
+	// High is the resident coin at or over which the valve sends a seller, and at
+	// which the carter stops pure export. 0 means the band is not configured.
+	High int `json:"high"`
+}
+
+// newCoinBand is the one place the per-villager settings become limits; the world
+// and the snapshot readings below both go through it. A setting of 0 gives a limit
+// of 0, so "not configured" passes through unchanged. A village with no villagers
+// reads as not configured too: there is no purse to judge.
+func newCoinBand(lowPerVillager, highPerVillager, villagers int) CoinBand {
+	return CoinBand{
+		Villagers: villagers,
+		Low:       coinBandLimit(lowPerVillager, villagers),
+		High:      coinBandLimit(highPerVillager, villagers),
+	}
+}
+
+// coinBandLimit multiplies one setting by the head count, stopping at the largest
+// int. A Go int wraps around silently, so an absurd setting would otherwise come
+// out negative and read as "not configured".
+func coinBandLimit(perVillager, villagers int) int {
+	if perVillager <= 0 || villagers <= 0 {
+		return 0
+	}
+	if perVillager > math.MaxInt/villagers {
+		return math.MaxInt
+	}
+	return perVillager * villagers
+}
+
+// countsForCoinBand reports whether an actor is a head in the coin band: a
+// resident villager. A visitor takes his coin away again and a decorative actor
+// has no trade. A player is left out so that a new account does not lift the
+// limits, although a player's coin is part of the resident sum.
+func countsForCoinBand(kind ActorKind, visitor *VisitorState) bool {
+	return visitor == nil && (kind == KindNPCStateful || kind == KindNPCShared)
+}
+
+// effectiveCoinBand is the coin band of the live World, for the spawn valve
+// (rollVisitorSpawn) and the carter (carterBandOpen). Called only from inside a
+// Command.Fn, like residentCoinOnMap.
+func effectiveCoinBand(w *World) CoinBand {
+	villagers := 0
+	for _, a := range w.Actors {
+		if a != nil && countsForCoinBand(a.Kind, a.VisitorState) {
+			villagers++
+		}
+	}
+	return newCoinBand(w.Settings.VisitorCoinBandLowPerVillager, w.Settings.VisitorCoinBandHighPerVillager, villagers)
 }
 
 // ComputeCoinSupply sums the on-map coin supply off a published snapshot,
@@ -45,9 +110,13 @@ func ComputeCoinSupply(s *Snapshot) CoinSupply {
 		return cs
 	}
 	cs.Chest = s.Environment.TownChest
+	villagers := 0
 	for _, a := range s.Actors {
 		if a == nil || a.Kind == KindDecorative {
 			continue
+		}
+		if countsForCoinBand(a.Kind, a.VisitorState) {
+			villagers++
 		}
 		cs.Total += a.Coins
 		cs.Holders++
@@ -57,6 +126,7 @@ func ComputeCoinSupply(s *Snapshot) CoinSupply {
 			cs.Resident += a.Coins
 		}
 	}
+	cs.Band = newCoinBand(s.VisitorCoinBandLowPerVillager, s.VisitorCoinBandHighPerVillager, villagers)
 	return cs
 }
 
@@ -64,8 +134,8 @@ func ComputeCoinSupply(s *Snapshot) CoinSupply {
 // non-decorative) straight off the live World (LLM-455) — the same Resident total
 // ComputeCoinSupply derives from a Snapshot, but read on the world goroutine where
 // the visitor spawn valve runs, so it needs no published snapshot. The coin-valve
-// (chooseVisitorTradeDirection) reads it to bias a merchant visitor buy vs sell
-// against the operator band. Called only from inside a Command.Fn.
+// (rollVisitorSpawn) reads it to bias a merchant visitor buy vs sell against the
+// coin band (effectiveCoinBand). Called only from inside a Command.Fn.
 func residentCoinOnMap(w *World) int {
 	total := 0
 	for _, a := range w.Actors {
