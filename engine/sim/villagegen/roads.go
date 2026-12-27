@@ -1,7 +1,6 @@
 package villagegen
 
 import (
-	"container/heap"
 	"fmt"
 	"math"
 	"slices"
@@ -26,13 +25,40 @@ const (
 	hillSize = 11 // tiles from one hill to the next
 )
 
+// noWay is the price of a tile that no road can go over. It is infinite, so no sum with
+// it in it is ever the cheapest.
+var noWay = math.Inf(1)
+
 // roadmaker finds the cheapest way for a new road.
+//
+// One village takes some sixty searches, and most of them look at most of the map. So
+// what a tile costs is worked out once, into prices, and the memory of a search is used
+// again by the next one. That is most of the time it takes to lay a village out.
 type roadmaker struct {
 	b     *builder
 	hills [][]float64
+
+	// prices has the cost of each tile, noWay where none can go. Only a new road
+	// changes it, and pave keeps it up to date.
+	prices []float64
+
+	// The memory of find: what the way to each tile costs, the tile it comes from,
+	// and the tiles to look at next.
+	reached []float64
+	came    []int
+	open    frontier
 }
 
 func (b *builder) layRoads() error {
+	r := b.newRoadmaker()
+	if err := r.highways(); err != nil {
+		return err
+	}
+	return r.lanes()
+}
+
+// newRoadmaker draws the hills, paves the square and looks at the ground.
+func (b *builder) newRoadmaker() *roadmaker {
 	r := &roadmaker{b: b}
 	for y := 0; y < mapH/hillSize+2; y++ {
 		row := make([]float64, mapW/hillSize+2)
@@ -48,10 +74,8 @@ func (b *builder) layRoads() error {
 			b.road[cell(t)] = true
 		}
 	})
-	if err := r.highways(); err != nil {
-		return err
-	}
-	return r.lanes()
+	r.survey()
+	return r
 }
 
 // highways run from the square to the edges of the map, where travelers come in.
@@ -183,14 +207,32 @@ func (b *builder) fieldGates(f *field) []sim.TilePos {
 	return []sim.TilePos{{X: c.X, Y: r.y1 + 1}, {X: c.X, Y: r.y0 - 1}, {X: r.x0 - 1, Y: c.Y}, {X: r.x1 + 1, Y: c.Y}}
 }
 
-// cost is what one more tile of road costs, and false where none can go.
-func (r *roadmaker) cost(t sim.TilePos) (float64, bool) {
+// survey works out the price of every tile, before the first search.
+func (r *roadmaker) survey() {
+	r.prices = make([]float64, mapW*mapH)
+	r.reached = make([]float64, mapW*mapH)
+	r.came = make([]int, mapW*mapH)
+	for i := range r.prices {
+		r.prices[i] = r.cost(sim.TilePos{X: i % mapW, Y: i / mapW})
+	}
+}
+
+// price is the cost of t from the survey, noWay off the map.
+func (r *roadmaker) price(t sim.TilePos) float64 {
+	if !inMap(t) {
+		return noWay
+	}
+	return r.prices[cell(t)]
+}
+
+// cost is what one more tile of road costs, and noWay where none can go.
+func (r *roadmaker) cost(t sim.TilePos) float64 {
 	b := r.b
-	if !inMap(t) || b.solid[cell(t)] || isWater(b.land[cell(t)]) {
-		return 0, false
+	if b.solid[cell(t)] || isWater(b.land[cell(t)]) {
+		return noWay
 	}
 	if b.road[cell(t)] {
-		return costRoad, true
+		return costRoad
 	}
 	c := costGround + costHills*r.hill(t)
 	if b.shore[cell(t)] <= 2 {
@@ -201,7 +243,7 @@ func (r *roadmaker) cost(t sim.TilePos) (float64, bool) {
 			c += costWall
 		}
 	}
-	return c, true
+	return c
 }
 
 // hill is the height of the ground at t, 0 to 1, smooth between the hills.
@@ -214,91 +256,138 @@ func (r *roadmaker) hill(t sim.TilePos) float64 {
 	return top*(1-fy) + low*fy
 }
 
-var eightWays = [8]sim.TileOffset{
-	{DX: 1}, {DX: -1}, {DY: 1}, {DY: -1},
-	{DX: 1, DY: 1}, {DX: 1, DY: -1}, {DX: -1, DY: 1}, {DX: -1, DY: -1},
+// slantWays are the slanting steps of a road, each with the two of fourWays that it goes
+// between.
+var slantWays = [4]struct {
+	sim.TileOffset
+	across, down int
+}{
+	{sim.TileOffset{DX: 1, DY: 1}, 0, 2},
+	{sim.TileOffset{DX: 1, DY: -1}, 0, 3},
+	{sim.TileOffset{DX: -1, DY: 1}, 1, 2},
+	{sim.TileOffset{DX: -1, DY: -1}, 1, 3},
 }
 
 type step struct {
-	at   sim.TilePos
+	at   int // the tile, as cell counts them
 	cost float64
 }
 
+// before puts the cheapest step first. Two steps never compare equal: the same tile is
+// only put in again at a lower cost. So the order does not depend on how the heap works.
+func (s step) before(o step) bool {
+	if s.cost != o.cost {
+		return s.cost < o.cost
+	}
+	return s.at < o.at
+}
+
+// frontier is a binary heap of steps, the first one at the front. container/heap does
+// the same, but it takes its items as interface values, and Go allocates memory for each
+// one of those. A village takes millions of steps.
 type frontier []step
 
-func (f frontier) Len() int { return len(f) }
-func (f frontier) Less(i, j int) bool {
-	if f[i].cost != f[j].cost {
-		return f[i].cost < f[j].cost
+func (f *frontier) push(s step) {
+	h := append(*f, s)
+	i := len(h) - 1
+	for i > 0 {
+		up := (i - 1) / 2
+		if !s.before(h[up]) {
+			break
+		}
+		h[i] = h[up]
+		i = up
 	}
-	return cell(f[i].at) < cell(f[j].at)
+	h[i] = s
+	*f = h
 }
-func (f frontier) Swap(i, j int) { f[i], f[j] = f[j], f[i] }
-func (f *frontier) Push(x any)   { *f = append(*f, x.(step)) }
-func (f *frontier) Pop() any {
-	old := *f
-	last := old[len(old)-1]
-	*f = old[:len(old)-1]
-	return last
+
+func (f *frontier) pop() step {
+	h := *f
+	first, s := h[0], h[len(h)-1]
+	h = h[:len(h)-1]
+	*f = h
+	if len(h) == 0 {
+		return first
+	}
+	// The last step goes to the front, and down past each one that comes before it.
+	i := 0
+	for {
+		down := 2*i + 1
+		if down >= len(h) {
+			break
+		}
+		if down+1 < len(h) && h[down+1].before(h[down]) {
+			down++
+		}
+		if !h[down].before(s) {
+			break
+		}
+		h[i] = h[down]
+		i = down
+	}
+	h[i] = s
+	return first
 }
 
 // find is the cheapest road from a tile to the nearest goal, or nil.
 func (r *roadmaker) find(from sim.TilePos, goal func(sim.TilePos) bool) ([]sim.TilePos, float64) {
-	if _, ok := r.cost(from); !ok {
+	if r.price(from) == noWay {
 		return nil, 0
 	}
-	cost := make([]float64, mapW*mapH)
-	came := make([]int, mapW*mapH)
-	for i := range cost {
-		cost[i], came[i] = math.Inf(1), -1
+	for i := range r.reached {
+		r.reached[i], r.came[i] = noWay, -1
 	}
-	cost[cell(from)] = 0
-	open := &frontier{{from, 0}}
-	for open.Len() > 0 {
-		s := heap.Pop(open).(step)
-		if s.cost > cost[cell(s.at)] {
+	r.reached[cell(from)] = 0
+	r.open = append(r.open[:0], step{cell(from), 0})
+	for len(r.open) > 0 {
+		s := r.open.pop()
+		if s.cost > r.reached[s.at] {
 			continue
 		}
-		if goal(s.at) {
+		at := sim.TilePos{X: s.at % mapW, Y: s.at / mapW}
+		if goal(at) {
 			var path []sim.TilePos
-			for i := cell(s.at); i >= 0; i = came[i] {
+			for i := s.at; i >= 0; i = r.came[i] {
 				path = append(path, sim.TilePos{X: i % mapW, Y: i / mapW})
 			}
 			slices.Reverse(path)
 			return path, s.cost
 		}
-		to := func(n sim.TilePos, times, extra float64) {
-			c, ok := r.cost(n)
-			if !ok {
-				return
-			}
-			if c = s.cost + c*times + extra; c < cost[cell(n)] {
-				cost[cell(n)], came[cell(n)] = c, cell(s.at)
-				heap.Push(open, step{n, c})
-			}
+		// The four straight ways first: the slanting ones need their prices.
+		var straight [4]float64
+		for i, d := range fourWays {
+			n := at.Add(d)
+			straight[i] = r.price(n)
+			r.reach(s, n, s.cost+straight[i])
 		}
-		for i, d := range eightWays {
-			n := s.at.Add(d)
-			if i < 4 {
-				to(n, 1, 0)
+		for _, d := range slantWays {
+			// Not between two corners.
+			if straight[d.across] == noWay || straight[d.down] == noWay {
 				continue
 			}
-			// Not between two corners.
-			_, across := r.cost(sim.TilePos{X: n.X, Y: s.at.Y})
-			_, down := r.cost(sim.TilePos{X: s.at.X, Y: n.Y})
-			if across && down {
-				to(n, math.Sqrt2, 0)
-			}
+			n := at.Add(d.TileOffset)
+			r.reach(s, n, s.cost+r.price(n)*math.Sqrt2)
 		}
-		for _, c := range r.b.sites[s.at] {
+		for _, c := range r.b.sites[at] {
 			extra := costBridge
 			if r.b.bridges[c.bridge] {
 				extra = 0
 			}
-			to(c.far, 1, extra+math.Abs(float64(c.far.X-s.at.X)))
+			r.reach(s, c.far, s.cost+r.price(c.far)+(extra+math.Abs(float64(c.far.X-at.X))))
 		}
 	}
 	return nil, 0
+}
+
+// reach notes that there is a way to n over s that costs c, if it is the cheapest yet.
+// Off the map c is noWay, and that is never cheaper.
+func (r *roadmaker) reach(s step, n sim.TilePos, c float64) {
+	if c == noWay || c >= r.reached[cell(n)] {
+		return
+	}
+	r.reached[cell(n)], r.came[cell(n)] = c, s.at
+	r.open.push(step{cell(n), c})
 }
 
 // lay puts a road down along a path, its sides a little ragged, and a bridge
@@ -313,6 +402,7 @@ func (r *roadmaker) lay(path []sim.TilePos, width int) {
 			b.land[cell(t)] = sim.TerrainDirt
 		}
 		b.road[cell(t)] = true
+		r.prices[cell(t)] = costRoad
 		return true
 	}
 	lo, hi := -((width - 1) / 2), width/2
