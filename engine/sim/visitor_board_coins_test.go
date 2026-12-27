@@ -370,3 +370,27 @@ func TestVisitorBoardCoins_OrderForGoods(t *testing.T) {
 		t.Errorf("after the refund: %d for goods, %d kept; want 12 and 20", goods, kept)
 	}
 }
+
+// He offers for two cheeses to eat here, and has eaten by the time she answers. One of them
+// would go into his pack now, so his bed-and-board coins do not pay, and nothing moves.
+func TestVisitorBoardCoins_EatenBeforeTheAnswer(t *testing.T) {
+	w, stop := boardWorld(t, 20)
+	defer stop()
+	at := time.Now().UTC()
+	res, err := w.Send(sim.PayWithItem("whitcombe", "Hannah Boggs", "cheese", 2, 8, true, nil, nil, 0, 0, "", at))
+	if err != nil {
+		t.Fatalf("PayWithItem: %v", err)
+	}
+	mustSend(t, w, func(world *sim.World) { world.Actors["whitcombe"].Needs["hunger"] = 1 })
+	id := res.(sim.PayWithItemResult).LedgerID
+	if _, err := w.Send(sim.AcceptPay("hannah", id, at)); err != nil {
+		t.Fatalf("AcceptPay: %v", err)
+	}
+	if got := readPayLedger(t, w)[id].State; got != sim.PayLedgerStateFailedInsufficientFunds {
+		t.Errorf("offer = %q, want failed_insufficient_funds", got)
+	}
+	wantCoins(t, w, "after it", 0, 20)
+	if got := readHoldings(t, w, "whitcombe").Coins; got != 20 {
+		t.Errorf("wallet = %d, want 20", got)
+	}
+}

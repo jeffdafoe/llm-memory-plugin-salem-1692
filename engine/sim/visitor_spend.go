@@ -3,6 +3,7 @@ package sim
 import (
 	"fmt"
 	"log"
+	"maps"
 	"math"
 	"slices"
 )
@@ -63,20 +64,28 @@ const (
 // when every line of it is, and one skirt in the lot makes it goods.
 //
 // needs are the buyer's own. Of food that he has on the spot he eats no more than they can
-// take, and the rest goes into his pack (consumableUnits), so a lot with units left over is
-// food to carry off, whatever the offer calls it.
+// take, line after line, and the rest goes into his pack (deliverBundleLines), so a lot with
+// units left over is food to carry off, whatever the offer calls it.
 func SaleCoinUse(kinds map[ItemKind]*ItemKindDef, needs map[NeedKey]int, buyer ActorID, lines []QuoteLine, consumeNow bool, consumers []ActorID) CoinUse {
 	if len(lines) == 0 || slices.ContainsFunc(consumers, func(id ActorID) bool { return id != buyer }) {
 		return CoinForGoods
 	}
+	left := make(map[NeedKey]int, len(needs)) // what is still to be eased after each line
+	maps.Copy(left, needs)
 	for _, ln := range lines {
 		def := kinds[ln.ItemKind]
 		switch {
 		case def == nil:
 			return CoinForGoods
 		case def.HasCapability("lodging"):
-		case !consumeNow || !def.Consumable() || unitsNeedsAbsorb(needs, def, ln.Qty) < ln.Qty:
+		case !consumeNow || !def.Consumable() || unitsNeedsAbsorb(left, def, ln.Qty) < ln.Qty:
 			return CoinForGoods
+		default:
+			for _, s := range def.Satisfies {
+				if s.Immediate > 0 {
+					left[s.Attribute] = ClampNeed(left[s.Attribute] - s.Immediate*ln.Qty)
+				}
+			}
 		}
 	}
 	return CoinForBoard
@@ -87,8 +96,8 @@ func entryCoinUse(w *World, buyer *Actor, entry *PayLedgerEntry) CoinUse {
 	return SaleCoinUse(w.ItemKinds, buyer.Needs, buyer.ID, entry.SaleLines(), entry.ConsumeNow, entry.ConsumerIDs)
 }
 
-// orderCoinUse is the use of what is still to be paid, or is paid back, on an order. An order
-// is for a room or for goods to be handed over later: a meal on the spot makes none.
+// orderCoinUse is the use of what is still to be paid on an order. An order is for a room or
+// for goods to be handed over later: a meal on the spot makes none.
 func orderCoinUse(w *World, o *Order) CoinUse {
 	if itemHasCapability(w, o.Item, "lodging") {
 		return CoinForBoard
@@ -205,15 +214,14 @@ func drawVisitorSpend(a *Actor, amount int, use CoinUse) {
 // counter is not, and a wrapped-negative budget would read as spendable 0
 // with a fat wallet — a silently frozen visitor.
 //
-// Coins that come back from bed and board are kept for it again, up to visitorBoardCoins.
-func refundVisitorSpend(a *Actor, amount int, use CoinUse) {
+// None of it is kept for bed and board (LLM-1597). A refund is for goods never made, which
+// took none of those coins. The one board payment that an order holds is a room booked ahead,
+// and that order lapses after the traveler has left.
+func refundVisitorSpend(a *Actor, amount int) {
 	if a == nil || a.VisitorState == nil || amount <= 0 {
 		return
 	}
 	vs := a.VisitorState
-	if use == CoinForBoard {
-		vs.KeptForBoard += min(amount, max(visitorBoardCoins-vs.KeptForBoard, 0))
-	}
 	if vs.SpendBudget > math.MaxInt-amount {
 		vs.SpendBudget = math.MaxInt
 		return
@@ -260,7 +268,7 @@ func releaseVisitorWage(employer *Actor, id LaborID) {
 		return
 	}
 	delete(employer.VisitorState.WagesHeld, id)
-	refundVisitorSpend(employer, held, CoinForGoods)
+	refundVisitorSpend(employer, held)
 }
 
 // releaseWagesOfLostJobsOnLoad gives back what is held for a job that did not come through a

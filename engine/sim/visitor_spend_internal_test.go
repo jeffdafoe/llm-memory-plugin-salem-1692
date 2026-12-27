@@ -67,7 +67,7 @@ func TestDrawVisitorSpend(t *testing.T) {
 
 func TestRefundVisitorSpendSaturates(t *testing.T) {
 	v := &Actor{VisitorState: &VisitorState{SpendBudget: math.MaxInt - 2}}
-	refundVisitorSpend(v, 5, CoinForGoods)
+	refundVisitorSpend(v, 5)
 	if v.VisitorState.SpendBudget != math.MaxInt {
 		t.Errorf("SpendBudget = %d; want saturation at MaxInt, not a wrap", v.VisitorState.SpendBudget)
 	}
@@ -75,18 +75,18 @@ func TestRefundVisitorSpendSaturates(t *testing.T) {
 
 func TestRefundVisitorSpend(t *testing.T) {
 	v := &Actor{Coins: 50, VisitorState: &VisitorState{SpendBudget: 3}}
-	refundVisitorSpend(v, 4, CoinForGoods)
+	refundVisitorSpend(v, 4)
 	if v.VisitorState.SpendBudget != 7 {
 		t.Errorf("SpendBudget after refund 4 = %d; want 7", v.VisitorState.SpendBudget)
 	}
-	refundVisitorSpend(v, 0, CoinForGoods)
-	refundVisitorSpend(v, -2, CoinForGoods)
+	refundVisitorSpend(v, 0)
+	refundVisitorSpend(v, -2)
 	if v.VisitorState.SpendBudget != 7 {
 		t.Errorf("SpendBudget after no-op refunds = %d; want 7", v.VisitorState.SpendBudget)
 	}
 	resident := &Actor{Coins: 50}
-	refundVisitorSpend(resident, 4, CoinForGoods)
-	refundVisitorSpend(nil, 4, CoinForGoods)
+	refundVisitorSpend(resident, 4)
+	refundVisitorSpend(nil, 4)
 }
 
 // KeptForBoard is a part of the budget whatever moves the coins, and bed and board uses it
@@ -106,10 +106,8 @@ func TestKeptForBoard(t *testing.T) {
 	want(a, "on arrival", 50, 30, 20)
 	drawVisitorSpend(a, 14, CoinForBoard)
 	want(a, "14 of bed and board", 36, 30, 6)
-	refundVisitorSpend(a, 4, CoinForBoard)
-	want(a, "4 of it back", 40, 30, 10)
-	refundVisitorSpend(a, 100, CoinForBoard)
-	want(a, "more back than was kept", 50, 30, 20) // the wallet of 50 is the lid
+	refundVisitorSpend(a, 4)
+	want(a, "4 back", 40, 34, 6)
 	drawVisitorSpend(a, 1000, CoinForGoods)
 	want(a, "a draw past the budget", 0, 0, 0)
 
@@ -140,5 +138,28 @@ func TestCourtPayOrderReachesKeptCoins(t *testing.T) {
 	}
 	if b, g := payer.SpendableCoins(CoinForBoard), payer.SpendableCoins(CoinForGoods); b != 10 || g != 0 {
 		t.Errorf("he has %d for bed and board and %d for goods, want 10 and 0", b, g)
+	}
+}
+
+// Each line of a lot leaves less hunger for the next, as when it is served.
+func TestSaleCoinUse_LinesShareOneHunger(t *testing.T) {
+	kinds := map[ItemKind]*ItemKindDef{}
+	for _, k := range []ItemKind{"cheese", "journeycake"} {
+		kinds[k] = &ItemKindDef{Name: k, Capabilities: []string{"portable"}, Satisfies: []ItemSatisfaction{{Attribute: "hunger", Immediate: 4}}}
+	}
+	lot := []QuoteLine{{ItemKind: "cheese", Qty: 2}, {ItemKind: "journeycake", Qty: 2}}
+	for hunger, want := range map[int]CoinUse{
+		16: CoinForBoard, // four bites of 4
+		13: CoinForBoard,
+		12: CoinForGoods, // the second journeycake goes into his pack
+		8:  CoinForGoods, // either line alone would do
+	} {
+		needs := map[NeedKey]int{"hunger": hunger}
+		if got := SaleCoinUse(kinds, needs, "tobias", lot, true, nil); got != want {
+			t.Errorf("hunger %d: the lot is %q, want %q", hunger, got, want)
+		}
+		if needs["hunger"] != hunger {
+			t.Errorf("asking changed his hunger from %d to %d", hunger, needs["hunger"])
+		}
 	}
 }
