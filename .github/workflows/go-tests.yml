@@ -38,7 +38,7 @@ jobs:
     go-tests:
         name: Go engine tests
         runs-on: ubuntu-latest
-        timeout-minutes: 20
+        timeout-minutes: 30
         steps:
             - name: Checkout repository
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -107,4 +107,10 @@ jobs:
               # The world goroutine publishes snapshots that other goroutines
               # read, so a slice or map still shared with the live world is a
               # race (LLM-877, LLM-1046). It sees only what a test really runs.
-              run: go test -race -count=1 ./...
+              #
+              # -timeout is Go's limit for one package. Its default of 10 minutes
+              # is too close: sim/villagegen has taken up to 525 s here. The job's
+              # own limit (timeout-minutes above) is 10 minutes longer. That gives
+              # Go time to print stack traces for a test that hangs, if its package
+              # starts within the first 10 minutes of the job.
+              run: go test -race -count=1 -timeout 20m ./...
