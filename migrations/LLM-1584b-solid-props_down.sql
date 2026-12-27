@@ -1,6 +1,7 @@
--- LLM-1579 down: people walk through these kinds again, the three footprints are as they
--- were, and the crate stands beside the stone path again. A footprint or a crate that was
--- changed by hand since stays.
+-- LLM-1579 down: the authored values from before the up. People walk through these kinds
+-- again, the four footprints are as they were, and the crate stands beside the stone path.
+-- A footprint or a crate that is not where the up puts it is left alone. The up keeps no
+-- record: all 15 kinds were walkable and all four footprints as authored when it was made.
 
 BEGIN;
 

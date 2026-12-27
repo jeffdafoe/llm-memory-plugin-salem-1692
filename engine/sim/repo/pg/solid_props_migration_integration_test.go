@@ -101,8 +101,7 @@ func TestSolidPropsMigration_Integration(t *testing.T) {
 		t.Helper()
 		execAll(t, f, sql)
 	}
-	// Where LLM-1584 put it.
-	execAll(t, f, `UPDATE village_object SET x = 1904, y = 430 WHERE id = '`+solidPropsCrate+`'`)
+	// LLM-1584 brought the crate to 1876, and this came after it.
 	check("as installed", true, "1904 430")
 	run(down)
 	check("down", false, "1876 430")
@@ -142,7 +141,7 @@ func solidPropTiles(w *sim.World) map[sim.TilePos]string {
 
 // In the starter village every building keeps its way to every other one, no way goes
 // through one of these things, and somebody walks to each of them by the engine's own
-// steps and stands beside it. Whoever stood in one at the deploy walks out.
+// steps and stands beside it. Whoever stands on such a tile walks out of it.
 func TestIntegration_SolidPropsLeaveEveryWayOpen(t *testing.T) {
 	f := newInstall(t)
 	load := func() (*sim.World, *sim.WalkGrid) {
@@ -169,28 +168,44 @@ func TestIntegration_SolidPropsLeaveEveryWayOpen(t *testing.T) {
 		steps = append(steps, o.Pos.Tile().Add(sim.TileOffset{DX: x, DY: y}))
 	}
 	slices.SortFunc(steps, func(a, b sim.TilePos) int { return (a.Y-b.Y)*sim.MapW + a.X - b.X })
-	through, pairs := 0, 0
-	for i, from := range steps {
-		for _, to := range steps[i+1:] {
+	// The stone path from the Tavern up to the cider mill, two tiles wide.
+	path := func(way []sim.GridPoint) int {
+		if slices.ContainsFunc(way, func(p sim.TilePos) bool {
+			return p.Y == sim.PadY+12 && (p.X == sim.PadX+56 || p.X == sim.PadX+57)
+		}) {
+			return 1
+		}
+		return 0
+	}
+	through, pairs, pathBefore, pathAfter := 0, 0, 0, 0
+	for _, from := range steps {
+		for _, to := range steps {
+			if from == to {
+				continue
+			}
 			was, is := sim.FindPath(before, from, to), sim.FindPath(after, from, to)
+			for _, p := range is {
+				if tiles[p] != "" {
+					t.Errorf("the way from %v to %v goes through a %s", from, to, tiles[p])
+				}
+			}
 			if was == nil {
 				continue
 			}
 			pairs++
+			pathBefore, pathAfter = pathBefore+path(was), pathAfter+path(is)
 			if is == nil {
 				t.Errorf("no way from %v to %v any more", from, to)
 			}
 			if slices.ContainsFunc(was, func(p sim.TilePos) bool { return tiles[p] != "" }) {
 				through++
 			}
-			for _, p := range is {
-				if tiles[p] != "" {
-					t.Errorf("the way from %v to %v goes through a %s", from, to, tiles[p])
-				}
-			}
 		}
 	}
-	if pairs < 200 || through == 0 {
+	if pathBefore == 0 || pathAfter < pathBefore {
+		t.Errorf("%d ways use the stone path to the cider mill, %d before: a crate stands too near it", pathAfter, pathBefore)
+	}
+	if pairs < 400 || through == 0 {
 		t.Errorf("%d ways, %d of them through one of the things before: this shows nothing", pairs, through)
 	}
 
@@ -229,6 +244,7 @@ func TestIntegration_SolidPropsLeaveEveryWayOpen(t *testing.T) {
 			t.Errorf("%s: he cannot set out from %v: %v", what, from, err)
 			return at
 		}
+		free := tiles[from] == "" // he has been on a tile with nothing on it
 		for n, moving := 0, true; moving; n++ {
 			if n > 600 {
 				t.Errorf("%s: he does not arrive from %v", what, from)
@@ -239,10 +255,11 @@ func TestIntegration_SolidPropsLeaveEveryWayOpen(t *testing.T) {
 				t.Fatal(err)
 			}
 			do(func(w *sim.World) { at, moving = w.Actors[walker].Pos, w.Actors[walker].MoveIntent != nil })
-			if tiles[at] != "" && at != from && tiles[from] == "" {
+			if tiles[at] != "" && free {
 				t.Errorf("%s: he walks through a %s at %v", what, tiles[at], at)
 				return at
 			}
+			free = free || tiles[at] == ""
 		}
 		return at
 	}

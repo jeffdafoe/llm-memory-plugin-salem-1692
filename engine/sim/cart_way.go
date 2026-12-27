@@ -72,9 +72,9 @@ type cartGround struct {
 }
 
 // cartMinds reports whether the cart goes round an asset that people walk through:
-// everything that stands up, which is the bushes, the crops and the debris. Crates, lamps
-// and the like are obstacles to everybody (LLM-1579). It names what does NOT block, so
-// that a new thing which nobody has made solid yet blocks the cart. Plants on the ground and things in the water it does
+// everything that stands up, such as a bush. What is an obstacle to everybody, such as a
+// crate (LLM-1579), is on the walk grid already. It names what does NOT block, so that a
+// new thing which nobody has made solid yet blocks the cart. Plants on the ground and things in the water it does
 // not mind, a bridge is its road, and a fence that is no obstacle is a gate.
 func cartMinds(a *Asset) bool {
 	if a == nil || a.IsObstacle || a.IsPassage {

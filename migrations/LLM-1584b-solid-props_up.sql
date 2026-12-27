@@ -7,14 +7,14 @@
 -- Jeff, 2026-12-25: the berry and sage bushes stay walkable. So do crops, grass,
 -- mushrooms, the ore pit, the fish and the gates.
 --
--- THE GROUND UNDER THREE OF THEM is set to what the picture covers:
+-- THE GROUND UNDER FOUR KINDS is set to what the picture covers:
 --   * All crates have the same 80x80 picture, which stands on the 28 px above its anchor.
 --     Most of the placed ones have their anchor in the first pixels of a tile, so they are
 --     drawn on the tile above it. Crate and Crate (Light) take that tile too. Crate (Dark)
 --     had it already, and a second column that no picture reaches, which goes.
 --   * Wood Pile (Large) is 50 px wide, and the placed one has its middle on the line between
 --     two tiles: it takes the tile on its left too.
--- A footprint that somebody has changed by hand stays as it is.
+-- A footprint or a crate that is not as authored here is left alone.
 --
 -- ONE CRATE MOVES a tile east, to (59, 13): it stood right beside the stone path from the
 -- Tavern up to the cider mill (LLM-1584). The tiles beside a solid thing cost a walker more,
