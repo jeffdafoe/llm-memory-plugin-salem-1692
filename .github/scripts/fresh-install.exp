@@ -1,9 +1,9 @@
 # Runs install.sh and types the answers, for .github/workflows/fresh-install.yml.
 # Ansible's prompts read only from a terminal, so the answers cannot be piped in.
 #
-#   expect fresh-install.exp all|accounts ADMIN
+#   expect fresh-install.exp all|accounts ADMIN [VILLAGE]
 #
-# "all" is a first install. "accounts" is the run after one that stopped at the
+# "all" is a first install, of a village called VILLAGE. "accounts" is the run after one that stopped at the
 # villagers' accounts, which asks only for those. ADMIN is the answer to the
 # question for the llm-memory-api admin account.
 
@@ -23,12 +23,13 @@ proc answer {question text} {
     }
 }
 
-lassign $argv questions admin
+lassign $argv questions admin village
 
 spawn bash install.sh
 
 if {$questions eq "all"} {
     answer "Host name of the village*:" $env(HOST)
+    answer "Name of the village*:" $village
     answer "Email address for Let's Encrypt*:" "ci@example.com"
     # Blank answers: the install makes a password and a key.
     answer "PostgreSQL password for*:" ""

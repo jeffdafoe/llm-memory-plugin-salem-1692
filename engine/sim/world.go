@@ -69,6 +69,11 @@ type WorldEnvironment struct {
 type WorldSettings struct {
 	CheckpointInterval time.Duration
 
+	// VillageName and VillageID say which village this is (LLM-1541,
+	// village_name.go). VillageID is "" in a database that has none.
+	VillageName string
+	VillageID   string
+
 	// Phase boundary times in HH:MM, interpreted in Timezone.
 	DawnTime     string
 	DuskTime     string
@@ -2901,6 +2906,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		SightingLedger:                w.SightingLedger, // shared: never changed in place (copy-on-write)
 		SightingsSince:                w.Environment.SightingsSince,
 		VillageLocation:               w.Settings.Location,
+		VillageName:                   w.Settings.VillageName,
 		CoinRecord:                    CloneCoinRecord(w.CoinRecord),
 		CoinRecordWindow:              w.CoinRecordWindow(),
 		NoticeboardContent:            make(map[VillageObjectID]*NoticeboardContent, len(w.NoticeboardContent)),
@@ -3077,7 +3083,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 			if snap.StoryViews == nil {
 				snap.StoryViews = make(map[ActorID]StoryView, len(w.StoryProgress))
 			}
-			snap.StoryViews[actorID] = BuildStoryView(w.StoryMissions, rows, actor.Standing, actor.StandingRankSeen, ranks, w.Environment.Omens.Popups[actorID])
+			snap.StoryViews[actorID] = BuildStoryView(w.StoryMissions, rows, actor.Standing, actor.StandingRankSeen, ranks, w.Environment.Omens.Popups[actorID]).inVillage(w.Settings.VillageName)
 		}
 	}
 	return snap

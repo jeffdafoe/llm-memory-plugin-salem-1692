@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
 
 // agentsFile is the list of accounts in infrastructure/agents, which create-agents.sh
@@ -15,7 +17,10 @@ const agentsFile = "agents.json"
 // WriteAgents copies the set of accounts in the directory from to the directory to,
 // with the accounts of v's people in place of those of our own villagers. An account
 // keeps the settings of the one that it replaces: model, limits and the like.
-func (v *Village) WriteAgents(from, to string) error {
+//
+// name is the name of the village (sim.ParseVillageName). The texts are written for a
+// village called Salem, and get the name here (LLM-1541).
+func (v *Village) WriteAgents(from, to, name string) error {
 	raw, err := os.ReadFile(filepath.Join(from, agentsFile))
 	if err != nil {
 		return err
@@ -88,8 +93,10 @@ func (v *Village) WriteAgents(from, to string) error {
 	if err := os.MkdirAll(to, 0o755); err != nil {
 		return err
 	}
-	for name, data := range files {
-		if err := os.WriteFile(filepath.Join(to, name), data, 0o644); err != nil {
+	for file, data := range files {
+		// The accounts called salem-... keep their names: those are in small letters.
+		data = []byte(sim.NameVillageIn(string(data), name))
+		if err := os.WriteFile(filepath.Join(to, file), data, 0o644); err != nil {
 			return err
 		}
 	}

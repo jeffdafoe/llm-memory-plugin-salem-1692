@@ -12,9 +12,13 @@ import (
 
 // MoveIn puts the people of v in the places of the starter village's people: their
 // names, looks and accounts, and the names of the buildings that are called after
-// them. All in one transaction, and only on a new starter village, before its layout
+// them. The village gets its name too (village_name, LLM-1541). All in one transaction, and only on a new starter village, before its layout
 // (LayVillageOut). Until then it can run again, with the same result.
-func MoveIn(ctx context.Context, pool Pool, v *villagepeople.Village) error {
+func MoveIn(ctx context.Context, pool Pool, v *villagepeople.Village, name string) error {
+	name, err := sim.ParseVillageName(name)
+	if err != nil {
+		return fmt.Errorf("move in: %w", err)
+	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("move in: begin: %w", err)
@@ -80,6 +84,10 @@ DELETE FROM npc_sprite s
  WHERE s.id::text = ANY($1::text[]) AND NOT s.id::text = ANY($2::text[])
    AND NOT EXISTS (SELECT 1 FROM actor a WHERE a.sprite_id = s.id)`, before, worn); err != nil {
 		return fmt.Errorf("move in: remove the old looks: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO setting (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+		sim.VillageNameSettingKey, name); err != nil {
+		return fmt.Errorf("move in: name the village: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("move in: commit: %w", err)

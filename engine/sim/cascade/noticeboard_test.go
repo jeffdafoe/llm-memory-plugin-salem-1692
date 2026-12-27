@@ -281,7 +281,7 @@ func TestBuildNoticeboardPrompt_IncludesVisitorsAndCatalog(t *testing.T) {
 		},
 		PriorAtmosphere: "The village rests under heavy mist.",
 	}
-	msgs := buildNoticeboardPrompt(snap, "The Notice Board", "Previous notice: a found shawl.", 1)
+	msgs := buildNoticeboardPrompt(snap, "The Notice Board", "Previous notice: a found shawl.", 1, sim.DefaultVillageName)
 	if len(msgs) != 2 {
 		t.Fatalf("len(msgs) = %d, want 2", len(msgs))
 	}
@@ -319,7 +319,7 @@ func TestBuildNoticeboardPrompt_IncludesVisitorsAndCatalog(t *testing.T) {
 // carries the anti-surveillance rule (the fabrication-resistance core),
 // with its reason.
 func TestNoticeboardSystemPrompt_AntiSurveillance(t *testing.T) {
-	sys := noticeboardSystemPrompt(1)
+	sys := noticeboardSystemPrompt(1, sim.DefaultVillageName)
 	if !strings.Contains(sys, "never reports where a particular villager is at the moment") {
 		t.Error("system prompt missing the whereabouts/doings/mood guard")
 	}
@@ -417,11 +417,11 @@ func readBoardContent(t *testing.T, w *sim.World, id sim.VillageObjectID) *sim.N
 
 func TestBuildNoticeboardPrompt_StatesTheDate(t *testing.T) {
 	snap := sim.VillageContext{Month: time.March, Day: 3}
-	user := buildNoticeboardPrompt(snap, "The Notice Board", "", 2)[1].Content
+	user := buildNoticeboardPrompt(snap, "The Notice Board", "", 2, sim.DefaultVillageName)[1].Content
 	if !strings.Contains(user, sim.VillageDateScene(time.March, 3)) {
 		t.Errorf("user message missing the date line; got: %s", user)
 	}
-	if bare := buildNoticeboardPrompt(sim.VillageContext{}, "The Notice Board", "", 2)[1].Content; strings.Contains(bare, "It is ") {
+	if bare := buildNoticeboardPrompt(sim.VillageContext{}, "The Notice Board", "", 2, sim.DefaultVillageName)[1].Content; strings.Contains(bare, "It is ") {
 		t.Errorf("no-date context rendered a date line; got: %s", bare)
 	}
 }

@@ -931,7 +931,7 @@ func TestFoldPrompts_SavedFactStaysOnItsLine(t *testing.T) {
 	}
 	for name, prompt := range map[string]string{
 		"consolidation": buildConsolidationPrompt(c),
-		"returner":      buildReturnerFoldPrompt(c),
+		"returner":      buildReturnerFoldPrompt(c, sim.DefaultVillageName),
 	} {
 		for _, line := range []string{
 			"Buyer pays well. What the ledger records of your dealings, oldest first: - Buyer lent me 70 coins.",

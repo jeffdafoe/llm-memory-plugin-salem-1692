@@ -963,7 +963,7 @@ func TestRequestMailKeepsTheVillageInItsQuotes(t *testing.T) {
 		q := sim.CourtVisibilityRequest{CaseID: "case-0000aa01", Want: text, Why: text, SceneID: "s"}
 		c := &sim.CourtCase{ID: "case-0000aa01", FiledByName: text, Complaint: text, Words: text, Result: sim.CourtResultFoundFor,
 			FoundForID: "p", Parties: []sim.CourtParty{{ActorID: "p", Name: text}}, RuledAt: clock(12, 0)}
-		subject, body := requestMail(q, c)
+		subject, body := requestMail(q, c, sim.DefaultVillageName)
 		return subject + "\n" + body
 	}
 	split := func(mail string) (own, quotes []string) {

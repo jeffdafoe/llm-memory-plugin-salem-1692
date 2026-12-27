@@ -76,7 +76,7 @@ func authorMessengerNews(ctx context.Context, w *sim.World, client llm.Client, i
 	defer cancel()
 
 	resp, err := client.Complete(callCtx, llm.Request{
-		Messages: buildMessengerNewsPrompt(month, day),
+		Messages: buildMessengerNewsPrompt(month, day, w.VillageName()),
 		Model:    messengerNewsLLMModel,
 		// Fresh scene per call so the VA never sees a prior day's news as history.
 		SceneID: llm.NewSceneID(),
@@ -108,13 +108,13 @@ func authorMessengerNews(ctx context.Context, w *sim.World, client llm.Client, i
 // salem-news VA has no persona and no system prompt; the engine pushes everything.
 // The reply must complete "Word reached you on the road that …", which is how the
 // traveler preface frames it.
-func buildMessengerNewsPrompt(month time.Month, day int) []llm.Message {
+func buildMessengerNewsPrompt(month time.Month, day int, village string) []llm.Message {
 	var b strings.Builder
 	fmt.Fprintf(&b, "You supply the news a messenger carries into a small farming village in the Massachusetts Bay Colony. The date is %s %d, 1692.\n\n", month, day)
 	b.WriteString("Give ONE item of real news from elsewhere in New England or from overseas, as a traveler would have heard it on the road around that date: Boston and the ports, the Maine and New Hampshire frontier, the Governor and the General Court, ships from England and the West Indies, the war with France, the harvest and the weather. Use a real event of 1692 whose news would plausibly have reached Massachusetts by that date; prefer recent events over old ones.\n\n")
 	b.WriteString("Rules:\n")
-	b.WriteString("- Do NOT mention witchcraft, witches, the trials, accusations, the special court, jails or hangings, and do not mention Salem in any form.\n")
-	b.WriteString("- Do NOT name anyone who lives in Salem Village.\n")
+	fmt.Fprintf(&b, "- Do NOT mention witchcraft, witches, the trials, accusations, the special court, jails or hangings, and do not mention %s in any form.\n", village)
+	fmt.Fprintf(&b, "- Do NOT name anyone who lives in %s Village.\n", village)
 	b.WriteString("- Write it as the end of this sentence: \"Word reached you on the road that ...\". Give only the part after \"that\", in the past tense, under 35 words, in plain words a farmer would use.\n")
 	b.WriteString("- Output that one clause and nothing else: no quotes, no preface, no final period.")
 	return []llm.Message{{Role: llm.RoleUser, Content: b.String()}}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"math/rand"
+	"strings"
 )
 
 // visitor_persona.go — a visitor's name is one fixed man (LLM-686).
@@ -199,7 +200,7 @@ func pickVisitorPersona(w *World, r *rand.Rand, class VisitorClass) (VisitorPers
 	inVillage := visitorNamesInVillage(w)
 	var absent, clearSurname []VisitorPersona
 	for _, p := range visitorPersonas {
-		if p.Class != class || inVillage[p.Name] {
+		if p.Class != class || inVillage[p.Name] || isThisVillage(w, p.Origin) {
 			continue
 		}
 		absent = append(absent, p)
@@ -217,6 +218,14 @@ func pickVisitorPersona(w *World, r *rand.Rand, class VisitorClass) (VisitorPers
 	default:
 		return VisitorPersona{}, false
 	}
+}
+
+// isThisVillage reports whether a traveler's home town has the name of the village
+// (LLM-1541). Nobody passes through his own town as a stranger, so he does not come. No
+// class of travelers has only one such town but the factors, and a village cannot be
+// called Boston (ParseVillageName). MUST run on the world goroutine.
+func isThisVillage(w *World, town string) bool {
+	return strings.EqualFold(town, VillageNameOr(w.Settings.VillageName))
 }
 
 // visitorNamesInVillage is the set of persona names of the visitors present now.

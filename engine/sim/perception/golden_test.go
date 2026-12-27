@@ -503,7 +503,7 @@ func TestGoldensReturnerContinuityIffRepeatVisit(t *testing.T) {
 			wantReturner := a != nil && a.Returner != nil && a.Returner.VisitCount >= 2
 			marker := ""
 			if a != nil && a.Returner != nil {
-				marker = returnerVisitClause(a.Returner.VisitCount)
+				marker = returnerVisitClause(a.Returner.VisitCount, sim.DefaultVillageName)
 			}
 			hasReturner := marker != "" && strings.Contains(renderScenario(sc), marker)
 			if wantReturner != hasReturner {

@@ -125,6 +125,13 @@ func buildSettingRegistry() []SettingSpec {
 		floatSetting("world_zoom_min_admin", SettingEffectImmediate, func(s *WorldSettings) *float64 { return &s.ZoomMinAdmin }),
 		floatSetting("world_zoom_min_regular", SettingEffectImmediate, func(s *WorldSettings) *float64 { return &s.ZoomMinRegular }),
 		nightColorSetting(),
+
+		// --- which village this is (LLM-1541) ------------------------------
+		// The prompts read the name off the snapshot of the moment. A villager's
+		// own instructions, soul and memories are not in the engine and keep the
+		// name that they were written with.
+		villageNameSetting(),
+		villageIDSetting(),
 		boolSetting("agent_ticks_paused", SettingEffectImmediate, func(s *WorldSettings) *bool { return &s.AgentTicksPaused }),
 
 		// --- lodging -------------------------------------------------------

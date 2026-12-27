@@ -519,7 +519,21 @@ func joinClauses(c []string) string {
 
 // storyViewFor builds a live actor's view off the world.
 func (w *World) storyViewFor(actor *Actor) StoryView {
-	return BuildStoryView(w.StoryMissions, w.StoryProgress[actor.ID], actor.Standing, actor.StandingRankSeen, w.standingRanks(), w.Environment.Omens.Popups[actor.ID])
+	return BuildStoryView(w.StoryMissions, w.StoryProgress[actor.ID], actor.Standing, actor.StandingRankSeen, w.standingRanks(), w.Environment.Omens.Popups[actor.ID]).inVillage(w.Settings.VillageName)
+}
+
+// inVillage puts the village's name into the texts that have a place for it
+// (story_mission, LLM-1541). It changes the view's own parts only: a view is built
+// anew each time and shares none of them.
+func (v StoryView) inVillage(name string) StoryView {
+	name = VillageNameOr(name)
+	if v.Mission != nil {
+		v.Mission.Text = strings.ReplaceAll(v.Mission.Text, villagePlaceholder, name)
+	}
+	for i := range v.Unseen {
+		v.Unseen[i].Text = strings.ReplaceAll(v.Unseen[i].Text, villagePlaceholder, name)
+	}
+	return v
 }
 
 // StoryChanged carries a player's whole story view after anything in it

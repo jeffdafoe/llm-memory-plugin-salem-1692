@@ -96,6 +96,7 @@
         cmd: >-
           go run ./sim/cmd/village-people agents -people "{{ playbook_dir }}/../village-people.json"
           -from "{{ playbook_dir }}/../agents" -to "{{ playbook_dir }}/../village-agents"
+          -village "{{ village_name | default('Salem') }}"
         chdir: "{{ playbook_dir }}/../../engine"
       environment: *go_run
       changed_when: false

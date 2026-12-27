@@ -586,7 +586,7 @@ func renderTravelerPreface(b *strings.Builder, v *TravelerSelfView) {
 	b.WriteString("You are ")
 	b.WriteString(name)
 	if v.Archetype != "" {
-		fmt.Fprintf(b, ", %s making your way through Salem", sanitizeInline(sim.WithIndefiniteArticle(v.Archetype)))
+		fmt.Fprintf(b, ", %s making your way through %s", sanitizeInline(sim.WithIndefiniteArticle(v.Archetype)), v.Village)
 	}
 	b.WriteString(".")
 
@@ -640,7 +640,7 @@ func renderTravelerPreface(b *strings.Builder, v *TravelerSelfView) {
 	// raw count or date (scenes-not-stats). Only present for a repeat visit
 	// (VisitCount >= 2), so a first-time traveler never claims to have been here.
 	if v.VisitCount >= 2 {
-		fmt.Fprintf(b, " %s", returnerVisitClause(v.VisitCount))
+		fmt.Fprintf(b, " %s", returnerVisitClause(v.VisitCount, v.Village))
 		if known := renderReturnerKnownClause(v.KnownHere); known != "" {
 			fmt.Fprintf(b, " %s", known)
 		}
@@ -648,16 +648,16 @@ func renderTravelerPreface(b *strings.Builder, v *TravelerSelfView) {
 	b.WriteString("\n\n")
 }
 
-// returnerVisitClause tiers how many times a returner has passed through Salem
+// returnerVisitClause tiers how many times a returner has passed through the village
 // into prose — the felt-needs pattern applied to a visit count.
-func returnerVisitClause(visitCount int) string {
+func returnerVisitClause(visitCount int, village string) string {
 	switch {
 	case visitCount <= 2:
-		return "You have passed through Salem before."
+		return "You have passed through " + village + " before."
 	case visitCount <= 4:
-		return "You have come through Salem a few times before."
+		return "You have come through " + village + " a few times before."
 	default:
-		return "Salem is no stranger to you — you have come through many times."
+		return village + " is no stranger to you — you have come through many times."
 	}
 }
 

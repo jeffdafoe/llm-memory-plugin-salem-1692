@@ -50,6 +50,7 @@ It asks these questions at the start. Press Enter to accept what is in brackets.
 | Question | What to give |
 |---|---|
 | Host name of the village | Your host name for the village, without `https://`. |
+| Name of the village | What the villagers call the place where they live, without the word "Village": for example Beverly. Press Enter for Salem. At most 40 Latin letters, the first a capital, and not the word "of". Choose it now: the villagers' characters are written with it. |
 | Email address for Let's Encrypt certificates | Your email address. |
 | PostgreSQL password | Press Enter to get a random one. |
 | API key of the salem-engine account | Press Enter to get a new one. |
@@ -84,6 +85,7 @@ The village has no sign-up page. In the llm-memory-api dashboard, open Configura
 | Update llm-memory-api | See [its install page](https://github.com/jeffdafoe/llm-memory-api/blob/main/docs/install.md#deploy-upgrade-and-reinstall). |
 | Change the host name, a password or a key | `sudo bash /opt/llm-memory-salem-1692/reinstall.sh`. It asks the questions again, and Enter keeps what is there. A new OpenRouter key goes to all the villagers. |
 | Change a villager's model or cost limits | Open the villager under Agents in the llm-memory-api dashboard. An update keeps your changes. |
+| Change the name of the village | Better not: the villagers' characters and memories keep the old name. The engine takes a new one from an admin with `POST /api/village/umbilical/settings/set` and `{"key": "village_name", "value": "Beverly"}`. |
 | See what the village does | `journalctl -u salem-engine -e` |
 
 Your answers, without the OpenRouter key, are in `/opt/llm-memory-salem-1692/infrastructure/local-secrets.yml`. Keep that file, and keep it secret: it holds a password and a key. Keep `village-people.json` beside it too: it says who the people of your village are, and `reinstall.sh` needs it. Do not change other files under `/opt/llm-memory-salem-1692`: each update overwrites them.

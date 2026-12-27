@@ -2516,6 +2516,8 @@ const (
 // from VisitorState. Empty-string fields degrade the preface gracefully — a
 // missing origin or disposition simply drops that clause.
 type TravelerSelfView struct {
+	// Village is the name of the village he passes through (LLM-1541).
+	Village     string
 	Name        string
 	Archetype   string
 	Origin      string
@@ -2549,7 +2551,7 @@ type TravelerSelfView struct {
 
 	// Returner continuity (LLM-372). Non-zero only for a returning traveler on a
 	// repeat visit (ActorSnapshot.Returner set, VisitCount >= 2). VisitCount tiers
-	// the "you have passed through Salem before" line; KnownHere names the players
+	// the "you have passed through <Village> before" line; KnownHere names the players
 	// the traveler remembers — most-recent first, with a coarse recency — so the
 	// preface can voice a specific bond ("you know Sarah Hale here"). Empty for a
 	// one-shot stranger or a first-visit traveler; the preface drops the block.

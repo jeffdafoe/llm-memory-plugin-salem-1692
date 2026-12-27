@@ -159,7 +159,7 @@ func authorNoticeboardText(ctx context.Context, w *sim.World, client llm.Client,
 		return ""
 	}
 
-	messages := buildNoticeboardPrompt(snap, boardLabel, priorText, capacity)
+	messages := buildNoticeboardPrompt(snap, boardLabel, priorText, capacity, w.VillageName())
 	resp, err := client.Complete(callCtx, llm.Request{
 		Messages: messages,
 		Model:    noticeboardLLMModel,
@@ -453,9 +453,9 @@ func scheduleCrierAdvance(w *sim.World, route *sim.NPCRoute, stopIdx int, object
 //     snapshot at all.
 //   - Roster (NPCs by structure) — same anti-surveillance posture
 //     ("Goodman X is at the smithy" is the exact anti-pattern).
-func buildNoticeboardPrompt(snap sim.VillageContext, boardLabel, priorText string, capacity int) []llm.Message {
+func buildNoticeboardPrompt(snap sim.VillageContext, boardLabel, priorText string, capacity int, village string) []llm.Message {
 	return []llm.Message{
-		{Role: llm.RoleSystem, Content: noticeboardSystemPrompt(capacity)},
+		{Role: llm.RoleSystem, Content: noticeboardSystemPrompt(capacity, village)},
 		{Role: llm.RoleUser, Content: buildNoticeboardUserPrompt(snap, boardLabel, priorText, capacity)},
 	}
 }
@@ -469,12 +469,12 @@ func buildNoticeboardPrompt(snap sim.VillageContext, boardLabel, priorText strin
 // shared/notes/codebase/salem/object-content-and-noticeboards
 // "Prompt content and voice"). Anti-pattern callouts are the
 // v1-hardened guard against surveillance-shaped prose.
-func noticeboardSystemPrompt(capacity int) string {
+func noticeboardSystemPrompt(capacity int, village string) string {
 	if capacity < 1 {
 		capacity = 1
 	}
 	return strings.Join([]string{
-		noticeboardIntroLine(capacity),
+		noticeboardIntroLine(capacity, village),
 		"",
 		"GENRES of notices that are appropriate (each notice falls into one genre):",
 		"  - Civic announcements: town meetings, militia musters, sermon hours, court days, public fasts.",
@@ -503,11 +503,11 @@ func noticeboardSystemPrompt(capacity int) string {
 
 // noticeboardIntroLine is the capacity-aware opening of the system prompt —
 // singular for a one-line board, plural with the slot count otherwise.
-func noticeboardIntroLine(capacity int) string {
+func noticeboardIntroLine(capacity int, village string) string {
 	if capacity == 1 {
-		return "You are composing a single notice for a noticeboard in a Salem, Massachusetts village in the year 1692."
+		return fmt.Sprintf("You are composing a single notice for a noticeboard in a %s, Massachusetts village in the year 1692.", village)
 	}
-	return fmt.Sprintf("You are composing %d distinct notices for a noticeboard in a Salem, Massachusetts village in the year 1692. The board has room for %d notices pinned together.", capacity, capacity)
+	return fmt.Sprintf("You are composing %d distinct notices for a noticeboard in a %s, Massachusetts village in the year 1692. The board has room for %d notices pinned together.", capacity, village, capacity)
 }
 
 // noticeboardVoiceCountLine is the VOICE bullet governing notice length.

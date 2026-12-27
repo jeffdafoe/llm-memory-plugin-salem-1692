@@ -17,7 +17,7 @@ import (
 // turning into a full settings replace would clobber every operator-owned row in
 // the table, including keys the engine has no business writing.
 //
-// So: exactly the registered keys are written, and nothing else is touched.
+// So: exactly the registered keys (but village_id) are written, and nothing else is touched.
 
 // recordingTx captures the upserts SaveMutableSettings issues. Only Exec is
 // exercised — the settings writeback issues no queries.
@@ -71,6 +71,9 @@ func TestSaveMutableSettings_LeavesUnregisteredRowsAlone(t *testing.T) {
 	// And the write set is EXACTLY the registered keys, neither more nor less.
 	registered := make(map[string]bool)
 	for _, k := range sim.SettingKeys() {
+		if k == sim.VillageIDSettingKey {
+			continue // read, and never written
+		}
 		registered[k] = true
 	}
 	for key := range tx.upserts {

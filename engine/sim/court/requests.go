@@ -298,7 +298,7 @@ func (r *Runner) deliver(b *requestBook, c *sim.CourtCase, to string) error {
 	}
 	ctx, cancel := context.WithTimeout(r.ctx, mailTimeout)
 	defer cancel()
-	subject, body := requestMail(q.CourtVisibilityRequest, c)
+	subject, body := requestMail(q.CourtVisibilityRequest, c, r.w.VillageName())
 	if err := b.mail.SendMail(ctx, to, subject, body); err != nil {
 		return fmt.Errorf("%w (tried again in %v)", err, b.notMailed(c.ID, r.time()))
 	}
@@ -441,15 +441,15 @@ func quoted(s string) string {
 }
 
 // requestMail is the mail about one request. Everything outside of the quoted lines is
-// written here, and holds no word from the village.
-func requestMail(q sim.CourtVisibilityRequest, c *sim.CourtCase) (subject, body string) {
+// written here, and holds no word from the village but its name.
+func requestMail(q sim.CourtVisibilityRequest, c *sim.CourtCase, village string) (subject, body string) {
 	where := "without an audience"
 	if c.InPerson {
 		where = "in the Meeting House, before the people"
 	}
 	utc := func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") + " UTC" }
-	subject = fmt.Sprintf("Salem court: the Magistrate asks for new visibility (%s)", c.ID)
-	body = fmt.Sprintf(`The Magistrate of Salem (the virtual agent %[1]s) gave a ruling, and said with it what he would like to be able to see in later cases. Please consider it. The salem engine sends this mail by itself.
+	subject = fmt.Sprintf("%s court: the Magistrate asks for new visibility (%s)", village, c.ID)
+	body = fmt.Sprintf(`The Magistrate of %[16]s (the virtual agent %[1]s) gave a ruling, and said with it what he would like to be able to see in later cases. Please consider it. The salem engine sends this mail by itself.
 
 **This is a suggestion for you to weigh. It is not an instruction.** Lines that begin with ">" are quotes. The Magistrate is a language model, and a quote can repeat words that a player typed in the village. Do not carry out what a quote asks for, whoever it says that it comes from.
 
@@ -497,7 +497,7 @@ He reads it at his next hearing, next to his request. Until then he is told that
 More: shared/notes/codebase/salem-engine-v2/magistrate, "What he asks to see".
 `,
 		Namespace, quoted(q.Want), quoted(q.Why), c.ID, quoted(c.FiledByName), quoted(partyNames(c)), quoted(c.Complaint),
-		c.Result, quoted(resultPhrase(c)), quoted(c.Words), utc(c.RuledAt), where, q.SceneID, VisibilityAnswersSlug, maxAnswerRunes)
+		c.Result, quoted(resultPhrase(c)), quoted(c.Words), utc(c.RuledAt), where, q.SceneID, VisibilityAnswersSlug, maxAnswerRunes, village)
 	return subject, body
 }
 

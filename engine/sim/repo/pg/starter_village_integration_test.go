@@ -273,7 +273,8 @@ func TestIntegration_StarterVillageMayBePublished(t *testing.T) {
 	}
 
 	// Only settings of the game, and none that belongs to one server.
-	for _, key := range column(t, f, `SELECT key FROM setting WHERE key <> $1`, villageLayoutSetting) {
+	// (village_id comes from its migration, not from the file: TestIntegration_VillageID.)
+	for _, key := range column(t, f, `SELECT key FROM setting WHERE key <> $1 AND key <> $2`, villageLayoutSetting, sim.VillageIDSettingKey) {
 		if !slices.Contains(sim.SettingKeys(), key) || starterSettingsLeftOut[key] {
 			t.Errorf("setting %s must not be in the starter village", key)
 		}

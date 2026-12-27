@@ -5,8 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
 
 const ourAgents = "../../../infrastructure/agents"
@@ -35,7 +39,7 @@ func TestWriteAgents(t *testing.T) {
 	v := mustDraw(t, 5)
 	to := filepath.Join(t.TempDir(), "agents")
 	for range 2 { // the installer writes over the list of the last run
-		if err := v.WriteAgents(ourAgents, to); err != nil {
+		if err := v.WriteAgents(ourAgents, to, sim.DefaultVillageName); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -99,12 +103,49 @@ func TestWriteAgents(t *testing.T) {
 	}
 }
 
+// In a village called Beverly no agent hears of Salem but as Salem Town (LLM-1541), and
+// nothing but the name is different.
+func TestWriteAgentsNamesTheVillage(t *testing.T) {
+	salem, beverly := t.TempDir(), t.TempDir()
+	for name, to := range map[string]string{sim.DefaultVillageName: salem, "Beverly": beverly} {
+		if err := mustDraw(t, 5).WriteAgents(ourAgents, to, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := os.ReadDir(beverly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := 0
+	for _, e := range entries {
+		got, err1 := os.ReadFile(filepath.Join(beverly, e.Name()))
+		ours, err2 := os.ReadFile(filepath.Join(salem, e.Name()))
+		if err1 != nil || err2 != nil {
+			t.Fatal(err1, err2)
+		}
+		text := strings.ReplaceAll(string(got), "Salem Town", "")
+		if strings.Contains(text, "Salem") {
+			t.Errorf("%s names Salem: %s", e.Name(), regexp.MustCompile(`.{0,40}Salem.{0,20}`).FindString(text))
+		}
+		if strings.ReplaceAll(string(got), "Beverly", "Salem") != string(ours) {
+			t.Errorf("%s has more than the name changed", e.Name())
+		}
+		if strings.Contains(text, "Beverly") {
+			named++
+		}
+	}
+	// The seven villagers, the Magistrate, the travelers and the writer of learnings.
+	if want := len(writtenTrades) + 3; named != want {
+		t.Errorf("%d texts have the name of the village, want %d", named, want)
+	}
+}
+
 func TestWriteAgentsNeedsOurAccounts(t *testing.T) {
 	from := t.TempDir()
 	if err := os.WriteFile(filepath.Join(from, agentsFile), []byte(`{"agents": [{"name": "zbbs-john-ellis"}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := mustDraw(t, 5).WriteAgents(from, t.TempDir()); err == nil {
+	if err := mustDraw(t, 5).WriteAgents(from, t.TempDir(), sim.DefaultVillageName); err == nil {
 		t.Error("no error, though six of our villagers have no account in the list")
 	}
 }

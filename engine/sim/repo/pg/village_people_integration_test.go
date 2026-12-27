@@ -72,7 +72,7 @@ SELECT a.display_name FROM actor a JOIN npc_sprite s ON s.id = a.sprite_id WHERE
 		t.Fatalf("the starter village has %d people, and %d are drawn", len(ours), len(v.People))
 	}
 	before := everythingBut(t, f)
-	if err := MoveIn(t.Context(), f.Pool, v); err != nil {
+	if err := MoveIn(t.Context(), f.Pool, v, "Beverly"); err != nil {
 		t.Fatal(err)
 	}
 	if everythingBut(t, f) != before {
@@ -81,7 +81,7 @@ SELECT a.display_name FROM actor a JOIN npc_sprite s ON s.id = a.sprite_id WHERE
 	after := namesAndLooks(t, f)
 
 	// An install whose layout failed does it again at the next run.
-	if err := MoveIn(t.Context(), f.Pool, v); err != nil {
+	if err := MoveIn(t.Context(), f.Pool, v, "Beverly"); err != nil {
 		t.Fatalf("a second time: %v", err)
 	}
 	if namesAndLooks(t, f) != after {
@@ -110,6 +110,9 @@ SELECT a.display_name FROM actor a JOIN npc_sprite s ON s.id = a.sprite_id WHERE
 			t.Errorf("%s has the account %q and is of kind %v", p.Name, a.LLMAgent, a.Kind)
 		}
 	}
+	if w.Settings.VillageName != "Beverly" {
+		t.Errorf("the village is called %q", w.Settings.VillageName)
+	}
 	for _, b := range v.Buildings {
 		if s := w.Structures[b.Structure]; s == nil || s.DisplayName != b.Name {
 			t.Errorf("%s is %+v", b.Name, s)
@@ -120,7 +123,7 @@ SELECT a.display_name FROM actor a JOIN npc_sprite s ON s.id = a.sprite_id WHERE
 	if _, err := LayVillageOut(t.Context(), f.Pool, 21); err != nil {
 		t.Fatal(err)
 	}
-	if err := MoveIn(t.Context(), f.Pool, drawPeople(t, 4)); !errors.Is(err, ErrNotStarterVillage) {
+	if err := MoveIn(t.Context(), f.Pool, drawPeople(t, 4), "Beverly"); !errors.Is(err, ErrNotStarterVillage) {
 		t.Errorf("after the layout: err = %v, want ErrNotStarterVillage", err)
 	}
 	if namesAndLooks(t, f) == "" || !strings.HasPrefix(namesAndLooks(t, f), strings.Fields(after)[0]) {
@@ -170,7 +173,7 @@ func TestIntegration_MoveInRefusesALivedInVillage(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := prepare(t)
 			before := namesAndLooks(t, f)
-			if err := MoveIn(t.Context(), f.Pool, drawPeople(t, 3)); !errors.Is(err, ErrNotStarterVillage) {
+			if err := MoveIn(t.Context(), f.Pool, drawPeople(t, 3), "Beverly"); !errors.Is(err, ErrNotStarterVillage) {
 				t.Errorf("err = %v, want ErrNotStarterVillage", err)
 			}
 			if namesAndLooks(t, f) != before {
@@ -186,7 +189,7 @@ func TestIntegration_MoveInIsAllOrNothing(t *testing.T) {
 	before := namesAndLooks(t, f)
 	v := drawPeople(t, 3)
 	v.Buildings[len(v.Buildings)-1].Structure = "00000000-0000-0000-0000-000000000000"
-	if err := MoveIn(t.Context(), f.Pool, v); err == nil {
+	if err := MoveIn(t.Context(), f.Pool, v, "Beverly"); err == nil {
 		t.Fatal("no error for a building that is not there")
 	}
 	if namesAndLooks(t, f) != before {
