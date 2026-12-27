@@ -294,7 +294,7 @@ func (b *builder) placeLoose() error {
 			b.at[id] = y.move(b.old[id])
 			continue
 		}
-		moved := false
+		moved := false // or about to be: the search below sets it too
 		if y := b.plan.byYard[id]; y != nil {
 			home, moved = y.move(b.old[id]), true
 		}
@@ -306,7 +306,7 @@ func (b *builder) placeLoose() error {
 			}
 			home, moved = b.at[s].Add(by), true
 		}
-		// What floats stays on its water.
+		// What floats stays on its water, under a bridge too.
 		if a.Category == catWater && isWater(b.land[cell(home)]) {
 			b.at[id] = home
 			continue
