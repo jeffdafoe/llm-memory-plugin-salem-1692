@@ -394,6 +394,15 @@ func _test_a_zoom_on_a_walk() -> void:
     _frames(60)
     _check("still brings them back", _in_the_middle(), true)
     _check("at the player's zoom", _camera.zoom, zoom)
+    # In mid-glide, with them well inside the screen by then.
+    _me.position += Vector2(480, 0)
+    _frames(6)
+    _check("on its way", _camera._center_on_tween.is_valid(), true)
+    before = under.call()
+    _mouse(MOUSE_BUTTON_WHEEL_UP, pointer, true)
+    _mouse(MOUSE_BUTTON_WHEEL_UP, pointer, false)
+    _frames(1)
+    _check("about the pointer, a frame later too", (under.call() - before).length() < 0.01, true)
     _done()
 
 
@@ -560,8 +569,10 @@ func _test_behind_a_window() -> void:
 
 
 func _test_not_in_the_editor() -> void:
+    _me.position = Vector2(900, 0)
     _walk(1)
-    _frames(5)
+    _frames(3)
+    _check("on its way", _camera._center_on_tween.is_valid(), true)
     _camera.editor_active = true
     var at: Vector2 = _camera.position
     _frames(150, Vector2(5, 0))

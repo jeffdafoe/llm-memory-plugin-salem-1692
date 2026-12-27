@@ -79,6 +79,8 @@ const LIMIT_SLOPE := 1.6
 var editor_active: bool = false:
     set(value):
         editor_active = value
+        if value:
+            _stop_glide()
         if is_inside_tree():
             _clamp_position()
 
@@ -464,11 +466,12 @@ func _zoom_to(mouse_pos: Vector2, target: float) -> void:
     _zoomed()
 
 ## The player has zoomed. While he stands the view is theirs to look around with;
-## on a walk it stays with him, or he would be out of a closer view in seconds.
+## on a walk it stays with him, or he would be out of a closer view in seconds. A
+## glide would undo the zoom's own move; _follow_pc starts another if he needs it.
 func _zoomed() -> void:
+    _stop_glide()
     if _walk_of(find_pc.call()) == ViewFollow.NO_WALK:
         _view_follow.on = false
-        _stop_glide()
 
 ## Two fingers are down, or the one left over from two.
 func _in_pinch() -> bool:
