@@ -244,7 +244,7 @@ func TestIntegration_SolidPropsLeaveEveryWayOpen(t *testing.T) {
 			t.Errorf("%s: he cannot set out from %v: %v", what, from, err)
 			return at
 		}
-		free := tiles[from] == "" // he has been on a tile with nothing on it
+		left := false // he may set out from such a tile, and step on no other
 		for n, moving := 0, true; moving; n++ {
 			if n > 600 {
 				t.Errorf("%s: he does not arrive from %v", what, from)
@@ -255,11 +255,11 @@ func TestIntegration_SolidPropsLeaveEveryWayOpen(t *testing.T) {
 				t.Fatal(err)
 			}
 			do(func(w *sim.World) { at, moving = w.Actors[walker].Pos, w.Actors[walker].MoveIntent != nil })
-			if tiles[at] != "" && free {
+			left = left || at != from
+			if tiles[at] != "" && left {
 				t.Errorf("%s: he walks through a %s at %v", what, tiles[at], at)
 				return at
 			}
-			free = free || tiles[at] == ""
 		}
 		return at
 	}
