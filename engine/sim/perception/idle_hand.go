@@ -93,11 +93,15 @@ type WorkInHand struct {
 	AloneMinutes    int
 	WithHandMinutes int
 	WithHandSeconds int64
-	// AtMost is set when goods share makings that do not stretch to all of them:
-	// the figures are then the most the work can come to, not the exact sum.
+	// MakingsShort is set when goods share makings that may not stretch to all the
+	// batches in More.
+	MakingsShort bool
+	// AtMost is set when the figures are the most the work can come to, not the
+	// exact sum: the makings are short, or a hastening input (bar iron) would go to
+	// one batch or another.
 	AtMost bool
-	// Unsold names the goods a batch could still be started of whose stock has not
-	// sold this past week. Their batches are not in the figures.
+	// Unsold names the goods the stores allow a batch of whose stock has not sold
+	// this past week. Their batches are not in the figures.
 	Unsold []string
 }
 
@@ -178,8 +182,9 @@ func batchRunning(actorSnap *sim.ActorSnapshot) bool {
 }
 
 // producedGoodsChain reports whether one good the subject makes is an input of
-// another. Then making the second makes room for more of the first, so the room
-// the stores have now is no bound on the work, and the line stays out.
+// another, a hastening one included. Then making the second makes room for more of
+// the first, so the room the stores have now is no bound on the work, and the line
+// stays out.
 func producedGoodsChain(snap *sim.Snapshot, entries []sim.RestockEntry) bool {
 	outputs := map[sim.ItemKind]bool{}
 	for _, e := range entries {
@@ -190,6 +195,11 @@ func producedGoodsChain(snap *sim.Snapshot, entries []sim.RestockEntry) bool {
 	for item := range outputs {
 		for _, in := range snap.Recipes[item].Inputs {
 			if in.Qty > 0 && outputs[in.Item] {
+				return true
+			}
+		}
+		for _, si := range snap.Recipes[item].SpeedInputs {
+			if speedInputApplies(si) && outputs[si.Item] {
 				return true
 			}
 		}
@@ -211,7 +221,7 @@ func producedGoodsChain(snap *sim.Snapshot, entries []sim.RestockEntry) bool {
 // next batch can start and so takes room from it. Then each good is counted on its
 // own (batchesAlone) and the counts are added up. For goods that share no makings,
 // or whose makings stretch to all of them, that is all the work there is; for the
-// rest it is an upper bound (WorkInHand.AtMost). The figures err only towards more
+// rest it is an upper bound (WorkInHand.MakingsShort, AtMost). The figures err only towards more
 // work, so the line never tells a keeper he has less for a hand than he has. A
 // duration is an estimate in any case ("about"): the base rate, before any cold sap.
 //
@@ -264,14 +274,15 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 	goods := make([]goodInHand, len(entries))
 	counted := map[sim.ItemKind]int{} // required inputs of the batches in the figures
 	claimed := map[sim.ItemKind]int{} // every input any batch could take, hastening ones too
+	users := map[sim.ItemKind]int{}   // how many of the goods in the figures need the item
 	for i, e := range entries {
 		g := goodInHand{
 			recipe:  snap.Recipes[e.Item],
 			batches: batchesAlone(snap, actorID, actorSnap, stores, e),
 			unsold:  sitsUnsold(snap, actorID, e.Item, stores[e.Item]),
 		}
-		if g.batches >= maxProjectedBatches && !g.unsold {
-			return nil
+		if g.batches >= maxProjectedBatches {
+			return nil // the count was cut short, so neither its work nor its claims are known
 		}
 		goods[i] = g
 		if g.batches == 0 {
@@ -281,6 +292,7 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			claimed[in.Item] += g.batches * max(in.Qty, 0)
 			if !g.unsold {
 				counted[in.Item] += g.batches * max(in.Qty, 0)
+				users[in.Item]++
 			}
 		}
 		for _, si := range g.recipe.SpeedInputs {
@@ -297,17 +309,21 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			inHand.Unsold = append(inHand.Unsold, label)
 			continue
 		}
-		seconds += batchesWork(g.recipe, g.batches, stores, claimed)
+		work, exact := batchesWork(g.recipe, g.batches, stores, claimed)
+		seconds += work
+		inHand.AtMost = inHand.AtMost || !exact
 		inHand.More = append(inHand.More, WorkInHandGood{Good: label, Batches: g.batches})
 	}
 	for item, qty := range counted {
-		// A tool is worn one use per unit, not used up, so its uses are the measure.
-		enough := int64(stores[item])
-		if durability := sim.DurableToolUses(snap.ItemKinds, item); durability > 0 {
-			enough = sim.ToolRunwayUses(stores[item], actorSnap.ToolWear[item], actorSnap.WornSpares[item], durability)
+		short := qty > stores[item]
+		if sim.DurableToolUses(snap.ItemKinds, item) > 0 {
+			// A tool is worn, not used up, and which batch breaks it depends on the
+			// order, so two goods that need one tool are never sure of all their batches.
+			short = users[item] > 1
 		}
-		inHand.AtMost = inHand.AtMost || int64(qty) > enough
+		inHand.MakingsShort = inHand.MakingsShort || short
 	}
+	inHand.AtMost = inHand.AtMost || inHand.MakingsShort
 	if withHand(seconds) >= longestHire || (seconds <= 0 && len(inHand.Unsold) == 0) {
 		return nil
 	}
@@ -353,23 +369,33 @@ func batchesAlone(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorS
 // bar iron that halves a shovel's time, LLM-511) shortens only the batches that are
 // certain to get it: those the stores cover after every other claim on the item, by
 // any good, is met in full. What is not certain runs at the base rate, so the sum is
-// never less than the work there is.
-func batchesWork(recipe *sim.ItemRecipe, n int, stores, claimed map[sim.ItemKind]int) int64 {
-	var seconds int64
+// never less than the work there is. exact is false when a batch that was counted at
+// the base rate could get the input after all, in some order of the work.
+func batchesWork(recipe *sim.ItemRecipe, n int, stores, claimed map[sim.ItemKind]int) (seconds int64, exact bool) {
+	exact = true
 	for batch := 1; batch <= n; batch++ {
 		cycle := sim.CycleDurationSeconds(recipe)
 		for _, si := range recipe.SpeedInputs {
-			if si.Qty <= 0 || si.RatePct <= 100 {
-				continue // the same validity test as StartProductionCycle
+			if !speedInputApplies(si) {
+				continue
 			}
 			others := claimed[si.Item] - n*si.Qty
-			if stores[si.Item]-others >= batch*si.Qty {
+			switch need := batch * si.Qty; {
+			case stores[si.Item]-others >= need:
 				cycle = sim.SpeededCycleSeconds(cycle, si.RatePct)
+			case stores[si.Item] >= need:
+				exact = false
 			}
 		}
 		seconds += cycle
 	}
-	return seconds
+	return seconds, exact
+}
+
+// speedInputApplies is the validity test StartProductionCycle makes before it
+// spends a speed input: a positive quantity and a real speedup.
+func speedInputApplies(si sim.SpeedInput) bool {
+	return si.Qty > 0 && si.RatePct > 100
 }
 
 // sitsUnsold reports whether more of a good would only add to stock that does not
@@ -492,10 +518,12 @@ func renderIdleHand(b *strings.Builder, v *IdleHandView, jobMinutes int) {
 //	nails and 1 batch of shovels as your makings stretch to, are all the work in
 //	hand: at most about 4 hours on your own, or about 3 hours with a hand helping.
 //
-// When a good that sits unsold could still be made, the last sentence names it:
+// When a good that sits unsold was left out, the last sentence says so. It does not
+// say that such a batch could still start then: the work before it may take the last
+// of the makings.
 //
-//	... After that the only batches you could start are of skillets, and none sold
-//	this past week.
+//	... After that there is no batch a hand could speed up, leaving aside more
+//	skillets, of which none sold this past week.
 //
 // and when that is all there is, it is the whole line.
 func renderWorkInHand(b *strings.Builder, w *WorkInHand) {
@@ -522,8 +550,10 @@ func renderWorkInHand(b *strings.Builder, w *WorkInHand) {
 	}
 	further := "the " + joinPhrases(batches) + " your makings and store room allow"
 	most := ""
-	if w.AtMost {
+	if w.MakingsShort {
 		further = "as many of the " + joinPhrases(batches) + " as your makings stretch to"
+	}
+	if w.AtMost {
 		most = "at most "
 	}
 	var sentence string
@@ -541,11 +571,11 @@ func renderWorkInHand(b *strings.Builder, w *WorkInHand) {
 	}
 	b.WriteString(sentence + " " + most + "about " + humanizeWorkMinutes(w.AloneMinutes) + " on your own, or about " +
 		humanizeWorkMinutes(w.WithHandMinutes) + " with a hand helping. ")
+	b.WriteString("After that there is no batch a hand could speed up")
 	if len(w.Unsold) > 0 {
-		b.WriteString("After that the only batches you could start are of " + joinGoods(w.Unsold) + ", and none sold this past week.\n")
-		return
+		b.WriteString(", leaving aside more " + joinGoods(w.Unsold) + ", of which none sold this past week")
 	}
-	b.WriteString("After that there is no batch a hand could speed up.\n")
+	b.WriteString(".\n")
 }
 
 // idleHandInOffers reports whether the work-offers section will carry the line:

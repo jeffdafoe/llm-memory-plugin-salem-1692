@@ -20,7 +20,7 @@ You're at your workplace.
 - No coin has passed between you and Anne Walker.
 
 ## Work offers awaiting your decision
-The batch of skillets now in the works, and the 2 batches of shovels your makings and store room allow, are all the work in hand: about 4 hours 11 minutes on your own, or about 2 hours 47 minutes with a hand helping. After that the only batches you could start are of skillets, and none sold this past week.
+The batch of skillets now in the works, and the 2 batches of shovels your makings and store room allow, are all the work in hand: about 4 hours 11 minutes on your own, or about 2 hours 47 minutes with a hand helping. After that there is no batch a hand could speed up, leaving aside more skillets, of which none sold this past week.
 1. Anne Walker offers to do a job for you for 8 coins — about 4 hours of work, which begins as soon as you accept (offer id 166)
 Respond with accept_work or decline_work, passing the offer id as labor_id and the words you speak aloud in say. Do not reply with the speak tool: speaking ends your turn, and the offer would go unanswered.
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

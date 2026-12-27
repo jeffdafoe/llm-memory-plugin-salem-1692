@@ -103,17 +103,17 @@ func TestSmithWorkInHand_Wording(t *testing.T) {
 	}{
 		{"his morning of 12-27", nil, "skillet", 180,
 			"The batch of skillets now in the works is all the work in hand: about 3 hours on your own, or about 2 hours with a hand helping. " +
-				"After that the only batches you could start are of skillets, and none sold this past week.\n"},
+				"After that there is no batch a hand could speed up, leaving aside more skillets, of which none sold this past week.\n"},
 		{"the minute before he started it", nil, "", 0,
 			"The only batches you could start are of skillets, and none sold this past week. There is no other work in hand that a hand could speed up.\n"},
 		{"two shovels after the skillet, both on the iron", map[sim.ItemKind]int{"shovel": 1}, "skillet", 11,
 			"The batch of skillets now in the works, and the 2 batches of shovels your makings and store room allow, are all the work in hand: " +
 				"about 4 hours 11 minutes on your own, or about 2 hours 47 minutes with a hand helping. " +
-				"After that the only batches you could start are of skillets, and none sold this past week.\n"},
+				"After that there is no batch a hand could speed up, leaving aside more skillets, of which none sold this past week.\n"},
 		{"water for only some of it", map[sim.ItemKind]int{"nail": 10, "shovel": 2, "water": 9}, "nail", 3,
 			"The batch of nails now in the works, and as many of the 9 more batches of nails and 1 batch of shovels as your makings stretch to, " +
 				"are all the work in hand: at most about 4 hours 18 minutes on your own, or about 2 hours 52 minutes with a hand helping. " +
-				"After that the only batches you could start are of skillets, and none sold this past week.\n"},
+				"After that there is no batch a hand could speed up, leaving aside more skillets, of which none sold this past week.\n"},
 	} {
 		inv := maps.Clone(full)
 		maps.Copy(inv, c.change)
@@ -149,7 +149,7 @@ func TestSmithWorkInHand_NoFreeStockIsNotUnsold(t *testing.T) {
 // Iron shortens a shovel only when it is certain to be there for it. Whatever the
 // smith does first, the line must not say less work than there is.
 func TestSmithWorkInHand_IronIsCountedOnlyWhenCertain(t *testing.T) {
-	alone := func(inv map[sim.ItemKind]int, change func(*sim.Snapshot, *sim.ActorSnapshot)) int {
+	alone := func(inv map[sim.ItemKind]int, atMost bool, change func(*sim.Snapshot, *sim.ActorSnapshot)) int {
 		t.Helper()
 		snap, smith := smithFixture(inv)
 		if change != nil {
@@ -159,14 +159,17 @@ func TestSmithWorkInHand_IronIsCountedOnlyWhenCertain(t *testing.T) {
 		if v == nil || v.InHand == nil {
 			t.Fatalf("no view for %v", inv)
 		}
+		if v.InHand.AtMost != atMost {
+			t.Errorf("%v: at most = %v, want %v", inv, v.InHand.AtMost, atMost)
+		}
 		return v.InHand.AloneMinutes
 	}
 	// One shovel and one whetstone, one bar: the whetstone may take it, so the
 	// shovel counts at its full four hours. Two bars: one is left for the shovel.
-	if got := alone(map[sim.ItemKind]int{"nail": 20, "shovel": 2, "whetstone": 3, "horseshoe": 2, "skillet": 5, "water": 1, "iron": 1}, nil); got != 300 {
+	if got := alone(map[sim.ItemKind]int{"nail": 20, "shovel": 2, "whetstone": 3, "horseshoe": 2, "skillet": 5, "water": 1, "iron": 1}, true, nil); got != 300 {
 		t.Errorf("one bar for two goods: %d minutes, want 300", got)
 	}
-	if got := alone(map[sim.ItemKind]int{"nail": 20, "shovel": 2, "whetstone": 3, "horseshoe": 2, "skillet": 5, "water": 1, "iron": 2}, nil); got != 180 {
+	if got := alone(map[sim.ItemKind]int{"nail": 20, "shovel": 2, "whetstone": 3, "horseshoe": 2, "skillet": 5, "water": 1, "iron": 2}, false, nil); got != 180 {
 		t.Errorf("a bar for each: %d minutes, want 180", got)
 	}
 	// Nails that iron hastens too: one bar goes to a shovel or to a batch of nails,
@@ -174,7 +177,45 @@ func TestSmithWorkInHand_IronIsCountedOnlyWhenCertain(t *testing.T) {
 	hastenNails := func(snap *sim.Snapshot, _ *sim.ActorSnapshot) {
 		snap.Recipes["nail"].SpeedInputs = []sim.SpeedInput{{Item: "iron", Qty: 1, RatePct: 200}}
 	}
-	if got := alone(map[sim.ItemKind]int{"nail": 19, "shovel": 2, "whetstone": 4, "horseshoe": 2, "skillet": 5, "water": 2, "iron": 1}, hastenNails); got != 255 {
+	if got := alone(map[sim.ItemKind]int{"nail": 19, "shovel": 2, "whetstone": 4, "horseshoe": 2, "skillet": 5, "water": 2, "iron": 1}, true, hastenNails); got != 255 {
 		t.Errorf("one bar, two goods it hastens: %d minutes, want 255", got)
+	}
+}
+
+// A keeper who also makes the iron that hastens his shovels: each shovel makes room
+// for another bar, so the room his stores have now is no bound, and no line shows.
+func TestSmithWorkInHand_MakesHisOwnHasteningInput(t *testing.T) {
+	snap, smith := smithFixture(map[sim.ItemKind]int{"nail": 20, "shovel": 2, "whetstone": 4, "horseshoe": 2, "skillet": 5, "water": 10, "iron": 6})
+	smith.RestockPolicy.Restock = []sim.RestockEntry{
+		{Item: "shovel", Source: sim.RestockSourceProduce, Max: 3},
+		{Item: "iron", Source: sim.RestockSourceProduce, Max: 6},
+	}
+	snap.Recipes["iron"] = &sim.ItemRecipe{OutputItem: "iron", OutputQty: 1, RateQty: 1, RatePerHours: 1, Inputs: []sim.RecipeInput{{Item: "water", Qty: 1}}}
+	if v := buildIdleHand(snap, "ezekiel", smith); v != nil {
+		t.Errorf("want nil, got %+v", v)
+	}
+}
+
+// Two goods that need the same tool: which batch breaks it depends on the order, so
+// the batches are given as the most there can be, whatever uses it has left.
+func TestSmithWorkInHand_SharedToolIsNeverExact(t *testing.T) {
+	snap, smith := smithFixture(map[sim.ItemKind]int{"nail": 19, "shovel": 2, "whetstone": 4, "horseshoe": 2, "skillet": 5, "water": 9, "hammer": 1})
+	snap.ItemKinds["hammer"] = &sim.ItemKindDef{Name: "hammer", DisplayLabel: "Hammer", DurabilityUses: 10}
+	for _, good := range []sim.ItemKind{"nail", "shovel"} {
+		snap.Recipes[good].Inputs = append(snap.Recipes[good].Inputs, sim.RecipeInput{Item: "hammer", Qty: 1})
+	}
+	v := buildIdleHand(snap, "ezekiel", smith)
+	if v == nil || v.InHand == nil || !v.InHand.MakingsShort || !v.InHand.AtMost || v.InHand.AloneMinutes != 255 {
+		t.Errorf("want at most 255 minutes, got %+v", v)
+	}
+}
+
+// An unsold good with no cap has more batches than the projection counts, so what it
+// could take of the makings is not known, and the line stays out.
+func TestSmithWorkInHand_CountCutShortGivesNoLine(t *testing.T) {
+	snap, smith := smithFixture(map[sim.ItemKind]int{"nail": 20, "shovel": 2, "whetstone": 4, "horseshoe": 2, "skillet": 5, "water": maxProjectedBatches + 5})
+	smith.RestockPolicy.Restock[0].Max = 0 // skillets, uncapped
+	if v := buildIdleHand(snap, "ezekiel", smith); v != nil {
+		t.Errorf("want nil, got %+v", v)
 	}
 }
