@@ -215,7 +215,11 @@ func (b *builder) planMembers(p *plan, buildings []sim.VillageObjectID) {
 		if !prop && (o.OwnerActorID == "" || a.Category == catWater) {
 			continue
 		}
-		nearest, near, best := sim.VillageObjectID(""), 0, memberReach+1
+		reach := memberReach
+		if o.HasTag(sim.TagOuthouse) {
+			reach = mapW + mapH // it belongs to a building, however far off it stands
+		}
+		nearest, near, best := sim.VillageObjectID(""), 0, reach+1
 		for _, s := range buildings {
 			d := b.old[id].Manhattan(b.old[s])
 			if d < best {

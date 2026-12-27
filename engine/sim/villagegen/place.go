@@ -268,22 +268,19 @@ func (b *builder) placeHouses() error {
 // or a field goes with it, and wild things keep their ground unless something
 // new stands there.
 func (b *builder) placeLoose() error {
-	front := make([]bool, mapW*mapH) // a tree here would hide a building or a yard
-	keepClear := func(r rect) {
-		rect{r.x0 - 1, r.y1 + 1, r.x1 + 1, r.y1 + 5}.each(func(t sim.TilePos) { front[cell(t)] = true })
-	}
-	for _, y := range b.plan.yards {
-		keepClear(y.rect())
-	}
-	for _, id := range slices.Sorted(maps.Keys(b.at)) {
-		r := footprint(b.asset(id), b.at[id])
-		keepClear(r)
+	for id, at := range b.at {
 		// Standing room round the walls, where the visitors wait.
-		r.grow(2).each(func(t sim.TilePos) { b.solid[cell(t)] = true })
+		footprint(b.asset(id), at).grow(2).each(func(t sim.TilePos) { b.solid[cell(t)] = true })
+	}
+	for t := range b.bridges {
+		// A deck's ends lie on the banks.
+		footprint(b.asset(b.plan.bridges[0]), t).each(func(t sim.TilePos) { b.solid[cell(t)] = true })
 	}
 	if b.plan.well != "" {
 		b.settle(b.plan.well, sim.TilePos{X: b.square.X, Y: b.square.Y + 1})
 	}
+	scene := b.seen()
+	square := rect{b.square.X, b.square.Y, b.square.X, b.square.Y}.grow(squareGround)
 	for _, id := range b.ids {
 		if _, done := b.at[id]; done || b.m.Objects[id].AttachedTo != "" || b.asset(id).IsPassage {
 			continue
@@ -298,6 +295,7 @@ func (b *builder) placeLoose() error {
 			continue
 		}
 		moved := false
+		leash := mapW + mapH // how far from its building a thing may go
 		if y := b.plan.byYard[id]; y != nil {
 			home, moved = y.move(b.old[id]), true
 		}
@@ -305,6 +303,9 @@ func (b *builder) placeLoose() error {
 			d := b.old[id]
 			home = sim.TilePos{X: b.at[s].X + d.X - b.old[s].X, Y: b.at[s].Y + d.Y - b.old[s].Y}
 			moved = true
+			if b.m.Objects[id].HasTag(sim.TagOuthouse) {
+				leash = max(memberReach, d.Manhattan(b.old[s]))
+			}
 		}
 		// What floats stays on its water.
 		if a.Category == catWater && isWater(b.land[cell(home)]) {
@@ -312,9 +313,19 @@ func (b *builder) placeLoose() error {
 			continue
 		}
 		free := func(t sim.TilePos) bool {
-			if a.Category == catTree && inMap(t) && front[cell(t)] {
+			if a.Category == catTree && square.has(t) {
 				return false
 			}
+			if s, ok := b.plan.member[id]; ok && t.Manhattan(b.at[s]) > leash {
+				return false
+			}
+			pos := b.keepOffset(id, t)
+			if !scene.leaves(b.m.Objects[id], a, pos) {
+				return false
+			}
+			// The ground drawn under the thing may be that of the next tile. A water
+			// plant at the edge of its water is right to stand in it.
+			drawn := drawnTile(pos)
 			ok := true
 			r := footprint(a, t)
 			for y := r.y0; y <= r.y1 && ok; y++ {
@@ -322,6 +333,11 @@ func (b *builder) placeLoose() error {
 					n := sim.TilePos{X: x, Y: y}
 					ok = inMap(n) && !b.solid[cell(n)] && !b.road[cell(n)] && !isWater(b.land[cell(n)]) &&
 						!(moved && b.taken[cell(n)])
+					if ok {
+						under := sim.TilePos{X: max(0, n.X+drawn.X-t.X), Y: max(0, n.Y+drawn.Y-t.Y)}
+						v := b.land[cell(under)]
+						ok = !isRoad(v) && (!isWater(v) || a.Category == catWater)
+					}
 				}
 			}
 			return ok
@@ -338,6 +354,7 @@ func (b *builder) placeLoose() error {
 			return fmt.Errorf("%w: no ground for %s (%s)", errLayout, a.Name, id)
 		}
 		b.settle(id, to)
+		scene.add(b.m.Objects[id], a, b.keepOffset(id, to))
 	}
 	return nil
 }

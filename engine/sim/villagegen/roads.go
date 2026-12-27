@@ -319,9 +319,14 @@ func (r *roadmaker) lay(path []sim.TilePos, width int) {
 	for i, t := range path {
 		if i > 0 && t.Chebyshev(path[i-1]) > 1 {
 			for _, c := range b.sites[path[i-1]] {
-				if c.far == t {
-					b.bridges[c.bridge] = true
+				if c.far != t {
+					continue
 				}
+				b.bridges[c.bridge] = true
+				// The road runs on under the deck's ends, or it would be drawn to start
+				// half a tile behind the planks.
+				deck := footprint(b.asset(b.plan.bridges[0]), c.bridge)
+				rect{deck.x0, max(deck.y0, t.Y+lo), deck.x1, min(deck.y1, t.Y+hi)}.each(func(n sim.TilePos) { pave(n) })
 			}
 		}
 		rect{t.X + lo, t.Y + lo, t.X + hi, t.Y + hi}.each(func(n sim.TilePos) {

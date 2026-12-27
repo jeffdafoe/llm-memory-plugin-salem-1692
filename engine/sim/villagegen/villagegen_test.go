@@ -99,16 +99,21 @@ func loadVillage(t testing.TB) Map {
 			FootprintLeft: whole(row["footprint_left"]), FootprintRight: whole(row["footprint_right"]),
 			FootprintTop: whole(row["footprint_top"]), FootprintBottom: whole(row["footprint_bottom"]),
 			IsObstacle: truth(row["is_obstacle"]), IsPassage: truth(row["is_passage"]),
+			AnchorX: number(row["anchor_x"]), AnchorY: number(row["anchor_y"]), RenderScale: number(row["render_scale"]),
 		}
 		x, hasX := row["door_offset_x"]
 		y, hasY := row["door_offset_y"]
 		a.DoorOffsetX, a.DoorOffsetY = offset(x, hasX), offset(y, hasY)
 		m.Assets[a.ID] = a
 	}
+	for _, row := range starterfile.Rows(t, file, "asset_state") {
+		a := m.Assets[sim.AssetID(row["asset_id"])]
+		a.States = append(a.States, sim.AssetState{State: row["state"], SrcW: whole(row["src_w"]), SrcH: whole(row["src_h"])})
+	}
 	for _, row := range starterfile.Rows(t, file, "village_object") {
 		o := &sim.VillageObject{
 			ID: sim.VillageObjectID(row["id"]), AssetID: sim.AssetID(row["asset_id"]),
-			DisplayName: row["display_name"], Pos: sim.WorldPos{X: number(row["x"]), Y: number(row["y"])},
+			DisplayName: row["display_name"], CurrentState: row["current_state"], Pos: sim.WorldPos{X: number(row["x"]), Y: number(row["y"])},
 			AttachedTo: sim.VillageObjectID(row["attached_to"]), OwnerActorID: sim.ActorID(row["owner_actor_id"]),
 		}
 		if strings.ContainsAny(row["tags"], `"\`) {
@@ -159,7 +164,9 @@ func TestGenerateManySeeds(t *testing.T) {
 	if testing.Short() {
 		seeds = 20
 	}
-	m := villageWithYards(t)
+	// Every other seed has crates, lamps, torches and wood piles that nobody can walk
+	// through (LLM-1579).
+	villages := [2]Map{villageWithYards(t), withSolidProps(villageWithYards(t))}
 	layouts := make([]*Layout, seeds)
 	t.Run("seeds", func(t *testing.T) {
 		const parts = 8
@@ -167,9 +174,11 @@ func TestGenerateManySeeds(t *testing.T) {
 			t.Run("", func(t *testing.T) {
 				t.Parallel()
 				for seed := part; seed < seeds; seed += parts {
+					m := villages[seed/parts%2]
 					layouts[seed] = mustGenerate(t, m, uint64(seed))
 					checkLayout(t, m, layouts[seed])
 					checkYards(t, m, layouts[seed])
+					checkSight(t, m, layouts[seed])
 				}
 			})
 		}
