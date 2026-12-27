@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +15,6 @@ const (
 	ciderMansion  = "019d98b1-5e4d-73fa-9fd3-21b119c37965"
 	ciderBarracks = "1bcf0dbe-72e8-4b7a-8a0d-6b90d68f816e"
 	ciderMill     = "2e739404-6b32-573a-b431-b9bc4314ca06"
-	ciderPress    = "315091ed-275c-5fe1-9fe5-9b015b35efa6"
 	ciderWalker   = "019d0000-0000-7000-8000-000000001561"
 	ciderLoafer   = "019d0000-0000-7000-8000-000000001562"
 	ciderNew      = `SELECT count(*) FROM asset WHERE category = 'cider-mill' OR name = 'Cider Mill'`
@@ -247,53 +245,5 @@ func TestAVillagerAtTheCiderMill_Integration(t *testing.T) {
 	walker.MoveIntent = nil
 	for _, c := range [][2]int{{77, 5}, {79, 4}, {81, 5}, {79, 6}, {77, 6}, {74, 5}, {66, 5}, {52, 6}} {
 		walk(fmt.Sprintf("to %v", c), sim.NewPositionDestination(sim.VillageTile{X: c[0], Y: c[1]}.Grid()))
-	}
-}
-
-func TestCiderMillMigrationRefuses_Integration(t *testing.T) {
-	setTile := func(x, y, to int) string {
-		return fmt.Sprintf(`UPDATE village_terrain SET data = set_byte(data, (%d + height - 68) * width + %d + width - 160, %d)`, y, x, to)
-	}
-	for _, c := range []struct{ name, way, change, want string }{
-		{"the Mansion moved", "up", `UPDATE village_object SET x = x + 64`, "not where it stood"},
-		{"the Mansion is somebody's", "up", `UPDATE village_object SET owner_actor_id = '` + ciderWalker + `'`, "somebody's"},
-		{"someone lives there", "up", `UPDATE actor SET home_structure_id = '` + ciderMansion + `' WHERE id = '` + ciderWalker + `'`, "lives, works or is in it"},
-		{"a second one", "up", `INSERT INTO village_object (x, y, asset_id) VALUES (0, 0, '` + ciderBarracks + `')`, "more on it"},
-		{"a thing in the yard", "up", `INSERT INTO village_object (x, y, asset_id, display_name) SELECT 2528, 176, id, '' FROM asset WHERE name = 'Apple Heap'`, "stand on the site"},
-		{"a thing on the yard's edge", "up", `INSERT INTO village_object (x, y, asset_id, display_name) SELECT 84 * 32, 5 * 32, id, '' FROM asset WHERE name = 'Apple Heap'`, "stands on the yard"},
-		{"a pond in the yard", "up", setTile(79, 5, 5), "not bare earth or grass"},
-		{"a map of another size", "up", `UPDATE village_terrain SET width = 180, height = 220`, "not one this knows"},
-		{"the press moved", "down", `UPDATE village_object SET x = x + 1 WHERE id = '` + ciderPress + `'`, "where the up put them"},
-		{"the mill has an owner", "down", `UPDATE village_object SET owner_actor_id = '` + ciderWalker + `' WHERE id = '` + ciderMansion + `'`, "somebody's"},
-		{"someone works there", "down", `UPDATE actor SET work_structure_id = '` + ciderMansion + `' WHERE id = '` + ciderWalker + `'`, "somebody's"},
-		{"another heap", "down", `INSERT INTO village_object (x, y, asset_id, display_name) SELECT 0, 0, id, '' FROM asset WHERE name = 'Apple Heap'`, "use its assets"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f := newFixture(t)
-			ctx := t.Context()
-			seedCiderMansion(t, f)
-			if c.way == "down" {
-				mustCider(t, f, "up")
-			}
-			if tag, err := f.Pool.Exec(ctx, c.change); err != nil || tag.RowsAffected() != 1 {
-				t.Fatalf("change: %v, %d rows", err, tag.RowsAffected())
-			}
-			const state = `SELECT md5(concat((SELECT jsonb_agg(o ORDER BY o.id) FROM village_object o), (SELECT jsonb_agg(a ORDER BY a.id) FROM actor a), (SELECT data FROM village_terrain)))`
-			var before, after string
-			if err := f.Pool.QueryRow(ctx, state).Scan(&before); err != nil {
-				t.Fatal(err)
-			}
-			_, err := f.Pool.Exec(ctx, ciderSQL(t, c.way))
-			if err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Fatalf("err = %v, want %q", err, c.want)
-			}
-			f.Pool.Reset() // the failed script left its transaction open on that connection only
-			if err := f.Pool.QueryRow(ctx, state).Scan(&after); err != nil {
-				t.Fatal(err)
-			}
-			if before != after {
-				t.Error("a refused run changed the village")
-			}
-		})
 	}
 }

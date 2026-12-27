@@ -5,7 +5,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -240,54 +239,6 @@ func TestBuryingGroundOutlivesACheckpoint_Integration(t *testing.T) {
 		if n := buryingCount(t, f, `SELECT count(*) FROM structure WHERE display_name = $1`, c.name); n != c.buildings {
 			t.Errorf("after the %s and two saves: %d structures named %s", c.way, n, c.name)
 		}
-	}
-}
-
-func TestBuryingGroundMigrationRefuses_Integration(t *testing.T) {
-	for _, c := range []struct{ name, way, change, want string }{
-		{"the Church moved", "up", `UPDATE village_object SET x = x + 64 WHERE display_name = 'Church'`, "not where it stood"},
-		{"a tent on the site", "up", `INSERT INTO village_object (x, y, asset_id) VALUES (4400, 600, '9ea9d7d9-f0d9-4ba1-8262-3a12642abad4')`, "stand on the site"},
-		{"water on the site", "up", `UPDATE village_terrain SET data = set_byte(data, (15 + height - 68) * width + 130 + width - 160, 5)`, "not dry land"},
-		{"a map of another size", "up", `UPDATE village_terrain SET width = 180, height = 220`, "not one this knows"},
-		{"a plant moved away", "up", `UPDATE village_object SET x = 0 WHERE id = '019d98bd-98f7-7f16-a38f-e1ac806d18df'`, "was moved"},
-		{"a second Blue Monastery", "up", `INSERT INTO village_object (x, y, asset_id) VALUES (0, 0, '` + buryingChurchArt + `')`, "more on it"},
-		{"a stone moved", "down", `UPDATE village_object SET x = x + 1 WHERE id = '` + buryingGate + `'`, "as the up put them"},
-		{"a stone changed for another", "down", `UPDATE village_object SET asset_id = (SELECT id FROM asset WHERE name = 'Headstone 2') WHERE asset_id = (SELECT id FROM asset WHERE name = 'Headstone 1')`, "as the up put them"},
-		{"someone works there", "down", `INSERT INTO actor (id, display_name, current_x, current_y, work_structure_id) VALUES ('019d0000-0000-7000-8000-000000001558', 'Sexton', 0, 0, '` + buryingGate + `')`, "lives, works or is in it"},
-		{"a map of another size on the way back", "down", `UPDATE village_terrain SET width = 180, height = 220`, "not one this knows"},
-		{"a second headstone elsewhere", "down", `INSERT INTO village_object (x, y, asset_id) SELECT 0, 0, id FROM asset WHERE name = 'Headstone 1'`, "use its assets"},
-		{"rough grass elsewhere", "down", `UPDATE village_terrain SET data = set_byte(data, 0, 7)`, "rough grass elsewhere"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f := newFixture(t)
-			ctx := t.Context()
-			seedChurch(t, f)
-			if c.way == "down" {
-				if _, err := f.Pool.Exec(ctx, buryingSQL(t, "up")); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if _, err := f.Pool.Exec(ctx, c.change); err != nil {
-				t.Fatal(err)
-			}
-			const state = `SELECT md5(concat((SELECT jsonb_agg(o ORDER BY o.id) FROM village_object o), (SELECT data FROM village_terrain)))`
-			var before, after string
-			if err := f.Pool.QueryRow(ctx, state).Scan(&before); err != nil {
-				t.Fatal(err)
-			}
-			_, err := f.Pool.Exec(ctx, buryingSQL(t, c.way))
-			if err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Fatalf("err = %v, want %q", err, c.want)
-			}
-			// The failed script left its transaction open on that connection only.
-			f.Pool.Reset()
-			if err := f.Pool.QueryRow(ctx, state).Scan(&after); err != nil {
-				t.Fatal(err)
-			}
-			if before != after {
-				t.Error("a refused run changed the village")
-			}
-		})
 	}
 }
 

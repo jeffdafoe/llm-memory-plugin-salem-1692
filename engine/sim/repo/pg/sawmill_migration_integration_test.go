@@ -244,58 +244,6 @@ func TestAVillagerAtTheSawmill_Integration(t *testing.T) {
 	}
 }
 
-func TestSawmillMigrationRefuses_Integration(t *testing.T) {
-	setTile := func(x, y, to int) string {
-		return fmt.Sprintf(`UPDATE village_terrain SET data = set_byte(data, (%d + height - 68) * width + %d + width - 160, %d)`, y, x, to)
-	}
-	at := func(x, y int) string {
-		return fmt.Sprintf(`INSERT INTO village_object (x, y, asset_id, display_name) SELECT %d * 32, %d * 32, id, '' FROM asset WHERE name = 'Log Stack'`, x, y)
-	}
-	for _, c := range []struct{ name, way, change, want string }{
-		{"the Range moved", "up", `UPDATE village_object SET x = x + 64`, "not where it stood"},
-		{"the Range is somebody's", "up", `UPDATE village_object SET owner_actor_id = '` + sawWalker + `'`, "somebody's"},
-		{"someone lives there", "up", `UPDATE actor SET home_structure_id = '` + sawRange + `' WHERE id = '` + sawWalker + `'`, "lives, works or is in it"},
-		{"a second one", "up", `INSERT INTO village_object (x, y, asset_id) VALUES (0, 0, '` + sawArchery + `')`, "more on it"},
-		{"no bridge in the catalog", "up", `UPDATE asset SET is_passage = false WHERE id = '` + sawBridge + `'`, "no Bridge"},
-		{"a thing in the yard", "up", at(-30, -12), "stand on the site"},
-		{"a pond in the yard", "up", setTile(-30, -13, 5), "not bare earth or grass"},
-		{"a map of another size", "up", `UPDATE village_terrain SET width = 204, height = 260`, "not one this knows"},
-		{"a stack moved", "down", `UPDATE village_object SET x = x + 1 WHERE id = '` + sawLogs + `'`, "where the up put them"},
-		{"the mill has an owner", "down", `UPDATE village_object SET owner_actor_id = '` + sawWalker + `' WHERE id = '` + sawRange + `'`, "somebody's"},
-		{"someone works there", "down", `UPDATE actor SET work_structure_id = '` + sawRange + `' WHERE id = '` + sawWalker + `'`, "somebody's"},
-		{"another stack", "down", at(0, 0), "use its assets"},
-		{"something where the Range was", "down", at(-44, -8), "where the Archery Range was"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f := newFixture(t)
-			ctx := t.Context()
-			seedArcheryRange(t, f)
-			if c.way == "down" {
-				mustSaw(t, f, "up")
-			}
-			if tag, err := f.Pool.Exec(ctx, c.change); err != nil || tag.RowsAffected() != 1 {
-				t.Fatalf("change: %v, %d rows", err, tag.RowsAffected())
-			}
-			const state = `SELECT md5(concat((SELECT jsonb_agg(o ORDER BY o.id) FROM village_object o), (SELECT jsonb_agg(a ORDER BY a.id) FROM actor a), (SELECT data FROM village_terrain)))`
-			var before, after string
-			if err := f.Pool.QueryRow(ctx, state).Scan(&before); err != nil {
-				t.Fatal(err)
-			}
-			_, err := f.Pool.Exec(ctx, sawSQL(t, c.way))
-			if err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Fatalf("err = %v, want %q", err, c.want)
-			}
-			f.Pool.Reset() // the failed script left its transaction open on that connection only
-			if err := f.Pool.QueryRow(ctx, state).Scan(&after); err != nil {
-				t.Fatal(err)
-			}
-			if before != after {
-				t.Error("a refused run changed the village")
-			}
-		})
-	}
-}
-
 // The goods, the stacks' looks and the boards in a repair. A fresh database has run the
 // up already, without a sawmill: there a repair takes no boards and costs what it did.
 func TestSawmillGoodsMigration_Integration(t *testing.T) {

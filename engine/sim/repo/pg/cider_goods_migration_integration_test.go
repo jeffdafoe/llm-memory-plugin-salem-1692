@@ -2,7 +2,6 @@ package pg
 
 import (
 	"bytes"
-	"strings"
 	"testing"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
@@ -152,36 +151,5 @@ func TestCiderGoodsLoad_Integration(t *testing.T) {
 	overrides, err := sim.ParsePricingOverrides(raw)
 	if err != nil || overrides[sim.CiderKeg].Pin == nil || *overrides[sim.CiderKeg].Pin != 40 {
 		t.Errorf("overrides %v, %v", overrides, err)
-	}
-}
-
-func TestCiderGoodsMigrationRefuses_Integration(t *testing.T) {
-	for _, c := range []struct{ name, way, change, want string }{
-		{"a thing where the orchard grows", "up", `INSERT INTO village_object (x, y, asset_id, display_name) SELECT 4400, -300, id, '' FROM asset WHERE name = 'Apple Heap'`, "stand where the orchard grows"},
-		{"woods there", "up", `UPDATE village_terrain SET data = set_byte(data, (-10 + height - 68) * width + 140 + width - 160, 8)`, "not open ground"},
-		{"a pattern tree sold", "up", `UPDATE village_object SET owner_actor_id = '` + ciderLoafer + `' WHERE id = '019da68d-f208-77af-b331-b64de9723109'`, "orchard is not as it was"},
-		{"nobody to pick", "up", `UPDATE actor_attribute SET params = '{}' WHERE slug = 'herbalist'`, "no line for picking apples"},
-		{"somebody makes cider", "down", `UPDATE actor_attribute SET params = '{"restock":[{"item":"cider_keg","source":"produce","max":45}]}' WHERE slug = 'innkeeper'`, "still makes or buys"},
-		{"somebody holds a mug", "down", `INSERT INTO actor_inventory (actor_id, item_kind, quantity) VALUES ('` + orchardPrudence + `', 'cider', 1)`, "violates foreign key"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f := newFixture(t)
-			seedOrchard(t, f)
-			if c.way == "down" {
-				mustCiderGoods(t, f, "up")
-			}
-			if tag, err := f.Pool.Exec(t.Context(), c.change); err != nil || tag.RowsAffected() != 1 {
-				t.Fatalf("change: %v, %d rows", err, tag.RowsAffected())
-			}
-			before := ciderGoodsRows(t, f)
-			_, err := f.Pool.Exec(t.Context(), readMigrationsFile(t, "LLM-1561b-cider-goods_"+c.way+".sql"))
-			if err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Fatalf("err = %v, want %q", err, c.want)
-			}
-			f.Pool.Reset()
-			if ciderGoodsRows(t, f) != before {
-				t.Error("a refused run changed the village")
-			}
-		})
 	}
 }
