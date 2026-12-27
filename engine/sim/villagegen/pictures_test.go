@@ -1,6 +1,7 @@
 package villagegen
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -71,9 +72,20 @@ func checkSight(t *testing.T, m Map, l *Layout) {
 		return moved(id).Dist(moved(lotsGate)) < 0.001 || moved(id).Dist(moved(graveGate)) < 0.001
 	}
 
+	decks := map[sim.TilePos]bool{}
+	for _, b := range bridges {
+		footprint(b.Asset, b.at.Tile()).each(func(n sim.TilePos) { decks[n] = true })
+	}
 	hidden := map[sim.VillageObjectID]float64{}
 	for _, th := range things {
-		if th.Category == catTree {
+		if th.Category != catWater {
+			footprint(th.Asset, th.at.Tile()).each(func(n sim.TilePos) {
+				if decks[n] {
+					t.Errorf("seed %d: %s stands on a bridge", l.Seed, th.Name)
+				}
+			})
+		}
+		if th.Category == catTree && !inYard(th.id) {
 			c := crown(th.seen)
 			if c.overlap(well.seen) > 0 {
 				t.Errorf("seed %d: %s hides the town well", l.Seed, th.Name)
@@ -106,25 +118,113 @@ func checkSight(t *testing.T, m Map, l *Layout) {
 			for _, b := range buildings {
 				steps = min(steps, th.at.Tile().Manhattan(b.at.Tile()))
 			}
-			if steps > 25 {
+			if steps > memberReach {
 				t.Errorf("seed %d: an outhouse stands %d steps from every building", l.Seed, steps)
 			}
 		}
 	}
 	for _, b := range buildings {
-		if hidden[b.id] >= 0.25 {
+		if hidden[b.id] > mostHidden+1e-9 {
 			t.Errorf("seed %d: trees hide %.0f%% of %s", l.Seed, 100*hidden[b.id], b.Name)
 		}
 	}
 	for _, b := range bridges {
 		deck := footprint(b.Asset, b.at.Tile())
 		west, east := sim.TilePos{X: deck.x0, Y: deck.y0}.Origin(), sim.TilePos{X: deck.x1 + 1, Y: deck.y1 + 1}.Origin()
-		for y := west.Y + 17; y < east.Y; y += 8 {
+		for y := west.Y + 1; y < east.Y; y += 4 {
 			if isWater(drawn(west.X-4, y)) || isWater(drawn(east.X+4, y)) {
 				t.Errorf("seed %d: a bridge ends over water", l.Seed)
 				break
 			}
 		}
+		// The road is drawn from half a tile into its first tile, so it must begin under
+		// the deck's east end to meet the planks.
+		meets := false
+		for y := deck.y0; y <= deck.y1; y++ {
+			at := cell(sim.TilePos{X: deck.x1, Y: y})
+			meets = meets || isRoad(l.Terrain.Data[at]) && isRoad(l.Terrain.Data[at+1])
+		}
+		if !meets {
+			t.Errorf("seed %d: the road does not come up to a bridge", l.Seed)
+		}
+	}
+}
+
+// Past the edge of the map the client repeats the last tile, for each tile of a wide
+// thing by itself.
+func TestDrawnTileAtTheEdge(t *testing.T) {
+	corner := sim.TilePos{}.Origin()
+	for _, c := range []struct {
+		dx, dy float64
+		want   sim.TilePos
+	}{
+		{10, 10, sim.TilePos{X: 0, Y: 0}},
+		{42, 10, sim.TilePos{X: 0, Y: 0}},
+		{10, 42, sim.TilePos{X: 0, Y: 0}},
+		{42 + 10, 42 + 10, sim.TilePos{X: 1, Y: 1}},
+	} {
+		if got := drawnTile(sim.WorldPos{X: corner.X + c.dx, Y: corner.Y + c.dy}); got != c.want {
+			t.Errorf("%v from the corner: tile %v is drawn, want %v", c, got, c.want)
+		}
+	}
+}
+
+// theOuthouse is one of the outhouses of the starter village.
+func theOuthouse(t *testing.T, m Map) *sim.VillageObject {
+	t.Helper()
+	for _, id := range newBuilder(m, 1, 0).ids {
+		if m.Objects[id].HasTag(sim.TagOuthouse) {
+			return m.Objects[id]
+		}
+	}
+	t.Fatal("the starter village has no outhouse")
+	return nil
+}
+
+// An outhouse comes along with its building from any distance.
+func TestGenerateFarOuthouse(t *testing.T) {
+	m := loadVillage(t)
+	far := theOuthouse(t, m)
+	far.Pos = sim.TilePos{X: 20, Y: mapH - 20}.Center()
+	least := mapW + mapH
+	for _, o := range m.Objects {
+		if m.Assets[o.AssetID].Category == catStructure && o.AttachedTo == "" {
+			least = min(least, o.Pos.Tile().Manhattan(far.Pos.Tile()))
+		}
+	}
+	if least <= 2*memberReach {
+		t.Fatalf("the outhouse is only %d steps from a building, so this tests nothing", least)
+	}
+	for seed := uint64(0); seed < 4; seed++ {
+		l := mustGenerate(t, m, seed)
+		steps := mapW + mapH
+		for id, pos := range l.Objects {
+			if m.Assets[m.Objects[id].AssetID].Category == catStructure && m.Objects[id].AttachedTo == "" {
+				steps = min(steps, pos.Tile().Manhattan(l.Objects[far.ID].Tile()))
+			}
+		}
+		if steps > memberReach {
+			t.Errorf("seed %d: the outhouse stands %d steps from every building", seed, steps)
+		}
+	}
+}
+
+// With no ground near its building for the outhouse the layout is drawn again: it is
+// not put elsewhere.
+func TestPlaceLooseNoGroundForTheOuthouse(t *testing.T) {
+	m := loadVillage(t)
+	id := theOuthouse(t, m).ID
+	b := newBuilder(m, 1, 0)
+	b.plan = b.makePlan()
+	b.prepareLand()
+	b.findCrossings()
+	if err := errors.Join(b.placeAll(), b.layRoads()); err != nil {
+		t.Fatal(err)
+	}
+	at := b.at[b.plan.member[id]]
+	rect{at.X, at.Y, at.X, at.Y}.grow(memberReach).each(func(n sim.TilePos) { b.solid[cell(n)] = true })
+	if err := b.placeLoose(); !errors.Is(err, errLayout) || !strings.Contains(err.Error(), string(id)) {
+		t.Errorf("the outhouse has no ground, and the error is %v", err)
 	}
 }
 

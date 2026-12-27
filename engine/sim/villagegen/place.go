@@ -295,37 +295,39 @@ func (b *builder) placeLoose() error {
 			continue
 		}
 		moved := false
-		leash := mapW + mapH // how far from its building a thing may go
 		if y := b.plan.byYard[id]; y != nil {
 			home, moved = y.move(b.old[id]), true
 		}
 		if s, ok := b.plan.member[id]; ok {
-			d := b.old[id]
-			home = sim.TilePos{X: b.at[s].X + d.X - b.old[s].X, Y: b.at[s].Y + d.Y - b.old[s].Y}
-			moved = true
-			if b.m.Objects[id].HasTag(sim.TagOuthouse) {
-				leash = max(memberReach, d.Manhattan(b.old[s]))
+			by := sim.TileOffset{DX: b.old[id].X - b.old[s].X, DY: b.old[id].Y - b.old[s].Y}
+			if n := b.old[id].Manhattan(b.old[s]); n > memberReach {
+				// An outhouse from far off comes nearer, on the same side.
+				by.DX, by.DY = by.DX*memberReach/n, by.DY*memberReach/n
 			}
+			home, moved = b.at[s].Add(by), true
 		}
 		// What floats stays on its water.
 		if a.Category == catWater && isWater(b.land[cell(home)]) {
 			b.at[id] = home
 			continue
 		}
+		outhouse := b.plan.member[id] != "" && b.m.Objects[id].HasTag(sim.TagOuthouse)
 		free := func(t sim.TilePos) bool {
 			if a.Category == catTree && square.has(t) {
 				return false
 			}
-			if s, ok := b.plan.member[id]; ok && t.Manhattan(b.at[s]) > leash {
+			// What moves does not go to the edge of the map, or it would keep the woods
+			// from closing there.
+			if moved && fromEdge(t) <= clearOfThing {
+				return false
+			}
+			if outhouse && t.Manhattan(b.at[b.plan.member[id]]) > memberReach {
 				return false
 			}
 			pos := b.keepOffset(id, t)
 			if !scene.leaves(b.m.Objects[id], a, pos) {
 				return false
 			}
-			// The ground drawn under the thing may be that of the next tile. A water
-			// plant at the edge of its water is right to stand in it.
-			drawn := drawnTile(pos)
 			ok := true
 			r := footprint(a, t)
 			for y := r.y0; y <= r.y1 && ok; y++ {
@@ -334,8 +336,9 @@ func (b *builder) placeLoose() error {
 					ok = inMap(n) && !b.solid[cell(n)] && !b.road[cell(n)] && !isWater(b.land[cell(n)]) &&
 						!(moved && b.taken[cell(n)])
 					if ok {
-						under := sim.TilePos{X: max(0, n.X+drawn.X-t.X), Y: max(0, n.Y+drawn.Y-t.Y)}
-						v := b.land[cell(under)]
+						// The ground that is drawn here may be that of the next tile. A water
+						// plant at the edge of its water is right to stand in it.
+						v := b.land[cell(drawnTile(b.keepOffset(id, n)))]
 						ok = !isRoad(v) && (!isWater(v) || a.Category == catWater)
 					}
 				}
