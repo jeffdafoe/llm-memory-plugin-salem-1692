@@ -131,8 +131,8 @@ func TestTickVisitorCascade_CorrectionForcesFactor(t *testing.T) {
 
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.Actors["rich_resident"] = &sim.Actor{ID: "rich_resident", Kind: sim.KindNPCShared, DisplayName: "Rich Resident", Coins: 500}
-		world.Settings.VisitorCoinBandLow = 10
-		world.Settings.VisitorCoinBandHigh = 100
+		world.Settings.VisitorCoinBandLowPerVillager = 10
+		world.Settings.VisitorCoinBandHighPerVillager = 100
 		world.Settings.VisitorMerchantCorrectionChancePermille = 1000
 		world.Settings.VisitorMerchantTrickleChancePermille = 0
 		world.Settings.VisitorSellWeightPermille = 0
@@ -180,8 +180,8 @@ func TestTickVisitorCascade_ReturnerDoesNotPreemptCorrection(t *testing.T) {
 			"rvis-0000dddd": {ID: "rvis-0000dddd", Name: "Obadiah Pratt", Archetype: "circuit preacher",
 				NextReturnAt: visitorSpawnDaytime.Add(-time.Hour)},
 		}
-		world.Settings.VisitorCoinBandLow = 10
-		world.Settings.VisitorCoinBandHigh = 100
+		world.Settings.VisitorCoinBandLowPerVillager = 10
+		world.Settings.VisitorCoinBandHighPerVillager = 100
 		world.Settings.VisitorMerchantCorrectionChancePermille = 1000
 		world.Settings.VisitorSellWeightPermille = 0
 		world.Settings.VisitorMaxConcurrent = 2

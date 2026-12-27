@@ -25,12 +25,12 @@ func TestRollVisitorSpawn(t *testing.T) {
 
 	// Band [500,900], correction chance 1000: hot -> forced seller, starved -> forced buyer,
 	// both marked Corrective (a returner must not preempt them).
-	hot := resident(1000, WorldSettings{VisitorCoinBandLow: 500, VisitorCoinBandHigh: 900,
+	hot := resident(1000, WorldSettings{VisitorCoinBandLowPerVillager: 500, VisitorCoinBandHighPerVillager: 900,
 		VisitorMerchantCorrectionChancePermille: 1000})
 	if got := rollVisitorSpawn(hot, r); got.Class != visitorSpawnMerchant || got.Direction != TradeDirectionSell || !got.Corrective {
 		t.Errorf("resident coin above high-water: roll = %+v, want corrective merchant seller", got)
 	}
-	starved := resident(100, WorldSettings{VisitorCoinBandLow: 500, VisitorCoinBandHigh: 900,
+	starved := resident(100, WorldSettings{VisitorCoinBandLowPerVillager: 500, VisitorCoinBandHighPerVillager: 900,
 		VisitorMerchantCorrectionChancePermille: 1000})
 	if got := rollVisitorSpawn(starved, r); got.Class != visitorSpawnMerchant || got.Direction != TradeDirectionBuy || !got.Corrective {
 		t.Errorf("resident coin below low-water: roll = %+v, want corrective merchant buyer", got)
@@ -40,14 +40,14 @@ func TestRollVisitorSpawn(t *testing.T) {
 	// spawns even at trickle 1000, because the band owns the flow when it is crossed. And
 	// the reason must be "rolls didn't fire", NOT "disabled": the trickle flow is configured
 	// on, merely inapplicable while the valve is out of band (code_review).
-	hotNoCorrection := resident(1000, WorldSettings{VisitorCoinBandLow: 500, VisitorCoinBandHigh: 900,
+	hotNoCorrection := resident(1000, WorldSettings{VisitorCoinBandLowPerVillager: 500, VisitorCoinBandHighPerVillager: 900,
 		VisitorMerchantTrickleChancePermille: 1000})
 	if got := rollVisitorSpawn(hotNoCorrection, r); got.Class != visitorSpawnNone || got.Reason != "rolls didn't fire" {
 		t.Errorf("out-of-band with correction chance 0: roll = %+v, want none/\"rolls didn't fire\" (trickle must not leak, and a configured flow is not disabled)", got)
 	}
 
 	// In-band trickle at 1000: weighted-random direction, not corrective.
-	allSell := resident(600, WorldSettings{VisitorCoinBandLow: 500, VisitorCoinBandHigh: 900,
+	allSell := resident(600, WorldSettings{VisitorCoinBandLowPerVillager: 500, VisitorCoinBandHighPerVillager: 900,
 		VisitorMerchantTrickleChancePermille: 1000, VisitorSellWeightPermille: 1000})
 	if got := rollVisitorSpawn(allSell, r); got.Class != visitorSpawnMerchant || got.Direction != TradeDirectionSell || got.Corrective {
 		t.Errorf("in-band, sell weight 1000: roll = %+v, want non-corrective merchant seller", got)

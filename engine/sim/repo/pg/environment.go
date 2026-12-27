@@ -550,8 +550,8 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	s.CarterResidueSpawnCoins = parseIntSetting(values, "carter_residue_spawn_coins", sim.DefaultCarterResidueSpawnCoins)
 	s.CarterPurseMax = parseIntSetting(values, "carter_purse_max", sim.DefaultCarterPurseMax)
 	// LLM-455: grounded merchant errand — coin-valve band + direction/class weights.
-	s.VisitorCoinBandLow = parseIntSetting(values, "visitor_coin_band_low", 0)
-	s.VisitorCoinBandHigh = parseIntSetting(values, "visitor_coin_band_high", 0)
+	s.VisitorCoinBandLowPerVillager = parseIntSetting(values, "visitor_coin_band_low_per_villager", 0)
+	s.VisitorCoinBandHighPerVillager = parseIntSetting(values, "visitor_coin_band_high_per_villager", 0)
 	s.VisitorSellWeightPermille = parseIntSetting(values, "visitor_sell_weight_permille", sim.DefaultVisitorSellWeightPermille)
 	s.WinterRegrowFactors = parseWinterRegrowFactors(values)
 

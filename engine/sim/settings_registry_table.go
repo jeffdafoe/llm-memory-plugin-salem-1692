@@ -371,8 +371,8 @@ func buildSettingRegistry() []SettingSpec {
 		// every note a search returns as read, which changes what memorize prunes.
 		boolSetting("own_notes_enabled", SettingEffectImmediate, func(s *WorldSettings) *bool { return &s.OwnNotesEnabled }),
 		pctSetting("own_notes_min_score_pct", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.OwnNotesMinScorePct }),
-		intSetting("visitor_coin_band_low", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorCoinBandLow }),
-		intSetting("visitor_coin_band_high", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorCoinBandHigh }),
+		intSetting("visitor_coin_band_low_per_villager", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorCoinBandLowPerVillager }),
+		intSetting("visitor_coin_band_high_per_villager", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorCoinBandHighPerVillager }),
 		intSetting("visitor_sell_weight_permille", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorSellWeightPermille }),
 		// --- seasons (LLM-848) ---------------------------------------------
 		winterRegrowFactorsSetting(),

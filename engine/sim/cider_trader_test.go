@@ -238,7 +238,7 @@ func TestTheCiderTraderAndTheOthers(t *testing.T) {
 	})
 
 	leftovers := func(w *sim.World) {
-		w.Settings.VisitorCoinBandHigh = 1000
+		w.Settings.VisitorCoinBandHighPerVillager = 1000
 		w.ItemKinds["iron"] = &sim.ItemKindDef{Name: "iron", DisplayLabel: "Iron", Capabilities: []string{"portable"}}
 		w.Recipes["iron"] = &sim.ItemRecipe{OutputItem: "iron", OutputQty: 1, WholesalePrice: 3, RetailPrice: 5}
 		p := w.Actors["prudence"]

@@ -740,7 +740,7 @@ type WorldSettings struct {
 	// the VisitorSellWeightPermille weighted random.
 	//
 	// VisitorMerchantCorrectionChancePermille: the OUT-OF-BAND merchant
-	// roll — resident coin at/above VisitorCoinBandHigh forces a SELLER
+	// roll — resident coin at/above the coin band's high mark forces a SELLER
 	// (drain), at/below the low band a BUYER (inject). Operators size it
 	// hotter than the trickle so an out-of-band state resolves in hours.
 	//
@@ -854,14 +854,16 @@ type WorldSettings struct {
 	// Coin-valve band (LLM-455). A merchant visitor's trade direction — buy (pays the
 	// village, injects coin) vs sell (the factor; the village pays him, drains coin) — is
 	// biased by the resident money supply (residentCoinOnMap) against this operator band:
-	// resident coin at/above VisitorCoinBandHigh forces a SELLER (drain the excess),
-	// at/below VisitorCoinBandLow forces a BUYER (inject), in-band leaves it to the weighted
-	// random below. Both default 0 = "band unconfigured" — no active money-supply
+	// resident coin at/above the high mark forces a SELLER (drain the excess),
+	// at/below the low mark forces a BUYER (inject), in-band leaves it to the weighted
+	// random below. The settings are coins PER VILLAGER; effectiveCoinBand multiplies
+	// them by the resident head count, so the band grows with the village (LLM-1595).
+	// Both default 0 = "band unconfigured" — no active money-supply
 	// management, so direction is always the weighted random (which keeps sellers a minority,
 	// so import cadence stays ~today's). Set a high-water mark to turn the drain on. Settings
-	// keys visitor_coin_band_low / visitor_coin_band_high.
-	VisitorCoinBandLow  int
-	VisitorCoinBandHigh int
+	// keys visitor_coin_band_low_per_villager / visitor_coin_band_high_per_villager.
+	VisitorCoinBandLowPerVillager  int
+	VisitorCoinBandHighPerVillager int
 
 	// VisitorSellWeightPermille (LLM-455): the per-thousand probability that an in-band (or
 	// band-unconfigured) merchant visitor is a SELLER (the factor) rather than a buyer.
@@ -2958,6 +2960,10 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		NightColor:                    w.Settings.NightColor,
 		SnowTier:                      SnowTierNow(w),
 		Music:                         w.music,
+
+		VisitorCoinBandLowPerVillager:  w.Settings.VisitorCoinBandLowPerVillager,
+		VisitorCoinBandHighPerVillager: w.Settings.VisitorCoinBandHighPerVillager,
+
 		// Resolved (default-applied) conversation turn-state windows, so
 		// perception build reads the same expiry the sim.Speak backstop uses.
 		PCAwaitReplyWindow:  w.awaitReplyWindow(KindPC),

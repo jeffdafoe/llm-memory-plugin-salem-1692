@@ -290,8 +290,8 @@ func TestDueCarter(t *testing.T) {
 	if _, _, ok := dueCarter(w, carterNow); ok {
 		t.Error("no buyer, band unconfigured: a carter was due")
 	}
-	w.Settings.VisitorCoinBandHigh = 1300
-	w.Actors["liz"].Coins = 2000 // resident coin over the band
+	w.Settings.VisitorCoinBandHighPerVillager = 260 // 1300 for the five of them
+	w.Actors["liz"].Coins = 2000                    // resident coin over the band
 	if _, _, ok := dueCarter(w, carterNow); ok {
 		t.Error("no buyer, band shut: a carter was due")
 	}
