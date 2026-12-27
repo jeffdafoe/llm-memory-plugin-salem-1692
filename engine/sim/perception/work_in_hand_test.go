@@ -3,6 +3,7 @@ package perception
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
@@ -33,7 +34,24 @@ func millWorkInHandFixture(flour, wheat int) (*sim.Snapshot, *sim.ActorSnapshot)
 			"wheat": {Name: "wheat", DisplayLabel: "Wheat"},
 		},
 	}
+	soldThisWeek(snap, "joseph", "flour")
 	return snap, joseph
+}
+
+// soldThisWeek records one sale of each good by the seller, a day before the
+// snapshot, so that stock of it does not read as unsold (sitsUnsold).
+func soldThisWeek(snap *sim.Snapshot, seller sim.ActorID, items ...sim.ItemKind) {
+	if snap.PublishedAt.IsZero() {
+		snap.PublishedAt = time.Date(2026, 12, 27, 12, 56, 0, 0, time.UTC)
+	}
+	if snap.PriceBook == nil {
+		snap.PriceBook = map[sim.PriceBookKey]*sim.RingBuffer[sim.PriceObservation]{}
+	}
+	for _, item := range items {
+		sales := sim.NewRingBuffer[sim.PriceObservation](4)
+		sales.Push(sim.PriceObservation{BuyerID: "moses", Amount: 4, Qty: 1, Consumers: 1, At: snap.PublishedAt.Add(-24 * time.Hour)})
+		snap.PriceBook[sim.PriceBookKey{SellerID: seller, Item: item}] = sales
+	}
 }
 
 func TestWorkInHand_RunningBatchTakesTheRoom(t *testing.T) {
@@ -91,17 +109,27 @@ func TestWorkInHand_NoBatchRunningOneCanStart(t *testing.T) {
 	}
 }
 
-func TestWorkInHand_SharedInputGivesNoLine(t *testing.T) {
-	// Nails (1 iron, 1 hour) and shovels (2 iron, 2 hours) share iron: whether
-	// the 3 iron are 3 hours or 2 depends on which the smith starts, so no one
-	// figure is "all the work in hand".
+func TestWorkInHand_SharedInputGivesTheMostItCanBe(t *testing.T) {
+	// Nails (1 iron, 1 hour) and shovels (2 iron, 2 hours) share 3 iron: 3 batches
+	// of nails or 1 of shovels, but not all four. Each is counted on the whole of
+	// the iron: 3 + 2 = 5 hours, more than any order of work can come to, and the
+	// line says "at most".
 	snap, smith := idleHandFixture(map[sim.ItemKind]int{"iron": 3})
 	smith.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{
 		{Item: "nail", Source: sim.RestockSourceProduce, Max: 40},
 		{Item: "shovel", Source: sim.RestockSourceProduce, Max: 10},
 	}}
-	if v := buildIdleHand(snap, "ezekiel", smith); v != nil {
-		t.Fatalf("competing goods: want nil, got %+v", v)
+	want := "As many of the 3 batches of nails and 1 batch of shovels as your makings stretch to are all the work in hand: " +
+		"at most about 5 hours on your own, or about 3 hours 20 minutes with a hand helping. After that there is no batch a hand could speed up.\n"
+	if got := renderIdleHandText(buildIdleHand(snap, "ezekiel", smith)); got != want {
+		t.Fatalf("line:\n got %q\nwant %q", got, want)
+	}
+	// Iron for all of them: the sum is exact again, and the line says so.
+	smith.Inventory["iron"] = 5
+	smith.RestockPolicy.Restock[0].Max, smith.RestockPolicy.Restock[1].Max = 30, 2
+	v := buildIdleHand(snap, "ezekiel", smith)
+	if v == nil || v.InHand == nil || v.InHand.AtMost || v.InHand.AloneMinutes != 300 {
+		t.Fatalf("5 iron cover 3 nail batches and 1 of shovels: want 300 exact minutes, got %+v", v)
 	}
 }
 
@@ -323,8 +351,8 @@ func TestWorkInHand_ToolWithOneUseLeft(t *testing.T) {
 }
 
 func TestWorkInHand_ChainedGoodsGiveNoLine(t *testing.T) {
-	// Bread needs flour, which the same keeper makes: the goods compete (one is
-	// an input of the other), so the work depends on what he starts. The same
+	// Bread needs flour, which the same keeper makes: every batch of bread makes
+	// room for more flour, so the room now is no bound on the work. The same
 	// rule covers a durable tool the keeper makes for his own use.
 	snap, joseph := millWorkInHandFixture(0, 5)
 	joseph.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{

@@ -2,6 +2,7 @@ package perception
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
@@ -29,6 +30,16 @@ import (
 //     and says that after it there is no batch to speed up. Live: in November the
 //     miller ground about an hour a day and paid 308 coins for 58 jobs of four
 //     hours or more, each next to a running batch, so the idle line never showed.
+//
+// Two kinds of batch need care in that second shape (LLM-1596), both from the
+// smith, who makes four of his five goods with water and never read a line:
+//
+//   - Goods that share makings. What the makings allow depends on which good he
+//     starts, so the line gives the most the work can come to, and says "at most".
+//   - A good that sits unsold. He can always start one more skillet, but with
+//     skillets on the shelf and none sold this past week it is no work worth a
+//     hand. Such batches are left out of the figures and named after them. One that
+//     is already in the works counts: a hand does hurry it.
 //
 // Both state the production fact as a scene and leave the hire decision to the
 // model — offer_work and accept_work are untouched. They speak only of
@@ -68,8 +79,9 @@ type IdleHandShort struct {
 
 // WorkInHand is the production the keeper has in hand right now: the batch in
 // the works plus the whole batches the held makings and free store room allow
-// after it. Minutes are whole and at least 1, for the prose; the show/hide
-// decision reads WithHandSeconds, so rounding never moves it.
+// after it. Minutes are whole and at least 1 when there is any work, for the
+// prose; the show/hide decision reads WithHandSeconds, so rounding never moves it.
+// All three are 0 when Unsold names the only batches that could start.
 type WorkInHand struct {
 	// Running is the label of the good whose batch is in the works, "" when none.
 	Running string
@@ -81,6 +93,12 @@ type WorkInHand struct {
 	AloneMinutes    int
 	WithHandMinutes int
 	WithHandSeconds int64
+	// AtMost is set when goods share makings that do not stretch to all of them:
+	// the figures are then the most the work can come to, not the exact sum.
+	AtMost bool
+	// Unsold names the goods a batch could still be started of whose stock has not
+	// sold this past week. Their batches are not in the figures.
+	Unsold []string
 }
 
 // WorkInHandGood is a count of whole batches of one good.
@@ -159,36 +177,21 @@ func batchRunning(actorSnap *sim.ActorSnapshot) bool {
 	return actorSnap.ProductionItem != "" && actorSnap.ProductionRemainingSeconds > 0
 }
 
-// producedGoodsCompete reports whether the subject's makeable goods draw on one
-// another: two of them share an input, or one is an input of another. Then
-// what the makings and room allow depends on which good the keeper starts
-// first (one iron in a one-hour nail batch or in a six-hour plough batch), so
-// no single figure is "all the work in hand", and the line stays out. The
-// miller, and every keeper who makes one good, never competes.
-func producedGoodsCompete(snap *sim.Snapshot, entries []sim.RestockEntry) bool {
-	usedBy := map[sim.ItemKind]bool{}
+// producedGoodsChain reports whether one good the subject makes is an input of
+// another. Then making the second makes room for more of the first, so the room
+// the stores have now is no bound on the work, and the line stays out.
+func producedGoodsChain(snap *sim.Snapshot, entries []sim.RestockEntry) bool {
 	outputs := map[sim.ItemKind]bool{}
 	for _, e := range entries {
-		recipe := snap.Recipes[e.Item]
-		if sim.CycleDurationSeconds(recipe) <= 0 {
-			continue // not makeable
-		}
-		outputs[e.Item] = true
-		seen := map[sim.ItemKind]bool{} // one recipe listing an input twice is not a share
-		for _, in := range recipe.Inputs {
-			if in.Qty <= 0 || seen[in.Item] {
-				continue
-			}
-			seen[in.Item] = true
-			if usedBy[in.Item] {
-				return true
-			}
-			usedBy[in.Item] = true
+		if sim.CycleDurationSeconds(snap.Recipes[e.Item]) > 0 {
+			outputs[e.Item] = true
 		}
 	}
-	for item := range usedBy {
-		if outputs[item] {
-			return true
+	for item := range outputs {
+		for _, in := range snap.Recipes[item].Inputs {
+			if in.Qty > 0 && outputs[in.Item] {
+				return true
+			}
 		}
 	}
 	return false
@@ -200,20 +203,17 @@ func producedGoodsCompete(snap *sim.Snapshot, entries []sim.RestockEntry) bool {
 // "with a hand" figure to give), a hand is already working for the subject (the
 // "on your own" figure would be false), the subject's business is degraded (its
 // production runs at a sapped or blocked rate this estimate does not model),
-// the subject's goods compete for makings (producedGoodsCompete), there is no
-// work, or the work outlasts the longest hire (the line could never show).
+// one of the subject's goods is made from another (producedGoodsChain), there is
+// no work, or the work outlasts the longest hire (the line could never show).
 //
 // The projection runs over a copy of the inventory. A running batch counts its
 // remaining work and adds its batch to the stores, because it lands before the
-// next batch can start and so takes room from it. Then, for each produce entry,
-// it starts batches while a whole batch fits under the cap and the makings are
-// held. Because the goods do not compete, the order does not change the total,
-// and when no entry can start another batch there is no more work: "all the
-// work in hand" is exact, and only the duration is an estimate ("about": the
-// base rate, before any cold sap). A batch takes its inputs out as
-// StartProductionCycle does: a durable tool (catalog DurabilityUses > 0) is
-// worn one use per unit of the recipe's quantity and leaves the stores when its
-// uses run out (applyToolWear); any other input is consumed.
+// next batch can start and so takes room from it. Then each good is counted on its
+// own (batchesAlone) and the counts are added up. For goods that share no makings,
+// or whose makings stretch to all of them, that is all the work there is; for the
+// rest it is an upper bound (WorkInHand.AtMost). The figures err only towards more
+// work, so the line never tells a keeper he has less for a hand than he has. A
+// duration is an estimate in any case ("about"): the base rate, before any cold sap.
 //
 // It does not look ahead to sales: the room is the room the stores have now, so
 // selling stock can only lengthen the work, which the next prompt will show.
@@ -223,7 +223,7 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		return nil
 	}
 	entries := actorSnap.RestockPolicy.ProduceEntries()
-	if producedGoodsCompete(snap, entries) {
+	if producedGoodsChain(snap, entries) {
 		return nil
 	}
 	// withHand is the work's wall time with one hand at the post, by the integer
@@ -232,16 +232,10 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 	// Past this the hand has work for the whole of any hire, so no line can show.
 	longestHire := int64(sim.MaxLaborDurationMinutes) * 60
 
-	// Copy, because the projection takes inputs out and puts batches in, and the
-	// snapshot's map is shared with every other reader.
-	inv := make(map[sim.ItemKind]int, len(actorSnap.Inventory))
-	for k, v := range actorSnap.Inventory {
-		inv[k] = v
-	}
-	// toolUses is each durable tool's remaining uses across every unit held,
-	// filled on first use from the same runway sum the production-inputs cue
-	// uses (sim.ToolRunwayUses), so the two cannot drift.
-	toolUses := map[sim.ItemKind]int64{}
+	// Copy, because the running batch goes into the stores, and the snapshot's map
+	// is shared with every other reader.
+	stores := make(map[sim.ItemKind]int, len(actorSnap.Inventory))
+	maps.Copy(stores, actorSnap.Inventory)
 
 	var seconds int64
 	inHand := &WorkInHand{}
@@ -255,61 +249,140 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 				batch = r.OutputQty
 			}
 		}
-		inv[item] += batch
+		stores[item] += batch
 		inHand.Running = shortageGoodLabel(snap.ItemKinds[item], string(item))
 	}
 
-	counts := make([]int, len(entries))
-	total := 0
-	// Passes, one batch of each good per pass, until a pass starts nothing. With
-	// goods that do not compete a single pass per good would do; the passes
-	// keep the walk the same shape whatever the policy order.
-	for {
-		started := false
-		for i, e := range entries {
-			recipe := snap.Recipes[e.Item]
-			cycle := sim.CycleDurationSeconds(recipe)
-			if cycle <= 0 {
-				continue // not makeable
-			}
-			batchQty := recipe.OutputQty
-			if batchQty < 1 {
-				batchQty = 1
-			}
-			// Reserved units take no room under the cap (LLM-1252), as in
-			// produceBatchReady.
-			if e.Cap() > 0 && sim.UnreservedStock(snap.Orders, actorID, e.Item, inv[e.Item])+batchQty > e.Cap() {
-				continue // no room for a whole batch
-			}
-			if !sim.HasProduceInputs(recipe, inv) {
-				continue
-			}
-			spendInputs(snap, actorSnap, inv, toolUses, recipe)
-			inv[e.Item] += batchQty
-			seconds += cycle
-			counts[i]++
-			total++
-			started = true
-			if withHand(seconds) >= longestHire || total >= maxProjectedBatches {
-				return nil
+	// How many batches of each good could follow, each good alone on the whole of
+	// the stores. Goods that share an input are each given all of it, so together
+	// they may be more than the makings cover, never fewer.
+	type goodInHand struct {
+		recipe  *sim.ItemRecipe
+		batches int
+		unsold  bool
+	}
+	goods := make([]goodInHand, len(entries))
+	counted := map[sim.ItemKind]int{} // required inputs of the batches in the figures
+	claimed := map[sim.ItemKind]int{} // every input any batch could take, hastening ones too
+	for i, e := range entries {
+		g := goodInHand{
+			recipe:  snap.Recipes[e.Item],
+			batches: batchesAlone(snap, actorID, actorSnap, stores, e),
+			unsold:  sitsUnsold(snap, actorID, e.Item, stores[e.Item]),
+		}
+		if g.batches >= maxProjectedBatches && !g.unsold {
+			return nil
+		}
+		goods[i] = g
+		if g.batches == 0 {
+			continue
+		}
+		for _, in := range g.recipe.Inputs {
+			claimed[in.Item] += g.batches * max(in.Qty, 0)
+			if !g.unsold {
+				counted[in.Item] += g.batches * max(in.Qty, 0)
 			}
 		}
-		if !started {
-			break
+		for _, si := range g.recipe.SpeedInputs {
+			claimed[si.Item] += g.batches * max(si.Qty, 0)
 		}
 	}
-	for i, n := range counts {
-		if n > 0 {
-			inHand.More = append(inHand.More, WorkInHandGood{Good: shortageGoodLabel(snap.ItemKinds[entries[i].Item], string(entries[i].Item)), Batches: n})
+	for i, e := range entries {
+		g := goods[i]
+		if g.batches == 0 {
+			continue
 		}
+		label := shortageGoodLabel(snap.ItemKinds[e.Item], string(e.Item))
+		if g.unsold {
+			inHand.Unsold = append(inHand.Unsold, label)
+			continue
+		}
+		seconds += batchesWork(g.recipe, g.batches, stores, claimed)
+		inHand.More = append(inHand.More, WorkInHandGood{Good: label, Batches: g.batches})
 	}
-	if seconds <= 0 || withHand(seconds) >= longestHire {
+	for item, qty := range counted {
+		// A tool is worn one use per unit, not used up, so its uses are the measure.
+		enough := int64(stores[item])
+		if durability := sim.DurableToolUses(snap.ItemKinds, item); durability > 0 {
+			enough = sim.ToolRunwayUses(stores[item], actorSnap.ToolWear[item], actorSnap.WornSpares[item], durability)
+		}
+		inHand.AtMost = inHand.AtMost || int64(qty) > enough
+	}
+	if withHand(seconds) >= longestHire || (seconds <= 0 && len(inHand.Unsold) == 0) {
 		return nil
 	}
-	inHand.AloneMinutes = wholeMinutes(seconds)
-	inHand.WithHandSeconds = withHand(seconds)
-	inHand.WithHandMinutes = wholeMinutes(inHand.WithHandSeconds)
+	if seconds > 0 {
+		inHand.AloneMinutes = wholeMinutes(seconds)
+		inHand.WithHandSeconds = withHand(seconds)
+		inHand.WithHandMinutes = wholeMinutes(inHand.WithHandSeconds)
+	}
 	return &IdleHandView{InHand: inHand}
+}
+
+// batchesAlone counts the whole batches of one good that the stores allow when
+// nothing else is made from them: while a batch fits under the cap and the
+// makings are held. A batch takes its inputs out as StartProductionCycle does
+// (spendInputs). It stops at maxProjectedBatches.
+func batchesAlone(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, stores map[sim.ItemKind]int, e sim.RestockEntry) int {
+	recipe := snap.Recipes[e.Item]
+	if sim.CycleDurationSeconds(recipe) <= 0 {
+		return 0 // not makeable
+	}
+	batchQty := max(recipe.OutputQty, 1)
+	inv := maps.Clone(stores)
+	// Each durable tool's remaining uses across every unit held, filled on first use.
+	toolUses := map[sim.ItemKind]int64{}
+	n := 0
+	for n < maxProjectedBatches {
+		// Reserved units take no room under the cap (LLM-1252), as in
+		// produceBatchReady.
+		if e.Cap() > 0 && sim.UnreservedStock(snap.Orders, actorID, e.Item, inv[e.Item])+batchQty > e.Cap() {
+			break // no room for a whole batch
+		}
+		if !sim.HasProduceInputs(recipe, inv) {
+			break
+		}
+		spendInputs(snap, actorSnap, inv, toolUses, recipe)
+		inv[e.Item] += batchQty
+		n++
+	}
+	return n
+}
+
+// batchesWork is the work, in seconds, of n batches of one good. A speed input (the
+// bar iron that halves a shovel's time, LLM-511) shortens only the batches that are
+// certain to get it: those the stores cover after every other claim on the item, by
+// any good, is met in full. What is not certain runs at the base rate, so the sum is
+// never less than the work there is.
+func batchesWork(recipe *sim.ItemRecipe, n int, stores, claimed map[sim.ItemKind]int) int64 {
+	var seconds int64
+	for batch := 1; batch <= n; batch++ {
+		cycle := sim.CycleDurationSeconds(recipe)
+		for _, si := range recipe.SpeedInputs {
+			if si.Qty <= 0 || si.RatePct <= 100 {
+				continue // the same validity test as StartProductionCycle
+			}
+			others := claimed[si.Item] - n*si.Qty
+			if stores[si.Item]-others >= batch*si.Qty {
+				cycle = sim.SpeededCycleSeconds(cycle, si.RatePct)
+			}
+		}
+		seconds += cycle
+	}
+	return seconds
+}
+
+// sitsUnsold reports whether more of a good would only add to stock that does not
+// sell: he has some free to sell, and has sold none this past week, the same read
+// that the "## Your trade" menu gives as "none sold this past week". An empty
+// shelf, or one held for buyers' orders, is a reason to make the good, so it never
+// counts as unsold.
+func sitsUnsold(snap *sim.Snapshot, actorID sim.ActorID, item sim.ItemKind, held int) bool {
+	if sim.UnreservedStock(snap.Orders, actorID, item, held) <= 0 {
+		return false
+	}
+	units, _ := sellerRecentSales(snap, actorID, item, restockSalesWindow)
+	return units == 0
 }
 
 // spendInputs takes one batch's required inputs out of inv, as StartProductionCycle does:
@@ -402,7 +475,7 @@ func renderIdleHand(b *strings.Builder, v *IdleHandView, jobMinutes int) {
 }
 
 // renderWorkInHand writes the work-in-hand line: what the work is, how long it
-// takes alone and with a hand, and that nothing follows it. One sentence of
+// takes alone and with a hand, and what is left after it. One sentence of
 // fact and one of consequence, the idle line's register:
 //
 //	The batch of flour now in the works is all the work in hand: about 1 hour
@@ -412,14 +485,32 @@ func renderIdleHand(b *strings.Builder, v *IdleHandView, jobMinutes int) {
 //	makings and store room allow, are all the work in hand: ...
 //	The 2 batches of flour your makings and store room allow are all the work
 //	in hand: ...
+//
+// When goods share makings that do not stretch to all of them:
+//
+//	The batch of nails now in the works, and as many of the 9 more batches of
+//	nails and 1 batch of shovels as your makings stretch to, are all the work in
+//	hand: at most about 4 hours on your own, or about 3 hours with a hand helping.
+//
+// When a good that sits unsold could still be made, the last sentence names it:
+//
+//	... After that the only batches you could start are of skillets, and none sold
+//	this past week.
+//
+// and when that is all there is, it is the whole line.
 func renderWorkInHand(b *strings.Builder, w *WorkInHand) {
+	if w.WithHandSeconds <= 0 {
+		b.WriteString("The only batches you could start are of " + joinGoods(w.Unsold) +
+			", and none sold this past week. There is no other work in hand that a hand could speed up.\n")
+		return
+	}
 	batches := make([]string, 0, len(w.More))
 	total := 0
-	for i, g := range w.More {
-		// "1 more batch of flour" after a running batch; later goods, and every
-		// good when nothing runs, drop the "more".
+	for _, g := range w.More {
+		// "1 more batch of flour" after a running batch of flour; every other good
+		// drops the "more".
 		more := ""
-		if w.Running != "" && i == 0 {
+		if w.Running == g.Good {
 			more = "more "
 		}
 		noun := "batches"
@@ -429,22 +520,32 @@ func renderWorkInHand(b *strings.Builder, w *WorkInHand) {
 		batches = append(batches, fmt.Sprintf("%d %s%s of %s", g.Batches, more, noun, sanitizeInline(g.Good)))
 		total += g.Batches
 	}
+	further := "the " + joinPhrases(batches) + " your makings and store room allow"
+	most := ""
+	if w.AtMost {
+		further = "as many of the " + joinPhrases(batches) + " as your makings stretch to"
+		most = "at most "
+	}
 	var sentence string
 	switch {
 	case w.Running != "" && len(batches) == 0:
 		sentence = "The batch of " + sanitizeInline(w.Running) + " now in the works is all the work in hand:"
 	case w.Running != "":
-		sentence = "The batch of " + sanitizeInline(w.Running) + " now in the works, and the " + joinPhrases(batches) +
-			" your makings and store room allow, are all the work in hand:"
+		sentence = "The batch of " + sanitizeInline(w.Running) + " now in the works, and " + further + ", are all the work in hand:"
 	default:
 		verb := "are"
 		if total == 1 {
 			verb = "is"
 		}
-		sentence = "The " + joinPhrases(batches) + " your makings and store room allow " + verb + " all the work in hand:"
+		sentence = strings.ToUpper(further[:1]) + further[1:] + " " + verb + " all the work in hand:"
 	}
-	b.WriteString(sentence + " about " + humanizeWorkMinutes(w.AloneMinutes) + " on your own, or about " +
-		humanizeWorkMinutes(w.WithHandMinutes) + " with a hand helping. After that there is no batch a hand could speed up.\n")
+	b.WriteString(sentence + " " + most + "about " + humanizeWorkMinutes(w.AloneMinutes) + " on your own, or about " +
+		humanizeWorkMinutes(w.WithHandMinutes) + " with a hand helping. ")
+	if len(w.Unsold) > 0 {
+		b.WriteString("After that the only batches you could start are of " + joinGoods(w.Unsold) + ", and none sold this past week.\n")
+		return
+	}
+	b.WriteString("After that there is no batch a hand could speed up.\n")
 }
 
 // idleHandInOffers reports whether the work-offers section will carry the line:

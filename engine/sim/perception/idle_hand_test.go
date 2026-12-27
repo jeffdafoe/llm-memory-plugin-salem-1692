@@ -51,10 +51,10 @@ func renderIdleHandText(v *IdleHandView) string {
 func TestBuildIdleHand_AnyCraftableGoodMeansNoIdleLine(t *testing.T) {
 	// Nails full (15 + 10 > 20), but a shovel batch fits (2 + 2 <= 4) and iron is on hand.
 	snap, smith := idleHandFixture(map[sim.ItemKind]int{"nail": 15, "shovel": 2, "iron": 5})
-	// Nails and shovels share iron, so they compete (producedGoodsCompete) and
-	// the work-in-hand line stays out as well: nil.
-	if v := buildIdleHand(snap, "ezekiel", smith); v != nil {
-		t.Fatalf("a shovel batch can start: want no line, got %+v", v)
+	soldThisWeek(snap, "ezekiel", "nail", "shovel")
+	v := buildIdleHand(snap, "ezekiel", smith)
+	if v == nil || len(v.Full) > 0 || len(v.Short) > 0 || v.InHand == nil {
+		t.Fatalf("a shovel batch can start: want the work-in-hand view and no idle clauses, got %+v", v)
 	}
 }
 
@@ -159,6 +159,7 @@ func TestBuildIdleHand_NonProducerMeansNoLine(t *testing.T) {
 
 func TestBuildIdleHand_UncappedGoodAlwaysHasRoom(t *testing.T) {
 	snap, smith := idleHandFixture(map[sim.ItemKind]int{"nail": 500, "iron": 5})
+	soldThisWeek(snap, "ezekiel", "nail")
 	smith.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "nail", Source: sim.RestockSourceProduce}}}
 	v := buildIdleHand(snap, "ezekiel", smith)
 	if v == nil || len(v.Full) > 0 || len(v.Short) > 0 || v.InHand == nil {

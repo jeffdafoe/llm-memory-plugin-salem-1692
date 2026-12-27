@@ -424,21 +424,30 @@ func TestGoldensIdleHandNeverBesideABatch(t *testing.T) {
 }
 
 // TestGoldensWorkInHandOnlyInAHireDecision is the LLM-1099 invariant across the
-// matrix: the work-in-hand line renders only inside a hire decision (the
+// matrix: the work-in-hand line, in either of its shapes (LLM-1596 added the one
+// for a keeper whose only batches are of an unsold good), renders only inside a hire decision (the
 // offer_work cue or the work-offers section), at most once, never beside the
 // idle line (the two are one view's two shapes), and never while a hand is
 // already at work for the subject ("on your own" would be false — the
 // "## Hired help" self-state names a working hand). Guarded > 0 so a wording
 // change can't make it pass vacuously.
 func TestGoldensWorkInHandOnlyInAHireDecision(t *testing.T) {
-	const inHandLine = "all the work in hand: about "
-	checked := 0
+	checked := map[string]int{"all the work in hand: ": 0, "There is no other work in hand that a hand could speed up.": 0}
 	for _, sc := range perceptionScenarios {
 		text := renderScenario(sc)
-		if !strings.Contains(text, inHandLine) {
+		inHandLine := ""
+		for shape := range checked {
+			if strings.Contains(text, shape) {
+				if inHandLine != "" {
+					t.Errorf("scenario %q: both shapes of the work-in-hand line render", sc.name)
+				}
+				inHandLine = shape
+			}
+		}
+		if inHandLine == "" {
 			continue
 		}
-		checked++
+		checked[inHandLine]++
 		if n := strings.Count(text, inHandLine); n != 1 {
 			t.Errorf("scenario %q: work-in-hand line renders %d times, want once", sc.name, n)
 		}
@@ -469,8 +478,10 @@ func TestGoldensWorkInHandOnlyInAHireDecision(t *testing.T) {
 			t.Errorf("scenario %q: work-in-hand line is not under the work-offers header or ahead of the offer_work cue", sc.name)
 		}
 	}
-	if checked == 0 {
-		t.Error("no scenario rendered the work-in-hand line — the invariant is vacuous")
+	for shape, n := range checked {
+		if n == 0 {
+			t.Errorf("no scenario rendered the work-in-hand line %q — the invariant is vacuous", shape)
+		}
 	}
 }
 
@@ -16292,7 +16303,9 @@ func millerFullBinsHandOffersWork() (*sim.Snapshot, sim.ActorID, []sim.WarrantMe
 }
 
 func millerRoomForABatchHandPresent() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
-	return millHireSnapshot(13, 14, false)
+	snap, josephID, warrants := millHireSnapshot(13, 14, false)
+	soldThisWeek(snap, josephID, "flour") // flour that sells: a batch of it is real work (LLM-1596)
+	return snap, josephID, warrants
 }
 
 // millerBatchRunningHandOffersWork is the live miller of 2026-12-02 (LLM-1099):
