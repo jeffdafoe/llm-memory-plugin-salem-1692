@@ -449,6 +449,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.Restocking = buildRestocking(snap, actorID, actorSnap)
 	p.CartLoads = buildCartLoads(snap, actorID, actorSnap, len(p.Surroundings.HuddleMembers) > 0)
 	p.QuoteLoads = buildQuoteLoads(snap, actorID, actorSnap)
+	p.QuoteShorts = buildQuoteShorts(snap, actorID, actorSnap, warrants)
 	p.ProductionInputs = buildProductionInputs(snap, actorID, actorSnap)
 	p.ForgeChoice = buildForgeChoice(snap, actorID, actorSnap)
 	// TradeValue (LLM-125): the coin worth of the actor's own-trade goods, shown
@@ -775,6 +776,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// (buy or sell), and — for the tool gate — whether the visitor's commerce is confined to
 	// talk-only right now (not co-present with his errand keeper or a tavern/inn).
 	p.ErrandVisit = buildErrandVisit(snap, actorID, actorSnap, p.Surroundings.HuddleMembers)
+	markMeans(&p, snap, actorID, actorSnap)
 	// LLM-717: a trader at the wright's shop with stones in his pack is the buy
 	// the rounds line points at. The shortage peddler (LLM-657) arrives exactly
 	// when no resident sells one, so without this the line would read "nobody
@@ -5460,7 +5462,7 @@ const counterResponseWindow = 3 * time.Minute
 // Seller name acquaintance-gated like the pending view. Returns nil for none.
 // Ordering: by LedgerID ascending, deterministic across runs.
 func buildCountersAwaitingMyResponse(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.ActorSnapshot) []CounterOfferView {
-	if snap == nil || len(snap.PayLedger) == 0 {
+	if snap == nil || subjectSnap == nil || len(snap.PayLedger) == 0 {
 		return nil
 	}
 	// A buyer's response to a counter is a fresh entry chained via ParentID, so a
@@ -5514,7 +5516,23 @@ func buildCountersAwaitingMyResponse(snap *sim.Snapshot, subject sim.ActorID, su
 	views := make([]CounterOfferView, 0, len(ids))
 	for _, id := range ids {
 		e := snap.PayLedger[id]
+		coins := max(subjectSnap.SpendableCoins(sim.SaleCoinUse(snap.ItemKinds, subjectSnap.Needs, subject, e.SaleLines(), e.ConsumeNow, e.ConsumerIDs)), 0)
+		due := e.CounterAmount
+		if e.Deposit > 0 {
+			due = min(due, e.Deposit) // he takes it with the same deposit, and owes the rest
+		}
+		var goodsShort []sim.ItemKindQty
+		spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, subject, subjectSnap))
+		for _, pi := range e.CounterPayItems {
+			if sim.SpareQty(subjectSnap.Inventory, spokenFor, pi.Kind) < pi.Qty {
+				goodsShort = append(goodsShort, pi)
+			}
+		}
 		views = append(views, CounterOfferView{
+			GoodsShort:    goodsShort,
+			ShortOfCoin:   due > coins,
+			Coins:         coins,
+			Goods:         holdsBarterableGoods(snap, subject, subjectSnap),
 			LedgerID:      e.ID,
 			SellerName:    resolveSeller(e.SellerID),
 			Item:          e.ItemKind,

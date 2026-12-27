@@ -1821,10 +1821,7 @@ func runPayWithItemFastPath(
 		if charge < amount {
 			return nil, depositShortfallError(buyer, charge, use)
 		}
-		return nil, fmt.Errorf(
-			"insufficient coins (have %d to spend, need %d) — quote a smaller offer.%s%s",
-			buyer.SpendableCoins(use), amount, keptForBoardNote(buyer, use), eatHereNote(w, buyer, entry, charge),
-		)
+		return nil, coinShortfallError(w, buyer, entry, use)
 	}
 	if seller.Coins > math.MaxInt-charge {
 		return nil, fmt.Errorf(
@@ -3237,7 +3234,7 @@ func payOfferShortfall(w *World, buyer, seller *Actor, entry *PayLedgerEntry) er
 		}
 		err := coinShortfallError(w, buyer, entry, use)
 		if len(entry.PayItems) > 0 {
-			// The quantity it names is for coins alone, which this offer is not.
+			// The ways out it names are for coins alone, which this offer is not.
 			err = forPlayer(err, fmt.Sprintf("you have only %s to spend, and this offer takes %d.", coinsPhrase(max(buyer.SpendableCoins(use), 0)), amount))
 		}
 		return err
@@ -3265,10 +3262,14 @@ func payOfferShortfall(w *World, buyer, seller *Actor, entry *PayLedgerEntry) er
 	return nil
 }
 
-// coinShortfallError refuses a buyer who cannot cover the price they named.
+// coinShortfallError refuses a buyer who cannot cover the price they named, or the price of a
+// lot that they take (entry.QuoteID). It says what they have for this purchase, and only the
+// ways out that are open to them (LLM-1598): "quote a smaller offer" sent a man with nothing
+// to spend back to the same quote twelve times.
 func coinShortfallError(w *World, buyer *Actor, entry *PayLedgerEntry, use CoinUse) error {
 	amount, qty := entry.Amount, entry.Qty
 	note := keptForBoardNote(buyer, use) + eatHereNote(w, buyer, entry, amount)
+	canBarter := buyerCanBarterFor(w, buyer, entry)
 	// Name the quantity the purse actually covers at the offered unit price,
 	// so the model lowers the QUANTITY rather than just the coins
 	// (ZBBS-HOME-459). The old "offer fewer coins" steer pointed at the wrong
@@ -3281,12 +3282,27 @@ func coinShortfallError(w *World, buyer *Actor, entry *PayLedgerEntry, use CoinU
 	// figure named must be the one the gate compared, or a proceeds-flush
 	// visitor is told he "has" coin the trade will still refuse.
 	spendable := buyer.SpendableCoins(use)
+	short := fmt.Sprintf("insufficient coins (have %d to spend, need %d)", spendable, amount)
+	// A player takes a lot in the window, and knows no quote_id.
+	playerShort := fmt.Sprintf("you have only %s to spend, and this offer takes %d.", coinsPhrase(max(spendable, 0)), amount)
+	switch {
+	case spendable <= 0 && canBarter && entry.QuoteID != 0:
+		return forPlayer(fmt.Errorf("%s — you have no coin for this. Offer goods you carry instead, in an offer of your own with no quote_id, or let it go.%s", short, note), playerShort)
+	case spendable <= 0 && canBarter:
+		return fmt.Errorf("%s — you have no coin for this. Pay with goods you carry, or let it go.%s", short, note)
+	case spendable <= 0:
+		return fmt.Errorf("%s — you have no coin for this. Tell them so, or let it go.%s", short, note)
+	case entry.QuoteID != 0:
+		way := fmt.Sprintf("the price of quote %d is more than you have. Make an offer of your own with no quote_id, for %s%s, or let it go.",
+			entry.QuoteID, coinsPhrase(spendable), orGoods(canBarter, " or less"))
+		if quote := w.Quotes[entry.QuoteID]; quote != nil && quote.Amount <= spendable {
+			way = fmt.Sprintf("you named more than they ask. Take quote %d with amount %d.", entry.QuoteID, quote.Amount)
+		}
+		return forPlayer(fmt.Errorf("%s — %s%s", short, way, note), playerShort)
+	}
 	if len(entry.Lines) > 0 {
 		// Several goods under one price have no unit price to divide by.
-		return fmt.Errorf(
-			"insufficient coins (have %d to spend, need %d) — offer for fewer goods, or pay with goods you carry.%s",
-			spendable, amount, note,
-		)
+		return fmt.Errorf("%s — offer for fewer goods%s.%s", short, orGoods(canBarter, ""), note)
 	}
 	affordable64 := int64(spendable) * int64(qty) / int64(amount)
 	if affordable64 > int64(math.MaxInt32) {
@@ -3294,20 +3310,43 @@ func coinShortfallError(w *World, buyer *Actor, entry *PayLedgerEntry, use CoinU
 	}
 	affordable := int(affordable64)
 	if affordable < 1 {
-		return fmt.Errorf(
-			"insufficient coins (have %d to spend, need %d) — you can't afford even one at this price; lower the quantity or pay with goods you carry.%s",
-			spendable, amount, note,
-		)
+		return fmt.Errorf("%s — you can't afford even one at this price; offer no more than %s%s.%s",
+			short, coinsPhrase(spendable), orGoods(canBarter, ""), note)
 	}
-	return fmt.Errorf(
-		"insufficient coins (have %d to spend, need %d) — at this price you can afford %d; lower the quantity or pay with goods you carry.%s",
-		spendable, amount, affordable, note,
-	)
+	return fmt.Errorf("%s — at this price you can afford %d; lower the quantity%s.%s",
+		short, affordable, orGoods(canBarter, ""), note)
+}
+
+// orGoods ends the way out by coin with the way out by goods, when that is open.
+func orGoods(canBarter bool, lead string) string {
+	if canBarter {
+		return lead + ", or pay with goods you carry"
+	}
+	return lead
+}
+
+// buyerCanBarterFor reports whether goods could go up for this purchase: the buyer has some to
+// spare, and the seller may take goods for it. The wright's work and goods still to be made are
+// paid in coin alone.
+func buyerCanBarterFor(w *World, buyer *Actor, entry *PayLedgerEntry) bool {
+	if _, work := wrightServiceFor(w, entry.ItemKind); work {
+		return false
+	}
+	if quote := w.Quotes[entry.QuoteID]; quote != nil && quote.MakeToOrder {
+		return false
+	}
+	return HoldsBarterableGoodsExcept(w.ItemKinds, w.Recipes, LiveBarterHolder(w, buyer), entry.ItemKind)
 }
 
 // depositShortfallError refuses a buyer who cannot cover the deposit they named.
 // The price and the quantity are not what they are short of, so it names neither.
 func depositShortfallError(buyer *Actor, deposit int, use CoinUse) error {
+	if buyer.SpendableCoins(use) <= 0 {
+		return fmt.Errorf(
+			"insufficient coins for the deposit (have 0 to spend, need %d) — you have no coin for this. Tell them so, or let it go.%s",
+			deposit, keptForBoardNote(buyer, use),
+		)
+	}
 	return fmt.Errorf(
 		"insufficient coins for the deposit (have %d to spend, need %d) — put down only what you can pay now.%s",
 		buyer.SpendableCoins(use), deposit, keptForBoardNote(buyer, use),
