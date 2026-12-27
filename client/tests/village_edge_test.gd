@@ -326,6 +326,10 @@ func _test_view_slides() -> void:
 ## A glide to a villager keeps to the outline at every step, and to limits that
 ## change on the way.
 func _test_view_glides_round_a_corner() -> void:
+    # A glide stands on whole screen pixels, and one of the headless window's own is
+    # about 20 of the village's.
+    var was_size := root.size
+    root.size = Vector2i(1280, 720)
     _grow()
     _camera.view_limits = _edge.limits
     _camera.zoom = Vector2.ONE * 3.0
@@ -376,6 +380,7 @@ func _test_view_glides_round_a_corner() -> void:
         if _camera.position.distance_to(_camera._clamp_position_value(_camera.position)) > 1.0:
             astray += 1
     _check("the rest of the glide keeps to the new outline", [astray, steps > 2], [0, true])
+    root.size = was_size
     _done("_test_view_glides_round_a_corner")
 
 
