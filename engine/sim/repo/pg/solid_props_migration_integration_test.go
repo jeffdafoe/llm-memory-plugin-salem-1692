@@ -158,6 +158,13 @@ func TestIntegration_SolidPropsLeaveEveryWayOpen(t *testing.T) {
 	}
 	w, after := load()
 	tiles := solidPropTiles(w)
+	// The walks below go tick by tick, which takes long, and none needs another. So they
+	// run side by side, each part in a world of its own.
+	const parts = 4
+	var worlds [parts]*sim.World
+	for i := range worlds {
+		worlds[i], _ = load()
+	}
 	execAll(t, f, readMigrationsFile(t, "LLM-1584b-solid-props_down.sql"))
 	_, before := load()
 
@@ -209,9 +216,57 @@ func TestIntegration_SolidPropsLeaveEveryWayOpen(t *testing.T) {
 		t.Errorf("%d ways, %d of them through one of the things before: this shows nothing", pairs, through)
 	}
 
-	// One villager, by foot, to each of them.
+	// One villager, by foot, to each of them, and out of each tile that they cover.
+	type trip struct {
+		what string
+		from sim.TilePos
+		dest sim.MoveDestination
+		ends func(at sim.TilePos) bool
+	}
+	var trips []trip
+	placed := map[string]int{}
+	for id, o := range w.VillageObjects {
+		name := w.Assets[o.AssetID].Name
+		if _, ok := solidProps[name]; !ok {
+			continue
+		}
+		placed[name]++
+		x, y := sim.EffectiveLoiterOffset(o, w.Assets[o.AssetID])
+		pin := o.Pos.Tile().Add(sim.TileOffset{DX: x, DY: y})
+		trips = append(trips, trip{fmt.Sprintf("to the %s at %v", name, o.Pos.Tile()), steps[0], sim.NewObjectVisitDestination(id),
+			func(at sim.TilePos) bool { return at.Chebyshev(pin) <= sim.LoiterAttributionTiles && tiles[at] == "" }})
+	}
+	for _, name := range []string{"Crate", "Crate (Dark)", "Crate (Light)", "Torch", "Lamp Post", "Lamp Post 2", "Lamp Post (Sign)"} {
+		if placed[name] == 0 {
+			t.Errorf("no %s stands in the starter village: this test does not show that one can be used", name)
+		}
+	}
+	for tile, name := range tiles {
+		if !before.CanWalk(tile.X, tile.Y) || sim.FindPath(before, tile, steps[0]) == nil {
+			continue // nobody could stand there
+		}
+		trips = append(trips, trip{fmt.Sprintf("out of the %s at %v", name, tile), tile, sim.NewPositionDestination(steps[0]),
+			func(at sim.TilePos) bool { return at == steps[0] }})
+	}
+	for part, w := range worlds {
+		t.Run("walks", func(t *testing.T) {
+			t.Parallel()
+			walk := aloneOnFoot(t, w, tiles)
+			for i := part; i < len(trips); i += parts {
+				if at := walk(trips[i].what, trips[i].from, trips[i].dest); !trips[i].ends(at) {
+					t.Errorf("%s: he stands at %v", trips[i].what, at)
+				}
+			}
+		})
+	}
+}
+
+// aloneOnFoot runs w with one villager in it, and gives back what walks him from a tile
+// to a place and says where he ends. On the way he may step on none of the tiles.
+func aloneOnFoot(t *testing.T, w *sim.World, tiles map[sim.TilePos]string) func(what string, from sim.TilePos, dest sim.MoveDestination) sim.TilePos {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
+	t.Cleanup(cancel)
 	go w.Run(ctx)
 	do := func(fn func(w *sim.World)) {
 		t.Helper()
@@ -236,7 +291,7 @@ func TestIntegration_SolidPropsLeaveEveryWayOpen(t *testing.T) {
 		a := w.Actors[walker]
 		a.SleepingUntil, a.InsideStructureID, a.InsideRoomID = nil, "", 0
 	})
-	walk := func(what string, from sim.TilePos, dest sim.MoveDestination) sim.TilePos {
+	return func(what string, from sim.TilePos, dest sim.MoveDestination) sim.TilePos {
 		t.Helper()
 		at := from
 		do(func(w *sim.World) { w.Actors[walker].Pos, w.Actors[walker].InsideStructureID = from, "" })
@@ -262,31 +317,5 @@ func TestIntegration_SolidPropsLeaveEveryWayOpen(t *testing.T) {
 			}
 		}
 		return at
-	}
-	placed := map[string]int{}
-	for id, o := range w.VillageObjects {
-		name := w.Assets[o.AssetID].Name
-		if _, ok := solidProps[name]; !ok {
-			continue
-		}
-		placed[name]++
-		x, y := sim.EffectiveLoiterOffset(o, w.Assets[o.AssetID])
-		pin := o.Pos.Tile().Add(sim.TileOffset{DX: x, DY: y})
-		if at := walk("to the "+name, steps[0], sim.NewObjectVisitDestination(id)); at.Chebyshev(pin) > sim.LoiterAttributionTiles || tiles[at] != "" {
-			t.Errorf("to the %s at %v: he stands at %v", name, o.Pos.Tile(), at)
-		}
-	}
-	for _, name := range []string{"Crate", "Crate (Dark)", "Crate (Light)", "Torch", "Lamp Post", "Lamp Post 2", "Lamp Post (Sign)"} {
-		if placed[name] == 0 {
-			t.Errorf("no %s stands in the starter village: this test does not show that one can be used", name)
-		}
-	}
-	for tile, name := range tiles {
-		if !before.CanWalk(tile.X, tile.Y) || sim.FindPath(before, tile, steps[0]) == nil {
-			continue // nobody could stand there
-		}
-		if at := walk("out of the "+name, tile, sim.NewPositionDestination(steps[0])); at != steps[0] {
-			t.Errorf("out of the %s at %v: he stands at %v", name, tile, at)
-		}
 	}
 }
