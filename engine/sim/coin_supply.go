@@ -1,5 +1,7 @@
 package sim
 
+import "math"
+
 // CoinSupply is the on-map money-supply gauge: total coin held across every
 // non-decorative actor, split by whether the holder is a transient visitor or
 // a resident. It exists so an operator can watch external trade change the
@@ -60,9 +62,22 @@ type CoinBand struct {
 func newCoinBand(lowPerVillager, highPerVillager, villagers int) CoinBand {
 	return CoinBand{
 		Villagers: villagers,
-		Low:       lowPerVillager * villagers,
-		High:      highPerVillager * villagers,
+		Low:       coinBandLimit(lowPerVillager, villagers),
+		High:      coinBandLimit(highPerVillager, villagers),
 	}
+}
+
+// coinBandLimit multiplies one setting by the head count, stopping at the largest
+// int. A Go int wraps around silently, so an absurd setting would otherwise come
+// out negative and read as "not configured".
+func coinBandLimit(perVillager, villagers int) int {
+	if perVillager <= 0 || villagers <= 0 {
+		return 0
+	}
+	if perVillager > math.MaxInt/villagers {
+		return math.MaxInt
+	}
+	return perVillager * villagers
 }
 
 // countsForCoinBand reports whether an actor is a head in the coin band: a

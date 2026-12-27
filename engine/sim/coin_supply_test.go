@@ -2,6 +2,7 @@ package sim
 
 import (
 	"fmt"
+	"math"
 	"math/rand"
 	"testing"
 )
@@ -88,6 +89,8 @@ func TestEffectiveCoinBand(t *testing.T) {
 		{"not configured stays not configured", 21, 0, 0, CoinBand{Villagers: 21}},
 		{"no low limit", 21, 0, 76, CoinBand{Villagers: 21, High: 1596}},
 		{"nobody lives here", 0, 53, 76, CoinBand{}},
+		{"an absurd setting does not wrap around", 2, 53, math.MaxInt, CoinBand{Villagers: 2, Low: 106, High: math.MaxInt}},
+		{"a negative row edited by hand is off", 21, -5, 76, CoinBand{Villagers: 21, High: 1596}},
 	} {
 		w := &World{Actors: coinBandVillage(c.villagers, 10)}
 		w.Settings.VisitorCoinBandLowPerVillager = c.perLow

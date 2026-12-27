@@ -50,6 +50,9 @@ func TestCoinBandMigration_Integration(t *testing.T) {
 		{"no low limit", `('visitor_coin_band_low', '0'), ('visitor_coin_band_high', '1600')`, high + "=76 " + low + "=0"},
 		{"off", `('visitor_coin_band_low', '0'), ('visitor_coin_band_high', '0')`, high + "=0 " + low + "=0"},
 		{"no value and no number", `('visitor_coin_band_low', NULL), ('visitor_coin_band_high', 'many')`, high + "=0 " + low + "=0"},
+		{"a sign and spaces, as the engine read them", `('visitor_coin_band_low', '+1100'), ('visitor_coin_band_high', E'\t1600 \n')`, high + "=76 " + low + "=53"},
+		{"the largest number and one past it", `('visitor_coin_band_low', '9223372036854775808'), ('visitor_coin_band_high', '9223372036854775807')`, high + "=76 " + low + "=0"},
+		{"negative", `('visitor_coin_band_low', '-5'), ('visitor_coin_band_high', '1600')`, high + "=76 " + low + "=0"},
 		{"one row only", `('visitor_coin_band_high', ' 1600 ')`, high + "=76"},
 	} {
 		run("clear", `DELETE FROM setting WHERE key LIKE 'visitor_coin_band%'`)

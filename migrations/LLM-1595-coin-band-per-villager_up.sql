@@ -10,8 +10,11 @@
 -- The old keys left the settings registry, so nothing reads or writes their rows
 -- any more: they are deleted, not left to read as live tunables.
 --
--- A limit that was not configured (no row, 0, or not a number, which the engine
--- read as 0) stays so: it becomes 0, the same "off".
+-- A limit that was not configured stays so: it becomes 0, the same "off". That is
+-- no row, 0, or a value the engine could not read and took as 0. The test below is
+-- the engine's own (strconv.Atoi on the trimmed text: an optional sign, digits, and
+-- no more than a 64-bit integer holds). The two CASEs are nested so that the cast
+-- runs only on text that is digits.
 --
 -- setting is checkpoint-written: deploy.sh runs stop -> migrate -> start. The old
 -- engine writes the old keys for the last time at the stop, before this runs, and
@@ -23,11 +26,15 @@
 BEGIN;
 
 INSERT INTO setting (key, value)
-SELECT new_key, CASE WHEN btrim(s.value) ~ '^0*[1-9][0-9]*$' THEN per_villager ELSE '0' END
+SELECT new_key,
+       CASE WHEN old.value ~ '^[+]?[0-9]+$' THEN
+           CASE WHEN old.value::numeric BETWEEN 1 AND 9223372036854775807 THEN per_villager ELSE '0' END
+       ELSE '0' END
   FROM (VALUES ('visitor_coin_band_low',  'visitor_coin_band_low_per_villager',  '53'),
                ('visitor_coin_band_high', 'visitor_coin_band_high_per_villager', '76'))
        AS moved (old_key, new_key, per_villager)
   JOIN setting s ON s.key = moved.old_key
+ CROSS JOIN LATERAL (SELECT btrim(s.value, E' \t\n\r\f\x0b') AS value) old
 ON CONFLICT (key) DO NOTHING;
 
 DELETE FROM setting WHERE key IN ('visitor_coin_band_low', 'visitor_coin_band_high');
