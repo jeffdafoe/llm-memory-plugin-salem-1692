@@ -1487,6 +1487,8 @@ func _input(event: InputEvent) -> void:
             # piggyback on it rather than duplicating the rect math.
             if camera != null and camera._is_over_ui(event.position):
                 return
+            if gui_stops_press(get_viewport()):
+                return
             if _release_text_focus_on_touch():
                 return
             # Skip clicks that landed on an actor sprite — those are
@@ -1518,6 +1520,20 @@ func _input(event: InputEvent) -> void:
             if event.position.distance_to(_pc_walk_press_screen) > _PC_CLICK_DRAG_THRESHOLD:
                 _pc_walk_pending = false
                 _pc_actor_press = null
+
+## Whether the press that _input reads now lands on a control that stops the
+## mouse, also one that nobody registered with the camera (LLM-828). Godot sets
+## the hovered control from each mouse event before _input, one made from a touch
+## too. A box that passes the mouse on (the default of a container) does not stop
+## the press by itself, but a control around it may. The way up is the one Godot
+## takes: through 2D nodes between the controls, and never past a top-level item.
+static func gui_stops_press(viewport: Viewport) -> bool:
+    var item: CanvasItem = viewport.gui_get_hovered_control() if viewport != null else null
+    while item != null:
+        if item is Control and item.get_mouse_filter_with_override() == Control.MOUSE_FILTER_STOP:
+            return true
+        item = null if item.top_level else item.get_parent() as CanvasItem
+    return false
 
 ## On a touch device, a tap on the village while a text field has focus only
 ## takes the focus away, which puts the on-screen keyboard down; it does not
