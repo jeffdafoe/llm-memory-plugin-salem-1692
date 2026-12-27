@@ -37,6 +37,7 @@ func buildRouteTestWorld(t *testing.T) (*sim.World, func()) {
 			ID:           "lamp",
 			Category:     "prop",
 			DefaultState: "unlit",
+			IsObstacle:   true,
 			States: []sim.AssetState{
 				{ID: 10, State: "unlit", Tags: []string{"day-active", "lamplighter-target"}},
 				{ID: 11, State: "lit", Tags: []string{"night-active", "lamplighter-target"}},

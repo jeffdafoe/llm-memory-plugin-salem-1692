@@ -58,7 +58,7 @@ func buildSummonWorldOpt(t *testing.T, pointBacksStructure bool) (*sim.World, co
 	repo, handles := mem.NewRepository()
 	handles.Terrain.Seed(makeAllGrassTerrain())
 	handles.Assets.Seed(map[sim.AssetID]*sim.Asset{
-		"obelisk": {ID: "obelisk", Category: "structure"}, // doorless — visit only, fine for summon point
+		"obelisk": {ID: "obelisk", Category: "structure", IsObstacle: true}, // doorless — visit only, fine for summon point
 	})
 	handles.VillageObjects.Seed(map[sim.VillageObjectID]*sim.VillageObject{
 		"square": {

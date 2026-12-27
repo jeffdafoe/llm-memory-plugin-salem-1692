@@ -148,6 +148,8 @@ func TestBloomeryWoodpileMigration_Integration(t *testing.T) {
 		}
 	}
 
+	// The template is migrated to head, where this kind is solid (LLM-1579).
+	exec(readMigrationsFile(t, "LLM-1584b-solid-props_down.sql"))
 	checkCatalog("fresh database")
 
 	// The pile as it stands live: in Wood Pile (Large), owned by the
