@@ -110,6 +110,7 @@ jobs:
               #
               # -timeout is Go's limit for one package. Its default of 10 minutes
               # is too close: sim/villagegen has taken up to 525 s here. The job's
-              # own limit (timeout-minutes above) is longer, so that a test that
-              # hangs still ends with Go's stack traces.
+              # own limit (timeout-minutes above) is 10 minutes longer. That gives
+              # Go time to print stack traces for a test that hangs, if its package
+              # starts within the first 10 minutes of the job.
               run: go test -race -count=1 -timeout 20m ./...
