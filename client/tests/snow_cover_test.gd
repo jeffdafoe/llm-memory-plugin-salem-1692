@@ -4,8 +4,8 @@ extends SceneTree
 ## placed objects. What it pins:
 ##
 ##  1. Which sprites take the snow: an asset with no season art (a house, a
-##     fence, a Tiny Swords pine, a crop) does; an asset with season art (a
-##     maple, a bush) shows snow through its own snowy states and does not.
+##     fence, a crop) does; an asset with season art (a maple, a bush)
+##     shows snow through its own snowy states and does not.
 ##  2. The material follows the tier: none while no snow lies (no shader cost
 ##     out of snow), one shared material at a depth per tier while it does, on
 ##     sprites placed before AND after the tier changed.
