@@ -1,5 +1,5 @@
--- LLM-1559 down: the pack's row again, as it was on 2026-12-27. The older downs
--- that bring back its assets and its sheep need it.
+-- LLM-1559 down: the three rows again, as they were on 2026-12-27. The older downs
+-- that bring back the Tiny Swords assets and sheep need theirs.
 --
 -- The pictures do not come back with it, and must not go back on a public server.
 -- After those older downs (LLM-1071, LLM-1240, LLM-1295, LLM-1299, LLM-1309,
@@ -8,5 +8,7 @@
 -- take tilesets/tiny-swords/ from the git history of the private tiles repo.
 
 INSERT INTO tileset_pack (id, name, url)
-VALUES ('tiny-swords', 'Tiny Swords', 'https://pixelfrog-assets.itch.io/tiny-swords')
+VALUES ('mystic-woods', 'Mystic Woods', 'https://game-endeavor.itch.io/mystic-woods'),
+       ('rgs-cc0', 'CC0 Top Down Tileset', 'https://rgs-dev.itch.io/cc0-top-down-tileset-template'),
+       ('tiny-swords', 'Tiny Swords', 'https://pixelfrog-assets.itch.io/tiny-swords')
 ON CONFLICT (id) DO NOTHING;
