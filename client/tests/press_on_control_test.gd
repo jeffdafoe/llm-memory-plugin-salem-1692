@@ -14,7 +14,9 @@ extends SceneTree
 const TESTS := [
     "_test_open_ground_walks",
     "_test_unregistered_control_does_not_walk",
-    "_test_label_box_inside_a_panel_does_not_walk",
+    "_test_mouse_alone",
+    "_test_box_inside_a_panel_does_not_walk",
+    "_test_box_under_a_2d_node_in_a_panel",
     "_test_full_screen_boxes_let_the_walk_through",
     "_test_hidden_control_walks",
     "_test_tooltip_walks",
@@ -158,14 +160,52 @@ func _test_unregistered_control_does_not_walk() -> void:
     _done()
 
 
+## Clicks with no touch and no mouse motion before them: each has to find its own
+## control.
+func _test_mouse_alone() -> void:
+    var button: Button = _add(Button.new(), Rect2(300, 300, 200, 200))
+    var pressed := [0]
+    button.pressed.connect(func(): pressed[0] += 1)
+    await process_frame
+    var beside := Vector2(600, 400)
+    _check("ground, button, ground", [await _click(beside), await _click(GROUND), await _click(beside)], [1, 0, 1])
+    _check("the button is pressed once", pressed[0], 1)
+    _done()
+
+
 ## A container lets the mouse through to its parent (MOUSE_FILTER_PASS), so the
 ## control right under the pointer is not the one that stops the press.
-func _test_label_box_inside_a_panel_does_not_walk() -> void:
+func _test_box_inside_a_panel_does_not_walk() -> void:
     var panel := _add(PanelContainer.new(), Rect2(300, 300, 200, 200))
-    panel.add_child(MarginContainer.new())
+    var box := MarginContainer.new()
+    panel.add_child(box)
     await process_frame
-    _check("the box inside is under the pointer", panel.get_child(0).get_global_rect().has_point(GROUND), true)
-    _check("a press on it does not walk", await _taps(GROUND), [0, 0])
+    _check("a press on the box does not walk", await _taps(GROUND), [0, 0])
+    _check("the box was the control under the pointer", root.gui_get_hovered_control() == box, true)
+    _done()
+
+
+## Godot hands a press up through a 2D node between two controls (the talk
+## panel's grip hangs from one), but not past a control set as top-level.
+func _test_box_under_a_2d_node_in_a_panel() -> void:
+    var panel := _add(Panel.new(), Rect2(300, 300, 200, 200))
+    var got := [0]
+    panel.gui_input.connect(func(event: InputEvent):
+        if event is InputEventMouseButton and event.pressed:
+            got[0] += 1)
+    var between := Node2D.new()
+    panel.add_child(between)
+    var box := _add(MarginContainer.new(), Rect2(0, 0, 200, 200), between)
+    await process_frame
+    _check("a press on the box does not walk", await _click(GROUND), 0)
+    _check("the box was the control under the pointer", root.gui_get_hovered_control() == box, true)
+    _check("the panel gets the press", got[0], 1)
+    box.top_level = true
+    box.position = Vector2(300, 300)
+    await process_frame
+    _check("a press on a top-level box walks", await _click(GROUND), 1)
+    _check("the top-level box was under the pointer", root.gui_get_hovered_control() == box, true)
+    _check("the panel does not get that press", got[0], 1)
     _done()
 
 
