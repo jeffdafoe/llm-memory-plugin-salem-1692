@@ -89,7 +89,9 @@ type crossing struct {
 }
 
 // findCrossings lists every place the bridge fits, by bank: water under the
-// deck and dry ground at both ends, on each row the deck covers.
+// deck and dry ground at both ends, on each row the deck covers. The ground must be
+// drawn dry there too, half a tile right of and below the stored tiles. So the deck must
+// reach one tile over the east bank, and the row above it must be dry at its ends.
 func (b *builder) findCrossings() {
 	b.sites = map[sim.TilePos][]crossing{}
 	if len(b.plan.bridges) == 0 {
@@ -108,6 +110,11 @@ func (b *builder) findCrossings() {
 			fits := true
 			for row := deck.y0; row <= deck.y1; row++ {
 				if isWater(b.land[row*mapW+deck.x0-1]) || isWater(b.land[row*mapW+deck.x1+1]) {
+					fits = false
+				}
+			}
+			for row := deck.y0 - 1; row <= deck.y1; row++ {
+				if isWater(b.land[row*mapW+deck.x0-1]) || isWater(b.land[row*mapW+deck.x1]) {
 					fits = false
 				}
 			}

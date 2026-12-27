@@ -6,7 +6,8 @@
 // The land and the water stay, mirrored on either axis by the seed. The roads
 // come up, the buildings are placed by what they are (place.go), and new roads
 // are laid to them (roads.go). A place of many separate pieces, such as the burying
-// ground, moves whole (yards.go). Thick woods close the edge of the map (woods.go). Every layout is checked by the engine's own walk
+// ground, moves whole (yards.go). What a player sees of it all has rules of its own
+// (pictures.go). Thick woods close the edge of the map (woods.go). Every layout is checked by the engine's own walk
 // grid (verify.go), and one that fails is drawn again.
 package villagegen
 
