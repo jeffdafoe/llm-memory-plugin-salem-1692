@@ -776,6 +776,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// (buy or sell), and — for the tool gate — whether the visitor's commerce is confined to
 	// talk-only right now (not co-present with his errand keeper or a tavern/inn).
 	p.ErrandVisit = buildErrandVisit(snap, actorID, actorSnap, p.Surroundings.HuddleMembers)
+	markMeans(&p, snap, actorID, actorSnap)
 	// LLM-717: a trader at the wright's shop with stones in his pack is the buy
 	// the rounds line points at. The shortage peddler (LLM-657) arrives exactly
 	// when no resident sells one, so without this the line would read "nobody
@@ -5516,10 +5517,14 @@ func buildCountersAwaitingMyResponse(snap *sim.Snapshot, subject sim.ActorID, su
 	for _, id := range ids {
 		e := snap.PayLedger[id]
 		coins := max(subjectSnap.SpendableCoins(sim.SaleCoinUse(snap.ItemKinds, subjectSnap.Needs, subject, e.SaleLines(), e.ConsumeNow, e.ConsumerIDs)), 0)
+		due := e.CounterAmount
+		if e.Deposit > 0 {
+			due = min(due, e.Deposit) // he takes it with the same deposit, and owes the rest
+		}
 		views = append(views, CounterOfferView{
-			// A deposit on the offer means that not all of the price falls due now.
-			ShortOfCoin:   e.CounterAmount > coins && e.Deposit <= 0,
+			ShortOfCoin:   due > coins,
 			Coins:         coins,
+			Goods:         holdsBarterableGoods(snap, subject, subjectSnap),
 			LedgerID:      e.ID,
 			SellerName:    resolveSeller(e.SellerID),
 			Item:          e.ItemKind,

@@ -1,6 +1,7 @@
 package perception
 
 import (
+	"context"
 	"regexp"
 	"strconv"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/mem"
 )
 
 // quote_short_golden_test.go — LLM-1598: what somebody reads of an offer that his purse does
@@ -71,8 +73,16 @@ func tavernOffersScenario(buyer sim.ActorID, tune func(*sim.ActorSnapshot), offe
 			members[id] = struct{}{}
 		}
 		tune(actors[buyer])
+		recipes := map[sim.ItemKind]*sim.ItemRecipe{}
+		for _, o := range offers {
+			if o.makeToOrder { // he can be asked to make it
+				kind := o.lines[0].ItemKind
+				recipes[kind] = &sim.ItemRecipe{OutputItem: kind, OutputQty: 1, RateQty: 5, RatePerHours: 1}
+				john.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: kind, Source: sim.RestockSourceProduce, Max: 50}}}
+			}
+		}
 		snap := &sim.Snapshot{
-			PublishedAt: published, LocalMinuteOfDay: &now, NeedThresholds: sim.NeedThresholds{}, ItemKinds: shortKinds(), Actors: actors,
+			PublishedAt: published, LocalMinuteOfDay: &now, NeedThresholds: sim.NeedThresholds{}, ItemKinds: shortKinds(), Recipes: recipes, Actors: actors,
 			Quotes: map[sim.QuoteID]*sim.SceneQuote{}, Scenes: map[sim.SceneID]*sim.Scene{},
 			Huddles:    map[sim.HuddleID]*sim.Huddle{"h1": {ID: "h1", Members: members}},
 			Structures: map[sim.StructureID]*sim.Structure{shortTavern: plainStructure(shortTavern, "Tavern")},
@@ -138,6 +148,16 @@ func init() {
 			build: tavernOffersScenario(shortCarter, coinsOf(36, 16, 16), nails, stew, cakes),
 		},
 		perceptionScenario{
+			name: "visitor_two_coins_short_of_a_supper",
+			summary: "LLM-1598: 8 coins kept for bed and board, and a 10-coin supper. He may ask for a part of it with what he " +
+				"has, and the call says consume_now true: those coins pay for nothing to carry off. He has goods to trade too, " +
+				"so the line gives him two ways and tells him to choose one.",
+			build: tavernOffersScenario(shortCarter, func(a *sim.ActorSnapshot) {
+				coinsOf(8, 8, 8)(a)
+				a.Inventory["firewood"] = 2
+			}, supper),
+		},
+		perceptionScenario{
 			name: "villager_two_coins_short_of_an_offer",
 			summary: "LLM-1598: the rule holds for villagers. Lewis Walker has 8 coins, and a 10-coin supper stands in his name. " +
 				"He reads that he has not the coin for it and that he may ask for a part of it with what he has.",
@@ -166,7 +186,7 @@ var (
 
 // TestGoldensNeverAskForCoinsHeCannotSpend — LLM-1598, over the whole matrix: no prompt tells
 // its subject to pay an amount that he cannot spend. A named quote is held against what he can
-// put into that very purchase; for any other call it is all he can spend.
+// put into that very purchase, and any other call against what its own terms make it.
 func TestGoldensNeverAskForCoinsHeCannotSpend(t *testing.T) {
 	quotes, others := 0, 0
 	for _, sc := range perceptionScenarios {
@@ -192,8 +212,16 @@ func TestGoldensNeverAskForCoinsHeCannotSpend(t *testing.T) {
 						continue // below
 					}
 					others++
-					if n, _ := strconv.Atoi(m[1]); n > a.SpendableCoins(sim.CoinForBoard) {
-						t.Errorf("he can spend %d, and reads: %s", a.SpendableCoins(sim.CoinForBoard), call)
+					// Coins for bed and board pay only for a room, or for food that the call says is to
+					// be had here. The amount can stand before that, so read the whole sentence.
+					use := sim.CoinForGoods
+					sentence := line[strings.Index(line, call):]
+					sentence, _, _ = strings.Cut(sentence, ".")
+					if strings.Contains(sentence, "consume_now true") || strings.Contains(sentence, "nights_stay") {
+						use = sim.CoinForBoard
+					}
+					if n, _ := strconv.Atoi(m[1]); n > a.SpendableCoins(use) {
+						t.Errorf("he can spend %d, and reads: %s", a.SpendableCoins(use), sentence)
 					}
 				}
 				for _, m := range quoteCallPattern.FindAllStringSubmatch(line, -1) {
@@ -227,20 +255,141 @@ func TestGoldensNeverAskForCoinsHeCannotSpend(t *testing.T) {
 
 // A counter whose price he cannot pay is not there to be taken.
 func TestCounterBeyondThePurse(t *testing.T) {
-	render := func(coins int) string {
-		snap, buyer, _ := tavernOffersScenario(shortLewis, func(a *sim.ActorSnapshot) { a.Coins = coins })()
-		snap.PayLedger = map[sim.LedgerID]*sim.PayLedgerEntry{7: {
-			ID: 7, BuyerID: buyer, SellerID: shortJohn, ItemKind: "stew", Qty: 1, ConsumeNow: true, Amount: 4, CounterAmount: 9,
-			State: sim.PayLedgerStateCountered, SceneID: "sc1", HuddleID: "h1", ResolvedAt: snap.PublishedAt.Add(-time.Minute),
-		}}
-		return combinedPrompt(Render(Build(snap, buyer, nil), DefaultRenderConfig()))
+	const (
+		take   = "To take a counter, make a fresh offer at their terms"
+		answer = "You can answer with what you do have"
+		giveUp = "You have nothing to answer with, so let it go."
+	)
+	for _, tc := range []struct {
+		name    string
+		coins   int
+		wood    int
+		deposit int
+		want    string
+	}{
+		{"he has it", 9, 0, 0, take},
+		{"he has some", 6, 0, 0, answer},
+		{"he has goods", 0, 2, 0, answer},
+		{"he has nothing", 0, 0, 0, giveUp},
+		{"his deposit is what falls due", 6, 0, 5, take},
+		{"nor has he the deposit", 4, 0, 5, answer},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap, buyer, _ := tavernOffersScenario(shortLewis, func(a *sim.ActorSnapshot) {
+				a.Coins, a.Inventory["firewood"] = tc.coins, tc.wood
+			})()
+			snap.PayLedger = map[sim.LedgerID]*sim.PayLedgerEntry{7: {
+				ID: 7, BuyerID: buyer, SellerID: shortJohn, ItemKind: "nail", Qty: 3, Amount: 6, Deposit: tc.deposit, CounterAmount: 9,
+				State: sim.PayLedgerStateCountered, SceneID: "sc1", HuddleID: "h1", ResolvedAt: snap.PublishedAt.Add(-time.Minute),
+			}}
+			got := combinedPrompt(Render(Build(snap, buyer, nil), DefaultRenderConfig()))
+			for _, line := range []string{take, answer, giveUp} {
+				if strings.Contains(got, line) != (line == tc.want) {
+					t.Errorf("says %q = %t:\n%s", line, line != tc.want, got)
+				}
+			}
+			if strings.Contains(got, "so you cannot take it at that") != (tc.want != take) {
+				t.Errorf("the counter itself:\n%s", got)
+			}
+		})
 	}
-	const take = "To take a counter, make a fresh offer at their terms"
-	if short := render(6); strings.Contains(short, take) || !strings.Contains(short, "You have only 6 coins for this, so you cannot take it at that.") ||
-		!strings.Contains(short, "in_response_to") {
-		t.Errorf("9 asked of 6 coins:\n%s", short)
+}
+
+// A trader, and a man without a bed, are told to pay only with what they have.
+func TestTradingCuesNameWhatHeHas(t *testing.T) {
+	errand := func(e RoundsErrand) string {
+		var b strings.Builder
+		e.AtShop, e.KeeperName, e.ShopLabel, e.GoodKind, e.GoodLabel = true, "Josiah Thorne", "General Store", "milk", "milk"
+		renderRoundsErrand(&b, &e, false)
+		return b.String()
 	}
-	if can := render(9); !strings.Contains(can, take) || strings.Contains(can, "cannot take it") {
-		t.Errorf("9 asked of 9 coins:\n%s", can)
+	bed := func(m payMeans) string {
+		var b strings.Builder
+		renderTravelerSeekBed(&b, &TravelerSeekBedView{KeeperName: "John Ellis", InnLabel: "the Tavern", Means: m})
+		return b.String()
+	}
+	visit := func(m payMeans) string {
+		var b strings.Builder
+		renderErrandVisit(&b, &ErrandVisitView{TraderName: "Tobias Hewes", Sell: true, Means: m})
+		return b.String()
+	}
+	for name, cue := range map[string]func(payMeans) string{
+		"a factor":         func(m payMeans) string { return errand(RoundsErrand{Means: m}) },
+		"a buyer":          func(m payMeans) string { return errand(RoundsErrand{Buy: true, Means: m}) },
+		"a keg's buyer":    func(m payMeans) string { return errand(RoundsErrand{Buy: true, One: true, AskPrice: 40, Means: m}) },
+		"a bed":            bed,
+		"a factor's visit": visit,
+	} {
+		if got := cue(payWithCoin); !strings.Contains(got, "coins in amount") {
+			t.Errorf("%s, with coin: %s", name, got)
+		}
+		if got := cue(payWithGoods); strings.Contains(got, "coins in amount") || !strings.Contains(got, "in pay_items") {
+			t.Errorf("%s, with goods only: %s", name, got)
+		}
+		if got := cue(payWithNothing); strings.Contains(got, "pay_with_item") {
+			t.Errorf("%s, with nothing: %s", name, got)
+		}
+	}
+}
+
+// The deposit that the line names is one that the take accepts, and it is named only while the
+// goods are still to be made. A villager with 8 coins, and a lot of 2 nails for 12.
+func TestDepositInTheOfferLineIsHonored(t *testing.T) {
+	repo, handles := mem.NewRepository()
+	handles.ItemKinds.Seed(shortKinds())
+	handles.Recipes.Seed(map[sim.ItemKind]*sim.ItemRecipe{"nail": {OutputItem: "nail", OutputQty: 1, RateQty: 5, RatePerHours: 1}})
+	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
+		shortLewis: {ID: shortLewis, DisplayName: "Lewis Walker", Kind: sim.KindNPCShared, State: sim.StateIdle, Coins: 8,
+			CurrentHuddleID: "h1", RecentActions: sim.NewRingBuffer[sim.Action](4)},
+		shortJohn: {ID: shortJohn, DisplayName: "John Ellis", Kind: sim.KindNPCStateful, State: sim.StateIdle, CurrentHuddleID: "h1",
+			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "nail", Source: sim.RestockSourceProduce, Max: 50}}},
+			RecentActions: sim.NewRingBuffer[sim.Action](4)},
+	})
+	w, err := sim.LoadWorld(t.Context(), repo)
+	if err != nil {
+		t.Fatalf("LoadWorld: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { w.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	at := time.Now().UTC()
+	set := func(fn func(*sim.World)) {
+		t.Helper()
+		if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) { fn(world); return nil, nil }}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(func(world *sim.World) {
+		world.Huddles["h1"] = &sim.Huddle{ID: "h1", StartedAt: at, Members: map[sim.ActorID]struct{}{shortLewis: {}, shortJohn: {}}}
+		world.Scenes["sc1"] = &sim.Scene{ID: "sc1", OriginAt: at, Bound: sim.NewUnboundedBound(), Huddles: map[sim.HuddleID]struct{}{"h1": {}}}
+	})
+	res, err := w.Send(sim.SceneQuoteCreate(shortJohn, []sim.QuoteLineInput{{ItemName: "nail", Qty: 2}}, 12, false, "Lewis Walker", nil, at))
+	if err != nil {
+		t.Fatalf("SceneQuoteCreate: %v", err)
+	}
+	id := res.(sim.SceneQuoteCreateResult).QuoteID
+	line := func() string {
+		snap := w.Published()
+		for _, l := range strings.Split(combinedPrompt(Render(Build(snap, shortLewis, nil), DefaultRenderConfig())), "\n") {
+			if strings.Contains(l, "(quote_id ") {
+				return l
+			}
+		}
+		return ""
+	}
+	set(func(world *sim.World) { world.Actors[shortJohn].Inventory = map[sim.ItemKind]int{"nail": 2} })
+	if got := line(); got == "" || strings.Contains(got, "deposit") {
+		t.Errorf("he holds both nails, so they are handed over at once: %q", got)
+	}
+	set(func(world *sim.World) { delete(world.Actors[shortJohn].Inventory, "nail") })
+	got := line()
+	m := depositPattern.FindStringSubmatch(got)
+	if m == nil {
+		t.Fatalf("nothing is made yet, and the line names no deposit: %q", got)
+	}
+	deposit, _ := strconv.Atoi(m[1])
+	if _, err := w.Send(sim.PayWithItem(shortLewis, "John Ellis", "nail", 2, 12, false, nil, nil, id, 0, "", at, sim.PayWithItemOpts{Deposit: deposit})); err != nil {
+		t.Errorf("the deposit of %d that he read: %v", deposit, err)
 	}
 }

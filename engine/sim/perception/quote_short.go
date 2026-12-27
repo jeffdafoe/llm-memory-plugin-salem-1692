@@ -26,6 +26,9 @@ type QuoteShort struct {
 	Deposit bool
 	// Goods: the subject has goods to spare, and this can be paid for with goods.
 	Goods bool
+	// ConsumeNow: the offer is for food to have here. An offer of his own for it has to say so
+	// too, or his bed-and-board coins would not pay for it.
+	ConsumeNow bool
 }
 
 // buildQuoteShorts judges every offer that the subject can read this turn: those that stand,
@@ -45,7 +48,7 @@ func buildQuoteShorts(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.
 		if amount <= coins {
 			return
 		}
-		short := QuoteShort{Coins: coins}
+		short := QuoteShort{Coins: coins, ConsumeNow: consumeNow}
 		except, work := sim.ItemKind(""), false
 		if len(lines) == 1 {
 			except = lines[0].ItemKind
@@ -60,12 +63,13 @@ func buildQuoteShorts(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.
 		out[id] = short
 	}
 	for id, q := range snap.Quotes {
-		if q != nil && q.State == sim.SceneQuoteStateActive && q.SellerID != subject && (q.TargetBuyer == "" || q.TargetBuyer == subject) {
+		if standing(q) && q.SellerID != subject && (q.TargetBuyer == "" || q.TargetBuyer == subject) {
 			judge(id, q.SellerID, q.Lines, q.Amount, q.ConsumeNow, q.MakeToOrder, q.ConsumerIDs)
 		}
 	}
 	for _, w := range warrants {
-		if r, ok := w.Reason.(sim.SceneQuoteTargetedWarrantReason); ok {
+		// The quote itself is the better witness while it stands.
+		if r, ok := w.Reason.(sim.SceneQuoteTargetedWarrantReason); ok && !standing(snap.Quotes[r.QuoteID]) {
 			judge(r.QuoteID, r.SellerID, r.Lines, r.Amount, r.ConsumeNow, r.MakeToOrder, r.ConsumerIDs)
 		}
 	}
@@ -75,12 +79,14 @@ func buildQuoteShorts(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.
 	return out
 }
 
+func standing(q *sim.SceneQuote) bool { return q != nil && q.State == sim.SceneQuoteStateActive }
+
 // sellerMustMake reports whether the seller of a make-to-order lot still has some of it to
-// make. Once he holds it all it is handed over at the sale, and a deposit counts for nothing
-// (sim.DepositHonored).
+// make: what isCommissionOrder asks at the take, over the snapshot. Once he holds it all it is
+// handed over at the sale, and a deposit counts for nothing (sim.DepositHonored).
 func sellerMustMake(snap *sim.Snapshot, seller sim.ActorID, ln sim.QuoteLine, consumers []sim.ActorID) bool {
 	s := snap.Actors[seller]
-	if s == nil {
+	if s == nil || !sim.CommissionableOffer(snap.Recipes, snap.ItemKinds, s.RestockPolicy, ln.ItemKind, false, false, false) {
 		return false
 	}
 	spare := sim.SpareQty(s.Inventory, sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, seller, s)), ln.ItemKind)
@@ -100,6 +106,10 @@ func quoteShortInstruction(quoteID sim.QuoteID, lines []sim.QuoteLine, amount in
 	if ability.pay != PayAvailable {
 		return lead
 	}
+	eat := ""
+	if short.ConsumeNow {
+		eat = ", with consume_now true"
+	}
 	var ways []string
 	forSelf := len(ability.buyFor) == 0
 	if len(lines) == 1 {
@@ -113,15 +123,15 @@ func quoteShortInstruction(quoteID sim.QuoteID, lines []sim.QuoteLine, amount in
 			ways = append(ways, fmt.Sprintf("You can put down %s now and owe the rest until it is done: call pay_with_item with quote_id %d, %s, amount %d, and deposit %d.",
 				coinsPhrase(short.Coins), quoteID, terms, amount, short.Coins))
 		default:
-			ways = append(ways, fmt.Sprintf("You have %s to put to it, and may offer that: call pay_with_item with no quote_id, %s, and amount %d.",
-				coinsPhrase(short.Coins), terms, short.Coins))
+			ways = append(ways, fmt.Sprintf("You have %s to put to it, and may offer that: call pay_with_item with no quote_id, %s, and amount %d%s.",
+				coinsPhrase(short.Coins), terms, short.Coins, eat))
 		}
 		if short.Goods && forSelf && ability.canBarter {
 			ways = append(ways, fmt.Sprintf("You could offer goods you carry instead: call offer_trade with the goods you'll give and want_item %q.", string(lines[0].ItemKind)))
 		}
 	} else {
 		if worthOffering(short.Coins, amount) {
-			ways = append(ways, fmt.Sprintf("You have %s to put to it, and may ask for a part of it: call pay_with_item with no quote_id, the goods you want in lines, and an amount up to %d.", coinsPhrase(short.Coins), short.Coins))
+			ways = append(ways, fmt.Sprintf("You have %s to put to it, and may ask for a part of it: call pay_with_item with no quote_id, the goods you want in lines, and an amount up to %d%s.", coinsPhrase(short.Coins), short.Coins, eat))
 		}
 		if short.Goods && ability.canBarter {
 			ways = append(ways, "You could offer goods you carry instead: call pay_with_item with no quote_id, the goods you want in lines, and what you give in pay_items.")
@@ -130,5 +140,50 @@ func quoteShortInstruction(quoteID sim.QuoteID, lines []sim.QuoteLine, amount in
 	if len(ways) == 0 {
 		return lead + " Tell them so, or let it pass."
 	}
+	if len(ways) > 1 {
+		lead += " Choose one."
+	}
 	return lead + " " + strings.Join(ways, " ") + " Or let it pass."
+}
+
+// payMeans is what somebody could pay with at all, for a cue that tells him to buy at no named
+// price. The zero value is coin.
+type payMeans string
+
+const (
+	payWithCoin    payMeans = ""
+	payWithGoods   payMeans = "goods"
+	payWithNothing payMeans = "nothing"
+)
+
+func meansToPay(snap *sim.Snapshot, id sim.ActorID, a *sim.ActorSnapshot, use sim.CoinUse) payMeans {
+	switch {
+	case a.SpendableCoins(use) > 0:
+		return payWithCoin
+	case holdsBarterableGoods(snap, id, a):
+		return payWithGoods
+	default:
+		return payWithNothing
+	}
+}
+
+// arg names the argument to pay with. Nobody with nothing to pay with is told to pay.
+func (m payMeans) arg() string {
+	if m == payWithGoods {
+		return "goods you carry in pay_items (you have no coin for this)"
+	}
+	return "coins in amount"
+}
+
+// markMeans tells the trading cues what the subject has to pay with.
+func markMeans(p *Payload, snap *sim.Snapshot, id sim.ActorID, a *sim.ActorSnapshot) {
+	if p.TravelerRounds != nil && p.TravelerRounds.Errand != nil {
+		p.TravelerRounds.Errand.Means = meansToPay(snap, id, a, sim.CoinForGoods)
+	}
+	if p.TravelerSeekBed != nil {
+		p.TravelerSeekBed.Means = meansToPay(snap, id, a, sim.CoinForBoard)
+	}
+	if p.ErrandVisit != nil {
+		p.ErrandVisit.Means = meansToPay(snap, id, a, sim.CoinForGoods)
+	}
 }

@@ -440,7 +440,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	renderTravelerRounds(&ephemeral, p.TravelerRounds)
 	// Merchant errand keeper-facing cue (LLM-455): the counterparty keeper's "a trader's come
 	// to deal" surface (buy or sell). The trader's own errand steer is folded into the rounds cue.
-	renderErrandVisit(&ephemeral, p.ErrandVisit, p.Actor.Coins)
+	renderErrandVisit(&ephemeral, p.ErrandVisit)
 	// Equipment service (LLM-648): the owner's due-gear standing fact (+ the
 	// act-now imperative when a wright is co-present) and the wright's own
 	// rounds steer.
@@ -5478,7 +5478,7 @@ func renderCountersAwaitingMyResponse(b *strings.Builder, counters []CounterOffe
 		return
 	}
 	b.WriteString("## A counter to your offer\n")
-	payable := false
+	payable, tender := false, false
 	for i, c := range counters {
 		seller := sanitizeInline(c.SellerName)
 		if seller == "" {
@@ -5498,10 +5498,15 @@ func renderCountersAwaitingMyResponse(b *strings.Builder, counters []CounterOffe
 		// LLM-1598: a counter he cannot pay is not there to be taken.
 		if c.ShortOfCoin {
 			fmt.Fprintf(b, " You have only %s for this, so you cannot take it at that.", coinsPhrase(c.Coins))
+			tender = tender || c.Coins > 0 || c.Goods
 		} else {
 			payable = true
 		}
 		b.WriteString("\n")
+	}
+	if !payable && !tender {
+		b.WriteString("You have nothing to answer with, so let it go.\n")
+		return
 	}
 	if !payable {
 		b.WriteString("You can answer with what you do have: make a fresh offer with pay_with_item, setting in_response_to to the offer id above. Or you may simply let it go.\n")

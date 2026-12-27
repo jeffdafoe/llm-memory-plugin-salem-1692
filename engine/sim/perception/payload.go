@@ -1427,9 +1427,11 @@ type CounterOfferView struct {
 	People          int             // how many people each get those Lines; 0 or 1 is the buyer alone
 	CounterAmount   int
 	CounterPayItems []sim.ItemKindQty
-	// ShortOfCoin: the subject cannot pay CounterAmount. Coins is what he could (LLM-1598).
+	// ShortOfCoin: the subject cannot pay CounterAmount. Coins is what he could, and Goods is
+	// set when he has goods to spare (LLM-1598).
 	ShortOfCoin bool
 	Coins       int
+	Goods       bool
 }
 
 // WaitingLaborOfferView is one pending offer of work now whose worker is at a timed task.

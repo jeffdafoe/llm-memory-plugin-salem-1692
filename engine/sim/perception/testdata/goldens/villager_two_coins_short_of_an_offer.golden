@@ -20,7 +20,7 @@ It is about 6:15 in the evening.
 - No coin has passed between you and John Ellis.
 
 ## Offers made to you
-1. John Ellis has 1 bowl of stew and 1 mug of cider set out for you at 10 coins, to eat here (it can't be carried away) — it still stands. You have not the coin for it (quote_id 2). You have 8 coins to put to it, and may ask for a part of it: call pay_with_item with no quote_id, the goods you want in lines, and an amount up to 8. Or let it pass.
+1. John Ellis has 1 bowl of stew and 1 mug of cider set out for you at 10 coins, to eat here (it can't be carried away) — it still stands. You have not the coin for it (quote_id 2). You have 8 coins to put to it, and may ask for a part of it: call pay_with_item with no quote_id, the goods you want in lines, and an amount up to 8, with consume_now true. Or let it pass.
 ## What you can eat or drink
 John Ellis is here with you, carrying journeycake (a small bite) — you could offer to buy it from them now with pay_with_item, paying with coins or goods you carry (pay_items). No need to walk anywhere.
 John Ellis is here with you, carrying stew (a small bite) — you could offer to buy it from them now with pay_with_item, paying with coins or goods you carry (pay_items). No need to walk anywhere.
