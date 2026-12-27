@@ -4897,11 +4897,13 @@ func _draw_door_note(pinned: Node2D) -> void:
     edge.color = Color(0.45, 0.35, 0.22)
     edge.size = Vector2(8, 10)
     edge.position = Vector2(-4, -5)
+    edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
     pinned.add_child(edge)
     var paper := ColorRect.new()
     paper.color = Color(0.93, 0.87, 0.72)
     paper.size = Vector2(6, 8)
     paper.position = Vector2(-3, -4)
+    paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
     pinned.add_child(paper)
 
 

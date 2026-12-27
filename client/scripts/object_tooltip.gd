@@ -45,6 +45,8 @@ func _ready() -> void:
 
     _tooltip_panel = PanelContainer.new()
     _tooltip_panel.visible = false
+    # Nothing to press: a click on it is meant for the village behind (LLM-828).
+    _tooltip_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
     var style = StyleBoxFlat.new()
     style.bg_color = COLOR_BG
