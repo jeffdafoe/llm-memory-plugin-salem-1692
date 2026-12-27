@@ -3,7 +3,7 @@ You are Master Whitcombe, a carter making your way through Salem. You hail from 
 # Your turn
 
 ## Since your last turn
-1. John Ellis offers you 1 bowl of stew and 1 mug of cider for 10 coins, to eat here (it can't be carried away). You have not the coin for it (quote_id 2). You could offer goods you carry instead: call pay_with_item with no quote_id, the goods you want in lines, and what you give in pay_items. Or let it pass. (just now)
+1. John Ellis offers you 1 bowl of stew and 1 mug of cider for 10 coins, to eat here (it can't be carried away). You have not the coin for it (quote_id 2). You could offer goods you carry instead: call pay_with_item with no quote_id, the goods you want in lines, and what you give in pay_items, with consume_now true. Or let it pass. (just now)
 
 
 ## You

@@ -5521,7 +5521,15 @@ func buildCountersAwaitingMyResponse(snap *sim.Snapshot, subject sim.ActorID, su
 		if e.Deposit > 0 {
 			due = min(due, e.Deposit) // he takes it with the same deposit, and owes the rest
 		}
+		var goodsShort []sim.ItemKindQty
+		spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, subject, subjectSnap))
+		for _, pi := range e.CounterPayItems {
+			if sim.SpareQty(subjectSnap.Inventory, spokenFor, pi.Kind) < pi.Qty {
+				goodsShort = append(goodsShort, pi)
+			}
+		}
 		views = append(views, CounterOfferView{
+			GoodsShort:    goodsShort,
 			ShortOfCoin:   due > coins,
 			Coins:         coins,
 			Goods:         holdsBarterableGoods(snap, subject, subjectSnap),

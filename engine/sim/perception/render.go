@@ -5498,10 +5498,12 @@ func renderCountersAwaitingMyResponse(b *strings.Builder, counters []CounterOffe
 		// LLM-1598: a counter he cannot pay is not there to be taken.
 		if c.ShortOfCoin {
 			fmt.Fprintf(b, " You have only %s for this, so you cannot take it at that.", coinsPhrase(c.Coins))
-			tender = tender || c.Coins > 0 || c.Goods
+		} else if len(c.GoodsShort) > 0 {
+			fmt.Fprintf(b, " You have not %s to give, so you cannot take it at that.", formatOfferPayment(0, c.GoodsShort, nouns))
 		} else {
 			payable = true
 		}
+		tender = tender || c.Coins > 0 || c.Goods
 		b.WriteString("\n")
 	}
 	if !payable && !tender {

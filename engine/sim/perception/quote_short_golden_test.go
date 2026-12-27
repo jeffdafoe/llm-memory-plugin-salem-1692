@@ -265,23 +265,32 @@ func TestCounterBeyondThePurse(t *testing.T) {
 		coins   int
 		wood    int
 		deposit int
+		asks    int // bundles of firewood that the counter wants besides, or alone
+		price   int
 		want    string
 	}{
-		{"he has it", 9, 0, 0, take},
-		{"he has some", 6, 0, 0, answer},
-		{"he has goods", 0, 2, 0, answer},
-		{"he has nothing", 0, 0, 0, giveUp},
-		{"his deposit is what falls due", 6, 0, 5, take},
-		{"nor has he the deposit", 4, 0, 5, answer},
+		{"he has it", 9, 0, 0, 0, 9, take},
+		{"he has some", 6, 0, 0, 0, 9, answer},
+		{"he has goods", 0, 2, 0, 0, 9, answer},
+		{"he has nothing", 0, 0, 0, 0, 9, giveUp},
+		{"his deposit is what falls due", 6, 0, 5, 0, 9, take},
+		{"nor has he the deposit", 4, 0, 5, 0, 9, answer},
+		{"goods asked, and he has them", 0, 3, 0, 3, 0, take},
+		{"goods asked, and he has too few", 0, 2, 0, 3, 0, answer},
+		{"goods asked, and he has nothing", 0, 0, 0, 3, 0, giveUp},
+		{"both asked, and he has the coin alone", 9, 0, 0, 3, 9, answer},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			snap, buyer, _ := tavernOffersScenario(shortLewis, func(a *sim.ActorSnapshot) {
 				a.Coins, a.Inventory["firewood"] = tc.coins, tc.wood
 			})()
 			snap.PayLedger = map[sim.LedgerID]*sim.PayLedgerEntry{7: {
-				ID: 7, BuyerID: buyer, SellerID: shortJohn, ItemKind: "nail", Qty: 3, Amount: 6, Deposit: tc.deposit, CounterAmount: 9,
+				ID: 7, BuyerID: buyer, SellerID: shortJohn, ItemKind: "nail", Qty: 3, Amount: 6, Deposit: tc.deposit, CounterAmount: tc.price,
 				State: sim.PayLedgerStateCountered, SceneID: "sc1", HuddleID: "h1", ResolvedAt: snap.PublishedAt.Add(-time.Minute),
 			}}
+			if tc.asks > 0 {
+				snap.PayLedger[7].CounterPayItems = []sim.ItemKindQty{{Kind: "firewood", Qty: tc.asks}}
+			}
 			got := combinedPrompt(Render(Build(snap, buyer, nil), DefaultRenderConfig()))
 			for _, line := range []string{take, answer, giveUp} {
 				if strings.Contains(got, line) != (line == tc.want) {
@@ -390,6 +399,19 @@ func TestDepositInTheOfferLineIsHonored(t *testing.T) {
 	}
 	deposit, _ := strconv.Atoi(m[1])
 	if _, err := w.Send(sim.PayWithItem(shortLewis, "John Ellis", "nail", 2, 12, false, nil, nil, id, 0, "", at, sim.PayWithItemOpts{Deposit: deposit})); err != nil {
-		t.Errorf("the deposit of %d that he read: %v", deposit, err)
+		t.Fatalf("the deposit of %d that he read: %v", deposit, err)
 	}
+	set(func(world *sim.World) {
+		if got := world.Actors[shortLewis].Coins; got != 8-deposit {
+			t.Errorf("he has %d coins left, want %d: the deposit is all that is taken now", got, 8-deposit)
+		}
+		if len(world.Orders) != 1 {
+			t.Fatalf("%d orders, want his one", len(world.Orders))
+		}
+		for _, o := range world.Orders {
+			if due := sim.OrderBalanceDue(o); due != 12-deposit {
+				t.Errorf("%d still due on the order, want %d", due, 12-deposit)
+			}
+		}
+	})
 }

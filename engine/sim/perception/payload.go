@@ -1432,6 +1432,9 @@ type CounterOfferView struct {
 	ShortOfCoin bool
 	Coins       int
 	Goods       bool
+	// GoodsShort are the goods of the counter that the subject cannot give: he holds too few,
+	// or keeps them for a use (sim.SpareQty, as at the pay gate).
+	GoodsShort []sim.ItemKindQty
 }
 
 // WaitingLaborOfferView is one pending offer of work now whose worker is at a timed task.

@@ -134,7 +134,7 @@ func quoteShortInstruction(quoteID sim.QuoteID, lines []sim.QuoteLine, amount in
 			ways = append(ways, fmt.Sprintf("You have %s to put to it, and may ask for a part of it: call pay_with_item with no quote_id, the goods you want in lines, and an amount up to %d%s.", coinsPhrase(short.Coins), short.Coins, eat))
 		}
 		if short.Goods && ability.canBarter {
-			ways = append(ways, "You could offer goods you carry instead: call pay_with_item with no quote_id, the goods you want in lines, and what you give in pay_items.")
+			ways = append(ways, fmt.Sprintf("You could offer goods you carry instead: call pay_with_item with no quote_id, the goods you want in lines, and what you give in pay_items%s.", eat))
 		}
 	}
 	if len(ways) == 0 {
