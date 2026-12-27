@@ -196,18 +196,27 @@ func TestSmithWorkInHand_MakesHisOwnHasteningInput(t *testing.T) {
 	}
 }
 
-// Two goods that need the same tool: which batch breaks it depends on the order, so
-// the batches are given as the most there can be, whatever uses it has left.
-func TestSmithWorkInHand_SharedToolIsNeverExact(t *testing.T) {
+// Two goods that need the same tool, one batch of each: exact while the tool has the
+// uses for both, "at most" when it breaks on the first or when a batch needs two.
+func TestSmithWorkInHand_SharedTool(t *testing.T) {
 	snap, smith := smithFixture(map[sim.ItemKind]int{"nail": 19, "shovel": 2, "whetstone": 4, "horseshoe": 2, "skillet": 5, "water": 9, "hammer": 1})
 	snap.ItemKinds["hammer"] = &sim.ItemKindDef{Name: "hammer", DisplayLabel: "Hammer", DurabilityUses: 10}
 	for _, good := range []sim.ItemKind{"nail", "shovel"} {
 		snap.Recipes[good].Inputs = append(snap.Recipes[good].Inputs, sim.RecipeInput{Item: "hammer", Qty: 1})
 	}
-	v := buildIdleHand(snap, "ezekiel", smith)
-	if v == nil || v.InHand == nil || !v.InHand.MakingsShort || !v.InHand.AtMost || v.InHand.AloneMinutes != 255 {
-		t.Errorf("want at most 255 minutes, got %+v", v)
+	check := func(name string, short bool) {
+		t.Helper()
+		v := buildIdleHand(snap, "ezekiel", smith)
+		if v == nil || v.InHand == nil || v.InHand.MakingsShort != short || v.InHand.AtMost != short || v.InHand.AloneMinutes != 255 {
+			t.Errorf("%s: want 255 minutes, at most = %v, got %+v", name, short, v)
+		}
 	}
+	check("a fresh hammer", false)
+	smith.ToolWear = map[sim.ItemKind]int{"hammer": 1} // uses left
+	check("one use left", true)
+	smith.Inventory["hammer"], smith.ToolWear = 2, nil
+	snap.Recipes["shovel"].Inputs[1].Qty = 2
+	check("a batch that needs two hammers", true)
 }
 
 // An unsold good with no cap has more batches than the projection counts, so what it

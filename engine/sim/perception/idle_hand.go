@@ -272,9 +272,10 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		unsold  bool
 	}
 	goods := make([]goodInHand, len(entries))
-	counted := map[sim.ItemKind]int{} // required inputs of the batches in the figures
-	claimed := map[sim.ItemKind]int{} // every input any batch could take, hastening ones too
-	users := map[sim.ItemKind]int{}   // how many of the goods in the figures need the item
+	counted := map[sim.ItemKind]int{}    // required inputs of the batches in the figures
+	claimed := map[sim.ItemKind]int{}    // every input any batch could take, hastening ones too
+	users := map[sim.ItemKind]int{}      // how many of the goods in the figures need the item
+	mostAtOnce := map[sim.ItemKind]int{} // the most of the item that one of their batches needs
 	for i, e := range entries {
 		g := goodInHand{
 			recipe:  snap.Recipes[e.Item],
@@ -293,6 +294,7 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			if !g.unsold {
 				counted[in.Item] += g.batches * max(in.Qty, 0)
 				users[in.Item]++
+				mostAtOnce[in.Item] = max(mostAtOnce[in.Item], in.Qty)
 			}
 		}
 		for _, si := range g.recipe.SpeedInputs {
@@ -316,10 +318,12 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 	}
 	for item, qty := range counted {
 		short := qty > stores[item]
-		if sim.DurableToolUses(snap.ItemKinds, item) > 0 {
-			// A tool is worn, not used up, and which batch breaks it depends on the
-			// order, so two goods that need one tool are never sure of all their batches.
-			short = users[item] > 1
+		if durability := sim.DurableToolUses(snap.ItemKinds, item); durability > 0 {
+			// A tool is worn, not used up, so its uses are the measure. They settle it
+			// only when a batch needs one tool: a batch that needs two at once can be
+			// stopped by the break of one, and which batch breaks it depends on the order.
+			runway := sim.ToolRunwayUses(stores[item], actorSnap.ToolWear[item], actorSnap.WornSpares[item], durability)
+			short = users[item] > 1 && (mostAtOnce[item] > 1 || int64(qty) > runway)
 		}
 		inHand.MakingsShort = inHand.MakingsShort || short
 	}
