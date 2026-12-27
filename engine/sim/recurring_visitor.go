@@ -409,7 +409,7 @@ func (w *World) pickDueReturner(now time.Time) (*RecurringVisitor, bool) {
 		}
 		// A merchant name, or a man already in the village under his name without
 		// the row linked (a visitor from before the link existed).
-		if isMerchantPersonaName(rv.Name) || namesHere[rv.Name] {
+		if isMerchantPersonaName(rv.Name) || namesHere[rv.Name] || isThisVillage(w, rv.Origin) {
 			continue
 		}
 		if _, here := present[rv.ID]; here {

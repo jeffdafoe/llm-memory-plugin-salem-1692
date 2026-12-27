@@ -267,6 +267,8 @@ const starterLeftOut = `
 var starterSettingsLeftOut = map[string]bool{
 	"agent_ticks_paused":     true, // a pause for maintenance
 	"court_request_mail_to":  true, // an agent of the server's own memory-api
+	"village_id":             true, // which village this is: each has its own
 	"village_month_override": true, // a test aid
+	"village_name":           true, // the installer asks for it
 	"world_timezone":         true, // where the server is
 }

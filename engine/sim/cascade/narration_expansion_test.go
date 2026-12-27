@@ -257,7 +257,7 @@ func TestBuildNarrationExpansionPrompt_CarriesRegisterConstraint(t *testing.T) {
 		Phrases:       []string{"Mind yourself."},
 		CustomerToken: true,
 		Wanted:        3,
-	})
+	}, sim.DefaultVillageName)
 	for _, want := range []string{
 		"must still perform the moment described above",
 		"same social register",

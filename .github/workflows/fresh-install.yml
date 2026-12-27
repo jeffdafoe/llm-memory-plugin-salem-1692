@@ -129,7 +129,7 @@ jobs:
               run: |
                   set -euo pipefail
                   settings="$REPO/infrastructure/local-secrets.yml"
-                  if sudo --preserve-env=HOST,OPENROUTER_KEY expect .github/scripts/fresh-install.exp all nobody | tee "$RUNNER_TEMP/wrong.log"; then
+                  if sudo --preserve-env=HOST,OPENROUTER_KEY expect .github/scripts/fresh-install.exp all nobody Beverly | tee "$RUNNER_TEMP/wrong.log"; then
                       echo "the install went on without the accounts"
                       exit 1
                   fi
@@ -190,6 +190,20 @@ jobs:
                   sudo grep '^zbbs-' /root/agents | LC_ALL=C sort | diff "$RUNNER_TEMP/minds" -
                   sudo grep -q '^salem-vendor$' /root/agents
 
+            # LLM-1541. The accounts' texts are in village-agents.
+            - name: Check that the village has its name and an id
+              run: |
+                  set -euo pipefail
+                  sql() { sudo -u postgres psql -d salem -tAc "$1"; }
+                  test "$(sql "SELECT value FROM setting WHERE key = 'village_name'")" = Beverly
+                  test "$(sql "SELECT count(*) FROM setting WHERE key = 'village_id' AND value ~ '^[0-9a-f-]{36}$'")" = 1
+                  cd "$REPO/infrastructure/village-agents"
+                  test "$(sudo grep -l 'Beverly Village' zbbs-*.md | wc -l)" = 7
+                  if sudo grep -r Salem . | grep -v 'Salem Town'; then
+                      echo "these texts name another village"
+                      exit 1
+                  fi
+
             - name: Check the installed server
               run: &check |
                   set -euo pipefail
@@ -231,7 +245,7 @@ jobs:
             - name: Remember the village
               run: |
                   sudo -u postgres psql -d salem -tA > "$RUNNER_TEMP/village" <<'SQL'
-                  SELECT value FROM setting WHERE key = 'village_layout';
+                  SELECT value FROM setting WHERE key IN ('village_layout', 'village_name', 'village_id') ORDER BY key;
                   SELECT md5(data) FROM village_terrain;
                   SELECT id, x, y FROM village_object WHERE id::text IN (SELECT id FROM structure) ORDER BY id;
                   SQL
@@ -253,7 +267,7 @@ jobs:
             - name: Check that it is the same village
               run: |
                   sudo -u postgres psql -d salem -tA <<'SQL' | diff "$RUNNER_TEMP/village" -
-                  SELECT value FROM setting WHERE key = 'village_layout';
+                  SELECT value FROM setting WHERE key IN ('village_layout', 'village_name', 'village_id') ORDER BY key;
                   SELECT md5(data) FROM village_terrain;
                   SELECT id, x, y FROM village_object WHERE id::text IN (SELECT id FROM structure) ORDER BY id;
                   SQL
@@ -373,13 +387,13 @@ jobs:
 
             # A server from before LLM-1555 has the accounts of our villagers, and neither
             # village-people.json nor the line about it. setup.yml must not draw people
-            # for it.
+            # for it. One from before LLM-1541 has no name in its settings either.
             - name: Check that an older install keeps its people
               run: |
                   set -euo pipefail
                   cd "$REPO/infrastructure"
                   sudo rm -r village-people.json village-agents
-                  sudo sed -i.bak '/^village_people:/d' local-secrets.yml
+                  sudo sed -i.bak '/^village_people:/d; /^village_name:/d' local-secrets.yml
                   sudo ANSIBLE_CONFIG="$PWD/ansible.cfg" ansible-playbook -i inventory/production.yml playbooks/setup.yml > "$RUNNER_TEMP/older.log"
                   test ! -e village-people.json
                   test ! -e village-agents

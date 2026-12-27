@@ -94,7 +94,7 @@ func runOneReturnerSweep(ctx context.Context, w *sim.World, client llm.Client) {
 // consolidateOneReturner issues the LLM fold for one returner acquaintance and
 // applies it. Errors at every step log + return; no partial writes.
 func consolidateOneReturner(ctx context.Context, w *sim.World, client llm.Client, c sim.ConsolidationCandidate) {
-	prompt := buildReturnerFoldPrompt(c)
+	prompt := buildReturnerFoldPrompt(c, w.VillageName())
 	req := llm.Request{
 		Messages: []llm.Message{{Role: llm.RoleUser, Content: prompt}},
 		// Prose-only reflection, no tools (llm.Client contract allows empty Tools).

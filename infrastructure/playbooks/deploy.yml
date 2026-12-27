@@ -678,8 +678,9 @@
       changed_when: false
 
     # The people that setup.yml drew (tasks/villager-accounts.yml, LLM-1555). Before the
-    # layout, which ends the time in which this is allowed. A server without the file
-    # keeps the copies of our villagers, and their accounts.
+    # layout, which ends the time in which this is allowed. The same step gives the
+    # village its name (LLM-1541). A server without the file keeps the copies of our
+    # villagers, and their accounts.
     - name: Look for people of its own
       stat:
         path: "{{ playbook_dir }}/../village-people.json"
@@ -695,9 +696,11 @@
           new village are. Put it back from a backup and run this again.
       when: village_people is defined and people_file is not skipped and not people_file.stat.exists
 
-    - name: Let the people of the new village move in
+    - name: Let the people of the new village move in, and name it
       command:
-        cmd: go run ./sim/cmd/village-people move-in -people "{{ playbook_dir }}/../village-people.json"
+        cmd: >-
+          go run ./sim/cmd/village-people move-in -people "{{ playbook_dir }}/../village-people.json"
+          -village "{{ village_name | default('Salem') }}"
         chdir: "{{ project_root }}/engine"
       environment: &village_command
         DATABASE_URL: "postgresql://{{ database_user }}:{{ database_password }}@127.0.0.1:5432/{{ database_name }}"

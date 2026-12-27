@@ -4,11 +4,14 @@
 //
 //	village-people draw -people FILE [-seed N]
 //	    draws the people and writes them to FILE, which must not exist yet
-//	village-people agents -people FILE -from DIR -to DIR
+//	village-people agents -people FILE -from DIR -to DIR [-village NAME]
 //	    writes the list of llm-memory-api accounts for them, made from ours in -from
-//	DATABASE_URL=... village-people move-in -people FILE
-//	    puts them into a new starter village. On any other database it changes
+//	DATABASE_URL=... village-people move-in -people FILE [-village NAME]
+//	    puts them into a new starter village, and gives it its name. On any other database it changes
 //	    nothing and fails.
+//
+// NAME is what the village is called, "Salem" without it (LLM-1541). Give both steps the
+// same one.
 //
 // FILE is kept on the server. The people cannot be drawn again from the seed alone
 // once the lists of names and characters have changed.
@@ -28,6 +31,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/pg"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagepeople"
 )
@@ -40,6 +44,7 @@ func main() {
 	}
 	flags := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
 	people := flags.String("people", "", "the file with the people")
+	village := flags.String("village", sim.DefaultVillageName, "the name of the village")
 	var err error
 	switch os.Args[1] {
 	case "draw":
@@ -51,10 +56,10 @@ func main() {
 		from := flags.String("from", "", "the directory with our list of accounts")
 		to := flags.String("to", "", "the directory for the new list")
 		parse(flags, people, from, to)
-		err = agents(*people, *from, *to)
+		err = agents(*people, *from, *to, *village)
 	case "move-in":
 		parse(flags, people)
-		err = moveIn(*people)
+		err = moveIn(*people, *village)
 	default:
 		log.Fatalf("unknown step %q", os.Args[1])
 	}
@@ -102,15 +107,19 @@ func draw(file string, seed uint64) error {
 	return nil
 }
 
-func agents(file, from, to string) error {
+func agents(file, from, to, name string) error {
+	name, err := sim.ParseVillageName(name)
+	if err != nil {
+		return err
+	}
 	village, err := villagepeople.Read(file)
 	if err != nil {
 		return err
 	}
-	return village.WriteAgents(from, to)
+	return village.WriteAgents(from, to, name)
 }
 
-func moveIn(file string) error {
+func moveIn(file, name string) error {
 	village, err := villagepeople.Read(file)
 	if err != nil {
 		return err
@@ -126,9 +135,9 @@ func moveIn(file string) error {
 		return err
 	}
 	defer pool.Close()
-	if err := pg.MoveIn(ctx, pool, village); err != nil {
+	if err := pg.MoveIn(ctx, pool, village, name); err != nil {
 		return err
 	}
-	fmt.Printf("%d people have moved in, drawn from seed %d\n", len(village.People), village.Seed)
+	fmt.Printf("%d people have moved into %s, drawn from seed %d\n", len(village.People), name, village.Seed)
 	return nil
 }

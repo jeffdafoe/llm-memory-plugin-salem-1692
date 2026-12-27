@@ -284,6 +284,8 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	s.ZoomMinAdmin = parseFloatSetting(values, "world_zoom_min_admin", sim.DefaultZoomMinAdmin)
 	s.ZoomMinRegular = parseFloatSetting(values, "world_zoom_min_regular", sim.DefaultZoomMinRegular)
 	s.NightColor = parseNightColor(values)
+	s.VillageName = parseVillageName(values)
+	s.VillageID = parseVillageID(values)
 
 	s.AgentTicksPaused = parseBoolSetting(values, "agent_ticks_paused", false)
 
@@ -774,6 +776,28 @@ func parseNightColor(values map[string]string) string {
 	}
 	log.Printf("repo/pg: setting world_night_color: %v; using default %q", err, sim.DefaultNightColor)
 	return sim.DefaultNightColor
+}
+
+// parseVillageName reads village_name (LLM-1541). A name that breaks the rules logs
+// and falls back to the default, so a bad edit cannot stop the village.
+func parseVillageName(values map[string]string) string {
+	name, err := sim.ParseVillageName(parseStringSetting(values, "village_name", sim.DefaultVillageName))
+	if err == nil {
+		return name
+	}
+	log.Printf("repo/pg: setting village_name: %v; the village is called %s", err, sim.DefaultVillageName)
+	return sim.DefaultVillageName
+}
+
+// parseVillageID reads village_id (LLM-1541). The village runs without one too, and the
+// engine never makes one: a new id in place of a lost one would make it another village.
+func parseVillageID(values map[string]string) string {
+	id, err := sim.ParseVillageID(parseStringSetting(values, "village_id", ""))
+	if err == nil {
+		return id
+	}
+	log.Printf("repo/pg: this village has no id: %v", err)
+	return ""
 }
 
 // parseIntSetting returns the kv value parsed as an int. Missing or

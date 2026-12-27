@@ -35,7 +35,9 @@ const MaxMessengerNewsLen = 280
 
 // messengerNewsBannedWords are refused in any form inside the news, whatever the
 // prompt said: no witch-trial news for now (Jeff, 2026-10-02), and the news is
-// from beyond the village, never about it.
+// from beyond the village, never about it. The village's own name is refused too
+// (messengerNewsRefusal); "salem" stays here for a village of another name, because
+// what 1692 tells of Salem is the trials.
 var messengerNewsBannedWords = []string{"witch", "salem"}
 
 // CarriesOutsideNews reports whether a traveler is the one who brings news from
@@ -58,7 +60,7 @@ const (
 	MessengerNewsEmpty MessengerNewsOutcome = "empty"
 	// MessengerNewsTooLong — the cleaned clause exceeds MaxMessengerNewsLen.
 	MessengerNewsTooLong MessengerNewsOutcome = "too_long"
-	// MessengerNewsBannedWord — it touches witchcraft or Salem.
+	// MessengerNewsBannedWord — it touches witchcraft, Salem or the village itself.
 	MessengerNewsBannedWord MessengerNewsOutcome = "banned_word"
 	// MessengerNewsNamesVillager — it names someone who lives in the village.
 	MessengerNewsNamesVillager MessengerNewsOutcome = "names_villager"
@@ -131,6 +133,11 @@ func messengerNewsRefusal(w *World, clause string) MessengerNewsOutcome {
 		if strings.Contains(lower, banned) {
 			return MessengerNewsBannedWord
 		}
+	}
+	// As it is written and as a whole word: a village called Reading must not lose the
+	// news that somebody was reading.
+	if regexp.MustCompile(`\b` + regexp.QuoteMeta(VillageNameOr(w.Settings.VillageName)) + `\b`).MatchString(clause) {
+		return MessengerNewsBannedWord
 	}
 	words := map[string]bool{}
 	for _, word := range strings.FieldsFunc(lower, func(r rune) bool { return !unicode.IsLetter(r) && r != '\'' }) {

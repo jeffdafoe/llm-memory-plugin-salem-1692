@@ -123,6 +123,8 @@ func TestUmbilicalSettingSet_Validation(t *testing.T) {
 		`{"key":"eco_social_gap_seconds","value":"-5"}`,   // negative duration
 		`{"key":"world_timezone","value":"Mars/Olympus_Mons"}`,
 		`{"key":"world_dusk_time","value":"   "}`, // empty reads as unset to the loader
+		`{"key":"village_name","value":"Isle of Wight"}`,
+		`{"key":"village_id","value":"0b5c1f0e-6f0a-4a83-9d63-0b7f3f1c2d4e"}`, // never
 	}
 	for _, body := range bad {
 		if rec := postReq(t, h, "/api/village/umbilical/settings/set", "tok", body); rec.Code != http.StatusBadRequest {

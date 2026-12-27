@@ -6,6 +6,7 @@ package pg
 // at the next checkpoint.
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -52,6 +53,13 @@ func checkSeededChapters(t *testing.T, f *integrationFixture) {
 		if m == nil || m.Trigger != w.trigger || m.NextID != w.next || m.Chapter != w.chapter || m.PartOfDay != w.part || m.Seq != w.seq || m.Title == "" || m.OfferText == "" || m.DoneText == "" {
 			t.Errorf("%s = %+v", id, m)
 			continue
+		}
+		text := strings.ReplaceAll(m.OfferText+m.DoneText+m.AlreadyText, "Salem Town", "")
+		if strings.Contains(m.Title+text, "Salem") {
+			t.Errorf("%s names our village; write {village} (LLM-1541): %s", id, text)
+		}
+		if strings.Contains(m.Title, "{") { // the engine fills in the texts only
+			t.Errorf("the title of %s: %s", id, m.Title)
 		}
 		totals[m.Chapter] += m.StandingReward
 	}

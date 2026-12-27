@@ -290,7 +290,7 @@ func TestBuildReturnerFoldPrompt_AttributesHeard(t *testing.T) {
 		ActorName: "Elias Drum", PeerName: "Jeff", ActorLLMAgent: sim.VisitorAgentName,
 		Facts: []sim.SalientFact{sim.NewSalientFact(time.Now(), sim.InteractionHeard, "the fence won't hold")},
 	}
-	prompt := buildReturnerFoldPrompt(c)
+	prompt := buildReturnerFoldPrompt(c, sim.DefaultVillageName)
 	if !strings.Contains(prompt, `Jeff said: "the fence won't hold"`) {
 		t.Errorf("prompt does not attribute the heard fact to Jeff:\n%s", prompt)
 	}
@@ -323,7 +323,7 @@ func TestBuildReturnerFoldPrompt_SaysWhereAndToWhom(t *testing.T) {
 			heard("stew", "Tavern", "to John Ellis"),
 			heard("good day", "", "to me"),
 		},
-	})
+	}, sim.DefaultVillageName)
 	for _, want := range []string{
 		`- Jeff said at the Inn with Hannah Boggs also there: "john, I'd love some stew"`,
 		`- Jeff said at the Tavern to John Ellis: "stew"`,

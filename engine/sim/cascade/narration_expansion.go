@@ -124,7 +124,7 @@ func runOneNarrationExpansion(ctx context.Context, w *sim.World, client llm.Clie
 	}
 
 	req := llm.Request{
-		Messages: []llm.Message{{Role: llm.RoleUser, Content: buildNarrationExpansionPrompt(nctx)}},
+		Messages: []llm.Message{{Role: llm.RoleUser, Content: buildNarrationExpansionPrompt(nctx, w.VillageName())}},
 		// No tools — the reply is a single JSON object.
 		Tools: nil,
 		Model: narrationExpansionLLMModel,
@@ -191,9 +191,9 @@ func finishNarrationExpansion(ctx context.Context, w *sim.World, key string, phr
 // Self-framing in full (blank startup_instructions on the VA), same as
 // the atmosphere prompt: task, voice, the existing lines, token rules,
 // and the exact output contract.
-func buildNarrationExpansionPrompt(c sim.NarrationExpansionContext) string {
+func buildNarrationExpansionPrompt(c sim.NarrationExpansionContext, village string) string {
 	var b strings.Builder
-	b.WriteString("You extend a small pool of engine-authored narration lines for a colonial-period village simulation (1690s Salem). There are no tools available for this turn; respond with a single JSON object only.\n\n")
+	fmt.Fprintf(&b, "You extend a small pool of engine-authored narration lines for a colonial-period village simulation (1690s %s). There are no tools available for this turn; respond with a single JSON object only.\n\n", village)
 
 	fmt.Fprintf(&b, "The moment these lines narrate: %s\n\n", c.Description)
 

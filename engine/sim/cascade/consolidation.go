@@ -358,13 +358,13 @@ func buildConsolidationPrompt(c sim.ConsolidationCandidate) string {
 // "judge the person, not the pleasantries" would discard exactly those specifics.
 // No sentinel: a visit worth folding always leaves something to remember, and
 // consolidateOneReturner guards against one anyway.
-func buildReturnerFoldPrompt(c sim.ConsolidationCandidate) string {
+func buildReturnerFoldPrompt(c sim.ConsolidationCandidate, village string) string {
 	var b strings.Builder
 	// Not "said between you": a returner keeps only what he heard, and most of it was
 	// meant for someone else.
 	hasLedger := writeConsolidationFoldBody(&b, c, fmt.Sprintf("What you heard %s say", c.PeerName))
-	fmt.Fprintf(&b, "\nFrom this visit, write one or two sentences, in your own voice, on what you will remember about %s the next time you pass through Salem — what you spoke of, what they were about, anything left unfinished between you.",
-		c.PeerName)
+	fmt.Fprintf(&b, "\nFrom this visit, write one or two sentences, in your own voice, on what you will remember about %s the next time you pass through %s — what you spoke of, what they were about, anything left unfinished between you.",
+		c.PeerName, village)
 	if hasLedger {
 		b.WriteString(consolidationLedgerAuthorityLine)
 	}
@@ -373,8 +373,8 @@ func buildReturnerFoldPrompt(c sim.ConsolidationCandidate) string {
 	}
 	// A weak model fills a thin visit with invention, and what it writes here is told to
 	// the whole village as fact on every later visit (heardByReturner).
-	fmt.Fprintf(&b, " You met %s in Salem, not at your own home. A line was said to you only where it says \"to me\"; where it names nobody, you only overheard it, whoever else was there. Keep to what is written above: add no place, look, mood or deed that is not there. If it shows little, say little.",
-		c.PeerName)
+	fmt.Fprintf(&b, " You met %s in %s, not at your own home. A line was said to you only where it says \"to me\"; where it names nobody, you only overheard it, whoever else was there. Keep to what is written above: add no place, look, mood or deed that is not there. If it shows little, say little.",
+		c.PeerName, village)
 	b.WriteString("\nGive just the sentence or two — no preamble or sign-off.")
 	return b.String()
 }

@@ -70,6 +70,9 @@ const (
 	// using the old one. Narrowing one of these to a verified value is a
 	// one-line change once someone reads the consumer.
 	SettingEffectUnaudited SettingEffect = "unaudited"
+	// SettingEffectNever — the setting is only read: every write is refused, and
+	// the checkpoint leaves its row alone (village_id, LLM-1541).
+	SettingEffectNever SettingEffect = "never"
 )
 
 // SettingSpec describes one setting key end to end.
@@ -80,8 +83,8 @@ type SettingSpec struct {
 	// Persist marks a key the checkpoint writes back to the setting table, so a
 	// live change survives a restart.
 	//
-	// OWNERSHIP POLICY — every registered key is Persist:true today, and that
-	// is a deliberate change of ownership, not just drift cleanup. Before
+	// OWNERSHIP POLICY — every registered key but village_id (LLM-1541) is
+	// Persist:true, and that is a deliberate change of ownership, not just drift cleanup. Before
 	// LLM-577 the checkpoint wrote 28 keys and the rest of the setting table was
 	// operator-owned: you could edit a row directly and the engine would leave
 	// it alone. Now the engine owns every REGISTERED key and will overwrite a
@@ -99,8 +102,7 @@ type SettingSpec struct {
 	// what the registry projects, never a full replace) — pinned by
 	// TestSaveMutableSettings_LeavesUnregisteredRowsAlone.
 	//
-	// The flag stays on SettingSpec so a genuinely operator-owned key can be
-	// marked Persist:false later without reintroducing a hand-maintained list.
+	// village_id is Persist:false because the engine must never write it.
 	Persist bool
 
 	get func(*WorldSettings) string

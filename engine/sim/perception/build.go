@@ -2341,6 +2341,7 @@ func buildTravelerSelf(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnap
 		return nil
 	}
 	v := &TravelerSelfView{
+		Village:     sim.VillageNameOr(snap.VillageName),
 		Name:        travelerPersonaName(a.DisplayName),
 		Archetype:   a.VisitorState.Archetype,
 		Origin:      a.VisitorState.Origin,

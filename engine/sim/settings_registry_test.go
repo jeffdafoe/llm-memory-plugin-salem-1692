@@ -20,6 +20,9 @@ import (
 // or whose field is set in the wrong unit, round-trips wrong.
 func TestSettingRegistryRoundTripsEveryKey(t *testing.T) {
 	for _, spec := range SettingSpecs() {
+		if spec.Effect == SettingEffectNever {
+			continue // it takes no value
+		}
 		t.Run(spec.Key, func(t *testing.T) {
 			ws := seedRoundTripSettings(t, spec)
 			first := spec.Read(&ws)
@@ -68,6 +71,9 @@ func seedRoundTripSettings(t *testing.T, spec SettingSpec) WorldSettings {
 		}
 		if spec.Key == NightColorSettingKey {
 			seed = "#101820"
+		}
+		if spec.Key == VillageNameSettingKey {
+			seed = "New Haven"
 		}
 		if spec.Key == "pricing_engine_assist" {
 			seed = "live"
