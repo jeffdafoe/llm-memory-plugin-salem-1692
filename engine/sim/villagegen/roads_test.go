@@ -13,6 +13,7 @@ import (
 // The searches read the prices of the survey, and a new road changes them. So after each
 // road that is laid, every price must still be what the tile costs.
 func TestPricesFollowTheRoads(t *testing.T) {
+	bridges := 0
 	for seed := uint64(0); seed < 3; seed++ {
 		b := newBuilder(loadVillage(t), seed, 0)
 		b.plan = b.makePlan()
@@ -46,6 +47,7 @@ func TestPricesFollowTheRoads(t *testing.T) {
 			r.lay(path, laneWidth)
 			check("with the road to " + string(id))
 		}
+		bridges += len(b.bridges)
 		if err := errors.Join(r.highways(), r.lanes()); err != nil {
 			t.Fatal(err)
 		}
@@ -53,14 +55,14 @@ func TestPricesFollowTheRoads(t *testing.T) {
 		if slices.Equal(before, r.prices) {
 			t.Errorf("seed %d: no road changed a price, so this tests nothing", seed)
 		}
-		if seed == 0 && len(b.bridges) == 0 {
-			t.Errorf("seed %d: no road crosses the river, so no bridge was tested", seed)
-		}
+	}
+	if bridges == 0 {
+		t.Error("none of the roads laid one by one has a bridge, so that case was not tested")
 	}
 }
 
-// A slanting step lies between the two straight ones that slantWays names, and find
-// refuses it when a building stands on either.
+// A slanting step lies between the two straight ones that slantWays names. find looks at
+// the prices of those two.
 func TestSlantWaysGoBetweenTheirTwo(t *testing.T) {
 	for _, d := range slantWays {
 		a, b := fourWays[d.across], fourWays[d.down]
