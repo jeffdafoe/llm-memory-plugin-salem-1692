@@ -1,8 +1,9 @@
 package sim
 
 import (
-	"container/heap"
 	"fmt"
+	"slices"
+	"sync"
 )
 
 // Pathfinding — in-memory port of engine/pathfind.go.
@@ -329,11 +330,20 @@ func doorExitSide(x, y, fpMinX, fpMaxX, fpMinY, fpMaxY int) string {
 // If start is not walkable (an NPC standing on water somehow) we still
 // allow starting there — only neighbors and the goal need to pass
 // walkability.
+//
+// Where two ways cost the same, the order in which the queue gives out equal
+// tiles decides, and with it which way a villager takes. So a change here must
+// keep that order: TestFindPath_SameWayAsTheReference holds every search against
+// a plain copy that uses container/heap.
 func FindPath(g *WalkGrid, start, goal GridPoint) []GridPoint {
 	if start == goal {
 		return []GridPoint{start}
 	}
 	if !g.CanWalk(goal.X, goal.Y) {
+		return nil
+	}
+	// Off the map, further than one tile, nothing he could step on is near.
+	if start.X < -1 || start.X > MapW || start.Y < -1 || start.Y > MapH {
 		return nil
 	}
 
@@ -349,45 +359,43 @@ func FindPath(g *WalkGrid, start, goal GridPoint) []GridPoint {
 		return (dx + dy) * pathCostScale
 	}
 
-	openSet := &aStarQueue{}
-	heap.Init(openSet)
-	heap.Push(openSet, &aStarItem{pos: start, gCost: 0, fCost: manhattan(start, goal)})
+	s := pathSearches.Get().(*pathSearch)
+	defer pathSearches.Put(s)
+	s.begin()
+	s.reach(start, start, 0)
+	s.open.push(aStarItem{pos: start, gCost: 0, fCost: manhattan(start, goal)})
 
-	cameFrom := map[GridPoint]GridPoint{}
-	gScore := map[GridPoint]int{start: 0}
-	closed := map[GridPoint]bool{}
+	neighbors := [4]GridPoint{{0, -1}, {0, 1}, {-1, 0}, {1, 0}}
 
-	neighbors := []GridPoint{{0, -1}, {0, 1}, {-1, 0}, {1, 0}}
-
-	for openSet.Len() > 0 {
-		current := heap.Pop(openSet).(*aStarItem)
+	for len(s.open) > 0 {
+		current := s.open.pop()
 		if current.pos == goal {
-			// Reconstruct path.
 			path := []GridPoint{goal}
-			cursor := goal
-			for cursor != start {
-				cursor = cameFrom[cursor]
-				path = append([]GridPoint{cursor}, path...)
+			for cursor := goal; cursor != start; {
+				cursor = s.tiles[pathTile(cursor)].from
+				path = append(path, cursor)
 			}
+			slices.Reverse(path)
 			return path
 		}
-		closed[current.pos] = true
+		s.tiles[pathTile(current.pos)].closed = true
 
 		for _, d := range neighbors {
 			next := GridPoint{current.pos.X + d.X, current.pos.Y + d.Y}
-			if closed[next] {
-				continue
-			}
 			if !g.CanWalk(next.X, next.Y) {
 				continue
 			}
-			tentativeG := current.gCost + g.stepCost(next.X, next.Y)
-			if existing, ok := gScore[next]; ok && tentativeG >= existing {
+			tile := &s.tiles[pathTile(next)]
+			known := tile.search == s.search
+			if known && tile.closed {
 				continue
 			}
-			cameFrom[next] = current.pos
-			gScore[next] = tentativeG
-			heap.Push(openSet, &aStarItem{
+			tentativeG := current.gCost + g.stepCost(next.X, next.Y)
+			if known && tentativeG >= tile.gCost {
+				continue
+			}
+			s.reach(next, current.pos, tentativeG)
+			s.open.push(aStarItem{
 				pos:   next,
 				gCost: tentativeG,
 				fCost: tentativeG + manhattan(next, goal),
@@ -395,6 +403,43 @@ func FindPath(g *WalkGrid, start, goal GridPoint) []GridPoint {
 		}
 	}
 	return nil
+}
+
+// pathSearch is the working memory of one FindPath, one entry for each tile. It is
+// used again by the next search, because every walker searches his way on every
+// tick. An entry with another search's number is an old one and counts as empty, so
+// that a short walk does not have to wipe the whole map.
+type pathSearch struct {
+	search uint64
+	tiles  []pathTileState
+	open   aStarQueue
+}
+
+type pathTileState struct {
+	search uint64 // the search that wrote this entry
+	gCost  int    // the cheapest way here so far
+	from   GridPoint
+	closed bool
+}
+
+// pathSearches hands out the memory. A sync.Pool is safe for many goroutines at
+// once, and Go empties it by itself when nobody searches for a while.
+var pathSearches = sync.Pool{New: func() any {
+	return &pathSearch{tiles: make([]pathTileState, (MapW+2)*(MapH+2))}
+}}
+
+// pathTile is a tile's place in pathSearch.tiles, which has one more row and column
+// on each side than the map: a walk may start there.
+func pathTile(p GridPoint) int { return (p.Y+1)*(MapW+2) + p.X + 1 }
+
+func (s *pathSearch) begin() {
+	s.search++
+	s.open = s.open[:0]
+}
+
+// reach notes the cheapest way to a tile so far.
+func (s *pathSearch) reach(p, from GridPoint, gCost int) {
+	s.tiles[pathTile(p)] = pathTileState{search: s.search, gCost: gCost, from: from}
 }
 
 // FindPathBlocking is FindPath with extra tiles treated as impassable for
@@ -486,27 +531,53 @@ type aStarItem struct {
 	pos   GridPoint
 	gCost int // actual cost from start
 	fCost int // g + h
-	index int // heap index
 }
 
-type aStarQueue []*aStarItem
+// aStarQueue is a binary heap with the lowest fCost in front. push and pop compare and
+// move the items exactly as container/heap does, so items of equal cost come out in the
+// same order. container/heap itself needs an allocation for every item.
+type aStarQueue []aStarItem
 
-func (q aStarQueue) Len() int           { return len(q) }
-func (q aStarQueue) Less(i, j int) bool { return q[i].fCost < q[j].fCost }
-func (q aStarQueue) Swap(i, j int) {
-	q[i], q[j] = q[j], q[i]
-	q[i].index = i
-	q[j].index = j
+func (q *aStarQueue) push(item aStarItem) {
+	h := append(*q, item)
+	j := len(h) - 1
+	for j > 0 {
+		up := (j - 1) / 2
+		if item.fCost >= h[up].fCost {
+			break
+		}
+		h[j] = h[up]
+		j = up
+	}
+	h[j] = item
+	*q = h
 }
-func (q *aStarQueue) Push(x interface{}) {
-	item := x.(*aStarItem)
-	item.index = len(*q)
-	*q = append(*q, item)
-}
-func (q *aStarQueue) Pop() interface{} {
-	old := *q
-	n := len(old)
-	x := old[n-1]
-	*q = old[:n-1]
-	return x
+
+func (q *aStarQueue) pop() aStarItem {
+	h := *q
+	n := len(h) - 1
+	first, item := h[0], h[n]
+	h = h[:n]
+	*q = h
+	if n == 0 {
+		return first
+	}
+	// The last item goes to the front and sinks to its place.
+	i := 0
+	for {
+		child := 2*i + 1
+		if child >= n {
+			break
+		}
+		if right := child + 1; right < n && h[right].fCost < h[child].fCost {
+			child = right
+		}
+		if h[child].fCost >= item.fCost {
+			break
+		}
+		h[i] = h[child]
+		i = child
+	}
+	h[i] = item
+	return first
 }

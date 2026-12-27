@@ -20925,11 +20925,21 @@ func TestGoldensNoCueInstructsTwoTerminalVerbs(t *testing.T) {
 	}
 }
 
+// terminalToolRes finds each of terminalToolNames as a whole word. They are compiled
+// once: every line of every scenario is held against all of them.
+var terminalToolRes = func() []*regexp.Regexp {
+	out := make([]*regexp.Regexp, len(terminalToolNames))
+	for i, name := range terminalToolNames {
+		out[i] = regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
+	}
+	return out
+}()
+
 // namedTerminalTools returns the terminal tools named as whole words on line.
 func namedTerminalTools(line string) []string {
 	var out []string
-	for _, name := range terminalToolNames {
-		if regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`).MatchString(line) {
+	for i, name := range terminalToolNames {
+		if terminalToolRes[i].MatchString(line) {
 			out = append(out, name)
 		}
 	}

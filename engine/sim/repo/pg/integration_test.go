@@ -56,6 +56,11 @@ var (
 	epg        *embeddedpostgres.EmbeddedPostgres
 	adminDSN   string // points at the server's default "postgres" db
 	templateDB string // pre-migrated template cloned per test
+
+	// adminPool makes and drops the test databases, on adminDSN. All tests share it:
+	// a new connection costs a password handshake, which is slow under -race, and
+	// there are hundreds of databases.
+	adminPool *pgxpool.Pool
 )
 
 // requireIntegration skips under `go test -short`, otherwise lazily boots
@@ -90,6 +95,9 @@ func requireIntegration(t *testing.T) {
 // lazy start here keeps -short and unit-only runs free of it.
 func TestMain(m *testing.M) {
 	code := m.Run()
+	if adminPool != nil {
+		adminPool.Close()
+	}
 	if epg != nil {
 		_ = epg.Close()
 	}
@@ -112,11 +120,20 @@ func startEmbeddedPostgres() {
 	// reports it after Start. No DataPath: the cluster lives in the
 	// instance's workspace, so initdb runs fresh with these settings and
 	// Close removes it.
+	//
+	// fsync and full_page_writes off: the server does not wait for the disk,
+	// and this cluster is thrown away after the run. What a query, a lock, a
+	// constraint, a commit or a rollback does is the same while the server
+	// runs. The tests of an engine crash end the engine's work, and PostgreSQL
+	// stays up. So nothing here can show what is left of the data after
+	// PostgreSQL or the machine itself goes down: a test of that needs a server
+	// of its own, with the default settings.
 	cfg := embeddedpostgres.DefaultConfig().
 		Version(embeddedpostgres.V17).
 		Port(0).
 		Encoding("UTF8").
-		Locale("C")
+		Locale("C").
+		StartParameters(map[string]string{"fsync": "off", "full_page_writes": "off"})
 	epg = embeddedpostgres.NewDatabase(cfg)
 	if err := epg.Start(); err != nil {
 		// A failed Start cleans up its own workspace. TestMain skips a nil
@@ -127,6 +144,11 @@ func startEmbeddedPostgres() {
 	}
 
 	adminDSN = epg.ConnectionURL()
+	var err error
+	if adminPool, err = pgxpool.New(context.Background(), adminDSN); err != nil {
+		epgErr = fmt.Errorf("admin pool: %w", err)
+		return
+	}
 
 	templateDB = integrationTemplatePrefix + randomHex16()
 	if err := createTemplate(context.Background(), templateDB); err != nil {
@@ -184,13 +206,7 @@ func cloneDatabase(t *testing.T, template string) *integrationFixture {
 	dbName := integrationDBPrefix + randomHex16()
 	ctx := t.Context()
 
-	admin, err := pgxpool.New(ctx, adminDSN)
-	if err != nil {
-		t.Fatalf("admin pool: %v", err)
-	}
-	defer admin.Close()
-
-	if _, err := admin.Exec(ctx,
+	if _, err := adminPool.Exec(ctx,
 		fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s", quoteIdent(dbName), quoteIdent(template))); err != nil {
 		t.Fatalf("clone test db: %v", err)
 	}
@@ -214,14 +230,9 @@ func dropDatabase(name string) {
 	if !strings.HasPrefix(name, integrationDBPrefix) {
 		return
 	}
-	admin, err := pgxpool.New(context.Background(), adminDSN)
-	if err != nil {
-		return
-	}
-	defer admin.Close()
 	// WITH (FORCE) terminates any lingering connections so the drop
 	// doesn't hang on a leaked session.
-	_, _ = admin.Exec(context.Background(), "DROP DATABASE IF EXISTS "+quoteIdent(name)+" WITH (FORCE)")
+	_, _ = adminPool.Exec(context.Background(), "DROP DATABASE IF EXISTS "+quoteIdent(name)+" WITH (FORCE)")
 }
 
 // applyAllMigrations applies the prod schema baseline, then every

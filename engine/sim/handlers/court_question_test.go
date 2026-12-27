@@ -86,6 +86,9 @@ func TestCourtQuestion_EndToEnd(t *testing.T) {
 		{"walks out", []llm.ScriptedTurn{tool("move_to", `{"destination":"store"}`)}, false, sim.CourtLeft, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Each case has a world of its own, and spends 5 seconds of the wall clock on
+			// waiting. So they wait together.
+			t.Parallel()
 			client := llm.NewFakeClient(tc.script...)
 			r := NewRegistry()
 			if err := errors.Join(RegisterSpeak(r), r.RegisterTerminal("done"), RegisterMoveTo(r)); err != nil {
