@@ -125,12 +125,14 @@ func (s *Server) eachMinute(ctx context.Context) {
 
 func (s *Server) minute(ctx context.Context) {
 	h := s.hub
+	// First, because a village that does not answer takes some seconds. It logs what went
+	// wrong, and the next minute tries again.
+	_ = h.writeDiary(ctx, s.store.pool)
 	h.askAll(ctx, askTravelers)
 	h.mu.Lock()
 	h.journeys() // or a difference would begin only when somebody looks
 	h.endTexts(false)
 	h.mu.Unlock()
-	_ = h.writeDiary(ctx, s.store.pool) // it logs what went wrong, and the next minute tries again
 }
 
 // refresh reads the database into the hub, and returns the stamp that it has now.
@@ -453,7 +455,9 @@ func parseFrame(kind websocket.MessageType, frame []byte) (any, error) {
 	if json.Unmarshal(frame, &is) == nil && is.Type == wire.TypeAnswer {
 		var a wire.Answer
 		if json.Unmarshal(frame, &a) != nil {
-			a = wire.Answer{} // which fits no question
+			// A field has a wrong type. The others were read, so the question knows that this
+			// was its answer.
+			a.Problem, a.Answer = "", nil
 		}
 		return a, nil
 	}
@@ -504,11 +508,11 @@ func (s *Server) writeLoop(l *link) {
 		ctx, cancel := context.WithTimeout(context.Background(), s.hub.limits.write)
 		err := l.conn.Write(ctx, websocket.MessageText, frame)
 		cancel()
+		s.hub.wrote(l, err == nil)
 		if err != nil {
 			s.hub.endLink(l, websocket.StatusPolicyViolation, "it does not read what it gets")
 			return
 		}
-		s.hub.written(l)
 	}
 }
 

@@ -14,16 +14,19 @@ import (
 // read. A village can lie in an answer, or give none, and nothing is decided by it.
 //
 // For a new question: its name and the shape of its answer in package wire, a question here
-// with a function that reads the answer, and Link.Answer in the engine.
+// with the two functions that take the answer, and Link.Answer in the engine.
 
 // question is one thing that can be asked.
 type question struct {
 	name string
 	most int // the most bytes of an answer
-	// take gets the answer, or why there is none (one of the words below). It checks all of
-	// it: it comes from another server. It runs without the hub's lock, on the goroutine that
-	// reads the connection, or after the wait on one of its own.
-	take func(h *hub, l *link, answer json.RawMessage, problem string)
+	// read checks an answer and returns it in its own type, or false. It can be anything,
+	// because it comes from another server. It runs without the hub's lock, on the goroutine
+	// that reads the connection of that village.
+	read func(answer json.RawMessage) (any, bool)
+	// keep gets what read returned, or why there is no answer (one of the words below). It
+	// runs under the hub's lock.
+	keep func(h *hub, l *link, said any, problem string)
 }
 
 // Why there is no answer, next to the words of package wire that a village can say itself.
@@ -37,10 +40,10 @@ const (
 type asking struct {
 	question *question
 	id       string
-	over     chan struct{} // closed when take has run
+	over     chan struct{} // closed when keep has run
 }
 
-// ask asks a village and returns when the answer was taken, when it is clear that there is
+// ask asks a village and returns when the answer was kept, when it is clear that there is
 // none, or when ctx ends. If the same question is on its way already, it waits for that one.
 func (h *hub) ask(ctx context.Context, v *village, q *question) {
 	h.mu.Lock()
@@ -108,23 +111,27 @@ func (h *hub) answered(l *link, in wire.Answer) {
 	case len(in.Answer) > a.question.most:
 		problem = answerTooMuch
 	}
-	if problem != "" {
-		in.Answer = nil
+	var said any
+	if problem == "" {
+		var ok bool
+		if said, ok = a.question.read(in.Answer); !ok {
+			problem = nonsense
+		}
 	}
-	h.conclude(l, a, in.Answer, problem)
+	h.conclude(l, a, said, problem)
 }
 
-// conclude ends a question, once.
-func (h *hub) conclude(l *link, a *asking, answer json.RawMessage, problem string) {
+// conclude ends a question, once. Until then nobody asks it a second time, so an answer is
+// never overtaken by an older one.
+func (h *hub) conclude(l *link, a *asking, said any, problem string) {
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	if l.asked[a.question.name] != a { // it is over, or the connection is
-		h.mu.Unlock()
 		return
 	}
 	delete(l.asked, a.question.name)
 	// Perhaps it was never written, because the village does not read.
 	l.questions = slices.DeleteFunc(l.questions, func(waits *asking) bool { return waits == a })
-	h.mu.Unlock()
-	a.question.take(h, l, answer, problem)
+	a.question.keep(h, l, said, problem)
 	close(a.over)
 }

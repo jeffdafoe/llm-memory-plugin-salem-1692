@@ -16,10 +16,12 @@ import (
 // while it works on a message that does not end.
 func TestQuestions(t *testing.T) {
 	answers := make(chan wire.Answer, 10)
+	began := make(chan struct{})
 	url := coordinator(t, func(ctx context.Context, conn *websocket.Conn) {
 		conn.SetReadLimit(wire.MaxFrame)
 		say(t, conn, roads(roadTo("Beverly", beverly, "0123456789abcdef")))
 		say(t, conn, wire.Message{Type: wire.TypeMessage, From: beverly, Session: "0123456789abcdef", ID: "1", Kind: "slow", Body: json.RawMessage(`1`)})
+		<-began // the handler has it, and does not end
 		for _, name := range []string{"good", "unknown", "broken", "no JSON", "big", "good"} {
 			say(t, conn, wire.Question{Type: wire.TypeQuestion, ID: "id of " + name, Question: name})
 			_, frame, err := conn.Read(ctx)
@@ -34,7 +36,7 @@ func TestQuestions(t *testing.T) {
 		silent(ctx, conn)
 	})
 	l := New(config(url))
-	l.Handle("slow", func(ctx context.Context, _ wire.Message) { <-ctx.Done() })
+	l.Handle("slow", func(ctx context.Context, _ wire.Message) { close(began); <-ctx.Done() })
 	l.Answer("good", func() (any, error) { return map[string]string{"a": "<b>"}, nil })
 	l.Answer("broken", func() (any, error) { return nil, errors.New("it is broken") })
 	l.Answer("no JSON", func() (any, error) { return make(chan int), nil })

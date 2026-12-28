@@ -73,6 +73,9 @@ server {
         limit_conn_status 429;
         client_max_body_size 4k;
 
+        # An answer can have the texts of messages, which must not be written to the disk.
+        proxy_max_temp_file_size 0;
+
         proxy_pass http://127.0.0.1:{{ coordinator_port }}/api$coordinator_call$is_args$args;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;

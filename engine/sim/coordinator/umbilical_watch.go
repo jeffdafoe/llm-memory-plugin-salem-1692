@@ -111,11 +111,13 @@ func (u *umbilical) keepTexts(w http.ResponseWriter, r *http.Request, s *Store) 
 	h.mu.Lock()
 	road, name := h.roadBetween(b.A, b.B), ""
 	if road != nil {
+		h.texts.asked++
 		name = road.a.Name + " - " + road.b.Name
 		if !*b.On && h.texts.road == road {
 			h.endTexts(true)
 		}
 	}
+	asked := h.texts.asked
 	h.mu.Unlock()
 	if road == nil {
 		refusedRequest(w, noRoad)
@@ -140,9 +142,9 @@ func (u *umbilical) keepTexts(w http.ResponseWriter, r *http.Request, s *Store) 
 		return
 	}
 	h.mu.Lock()
-	if h.roadBetween(b.A, b.B) != road { // it was parted meanwhile
+	if h.texts.asked != asked || h.roadBetween(b.A, b.B) != road {
 		h.mu.Unlock()
-		refusedRequest(w, noRoad)
+		refusedRequest(w, "meanwhile somebody else has switched the texts on or off, or the road was taken away")
 		return
 	}
 	until := h.keepTexts(road)

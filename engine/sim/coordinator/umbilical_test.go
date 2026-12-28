@@ -592,8 +592,13 @@ func TestTheUmbilicalWithoutTheDatabase(t *testing.T) {
 	if r := p.post("/api/villages/revoke", keeper, "name", "Lynn"); !r.is(503, "unavailable") {
 		t.Errorf("an action: %d %s", r.status, r.text)
 	}
-	if r := p.get("/api/history", keeper); !r.is(503, "unavailable") {
-		t.Errorf("the history: %d %s", r.status, r.text)
+	for _, path := range []string{"/api/history", "/api/events", "/api/daily"} {
+		if r := p.get(path, keeper); !r.is(503, "unavailable") {
+			t.Errorf("%s: %d %s", path, r.status, r.text)
+		}
+	}
+	if r := p.get("/api/messages?a=Salem&b=Lynn", keeper); r.status != http.StatusOK {
+		t.Errorf("the messages: %d %s", r.status, r.text)
 	}
 	salem.send(salem.roads["Lynn"], `"still"`)
 	if got := lynn.getsMessage(); string(got.Body) != `"still"` {

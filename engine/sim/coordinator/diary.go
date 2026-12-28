@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -134,6 +135,12 @@ func (n numbers) add(more numbers) {
 		} else {
 			n[name] += value
 		}
+	}
+}
+
+func (n numbers) round() {
+	for name, value := range n {
+		n[name] = math.Round(value)
 	}
 }
 
@@ -285,13 +292,9 @@ func (h *hub) writeDiary(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	d.version++
 	for key, n := range d.days {
-		rounded := numbers{}
-		for name, value := range n {
-			rounded[name] = math.Round(value)
-		}
 		batch.Queue(`INSERT INTO daily (day, run, a, b, numbers, version) VALUES ($1::text::date, $2, $3, $4, $5, $6)
 			ON CONFLICT (day, run, a, b) DO UPDATE SET numbers = EXCLUDED.numbers, version = EXCLUDED.version
-			WHERE daily.version < EXCLUDED.version`, key.day, d.run, key.a, key.b, rounded, d.version)
+			WHERE daily.version < EXCLUDED.version`, key.day, d.run, key.a, key.b, maps.Clone(n), d.version)
 	}
 	today := d.now()
 	h.mu.Unlock()
@@ -427,6 +430,15 @@ func (s *Store) Daily(ctx context.Context, days int) ([]Day, error) {
 			}
 		}
 		sum.add(n)
+	}
+	// Only now, or many short connections would add up to nothing.
+	for _, day := range list {
+		for _, v := range day.Villages {
+			v.Numbers.round()
+		}
+		for _, r := range day.Roads {
+			r.Numbers.round()
+		}
 	}
 	return list, rows.Err()
 }

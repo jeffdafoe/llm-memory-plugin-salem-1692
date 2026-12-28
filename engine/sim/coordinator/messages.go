@@ -52,6 +52,9 @@ type texts struct {
 	road  *road // nil: none
 	until time.Time
 	bytes int
+	// asked counts the requests to switch it on or off. The last one wins, also when an
+	// earlier one had to wait for the database.
+	asked int
 }
 
 // remember puts a message into the list of its road.
@@ -103,7 +106,7 @@ func (h *hub) endTexts(now bool) {
 	for _, m := range h.texts.road.last {
 		m.Text = nil
 	}
-	h.texts = texts{}
+	h.texts = texts{asked: h.texts.asked}
 }
 
 // lost says of messages that waited that they will not arrive.

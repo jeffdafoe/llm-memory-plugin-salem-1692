@@ -81,8 +81,10 @@ func traveler(trip, person, name, village string) string {
 	return fmt.Sprintf(`{"trip":%q,"person":%q,"name":%q,"village":%q,"since":"2026-12-28T10:00:00Z"}`, trip, person, name, village)
 }
 
-func saidAway(list ...string) string   { return `{"away":[` + strings.Join(list, ",") + `],"guests":[]}` }
-func saidGuests(list ...string) string { return `{"guests":[` + strings.Join(list, ",") + `]}` }
+func saidAway(list ...string) string { return `{"away":[` + strings.Join(list, ",") + `],"guests":[]}` }
+func saidGuests(list ...string) string {
+	return `{"away":[],"guests":[` + strings.Join(list, ",") + `]}`
+}
 
 const nobody = `{"away":[],"guests":[]}`
 
@@ -147,6 +149,9 @@ func TestWhoTravels(t *testing.T) {
 	}
 	c.pass(5 * time.Minute)
 	seen = see[travelersReply](p, "/api/travelers")
+	if len(seen.Journeys) != 3 {
+		t.Fatalf("%+v", seen)
+	}
 	if got := inShort(seen.Journeys); got != "on_the_way John Ellis: Salem-Beverly FAULT; only_host Hannah Boggs: Salem-Beverly FAULT; there Josiah Thorne: Salem-Beverly" {
 		t.Errorf("after five minutes: %s", got)
 	}
@@ -170,6 +175,42 @@ func TestWhoTravels(t *testing.T) {
 	if got := seen.problem("Beverly"); got != "Beverly is not connected" {
 		t.Error(got)
 	}
+	// It comes back and says the same. The time of the differences begins again.
+	beverly = p.connect("Beverly")
+	beverly.say(saidGuests(traveler("t3", "p3", "Hannah Boggs", salemID)))
+	for _, j := range see[travelersReply](p, "/api/travelers").Journeys {
+		if j.Fault || j.State == stateUnknown || !j.DiffersSince.Equal(c.now()) {
+			t.Errorf("after the break: %+v", j)
+		}
+	}
+}
+
+// A connection that ends takes the time of a difference with it, also when nobody looked
+// before the village was back.
+func TestABreakThatNobodySaw(t *testing.T) {
+	h, a, b, _ := testHub(defaultLimits)
+	now := noon().use(h)
+	keepTravelers(h, a, travelersOf(t, saidAway(traveler("t1", "p1", "John", beverlyID))), "")
+	keepTravelers(h, b, travelersOf(t, nobody), "")
+	h.journeys()
+	now.pass(5 * time.Minute)
+	v := b.village
+	b.conn = closedConn(t)
+	h.end(b, websocket.StatusNormalClosure, "test")
+	v.link = &link{village: v, id: v.VillageID, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	keepTravelers(h, v.link, travelersOf(t, nobody), "")
+	if got := inShort(h.journeys()); got != "on_the_way John: Salem-Beverly" {
+		t.Error(got)
+	}
+}
+
+func travelersOf(t *testing.T, answer string) any {
+	t.Helper()
+	said, ok := readTravelers(json.RawMessage(answer))
+	if !ok {
+		t.Fatalf("it is refused: %s", answer)
+	}
+	return said
 }
 
 // Rows A2 to A7, A9 and A10: whatever a village answers, its link and the others go on, and
@@ -211,6 +252,11 @@ func TestBadAnswers(t *testing.T) {
 		"a problem of its own":   {`"problem":"<img src=x>"`, "nonsense"},
 		"nothing":                {`"more":1`, "nonsense"},
 		"null":                   {`"answer":null`, "nonsense"},
+		"an empty answer":        {`"answer":{}`, "nonsense"},
+		"one list":               {`"answer":{"guests":[]}`, "nonsense"},
+		"a problem of 7":         {`"problem":7,"answer":` + nobody, "nonsense"},
+		"a guest without a trip": {`"answer":` + saidGuests(traveler("", "p2", "John", salemID)), "nonsense"},
+		"a guest from nowhere":   {`"answer":` + saidGuests(traveler("t2", "p2", "John", "")), "nonsense"},
 		"a word":                 {`"answer":"nobody"`, "nonsense"},
 		"another shape":          {`"answer":{"away":7}`, "nonsense"},
 		"no name":                {`"answer":` + saidGuests(traveler("t2", "p2", "", salemID)), "nonsense"},
@@ -301,21 +347,40 @@ func TestAVillageThatDoesNotAnswer(t *testing.T) {
 
 // Rows A11, A13 and A14, without a connection.
 func TestOneQuestionAtATime(t *testing.T) {
+	// The question ends by itself, also when nobody waits for it and nobody reads it.
 	l := defaultLimits
-	l.answer = time.Hour
+	l.answer = time.Millisecond
 	h, a, _, _ := testHub(l)
 	gone, cancel := context.WithCancel(t.Context())
 	cancel()
+	open := func() (n int) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return len(a.questions) + len(a.asked)
+	}
+	h.ask(gone, a.village, askTravelers)
+	for end := time.Now().Add(patience); open() > 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the question does not end")
+		}
+	}
+
+	l.answer = time.Hour
+	h, a, b, _ := testHub(l)
+	h.sendTest(b, a, "a message that came first")
 	for range 3 { // three who ask and go away again
 		h.ask(gone, a.village, askTravelers)
 	}
 	if len(a.questions) != 1 || len(a.asked) != 1 {
 		t.Fatalf("%d questions wait, %d are open", len(a.questions), len(a.asked))
 	}
-	open := a.asked[wire.AskTravelers]
+	first := a.asked[wire.AskTravelers]
+	if q, is := h.next(a).(wire.Question); !is || q.ID != first.id {
+		t.Errorf("the next frame is not the question: %+v", q)
+	}
 	waited := make(chan struct{})
 	go func() { h.ask(t.Context(), a.village, askTravelers); close(waited) }()
-	h.conclude(a, open, nil, noAnswer) // it never read the question
+	h.conclude(a, first, nil, noAnswer)
 	for over := false; !over; {
 		select {
 		case <-waited: // it waited for the same one
@@ -338,7 +403,7 @@ func TestOneQuestionAtATime(t *testing.T) {
 func TestTheTwoHalvesOfAJourney(t *testing.T) {
 	h, a, b, c := testHub(defaultLimits)
 	now := noon().use(h)
-	says := func(l *link, answer string) { takeTravelers(h, l, json.RawMessage(answer), "") }
+	says := func(l *link, answer string) { t.Helper(); keepTravelers(h, l, travelersOf(t, answer), "") }
 	is := func(what, want string) {
 		t.Helper()
 		if got := inShort(h.journeys()); got != want {
@@ -361,8 +426,11 @@ func TestTheTwoHalvesOfAJourney(t *testing.T) {
 	is("the time began again", "on_the_way John: Salem-Beverly")
 	now.pass(time.Second)
 	is("for five minutes", "on_the_way John: Salem-Beverly FAULT")
-	takeTravelers(h, b, nil, noAnswer)
+	keepTravelers(h, b, nil, noAnswer)
 	is("Beverly is silent", "unknown John: Salem-Beverly")
+	if j := h.journeys()[0]; j.Message != "Beverly gave no good answer (no_answer)" {
+		t.Errorf("%+v", j)
+	}
 	says(b, nobody)
 	is("and speaks again", "on_the_way John: Salem-Beverly")
 	says(a, nobody)
@@ -374,7 +442,13 @@ func TestTheTwoHalvesOfAJourney(t *testing.T) {
 
 	says(a, saidAway(john(beverlyID)))
 	says(b, saidGuests(traveler("t1", "p2", "Hannah", salemID)))
-	is("two people", "conflict John: Salem-Beverly FAULT")
+	is("two people, after only the host", "conflict John: Salem-Beverly FAULT")
+	says(b, saidGuests(john(salemID)))
+	is("both", "there John: Salem-Beverly")
+	says(b, saidGuests(traveler("t1", "p2", "Hannah", salemID)))
+	is("two people", "conflict John: Salem-Beverly")
+	now.pass(5 * time.Minute)
+	is("for five minutes", "conflict John: Salem-Beverly FAULT")
 	// Lynn says that she has him, and that Beverly has one of hers on the same journey.
 	says(b, saidGuests(john(salemID)))
 	says(c, `{"away":[`+john(beverlyID)+`],"guests":[`+john(salemID)+`]}`)
@@ -398,8 +472,9 @@ func TestTheNumbersOfAJourney(t *testing.T) {
 		saidAway(old), // before the service began: not counted
 		saidAway(old, john), saidAway(old, john), saidAway(old, john, player), saidAway(john, player), saidAway(player), saidAway(),
 	} {
-		takeTravelers(h, a, json.RawMessage(said), "")
-		takeTravelers(h, a, nil, noAnswer) // which says nothing about anybody
+		keepTravelers(h, a, travelersOf(t, said), "")
+		keepTravelers(h, a, nil, noAnswer)      // which says nothing about anybody
+		a = &link{village: a.village, id: a.id} // a new connection
 	}
 	want := numbers{
 		numJourneysStarted + "villagers": 1, numJourneysEnded + "villagers": 2,
@@ -472,6 +547,10 @@ func TestTheLastMessagesOfARoad(t *testing.T) {
 	const four = "Salem>Lynn Salem-3 delivered "
 	is("with a text", path+"&limit=1&text=true", four+`"four"`)
 	is("not asked for", path+"&limit=1", four)
+	if r := p.ask(http.MethodPost, "/api/messages/texts", `{"a":"Salem","b":"Lynn","on":false}`, "Authorization", "Bearer "+player); !r.is(http.StatusForbidden, "right") {
+		t.Errorf("a player: %d %s", r.status, r.text)
+	}
+	is("a player changed nothing", path+"&limit=1&text=true", four+`"four"`)
 	if r := texts("true", "Salem", "Beverly"); r.status != http.StatusOK {
 		t.Errorf("%d %s", r.status, r.text)
 	}
@@ -479,6 +558,16 @@ func TestTheLastMessagesOfARoad(t *testing.T) {
 	texts("true", "Salem", "Lynn")
 	exchange(salem, lynn, `"five"`)
 	c.pass(time.Hour)
+	salem.say(nobody)
+	lynn.say(nobody)
+	p.minute(t.Context()) // which deletes them, also when nobody looks
+	p.hub.mu.Lock()
+	for _, m := range p.hub.roadBetween("Salem", "Lynn").last {
+		if m.Text != nil {
+			t.Errorf("after an hour there is still %s", m.Text)
+		}
+	}
+	p.hub.mu.Unlock()
 	const five = "Salem>Lynn Salem-4 delivered "
 	is("an hour later", path+"&limit=1&text=true", five)
 	texts("true", "Salem", "Lynn")
@@ -515,6 +604,28 @@ func TestTheLastMessagesOfARoad(t *testing.T) {
 			t.Errorf("a bad request: %d %s", r.status, r.text)
 		}
 	}
+	// Somebody switches it off while the history waits for who switched it on.
+	tx, err := p.store.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(t.Context(), `LOCK TABLE history IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	on, off := make(chan reply, 1), make(chan reply, 1)
+	go func() { on <- texts("true", "Salem", "Lynn") }()
+	p.waitingForTheStamp(1)
+	go func() { off <- texts("false", "Salem", "Lynn") }()
+	p.waitingForTheStamp(2)
+	if err := tx.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if first, second := <-on, <-off; !first.is(http.StatusConflict, "refused") || second.status != http.StatusOK {
+		t.Errorf("on: %d %s, off: %d %s", first.status, first.text, second.status, second.text)
+	}
+	if got := see[messagesReply](p, path); !got.TextsUntil.IsZero() {
+		t.Error("they are on, although switching them off was the last thing")
+	}
 	// Row E5.
 	texts("true", "Salem", "Lynn")
 	p.part("Salem", "Lynn")
@@ -543,7 +654,7 @@ func TestWhatBecomesOfAMessage(t *testing.T) {
 		t.Error(got)
 	}
 	h.next(b)
-	h.written(b)
+	h.wrote(b, true)
 	h.next(b)
 	h.sendTest(a, b, "x")
 	if got := became(); got != "delivered waiting busy waiting" {
@@ -551,6 +662,10 @@ func TestWhatBecomesOfAMessage(t *testing.T) {
 	}
 	b.conn = closedConn(t)
 	h.end(b, websocket.StatusNormalClosure, "test") // one is being written, and one waits
+	if got := became(); got != "delivered waiting busy dropped" {
+		t.Error(got)
+	}
+	h.wrote(b, false)
 	if got := became(); got != "delivered dropped busy dropped" {
 		t.Error(got)
 	}
@@ -566,6 +681,7 @@ func TestWhatBecomesOfAMessage(t *testing.T) {
 	}
 
 	// The last ones stay. The oldest texts go when they are too many.
+	other := road
 	road = h.roadBetween("Salem", "Lynn")
 	h.keepTexts(road)
 	body := json.RawMessage(strings.Repeat("x", 3<<20))
@@ -575,6 +691,9 @@ func TestWhatBecomesOfAMessage(t *testing.T) {
 	}
 	if n := len(road.last); n != keptMessages || road.last[0].ID != "5" {
 		t.Errorf("%d messages, the first is %s", n, road.last[0].ID)
+	}
+	if len(other.last) != 5 {
+		t.Errorf("another road has only %d messages left", len(other.last))
 	}
 	withText := 0
 	for _, m := range road.last {
@@ -640,19 +759,15 @@ func (r dailyReply) road(a, b string) numbers {
 func TestAfterARestart(t *testing.T) {
 	t.Parallel()
 	p, c := watched(t)
-	stamp := load(t, p.store).Stamp
 	salem, lynn := p.connect("Salem"), p.connect("Lynn")
 	salem.untilOpen("Lynn")
+	stamp := load(t, p.store).Stamp // the first connections have stored their ids, and that changed it
 	salem.say(nobody)
 	lynn.say(nobody)
 	p.minute(t.Context())
 	salem.say(saidAway(traveler("t1", "p1", "Josiah Thorne", lynnID)))
 	c.pass(90 * time.Second)
 	p.minute(t.Context())
-	if stamp != load(t, p.store).Stamp {
-		// The first connections have stored their ids, which are changes. After that, none.
-		stamp = load(t, p.store).Stamp
-	}
 	h := p.header("Beverly", beverlyID)
 	h.Set(wire.HeaderReport, `{"name":"Beverly","saved":false}`)
 	for range 3 {
@@ -780,6 +895,76 @@ func TestNothingWaitsForTheDiary(t *testing.T) {
 	}
 }
 
+// Rows C1 and C3 with a running service: writing does not work, and reading does. What was
+// written is shown with its time, and what waits is written later.
+func TestADatabaseThatIsFull(t *testing.T) {
+	t.Parallel()
+	p, c := watched(t)
+	dsn := p.store.pool.Config().ConnString()
+	p.connect("Salem").say(nobody)
+	first := see[eventsReply](p, "/api/events")
+	if first.String() != "started; connected Salem" || !first.Written.Equal(c.now()) {
+		t.Fatalf("%s, written %v", first, first.Written)
+	}
+	pgtest.Exec(t, dsn, `ALTER TABLE daily ADD CONSTRAINT full_disk CHECK (false) NOT VALID`)
+	written := c.now()
+	c.pass(time.Minute)
+	p.connect("Lynn").say(nobody)
+	p.minute(t.Context())
+	if got := see[eventsReply](p, "/api/events"); got.String() != first.String() || !got.Written.Equal(written) {
+		t.Errorf("%s, written %v", got, got.Written)
+	}
+	if got := see[dailyReply](p, "/api/daily"); got.village("Salem")[numConnections] != 1 || got.village("Lynn") != nil {
+		t.Errorf("%+v", got)
+	}
+	pgtest.Exec(t, dsn, `ALTER TABLE daily DROP CONSTRAINT full_disk`)
+	p.minute(t.Context())
+	events, _, err := p.store.Events(t.Context(), "Lynn", "")
+	if err != nil || (eventsReply{Events: events}).String() != "connected Lynn; road_open Salem-Lynn" {
+		t.Errorf("%+v %v", events, err)
+	}
+}
+
+// Row E2.
+func TestAVillageThatComesAndGoes(t *testing.T) {
+	t.Parallel()
+	p, c := watched(t)
+	salem := p.connect("Salem")
+	for range 5 {
+		c.pass(time.Second)
+		lynn := p.connect("Lynn")
+		salem.untilOpen("Lynn")
+		c.pass(time.Second)
+		lynn.CloseNow()
+		salem.untilShut("Lynn")
+	}
+	got := strings.Split(see[eventsReply](p, "/api/events?village=Lynn").String(), "; ")
+	slices.Sort(got)
+	if want := []string{"connected Lynn x5", "disconnected Lynn x5", "road_open Salem-Lynn x5", "road_shut Salem-Lynn x5"}; !slices.Equal(got, want) {
+		t.Errorf("%q", got)
+	}
+	if n := see[dailyReply](p, "/api/daily").village("Lynn"); n[numConnected] != 5 || n[numBreaks] != 5 {
+		t.Errorf("%v", n)
+	}
+}
+
+// Row A7: what nobody asked for is dropped, and counts in the allowance of the village.
+func TestAnswersThatNobodyAskedFor(t *testing.T) {
+	t.Parallel()
+	s := startService(t, func(l *limits) { l.rate, l.burst, l.minCost = 1<<20, 10<<10, 4<<10 })
+	salem := s.connect("Salem")
+	for range 10 {
+		if err := salem.write(answerTo("x", nobody)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.eventually("it is slowed down", func() bool {
+		s.hub.mu.Lock()
+		defer s.hub.mu.Unlock()
+		return s.hub.diary.of(dayOf(time.Now()), "Salem", "")[numSlowed] > 0
+	})
+}
+
 // Rows C1, C3, C5 and C8: writes that fail, and an older one that comes late.
 func TestAWriteThatFails(t *testing.T) {
 	t.Parallel()
@@ -815,6 +1000,9 @@ func TestAWriteThatFails(t *testing.T) {
 	const all = `SELECT sum(times)::int + (SELECT sum((numbers->>'sent')::int) FROM daily)::int * 10 FROM event`
 	if n := count(all); n != 52 {
 		t.Errorf("%d, want 2 refusals and 5 messages", n)
+	}
+	if n := count(`SELECT count(*) FROM event WHERE message = 'it says ? and ?'`); n != 1 {
+		t.Error("the reason is not the cleaned one")
 	}
 	// An older write that PostgreSQL works on only now.
 	e := h.diary.last[eventKey{eventRefused, "Salem", "", "x"}]
@@ -932,10 +1120,14 @@ func TestTheEventsHaveAnEnd(t *testing.T) {
 	if n := len(daily.Days); n < 399 || n > 400 {
 		t.Errorf("%d days", n)
 	}
-	for _, day := range see[dailyReply](p, "/api/daily?days=2").Days {
-		if len(day.Villages) == 1 && fmt.Sprint(day.Villages[0].Numbers) != "map[most_away:2 sent:3]" {
-			t.Errorf("two runs on one day: %+v", day)
+	runs := 0
+	for _, day := range see[dailyReply](p, "/api/daily?days=3").Days {
+		if len(day.Villages) == 1 && fmt.Sprint(day.Villages[0].Numbers) == "map[most_away:2 sent:3]" {
+			runs++
 		}
+	}
+	if runs != 1 {
+		t.Errorf("%d days have the numbers of both runs", runs)
 	}
 	for _, path := range []string{"/api/events?before=x", "/api/events?before=1", "/api/events?before=-1-1", "/api/daily?days=0", "/api/daily?days=401"} {
 		if r := p.get(path, keeper); !r.is(http.StatusBadRequest, "bad_request") {

@@ -19,7 +19,7 @@ import (
 // wrong between themselves, and the home is the authority on its people (LLM-1546). Who
 // travels is in memory only: in no table and no log. The daily numbers have no names.
 
-var askTravelers = &question{name: wire.AskTravelers, most: 64 << 10, take: takeTravelers}
+var askTravelers = &question{name: wire.AskTravelers, most: 64 << 10, read: readTravelers, keep: keepTravelers}
 
 // travels is what a village said last.
 type travels struct {
@@ -35,25 +35,17 @@ type travels struct {
 	problem string
 }
 
-func takeTravelers(h *hub, l *link, answer json.RawMessage, problem string) {
-	var said wire.Travelers
-	if problem == "" {
-		var ok bool
-		if said, ok = readTravelers(answer); !ok {
-			problem = nonsense
-		}
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
+func keepTravelers(h *hub, l *link, answer any, problem string) {
 	v := l.village
 	v.travels.asked, v.travels.problem = l, problem
 	if problem != "" {
 		return // what it said last stays, with its time
 	}
+	said := answer.(wire.Travelers) // from readTravelers
 	now := map[string]bool{}
 	for _, t := range said.Away {
 		if t.Trip != "" {
-			now["trip "+t.Trip] = t.Player
+			now["trip "+t.Trip+" to "+t.Village] = t.Player
 		} else {
 			now["person "+t.Person] = t.Player
 		}
@@ -84,34 +76,37 @@ func (h *hub) countJourneys(v *village, now map[string]bool) {
 }
 
 // readTravelers checks what a village said: it can be anything.
-func readTravelers(answer json.RawMessage) (wire.Travelers, bool) {
-	var said *wire.Travelers // a pointer, to tell null from an empty answer
-	if json.Unmarshal(answer, &said) != nil || said == nil {
-		return wire.Travelers{}, false
+func readTravelers(answer json.RawMessage) (any, bool) {
+	var said wire.Travelers
+	// A list that is missing is not an empty one: it would look as if all were back.
+	if json.Unmarshal(answer, &said) != nil || said.Away == nil || said.Guests == nil {
+		return nil, false
 	}
-	for _, list := range [][]wire.Traveler{said.Away, said.Guests} {
+	for i, list := range [][]wire.Traveler{said.Away, said.Guests} {
+		guests := i == 1
 		seen := map[[2]string]bool{}
 		for i := range list {
 			t := &list[i]
 			if t.Village != "" {
 				id, err := villagename.ParseID(t.Village)
 				if err != nil {
-					return wire.Travelers{}, false
+					return nil, false
 				}
 				t.Village = id
 			}
 			if n := utf8.RuneCountInString(t.Name); n == 0 || n > 100 ||
-				t.Trip != "" && !idShape.MatchString(t.Trip) || !idShape.MatchString(t.Person) {
-				return wire.Travelers{}, false
+				t.Trip != "" && !idShape.MatchString(t.Trip) || !idShape.MatchString(t.Person) ||
+				guests && (t.Trip == "" || t.Village == "") { // of a guest both are known
+				return nil, false
 			}
 			journey := [2]string{t.Village, t.Trip}
 			if t.Trip != "" && seen[journey] { // one journey is of one person
-				return wire.Travelers{}, false
+				return nil, false
 			}
 			seen[journey] = true
 		}
 	}
-	return *said, true
+	return said, true
 }
 
 // What the two halves of a journey make.

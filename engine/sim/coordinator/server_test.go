@@ -192,10 +192,10 @@ func (s *service) connect(name string) *fakeVillage {
 				v.in <- decode[wire.Refused](s.t, frame)
 			case wire.TypeQuestion:
 				q := decode[wire.Question](s.t, frame)
+				v.asks <- q // first, so that who has the answer finds the question here
 				if says := v.says.Load(); says != nil {
 					_ = v.write(answerTo(q.ID, *says))
 				}
-				v.asks <- q
 			default:
 				s.t.Errorf("%s got %s", name, frame)
 			}
@@ -732,7 +732,7 @@ func TestTheLogHasNoKeyAndNoMessage(t *testing.T) {
 	s.hub.mu.Lock()
 	s.hub.keepTexts(s.hub.roadBetween("Salem", "Beverly"))
 	s.hub.mu.Unlock()
-	says := `{"away":[{"trip":"t1","person":"p1","name":"The secret traveler","village":"` + beverlyID + `"}]}`
+	says := `{"guests":[],"away":[{"trip":"t1","person":"p1","name":"The secret traveler","village":"` + beverlyID + `"}]}`
 	salem.says.Store(&says)
 	beverly.says.Store(&says)
 	s.minute(t.Context())

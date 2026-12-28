@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -335,10 +336,8 @@ func (h *hub) end(l *link, code websocket.StatusCode, reason string) {
 		h.waiting -= q.bytes
 		h.lost(q.frames)
 	}
-	if l.writing != nil {
-		h.lost([]waitingMessage{{record: l.writing}})
-		l.writing = nil
-	}
+	// If the two do not agree about a journey, the time of that starts again.
+	maps.DeleteFunc(h.differs, func(key journeyKey, _ time.Time) bool { return key.home == l.id || key.host == l.id })
 	l.queues, l.refused, l.asked, l.questions = nil, nil, nil, nil
 	l.village.link = nil
 	l.village.refusal = nil // from before; the next try is what counts
@@ -498,14 +497,19 @@ func (h *hub) next(l *link) any {
 	return nil
 }
 
-// written says that the last frame of next was written.
-func (h *hub) written(l *link) {
+// wrote says whether the last frame of next was written. Only the writer knows that, also
+// when the link has ended meanwhile.
+func (h *hub) wrote(l *link, ok bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if l.writing != nil {
+	switch {
+	case l.writing == nil:
+	case ok:
 		l.writing.Became = becameDelivered
-		l.writing = nil
+	default:
+		h.lost([]waitingMessage{{record: l.writing}})
 	}
+	l.writing = nil
 }
 
 // spend takes n bytes from the allowance of a village, and returns how long it must wait
