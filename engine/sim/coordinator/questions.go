@@ -1,0 +1,137 @@
+package coordinator
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
+)
+
+// questions.go — the coordinator asks a village something (LLM-1604). The questions only
+// read. A village can lie in an answer, or give none, and nothing is decided by it.
+//
+// For a new question: its name and the shape of its answer in package wire, a question here
+// with the two functions that take the answer, and Link.Answer in the engine.
+
+// question is one thing that can be asked.
+type question struct {
+	name string
+	most int // the most bytes of an answer
+	// read checks an answer and returns it in its own type, or false. It can be anything,
+	// because it comes from another server. It runs without the hub's lock, on the goroutine
+	// that reads the connection of that village.
+	read func(answer json.RawMessage) (any, bool)
+	// keep gets what read returned, or why there is no answer (one of the words below). It
+	// runs under the hub's lock.
+	keep func(h *hub, l *link, said any, problem string)
+}
+
+// Why there is no answer, next to the words of package wire that a village can say itself.
+const (
+	noAnswer      = "no_answer" // in time. An older engine does not know questions at all
+	answerTooMuch = "too_much"
+	nonsense      = "nonsense"
+)
+
+// asking is a question that waits for its answer. A connection has one of each kind at most.
+type asking struct {
+	question *question
+	id       string
+	over     chan struct{} // closed when keep has run
+}
+
+// ask asks a village and returns when the answer was kept, when it is clear that there is
+// none, or when ctx ends. If the same question is on its way already, it waits for that one.
+func (h *hub) ask(ctx context.Context, v *village, q *question) {
+	h.mu.Lock()
+	l := v.link
+	if l == nil {
+		h.mu.Unlock()
+		return
+	}
+	a := l.asked[q.name]
+	if a == nil {
+		a = &asking{question: q, id: wire.Random(8), over: make(chan struct{})}
+		if l.asked == nil {
+			l.asked = map[string]*asking{}
+		}
+		l.asked[q.name] = a
+		l.questions = append(l.questions, a)
+		l.poke()
+		// The question ends by itself, also when nobody waits for it any more.
+		time.AfterFunc(h.limits.answer, func() { h.conclude(l, a, nil, noAnswer) })
+	}
+	h.mu.Unlock()
+	select {
+	case <-a.over:
+	case <-l.done:
+	case <-ctx.Done():
+	}
+}
+
+// askAll asks all connected villages at the same time.
+func (h *hub) askAll(ctx context.Context, q *question) {
+	h.mu.Lock()
+	var connected []*village
+	for _, v := range h.villages {
+		if v.link != nil {
+			connected = append(connected, v)
+		}
+	}
+	h.mu.Unlock()
+	var asking sync.WaitGroup
+	for _, v := range connected {
+		asking.Go(func() { h.ask(ctx, v, q) })
+	}
+	asking.Wait()
+}
+
+// answered takes an answer that came in. One that no question waits for is dropped: it is
+// late, or comes a second time, or nobody asked.
+func (h *hub) answered(l *link, in wire.Answer) {
+	h.mu.Lock()
+	var a *asking
+	for _, open := range l.asked {
+		if open.id == in.ID {
+			a = open
+		}
+	}
+	h.mu.Unlock()
+	if a == nil {
+		return
+	}
+	problem := in.Problem
+	switch {
+	case problem == wire.UnknownQuestion || problem == wire.NotAnswered || problem == wire.AnswerTooBig:
+	case problem != "" || len(in.Answer) == 0:
+		problem = nonsense
+	case len(in.Answer) > a.question.most:
+		problem = answerTooMuch
+	}
+	var said any
+	if problem == "" {
+		var ok bool
+		if said, ok = a.question.read(in.Answer); !ok {
+			problem = nonsense
+		}
+	}
+	h.conclude(l, a, said, problem)
+}
+
+// conclude ends a question, once. Until then nobody asks it a second time, so an answer is
+// never overtaken by an older one.
+func (h *hub) conclude(l *link, a *asking, said any, problem string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if l.asked[a.question.name] != a { // it is over, or the connection is
+		return
+	}
+	delete(l.asked, a.question.name)
+	// Perhaps it was never written, because the village does not read.
+	l.questions = slices.DeleteFunc(l.questions, func(waits *asking) bool { return waits == a })
+	a.question.keep(h, l, said, problem)
+	close(a.over)
+}

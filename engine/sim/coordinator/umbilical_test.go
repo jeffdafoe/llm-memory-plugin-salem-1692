@@ -41,6 +41,14 @@ type panel struct {
 
 func startPanel(t *testing.T) *panel {
 	t.Helper()
+	p := newPanel(t)
+	p.serve("127.0.0.1:0")
+	return p
+}
+
+// newPanel is startPanel before the start.
+func newPanel(t *testing.T) *panel {
+	t.Helper()
 	p := &panel{service: newService(t), knows: map[string]string{
 		keeper: keepersAnswer,
 		player: `{"valid":true,"agent":"goody","realms":["salem"],"permissions":{}}`,
@@ -65,7 +73,6 @@ func startPanel(t *testing.T) *panel {
 	if err := p.EnableUmbilical(p.settings()); err != nil {
 		t.Fatal(err)
 	}
-	p.serve("127.0.0.1:0")
 	return p
 }
 
@@ -509,7 +516,7 @@ func TestTheListOfRoutes(t *testing.T) {
 	var list struct {
 		Routes []struct{ Method, Path, Summary string }
 	}
-	if err := json.Unmarshal([]byte(r.text), &list); err != nil || len(list.Routes) != 3+len(actions) {
+	if err := json.Unmarshal([]byte(r.text), &list); err != nil || len(list.Routes) != 3+len(actions)+5 {
 		t.Fatalf("%v %s", err, r.text)
 	}
 	for _, route := range list.Routes {
@@ -585,8 +592,13 @@ func TestTheUmbilicalWithoutTheDatabase(t *testing.T) {
 	if r := p.post("/api/villages/revoke", keeper, "name", "Lynn"); !r.is(503, "unavailable") {
 		t.Errorf("an action: %d %s", r.status, r.text)
 	}
-	if r := p.get("/api/history", keeper); !r.is(503, "unavailable") {
-		t.Errorf("the history: %d %s", r.status, r.text)
+	for _, path := range []string{"/api/history", "/api/events", "/api/daily"} {
+		if r := p.get(path, keeper); !r.is(503, "unavailable") {
+			t.Errorf("%s: %d %s", path, r.status, r.text)
+		}
+	}
+	if r := p.get("/api/messages?a=Salem&b=Lynn", keeper); r.status != http.StatusOK {
+		t.Errorf("the messages: %d %s", r.status, r.text)
 	}
 	salem.send(salem.roads["Lynn"], `"still"`)
 	if got := lynn.getsMessage(); string(got.Body) != `"still"` {

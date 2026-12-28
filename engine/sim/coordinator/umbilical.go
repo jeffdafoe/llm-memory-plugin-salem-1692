@@ -96,10 +96,10 @@ type route struct {
 func (u *umbilical) routes() []route {
 	const live = " Answers live: false if it is stored but the service has not confirmed it, so an old key or road may still work."
 	const key = " Answers coordinator_key, which nobody can read again, and coordinator_url: the two lines for the local-secrets.yml of its owner."
-	return []route{
+	return append([]route{
 		{"GET", "/api", "This list.", u.list},
 		{"GET", "/api/overview", "The service (since when it runs, whether it has its database, what waits), each village (connected or not, since when, why it was refused or its roads are shut, its last report, what waits for it, whether it has a valid key) and each road (open, or why not).", u.overview},
-		{"GET", "/api/history", "What was done, by whom, when and from where, commands on the server too. Up to 100 entries, the newest first. Query: before (optional, an id).", u.history},
+		{"GET", "/api/history", "What was done, by whom, when and from where, commands on the server too. What happened by itself is in /api/events. Up to 100 entries, the newest first. Query: before (optional, an id).", u.history},
 		{"POST", "/api/villages/invite", "Invite a village. Body: name, address (like https://village.example.com)." + key + live, u.action(func(ctx context.Context, s *Store, b body) (string, string, error) {
 			return s.Invite(ctx, b.Name, b.Address)
 		})},
@@ -118,7 +118,7 @@ func (u *umbilical) routes() []route {
 		{"POST", "/api/roads/part", "Take the road between two villages away. Body: a, b." + live, u.action(func(ctx context.Context, s *Store, b body) (string, string, error) {
 			return withoutKey(s.PartRoad(ctx, b.A, b.B))
 		})},
-	}
+	}, u.watchRoutes()...)
 }
 
 func withoutKey(stamp string, err error) (string, string, error) { return "", stamp, err }
@@ -286,8 +286,9 @@ type body struct {
 	B       string `json:"b"`
 }
 
-func readBody(w http.ResponseWriter, r *http.Request) (body, *problem) {
-	var b body
+// readBody reads the JSON of a request. T is the shape that it must have.
+func readBody[T any](w http.ResponseWriter, r *http.Request) (T, *problem) {
+	var b T
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&b) == nil {
@@ -302,7 +303,7 @@ func readBody(w http.ResponseWriter, r *http.Request) (body, *problem) {
 // returns a key, if it makes one, and the stamp of the change.
 func (u *umbilical) action(do func(context.Context, *Store, body) (key, stamp string, err error)) func(http.ResponseWriter, *http.Request, *Store) {
 	return func(w http.ResponseWriter, r *http.Request, s *Store) {
-		b, p := readBody(w, r)
+		b, p := readBody[body](w, r)
 		if p != nil {
 			p.send(w)
 			return
@@ -338,6 +339,10 @@ type serviceView struct {
 	Ready        bool `json:"ready"`
 	Database     bool `json:"database"`
 	WaitingBytes int  `json:"waiting_bytes"`
+	// Written is when the events and the daily numbers were written last.
+	Written time.Time `json:"written,omitzero"`
+	// EventsLost is how many were lost since the start, because the database took none.
+	EventsLost int `json:"events_lost"`
 }
 
 type villageView struct {
@@ -357,6 +362,8 @@ type roadView struct {
 	B    string   `json:"b"`
 	Open bool     `json:"open"`
 	Why  []string `json:"why,omitempty"` // it is not open
+	// TextsUntil: the full text of its messages is kept until then.
+	TextsUntil time.Time `json:"texts_until,omitzero"`
 }
 
 // overview is made from memory, so it is what the service works with, and it is there while
@@ -368,7 +375,8 @@ func (u *umbilical) overview(w http.ResponseWriter, r *http.Request, s *Store) {
 	villages, roads := []villageView{}, []roadView{}
 	h := u.hub
 	h.mu.Lock()
-	service.Ready, service.WaitingBytes = h.ready, h.waiting
+	h.endTexts(false)
+	service.Ready, service.WaitingBytes, service.Written, service.EventsLost = h.ready, h.waiting, h.diary.written.UTC(), h.diary.lost
 	for _, v := range h.villages {
 		view := villageView{Name: v.Name, Address: v.Address, ID: v.VillageID, HasKey: v.KeyHash != nil, State: v.state()}
 		if v.link != nil {
@@ -382,14 +390,9 @@ func (u *umbilical) overview(w http.ResponseWriter, r *http.Request, s *Store) {
 		villages = append(villages, view)
 	}
 	for _, r := range h.roads {
-		view := roadView{A: r.a.Name, B: r.b.Name, Open: r.session != ""}
-		for _, v := range []*village{r.a, r.b} {
-			switch {
-			case v.link == nil:
-				view.Why = append(view.Why, v.Name+" is not connected")
-			case v.link.insane != nil:
-				view.Why = append(view.Why, v.Name+": "+v.link.insane.Message)
-			}
+		view := roadView{A: r.a.Name, B: r.b.Name, Open: r.session != "", Why: r.why()}
+		if h.texts.road == r {
+			view.TextsUntil = h.texts.until.UTC()
 		}
 		roads = append(roads, view)
 	}

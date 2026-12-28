@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -160,6 +161,10 @@ type fakeVillage struct {
 	roads  map[string]wire.Road
 	insane *wire.Refusal
 	n      int
+	// says is its answer to who is traveling, as JSON. Without it, it does not answer. The
+	// questions that it got are in asks, if a test wants to answer them itself.
+	says atomic.Pointer[string]
+	asks chan wire.Question
 }
 
 func (s *service) connect(name string) *fakeVillage {
@@ -168,7 +173,7 @@ func (s *service) connect(name string) *fakeVillage {
 	if refused != "" {
 		s.t.Fatalf("%s was refused: %s", name, refused)
 	}
-	v := &fakeVillage{Conn: conn, t: s.t, name: name, in: make(chan any, 1000)}
+	v := &fakeVillage{Conn: conn, t: s.t, name: name, in: make(chan any, 1000), asks: make(chan wire.Question, 1000)}
 	go func() {
 		defer close(v.in)
 		for {
@@ -185,6 +190,12 @@ func (s *service) connect(name string) *fakeVillage {
 				v.in <- decode[wire.Message](s.t, frame)
 			case wire.TypeRefused:
 				v.in <- decode[wire.Refused](s.t, frame)
+			case wire.TypeQuestion:
+				q := decode[wire.Question](s.t, frame)
+				v.asks <- q // first, so that who has the answer finds the question here
+				if says := v.says.Load(); says != nil {
+					_ = v.write(answerTo(q.ID, *says))
+				}
 			default:
 				s.t.Errorf("%s got %s", name, frame)
 			}
@@ -264,6 +275,10 @@ func (v *fakeVillage) send(road wire.Road, body string) string {
 		v.t.Fatal(err)
 	}
 	return id
+}
+
+func answerTo(id, answer string) string {
+	return fmt.Sprintf(`{"type":"answer","id":%q,"answer":%s}`, id, answer)
 }
 
 func frameTo(road wire.Road, id, body string) string {
@@ -713,6 +728,14 @@ func TestTheLogHasNoKeyAndNoMessage(t *testing.T) {
 	s := startService(t, nil)
 	salem, beverly := s.connect("Salem"), s.connect("Beverly")
 	salem.untilOpen("Beverly")
+	// Also not while the texts are kept, and not who travels.
+	s.hub.mu.Lock()
+	s.hub.keepTexts(s.hub.roadBetween("Salem", "Beverly"))
+	s.hub.mu.Unlock()
+	says := `{"guests":[],"away":[{"trip":"t1","person":"p1","name":"The secret traveler","village":"` + beverlyID + `"}]}`
+	salem.says.Store(&says)
+	beverly.says.Store(&says)
+	s.minute(t.Context())
 	salem.send(salem.roads["Beverly"], `"a secret word"`)
 	beverly.getsMessage()
 	if err := salem.write(`{"a secret word": `); err != nil {
@@ -725,6 +748,13 @@ func TestTheLogHasNoKeyAndNoMessage(t *testing.T) {
 	s.change(func() (string, error) { return s.store.Revoke(t.Context(), "Beverly") })
 	s.stop()
 	text := out.String()
+	var tables string
+	if err := s.store.pool.QueryRow(t.Context(), `SELECT concat((SELECT string_agg(e::text, ' ') FROM event e), (SELECT string_agg(d::text, ' ') FROM daily d), (SELECT string_agg(h::text, ' ') FROM history h))`).Scan(&tables); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(tables, "secret") || !strings.Contains(tables, "most_away") {
+		t.Errorf("the database has:\n%s", tables)
+	}
 	for _, word := range []string{s.keys["Salem"], s.keys["Beverly"], "secret"} {
 		if strings.Contains(text, word) {
 			t.Errorf("the log has %q:\n%s", word, text)

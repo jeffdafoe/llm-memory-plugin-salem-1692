@@ -434,6 +434,15 @@ jobs:
                   sudo salem-coordinator history | tee /dev/stderr | grep -E ' keeper +127\.0\.0\.1 +rekey +Beverly$'
                   test "$(as ci-token-of-keeper '/api/history?before=999999')" = 200
                   grep -q '"action":"rekey"' "$RUNNER_TEMP/answer"
+                  # What happened before the last restart is there. Beverly has no travelers, and
+                  # no neighbor.
+                  test "$(as ci-token-of-keeper '/api/events?village=Beverly')" = 200
+                  python3 -c 'import json, sys; got = {e["what"] for e in json.load(open(sys.argv[1]))["events"]}; assert {"connected", "disconnected", "refused"} <= got, got' "$RUNNER_TEMP/answer"
+                  test "$(as ci-token-of-keeper /api/daily)" = 200
+                  grep -q '"connected_seconds":[1-9]' "$RUNNER_TEMP/answer"
+                  test "$(as ci-token-of-keeper /api/travelers)" = 200
+                  test "$(as ci-token-of-keeper '/api/messages?a=Beverly&b=Salem')" = 409
+                  sudo salem-coordinator events | tee /dev/stderr | grep -E ' connected +Beverly'
                   # The key opens a link and not the umbilical. A token opens no link.
                   test "$(as "$(cat "$RUNNER_TEMP/new-key")" /api/overview)" = 401
                   test "$(as ci-token-of-keeper /link)" = 401

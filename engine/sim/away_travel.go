@@ -37,6 +37,7 @@ func (e ErrCannotGo) Error() string { return e.Name + " cannot go: " + e.Reason 
 type AwayPerson struct {
 	ID              ActorID
 	DisplayName     string
+	Kind            ActorKind
 	Status          AwayStatus
 	Since           time.Time
 	WorkStructureID StructureID
@@ -266,7 +267,7 @@ func awayPeople(w *World) []AwayPerson {
 func awayPerson(a *Actor) AwayPerson {
 	r := a.Away.Clone()
 	return AwayPerson{
-		ID: a.ID, DisplayName: a.DisplayName, Status: r.Status, Since: r.Since,
+		ID: a.ID, DisplayName: a.DisplayName, Kind: a.Kind, Status: r.Status, Since: r.Since,
 		WorkStructureID: a.WorkStructureID, HomeStructureID: a.HomeStructureID, RoomAccess: cloneRoomAccess(a.RoomAccess),
 		Coins: r.Coins, Pack: r.Pack, Guest: a.Guest,
 	}

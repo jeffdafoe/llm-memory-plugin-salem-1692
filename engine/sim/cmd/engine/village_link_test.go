@@ -258,6 +258,8 @@ type twoVillages struct {
 	store                     *coordinator.Store
 	// command makes a change in the coordinator, and waits until it is live.
 	command func(func() (string, error))
+	// look reads a route of the coordinator's umbilical.
+	look func(path string, seen any)
 }
 
 func newTwoVillages(t *testing.T) twoVillages {
@@ -289,7 +291,9 @@ func newTwoVillages(t *testing.T) twoVillages {
 	url := "ws://" + listener.Addr().String() + "/link"
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
-	go func() { served <- coordinator.NewServer(store).Serve(ctx, listener) }()
+	server := coordinator.NewServer(store)
+	look := lookAt(t, server, url)
+	go func() { served <- server.Serve(ctx, listener) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-served; err != nil {
@@ -310,7 +314,7 @@ func newTwoVillages(t *testing.T) twoVillages {
 		})
 	}
 	command(func() (string, error) { return store.JoinRoad(t.Context(), "Salem", "Beverly") })
-	return twoVillages{salemDSN: salemDSN, beverlyDSN: beverlyDSN, url: url, keys: keys, store: store, command: command}
+	return twoVillages{salemDSN: salemDSN, beverlyDSN: beverlyDSN, url: url, keys: keys, store: store, command: command, look: look}
 }
 
 // Two real engines with a village each, and the real coordinator between them, over real
@@ -335,6 +339,7 @@ func TestTwoVillages(t *testing.T) {
 	beverly.untilRoad(true)
 	salem.says(beverly, "Good day to you.")
 	beverly.says(salem, "And to you.")
+	whoTravels(t, two.look, salem, beverly)
 
 	// A flood. Beverly works on the first message, and what comes after it fills her queue
 	// until the engine drops the rest. Neither world waits, and the road stays open.

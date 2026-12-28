@@ -63,15 +63,18 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
-    # The umbilical (engine/sim/coordinator/umbilical.go). Each path is named here, and the
+    # The umbilical (engine/sim/coordinator, umbilical.go and umbilical_watch.go). Each path is named here, and the
     # address for the service is put together from the names. So no spelling of a path
     # reaches /states, which has no login. nginx overwrites the X-Real-IP of the caller.
-    location ~ ^/api(?<coordinator_call>|/overview|/history|/villages/(?:invite|rekey|address|revoke)|/roads/(?:join|part))$ {
+    location ~ ^/api(?<coordinator_call>|/overview|/history|/travelers|/messages|/messages/texts|/events|/daily|/villages/(?:invite|rekey|address|revoke)|/roads/(?:join|part))$ {
         limit_req zone=coordinator_admin burst=50 nodelay;
         limit_req_status 429;
         limit_conn coordinator_conn 20;
         limit_conn_status 429;
         client_max_body_size 4k;
+
+        # An answer can have the texts of messages, which must not be written to the disk.
+        proxy_max_temp_file_size 0;
 
         proxy_pass http://127.0.0.1:{{ coordinator_port }}/api$coordinator_call$is_args$args;
         proxy_set_header Host $host;

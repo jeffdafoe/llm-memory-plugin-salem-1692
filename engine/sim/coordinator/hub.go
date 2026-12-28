@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -38,6 +39,12 @@ type limits struct {
 	// A dead village is found after at most ping + pong. probe is how long an old
 	// connection has to answer when the village comes a second time.
 	ping, pong, probe time.Duration
+	// every is how often all villages are asked who travels, and how often the diary is
+	// written. answer is how long a village has to answer a question, and diary how long the
+	// database has for one write.
+	every, answer, diary time.Duration
+	// fault is how long two villages may not agree about a journey.
+	fault time.Duration
 }
 
 var defaultLimits = limits{
@@ -45,6 +52,7 @@ var defaultLimits = limits{
 	roadFrames: 64, roadBytes: 2 << 20, senderBytes: 8 << 20, allBytes: 64 << 20, refusals: 256,
 	write: 20 * time.Second, read: 30 * time.Second,
 	ping: 20 * time.Second, pong: 20 * time.Second, probe: 10 * time.Second,
+	every: time.Minute, answer: 5 * time.Second, diary: 5 * time.Second, fault: 5 * time.Minute,
 }
 
 type hub struct {
@@ -57,6 +65,10 @@ type hub struct {
 	villages map[int64]*village // by VillageRow.Row
 	roads    map[int64]*road    // by RoadRow.Row
 	waiting  int                // bytes in all queues
+
+	diary   diary
+	texts   texts                    // see messages.go
+	differs map[journeyKey]time.Time // since when two villages do not agree about a journey
 }
 
 type village struct {
@@ -70,6 +82,7 @@ type village struct {
 	// refusal is why its last login was refused, for `list`. A connection clears it.
 	refusal   *wire.Refusal
 	refusedAt time.Time
+	travels   travels // what it said last of who travels
 }
 
 type road struct {
@@ -78,6 +91,7 @@ type road struct {
 	// session is wire.Road.Session. The road is open when it is not "": both villages are
 	// connected and sane.
 	session string
+	last    []*messageRecord // the last messages, the oldest first
 }
 
 func (r *road) other(v *village) *village {
@@ -107,27 +121,36 @@ type link struct {
 	insane *wire.Refusal // why its roads are impassable, or nil
 	// newRoads says that the list must be written. The list itself is made at that
 	// moment, so there is never an old one in a queue.
-	newRoads bool
-	sent     *wire.Roads // the one that was written last
-	refused  []wire.Refused
-	queues   []*queue // one for each sender that has something here, the next one first
+	newRoads  bool
+	sent      *wire.Roads // the one that was written last
+	refused   []wire.Refused
+	queues    []*queue           // one for each sender that has something here, the next one first
+	writing   *messageRecord     // of the message that next gave out last, until it is written
+	asked     map[string]*asking // the open questions, by name
+	questions []*asking          // those that are not written yet
 }
 
 // queue is what one village has sent to another and is not written yet.
 type queue struct {
 	from   *village
-	frames [][]byte
+	frames []waitingMessage
 	bytes  int
 }
 
+type waitingMessage struct {
+	frame  []byte
+	record *messageRecord
+}
+
 func newHub(l limits) *hub {
-	return &hub{limits: l, villages: map[int64]*village{}, roads: map[int64]*road{}}
+	return &hub{limits: l, villages: map[int64]*village{}, roads: map[int64]*road{}, diary: newDiary()}
 }
 
 // install brings the hub in line with the database.
 func (h *hub) install(t Tables) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.pass()
 	h.ready = true
 	rows := map[int64]bool{}
 	for _, row := range t.Villages {
@@ -167,6 +190,9 @@ func (h *hub) install(t Tables) {
 	}
 	for _, r := range h.roads { // parted
 		h.shut(r)
+		if h.texts.road == r {
+			h.endTexts(true)
+		}
 	}
 	h.roads = roads
 	for _, v := range h.villages {
@@ -181,12 +207,15 @@ func (h *hub) judge(l *link) {
 	if l == nil {
 		return
 	}
+	h.pass()
 	before := l.insane
 	l.insane = h.insane(l.village, l.report)
 	switch {
 	case l.insane == nil && before != nil:
+		h.diary.happened(eventSane, l.village.Name, "", "", "")
 		log.Printf("coordinator: %s is sane again", l.village.Name)
 	case l.insane != nil && (before == nil || before.Refused != l.insane.Refused):
+		h.diary.happened(eventInsane, l.village.Name, "", l.insane.Refused, l.insane.Message)
 		log.Printf("coordinator: %s is connected, but its roads are impassable: %s: %s", l.village.Name, l.insane.Refused, l.insane.Message)
 	}
 	h.settle(l.village)
@@ -221,7 +250,10 @@ func (h *hub) settle(v *village) {
 		}
 		switch open := r.a.passable() && r.b.passable(); {
 		case open && r.session == "":
+			h.pass()
 			r.session = wire.Random(8)
+			h.diary.happened(eventRoadOpen, r.a.Name, r.b.Name, "", "")
+			h.diary.countRoad(r, numOpenings, 1)
 		case !open:
 			h.shut(r)
 		}
@@ -233,8 +265,29 @@ func (h *hub) settle(v *village) {
 
 func (v *village) passable() bool { return v.link != nil && v.link.insane == nil }
 
+// why says why a road is not open.
+func (r *road) why() (why []string) {
+	for _, v := range []*village{r.a, r.b} {
+		switch {
+		case v.link == nil:
+			why = append(why, v.Name+" is not connected")
+		case v.link.insane != nil:
+			why = append(why, v.Name+": "+v.link.insane.Message)
+		}
+	}
+	return why
+}
+
 // shut closes a road, and drops what is on its way there.
 func (h *hub) shut(r *road) {
+	if r.session != "" {
+		why := strings.Join(r.why(), ", ")
+		if why == "" {
+			why = "the road was taken away"
+		}
+		h.pass()
+		h.diary.happened(eventRoadShut, r.a.Name, r.b.Name, "", why)
+	}
 	r.session = ""
 	h.drop(r.a.link, r.b)
 	h.drop(r.b.link, r.a)
@@ -247,6 +300,7 @@ func (h *hub) drop(l *link, from *village) {
 	l.queues = slices.DeleteFunc(l.queues, func(q *queue) bool {
 		if q.from == from {
 			h.waiting -= q.bytes
+			h.lost(q.frames)
 		}
 		return q.from == from
 	})
@@ -271,12 +325,20 @@ func (h *hub) end(l *link, code websocket.StatusCode, reason string) {
 	if l == nil || l.ended {
 		return
 	}
+	h.pass()
+	h.diary.happened(eventDisconnected, l.village.Name, "", "", reason)
+	if h.ready { // or the coordinator itself stops
+		h.diary.count(l.village, numBreaks, 1)
+	}
 	l.ended = true
 	close(l.done)
 	for _, q := range l.queues {
 		h.waiting -= q.bytes
+		h.lost(q.frames)
 	}
-	l.queues, l.refused = nil, nil
+	// If the two do not agree about a journey, the time of that starts again.
+	maps.DeleteFunc(h.differs, func(key journeyKey, _ time.Time) bool { return key.home == l.id || key.host == l.id })
+	l.queues, l.refused, l.asked, l.questions = nil, nil, nil, nil
 	l.village.link = nil
 	l.village.refusal = nil // from before; the next try is what counts
 	h.settle(l.village)
@@ -327,14 +389,21 @@ func (h *hub) send(l *link, m wire.Send, frame []byte) bool {
 
 func (h *hub) deliver(from *village, m wire.Send, frame []byte) (refusal string) {
 	var to *link
+	var on *road // also when it is shut
 	waiting := 0 // of this sender, everywhere
 	for _, r := range h.roads {
-		if r.a != from && r.b != from || r.session == "" {
+		if r.a != from && r.b != from {
+			continue
+		}
+		if r.other(from).VillageID == m.To {
+			on = r
+		}
+		if r.session == "" {
 			continue
 		}
 		other := r.other(from).link // not nil, or the road would be shut
 		if r.session == m.Session && other.id == m.To {
-			to = other
+			to, on = other, r
 		}
 		for _, q := range other.queues {
 			if q.from == from {
@@ -342,7 +411,15 @@ func (h *hub) deliver(from *village, m wire.Send, frame []byte) (refusal string)
 			}
 		}
 	}
+	var record *messageRecord
+	if on != nil {
+		record = h.remember(on, from, m, len(frame))
+	}
 	if to == nil {
+		if record != nil {
+			record.Became = wire.Impassable
+		}
+		h.diary.count(from, numImpassable, 1)
 		return wire.Impassable
 	}
 	q := &queue{from: from}
@@ -352,20 +429,27 @@ func (h *hub) deliver(from *village, m wire.Send, frame []byte) (refusal string)
 	}
 	if len(q.frames) >= h.limits.roadFrames || q.bytes+len(frame) > h.limits.roadBytes ||
 		waiting+len(frame) > h.limits.senderBytes || h.waiting+len(frame) > h.limits.allBytes {
+		record.Became = wire.Busy
+		h.diary.count(from, numBusy, 1)
+		h.diary.countRoad(on, numBusy, 1)
 		return wire.Busy
 	}
+	h.diary.count(from, numSent, 1)
+	h.diary.count(from, numSentBytes, len(frame))
+	h.diary.countRoad(on, numMessages, 1)
+	h.diary.countRoad(on, numBytes, len(frame))
 	if at < 0 {
 		to.queues = append(to.queues, q)
 	}
-	q.frames = append(q.frames, frame)
+	q.frames = append(q.frames, waitingMessage{frame, record})
 	q.bytes += len(frame)
 	h.waiting += len(frame)
 	to.poke()
 	return ""
 }
 
-// next is the next frame for a village: its roads if they changed, then answers, then one
-// message of each sender in turn. It returns nil when there is nothing.
+// next is the next frame for a village: its roads if they changed, then answers, then
+// questions, then one message of each sender in turn. It returns nil when there is nothing.
 func (h *hub) next(l *link) any {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -386,6 +470,11 @@ func (h *hub) next(l *link) any {
 		l.refused = l.refused[1:]
 		return r
 	}
+	if len(l.questions) > 0 {
+		a := l.questions[0]
+		l.questions = slices.Delete(l.questions, 0, 1)
+		return wire.Question{Type: wire.TypeQuestion, ID: a.id, Question: a.question.name}
+	}
 	for len(l.queues) > 0 {
 		// What is taken out is set to nil, or the memory behind the slice would keep it.
 		q := l.queues[0]
@@ -394,8 +483,9 @@ func (h *hub) next(l *link) any {
 		if len(q.frames) == 0 {
 			continue
 		}
-		frame := q.frames[0]
-		q.frames[0] = nil
+		frame := q.frames[0].frame
+		l.writing = q.frames[0].record
+		q.frames[0] = waitingMessage{}
 		q.frames = q.frames[1:]
 		q.bytes -= len(frame)
 		h.waiting -= len(frame)
@@ -407,12 +497,31 @@ func (h *hub) next(l *link) any {
 	return nil
 }
 
+// wrote says whether the last frame of next was written. Only the writer knows that, also
+// when the link has ended meanwhile.
+func (h *hub) wrote(l *link, ok bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch {
+	case l.writing == nil:
+	case ok:
+		l.writing.Became = becameDelivered
+	default:
+		h.lost([]waitingMessage{{record: l.writing}})
+	}
+	l.writing = nil
+}
+
 // spend takes n bytes from the allowance of a village, and returns how long it must wait
 // until it may send again.
 func (h *hub) spend(v *village, n int, now time.Time) time.Duration {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return v.allowance.Spend(n, h.limits.rate, h.limits.burst, now)
+	wait := v.allowance.Spend(n, h.limits.rate, h.limits.burst, now)
+	if wait > 0 {
+		h.diary.count(v, numSlowed, 1)
+	}
+	return wait
 }
 
 // alive pings a village and waits for the answer. The answer comes behind all that the
