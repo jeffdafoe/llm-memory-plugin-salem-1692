@@ -86,7 +86,7 @@ func _setup() -> void:
                 var smoke := ChimneySmokeScript.new()
                 smoke.z_index = 1
                 smoke.flue = ChimneySmokeScript.home_flue(house[0])
-                smoke.home_fire(burning)
+                smoke.wood_fire(burning)
                 smoke.set_breeze(breeze)
                 host.add_child(smoke)
                 for step in 900:
@@ -132,7 +132,7 @@ func _cottages(night: bool, zoom: float) -> void:
         var smoke := ChimneySmokeScript.new()
         smoke.z_index = 1
         smoke.flue = ChimneySmokeScript.home_flue(COTTAGE)
-        smoke.home_fire(burning)
+        smoke.wood_fire(burning)
         smoke.set_breeze(0.0 if i < 2 else 1.0)
         host.add_child(smoke)
         for step in 900:

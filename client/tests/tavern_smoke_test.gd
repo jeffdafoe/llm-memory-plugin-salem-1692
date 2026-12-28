@@ -1,21 +1,24 @@
 extends SceneTree
 
 ## Headless harness for the Tavern's chimney smoke (LLM-1224): the Tavern
-## smokes while its hearth burns. Places the Tavern the way world.gd does
+## always smokes, wood smoke while its hearth burns and a wisp while it has no
+## wood on it (LLM-1631). Places the Tavern the way world.gd does
 ## (_place_object, the catalog values migration LLM-1584-tavern-exterior sets)
 ## and checks:
 ##   - the flue the client puffs from is the dark mouth of the chimney painted
 ##     on the sheet (tools/structure-art/tavern.py), so the smoke leaves the chimney;
 ##   - a fire burning at load (hearth_lit_until ahead of the engine clock)
-##     smokes; a cold hearth and a fire that has already burned out do not;
-##   - object_hearth_changed lights it, and one without lit_until puts it out;
-##   - the smoke stops by itself when the engine clock passes lit_until;
+##     gives wood smoke; a cold hearth and a fire already burned out, a wisp;
+##   - object_hearth_changed changes it to wood smoke, and one without
+##     lit_until to a wisp;
+##   - it sinks to a wisp by itself when the engine clock passes lit_until, and
+##     wood on it after that brings the wood smoke back;
 ##   - before the first world read gives the engine clock, a fire with a
-##     burn-out time smokes;
+##     burn-out time gives wood smoke;
 ##   - a building with no hearth chimney gets no smoke from the frame;
 ##   - a resync (world.reset_world_state, then the objects placed again) from a
-##     burning read and then a cold one leaves one smoke while it burns and
-##     none after, the old Tavern's smoke gone with it.
+##     burning read and then a cold one leaves one smoke each time, the old
+##     Tavern's smoke gone with it.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/tavern_smoke_test.gd
@@ -111,9 +114,17 @@ func _place(world, until: String, id := "tavern", asset := TAVERN) -> Node2D:
     return world.placed_objects[id]
 
 
-func _smoking(node: Node2D) -> bool:
+## What leaves the chimney: "wood" smoke, a "wisp", or "none".
+func _smoke_of(node: Node2D) -> String:
     var smoke = node.get_node_or_null("HearthSmoke")
-    return smoke != null and smoke.lit
+    if smoke == null or not smoke.lit:
+        return "none"
+    match [smoke.every, smoke.largest, smoke.soot]:
+        [ChimneySmoke.EVERY, ChimneySmoke.LARGEST, ChimneySmoke.WOOD_SMOKE]:
+            return "wood"
+        [ChimneySmoke.WISP_EVERY, ChimneySmoke.WISP_LARGEST, ChimneySmoke.WISP_SMOKE]:
+            return "wisp"
+    return "neither"
 
 
 ## The flue sits on the dark mouth of the painted chimney, in both looks.
@@ -137,37 +148,46 @@ func _test_smoke_follows_the_fire() -> void:
     var events = load("res://scripts/event_client.gd").new()
     events.world = world
     var tavern := _place(world, _iso(NOW + 3600.0))
-    _check("burning at load: smokes", _smoking(tavern), true)
+    _check("burning at load: wood smoke", _smoke_of(tavern), "wood")
     var smoke = tavern.get_node("HearthSmoke")
     _check("the smoke leaves the Tavern's flue", smoke.flue, ChimneySmoke.hearth_flue(TAVERN))
-    _check("wood smoke, not the forge's", smoke.soot, ChimneySmoke.WOOD_SMOKE)
     # Put out (a frame without lit_until), then stoked again.
     events._handle_message(JSON.stringify({"type": "object_hearth_changed", "data": {"id": "tavern", "at": _iso(NOW)}}))
-    _check("put out: no smoke", _smoking(tavern), false)
+    _check("put out: a wisp", _smoke_of(tavern), "wisp")
     events._handle_message(JSON.stringify({"type": "object_hearth_changed", "data": {"id": "tavern", "lit_until": _iso(NOW + 600.0), "at": _iso(NOW)}}))
-    _check("stoked: smokes", _smoking(tavern), true)
-    # The engine clock passes the burn-out time: the smoke stops with no frame.
+    _check("stoked: wood smoke", _smoke_of(tavern), "wood")
+    await process_frame
+    await process_frame
+    _check("still wood smoke before its time", _smoke_of(tavern), "wood")
+    # The engine clock passes the burn-out time: it sinks with no frame.
     world._engine_clock_unix = NOW + 601.0
     world._engine_clock_read_ms = Time.get_ticks_msec()
     await process_frame
     await process_frame
-    _check("burned out on the clock: no smoke", _smoking(tavern), false)
+    _check("burned out on the clock: a wisp", _smoke_of(tavern), "wisp")
+    events._handle_message(JSON.stringify({"type": "object_hearth_changed", "data": {"id": "tavern", "lit_until": _iso(NOW + 7200.0), "at": _iso(NOW + 601.0)}}))
+    await process_frame
+    await process_frame
+    _check("wood on it again: wood smoke", _smoke_of(tavern), "wood")
+    _check("the same smoke all along", tavern.get_node("HearthSmoke"), smoke)
     _free(world, events)
 
     # A cold hearth and a fire already out at load.
     for until in ["", _iso(NOW - 60.0)]:
         world = _world(NOW)
         tavern = _place(world, until)
-        _check("cold or out at load (%s): no smoke" % until, _smoking(tavern), false)
-        _check("cold or out at load (%s): no smoke node" % until, tavern.get_node_or_null("HearthSmoke"), null)
+        _check("cold or out at load (%s): a wisp" % until, _smoke_of(tavern), "wisp")
+        await process_frame
+        await process_frame
+        _check("cold or out at load (%s): still a wisp" % until, _smoke_of(tavern), "wisp")
         _free(world)
 
     # No engine clock yet: a fire with a burn-out time counts as burning.
     world = _world(0.0)
     tavern = _place(world, _iso(NOW + 3600.0))
-    _check("before the clock: smokes", _smoking(tavern), true)
+    _check("before the clock: wood smoke", _smoke_of(tavern), "wood")
     await process_frame
-    _check("before the clock: still smokes a frame later", _smoking(tavern), true)
+    _check("before the clock: still wood smoke a frame later", _smoke_of(tavern), "wood")
     _free(world)
     _done()
 
@@ -181,7 +201,7 @@ const HEARTH_SMOKE_NAME := "HearthSmoke"
 
 
 ## A resync rebuilds the village from a fresh read: the old Tavern and its
-## smoke go, and the new one smokes only if the read says the fire burns.
+## smoke go, and the new one smokes as the read says its fire is.
 func _test_resync_replaces_the_smoke() -> void:
     _register(root.get_node("Catalog"))
     var world = _world(NOW)
@@ -192,13 +212,13 @@ func _test_resync_replaces_the_smoke() -> void:
     await process_frame
     _check("the old Tavern is freed", is_instance_valid(first), false)
     _check("a burning read: one smoke", _emitters(world), 1)
-    _check("a burning read: the new Tavern smokes", _smoking(burning), true)
+    _check("a burning read: wood smoke", _smoke_of(burning), "wood")
     world.reset_world_state()
     var cold := _place(world, "")
     await process_frame
     _check("the burning Tavern is freed", is_instance_valid(burning), false)
-    _check("a cold read: no smoke", _emitters(world), 0)
-    _check("a cold read: the new Tavern has no smoke node", cold.get_node_or_null(HEARTH_SMOKE_NAME), null)
+    _check("a cold read: one smoke", _emitters(world), 1)
+    _check("a cold read: a wisp", _smoke_of(cold), "wisp")
     _free(world)
     _done()
 

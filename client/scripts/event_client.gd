@@ -746,7 +746,7 @@ func _on_object_condition_changed(data: Dictionary) -> void:
     object_condition_changed.emit(str(data.get("id", "")))
 
 ## A hearth was stoked (LLM-1224): it burns until lit_until (absent: out). The
-## Tavern's chimney smokes while it does.
+## Tavern's and the Inn's chimneys smoke by it.
 func _on_object_hearth_changed(data: Dictionary) -> void:
     if world == null:
         return

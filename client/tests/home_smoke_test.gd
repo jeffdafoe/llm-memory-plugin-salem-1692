@@ -307,17 +307,19 @@ func _row(id: String, inside: String, kind: String, home := "") -> Dictionary:
         "state": "idle", "x": 31, "y": -20, "facing": "south", "inside_structure_id": inside, "home_structure_id": home, "sprite": sprite})))
 
 
-## The banked fire's wisp: rarer, smaller, paler and thinner than wood smoke.
+## The banked fire's wisp: rarer and smaller than wood smoke, and dark as it
+## leaves, then pale, so it shows on snow and on grass alike (LLM-1631).
 func _test_wisp_is_thin() -> void:
     var smoke = ChimneySmoke.new()
-    smoke.home_fire(false)
+    smoke.wood_fire(false)
     _check("the wisp's pace and size", [smoke.every, smoke.smallest, smoke.largest],
         [ChimneySmoke.WISP_EVERY, ChimneySmoke.WISP_SMALLEST, ChimneySmoke.WISP_LARGEST])
     _check("rarer than wood smoke", ChimneySmoke.WISP_EVERY > ChimneySmoke.EVERY, true)
-    _check("a quarter the size at most", ChimneySmoke.WISP_LARGEST * 4 <= ChimneySmoke.LARGEST, true)
-    _check("fainter", ChimneySmoke.WISP_SMOKE.a <= ChimneySmoke.WOOD_SMOKE.a * 0.6, true)
-    _check("paler", ChimneySmoke.WISP_SMOKE.get_luminance() > ChimneySmoke.WOOD_SMOKE.get_luminance(), true)
-    smoke.home_fire(true)
+    _check("two thirds the size at most", ChimneySmoke.WISP_LARGEST * 3 <= ChimneySmoke.LARGEST * 2, true)
+    _check("no denser", ChimneySmoke.WISP_SMOKE.a <= ChimneySmoke.WOOD_SMOKE.a, true)
+    _check("it leaves darker than wood smoke, for the snow", ChimneySmoke.WISP_SMOKE.get_luminance() < ChimneySmoke.WOOD_SMOKE.get_luminance(), true)
+    _check("and fades paler, for the grass", ChimneySmoke.WISP_THIN.get_luminance() > ChimneySmoke.WOOD_THIN.get_luminance(), true)
+    smoke.wood_fire(true)
     _check("burning: a chimney's pace and size in wood smoke", [smoke.every, smoke.smallest, smoke.largest, smoke.soot, smoke.thin],
         [ChimneySmoke.EVERY, ChimneySmoke.SMALLEST, ChimneySmoke.LARGEST, ChimneySmoke.WOOD_SMOKE, ChimneySmoke.WOOD_THIN])
     smoke.free()
@@ -329,13 +331,13 @@ func _test_wisp_is_thin() -> void:
 func _test_puffs_keep_their_look() -> void:
     var smoke = ChimneySmoke.new()
     smoke.set_breeze(0.0)
-    smoke.home_fire(true)
+    smoke.wood_fire(true)
     seed(1277)
     for i in 60:
         smoke._process(1.0 / 30.0)
     var wood: int = smoke._puffs.size()
     _check("burning: wood smoke puffs", wood > 0, true)
-    smoke.home_fire(false)
+    smoke.wood_fire(false)
     smoke._process(1.0 / 30.0)
     var looks := []
     for puff in smoke._puffs:

@@ -5256,8 +5256,10 @@ func _tend_hearths(delta: float) -> void:
     var daylight := _daylight.modulate.a if _daylight != null and _daylight.texture != null else 0.0
     # A home's fire is kept by its villagers: with none of them in, it is out
     # (LLM-1277), a player alone in the room or not.
-    var out: bool = _is_home() and world != null and world.has_method("villager_home") and not world.villager_home(structure_id)
+    var home := _is_home()
+    var out: bool = home and world != null and world.has_method("villager_home") and not world.villager_home(structure_id)
     for fire in _hearths():
+        fire.fed = not home
         fire.put_out(out)
         fire.tick(delta, daylight, lit_until, now)
 
