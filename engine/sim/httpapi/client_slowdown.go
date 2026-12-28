@@ -48,9 +48,11 @@ func slowdownPlaces(events []sim.ClientEvent) []SlowdownPlaceDTO {
 	byPlace := map[string]*SlowdownPlaceDTO{}
 	for _, ev := range events {
 		var detail map[string]any
-		// A detail that does not decode leaves the map nil, and reading a nil map is
-		// allowed in Go: every field is then unknown.
-		_ = json.Unmarshal(ev.Detail, &detail)
+		if err := json.Unmarshal(ev.Detail, &detail); err != nil {
+			// An error can come after some of the fields were read. Reading a nil map
+			// is allowed in Go, so every field is now unknown.
+			detail = nil
+		}
 		text := func(key string) string {
 			if s, ok := detail[key].(string); ok && s != "" {
 				return s

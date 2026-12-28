@@ -16,8 +16,8 @@ const SLOW_SHARE := 0.5
 ## for so many seconds in a row.
 const SLOW_SECONDS := 5
 const FREEZE_SECONDS := 1.0
-## A slow spell is over when the rate has been fine for so long. One good second in
-## the middle does not make two spells of it.
+## A spell that is long enough, or has a freeze in it, is over when the rate has been
+## fine for so long. One good second in the middle does not make two spells of it.
 const RECOVERED_SECONDS := 3.0
 ## At most one record in this time; and a spell that lasts longer is written after
 ## it, while it still runs, and then not again.
@@ -93,7 +93,7 @@ func happened(what: String) -> void:
 ## The connection was lost and the village is built anew. Its people go too, so where
 ## the character stands is noted first.
 func reconnecting() -> void:
-    _where_before = _where()
+    _where_before = _named(_where_now())
     happened("reconnecting")
 
 
@@ -134,13 +134,16 @@ func _end_second() -> void:
         _add(_spell, _good)
         _add(_spell, second)
         _good = {}
-        if not _written and not _spell.has("place") and (freeze or _is_slow()):
-            _spell.merge(_scene(usual))
+        if not _written and not _spell.has("scene"):
+            if freeze or not _spell.has("begin"):
+                _note_begin(second)
+            if freeze or _is_slow():
+                _look_up(usual)
         if not _written and _is_slow() and _spell["seconds"] >= RECORD_SECONDS:
             _write("still_slow", false)
     elif not _spell.is_empty():
         _add(_good, second)
-        if not _is_slow() or _good["seconds"] >= RECOVERED_SECONDS:
+        if not _spell.has("scene") or _good["seconds"] >= RECOVERED_SECONDS:
             _finish("recovered", false)
     _send(false)
 
@@ -191,12 +194,10 @@ func _finish(how: String, leaving: bool) -> void:
 
 ## The spell as a record, if it is one: a few slow seconds are not.
 func _write(how: String, leaving: bool) -> void:
-    if not _spell.has("place"):
+    if not _spell.has("scene"):
         return
     _written = true
-    var detail := _spell.duplicate()
-    for key in ["seconds", "frames", "longest", "slow"]:
-        detail.erase(key)
+    var detail: Dictionary = _spell["scene"].duplicate()
     detail["worst_ms"] = roundi(_spell["longest"] * 1000.0)
     if _is_slow():
         detail["what"] = "slow"
@@ -226,34 +227,56 @@ func _send(leaving: bool) -> void:
     report.call("slowdown", detail, leaving)
 
 
-## Where the player is and what the game has to do there.
-func _scene(usual: int) -> Dictionary:
+## What a spell begins with, noted in its first slow second: the player may be
+## somewhere else by the time it is long enough to be written. Cheap, because most
+## slow seconds come to nothing.
+func _note_begin(second: Dictionary) -> void:
     var world: Node2D = meter.world
-    var view: Dictionary = meter.surroundings()
-    var scene := {
-        "normal_fps": usual,
+    var just_before: bool = _happened_at >= _clock - second["seconds"] - JUST_BEFORE_SECONDS
+    _spell["begin"] = {
+        "where": _where_now(),
         "weather": "snowstorm" if world.is_snowing() else str(world.current_weather).left(LONGEST_NAME),
         "phase": str(world.current_phase).left(LONGEST_NAME),
+        "window": str(windows.call()).left(LONGEST_NAME),
+        "during": _happening if just_before else "",
+    }
+
+
+## The spell will be written: the rest is looked up, once.
+func _look_up(usual: int) -> void:
+    var begin: Dictionary = _spell["begin"]
+    var view: Dictionary = meter.surroundings()
+    _spell["scene"] = {
+        "normal_fps": usual,
         "zoom": view["zoom"],
         "trees": view["trees"],
-        "window": str(windows.call()).left(LONGEST_NAME),
-        "during": _happening if _happened_at >= _clock - _spell["seconds"] - JUST_BEFORE_SECONDS else "",
         "device": _device_word(),
     }
-    scene.merge(_where())
-    return scene
+    for key in ["weather", "phase", "window", "during"]:
+        _spell["scene"][key] = begin[key]
+    _spell["scene"].merge(_named(begin["where"]))
 
 
-## The character's place by name and tile. While the village is built anew, where
-## the character was before; with no character at all, no tile and no name.
-func _where() -> Dictionary:
+## Where the character stands: a point, and the building they are in, or "". {} with
+## no character on the map.
+func _where_now() -> Dictionary:
     var world: Node2D = meter.world
     var me: Node2D = world.placed_npcs.get(world.pc_actor_id, null)
     if me == null:
+        return {}
+    var building := str(me.get_meta("inside_structure_id", "")) if bool(me.get_meta("inside", false)) else ""
+    return {"at": me.position, "building": building}
+
+
+## That as the record has it, by name and tile. While the village is built anew, the
+## place from before it.
+func _named(where: Dictionary) -> Dictionary:
+    var world: Node2D = meter.world
+    if where.is_empty() or world.placed_objects.is_empty():
         return {"place": ""} if _where_before.is_empty() else _where_before
-    var tile: Vector2i = meter.get_node("/root/VillageApi").world_to_tile(me.position)
+    var tile: Vector2i = meter.get_node("/root/VillageApi").world_to_tile(where["at"])
     return {
-        "place": place_of(world, me, meter.get_node("/root/Catalog").assets),
+        "place": place_of(world.placed_objects, where, meter.get_node("/root/Catalog").assets),
         "tile_x": tile.x,
         "tile_y": tile.y,
     }
@@ -261,10 +284,8 @@ func _where() -> Dictionary:
 
 ## The building the character is in ("Tavern"), else the nearest place ("near
 ## Tavern"). "" with nothing named on the map.
-static func place_of(world: Node2D, me: Node2D, assets: Dictionary) -> String:
-    var building: Node2D = null
-    if bool(me.get_meta("inside", false)):
-        building = world.placed_objects.get(str(me.get_meta("inside_structure_id", "")), null)
+static func place_of(objects: Dictionary, where: Dictionary, assets: Dictionary) -> String:
+    var building: Node2D = objects.get(where["building"], null)
     if building != null:
         var its_name := str(building.get_meta("display_name", ""))
         if its_name == "":
@@ -272,14 +293,14 @@ static func place_of(world: Node2D, me: Node2D, assets: Dictionary) -> String:
         return its_name.left(LONGEST_NAME)
     var nearest := ""
     var nearest_distance := INF
-    for node in world.placed_objects.values():
+    for node in objects.values():
         # What is attached to a building stands at an offset from it.
         if not is_instance_valid(node) or str(node.get_meta("attached_to", "")) != "":
             continue
         var its_name := str(node.get_meta("display_name", ""))
         if its_name == "" or str(_asset_of(node, assets).get("category", "")) in NOT_PLACES:
             continue
-        var distance: float = me.position.distance_squared_to(node.position)
+        var distance: float = where["at"].distance_squared_to(node.position)
         if distance < nearest_distance:
             nearest_distance = distance
             nearest = its_name

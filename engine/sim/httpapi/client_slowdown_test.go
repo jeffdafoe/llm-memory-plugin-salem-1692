@@ -44,11 +44,12 @@ func TestSlowdownPlaces(t *testing.T) {
 		// What a client claims can be anything.
 		slowdownAt(noon, "jeff", `{"place":7,"fps":"fast","device":null}`),
 		slowdownAt(noon, "jeff", ``),
+		slowdownAt(noon, "jeff", `{"device":"tablet","place":"Tavern","worst_ms":1e999}`),
 	})
 	want := []string{
 		"Tavern: 3 slowdowns, all on the tablet",
+		"unknown: 3 slowdowns, all on an unknown device",
 		"Inn: 2 slowdowns (1 computer, 1 tablet)",
-		"unknown: 2 slowdowns, all on an unknown device",
 		"near Sawmill: 1 slowdown, on the computer",
 	}
 	if len(got) != len(want) {

@@ -209,10 +209,11 @@ func _test_freeze() -> void:
     _play(meter, 5.0, 60.0)
     _check(_sent.size() == 1 and _sent[0]["what"] == "freeze", "seven seconds in one frame are a freeze")
 
-    # A freeze, and slow after it.
+    # A freeze, one good second, and slow after it.
     meter = _new_meter()
     _play(meter, 90.0, 60.0)
     meter.tick(1.4)
+    _play(meter, 1.0, 60.0)
     _play(meter, 10.0, 12.0)
     _play(meter, 80.0, 60.0)
     _check(_sent.size() == 1, "a drop that begins with a freeze is one record, got %d" % _sent.size())
@@ -338,8 +339,30 @@ func _test_place() -> void:
     _place("long", "slow-house", "x".repeat(300), me.position)
     _check(str(_freeze_place(meter).get("place")).length() == Slowdown.LONGEST_NAME, "a long name is cut")
 
-    # The village is taken down for a reconnect, the character too.
+    # Slow outside, and into the Tavern before that is long enough.
     _world.placed_objects.erase("long")
+    _play(meter, 70.0, 60.0)
+    _sent.clear()
+    _play(meter, 3.0, 12.0)
+    me.set_meta("inside", true)
+    me.set_meta("inside_structure_id", "tavern")
+    meter.slowdown.happened("entering a room")
+    _play(meter, 6.0, 12.0)
+    _play(meter, 5.0, 60.0)
+    _check(_sent.size() == 1 and _sent[0]["place"] == "near Sawmill" and _sent[0]["during"] == "", "the place where it began")
+    # But a freeze on the way in belongs to the room.
+    me.set_meta("inside", false)
+    _play(meter, 70.0, 60.0)
+    _sent.clear()
+    _play(meter, 2.0, 12.0)
+    me.set_meta("inside", true)
+    meter.slowdown.happened("entering a room")
+    meter.tick(1.2)
+    _play(meter, 5.0, 60.0)
+    _check(_sent.size() == 1 and _sent[0]["place"] == "Tavern" and _sent[0]["during"] == "entering a room", "a freeze: where it was")
+    me.set_meta("inside", false)
+
+    # The village is taken down for a reconnect, the character too.
     meter.slowdown.reconnecting()
     _world.placed_npcs.clear()
     _world.placed_objects.clear()
