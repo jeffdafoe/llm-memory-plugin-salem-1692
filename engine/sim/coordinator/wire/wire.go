@@ -1,0 +1,164 @@
+// Package wire is what a village and the coordinator say to each other (LLM-1543). Both
+// programs use it, and it has no logic of either.
+//
+// A village opens one WebSocket to the coordinator. Its key, id and name are in the
+// headers of that request, and the coordinator refuses it there, with an HTTP status and
+// a Refusal. After that both sides send JSON text frames: a village only Send, the
+// coordinator Roads, Message and Refused.
+//
+// What the relay promises: a frame that it took is delivered at most once, to the village
+// it was for, with the true sender. Frames from one connection to another keep their
+// order. It does not promise that a frame arrives, and it does not say so: whoever needs
+// an answer asks again, and must then expect that the first frame arrived too.
+package wire
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"regexp"
+)
+
+// Protocol is the version that both sides must have.
+const Protocol = "1"
+
+// The headers of the request, next to "Authorization: Bearer <key>".
+const (
+	HeaderVillageID = "X-Village-Id"
+	HeaderName      = "X-Village-Name"
+	HeaderProtocol  = "X-Village-Protocol"
+)
+
+const (
+	// MaxFrame is the most bytes of a frame that a village sends. The largest thing that
+	// will go through here is a scene for a model call (LLM-1549), below 200 KiB today.
+	MaxFrame = 512 << 10
+	// MaxDelivered is the most bytes of a frame that a village gets: the same body in the
+	// coordinator's envelope.
+	MaxDelivered = MaxFrame + 1<<10
+)
+
+// Why the coordinator refuses a connection.
+const (
+	WrongKey    = "wrong_key"    // none, an unknown or a revoked one: it does not say which
+	Version     = "version"      // it does not speak this Protocol
+	BadRequest  = "bad_request"  // the id is not a UUID
+	AnotherName = "another_name" // not the name of the invitation
+	AnotherID   = "another_id"   // the invitation belongs to another id, or the id to another invitation
+	InUse       = "in_use"       // this village has a connection that answers
+	Unavailable = "unavailable"  // not now
+)
+
+// Refusal is the body of a refused request.
+type Refusal struct {
+	Refused string `json:"refused"`
+	Message string `json:"message"`
+}
+
+// The types of the frames.
+const (
+	TypeSend    = "send"
+	TypeRoads   = "roads"
+	TypeMessage = "message"
+	TypeRefused = "refused"
+)
+
+// Send is a message on its way to the coordinator. There is no field for the sender: the
+// coordinator knows who is connected.
+type Send struct {
+	Type string `json:"type"`
+	To   string `json:"to"`
+	// Session is the one of the road, from the last Roads.
+	Session string          `json:"session"`
+	ID      string          `json:"id"`
+	Kind    string          `json:"kind"`
+	Body    json.RawMessage `json:"body"`
+}
+
+// Road leads to one other village.
+type Road struct {
+	// VillageID is "" for a village that never connected.
+	VillageID string `json:"id"`
+	Name      string `json:"name"`
+	// Address is where the players of that village play, like https://village.example.com.
+	Address string `json:"address"`
+	Open    bool   `json:"open"`
+	// Session is a new random value each time the road opens, the same one at both ends,
+	// and "" while it is impassable. Another session means that messages may have been
+	// lost, also when nobody saw the road closed in between.
+	Session string `json:"session"`
+}
+
+// Roads is the whole list, never a change of it. It comes first on each connection, and
+// before any message of a new session.
+type Roads struct {
+	Type  string `json:"type"`
+	Roads []Road `json:"roads"`
+}
+
+// Message is a message that the coordinator delivers. From is the village that it came
+// from. The coordinator has not looked at the body, and a village must not trust it.
+type Message struct {
+	Type    string          `json:"type"`
+	From    string          `json:"from"`
+	Session string          `json:"session"`
+	ID      string          `json:"id"`
+	Kind    string          `json:"kind"`
+	Body    json.RawMessage `json:"body"`
+}
+
+// Why the coordinator did not take a message.
+const (
+	// Impassable: no open road to this village in this session. It says the same for a
+	// village that does not exist, so nobody can find out which ones do.
+	Impassable = "impassable"
+	// Busy: too much is waiting for the receiver already.
+	Busy = "busy"
+)
+
+// Refused says that a message was not taken.
+type Refused struct {
+	Type   string `json:"type"`
+	ID     string `json:"id"`
+	To     string `json:"to"`
+	Reason string `json:"reason"`
+}
+
+// Encode is json.Marshal without its HTML escaping. That writes six bytes for each <, >
+// and &, so a body of the allowed size could grow over the size that the receiver takes,
+// and would cost the receiver its connection.
+func Encode(v any) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
+}
+
+var keyShape = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// NewKey is a new key: 32 random bytes as text.
+func NewKey() string { return Random(32) }
+
+// Random is n random bytes as hexadecimal text. crypto/rand never fails: it ends the
+// program if the system has no random numbers.
+func Random(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// HashKey is what the coordinator stores of a key. One round of SHA-256 is enough,
+// because nobody can guess 32 random bytes. The error does not repeat the key.
+func HashKey(key string) ([]byte, error) {
+	if !keyShape.MatchString(key) {
+		return nil, fmt.Errorf("a key has 64 characters of 0-9 and a-f")
+	}
+	sum := sha256.Sum256([]byte(key))
+	return sum[:], nil
+}

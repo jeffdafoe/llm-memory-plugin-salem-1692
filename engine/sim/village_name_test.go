@@ -1,12 +1,12 @@
 package sim
 
 import (
-	"fmt"
 	"math/rand"
-	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagename"
 )
 
 func TestParseVillageName(t *testing.T) {
@@ -29,21 +29,10 @@ func TestParseVillageName(t *testing.T) {
 	}
 }
 
-// The installer asks for the name before Go is there, so it has the rules a second time.
-func TestInstallerHasTheSameRulesForAVillageName(t *testing.T) {
-	data, err := os.ReadFile("../../infrastructure/tasks/load-secrets.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, rule := range []string{
-		`match("` + strings.ReplaceAll(villageNameShape.String(), "(?:", "(") + `")`,
-		fmt.Sprintf("new_village_name | length <= %d", MaxVillageNameLen),
-		`not search('` + strings.ReplaceAll(villageNameOf.String(), `\`, `\\`) + `')`,
-		"not in ['" + strings.ToLower(FactorOrigin) + "', 'salem town']",
-	} {
-		if !strings.Contains(string(data), rule) {
-			t.Errorf("load-secrets.yml does not have %s", rule)
-		}
+// Package villagename cannot import this one, so it has the names a second time.
+func TestVillageNameRefusesTheOtherPlaces(t *testing.T) {
+	if FactorOrigin != villagename.Boston {
+		t.Errorf("the factors come from %s", FactorOrigin)
 	}
 }
 
@@ -126,8 +115,8 @@ func TestNoTravelerPassesThroughHisOwnTown(t *testing.T) {
 	}
 	w := messengerNewsTestWorld()
 	w.Settings.VillageName = "Beverly"
-	if !isThisVillage(w, "Beverly") || isThisVillage(w, "Wenham") {
-		t.Fatal("isThisVillage")
+	if !w.isRealVillage("Beverly") || w.isRealVillage("Wenham") {
+		t.Fatal("isRealVillage")
 	}
 	for seed := range int64(200) {
 		if p, ok := pickVisitorPersona(w, rand.New(rand.NewSource(seed)), VisitorClassDealer); !ok || p.Origin == "Beverly" {

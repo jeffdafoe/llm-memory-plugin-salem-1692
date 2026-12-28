@@ -1,0 +1,390 @@
+// Package coordinator is the service that connects villages (LLM-1543). It knows who was
+// invited and which villages have a road, tells each village which of its roads are open,
+// and relays messages. It is the only one of its kind, and runs on our server; a village
+// needs none to run.
+//
+//   - wire: the messages.
+//   - store.go, stamp.go: the database, the commands' changes, and a restored backup.
+//   - hub.go: who is connected, and what waits for whom.
+//   - server.go: the connections.
+//
+// Its owner may read what goes through it, but it writes no message down, neither in the
+// database nor in the log. The limits are there because another village may be broken
+// into: it must not harm more than itself.
+//
+// This package must not import package sim: see villagename.
+package coordinator
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/coder/websocket"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagename"
+)
+
+// Server is the running service.
+type Server struct {
+	store *Store
+	hub   *hub
+
+	// strangers counts the logins with a key that is not known, for one line in the log
+	// each minute at most. Both are under the hub's lock.
+	strangers    int
+	strangersLog time.Time
+}
+
+func NewServer(store *Store) *Server {
+	return &Server{store: store, hub: newHub(defaultLimits)}
+}
+
+// Serve runs until ctx ends.
+func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	watching := make(chan struct{})
+	go func() {
+		defer close(watching)
+		s.store.watch(ctx, s.refresh)
+	}()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /link", s.handleLink)
+	server := &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       time.Minute,
+		MaxHeaderBytes:    8 << 10,
+	}
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(listener) }()
+	log.Printf("coordinator: listening on %s", listener.Addr())
+	var err error
+	select {
+	case err = <-served:
+	case <-ctx.Done():
+	}
+	cancel()
+	<-watching // or a last refresh could open the hub again
+	s.hub.fence(websocket.StatusGoingAway, "the coordinator stops")
+	// Answers on their way get a moment. A connection that never sent a request would hold
+	// this up, so the rest is cut off then.
+	stop, cancelStop := context.WithTimeout(context.Background(), time.Second)
+	defer cancelStop()
+	if server.Shutdown(stop) != nil {
+		_ = server.Close()
+	}
+	return err
+}
+
+// refresh reads the database into the hub, and returns the stamp that it has now.
+func (s *Server) refresh(ctx context.Context) (string, error) {
+	t, err := s.store.Load(ctx)
+	if err != nil {
+		// Without the database nobody can change anything either, so the hub goes on with
+		// what it has. Without the stamp file it is not known if the keys are good.
+		var bad *stampError
+		if errors.As(err, &bad) {
+			s.hub.fence(websocket.StatusTryAgainLater, wire.Unavailable)
+		}
+		return "", err
+	}
+	s.hub.install(t)
+	return t.Stamp, nil
+}
+
+var statusOf = map[string]int{
+	wire.WrongKey:    http.StatusUnauthorized,
+	wire.Version:     http.StatusUpgradeRequired,
+	wire.BadRequest:  http.StatusBadRequest,
+	wire.AnotherName: http.StatusForbidden,
+	wire.AnotherID:   http.StatusForbidden,
+	wire.InUse:       http.StatusConflict,
+	wire.Unavailable: http.StatusServiceUnavailable,
+}
+
+func refuse(w http.ResponseWriter, r wire.Refusal) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(statusOf[r.Refused])
+	_ = json.NewEncoder(w).Encode(r)
+}
+
+// login is one request for a connection.
+type login struct {
+	village *village
+	row     VillageRow // the village's row when the login began
+	keyHash []byte
+	id      string
+	old     *link // the connection that the village has already, or nil
+}
+
+// handleLink is one connection from the login to its end.
+func (s *Server) handleLink(w http.ResponseWriter, r *http.Request) {
+	in, refusal := s.check(r)
+	if refusal != nil {
+		refuse(w, *refusal)
+		return
+	}
+	l, refusal := s.connect(w, r, in)
+	s.hub.mu.Lock()
+	in.village.deciding = false
+	s.hub.mu.Unlock()
+	if refusal != nil {
+		log.Printf("coordinator: refused a connection of %s: %s", in.row.Name, refusal.Refused)
+		refuse(w, *refusal)
+	}
+	if l != nil {
+		s.run(l)
+	}
+}
+
+// check does the checks that need only memory. If all is well it marks the village as
+// deciding, and nobody else can log in as this village until the caller takes that back.
+func (s *Server) check(r *http.Request) (login, *wire.Refusal) {
+	key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	in := login{}
+	in.keyHash, _ = wire.HashKey(key) // nil for a key of a wrong shape, which nobody has
+	id, idErr := villagename.ParseID(r.Header.Get(wire.HeaderVillageID))
+	in.id = id
+
+	h := s.hub
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.ready {
+		return in, &wire.Refusal{Refused: wire.Unavailable, Message: "the coordinator is not ready"}
+	}
+	for _, v := range h.villages {
+		if in.keyHash != nil && bytes.Equal(v.KeyHash, in.keyHash) {
+			in.village, in.row, in.old = v, v.VillageRow, v.link
+		}
+	}
+	v := in.village
+	if v == nil {
+		s.strangers++
+		if time.Since(s.strangersLog) >= time.Minute {
+			log.Printf("coordinator: refused %d connections without a valid key", s.strangers)
+			s.strangers, s.strangersLog = 0, time.Now()
+		}
+		return in, &wire.Refusal{Refused: wire.WrongKey, Message: "the key is not valid"}
+	}
+	no := func(reason, message string) (login, *wire.Refusal) {
+		log.Printf("coordinator: refused a connection of %s: %s", v.Name, reason)
+		return in, &wire.Refusal{Refused: reason, Message: message}
+	}
+	switch {
+	case r.Header.Get(wire.HeaderProtocol) != wire.Protocol:
+		return no(wire.Version, "the coordinator speaks version "+wire.Protocol)
+	case idErr != nil:
+		return no(wire.BadRequest, "the village id is not a UUID")
+	case r.Header.Get(wire.HeaderName) != v.Name:
+		return no(wire.AnotherName, "this village was invited as "+v.Name)
+	case v.VillageID != "" && v.VillageID != id:
+		return no(wire.AnotherID, "this invitation belongs to a village with another id")
+	case v.deciding:
+		return no(wire.InUse, "another connection of this village is just coming in")
+	}
+	v.deciding = true
+	return in, nil
+}
+
+// connect does the checks that take time, and then makes and registers the connection. It
+// returns neither a link nor a refusal when the request has had its answer already.
+func (s *Server) connect(w http.ResponseWriter, r *http.Request, in login) (*link, *wire.Refusal) {
+	h := s.hub
+	if in.row.VillageID == "" {
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		err := s.store.tieID(ctx, in.row, in.id)
+		cancel()
+		switch {
+		case errors.Is(err, errIDTaken):
+			return nil, &wire.Refusal{Refused: wire.AnotherID, Message: "this village id belongs to another invitation"}
+		case errors.Is(err, errKeyGone):
+			return nil, &wire.Refusal{Refused: wire.WrongKey, Message: "the key is not valid"}
+		case err != nil:
+			log.Printf("coordinator: store the id of %s: %v", in.row.Name, err)
+			return nil, &wire.Refusal{Refused: wire.Unavailable, Message: "the coordinator cannot store the village's id now"}
+		}
+		h.mu.Lock()
+		in.village.VillageID = in.id // the next refresh brings it too
+		h.mu.Unlock()
+	}
+	if in.old != nil {
+		// After a crash or a lost line the service can hold a dead connection for a while.
+		// To refuse the new one then would lock the village out.
+		ctx, cancel := context.WithTimeout(r.Context(), h.limits.probe)
+		err := in.old.conn.Ping(ctx)
+		cancel()
+		if err == nil {
+			return nil, &wire.Refusal{Refused: wire.InUse, Message: "this village is connected already. Does a copy of it run somewhere?"}
+		}
+		if r.Context().Err() != nil { // the new one is gone, which says nothing about the old one
+			return nil, &wire.Refusal{Refused: wire.Unavailable, Message: "the request ended"}
+		}
+		h.endLink(in.old, websocket.StatusPolicyViolation, "it did not answer, and the village came again")
+	}
+	conn, err := websocket.Accept(w, r, nil) // writes the answer itself, also when it fails
+	if err != nil {
+		log.Printf("coordinator: %s did not get a connection: %v", in.row.Name, err)
+		return nil, nil
+	}
+	conn.SetReadLimit(wire.MaxFrame)
+	v := in.village
+	l := &link{village: v, id: in.id, conn: conn, keyHash: in.keyHash, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	// The key may have been revoked since the login began.
+	if !h.ready || h.villages[v.Row] != v || !bytes.Equal(v.KeyHash, in.keyHash) {
+		go conn.Close(websocket.StatusPolicyViolation, wire.WrongKey)
+		return nil, nil
+	}
+	v.link = l
+	h.settle(v)
+	log.Printf("coordinator: %s is connected", v.Name)
+	return l, nil
+}
+
+// run reads the connection until it ends. Writing and pinging have goroutines of their own.
+func (s *Server) run(l *link) {
+	go s.writeLoop(l)
+	go s.pingLoop(l)
+	code, err := s.readLoop(l)
+	reason := err.Error()
+	if len(reason) > 120 { // a close frame has room for 123 bytes
+		reason = strings.ToValidUTF8(reason[:120], "")
+	}
+	s.hub.endLink(l, code, reason)
+}
+
+func (s *Server) readLoop(l *link) (websocket.StatusCode, error) {
+	cost := 0
+	for {
+		// A village that sends too much is not refused: the service reads its next frame
+		// later, and TCP then slows the village down. The longest wait is that for one
+		// largest frame, two seconds, so the pongs, which are read here too, come in time.
+		if wait := s.hub.spend(l.village, cost, time.Now()); wait > 0 {
+			select {
+			case <-time.After(wait):
+			case <-l.done:
+				return websocket.StatusNormalClosure, errors.New("ended")
+			}
+		}
+		kind, frame, err := readFrame(l.conn, s.hub.limits.read)
+		if err != nil {
+			return websocket.StatusPolicyViolation, err
+		}
+		cost = max(len(frame), s.hub.limits.minCost)
+		m, err := parseSend(kind, frame)
+		if err != nil {
+			return websocket.StatusPolicyViolation, err
+		}
+		out, err := wire.Encode(wire.Message{
+			Type: wire.TypeMessage, From: l.id, Session: m.Session, ID: m.ID, Kind: m.Kind, Body: m.Body,
+		})
+		if err != nil {
+			return websocket.StatusInternalError, err
+		}
+		if !s.hub.send(l, m, out) {
+			return websocket.StatusPolicyViolation, errors.New("it does not read the answers")
+		}
+	}
+}
+
+// readFrame waits as long as it takes for a frame to begin, and not longer than limit for
+// the rest of it.
+func readFrame(conn *websocket.Conn, limit time.Duration) (websocket.MessageType, []byte, error) {
+	kind, r, err := conn.Reader(context.Background())
+	if err != nil {
+		return 0, nil, err
+	}
+	timer := time.AfterFunc(limit, func() { conn.CloseNow() })
+	defer timer.Stop()
+	frame, err := io.ReadAll(r)
+	return kind, frame, err
+}
+
+var (
+	idShape      = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	kindShape    = regexp.MustCompile(`^[a-z_]{1,40}$`)
+	sessionShape = regexp.MustCompile(`^[0-9a-f]{16}$`)
+)
+
+// parseSend checks all of a frame but the body. The errors do not repeat what was sent.
+func parseSend(kind websocket.MessageType, frame []byte) (wire.Send, error) {
+	var m wire.Send
+	if kind != websocket.MessageText || !utf8.Valid(frame) {
+		return m, errors.New("a frame must be text")
+	}
+	dec := json.NewDecoder(bytes.NewReader(frame))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&m); err != nil {
+		return m, errors.New("a frame is not the JSON that it should be")
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return m, errors.New("a frame has more than one JSON value")
+	}
+	to, err := villagename.ParseID(m.To)
+	if m.Type != wire.TypeSend || err != nil || to != m.To || !sessionShape.MatchString(m.Session) ||
+		!idShape.MatchString(m.ID) || !kindShape.MatchString(m.Kind) || len(m.Body) == 0 {
+		return m, errors.New("a frame has a field that is missing or wrong")
+	}
+	return m, nil
+}
+
+func (s *Server) writeLoop(l *link) {
+	for {
+		next := s.hub.next(l)
+		if next == nil {
+			select {
+			case <-l.wake:
+				continue
+			case <-l.done:
+				return
+			}
+		}
+		frame, isFrame := next.([]byte)
+		if !isFrame {
+			var err error
+			if frame, err = wire.Encode(next); err != nil {
+				s.hub.endLink(l, websocket.StatusInternalError, err.Error())
+				return
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), s.hub.limits.write)
+		err := l.conn.Write(ctx, websocket.MessageText, frame)
+		cancel()
+		if err != nil {
+			s.hub.endLink(l, websocket.StatusPolicyViolation, "it does not read what it gets")
+			return
+		}
+	}
+}
+
+func (s *Server) pingLoop(l *link) {
+	ticker := time.NewTicker(s.hub.limits.ping)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-l.done:
+			return
+		case <-ticker.C:
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), s.hub.limits.pong)
+		err := l.conn.Ping(ctx)
+		cancel()
+		if err != nil {
+			s.hub.endLink(l, websocket.StatusPolicyViolation, "it does not answer a ping")
+			return
+		}
+	}
+}

@@ -1,0 +1,357 @@
+package coordinator
+
+import (
+	"bytes"
+	"log"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
+)
+
+// hub.go — who is connected, which roads are open, and what waits for whom. All of it is
+// in memory and under one lock, which nobody holds while a connection is read or written.
+
+// limits are what one village may use. The tests make them smaller.
+type limits struct {
+	// rate is the bytes that a village may send each second, and burst how many at once
+	// after it was quiet. A small frame counts as minCost, so there is a limit for the
+	// number of frames too.
+	rate, burst, minCost int
+	// roadFrames and roadBytes are how much of one village may wait for one other. Each
+	// sender has a queue of its own at each receiver, so one that sends too much fills
+	// only that, and does not cost the receiver its connection.
+	roadFrames, roadBytes int
+	// allBytes is how much may wait in the whole service.
+	allBytes int
+	// refusals is how many answers may wait for a village that does not read them.
+	refusals int
+	// write is the longest time that one frame may take to go out. A village that does
+	// not read loses its connection then. read is the same for a frame that comes in.
+	write, read time.Duration
+	// A dead village is found after at most ping + pong. probe is how long an old
+	// connection has to answer when the village comes a second time.
+	ping, pong, probe time.Duration
+}
+
+var defaultLimits = limits{
+	rate: 256 << 10, burst: 2 << 20, minCost: 4 << 10,
+	roadFrames: 64, roadBytes: 2 << 20, allBytes: 64 << 20, refusals: 256,
+	write: 20 * time.Second, read: 30 * time.Second,
+	ping: 20 * time.Second, pong: 20 * time.Second, probe: 10 * time.Second,
+}
+
+type hub struct {
+	limits limits
+
+	mu sync.Mutex
+	// ready is false before the first read of the database, and while the service cannot
+	// know which keys are valid. Nobody is connected then.
+	ready    bool
+	villages map[int64]*village // by VillageRow.Row
+	roads    map[int64]*road    // by RoadRow.Row
+	waiting  int                // bytes in all queues
+}
+
+type village struct {
+	VillageRow
+	link *link // nil: not connected
+	// deciding is true while a login of this village is looked at.
+	deciding bool
+	// tokens is how many bytes it may send now, as of filled. It is here and not in the
+	// link, so that a new connection does not start with a full allowance.
+	tokens float64
+	filled time.Time
+}
+
+type road struct {
+	id   int64
+	a, b *village
+	// session is wire.Road.Session. The road is open when it is not "".
+	session string
+}
+
+func (r *road) other(v *village) *village {
+	if r.a == v {
+		return r.b
+	}
+	return r.a
+}
+
+// link is one connection of a village.
+type link struct {
+	village *village
+	id      string // the village's id, which never changes
+	conn    *websocket.Conn
+	keyHash []byte
+	// wake has room for one value: "there may be something to write".
+	wake chan struct{}
+	// done is closed when the link has ended.
+	done chan struct{}
+
+	// The rest is under hub.mu.
+	ended bool
+	// newRoads says that the list must be written. The list itself is made at that
+	// moment, so there is never an old one in a queue.
+	newRoads bool
+	sent     []wire.Road // the list that was written last
+	refused  []wire.Refused
+	queues   []*queue // one for each sender that has something here, the next one first
+}
+
+// queue is what one village has sent to another and is not written yet.
+type queue struct {
+	from   *village
+	frames [][]byte
+	bytes  int
+}
+
+func newHub(l limits) *hub {
+	return &hub{limits: l, villages: map[int64]*village{}, roads: map[int64]*road{}}
+}
+
+// install brings the hub in line with the database.
+func (h *hub) install(t Tables) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.ready = true
+	rows := map[int64]bool{}
+	for _, row := range t.Villages {
+		rows[row.Row] = true
+		v := h.villages[row.Row]
+		if v == nil {
+			v = &village{tokens: float64(h.limits.burst), filled: time.Now()}
+			h.villages[row.Row] = v
+		}
+		v.VillageRow = row
+		if v.link != nil && !bytes.Equal(v.link.keyHash, row.KeyHash) {
+			h.end(v.link, websocket.StatusPolicyViolation, wire.WrongKey)
+		}
+	}
+	for id, v := range h.villages {
+		if !rows[id] { // no command does this
+			h.end(v.link, websocket.StatusPolicyViolation, wire.WrongKey)
+			delete(h.villages, id)
+		}
+	}
+	roads := map[int64]*road{}
+	for _, row := range t.Roads {
+		if r := h.roads[row.Row]; r != nil {
+			roads[row.Row] = r
+			delete(h.roads, row.Row)
+			continue
+		}
+		roads[row.Row] = &road{id: row.Row, a: h.villages[row.A], b: h.villages[row.B]}
+	}
+	for _, r := range h.roads { // parted
+		h.shut(r)
+	}
+	h.roads = roads
+	for _, v := range h.villages {
+		h.settle(v)
+	}
+}
+
+// fence ends all connections and takes no new ones, until the next install.
+func (h *hub) fence(code websocket.StatusCode, reason string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.ready = false
+	for _, v := range h.villages {
+		h.end(v.link, code, reason)
+	}
+}
+
+// settle opens and closes the roads of a village as its links and its neighbors' links
+// are now, and has the new lists written.
+func (h *hub) settle(v *village) {
+	for _, r := range h.roads {
+		if r.a != v && r.b != v {
+			continue
+		}
+		switch open := r.a.link != nil && r.b.link != nil; {
+		case open && r.session == "":
+			r.session = wire.Random(8)
+		case !open:
+			h.shut(r)
+		}
+		h.tellRoads(r.a)
+		h.tellRoads(r.b)
+	}
+	h.tellRoads(v)
+}
+
+// shut closes a road, and drops what is on its way there.
+func (h *hub) shut(r *road) {
+	r.session = ""
+	h.drop(r.a.link, r.b)
+	h.drop(r.b.link, r.a)
+}
+
+func (h *hub) drop(l *link, from *village) {
+	if l == nil {
+		return
+	}
+	l.queues = slices.DeleteFunc(l.queues, func(q *queue) bool {
+		if q.from == from {
+			h.waiting -= q.bytes
+		}
+		return q.from == from
+	})
+}
+
+func (h *hub) tellRoads(v *village) {
+	if v.link != nil {
+		v.link.newRoads = true
+		v.link.poke()
+	}
+}
+
+func (l *link) poke() {
+	select {
+	case l.wake <- struct{}{}:
+	default: // it is awake already
+	}
+}
+
+// end ends a link. nil and a link that has ended already are fine.
+func (h *hub) end(l *link, code websocket.StatusCode, reason string) {
+	if l == nil || l.ended {
+		return
+	}
+	l.ended = true
+	close(l.done)
+	for _, q := range l.queues {
+		h.waiting -= q.bytes
+	}
+	l.queues, l.refused = nil, nil
+	l.village.link = nil
+	h.settle(l.village)
+	log.Printf("coordinator: %s is not connected any more: %q", l.village.Name, reason)
+	// In a goroutine, because Close waits up to ten seconds for the other side.
+	go l.conn.Close(code, reason)
+}
+
+// endLink is end for a caller without the lock.
+func (h *hub) endLink(l *link, code websocket.StatusCode, reason string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.end(l, code, reason)
+}
+
+// roadsOf is the list for one village, by name.
+func (h *hub) roadsOf(v *village) []wire.Road {
+	list := []wire.Road{}
+	for _, r := range h.roads {
+		if r.a == v || r.b == v {
+			o := r.other(v)
+			list = append(list, wire.Road{VillageID: o.VillageID, Name: o.Name, Address: o.Address, Open: r.session != "", Session: r.session})
+		}
+	}
+	slices.SortFunc(list, func(a, b wire.Road) int { return strings.Compare(a.Name, b.Name) })
+	return list
+}
+
+// send puts a message into the queue of its receiver, or an answer into that of the
+// sender. It returns false if the sender has too many answers waiting.
+func (h *hub) send(l *link, m wire.Send, frame []byte) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if l.ended {
+		return true
+	}
+	reason := h.deliver(l.village, m, frame)
+	if reason == "" {
+		return true
+	}
+	if len(l.refused) >= h.limits.refusals {
+		return false
+	}
+	l.refused = append(l.refused, wire.Refused{Type: wire.TypeRefused, ID: m.ID, To: m.To, Reason: reason})
+	l.poke()
+	return true
+}
+
+func (h *hub) deliver(from *village, m wire.Send, frame []byte) (refusal string) {
+	var to *link
+	for _, r := range h.roads {
+		if (r.a == from || r.b == from) && r.session != "" && r.session == m.Session && r.other(from).VillageID == m.To {
+			to = r.other(from).link
+		}
+	}
+	if to == nil {
+		return wire.Impassable
+	}
+	at := slices.IndexFunc(to.queues, func(q *queue) bool { return q.from == from })
+	if at < 0 {
+		to.queues = append(to.queues, &queue{from: from})
+		at = len(to.queues) - 1
+	}
+	q := to.queues[at]
+	if len(q.frames) >= h.limits.roadFrames || q.bytes+len(frame) > h.limits.roadBytes || h.waiting+len(frame) > h.limits.allBytes {
+		return wire.Busy
+	}
+	q.frames = append(q.frames, frame)
+	q.bytes += len(frame)
+	h.waiting += len(frame)
+	to.poke()
+	return ""
+}
+
+// next is the next frame for a village: its roads if they changed, then answers, then one
+// message of each sender in turn. It returns nil when there is nothing.
+func (h *hub) next(l *link) any {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if l.ended {
+		return nil
+	}
+	if l.newRoads {
+		l.newRoads = false
+		// The list is compared, because most changes are about other villages. nil is
+		// not the empty list: the first one is always written.
+		if list := h.roadsOf(l.village); l.sent == nil || !slices.Equal(list, l.sent) {
+			l.sent = list
+			return wire.Roads{Type: wire.TypeRoads, Roads: list}
+		}
+	}
+	if len(l.refused) > 0 {
+		r := l.refused[0]
+		l.refused = l.refused[1:]
+		return r
+	}
+	for len(l.queues) > 0 {
+		q := l.queues[0]
+		l.queues = l.queues[1:]
+		if len(q.frames) == 0 {
+			continue
+		}
+		frame := q.frames[0]
+		q.frames = q.frames[1:]
+		q.bytes -= len(frame)
+		h.waiting -= len(frame)
+		if len(q.frames) > 0 {
+			l.queues = append(l.queues, q) // behind the others
+		}
+		return frame
+	}
+	return nil
+}
+
+// spend takes n bytes from the allowance of a village, and returns how long it must wait
+// until it may send again.
+func (h *hub) spend(v *village, n int, now time.Time) time.Duration {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	rate := float64(h.limits.rate)
+	v.tokens = min(v.tokens+now.Sub(v.filled).Seconds()*rate, float64(h.limits.burst)) - float64(n)
+	v.filled = now
+	if v.tokens >= 0 {
+		return 0
+	}
+	return time.Duration(-v.tokens / rate * float64(time.Second))
+}
