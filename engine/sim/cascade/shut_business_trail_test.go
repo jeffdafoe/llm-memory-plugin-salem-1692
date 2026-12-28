@@ -41,26 +41,26 @@ import (
 // its asset), reproduced exactly — a future loiter-pin move that re-breaks the
 // trail must fail here rather than in the village.
 const (
-	tavernAnchorX = 106 // padded-grid tile of the live placement
-	tavernAnchorY = 131
-	// Per-instance loiter_offset applied live 2026-07-17 → pin (103,132), one row
+	tavernAnchorX = 6 // tile of the live placement
+	tavernAnchorY = -5
+	// Per-instance loiter_offset applied live 2026-07-17 → pin (3,-4), one row
 	// BELOW the footprint. This is the change that exposed the bug.
 	tavernLoiterOffsetX = -3
 	tavernLoiterOffsetY = 1
-	// door_offset (-2,-1) → door tile (104,130), inside the footprint.
+	// door_offset (-2,-1) → door tile (4,-6), inside the footprint.
 	tavernDoorOffsetX = -2
 	tavernDoorOffsetY = -1
-	// footprint 3/4/6/0 → x in [103,110], y in [125,131].
+	// footprint 3/4/6/0 → x in [3,10], y in [-11,-5].
 	tavernFootprintLeft   = 3
 	tavernFootprintRight  = 4
 	tavernFootprintTop    = 6
 	tavernFootprintBottom = 0
 )
 
-// worldPosForTile converts a padded-grid tile back to the WorldPos a placement
+// worldPosForTile converts a tile back to the WorldPos a placement
 // carries, so the seeded object lands on exactly the tile named above.
 func worldPosForTile(tx, ty int) sim.WorldPos {
-	return sim.WorldPos{X: float64(tx-sim.PadX) * sim.TileSize, Y: float64(ty-sim.PadY) * sim.TileSize}
+	return sim.WorldPos{X: float64(tx) * sim.TileSize, Y: float64(ty) * sim.TileSize}
 }
 
 // buildShutTavernTrailWorld stands up a running world holding the live Tavern
@@ -91,7 +91,7 @@ func buildShutTavernTrailWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 		},
 		// The walker's own workplace, far enough away that it never contests the
 		// Tavern's loiter attribution.
-		"farm": {ID: "farm", AssetID: "farm-asset", DisplayName: "James Farm", Pos: worldPosForTile(140, 160)},
+		"farm": {ID: "farm", AssetID: "farm-asset", DisplayName: "James Farm", Pos: worldPosForTile(40, 24)},
 	})
 	handles.Structures.Seed(map[sim.StructureID]*sim.Structure{
 		"tavern": {ID: "tavern", DisplayName: "Tavern"},

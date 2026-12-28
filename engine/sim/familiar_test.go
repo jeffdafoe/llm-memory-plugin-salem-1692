@@ -18,11 +18,11 @@ import (
 const (
 	familiarOwnerID  sim.ActorID  = "owner-0001"
 	familiarSprite   sim.SpriteID = "579d0c01-0000-4000-8000-000000000001"
-	familiarRoadY                 = 140
+	familiarRoadY                 = 4
 	familiarEdgeScan              = 30 // sim.VisitorEdgeScanMaxDepth
 )
 
-var familiarOwnerPos = sim.Position{X: 100, Y: familiarRoadY + 5}
+var familiarOwnerPos = sim.Position{X: 0, Y: familiarRoadY + 5}
 
 // familiarTerrain is all grass with one dirt road across the map at
 // familiarRoadY, so the only map-edge road tiles are at its two ends.
@@ -31,8 +31,8 @@ func familiarTerrain() *sim.Terrain {
 	for i := range data {
 		data[i] = sim.TerrainLightGrass
 	}
-	for x := 0; x < sim.StartMapW; x++ {
-		data[familiarRoadY*sim.StartMapW+x] = sim.TerrainDirt
+	for x := sim.StartMapX; x < sim.StartMapX+sim.StartMapW; x++ {
+		data[sim.StartArea().Index(x, familiarRoadY)] = sim.TerrainDirt
 	}
 	return &sim.Terrain{Area: sim.StartArea(), Data: data}
 }
@@ -115,7 +115,7 @@ func chebyshev(a, b sim.Position) int {
 }
 
 func nearMapEdge(p sim.Position) bool {
-	return p.X < familiarEdgeScan || p.X >= sim.StartMapW-familiarEdgeScan
+	return p.X < sim.StartMapX+familiarEdgeScan || p.X >= sim.StartMapX+sim.StartMapW-familiarEdgeScan
 }
 
 func useItem(t *testing.T, w *sim.World, kind sim.ItemKind, action string, now time.Time) error {

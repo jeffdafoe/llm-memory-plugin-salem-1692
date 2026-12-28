@@ -17,9 +17,9 @@ func TestStoryLoad_KeepsValidRowsAndStartsEveryPlayer(t *testing.T) {
 	repo, handles := mem.NewRepository()
 	handles.Terrain.Seed(makeAllGrassTerrain())
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		"pc-old": {ID: "pc-old", Kind: sim.KindPC, LoginUsername: "old", DisplayName: "Old Hand", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}, Standing: 10},
-		"pc-new": {ID: "pc-new", Kind: sim.KindPC, LoginUsername: "new", DisplayName: "Newcomer", Pos: sim.TilePos{X: sim.PadX + 1, Y: sim.PadY}},
-		"hannah": {ID: "hannah", Kind: sim.KindNPCShared, LLMAgent: "hannah-va", DisplayName: "Hannah", Pos: sim.TilePos{X: sim.PadX + 2, Y: sim.PadY}},
+		"pc-old": {ID: "pc-old", Kind: sim.KindPC, LoginUsername: "old", DisplayName: "Old Hand", Pos: sim.TilePos{X: 0, Y: 0}, Standing: 10},
+		"pc-new": {ID: "pc-new", Kind: sim.KindPC, LoginUsername: "new", DisplayName: "Newcomer", Pos: sim.TilePos{X: 1, Y: 0}},
+		"hannah": {ID: "hannah", Kind: sim.KindNPCShared, LLMAgent: "hannah-va", DisplayName: "Hannah", Pos: sim.TilePos{X: 2, Y: 0}},
 	})
 	handles.Story.SeedMissions([]*sim.StoryMission{
 		{ID: "arrival-1", Chapter: "Arrival", Seq: 1, Title: "Make Camp", Trigger: sim.StoryTriggerCampPitched, StandingReward: 10, NextID: "arrival-2", IsStart: true},

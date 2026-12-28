@@ -117,7 +117,7 @@ func (v roadObstacleVariant) stumpOffset() (TilePos, bool) {
 	if v.StumpState == "" {
 		return TilePos{}, false
 	}
-	base := TilePos{X: PadX, Y: PadY} // any tile will do
+	var base TilePos // any tile will do
 	c := base.Center()
 	t := WorldPos{X: c.X + v.StumpDX, Y: c.Y + v.StumpDY}.Tile()
 	return TilePos{X: t.X - base.X, Y: t.Y - base.Y}, true

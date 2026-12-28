@@ -106,13 +106,13 @@ var leftShopRun = sync.OnceValue(func() leftShopMoments {
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		leftShopLewis: {
 			ID: leftShopLewis, DisplayName: "Lewis Walker", Kind: sim.KindNPCStateful, State: sim.StateIdle,
-			Pos:           sim.TilePos{X: 100, Y: 112},
+			Pos:           sim.TilePos{X: 0, Y: -24},
 			RecentActions: sim.NewRingBuffer[sim.Action](4),
 		},
 		leftShopJosiah: {
 			ID: leftShopJosiah, DisplayName: "Josiah Thorne", Kind: sim.KindNPCStateful, State: sim.StateIdle,
 			WorkStructureID: leftShopStore,
-			Pos:             sim.TilePos{X: 130, Y: 112},
+			Pos:             sim.TilePos{X: 30, Y: -24},
 			RecentActions:   sim.NewRingBuffer[sim.Action](4),
 		},
 	})
@@ -203,19 +203,19 @@ func leftShopAssets() map[sim.AssetID]*sim.Asset {
 
 func leftShopObjects() map[sim.VillageObjectID]*sim.VillageObject {
 	at := func(x, y int) sim.WorldPos {
-		return sim.WorldPos{X: float64(x-sim.PadX) * sim.TileSize, Y: float64(y-sim.PadY) * sim.TileSize}
+		return sim.WorldPos{X: float64(x) * sim.TileSize, Y: float64(y) * sim.TileSize}
 	}
 	// Two tiles below the door, so that every wait tile around the pin is outdoors.
 	loiterX, loiterY := 0, 2
 	return map[sim.VillageObjectID]*sim.VillageObject{
 		sim.VillageObjectID(leftShopStore): {
 			ID: sim.VillageObjectID(leftShopStore), AssetID: "shop-asset", DisplayName: "General Store",
-			Pos: at(100, 100), EntryPolicy: sim.EntryPolicyOpen,
+			Pos: at(0, -36), EntryPolicy: sim.EntryPolicyOpen,
 			LoiterOffsetX: &loiterX, LoiterOffsetY: &loiterY,
 		},
 		sim.VillageObjectID(leftShopTavern): {
 			ID: sim.VillageObjectID(leftShopTavern), AssetID: "shop-asset", DisplayName: "Tavern",
-			Pos: at(130, 100), EntryPolicy: sim.EntryPolicyOpen,
+			Pos: at(30, -36), EntryPolicy: sim.EntryPolicyOpen,
 			LoiterOffsetX: &loiterX, LoiterOffsetY: &loiterY,
 		},
 	}
@@ -228,7 +228,7 @@ func leftShopSnapshot(m leftShopMoment, ownerIn bool) (*sim.Snapshot, sim.ActorI
 	now := 20*60 + 5
 	const huddle = sim.HuddleID("h1")
 	offer := sim.CloneLaborOffer(m.offer)
-	tavernInside := sim.TilePos{X: 130, Y: 99}
+	tavernInside := sim.TilePos{X: 30, Y: -37}
 	lewis := &sim.ActorSnapshot{
 		Kind:              sim.KindNPCStateful,
 		DisplayName:       "Lewis Walker",
@@ -275,7 +275,7 @@ func leftShopSnapshot(m leftShopMoment, ownerIn bool) (*sim.Snapshot, sim.ActorI
 	}
 	if ownerIn {
 		josiah.InsideStructureID = leftShopStore
-		josiah.Pos = sim.TilePos{X: 100, Y: 99}
+		josiah.Pos = sim.TilePos{X: 0, Y: -37}
 	}
 	if m.inside == josiah.InsideStructureID {
 		lewis.CurrentHuddleID = huddle

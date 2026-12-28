@@ -88,7 +88,7 @@ func TestEnsureKnockServiceHuddle_MovingReceiverNoHuddle(t *testing.T) {
 
 	setInside(t, w, "servant", "cottage")
 	if _, err := w.Send(sim.MoveActor("servant",
-		sim.NewPositionDestination(sim.Position{X: sim.PadX + 8, Y: sim.PadY + 8}), true, now)); err != nil {
+		sim.NewPositionDestination(sim.Position{X: 8, Y: 8}), true, now)); err != nil {
 		t.Fatalf("seed receiver walk: %v", err)
 	}
 
@@ -138,7 +138,7 @@ func TestEnsureKnockServiceHuddle_StaleArrivalGuards(t *testing.T) {
 
 	// Guard 1: a new MoveIntent (clicked elsewhere) suppresses the join.
 	if _, err := w.Send(sim.MoveActor("stranger",
-		sim.NewPositionDestination(sim.Position{X: sim.PadX + 8, Y: sim.PadY + 8}), true, now)); err != nil {
+		sim.NewPositionDestination(sim.Position{X: 8, Y: 8}), true, now)); err != nil {
 		t.Fatalf("seed superseding move: %v", err)
 	}
 	if _, err := w.Send(sim.EnsureKnockServiceHuddle("stranger", "cottage", now)); err != nil {

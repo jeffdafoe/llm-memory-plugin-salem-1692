@@ -59,7 +59,7 @@ func inWindowVisitor(id sim.ActorID, recurringID string) *sim.LoadedVisitor {
 	return &sim.LoadedVisitor{
 		ID:          id,
 		DisplayName: "Elias Drum the peddler",
-		Pos:         sim.TilePos{X: sim.PadX + 3, Y: sim.PadY + 3},
+		Pos:         sim.TilePos{X: 3, Y: 3},
 		VisitorState: &sim.VisitorState{
 			Archetype: "peddler", Origin: "Boston", Disposition: "weary",
 			ExpiresAt: time.Now().UTC().Add(2 * time.Hour), Phase: sim.VisitorPhasePresent,

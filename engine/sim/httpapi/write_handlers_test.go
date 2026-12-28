@@ -206,10 +206,10 @@ func TestHandlePCMove_ObjectNotFound(t *testing.T) {
 func TestHandlePCMove_ObjectVisitAccepted(t *testing.T) {
 	w := seededWorld(t)
 	// Park the PC near obj1's loiter ring. obj1 sits at world-pixel (5.5,
-	// 6.5); WorldPos.Tile() pads by (PadX, PadY) then floors after dividing
-	// by TileSize, so the anchor tile is (PadX, PadY). A PC two tiles
+	// 6.5); WorldPos.Tile() floors after dividing
+	// by TileSize, so the anchor tile is (0,0). A PC two tiles
 	// southeast has a clear walk to the visitor ring.
-	seedPC(t, w, "pc-tester", "tester", sim.PadX+2, sim.PadY+2)
+	seedPC(t, w, "pc-tester", "tester", 2, 2)
 	srv := NewServer(w, okAuth{})
 
 	rec := post(t, srv, "/api/village/pc/move",

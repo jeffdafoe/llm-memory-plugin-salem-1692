@@ -35,7 +35,7 @@ func TestInnExteriorMigration_Integration(t *testing.T) {
 
 	// The road on rows 21 to 23, the river west of the house (2026-12-25).
 	land := terrainBlob(sim.TerrainLightGrass)
-	cell := func(x, y int) int { return (y+sim.PadY)*sim.StartMapW + x + sim.PadX }
+	cell := func(x, y int) int { return sim.StartArea().Index(x, y) }
 	for x := 60; x <= 90; x++ {
 		for y := 21; y <= 23; y++ {
 			land[cell(x, y)] = sim.TerrainDirt
@@ -140,7 +140,7 @@ func TestInnExteriorMigration_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	at := func(x, y int) sim.GridPoint { return sim.GridPoint{X: x + sim.PadX, Y: y + sim.PadY} }
+	at := func(x, y int) sim.GridPoint { return sim.GridPoint{X: x, Y: y} }
 	for _, way := range []struct {
 		name     string
 		from, to sim.GridPoint
@@ -151,7 +151,7 @@ func TestInnExteriorMigration_Integration(t *testing.T) {
 		}
 	}
 	for _, spot := range [][2]int{{75, 20}, {70, 10}, {71, 20}} {
-		if !grid.CanWalk(spot[0]+sim.PadX, spot[1]+sim.PadY) {
+		if !grid.CanWalk(spot[0], spot[1]) {
 			t.Errorf("nobody can stand on (%d, %d), where people are put or wait", spot[0], spot[1])
 		}
 	}

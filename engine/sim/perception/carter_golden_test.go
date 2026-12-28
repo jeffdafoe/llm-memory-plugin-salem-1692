@@ -81,13 +81,13 @@ func carterActor(selling bool) *sim.ActorSnapshot {
 	trade := &sim.TradeErrand{Direction: sim.TradeDirectionSell, Carter: true, Legs: carterLegs(selling),
 		Good: "wheat", Counterparty: carterScenarioFarm, Keeper: carterHolderID}
 	inside := carterScenarioFarm
-	pos := sim.VillageTile{X: -50, Y: -102}.Grid()
+	pos := sim.TilePos{X: -50, Y: -102}
 	coins := 45
 	inventory := map[sim.ItemKind]int{}
 	if selling {
 		trade.Counterparty, trade.Keeper, trade.ShipmentQty = carterScenarioMill, carterKeeperID, 25
 		inside = carterScenarioMill
-		pos = sim.VillageTile{X: -30, Y: -82}.Grid()
+		pos = sim.TilePos{X: -30, Y: -82}
 		coins = 20
 		inventory = map[sim.ItemKind]int{"wheat": 25}
 	}
@@ -122,7 +122,7 @@ func carterHolder(withWheat bool) *sim.ActorSnapshot {
 		DisplayName:        "Elizabeth Ellis",
 		Role:               "dairykeeper",
 		State:              sim.StateIdle,
-		Pos:                sim.VillageTile{X: -49, Y: -102}.Grid(),
+		Pos:                sim.TilePos{X: -49, Y: -102},
 		WorkStructureID:    carterScenarioFarm,
 		InsideStructureID:  carterScenarioFarm,
 		HomeStructureID:    carterScenarioFarm,
@@ -144,7 +144,7 @@ func carterKeeper() *sim.ActorSnapshot {
 		DisplayName:        "Joseph Scott",
 		Role:               "miller",
 		State:              sim.StateIdle,
-		Pos:                sim.VillageTile{X: -29, Y: -82}.Grid(),
+		Pos:                sim.TilePos{X: -29, Y: -82},
 		WorkStructureID:    carterScenarioMill,
 		InsideStructureID:  carterScenarioMill,
 		HomeStructureID:    carterScenarioMill,
@@ -228,7 +228,7 @@ func holderViewsCarterWithCustomerScenario() (*sim.Snapshot, sim.ActorID, []sim.
 		DisplayName:       "Hannah Pratt",
 		Role:              "weaver",
 		State:             sim.StateIdle,
-		Pos:               sim.VillageTile{X: -48, Y: -102}.Grid(),
+		Pos:               sim.TilePos{X: -48, Y: -102},
 		InsideStructureID: carterScenarioFarm,
 		CurrentHuddleID:   carterScenarioHuddle,
 		Coins:             30,
@@ -457,7 +457,7 @@ func TestCarterBuyLegShopMateStillSeesCustom(t *testing.T) {
 		DisplayName:        "Ruth Ellis",
 		Role:               "dairykeeper",
 		State:              sim.StateIdle,
-		Pos:                sim.VillageTile{X: -48, Y: -101}.Grid(),
+		Pos:                sim.TilePos{X: -48, Y: -101},
 		WorkStructureID:    carterScenarioFarm,
 		InsideStructureID:  carterScenarioFarm,
 		CurrentHuddleID:    carterScenarioHuddle,

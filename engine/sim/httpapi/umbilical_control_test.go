@@ -621,7 +621,7 @@ func TestUmbilicalSetPosition_Validation(t *testing.T) {
 		{"missing x and y", `{"actor_id":"hannah"}`, http.StatusBadRequest},
 		{"unknown actor", `{"actor_id":"ghost","x":0,"y":0}`, http.StatusNotFound},
 		{"unwalkable water tile", `{"actor_id":"hannah","x":2,"y":1}`, http.StatusUnprocessableEntity},
-		{"out of bounds", `{"actor_id":"hannah","x":-5,"y":0}`, http.StatusUnprocessableEntity},
+		{"out of bounds", `{"actor_id":"hannah","x":-105,"y":0}`, http.StatusUnprocessableEntity},
 	}
 	for _, c := range cases {
 		if rec := postReq(t, h, "/api/village/umbilical/set-position", "tok", c.body); rec.Code != c.want {

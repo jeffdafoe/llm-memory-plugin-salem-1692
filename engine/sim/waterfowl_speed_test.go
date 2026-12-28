@@ -30,7 +30,7 @@ func TestWaterfowlHalfSpeedLocomotion(t *testing.T) {
 	// open grass well away from the pond. Both routes are straight lines
 	// with no contention, so tile-per-step behavior is exact.
 	duckStart := sim.Position{X: pondMinX, Y: pondMinY + 2}
-	villagerStart := sim.Position{X: sim.PadX + 40, Y: sim.PadY + 40}
+	villagerStart := sim.Position{X: 40, Y: 40}
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"duck-speed": {
 			ID: "duck-speed", DisplayName: "Duck", Kind: sim.KindDecorative,

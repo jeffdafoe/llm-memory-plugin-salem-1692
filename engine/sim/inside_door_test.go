@@ -53,12 +53,12 @@ func buildInsideDoorWorld(t *testing.T) (*sim.World, context.CancelFunc, *eventR
 		"stall": {ID: "stall", DisplayName: "Stall"},
 		"shed":  {ID: "shed", DisplayName: "Shed"},
 	})
-	stall := sim.Position{X: sim.PadX + 20, Y: sim.PadY + 10}
+	stall := sim.Position{X: 20, Y: 10}
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"stranded": {ID: "stranded", DisplayName: "Stranded", Pos: hutAnchor, InsideStructureID: "hut"},
 		"settled":  {ID: "settled", DisplayName: "Settled", Pos: hutDoor(), InsideStructureID: "hut"},
 		"keeper":   {ID: "keeper", DisplayName: "Keeper", Pos: stall, InsideStructureID: "stall"},
-		"outside":  {ID: "outside", DisplayName: "Outside", Pos: sim.Position{X: sim.PadX, Y: sim.PadY}},
+		"outside":  {ID: "outside", DisplayName: "Outside", Pos: sim.Position{X: 0, Y: 0}},
 		"lodger":   {ID: "lodger", DisplayName: "Lodger", Pos: shedDoor(), InsideStructureID: "shed"},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
@@ -74,8 +74,8 @@ func buildInsideDoorWorld(t *testing.T) (*sim.World, context.CancelFunc, *eventR
 
 func hutDoor() sim.Position { return sim.Position{X: hutAnchor.X, Y: hutAnchor.Y + 1} }
 
-// The shed's anchor tile is (PadX+10, PadY+20); its door is anchor + (0, 1).
-func shedDoor() sim.Position { return sim.Position{X: sim.PadX + 10, Y: sim.PadY + 21} }
+// The shed's anchor tile is (10, 20); its door is anchor + (0, 1).
+func shedDoor() sim.Position { return sim.Position{X: 10, Y: 21} }
 
 // tick advances every walk one tile, n times.
 func tick(t *testing.T, w *sim.World, n int) {
@@ -100,7 +100,7 @@ func teleports(rec *eventRec, id sim.ActorID) int {
 // engine refuses it.
 func walkOut(t *testing.T, w *sim.World, id sim.ActorID) {
 	t.Helper()
-	dest := sim.NewPositionDestination(sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5})
+	dest := sim.NewPositionDestination(sim.Position{X: 5, Y: 5})
 	if _, err := w.Send(sim.MoveActor(id, dest, false, time.Now().UTC())); err != nil {
 		t.Errorf("%s cannot walk out: %v", id, err)
 	}
@@ -119,10 +119,10 @@ func TestInsideActorsGoToTheDoorAtBoot(t *testing.T) {
 	if got := actors["settled"].Pos; got != hutDoor() {
 		t.Errorf("settled moved to %v", got)
 	}
-	if got := actors["keeper"].Pos; got != (sim.Position{X: sim.PadX + 20, Y: sim.PadY + 10}) {
+	if got := actors["keeper"].Pos; got != (sim.Position{X: 20, Y: 10}) {
 		t.Errorf("the keeper in the doorless stall moved to %v", got)
 	}
-	if got := actors["outside"].Pos; got != (sim.Position{X: sim.PadX, Y: sim.PadY}) {
+	if got := actors["outside"].Pos; got != (sim.Position{X: 0, Y: 0}) {
 		t.Errorf("outside moved to %v", got)
 	}
 	walkOut(t, w, "stranded")
@@ -177,7 +177,7 @@ func TestInsideActorsFollowAMovedStructure(t *testing.T) {
 func TestADoorEditLeavesOtherBuildingsAlone(t *testing.T) {
 	w, cancel, rec := buildInsideDoorWorld(t)
 	defer cancel()
-	off := sim.Position{X: sim.PadX + 10, Y: sim.PadY + 20}
+	off := sim.Position{X: 10, Y: 20}
 	if _, err := w.Send(sim.PlaceActorRaw("lodger", off)); err != nil {
 		t.Fatalf("PlaceActorRaw: %v", err)
 	}
@@ -212,7 +212,7 @@ func TestAWalkOutCarriesOnFromTheNewDoor(t *testing.T) {
 	}
 	tick(t, w, 40)
 	got := w.Published().Actors["settled"]
-	if got.InsideStructureID != "" || got.Pos != (sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5}) {
+	if got.InsideStructureID != "" || got.Pos != (sim.Position{X: 5, Y: 5}) {
 		t.Errorf("settled at %v inside %q, want out at the walk's end", got.Pos, got.InsideStructureID)
 	}
 }

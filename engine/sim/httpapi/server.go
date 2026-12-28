@@ -1045,8 +1045,6 @@ func terrainDTO(t *sim.Terrain) TerrainDTO {
 		MapH:            land.H,
 		FirstX:          land.X,
 		FirstY:          land.Y,
-		PadX:            sim.PadX,
-		PadY:            sim.PadY,
 		TileSize:        int(sim.TileSize),
 	}
 	if t != nil {

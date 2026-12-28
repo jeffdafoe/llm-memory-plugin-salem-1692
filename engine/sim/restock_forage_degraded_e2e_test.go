@@ -39,8 +39,8 @@ func buildDegradedForagerWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	zero := 0
 	stock := 10
 	handles.VillageObjects.Seed(map[sim.VillageObjectID]*sim.VillageObject{
-		// Object Pos is UNPADDED world pixels — WorldPos.Tile() adds the pad — so
-		// tile (0,4) here is 4 tiles south of the actor standing at the pad origin.
+		// Object Pos is in world pixels: this is tile (0,4), 4 tiles south of the actor at
+		// world (0,0).
 		"mill": {
 			ID: "mill", AssetID: "shop", DisplayName: "Mill",
 			Pos:           sim.WorldPos{X: 0, Y: 4 * 32},
@@ -51,7 +51,7 @@ func buildDegradedForagerWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 		},
 		"berry_bush": {
 			ID: "berry_bush", AssetID: "bush", DisplayName: "Berry Bush",
-			Pos:           sim.WorldPos{X: 4 * 32, Y: 0}, // 4 tiles east of the pad origin
+			Pos:           sim.WorldPos{X: 4 * 32, Y: 0}, // 4 tiles east of world (0,0)
 			OwnerActorID:  "joseph",
 			EntryPolicy:   sim.EntryPolicyClosed,
 			LoiterOffsetX: &zero, LoiterOffsetY: &zero,
@@ -63,7 +63,7 @@ func buildDegradedForagerWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"joseph": {
 			ID: "joseph", DisplayName: "Joseph Scott", Kind: sim.KindNPCStateful, LLMAgent: "joseph-agent",
-			Pos:       sim.TilePos{X: sim.PadX, Y: sim.PadY},
+			Pos:       sim.TilePos{X: 0, Y: 0},
 			Inventory: map[sim.ItemKind]int{"berries": 0},
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 				{Item: "berries", Source: sim.RestockSourceForage, Max: 20},

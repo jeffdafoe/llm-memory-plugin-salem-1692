@@ -36,7 +36,7 @@ const (
 //   - all-grass terrain, walkable everywhere.
 //   - "square": a summon_point-tagged object + backing structure at a
 //     reachable spot.
-//   - "summoner": a VA-backed NPC (LLMAgent set) parked at the pad origin.
+//   - "summoner": a VA-backed NPC (LLMAgent set) parked at world (0,0).
 //   - "target": a plain NPC near the square.
 //   - "courier": a non-VA NPC carrying the messenger attribute (the only
 //     free messenger by default).
@@ -75,9 +75,9 @@ func buildSummonWorldOpt(t *testing.T, pointBacksStructure bool) (*sim.World, co
 		})
 	}
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		"summoner": {ID: "summoner", DisplayName: "Goodwife Bishop", LLMAgent: "va-bishop", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
-		"target":   {ID: "target", DisplayName: "John Proctor", Pos: sim.TilePos{X: sim.PadX + 3, Y: sim.PadY + 3}},
-		"courier":  {ID: "courier", DisplayName: "the boy", Pos: sim.TilePos{X: sim.PadX + 1, Y: sim.PadY}, Attributes: map[string][]byte{sim.AttrMessenger: {}}},
+		"summoner": {ID: "summoner", DisplayName: "Goodwife Bishop", LLMAgent: "va-bishop", Pos: sim.TilePos{X: 0, Y: 0}},
+		"target":   {ID: "target", DisplayName: "John Proctor", Pos: sim.TilePos{X: 3, Y: 3}},
+		"courier":  {ID: "courier", DisplayName: "the boy", Pos: sim.TilePos{X: 1, Y: 0}, Attributes: map[string][]byte{sim.AttrMessenger: {}}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {
@@ -383,9 +383,9 @@ func TestSummonRejectNoSummonPoint(t *testing.T) {
 	repo, handles := mem.NewRepository()
 	handles.Terrain.Seed(makeAllGrassTerrain())
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		"summoner": {ID: "summoner", DisplayName: "S", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
-		"target":   {ID: "target", DisplayName: "T", Pos: sim.TilePos{X: sim.PadX + 2, Y: sim.PadY}},
-		"courier":  {ID: "courier", DisplayName: "C", Pos: sim.TilePos{X: sim.PadX + 1, Y: sim.PadY}, Attributes: map[string][]byte{sim.AttrMessenger: {}}},
+		"summoner": {ID: "summoner", DisplayName: "S", Pos: sim.TilePos{X: 0, Y: 0}},
+		"target":   {ID: "target", DisplayName: "T", Pos: sim.TilePos{X: 2, Y: 0}},
+		"courier":  {ID: "courier", DisplayName: "C", Pos: sim.TilePos{X: 1, Y: 0}, Attributes: map[string][]byte{sim.AttrMessenger: {}}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {
@@ -415,10 +415,10 @@ func TestSummonMessengerSelection_NoneFree(t *testing.T) {
 	})
 	handles.Structures.Seed(map[sim.StructureID]*sim.Structure{"square": {ID: "square", DisplayName: "square"}})
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		"summoner": {ID: "summoner", DisplayName: "S", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
-		"target":   {ID: "target", DisplayName: "T", Pos: sim.TilePos{X: sim.PadX + 2, Y: sim.PadY}},
+		"summoner": {ID: "summoner", DisplayName: "S", Pos: sim.TilePos{X: 0, Y: 0}},
+		"target":   {ID: "target", DisplayName: "T", Pos: sim.TilePos{X: 2, Y: 0}},
 		// VA-backed messenger — ineligible (we don't burn LLM ticks on errands).
-		"vacourier": {ID: "vacourier", DisplayName: "VA", LLMAgent: "va-x", Pos: sim.TilePos{X: sim.PadX + 1, Y: sim.PadY}, Attributes: map[string][]byte{sim.AttrMessenger: {}}},
+		"vacourier": {ID: "vacourier", DisplayName: "VA", LLMAgent: "va-x", Pos: sim.TilePos{X: 1, Y: 0}, Attributes: map[string][]byte{sim.AttrMessenger: {}}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {
@@ -452,7 +452,7 @@ func TestSummonMessengerSelection_Busy(t *testing.T) {
 
 	// A second summoner with the courier busy → no free messenger.
 	w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		world.Actors["summoner2"] = &sim.Actor{ID: "summoner2", DisplayName: "S2", LLMAgent: "va-2", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY + 1}}
+		world.Actors["summoner2"] = &sim.Actor{ID: "summoner2", DisplayName: "S2", LLMAgent: "va-2", Pos: sim.TilePos{X: 0, Y: 1}}
 		return nil, nil
 	}})
 	if _, err := w.Send(sim.DispatchSummon("summoner2", "target", "", "", time.Now().UTC())); err == nil {
@@ -848,8 +848,8 @@ func TestSummonTargetArrival_MultipleErrands(t *testing.T) {
 	idOld := dispatchSummon(t, w, "summoner", "target", "")
 
 	// Newer errand from a second summoner with its own courier.
-	addActor(t, w, &sim.Actor{ID: "summoner2", DisplayName: "Reverend Hale", LLMAgent: "va-hale", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY + 2}})
-	addActor(t, w, &sim.Actor{ID: "courier2", DisplayName: "the girl", Pos: sim.TilePos{X: sim.PadX + 2, Y: sim.PadY}, Attributes: map[string][]byte{sim.AttrMessenger: {}}})
+	addActor(t, w, &sim.Actor{ID: "summoner2", DisplayName: "Reverend Hale", LLMAgent: "va-hale", Pos: sim.TilePos{X: 0, Y: 2}})
+	addActor(t, w, &sim.Actor{ID: "courier2", DisplayName: "the girl", Pos: sim.TilePos{X: 2, Y: 0}, Attributes: map[string][]byte{sim.AttrMessenger: {}}})
 	idNew := dispatchSummon(t, w, "summoner2", "target", "")
 	driveToAwaiting(t, w, idNew, "summoner2", "courier2")
 
@@ -912,7 +912,7 @@ func TestSummonMessengerFreedAtDelivery_Reusable(t *testing.T) {
 	id1 := dispatchSummon(t, w, "summoner", "target", "")
 	driveToAwaiting(t, w, id1, "summoner", "courier")
 
-	addActor(t, w, &sim.Actor{ID: "summoner2", DisplayName: "Reverend Hale", LLMAgent: "va-hale", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY + 2}})
+	addActor(t, w, &sim.Actor{ID: "summoner2", DisplayName: "Reverend Hale", LLMAgent: "va-hale", Pos: sim.TilePos{X: 0, Y: 2}})
 	id2 := dispatchSummon(t, w, "summoner2", "target", "")
 	if m := messengerOf(t, w, id2); m != "courier" {
 		t.Fatalf("second errand's messenger = %q, want the courier freed at the first delivery", m)
@@ -983,11 +983,11 @@ func buildResolutionWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	repo, handles := mem.NewRepository()
 	handles.Terrain.Seed(makeAllGrassTerrain())
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		"a1":       {ID: "a1", DisplayName: "Ezekiel Crane", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
-		"a2":       {ID: "a2", DisplayName: "the boy", Pos: sim.TilePos{X: sim.PadX + 1, Y: sim.PadY}},
-		"dup1":     {ID: "dup1", DisplayName: "John Smith", Pos: sim.TilePos{X: sim.PadX + 2, Y: sim.PadY}},
-		"dup2":     {ID: "dup2", DisplayName: "John Smith", Pos: sim.TilePos{X: sim.PadX + 3, Y: sim.PadY}},
-		"nameless": {ID: "nameless", DisplayName: "", Pos: sim.TilePos{X: sim.PadX + 4, Y: sim.PadY}},
+		"a1":       {ID: "a1", DisplayName: "Ezekiel Crane", Pos: sim.TilePos{X: 0, Y: 0}},
+		"a2":       {ID: "a2", DisplayName: "the boy", Pos: sim.TilePos{X: 1, Y: 0}},
+		"dup1":     {ID: "dup1", DisplayName: "John Smith", Pos: sim.TilePos{X: 2, Y: 0}},
+		"dup2":     {ID: "dup2", DisplayName: "John Smith", Pos: sim.TilePos{X: 3, Y: 0}},
+		"nameless": {ID: "nameless", DisplayName: "", Pos: sim.TilePos{X: 4, Y: 0}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {

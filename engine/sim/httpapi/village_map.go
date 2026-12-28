@@ -26,10 +26,10 @@ import (
 // the same version: `version` in the list, the header X-Map-Version on the picture. People
 // are not part of the version. They may have walked on between the two.
 //
-//	x, y, w, h  a part of the map, in map tiles (the tile_x and tile_y of the other
+//	x, y, w, h  a part of the map, in tiles (the tile_x and tile_y of the other
 //	            routes). All four, or none for the whole map.
 //	scale       pixels for the side of a tile. Left out: 4, or less for a very large map.
-//	numbers=1   tile numbers at the edge, with a dotted line at each.
+//	numbers=1   tile numbers at the edge with a dotted line at each, and a cross at world (0,0).
 //	people=1    a dot for each person. Off unless asked for.
 //
 // Everything is read from the published snapshot, and the drawing is done here, by the
@@ -46,9 +46,7 @@ type VillageMapDTO struct {
 	// The number of the north-west tile, as in TerrainDTO.
 	FirstX int `json:"first_x"`
 	FirstY int `json:"first_y"`
-	// A tile's place in world pixels is (tile - pad) * tile_size, as in TerrainDTO.
-	PadX     int                `json:"pad_x"`
-	PadY     int                `json:"pad_y"`
+	// A tile's place in world pixels is tile * tile_size.
 	TileSize int                `json:"tile_size"`
 	Picture  villagemap.Picture `json:"picture"`
 	// Names has the whole map, also when the picture shows a part of it.
@@ -125,8 +123,6 @@ func (s *Server) handleVillageMap(w http.ResponseWriter, r *http.Request) {
 		MapH:            land.H,
 		FirstX:          land.X,
 		FirstY:          land.Y,
-		PadX:            sim.PadX,
-		PadY:            sim.PadY,
 		TileSize:        int(sim.TileSize),
 		Picture:         m.picture,
 		Names:           m.village.Names(),

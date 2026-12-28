@@ -33,19 +33,19 @@ func buildDecorativeEncounterWorld(t *testing.T) (*sim.World, func()) {
 			ID: "duck", DisplayName: "Duck",
 			Kind:  sim.KindDecorative,
 			State: sim.StateIdle,
-			Pos:   sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 5},
+			Pos:   sim.TilePos{X: 5, Y: 5},
 		},
 		"drake": {
 			ID: "drake", DisplayName: "Drake",
 			Kind:  sim.KindDecorative,
 			State: sim.StateIdle,
-			Pos:   sim.TilePos{X: sim.PadX + 6, Y: sim.PadY + 5},
+			Pos:   sim.TilePos{X: 6, Y: 5},
 		},
 		"villager": {
 			ID: "villager", DisplayName: "Villager",
 			Kind:  sim.KindNPCStateful,
 			State: sim.StateIdle,
-			Pos:   sim.TilePos{X: sim.PadX + 6, Y: sim.PadY + 6},
+			Pos:   sim.TilePos{X: 6, Y: 6},
 		},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
@@ -94,7 +94,7 @@ func TestHandleArrivalEncounter_DecorativeArriverFormsNoHuddle(t *testing.T) {
 	w, cleanup := buildDecorativeEncounterWorld(t)
 	defer cleanup()
 
-	dispatchEncounterArrival(t, w, "duck", sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5}, time.Now().UTC())
+	dispatchEncounterArrival(t, w, "duck", sim.Position{X: 5, Y: 5}, time.Now().UTC())
 
 	if got := huddleOf(t, w, "duck"); got != "" {
 		t.Errorf("a decorative arriver must not form an encounter; duck in %q", got)
@@ -117,7 +117,7 @@ func TestHandleArrivalEncounter_DecorativeBystanderNotGrabbed(t *testing.T) {
 	w, cleanup := buildDecorativeEncounterWorld(t)
 	defer cleanup()
 
-	dispatchEncounterArrival(t, w, "villager", sim.Position{X: sim.PadX + 6, Y: sim.PadY + 6}, time.Now().UTC())
+	dispatchEncounterArrival(t, w, "villager", sim.Position{X: 6, Y: 6}, time.Now().UTC())
 
 	if got := huddleOf(t, w, "duck"); got != "" {
 		t.Errorf("a decorative must not be grabbed by a villager's arrival; duck in %q", got)
@@ -148,7 +148,7 @@ func TestHandleArrivalEncounter_NonDecorativesStillMeet(t *testing.T) {
 		t.Fatalf("promote duck: %v", err)
 	}
 
-	dispatchEncounterArrival(t, w, "villager", sim.Position{X: sim.PadX + 6, Y: sim.PadY + 6}, time.Now().UTC())
+	dispatchEncounterArrival(t, w, "villager", sim.Position{X: 6, Y: 6}, time.Now().UTC())
 
 	if got := huddleOf(t, w, "villager"); got == "" {
 		t.Error("two non-decorative actors in range should still form an encounter — the skip tests would be vacuous otherwise")

@@ -15,7 +15,7 @@ import (
 // grass, '~' water, 'H' a building's wall, 'c' a crate on the road and 'l' a lamp on
 // the grass (neither of them stops people). Tile (0,0) of the picture is cartTestAt.
 
-var cartTestAt = GridPoint{X: 100, Y: 100}
+var cartTestAt = GridPoint{X: 0, Y: -36}
 
 func cartTile(x, y int) GridPoint { return GridPoint{X: cartTestAt.X + x, Y: cartTestAt.Y + y} }
 
@@ -38,7 +38,7 @@ func cartVillage(t *testing.T, picture string, people ...*Actor) *World {
 		for x, ch := range strings.TrimSpace(line) {
 			p := cartTile(x, y)
 			land := map[rune]byte{'#': TerrainDirt, 'c': TerrainDirt, '.': TerrainLightGrass, 'H': TerrainLightGrass, 'l': TerrainLightGrass, '~': TerrainDeepWater}[ch]
-			w.Terrain.Data[p.Y*StartMapW+p.X] = land
+			w.Terrain.Data[StartArea().Index(p.X, p.Y)] = land
 			if asset := map[rune]AssetID{'c': "crate", 'l': "crate", 'H': "wall"}[ch]; asset != "" {
 				putCartObject(w, asset, p)
 			}

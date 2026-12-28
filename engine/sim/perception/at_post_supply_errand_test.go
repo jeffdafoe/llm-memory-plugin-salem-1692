@@ -85,7 +85,7 @@ func vendorAtPostRestockSupplierOffscene() (*sim.Snapshot, sim.ActorID, []sim.Wa
 			{Item: "ale", Source: sim.RestockSourceBuy, Max: 6},
 		}},
 	}
-	josiah := distributorKeeper(sim.TilePos{X: 41, Y: 40}, "")
+	josiah := distributorKeeper(sim.TilePos{X: -59, Y: -96}, "")
 	josiah.Inventory = map[sim.ItemKind]int{"ale": 6}
 	vobjs, structs := distributorObjects()
 	vobjs[sim.VillageObjectID(tavern)] = &sim.VillageObject{ID: sim.VillageObjectID(tavern), Pos: sim.WorldPos{X: 640, Y: 640}}

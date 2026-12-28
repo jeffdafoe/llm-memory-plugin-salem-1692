@@ -477,7 +477,7 @@ func strandedActor(id sim.ActorID) *sim.Actor {
 	start, end := 0, 1
 	return &sim.Actor{
 		ID: id, Kind: sim.KindNPCStateful,
-		Pos:              sim.TilePos{X: sim.PadX + 50, Y: sim.PadY + 50},
+		Pos:              sim.TilePos{X: 50, Y: 50},
 		ScheduleStartMin: &start, ScheduleEndMin: &end,
 	}
 }

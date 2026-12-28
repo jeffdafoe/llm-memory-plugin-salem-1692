@@ -30,11 +30,13 @@ func TestTilesBelowZero(t *testing.T) {
 		pixel WorldPos
 		tile  TilePos
 	}{
-		{WorldPos{}, TilePos{X: PadX, Y: PadY}},
-		{WorldPos{X: -PadX * TileSize, Y: -PadY * TileSize}, TilePos{}},
-		{WorldPos{X: -PadX*TileSize - 0.5, Y: -PadY*TileSize - 0.5}, TilePos{X: -1, Y: -1}},
-		{WorldPos{X: (-PadX - 1) * TileSize, Y: (-PadY - 1) * TileSize}, TilePos{X: -1, Y: -1}},
-		{WorldPos{X: (-PadX-1)*TileSize - 0.5, Y: (-PadY-1)*TileSize - 0.5}, TilePos{X: -2, Y: -2}},
+		{WorldPos{}, TilePos{}},
+		{WorldPos{X: TileSize - 0.5, Y: TileSize - 0.5}, TilePos{}},
+		{WorldPos{X: TileSize, Y: TileSize}, TilePos{X: 1, Y: 1}},
+		{WorldPos{X: -0.5, Y: -0.5}, TilePos{X: -1, Y: -1}},
+		{WorldPos{X: -TileSize, Y: -TileSize}, TilePos{X: -1, Y: -1}},
+		{WorldPos{X: -TileSize - 0.5, Y: -TileSize - 0.5}, TilePos{X: -2, Y: -2}},
+		{WorldPos{X: StartMapX * TileSize, Y: StartMapY * TileSize}, TilePos{X: StartMapX, Y: StartMapY}},
 	} {
 		if got := c.pixel.Tile(); got != c.tile {
 			t.Errorf("pixel %v is on tile %v, want %v", c.pixel, got, c.tile)
@@ -42,9 +44,8 @@ func TestTilesBelowZero(t *testing.T) {
 	}
 	for n := -40; n <= 40; n++ {
 		at := TilePos{X: n, Y: -n}
-		if at.Center().Tile() != at || at.Origin().Tile() != at || at.Village().Grid() != at {
-			t.Errorf("tile %v: its middle is on %v, its corner on %v, and saved and loaded it is %v",
-				at, at.Center().Tile(), at.Origin().Tile(), at.Village().Grid())
+		if at.Center().Tile() != at || at.Origin().Tile() != at {
+			t.Errorf("tile %v: its middle is on %v, its corner on %v", at, at.Center().Tile(), at.Origin().Tile())
 		}
 	}
 }
@@ -104,7 +105,7 @@ func TestTerrainVersionKnowsThePlace(t *testing.T) {
 func TestFindPathOnAnyLand(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1611, 1))
 	costs := []uint8{0, 1, 1, 3, 3, OverhangSurcharge}
-	for _, size := range []Area{{W: 40, H: 30}, {W: 90, H: 120}, {W: 25, H: 25}, StartArea()} {
+	for _, size := range []Area{{W: 40, H: 30}, {W: 90, H: 120}, {W: 25, H: 25}, {W: StartMapW, H: StartMapH}} {
 		home := &WalkGrid{Area: size, cost: make([]uint8, size.Size())}
 		for i := range home.cost {
 			home.cost[i] = costs[rng.IntN(len(costs))]
@@ -148,7 +149,7 @@ func TestTheSameVillageOnLargerLand(t *testing.T) {
 `
 	small := cartVillage(t, picture)
 	large := cartVillage(t, picture)
-	large.Terrain = onLand(large.Terrain, Area{X: -35, Y: -20, W: 400, H: 300}, TerrainDeepWater)
+	large.Terrain = onLand(large.Terrain, Area{X: -135, Y: -156, W: 400, H: 300}, TerrainDeepWater)
 
 	a, err := buildWalkGrid(small)
 	if err != nil {

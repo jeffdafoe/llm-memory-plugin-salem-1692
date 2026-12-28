@@ -118,7 +118,7 @@ func _catalog_is_tree(asset_id: String) -> bool:
 static func night_factor(phase_pos: float) -> float:
     return clampf((phase_pos - 0.5) * 2.0, 0.0, 1.0)
 
-## Internal grid tile (x, y) of every placed tree.
+## Where every placed tree stands on the land, counted from its first tile.
 func tree_tiles() -> Array[Vector2i]:
     var out: Array[Vector2i] = []
     for node in world.placed_objects.values():
@@ -126,14 +126,13 @@ func tree_tiles() -> Array[Vector2i]:
             continue
         if not is_tree.call(str(node.get_meta("asset_id", ""))) or ForestTree.is_low(node):
             continue
-        out.append(Vector2i(int(floor(node.position.x / TILE)) + world.pad_x,
-                int(floor(node.position.y / TILE)) + world.pad_y))
+        out.append(Vector2i((node.position / TILE).floor()) - world.first_tile)
     return out
 
 ## Rebuild the woods mask when the set of tree tiles or the land's place or size changed.
 func refresh_woods() -> void:
     var tiles := tree_tiles()
-    var land := Rect2i(world.pad_x, world.pad_y, world.map_width, world.map_height)
+    var land := Rect2i(world.first_tile, Vector2i(world.map_width, world.map_height))
     var signature := "%s:%d:%s" % [land, tiles.size(), tiles]
     if signature == _trees_signature:
         return
@@ -150,8 +149,8 @@ func refresh_woods() -> void:
     # A light's texture is centred on the light; put the centre of the grid
     # under it so pixel (x, y) lies over internal tile (x, y).
     woods_light.position = Vector2(
-        (world.map_width * 0.5 - world.pad_x) * TILE,
-        (world.map_height * 0.5 - world.pad_y) * TILE)
+        (world.first_tile.x + world.map_width * 0.5) * TILE,
+        (world.first_tile.y + world.map_height * 0.5) * TILE)
     # The fog sprite is centred the same way, on the same texture.
     fog.texture = woods_light.texture
     fog.scale = Vector2(TILE, TILE)

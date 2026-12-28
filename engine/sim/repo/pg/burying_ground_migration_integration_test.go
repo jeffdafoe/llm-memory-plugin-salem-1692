@@ -26,7 +26,7 @@ func seedChurch(t *testing.T, f *integrationFixture) (land []byte) {
 	t.Helper()
 	ctx := t.Context()
 	land = terrainBlob(sim.TerrainDarkGrass)
-	at := func(x, y int) int { return (y+sim.PadY)*sim.StartMapW + x + sim.PadX }
+	at := func(x, y int) int { return sim.StartArea().Index(x, y) }
 	for x := 100; x <= 135; x++ {
 		land[at(x, 22)] = sim.TerrainDirt // the east road
 	}
@@ -183,7 +183,7 @@ func TestBuryingGroundOnTheOldMap_Integration(t *testing.T) {
 	const w, h, padX, padY = 220, 180, 60, 112
 	var old []byte
 	for y := range h {
-		start := (y+sim.PadY-padY)*sim.StartMapW + sim.PadX - padX
+		start := sim.StartArea().Index(-padX, y-padY)
 		old = append(old, land[start:start+w]...)
 	}
 	if _, err := f.Pool.Exec(t.Context(), `UPDATE village_terrain SET width = $1, height = $2, data = $3`, w, h, old); err != nil {
@@ -271,11 +271,11 @@ func TestAVillagerWalksIntoTheBuryingGround_Integration(t *testing.T) {
 		}
 		gate := false
 		for _, p := range path {
-			x, y := p.X-sim.PadX, p.Y-sim.PadY
+			x, y := p.X, p.Y
 			gate = gate || y == 21 && (x == 134 || x == 135)
 		}
 		end := path[len(path)-1]
-		if x, y := end.X-sim.PadX, end.Y-sim.PadY; !gate || x < 128 || x > 141 || y < 12 || y > 20 {
+		if x, y := end.X, end.Y; !gate || x < 128 || x > 141 || y < 12 || y > 20 {
 			t.Errorf("move_to %q ends at tile (%d, %d), through the gate %v", name, x, y, gate)
 		}
 		w.Actors[walker].MoveIntent = nil

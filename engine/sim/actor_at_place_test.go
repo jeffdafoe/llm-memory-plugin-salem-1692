@@ -42,8 +42,8 @@ func placeWorld(objs map[sim.VillageObjectID]sim.Position, assets map[sim.AssetI
 			// WorldPos → tile is a floor-divide by the tile size, then the pad; going
 			// the other way is exact for a tile-aligned anchor.
 			Pos: sim.WorldPos{
-				X: float64((anchor.X - sim.PadX) * 32),
-				Y: float64((anchor.Y - sim.PadY) * 32),
+				X: float64((anchor.X) * 32),
+				Y: float64((anchor.Y) * 32),
 			},
 		}
 	}
@@ -55,7 +55,7 @@ func placeWorld(objs map[sim.VillageObjectID]sim.Position, assets map[sim.AssetI
 // arrival. If these two ever disagree, an actor is parked somewhere the engine will
 // not recognise as the place he was sent to — which is the whole family of bug.
 func TestObjectLoiterPin_IsThePlacesOwnTile(t *testing.T) {
-	anchor := sim.Position{X: sim.PadX + 10, Y: sim.PadY + 10}
+	anchor := sim.Position{X: 10, Y: 10}
 
 	cases := []struct {
 		name  string
@@ -86,7 +86,7 @@ func TestObjectLoiterPin_IsThePlacesOwnTile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.vobj.ID = "here"
 			tc.vobj.DisplayName = "Here"
-			tc.vobj.Pos = sim.WorldPos{X: float64((anchor.X - sim.PadX) * 32), Y: float64((anchor.Y - sim.PadY) * 32)}
+			tc.vobj.Pos = sim.WorldPos{X: float64((anchor.X) * 32), Y: float64((anchor.Y) * 32)}
 			objects := map[sim.VillageObjectID]*sim.VillageObject{"here": tc.vobj}
 			assets := map[sim.AssetID]*sim.Asset{"a": tc.asset}
 
@@ -131,7 +131,7 @@ func TestObjectLoiterPin_UnresolvableIsNotAPlace(t *testing.T) {
 // inverse of pickVisitorSlot, which is what makes "he walked here himself" and "he
 // is here" the same answer.
 func TestActorAtObjectPin_TheRing(t *testing.T) {
-	anchor := sim.Position{X: sim.PadX + 20, Y: sim.PadY + 20}
+	anchor := sim.Position{X: 20, Y: 20}
 	objects, assets := placeWorld(
 		map[sim.VillageObjectID]sim.Position{"stall": anchor},
 		map[sim.AssetID]*sim.Asset{"a": {FootprintBottom: 0}},
@@ -168,7 +168,7 @@ func TestActorAtObjectPin_TheRing(t *testing.T) {
 // by the nearest-scan. Two stalls share a doorstep; standing at one must NOT report
 // being at the other, whichever sorts first.
 func TestActorAtObjectPin_NoNeighbourAnswersForIt(t *testing.T) {
-	anchor := sim.Position{X: sim.PadX + 30, Y: sim.PadY + 30}
+	anchor := sim.Position{X: 30, Y: 30}
 	objects, assets := placeWorld(
 		map[sim.VillageObjectID]sim.Position{
 			"aaa_near": anchor,

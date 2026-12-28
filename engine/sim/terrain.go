@@ -18,15 +18,11 @@ const (
 	// this — coordinate math runs in tile units after dividing by it.
 	TileSize = 32.0
 
-	// World (0,0) is tile (PadX, PadY), in every village and for ever: they are how
-	// tiles are numbered, and not the size of anything. A map that grows to the north
-	// or the west gets numbers below 0 (LLM-1611).
-	PadX = 100
-	PadY = 136
-
-	// StartMapW / StartMapH are the size of the starter village that a new install
-	// gets, and of the villages in tests. A village that runs has a size of its own:
-	// ask its Terrain.
+	// Where the land of the starter village lies that a new install gets, and that of the
+	// villages in tests: its north-west tile, and its size. A village that runs has land of
+	// its own: ask its Terrain.
+	StartMapX = -100
+	StartMapY = -136
 	StartMapW = 260
 	StartMapH = 204
 )
@@ -42,7 +38,7 @@ const (
 )
 
 // StartArea is where the land of the starter village lies.
-func StartArea() Area { return Area{W: StartMapW, H: StartMapH} }
+func StartArea() Area { return Area{X: StartMapX, Y: StartMapY, W: StartMapW, H: StartMapH} }
 
 // Terrain types — one byte per tile in the data blob. Names mirror
 // legacy's terrainCost branches.
@@ -151,7 +147,7 @@ func SetTerrain(t *Terrain) Command {
 	}
 }
 
-// GridPoint is an internal-grid tile coordinate (NOT world-pixel). Alias of
+// GridPoint is a tile (NOT world-pixel). Alias of
 // the canonical TilePos (geom.go) — kept as a name during the coordinate-type
 // migration so existing pathfinding call sites compile unchanged.
 type GridPoint = TilePos
@@ -160,7 +156,7 @@ type GridPoint = TilePos
 // canonical WorldPos (geom.go).
 type PathPoint = WorldPos
 
-// WorldToTile converts a world-pixel (wx, wy) to internal-grid tile coords.
+// WorldToTile converts a world-pixel (wx, wy) to its tile.
 // Thin wrapper over WorldPos.Tile() (geom.go) — single source of the floor
 // formula. Retained for the existing positional callers; new code can use the
 // method directly.

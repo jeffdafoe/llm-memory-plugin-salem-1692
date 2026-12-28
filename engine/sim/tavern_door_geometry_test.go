@@ -28,7 +28,7 @@ func TestTavernDoorGeometry(t *testing.T) {
 	w, cancel := aw.load(t)
 	defer cancel()
 
-	anchor := sim.Position{X: sim.PadX + 47, Y: sim.PadY + 20} // 1520/32, 656/32
+	anchor := sim.Position{X: 47, Y: 20} // 1520/32, 656/32
 	door := sim.Position{X: anchor.X + 1, Y: anchor.Y + 1}
 	corridor := sim.Position{X: door.X, Y: door.Y + 1}
 	pin := sim.Position{X: anchor.X - 1, Y: anchor.Y + 2}

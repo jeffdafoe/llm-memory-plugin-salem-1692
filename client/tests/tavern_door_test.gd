@@ -246,7 +246,7 @@ const DOOR_T := Vector2i(52, 21)
 
 func _padded(tile: Vector2i) -> Dictionary:
     var api: Node = root.get_node("VillageApi")
-    return {"x": api.pad_x + tile.x, "y": api.pad_y + tile.y}
+    return {"x": tile.x, "y": tile.y}
 
 
 ## A villager the way the walk code expects one: a sprite to animate.
@@ -286,7 +286,7 @@ func _test_walk_in_and_out_through_the_handlers() -> void:
     world._walk_clock_override_s = 1000.0
     var api: Node = root.get_node("VillageApi")
     var start := DOOR_T + Vector2i(0, 3)
-    var v := _villager(world, api.tile_to_world(api.pad_x + start.x, api.pad_y + start.y))
+    var v := _villager(world, api.tile_to_world(start.x, start.y))
     # In: npc_walking up to the door tile.
     var path := []
     for k in range(3, -1, -1):

@@ -15,7 +15,7 @@ func seedInnkeeper(t *testing.T, w *sim.World) {
 	t.Helper()
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.Actors["hannah"] = &sim.Actor{ID: "hannah", DisplayName: "Hannah Boggs", WorkStructureID: "inn",
-			Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}}
+			Pos: sim.TilePos{X: 0, Y: 0}}
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("seed: %v", err)

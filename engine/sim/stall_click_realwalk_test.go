@@ -42,12 +42,12 @@ func buildStallClickWorld(t *testing.T, keeperState sim.ActorState) (*sim.World,
 		"keeper": {
 			ID: "keeper", DisplayName: "Ezekiel", Kind: sim.KindNPCShared,
 			State: keeperState, InsideStructureID: "stall", WorkStructureID: "stall",
-			Pos:                sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 10},
+			Pos:                sim.TilePos{X: 10, Y: 10},
 			BusinessownerState: &sim.BusinessownerState{Flavor: "gruff"},
 		},
 		"player": {
 			ID: "player", DisplayName: "Jeff", Kind: sim.KindPC, State: sim.StateIdle,
-			Pos: sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 5}, LastPCSeenAt: &now,
+			Pos: sim.TilePos{X: 5, Y: 5}, LastPCSeenAt: &now,
 		},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
@@ -118,7 +118,7 @@ func TestStallClick_KeeperAwayIsASilentVisit(t *testing.T) {
 	defer stop()
 	setInside(t, w, "keeper", "")
 	mutate(t, w, func(world *sim.World) {
-		world.Actors["keeper"].Pos = sim.TilePos{X: sim.PadX + 40, Y: sim.PadY + 40}
+		world.Actors["keeper"].Pos = sim.TilePos{X: 40, Y: 40}
 	})
 	clickStall(t, w, time.Now().UTC())
 

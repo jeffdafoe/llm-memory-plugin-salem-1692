@@ -145,11 +145,11 @@ static func summary(frames: PackedFloat32Array) -> Dictionary:
     }
 
 
-## Where the camera is, as a map tile, and what it has to draw.
+## Where the camera is, as a tile, and what it has to draw.
 func _surroundings() -> Dictionary:
     var viewport := world.get_viewport()
     var view: Rect2 = viewport.get_canvas_transform().affine_inverse() * viewport.get_visible_rect()
-    var tile: Vector2i = get_node("/root/VillageApi").world_to_tile_padded(view.get_center())
+    var tile: Vector2i = get_node("/root/VillageApi").world_to_tile(view.get_center())
     var sound := get_node_or_null("/root/Sound")
     return {
         "tile_x": tile.x,

@@ -70,7 +70,7 @@ func customerViewsFactorAtTheStoreScenario() (*sim.Snapshot, sim.ActorID, []sim.
 		Kind:              sim.KindNPCShared,
 		DisplayName:       "Anne Walker",
 		State:             sim.StateIdle,
-		Pos:               sim.VillageTile{X: -18, Y: -72}.Grid(),
+		Pos:               sim.TilePos{X: -18, Y: -72},
 		InsideStructureID: "general_store",
 		CurrentHuddleID:   "h1",
 		Coins:             14,
@@ -152,8 +152,8 @@ func factorAtDistributorScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 	const factorID = sim.ActorID("vstr-0000fac0")
 	const josiahID = sim.ActorID("josiah")
 	now := 540 // 09:00 daytime
-	factor := factorActor(sim.VillageTile{X: -20, Y: -72}.Grid(), "general_store", "h1")
-	josiah := distributorKeeper(sim.VillageTile{X: -19, Y: -72}.Grid(), "h1")
+	factor := factorActor(sim.TilePos{X: -20, Y: -72}, "general_store", "h1")
+	josiah := distributorKeeper(sim.TilePos{X: -19, Y: -72}, "h1")
 	vobjs, structs := distributorObjects()
 	snap := &sim.Snapshot{
 		LocalMinuteOfDay: &now,
@@ -175,9 +175,9 @@ func factorSeeksDistributorScenario() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		weaverID = sim.ActorID("goodwife-mary")
 		weaver   = sim.StructureID("weaver")
 	)
-	now := 600                                                         // 10:00 daytime
-	factor := factorActor(sim.VillageTile{X: 20, Y: 8}.Grid(), "", "") // out in the open, no huddle
-	josiah := distributorKeeper(sim.VillageTile{X: 40, Y: -12}.Grid(), "")
+	now := 600                                              // 10:00 daytime
+	factor := factorActor(sim.TilePos{X: 20, Y: 8}, "", "") // out in the open, no huddle
+	josiah := distributorKeeper(sim.TilePos{X: 40, Y: -12}, "")
 	// A weaver's shop is also open — the ordinary rounds cue WOULD list it, but a factor's
 	// cue must not: he trades with no one but the distributor.
 	weav := &sim.ActorSnapshot{
@@ -185,7 +185,7 @@ func factorSeeksDistributorScenario() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		DisplayName:        "Goodwife Mary",
 		Role:               "weaver",
 		State:              sim.StateIdle,
-		Pos:                sim.VillageTile{X: 35, Y: 8}.Grid(),
+		Pos:                sim.TilePos{X: 35, Y: 8},
 		WorkStructureID:    weaver,
 		InsideStructureID:  weaver,
 		Needs:              map[sim.NeedKey]int{},
@@ -213,8 +213,8 @@ func distributorViewsFactorScenario() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 	const factorID = sim.ActorID("vstr-0000fac0")
 	const josiahID = sim.ActorID("josiah")
 	now := 540 // 09:00 daytime
-	factor := factorActor(sim.VillageTile{X: -20, Y: -72}.Grid(), "general_store", "h1")
-	josiah := distributorKeeper(sim.VillageTile{X: -19, Y: -72}.Grid(), "h1")
+	factor := factorActor(sim.TilePos{X: -20, Y: -72}, "general_store", "h1")
+	josiah := distributorKeeper(sim.TilePos{X: -19, Y: -72}, "h1")
 	vobjs, structs := distributorObjects()
 	snap := &sim.Snapshot{
 		LocalMinuteOfDay: &now,

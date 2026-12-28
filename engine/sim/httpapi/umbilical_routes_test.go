@@ -176,7 +176,7 @@ func TestUmbilical_NPCRoutes(t *testing.T) {
 	}
 	// Her home destination is a POSITION, so the tile siblings are set and the
 	// structure one is empty. A *int pair is used so an unset destination reads
-	// absent rather than as tile (0,0), which is a real tile in the padded grid.
+	// absent rather than as tile (0,0), which is a real tile.
 	if c.HomeDestinationKind != string(sim.MoveDestinationPosition) || c.HomeDestinationStructureID != "" {
 		t.Errorf("grace home dest = %q/%q, want position/empty", c.HomeDestinationKind, c.HomeDestinationStructureID)
 	}

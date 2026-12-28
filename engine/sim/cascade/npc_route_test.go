@@ -73,7 +73,7 @@ func buildRouteCascadeWorld(t *testing.T) (*sim.World, func()) {
 			ID:              "runner",
 			DisplayName:     "Route Runner",
 			Kind:            sim.KindNPCShared,
-			Pos:             sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 10},
+			Pos:             sim.TilePos{X: 10, Y: 10},
 			HomeStructureID: "home",
 			Attributes:      map[string][]byte{},
 		},
@@ -219,9 +219,9 @@ func TestRouteAbandonedOnMoveStopped(t *testing.T) {
 	w.ActiveRoutes["runner"] = &sim.NPCRoute{
 		NPCID:           "runner",
 		Label:           sim.AttrLamplighter,
-		Stops:           []sim.RouteStop{{ObjectID: "lamp-A", WalkTo: sim.Position{X: sim.PadX + 20, Y: sim.PadY + 10}, NewState: "lit"}},
+		Stops:           []sim.RouteStop{{ObjectID: "lamp-A", WalkTo: sim.Position{X: 20, Y: 10}, NewState: "lit"}},
 		Phase:           sim.RoutePhaseActive,
-		HomeDestination: sim.NewPositionDestination(sim.Position{X: sim.PadX + 10, Y: sim.PadY + 10}),
+		HomeDestination: sim.NewPositionDestination(sim.Position{X: 10, Y: 10}),
 	}
 
 	RegisterNPCRoutes(context.Background(), w, llm.NewFakeClient())

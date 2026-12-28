@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image/color"
+	"image/png"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -135,6 +137,73 @@ func (v *runningVillage) who(name string) sim.ActorID {
 	return ""
 }
 
+// everywhere gives the tile of a building, which must be the same in the database, in the
+// engine, in the umbilical's list of objects, in the list beside the map, and in the picture.
+func (v *runningVillage) everywhere(name string) sim.TilePos {
+	v.t.Helper()
+	var id string
+	var saved sim.TilePos
+	if err := v.f.Pool.QueryRow(v.t.Context(), `SELECT o.id::text, floor(o.x / 32)::int, floor(o.y / 32)::int FROM village_object o
+		JOIN structure s ON s.id = o.id::text WHERE o.display_name = $1`, name).Scan(&id, &saved.X, &saved.Y); err != nil {
+		v.t.Fatal(err)
+	}
+	if live := v.w.Published().VillageObjects[sim.VillageObjectID(id)].Pos.Tile(); live != saved {
+		v.t.Errorf("%s: %v in the engine, %v in the database", name, live, saved)
+	}
+	var objects struct {
+		Objects []struct {
+			ID       string
+			Position struct {
+				TileX int `json:"tile_x"`
+				TileY int `json:"tile_y"`
+			}
+		}
+	}
+	if err := json.Unmarshal(v.umbilical(http.MethodGet, "objects?name="+name, nil, http.StatusOK), &objects); err != nil {
+		v.t.Fatal(err)
+	}
+	listed := false
+	for _, o := range objects.Objects {
+		if o.ID == id {
+			listed = true
+			if at := (sim.TilePos{X: o.Position.TileX, Y: o.Position.TileY}); at != saved {
+				v.t.Errorf("%s: %v in the list of objects, %v in the database", name, at, saved)
+			}
+		}
+	}
+	if !listed {
+		v.t.Errorf("%s is not in the list of objects", name)
+	}
+	// The map: the tile lies on the building's ground, and the picture has a building there.
+	part := fmt.Sprintf("x=%d&y=%d&w=1&h=1", saved.X, saved.Y)
+	var list httpapi.VillageMapDTO
+	if err := json.Unmarshal(v.umbilical(http.MethodGet, "map?"+part, nil, http.StatusOK), &list); err != nil {
+		v.t.Fatal(err)
+	}
+	on := false
+	for _, thing := range list.Names {
+		a := thing.Area
+		on = on || thing.ID == id && saved.X >= a.X && saved.X < a.X+a.W && saved.Y >= a.Y && saved.Y < a.Y+a.H
+	}
+	if !on {
+		v.t.Errorf("%s: the map has it elsewhere than on %v", name, saved)
+	}
+	picture := func(query string) color.Color {
+		img, err := png.Decode(bytes.NewReader(v.umbilical(http.MethodGet, "map.png?scale=1&"+query, nil, http.StatusOK)))
+		if err != nil {
+			v.t.Fatal(err)
+		}
+		return img.At(0, 0)
+	}
+	if one, whole := picture(part), picture(fmt.Sprintf("x=%d&y=%d&w=3&h=3", saved.X, saved.Y)); one != whole || one != buildingColor {
+		v.t.Errorf("%s: the picture has the color %v and %v on tile %v, want a building", name, one, whole, saved)
+	}
+	return saved
+}
+
+// buildingColor is that of a building on the map (villagemap/draw.go).
+var buildingColor = color.RGBA{R: 0xA2, G: 0x44, B: 0x2F, A: 255}
+
 // walk sends a villager to a tile and lets him get there.
 func (v *runningVillage) walk(id sim.ActorID, to sim.TilePos) {
 	v.t.Helper()
@@ -214,7 +283,7 @@ func samePlaces(t *testing.T, what string, before, after map[string]string) {
 func TestIntegration_LandGrowsOnEachSide(t *testing.T) {
 	v := runVillage(t, livingVillage(t))
 	walker, sleeper, traveler := v.who("Josiah Thorne"), v.who("Hannah Boggs"), v.who("John Ellis")
-	goal := sim.TilePos{X: 100, Y: 159} // on the south road, some way from his house
+	goal := sim.TilePos{X: 0, Y: 23} // on the south road, some way from his house
 	until := v.clock.Add(9 * time.Hour).Truncate(time.Second)
 	v.in(func(w *sim.World) error {
 		w.Actors[sleeper].SleepingUntil, w.Actors[sleeper].State = &until, sim.StateSleeping
@@ -225,7 +294,10 @@ func TestIntegration_LandGrowsOnEachSide(t *testing.T) {
 		return err
 	})
 
-	before := v.savedPlaces()
+	before, tavern := v.savedPlaces(), v.everywhere("Tavern")
+	if tavern != (sim.TilePos{X: 49, Y: 20}) {
+		t.Errorf("the Tavern of the starter village stands on %v", tavern)
+	}
 	first := v.land(http.MethodGet, "terrain", nil)
 	version := first.Version
 	want := sim.StartArea()
@@ -255,9 +327,12 @@ func TestIntegration_LandGrowsOnEachSide(t *testing.T) {
 		}
 		version = out.Version
 		samePlaces(t, "the growth to the "+side, before, v.savedPlaces())
+		if now := v.everywhere("Tavern"); now != tavern {
+			t.Errorf("after the growth to the %s the Tavern has the numbers %v, and had %v", side, now, tavern)
+		}
 	}
 	// The old land is whole in the new one.
-	if old := v.land(http.MethodGet, "terrain?x=0&y=0&w=260&h=204", nil); strings.Join(old.Rows, "\n") != strings.Join(first.Rows, "\n") {
+	if old := v.land(http.MethodGet, "terrain?x=-100&y=-136&w=260&h=204", nil); strings.Join(old.Rows, "\n") != strings.Join(first.Rows, "\n") {
 		t.Error("the old land has changed")
 	}
 
@@ -342,7 +417,7 @@ func TestIntegration_AgentMakesAnExpansion(t *testing.T) {
 
 	// Draw the new land. The old road and the river go on ("."). A road turns off to the
 	// east and ends at a pond, and thick woods stand round it all.
-	const turn = -18 // the row of the new road
+	turn := land.Land.Y - 18 // the row of the new road
 	// How deep the woods are at a place along the edge.
 	woods := func(along int) int {
 		a := float64(along)
@@ -351,25 +426,26 @@ func TestIntegration_AgentMakesAnExpansion(t *testing.T) {
 	end := river[0] - 30
 	rows := make([]string, more)
 	for r := range rows {
-		y := r - more
+		y := r - more + land.Land.Y
 		row := make([]byte, land.Land.W)
-		for x := range row {
+		for c := range row {
+			x := c + land.Land.X
 			dx, dy := x-end-8, y-turn
 			switch {
 			case x >= road && x < road+2, x >= river[0] && x <= river[1]:
-				row[x] = '.'
+				row[c] = '.'
 			case y >= turn && y < turn+2 && x > road && x < end:
-				row[x] = '1'
+				row[c] = '1'
 			case dx*dx+3*dy*dy < 20:
-				row[x] = '6'
+				row[c] = '6'
 			case dx*dx+3*dy*dy < 50:
-				row[x] = '5'
-			case r < woods(x) || x < woods(y) || x >= land.Land.W-woods(y+50):
-				row[x] = '8'
+				row[c] = '5'
+			case r < woods(x) || c < woods(y) || c >= land.Land.W-woods(y+50):
+				row[c] = '8'
 			case math.Sin(float64(x)/5)+math.Sin(float64(y)/4)+math.Sin(float64(x+2*y)/3) > 1:
-				row[x] = '2'
+				row[c] = '2'
 			default:
-				row[x] = '3'
+				row[c] = '3'
 			}
 		}
 		rows[r] = string(row)
@@ -383,8 +459,9 @@ func TestIntegration_AgentMakesAnExpansion(t *testing.T) {
 
 	// The old edge stands in the middle now. Its woods become a meadow.
 	const deep = 20
-	edge := v.land(http.MethodGet, fmt.Sprintf("terrain?x=0&y=0&w=%d&h=%d", land.Land.W, deep), nil)
-	for y, row := range edge.Rows {
+	edge := v.land(http.MethodGet, fmt.Sprintf("terrain?x=%d&y=%d&w=%d&h=%d", land.Land.X, land.Land.Y, land.Land.W, deep), nil)
+	for r, row := range edge.Rows {
+		y := r + land.Land.Y
 		meadow := []byte(row)
 		for x, tile := range meadow {
 			meadow[x] = '.'
@@ -392,7 +469,7 @@ func TestIntegration_AgentMakesAnExpansion(t *testing.T) {
 				meadow[x] = '3'
 			}
 		}
-		edge.Rows[y] = string(meadow)
+		edge.Rows[r] = string(meadow)
 	}
 	painted := v.land(http.MethodPost, "terrain/paint", map[string]any{"x": edge.Part.X, "y": edge.Part.Y, "rows": edge.Rows, "base": grown.Version})
 	if painted.Changed < 500 {
@@ -415,7 +492,7 @@ func TestIntegration_AgentMakesAnExpansion(t *testing.T) {
 	// Somebody walks there from the village, and out by the old road to the new edge.
 	walker := v.who("Josiah Thorne")
 	v.walk(walker, sim.TilePos{X: place.X, Y: turn})
-	v.walk(walker, sim.TilePos{X: road, Y: -more})
+	v.walk(walker, sim.TilePos{X: road, Y: land.Land.Y - more})
 	v.walk(walker, sim.TilePos{X: place.X, Y: turn})
 
 	// While he is there the growth cannot be taken back.
@@ -429,7 +506,7 @@ func TestIntegration_AgentMakesAnExpansion(t *testing.T) {
 	v.stop()
 	v = runVillage(t, v.f)
 	now := v.w.Published()
-	if now.Terrain.Version() != painted.Version || now.Terrain.Area != (sim.Area{Y: -more, W: sim.StartMapW, H: sim.StartMapH + more}) {
+	if now.Terrain.Version() != painted.Version || now.Terrain.Area != (sim.Area{X: sim.StartMapX, Y: sim.StartMapY - more, W: sim.StartMapW, H: sim.StartMapH + more}) {
 		t.Errorf("after a restart the land is %+v", now.Terrain.Area)
 	}
 	if o := now.VillageObjects[sim.VillageObjectID(sign.ID)]; o == nil || o.Pos.Tile() != place || o.DisplayName != "North Meadow" {
@@ -438,13 +515,13 @@ func TestIntegration_AgentMakesAnExpansion(t *testing.T) {
 	if at := now.Actors[walker].Pos; at != (sim.TilePos{X: place.X, Y: turn}) {
 		t.Errorf("after a restart he is at %v", at)
 	}
-	var saved sim.VillageTile
-	if err := v.f.Pool.QueryRow(t.Context(), `SELECT current_x, current_y FROM actor WHERE id = $1`, string(walker)).Scan(&saved.X, &saved.Y); err != nil || saved != (sim.VillageTile{X: place.X - sim.PadX, Y: turn - sim.PadY}) {
+	var saved sim.TilePos
+	if err := v.f.Pool.QueryRow(t.Context(), `SELECT current_x, current_y FROM actor WHERE id = $1`, string(walker)).Scan(&saved.X, &saved.Y); err != nil || saved != (sim.TilePos{X: place.X, Y: turn}) {
 		t.Errorf("he is saved at %v (%v)", saved, err)
 	}
 
 	// He goes home, the sign goes, and the growth is taken back, with the old edge.
-	v.walk(walker, sim.TilePos{X: 100, Y: 159})
+	v.walk(walker, sim.TilePos{X: 0, Y: 23})
 	v.umbilical(http.MethodPost, "object/delete", map[string]any{"object_id": sign.ID}, http.StatusOK)
 	back := v.land(http.MethodPost, "terrain/undo-grow", map[string]any{"base": painted.Version, "ground": true})
 	if back.Version != land.Version || back.Painted != painted.Changed {
@@ -454,7 +531,7 @@ func TestIntegration_AgentMakesAnExpansion(t *testing.T) {
 	if err != nil || stored.Version() != land.Version {
 		t.Errorf("the database has other land (%v)", err)
 	}
-	if n := count(t, v.f, `SELECT count(*) FROM actor WHERE current_y < $1`, -sim.PadY); n != 0 {
+	if n := count(t, v.f, `SELECT count(*) FROM actor WHERE current_y < $1`, sim.StartMapY); n != 0 {
 		t.Errorf("%d people are saved on the land that is gone", n)
 	}
 	v.umbilical(http.MethodPost, "terrain/undo-grow", map[string]any{"base": back.Version}, http.StatusConflict)

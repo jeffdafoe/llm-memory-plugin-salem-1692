@@ -42,9 +42,9 @@ func buildLockedLodgeWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"keeper": {
 			ID: "keeper", DisplayName: "Hannah", Kind: sim.KindNPCStateful,
-			Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}, HomeStructureID: "inn", WorkStructureID: "inn",
+			Pos: sim.TilePos{X: 0, Y: 0}, HomeStructureID: "inn", WorkStructureID: "inn",
 		},
-		"stranger": {ID: "stranger", DisplayName: "Stranger", Kind: sim.KindPC, Pos: sim.TilePos{X: sim.PadX + 4, Y: sim.PadY}},
+		"stranger": {ID: "stranger", DisplayName: "Stranger", Kind: sim.KindPC, Pos: sim.TilePos{X: 4, Y: 0}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {

@@ -19,7 +19,7 @@ const (
 	savedInside  = "dddddddd-0000-0000-0000-000000001529"
 )
 
-// tileAt is a tile named by its place in the village, not by its number on the map.
+// tileAt is the tile that begins so many tiles from world (0,0), worked out from pixels.
 func tileAt(x, y float64) sim.TilePos {
 	return sim.WorldPos{X: x * sim.TileSize, Y: y * sim.TileSize}.Tile()
 }
@@ -82,6 +82,60 @@ func TestIntegration_SavedPlacesRoundTrip(t *testing.T) {
 	if s := scenes[savedArea]; s.OriginPosition != origin || *s.Bound.Anchor != anchor {
 		t.Errorf("the open scene is loaded at %v round %v, want %v and %v", s.OriginPosition, *s.Bound.Anchor, origin, anchor)
 	}
+}
+
+// A village that the engine saved when it counted tiles from (100, 136) in memory
+// (LLM-1611). The rows are written out here as that engine wrote them, one of each kind that
+// has a place, with the world pixels where it had them. Now they load at the same pixels.
+func TestIntegration_VillageSavedWithTheOldNumbers(t *testing.T) {
+	f := newFixture(t)
+	execAll(t, f,
+		`INSERT INTO village_terrain (id, width, height, data) VALUES (1, 260, 204, decode(repeat('02', 260 * 204), 'hex'))`,
+		`INSERT INTO actor (id, display_name, current_x, current_y, move_destination)
+		 VALUES ('`+savedWalker+`', 'Walker', -40, 12, '{"kind": "position", "x": 7, "y": -90}')`,
+		`INSERT INTO visitor (actor_id, display_name, archetype, origin, disposition, position_x, position_y, expires_at, phase, snapshot_gen, payload)
+		 VALUES ('`+savedVisitor+`', 'Elias Drum', 'peddler', 'Boston', 'weary', -100, 11, now() + interval '1 hour', 'present', 1, '')`,
+		`INSERT INTO scene (id, origin_at, origin_kind, bound_kind, bound_anchor_x, bound_anchor_y, bound_radius, origin_position_x, origin_position_y)
+		 VALUES ('`+savedArea+`', now(), 'pc_speak', 'area', -2, -5, 3, 3, 4)`,
+		`INSERT INTO world_state (id, phase, last_transition_at) VALUES (1, 'day', now()) ON CONFLICT DO NOTHING`,
+		`UPDATE world_state SET carts = '[{"id": "c", "kind": "ox", "x": 0, "y": -36, "facing": "east", "home": {"x": 5, "y": 6, "facing": "west"}, "trail": [[-2, -36], [-1, -36]]}]'`)
+	repo := NewRepository(f.Pool)
+	is := func(what string, at sim.TilePos, x, y float64) {
+		t.Helper()
+		if got := at.Center(); got != (sim.WorldPos{X: x, Y: y}) {
+			t.Errorf("%s is at the pixel %v, and was at (%v, %v)", what, got, x, y)
+		}
+	}
+	land, err := repo.Terrain.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	is("the corner of the land", land.Tile(0), -3184, -4336)
+	actors, err := repo.Actors.LoadAll(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	is("the walker", actors[savedWalker].Pos, -1264, 400)
+	is("the end of his walk", *actors[savedWalker].ResumeDestination.Position, 240, -2864)
+	visitors, err := repo.Visitors.LoadAll(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	is("the traveler", visitors[savedVisitor].Pos, -3184, 368)
+	scenes, err := repo.Scenes.LoadAll(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	is("the scene", scenes[savedArea].OriginPosition, 112, 144)
+	is("the middle of the scene", *scenes[savedArea].Bound.Anchor, -48, -144)
+	env, _, _, err := repo.Environment.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cart := env.Carts["c"]
+	is("the cart", cart.At, 16, -1136)
+	is("the cart's home", cart.Home.At, 176, 208)
+	is("where the cart came from", cart.Trail()[0], -48, -1136)
 }
 
 func saveScenes(t *testing.T, f *integrationFixture, scenes map[sim.SceneID]*sim.Scene) {

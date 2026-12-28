@@ -80,12 +80,12 @@ func TestIntegration_NewInstallHasTheYardsWhole(t *testing.T) {
 		pieces               int
 		ground               byte
 		tiles                int
-		road                 []sim.VillageTile // through the gate, half of it new and half its own
+		road                 []sim.TilePos // through the gate, half of it new and half its own
 	}{
 		{"Burying Ground", buryingGate, "burying-ground", 32, sim.TerrainRoughGrass, 146,
-			[]sim.VillageTile{{X: 133, Y: 22}, {X: 134, Y: 22}, {X: 133, Y: 21}, {X: 134, Y: 21}}},
+			[]sim.TilePos{{X: 133, Y: 22}, {X: 134, Y: 22}, {X: 133, Y: 21}, {X: 134, Y: 21}}},
 		{"House Lots", lotsGate, "survey", lotsStakes, sim.TerrainCleared, lotsCleared,
-			[]sim.VillageTile{{X: 77, Y: 22}, {X: 78, Y: 22}, {X: 77, Y: 23}, {X: 78, Y: 23}}},
+			[]sim.TilePos{{X: 77, Y: 22}, {X: 78, Y: 22}, {X: 77, Y: 23}, {X: 78, Y: 23}}},
 	} {
 		gate := sim.VillageObjectID(yard.gate)
 		if s := w.Structures[sim.StructureID(gate)]; s == nil || s.DisplayName != yard.name {
@@ -119,8 +119,8 @@ func TestIntegration_NewInstallHasTheYardsWhole(t *testing.T) {
 			t.Errorf("%s: %d pieces and %d tiles in place, %d tiles in all; want %d and %d", yard.name, pieces, tiles, all, yard.pieces, yard.tiles)
 		}
 		for _, at := range yard.road {
-			at := at.Grid().Add(sim.TileOffset{DX: dx, DY: dy})
-			if v := w.Terrain.Data[at.Y*sim.StartMapW+at.X]; v != sim.TerrainDirt && v != sim.TerrainCobblestone {
+			at := at.Add(sim.TileOffset{DX: dx, DY: dy})
+			if v := w.Terrain.Data[sim.StartArea().Index(at.X, at.Y)]; v != sim.TerrainDirt && v != sim.TerrainCobblestone {
 				t.Errorf("%s: the road does not run in at the gate", yard.name)
 				break
 			}

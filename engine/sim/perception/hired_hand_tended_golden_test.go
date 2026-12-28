@@ -68,7 +68,7 @@ func constableAtFarmWorkedByHiredHand() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		Role:            "farmer",
 		State:           sim.StateIdle,
 		WorkStructureID: farm,
-		Pos:             sim.TilePos{X: 68, Y: 79}, // across the village, tending nothing
+		Pos:             sim.TilePos{X: -32, Y: -57}, // across the village, tending nothing
 		Coins:           30,
 		Needs:           map[sim.NeedKey]int{},
 	}
@@ -138,7 +138,7 @@ func TestSnapshotBusinessTended(t *testing.T) {
 		}, false},
 		{"wandered hand", func(snap *sim.Snapshot) {
 			snap.Actors["abraham"].InsideStructureID = ""
-			snap.Actors["abraham"].Pos = sim.TilePos{X: 90, Y: 90}
+			snap.Actors["abraham"].Pos = sim.TilePos{X: -10, Y: -46}
 		}, false},
 		{"sleeping hand", func(snap *sim.Snapshot) {
 			snap.Actors["abraham"].State = sim.StateSleeping

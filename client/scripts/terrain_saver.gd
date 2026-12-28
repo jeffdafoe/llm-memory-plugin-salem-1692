@@ -13,7 +13,7 @@ const CACHE_KEY: String = "salem_terrain_unsaved"
 const TIMEOUT_SECONDS: float = 30.0
 ## The land that every village starts with: its first tile, width and height
 ## (sim.StartArea in the engine). Only for _version_of.
-const START_AREA: Array[int] = [0, 0, 260, 204]
+const START_AREA: Array[int] = [-100, -136, 260, 204]
 
 var world: Node = null
 ## The version of the engine's land that map_data comes from. "" when it has none.
@@ -64,8 +64,8 @@ func save() -> void:
         _unanswered.append(sent_version)
     var kept: Dictionary = payload.duplicate()
     kept["unanswered"] = _unanswered
-    kept["first_x"] = world.first_tile().x
-    kept["first_y"] = world.first_tile().y
+    kept["corner_x"] = world.first_tile.x
+    kept["corner_y"] = world.first_tile.y
     _keep(JSON.stringify(kept))
     # A save that is running starts the next one when it ends.
     if not sending:
@@ -150,9 +150,10 @@ func restore() -> bool:
         _write_cache("")
         return false
     _kept = kept
-    # With its own size. If the village has another one by now, the engine refuses this
-    # save, and the village's land is loaded.
-    world.set_terrain_bytes(bytes, width, height, Vector2i(int(payload.get("first_x", 0)), int(payload.get("first_y", 0))))
+    # With its own size and place. If the village has another size by now, the engine refuses
+    # this save, and the village's land is loaded. Without a corner it was kept by a page
+    # that counted tiles in another way, before any village had grown.
+    world.set_terrain_bytes(bytes, width, height, Vector2i(int(payload.get("corner_x", START_AREA[0])), int(payload.get("corner_y", START_AREA[1]))))
     version = payload["base"]
     loaded = true
     if payload.get("unanswered") is Array:
@@ -173,7 +174,7 @@ func _version_of(land: PackedByteArray) -> String:
     var hash := HashingContext.new()
     hash.start(HashingContext.HASH_SHA256)
     hash.update(land)
-    var first: Vector2i = world.first_tile()
+    var first: Vector2i = world.first_tile
     var area: Array[int] = [first.x, first.y, world.map_width, world.map_height]
     if area != START_AREA:
         hash.update(("%d,%d,%d,%d" % area).to_utf8_buffer())

@@ -16,24 +16,24 @@ import (
 // scan on the far row picked from across the water. The object slot picker
 // now tries the slots nearest the object first.
 
-// seedBushWorld seeds one 1x1 bush at the anchor tile (PadX+10, PadY+10) with
+// seedBushWorld seeds one 1x1 bush at the anchor tile (10, 10) with
 // the default pin (anchor + (0, 2)), the given rows of the pin's ring turned to
 // deep water, and nActors actors parked far away. Returns the world, its cancel,
 // the anchor and the actor ids.
 func seedBushWorld(t *testing.T, waterRows []int, nActors int) (*sim.World, context.CancelFunc, sim.Position, []sim.ActorID) {
 	t.Helper()
-	anchor := sim.Position{X: sim.PadX + 10, Y: sim.PadY + 10}
+	anchor := sim.Position{X: 10, Y: 10}
 	ter := makeAllGrassTerrain()
 	for _, dy := range waterRows {
 		for dx := -1; dx <= 1; dx++ {
-			ter.Data[(anchor.Y+dy)*sim.StartMapW+anchor.X+dx] = sim.TerrainDeepWater
+			ter.Data[sim.StartArea().Index(anchor.X+dx, anchor.Y+dy)] = sim.TerrainDeepWater
 		}
 	}
 	actors := map[sim.ActorID]*sim.Actor{}
 	ids := make([]sim.ActorID, nActors)
 	for i := range ids {
 		ids[i] = sim.ActorID(fmt.Sprintf("picker-%02d", i))
-		actors[ids[i]] = &sim.Actor{ID: ids[i], Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}}
+		actors[ids[i]] = &sim.Actor{ID: ids[i], Pos: sim.TilePos{X: 0, Y: 0}}
 	}
 	repo, handles := mem.NewRepository()
 	handles.Terrain.Seed(ter)

@@ -674,7 +674,7 @@ func betterSellerOfDish(a, b SatiationDish) bool {
 }
 
 // vendorStructureDistanceTiles is the actor→vendor-workplace distance in
-// internal-grid tiles, for nearest-first ordering. Structures share their id
+// tiles, for nearest-first ordering. Structures share their id
 // with their village_object placement, so the structure tile comes from
 // snap.VillageObjects[id].Pos.Tile() (world pixels → tile), same conversion the
 // free-source scan uses. An unplaced structure sorts last (+Inf).
@@ -693,8 +693,8 @@ func vendorStructureDistanceTiles(snap *sim.Snapshot, actorSnap *sim.ActorSnapsh
 // village object that eases `need` on arrival (a well's thirst refresh, a fruit
 // tree's hunger refresh), skipping objects whose finite supply is exhausted. The
 // hunger/thirst analogue of recovery_options' gatherFreeRestSpots — same
-// distance/direction derivation in INTERNAL-GRID TILE space (actor Pos is a
-// padded tile; an object's Pos is world pixels, converted via obj.Pos.Tile()
+// distance/direction derivation in TILES (actor Pos is a
+// tile; an object's Pos is world pixels, converted via obj.Pos.Tile()
 // before measuring) and same nearest-first ordering. Each source carries its
 // object id so the rendered cue is actionable through move_to. ZBBS-HOME-359.
 //

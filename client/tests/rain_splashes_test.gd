@@ -70,8 +70,7 @@ class StubWorld:
     # shrinks it.
     var map_width: int = 1000
     var map_height: int = 1000
-    var pad_x: int = 100
-    var pad_y: int = 100
+    var first_tile := Vector2i(-100, -100)
 
     # Thick woods lie where a test puts them (LLM-1564).
     var woods := Rect2()
@@ -392,8 +391,7 @@ func _test_splashes_stay_on_the_map() -> void:
     # far smaller than the headless viewport's world rect.
     stub.map_width = 4
     stub.map_height = 4
-    stub.pad_x = 2
-    stub.pad_y = 2
+    stub.first_tile = Vector2i(-2, -2)
     var map_rect := Rect2(-64, -64, 128, 128)
     _check("fixture — the map rect is what the fields describe",
         _splashes._map_rect() == map_rect)
@@ -407,8 +405,7 @@ func _test_splashes_stay_on_the_map() -> void:
 
     # Push the map wholly outside the visible rect (viewport world rect starts
     # at 0,0 in this cameraless harness; the map now ends before -32).
-    stub.pad_x = 100
-    stub.pad_y = 100
+    stub.first_tile = Vector2i(-100, -100)
     stub.map_width = 99
     stub.map_height = 99
     var before: int = _splashes.get_child_count()

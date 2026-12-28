@@ -23,11 +23,11 @@ func outhouseWorld(t *testing.T, tiredness int) *sim.World {
 	w.Assets[asset.ID] = asset
 	w.VillageObjects["outhouse"] = &sim.VillageObject{
 		ID: "outhouse", AssetID: asset.ID, Tags: []string{sim.TagOuthouse},
-		Pos:           sim.WorldPos{X: float64(11-sim.PadX)*sim.TileSize + 1, Y: float64(10-sim.PadY)*sim.TileSize + 1},
+		Pos:           sim.WorldPos{X: float64(-89)*sim.TileSize + 1, Y: float64(-126)*sim.TileSize + 1},
 		LoiterOffsetX: &zero, LoiterOffsetY: &zero,
 	}
 	w.Actors["pc"] = &sim.Actor{
-		ID: "pc", Kind: sim.KindPC, State: sim.StateIdle, Pos: sim.TilePos{X: 10, Y: 10},
+		ID: "pc", Kind: sim.KindPC, State: sim.StateIdle, Pos: sim.TilePos{X: -90, Y: -126},
 		Needs: map[sim.NeedKey]int{"tiredness": tiredness},
 	}
 	return w

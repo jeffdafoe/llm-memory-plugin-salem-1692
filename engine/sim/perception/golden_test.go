@@ -52,6 +52,9 @@ type perceptionScenario struct {
 	opts []BuildOption
 }
 
+// farCorner is where somebody stands who is to be far from everything in his scene.
+var farCorner = sim.TilePos{X: sim.StartMapX, Y: sim.StartMapY}
+
 func renderScenario(sc perceptionScenario) string {
 	snap, actorID, warrants := sc.build()
 	return combinedPrompt(Render(Build(snap, actorID, warrants, sc.opts...), DefaultRenderConfig()))
@@ -5909,7 +5912,7 @@ func destituteKeeperBlockedSuppliersNamedWithReasons() (*sim.Snapshot, sim.Actor
 		DisplayName:       "Josiah Thorne",
 		Role:              "shopkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 10, Y: 10},
+		Pos:               sim.TilePos{X: -90, Y: -126},
 		WorkStructureID:   store,
 		InsideStructureID: store,
 		ScheduleStartMin:  &start,
@@ -5933,7 +5936,7 @@ func destituteKeeperBlockedSuppliersNamedWithReasons() (*sim.Snapshot, sim.Actor
 		Kind:            sim.KindNPCStateful,
 		DisplayName:     "James Fuller",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 400, Y: 400},
+		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: jamesFarm,
 		Inventory:       map[sim.ItemKind]int{"carrots": 40},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -5944,7 +5947,7 @@ func destituteKeeperBlockedSuppliersNamedWithReasons() (*sim.Snapshot, sim.Actor
 		Kind:            sim.KindNPCStateful,
 		DisplayName:     "Ellis Ward",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 420, Y: 420},
+		Pos:             sim.TilePos{X: 320, Y: 284},
 		WorkStructureID: ellisFarm,
 		Inventory:       map[sim.ItemKind]int{"milk": 40},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -6021,7 +6024,7 @@ func illiquidDistributorBartersForStock() (*sim.Snapshot, sim.ActorID, []sim.War
 		DisplayName:       "Josiah Thorne",
 		Role:              "shopkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 10, Y: 10},
+		Pos:               sim.TilePos{X: -90, Y: -126},
 		WorkStructureID:   store,
 		InsideStructureID: store,
 		ScheduleStartMin:  &start,
@@ -6043,7 +6046,7 @@ func illiquidDistributorBartersForStock() (*sim.Snapshot, sim.ActorID, []sim.War
 		Kind:            sim.KindNPCStateful,
 		DisplayName:     "James Fuller",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 400, Y: 400},
+		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: jamesFarm,
 		Inventory:       map[sim.ItemKind]int{"carrots": 30},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -6054,7 +6057,7 @@ func illiquidDistributorBartersForStock() (*sim.Snapshot, sim.ActorID, []sim.War
 		Kind:            sim.KindNPCStateful,
 		DisplayName:     "Ellis Ward",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 420, Y: 420},
+		Pos:             sim.TilePos{X: 320, Y: 284},
 		WorkStructureID: ellisFarm,
 		Inventory:       map[sim.ItemKind]int{"milk": 29},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -6132,7 +6135,7 @@ func brokeMakerFixture(extraPack map[sim.ItemKind]int, atStore bool) (*sim.Snaps
 		DisplayName:       "Hannah Boggs",
 		Role:              "innkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 10, Y: 10},
+		Pos:               sim.TilePos{X: -90, Y: -126},
 		WorkStructureID:   inn,
 		InsideStructureID: inn,
 		ScheduleStartMin:  &start,
@@ -6154,7 +6157,7 @@ func brokeMakerFixture(extraPack map[sim.ItemKind]int, atStore bool) (*sim.Snaps
 		DisplayName:       "Josiah Thorne",
 		Role:              "shopkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 200, Y: 200},
+		Pos:               sim.TilePos{X: 100, Y: 64},
 		WorkStructureID:   store,
 		InsideStructureID: store,
 		ScheduleStartMin:  &start,
@@ -6211,7 +6214,7 @@ func brokeMakerFixture(extraPack map[sim.ItemKind]int, atStore bool) (*sim.Snaps
 	}
 	if atStore {
 		hannah.InsideStructureID = store
-		hannah.Pos = sim.TilePos{X: 201, Y: 200}
+		hannah.Pos = sim.TilePos{X: 101, Y: 64}
 		hannah.CurrentHuddleID = huddleID
 		josiah.CurrentHuddleID = huddleID
 		snap.Huddles = map[sim.HuddleID]*sim.Huddle{
@@ -6266,7 +6269,7 @@ func keeperRestockDropsShutKeepsOpenSupplier() (*sim.Snapshot, sim.ActorID, []si
 		DisplayName:       "Thomas Bishop",
 		Role:              "shopkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 10, Y: 10},
+		Pos:               sim.TilePos{X: -90, Y: -126},
 		WorkStructureID:   store,
 		InsideStructureID: store,
 		ScheduleStartMin:  &start,
@@ -6286,7 +6289,7 @@ func keeperRestockDropsShutKeepsOpenSupplier() (*sim.Snapshot, sim.ActorID, []si
 		Kind:            sim.KindNPCStateful,
 		DisplayName:     "Bell Farmer",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 400, Y: 400},
+		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: bellFarm,
 		Inventory:       map[sim.ItemKind]int{"carrots": 40},
 		// Produces carrots, so it's a first-hand supplier (LLM-252). Untagged (not
@@ -6299,7 +6302,7 @@ func keeperRestockDropsShutKeepsOpenSupplier() (*sim.Snapshot, sim.ActorID, []si
 		Kind:            sim.KindNPCStateful,
 		DisplayName:     "James Fuller",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 420, Y: 420},
+		Pos:             sim.TilePos{X: 320, Y: 284},
 		WorkStructureID: jamesFarm,
 		Inventory:       map[sim.ItemKind]int{"carrots": 40},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -6364,7 +6367,7 @@ func resellerRestockRoutedToDistributorNotFarm() (*sim.Snapshot, sim.ActorID, []
 		DisplayName:       "Hannah Boggs",
 		Role:              "innkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 10, Y: 10},
+		Pos:               sim.TilePos{X: -90, Y: -126},
 		WorkStructureID:   inn,
 		InsideStructureID: inn,
 		ScheduleStartMin:  &start,
@@ -6380,7 +6383,7 @@ func resellerRestockRoutedToDistributorNotFarm() (*sim.Snapshot, sim.ActorID, []
 		Kind:            sim.KindNPCStateful,
 		DisplayName:     "Josiah Thorne",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 200, Y: 200},
+		Pos:             sim.TilePos{X: 100, Y: 64},
 		WorkStructureID: store,
 		Inventory:       map[sim.ItemKind]int{"milk": 40},
 	}
@@ -6388,7 +6391,7 @@ func resellerRestockRoutedToDistributorNotFarm() (*sim.Snapshot, sim.ActorID, []
 		Kind:            sim.KindNPCStateful,
 		DisplayName:     "Ellis Ward",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 400, Y: 400},
+		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: farm,
 		Inventory:       map[sim.ItemKind]int{"milk": 40},
 		// Produces milk, so the LLM-252 supplier gate would KEEP him — isolating the
@@ -6445,7 +6448,7 @@ func coinPoorOverstockedKeeperConserves() (*sim.Snapshot, sim.ActorID, []sim.War
 		DisplayName:       "Hannah Boggs",
 		Role:              "innkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 10, Y: 10},
+		Pos:               sim.TilePos{X: -90, Y: -126},
 		WorkStructureID:   inn,
 		InsideStructureID: inn,
 		ScheduleStartMin:  &start,
@@ -6463,7 +6466,7 @@ func coinPoorOverstockedKeeperConserves() (*sim.Snapshot, sim.ActorID, []sim.War
 		Kind:              sim.KindNPCStateful,
 		DisplayName:       "Josiah Thorne",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 11, Y: 10},
+		Pos:               sim.TilePos{X: -89, Y: -126},
 		WorkStructureID:   store,
 		InsideStructureID: inn, // co-present in the inn huddle so the milk buy path resolves this tick
 		CurrentHuddleID:   huddleID,
@@ -6529,7 +6532,7 @@ func coinPoorKeeperAloneConserveLowStock() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		DisplayName:       "John Ellis",
 		Role:              "tavernkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 10, Y: 10},
+		Pos:               sim.TilePos{X: -90, Y: -126},
 		WorkStructureID:   tavern,
 		InsideStructureID: tavern,
 		ScheduleStartMin:  &start,
@@ -6556,7 +6559,7 @@ func coinPoorKeeperAloneConserveLowStock() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		DisplayName:     "Josiah Thorne",
 		Role:            "shopkeeper",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 400, Y: 400},
+		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: store,
 		Inventory:       map[sim.ItemKind]int{"carrots": 40},
 	}
@@ -6628,7 +6631,7 @@ func distributorRestockSkipsCoPresentReseller() (*sim.Snapshot, sim.ActorID, []s
 		DisplayName:       "Josiah Thorne",
 		Role:              "shopkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 10, Y: 10},
+		Pos:               sim.TilePos{X: -90, Y: -126},
 		WorkStructureID:   store,
 		InsideStructureID: store,
 		CurrentHuddleID:   "h1",
@@ -6648,7 +6651,7 @@ func distributorRestockSkipsCoPresentReseller() (*sim.Snapshot, sim.ActorID, []s
 		DisplayName:       "John Ellis",
 		Role:              "tavernkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 11, Y: 10},
+		Pos:               sim.TilePos{X: -89, Y: -126},
 		WorkStructureID:   tavern,
 		InsideStructureID: store, // visiting the distributor's store, carrots in hand — the buy-back specimen
 		CurrentHuddleID:   "h1",
@@ -6662,7 +6665,7 @@ func distributorRestockSkipsCoPresentReseller() (*sim.Snapshot, sim.ActorID, []s
 		Kind:            sim.KindNPCStateful,
 		DisplayName:     "Moses James",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 400, Y: 400},
+		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: jamesFarm,
 		Inventory:       map[sim.ItemKind]int{"carrots": 40},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -6712,7 +6715,7 @@ func distributorRestockingMilkBulkRateAnchor() (*sim.Snapshot, sim.ActorID, []si
 		DisplayName:       "Josiah Thorne",
 		Role:              "shopkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 10, Y: 10},
+		Pos:               sim.TilePos{X: -90, Y: -126},
 		WorkStructureID:   store,
 		InsideStructureID: store,
 		ScheduleStartMin:  &start,
@@ -6728,7 +6731,7 @@ func distributorRestockingMilkBulkRateAnchor() (*sim.Snapshot, sim.ActorID, []si
 		Kind:            sim.KindNPCStateful,
 		DisplayName:     "Elizabeth Ellis",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 400, Y: 400},
+		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: farm,
 		Inventory:       map[sim.ItemKind]int{"milk": 40},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -6781,7 +6784,7 @@ func distributorRestockObservedSupplierRate() (*sim.Snapshot, sim.ActorID, []sim
 		DisplayName:       "Josiah Thorne",
 		Role:              "shopkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 10, Y: 10},
+		Pos:               sim.TilePos{X: -90, Y: -126},
 		WorkStructureID:   store,
 		InsideStructureID: store,
 		ScheduleStartMin:  &start,
@@ -6797,7 +6800,7 @@ func distributorRestockObservedSupplierRate() (*sim.Snapshot, sim.ActorID, []sim
 		Kind:            sim.KindNPCStateful,
 		DisplayName:     "Elizabeth Ellis",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 400, Y: 400},
+		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: farm,
 		Inventory:       map[sim.ItemKind]int{"milk": 40},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -6957,7 +6960,7 @@ func millerWheatRestockFlatBandAnchor() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		DisplayName:       "Joseph Scott",
 		Role:              "miller",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 10, Y: 10},
+		Pos:               sim.TilePos{X: -90, Y: -126},
 		WorkStructureID:   mill,
 		InsideStructureID: mill,
 		ScheduleStartMin:  &start,
@@ -6974,7 +6977,7 @@ func millerWheatRestockFlatBandAnchor() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		Kind:            sim.KindNPCStateful,
 		DisplayName:     "Josiah Thorne",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 200, Y: 200},
+		Pos:             sim.TilePos{X: 100, Y: 64},
 		WorkStructureID: store,
 		Inventory:       map[sim.ItemKind]int{"wheat": 40, "sack": 20},
 	}
@@ -7027,7 +7030,7 @@ func millerBuysWheatDirectFromWholesaleFarm() (*sim.Snapshot, sim.ActorID, []sim
 		DisplayName:     "Moses James",
 		Role:            "farmer",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 150, Y: 150},
+		Pos:             sim.TilePos{X: 50, Y: 14},
 		WorkStructureID: farm,
 		Inventory:       map[sim.ItemKind]int{"wheat": 40},
 		// He GROWS the wheat, so he passes the LLM-252 first-hand supplier gate and
@@ -7408,7 +7411,7 @@ func keeperWeighsOneGoodOfferInCompany() (*sim.Snapshot, sim.ActorID, []sim.Warr
 		DisplayName:       "Hannah Boggs",
 		Role:              "innkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 10, Y: 10},
+		Pos:               sim.TilePos{X: -90, Y: -126},
 		WorkStructureID:   inn,
 		InsideStructureID: inn,
 		ScheduleStartMin:  &start,
@@ -7424,7 +7427,7 @@ func keeperWeighsOneGoodOfferInCompany() (*sim.Snapshot, sim.ActorID, []sim.Warr
 		DisplayName:       "John Ellis",
 		Role:              "tavernkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 11, Y: 10},
+		Pos:               sim.TilePos{X: -89, Y: -126},
 		InsideStructureID: inn,
 		CurrentHuddleID:   huddleID,
 		Coins:             247,
@@ -11645,7 +11648,7 @@ func keeperConservingOwesNailRepair() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		DisplayName:       "Josiah Thorne",
 		Role:              "shopkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 200, Y: 200},
+		Pos:               sim.TilePos{X: 100, Y: 64},
 		InsideStructureID: smithy,
 		WorkStructureID:   store, // his post — he is standing off it, at the smith
 		CurrentHuddleID:   huddleID,
@@ -11667,7 +11670,7 @@ func keeperConservingOwesNailRepair() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		DisplayName:       "Ezekiel Crane",
 		Role:              "blacksmith",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 201, Y: 200},
+		Pos:               sim.TilePos{X: 101, Y: 64},
 		InsideStructureID: smithy,
 		WorkStructureID:   smithy,
 		CurrentHuddleID:   huddleID,
@@ -11752,7 +11755,7 @@ func innkeeperInputPileNotOverstock() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		DisplayName:       "Hannah Boggs",
 		Role:              "innkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 300, Y: 300},
+		Pos:               sim.TilePos{X: 200, Y: 164},
 		InsideStructureID: inn,
 		WorkStructureID:   inn,
 		ScheduleStartMin:  &start,
@@ -11773,7 +11776,7 @@ func innkeeperInputPileNotOverstock() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		DisplayName:       "Joseph Scott",
 		Role:              "miller",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 900, Y: 900},
+		Pos:               sim.TilePos{X: 800, Y: 764},
 		InsideStructureID: mill,
 		WorkStructureID:   mill,
 		Coins:             30,
@@ -12008,7 +12011,7 @@ func farmOwnerConservingOwesUpkeep() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 		DisplayName:       "Marta Vale",
 		Role:              "shopkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 200, Y: 200},
+		Pos:               sim.TilePos{X: 100, Y: 64},
 		InsideStructureID: smithy,
 		WorkStructureID:   farm, // her post — she is standing off it, at the smith
 		CurrentHuddleID:   huddleID,
@@ -12030,7 +12033,7 @@ func farmOwnerConservingOwesUpkeep() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 		DisplayName:       "Ezekiel Crane",
 		Role:              "blacksmith",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 201, Y: 200},
+		Pos:               sim.TilePos{X: 101, Y: 64},
 		InsideStructureID: smithy,
 		WorkStructureID:   smithy,
 		CurrentHuddleID:   huddleID,
@@ -12710,7 +12713,7 @@ func snackLooperRedirectedToMeal() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		DisplayName:         "Ezekiel Crane",
 		Role:                "blacksmith",
 		State:               sim.StateIdle,
-		Pos:                 sim.TilePos{X: 10, Y: 10},
+		Pos:                 sim.TilePos{X: -90, Y: -126},
 		CurrentHuddleID:     huddleID,
 		Coins:               59,
 		Inventory:           map[sim.ItemKind]int{"raspberries": 3},
@@ -12722,7 +12725,7 @@ func snackLooperRedirectedToMeal() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		DisplayName:     "Grace Bishop",
 		Role:            "farmer",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 11, Y: 10},
+		Pos:             sim.TilePos{X: -89, Y: -126},
 		CurrentHuddleID: huddleID,
 		Coins:           5,
 		Needs:           map[sim.NeedKey]int{},
@@ -12732,7 +12735,7 @@ func snackLooperRedirectedToMeal() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		DisplayName:       "Mabel Stone",
 		Role:              "shopkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 40, Y: 40},
+		Pos:               sim.TilePos{X: -60, Y: -96},
 		WorkStructureID:   store,
 		InsideStructureID: store,
 		Coins:             20,
@@ -14664,7 +14667,7 @@ func producerInputBelowBatchFloorReorders() (*sim.Snapshot, sim.ActorID, []sim.W
 		DisplayName:       "Hannah Boggs",
 		Role:              "innkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 10, Y: 10},
+		Pos:               sim.TilePos{X: -90, Y: -126},
 		WorkStructureID:   inn,
 		InsideStructureID: inn,
 		ScheduleStartMin:  &start,
@@ -14685,7 +14688,7 @@ func producerInputBelowBatchFloorReorders() (*sim.Snapshot, sim.ActorID, []sim.W
 		Kind:            sim.KindNPCStateful,
 		DisplayName:     "Goodwife Osborne",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 400, Y: 400},
+		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: well,
 		Inventory:       map[sim.ItemKind]int{"water": 30},
 		// Produces water, so she's a first-hand supplier (LLM-252), not a reseller.
@@ -18772,7 +18775,7 @@ func turnedAwayOutdoorsAtShutTavern() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		DisplayName:     "Moses James",
 		Role:            "farmer",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 103, Y: 133}, // a visitor slot on the pin's ring
+		Pos:             sim.TilePos{X: 3, Y: -3}, // a visitor slot on the pin's ring
 		WorkStructureID: farm,
 		Coins:           28,
 		Needs:           map[sim.NeedKey]int{},
@@ -18787,7 +18790,7 @@ func turnedAwayOutdoorsAtShutTavern() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		DisplayName:       "John Ellis",
 		Role:              "tavernkeeper",
 		State:             sim.StateSleeping,
-		Pos:               sim.TilePos{X: 103, Y: 130},
+		Pos:               sim.TilePos{X: 3, Y: -6},
 		WorkStructureID:   tavern,
 		HomeStructureID:   tavern,
 		InsideStructureID: tavern,
@@ -18806,7 +18809,7 @@ func turnedAwayOutdoorsAtShutTavern() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 			sim.VillageObjectID(tavern): {
 				ID: sim.VillageObjectID(tavern), AssetID: "tavern-asset", DisplayName: "Tavern",
 				OwnerActorID: johnID, EntryPolicy: sim.EntryPolicyOpen,
-				Pos:           sim.WorldPos{X: float64(106-sim.PadX) * sim.TileSize, Y: float64(131-sim.PadY) * sim.TileSize},
+				Pos:           sim.WorldPos{X: float64(6) * sim.TileSize, Y: float64(-5) * sim.TileSize},
 				LoiterOffsetX: intp(-3), LoiterOffsetY: intp(1),
 				Tags: []string{sim.TagBusiness, sim.VisitorTagTavern, "lodging"},
 			},
@@ -18892,7 +18895,7 @@ func unscheduledWorkerEveningTavernOpen() (*sim.Snapshot, sim.ActorID, []sim.War
 		tavern  = sim.StructureID("tavern")
 	)
 	now := 1230 // 20:30 — after dusk (19:00), inside the evening window
-	lewis := &sim.ActorSnapshot{
+	lewis := &sim.ActorSnapshot{Pos: farCorner,
 		Kind:              sim.KindNPCShared, // the Walkers run on the shared salem-vendor VA
 		DisplayName:       "Lewis Walker",
 		State:             sim.StateIdle,
@@ -19471,7 +19474,7 @@ func hungryWorkerWithMeansRedirectedToEat() (*sim.Snapshot, sim.ActorID, []sim.W
 		bush      = sim.VillageObjectID("blueberry_bush")
 	)
 	now := 720 // 12:00 — on shift (day window [420, 1140))
-	silence := &sim.ActorSnapshot{
+	silence := &sim.ActorSnapshot{Pos: farCorner,
 		Kind:            sim.KindNPCShared,
 		DisplayName:     "Silence Walker",
 		Role:            "villager",
@@ -19481,7 +19484,7 @@ func hungryWorkerWithMeansRedirectedToEat() (*sim.Snapshot, sim.ActorID, []sim.W
 		Needs:           map[sim.NeedKey]int{"hunger": 15},
 		AttributeSlugs:  []string{sim.AttrWorker},
 	}
-	keeper := &sim.ActorSnapshot{
+	keeper := &sim.ActorSnapshot{Pos: farCorner,
 		Kind:              sim.KindNPCShared,
 		DisplayName:       "Anne Putnam",
 		Role:              "shopkeeper",
@@ -19996,7 +19999,7 @@ func brokeWorkerNoEmployerSeeksWork() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		store     = sim.StructureID("general_store")
 	)
 	now := 540 // 09:00 — daytime
-	lewis := &sim.ActorSnapshot{
+	lewis := &sim.ActorSnapshot{Pos: farCorner,
 		Kind:              sim.KindNPCShared,
 		DisplayName:       "Lewis Walker",
 		State:             sim.StateIdle,
@@ -20085,7 +20088,7 @@ func workerWithCoinNoEmployerSeeksWork() (*sim.Snapshot, sim.ActorID, []sim.Warr
 		store     = sim.StructureID("general_store")
 	)
 	now := 540 // 09:00 — daytime
-	silence := &sim.ActorSnapshot{
+	silence := &sim.ActorSnapshot{Pos: farCorner,
 		Kind:              sim.KindNPCShared,
 		DisplayName:       "Silence Walker",
 		State:             sim.StateIdle,
@@ -20129,7 +20132,7 @@ func seekingWorkerAtHomeGetsNoBakeCue() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		store     = sim.StructureID("general_store")
 	)
 	now := 540 // 09:00 — daytime, well clear of the 30m-before-dusk bake cutoff
-	silence := &sim.ActorSnapshot{
+	silence := &sim.ActorSnapshot{Pos: farCorner,
 		Kind:              sim.KindNPCShared,
 		DisplayName:       "Silence Walker",
 		State:             sim.StateIdle,
@@ -20199,7 +20202,7 @@ func seekingWorkerHomeSceneHidesHousemateBake() (*sim.Snapshot, sim.ActorID, []s
 	residence := snap.Actors[actorID].HomeStructureID
 	snap.Actors[actorID].ColocatedAudienceIDs = []sim.ActorID{lewisID}
 	snap.Actors[actorID].Acquaintances = map[string]sim.Acquaintance{"Lewis Walker": {}}
-	snap.Actors[lewisID] = &sim.ActorSnapshot{
+	snap.Actors[lewisID] = &sim.ActorSnapshot{Pos: farCorner,
 		Kind:              sim.KindNPCShared,
 		DisplayName:       "Lewis Walker",
 		State:             sim.StateIdle,
@@ -20332,7 +20335,7 @@ func comfortableWorkerAtEase() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		store     = sim.StructureID("general_store")
 	)
 	now := 540 // 09:00 — daytime, day-active on the dawn/dusk window
-	silence := &sim.ActorSnapshot{
+	silence := &sim.ActorSnapshot{Pos: farCorner,
 		Kind:              sim.KindNPCShared,
 		DisplayName:       "Silence Walker",
 		State:             sim.StateIdle,
@@ -20381,7 +20384,7 @@ func workerSeeksWorkAfterEmployerDeclines() (*sim.Snapshot, sim.ActorID, []sim.W
 	)
 	now := 540 // 09:00 — daytime, on shift
 	published := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
-	lewis := &sim.ActorSnapshot{
+	lewis := &sim.ActorSnapshot{Pos: farCorner,
 		Kind:              sim.KindNPCShared,
 		DisplayName:       "Lewis Walker",
 		Role:              "laborer",
@@ -20396,7 +20399,7 @@ func workerSeeksWorkAfterEmployerDeclines() (*sim.Snapshot, sim.ActorID, []sim.W
 	}
 	// Josiah is a structural stranger to Lewis (different home; Lewis is workless so
 	// they never share a workplace) — solicitable by anchor, excluded only by the decline.
-	josiah := &sim.ActorSnapshot{
+	josiah := &sim.ActorSnapshot{Pos: farCorner,
 		Kind:              sim.KindNPCStateful,
 		DisplayName:       "Josiah Thorne",
 		Role:              "shopkeeper",
@@ -21089,7 +21092,7 @@ func lingeringInnConversation() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 		Kind:              sim.KindNPCStateful,
 		DisplayName:       "Lewis Walker",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 10, Y: 10},
+		Pos:               sim.TilePos{X: -90, Y: -126},
 		InsideStructureID: inn,
 		CurrentHuddleID:   huddleID,
 		// The whole point of the arm: not looping, not starved of progress —
@@ -21107,7 +21110,7 @@ func lingeringInnConversation() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 		DisplayName:       "Hannah Boggs",
 		Role:              "innkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 11, Y: 10},
+		Pos:               sim.TilePos{X: -89, Y: -126},
 		InsideStructureID: inn,
 		CurrentHuddleID:   huddleID,
 		Coins:             30,
@@ -21117,7 +21120,7 @@ func lingeringInnConversation() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 		Kind:              sim.KindNPCStateful,
 		DisplayName:       "Silence Walker",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 10, Y: 11},
+		Pos:               sim.TilePos{X: -90, Y: -125},
 		InsideStructureID: inn,
 		CurrentHuddleID:   huddleID,
 		Coins:             6,
@@ -21215,7 +21218,7 @@ func dwellPinnedEaterInn(coda string, pinned bool, subjectID sim.ActorID) func()
 			Kind:              sim.KindNPCStateful,
 			DisplayName:       "Lewis Walker",
 			State:             sim.StateIdle,
-			Pos:               sim.TilePos{X: 10, Y: 10},
+			Pos:               sim.TilePos{X: -90, Y: -126},
 			InsideStructureID: inn,
 			CurrentHuddleID:   huddleID,
 			Coins:             4,
@@ -21255,7 +21258,7 @@ func dwellPinnedEaterInn(coda string, pinned bool, subjectID sim.ActorID) func()
 			DisplayName:       "Hannah Boggs",
 			Role:              "innkeeper",
 			State:             sim.StateIdle,
-			Pos:               sim.TilePos{X: 11, Y: 10},
+			Pos:               sim.TilePos{X: -89, Y: -126},
 			InsideStructureID: inn,
 			CurrentHuddleID:   huddleID,
 			Coins:             30,
@@ -21269,7 +21272,7 @@ func dwellPinnedEaterInn(coda string, pinned bool, subjectID sim.ActorID) func()
 			Kind:              sim.KindNPCStateful,
 			DisplayName:       "Silence Walker",
 			State:             sim.StateIdle,
-			Pos:               sim.TilePos{X: 10, Y: 11},
+			Pos:               sim.TilePos{X: -90, Y: -125},
 			InsideStructureID: inn,
 			CurrentHuddleID:   huddleID,
 			Coins:             6,
@@ -22550,7 +22553,7 @@ func keeperHomeMidShiftActionableRestock() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		DisplayName:       "Josiah Thorne",
 		Role:              "shopkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 87, Y: 144},
+		Pos:               sim.TilePos{X: -13, Y: 8},
 		WorkStructureID:   store,
 		HomeStructureID:   home,
 		InsideStructureID: home,
@@ -22567,7 +22570,7 @@ func keeperHomeMidShiftActionableRestock() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		Kind:            sim.KindNPCShared,
 		DisplayName:     "Moses James",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 20, Y: 100},
+		Pos:             sim.TilePos{X: -80, Y: -36},
 		WorkStructureID: farm,
 		Inventory:       map[sim.ItemKind]int{"wheat": 40},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -22740,7 +22743,7 @@ func customerHuddledWithKeeperMidRepair() (*sim.Snapshot, sim.ActorID, []sim.War
 		Kind:              sim.KindNPCStateful,
 		DisplayName:       "Constance Scott",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 20, Y: 12},
+		Pos:               sim.TilePos{X: -80, Y: -124},
 		HomeStructureID:   home,
 		InsideStructureID: tavern,
 		CurrentHuddleID:   huddleID,
@@ -22754,7 +22757,7 @@ func customerHuddledWithKeeperMidRepair() (*sim.Snapshot, sim.ActorID, []sim.War
 		DisplayName:       "John Ellis",
 		Role:              "tavernkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 21, Y: 12},
+		Pos:               sim.TilePos{X: -79, Y: -124},
 		WorkStructureID:   tavern,
 		InsideStructureID: tavern,
 		ScheduleStartMin:  &start,
@@ -22804,7 +22807,7 @@ func dairyScenario(beside bool) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 			RefreshMode: sim.RefreshModePeriodic, RefreshPeriodHours: &period,
 		}}
 	}
-	pen := sim.TilePos{X: 140, Y: 92}
+	pen := sim.TilePos{X: 40, Y: -44}
 	cow := func(name string, dx, dy, avail int) *sim.ActorSnapshot {
 		return &sim.ActorSnapshot{
 			Kind: sim.KindDecorative, DisplayName: name, State: sim.StateIdle,
@@ -22812,7 +22815,7 @@ func dairyScenario(beside bool) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 			Yield: cowYield(avail),
 		}
 	}
-	pos := sim.TilePos{X: 40, Y: 39} // Ellis Farm
+	pos := sim.TilePos{X: -60, Y: -97} // Ellis Farm
 	if beside {
 		pos = sim.TilePos{X: pen.X + 3, Y: pen.Y + 1} // one tile from Cow 2
 	}
@@ -22873,13 +22876,13 @@ func campSceneSnapshot(knows bool, fire string, litUntil time.Time, extraTentAt 
 	published := time.Date(2026, 10, 16, 16, 0, 0, 0, time.UTC)
 	midday := 720
 	at := func(t sim.TilePos) sim.WorldPos {
-		return sim.WorldPos{X: float64(t.X-sim.PadX) * sim.TileSize, Y: float64(t.Y-sim.PadY) * sim.TileSize}
+		return sim.WorldPos{X: float64(t.X) * sim.TileSize, Y: float64(t.Y) * sim.TileSize}
 	}
 	hannah := &sim.ActorSnapshot{
 		Kind:        sim.KindNPCShared,
 		DisplayName: "Hannah Boggs",
 		State:       sim.StateIdle,
-		Pos:         sim.TilePos{X: 100, Y: 130},
+		Pos:         sim.TilePos{X: 0, Y: -6},
 		Needs:       map[sim.NeedKey]int{},
 	}
 	if knows {
@@ -22887,7 +22890,7 @@ func campSceneSnapshot(knows bool, fire string, litUntil time.Time, extraTentAt 
 	}
 	jefferey := &sim.ActorSnapshot{
 		Kind: sim.KindPC, DisplayName: "Jefferey", State: sim.StateIdle,
-		Pos: sim.TilePos{X: 110, Y: 140}, HomeStructureID: "tent-j", Needs: map[sim.NeedKey]int{},
+		Pos: sim.TilePos{X: 10, Y: 4}, HomeStructureID: "tent-j", Needs: map[sim.NeedKey]int{},
 	}
 	snap := &sim.Snapshot{
 		PublishedAt:      published,
@@ -22897,9 +22900,9 @@ func campSceneSnapshot(knows bool, fire string, litUntil time.Time, extraTentAt 
 		Structures:       map[sim.StructureID]*sim.Structure{"tent-j": plainStructure("tent-j", "Jefferey's Tent")},
 		VillageObjects: map[sim.VillageObjectID]*sim.VillageObject{
 			"tent-j": {ID: "tent-j", AssetID: sim.TentAssetID, CurrentState: sim.TentStateClosed,
-				OwnerActorID: jeffereyID, EntryPolicy: sim.EntryPolicyOwner, Pos: at(sim.TilePos{X: 103, Y: 130})},
+				OwnerActorID: jeffereyID, EntryPolicy: sim.EntryPolicyOwner, Pos: at(sim.TilePos{X: 3, Y: -6})},
 			"fire-j": {ID: "fire-j", AssetID: sim.CampFireAssetID, CurrentState: fire,
-				OwnerActorID: jeffereyID, HearthLitUntil: litUntil, Pos: at(sim.TilePos{X: 105, Y: 132})},
+				OwnerActorID: jeffereyID, HearthLitUntil: litUntil, Pos: at(sim.TilePos{X: 5, Y: -4})},
 		},
 		Assets: map[sim.AssetID]*sim.Asset{
 			sim.TentAssetID:     {ID: sim.TentAssetID, Name: "Tent", Category: "structure", FootprintLeft: 1, FootprintRight: 2, FootprintTop: 3},
@@ -22922,7 +22925,7 @@ func outdoorsNearPCCampFireLit() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)
 }
 
 func outdoorsNearStrangersColdCamp() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
-	far := sim.TilePos{X: 112, Y: 130}
+	far := sim.TilePos{X: 12, Y: -6}
 	snap, id := campSceneSnapshot(false, sim.CampFireStateAshes, time.Date(2026, 10, 16, 14, 0, 0, 0, time.UTC), &far)
 	return snap, id, nil
 }
@@ -23020,6 +23023,7 @@ func helperMidBake() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 func helperMidBakeRedHungerThirst() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, actorID, warrants := helperMidBake()
 	snap.Actors[actorID].Needs = map[sim.NeedKey]int{"hunger": 22, "thirst": 20}
+	snap.Actors[actorID].Pos = farCorner // the well is a walk away
 	addVillageWell(snap)
 	return snap, actorID, warrants
 }
@@ -23043,6 +23047,7 @@ func bakerMidBakeRedHunger() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap.HomeBakesActive = map[sim.StructureID]bool{home: true}
 	snap.HomeBakeInitiators = map[sim.StructureID]sim.ActorID{home: actorID}
 	snap.Actors[actorID].Needs = map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold, "thirst": sim.DefaultThirstRedThreshold}
+	snap.Actors[actorID].Pos = farCorner // the well is a walk away
 	addVillageWell(snap)
 	return snap, actorID, warrants
 }
@@ -23411,7 +23416,7 @@ func mealUnderwayAtTavern(extraStewInPack bool) (*sim.Snapshot, sim.ActorID, []s
 		Kind:                 sim.KindNPCShared,
 		DisplayName:          "Elizabeth Ellis",
 		State:                sim.StateIdle,
-		Pos:                  sim.TilePos{X: 20, Y: 12},
+		Pos:                  sim.TilePos{X: -80, Y: -124},
 		HomeStructureID:      home,
 		InsideStructureID:    tavern,
 		CurrentPlaceObjectID: tavernPin,
@@ -23438,7 +23443,7 @@ func mealUnderwayAtTavern(extraStewInPack bool) (*sim.Snapshot, sim.ActorID, []s
 		DisplayName:       "John Ellis",
 		Role:              "tavernkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 21, Y: 12},
+		Pos:               sim.TilePos{X: -79, Y: -124},
 		WorkStructureID:   tavern,
 		InsideStructureID: tavern,
 		ScheduleStartMin:  &start,

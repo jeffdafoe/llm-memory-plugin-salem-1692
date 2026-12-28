@@ -63,7 +63,7 @@ func villageWithYards(t testing.TB) Map {
 		o := &sim.VillageObject{ID: sim.VillageObjectID(id), AssetID: assets[name], Pos: sim.WorldPos{X: px, Y: py}}
 		m.Objects[o.ID] = o
 	}
-	at := func(x, y int) int { return cell(sim.VillageTile{X: x, Y: y}.Grid()) }
+	at := func(x, y int) int { return cell(sim.TilePos{X: x, Y: y}) }
 
 	graves, lots := read("LLM-1557-burying-ground_up.sql"), read("LLM-1556-house-lots_up.sql")
 	for _, a := range regexp.MustCompile(`\('([0-9a-f-]{36})', '([^']+)', '(burying-ground|nature)', (true|false), (\d), (\d), (\d), (\d)\)`).FindAllStringSubmatch(graves, -1) {
@@ -145,14 +145,14 @@ func checkYards(t *testing.T, m Map, l *Layout) {
 		category string
 		gate     sim.VillageObjectID
 		ground   byte
-		in       []sim.VillageTile // its own road, from the two tiles before the gate
-		no       sim.VillageTile   // beside the gate, where no road comes
+		in       []sim.TilePos // its own road, from the two tiles before the gate
+		no       sim.TilePos   // beside the gate, where no road comes
 	}{
 		{catBurying, graveGate, sim.TerrainRoughGrass,
-			[]sim.VillageTile{{X: 133, Y: 22}, {X: 134, Y: 22}, {X: 133, Y: 21}, {X: 134, Y: 21}, {X: 134, Y: 18}}, sim.VillageTile{X: 138, Y: 21}},
+			[]sim.TilePos{{X: 133, Y: 22}, {X: 134, Y: 22}, {X: 133, Y: 21}, {X: 134, Y: 21}, {X: 134, Y: 18}}, sim.TilePos{X: 138, Y: 21}},
 		{catSurvey, lotsGate, sim.TerrainCleared,
 			// Bits of the old way round the moat still lie there on our own map.
-			[]sim.VillageTile{{X: 77, Y: 22}, {X: 78, Y: 22}, {X: 77, Y: 23}, {X: 78, Y: 23}, {X: 77, Y: 46}, {X: 78, Y: 46}}, sim.VillageTile{X: 84, Y: 23}},
+			[]sim.TilePos{{X: 77, Y: 22}, {X: 78, Y: 22}, {X: 77, Y: 23}, {X: 78, Y: 23}, {X: 77, Y: 46}, {X: 78, Y: 46}}, sim.TilePos{X: 84, Y: 23}},
 	} {
 		was, is := m.Objects[y.gate].Pos, l.Objects[y.gate]
 		dx, dy := is.Tile().X-was.Tile().X, is.Tile().Y-was.Tile().Y
@@ -200,7 +200,7 @@ func checkYards(t *testing.T, m Map, l *Layout) {
 		for i, v := range m.Terrain.Data {
 			if v == y.ground {
 				had++
-				if at := moved(sim.TilePos{X: i % mapW, Y: i / mapW}); l.Terrain.Data[cell(at)] != y.ground {
+				if at := moved(tileAt(i)); l.Terrain.Data[cell(at)] != y.ground {
 					t.Errorf("seed %d: the ground of %s is gone at %v", l.Seed, y.category, at)
 				}
 			}
@@ -216,11 +216,11 @@ func checkYards(t *testing.T, m Map, l *Layout) {
 				t.Errorf("seed %d: the woods come up to %s at %v", l.Seed, y.category, at)
 			}
 		})
-		if isRoad(l.Terrain.Data[cell(moved(y.no.Grid()))]) {
+		if isRoad(l.Terrain.Data[cell(moved(y.no))]) {
 			t.Errorf("seed %d: a bit of another road lies in the yard of %s", l.Seed, y.category)
 		}
 		for _, at := range y.in {
-			if !roads[moved(at.Grid())] {
+			if !roads[moved(at)] {
 				t.Errorf("seed %d: the road does not run in at the gate of %s", l.Seed, y.category)
 				break
 			}
@@ -280,7 +280,7 @@ func TestGenerateYardGateBesideAPen(t *testing.T) {
 	for i := range minField {
 		o := fence
 		o.ID = sim.VillageObjectID(fmt.Sprint("pen-", i))
-		o.Pos = sim.VillageTile{X: 79 + i, Y: 22}.Grid().Center()
+		o.Pos = sim.TilePos{X: 79 + i, Y: 22}.Center()
 		m.Objects[o.ID] = &o
 	}
 	for seed := uint64(0); seed < 8; seed++ {
@@ -294,7 +294,7 @@ func TestGenerateRefusesAShutYard(t *testing.T) {
 	for _, x := range []int{134, 135} {
 		o := *m.Objects[graveGate]
 		o.ID, o.DisplayName, o.LoiterOffsetX, o.LoiterOffsetY = sim.VillageObjectID(fmt.Sprint("shut-", x)), "", nil, nil
-		o.Pos = sim.VillageTile{X: x, Y: 21}.Grid().Center()
+		o.Pos = sim.TilePos{X: x, Y: 21}.Center()
 		m.Objects[o.ID] = &o
 	}
 	if _, err := Generate(m, 1); !errors.Is(err, errLayout) || !strings.Contains(err.Error(), "no way to") {
@@ -307,7 +307,7 @@ func TestGenerateRefusesAShutYard(t *testing.T) {
 // inside the box of another keeps its own pieces.
 func TestPlanYards(t *testing.T) {
 	m := villageWithYards(t)
-	at := func(x, y int) sim.TilePos { return sim.VillageTile{X: x, Y: y}.Grid() }
+	at := func(x, y int) sim.TilePos { return sim.TilePos{X: x, Y: y} }
 	for x := 88; x <= 92; x++ {
 		m.Terrain.Data[cell(at(x, 30))] = sim.TerrainCleared
 	}

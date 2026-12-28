@@ -139,10 +139,10 @@ func TestPayWithItem_Lodging_TentHome_Rejected(t *testing.T) {
 	})
 	mustSend(t, w, func(world *sim.World) {
 		world.VillageObjects["well-house"] = &sim.VillageObject{ID: "well-house", DisplayName: "Well House",
-			Pos: sim.TilePos{X: sim.PadX + 4, Y: sim.PadY + 4}.Center()}
+			Pos: sim.TilePos{X: 4, Y: 4}.Center()}
 		world.Structures["well-house"] = &sim.Structure{ID: "well-house", DisplayName: "Well House"}
 		world.VillageObjects["alice-tent"] = &sim.VillageObject{ID: "alice-tent", AssetID: sim.TentAssetID,
-			OwnerActorID: "alice", Pos: sim.TilePos{X: sim.PadX + 6, Y: sim.PadY + 6}.Center()}
+			OwnerActorID: "alice", Pos: sim.TilePos{X: 6, Y: 6}.Center()}
 		world.Structures["alice-tent"] = &sim.Structure{ID: "alice-tent", DisplayName: "Alice's Tent"}
 		world.Actors["alice"].HomeStructureID = "alice-tent"
 	})

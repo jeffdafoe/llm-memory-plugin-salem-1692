@@ -26,7 +26,7 @@ func setResumeDestination(t *testing.T, w *sim.World, actorID sim.ActorID, dest 
 func TestResumeCheckpointedWalks_ResumesWalk(t *testing.T) {
 	w, cancel, rec := buildSetPositionTestWorld(t)
 	defer cancel()
-	target := sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5}
+	target := sim.Position{X: 5, Y: 5}
 	setResumeDestination(t, w, "walker", sim.NewPositionDestination(target))
 
 	res, err := w.Send(sim.ResumeCheckpointedWalks(time.Now()))
@@ -98,11 +98,11 @@ func TestResumeCheckpointedWalks_DropsInvalidDestination(t *testing.T) {
 func TestResumeCheckpointedWalks_SkipsAlreadyMoving(t *testing.T) {
 	w, cancel, _ := buildSetPositionTestWorld(t)
 	defer cancel()
-	liveTarget := sim.Position{X: sim.PadX + 7, Y: sim.PadY + 7}
+	liveTarget := sim.Position{X: 7, Y: 7}
 	if _, err := w.Send(sim.MoveActor("walker", sim.NewPositionDestination(liveTarget), false, time.Now())); err != nil {
 		t.Fatalf("MoveActor: %v", err)
 	}
-	setResumeDestination(t, w, "walker", sim.NewPositionDestination(sim.Position{X: sim.PadX + 20, Y: sim.PadY + 20}))
+	setResumeDestination(t, w, "walker", sim.NewPositionDestination(sim.Position{X: 20, Y: 20}))
 
 	res, err := w.Send(sim.ResumeCheckpointedWalks(time.Now()))
 	if err != nil {
@@ -136,7 +136,7 @@ func TestResumeCheckpointedWalks_SkipsAlreadyMoving(t *testing.T) {
 func TestResumeCheckpointedWalks_SleeperKeepsSleeping(t *testing.T) {
 	w, cancel, _ := buildSetPositionTestWorld(t)
 	defer cancel()
-	setResumeDestination(t, w, "walker", sim.NewPositionDestination(sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5}))
+	setResumeDestination(t, w, "walker", sim.NewPositionDestination(sim.Position{X: 5, Y: 5}))
 	wake := time.Now().Add(4 * time.Hour)
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.Actors["walker"].SleepingUntil = &wake

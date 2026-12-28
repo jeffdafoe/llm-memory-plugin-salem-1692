@@ -92,7 +92,7 @@ func ironmaster(inv map[sim.ItemKind]int) *sim.ActorSnapshot {
 		DisplayName:        "Malcolm Reid",
 		Role:               "ironmaster",
 		State:              sim.StateIdle,
-		Pos:                sim.TilePos{X: 100, Y: 10},
+		Pos:                sim.TilePos{X: 0, Y: -126},
 		WorkStructureID:    bloomeryScenarioID,
 		InsideStructureID:  bloomeryScenarioID,
 		ScheduleStartMin:   &start,
@@ -116,7 +116,7 @@ func ironmaster(inv map[sim.ItemKind]int) *sim.ActorSnapshot {
 func bloomerySnapshot(malcolm *sim.ActorSnapshot) *sim.Snapshot {
 	now := 600
 	zero := 0
-	josiah := distributorKeeper(sim.TilePos{X: 41, Y: 40}, "")
+	josiah := distributorKeeper(sim.TilePos{X: -59, Y: -96}, "")
 	josiah.Inventory = map[sim.ItemKind]int{"firewood": 12}
 	vobjs, structs := distributorObjects()
 	vobjs[sim.VillageObjectID(bloomeryScenarioID)] = &sim.VillageObject{

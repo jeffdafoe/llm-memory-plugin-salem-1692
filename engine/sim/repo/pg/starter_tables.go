@@ -162,7 +162,7 @@ var starterTables = []starterTable{
 	{
 		// The villagers start the village at home, or at work if they have no home.
 		// Whoever is inside has the door's tile for a position.
-		// It is a sim.VillageTile, as the column is since LLM-1526. The starter.sql of
+		// It is a tile counted from world (0,0), as the column is since LLM-1526. The starter.sql of
 		// before that has the old numbers; its starter-migrations.txt does not name
 		// LLM-1526, so a new install converts them. A new export names it.
 		name: "actor",

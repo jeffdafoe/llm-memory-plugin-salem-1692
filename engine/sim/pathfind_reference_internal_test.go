@@ -119,7 +119,7 @@ func TestFindPath_SameWayAsTheReference(t *testing.T) {
 		{"islands", []uint8{0, 0, 1, 3}},
 	} {
 		t.Run(ground.name, func(t *testing.T) {
-			g := &WalkGrid{Area: StartArea(), cost: make([]uint8, StartMapW*StartMapH)}
+			g := &WalkGrid{Area: Area{W: StartMapW, H: StartMapH}, cost: make([]uint8, StartMapW*StartMapH)}
 			for i := range g.cost {
 				g.cost[i] = ground.costs[rng.IntN(len(ground.costs))]
 			}
@@ -151,11 +151,11 @@ func TestFindPath_SameWayAsTheReference(t *testing.T) {
 // The odd places to start from, and many searches at once on one grid, as they never
 // share their memory. Run with -race this shows that they do not.
 func TestFindPath_OddStartsAndManyAtOnce(t *testing.T) {
-	g := &WalkGrid{Area: StartArea(), cost: make([]uint8, StartMapW*StartMapH)}
+	g := &WalkGrid{Area: Area{W: StartMapW, H: StartMapH}, cost: make([]uint8, StartMapW*StartMapH)}
 	for i := range g.cost {
 		g.cost[i] = 3
 	}
-	g.cost[50*StartMapW+50] = 0
+	g.cost[g.Index(50, 50)] = 0
 	wall, inside, corner := GridPoint{X: 50, Y: 50}, GridPoint{X: 58, Y: 53}, GridPoint{X: StartMapW - 1, Y: StartMapH - 1}
 	for _, c := range []struct {
 		name     string

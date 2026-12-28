@@ -58,7 +58,7 @@ func TestDeliveryRoundMigration_Integration(t *testing.T) {
 	for i := range 2 {
 		w := loadBuryingWorld(ctx, t, f)
 		c := w.Environment.Carts["ox-cart"]
-		yard := (sim.VillageTile{X: -30, Y: -11}).Grid()
+		yard := (sim.TilePos{X: -30, Y: -11})
 		if c == nil || c.Owner != jothamID || c.At != yard || c.Home == nil || c.Home.At != yard || c.Home.Facing != "west" {
 			t.Fatalf("load %d: the cart is %+v", i, c)
 		}

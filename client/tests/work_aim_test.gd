@@ -710,7 +710,7 @@ const DRINK_STEP := Vector2(31, -87)
 ## The village's tile (x, 2) as the engine sends it, counted from the map's corner.
 func _her_row(x: int) -> Dictionary:
     var api: Node = root.get_node("VillageApi")
-    return {"x": api.pad_x + x, "y": api.pad_y + 2}
+    return {"x": x, "y": 2}
 
 func _well_drinker_rig() -> Dictionary:
     var world = load("res://scripts/world.gd").new()

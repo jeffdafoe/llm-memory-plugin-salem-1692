@@ -22,10 +22,14 @@ import (
 )
 
 const (
-	// Only the starter village is laid out anew, so its size is the only one here, with
-	// tile (0,0) in its corner.
-	mapW = sim.StartMapW
-	mapH = sim.StartMapH
+	// Only the starter village is laid out anew, so its land is the only one here: its size,
+	// and its first and last columns and rows.
+	mapW  = sim.StartMapW
+	mapH  = sim.StartMapH
+	west  = sim.StartMapX
+	north = sim.StartMapY
+	east  = west + mapW - 1
+	south = north + mapH - 1
 
 	// maxAttempts is how many layouts one seed may draw before Generate gives up.
 	maxAttempts = 25
@@ -236,10 +240,10 @@ func (b *builder) keepOffset(id sim.VillageObjectID, t sim.TilePos) sim.WorldPos
 
 func (b *builder) flip(t sim.TilePos) sim.TilePos {
 	if b.flipX {
-		t.X = mapW - 1 - t.X
+		t.X = west + east - t.X
 	}
 	if b.flipY {
-		t.Y = mapH - 1 - t.Y
+		t.Y = north + south - t.Y
 	}
 	return t
 }
@@ -248,9 +252,13 @@ func (b *builder) asset(id sim.VillageObjectID) *sim.Asset {
 	return b.m.Assets[b.m.Objects[id].AssetID]
 }
 
-func cell(t sim.TilePos) int { return t.Y*mapW + t.X }
+// cell is a tile's place in the bytes of the land and in every list with one entry for each
+// tile, and tileAt is the reverse.
+func cell(t sim.TilePos) int { return sim.StartArea().Index(t.X, t.Y) }
 
-func inMap(t sim.TilePos) bool { return t.X >= 0 && t.X < mapW && t.Y >= 0 && t.Y < mapH }
+func tileAt(cell int) sim.TilePos { return sim.StartArea().Tile(cell) }
+
+func inMap(t sim.TilePos) bool { return sim.StartArea().Has(t.X, t.Y) }
 
 func dist(a, b sim.TilePos) float64 {
 	return math.Hypot(float64(a.X-b.X), float64(a.Y-b.Y))
@@ -274,12 +282,16 @@ func (r rect) has(t sim.TilePos) bool {
 	return t.X >= r.x0 && t.X <= r.x1 && t.Y >= r.y0 && t.Y <= r.y1
 }
 
-func (r rect) center() sim.TilePos { return sim.TilePos{X: (r.x0 + r.x1) / 2, Y: (r.y0 + r.y1) / 2} }
+// center is the middle tile, the north-western one of two. Not (x0+x1)/2, which Go rounds
+// to the other side below 0.
+func (r rect) center() sim.TilePos {
+	return sim.TilePos{X: r.x0 + (r.x1-r.x0)/2, Y: r.y0 + (r.y1-r.y0)/2}
+}
 
 // each calls f for every tile of r that is on the map.
 func (r rect) each(f func(sim.TilePos)) {
-	for y := max(0, r.y0); y <= min(mapH-1, r.y1); y++ {
-		for x := max(0, r.x0); x <= min(mapW-1, r.x1); x++ {
+	for y := max(north, r.y0); y <= min(south, r.y1); y++ {
+		for x := max(west, r.x0); x <= min(east, r.x1); x++ {
 			f(sim.TilePos{X: x, Y: y})
 		}
 	}

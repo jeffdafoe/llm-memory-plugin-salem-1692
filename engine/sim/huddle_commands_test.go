@@ -25,7 +25,7 @@ func buildHuddleTestWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	// position for SceneBoundStructure now comes from vobj.Pos.Tile()
 	// (ZBBS-WORK-342 dropped the redundant Structure.Position field), so
 	// these tests must seed a corresponding VillageObject + Asset entry.
-	// Anchor pixels are chosen to land on a non-zero padded tile that is
+	// Anchor pixels are chosen to land on a non-zero tile that is
 	// distinct between tavern and smithy.
 	handles.Assets.Seed(map[sim.AssetID]*sim.Asset{
 		"bldg-asset": {ID: "bldg-asset", Category: "structure"},

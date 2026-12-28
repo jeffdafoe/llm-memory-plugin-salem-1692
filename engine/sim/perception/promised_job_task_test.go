@@ -27,7 +27,7 @@ func TestWorkThatEndsAsAPromisedJobBeginsIsOffered(t *testing.T) {
 func TestWaitingJobDoesNotHoldUpOneThatFits(t *testing.T) {
 	snap := wrightPromisedAtTheInn(30 * time.Minute)
 	lewis := snap.Actors["lewis"]
-	lewis.Pos, lewis.InsideStructureID, lewis.Coins = sim.TilePos{X: 60, Y: 60}, "workshop", 20
+	lewis.Pos, lewis.InsideStructureID, lewis.Coins = sim.TilePos{X: -40, Y: -76}, "workshop", 20
 	delete(lewis.Inventory, sim.WhetstoneKind)
 	// Ezekiel makes whetstones and has some to sell, so the shortage alone would send him there.
 	ezekiel := snap.Actors["ezekiel"]

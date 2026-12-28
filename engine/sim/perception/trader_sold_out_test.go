@@ -125,7 +125,7 @@ func TestSoldOutPeddlerDoesNotHideTheNextTrader(t *testing.T) {
 func TestSoldOutFactorYieldsToATraderWithGoods(t *testing.T) {
 	v := errandVisitOf(distributorViewsSoldOutFactorScenario, func(snap *sim.Snapshot) {
 		const id = sim.ActorID("vstr-0000zzzz") // sorts after the sold-out one
-		second := factorActor(sim.TilePos{X: 40, Y: 41}, "general_store", "h1")
+		second := factorActor(sim.TilePos{X: -60, Y: -95}, "general_store", "h1")
 		second.DisplayName = "Tobias Reed the factor"
 		snap.Actors[id] = second
 		snap.Huddles["h1"].Members[id] = struct{}{}

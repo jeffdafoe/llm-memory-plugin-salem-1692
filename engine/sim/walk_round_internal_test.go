@@ -41,7 +41,7 @@ func TestChooseWay_StraightOnWhenNoWayRoundLedAnywhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	from, to := GridPoint{X: 100, Y: 100}, GridPoint{X: 110, Y: 100}
+	from, to := GridPoint{X: 0, Y: -36}, GridPoint{X: 10, Y: -36}
 	straight := FindPath(grid, from, to)
 	walker := &Actor{ID: "walker", Pos: from, MoveIntent: &MoveIntent{Path: straight}}
 	w.Actors["walker"] = walker

@@ -34,11 +34,11 @@ func TestLocomotionPace_MatchesV1Speed(t *testing.T) {
 //
 //   - all-grass terrain
 //   - "cottage": a non-obstacle 1x1 structure at world (320,320), anchor
-//     tile (PadX+10, PadY+10). Its asset's door offset is (0,0), so the
+//     tile (10, 10). Its asset's door offset is (0,0), so the
 //     door tile IS the anchor — standing on it flips InsideStructureID.
 //     A loiter offset of (0,5) pushes the visitor-slot ring clear of the
 //     footprint so a StructureVisit arrival lands outside the structure.
-//   - "walker": an actor parked at (PadX+5, PadY+5) with open grass to
+//   - "walker": an actor parked at (5, 5) with open grass to
 //     every target.
 //
 // The returned eventRec captures every emitted event.
@@ -59,7 +59,7 @@ func buildLocomotionTestWorld(t *testing.T) (*sim.World, context.CancelFunc, *ev
 		"cottage": {ID: "cottage", DisplayName: "Cottage"},
 	})
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		"walker": {ID: "walker", DisplayName: "Walker", Pos: sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 5}},
+		"walker": {ID: "walker", DisplayName: "Walker", Pos: sim.TilePos{X: 5, Y: 5}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {
@@ -123,8 +123,8 @@ func TestLocomotion_PositionWalkToArrival(t *testing.T) {
 	defer cancel()
 	now := time.Now().UTC()
 
-	// (PadX+5,PadY+5) → (PadX+5,PadY+2): 3 tiles straight north.
-	dest := sim.Position{X: sim.PadX + 5, Y: sim.PadY + 2}
+	// (5,5) → (5,2): 3 tiles straight north.
+	dest := sim.Position{X: 5, Y: 2}
 	if _, err := w.Send(sim.MoveActor("walker", sim.NewPositionDestination(dest), false, now)); err != nil {
 		t.Fatalf("MoveActor: %v", err)
 	}
@@ -173,7 +173,7 @@ func TestLocomotion_StructureEnterArrival(t *testing.T) {
 	driveToArrival(t, w, "walker", now, 40)
 
 	pos, inside := actorSpatial(t, w, "walker")
-	doorTile := sim.Position{X: sim.PadX + 10, Y: sim.PadY + 10}
+	doorTile := sim.Position{X: 10, Y: 10}
 	if pos != doorTile {
 		t.Errorf("final position = %+v, want door tile %+v", pos, doorTile)
 	}
@@ -241,7 +241,7 @@ func TestLocomotion_InsideChangeEmitsBroadcast(t *testing.T) {
 
 	// Walk back out to open ground: the cottage→"" flip is the leave the client
 	// must hear to render the keeper walking away rather than stuck inside.
-	out := sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5}
+	out := sim.Position{X: 5, Y: 5}
 	if _, err := w.Send(sim.MoveActor("walker", sim.NewPositionDestination(out), false, now)); err != nil {
 		t.Fatalf("MoveActor leave: %v", err)
 	}
@@ -271,10 +271,10 @@ func TestLocomotion_StructureEnter_WalkThroughOccupiedDoor(t *testing.T) {
 	defer cancel()
 	now := time.Now().UTC()
 
-	// Park a blocker ON the cottage door tile (PadX+10,PadY+10) — the single
+	// Park a blocker ON the cottage door tile (10,10) — the single
 	// reachable interior tile. Without the walk-through the entering walker
 	// would deadlock against it forever.
-	doorTile := sim.Position{X: sim.PadX + 10, Y: sim.PadY + 10}
+	doorTile := sim.Position{X: 10, Y: 10}
 	if _, err := w.Send(sim.Command{
 		Fn: func(world *sim.World) (any, error) {
 			// Make the walker a RESIDENT of the cottage — the walk-through is
@@ -353,7 +353,7 @@ func TestLocomotion_StructureEnter_NonMemberWalksThroughOpenDoor(t *testing.T) {
 	// Walker is left a NON-member (no HomeStructureID/WorkStructureID/ownership
 	// for "cottage"). The cottage is open, so resolvePathTarget hands out the
 	// door tile as the goal and the entrant is authorized to be there.
-	doorTile := sim.Position{X: sim.PadX + 10, Y: sim.PadY + 10}
+	doorTile := sim.Position{X: 10, Y: 10}
 	if _, err := w.Send(sim.Command{
 		Fn: func(world *sim.World) (any, error) {
 			world.Actors["blocker"] = &sim.Actor{
@@ -417,7 +417,7 @@ func TestLocomotion_StructureEnter_NonMemberCannotWalkThroughOwnerOnly(t *testin
 
 	// Make the cottage owner-only and park a blocker on its door. The walker
 	// remains a non-member.
-	doorTile := sim.Position{X: sim.PadX + 10, Y: sim.PadY + 10}
+	doorTile := sim.Position{X: 10, Y: 10}
 	if _, err := w.Send(sim.Command{
 		Fn: func(world *sim.World) (any, error) {
 			world.VillageObjects["cottage"].EntryPolicy = sim.EntryPolicyOwner
@@ -467,9 +467,9 @@ func TestLocomotion_StructureVisitArrival(t *testing.T) {
 	if inside != "" {
 		t.Errorf("InsideStructureID = %q, want empty (visitor slot is outside)", inside)
 	}
-	// The loiter pin is at (PadX+10, PadY+15); the slot must be one of the
+	// The loiter pin is at (10, 15); the slot must be one of the
 	// eight king's-move tiles around it.
-	pin := sim.Position{X: sim.PadX + 10, Y: sim.PadY + 15}
+	pin := sim.Position{X: 10, Y: 15}
 	dx, dy := pos.X-pin.X, pos.Y-pin.Y
 	if dx < -1 || dx > 1 || dy < -1 || dy > 1 || (dx == 0 && dy == 0) {
 		t.Errorf("final position %+v is not a visitor slot around pin %+v", pos, pin)
@@ -497,7 +497,7 @@ func TestLocomotion_MoverInHuddleStillAdvances(t *testing.T) {
 	now := time.Now().UTC()
 
 	if _, err := w.Send(sim.MoveActor("walker",
-		sim.NewPositionDestination(sim.Position{X: sim.PadX + 5, Y: sim.PadY + 1}), false, now)); err != nil {
+		sim.NewPositionDestination(sim.Position{X: 5, Y: 1}), false, now)); err != nil {
 		t.Fatalf("MoveActor: %v", err)
 	}
 	// Force the walker into a huddle while it has an in-flight MoveIntent —
@@ -540,8 +540,8 @@ func TestArrivalEncounter_RealWalkToArrivalFormsHuddle(t *testing.T) {
 	handles.Terrain.Seed(makeAllGrassTerrain())
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		// walker arrives one tile north of the stationary witness.
-		"walker":  {ID: "walker", DisplayName: "Walker", Pos: sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 5}},
-		"witness": {ID: "witness", DisplayName: "Witness", Pos: sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 9}},
+		"walker":  {ID: "walker", DisplayName: "Walker", Pos: sim.TilePos{X: 5, Y: 5}},
+		"witness": {ID: "witness", DisplayName: "Witness", Pos: sim.TilePos{X: 5, Y: 9}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {
@@ -559,7 +559,7 @@ func TestArrivalEncounter_RealWalkToArrivalFormsHuddle(t *testing.T) {
 
 	now := time.Now().UTC()
 	if _, err := w.Send(sim.MoveActor("walker",
-		sim.NewPositionDestination(sim.Position{X: sim.PadX + 5, Y: sim.PadY + 8}), false, now)); err != nil {
+		sim.NewPositionDestination(sim.Position{X: 5, Y: 8}), false, now)); err != nil {
 		t.Fatalf("MoveActor: %v", err)
 	}
 	driveToArrival(t, w, "walker", now, 10)
@@ -586,16 +586,16 @@ func TestLocomotion_SoftBlocker_ReroutesAroundOccupant(t *testing.T) {
 	defer cancel()
 	now := time.Now().UTC()
 
-	// walker at (PadX+5,PadY+5) heading straight north — direct next tile
-	// would be (PadX+5,PadY+4). Park a blocker there; the lateral tiles
-	// (PadX+4|PadX+6, PadY+5) are open grass, so re-planning with the
+	// walker at (5,5) heading straight north — direct next tile
+	// would be (5,4). Park a blocker there; the lateral tiles
+	// (4|6, 5) are open grass, so re-planning with the
 	// direct tile masked off yields a viable detour.
 	if _, err := w.Send(sim.Command{
 		Fn: func(world *sim.World) (any, error) {
 			world.Actors["blocker"] = &sim.Actor{
 				ID:          "blocker",
 				DisplayName: "Abraham",
-				Pos:         sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 4},
+				Pos:         sim.TilePos{X: 5, Y: 4},
 			}
 			return nil, nil
 		},
@@ -603,20 +603,20 @@ func TestLocomotion_SoftBlocker_ReroutesAroundOccupant(t *testing.T) {
 		t.Fatalf("seed blocker: %v", err)
 	}
 	if _, err := w.Send(sim.MoveActor("walker",
-		sim.NewPositionDestination(sim.Position{X: sim.PadX + 5, Y: sim.PadY + 1}), false, now)); err != nil {
+		sim.NewPositionDestination(sim.Position{X: 5, Y: 1}), false, now)); err != nil {
 		t.Fatalf("MoveActor: %v", err)
 	}
 
 	tickLoco(t, w, now)
 
 	pos, _ := actorSpatial(t, w, "walker")
-	if pos == (sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5}) {
+	if pos == (sim.Position{X: 5, Y: 5}) {
 		t.Errorf("walker stalled on a soft blocker instead of re-routing; at %+v", pos)
 	}
-	if pos == (sim.Position{X: sim.PadX + 5, Y: sim.PadY + 4}) {
+	if pos == (sim.Position{X: 5, Y: 4}) {
 		t.Errorf("walker stepped onto the occupied tile %+v", pos)
 	}
-	dx, dy := pos.X-(sim.PadX+5), pos.Y-(sim.PadY+5)
+	dx, dy := pos.X-(5), pos.Y-(5)
 	if !((dx == -1 && dy == 0) || (dx == 1 && dy == 0)) {
 		t.Errorf("walker took an unexpected detour: at %+v (expected one tile east or west of origin)", pos)
 	}
@@ -666,14 +666,14 @@ func TestLocomotion_SoftBlocker_WalksThroughAfterStuckThreshold(t *testing.T) {
 			world.Actors["blocker"] = &sim.Actor{
 				ID:          "blocker",
 				DisplayName: "Abraham",
-				Pos:         sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 4},
+				Pos:         sim.TilePos{X: 5, Y: 4},
 			}
 			return nil, nil
 		},
 	}); err != nil {
 		t.Fatalf("seed blocker: %v", err)
 	}
-	dest := sim.Position{X: sim.PadX + 5, Y: sim.PadY + 4}
+	dest := sim.Position{X: 5, Y: 4}
 	if _, err := w.Send(sim.MoveActor("walker",
 		sim.NewPositionDestination(dest), false, now)); err != nil {
 		t.Fatalf("MoveActor: %v", err)
@@ -747,8 +747,8 @@ func TestLocomotion_SoftBlocker_WalksThroughAfterStuckThreshold(t *testing.T) {
 	if got.OccupantName != "Abraham" {
 		t.Errorf("OccupantName = %q, want Abraham", got.OccupantName)
 	}
-	if got.OccupantTile != (sim.Position{X: sim.PadX + 5, Y: sim.PadY + 4}) {
-		t.Errorf("OccupantTile = %+v, want %+v", got.OccupantTile, sim.Position{X: sim.PadX + 5, Y: sim.PadY + 4})
+	if got.OccupantTile != (sim.Position{X: 5, Y: 4}) {
+		t.Errorf("OccupantTile = %+v, want %+v", got.OccupantTile, sim.Position{X: 5, Y: 4})
 	}
 	if !got.ReplanFailed {
 		t.Error("ReplanFailed = false, want true (the goal itself is blocked — no detour exists)")
@@ -772,7 +772,7 @@ func TestLocomotion_SoftBlocker_StuckCounterResetsOnSuccessfulStep(t *testing.T)
 	defer cancel()
 	now := time.Now().UTC()
 
-	// Walker at (PadX+5,PadY+5), destination two tiles north (PadX+5,PadY+3).
+	// Walker at (5,5), destination two tiles north (5,3).
 	// Four actor blockers fence off every cardinal neighbor of the walker
 	// — the iterative-mask re-plan widens up to all four and still finds
 	// every first-step soft-blocked, so the stuck counter ticks up.
@@ -780,19 +780,19 @@ func TestLocomotion_SoftBlocker_StuckCounterResetsOnSuccessfulStep(t *testing.T)
 		Fn: func(world *sim.World) (any, error) {
 			world.Actors["north_blocker"] = &sim.Actor{
 				ID: "north_blocker", DisplayName: "North",
-				Pos: sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 4},
+				Pos: sim.TilePos{X: 5, Y: 4},
 			}
 			world.Actors["west_blocker"] = &sim.Actor{
 				ID: "west_blocker", DisplayName: "West",
-				Pos: sim.TilePos{X: sim.PadX + 4, Y: sim.PadY + 5},
+				Pos: sim.TilePos{X: 4, Y: 5},
 			}
 			world.Actors["east_blocker"] = &sim.Actor{
 				ID: "east_blocker", DisplayName: "East",
-				Pos: sim.TilePos{X: sim.PadX + 6, Y: sim.PadY + 5},
+				Pos: sim.TilePos{X: 6, Y: 5},
 			}
 			world.Actors["south_blocker"] = &sim.Actor{
 				ID: "south_blocker", DisplayName: "South",
-				Pos: sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 6},
+				Pos: sim.TilePos{X: 5, Y: 6},
 			}
 			return nil, nil
 		},
@@ -800,7 +800,7 @@ func TestLocomotion_SoftBlocker_StuckCounterResetsOnSuccessfulStep(t *testing.T)
 		t.Fatalf("seed blockers: %v", err)
 	}
 	if _, err := w.Send(sim.MoveActor("walker",
-		sim.NewPositionDestination(sim.Position{X: sim.PadX + 5, Y: sim.PadY + 3}), false, now)); err != nil {
+		sim.NewPositionDestination(sim.Position{X: 5, Y: 3}), false, now)); err != nil {
 		t.Fatalf("MoveActor: %v", err)
 	}
 
@@ -818,10 +818,10 @@ func TestLocomotion_SoftBlocker_StuckCounterResetsOnSuccessfulStep(t *testing.T)
 	}
 
 	// Move east_blocker off the lateral detour. Next tick, the re-plan
-	// finds a step via (PadX+6,PadY+5).
+	// finds a step via (6,5).
 	if _, err := w.Send(sim.Command{
 		Fn: func(world *sim.World) (any, error) {
-			world.Actors["east_blocker"].Pos.X = sim.PadX + 50
+			world.Actors["east_blocker"].Pos.X = 50
 			return nil, nil
 		},
 	}); err != nil {
@@ -831,8 +831,8 @@ func TestLocomotion_SoftBlocker_StuckCounterResetsOnSuccessfulStep(t *testing.T)
 	tickLoco(t, w, now)
 
 	pos, _ := actorSpatial(t, w, "walker")
-	if pos != (sim.Position{X: sim.PadX + 6, Y: sim.PadY + 5}) {
-		t.Errorf("walker did not take the freed lateral detour: at %+v, want %+v", pos, sim.Position{X: sim.PadX + 6, Y: sim.PadY + 5})
+	if pos != (sim.Position{X: 6, Y: 5}) {
+		t.Errorf("walker did not take the freed lateral detour: at %+v, want %+v", pos, sim.Position{X: 6, Y: 5})
 	}
 	intent := moveIntentOf(t, w, "walker")
 	if intent == nil {
@@ -860,10 +860,10 @@ func TestLocomotion_Livelock_NetProgressWatchdogSqueezesThrough(t *testing.T) {
 	defer cancel()
 	now := time.Now().UTC()
 
-	goal := sim.Position{X: sim.PadX + 5, Y: sim.PadY + 3}
-	progressTile := sim.Position{X: sim.PadX + 5, Y: sim.PadY + 4} // the only tile that closes on the goal
-	oscA := sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5}         // walker start
-	oscB := sim.Position{X: sim.PadX + 5, Y: sim.PadY + 6}         // the clear tile it bounces to and back
+	goal := sim.Position{X: 5, Y: 3}
+	progressTile := sim.Position{X: 5, Y: 4} // the only tile that closes on the goal
+	oscA := sim.Position{X: 5, Y: 5}         // walker start
+	oscB := sim.Position{X: 5, Y: 6}         // the clear tile it bounces to and back
 
 	// Block the progress tile and both lateral detours, leaving only oscB
 	// (south) clear. The reroute keeps "succeeding" by stepping to oscB (then
@@ -871,11 +871,11 @@ func TestLocomotion_Livelock_NetProgressWatchdogSqueezesThrough(t *testing.T) {
 	if _, err := w.Send(sim.Command{
 		Fn: func(world *sim.World) (any, error) {
 			world.Actors["center_blocker"] = &sim.Actor{ID: "center_blocker", DisplayName: "Center", Pos: progressTile}
-			world.Actors["west_blocker"] = &sim.Actor{ID: "west_blocker", DisplayName: "West", Pos: sim.TilePos{X: sim.PadX + 4, Y: sim.PadY + 5}}
-			world.Actors["east_blocker"] = &sim.Actor{ID: "east_blocker", DisplayName: "East", Pos: sim.TilePos{X: sim.PadX + 6, Y: sim.PadY + 5}}
+			world.Actors["west_blocker"] = &sim.Actor{ID: "west_blocker", DisplayName: "West", Pos: sim.TilePos{X: 4, Y: 5}}
+			world.Actors["east_blocker"] = &sim.Actor{ID: "east_blocker", DisplayName: "East", Pos: sim.TilePos{X: 6, Y: 5}}
 			// And two more beside them, or the walker goes round them all (chooseWay).
-			world.Actors["far_west_blocker"] = &sim.Actor{ID: "far_west_blocker", DisplayName: "Far West", Pos: sim.TilePos{X: sim.PadX + 3, Y: sim.PadY + 5}}
-			world.Actors["far_east_blocker"] = &sim.Actor{ID: "far_east_blocker", DisplayName: "Far East", Pos: sim.TilePos{X: sim.PadX + 7, Y: sim.PadY + 5}}
+			world.Actors["far_west_blocker"] = &sim.Actor{ID: "far_west_blocker", DisplayName: "Far West", Pos: sim.TilePos{X: 3, Y: 5}}
+			world.Actors["far_east_blocker"] = &sim.Actor{ID: "far_east_blocker", DisplayName: "Far East", Pos: sim.TilePos{X: 7, Y: 5}}
 			return nil, nil
 		},
 	}); err != nil {
@@ -938,13 +938,13 @@ func TestLocomotion_Livelock_PushesThroughTwoActorsInARow(t *testing.T) {
 	defer cancel()
 	now := time.Now().UTC()
 
-	goal := sim.Position{X: sim.PadX + 5, Y: sim.PadY + 1}
+	goal := sim.Position{X: 5, Y: 1}
 	// The two in the way, then the actors closing off the sides at each step.
 	blockers := []sim.TilePos{
-		{X: sim.PadX + 5, Y: sim.PadY + 4}, {X: sim.PadX + 5, Y: sim.PadY + 3},
-		{X: sim.PadX + 4, Y: sim.PadY + 5}, {X: sim.PadX + 6, Y: sim.PadY + 5},
-		{X: sim.PadX + 4, Y: sim.PadY + 4}, {X: sim.PadX + 6, Y: sim.PadY + 4},
-		{X: sim.PadX + 3, Y: sim.PadY + 5}, {X: sim.PadX + 7, Y: sim.PadY + 5}, // or the way round them all is short
+		{X: 5, Y: 4}, {X: 5, Y: 3},
+		{X: 4, Y: 5}, {X: 6, Y: 5},
+		{X: 4, Y: 4}, {X: 6, Y: 4},
+		{X: 3, Y: 5}, {X: 7, Y: 5}, // or the way round them all is short
 	}
 	if _, err := w.Send(sim.Command{
 		Fn: func(world *sim.World) (any, error) {
@@ -963,7 +963,7 @@ func TestLocomotion_Livelock_PushesThroughTwoActorsInARow(t *testing.T) {
 
 	// One watchdog window, then at most a step per tile to the goal. The flag is
 	// up on each blocker's tile and down again on the first free one.
-	firstFree := sim.Position{X: sim.PadX + 5, Y: sim.PadY + 2}
+	firstFree := sim.Position{X: 5, Y: 2}
 	sawPush, sawFree := false, false
 	for tick := 0; tick < sim.LivelockNoProgressThreshold+8; tick++ {
 		tickLoco(t, w, now)
@@ -1008,7 +1008,7 @@ func TestLocomotion_SoftBlocker_DeadlockEntryReplanFailedFalse_OnMutualBlockShap
 	defer cancel()
 	now := time.Now().UTC()
 
-	// Walker at (PadX+5,PadY+5), destination two tiles north (PadX+5,PadY+3).
+	// Walker at (5,5), destination two tiles north (5,3).
 	// All four cardinal neighbors occupied by distinct actors — the goal
 	// itself is OPEN grass, so on attempt 0 FindPathBlocking (with just
 	// north masked) returns a valid path via a lateral. The first-step
@@ -1018,19 +1018,19 @@ func TestLocomotion_SoftBlocker_DeadlockEntryReplanFailedFalse_OnMutualBlockShap
 		Fn: func(world *sim.World) (any, error) {
 			world.Actors["north_blocker"] = &sim.Actor{
 				ID: "north_blocker", DisplayName: "North",
-				Pos: sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 4},
+				Pos: sim.TilePos{X: 5, Y: 4},
 			}
 			world.Actors["west_blocker"] = &sim.Actor{
 				ID: "west_blocker", DisplayName: "West",
-				Pos: sim.TilePos{X: sim.PadX + 4, Y: sim.PadY + 5},
+				Pos: sim.TilePos{X: 4, Y: 5},
 			}
 			world.Actors["east_blocker"] = &sim.Actor{
 				ID: "east_blocker", DisplayName: "East",
-				Pos: sim.TilePos{X: sim.PadX + 6, Y: sim.PadY + 5},
+				Pos: sim.TilePos{X: 6, Y: 5},
 			}
 			world.Actors["south_blocker"] = &sim.Actor{
 				ID: "south_blocker", DisplayName: "South",
-				Pos: sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 6},
+				Pos: sim.TilePos{X: 5, Y: 6},
 			}
 			return nil, nil
 		},
@@ -1038,7 +1038,7 @@ func TestLocomotion_SoftBlocker_DeadlockEntryReplanFailedFalse_OnMutualBlockShap
 		t.Fatalf("seed blockers: %v", err)
 	}
 	if _, err := w.Send(sim.MoveActor("walker",
-		sim.NewPositionDestination(sim.Position{X: sim.PadX + 5, Y: sim.PadY + 3}), false, now)); err != nil {
+		sim.NewPositionDestination(sim.Position{X: 5, Y: 3}), false, now)); err != nil {
 		t.Fatalf("MoveActor: %v", err)
 	}
 
@@ -1060,7 +1060,7 @@ func TestLocomotion_SoftBlocker_DeadlockEntryReplanFailedFalse_OnMutualBlockShap
 	// goal) and kept its MoveIntent — the goal (two tiles north) is not yet
 	// reached, so the walk continues next tick.
 	pos, _ := actorSpatial(t, w, "walker")
-	overlapTile := sim.Position{X: sim.PadX + 5, Y: sim.PadY + 4}
+	overlapTile := sim.Position{X: 5, Y: 4}
 	if pos != overlapTile {
 		t.Errorf("walker did not walk through onto the north blocker tile: at %+v, want %+v", pos, overlapTile)
 	}
@@ -1073,7 +1073,7 @@ func TestLocomotion_SoftBlocker_DeadlockEntryReplanFailedFalse_OnMutualBlockShap
 	// tile (one north of the overlap) is clear, so it advances straight onto it
 	// and arrives. This is the next-tick recovery from a forced overlap.
 	tickLoco(t, w, now)
-	goal := sim.Position{X: sim.PadX + 5, Y: sim.PadY + 3}
+	goal := sim.Position{X: 5, Y: 3}
 	pos, _ = actorSpatial(t, w, "walker")
 	if pos != goal {
 		t.Errorf("walker did not continue off the overlap to the goal: at %+v, want %+v", pos, goal)
@@ -1129,7 +1129,7 @@ func TestLocomotion_StopSubscriberCanStartANewWalk(t *testing.T) {
 	w, cancel, _ := buildLocomotionTestWorld(t)
 	defer cancel()
 	now := time.Now().UTC()
-	away := sim.Position{X: sim.PadX + 1, Y: sim.PadY + 1}
+	away := sim.Position{X: 1, Y: 1}
 
 	var stoppedAttempt sim.MovementAttemptID
 	w.Subscribe(sim.SubscriberFunc(func(world *sim.World, e sim.Event) {
@@ -1186,8 +1186,8 @@ func TestArrivedAtDestination_StructureVisit(t *testing.T) {
 	w, cancel, _ := buildLocomotionTestWorld(t)
 	defer cancel()
 
-	// cottage loiter offset is (0,5) → pin at (PadX+10, PadY+15).
-	pin := sim.Position{X: sim.PadX + 10, Y: sim.PadY + 15}
+	// cottage loiter offset is (0,5) → pin at (10, 15).
+	pin := sim.Position{X: 10, Y: 15}
 	dest := sim.NewStructureVisitDestination("cottage")
 
 	arrivedAt := func(pos sim.Position) bool {
@@ -1231,14 +1231,14 @@ func TestEvaluateLocomotion_DeterministicContention(t *testing.T) {
 	defer cancel()
 	now := time.Now().UTC()
 
-	// "aaa" at (PadX+20,PadY+5) and "zzz" at (PadX+20,PadY+3) both target
-	// the tile between them, (PadX+20,PadY+4) — a one-tick contention, on
+	// "aaa" at (20,5) and "zzz" at (20,3) both target
+	// the tile between them, (20,4) — a one-tick contention, on
 	// an empty column clear of the seeded "walker".
-	contended := sim.Position{X: sim.PadX + 20, Y: sim.PadY + 4}
+	contended := sim.Position{X: 20, Y: 4}
 	if _, err := w.Send(sim.Command{
 		Fn: func(world *sim.World) (any, error) {
-			world.Actors["aaa"] = &sim.Actor{ID: "aaa", Pos: sim.TilePos{X: sim.PadX + 20, Y: sim.PadY + 5}}
-			world.Actors["zzz"] = &sim.Actor{ID: "zzz", Pos: sim.TilePos{X: sim.PadX + 20, Y: sim.PadY + 3}}
+			world.Actors["aaa"] = &sim.Actor{ID: "aaa", Pos: sim.TilePos{X: 20, Y: 5}}
+			world.Actors["zzz"] = &sim.Actor{ID: "zzz", Pos: sim.TilePos{X: 20, Y: 3}}
 			return nil, nil
 		},
 	}); err != nil {
@@ -1263,7 +1263,7 @@ func TestEvaluateLocomotion_DeterministicContention(t *testing.T) {
 		t.Error("aaa should have arrived (MoveIntent cleared)")
 	}
 	zzzPos, _ := actorSpatial(t, w, "zzz")
-	if zzzPos != (sim.Position{X: sim.PadX + 20, Y: sim.PadY + 3}) {
+	if zzzPos != (sim.Position{X: 20, Y: 3}) {
 		t.Errorf("zzz should have soft-blocked at its start tile, got %+v", zzzPos)
 	}
 	if moveIntentOf(t, w, "zzz") == nil {
@@ -1277,11 +1277,11 @@ func TestClassifyTileBlocker(t *testing.T) {
 	defer cancel()
 
 	// Mark one tile as deep water so it is hard-blocked.
-	waterTile := sim.Position{X: sim.PadX + 30, Y: sim.PadY + 30}
+	waterTile := sim.Position{X: 30, Y: 30}
 	if _, err := w.Send(sim.Command{
 		Fn: func(world *sim.World) (any, error) {
-			world.Terrain.Data[waterTile.Y*sim.StartMapW+waterTile.X] = sim.TerrainDeepWater
-			world.Actors["sitter"] = &sim.Actor{ID: "sitter", Pos: sim.TilePos{X: sim.PadX + 7, Y: sim.PadY + 7}}
+			world.Terrain.Data[sim.StartArea().Index(waterTile.X, waterTile.Y)] = sim.TerrainDeepWater
+			world.Actors["sitter"] = &sim.Actor{ID: "sitter", Pos: sim.TilePos{X: 7, Y: 7}}
 			return nil, nil
 		},
 	}); err != nil {
@@ -1309,7 +1309,7 @@ func TestClassifyTileBlocker(t *testing.T) {
 	if r := classify(waterTile, "walker"); !r.hard || r.soft {
 		t.Errorf("water tile: got hard=%v soft=%v, want hard=true soft=false", r.hard, r.soft)
 	}
-	sitterTile := sim.Position{X: sim.PadX + 7, Y: sim.PadY + 7}
+	sitterTile := sim.Position{X: 7, Y: 7}
 	if r := classify(sitterTile, "walker"); r.hard || !r.soft {
 		t.Errorf("occupied tile: got hard=%v soft=%v, want hard=false soft=true", r.hard, r.soft)
 	}
@@ -1317,7 +1317,7 @@ func TestClassifyTileBlocker(t *testing.T) {
 	if r := classify(sitterTile, "sitter"); r.hard || r.soft {
 		t.Errorf("occupant's own tile: got hard=%v soft=%v, want both false", r.hard, r.soft)
 	}
-	clearTile := sim.Position{X: sim.PadX + 40, Y: sim.PadY + 40}
+	clearTile := sim.Position{X: 40, Y: 40}
 	if r := classify(clearTile, "walker"); r.hard || r.soft {
 		t.Errorf("clear tile: got hard=%v soft=%v, want both false", r.hard, r.soft)
 	}
@@ -1349,15 +1349,15 @@ func TestStructureContainingTile(t *testing.T) {
 		return r.sid, r.ok
 	}
 
-	// cottage anchor (PadX+10,PadY+10), footprint extents all 0 → the
+	// cottage anchor (10,10), footprint extents all 0 → the
 	// anchor tile is the whole footprint.
-	if sid, ok := check(sim.Position{X: sim.PadX + 10, Y: sim.PadY + 10}); !ok || sid != "cottage" {
+	if sid, ok := check(sim.Position{X: 10, Y: 10}); !ok || sid != "cottage" {
 		t.Errorf("anchor tile: got %q ok=%v, want cottage true", sid, ok)
 	}
-	if _, ok := check(sim.Position{X: sim.PadX + 10, Y: sim.PadY + 11}); ok {
+	if _, ok := check(sim.Position{X: 10, Y: 11}); ok {
 		t.Error("tile just south of the 1x1 footprint should not be contained")
 	}
-	if _, ok := check(sim.Position{X: sim.PadX, Y: sim.PadY}); ok {
+	if _, ok := check(sim.Position{X: 0, Y: 0}); ok {
 		t.Error("far-off tile should not be contained")
 	}
 }
@@ -1374,7 +1374,7 @@ func TestLocomotionTicker_GoroutineDrivesMovement(t *testing.T) {
 	defer tickerCancel()
 	go sim.RunLocomotionTicker(tickerCtx, w)
 
-	dest := sim.Position{X: sim.PadX + 5, Y: sim.PadY + 2}
+	dest := sim.Position{X: 5, Y: 2}
 	if _, err := w.Send(sim.MoveActor("walker", sim.NewPositionDestination(dest), false, now)); err != nil {
 		t.Fatalf("MoveActor: %v", err)
 	}
@@ -1420,19 +1420,19 @@ func TestLocomotion_SoftBlocker_GrazerMoverLeavesNoDeadlockEntry(t *testing.T) {
 			walker.SpriteID = "cow-sprite"
 			world.Actors["north_blocker"] = &sim.Actor{
 				ID: "north_blocker", DisplayName: "North",
-				Pos: sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 4},
+				Pos: sim.TilePos{X: 5, Y: 4},
 			}
 			world.Actors["west_blocker"] = &sim.Actor{
 				ID: "west_blocker", DisplayName: "West",
-				Pos: sim.TilePos{X: sim.PadX + 4, Y: sim.PadY + 5},
+				Pos: sim.TilePos{X: 4, Y: 5},
 			}
 			world.Actors["east_blocker"] = &sim.Actor{
 				ID: "east_blocker", DisplayName: "East",
-				Pos: sim.TilePos{X: sim.PadX + 6, Y: sim.PadY + 5},
+				Pos: sim.TilePos{X: 6, Y: 5},
 			}
 			world.Actors["south_blocker"] = &sim.Actor{
 				ID: "south_blocker", DisplayName: "South",
-				Pos: sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 6},
+				Pos: sim.TilePos{X: 5, Y: 6},
 			}
 			return nil, nil
 		},
@@ -1440,7 +1440,7 @@ func TestLocomotion_SoftBlocker_GrazerMoverLeavesNoDeadlockEntry(t *testing.T) {
 		t.Fatalf("seed grazer + blockers: %v", err)
 	}
 	if _, err := w.Send(sim.MoveActor("walker",
-		sim.NewPositionDestination(sim.Position{X: sim.PadX + 5, Y: sim.PadY + 3}), false, now)); err != nil {
+		sim.NewPositionDestination(sim.Position{X: 5, Y: 3}), false, now)); err != nil {
 		t.Fatalf("MoveActor: %v", err)
 	}
 
@@ -1450,7 +1450,7 @@ func TestLocomotion_SoftBlocker_GrazerMoverLeavesNoDeadlockEntry(t *testing.T) {
 	// slack, so the test does not depend on the beat's initial phase
 	// (code_review). Breaking on arrival also stops a later beat carrying the
 	// cow on to its goal and clearing MoveIntent before the assertions.
-	overlapTile := sim.Position{X: sim.PadX + 5, Y: sim.PadY + 4}
+	overlapTile := sim.Position{X: 5, Y: 4}
 	walkedThrough := false
 	for i := 0; i < (sim.DeadlockStuckThreshold+1)*sim.GrazerStepDivisor; i++ {
 		tickLoco(t, w, now)

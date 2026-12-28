@@ -144,7 +144,7 @@ func keeperHiredEnRoute() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	lewis, _, snap := laborOwnPostBase()
 	lewis.State = sim.StateIdle
 	lewis.InsideStructureID = ""
-	lewis.Pos = sim.TilePos{X: 40, Y: 40}
+	lewis.Pos = sim.TilePos{X: -60, Y: -96}
 	o := snap.LaborLedger[129]
 	o.State = sim.LaborStateEnRoute
 	o.WorkingUntil = nil

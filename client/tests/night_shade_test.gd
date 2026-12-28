@@ -71,8 +71,7 @@ class StubWorld:
     var pc_actor_id := "pc"
     var map_width: int = 40
     var map_height: int = 30
-    var pad_x: int = 10
-    var pad_y: int = 5
+    var first_tile := Vector2i(-10, -5)
     var _phase_pos := 1.0
     var canvas_modulate: CanvasModulate = null
     var current_weather := "clear"
@@ -237,7 +236,7 @@ func _test_tree_tiles_reads_only_trees_on_the_grid() -> void:
     for look in ["autumn-bare-growth-3", "growth-4"]:
         tree.set_meta("current_state", look)
         _check("%s is a tree" % look, _shade.tree_tiles().size() == 1)
-    # world (64, -32) is tile (2, -1) from the origin; the origin sits at (pad_x, pad_y).
+    # world (64, -32) is tile (2, -1) from the origin; the land begins 10 tiles west and 5 north of it.
     _check("its tile is offset by the grid padding", tiles.size() == 1 and tiles[0] == Vector2i(12, 4))
     _teardown_world(stub)
     _done()
@@ -272,7 +271,7 @@ func _test_other_land_rebuilds_the_mask() -> void:
     _check("the texture has the new size", light.texture.get_width() == stub.map_width)
     _check("the light sits on the new centre", light.position.is_equal_approx(Vector2((26 - 10) * 32.0, (15 - 5) * 32.0)))
     # Land of the same size elsewhere, with the tree on the same place in it.
-    stub.pad_x += 3
+    stub.first_tile.x -= 3
     stub.placed_objects["t1"].position.x -= 3 * 32.0
     _shade.refresh_woods()
     _check("the light moves with the land", light.position.is_equal_approx(Vector2((26 - 13) * 32.0, (15 - 5) * 32.0)))

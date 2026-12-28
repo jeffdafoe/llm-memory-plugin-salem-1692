@@ -35,7 +35,7 @@ func partyWorld(t *testing.T, people ...*sim.Actor) (*sim.World, time.Time) {
 	}
 	for i, a := range people {
 		if a.Pos == (sim.TilePos{}) {
-			a.Pos = sim.TilePos{X: sim.PadX + i, Y: sim.PadY}
+			a.Pos = sim.TilePos{X: i, Y: 0}
 		}
 		actors[a.ID] = a
 	}

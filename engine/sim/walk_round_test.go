@@ -16,7 +16,7 @@ type drawnWalk struct {
 
 func (d *drawnWalk) tile() sim.GridPoint { return d.path[min(d.at, len(d.path)-1)] }
 
-func villageTile(x, y int) sim.TilePos { return sim.TilePos{X: sim.PadX + x, Y: sim.PadY + y} }
+func tile(x, y int) sim.TilePos { return sim.TilePos{X: x, Y: y} }
 
 // put adds an actor who stands on a tile.
 func put(t *testing.T, w *sim.World, id sim.ActorID, at sim.TilePos) {
@@ -85,9 +85,9 @@ func TestWalkRound_SomebodyWhoStandsInTheWay(t *testing.T) {
 	w, cancel, _ := buildLocomotionTestWorld(t)
 	defer cancel()
 	now := time.Now().UTC()
-	stands := villageTile(12, 5)
+	stands := tile(12, 5)
 	put(t, w, "stands", stands)
-	sendTo(t, w, "walker", villageTile(20, 5), now)
+	sendTo(t, w, "walker", tile(20, 5), now)
 	trail, told := watch(t, w, now, 25, "walker")
 	for _, at := range trail["walker"] {
 		if at == stands {
@@ -106,9 +106,9 @@ func TestWalkRound_TwoWhoMeetHeadOn(t *testing.T) {
 	for gap := 9; gap <= 10; gap++ { // they meet on a tile, or between two
 		w, cancel, _ := buildLocomotionTestWorld(t)
 		now := time.Now().UTC()
-		put(t, w, "comes", villageTile(5+gap, 5))
-		sendTo(t, w, "walker", villageTile(5+gap, 5), now)
-		sendTo(t, w, "comes", villageTile(5, 5), now)
+		put(t, w, "comes", tile(5+gap, 5))
+		sendTo(t, w, "walker", tile(5+gap, 5), now)
+		sendTo(t, w, "comes", tile(5, 5), now)
 		trail, _ := watch(t, w, now, 30, "walker", "comes")
 		a, b := trail["walker"], trail["comes"]
 		for i := range min(len(a), len(b)) {
@@ -130,9 +130,9 @@ func TestWalkRound_SomebodyAheadWhoGoesTheSameWay(t *testing.T) {
 	w, cancel, _ := buildLocomotionTestWorld(t)
 	defer cancel()
 	now := time.Now().UTC()
-	put(t, w, "ahead", villageTile(7, 5))
-	sendTo(t, w, "ahead", villageTile(22, 5), now)
-	sendTo(t, w, "walker", villageTile(20, 5), now)
+	put(t, w, "ahead", tile(7, 5))
+	sendTo(t, w, "ahead", tile(22, 5), now)
+	sendTo(t, w, "walker", tile(20, 5), now)
 	if _, told := watch(t, w, now, 25, "walker", "ahead"); told != 0 {
 		t.Errorf("%d changes of way told, though nobody was in the way", told)
 	}
@@ -143,10 +143,10 @@ func TestWalkRound_AWaitIsTold(t *testing.T) {
 	w, cancel, rec := buildLocomotionTestWorld(t)
 	defer cancel()
 	now := time.Now().UTC()
-	for i, at := range []sim.TilePos{villageTile(5, 4), villageTile(5, 6), villageTile(4, 5), villageTile(6, 5)} {
+	for i, at := range []sim.TilePos{tile(5, 4), tile(5, 6), tile(4, 5), tile(6, 5)} {
 		put(t, w, sim.ActorID([]string{"n", "s", "w", "e"}[i]), at)
 	}
-	sendTo(t, w, "walker", villageTile(5, 1), now)
+	sendTo(t, w, "walker", tile(5, 1), now)
 	watch(t, w, now, 40, "walker")
 	waits := rec.countEvents(func(e sim.Event) bool {
 		c, ok := e.(*sim.ActorWayChanged)

@@ -87,9 +87,9 @@ func laborOffPostBase() (john, silence *sim.ActorSnapshot, snap *sim.Snapshot, w
 // "head back to the Tavern with move_to" (LLM-268 symptom 1, the marooning fix).
 func laboringWorkerOffPost() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	john, silence, snap, workerID, published := laborOffPostBase()
-	_ = john                                // John stays at the post (InsideStructureID already the tavern).
-	silence.InsideStructureID = ""          // wandered outdoors, off the post
-	silence.Pos = sim.TilePos{X: 40, Y: 40} // somewhere out in the open
+	_ = john                                  // John stays at the post (InsideStructureID already the tavern).
+	silence.InsideStructureID = ""            // wandered outdoors, off the post
+	silence.Pos = sim.TilePos{X: -60, Y: -96} // somewhere out in the open
 	warrants := []sim.WarrantMeta{{
 		TriggerActorID: workerID,
 		Reason:         sim.ReturnToPostWarrantReason{},

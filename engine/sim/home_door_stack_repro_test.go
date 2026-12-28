@@ -18,7 +18,7 @@ import (
 // leaves no alternate path). If any case logs STRANDED it's a terminal bug; if all
 // enter, the existing HOME-327/348 walk-through self-resolves it (churn, not strand).
 //
-// Geometry — anchor/door D at (PadX+10, PadY+10), door offset (0,0):
+// Geometry — anchor/door D at (10, 10), door offset (0,0):
 //
 //	        x=9    x=10          x=11
 //	y=9    WALL    WALL          WALL
@@ -39,18 +39,18 @@ func buildDoorStackWorld(t *testing.T, walkerHome sim.StructureID, blockApproach
 		c := sim.TileToWorld(gp)
 		return sim.WorldPos{X: c.X, Y: c.Y}
 	}
-	door := sim.GridPoint{X: sim.PadX + 10, Y: sim.PadY + 10}
+	door := sim.GridPoint{X: 10, Y: 10}
 	objects := map[sim.VillageObjectID]*sim.VillageObject{
 		"home": {ID: "home", AssetID: "home-asset", Pos: worldPos(door)},
 	}
 	// Box the single-file column: walls on both flanks for rows 9..13 plus the
 	// north cap, so the door is reachable ONLY from the approach tile below it,
 	// and masking that tile (or the door) leaves no detour (replan_failed).
-	wallTiles := []sim.GridPoint{{X: sim.PadX + 10, Y: sim.PadY + 9}}
-	for y := sim.PadY + 9; y <= sim.PadY+13; y++ {
+	wallTiles := []sim.GridPoint{{X: 10, Y: 9}}
+	for y := 9; y <= 13; y++ {
 		wallTiles = append(wallTiles,
-			sim.GridPoint{X: sim.PadX + 9, Y: y},
-			sim.GridPoint{X: sim.PadX + 11, Y: y},
+			sim.GridPoint{X: 9, Y: y},
+			sim.GridPoint{X: 11, Y: y},
 		)
 	}
 	for i, gp := range wallTiles {
@@ -69,11 +69,11 @@ func buildDoorStackWorld(t *testing.T, walkerHome sim.StructureID, blockApproach
 		// non-member buyer entering an open structure.
 		"walker": {ID: "walker", DisplayName: "Walker", Kind: sim.KindNPCStateful,
 			State: sim.StateIdle, HomeStructureID: walkerHome,
-			Pos: sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 12}},
+			Pos: sim.TilePos{X: 10, Y: 12}},
 		// A non-yielding occupant ON the door tile (no MoveIntent → never moves).
 		"door-sleeper": {ID: "door-sleeper", DisplayName: "Door Sleeper", Kind: sim.KindNPCShared,
 			State: sim.StateResting, SleepingUntil: &future,
-			Pos: sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 10}},
+			Pos: sim.TilePos{X: 10, Y: 10}},
 	}
 	if blockApproach {
 		// A second sleeper on the approach tile makes it a DEEP stack: the mover
@@ -81,7 +81,7 @@ func buildDoorStackWorld(t *testing.T, walkerHome sim.StructureID, blockApproach
 		// (occupiedNext == door) never holds until the approach clears.
 		actors["approach-sleeper"] = &sim.Actor{ID: "approach-sleeper", DisplayName: "Approach Sleeper",
 			Kind: sim.KindNPCShared, State: sim.StateResting, SleepingUntil: &future,
-			Pos: sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 11}}
+			Pos: sim.TilePos{X: 10, Y: 11}}
 	}
 	handles.Actors.Seed(actors)
 

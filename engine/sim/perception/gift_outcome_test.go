@@ -47,7 +47,7 @@ func flourAndWaterGift(state sim.PayTerminalState) (*sim.Snapshot, sim.ActorID, 
 	resolved := published.Add(-5 * time.Second)
 	person := func(name, role, knows string, inv map[sim.ItemKind]int) *sim.ActorSnapshot {
 		return &sim.ActorSnapshot{
-			Kind: sim.KindNPCStateful, DisplayName: name, Role: role, State: sim.StateIdle, Pos: sim.TilePos{X: 10, Y: 10},
+			Kind: sim.KindNPCStateful, DisplayName: name, Role: role, State: sim.StateIdle, Pos: sim.TilePos{X: -90, Y: -126},
 			InsideStructureID: farm, CurrentHuddleID: huddleID, Coins: 20, Needs: map[sim.NeedKey]int{}, Inventory: inv,
 			Acquaintances: map[string]sim.Acquaintance{knows: {}},
 		}

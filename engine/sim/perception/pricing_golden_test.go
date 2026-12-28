@@ -95,7 +95,7 @@ func tailorGlutSnapshot(assist sim.PricingAssist) *sim.Snapshot {
 		Coins:             30,
 		Needs:             map[sim.NeedKey]int{},
 	}
-	josiah := distributorKeeper(sim.TilePos{X: 41, Y: 40}, "")
+	josiah := distributorKeeper(sim.TilePos{X: -59, Y: -96}, "")
 	josiah.Inventory = map[sim.ItemKind]int{"wool": 12}
 	vobjs, structs := distributorObjects()
 	vobjs[sim.VillageObjectID(shop)] = &sim.VillageObject{ID: sim.VillageObjectID(shop), Pos: sim.WorldPos{X: 640, Y: 640}}

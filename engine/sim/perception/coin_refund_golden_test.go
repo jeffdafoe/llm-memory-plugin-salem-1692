@@ -42,7 +42,7 @@ func buyerOrderLapsedRefundInCompany() (*sim.Snapshot, sim.ActorID, []sim.Warran
 		a := snap.Actors[id]
 		a.InsideStructureID = forge
 		a.CurrentHuddleID = "h1"
-		a.Pos = sim.TilePos{X: 10, Y: 10}
+		a.Pos = sim.TilePos{X: -90, Y: -126}
 	}
 	snap.Huddles = map[sim.HuddleID]*sim.Huddle{
 		"h1": {ID: "h1", Members: map[sim.ActorID]struct{}{ezekielID: {}, elizabethID: {}}},

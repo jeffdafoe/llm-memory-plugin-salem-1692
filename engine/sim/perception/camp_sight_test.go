@@ -29,9 +29,9 @@ func TestCampSightProse_Names(t *testing.T) {
 // and only two told of.
 func TestBuildCampSightings_NearestTwo(t *testing.T) {
 	at := func(x, y int) sim.WorldPos {
-		return sim.WorldPos{X: float64(x-sim.PadX) * sim.TileSize, Y: float64(y-sim.PadY) * sim.TileSize}
+		return sim.WorldPos{X: float64(x) * sim.TileSize, Y: float64(y) * sim.TileSize}
 	}
-	subject := &sim.ActorSnapshot{Kind: sim.KindNPCShared, DisplayName: "Hannah", Pos: sim.TilePos{X: 100, Y: 100},
+	subject := &sim.ActorSnapshot{Kind: sim.KindNPCShared, DisplayName: "Hannah", Pos: sim.TilePos{X: 0, Y: -36},
 		Acquaintances: map[string]sim.Acquaintance{"Bea": {}, "Cal": {}, "Abe": {}}}
 	snap := &sim.Snapshot{
 		PublishedAt: time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC),
@@ -44,9 +44,9 @@ func TestBuildCampSightings_NearestTwo(t *testing.T) {
 		VillageObjects: map[sim.VillageObjectID]*sim.VillageObject{
 			// Abe's camp is farthest (6); Cal's and Bea's tie at 4, and Bea's
 			// tent id sorts first.
-			"tent-c": {ID: "tent-c", AssetID: sim.TentAssetID, CurrentState: sim.TentStateClosed, OwnerActorID: "abe", Pos: at(106, 100)},
-			"tent-b": {ID: "tent-b", AssetID: sim.TentAssetID, CurrentState: sim.TentStateClosed, OwnerActorID: "cal", Pos: at(96, 100)},
-			"tent-a": {ID: "tent-a", AssetID: sim.TentAssetID, CurrentState: sim.TentStateClosed, OwnerActorID: "bea", Pos: at(104, 100)},
+			"tent-c": {ID: "tent-c", AssetID: sim.TentAssetID, CurrentState: sim.TentStateClosed, OwnerActorID: "abe", Pos: at(6, -36)},
+			"tent-b": {ID: "tent-b", AssetID: sim.TentAssetID, CurrentState: sim.TentStateClosed, OwnerActorID: "cal", Pos: at(-4, -36)},
+			"tent-a": {ID: "tent-a", AssetID: sim.TentAssetID, CurrentState: sim.TentStateClosed, OwnerActorID: "bea", Pos: at(4, -36)},
 		},
 	}
 	got := buildCampSightings(snap, "h", subject)

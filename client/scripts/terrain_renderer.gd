@@ -38,8 +38,7 @@ var map_width: int = 0
 var map_height: int = 0
 
 # Tile offset (array index to world position); overwritten from world.gd
-var pad_x: int = 0
-var pad_y: int = 0
+var first_tile := Vector2i.ZERO
 
 func _ready() -> void:
     # A cell painted before the renderer entered the tree still needs its upload.
@@ -136,8 +135,8 @@ func _ensure_material() -> void:
     _material.set_shader_parameter("sparkle_seconds", TerrainPack.SPARKLE_FRAME_SECONDS)
     material = _material
 
-## Write the rank texture from map_data. Call after the map, its size or the
-## pad changes.
+## Write the rank texture from map_data. Call after the map, its size or its
+## first tile changes.
 func rebuild() -> void:
     _ensure_material()
     var bytes := PackedByteArray()
@@ -150,7 +149,7 @@ func rebuild() -> void:
     _ranks_texture = ImageTexture.create_from_image(_ranks_image)
     _material.set_shader_parameter("ranks", _ranks_texture)
     _material.set_shader_parameter("map_size", Vector2i(map_width, map_height))
-    _material.set_shader_parameter("pad", Vector2i(pad_x, pad_y))
+    _material.set_shader_parameter("pad", -first_tile)
     _upload_pending = false
     set_process(false)
     queue_redraw()
@@ -185,5 +184,5 @@ func _draw() -> void:
         return
     # Past the map's edge the shader draws the edge's own ground on and on: the
     # floor of the woods round the village (village_edge.gd).
-    var map := Rect2(-pad_x * TILE_SIZE, -pad_y * TILE_SIZE, map_width * TILE_SIZE, map_height * TILE_SIZE)
+    var map := Rect2(first_tile * TILE_SIZE, Vector2i(map_width, map_height) * TILE_SIZE)
     draw_rect(map.grow(VillageEdge.MARGIN * TILE_SIZE), Color.WHITE)

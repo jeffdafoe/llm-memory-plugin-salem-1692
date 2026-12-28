@@ -11,7 +11,7 @@ import (
 )
 
 // cartJSON is one cart in world_state.carts (LLM-1578, LLM-1582), a list. x and y are a
-// sim.VillageTile, like every saved place. Who led the cart is not in it: his own row's
+// tile, like every saved place. Who led the cart is not in it: his own row's
 // move_destination says that he was on the road with it.
 type cartJSON struct {
 	ID     string         `json:"id"`
@@ -47,17 +47,17 @@ func encodeCarts(carts map[sim.CartID]*sim.Cart) (any, error) {
 	var list []cartJSON
 	for _, id := range slices.Sorted(maps.Keys(carts)) {
 		c := carts[id]
-		at := c.At.Village()
+		at := c.At
 		out := cartJSON{ID: string(c.ID), Kind: string(c.Kind), Owner: string(c.Owner), X: at.X, Y: at.Y, Facing: c.Facing, Load: c.Load, Post: string(c.Post), Out: c.Out, Unhitched: c.Unhitched}
 		if c.Home != nil {
-			at := c.Home.At.Village()
+			at := c.Home.At
 			out.Home = &cartStandJSON{X: at.X, Y: at.Y, Facing: c.Home.Facing}
 		}
 		if !c.SetOut.IsZero() {
 			out.SetOut = &c.SetOut
 		}
 		for _, p := range c.Trail() {
-			at := p.Village()
+			at := p
 			out.Trail = append(out.Trail, [2]int{at.X, at.Y})
 		}
 		list = append(list, out)
@@ -79,10 +79,10 @@ func decodeCarts(blob []byte) (map[sim.CartID]*sim.Cart, error) {
 	carts := map[sim.CartID]*sim.Cart{}
 	var bad error
 	for _, in := range list {
-		c := &sim.Cart{ID: sim.CartID(in.ID), Kind: sim.CartKind(in.Kind), Owner: sim.ActorID(in.Owner), At: sim.VillageTile{X: in.X, Y: in.Y}.Grid(),
+		c := &sim.Cart{ID: sim.CartID(in.ID), Kind: sim.CartKind(in.Kind), Owner: sim.ActorID(in.Owner), At: sim.TilePos{X: in.X, Y: in.Y},
 			Facing: in.Facing, Load: in.Load, Post: sim.VillageObjectID(in.Post), Out: in.Out, Unhitched: in.Unhitched}
 		if in.Home != nil {
-			c.Home = &sim.CartStand{At: sim.VillageTile{X: in.Home.X, Y: in.Home.Y}.Grid(), Facing: in.Home.Facing}
+			c.Home = &sim.CartStand{At: sim.TilePos{X: in.Home.X, Y: in.Home.Y}, Facing: in.Home.Facing}
 		}
 		if in.SetOut != nil {
 			c.SetOut = *in.SetOut
@@ -93,7 +93,7 @@ func decodeCarts(blob []byte) (map[sim.CartID]*sim.Cart, error) {
 		}
 		var trail []sim.Position
 		for _, p := range in.Trail {
-			trail = append(trail, sim.VillageTile{X: p[0], Y: p[1]}.Grid())
+			trail = append(trail, sim.TilePos{X: p[0], Y: p[1]})
 		}
 		c.CameOver(trail)
 		carts[c.ID] = c

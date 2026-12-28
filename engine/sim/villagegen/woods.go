@@ -35,7 +35,7 @@ const (
 )
 
 // fromEdge is how many tiles lie between t and the edge of the map.
-func fromEdge(t sim.TilePos) int { return min(t.X, t.Y, mapW-1-t.X, mapH-1-t.Y) }
+func fromEdge(t sim.TilePos) int { return min(t.X-west, t.Y-north, east-t.X, south-t.Y) }
 
 // verge is the open ground beside a road, in tiles. The woods close in on a road that
 // leaves the map, until their crowns meet over it. The road itself stays open:
@@ -60,8 +60,9 @@ func smoothNoise(rng *rand.Rand, size int) func(t sim.TilePos) float64 {
 		}
 	}
 	return func(t sim.TilePos) float64 {
-		i, j := t.X/size, t.Y/size
-		fx, fy := float64(t.X%size)/float64(size), float64(t.Y%size)/float64(size)
+		x, y := t.X-west, t.Y-north // a value for each tile from the corner on
+		i, j := x/size, y/size
+		fx, fy := float64(x%size)/float64(size), float64(y%size)/float64(size)
 		fx, fy = fx*fx*(3-2*fx), fy*fy*(3-2*fy)
 		top := points[j][i]*(1-fx) + points[j][i+1]*fx
 		low := points[j+1][i]*(1-fx) + points[j+1][i+1]*fx
@@ -75,8 +76,8 @@ func edgeBand(seed uint64) []bool {
 	waves, ripples, grain := smoothNoise(rng, wavesSize), smoothNoise(rng, ripplesSize), smoothNoise(rng, grainSize)
 	band := make([]bool, mapW*mapH)
 	for i := range band {
-		t := sim.TilePos{X: i % mapW, Y: i / mapW}
-		ex, ey := float64(min(t.X, mapW-1-t.X)), float64(min(t.Y, mapH-1-t.Y))
+		t := tileAt(i)
+		ex, ey := float64(min(t.X-west, east-t.X)), float64(min(t.Y-north, south-t.Y))
 		edge := min(ex, ey)
 		if ex < cornerRadius && ey < cornerRadius {
 			edge = cornerRadius - math.Hypot(cornerRadius-ex, cornerRadius-ey)
@@ -117,7 +118,7 @@ func (b *builder) growWoods(l *Layout) {
 		if !road && !isWater(v) {
 			continue
 		}
-		at := sim.TilePos{X: i % mapW, Y: i / mapW}
+		at := tileAt(i)
 		rect{at.X, at.Y, at.X, at.Y}.grow(max(verge(mapW), clearOfWater)).each(func(t sim.TilePos) {
 			if !inMap(t) {
 				return
@@ -152,7 +153,7 @@ func (b *builder) fillPockets(things, closed []bool) {
 		seen[i] = true
 		part, inUse, edge := []int{i}, false, mapW
 		for n := 0; n < len(part); n++ {
-			t := sim.TilePos{X: part[n] % mapW, Y: part[n] / mapW}
+			t := tileAt(part[n])
 			inUse = inUse || things[part[n]] || isRoad(b.land[part[n]])
 			edge = min(edge, fromEdge(t))
 			for _, d := range fourWays {

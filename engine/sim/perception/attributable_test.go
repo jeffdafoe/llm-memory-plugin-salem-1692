@@ -33,7 +33,7 @@ func TestUnattributableSourceNeverSteers(t *testing.T) {
 	}
 
 	// The free food/water list and the free rest spots.
-	walker := &sim.ActorSnapshot{Pos: sim.GridPoint{X: 10, Y: 10}}
+	walker := &sim.ActorSnapshot{Pos: sim.GridPoint{X: -90, Y: -126}}
 	for _, tc := range []struct {
 		name  string
 		need  sim.NeedKey

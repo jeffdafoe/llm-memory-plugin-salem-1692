@@ -57,7 +57,7 @@ func fingerprintWorld() (*World, *Actor) {
 	a := &Actor{
 		ID:                "john",
 		InsideStructureID: "tavern",
-		Pos:               TilePos{X: 103, Y: 130},
+		Pos:               TilePos{X: 3, Y: -6},
 		State:             StateIdle,
 		Coins:             77,
 		Inventory:         map[ItemKind]int{"cheese": 9, "carrots": 1},

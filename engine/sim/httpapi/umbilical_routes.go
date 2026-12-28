@@ -263,7 +263,7 @@ func umbilicalNPCRouteDTO(world *sim.World, id sim.ActorID, route *sim.NPCRoute)
 // onto the DTO, mirroring how the deadlock log and /agent surface a destination:
 // Kind names which sibling field carries the real target. The position is a *int
 // pair so an unset destination reads absent rather than as tile (0,0), which is a
-// real tile in the padded grid.
+// real tile in the middle of the village.
 func fillRouteHomeDestination(dto *UmbilicalNPCRouteDTO, dest sim.MoveDestination) {
 	dto.HomeDestinationKind = string(dest.Kind)
 	if dest.StructureID != nil {

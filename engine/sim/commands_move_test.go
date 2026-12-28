@@ -76,7 +76,7 @@ func findMoveStarted(t *testing.T, rec *eventRec) *sim.ActorMoveStarted {
 //   - "gazebo": an OPEN-entry but doorless structure — its asset has no
 //     door offset, so StructureEnter must still be rejected (no entry
 //     tile), distinct from "well"'s closed-policy rejection.
-//   - "walker": an actor parked at the pad origin with a clear path to
+//   - "walker": an actor parked at world (0,0) with a clear path to
 //     everything.
 //
 // The returned eventRec captures every emitted event.
@@ -105,7 +105,7 @@ func buildMoveTestWorld(t *testing.T) (*sim.World, context.CancelFunc, *eventRec
 		// NB: "lamp" deliberately absent — bare placement.
 	})
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		"walker": {ID: "walker", DisplayName: "Walker", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
+		"walker": {ID: "walker", DisplayName: "Walker", Pos: sim.TilePos{X: 0, Y: 0}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {
@@ -161,7 +161,7 @@ func TestMoveActor_EmitsMoveStarted(t *testing.T) {
 	t.Run("position carries the exact resolved tile", func(t *testing.T) {
 		w, cancel, rec := buildMoveTestWorld(t)
 		defer cancel()
-		dest := sim.NewPositionDestination(sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5})
+		dest := sim.NewPositionDestination(sim.Position{X: 5, Y: 5})
 		if _, err := w.Send(sim.MoveActor("walker", dest, false, now)); err != nil {
 			t.Fatalf("MoveActor rejected: %v", err)
 		}
@@ -172,10 +172,10 @@ func TestMoveActor_EmitsMoveStarted(t *testing.T) {
 		if ev.DestinationKind != sim.MoveDestinationPosition {
 			t.Errorf("DestinationKind = %q, want position", ev.DestinationKind)
 		}
-		if want := (sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5}); ev.TargetPosition != want {
+		if want := (sim.Position{X: 5, Y: 5}); ev.TargetPosition != want {
 			t.Errorf("TargetPosition = %+v, want %+v", ev.TargetPosition, want)
 		}
-		if want := (sim.Position{X: sim.PadX, Y: sim.PadY}); ev.FromPosition != want {
+		if want := (sim.Position{X: 0, Y: 0}); ev.FromPosition != want {
 			t.Errorf("FromPosition = %+v, want %+v (the walk start)", ev.FromPosition, want)
 		}
 		// Path is the full cost-weighted route, inclusive of both endpoints:
@@ -214,7 +214,7 @@ func TestMoveActor_EmitsMoveStarted(t *testing.T) {
 			t.Errorf("StructureID = %q, want inn", ev.StructureID)
 		}
 		// TargetPosition is the resolved door tile — not the actor's start.
-		if want := (sim.Position{X: sim.PadX, Y: sim.PadY}); ev.TargetPosition == want {
+		if want := (sim.Position{X: 0, Y: 0}); ev.TargetPosition == want {
 			t.Errorf("TargetPosition unexpectedly equals the start origin %+v (no real goal resolved)", want)
 		}
 	})
@@ -252,7 +252,7 @@ func TestMoveActor_HappyPathPerKind(t *testing.T) {
 		{"structure enter", sim.NewStructureEnterDestination("inn"), sim.MoveDestinationStructureEnter},
 		{"structure visit", sim.NewStructureVisitDestination("inn"), sim.MoveDestinationStructureVisit},
 		{"object visit (bare prop)", sim.NewObjectVisitDestination("lamp"), sim.MoveDestinationObjectVisit},
-		{"position", sim.NewPositionDestination(sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5}), sim.MoveDestinationPosition},
+		{"position", sim.NewPositionDestination(sim.Position{X: 5, Y: 5}), sim.MoveDestinationPosition},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -294,7 +294,7 @@ func TestMoveActor_Rejections(t *testing.T) {
 		actor sim.ActorID
 		dest  sim.MoveDestination
 	}{
-		{"actor not found", "ghost", sim.NewPositionDestination(sim.Position{X: sim.PadX + 1, Y: sim.PadY + 1})},
+		{"actor not found", "ghost", sim.NewPositionDestination(sim.Position{X: 1, Y: 1})},
 		{"structure not found", "walker", sim.NewStructureEnterDestination("nowhere")},
 		{"entry policy closed", "walker", sim.NewStructureEnterDestination("well")},
 		{"doorless structure (open policy)", "walker", sim.NewStructureEnterDestination("gazebo")},
@@ -305,7 +305,7 @@ func TestMoveActor_Rejections(t *testing.T) {
 		// shares its id.
 		{"structure_enter on bare object 404s (no silent fallthrough)", "walker", sim.NewStructureEnterDestination("lamp")},
 		{"object_visit object not found", "walker", sim.NewObjectVisitDestination("nowhere-object")},
-		{"untraversable position", "walker", sim.NewPositionDestination(sim.Position{X: -5, Y: -5})},
+		{"untraversable position", "walker", sim.NewPositionDestination(sim.Position{X: -105, Y: -141})},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -366,19 +366,19 @@ func TestMoveActor_StructureVisitClosedStructureAllowed(t *testing.T) {
 // resolvable but unreachable.
 func TestMoveActor_NoPath(t *testing.T) {
 	terrain := makeAllGrassTerrain()
-	tx, ty := sim.PadX+20, sim.PadY+20
+	tx, ty := 20, 20
 	for dy := -1; dy <= 1; dy++ {
 		for dx := -1; dx <= 1; dx++ {
 			if dx == 0 && dy == 0 {
 				continue
 			}
-			terrain.Data[(ty+dy)*sim.StartMapW+(tx+dx)] = sim.TerrainDeepWater
+			terrain.Data[sim.StartArea().Index(tx+dx, ty+dy)] = sim.TerrainDeepWater
 		}
 	}
 	repo, handles := mem.NewRepository()
 	handles.Terrain.Seed(terrain)
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		"walker": {ID: "walker", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
+		"walker": {ID: "walker", Pos: sim.TilePos{X: 0, Y: 0}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {
@@ -412,7 +412,7 @@ func TestMoveActor_InHuddleRequiresLeaveFirst(t *testing.T) {
 		t.Fatal("walker not in a huddle after JoinHuddle")
 	}
 
-	_, err := w.Send(sim.MoveActor("walker", sim.NewPositionDestination(sim.Position{X: sim.PadX + 3, Y: sim.PadY + 3}), false, now))
+	_, err := w.Send(sim.MoveActor("walker", sim.NewPositionDestination(sim.Position{X: 3, Y: 3}), false, now))
 	if err == nil {
 		t.Fatal("expected MoveActor to reject an in-huddle actor without LeaveHuddleFirst")
 	}
@@ -443,7 +443,7 @@ func TestMoveActor_InHuddleRejectionPrecedesPathCheck(t *testing.T) {
 	// An untraversable destination — fails path resolution — issued by an
 	// in-huddle actor without LeaveHuddleFirst.
 	_, err := w.Send(sim.MoveActor("walker",
-		sim.NewPositionDestination(sim.Position{X: -5, Y: -5}), false, now))
+		sim.NewPositionDestination(sim.Position{X: -105, Y: -141}), false, now))
 	if err == nil {
 		t.Fatal("expected MoveActor to be rejected")
 	}
@@ -466,7 +466,7 @@ func TestMoveActor_LeaveHuddleFirst(t *testing.T) {
 	huddleBefore := huddleIDOf(t, w, "walker")
 
 	res, err := w.Send(sim.MoveActor("walker",
-		sim.NewPositionDestination(sim.Position{X: sim.PadX + 3, Y: sim.PadY + 3}), true, now))
+		sim.NewPositionDestination(sim.Position{X: 3, Y: 3}), true, now))
 	if err != nil {
 		t.Fatalf("MoveActor with LeaveHuddleFirst rejected: %v", err)
 	}
@@ -507,7 +507,7 @@ func TestMoveActor_Supersede(t *testing.T) {
 	}
 
 	second, err := w.Send(sim.MoveActor("walker",
-		sim.NewPositionDestination(sim.Position{X: sim.PadX + 4, Y: sim.PadY + 4}), false, now))
+		sim.NewPositionDestination(sim.Position{X: 4, Y: 4}), false, now))
 	if err != nil {
 		t.Fatalf("second MoveActor: %v", err)
 	}
@@ -567,11 +567,11 @@ func buildMembershipTestWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 		},
 	})
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		"homeowner": {ID: "homeowner", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
-		"spouse":    {ID: "spouse", Pos: sim.TilePos{X: sim.PadX + 1, Y: sim.PadY}, HomeStructureID: "cottage"},
-		"servant":   {ID: "servant", Pos: sim.TilePos{X: sim.PadX + 2, Y: sim.PadY}, WorkStructureID: "cottage"},
+		"homeowner": {ID: "homeowner", Pos: sim.TilePos{X: 0, Y: 0}},
+		"spouse":    {ID: "spouse", Pos: sim.TilePos{X: 1, Y: 0}, HomeStructureID: "cottage"},
+		"servant":   {ID: "servant", Pos: sim.TilePos{X: 2, Y: 0}, WorkStructureID: "cottage"},
 		"boarder": {
-			ID: "boarder", Pos: sim.TilePos{X: sim.PadX + 3, Y: sim.PadY},
+			ID: "boarder", Pos: sim.TilePos{X: 3, Y: 0},
 			RoomAccess: map[sim.RoomAccessKey]*sim.RoomAccess{
 				// A real lodger grant always carries a future ExpiresAt
 				// (AssignBedroomForLodger sets it = lodger_until); the lodger
@@ -585,7 +585,7 @@ func buildMembershipTestWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 				},
 			},
 		},
-		"stranger": {ID: "stranger", Pos: sim.TilePos{X: sim.PadX + 4, Y: sim.PadY}},
+		"stranger": {ID: "stranger", Pos: sim.TilePos{X: 4, Y: 0}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {
@@ -669,7 +669,7 @@ func TestMoveActor_OwnerOnlyEntry(t *testing.T) {
 
 // buildOutdoorTestWorld seeds a running world for StartOutdoorHuddle
 // tests: all-grass terrain, three actors clustered outdoors near tile
-// (PadX+10, PadY+10), one actor far away, and one actor seeded inside a
+// (10, 10), one actor far away, and one actor seeded inside a
 // structure (fails the outdoor area-bound check).
 func buildOutdoorTestWorld(t *testing.T) (*sim.World, context.CancelFunc, *eventRec) {
 	t.Helper()
@@ -679,12 +679,12 @@ func buildOutdoorTestWorld(t *testing.T) (*sim.World, context.CancelFunc, *event
 		"hut": {ID: "hut", DisplayName: "Hut"},
 	})
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		"ann": {ID: "ann", Pos: sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 10}},
-		"ben": {ID: "ben", Pos: sim.TilePos{X: sim.PadX + 11, Y: sim.PadY + 10}},
-		"cal": {ID: "cal", Pos: sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 11}},
-		"far": {ID: "far", Pos: sim.TilePos{X: sim.PadX + 50, Y: sim.PadY + 50}},
+		"ann": {ID: "ann", Pos: sim.TilePos{X: 10, Y: 10}},
+		"ben": {ID: "ben", Pos: sim.TilePos{X: 11, Y: 10}},
+		"cal": {ID: "cal", Pos: sim.TilePos{X: 10, Y: 11}},
+		"far": {ID: "far", Pos: sim.TilePos{X: 50, Y: 50}},
 		"indoorsy": {
-			ID: "indoorsy", Pos: sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 10},
+			ID: "indoorsy", Pos: sim.TilePos{X: 10, Y: 10},
 			InsideStructureID: "hut",
 		},
 	})
@@ -718,7 +718,7 @@ func worldCounts(t *testing.T, w *sim.World) (scenes, huddles int) {
 
 // outdoorAnchor is the encounter anchor used by the StartOutdoorHuddle
 // tests — ann sits exactly on it; ben and cal are one tile away.
-var outdoorAnchor = sim.Position{X: sim.PadX + 10, Y: sim.PadY + 10}
+var outdoorAnchor = sim.Position{X: 10, Y: 10}
 
 // TestStartOutdoorHuddle_HappyPath covers the atomic create-and-join: two
 // outdoor actors are minted into one area-bound scene + huddle, both get
@@ -877,7 +877,7 @@ func TestStartOutdoorHuddle_MoverLeavesHuddleAndKeepsWalking(t *testing.T) {
 
 	// ann is walking somewhere when the encounter fires.
 	if _, err := w.Send(sim.MoveActor("ann",
-		sim.NewPositionDestination(sim.Position{X: sim.PadX + 10, Y: sim.PadY + 20}), false, now)); err != nil {
+		sim.NewPositionDestination(sim.Position{X: 10, Y: 20}), false, now)); err != nil {
 		t.Fatalf("MoveActor ann: %v", err)
 	}
 	if _, err := w.Send(sim.StartOutdoorHuddle([]sim.ActorID{"ann", "ben"}, outdoorAnchor, 3, nil, now)); err != nil {
@@ -955,7 +955,7 @@ func TestMoveActor_WakesBeddedAgentNPC(t *testing.T) {
 		t.Fatalf("seed bedded walker: %v", err)
 	}
 
-	dest := sim.NewPositionDestination(sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5})
+	dest := sim.NewPositionDestination(sim.Position{X: 5, Y: 5})
 	if _, err := w.Send(sim.MoveActor("walker", dest, false, now)); err != nil {
 		t.Fatalf("MoveActor rejected: %v", err)
 	}

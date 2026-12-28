@@ -38,15 +38,15 @@ var bridgeCrossings = []bridgeCrossing{
 func bridgeGrid(t *testing.T, c bridgeCrossing, asset *sim.Asset, pos sim.WorldPos) *sim.WalkGrid {
 	t.Helper()
 	terrain := makeAllGrassTerrain()
-	for y := 0; y < sim.StartMapH; y++ {
-		for x := sim.PadX + c.x0; x <= sim.PadX+c.x1; x++ {
-			terrain.Data[y*sim.StartMapW+x] = sim.TerrainShallowWater
+	for y := sim.StartMapY; y < sim.StartMapY+sim.StartMapH; y++ {
+		for x := c.x0; x <= c.x1; x++ {
+			terrain.Data[sim.StartArea().Index(x, y)] = sim.TerrainShallowWater
 		}
 	}
 	for y := c.roadY0; y <= c.roadY1; y++ {
 		for x := c.x0 - 12; x <= c.x1+12; x++ {
 			if x < c.x0 || x > c.x1 {
-				terrain.Data[(sim.PadY+y)*sim.StartMapW+sim.PadX+x] = sim.TerrainCobblestone
+				terrain.Data[sim.StartArea().Index(x, y)] = sim.TerrainCobblestone
 			}
 		}
 	}
@@ -72,13 +72,13 @@ func bridgeGrid(t *testing.T, c bridgeCrossing, asset *sim.Asset, pos sim.WorldP
 	return res.(*sim.WalkGrid)
 }
 
-// walkableWater lists the stream tiles (village tile coordinates) the grid
+// walkableWater lists the stream tiles (tiles) the grid
 // lets a walker onto, within six rows of the road.
 func walkableWater(g *sim.WalkGrid, c bridgeCrossing) map[[2]int]bool {
 	out := map[[2]int]bool{}
 	for y := c.roadY0 - 6; y <= c.roadY1+6; y++ {
 		for x := c.x0; x <= c.x1; x++ {
-			if g.CanWalk(sim.PadX+x, sim.PadY+y) {
+			if g.CanWalk(x, y) {
 				out[[2]int{x, y}] = true
 			}
 		}
@@ -118,15 +118,15 @@ func TestPaintedBridgeCarriesTheRoadAndOnlyTheRoad(t *testing.T) {
 				}
 			}
 			// The road crosses on both grids, over water only on its rows.
-			west := sim.GridPoint{X: sim.PadX + c.x0 - 4, Y: sim.PadY + c.roadY1}
-			east := sim.GridPoint{X: sim.PadX + c.x1 + 4, Y: sim.PadY + c.roadY1}
+			west := sim.GridPoint{X: c.x0 - 4, Y: c.roadY1}
+			east := sim.GridPoint{X: c.x1 + 4, Y: c.roadY1}
 			for label, g := range map[string]*sim.WalkGrid{"before": before, "after": after} {
 				path := sim.FindPath(g, west, east)
 				if path == nil {
 					t.Fatalf("%s: no path across the stream", label)
 				}
 				for _, p := range path {
-					x, y := p.X-sim.PadX, p.Y-sim.PadY
+					x, y := p.X, p.Y
 					if x >= c.x0 && x <= c.x1 && (y < c.roadY0 || y > c.roadY1) {
 						t.Errorf("%s: the path crosses the water off the road at (%d, %d)", label, x, y)
 					}

@@ -325,14 +325,14 @@ func TestTheMorningAfterABooking(t *testing.T) {
 	person := func(id sim.ActorID, name string, x int) *sim.Actor {
 		return &sim.Actor{
 			ID: id, DisplayName: name, Kind: sim.KindNPCStateful, State: sim.StateIdle, Coins: 50,
-			Pos: sim.TilePos{X: x, Y: 112}, RecentActions: sim.NewRingBuffer[sim.Action](4),
+			Pos: sim.TilePos{X: x, Y: -24}, RecentActions: sim.NewRingBuffer[sim.Action](4),
 		}
 	}
-	josiah := person(leftShopJosiah, "Josiah Thorne", 130)
+	josiah := person(leftShopJosiah, "Josiah Thorne", 30)
 	josiah.WorkStructureID = leftShopStore
 	josiah.ScheduleStartMin, josiah.ScheduleEndMin = intPtr(9*60), intPtr(21*60)
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		leftShopLewis: person(leftShopLewis, "Lewis Walker", 125), leftShopJosiah: josiah,
+		leftShopLewis: person(leftShopLewis, "Lewis Walker", 25), leftShopJosiah: josiah,
 	})
 	handles.LaborContracts.Seed(map[sim.LaborID]*sim.LaborOffer{39: {
 		ID: 39, WorkerID: leftShopLewis, EmployerID: leftShopJosiah, Reward: 10, DurationMin: 240,

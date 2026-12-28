@@ -22,7 +22,7 @@ func buildRestFloorWorld(t *testing.T, actors ...*sim.Actor) (*sim.World, contex
 	})
 	handles.VillageObjects.Seed(map[sim.VillageObjectID]*sim.VillageObject{
 		"oak": {ID: "oak", DisplayName: "Oak", AssetID: "oak-tree",
-			Pos: sim.TileToWorld(sim.GridPoint{X: sim.PadX + 20, Y: sim.PadY + 10}),
+			Pos: sim.TileToWorld(sim.GridPoint{X: 20, Y: 10}),
 			Refreshes: []*sim.ObjectRefresh{
 				{Attribute: "tiredness", Amount: -8},
 			}},
@@ -50,7 +50,7 @@ func eligibleVagrant() *sim.Actor {
 	return &sim.Actor{
 		ID:               "vagrant",
 		Kind:             sim.KindNPCShared,
-		Pos:              sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 10},
+		Pos:              sim.TilePos{X: 10, Y: 10},
 		Needs:            map[sim.NeedKey]int{"tiredness": sim.NeedMax},
 		ScheduleStartMin: intp(720),
 		ScheduleEndMin:   intp(720),
@@ -187,7 +187,7 @@ func TestRouteHomelessToRest_NoTwoActorsSameSlot(t *testing.T) {
 	a := eligibleVagrant()
 	b := eligibleVagrant()
 	b.ID = "vagrant-b"
-	b.Pos = sim.TilePos{X: sim.PadX + 11, Y: sim.PadY + 10} // beside the first
+	b.Pos = sim.TilePos{X: 11, Y: 10} // beside the first
 	w, cancel := buildRestFloorWorld(t, a, b)
 	defer cancel()
 

@@ -15,7 +15,7 @@ import (
 //   - "house" asset with a door at (0, 2) (matches MoveActor tests).
 //   - Two lamp objects (lamp-A/B) on the lamplighter-target path —
 //     used for route-candidate fixtures.
-//   - One actor "lamp" seeded at the pad origin with HomeStructureID
+//   - One actor "lamp" seeded at world (0,0) with HomeStructureID
 //     set to "home" (a tagged house structure).
 func buildRouteTestWorld(t *testing.T) (*sim.World, func()) {
 	t.Helper()
@@ -63,7 +63,7 @@ func buildRouteTestWorld(t *testing.T) (*sim.World, func()) {
 			ID:              "lamp",
 			DisplayName:     "Lamplighter",
 			Kind:            sim.KindNPCShared,
-			Pos:             sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 10},
+			Pos:             sim.TilePos{X: 10, Y: 10},
 			HomeStructureID: "home",
 			Attributes: map[string][]byte{
 				sim.AttrLamplighter: {},
@@ -414,10 +414,10 @@ func TestBeatRoute_ArrivalElsewhereIsANoOp(t *testing.T) {
 
 	// His own move_to completed at a tile that is no stop on the circuit;
 	// finishArrival cleared MoveIntent before emitting ActorArrived. The seed tile
-	// (PadX+10, PadY+10) is a proven non-stop tile (see the re-walk test above).
+	// (10, 10) is a proven non-stop tile (see the re-walk test above).
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		a := world.Actors["lamp"]
-		a.Pos = sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 10}
+		a.Pos = sim.TilePos{X: 10, Y: 10}
 		a.MoveIntent = nil
 		return nil, nil
 	}}); err != nil {
@@ -591,16 +591,16 @@ func TestBuildRouteStops_GreedyNearestNeighbor(t *testing.T) {
 			if err != nil {
 				return nil, err
 			}
-			// Cursor at pad origin. Candidate A is far, B is near.
-			// Cursor at (PadX+15, PadY+15) — equidistant in pixels to
-			// (320,320) is tile (PadX+10, PadY+10) [5 away], and to
-			// (960,320) is tile (PadX+30, PadY+10) [15 away]. The
+			// Cursor at world (0,0). Candidate A is far, B is near.
+			// Cursor at (15, 15) — equidistant in pixels to
+			// (320,320) is tile (10, 10) [5 away], and to
+			// (960,320) is tile (30, 10) [15 away]. The
 			// nearer tile must be visited first.
 			cands := []sim.RouteCandidate{
 				{ObjectID: "far", NewState: "x", WorldX: 960, WorldY: 320},
 				{ObjectID: "near", NewState: "x", WorldX: 320, WorldY: 320},
 			}
-			stops := sim.BuildRouteStopsForTest(world, grid, sim.PadX+15, sim.PadY+15, cands)
+			stops := sim.BuildRouteStopsForTest(world, grid, 15, 15, cands)
 			return result{stops: stops}, nil
 		},
 	})
@@ -644,7 +644,7 @@ func TestBuildRouteStops_PrefersLoiterPin(t *testing.T) {
 			cands := []sim.RouteCandidate{
 				{ObjectID: "lamp-A", NewState: "unlit", WorldX: 640, WorldY: 320},
 			}
-			return sim.BuildRouteStopsForTest(world, grid, sim.PadX+10, sim.PadY+10, cands), nil
+			return sim.BuildRouteStopsForTest(world, grid, 10, 10, cands), nil
 		},
 	})
 	if err != nil {
@@ -1353,7 +1353,7 @@ func moveOffEveryStop(t *testing.T, w *sim.World, id sim.ActorID) {
 	t.Helper()
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		a := world.Actors[id]
-		a.Pos = sim.TilePos{X: sim.PadX + 40, Y: sim.PadY + 40}
+		a.Pos = sim.TilePos{X: 40, Y: 40}
 		a.InsideStructureID = ""
 		a.MoveIntent = nil
 		return nil, nil
@@ -1428,7 +1428,7 @@ func TestRouteStopReached_LoiterStopCountsFromInside(t *testing.T) {
 		stop.ObjectID = "home" // a structure-backed placement
 		stop.EnterStructureID = ""
 		a := world.Actors["lamp"]
-		a.Pos = sim.TilePos{X: sim.PadX + 40, Y: sim.PadY + 40} // far from the pin
+		a.Pos = sim.TilePos{X: 40, Y: 40} // far from the pin
 		a.InsideStructureID = "home"
 		beatInside = sim.RouteStopReached(world, route, a, stop)
 		a.InsideStructureID = ""

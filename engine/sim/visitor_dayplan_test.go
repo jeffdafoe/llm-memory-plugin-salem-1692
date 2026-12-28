@@ -362,7 +362,7 @@ func TestRecordVisitorArrival(t *testing.T) {
 			for _, a := range world.Actors {
 				if a.WorkStructureID == smithy {
 					a.InsideStructureID = ""
-					a.Pos = sim.TilePos{X: sim.PadX + 1, Y: sim.PadY + 1} // keeper wandered far off
+					a.Pos = sim.TilePos{X: 1, Y: 1} // keeper wandered far off
 				}
 			}
 			return nil, nil
@@ -534,7 +534,7 @@ func TestVisitorPacingRecordsCallAfterKeeperReturns(t *testing.T) {
 			t.Fatalf("move keeper: %v", err)
 		}
 	}
-	moveKeeper(t, "", sim.TilePos{X: sim.PadX + 1, Y: sim.PadY + 1})
+	moveKeeper(t, "", sim.TilePos{X: 1, Y: 1})
 
 	// He walks in and comes to rest at the forge while the smith is away. The arrival
 	// fires and finds nobody to call on.
@@ -708,7 +708,7 @@ func TestSellErrandSettlesOnDelivery(t *testing.T) {
 				// He must WORK at the errand counterparty: delivery is credited only when
 				// the shipment reaches that business, not merely when it leaves the factor.
 				WorkStructureID: "tavern",
-				Pos:             sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 4},
+				Pos:             sim.TilePos{X: 5, Y: 4},
 				Needs:           sim.SeedVisitorNeedsForTest(),
 				Inventory:       map[sim.ItemKind]int{},
 			}
@@ -717,7 +717,7 @@ func TestSellErrandSettlesOnDelivery(t *testing.T) {
 				DisplayName: "Daniel Holcomb the factor",
 				Kind:        sim.KindNPCShared,
 				LLMAgent:    sim.VisitorAgentName,
-				Pos:         sim.TilePos{X: sim.PadX + 4, Y: sim.PadY + 4},
+				Pos:         sim.TilePos{X: 4, Y: 4},
 				Needs:       sim.SeedVisitorNeedsForTest(),
 				Inventory:   map[sim.ItemKind]int{iron: shipment},
 				VisitorState: &sim.VisitorState{

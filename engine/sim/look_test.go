@@ -9,20 +9,20 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/mem"
 )
 
-// lookWorld loads a village with a stone at tile (50, 50) whose visitors stand at
-// its foot, and a wide thing at (80, 80) whose visitors stand six tiles off.
+// lookWorld loads a village with a stone at tile (-50, -86) whose visitors stand at
+// its foot, and a wide thing at (-20, -56) whose visitors stand six tiles off.
 func lookWorld(t *testing.T) *sim.World {
 	t.Helper()
 	repo, h := mem.NewRepository()
 	at := func(x, y int) sim.WorldPos {
-		return sim.WorldPos{X: float64(x-sim.PadX)*sim.TileSize + 5, Y: float64(y-sim.PadY)*sim.TileSize + 5}
+		return sim.WorldPos{X: float64(x)*sim.TileSize + 5, Y: float64(y)*sim.TileSize + 5}
 	}
 	pin := func(n int) *int { return &n }
 	h.VillageObjects.Seed(map[sim.VillageObjectID]*sim.VillageObject{
-		"stone": {ID: "stone", Pos: at(50, 50), LoiterOffsetX: pin(0), LoiterOffsetY: pin(1)},
-		"wide":  {ID: "wide", Pos: at(80, 80), LoiterOffsetX: pin(0), LoiterOffsetY: pin(6)},
-		"plain": {ID: "plain", Pos: at(50, 52)},
-		"blank": {ID: "blank", Pos: at(51, 51)},
+		"stone": {ID: "stone", Pos: at(-50, -86), LoiterOffsetX: pin(0), LoiterOffsetY: pin(1)},
+		"wide":  {ID: "wide", Pos: at(-20, -56), LoiterOffsetX: pin(0), LoiterOffsetY: pin(6)},
+		"plain": {ID: "plain", Pos: at(-50, -84)},
+		"blank": {ID: "blank", Pos: at(-49, -85)},
 	})
 	h.Looks.Seed(map[sim.TextKey]string{
 		{Group: "yard", Index: 1, Language: "en"}: "# A NAME",
@@ -37,7 +37,7 @@ func lookWorld(t *testing.T) *sim.World {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.Actors["pc"] = &sim.Actor{ID: "pc", Kind: sim.KindPC, Pos: sim.TilePos{X: 50, Y: 51}}
+	w.Actors["pc"] = &sim.Actor{ID: "pc", Kind: sim.KindPC, Pos: sim.TilePos{X: -50, Y: -85}}
 	return w
 }
 
@@ -61,16 +61,16 @@ func TestLookAt(t *testing.T) {
 		x, y int
 		near bool
 	}{
-		{"stone", 53, 50, true}, {"stone", 54, 50, false}, {"stone", 50, 46, false},
+		{"stone", -47, -86, true}, {"stone", -46, -86, false}, {"stone", -50, -90, false},
 		// Beside where the visitors of the wide thing stand, far from its own tile.
-		{"wide", 81, 88, true}, {"wide", 80, 89, false},
+		{"wide", -19, -48, true}, {"wide", -20, -47, false},
 	} {
 		w.Actors["pc"].Pos = sim.TilePos{X: c.x, Y: c.y}
 		if _, err := look(c.id); (err == nil) != c.near || (err != nil && !errors.Is(err, sim.ErrLookTooFar)) {
 			t.Errorf("%s from (%d, %d): %v, want near = %v", c.id, c.x, c.y, err, c.near)
 		}
 	}
-	w.Actors["pc"].Pos = sim.TilePos{X: 50, Y: 51}
+	w.Actors["pc"].Pos = sim.TilePos{X: -50, Y: -85}
 	w.Actors["pc"].InsideStructureID = "house"
 	if _, err := look("stone"); !errors.Is(err, sim.ErrLookTooFar) {
 		t.Errorf("from inside a house: %v, want ErrLookTooFar", err)

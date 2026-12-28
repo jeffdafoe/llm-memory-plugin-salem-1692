@@ -64,7 +64,7 @@ func doorway(a *sim.Asset, at sim.TilePos) box {
 // the map the client repeats the last tile.
 func drawnTile(pos sim.WorldPos) sim.TilePos {
 	t := sim.WorldPos{X: pos.X - halfTile, Y: pos.Y - halfTile}.Tile()
-	return sim.TilePos{X: min(max(t.X, 0), mapW-1), Y: min(max(t.Y, 0), mapH-1)}
+	return sim.TilePos{X: min(max(t.X, west), east), Y: min(max(t.Y, north), south)}
 }
 
 // scenery is what loose things must not hide.

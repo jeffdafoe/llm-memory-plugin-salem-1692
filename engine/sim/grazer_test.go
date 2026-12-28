@@ -107,9 +107,9 @@ func buildPenWithGate(t *testing.T, w *sim.World, x1, y1, x2, y2, gapX int) sim.
 // TestGrazerWalkGrid: gate footprint tiles are impassable on the grazer grid,
 // walkable on the standard grid; everywhere else the two grids are identical.
 func TestGrazerWalkGrid(t *testing.T) {
-	inside := sim.TilePos{X: sim.PadX + 12, Y: sim.PadY + 12}
+	inside := sim.TilePos{X: 12, Y: 12}
 	w := buildGrazerWorld(t, inside)
-	buildPenWithGate(t, w, sim.PadX+10, sim.PadY+10, sim.PadX+15, sim.PadY+14, sim.PadX+12)
+	buildPenWithGate(t, w, 10, 10, 15, 14, 12)
 
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		std, err := sim.BuildWalkGrid(world)
@@ -120,21 +120,21 @@ func TestGrazerWalkGrid(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		for _, gx := range []int{sim.PadX + 12, sim.PadX + 13} {
-			if !std.CanWalk(gx, sim.PadY+10) {
+		for _, gx := range []int{12, 13} {
+			if !std.CanWalk(gx, 10) {
 				t.Errorf("standard grid: gate tile (%d) should be walkable", gx)
 			}
-			if grz.CanWalk(gx, sim.PadY+10) {
+			if grz.CanWalk(gx, 10) {
 				t.Errorf("grazer grid: gate tile (%d) should be impassable", gx)
 			}
 		}
 		// A fence tile is blocked on both; open ground identical on both.
-		if std.CanWalk(sim.PadX+10, sim.PadY+10) || grz.CanWalk(sim.PadX+10, sim.PadY+10) {
+		if std.CanWalk(10, 10) || grz.CanWalk(10, 10) {
 			t.Error("fence corner should be impassable on both grids")
 		}
 		diff := 0
-		for y := 0; y < sim.StartMapH; y++ {
-			for x := 0; x < sim.StartMapW; x++ {
+		for y := sim.StartMapY; y < sim.StartMapY+sim.StartMapH; y++ {
+			for x := sim.StartMapX; x < sim.StartMapX+sim.StartMapW; x++ {
 				if std.CostAt(x, y) != grz.CostAt(x, y) {
 					diff++
 				}
@@ -154,10 +154,10 @@ func TestGrazerWalkGrid(t *testing.T) {
 // — while a villager paths from outside to the pen centre through the gate.
 // Deleting a fence segment then lets the region grow past the pen.
 func TestGrazerPennedRegionAndVillagerPassage(t *testing.T) {
-	inside := sim.TilePos{X: sim.PadX + 12, Y: sim.PadY + 12}
+	inside := sim.TilePos{X: 12, Y: 12}
 	w := buildGrazerWorld(t, inside)
 	// Pen ring 10..15 × 10..14 → interior 11..14 × 11..13 = 12 tiles.
-	buildPenWithGate(t, w, sim.PadX+10, sim.PadY+10, sim.PadX+15, sim.PadY+14, sim.PadX+12)
+	buildPenWithGate(t, w, 10, 10, 15, 14, 12)
 
 	res, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		cow := world.Actors[cowID]
@@ -166,7 +166,7 @@ func TestGrazerPennedRegionAndVillagerPassage(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		outside := sim.GridPoint{X: sim.PadX + 30, Y: sim.PadY + 30}
+		outside := sim.GridPoint{X: 30, Y: 30}
 		villagerPath := sim.FindPath(std, outside, sim.GridPoint{X: inside.X, Y: inside.Y})
 		return []int{len(region), len(villagerPath)}, nil
 	}})
@@ -187,7 +187,7 @@ func TestGrazerPennedRegionAndVillagerPassage(t *testing.T) {
 		for id, obj := range world.VillageObjects {
 			if obj != nil && obj.AssetID == fenceTestAssetID {
 				tile := obj.Pos.Tile()
-				if tile.X == sim.PadX+15 && tile.Y == sim.PadY+12 {
+				if tile.X == 15 && tile.Y == 12 {
 					_, err := sim.DeleteVillageObject(id).Fn(world)
 					return nil, err
 				}
@@ -213,9 +213,9 @@ func TestGrazerPennedRegionAndVillagerPassage(t *testing.T) {
 // the destination stays inside the pen. Delta-based (MoveIntent captured
 // before), asserts outside Command.Fn per the waterfowl harness convention.
 func TestGrazerTickerAmblesWithinPen(t *testing.T) {
-	inside := sim.TilePos{X: sim.PadX + 12, Y: sim.PadY + 12}
+	inside := sim.TilePos{X: 12, Y: 12}
 	w := buildGrazerWorld(t, inside)
-	buildPenWithGate(t, w, sim.PadX+10, sim.PadY+10, sim.PadX+15, sim.PadY+14, sim.PadX+12)
+	buildPenWithGate(t, w, 10, 10, 15, 14, 12)
 
 	now := time.Now()
 	if _, err := w.Send(sim.EvaluateGrazerTick(now)); err != nil {
@@ -249,7 +249,7 @@ func TestGrazerTickerAmblesWithinPen(t *testing.T) {
 	if !ok {
 		t.Fatal("cow has no move intent after its dwell elapsed — the amble never dispatched")
 	}
-	if dest[0] < sim.PadX+11 || dest[0] > sim.PadX+14 || dest[1] < sim.PadY+11 || dest[1] > sim.PadY+13 {
+	if dest[0] < 11 || dest[0] > 14 || dest[1] < 11 || dest[1] > 13 {
 		t.Errorf("amble destination (%d,%d) is outside the pen interior", dest[0], dest[1])
 	}
 }
@@ -258,14 +258,14 @@ func TestGrazerTickerAmblesWithinPen(t *testing.T) {
 // cow sprite is not a grazer (walks the standard grid, may stand on a gate
 // tile); the decorative cow is refused a teleport onto a gate tile.
 func TestGrazerGates(t *testing.T) {
-	inside := sim.TilePos{X: sim.PadX + 12, Y: sim.PadY + 12}
+	inside := sim.TilePos{X: 12, Y: 12}
 	w := buildGrazerWorld(t, inside)
-	buildPenWithGate(t, w, sim.PadX+10, sim.PadY+10, sim.PadX+15, sim.PadY+14, sim.PadX+12)
+	buildPenWithGate(t, w, 10, 10, 15, 14, 12)
 
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.Actors["npc-in-cow-suit"] = &sim.Actor{
 			ID: "npc-in-cow-suit", DisplayName: "Impostor", Kind: sim.KindNPCStateful,
-			SpriteID: cowSpriteID, Pos: sim.Position{X: sim.PadX + 30, Y: sim.PadY + 30},
+			SpriteID: cowSpriteID, Pos: sim.Position{X: 30, Y: 30},
 		}
 		if sim.ActorIsGrazer(world, world.Actors["npc-in-cow-suit"]) {
 			t.Error("a stateful NPC in a cow sprite must not be a grazer")
@@ -278,7 +278,7 @@ func TestGrazerGates(t *testing.T) {
 		t.Fatalf("kind gate: %v", err)
 	}
 
-	gateTile := sim.Position{X: sim.PadX + 12, Y: sim.PadY + 10}
+	gateTile := sim.Position{X: 12, Y: 10}
 	if _, err := w.Send(sim.SetActorPosition(cowID, gateTile, time.Now())); err == nil {
 		t.Error("teleporting the cow onto a gate tile should be refused")
 	}
@@ -295,9 +295,9 @@ func TestGrazerGates(t *testing.T) {
 // "ambient" behavior (LLM-593), so this regresses loudly if that filtering
 // ever changes shape.
 func TestGrazerLeavesNoHistory(t *testing.T) {
-	inside := sim.TilePos{X: sim.PadX + 12, Y: sim.PadY + 12}
+	inside := sim.TilePos{X: 12, Y: 12}
 	w := buildGrazerWorld(t, inside)
-	buildPenWithGate(t, w, sim.PadX+10, sim.PadY+10, sim.PadX+15, sim.PadY+14, sim.PadX+12)
+	buildPenWithGate(t, w, 10, 10, 15, 14, 12)
 	ctx, cancelCascade := context.WithCancel(context.Background())
 	t.Cleanup(cancelCascade)
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {

@@ -19,7 +19,7 @@ func TestStopMove_ClearsIntentAndEmitsCancelled(t *testing.T) {
 
 	// Put the walker in motion (no locomotion ticker runs in this harness, so
 	// the MoveIntent persists until we stop it).
-	dest := sim.NewPositionDestination(sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5})
+	dest := sim.NewPositionDestination(sim.Position{X: 5, Y: 5})
 	if _, err := w.Send(sim.MoveActor("walker", dest, false, now)); err != nil {
 		t.Fatalf("MoveActor rejected: %v", err)
 	}

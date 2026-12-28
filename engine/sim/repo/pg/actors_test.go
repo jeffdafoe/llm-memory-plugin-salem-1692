@@ -437,7 +437,7 @@ func TestActorsRepo_LoadAll_HappyPath(t *testing.T) {
 	if a.DisplayName != "Mira" {
 		t.Errorf("actA DisplayName = %q", a.DisplayName)
 	}
-	if a.Pos != (sim.VillageTile{X: 5, Y: 10}).Grid() {
+	if a.Pos != (sim.TilePos{X: 5, Y: 10}) {
 		t.Errorf("actA pos = (%d,%d)", a.Pos.X, a.Pos.Y)
 	}
 	if string(a.InsideStructureID) != insideStr {
@@ -761,7 +761,7 @@ func TestActorsRepo_SaveSnapshot_FullActor(t *testing.T) {
 		actA: {
 			ID:                 actA,
 			DisplayName:        "Mira",
-			Pos:                sim.VillageTile{X: 5, Y: 10}.Grid(),
+			Pos:                sim.TilePos{X: 5, Y: 10},
 			InsideStructureID:  "00000000-0000-0000-0000-1111aaaaaaaa",
 			CurrentHuddleID:    "00000000-0000-0000-0000-2222bbbbbbbb",
 			InsideRoomID:       42,
@@ -810,7 +810,7 @@ func TestActorsRepo_SaveSnapshot_BareActor(t *testing.T) {
 
 	mock.ExpectExec(`INSERT INTO actor `).
 		WithArgs(
-			actB, "Bare", -sim.PadX, -sim.PadY,
+			actB, "Bare", 0, 0,
 			nil, nil, nil, // InsideStructureID, CurrentHuddleID, InsideRoomID
 			nil, nil, // Home/Work StructureID
 			20, nil, nil, nil, // Coins, LLMAgent, Role, LoginUsername
@@ -877,7 +877,7 @@ func TestActorsRepo_SaveSnapshot_WokenKeeperIsSavedAsleep(t *testing.T) {
 
 	mock.ExpectExec(`INSERT INTO actor `).
 		WithArgs(
-			actB, "Bare", -sim.PadX, -sim.PadY,
+			actB, "Bare", 0, 0,
 			inn, nil, int64(7), // InsideStructureID, CurrentHuddleID, InsideRoomID: back in the staff room
 			nil, nil, // Home/Work StructureID
 			20, nil, nil, nil, // Coins, LLMAgent, Role, LoginUsername
@@ -1034,7 +1034,7 @@ func TestActorsRepo_SaveSnapshot_ZeroQtyInventoryDropped(t *testing.T) {
 
 	mock.ExpectExec(`INSERT INTO actor `).
 		WithArgs(
-			actA, "Mira", -sim.PadX, -sim.PadY,
+			actA, "Mira", 0, 0,
 			nil, nil, nil,
 			nil, nil,
 			20, nil, nil, nil,
@@ -1116,7 +1116,7 @@ func TestActorsRepo_SaveSnapshot_ToolWearUsesLeft(t *testing.T) {
 
 	mock.ExpectExec(`INSERT INTO actor `).
 		WithArgs(
-			actA, "Mira", -sim.PadX, -sim.PadY,
+			actA, "Mira", 0, 0,
 			nil, nil, nil,
 			nil, nil,
 			20, nil, nil, nil,
@@ -1668,7 +1668,7 @@ func TestActorsRepo_SaveSnapshot_Continuity(t *testing.T) {
 	expectActorSaveSnapshotPrelude(mock, 701)
 	mock.ExpectExec(`INSERT INTO actor `).
 		WithArgs(
-			actA, "Hannah", -sim.PadX, -sim.PadY,
+			actA, "Hannah", 0, 0,
 			nil, nil, nil,
 			nil, nil,
 			20, nil, nil, nil,
@@ -1787,7 +1787,7 @@ func TestActorsRepo_SaveSnapshot_EmptySalientFacts(t *testing.T) {
 	expectActorSaveSnapshotPrelude(mock, 702)
 	mock.ExpectExec(`INSERT INTO actor `).
 		WithArgs(
-			actA, "Hannah", -sim.PadX, -sim.PadY,
+			actA, "Hannah", 0, 0,
 			nil, nil, nil, nil, nil,
 			20, nil, nil, nil,
 			nil, nil,
@@ -1977,7 +1977,7 @@ func TestActorsRepo_SaveSnapshot_AcquaintanceMultibyteWithinLimit(t *testing.T) 
 	expectActorSaveSnapshotPrelude(mock, 706)
 	mock.ExpectExec(`INSERT INTO actor `).
 		WithArgs(
-			actA, "Hannah", -sim.PadX, -sim.PadY,
+			actA, "Hannah", 0, 0,
 			nil, nil, nil, nil, nil,
 			20, nil, nil, nil,
 			nil, nil,
@@ -2257,7 +2257,7 @@ func TestActorsRepo_SaveSnapshot_Slice3(t *testing.T) {
 	expectActorSaveSnapshotPrelude(mock, 710)
 	mock.ExpectExec(`INSERT INTO actor `).
 		WithArgs(
-			actA, "Hannah", -sim.PadX, -sim.PadY,
+			actA, "Hannah", 0, 0,
 			nil, nil, nil,
 			nil, nil,
 			20, nil, nil, nil,
@@ -2570,7 +2570,7 @@ func TestMoveDestinationCodec(t *testing.T) {
 		sim.NewStructureEnterDestination("struct-1"),
 		sim.NewStructureVisitDestination("struct-2"),
 		sim.NewObjectVisitDestination("obj-1"),
-		sim.NewPositionDestination(sim.Position{X: 87, Y: 145}),
+		sim.NewPositionDestination(sim.Position{X: -13, Y: 9}),
 	} {
 		blob := encodeMoveDestination(&sim.MoveIntent{Destination: want})
 		raw, ok := blob.([]byte)

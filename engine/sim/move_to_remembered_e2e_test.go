@@ -44,7 +44,7 @@ func buildRememberedTestWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 		"tavern": {ID: "tavern", DisplayName: "The Tavern"},
 	})
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		"walker": {ID: "walker", DisplayName: "Walker", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
+		"walker": {ID: "walker", DisplayName: "Walker", Pos: sim.TilePos{X: 0, Y: 0}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {

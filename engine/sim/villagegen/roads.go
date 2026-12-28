@@ -88,22 +88,22 @@ func (r *roadmaker) highways() error {
 	}
 	var ways []way
 	for edge := 0; edge < 4; edge++ {
-		length := mapW
+		length, first := mapW, west
 		if edge >= 2 {
-			length = mapH
+			length, first = mapH, north
 		}
-		aim := length/5 + b.rng.IntN(length*3/5)
+		aim := first + length/5 + b.rng.IntN(length*3/5)
 		goal := func(t sim.TilePos) bool {
 			along, atEdge := t.X, false
 			switch edge {
 			case 0:
-				atEdge = t.Y == 0
+				atEdge = t.Y == north
 			case 1:
-				atEdge = t.Y == mapH-1
+				atEdge = t.Y == south
 			case 2:
-				along, atEdge = t.Y, t.X == 0
+				along, atEdge = t.Y, t.X == west
 			case 3:
-				along, atEdge = t.Y, t.X == mapW-1
+				along, atEdge = t.Y, t.X == east
 			}
 			return atEdge && max(along-aim, aim-along) <= length/5
 		}
@@ -213,7 +213,7 @@ func (r *roadmaker) survey() {
 	r.reached = make([]float64, mapW*mapH)
 	r.came = make([]int, mapW*mapH)
 	for i := range r.prices {
-		r.prices[i] = r.cost(sim.TilePos{X: i % mapW, Y: i / mapW})
+		r.prices[i] = r.cost(tileAt(i))
 	}
 }
 
@@ -248,7 +248,7 @@ func (r *roadmaker) cost(t sim.TilePos) float64 {
 
 // hill is the height of the ground at t, 0 to 1, smooth between the hills.
 func (r *roadmaker) hill(t sim.TilePos) float64 {
-	x, y := float64(t.X)/hillSize, float64(t.Y)/hillSize
+	x, y := float64(t.X-west)/hillSize, float64(t.Y-north)/hillSize
 	i, j := int(x), int(y)
 	fx, fy := x-float64(i), y-float64(j)
 	top := r.hills[j][i]*(1-fx) + r.hills[j][i+1]*fx
@@ -345,11 +345,11 @@ func (r *roadmaker) find(from sim.TilePos, goal func(sim.TilePos) bool) ([]sim.T
 		if s.cost > r.reached[s.at] {
 			continue
 		}
-		at := sim.TilePos{X: s.at % mapW, Y: s.at / mapW}
+		at := tileAt(s.at)
 		if goal(at) {
 			var path []sim.TilePos
 			for i := s.at; i >= 0; i = r.came[i] {
-				path = append(path, sim.TilePos{X: i % mapW, Y: i / mapW})
+				path = append(path, tileAt(i))
 			}
 			slices.Reverse(path)
 			return path, s.cost

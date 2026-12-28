@@ -9,17 +9,18 @@ import "math"
 // type level so mixing them is a COMPILE error rather than a silently-wrong
 // runtime calc (the recurring tile-vs-pixel unit bug):
 //
-//   - TilePos  — the number of a tile. World (0,0) is tile (PadX, PadY). This is
-//     the space Actor.Pos, the WalkGrid, and pathfinding work in.
+//   - TilePos  — a tile, counted from world (0,0): tile (0,0) has that point in its
+//     north-west corner, and west and north of it the numbers are negative. This is
+//     the space Actor.Pos, the WalkGrid, and pathfinding work in, and what is saved,
+//     sent, drawn on the map and shown to people and agents (LLM-1611). There is no
+//     other way to count tiles.
 //   - WorldPos — a world-pixel coordinate. This is the space VillageObject.Pos
 //     and the client wire use.
 //
-// A third type, VillageTile, is only for what is SAVED: the same tiles as
-// TilePos, counted from world (0,0).
-//
-// The number of a tile never changes. A village whose land grows to the north or the
-// west gets tiles with numbers below 0 (LLM-1611). So a tile number is not a place in
-// the land's bytes: Area.Index gives that, and Area.Has says if a tile is on the map.
+// The number of a tile never changes. Where the land of a village begins and how large
+// it is belongs to the village, and it can grow on each side. So a tile number is not a
+// place in the land's bytes: Area.Index gives that, and Area.Has says if a tile is on the
+// map.
 //
 // You cannot subtract or compare across spaces directly; convert explicitly
 // with WorldPos.Tile() / TilePos.Center(). The legacy free functions
@@ -27,9 +28,8 @@ import "math"
 // legacy point types GridPoint / Position / PathPoint are aliases of the
 // canonical types (so existing call sites keep compiling during migration).
 
-// TilePos is the number of a tile. The PadX/PadY offset is baked in (world (0,0)
-// is tile (PadX, PadY)) — the same convention the WalkGrid and Actor.Pos use, so a
-// WorldPos.Tile() result is directly comparable to an actor's position.
+// TilePos is a tile, counted from world (0,0). A WorldPos.Tile() result is directly
+// comparable to an actor's position and to a saved one.
 type TilePos struct {
 	X int
 	Y int
@@ -51,38 +51,13 @@ type TileOffset struct {
 	DY int
 }
 
-// VillageTile is a tile counted from world (0,0), the fixed point that buildings
-// and trees are measured from too; west and north of it the numbers are negative.
-// It is how the database keeps the place of an actor, a visitor, a scene and a
-// walk's end (LLM-1526).
-//
-// It does not depend on PadX and PadY, so SQL needs only the tile size to compare a
-// saved tile with the place of an object.
-//
-// It is a type of its own so that the compiler refuses a TilePos that was not
-// converted. Use it only where the engine reads or writes the database.
-type VillageTile struct {
-	X int
-	Y int
-}
-
-// Village is the tile as the database keeps it.
-func (t TilePos) Village() VillageTile {
-	return VillageTile{X: t.X - PadX, Y: t.Y - PadY}
-}
-
-// Grid is the number of a saved tile.
-func (v VillageTile) Grid() TilePos {
-	return TilePos{X: v.X + PadX, Y: v.Y + PadY}
-}
-
 // Tile converts a world-pixel coordinate to the tile it lies on, flooring so
 // any pixel within a tile's footprint maps to that tile. Matches the legacy
 // WorldToTile exactly.
 func (w WorldPos) Tile() TilePos {
 	return TilePos{
-		X: PadX + int(math.Floor(w.X/TileSize)),
-		Y: PadY + int(math.Floor(w.Y/TileSize)),
+		X: int(math.Floor(w.X / TileSize)),
+		Y: int(math.Floor(w.Y / TileSize)),
 	}
 }
 
@@ -97,16 +72,16 @@ func (w WorldPos) Dist(o WorldPos) float64 {
 // keeping them visually on the tile. Matches the legacy TileToWorld.
 func (t TilePos) Center() WorldPos {
 	return WorldPos{
-		X: float64(t.X-PadX)*TileSize + TileSize/2,
-		Y: float64(t.Y-PadY)*TileSize + TileSize/2,
+		X: float64(t.X)*TileSize + TileSize/2,
+		Y: float64(t.Y)*TileSize + TileSize/2,
 	}
 }
 
 // Origin returns the world-pixel top-left corner of the tile.
 func (t TilePos) Origin() WorldPos {
 	return WorldPos{
-		X: float64(t.X-PadX) * TileSize,
-		Y: float64(t.Y-PadY) * TileSize,
+		X: float64(t.X) * TileSize,
+		Y: float64(t.Y) * TileSize,
 	}
 }
 

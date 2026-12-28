@@ -43,13 +43,13 @@ func buildKnockArrivalWorld(t *testing.T) (*sim.World, func()) {
 			ID: "knocker", DisplayName: "Knocker",
 			Kind:  sim.KindNPCStateful,
 			State: sim.StateIdle,
-			Pos:   sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 5},
+			Pos:   sim.TilePos{X: 5, Y: 5},
 		},
 		"bystander": {
 			ID: "bystander", DisplayName: "Bystander",
 			Kind:  sim.KindNPCStateful,
 			State: sim.StateIdle,
-			Pos:   sim.TilePos{X: sim.PadX + 6, Y: sim.PadY + 5},
+			Pos:   sim.TilePos{X: 6, Y: 5},
 		},
 	})
 	handles.Structures.Seed(map[sim.StructureID]*sim.Structure{
@@ -90,7 +90,7 @@ func TestHandleBusinessArrival_KnockedOutdoorWaitsForTheKnock(t *testing.T) {
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		handleBusinessArrival(world, &sim.ActorArrived{
 			ActorID:         "knocker",
-			FinalPosition:   sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5},
+			FinalPosition:   sim.Position{X: 5, Y: 5},
 			DestStructureID: "shop",
 			Knocked:         true,
 			At:              time.Now().UTC(),
@@ -115,7 +115,7 @@ func TestHandleBusinessArrival_PlainOutdoorVisitDoesNotKnock(t *testing.T) {
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		handleBusinessArrival(world, &sim.ActorArrived{
 			ActorID:         "knocker",
-			FinalPosition:   sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5},
+			FinalPosition:   sim.Position{X: 5, Y: 5},
 			DestStructureID: "shop",
 			At:              time.Now().UTC(),
 		})
@@ -145,7 +145,7 @@ func TestHandleArrivalEncounter_SkipsKnockedArrival(t *testing.T) {
 	arrival := func(knocked bool) *sim.ActorArrived {
 		return &sim.ActorArrived{
 			ActorID:       "knocker",
-			FinalPosition: sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5},
+			FinalPosition: sim.Position{X: 5, Y: 5},
 			Knocked:       knocked,
 			At:            now,
 		}

@@ -45,7 +45,7 @@ func mustCider(t *testing.T, f *integrationFixture, way string) {
 func seedCiderMansion(t *testing.T, f *integrationFixture) (land []byte) {
 	t.Helper()
 	land = terrainBlob(sim.TerrainLightGrass)
-	cell := func(x, y int) int { return (y+sim.PadY)*sim.StartMapW + x + sim.PadX }
+	cell := func(x, y int) int { return sim.StartArea().Index(x, y) }
 	for y := -30; y <= 30; y++ {
 		if y != 5 && y != 6 {
 			land[cell(62, y)], land[cell(63, y)] = sim.TerrainShallowWater, sim.TerrainDeepWater
@@ -160,7 +160,7 @@ func TestCiderMillOnTheOldMap_Integration(t *testing.T) {
 	const w, h, padX, padY = 220, 180, 60, 112
 	var old []byte
 	for y := range h {
-		start := (y+sim.PadY-padY)*sim.StartMapW + sim.PadX - padX
+		start := sim.StartArea().Index(-padX, y-padY)
 		old = append(old, land[start:start+w]...)
 	}
 	if _, err := f.Pool.Exec(t.Context(), `UPDATE village_terrain SET width = $1, height = $2, data = $3`, w, h, old); err != nil {
@@ -215,7 +215,7 @@ func TestAVillagerAtTheCiderMill_Integration(t *testing.T) {
 	execAll(t, f, readMigrationsFile(t, millDoorUp))
 	w := loadBuryingWorld(ctx, t, f)
 	walker := w.Actors[ciderWalker]
-	tile := func(p sim.Position) [2]int { return [2]int{p.X - sim.PadX, p.Y - sim.PadY} }
+	tile := func(p sim.Position) [2]int { return [2]int{p.X, p.Y} }
 	walk := func(what string, dest sim.MoveDestination) (last [2]int) {
 		t.Helper()
 		if _, err := sim.MoveActor(ciderWalker, dest, false, time.Now().UTC()).Fn(w); err != nil {
@@ -244,6 +244,6 @@ func TestAVillagerAtTheCiderMill_Integration(t *testing.T) {
 	}
 	walker.MoveIntent = nil
 	for _, c := range [][2]int{{77, 5}, {79, 4}, {81, 5}, {79, 6}, {77, 6}, {74, 5}, {66, 5}, {52, 6}} {
-		walk(fmt.Sprintf("to %v", c), sim.NewPositionDestination(sim.VillageTile{X: c[0], Y: c[1]}.Grid()))
+		walk(fmt.Sprintf("to %v", c), sim.NewPositionDestination(sim.TilePos{X: c[0], Y: c[1]}))
 	}
 }

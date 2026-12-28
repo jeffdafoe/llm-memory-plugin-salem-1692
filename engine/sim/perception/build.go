@@ -6630,7 +6630,7 @@ type SeekWorkPlace struct {
 //
 // Each entry carries a qualitative distance + direction from the actor (LLM-155),
 // derived in tile space exactly like the eat/drink free-source cue (actor Pos is a
-// padded tile; obj.Pos is world pixels, converted via Tile()). The list is ordered
+// tile; obj.Pos is world pixels, converted via Tile()). The list is ordered
 // nearest-first so a weak model favours a close shop, and a business the worker
 // recently found shut (earned ObservedClosed memory, 4h TTL) is DROPPED — sending
 // them back to a closed door wastes the trip, and the entry reappears once the

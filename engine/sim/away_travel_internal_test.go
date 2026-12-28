@@ -477,11 +477,11 @@ func TestAway_ComesInOnTheRoad(t *testing.T) {
 		w.Terrain.Data[i] = TerrainLightGrass
 	}
 	for x := range StartMapW { // a road from the west edge to the east one
-		w.Terrain.Data[60*StartMapW+x] = TerrainDirt
+		w.Terrain.Data[StartArea().Index(StartMapX+x, -76)] = TerrainDirt
 	}
 	awayDo(t, w, SendAway("john", 0, nil, awayNow))
 	awayDo(t, w, BringBack("john", awayNow))
-	if john.Pos.Y != 60 || (john.Pos.X >= VisitorEdgeScanMaxDepth && john.Pos.X < StartMapW-VisitorEdgeScanMaxDepth) || john.InsideStructureID != "" {
+	if john.Pos.Y != -76 || (john.Pos.X >= StartMapX+VisitorEdgeScanMaxDepth && john.Pos.X < StartMapX+StartMapW-VisitorEdgeScanMaxDepth) || john.InsideStructureID != "" {
 		t.Errorf("he stands at %v in %q, want him on the road at the edge", john.Pos, john.InsideStructureID)
 	}
 	if _, out := w.outdoorActors["john"]; !out {

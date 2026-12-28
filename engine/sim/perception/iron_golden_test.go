@@ -96,7 +96,7 @@ func ironScenarioSnapshot(smith *sim.ActorSnapshot, vendorIron int) (*sim.Snapsh
 		forge    = sim.StructureID("crane_forge")
 	)
 	now := 600 // 10:00 — on shift
-	josiah := distributorKeeper(sim.TilePos{X: 41, Y: 40}, "")
+	josiah := distributorKeeper(sim.TilePos{X: -59, Y: -96}, "")
 	if vendorIron > 0 {
 		josiah.Inventory = map[sim.ItemKind]int{"iron": vendorIron}
 	}

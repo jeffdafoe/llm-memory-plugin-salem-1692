@@ -104,7 +104,7 @@ func TestKnockAtDoorRefusals(t *testing.T) {
 	refused("away from the door")
 	playerAtCottageDoor(t, w, now)
 	// Walking off.
-	if _, err := w.Send(sim.MoveActor("stranger", sim.NewPositionDestination(sim.Position{X: sim.PadX + 4, Y: sim.PadY}), true, now)); err != nil {
+	if _, err := w.Send(sim.MoveActor("stranger", sim.NewPositionDestination(sim.Position{X: 4, Y: 0}), true, now)); err != nil {
 		t.Fatalf("harness: walk off: %v", err)
 	}
 	refused("walking")

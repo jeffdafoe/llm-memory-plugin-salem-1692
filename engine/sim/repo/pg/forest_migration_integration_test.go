@@ -149,7 +149,7 @@ func TestIntegration_ForestPlanting(t *testing.T) {
 	      VALUES ($1, -1392, -176, '84a2e5af-59c7-4484-b272-2c577afb2c76', '', 'wendy', 7)`, forestRange)
 
 	// The first tree of the list is at (-2258, -1013): tile (-71, -32).
-	wood := (-32+sim.PadY)*sim.StartMapW + -71 + sim.PadX
+	wood := sim.StartArea().Index(-71, -32)
 	land[wood+1] = sim.TerrainThickWoods
 	setLand()
 	if err := exec(forestSQL(t, "up")); err == nil || !strings.Contains(err.Error(), "open grass") {
@@ -256,7 +256,7 @@ func TestIntegration_ForestRest(t *testing.T) {
 	}
 
 	// Number 1 is at (-2447, -3926): tile (-77, -123). Someone stands there.
-	wood := (-123+sim.PadY)*sim.StartMapW + -77 + sim.PadX
+	wood := sim.StartArea().Index(-77, -123)
 	land[wood+1] = sim.TerrainThickWoods
 	setLand()
 	refused("a tree beside the thick woods", "open grass")

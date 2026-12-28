@@ -13,8 +13,8 @@ import (
 func intp(i int) *int { return &i }
 
 // anchorTile is the tile a VillageObject placed at world (320, 320)
-// occupies: WorldToTile floors 320/32 = 10 onto the pad origin.
-var anchorTile = sim.Position{X: sim.PadX + 10, Y: sim.PadY + 10}
+// occupies: WorldToTile floors 320/32 = 10 onto world (0,0).
+var anchorTile = sim.Position{X: 10, Y: 10}
 
 // TestComputeLoiterTile covers the pure resolution order: per-instance
 // loiter offset > asset door offset (+1 south) > footprint-bottom + 2.
@@ -335,7 +335,7 @@ func TestResolveMoveTargetTile(t *testing.T) {
 		"hall": {ID: "hall", DisplayName: "Hall"},
 	})
 	aw.handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		"walker": {ID: "walker", DisplayName: "Walker", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
+		"walker": {ID: "walker", DisplayName: "Walker", Pos: sim.TilePos{X: 0, Y: 0}},
 	})
 	w, cancel := aw.load(t)
 	defer cancel()
@@ -360,7 +360,7 @@ func TestResolveMoveTargetTile(t *testing.T) {
 		t.Errorf("no MoveIntent: got ok=true (%+v), want ok=false", r.pos)
 	}
 
-	posTarget := sim.TilePos{X: sim.PadX + 3, Y: sim.PadY + 7}
+	posTarget := sim.TilePos{X: 3, Y: 7}
 	if r := resolve(&sim.MoveIntent{Destination: sim.NewPositionDestination(posTarget)}); !r.ok || r.pos != posTarget {
 		t.Errorf("position dest: got %+v ok=%v, want %+v ok=true", r.pos, r.ok, posTarget)
 	}
@@ -449,7 +449,7 @@ func slotOffsetIndex(pin, slot sim.Position) int {
 // the eight ring tiles.
 func TestPickVisitorSlotDeterministic(t *testing.T) {
 	w, cancel, pin := seedSlotWorld(t, map[sim.ActorID]*sim.Actor{
-		"actor-a": {ID: "actor-a", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
+		"actor-a": {ID: "actor-a", Pos: sim.TilePos{X: 0, Y: 0}},
 	})
 	defer cancel()
 
@@ -474,7 +474,7 @@ func TestPickVisitorSlotDeterministic(t *testing.T) {
 func TestPickVisitorSlotFirstFree(t *testing.T) {
 	// First resolve actor-a's slot with nothing blocked.
 	w, cancel, pin := seedSlotWorld(t, map[sim.ActorID]*sim.Actor{
-		"actor-a": {ID: "actor-a", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
+		"actor-a": {ID: "actor-a", Pos: sim.TilePos{X: 0, Y: 0}},
 	})
 	start, ok := pickSlot(t, w, "actor-a")
 	if !ok {
@@ -492,7 +492,7 @@ func TestPickVisitorSlotFirstFree(t *testing.T) {
 	want := sim.Position{X: pin.X + wantOff.X, Y: pin.Y + wantOff.Y}
 
 	w2, cancel2, _ := seedSlotWorld(t, map[sim.ActorID]*sim.Actor{
-		"actor-a": {ID: "actor-a", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
+		"actor-a": {ID: "actor-a", Pos: sim.TilePos{X: 0, Y: 0}},
 		"blocker": {ID: "blocker", Pos: sim.TilePos{X: start.X, Y: start.Y}},
 	})
 	defer cancel2()
@@ -512,7 +512,7 @@ func TestPickVisitorSlotFirstFree(t *testing.T) {
 func TestPickVisitorSlotAllBlocked(t *testing.T) {
 	pin := sim.Position{X: anchorTile.X, Y: anchorTile.Y + 5}
 	actors := map[sim.ActorID]*sim.Actor{
-		"actor-a": {ID: "actor-a", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
+		"actor-a": {ID: "actor-a", Pos: sim.TilePos{X: 0, Y: 0}},
 	}
 	for i, off := range sim.VisitorSlotOffsets {
 		id := sim.ActorID("blocker-" + string(rune('0'+i)))
@@ -538,7 +538,7 @@ func TestPickVisitorSlotAllBlocked(t *testing.T) {
 func TestPickVisitorSlotPinAlsoBlocked(t *testing.T) {
 	pin := sim.Position{X: anchorTile.X, Y: anchorTile.Y + 5}
 	actors := map[sim.ActorID]*sim.Actor{
-		"actor-a": {ID: "actor-a", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
+		"actor-a": {ID: "actor-a", Pos: sim.TilePos{X: 0, Y: 0}},
 		// A blocker standing on the loiter pin itself.
 		"pin-sitter": {ID: "pin-sitter", Pos: sim.TilePos{X: pin.X, Y: pin.Y}},
 	}
@@ -584,7 +584,7 @@ func TestPickVisitorSlotNoPlacement(t *testing.T) {
 		"ghost": {ID: "ghost", DisplayName: "No Placement"},
 	})
 	aw.handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		"actor-a": {ID: "actor-a", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
+		"actor-a": {ID: "actor-a", Pos: sim.TilePos{X: 0, Y: 0}},
 	})
 	w, cancel := aw.load(t)
 	defer cancel()
@@ -613,8 +613,8 @@ func TestPickVisitorSlotNoPlacement(t *testing.T) {
 func TestTileOccupiedByOtherActor(t *testing.T) {
 	aw := newAnchorWorld()
 	aw.handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		"a": {ID: "a", Pos: sim.TilePos{X: sim.PadX + 1, Y: sim.PadY + 1}},
-		"b": {ID: "b", Pos: sim.TilePos{X: sim.PadX + 2, Y: sim.PadY + 2}},
+		"a": {ID: "a", Pos: sim.TilePos{X: 1, Y: 1}},
+		"b": {ID: "b", Pos: sim.TilePos{X: 2, Y: 2}},
 	})
 	w, cancel := aw.load(t)
 	defer cancel()
@@ -632,14 +632,14 @@ func TestTileOccupiedByOtherActor(t *testing.T) {
 		return res.(bool)
 	}
 
-	bTile := sim.Position{X: sim.PadX + 2, Y: sim.PadY + 2}
+	bTile := sim.Position{X: 2, Y: 2}
 	if !check(query{pos: bTile, except: "a"}) {
 		t.Error("b's tile should read occupied when excepting a")
 	}
 	if check(query{pos: bTile, except: "b"}) {
 		t.Error("b's tile should NOT read occupied when excepting b itself")
 	}
-	empty := sim.Position{X: sim.PadX + 9, Y: sim.PadY + 9}
+	empty := sim.Position{X: 9, Y: 9}
 	if check(query{pos: empty, except: "a"}) {
 		t.Error("empty tile should read unoccupied")
 	}

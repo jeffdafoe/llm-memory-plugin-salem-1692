@@ -33,9 +33,9 @@ const (
 const wiLoiterBelowDoor = 7
 
 var (
-	wiDoor    = sim.TilePos{X: 100, Y: 100}
-	wiPin     = sim.TilePos{X: 100, Y: 100 + wiLoiterBelowDoor}
-	wiOwnerAt = sim.TilePos{X: 115, Y: 110}
+	wiDoor    = sim.TilePos{X: 0, Y: -36}
+	wiPin     = sim.TilePos{X: 0, Y: -36 + wiLoiterBelowDoor}
+	wiOwnerAt = sim.TilePos{X: 15, Y: -26}
 )
 
 type walkInScene struct {
@@ -108,7 +108,7 @@ func startWalkInWorld(t *testing.T, actors map[sim.ActorID]*sim.Actor, contracts
 	handles.VillageObjects.Seed(map[sim.VillageObjectID]*sim.VillageObject{
 		sim.VillageObjectID(wiFarm): {
 			ID: sim.VillageObjectID(wiFarm), AssetID: "farm-asset", DisplayName: "Ellis Farm",
-			Pos:           sim.WorldPos{X: float64(wiDoor.X-sim.PadX) * sim.TileSize, Y: float64(wiDoor.Y-sim.PadY) * sim.TileSize},
+			Pos:           sim.WorldPos{X: float64(wiDoor.X) * sim.TileSize, Y: float64(wiDoor.Y) * sim.TileSize},
 			EntryPolicy:   sim.EntryPolicyOwner,
 			LoiterOffsetX: &loiterX, LoiterOffsetY: &loiterY,
 		},

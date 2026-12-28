@@ -139,7 +139,7 @@ func wrightVillageBase(wear, use int) *sim.Snapshot {
 		DisplayName:       "Ezekiel Crane",
 		Role:              "blacksmith",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 10, Y: 10},
+		Pos:               sim.TilePos{X: -90, Y: -126},
 		WorkStructureID:   "smithy",
 		InsideStructureID: "smithy",
 		Coins:             60,
@@ -151,7 +151,7 @@ func wrightVillageBase(wear, use int) *sim.Snapshot {
 		DisplayName:     "Lewis Walker",
 		Role:            "wright",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 60, Y: 60},
+		Pos:             sim.TilePos{X: -40, Y: -76},
 		WorkStructureID: "workshop",
 		Coins:           3,
 		Needs:           map[sim.NeedKey]int{},
@@ -218,7 +218,7 @@ func bookWright(snap *sim.Snapshot, id sim.OrderID, item sim.ItemKind, amount, d
 // huddleUp puts Lewis beside Ezekiel and both in one huddle.
 func huddleUp(snap *sim.Snapshot) {
 	lewis := snap.Actors["lewis"]
-	lewis.Pos = sim.TilePos{X: 10, Y: 10}
+	lewis.Pos = sim.TilePos{X: -90, Y: -126}
 	lewis.InsideStructureID = "smithy"
 	lewis.CurrentHuddleID = "h1"
 	snap.Actors["ezekiel"].CurrentHuddleID = "h1"
@@ -269,7 +269,7 @@ func wrightEquipmentJobInsideWithStoneScenario() (*sim.Snapshot, sim.ActorID, []
 	snap := wrightVillageBase(0, 150)
 	bookWright(snap, 52, "equipment_service", 10, 4)
 	lewis := snap.Actors["lewis"]
-	lewis.Pos = sim.TilePos{X: 10, Y: 10}
+	lewis.Pos = sim.TilePos{X: -90, Y: -126}
 	lewis.InsideStructureID = "smithy"
 	lewis.Inventory[sim.WhetstoneKind] = 1
 	return snap, "lewis", nil
@@ -284,12 +284,12 @@ func wrightPromisedAtTheInn(in time.Duration) *sim.Snapshot {
 	bookWright(snap, 51, "equipment_service", 16, 0)
 	bookWright(snap, 52, sim.BusinessRepairKind, 16, 0)
 	lewis := snap.Actors["lewis"]
-	lewis.Pos, lewis.InsideStructureID = sim.TilePos{X: 10, Y: 10}, "smithy"
+	lewis.Pos, lewis.InsideStructureID = sim.TilePos{X: -90, Y: -126}, "smithy"
 	lewis.AttributeSlugs = []string{sim.AttrWorker}
 	lewis.Acquaintances = map[string]sim.Acquaintance{"Hannah Boggs": {}, "Ezekiel Crane": {}}
 	lewis.Inventory[sim.WhetstoneKind], lewis.Inventory[sim.NailItemKind] = 1, 5
 	snap.Actors["hannah"] = &sim.ActorSnapshot{Kind: sim.KindNPCShared, DisplayName: "Hannah Boggs", State: sim.StateIdle,
-		Pos: sim.TilePos{X: 40, Y: 40}, WorkStructureID: "inn", InsideStructureID: "inn"}
+		Pos: sim.TilePos{X: -60, Y: -96}, WorkStructureID: "inn", InsideStructureID: "inn"}
 	snap.Structures["inn"] = plainStructure("inn", "Inn")
 	snap.LaborLedger = map[sim.LaborID]*sim.LaborOffer{39: {
 		ID: 39, WorkerID: "lewis", EmployerID: "hannah", Reward: 8, DurationMin: 240,
@@ -330,7 +330,7 @@ func wrightCallTwoOwnersCopresentScenario() (*sim.Snapshot, sim.ActorID, []sim.W
 		DisplayName:       "Hannah Boggs",
 		Role:              "innkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 10, Y: 10},
+		Pos:               sim.TilePos{X: -90, Y: -126},
 		WorkStructureID:   "inn",
 		InsideStructureID: "smithy",
 		CurrentHuddleID:   "h1",

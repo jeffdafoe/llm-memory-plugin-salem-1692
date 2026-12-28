@@ -36,10 +36,9 @@ func buildDensePlotWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 			Refreshes: []*sim.ObjectRefresh{{Attribute: "hunger", Amount: 0, GatherItem: "berries", AvailableQuantity: q(0), MaxQuantity: q(4)}}},
 	})
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		// Pad origin so the actor's tile aligns with the bushes at WorldPos{0,0}
-		// (world→tile adds the pad offset — same convention as the move_to fixtures).
+		// On the tile of the bushes, which stand at WorldPos{0,0}.
 		"prue": {ID: "prue", LLMAgent: "prue", Kind: sim.KindNPCStateful,
-			Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}, Inventory: map[sim.ItemKind]int{"berries": 0},
+			Pos: sim.TilePos{X: 0, Y: 0}, Inventory: map[sim.ItemKind]int{"berries": 0},
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "berries", Source: sim.RestockSourceForage, Max: 10}}}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
@@ -80,9 +79,9 @@ func TestGather_DensePlot_SkipsDepletedForRipe(t *testing.T) {
 // visitor slot of his OWN ripe bush, and that slot is Chebyshev 0 from a neighbouring
 // bush owned by someone else.
 //
-//	actor tile      = pad origin
-//	foreign_bush pin = pad origin        (cheb 0 — the strict nearest)
-//	mine_bush pin    = pad origin +(1,1) (cheb 1 — a legal ring slot away)
+//	actor tile      = world (0,0)
+//	foreign_bush pin = world (0,0)      (cheb 0 — the strict nearest)
+//	mine_bush pin    = tile (1,1) (cheb 1 — a legal ring slot away)
 //
 // This is the live shape: an ObjectVisit parks the walker on one of the eight ring
 // slots around its destination's pin, and a ring slot can be another object's pin.
@@ -110,7 +109,7 @@ func buildForeignPinPlotWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	})
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"moses": {ID: "moses", LLMAgent: "moses", Kind: sim.KindNPCStateful,
-			Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}, Inventory: map[sim.ItemKind]int{"wheat": 0},
+			Pos: sim.TilePos{X: 0, Y: 0}, Inventory: map[sim.ItemKind]int{"wheat": 0},
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "wheat", Source: sim.RestockSourceForage, Max: 30}}}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
@@ -197,7 +196,7 @@ func TestGather_ForeignPinOnRingSlot_DepartureClearsTheBypass(t *testing.T) {
 	}
 	// Walk off somewhere else. The move is accepted (that is what clears the
 	// target); it never completes, which is exactly the stale case.
-	away := sim.TilePos{X: sim.PadX + 12, Y: sim.PadY + 12}
+	away := sim.TilePos{X: 12, Y: 12}
 	if _, err := w.Send(sim.MoveActor("moses", sim.NewPositionDestination(away), false, time.Now().UTC())); err != nil {
 		t.Fatalf("move away: %v", err)
 	}
@@ -234,7 +233,7 @@ func TestGather_ForeignPinOnRingSlot_StopMoveLeavesTheBypassClosed(t *testing.T)
 	}}); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	away := sim.TilePos{X: sim.PadX + 12, Y: sim.PadY + 12}
+	away := sim.TilePos{X: 12, Y: 12}
 	if _, err := w.Send(sim.MoveActor("moses", sim.NewPositionDestination(away), false, time.Now().UTC())); err != nil {
 		t.Fatalf("move away: %v", err)
 	}

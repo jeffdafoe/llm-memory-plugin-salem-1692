@@ -75,7 +75,7 @@ func TestTheTraderComesAndGoesWithHisCart(t *testing.T) {
 		if c.Kind != sim.CartKindHorse || c.Owner != a.ID || c.Driver != a.ID || c.Load["basket"] != 2 || c.Load["keg"] != 0 {
 			t.Errorf("he comes with %+v, want a horse cart of his own with two baskets", c)
 		}
-		if c.At.X != 0 && c.At.Y != 0 && c.At.X != sim.StartMapW-2 && c.At.Y != sim.StartMapH-2 {
+		if a := sim.StartArea(); c.At.X != a.X && c.At.Y != a.Y && c.At.X != a.X+a.W-2 && c.At.Y != a.Y+a.H-2 {
 			t.Errorf("he comes in at %v, not at the map's edge", c.At)
 		}
 	})
@@ -103,7 +103,7 @@ func TestTheTraderComesAndGoesWithHisCart(t *testing.T) {
 		}
 		// Nobody else takes it.
 		w.Actors["prudence"].Pos, w.Actors["prudence"].InsideStructureID = theCart(t, w).At, ""
-		if _, err := sim.DriveCart("prudence", theCart(t, w).ID, sim.Position{X: 120, Y: 120}, now).Fn(w); err == nil {
+		if _, err := sim.DriveCart("prudence", theCart(t, w).ID, sim.Position{X: 20, Y: -16}, now).Fn(w); err == nil {
 			t.Error("Prudence drives off with his cart")
 		}
 		now = w.Actors[id].VisitorState.ExpiresAt.Add(time.Second)

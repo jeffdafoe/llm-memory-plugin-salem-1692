@@ -117,7 +117,7 @@ func TestTheWinsladesMoveIn_Integration(t *testing.T) {
 		}
 	}
 	if reuben.MoveIntent != nil || reuben.InsideStructureID != ciderMansion {
-		t.Errorf("he stands at (%d, %d), inside %q, still walking: %v", reuben.Pos.X-sim.PadX, reuben.Pos.Y-sim.PadY, reuben.InsideStructureID, reuben.MoveIntent != nil)
+		t.Errorf("he stands at (%d, %d), inside %q, still walking: %v", reuben.Pos.X, reuben.Pos.Y, reuben.InsideStructureID, reuben.MoveIntent != nil)
 	}
 }
 

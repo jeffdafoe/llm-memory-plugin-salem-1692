@@ -28,14 +28,14 @@ func onFoot(t *testing.T, f *integrationFixture) (*sim.WalkGrid, []bool) {
 		t.Fatal(err)
 	}
 	seen := make([]bool, sim.StartMapW*sim.StartMapH)
-	queue := []sim.GridPoint{sim.VillageTile{X: 40, Y: 25}.Grid()} // the road south of the well
+	queue := []sim.GridPoint{sim.TilePos{X: 40, Y: 25}} // the road south of the well
 	for len(queue) > 0 {
 		p := queue[0]
 		queue = queue[1:]
-		if !grid.CanWalk(p.X, p.Y) || seen[p.Y*sim.StartMapW+p.X] {
+		if !grid.CanWalk(p.X, p.Y) || seen[sim.StartArea().Index(p.X, p.Y)] {
 			continue
 		}
-		seen[p.Y*sim.StartMapW+p.X] = true
+		seen[sim.StartArea().Index(p.X, p.Y)] = true
 		queue = append(queue, sim.GridPoint{X: p.X + 1, Y: p.Y}, sim.GridPoint{X: p.X - 1, Y: p.Y}, sim.GridPoint{X: p.X, Y: p.Y + 1}, sim.GridPoint{X: p.X, Y: p.Y - 1})
 	}
 	return grid, seen
@@ -68,11 +68,11 @@ func TestIntegration_VillageEdge(t *testing.T) {
 		t.Fatal(err)
 	}
 	for rows.Next() {
-		var at sim.VillageTile
+		var at sim.TilePos
 		if err := rows.Scan(&at.X, &at.Y); err != nil {
 			t.Fatal(err)
 		}
-		if p := at.Grid(); land[p.Y*w+p.X] == sim.TerrainThickWoods {
+		if p := at; land[sim.StartArea().Index(p.X, p.Y)] == sim.TerrainThickWoods {
 			t.Errorf("somebody stands in the woods at %v", p)
 		}
 	}
@@ -84,11 +84,11 @@ func TestIntegration_VillageEdge(t *testing.T) {
 	// the middle of the village.
 	grid, seen := onFoot(t, f)
 	// Whoever was moved can walk into the village from there.
-	var moved sim.VillageTile
+	var moved sim.TilePos
 	if err := f.Pool.QueryRow(t.Context(), `SELECT a.current_x, a.current_y FROM actor a WHERE a.id = (SELECT min(id::text)::uuid FROM actor)`).Scan(&moved.X, &moved.Y); err != nil {
 		t.Fatal(err)
 	}
-	if p := moved.Grid(); !seen[p.Y*w+p.X] {
+	if p := moved; !seen[sim.StartArea().Index(p.X, p.Y)] {
 		t.Errorf("somebody was put at %v, where no way leads into the village", p)
 	}
 	sides := map[string]bool{}
@@ -134,7 +134,7 @@ func TestIntegration_VillageEdge(t *testing.T) {
 	// The woods cut nothing off: what could be reached on foot before, and is open, still can.
 	lost := 0
 	for i := range land {
-		if had[i] && !seen[i] && grid.CanWalk(i%w, i/w) {
+		if had[i] && !seen[i] && grid.CanWalk(sim.StartArea().Tile(i).X, sim.StartArea().Tile(i).Y) {
 			lost++
 			t.Logf("no way to tile (%d, %d) any more", i%w, i/w)
 		}

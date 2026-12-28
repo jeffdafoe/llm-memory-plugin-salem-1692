@@ -31,9 +31,9 @@ import (
 // stateful agent NPC ("hannah") whose workplace is elsewhere, parked on open
 // grass so she can walk to the tavern's visitor slot.
 //
-//   - "tavern": a 1x1 structure at world (320,320) → anchor tile (PadX+10,
-//     PadY+10). Loiter offset (0,5) puts the visitor-slot ring at
-//     (PadX+10, PadY+15), clear of the footprint, so a StructureVisit arrival
+//   - "tavern": a 1x1 structure at world (320,320) → anchor tile (10,
+//     10). Loiter offset (0,5) puts the visitor-slot ring at
+//     (10, 15), clear of the footprint, so a StructureVisit arrival
 //     parks hannah OUTSIDE (InsideStructureID == "") — the live "You are
 //     outdoors. John Ellis is asleep" arrival shape. The offset does not change
 //     the capture geometry under test: resolveLoiteringObject and the arrival
@@ -65,12 +65,12 @@ func buildShutTavernWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"hannah": {
 			ID: "hannah", DisplayName: "Hannah Boggs", Kind: sim.KindNPCStateful,
-			WorkStructureID: "inn", Pos: sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 5},
+			WorkStructureID: "inn", Pos: sim.TilePos{X: 5, Y: 5},
 		},
 		"john": {
 			ID: "john", DisplayName: "John Ellis", Kind: sim.KindNPCStateful,
 			WorkStructureID: "tavern", InsideStructureID: "tavern", State: sim.StateSleeping,
-			Pos: sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 10},
+			Pos: sim.TilePos{X: 10, Y: 10},
 		},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)

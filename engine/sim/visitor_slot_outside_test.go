@@ -70,7 +70,7 @@ func TestVisitorsOfAClosedHouseStandOutside(t *testing.T) {
 			for i := 0; i < 6; i++ {
 				id := sim.ActorID(fmt.Sprintf("visitor-%d", i))
 				actors[id] = &sim.Actor{ID: id, DisplayName: string(id),
-					Pos: sim.TilePos{X: sim.PadX + 10 + i, Y: sim.PadY + 50}}
+					Pos: sim.TilePos{X: 10 + i, Y: 50}}
 			}
 			handles.Actors.Seed(actors)
 			w, err := sim.LoadWorld(context.Background(), repo)

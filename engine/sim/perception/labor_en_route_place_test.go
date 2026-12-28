@@ -28,7 +28,7 @@ func TestEnRouteLinePlaceResolvesByMoveTo(t *testing.T) {
 	snap := &sim.Snapshot{
 		PublishedAt: time.Date(2026, 12, 20, 14, 30, 0, 0, time.UTC),
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{
-			placeLewis: {DisplayName: "Lewis Walker", Pos: sim.TilePos{X: 130, Y: 112}},
+			placeLewis: {DisplayName: "Lewis Walker", Pos: sim.TilePos{X: 30, Y: -24}},
 			placeElizabeth: {DisplayName: "Elizabeth Ellis", WorkStructureID: placeFarm, HomeStructureID: placeHouse,
 				InsideStructureID: placeHouse},
 		},
@@ -62,13 +62,13 @@ func TestEnRouteLinePlaceResolvesByMoveTo(t *testing.T) {
 	handles.Terrain.Seed(&sim.Terrain{Area: sim.StartArea(), Data: grass})
 	handles.Assets.Seed(leftShopAssets())
 	at := func(x, y int) sim.WorldPos {
-		return sim.WorldPos{X: float64(x-sim.PadX) * sim.TileSize, Y: float64(y-sim.PadY) * sim.TileSize}
+		return sim.WorldPos{X: float64(x) * sim.TileSize, Y: float64(y) * sim.TileSize}
 	}
 	handles.VillageObjects.Seed(map[sim.VillageObjectID]*sim.VillageObject{
 		sim.VillageObjectID(placeFarm): {ID: sim.VillageObjectID(placeFarm), AssetID: "shop-asset",
-			DisplayName: "Ellis Farm", Pos: at(60, 100), EntryPolicy: sim.EntryPolicyOpen},
+			DisplayName: "Ellis Farm", Pos: at(-40, -36), EntryPolicy: sim.EntryPolicyOpen},
 		sim.VillageObjectID(placeHouse): {ID: sim.VillageObjectID(placeHouse), AssetID: "shop-asset",
-			DisplayName: "Ellis Residence", Pos: at(120, 100), EntryPolicy: sim.EntryPolicyOpen},
+			DisplayName: "Ellis Residence", Pos: at(20, -36), EntryPolicy: sim.EntryPolicyOpen},
 	})
 	handles.Structures.Seed(map[sim.StructureID]*sim.Structure{
 		placeFarm:  plainStructure(placeFarm, "Ellis Farm"),
@@ -76,10 +76,10 @@ func TestEnRouteLinePlaceResolvesByMoveTo(t *testing.T) {
 	})
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		placeLewis: {ID: placeLewis, DisplayName: "Lewis Walker", Kind: sim.KindNPCStateful, State: sim.StateIdle,
-			Pos: sim.TilePos{X: 130, Y: 112}, RecentActions: sim.NewRingBuffer[sim.Action](4)},
+			Pos: sim.TilePos{X: 30, Y: -24}, RecentActions: sim.NewRingBuffer[sim.Action](4)},
 		placeElizabeth: {ID: placeElizabeth, DisplayName: "Elizabeth Ellis", Kind: sim.KindNPCStateful,
 			State: sim.StateIdle, WorkStructureID: placeFarm, HomeStructureID: placeHouse,
-			Pos: sim.TilePos{X: 120, Y: 112}, RecentActions: sim.NewRingBuffer[sim.Action](4)},
+			Pos: sim.TilePos{X: 20, Y: -24}, RecentActions: sim.NewRingBuffer[sim.Action](4)},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {

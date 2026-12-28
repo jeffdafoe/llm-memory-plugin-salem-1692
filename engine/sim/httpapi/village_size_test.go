@@ -19,9 +19,9 @@ import (
 func TestVillagesOfDifferentSize(t *testing.T) {
 	for _, land := range []sim.Area{
 		sim.StartArea(),
-		{X: -40, Y: -30, W: 230, H: 210}, // grown to the north and the west
-		{X: 90, Y: 120, W: 60, H: 50},    // small, and tile (0,0) is not on it
-		{X: 0, Y: 100, W: 512, H: 60},    // wider than ours
+		{X: -140, Y: -166, W: 230, H: 210}, // grown to the north and the west
+		{X: 10, Y: 6, W: 60, H: 50},        // small, and tile (0,0) is not on it
+		{X: -100, Y: -30, W: 512, H: 60},   // wider than ours
 	} {
 		t.Run(fmt.Sprintf("%dx%d", land.W, land.H), func(t *testing.T) {
 			t.Parallel()
@@ -32,7 +32,7 @@ func TestVillagesOfDifferentSize(t *testing.T) {
 			if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 				world.Terrain = grass
 				clear(world.VillageObjects) // the seeded one stands off the small land
-				world.Actors["the-player"].Pos = sim.TilePos{X: 110, Y: 140}
+				world.Actors["the-player"].Pos = sim.TilePos{X: 30, Y: 20}
 				return nil, nil
 			}}); err != nil {
 				t.Fatal(err)
@@ -41,7 +41,7 @@ func TestVillagesOfDifferentSize(t *testing.T) {
 			srv.SetTerrainWriter(writer)
 
 			dto := loadTerrain(t, srv)
-			if got := (sim.Area{X: dto.FirstX, Y: dto.FirstY, W: dto.MapW, H: dto.MapH}); got != land || dto.PadX != sim.PadX || dto.PadY != sim.PadY {
+			if got := (sim.Area{X: dto.FirstX, Y: dto.FirstY, W: dto.MapW, H: dto.MapH}); got != land || dto.PadX != 0 || dto.PadY != 0 {
 				t.Errorf("the client is told of the land %+v and world (0,0) on tile (%d,%d)", got, dto.PadX, dto.PadY)
 			}
 

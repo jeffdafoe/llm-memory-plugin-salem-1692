@@ -45,7 +45,7 @@ func peddlerActor() *sim.ActorSnapshot {
 		Kind:              sim.KindNPCShared,
 		DisplayName:       "Asa Larkin the meat-peddler",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 40, Y: 40},
+		Pos:               sim.TilePos{X: -60, Y: -96},
 		InsideStructureID: peddlerScenarioTavern,
 		CurrentHuddleID:   peddlerScenarioHuddle,
 		Coins:             38,
@@ -69,7 +69,7 @@ func peddlerKeeper() *sim.ActorSnapshot {
 		DisplayName:        "John Ellis",
 		Role:               "tavernkeeper",
 		State:              sim.StateIdle,
-		Pos:                sim.TilePos{X: 41, Y: 40},
+		Pos:                sim.TilePos{X: -59, Y: -96},
 		WorkStructureID:    peddlerScenarioTavern,
 		InsideStructureID:  peddlerScenarioTavern,
 		HomeStructureID:    peddlerScenarioTavern,
@@ -176,7 +176,7 @@ func TestPeddlerErrandIsWithOneKeeperNotTheBuilding(t *testing.T) {
 		snap := peddlerSnapshot()
 		mate := peddlerKeeper()
 		mate.DisplayName = "Hannah Boggs"
-		mate.Pos = sim.TilePos{X: 42, Y: 40}
+		mate.Pos = sim.TilePos{X: -58, Y: -96}
 		mate.RestockPolicy = nil
 		snap.Actors[mateID] = mate
 		snap.Huddles[peddlerScenarioHuddle].Members[mateID] = struct{}{}

@@ -24,7 +24,7 @@ func mustCiderGoods(t *testing.T, f *integrationFixture, way string) {
 func seedOrchard(t *testing.T, f *integrationFixture) (land []byte) {
 	t.Helper()
 	land = terrainBlob(sim.TerrainLightGrass)
-	land[(-2+sim.PadY)*sim.StartMapW+127+sim.PadX] = sim.TerrainCobblestone
+	land[sim.StartArea().Index(127, -2)] = sim.TerrainCobblestone
 	for _, q := range []struct {
 		sql  string
 		args []any

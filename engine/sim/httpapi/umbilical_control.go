@@ -825,7 +825,7 @@ func setActorNeeds(world *sim.World, a *sim.Actor, values map[sim.NeedKey]int, z
 
 // umbilicalSetPositionRequest is the POST /api/village/umbilical/set-position
 // body: which actor to teleport and the target TILE coordinates (the same
-// padded internal-grid units /actors and /agent report as tile_x/tile_y —
+// tiles that /actors and /agent report as tile_x/tile_y —
 // NOT world pixels). X and Y are pointers so an omitted coordinate is a 400
 // rather than silently teleporting to 0.
 type umbilicalSetPositionRequest struct {

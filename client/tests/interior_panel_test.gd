@@ -6131,7 +6131,7 @@ func _test_dismiss_walks_out_of_a_room() -> void:
     house.set_meta("effective_loiter_offset_x", 1)
     house.set_meta("effective_loiter_offset_y", 2)
     _world.placed_objects[_sid] = house
-    var want: Vector2i = root.get_node("VillageApi").world_to_tile_padded(Vector2(21.5, 22.5) * StallScenes.TILE)
+    var want: Vector2i = root.get_node("VillageApi").world_to_tile(Vector2(21.5, 22.5) * StallScenes.TILE)
     _check("a room: out to the loiter pin", main._walk_out_tile(_sid, false), want)
     _check("a stall: nowhere", main._walk_out_tile(_sid, true), main.NO_TILE)
     _check("a building not on the map: nowhere", main._walk_out_tile("gone", false), main.NO_TILE)

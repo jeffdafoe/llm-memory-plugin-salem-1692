@@ -89,8 +89,7 @@ func _world(width: int, height: int, ponds: Array) -> Node2D:
     world.map_data = map
     world.map_width = width
     world.map_height = height
-    world.pad_x = 0
-    world.pad_y = 0
+    world.first_tile = Vector2i.ZERO
     world.objects_node = Node2D.new()
     world.add_child(world.objects_node)
     world.roaming_fish.seed_choices(1269)

@@ -24,7 +24,7 @@ func loiterObj(id sim.VillageObjectID, name string, offX, offY int) *sim.Village
 }
 
 func TestResolveLoiteringObject_NearestWithinTolerance(t *testing.T) {
-	actor := sim.WorldToTile(0, 0) // (PadX, PadY)
+	actor := sim.WorldToTile(0, 0) // (0, 0)
 	objs := map[sim.VillageObjectID]*sim.VillageObject{
 		"near": loiterObj("near", "Near", 0, 0), // pin == actor, dist 0
 		"far":  loiterObj("far", "Far", 5, 0),   // dist 5

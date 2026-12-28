@@ -638,8 +638,7 @@ func ClearActiveRoute(w *World, actorID ActorID) {
 // right place to canonicalize).
 //
 // WorldX / WorldY are the village_object's pixel-coord anchor —
-// converted to tile coords internally via WorldToTile (PadX/PadY
-// offsets included).
+// converted to tile coords internally via WorldToTile.
 //
 // Enter (LLM-514) opts THIS candidate into entering its backing structure when it
 // is a door-backed structure (routeStopEntersStructure). It is OPT-IN, defaulting

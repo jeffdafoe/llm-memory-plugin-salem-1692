@@ -74,8 +74,7 @@ func _test_layers() -> void:
     world.map_data = map
     world.map_width = SIDE
     world.map_height = SIDE
-    world.pad_x = 0
-    world.pad_y = 0
+    world.first_tile = Vector2i.ZERO
 
     var catalog: Node = root.get_node("Catalog")
     catalog.assets["test-bridge"] = {"anchor_x": 0.5, "anchor_y": 0.5}

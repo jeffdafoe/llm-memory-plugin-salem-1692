@@ -52,7 +52,7 @@ func keeperRestockDropsSupplierSheSoldTo() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		DisplayName:       "Hannah Boggs",
 		Role:              "innkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 10, Y: 10},
+		Pos:               sim.TilePos{X: -90, Y: -126},
 		WorkStructureID:   inn,
 		InsideStructureID: inn,
 		ScheduleStartMin:  &start,
@@ -74,7 +74,7 @@ func keeperRestockDropsSupplierSheSoldTo() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		Kind:            sim.KindNPCStateful,
 		DisplayName:     "Josiah Thorne",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 400, Y: 400},
+		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: store,
 		Inventory:       map[sim.ItemKind]int{"firewood": 30},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -85,7 +85,7 @@ func keeperRestockDropsSupplierSheSoldTo() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		Kind:            sim.KindNPCStateful,
 		DisplayName:     "Martha Reed",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 420, Y: 420},
+		Pos:             sim.TilePos{X: 320, Y: 284},
 		WorkStructureID: copse,
 		Inventory:       map[sim.ItemKind]int{"firewood": 40},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -278,7 +278,7 @@ func TestSoldToDropPrefersAKeeperSheNeverSoldTo(t *testing.T) {
 			Kind:            sim.KindNPCStateful,
 			DisplayName:     "Amos Pike",
 			State:           sim.StateIdle,
-			Pos:             sim.TilePos{X: 401, Y: 400},
+			Pos:             sim.TilePos{X: 301, Y: 264},
 			WorkStructureID: store,
 			Inventory:       map[sim.ItemKind]int{"firewood": 30},
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{

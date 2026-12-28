@@ -53,7 +53,7 @@ func TestGatherSatiation_NearestFirstAndCap(t *testing.T) {
 	subj := &sim.ActorSnapshot{
 		Coins: 10, // clears the LLM-222 means-to-pay gate; focus is nearest-first + cap
 		Needs: map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold},
-		Pos:   sim.TilePos{X: 0, Y: 0},
+		Pos:   sim.TilePos{X: -100, Y: -136},
 	}
 	actors := map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj}
 	structures := map[sim.StructureID]*sim.Structure{}

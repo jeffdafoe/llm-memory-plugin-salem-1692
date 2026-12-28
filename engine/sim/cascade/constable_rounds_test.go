@@ -79,7 +79,7 @@ func buildConstableCascadeWorld(t *testing.T, extraConstables ...sim.ActorID) *s
 			ID:                "gideon",
 			DisplayName:       "Gideon Marsh",
 			Kind:              sim.KindNPCStateful,
-			Pos:               sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 10},
+			Pos:               sim.TilePos{X: 10, Y: 10},
 			WorkStructureID:   "meeting_house",
 			InsideStructureID: "meeting_house",
 			ScheduleStartMin:  intp(0),
@@ -90,11 +90,11 @@ func buildConstableCascadeWorld(t *testing.T, extraConstables ...sim.ActorID) *s
 		// business locks while no keeper is there), so the rounds enter them.
 		"store_keeper": {
 			ID: "store_keeper", DisplayName: "Josiah", Kind: sim.KindNPCStateful,
-			Pos: sim.TilePos{X: sim.PadX + 20, Y: sim.PadY + 10}, WorkStructureID: "store", InsideStructureID: "store",
+			Pos: sim.TilePos{X: 20, Y: 10}, WorkStructureID: "store", InsideStructureID: "store",
 		},
 		"tavern_keeper": {
 			ID: "tavern_keeper", DisplayName: "John", Kind: sim.KindNPCStateful,
-			Pos: sim.TilePos{X: sim.PadX + 30, Y: sim.PadY + 10}, WorkStructureID: "tavern", InsideStructureID: "tavern",
+			Pos: sim.TilePos{X: 30, Y: 10}, WorkStructureID: "tavern", InsideStructureID: "tavern",
 		},
 	}
 	for _, id := range extraConstables {
@@ -102,7 +102,7 @@ func buildConstableCascadeWorld(t *testing.T, extraConstables ...sim.ActorID) *s
 			ID:                id,
 			DisplayName:       string(id),
 			Kind:              sim.KindNPCStateful,
-			Pos:               sim.TilePos{X: sim.PadX + 12, Y: sim.PadY + 10},
+			Pos:               sim.TilePos{X: 12, Y: 10},
 			WorkStructureID:   "meeting_house",
 			InsideStructureID: "meeting_house",
 			ScheduleStartMin:  intp(0),
@@ -587,7 +587,7 @@ func TestConstableBeatArrivalUsesSkipFlip(t *testing.T) {
 		// He steps away to see to something of his own — no stop at all.
 		a := world.Actors["gideon"]
 		a.InsideStructureID = ""
-		a.Pos = sim.Position{X: sim.PadX + 60, Y: sim.PadY + 60}
+		a.Pos = sim.Position{X: 60, Y: 60}
 		a.MoveIntent = nil
 		handleActorArrivedAdvanceRoute(context.Background(), world,
 			&sim.ActorArrived{ActorID: "gideon", At: time.Now()}, llm.NewFakeClient())

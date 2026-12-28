@@ -127,7 +127,7 @@ func knockWakeLastRoomSold() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 func knockWakeGuestGone() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, id, _ := knockWakeScenario()
 	snap.Actors[knockGuestID].CurrentHuddleID = ""
-	snap.Actors[knockGuestID].Pos = sim.TilePos{X: 200, Y: 200}
+	snap.Actors[knockGuestID].Pos = sim.TilePos{X: 100, Y: 64}
 	snap.Actors[id].CurrentHuddleID = ""
 	snap.Huddles = map[sim.HuddleID]*sim.Huddle{}
 	return snap, id, []sim.WarrantMeta{{TriggerActorID: knockGuestID, Reason: sim.BasicWarrantReason{K: sim.WarrantKindHuddlePeerLeft}}}

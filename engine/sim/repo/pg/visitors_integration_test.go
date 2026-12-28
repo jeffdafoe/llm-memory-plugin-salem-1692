@@ -36,7 +36,7 @@ func TestIntegration_Visitor_RoundTrip(t *testing.T) {
 		"vstr-0000abcd": {
 			ID: "vstr-0000abcd", DisplayName: "Elias Drum the peddler",
 			Kind: sim.KindNPCShared, LLMAgent: sim.VisitorAgentName,
-			Pos: sim.TilePos{X: sim.PadX + 4, Y: sim.PadY + 6}, State: sim.StateIdle,
+			Pos: sim.TilePos{X: 4, Y: 6}, State: sim.StateIdle,
 			VisitorState: &sim.VisitorState{
 				Archetype: "peddler", Origin: "Boston", Disposition: "weary",
 				ExpiresAt: expiresAt, Phase: sim.VisitorPhasePresent,
@@ -74,7 +74,7 @@ func TestIntegration_Visitor_RoundTrip(t *testing.T) {
 		lv.VisitorState.Payload != "Ezekiel Crane turned out a plow for the Hale farm" {
 		t.Errorf("round-tripped visitor = %+v / state %+v", lv, lv.VisitorState)
 	}
-	if lv.Pos.X != sim.PadX+4 || lv.Pos.Y != sim.PadY+6 {
+	if lv.Pos.X != 4 || lv.Pos.Y != 6 {
 		t.Errorf("round-tripped Pos = %+v, want the persisted tile", lv.Pos)
 	}
 	if !lv.VisitorState.ExpiresAt.Equal(expiresAt) {
@@ -115,7 +115,7 @@ func TestIntegration_Visitor_DeleteStaleOnDepart(t *testing.T) {
 		"vstr-0000beef": {
 			ID: "vstr-0000beef", DisplayName: "Wandering Scholar",
 			Kind: sim.KindNPCShared, LLMAgent: sim.VisitorAgentName,
-			Pos: sim.TilePos{X: sim.PadX + 1, Y: sim.PadY + 1}, State: sim.StateIdle,
+			Pos: sim.TilePos{X: 1, Y: 1}, State: sim.StateIdle,
 			VisitorState: &sim.VisitorState{
 				Archetype: "traveling scholar", Origin: "Cambridge", Disposition: "curious",
 				ExpiresAt: expiresAt, Phase: sim.VisitorPhasePresent,
