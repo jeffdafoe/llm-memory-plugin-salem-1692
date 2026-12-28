@@ -116,12 +116,15 @@ var statusOf = map[string]int{
 
 func refuse(w http.ResponseWriter, r wire.Refusal) {
 	w.Header().Set("Content-Type", "application/json")
-	status, ok := statusOf[r.Refused]
-	if !ok {
-		status = http.StatusForbidden // a sanity check
-	}
-	w.WriteHeader(status)
+	w.WriteHeader(statusFor(r.Refused))
 	_ = json.NewEncoder(w).Encode(r)
+}
+
+func statusFor(reason string) int {
+	if status, ok := statusOf[reason]; ok {
+		return status
+	}
+	return http.StatusForbidden // a sanity check
 }
 
 // State is what the running service knows of a village, for `list`.

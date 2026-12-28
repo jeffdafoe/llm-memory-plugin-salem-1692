@@ -143,7 +143,7 @@ func states(ctx context.Context, address string) map[string]coordinator.State {
 	}
 	defer resp.Body.Close()
 	var all map[string]coordinator.State
-	if json.NewDecoder(resp.Body).Decode(&all) != nil {
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&all) != nil {
 		return nil
 	}
 	return all

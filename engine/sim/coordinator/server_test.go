@@ -136,7 +136,7 @@ func (s *service) dial(h http.Header) (*websocket.Conn, string) {
 	}
 	var r wire.Refusal
 	body, _ := io.ReadAll(resp.Body)
-	if json.Unmarshal(body, &r) != nil || r.Message == "" || max(statusOf[r.Refused], http.StatusForbidden) != max(resp.StatusCode, http.StatusForbidden) {
+	if json.Unmarshal(body, &r) != nil || r.Message == "" || statusFor(r.Refused) != resp.StatusCode {
 		s.t.Errorf("status %d with %s", resp.StatusCode, body)
 	}
 	return nil, r.Refused

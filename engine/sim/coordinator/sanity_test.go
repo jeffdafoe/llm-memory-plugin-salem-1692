@@ -117,6 +117,38 @@ func TestAConnectedVillageThatTurnsBad(t *testing.T) {
 	lynn.CloseNow()
 }
 
+// What waits from and for a village that turns bad is dropped, and nothing else.
+func TestAVillageThatTurnsBadDropsWhatWaits(t *testing.T) {
+	h, a, b, c := testHub(limits{roadFrames: 10, roadBytes: 1000, senderBytes: 1000, allBytes: 1000, refusals: 9})
+	h.sendTest(a, b, "a1")
+	h.sendTest(b, a, "b1")
+	h.sendTest(c, a, "c1")
+	bad := 3
+	h.newReport(b, wire.Report{Name: "Beverly", FailedSaves: &bad})
+	if h.waiting != 2 || len(b.queues) != 0 || len(a.queues) != 1 || a.queues[0].from != c.village {
+		t.Errorf("%d bytes wait, %d queues for Salem, %d for Beverly", h.waiting, len(a.queues), len(b.queues))
+	}
+}
+
+// With the real numbers: eight reports at once, then one each second.
+func TestHowManyReports(t *testing.T) {
+	var a wire.Allowance
+	now := time.Unix(1000, 0)
+	l := defaultLimits
+	for i := range 8 {
+		if wait := a.Spend(l.reportCost, l.rate, l.burst, now); wait != 0 {
+			t.Errorf("report %d waits %s", i+1, wait)
+		}
+	}
+	for i := range 3 {
+		wait := a.Spend(l.reportCost, l.rate, l.burst, now)
+		if wait != time.Second {
+			t.Errorf("report %d waits %s", i+9, wait)
+		}
+		now = now.Add(wait)
+	}
+}
+
 // Each report can shut a road, so a village cannot send them without end.
 func TestReportsCostMuch(t *testing.T) {
 	t.Parallel()
