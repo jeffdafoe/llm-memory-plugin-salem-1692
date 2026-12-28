@@ -889,6 +889,15 @@ func run(rt runtime, stop stopSignals) error {
 		// Backs PUT /api/village/terrain (LLM-1489). Same typed-nil guard.
 		if rt.TerrainWriter != nil {
 			server.SetTerrainWriter(rt.TerrainWriter)
+			// The operator's growth of the land (LLM-1611). Taking one back saves the
+			// village first, by the same way as the periodic checkpoint.
+			server.SetLandGrower(rt.TerrainWriter, func(ctx context.Context) error {
+				clamps, err := sim.CheckpointNow(ctx, rt.World, rt.Save)
+				if err == nil {
+					checkpointHealth.RecordSuccess(time.Now(), clamps)
+				}
+				return err
+			})
 		}
 		// Backs the operator's text and look routes (LLM-1563). Same typed-nil guard.
 		if rt.LookWriter != nil {

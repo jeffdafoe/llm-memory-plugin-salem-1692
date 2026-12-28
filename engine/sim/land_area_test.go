@@ -183,7 +183,7 @@ func TestTheSameVillageOnLargerLand(t *testing.T) {
 // Travelers and their carts come in and go out where a road meets the edge of the land,
 // wherever that is.
 func TestRoadsAtTheEdgeOfAnyLand(t *testing.T) {
-	// So large that no road is near two edges.
+	// So large that no road is near two edges, also after a growth.
 	land := Area{X: -60, Y: -50, W: 120, H: 100}
 	w := &World{Terrain: &Terrain{Area: land, Data: slices.Repeat([]byte{TerrainDarkGrass}, land.Size())}}
 	for _, road := range []struct {
@@ -230,6 +230,33 @@ func TestRoadsAtTheEdgeOfAnyLand(t *testing.T) {
 			}
 			if !ok || at != first && at != second {
 				t.Errorf("a traveler comes in at %v (%v), want %v or %v", at, ok, first, second)
+			}
+
+			// The village grows on that side. The road goes on, and its new end is the way in.
+			const more = 12
+			side := map[string]Side{"north": SideNorth, "south": SideSouth, "west": SideWest, "east": SideEast}[road.name]
+			grown, _, err := one.Terrain.Grow(side, more, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			one.Terrain = grown
+			out := func(p GridPoint) GridPoint { // as far out as the land has grown
+				step := cartStep[(road.in+2)%4]
+				return GridPoint{X: p.X + more*step.X, Y: p.Y + more*step.Y}
+			}
+			if ground, err = newCartGround(one, "", nil); err != nil {
+				t.Fatal(err)
+			}
+			if ends := roadEnds(ground); len(ends) != 1 || ends[out(road.edge)] != road.in {
+				t.Errorf("after the growth the carts' road ends are %v, want %v", ends, out(road.edge))
+			}
+			if grid, err = buildWalkGrid(one); err != nil {
+				t.Fatal(err)
+			}
+			old := at
+			at, ok = pickEdgeTileReaching(one, grid, oldrand.New(oldrand.NewSource(1)), func(p GridPoint) bool { return FindPath(grid, p, old) != nil })
+			if !ok || at != out(first) && at != out(second) {
+				t.Errorf("after the growth a traveler comes in at %v (%v), want %v or %v", at, ok, out(first), out(second))
 			}
 		})
 	}

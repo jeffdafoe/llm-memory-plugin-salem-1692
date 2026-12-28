@@ -492,7 +492,13 @@ func RunCheckpointer(ctx context.Context, w *World, save CheckpointFunc, health 
 // The clamp deliberately sits HERE rather than in the writer, so the periodic
 // loop and the shutdown checkpoint cannot diverge: there is exactly one path from
 // a live world to a durable one, and it runs through this function.
+//
+// One at a time, from the snapshot to the end of the write. So a checkpoint never writes an
+// older village over a newer one, and whoever ran one himself knows that the database has
+// at least that (LLM-1611, a growth of the land that is taken back).
 func CheckpointNow(ctx context.Context, w *World, save CheckpointFunc) (*ClampReport, error) {
+	w.checkpointing.Lock()
+	defer w.checkpointing.Unlock()
 	empty := &ClampReport{}
 	res, err := w.SendContext(ctx, CheckpointSnapshotCommand())
 	if err != nil {

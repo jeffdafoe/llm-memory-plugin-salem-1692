@@ -3,6 +3,8 @@ package sim_test
 import (
 	"fmt"
 	"math/rand"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -287,6 +289,76 @@ func TestTheTraderWhoseCartIsShutIn(t *testing.T) {
 	in(func(w *sim.World) {
 		if w.Actors[id] != nil {
 			t.Error("he never went home")
+		}
+	})
+}
+
+// The village grows on every side while a traveler leads his cart out. The road's end that
+// he goes to is no longer at the edge, so from there he goes on to where it is now.
+func TestTheTraderLeavesWhileTheVillageGrows(t *testing.T) {
+	now := visitorSpawnDaytime
+	w, tick, in := ciderTraderWorld(t, postByTheMill)
+	tick(now)
+	var id sim.ActorID
+	in(func(w *sim.World) { id = theTrader(t, w).ID })
+	walk := func(most int, until func(*sim.World) bool) (there bool) {
+		for i := 0; i < most && !there; i++ {
+			now = now.Add(sim.LocomotionTickInterval)
+			tickLoco(t, w, now)
+			in(func(w *sim.World) { there = until(w) })
+		}
+		return there
+	}
+	if !walk(1200, func(w *sim.World) bool { return theCart(t, w).Driver == "" }) {
+		t.Fatal("he does not get to the post")
+	}
+	walk(60, func(w *sim.World) bool { return w.Actors[id].MoveIntent == nil })
+	in(func(w *sim.World) { now = w.Actors[id].VisitorState.ExpiresAt.Add(time.Second) })
+	tick(now)
+	if !walk(600, func(w *sim.World) bool { return theCart(t, w).Driver == id }) {
+		t.Fatal("he does not take his cart")
+	}
+	walk(5, func(*sim.World) bool { return false })
+
+	var land sim.Area
+	in(func(w *sim.World) {
+		grown := w.Terrain
+		for _, side := range []sim.Side{sim.SideNorth, sim.SideEast, sim.SideSouth, sim.SideWest} {
+			rows, wide := 12, grown.W
+			if side == sim.SideEast || side == sim.SideWest {
+				rows, wide = grown.H, 12
+			}
+			var err error
+			if grown, _, err = grown.Grow(side, 12, slices.Repeat([]string{strings.Repeat("1", wide)}, rows)); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+		if _, err := sim.SetTerrain(grown).Fn(w); err != nil {
+			t.Error(err)
+		}
+		land = grown.Area
+	})
+	var last sim.Position
+	for range 40 {
+		if walk(100, func(w *sim.World) bool {
+			if w.Actors[id] == nil {
+				return true
+			}
+			last = theCart(t, w).At
+			return false
+		}) {
+			break
+		}
+		tick(now)
+	}
+	// The last place that this test saw is the edge, or one step before it.
+	if near := min(last.X-land.X, last.Y-land.Y, land.X+land.W-2-last.X, land.Y+land.H-2-last.Y); near > 1 {
+		t.Errorf("his cart was last seen at %v, %d tiles from the edge of %+v", last, near, land)
+	}
+	in(func(w *sim.World) {
+		if w.Actors[id] != nil || len(w.Environment.Carts) != 0 {
+			t.Errorf("he is still here, and the carts are %v", w.Environment.Carts)
 		}
 	})
 }

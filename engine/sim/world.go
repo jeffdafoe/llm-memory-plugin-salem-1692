@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -1676,6 +1677,9 @@ type World struct {
 	// still-immutable map); (2) do that reassignment on the world goroutine
 	// (e.g. via a Command), so it can't race a republish reading this field.
 	ItemKinds map[ItemKind]*ItemKindDef
+
+	// checkpointing is held by a checkpoint (CheckpointNow), never on the world goroutine.
+	checkpointing sync.Mutex
 
 	// Terrain — reference state, the village's land: its size and the type of each tile.
 	// Loaded at startup; only SetTerrain replaces it.

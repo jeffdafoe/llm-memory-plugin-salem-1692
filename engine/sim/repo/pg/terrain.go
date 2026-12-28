@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
@@ -68,9 +69,17 @@ ON CONFLICT (id) DO UPDATE SET corner_x = EXCLUDED.corner_x, corner_y = EXCLUDED
 
 // Save stores land that an admin painted (LLM-1489). The caller has validated it.
 func (r *TerrainRepo) Save(ctx context.Context, t *sim.Terrain, username string) error {
-	corner := t.Tile(0).Village()
-	if _, err := r.pool.Exec(ctx, saveTerrainSQL, corner.X, corner.Y, t.W, t.H, t.Data, username); err != nil {
+	if err := saveTerrain(ctx, r.pool, t, username); err != nil {
 		return fmt.Errorf("pg terrain Save: %w", err)
 	}
 	return nil
+}
+
+// saveTerrain writes the land through a pool or a transaction.
+func saveTerrain(ctx context.Context, db interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}, t *sim.Terrain, username string) error {
+	corner := t.Tile(0).Village()
+	_, err := db.Exec(ctx, saveTerrainSQL, corner.X, corner.Y, t.W, t.H, t.Data, username)
+	return err
 }
