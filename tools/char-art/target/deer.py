@@ -186,6 +186,136 @@ def _body(c, spots=False, horns=False, tail_up=True, leaf=False, flick=0):
                 f[(x0 + k, hy + 8 + i)] = "46601c" if k in (-1, w + 1) else "a8c04c" if k == 0 else "8aa83a"
     return f
 
+# ---- from the front and from behind ----------------------------------------------
+MID = 24                       # the middle of these views
+
+
+def south(kind="doe", lift=(0, 0), bob=0, flick=0):
+    """Coming toward us. lift: the fore hooves off the ground, left and right."""
+    coat, has = DEER[kind]
+    c, f = COATS[coat], {}
+    cx, b, horns = MID, -bob, has.get("horns")
+    if not horns:                                                                    # the tail looks over her back
+        _white_tail(f, c, cx + 5 + flick, 27 + b, False)
+    leg(f, c, cx - 9, 46, 60 - lift[1], dark=True, w=5)
+    leg(f, c, cx + 5, 46, 60 - lift[0], dark=True, w=5)
+    body = egg(cx, 41 + b, 11.4, 10.6)
+    ball(f, body, c[1:5], cx, 41 + b, 12, 11, c[0])
+    neck = egg(cx, 33 + b, 7.4, 8)
+    ball(f, neck, c[1:5], cx, 33 + b, 9, 10, c[0], c[1])
+    for x, y in egg(cx, 41 + b, 5.6, 9.4):                                           # the cream chest
+        if (x, y) in body | neck:
+            f[(x, y)] = c[6] if y < 45 + b else c[5]
+    leg(f, c, cx - 9, 47, 63 - lift[0], w=6)
+    leg(f, c, cx + 3, 47, 63 - lift[1], w=6)
+    hx, hy = cx, 20 + b
+    for s in (-1, 1):
+        if horns:
+            twig = _limb([(hx + s * 4, hy - 8, 0.9), (hx + s * 7, hy - 15, 0.9), (hx + s * 5, hy - 20, 0.7)]) | _limb([(hx + s * 7, hy - 14, 0.8), (hx + s * 11, hy - 18, 0.7)])
+            for q in {(x + i, y + j) for x, y in twig for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1))} - twig:
+                f[q] = MOSS[0]
+            for q in twig:
+                f[q] = MOSS[3] if q[1] < hy - 15 else MOSS[2]
+        _ear(f, c, [(hx + s * 8, hy - 5, 2.6), (hx + s * 14, hy - 9, 4), (hx + s * 19, hy - 12, 1.6)])
+    skull = egg(hx, hy, 11.4, 10.4)
+    ball(f, skull, c[1:5], hx, hy, 12, 11, c[0], mix(c[0], c[1], 0.45))
+    for s in (-1, 1):                                                                # cream round the eyes
+        for x, y in egg(hx + s * 5.5, hy + 1, 4.6, 5.4):
+            if (x, y) in skull and not _edge(skull, (x, y)):
+                f[(x, y)] = c[6]
+    muzzle = egg(hx, hy + 7, 6.6, 5)
+    ball(f, muzzle, c[5:8], hx, hy + 7, 7, 5, mix(c[0], c[5], 0.55))
+    eye_side(f, hx - 8, hy - 2, False)
+    eye_side(f, hx + 4, hy - 2, False)
+    nose = egg(hx, hy + 4.5, 3, 2.2)
+    for q in nose:
+        f[q] = NOSE[0] if _edge(nose, q) else NOSE[1]
+    f[(hx - 1, hy + 3)] = NOSE[2]
+    for x, dy in ((-3, 0), (-2, 1), (-1, 1), (0, 0), (1, 1), (2, 1), (3, 0)):
+        f[(hx + x, hy + 9 + dy)] = mix(c[0], c[5], 0.25)
+    for s in (-1, 1):
+        for q in ((hx + s * 9, hy + 5), (hx + s * 8, hy + 5)):
+            f[q] = PINK[1]
+        if not horns:                                                                # her lashes
+            for q in ((s * 9, -2), (s * 10, -3)):
+                f[(hx + q[0], hy + q[1])] = EYE
+    if horns:                                                                        # one brow up, one down
+        for i in range(6):
+            f[(hx - 9 + i, hy - 5 + i // 2)] = f[(hx + 4 + i, hy - 5)] = c[0]
+    if has.get("leaf"):
+        for i in range(9):
+            for k in range(-1, 3):
+                f[(hx + 2 + k + i // 2, hy + 10 + i)] = "46601c" if k in (-1, 2) else "a8c04c" if k == 0 else "8aa83a"
+    return f
+
+
+def _limb(pts):
+    out = set()
+    for (ax, ay, ar), (bx, by, br) in zip(pts, pts[1:]):
+        for i in range(9):
+            t = i / 8
+            x, y = round(ax + (bx - ax) * t), round(ay + (by - ay) * t)
+            out |= {(x, y), (x + 1, y)}
+    return out
+
+
+def _white_tail(f, c, x, y, whole=True):
+    t = egg(x, y, 4, 6.4) | egg(x, y - 4, 2.8, 4)
+    ball(f, t, c[5:8], x, y, 4, 7, c[0])
+
+
+def north(kind="doe", lift=(0, 0), bob=0, flick=0):
+    """Going away from us, the white tail up."""
+    coat, has = DEER[kind]
+    c, f = COATS[coat], {}
+    cx, b, horns = MID, -bob, has.get("horns")
+    hx, hy = cx, 20 + b
+    for s in (-1, 1):
+        if horns:
+            twig = _limb([(hx + s * 4, hy - 8, 0.9), (hx + s * 7, hy - 15, 0.9), (hx + s * 5, hy - 20, 0.7)]) | _limb([(hx + s * 7, hy - 14, 0.8), (hx + s * 11, hy - 18, 0.7)])
+            for q in {(x + i, y + j) for x, y in twig for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1))} - twig:
+                f[q] = MOSS[0]
+            for q in twig:
+                f[q] = MOSS[2] if q[1] < hy - 15 else MOSS[1]
+        _ear(f, c, [(hx + s * 8, hy - 5, 2.6), (hx + s * 14, hy - 9, 4), (hx + s * 19, hy - 12, 1.6)], back=True)
+    ball(f, egg(hx, hy, 11.4, 10.4), c[1:5], hx, hy, 12, 11, c[0])
+    leg(f, c, cx - 8, 46, 60 - lift[1], dark=True, w=5)
+    leg(f, c, cx + 4, 46, 60 - lift[0], dark=True, w=5)
+    ball(f, egg(cx, 33 + b, 7.4, 8), c[1:5], cx, 33 + b, 9, 10, c[0], c[1])
+    body = egg(cx, 42 + b, 12, 10.6)
+    ball(f, body, c[1:5], cx, 42 + b, 13, 11, c[0], c[1])
+    if has.get("spots"):
+        for x, y in ((-8, 37), (-3, 34), (4, 35), (8, 38), (-9, 42), (9, 43)):
+            for q in ((x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)):
+                f[(cx + q[0], q[1] + b)] = c[7]
+    for x, y in egg(cx, 47 + b, 6.4, 6):                                             # and all that is cream under it
+        if (x, y) in body and not _edge(body, (x, y)):
+            f[(x, y)] = c[6] if y < 48 + b else c[5]
+    leg(f, c, cx - 10, 47, 63 - lift[0], w=6)
+    leg(f, c, cx + 4, 47, 63 - lift[1], w=6)
+    if horns:
+        t = egg(cx + flick, 43 + b, 3, 5)
+        ball(f, t, c[1:5], cx + flick, 43 + b, 3, 6, c[0])
+    else:
+        _white_tail(f, c, cx + flick, 38 + b)
+    return f
+
+
+def _trot(view, kind):
+    lifts = [(0, 0), (3, 0), (5, 0), (3, 0), (0, 0), (0, 3), (0, 5), (0, 3)]
+    return [(view(kind, lifts[i], (0, 1, 2, 1, 0, 1, 2, 1)[i], (0, 1, 1, 1, 0, -1, -1, -1)[i]), BEAT) for i in range(8)]
+
+
+def walk_south(kind="doe"):
+    return _trot(south, kind)
+
+
+def walk_north(kind="doe"):
+    return _trot(north, kind)
+
+
+# ---- end of these views
+
 
 def show(path):
     im = Image.new("RGBA", (84 * len(DEER), 76), (120, 150, 90, 255))
