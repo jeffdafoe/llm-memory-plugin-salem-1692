@@ -209,6 +209,16 @@ func _test_freeze() -> void:
     _play(meter, 5.0, 60.0)
     _check(_sent.size() == 1 and _sent[0]["what"] == "freeze", "seven seconds in one frame are a freeze")
 
+    # A freeze and short dips after it, never five slow seconds in a row.
+    meter = _new_meter()
+    _play(meter, 90.0, 60.0)
+    meter.tick(1.4)
+    for i in 3:
+        _play(meter, 2.0, 12.0)
+        _play(meter, 2.0, 60.0)
+    _play(meter, 5.0, 60.0)
+    _check(_sent.size() == 1 and _sent[0]["what"] == "freeze", "short dips do not add up to a drop")
+
     # A freeze, one good second, and slow after it.
     meter = _new_meter()
     _play(meter, 90.0, 60.0)
@@ -368,6 +378,15 @@ func _test_place() -> void:
     _world.placed_objects.clear()
     detail = _freeze_place(meter)
     _check(detail.get("place") == "near Sawmill" and detail.get("tile_x") == -61, "in a reconnect: where he was before it")
+    # Slow from the rebuilding on, and long enough only after it.
+    _play(meter, 70.0, 60.0)
+    _sent.clear()
+    _play(meter, 3.0, 12.0)
+    _world.world_ready.emit()
+    _play(meter, 5.0, 12.0)
+    _play(meter, 5.0, 60.0)
+    _check(_sent.size() == 1 and _sent[0]["place"] == "near Sawmill", "also when it ends meanwhile")
+    _check(_freeze_place(meter).get("place") == "", "after the reconnect that place is forgotten")
 
     # Nobody yet: a new player in the character window.
     meter = _new_meter()

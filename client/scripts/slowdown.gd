@@ -68,6 +68,7 @@ var _count_of := PackedInt32Array()
 var _spell := {}
 ## Good seconds after the last slow one: part of the spell only if it goes on.
 var _good := {}
+var _in_a_row := 0         # slow seconds with no good one between them
 var _written := false      # this spell has its record
 var _waiting := {}         # a record that must wait for its minute
 
@@ -76,9 +77,11 @@ func _init() -> void:
     _count_of.resize(FAST_ENOUGH + 1)
 
 
-## The village is on the screen for the first time. Loading is over; the last of
-## the art and the fade-in still get `settle` seconds.
+## The village is on the screen. The first time that is the end of loading; the last
+## of the art and the fade-in still get `settle` seconds. After that it is the end of
+## a reconnect.
 func village_up(settle: float) -> void:
+    _where_before = {}
     if _settle_left == INF:
         _settle_left = settle
 
@@ -93,7 +96,7 @@ func happened(what: String) -> void:
 ## The connection was lost and the village is built anew. Its people go too, so where
 ## the character stands is noted first.
 func reconnecting() -> void:
-    _where_before = _named(_where_now())
+    _where_before = _named(_where_now(), _where_before)
     happened("reconnecting")
 
 
@@ -120,7 +123,7 @@ func break_off(leaving: bool) -> void:
 
 
 func _end_second() -> void:
-    var second := {"seconds": _seconds, "frames": _frames, "longest": _longest, "slow": 0}
+    var second := {"seconds": _seconds, "frames": _frames, "longest": _longest}
     var rate := _frames / _seconds
     var freeze := _longest >= FREEZE_SECONDS
     var usual := normal()
@@ -130,10 +133,12 @@ func _end_second() -> void:
     _since_record += second["seconds"]
     _learn(rate)
     if freeze or rate < usual * SLOW_SHARE:
-        second["slow"] = 1
+        _in_a_row += 1
         _add(_spell, _good)
         _add(_spell, second)
         _good = {}
+        if _in_a_row >= SLOW_SECONDS:
+            _spell["slow"] = true
         if not _written and not _spell.has("scene"):
             if freeze or not _spell.has("begin"):
                 _note_begin(second)
@@ -142,6 +147,7 @@ func _end_second() -> void:
         if not _written and _is_slow() and _spell["seconds"] >= RECORD_SECONDS:
             _write("still_slow", false)
     elif not _spell.is_empty():
+        _in_a_row = 0
         _add(_good, second)
         if not _spell.has("scene") or _good["seconds"] >= RECOVERED_SECONDS:
             _finish("recovered", false)
@@ -149,13 +155,13 @@ func _end_second() -> void:
 
 
 func _is_slow() -> bool:
-    return _spell.get("slow", 0) >= SLOW_SECONDS
+    return _spell.has("slow")
 
 
 static func _add(to: Dictionary, second: Dictionary) -> void:
     if second.is_empty():
         return
-    for key in ["seconds", "frames", "slow"]:
+    for key in ["seconds", "frames"]:
         to[key] = to.get(key, 0) + second[key]
     to["longest"] = maxf(to.get("longest", 0.0), second["longest"])
 
@@ -188,6 +194,7 @@ func _finish(how: String, leaving: bool) -> void:
         _write(how, leaving)
     _spell = {}
     _good = {}
+    _in_a_row = 0
     _written = false
     _send(leaving)
 
@@ -235,6 +242,7 @@ func _note_begin(second: Dictionary) -> void:
     var just_before: bool = _happened_at >= _clock - second["seconds"] - JUST_BEFORE_SECONDS
     _spell["begin"] = {
         "where": _where_now(),
+        "where_before": _where_before,
         "weather": "snowstorm" if world.is_snowing() else str(world.current_weather).left(LONGEST_NAME),
         "phase": str(world.current_phase).left(LONGEST_NAME),
         "window": str(windows.call()).left(LONGEST_NAME),
@@ -254,7 +262,7 @@ func _look_up(usual: int) -> void:
     }
     for key in ["weather", "phase", "window", "during"]:
         _spell["scene"][key] = begin[key]
-    _spell["scene"].merge(_named(begin["where"]))
+    _spell["scene"].merge(_named(begin["where"], begin["where_before"]))
 
 
 ## Where the character stands: a point, and the building they are in, or "". {} with
@@ -268,12 +276,12 @@ func _where_now() -> Dictionary:
     return {"at": me.position, "building": building}
 
 
-## That as the record has it, by name and tile. While the village is built anew, the
-## place from before it.
-func _named(where: Dictionary) -> Dictionary:
+## That as the record has it, by name and tile. While the village is built anew,
+## `before` is the place from before it.
+func _named(where: Dictionary, before: Dictionary) -> Dictionary:
     var world: Node2D = meter.world
     if where.is_empty() or world.placed_objects.is_empty():
-        return {"place": ""} if _where_before.is_empty() else _where_before
+        return {"place": ""} if before.is_empty() else before
     var tile: Vector2i = meter.get_node("/root/VillageApi").world_to_tile(where["at"])
     return {
         "place": place_of(world.placed_objects, where, meter.get_node("/root/Catalog").assets),
