@@ -32,10 +32,8 @@ type Structure struct {
 	// staff rooms vary per structure.
 	Rooms []*Room
 
-	// Forward-compat for cross-realm coordination. Empty in v1; a future
-	// orchestrator engine populates this on border-road structures (e.g.
-	// "brunnfeld") so an actor entering a leads-to-brunnfeld structure
-	// can be marked as leaving the realm. Single-realm engine ignores it.
+	// Not used, and empty in every village. The way to another village is a signpost,
+	// which is no structure: VillageObject.LeadsTo (LLM-1545).
 	LeadsToRealm string
 }
 

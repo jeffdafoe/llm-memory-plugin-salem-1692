@@ -143,6 +143,9 @@ func (s *Server) handlePCMove(w http.ResponseWriter, r *http.Request) {
 		cmd = moveToLivestockPCCommand(user.Username, sim.ActorID(req.Destination.ActorID))
 	} else {
 		dest, status, msg := buildMoveDestination(s.landArea(), req.Destination)
+		if msg == msgOutsideTheMap && s.writeBeyondTheEdge(w, req.Destination.Position.X, req.Destination.Position.Y) {
+			return
+		}
 		if msg != "" {
 			writeError(w, status, msg)
 			return
@@ -226,6 +229,8 @@ func enterOrKnockPCCommand(username string, structureID sim.StructureID, leaveHu
 	}
 }
 
+const msgOutsideTheMap = "position is outside the map"
+
 // buildMoveDestination validates the wire destination and converts it to a
 // sim.MoveDestination. On rejection it returns a non-empty msg with the HTTP
 // status to use (400 for a malformed/empty payload, 422 for an out-of-bounds
@@ -243,7 +248,7 @@ func buildMoveDestination(land sim.Area, d moveDestinationRequest) (sim.MoveDest
 			return sim.MoveDestination{}, http.StatusBadRequest, "position destination must not include object_id"
 		}
 		if !land.Has(d.Position.X, d.Position.Y) {
-			return sim.MoveDestination{}, http.StatusUnprocessableEntity, "position is outside the map"
+			return sim.MoveDestination{}, http.StatusUnprocessableEntity, msgOutsideTheMap
 		}
 		return sim.NewPositionDestination(sim.Position{X: d.Position.X, Y: d.Position.Y}), 0, ""
 	case sim.MoveDestinationStructureEnter:
@@ -893,7 +898,7 @@ func positionOnLand(land sim.Area, x, y float64) (int, string) {
 	}
 	from, to := land.Pixels()
 	if x < from.X || x >= to.X || y < from.Y || y >= to.Y {
-		return http.StatusUnprocessableEntity, "position is outside the map"
+		return http.StatusUnprocessableEntity, msgOutsideTheMap
 	}
 	return 0, ""
 }

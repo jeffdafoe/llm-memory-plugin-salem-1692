@@ -1360,6 +1360,10 @@ type World struct {
 	// (LLM-1536, wage_debt.go). Saved with the checkpoint. World-goroutine-only.
 	WageDebts map[LaborID]*WageDebt
 
+	// KnownVillages are the other villages by id (LLM-1545, village_neighbors.go). Never
+	// changed in place, only replaced (settleRoads): the snapshots share it.
+	KnownVillages map[string]KnownVillage
+
 	// GuestPasses: who a resident has let into their home, and until when
 	// (LLM-20, let_in.go) — structure → guest → pass. A pass is one more leg of
 	// structureMembershipAllows. Memory only and restart-lossy: a lost pass is a
@@ -2354,6 +2358,10 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	if err := w.rehydrateDoorNotesOnLoad(ctx); err != nil {
 		return fmt.Errorf("sim: FinalizeLoad: rehydrate door notes: %w", err)
 	}
+	// LLM-1545: the other villages, and the names of the signs that lead there.
+	if err := w.loadKnownVillages(ctx); err != nil {
+		return fmt.Errorf("sim: FinalizeLoad: %w", err)
+	}
 	// LLM-1563: the texts, and the things that show them. Order-free.
 	if err := w.loadLooks(ctx); err != nil {
 		return fmt.Errorf("sim: FinalizeLoad: load looks: %w", err)
@@ -3075,6 +3083,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		snap.LaborLedger[id] = CloneLaborOffer(o)
 	}
 	snap.WageDebts = cloneWageDebts(w.WageDebts)
+	snap.KnownVillages = w.KnownVillages
 	for id, n := range w.NoticeboardContent {
 		if n == nil {
 			continue
@@ -3396,6 +3405,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		Acquaintances:              cloneAcquaintances(a.Acquaintances),
 		Relationships:              cloneRelationships(a.Relationships),
 		Narrative:                  cloneNarrativeState(a.Narrative),
+		RoadNews:                   cloneRoadNews(a.RoadNews),
 		Rumors:                     append([]KnownRumor(nil), a.Rumors...), // pure-value deep copy (LLM-387); see ActorSnapshot.Rumors
 		AwaitingReplyFrom:          cloneAwaitingReplyFrom(a.awaitingReplyFrom),
 		VisitorState:               cloneVisitorState(a.VisitorState),

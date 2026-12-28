@@ -134,6 +134,12 @@ type VillageObject struct {
 	// not tagged TagHearth, so it warms nothing and no hearth rule reads it.
 	HearthLitUntil time.Time
 
+	// LeadsTo makes a signpost a road sign (LLM-1545, road_signs.go): the ids of the
+	// villages that its road leads to, in the order of the owner. Ids and not names,
+	// because a village can get another name. nil for every other object. Never changed
+	// in place, only replaced, so copies share it.
+	LeadsTo []string
+
 	// Refreshes — per-attribute need-decrement-on-arrival policies. Empty
 	// for objects without refresh effects (decorative trees, plain benches).
 	// Multi-attribute objects (a shaded oak refreshing both tiredness from
@@ -170,9 +176,10 @@ func (o *VillageObject) OwnedByOther(actorID ActorID) bool {
 // named tree would win the tile over a real bush (asset-refresh-defaults note). A
 // cue that sends an actor to an unnamed source sends it where arrival refuses it,
 // and it walks again with no error — live three times (LLM-60, LLM-398, LLM-623).
-// Nil-safe: a nil object is not attributable.
+// Nil-safe: a nil object is not attributable. Nor is a road sign (LLM-1545): it has a name,
+// but nothing is taken or done at it, and it would win the tile over a well beside it.
 func (o *VillageObject) Attributable() bool {
-	return o != nil && o.DisplayName != ""
+	return o != nil && o.DisplayName != "" && !o.IsRoadSign()
 }
 
 // IsFiniteGatherableSource reports whether the object carries a FINITE
@@ -598,10 +605,20 @@ func (o *VillageObject) HasTag(tag string) bool {
 // catalog name (Asset.Name). Convenience for rendering — callsites usually
 // have the Asset in hand alongside the VillageObject.
 func (o *VillageObject) EffectiveDisplayName(catalogName string) string {
-	if o.DisplayName != "" {
-		return o.DisplayName
+	if name := o.OwnName(); name != "" {
+		return name
 	}
 	return catalogName
+}
+
+// OwnName is the DisplayName as the name of the thing itself, "" when it has none. A road
+// sign (LLM-1545) is named after its road: who mends its crooked arm mends the post, and not
+// the Beverly road.
+func (o *VillageObject) OwnName() string {
+	if o.IsRoadSign() {
+		return ""
+	}
+	return o.DisplayName
 }
 
 // EffectiveLoiterOffset returns the loiter offset (X, Y), falling back to
@@ -905,8 +922,9 @@ func DeleteVillageObject(id VillageObjectID) Command {
 			// tiles either side of a gap become end caps). Snapshot before the
 			// delete; applied after, when the neighbour set no longer has it.
 			snap := fenceRemovalSnapshot(w)
-			removed := deleteObjectCascade(w, id)
 			now := time.Now().UTC()
+			tellWalkersToLostSigns(w, id, now)
+			removed := deleteObjectCascade(w, id)
 			for _, rid := range removed {
 				w.emit(&VillageObjectDeleted{ObjectID: rid, At: now})
 			}
@@ -1175,6 +1193,10 @@ func SetVillageObjectDisplayName(id VillageObjectID, name string) Command {
 			obj, ok := w.VillageObjects[id]
 			if !ok {
 				return nil, ErrVillageObjectNotFound
+			}
+
+			if obj.IsRoadSign() {
+				return nil, ErrSignNamesItself
 			}
 
 			// Resolve the name the backing structure (if any) should carry: the

@@ -1299,8 +1299,8 @@ func sourceActivityWireLabel(w *World, objID VillageObjectID) string {
 	if st := w.Structures[StructureID(objID)]; st != nil && st.DisplayName != "" {
 		return st.DisplayName
 	}
-	if obj := w.VillageObjects[objID]; obj != nil && obj.DisplayName != "" {
-		return obj.DisplayName
+	if obj := w.VillageObjects[objID]; obj != nil {
+		return obj.OwnName()
 	}
 	return ""
 }

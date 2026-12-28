@@ -216,16 +216,18 @@ func BringBack(id ActorID, now time.Time) Command {
 		clearStateOfBeingHere(a) // a room that ended while he was gone has asked him for a turn
 		fillMissingNeeds(a)
 		w.dropLostHomes(a)
-		comeInByTheRoad(w, a, now)
+		// The away record does not say from which village (LLM-1546), so on any road.
+		comeInByTheRoad(w, a, "", now)
 		requestNoticeTurn(w, a, now) // what he was not told before he left
 		log.Printf("sim/away: %s (%s) is back after %s", a.DisplayName, id, now.Sub(person.Since).Round(time.Minute))
 		return person, nil
 	}}
 }
 
-// comeInByTheRoad puts somebody who is not in the village at the edge of the map, on a road.
-func comeInByTheRoad(w *World, a *Actor, now time.Time) {
-	if at, ok := roadInto(w, a); ok {
+// comeInByTheRoad puts somebody who is not in the village at the sign for the village that
+// he comes from, or on a road at the edge of the map (arrivalPlace).
+func comeInByTheRoad(w *World, a *Actor, villageID string, now time.Time) {
+	if at, ok := arrivalPlace(w, a, villageID); ok {
 		a.Pos = at
 	}
 	w.Actors[a.ID] = a
@@ -245,19 +247,6 @@ func comeInByTheRoad(w *World, a *Actor, now time.Time) {
 		RoomSquare:        copyRoomSquare(a.RoomSquare),
 		At:                now,
 	})
-}
-
-// roadInto is a tile of a road at the edge of the map from which he can walk home.
-func roadInto(w *World, a *Actor) (Position, bool) {
-	to := a.HomeStructureID
-	if to == "" {
-		to = a.WorkStructureID
-	}
-	grid, err := buildWalkGrid(w)
-	if err != nil {
-		return Position{}, false
-	}
-	return pickVisitorEdgeTileFor(w, grid, to, a.Pos, inputsRandOrDefault(nil))
 }
 
 // AwayPeople is a Command that lists everybody who is not in the village, by id.

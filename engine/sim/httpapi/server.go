@@ -448,6 +448,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/village/object/gather", s.requireAuth(s.handleObjectGather)) // LLM-52: hover berry count
 	mux.HandleFunc("GET /api/village/terrain", s.requireAuth(s.handleTerrain))
 	mux.HandleFunc("PUT /api/village/terrain", s.requireAdmin(s.handleTerrainSave)) // LLM-1489
+	mux.HandleFunc("GET /api/village/roads", s.requireAdmin(s.handleRoads))         // LLM-1545
 	mux.HandleFunc("GET /api/village/map", s.requireAdmin(s.handleVillageMap))      // LLM-1613
 	mux.HandleFunc("GET /api/village/map.png", s.requireAdmin(s.handleVillageMapPicture))
 	mux.HandleFunc("GET /api/village/assets", s.requireAuth(s.handleAssets))
@@ -568,6 +569,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/village/admin/object/set-loiter-offset", s.requireAdmin(s.handleAdminObjectSetLoiterOffset))
 	mux.HandleFunc("POST /api/village/admin/object/set-entry-policy", s.requireAdmin(s.handleAdminObjectSetEntryPolicy))
 	mux.HandleFunc("POST /api/village/admin/object/set-display-name", s.requireAdmin(s.handleAdminObjectSetDisplayName))
+	mux.HandleFunc("POST /api/village/admin/object/set-leads-to", s.requireAdmin(s.handleAdminObjectSetLeadsTo)) // LLM-1545
 	mux.HandleFunc("POST /api/village/admin/object/add-tag", s.requireAdmin(s.handleAdminObjectAddTag))
 	mux.HandleFunc("POST /api/village/admin/object/remove-tag", s.requireAdmin(s.handleAdminObjectRemoveTag))
 	mux.HandleFunc("POST /api/village/admin/object/set-refresh", s.requireAdmin(s.handleAdminObjectSetRefresh))
@@ -873,8 +875,8 @@ func sourceActivityLabel(snap *sim.Snapshot, objID sim.VillageObjectID) string {
 	if st := snap.Structures[sim.StructureID(objID)]; st != nil && st.DisplayName != "" {
 		return st.DisplayName
 	}
-	if obj := snap.VillageObjects[objID]; obj != nil && obj.DisplayName != "" {
-		return obj.DisplayName
+	if obj := snap.VillageObjects[objID]; obj != nil {
+		return obj.OwnName()
 	}
 	return ""
 }
@@ -1012,6 +1014,7 @@ func objectsFromSnapshot(s *sim.Snapshot, assets map[sim.AssetID]*sim.Asset) []O
 		}
 		dto.HasNote = sim.StructureHasUnreadNote(s.DoorNotes, sim.StructureID(id))
 		dto.Look = s.CanLook(id)
+		dto.Sign = roadSignDTO(o, s.KnownVillages)
 		dto.Condition = sim.BusinessCondition(o, s.StallWearRepairThreshold, s.StallWearDegradeThreshold)
 		if sim.IsHearth(o) {
 			dto.HearthLitUntil = lanternLitUntilWire(o.HearthLitUntil, s.PublishedAt)

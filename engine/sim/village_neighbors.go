@@ -1,32 +1,151 @@
 package sim
 
 import (
+	"context"
+	"fmt"
+	"log"
+	"maps"
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
-// village_neighbors.go — LLM-1543. The real villages that a road leads to.
+// village_neighbors.go — LLM-1543, LLM-1545. The other villages, and the roads to them.
+//
+// There are two answers to "is the road to Beverly open?":
+//
+//   - NOW (roadsNow). What the coordinator said last. The link's goroutine writes it, and
+//     whoever wants to start a journey asks it (World.JourneyTo). It changes in the moment
+//     in which a road closes.
+//   - WHAT THE SIGN SAYS (KnownVillage.Open). It follows RoadNewsDelay behind, because an
+//     engine is often restarted, and nobody in the village is to talk about that. The
+//     signs, the map and the talk of the villagers all read this one.
 //
 // An invented traveler may not come from a town that is a real village: the people there
-// are real too, and nobody there knows him. So he stays away as long as there is a road
-// to it, also while that road is impassable.
-//
-// The list comes from the coordinator (package villagelink) and is only in memory. After a
-// start of the engine it is empty until the first connection, so in that time a traveler
-// from such a town can come once.
+// are real too, and nobody there knows him (isRealVillage).
+
+// RoadNewsDelay is how long a road must be open, or impassable, without a break before the
+// signs say so.
+const RoadNewsDelay = 5 * time.Minute
+
+// VillageRoad is a road to another village as the coordinator has it now (wire.Road).
+type VillageRoad struct {
+	VillageID string // "" for a village that never connected
+	Name      string
+	Open      bool
+	Session   string // a new one each time the road opens
+}
+
+// KnownVillage is what this village knows of another one. It is saved, so that a sign has
+// its name while there is no link, and a restart does not change what it says.
+type KnownVillage struct {
+	Name string
+	Open bool // what the signs say of the road
+	// ChangedAt is when the signs began to say so. Zero: they never said anything else.
+	ChangedAt time.Time
+}
+
+// roadsNow is the last word of the coordinator. It is never changed: a new list makes a new
+// one, so the world's goroutine can read the old one meanwhile.
+type roadsNow struct {
+	names []string // all villages of the last list, also those without an id
+	roads map[string]roadNow
+}
+
+type roadNow struct {
+	name, session string
+	open          bool
+	since         time.Time // open, or impassable, without a break since then
+	listed        bool      // in the last list. Without a link the list before it counts
+}
 
 // villageNeighbors is written by the link's goroutine and read by the world's. An atomic
 // pointer needs no lock, and the link need not wait for the world.
 type villageNeighbors struct {
-	names atomic.Pointer[[]string]
+	now atomic.Pointer[roadsNow]
 }
 
-// SetNeighborVillages takes the names of all villages that a road leads to. Any goroutine
-// may call it.
-func (w *World) SetNeighborVillages(names []string) {
-	names = slices.Clone(names)
-	w.neighbors.names.Store(&names)
+// SetVillageRoads takes the whole list of roads from the coordinator. linked is false when
+// the connection has ended: then there is no list, and all roads are impassable. It does not
+// wait for the world. One goroutine at a time may call it, and the link has only one.
+func (w *World) SetVillageRoads(list []VillageRoad, linked bool) {
+	now := time.Now()
+	last := w.neighbors.now.Load()
+	if last == nil {
+		if !linked {
+			return // no list has come yet, and without one every road is impassable
+		}
+		last = &roadsNow{}
+	}
+	next := &roadsNow{names: last.names, roads: map[string]roadNow{}}
+	if linked {
+		next.names = nil
+	}
+	for _, r := range list {
+		// The coordinator is ours and checks both. But a name that is too long for the
+		// column would stop every save.
+		name, err := ParseVillageName(r.Name)
+		if err != nil {
+			log.Printf("sim/roads: a road is left out: %v", err)
+			continue
+		}
+		next.names = append(next.names, name)
+		if r.VillageID == "" {
+			continue
+		}
+		id, err := ParseVillageID(r.VillageID)
+		if err != nil {
+			log.Printf("sim/roads: the road to %s is left out: %v", name, err)
+			continue
+		}
+		road := roadNow{name: name, session: r.Session, open: r.Open, since: now, listed: true}
+		// Another session means that the road was shut in between, also when nobody saw it.
+		if old, ok := last.roads[id]; ok && old.open == road.open && old.session == road.session {
+			road.since = old.since
+		}
+		next.roads[id] = road
+	}
+	for id, old := range last.roads {
+		if _, ok := next.roads[id]; ok {
+			continue
+		}
+		gone := roadNow{name: old.name, since: old.since, listed: old.listed && !linked}
+		if old.open {
+			gone.since = now
+		}
+		if !gone.listed && now.Sub(gone.since) > RoadNewsDelay {
+			continue // the signs say so by now, and roadTo has the same answer without it
+		}
+		next.roads[id] = gone
+	}
+	w.neighbors.now.Store(next)
+}
+
+// roadTo is the state of a road in one word of the coordinator (nil: there was none yet). A
+// village that is not in it has no open road, since the start of the engine or for longer
+// than anybody asks.
+func (w *World) roadTo(now *roadsNow, villageID string) roadNow {
+	if now != nil {
+		if r, ok := now.roads[villageID]; ok {
+			return r
+		}
+	}
+	return roadNow{since: w.LoadedAt}
+}
+
+// RoadsOpenNow is the villages to which the road is open in this moment, by id. Any goroutine
+// may ask. To start a journey, ask JourneyTo.
+func (w *World) RoadsOpenNow() map[string]bool {
+	open := map[string]bool{}
+	if now := w.neighbors.now.Load(); now != nil {
+		for id, r := range now.roads {
+			if r.open {
+				open[id] = true
+			}
+		}
+	}
+	return open
 }
 
 // isRealVillage reports whether a town of the invented travelers is this village (LLM-1541)
@@ -36,6 +155,87 @@ func (w *World) isRealVillage(town string) bool {
 	if strings.EqualFold(town, VillageNameOr(w.Settings.VillageName)) {
 		return true
 	}
-	names := w.neighbors.names.Load()
-	return names != nil && slices.ContainsFunc(*names, func(name string) bool { return strings.EqualFold(town, name) })
+	for _, v := range w.KnownVillages {
+		if strings.EqualFold(town, v.Name) {
+			return true
+		}
+	}
+	// A village that never connected has no id, so it is in the list only.
+	now := w.neighbors.now.Load()
+	return now != nil && slices.ContainsFunc(now.names, func(name string) bool { return strings.EqualFold(town, name) })
+}
+
+// loadKnownVillages reads the villages at boot. A repository without them (a test's) knows
+// none.
+func (w *World) loadKnownVillages(ctx context.Context) error {
+	if w.repo.KnownVillages == nil {
+		return nil
+	}
+	known, err := w.repo.KnownVillages.LoadAll(ctx)
+	if err != nil {
+		return fmt.Errorf("load known villages: %w", err)
+	}
+	w.KnownVillages = known
+	for _, sign := range w.roadSigns() {
+		// An older engine may have run in between, which let the owner rename a sign.
+		sign.DisplayName = roadSignName(sign, known)
+	}
+	return nil
+}
+
+// settleRoads brings KnownVillages up to the coordinator's last word: new villages and new
+// names at once, the state of a road after RoadNewsDelay. Then the signs follow.
+//
+// KnownVillages is never changed in place, because the snapshots share the map.
+func (w *World) settleRoads(now time.Time) {
+	next := maps.Clone(w.KnownVillages)
+	if next == nil {
+		next = map[string]KnownVillage{}
+	}
+	last := w.neighbors.now.Load()
+	if last != nil {
+		for id, r := range last.roads {
+			known, ok := next[id]
+			switch {
+			case !r.listed:
+			case !ok:
+				// Nobody has heard anything of this road, so there is nothing to wait for.
+				next[id] = KnownVillage{Name: r.name, Open: r.open}
+			case known.Name != r.name:
+				log.Printf("sim/roads: the village %s is called %s now", known.Name, r.name)
+				known.Name = r.name
+				next[id] = known
+			}
+		}
+	}
+	ledTo := map[string]bool{}
+	for _, o := range w.VillageObjects {
+		if o.IsRoadSign() {
+			for _, id := range o.LeadsTo {
+				ledTo[id] = true
+			}
+		}
+	}
+	for id, known := range next {
+		r := w.roadTo(last, id) // of the same list for all of them
+		if last != nil && !r.listed && !ledTo[id] {
+			delete(next, id) // no road any more, and no sign that needs the name
+			continue
+		}
+		if r.open != known.Open && now.Sub(r.since) >= RoadNewsDelay {
+			known.Open, known.ChangedAt = r.open, now.UTC().Truncate(time.Microsecond) // as the database keeps it
+			next[id] = known
+			log.Printf("sim/roads: the signs say now that the road to %s is open: %v", known.Name, known.Open)
+		}
+	}
+	if maps.Equal(next, w.KnownVillages) {
+		return
+	}
+	before := w.KnownVillages
+	w.KnownVillages = next
+	for _, sign := range w.roadSigns() {
+		if slices.ContainsFunc(sign.LeadsTo, func(id string) bool { return before[id] != next[id] }) {
+			w.repaintSign(sign, now)
+		}
+	}
 }

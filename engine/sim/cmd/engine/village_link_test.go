@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"log"
 	"net"
 	"os"
 	"slices"
@@ -251,15 +249,22 @@ func TestVillageHealth(t *testing.T) {
 	})
 }
 
-// Two real engines with a village each, and the real coordinator between them, over real
-// connections and on a real PostgreSQL (LLM-1543). Both villages come from the same
-// starter data, as all installs do. The rows of the walk tables that need no engine are
-// tested in packages coordinator and villagelink.
-func TestTwoVillages(t *testing.T) {
+// twoVillages is what TestTwoVillages and TestRoadSignsOfTwoVillages start from: the
+// databases of Salem and Beverly, made from the same starter data, and a coordinator that has
+// a road between them.
+type twoVillages struct {
+	salemDSN, beverlyDSN, url string
+	keys                      map[string]string // by the name of the village
+	store                     *coordinator.Store
+	// command makes a change in the coordinator, and waits until it is live.
+	command func(func() (string, error))
+	// look reads a route of the coordinator's umbilical.
+	look func(path string, seen any)
+}
+
+func newTwoVillages(t *testing.T) twoVillages {
+	t.Helper()
 	beverlyDSN := newBeverly(t) // skips in -short mode
-	old := log.Writer()
-	log.SetOutput(io.Discard)
-	defer log.SetOutput(old)
 	from := beverlyDSN[strings.LastIndex(beverlyDSN, "/")+1:]
 	from, _, _ = strings.Cut(from, "?")
 	pgtest.Exec(t, pgtest.Address(t, "postgres"), "CREATE DATABASE "+from+"_salem TEMPLATE "+from)
@@ -274,7 +279,7 @@ func TestTwoVillages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
+	t.Cleanup(pool.Close)
 	store, err := coordinator.OpenStore(t.Context(), pool, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -289,12 +294,12 @@ func TestTwoVillages(t *testing.T) {
 	server := coordinator.NewServer(store)
 	look := lookAt(t, server, url)
 	go func() { served <- server.Serve(ctx, listener) }()
-	defer func() {
+	t.Cleanup(func() {
 		cancel()
 		if err := <-served; err != nil {
 			t.Error(err)
 		}
-	}()
+	})
 	command := func(f func() (string, error)) {
 		t.Helper()
 		if live, err := store.Confirm(t.Context(), linkPatience, f); err != nil || !live {
@@ -309,6 +314,17 @@ func TestTwoVillages(t *testing.T) {
 		})
 	}
 	command(func() (string, error) { return store.JoinRoad(t.Context(), "Salem", "Beverly") })
+	return twoVillages{salemDSN: salemDSN, beverlyDSN: beverlyDSN, url: url, keys: keys, store: store, command: command, look: look}
+}
+
+// Two real engines with a village each, and the real coordinator between them, over real
+// connections and on a real PostgreSQL (LLM-1543). Both villages come from the same
+// starter data, as all installs do. The rows of the walk tables that need no engine are
+// tested in packages coordinator and villagelink.
+func TestTwoVillages(t *testing.T) {
+	t.Parallel()
+	two := newTwoVillages(t)
+	salemDSN, beverlyDSN, url, keys, store, command := two.salemDSN, two.beverlyDSN, two.url, two.keys, two.store, two.command
 
 	salem := startVillage(t, salemDSN, url, keys["Salem"])
 	salem.untilRoad(false)
@@ -323,7 +339,7 @@ func TestTwoVillages(t *testing.T) {
 	beverly.untilRoad(true)
 	salem.says(beverly, "Good day to you.")
 	beverly.says(salem, "And to you.")
-	whoTravels(t, look, salem, beverly)
+	whoTravels(t, two.look, salem, beverly)
 
 	// A flood. Beverly works on the first message, and what comes after it fills her queue
 	// until the engine drops the rest. Neither world waits, and the road stays open.

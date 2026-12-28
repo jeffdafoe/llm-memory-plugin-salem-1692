@@ -253,6 +253,12 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			ID:          string(e.ObjectID),
 			DisplayName: e.DisplayName,
 		}}, true
+	case *sim.RoadSignChanged:
+		dto := objectSignChangedWireDTO{ID: string(e.ObjectID)}
+		if e.Words != "" {
+			dto.Sign = &RoadSignDTO{Words: e.Words, LeadsTo: e.LeadsTo}
+		}
+		return WireFrame{Type: "object_sign_changed", Data: dto}, true
 	case *sim.VillageObjectTagsUpdated:
 		// Copy the set rather than alias e.Tags. The production emitters already
 		// pass a fresh slice, but the translator is a serialization boundary and

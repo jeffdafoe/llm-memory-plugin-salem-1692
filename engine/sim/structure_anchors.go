@@ -114,6 +114,10 @@ func computeLoiterTile(vobj *VillageObject, asset *Asset) Position {
 		return doorLoiterTile(anchor, asset)
 	case vobj.IsRoadObstacle():
 		return Position{X: anchor.X, Y: anchor.Y + asset.FootprintBottom}
+	case vobj.IsRoadSign():
+		// Around the post itself. Two tiles to the south would be off the land for a sign
+		// at its southern edge (LLM-1545).
+		return anchor
 	default:
 		return Position{X: anchor.X, Y: anchor.Y + asset.FootprintBottom + 2}
 	}
@@ -635,6 +639,9 @@ func pickObjectVisitorSlotAvoiding(w *World, objID VillageObjectID, actor *Actor
 	asset, ok := w.Assets[vobj.AssetID]
 	if !ok || asset == nil {
 		return Position{}, false
+	}
+	if vobj.IsRoadSign() {
+		return pickSignSlot(w, vobj, actor, grid, reserved, func(p Position) bool { return FindPath(grid, actor.Pos, p) != nil })
 	}
 	pin := computeLoiterTile(vobj, asset)
 	// Prefer the ring slots nearest the object itself. The default pin sits two
