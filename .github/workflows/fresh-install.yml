@@ -44,6 +44,7 @@ jobs:
         env:
             REPO: /opt/llm-memory-salem-1692
             HOST: village.test
+            WORLD: world.test
             OPENROUTER_KEY: ci-openrouter-key
         steps:
             - name: Checkout repository
@@ -67,29 +68,31 @@ jobs:
             # Git takes this checkout for that address, so both get the commit
             # under test.
             #
-            # One line is different: the site listens on 127.0.0.1 only. Some
+            # One line is different: each site listens on 127.0.0.1 only. Some
             # runners have a program of GitHub on 127.0.0.2:443, and then nginx
             # cannot take the port on all addresses
             # (https://github.com/actions/runner-images/issues/15496).
             - name: Make git use the commit under test
               run: |
                   git checkout -q -B main
-                  site=infrastructure/roles/nginx/templates/site-village.conf.j2
-                  sed -i 's/^    listen 443 ssl;$/    listen 127.0.0.1:443 ssl;/' "$site"
+                  sites=(infrastructure/roles/nginx/templates/site-village.conf.j2 infrastructure/roles/coordinator/templates/site-coordinator.conf.j2)
+                  sed -i 's/^    listen 443 ssl;$/    listen 127.0.0.1:443 ssl;/' "${sites[@]}"
                   git -c user.name=ci -c user.email=ci@example.com \
-                      commit -q -m "CI: listen on 127.0.0.1" "$site"
+                      commit -q -m "CI: listen on 127.0.0.1" "${sites[@]}"
                   sudo git config --system --add safe.directory '*'
                   sudo git config --system "url.file://$GITHUB_WORKSPACE.insteadOf" \
                       https://github.com/jeffdafoe/llm-memory-plugin-salem-1692.git
 
             # certbot is not run for a host that has a certificate already.
-            - name: Put a self-signed certificate in place
+            - name: Put self-signed certificates in place
               run: |
-                  dir="/etc/letsencrypt/live/$HOST"
-                  sudo mkdir -p "$dir"
-                  sudo openssl req -x509 -newkey rsa:2048 -nodes -days 2 \
-                      -subj "/CN=$HOST" -addext "subjectAltName=DNS:$HOST" \
-                      -keyout "$dir/privkey.pem" -out "$dir/fullchain.pem"
+                  for host in "$HOST" "$WORLD"; do
+                      dir="/etc/letsencrypt/live/$host"
+                      sudo mkdir -p "$dir"
+                      sudo openssl req -x509 -newkey rsa:2048 -nodes -days 2 \
+                          -subj "/CN=$host" -addext "subjectAltName=DNS:$host" \
+                          -keyout "$dir/privkey.pem" -out "$dir/fullchain.pem"
+                  done
 
             # It knows one admin, "keeper", and writes down the keys and the accounts it
             # gets.
@@ -308,23 +311,25 @@ jobs:
                   says() { sudo journalctl -u "$1" --after-cursor "$since" --no-pager -o cat | grep -F "$2" > /dev/null; }
                   mark
 
-                  echo 'coordinator_enabled: true' | sudo tee -a "$settings" > /dev/null
+                  echo "coordinator_server_name: $WORLD" | sudo tee -a "$settings" > /dev/null
                   sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/coordinator.log"
                   systemctl is-active salem-coordinator
                   before="$(pid)"
                   # It listens for nginx only, and has no key to give away.
                   sudo ss -ltnH 'sport = :8091' | grep -F '127.0.0.1:8091'
                   test "$(sudo ss -ltnH 'sport = :8091' | wc -l)" = 1
-                  test "$(curl -sk --resolve "$HOST:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$HOST/coordinator/link")" = 401
+                  ask() { curl -sk --resolve "$WORLD:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$WORLD$1"; }
+                  test "$(ask /link)" = 401
+                  test "$(ask /states)" = 404
 
                   # The engine must find the host name and trust its certificate.
-                  echo "127.0.0.1 $HOST" | sudo tee -a /etc/hosts > /dev/null
-                  sudo cp "/etc/letsencrypt/live/$HOST/fullchain.pem" /usr/local/share/ca-certificates/village-test.crt
+                  echo "127.0.0.1 $WORLD" | sudo tee -a /etc/hosts > /dev/null
+                  sudo cp "/etc/letsencrypt/live/$WORLD/fullchain.pem" /usr/local/share/ca-certificates/world-test.crt
                   sudo update-ca-certificates > /dev/null
 
                   sudo salem-coordinator invite Beverly "https://$HOST" > "$RUNNER_TEMP/invitation"
                   grep '^coordinator_' "$RUNNER_TEMP/invitation" | sudo tee -a "$settings" > /dev/null
-                  grep -q "wss://$HOST/coordinator/link" "$RUNNER_TEMP/invitation"
+                  grep -q "wss://$WORLD/link" "$RUNNER_TEMP/invitation"
                   sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/connected.log"
                   # It is refused until its first save, a minute after the start.
                   wait_for 120 says salem-engine 'village link: connected to the coordinator, 0 roads'

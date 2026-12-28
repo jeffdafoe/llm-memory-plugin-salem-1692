@@ -1,0 +1,3 @@
+---
+# The host that gets the certificate. The coordinator role gives its own.
+certificate_host: "{{ village_server_name }}"

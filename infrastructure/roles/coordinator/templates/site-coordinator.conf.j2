@@ -1,0 +1,49 @@
+# {{ coordinator_server_name }}
+# The coordinator, which connects villages (LLM-1543, LLM-1608). It has a host name of its
+# own, so that its address stays when a village moves.
+
+# Limits for each address. A village tries again at most about once each second. The names
+# of the zones are global to nginx: keep the prefix.
+limit_req_zone $binary_remote_addr zone=coordinator_login:10m rate=1r/s;
+limit_conn_zone $binary_remote_addr zone=coordinator_conn:10m;
+
+server {
+    listen 80;
+    server_name {{ coordinator_server_name }};
+    return 404;
+}
+
+server {
+    listen 443 ssl;
+    server_name {{ coordinator_server_name }};
+
+    ssl_certificate /etc/letsencrypt/live/{{ coordinator_server_name }}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/{{ coordinator_server_name }}/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+    # The key of a village is in the Authorization header, which nginx passes on and does
+    # not log.
+    location = /link {
+        limit_req zone=coordinator_login burst=10 nodelay;
+        limit_req_status 429;
+        limit_conn coordinator_conn 20;
+        limit_conn_status 429;
+
+        proxy_pass http://127.0.0.1:{{ coordinator_port }};
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+
+    # Also /states, which is for the command `salem-coordinator list` on the server only.
+    location / {
+        return 404;
+    }
+
+    access_log /var/log/nginx/coordinator_access.log;
+    error_log /var/log/nginx/coordinator_error.log;
+}

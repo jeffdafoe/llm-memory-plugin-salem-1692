@@ -129,7 +129,7 @@ func TestWhatIsMissingIsSaid(t *testing.T) {
 	old := log.Writer()
 	log.SetOutput(&out)
 	defer log.SetOutput(old)
-	const good = "wss://village.example.com/coordinator/link"
+	const good = "wss://world.example.com/link"
 	for what, tc := range map[string]struct {
 		change func(*Config)
 		want   string // "" for a link that would try

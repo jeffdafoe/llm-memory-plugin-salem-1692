@@ -67,14 +67,6 @@ func TestVillageSite(t *testing.T) {
 		t.Errorf("a burst of logins = %v, want some 429", got)
 	}
 
-	// The coordinator between villages (LLM-1543), which a server may have too.
-	if got := send(30, http.MethodGet, "/coordinator/link"); got[http.StatusOK] < 10 || got[http.StatusTooManyRequests] == 0 {
-		t.Errorf("30 logins of a village = %v, want at least 10 and some 429", got)
-	}
-	if _, ok := forwarded.Load("/link"); !ok {
-		t.Error("the coordinator got no login")
-	}
-
 	// The page itself has no limit. This is checked before the player flood, so
 	// the time it takes does not refill the player zone before the checks below.
 	if got := send(1000, http.MethodGet, "/"); got[http.StatusOK] != 1000 {
@@ -109,10 +101,72 @@ func TestVillageSite(t *testing.T) {
 	}
 }
 
-// startVillageSite renders the template, starts nginx on it, and returns the
+// The site of the coordinator between villages (LLM-1608) passes on the one path that
+// villages use, with the headers of their login, and nothing else.
+func TestCoordinatorSite(t *testing.T) {
+	var got sync.Map // path → the headers it arrived with
+	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got.Store(r.URL.Path, r.Header.Clone())
+	}))
+	defer upstream.Close()
+	site := startSite(t, "coordinator/templates/site-coordinator.conf.j2", strings.TrimPrefix(upstream.URL, "http://"))
+
+	send := func(path string) int {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, site+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer key")
+		req.Header.Set("X-Village-Report", "{}")
+		req.Header.Set("Connection", "Upgrade")
+		req.Header.Set("Upgrade", "websocket")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for _, path := range []string{"/", "/states", "/link/", "/link/x", "/linkx", "/%6cinks"} {
+		if status := send(path); status != http.StatusNotFound {
+			t.Errorf("%s = %d, want 404", path, status)
+		}
+	}
+	got.Range(func(path, _ any) bool {
+		t.Errorf("%v was passed on", path)
+		return true
+	})
+	if status := send("/link"); status != http.StatusOK {
+		t.Fatalf("/link = %d", status)
+	}
+	headers, ok := got.Load("/link")
+	if !ok {
+		t.Fatal("/link was not passed on")
+	}
+	for name, want := range map[string]string{"Authorization": "Bearer key", "X-Village-Report": "{}", "Connection": "upgrade", "Upgrade": "websocket"} {
+		if value := headers.(http.Header).Get(name); value != want {
+			t.Errorf("%s: %q, want %q", name, value, want)
+		}
+	}
+	count := map[int]int{}
+	for range 30 {
+		count[send("/link")]++
+	}
+	if count[http.StatusOK] < 5 || count[http.StatusTooManyRequests] == 0 {
+		t.Errorf("30 logins = %v, want some of each", count)
+	}
+}
+
+func startVillageSite(t *testing.T, upstream string) string {
+	t.Helper()
+	return startSite(t, "nginx/templates/site-village.conf.j2", upstream)
+}
+
+// startSite renders a template of infrastructure/roles, starts nginx on it, and returns the
 // site's URL. TLS is taken out and both upstreams point at the stub. It skips where nginx is not installed, except in CI, where
 // it must run.
-func startVillageSite(t *testing.T, upstream string) string {
+func startSite(t *testing.T, template, upstream string) string {
 	t.Helper()
 	nginx, err := exec.LookPath("nginx")
 	if err != nil {
@@ -129,7 +183,7 @@ func startVillageSite(t *testing.T, upstream string) string {
 	if err := os.WriteFile(filepath.Join(dist, "index.html"), []byte("village"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile("../../../infrastructure/roles/nginx/templates/site-village.conf.j2")
+	raw, err := os.ReadFile("../../../infrastructure/roles/" + template)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,6 +191,7 @@ func startVillageSite(t *testing.T, upstream string) string {
 	_, upstreamPort, _ := net.SplitHostPort(upstream)
 	site := strings.NewReplacer(
 		"{{ village_server_name }}", "village.test",
+		"{{ coordinator_server_name }}", "world.test",
 		"{{ project_root }}", dir,
 		"{{ engine_port }}", upstreamPort,
 		"{{ coordinator_port }}", upstreamPort,
@@ -145,8 +200,6 @@ func startVillageSite(t *testing.T, upstream string) string {
 		"listen 80;", "listen "+redirectAddr+";",
 		"/var/log/nginx/", dir+"/",
 	).Replace(string(raw))
-	// The parts for a server with a coordinator stay in.
-	site = regexp.MustCompile(`(?m)^\{% .* %\}$`).ReplaceAllString(site, "")
 	site = regexp.MustCompile(`(?m)^\s*(ssl_\w+|include) .*/etc/letsencrypt/.*$`).ReplaceAllString(site, "")
 
 	var temp strings.Builder

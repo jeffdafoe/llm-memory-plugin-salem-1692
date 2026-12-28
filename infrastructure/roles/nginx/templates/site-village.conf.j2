@@ -29,12 +29,6 @@ limit_req_zone $village_umbilical_key zone=village_umbilical:10m rate=20r/s;
 # Connections with a request in progress, per address (LLM-1453). A live
 # connection of the game counts for as long as it is open.
 limit_conn_zone $binary_remote_addr zone=village_conn:10m;
-{% if coordinator_enabled | default(false) | bool %}
-
-# Logins of other villages at the coordinator (LLM-1543). A village tries again at most
-# about once each second.
-limit_req_zone $binary_remote_addr zone=village_link:10m rate=1r/s;
-{% endif %}
 
 # HTTP -> HTTPS redirect
 server {
@@ -112,22 +106,6 @@ server {
         proxy_set_header Authorization $http_authorization;
     }
 
-{% if coordinator_enabled | default(false) | bool %}
-    # The coordinator, which connects villages (LLM-1543, roles/coordinator). The key is in
-    # the Authorization header, which nginx passes on and does not log.
-    location = /coordinator/link {
-        limit_req zone=village_link burst=10 nodelay;
-
-        proxy_pass http://127.0.0.1:{{ coordinator_port }}/link;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
-        proxy_read_timeout 3600s;
-        proxy_send_timeout 3600s;
-    }
-
-{% endif %}
     # Tilesets — persistent directory for all sprite sheets (purchased and free).
     # Revalidated on every load like the build files (ETag → 304): with no
     # Cache-Control a browser keeps a sheet by heuristic for hours, so art

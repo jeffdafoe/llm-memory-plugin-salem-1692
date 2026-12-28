@@ -60,7 +60,7 @@ func TestCommands(t *testing.T) {
 		"DATABASE_URL":           pgtest.Database(t),
 		"STATE_DIRECTORY":        t.TempDir(),
 		"COORDINATOR_LISTEN":     address,
-		"COORDINATOR_PUBLIC_URL": "wss://salem.example.com/coordinator/link",
+		"COORDINATOR_PUBLIC_URL": "wss://world.example.com/link",
 	}
 	do := func(line string) (string, error) {
 		var out strings.Builder
@@ -95,7 +95,7 @@ func TestCommands(t *testing.T) {
 			t.Fatalf("%s: %v", line, err)
 		}
 		key := regexp.MustCompile(`coordinator_key: "([0-9a-f]{64})"`).FindStringSubmatch(out)
-		if (key != nil) != hasKey || hasKey && (keys[key[1]] || !strings.Contains(out, `coordinator_url: "wss://salem.example.com/coordinator/link"`)) {
+		if (key != nil) != hasKey || hasKey && (keys[key[1]] || !strings.Contains(out, `coordinator_url: "wss://world.example.com/link"`)) {
 			t.Errorf("%s: %s", line, out)
 		}
 		if key != nil {

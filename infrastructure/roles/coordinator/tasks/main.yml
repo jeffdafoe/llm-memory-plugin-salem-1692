@@ -2,19 +2,33 @@
 # The coordinator, which connects villages (LLM-1543, engine/sim/coordinator). There is one
 # for all villages, on our server. deploy.yml runs this role only with
 #
-#     coordinator_enabled: true
+#     coordinator_server_name: world.example.com
 #
-# in local-secrets.yml, so another owner's server has none. A village that connects to it
-# needs coordinator_url and coordinator_key there, and that goes for our village too.
+# in local-secrets.yml, so another owner's server has none. The name must point to this
+# server in DNS before the first deploy with it, or there is no certificate. A village that
+# connects needs coordinator_url and coordinator_key there, and that goes for ours too.
 #
 # To invite a village: sudo salem-coordinator invite NAME https://its.address
 
-# The env file is read by systemd and by a shell, which would give a $ another meaning.
-- name: Check the public address of the coordinator
+# The name is in the env file too, which a shell reads.
+- name: Check the host name of the coordinator
   assert:
-    that: coordinator_public_url | default('wss://' ~ village_server_name, true) is match('^wss://[A-Za-z0-9.:/_-]+$')
-    fail_msg: "coordinator_public_url must be like wss://village.example.com/coordinator/link"
+    that:
+      - coordinator_server_name is match('^[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+$')
+      - coordinator_server_name | lower != village_server_name | lower
+      - certbot_email | default('') | length > 0
+    fail_msg: >-
+      infrastructure/local-secrets.yml needs a coordinator_server_name like
+      world.example.com, which is not the host name of the village, and a certbot_email
+      for its certificate. The village runs, and the coordinator is as it was.
     quiet: true
+
+# First, because it needs the DNS name. If that is missing, nothing is changed here.
+- name: Get the coordinator's certificate
+  include_role:
+    name: certbot
+  vars:
+    certificate_host: "{{ coordinator_server_name }}"
 
 - name: Ensure the coordinator's user exists
   user:
@@ -111,4 +125,38 @@
   register: coordinator_answer
   until: coordinator_answer.status | default(-1) == 401
   retries: 15
+  delay: 1
+
+- name: Write the coordinator's nginx site
+  template:
+    src: site-coordinator.conf.j2
+    dest: /etc/nginx/sites-available/salem-coordinator.conf
+    owner: root
+    mode: "0644"
+
+- name: Enable it
+  file:
+    src: /etc/nginx/sites-available/salem-coordinator.conf
+    dest: /etc/nginx/sites-enabled/salem-coordinator.conf
+    state: link
+
+- name: Check the nginx configuration
+  command: nginx -t
+  changed_when: false
+
+- name: Reload nginx
+  service:
+    name: nginx
+    state: reloaded
+
+# As above, through nginx. The reload returns before nginx works with the new site.
+- name: Check that nginx passes on to the coordinator
+  command: >-
+    curl -sSk --noproxy * --max-time 3 -o /dev/null -w %{http_code}
+    --resolve {{ coordinator_server_name }}:443:127.0.0.1
+    https://{{ coordinator_server_name }}/link
+  register: coordinator_through_nginx
+  changed_when: false
+  until: coordinator_through_nginx.stdout == '401'
+  retries: 10
   delay: 1
