@@ -791,12 +791,13 @@ func TestNoRoadYet(t *testing.T) {
 }
 
 func TestWordsOfAMixedSign(t *testing.T) {
-	known := map[string]KnownVillage{"o": {Name: "Beverly", Open: true}, "s": {Name: "Ipswich"}, "n": {Name: "Lynn", NoRoad: true}, "id": {NoRoad: true}}
+	known := map[string]KnownVillage{"o": {Name: "Beverly", Open: true}, "s": {Name: "Ipswich"}, "n": {Name: "Lynn", NoRoad: true}, "id": {NoRoad: true}, "id2": {NoRoad: true}}
 	for want, ids := range map[string][]string{
 		"The Beverly and Ipswich road. The way to Ipswich is impassable":                                            {"o", "s"},
 		"The Beverly, Ipswich and Lynn road. The way to Lynn is not open yet, and the way to Ipswich is impassable": {"o", "s", "n"},
 		"The Ipswich and Lynn road. The way to Lynn is not open yet, and the way to Ipswich is impassable":          {"s", "n"},
 		"The Beverly road. Another way is not open yet":                                                             {"o", "id"},
+		"The Beverly road. Other ways are not open yet":                                                             {"o", "id", "id2"},
 		"The Beverly road": {"o"},
 	} {
 		if got := RoadSignWords(&VillageObject{LeadsTo: ids}, known); got != want {
