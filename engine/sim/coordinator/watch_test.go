@@ -710,6 +710,22 @@ func TestWhatBecomesOfAMessage(t *testing.T) {
 	}
 }
 
+// The end of a link can come while a write succeeds.
+func TestALinkEndsWhileAMessageIsWritten(t *testing.T) {
+	h, a, b, _ := testHub(defaultLimits)
+	h.sendTest(a, b, "x")
+	h.sendTest(a, b, "x")
+	if _, is := h.next(b).([]byte); !is {
+		t.Fatal("the next frame is not the message")
+	}
+	b.conn = closedConn(t)
+	h.end(b, websocket.StatusNormalClosure, "test")
+	h.wrote(b, true)
+	if last := h.roadBetween("Salem", "Beverly").last; last[0].Became != becameDelivered || last[1].Became != becameDropped {
+		t.Errorf("%s, %s", last[0].Became, last[1].Became)
+	}
+}
+
 type eventsReply struct {
 	Events  []Event
 	Next    string
@@ -1094,8 +1110,8 @@ func TestTheEventsHaveAnEnd(t *testing.T) {
 		INSERT INTO event (at, last_at, times, what, village, other, reason, message)
 			SELECT now() - interval '1 day', now() - interval '1 day', 1, 'sane', 'y' || i, '', '', '' FROM generate_series(1, 200) i;
 		INSERT INTO daily (day, run, a, b, numbers, version)
-			SELECT current_date - i, 'x', 'Old Town', '', '{"sent": 1, "most_away": 2}', 1 FROM generate_series(1, 500) i;
-		INSERT INTO daily (day, run, a, b, numbers, version) VALUES (current_date - 1, 'y', 'Old Town', '', '{"sent": 2, "most_away": 1}', 1)`)
+			SELECT current_date - i, 'x', 'Old Town', '', '{"sent": 1, "most_away": 2, "open_seconds": 0.3}', 1 FROM generate_series(1, 500) i;
+		INSERT INTO daily (day, run, a, b, numbers, version) VALUES (current_date - 1, 'y', 'Old Town', '', '{"sent": 2, "most_away": 1, "open_seconds": 0.3}', 1)`)
 	seen, pages := map[int64]bool{}, 0
 	for before := ""; ; pages++ {
 		page := see[eventsReply](p, "/api/events?before="+before)
@@ -1122,7 +1138,7 @@ func TestTheEventsHaveAnEnd(t *testing.T) {
 	}
 	runs := 0
 	for _, day := range see[dailyReply](p, "/api/daily?days=3").Days {
-		if len(day.Villages) == 1 && fmt.Sprint(day.Villages[0].Numbers) == "map[most_away:2 sent:3]" {
+		if len(day.Villages) == 1 && fmt.Sprint(day.Villages[0].Numbers) == "map[most_away:2 open_seconds:1 sent:3]" {
 			runs++
 		}
 	}
