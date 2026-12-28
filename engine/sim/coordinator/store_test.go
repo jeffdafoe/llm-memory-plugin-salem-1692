@@ -246,6 +246,30 @@ func restoreFromBefore(t *testing.T, s *Store, change func()) {
 		INSERT INTO state SELECT * FROM backup_state;`)
 }
 
+// goneAfterTheFile is a context that ends at the moment when the stamp file is new. pgx
+// asks it before each statement.
+type goneAfterTheFile struct {
+	context.Context
+	dir, before string
+}
+
+func (c *goneAfterTheFile) Done() <-chan struct{} {
+	done := make(chan struct{})
+	if stamp, _ := readStamp(c.dir); stamp != c.before {
+		close(done)
+	}
+	return done
+}
+
+func (c *goneAfterTheFile) Err() error {
+	select {
+	case <-c.Done():
+		return context.Canceled
+	default:
+		return nil
+	}
+}
+
 // Whoever asks for a change may go away at any moment, for example a browser or a village
 // at its first connection. The worst moment is between the stamp file and the commit: a
 // commit that is not sent then makes all keys invalid.
@@ -254,12 +278,7 @@ func TestACallerWhoGoesAwayDoesNotBreakAChange(t *testing.T) {
 	s := newStore(t)
 	invite(t, s, "Salem")
 	before := load(t, s).Stamp
-	ctx, goAway := context.WithCancel(t.Context())
-	stamp, err := s.change(ctx, "test", func(tx pgx.Tx) (string, error) {
-		_, err := tx.Exec(ctx, `UPDATE village SET address = 'https://new.example.com'`)
-		goAway()
-		return "", err
-	})
+	stamp, err := s.SetAddress(&goneAfterTheFile{t.Context(), s.stateDir, before}, "Salem", "https://new.example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,8 +286,13 @@ func TestACallerWhoGoesAwayDoesNotBreakAChange(t *testing.T) {
 	if v, _ := after.Village("Salem"); after.Stamp != stamp || v.KeyHash == nil || v.Address != "https://new.example.com" {
 		t.Errorf("the change is not whole: %+v", after)
 	}
-	// And a little earlier: nothing is changed.
-	if _, err := s.Revoke(ctx, "Salem"); err == nil {
+	// And a little earlier, before the file: nothing is changed.
+	ctx, goAway := context.WithCancel(t.Context())
+	if _, err := s.change(ctx, "test", func(tx pgx.Tx) (string, error) {
+		_, err := tx.Exec(ctx, `UPDATE village SET key_hash = NULL`)
+		goAway()
+		return "", err
+	}); err == nil {
 		t.Error("a change by somebody who is gone")
 	}
 	if after := load(t, s); after.Stamp != stamp || stamp == before || validKeys(t, s) != "Salem" {

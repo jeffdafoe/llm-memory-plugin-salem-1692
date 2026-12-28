@@ -1,9 +1,9 @@
 package coordinator
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -204,7 +204,7 @@ func (d *dashboard) install(rows []AccountRow) {
 	accounts := map[string]*account{}
 	for _, row := range rows {
 		old := d.accounts[row.Name]
-		if old != nil && old.Row == row.Row && samePassword(old.PasswordHash, row.PasswordHash) {
+		if old != nil && old.Row == row.Row && bytes.Equal(old.PasswordHash, row.PasswordHash) {
 			accounts[row.Name] = old // with the tries that it has left
 			continue
 		}
@@ -224,12 +224,6 @@ func (d *dashboard) fence() {
 	defer d.mu.Unlock()
 	d.accounts = nil
 	clear(d.sessions)
-}
-
-// samePassword compares two hashes, in a time that does not depend on where they differ. An
-// account without a password has nil, which is the same as nothing.
-func samePassword(a, b []byte) bool {
-	return len(a) == sha256.Size && subtle.ConstantTimeCompare(a, b) == 1
 }
 
 // The one answer to a login that failed. It does not say what was wrong.
@@ -293,14 +287,20 @@ func sessionCookie(token string, maxAge int) *http.Cookie {
 // code left, which this takes. known is false while the service does not know the accounts.
 // It needs only memory: a stranger never gets as far as the database.
 func (d *dashboard) checkPassword(b body) (a *account, triesLeft int, known bool) {
-	hash := hashPassword(b.Password)
 	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.accounts == nil {
+	known, a = d.accounts != nil, d.accounts[b.Name]
+	d.mu.Unlock()
+	if !known {
 		return nil, 0, false
 	}
-	a = d.accounts[b.Name]
-	if a == nil || !samePassword(a.PasswordHash, hash) {
+	var stored []byte
+	if a != nil {
+		stored = a.PasswordHash // the row of an account never changes, see install
+	}
+	right := passwordIs(stored, b.Password) // without the lock, because it takes a moment
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !right {
 		d.wrongLogins++
 		if d.now().Sub(d.wrongLoginsLog) >= time.Minute {
 			// Not the name: people type a password there by mistake.
@@ -406,7 +406,7 @@ func (d *dashboard) action(asksPassword bool, do func(context.Context, *Store, b
 		if !ok {
 			return
 		}
-		if asksPassword && !samePassword(s.by.passwordHash, hashPassword(b.Password)) {
+		if asksPassword && !passwordIs(s.by.passwordHash, b.Password) {
 			problem(w, http.StatusForbidden, "password", "the password is not right")
 			return
 		}

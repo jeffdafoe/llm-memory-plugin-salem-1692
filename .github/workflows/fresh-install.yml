@@ -336,9 +336,13 @@ jobs:
                   test "$(ask /states)" = 404
 
                   # Its dashboard is off: neither nginx nor the service has it.
-                  test "$(ask /api/overview)" = 404
-                  test "$(ask /api/login)" = 404
-                  test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8091/api/overview)" = 404
+                  no_dashboard() {
+                      test "$(ask /api/overview)" = 404
+                      test "$(ask /api/login --data '{}')" = 404
+                      test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8091/api/overview)" = 404
+                      test "$(curl -s -o /dev/null -w '%{http_code}' --data '{}' http://127.0.0.1:8091/api/login)" = 404
+                  }
+                  no_dashboard
 
                   # The engine must find the host name and trust its certificate.
                   echo "127.0.0.1 $WORLD" | sudo tee -a /etc/hosts > /dev/null
@@ -417,6 +421,7 @@ jobs:
                   request log-in name keeper code yes
                   test "$(post /api/login log-in "https://$HOST")" = 403
                   test "$(post /api/villages/rekey log-in "https://$WORLD")" = 401
+                  request log-in name keeper code yes
                   test "$(post /api/login log-in "https://$WORLD")" = 200
                   grep -q '__Host-salem-coordinator' "$RUNNER_TEMP/cookies"
                   request rekey name Beverly
@@ -430,6 +435,7 @@ jobs:
                   grep -q '"action":"rekey"' "$RUNNER_TEMP/page"
                   # Only so many logins for one address.
                   codes="$(for _ in $(seq 12); do post /api/login log-in "https://$WORLD"; echo; done)"
+                  grep -q 401 <<< "$codes"
                   grep -q 429 <<< "$codes"
                   # Nothing secret is in a log.
                   awk '/salem-coordinator/ { print $NF }' "$RUNNER_TEMP/cookies" > "$RUNNER_TEMP/session"
@@ -438,8 +444,9 @@ jobs:
                   cat "$RUNNER_TEMP"/{password,secret,session,new-key} > "$RUNNER_TEMP/secrets"
                   test "$(wc -l < "$RUNNER_TEMP/secrets")" = 4
                   sudo journalctl --no-pager > "$RUNNER_TEMP/journal3.log"
-                  if sudo grep -rlFf "$RUNNER_TEMP/secrets" /var/log /etc/salem-coordinator /etc/nginx "$RUNNER_TEMP"/*.log; then
-                      echo "a secret of the dashboard is in these files"
+                  found="$(sudo grep -rlFf "$RUNNER_TEMP/secrets" /var/log /etc/salem-coordinator /etc/nginx "$RUNNER_TEMP"/*.log || test $? = 1)"
+                  if [ -n "$found" ]; then
+                      echo "a secret of the dashboard is in $found"
                       exit 1
                   fi
 
@@ -457,8 +464,8 @@ jobs:
                   sudo sed -i '/^coordinator_admin:/d' "$settings"
                   sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/dashboard-off.log"
                   test "$(ask /link)" = 401
-                  test "$(ask /api/overview)" = 404
-                  test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8091/api/overview)" = 404
+                  test "$(ask /states)" = 404
+                  no_dashboard
 
                   # Switched off again. The steps below go on with a server without one.
                   sudo mv "$settings.before" "$settings"

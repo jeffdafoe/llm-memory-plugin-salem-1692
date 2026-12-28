@@ -25,6 +25,9 @@ import (
 
 const page = "https://world.example.com"
 
+// A request that hangs fails its test, and does not hold up the others.
+var client = &http.Client{Timeout: patience}
+
 type panel struct {
 	*service
 	clock atomic.Int64 // seconds since 1970
@@ -70,6 +73,16 @@ func (p *panel) code(login Login, steps int64) string {
 	return codeAt(secret, p.clock.Load()/codeSeconds+steps)
 }
 
+// wrongCode has the right shape and is not good now.
+func (p *panel) wrongCode() string {
+	for n := 0; ; n++ {
+		code := fmt.Sprintf("%06d", n)
+		if code != p.code(p.login, -1) && code != p.code(p.login, 0) && code != p.code(p.login, 1) {
+			return code
+		}
+	}
+}
+
 type reply struct {
 	status int
 	text   string
@@ -101,7 +114,7 @@ func (p *panel) ask(method, path, cookie, body string, change func(*http.Request
 	if change != nil {
 		change(req)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		p.t.Error(err) // not Fatal: some callers are other goroutines
 		return reply{}
@@ -202,7 +215,8 @@ func TestTheLogin(t *testing.T) {
 		"a wrong password":             {"jeff", password[1:] + "A", code},
 		"a part of the password":       {"jeff", password[:25], code},
 		"no password":                  {"jeff", "", code},
-		"a wrong code":                 {"jeff", password, "12345x"},
+		"a code of another secret":     {"jeff", password, p.wrongCode()},
+		"a code with a letter":         {"jeff", password, code[:5] + "x"},
 		"no code":                      {"jeff", password, ""},
 		"a code that is too old":       {"jeff", password, p.code(p.login, -2)},
 		"a code that is far too early": {"jeff", password, p.code(p.login, 2)},
@@ -216,8 +230,8 @@ func TestTheLogin(t *testing.T) {
 	if len(answers) != 1 {
 		t.Errorf("the answers say what was wrong: %v", answers)
 	}
-	if n := p.doneBy("jeff", "log in with a wrong or used code"); n != 4 {
-		t.Errorf("%d wrong codes in the history, want 4", n)
+	if n := p.doneBy("jeff", "log in with a wrong or used code"); n != 5 {
+		t.Errorf("%d wrong codes in the history, want 5", n)
 	}
 
 	for what, body := range map[string]string{
@@ -248,15 +262,17 @@ func TestACodeIsGoodOnce(t *testing.T) {
 	code := p.code(p.login, 0)
 	var good atomic.Int32
 	var wg sync.WaitGroup
-	for range 4 { // at one time
-		wg.Go(func() {
-			if r := p.tryLogin("jeff", p.login.Password, code); r.status == http.StatusOK {
-				good.Add(1)
-			} else if !r.is(http.StatusUnauthorized, "login") {
-				t.Errorf("%d %s", r.status, r.text)
-			}
-		})
-	}
+	p.atOnce(2, func() {
+		for range 2 {
+			wg.Go(func() {
+				if r := p.tryLogin("jeff", p.login.Password, code); r.status == http.StatusOK {
+					good.Add(1)
+				} else if !r.is(http.StatusUnauthorized, "login") {
+					t.Errorf("%d %s", r.status, r.text)
+				}
+			})
+		}
+	})
 	wg.Wait()
 	if good.Load() != 1 {
 		t.Errorf("%d logins with one code", good.Load())
@@ -363,8 +379,8 @@ func TestTheEndOfASession(t *testing.T) {
 	}
 
 	out, stays := p.logIn(), p.logIn()
-	if r := p.post("/api/logout", out); r.status != http.StatusOK || cookieOf(r).MaxAge >= 0 {
-		t.Errorf("the logout: %d %+v", r.status, cookieOf(r))
+	if r := p.post("/api/logout", out); r.status != http.StatusOK || cookieOf(r) == nil || cookieOf(r).MaxAge >= 0 {
+		t.Errorf("the logout: %d %v", r.status, r.header)
 	}
 	if p.loggedIn(out) || !p.loggedIn(stays) {
 		t.Error("the logout ended the wrong one")
@@ -539,6 +555,21 @@ func TestWhoMayNotAct(t *testing.T) {
 			t.Errorf("GET %s: %d", a.path, r.status)
 		}
 	}
+	// Another page can neither log in nor log out.
+	p.later(codeSeconds * time.Second)
+	right := fmt.Sprintf(`{"name":"jeff","password":%q,"code":%q}`, p.login.Password, p.code(p.login, 0))
+	for _, path := range []string{"/api/login", "/api/logout"} {
+		for _, origin := range []string{"", "https://village.example.com"} {
+			r := p.ask(http.MethodPost, path, session, right, func(r *http.Request) { r.Header.Set("Origin", origin) })
+			if !r.is(403, "origin") || cookieOf(r) != nil {
+				t.Errorf("%s from %q: %d %s", path, origin, r.status, r.text)
+			}
+		}
+	}
+	if !p.loggedIn(session) {
+		t.Error("another page ended the session")
+	}
+
 	// What only reads needs a session too, and does not answer another page.
 	for _, path := range []string{"/api/overview", "/api/history"} {
 		if r := p.ask(http.MethodGet, path, "", "", nil); !r.is(401, "session") {
@@ -584,6 +615,11 @@ func TestTheActions(t *testing.T) {
 			if _, refused := p.dial(old); refused != wire.WrongKey {
 				t.Errorf("the old key: %q", refused)
 			}
+		case "revoke":
+			if _, refused := p.dial(p.header("Lynn", lynnID)); refused != wire.WrongKey {
+				t.Errorf("Lynn after the revocation: %q", refused)
+			}
+			fallthrough
 		default:
 			if key != "" || strings.Contains(r.text, "key") {
 				t.Errorf("%s answers a key", a.path)
@@ -593,15 +629,11 @@ func TestTheActions(t *testing.T) {
 		if r.body["coordinator_url"] != "wss://world.example.com/link" {
 			t.Errorf("%s: %s", a.path, r.text)
 		}
-	}
-	ids := map[string]string{"Rowley": salemID, "Beverly": beverlyID}
-	for name, id := range ids { // the keys are good, at once
-		if _, refused := p.dial(p.header(name, id)); refused != "" {
+		// The key is good at once, before another change has the tables read again.
+		name := map[string]string{"invite": "Rowley", "rekey": "Beverly"}[a.action]
+		if _, refused := p.dial(p.header(name, map[string]string{"Rowley": salemID, "Beverly": beverlyID}[name])); refused != "" {
 			t.Errorf("%s with its new key: %s", name, refused)
 		}
-	}
-	if _, refused := p.dial(p.header("Lynn", lynnID)); refused != wire.WrongKey {
-		t.Errorf("Lynn after the revocation: %q", refused)
 	}
 
 	r := p.ask(http.MethodGet, "/api/overview", session, "", nil)
@@ -652,7 +684,7 @@ func TestTheActions(t *testing.T) {
 	}
 	r = p.ask(http.MethodGet, fmt.Sprintf("/api/history?before=%d", done.History[2].ID), session, "", nil)
 	var older struct{ History []HistoryRow }
-	if err := json.Unmarshal([]byte(r.text), &older); err != nil || older.History[0] != done.History[3] {
+	if err := json.Unmarshal([]byte(r.text), &older); err != nil || len(older.History) == 0 || older.History[0] != done.History[3] {
 		t.Errorf("the page before: %v, %s", err, r.text)
 	}
 	if r := p.ask(http.MethodGet, "/api/history?before=x", session, "", nil); !r.is(400, "bad_request") {
@@ -685,8 +717,13 @@ func TestAnActionAndACommandAtOnce(t *testing.T) {
 		name := "Rowley " + strings.Repeat("x", i+1)
 		var command error
 		var wg sync.WaitGroup
-		wg.Go(func() { _, _, command = p.store.Invite(t.Context(), name, "https://a.b") })
-		r := p.post("/api/villages/invite", session, "password", p.login.Password, "name", name, "address", "https://a.b")
+		var r reply
+		p.atOnce(2, func() {
+			wg.Go(func() { _, _, command = p.store.Invite(t.Context(), name, "https://a.b") })
+			wg.Go(func() {
+				r = p.post("/api/villages/invite", session, "password", p.login.Password, "name", name, "address", "https://a.b")
+			})
+		})
 		wg.Wait()
 		if ok := r.status == http.StatusOK; ok == (command == nil) || !ok && !r.is(http.StatusConflict, "refused") {
 			t.Errorf("the page: %d %s, the command: %v", r.status, r.text, command)
@@ -694,6 +731,9 @@ func TestAnActionAndACommandAtOnce(t *testing.T) {
 	}
 	if got := load(t, p.store); len(got.Villages) != 8 || got.Villages[0].KeyHash == nil {
 		t.Errorf("the villages: %+v", got.Villages)
+	}
+	if n := p.doneBy("jeff", "invite") + p.doneBy("the server", "invite"); n != 8 {
+		t.Errorf("%d invitations in the history", n)
 	}
 }
 
@@ -738,12 +778,31 @@ func TestTheDashboardWithoutTheDatabase(t *testing.T) {
 	}
 }
 
-// waitingForTheStamp waits until so many connections want the lock on the stamp.
+// atOnce holds the lock on the stamp until n of what start starts wait for it, so that they
+// really meet.
+func (p *panel) atOnce(n int, start func()) {
+	p.t.Helper()
+	if err := p.store.locked(p.t.Context(), func(pgx.Tx, string) error {
+		start()
+		p.waitingForTheStamp(n)
+		return nil
+	}); err != nil {
+		p.t.Error(err)
+	}
+}
+
+// waitingForTheStamp waits until so many connections want the lock on the stamp. It has a
+// connection of its own, because the others may have all of the pool.
 func (p *panel) waitingForTheStamp(n int) {
 	p.t.Helper()
+	conn, err := pgx.ConnectConfig(p.t.Context(), p.store.pool.Config().ConnConfig)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	defer conn.Close(p.t.Context())
 	p.eventually("somebody waits for the stamp", func() bool {
 		var waiting int
-		err := p.store.pool.QueryRow(p.t.Context(), `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting)
+		err := conn.QueryRow(p.t.Context(), `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting)
 		return err == nil && waiting >= n
 	})
 }
@@ -783,7 +842,7 @@ func TestWhatWaitsForTheDatabase(t *testing.T) {
 			req, _ := http.NewRequest(http.MethodPost, strings.Replace(strings.TrimSuffix(p.url, "/link"), "ws:", "http:", 1)+"/api/villages/revoke", strings.NewReader(`{"name":"Salem"}`))
 			req.Header.Set("Origin", page)
 			req.AddCookie(&http.Cookie{Name: cookieName, Value: session})
-			resp, err := http.DefaultClient.Do(req)
+			resp, err := client.Do(req)
 			if err == nil {
 				resp.Body.Close()
 			}
@@ -873,6 +932,9 @@ func TestTheDashboardIsOff(t *testing.T) {
 		if r := p.ask(http.MethodGet, path, "", "", nil); r.status != http.StatusNotFound {
 			t.Errorf("%s: %d", path, r.status)
 		}
+	}
+	if err := p.EnableDashboard(page, ""); err != nil {
+		t.Error(err)
 	}
 	for _, origin := range []string{"", "world.example.com", "http://world.example.com", page + "/", "https://World.example.com"} {
 		if p.EnableDashboard(origin, "") == nil {

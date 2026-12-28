@@ -176,7 +176,7 @@ func (s *Store) locked(ctx context.Context, fn func(tx pgx.Tx, stamp string) err
 		if n, m := tag.RowsAffected(), accounts.RowsAffected(); n+m > 0 {
 			log.Printf("coordinator: THE DATABASE IS NOT THE ONE OF THE LAST CHANGE (a restored backup?). The keys of %d villages and the logins of %d accounts are invalid now. Look at the villages and roads with `list`, then make new keys with `rekey`, and new logins with `admin reset`", n, m)
 		}
-		_, err = s.newStamp(context.WithoutCancel(ctx), tx)
+		_, err = s.newStamp(ctx, tx)
 		return err
 	})
 	if err != nil {
@@ -185,10 +185,13 @@ func (s *Store) locked(ctx context.Context, fn func(tx pgx.Tx, stamp string) err
 	return s.locked(ctx, fn)
 }
 
+// finishWait is how long a commit or a rollback may take. After a commit that took longer it
+// is not known if it was done. The stamps tell it at the next look.
+const finishWait = time.Minute
+
 // transaction runs fn in a transaction. The commit goes on when ctx ends: a caller who goes
 // away between the stamp file and the commit would make all keys invalid otherwise, and the
-// context of a web request ends when its browser is closed. For the same reason fn gives
-// newStamp a context that does not end (context.WithoutCancel).
+// context of a web request ends when its browser is closed.
 //
 // A program that stops waits for this, because pgxpool.Pool.Close does.
 func (s *Store) transaction(ctx context.Context, fn func(tx pgx.Tx) error) error {
@@ -196,15 +199,20 @@ func (s *Store) transaction(ctx context.Context, fn func(tx pgx.Tx) error) error
 	if err != nil {
 		return err
 	}
-	ctx = context.WithoutCancel(ctx)
-	defer tx.Rollback(ctx) // does nothing after a commit
+	finish := func(f func(context.Context) error) error {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishWait)
+		defer cancel()
+		return f(ctx)
+	}
+	defer func() { _ = finish(tx.Rollback) }() // does nothing after a commit
 	if err := fn(tx); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return finish(tx.Commit)
 }
 
-// newStamp is the last step of each change, before the commit.
+// newStamp is the last step of each change, before the commit. Nothing that can fail may
+// come between the two.
 func (s *Store) newStamp(ctx context.Context, tx pgx.Tx) (string, error) {
 	stamp := wire.Random(16)
 	if _, err := tx.Exec(ctx, `UPDATE state SET stamp = $1`, stamp); err != nil {
@@ -229,7 +237,6 @@ func (s *Store) change(ctx context.Context, action string, fn func(tx pgx.Tx) (a
 		if err != nil {
 			return err
 		}
-		ctx := context.WithoutCancel(ctx) // from here on it is all or nothing, see transaction
 		if action != "" {
 			if err := s.by.record(ctx, tx, action, about); err != nil {
 				return err

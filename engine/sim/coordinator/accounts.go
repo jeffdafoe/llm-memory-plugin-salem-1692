@@ -3,14 +3,17 @@ package coordinator
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha1"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base32"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -19,9 +22,9 @@ import (
 // accounts.go — who may use the dashboard (dashboard.go), and the history of what was done.
 //
 // Accounts are made by a command on the server only. The command also makes the password,
-// so it is always long and random. That is why its hash is a plain SHA-256, and why there is
-// no lock after wrong passwords: nobody can guess it. If a person may choose a password one
-// day, both must change.
+// so it is always long and random: nobody can guess it, not even with the database in hand.
+// That is why passwordRounds is low, and why there is no lock after wrong passwords. If a
+// person may choose a password one day, both must change.
 //
 // A new account, a new password and a removed account go through Store.change, as a new key
 // does. So a restored backup does not bring an old password back. A login must not go through
@@ -31,7 +34,7 @@ import (
 type AccountRow struct {
 	Row          int64
 	Name         string
-	PasswordHash []byte // nil: no login, until `admin reset`
+	PasswordHash []byte // see hashPassword. nil: no login, until `admin reset`
 	CodeSecret   []byte
 }
 
@@ -42,9 +45,28 @@ type Login struct {
 	CodeSecret string
 }
 
-func hashPassword(password string) []byte {
-	sum := sha256.Sum256([]byte(password))
-	return sum[:]
+const (
+	saltSize = 16
+	// passwordRounds makes a hash take about a millisecond. More would only help a password
+	// that can be guessed, and would let strangers keep the server busy with logins.
+	passwordRounds = 10_000
+)
+
+// hashPassword returns the salt and the hash behind it.
+func hashPassword(password string, salt []byte) []byte {
+	hash, err := pbkdf2.Key(sha256.New, password, salt, passwordRounds, sha256.Size)
+	if err != nil {
+		panic(err) // only for sizes that are not allowed
+	}
+	return slices.Concat(salt, hash)
+}
+
+// passwordIs compares a password with what is stored. It takes as long for an account that
+// does not exist or has no password (nil), so the time does not tell which names there are.
+func passwordIs(stored []byte, password string) bool {
+	salt := make([]byte, saltSize)
+	copy(salt, stored)
+	return subtle.ConstantTimeCompare(stored, hashPassword(password, salt)) == 1
 }
 
 var accountShape = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
@@ -54,10 +76,11 @@ var codeSecretText = base32.StdEncoding.WithPadding(base32.NoPadding)
 
 // newLogin makes a password and a secret, and what the database stores of them.
 func newLogin() (login Login, passwordHash, codeSecret []byte) {
-	codeSecret = make([]byte, sha1.Size)
+	codeSecret, salt := make([]byte, sha1.Size), make([]byte, saltSize)
 	_, _ = rand.Read(codeSecret) // never fails, see wire.Random
+	_, _ = rand.Read(salt)
 	login = Login{Password: rand.Text(), CodeSecret: codeSecretText.EncodeToString(codeSecret)}
-	return login, hashPassword(login.Password), codeSecret
+	return login, hashPassword(login.Password, salt), codeSecret
 }
 
 // AddAccount makes an account. The returned stamp is for Confirm, as with Invite.
