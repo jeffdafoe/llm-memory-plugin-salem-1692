@@ -17,9 +17,9 @@ import (
 // is half gone: a save is made of the world before the command or after it. Two commands
 // for one person run one after the other, and the second finds nobody to send.
 
-// ErrNotAVillager: only somebody who lives here can be sent away. Players and guests of
-// other villages have ways of their own (LLM-1552, LLM-1546).
-var ErrNotAVillager = errors.New("only a villager who lives here can be sent away")
+// ErrNotAVillager: only somebody who lives here goes and comes by these commands. Players
+// and guests of other villages have ways of their own (LLM-1552, LLM-1546).
+var ErrNotAVillager = errors.New("only a villager who lives here can be sent away or brought back")
 
 // ErrNotAway: nobody of this id is on a journey.
 var ErrNotAway = errors.New("nobody of this id is away from the village")
@@ -185,8 +185,17 @@ func BringBack(id ActorID, now time.Time) Command {
 		if a == nil || a.Away == nil || a.Away.Status != AwayTraveling {
 			return nil, ErrNotAway
 		}
+		if !isAgentNPC(a) {
+			return nil, ErrNotAVillager
+		}
+		// The columns hold no more. A save would fail on the coins, and cut the goods.
 		if a.Coins > math.MaxInt32-a.Away.Coins {
-			return nil, ErrHoldingsOverflow // the column holds no more, and the save would fail
+			return nil, ErrHoldingsOverflow
+		}
+		for _, g := range a.Away.Pack {
+			if a.Inventory[g.Kind] > math.MaxInt16-g.Qty {
+				return nil, ErrHoldingsOverflow
+			}
 		}
 		person := awayPerson(a)
 		delete(w.AwayActors, id)

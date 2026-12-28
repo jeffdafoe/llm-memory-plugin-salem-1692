@@ -264,22 +264,22 @@ func TestIntegration_Away_UniqueRules(t *testing.T) {
 	t.Run("room", func(t *testing.T) {
 		v := newAwayVillage(t)
 		v.exec(`INSERT INTO item_kind (name, display_label, category, capabilities) VALUES ('nights_stay', 'a night''s stay', 'service', '{service,lodging}') ON CONFLICT DO NOTHING`)
-		until := v.now.Add(3 * time.Hour)
-		rent := func(who sim.ActorID, ledger int64, nightOf time.Time) sim.RoomID {
+		until, longer := v.now.Add(3*time.Hour), v.now.Add(30*time.Hour)
+		rent := func(who sim.ActorID, ledger int64, until time.Time) sim.RoomID {
 			t.Helper()
 			res, err := sim.AssignBedroomForLodger(awayStore, who, ledger, until).Fn(v.w)
 			if err != nil {
 				t.Fatal(err)
 			}
 			v.w.Orders[sim.OrderID(ledger)] = &sim.Order{ID: sim.OrderID(ledger), LedgerID: sim.LedgerID(ledger), State: sim.OrderStateDelivered, Item: "nights_stay", Qty: 1, Amount: 4,
-				BuyerID: who, SellerID: awayJohn, ConsumerIDs: []sim.ActorID{who}, CreatedAt: v.now, DeliveredAt: &v.now, ReadyBy: night(nightOf), ExpiresAt: until}
+				BuyerID: who, SellerID: awayJohn, ConsumerIDs: []sim.ActorID{who}, CreatedAt: v.now, DeliveredAt: &v.now, ReadyBy: night(v.now), ExpiresAt: until}
 			return res.(sim.AssignBedroomResult).RoomID
 		}
-		his := rent(awayHannah, 101, v.now)
+		his := rent(awayHannah, 101, until)
 		v.save("with the room")
 		v.putAway(awayHannah, sim.AwayTraveling)
 		v.restart("with the lodger away")
-		if other := rent(awayWendy, 102, v.now); other == his || other == 0 {
+		if other := rent(awayWendy, 102, longer); other == his || other == 0 {
 			t.Errorf("Wendy got room %d, want the free one, not %d", other, his)
 		}
 		v.restart("with both rooms let")
@@ -290,7 +290,10 @@ func TestIntegration_Away_UniqueRules(t *testing.T) {
 		if _, err := sim.ExpireRoomAccess(until.Add(time.Minute)).Fn(v.w); err != nil {
 			t.Fatal(err)
 		}
-		if got := rent(awayWendy, 103, v.now.AddDate(0, 0, 1)); got != his {
+		if grant := v.w.AwayActors[awayHannah].RoomAccess[sim.RoomAccessKey{RoomID: his, Source: sim.AccessSourceLedger}]; grant.Active {
+			t.Error("her nights are over and the room is still hers")
+		}
+		if got := rent(awayJohn, 103, longer); got != his {
 			t.Errorf("got room %d, want %d, which is free now that her nights are over", got, his)
 		}
 		v.restart("after her nights")
@@ -329,6 +332,14 @@ func TestIntegration_Away_ThingsChangeWhileHeIsAway(t *testing.T) {
 		t.Errorf("home %q and work %q, want none and the store", john.HomeStructureID, john.WorkStructureID)
 	}
 	v.restart("afterwards")
+
+	// His shop goes while the engine runs, and it is saved and started before he is back.
+	delete(v.w.Structures, awayStore)
+	delete(v.w.VillageObjects, sim.VillageObjectID(awayStore))
+	v.restart("without his shop")
+	if john := v.w.AwayActors[awayJohn]; john == nil || john.WorkStructureID != "" {
+		t.Errorf("after the start without his shop: %+v", john)
+	}
 }
 
 // TestIntegration_Away_AfterARollback: an engine from before the column was started again,
@@ -362,6 +373,15 @@ func TestIntegration_Away_AfterARollback(t *testing.T) {
 	if got.InsideStructureID != "" || got.InsideRoomID != 0 || got.CurrentHuddleID != "" || got.State != sim.StateIdle || got.SleepingUntil != nil {
 		t.Errorf("he is away and in %q room %d, huddle %q, %s", got.InsideStructureID, got.InsideRoomID, got.CurrentHuddleID, got.State)
 	}
+	for _, h := range v.w.Huddles {
+		if _, in := h.Members[awayJohn]; in {
+			t.Errorf("he is away and in the conversation %s", h.ID)
+		}
+	}
+	v.save("with him cleared")
+	if n := v.count(`SELECT (SELECT count(*) FROM actor_dwell_credit WHERE actor_id = $1) + (SELECT count(*) FROM huddle_member WHERE actor_id = $1::text)`, string(awayJohn)); n != 0 {
+		t.Errorf("%d rows of him are left in the village", n)
+	}
 	// The object that he sat at goes. A saved seat at it would make each save fail.
 	delete(v.w.VillageObjects, awayBench)
 	v.restart("without the bench")
@@ -379,6 +399,13 @@ func TestIntegration_Away_PlayerKeepsStoryAndTent(t *testing.T) {
 	if beats == 0 {
 		t.Fatal("the story of the player has not begun: this test would show nothing")
 	}
+	// Not as it is at the start of a story, which a start would make anew.
+	done := v.now.Add(-time.Hour)
+	var beat sim.StoryMissionID
+	for id, p := range v.w.StoryProgress[awayWendy] {
+		beat, p.FinishedAt, p.FinishSeenAt = id, done, done
+		break
+	}
 	v.putAway(awayWendy, sim.AwayTraveling)
 	for _, when := range []string{"first", "second"} {
 		v.restart(when)
@@ -388,7 +415,10 @@ func TestIntegration_Away_PlayerKeepsStoryAndTent(t *testing.T) {
 		if n := v.count(`SELECT count(*) FROM pc_story_mission WHERE actor_id = $1`, string(awayWendy)); n != beats {
 			t.Errorf("%s restart: %d saved story beats, want %d", when, n, beats)
 		}
-		if v.w.VillageObjects[awayTent] == nil || v.w.AwayActors[awayWendy].HomeStructureID != sim.StructureID(awayTent) {
+		if p := v.w.StoryProgress[awayWendy][beat]; p == nil || !p.FinishedAt.Equal(done) {
+			t.Errorf("%s restart: beat %s is %+v, want it finished at %v", when, beat, p, done)
+		}
+		if v.w.VillageObjects[awayTent] == nil || v.w.VillageObjects[awayTent].OwnerActorID != awayWendy || v.w.AwayActors[awayWendy].HomeStructureID != sim.StructureID(awayTent) {
 			t.Fatalf("%s restart: the tent was taken down", when)
 		}
 	}
@@ -428,7 +458,7 @@ func TestIntegration_Away_NightlyPush(t *testing.T) {
 func TestIntegration_Away_DownMigration(t *testing.T) {
 	v := newAwayVillage(t)
 	john := v.putAway(awayJohn, sim.AwayTraveling)
-	john.Away.Coins, john.Away.Pack = 15, []sim.AwayGoods{{Kind: "salt", Qty: 3}, {Kind: "flour", Qty: 5}}
+	john.Away.Coins, john.Away.Pack = 15, []sim.AwayGoods{{Kind: "salt", Qty: 3}, {Kind: "flour", Qty: 5}, {Kind: "coat", Qty: 2, Worn: []int{9}}}
 	v.putAway(awayWendy, sim.AwayLeft)
 	v.save("with both gone")
 	dir, err := findMigrationsDir()
@@ -447,12 +477,37 @@ func TestIntegration_Away_DownMigration(t *testing.T) {
 	if v.start(); v.w.AwayActors[awayJohn] == nil {
 		t.Fatal("the up, run again, brought him home")
 	}
+	// More than a pack at home can hold: the down says so and changes nothing.
+	v.exec(`UPDATE actor_away_item SET quantity = 32760 WHERE item_kind = 'flour'`)
+	down, err := os.ReadFile(filepath.Join(dir, "LLM-1542-away_down.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.f.Pool.Exec(t.Context(), string(down)); err == nil || !strings.Contains(err.Error(), string(awayJohn)+" flour") {
+		t.Fatalf("the down with too much flour: %v", err)
+	}
+	if n := v.count(`SELECT coins FROM actor WHERE id = $1 AND presence = 'away'`, string(awayJohn)); n != 60 {
+		t.Errorf("the down that failed left him %d coins at home, want 60", n)
+	}
+	v.exec(`UPDATE actor_away_item SET quantity = 5 WHERE item_kind = 'flour'`)
+
 	run("LLM-1542-away_down.sql")
+	if n := v.count(`SELECT count(*) FROM actor WHERE id = $1`, string(awayWendy)); n != 0 {
+		t.Error("the guest who had left is still in the table")
+	}
+	for kind, want := range map[string]int{"salt": 3, "flour": 25, "coat": 2, "hammer": 1} {
+		if n := v.count(`SELECT quantity FROM actor_inventory WHERE actor_id = $1 AND item_kind = $2`, string(awayJohn), kind); n != want {
+			t.Errorf("after the down he has %d %s, want %d", n, kind, want)
+		}
+	}
+	if n := v.count(`SELECT coins FROM actor WHERE id = $1`, string(awayJohn)); n != 75 {
+		t.Errorf("after the down he has %d coins, want 75", n)
+	}
 	run("LLM-1542-away_up.sql")
 	v.start()
 	john = v.w.Actors[awayJohn]
-	if john == nil || john.Coins != 75 || john.Inventory["salt"] != 3 || john.Inventory["flour"] != 25 {
-		t.Errorf("after the down: %+v, want him here with 75 coins, 3 salt and 25 flour", john)
+	if john == nil || john.Coins != 75 || len(john.Inventory) != 4 {
+		t.Errorf("after the down: %+v, want him here with 75 coins and four kinds of goods", john)
 	}
 	if v.w.Actors[awayWendy] != nil {
 		t.Error("the down put a guest who had left into the village")

@@ -406,6 +406,9 @@ func snapshotDwellingAndHousehold(w *World, actor *Actor) (string, []string) {
 		if other.HomeStructureID != home || other.DisplayName == "" {
 			continue
 		}
+		if other.Away != nil && other.Away.Status == AwayLeft {
+			continue
+		}
 		household = append(household, other.DisplayName)
 	}
 	sort.Strings(household)

@@ -3,6 +3,7 @@ package pg
 import (
 	"context"
 	"maps"
+	"sync"
 	"testing"
 	"time"
 
@@ -70,16 +71,22 @@ func TestIntegration_AwayTravel_CrashTable(t *testing.T) {
 			if away != c.away || gotCoins != coins || !maps.Equal(gotGoods, goods) {
 				t.Errorf("away %t with %d coins and %v; want %t, %d and %v", away, gotCoins, gotGoods, c.away, coins, goods)
 			}
-			want := 0
+			// And each part of it where it belongs.
+			john, rows := v.w.Actors[awayJohn], 0
 			if c.away {
-				want = 2
+				john, rows = v.w.AwayActors[awayJohn], 2
+				pack := map[sim.ItemKind]int{}
+				for _, g := range john.Away.Pack {
+					pack[g.Kind] = g.Qty
+				}
+				if john.Coins != 45 || john.Away.Coins != 15 || !maps.Equal(john.Inventory, map[sim.ItemKind]int{"flour": 15}) || !maps.Equal(pack, map[sim.ItemKind]int{"flour": 5, "hammer": 1}) {
+					t.Errorf("at home %d coins and %v, on the road %d and %v", john.Coins, john.Inventory, john.Away.Coins, pack)
+				}
+			} else if john.Away != nil || v.w.AwayActors[awayJohn] != nil {
+				t.Errorf("he is here, with the away record %+v", john.Away)
 			}
-			if n := v.count(`SELECT count(*) FROM actor_away_item`); n != want {
-				t.Errorf("%d rows of goods on the road, want %d", n, want)
-			}
-			john := v.w.Actors[awayJohn]
-			if john == nil {
-				john = v.w.AwayActors[awayJohn]
+			if n := v.count(`SELECT count(*) FROM actor_away_item`); n != rows {
+				t.Errorf("%d rows of goods on the road, want %d", n, rows)
 			}
 			if john.Relationships[awayHannah] == nil || john.Narrative == nil || john.BusinessownerState == nil || john.RestockPolicy == nil {
 				t.Errorf("he has relationships %v, story %v, trade %v, stock rules %v", john.Relationships, john.Narrative, john.BusinessownerState, john.RestockPolicy)
@@ -99,13 +106,42 @@ func TestIntegration_AwayTravel_WhileTheEngineSaves(t *testing.T) {
 	go func() { v.w.Run(ctx); close(ran) }()
 	defer func() { cancel(); <-ran }()
 
-	stop, traveled := make(chan struct{}), make(chan int)
+	// First the one moment that matters: he goes, or comes, after the save has made its
+	// copy of the world and before it writes. The save holds the world of before.
+	for _, c := range []struct {
+		move sim.Command
+		away bool // as the save must have it
+	}{
+		{sim.SendAway(awayJohn, 15, []sim.ActorInventoryRow{{ItemKind: "flour", Quantity: 5}}, v.now), false},
+		{sim.BringBack(awayJohn, v.now), true},
+	} {
+		if _, err := sim.CheckpointNow(ctx, v.w, func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
+			if _, err := v.w.Send(c.move); err != nil {
+				return err
+			}
+			return SaveWorld(ctx, v.repo, cp)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := LoadWorld(ctx, v.repo, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotCoins, gotGoods, away := johnsWealth(saved); away != c.away || gotCoins != coins || !maps.Equal(gotGoods, goods) {
+			t.Errorf("he moved during the save: away %t, %d coins and %v; want %t, %d and %v", away, gotCoins, gotGoods, c.away, coins, goods)
+		}
+	}
+
+	stop, traveled := make(chan struct{}), make(chan int, 1)
+	stopOnce := sync.OnceFunc(func() { close(stop) })
+	defer func() { stopOnce(); <-traveled }() // before the world ends, also after a Fatal
 	go func() {
 		trips := 0
 		for {
 			select {
 			case <-stop:
 				traveled <- trips
+				close(traveled)
 				return
 			default:
 			}
@@ -134,7 +170,7 @@ func TestIntegration_AwayTravel_WhileTheEngineSaves(t *testing.T) {
 			t.Fatalf("save %d, away %t: %d coins and %v, want %d and %v", i, away, gotCoins, gotGoods, coins, goods)
 		}
 	}
-	close(stop)
+	stopOnce()
 	if trips := <-traveled; trips == 0 || seen[true] == 0 || seen[false] == 0 {
 		t.Errorf("%d trips, %d saves with him away and %d with him here: this shows nothing", trips, seen[true], seen[false])
 	}

@@ -80,12 +80,15 @@ func TestAway_GoingAndComingBack(t *testing.T) {
 	john.Relationships = map[ActorID]*Relationship{"hannah": {SummaryText: "She pays on time."}}
 	john.ProductionActivity = &ProductionActivity{Item: "flour", BatchQty: 5, RemainingSeconds: 900, LastProgressAt: awayNow}
 	john.DwellCredits = map[DwellCreditKey]*DwellCredit{{ObjectID: "bench"}: {ObjectID: "bench"}}
+	john.MoveIntent = &MoveIntent{AttemptID: 3, Destination: NewStructureEnterDestination("inn")}
 	coins, goods := owned(john)
 	var seen []string
 	w.Subscribe(SubscriberFunc(func(w *World, evt Event) {
 		switch e := evt.(type) {
 		case *ActorDeparted:
 			seen = append(seen, fmt.Sprintf("gone, still to be found: %t", w.Actors[e.ActorID] != nil))
+		case *ActorMoveStopped:
+			seen = append(seen, "his walk is "+string(e.Reason))
 		case *NPCCreated:
 			seen = append(seen, fmt.Sprintf("back, to be found: %t", w.Actors[e.ActorID] != nil))
 		}
@@ -133,7 +136,7 @@ func TestAway_GoingAndComingBack(t *testing.T) {
 	if p := john.ProductionActivity; p == nil || p.RemainingSeconds != 900 || !p.LastProgressAt.IsZero() {
 		t.Errorf("his batch: %+v, want it as he left it, with its clock not started", p)
 	}
-	if want := []string{"gone, still to be found: true", "back, to be found: true"}; !slices.Equal(seen, want) {
+	if want := []string{"his walk is " + string(MoveStoppedCancelled), "gone, still to be found: true", "back, to be found: true"}; !slices.Equal(seen, want) {
 		t.Errorf("the client was told %q, want %q", seen, want)
 	}
 	_ = hannah
@@ -173,6 +176,9 @@ func TestAway_WhatKeepsHim(t *testing.T) {
 		"he is sent for": {func(w *World, _ *Actor) {
 			w.SummonErrands = map[ErrandID]*summonErrand{1: {ID: 1, SummonerID: "hannah", TargetID: "john"}}
 		}, func(w *World, _ *Actor) { w.SummonErrands = nil }, "sent for"},
+		"the court has called him": {func(w *World, _ *Actor) {
+			w.courtCall = &courtCall{CalledAt: awayNow, At: "inn", SitsAt: later, Until: later.Add(time.Hour), Summoned: map[ActorID]struct{}{"john": {}}, Seen: map[ActorID]*courtCalled{}}
+		}, func(w *World, _ *Actor) { w.courtCall = nil }, "court calls"},
 		"he is expected": {func(_ *World, a *Actor) { a.PendingSummon = &PendingSummon{} }, func(_ *World, a *Actor) { a.PendingSummon = nil }, "meeting place"},
 		"he sleeps":      {func(_ *World, a *Actor) { a.State, a.SleepingUntil = StateSleeping, &later }, func(w *World, a *Actor) { wakeNPC(w, a, awayNow) }, "asleep"},
 		"he is on a round": {func(w *World, _ *Actor) {
@@ -262,6 +268,23 @@ func TestAway_TwoCommandsForOnePerson(t *testing.T) {
 	if _, err := BringBack("john", awayNow).Fn(w); !errors.Is(err, ErrNotAway) || john.Coins != 60 {
 		t.Errorf("brought back twice: %v, %d coins", err, john.Coins)
 	}
+	// A player has a way of her own, and what is more than the columns hold is not taken in.
+	for name, c := range map[string]struct {
+		a    *Actor
+		want error
+	}{
+		"a player":       {&Actor{Kind: KindPC, Coins: 1, Away: &AwayRecord{Status: AwayTraveling, Coins: 2}}, ErrNotAVillager},
+		"too many coins": {&Actor{Kind: KindNPCShared, Coins: 1 << 30, Away: &AwayRecord{Status: AwayTraveling, Coins: 1 << 30}}, ErrHoldingsOverflow},
+		"too many goods": {&Actor{Kind: KindNPCShared, Inventory: map[ItemKind]int{"flour": 32760}, Away: &AwayRecord{Status: AwayTraveling, Pack: []AwayGoods{{Kind: "flour", Qty: 8}}}}, ErrHoldingsOverflow},
+	} {
+		c.a.ID = "x"
+		w.AwayActors["x"] = c.a
+		was := CloneActor(c.a)
+		if _, err := BringBack("x", awayNow).Fn(w); !errors.Is(err, c.want) || w.Actors["x"] != nil || w.AwayActors["x"] != c.a || c.a.Coins != was.Coins || c.a.Away.Coins != was.Away.Coins || c.a.Inventory["flour"] != was.Inventory["flour"] {
+			t.Errorf("%s: %v, and he has %+v", name, err, c.a)
+		}
+		delete(w.AwayActors, "x")
+	}
 	// A guest who has gone home has another village to come from.
 	w.AwayActors["guest"] = &Actor{ID: "guest", Away: &AwayRecord{Status: AwayLeft}}
 	if _, err := BringBack("guest", awayNow).Fn(w); !errors.Is(err, ErrNotAway) {
@@ -296,6 +319,16 @@ func TestAway_TheTurnInFlightEndsWithoutEffect(t *testing.T) {
 	}
 	awayDo(t, w, BringBack("john", awayNow))
 	tick("back")
+	// He is home and thinks about a new turn. The old answer does not touch it.
+	john.TickInFlight, john.TickAttemptID = true, "attempt-2"
+	tick("back and thinking")
+	if !john.TickInFlight || john.TickAttemptID != "attempt-2" {
+		t.Errorf("the old answer ended his new turn: %t %q", john.TickInFlight, john.TickAttemptID)
+	}
+	ran := false
+	if _, err := RunTickToolCommand("john", "attempt-2", 1, Command{Fn: func(*World) (any, error) { ran = true; return nil, nil }}).Fn(w); err != nil || !ran {
+		t.Errorf("his new turn cannot act: %v", err)
+	}
 }
 
 // TestAway_ADealThatWasOnTheTable: an offer that nobody had taken is not a reason to stay.
@@ -323,22 +356,38 @@ func dealOnTheTable(t *testing.T, away bool) {
 		HuddleID: h, SceneID: scene, CreatedAt: awayNow, ExpiresAt: awayNow.Add(3 * time.Minute)}
 	if away {
 		awayDo(t, w, SendAway("john", 15, nil, awayNow))
+		// And one that he had made to a hand.
+		w.LaborLedger[4] = &LaborOffer{ID: 4, WorkerID: "hannah", EmployerID: "john", InitiatedBy: "john", Reward: 4, DurationMin: 60, State: LaborStatePending,
+			HuddleID: h, SceneID: scene, CreatedAt: awayNow, ExpiresAt: awayNow.Add(3 * time.Minute)}
 	}
 	at := awayNow.Add(time.Minute)
 	_, _ = AcceptPay("hannah", 1, at).Fn(w)
 	_, _ = AcceptPay("john", 2, at).Fn(w)
 	_, _ = AcceptWork("hannah", 3, at).Fn(w)
+	_, _ = AcceptWork("hannah", 4, at).Fn(w)
 	if !away { // or the offers of this test were no good, and it shows nothing
 		if len(w.Orders) != 2 || w.LaborLedger[3].State != LaborStateWorking {
 			t.Errorf("with John here: orders %+v, job %s: the offers cannot be taken", w.Orders, w.LaborLedger[3].State)
 		}
 		return
 	}
+	awayDo(t, w, EvaluatePayLedgerSweep(awayNow.Add(4*time.Minute)))
+	awayDo(t, w, EvaluateLaborLedgerSweep(awayNow.Add(4*time.Minute)))
+	for id, e := range w.PayLedger {
+		if e.State == PayLedgerStatePending || e.State == PayLedgerStateAccepted {
+			t.Errorf("offer %d is %s after its time", id, e.State)
+		}
+	}
+	for id, o := range w.LaborLedger {
+		if o.State != LaborStateExpired && o.State != LaborStateFailedUnavailable {
+			t.Errorf("job offer %d is %s after its time", id, o.State)
+		}
+	}
 	if john.Coins != 45 || hannah.Coins != 50 || hannah.Inventory["flour"] != 5 || john.Inventory["flour"] != 20 {
 		t.Errorf("John %d coins %v, Hannah %d coins %v: something was traded", john.Coins, john.Inventory, hannah.Coins, hannah.Inventory)
 	}
-	if len(w.Orders) != 0 || w.LaborLedger[3].State == LaborStateWorking || w.LaborLedger[3].State == LaborStateEnRoute || w.LaborLedger[3].State == LaborStateBooked {
-		t.Errorf("an order or a job was made with a man who is away: %+v, %+v", w.Orders, w.LaborLedger[3])
+	if len(w.Orders) != 0 {
+		t.Errorf("an order was made with a man who is away: %+v", w.Orders)
 	}
 }
 
@@ -387,7 +436,7 @@ func TestAway_ThePlayerWhoLodgesThere(t *testing.T) {
 		{"no keeper at all", func(_ *testing.T, w *World) { delete(w.Actors, "john") }, 30, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			w, _, _, wendy := awayTown(t)
+			w, john, _, wendy := awayTown(t)
 			ends := awayNow.Add(3 * time.Hour) // in the last hours, when the night is renewed
 			awayDo(t, w, AssignBedroomForLodger("inn", "wendy", 1, ends))
 			c.setup(t, w)
@@ -396,6 +445,9 @@ func TestAway_ThePlayerWhoLodgesThere(t *testing.T) {
 			grant := wendy.RoomAccess[RoomAccessKey{RoomID: 2, Source: AccessSourceLedger}]
 			if wendy.Coins != c.coins || grant.Active != c.kept {
 				t.Errorf("she has %d coins and the room %t, want %d and %t", wendy.Coins, grant.Active, c.coins, c.kept)
+			}
+			if john.Coins != 60+30-c.coins {
+				t.Errorf("the keeper has %d coins, want what she paid: %d", john.Coins, 60+30-c.coins)
 			}
 		})
 	}

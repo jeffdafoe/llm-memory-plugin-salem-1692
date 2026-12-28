@@ -48,9 +48,10 @@ func TestVillageWithoutItsShopkeeper(t *testing.T) {
 		}
 		defer pool.Close()
 		repo := pg.NewRepository(pool)
-		model := &awayWatcher{promptReader: promptReader{kinds: map[string]int{}, spoken: map[string]int{}}, turns: map[string]int{}}
+		model := &awayWatcher{promptReader: promptReader{kinds: map[string]int{}, spoken: map[string]int{}}, turns: map[string]*awayTurns{}}
 		// runFor starts the engine from its last save, runs it, and stops it, which saves.
-		runFor := func(length time.Duration, then sim.Command) {
+		// The turns are counted under phase from just after the command has run.
+		runFor := func(phase string, length time.Duration, then sim.Command) {
 			t.Helper()
 			world, err := pg.LoadWorld(t.Context(), repo, true)
 			if err != nil {
@@ -72,7 +73,10 @@ func TestVillageWithoutItsShopkeeper(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			time.Sleep(time.Second)
+			model.count(phase)
 			time.Sleep(length)
+			model.count("")
 			if p := world.CommandPanicHealthSnapshot(); p.Count != 0 {
 				t.Errorf("the engine recovered from %d panics: %+v", p.Count, p)
 			}
@@ -84,7 +88,7 @@ func TestVillageWithoutItsShopkeeper(t *testing.T) {
 
 		// The new install has no shared past: give everybody his acquaintance.
 		var keeper *sim.Actor
-		runFor(0, sim.Command{Fn: func(w *sim.World) (any, error) {
+		runFor("", 0, sim.Command{Fn: func(w *sim.World) (any, error) {
 			var ids []sim.ActorID
 			for id, a := range w.Actors {
 				if st := w.VillageObjects[sim.VillageObjectID(a.WorkStructureID)]; st != nil && st.HasTag(sim.TagDistributor) {
@@ -104,26 +108,23 @@ func TestVillageWithoutItsShopkeeper(t *testing.T) {
 		}})
 
 		model.watch(keeper)
-		runFor(part, sim.SendAway(keeper.ID, 5, nil, time.Now().UTC()))
-		runFor(part, sim.Command{}) // started again with him away
-		if model.turns[string(keeper.ID)] > 0 {
-			t.Errorf("%s took %d turns while away", keeper.DisplayName, model.turns[string(keeper.ID)])
-		}
-		if model.others == 0 || model.told == 0 {
-			t.Errorf("%d turns of the others, %d of them told that he is away: this shows nothing", model.others, model.told)
-		}
-		model.watch(nil)
+		runFor("away", part, sim.SendAway(keeper.ID, 5, nil, time.Now().UTC()))
+		runFor("away after a restart", part, sim.Command{})
 
 		from := make(chan sim.Position, 1)
-		runFor(part, sim.Command{Fn: func(w *sim.World) (any, error) {
+		runFor("home", part, sim.Command{Fn: func(w *sim.World) (any, error) {
 			res, err := sim.BringBack(keeper.ID, time.Now().UTC()).Fn(w)
 			if err == nil {
 				from <- w.Actors[keeper.ID].Pos
 			}
 			return res, err
 		}})
-		if model.turns[string(keeper.ID)] == 0 {
-			t.Errorf("%s is home and has taken no turn", keeper.DisplayName)
+		for _, phase := range []string{"away", "away after a restart", "home"} {
+			n, home := model.turns[phase], phase == "home"
+			if n == nil || n.others == 0 || (n.his > 0) != home || (n.told > 0) == home {
+				t.Errorf("%s: %+v; want turns of the others always, his only at home, and the others told only while he is away", phase, n)
+			}
+			t.Logf("%s: %+v", phase, n)
 		}
 		world, err := pg.LoadWorld(t.Context(), repo, true)
 		if err != nil {
@@ -133,39 +134,60 @@ func TestVillageWithoutItsShopkeeper(t *testing.T) {
 		if home == nil || home.RestockPolicy == nil || home.WorkStructureID != keeper.WorkStructureID || home.Coins < 5 {
 			t.Errorf("he came home as %+v", home)
 		}
-		t.Logf("%s came in at %v; %d turns of the others while he was away", keeper.DisplayName, <-from, model.others)
+		t.Logf("%s came in at %v", keeper.DisplayName, <-from)
 	})
 }
 
-// awayWatcher is the model. It counts who takes a turn, and how many read that the man it
-// watches is away.
+// awayWatcher is the model. It counts who takes a turn in each phase, and how many of the
+// others read that the man it watches is away.
 type awayWatcher struct {
 	promptReader
-	amu          sync.Mutex
-	gone         *sim.Actor
-	turns        map[string]int
-	others, told int
+	amu   sync.Mutex
+	man   *sim.Actor
+	phase string // "" = not counted
+	turns map[string]*awayTurns
 }
+
+type awayTurns struct{ his, others, told int }
 
 func (m *awayWatcher) watch(a *sim.Actor) {
 	m.amu.Lock()
 	defer m.amu.Unlock()
-	m.gone = a
+	m.man = a
+}
+
+func (m *awayWatcher) count(phase string) {
+	m.amu.Lock()
+	defer m.amu.Unlock()
+	m.phase = phase
 }
 
 func (m *awayWatcher) Complete(ctx context.Context, req llm.Request) (llm.Response, error) {
-	m.amu.Lock()
-	m.turns[req.SimActorID]++
-	if m.gone != nil && len(req.Tools) > 0 {
-		m.others++
-		prompt := req.StableContext + req.EphemeralContext
-		for _, msg := range req.Messages {
-			prompt += msg.Content
-		}
-		if strings.Contains(prompt, m.gone.DisplayName+" left the village ") {
-			m.told++
-		}
-	}
-	m.amu.Unlock()
+	m.note(req)
 	return m.promptReader.Complete(ctx, req)
+}
+
+func (m *awayWatcher) note(req llm.Request) {
+	m.amu.Lock()
+	defer m.amu.Unlock()
+	if m.phase == "" || m.man == nil || len(req.Tools) == 0 {
+		return
+	}
+	n := m.turns[m.phase]
+	if n == nil {
+		n = &awayTurns{}
+		m.turns[m.phase] = n
+	}
+	if req.SimActorID == string(m.man.ID) {
+		n.his++
+		return
+	}
+	n.others++
+	prompt := req.StableContext + req.EphemeralContext
+	for _, msg := range req.Messages {
+		prompt += msg.Content
+	}
+	if strings.Contains(prompt, m.man.DisplayName+" left the village ") {
+		n.told++
+	}
 }

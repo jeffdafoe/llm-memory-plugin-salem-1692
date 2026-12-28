@@ -114,10 +114,29 @@ func (w *World) PlaceLoadedActors(loaded map[ActorID]*Actor) {
 // this column, started again after a rollback, does not know that he is away and lets him
 // walk about. So the state that belongs to being here is cleared again.
 func (w *World) settleAwayActorsOnLoad() {
+	w.DropAwayHuddleMembers()
 	for _, a := range w.AwayActors {
 		clearStateOfBeingHere(a)
 		fillMissingNeeds(a)
 		w.dropLostHomes(a)
+	}
+}
+
+// DropAwayHuddleMembers takes the people who are away out of the saved conversations. This
+// engine never saves one there. An engine from before actor.presence does, when it was
+// started again after a rollback and let him walk about. pg.LoadWorld calls it before its
+// check of the conversations, which stops the start at a member who is not in the village.
+func (w *World) DropAwayHuddleMembers() {
+	for hid, h := range w.Huddles {
+		if h == nil {
+			continue
+		}
+		for id := range w.AwayActors {
+			if _, in := h.Members[id]; in {
+				log.Printf("sim/away: %s is away, taking him out of the saved huddle %s", id, hid)
+				delete(h.Members, id)
+			}
+		}
 	}
 }
 

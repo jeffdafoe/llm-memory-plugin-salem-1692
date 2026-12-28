@@ -22,7 +22,8 @@
 -- ENGINE-OWNED. Apply with the engine STOPPED (stop -> migrate -> start, the standard
 -- deploy order). An older engine does not know the columns and leaves them as they are:
 -- it puts a person who is away into the village, without what he took, and the newer
--- engine finds him away again. Bring everybody home before a rollback, or run the down.
+-- engine finds him away again, also with an order or a job that he made meanwhile. So
+-- bring everybody home before a rollback, or run the down.
 
 BEGIN;
 

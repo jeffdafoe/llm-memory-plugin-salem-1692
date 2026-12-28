@@ -316,7 +316,7 @@ func LoadWorld(ctx context.Context, repo sim.Repository, requireAllImpl bool) (*
 	//     actor with structure refs the moment Structures is tolerated
 	//     empty.
 	if actorsLoaded && huddlesLoaded {
-		dropAwayHuddleMembers(w.Huddles, w.AwayActors)
+		w.DropAwayHuddleMembers() // or the check below stops the start
 		// Slice 11 carry-forward: rebuild actor.CurrentHuddleID from
 		// canonical Huddle.Members.
 		if err := reconcileActorHuddleMembership(w.Actors, w.Huddles); err != nil {
@@ -477,24 +477,6 @@ func checkSceneHuddleRefs(scenes map[sim.SceneID]*sim.Scene, huddles map[sim.Hud
 		}
 	}
 	return nil
-}
-
-// dropAwayHuddleMembers takes the people who are away out of the saved conversations
-// (LLM-1542). This engine never saves one there. An engine from before actor.presence
-// does, when it was started again after a rollback and let him walk about; and the check
-// below stops the start at a member who is not in the village.
-func dropAwayHuddleMembers(huddles map[sim.HuddleID]*sim.Huddle, away map[sim.ActorID]*sim.Actor) {
-	for hid, h := range huddles {
-		if h == nil {
-			continue
-		}
-		for id := range away {
-			if _, in := h.Members[id]; in {
-				log.Printf("pg LoadWorld: %s is away, taking him out of the saved huddle %s", id, hid)
-				delete(h.Members, id)
-			}
-		}
-	}
 }
 
 // reconcileActorHuddleMembership rebuilds actor.CurrentHuddleID from

@@ -44,7 +44,7 @@ func TestAway_TheLifeStoryKeepsHim(t *testing.T) {
 	ann := &Actor{ID: "ann", DisplayName: "Ann", Kind: KindNPCShared, HomeStructureID: "house", Relationships: knows("john", "guest")}
 	w.Actors["ann"] = ann
 	w.AwayActors["john"] = &Actor{ID: "john", DisplayName: "John", HomeStructureID: "house", Away: &AwayRecord{Status: AwayTraveling}}
-	w.AwayActors["guest"] = &Actor{ID: "guest", DisplayName: "Josiah of Beverly", Away: &AwayRecord{Status: AwayLeft}}
+	w.AwayActors["guest"] = &Actor{ID: "guest", DisplayName: "Josiah of Beverly", HomeStructureID: "house", Away: &AwayRecord{Status: AwayLeft}}
 
 	if got := snapshotPeerSummaries(w, ann); len(got) != 1 || got[0].Name != "John" {
 		t.Errorf("the people of her story: %+v, want John alone", got)
@@ -56,10 +56,12 @@ func TestAway_TheLifeStoryKeepsHim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	names := map[ActorID]string{}
 	for _, c := range res.([]ConsolidationCandidate) {
-		if c.PeerName == "" {
-			t.Errorf("the impression of %s is written without a name", c.PeerID)
-		}
+		names[c.PeerID] = c.PeerName
+	}
+	if names["john"] != "John" || names["guest"] != "Josiah of Beverly" {
+		t.Errorf("the impressions are written of %v, want both with their names", names)
 	}
 }
 
