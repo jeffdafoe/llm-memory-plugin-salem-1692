@@ -92,11 +92,17 @@ type ActorAttributesResult struct {
 }
 
 // editableNPC resolves id to an editable NPC actor. A missing actor or a PC
-// resolves to ErrActorNotFound (PCs are not editable via this surface).
+// resolves to ErrActorNotFound (PCs are not editable via this surface). Nor is a guest
+// from another village (ErrGuestNotEditable): with an agent of ours he would write into
+// the memory of our own man of the same name, and with another name he would be a new
+// person to everybody here.
 func editableNPC(w *World, id ActorID) (*Actor, error) {
 	a, ok := w.Actors[id]
 	if !ok || a.Kind == KindPC {
 		return nil, ErrActorNotFound
+	}
+	if a.Guest != nil {
+		return nil, ErrGuestNotEditable
 	}
 	return a, nil
 }
@@ -352,11 +358,15 @@ type DeleteActorResult struct {
 // non-visitor-departure path — VisitorContext nil) BEFORE removal so subscribers
 // can still resolve the row; the httpapi hub translates it to the npc_deleted
 // frame the client's remove_npc_by_id handler consumes. PCs are not deletable
-// here (ErrActorNotFound), matching the editableNPC gate on the edit commands.
+// here (ErrActorNotFound), matching the editableNPC gate on the edit commands. A guest
+// from another village is: an operator must be able to get rid of one.
 func DeleteActor(id ActorID) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
 			a, err := editableNPC(w, id)
+			if errors.Is(err, ErrGuestNotEditable) {
+				a, err = w.Actors[id], nil
+			}
 			if err != nil {
 				return nil, err
 			}

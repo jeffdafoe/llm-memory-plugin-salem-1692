@@ -102,7 +102,7 @@ func shortageKeeper(w *World, a *Actor) bool {
 // answer to a shortage, not evidence there is none.
 func villageSupplierHolds(w *World, item ItemKind) bool {
 	for _, v := range w.Actors {
-		if v == nil || v.VisitorState != nil || v.Kind == KindPC || v.Kind == KindDecorative {
+		if v == nil || v.FromElsewhere() || v.Kind == KindPC || v.Kind == KindDecorative {
 			continue
 		}
 		if v.Inventory[item] <= 0 {

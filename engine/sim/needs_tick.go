@@ -292,7 +292,7 @@ func IncrementNeedsTick(cappedHours int) Command {
 
 			touched := 0
 			for _, a := range w.Actors {
-				if a.LLMAgent == "" && a.LoginUsername == "" {
+				if !ActorIsDriven(a) {
 					continue // decorative
 				}
 				// LLM-450: an absent player's needs are frozen. A presence-stale PC

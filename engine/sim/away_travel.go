@@ -44,6 +44,7 @@ type AwayPerson struct {
 	RoomAccess      map[RoomAccessKey]*RoomAccess // the rooms that stay his
 	Coins           int                           // the purse he took
 	Pack            []AwayGoods                   // the goods he took
+	Guest           *GuestMark                    // where he is from, for a guest who has gone home
 }
 
 // keptFromLeaving is what keeps a villager in the village, in words for the operator, or
@@ -110,7 +111,7 @@ func SendAway(id ActorID, coins int, goods []ActorInventoryRow, now time.Time) C
 		if a == nil {
 			return nil, ErrActorNotFound
 		}
-		if !isAgentNPC(a) || a.VisitorState != nil || a.FamiliarOf != "" || IsMagistrateActorID(id) {
+		if !isAgentNPC(a) || a.FromElsewhere() || a.FamiliarOf != "" || IsMagistrateActorID(id) {
 			return nil, ErrNotAVillager
 		}
 		if reason := keptFromLeaving(w, a, now); reason != "" {
@@ -134,33 +135,39 @@ func SendAway(id ActorID, coins int, goods []ActorInventoryRow, now time.Time) C
 			take[kind] = row.Quantity
 		}
 
-		// First out of what he is doing, while he can still be looked up: those who listen
-		// to these events read him (as in DeleteActor and removeVisitor).
-		if a.MoveIntent != nil {
-			to, attempt := a.MoveIntent.Destination, a.MoveIntent.AttemptID
-			a.MoveIntent = nil
-			emitMoveStopped(w, a, to, MoveStoppedCancelled, attempt, now)
-		}
-		clearActiveRoute(w, id)
-		leaveHuddleBeforeRemoval(w, a, now)
-		w.emit(&ActorDeparted{
-			ActorID:               id,
-			DisplayName:           a.DisplayName,
-			LastInsideStructureID: a.InsideStructureID,
-			LastPosition:          a.Pos,
-			At:                    now,
-		})
-		setActorInsideStructure(w, a, "")
-		delete(w.outdoorActors, id)
-		delete(w.Actors, id)
-
-		// Last, because the events above can wake him or give him something to answer.
-		clearStateOfBeingHere(a)
+		takeOutOfTheVillage(w, a, now)
 		a.Away = packUp(a, coins, take, now)
 		w.AwayActors[id] = a
 		log.Printf("sim/away: %s (%s) goes away with %d coins and %d kinds of goods", a.DisplayName, id, coins, len(take))
 		return awayPerson(a), nil
 	}}
+}
+
+// takeOutOfTheVillage ends what he is doing and takes him out of World.Actors. The caller
+// puts him into World.AwayActors in the same command, with a.Away set.
+func takeOutOfTheVillage(w *World, a *Actor, now time.Time) {
+	// First out of what he is doing, while he can still be looked up: those who listen
+	// to these events read him (as in DeleteActor and removeVisitor).
+	if a.MoveIntent != nil {
+		to, attempt := a.MoveIntent.Destination, a.MoveIntent.AttemptID
+		a.MoveIntent = nil
+		emitMoveStopped(w, a, to, MoveStoppedCancelled, attempt, now)
+	}
+	clearActiveRoute(w, a.ID)
+	leaveHuddleBeforeRemoval(w, a, now)
+	w.emit(&ActorDeparted{
+		ActorID:               a.ID,
+		DisplayName:           a.DisplayName,
+		LastInsideStructureID: a.InsideStructureID,
+		LastPosition:          a.Pos,
+		At:                    now,
+	})
+	setActorInsideStructure(w, a, "")
+	delete(w.outdoorActors, a.ID)
+	delete(w.Actors, a.ID)
+
+	// Last, because the events above can wake him or give him something to answer.
+	clearStateOfBeingHere(a)
 }
 
 // packUp moves coins and goods from what he has at home into a new away record.
@@ -208,30 +215,35 @@ func BringBack(id ActorID, now time.Time) Command {
 		clearStateOfBeingHere(a) // a room that ended while he was gone has asked him for a turn
 		fillMissingNeeds(a)
 		w.dropLostHomes(a)
-		if at, ok := roadInto(w, a); ok {
-			a.Pos = at
-		}
-		w.Actors[id] = a
-		w.outdoorActors[id] = struct{}{}
-		// Without a road he stands where he left, and that can be inside a building.
-		updateInsideStructureIDFromTileOwnership(w, a)
-		w.emit(&NPCCreated{
-			ActorID:           id,
-			DisplayName:       a.DisplayName,
-			Kind:              a.Kind,
-			LLMAgent:          a.LLMAgent,
-			X:                 a.Pos.X,
-			Y:                 a.Pos.Y,
-			Facing:            a.Facing,
-			Sprite:            w.Sprites[a.SpriteID],
-			InsideStructureID: a.InsideStructureID,
-			RoomSquare:        copyRoomSquare(a.RoomSquare),
-			At:                now,
-		})
+		comeInByTheRoad(w, a, now)
 		requestNoticeTurn(w, a, now) // what he was not told before he left
 		log.Printf("sim/away: %s (%s) is back after %s", a.DisplayName, id, now.Sub(person.Since).Round(time.Minute))
 		return person, nil
 	}}
+}
+
+// comeInByTheRoad puts somebody who is not in the village at the edge of the map, on a road.
+func comeInByTheRoad(w *World, a *Actor, now time.Time) {
+	if at, ok := roadInto(w, a); ok {
+		a.Pos = at
+	}
+	w.Actors[a.ID] = a
+	w.outdoorActors[a.ID] = struct{}{}
+	// Without a road he stands where he left, and that can be inside a building.
+	updateInsideStructureIDFromTileOwnership(w, a)
+	w.emit(&NPCCreated{
+		ActorID:           a.ID,
+		DisplayName:       a.DisplayName,
+		Kind:              a.Kind,
+		LLMAgent:          a.LLMAgent,
+		X:                 a.Pos.X,
+		Y:                 a.Pos.Y,
+		Facing:            a.Facing,
+		Sprite:            w.Sprites[a.SpriteID],
+		InsideStructureID: a.InsideStructureID,
+		RoomSquare:        copyRoomSquare(a.RoomSquare),
+		At:                now,
+	})
 }
 
 // roadInto is a tile of a road at the edge of the map from which he can walk home.
@@ -267,7 +279,7 @@ func awayPerson(a *Actor) AwayPerson {
 	return AwayPerson{
 		ID: a.ID, DisplayName: a.DisplayName, Status: r.Status, Since: r.Since,
 		WorkStructureID: a.WorkStructureID, HomeStructureID: a.HomeStructureID, RoomAccess: cloneRoomAccess(a.RoomAccess),
-		Coins: r.Coins, Pack: r.Pack,
+		Coins: r.Coins, Pack: r.Pack, Guest: a.Guest,
 	}
 }
 

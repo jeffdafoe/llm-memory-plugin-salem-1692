@@ -71,7 +71,7 @@ func (h *Harness) ownNotesFor(ctx context.Context, snap *sim.Snapshot, actorID s
 		return nil, nil
 	}
 	namespace := strings.TrimSpace(actor.LLMAgent)
-	prefix, hasMemory := sim.MemoryPartition(actor.Kind, actor.DisplayName)
+	prefix, hasMemory := actor.MemoryPartition()
 	// Without a partition the search would cover the whole pooled namespace, other
 	// villagers' notes included (see makeRecallHandler).
 	if namespace == "" || !hasMemory {

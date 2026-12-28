@@ -2290,7 +2290,7 @@ func extractSurname(name string) string {
 func loadActorSurnames(w *World) map[string]bool {
 	out := map[string]bool{}
 	for _, a := range w.Actors {
-		if a == nil || a.VisitorState != nil {
+		if a == nil || a.FromElsewhere() {
 			continue
 		}
 		if s := extractSurname(a.DisplayName); s != "" {

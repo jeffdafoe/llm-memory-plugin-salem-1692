@@ -2,6 +2,7 @@ package sim
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -166,6 +167,7 @@ func MoveToStructureByName(actorID ActorID, name string, shownObjects []VillageO
 			if target == "" {
 				return MoveActorResult{}, fmt.Errorf("move_to: destination is required")
 			}
+			target = keeperNamesSaidBy(w, a, target)
 			// Structures are common-knowledge geography (LLM-142): resolve against
 			// every named structure in the village. A structure wins a name it
 			// shares with a bare object — the structure resolver runs first.
@@ -507,6 +509,27 @@ func resolveStructureByVillageName(w *World, a *Actor, name string) (StructureID
 		return "", false
 	}
 	return bestID, true
+}
+
+// keeperNamesSaidBy takes "of Beverly" off the name of a keeper in the words of a guest
+// from another village (LLM-1544). To him the shop of our Ezekiel Crane is "Ezekiel Crane
+// of Beverly's Blacksmith": his prompt says so. A name without a village stays: to walk to
+// the wrong shop costs nothing, and there is no other one here.
+func keeperNamesSaidBy(w *World, a *Actor, place string) string {
+	if a.Guest == nil {
+		return place
+	}
+	here := ofVillage + VillageNameOr(w.Settings.VillageName)
+	for _, keeper := range w.Actors {
+		if keeper == nil || keeper.WorkStructureID == "" || keeper.DisplayName == "" {
+			continue
+		}
+		full := regexp.MustCompile("(?i)" + regexp.QuoteMeta(keeper.DisplayName) + regexp.QuoteMeta(here))
+		if at := full.FindStringIndex(place); at != nil {
+			return place[:at[0]] + keeper.DisplayName + place[at[1]:]
+		}
+	}
+	return place
 }
 
 // keeperPossessor returns the name before a possessive "'s" in a place name

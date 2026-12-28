@@ -137,6 +137,7 @@ type RenderedPrompt struct {
 // plain, structured rendering.
 func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	cfg = cfg.normalized()
+	p = keepWords(p)
 
 	var out RenderedPrompt
 	// Two streams (lean sim-history, ZBBS-WORK-364). `durable` is the "what just
@@ -563,11 +564,11 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 		renderTriage(&ephemeral, p.Actor.Needs, p.Actor.NeedThresholds, p.TurnState.AwaitingReply(), conversationLooping, triageRunLong, triageLingering, p.NeedRedirect, seekWorkDirective, len(payOffers) > 0, wordsBeyondOffer(p), p.Actor.InFlightMove, p.Actor.InFlightSourceActivity)
 	}
 
-	out.Text = durable.String()
-	out.EphemeralText = ephemeral.String()
+	out.Text = p.Names.SeenText(durable.String())
+	out.EphemeralText = p.Names.SeenText(ephemeral.String())
 	// Trimmed so the section's own trailing separator doesn't stack with the
 	// joins downstream (combined debug views, the adapter's block wrapper).
-	out.StableText = strings.TrimRight(stable.String(), "\n")
+	out.StableText = p.Names.SeenText(strings.TrimRight(stable.String(), "\n"))
 	return out
 }
 

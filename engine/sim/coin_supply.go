@@ -23,8 +23,8 @@ type CoinSupply struct {
 	// Resident is coin held by non-visitor actors — the village's own NPCs and
 	// any PC. This is the coin that stays put when travellers leave.
 	Resident int `json:"resident"`
-	// Visitor is coin carried by transient visitors (VisitorState != nil). It
-	// entered with them and leaves the map when they depart, so a spike here is
+	// Visitor is coin carried by people from elsewhere (FromElsewhere): invented
+	// travelers and guests from another village. It entered with them and leaves the map when they depart, so a spike here is
 	// external coin passing through, not durable village money.
 	Visitor int `json:"visitor"`
 	// Holders is the number of non-decorative actors counted — the economic-
@@ -84,8 +84,8 @@ func coinBandLimit(perVillager, villagers int) int {
 // resident villager. A visitor takes his coin away again and a decorative actor
 // has no trade. A player is left out so that a new account does not lift the
 // limits, although a player's coin is part of the resident sum.
-func countsForCoinBand(kind ActorKind, visitor *VisitorState) bool {
-	return visitor == nil && (kind == KindNPCStateful || kind == KindNPCShared)
+func countsForCoinBand(kind ActorKind, fromElsewhere bool) bool {
+	return !fromElsewhere && (kind == KindNPCStateful || kind == KindNPCShared)
 }
 
 // effectiveCoinBand is the coin band of the live World, for the spawn valve
@@ -94,7 +94,7 @@ func countsForCoinBand(kind ActorKind, visitor *VisitorState) bool {
 func effectiveCoinBand(w *World) CoinBand {
 	villagers := 0
 	for _, a := range w.Actors {
-		if a != nil && countsForCoinBand(a.Kind, a.VisitorState) {
+		if a != nil && countsForCoinBand(a.Kind, a.FromElsewhere()) {
 			villagers++
 		}
 	}
@@ -115,12 +115,12 @@ func ComputeCoinSupply(s *Snapshot) CoinSupply {
 		if a == nil || a.Kind == KindDecorative {
 			continue
 		}
-		if countsForCoinBand(a.Kind, a.VisitorState) {
+		if countsForCoinBand(a.Kind, a.FromElsewhere()) {
 			villagers++
 		}
 		cs.Total += a.Coins
 		cs.Holders++
-		if a.VisitorState != nil {
+		if a.FromElsewhere() {
 			cs.Visitor += a.Coins
 		} else {
 			cs.Resident += a.Coins
@@ -139,7 +139,7 @@ func ComputeCoinSupply(s *Snapshot) CoinSupply {
 func residentCoinOnMap(w *World) int {
 	total := 0
 	for _, a := range w.Actors {
-		if a == nil || a.Kind == KindDecorative || a.VisitorState != nil {
+		if a == nil || a.Kind == KindDecorative || a.FromElsewhere() {
 			continue
 		}
 		total += a.Coins

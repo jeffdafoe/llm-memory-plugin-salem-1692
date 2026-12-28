@@ -82,9 +82,12 @@ func GiveItems(
 				)
 			}
 			if !ok {
+				if err := namesakeInHuddle(w, giverID, giver.CurrentHuddleID, recipientName); err != nil {
+					return nil, err
+				}
 				return nil, fmt.Errorf(
 					"no one named %q in this conversation — re-check who is here before giving.",
-					recipientName,
+					nameSaidBy(w, giver, recipientName),
 				)
 			}
 			if recipientID == giverID {

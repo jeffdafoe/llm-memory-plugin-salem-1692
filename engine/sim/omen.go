@@ -382,7 +382,7 @@ func omenHousehold(w *World, id ActorID) string {
 // village roll. Players have a roll of their own (rollDailyPCOmens), and a
 // visitor is gone before the village could talk it over.
 func omenResident(a *Actor) bool {
-	if a == nil || a.VisitorState != nil {
+	if a == nil || a.FromElsewhere() {
 		return false
 	}
 	return a.Kind == KindNPCStateful || a.Kind == KindNPCShared

@@ -38,6 +38,15 @@ var lookAlikePairs = strings.NewReplacer("rn", "m", "vv", "w")
 // with the same look can be taken for each other. A leading "the" is dropped,
 // so "The Inn" is "Inn".
 func nameLook(name string) string {
+	words := nameLookWords(name)
+	if len(words) > 1 && words[0] == "the" {
+		words = words[1:]
+	}
+	return lookAlikePairs.Replace(strings.Join(words, ""))
+}
+
+// nameLookWords is the look of each word of a name.
+func nameLookWords(name string) []string {
 	words := strings.FieldsFunc(plainLetters(name), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
@@ -52,10 +61,7 @@ func nameLook(name string) string {
 		}
 		words[i] = b.String()
 	}
-	if len(words) > 1 && words[0] == "the" {
-		words = words[1:]
-	}
-	return lookAlikePairs.Replace(strings.Join(words, ""))
+	return words
 }
 
 // looksLike reports whether a name with this look can be taken for other.
@@ -113,11 +119,13 @@ func isPlayerLetter(r rune) bool {
 	return known && unicode.IsLetter(r)
 }
 
-// checkNewPlayerName applies both rules for a name a player is about to take:
+// checkNewPlayerName applies the rules for a name a player is about to take:
 // ErrInvalidDisplayName for its spelling, ErrDisplayNameTaken for its look. self
 // is the player being renamed, or "" for a new one.
+//
+// The word "of" is for guests from another village ("John Ellis of Beverly", LLM-1544).
 func checkNewPlayerName(w *World, self ActorID, name string) error {
-	if !playerNameSpelled(name) {
+	if !playerNameSpelled(name) || hasWordOf(name) {
 		return ErrInvalidDisplayName
 	}
 	if playerNameTaken(w, self, name) {
@@ -168,10 +176,11 @@ func playerNameTaken(w *World, self ActorID, name string) bool {
 
 // withoutTitle is a villager's name without its first word when it has three or
 // more: "Gideon Marsh" for "Constable Gideon Marsh". For a villager with a middle
-// name it only keeps one more name from players. A player has no title.
+// name it only keeps one more name from players. A player has no title, and neither has
+// somebody from elsewhere: the last words of "Josiah Thorne of Salem" are not a name.
 func withoutTitle(a *Actor) string {
 	words := strings.Fields(a.DisplayName)
-	if a.Kind == KindPC || a.VisitorState != nil || len(words) < 3 {
+	if a.Kind == KindPC || a.FromElsewhere() || len(words) < 3 {
 		return a.DisplayName
 	}
 	return strings.Join(words[1:], " ")

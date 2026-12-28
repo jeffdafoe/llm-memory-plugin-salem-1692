@@ -203,7 +203,11 @@ func matchRecallFacts(f perception.RecallFacts, query string) []string {
 		found := false
 		for i := 0; i+len(nw) <= len(words); i++ {
 			if recallWordsEqual(words[i:i+len(nw)], nw) {
-				found = true
+				// "John Ellis of Salem" does not name John Ellis (LLM-1544). His words are
+				// covered all the same, or "John" alone would then find him.
+				if !f.Elsewhere(words, i+len(nw)) {
+					found = true
+				}
 				for j := i; j < i+len(nw); j++ {
 					covered[j] = true
 				}
@@ -491,7 +495,7 @@ func makeRecallHandler(searcher llm.MemorySearcher) ObservationFn {
 		// What he has learned answers first (LLM-1409). Pure matching over facts the
 		// harness built from this tick's snapshot; no I/O. These are the actor's own
 		// engine facts, not notes, so they answer even with no memory partition.
-		known := matchRecallFacts(in.RecallFacts, query)
+		known := matchRecallFacts(in.RecallFacts, in.RecallFacts.Names.SaidText(query))
 		namespace := strings.TrimSpace(in.LLMMemoryAgent)
 		if namespace == "" || !in.MemoryHasPartition {
 			// No memory partition (decorative / PC, or a shared-VA actor whose

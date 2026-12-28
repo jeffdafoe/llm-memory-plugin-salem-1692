@@ -3,6 +3,8 @@ package sim
 import (
 	"fmt"
 	"log"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -323,17 +325,21 @@ func DispatchSummon(summonerID ActorID, targetRaw string, reason string, say str
 			// named summon failed. Existence is the only target pre-check — the
 			// target's LOCATION is re-resolved at the delivery leg (it may move
 			// between now and the messenger's arrival).
-			targetID, ok, ambiguous := resolveSummonTarget(w, targetRaw)
+			targetID, ok, ambiguous := resolveSummonTarget(w, w.Actors[summonerID], targetRaw)
 			if ambiguous {
 				return nil, fmt.Errorf(
 					"more than one villager is called %q — name them more precisely", strings.TrimSpace(targetRaw))
 			}
 			if !ok {
-				if gone := awayByName(w, targetRaw); gone != nil {
+				summoner := w.Actors[summonerID]
+				if gone := awayByName(w, nameSaidBy(w, summoner, normalizeSummonQuery(targetRaw))); gone != nil {
 					return nil, fmt.Errorf("%s is away from the village and cannot be sent for", gone.DisplayName)
 				}
+				if err := namesakeHere(w, summoner, slices.Collect(maps.Keys(w.Actors)), normalizeSummonQuery(targetRaw)); err != nil {
+					return nil, err
+				}
 				return nil, fmt.Errorf(
-					"there is no one called %q to summon — name someone you know is in the village", strings.TrimSpace(targetRaw))
+					"there is no one called %q to summon — name someone you know is in the village", nameSaidBy(w, summoner, strings.TrimSpace(targetRaw)))
 			}
 			if targetID == summonerID {
 				return nil, fmt.Errorf("you cannot summon yourself")
@@ -484,7 +490,7 @@ func findFreeMessenger(w *World, summonerID, targetID ActorID) (ActorID, bool) {
 // itself resolves to its own id, and DispatchSummon's self-summon check then
 // returns the precise "you cannot summon yourself" instead of a misleading
 // "no one by that name".
-func resolveSummonTarget(w *World, raw string) (ActorID, bool, bool) {
+func resolveSummonTarget(w *World, summoner *Actor, raw string) (ActorID, bool, bool) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", false, false
@@ -492,13 +498,14 @@ func resolveSummonTarget(w *World, raw string) (ActorID, bool, bool) {
 	if _, ok := w.Actors[ActorID(trimmed)]; ok && !IsMagistrateActorID(ActorID(trimmed)) {
 		return ActorID(trimmed), true, false
 	}
+	name := nameSaidBy(w, summoner, normalizeSummonQuery(raw))
 	var found ActorID
 	for id, a := range w.Actors {
 		// Nobody sends for the Magistrate: he comes when the court sits (LLM-1323).
 		if a == nil || IsMagistrateActorID(id) {
 			continue
 		}
-		if summonTargetMatches(a.DisplayName, trimmed) {
+		if summonTargetMatches(a.DisplayName, name) {
 			if found != "" {
 				return "", false, true
 			}
@@ -506,7 +513,9 @@ func resolveSummonTarget(w *World, raw string) (ActorID, bool, bool) {
 		}
 	}
 	if found == "" {
-		return "", false, false
+		// A guest from another village, by his name without the village.
+		id, ok := guestByShortName(w, summoner, slices.Collect(maps.Keys(w.Actors)), normalizeSummonQuery(raw))
+		return id, ok, false
 	}
 	return found, true, false
 }

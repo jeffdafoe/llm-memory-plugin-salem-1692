@@ -158,7 +158,7 @@ func messengerNewsRefusal(w *World, clause string) MessengerNewsOutcome {
 func villagerSurnames(w *World) []string {
 	var out []string
 	for _, a := range w.Actors {
-		if a == nil || a.VisitorState != nil || a.Kind == KindDecorative {
+		if a == nil || a.FromElsewhere() || a.Kind == KindDecorative {
 			continue
 		}
 		if s := extractSurname(a.DisplayName); s != "" {

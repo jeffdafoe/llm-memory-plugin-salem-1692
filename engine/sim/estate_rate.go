@@ -150,7 +150,8 @@ func EstateRateDue(coins, floor, pct int) int {
 	return (coins - floor) * pct / 100
 }
 
-// estateRateAssessable gates who the levy falls on: a resident NPC. Visitors carry
+// estateRateAssessable gates who the levy falls on: a resident NPC. Visitors, and guests
+// from another village, carry
 // their purse in and out of the village, PCs are players, decoratives are never
 // ticked and hold a seed purse nobody spends, and the constable is the collector
 // rather than a ratepayer. Nil-safe.
@@ -161,7 +162,7 @@ func estateRateAssessable(a *Actor) bool {
 	if a.Kind != KindNPCStateful && a.Kind != KindNPCShared {
 		return false
 	}
-	if a.VisitorState != nil || IsVisitorActorID(a.ID) {
+	if a.FromElsewhere() || IsVisitorActorID(a.ID) {
 		return false
 	}
 	return !ActorIsConstable(a)

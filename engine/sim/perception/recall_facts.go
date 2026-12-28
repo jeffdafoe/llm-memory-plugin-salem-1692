@@ -2,6 +2,7 @@ package perception
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -37,6 +38,12 @@ import (
 // RecallFacts is the per-turn set of facts recall can answer from. The zero value
 // means "knows nothing", and recall then behaves as it did before LLM-1409.
 type RecallFacts struct {
+	// Names are how the actor says the names of people, when he is a guest from another
+	// village (LLM-1544), and nil for everybody else. The facts have the names of the world.
+	Names *sim.ReaderNames
+	// Here is the name of this village when somebody of another one is here or has been, and
+	// "" otherwise. With it, recall keeps "John Ellis" and "John Ellis of Salem" apart.
+	Here string
 	// Dealings are the actor's own live labor jobs, in LaborID order.
 	Dealings []RecallFact
 	// People are the other villagers, sorted by name. Known is false for one he has
@@ -84,12 +91,41 @@ func BuildRecallFacts(snap *sim.Snapshot, subjectID sim.ActorID) RecallFacts {
 	}
 	nouns := buildItemNouns(snap)
 	return RecallFacts{
+		Names:      sim.NamesSeenBy(snap, subjectID),
+		Here:       hereWithGuests(snap),
 		Dealings:   recallDealings(snap, subjectID, subject, nouns),
 		People:     recallPeople(snap, subjectID, subject),
 		Places:     recallPlaces(snap, subjectID, subject, nouns),
 		Purchases:  BuildRecallPurchases(snap, subjectID),
 		PlaceNames: villagePlaceNames(snap),
 	}
+}
+
+// Elsewhere reports whether the words from i on say that the person who was named before
+// them is of another village: "of salem". It is false for "of the inn" and for this
+// village, and always in a village that never had a guest. words are in small letters.
+func (f RecallFacts) Elsewhere(words []string, i int) bool {
+	if f.Here == "" || len(words) < i+2 || words[i] != "of" || words[i+1] == "the" {
+		return false
+	}
+	here := strings.Fields(strings.ToLower(f.Here))
+	after := words[i+1:]
+	return len(after) < len(here) || !slices.Equal(after[:len(here)], here)
+}
+
+// hereWithGuests is RecallFacts.Here.
+func hereWithGuests(snap *sim.Snapshot) string {
+	for _, a := range snap.Actors {
+		if a != nil && a.Guest != nil {
+			return sim.VillageNameOr(snap.VillageName)
+		}
+	}
+	for _, p := range snap.Away {
+		if p.Guest != nil {
+			return sim.VillageNameOr(snap.VillageName)
+		}
+	}
+	return ""
 }
 
 // villagePlaceNames lists every structure's display name once, sorted.
