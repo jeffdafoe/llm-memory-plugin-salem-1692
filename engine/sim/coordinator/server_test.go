@@ -425,11 +425,11 @@ func TestABadFrameEndsTheConnection(t *testing.T) {
 	} {
 		salem := s.connect("Salem")
 		salem.untilOpen("Beverly")
+		beverly.untilOpen("Salem") // before the end, or she may get only the last list
 		if err := salem.write(frame); err != nil {
 			t.Error(err)
 		}
 		salem.ended()
-		beverly.untilOpen("Salem")
 		beverly.untilShut("Salem")
 		if t.Failed() {
 			t.Fatal(what)

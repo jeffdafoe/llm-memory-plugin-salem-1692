@@ -918,21 +918,38 @@
     - name: Set up the coordinator between villages
       include_role:
         name: coordinator
-      when: coordinator_enabled | default(false) | bool
+      when: coordinator_server_name | default('') | length > 0
 
     # Its database and its keys stay.
-    - name: Look for a coordinator that is switched off
-      stat:
-        path: /etc/systemd/system/salem-coordinator.service
-      register: coordinator_service
-      when: not (coordinator_enabled | default(false) | bool)
+    - name: Take away a coordinator that is switched off
+      when: coordinator_server_name | default('') | length == 0
+      block:
+        - name: Remove its nginx site
+          file:
+            path: "/etc/nginx/{{ item }}/salem-coordinator.conf"
+            state: absent
+          loop:
+            - sites-enabled
+            - sites-available
+          register: coordinator_site
 
-    - name: Stop it
-      systemd:
-        name: salem-coordinator
-        enabled: no
-        state: stopped
-      when: coordinator_service is not skipped and coordinator_service.stat.exists
+        - name: Reload nginx without it
+          service:
+            name: nginx
+            state: reloaded
+          when: coordinator_site.changed
+
+        - name: Look for its service
+          stat:
+            path: /etc/systemd/system/salem-coordinator.service
+          register: coordinator_service
+
+        - name: Stop it
+          systemd:
+            name: salem-coordinator
+            enabled: no
+            state: stopped
+          when: coordinator_service.stat.exists
 
     - name: Display deployment complete message
       debug:

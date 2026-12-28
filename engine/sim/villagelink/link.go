@@ -172,7 +172,7 @@ func New(c Config) *Link {
 func checkAddress(address string) error {
 	u, err := url.Parse(address)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return errors.New("COORDINATOR_URL is not an address like wss://village.example.com/coordinator/link")
+		return errors.New("COORDINATOR_URL is not an address like wss://world.example.com/link")
 	}
 	host := u.Hostname()
 	ip := net.ParseIP(host)

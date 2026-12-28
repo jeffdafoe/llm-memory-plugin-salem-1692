@@ -1,5 +1,5 @@
 ---
-# Get the certificate of the village host from Let's Encrypt, through nginx.
+# Get the certificate of certificate_host (defaults/main.yml) from Let's Encrypt, through nginx.
 # certbot adds a temporary location to the running nginx for the check, so nginx
 # keeps port 80, and it renews the certificate the same way.
 #
@@ -24,17 +24,17 @@
 
 - name: Check if the certificate exists
   stat:
-    path: "/etc/letsencrypt/live/{{ village_server_name }}/fullchain.pem"
-  register: village_cert
+    path: "/etc/letsencrypt/live/{{ certificate_host }}/fullchain.pem"
+  register: host_cert
 
 - name: Get the certificate
   command: >
     certbot certonly --nginx
     --non-interactive --agree-tos
     --email {{ certbot_email }}
-    --cert-name {{ village_server_name }}
-    -d {{ village_server_name }}
-  when: not village_cert.stat.exists
+    --cert-name {{ certificate_host }}
+    -d {{ certificate_host }}
+  when: not host_cert.stat.exists
 
 # The site includes this file. It comes with the certbot package installed above.
 - name: Ensure the Let's Encrypt SSL options file exists
