@@ -1542,6 +1542,10 @@ type Actor struct {
 	// false and never re-syncs from world state.
 	Rumors []KnownRumor
 
+	// RoadNews is what he knows of the roads to other villages, by village id (LLM-1545,
+	// road_news.go). In memory only.
+	RoadNews map[string]RoadNews
+
 	// Behavior history — load-bearing for diff-against-previous and loop
 	// detection. RecentActions and LastSnapshot are in-memory only (not
 	// checkpointed); post-restart blind spot for the first few ticks is
@@ -1955,6 +1959,7 @@ func CloneActor(a *Actor) *Actor {
 	if a.RecentProduce != nil {
 		cp.RecentProduce = append([]ProduceEvent(nil), a.RecentProduce...)
 	}
+	cp.RoadNews = cloneRoadNews(a.RoadNews)
 	if a.Rumors != nil {
 		// KnownRumor is a pure value type — a slice copy fully breaks the alias
 		// cp := *a left in place (same posture as RecentProduce above). LLM-387.
@@ -2151,6 +2156,9 @@ type ActorSnapshot struct {
 	// the live Actor's slice. Empty for an actor carrying no rumors and for PC /
 	// decorative kinds (which never gossip). See Actor.Rumors.
 	Rumors []KnownRumor
+
+	// RoadNews mirrors Actor.RoadNews (LLM-1545).
+	RoadNews map[string]RoadNews
 
 	// AwaitingReplyFrom mirrors the live Actor's turn-state edge
 	// (Actor.awaitingReplyFrom) at snapshot time: addressee -> when this actor

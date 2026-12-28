@@ -86,6 +86,20 @@ type Thing struct {
 	Kind Kind   `json:"kind"`
 	Area Rect   `json:"area"`
 	Door *Tile  `json:"door,omitempty"` // nil when it has none
+	// LeadsTo is where the road of a sign leads (LLM-1545), and Note is the place on the
+	// map for "to Beverly": where that road leaves the land, or the sign's own tile. The
+	// words are not in the picture; whoever shows the map writes them. Both are left out
+	// for everything else.
+	LeadsTo []Destination `json:"leads_to,omitempty"`
+	Note    *Tile         `json:"note,omitempty"`
+}
+
+// Destination is another village at the end of a road. Open is what the sign says, which
+// follows the road by some minutes.
+type Destination struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Open bool   `json:"open"`
 }
 
 // Village is what a map is drawn from. Nobody changes it after New, so any number of

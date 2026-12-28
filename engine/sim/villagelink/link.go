@@ -43,9 +43,9 @@ type Config struct {
 	// asked every few seconds, and must not wait for the world: a world that stands still
 	// is one of the things that it tells. Nil: the village says nothing about it.
 	Health func(*wire.Report)
-	// OnRoads gets the names of the villages that a road leads to, each time that the
-	// coordinator sends the list. It must return at once.
-	OnRoads func(names []string)
+	// OnRoads gets the whole list each time that the coordinator sends it, and an empty one
+	// with linked false when the connection has ended. It must return at once.
+	OnRoads func(roads []wire.Road, linked bool)
 }
 
 // Handler works on the messages of one kind. The next message waits until it returns, and
@@ -335,13 +335,18 @@ func (l *Link) connect(ctx context.Context, report string) (linked bool, err err
 	defer func() {
 		end(err)
 		conn.CloseNow() // or a write would go on
+		wasLinked := false
 		l.update(func() {
 			now := time.Now().UTC()
 			if l.session != nil {
 				l.status.Since = &now
+				wasLinked = true
 			}
 			l.session, l.status.Linked, l.status.Roads, l.status.Insane = nil, false, []wire.Road{}, nil
 		})
+		if wasLinked && l.config.OnRoads != nil {
+			l.config.OnRoads(nil, false)
+		}
 		running.Wait()
 	}()
 	running.Go(func() { end(l.write(ctx, conn, s)) })
@@ -450,11 +455,7 @@ func (l *Link) setRoads(s *session, list wire.Roads) {
 		log.Printf("village link: the coordinator opens the roads again")
 	}
 	if l.config.OnRoads != nil {
-		names := make([]string, 0, len(roads))
-		for _, r := range roads {
-			names = append(names, r.Name)
-		}
-		l.config.OnRoads(names)
+		l.config.OnRoads(slices.Clone(roads), true)
 	}
 }
 

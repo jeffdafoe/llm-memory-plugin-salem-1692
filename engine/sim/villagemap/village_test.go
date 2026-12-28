@@ -598,7 +598,7 @@ func TestFromVillage(t *testing.T) {
 	objects["nothing"] = nil
 	structures := map[sim.StructureID]*sim.Structure{"00": {}, "05": {}, "15": {}}
 
-	v, err := FromVillage(&sim.Terrain{Area: sim.StartArea(), Data: make([]byte, sim.StartMapW*sim.StartMapH)}, assets, objects, structures)
+	v, err := FromVillage(&sim.Terrain{Area: sim.StartArea(), Data: make([]byte, sim.StartMapW*sim.StartMapH)}, assets, objects, structures, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -636,7 +636,7 @@ func TestFromVillage(t *testing.T) {
 		t.Errorf("not on the map: %v", want)
 	}
 
-	if _, err := FromVillage(nil, assets, objects, structures); !errors.Is(err, ErrNoLand) {
+	if _, err := FromVillage(nil, assets, objects, structures, nil); !errors.Is(err, ErrNoLand) {
 		t.Errorf("a village without land: %v", err)
 	}
 }

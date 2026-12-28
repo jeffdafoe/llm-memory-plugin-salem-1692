@@ -87,7 +87,7 @@ func (s *Server) readVillageMap(w http.ResponseWriter, r *http.Request) (m villa
 		writeError(w, http.StatusServiceUnavailable, "the village is not ready yet")
 		return m, false
 	}
-	m.village, err = villagemap.FromVillage(snap.Terrain, snap.Assets, snap.VillageObjects, snap.Structures)
+	m.village, err = villagemap.FromVillage(snap.Terrain, snap.Assets, snap.VillageObjects, snap.Structures, snap.KnownVillages)
 	if errors.Is(err, villagemap.ErrNoLand) {
 		writeError(w, http.StatusServiceUnavailable, err.Error())
 		return m, false

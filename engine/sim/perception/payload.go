@@ -284,6 +284,10 @@ type Payload struct {
 	// them by name: "## Away from the village".
 	Away []AwayNeighborView
 
+	// Roads are the roads to other villages that matter on this turn (LLM-1545):
+	// "## The roads to other villages".
+	Roads []RoadView
+
 	// Sightings are true fact lines about absent people named in the subject's
 	// current conversation (LLM-1110): when and where the subject last saw each
 	// one, or that it has not seen them. Built by buildSightings (sighting.go),

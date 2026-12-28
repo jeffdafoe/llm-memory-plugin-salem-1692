@@ -50,7 +50,10 @@ type CheckpointSnapshot struct {
 	LaborContracts map[LaborID]*LaborOffer
 	// WageDebts: the wages still owed for finished jobs (LLM-1536), in the same Tx as the
 	// purses they are paid from.
-	WageDebts       map[LaborID]*WageDebt
+	WageDebts map[LaborID]*WageDebt
+	// KnownVillages: the other villages, by id (LLM-1545). Shared, because the world never
+	// changes that map in place.
+	KnownVillages   map[string]KnownVillage
 	Environment     WorldEnvironment
 	Phase           Phase
 	MutableSettings MutableWorldSettings
@@ -266,6 +269,7 @@ func (w *World) BuildCheckpointSnapshot() *CheckpointSnapshot {
 		cp.LaborContracts[id] = CloneLaborOffer(o)
 	}
 	cp.WageDebts = cloneWageDebts(w.WageDebts)
+	cp.KnownVillages = w.KnownVillages
 	return cp
 }
 

@@ -178,6 +178,10 @@ func MoveToStructureByName(actorID ActorID, name string, shownObjects []VillageO
 			if objID, ok := resolveRoadObstacleByName(w, a, target); ok {
 				return moveToObjectLabeled(actorID, objID, target, now).Fn(w)
 			}
+			// So is the road to another village (LLM-1545).
+			if objID, ok := resolveRoadSignByName(w, a, target); ok {
+				return moveToObjectLabeled(actorID, objID, target, now).Fn(w)
+			}
 			// No structure by that name — try a bare refresh source (a well, a
 			// fruit tree), which IS still discovered: shown this tick (ZBBS-HOME-359)
 			// or personally experienced (LLM-78), live winning a shared name.
@@ -478,8 +482,8 @@ func placeNameMatches(displayName, query string) bool {
 // EVERY named structure in the village (LLM-142): a resident knows where every
 // building is, so geography is common knowledge — there is no anchor /
 // scene-radius / shown / remembered gate. Salem is a SINGLE-SETTLEMENT engine —
-// `w.Structures` IS the village (one settlement per World; the cross-realm
-// `Structure.LeadsToRealm` is empty in v1), so scanning the whole world is
+// `w.Structures` IS the village (one settlement per World; the way
+// to another village is a signpost, resolveRoadSignByName), so scanning the whole world is
 // village-scoped today. A future multi-village orchestrator would filter
 // candidates to the actor's own settlement here. Matches are case-insensitive and
 // tolerant of a leading article (placeNameMatches); duplicate names resolve
@@ -869,9 +873,10 @@ func resolveObjectByRememberedName(w *World, a *Actor, name string, remembered [
 // objectWalkableByID reports whether move_to may walk to a bare placement named
 // by its id: a need-easing refresh source or a finite gather bush (a free-source
 // or harvest cue carries the id), or a road obstacle (the town's works cue
-// carries it, and a hand clears it standing at its loiter pin — AtRoadObstacle).
+// carries it, and a hand clears it standing at its loiter pin — AtRoadObstacle), or a
+// sign to another village.
 func objectWalkableByID(obj *VillageObject) bool {
-	return objectIsRefreshSource(obj) || obj.IsFiniteGatherableSource() || obj.IsRoadObstacle()
+	return objectIsRefreshSource(obj) || obj.IsFiniteGatherableSource() || obj.IsRoadObstacle() || obj.IsRoadSign()
 }
 
 // resolveRoadObstacleByName resolves a name to a road obstacle at any distance.

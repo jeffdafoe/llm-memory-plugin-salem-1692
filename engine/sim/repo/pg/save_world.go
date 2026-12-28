@@ -228,6 +228,12 @@ func SaveWorld(ctx context.Context, repo sim.Repository, cp *sim.CheckpointSnaps
 	}
 	// LLM-1536: the wages still owed for finished jobs. Same Tx as Actors: a payment on one
 	// moves coins and lowers the debt, and a crash undoes both or neither.
+	// LLM-1545: the other villages, with the signs that lead there (VillageObjects).
+	if repo.KnownVillages != nil {
+		if err := repo.KnownVillages.SaveSnapshot(ctx, tx, cp.KnownVillages); err != nil {
+			return fmt.Errorf("pg SaveWorld: KnownVillages.SaveSnapshot: %w", err)
+		}
+	}
 	if repo.WageDebts != nil {
 		if err := repo.WageDebts.SaveSnapshot(ctx, tx, cp.WageDebts); err != nil {
 			return fmt.Errorf("pg SaveWorld: WageDebts.SaveSnapshot: %w", err)

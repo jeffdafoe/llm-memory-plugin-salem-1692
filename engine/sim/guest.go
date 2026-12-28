@@ -186,8 +186,8 @@ func (in GuestArrival) check(w *World) (GuestArrival, error) {
 	return in, nil
 }
 
-// GuestArrives puts a person of another village into this one, on the road at the edge of
-// the map. Somebody who was here before is the same person again: his row was kept with
+// GuestArrives puts a person of another village into this one, at the sign for his village
+// or on a road at the edge of the map. Somebody who was here before is the same person again: his row was kept with
 // Away.Status AwayLeft, and with it what people here remember of him.
 //
 // He has no agent (LLMAgent is ""), and that keeps him out of the memory of our own man of
@@ -231,7 +231,7 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 		for _, g := range in.Pack {
 			a.putBack(g.Kind, g.Qty, g.Worn, g.Bought)
 		}
-		comeInByTheRoad(w, a, now)
+		comeInByTheRoad(w, a, in.Mark.VillageID, now)
 		log.Printf("sim/guest: %s (%s) comes in with %d coins and %d kinds of goods", name, id, in.Coins, len(in.Pack))
 		return id, nil
 	}}

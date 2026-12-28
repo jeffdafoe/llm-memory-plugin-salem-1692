@@ -435,6 +435,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// in this turn's conversation. Reads Surroundings, RecentConversation and
 	// Warrants, so it must follow all three.
 	p.Sightings = buildSightings(snap, actorID, actorSnap, &p)
+	p.Roads = buildRoads(snap, actorSnap, &p)
 	p.SelfActions = buildSelfActions(snap, actorID, actorSnap)
 	addBatchReadyStock(snap, p.Actor.InFlightProduction, p.AtOwnBusiness, p.Actor.Inventory)
 	p.OfferableCustomers = buildOfferableCustomers(snap, actorID, p.AtOwnBusiness, p.Surroundings.HuddleMembers, p.Actor.Inventory)
@@ -1705,8 +1706,8 @@ func resolveDwellPinLabel(snap *sim.Snapshot, objID sim.VillageObjectID) string 
 	if st := snap.Structures[sim.StructureID(objID)]; st != nil && st.DisplayName != "" {
 		return st.DisplayName
 	}
-	if obj := snap.VillageObjects[objID]; obj != nil && obj.DisplayName != "" {
-		return obj.DisplayName
+	if obj := snap.VillageObjects[objID]; obj != nil {
+		return obj.OwnName()
 	}
 	return ""
 }
