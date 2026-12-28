@@ -1,0 +1,156 @@
+package httpapi
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+)
+
+// road_signs.go — LLM-1545. The signs that lead to other villages: the owner sets where one
+// leads, and reads which villages there are.
+
+// RoadSignDTO is what a sign says, on ObjectDTO and in the frame object_sign_changed.
+type RoadSignDTO struct {
+	Words   string         `json:"words"`
+	LeadsTo []sim.SignRoad `json:"leads_to"`
+}
+
+func roadSignDTO(o *sim.VillageObject, known map[string]sim.KnownVillage) *RoadSignDTO {
+	if !o.IsRoadSign() {
+		return nil
+	}
+	return &RoadSignDTO{Words: sim.RoadSignWords(o, known), LeadsTo: sim.SignRoads(o, known)}
+}
+
+type objectSignChangedWireDTO struct {
+	ID   string       `json:"id"`
+	Sign *RoadSignDTO `json:"sign"` // null: an ordinary signpost again
+}
+
+type adminObjectLeadsToRequest struct {
+	ObjectID string `json:"object_id"`
+	// VillageIDs are the ids of /roads, in the order in which the sign names them. An empty
+	// list makes it an ordinary signpost. Left out is an error, so that a slip in the name of
+	// the field empties no sign.
+	VillageIDs *[]string `json:"village_ids"`
+}
+
+type adminObjectLeadsToResponse struct {
+	ID          string       `json:"id"`
+	DisplayName string       `json:"display_name"`
+	Sign        *RoadSignDTO `json:"sign"`
+}
+
+// handleAdminObjectSetLeadsTo sets the villages that a signpost leads to
+// (sim.SetRoadSign). 400 for a bad body, 403 not an admin, 404 no such object, 422 for
+// something that is no signpost or a village that this one does not know.
+func (s *Server) handleAdminObjectSetLeadsTo(w http.ResponseWriter, r *http.Request) {
+	user := userFromContext(r.Context())
+	if user == nil {
+		writeAuthError(w, "invalid")
+		return
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAdminBodyBytes))
+	var req adminObjectLeadsToRequest
+	if dec.Decode(&req) != nil || dec.Decode(&struct{}{}) != io.EOF {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.ObjectID == "" || req.VillageIDs == nil {
+		writeError(w, http.StatusBadRequest, "object_id and village_ids are required")
+		return
+	}
+	var known map[string]sim.KnownVillage
+	res, err := s.world.SendContext(r.Context(), bridgeAdminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
+		out, err := sim.SetRoadSign(sim.VillageObjectID(req.ObjectID), *req.VillageIDs, time.Now().UTC()).Fn(world)
+		known = world.KnownVillages // never changed in place
+		return out, err
+	}))
+	if err != nil {
+		switch {
+		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		case errors.Is(err, errAdminForbidden):
+			writeError(w, http.StatusForbidden, err.Error())
+		case errors.Is(err, sim.ErrVillageObjectNotFound):
+			writeError(w, http.StatusNotFound, err.Error())
+		default:
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+		}
+		return
+	}
+	out := res.(sim.SetRoadSignResult)
+	writeJSON(w, adminObjectLeadsToResponse{
+		ID: string(out.ID), DisplayName: out.DisplayName,
+		Sign: roadSignDTO(&sim.VillageObject{LeadsTo: out.LeadsTo}, known),
+	})
+}
+
+// RoadsDTO is the answer of GET /api/village/roads and /umbilical/roads.
+type RoadsDTO struct {
+	ContractVersion int `json:"contract_version"`
+	// Villages are the ones that a sign can lead to, by name.
+	Villages []RoadVillageDTO `json:"villages"`
+	Signs    []RoadSignRowDTO `json:"signs"`
+}
+
+// RoadVillageDTO is one other village. Open is what the signs say, OpenNow is if a journey
+// could start in this moment: the signs follow a road by five minutes.
+type RoadVillageDTO struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Open    bool   `json:"open"`
+	OpenNow bool   `json:"open_now"`
+}
+
+type RoadSignRowDTO struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name"`
+	TileX       int    `json:"tile_x"`
+	TileY       int    `json:"tile_y"`
+	RoadSignDTO
+}
+
+func (s *Server) handleRoads(w http.ResponseWriter, _ *http.Request) {
+	snap := s.world.Published()
+	if snap == nil {
+		writeError(w, http.StatusServiceUnavailable, "the village is not ready yet")
+		return
+	}
+	out := RoadsDTO{ContractVersion: ContractVersion, Villages: []RoadVillageDTO{}, Signs: []RoadSignRowDTO{}}
+	for id, v := range snap.KnownVillages {
+		out.Villages = append(out.Villages, RoadVillageDTO{ID: id, Name: v.Name, Open: v.Open, OpenNow: s.world.RoadOpenNow(id)})
+	}
+	slices.SortFunc(out.Villages, func(a, b RoadVillageDTO) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID)) })
+	for _, o := range sim.RoadSigns(snap.VillageObjects) {
+		at := o.Pos.Tile()
+		out.Signs = append(out.Signs, RoadSignRowDTO{
+			ID: string(o.ID), DisplayName: o.DisplayName, TileX: at.X, TileY: at.Y, RoadSignDTO: *roadSignDTO(o, snap.KnownVillages),
+		})
+	}
+	writeJSON(w, out)
+}
+
+// writeBeyondTheEdge answers a walk to a tile off the map in words: what a road sign there
+// says, or that there are only woods. code tells the client which of the two. It returns
+// false, and writes nothing, in a village without a road sign.
+func (s *Server) writeBeyondTheEdge(w http.ResponseWriter, x, y int) bool {
+	snap := s.world.Published()
+	if snap == nil {
+		return false
+	}
+	code, words := snap.BeyondTheEdge(sim.TilePos{X: x, Y: y})
+	if code == "" {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusUnprocessableEntity)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": words, "code": code})
+	return true
+}

@@ -57,6 +57,7 @@ func RegisterCoreTickers(w *World) {
 	w.RegisterTicker("rotation", RotationTickerInterval)
 	w.RegisterTicker("minor_works", MinorWorksTickerInterval)
 	w.RegisterTicker("cart_round", CartRoundTickInterval)
+	w.RegisterTicker("roads", RoadTickInterval)
 
 	// Coalesced AfterFunc self-rearm chains. Continuous despite the AfterFunc
 	// shape — every one of them re-arms unconditionally at the end of its scan,

@@ -435,6 +435,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// in this turn's conversation. Reads Surroundings, RecentConversation and
 	// Warrants, so it must follow all three.
 	p.Sightings = buildSightings(snap, actorID, actorSnap, &p)
+	p.Roads = buildRoads(snap, actorSnap, &p)
 	p.SelfActions = buildSelfActions(snap, actorID, actorSnap)
 	addBatchReadyStock(snap, p.Actor.InFlightProduction, p.AtOwnBusiness, p.Actor.Inventory)
 	p.OfferableCustomers = buildOfferableCustomers(snap, actorID, p.AtOwnBusiness, p.Surroundings.HuddleMembers, p.Actor.Inventory)

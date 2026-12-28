@@ -114,6 +114,10 @@ func computeLoiterTile(vobj *VillageObject, asset *Asset) Position {
 		return doorLoiterTile(anchor, asset)
 	case vobj.IsRoadObstacle():
 		return Position{X: anchor.X, Y: anchor.Y + asset.FootprintBottom}
+	case vobj.IsRoadSign():
+		// Around the post itself. Two tiles to the south would be off the land for a sign
+		// at its southern edge (LLM-1545).
+		return anchor
 	default:
 		return Position{X: anchor.X, Y: anchor.Y + asset.FootprintBottom + 2}
 	}

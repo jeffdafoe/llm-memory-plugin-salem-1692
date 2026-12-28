@@ -134,6 +134,12 @@ type VillageObject struct {
 	// not tagged TagHearth, so it warms nothing and no hearth rule reads it.
 	HearthLitUntil time.Time
 
+	// LeadsTo makes a signpost a road sign (LLM-1545, road_signs.go): the ids of the
+	// villages that its road leads to, in the order of the owner. Ids and not names,
+	// because a village can get another name. nil for every other object. Never changed
+	// in place, only replaced, so copies share it.
+	LeadsTo []string
+
 	// Refreshes — per-attribute need-decrement-on-arrival policies. Empty
 	// for objects without refresh effects (decorative trees, plain benches).
 	// Multi-attribute objects (a shaded oak refreshing both tiredness from
@@ -905,8 +911,9 @@ func DeleteVillageObject(id VillageObjectID) Command {
 			// tiles either side of a gap become end caps). Snapshot before the
 			// delete; applied after, when the neighbour set no longer has it.
 			snap := fenceRemovalSnapshot(w)
-			removed := deleteObjectCascade(w, id)
 			now := time.Now().UTC()
+			tellWalkersToLostSigns(w, id, now)
+			removed := deleteObjectCascade(w, id)
 			for _, rid := range removed {
 				w.emit(&VillageObjectDeleted{ObjectID: rid, At: now})
 			}
@@ -1175,6 +1182,10 @@ func SetVillageObjectDisplayName(id VillageObjectID, name string) Command {
 			obj, ok := w.VillageObjects[id]
 			if !ok {
 				return nil, ErrVillageObjectNotFound
+			}
+
+			if obj.IsRoadSign() {
+				return nil, ErrSignNamesItself
 			}
 
 			// Resolve the name the backing structure (if any) should carry: the

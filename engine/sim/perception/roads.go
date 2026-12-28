@@ -1,0 +1,127 @@
+package perception
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+)
+
+// roads.go — "## The roads to other villages" (LLM-1545).
+//
+// That a road leads to Beverly, and on which side of the village, everybody knows. If it can
+// be used, one knows only from its sign or from somebody who tells it (sim/road_news.go).
+//
+// The section is not there on every turn, only when it matters: at the sign, when somebody
+// speaks of that village, and for some hours after the subject has learned that a road has
+// become impassable or is open again. Asked without having heard, he reads just that. Else
+// the model makes up an answer.
+//
+// Without a road sign in the village there is nothing of it in any prompt.
+
+// roadNewsFresh is how long a change is worth telling to others without being asked.
+const roadNewsFresh = 12 * time.Hour
+
+// RoadView is one road to another village as the subject knows it.
+type RoadView struct {
+	// Sign is what the sign says that the subject stands at, or "". The fields below are
+	// not used then.
+	Sign string
+	// Road is "Beverly road" and Side is where it leaves the village: "west".
+	Road, Side string
+	// Heard is false when he knows nothing of how it is now.
+	Heard bool
+	Open  bool
+	Again bool // it is open, and he knew it as impassable
+	Told  bool // somebody told him; false: he read it at the sign
+	When  SightingWhen
+}
+
+// buildRoads reads the recent conversation and the warrants of the payload, so Build must
+// call it after those are set.
+func buildRoads(snap *sim.Snapshot, subject *sim.ActorSnapshot, p *Payload) []RoadView {
+	if subject.Kind != sim.KindNPCStateful && subject.Kind != sim.KindNPCShared {
+		return nil
+	}
+	signs := sim.RoadSigns(snap.VillageObjects)
+	if len(signs) == 0 {
+		return nil
+	}
+	var out []RoadView
+	done := map[string]bool{} // villages that have their line
+	if subject.InsideStructureID == "" {
+		if sign := sim.NearestRoadSign(snap.VillageObjects, subject.Pos); sign != nil {
+			out = append(out, RoadView{Sign: sim.RoadSignWords(sign, snap.KnownVillages), Road: sign.DisplayName, Open: allOpen(sign, snap.KnownVillages)})
+			for _, id := range sign.LeadsTo {
+				done[id] = true
+			}
+		}
+	}
+	texts := conversationTexts(p)
+	for _, sign := range signs {
+		for _, id := range sign.LeadsTo {
+			village := snap.KnownVillages[id]
+			if done[id] || village.Name == "" {
+				continue
+			}
+			done[id] = true
+			news, heard := subject.RoadNews[id]
+			fresh := !news.ChangedAt.IsZero() && snap.PublishedAt.Sub(news.ChangedAt) < roadNewsFresh
+			named := slices.ContainsFunc(texts, func(text string) bool { return sim.NamesVillage(text, village.Name) })
+			if !fresh && !named {
+				continue
+			}
+			v := RoadView{Road: village.Name + " road", Side: sim.RoadDirection(snap.Terrain.Where(), sign), Heard: heard}
+			if heard {
+				v.Open, v.Told, v.When = news.Open, news.Told, sightingWhen(snap, news.AsOf)
+				v.Again = news.Open && !news.ChangedAt.IsZero()
+			}
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func allOpen(sign *sim.VillageObject, known map[string]sim.KnownVillage) bool {
+	return !slices.ContainsFunc(sign.LeadsTo, func(id string) bool { return !known[id].Open })
+}
+
+func renderRoads(b *strings.Builder, roads []RoadView) {
+	if len(roads) == 0 {
+		return
+	}
+	b.WriteString("## The roads to other villages\n")
+	shut := false
+	for _, v := range roads {
+		if v.Sign != "" {
+			fmt.Fprintf(b, "- You are at the signpost where the road leaves the village. It says: \"%s.\"\n", sanitizeInline(v.Sign))
+			shut = shut || !v.Open
+			continue
+		}
+		fmt.Fprintf(b, "- The %s leaves the village to the %s. ", sanitizeInline(v.Road), v.Side)
+		state := "impassable"
+		switch {
+		case v.Again:
+			state = "open again"
+		case v.Open:
+			state = "open"
+		}
+		switch {
+		case !v.Heard:
+			b.WriteString("You have not heard whether it is open or impassable just now. The signpost there says it.")
+		case v.Told:
+			fmt.Fprintf(b, "You were told that it is %s: its signpost said so %s.", state, sightingWhenPhrase(v.When))
+		default:
+			fmt.Fprintf(b, "Its signpost said %s that it is %s.", sightingWhenPhrase(v.When), state)
+		}
+		b.WriteString("\n")
+		shut = shut || v.Heard && !v.Open
+	}
+	if shut {
+		b.WriteString("While a road is impassable nobody can go to that village or come from there. What blocks it lies some miles out. " +
+			"Nobody here has seen it, and nobody here can clear it or is paid to.\n")
+	}
+	b.WriteString("\n")
+}

@@ -210,19 +210,21 @@ var starterTables = []starterTable{
 	},
 	{
 		name: "village_object",
-		copy: "id x y display_name attached_to loiter_offset_x loiter_offset_y entry_policy available_quantity owner_actor_id",
+		copy: "id x y attached_to loiter_offset_x loiter_offset_y entry_policy available_quantity owner_actor_id",
 		set: map[string]string{
 			// The engine does not load a NULL here. The live values are the names of
 			// the people who placed things.
 			"placed_by": "''",
-			"asset_id":  `{asset}`,
+			// A sign that leads to another village has its name from that village.
+			"display_name": `CASE WHEN t.leads_to <> '{}' THEN '' ELSE t.display_name END`,
+			"asset_id":     `{asset}`,
 			// What is broken is whole again, and another asset shows its own first state.
 			"current_state": `CASE WHEN {asset} <> t.asset_id THEN (SELECT a.default_state FROM public.asset a WHERE a.id = {asset})
 			                       ELSE COALESCE({mended}, t.current_state) END`,
 			"tags": "array_remove(t.tags, 'minor-work')",
 		},
 		leave: "owner created_at content_generation snapshot_gen wear hearth_lit_until equipment_use damaged_at " +
-			"use_since_repair expires_at",
+			"use_since_repair expires_at leads_to",
 		where: "t.id IN {objects}",
 		order: "t.id",
 	},
@@ -255,7 +257,7 @@ const starterLeftOut = `
 	user user_profile pc_story_mission client_event game_text
 	visitor recurring_visitor recurring_visitor_acquaintance
 	actor_relationship actor_narrative_state npc_acquaintance actor_known_place actor_contact actor_sighting
-	actor_dwell_credit actor_interaction_cooldown actor_away_item room_access change_notice door_note
+	actor_dwell_credit actor_interaction_cooldown actor_away_item room_access change_notice door_note known_village
 	agent_action_log pay_ledger labor_contract wage_debt court_case court_visibility_request
 	scene scenes scene_huddle scene_huddle_ref scene_quote huddle_member
 	narration_pool_expansion messenger_messages migrations_applied

@@ -30,6 +30,7 @@ type Repository struct {
 	DoorNotes            DoorNotesRepo
 	ChangeNotices        ChangeNoticesRepo
 	WageDebts            WageDebtsRepo
+	KnownVillages        KnownVillagesRepo
 	Story                StoryRepo
 	Contacts             ContactsRepo
 	Sightings            SightingsRepo
@@ -272,6 +273,14 @@ type DoorNotesRepo interface {
 type ChangeNoticesRepo interface {
 	LoadAll(ctx context.Context) ([]StoredNotice, error)
 	SaveSnapshot(ctx context.Context, tx Tx, notices []StoredNotice) error
+}
+
+// KnownVillagesRepo loads and checkpoints the other villages (LLM-1545). SaveSnapshot
+// replaces the whole set, in the SaveWorld Tx, so a sign and its name are saved together.
+// LoadAll runs at FinalizeLoad.
+type KnownVillagesRepo interface {
+	LoadAll(ctx context.Context) (map[string]KnownVillage, error)
+	SaveSnapshot(ctx context.Context, tx Tx, villages map[string]KnownVillage) error
 }
 
 // WageDebtsRepo loads and checkpoints the wages still owed for finished jobs (LLM-1536).

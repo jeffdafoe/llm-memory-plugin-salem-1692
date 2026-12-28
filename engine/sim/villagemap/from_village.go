@@ -5,7 +5,7 @@ import "github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 // The groups of the asset catalog that the map draws in a way of their own.
 const (
 	categoryStructure = "structure"
-	categorySign      = "sign"
+	categorySign      = sim.AssetCategorySign
 	categoryFence     = "fence"
 	categoryTree      = "tree"
 	categoryBush      = "bush"
@@ -29,6 +29,7 @@ func FromVillage(
 	assets map[sim.AssetID]*sim.Asset,
 	objects map[sim.VillageObjectID]*sim.VillageObject,
 	structures map[sim.StructureID]*sim.Structure,
+	villages map[string]sim.KnownVillage,
 ) (*Village, error) {
 	if terrain == nil {
 		return nil, ErrNoLand
@@ -63,6 +64,13 @@ func FromVillage(
 		// Each read once: an edit between a check for nil and the use must not matter.
 		if dx, dy := a.DoorOffsetX, a.DoorOffsetY; kind == KindBuilding && dx != nil && dy != nil {
 			t.Door = &Tile{X: at.X + *dx, Y: at.Y + *dy}
+		}
+		if kind == KindSign && o.IsRoadSign() {
+			for _, r := range sim.SignRoads(o, villages) {
+				t.LeadsTo = append(t.LeadsTo, Destination{ID: r.VillageID, Name: r.Name, Open: r.Open})
+			}
+			note := sim.RoadLeavesAt(terrain, o)
+			t.Note = &Tile{X: note.X, Y: note.Y}
 		}
 		things = append(things, t)
 	}

@@ -121,6 +121,10 @@ type Snapshot struct {
 	// copied. nil when nobody owes one.
 	WageDebts map[LaborID]*WageDebt
 
+	// KnownVillages are the other villages by id, and what the signs say of the roads to
+	// them (LLM-1545). Shared with the world, which never changes the map in place.
+	KnownVillages map[string]KnownVillage
+
 	// ActionLog is the published snapshot of World.ActionLog — the
 	// append-only audit trail of committed agent + engine-source
 	// actions, shared via publishedActionLog. Consumed by the

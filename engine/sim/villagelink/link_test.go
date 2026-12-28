@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -355,9 +356,15 @@ func TestAConnectionEndsAndComesBack(t *testing.T) {
 		}
 		silent(ctx, conn)
 	})
-	var names [][]string
+	var told []string
 	c := config(url)
-	c.OnRoads = func(list []string) { names = append(names, list) }
+	c.OnRoads = func(list []wire.Road, linked bool) {
+		line := fmt.Sprint(linked)
+		for _, r := range list {
+			line += fmt.Sprint(" ", r.Name, " ", r.Open)
+		}
+		told = append(told, line)
+	}
 	l := New(c)
 	l.limits = fastLimits
 	stop := start(t, l)
@@ -376,8 +383,10 @@ func TestAConnectionEndsAndComesBack(t *testing.T) {
 		t.Errorf("%+v", s)
 	}
 	stop()
-	if len(names) != 2 || strings.Join(names[1], " ") != "Beverly Lynn" {
-		t.Errorf("names: %v", names)
+	// The world hears of each end, and stop is one too.
+	list := "true Beverly true Lynn false"
+	if want := []string{list, "false", list, "false"}; !slices.Equal(told, want) {
+		t.Errorf("the world was told %q, want %q", told, want)
 	}
 }
 

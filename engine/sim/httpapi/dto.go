@@ -414,6 +414,10 @@ type ObjectDTO struct {
 	// not pushed; a client has it from its next load of the objects.
 	Look bool `json:"look,omitempty"`
 
+	// Sign is set on a signpost that leads to another village (LLM-1545): what it says, and
+	// where it leads. Live changes ride object_sign_changed.
+	Sign *RoadSignDTO `json:"sign,omitempty"`
+
 	// Refreshes — the object's per-attribute need-decrement-on-arrival policies,
 	// surfaced for the editor's refresh panel (it has no standalone GET; the v2
 	// read path is here). Same wire shape the admin/object/set-refresh route

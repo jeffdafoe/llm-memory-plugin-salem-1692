@@ -469,7 +469,13 @@ func newVillageLink(world *sim.World, address, key string) *villagelink.Link {
 	return villagelink.New(villagelink.Config{
 		URL: address, Key: key,
 		VillageID: world.Settings.VillageID, VillageName: sim.VillageNameOr(world.Settings.VillageName),
-		OnRoads: world.SetNeighborVillages,
+		OnRoads: func(roads []wire.Road, linked bool) {
+			list := make([]sim.VillageRoad, len(roads))
+			for i, r := range roads {
+				list[i] = sim.VillageRoad{VillageID: r.VillageID, Name: r.Name, Open: r.Open, Session: r.Session}
+			}
+			world.SetVillageRoads(list, linked)
+		},
 	})
 }
 
@@ -1308,6 +1314,7 @@ func startTickers(ctx context.Context, w *sim.World) {
 	go sim.RunSourceActivityTicker(ctx, w) // LLM-54: completes timed eat/drink/harvest
 	go sim.RunCartRoundTicker(ctx, w)      // LLM-1578: the yard's ox cart brings the wood that is paid for
 	go sim.RunMinorWorksTicker(ctx, w)     // LLM-690: breaks and expires the players' minor works
+	go sim.RunRoadTicker(ctx, w)           // LLM-1545: what the signs say of the roads to other villages
 	go sim.RunOrderSweep(ctx, w)
 	go sim.RunPayLedgerSweep(ctx, w)
 	go sim.RunLaborLedgerSweep(ctx, w)   // LLM-26: expire pending + settle completed labor offers
