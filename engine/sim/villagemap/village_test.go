@@ -3,6 +3,7 @@ package villagemap
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -236,6 +237,24 @@ func TestNumbers(t *testing.T) {
 	}
 }
 
+// The narrowest part still has room for its numbers: here one column, with rows of three
+// digits and a column of one, and the other way round.
+func TestNumbersOnANarrowPart(t *testing.T) {
+	v, err := New(Land{W: 260, H: 204, Tiles: make([]byte, 260*204)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []Rect{{X: 0, Y: 120, W: 1, H: 30}, {X: 120, Y: 0, W: 1, H: 1}} {
+		p, err := v.Plan(Options{Part: part, Scale: 1, Numbers: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if need := 3 * digitStep; p.Left < need {
+			t.Errorf("part %v: %d pixels for a number of %d", part, p.Left, need)
+		}
+	}
+}
+
 // The size of the picture comes from the land, whatever it is.
 func TestSizeFromTheLand(t *testing.T) {
 	for _, c := range []struct{ w, h, scale int }{{1, 1, 4}, {300, 7, 4}, {1000, 1000, 4}, {2000, 1500, 2}} {
@@ -290,6 +309,13 @@ func TestSameVillageSamePicture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	names := func(v *Village) string { // as JSON, which writes a door and not its address
+		text, err := json.Marshal(v.Names())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(text)
+	}
 	want, _ := first.Draw(Options{Scale: 6})
 	rng := rand.New(rand.NewPCG(1, 2))
 	for range 50 {
@@ -299,7 +325,7 @@ func TestSameVillageSamePicture(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, _ := v.Draw(Options{Scale: 6})
-		if v.Version() != first.Version() || !bytes.Equal(got.Pix, want.Pix) || fmt.Sprint(v.Names()) != fmt.Sprint(first.Names()) {
+		if v.Version() != first.Version() || !bytes.Equal(got.Pix, want.Pix) || names(v) != names(first) {
 			t.Fatal("another order of the things gave another map")
 		}
 	}
@@ -442,6 +468,19 @@ func TestKeeperManyAtOnce(t *testing.T) {
 		})
 	}
 	wg.Wait()
+
+	// All for the same picture: it is drawn once, and everybody gets that file.
+	var fresh Keeper
+	files := make([][]byte, 40)
+	for i := range files {
+		wg.Go(func() { files[i], _ = fresh.PNG(context.Background(), one, Options{}) })
+	}
+	wg.Wait()
+	for _, file := range files {
+		if len(file) == 0 || &file[0] != &files[0][0] {
+			t.Fatal("the same picture was drawn more than once")
+		}
+	}
 }
 
 func TestFromVillage(t *testing.T) {

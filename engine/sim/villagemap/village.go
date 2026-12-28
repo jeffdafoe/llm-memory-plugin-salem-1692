@@ -101,6 +101,9 @@ var ErrNoLand = errors.New("the village has no land")
 // New makes a village out of its land and things. The order of the things does not
 // matter: they usually come out of a Go map, which has another order each time, and the
 // same village must always give the same picture and the same version.
+//
+// It keeps the tiles and the doors that it gets and does not copy them, so the caller
+// must not change them afterwards. The engine never writes into land that is in use.
 func New(land Land, things []Thing) (*Village, error) {
 	if len(land.Tiles) == 0 {
 		return nil, ErrNoLand

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"image/png"
 	"net/http"
@@ -52,7 +53,7 @@ func readMapPicture(t *testing.T, h http.Handler, path string) []byte {
 }
 
 // The admins and the umbilical get the same list and the same picture, and the list says
-// how large the picture is.
+// how large the picture is. Nobody walks in the seeded world: its tickers do not run.
 func TestVillageMap(t *testing.T) {
 	_, _, h := mapServer(t)
 	for _, query := range []string{"", "?scale=2", "?x=95&y=130&w=20&h=12&scale=9&numbers=1", "?people=1&numbers=true&scale=6"} {
@@ -226,7 +227,6 @@ func TestVillageMapShowsChanges(t *testing.T) {
 }
 
 // The map asks nothing of the world: it is there while the world is busy with something.
-// So the world cannot be held up by it either.
 func TestVillageMapDoesNotNeedTheWorld(t *testing.T) {
 	_, w, h := mapServer(t)
 	busy, free, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
@@ -239,14 +239,18 @@ func TestVillageMapDoesNotNeedTheWorld(t *testing.T) {
 		}})
 	}()
 	<-busy
-	// If a request did wait for the world, it would wait for ever, and go test would stop
-	// it after its time limit and show where.
+	defer func() { close(free); <-done }()
+	// A request that waits for the world gives up at this time and has no map. One that
+	// does not wait never comes near it.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	patient := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) { h.ServeHTTP(rw, r.WithContext(ctx)) })
 	for _, path := range []string{adminMap, umbilicalMap} {
-		readMap(t, h, path+"?people=1")
-		readMapPicture(t, h, path+".png?people=1")
+		readMap(t, patient, path+"?people=1")
+		if file := readMapPicture(t, patient, path+".png?people=1"); len(file) == 0 {
+			t.Errorf("%s: no picture", path)
+		}
 	}
-	close(free)
-	<-done
 }
 
 // The umbilical puts its alarms into the answers. A picture must stay as it is.

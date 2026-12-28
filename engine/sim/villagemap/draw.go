@@ -63,9 +63,10 @@ func (v *Village) Plan(o Options) (Picture, error) {
 		}
 	}
 	if o.Numbers {
-		// The numbers go up to the last tile of the part, so they have at most as many
-		// digits as the end of it.
-		p.Left = len(fmt.Sprint(p.Part.X+p.Part.W))*digitStep + 2*digitDot
+		// Room for the longest number, of a column or a row. So also the narrowest part
+		// has a picture that is wide enough for each of them.
+		digits := max(len(fmt.Sprint(p.Part.X+p.Part.W)), len(fmt.Sprint(p.Part.Y+p.Part.H)))
+		p.Left = digits*digitStep + 2*digitDot
 		p.Top = digitRows*digitDot + 2*digitDot
 	}
 	largest := min((MaxSide-p.Left)/p.Part.W, (MaxSide-p.Top)/p.Part.H)

@@ -21,8 +21,10 @@ import (
 //	.../map     — what is where on it: the names with their tiles, and how a pixel of the
 //	              picture becomes a tile.
 //
-// Both take the same choices, so whoever sends them the same query gets a list and a
-// picture that belong together:
+// Both take the same choices. Each reads the village for itself, so something can change
+// between the two. A list and a picture for the same query belong together when they have
+// the same version: `version` in the list, the header X-Map-Version on the picture. People
+// are not part of the version. They may have walked on between the two.
 //
 //	x, y, w, h  a part of the map, in map tiles (the tile_x and tile_y of the other
 //	            routes). All four, or none for the whole map.
@@ -71,6 +73,8 @@ type villageMap struct {
 // readVillageMap reads the choices and the village. When something is wrong it has
 // written the answer, and ok is false.
 func (s *Server) readVillageMap(w http.ResponseWriter, r *http.Request) (m villageMap, ok bool) {
+	// The same address shows another village after the next change.
+	w.Header().Set("Cache-Control", "no-store")
 	var withPeople bool
 	var err error
 	if m.options, withPeople, err = villageMapOptions(r.URL.Query()); err != nil {
@@ -141,8 +145,6 @@ func (s *Server) handleVillageMapPicture(w http.ResponseWriter, r *http.Request)
 	}
 	w.Header().Set("Content-Type", "image/png")
 	w.Header().Set("Content-Length", strconv.Itoa(len(file)))
-	// The same address shows another village after the next change.
-	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Map-Version", m.village.Version())
 	if _, err := w.Write(file); err != nil {
 		log.Printf("httpapi: write village map: %v", err)
