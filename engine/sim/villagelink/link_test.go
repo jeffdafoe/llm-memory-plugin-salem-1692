@@ -337,10 +337,17 @@ type writerFunc func(p []byte) (int, error)
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 func TestAConnectionEndsAndComesBack(t *testing.T) {
-	cut := make(chan struct{})
+	cut, again := make(chan struct{}), make(chan struct{})
 	var count atomic.Int32 // each connection has a goroutine of its own
 	url := coordinator(t, func(ctx context.Context, conn *websocket.Conn) {
 		n := count.Add(1)
+		if n == 2 { // or the test could miss the time without a link
+			select {
+			case <-again:
+			case <-ctx.Done():
+				return
+			}
+		}
 		say(t, conn, roads(roadTo("Beverly", beverly, fmt.Sprint("s", n)), roadTo("Lynn", "", "")))
 		if n == 1 {
 			<-cut
@@ -363,6 +370,7 @@ func TestAConnectionEndsAndComesBack(t *testing.T) {
 	if len(s.Roads) != 0 {
 		t.Errorf("roads without a link: %+v", s.Roads)
 	}
+	close(again)
 	s = until(t, l, "linked again", func(s Status) bool { return s.Linked })
 	if s.Roads[0].Session != "s2" || s.LastFailure == nil {
 		t.Errorf("%+v", s)
@@ -397,10 +405,10 @@ func TestSendNeverWaits(t *testing.T) {
 		<-ctx.Done()
 	})
 	l := New(config(url))
-	start(t, l)
 	if _, err := l.Send(beverly, "talk", 1); err != ErrImpassable {
 		t.Errorf("before the connection: %v", err)
 	}
+	start(t, l)
 	until(t, l, "linked", func(s Status) bool { return s.Linked })
 	for what, tc := range map[string]struct {
 		to   string
