@@ -6,7 +6,7 @@
 --
 -- WHAT. village_terrain has width and height already. New is where the land lies:
 -- corner_x and corner_y are its north-west tile, counted from world (0,0) as every saved
--- tile is (sim.VillageTile). -100 and -136 are the corner of every village up to now. They
+-- tile is. -100 and -136 are the corner of every village up to now. They
 -- stay the defaults, because a new install gets its land (starter.sql) without them. A
 -- village that grows to the north or the west gets a smaller corner, and nothing else that
 -- is saved changes.

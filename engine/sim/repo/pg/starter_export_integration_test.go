@@ -25,10 +25,9 @@ const (
 	starterSecret = "zzprivate"
 )
 
-// cell is the place of a village tile in the land's bytes.
+// cell is the place of a tile in the land's bytes.
 func cell(x, y int) string {
-	t := sim.VillageTile{X: x, Y: y}.Grid()
-	return fmt.Sprint(t.Y*sim.StartMapW + t.X)
+	return fmt.Sprint(sim.StartArea().Index(x, y))
 }
 
 func execAll(t *testing.T, f *integrationFixture, statements ...string) {
@@ -50,8 +49,8 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		"{lamp}", starterLamp, "{unlitlamp}", starterUnlitLamp,
 		"{playerlook}", string(sim.OutfitSpriteID(starterPlayer)), "{oldlook}", string(sim.OutfitSpriteID("someone gone")),
 		"{villagerlook}", string(sim.OutfitSpriteID("a villager")))
-	at := func(x, y int) string { // the middle of a village tile
-		p := sim.VillageTile{X: x, Y: y}.Grid().Center()
+	at := func(x, y int) string { // the middle of a tile
+		p := sim.TilePos{X: x, Y: y}.Center()
 		return fmt.Sprintf("%v, %v", p.X, p.Y)
 	}
 	for _, q := range []string{

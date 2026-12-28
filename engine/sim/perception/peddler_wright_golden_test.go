@@ -46,7 +46,7 @@ func wrightPeddlerActor() *sim.ActorSnapshot {
 		Kind:              sim.KindNPCShared,
 		DisplayName:       "Eli Dunning the whetstone-peddler",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 80, Y: 80},
+		Pos:               sim.TilePos{X: -20, Y: -56},
 		InsideStructureID: wrightScenarioShop,
 		CurrentHuddleID:   wrightScenarioHuddle,
 		Coins:             34,
@@ -70,7 +70,7 @@ func wrightKeeper() *sim.ActorSnapshot {
 		DisplayName:       "Lewis Walker",
 		Role:              "wright",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 81, Y: 80},
+		Pos:               sim.TilePos{X: -19, Y: -56},
 		WorkStructureID:   wrightScenarioShop,
 		InsideStructureID: wrightScenarioShop,
 		CurrentHuddleID:   wrightScenarioHuddle,
@@ -134,7 +134,7 @@ func wrightViewsPeddlerScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta
 func addPaidMillJob(snap *sim.Snapshot, wrightID sim.ActorID) {
 	snap.Actors["joseph"] = &sim.ActorSnapshot{
 		Kind: sim.KindNPCShared, DisplayName: "Joseph Scott", Role: "miller", State: sim.StateIdle,
-		Pos: sim.TilePos{X: 10, Y: 10}, WorkStructureID: "mill", InsideStructureID: "mill",
+		Pos: sim.TilePos{X: -90, Y: -126}, WorkStructureID: "mill", InsideStructureID: "mill",
 		Coins: 100, Needs: map[sim.NeedKey]int{},
 	}
 	snap.Structures["mill"] = plainStructure("mill", "The Mill")

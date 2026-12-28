@@ -30,7 +30,7 @@ func buildMoveToObjectTestWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	})
 	berryStock := 10
 	handles.VillageObjects.Seed(map[sim.VillageObjectID]*sim.VillageObject{
-		// 3 tiles east of the pad origin — within the default name-resolution
+		// 3 tiles east of world (0,0) — within the default name-resolution
 		// scene radius (3) and outside LoiterAttributionTiles (1, so not
 		// "already at"), with a clear grass path from the walker.
 		"village_well": {ID: "village_well", AssetID: "well", Pos: sim.WorldPos{X: 96, Y: 0},
@@ -46,7 +46,7 @@ func buildMoveToObjectTestWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	})
 	// No Structures seeded — both placements are bare.
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		"walker": {ID: "walker", DisplayName: "Walker", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
+		"walker": {ID: "walker", DisplayName: "Walker", Pos: sim.TilePos{X: 0, Y: 0}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {

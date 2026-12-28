@@ -47,7 +47,7 @@ func mustSaw(t *testing.T, f *integrationFixture, way string) {
 	}
 }
 
-func sawCell(x, y int) int { return (y+sim.PadY)*sim.StartMapW + x + sim.PadX }
+func sawCell(x, y int) int { return sim.StartArea().Index(x, y) }
 
 // seedArcheryRange puts the Archery Range, the two ponds, the road between them and two
 // men, one of them where the stream will come, into a fresh database.
@@ -215,7 +215,7 @@ func TestAVillagerAtTheSawmill_Integration(t *testing.T) {
 			t.Fatalf("%s: no way there", what)
 		}
 		for _, p := range walker.MoveIntent.Path {
-			x, y := p.X-sim.PadX, p.Y-sim.PadY
+			x, y := p.X, p.Y
 			bridge := x >= -25 && x <= -21 && (y == -9 || y == -8)
 			if land[sawCell(x, y)] == sim.TerrainShallowWater && !bridge {
 				t.Errorf("%s: the way goes through the water at (%d, %d)", what, x, y)
@@ -240,7 +240,7 @@ func TestAVillagerAtTheSawmill_Integration(t *testing.T) {
 	walker.MoveIntent = nil
 	// The loading place, between the stacks, behind the mill, and home over the bridge.
 	for _, c := range [][2]int{{-30, -12}, {-25, -11}, {-36, -13}, {-42, -14}, {-33, -19}, {-28, -8}, {-10, -9}} {
-		walk(fmt.Sprintf("to %v", c), sim.NewPositionDestination(sim.VillageTile{X: c[0], Y: c[1]}.Grid()))
+		walk(fmt.Sprintf("to %v", c), sim.NewPositionDestination(sim.TilePos{X: c[0], Y: c[1]}))
 	}
 }
 

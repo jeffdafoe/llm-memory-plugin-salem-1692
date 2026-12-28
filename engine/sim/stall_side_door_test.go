@@ -36,7 +36,7 @@ func buildSideDoorStallWorld(t *testing.T) (*sim.World, context.CancelFunc, sim.
 			LoiterOffsetX: intp(-2), LoiterOffsetY: intp(0)},
 	})
 	handles.Structures.Seed(map[sim.StructureID]*sim.Structure{"stall": {ID: "stall", DisplayName: "Stall"}})
-	anchor := sim.Position{X: sim.PadX + 10, Y: sim.PadY + 10}
+	anchor := sim.Position{X: 10, Y: 10}
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"keeper": {ID: "keeper", DisplayName: "Keeper", WorkStructureID: "stall", InsideStructureID: "stall",
 			Pos: sim.TilePos{X: anchor.X, Y: anchor.Y - 2}},

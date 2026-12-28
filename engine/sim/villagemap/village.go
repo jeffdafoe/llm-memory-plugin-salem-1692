@@ -23,11 +23,10 @@ import (
 
 // look goes into the version of every map. Raise it when draw.go changes how the same
 // village looks, so that a kept picture with the old look is not taken for a current one.
-const look = 1
+const look = 2
 
-// Rect is a part of the map in tiles. X and Y are the number of its north-west tile. A
-// village that has grown to the north or the west has tiles with numbers below 0
-// (sim.TilePos).
+// Rect is a part of the map in tiles. X and Y are its north-west tile. Tiles are counted
+// from world (0,0), as everywhere (sim.TilePos), so west and north of it they are negative.
 type Rect struct {
 	X int `json:"x"`
 	Y int `json:"y"`
@@ -35,7 +34,7 @@ type Rect struct {
 	H int `json:"h"`
 }
 
-// Tile is the number of one tile, as in Rect.
+// Tile is one tile, counted as in Rect.
 type Tile struct {
 	X int `json:"x"`
 	Y int `json:"y"`
@@ -44,10 +43,7 @@ type Tile struct {
 // Land is the ground: one byte for each tile, row after row from the north, with the
 // values of sim.TerrainDirt and the ones after it.
 type Land struct {
-	// The number of the north-west tile. Left out of the version when it is 0, so that a
-	// village that never grew that way keeps its version.
-	X     int `json:",omitempty"`
-	Y     int `json:",omitempty"`
+	X, Y  int // the north-west tile
 	W, H  int
 	Tiles []byte
 }

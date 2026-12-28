@@ -62,7 +62,7 @@ func pickObjSlot(t *testing.T, w *sim.World, actorID sim.ActorID) (sim.Position,
 // routed there resolves back to the same object on arrival.
 func TestPickObjectVisitorSlot_ReturnsReachableSlot(t *testing.T) {
 	w, cancel, pin := seedObjectSlotWorld(t, map[sim.ActorID]*sim.Actor{
-		"weary": {ID: "weary", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
+		"weary": {ID: "weary", Pos: sim.TilePos{X: 0, Y: 0}},
 	})
 	defer cancel()
 
@@ -80,7 +80,7 @@ func TestPickObjectVisitorSlot_ReturnsReachableSlot(t *testing.T) {
 // ok=false, not a panic.
 func TestPickObjectVisitorSlot_MissingObject(t *testing.T) {
 	w, cancel, _ := seedObjectSlotWorld(t, map[sim.ActorID]*sim.Actor{
-		"weary": {ID: "weary", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
+		"weary": {ID: "weary", Pos: sim.TilePos{X: 0, Y: 0}},
 	})
 	defer cancel()
 

@@ -178,7 +178,7 @@ func TestIntegration_SolidPropsLeaveEveryWayOpen(t *testing.T) {
 	// The stone path from the Tavern up to the cider mill, two tiles wide.
 	path := func(way []sim.GridPoint) int {
 		if slices.ContainsFunc(way, func(p sim.TilePos) bool {
-			return p.Y == sim.PadY+12 && (p.X == sim.PadX+56 || p.X == sim.PadX+57)
+			return p.Y == 12 && (p.X == 56 || p.X == 57)
 		}) {
 			return 1
 		}

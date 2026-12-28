@@ -340,7 +340,7 @@ func _ready() -> void:
 ## west of world (0,0), so the bounds start negative.
 func _fit_camera_to_land() -> void:
     camera.map_bounds = Rect2(
-        -world.pad_x * 32, -world.pad_y * 32,
+        world.first_tile.x * 32, world.first_tile.y * 32,
         world.map_width * 32, world.map_height * 32
     )
     camera.view_limits = world.village_edge.limits
@@ -1590,8 +1590,8 @@ func _on_feed_answered(animal_id: String, feed: bool) -> void:
     var me: Node2D = world.placed_npcs.get(_pc_actor_id, null)
     if animal == null or me == null:
         return
-    var at: Vector2i = VillageApi.world_to_tile_padded(animal.position)
-    var from: Vector2i = VillageApi.world_to_tile_padded(me.position)
+    var at: Vector2i = VillageApi.world_to_tile(animal.position)
+    var from: Vector2i = VillageApi.world_to_tile(me.position)
     if maxi(absi(at.x - from.x), absi(at.y - from.y)) <= 1:
         _post_pc_feed(animal_id)
         return
@@ -1798,11 +1798,9 @@ func _post_pc_move_to_screen(screen_pos: Vector2, repair_probed: bool = false) -
                 "destination": {"kind": "object_visit", "object_id": hit_id},
             })
     else:
-        # Empty-ground click → walk to that tile. Convert the world-pixel click
-        # to a PADDED internal-grid tile (the canonical wire unit) via the single
-        # inverse seam; never use world.world_to_tile (unpadded) for wire coords.
+        # Empty-ground click → walk to that tile.
         var world_pos: Vector2 = world.get_global_mouse_position()
-        var tile: Vector2i = VillageApi.world_to_tile_padded(world_pos)
+        var tile: Vector2i = VillageApi.world_to_tile(world_pos)
         payload = JSON.stringify({
             "destination": {"kind": "position", "position": {"x": tile.x, "y": tile.y}},
         })
@@ -1893,7 +1891,7 @@ func _ensure_pc_http_move() -> void:
         )
 
 ## Where closing a room's window walks the player (LLM-787): the building's
-## loiter pin, just outside its door, in padded tiles (the wire unit) —
+## loiter pin, just outside its door, in tiles —
 ## NO_TILE for a stall (no inside to leave) or a building not on the map.
 func _walk_out_tile(sid: String, stall: bool) -> Vector2i:
     if stall or sid == "" or world == null:
@@ -1901,8 +1899,7 @@ func _walk_out_tile(sid: String, stall: bool) -> Vector2i:
     var house = world.placed_objects.get(sid, null)
     if house == null or not is_instance_valid(house):
         return NO_TILE
-    var pin := StallScenes.pin_tile(house)
-    return VillageApi.world_to_tile_padded((Vector2(pin) + Vector2(0.5, 0.5)) * StallScenes.TILE)
+    return StallScenes.pin_tile(house)
 
 ## The player leaves a room by its front door (LLM-1226; LLM-787 left by the
 ## window's ×) or a tap outside its window (LLM-1392): walk out the door to

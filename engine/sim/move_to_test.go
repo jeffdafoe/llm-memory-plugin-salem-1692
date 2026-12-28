@@ -240,9 +240,9 @@ func buildMoveToOwnerTestWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 		"manor": {ID: "manor", DisplayName: "Manor"},
 	})
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		"lord":     {ID: "lord", DisplayName: "Lord", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
-		"resident": {ID: "resident", DisplayName: "Resident", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}, HomeStructureID: "manor"},
-		"stranger": {ID: "stranger", DisplayName: "Stranger", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
+		"lord":     {ID: "lord", DisplayName: "Lord", Pos: sim.TilePos{X: 0, Y: 0}},
+		"resident": {ID: "resident", DisplayName: "Resident", Pos: sim.TilePos{X: 0, Y: 0}, HomeStructureID: "manor"},
+		"stranger": {ID: "stranger", DisplayName: "Stranger", Pos: sim.TilePos{X: 0, Y: 0}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {

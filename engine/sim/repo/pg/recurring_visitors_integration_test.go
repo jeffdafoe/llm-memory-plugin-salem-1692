@@ -27,7 +27,7 @@ func recurringWorld(repo sim.Repository, now time.Time) *sim.World {
 		"vstr-0000abcd": {
 			ID: "vstr-0000abcd", DisplayName: "Elias Drum the peddler",
 			Kind: sim.KindNPCShared, LLMAgent: sim.VisitorAgentName,
-			Pos: sim.TilePos{X: sim.PadX + 4, Y: sim.PadY + 6}, State: sim.StateIdle,
+			Pos: sim.TilePos{X: 4, Y: 6}, State: sim.StateIdle,
 			VisitorState: &sim.VisitorState{
 				Archetype: "peddler", Origin: "Boston", Disposition: "weary",
 				ExpiresAt: now.Add(2 * time.Hour), Phase: sim.VisitorPhasePresent,

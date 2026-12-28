@@ -8,8 +8,8 @@ import (
 
 // move_to_byname_test.go — resolveStructureByVillageName (LLM-142). White-box
 // (package sim) so it can drive the unexported resolver directly with controlled
-// positions. World (0,0) is tile (PadX,PadY); a placement at world X = n*TileSize
-// sits n tiles east of it, so the actor at the pad origin is exactly n tiles from
+// positions. World (0,0) is tile (0,0); a placement at world X = n*TileSize
+// sits n tiles east of it, so the actor at world (0,0) is exactly n tiles from
 // that structure. Village geography is common knowledge: every named structure
 // resolves by name at any distance, anchor or not; distance only breaks ties.
 
@@ -33,7 +33,7 @@ func bnPlace(w *World, id StructureID, name string, tilesEast int) {
 }
 
 func bnActor(home, work StructureID) *Actor {
-	// At the pad origin = world (0,0) = tile (PadX, PadY).
+	// At world (0,0) = tile (0, 0).
 	return &Actor{ID: "a1", Pos: WorldPos{X: 0, Y: 0}.Tile(), HomeStructureID: home, WorkStructureID: work}
 }
 

@@ -1004,7 +1004,7 @@ type moveStoppedWireDTO struct {
 // re-derives sprite visibility (plain houses hide; see-through stalls stay
 // visible) and the behind-the-counter stand offset from it. inside is sent
 // explicitly; inside_structure_id is omitted when outdoors (the client reads a
-// missing value as ""). x/y are the actor's padded-grid tile at the flip; the
+// missing value as ""). x/y are the actor's tile at the flip; the
 // client snaps the sprite to it before changing visibility so a not-yet-rendered
 // walk doesn't strand it at a stale spot (ZBBS-HOME-464). Restores the v1
 // broadcast the rewrite dropped (ZBBS-WORK-373).

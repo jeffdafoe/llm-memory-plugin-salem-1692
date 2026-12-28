@@ -273,6 +273,19 @@ func TestNumbersBelowZero(t *testing.T) {
 			t.Errorf("lines at the columns %v, want each %d", columns, step)
 		}
 	}
+	// World (0,0) has a cross, on the corner of tile (0,0) and nowhere else.
+	zero := pixel(0, 0)
+	for _, d := range []image.Point{{-5, 0}, {5, 0}, {0, -5}, {0, 5}} {
+		if at := zero.Add(d); img.ColorIndexAt(at.X, at.Y) != inkText {
+			t.Errorf("no cross %v from world (0,0)", d)
+		}
+	}
+	if plain, err := v.Draw(Options{Scale: 5}); err != nil || slices.Contains(plain.Pix, inkText) {
+		t.Errorf("a cross on a map without numbers (%v)", err)
+	}
+	if part, err := v.Draw(Options{Part: Rect{X: 20, Y: 20, W: 30, H: 30}, Scale: 5, Numbers: true}); err != nil || part.ColorIndexAt(part.Rect.Dx()-1, part.Rect.Dy()-1) != uint8(sim.TerrainLightGrass) {
+		t.Errorf("a part without world (0,0): %v", err)
+	}
 	// The minus is one dot high, left of the digits.
 	at := pixel(columns[0], p.Part.Y)
 	width := len(fmt.Sprint(columns[0])) * digitStep
@@ -592,7 +605,7 @@ func TestFromVillage(t *testing.T) {
 	if w, h := v.Land().W, v.Land().H; w != sim.StartMapW || h != sim.StartMapH {
 		t.Errorf("the land is %d x %d", w, h)
 	}
-	x, y := sim.PadX, sim.PadY // world tile (0,0)
+	x, y := 0, 0 // world tile (0,0)
 	want := map[string]Thing{
 		"00": {Name: "Fox Residence", Kind: KindBuilding, Area: Rect{X: x - 2, Y: y - 4, W: 4, H: 6}, Door: &Tile{X: x + 1, Y: y}},
 		"01": {Name: "Shed", Kind: KindBuilding, Area: Rect{X: x + 1, Y: y, W: 1, H: 1}}, // half a door is none

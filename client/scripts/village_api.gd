@@ -37,13 +37,10 @@ const LOCOMOTION_TICK_SECONDS: float = 2.0 / 3.0
 func walk_speed_px_per_s() -> float:
     return float(tile_size) / LOCOMOTION_TICK_SECONDS
 
-## How the engine numbers tiles: world (0,0) is tile (pad_x, pad_y), and one tile spans
-## tile_size world pixels. These are the engine's constants (engine/sim/terrain.go), the
-## same in every village, however large its land is. A tile north or west of tile 0 has a
-## number below 0. Where world (0,0) lies in the land that the client holds is world.pad_x
-## and pad_y. refresh_geometry() re-seeds these from the terrain DTO.
-var pad_x: int = 100
-var pad_y: int = 136
+## World pixels per tile. Tiles are counted from world (0,0), here as in the engine, in its
+## database and on the village's map: tile (0,0) has that point in its north-west corner, and
+## west and north of it the numbers are negative (LLM-1611). A tile's number is not a place in
+## the land that the client holds, which begins at world.first_tile.
 var tile_size: int = 32
 
 ## Engine base URL, resolved the same way world.gd / event_client.gd do: the
@@ -62,30 +59,19 @@ func _ready() -> void:
 ## can never disagree.
 func tile_to_world(tile_x: int, tile_y: int) -> Vector2:
     return Vector2(
-        float(tile_x - pad_x) * tile_size + tile_size / 2.0,
-        float(tile_y - pad_y) * tile_size + tile_size / 2.0,
+        float(tile_x) * tile_size + tile_size / 2.0,
+        float(tile_y) * tile_size + tile_size / 2.0,
     )
 
-## Inverse of tile_to_world: the engine internal-grid (PADDED) tile whose cell
-## contains a world-pixel position. Outbound wire payloads (pc/move) and the
-## inbound tile_to_world both live here so the two directions can never disagree.
-## floor(px/tile_size) is the unpadded cell; + pad lifts it into the engine's
-## padded grid-index space — the canonical wire unit. Do NOT use world.gd's
-## world_to_tile (unpadded) to build wire coords.
-func world_to_tile_padded(world_pos: Vector2) -> Vector2i:
-    return Vector2i(
-        int(floor(world_pos.x / float(tile_size))) + pad_x,
-        int(floor(world_pos.y / float(tile_size))) + pad_y,
-    )
+## Inverse of tile_to_world: the tile under a world-pixel position.
+func world_to_tile(world_pos: Vector2) -> Vector2i:
+    return Vector2i((world_pos / float(tile_size)).floor())
 
-## Re-seed the grid geometry from the terrain DTO header (which carries pad_x /
-## pad_y / tile_size). Safe to call as part of the terrain load; until then the
-## engine-matching defaults above are used.
+## Take the tile size from the terrain DTO header. Safe to call as part of the terrain
+## load; until then the engine-matching default above is used.
 func refresh_geometry(terrain_meta: Dictionary) -> void:
-    pad_x = int(terrain_meta.get("pad_x", pad_x))
-    pad_y = int(terrain_meta.get("pad_y", pad_y))
     # Guard tile_size > 0: a zero/garbage value from a malformed DTO would
-    # divide-by-zero in world_to_tile_padded and collapse tile_to_world. Keep
+    # divide-by-zero in world_to_tile and collapse tile_to_world. Keep
     # the prior (engine-matching) value rather than poison the grid.
     var ts: int = int(terrain_meta.get("tile_size", tile_size))
     if ts > 0:

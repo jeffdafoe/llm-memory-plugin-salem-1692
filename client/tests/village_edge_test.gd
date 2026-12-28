@@ -111,7 +111,7 @@ func _land(woods: bool = true) -> Array:
 
 func _grow(woods: bool = true) -> Array:
     var map := _land(woods)
-    _edge.set_land(map, WIDTH, HEIGHT, PAD.x, PAD.y, _layer, 10)
+    _edge.set_land(map, WIDTH, HEIGHT, -PAD, _layer, 10)
     return map
 
 
@@ -144,7 +144,7 @@ func _test_no_woods() -> void:
         row.resize(WIDTH)
         row.fill(Terrain.THICK_WOODS)
         wild.append(row)
-    _edge.set_land(wild, WIDTH, HEIGHT, PAD.x, PAD.y, _layer, 10)
+    _edge.set_land(wild, WIDTH, HEIGHT, -PAD, _layer, 10)
     _check("no limits in a map that is all woods", _edge.limits, {})
     # Woods that go away take everything along.
     _grow()
@@ -369,7 +369,7 @@ func _test_view_glides_round_a_corner() -> void:
     for y in range(HEIGHT - 45, HEIGHT):
         for x in range(0, 90):
             map[y][x] = Terrain.THICK_WOODS
-    _edge.set_land(map, WIDTH, HEIGHT, PAD.x, PAD.y, _layer, 10)
+    _edge.set_land(map, WIDTH, HEIGHT, -PAD, _layer, 10)
     _camera.view_limits = _edge.limits
     _check("the old end is closed now", end.distance_to(_camera._clamp_position_value(end)) > 32.0, true)
     astray = 0
@@ -433,8 +433,7 @@ func _test_world_refreshes_the_edge() -> void:
     world.objects_node = objects
     world.map_width = WIDTH
     world.map_height = HEIGHT
-    world.pad_x = PAD.x
-    world.pad_y = PAD.y
+    world.first_tile = -PAD
     world.village_edge = Edge.new()
     world.add_child(world.village_edge)
     world.terrain_renderer = load("res://scripts/terrain_renderer.gd").new()
@@ -452,8 +451,7 @@ func _test_world_refreshes_the_edge() -> void:
     for row in _land():
         for tile in row:
             bytes.append(tile)
-    var api: Node = root.get_node("VillageApi")
-    world.set_terrain_bytes(bytes, WIDTH, HEIGHT, Vector2i(api.pad_x, api.pad_y) - PAD)
+    world.set_terrain_bytes(bytes, WIDTH, HEIGHT, -PAD)
     _check("the village's land brings its woods", [changes[0], world.village_edge.tree_count > 100], [1, true])
     _check("they stand among the objects", objects.get_child_count(), world.village_edge._rows.size())
 

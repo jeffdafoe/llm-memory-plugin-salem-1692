@@ -28,6 +28,22 @@ const (
 	digitStep = 4 * digitDot // from one digit to the next
 )
 
+// zero marks world (0,0), from where the tiles are counted: a cross over the north-west
+// corner of tile (0,0), where the two lines with the number 0 meet.
+func (c *canvas) zero() {
+	const arm, thick = 3 * digitDot, digitDot // half a stroke, and how wide it is
+	x, y := c.Left-c.Part.X*c.Scale, c.Top-c.Part.Y*c.Scale
+	shown := c.pixels(c.Part)
+	for _, with := range []struct {
+		ink  ink
+		more int // the paper round the cross, so that it is seen on dark ground too
+	}{{inkPaper, 1}, {inkText, 0}} {
+		a, h := arm+with.more, thick/2+with.more
+		c.paint(image.Rect(x-a, y-h, x+a, y+h).Intersect(shown), with.ink)
+		c.paint(image.Rect(x-h, y-a, x+h, y+a).Intersect(shown), with.ink)
+	}
+}
+
 // numbers writes tile numbers along the north and the west edge, with a dotted line over
 // the map at each. The line at number 120 is the west (or north) side of tile 120.
 func (c *canvas) numbers() {

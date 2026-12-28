@@ -72,8 +72,7 @@ func _build() -> void:
     _world.map_data = map
     _world.map_width = W
     _world.map_height = H
-    _world.pad_x = 0
-    _world.pad_y = 0
+    _world.first_tile = Vector2i.ZERO
     var camera := Camera2D.new()
     camera.position = Vector2(W, H) * 16
     camera.zoom = Vector2(2, 2)

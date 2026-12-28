@@ -760,7 +760,7 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			Yield:                yield,
 			DisplayName:          displayName,
 			Kind:                 sim.ClassifyActorKind(deref(loginUsername), deref(llmMemoryAgent)),
-			Pos:                  sim.VillageTile{X: currentX, Y: currentY}.Grid(),
+			Pos:                  sim.TilePos{X: currentX, Y: currentY},
 			InsideStructureID:    sim.StructureID(deref(insideStructureID)),
 			CurrentHuddleID:      sim.HuddleID(deref(currentHuddleID)),
 			InsideRoomID:         roomID,
@@ -1880,8 +1880,8 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 		if _, err := tx.Exec(ctx, upsertSQLA,
 			string(a.ID),                                 // $1 id
 			a.DisplayName,                                // $2 display_name
-			a.Pos.Village().X,                            // $3 current_x
-			a.Pos.Village().Y,                            // $4 current_y
+			a.Pos.X,                                      // $3 current_x
+			a.Pos.Y,                                      // $4 current_y
 			nilOnEmpty(string(a.InsideStructureID)),      // $5 inside_structure_id
 			nilOnEmpty(string(a.CurrentHuddleID)),        // $6 current_huddle_id
 			nilOnZero(int64(rest.Room)),                  // $7 inside_room_id
@@ -2419,7 +2419,7 @@ func nilOnZeroTime(t time.Time) any {
 // restart can resume the walk. A dedicated struct rather than
 // json-tagging sim.MoveDestination keeps the persisted format an
 // explicit, owned contract of this layer (sim types stay wire-free). X and Y
-// are a sim.VillageTile, like every saved place.
+// are a tile, like every saved place.
 type moveDestinationJSON struct {
 	Kind        string `json:"kind"`
 	StructureID string `json:"structure_id,omitempty"`
@@ -2448,7 +2448,7 @@ func encodeMoveDestination(mi *sim.MoveIntent) any {
 		out.ObjectID = string(*d.ObjectID)
 	}
 	if d.Position != nil {
-		at := d.Position.Village()
+		at := d.Position
 		out.X, out.Y = &at.X, &at.Y
 	}
 	blob, err := json.Marshal(out)
@@ -2493,7 +2493,7 @@ func decodeMoveDestination(blob []byte) (*sim.MoveDestination, error) {
 		if in.X == nil || in.Y == nil {
 			return nil, fmt.Errorf("kind %q missing x/y", in.Kind)
 		}
-		at := sim.VillageTile{X: *in.X, Y: *in.Y}.Grid()
+		at := sim.TilePos{X: *in.X, Y: *in.Y}
 		out.Position = &at
 		if out.Kind == sim.MoveDestinationCart {
 			if in.CartID == "" {

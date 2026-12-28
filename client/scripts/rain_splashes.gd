@@ -227,15 +227,14 @@ func _visible_world_rect() -> Rect2:
 
 
 ## The world-space rectangle of generated terrain. The grid is map_width x
-## map_height tiles of 32 world px, with world (0,0) sitting pad_x/pad_y tiles
-## in from the grid corner (world.gd's tile padding) — so terrain starts at
+## map_height tiles of 32 world px, from world.first_tile on, so terrain starts at
 ## negative world coords and a splash outside this rect would land on void.
 func _map_rect() -> Rect2:
     if world == null:
         return Rect2()
     return Rect2(
-        -world.pad_x * 32.0,
-        -world.pad_y * 32.0,
+        world.first_tile.x * 32.0,
+        world.first_tile.y * 32.0,
         world.map_width * 32.0,
         world.map_height * 32.0,
     )

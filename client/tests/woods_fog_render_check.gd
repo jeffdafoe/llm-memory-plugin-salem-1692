@@ -51,8 +51,7 @@ class StubWorld:
     var map_width: int = MAP_W
     var map_height: int = MAP_H
     # Not zero, so a fog that missed the grid padding would show off its trees.
-    var pad_x: int = 6
-    var pad_y: int = 4
+    var first_tile := Vector2i(-6, -4)
     var _phase_pos := 1.0
     var canvas_modulate: CanvasModulate = null
     var current_weather := "clear"
@@ -128,8 +127,7 @@ func _build() -> void:
     ground.map_data = data
     ground.map_width = MAP_W
     ground.map_height = MAP_H
-    ground.pad_x = world.pad_x
-    ground.pad_y = world.pad_y
+    ground.first_tile = world.first_tile
     world.add_child(ground)
     ground.set_season(season, false)
     ground.rebuild()

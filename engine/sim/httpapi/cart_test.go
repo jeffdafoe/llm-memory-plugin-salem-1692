@@ -45,13 +45,13 @@ func TestUmbilicalCart(t *testing.T) {
 }
 
 func TestCartOnTheWire(t *testing.T) {
-	c := &sim.Cart{ID: "c", Kind: sim.CartKindOx, At: sim.Position{X: 12, Y: 34}, Facing: "west", Driver: "amos", Load: sim.CartLoad{"wood": 3, "boards": 1}}
+	c := &sim.Cart{ID: "c", Kind: sim.CartKindOx, At: sim.Position{X: -88, Y: -102}, Facing: "west", Driver: "amos", Load: sim.CartLoad{"wood": 3, "boards": 1}}
 	for name, tc := range map[string]struct {
 		cart *sim.Cart
 		want string
 	}{
-		"on the road":   {c, `{"id":"c","cart":{"id":"c","kind":"ox","x":12,"y":34,"facing":"west","driver":"amos","load":{"boards":1,"wood":3}}}`},
-		"for the night": {&sim.Cart{ID: "c", Kind: sim.CartKindOx, At: sim.Position{X: 1, Y: 2}, Facing: "west", Unhitched: true}, `{"id":"c","cart":{"id":"c","kind":"ox","x":1,"y":2,"facing":"west","unhitched":true}}`},
+		"on the road":   {c, `{"id":"c","cart":{"id":"c","kind":"ox","x":-88,"y":-102,"facing":"west","driver":"amos","load":{"boards":1,"wood":3}}}`},
+		"for the night": {&sim.Cart{ID: "c", Kind: sim.CartKindOx, At: sim.Position{X: -99, Y: -134}, Facing: "west", Unhitched: true}, `{"id":"c","cart":{"id":"c","kind":"ox","x":-99,"y":-134,"facing":"west","unhitched":true}}`},
 		"gone":          {nil, `{"id":"c","cart":null}`},
 	} {
 		f, ok := TranslateEvent(&sim.CartChanged{ID: "c", Cart: tc.cart, At: time.Now()})
@@ -76,10 +76,10 @@ func TestCartTrailIsOnTheWorldReadOnly(t *testing.T) {
 	for i := range land.Data {
 		land.Data[i] = sim.TerrainDirt
 	}
-	w := &sim.World{Terrain: land, Actors: map[sim.ActorID]*sim.Actor{"amos": {ID: "amos", Kind: sim.KindNPCStateful, Pos: sim.Position{X: 101, Y: 103}}}}
+	w := &sim.World{Terrain: land, Actors: map[sim.ActorID]*sim.Actor{"amos": {ID: "amos", Kind: sim.KindNPCStateful, Pos: sim.Position{X: 1, Y: -33}}}}
 	now := time.Now()
 	for _, cmd := range []sim.Command{
-		sim.PlaceCart(sim.Cart{ID: "c", Kind: sim.CartKindOx, At: sim.Position{X: 100, Y: 100}, Facing: "east"}, now), sim.DriveCart("amos", "c", sim.Position{X: 130, Y: 100}, now),
+		sim.PlaceCart(sim.Cart{ID: "c", Kind: sim.CartKindOx, At: sim.Position{X: 0, Y: -36}, Facing: "east"}, now), sim.DriveCart("amos", "c", sim.Position{X: 30, Y: -36}, now),
 		sim.EvaluateLocomotion(now), sim.EvaluateLocomotion(now), sim.EvaluateLocomotion(now), sim.EvaluateLocomotion(now),
 	} {
 		if _, err := cmd.Fn(w); err != nil {
@@ -88,7 +88,7 @@ func TestCartTrailIsOnTheWorldReadOnly(t *testing.T) {
 	}
 	snap := &sim.Snapshot{}
 	snap.Environment.Carts = w.Environment.Carts
-	if got := worldStateFromSnapshot(snap).Carts[0].Trail; len(got) != 2 || got[0] != (tilePointDTO{X: 100, Y: 100}) {
+	if got := worldStateFromSnapshot(snap).Carts[0].Trail; len(got) != 2 || got[0] != (tilePointDTO{X: 0, Y: -36}) {
 		t.Errorf("after two tiles the world read says it came over %+v", got)
 	}
 	f, _ := TranslateEvent(&sim.CartChanged{ID: "c", Cart: w.Environment.Carts["c"], At: now})

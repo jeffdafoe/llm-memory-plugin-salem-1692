@@ -17,9 +17,9 @@ import (
 const duckSpriteID sim.SpriteID = "sprite-duck-uuid"
 
 // pondRect is the test pond: an 8x6 water rectangle at tile offset
-// (+20,+20) from the pad origin. Small enough that every tile is within
+// (+20,+20) from world (0,0). Small enough that every tile is within
 // WaterfowlSwimRange of every other.
-var pondMinX, pondMinY, pondMaxX, pondMaxY = sim.PadX + 20, sim.PadY + 20, sim.PadX + 27, sim.PadY + 25
+var pondMinX, pondMinY, pondMaxX, pondMaxY = 20, 20, 27, 25
 
 // makePondTerrain returns all-grass terrain with the pond rectangle
 // painted shallow water.
@@ -30,7 +30,7 @@ func makePondTerrain() *sim.Terrain {
 	}
 	for y := pondMinY; y <= pondMaxY; y++ {
 		for x := pondMinX; x <= pondMaxX; x++ {
-			data[y*sim.StartMapW+x] = sim.TerrainShallowWater
+			data[sim.StartArea().Index(x, y)] = sim.TerrainShallowWater
 		}
 	}
 	return &sim.Terrain{Area: sim.StartArea(), Data: data}
@@ -108,9 +108,9 @@ func TestWaterfowlWalkGrid(t *testing.T) {
 			t.Errorf("waterfowl water cost = %d, want 1", got)
 		}
 		// Land identical on both.
-		if std.CostAt(sim.PadX, sim.PadY) != duck.CostAt(sim.PadX, sim.PadY) {
+		if std.CostAt(0, 0) != duck.CostAt(0, 0) {
 			t.Errorf("land cost differs: std %d, waterfowl %d",
-				std.CostAt(sim.PadX, sim.PadY), duck.CostAt(sim.PadX, sim.PadY))
+				std.CostAt(0, 0), duck.CostAt(0, 0))
 		}
 		return nil, nil
 	})
@@ -144,7 +144,7 @@ func TestWaterfowlRegionAndShore(t *testing.T) {
 		}
 
 		// Far from water: empty.
-		duck.Pos = sim.Position{X: sim.PadX, Y: sim.PadY}
+		duck.Pos = sim.Position{X: 0, Y: 0}
 		if got := sim.WaterfowlRegion(world, duck); len(got) != 0 {
 			t.Errorf("far-from-water region = %d tiles, want 0", len(got))
 		}
@@ -165,7 +165,7 @@ func TestWaterfowlRegionAndShore(t *testing.T) {
 			seen[p] = true
 		}
 		for _, p := range shore {
-			b := world.Terrain.Data[p.Y*sim.StartMapW+p.X]
+			b := world.Terrain.Data[sim.StartArea().Index(p.X, p.Y)]
 			if b == sim.TerrainShallowWater || b == sim.TerrainDeepWater {
 				t.Errorf("shore tile (%d,%d) is water", p.X, p.Y)
 			}

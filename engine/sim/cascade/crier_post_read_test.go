@@ -20,7 +20,7 @@ import (
 // crierBoardWalkTo is the tile the crier stands on to read the board. The
 // fixture seeds the crier there and the synthesized routes use it as WalkTo so
 // the active-phase stale-arrival guard accepts the arrival.
-var crierBoardWalkTo = sim.Position{X: sim.PadX + 30, Y: sim.PadY + 21}
+var crierBoardWalkTo = sim.Position{X: 30, Y: 21}
 
 // buildCrierBoardWorld stands up a minimal world for the crier author/post/read
 // path: a notice board whose rotatable states carry the full capacity ladder
@@ -96,7 +96,7 @@ func installCrierRoute(w *sim.World, target string) {
 		Stops:           []sim.RouteStop{{ObjectID: "notice", WalkTo: crierBoardWalkTo, NewState: target}},
 		StopIdx:         0,
 		Phase:           sim.RoutePhaseActive,
-		HomeDestination: sim.NewPositionDestination(sim.Position{X: sim.PadX + 10, Y: sim.PadY + 10}),
+		HomeDestination: sim.NewPositionDestination(sim.Position{X: 10, Y: 10}),
 	}
 }
 

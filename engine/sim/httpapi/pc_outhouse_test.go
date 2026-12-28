@@ -22,7 +22,7 @@ func seedOuthouse(t *testing.T, w *sim.World, id string, pinX, pinY int, tagged 
 		world.Assets[asset.ID] = asset
 		obj := &sim.VillageObject{
 			ID: sim.VillageObjectID(id), AssetID: asset.ID,
-			Pos:           sim.WorldPos{X: float64(pinX-sim.PadX)*sim.TileSize + 1, Y: float64(pinY-sim.PadY)*sim.TileSize + 1},
+			Pos:           sim.WorldPos{X: float64(pinX)*sim.TileSize + 1, Y: float64(pinY)*sim.TileSize + 1},
 			LoiterOffsetX: &zero, LoiterOffsetY: &zero,
 		}
 		if tagged {

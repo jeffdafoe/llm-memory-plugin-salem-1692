@@ -58,7 +58,7 @@ func ciderTraderSnapshot(hasKeg bool, apples int) *sim.Snapshot {
 	}
 	trader := &sim.ActorSnapshot{
 		Kind: sim.KindNPCShared, DisplayName: "Asa Larkin the cider-buyer", State: sim.StateIdle,
-		InsideStructureID: ciderMillID, CurrentHuddleID: "h1", Coins: 70,
+		Pos: farCorner, InsideStructureID: ciderMillID, CurrentHuddleID: "h1", Coins: 70,
 		Inventory: map[sim.ItemKind]int{"apples": apples}, Needs: map[sim.NeedKey]int{},
 		VisitorState: &sim.VisitorState{
 			SpendBudget: 70, Archetype: "cider-buyer", Origin: "Ipswich", Disposition: "plainspoken", Phase: sim.VisitorPhaseMakingRounds,

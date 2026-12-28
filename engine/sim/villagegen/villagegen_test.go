@@ -132,14 +132,14 @@ func loadVillage(t testing.TB) Map {
 		o.Refreshes = append(o.Refreshes, &sim.ObjectRefresh{Attribute: sim.NeedKey(row["attribute"])})
 	}
 	for _, row := range starterfile.Rows(t, file, "actor") {
-		at := sim.VillageTile{X: whole(row["current_x"]), Y: whole(row["current_y"])}
+		at := sim.TilePos{X: whole(row["current_x"]), Y: whole(row["current_y"])}
 		if old {
 			// The file is from before LLM-1526, whose migrations a new install runs on it:
 			// it has the narrower land and counts the actors' tiles from its corner.
 			at.X, at.Y = at.X-60, at.Y-112
 		}
 		a := &sim.Actor{
-			ID: sim.ActorID(row["id"]), Pos: at.Grid(),
+			ID: sim.ActorID(row["id"]), Pos: at,
 			InsideStructureID: sim.StructureID(row["inside_structure_id"]),
 			HomeStructureID:   sim.StructureID(row["home_structure_id"]), WorkStructureID: sim.StructureID(row["work_structure_id"]),
 		}
@@ -423,7 +423,7 @@ func TestGenerateWoods(t *testing.T) {
 		}
 		woods, bare := 0, 0
 		for i, v := range land {
-			at := sim.TilePos{X: i % mapW, Y: i / mapW}
+			at := tileAt(i)
 			if v == sim.TerrainThickWoods {
 				woods++
 				continue

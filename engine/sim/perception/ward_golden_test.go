@@ -58,14 +58,14 @@ func outdoorsNearAWardedHouse() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 	const sarahID = sim.ActorID("sarah")
 	midday := 720
 	at := func(t sim.TilePos) sim.WorldPos {
-		return sim.WorldPos{X: float64(t.X-sim.PadX) * sim.TileSize, Y: float64(t.Y-sim.PadY) * sim.TileSize}
+		return sim.WorldPos{X: float64(t.X) * sim.TileSize, Y: float64(t.Y) * sim.TileSize}
 	}
 	sarah := &sim.ActorSnapshot{
 		Kind:            sim.KindNPCStateful,
 		DisplayName:     "Sarah Walker",
 		Role:            "weaver",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 100, Y: 130},
+		Pos:             sim.TilePos{X: 0, Y: -6},
 		HomeStructureID: "walker_house",
 		Needs:           map[sim.NeedKey]int{},
 		Inventory:       map[sim.ItemKind]int{},
@@ -84,11 +84,11 @@ func outdoorsNearAWardedHouse() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 		snap.VillageObjects[sim.VillageObjectID(id)] = &sim.VillageObject{
 			ID: sim.VillageObjectID(id), DisplayName: name, Pos: at(tile), Tags: tags}
 	}
-	house("walker_house", "Walker House", sim.TilePos{X: 101, Y: 130}, sim.TagWardHorseshoe)
-	house("ellis_house", "Ellis House", sim.TilePos{X: 104, Y: 130}, sim.TagWardHorseshoe, sim.TagWardWitchBottle)
-	house("james_farm", "James Farm", sim.TilePos{X: 103, Y: 128}, sim.TagWardWitchBottle)
-	house("crane_cottage", "Crane Cottage", sim.TilePos{X: 102, Y: 132})
-	house("thorne_cottage", "Thorne Cottage", sim.TilePos{X: 115, Y: 130}, sim.TagWardHorseshoe)
+	house("walker_house", "Walker House", sim.TilePos{X: 1, Y: -6}, sim.TagWardHorseshoe)
+	house("ellis_house", "Ellis House", sim.TilePos{X: 4, Y: -6}, sim.TagWardHorseshoe, sim.TagWardWitchBottle)
+	house("james_farm", "James Farm", sim.TilePos{X: 3, Y: -8}, sim.TagWardWitchBottle)
+	house("crane_cottage", "Crane Cottage", sim.TilePos{X: 2, Y: -4})
+	house("thorne_cottage", "Thorne Cottage", sim.TilePos{X: 15, Y: -6}, sim.TagWardHorseshoe)
 	return snap, sarahID, nil
 }
 
@@ -201,7 +201,7 @@ func wardHouseholdSnapshot(pos sim.WorldPos, inside sim.StructureID, huddle sim.
 		DisplayName:     "John Ellis",
 		Role:            "farmer",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 5, Y: 5},
+		Pos:             sim.TilePos{X: -95, Y: -131},
 		HomeStructureID: wardHouse,
 		Needs:           map[sim.NeedKey]int{},
 		Inventory:       map[sim.ItemKind]int{},

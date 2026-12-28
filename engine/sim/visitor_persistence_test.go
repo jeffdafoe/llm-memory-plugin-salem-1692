@@ -18,7 +18,7 @@ func newVisitorFixture(id sim.ActorID, expiresAt time.Time, inside sim.Structure
 	return &sim.LoadedVisitor{
 		ID:                id,
 		DisplayName:       "Elias Drum the messenger",
-		Pos:               sim.TilePos{X: sim.PadX + 4, Y: sim.PadY + 6},
+		Pos:               sim.TilePos{X: 4, Y: 6},
 		InsideStructureID: inside,
 		VisitorState: &sim.VisitorState{
 			Archetype:   "messenger",
@@ -71,7 +71,7 @@ func TestFinalizeLoad_ResumesInWindowVisitor(t *testing.T) {
 	if a.VisitorState.Payload != "Ezekiel Crane turned out a plow for the Hale farm" {
 		t.Errorf("rehydrated Payload = %q; want the carried rumor restored", a.VisitorState.Payload)
 	}
-	if a.Pos.X != sim.PadX+4 || a.Pos.Y != sim.PadY+6 {
+	if a.Pos.X != 4 || a.Pos.Y != 6 {
 		t.Errorf("rehydrated Pos = %+v; want the persisted tile", a.Pos)
 	}
 	if !containsVisitorID(sim.OutdoorActorIDs(w), "vstr-0000abcd") {
@@ -264,7 +264,7 @@ func TestFinalizeLoad_RestoresDayPlan(t *testing.T) {
 	lv := &sim.LoadedVisitor{
 		ID:          "vstr-0000a11e",
 		DisplayName: "Elias Drum the messenger",
-		Pos:         sim.TilePos{X: sim.PadX + 2, Y: sim.PadY + 2},
+		Pos:         sim.TilePos{X: 2, Y: 2},
 		VisitorState: &sim.VisitorState{
 			Archetype:         "messenger",
 			Origin:            "Boston",

@@ -22,7 +22,7 @@ import (
 // same door, and the visitor is left where she waits.
 
 // coleAnchor is the Cole Residence's anchor tile at world (-176, -688).
-var coleAnchor = sim.VillageTile{X: -6, Y: -22}.Grid()
+var coleAnchor = sim.TilePos{X: -6, Y: -22}
 
 func buildColeHouseWestMediumWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	t.Helper()

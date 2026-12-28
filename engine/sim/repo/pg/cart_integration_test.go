@@ -34,11 +34,11 @@ func TestIntegration_Cart_GoesOnAfterARestart(t *testing.T) {
 	w.Terrain = land
 	w.Actors = map[sim.ActorID]*sim.Actor{
 		amosID: {ID: amosID, DisplayName: "Amos", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle,
-			Inventory: map[sim.ItemKind]int{}, Pos: sim.Position{X: 101, Y: 103}},
+			Inventory: map[sim.ItemKind]int{}, Pos: sim.Position{X: 1, Y: -33}},
 	}
-	run(w, sim.PlaceCart(sim.Cart{ID: "c", Kind: sim.CartKindOx, At: sim.Position{X: 100, Y: 100}, Facing: "east"}, now))
+	run(w, sim.PlaceCart(sim.Cart{ID: "c", Kind: sim.CartKindOx, At: sim.Position{X: 0, Y: -36}, Facing: "east"}, now))
 	run(w, sim.LoadCart("c", sim.CartLoad{"wood": 3, "boards": 1}, now))
-	trip := run(w, sim.DriveCart(amosID, "c", sim.Position{X: 130, Y: 110}, now)).(sim.CartTrip)
+	trip := run(w, sim.DriveCart(amosID, "c", sim.Position{X: 30, Y: -26}, now)).(sim.CartTrip)
 	for range 11 {
 		run(w, sim.EvaluateLocomotion(now))
 	}

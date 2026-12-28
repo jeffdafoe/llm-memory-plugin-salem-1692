@@ -61,7 +61,7 @@ func buildFenceWorld(t *testing.T, water ...sim.TilePos) *sim.World {
 		data[i] = sim.TerrainLightGrass
 	}
 	for _, tp := range water {
-		data[tp.Y*sim.StartMapW+tp.X] = sim.TerrainDeepWater
+		data[sim.StartArea().Index(tp.X, tp.Y)] = sim.TerrainDeepWater
 	}
 	repo, handles := mem.NewRepository()
 	handles.Terrain.Seed(&sim.Terrain{Area: sim.StartArea(), Data: data})
@@ -80,7 +80,7 @@ func buildFenceWorld(t *testing.T, water ...sim.TilePos) *sim.World {
 	return w
 }
 
-// tilePx is the world-pixel centre of a padded tile — a click on that tile.
+// tilePx is the world-pixel centre of a tile — a click on that tile.
 func tilePx(t sim.TilePos) (float64, float64) {
 	c := t.Center()
 	return c.X, c.Y
@@ -150,8 +150,8 @@ func TestPlaceFenceRun_RingPlacesTaggedSegmentsAndSealsThePen(t *testing.T) {
 		return nil, nil
 	}})
 
-	a := sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 10}
-	b := sim.TilePos{X: sim.PadX + 13, Y: sim.PadY + 12}
+	a := sim.TilePos{X: 10, Y: 10}
+	b := sim.TilePos{X: 13, Y: 12}
 	ax, ay := tilePx(a)
 	bx, by := tilePx(b)
 	res, err := w.Send(sim.PlaceFenceRun(fenceTestAssetID, bx, by, ax, ay, "tester"))
@@ -168,9 +168,9 @@ func TestPlaceFenceRun_RingPlacesTaggedSegmentsAndSealsThePen(t *testing.T) {
 
 	got := snapFenceRun(t, w, objectIDs(out.Objects))
 	wantStates := map[sim.TilePos]string{
-		{sim.PadX + 10, sim.PadY + 10}: "corner-tl", {sim.PadX + 11, sim.PadY + 10}: "h", {sim.PadX + 12, sim.PadY + 10}: "h", {sim.PadX + 13, sim.PadY + 10}: "corner-tr",
-		{sim.PadX + 10, sim.PadY + 11}: "v", {sim.PadX + 13, sim.PadY + 11}: "v",
-		{sim.PadX + 10, sim.PadY + 12}: "corner-bl", {sim.PadX + 11, sim.PadY + 12}: "h", {sim.PadX + 12, sim.PadY + 12}: "h", {sim.PadX + 13, sim.PadY + 12}: "corner-br",
+		{10, 10}: "corner-tl", {11, 10}: "h", {12, 10}: "h", {13, 10}: "corner-tr",
+		{10, 11}: "v", {13, 11}: "v",
+		{10, 12}: "corner-bl", {11, 12}: "h", {12, 12}: "h", {13, 12}: "corner-br",
 	}
 	runTag := sim.FenceRunTagPrefix + out.RunID
 	for _, pf := range got {
@@ -188,11 +188,11 @@ func TestPlaceFenceRun_RingPlacesTaggedSegmentsAndSealsThePen(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		inside := sim.TilePos{X: sim.PadX + 11, Y: sim.PadY + 11}
-		outside := sim.TilePos{X: sim.PadX + 20, Y: sim.PadY + 20}
+		inside := sim.TilePos{X: 11, Y: 11}
+		outside := sim.TilePos{X: 20, Y: 20}
 		return map[string]bool{
 			"inside walkable": grid.CanWalk(inside.X, inside.Y),
-			"fence blocked":   !grid.CanWalk(sim.PadX+10, sim.PadY+10),
+			"fence blocked":   !grid.CanWalk(10, 10),
 			"path exists":     sim.FindPath(grid, outside, inside) != nil,
 		}, nil
 	}})
@@ -211,8 +211,8 @@ func TestPlaceFenceRun_RingPlacesTaggedSegmentsAndSealsThePen(t *testing.T) {
 // TestPlaceFenceRun_LineAndPost cover the non-ring vocabularies end to end.
 func TestPlaceFenceRun_LineAndPost(t *testing.T) {
 	w := buildFenceWorld(t)
-	ax, ay := tilePx(sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 5})
-	bx, by := tilePx(sim.TilePos{X: sim.PadX + 7, Y: sim.PadY + 5})
+	ax, ay := tilePx(sim.TilePos{X: 5, Y: 5})
+	bx, by := tilePx(sim.TilePos{X: 7, Y: 5})
 	res, err := w.Send(sim.PlaceFenceRun(fenceTestAssetID, ax, ay, bx, by, "tester"))
 	if err != nil {
 		t.Fatalf("line: %v", err)
@@ -226,7 +226,7 @@ func TestPlaceFenceRun_LineAndPost(t *testing.T) {
 		t.Errorf("line states = %v, want %v (end-left / h / end-right cells)", states, want)
 	}
 
-	px, py := tilePx(sim.TilePos{X: sim.PadX + 9, Y: sim.PadY + 9})
+	px, py := tilePx(sim.TilePos{X: 9, Y: 9})
 	res, err = w.Send(sim.PlaceFenceRun(fenceTestAssetID, px, py, px, py, "tester"))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -241,18 +241,18 @@ func TestPlaceFenceRun_LineAndPost(t *testing.T) {
 // building footprint, or an existing fence is refused naming the tile, and the
 // world is untouched — no partial run.
 func TestPlaceFenceRun_BlockedTilePlacesNothing(t *testing.T) {
-	water := sim.TilePos{X: sim.PadX + 12, Y: sim.PadY + 10}
+	water := sim.TilePos{X: 12, Y: 10}
 	w := buildFenceWorld(t, water)
 	// A house whose footprint covers (20..22, 20..22).
-	hx, hy := tilePx(sim.TilePos{X: sim.PadX + 21, Y: sim.PadY + 21})
+	hx, hy := tilePx(sim.TilePos{X: 21, Y: 21})
 	if _, err := w.Send(sim.CreateVillageObject("house", hx, hy, "", "tester")); err != nil {
 		t.Fatalf("house: %v", err)
 	}
 	// A PICKET fence line along y=30, x=30..33 — another asset's fence is just
 	// an obstacle to a ranch run (same-asset segments are shared instead; see
 	// TestPlaceFenceRun_ConnectsToExistingRun).
-	fx1, fy1 := tilePx(sim.TilePos{X: sim.PadX + 30, Y: sim.PadY + 30})
-	fx2, fy2 := tilePx(sim.TilePos{X: sim.PadX + 33, Y: sim.PadY + 30})
+	fx1, fy1 := tilePx(sim.TilePos{X: 30, Y: 30})
+	fx2, fy2 := tilePx(sim.TilePos{X: 33, Y: 30})
 	if _, err := w.Send(sim.PlaceFenceRun("picket", fx1, fy1, fx2, fy2, "tester")); err != nil {
 		t.Fatalf("picket fence: %v", err)
 	}
@@ -264,12 +264,12 @@ func TestPlaceFenceRun_BlockedTilePlacesNothing(t *testing.T) {
 		wantTile  sim.TilePos
 		blockedBy string
 	}{
-		{"water on the top edge", sim.TilePos{sim.PadX + 10, sim.PadY + 10}, sim.TilePos{sim.PadX + 13, sim.PadY + 12}, water, "water"},
-		{"house footprint under the left edge", sim.TilePos{sim.PadX + 20, sim.PadY + 18}, sim.TilePos{sim.PadX + 25, sim.PadY + 24}, sim.TilePos{sim.PadX + 20, sim.PadY + 20}, "footprint"},
-		{"another fence asset under the run", sim.TilePos{sim.PadX + 28, sim.PadY + 30}, sim.TilePos{sim.PadX + 35, sim.PadY + 30}, sim.TilePos{sim.PadX + 30, sim.PadY + 30}, "fence"},
+		{"water on the top edge", sim.TilePos{10, 10}, sim.TilePos{13, 12}, water, "water"},
+		{"house footprint under the left edge", sim.TilePos{20, 18}, sim.TilePos{25, 24}, sim.TilePos{20, 20}, "footprint"},
+		{"another fence asset under the run", sim.TilePos{28, 30}, sim.TilePos{35, 30}, sim.TilePos{30, 30}, "fence"},
 		// A corner off the map has no tile to name: the error says OffMap and carries the
 		// clamped pixel position instead.
-		{"off the map", sim.TilePos{-2, sim.PadY + 5}, sim.TilePos{sim.PadX + 2, sim.PadY + 5}, sim.TilePos{}, "bounds"},
+		{"off the map", sim.TilePos{sim.StartMapX - 2, 5}, sim.TilePos{2, 5}, sim.TilePos{}, "bounds"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -295,8 +295,8 @@ func TestPlaceFenceRun_BlockedTilePlacesNothing(t *testing.T) {
 func TestPlaceFenceRun_Guards(t *testing.T) {
 	w := buildFenceWorld(t)
 	before := countObjects(t, w)
-	ax, ay := tilePx(sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 5})
-	bx, by := tilePx(sim.TilePos{X: sim.PadX + 8, Y: sim.PadY + 8})
+	ax, ay := tilePx(sim.TilePos{X: 5, Y: 5})
+	bx, by := tilePx(sim.TilePos{X: 8, Y: 8})
 
 	if _, err := w.Send(sim.PlaceFenceRun("nope", ax, ay, bx, by, "tester")); !errors.Is(err, sim.ErrUnknownAsset) {
 		t.Errorf("unknown asset err = %v", err)
@@ -325,8 +325,8 @@ func TestPlaceFenceRun_Guards(t *testing.T) {
 	}
 	// A ring over nearly the whole grid is 752 segments > cap (and every tile
 	// of it is in bounds, so the cap — not the bounds check — is what refuses).
-	cx, cy := tilePx(sim.TilePos{X: 1, Y: 1})
-	dx, dy := tilePx(sim.TilePos{X: sim.StartMapW - 1, Y: sim.StartMapH - 1})
+	cx, cy := tilePx(sim.TilePos{X: -99, Y: -135})
+	dx, dy := tilePx(sim.TilePos{X: sim.StartMapX + sim.StartMapW - 1, Y: sim.StartMapY + sim.StartMapH - 1})
 	if _, err := w.Send(sim.PlaceFenceRun(fenceTestAssetID, cx, cy, dx, dy, "tester")); !errors.Is(err, sim.ErrFenceRunTooLarge) {
 		t.Errorf("oversized run err = %v, want sim.ErrFenceRunTooLarge", err)
 	}
@@ -346,14 +346,14 @@ func TestPlaceFenceRun_Guards(t *testing.T) {
 // run is sim.ErrFenceRunNotFound.
 func TestDeleteFenceRun_RemovesExactlyTheRun(t *testing.T) {
 	w := buildFenceWorld(t)
-	ax, ay := tilePx(sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 10})
-	bx, by := tilePx(sim.TilePos{X: sim.PadX + 13, Y: sim.PadY + 12})
+	ax, ay := tilePx(sim.TilePos{X: 10, Y: 10})
+	bx, by := tilePx(sim.TilePos{X: 13, Y: 12})
 	r1, err := w.Send(sim.PlaceFenceRun(fenceTestAssetID, ax, ay, bx, by, "tester"))
 	if err != nil {
 		t.Fatalf("run 1: %v", err)
 	}
-	cx, cy := tilePx(sim.TilePos{X: sim.PadX + 20, Y: sim.PadY + 10})
-	dx, dy := tilePx(sim.TilePos{X: sim.PadX + 23, Y: sim.PadY + 12})
+	cx, cy := tilePx(sim.TilePos{X: 20, Y: 10})
+	dx, dy := tilePx(sim.TilePos{X: 23, Y: 12})
 	r2, err := w.Send(sim.PlaceFenceRun(fenceTestAssetID, cx, cy, dx, dy, "tester"))
 	if err != nil {
 		t.Fatalf("run 2: %v", err)
@@ -394,7 +394,7 @@ func TestDeleteFenceRun_RemovesExactlyTheRun(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		return []int{gone, kept, map[bool]int{true: 1, false: 0}[grid.CanWalk(sim.PadX+10, sim.PadY+10)]}, nil
+		return []int{gone, kept, map[bool]int{true: 1, false: 0}[grid.CanWalk(10, 10)]}, nil
 	}})
 	if err != nil {
 		t.Fatalf("inspect: %v", err)
@@ -446,7 +446,7 @@ func fenceStates(t *testing.T, w *sim.World, tiles []sim.TilePos) ([]string, [][
 // (still standing for run 1, end cap restored); deleting the first removes it.
 func TestPlaceFenceRun_ConnectsToExistingRun(t *testing.T) {
 	w := buildFenceWorld(t)
-	tp := func(x, y int) sim.TilePos { return sim.TilePos{X: sim.PadX + x, Y: sim.PadY + y} }
+	tp := func(x, y int) sim.TilePos { return sim.TilePos{X: x, Y: y} }
 	ax, ay := tilePx(tp(10, 10))
 	bx, by := tilePx(tp(13, 10))
 	r1, err := w.Send(sim.PlaceFenceRun(fenceTestAssetID, ax, ay, bx, by, "tester"))
@@ -535,7 +535,7 @@ func TestPlaceFenceRun_ConnectsToExistingRun(t *testing.T) {
 // straight fallback) and the new corners resolve against it.
 func TestPlaceFenceRun_PenAttachedToLine(t *testing.T) {
 	w := buildFenceWorld(t)
-	tp := func(x, y int) sim.TilePos { return sim.TilePos{X: sim.PadX + x, Y: sim.PadY + y} }
+	tp := func(x, y int) sim.TilePos { return sim.TilePos{X: x, Y: y} }
 	ax, ay := tilePx(tp(10, 10))
 	bx, by := tilePx(tp(16, 10))
 	if _, err := w.Send(sim.PlaceFenceRun(fenceTestAssetID, ax, ay, bx, by, "tester")); err != nil {
@@ -578,7 +578,7 @@ func TestPlaceFenceRun_PenAttachedToLine(t *testing.T) {
 // becomes a right end cap, the tile right of it a left end cap.
 func TestDeleteVillageObject_RecapsFenceNeighbours(t *testing.T) {
 	w := buildFenceWorld(t)
-	tp := func(x, y int) sim.TilePos { return sim.TilePos{X: sim.PadX + x, Y: sim.PadY + y} }
+	tp := func(x, y int) sim.TilePos { return sim.TilePos{X: x, Y: y} }
 	ax, ay := tilePx(tp(10, 10))
 	bx, by := tilePx(tp(14, 10))
 	r, err := w.Send(sim.PlaceFenceRun(fenceTestAssetID, ax, ay, bx, by, "tester"))
@@ -615,7 +615,7 @@ func attachFenceSegmentTo(t *testing.T, w *sim.World, segment, parent sim.Villag
 // bookkeeping would skip it (code_review, LLM-638).
 func TestDeleteVillageObject_CascadedFenceSegmentRecaps(t *testing.T) {
 	w := buildFenceWorld(t)
-	tp := func(x, y int) sim.TilePos { return sim.TilePos{X: sim.PadX + x, Y: sim.PadY + y} }
+	tp := func(x, y int) sim.TilePos { return sim.TilePos{X: x, Y: y} }
 	ax, ay := tilePx(tp(10, 10))
 	bx, by := tilePx(tp(14, 10))
 	r, err := w.Send(sim.PlaceFenceRun(fenceTestAssetID, ax, ay, bx, by, "tester"))
@@ -651,7 +651,7 @@ func TestDeleteVillageObject_CascadedFenceSegmentRecaps(t *testing.T) {
 // surviving neighbours re-resolved.
 func TestDeleteFenceRun_CascadedSegmentRecaps(t *testing.T) {
 	w := buildFenceWorld(t)
-	tp := func(x, y int) sim.TilePos { return sim.TilePos{X: sim.PadX + x, Y: sim.PadY + y} }
+	tp := func(x, y int) sim.TilePos { return sim.TilePos{X: x, Y: y} }
 	// Run A: (10..12, 10). Run B: a lone post at (12, 12) below the line's end,
 	// then attached to A's end segment so deleting A cascades to it.
 	ax, ay := tilePx(tp(10, 10))

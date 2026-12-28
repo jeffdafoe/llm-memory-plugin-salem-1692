@@ -131,7 +131,7 @@ func wrightWithInnkeeper() *sim.Snapshot {
 		DisplayName:       "Hannah Boggs",
 		Role:              "innkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 20, Y: 10},
+		Pos:               sim.TilePos{X: -80, Y: -126},
 		WorkStructureID:   "inn",
 		InsideStructureID: "inn",
 		CurrentHuddleID:   "h1",
@@ -141,7 +141,7 @@ func wrightWithInnkeeper() *sim.Snapshot {
 		Acquaintances:     map[string]sim.Acquaintance{"Lewis Walker": {}},
 	}
 	lewis := snap.Actors["lewis"]
-	lewis.Pos = sim.TilePos{X: 20, Y: 11}
+	lewis.Pos = sim.TilePos{X: -80, Y: -125}
 	lewis.InsideStructureID = "inn"
 	lewis.CurrentHuddleID = "h1"
 	lewis.Inventory[sim.WhetstoneKind] = 1

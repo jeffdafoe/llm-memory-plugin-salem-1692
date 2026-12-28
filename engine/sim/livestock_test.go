@@ -49,7 +49,7 @@ func buildDairyWorld(t *testing.T) *sim.World {
 	handles.Sprites.Seed(map[sim.SpriteID]*sim.Sprite{
 		cowSpriteID: {ID: cowSpriteID, Name: "Cow (white)", Behaviors: []string{sim.BehaviorGrazer, sim.BehaviorAmbient}},
 	})
-	base := sim.Position{X: sim.PadX + 20, Y: sim.PadY + 20}
+	base := sim.Position{X: 20, Y: 20}
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		dairyID: {
 			ID: dairyID, DisplayName: "Elizabeth Ellis", Kind: sim.KindNPCShared, LLMAgent: "salem-vendor",
@@ -225,7 +225,7 @@ func TestMilking_Gates(t *testing.T) {
 	t.Run("only the heifer in reach", func(t *testing.T) {
 		w := buildDairyWorld(t)
 		if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-			world.Actors[milkCow].Pos = sim.Position{X: sim.PadX + 40, Y: sim.PadY + 40}
+			world.Actors[milkCow].Pos = sim.Position{X: 40, Y: 40}
 			return nil, nil
 		}}); err != nil {
 			t.Fatal(err)
@@ -255,7 +255,7 @@ func TestMilking_Gates(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-			world.Actors[milkCow].Pos = sim.Position{X: sim.PadX + 40, Y: sim.PadY + 40}
+			world.Actors[milkCow].Pos = sim.Position{X: 40, Y: 40}
 			return nil, nil
 		}}); err != nil {
 			t.Fatal(err)
@@ -363,7 +363,7 @@ func TestGrazer_HoldsAnAnimalBeingMilked(t *testing.T) {
 
 func TestMoveTo_WalksToTheCowByName(t *testing.T) {
 	w := buildDairyWorld(t)
-	far := sim.Position{X: sim.PadX + 30, Y: sim.PadY + 30}
+	far := sim.Position{X: 30, Y: 30}
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.Actors[dairyID].Pos = far
 		return nil, nil

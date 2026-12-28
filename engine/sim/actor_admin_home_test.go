@@ -29,8 +29,8 @@ func buildHomeAnchorWorld(t *testing.T) *sim.World {
 		return sim.WorldPos{X: c.X, Y: c.Y}
 	}
 	handles.VillageObjects.Seed(map[sim.VillageObjectID]*sim.VillageObject{
-		"home":     {ID: "home", AssetID: "home-asset", Pos: worldPos(sim.GridPoint{X: sim.PadX + 5, Y: sim.PadY + 5})},
-		"barracks": {ID: "barracks", AssetID: "barracks-asset", Pos: worldPos(sim.GridPoint{X: sim.PadX + 10, Y: sim.PadY + 10})},
+		"home":     {ID: "home", AssetID: "home-asset", Pos: worldPos(sim.GridPoint{X: 5, Y: 5})},
+		"barracks": {ID: "barracks", AssetID: "barracks-asset", Pos: worldPos(sim.GridPoint{X: 10, Y: 10})},
 	})
 	handles.Structures.Seed(map[sim.StructureID]*sim.Structure{
 		"home":     {ID: "home", DisplayName: "House"},
@@ -38,7 +38,7 @@ func buildHomeAnchorWorld(t *testing.T) *sim.World {
 	})
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"npc": {ID: "npc", DisplayName: "Nathan", Kind: sim.KindNPCStateful,
-			State: sim.StateIdle, Pos: sim.TilePos{X: sim.PadX + 7, Y: sim.PadY + 7}},
+			State: sim.StateIdle, Pos: sim.TilePos{X: 7, Y: 7}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {

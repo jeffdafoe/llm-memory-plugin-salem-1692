@@ -41,7 +41,7 @@ func newCreatePCWorld(t *testing.T, withLodging bool) *sim.World {
 			// The inn's pixel anchor is what CreatePC reads (via
 			// villageObjectForStructure → vobj.Pos.Tile()), since ZBBS-WORK-342
 			// dropped the redundant Structure.Position field. World pixel
-			// (256, 256) → padded tile (PadX+8, PadY+8) — far enough from the
+			// (256, 256) → tile (8, 8) — far enough from the
 			// origin that any future arrived-at-loiter-pin assertion can
 			// distinguish "actor at the inn" from a zero-value default.
 			// "inn-asset" is also seeded so villageObjectForStructure's asset

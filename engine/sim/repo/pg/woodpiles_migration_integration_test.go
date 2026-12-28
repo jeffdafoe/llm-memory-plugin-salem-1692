@@ -210,15 +210,15 @@ func TestTheBuyersPiles_Integration(t *testing.T) {
 		}
 		// From one side of it to the other, and from before it to behind it: round its ground.
 		at := pile.Pos.Tile()
-		x, y := at.X-sim.PadX, at.Y-sim.PadY
+		x, y := at.X, at.Y
 		walker := w.Actors[sawWalker]
 		for _, way := range [][4]int{{x - 3, y, x + 3, y}, {x, y + 3, x, y - 4}} {
-			walker.Pos, walker.MoveIntent = sim.VillageTile{X: way[0], Y: way[1]}.Grid(), nil
-			if _, err := sim.MoveActor(sawWalker, sim.NewPositionDestination(sim.VillageTile{X: way[2], Y: way[3]}.Grid()), false, time.Now().UTC()).Fn(w); err != nil || walker.MoveIntent == nil || len(walker.MoveIntent.Path) == 0 {
+			walker.Pos, walker.MoveIntent = sim.TilePos{X: way[0], Y: way[1]}, nil
+			if _, err := sim.MoveActor(sawWalker, sim.NewPositionDestination(sim.TilePos{X: way[2], Y: way[3]}), false, time.Now().UTC()).Fn(w); err != nil || walker.MoveIntent == nil || len(walker.MoveIntent.Path) == 0 {
 				t.Fatalf("%s: no way past the pile: %v", p.name, err)
 			}
 			for _, step := range walker.MoveIntent.Path {
-				if sx, sy := step.X-sim.PadX, step.Y-sim.PadY; sx >= x-1 && sx <= x+1 && sy <= y && sy >= y-asset.FootprintTop {
+				if sx, sy := step.X, step.Y; sx >= x-1 && sx <= x+1 && sy <= y && sy >= y-asset.FootprintTop {
 					t.Errorf("%s: the way goes through the pile at (%d, %d)", p.name, sx, sy)
 				}
 			}
@@ -291,7 +291,7 @@ func TestTheMillersPile_Integration(t *testing.T) {
 		t.Fatal("no way to his pile")
 	}
 	him.Pos, him.MoveIntent = him.MoveIntent.Path[len(him.MoveIntent.Path)-1], nil
-	if x, y := him.Pos.X-sim.PadX, him.Pos.Y-sim.PadY; x < 96 || x > 98 || y != -66 {
+	if x, y := him.Pos.X, him.Pos.Y; x < 96 || x > 98 || y != -66 {
 		t.Errorf("he stands at (%d, %d), want right before the pile", x, y)
 	}
 	if _, got, row := sim.ResolveGatherSource(w.VillageObjects, w.Assets, him.Pos, miller, "", nil, sim.ForageItems(him.RestockPolicy)); got == nil || got.ID != pile || row == nil {

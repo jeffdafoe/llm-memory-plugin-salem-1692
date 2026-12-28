@@ -69,8 +69,7 @@ func _build() -> void:
     _world.map_data = map
     _world.map_width = W
     _world.map_height = H
-    _world.pad_x = 0
-    _world.pad_y = 0
+    _world.first_tile = Vector2i.ZERO
     _world.objects_node = Node2D.new()
     _world.objects_node.y_sort_enabled = true
     _world.add_child(_world.objects_node)

@@ -104,7 +104,7 @@ func (b *builder) placeSquare() error {
 		}
 	}
 	for try := 0; try < draws; try++ {
-		t := sim.TilePos{X: mapW*3/10 + b.rng.IntN(mapW*4/10), Y: mapH*3/10 + b.rng.IntN(mapH*4/10)}
+		t := sim.TilePos{X: west + mapW*3/10 + b.rng.IntN(mapW*4/10), Y: north + mapH*3/10 + b.rng.IntN(mapH*4/10)}
 		if b.shore[cell(t)] < 14 {
 			continue
 		}
@@ -130,12 +130,12 @@ func (b *builder) placeSquare() error {
 // be come to by road.
 func (b *builder) open(r rect, m int) bool {
 	g := r.grow(m)
-	if g.x0 < 2 || g.y0 < 2 || g.x1 > mapW-3 || g.y1 > mapH-3 {
+	if g.x0 < west+2 || g.y0 < north+2 || g.x1 > east-2 || g.y1 > south-2 {
 		return false
 	}
 	for y := g.y0; y <= g.y1; y++ {
 		for x := g.x0; x <= g.x1; x++ {
-			i := y*mapW + x
+			i := cell(sim.TilePos{X: x, Y: y})
 			if b.used[i] || !b.inReach[i] {
 				return false
 			}
@@ -149,7 +149,7 @@ func (b *builder) place(id sim.VillageObjectID, w want) error {
 	a := b.asset(id)
 	best, at := noTile, sim.TilePos{}
 	for i := 0; i < draws; i++ {
-		t := sim.TilePos{X: b.rng.IntN(mapW), Y: b.rng.IntN(mapH)}
+		t := sim.TilePos{X: west + b.rng.IntN(mapW), Y: north + b.rng.IntN(mapH)}
 		s := w(t)
 		if s == noTile {
 			continue
@@ -174,7 +174,7 @@ func (b *builder) placeBlock(f *block, what string, lo, hi float64) error {
 	w, h := f.from.x1-f.from.x0, f.from.y1-f.from.y0
 	best := noTile
 	for i := 0; i < draws; i++ {
-		r := rect{x0: b.rng.IntN(mapW), y0: b.rng.IntN(mapH)}
+		r := rect{x0: west + b.rng.IntN(mapW), y0: north + b.rng.IntN(mapH)}
 		r.x1, r.y1 = r.x0+w, r.y0+h
 		d := dist(b.square, r.center())
 		s := 3*max(0, lo-d) + 2*max(0, d-hi) + 20*b.rng.Float64()
@@ -421,7 +421,7 @@ func (b *builder) placeActors(reached []bool) (map[sim.ActorID]sim.TilePos, erro
 func nearest(t sim.TilePos, marked []bool) sim.TilePos {
 	best, least := t, math.Inf(1)
 	for i, ok := range marked {
-		n := sim.TilePos{X: i % mapW, Y: i / mapW}
+		n := tileAt(i)
 		if d := dist(t, n); ok && d < least {
 			best, least = n, d
 		}

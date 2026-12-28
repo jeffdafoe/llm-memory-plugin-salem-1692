@@ -89,7 +89,7 @@ func wornForgeSnapshot(smith *sim.ActorSnapshot, wear int) (*sim.Snapshot, sim.A
 		forge    = sim.StructureID("crane_forge")
 	)
 	now := 600 // 10:00 — on shift
-	josiah := distributorKeeper(sim.TilePos{X: 41, Y: 40}, "")
+	josiah := distributorKeeper(sim.TilePos{X: -59, Y: -96}, "")
 	josiah.Inventory = map[sim.ItemKind]int{"water": 20, "linens": 8}
 	vobjs, structs := distributorObjects()
 	vobjs[sim.VillageObjectID(forge)] = &sim.VillageObject{

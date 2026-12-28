@@ -45,7 +45,7 @@ func buyerAwaitingUndeliveredOrder() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 		DisplayName:       "Elizabeth Ellis",
 		Role:              "farmer",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 40, Y: 40},
+		Pos:               sim.TilePos{X: -60, Y: -96},
 		InsideStructureID: home,
 		Coins:             73,
 		Needs:             map[sim.NeedKey]int{},
@@ -59,7 +59,7 @@ func buyerAwaitingUndeliveredOrder() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 		DisplayName:       "Ezekiel Crane",
 		Role:              "blacksmith",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 80, Y: 80},
+		Pos:               sim.TilePos{X: -20, Y: -56},
 		InsideStructureID: forge,
 		Needs:             map[sim.NeedKey]int{},
 	}

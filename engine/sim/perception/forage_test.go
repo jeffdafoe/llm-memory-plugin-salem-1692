@@ -655,7 +655,7 @@ func forageBushAt(owner sim.ActorID, item sim.ItemKind, avail int, anchor sim.Ti
 // will actually walk. Ripe counts still describe the whole plot (14), not just the
 // steerable part: the counts report the farm, the handle reports the errand.
 func TestBuildForage_SkipsBushTheGrowerAlreadyStandsAt(t *testing.T) {
-	anchorA := sim.TilePos{X: 10, Y: 87}
+	anchorA := sim.TilePos{X: -90, Y: -49}
 	subj := &sim.ActorSnapshot{
 		Pos:           bushPin(anchorA), // standing exactly where move_to parks him at bushA
 		Inventory:     map[sim.ItemKind]int{"wheat": 0},
@@ -666,7 +666,7 @@ func TestBuildForage_SkipsBushTheGrowerAlreadyStandsAt(t *testing.T) {
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{"moses": subj},
 		VillageObjects: map[sim.VillageObjectID]*sim.VillageObject{
 			"bushA": forageBushAt("moses", "wheat", 9, anchorA),
-			"bushB": forageBushAt("moses", "wheat", 5, sim.TilePos{X: 40, Y: 40}),
+			"bushB": forageBushAt("moses", "wheat", 5, sim.TilePos{X: -60, Y: -96}),
 		},
 		Assets:            bushAssets(),
 		RestockReorderPct: 25,
@@ -695,7 +695,7 @@ func TestBuildForage_SkipsBushTheGrowerAlreadyStandsAt(t *testing.T) {
 // name. The handle must be empty and AtRipeBush set, so render can say where he is
 // instead of emitting a move_to the command would bounce.
 func TestBuildForage_AllRipeBushesUnderfoot_FlagsInsteadOfSteering(t *testing.T) {
-	anchor := sim.TilePos{X: 10, Y: 87}
+	anchor := sim.TilePos{X: -90, Y: -49}
 	subj := &sim.ActorSnapshot{
 		Pos:           bushPin(anchor),
 		Inventory:     map[sim.ItemKind]int{"wheat": 0},
@@ -732,7 +732,7 @@ func TestBuildForage_AllRipeBushesUnderfoot_FlagsInsteadOfSteering(t *testing.T)
 // pin would silently strip the only handle a grower had.
 func TestBuildForage_BushWithNoAsset_StillSteers(t *testing.T) {
 	subj := &sim.ActorSnapshot{
-		Pos:           bushPin(sim.TilePos{X: 10, Y: 87}),
+		Pos:           bushPin(sim.TilePos{X: -90, Y: -49}),
 		Inventory:     map[sim.ItemKind]int{"wheat": 0},
 		RestockPolicy: foragePolicy("wheat", 30),
 		KnownPlaces:   remembersGather("wheat", "bushA"),
@@ -796,7 +796,7 @@ func TestRenderForage_AtRipeBush_SaysStandingNotWalk(t *testing.T) {
 // steers nowhere.
 func TestBuildForage_ExplicitOffsetsButNoAsset_StillSteers(t *testing.T) {
 	zero := 0
-	anchor := sim.TilePos{X: 10, Y: 87}
+	anchor := sim.TilePos{X: -90, Y: -49}
 	subj := &sim.ActorSnapshot{
 		Pos:           anchor, // standing ON the explicit (0,0) override pin
 		Inventory:     map[sim.ItemKind]int{"wheat": 0},

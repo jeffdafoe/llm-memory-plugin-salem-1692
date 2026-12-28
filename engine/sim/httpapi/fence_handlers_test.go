@@ -35,7 +35,7 @@ func seedFenceAsset(t *testing.T, w *sim.World) {
 	}
 }
 
-// px is the world-pixel centre of padded tile (x, y).
+// px is the world-pixel centre of tile (x, y).
 func px(x, y int) (float64, float64) {
 	c := sim.TilePos{X: x, Y: y}.Center()
 	return c.X, c.Y
@@ -47,8 +47,8 @@ func TestHandleAdminFencePlace_RingThenDelete(t *testing.T) {
 	seedFenceAsset(t, w)
 	srv := NewServer(w, okAuth{})
 
-	x1, y1 := px(sim.PadX+10, sim.PadY+10)
-	x2, y2 := px(sim.PadX+13, sim.PadY+12)
+	x1, y1 := px(10, 10)
+	x2, y2 := px(13, 12)
 	body, _ := json.Marshal(map[string]any{"asset_id": "fence", "x1": x1, "y1": y1, "x2": x2, "y2": y2})
 	rec := post(t, srv, "/api/village/admin/fence/place", string(body))
 	if rec.Code != http.StatusOK {
@@ -99,7 +99,7 @@ func TestHandleAdminFencePlace_BlockedTileIs409(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &blocked); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	wantX, wantY := float64(2-sim.PadX)*sim.TileSize, float64(1-sim.PadY)*sim.TileSize
+	wantX, wantY := float64(2)*sim.TileSize, float64(1)*sim.TileSize
 	if blocked.X != wantX || blocked.Y != wantY || blocked.Error == "" {
 		t.Errorf("blocked = %+v, want tile origin (%v,%v) with an error message", blocked, wantX, wantY)
 	}
@@ -114,8 +114,8 @@ func TestHandleAdminFencePlace_BadInput(t *testing.T) {
 	seedAdmin(t, w, "admin-tester", "tester")
 	seedFenceAsset(t, w)
 	srv := NewServer(w, okAuth{})
-	x1, y1 := px(sim.PadX+10, sim.PadY+10)
-	x2, y2 := px(sim.PadX+13, sim.PadY+12)
+	x1, y1 := px(10, 10)
+	x2, y2 := px(13, 12)
 	cases := []struct {
 		name string
 		body map[string]any
@@ -146,7 +146,7 @@ func TestHandleAdminFencePlace_Forbidden(t *testing.T) {
 	w := seededWorld(t)
 	seedFenceAsset(t, w)
 	srv := NewServer(w, okAuth{})
-	x1, y1 := px(sim.PadX+10, sim.PadY+10)
+	x1, y1 := px(10, 10)
 	body, _ := json.Marshal(map[string]any{"asset_id": "fence", "x1": x1, "y1": y1, "x2": x1, "y2": y1})
 	if rec := post(t, srv, "/api/village/admin/fence/place", string(body)); rec.Code != http.StatusForbidden {
 		t.Errorf("place status = %d, want 403", rec.Code)

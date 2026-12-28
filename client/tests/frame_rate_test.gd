@@ -14,8 +14,7 @@ const FrameRate = preload("res://scripts/frame_rate.gd")
 
 class StubWorld:
     extends Node2D
-    var pad_x := 100
-    var pad_y := 136
+    var first_tile := Vector2i(-100, -136)
     var placed_objects := {}
 
 var _failures := 0

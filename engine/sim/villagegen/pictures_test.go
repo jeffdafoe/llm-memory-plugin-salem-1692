@@ -153,15 +153,16 @@ func checkSight(t *testing.T, m Map, l *Layout) {
 // Past the edge of the map the client repeats the last tile, for each tile of a wide
 // thing by itself.
 func TestDrawnTileAtTheEdge(t *testing.T) {
-	corner := sim.TilePos{}.Origin()
+	first := sim.TilePos{X: west, Y: north}
+	corner := first.Origin()
 	for _, c := range []struct {
 		dx, dy float64
 		want   sim.TilePos
 	}{
-		{10, 10, sim.TilePos{X: 0, Y: 0}},
-		{42, 10, sim.TilePos{X: 0, Y: 0}},
-		{10, 42, sim.TilePos{X: 0, Y: 0}},
-		{42 + 10, 42 + 10, sim.TilePos{X: 1, Y: 1}},
+		{10, 10, first},
+		{42, 10, first},
+		{10, 42, first},
+		{42 + 10, 42 + 10, sim.TilePos{X: west + 1, Y: north + 1}},
 	} {
 		if got := drawnTile(sim.WorldPos{X: corner.X + c.dx, Y: corner.Y + c.dy}); got != c.want {
 			t.Errorf("%v from the corner: tile %v is drawn, want %v", c, got, c.want)
@@ -185,7 +186,7 @@ func theOuthouse(t *testing.T, m Map) *sim.VillageObject {
 func TestGenerateFarOuthouse(t *testing.T) {
 	m := loadVillage(t)
 	far := theOuthouse(t, m)
-	far.Pos = sim.TilePos{X: 20, Y: mapH - 20}.Center()
+	far.Pos = sim.TilePos{X: west + 20, Y: south - 19}.Center()
 	least := mapW + mapH
 	for _, o := range m.Objects {
 		if m.Assets[o.AssetID].Category == catStructure && o.AttachedTo == "" {

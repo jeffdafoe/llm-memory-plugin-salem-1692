@@ -431,16 +431,19 @@ type ObjectDTO struct {
 // mapping is 100% client-side (a wang-corner blend renderer), so the server
 // ships only the grid + the metadata needed to place it; no legend.
 type TerrainDTO struct {
-	ContractVersion int    `json:"contract_version"`
-	MapW            int    `json:"map_w"`   // grid width in tiles (row stride)
-	MapH            int    `json:"map_h"`   // grid height in tiles
-	FirstX          int    `json:"first_x"` // the number of the north-west tile, the first in Data
-	FirstY          int    `json:"first_y"` // below 0 when the village has grown to the north
-	PadX            int    `json:"pad_x"`   // world (0,0) is tile (pad_x, pad_y), always
-	PadY            int    `json:"pad_y"`
-	TileSize        int    `json:"tile_size"` // world pixels per tile
-	Data            string `json:"data"`      // base64 of the flat map_w*map_h byte grid
-	Version         string `json:"version"`   // sha256 of the grid (hex), "" for none; a save sends it back as base
+	ContractVersion int `json:"contract_version"`
+	MapW            int `json:"map_w"`   // grid width in tiles (row stride)
+	MapH            int `json:"map_h"`   // grid height in tiles
+	FirstX          int `json:"first_x"` // the number of the north-west tile, the first in Data
+	FirstY          int `json:"first_y"`
+	// Always 0. A page from before LLM-1611 counts world (0,0) as the tile (pad_x, pad_y), so
+	// with these it takes the numbers as they are now when it loads the land again. They can
+	// go with the next change of ContractVersion.
+	PadX     int    `json:"pad_x"`
+	PadY     int    `json:"pad_y"`
+	TileSize int    `json:"tile_size"` // world pixels per tile
+	Data     string `json:"data"`      // base64 of the flat map_w*map_h byte grid
+	Version  string `json:"version"`   // sha256 of the grid (hex), "" for none; a save sends it back as base
 }
 
 // AssetDTO is one catalog entry in the GET /api/village/assets response — the

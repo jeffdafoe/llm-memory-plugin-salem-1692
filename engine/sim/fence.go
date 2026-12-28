@@ -213,7 +213,7 @@ func fenceSegmentPos(t TilePos, asset *Asset) WorldPos {
 	}
 }
 
-// fenceCornerTile converts one drag corner from world pixels to its padded
+// fenceCornerTile converts one drag corner from world pixels to its
 // tile, refusing a corner off the village's land with *FenceTileBlocked. The
 // pixel range is checked BEFORE the float→int conversion in WorldPos.Tile():
 // a finite value beyond the int range converts implementation-specifically in

@@ -37,7 +37,7 @@ func conserveKeeperAwayFromPost(inside sim.StructureID, coins int) (*sim.Snapsho
 		DisplayName:       "Josiah Thorne",
 		Role:              "shopkeeper",
 		State:             sim.StateIdle,
-		Pos:               sim.TilePos{X: 87, Y: 144},
+		Pos:               sim.TilePos{X: -13, Y: 8},
 		WorkStructureID:   store,
 		HomeStructureID:   home,
 		InsideStructureID: inside,
@@ -57,7 +57,7 @@ func conserveKeeperAwayFromPost(inside sim.StructureID, coins int) (*sim.Snapsho
 		Kind:            sim.KindNPCShared,
 		DisplayName:     "Moses James",
 		State:           sim.StateIdle,
-		Pos:             sim.TilePos{X: 20, Y: 100},
+		Pos:             sim.TilePos{X: -80, Y: -36},
 		WorkStructureID: farm,
 		Inventory:       map[sim.ItemKind]int{"wheat": 40},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{

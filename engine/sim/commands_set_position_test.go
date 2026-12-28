@@ -14,10 +14,10 @@ import (
 //
 //   - all-grass terrain
 //   - "hut": an OBSTACLE structure at world (320,320) — anchor tile
-//     (PadX+10, PadY+10), 3x3 footprint, door carved at the footprint's
+//     (10, 10), 3x3 footprint, door carved at the footprint's
 //     south edge (anchor + (0,1)). Interior tiles are unwalkable; the
 //     door tile is walkable and flips inside-structure attribution.
-//   - "walker": an actor parked at the pad origin on open ground.
+//   - "walker": an actor parked at world (0,0) on open ground.
 //
 // The returned eventRec captures every emitted event.
 func buildSetPositionTestWorld(t *testing.T) (*sim.World, context.CancelFunc, *eventRec) {
@@ -39,7 +39,7 @@ func buildSetPositionTestWorld(t *testing.T) (*sim.World, context.CancelFunc, *e
 		"hut": {ID: "hut", DisplayName: "Hut"},
 	})
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		"walker": {ID: "walker", DisplayName: "Walker", Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}},
+		"walker": {ID: "walker", DisplayName: "Walker", Pos: sim.TilePos{X: 0, Y: 0}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {
@@ -53,16 +53,16 @@ func buildSetPositionTestWorld(t *testing.T) (*sim.World, context.CancelFunc, *e
 }
 
 // hutAnchor is the hut's anchor tile: WorldToTile floors 320/32 = 10 onto
-// the pad origin. The 3x3 footprint covers anchor±1 on both axes; the door
+// world (0,0). The 3x3 footprint covers anchor±1 on both axes; the door
 // is carved at anchor + (0,1).
-var hutAnchor = sim.Position{X: sim.PadX + 10, Y: sim.PadY + 10}
+var hutAnchor = sim.Position{X: 10, Y: 10}
 
 // TestSetActorPosition_TeleportsToOpenGround: the happy path — position
 // lands, attribution stays outdoors, ActorTeleported fires once.
 func TestSetActorPosition_TeleportsToOpenGround(t *testing.T) {
 	w, cancel, rec := buildSetPositionTestWorld(t)
 	defer cancel()
-	target := sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5}
+	target := sim.Position{X: 5, Y: 5}
 
 	res, err := w.Send(sim.SetActorPosition("walker", target, time.Now()))
 	if err != nil {
@@ -72,8 +72,8 @@ func TestSetActorPosition_TeleportsToOpenGround(t *testing.T) {
 	if !ok {
 		t.Fatalf("result type = %T, want SetActorPositionResult", res)
 	}
-	if out.To != target || out.From != (sim.Position{X: sim.PadX, Y: sim.PadY}) {
-		t.Errorf("result = %+v, want from pad origin to %v", out, target)
+	if out.To != target || out.From != (sim.Position{X: 0, Y: 0}) {
+		t.Errorf("result = %+v, want from world (0,0) to %v", out, target)
 	}
 	if out.InsideStructureID != "" || out.MoveCancelled || out.LeftHuddleID != "" {
 		t.Errorf("result = %+v, want outdoors / no cancel / no huddle", out)
@@ -100,8 +100,8 @@ func TestSetActorPosition_RefusesUnwalkableTargets(t *testing.T) {
 	defer cancel()
 
 	for _, target := range []sim.Position{
-		hutAnchor,            // obstacle footprint interior
-		{X: -1, Y: sim.PadY}, // out of bounds
+		hutAnchor,                    // obstacle footprint interior
+		{X: sim.StartMapX - 1, Y: 0}, // out of bounds
 	} {
 		_, err := w.Send(sim.SetActorPosition("walker", target, time.Now()))
 		if !errors.Is(err, sim.ErrTileNotWalkable) {
@@ -110,7 +110,7 @@ func TestSetActorPosition_RefusesUnwalkableTargets(t *testing.T) {
 	}
 
 	snap := w.Published()
-	if got := snap.Actors["walker"].Pos; got != (sim.Position{X: sim.PadX, Y: sim.PadY}) {
+	if got := snap.Actors["walker"].Pos; got != (sim.Position{X: 0, Y: 0}) {
 		t.Errorf("walker moved to %v on a refused teleport", got)
 	}
 	if n := rec.countEvents(func(e sim.Event) bool {
@@ -126,7 +126,7 @@ func TestSetActorPosition_UnknownActor(t *testing.T) {
 	w, cancel, _ := buildSetPositionTestWorld(t)
 	defer cancel()
 
-	_, err := w.Send(sim.SetActorPosition("ghost", sim.Position{X: sim.PadX, Y: sim.PadY}, time.Now()))
+	_, err := w.Send(sim.SetActorPosition("ghost", sim.Position{X: 0, Y: 0}, time.Now()))
 	if !errors.Is(err, sim.ErrActorNotFound) {
 		t.Errorf("err = %v, want ErrActorNotFound", err)
 	}
@@ -158,7 +158,7 @@ func TestSetActorPosition_DoorTileAttributesInside(t *testing.T) {
 		t.Errorf("ActorInsideChanged{hut} count = %d, want 1", insideFlips)
 	}
 
-	res, err = w.Send(sim.SetActorPosition("walker", sim.Position{X: sim.PadX, Y: sim.PadY}, time.Now()))
+	res, err = w.Send(sim.SetActorPosition("walker", sim.Position{X: 0, Y: 0}, time.Now()))
 	if err != nil {
 		t.Fatalf("teleport back out: %v", err)
 	}
@@ -174,12 +174,12 @@ func TestSetActorPosition_CancelsInFlightWalk(t *testing.T) {
 	w, cancel, rec := buildSetPositionTestWorld(t)
 	defer cancel()
 
-	walkTarget := sim.Position{X: sim.PadX + 20, Y: sim.PadY + 20}
+	walkTarget := sim.Position{X: 20, Y: 20}
 	if _, err := w.Send(sim.MoveActor("walker", sim.NewPositionDestination(walkTarget), false, time.Now())); err != nil {
 		t.Fatalf("MoveActor: %v", err)
 	}
 
-	res, err := w.Send(sim.SetActorPosition("walker", sim.Position{X: sim.PadX + 3, Y: sim.PadY + 3}, time.Now()))
+	res, err := w.Send(sim.SetActorPosition("walker", sim.Position{X: 3, Y: 3}, time.Now()))
 	if err != nil {
 		t.Fatalf("SetActorPosition: %v", err)
 	}
@@ -214,7 +214,7 @@ func TestSetActorPosition_DisplacedActorLeavesHuddle(t *testing.T) {
 	now := time.Now().UTC()
 	huddleID := sim.HuddleID("h-teleport-1")
 
-	pin := sim.Position{X: sim.PadX + 2, Y: sim.PadY + 2}
+	pin := sim.Position{X: 2, Y: 2}
 	sceneRes, err := w.Send(sim.CreateScene("encounter", sim.NewAreaBound(pin, 3), now))
 	if err != nil {
 		t.Fatalf("CreateScene: %v", err)
@@ -234,7 +234,7 @@ func TestSetActorPosition_DisplacedActorLeavesHuddle(t *testing.T) {
 		t.Fatalf("seed huddle: %v", err)
 	}
 
-	res, err := w.Send(sim.SetActorPosition("walker", sim.Position{X: sim.PadX + 30, Y: sim.PadY + 30}, now.Add(time.Second)))
+	res, err := w.Send(sim.SetActorPosition("walker", sim.Position{X: 30, Y: 30}, now.Add(time.Second)))
 	if err != nil {
 		t.Fatalf("SetActorPosition: %v", err)
 	}

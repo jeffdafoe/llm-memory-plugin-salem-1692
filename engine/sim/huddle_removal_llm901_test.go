@@ -80,7 +80,7 @@ func TestVisitorCleanup_LeavesHuddle(t *testing.T) {
 			DisplayName: "Roger Standish the messenger",
 			Kind:        sim.KindNPCShared,
 			LLMAgent:    sim.VisitorAgentName,
-			Pos:         sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 5},
+			Pos:         sim.TilePos{X: 5, Y: 5},
 			Needs:       sim.SeedVisitorNeedsForTest(),
 			VisitorState: &sim.VisitorState{
 				Archetype: "messenger",
@@ -125,7 +125,7 @@ func TestVisitorCleanup_LastMemberConcludesHuddle(t *testing.T) {
 			DisplayName: "Roger Standish the messenger",
 			Kind:        sim.KindNPCShared,
 			LLMAgent:    sim.VisitorAgentName,
-			Pos:         sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 5},
+			Pos:         sim.TilePos{X: 5, Y: 5},
 			Needs:       sim.SeedVisitorNeedsForTest(),
 			VisitorState: &sim.VisitorState{
 				Archetype: "messenger",

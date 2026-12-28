@@ -53,10 +53,10 @@ func TestCartsMigration_CarriesTheOxCartOver(t *testing.T) {
 			t.Fatal(err)
 		}
 		c := carts["ox-cart"]
-		if len(carts) != 1 || c == nil || c.Kind != sim.CartKindOx || c.At != (sim.VillageTile{X: 12, Y: -30}).Grid() || c.Facing != "west" || len(c.Load) != 1 || c.Load["wood"] != 3 {
+		if len(carts) != 1 || c == nil || c.Kind != sim.CartKindOx || c.At != (sim.TilePos{X: 12, Y: -30}) || c.Facing != "west" || len(c.Load) != 1 || c.Load["wood"] != 3 {
 			t.Errorf("carried over as %s", blob)
 		}
-		if dest, err := decodeMoveDestination(walk); err != nil || dest.Kind != sim.MoveDestinationCart || dest.CartID != "ox-cart" || *dest.Position != (sim.VillageTile{X: 5, Y: 6}).Grid() {
+		if dest, err := decodeMoveDestination(walk); err != nil || dest.Kind != sim.MoveDestinationCart || dest.CartID != "ox-cart" || *dest.Position != (sim.TilePos{X: 5, Y: 6}) {
 			t.Errorf("his walk is %s, %v", walk, err)
 		}
 	}

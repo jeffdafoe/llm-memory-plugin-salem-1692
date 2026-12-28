@@ -97,7 +97,7 @@ func TestBuildRecoveryOptions_TiredWithHomeFires(t *testing.T) {
 // --- free rest spots ---
 
 func TestBuildRecoveryOptions_FreeRestSpot(t *testing.T) {
-	// Actor coords are padded internal-grid tiles, so express the actor's
+	// Actor coords are tiles, so express the actor's
 	// position through WorldToTile too (world origin) — the object at pixel
 	// (96,0) is then 3 tiles due east in the SAME space. Subtracting raw
 	// pixels from tiles would be the HOME-297 unit bug.

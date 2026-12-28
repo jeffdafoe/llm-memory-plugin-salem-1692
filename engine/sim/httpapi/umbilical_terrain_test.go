@@ -103,14 +103,14 @@ func (s *landStore) checkpoint(context.Context) error {
 }
 
 // landServer is a village with some grass, a road that leaves in the north at columns 50 and
-// 51, and a brook in the west at row 80.
+// 51, and a brook in the west at row 60.
 func landServer(t *testing.T) (*Server, *landStore, func(path, body string, want int) map[string]any, func() umbilicalLandDTO) {
 	t.Helper()
 	srv, h := controlServer(t, operatorPerms)
 	land := &sim.Terrain{Area: sim.StartArea(), Data: land(sim.TerrainLightGrass)}
-	for y := range 30 {
-		land.Data[land.Index(50, y)], land.Data[land.Index(51, y)] = sim.TerrainDirt, sim.TerrainDirt
-		land.Data[land.Index(y, 80)] = sim.TerrainShallowWater
+	for n := range 30 {
+		land.Data[land.Index(50, land.Y+n)], land.Data[land.Index(51, land.Y+n)] = sim.TerrainDirt, sim.TerrainDirt
+		land.Data[land.Index(land.X+n, 60)] = sim.TerrainShallowWater
 	}
 	if _, err := srv.world.Send(sim.SetTerrain(land)); err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func tileOf(l umbilicalLandDTO, x, y int) string {
 func TestUmbilicalTerrain(t *testing.T) {
 	_, store, post, read := landServer(t)
 	before := read()
-	if before.Land != (areaDTO{W: sim.StartMapW, H: sim.StartMapH}) || before.Part != before.Land || len(before.Rows) != sim.StartMapH || before.Legend["1"] == "" {
+	if before.Land != (areaDTO{X: sim.StartMapX, Y: sim.StartMapY, W: sim.StartMapW, H: sim.StartMapH}) || before.Part != before.Land || len(before.Rows) != sim.StartMapH || before.Legend["1"] == "" {
 		t.Errorf("the land is %+v, the part %+v, %d rows", before.Land, before.Part, len(before.Rows))
 	}
 	same := func(what string) {
@@ -167,7 +167,7 @@ func TestUmbilicalTerrain(t *testing.T) {
 	dry := post("/grow", grow(before.Version, true), http.StatusOK)
 	same("a dry run")
 	if fmt.Sprint(dry["edge"]) != "[map[from:50 goes_on:true kind:road to:51]]" || dry["version"] != before.Version || dry["dry_run"] != true ||
-		fmt.Sprint(dry["land"]) != "map[h:224 w:260 x:0 y:-20]" || fmt.Sprint(dry["added"]) != "map[h:20 w:260 x:0 y:-20]" {
+		fmt.Sprint(dry["land"]) != "map[h:224 w:260 x:-100 y:-156]" || fmt.Sprint(dry["added"]) != "map[h:20 w:260 x:-100 y:-156]" {
 		t.Errorf("the dry run says %v", dry)
 	}
 	post("/grow", grow("older", false), http.StatusConflict)
@@ -179,10 +179,10 @@ func TestUmbilicalTerrain(t *testing.T) {
 
 	grown := post("/grow", grow(before.Version, false), http.StatusOK)
 	now := read()
-	if now.Version != grown["version"] || now.Version == before.Version || now.Land != (areaDTO{Y: -20, W: 260, H: 224}) || store.land.Version() != now.Version {
+	if now.Version != grown["version"] || now.Version == before.Version || now.Land != (areaDTO{X: -100, Y: -156, W: 260, H: 224}) || store.land.Version() != now.Version {
 		t.Errorf("after the growth: %+v, and the answer was %v", now.Land, grown)
 	}
-	if tileOf(now, 50, -20) != "1" || tileOf(now, 49, -20) != "3" || tileOf(now, 51, 3) != "1" {
+	if tileOf(now, 50, -156) != "1" || tileOf(now, 49, -156) != "3" || tileOf(now, 51, -133) != "1" {
 		t.Error("the road does not go on to the new edge")
 	}
 	// Written for the land before the growth.
@@ -196,29 +196,29 @@ func TestUmbilicalTerrain(t *testing.T) {
 		return fmt.Sprintf(`{"x":%d,"y":%d,"rows":%s,"base":%q,"dry_run":%v}`, x, y, list, base, dry)
 	}
 	writes := len(store.writes)
-	if out := post("/paint", paint(10, -1, now.Version, true, "666", ".6."), http.StatusOK); out["changed"] != 4.0 || out["version"] != now.Version {
+	if out := post("/paint", paint(10, -137, now.Version, true, "666", ".6."), http.StatusOK); out["changed"] != 4.0 || out["version"] != now.Version {
 		t.Errorf("the dry run says %v", out)
 	}
 	if read().Version != now.Version || store.land.Version() != now.Version || len(store.writes) != writes {
 		t.Error("a dry run painted")
 	}
-	painted := post("/paint", paint(10, -1, now.Version, false, "666", ".6."), http.StatusOK)
+	painted := post("/paint", paint(10, -137, now.Version, false, "666", ".6."), http.StatusOK)
 	now = read()
-	if painted["changed"] != 4.0 || now.Version != painted["version"] || tileOf(now, 10, -1) != "6" || tileOf(now, 11, 0) != "6" || tileOf(now, 10, 0) != "2" || store.land.Version() != now.Version {
+	if painted["changed"] != 4.0 || now.Version != painted["version"] || tileOf(now, 10, -137) != "6" || tileOf(now, 11, -136) != "6" || tileOf(now, 10, -136) != "2" || store.land.Version() != now.Version {
 		t.Errorf("painted: %v", painted)
 	}
 	// The same again changes nothing, and nothing is stored.
 	store.fail = func(what string) string { t.Errorf("%s of land that is there already", what); return "" }
-	if out := post("/paint", paint(10, -1, now.Version, false, "666"), http.StatusOK); out["changed"] != 0.0 || out["version"] != now.Version {
+	if out := post("/paint", paint(10, -137, now.Version, false, "666"), http.StatusOK); out["changed"] != 0.0 || out["version"] != now.Version {
 		t.Errorf("painted again: %v", out)
 	}
 	store.fail = nil
-	post("/paint", paint(-1, 0, now.Version, false, "6"), http.StatusBadRequest)
+	post("/paint", paint(-101, 0, now.Version, false, "6"), http.StatusBadRequest)
 	post("/paint", paint(0, 0, now.Version, false, "x"), http.StatusBadRequest)
 	post("/paint", fmt.Sprintf(`{"rows":["6"],"base":%q}`, now.Version), http.StatusBadRequest)
 
 	undo := func(base string, more string) string { return fmt.Sprintf(`{"base":%q%s}`, base, more) }
-	if out := post("/undo-grow", undo(now.Version, `,"dry_run":true`), http.StatusOK); out["painted"] != 1.0 || fmt.Sprint(out["land"]) != "map[h:204 w:260 x:0 y:0]" {
+	if out := post("/undo-grow", undo(now.Version, `,"dry_run":true`), http.StatusOK); out["painted"] != 1.0 || fmt.Sprint(out["land"]) != "map[h:204 w:260 x:-100 y:-136]" {
 		t.Errorf("the dry run says %v", out)
 	}
 	if len(store.checkpoints) != 0 || read().Version != now.Version {
@@ -227,7 +227,7 @@ func TestUmbilicalTerrain(t *testing.T) {
 	post("/undo-grow", undo(before.Version, ""), http.StatusConflict)
 	out := post("/undo-grow", undo(now.Version, ""), http.StatusOK)
 	now = read()
-	if now.Land != before.Land || now.Version != out["version"] || tileOf(now, 11, 0) != "6" || store.land.Version() != now.Version || len(store.growths) != 0 {
+	if now.Land != before.Land || now.Version != out["version"] || tileOf(now, 11, -136) != "6" || store.land.Version() != now.Version || len(store.growths) != 0 {
 		t.Errorf("after undo-grow: %+v; %v", now.Land, out)
 	}
 	if len(store.checkpoints) != 1 || store.checkpoints[0] != sim.StartArea() {
@@ -252,7 +252,7 @@ func TestUmbilicalTerrain_TwoGrowths(t *testing.T) {
 		out := post("/grow", fmt.Sprintf(`{"side":%q,"count":7,"base":%q}`, side, versions[len(versions)-1]), http.StatusOK)
 		versions = append(versions, out["version"].(string))
 	}
-	if now := read(); now.Land != (areaDTO{X: -7, W: 267, H: 211}) || tileOf(now, -7, 80) != "5" {
+	if now := read(); now.Land != (areaDTO{X: -107, Y: -136, W: 267, H: 211}) || tileOf(now, -107, 60) != "5" {
 		t.Errorf("after both: %+v", now.Land)
 	}
 	for i := len(versions) - 1; i > 0; i-- {
@@ -274,10 +274,10 @@ func TestUmbilicalTerrain_UndoRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	stand(sim.TilePos{X: 9, Y: -3})
+	stand(sim.TilePos{X: 9, Y: -139})
 	for _, dry := range []bool{true, false} {
 		out := post("/undo-grow", fmt.Sprintf(`{"base":%q,"dry_run":%v}`, grown, dry), http.StatusConflict)
-		if text := fmt.Sprint(out["error"]); !strings.Contains(text, "(9, -3)") {
+		if text := fmt.Sprint(out["error"]); !strings.Contains(text, "(9, -139)") {
 			t.Errorf("the refusal says %q", text)
 		}
 	}
@@ -541,8 +541,8 @@ func TestUmbilicalTerrain_WhoAndWhat(t *testing.T) {
 	srv, _, post, read := landServer(t)
 	h = srv.Handler()
 	var part umbilicalLandDTO
-	rec := req(t, h, landRoute+"?x=49&y=-5&w=4&h=7", "tok")
-	if err := json.Unmarshal(rec.Body.Bytes(), &part); err != nil || part.Part != (areaDTO{X: 49, Y: 0, W: 4, H: 2}) || strings.Join(part.Rows, " ") != "2112 2112" {
+	rec := req(t, h, landRoute+"?x=49&y=-141&w=4&h=7", "tok")
+	if err := json.Unmarshal(rec.Body.Bytes(), &part); err != nil || part.Part != (areaDTO{X: 49, Y: -136, W: 4, H: 2}) || strings.Join(part.Rows, " ") != "2112 2112" {
 		t.Errorf("a part = %d %.300s", rec.Code, rec.Body)
 	}
 	for _, bad := range []string{"?x=1", "?x=1&y=1&w=0&h=1", "?x=a&y=1&w=1&h=1", "?x=900&y=1&w=1&h=1", "?x=9223372036854775807&y=1&w=9223372036854775807&h=1"} {

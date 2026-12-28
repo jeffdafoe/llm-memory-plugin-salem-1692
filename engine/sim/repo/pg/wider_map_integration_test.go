@@ -144,20 +144,20 @@ func checkRoadsIn(t *testing.T, land []byte) {
 		for i := range n {
 			p := at(i)
 			was := on
-			on = land[p.Y*sim.StartMapW+p.X] == sim.TerrainDirt
+			on = land[sim.StartArea().Index(p.X, p.Y)] == sim.TerrainDirt
 			if on && !was {
 				roads++
-				if sim.FindPath(grid, p, sim.VillageTile{X: 40, Y: 21}.Grid()) == nil {
+				if sim.FindPath(grid, p, sim.TilePos{X: 40, Y: 21}) == nil {
 					t.Errorf("no way into the village from %v", p)
 				}
 			}
 		}
 		return roads
 	}
-	if n := ways(sim.StartMapH, func(i int) sim.GridPoint { return sim.GridPoint{X: 0, Y: i} }); n != 2 {
+	if n := ways(sim.StartMapH, func(i int) sim.GridPoint { return sim.GridPoint{X: sim.StartMapX, Y: sim.StartMapY + i} }); n != 2 {
 		t.Errorf("%d roads come in from the west, want 2", n)
 	}
-	if n := ways(sim.StartMapW, func(i int) sim.GridPoint { return sim.GridPoint{X: i, Y: 0} }); n != 1 {
+	if n := ways(sim.StartMapW, func(i int) sim.GridPoint { return sim.GridPoint{X: sim.StartMapX + i, Y: sim.StartMapY} }); n != 1 {
 		t.Errorf("%d roads come in from the north, want 1", n)
 	}
 }

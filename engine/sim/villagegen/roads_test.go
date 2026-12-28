@@ -27,7 +27,7 @@ func TestPricesFollowTheRoads(t *testing.T) {
 		check := func(when string) {
 			t.Helper()
 			for i, price := range r.prices {
-				at := sim.TilePos{X: i % mapW, Y: i / mapW}
+				at := tileAt(i)
 				if want := r.cost(at); price != want {
 					t.Fatalf("seed %d, %s: the price of %v is %v, and it costs %v", seed, when, at, price, want)
 				}

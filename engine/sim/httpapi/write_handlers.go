@@ -58,9 +58,8 @@ type pcMoveRequest struct {
 }
 
 // moveDestinationRequest mirrors sim.MoveDestination on the wire: a kind tag
-// plus exactly one payload. Coordinates are internal-grid TILE coords including
-// pad — the same space the read surface emits for agent x/y, so the client
-// echoes back what it received with no conversion.
+// plus exactly one payload. Coordinates are TILES — the same space the read surface
+// emits for agent x/y.
 type moveDestinationRequest struct {
 	Kind        string           `json:"kind"` // position | structure_enter | structure_visit | object_visit | livestock
 	Position    *positionRequest `json:"position,omitempty"`

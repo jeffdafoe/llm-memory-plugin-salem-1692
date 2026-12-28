@@ -58,11 +58,8 @@ func (r *TerrainRepo) Settled(ctx context.Context) (*sim.Terrain, error) {
 }
 
 func (r *TerrainRepo) load(ctx context.Context, query string) (*sim.Terrain, error) {
-	var (
-		corner sim.VillageTile
-		t      sim.Terrain
-	)
-	err := r.pool.QueryRow(ctx, query).Scan(&corner.X, &corner.Y, &t.W, &t.H, &t.Data)
+	var t sim.Terrain
+	err := r.pool.QueryRow(ctx, query).Scan(&t.X, &t.Y, &t.W, &t.H, &t.Data)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -75,7 +72,6 @@ func (r *TerrainRepo) load(ctx context.Context, query string) (*sim.Terrain, err
 	if !t.Whole() {
 		return nil, fmt.Errorf("pg terrain Load: blob length %d != expected %d (%dx%d)", len(t.Data), t.Size(), t.W, t.H)
 	}
-	t.X, t.Y = corner.Grid().X, corner.Grid().Y
 	return &t, nil
 }
 
@@ -94,7 +90,6 @@ func (r *TerrainRepo) Save(ctx context.Context, t *sim.Terrain, username string)
 }
 
 func saveTerrain(ctx context.Context, tx pgx.Tx, t *sim.Terrain, username string) error {
-	corner := t.Tile(0).Village()
-	_, err := tx.Exec(ctx, saveTerrainSQL, corner.X, corner.Y, t.W, t.H, t.Data, username)
+	_, err := tx.Exec(ctx, saveTerrainSQL, t.X, t.Y, t.W, t.H, t.Data, username)
 	return err
 }

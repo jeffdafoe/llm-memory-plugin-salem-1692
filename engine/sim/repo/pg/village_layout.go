@@ -137,7 +137,7 @@ SELECT asset_id, current_state, $2, $3, placed_by, display_name, entry_policy, l
   FROM village_object WHERE id = $1::uuid`, string(l.BridgeLike), pos.X, pos.Y)
 	}
 	for id, pos := range l.Actors {
-		at := pos.Village()
+		at := pos
 		one(`UPDATE actor SET current_x = $2, current_y = $3 WHERE id = $1::uuid`, string(id), at.X, at.Y)
 	}
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {

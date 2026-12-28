@@ -23,8 +23,8 @@ func (b *builder) prepareLand() {
 		}
 	}
 	bare := make([]byte, len(src))
-	for y := 0; y < mapH; y++ {
-		for x := 0; x < mapW; x++ {
+	for y := north; y <= south; y++ {
+		for x := west; x <= east; x++ {
 			t := sim.TilePos{X: x, Y: y}
 			v := src[cell(t)]
 			if isRoad(v) || isYardGround(v) {
@@ -65,7 +65,7 @@ func stepsFrom(source func(i int) bool) []int {
 		steps[i] = mapW + mapH
 		if source(i) {
 			steps[i] = 0
-			queue = append(queue, sim.TilePos{X: i % mapW, Y: i / mapW})
+			queue = append(queue, tileAt(i))
 		}
 	}
 	for len(queue) > 0 {
@@ -98,8 +98,8 @@ func (b *builder) findCrossings() {
 		return
 	}
 	a := b.asset(b.plan.bridges[0])
-	for y := a.FootprintTop + 1; y < mapH-a.FootprintBottom-1; y++ {
-		for x := a.FootprintLeft + 2; x < mapW-a.FootprintRight-2; x++ {
+	for y := north + a.FootprintTop + 1; y < south-a.FootprintBottom; y++ {
+		for x := west + a.FootprintLeft + 2; x < east-a.FootprintRight-1; x++ {
 			t := sim.TilePos{X: x, Y: y}
 			deck := footprint(a, t)
 			// The deck's middle is over water, so that one stretch of river
@@ -108,22 +108,23 @@ func (b *builder) findCrossings() {
 				continue
 			}
 			fits := true
+			wet := func(x, y int) bool { return isWater(b.land[cell(sim.TilePos{X: x, Y: y})]) }
 			for row := deck.y0; row <= deck.y1; row++ {
-				if isWater(b.land[row*mapW+deck.x0-1]) || isWater(b.land[row*mapW+deck.x1+1]) {
+				if wet(deck.x0-1, row) || wet(deck.x1+1, row) {
 					fits = false
 				}
 			}
 			for row := deck.y0 - 1; row <= deck.y1; row++ {
-				if isWater(b.land[row*mapW+deck.x0-1]) || isWater(b.land[row*mapW+deck.x1]) {
+				if wet(deck.x0-1, row) || wet(deck.x1, row) {
 					fits = false
 				}
 			}
 			if !fits {
 				continue
 			}
-			west, east := sim.TilePos{X: deck.x0 - 1, Y: y}, sim.TilePos{X: deck.x1 + 1, Y: y}
-			b.sites[west] = append(b.sites[west], crossing{far: east, bridge: t})
-			b.sites[east] = append(b.sites[east], crossing{far: west, bridge: t})
+			left, right := sim.TilePos{X: deck.x0 - 1, Y: y}, sim.TilePos{X: deck.x1 + 1, Y: y}
+			b.sites[left] = append(b.sites[left], crossing{far: right, bridge: t})
+			b.sites[right] = append(b.sites[right], crossing{far: left, bridge: t})
 		}
 	}
 }

@@ -317,7 +317,7 @@ func TestTickVisitorCascade_SpawnCarriesNoVillageWord(t *testing.T) {
 		world.Settings.VisitorMerchantTrickleChancePermille = 1000
 		world.Settings.VisitorMaxConcurrent = 2
 		world.Actors["josiah"] = &sim.Actor{ID: "josiah", DisplayName: "Josiah Thorne", Kind: sim.KindNPCStateful,
-			Pos: sim.TilePos{X: sim.PadX + 3, Y: sim.PadY + 3}, Inventory: map[sim.ItemKind]int{}, State: sim.StateIdle}
+			Pos: sim.TilePos{X: 3, Y: 3}, Inventory: map[sim.ItemKind]int{}, State: sim.StateIdle}
 		world.ActionLog = append(world.ActionLog, sim.ActionLogEntry{
 			Seq: 1, ActorID: "josiah", OccurredAt: visitorSpawnDaytime.Add(-time.Hour),
 			ActionType: sim.ActionTypeDelivered, Text: "4x carrots", CounterpartyName: "John Ellis",
@@ -426,7 +426,7 @@ func TestTickVisitorCascade_DespawnDispatches(t *testing.T) {
 			DisplayName: "Test Visitor",
 			Kind:        sim.KindNPCShared,
 			LLMAgent:    sim.VisitorAgentName,
-			Pos:         sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 10},
+			Pos:         sim.TilePos{X: 10, Y: 10},
 			Needs:       sim.SeedVisitorNeedsForTest(),
 			Inventory:   map[sim.ItemKind]int{},
 			VisitorState: &sim.VisitorState{
@@ -480,7 +480,7 @@ func TestTickVisitorCascade_CleanupRemovesAndEmits(t *testing.T) {
 			DisplayName: "Elias Drum the peddler",
 			Kind:        sim.KindNPCShared,
 			LLMAgent:    sim.VisitorAgentName,
-			Pos:         sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 5},
+			Pos:         sim.TilePos{X: 5, Y: 5},
 			Needs:       sim.SeedVisitorNeedsForTest(),
 			VisitorState: &sim.VisitorState{
 				Archetype: "peddler",
@@ -833,7 +833,7 @@ func TestVisitorArrivesAndLeavesByAWalledInTavern(t *testing.T) {
 		t.Fatal("ForceVisitorSpawn returned no actor")
 	}
 	// He walks a whole planned path from the edge to the door.
-	door := sim.VillageTile{X: 48, Y: 21}.Grid()
+	door := sim.TilePos{X: 48, Y: 21}
 	if mi := moveIntentOf(t, w, passer); mi == nil || len(mi.Path) == 0 || mi.Path[len(mi.Path)-1] != door {
 		t.Fatalf("the passer has no planned walk to the Tavern door %v: %+v", door, mi)
 	}
@@ -851,7 +851,7 @@ func TestVisitorArrivesAndLeavesByAWalledInTavern(t *testing.T) {
 		t.Fatal("the departing visitor has no planned walk to the map edge")
 	}
 	end := mi.Path[len(mi.Path)-1]
-	if end.X != 0 && end.X != sim.StartMapW-1 && end.Y != 0 && end.Y != sim.StartMapH-1 {
+	if a := sim.StartArea(); end.X != a.X && end.X != a.X+a.W-1 && end.Y != a.Y && end.Y != a.Y+a.H-1 {
 		t.Errorf("the exit walk ends at %v, not on the map edge", end)
 	}
 }

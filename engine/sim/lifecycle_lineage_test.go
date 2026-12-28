@@ -150,9 +150,9 @@ func TestLifecycleLineage_FinishArrival(t *testing.T) {
 	defer cancel()
 
 	now := time.Now().UTC()
-	// "walker" sits at the pad origin; move one tile east. With all-grass
+	// "walker" sits at world (0,0); move one tile east. With all-grass
 	// terrain the locomotion ticker will advance and arrive in one step.
-	dest := sim.NewPositionDestination(sim.Position{X: sim.PadX + 1, Y: sim.PadY})
+	dest := sim.NewPositionDestination(sim.Position{X: 1, Y: 0})
 	if _, err := w.Send(sim.MoveActor("walker", dest, false, now)); err != nil {
 		t.Fatalf("MoveActor: %v", err)
 	}

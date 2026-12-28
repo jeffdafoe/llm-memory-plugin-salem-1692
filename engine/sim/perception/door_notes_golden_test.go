@@ -70,7 +70,7 @@ func doorNoteScenario(where string) (*sim.Snapshot, sim.ActorID, []sim.WarrantMe
 		host.Pos = pin
 	case "away":
 		host.InsideStructureID = ""
-		host.Pos = sim.TilePos{X: 2, Y: 2}
+		host.Pos = sim.TilePos{X: -98, Y: -134}
 	}
 	recipient := id
 	if where == "for_housemate" {

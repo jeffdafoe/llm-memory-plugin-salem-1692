@@ -2472,7 +2472,7 @@ func structureIDValid(w *World, id VillageObjectID) bool {
 // continuous water) are skipped naturally — zero road candidates at any
 // depth, the algorithm rotates to the next shuffled edge.
 //
-// r is non-nil. anchorTile is a map tile.
+// r is non-nil. anchorTile is a tile.
 //
 // MUST be called from inside a Command.Fn (reads w.Terrain).
 func pickVisitorEdgeTile(w *World, grid *WalkGrid, anchorTile GridPoint, r *rand.Rand) (Position, bool) {

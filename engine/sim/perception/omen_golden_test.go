@@ -61,12 +61,12 @@ func omenFarmSnapshot(huddled bool) *sim.Snapshot {
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{
 			omenElizabethID: {
 				Kind: sim.KindNPCShared, DisplayName: "Elizabeth Ellis", Role: "farmer", State: sim.StateIdle,
-				Pos: sim.TilePos{X: 40, Y: 40}, CurrentHuddleID: huddle, Needs: map[sim.NeedKey]int{},
+				Pos: sim.TilePos{X: -60, Y: -96}, CurrentHuddleID: huddle, Needs: map[sim.NeedKey]int{},
 				Acquaintances: map[string]sim.Acquaintance{"John Ellis": {}},
 			},
 			omenJohnID: {
 				Kind: sim.KindNPCShared, DisplayName: "John Ellis", Role: "farmer", State: sim.StateIdle,
-				Pos: sim.TilePos{X: 41, Y: 40}, CurrentHuddleID: huddle, Needs: map[sim.NeedKey]int{},
+				Pos: sim.TilePos{X: -59, Y: -96}, CurrentHuddleID: huddle, Needs: map[sim.NeedKey]int{},
 				Acquaintances: map[string]sim.Acquaintance{"Elizabeth Ellis": {}},
 			},
 		},
@@ -113,7 +113,7 @@ func omenWordAboutAPlayerScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMe
 	snap.Actors[omenJohnID].Acquaintances = map[string]sim.Acquaintance{"Jefferey": {}}
 	snap.Actors[omenJeffereyID] = &sim.ActorSnapshot{
 		Kind: sim.KindPC, DisplayName: "Jefferey", State: sim.StateIdle,
-		Pos: sim.TilePos{X: 41, Y: 41}, CurrentHuddleID: "h-farm", Needs: map[sim.NeedKey]int{},
+		Pos: sim.TilePos{X: -59, Y: -95}, CurrentHuddleID: "h-farm", Needs: map[sim.NeedKey]int{},
 	}
 	snap.Huddles = map[sim.HuddleID]*sim.Huddle{
 		"h-farm": {Members: map[sim.ActorID]struct{}{omenJohnID: {}, omenJeffereyID: {}}},

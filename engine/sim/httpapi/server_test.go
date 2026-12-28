@@ -75,8 +75,8 @@ func seededWorld(t *testing.T) *sim.World {
 		// *sim.World (not the published snapshot). Set here so the post-Send
 		// happens-before makes them visible to the test goroutine.
 		grid := make([]byte, sim.StartMapW*sim.StartMapH)
-		grid[0] = sim.TerrainDirt                      // tile (0,0)
-		grid[1*sim.StartMapW+2] = sim.TerrainDeepWater // tile (2,1) = y*MapW+x
+		grid[sim.StartArea().Index(0, 0)] = sim.TerrainDirt      // tile (0,0)
+		grid[sim.StartArea().Index(2, 1)] = sim.TerrainDeepWater // tile (2,1)
 		world.Terrain = &sim.Terrain{Area: sim.StartArea(), Data: grid}
 		packURL := "https://cdn.example/tavern.png"
 		world.Assets = map[sim.AssetID]*sim.Asset{
@@ -660,8 +660,8 @@ func TestHandleTerrain(t *testing.T) {
 	if dto.MapW != sim.StartMapW || dto.MapH != sim.StartMapH {
 		t.Errorf("dims = %dx%d, want %dx%d", dto.MapW, dto.MapH, sim.StartMapW, sim.StartMapH)
 	}
-	if dto.PadX != sim.PadX || dto.PadY != sim.PadY || dto.TileSize != int(sim.TileSize) {
-		t.Errorf("pad/tile = (%d,%d) %d, want (%d,%d) %d", dto.PadX, dto.PadY, dto.TileSize, sim.PadX, sim.PadY, int(sim.TileSize))
+	if dto.PadX != 0 || dto.PadY != 0 || dto.TileSize != int(sim.TileSize) {
+		t.Errorf("pad/tile = (%d,%d) %d, want (%d,%d) %d", dto.PadX, dto.PadY, dto.TileSize, 0, 0, int(sim.TileSize))
 	}
 	grid, err := base64.StdEncoding.DecodeString(dto.Data)
 	if err != nil {
@@ -671,11 +671,11 @@ func TestHandleTerrain(t *testing.T) {
 		t.Fatalf("decoded grid len = %d, want %d", len(grid), sim.StartMapW*sim.StartMapH)
 	}
 	// Row-major: client indexes data[y*map_w + x].
-	if grid[0] != sim.TerrainDirt {
-		t.Errorf("tile (0,0) = %d, want dirt %d", grid[0], sim.TerrainDirt)
+	if grid[sim.StartArea().Index(0, 0)] != sim.TerrainDirt {
+		t.Errorf("tile (0,0) = %d, want dirt %d", grid[sim.StartArea().Index(0, 0)], sim.TerrainDirt)
 	}
-	if grid[1*sim.StartMapW+2] != sim.TerrainDeepWater {
-		t.Errorf("tile (2,1) = %d, want deep-water %d", grid[1*sim.StartMapW+2], sim.TerrainDeepWater)
+	if grid[sim.StartArea().Index(2, 1)] != sim.TerrainDeepWater {
+		t.Errorf("tile (2,1) = %d, want deep-water %d", grid[sim.StartArea().Index(2, 1)], sim.TerrainDeepWater)
 	}
 }
 

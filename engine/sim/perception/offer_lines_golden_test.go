@@ -82,7 +82,7 @@ func flourAndMeatOffer(subject sim.ActorID, change func(*sim.Snapshot, *sim.PayL
 	published := time.Date(2026, 12, 15, 14, 2, 30, 0, time.UTC)
 	person := func(name, role string, coins int, inv map[sim.ItemKind]int, knows string) *sim.ActorSnapshot {
 		return &sim.ActorSnapshot{
-			Kind: sim.KindNPCStateful, DisplayName: name, Role: role, State: sim.StateIdle, Pos: sim.TilePos{X: 10, Y: 10},
+			Kind: sim.KindNPCStateful, DisplayName: name, Role: role, State: sim.StateIdle, Pos: sim.TilePos{X: -90, Y: -126},
 			InsideStructureID: inn, CurrentHuddleID: huddleID, Coins: coins, Needs: map[sim.NeedKey]int{}, Inventory: inv,
 			Acquaintances: map[string]sim.Acquaintance{knows: {}},
 		}

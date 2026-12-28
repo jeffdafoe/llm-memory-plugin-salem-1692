@@ -212,7 +212,7 @@ static func trade_in(tags: Variant) -> String:
     return ""
 
 
-## The stall's loiter pin in (unpadded) map tiles: the object's anchor tile
+## The stall's loiter pin in tiles: the object's anchor tile
 ## plus the effective loiter offset the engine sends (as the editor's marker).
 static func pin_tile(node: Node2D) -> Vector2i:
     var ox = node.get_meta("effective_loiter_offset_x", null)

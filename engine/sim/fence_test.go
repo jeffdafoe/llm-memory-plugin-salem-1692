@@ -136,7 +136,7 @@ func TestFenceRunShapesResolveAsDrawn(t *testing.T) {
 // minus anchor fraction × tile — is the tile origin exactly.
 func TestFenceSegmentPos(t *testing.T) {
 	asset := fenceTestAsset()
-	tile := TilePos{X: PadX + 3, Y: PadY + 7}
+	tile := TilePos{X: 3, Y: 7}
 	pos := fenceSegmentPos(tile, asset)
 	if got := pos.Tile(); got != tile {
 		t.Fatalf("Tile() of segment pos = %v, want %v", got, tile)

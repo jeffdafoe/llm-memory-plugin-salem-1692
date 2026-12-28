@@ -272,7 +272,7 @@ func ArrivalDestinationStructure(e *ActorArrived) StructureID {
 // backstops a dropped npc_walking. ZBBS-WORK-373.
 //
 // Empty InsideStructureID = the actor is now outdoors. X/Y are the actor's
-// padded-grid tile at the flip (ZBBS-HOME-464): the client snaps the sprite to
+// tile at the flip (ZBBS-HOME-464): the client snaps the sprite to
 // that tile before changing visibility, so an inside flip landing while a walk
 // is still un-rendered hides or reveals the NPC at its real tile rather than a
 // stale one. No At field: the wire frame carries no wall-clock, so no `now` is
@@ -281,7 +281,7 @@ type ActorInsideChanged struct {
 	EventBase
 	ActorID           ActorID
 	InsideStructureID StructureID // empty = now outdoors
-	X                 int         // actor's padded-grid tile at the flip (ZBBS-HOME-464)
+	X                 int         // actor's tile at the flip (ZBBS-HOME-464)
 	Y                 int
 	// RoomSquare is where the actor was placed in the room they entered
 	// (LLM-768); nil when it has no floor plan, they left, or they are asleep.

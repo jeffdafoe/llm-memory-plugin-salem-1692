@@ -190,7 +190,7 @@ func _input(event: InputEvent) -> void:
     # terrain painting, etc. Only when the cursor is over the map.
     if event is InputEventMouseMotion and not _is_over_ui(event.position):
         var world_pos: Vector2 = world.get_global_mouse_position()
-        var tile: Vector2i = world.world_to_tile(world_pos)
+        var tile: Vector2i = VillageApi.world_to_tile(world_pos)
         if tile != _last_cursor_tile:
             _last_cursor_tile = tile
             cursor_tile_changed.emit(tile.x, tile.y)
@@ -332,7 +332,7 @@ func _input(event: InputEvent) -> void:
         if current_mode == Mode.PLACE and ghost_sprite.visible:
             if selected_asset_id != "" and Catalog.is_fence_run_asset(selected_asset_id):
                 # A fence ghost sits on the tile grid — the run is tile-aligned.
-                var fence_tile: Vector2i = world.world_to_tile(_screen_to_world(event.position))
+                var fence_tile: Vector2i = VillageApi.world_to_tile(_screen_to_world(event.position))
                 ghost_sprite.global_position = _fence_tile_anchor_pos(fence_tile, Catalog.assets.get(selected_asset_id, {}))
             else:
                 ghost_sprite.global_position = _screen_to_world(event.position)
@@ -1791,7 +1791,7 @@ var _fence_drag_start_tile: Vector2i = Vector2i.ZERO
 var _fence_drag_end_tile: Vector2i = Vector2i.ZERO
 var _fence_preview: Node2D = null  # world child holding one ghost Sprite2D per segment
 
-## Anchor position for a segment on `tile` (unpadded world tile): the tile's
+## Anchor position for a segment on `tile` (a tile): the tile's
 ## origin plus the asset anchor × tile — the sprite's top-left lands on the
 ## tile's top-left. Same arithmetic as sim.fenceSegmentPos.
 func _fence_tile_anchor_pos(tile: Vector2i, asset: Dictionary) -> Vector2:
@@ -1842,7 +1842,7 @@ func _fence_piece_for(n: bool, e: bool, s: bool, w: bool) -> String:
         return "fence-v-bottom"
     return "fence-post"
 
-## Tiles (unpadded world tiles) already holding a placed segment of `asset_id`
+## Tiles already holding a placed segment of `asset_id`
 ## — the existing neighbours a preview resolves against, and the tiles the
 ## engine will share rather than re-mint. Read off world.placed_objects.
 func _fence_existing_tiles(asset_id: String) -> Dictionary:
@@ -1852,7 +1852,7 @@ func _fence_existing_tiles(asset_id: String) -> Dictionary:
             continue
         if str(node.get_meta("asset_id", "")) != asset_id:
             continue
-        tiles[world.world_to_tile(node.position)] = true
+        tiles[VillageApi.world_to_tile(node.position)] = true
     return tiles
 
 ## The preview's segments for a drag: [tile, piece tag] for every NEW tile of
@@ -1880,7 +1880,7 @@ func _fence_run_segments(a: Vector2i, b: Vector2i, existing: Dictionary) -> Arra
 func _begin_fence_drag(screen_pos: Vector2) -> void:
     if _fence_preview == null:
         return
-    var tile: Vector2i = world.world_to_tile(_screen_to_world(screen_pos))
+    var tile: Vector2i = VillageApi.world_to_tile(_screen_to_world(screen_pos))
     _fence_dragging = true
     _fence_drag_start_tile = tile
     _fence_drag_end_tile = tile
@@ -1889,7 +1889,7 @@ func _begin_fence_drag(screen_pos: Vector2) -> void:
     _rebuild_fence_preview()
 
 func _fence_drag_motion(screen_pos: Vector2) -> void:
-    var tile: Vector2i = world.world_to_tile(_screen_to_world(screen_pos))
+    var tile: Vector2i = VillageApi.world_to_tile(_screen_to_world(screen_pos))
     if tile == _fence_drag_end_tile:
         return
     _fence_drag_end_tile = tile
@@ -2103,7 +2103,7 @@ func _paint_terrain_at(screen_pos: Vector2) -> void:
     var tile_radius: float = world_radius / TILE_SIZE
     # At normal zoom the brush is sub-tile; always paint the center tile so
     # a click at zoom=1 still does something.
-    var center_tile: Vector2i = world.world_to_tile(world_pos)
+    var center_tile: Vector2i = VillageApi.world_to_tile(world_pos)
     if tile_radius < 0.5:
         world.paint_terrain(center_tile.x, center_tile.y, _terrain_type)
         return

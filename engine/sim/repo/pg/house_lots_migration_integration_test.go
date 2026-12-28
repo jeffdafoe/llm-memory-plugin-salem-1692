@@ -46,7 +46,7 @@ func lotsSQL(t *testing.T, way string) string {
 	return string(b)
 }
 
-func lotsCell(x, y int) int { return (y+sim.PadY)*sim.StartMapW + x + sim.PadX }
+func lotsCell(x, y int) int { return sim.StartArea().Index(x, y) }
 
 // lotsMoat is the tiles of the moat, by the migration; live, that is checked by it.
 func lotsMoat(t *testing.T) (tiles [][2]int) {
@@ -230,7 +230,7 @@ func TestHouseLotsOnTheOldMap_Integration(t *testing.T) {
 	const w, h, padX, padY = 220, 180, 60, 112
 	var old []byte
 	for y := range h {
-		start := (y+sim.PadY-padY)*sim.StartMapW + sim.PadX - padX
+		start := sim.StartArea().Index(-padX, y-padY)
 		old = append(old, land[start:start+w]...)
 	}
 	if _, err := f.Pool.Exec(t.Context(), `UPDATE village_terrain SET width = $1, height = $2, data = $3`, w, h, old); err != nil {
@@ -302,7 +302,7 @@ func TestAVillagerAtTheHouseLots_Integration(t *testing.T) {
 	mustLots(t, f, "up")
 	w := loadBuryingWorld(ctx, t, f)
 	walker := w.Actors[lotsWalker]
-	at := func(x, y int) sim.Position { return sim.VillageTile{X: x, Y: y}.Grid() }
+	at := func(x, y int) sim.Position { return sim.TilePos{X: x, Y: y} }
 	// path sets the walker off to dest and gives the tiles of his way.
 	path := func(what string, dest sim.MoveDestination) []sim.Position {
 		t.Helper()
@@ -325,7 +325,7 @@ func TestAVillagerAtTheHouseLots_Integration(t *testing.T) {
 			t.Fatalf("move_to %q set no walk", name)
 		}
 		end := walker.MoveIntent.Path[len(walker.MoveIntent.Path)-1]
-		if x, y := end.X-sim.PadX, end.Y-sim.PadY; x < 77 || x > 79 || y < 26 || y > 28 {
+		if x, y := end.X, end.Y; x < 77 || x > 79 || y < 26 || y > 28 {
 			t.Errorf("move_to %q ends at tile (%d, %d), not in the lane", name, x, y)
 		}
 		walker.MoveIntent = nil
@@ -359,7 +359,7 @@ func TestTheLargestHouseFitsOnEveryLot_Integration(t *testing.T) {
 	mustLots(t, f, "up")
 	house := func(i int) string { return fmt.Sprintf("019d0000-0000-7000-8000-00000000200%d", i) }
 	for i, lot := range houseLots {
-		p := sim.VillageTile{X: lot[0] + 4, Y: lot[1] + 6}.Grid().Center()
+		p := sim.TilePos{X: lot[0] + 4, Y: lot[1] + 6}.Center()
 		if tag, err := f.Pool.Exec(ctx, `INSERT INTO village_object (id, x, y, asset_id, placed_by, display_name, entry_policy)
 			SELECT $1, $2, $3, id, '', 'House ' || $4::text, 'open' FROM asset WHERE name = 'House West (Medium)'`, house(i), p.X, p.Y, strconv.Itoa(i)); err != nil || tag.RowsAffected() != 1 {
 			t.Fatalf("house %d: %v, %d rows", i, err, tag.RowsAffected())
@@ -373,8 +373,8 @@ func TestTheLargestHouseFitsOnEveryLot_Integration(t *testing.T) {
 	for i, lot := range houseLots {
 		obj := w.VillageObjects[sim.VillageObjectID(house(i))]
 		a, base := w.Assets[obj.AssetID], obj.Pos.Tile()
-		left, right := base.X-a.FootprintLeft-sim.PadX, base.X+a.FootprintRight-sim.PadX
-		top, bottom := base.Y-a.FootprintTop-sim.PadY, base.Y+a.FootprintBottom-sim.PadY
+		left, right := base.X-a.FootprintLeft, base.X+a.FootprintRight
+		top, bottom := base.Y-a.FootprintTop, base.Y+a.FootprintBottom
 		if left <= lot[0] || right >= lot[0]+9 || top <= lot[1] || bottom >= lot[1]+8 {
 			t.Errorf("lot %v: the house takes tiles (%d, %d) to (%d, %d), with no yard on some side", lot, left, top, right, bottom)
 		}

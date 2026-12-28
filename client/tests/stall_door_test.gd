@@ -116,7 +116,7 @@ func _tear_down() -> void:
 
 func _padded(tile: Vector2i) -> Dictionary:
     var api: Node = root.get_node("VillageApi")
-    return {"x": api.pad_x + tile.x, "y": api.pad_y + tile.y}
+    return {"x": tile.x, "y": tile.y}
 
 
 ## The engine's npc_walking frame, and the test clock set to its start.

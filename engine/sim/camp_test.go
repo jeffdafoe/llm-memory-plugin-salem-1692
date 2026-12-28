@@ -14,7 +14,7 @@ import (
 
 // campStand is where the test player stands to pitch — the tile in front of the
 // tent's door.
-var campStand = sim.TilePos{X: sim.PadX + 30, Y: sim.PadY + 30}
+var campStand = sim.TilePos{X: 30, Y: 30}
 
 func campAssets() map[sim.AssetID]*sim.Asset {
 	zero := 0
@@ -216,14 +216,14 @@ func TestPitchTent_RefusesBadGround(t *testing.T) {
 		{
 			name: "dirt under the tent",
 			terrain: func(tr *sim.Terrain) {
-				tr.Data[(campStand.Y-3)*sim.StartMapW+campStand.X] = sim.TerrainDirt
+				tr.Data[sim.StartArea().Index(campStand.X, campStand.Y-3)] = sim.TerrainDirt
 			},
 			want: sim.ErrCampNotGrass,
 		},
 		{
 			name: "cobblestone under the fire ring",
 			terrain: func(tr *sim.Terrain) {
-				tr.Data[(campStand.Y+1)*sim.StartMapW+campStand.X+2] = sim.TerrainCobblestone
+				tr.Data[sim.StartArea().Index(campStand.X+2, campStand.Y+1)] = sim.TerrainCobblestone
 			},
 			want: sim.ErrCampNotGrass,
 		},

@@ -155,7 +155,7 @@ func set_editing(editing: bool) -> void:
 
 ## Take the land (world.map_data) and plant the woods into layer, which y-sorts
 ## them with the people, at z.
-func set_land(map: Array, width: int, height: int, pad_x: int, pad_y: int, layer: Node2D, z: int) -> void:
+func set_land(map: Array, width: int, height: int, first_tile: Vector2i, layer: Node2D, z: int) -> void:
     for row in _rows:
         row.queue_free()
     _rows.clear()
@@ -163,7 +163,7 @@ func set_land(map: Array, width: int, height: int, pad_x: int, pad_y: int, layer
     limits = {}
     grid_w = width + 2 * MARGIN
     grid_h = height + 2 * MARGIN
-    pad = Vector2i(pad_x + MARGIN, pad_y + MARGIN)
+    pad = Vector2i(MARGIN, MARGIN) - first_tile
     var has_woods := _lay_ground(map, width, height)
     visible = has_woods
     if not has_woods:

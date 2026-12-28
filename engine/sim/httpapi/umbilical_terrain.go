@@ -20,8 +20,8 @@ import (
 //	POST /umbilical/terrain/grow       — more rows or columns on one side.
 //	POST /umbilical/terrain/undo-grow  — take the last growth back.
 //
-// They work at once. Tiles have the numbers that they have in every umbilical route, and a
-// growth changes none of them: new land in the north and the west has numbers below 0.
+// They work at once. Tiles are counted from world (0,0), as everywhere (sim.TilePos), so a
+// growth changes no number.
 //
 // Each change names the version of the land that it was made for (base), as a save in the
 // editor does, and is refused when somebody has changed the land since. A dry run goes
@@ -46,7 +46,7 @@ const takeBackCheckpointTimeout = 60 * time.Second
 // and for each row its quotes, a comma and some white space.
 const maxWrittenLandBytes = sim.MaxMapTiles + 16*sim.MaxMapSide + 4<<10
 
-// areaDTO is a part of the map in map tiles.
+// areaDTO is a part of the map in tiles.
 type areaDTO struct {
 	X int `json:"x"`
 	Y int `json:"y"`

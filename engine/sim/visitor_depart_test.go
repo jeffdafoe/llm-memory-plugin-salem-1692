@@ -19,7 +19,7 @@ func seedDepartVisitor(t *testing.T, w *sim.World, id sim.ActorID, phase sim.Vis
 			DisplayName: "Roger Standish the messenger",
 			Kind:        sim.KindNPCShared,
 			LLMAgent:    sim.VisitorAgentName,
-			Pos:         sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 10},
+			Pos:         sim.TilePos{X: 10, Y: 10},
 			Needs:       sim.SeedVisitorNeedsForTest(),
 			Inventory:   map[sim.ItemKind]int{},
 			VisitorState: &sim.VisitorState{
@@ -115,8 +115,8 @@ func TestDepartVisitor_NoRouteHaltsOwnWalk(t *testing.T) {
 
 	now := time.Now().UTC()
 	seedDepartVisitor(t, w, "vstr-roger", sim.VisitorPhaseMakingRounds, now.Add(12*time.Hour))
-	start := sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 10}
-	if _, err := w.Send(sim.MoveActor("vstr-roger", sim.NewPositionDestination(sim.Position{X: sim.PadX + 10, Y: sim.PadY + 2}), false, now)); err != nil {
+	start := sim.TilePos{X: 10, Y: 10}
+	if _, err := w.Send(sim.MoveActor("vstr-roger", sim.NewPositionDestination(sim.Position{X: 10, Y: 2}), false, now)); err != nil {
 		t.Fatalf("precondition MoveActor: %v", err)
 	}
 	if moveIntentOf(t, w, "vstr-roger") == nil {
@@ -146,11 +146,11 @@ func TestDepartVisitor_MoveRefusedReportsNoRoute(t *testing.T) {
 	terrain := makeAllDirtTerrain()
 	// Away from the tavern (world px 320 = tile 10), so the exit anchor and its
 	// edge stay connected and only the visitor is cut off.
-	cx, cy := sim.PadX+40, sim.PadY+40
+	cx, cy := 40, 40
 	for dy := -1; dy <= 1; dy++ {
 		for dx := -1; dx <= 1; dx++ {
 			if dx != 0 || dy != 0 {
-				terrain.Data[(cy+dy)*sim.StartMapW+(cx+dx)] = sim.TerrainDeepWater
+				terrain.Data[sim.StartArea().Index(cx+dx, cy+dy)] = sim.TerrainDeepWater
 			}
 		}
 	}
@@ -255,7 +255,7 @@ func TestDepartVisitor_Refusals(t *testing.T) {
 	sendT(t, w, sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.Actors["john"] = &sim.Actor{
 			ID: "john", DisplayName: "John Ellis", Kind: sim.KindNPCStateful,
-			Pos: sim.TilePos{X: sim.PadX + 4, Y: sim.PadY + 4}, Inventory: map[sim.ItemKind]int{}, State: sim.StateIdle,
+			Pos: sim.TilePos{X: 4, Y: 4}, Inventory: map[sim.ItemKind]int{}, State: sim.StateIdle,
 		}
 		return nil, nil
 	}})

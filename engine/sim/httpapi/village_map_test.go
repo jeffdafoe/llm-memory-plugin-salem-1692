@@ -56,7 +56,7 @@ func readMapPicture(t *testing.T, h http.Handler, path string) []byte {
 // how large the picture is. Nobody walks in the seeded world: its tickers do not run.
 func TestVillageMap(t *testing.T) {
 	_, _, h := mapServer(t)
-	for _, query := range []string{"", "?scale=2", "?x=95&y=130&w=20&h=12&scale=9&numbers=1", "?people=1&numbers=true&scale=6"} {
+	for _, query := range []string{"", "?scale=2", "?x=-5&y=-6&w=20&h=12&scale=9&numbers=1", "?people=1&numbers=true&scale=6"} {
 		list, file := readMap(t, h, adminMap+query), readMapPicture(t, h, adminMap+".png"+query)
 		img, err := png.Decode(bytes.NewReader(file))
 		if err != nil {
@@ -74,14 +74,14 @@ func TestVillageMap(t *testing.T) {
 	}
 
 	whole := readMap(t, h, adminMap)
-	if whole.ContractVersion != ContractVersion || whole.MapW != sim.StartMapW || whole.MapH != sim.StartMapH || whole.PadX != sim.PadX || whole.PadY != sim.PadY || whole.TileSize != 32 {
+	if whole.ContractVersion != ContractVersion || whole.MapW != sim.StartMapW || whole.MapH != sim.StartMapH || whole.TileSize != 32 {
 		t.Errorf("header: %+v", whole)
 	}
-	if want := (villagemap.Rect{W: sim.StartMapW, H: sim.StartMapH}); whole.Picture.Part != want || whole.Picture.Scale != villagemap.DefaultScale {
+	if want := (villagemap.Rect{X: sim.StartMapX, Y: sim.StartMapY, W: sim.StartMapW, H: sim.StartMapH}); whole.Picture.Part != want || whole.Picture.Scale != villagemap.DefaultScale {
 		t.Errorf("without choices: %+v", whole.Picture)
 	}
 	// The seeded Tavern stands at (5.5, 6.5) world pixels, which is world tile (0,0).
-	x, y := sim.PadX, sim.PadY
+	x, y := 0, 0
 	if len(whole.Names) != 1 || whole.Names[0].ID != "obj1" || whole.Names[0].Name != "Tavern" || whole.Names[0].Kind != villagemap.KindBuilding ||
 		whole.Names[0].Area != (villagemap.Rect{X: x - 1, Y: y, W: 3, H: 3}) || whole.Names[0].Door == nil || *whole.Names[0].Door != (villagemap.Tile{X: x + 1, Y: y + 2}) {
 		t.Errorf("names: %+v", whole.Names)

@@ -199,7 +199,8 @@ func TestClosedBusiness_VisitPathResolvesViaLoiter(t *testing.T) {
 	}
 	w.Structures["farm"] = &Structure{ID: "farm", DisplayName: "Ellis Farm"}
 	w.Actors["dairyer"] = cbAgent("dairyer", "farm", "general_store") // worker elsewhere
-	john := cbAgent("john", "tavern", "")                             // outdoors at the slot
+	w.Actors["dairyer"].Pos = Position{X: 50, Y: 50}
+	john := cbAgent("john", "tavern", "") // outdoors at the slot
 	john.Pos = at
 	w.Actors["john"] = john
 

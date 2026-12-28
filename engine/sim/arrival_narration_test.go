@@ -87,7 +87,7 @@ func buildArrivalNarrationWorld(t *testing.T, withPC bool) (*sim.World, context.
 		"cottage": {ID: "cottage", DisplayName: "Cottage"},
 	})
 	actors := map[sim.ActorID]*sim.Actor{
-		"walker": {ID: "walker", DisplayName: "Walker", Kind: sim.KindNPCShared, Pos: sim.TilePos{X: sim.PadX + 5, Y: sim.PadY + 5}},
+		"walker": {ID: "walker", DisplayName: "Walker", Kind: sim.KindNPCShared, Pos: sim.TilePos{X: 5, Y: 5}},
 	}
 	if withPC {
 		// A PC already inside the cottage, standing on the door tile (the 1x1
@@ -95,7 +95,7 @@ func buildArrivalNarrationWorld(t *testing.T, withPC bool) (*sim.World, context.
 		// observer whose talk panel should receive the arrival line.
 		actors["pc-1"] = &sim.Actor{
 			ID: "pc-1", DisplayName: "Player One", Kind: sim.KindPC,
-			Pos:               sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 10},
+			Pos:               sim.TilePos{X: 10, Y: 10},
 			InsideStructureID: "cottage",
 		}
 	}
@@ -155,7 +155,7 @@ func TestDepartureNarration_EmitsToCoPresentPC(t *testing.T) {
 	}
 	driveToArrival(t, w, "walker", now, 40)
 	// Walk back out to the original outdoor start tile — crosses out of the footprint.
-	if _, err := w.Send(sim.MoveActor("walker", sim.NewPositionDestination(sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5}), false, now)); err != nil {
+	if _, err := w.Send(sim.MoveActor("walker", sim.NewPositionDestination(sim.Position{X: 5, Y: 5}), false, now)); err != nil {
 		t.Fatalf("MoveActor out: %v", err)
 	}
 	driveToArrival(t, w, "walker", now, 40)
@@ -187,7 +187,7 @@ func TestDepartureNarration_SkippedWithNoPC(t *testing.T) {
 		t.Fatalf("MoveActor in: %v", err)
 	}
 	driveToArrival(t, w, "walker", now, 40)
-	if _, err := w.Send(sim.MoveActor("walker", sim.NewPositionDestination(sim.Position{X: sim.PadX + 5, Y: sim.PadY + 5}), false, now)); err != nil {
+	if _, err := w.Send(sim.MoveActor("walker", sim.NewPositionDestination(sim.Position{X: 5, Y: 5}), false, now)); err != nil {
 		t.Fatalf("MoveActor out: %v", err)
 	}
 	driveToArrival(t, w, "walker", now, 40)

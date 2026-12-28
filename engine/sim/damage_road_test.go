@@ -15,10 +15,10 @@ import (
 type roadTiles func(x, y int) byte
 
 // northSouthRoad paints a road `width` tiles wide at x0.. running north-south
-// from y 20 to 70; everything else is light grass.
+// from y -116 to -66; everything else is light grass.
 func northSouthRoad(x0, width int) roadTiles {
 	return func(x, y int) byte {
-		if x >= x0 && x < x0+width && y >= 20 && y <= 70 {
+		if x >= x0 && x < x0+width && y >= -116 && y <= -66 {
 			return sim.TerrainDirt
 		}
 		return sim.TerrainLightGrass
@@ -26,10 +26,10 @@ func northSouthRoad(x0, width int) roadTiles {
 }
 
 // eastWestRoad paints a road `width` tiles tall at y0.. running east-west from
-// x 70 to 130.
+// x -30 to 30.
 func eastWestRoad(y0, width int) roadTiles {
 	return func(x, y int) byte {
-		if y >= y0 && y < y0+width && x >= 70 && x <= 130 {
+		if y >= y0 && y < y0+width && x >= -30 && x <= 30 {
 			return sim.TerrainDirt
 		}
 		return sim.TerrainLightGrass
@@ -45,9 +45,9 @@ func buildRoadDamageWorld(t *testing.T, paint roadTiles, landmark sim.TilePos) *
 	t.Cleanup(cancel)
 	mustSend(t, w, func(world *sim.World) {
 		data := make([]byte, sim.StartMapW*sim.StartMapH)
-		for y := 0; y < sim.StartMapH; y++ {
-			for x := 0; x < sim.StartMapW; x++ {
-				data[y*sim.StartMapW+x] = paint(x, y)
+		for y := sim.StartMapY; y < sim.StartMapY+sim.StartMapH; y++ {
+			for x := sim.StartMapX; x < sim.StartMapX+sim.StartMapW; x++ {
+				data[sim.StartArea().Index(x, y)] = paint(x, y)
 			}
 		}
 		world.Terrain = &sim.Terrain{Area: sim.StartArea(), Data: data}
@@ -110,7 +110,7 @@ func footprintTiles(o *sim.VillageObject) []sim.TilePos {
 // the road's whole width, its stump stands on the grass at the cut end, and
 // walkers route around both.
 func TestRoadDamagePlacesAFallenTreeAcrossTheRoad(t *testing.T) {
-	w := buildRoadDamageWorld(t, northSouthRoad(100, 2), sim.TilePos{X: 106, Y: 45})
+	w := buildRoadDamageWorld(t, northSouthRoad(0, 2), sim.TilePos{X: 6, Y: -91})
 	mustSend(t, w, func(world *sim.World) { world.Settings.RoadDamageChancePermille = 1000 })
 
 	// Roll a hit, pick the first variant (the bare maple), pick a site mid-list.
@@ -137,8 +137,8 @@ func TestRoadDamagePlacesAFallenTreeAcrossTheRoad(t *testing.T) {
 			t.Errorf("fact = %q", got)
 		}
 		// The log spans the road: both road columns sit inside the footprint.
-		if a := o.Pos.Tile(); a.X != 100 && a.X != 101 {
-			t.Errorf("anchor %v does not span the road at x 100-101", a)
+		if a := o.Pos.Tile(); a.X != 0 && a.X != 1 {
+			t.Errorf("anchor %v does not span the road at x 0-1", a)
 		}
 		grid, err := sim.BuildWalkGrid(world)
 		if err != nil {
@@ -166,14 +166,14 @@ func TestRoadDamagePlacesAFallenTreeAcrossTheRoad(t *testing.T) {
 		if stTile != (sim.TilePos{X: a.X + 2, Y: a.Y + 2}) {
 			t.Errorf("stump tile %v, want %v — just past the cut end", stTile, sim.TilePos{X: a.X + 2, Y: a.Y + 2})
 		}
-		if b := world.Terrain.Data[stTile.Y*sim.StartMapW+stTile.X]; b == sim.TerrainDirt || b == sim.TerrainCobblestone {
+		if b := world.Terrain.Data[sim.StartArea().Index(stTile.X, stTile.Y)]; b == sim.TerrainDirt || b == sim.TerrainCobblestone {
 			t.Errorf("stump stands on the road at %v", stTile)
 		}
 		if grid.CanWalk(stTile.X, stTile.Y) {
 			t.Errorf("stump tile %v is walkable, want blocked", stTile)
 		}
 		blocked[stTile] = true
-		path := sim.FindPath(grid, sim.TilePos{X: 100, Y: a.Y - 4}, sim.TilePos{X: 100, Y: a.Y + 4})
+		path := sim.FindPath(grid, sim.TilePos{X: 0, Y: a.Y - 4}, sim.TilePos{X: 0, Y: a.Y + 4})
 		if path == nil {
 			t.Fatal("no way past the log — a site must leave a detour")
 		}
@@ -194,7 +194,7 @@ func TestRoadDamagePlacesAFallenTreeAcrossTheRoad(t *testing.T) {
 // TestRoadDamageGuards — one obstacle at a time, and none within the min gap
 // of the last clearing.
 func TestRoadDamageGuards(t *testing.T) {
-	w := buildRoadDamageWorld(t, northSouthRoad(100, 2), sim.TilePos{X: 106, Y: 45})
+	w := buildRoadDamageWorld(t, northSouthRoad(0, 2), sim.TilePos{X: 6, Y: -91})
 	mustSend(t, w, func(world *sim.World) { world.Settings.RoadDamageChancePermille = 1000 })
 	roll := func() {
 		if _, err := w.Send(sim.RollDailyDamage(time.Now().UTC(), &seqRoller{vals: []float64{0, 0, 0.5}})); err != nil {
@@ -234,7 +234,7 @@ func TestRoadDamageGuards(t *testing.T) {
 // gap anchor is stamped, and the stump starts its week: the daily sweep leaves
 // it before the week is out and takes it after (LLM-678).
 func TestRoadClearingByAHand(t *testing.T) {
-	w := buildRoadDamageWorld(t, northSouthRoad(100, 2), sim.TilePos{X: 106, Y: 45})
+	w := buildRoadDamageWorld(t, northSouthRoad(0, 2), sim.TilePos{X: 6, Y: -91})
 	res, err := w.Send(sim.ForceRoadDamage(sim.DamageTriggerStorm, &seqRoller{vals: []float64{0.9, 0.5}}))
 	if err != nil {
 		t.Fatal(err)
@@ -335,11 +335,11 @@ func TestRoadObstacleSiteRules(t *testing.T) {
 		landmark sim.TilePos
 		want     bool
 	}{
-		{"north-south, 1 wide", northSouthRoad(100, 1), sim.TilePos{X: 106, Y: 45}, true},
-		{"north-south, 3 wide", northSouthRoad(100, 3), sim.TilePos{X: 106, Y: 45}, true},
-		{"north-south, 4 wide", northSouthRoad(100, 4), sim.TilePos{X: 106, Y: 45}, false},
-		{"water beside the road", water(northSouthRoad(100, 2), 103), sim.TilePos{X: 106, Y: 45}, false},
-		{"no building within range", northSouthRoad(100, 2), sim.TilePos{X: 150, Y: 150}, false},
+		{"north-south, 1 wide", northSouthRoad(0, 1), sim.TilePos{X: 6, Y: -91}, true},
+		{"north-south, 3 wide", northSouthRoad(0, 3), sim.TilePos{X: 6, Y: -91}, true},
+		{"north-south, 4 wide", northSouthRoad(0, 4), sim.TilePos{X: 6, Y: -91}, false},
+		{"water beside the road", water(northSouthRoad(0, 2), 3), sim.TilePos{X: 6, Y: -91}, false},
+		{"no building within range", northSouthRoad(0, 2), sim.TilePos{X: 50, Y: 14}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -360,15 +360,15 @@ func TestRoadObstacleSiteRules(t *testing.T) {
 func TestRoadObstacleNeverFallsOnSomeone(t *testing.T) {
 	// A short road, just long enough for one row of candidates.
 	short := func(x, y int) byte {
-		if x == 100 && y >= 43 && y <= 47 {
+		if x == 0 && y >= -93 && y <= -89 {
 			return sim.TerrainDirt
 		}
 		return sim.TerrainLightGrass
 	}
-	w := buildRoadDamageWorld(t, short, sim.TilePos{X: 106, Y: 45})
+	w := buildRoadDamageWorld(t, short, sim.TilePos{X: 6, Y: -91})
 	mustSend(t, w, func(world *sim.World) {
 		for i, id := range []sim.ActorID{"anne", "joseph", "gideon"} {
-			world.Actors[id].Pos = sim.TilePos{X: 100, Y: 44 + i}
+			world.Actors[id].Pos = sim.TilePos{X: 0, Y: -92 + i}
 		}
 	})
 	if _, err := w.Send(sim.ForceRoadDamage(sim.DamageTriggerForce, &seqRoller{vals: []float64{0, 0.5}})); !errors.Is(err, sim.ErrNoRoadSite) {
@@ -381,7 +381,7 @@ func TestRoadObstacleNeverFallsOnSomeone(t *testing.T) {
 // DeleteVillageObject refuses) is not cleared by the hand's window: it stays
 // in the road and damaged, the chest pays nothing, and no gap is stamped.
 func TestRoadClearingThatCannotLandPaysNothing(t *testing.T) {
-	w := buildRoadDamageWorld(t, northSouthRoad(100, 2), sim.TilePos{X: 106, Y: 45})
+	w := buildRoadDamageWorld(t, northSouthRoad(0, 2), sim.TilePos{X: 6, Y: -91})
 	res, err := w.Send(sim.ForceRoadDamage(sim.DamageTriggerForce, &seqRoller{vals: []float64{0, 0.5}}))
 	if err != nil {
 		t.Fatal(err)
@@ -418,7 +418,7 @@ func TestRoadClearingThatCannotLandPaysNothing(t *testing.T) {
 // Fallen Tree art) comes down with no stump, and, having none to keep off the
 // road, can close an east-west road.
 func TestRoadTrunkVariantHasNoStump(t *testing.T) {
-	w := buildRoadDamageWorld(t, eastWestRoad(40, 2), sim.TilePos{X: 100, Y: 46})
+	w := buildRoadDamageWorld(t, eastWestRoad(-96, 2), sim.TilePos{X: 0, Y: -90})
 	mustSend(t, w, func(world *sim.World) {
 		delete(world.Assets, sim.FallenMapleAssetID)
 		world.Assets[sim.FallenTrunkAssetID] = &sim.Asset{ID: sim.FallenTrunkAssetID, Name: "Fallen Trunk", DefaultState: "default",
@@ -455,7 +455,7 @@ func TestSnappedTreeClosesAnEastWestRoad(t *testing.T) {
 		{"crown down-left", sim.FallenMapleSouthAssetID, 1, 2, 1, 1, 2, -2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w := buildRoadDamageWorld(t, eastWestRoad(40, 2), sim.TilePos{X: 100, Y: 46})
+			w := buildRoadDamageWorld(t, eastWestRoad(-96, 2), sim.TilePos{X: 0, Y: -90})
 			mustSend(t, w, func(world *sim.World) {
 				delete(world.Assets, sim.FallenMapleAssetID)
 				world.Assets[tc.asset] = &sim.Asset{ID: tc.asset, Name: "Fallen Maple", DefaultState: "bare", IsObstacle: true,
@@ -473,7 +473,7 @@ func TestSnappedTreeClosesAnEastWestRoad(t *testing.T) {
 				}
 				a := o.Pos.Tile()
 				// Both road rows lie inside the footprint: the road is cut.
-				for _, y := range []int{40, 41} {
+				for _, y := range []int{-96, -95} {
 					if y < a.Y-tc.top || y > a.Y+tc.bottom {
 						t.Errorf("road row %d is outside the footprint rows %d-%d", y, a.Y-tc.top, a.Y+tc.bottom)
 					}
@@ -486,7 +486,7 @@ func TestSnappedTreeClosesAnEastWestRoad(t *testing.T) {
 				if want := (sim.TilePos{X: a.X + tc.stumpDX, Y: a.Y + tc.stumpDY}); st != want {
 					t.Errorf("stump tile %v, want %v", st, want)
 				}
-				if b := world.Terrain.Data[st.Y*sim.StartMapW+st.X]; b == sim.TerrainDirt || b == sim.TerrainCobblestone {
+				if b := world.Terrain.Data[sim.StartArea().Index(st.X, st.Y)]; b == sim.TerrainDirt || b == sim.TerrainCobblestone {
 					t.Errorf("stump stands on the road at %v", st)
 				}
 			})
@@ -499,7 +499,7 @@ func TestSnappedTreeClosesAnEastWestRoad(t *testing.T) {
 // its stump for good: the daily sweep starts the stump's week, and a later sweep
 // removes it. A stump whose tree still lies there is never clocked by the sweep.
 func TestStumpOutlivingItsTreeGetsAClock(t *testing.T) {
-	w := buildRoadDamageWorld(t, northSouthRoad(100, 2), sim.TilePos{X: 106, Y: 45})
+	w := buildRoadDamageWorld(t, northSouthRoad(0, 2), sim.TilePos{X: 6, Y: -91})
 	res, err := w.Send(sim.ForceRoadDamage(sim.DamageTriggerForce, &seqRoller{vals: []float64{0, 0.5}}))
 	if err != nil {
 		t.Fatal(err)
@@ -546,14 +546,14 @@ func TestStumpOutlivingItsTreeGetsAClock(t *testing.T) {
 // tile). Missing either, nothing comes down.
 func TestRoadVariantNeedsItsWholeCatalog(t *testing.T) {
 	t.Run("stump is not an obstacle", func(t *testing.T) {
-		w := buildRoadDamageWorld(t, northSouthRoad(100, 2), sim.TilePos{X: 106, Y: 45})
+		w := buildRoadDamageWorld(t, northSouthRoad(0, 2), sim.TilePos{X: 6, Y: -91})
 		mustSend(t, w, func(world *sim.World) { world.Assets[sim.StormStumpAssetID].IsObstacle = false })
 		if _, err := w.Send(sim.ForceRoadDamage(sim.DamageTriggerForce, &seqRoller{vals: []float64{0, 0.5}})); !errors.Is(err, sim.ErrNoRoadSite) {
 			t.Fatalf("want ErrNoRoadSite with a walkable stump asset, got %v", err)
 		}
 	})
 	t.Run("trunk default state missing", func(t *testing.T) {
-		w := buildRoadDamageWorld(t, eastWestRoad(40, 2), sim.TilePos{X: 100, Y: 46})
+		w := buildRoadDamageWorld(t, eastWestRoad(-96, 2), sim.TilePos{X: 0, Y: -90})
 		mustSend(t, w, func(world *sim.World) {
 			delete(world.Assets, sim.FallenMapleAssetID)
 			world.Assets[sim.FallenTrunkAssetID] = &sim.Asset{ID: sim.FallenTrunkAssetID, Name: "Fallen Trunk", DefaultState: "default",
@@ -569,7 +569,7 @@ func TestRoadVariantNeedsItsWholeCatalog(t *testing.T) {
 // at 0 a stump whose tree left another way is removed by the sweep itself, and
 // the sweep counts it.
 func TestOrphanStumpWithNoStumpDaysGoesAtOnce(t *testing.T) {
-	w := buildRoadDamageWorld(t, northSouthRoad(100, 2), sim.TilePos{X: 106, Y: 45})
+	w := buildRoadDamageWorld(t, northSouthRoad(0, 2), sim.TilePos{X: 6, Y: -91})
 	res, err := w.Send(sim.ForceRoadDamage(sim.DamageTriggerForce, &seqRoller{vals: []float64{0, 0.5}}))
 	if err != nil {
 		t.Fatal(err)
@@ -598,7 +598,7 @@ func TestOrphanStumpWithNoStumpDaysGoesAtOnce(t *testing.T) {
 // source nor a gather bush, so without its own arm move_to rejected the id and
 // the hand never reached the tree.
 func TestHandWalksToTheFallenTreeAndClearsIt(t *testing.T) {
-	w := buildRoadDamageWorld(t, northSouthRoad(100, 2), sim.TilePos{X: 106, Y: 45})
+	w := buildRoadDamageWorld(t, northSouthRoad(0, 2), sim.TilePos{X: 6, Y: -91})
 	res, err := w.Send(sim.ForceRoadDamage(sim.DamageTriggerStorm, &seqRoller{vals: []float64{0.9, 0.5}}))
 	if err != nil {
 		t.Fatal(err)
@@ -638,7 +638,7 @@ func TestHandWalksToTheFallenTreeAndClearsIt(t *testing.T) {
 func TestMoveToFallenTreeByName(t *testing.T) {
 	for _, name := range []string{"the fallen maple", "Fallen maple", "the fallen maple by the Mill"} {
 		t.Run(name, func(t *testing.T) {
-			w := buildRoadDamageWorld(t, northSouthRoad(100, 2), sim.TilePos{X: 106, Y: 45})
+			w := buildRoadDamageWorld(t, northSouthRoad(0, 2), sim.TilePos{X: 6, Y: -91})
 			res, err := w.Send(sim.ForceRoadDamage(sim.DamageTriggerStorm, &seqRoller{vals: []float64{0.9, 0.5}}))
 			if err != nil {
 				t.Fatal(err)

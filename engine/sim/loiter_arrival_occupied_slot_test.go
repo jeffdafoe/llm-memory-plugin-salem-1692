@@ -35,14 +35,14 @@ import (
 func buildOccupiedSlotSmithyWorld(t *testing.T) (w *sim.World, cancel context.CancelFunc, pin, occupiedSlot, visitorStart sim.Position) {
 	t.Helper()
 
-	// Smithy anchor tile is (PadX+10, PadY+10) — world (320,320) at 32px tiles.
-	anchorX, anchorY := sim.PadX+10, sim.PadY+10
+	// Smithy anchor tile is (10, 10) — world (320,320) at 32px tiles.
+	anchorX, anchorY := 10, 10
 	pin = sim.Position{X: anchorX, Y: anchorY + 3}          // loiter offset (0,3), clear of the 1x1 footprint
 	occupiedSlot = sim.Position{X: anchorX, Y: anchorY + 4} // south ring slot, on the corridor
 	visitorStart = sim.Position{X: anchorX, Y: anchorY + 7} // three tiles down the corridor
 
 	ter := makeAllGrassTerrain()
-	water := func(x, y int) { ter.Data[y*sim.StartMapW+x] = sim.TerrainDeepWater }
+	water := func(x, y int) { ter.Data[sim.StartArea().Index(x, y)] = sim.TerrainDeepWater }
 	// Wall the seven non-corridor ring slots (everything around the pin except the
 	// south slot) so pickVisitorSlot skips them (CanWalk=false) and the mover can
 	// only ever resolve to the south slot or the pin fallback.

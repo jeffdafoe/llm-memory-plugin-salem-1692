@@ -272,7 +272,7 @@ func TestIntegration_SaveWorld_RoomDatePastTheCalendar(t *testing.T) {
 	visitorID := persona.ID
 	traveler := &sim.Actor{
 		ID: visitorID, DisplayName: "Roger Standish the messenger", Kind: sim.KindNPCShared, LLMAgent: sim.VisitorAgentName,
-		State: sim.StateIdle, Inventory: map[sim.ItemKind]int{}, Pos: sim.TilePos{X: sim.PadX + 3, Y: sim.PadY + 3},
+		State: sim.StateIdle, Inventory: map[sim.ItemKind]int{}, Pos: sim.TilePos{X: 3, Y: 3},
 		VisitorState: &sim.VisitorState{Archetype: "messenger", Origin: "Boston", Disposition: "brisk",
 			ExpiresAt: time.Now().UTC().Add(6 * time.Hour), Phase: sim.VisitorPhasePresent},
 	}

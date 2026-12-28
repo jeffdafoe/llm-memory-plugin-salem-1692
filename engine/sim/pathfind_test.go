@@ -48,10 +48,10 @@ func TestWorldTileRoundTrip(t *testing.T) {
 		wx, wy   float64
 		wantTile sim.GridPoint
 	}{
-		{0, 0, sim.GridPoint{X: sim.PadX, Y: sim.PadY}},
-		{32, 32, sim.GridPoint{X: sim.PadX + 1, Y: sim.PadY + 1}},
-		{-32, -32, sim.GridPoint{X: sim.PadX - 1, Y: sim.PadY - 1}},
-		{16, 16, sim.GridPoint{X: sim.PadX, Y: sim.PadY}}, // within tile floors
+		{0, 0, sim.GridPoint{X: 0, Y: 0}},
+		{32, 32, sim.GridPoint{X: 1, Y: 1}},
+		{-32, -32, sim.GridPoint{X: -1, Y: -1}},
+		{16, 16, sim.GridPoint{X: 0, Y: 0}}, // within tile floors
 	}
 	for _, c := range cases {
 		got := sim.WorldToTile(c.wx, c.wy)
@@ -62,7 +62,7 @@ func TestWorldTileRoundTrip(t *testing.T) {
 
 	// TileToWorld returns center. Round-trip a tile's center back through
 	// WorldToTile should land on the same tile.
-	tile := sim.GridPoint{X: sim.PadX + 5, Y: sim.PadY + 3}
+	tile := sim.GridPoint{X: 5, Y: 3}
 	center := sim.TileToWorld(tile)
 	back := sim.WorldToTile(center.X, center.Y)
 	if back != tile {
@@ -89,10 +89,10 @@ func TestBuildWalkGridBasic(t *testing.T) {
 		},
 	})
 	g := gridRes.(*sim.WalkGrid)
-	if !g.CanWalk(sim.PadX, sim.PadY) {
+	if !g.CanWalk(0, 0) {
 		t.Error("center tile not walkable on all-grass map")
 	}
-	if got := g.CostAt(sim.PadX, sim.PadY); got != 3 {
+	if got := g.CostAt(0, 0); got != 3 {
 		t.Errorf("grass cost = %d, want 3", got)
 	}
 }
@@ -113,7 +113,7 @@ func TestBuildWalkGridObstacle(t *testing.T) {
 			FootprintBottom: 0,
 		},
 	})
-	// Place a tree at world (320, 320) = tile (PadX+10, PadY+10).
+	// Place a tree at world (320, 320) = tile (10, 10).
 	handles.VillageObjects.Seed(map[sim.VillageObjectID]*sim.VillageObject{
 		"tree-1": {ID: "tree-1", AssetID: "tree-maple", Pos: sim.WorldPos{X: 320, Y: 320}},
 	})
@@ -147,9 +147,9 @@ func TestBuildWalkGridObstacle(t *testing.T) {
 // at cost 1.
 func TestBuildWalkGridPassageOverridesWater(t *testing.T) {
 	terrain := makeAllGrassTerrain()
-	// Mark a 3-tile strip of deep water through the map at row PadY+5.
-	for x := sim.PadX + 8; x <= sim.PadX+10; x++ {
-		terrain.Data[(sim.PadY+5)*sim.StartMapW+x] = sim.TerrainDeepWater
+	// Mark a 3-tile strip of deep water through the map at row 5.
+	for x := 8; x <= 10; x++ {
+		terrain.Data[sim.StartArea().Index(x, 5)] = sim.TerrainDeepWater
 	}
 
 	repo, handles := mem.NewRepository()
@@ -164,8 +164,8 @@ func TestBuildWalkGridPassageOverridesWater(t *testing.T) {
 			FootprintBottom: 0,
 		},
 	})
-	// Place a bridge at the middle water tile: tile (PadX+9, PadY+5) = world (288, 160).
-	bridgeWorld := sim.TileToWorld(sim.GridPoint{X: sim.PadX + 9, Y: sim.PadY + 5})
+	// Place a bridge at the middle water tile: tile (9, 5) = world (288, 160).
+	bridgeWorld := sim.TileToWorld(sim.GridPoint{X: 9, Y: 5})
 	handles.VillageObjects.Seed(map[sim.VillageObjectID]*sim.VillageObject{
 		"bridge-1": {ID: "bridge-1", AssetID: "bridge", Pos: sim.WorldPos{X: bridgeWorld.X, Y: bridgeWorld.Y}},
 	})
@@ -182,14 +182,14 @@ func TestBuildWalkGridPassageOverridesWater(t *testing.T) {
 	})
 	g := gridRes.(*sim.WalkGrid)
 	// Bridge tile walkable (passage stamped 1 over water 0).
-	if !g.CanWalk(sim.PadX+9, sim.PadY+5) {
+	if !g.CanWalk(9, 5) {
 		t.Errorf("bridge tile not walkable")
 	}
-	if got := g.CostAt(sim.PadX+9, sim.PadY+5); got != 1 {
+	if got := g.CostAt(9, 5); got != 1 {
 		t.Errorf("bridge cost = %d, want 1", got)
 	}
 	// Adjacent water tile still impassable.
-	if g.CanWalk(sim.PadX+8, sim.PadY+5) {
+	if g.CanWalk(8, 5) {
 		t.Error("water tile next to bridge should still be impassable")
 	}
 }
@@ -210,8 +210,8 @@ func TestFindPathSimple(t *testing.T) {
 				return nil, err
 			}
 			return sim.FindPath(g,
-				sim.GridPoint{X: sim.PadX, Y: sim.PadY},
-				sim.GridPoint{X: sim.PadX + 5, Y: sim.PadY + 3}), nil
+				sim.GridPoint{X: 0, Y: 0},
+				sim.GridPoint{X: 5, Y: 3}), nil
 		},
 	})
 	path := pathRes.([]sim.GridPoint)
@@ -222,10 +222,10 @@ func TestFindPathSimple(t *testing.T) {
 	if len(path) != 9 {
 		t.Errorf("path length = %d, want 9 (start + 8 Manhattan steps)", len(path))
 	}
-	if path[0] != (sim.GridPoint{X: sim.PadX, Y: sim.PadY}) {
+	if path[0] != (sim.GridPoint{X: 0, Y: 0}) {
 		t.Errorf("path[0] = %+v, want start", path[0])
 	}
-	if path[len(path)-1] != (sim.GridPoint{X: sim.PadX + 5, Y: sim.PadY + 3}) {
+	if path[len(path)-1] != (sim.GridPoint{X: 5, Y: 3}) {
 		t.Errorf("path[end] = %+v, want goal", path[len(path)-1])
 	}
 }
@@ -242,8 +242,8 @@ func TestFindPathSameStartGoal(t *testing.T) {
 	pathRes, _ := w.Send(sim.Command{
 		Fn: func(world *sim.World) (any, error) {
 			g, _ := sim.BuildWalkGrid(world)
-			return sim.FindPath(g, sim.GridPoint{X: sim.PadX, Y: sim.PadY},
-				sim.GridPoint{X: sim.PadX, Y: sim.PadY}), nil
+			return sim.FindPath(g, sim.GridPoint{X: 0, Y: 0},
+				sim.GridPoint{X: 0, Y: 0}), nil
 		},
 	})
 	path := pathRes.([]sim.GridPoint)
@@ -260,12 +260,12 @@ func TestFindPathRouteAroundObstacle(t *testing.T) {
 	handles.Assets.Seed(map[sim.AssetID]*sim.Asset{
 		"wall": {ID: "wall", IsObstacle: true},
 	})
-	// Build a wall at column PadX+3, rows PadY..PadY+5 (6 tiles).
+	// Build a wall at column 3, rows 0..5 (6 tiles).
 	objects := map[sim.VillageObjectID]*sim.VillageObject{}
-	for y := sim.PadY; y <= sim.PadY+5; y++ {
-		coord := sim.TileToWorld(sim.GridPoint{X: sim.PadX + 3, Y: y})
-		objects[sim.VillageObjectID(string(rune('a'+y-sim.PadY)))] = &sim.VillageObject{
-			ID:      sim.VillageObjectID(string(rune('a' + y - sim.PadY))),
+	for y := 0; y <= 5; y++ {
+		coord := sim.TileToWorld(sim.GridPoint{X: 3, Y: y})
+		objects[sim.VillageObjectID(string(rune('a'+y)))] = &sim.VillageObject{
+			ID:      sim.VillageObjectID(string(rune('a' + y))),
 			AssetID: "wall", Pos: sim.WorldPos{X: coord.X, Y: coord.Y},
 		}
 	}
@@ -279,8 +279,8 @@ func TestFindPathRouteAroundObstacle(t *testing.T) {
 		Fn: func(world *sim.World) (any, error) {
 			g, _ := sim.BuildWalkGrid(world)
 			return sim.FindPath(g,
-				sim.GridPoint{X: sim.PadX + 1, Y: sim.PadY + 2},
-				sim.GridPoint{X: sim.PadX + 6, Y: sim.PadY + 2}), nil
+				sim.GridPoint{X: 1, Y: 2},
+				sim.GridPoint{X: 6, Y: 2}), nil
 		},
 	})
 	path := pathRes.([]sim.GridPoint)
@@ -293,7 +293,7 @@ func TestFindPathRouteAroundObstacle(t *testing.T) {
 	}
 	// Confirm the path doesn't cross the wall column except above/below it.
 	for _, p := range path {
-		if p.X == sim.PadX+3 && p.Y >= sim.PadY && p.Y <= sim.PadY+5 {
+		if p.X == 3 && p.Y >= 0 && p.Y <= 5 {
 			t.Errorf("path crossed wall at %+v", p)
 		}
 	}
@@ -303,13 +303,13 @@ func TestFindPathRouteAroundObstacle(t *testing.T) {
 // with impassable water.
 func TestFindPathNoPath(t *testing.T) {
 	terrain := makeAllGrassTerrain()
-	// Ring of deep water around tile (PadX+10, PadY+10).
+	// Ring of deep water around tile (10, 10).
 	for dy := -1; dy <= 1; dy++ {
 		for dx := -1; dx <= 1; dx++ {
 			if dx == 0 && dy == 0 {
 				continue
 			}
-			terrain.Data[(sim.PadY+10+dy)*sim.StartMapW+(sim.PadX+10+dx)] = sim.TerrainDeepWater
+			terrain.Data[sim.StartArea().Index(10+dx, 10+dy)] = sim.TerrainDeepWater
 		}
 	}
 	repo, handles := mem.NewRepository()
@@ -323,8 +323,8 @@ func TestFindPathNoPath(t *testing.T) {
 		Fn: func(world *sim.World) (any, error) {
 			g, _ := sim.BuildWalkGrid(world)
 			return sim.FindPath(g,
-				sim.GridPoint{X: sim.PadX, Y: sim.PadY},
-				sim.GridPoint{X: sim.PadX + 10, Y: sim.PadY + 10}), nil
+				sim.GridPoint{X: 0, Y: 0},
+				sim.GridPoint{X: 10, Y: 10}), nil
 		},
 	})
 	// FindPath returns a nil slice on no-path. The wrapping any
@@ -344,7 +344,7 @@ func TestFindPathToAdjacent(t *testing.T) {
 	handles.Assets.Seed(map[sim.AssetID]*sim.Asset{
 		"well": {ID: "well", IsObstacle: true},
 	})
-	goalTile := sim.GridPoint{X: sim.PadX + 5, Y: sim.PadY + 5}
+	goalTile := sim.GridPoint{X: 5, Y: 5}
 	goalWorld := sim.TileToWorld(goalTile)
 	handles.VillageObjects.Seed(map[sim.VillageObjectID]*sim.VillageObject{
 		"well-1": {ID: "well-1", AssetID: "well", Pos: sim.WorldPos{X: goalWorld.X, Y: goalWorld.Y}},
@@ -363,7 +363,7 @@ func TestFindPathToAdjacent(t *testing.T) {
 		Fn: func(world *sim.World) (any, error) {
 			g, _ := sim.BuildWalkGrid(world)
 			p, n := sim.FindPathToAdjacent(g,
-				sim.GridPoint{X: sim.PadX, Y: sim.PadY},
+				sim.GridPoint{X: 0, Y: 0},
 				goalTile)
 			return adj{path: p, neighbor: n}, nil
 		},
@@ -393,9 +393,9 @@ func TestFindPathToAdjacent(t *testing.T) {
 func TestFindPathMiddleOfTheRoad(t *testing.T) {
 	repo, handles := mem.NewRepository()
 	ter := makeAllGrassTerrain()
-	for x := sim.PadX; x < sim.PadX+30; x++ {
-		for y := sim.PadY + 5; y <= sim.PadY+7; y++ {
-			ter.Data[y*sim.StartMapW+x] = sim.TerrainDirt
+	for x := 0; x < 30; x++ {
+		for y := 5; y <= 7; y++ {
+			ter.Data[sim.StartArea().Index(x, y)] = sim.TerrainDirt
 		}
 	}
 	handles.Terrain.Seed(ter)
@@ -404,20 +404,20 @@ func TestFindPathMiddleOfTheRoad(t *testing.T) {
 	defer cancel()
 	go w.Run(ctx)
 
-	for _, edge := range []int{sim.PadY + 5, sim.PadY + 7} {
+	for _, edge := range []int{5, 7} {
 		res, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 			g, err := sim.BuildWalkGrid(world)
 			if err != nil {
 				return nil, err
 			}
-			return sim.FindPath(g, sim.GridPoint{X: sim.PadX + 2, Y: edge}, sim.GridPoint{X: sim.PadX + 27, Y: edge}), nil
+			return sim.FindPath(g, sim.GridPoint{X: 2, Y: edge}, sim.GridPoint{X: 27, Y: edge}), nil
 		}})
 		if err != nil {
 			t.Fatalf("FindPath: %v", err)
 		}
 		middle := 0
 		for _, p := range res.([]sim.GridPoint) {
-			if p.Y == sim.PadY+6 {
+			if p.Y == 6 {
 				middle++
 			}
 		}

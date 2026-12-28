@@ -171,7 +171,7 @@ func smithSpeedsShovelLowIron() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 		forge    = sim.StructureID("crane_forge")
 	)
 	now := 600 // 10:00 — on shift
-	josiah := distributorKeeper(sim.TilePos{X: 41, Y: 40}, "")
+	josiah := distributorKeeper(sim.TilePos{X: -59, Y: -96}, "")
 	josiah.Inventory = map[sim.ItemKind]int{"iron": 6}
 	vobjs, structs := distributorObjects()
 	vobjs[sim.VillageObjectID(forge)] = &sim.VillageObject{ID: sim.VillageObjectID(forge), Pos: sim.WorldPos{X: 640, Y: 640}}

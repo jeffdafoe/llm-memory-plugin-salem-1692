@@ -57,7 +57,7 @@ func villageObjectForStructure(w *World, structureID StructureID) (*VillageObjec
 
 // villageObjectForStructureOnly resolves the backing VillageObject for a
 // structure WITHOUT validating the asset (ZBBS-WORK-342). Callers that
-// only need the pixel anchor — e.g. derive the padded-tile origin via
+// only need the pixel anchor — e.g. derive the tile via
 // vobj.Pos.Tile() for lodging placement (create_pc.go) or SceneBound
 // origin (huddle_commands.go) — should use this rather than
 // villageObjectForStructure, so an asset-catalog gap does not cascade

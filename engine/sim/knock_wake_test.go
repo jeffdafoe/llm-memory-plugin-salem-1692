@@ -47,16 +47,16 @@ func kwHouse(t *testing.T, start, end int, bedtime time.Time) (*sim.World, conte
 	})
 	player := func(id sim.ActorID, x int) *sim.Actor {
 		return &sim.Actor{ID: id, DisplayName: string(id), Kind: sim.KindPC, LoginUsername: string(id), Coins: 30,
-			Pos: sim.TilePos{X: sim.PadX + x, Y: sim.PadY}, Needs: map[sim.NeedKey]int{"tiredness": 12}}
+			Pos: sim.TilePos{X: x, Y: 0}, Needs: map[sim.NeedKey]int{"tiredness": 12}}
 	}
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		kwKeeper: {ID: kwKeeper, DisplayName: "Hannah", Kind: sim.KindNPCStateful, LLMAgent: "hannah",
-			Pos: sim.TilePos{X: sim.PadX, Y: sim.PadY}, HomeStructureID: kwInn, WorkStructureID: kwInn,
+			Pos: sim.TilePos{X: 0, Y: 0}, HomeStructureID: kwInn, WorkStructureID: kwInn,
 			ScheduleStartMin: &start, ScheduleEndMin: &end, Needs: map[sim.NeedKey]int{"tiredness": 20}},
 		kwGuest: player(kwGuest, 4),
 		kwOther: player(kwOther, 6),
 		kwWalker: {ID: kwWalker, DisplayName: "Walker", Kind: sim.KindNPCStateful,
-			Pos: sim.TilePos{X: sim.PadX + 8, Y: sim.PadY}, Needs: map[sim.NeedKey]int{}},
+			Pos: sim.TilePos{X: 8, Y: 0}, Needs: map[sim.NeedKey]int{}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {

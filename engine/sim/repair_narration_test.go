@@ -58,7 +58,7 @@ func buildRepairNarrationWorld(t *testing.T, withPC, inBackRoom bool) (*sim.Worl
 	actors := map[sim.ActorID]*sim.Actor{
 		"keeper": {
 			ID: "keeper", DisplayName: "Josiah Thorne", Kind: sim.KindNPCStateful,
-			Pos:               sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 10},
+			Pos:               sim.TilePos{X: 10, Y: 10},
 			InsideStructureID: "store",
 			InsideRoomID:      keeperRoom,
 			Inventory:         map[sim.ItemKind]int{sim.NailItemKind: sim.DefaultStallNailsPerRepair},
@@ -68,7 +68,7 @@ func buildRepairNarrationWorld(t *testing.T, withPC, inBackRoom bool) (*sim.Worl
 	if withPC {
 		actors["pc-1"] = &sim.Actor{
 			ID: "pc-1", DisplayName: "Player One", Kind: sim.KindPC,
-			Pos:               sim.TilePos{X: sim.PadX + 10, Y: sim.PadY + 10},
+			Pos:               sim.TilePos{X: 10, Y: 10},
 			InsideStructureID: "store",
 		}
 	}

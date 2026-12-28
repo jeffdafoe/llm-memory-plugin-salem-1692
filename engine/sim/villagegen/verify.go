@@ -103,14 +103,14 @@ func edgesReached(land []byte, seen []bool) int {
 		if !isRoad(v) || !seen[i] {
 			continue
 		}
-		x, y := i%mapW, i/mapW
-		if (x == 0 || x == mapW-1) && (y == 0 || y == mapH-1) {
+		x, y := tileAt(i).X, tileAt(i).Y
+		if (x == west || x == east) && (y == north || y == south) {
 			continue
 		}
-		edge[0] = edge[0] || y == 0
-		edge[1] = edge[1] || y == mapH-1
-		edge[2] = edge[2] || x == 0
-		edge[3] = edge[3] || x == mapW-1
+		edge[0] = edge[0] || y == north
+		edge[1] = edge[1] || y == south
+		edge[2] = edge[2] || x == west
+		edge[3] = edge[3] || x == east
 	}
 	n := 0
 	for _, ok := range edge {

@@ -31,7 +31,7 @@ type Person struct {
 type Options struct {
 	Part    Rect // the zero value is the whole map; what lies outside of the land is cut off
 	Scale   int  // pixels for the side of a tile; 0 takes DefaultScale or what fits
-	Numbers bool // tile numbers at the edge, and a dotted line at each
+	Numbers bool // tile numbers at the edge with a dotted line at each, and a cross at world (0,0)
 	People  []Person
 }
 
@@ -182,6 +182,7 @@ func (v *Village) Draw(o Options) (*image.Paletted, error) {
 	}
 	if o.Numbers {
 		c.numbers()
+		c.zero()
 	}
 	for _, who := range o.People {
 		c.disc(who.At, 0.85, inkText)

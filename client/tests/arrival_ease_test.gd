@@ -187,8 +187,8 @@ func _arrive(start_pos: Vector2, asset_id: String, asset: Dictionary, structure_
     var api: Node = root.get_node("VillageApi")
     _events._on_npc_arrived({
         "id": NPC_ID,
-        "x": api.pad_x + 11,
-        "y": api.pad_y + 11,
+        "x": 11,
+        "y": 11,
         "structure_id": structure_id,
     })
     return c
@@ -246,7 +246,7 @@ func _test_walking_out_of_stall_is_visible() -> void:
     var c := _arrive(door, STALL_ASSET, stall, STRUCTURE_ID)
     c.visible = false
     var api: Node = root.get_node("VillageApi")
-    _events._on_npc_arrived({"id": NPC_ID, "x": api.pad_x + 11, "y": api.pad_y + 11, "structure_id": ""})
+    _events._on_npc_arrived({"id": NPC_ID, "x": 11, "y": 11, "structure_id": ""})
     _check("outdoor arrival is visible", c.visible, true)
     # From the stand point the door is ~90px off — inside the ease band — so the
     # sprite walks the remainder out to its tile rather than snapping.

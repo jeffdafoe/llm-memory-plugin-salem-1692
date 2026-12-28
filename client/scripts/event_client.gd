@@ -846,7 +846,7 @@ func _on_npc_walking(data: Dictionary) -> void:
         npc_walking.emit(npc_id)
         return
 
-    # v2 path: tile waypoints (internal-grid coords), inclusive of the start
+    # v2 path: tile waypoints, inclusive of the start
     # tile at index 0. Convert each to a world-pixel position.
     var world_path: Array = []
     for p in data.get("path", []):
@@ -1065,7 +1065,7 @@ func _on_npc_arrived(data: Dictionary) -> void:
     # it) instead of walking. Ignore an arrival older than the in-flight walk.
     if _is_superseded_terminal(container, data):
         return
-    # v2 npc_arrived carries TILE coords (internal-grid); convert to world pixels.
+    # v2 npc_arrived carries TILE coords; convert to world pixels.
     var final_pos: Vector2 = VillageApi.tile_to_world(int(data.get("x", 0)), int(data.get("y", 0)))
     var final_x: float = final_pos.x
     var final_y: float = final_pos.y
@@ -1184,7 +1184,7 @@ func _walk_to_counter(container: Node2D, structure_id: String, attempt_id: int) 
 ## Server says an accepted walk failed to reach its goal (blocked / unreachable
 ## / invalidated). Stop local nav and snap to where the engine says the actor
 ## stopped, then idle. Distinct from npc_arrived so the viewer doesn't render an
-## arrival that never happened. x/y are TILE coords (internal-grid), like
+## arrival that never happened. x/y are TILE coords, like
 ## npc_arrived.
 func _on_npc_move_stopped(data: Dictionary) -> void:
     if world == null:

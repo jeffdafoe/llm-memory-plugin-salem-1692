@@ -851,7 +851,7 @@ func rangedWaterKeeper(tagged bool) *Actor {
 	a := &Actor{
 		ID:        "hannah",
 		Kind:      KindNPCShared,
-		Pos:       TilePos{X: 108, Y: 141},
+		Pos:       TilePos{X: 8, Y: 5},
 		Inventory: map[ItemKind]int{"water": 5},
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: "water", Source: RestockSourceForage, Max: 40},

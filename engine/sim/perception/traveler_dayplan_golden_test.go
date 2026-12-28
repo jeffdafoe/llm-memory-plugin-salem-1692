@@ -126,7 +126,7 @@ func travelerSettledPackScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		Kind:        sim.KindNPCShared,
 		DisplayName: "Brother Ashford the provisioner",
 		State:       sim.StateIdle,
-		Pos:         sim.VillageTile{X: -20, Y: -68}.Grid(),
+		Pos:         sim.TilePos{X: -20, Y: -68},
 		Coins:       75,
 		// nights_stay rides here deliberately: a booked room is a grant, not a carried
 		// good (see travelerPackBoundHome).
@@ -186,7 +186,7 @@ func travelerSettledErrandGoodScenario() (*sim.Snapshot, sim.ActorID, []sim.Warr
 		Kind:        sim.KindNPCShared,
 		DisplayName: "Tobias Hewes the nail-buyer",
 		State:       sim.StateIdle,
-		Pos:         sim.VillageTile{X: 36, Y: 8}.Grid(),
+		Pos:         sim.TilePos{X: 36, Y: 8},
 		Coins:       54,
 		Inventory:   map[sim.ItemKind]int{"nail": 9},
 		Needs:       map[sim.NeedKey]int{},
@@ -210,7 +210,7 @@ func travelerSettledErrandGoodScenario() (*sim.Snapshot, sim.ActorID, []sim.Warr
 		DisplayName:        "Elizabeth Ellis",
 		Role:               "farmer",
 		State:              sim.StateIdle,
-		Pos:                sim.VillageTile{X: 36, Y: 6}.Grid(),
+		Pos:                sim.TilePos{X: 36, Y: 6},
 		WorkStructureID:    farm,
 		InsideStructureID:  farm,
 		CurrentHuddleID:    "h1",
@@ -254,7 +254,7 @@ func travelerErrandSettledScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 		Kind:        sim.KindNPCShared,
 		DisplayName: "Elias Drum the nail-buyer",
 		State:       sim.StateIdle,
-		Pos:         sim.VillageTile{X: 20, Y: 8}.Grid(),
+		Pos:         sim.TilePos{X: 20, Y: 8},
 		Coins:       78,
 		Inventory:   map[sim.ItemKind]int{"nail": 6},
 		Needs:       map[sim.NeedKey]int{},
@@ -273,7 +273,7 @@ func travelerErrandSettledScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 		DisplayName:        "Ezekiel Crane",
 		Role:               "blacksmith",
 		State:              sim.StateIdle,
-		Pos:                sim.VillageTile{X: 20, Y: 0}.Grid(),
+		Pos:                sim.TilePos{X: 20, Y: 0},
 		WorkStructureID:    smithy,
 		InsideStructureID:  smithy,
 		Needs:              map[sim.NeedKey]int{},
@@ -319,7 +319,7 @@ func travelerRoundsMeetingHouseScenario() (*sim.Snapshot, sim.ActorID, []sim.War
 		Kind:        sim.KindNPCShared,
 		DisplayName: "Daniel Holcomb the factor",
 		State:       sim.StateIdle,
-		Pos:         sim.VillageTile{X: 20, Y: 8}.Grid(), // out in the open, no shop, no huddle
+		Pos:         sim.TilePos{X: 20, Y: 8}, // out in the open, no shop, no huddle
 		Coins:       203,
 		Inventory:   map[sim.ItemKind]int{"iron": 1},
 		Needs:       map[sim.NeedKey]int{},
@@ -339,7 +339,7 @@ func travelerRoundsMeetingHouseScenario() (*sim.Snapshot, sim.ActorID, []sim.War
 		DisplayName:       "Constable Gideon Marsh",
 		Role:              "constable",
 		State:             sim.StateIdle,
-		Pos:               sim.VillageTile{X: 20, Y: 0}.Grid(),
+		Pos:               sim.TilePos{X: 20, Y: 0},
 		WorkStructureID:   meetingHouse,
 		InsideStructureID: meetingHouse,
 		Needs:             map[sim.NeedKey]int{},
@@ -349,7 +349,7 @@ func travelerRoundsMeetingHouseScenario() (*sim.Snapshot, sim.ActorID, []sim.War
 		DisplayName:        "Goodwife Mary",
 		Role:               "weaver",
 		State:              sim.StateIdle,
-		Pos:                sim.VillageTile{X: 35, Y: 8}.Grid(),
+		Pos:                sim.TilePos{X: 35, Y: 8},
 		WorkStructureID:    weaver,
 		InsideStructureID:  weaver,
 		Needs:              map[sim.NeedKey]int{},
@@ -393,7 +393,7 @@ func travelerBetweenLegsScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		Kind:        sim.KindNPCShared,
 		DisplayName: "Elias Drum the nail-buyer",
 		State:       sim.StateIdle,
-		Pos:         sim.VillageTile{X: 20, Y: 8}.Grid(), // out in the open, no shop, no huddle
+		Pos:         sim.TilePos{X: 20, Y: 8}, // out in the open, no shop, no huddle
 		Coins:       90,
 		Needs:       map[sim.NeedKey]int{},
 		VisitorState: &sim.VisitorState{
@@ -415,7 +415,7 @@ func travelerBetweenLegsScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		DisplayName:        "Ezekiel Crane",
 		Role:               "blacksmith",
 		State:              sim.StateIdle,
-		Pos:                sim.VillageTile{X: 20, Y: 0}.Grid(), // north of the peddler
+		Pos:                sim.TilePos{X: 20, Y: 0}, // north of the peddler
 		WorkStructureID:    smithy,
 		InsideStructureID:  smithy,
 		Needs:              map[sim.NeedKey]int{},
@@ -426,7 +426,7 @@ func travelerBetweenLegsScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		DisplayName:        "Goodwife Mary",
 		Role:               "weaver",
 		State:              sim.StateIdle,
-		Pos:                sim.VillageTile{X: 35, Y: 8}.Grid(), // a short way east of the peddler
+		Pos:                sim.TilePos{X: 35, Y: 8}, // a short way east of the peddler
 		WorkStructureID:    weaver,
 		InsideStructureID:  weaver,
 		Needs:              map[sim.NeedKey]int{},
@@ -447,8 +447,8 @@ func travelerBetweenLegsScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 			cooper: plainStructure(cooper, "Cooper's"),
 		},
 		VillageObjects: map[sim.VillageObjectID]*sim.VillageObject{
-			// WorldPos.Tile() adds PadX=60/PadY=112: smithy → tile {80,112} (due north,
-			// ~8 tiles), weaver → tile {95,120} (east, ~15 tiles).
+			// smithy → tile {20,0} (due north, ~8 tiles), weaver → tile {35,8} (east,
+			// ~15 tiles).
 			sim.VillageObjectID(smithy): {ID: sim.VillageObjectID(smithy), Pos: sim.WorldPos{X: 640, Y: 0}, Tags: []string{sim.TagBusiness}},
 			sim.VillageObjectID(weaver): {ID: sim.VillageObjectID(weaver), Pos: sim.WorldPos{X: 1120, Y: 256}, Tags: []string{sim.TagBusiness}},
 		},
@@ -470,7 +470,7 @@ func travelerMakingRoundsScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMe
 		Kind:              sim.KindNPCShared,
 		DisplayName:       "Elias Drum the nail-buyer",
 		State:             sim.StateIdle,
-		Pos:               sim.VillageTile{X: -50, Y: -102}.Grid(),
+		Pos:               sim.TilePos{X: -50, Y: -102},
 		InsideStructureID: blacksmith,
 		CurrentHuddleID:   "h1",
 		Coins:             90,
@@ -490,7 +490,7 @@ func travelerMakingRoundsScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMe
 		DisplayName:        "Ezekiel Crane",
 		Role:               "blacksmith",
 		State:              sim.StateIdle,
-		Pos:                sim.VillageTile{X: -49, Y: -102}.Grid(),
+		Pos:                sim.TilePos{X: -49, Y: -102},
 		WorkStructureID:    blacksmith,
 		InsideStructureID:  blacksmith,
 		CurrentHuddleID:    "h1",
@@ -524,7 +524,7 @@ func travelerSeekingBedScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta
 		Kind:              sim.KindNPCShared,
 		DisplayName:       "Elias Drum the peddler",
 		State:             sim.StateIdle,
-		Pos:               sim.VillageTile{X: -40, Y: -92}.Grid(),
+		Pos:               sim.TilePos{X: -40, Y: -92},
 		InsideStructureID: inn,
 		CurrentHuddleID:   "h1",
 		Coins:             40,
@@ -543,7 +543,7 @@ func travelerSeekingBedScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta
 		DisplayName:        "Goodwife Hannah",
 		Role:               "innkeeper",
 		State:              sim.StateIdle,
-		Pos:                sim.VillageTile{X: -39, Y: -92}.Grid(),
+		Pos:                sim.TilePos{X: -39, Y: -92},
 		WorkStructureID:    inn,
 		InsideStructureID:  inn,
 		CurrentHuddleID:    "h1",
@@ -967,7 +967,7 @@ func travelerFactorShipmentDeliveredScenario() (*sim.Snapshot, sim.ActorID, []si
 		Kind:              sim.KindNPCShared,
 		DisplayName:       "Daniel Holcomb the factor",
 		State:             sim.StateIdle,
-		Pos:               sim.VillageTile{X: 34, Y: 14}.Grid(),
+		Pos:               sim.TilePos{X: 34, Y: 14},
 		InsideStructureID: generalStore,
 		CurrentHuddleID:   "h1",
 		Coins:             180,
@@ -998,7 +998,7 @@ func travelerFactorShipmentDeliveredScenario() (*sim.Snapshot, sim.ActorID, []si
 		DisplayName:        "Josiah Thorne",
 		Role:               "merchant",
 		State:              sim.StateIdle,
-		Pos:                sim.VillageTile{X: 33, Y: 14}.Grid(),
+		Pos:                sim.TilePos{X: 33, Y: 14},
 		WorkStructureID:    generalStore,
 		InsideStructureID:  generalStore,
 		CurrentHuddleID:    "h1",
@@ -1075,7 +1075,7 @@ func travelerFactorPurseScenario(wallet, budget int) func() (*sim.Snapshot, sim.
 			Kind:              sim.KindNPCShared,
 			DisplayName:       "Daniel Holcomb the factor",
 			State:             sim.StateIdle,
-			Pos:               sim.VillageTile{X: 34, Y: 14}.Grid(),
+			Pos:               sim.TilePos{X: 34, Y: 14},
 			InsideStructureID: generalStore,
 			CurrentHuddleID:   "h1",
 			Coins:             wallet,
@@ -1103,7 +1103,7 @@ func travelerFactorPurseScenario(wallet, budget int) func() (*sim.Snapshot, sim.
 			DisplayName:        "Josiah Thorne",
 			Role:               "merchant",
 			State:              sim.StateIdle,
-			Pos:                sim.VillageTile{X: 33, Y: 14}.Grid(),
+			Pos:                sim.TilePos{X: 33, Y: 14},
 			WorkStructureID:    generalStore,
 			InsideStructureID:  generalStore,
 			CurrentHuddleID:    "h1",
@@ -1154,7 +1154,7 @@ func travelerFactorHiredScenario(wallet, budget int) func() (*sim.Snapshot, sim.
 		snap.Actors[factorID].VisitorState.WagesHeld = map[sim.LaborID]int{154: 8}
 		snap.Actors["anne"] = &sim.ActorSnapshot{
 			Kind: sim.KindNPCShared, DisplayName: "Anne Walker", State: sim.StateLaboring,
-			Pos: sim.VillageTile{X: 34, Y: 15}.Grid(), InsideStructureID: "general_store", CurrentHuddleID: "h1",
+			Pos: sim.TilePos{X: 34, Y: 15}, InsideStructureID: "general_store", CurrentHuddleID: "h1",
 			Needs: map[sim.NeedKey]int{},
 		}
 		snap.Actors[factorID].Acquaintances = map[string]sim.Acquaintance{"Anne Walker": {}}

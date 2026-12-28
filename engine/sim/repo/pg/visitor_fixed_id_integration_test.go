@@ -46,14 +46,14 @@ func TestIntegration_Boot_ClosesDepartedTravelerOrders(t *testing.T) {
 		// His stay ended an hour ago, while the engine was down.
 		gone: {
 			ID: gone, DisplayName: "Ephraim Pollard the itinerant musician", Kind: sim.KindNPCShared, LLMAgent: sim.VisitorAgentName,
-			State: sim.StateIdle, Coins: 5, Inventory: map[sim.ItemKind]int{}, Pos: sim.TilePos{X: sim.PadX + 2, Y: sim.PadY + 2},
+			State: sim.StateIdle, Coins: 5, Inventory: map[sim.ItemKind]int{}, Pos: sim.TilePos{X: 2, Y: 2},
 			VisitorState: &sim.VisitorState{Archetype: "itinerant musician", Origin: "the coast road", Disposition: "weary",
 				ExpiresAt: now.Add(-time.Hour), Phase: sim.VisitorPhasePresent},
 		},
 		// Mid-stay: he is rehydrated and keeps his orders.
 		stay: {
 			ID: stay, DisplayName: "Roger Standish the messenger", Kind: sim.KindNPCShared, LLMAgent: sim.VisitorAgentName,
-			State: sim.StateIdle, Coins: 5, Inventory: map[sim.ItemKind]int{}, Pos: sim.TilePos{X: sim.PadX + 3, Y: sim.PadY + 3},
+			State: sim.StateIdle, Coins: 5, Inventory: map[sim.ItemKind]int{}, Pos: sim.TilePos{X: 3, Y: 3},
 			VisitorState: &sim.VisitorState{Archetype: "messenger", Origin: "Boston", Disposition: "brisk",
 				ExpiresAt: now.Add(6 * time.Hour), Phase: sim.VisitorPhasePresent},
 		},

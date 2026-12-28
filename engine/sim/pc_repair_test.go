@@ -361,7 +361,7 @@ func TestPCRepairBusinessAndRoad(t *testing.T) {
 		})
 	})
 	t.Run("road", func(t *testing.T) {
-		w := buildRoadDamageWorld(t, northSouthRoad(100, 2), sim.TilePos{X: 106, Y: 45})
+		w := buildRoadDamageWorld(t, northSouthRoad(0, 2), sim.TilePos{X: 6, Y: -91})
 		res, err := w.Send(sim.ForceRoadDamage(sim.DamageTriggerStorm, &seqRoller{vals: []float64{0.9, 0.5}}))
 		if err != nil {
 			t.Fatal(err)

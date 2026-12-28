@@ -197,10 +197,9 @@ var water_version: int = 0
 var map_width: int = 260
 var map_height: int = 204
 
-# World origin offset — where world (0,0) sits inside map_data. Not VillageApi.pad_x,
-# which is the number of that tile and is the same in every village.
-var pad_x: int = 100
-var pad_y: int = 136
+# The land's north-west tile, the first in map_data: tile (x, y) is
+# map_data[y - first_tile.y][x - first_tile.x].
+var first_tile := Vector2i(-100, -136)
 
 # Placed objects keyed by server id
 var placed_objects: Dictionary = {}
@@ -897,7 +896,7 @@ func apply_npc_inside_change(data: Dictionary) -> void:
     # not-yet-rendered walk home — so hiding in place stranded the NPC at the old
     # spot (the "vanished at the last lamp" disappear). Snapping first makes a
     # missed walk hide the NPC at home instead, and seats a see-through
-    # structure's occupant on the real tile. x/y are engine padded-grid tiles;
+    # structure's occupant on the real tile. x/y are tiles;
     # guarded so a pre-464 frame without them is a no-op.
     # A keeper on the way through their stall's door is placed by that walk.
     var on_foot: bool = stall_doors.on_foot(container, inside_structure_id)
@@ -2357,8 +2356,9 @@ func _is_water_at(world_pos: Vector2) -> bool:
 func terrain_at(world_pos: Vector2) -> int:
     if map_data.is_empty():
         return -1
-    var ax: int = int(floor(world_pos.x / VillageApi.tile_size)) + pad_x
-    var ay: int = int(floor(world_pos.y / VillageApi.tile_size)) + pad_y
+    var tile: Vector2i = VillageApi.world_to_tile(world_pos)
+    var ax: int = tile.x - first_tile.x
+    var ay: int = tile.y - first_tile.y
     if ax < 0 or ax >= map_width or ay < 0 or ay >= map_height:
         return -1
     return map_data[ay][ax]
@@ -2546,8 +2546,8 @@ func _tick_npc_walk(container: Node2D) -> void:
 ## Paint a terrain cell. The renderer shares map_data; it redoes the tiles
 ## around the cell.
 func paint_terrain(tile_x: int, tile_y: int, terrain_type: int) -> void:
-    var ax: int = tile_x + pad_x
-    var ay: int = tile_y + pad_y
+    var ax: int = tile_x - first_tile.x
+    var ay: int = tile_y - first_tile.y
 
     if ax < 0 or ax >= map_width or ay < 0 or ay >= map_height:
         return
@@ -3121,16 +3121,12 @@ func _on_terrain_loaded(result: int, response_code: int, headers: PackedStringAr
     if json == null:
         return
 
-    # v2 terrain DTO carries the grid geometry (pad_x/pad_y/tile_size); re-seed
-    # the VillageApi conversion from it so tile->world can't drift if the engine
-    # ever changes the grid.
     VillageApi.refresh_geometry(json)
 
     # v2 renamed the dimension keys width/height -> map_w/map_h.
     var width: int = json.get("map_w", 0)
     var height: int = json.get("map_h", 0)
-    # An engine from before LLM-1611 has no first tile: its land begins at tile (0,0).
-    var first := Vector2i(int(json.get("first_x", 0)), int(json.get("first_y", 0)))
+    var first := Vector2i(int(json.get("first_x", first_tile.x)), int(json.get("first_y", first_tile.y)))
     var data_b64: String = json.get("data", "")
 
     if data_b64 == "":
@@ -3155,24 +3151,18 @@ func _on_terrain_loaded(result: int, response_code: int, headers: PackedStringAr
     terrain_saver.loaded = true
     set_terrain_bytes(bytes, width, height, first)
 
-## The number of the land's north-west tile, the first in map_data.
-func first_tile() -> Vector2i:
-    return Vector2i(VillageApi.pad_x - pad_x, VillageApi.pad_y - pad_y)
-
 ## Takes the size and the place of the land. Returns whether they are new; then map_data
 ## has to be filled again.
 func _take_area(width: int, height: int, first: Vector2i) -> bool:
-    var pad := Vector2i(VillageApi.pad_x, VillageApi.pad_y) - first
-    if width == map_width and height == map_height and pad == Vector2i(pad_x, pad_y):
+    if width == map_width and height == map_height and first == first_tile:
         return false
     map_width = width
     map_height = height
-    pad_x = pad.x
-    pad_y = pad.y
+    first_tile = first
     return true
 
 ## Puts the land of a flat byte grid, row by row, on the map. It has width * height tiles,
-## and the first one has the number first.
+## and first is the first of them.
 func set_terrain_bytes(bytes: PackedByteArray, width: int, height: int, first: Vector2i) -> void:
     _take_area(width, height, first)
     map_data = []
@@ -3187,15 +3177,6 @@ func _generate_terrain() -> void:
     var gen = MapGenerator.new(map_width, map_height, 42)
     map_data = gen.generate()
     _sync_renderer()
-
-## Convert a world position to tilemap tile coordinates.
-## Returns the tile coordinate (accounting for offset and 2x scale).
-func world_to_tile(world_pos: Vector2) -> Vector2i:
-    # Terrain is scaled 2x so each tile is 32 world pixels
-    return Vector2i(
-        int(floor(world_pos.x / 32.0)),
-        int(floor(world_pos.y / 32.0))
-    )
 
 ## Hit-test a screen position against rendered structures.
 ## Returns {id, asset_id} for the nearest structure whose sprite bounding
@@ -3342,15 +3323,14 @@ func _sync_renderer() -> void:
     terrain_renderer.map_data = map_data
     terrain_renderer.map_width = map_width
     terrain_renderer.map_height = map_height
-    terrain_renderer.pad_x = pad_x
-    terrain_renderer.pad_y = pad_y
+    terrain_renderer.first_tile = first_tile
     terrain_renderer.rebuild()
     _refresh_edge()
 
 func _refresh_edge() -> void:
     if village_edge == null:
         return
-    village_edge.set_land(map_data, map_width, map_height, pad_x, pad_y, objects_node, OBJECT_Z)
+    village_edge.set_land(map_data, map_width, map_height, first_tile, objects_node, OBJECT_Z)
     village_edge.set_look(VillageEdgeScript.look_for(village_season, snowy_ground()))
     for npc_id in placed_npcs:
         _show_on_the_way(str(npc_id), placed_npcs[npc_id])

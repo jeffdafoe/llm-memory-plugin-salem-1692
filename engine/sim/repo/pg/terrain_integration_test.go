@@ -51,8 +51,8 @@ func TestIntegration_TerrainOfAnySize(t *testing.T) {
 		if got.Area != area || got.Version() != want.Version() {
 			t.Errorf("saved %+v, loaded %+v", area, got.Area)
 		}
-		if n := count(t, f, `SELECT count(*) FROM village_terrain WHERE corner_x = $1 AND corner_y = $2`, area.X-sim.PadX, area.Y-sim.PadY); n != 1 {
-			t.Errorf("the corner of %+v is not saved as a village tile", area)
+		if n := count(t, f, `SELECT count(*) FROM village_terrain WHERE corner_x = $1 AND corner_y = $2`, area.X, area.Y); n != 1 {
+			t.Errorf("the corner of %+v is not saved by its tile", area)
 		}
 	}
 }
