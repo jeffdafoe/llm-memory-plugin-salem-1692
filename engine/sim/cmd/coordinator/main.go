@@ -1,8 +1,10 @@
 // Command coordinator connects villages (LLM-1543): `coordinator serve` is the service,
 // and the other commands change who is invited. Package coordinator says how it works.
 //
-// It has no web page for its operator. The commands run on the server, as the user of the
-// service; the deploy installs `salem-coordinator`, which does that (roles/coordinator).
+// The commands run on the server, as the user of the service; the deploy installs
+// `salem-coordinator`, which does that (roles/coordinator). The dashboard can do the same
+// over the web, if it is switched on. Only the commands make its accounts, and they are the
+// way in when it does not work.
 package main
 
 import (
@@ -12,10 +14,12 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -34,6 +38,11 @@ const usage = `usage:
   address NAME ADDRESS      change the address where a village is played
   road join NAME NAME       join two villages by a road
   road part NAME NAME       take the road away
+  history                   show the last 100 changes and logins
+  admin list                show the accounts of the dashboard
+  admin add NAME            make an account, with a password and a secret for the codes
+  admin reset NAME          make both new; the old ones and all sessions end at once
+  admin remove NAME         take an account away
   serve                     run the service
 `
 
@@ -54,8 +63,9 @@ func main() {
 
 func run(ctx context.Context, args []string, env func(string) string, out io.Writer) error {
 	// The number of words of each command, with its own name.
-	words := map[string]int{"list": 1, "serve": 1, "invite": 3, "rekey": 2, "revoke": 2, "address": 3, "road": 4}
-	if len(args) == 0 || words[args[0]] != len(args) {
+	words := map[string]int{"list": 1, "serve": 1, "history": 1, "invite": 3, "rekey": 2, "revoke": 2, "address": 3, "road": 4, "admin": 3}
+	accounts := len(args) == 2 && args[0] == "admin" && args[1] == "list"
+	if !accounts && (len(args) == 0 || words[args[0]] != len(args)) {
 		fmt.Fprint(out, usage)
 		return errors.New("nothing was done")
 	}
@@ -72,15 +82,23 @@ func run(ctx context.Context, args []string, env func(string) string, out io.Wri
 	if err != nil {
 		return err
 	}
-	switch args[0] {
-	case "serve":
-		return serve(ctx, store, env("COORDINATOR_LISTEN"))
-	case "list":
+	switch {
+	case args[0] == "serve":
+		return serve(ctx, store, env)
+	case args[0] == "list":
 		return list(ctx, store, env("COORDINATOR_LISTEN"), out)
+	case args[0] == "history":
+		return history(ctx, store, out)
+	case accounts:
+		return listAccounts(ctx, store, out)
 	}
 
-	// All others change something.
+	// All others change something. sudo says who called it.
+	if user := env("SUDO_USER"); user != "" {
+		store = store.As(coordinator.Actor{Name: "the server (" + user + ")"})
+	}
 	var key string
+	var login coordinator.Login
 	live, err := store.Confirm(ctx, confirmWait, func() (stamp string, err error) {
 		switch args[0] {
 		case "invite":
@@ -100,6 +118,17 @@ func run(ctx context.Context, args []string, env func(string) string, out io.Wri
 			default:
 				err = fmt.Errorf("road join or road part, not %q", args[1])
 			}
+		case "admin":
+			switch args[1] {
+			case "add":
+				login, stamp, err = store.AddAccount(ctx, args[2])
+			case "reset":
+				login, stamp, err = store.ResetAccount(ctx, args[2])
+			case "remove":
+				stamp, err = store.RemoveAccount(ctx, args[2])
+			default:
+				err = fmt.Errorf("admin list, add, reset or remove, not %q", args[1])
+			}
 		}
 		return stamp, err
 	})
@@ -110,23 +139,81 @@ func run(ctx context.Context, args []string, env func(string) string, out io.Wri
 		fmt.Fprintf(out, "The owner of the village puts these two lines into infrastructure/local-secrets.yml and\ndeploys. The key is not shown again. Send it on a way that nobody else can read.\n\ncoordinator_url: %q\ncoordinator_key: %q\n\n",
 			env("COORDINATOR_PUBLIC_URL"), key)
 	}
+	if login.Password != "" {
+		showLogin(out, args[2], login, env("COORDINATOR_ADMIN_ORIGIN"))
+	}
 	if live {
 		fmt.Fprintln(out, "Done. The coordinator works with it now.")
 		return nil
 	}
-	fmt.Fprintln(out, "It is stored, but the coordinator has not confirmed it. If it runs, an old key or road\nmay still work there: look at it, and restart it.")
+	fmt.Fprintln(out, "It is stored, but the coordinator has not confirmed it. If it runs, an old key, road\nor login may still work there: look at it, and restart it.")
 	return errors.New("no answer from the running coordinator")
 }
 
-func serve(ctx context.Context, store *coordinator.Store, address string) error {
+func showLogin(out io.Writer, name string, login coordinator.Login, origin string) {
+	if origin == "" {
+		fmt.Fprint(out, "The dashboard is switched off. The account is there when it is switched on.\n\n")
+	}
+	const label = "Salem%20coordinator"
+	fmt.Fprintf(out, `Neither of these is shown again. Put the password into a password manager, and the
+secret into an authenticator app (by time, 6 digits, 30 seconds).
+
+name:      %s
+password:  %s
+secret:    %s
+the same for a QR code:
+otpauth://totp/%s:%s?secret=%s&issuer=%s
+
+`, name, login.Password, login.CodeSecret, label, name, login.CodeSecret, label)
+}
+
+func serve(ctx context.Context, store *coordinator.Store, env func(string) string) error {
+	address := env("COORDINATOR_LISTEN")
 	if address == "" {
 		return errors.New("COORDINATOR_LISTEN is not set")
+	}
+	server := coordinator.NewServer(store)
+	if origin := env("COORDINATOR_ADMIN_ORIGIN"); origin != "" { // the switch of the dashboard
+		if err := server.EnableDashboard(origin, env("COORDINATOR_PUBLIC_URL")); err != nil {
+			return err
+		}
 	}
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		return err
 	}
-	return coordinator.NewServer(store).Serve(ctx, listener)
+	return server.Serve(ctx, listener)
+}
+
+func listAccounts(ctx context.Context, store *coordinator.Store, out io.Writer) error {
+	t, err := store.Load(ctx)
+	if err != nil {
+		return err
+	}
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "ACCOUNT\tLOGIN")
+	for _, a := range t.Accounts {
+		login := "possible"
+		if a.PasswordHash == nil {
+			login = "not until `admin reset`"
+		}
+		fmt.Fprintf(w, "%s\t%s\n", a.Name, login)
+	}
+	return w.Flush()
+}
+
+// history prints the oldest first, so that the last line is the last thing that was done.
+func history(ctx context.Context, store *coordinator.Store, out io.Writer) error {
+	entries, err := store.History(ctx, math.MaxInt64)
+	if err != nil {
+		return err
+	}
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "WHEN\tWHO\tFROM\tWHAT\tABOUT")
+	for _, e := range slices.Backward(entries) {
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", e.At.Format(time.DateTime), e.Who, e.Address, e.Action, e.About)
+	}
+	return w.Flush()
 }
 
 // states asks the running service. It returns nil when there is none.

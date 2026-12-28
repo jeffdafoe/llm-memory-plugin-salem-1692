@@ -6,6 +6,11 @@
 # of the zones are global to nginx: keep the prefix.
 limit_req_zone $binary_remote_addr zone=coordinator_login:10m rate=1r/s;
 limit_conn_zone $binary_remote_addr zone=coordinator_conn:10m;
+{% if coordinator_admin | bool %}
+# The dashboard. Nobody can guess its password, so this only keeps the load small.
+limit_req_zone $binary_remote_addr zone=coordinator_admin_login:10m rate=10r/m;
+limit_req_zone $binary_remote_addr zone=coordinator_admin:10m rate=10r/s;
+{% endif %}
 
 server {
     listen 80;
@@ -39,6 +44,37 @@ server {
         proxy_send_timeout 3600s;
     }
 
+{% if coordinator_admin | bool %}
+    # The dashboard (engine/sim/coordinator/dashboard.go). Each path is named here, and the
+    # address for the service is put together from the names. So no spelling of a path
+    # reaches /states, which has no login.
+    #
+    # X-Real-IP is the caller's address. nginx overwrites what the caller sends.
+    location = /api/login {
+        limit_req zone=coordinator_admin_login burst=5 nodelay;
+        limit_req_status 429;
+        limit_conn coordinator_conn 20;
+        limit_conn_status 429;
+        client_max_body_size 4k;
+
+        proxy_pass http://127.0.0.1:{{ coordinator_port }}/api/login;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
+    location ~ ^/api/(?<coordinator_call>logout|overview|history|villages/(?:invite|rekey|address|revoke)|roads/(?:join|part))$ {
+        limit_req zone=coordinator_admin burst=20 nodelay;
+        limit_req_status 429;
+        limit_conn coordinator_conn 20;
+        limit_conn_status 429;
+        client_max_body_size 4k;
+
+        proxy_pass http://127.0.0.1:{{ coordinator_port }}/api/$coordinator_call$is_args$args;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
+{% endif %}
     # Also /states, which is for the command `salem-coordinator list` on the server only.
     location / {
         return 404;

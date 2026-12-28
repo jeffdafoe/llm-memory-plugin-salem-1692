@@ -331,9 +331,14 @@ jobs:
                   # It listens for nginx only, and has no key to give away.
                   sudo ss -ltnH 'sport = :8091' | grep -F '127.0.0.1:8091'
                   test "$(sudo ss -ltnH 'sport = :8091' | wc -l)" = 1
-                  ask() { curl -sk --resolve "$WORLD:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$WORLD$1"; }
+                  ask() { curl -sk --resolve "$WORLD:443:127.0.0.1" -o /dev/null -w '%{http_code}' "${@:2}" "https://$WORLD$1"; }
                   test "$(ask /link)" = 401
                   test "$(ask /states)" = 404
+
+                  # Its dashboard is off: neither nginx nor the service has it.
+                  test "$(ask /api/overview)" = 404
+                  test "$(ask /api/login)" = 404
+                  test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8091/api/overview)" = 404
 
                   # The engine must find the host name and trust its certificate.
                   echo "127.0.0.1 $WORLD" | sudo tee -a /etc/hosts > /dev/null
@@ -375,7 +380,70 @@ jobs:
                       exit 1
                   fi
 
-                  # A database from a backup: all keys are invalid.
+                  # The dashboard, switched on. curl does what the page does. A code is what
+                  # an authenticator app shows (RFC 6238), and each is good once.
+                  echo "coordinator_admin: true" | sudo tee -a "$settings" > /dev/null
+                  sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/dashboard.log"
+                  for path in /states /api/states /api/../states /api/%2e%2e/states /api//../states /api/overview/../../states; do
+                      test "$(ask "$path" --path-as-is)" = 404
+                  done
+                  test "$(ask /api/overview)" = 401
+                  sudo salem-coordinator admin add keeper > "$RUNNER_TEMP/login"
+                  sed -n 's/^password:  *//p' "$RUNNER_TEMP/login" > "$RUNNER_TEMP/password"
+                  sed -n 's/^secret:  *//p' "$RUNNER_TEMP/login" > "$RUNNER_TEMP/secret"
+                  # request FILE KEY VALUE...: a request as JSON, with the password and
+                  # perhaps a code. They go through files, because a command line can be seen.
+                  request() {
+                      python3 - "$RUNNER_TEMP" "$@" <<'PY'
+                  import base64, hashlib, hmac, json, struct, sys, time
+                  temp, name, *fields = sys.argv[1:]
+                  body = dict(zip(fields[::2], fields[1::2]))
+                  body["password"] = open(temp + "/password").read().strip()
+                  if body.pop("code", None):
+                      secret = base64.b32decode(open(temp + "/secret").read().strip())
+                      mac = hmac.new(secret, struct.pack(">q", int(time.time()) // 30), hashlib.sha1).digest()
+                      at = mac[-1] & 15
+                      body["code"] = "%06d" % ((struct.unpack(">I", mac[at:at + 4])[0] & 0x7fffffff) % 1000000)
+                  json.dump(body, open(temp + "/" + name, "w"))
+                  PY
+                  }
+                  # post PATH FILE ORIGIN: prints the status, and writes the answer to a file.
+                  post() {
+                      curl -sk --resolve "$WORLD:443:127.0.0.1" -b "$RUNNER_TEMP/cookies" -c "$RUNNER_TEMP/cookies" \
+                          -H "Origin: $3" -H 'X-Real-IP: 203.0.113.9' --data-binary "@$RUNNER_TEMP/$2" \
+                          -o "$RUNNER_TEMP/answer" -w '%{http_code}' "https://$WORLD$1"
+                  }
+                  touch "$RUNNER_TEMP/cookies"
+                  request log-in name keeper code yes
+                  test "$(post /api/login log-in "https://$HOST")" = 403
+                  test "$(post /api/villages/rekey log-in "https://$WORLD")" = 401
+                  test "$(post /api/login log-in "https://$WORLD")" = 200
+                  grep -q '__Host-salem-coordinator' "$RUNNER_TEMP/cookies"
+                  request rekey name Beverly
+                  test "$(post /api/villages/rekey rekey "https://$HOST")" = 403
+                  test "$(post /api/villages/rekey rekey "https://$WORLD")" = 200
+                  python3 -c 'import json, sys; a = json.load(open(sys.argv[1])); assert a["live"] is True; print(a["coordinator_key"])' "$RUNNER_TEMP/answer" > "$RUNNER_TEMP/new-key"
+                  sudo salem-coordinator list | grep -E '^Beverly +valid '
+                  # The address in the history is what nginx says, not the caller.
+                  sudo salem-coordinator history | tee /dev/stderr | grep -E ' keeper +127\.0\.0\.1 +rekey +Beverly$'
+                  test "$(curl -sk --resolve "$WORLD:443:127.0.0.1" -b "$RUNNER_TEMP/cookies" -o "$RUNNER_TEMP/page" -w '%{http_code}' "https://$WORLD/api/history?before=999999")" = 200
+                  grep -q '"action":"rekey"' "$RUNNER_TEMP/page"
+                  # Only so many logins for one address.
+                  codes="$(for _ in $(seq 12); do post /api/login log-in "https://$WORLD"; echo; done)"
+                  grep -q 429 <<< "$codes"
+                  # Nothing secret is in a log.
+                  awk '/salem-coordinator/ { print $NF }' "$RUNNER_TEMP/cookies" > "$RUNNER_TEMP/session"
+                  test "$(wc -c < "$RUNNER_TEMP/session")" = 65
+                  test "$(wc -c < "$RUNNER_TEMP/new-key")" = 65
+                  cat "$RUNNER_TEMP"/{password,secret,session,new-key} > "$RUNNER_TEMP/secrets"
+                  test "$(wc -l < "$RUNNER_TEMP/secrets")" = 4
+                  sudo journalctl --no-pager > "$RUNNER_TEMP/journal3.log"
+                  if sudo grep -rlFf "$RUNNER_TEMP/secrets" /var/log /etc/salem-coordinator /etc/nginx "$RUNNER_TEMP"/*.log; then
+                      echo "a secret of the dashboard is in these files"
+                      exit 1
+                  fi
+
+                  # A database from a backup: all keys and logins are invalid.
                   sudo salem-coordinator rekey Beverly > /dev/null
                   mark
                   sudo systemctl stop salem-coordinator
@@ -383,6 +451,14 @@ jobs:
                   sudo systemctl start salem-coordinator
                   wait_for 20 says salem-coordinator 'THE DATABASE IS NOT THE ONE OF THE LAST CHANGE'
                   sudo salem-coordinator list | grep -E '^Beverly +none '
+                  sudo salem-coordinator admin list | grep -E '^keeper +not until'
+
+                  # Without its switch, a deploy takes the dashboard away.
+                  sudo sed -i '/^coordinator_admin:/d' "$settings"
+                  sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/dashboard-off.log"
+                  test "$(ask /link)" = 401
+                  test "$(ask /api/overview)" = 404
+                  test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8091/api/overview)" = 404
 
                   # Switched off again. The steps below go on with a server without one.
                   sudo mv "$settings.before" "$settings"

@@ -130,7 +130,47 @@ func TestCommands(t *testing.T) {
 		t.Errorf("a key or a hash in\n%s", out)
 	}
 
-	for _, line := range []string{"", "invite Lynn", "road mend Salem Beverly", "road join Salem", "revoke Lynn", "drop Salem"} {
+	// The accounts of the dashboard.
+	env["SUDO_USER"] = "goody"
+	logins := map[string]bool{}
+	for _, line := range []string{"admin add jeff", "admin reset jeff"} {
+		out, err := do(line)
+		login := regexp.MustCompile(`(?s)name: +jeff\npassword: +([A-Z2-7]{26,})\nsecret: +([A-Z2-7]{32})\n.*\notpauth://totp/Salem%20coordinator:jeff\?secret=([A-Z2-7]{32})&issuer=Salem%20coordinator\n`).FindStringSubmatch(out)
+		if err != nil || login == nil || login[2] != login[3] || logins[login[1]] || logins[login[2]] || !strings.Contains(out, "works with it now") {
+			t.Fatalf("%s: %v\n%s", line, err, out)
+		}
+		if off := strings.Contains(out, "switched off"); off != (env["COORDINATOR_ADMIN_ORIGIN"] == "") {
+			t.Errorf("%s says that the dashboard is off: %v", line, off)
+		}
+		logins[login[1]], logins[login[2]] = true, true
+		env["COORDINATOR_ADMIN_ORIGIN"] = "https://world.example.com"
+	}
+	if out, err := do("admin list"); err != nil || !regexp.MustCompile(`(?m)^jeff +possible$`).MatchString(out) {
+		t.Errorf("admin list: %v\n%s", err, out)
+	}
+	if _, err := do("admin remove jeff"); err != nil {
+		t.Error(err)
+	}
+	out, err = do("history")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{
+		`(?m)^[-0-9]{10} [:0-9]{8} +the server +invite +Beverly, https://beverly.example.com$`,
+		`(?m) +the server +revoke +Beverly$`,
+		`(?m) +the server \(goody\) +reset an account +jeff$`,
+	} {
+		if !regexp.MustCompile(line).MatchString(out) {
+			t.Errorf("no line %s in\n%s", line, out)
+		}
+	}
+	for secret := range logins {
+		if strings.Contains(out, secret) {
+			t.Errorf("a password or a secret in\n%s", out)
+		}
+	}
+
+	for _, line := range []string{"admin", "admin add", "admin add Jeff", "admin add -h", "admin reset nobody", "admin remove nobody", "admin make jeff", "history all", "", "invite Lynn", "road mend Salem Beverly", "road join Salem", "revoke Lynn", "drop Salem"} {
 		if _, err := do(line); err == nil {
 			t.Errorf("%q was accepted", line)
 		}

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
@@ -171,6 +172,20 @@ func TestARestoredDatabaseHasNoValidKeys(t *testing.T) {
 				}
 			})
 		}, ""},
+		"a backup from before a new password": {func(t *testing.T, s *Store) {
+			restoreFromBefore(t, s, func() {
+				if _, _, err := s.ResetAccount(t.Context(), "jeff"); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}, ""},
+		"a backup from before an account was removed": {func(t *testing.T, s *Store) {
+			restoreFromBefore(t, s, func() {
+				if _, err := s.RemoveAccount(t.Context(), "jeff"); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}, ""},
 		"R2 the file is missing": {func(t *testing.T, s *Store) {
 			if err := os.Remove(filepath.Join(s.stateDir, stampFileName)); err != nil {
 				t.Fatal(err)
@@ -187,9 +202,15 @@ func TestARestoredDatabaseHasNoValidKeys(t *testing.T) {
 			s := newStore(t)
 			invite(t, s, "Salem")
 			old := invite(t, s, "Beverly")
+			if _, _, err := s.AddAccount(t.Context(), "jeff"); err != nil {
+				t.Fatal(err)
+			}
 			tc.apart(t, s)
 			if got := validKeys(t, s); got != tc.valid {
 				t.Fatalf("valid keys: %q, want %q", got, tc.valid)
+			}
+			if a := load(t, s).Accounts[0]; (a.PasswordHash == nil) != (tc.valid == "") || (a.CodeSecret == nil) != (tc.valid == "") {
+				t.Errorf("the account has a login: %v, a secret for codes: %v", a.PasswordHash != nil, a.CodeSecret != nil)
 			}
 			// Later changes do not make an old key valid again.
 			for range 3 {
@@ -216,12 +237,43 @@ func restoreFromBefore(t *testing.T, s *Store, change func()) {
 			t.Fatal(err)
 		}
 	}
-	exec(`CREATE TABLE backup_village AS TABLE village; CREATE TABLE backup_road AS TABLE road; CREATE TABLE backup_state AS TABLE state`)
+	exec(`CREATE TABLE backup_account AS TABLE admin_account; CREATE TABLE backup_village AS TABLE village; CREATE TABLE backup_road AS TABLE road; CREATE TABLE backup_state AS TABLE state`)
 	change()
-	exec(`DELETE FROM road; DELETE FROM village; DELETE FROM state;
+	exec(`DELETE FROM admin_account; INSERT INTO admin_account OVERRIDING SYSTEM VALUE SELECT * FROM backup_account;
+		DELETE FROM road; DELETE FROM village; DELETE FROM state;
 		INSERT INTO village OVERRIDING SYSTEM VALUE SELECT * FROM backup_village;
 		INSERT INTO road OVERRIDING SYSTEM VALUE SELECT * FROM backup_road;
 		INSERT INTO state SELECT * FROM backup_state;`)
+}
+
+// Whoever asks for a change may go away at any moment, for example a browser or a village
+// at its first connection. The worst moment is between the stamp file and the commit: a
+// commit that is not sent then makes all keys invalid.
+func TestACallerWhoGoesAwayDoesNotBreakAChange(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	invite(t, s, "Salem")
+	before := load(t, s).Stamp
+	ctx, goAway := context.WithCancel(t.Context())
+	stamp, err := s.change(ctx, "test", func(tx pgx.Tx) (string, error) {
+		_, err := tx.Exec(ctx, `UPDATE village SET address = 'https://new.example.com'`)
+		goAway()
+		return "", err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := load(t, s)
+	if v, _ := after.Village("Salem"); after.Stamp != stamp || v.KeyHash == nil || v.Address != "https://new.example.com" {
+		t.Errorf("the change is not whole: %+v", after)
+	}
+	// And a little earlier: nothing is changed.
+	if _, err := s.Revoke(ctx, "Salem"); err == nil {
+		t.Error("a change by somebody who is gone")
+	}
+	if after := load(t, s); after.Stamp != stamp || stamp == before || validKeys(t, s) != "Salem" {
+		t.Errorf("the change is not nothing: %+v", after)
+	}
 }
 
 // A wrong setting or a directory that cannot be read is no restored backup.
