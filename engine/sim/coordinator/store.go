@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS history ( -- what was done, by whom
 	action  text NOT NULL,
 	about   text NOT NULL
 );
-CREATE INDEX IF NOT EXISTS history_at ON history (at);`
+CREATE INDEX IF NOT EXISTS history_at ON history (at);` + diarySchema
 
 // The channels of PostgreSQL's NOTIFY. A command says "changed", and the service answers
 // "applied" when it works with the change. Both carry the stamp of the change.

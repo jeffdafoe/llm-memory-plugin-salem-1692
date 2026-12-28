@@ -91,11 +91,12 @@ var defaultLimits = limits{
 
 // Link is the connection, and stays the same through all reconnections.
 type Link struct {
-	config   Config
-	limits   limits
-	problem  string // why there will be no connection, or ""
-	handlers map[string]Handler
-	refused  func(context.Context, wire.Refused)
+	config    Config
+	limits    limits
+	problem   string // why there will be no connection, or ""
+	handlers  map[string]Handler
+	answerers map[string]Answerer // questions.go
+	refused   func(context.Context, wire.Refused)
 
 	mu      sync.Mutex
 	changed chan struct{} // closed at the next change of status
@@ -109,6 +110,7 @@ type Link struct {
 type session struct {
 	out, in           chan message
 	outBytes, inBytes int // under Link.mu
+	questions         chan wire.Question
 }
 
 type message struct {
@@ -155,7 +157,7 @@ func New(c Config) *Link {
 	if c.URL == "" {
 		return nil
 	}
-	l := &Link{config: c, limits: defaultLimits, handlers: map[string]Handler{}, changed: make(chan struct{})}
+	l := &Link{config: c, limits: defaultLimits, handlers: map[string]Handler{}, answerers: map[string]Answerer{}, changed: make(chan struct{})}
 	l.status.Roads = []wire.Road{}
 	err := checkAddress(c.URL)
 	if err == nil {
@@ -330,7 +332,10 @@ func (l *Link) connect(ctx context.Context, report string) (linked bool, err err
 	// All goroutines of the connection end with this context, and the first one that ends
 	// for a reason ends the others. Its cause is that reason.
 	ctx, end := context.WithCancelCause(ctx)
-	s := &session{out: make(chan message, l.limits.queueFrames), in: make(chan message, l.limits.queueFrames)}
+	s := &session{
+		out: make(chan message, l.limits.queueFrames), in: make(chan message, l.limits.queueFrames),
+		questions: make(chan wire.Question, maxQuestions),
+	}
 	var running sync.WaitGroup
 	defer func() {
 		end(err)
@@ -348,6 +353,7 @@ func (l *Link) connect(ctx context.Context, report string) (linked bool, err err
 	running.Go(func() { end(l.ping(ctx, conn)) })
 	running.Go(func() { end(l.keepReporting(ctx, conn, report)) })
 	running.Go(func() { l.work(ctx, s) })
+	running.Go(func() { end(l.answer(ctx, conn, s)) })
 	err = l.read(ctx, conn, s)
 	if cause := context.Cause(ctx); cause != nil {
 		err = cause
@@ -418,6 +424,12 @@ func (l *Link) read(ctx context.Context, conn *websocket.Conn, s *session) error
 			}
 			l.update(func() { l.status.Refused++ })
 			l.take(s, message{size: len(frame), in: r}, l.refused != nil)
+		case wire.TypeQuestion:
+			var q wire.Question
+			if err := json.Unmarshal(frame, &q); err != nil {
+				return errors.New("the coordinator sent a question that cannot be read")
+			}
+			s.asked(q)
 		}
 		// Any other type is from a newer coordinator, and not for this engine.
 	}

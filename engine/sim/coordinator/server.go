@@ -8,6 +8,10 @@
 //   - hub.go: who is connected, and what waits for whom.
 //   - server.go: the connections.
 //   - umbilical.go, history.go: the routes for whoever runs it, and what was done.
+//   - diary.go: what happened, and the numbers of each day.
+//   - messages.go: the last messages of each road.
+//   - questions.go, travelers.go: what it asks a village, and who is traveling.
+//   - umbilical_watch.go: the routes for the last three.
 //
 // Its owner may read what goes through it, but it writes no message down, neither in the
 // database nor in the log. The limits are there because another village may be broken
@@ -61,6 +65,14 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 		defer close(watching)
 		s.store.watch(ctx, s.refresh)
 	}()
+	s.hub.mu.Lock()
+	s.hub.diary.happened(eventStarted, "", "", "", "")
+	s.hub.mu.Unlock()
+	minutes := make(chan struct{})
+	go func() {
+		defer close(minutes)
+		s.eachMinute(ctx)
+	}()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /link", s.handleLink)
 	mux.HandleFunc("GET /states", s.handleStates)
@@ -91,7 +103,34 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	if server.Shutdown(stop) != nil {
 		_ = server.Close()
 	}
+	<-minutes
+	// With the ends of the connections. It waits only as long as one write may take.
+	_ = s.hub.writeDiary(context.Background(), s.store.pool)
 	return err
+}
+
+// eachMinute does what is done all the time, until ctx ends. Nothing else waits for it.
+func (s *Server) eachMinute(ctx context.Context) {
+	ticker := time.NewTicker(s.hub.limits.every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.minute(ctx)
+		}
+	}
+}
+
+func (s *Server) minute(ctx context.Context) {
+	h := s.hub
+	h.askAll(ctx, askTravelers)
+	h.mu.Lock()
+	h.journeys() // or a difference would begin only when somebody looks
+	h.endTexts(false)
+	h.mu.Unlock()
+	_ = h.writeDiary(ctx, s.store.pool) // it logs what went wrong, and the next minute tries again
 }
 
 // refresh reads the database into the hub, and returns the stamp that it has now.
@@ -218,6 +257,7 @@ func (s *Server) check(r *http.Request) (login, *wire.Refusal) {
 	}
 	v := in.village
 	if v == nil {
+		h.diary.happened(eventRefused, "", "", wire.WrongKey, "a login without a valid key")
 		s.strangers++
 		if time.Since(s.strangersLog) >= time.Minute {
 			log.Printf("coordinator: refused %d connections without a valid key", s.strangers)
@@ -254,6 +294,8 @@ func (s *Server) check(r *http.Request) (login, *wire.Refusal) {
 func (h *hub) refused(v *village, r *wire.Refusal) {
 	log.Printf("coordinator: refused a connection of %s: %s: %s", v.Name, r.Refused, r.Message)
 	v.refusal, v.refusedAt = r, time.Now()
+	h.diary.happened(eventRefused, v.Name, "", r.Refused, r.Message)
+	h.diary.count(v, numRefusals, 1)
 }
 
 // connect does the checks that take time, and then makes and registers the connection. It
@@ -303,7 +345,10 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, in login) (*lin
 		go conn.Close(websocket.StatusPolicyViolation, wire.WrongKey)
 		return nil, nil
 	}
+	h.pass()
 	v.link = l
+	h.diary.happened(eventConnected, v.Name, "", "", "")
+	h.diary.count(v, numConnections, 1)
 	v.VillageID = in.id // an older refresh may have taken it away again
 	v.refusal = nil
 	log.Printf("coordinator: %s is connected", v.Name)
@@ -342,14 +387,21 @@ func (s *Server) readLoop(l *link) (websocket.StatusCode, error) {
 		}
 		l.heard.Store(time.Now().UnixNano())
 		cost = max(len(frame), s.hub.limits.minCost)
-		m, report, err := parseFrame(kind, frame)
+		parsed, err := parseFrame(kind, frame)
 		if err != nil {
 			return websocket.StatusPolicyViolation, err
 		}
-		if report != nil {
+		var m wire.Send
+		switch parsed := parsed.(type) {
+		case wire.Reported:
 			cost = s.hub.limits.reportCost
-			s.hub.newReport(l, *report)
+			s.hub.newReport(l, parsed.Report)
 			continue
+		case wire.Answer:
+			s.hub.answered(l, parsed)
+			continue
+		case wire.Send:
+			m = parsed
 		}
 		out, err := wire.Encode(wire.Message{
 			Type: wire.TypeMessage, From: l.id, Session: m.Session, ID: m.ID, Kind: m.Kind, Body: m.Body,
@@ -382,21 +434,30 @@ var (
 	sessionShape = regexp.MustCompile(`^[0-9a-f]{16}$`)
 )
 
-// parseFrame reads a frame of a village: a new report, or else a message. The errors do not
-// repeat what was sent.
-func parseFrame(kind websocket.MessageType, frame []byte) (wire.Send, *wire.Report, error) {
+// parseFrame reads a frame of a village: a wire.Reported, a wire.Answer, or else a
+// wire.Send. The errors do not repeat what was sent.
+func parseFrame(kind websocket.MessageType, frame []byte) (any, error) {
 	if kind != websocket.MessageText || !utf8.Valid(frame) {
-		return wire.Send{}, nil, errors.New("a frame must be text")
+		return nil, errors.New("a frame must be text")
 	}
 	if len(frame) <= maxReport {
 		// Unknown fields are fine here: a newer engine has them.
 		var r wire.Reported
 		if json.Unmarshal(frame, &r) == nil && r.Type == wire.TypeReported {
-			return wire.Send{}, &r.Report, nil
+			return r, nil
 		}
 	}
-	m, err := parseSend(frame)
-	return m, nil, err
+	var is struct {
+		Type string `json:"type"`
+	}
+	if json.Unmarshal(frame, &is) == nil && is.Type == wire.TypeAnswer {
+		var a wire.Answer
+		if json.Unmarshal(frame, &a) != nil {
+			a = wire.Answer{} // which fits no question
+		}
+		return a, nil
+	}
+	return parseSend(frame)
 }
 
 // maxReport is the most bytes of a report.
@@ -447,6 +508,7 @@ func (s *Server) writeLoop(l *link) {
 			s.hub.endLink(l, websocket.StatusPolicyViolation, "it does not read what it gets")
 			return
 		}
+		s.hub.written(l)
 	}
 }
 

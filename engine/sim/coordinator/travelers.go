@@ -1,0 +1,256 @@
+package coordinator
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagename"
+)
+
+// travelers.go — who is traveling (LLM-1604). The home of a traveler and the village that
+// has him each tell their half, and the two are compared by the id of the journey.
+//
+// It is for somebody who looks, and nothing is decided by it. The villages repair what is
+// wrong between themselves, and the home is the authority on its people (LLM-1546). Who
+// travels is in memory only: in no table and no log. The daily numbers have no names.
+
+var askTravelers = &question{name: wire.AskTravelers, most: 64 << 10, take: takeTravelers}
+
+// travels is what a village said last.
+type travels struct {
+	at           time.Time // zero: it never said anything
+	away, guests []wire.Traveler
+	// journeys are those of its own people, for the numbers: key → a player. It is nil until
+	// the first answer after a start of the service. That one only shows who is away already.
+	journeys map[string]bool
+
+	// asked is the connection over which it was asked last, and problem is why there was no
+	// good answer then, or "".
+	asked   *link
+	problem string
+}
+
+func takeTravelers(h *hub, l *link, answer json.RawMessage, problem string) {
+	var said wire.Travelers
+	if problem == "" {
+		var ok bool
+		if said, ok = readTravelers(answer); !ok {
+			problem = nonsense
+		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	v := l.village
+	v.travels.asked, v.travels.problem = l, problem
+	if problem != "" {
+		return // what it said last stays, with its time
+	}
+	now := map[string]bool{}
+	for _, t := range said.Away {
+		if t.Trip != "" {
+			now["trip "+t.Trip] = t.Player
+		} else {
+			now["person "+t.Person] = t.Player
+		}
+	}
+	h.countJourneys(v, now)
+	v.travels.at, v.travels.away, v.travels.guests, v.travels.journeys = h.diary.now().UTC(), said.Away, said.Guests, now
+}
+
+// countJourneys compares who is away now with who was away at the answer before.
+func (h *hub) countJourneys(v *village, now map[string]bool) {
+	before := v.travels.journeys
+	who := map[bool]string{false: "villagers", true: "players"}
+	if before != nil {
+		for journey, player := range now {
+			if _, was := before[journey]; !was {
+				h.diary.count(v, numJourneysStarted+who[player], 1)
+			}
+		}
+		for journey, player := range before {
+			if _, is := now[journey]; !is {
+				h.diary.count(v, numJourneysEnded+who[player], 1)
+			}
+		}
+	}
+	if len(now) > 0 {
+		h.diary.of(dayOf(h.diary.now()), v.Name, "").add(numbers{numMostAway: float64(len(now))})
+	}
+}
+
+// readTravelers checks what a village said: it can be anything.
+func readTravelers(answer json.RawMessage) (wire.Travelers, bool) {
+	var said *wire.Travelers // a pointer, to tell null from an empty answer
+	if json.Unmarshal(answer, &said) != nil || said == nil {
+		return wire.Travelers{}, false
+	}
+	for _, list := range [][]wire.Traveler{said.Away, said.Guests} {
+		seen := map[[2]string]bool{}
+		for i := range list {
+			t := &list[i]
+			if t.Village != "" {
+				id, err := villagename.ParseID(t.Village)
+				if err != nil {
+					return wire.Travelers{}, false
+				}
+				t.Village = id
+			}
+			if n := utf8.RuneCountInString(t.Name); n == 0 || n > 100 ||
+				t.Trip != "" && !idShape.MatchString(t.Trip) || !idShape.MatchString(t.Person) {
+				return wire.Travelers{}, false
+			}
+			journey := [2]string{t.Village, t.Trip}
+			if t.Trip != "" && seen[journey] { // one journey is of one person
+				return wire.Travelers{}, false
+			}
+			seen[journey] = true
+		}
+	}
+	return *said, true
+}
+
+// What the two halves of a journey make.
+const (
+	stateThere    = "there"      // both know him
+	stateOnTheWay = "on_the_way" // only his home does, or he was lost on the way
+	stateOnlyHost = "only_host"  // his home does not: he could be in two places
+	stateConflict = "conflict"   // both know the journey, but of two different people
+	stateUnknown  = "unknown"    // one of the two cannot be asked, so nothing can be said
+)
+
+// Journey is one journey, for whoever looks.
+type Journey struct {
+	State string `json:"state"`
+	// Fault: the two villages do not agree, and not only for the short time that is normal,
+	// because the two answers are not from the same moment.
+	Fault        bool      `json:"fault"`
+	DiffersSince time.Time `json:"differs_since,omitzero"`
+	Message      string    `json:"message,omitempty"`
+	Name         string    `json:"name"`
+	Player       bool      `json:"player"`
+	From         string    `json:"from"` // the name of his village, "" if it is not known here
+	To           string    `json:"to"`   // where he goes or is, the same
+	Since        time.Time `json:"since,omitzero"`
+	Trip         string    `json:"trip,omitempty"`
+}
+
+// journeyKey has both villages in it. A village can tell only its own half, so with a false
+// trip it makes a false journey of its own, and does not change one of two others.
+type journeyKey struct{ home, host, trip string }
+
+// notAsked is why the answer of a village does not count now, or "".
+func (h *hub) notAsked(v *village) string {
+	switch t := &v.travels; {
+	case v.link == nil:
+		return v.Name + " is not connected"
+	case t.asked != v.link:
+		return v.Name + " has not been asked yet"
+	case t.problem != "":
+		return fmt.Sprintf("%s gave no good answer (%s)", v.Name, t.problem)
+	}
+	return ""
+}
+
+// journeys puts the two halves together, faults first.
+func (h *hub) journeys() []Journey {
+	byID := map[string]*village{}
+	for _, v := range h.villages {
+		if v.VillageID != "" {
+			byID[v.VillageID] = v
+		}
+	}
+	type halves struct{ home, host *wire.Traveler }
+	all := map[journeyKey]*halves{}
+	half := func(key journeyKey) *halves {
+		if all[key] == nil {
+			all[key] = &halves{}
+		}
+		return all[key]
+	}
+	list := []Journey{}
+	for id, v := range byID {
+		for i := range v.travels.away {
+			t := &v.travels.away[i]
+			if t.Trip == "" || t.Village == "" {
+				// It cannot be compared.
+				list = append(list, Journey{
+					State: stateUnknown, Message: v.Name + " does not say which journey it is, or where to",
+					Name: t.Name, Player: t.Player, From: v.Name, Since: t.Since, Trip: t.Trip,
+				})
+				continue
+			}
+			half(journeyKey{id, t.Village, t.Trip}).home = t
+		}
+		for i := range v.travels.guests {
+			t := &v.travels.guests[i]
+			half(journeyKey{t.Village, id, t.Trip}).host = t
+		}
+	}
+	now := h.diary.now().UTC()
+	differs := map[journeyKey]time.Time{}
+	for key, both := range all {
+		home, host := byID[key.home], byID[key.host]
+		t := both.home // whose word goes first
+		if t == nil {
+			t = both.host
+		}
+		j := Journey{Name: t.Name, Player: t.Player, Since: t.Since, Trip: t.Trip}
+		if j.Since.IsZero() && both.host != nil {
+			j.Since = both.host.Since
+		}
+		missing := ""
+		for _, end := range []struct {
+			v    *village
+			name *string
+		}{{home, &j.From}, {host, &j.To}} {
+			why := "the other village is not known here"
+			if end.v != nil {
+				*end.name = end.v.Name
+				why = h.notAsked(end.v)
+			}
+			if missing == "" {
+				missing = why
+			}
+		}
+		switch {
+		case missing != "":
+			j.State, j.Message = stateUnknown, missing
+		case both.home != nil && both.host != nil && both.home.Person != both.host.Person:
+			j.State, j.Message = stateConflict, j.To+" says that this is the journey of "+both.host.Name
+		case both.home != nil && both.host != nil:
+			j.State = stateThere
+		case both.home != nil:
+			j.State, j.Message = stateOnTheWay, "only "+j.From+" knows of this journey"
+		default:
+			j.State, j.Message = stateOnlyHost, "only "+j.To+" knows of this journey"
+		}
+		// When nothing can be said, the time starts again: after a break the two need a
+		// moment to put things right.
+		if j.State != stateThere && j.State != stateUnknown {
+			since, before := h.differs[key]
+			if !before {
+				since = now
+			}
+			differs[key] = since
+			j.DiffersSince = since
+			j.Fault = now.Sub(since) >= h.limits.fault
+		}
+		list = append(list, j)
+	}
+	h.differs = differs
+	slices.SortFunc(list, func(a, b Journey) int {
+		if a.Fault != b.Fault {
+			if a.Fault {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(a.Since.Compare(b.Since), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Trip, b.Trip))
+	})
+	return list
+}

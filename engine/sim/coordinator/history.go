@@ -8,7 +8,8 @@ import (
 )
 
 // history.go — what was done, by whom and when. Each entry is written in the transaction of
-// its change, for the commands on the server and for the umbilical.
+// its change, for the commands on the server and for the umbilical. What happens by itself
+// is in diary.go.
 
 // Actor is who makes a change.
 type Actor struct {
@@ -30,6 +31,11 @@ func (a Actor) record(ctx context.Context, tx pgx.Tx, action, about string) erro
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO history (who, address, action, about) VALUES ($1, $2, $3, $4)`, a.Name, a.Address, action, about)
 	return err
+}
+
+// Note writes something down that changes nothing in the database, so it makes no new stamp.
+func (s *Store) Note(ctx context.Context, action, about string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return s.by.record(ctx, tx, action, about) })
 }
 
 // HistoryRow is one thing that was done. It never has a key.

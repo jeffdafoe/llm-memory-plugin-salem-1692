@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -160,6 +161,10 @@ type fakeVillage struct {
 	roads  map[string]wire.Road
 	insane *wire.Refusal
 	n      int
+	// says is its answer to who is traveling, as JSON. Without it, it does not answer. The
+	// questions that it got are in asks, if a test wants to answer them itself.
+	says atomic.Pointer[string]
+	asks chan wire.Question
 }
 
 func (s *service) connect(name string) *fakeVillage {
@@ -168,7 +173,7 @@ func (s *service) connect(name string) *fakeVillage {
 	if refused != "" {
 		s.t.Fatalf("%s was refused: %s", name, refused)
 	}
-	v := &fakeVillage{Conn: conn, t: s.t, name: name, in: make(chan any, 1000)}
+	v := &fakeVillage{Conn: conn, t: s.t, name: name, in: make(chan any, 1000), asks: make(chan wire.Question, 1000)}
 	go func() {
 		defer close(v.in)
 		for {
@@ -185,6 +190,12 @@ func (s *service) connect(name string) *fakeVillage {
 				v.in <- decode[wire.Message](s.t, frame)
 			case wire.TypeRefused:
 				v.in <- decode[wire.Refused](s.t, frame)
+			case wire.TypeQuestion:
+				q := decode[wire.Question](s.t, frame)
+				if says := v.says.Load(); says != nil {
+					_ = v.write(answerTo(q.ID, *says))
+				}
+				v.asks <- q
 			default:
 				s.t.Errorf("%s got %s", name, frame)
 			}
@@ -264,6 +275,10 @@ func (v *fakeVillage) send(road wire.Road, body string) string {
 		v.t.Fatal(err)
 	}
 	return id
+}
+
+func answerTo(id, answer string) string {
+	return fmt.Sprintf(`{"type":"answer","id":%q,"answer":%s}`, id, answer)
 }
 
 func frameTo(road wire.Road, id, body string) string {

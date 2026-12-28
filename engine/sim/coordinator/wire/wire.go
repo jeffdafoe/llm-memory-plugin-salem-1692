@@ -4,7 +4,8 @@
 // A village opens one WebSocket to the coordinator. Its key, its id and a Report about
 // itself are in the headers of that request, and the coordinator refuses it there, with an
 // HTTP status and a Refusal. After that both sides send JSON text frames: a village Send,
-// and Reported when its report changes; the coordinator Roads, Message and Refused.
+// and Reported when its report changes; the coordinator Roads, Message and Refused. The
+// coordinator can also ask a village something: a Question, and an Answer to it (LLM-1604).
 //
 // What the relay promises: a frame that it took is delivered at most once, to the village
 // it was for, with the true sender. Frames from one connection to another keep their
@@ -121,6 +122,8 @@ const (
 	TypeRoads    = "roads"
 	TypeMessage  = "message"
 	TypeRefused  = "refused"
+	TypeQuestion = "question"
+	TypeAnswer   = "answer"
 )
 
 // Send is a message on its way to the coordinator. There is no field for the sender: the
@@ -190,6 +193,52 @@ type Refused struct {
 	ID     string `json:"id"`
 	To     string `json:"to"`
 	Reason string `json:"reason"`
+}
+
+// Question asks a village something. A question only reads: nothing in the village may
+// change because of it. An engine from before LLM-1604 does not know this type of frame and
+// ignores it, so no answer is not a fault.
+type Question struct {
+	Type     string `json:"type"`
+	ID       string `json:"id"`
+	Question string `json:"question"` // one of the names below
+}
+
+// AskTravelers is the question who is traveling. The answer is Travelers.
+const AskTravelers = "travelers"
+
+// Answer is the answer to the Question with this ID, or the Problem why there is none.
+type Answer struct {
+	Type    string          `json:"type"`
+	ID      string          `json:"id"`
+	Problem string          `json:"problem,omitempty"`
+	Answer  json.RawMessage `json:"answer,omitempty"`
+}
+
+// Why a village has no answer.
+const (
+	UnknownQuestion = "unknown_question" // it is an older engine
+	NotAnswered     = "failed"           // it could not make the answer
+	AnswerTooBig    = "too_big"          // it has more than MaxFrame bytes
+)
+
+// Travelers is who of a village is on a journey, and who is visiting it.
+type Travelers struct {
+	Away   []Traveler `json:"away"`   // its own people who are away
+	Guests []Traveler `json:"guests"` // people of other villages who are here
+}
+
+// Traveler is one person on a journey. Both villages tell of him with the same Trip, Person
+// and Name.
+type Traveler struct {
+	Trip   string `json:"trip,omitempty"` // the id of the journey, "" if the village has none
+	Person string `json:"person"`         // his id at home
+	Name   string `json:"name"`           // as at home, without his village
+	Player bool   `json:"player"`         // or a villager
+	// Village is the id of the other village: where he goes, or where a guest is from. ""
+	// if the village does not say.
+	Village string    `json:"village,omitempty"`
+	Since   time.Time `json:"since,omitzero"` // zero if the village does not say
 }
 
 // Encode is json.Marshal without its HTML escaping. That writes six bytes for each <, >

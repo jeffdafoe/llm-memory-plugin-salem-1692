@@ -20,9 +20,11 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strings"
 	"syscall"
 	"text/tabwriter"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -38,7 +40,8 @@ const usage = `usage:
   address NAME ADDRESS      change the address where a village is played
   road join NAME NAME       join two villages by a road
   road part NAME NAME       take the road away
-  history                   show the last 100 changes
+  history                   show the last 100 changes, and who made them
+  events                    show the last 100 things that happened: connections, refusals, roads
   serve                     run the service
 `
 
@@ -59,7 +62,7 @@ func main() {
 
 func run(ctx context.Context, args []string, env func(string) string, out io.Writer) error {
 	// The number of words of each command, with its own name.
-	words := map[string]int{"list": 1, "serve": 1, "history": 1, "invite": 3, "rekey": 2, "revoke": 2, "address": 3, "road": 4}
+	words := map[string]int{"list": 1, "serve": 1, "history": 1, "events": 1, "invite": 3, "rekey": 2, "revoke": 2, "address": 3, "road": 4}
 	if len(args) == 0 || words[args[0]] != len(args) {
 		fmt.Fprint(out, usage)
 		return errors.New("nothing was done")
@@ -84,6 +87,8 @@ func run(ctx context.Context, args []string, env func(string) string, out io.Wri
 		return list(ctx, store, env("COORDINATOR_LISTEN"), out)
 	case "history":
 		return history(ctx, store, out)
+	case "events":
+		return events(ctx, store, out)
 	}
 
 	// All others change something. sudo says who called it.
@@ -156,6 +161,35 @@ func history(ctx context.Context, store *coordinator.Store, out io.Writer) error
 	fmt.Fprintln(w, "WHEN\tWHO\tFROM\tWHAT\tABOUT")
 	for _, e := range slices.Backward(entries) {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", e.At.Format(time.DateTime), e.Who, e.Address, e.Action, e.About)
+	}
+	return w.Flush()
+}
+
+// events prints the oldest first too. The service writes them once a minute, so the last
+// ones can be missing.
+func events(ctx context.Context, store *coordinator.Store, out io.Writer) error {
+	list, _, err := store.Events(ctx, "", "")
+	if err != nil {
+		return err
+	}
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "FIRST\tLAST\tTIMES\tWHAT\tVILLAGE\tWHY")
+	for _, e := range slices.Backward(list) {
+		who, why := e.Village, e.Message
+		if e.Other != "" {
+			who += " - " + e.Other
+		}
+		if e.Reason != "" {
+			why = e.Reason + ": " + why
+		}
+		// A part of the reason can be from a village, and must not steer the terminal.
+		why = strings.Map(func(r rune) rune {
+			if unicode.IsPrint(r) {
+				return r
+			}
+			return '?'
+		}, why)
+		fmt.Fprintf(w, "%s\t%s\t%d\t%s\t%s\t%s\n", e.At.Format(time.DateTime), e.LastAt.Format(time.DateTime), e.Times, e.What, who, why)
 	}
 	return w.Flush()
 }

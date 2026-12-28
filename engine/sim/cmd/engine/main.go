@@ -847,6 +847,7 @@ func run(rt runtime, stop stopSignals) error {
 	linkDone := make(chan struct{})
 	if rt.VillageLink != nil {
 		rt.VillageLink.SetHealth(villageHealth(rt.World, checkpointHealth))
+		rt.VillageLink.Answer(wire.AskTravelers, villageTravelers(rt.World))
 		go func() {
 			defer close(linkDone)
 			rt.VillageLink.Run(linkCtx)
