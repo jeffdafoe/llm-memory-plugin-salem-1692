@@ -39,6 +39,7 @@ const TESTS := [
     "_test_dog_chases_it_back",
     "_test_dogs_do_not_hold_an_animal_for_good",
     "_test_chased_to_the_woods_it_waits_there",
+    "_test_chased_it_runs",
     "_test_chased_it_does_not_run_through_the_corn",
     "_test_duck_goes_for_the_largest",
     "_test_duck_sits_down_on_the_way",
@@ -682,6 +683,23 @@ func _test_chased_to_the_woods_it_waits_there() -> void:
     _check("back at the woods", w.woods.has(a.cell) and a.next == -1, true)
     _check("still out", a.gone, false)
     _check("then it tries again", _time_out(w, a) > 0.0 and a.fed, true)
+    _done()
+
+
+func _test_chased_it_runs() -> void:
+    var w := _watch()
+    var a := _animal_at(w, "rabbit", 12, 5)
+    a.wish = 1000.0
+    _step_for(w, 0.5)
+    var walked := a.pos.x - 12.5
+    w._startle(a, 1.0)
+    var from := a.pos.x
+    _step_for(w, 0.5)
+    _check("back, and faster than it came", is_equal_approx(from - a.pos.x, walked * Watch.FLEE_SPEED), true)
+    _step_for(w, Watch.SCARE_TIME)
+    from = a.pos.x
+    _step_for(w, 0.5)
+    _check("then it walks again", is_equal_approx(a.pos.x - from, walked), true)
     _done()
 
 

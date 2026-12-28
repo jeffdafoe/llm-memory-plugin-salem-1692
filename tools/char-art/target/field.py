@@ -13,6 +13,7 @@ import sys
 from PIL import Image
 
 from cow import EYE, PINK, WHITE, ball, egg, eye_side, head_shadow, mix
+from deer import drops, wide_eye
 from work import _edge
 
 
@@ -45,7 +46,7 @@ def _fill(f, mask, tones, out, soft=None):
 FUR = ("3c2c20", "7c6450", "9c8268", "b89e82", "d0b89c", "cdbfa8", "e6dac6", "f8f2e6")
 
 
-def rabbit(up=0, stretch=0.0, ears=0.0):
+def rabbit(up=0, stretch=0.0, ears=0.0, scared=None):
     """up: px off the ground. stretch 0 sits, 1 flies at full length. ears: how far they
     lie back in the wind."""
     c, f = FUR, {}
@@ -55,8 +56,11 @@ def rabbit(up=0, stretch=0.0, ears=0.0):
     def at(x, y):
         return hx - 26 + x, hy - 41 + y
 
-    far = _stroke([(*at(27, 34), 2.4), (*at(30 - 5 * ears, 25 + ears), 3), (*at(32 - 11 * ears, 21 + 2 * ears), 2.6),
-                   (*at(37 - 21 * ears, 23 - ears), 2.2)])                           # bent over, or streaming
+    if scared is None:
+        far = _stroke([(*at(27, 34), 2.4), (*at(30 - 5 * ears, 25 + ears), 3), (*at(32 - 11 * ears, 21 + 2 * ears), 2.6),
+                       (*at(37 - 21 * ears, 23 - ears), 2.2)])                       # bent over, or streaming
+    else:                                                                            # the lazy ear stands up as well
+        far = _stroke([(*at(28, 34), 2.6), (*at(29 - 5 * ears, 24 + 5 * ears), 3.6), (*at(29 - 12 * ears, 13 + 13 * ears), 1.8)])
     _fill(f, far, (c[1], c[1], c[2], c[2]), c[0])
     _fill(f, egg(3 - round(k), 53 - up - round(3 * k), 4.4, 4.4), c[5:8], c[0])      # the puff
     if k < 0.3:
@@ -90,11 +94,19 @@ def rabbit(up=0, stretch=0.0, ears=0.0):
     for x, y in egg(hx + 6, hy + 4.5, 4.6, 3.8) | egg(hx + 2, hy, 4.4, 5):
         if (x, y) in skull and not _edge(skull, (x, y)):
             f[(x, y)] = c[6] if y < hy + 5 else c[5]
-    eye_side(f, hx + 1, hy - 3, False)
+    if scared is None:
+        eye_side(f, hx + 1, hy - 3, False)
+    else:
+        wide_eye(f, hx - 1, hy - 5, c[0])
+        drops(f, hx - 6, hy - 9, scared)
     for q in ((36, 42), (37, 42), (36, 43), (37, 43)):
         f[at(*q)] = PINK[0] if q == (37, 43) else PINK[1]
-    for q in ((33, 47), (34, 47), (35, 46), (32, 46)):                               # the smile
-        f[at(*q)] = mix(c[0], c[5], 0.2)
+    if scared is None:
+        for q in ((33, 47), (34, 47), (35, 46), (32, 46)):                           # the smile
+            f[at(*q)] = mix(c[0], c[5], 0.2)
+    else:
+        for q in ((32, 48), (33, 47), (34, 47), (35, 47)):
+            f[at(*q)] = "6e2a24"
     for x in (34, 35):                                                               # two teeth
         f[at(x, 48)] = f[at(x, 49)] = WHITE
         f[at(x, 50)] = c[0]
@@ -109,10 +121,10 @@ def rabbit(up=0, stretch=0.0, ears=0.0):
     return f
 
 
-def rabbit_hop():
+def rabbit_hop(scared=False):
     """Sits, pushes off, flies, lands on his paws. 27 px a hop."""
-    return [(rabbit(*p), ms) for p, ms in (((0, 0, 0), 70), ((1, 0.5, 0.15), 50), ((6, 1, 0.5), 60), ((9, 0.9, 0.85), 70),
-                                           ((6, 0.6, 0.9), 60), ((1, 0.35, 0.5), 50), ((0, 0, 0.2), 60))]
+    return [(rabbit(*p, i % 4 if scared else None), round(ms * 0.7) if scared else ms) for i, (p, ms) in enumerate((((0, 0, 0), 70), ((1, 0.5, 0.15), 50), ((6, 1, 0.5), 60), ((9, 0.9, 0.85), 70),
+                                           ((6, 0.6, 0.9), 60), ((1, 0.35, 0.5), 50), ((0, 0, 0.2), 60)))]
 
 
 # ---- the crow ------------------------------------------------------------------
@@ -143,10 +155,28 @@ def crow(grain=True):
     return f
 
 
-def _crow_head(f, c, hx, hy, grain):
+def _crow_head(f, c, hx, hy, grain, scared=None):
     """Drawn round (23, 38) and moved to (hx, hy)."""
     own = {}
-    _crow_face(own, c, grain)
+    _crow_face(own, c, grain and scared is None)
+    if scared is not None:
+        skull = egg(23, 38, 9, 8.6)
+        for q in list(own):                                                          # off with the lid and the calm bill
+            if q[0] > 31 or (q in skull and not _edge(skull, q) and q[1] < 42):
+                own[q] = c[2]
+        for q in [q for q in own if q[0] > 31]:
+            del own[q]
+        up = _stroke([(31, 36, 2.6), (40, 31, 1.4)])
+        low = _stroke([(31, 42, 1.8), (38, 46, 1)])
+        for q in _stroke([(31, 39, 2.4), (34, 39, 2.6)]):
+            own[q] = "6e2a30"
+        _fill(own, low, HORNY[1:], HORNY[0])
+        _fill(own, up, HORNY[1:], HORNY[0])
+        wide_eye(own, 21, 31, c[0], 0, 9, 9)
+        for x, y in ((14, 27), (12, 30), (17, 25)):                                  # and every feather on end
+            for k in range(3):
+                own[(x + k, y + k)] = own[(x + k + 1, y + k)] = c[0]
+        drops(own, 16, 28, scared)
     for (x, y), tone in own.items():
         f[(x - 23 + hx, y - 38 + hy)] = tone
 
@@ -179,7 +209,7 @@ def _crow_face(f, c, grain):
         f[(x, 35)] = c[0]
 
 
-def crow_flies(beat=0.0, grain=False, rise=0):
+def crow_flies(beat=0.0, grain=False, rise=0, scared=None):
     """beat: 1 with the wings up, -1 with them down."""
     c, f = INK, {}
 
@@ -204,7 +234,7 @@ def crow_flies(beat=0.0, grain=False, rise=0):
         f[(x - 1, 51)] = f[(x + 4, 51)] = HORNY[0]
     body = egg(13, 44, 12, 7) | egg(20, 42, 7, 7)
     _fill(f, body, c[1:5], c[0])
-    _crow_head(f, c, 27, 37, grain)
+    _crow_head(f, c, 27, 37, grain, scared)
     near = wing(16, c[2:5], c[0])
     for x, y in _inside(near):
         if (x * 2 + y) % 9 == 0:
@@ -212,9 +242,8 @@ def crow_flies(beat=0.0, grain=False, rise=0):
     return {(x, y - rise): tone for (x, y), tone in f.items()}
 
 
-def crow_flight(grain=False):
-    return [(crow_flies(beat, grain, rise), ms) for beat, rise, ms in
-            ((1, 0, 70), (0.45, 1, 50), (-0.3, 3, 50), (-1, 4, 80), (-0.4, 3, 60), (0.4, 1, 60))]
+def crow_flight(grain=False, scared=False):
+    return [(crow_flies(beat, grain, rise, i % 4 if scared else None), round(ms * 0.7) if scared else ms) for i, (beat, rise, ms) in enumerate(((1, 0, 70), (0.45, 1, 50), (-0.3, 3, 50), (-1, 4, 80), (-0.4, 3, 60), (0.4, 1, 60)))]
 
 
 # ---- the dog -------------------------------------------------------------------
@@ -344,10 +373,16 @@ def _dog_body(wag=0, flap=0, loll=0):
 MID = 20                       # the middle of these views
 
 
-def rabbit_south(up=0, air=0.0, ears=0.0):
+def rabbit_south(up=0, air=0.0, ears=0.0, scared=None):
     """Hopping toward us. air: 0 sits, 1 in full flight. ears: how far they lag behind."""
     c, f, cx, b = FUR, {}, MID, -up
-    _fill(f, _stroke([(cx + 4, 34 + b, 2.4), (cx + 7 + 3 * ears, 26 + b + 5 * ears, 3), (cx + 13 + 2 * ears, 25 + b + 9 * ears, 2.4)]), c[1:5], c[0])
+    if scared is None:
+        _fill(f, _stroke([(cx + 4, 34 + b, 2.4), (cx + 7 + 3 * ears, 26 + b + 5 * ears, 3), (cx + 13 + 2 * ears, 25 + b + 9 * ears, 2.4)]), c[1:5], c[0])
+    else:
+        far = _stroke([(cx + 4, 34 + b, 2.6), (cx + 6 + 4 * ears, 24 + b + 3 * ears, 3.6), (cx + 7 + 9 * ears, 15 + b + 9 * ears, 2)])
+        _fill(f, far, c[1:5], c[0])
+        for q in _inside(far, 2):
+            f[q] = PINK[2]
     near = _stroke([(cx - 4, 34 + b, 2.6), (cx - 6 - 4 * ears, 24 + b + 3 * ears, 3.6), (cx - 7 - 9 * ears, 15 + b + 9 * ears, 2)])
     _fill(f, near, c[1:5], c[0])
     for q in _inside(near, 2):
@@ -378,8 +413,13 @@ def rabbit_south(up=0, air=0.0, ears=0.0):
                 f[(x, y)] = c[6]
         for q in ((hx + s * 8, hy + 4), (hx + s * 7, hy + 4), (hx + s * 7, hy + 5)):
             f[q] = PINK[1]
-    eye_side(f, hx - 7, hy - 3, False)
-    eye_side(f, hx + 3, hy - 3, False)
+    if scared is None:
+        eye_side(f, hx - 7, hy - 3, False)
+        eye_side(f, hx + 3, hy - 3, False)
+    else:
+        wide_eye(f, hx - 8, hy - 6, c[0], 0)
+        wide_eye(f, hx + 1, hy - 6, c[0], 0)
+        drops(f, hx - 8, hy - 8, scared)
     for q in ((-1, 2), (0, 2), (1, 2), (0, 3)):
         f[(hx + q[0], hy + q[1])] = PINK[1] if q != (0, 3) else PINK[0]
     for q in ((-3, 4), (-2, 5), (-1, 5), (0, 4), (1, 5), (2, 5), (3, 4)):
@@ -392,10 +432,14 @@ def rabbit_south(up=0, air=0.0, ears=0.0):
     return f
 
 
-def rabbit_north(up=0, air=0.0, ears=0.0):
+def rabbit_north(up=0, air=0.0, ears=0.0, scared=None):
     """Hopping away: mostly tail."""
     c, f, cx, b = FUR, {}, MID, -up
-    _fill(f, _stroke([(cx + 4, 34 + b, 2.4), (cx + 7 + 3 * ears, 26 + b + 5 * ears, 3), (cx + 13 + 2 * ears, 25 + b + 9 * ears, 2.4)]), c[1:4], c[0])
+    if scared is None:
+        _fill(f, _stroke([(cx + 4, 34 + b, 2.4), (cx + 7 + 3 * ears, 26 + b + 5 * ears, 3), (cx + 13 + 2 * ears, 25 + b + 9 * ears, 2.4)]), c[1:4], c[0])
+    else:
+        _fill(f, _stroke([(cx + 4, 34 + b, 2.6), (cx + 6 + 4 * ears, 24 + b + 3 * ears, 3.6), (cx + 7 + 9 * ears, 15 + b + 9 * ears, 2)]), c[1:5], c[0])
+        drops(f, cx - 9, 32 + b, scared)
     _fill(f, _stroke([(cx - 4, 34 + b, 2.6), (cx - 6 - 4 * ears, 24 + b + 3 * ears, 3.6), (cx - 7 - 9 * ears, 15 + b + 9 * ears, 2)]), c[1:5], c[0])
     _fill(f, egg(cx, 40 + b, 7.6, 8) | egg(cx, 43.5 + b, 9.4, 6), c[1:5], c[0])
     body = egg(cx, 53 + b, 9.6, 8.4)
@@ -410,9 +454,9 @@ def rabbit_north(up=0, air=0.0, ears=0.0):
     return f
 
 
-def _hop(view):
-    return [(view(*p), ms) for p, ms in (((0, 0, 0), 70), ((3, 0.5, 0.35), 50), ((7, 1, 0.55), 60), ((9, 1, 0.1), 70),
-                                         ((6, 0.8, -0.25), 60), ((2, 0.4, -0.35), 50), ((0, 0, 0.15), 60))]
+def _hop(view, scared=False):
+    return [(view(*p, i % 4 if scared else None), round(ms * 0.7) if scared else ms) for i, (p, ms) in enumerate((((0, 0, 0), 70), ((3, 0.5, 0.35), 50), ((7, 1, 0.55), 60), ((9, 1, 0.1), 70),
+                                         ((6, 0.8, -0.25), 60), ((2, 0.4, -0.35), 50), ((0, 0, 0.15), 60)))]
 
 
 def _wings(f, cx, y, beat, tones, out):
@@ -578,8 +622,8 @@ def _bound(view):
         ((0, 1), 0, -1, 0, 0), ((3, 1), 1, -0.4, 0.5, 1), ((7, 6), 4, 0.4, 1, 1), ((6, 7), 3, 1, 1, 0), ((1, 3), 1, 0.4, 0.4, -1), ((0, 0), 0, -0.4, 0, -1))]
 
 
-SOUTH = {"rabbit": lambda: _hop(rabbit_south), "crow": lambda grain=False: _flight(crow_south, grain), "dog": lambda: _bound(dog_south)}
-NORTH = {"rabbit": lambda: _hop(rabbit_north), "crow": lambda grain=False: _flight(crow_north, grain), "dog": lambda: _bound(dog_north)}
+SOUTH = {"rabbit": lambda scared=False: _hop(rabbit_south, scared), "crow": lambda grain=False: _flight(crow_south, grain), "dog": lambda: _bound(dog_south)}
+NORTH = {"rabbit": lambda scared=False: _hop(rabbit_north, scared), "crow": lambda grain=False: _flight(crow_north, grain), "dog": lambda: _bound(dog_north)}
 
 
 # ---- end of these views
