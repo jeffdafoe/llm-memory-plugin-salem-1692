@@ -63,13 +63,19 @@ var cartStep = [4]GridPoint{{X: 1}, {Y: 1}, {X: -1}, {Y: -1}}
 
 // cartGround is the village as a cart sees it.
 type cartGround struct {
-	blocked []bool  // MapW*MapH: it may not go here
+	Area            // the village's land; the lists below have one entry for each tile, in the order of Area.Index
+	blocked []bool  // it may not go here
 	cost    []uint8 // the walk grid's cost, at most grass's
 	road    []bool
 	// carts is those of the blocked tiles that a standing cart is on. The best way may
 	// brush a bush where there is no clear one, and never another cart.
 	carts map[GridPoint]bool
+	// full: nothing is free, and there are no lists (cartFullGround).
+	full bool
 }
+
+// cartFullGround is land on which nothing is free, to ask which tiles something is over.
+func cartFullGround(land Area) *cartGround { return &cartGround{Area: land, full: true} }
 
 // cartMinds reports whether the cart goes round an asset that people walk through:
 // everything that stands up, such as a bush. What is an obstacle to everybody, such as a
@@ -97,7 +103,7 @@ func newCartGround(w *World, cart CartID, avoid []Position) (*cartGround, error)
 	if err != nil {
 		return nil, err
 	}
-	g := &cartGround{blocked: make([]bool, MapW*MapH), cost: make([]uint8, MapW*MapH), road: make([]bool, MapW*MapH)}
+	g := &cartGround{Area: grid.Area, blocked: make([]bool, grid.Size()), cost: make([]uint8, grid.Size()), road: make([]bool, grid.Size())}
 	for i, c := range grid.cost {
 		g.blocked[i] = c == 0
 		g.road[i] = c == 1
@@ -142,9 +148,9 @@ func newCartGround(w *World, cart CartID, avoid []Position) (*cartGround, error)
 	return g, nil
 }
 
-// cartFolkGround is an empty ground with nothing in the way but people.
-func cartFolkGround(standing []Position) *cartGround {
-	g := &cartGround{blocked: make([]bool, MapW*MapH)}
+// cartFolkGround is land with nothing in the way but people.
+func cartFolkGround(land Area, standing []Position) *cartGround {
+	g := &cartGround{Area: land, blocked: make([]bool, land.Size())}
 	for _, p := range standing {
 		g.block(p.X, p.Y)
 	}
@@ -152,13 +158,13 @@ func cartFolkGround(standing []Position) *cartGround {
 }
 
 func (g *cartGround) block(x, y int) {
-	if x >= 0 && x < MapW && y >= 0 && y < MapH {
-		g.blocked[y*MapW+x] = true
+	if g.Has(x, y) {
+		g.blocked[g.Index(x, y)] = true
 	}
 }
 
 func (g *cartGround) isBlocked(x, y int) bool {
-	return x < 0 || x >= MapW || y < 0 || y >= MapH || g.blocked[y*MapW+x]
+	return !g.Has(x, y) || g.full || g.blocked[g.Index(x, y)]
 }
 
 // cartBlockTiles are the four tiles of the block at p.
@@ -183,7 +189,7 @@ func (g *cartGround) blockCost(p GridPoint, shy []GridPoint) int {
 	}
 	cost := 0
 	for _, t := range cartBlockTiles(p) {
-		cost += int(g.cost[t.Y*MapW+t.X]) * cartRoadCost / 4
+		cost += int(g.cost[g.Index(t.X, t.Y)]) * cartRoadCost / 4
 	}
 	for y := p.Y - 1; y <= p.Y+2; y++ {
 		for x := p.X - 1; x <= p.X+2; x++ {
@@ -207,12 +213,12 @@ func (g *cartGround) blockCost(p GridPoint, shy []GridPoint) int {
 //
 // A* over (block, heading), because a turn costs.
 func (g *cartGround) search(from GridPoint, heading cartHeading, goals map[GridPoint]int, shy []GridPoint) []GridPoint {
-	if len(goals) == 0 || !inCartMap(from) {
+	if len(goals) == 0 || !g.holdsBlock(from) {
 		return nil
 	}
 	// The goals lie close together: the nearest side of the box round them is never
 	// farther than the way there.
-	lo, hi := GridPoint{X: MapW, Y: MapH}, GridPoint{X: -1, Y: -1}
+	lo, hi := GridPoint{X: g.X + g.W, Y: g.Y + g.H}, GridPoint{X: g.X - 1, Y: g.Y - 1}
 	for p := range goals {
 		lo.X, lo.Y = min(lo.X, p.X), min(lo.Y, p.Y)
 		hi.X, hi.Y = max(hi.X, p.X), max(hi.Y, p.Y)
@@ -222,13 +228,13 @@ func (g *cartGround) search(from GridPoint, heading cartHeading, goals map[GridP
 	}
 
 	const unknown = -2
-	price := make([]int, MapW*MapH)
+	price := make([]int, g.Size())
 	for i := range price {
 		price[i] = unknown
 	}
-	best := make([]int, MapW*MapH*4)
-	came := make([]int, MapW*MapH*4) // state before, plus 1; 0 is the start
-	key := func(p GridPoint, d cartHeading) int { return (p.Y*MapW+p.X)*4 + int(d) }
+	best := make([]int, g.Size()*4)
+	came := make([]int, g.Size()*4) // state before, plus 1; 0 is the start
+	key := func(p GridPoint, d cartHeading) int { return g.Index(p.X, p.Y)*4 + int(d) }
 
 	open := &cartQueue{}
 	seq := 0
@@ -247,10 +253,10 @@ func (g *cartGround) search(from GridPoint, heading cartHeading, goals map[GridP
 				continue
 			}
 			n := GridPoint{X: p.X + cartStep[e].X, Y: p.Y + cartStep[e].Y}
-			if !inCartMap(n) {
+			if !g.holdsBlock(n) {
 				continue
 			}
-			i := n.Y*MapW + n.X
+			i := g.Index(n.X, n.Y)
 			if price[i] == unknown {
 				price[i] = g.blockCost(n, shy)
 			}
@@ -280,7 +286,7 @@ func (g *cartGround) search(from GridPoint, heading cartHeading, goals map[GridP
 		if best[q.state] != q.cost {
 			continue // a dearer way to a state done already
 		}
-		p := GridPoint{X: q.state / 4 % MapW, Y: q.state / 4 / MapW}
+		p := g.Tile(q.state / 4)
 		if end, ok := goals[p]; ok && q.cost+end < bestEnd {
 			bestEnd, bestState = q.cost+end, q.state
 		}
@@ -294,7 +300,7 @@ func (g *cartGround) search(from GridPoint, heading cartHeading, goals map[GridP
 	}
 	var back []GridPoint
 	for k := bestState + 1; k != 0; k = came[k-1] {
-		back = append(back, GridPoint{X: (k - 1) / 4 % MapW, Y: (k - 1) / 4 / MapW})
+		back = append(back, g.Tile((k-1)/4))
 	}
 	way := make([]GridPoint, 0, len(back)+1)
 	way = append(way, from)
@@ -327,8 +333,9 @@ func (g *cartGround) laneCost(p GridPoint, heading cartHeading) int {
 	return cost
 }
 
-func inCartMap(p GridPoint) bool {
-	return p.X >= 0 && p.X < MapW-1 && p.Y >= 0 && p.Y < MapH-1
+// holdsBlock reports whether the whole block at p is on the map.
+func (a Area) holdsBlock(p GridPoint) bool {
+	return a.Has(p.X, p.Y) && a.Has(p.X+1, p.Y+1)
 }
 
 type cartQueued struct{ state, cost, rank, seq int }
@@ -364,10 +371,10 @@ func (g *cartGround) stopsNear(grid *WalkGrid, at GridPoint) map[GridPoint]int {
 	for len(queue) > 0 {
 		p := queue[0]
 		queue = queue[1:]
-		if inCartMap(p) && g.fits(p) && !cartBlockIsAt(p, at) {
+		if g.fits(p) && !cartBlockIsAt(p, at) {
 			cost := far[p] * cartCarryCost
 			for _, t := range cartBlockTiles(p) {
-				if !g.road[t.Y*MapW+t.X] {
+				if !g.road[g.Index(t.X, t.Y)] {
 					cost += cartOffRoadCost
 				}
 			}
@@ -487,7 +494,7 @@ func (g *cartGround) under(at cartPlace, dx, dy, dist, halfLength, halfWidth flo
 	reach := math.Hypot(halfLength, halfWidth) + TileSize
 	for y := int(math.Floor((at.y - reach) / TileSize)); y <= int(math.Floor((at.y+reach)/TileSize)); y++ {
 		for x := int(math.Floor((at.x - reach) / TileSize)); x <= int(math.Floor((at.x+reach)/TileSize)); x++ {
-			if x < 0 || x >= MapW || y < 0 || y >= MapH || !g.blocked[y*MapW+x] {
+			if !g.Has(x, y) || !g.isBlocked(x, y) {
 				continue
 			}
 			mx, my := (float64(x)+0.5)*TileSize-at.x, (float64(y)+0.5)*TileSize-at.y

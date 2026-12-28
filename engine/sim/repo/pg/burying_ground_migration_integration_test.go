@@ -26,7 +26,7 @@ func seedChurch(t *testing.T, f *integrationFixture) (land []byte) {
 	t.Helper()
 	ctx := t.Context()
 	land = terrainBlob(sim.TerrainDarkGrass)
-	at := func(x, y int) int { return (y+sim.PadY)*sim.MapW + x + sim.PadX }
+	at := func(x, y int) int { return (y+sim.PadY)*sim.StartMapW + x + sim.PadX }
 	for x := 100; x <= 135; x++ {
 		land[at(x, 22)] = sim.TerrainDirt // the east road
 	}
@@ -50,7 +50,7 @@ func seedChurch(t *testing.T, f *integrationFixture) (land []byte) {
 			[]any{buryingChurch, buryingChurchArt}},
 		{`INSERT INTO structure (id, display_name, snapshot_gen) VALUES ($1, 'Church', 9)`, []any{buryingChurch}},
 		{`INSERT INTO village_terrain (id, width, height, data) VALUES (1, $1, $2, $3)
-		  ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, data = EXCLUDED.data`, []any{sim.MapW, sim.MapH, land}},
+		  ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, data = EXCLUDED.data`, []any{sim.StartMapW, sim.StartMapH, land}},
 	} {
 		if _, err := f.Pool.Exec(ctx, q.sql, q.args...); err != nil {
 			t.Fatalf("seed: %v", err)
@@ -183,7 +183,7 @@ func TestBuryingGroundOnTheOldMap_Integration(t *testing.T) {
 	const w, h, padX, padY = 220, 180, 60, 112
 	var old []byte
 	for y := range h {
-		start := (y+sim.PadY-padY)*sim.MapW + sim.PadX - padX
+		start := (y+sim.PadY-padY)*sim.StartMapW + sim.PadX - padX
 		old = append(old, land[start:start+w]...)
 	}
 	if _, err := f.Pool.Exec(t.Context(), `UPDATE village_terrain SET width = $1, height = $2, data = $3`, w, h, old); err != nil {

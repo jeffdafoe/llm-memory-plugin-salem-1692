@@ -18,7 +18,7 @@ func TestIntegration_Cart_GoesOnAfterARestart(t *testing.T) {
 	now := time.Now()
 
 	const amosID = "44444444-4444-4444-4444-444444444444"
-	land := &sim.Terrain{Data: make([]byte, sim.MapW*sim.MapH)}
+	land := &sim.Terrain{Area: sim.StartArea(), Data: make([]byte, sim.StartMapW*sim.StartMapH)}
 	for i := range land.Data {
 		land.Data[i] = sim.TerrainDirt
 	}

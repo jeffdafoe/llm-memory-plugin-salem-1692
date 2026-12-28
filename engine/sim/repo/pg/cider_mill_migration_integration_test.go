@@ -45,7 +45,7 @@ func mustCider(t *testing.T, f *integrationFixture, way string) {
 func seedCiderMansion(t *testing.T, f *integrationFixture) (land []byte) {
 	t.Helper()
 	land = terrainBlob(sim.TerrainLightGrass)
-	cell := func(x, y int) int { return (y+sim.PadY)*sim.MapW + x + sim.PadX }
+	cell := func(x, y int) int { return (y+sim.PadY)*sim.StartMapW + x + sim.PadX }
 	for y := -30; y <= 30; y++ {
 		if y != 5 && y != 6 {
 			land[cell(62, y)], land[cell(63, y)] = sim.TerrainShallowWater, sim.TerrainDeepWater
@@ -66,7 +66,7 @@ func seedCiderMansion(t *testing.T, f *integrationFixture) (land []byte) {
 		  VALUES ($1, 2327.57958984375, 92.7640686035156, $2, 'Mansion', 'open', 0, 2, 7, 'wendy')`, []any{ciderMansion, ciderBarracks}},
 		{`INSERT INTO structure (id, display_name, snapshot_gen) VALUES ($1, 'Mansion', 9)`, []any{ciderMansion}},
 		{`INSERT INTO village_terrain (id, width, height, data) VALUES (1, $1, $2, $3)
-		  ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, data = EXCLUDED.data`, []any{sim.MapW, sim.MapH, land}},
+		  ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, data = EXCLUDED.data`, []any{sim.StartMapW, sim.StartMapH, land}},
 		{`INSERT INTO actor (id, display_name, llm_memory_agent, current_x, current_y) VALUES
 		  ($1, 'Test Walker', 'test-walker', 52, 5), ($2, 'Test Loafer', 'test-loafer', 73, 3)`, []any{ciderWalker, ciderLoafer}},
 	} {
@@ -160,7 +160,7 @@ func TestCiderMillOnTheOldMap_Integration(t *testing.T) {
 	const w, h, padX, padY = 220, 180, 60, 112
 	var old []byte
 	for y := range h {
-		start := (y+sim.PadY-padY)*sim.MapW + sim.PadX - padX
+		start := (y+sim.PadY-padY)*sim.StartMapW + sim.PadX - padX
 		old = append(old, land[start:start+w]...)
 	}
 	if _, err := f.Pool.Exec(t.Context(), `UPDATE village_terrain SET width = $1, height = $2, data = $3`, w, h, old); err != nil {

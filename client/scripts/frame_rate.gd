@@ -149,11 +149,11 @@ static func summary(frames: PackedFloat32Array) -> Dictionary:
 func _surroundings() -> Dictionary:
     var viewport := world.get_viewport()
     var view: Rect2 = viewport.get_canvas_transform().affine_inverse() * viewport.get_visible_rect()
-    var middle := (view.get_center() / TILE).floor()
+    var tile: Vector2i = get_node("/root/VillageApi").world_to_tile_padded(view.get_center())
     var sound := get_node_or_null("/root/Sound")
     return {
-        "tile_x": int(middle.x) + int(world.pad_x),
-        "tile_y": int(middle.y) + int(world.pad_y),
+        "tile_x": tile.x,
+        "tile_y": tile.y,
         "zoom": snappedf(viewport.get_canvas_transform().get_scale().x, 0.01),
         "trees": trees_in(view),
         "indoors": sound != null and bool(sound.indoors),

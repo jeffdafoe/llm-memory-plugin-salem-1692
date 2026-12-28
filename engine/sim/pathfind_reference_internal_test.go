@@ -119,17 +119,17 @@ func TestFindPath_SameWayAsTheReference(t *testing.T) {
 		{"islands", []uint8{0, 0, 1, 3}},
 	} {
 		t.Run(ground.name, func(t *testing.T) {
-			g := &WalkGrid{cost: make([]uint8, MapW*MapH)}
+			g := &WalkGrid{Area: StartArea(), cost: make([]uint8, StartMapW*StartMapH)}
 			for i := range g.cost {
 				g.cost[i] = ground.costs[rng.IntN(len(ground.costs))]
 			}
 			ways, none := 0, 0
 			for n := range 100 {
-				from := GridPoint{X: rng.IntN(MapW+6) - 3, Y: rng.IntN(MapH+6) - 3}
+				from := GridPoint{X: rng.IntN(StartMapW+6) - 3, Y: rng.IntN(StartMapH+6) - 3}
 				reach := 5 + rng.IntN(60)
 				to := GridPoint{X: from.X + rng.IntN(2*reach) - reach, Y: from.Y + rng.IntN(2*reach) - reach}
 				if n%20 == 0 { // now and then across the whole map
-					to = GridPoint{X: rng.IntN(MapW), Y: rng.IntN(MapH)}
+					to = GridPoint{X: rng.IntN(StartMapW), Y: rng.IntN(StartMapH)}
 				}
 				want := findPathReference(g, from, to)
 				if got := FindPath(g, from, to); !slices.Equal(got, want) || (got == nil) != (want == nil) {
@@ -151,12 +151,12 @@ func TestFindPath_SameWayAsTheReference(t *testing.T) {
 // The odd places to start from, and many searches at once on one grid, as they never
 // share their memory. Run with -race this shows that they do not.
 func TestFindPath_OddStartsAndManyAtOnce(t *testing.T) {
-	g := &WalkGrid{cost: make([]uint8, MapW*MapH)}
+	g := &WalkGrid{Area: StartArea(), cost: make([]uint8, StartMapW*StartMapH)}
 	for i := range g.cost {
 		g.cost[i] = 3
 	}
-	g.cost[50*MapW+50] = 0
-	wall, inside, corner := GridPoint{X: 50, Y: 50}, GridPoint{X: 58, Y: 53}, GridPoint{X: MapW - 1, Y: MapH - 1}
+	g.cost[50*StartMapW+50] = 0
+	wall, inside, corner := GridPoint{X: 50, Y: 50}, GridPoint{X: 58, Y: 53}, GridPoint{X: StartMapW - 1, Y: StartMapH - 1}
 	for _, c := range []struct {
 		name     string
 		from, to GridPoint
@@ -166,8 +166,8 @@ func TestFindPath_OddStartsAndManyAtOnce(t *testing.T) {
 		{"into a wall", inside, wall, false},
 		{"stays in a wall", wall, wall, true},
 		{"from one tile west of the map", GridPoint{X: -1, Y: 7}, GridPoint{X: 4, Y: 9}, true},
-		{"from one tile south of the map", GridPoint{X: MapW - 1, Y: MapH}, GridPoint{X: MapW - 6, Y: MapH - 4}, true},
-		{"from beside the corner of the map", GridPoint{X: MapW, Y: MapH}, corner, false},
+		{"from one tile south of the map", GridPoint{X: StartMapW - 1, Y: StartMapH}, GridPoint{X: StartMapW - 6, Y: StartMapH - 4}, true},
+		{"from beside the corner of the map", GridPoint{X: StartMapW, Y: StartMapH}, corner, false},
 		{"from two tiles off the map", GridPoint{X: -2, Y: 7}, GridPoint{X: 4, Y: 9}, false},
 		{"stays off the map", GridPoint{X: -9, Y: -9}, GridPoint{X: -9, Y: -9}, true},
 		{"off the map", inside, GridPoint{X: -1, Y: 7}, false},

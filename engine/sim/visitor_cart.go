@@ -82,8 +82,11 @@ func hitchingPostNear(w *World, sid StructureID) (VillageObjectID, bool) {
 func roadEnds(ground *cartGround) map[GridPoint]cartHeading {
 	ends := map[GridPoint]cartHeading{}
 	add := func(p GridPoint, in cartHeading) {
+		if !ground.holdsBlock(p) {
+			return // land that is one tile wide has no room for a cart
+		}
 		for _, t := range cartBlockTiles(p) {
-			if !ground.road[t.Y*MapW+t.X] {
+			if !ground.road[ground.Index(t.X, t.Y)] {
 				return
 			}
 		}
@@ -91,13 +94,15 @@ func roadEnds(ground *cartGround) map[GridPoint]cartHeading {
 			ends[p] = in
 		}
 	}
-	for x := range MapW - 1 {
-		add(GridPoint{X: x, Y: 0}, 1)
-		add(GridPoint{X: x, Y: MapH - 2}, 3)
+	// The last block in the east and the south: it is two tiles wide and high.
+	east, south := ground.X+ground.W-2, ground.Y+ground.H-2
+	for x := ground.X; x <= east; x++ {
+		add(GridPoint{X: x, Y: ground.Y}, 1)
+		add(GridPoint{X: x, Y: south}, 3)
 	}
-	for y := range MapH - 1 {
-		add(GridPoint{X: 0, Y: y}, 0)
-		add(GridPoint{X: MapW - 2, Y: y}, 2)
+	for y := ground.Y; y <= south; y++ {
+		add(GridPoint{X: ground.X, Y: y}, 0)
+		add(GridPoint{X: east, Y: y}, 2)
 	}
 	return ends
 }
@@ -156,7 +161,7 @@ func visitorDroveCart(w *World, a *Actor, c *Cart, now time.Time) {
 		return
 	}
 	if vs.Phase == VisitorPhaseDeparting {
-		if atMapEdge(c.At) {
+		if atMapEdge(w.Terrain.Where(), c.At) {
 			log.Printf("sim/visitor_cart: %s has left with his cart", a.DisplayName)
 			removeVisitor(w, a.ID, a, now, inputsRandOrDefault(nil))
 		}
@@ -170,8 +175,9 @@ func visitorDroveCart(w *World, a *Actor, c *Cart, now time.Time) {
 	}
 }
 
-func atMapEdge(p GridPoint) bool {
-	return p.X == 0 || p.Y == 0 || p.X == MapW-2 || p.Y == MapH-2
+// atMapEdge reports whether a cart's block touches the edge of the land.
+func atMapEdge(land Area, p GridPoint) bool {
+	return p.X == land.X || p.Y == land.Y || p.X == land.X+land.W-2 || p.Y == land.Y+land.H-2
 }
 
 // tendVisitorCarts looks after the travelers' carts at every visitor tick.

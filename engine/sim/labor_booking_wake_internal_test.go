@@ -334,11 +334,11 @@ func TestTiredHandIsWalkedHomeBeforeHisJob(t *testing.T) {
 	w.Settings.NeedThresholds = NeedThresholds{"thirst": 18, "hunger": 18, "tiredness": 18}
 	w.LaborLedger[1] = lbBooking(1, lbAt(17, 7, 0))
 	// Ground to walk on, and a door to walk to.
-	grass := make([]byte, MapW*MapH)
+	grass := make([]byte, StartMapW*StartMapH)
 	for i := range grass {
 		grass[i] = TerrainLightGrass
 	}
-	w.Terrain = &Terrain{Data: grass}
+	w.Terrain = &Terrain{Area: StartArea(), Data: grass}
 	pin := placeInteriorShop(w, "home")
 	lewis := w.Actors["lewis"]
 	lewis.InsideStructureID, lewis.Pos = "", TilePos{X: pin.X + 5, Y: pin.Y + 5}

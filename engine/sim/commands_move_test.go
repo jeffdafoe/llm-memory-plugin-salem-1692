@@ -372,7 +372,7 @@ func TestMoveActor_NoPath(t *testing.T) {
 			if dx == 0 && dy == 0 {
 				continue
 			}
-			terrain.Data[(ty+dy)*sim.MapW+(tx+dx)] = sim.TerrainDeepWater
+			terrain.Data[(ty+dy)*sim.StartMapW+(tx+dx)] = sim.TerrainDeepWater
 		}
 	}
 	repo, handles := mem.NewRepository()

@@ -224,6 +224,11 @@ func starterScope(ctx context.Context, tx pgx.Tx) (*sim.Terrain, starterWords, e
 	if terrain == nil {
 		return nil, starterWords{}, errors.New("starter village: the village has no terrain")
 	}
+	// village-layout can lay out no other size, and corner_x and corner_y are not copied.
+	if terrain.Area != sim.StartArea() {
+		return nil, starterWords{}, fmt.Errorf("starter village: the land is %d x %d tiles from tile (%d, %d) on, and a starter village has %d x %d from tile (0, 0) on",
+			terrain.W, terrain.H, terrain.X, terrain.Y, sim.StartMapW, sim.StartMapH)
+	}
 	var settings []string
 	for _, key := range sim.SettingKeys() {
 		if !starterSettingsLeftOut[key] {
@@ -304,9 +309,9 @@ func sqlList(values []string) string {
 func starterTerrain(t *sim.Terrain) string {
 	var b strings.Builder
 	b.WriteString("decode(")
-	for y := 0; y < sim.MapH; y++ {
+	for y := 0; y < t.H; y++ {
 		b.WriteString("\n'")
-		for _, tile := range t.Data[y*sim.MapW : (y+1)*sim.MapW] {
+		for _, tile := range t.Data[y*t.W : (y+1)*t.W] {
 			fmt.Fprintf(&b, "%02x", tile)
 		}
 		b.WriteString("'")

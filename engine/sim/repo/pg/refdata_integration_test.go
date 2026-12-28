@@ -14,6 +14,7 @@ package pg
 // fidelity coverage here.
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -22,7 +23,7 @@ import (
 
 // terrainBlob builds a full MapW*MapH grid filled with one terrain byte.
 func terrainBlob(fill byte) []byte {
-	b := make([]byte, sim.MapW*sim.MapH)
+	b := make([]byte, sim.StartMapW*sim.StartMapH)
 	for i := range b {
 		b[i] = fill
 	}
@@ -42,7 +43,7 @@ func TestIntegration_Terrain_LoadHappyPath(t *testing.T) {
 	blob[len(blob)-1] = sim.TerrainDeepWater
 	if _, err := f.Pool.Exec(ctx,
 		`INSERT INTO village_terrain (id, width, height, data) VALUES (1, $1, $2, $3)`,
-		sim.MapW, sim.MapH, blob); err != nil {
+		sim.StartMapW, sim.StartMapH, blob); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 
@@ -53,8 +54,8 @@ func TestIntegration_Terrain_LoadHappyPath(t *testing.T) {
 	if got == nil {
 		t.Fatal("terrain nil")
 	}
-	if len(got.Data) != sim.MapW*sim.MapH {
-		t.Fatalf("len=%d want %d", len(got.Data), sim.MapW*sim.MapH)
+	if len(got.Data) != sim.StartMapW*sim.StartMapH {
+		t.Fatalf("len=%d want %d", len(got.Data), sim.StartMapW*sim.StartMapH)
 	}
 	if got.Data[0] != sim.TerrainCobblestone || got.Data[len(got.Data)-1] != sim.TerrainDeepWater {
 		t.Errorf("sentinel bytes wrong: [0]=%d [last]=%d", got.Data[0], got.Data[len(got.Data)-1])
@@ -74,20 +75,20 @@ func TestIntegration_Terrain_AbsentReturnsNil(t *testing.T) {
 	}
 }
 
-// T3 stored dimensions that don't match the fixed grid → loud error.
+// T3 a size that no village can have → loud error.
 func TestIntegration_Terrain_DimMismatchErrors(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
 
-	small := make([]byte, 100*100)
-	if _, err := f.Pool.Exec(ctx,
-		`INSERT INTO village_terrain (id, width, height, data) VALUES (1, 100, 100, $1)`,
-		small); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	_, err := NewTerrainRepo(f.Pool).Load(ctx)
-	if err == nil || !strings.Contains(err.Error(), "dimensions") {
-		t.Fatalf("expected dimensions error, got %v", err)
+	for _, side := range []int{0, sim.MaxMapTiles + 1} {
+		if _, err := f.Pool.Exec(ctx,
+			`INSERT INTO village_terrain (id, width, height, data) VALUES (1, $1, 1, decode(repeat('01', $1::integer), 'hex'))
+			 ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, data = EXCLUDED.data`, side); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		if _, err := NewTerrainRepo(f.Pool).Load(ctx); !errors.Is(err, sim.ErrInvalidTerrain) {
+			t.Fatalf("land of %d x 1 tiles: %v", side, err)
+		}
 	}
 }
 
@@ -100,7 +101,7 @@ func TestIntegration_Terrain_LengthMismatchErrors(t *testing.T) {
 	short := make([]byte, 100)
 	if _, err := f.Pool.Exec(ctx,
 		`INSERT INTO village_terrain (id, width, height, data) VALUES (1, $1, $2, $3)`,
-		sim.MapW, sim.MapH, short); err != nil {
+		sim.StartMapW, sim.StartMapH, short); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 	_, err := NewTerrainRepo(f.Pool).Load(ctx)

@@ -19,11 +19,11 @@ import (
 // duplicates the helper in the sim package's visitor_test.go so this
 // _test file is self-contained.
 func allDirtTerrain() *sim.Terrain {
-	data := make([]byte, sim.MapW*sim.MapH)
+	data := make([]byte, sim.StartMapW*sim.StartMapH)
 	for i := range data {
 		data[i] = sim.TerrainDirt
 	}
-	return &sim.Terrain{Data: data}
+	return &sim.Terrain{Area: sim.StartArea(), Data: data}
 }
 
 // buildVisitorDriverWorld stands up a world with terrain seeded, a

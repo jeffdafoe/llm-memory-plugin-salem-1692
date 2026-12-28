@@ -42,7 +42,7 @@ func buildOccupiedSlotSmithyWorld(t *testing.T) (w *sim.World, cancel context.Ca
 	visitorStart = sim.Position{X: anchorX, Y: anchorY + 7} // three tiles down the corridor
 
 	ter := makeAllGrassTerrain()
-	water := func(x, y int) { ter.Data[y*sim.MapW+x] = sim.TerrainDeepWater }
+	water := func(x, y int) { ter.Data[y*sim.StartMapW+x] = sim.TerrainDeepWater }
 	// Wall the seven non-corridor ring slots (everything around the pin except the
 	// south slot) so pickVisitorSlot skips them (CanWalk=false) and the mover can
 	// only ever resolve to the south slot or the pin fallback.

@@ -561,14 +561,15 @@ func returnTentToPack(actor *Actor) {
 // shut in a pen.
 func checkCampGround(w *World, actor *Actor, stand TilePos) error {
 	tiles := campTiles(w, stand)
-	if w.Terrain == nil || len(w.Terrain.Data) != MapW*MapH {
+	if !w.Terrain.Whole() {
 		return ErrCampNotGrass
 	}
 	for _, t := range tiles {
-		if t.X < 0 || t.X >= MapW || t.Y < 0 || t.Y >= MapH {
+		tile, ok := w.Terrain.At(t.X, t.Y)
+		if !ok {
 			return ErrCampBlocked
 		}
-		switch w.Terrain.Data[t.Y*MapW+t.X] {
+		switch tile {
 		case TerrainLightGrass, TerrainDarkGrass:
 		default:
 			return ErrCampNotGrass

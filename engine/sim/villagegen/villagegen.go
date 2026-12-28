@@ -22,8 +22,10 @@ import (
 )
 
 const (
-	mapW = sim.MapW
-	mapH = sim.MapH
+	// Only the starter village is laid out anew, so its size is the only one here, with
+	// tile (0,0) in its corner.
+	mapW = sim.StartMapW
+	mapH = sim.StartMapH
 
 	// maxAttempts is how many layouts one seed may draw before Generate gives up.
 	maxAttempts = 25
@@ -60,8 +62,8 @@ var errLayout = errors.New("layout")
 
 // Generate lays the village out. It does not change m.
 func Generate(m Map, seed uint64) (*Layout, error) {
-	if m.Terrain == nil || len(m.Terrain.Data) != mapW*mapH {
-		return nil, fmt.Errorf("villagegen: the map has no %dx%d terrain", mapW, mapH)
+	if !m.Terrain.Whole() || m.Terrain.Area != sim.StartArea() {
+		return nil, fmt.Errorf("villagegen: the map has not the starter village's %dx%d terrain", mapW, mapH)
 	}
 	for id, o := range m.Objects {
 		if m.Assets[o.AssetID] == nil {
@@ -159,7 +161,7 @@ func (b *builder) build() (*Layout, error) {
 func (b *builder) layout() *Layout {
 	l := &Layout{
 		Seed: b.seed, Attempt: b.attempt,
-		Terrain: &sim.Terrain{Data: b.land},
+		Terrain: &sim.Terrain{Area: sim.StartArea(), Data: b.land},
 		Square:  b.square,
 		Objects: make(map[sim.VillageObjectID]sim.WorldPos, len(b.at)),
 	}

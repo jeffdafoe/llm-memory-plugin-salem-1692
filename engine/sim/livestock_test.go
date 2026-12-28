@@ -36,12 +36,12 @@ func milkYield(avail, max int) *sim.LivestockYield {
 // and a PC a long way off.
 func buildDairyWorld(t *testing.T) *sim.World {
 	t.Helper()
-	data := make([]byte, sim.MapW*sim.MapH)
+	data := make([]byte, sim.StartMapW*sim.StartMapH)
 	for i := range data {
 		data[i] = sim.TerrainLightGrass
 	}
 	repo, handles := mem.NewRepository()
-	handles.Terrain.Seed(&sim.Terrain{Data: data})
+	handles.Terrain.Seed(&sim.Terrain{Area: sim.StartArea(), Data: data})
 	handles.ItemKinds.Seed(map[sim.ItemKind]*sim.ItemKindDef{
 		"milk": {Name: "milk", Category: sim.ItemCategoryDrink},
 		"sage": {Name: "sage"},

@@ -311,11 +311,11 @@ func TestTheMorningAfterABooking(t *testing.T) {
 	opening := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
 	evening := opening.Add(-13 * time.Hour)
 	repo, handles := mem.NewRepository()
-	grass := make([]byte, sim.MapW*sim.MapH)
+	grass := make([]byte, sim.StartMapW*sim.StartMapH)
 	for i := range grass {
 		grass[i] = sim.TerrainLightGrass
 	}
-	handles.Terrain.Seed(&sim.Terrain{Data: grass})
+	handles.Terrain.Seed(&sim.Terrain{Area: sim.StartArea(), Data: grass})
 	handles.Assets.Seed(leftShopAssets())
 	handles.VillageObjects.Seed(leftShopObjects())
 	handles.Structures.Seed(map[sim.StructureID]*sim.Structure{

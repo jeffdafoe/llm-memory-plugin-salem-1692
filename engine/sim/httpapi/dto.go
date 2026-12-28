@@ -424,16 +424,19 @@ type ObjectDTO struct {
 }
 
 // TerrainDTO is the GET /api/village/terrain response. The terrain grid is a
-// fixed-size row-major byte array (one byte per tile, one of the frozen 6
-// terrain-type values 1..6) base64-encoded into Data. The client decodes Data
+// row-major byte array (one byte per tile, sim.TerrainDirt and the ones after it)
+// base64-encoded into Data. Its size belongs to the village and can change while a
+// client is open (a terrain_updated frame, then this again). The client decodes Data
 // into a PackedByteArray and indexes it as data[y*map_w + x]. The byte->visual
 // mapping is 100% client-side (a wang-corner blend renderer), so the server
 // ships only the grid + the metadata needed to place it; no legend.
 type TerrainDTO struct {
 	ContractVersion int    `json:"contract_version"`
-	MapW            int    `json:"map_w"` // grid width in tiles (row stride)
-	MapH            int    `json:"map_h"` // grid height in tiles
-	PadX            int    `json:"pad_x"` // world (0,0) maps to internal tile (pad_x, pad_y)
+	MapW            int    `json:"map_w"`   // grid width in tiles (row stride)
+	MapH            int    `json:"map_h"`   // grid height in tiles
+	FirstX          int    `json:"first_x"` // the number of the north-west tile, the first in Data
+	FirstY          int    `json:"first_y"` // below 0 when the village has grown to the north
+	PadX            int    `json:"pad_x"`   // world (0,0) is tile (pad_x, pad_y), always
 	PadY            int    `json:"pad_y"`
 	TileSize        int    `json:"tile_size"` // world pixels per tile
 	Data            string `json:"data"`      // base64 of the flat map_w*map_h byte grid

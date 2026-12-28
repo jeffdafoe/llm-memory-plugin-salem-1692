@@ -35,11 +35,11 @@ func (s *stubTerrainWriter) Save(_ context.Context, t *sim.Terrain, username str
 }
 
 // land is a whole map of one kind of tile.
-func land(tile byte) []byte { return bytes.Repeat([]byte{tile}, sim.MapW*sim.MapH) }
+func land(tile byte) []byte { return bytes.Repeat([]byte{tile}, sim.StartMapW*sim.StartMapH) }
 
 func terrainBody(data []byte, base string) string {
 	return fmt.Sprintf(`{"width":%d,"height":%d,"data":%q,"base":%q}`,
-		sim.MapW, sim.MapH, base64.StdEncoding.EncodeToString(data), base)
+		sim.StartMapW, sim.StartMapH, base64.StdEncoding.EncodeToString(data), base)
 }
 
 func loadTerrain(t *testing.T, srv *Server) TerrainDTO {
@@ -108,11 +108,11 @@ func TestHandleTerrainSave_Refused(t *testing.T) {
 	}{
 		{"another version", terrainBody(land(sim.TerrainDirt), "older"), http.StatusConflict},
 		{"an empty version", terrainBody(land(sim.TerrainDirt), ""), http.StatusConflict},
-		{"no version", fmt.Sprintf(`{"width":%d,"height":%d,"data":%q}`, sim.MapW, sim.MapH, good), http.StatusBadRequest},
-		{"another size", fmt.Sprintf(`{"width":%d,"height":%d,"data":%q,"base":%q}`, sim.MapH, sim.MapW, good, before.Version), http.StatusBadRequest},
+		{"no version", fmt.Sprintf(`{"width":%d,"height":%d,"data":%q}`, sim.StartMapW, sim.StartMapH, good), http.StatusBadRequest},
+		{"another size", fmt.Sprintf(`{"width":%d,"height":%d,"data":%q,"base":%q}`, sim.StartMapH, sim.StartMapW, good, before.Version), http.StatusBadRequest},
 		{"too few tiles", terrainBody(land(sim.TerrainDirt)[1:], before.Version), http.StatusBadRequest},
 		{"an unknown tile", terrainBody(bad, before.Version), http.StatusBadRequest},
-		{"no base64", fmt.Sprintf(`{"width":%d,"height":%d,"data":"!","base":%q}`, sim.MapW, sim.MapH, before.Version), http.StatusBadRequest},
+		{"no base64", fmt.Sprintf(`{"width":%d,"height":%d,"data":"!","base":%q}`, sim.StartMapW, sim.StartMapH, before.Version), http.StatusBadRequest},
 	} {
 		if rec := doReq(t, srv, http.MethodPut, "/api/village/terrain", c.body); rec.Code != c.want {
 			t.Errorf("%s: status = %d, want %d; body=%s", c.what, rec.Code, c.want, rec.Body.String())

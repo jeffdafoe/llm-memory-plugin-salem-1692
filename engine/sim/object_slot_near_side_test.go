@@ -26,7 +26,7 @@ func seedBushWorld(t *testing.T, waterRows []int, nActors int) (*sim.World, cont
 	ter := makeAllGrassTerrain()
 	for _, dy := range waterRows {
 		for dx := -1; dx <= 1; dx++ {
-			ter.Data[(anchor.Y+dy)*sim.MapW+anchor.X+dx] = sim.TerrainDeepWater
+			ter.Data[(anchor.Y+dy)*sim.StartMapW+anchor.X+dx] = sim.TerrainDeepWater
 		}
 	}
 	actors := map[sim.ActorID]*sim.Actor{}

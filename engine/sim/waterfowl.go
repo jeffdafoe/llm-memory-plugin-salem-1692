@@ -225,11 +225,8 @@ func ensureWaterfowlState(w *World, id ActorID) *waterfowlState {
 // isWaterTile reports whether the terrain byte at (x, y) is water.
 // False out of bounds.
 func isWaterTile(w *World, x, y int) bool {
-	if w.Terrain == nil || x < 0 || x >= MapW || y < 0 || y >= MapH {
-		return false
-	}
-	b := w.Terrain.Data[y*MapW+x]
-	return b == TerrainShallowWater || b == TerrainDeepWater
+	b, ok := w.Terrain.At(x, y)
+	return ok && (b == TerrainShallowWater || b == TerrainDeepWater)
 }
 
 // bridgeDeckTiles returns every tile a bridge's deck covers, water and land.
@@ -248,7 +245,7 @@ func bridgeDeckTiles(w *World) map[GridPoint]bool {
 		anchor := obj.Pos.Tile()
 		for ty := anchor.Y - asset.FootprintTop; ty <= anchor.Y+asset.FootprintBottom; ty++ {
 			for tx := anchor.X - asset.FootprintLeft; tx <= anchor.X+asset.FootprintRight; tx++ {
-				if tx >= 0 && tx < MapW && ty >= 0 && ty < MapH {
+				if _, ok := w.Terrain.At(tx, ty); ok {
 					tiles[GridPoint{X: tx, Y: ty}] = true
 				}
 			}
@@ -489,7 +486,7 @@ func nearestWaterTile(w *World, pos Position) (GridPoint, bool) {
 		for _, cur := range queue {
 			for _, d := range [4]GridPoint{{0, -1}, {0, 1}, {-1, 0}, {1, 0}} {
 				n := GridPoint{X: cur.X + d.X, Y: cur.Y + d.Y}
-				if visited[n] || n.X < 0 || n.X >= MapW || n.Y < 0 || n.Y >= MapH {
+				if _, onMap := w.Terrain.At(n.X, n.Y); visited[n] || !onMap {
 					continue
 				}
 				visited[n] = true

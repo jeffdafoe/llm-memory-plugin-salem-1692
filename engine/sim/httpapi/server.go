@@ -1021,16 +1021,18 @@ func objectsFromSnapshot(s *sim.Snapshot, assets map[sim.AssetID]*sim.Asset) []O
 	return out
 }
 
-// terrainDTO maps the terrain reference state to the wire DTO. Grid dimensions
-// come from the canonical sim constants (the loaded blob is validated to be
-// exactly MapW*MapH at load, so they always agree). A nil Terrain (terrain
-// absent / not loaded) yields the metadata header with an empty Data string —
-// the client decodes that to a zero-length grid and renders nothing.
+// terrainDTO maps the terrain reference state to the wire DTO. A nil Terrain (terrain
+// absent / not loaded) yields the metadata header with an empty Data string and the
+// starter village's size: the client then has a made-up land of that size, which the
+// first save can store.
 func terrainDTO(t *sim.Terrain) TerrainDTO {
+	land := t.Where()
 	dto := TerrainDTO{
 		ContractVersion: ContractVersion,
-		MapW:            sim.MapW,
-		MapH:            sim.MapH,
+		MapW:            land.W,
+		MapH:            land.H,
+		FirstX:          land.X,
+		FirstY:          land.Y,
 		PadX:            sim.PadX,
 		PadY:            sim.PadY,
 		TileSize:        int(sim.TileSize),

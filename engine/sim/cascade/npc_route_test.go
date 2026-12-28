@@ -133,11 +133,11 @@ func hasActiveRoute(t *testing.T, w *sim.World) bool {
 // allGrassTerrain builds a TerrainLightGrass-filled map of the standard
 // MapW * MapH dimensions.
 func allGrassTerrain() *sim.Terrain {
-	data := make([]byte, sim.MapW*sim.MapH)
+	data := make([]byte, sim.StartMapW*sim.StartMapH)
 	for i := range data {
 		data[i] = sim.TerrainLightGrass
 	}
-	return &sim.Terrain{Data: data}
+	return &sim.Terrain{Area: sim.StartArea(), Data: data}
 }
 
 func intp(i int) *int { return &i }

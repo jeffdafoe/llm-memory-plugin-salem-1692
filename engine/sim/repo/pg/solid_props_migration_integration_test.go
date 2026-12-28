@@ -174,7 +174,7 @@ func TestIntegration_SolidPropsLeaveEveryWayOpen(t *testing.T) {
 		x, y := sim.EffectiveLoiterOffset(o, w.Assets[o.AssetID])
 		steps = append(steps, o.Pos.Tile().Add(sim.TileOffset{DX: x, DY: y}))
 	}
-	slices.SortFunc(steps, func(a, b sim.TilePos) int { return (a.Y-b.Y)*sim.MapW + a.X - b.X })
+	slices.SortFunc(steps, func(a, b sim.TilePos) int { return (a.Y-b.Y)*sim.StartMapW + a.X - b.X })
 	// The stone path from the Tavern up to the cider mill, two tiles wide.
 	path := func(way []sim.GridPoint) int {
 		if slices.ContainsFunc(way, func(p sim.TilePos) bool {

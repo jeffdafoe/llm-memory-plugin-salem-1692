@@ -10,18 +10,19 @@ import (
 // Reference state — no checkpoint save. Tests Seed; production loads
 // the blob from village_terrain.id=1 (pg impl ports later).
 //
-// Default: a fully-walkable grass grid of MapW * MapH bytes. Tests
+// Default: a fully-walkable grass grid of the starter village's size. Tests
 // that need water or roads call Seed with a custom blob.
 type TerrainRepo struct {
 	terrain *sim.Terrain
 }
 
 func NewTerrainRepo() *TerrainRepo {
-	data := make([]byte, sim.MapW*sim.MapH)
+	land := sim.StartArea()
+	data := make([]byte, land.Size())
 	for i := range data {
 		data[i] = sim.TerrainLightGrass
 	}
-	return &TerrainRepo{terrain: &sim.Terrain{Data: data}}
+	return &TerrainRepo{terrain: &sim.Terrain{Area: land, Data: data}}
 }
 
 // Seed replaces the terrain blob. Tests use this to craft specific
@@ -37,5 +38,5 @@ func (r *TerrainRepo) Load(_ context.Context) (*sim.Terrain, error) {
 	// Return a fresh copy so caller mutations don't leak into the seed.
 	cp := make([]byte, len(r.terrain.Data))
 	copy(cp, r.terrain.Data)
-	return &sim.Terrain{Data: cp}, nil
+	return &sim.Terrain{Area: r.terrain.Area, Data: cp}, nil
 }

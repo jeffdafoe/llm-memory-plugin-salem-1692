@@ -24,13 +24,13 @@ func mustCiderGoods(t *testing.T, f *integrationFixture, way string) {
 func seedOrchard(t *testing.T, f *integrationFixture) (land []byte) {
 	t.Helper()
 	land = terrainBlob(sim.TerrainLightGrass)
-	land[(-2+sim.PadY)*sim.MapW+127+sim.PadX] = sim.TerrainCobblestone
+	land[(-2+sim.PadY)*sim.StartMapW+127+sim.PadX] = sim.TerrainCobblestone
 	for _, q := range []struct {
 		sql  string
 		args []any
 	}{
 		{`INSERT INTO village_terrain (id, width, height, data) VALUES (1, $1, $2, $3)
-		  ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, data = EXCLUDED.data`, []any{sim.MapW, sim.MapH, land}},
+		  ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, data = EXCLUDED.data`, []any{sim.StartMapW, sim.StartMapH, land}},
 		{`INSERT INTO actor (id, display_name, llm_memory_agent, current_x, current_y) VALUES
 		  ($1, 'Prudence Ward', 'p', 60, 5), ('70419d0c-3668-428c-8bd8-633993c3aa60', 'Hannah Boggs', 'h', 61, 5),
 		  ('019da6b2-7074-7b19-ab19-89b6fc3a29a1', 'John Ellis', 'j', 64, 5), ('019dcac2-e78a-715e-91b7-101f339b0891', 'Josiah Thorne', 't', 65, 5),

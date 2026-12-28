@@ -10,11 +10,11 @@ import (
 
 // makeAllGrassTerrain returns a Terrain blob of MapW*MapH light-grass tiles.
 func makeAllGrassTerrain() *sim.Terrain {
-	data := make([]byte, sim.MapW*sim.MapH)
+	data := make([]byte, sim.StartMapW*sim.StartMapH)
 	for i := range data {
 		data[i] = sim.TerrainLightGrass
 	}
-	return &sim.Terrain{Data: data}
+	return &sim.Terrain{Area: sim.StartArea(), Data: data}
 }
 
 // TestTerrainCost covers the surface-cost mapping.
@@ -149,7 +149,7 @@ func TestBuildWalkGridPassageOverridesWater(t *testing.T) {
 	terrain := makeAllGrassTerrain()
 	// Mark a 3-tile strip of deep water through the map at row PadY+5.
 	for x := sim.PadX + 8; x <= sim.PadX+10; x++ {
-		terrain.Data[(sim.PadY+5)*sim.MapW+x] = sim.TerrainDeepWater
+		terrain.Data[(sim.PadY+5)*sim.StartMapW+x] = sim.TerrainDeepWater
 	}
 
 	repo, handles := mem.NewRepository()
@@ -309,7 +309,7 @@ func TestFindPathNoPath(t *testing.T) {
 			if dx == 0 && dy == 0 {
 				continue
 			}
-			terrain.Data[(sim.PadY+10+dy)*sim.MapW+(sim.PadX+10+dx)] = sim.TerrainDeepWater
+			terrain.Data[(sim.PadY+10+dy)*sim.StartMapW+(sim.PadX+10+dx)] = sim.TerrainDeepWater
 		}
 	}
 	repo, handles := mem.NewRepository()
@@ -395,7 +395,7 @@ func TestFindPathMiddleOfTheRoad(t *testing.T) {
 	ter := makeAllGrassTerrain()
 	for x := sim.PadX; x < sim.PadX+30; x++ {
 		for y := sim.PadY + 5; y <= sim.PadY+7; y++ {
-			ter.Data[y*sim.MapW+x] = sim.TerrainDirt
+			ter.Data[y*sim.StartMapW+x] = sim.TerrainDirt
 		}
 	}
 	handles.Terrain.Seed(ter)

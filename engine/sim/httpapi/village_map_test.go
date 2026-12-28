@@ -74,10 +74,10 @@ func TestVillageMap(t *testing.T) {
 	}
 
 	whole := readMap(t, h, adminMap)
-	if whole.ContractVersion != ContractVersion || whole.MapW != sim.MapW || whole.MapH != sim.MapH || whole.PadX != sim.PadX || whole.PadY != sim.PadY || whole.TileSize != 32 {
+	if whole.ContractVersion != ContractVersion || whole.MapW != sim.StartMapW || whole.MapH != sim.StartMapH || whole.PadX != sim.PadX || whole.PadY != sim.PadY || whole.TileSize != 32 {
 		t.Errorf("header: %+v", whole)
 	}
-	if want := (villagemap.Rect{W: sim.MapW, H: sim.MapH}); whole.Picture.Part != want || whole.Picture.Scale != villagemap.DefaultScale {
+	if want := (villagemap.Rect{W: sim.StartMapW, H: sim.StartMapH}); whole.Picture.Part != want || whole.Picture.Scale != villagemap.DefaultScale {
 		t.Errorf("without choices: %+v", whole.Picture)
 	}
 	// The seeded Tavern stands at (5.5, 6.5) world pixels, which is world tile (0,0).
@@ -213,7 +213,7 @@ func TestVillageMapShowsChanges(t *testing.T) {
 	}})
 	look("a new building", 2)
 
-	send(sim.SetTerrain(&sim.Terrain{Data: land(sim.TerrainCobblestone)}))
+	send(sim.SetTerrain(&sim.Terrain{Area: sim.StartArea(), Data: land(sim.TerrainCobblestone)}))
 	look("painted land", 2)
 
 	send(sim.SetAssetFootprint("asset-x", 2, 2, 2, 2))

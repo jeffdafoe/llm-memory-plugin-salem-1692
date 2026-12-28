@@ -51,19 +51,10 @@ type cartTraffic struct {
 	turned, gaveWay, held int
 }
 
-// everyTile is a ground on which nothing is free, to ask which tiles something is over.
-var everyTile = func() *cartGround {
-	g := &cartGround{blocked: make([]bool, MapW*MapH)}
-	for i := range g.blocked {
-		g.blocked[i] = true
-	}
-	return g
-}()
-
 // cartStandsOn is the tiles under a cart and its team now.
 func cartStandsOn(w *World, c *Cart) map[GridPoint]bool {
 	on := tileSet(tilesOfBlock(c.At))
-	rigOf(w, c).touches(everyTile, on)
+	rigOf(w, c).touches(cartFullGround(w.Terrain.Where()), on)
 	return on
 }
 
@@ -78,7 +69,7 @@ func cartGoesOver(w *World, c *Cart, way []GridPoint) map[GridPoint]bool {
 	over := cartStandsOn(w, c)
 	rig := rigOf(w, c).clone()
 	for i := 1; i < len(way); i++ {
-		rig.step(way[i-1], way[i], cartTouching{everyTile, over})
+		rig.step(way[i-1], way[i], cartTouching{cartFullGround(w.Terrain.Where()), over})
 		for _, t := range cartBlockTiles(way[i]) {
 			over[t] = true
 		}
@@ -127,7 +118,7 @@ func cartGoesOnTo(w *World, c *Cart, way []GridPoint, stop map[GridPoint]bool) m
 	rig := rigOf(w, c).clone()
 	for i := 1; i < len(way); i++ {
 		step := tileSet(tilesOfBlock(way[i]))
-		rig.step(way[i-1], way[i], cartTouching{everyTile, step})
+		rig.step(way[i-1], way[i], cartTouching{cartFullGround(w.Terrain.Where()), step})
 		for tile := range step {
 			if !now[tile] {
 				next[tile] = true
@@ -204,7 +195,7 @@ func giveWay(w *World, a *Actor, c, other *Cart, now time.Time) bool {
 		places := map[GridPoint]int{}
 		for y := c.At.Y - cartAsideReach; y <= c.At.Y+cartAsideReach; y++ {
 			for x := c.At.X - cartAsideReach; x <= c.At.X+cartAsideReach; x++ {
-				if p := (GridPoint{X: x, Y: y}); inCartMap(p) && ground.fits(p) && !tileNear(clear, p, room) {
+				if p := (GridPoint{X: x, Y: y}); ground.fits(p) && !tileNear(clear, p, room) {
 					places[p] = 0
 				}
 			}
@@ -238,7 +229,7 @@ func giveWay(w *World, a *Actor, c, other *Cart, now time.Time) bool {
 		for y := c.At.Y - cartAsideReach; y <= c.At.Y+cartAsideReach; y++ {
 			for x := c.At.X - cartAsideReach; x <= c.At.X+cartAsideReach; x++ {
 				p := GridPoint{X: x, Y: y}
-				if turnTo[p] == "" && inCartMap(p) && ground.fits(p) && !slices.ContainsFunc(under, func(off GridPoint) bool {
+				if turnTo[p] == "" && ground.fits(p) && !slices.ContainsFunc(under, func(off GridPoint) bool {
 					tile := GridPoint{X: p.X + off.X, Y: p.Y + off.Y}
 					return clear[tile] || ground.isBlocked(tile.X, tile.Y)
 				}) {
@@ -268,9 +259,10 @@ func giveWay(w *World, a *Actor, c, other *Cart, now time.Time) bool {
 // straightCart is the tiles under a cart that stands straight behind its team, as steps
 // from its block.
 func straightCart(build *cartBuild, heading cartHeading) []GridPoint {
-	at := GridPoint{X: MapW / 2, Y: MapH / 2}
+	var at GridPoint
 	on := tileSet(tilesOfBlock(at))
-	newCartRig(build, at, heading).touches(everyTile, on)
+	// Far more land round it than a cart is long.
+	newCartRig(build, at, heading).touches(cartFullGround(Area{X: -50, Y: -50, W: 100, H: 100}), on)
 	out := make([]GridPoint, 0, len(on))
 	for tile := range on {
 		out = append(out, GridPoint{X: tile.X - at.X, Y: tile.Y - at.Y})
@@ -302,7 +294,7 @@ func cartEndsOn(w *World, c *Cart, facing string, way []GridPoint) map[GridPoint
 		rig.step(way[i-1], way[i])
 	}
 	on := tileSet(tilesOfBlock(way[len(way)-1]))
-	rig.touches(everyTile, on)
+	rig.touches(cartFullGround(w.Terrain.Where()), on)
 	return on
 }
 

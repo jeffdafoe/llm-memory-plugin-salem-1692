@@ -74,10 +74,10 @@ func seededWorld(t *testing.T) *sim.World {
 		// Reference state — read by the terrain/assets handlers directly off
 		// *sim.World (not the published snapshot). Set here so the post-Send
 		// happens-before makes them visible to the test goroutine.
-		grid := make([]byte, sim.MapW*sim.MapH)
-		grid[0] = sim.TerrainDirt                 // tile (0,0)
-		grid[1*sim.MapW+2] = sim.TerrainDeepWater // tile (2,1) = y*MapW+x
-		world.Terrain = &sim.Terrain{Data: grid}
+		grid := make([]byte, sim.StartMapW*sim.StartMapH)
+		grid[0] = sim.TerrainDirt                      // tile (0,0)
+		grid[1*sim.StartMapW+2] = sim.TerrainDeepWater // tile (2,1) = y*MapW+x
+		world.Terrain = &sim.Terrain{Area: sim.StartArea(), Data: grid}
 		packURL := "https://cdn.example/tavern.png"
 		world.Assets = map[sim.AssetID]*sim.Asset{
 			"asset-x": {
@@ -657,8 +657,8 @@ func TestHandleTerrain(t *testing.T) {
 	if dto.ContractVersion != ContractVersion {
 		t.Errorf("contract_version = %d, want %d", dto.ContractVersion, ContractVersion)
 	}
-	if dto.MapW != sim.MapW || dto.MapH != sim.MapH {
-		t.Errorf("dims = %dx%d, want %dx%d", dto.MapW, dto.MapH, sim.MapW, sim.MapH)
+	if dto.MapW != sim.StartMapW || dto.MapH != sim.StartMapH {
+		t.Errorf("dims = %dx%d, want %dx%d", dto.MapW, dto.MapH, sim.StartMapW, sim.StartMapH)
 	}
 	if dto.PadX != sim.PadX || dto.PadY != sim.PadY || dto.TileSize != int(sim.TileSize) {
 		t.Errorf("pad/tile = (%d,%d) %d, want (%d,%d) %d", dto.PadX, dto.PadY, dto.TileSize, sim.PadX, sim.PadY, int(sim.TileSize))
@@ -667,15 +667,15 @@ func TestHandleTerrain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("base64 decode data: %v", err)
 	}
-	if len(grid) != sim.MapW*sim.MapH {
-		t.Fatalf("decoded grid len = %d, want %d", len(grid), sim.MapW*sim.MapH)
+	if len(grid) != sim.StartMapW*sim.StartMapH {
+		t.Fatalf("decoded grid len = %d, want %d", len(grid), sim.StartMapW*sim.StartMapH)
 	}
 	// Row-major: client indexes data[y*map_w + x].
 	if grid[0] != sim.TerrainDirt {
 		t.Errorf("tile (0,0) = %d, want dirt %d", grid[0], sim.TerrainDirt)
 	}
-	if grid[1*sim.MapW+2] != sim.TerrainDeepWater {
-		t.Errorf("tile (2,1) = %d, want deep-water %d", grid[1*sim.MapW+2], sim.TerrainDeepWater)
+	if grid[1*sim.StartMapW+2] != sim.TerrainDeepWater {
+		t.Errorf("tile (2,1) = %d, want deep-water %d", grid[1*sim.StartMapW+2], sim.TerrainDeepWater)
 	}
 }
 
@@ -695,7 +695,7 @@ func TestHandleTerrain_NilTerrain(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &dto); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if dto.MapW != sim.MapW || dto.MapH != sim.MapH || dto.Data != "" || dto.Version != "" {
+	if dto.MapW != sim.StartMapW || dto.MapH != sim.StartMapH || dto.Data != "" || dto.Version != "" {
 		t.Errorf("nil-terrain response wrong: %+v", dto)
 	}
 }

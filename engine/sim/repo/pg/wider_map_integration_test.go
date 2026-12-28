@@ -74,10 +74,10 @@ func TestIntegration_WiderMap(t *testing.T) {
 			}
 			execAll(t, f, up)
 			w, land := readLand(t, f)
-			if err := (&sim.Terrain{Data: land}).Validate(); w != sim.MapW || err != nil {
+			if err := (&sim.Terrain{Area: sim.StartArea(), Data: land}).Validate(); w != sim.StartMapW || err != nil {
 				t.Fatalf("%d columns, %v", w, err)
 			}
-			west, north := sim.MapW-oldMapW, sim.MapH-oldMapH
+			west, north := sim.StartMapW-oldMapW, sim.StartMapH-oldMapH
 			for y := range oldMapH {
 				if !bytes.Equal(land[(y+north)*w+west:(y+north+1)*w], old[y*oldMapW:(y+1)*oldMapW]) {
 					t.Fatalf("row %d of the old map has changed", y)
@@ -120,7 +120,7 @@ func TestIntegration_WiderMap(t *testing.T) {
 			if _, err := f.Pool.Exec(t.Context(), down); err == nil || !strings.Contains(err.Error(), "or on the way there") {
 				t.Fatalf("the down with somebody on the way to the new land: %v, want its refusal", err)
 			}
-			if w, still := readLand(t, f); w != sim.MapW || !bytes.Equal(still, land) {
+			if w, still := readLand(t, f); w != sim.StartMapW || !bytes.Equal(still, land) {
 				t.Error("the refused down changed the land")
 			}
 			execAll(t, f, fmt.Sprintf(walk, `NULL`), down)
@@ -135,7 +135,7 @@ func TestIntegration_WiderMap(t *testing.T) {
 // traveler can walk to the middle of the village.
 func checkRoadsIn(t *testing.T, land []byte) {
 	t.Helper()
-	grid, err := sim.NewWalkGrid(&sim.Terrain{Data: land}, nil, nil)
+	grid, err := sim.NewWalkGrid(&sim.Terrain{Area: sim.StartArea(), Data: land}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func checkRoadsIn(t *testing.T, land []byte) {
 		for i := range n {
 			p := at(i)
 			was := on
-			on = land[p.Y*sim.MapW+p.X] == sim.TerrainDirt
+			on = land[p.Y*sim.StartMapW+p.X] == sim.TerrainDirt
 			if on && !was {
 				roads++
 				if sim.FindPath(grid, p, sim.VillageTile{X: 40, Y: 21}.Grid()) == nil {
@@ -154,10 +154,10 @@ func checkRoadsIn(t *testing.T, land []byte) {
 		}
 		return roads
 	}
-	if n := ways(sim.MapH, func(i int) sim.GridPoint { return sim.GridPoint{X: 0, Y: i} }); n != 2 {
+	if n := ways(sim.StartMapH, func(i int) sim.GridPoint { return sim.GridPoint{X: 0, Y: i} }); n != 2 {
 		t.Errorf("%d roads come in from the west, want 2", n)
 	}
-	if n := ways(sim.MapW, func(i int) sim.GridPoint { return sim.GridPoint{X: i, Y: 0} }); n != 1 {
+	if n := ways(sim.StartMapW, func(i int) sim.GridPoint { return sim.GridPoint{X: i, Y: 0} }); n != 1 {
 		t.Errorf("%d roads come in from the north, want 1", n)
 	}
 }

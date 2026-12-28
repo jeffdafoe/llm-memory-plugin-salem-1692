@@ -362,7 +362,7 @@ func TestCartStandsAsBeforeAfterARestart(t *testing.T) {
 		w2 := cartVillage(t, cornerRoad)
 		w2.Environment.Carts = map[CartID]*Cart{"a": &again}
 		now, straight := cartStandsOn(w2, &again), tileSet(tilesOfBlock(c.At))
-		newCartRig(cartBuilds[c.Kind], c.At, c.heading()).touches(everyTile, straight)
+		newCartRig(cartBuilds[c.Kind], c.At, c.heading()).touches(cartFullGround(StartArea()), straight)
 		swung = swung || !maps.Equal(was, straight)
 		full = full || len(c.Trail()) == cartTrail && !maps.Equal(was, straight)
 		if !maps.Equal(was, now) {

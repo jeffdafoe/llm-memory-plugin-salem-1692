@@ -28,7 +28,7 @@ const (
 // cell is the place of a village tile in the land's bytes.
 func cell(x, y int) string {
 	t := sim.VillageTile{X: x, Y: y}.Grid()
-	return fmt.Sprint(t.Y*sim.MapW + t.X)
+	return fmt.Sprint(t.Y*sim.StartMapW + t.X)
 }
 
 func execAll(t *testing.T, f *integrationFixture, statements ...string) {

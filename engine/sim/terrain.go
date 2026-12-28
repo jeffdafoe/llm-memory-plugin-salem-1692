@@ -10,28 +10,39 @@ import (
 
 // Terrain — in-memory port of village_terrain.go data shape.
 //
-// The terrain is a fixed-size grid of bytes (one byte per tile) loaded
-// once at startup as reference state. The client uses a pad offset to
-// map world-pixel coords to internal grid coords (world (0,0) is at
-// internal tile (PadX, PadY)).
+// The terrain is a grid of bytes (one byte per tile) loaded once at startup as
+// reference state. How large it is and where it lies belongs to the village (Area).
 
 const (
 	// TileSize is world pixels per tile. Both client and engine assume
 	// this — coordinate math runs in tile units after dividing by it.
 	TileSize = 32.0
 
-	// PadX / PadY map world (0,0) to internal tile (PadX, PadY).
-	// Matches client-side terrain rendering offset. They go up when the
-	// map grows to the west or the north (LLM-1526); no saved place depends on them
-	// (VillageTile).
+	// World (0,0) is tile (PadX, PadY), in every village and for ever: they are how
+	// tiles are numbered, and not the size of anything. A map that grows to the north
+	// or the west gets numbers below 0 (LLM-1611).
 	PadX = 100
 	PadY = 136
 
-	// MapW / MapH are the internal grid dimensions in tiles. Matches the
-	// terrain blob's expected byte count (MapW * MapH).
-	MapW = 260
-	MapH = 204
+	// StartMapW / StartMapH are the size of the starter village that a new install
+	// gets, and of the villages in tests. A village that runs has a size of its own:
+	// ask its Terrain.
+	StartMapW = 260
+	StartMapH = 204
 )
+
+// MaxMapTiles and MaxMapSide are the largest land that a village can have: about five
+// times the starter village. What sets it is a search for a way that there is not, which
+// looks at the whole land while the world waits. For so many tiles it took 20 ms on a
+// desktop, and 85 ms for four times as many (LLM-1611). A client needs about 0.25 s there
+// for new land.
+const (
+	MaxMapTiles = 512 * 512
+	MaxMapSide  = 1024
+)
+
+// StartArea is where the land of the starter village lies.
+func StartArea() Area { return Area{W: StartMapW, H: StartMapH} }
 
 // Terrain types — one byte per tile in the data blob. Names mirror
 // legacy's terrainCost branches.
@@ -47,26 +58,63 @@ const (
 	TerrainCleared      byte = 9 // sod off and earth turned, ready to build on: the house lots (LLM-1556)
 )
 
-// Terrain holds the raw per-tile terrain bytes. Data is row-major,
-// length must equal MapW * MapH.
+// Terrain is the land of a village: where it lies, and the type of each tile.
 //
 // It is never changed in place: HTTP readers hold it outside the world goroutine
 // (Snapshot.Terrain). SetTerrain puts a new one in its place.
 type Terrain struct {
-	Data []byte // length MapW * MapH; one tile per byte
+	// Area without a name of its own is Go's embedding: t.W, t.Has(x, y) and the others
+	// can be used on the terrain itself.
+	Area
+	Data []byte // one byte per tile, row by row, Area.Size() of them
 }
 
-// ErrInvalidTerrain is land that does not fit the grid or has an unknown tile.
+// Where is the area of the land. A village without land has the starter village's, so that
+// what is placed there before the land is painted has a map to be on.
+func (t *Terrain) Where() Area {
+	if t == nil {
+		return StartArea()
+	}
+	return t.Area
+}
+
+// At is the type of a tile. ok is false off the map, and in a village without land.
+func (t *Terrain) At(x, y int) (tile byte, ok bool) {
+	if t == nil || !t.Has(x, y) {
+		return 0, false
+	}
+	return t.Data[t.Index(x, y)], true
+}
+
+// CheckSize refuses land of a size that no village can have.
+func (a Area) CheckSize() error {
+	// Each side first, so that the product fits into an int.
+	if a.W < 1 || a.H < 1 || a.W > MaxMapSide || a.H > MaxMapSide || a.Size() > MaxMapTiles {
+		return fmt.Errorf("%w: %d x %d tiles; a village has at most %d on a side and %d in all", ErrInvalidTerrain, a.W, a.H, MaxMapSide, MaxMapTiles)
+	}
+	return nil
+}
+
+// Whole reports whether there is land, with as many bytes as its size says.
+func (t *Terrain) Whole() bool {
+	return t != nil && t.W > 0 && t.H > 0 && len(t.Data) == t.Size()
+}
+
+// ErrInvalidTerrain is land that does not fit its own size or has an unknown tile.
 var ErrInvalidTerrain = errors.New("invalid terrain")
 
 // Validate checks land that comes from outside.
 func (t *Terrain) Validate() error {
-	if len(t.Data) != MapW*MapH {
-		return fmt.Errorf("%w: %d tiles, want %d", ErrInvalidTerrain, len(t.Data), MapW*MapH)
+	if err := t.CheckSize(); err != nil {
+		return err
+	}
+	if !t.Whole() {
+		return fmt.Errorf("%w: %d tiles, want %d x %d", ErrInvalidTerrain, len(t.Data), t.W, t.H)
 	}
 	for i, b := range t.Data {
 		if b < TerrainDirt || b > TerrainCleared {
-			return fmt.Errorf("%w: tile (%d,%d) is %d", ErrInvalidTerrain, i%MapW, i/MapW, b)
+			at := t.Tile(i)
+			return fmt.Errorf("%w: tile (%d,%d) is %d", ErrInvalidTerrain, at.X, at.Y, b)
 		}
 	}
 	return nil
@@ -74,13 +122,21 @@ func (t *Terrain) Validate() error {
 
 // Version names the land by its content. An editor sends back the version he painted
 // on, so that his save cannot undo somebody else's (LLM-1489). A village without land
-// has the empty version.
+// has the empty version. The client works out the same version (terrain_saver.gd).
+//
+// Where the land lies is part of it once the village has another area than it started
+// with: the same bytes after a growth to the west and after one to the east are not the
+// same land.
 func (t *Terrain) Version() string {
 	if t == nil {
 		return ""
 	}
-	sum := sha256.Sum256(t.Data)
-	return hex.EncodeToString(sum[:])
+	hash := sha256.New()
+	hash.Write(t.Data)
+	if t.Area != StartArea() {
+		fmt.Fprintf(hash, "%d,%d,%d,%d", t.X, t.Y, t.W, t.H)
+	}
+	return hex.EncodeToString(hash.Sum(nil))
 }
 
 // SetTerrain puts new land under the village. Paths are found on the new land from the next walk on. It does not look at

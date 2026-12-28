@@ -79,7 +79,7 @@ func (s *Server) handleAdminFencePlace(w http.ResponseWriter, r *http.Request) {
 	}
 	x1, y1, x2, y2 := *req.X1, *req.Y1, *req.X2, *req.Y2
 	for _, c := range [][2]float64{{x1, y1}, {x2, y2}} {
-		if status, msg := validateObjectPosition(c[0], c[1]); msg != "" {
+		if status, msg := s.validateObjectPosition(c[0], c[1]); msg != "" {
 			writeError(w, status, msg)
 			return
 		}

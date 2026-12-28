@@ -22,6 +22,11 @@ const TESTS := [
     "_test_answer_lost",
     "_test_two_tabs",
     "_test_painting_before_the_land_is_here",
+    "_test_land_of_another_size",
+    "_test_news_of_a_larger_village",
+    "_test_the_village_grows",
+    "_test_no_first_tile",
+    "_test_kept_painting_of_another_size",
 ]
 
 const QUIET_WORLD := """extends "res://scripts/world.gd"
@@ -154,13 +159,25 @@ func _idle() -> bool:
     return not _saver._saving
 
 
-## The engine's answer to a load: land of one kind of tile.
-func _land(tile: int, version: String) -> Array:
+## The engine's answer to a load: land of one kind of tile, as large as the one that is
+## here if no other area is asked for.
+func _land(tile: int, version: String, first := Vector2i.MAX, size := Vector2i.ZERO) -> Array:
+    if size == Vector2i.ZERO:
+        first = _world.first_tile()
+        size = Vector2i(_world.map_width, _world.map_height)
     var bytes := PackedByteArray()
-    bytes.resize(_world.map_width * _world.map_height)
+    bytes.resize(size.x * size.y)
     bytes.fill(tile)
-    return [200, JSON.stringify({"map_w": _world.map_width, "map_h": _world.map_height, "pad_x": _world.pad_x, "pad_y": _world.pad_y,
+    return [200, JSON.stringify({"map_w": size.x, "map_h": size.y, "first_x": first.x, "first_y": first.y, "pad_x": 100, "pad_y": 136,
         "tile_size": 32, "data": Marshalls.raw_to_base64(bytes), "version": version})]
+
+
+## The world's area: its first tile, width and height, and that map_data has that size.
+func _area() -> Array:
+    var rows: int = _world.map_data.size()
+    _check("rows", rows, _world.map_height)
+    _check("columns", _world.map_data[rows - 1].size(), _world.map_width)
+    return [_world.first_tile(), Vector2i(_world.map_width, _world.map_height)]
 
 
 ## The tile that request i sent for the map's first cell and the one beside it.
@@ -368,3 +385,165 @@ func _test_painting_before_the_land_is_here() -> void:
         _saver._saved_edits = _saver._edits
     _check("a village without land", _saver.version, "")
     _completed["_test_painting_before_the_land_is_here"] = true
+
+
+## A village of another size than ours. Its land begins at a tile with numbers below 0.
+func _test_land_of_another_size() -> void:
+    var api: Node = root.get_node("VillageApi")
+    var first := Vector2i(-20, -7)
+    var size := Vector2i(150, 160)
+    _world.reload_terrain()
+    _answers = [_land(3, "v7", first, size)]
+    await _until("the land", func(): return _saver.version == "v7")
+    _check("its area", _area(), [first, size])
+    # The engine's numbers and the client's own land mean the same tile.
+    for tile in [first, first + size - Vector2i.ONE, Vector2i(-1, -1), Vector2i(0, 0), Vector2i(100, 136)]:
+        var at: Vector2 = api.tile_to_world(tile.x, tile.y)
+        _check("tile %s and back" % tile, api.world_to_tile_padded(at), tile)
+        _check("tile %s is on the land" % tile, _world.terrain_at(at), 3)
+        var cell: Vector2i = _world.world_to_tile(at)
+        _world.paint_terrain(cell.x, cell.y, 5)
+        _check("tile %s painted" % tile, _world.map_data[tile.y - first.y][tile.x - first.x], 5)
+        _check("tile %s is water now" % tile, _world.terrain_at(at), 5)
+    for tile in [first - Vector2i(1, 0), first - Vector2i(0, 1), first + Vector2i(size.x, 0), first + Vector2i(0, size.y)]:
+        _check("tile %s is off the land" % tile, _world.terrain_at(api.tile_to_world(tile.x, tile.y)), -1)
+    _answers = [[200, "{\"version\":\"v8\"}"]]
+    _saver.save()
+    await _until("the save", func(): return not _saver.unsaved())
+    _check("the size in the save", [int(_asked[1][1]["width"]), int(_asked[1][1]["height"])], [size.x, size.y])
+    # The engine's version of the same land (engine/sim/terrain_test.go).
+    _world.set_terrain_bytes(PackedByteArray([1, 2, 3, 4, 5, 6]), 3, 2, Vector2i(-2, -1))
+    _check("version", _saver._version_of(_saver._flat()), "11cb7ba6f625f3b8d74d76ffbedf877856ab81c4be8849455070c45de7739da4")
+    _completed["_test_land_of_another_size"] = true
+
+
+## The village grows to the north and the west while the page is open. The engine says that
+## there is new land, and the page takes it: the ground, the woods at the edge and what the
+## camera stops at. Nobody and nothing moves.
+func _test_news_of_a_larger_village() -> void:
+    var api: Node = root.get_node("VillageApi")
+    _world.terrain_renderer = load("res://scripts/terrain_renderer.gd").new()
+    _world.add_child(_world.terrain_renderer)
+    _world.village_edge = load("res://scripts/village_edge.gd").new()
+    _world.add_child(_world.village_edge)
+    _world.objects_node = _world.get_node("Objects")
+    var told := [0]
+    _world.edge_changed.connect(func() -> void: told[0] += 1)
+    var well := Node2D.new()
+    well.position = Vector2(500, -300)
+    _world.get_node("Objects").add_child(well)
+    _world.placed_objects["well"] = well
+    var ann := Node2D.new()
+    ann.position = api.tile_to_world(3, 5)
+    _world.get_node("Objects").add_child(ann)
+    _world.placed_npcs["ann"] = ann
+    var events: Node = load("res://scripts/event_client.gd").new()
+    events.set_process(false)
+    events.world = _world
+    root.add_child(events)
+    events.set_process(false)
+
+    events._on_terrain_updated({"version": "v1"})
+    events._process(5.0)
+    _check("the land that is here is not asked for", _asked.size(), 0)
+    # A wood round the new land, so that there is an edge.
+    var size := Vector2i(270, 228)
+    var land: Dictionary = JSON.parse_string(_land(3, "grown", Vector2i(-10, -24), size)[1])
+    var bytes := Marshalls.base64_to_raw(land["data"])
+    for i in bytes.size():
+        if mini(mini(i % size.x, i / size.x), mini(size.x - 1 - i % size.x, size.y - 1 - i / size.x)) < 3:
+            bytes[i] = 8
+    land["data"] = Marshalls.raw_to_base64(bytes)
+    _answers = [[200, JSON.stringify(land)]]
+    events._on_terrain_updated({"version": "grown"})
+    events._process(5.0)
+    await _until("the grown land", func(): return _saver.version == "grown")
+    _check("one request", _asked.size(), 1)
+    _check("its area", _area(), [Vector2i(-10, -24), size])
+    _check("the ground", [_world.terrain_renderer.map_width, _world.terrain_renderer.map_height, _world.terrain_renderer.pad_x, _world.terrain_renderer.pad_y],
+        [size.x, size.y, 110, 160])
+    _check("told of the edge", told[0], 1)
+    _check("the camera's rows", _world.village_edge.limits["west"].size(), size.y + 2 * 24)
+    _check("the camera's first tile", _world.village_edge.limits["origin"], Vector2(-110 - 24, -160 - 24) * 32.0)
+    _check("nobody moved", [well.position, ann.position], [Vector2(500, -300), api.tile_to_world(3, 5)])
+    events.free()
+    _completed["_test_news_of_a_larger_village"] = true
+
+
+## The village grows while an admin is painting. His save has an old version.
+func _test_the_village_grows() -> void:
+    var api: Node = root.get_node("VillageApi")
+    var well := Vector2(500, -300)
+    var tile_before: Vector2i = api.world_to_tile_padded(well)
+    _paint(0, 5)
+    # The news of the growth does not take his strokes away.
+    _world.reload_terrain()
+    _answers = [_land(3, "grown", Vector2i(-10, -24), Vector2i(270, 228))]
+    await _until("the first load", func(): return _asked.size() == 1 and _answers.is_empty())
+    await create_timer(0.1).timeout
+    _check("still painting on the old land", [_world.map_data[0][0], _saver.version, _area()], [5, "v1", [Vector2i.ZERO, Vector2i(260, 204)]])
+    _answers = [[409, JSON.stringify({"error": "x", "version": "grown"})], _land(3, "grown", Vector2i(-10, -24), Vector2i(270, 228))]
+    _saver.save()
+    await _until("the grown land", func(): return _saver.version == "grown")
+    _check("the size and the version of what he sent", [int(_asked[1][1]["width"]), int(_asked[1][1]["height"]), _asked[1][1]["base"]], [260, 204, "v1"])
+    _check("its area", _area(), [Vector2i(-10, -24), Vector2i(270, 228)])
+    _check("the painting is gone", [_saver.unsaved(), _saver.kept], [false, ""])
+    _check("the well is where it was", api.world_to_tile_padded(well), tile_before)
+    _check("and on land", _world.terrain_at(well), 3)
+    _check("old corner", _world.terrain_at(api.tile_to_world(0, 0)), 3)
+    _check("new corner", _world.terrain_at(api.tile_to_world(-10, -24)), 3)
+    # And back again: the growth was taken back.
+    _world.reload_terrain()
+    _answers = [_land(2, "v1", Vector2i.ZERO, Vector2i(260, 204))]
+    await _until("the old land", func(): return _saver.version == "v1")
+    _check("the old area", _area(), [Vector2i.ZERO, Vector2i(260, 204)])
+    _check("new corner is off the land", _world.terrain_at(api.tile_to_world(-10, -24)), -1)
+    _completed["_test_the_village_grows"] = true
+
+
+## A painting of an earlier session keeps its own size, whatever the page has by now.
+func _test_kept_painting_of_another_size() -> void:
+    _world.reload_terrain()
+    _answers = [_land(3, "a", Vector2i(-4, -6), Vector2i(50, 40))]
+    await _until("the land", func(): return _saver.version == "a")
+    _world.paint_terrain(-_world.pad_x, -_world.pad_y, 5)
+    _auth.authenticated = false
+    _saver.save()
+    var kept: String = _saver.kept
+    _auth.authenticated = true
+    _world.free()
+    _start()
+    _saver.kept = kept
+    _check("something to send", _saver.restore(), true)
+    _check("with its area", _area(), [Vector2i(-4, -6), Vector2i(50, 40)])
+    _check("the stroke", _world.map_data[0][0], 5)
+    # The village has grown since.
+    _answers = [[409, JSON.stringify({"error": "x", "version": "b"})], _land(2, "b", Vector2i(-4, -9), Vector2i(50, 43))]
+    await _until("the village's land", func(): return _saver.version == "b")
+    _check("its base", _asked[0][1]["base"], "a")
+    _check("the village's area", _area(), [Vector2i(-4, -9), Vector2i(50, 43)])
+    _completed["_test_kept_painting_of_another_size"] = true
+
+
+## An engine from before LLM-1611 names no first tile, and neither does a painting that a
+## page from before it has kept. Both begin at tile (0,0), also when other land is here.
+func _test_no_first_tile() -> void:
+    var shifted := _land(3, "a", Vector2i(-4, -6), Vector2i(50, 40))
+    _world.reload_terrain()
+    _answers = [shifted]
+    await _until("shifted land", func(): return _saver.version == "a")
+    var bytes := PackedByteArray()
+    bytes.resize(30 * 20)
+    bytes.fill(4)
+    _saver.kept = JSON.stringify({"width": 30, "height": 20, "data": Marshalls.raw_to_base64(bytes), "base": "old"})
+    _check("something to send", _saver.restore(), true)
+    _check("the painting's area", _area(), [Vector2i.ZERO, Vector2i(30, 20)])
+    var old: Dictionary = JSON.parse_string(_land(3, "b", Vector2i.ZERO, Vector2i(60, 50))[1])
+    old.erase("first_x")
+    old.erase("first_y")
+    _answers = [[409, JSON.stringify({"error": "x", "version": "b"})], [200, JSON.stringify(old)]]
+    await _until("the engine's land", func(): return _saver.version == "b")
+    _check("what was sent", [int(_asked[1][1]["width"]), int(_asked[1][1]["height"]), _asked[1][1]["base"], Marshalls.base64_to_raw(_asked[1][1]["data"])],
+        [30, 20, "old", bytes])
+    _check("the engine's area", _area(), [Vector2i.ZERO, Vector2i(60, 50)])
+    _completed["_test_no_first_tile"] = true

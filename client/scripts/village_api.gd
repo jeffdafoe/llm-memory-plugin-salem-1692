@@ -37,13 +37,11 @@ const LOCOMOTION_TICK_SECONDS: float = 2.0 / 3.0
 func walk_speed_px_per_s() -> float:
     return float(tile_size) / LOCOMOTION_TICK_SECONDS
 
-## Engine grid geometry. The v2 engine places actors on an internal tile grid
-## where world (0,0) maps to internal tile (pad_x, pad_y) and one tile spans
-## tile_size world pixels. These defaults mirror the engine constants
-## (engine/sim/pathfind.go padX=100 / padY=136, tile size 32) and the values
-## world.gd already uses; refresh_geometry() re-seeds them from the terrain DTO
-## (which carries pad/tile_size) so the conversion can't drift if the engine
-## ever changes the grid.
+## How the engine numbers tiles: world (0,0) is tile (pad_x, pad_y), and one tile spans
+## tile_size world pixels. These are the engine's constants (engine/sim/terrain.go), the
+## same in every village, however large its land is. A tile north or west of tile 0 has a
+## number below 0. Where world (0,0) lies in the land that the client holds is world.pad_x
+## and pad_y. refresh_geometry() re-seeds these from the terrain DTO.
 var pad_x: int = 100
 var pad_y: int = 136
 var tile_size: int = 32

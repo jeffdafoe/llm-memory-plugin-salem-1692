@@ -150,7 +150,7 @@ func TestDepartVisitor_MoveRefusedReportsNoRoute(t *testing.T) {
 	for dy := -1; dy <= 1; dy++ {
 		for dx := -1; dx <= 1; dx++ {
 			if dx != 0 || dy != 0 {
-				terrain.Data[(cy+dy)*sim.MapW+(cx+dx)] = sim.TerrainDeepWater
+				terrain.Data[(cy+dy)*sim.StartMapW+(cx+dx)] = sim.TerrainDeepWater
 			}
 		}
 	}

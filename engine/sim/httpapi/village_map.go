@@ -43,6 +43,9 @@ type VillageMapDTO struct {
 	Version string `json:"version"`
 	MapW    int    `json:"map_w"`
 	MapH    int    `json:"map_h"`
+	// The number of the north-west tile, as in TerrainDTO.
+	FirstX int `json:"first_x"`
+	FirstY int `json:"first_y"`
 	// A tile's place in world pixels is (tile - pad) * tile_size, as in TerrainDTO.
 	PadX     int                `json:"pad_x"`
 	PadY     int                `json:"pad_y"`
@@ -114,12 +117,14 @@ func (s *Server) handleVillageMap(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	mapW, mapH := m.village.Size()
+	land := m.village.Land()
 	writeJSON(w, VillageMapDTO{
 		ContractVersion: ContractVersion,
 		Version:         m.village.Version(),
-		MapW:            mapW,
-		MapH:            mapH,
+		MapW:            land.W,
+		MapH:            land.H,
+		FirstX:          land.X,
+		FirstY:          land.Y,
 		PadX:            sim.PadX,
 		PadY:            sim.PadY,
 		TileSize:        int(sim.TileSize),

@@ -34,10 +34,9 @@ type TerrainWriter interface {
 // on the request, so a closed tab cannot stop a save halfway.
 const defaultTerrainSaveTimeout = 10 * time.Second
 
-// maxTerrainBodyBytes caps the body of a save: the whole land in base64 (four letters
-// for three tiles) and room for the fields round it. It follows the map's size; the
-// 64 KiB of the other admin writes became too small for it when the map grew (LLM-1526).
-const maxTerrainBodyBytes = (sim.MapW*sim.MapH+2)/3*4 + 4<<10
+// maxTerrainBodyBytes caps the body of a save: the largest land that a village can have,
+// in base64 (four letters for three tiles), and room for the fields round it.
+const maxTerrainBodyBytes = (sim.MaxMapTiles+2)/3*4 + 4<<10
 
 type terrainSaveRequest struct {
 	Width  int     `json:"width"`
@@ -75,16 +74,12 @@ func (s *Server) handleTerrainSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "base is required: the version of the terrain that was painted on")
 		return
 	}
-	if req.Width != sim.MapW || req.Height != sim.MapH {
-		writeError(w, http.StatusBadRequest, "the terrain has the wrong size")
-		return
-	}
 	data, err := base64.StdEncoding.DecodeString(req.Data)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "data is not base64")
 		return
 	}
-	next := &sim.Terrain{Data: data}
+	next := &sim.Terrain{Area: sim.Area{W: req.Width, H: req.Height}, Data: data}
 	if err := next.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -111,8 +106,9 @@ func (s *Server) handleTerrainSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now, _ := res.(*sim.Terrain)
+	next.X, next.Y = now.Where().X, now.Where().Y
 	// The same land again: the answer to an earlier save was lost on its way.
-	if now != nil && bytes.Equal(now.Data, next.Data) {
+	if now != nil && now.Area == next.Area && bytes.Equal(now.Data, next.Data) {
 		writeJSON(w, terrainSaveResponse{Version: now.Version()})
 		return
 	}
@@ -120,6 +116,12 @@ func (s *Server) handleTerrainSave(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusConflict)
 		writeJSON(w, terrainConflict{Error: "the terrain has changed since it was loaded", Version: now.Version()})
+		return
+	}
+	// After the version: who painted before the village grew is to read that the land has
+	// changed, and not that he sent something wrong.
+	if next.Area != now.Where() {
+		writeError(w, http.StatusBadRequest, "the terrain has the wrong size")
 		return
 	}
 

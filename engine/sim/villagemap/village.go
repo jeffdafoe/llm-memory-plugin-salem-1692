@@ -25,8 +25,9 @@ import (
 // village looks, so that a kept picture with the old look is not taken for a current one.
 const look = 1
 
-// Rect is a part of the map in tiles. X and Y are its north-west tile, counted from the
-// north-west corner of the land.
+// Rect is a part of the map in tiles. X and Y are the number of its north-west tile. A
+// village that has grown to the north or the west has tiles with numbers below 0
+// (sim.TilePos).
 type Rect struct {
 	X int `json:"x"`
 	Y int `json:"y"`
@@ -34,7 +35,7 @@ type Rect struct {
 	H int `json:"h"`
 }
 
-// Tile is one tile, counted as in Rect.
+// Tile is the number of one tile, as in Rect.
 type Tile struct {
 	X int `json:"x"`
 	Y int `json:"y"`
@@ -43,6 +44,10 @@ type Tile struct {
 // Land is the ground: one byte for each tile, row after row from the north, with the
 // values of sim.TerrainDirt and the ones after it.
 type Land struct {
+	// The number of the north-west tile. Left out of the version when it is 0, so that a
+	// village that never grew that way keeps its version.
+	X     int `json:",omitempty"`
+	Y     int `json:",omitempty"`
 	W, H  int
 	Tiles []byte
 }
@@ -139,8 +144,8 @@ func New(land Land, things []Thing) (*Village, error) {
 // for every size and part of the map, and people are not in it.
 func (v *Village) Version() string { return v.version }
 
-// Size is the width and height of the land in tiles.
-func (v *Village) Size() (w, h int) { return v.land.W, v.land.H }
+// Land is where the whole land lies.
+func (v *Village) Land() Rect { return Rect{X: v.land.X, Y: v.land.Y, W: v.land.W, H: v.land.H} }
 
 // Names lists the things that have a place in the list of names, in a fixed order.
 func (v *Village) Names() []Thing {
