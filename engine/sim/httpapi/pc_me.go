@@ -302,7 +302,7 @@ func (s *Server) handlePCMe(w http.ResponseWriter, r *http.Request) {
 	// field and the roster (ZBBS-HOME-378): a customer at an owner-only stall's
 	// loiter point is scoped to that stall, so the roster must list the owner
 	// working inside it — not fall through to the players-only outdoor roster.
-	audienceStructureID, hasAudience := pcAudienceStructure(snap, pc, s.world.Assets)
+	audienceStructureID, hasAudience := pcAudienceStructure(snap, pc, snap.Assets)
 	if hasAudience {
 		resp.AudienceStructureID = &audienceStructureID
 	}

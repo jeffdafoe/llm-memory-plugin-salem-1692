@@ -33,7 +33,7 @@ import (
 // deferred checkpoint rather than a direct write):
 //  1. 503 early if the durable writer isn't wired (mem-backed deploy) — so we
 //     never broadcast a change we can't persist.
-//  2. adminCommand → SetAsset* : gate on admin, validate, mutate World.Assets,
+//  2. adminCommand → SetAsset* : gate on admin, validate, change World.Assets,
 //     emit the Asset*Changed event the hub broadcasts as the asset_* WS frame.
 //  3. durable UPDATE asset via the injected writer — assets are reference data
 //     with no checkpoint path, so this direct write is the edit's durable half
