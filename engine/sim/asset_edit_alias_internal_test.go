@@ -82,43 +82,53 @@ func TestCloneAssetSharesNothing(t *testing.T) {
 	}
 }
 
-// Every command that edits an asset leaves a snapshot from before the edit as it was,
-// and the next snapshot has the edit. A new command that edits assets belongs in this list.
+// Every command that edits an asset leaves a snapshot from before the edit as it was. The
+// next snapshot has the edit, and nothing else in it is different. A new command that
+// edits assets belongs in this list.
 func TestAssetEditsLeaveOldSnapshotsAlone(t *testing.T) {
-	two, high := 2, 9
-	for name, cmd := range map[string]Command{
-		"door":            SetAssetDoorOffset("a", &two, &two),
-		"door cleared":    SetAssetDoorOffset("a", nil, nil),
-		"footprint":       SetAssetFootprint("a", 2, 3, 4, 5),
-		"stand":           SetAssetStandOffset("a", &two, &two),
-		"stand cleared":   SetAssetStandOffset("a", nil, nil),
-		"visible inside":  SetAssetVisibleWhenInside("a", false),
-		"tag added":       AddAssetStateTag("a", "lit", "aaa"),
-		"tag removed":     RemoveAssetStateTag("a", "lit", "lit"),
-		"refresh":         SetAssetRefreshDefaults("a", []*ObjectRefresh{{Attribute: "hunger", Amount: -2, MaxQuantity: &high, AvailableQuantity: &two, RefreshMode: RefreshModeContinuous}}),
-		"refresh cleared": SetAssetRefreshDefaults("a", nil),
+	two, nine := 2, 9
+	hunger := ObjectRefresh{Attribute: "hunger", Amount: -2, MaxQuantity: &nine, AvailableQuantity: &two, RefreshMode: RefreshModeContinuous}
+	fullHunger := hunger
+	fullHunger.AvailableQuantity = &nine // the default for a new object is a full source
+	for name, edit := range map[string]struct {
+		cmd  Command
+		want func(*Asset)
+	}{
+		"door":            {SetAssetDoorOffset("a", &two, &nine), func(a *Asset) { a.DoorOffsetX, a.DoorOffsetY = &two, &nine }},
+		"door cleared":    {SetAssetDoorOffset("a", nil, nil), func(a *Asset) { a.DoorOffsetX, a.DoorOffsetY = nil, nil }},
+		"stand":           {SetAssetStandOffset("a", &two, &nine), func(a *Asset) { a.StandOffsetX, a.StandOffsetY = &two, &nine }},
+		"stand cleared":   {SetAssetStandOffset("a", nil, nil), func(a *Asset) { a.StandOffsetX, a.StandOffsetY = nil, nil }},
+		"visible inside":  {SetAssetVisibleWhenInside("a", false), func(a *Asset) { a.VisibleWhenInside = false }},
+		"tag added":       {AddAssetStateTag("a", "lit", "aaa"), func(a *Asset) { a.States[0].Tags = []string{"aaa", "lit"} }},
+		"tag removed":     {RemoveAssetStateTag("a", "lit", "lit"), func(a *Asset) { a.States[0].Tags = []string{} }},
+		"refresh":         {SetAssetRefreshDefaults("a", []*ObjectRefresh{&hunger}), func(a *Asset) { a.RefreshDefaults = []*ObjectRefresh{&fullHunger} }},
+		"refresh cleared": {SetAssetRefreshDefaults("a", nil), func(a *Asset) { a.RefreshDefaults = []*ObjectRefresh{} }},
+		"footprint": {SetAssetFootprint("a", 2, 3, 4, 5), func(a *Asset) {
+			a.FootprintLeft, a.FootprintRight, a.FootprintTop, a.FootprintBottom = 2, 3, 4, 5
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			edited, other := fullAsset(), fullAsset()
 			edited.States[0].Tags = append(make([]string, 0, 8), "lit") // room for a tag that append would write in place
 			w := &World{Assets: map[AssetID]*Asset{"a": edited, "b": other}}
 			before := w.buildPublishedSnapshot()
-			was := asJSON(t, before.Assets)
 
-			if _, err := cmd.Fn(w); err != nil {
+			if _, err := edit.cmd.Fn(w); err != nil {
 				t.Fatal(err)
 			}
 
-			if now := asJSON(t, before.Assets); now != was {
-				t.Errorf("the edit changed a published snapshot:\nwas %s\nnow %s", was, now)
+			if want := (map[AssetID]*Asset{"a": fullAsset(), "b": fullAsset()}); !reflect.DeepEqual(before.Assets, want) {
+				t.Errorf("the edit changed a published snapshot: %s", asJSON(t, before.Assets))
 			}
 			// Behind the end of the old list of tags is room that the list does not show.
 			if spare := edited.States[0].Tags[:2][1]; spare != "" {
 				t.Errorf("the edit wrote %q into the memory of the old tags", spare)
 			}
+			want := fullAsset()
+			edit.want(want)
 			after := w.buildPublishedSnapshot().Assets
-			if asJSON(t, after["a"]) == asJSON(t, before.Assets["a"]) {
-				t.Error("the next snapshot does not have the edit")
+			if !reflect.DeepEqual(after["a"], want) {
+				t.Errorf("the next snapshot has\n%s\nwant\n%s", asJSON(t, after["a"]), asJSON(t, want))
 			}
 			if len(after) != 2 || after["b"] != other {
 				t.Errorf("the edit touched another asset: %v", after)
