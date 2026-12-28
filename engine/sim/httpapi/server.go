@@ -16,6 +16,7 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/promptlog"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/telemetry"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagelink"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagemap"
 )
 
 // Server serves the read surface for one world. It holds the *sim.World and
@@ -128,6 +129,8 @@ type Server struct {
 	terrainBehind bool
 	// terrainSaveTimeout is defaultTerrainSaveTimeout, except in a test.
 	terrainSaveTimeout time.Duration
+	// villageMaps draws the village's map and keeps the last picture (LLM-1613).
+	villageMaps villagemap.Keeper
 	// lookWriter stores texts and the things that show them (LLM-1563), behind POST
 	// /umbilical/text/set and /umbilical/object/set-look. Nil when unwired → 503.
 	lookWriter LookWriter
@@ -433,6 +436,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/village/object/gather", s.requireAuth(s.handleObjectGather)) // LLM-52: hover berry count
 	mux.HandleFunc("GET /api/village/terrain", s.requireAuth(s.handleTerrain))
 	mux.HandleFunc("PUT /api/village/terrain", s.requireAdmin(s.handleTerrainSave)) // LLM-1489
+	mux.HandleFunc("GET /api/village/map", s.requireAdmin(s.handleVillageMap))      // LLM-1613
+	mux.HandleFunc("GET /api/village/map.png", s.requireAdmin(s.handleVillageMapPicture))
 	mux.HandleFunc("GET /api/village/assets", s.requireAuth(s.handleAssets))
 	mux.HandleFunc("GET /api/village/sprites", s.requireAuth(s.handleSprites))
 	mux.HandleFunc("GET /api/village/rooms", s.requireAuth(s.handleRooms))
