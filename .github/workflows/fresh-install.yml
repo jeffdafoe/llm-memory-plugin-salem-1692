@@ -312,6 +312,19 @@ jobs:
                   mark
 
                   echo "coordinator_server_name: $WORLD" | sudo tee -a "$settings" > /dev/null
+
+                  # A site that nginx refuses does not stay, and the village is still there.
+                  # The second definition of a zone is such a fault.
+                  echo 'limit_req_zone $binary_remote_addr zone=coordinator_login:10m rate=1r/s;' | sudo tee /etc/nginx/conf.d/ci-fault.conf > /dev/null
+                  if sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/bad-site.log" 2>&1; then
+                      echo "the deploy went on with a site that nginx refuses"
+                      exit 1
+                  fi
+                  sudo test ! -e /etc/nginx/sites-enabled/salem-coordinator.conf
+                  sudo rm /etc/nginx/conf.d/ci-fault.conf
+                  sudo nginx -t
+                  test "$(curl -sk --resolve "$HOST:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$HOST/index.html")" = 200
+
                   sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/coordinator.log"
                   systemctl is-active salem-coordinator
                   before="$(pid)"

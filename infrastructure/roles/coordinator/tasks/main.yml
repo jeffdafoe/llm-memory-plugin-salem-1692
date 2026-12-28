@@ -23,7 +23,8 @@
       for its certificate. The village runs, and the coordinator is as it was.
     quiet: true
 
-# First, because it needs the DNS name. If that is missing, nothing is changed here.
+# First, because it needs the DNS name. If that is missing, the role ends here, without a
+# service and a site.
 - name: Get the coordinator's certificate
   include_role:
     name: certbot
@@ -134,15 +135,30 @@
     owner: root
     mode: "0644"
 
+# A site that nginx refuses must not stay enabled: nginx goes on with its old configuration,
+# but the next start of it would fail, and then the village would have no page either.
 - name: Enable it
-  file:
-    src: /etc/nginx/sites-available/salem-coordinator.conf
-    dest: /etc/nginx/sites-enabled/salem-coordinator.conf
-    state: link
+  block:
+    - name: Link the site
+      file:
+        src: /etc/nginx/sites-available/salem-coordinator.conf
+        dest: /etc/nginx/sites-enabled/salem-coordinator.conf
+        state: link
 
-- name: Check the nginx configuration
-  command: nginx -t
-  changed_when: false
+    - name: Check the nginx configuration
+      command: nginx -t
+      changed_when: false
+  rescue:
+    - name: Disable it again
+      file:
+        path: /etc/nginx/sites-enabled/salem-coordinator.conf
+        state: absent
+
+    - name: Stop
+      fail:
+        msg: >-
+          nginx refuses its configuration with the site of the coordinator, so the site is
+          off. The village runs. {{ ansible_failed_result.stderr | default('') }}
 
 - name: Reload nginx
   service:
