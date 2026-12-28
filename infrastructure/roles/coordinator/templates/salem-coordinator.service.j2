@@ -11,7 +11,7 @@ Restart=on-failure
 RestartSec=5
 # /var/lib/salem-coordinator has one file, "stamp". It shows that the database is the one
 # that the coordinator last changed. After a restored backup it is not, and then all keys
-# and logins are made invalid (engine/sim/coordinator/stamp.go). Whoever restores the whole server
+# are made invalid (engine/sim/coordinator/stamp.go). Whoever restores the whole server
 # deletes this file before the service starts.
 StateDirectory=salem-coordinator
 StateDirectoryMode=0700

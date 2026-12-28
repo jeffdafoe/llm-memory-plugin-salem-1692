@@ -172,20 +172,6 @@ func TestARestoredDatabaseHasNoValidKeys(t *testing.T) {
 				}
 			})
 		}, ""},
-		"a backup from before a new password": {func(t *testing.T, s *Store) {
-			restoreFromBefore(t, s, func() {
-				if _, _, err := s.ResetAccount(t.Context(), "jeff"); err != nil {
-					t.Fatal(err)
-				}
-			})
-		}, ""},
-		"a backup from before an account was removed": {func(t *testing.T, s *Store) {
-			restoreFromBefore(t, s, func() {
-				if _, err := s.RemoveAccount(t.Context(), "jeff"); err != nil {
-					t.Fatal(err)
-				}
-			})
-		}, ""},
 		"R2 the file is missing": {func(t *testing.T, s *Store) {
 			if err := os.Remove(filepath.Join(s.stateDir, stampFileName)); err != nil {
 				t.Fatal(err)
@@ -202,15 +188,9 @@ func TestARestoredDatabaseHasNoValidKeys(t *testing.T) {
 			s := newStore(t)
 			invite(t, s, "Salem")
 			old := invite(t, s, "Beverly")
-			if _, _, err := s.AddAccount(t.Context(), "jeff"); err != nil {
-				t.Fatal(err)
-			}
 			tc.apart(t, s)
 			if got := validKeys(t, s); got != tc.valid {
 				t.Fatalf("valid keys: %q, want %q", got, tc.valid)
-			}
-			if a := load(t, s).Accounts[0]; (a.PasswordHash == nil) != (tc.valid == "") || (a.CodeSecret == nil) != (tc.valid == "") {
-				t.Errorf("the account has a login: %v, a secret for codes: %v", a.PasswordHash != nil, a.CodeSecret != nil)
 			}
 			// Later changes do not make an old key valid again.
 			for range 3 {
@@ -237,37 +217,12 @@ func restoreFromBefore(t *testing.T, s *Store, change func()) {
 			t.Fatal(err)
 		}
 	}
-	exec(`CREATE TABLE backup_account AS TABLE admin_account; CREATE TABLE backup_village AS TABLE village; CREATE TABLE backup_road AS TABLE road; CREATE TABLE backup_state AS TABLE state`)
+	exec(`CREATE TABLE backup_village AS TABLE village; CREATE TABLE backup_road AS TABLE road; CREATE TABLE backup_state AS TABLE state`)
 	change()
-	exec(`DELETE FROM admin_account; INSERT INTO admin_account OVERRIDING SYSTEM VALUE SELECT * FROM backup_account;
-		DELETE FROM road; DELETE FROM village; DELETE FROM state;
+	exec(`DELETE FROM road; DELETE FROM village; DELETE FROM state;
 		INSERT INTO village OVERRIDING SYSTEM VALUE SELECT * FROM backup_village;
 		INSERT INTO road OVERRIDING SYSTEM VALUE SELECT * FROM backup_road;
 		INSERT INTO state SELECT * FROM backup_state;`)
-}
-
-// goneAfterTheFile is a context that ends at the moment when the stamp file is new. pgx
-// asks it before each statement.
-type goneAfterTheFile struct {
-	context.Context
-	dir, before string
-}
-
-func (c *goneAfterTheFile) Done() <-chan struct{} {
-	done := make(chan struct{})
-	if stamp, _ := readStamp(c.dir); stamp != c.before {
-		close(done)
-	}
-	return done
-}
-
-func (c *goneAfterTheFile) Err() error {
-	select {
-	case <-c.Done():
-		return context.Canceled
-	default:
-		return nil
-	}
 }
 
 // Whoever asks for a change may go away at any moment, for example a browser or a village
@@ -278,7 +233,10 @@ func TestACallerWhoGoesAwayDoesNotBreakAChange(t *testing.T) {
 	s := newStore(t)
 	invite(t, s, "Salem")
 	before := load(t, s).Stamp
-	stamp, err := s.SetAddress(&goneAfterTheFile{t.Context(), s.stateDir, before}, "Salem", "https://new.example.com")
+	gone, leave := context.WithCancel(t.Context())
+	s.afterStampFile = leave
+	stamp, err := s.SetAddress(gone, "Salem", "https://new.example.com")
+	s.afterStampFile = nil
 	if err != nil {
 		t.Fatal(err)
 	}

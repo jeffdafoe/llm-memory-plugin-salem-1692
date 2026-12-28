@@ -10,8 +10,8 @@
 #
 # To invite a village: sudo salem-coordinator invite NAME https://its.address
 #
-# With coordinator_admin: true it can also be worked over the web, at /api/ on its host name.
-# The first login is made on the server: sudo salem-coordinator admin add NAME
+# With coordinator_admin: true it can also be worked over the web, at /api on its host name,
+# by who has the right plugins/administer of llm-memory.
 
 # The name is in the env file too, which a shell reads.
 - name: Check the host name of the coordinator
@@ -181,13 +181,13 @@
   delay: 1
 
 # Without a login it refuses. Switched off, neither nginx nor the service knows the address.
-- name: Check that the dashboard is as local-secrets.yml says
+- name: Check that the umbilical is as local-secrets.yml says
   command: >-
     curl -sSk --noproxy * --max-time 3 -o /dev/null -w %{http_code}
     --resolve {{ coordinator_server_name }}:443:127.0.0.1
     https://{{ coordinator_server_name }}/api/overview
-  register: coordinator_dashboard
+  register: coordinator_umbilical
   changed_when: false
-  until: coordinator_dashboard.stdout == ('401' if coordinator_admin | bool else '404')
+  until: coordinator_umbilical.stdout == ('401' if coordinator_admin | bool else '404')
   retries: 10
   delay: 1

@@ -44,19 +44,11 @@ CREATE TABLE IF NOT EXISTS state (
 	stamp    text NOT NULL
 );
 INSERT INTO state (stamp) VALUES ('') ON CONFLICT DO NOTHING;
-CREATE TABLE IF NOT EXISTS admin_account ( -- who may use the dashboard, see accounts.go
-	id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-	name           text NOT NULL UNIQUE,
-	password_hash  bytea,                     -- NULL: no login
-	code_secret    bytea,                     -- what the authenticator app has too
-	last_code_step bigint NOT NULL DEFAULT 0, -- of the last code that was used
-	created_at     timestamptz NOT NULL DEFAULT now()
-);
 CREATE TABLE IF NOT EXISTS history ( -- what was done, by whom
 	id      bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 	at      timestamptz NOT NULL DEFAULT now(),
 	who     text NOT NULL,
-	address text NOT NULL, -- of who did it on the dashboard, "" for a command
+	address text NOT NULL, -- of who did it over the umbilical, "" for a command
 	action  text NOT NULL,
 	about   text NOT NULL
 );
@@ -74,6 +66,8 @@ type Store struct {
 	pool     *pgxpool.Pool
 	stateDir string
 	by       Actor // who makes the changes, for the history
+
+	afterStampFile func() // nil, but for a test
 }
 
 // VillageRow is one invited village.
@@ -93,7 +87,6 @@ type Tables struct {
 	Stamp    string
 	Villages []VillageRow
 	Roads    []RoadRow
-	Accounts []AccountRow
 }
 
 // RefusedError is a change that the rules do not allow. Its text is for the person who
@@ -138,7 +131,7 @@ func OpenStore(ctx context.Context, pool *pgxpool.Pool, stateDir string) (*Store
 
 // locked runs fn in a transaction that has the lock on the stamp, so that nobody sees the
 // file and the database in the middle of a change. If the stamps differ, it first makes
-// all keys and accounts invalid, in a transaction of its own that stays also when fn fails.
+// all keys invalid, in a transaction of its own that stays also when fn fails.
 func (s *Store) locked(ctx context.Context, fn func(tx pgx.Tx, stamp string) error) error {
 	differs := false
 	check := func(tx pgx.Tx) (string, error) {
@@ -169,12 +162,8 @@ func (s *Store) locked(ctx context.Context, fn func(tx pgx.Tx, stamp string) err
 		if err != nil {
 			return err
 		}
-		accounts, err := tx.Exec(ctx, `UPDATE admin_account SET password_hash = NULL, code_secret = NULL WHERE password_hash IS NOT NULL`)
-		if err != nil {
-			return err
-		}
-		if n, m := tag.RowsAffected(), accounts.RowsAffected(); n+m > 0 {
-			log.Printf("coordinator: THE DATABASE IS NOT THE ONE OF THE LAST CHANGE (a restored backup?). The keys of %d villages and the logins of %d accounts are invalid now. Look at the villages and roads with `list`, then make new keys with `rekey`, and new logins with `admin reset`", n, m)
+		if n := tag.RowsAffected(); n > 0 {
+			log.Printf("coordinator: THE DATABASE IS NOT THE ONE OF THE LAST CHANGE (a restored backup?). The keys of %d villages are invalid now. Look at the villages and roads with `list`, then make new keys with `rekey`", n)
 		}
 		_, err = s.newStamp(ctx, tx)
 		return err
@@ -222,7 +211,16 @@ func (s *Store) newStamp(ctx context.Context, tx pgx.Tx) (string, error) {
 	if _, err := tx.Exec(ctx, `SELECT pg_notify($1, $2)`, changedChannel, stamp); err != nil {
 		return "", err
 	}
-	return stamp, writeStamp(s.stateDir, stamp)
+	if err := ctx.Err(); err != nil { // the last moment at which the caller can take it back
+		return "", err
+	}
+	if err := writeStamp(s.stateDir, stamp); err != nil {
+		return "", err
+	}
+	if s.afterStampFile != nil {
+		s.afterStampFile()
+	}
+	return stamp, nil
 }
 
 // change runs fn and gives the database a new stamp, which it returns. fn says what it
@@ -230,9 +228,6 @@ func (s *Store) newStamp(ctx context.Context, tx pgx.Tx) (string, error) {
 func (s *Store) change(ctx context.Context, action string, fn func(tx pgx.Tx) (about string, err error)) (string, error) {
 	var stamp string
 	err := s.locked(ctx, func(tx pgx.Tx, _ string) error {
-		if err := s.by.mayAct(ctx, tx); err != nil {
-			return err
-		}
 		about, err := fn(tx)
 		if err != nil {
 			return err
@@ -263,13 +258,7 @@ func (s *Store) Load(ctx context.Context) (Tables, error) {
 		if rows, err = tx.Query(ctx, `SELECT id, a, b FROM road ORDER BY id`); err != nil {
 			return err
 		}
-		if t.Roads, err = pgx.CollectRows(rows, pgx.RowToStructByPos[RoadRow]); err != nil {
-			return err
-		}
-		if rows, err = tx.Query(ctx, `SELECT id, name, password_hash, code_secret FROM admin_account ORDER BY name`); err != nil {
-			return err
-		}
-		t.Accounts, err = pgx.CollectRows(rows, pgx.RowToStructByPos[AccountRow])
+		t.Roads, err = pgx.CollectRows(rows, pgx.RowToStructByPos[RoadRow])
 		return err
 	})
 	return t, err
