@@ -115,7 +115,7 @@ func (s *service) header(name, id string) http.Header {
 	return http.Header{
 		"Authorization":      {"Bearer " + s.keys[name]},
 		wire.HeaderVillageID: {id},
-		wire.HeaderName:      {name},
+		wire.HeaderReport:    {fmt.Sprintf(`{"name":%q}`, name)},
 		wire.HeaderProtocol:  {wire.Protocol},
 	}
 }
@@ -136,7 +136,7 @@ func (s *service) dial(h http.Header) (*websocket.Conn, string) {
 	}
 	var r wire.Refusal
 	body, _ := io.ReadAll(resp.Body)
-	if json.Unmarshal(body, &r) != nil || r.Message == "" || statusOf[r.Refused] != resp.StatusCode {
+	if json.Unmarshal(body, &r) != nil || r.Message == "" || max(statusOf[r.Refused], http.StatusForbidden) != max(resp.StatusCode, http.StatusForbidden) {
 		s.t.Errorf("status %d with %s", resp.StatusCode, body)
 	}
 	return nil, r.Refused
@@ -147,11 +147,12 @@ var ids = map[string]string{"Salem": salemID, "Beverly": beverlyID, "Lynn": lynn
 // fakeVillage is a connected village that reads all it gets.
 type fakeVillage struct {
 	*websocket.Conn
-	t     *testing.T
-	name  string
-	in    chan any // wire.Roads, wire.Message, wire.Refused; closed at the end
-	roads map[string]wire.Road
-	n     int
+	t      *testing.T
+	name   string
+	in     chan any // wire.Roads, wire.Message, wire.Refused; closed at the end
+	roads  map[string]wire.Road
+	insane *wire.Refusal
+	n      int
 }
 
 func (s *service) connect(name string) *fakeVillage {
@@ -202,7 +203,7 @@ func (v *fakeVillage) next() any {
 	select {
 	case got := <-v.in:
 		if list, ok := got.(wire.Roads); ok {
-			v.roads = map[string]wire.Road{}
+			v.roads, v.insane = map[string]wire.Road{}, list.Insane
 			for _, r := range list.Roads {
 				v.roads[r.Name] = r
 			}
@@ -312,7 +313,9 @@ func TestWhoGetsNoConnection(t *testing.T) {
 		"a revoked key":          {s.header("Lynn", lynnID), wire.WrongKey},
 		"another version":        {with("Beverly", beverlyID, wire.HeaderProtocol, "2"), wire.Version},
 		"no id":                  {with("Beverly", beverlyID, wire.HeaderVillageID, ""), wire.BadRequest},
-		"another name":           {with("Beverly", beverlyID, wire.HeaderName, "Rowley"), wire.AnotherName},
+		"another name":           {with("Beverly", beverlyID, wire.HeaderReport, `{"name":"Rowley"}`), wire.AnotherName},
+		"a neighbor's name":      {with("Beverly", beverlyID, wire.HeaderReport, `{"name":"Salem"}`), wire.NameTaken},
+		"no report":              {with("Beverly", beverlyID, wire.HeaderReport, ""), wire.BadRequest},
 		"the id of a neighbor":   {s.header("Beverly", salemID), wire.AnotherID},
 		"another id than before": {s.header("Salem", lynnID), wire.AnotherID},
 	} {

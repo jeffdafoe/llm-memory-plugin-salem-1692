@@ -1,0 +1,79 @@
+package coordinator
+
+import (
+	"fmt"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagename"
+)
+
+// sanity.go — is a village in a state in which people may travel to it and from it? The
+// definition will grow: a new check is one new entry in sanityChecks, with a test in
+// TestSanityChecks. If it needs something new from the village, that is a new field of
+// wire.Report.
+//
+// A check is for a state in which a journey could go wrong. A village that is only dull,
+// because its model budget is used up, is sane.
+
+// How many failures in a row are too many. The engine's alarms have the same numbers
+// (httpapi/alarms.go): one can happen, and is no reason to shut the roads.
+const (
+	tooManyFailedSaves   = 3 // the engine saves each minute
+	tooManyWorldTimeouts = 2
+)
+
+// A sanityCheck returns why the village is not sane, in words for its owner, or "". It
+// runs under the hub's lock. A field that the village did not send is nil, and is no
+// reason unless the check says so.
+type sanityCheck struct {
+	name string // for wire.Refusal
+	why  func(h *hub, v *village, r wire.Report) string
+}
+
+// The first one that finds something is the reason that the owner reads.
+var sanityChecks = []sanityCheck{
+	{wire.NameTaken, func(h *hub, v *village, r wire.Report) string {
+		// With all invited villages, not only those that are connected. Or two of one
+		// name could take turns.
+		for _, other := range h.villages {
+			if other != v && villagename.Key(other.Name) == villagename.Key(r.Name) {
+				return fmt.Sprintf("this village is called %s, and another village has that name. Its owner must choose another one", other.Name)
+			}
+		}
+		return ""
+	}},
+	{wire.AnotherName, func(_ *hub, v *village, r wire.Report) string {
+		if r.Name != v.Name {
+			return "this village was invited as " + v.Name + ", and has another name"
+		}
+		return ""
+	}},
+	{wire.CannotSave, func(_ *hub, _ *village, r wire.Report) string {
+		switch {
+		case r.FailedSaves != nil && *r.FailedSaves >= tooManyFailedSaves:
+			return "the village cannot save: its last saves failed"
+		case r.Saved != nil && !*r.Saved:
+			return "the village has not saved since it started"
+		}
+		return ""
+	}},
+	{wire.WorldStopped, func(_ *hub, _ *village, r wire.Report) string {
+		switch {
+		case r.WorldTimeouts != nil && *r.WorldTimeouts >= tooManyWorldTimeouts:
+			return "the world of the village does not answer"
+		case r.StoppedTickers != nil && *r.StoppedTickers > 0:
+			return "a part of the village's world stands still"
+		}
+		return ""
+	}},
+}
+
+// insane is the first reason why a village is not sane, or nil.
+func (h *hub) insane(v *village, r wire.Report) *wire.Refusal {
+	for _, check := range sanityChecks {
+		if why := check.why(h, v, r); why != "" {
+			return &wire.Refusal{Refused: check.name, Message: why}
+		}
+	}
+	return nil
+}

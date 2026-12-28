@@ -26,12 +26,12 @@ const schema = `
 CREATE TABLE IF NOT EXISTS village (
 	id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 	name       text NOT NULL,
+	name_key   text NOT NULL UNIQUE, -- villagename.Key
 	address    text NOT NULL,
 	key_hash   bytea UNIQUE,         -- NULL: no valid key
 	village_id uuid UNIQUE,          -- NULL until its first connection
 	invited_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS village_name ON village (lower(name));
 CREATE TABLE IF NOT EXISTS road (
 	id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 	a  bigint NOT NULL REFERENCES village (id),
@@ -80,7 +80,7 @@ type Tables struct {
 // Village finds a village by its name.
 func (t Tables) Village(name string) (VillageRow, bool) {
 	for _, v := range t.Villages {
-		if strings.EqualFold(v.Name, name) {
+		if villagename.Key(v.Name) == villagename.Key(name) {
 			return v, true
 		}
 	}
@@ -215,10 +215,15 @@ func (s *Store) Invite(ctx context.Context, name, address string) (key, stamp st
 		return "", "", err
 	}
 	stamp, err = s.change(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO village (name, address, key_hash) VALUES ($1, $2, $3)`, name, address, hash)
-		if isUnique(err) {
-			return fmt.Errorf("there is a village called %s already. A new key for it is `rekey`", name)
+		var taken string
+		err := tx.QueryRow(ctx, `SELECT name FROM village WHERE name_key = $1`, villagename.Key(name)).Scan(&taken)
+		if err == nil {
+			return fmt.Errorf("the village %s has this name already, or one with the same letters. A new key for it is `rekey`", taken)
 		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO village (name, name_key, address, key_hash) VALUES ($1, $2, $3, $4)`, name, villagename.Key(name), address, hash)
 		return err
 	})
 	return key, stamp, err
@@ -231,13 +236,13 @@ func (s *Store) Rekey(ctx context.Context, name string) (key, stamp string, err 
 	if err != nil {
 		return "", "", err
 	}
-	stamp, err = s.update(ctx, name, `UPDATE village SET key_hash = $2 WHERE lower(name) = lower($1)`, hash)
+	stamp, err = s.update(ctx, name, `UPDATE village SET key_hash = $2 WHERE name_key = $1`, hash)
 	return key, stamp, err
 }
 
 // Revoke ends the key of a village. Its roads stay, and are impassable.
 func (s *Store) Revoke(ctx context.Context, name string) (string, error) {
-	return s.update(ctx, name, `UPDATE village SET key_hash = NULL WHERE lower(name) = lower($1)`)
+	return s.update(ctx, name, `UPDATE village SET key_hash = NULL WHERE name_key = $1`)
 }
 
 // SetAddress is for a village that moved to another host name.
@@ -246,12 +251,12 @@ func (s *Store) SetAddress(ctx context.Context, name, address string) (string, e
 	if err != nil {
 		return "", err
 	}
-	return s.update(ctx, name, `UPDATE village SET address = $2 WHERE lower(name) = lower($1)`, address)
+	return s.update(ctx, name, `UPDATE village SET address = $2 WHERE name_key = $1`, address)
 }
 
 func (s *Store) update(ctx context.Context, name, sql string, args ...any) (string, error) {
 	return s.change(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, sql, append([]any{name}, args...)...)
+		tag, err := tx.Exec(ctx, sql, append([]any{villagename.Key(name)}, args...)...)
 		if err == nil && tag.RowsAffected() == 0 {
 			err = fmt.Errorf("there is no village called %q", name)
 		}
@@ -273,7 +278,7 @@ func (s *Store) road(ctx context.Context, a, b, sql, nothing string) (string, er
 	return s.change(ctx, func(tx pgx.Tx) error {
 		var rows [2]int64
 		for i, name := range []string{a, b} {
-			err := tx.QueryRow(ctx, `SELECT id FROM village WHERE lower(name) = lower($1)`, name).Scan(&rows[i])
+			err := tx.QueryRow(ctx, `SELECT id FROM village WHERE name_key = $1`, villagename.Key(name)).Scan(&rows[i])
 			if errors.Is(err, pgx.ErrNoRows) {
 				return fmt.Errorf("there is no village called %q", name)
 			}

@@ -49,6 +49,18 @@ func Parse(raw string) (string, error) {
 	return name, nil
 }
 
+// Key is the letters of a name, all small. Two villages may not have the same one: people
+// would take "St Johns" for "St-Johns", and the notes about a visit are kept in a folder
+// that is named after the village without its case and apostrophes (LLM-1548).
+func Key(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' {
+			return r
+		}
+		return -1
+	}, strings.ToLower(name))
+}
+
 var idShape = regexp.MustCompile(`^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$`)
 
 // ParseID returns the id in its usual spelling, or an error when it is not a UUID.

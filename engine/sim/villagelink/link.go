@@ -39,6 +39,10 @@ import (
 type Config struct {
 	URL, Key               string
 	VillageID, VillageName string
+	// Health fills in how the village is (all fields of the report but the name). It is
+	// asked every few seconds, and must not wait for the world: a world that stands still
+	// is one of the things that it tells. Nil: the village says nothing about it.
+	Health func(*wire.Report)
 	// OnRoads gets the names of the villages that a road leads to, each time that the
 	// coordinator sends the list. It must return at once.
 	OnRoads func(names []string)
@@ -71,6 +75,8 @@ type limits struct {
 	// queueFrames and queueBytes are how much may wait, in each direction.
 	queueFrames, queueBytes int
 	rate, burst             int // see wire.Rate
+	// report is how often the link looks for something new to report.
+	report time.Duration
 }
 
 var defaultLimits = limits{
@@ -80,6 +86,7 @@ var defaultLimits = limits{
 	personWait:  5 * time.Minute,
 	queueFrames: 64, queueBytes: 4 << 20,
 	rate: wire.Rate, burst: wire.Burst,
+	report: 5 * time.Second,
 }
 
 // Link is the connection, and stays the same through all reconnections.
@@ -121,6 +128,9 @@ type Status struct {
 	// LastFailure is why the last try failed or the last connection ended. Refused is one
 	// of the reasons in package wire if the coordinator refused.
 	LastFailure *Failure `json:"last_failure,omitempty"`
+	// Insane is why the coordinator holds all roads of this village shut although it is
+	// linked, or nil.
+	Insane *wire.Refusal `json:"insane,omitempty"`
 	// Roads is empty without a link: all roads are impassable then.
 	Roads []wire.Road `json:"roads"`
 	// The counts are since the engine started. Dropped is what came in and had no handler
@@ -186,6 +196,22 @@ func checkVillage(c Config) error {
 // Handle sets the handler of a kind. Call it before Run.
 func (l *Link) Handle(kind string, h Handler) { l.handlers[kind] = h }
 
+// SetHealth sets Config.Health, for a caller that has it only later. Call it before Run.
+func (l *Link) SetHealth(f func(*wire.Report)) { l.config.Health = f }
+
+// report is the present report as JSON, which can also be compared.
+func (l *Link) report() string {
+	r := wire.Report{Name: l.config.VillageName}
+	if l.config.Health != nil {
+		l.config.Health(&r)
+	}
+	data, err := wire.Encode(r)
+	if err != nil { // it has only a name and numbers
+		panic(err)
+	}
+	return string(data)
+}
+
 // OnRefused sets who hears of a message that the coordinator did not take. It runs like a
 // Handler. Call it before Run.
 func (l *Link) OnRefused(f func(context.Context, wire.Refused)) { l.refused = f }
@@ -199,7 +225,8 @@ func (l *Link) Run(ctx context.Context) {
 	failures, logged := 0, ""
 	for {
 		began := time.Now()
-		linked, err := l.connect(ctx)
+		report := l.report()
+		linked, err := l.connect(ctx, report)
 		if ctx.Err() != nil {
 			return
 		}
@@ -217,10 +244,32 @@ func (l *Link) Run(ctx context.Context) {
 		}
 		wait := l.limits.wait(failures, failure.Refused)
 		failures++
+		if failure.Refused == "" {
+			report = "" // nothing that the village reports has to do with it
+		}
+		if !l.pause(ctx, wait, report) {
+			return
+		}
+	}
+}
+
+// pause waits before the next try. If the coordinator refused a report, it ends as soon as
+// there is another one: after a start this is the first save. It returns false at the end
+// of ctx.
+func (l *Link) pause(ctx context.Context, wait time.Duration, refused string) bool {
+	over := time.After(wait)
+	ticker := time.NewTicker(l.limits.report)
+	defer ticker.Stop()
+	for {
 		select {
 		case <-ctx.Done():
-			return
-		case <-time.After(wait):
+			return false
+		case <-over:
+			return true
+		case <-ticker.C:
+			if refused != "" && l.report() != refused {
+				return true
+			}
 		}
 	}
 }
@@ -229,7 +278,7 @@ func (l *Link) Run(ctx context.Context) {
 func (l limits) wait(failures int, refused string) time.Duration {
 	longest := l.longestWait
 	switch refused {
-	case wire.WrongKey, wire.Version, wire.BadRequest, wire.AnotherName, wire.AnotherID:
+	case wire.WrongKey, wire.Version, wire.BadRequest, wire.NameTaken, wire.AnotherName, wire.AnotherID:
 		longest = l.personWait
 	default:
 		if failures < 30 { // more would overflow
@@ -270,8 +319,8 @@ func (l *Link) Status() (Status, <-chan struct{}) {
 
 // connect makes one connection and stays until it ends. linked is true if the coordinator
 // took it.
-func (l *Link) connect(ctx context.Context) (linked bool, err error) {
-	conn, err := l.dial(ctx)
+func (l *Link) connect(ctx context.Context, report string) (linked bool, err error) {
+	conn, err := l.dial(ctx, report)
 	if err != nil {
 		return false, err
 	}
@@ -291,12 +340,13 @@ func (l *Link) connect(ctx context.Context) (linked bool, err error) {
 			if l.session != nil {
 				l.status.Since = &now
 			}
-			l.session, l.status.Linked, l.status.Roads = nil, false, []wire.Road{}
+			l.session, l.status.Linked, l.status.Roads, l.status.Insane = nil, false, []wire.Road{}, nil
 		})
 		running.Wait()
 	}()
 	running.Go(func() { end(l.write(ctx, conn, s)) })
 	running.Go(func() { end(l.ping(ctx, conn)) })
+	running.Go(func() { end(l.keepReporting(ctx, conn, report)) })
 	running.Go(func() { l.work(ctx, s) })
 	err = l.read(ctx, conn, s)
 	if cause := context.Cause(ctx); cause != nil {
@@ -308,7 +358,7 @@ func (l *Link) connect(ctx context.Context) (linked bool, err error) {
 	return linked, err
 }
 
-func (l *Link) dial(ctx context.Context) (*websocket.Conn, error) {
+func (l *Link) dial(ctx context.Context, report string) (*websocket.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, l.limits.dial)
 	defer cancel()
 	conn, resp, err := websocket.Dial(ctx, l.config.URL, &websocket.DialOptions{
@@ -317,7 +367,7 @@ func (l *Link) dial(ctx context.Context) (*websocket.Conn, error) {
 		HTTPHeader: http.Header{
 			"Authorization":      {"Bearer " + l.config.Key},
 			wire.HeaderVillageID: {l.config.VillageID},
-			wire.HeaderName:      {l.config.VillageName},
+			wire.HeaderReport:    {report},
 			wire.HeaderProtocol:  {wire.Protocol},
 		},
 	})
@@ -354,7 +404,7 @@ func (l *Link) read(ctx context.Context, conn *websocket.Conn, s *session) error
 			if err := json.Unmarshal(frame, &list); err != nil {
 				return errors.New("the coordinator sent a list of roads that cannot be read")
 			}
-			l.setRoads(s, list.Roads)
+			l.setRoads(s, list)
 		case wire.TypeMessage:
 			var m wire.Message
 			if err := json.Unmarshal(frame, &m); err != nil {
@@ -374,11 +424,13 @@ func (l *Link) read(ctx context.Context, conn *websocket.Conn, s *session) error
 }
 
 // setRoads takes a new list. The first one makes the link complete.
-func (l *Link) setRoads(s *session, roads []wire.Road) {
+func (l *Link) setRoads(s *session, list wire.Roads) {
+	roads := list.Roads
 	if roads == nil {
 		roads = []wire.Road{}
 	}
 	first := false
+	var before *wire.Refusal
 	l.update(func() {
 		if l.session == nil {
 			now := time.Now().UTC()
@@ -386,9 +438,16 @@ func (l *Link) setRoads(s *session, roads []wire.Road) {
 			first = true
 		}
 		l.status.Roads = roads
+		before, l.status.Insane = l.status.Insane, list.Insane
 	})
 	if first {
 		log.Printf("village link: connected to the coordinator, %d roads", len(roads))
+	}
+	switch now := list.Insane; {
+	case now != nil && (before == nil || before.Refused != now.Refused):
+		log.Printf("village link: the coordinator holds all roads shut: %q", now.Refused+": "+now.Message)
+	case now == nil && before != nil:
+		log.Printf("village link: the coordinator opens the roads again")
 	}
 	if l.config.OnRoads != nil {
 		names := make([]string, 0, len(roads))
@@ -477,6 +536,31 @@ func (l *Link) write(ctx context.Context, conn *websocket.Conn, s *session) erro
 			case <-ctx.Done():
 			case <-time.After(wait):
 			}
+		}
+	}
+}
+
+// keepReporting sends a new report when it is another one than the last.
+func (l *Link) keepReporting(ctx context.Context, conn *websocket.Conn, last string) error {
+	ticker := time.NewTicker(l.limits.report)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+		now := l.report()
+		if now == last {
+			continue
+		}
+		last = now
+		timeout, cancel := context.WithTimeout(ctx, l.limits.write)
+		// It may come between two messages of the writer, not into one.
+		err := conn.Write(timeout, websocket.MessageText, []byte(`{"type":"`+wire.TypeReported+`","report":`+now+`}`))
+		cancel()
+		if err != nil {
+			return fmt.Errorf("the coordinator does not take a report: %w", err)
 		}
 	}
 }

@@ -1,10 +1,10 @@
 // Package wire is what a village and the coordinator say to each other (LLM-1543). Both
 // programs use it, and it has no logic of either.
 //
-// A village opens one WebSocket to the coordinator. Its key, id and name are in the
-// headers of that request, and the coordinator refuses it there, with an HTTP status and
-// a Refusal. After that both sides send JSON text frames: a village only Send, the
-// coordinator Roads, Message and Refused.
+// A village opens one WebSocket to the coordinator. Its key, its id and a Report about
+// itself are in the headers of that request, and the coordinator refuses it there, with an
+// HTTP status and a Refusal. After that both sides send JSON text frames: a village Send,
+// and Reported when its report changes; the coordinator Roads, Message and Refused.
 //
 // What the relay promises: a frame that it took is delivered at most once, to the village
 // it was for, with the true sender. Frames from one connection to another keep their
@@ -29,7 +29,7 @@ const Protocol = "1"
 // The headers of the request, next to "Authorization: Bearer <key>".
 const (
 	HeaderVillageID = "X-Village-Id"
-	HeaderName      = "X-Village-Name"
+	HeaderReport    = "X-Village-Report" // a Report as JSON
 	HeaderProtocol  = "X-Village-Protocol"
 )
 
@@ -68,14 +68,45 @@ func (a *Allowance) Spend(n, rate, burst int, now time.Time) time.Duration {
 
 // Why the coordinator refuses a connection.
 const (
-	WrongKey    = "wrong_key"    // none, an unknown or a revoked one: it does not say which
-	Version     = "version"      // it does not speak this Protocol
-	BadRequest  = "bad_request"  // the id is not a UUID
-	AnotherName = "another_name" // not the name of the invitation
-	AnotherID   = "another_id"   // the invitation belongs to another id, or the id to another invitation
-	InUse       = "in_use"       // this village has a connection that answers
-	Unavailable = "unavailable"  // not now
+	WrongKey    = "wrong_key"   // none, an unknown or a revoked one: it does not say which
+	Version     = "version"     // it does not speak this Protocol
+	BadRequest  = "bad_request" // the id is not a UUID, or the report not JSON
+	AnotherID   = "another_id"  // the invitation belongs to another id, or the id to another invitation
+	InUse       = "in_use"      // this village has a connection that answers
+	Unavailable = "unavailable" // not now
 )
+
+// Why a village is not sane. The coordinator refuses its connection then, and when it is
+// connected already, all its roads are impassable until it is sane again. The checks are
+// one list in the coordinator (sanity.go).
+const (
+	NameTaken    = "name_taken"    // another village has this name, or one that looks like it
+	AnotherName  = "another_name"  // not the name of the invitation
+	CannotSave   = "cannot_save"   // no save since its start, or the last ones failed
+	WorldStopped = "world_stopped" // its world does not run
+)
+
+// Report is what a village says about itself: facts, which the coordinator judges. So a
+// check can change without a new engine. A village can lie here; this is against accidents.
+//
+// A new check may need a new field. An older engine does not send it, so it is a pointer,
+// and nil means that the village did not say. An older coordinator ignores a field that it
+// does not know.
+type Report struct {
+	Name string `json:"name"`
+	// Saved: a save has succeeded since the engine started. FailedSaves is how many have
+	// failed since the last good one.
+	Saved       *bool `json:"saved,omitempty"`
+	FailedSaves *int  `json:"failed_saves,omitempty"`
+	// WorldTimeouts is how many questions in a row the world has not answered in time, and
+	// StoppedTickers how many of its clocks stand still.
+	WorldTimeouts  *int `json:"world_timeouts,omitempty"`
+	StoppedTickers *int `json:"stopped_tickers,omitempty"`
+}
+
+// ReportCost is what a new report counts in the allowance. Each one can shut or open roads,
+// which other villages must work on, so there is about one each second at most.
+const ReportCost = Rate
 
 // Refusal is the body of a refused request.
 type Refusal struct {
@@ -85,10 +116,11 @@ type Refusal struct {
 
 // The types of the frames.
 const (
-	TypeSend    = "send"
-	TypeRoads   = "roads"
-	TypeMessage = "message"
-	TypeRefused = "refused"
+	TypeSend     = "send"
+	TypeReported = "report"
+	TypeRoads    = "roads"
+	TypeMessage  = "message"
+	TypeRefused  = "refused"
 )
 
 // Send is a message on its way to the coordinator. There is no field for the sender: the
@@ -101,6 +133,12 @@ type Send struct {
 	ID      string          `json:"id"`
 	Kind    string          `json:"kind"`
 	Body    json.RawMessage `json:"body"`
+}
+
+// Reported is a new report of a connected village.
+type Reported struct {
+	Type   string `json:"type"`
+	Report Report `json:"report"`
 }
 
 // Road leads to one other village.
@@ -122,6 +160,8 @@ type Road struct {
 type Roads struct {
 	Type  string `json:"type"`
 	Roads []Road `json:"roads"`
+	// Insane says why all roads of this village are impassable, or is nil if it is sane.
+	Insane *Refusal `json:"insane,omitempty"`
 }
 
 // Message is a message that the coordinator delivers. From is the village that it came

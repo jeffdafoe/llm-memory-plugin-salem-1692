@@ -83,23 +83,34 @@ func TestCommandsRefuse(t *testing.T) {
 	if _, err := s.JoinRoad(t.Context(), "beverly", "Salem"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.Revoke(t.Context(), "Lynn"); err != nil { // whose name stays taken
+		t.Fatal(err)
+	}
 	before := load(t, s)
 	for what, f := range map[string]func() (string, error){
 		"a name twice": func() (string, error) { _, _, err := s.Invite(t.Context(), "SAlem", "https://a.b"); return "", err },
+		"a name that looks the same": func() (string, error) {
+			_, _, err := s.Invite(t.Context(), "Bev-er'Ly", "https://a.b")
+			if err == nil || !strings.Contains(err.Error(), "Beverly") {
+				t.Errorf("it does not say who has the name: %v", err)
+			}
+			return "", err
+		},
 		"a bad name": func() (string, error) {
 			_, _, err := s.Invite(t.Context(), "Isle of Wight", "https://a.b")
 			return "", err
 		},
-		"http":               func() (string, error) { _, _, err := s.Invite(t.Context(), "Rowley", "http://a.b"); return "", err },
-		"a path":             func() (string, error) { return s.SetAddress(t.Context(), "Salem", "https://a.b/c") },
-		"a login":            func() (string, error) { return s.SetAddress(t.Context(), "Salem", "https://me@a.b") },
-		"a query":            func() (string, error) { return s.SetAddress(t.Context(), "Salem", "https://a.b?c") },
-		"nobody's key":       func() (string, error) { _, _, err := s.Rekey(t.Context(), "Rowley"); return "", err },
-		"nobody's end":       func() (string, error) { return s.Revoke(t.Context(), "Rowley") },
-		"a road to nobody":   func() (string, error) { return s.JoinRoad(t.Context(), "Salem", "Rowley") },
-		"a road to itself":   func() (string, error) { return s.JoinRoad(t.Context(), "Salem", "salem") },
-		"a road twice":       func() (string, error) { return s.JoinRoad(t.Context(), "Salem", "Beverly") },
-		"a road that is not": func() (string, error) { return s.PartRoad(t.Context(), "Lynn", "Beverly") },
+		"http":                 func() (string, error) { _, _, err := s.Invite(t.Context(), "Rowley", "http://a.b"); return "", err },
+		"a path":               func() (string, error) { return s.SetAddress(t.Context(), "Salem", "https://a.b/c") },
+		"a login":              func() (string, error) { return s.SetAddress(t.Context(), "Salem", "https://me@a.b") },
+		"a query":              func() (string, error) { return s.SetAddress(t.Context(), "Salem", "https://a.b?c") },
+		"a revoked one's name": func() (string, error) { _, _, err := s.Invite(t.Context(), "L-ynn", "https://a.b"); return "", err },
+		"nobody's key":         func() (string, error) { _, _, err := s.Rekey(t.Context(), "Rowley"); return "", err },
+		"nobody's end":         func() (string, error) { return s.Revoke(t.Context(), "Rowley") },
+		"a road to nobody":     func() (string, error) { return s.JoinRoad(t.Context(), "Salem", "Rowley") },
+		"a road to itself":     func() (string, error) { return s.JoinRoad(t.Context(), "Salem", "salem") },
+		"a road twice":         func() (string, error) { return s.JoinRoad(t.Context(), "Salem", "Beverly") },
+		"a road that is not":   func() (string, error) { return s.PartRoad(t.Context(), "Lynn", "Beverly") },
 	} {
 		if _, err := f(); err == nil {
 			t.Errorf("%s was accepted", what)

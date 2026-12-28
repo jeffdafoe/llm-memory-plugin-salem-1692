@@ -49,6 +49,7 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/cascade"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/chatlog"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/court"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/handlers"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/httpapi"
@@ -472,6 +473,25 @@ func newVillageLink(world *sim.World, address, key string) *villagelink.Link {
 	})
 }
 
+// villageHealth is what the village tells the coordinator about itself (LLM-1543). It reads
+// what the umbilical's alarms read (httpapi/alarms.go). These records have locks of their
+// own, so it answers also when the world stands still. The coordinator judges them
+// (coordinator/sanity.go).
+func villageHealth(world *sim.World, saves *sim.CheckpointHealth) func(*wire.Report) {
+	return func(r *wire.Report) {
+		save := saves.Snapshot()
+		saved := save.TotalSuccesses > 0
+		timeouts := world.WorldCommandHealthSnapshot().ConsecutiveTimeouts
+		stopped, now := 0, time.Now()
+		for _, ticker := range world.TickerHealthSnapshot() {
+			if ticker.IsStale(now) {
+				stopped++
+			}
+		}
+		r.Saved, r.FailedSaves, r.WorldTimeouts, r.StoppedTickers = &saved, &save.ConsecutiveFailures, &timeouts, &stopped
+	}
+}
+
 // checkArgs refuses every command-line argument. The engine has none, and an
 // operator who passes one wants something other than a second engine on the live
 // database.
@@ -817,12 +837,16 @@ func run(rt runtime, stop stopSignals) error {
 		close(simPushDone)
 	}
 
+	// Declared here because the link below reports it too. See the checkpointer.
+	checkpointHealth := &sim.CheckpointHealth{}
+
 	// The link to other villages (LLM-1543). It has a context of its own, because it stops
 	// before the final checkpoint: see the shutdown below.
 	linkCtx, cancelLink := context.WithCancel(worldCtx)
 	defer cancelLink()
 	linkDone := make(chan struct{})
 	if rt.VillageLink != nil {
+		rt.VillageLink.SetHealth(villageHealth(rt.World, checkpointHealth))
 		go func() {
 			defer close(linkDone)
 			rt.VillageLink.Run(linkCtx)
@@ -836,7 +860,6 @@ func run(rt runtime, stop stopSignals) error {
 	// checkpoint, so the two never overlap. checkpointHealth records each
 	// attempt's outcome so the umbilical can surface checkpoint health
 	// remotely (ZBBS-HOME-334) — wired to the HTTP server below.
-	checkpointHealth := &sim.CheckpointHealth{}
 	checkpointerDone := make(chan struct{})
 	go func() {
 		sim.RunCheckpointer(checkpointerCtx, rt.World, rt.Save, checkpointHealth)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -9,7 +10,9 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,6 +21,7 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/pgtest"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/mem"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/pg"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagelink"
 )
@@ -37,6 +41,7 @@ type connected struct {
 	began    chan struct{} // the handler of "slow" has a message
 	hold     chan struct{} // and waits for this
 	stop     func()
+	diskFull atomic.Bool // no save succeeds
 }
 
 func startVillage(t *testing.T, dsn, url, key string) *connected {
@@ -50,6 +55,7 @@ func startVillage(t *testing.T, dsn, url, key string) *connected {
 	if err != nil {
 		t.Fatal(err)
 	}
+	world.Settings.CheckpointInterval = 500 * time.Millisecond // the link waits for the first save
 	e := &connected{
 		t: t, name: world.Settings.VillageName, id: world.Settings.VillageID, world: world,
 		link: newVillageLink(world, url, key),
@@ -67,7 +73,12 @@ func startVillage(t *testing.T, dsn, url, key string) *connected {
 	go func() {
 		done <- run(runtime{
 			World: world, LLMClient: &promptReader{kinds: map[string]int{}, spoken: map[string]int{}}, VillageLink: e.link,
-			Save: func(ctx context.Context, cp *sim.CheckpointSnapshot) error { return pg.SaveWorld(ctx, repo, cp) },
+			Save: func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
+				if e.diskFull.Load() {
+					return errors.New("the disk is full")
+				}
+				return pg.SaveWorld(ctx, repo, cp)
+			},
 		}, stopSignals{force: stop, graceful: make(chan struct{}, 1)})
 	}()
 	stopped := false
@@ -166,6 +177,56 @@ func (e *connected) answers() {
 			e.t.Fatalf("the world of %s does not answer: %v", e.name, err)
 		}
 	}
+}
+
+// What the village tells of itself is what the alarms of the umbilical see. The clock is
+// synctest's.
+func TestVillageHealth(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		repo, _ := mem.NewRepository()
+		world, err := sim.LoadWorld(t.Context(), repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saves := &sim.CheckpointHealth{}
+		says := func() string {
+			var r wire.Report
+			villageHealth(world, saves)(&r)
+			return fmt.Sprintf("%v %d %d %d", *r.Saved, *r.FailedSaves, *r.WorldTimeouts, *r.StoppedTickers)
+		}
+		expect := func(want string) {
+			t.Helper()
+			if got := says(); got != want {
+				t.Errorf("saved, failed saves, world timeouts, stopped tickers: %s, want %s", got, want)
+			}
+		}
+		expect("false 0 0 0")
+		saves.RecordSuccess(time.Now(), nil)
+		expect("true 0 0 0")
+		saves.RecordFailure(time.Now(), nil)
+		saves.RecordFailure(time.Now(), nil)
+		expect("true 2 0 0")
+		saves.RecordSuccess(time.Now(), nil)
+
+		// Nobody runs this world, so it answers no question, and no clock in it goes.
+		world.RegisterTicker("a clock", time.Minute)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { defer close(done); sim.RunWorldCommandProbe(ctx, world) }()
+		time.Sleep(time.Minute)
+		var r wire.Report
+		villageHealth(world, saves)(&r)
+		if *r.WorldTimeouts < 2 || *r.StoppedTickers != 0 {
+			t.Errorf("after a minute: %s", says())
+		}
+		time.Sleep(10 * time.Minute)
+		villageHealth(world, saves)(&r)
+		if *r.StoppedTickers != 1 {
+			t.Errorf("after ten more: %s", says())
+		}
+		cancel()
+		<-done
+	})
 }
 
 // Two real engines with a village each, and the real coordinator between them, over real
@@ -268,6 +329,17 @@ func TestTwoVillages(t *testing.T) {
 	if after, _ := salem.link.Status(); !slices.Equal(after.Roads, before.Roads) {
 		t.Errorf("the road was shut in between: %+v, %+v", before.Roads, after.Roads)
 	}
+
+	// Beverly cannot save. Nobody may travel there, but it stays connected.
+	beverly.diskFull.Store(true)
+	salem.untilRoad(false)
+	beverly.until("the reason", func(s villagelink.Status) bool {
+		return s.Linked && s.Insane != nil && s.Insane.Refused == wire.CannotSave
+	})
+	beverly.diskFull.Store(false)
+	salem.untilRoad(true)
+	beverly.untilRoad(true)
+	salem.says(beverly, "Is it mended?")
 
 	// An engine stops, and comes back from its database.
 	beverly.stop()

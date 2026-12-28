@@ -61,6 +61,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	}()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /link", s.handleLink)
+	mux.HandleFunc("GET /states", s.handleStates)
 	server := &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -108,7 +109,6 @@ var statusOf = map[string]int{
 	wire.WrongKey:    http.StatusUnauthorized,
 	wire.Version:     http.StatusUpgradeRequired,
 	wire.BadRequest:  http.StatusBadRequest,
-	wire.AnotherName: http.StatusForbidden,
 	wire.AnotherID:   http.StatusForbidden,
 	wire.InUse:       http.StatusConflict,
 	wire.Unavailable: http.StatusServiceUnavailable,
@@ -116,8 +116,39 @@ var statusOf = map[string]int{
 
 func refuse(w http.ResponseWriter, r wire.Refusal) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(statusOf[r.Refused])
+	status, ok := statusOf[r.Refused]
+	if !ok {
+		status = http.StatusForbidden // a sanity check
+	}
+	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(r)
+}
+
+// State is what the running service knows of a village, for `list`.
+type State struct {
+	Connected bool      `json:"connected"`
+	Since     time.Time `json:"since"` // of the connection or of the refusal; zero for neither
+	// Reason is why the roads of a connected village are impassable, or why the last login
+	// of another one was refused.
+	Reason *wire.Refusal `json:"reason,omitempty"`
+}
+
+// handleStates answers `list`, which is another program. nginx passes only /link on, so
+// nobody outside the server can ask.
+func (s *Server) handleStates(w http.ResponseWriter, _ *http.Request) {
+	h := s.hub
+	states := map[string]State{}
+	h.mu.Lock()
+	for _, v := range h.villages {
+		if v.link != nil {
+			states[v.Name] = State{Connected: true, Since: v.link.since, Reason: v.link.insane}
+		} else {
+			states[v.Name] = State{Since: v.refusedAt, Reason: v.refusal}
+		}
+	}
+	h.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(states)
 }
 
 // login is one request for a connection.
@@ -126,6 +157,7 @@ type login struct {
 	row     VillageRow // the village's row when the login began
 	keyHash []byte
 	id      string
+	report  wire.Report
 	old     *link // the connection that the village has already, or nil
 }
 
@@ -139,9 +171,11 @@ func (s *Server) handleLink(w http.ResponseWriter, r *http.Request) {
 	l, refusal := s.connect(w, r, in)
 	s.hub.mu.Lock()
 	in.village.deciding = false
+	if refusal != nil {
+		s.hub.refused(in.village, refusal)
+	}
 	s.hub.mu.Unlock()
 	if refusal != nil {
-		log.Printf("coordinator: refused a connection of %s: %s", in.row.Name, refusal.Refused)
 		refuse(w, *refusal)
 	}
 	if l != nil {
@@ -157,6 +191,7 @@ func (s *Server) check(r *http.Request) (login, *wire.Refusal) {
 	in.keyHash, _ = wire.HashKey(key) // nil for a key of a wrong shape, which nobody has
 	id, idErr := villagename.ParseID(r.Header.Get(wire.HeaderVillageID))
 	in.id = id
+	reportErr := json.Unmarshal([]byte(r.Header.Get(wire.HeaderReport)), &in.report)
 
 	h := s.hub
 	h.mu.Lock()
@@ -179,23 +214,34 @@ func (s *Server) check(r *http.Request) (login, *wire.Refusal) {
 		return in, &wire.Refusal{Refused: wire.WrongKey, Message: "the key is not valid"}
 	}
 	no := func(reason, message string) (login, *wire.Refusal) {
-		log.Printf("coordinator: refused a connection of %s: %s", v.Name, reason)
-		return in, &wire.Refusal{Refused: reason, Message: message}
+		refusal := &wire.Refusal{Refused: reason, Message: message}
+		h.refused(v, refusal)
+		return in, refusal
 	}
 	switch {
 	case r.Header.Get(wire.HeaderProtocol) != wire.Protocol:
 		return no(wire.Version, "the coordinator speaks version "+wire.Protocol)
 	case idErr != nil:
 		return no(wire.BadRequest, "the village id is not a UUID")
-	case r.Header.Get(wire.HeaderName) != v.Name:
-		return no(wire.AnotherName, "this village was invited as "+v.Name)
+	case reportErr != nil:
+		return no(wire.BadRequest, "the report of the village is not the JSON that it should be")
 	case v.VillageID != "" && v.VillageID != id:
 		return no(wire.AnotherID, "this invitation belongs to a village with another id")
 	case v.deciding:
 		return no(wire.InUse, "another connection of this village is just coming in")
 	}
+	if insane := h.insane(v, in.report); insane != nil {
+		h.refused(v, insane)
+		return in, insane
+	}
 	v.deciding = true
 	return in, nil
+}
+
+// refused writes down why a village did not get a connection. It needs the hub's lock.
+func (h *hub) refused(v *village, r *wire.Refusal) {
+	log.Printf("coordinator: refused a connection of %s: %s: %s", v.Name, r.Refused, r.Message)
+	v.refusal, v.refusedAt = r, time.Now()
 }
 
 // connect does the checks that take time, and then makes and registers the connection. It
@@ -237,7 +283,7 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, in login) (*lin
 	}
 	conn.SetReadLimit(wire.MaxFrame)
 	v := in.village
-	l := &link{village: v, id: in.id, conn: conn, keyHash: in.keyHash, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	l := &link{village: v, id: in.id, conn: conn, keyHash: in.keyHash, report: in.report, since: time.Now(), wake: make(chan struct{}, 1), done: make(chan struct{})}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	// The key may have been revoked since the login began.
@@ -247,8 +293,9 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, in login) (*lin
 	}
 	v.link = l
 	v.VillageID = in.id // an older refresh may have taken it away again
-	h.settle(v)
+	v.refusal = nil
 	log.Printf("coordinator: %s is connected", v.Name)
+	h.judge(l) // the other villages may be others than at the check
 	return l, nil
 }
 
@@ -283,9 +330,14 @@ func (s *Server) readLoop(l *link) (websocket.StatusCode, error) {
 		}
 		l.heard.Store(time.Now().UnixNano())
 		cost = max(len(frame), s.hub.limits.minCost)
-		m, err := parseSend(kind, frame)
+		m, report, err := parseFrame(kind, frame)
 		if err != nil {
 			return websocket.StatusPolicyViolation, err
+		}
+		if report != nil {
+			cost = s.hub.limits.reportCost
+			s.hub.newReport(l, *report)
+			continue
 		}
 		out, err := wire.Encode(wire.Message{
 			Type: wire.TypeMessage, From: l.id, Session: m.Session, ID: m.ID, Kind: m.Kind, Body: m.Body,
@@ -318,12 +370,29 @@ var (
 	sessionShape = regexp.MustCompile(`^[0-9a-f]{16}$`)
 )
 
-// parseSend checks all of a frame but the body. The errors do not repeat what was sent.
-func parseSend(kind websocket.MessageType, frame []byte) (wire.Send, error) {
-	var m wire.Send
+// parseFrame reads a frame of a village: a new report, or else a message. The errors do not
+// repeat what was sent.
+func parseFrame(kind websocket.MessageType, frame []byte) (wire.Send, *wire.Report, error) {
 	if kind != websocket.MessageText || !utf8.Valid(frame) {
-		return m, errors.New("a frame must be text")
+		return wire.Send{}, nil, errors.New("a frame must be text")
 	}
+	if len(frame) <= maxReport {
+		// Unknown fields are fine here: a newer engine has them.
+		var r wire.Reported
+		if json.Unmarshal(frame, &r) == nil && r.Type == wire.TypeReported {
+			return wire.Send{}, &r.Report, nil
+		}
+	}
+	m, err := parseSend(frame)
+	return m, nil, err
+}
+
+// maxReport is the most bytes of a report.
+const maxReport = 4 << 10
+
+// parseSend checks all of a message but the body.
+func parseSend(frame []byte) (wire.Send, error) {
+	var m wire.Send
 	dec := json.NewDecoder(bytes.NewReader(frame))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&m); err != nil {

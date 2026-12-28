@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -20,7 +21,7 @@ import (
 
 // limits are what one village may use. The tests make them smaller.
 type limits struct {
-	rate, burst, minCost int // see wire.Rate
+	rate, burst, minCost, reportCost int // see wire.Rate
 	// roadFrames and roadBytes are how much of one village may wait for one other. Each
 	// sender has a queue of its own at each receiver, so one that sends too much fills
 	// only that, and does not cost the receiver its connection.
@@ -40,7 +41,7 @@ type limits struct {
 }
 
 var defaultLimits = limits{
-	rate: wire.Rate, burst: wire.Burst, minCost: wire.MinCost,
+	rate: wire.Rate, burst: wire.Burst, minCost: wire.MinCost, reportCost: wire.ReportCost,
 	roadFrames: 64, roadBytes: 2 << 20, senderBytes: 8 << 20, allBytes: 64 << 20, refusals: 256,
 	write: 20 * time.Second, read: 30 * time.Second,
 	ping: 20 * time.Second, pong: 20 * time.Second, probe: 10 * time.Second,
@@ -66,12 +67,16 @@ type village struct {
 	// allowance is here and not in the link, so that a new connection does not start with
 	// a full one.
 	allowance wire.Allowance
+	// refusal is why its last login was refused, for `list`. A connection clears it.
+	refusal   *wire.Refusal
+	refusedAt time.Time
 }
 
 type road struct {
 	id   int64
 	a, b *village
-	// session is wire.Road.Session. The road is open when it is not "".
+	// session is wire.Road.Session. The road is open when it is not "": both villages are
+	// connected and sane.
 	session string
 }
 
@@ -96,11 +101,14 @@ type link struct {
 	heard atomic.Int64
 
 	// The rest is under hub.mu.
-	ended bool
+	ended  bool
+	since  time.Time
+	report wire.Report
+	insane *wire.Refusal // why its roads are impassable, or nil
 	// newRoads says that the list must be written. The list itself is made at that
 	// moment, so there is never an old one in a queue.
 	newRoads bool
-	sent     []wire.Road // the list that was written last
+	sent     *wire.Roads // the one that was written last
 	refused  []wire.Refused
 	queues   []*queue // one for each sender that has something here, the next one first
 }
@@ -162,7 +170,35 @@ func (h *hub) install(t Tables) {
 	}
 	h.roads = roads
 	for _, v := range h.villages {
+		h.judge(v.link) // the other villages may be others now
 		h.settle(v)
+	}
+}
+
+// judge asks again whether a connected village is sane, after a new report or when the
+// tables are new.
+func (h *hub) judge(l *link) {
+	if l == nil {
+		return
+	}
+	before := l.insane
+	l.insane = h.insane(l.village, l.report)
+	switch {
+	case l.insane == nil && before != nil:
+		log.Printf("coordinator: %s is sane again", l.village.Name)
+	case l.insane != nil && (before == nil || before.Refused != l.insane.Refused):
+		log.Printf("coordinator: %s is connected, but its roads are impassable: %s: %s", l.village.Name, l.insane.Refused, l.insane.Message)
+	}
+	h.settle(l.village)
+}
+
+// newReport takes a report of a connected village.
+func (h *hub) newReport(l *link, r wire.Report) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !l.ended {
+		l.report = r
+		h.judge(l)
 	}
 }
 
@@ -183,7 +219,7 @@ func (h *hub) settle(v *village) {
 		if r.a != v && r.b != v {
 			continue
 		}
-		switch open := r.a.link != nil && r.b.link != nil; {
+		switch open := r.a.passable() && r.b.passable(); {
 		case open && r.session == "":
 			r.session = wire.Random(8)
 		case !open:
@@ -194,6 +230,8 @@ func (h *hub) settle(v *village) {
 	}
 	h.tellRoads(v)
 }
+
+func (v *village) passable() bool { return v.link != nil && v.link.insane == nil }
 
 // shut closes a road, and drops what is on its way there.
 func (h *hub) shut(r *road) {
@@ -240,6 +278,7 @@ func (h *hub) end(l *link, code websocket.StatusCode, reason string) {
 	}
 	l.queues, l.refused = nil, nil
 	l.village.link = nil
+	l.village.refusal = nil // from before; the next try is what counts
 	h.settle(l.village)
 	log.Printf("coordinator: %s is not connected any more: %q", l.village.Name, reason)
 	// In a goroutine, because Close waits up to ten seconds for the other side.
@@ -335,11 +374,11 @@ func (h *hub) next(l *link) any {
 	}
 	if l.newRoads {
 		l.newRoads = false
-		// The list is compared, because most changes are about other villages. nil is
-		// not the empty list: the first one is always written.
-		if list := h.roadsOf(l.village); l.sent == nil || !slices.Equal(list, l.sent) {
-			l.sent = list
-			return wire.Roads{Type: wire.TypeRoads, Roads: list}
+		// It is compared, because most changes are about other villages.
+		list := wire.Roads{Type: wire.TypeRoads, Roads: h.roadsOf(l.village), Insane: l.insane}
+		if !reflect.DeepEqual(l.sent, &list) {
+			l.sent = &list
+			return list
 		}
 	}
 	if len(l.refused) > 0 {

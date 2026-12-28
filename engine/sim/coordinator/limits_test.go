@@ -24,7 +24,7 @@ func testHub(l limits) (h *hub, a, b, c *link) {
 	var links []*link
 	for i, name := range []string{"Salem", "Beverly", "Lynn"} {
 		v := &village{VillageRow: VillageRow{Row: int64(i), Name: name, VillageID: ids[name]}}
-		v.link = &link{village: v, id: v.VillageID, wake: make(chan struct{}, 1), done: make(chan struct{})}
+		v.link = &link{village: v, id: v.VillageID, report: wire.Report{Name: name}, wake: make(chan struct{}, 1), done: make(chan struct{})}
 		h.villages[v.Row] = v
 		links = append(links, v.link)
 	}

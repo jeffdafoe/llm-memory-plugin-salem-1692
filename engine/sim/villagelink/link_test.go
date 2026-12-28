@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -199,7 +200,7 @@ func TestWhoAmI(t *testing.T) {
 		t.Errorf("%+v", s.LastFailure)
 	}
 	h := <-got
-	if h.Get("Authorization") != "Bearer "+key || h.Get(wire.HeaderVillageID) != salem || h.Get(wire.HeaderName) != "Salem" || h.Get(wire.HeaderProtocol) != wire.Protocol {
+	if h.Get("Authorization") != "Bearer "+key || h.Get(wire.HeaderVillageID) != salem || h.Get(wire.HeaderReport) != `{"name":"Salem"}` || h.Get(wire.HeaderProtocol) != wire.Protocol {
 		t.Errorf("%v", h)
 	}
 	if data, _ := json.Marshal(s); strings.Contains(string(data), key) {
@@ -222,6 +223,85 @@ func TestTheWaitGrows(t *testing.T) {
 				t.Fatalf("after %d failures and %q: %s, want up to %s", tc.failures, tc.refused, got, tc.longest)
 			}
 		}
+	}
+}
+
+// After a start the village has not saved yet, and is refused. It comes again with its
+// first save, and does not wait for the end of the pause.
+func TestANewReportEndsTheWait(t *testing.T) {
+	var saved, bad atomic.Bool
+	reports := make(chan string, 100)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		report := r.Header.Get(wire.HeaderReport)
+		reports <- report
+		if !strings.Contains(report, `"saved":true`) {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(wire.Refusal{Refused: wire.CannotSave, Message: "not yet"})
+			return
+		}
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		say(t, conn, roads(roadTo("Beverly", beverly, "s")))
+		for { // it judges as the real one does
+			_, frame, err := conn.Read(context.Background())
+			if err != nil {
+				return
+			}
+			reports <- string(frame)
+			list := roads(roadTo("Beverly", beverly, "s2"))
+			if strings.Contains(string(frame), `"failed_saves":3`) {
+				list = roads(roadTo("Beverly", beverly, ""))
+				list.Insane = &wire.Refusal{Refused: wire.CannotSave, Message: "its last saves failed"}
+			}
+			say(t, conn, list)
+		}
+	}))
+	defer server.Close()
+	c := config("ws" + strings.TrimPrefix(server.URL, "http"))
+	c.Health = func(r *wire.Report) {
+		ok, failed := saved.Load(), 0
+		if bad.Load() {
+			failed = 3
+		}
+		r.Saved, r.FailedSaves = &ok, &failed
+	}
+	l := New(c)
+	l.limits.firstWait, l.limits.longestWait, l.limits.report = time.Hour, time.Hour, 10*time.Millisecond
+	start(t, l)
+	s := until(t, l, "a refusal", func(s Status) bool { return s.LastFailure != nil })
+	if s.LastFailure.Refused != wire.CannotSave {
+		t.Errorf("%+v", s.LastFailure)
+	}
+	saved.Store(true)
+	until(t, l, "linked", func(s Status) bool { return s.Linked })
+
+	bad.Store(true)
+	s = until(t, l, "the reason", func(s Status) bool { return s.Insane != nil })
+	if !s.Linked || s.Roads[0].Open || s.Insane.Refused != wire.CannotSave {
+		t.Errorf("%+v", s)
+	}
+	if _, err := l.Send(beverly, "talk", 1); err != ErrImpassable {
+		t.Error(err)
+	}
+	bad.Store(false)
+	until(t, l, "sane again", func(s Status) bool { return s.Insane == nil && s.Linked && s.Roads[0].Open })
+	// Only what is new is sent.
+	want := []string{
+		`{"name":"Salem","saved":false,"failed_saves":0}`,
+		`{"name":"Salem","saved":true,"failed_saves":0}`,
+		`{"type":"report","report":{"name":"Salem","saved":true,"failed_saves":3}}`,
+		`{"type":"report","report":{"name":"Salem","saved":true,"failed_saves":0}}`,
+	}
+	for _, w := range want {
+		if got := <-reports; got != w {
+			t.Errorf("got %s, want %s", got, w)
+		}
+	}
+	if len(reports) != 0 {
+		t.Errorf("one more: %s", <-reports)
 	}
 }
 

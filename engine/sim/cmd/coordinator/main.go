@@ -7,11 +7,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -74,7 +76,7 @@ func run(ctx context.Context, args []string, env func(string) string, out io.Wri
 	case "serve":
 		return serve(ctx, store, env("COORDINATOR_LISTEN"))
 	case "list":
-		return list(ctx, store, out)
+		return list(ctx, store, env("COORDINATOR_LISTEN"), out)
 	}
 
 	// All others change something.
@@ -127,14 +129,49 @@ func serve(ctx context.Context, store *coordinator.Store, address string) error 
 	return coordinator.NewServer(store).Serve(ctx, listener)
 }
 
-func list(ctx context.Context, store *coordinator.Store, out io.Writer) error {
+// states asks the running service. It returns nil when there is none.
+func states(ctx context.Context, address string) map[string]coordinator.State {
+	ctx, cancel := context.WithTimeout(ctx, confirmWait)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address+"/states", nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	var all map[string]coordinator.State
+	if json.NewDecoder(resp.Body).Decode(&all) != nil {
+		return nil
+	}
+	return all
+}
+
+// describe is one state in words.
+func describe(s coordinator.State, now time.Time) string {
+	since := now.Sub(s.Since).Round(time.Second)
+	switch {
+	case s.Connected && s.Reason != nil:
+		return fmt.Sprintf("connected, roads impassable (%s: %s)", s.Reason.Refused, s.Reason.Message)
+	case s.Connected:
+		return fmt.Sprintf("connected for %s", since)
+	case s.Reason != nil:
+		return fmt.Sprintf("refused %s ago (%s: %s)", since, s.Reason.Refused, s.Reason.Message)
+	}
+	return "not connected"
+}
+
+func list(ctx context.Context, store *coordinator.Store, address string, out io.Writer) error {
 	t, err := store.Load(ctx)
 	if err != nil {
 		return err
 	}
 	names := map[int64]string{}
+	now := states(ctx, address)
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "VILLAGE\tKEY\tID\tADDRESS")
+	fmt.Fprintln(w, "VILLAGE\tKEY\tID\tADDRESS\tSTATE")
 	for _, v := range t.Villages {
 		names[v.Row] = v.Name
 		key, id := "valid", v.VillageID
@@ -144,7 +181,11 @@ func list(ctx context.Context, store *coordinator.Store, out io.Writer) error {
 		if id == "" {
 			id = "never connected"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", v.Name, key, id, v.Address)
+		state := "the service does not answer"
+		if now != nil {
+			state = describe(now[v.Name], time.Now())
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", v.Name, key, id, v.Address, state)
 	}
 	fmt.Fprintln(w, "\nROAD")
 	for _, r := range t.Roads {

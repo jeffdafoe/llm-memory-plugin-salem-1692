@@ -326,9 +326,10 @@ jobs:
                   grep '^coordinator_' "$RUNNER_TEMP/invitation" | sudo tee -a "$settings" > /dev/null
                   grep -q "wss://$HOST/coordinator/link" "$RUNNER_TEMP/invitation"
                   sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/connected.log"
-                  wait_for 60 says salem-engine 'village link: connected to the coordinator, 0 roads'
+                  # It is refused until its first save, a minute after the start.
+                  wait_for 120 says salem-engine 'village link: connected to the coordinator, 0 roads'
                   id="$(sudo -u postgres psql -d salem -tAc "SELECT value FROM setting WHERE key = 'village_id'")"
-                  sudo salem-coordinator list | tee /dev/stderr | grep -E "^Beverly +valid +$id "
+                  sudo salem-coordinator list | tee /dev/stderr | grep -E "^Beverly +valid +$id .* connected for "
 
                   # That deploy built the coordinator again and did not restart it.
                   test "$(pid)" = "$before"
@@ -339,7 +340,7 @@ jobs:
                   wait_for 20 says salem-coordinator 'Beverly is not connected any more'
                   mark
                   sudo systemctl start salem-engine
-                  wait_for 60 says salem-coordinator 'Beverly is connected'
+                  wait_for 120 says salem-coordinator 'Beverly is connected'
 
                   mark
                   sudo salem-coordinator revoke Beverly
