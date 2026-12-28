@@ -260,7 +260,9 @@ func tick(delta: float, daylight: float, lit_until: float, now: float) -> void:
     if _burn_left <= 0.0:
         _burn_left = rng.randf_range(BURN_MIN, BURN_MAX)
         _burn_to = rng.randf_range(BURN_LOW, 1.0)
-    _burn = move_toward(_burn, minf(_burn_to, _top(lit_until, now)), BURN_EASE * delta)
+    # Not known just now: held to what was last known of it.
+    var wood_until := lit_until if lit_until >= 0.0 else _seen_until
+    _burn = move_toward(_burn, minf(_burn_to, _top(wood_until, now)), BURN_EASE * delta)
     _flare = maxf(0.0, _flare - delta / FLARE_SECONDS)
     _alight = move_toward(_alight, 0.0 if _out else 1.0, delta / (OUT_SECONDS if _out else CATCH_SECONDS))
     _pop_left -= delta

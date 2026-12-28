@@ -233,6 +233,12 @@ func _test_low_hearth() -> void:
         opened.tick(0.0, 0.0, until, NOW)
         _check("opened with %s s of wood" % (until - NOW), opened._burn, 1.0 if until > NOW + 3600.0 else HearthFire.LOW_CAP)
         _check("and it burns, not out", [opened.is_out(), opened._alight], [false, 1.0])
+        # Its building off the map a while (a resync): held as last known.
+        opened._burn_to = 1.0
+        opened._burn_left = 100.0
+        for i in 100:
+            opened.tick(0.1, 0.0, -1.0, NOW)
+        _check("not known a while, with %s s of wood before" % (until - NOW), opened._burn, 1.0 if until > NOW + 3600.0 else HearthFire.LOW_CAP)
         opened.free()
     var lowest := 1.0
     var highest := 0.0
