@@ -40,8 +40,11 @@ type VillageRoad struct {
 // KnownVillage is what this village knows of another one. It is saved, so that a sign has
 // its name while there is no link, and a restart does not change what it says.
 type KnownVillage struct {
-	Name string
-	Open bool // what the signs say of the road
+	Name string // "" for a village of which we have only the id: no list has named it yet
+	Open bool   // what the signs say of the road
+	// NoRoad: there is no road yet, or it was taken away. Open is false then. This is not
+	// "impassable": nobody talks of a road that is not there. It ends when the road opens.
+	NoRoad bool
 	// ChangedAt is when the signs began to say so. Zero: they never said anything else.
 	ChangedAt time.Time
 }
@@ -184,7 +187,8 @@ func (w *World) loadKnownVillages(ctx context.Context) error {
 }
 
 // settleRoads brings KnownVillages up to the coordinator's last word: new villages and new
-// names at once, the state of a road after RoadNewsDelay. Then the signs follow.
+// names at once, a road that opens for the first time too, and any other change of a road
+// after RoadNewsDelay. Then the signs follow.
 //
 // KnownVillages is never changed in place, because the snapshots share the map.
 func (w *World) settleRoads(now time.Time) {
@@ -199,10 +203,9 @@ func (w *World) settleRoads(now time.Time) {
 			switch {
 			case !r.listed:
 			case !ok:
-				// Nobody has heard anything of this road, so there is nothing to wait for.
-				next[id] = KnownVillage{Name: r.name, Open: r.open}
+				next[id] = KnownVillage{Name: r.name, NoRoad: true} // until it opens, see below
 			case known.Name != r.name:
-				log.Printf("sim/roads: the village %s is called %s now", known.Name, r.name)
+				log.Printf("sim/roads: the village %q is called %s now", known.Name, r.name)
 				known.Name = r.name
 				next[id] = known
 			}
@@ -218,15 +221,27 @@ func (w *World) settleRoads(now time.Time) {
 	}
 	for id, known := range next {
 		r := w.roadTo(last, id) // of the same list for all of them
-		if last != nil && !r.listed && !ledTo[id] {
-			delete(next, id) // no road any more, and no sign that needs the name
+		if (last != nil && !r.listed || known.Name == "") && !ledTo[id] {
+			delete(next, id) // no road any more, and no sign that needs it
 			continue
 		}
-		if r.open != known.Open && now.Sub(r.since) >= RoadNewsDelay {
-			known.Open, known.ChangedAt = r.open, now.UTC().Truncate(time.Microsecond) // as the database keeps it
-			next[id] = known
-			log.Printf("sim/roads: the signs say now that the road to %s is open: %v", known.Name, known.Open)
+		longEnough := now.Sub(r.since) >= RoadNewsDelay
+		switch {
+		case known.NoRoad && r.open:
+			// Nobody has heard anything of this road, so there is nothing to wait for.
+			known.NoRoad, known.Open = false, true
+		case known.NoRoad:
+			continue
+		case last != nil && !r.listed && longEnough:
+			known.NoRoad, known.Open = true, false
+		case r.open != known.Open && longEnough:
+			known.Open = r.open
+		default:
+			continue
 		}
+		known.ChangedAt = now.UTC().Truncate(time.Microsecond) // as the database keeps it
+		next[id] = known
+		log.Printf("sim/roads: the signs say now of the road to %s: open %v, no road %v", known.Name, known.Open, known.NoRoad)
 	}
 	if maps.Equal(next, w.KnownVillages) {
 		return

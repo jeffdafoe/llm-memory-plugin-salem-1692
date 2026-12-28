@@ -61,7 +61,7 @@ func FromVillage(
 		}
 		if kind == KindSign && o.IsRoadSign() {
 			for _, r := range sim.SignRoads(o, villages) {
-				t.LeadsTo = append(t.LeadsTo, Destination{ID: r.VillageID, Name: r.Name, Open: r.Open})
+				t.LeadsTo = append(t.LeadsTo, Destination{ID: r.VillageID, Name: r.Name, Open: r.Open, NoRoad: r.NoRoad})
 			}
 			note := sim.RoadLeavesAt(terrain, o)
 			t.Note = &Tile{X: note.X, Y: note.Y}

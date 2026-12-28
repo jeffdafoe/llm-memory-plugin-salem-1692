@@ -97,9 +97,10 @@ type Thing struct {
 // Destination is another village at the end of a road. Open is what the sign says, which
 // follows the road by some minutes.
 type Destination struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Open bool   `json:"open"`
+	ID     string `json:"id"`
+	Name   string `json:"name"` // "" as long as only the id is known
+	Open   bool   `json:"open"`
+	NoRoad bool   `json:"no_road,omitempty"` // there is no road yet, or no more
 }
 
 // Village is what a map is drawn from. Nobody changes it after New, so any number of

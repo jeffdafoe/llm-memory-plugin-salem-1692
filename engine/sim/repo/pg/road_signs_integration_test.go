@@ -51,15 +51,16 @@ func TestIntegration_RoadSigns(t *testing.T) {
 
 	v.sign("", map[string]sim.KnownVillage{})
 	list(beverly, ipswich)
-	v.do(sim.SetRoadSign(signPost, []string{signBeverly}, time.Now()))
+	v.do(sim.SetRoadSign(signPost, []string{signBeverly}, false, time.Now()))
 	v.start() // a crash before the save
 	v.sign("", map[string]sim.KnownVillage{})
 
 	list(beverly, ipswich)
-	v.do(sim.SetRoadSign(signPost, []string{signBeverly}, time.Now()))
+	v.do(sim.SetRoadSign(signPost, []string{signBeverly}, false, time.Now()))
+	open.ChangedAt = v.w.KnownVillages[signBeverly].ChangedAt
 	v.save("with a sign")
 	v.start()
-	v.sign("Beverly road", map[string]sim.KnownVillage{signBeverly: open, signIpswich: {Name: "Ipswich"}}, signBeverly)
+	v.sign("Beverly road", map[string]sim.KnownVillage{signBeverly: open, signIpswich: {Name: "Ipswich", NoRoad: true}}, signBeverly)
 
 	// The state of the sign is saved, and is not the one of the moment.
 	list(sim.VillageRoad{VillageID: signBeverly, Name: "Beverly"})
@@ -87,6 +88,21 @@ func TestIntegration_RoadSigns(t *testing.T) {
 	v.sign("Wenham road", map[string]sim.KnownVillage{signBeverly: {Name: "Wenham", ChangedAt: shut.ChangedAt}}, signBeverly)
 	list()
 	v.sign("Wenham road", map[string]sim.KnownVillage{signBeverly: {Name: "Wenham", ChangedAt: shut.ChangedAt}}, signBeverly)
+	v.do(sim.SettleRoads(time.Now().Add(time.Hour))) // the road was taken away
+	gone := v.w.KnownVillages[signBeverly]
+	v.save("without a road")
+	v.start()
+	v.sign("Wenham road", map[string]sim.KnownVillage{signBeverly: gone}, signBeverly)
+	if !gone.NoRoad {
+		t.Errorf("%+v", gone)
+	}
+	list()
+	// And a sign of which only the id of the village is known.
+	v.do(sim.SetRoadSign(signPost, []string{signIpswich}, false, time.Now()))
+	v.do(sim.SettleRoads(time.Now()))
+	v.save("with an id only")
+	v.start()
+	v.sign("road out of the village", map[string]sim.KnownVillage{signIpswich: {NoRoad: true}}, signIpswich)
 	v.do(sim.DeleteVillageObject(signPost))
 	list()
 	v.save("without a sign")
@@ -100,10 +116,11 @@ func TestIntegration_RoadSignsMigration(t *testing.T) {
 	t.Parallel()
 	v := signVillage(t)
 	v.w.SetVillageRoads([]sim.VillageRoad{{VillageID: signBeverly, Name: "Beverly"}}, true)
-	v.do(sim.SetRoadSign(signPost, []string{signBeverly}, time.Now()))
+	v.do(sim.SetRoadSign(signPost, []string{signBeverly}, false, time.Now()))
 	v.save("with a sign")
 	up, down := readMigrationsFile(t, "LLM-1545-road-signs_up.sql"), readMigrationsFile(t, "LLM-1545-road-signs_down.sql")
-	for _, sql := range []string{up, down, down} {
+	upB, downB := readMigrationsFile(t, "LLM-1545b-no-road-yet_up.sql"), readMigrationsFile(t, "LLM-1545b-no-road-yet_down.sql")
+	for _, sql := range []string{up, upB, downB, downB, down, down, downB} {
 		v.exec(sql)
 	}
 	if n := v.count(`SELECT count(*) FROM village_object WHERE id = '` + string(signPost) + `' AND display_name = ''`); n != 1 {
@@ -111,6 +128,7 @@ func TestIntegration_RoadSignsMigration(t *testing.T) {
 	}
 	v.exec(up)
 	v.exec(up)
+	v.exec(upB)
 	v.start()
 	v.sign("", map[string]sim.KnownVillage{})
 	v.save("after it")

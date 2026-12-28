@@ -61,6 +61,14 @@ func init() {
 				return roadScene("A cold day.", false, &sim.RoadNews{Told: true, AsOf: roadAgo(4 * time.Hour), ChangedAt: roadAgo(2 * time.Hour)})
 			},
 		},
+		"road_that_is_not_open_yet_asked_about": {
+			"The same question, and there is no road to Ipswich yet, only the signpost for one.",
+			func() *sim.Snapshot {
+				snap := roadScene(roadQuestion, false, nil)
+				snap.KnownVillages[ipswichID] = sim.KnownVillage{Name: "Ipswich", NoRoad: true}
+				return snap
+			},
+		},
 		"road_sign_in_front_of_him": {
 			"Moses stands alone at the sign to Ipswich, and the road is impassable.",
 			func() *sim.Snapshot {
@@ -80,6 +88,23 @@ func init() {
 	}
 }
 
+// A road that is not there yet is no closed road: it is spoken of only when asked for, and
+// what he once knew of it does not count.
+func TestRoadLineWithoutARoad(t *testing.T) {
+	for said, want := range map[string]string{
+		roadQuestion:  "- There is no road to Ipswich yet. A signpost for it stands in the west, and nobody can go there or come from there.",
+		"A cold day.": "",
+	} {
+		snap := roadScene(said, false, &sim.RoadNews{AsOf: roadAgo(time.Hour), ChangedAt: roadAgo(time.Hour)})
+		snap.KnownVillages[ipswichID] = sim.KnownVillage{Name: "Ipswich", NoRoad: true}
+		text := combinedPrompt(Render(Build(snap, sightMoses, nil), DefaultRenderConfig()))
+		_, section, _ := strings.Cut(text, "## The roads to other villages\n")
+		if section, _, _ = strings.Cut(section, "\n\n"); section != want {
+			t.Errorf("%q: %q", said, section)
+		}
+	}
+}
+
 // The line in each case, and when there is none.
 func TestRoadLines(t *testing.T) {
 	const west = "The Ipswich road leaves the village to the west. "
@@ -96,7 +121,7 @@ func TestRoadLines(t *testing.T) {
 	}{
 		"asked, never heard":               {"What of Ipswich?", nil, west + "You have not heard whether it is open or impassable just now. The signpost there says it.", false},
 		"asked, open":                      {"What of IPSWICH?", read(true, 3*time.Hour), west + "Its signpost said this morning that it is open.", false},
-		"asked, open again":                {"What of Ipswich?", changed(read(true, 30*time.Minute), 4*time.Hour), west + "Its signpost said a short while ago that it is open again. That is news here: others may not have heard it.", false},
+		"asked, open again":                {"What of Ipswich?", changed(read(true, 30*time.Minute), 4*time.Hour), west + "Its signpost said a short while ago that it is open. That is news here: others may not have heard it.", false},
 		"asked, open since two days ago":   {"What of Ipswich?", changed(read(true, 30*time.Minute), 48*time.Hour), west + "Its signpost said a short while ago that it is open.", false},
 		"asked, told of it":                {"What of Ipswich?", told(read(false, 3*time.Hour)), west + "You were told that it is impassable: its signpost said so this morning.", true},
 		"not asked, and it is old":         {"A cold day.", changed(read(false, time.Hour), roadNewsFresh), "", false},

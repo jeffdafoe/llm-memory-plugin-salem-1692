@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -42,6 +43,7 @@ var (
 	// Why a journey cannot start (World.JourneyTo).
 	ErrNoRoadSign     = errors.New("no road leads there from this village")
 	ErrRoadImpassable = errors.New("the road is impassable")
+	ErrNoRoadYet      = errors.New("the road there is not open yet")
 )
 
 // IsRoadSign reports whether o is a sign that leads to another village. Nil-safe.
@@ -62,16 +64,32 @@ func RoadSigns(objects map[VillageObjectID]*VillageObject) []*VillageObject {
 
 func (w *World) roadSigns() []*VillageObject { return RoadSigns(w.VillageObjects) }
 
+// SignElsewhereError: another sign leads to that village already. A connection of two villages
+// is one sign in each, so that it is clear where a traveler leaves and where he arrives.
+type SignElsewhereError struct {
+	VillageID string
+	SignID    VillageObjectID
+	SignName  string
+	At        TilePos
+}
+
+func (e *SignElsewhereError) Error() string {
+	return fmt.Sprintf("the sign %q at tile (%d,%d) leads there already", e.SignName, e.At.X, e.At.Y)
+}
+
 // JourneyTo is nil if a journey to that village can start now. It knows of a road that
 // closes at once, and not only when the sign says so. World goroutine.
 func (w *World) JourneyTo(villageID string) error {
 	if len(w.signsTo(villageID)) == 0 {
 		return ErrNoRoadSign
 	}
-	if !w.roadTo(w.neighbors.now.Load(), villageID).open {
-		return ErrRoadImpassable
+	switch {
+	case w.roadTo(w.neighbors.now.Load(), villageID).open:
+		return nil
+	case w.KnownVillages[villageID].NoRoad:
+		return ErrNoRoadYet
 	}
-	return nil
+	return ErrRoadImpassable
 }
 
 func (w *World) signsTo(villageID string) []*VillageObject {
@@ -90,8 +108,7 @@ func (w *World) SignTo(villageID string, from TilePos) *VillageObject {
 }
 
 // arrivalPlace is where somebody stands who comes from another village: at the sign for it,
-// where that stands in this moment. If there are two, the first one by id from which he can
-// walk to where he is going. Without a sign, or with none that has a way in, he comes in on
+// where that stands in this moment, if he can walk from there to where he is going. Without a sign, or with none that has a way in, he comes in on
 // a road at the edge of the map: nobody gets stuck because the owner has moved something.
 // villageID may be "" for "from somewhere".
 func arrivalPlace(w *World, a *Actor, villageID string) (Position, bool) {
@@ -137,7 +154,7 @@ func pickSignSlot(w *World, sign *VillageObject, a *Actor, grid *WalkGrid, reser
 }
 
 // signVillages is what a sign leads to, with the names. A village without a name is left
-// out: that is a hand-edited database, because a name stays as long as a sign needs it.
+// out: there is no road to it yet, and it can only have an id until the coordinator lists it.
 func signVillages(o *VillageObject, known map[string]KnownVillage) []KnownVillage {
 	var out []KnownVillage
 	for _, id := range o.LeadsTo {
@@ -166,16 +183,27 @@ func roadSignName(o *VillageObject, known map[string]KnownVillage) string {
 
 // RoadSignWords is what a road sign says.
 func RoadSignWords(o *VillageObject, known map[string]KnownVillage) string {
-	var all, shut []string
+	var all, shut, none []string
 	for _, v := range signVillages(o, known) {
 		all = append(all, v.Name)
-		if !v.Open {
+		switch {
+		case v.NoRoad:
+			none = append(none, v.Name)
+		case !v.Open:
 			shut = append(shut, v.Name)
 		}
 	}
 	switch {
 	case len(all) == 0:
-		return "The road out of the village"
+		return "This road is not open yet"
+	case len(none) == len(all):
+		return "The road to " + andList(all) + " is not open yet"
+	case len(none) > 0:
+		words := "The " + andList(all) + " road. The way to " + andList(none) + " is not open yet"
+		if len(shut) > 0 {
+			words += ", and the way to " + andList(shut) + " is impassable"
+		}
+		return words
 	case len(shut) == 0:
 		return "The " + andList(all) + " road"
 	case len(shut) == len(all):
@@ -199,11 +227,18 @@ type SetRoadSignResult struct {
 	DisplayName string
 	LeadsTo     []string
 	Words       string // "" for a signpost that leads nowhere
+	// MovedFrom are the signs that led to one of these villages before.
+	MovedFrom []VillageObjectID
 }
 
-// SetRoadSign makes a signpost lead to these villages, or to none. Only villages that this
-// one knows can be named: they have been in a list of the coordinator.
-func SetRoadSign(id VillageObjectID, villageIDs []string, now time.Time) Command {
+// SetRoadSign makes a signpost lead to these villages, or to none. It is the same for a post
+// that has just been placed and for one that leads somewhere already.
+//
+// There need be no road to a village, and nobody here need know its name: the sign says that
+// the road is not open yet, and follows when the coordinator lists it. When another sign
+// leads to one of them, this refuses with a *SignElsewhereError, or with move takes the
+// village off that sign.
+func SetRoadSign(id VillageObjectID, villageIDs []string, move bool, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		o := w.VillageObjects[id]
 		if o == nil {
@@ -227,29 +262,61 @@ func SetRoadSign(id VillageObjectID, villageIDs []string, now time.Time) Command
 				return nil, fmt.Errorf("%w: that is this village", ErrBadSignVillages)
 			case slices.Contains(leads, village):
 				return nil, fmt.Errorf("%w: %s is named twice", ErrBadSignVillages, village)
-			case w.KnownVillages[village].Name == "":
-				return nil, fmt.Errorf("%w: this village knows no village %s", ErrBadSignVillages, village)
 			}
 			leads = append(leads, village)
 		}
-		if !slices.Equal(leads, o.LeadsTo) {
-			o.LeadsTo = leads
-			w.repaintSign(o, now)
-			// People stand closer to a road sign than to a post (computeLoiterTile), and the
-			// editor shows the place.
-			x, y := EffectiveLoiterOffset(o, asset)
-			w.emit(&VillageObjectLoiterOffsetChanged{
-				ObjectID: id, LoiterOffsetX: o.LoiterOffsetX, LoiterOffsetY: o.LoiterOffsetY,
-				EffectiveLoiterOffsetX: x, EffectiveLoiterOffsetY: y, At: now,
-			})
-			log.Printf("sim/roads: the sign %s leads to %d villages now: %q", id, len(leads), o.DisplayName)
+		var others []*VillageObject
+		for _, other := range w.roadSigns() {
+			i := slices.IndexFunc(other.LeadsTo, func(v string) bool { return slices.Contains(leads, v) })
+			if other == o || i < 0 {
+				continue
+			}
+			if !move {
+				return nil, &SignElsewhereError{VillageID: other.LeadsTo[i], SignID: other.ID, SignName: other.DisplayName, At: other.Pos.Tile()}
+			}
+			others = append(others, other)
 		}
-		out := SetRoadSignResult{ID: id, DisplayName: o.DisplayName, LeadsTo: slices.Clone(o.LeadsTo)}
+		// All is checked, and from here on nothing is refused.
+		for _, village := range leads {
+			if _, known := w.KnownVillages[village]; !known {
+				next := maps.Clone(w.KnownVillages) // the snapshots share the map
+				if next == nil {
+					next = map[string]KnownVillage{}
+				}
+				next[village] = KnownVillage{NoRoad: true}
+				w.KnownVillages = next
+			}
+		}
+		out := SetRoadSignResult{ID: id, LeadsTo: slices.Clone(leads)}
+		for _, other := range others {
+			rest := slices.DeleteFunc(slices.Clone(other.LeadsTo), func(v string) bool { return slices.Contains(leads, v) })
+			w.pointSign(other, rest, now)
+			out.MovedFrom = append(out.MovedFrom, other.ID)
+		}
+		w.pointSign(o, leads, now)
+		out.DisplayName = o.DisplayName
 		if o.IsRoadSign() {
 			out.Words = RoadSignWords(o, w.KnownVillages)
 		}
 		return out, nil
 	}}
+}
+
+// pointSign sets where a sign leads, and tells the clients.
+func (w *World) pointSign(o *VillageObject, leads []string, now time.Time) {
+	if slices.Equal(leads, o.LeadsTo) {
+		return
+	}
+	o.LeadsTo = leads
+	w.repaintSign(o, now)
+	// People stand closer to a road sign than to a post (computeLoiterTile), and the editor
+	// shows the place.
+	x, y := EffectiveLoiterOffset(o, w.Assets[o.AssetID])
+	w.emit(&VillageObjectLoiterOffsetChanged{
+		ObjectID: o.ID, LoiterOffsetX: o.LoiterOffsetX, LoiterOffsetY: o.LoiterOffsetY,
+		EffectiveLoiterOffsetX: x, EffectiveLoiterOffsetY: y, At: now,
+	})
+	log.Printf("sim/roads: the sign %s leads to %d villages now: %q", o.ID, len(leads), o.DisplayName)
 }
 
 // repaintSign gives a sign its name and tells the clients what it says.
@@ -265,18 +332,20 @@ func (w *World) repaintSign(o *VillageObject, now time.Time) {
 	w.emit(&RoadSignChanged{ObjectID: o.ID, Words: words, LeadsTo: SignRoads(o, w.KnownVillages), At: now})
 }
 
-// SignRoad is one village that a sign leads to, as the sign has it.
+// SignRoad is one village that a sign leads to, as the sign has it. Name is "" as long as
+// only the id is known. NoRoad: there is no road yet, which is not the same as a closed one.
 type SignRoad struct {
 	VillageID string `json:"id"`
 	Name      string `json:"name"`
 	Open      bool   `json:"open"`
+	NoRoad    bool   `json:"no_road,omitempty"`
 }
 
 // SignRoads lists the villages of a sign in its order.
 func SignRoads(o *VillageObject, known map[string]KnownVillage) []SignRoad {
 	out := []SignRoad{}
 	for _, id := range o.LeadsTo {
-		out = append(out, SignRoad{VillageID: id, Name: known[id].Name, Open: known[id].Open})
+		out = append(out, SignRoad{VillageID: id, Name: known[id].Name, Open: known[id].Open, NoRoad: known[id].NoRoad})
 	}
 	return out
 }
@@ -457,6 +526,9 @@ func (s *Snapshot) BeyondTheEdge(to TilePos) (code, words string) {
 	}
 	words = "There are only woods that way."
 	for _, o := range signs {
+		if !slices.ContainsFunc(o.LeadsTo, func(id string) bool { return !s.KnownVillages[id].NoRoad }) {
+			continue // there is no road
+		}
 		words += " The " + o.DisplayName + " leaves the village to the " + RoadDirection(s.Terrain, o) + "."
 	}
 	return EdgeWoods, words

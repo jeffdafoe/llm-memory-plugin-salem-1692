@@ -15,10 +15,11 @@ import (
 // no database and no second engine. The clock is synctest's: time.Sleep takes no time.
 
 const (
-	salemID   = "00000000-0000-4000-8000-000000000001"
-	beverlyID = "00000000-0000-4000-8000-000000000002"
-	ipswichID = "00000000-0000-4000-8000-000000000003"
-	lynnID    = "00000000-0000-4000-8000-000000000004"
+	salemID          = "00000000-0000-4000-8000-000000000001"
+	beverlyID        = "00000000-0000-4000-8000-000000000002"
+	ipswichID        = "00000000-0000-4000-8000-000000000003"
+	lynnID           = "00000000-0000-4000-8000-000000000004"
+	andoverVillageID = "00000000-0000-4000-8000-000000000005"
 )
 
 // signWorld is a village on grass with a tavern at tile (0,0), two signposts and a lamp.
@@ -58,11 +59,11 @@ func wait(t *testing.T, w *World, d time.Duration) {
 
 func leadTo(t *testing.T, w *World, sign VillageObjectID, ids ...string) SetRoadSignResult {
 	t.Helper()
-	return awayDo(t, w, SetRoadSign(sign, ids, time.Now())).(SetRoadSignResult)
+	return awayDo(t, w, SetRoadSign(sign, ids, false, time.Now())).(SetRoadSignResult)
 }
 
 func TestTheSignFollowsTheRoad(t *testing.T) {
-	const open, shut = "The Beverly road", "The Beverly road is impassable"
+	const open, shut, none = "The Beverly road", "The Beverly road is impassable", "The road to Beverly is not open yet"
 	list := func(w *World, isOpen bool, session string) {
 		w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", isOpen, session)}, true)
 	}
@@ -114,7 +115,7 @@ func TestTheSignFollowsTheRoad(t *testing.T) {
 			says(open)
 		}},
 		"a new session while the sign says impassable": {row: 6, shut: true, run: func(t *testing.T, w *World, says func(string), leave func(error)) {
-			list(w, true, "a")
+			list(w, true, "c")
 			wait(t, w, 4*time.Minute)
 			list(w, true, "b")
 			wait(t, w, 4*time.Minute)
@@ -151,8 +152,11 @@ func TestTheSignFollowsTheRoad(t *testing.T) {
 		"the road is parted": {row: 16, run: func(t *testing.T, w *World, says func(string), leave func(error)) {
 			w.SetVillageRoads([]VillageRoad{road(ipswichID, "Ipswich", true, "i")}, true)
 			leave(ErrRoadImpassable)
-			wait(t, w, RoadNewsDelay)
-			says(shut)
+			wait(t, w, RoadNewsDelay-RoadTickInterval)
+			says(open)
+			wait(t, w, RoadTickInterval)
+			says(none)
+			leave(ErrNoRoadYet)
 			w.SetVillageRoads([]VillageRoad{road(ipswichID, "Ipswich", true, "i")}, true) // Beverly's old entry stays
 			time.Sleep(time.Second)
 			w.SetVillageRoads([]VillageRoad{road(ipswichID, "Ipswich", true, "i")}, true) // and is dropped
@@ -160,7 +164,7 @@ func TestTheSignFollowsTheRoad(t *testing.T) {
 				t.Errorf("%d roads are kept", n)
 			}
 			wait(t, w, time.Hour)
-			says(shut)
+			says(none)
 			leadTo(t, w, "post1")
 			tick(t, w)
 			if _, ok := w.KnownVillages[beverlyID]; ok || w.KnownVillages[ipswichID].Name != "Ipswich" {
@@ -196,6 +200,26 @@ func TestTheSignFollowsTheRoad(t *testing.T) {
 			wait(t, w, RoadTickInterval)
 			says(open)
 		}},
+		"the road is parted while it is impassable, and joined again": {row: 16, shut: true, run: func(t *testing.T, w *World, says func(string), leave func(error)) {
+			w.SetVillageRoads(nil, true)
+			tick(t, w)
+			says(none) // it was shut for long enough already
+			list(w, false, "")
+			wait(t, w, time.Hour)
+			says(none)
+			list(w, true, "b")
+			tick(t, w)
+			says(open)
+		}},
+		"our restart, and the road was parted meanwhile": {row: 16, run: func(t *testing.T, w *World, says func(string), leave func(error)) {
+			w.neighbors.now.Store(nil)
+			w.LoadedAt = time.Now()
+			w.SetVillageRoads(nil, true)
+			tick(t, w)
+			says(open)
+			wait(t, w, RoadNewsDelay)
+			says(none)
+		}},
 		"the neighbor gets another name": {row: 15, run: func(t *testing.T, w *World, says func(string), leave func(error)) {
 			w.SetVillageRoads([]VillageRoad{road(beverlyID, "Wenham", true, "a")}, true)
 			tick(t, w)
@@ -211,8 +235,12 @@ func TestTheSignFollowsTheRoad(t *testing.T) {
 		t.Run(fmt.Sprintf("row %d: %s", c.row, name), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				w := signWorld(t)
-				list(w, !c.shut, "a")
+				list(w, true, "a")
 				leadTo(t, w, "post1", beverlyID)
+				if c.shut {
+					list(w, false, "")
+					wait(t, w, RoadNewsDelay)
+				}
 				says := func(want string) {
 					t.Helper()
 					if got := RoadSignWords(w.VillageObjects["post1"], w.KnownVillages); got != want {
@@ -244,35 +272,25 @@ func TestSetRoadSign(t *testing.T) {
 	w.Subscribe(SubscriberFunc(func(_ *World, e Event) { events = append(events, e) }))
 	refuse := func(id VillageObjectID, want error, ids ...string) {
 		t.Helper()
-		if _, err := SetRoadSign(id, ids, time.Now()).Fn(w); !errors.Is(err, want) {
+		if _, err := SetRoadSign(id, ids, false, time.Now()).Fn(w); !errors.Is(err, want) {
 			t.Errorf("%s to %v: %v, want %v", id, ids, err, want)
 		}
 	}
-	refuse("post1", ErrBadSignVillages, beverlyID) // never a link
 	w.SetVillageRoads([]VillageRoad{
 		road(beverlyID, "Beverly", true, "b"), road(ipswichID, "Ipswich", false, ""), road("", "Lynn", false, ""),
 		road(lynnID, "Not A Village Of Ours", true, "x"), road("no uuid", "Wenham", true, "x"),
 	}, true)
-	refuse("post1", ErrBadSignVillages, lynnID) // left out of the list, for its name
 	refuse("post1", ErrBadSignVillages, "")
 	refuse("post1", ErrBadSignVillages, salemID)
-	w.settleRoads(time.Now())
+	if len(w.KnownVillages) != 2 {
+		t.Errorf("known are %v", w.KnownVillages) // two of the list are left out, for the name and the id
+	}
 	many := []string{"abcdef00-0000-4000-8000-000000000000"}
 	for i := range MaxSignVillages {
 		many = append(many, fmt.Sprintf("abcdef00-0000-4000-8000-00000000000%d", i+1))
 	}
-	for _, id := range many {
-		w.KnownVillages[id] = KnownVillage{Name: "Andover"}
-	}
-	w.VillageObjects["post3"] = &VillageObject{ID: "post3", AssetID: "post", LeadsTo: slices.Clone(many)} // so that the names stay
 	refuse("post1", ErrBadSignVillages, many[0], strings.ToUpper(many[0]))
 	refuse("post1", ErrBadSignVillages, many...)
-	if _, err := SetRoadSign("post2", many[1:], time.Now()).Fn(w); err != nil {
-		t.Errorf("%d villages: %v", MaxSignVillages, err)
-	}
-	delete(w.VillageObjects, "post3")
-	leadTo(t, w, "post2")
-	events = nil
 	refuse("lamp", ErrNotASign, beverlyID)
 	refuse("tavern", ErrNotASign, beverlyID)
 	refuse("nothing", ErrVillageObjectNotFound, beverlyID)
@@ -288,8 +306,8 @@ func TestSetRoadSign(t *testing.T) {
 		name, words string
 	}{
 		{[]string{beverlyID}, "Beverly road", "The Beverly road"},
-		{[]string{ipswichID}, "Ipswich road", "The Ipswich road is impassable"},
-		{[]string{ipswichID, beverlyID}, "Ipswich and Beverly road", "The Ipswich and Beverly road. The way to Ipswich is impassable"},
+		{[]string{ipswichID}, "Ipswich road", "The road to Ipswich is not open yet"},
+		{[]string{ipswichID, beverlyID}, "Ipswich and Beverly road", "The Ipswich and Beverly road. The way to Ipswich is not open yet"},
 		{nil, "", ""},
 	} {
 		events = nil
@@ -317,7 +335,7 @@ func TestSetRoadSign(t *testing.T) {
 	if err := w.JourneyTo(beverlyID); err != nil {
 		t.Errorf("one shut village shuts the other: %v", err)
 	}
-	if err := w.JourneyTo(ipswichID); err != ErrRoadImpassable {
+	if err := w.JourneyTo(ipswichID); err != ErrNoRoadYet {
 		t.Errorf("to Ipswich: %v", err)
 	}
 	if _, err := SetVillageObjectDisplayName("post1", "Old Path").Fn(w); err != ErrSignNamesItself {
@@ -369,8 +387,8 @@ func TestArrivalPlace(t *testing.T) {
 	arrives("no sign", "")
 	leadTo(t, w, "post2", beverlyID)
 	arrives("one sign", "post2")
-	leadTo(t, w, "post1", beverlyID)
-	arrives("two signs", "post1")
+	awayDo(t, w, SetRoadSign("post1", []string{beverlyID}, true, time.Now()))
+	arrives("the other sign", "post1")
 	w.VillageObjects["post1"].Pos = WorldPos{X: 40 * TileSize, Y: 40 * TileSize}
 	arrives("it has moved", "post1")
 	w.VillageObjects["post1"].Pos = TilePos{X: 40, Y: land.Y + land.H - 1}.Center()
@@ -405,9 +423,7 @@ func TestArrivalPlace(t *testing.T) {
 			}
 		}
 	}
-	arrives("no way from the first one", "post2")
-	leadTo(t, w, "post2")
-	arrives("no way from the only one", "")
+	arrives("no way from it", "")
 
 	if got := w.SignTo(beverlyID, TilePos{}); got == nil || got.ID != "post1" || w.SignTo(ipswichID, TilePos{}) != nil {
 		t.Errorf("the sign: %v", got)
@@ -431,15 +447,15 @@ func TestGuestArrivesAtTheSign(t *testing.T) {
 // Rows 18 to 20, with move_to by each of the names.
 func TestWalkingToASign(t *testing.T) {
 	w := signWorld(t)
-	w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", true, "b"), road(ipswichID, "Ipswich", true, "i")}, true)
+	w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", true, "b"), road(ipswichID, "Ipswich", true, "i"), road(lynnID, "Lynn", true, "l")}, true)
 	leadTo(t, w, "post1", beverlyID)
-	leadTo(t, w, "post2", beverlyID, ipswichID)
+	leadTo(t, w, "post2", ipswichID, lynnID)
 	a := bnActor("", "")
 	a.Kind, a.State = KindNPCShared, StateIdle
 	w.Actors[a.ID] = a
 	for name, want := range map[string]VillageObjectID{
 		"the Beverly road": "post1", "beverly": "post1", "the road to Beverly": "post1", "post1": "post1",
-		"the road to Ipswich": "post2", "The Beverly and Ipswich road": "post2",
+		"the road to Ipswich": "post2", "The Ipswich and Lynn road": "post2",
 	} {
 		a.MoveIntent = nil
 		if _, err := MoveToDestination(a.ID, name, nil, RememberedPlaces{}, time.Now()).Fn(w); err != nil {
@@ -456,7 +472,7 @@ func TestWalkingToASign(t *testing.T) {
 	a.MoveIntent = nil
 	awayDo(t, w, MoveToDestination(a.ID, "post1", nil, RememberedPlaces{}, time.Now()))
 	awayDo(t, w, MoveVillageObject("post1", 3*TileSize, 6*TileSize))
-	leadTo(t, w, "post1", ipswichID)
+	leadTo(t, w, "post1", andoverVillageID)
 	walk := func() {
 		t.Helper()
 		for range 200 {
@@ -479,7 +495,7 @@ func TestWalkingToASign(t *testing.T) {
 	awayDo(t, w, MoveToDestination(a.ID, "post2", nil, RememberedPlaces{}, time.Now()))
 	awayDo(t, w, DeleteVillageObject("post2"))
 	walk()
-	if len(a.Notices) != 1 || a.Notices[0].Data.Line() != "You gave up your walk to the Beverly and Ipswich road: the signpost there has been taken down." {
+	if len(a.Notices) != 1 || a.Notices[0].Data.Line() != "You gave up your walk to the Ipswich and Lynn road: the signpost there has been taken down." {
 		t.Errorf("he reads %+v", a.Notices)
 	}
 }
@@ -506,6 +522,11 @@ func TestRoadNews(t *testing.T) {
 		asleep := person("asleep", 20, func(a *Actor) { a.State = StateSleeping })
 		inside := person("inside", 20, func(a *Actor) { a.InsideStructureID = "tavern" })
 		duck := person("duck", 20, func(a *Actor) { a.Kind = KindDecorative })
+		list(true, "a")
+		tick(t, w)
+		list(false, "")
+		time.Sleep(RoadNewsDelay)
+		near.RoadNews = nil
 		constable := person("constable", -50, func(a *Actor) { a.Attributes = map[string][]byte{AttrConstable: nil} })
 		tick(t, w)
 		for _, a := range []*Actor{far, asleep, inside, duck} {
@@ -515,7 +536,7 @@ func TestRoadNews(t *testing.T) {
 		}
 		first := time.Now()
 		for _, a := range []*Actor{near, constable} {
-			if got := a.RoadNews[beverlyID]; got != (RoadNews{AsOf: first}) { // the sign never said anything else
+			if got := a.RoadNews[beverlyID]; got != (RoadNews{AsOf: first, ChangedAt: first.UTC()}) {
 				t.Errorf("%s knows %+v", a.ID, got)
 			}
 		}
@@ -531,7 +552,7 @@ func TestRoadNews(t *testing.T) {
 			}
 		}
 		tellRoadNews(w, h, near, "They say the BEVERLY road is shut, friend.")
-		if got := far.RoadNews[beverlyID]; got != (RoadNews{AsOf: first, Told: true}) || len(asleep.RoadNews) > 0 {
+		if got := far.RoadNews[beverlyID]; got != (RoadNews{AsOf: first, Told: true, ChangedAt: first.UTC()}) || len(asleep.RoadNews) > 0 {
 			t.Errorf("far was told %+v", got)
 		}
 
@@ -604,6 +625,9 @@ func TestBeyondTheEdge(t *testing.T) {
 	w.VillageObjects["post2"].Pos = TilePos{X: 0, Y: land.Y + land.H - 30}.Center()
 	w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", false, ""), road(ipswichID, "Ipswich", true, "i")}, true)
 	leadTo(t, w, "post1", beverlyID)
+	asks(land.X-1, 0, EdgeRoad, "The road to Beverly is not open yet.")
+	asks(0, land.Y-1, EdgeWoods, "There are only woods that way.")
+	w.KnownVillages[beverlyID] = KnownVillage{Name: "Beverly"}
 	leadTo(t, w, "post2", ipswichID)
 	w.VillageObjects["post2"].Pos = TilePos{X: land.X + 1, Y: 5}.Center()
 	asks(land.X-1, 5, EdgeRoad, "The Ipswich road.") // the nearer one, not the first by id
@@ -698,5 +722,98 @@ func TestSaysHowTheRoadIs(t *testing.T) {
 		if got := saysHowTheRoadIs(c.text, c.village); got != c.want {
 			t.Errorf("%q of %s: %v", c.text, c.village, got)
 		}
+	}
+}
+
+// Row 32: a sign to a village to which there is no road yet. It is not "impassable", and
+// nobody talks of it.
+func TestNoRoadYet(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := signWorld(t)
+		constable := &Actor{ID: "constable", Kind: KindNPCShared, State: StateIdle, Attributes: map[string][]byte{AttrConstable: nil}}
+		w.Actors[constable.ID] = constable
+		is := func(name, words string, journey error) {
+			t.Helper()
+			o := w.VillageObjects["post1"]
+			if got := RoadSignWords(o, w.KnownVillages); o.DisplayName != name || got != words || w.JourneyTo(beverlyID) != journey {
+				t.Errorf("%q says %q, and a journey %v; want %q, %q, %v", o.DisplayName, got, w.JourneyTo(beverlyID), name, words, journey)
+			}
+		}
+		// Only the id is known, and there is no link at all.
+		got := leadTo(t, w, "post1", beverlyID)
+		if want := []SignRoad{{VillageID: beverlyID, NoRoad: true}}; got.Words != "This road is not open yet" || !slices.Equal(SignRoads(w.VillageObjects["post1"], w.KnownVillages), want) {
+			t.Errorf("%+v", got)
+		}
+		wait(t, w, time.Hour)
+		is("road out of the village", "This road is not open yet", ErrNoRoadYet)
+		// The coordinator lists it, and its road has never been open.
+		w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", false, "")}, true)
+		wait(t, w, time.Hour)
+		is("Beverly road", "The road to Beverly is not open yet", ErrNoRoadYet)
+		tellRoadNews(w, &Huddle{Members: map[ActorID]struct{}{constable.ID: {}}}, &Actor{RoadNews: map[string]RoadNews{beverlyID: {AsOf: time.Now()}}}, "Beverly is shut.")
+		if len(constable.RoadNews) > 0 {
+			t.Errorf("the constable knows of a road that is not there: %v", constable.RoadNews)
+		}
+		// It opens: at once, and from then on it can be impassable.
+		w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", true, "b")}, true)
+		tick(t, w)
+		is("Beverly road", "The Beverly road", nil)
+		if news := constable.RoadNews[beverlyID]; !news.Open || news.ChangedAt.IsZero() {
+			t.Errorf("the constable knows %+v", news)
+		}
+		w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", false, "")}, true)
+		is("Beverly road", "The Beverly road", ErrRoadImpassable)
+		wait(t, w, RoadNewsDelay)
+		is("Beverly road", "The Beverly road is impassable", ErrRoadImpassable)
+
+		// Without its sign, a village of which only the id is known is forgotten.
+		leadTo(t, w, "post2", lynnID)
+		leadTo(t, w, "post2")
+		tick(t, w)
+		if _, known := w.KnownVillages[lynnID]; known {
+			t.Errorf("known are %v", w.KnownVillages)
+		}
+	})
+}
+
+func TestWordsOfAMixedSign(t *testing.T) {
+	known := map[string]KnownVillage{"o": {Name: "Beverly", Open: true}, "s": {Name: "Ipswich"}, "n": {Name: "Lynn", NoRoad: true}, "id": {NoRoad: true}}
+	for want, ids := range map[string][]string{
+		"The Beverly and Ipswich road. The way to Ipswich is impassable":                                            {"o", "s"},
+		"The Beverly, Ipswich and Lynn road. The way to Lynn is not open yet, and the way to Ipswich is impassable": {"o", "s", "n"},
+		"The Ipswich and Lynn road. The way to Lynn is not open yet, and the way to Ipswich is impassable":          {"s", "n"},
+		"The Beverly road": {"o", "id"},
+	} {
+		if got := RoadSignWords(&VillageObject{LeadsTo: ids}, known); got != want {
+			t.Errorf("%v: %q, want %q", ids, got, want)
+		}
+	}
+}
+
+// Row 22: one sign for each village. A second one is refused, or takes the connection over.
+func TestOneSignForEachVillage(t *testing.T) {
+	w := signWorld(t)
+	w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", true, "b"), road(ipswichID, "Ipswich", true, "i")}, true)
+	leadTo(t, w, "post1", beverlyID, ipswichID)
+	leadTo(t, w, "post1", ipswichID, beverlyID) // the same sign may say it again, in another order
+
+	_, err := SetRoadSign("post2", []string{lynnID, beverlyID}, false, time.Now()).Fn(w)
+	var elsewhere *SignElsewhereError
+	if !errors.As(err, &elsewhere) || *elsewhere != (SignElsewhereError{VillageID: beverlyID, SignID: "post1", SignName: "Ipswich and Beverly road", At: TilePos{X: 20}}) {
+		t.Fatalf("a second sign: %v", err)
+	}
+	if _, known := w.KnownVillages[lynnID]; known || w.VillageObjects["post2"].IsRoadSign() {
+		t.Error("the refusal has changed something")
+	}
+
+	before := w.VillageObjects["post1"].LeadsTo
+	got := awayDo(t, w, SetRoadSign("post2", []string{beverlyID}, true, time.Now())).(SetRoadSignResult)
+	if !slices.Equal(got.MovedFrom, []VillageObjectID{"post1"}) || got.Words != "The Beverly road" ||
+		w.VillageObjects["post1"].DisplayName != "Ipswich road" || !slices.Equal(before, []string{ipswichID, beverlyID}) {
+		t.Errorf("moved: %+v, %q, and the old list is %v", got, w.VillageObjects["post1"].DisplayName, before)
+	}
+	awayDo(t, w, SetRoadSign("post2", []string{ipswichID, beverlyID}, true, time.Now()))
+	if o := w.VillageObjects["post1"]; o.IsRoadSign() || o.DisplayName != "" {
+		t.Errorf("the old sign still leads to %v as %q", o.LeadsTo, o.DisplayName)
 	}
 }

@@ -45,7 +45,7 @@ func (e *connected) putSign(to string) (sign sim.VillageObjectID, road sim.TileP
 			return "", err
 		}
 		id := made.(sim.CreateObjectResult).Object.ID
-		_, err = sim.SetRoadSign(id, []string{to}, time.Now()).Fn(w)
+		_, err = sim.SetRoadSign(id, []string{to}, false, time.Now()).Fn(w)
 		return id, err
 	})
 	return sign, road

@@ -85,7 +85,7 @@ func TestRoadSign(t *testing.T) {
 
 	var roads RoadsDTO
 	get("/api/village/roads", &roads)
-	if want := []RoadVillageDTO{{beverlyID, "Beverly", true, true}, {ipswichID, "Ipswich", false, false}}; !slices.Equal(roads.Villages, want) || len(roads.Signs) > 0 {
+	if want := []RoadVillageDTO{{beverlyID, "Beverly", true, true, false}, {ipswichID, "Ipswich", false, false, true}}; !slices.Equal(roads.Villages, want) || len(roads.Signs) > 0 {
 		t.Errorf("roads: %+v", roads)
 	}
 
@@ -122,6 +122,24 @@ func TestRoadSign(t *testing.T) {
 				t.Errorf("an ordinary post again = %d %s", rec.Code, rec.Body)
 			}
 		}
+	}
+
+	// A second sign to Beverly is refused with the first one, and move takes it over and back.
+	do(t, w, sim.Command{Fn: func(w *sim.World) (any, error) {
+		w.VillageObjects["second"] = &sim.VillageObject{ID: "second", AssetID: "post", Pos: sim.TilePos{X: 40, Y: 40}.Center()}
+		return nil, nil
+	}})
+	second := `{"object_id":"second","village_ids":["` + beverlyID + `"]`
+	var conflict map[string]any
+	rec := postReq(t, h, editor, "tok", second+"}")
+	if err := json.Unmarshal(rec.Body.Bytes(), &conflict); err != nil || rec.Code != http.StatusConflict || conflict["code"] != "other_sign" || conflict["sign_id"] != "sign" || conflict["village_id"] != beverlyID {
+		t.Errorf("a second sign = %d %s", rec.Code, rec.Body)
+	}
+	if rec := postReq(t, h, umbilical, "tok", second+`,"move":true}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"moved_from":["sign"]`) {
+		t.Errorf("moved = %d %s", rec.Code, rec.Body)
+	}
+	if rec := postReq(t, h, editor, "tok", `{"object_id":"sign","village_ids":["`+beverlyID+`"],"move":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("moved back = %d %s", rec.Code, rec.Body)
 	}
 
 	land := sim.StartArea()
@@ -177,8 +195,8 @@ func TestWalkBeyondTheEdge(t *testing.T) {
 	if rec := postReq(t, h, bridgeBase+"object/set-leads-to", "tok", `{"object_id":"sign","village_ids":["`+ipswichID+`"]}`); rec.Code != http.StatusOK {
 		t.Fatal(rec.Body)
 	}
-	asks(land.X-3, 11, `{"code":"road","error":"The Ipswich road is impassable."}`)
-	asks(5, land.Y-2, `{"code":"woods","error":"There are only woods that way. The Ipswich road leaves the village to the west."}`)
+	asks(land.X-3, 11, `{"code":"road","error":"The road to Ipswich is not open yet."}`)
+	asks(5, land.Y-2, `{"code":"woods","error":"There are only woods that way."}`)
 }
 
 func TestRoadSignFrame(t *testing.T) {
