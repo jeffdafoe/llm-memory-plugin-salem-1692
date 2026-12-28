@@ -5,6 +5,9 @@
 
 BEGIN;
 
+-- Nobody can make the village bigger between the check and the change.
+LOCK TABLE public.village_terrain IN ACCESS EXCLUSIVE MODE;
+
 DO $$
 BEGIN
     -- To run this twice does nothing the second time.

@@ -271,6 +271,11 @@ func _test_other_land_rebuilds_the_mask() -> void:
     var light: PointLight2D = _shade.woods_light
     _check("the texture has the new size", light.texture.get_width() == stub.map_width)
     _check("the light sits on the new centre", light.position.is_equal_approx(Vector2((26 - 10) * 32.0, (15 - 5) * 32.0)))
+    # Land of the same size elsewhere, with the tree on the same place in it.
+    stub.pad_x += 3
+    stub.placed_objects["t1"].position.x -= 3 * 32.0
+    _shade.refresh_woods()
+    _check("the light moves with the land", light.position.is_equal_approx(Vector2((26 - 13) * 32.0, (15 - 5) * 32.0)))
     _teardown_world(stub)
     _done()
 

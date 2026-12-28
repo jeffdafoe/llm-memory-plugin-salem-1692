@@ -130,10 +130,11 @@ func tree_tiles() -> Array[Vector2i]:
                 int(floor(node.position.y / TILE)) + world.pad_y))
     return out
 
-## Rebuild the woods mask when the set of tree tiles or the land's size changed.
+## Rebuild the woods mask when the set of tree tiles or the land's place or size changed.
 func refresh_woods() -> void:
     var tiles := tree_tiles()
-    var signature := "%dx%d:%d:%s" % [world.map_width, world.map_height, tiles.size(), tiles]
+    var land := Rect2i(world.pad_x, world.pad_y, world.map_width, world.map_height)
+    var signature := "%s:%d:%s" % [land, tiles.size(), tiles]
     if signature == _trees_signature:
         return
     _trees_signature = signature

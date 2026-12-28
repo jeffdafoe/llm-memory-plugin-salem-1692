@@ -183,7 +183,8 @@ func TestTheSameVillageOnLargerLand(t *testing.T) {
 // Travelers and their carts come in and go out where a road meets the edge of the land,
 // wherever that is.
 func TestRoadsAtTheEdgeOfAnyLand(t *testing.T) {
-	land := Area{X: -30, Y: -12, W: 60, H: 40}
+	// So large that no road is near two edges.
+	land := Area{X: -60, Y: -50, W: 120, H: 100}
 	w := &World{Terrain: &Terrain{Area: land, Data: slices.Repeat([]byte{TerrainDarkGrass}, land.Size())}}
 	for _, road := range []struct {
 		name  string
@@ -191,10 +192,10 @@ func TestRoadsAtTheEdgeOfAnyLand(t *testing.T) {
 		edge  GridPoint // the north-west tile of the road's last block
 		in    cartHeading
 	}{
-		{"north", func(n int) GridPoint { return GridPoint{X: -5, Y: land.Y + n} }, GridPoint{X: -5, Y: -12}, 1},
-		{"south", func(n int) GridPoint { return GridPoint{X: 9, Y: 27 - n} }, GridPoint{X: 9, Y: 26}, 3},
-		{"west", func(n int) GridPoint { return GridPoint{X: land.X + n, Y: 3} }, GridPoint{X: -30, Y: 3}, 0},
-		{"east", func(n int) GridPoint { return GridPoint{X: 29 - n, Y: 14} }, GridPoint{X: 28, Y: 14}, 2},
+		{"north", func(n int) GridPoint { return GridPoint{X: -5, Y: -50 + n} }, GridPoint{X: -5, Y: -50}, 1},
+		{"south", func(n int) GridPoint { return GridPoint{X: 9, Y: 49 - n} }, GridPoint{X: 9, Y: 48}, 3},
+		{"west", func(n int) GridPoint { return GridPoint{X: -60 + n, Y: 3} }, GridPoint{X: -60, Y: 3}, 0},
+		{"east", func(n int) GridPoint { return GridPoint{X: 59 - n, Y: -4} }, GridPoint{X: 58, Y: -4}, 2},
 	} {
 		t.Run(road.name, func(t *testing.T) {
 			one := &World{Terrain: onLand(w.Terrain, land, 0)}
@@ -222,10 +223,29 @@ func TestRoadsAtTheEdgeOfAnyLand(t *testing.T) {
 				t.Fatal(err)
 			}
 			at, ok := pickEdgeTileReaching(one, grid, oldrand.New(oldrand.NewSource(1)), func(GridPoint) bool { return true })
-			if first := road.tiles(0); !ok || at.X != first.X && at.Y != first.Y || one.Terrain.Data[land.Index(at.X, at.Y)] != TerrainDirt {
-				t.Errorf("a traveler comes in at %v (%v), want the road's end %v", at, ok, first)
+			first := road.tiles(0) // the road is two tiles wide
+			second := GridPoint{X: first.X + 1, Y: first.Y}
+			if road.in%2 == 0 {
+				second = GridPoint{X: first.X, Y: first.Y + 1}
+			}
+			if !ok || at != first && at != second {
+				t.Errorf("a traveler comes in at %v (%v), want %v or %v", at, ok, first, second)
 			}
 		})
+	}
+}
+
+// Land of one row or one column has a way for people and no room for a cart.
+func TestNoCartOnLandOfOneRow(t *testing.T) {
+	for _, land := range []Area{{X: -3, Y: 2, W: 12, H: 1}, {X: 4, Y: -6, W: 1, H: 12}, {W: 1, H: 1}} {
+		w := &World{Terrain: &Terrain{Area: land, Data: slices.Repeat([]byte{TerrainDirt}, land.Size())}}
+		ground, err := newCartGround(w, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ends := roadEnds(ground); len(ends) != 0 {
+			t.Errorf("%+v: a cart comes in at %v", land, ends)
+		}
 	}
 }
 

@@ -239,7 +239,9 @@ func TestNumbers(t *testing.T) {
 
 // The numbers of a village that has grown to the north and the west go on below 0.
 func TestNumbersBelowZero(t *testing.T) {
-	v, err := New(Land{X: -73, Y: -25, W: 300, H: 200, Tiles: bytes.Repeat([]byte{sim.TerrainLightGrass}, 300*200)}, []Thing{
+	tiles := bytes.Repeat([]byte{sim.TerrainLightGrass}, 300*200)
+	tiles[(-4+25)*300+(-9+73)] = sim.TerrainDeepWater // tile (-9, -4)
+	v, err := New(Land{X: -73, Y: -25, W: 300, H: 200, Tiles: tiles}, []Thing{
 		{ID: "a", Kind: KindBuilding, Area: Rect{X: -30, Y: -12, W: 4, H: 3}},
 	})
 	if err != nil {
@@ -263,7 +265,7 @@ func TestNumbersBelowZero(t *testing.T) {
 		}
 	}
 	if len(columns) < 3 || columns[0] < p.Part.X || columns[0] >= 0 || !slices.Contains(columns, 0) {
-		t.Errorf("lines at the columns %v", columns)
+		t.Fatalf("lines at the columns %v", columns)
 	}
 	step := columns[1] - columns[0]
 	for i, x := range columns {
@@ -280,6 +282,19 @@ func TestNumbersBelowZero(t *testing.T) {
 	}
 	if at := pixel(-28, -11); img.ColorIndexAt(at.X, at.Y) != inkBuilding {
 		t.Error("the building is not where it stands")
+	}
+	part, err := v.Draw(Options{Part: Rect{X: -10, Y: -5, W: 3, H: 3}, Scale: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 9 {
+		want := uint8(sim.TerrainLightGrass)
+		if i == 4 { // the middle one of the part
+			want = sim.TerrainDeepWater
+		}
+		if got := part.ColorIndexAt(i%3, i/3); got != want {
+			t.Errorf("pixel %d of the part has the color %d, want %d", i, got, want)
+		}
 	}
 	if _, err := v.Plan(Options{Part: Rect{X: -90, Y: 0, W: 10, H: 10}}); !errors.Is(err, ErrChoice) {
 		t.Errorf("a part west of the land: %v", err)

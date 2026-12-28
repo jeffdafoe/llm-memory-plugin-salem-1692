@@ -706,9 +706,19 @@ func TestValidateObjectPosition(t *testing.T) {
 			t.Errorf("non-finite %v: status=%d msg=%q, want 400 + msg", bad, status, msg)
 		}
 	}
-	farX := float64(sim.StartMapW-sim.PadX)*sim.TileSize + 1
-	if status, _ := positionOnLand(sim.StartArea(), farX, 0); status != http.StatusUnprocessableEntity {
-		t.Errorf("off-map x: status=%d, want 422", status)
+	// Up to the last pixel of the land, and not on the first one after it.
+	for _, land := range []sim.Area{sim.StartArea(), {X: -7, Y: -9, W: 120, H: 160}} {
+		from, to := land.Pixels()
+		for _, in := range []sim.WorldPos{from, {X: to.X - 0.1, Y: to.Y - 0.1}} {
+			if status, _ := positionOnLand(land, in.X, in.Y); status != 0 || !land.Has(in.Tile().X, in.Tile().Y) {
+				t.Errorf("%+v: %v is on the land: status=%d", land, in, status)
+			}
+		}
+		for _, off := range []sim.WorldPos{{X: to.X, Y: from.Y}, {X: from.X, Y: to.Y}, {X: from.X - 0.1, Y: from.Y}, {X: from.X, Y: from.Y - 0.1}} {
+			if status, _ := positionOnLand(land, off.X, off.Y); status != http.StatusUnprocessableEntity || land.Has(off.Tile().X, off.Tile().Y) {
+				t.Errorf("%+v: %v is off the land: status=%d", land, off, status)
+			}
+		}
 	}
 }
 

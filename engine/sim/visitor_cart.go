@@ -82,6 +82,9 @@ func hitchingPostNear(w *World, sid StructureID) (VillageObjectID, bool) {
 func roadEnds(ground *cartGround) map[GridPoint]cartHeading {
 	ends := map[GridPoint]cartHeading{}
 	add := func(p GridPoint, in cartHeading) {
+		if !ground.holdsBlock(p) {
+			return // land that is one tile wide has no room for a cart
+		}
 		for _, t := range cartBlockTiles(p) {
 			if !ground.road[ground.Index(t.X, t.Y)] {
 				return

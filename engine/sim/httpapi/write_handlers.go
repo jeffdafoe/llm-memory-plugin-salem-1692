@@ -893,7 +893,7 @@ func positionOnLand(land sim.Area, x, y float64) (int, string) {
 		return http.StatusBadRequest, "position must be a finite coordinate"
 	}
 	from, to := land.Pixels()
-	if x < from.X || x > to.X || y < from.Y || y > to.Y {
+	if x < from.X || x >= to.X || y < from.Y || y >= to.Y {
 		return http.StatusUnprocessableEntity, "position is outside the map"
 	}
 	return 0, ""
