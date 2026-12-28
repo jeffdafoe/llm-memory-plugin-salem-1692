@@ -2316,8 +2316,10 @@ func loadActorSurnames(w *World) map[string]bool {
 // predicate names — rather than testing Kind, so the two cannot drift even if
 // some future path sets llm_memory_agent or login_username without
 // recomputing Kind.
+//
+// People who are away count as well (World.everybody): their rows are in the same table.
 func displayNameInUse(w *World, name string) bool {
-	for _, a := range w.Actors {
+	for _, a := range w.everybody() {
 		if ActorIsDriven(a) && a.DisplayName == name {
 			return true
 		}
@@ -2333,7 +2335,7 @@ func displayNameInUse(w *World, name string) bool {
 // displayNameInUse is for, and it is the one that mirrors the database
 // constraint.
 func displayNameInUseAny(w *World, name string) bool {
-	for _, a := range w.Actors {
+	for _, a := range w.everybody() {
 		if a != nil && a.DisplayName == name {
 			return true
 		}

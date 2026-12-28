@@ -212,7 +212,7 @@ func LoadWorld(ctx context.Context, repo sim.Repository, requireAllImpl bool) (*
 		return nil, err
 	}
 	if actorsLoaded {
-		w.Actors = actors
+		w.PlaceLoadedActors(actors)
 	}
 
 	env, phase, settings, envErr := repo.Environment.Load(ctx)
@@ -316,6 +316,7 @@ func LoadWorld(ctx context.Context, repo sim.Repository, requireAllImpl bool) (*
 	//     actor with structure refs the moment Structures is tolerated
 	//     empty.
 	if actorsLoaded && huddlesLoaded {
+		dropAwayHuddleMembers(w.Huddles, w.AwayActors)
 		// Slice 11 carry-forward: rebuild actor.CurrentHuddleID from
 		// canonical Huddle.Members.
 		if err := reconcileActorHuddleMembership(w.Actors, w.Huddles); err != nil {
@@ -337,6 +338,9 @@ func LoadWorld(ctx context.Context, repo sim.Repository, requireAllImpl bool) (*
 		// No peer aggregate needed (works from each actor's own Attributes);
 		// best-effort by design — never fails the load.
 		rebuildActorAttributeProjections(w.Actors)
+		// The trade of somebody who is away too (LLM-1542): he may come home before the
+		// next start, and then he is a keeper with a shop and stock to order.
+		rebuildActorAttributeProjections(w.AwayActors)
 
 		// LLM-77 carry-forward: seed each NPC owner's a-priori known places
 		// (owned gatherable sources + home/work anchors) into the durable
@@ -344,6 +348,7 @@ func LoadWorld(ctx context.Context, repo sim.Repository, requireAllImpl bool) (*
 		// (never clobbers); ownership is re-derived from live state each load,
 		// so an owner knows its sources even on a fresh DB with no rows yet.
 		sim.SeedOwnedKnownPlaces(w.Actors, w.VillageObjects, time.Now().UTC())
+		sim.SeedOwnedKnownPlaces(w.AwayActors, w.VillageObjects, time.Now().UTC())
 	}
 
 	// Post-load housekeeping shared with sim.LoadWorld (index rebuild,
@@ -472,6 +477,24 @@ func checkSceneHuddleRefs(scenes map[sim.SceneID]*sim.Scene, huddles map[sim.Hud
 		}
 	}
 	return nil
+}
+
+// dropAwayHuddleMembers takes the people who are away out of the saved conversations
+// (LLM-1542). This engine never saves one there. An engine from before actor.presence
+// does, when it was started again after a rollback and let him walk about; and the check
+// below stops the start at a member who is not in the village.
+func dropAwayHuddleMembers(huddles map[sim.HuddleID]*sim.Huddle, away map[sim.ActorID]*sim.Actor) {
+	for hid, h := range huddles {
+		if h == nil {
+			continue
+		}
+		for id := range away {
+			if _, in := h.Members[id]; in {
+				log.Printf("pg LoadWorld: %s is away, taking him out of the saved huddle %s", id, hid)
+				delete(h.Members, id)
+			}
+		}
+	}
 }
 
 // reconcileActorHuddleMembership rebuilds actor.CurrentHuddleID from

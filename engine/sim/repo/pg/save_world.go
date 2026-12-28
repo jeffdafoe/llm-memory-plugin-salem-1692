@@ -95,6 +95,12 @@ func SaveWorld(ctx context.Context, repo sim.Repository, cp *sim.CheckpointSnaps
 	if cp == nil {
 		return fmt.Errorf("pg SaveWorld: nil checkpoint snapshot")
 	}
+	// LLM-1542: the people who are away are in the actor table too. Whoever is not written
+	// here is deleted, with his memories.
+	everybody, err := cp.Everybody()
+	if err != nil {
+		return fmt.Errorf("pg SaveWorld: %w", err)
+	}
 
 	tx, err := repo.Begin(ctx)
 	if err != nil {
@@ -129,7 +135,7 @@ func SaveWorld(ctx context.Context, repo sim.Repository, cp *sim.CheckpointSnaps
 	if err := repo.Orders.SaveSnapshot(ctx, tx, cp.Orders); err != nil {
 		return fmt.Errorf("pg SaveWorld: Orders.SaveSnapshot: %w", err)
 	}
-	if err := repo.Actors.SaveSnapshot(ctx, tx, cp.Actors); err != nil {
+	if err := repo.Actors.SaveSnapshot(ctx, tx, everybody); err != nil {
 		return fmt.Errorf("pg SaveWorld: Actors.SaveSnapshot: %w", err)
 	}
 	// LLM-369: the in-flight visitor mirror — the COMPLEMENT of Actors.SaveSnapshot
@@ -170,7 +176,7 @@ func SaveWorld(ctx context.Context, repo sim.Repository, cp *sim.CheckpointSnaps
 	// LLM-1373: the notices nobody has read yet, of residents and travelers. Same Tx as
 	// purses, packs and orders: a crash undoes a change and the notice of it together.
 	if repo.ChangeNotices != nil {
-		if err := repo.ChangeNotices.SaveSnapshot(ctx, tx, sim.StoreNotices(cp.Actors)); err != nil {
+		if err := repo.ChangeNotices.SaveSnapshot(ctx, tx, sim.StoreNotices(everybody)); err != nil {
 			return fmt.Errorf("pg SaveWorld: ChangeNotices.SaveSnapshot: %w", err)
 		}
 	}
