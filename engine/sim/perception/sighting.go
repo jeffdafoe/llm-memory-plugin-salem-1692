@@ -420,6 +420,13 @@ func conversationTexts(p *Payload) []string {
 			out = append(out, u.Text)
 		}
 	}
+	return append(out, speechSinceLastTurn(p)...)
+}
+
+// speechSinceLastTurn collects the speech excerpts carried by this turn's warrants: what
+// others have said to the subject since its last turn.
+func speechSinceLastTurn(p *Payload) []string {
+	var out []string
 	for _, w := range p.Warrants {
 		switch r := w.Reason.(type) {
 		case sim.PCSpeechWarrantReason:

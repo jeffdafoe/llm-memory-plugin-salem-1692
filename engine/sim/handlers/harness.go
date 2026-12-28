@@ -96,6 +96,10 @@ type HarnessConfig struct {
 	// or meets somebody (own_notes.go, LLM-1374). Nil = never.
 	OwnNotes llm.OwnNotesSearcher
 
+	// OwnTrades, when set, reads a villager's trades with somebody who is named to
+	// him and is not there (own_trades.go, LLM-1601). Nil = never.
+	OwnTrades OwnTradesReader
+
 	// Clock is injectable for tests. Zero → time.Now.
 	Clock func() time.Time
 }
@@ -132,6 +136,9 @@ type Harness struct {
 	// each villager was looked up for and shown (own_notes.go, LLM-1374).
 	ownNotes     llm.OwnNotesSearcher
 	ownNotesSeen *ownNotesTracker
+
+	// ownTrades reads a villager's own trades (own_trades.go, LLM-1601); nil = never.
+	ownTrades OwnTradesReader
 
 	clock func() time.Time
 }
@@ -176,6 +183,7 @@ func NewHarness(cfg HarnessConfig) (*Harness, error) {
 		chatSink:                cfg.ChatSink,
 		ownNotes:                cfg.OwnNotes,
 		ownNotesSeen:            newOwnNotesTracker(),
+		ownTrades:               cfg.OwnTrades,
 		clock:                   clk,
 	}, nil
 }
@@ -332,6 +340,10 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 	// After the noop-skip gate, so a turn that is not run makes no search.
 	ownNotes, recordOwnNotes := h.ownNotesFor(ctx, snap, job.actorID, actor, payload)
 	payload.OwnNotes = ownNotes
+
+	// --- his trades with somebody absent who was just named to him (LLM-1601) ---
+	ownTrades := h.ownTradesFor(ctx, snap, job.actorID, payload)
+	payload.OwnTrades = ownTrades
 
 	// --- render (allocates the prompt) ---
 	rendered := perception.Render(payload, h.renderConfig)
@@ -602,7 +614,8 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 			perception.Build(snap.WithActor(job.actorID, self).WithoutOrders(deliveredOrdersThisTick), job.actorID, job.warrants,
 				perception.WithResolvedPayOffers(resolvedPayOfferIDs(resolvedLedgerThisTick)),
 				perception.WithEndedGifts(endedGiftsThisTick),
-				perception.WithOwnNotes(ownNotes)),
+				perception.WithOwnNotes(ownNotes),
+				perception.WithOwnTrades(ownTrades)),
 			h.renderConfig,
 		)
 		ephemeralText = refreshed.EphemeralText

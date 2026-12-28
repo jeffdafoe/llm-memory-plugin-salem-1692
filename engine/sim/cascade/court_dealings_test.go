@@ -3,6 +3,7 @@ package cascade
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,21 +67,7 @@ func TestCourtDealingsReadWhatTheHandlersWrite(t *testing.T) {
 			TerminalState: sim.LaborTerminalStateCompleted, At: next()})
 	})
 
-	var rows []sim.CourtRecordRow
-	for _, r := range rec.snapshot() {
-		if !slices.Contains(sim.CourtDealingKinds, r.ActionType) {
-			continue
-		}
-		raw, err := json.Marshal(r.Payload)
-		if err != nil {
-			t.Fatal(err)
-		}
-		row := sim.CourtRecordRow{At: r.OccurredAt, ActorID: r.ActorID, Kind: r.ActionType}
-		if err := json.Unmarshal(raw, &row.Payload); err != nil {
-			t.Fatal(err)
-		}
-		rows = append(rows, row)
-	}
+	rows := rowsAsRead(t, rec, sim.CourtDealingKinds)
 	matter := &sim.CourtCase{FiledByID: "bob", FiledByName: "Bob", Parties: []sim.CourtParty{{ActorID: "bob", Name: "Bob"}}}
 	got := sim.CourtDealingsFrom(matter, rows, map[sim.ActorID]string{"hannah": "Hannah", "bob": "Bob"}, nil, time.UTC, at)["hannah"]
 	want := []string{
@@ -99,5 +86,80 @@ func TestCourtDealingsReadWhatTheHandlersWrite(t *testing.T) {
 	}
 	if len(got) != 1 || !slices.Equal(got[0].Lines, want) {
 		t.Errorf("Hannah reads %v\nwant %v", got, want)
+	}
+}
+
+// rowsAsRead is what the sink was given, of these kinds, as it comes out of the database.
+func rowsAsRead(t *testing.T, rec *recordingActionLogSink, kinds []sim.ActionType) (rows []sim.CourtRecordRow) {
+	t.Helper()
+	for _, r := range rec.snapshot() {
+		if !slices.Contains(kinds, r.ActionType) {
+			continue
+		}
+		raw, err := json.Marshal(r.Payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := sim.CourtRecordRow{At: r.OccurredAt, ActorID: r.ActorID, Kind: r.ActionType}
+		if err := json.Unmarshal(raw, &row.Payload); err != nil {
+			t.Fatal(err)
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// LLM-1601. The same for a villager who is asked about somebody: both sides of a trade read
+// it from their own rows, and a traveler is found by either.
+func TestOwnTradesReadWhatTheHandlersWrite(t *testing.T) {
+	w, stop := buildActionLogCascadeWorld(t)
+	defer stop()
+	larkin, ok := sim.VisitorPersonaByName("Asa Larkin")
+	if !ok {
+		t.Fatal("Asa Larkin is not a visitor persona")
+	}
+	rec := &recordingActionLogSink{}
+	at := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	next := func() time.Time { at = at.Add(time.Minute); return at }
+	accepted := sim.PayTerminalStateAccepted
+	invokeOnWorld(t, w, func(world *sim.World) {
+		world.SetActionLogSink(rec)
+		world.Actors[larkin.ID] = &sim.Actor{ID: larkin.ID, DisplayName: "Asa Larkin the salt-peddler", VisitorState: &sim.VisitorState{}}
+		handlePayResolvedActionLog(world, &sim.PayWithItemResolved{LedgerID: 1, BuyerID: "hannah", SellerID: "bob", ItemKind: "flour", QtyPerConsumer: 5,
+			Amount: 52, Charged: 52, TerminalState: accepted, At: next()})
+		handlePayResolvedActionLog(world, &sim.PayWithItemResolved{LedgerID: 2, BuyerID: "hannah", SellerID: larkin.ID, ItemKind: "salt", QtyPerConsumer: 2,
+			Amount: 10, Charged: 10, TerminalState: accepted, At: next()})
+		handlePayResolvedActionLog(world, &sim.PayWithItemResolved{LedgerID: 3, BuyerID: larkin.ID, SellerID: "hannah", ItemKind: "stew", QtyPerConsumer: 1,
+			ConsumeNow: true, Amount: 5, Charged: 5, TerminalState: accepted, At: next()})
+		handlePayResolvedActionLog(world, &sim.PayWithItemResolved{LedgerID: 4, BuyerID: "bob", SellerID: "hannah", IsGift: true,
+			PayItems: []sim.ItemKindQty{{Kind: "milk", Qty: 1}}, TerminalState: accepted, At: next()})
+		handlePaidActionLog(world, &sim.Paid{BuyerID: "hannah", SellerID: "bob", Amount: 3, ForText: "ten sacks of salt", At: next()}) // no trade
+	})
+	peddler := sim.TradePartner{ID: larkin.ID, Name: larkin.Name, Traveler: true}
+	for _, c := range []struct {
+		who  sim.ActorID
+		with sim.TradePartner
+		want []string
+	}{
+		{"hannah", sim.TradePartner{ID: "bob", Name: "Bob"}, []string{"9:01 in the morning: You paid Bob 52 coins for 5 flour.", "9:04 in the morning: Bob gave you 1 milk as a gift."}},
+		{"bob", sim.TradePartner{ID: "hannah", Name: "Hannah"}, []string{"9:01 in the morning: Hannah bought 5 flour from you for 52 coins.", "9:04 in the morning: You gave Hannah 1 milk as a gift."}},
+		{"hannah", peddler, []string{"9:02 in the morning: You paid Asa Larkin the salt-peddler 10 coins for 2 salt.", "9:03 in the morning: Asa Larkin the salt-peddler bought 1 stew from you for 5 coins."}},
+		{"bob", peddler, nil},
+	} {
+		var own []sim.CourtRecordRow // the database gives a villager only their own rows
+		for _, r := range rowsAsRead(t, rec, sim.OwnTradeKinds) {
+			if r.ActorID == c.who {
+				own = append(own, r)
+			}
+		}
+		var got []string
+		for _, d := range sim.OwnTradesFrom(own, []sim.TradePartner{c.with}, nil, time.UTC, at) {
+			for _, line := range d.Lines {
+				got = append(got, strings.TrimPrefix(line, "Today (Tuesday), "))
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s about %s reads %q\nwant %q", c.who, c.with.Name, got, c.want)
+		}
 	}
 }

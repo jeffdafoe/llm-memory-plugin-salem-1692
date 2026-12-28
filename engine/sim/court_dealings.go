@@ -288,12 +288,7 @@ func CourtJobStart(starts string) string {
 // courtPaidText is a `paid` row in words: coins, goods or both that went from its owner to
 // the other person, and what came back for them.
 func courtPaidText(in func(mine, theirs string) string, other string, r CourtRecordRow, rows []CourtRecordRow, kinds map[ItemKind]*ItemKindDef) string {
-	amount, price := rowNumber(r.Payload, "amount"), rowNumber(r.Payload, "price")
-	coins := coinCount(amount)
-	if price > amount {
-		coins = fmt.Sprintf("%d of the %s agreed", amount, coinCount(price)) // a deposit
-	}
-	given := courtGiven(kinds, r, coins, "pay_items")
+	given := courtGiven(kinds, r, courtCoinsPaid(r), "pay_items")
 	purpose := rowText(r, "for")
 	_, sale := r.Payload["ledger_id"]
 	_, balance := r.Payload["order_balance"]
@@ -344,6 +339,16 @@ func courtPaidText(in func(mine, theirs string) string, other string, r CourtRec
 		verb = "paid"
 	}
 	return in(fmt.Sprintf("You %s %s %s%s.", verb, other, given, after), fmt.Sprintf("%s %s you %s%s.", other, verb, given, after))
+}
+
+// courtCoinsPaid is the coins of a `paid` row: "10 coins", or for a deposit "5 of the 20
+// coins agreed".
+func courtCoinsPaid(r CourtRecordRow) string {
+	amount, price := rowNumber(r.Payload, "amount"), rowNumber(r.Payload, "price")
+	if price > amount {
+		return fmt.Sprintf("%d of the %s agreed", amount, coinCount(price))
+	}
+	return coinCount(amount)
 }
 
 // courtPaidAhead: the goods of this sale were still to come. A meal that is eaten there and

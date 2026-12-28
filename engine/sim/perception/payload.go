@@ -902,6 +902,14 @@ type Payload struct {
 	// one turn only.
 	OwnNotes []OwnNoteView
 
+	// NamedAbsent are the people who are not here and whom somebody has just named to
+	// the subject (own_trades.go, LLM-1601). Render does not use it: the harness looks
+	// up the subject's trades with them, which are not in the snapshot, and gives them
+	// to Build as OwnTrades.
+	NamedAbsent []sim.TradePartner
+	// OwnTrades are those trades, on that one turn.
+	OwnTrades []sim.CourtDealings
+
 	// Forage surfaces a grower-seller's own forage-to-sell bushes when their
 	// harvested stock of an item is low (< RestockReorderPct of cap) — each low
 	// `forage` RestockEntry, the on-hand/cap, the ripe count across the actor's

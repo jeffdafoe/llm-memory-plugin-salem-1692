@@ -60,3 +60,42 @@ func TestLoadDealings(t *testing.T) {
 		t.Errorf("for a traveler alone: %v, %v", got, err)
 	}
 }
+
+// LLM-1601: a villager's own rows that can be a trade, both sides of it, and no others.
+func TestLoadOwnTrades(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	const (
+		ezekiel = "11111111-1111-1111-1111-111111111111"
+		josiah  = "22222222-2222-2222-2222-222222222222"
+	)
+	seedActorForLog(t, ctx, f.Pool, ezekiel, "Ezekiel Crane")
+	seedActorForLog(t, ctx, f.Pool, josiah, "Josiah Thorne")
+	at := func(h int) time.Time { return loadDayStart.Add(time.Duration(h) * time.Hour) }
+	row := func(h int, who, kind, payload, result string) {
+		t.Helper()
+		insertAgentActionRow(t, ctx, f.Pool, who, kind, "somebody", "", payload, at(h), result)
+	}
+	row(15, ezekiel, "settled", `{"settlement":"carter_buy","counterparty":"Master Whitcombe the carter","text":"sold"}`, "ok")
+	row(9, ezekiel, "paid", `{"recipient_actor_id":"`+josiah+`","amount":35,"for":"5x iron","ledger_id":1}`, "ok")
+	// Left out: the carter's own row, somebody else's, another kind, a sale that a crash
+	// undid, and what lies outside.
+	row(15, "", "paid", `{"recipient_actor_id":"`+ezekiel+`","amount":11}`, "ok")
+	row(9, josiah, "settled", `{"counterparty_actor_id":"`+ezekiel+`","text":"sold"}`, "ok")
+	row(10, ezekiel, "delivered", `{"recipient_actor_id":"`+josiah+`","item":"nail","qty":2}`, "ok")
+	row(10, ezekiel, "settled", `{"counterparty_actor_id":"`+josiah+`","text":"undone"}`, "undone")
+	row(-1, ezekiel, "paid", `{"recipient_actor_id":"`+josiah+`","amount":10}`, "ok")
+	row(24, ezekiel, "paid", `{"recipient_actor_id":"`+josiah+`","amount":11}`, "ok")
+
+	repo := &ActionLogRepo{pool: f.Pool}
+	got, err := repo.LoadOwnTrades(ctx, ezekiel, loadDayStart, at(24))
+	if err != nil {
+		t.Fatalf("LoadOwnTrades: %v", err)
+	}
+	if len(got) != 2 || !got[0].At.Equal(at(9)) || got[0].Kind != sim.ActionTypePaid || !got[1].At.Equal(at(15)) || got[1].Payload["text"] != "sold" {
+		t.Errorf("got %+v", got)
+	}
+	if got, err := repo.LoadOwnTrades(ctx, "vstr-0000beef", loadDayStart, at(24)); err != nil || len(got) != 0 {
+		t.Errorf("for a traveler: %v, %v", got, err)
+	}
+}
