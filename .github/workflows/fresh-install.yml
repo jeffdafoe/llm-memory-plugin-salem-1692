@@ -302,7 +302,11 @@ jobs:
                           sleep 1
                       done
                   }
-                  says() { sudo journalctl -u "$1" --no-pager -o cat | grep -qF "$2"; }
+                  # says UNIT TEXT: in the log since the last call of mark. Not grep -q, which
+                  # ends early: journalctl then fails, and pipefail reports that.
+                  mark() { since="$(sudo journalctl -n 0 --show-cursor --no-pager | sed -n 's/^-- cursor: //p')"; test -n "$since"; }
+                  says() { sudo journalctl -u "$1" --after-cursor "$since" --no-pager -o cat | grep -F "$2" > /dev/null; }
+                  mark
 
                   echo 'coordinator_enabled: true' | sudo tee -a "$settings" > /dev/null
                   sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/coordinator.log"
@@ -330,11 +334,15 @@ jobs:
                   test "$(pid)" = "$before"
 
                   # An engine that is stopped is gone at once, and comes back.
+                  mark
                   sudo systemctl stop salem-engine
                   wait_for 20 says salem-coordinator 'Beverly is not connected any more'
                   sudo systemctl start salem-engine
+                  wait_for 60 says salem-coordinator 'Beverly is connected'
 
+                  mark
                   sudo salem-coordinator revoke Beverly
+                  wait_for 20 says salem-coordinator 'Beverly is not connected any more: "wrong_key"'
                   wait_for 60 says salem-engine 'wrong_key'
                   systemctl is-active salem-engine
 
@@ -349,6 +357,7 @@ jobs:
 
                   # A database from a backup: all keys are invalid.
                   sudo salem-coordinator rekey Beverly > /dev/null
+                  mark
                   sudo systemctl stop salem-coordinator
                   sudo -u postgres psql -q -d salem_coordinator -c "UPDATE state SET stamp = 'of a backup'"
                   sudo systemctl start salem-coordinator

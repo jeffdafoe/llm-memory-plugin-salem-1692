@@ -249,6 +249,7 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, in login) (*lin
 		return nil, nil
 	}
 	v.link = l
+	v.VillageID = in.id // an older refresh may have taken it away again
 	h.settle(v)
 	log.Printf("coordinator: %s is connected", v.Name)
 	return l, nil

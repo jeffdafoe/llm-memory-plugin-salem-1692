@@ -26,8 +26,10 @@ type limits struct {
 	// sender has a queue of its own at each receiver, so one that sends too much fills
 	// only that, and does not cost the receiver its connection.
 	roadFrames, roadBytes int
-	// allBytes is how much may wait in the whole service.
-	allBytes int
+	// senderBytes is how much of one village may wait for all others together, and allBytes
+	// how much may wait in the whole service. When that is full, everybody gets "busy", so
+	// it takes several villages at once to do that.
+	senderBytes, allBytes int
 	// refusals is how many answers may wait for a village that does not read them.
 	refusals int
 	// write is the longest time that one frame may take to go out. A village that does
@@ -40,7 +42,7 @@ type limits struct {
 
 var defaultLimits = limits{
 	rate: 256 << 10, burst: 2 << 20, minCost: 4 << 10,
-	roadFrames: 64, roadBytes: 2 << 20, allBytes: 64 << 20, refusals: 256,
+	roadFrames: 64, roadBytes: 2 << 20, senderBytes: 8 << 20, allBytes: 64 << 20, refusals: 256,
 	write: 20 * time.Second, read: 30 * time.Second,
 	ping: 20 * time.Second, pong: 20 * time.Second, probe: 10 * time.Second,
 }
@@ -127,10 +129,17 @@ func (h *hub) install(t Tables) {
 			v = &village{tokens: float64(h.limits.burst), filled: time.Now()}
 			h.villages[row.Row] = v
 		}
-		v.VillageRow = row
-		if v.link != nil && !bytes.Equal(v.link.keyHash, row.KeyHash) {
-			h.end(v.link, websocket.StatusPolicyViolation, wire.WrongKey)
+		if l := v.link; l != nil {
+			if row.VillageID == "" {
+				// The tables are from just before the first login stored the id. The next
+				// refresh, for that change, has it.
+				row.VillageID = l.id
+			}
+			if !bytes.Equal(l.keyHash, row.KeyHash) || row.VillageID != l.id {
+				h.end(l, websocket.StatusPolicyViolation, wire.WrongKey)
+			}
 		}
+		v.VillageRow = row
 	}
 	for id, v := range h.villages {
 		if !rows[id] { // no command does this
@@ -140,7 +149,9 @@ func (h *hub) install(t Tables) {
 	}
 	roads := map[int64]*road{}
 	for _, row := range t.Roads {
-		if r := h.roads[row.Row]; r != nil {
+		// The ends are compared, because a restored database can give the number of a road
+		// to another one.
+		if r := h.roads[row.Row]; r != nil && r.a.Row == row.A && r.b.Row == row.B {
 			roads[row.Row] = r
 			delete(h.roads, row.Row)
 			continue
@@ -278,9 +289,19 @@ func (h *hub) send(l *link, m wire.Send, frame []byte) bool {
 
 func (h *hub) deliver(from *village, m wire.Send, frame []byte) (refusal string) {
 	var to *link
+	waiting := 0 // of this sender, everywhere
 	for _, r := range h.roads {
-		if (r.a == from || r.b == from) && r.session != "" && r.session == m.Session && r.other(from).VillageID == m.To {
-			to = r.other(from).link
+		if r.a != from && r.b != from || r.session == "" {
+			continue
+		}
+		other := r.other(from).link // not nil, or the road would be shut
+		if r.session == m.Session && other.id == m.To {
+			to = other
+		}
+		for _, q := range other.queues {
+			if q.from == from {
+				waiting += q.bytes
+			}
 		}
 	}
 	if to == nil {
@@ -292,7 +313,8 @@ func (h *hub) deliver(from *village, m wire.Send, frame []byte) (refusal string)
 		at = len(to.queues) - 1
 	}
 	q := to.queues[at]
-	if len(q.frames) >= h.limits.roadFrames || q.bytes+len(frame) > h.limits.roadBytes || h.waiting+len(frame) > h.limits.allBytes {
+	if len(q.frames) >= h.limits.roadFrames || q.bytes+len(frame) > h.limits.roadBytes ||
+		waiting+len(frame) > h.limits.senderBytes || h.waiting+len(frame) > h.limits.allBytes {
 		return wire.Busy
 	}
 	q.frames = append(q.frames, frame)
@@ -325,12 +347,15 @@ func (h *hub) next(l *link) any {
 		return r
 	}
 	for len(l.queues) > 0 {
+		// What is taken out is set to nil, or the memory behind the slice would keep it.
 		q := l.queues[0]
+		l.queues[0] = nil
 		l.queues = l.queues[1:]
 		if len(q.frames) == 0 {
 			continue
 		}
 		frame := q.frames[0]
+		q.frames[0] = nil
 		q.frames = q.frames[1:]
 		q.bytes -= len(frame)
 		h.waiting -= len(frame)

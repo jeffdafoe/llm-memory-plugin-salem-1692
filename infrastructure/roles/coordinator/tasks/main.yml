@@ -9,6 +9,13 @@
 #
 # To invite a village: sudo salem-coordinator invite NAME https://its.address
 
+# The env file is read by systemd and by a shell, which would give a $ another meaning.
+- name: Check the public address of the coordinator
+  assert:
+    that: coordinator_public_url | default('wss://' ~ village_server_name, true) is match('^wss://[A-Za-z0-9.:/_-]+$')
+    fail_msg: "coordinator_public_url must be like wss://village.example.com/coordinator/link"
+    quiet: true
+
 - name: Ensure the coordinator's user exists
   user:
     name: "{{ coordinator_user }}"

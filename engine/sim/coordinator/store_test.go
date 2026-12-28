@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -308,23 +309,27 @@ func TestACommandIsConfirmed(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
-	seen := make(chan Tables, 100)
+	var revoked atomic.Bool // the last refresh had no key of Lynn
 	go func() {
 		defer close(done)
 		s.watch(ctx, func(ctx context.Context) (string, error) {
 			tables, err := s.Load(ctx)
-			seen <- tables
+			v, _ := tables.Village("Lynn")
+			revoked.Store(v.KeyHash == nil)
 			return tables.Stamp, err
 		})
 	}()
-	<-seen
-	live, err := s.Confirm(t.Context(), 20*time.Second, func() (string, error) { return s.Revoke(t.Context(), "Lynn") })
-	if err != nil || !live {
-		t.Errorf("with a service: %v, %v", live, err)
+	defer func() { cancel(); <-done }()
+	// The first one waits until the service listens.
+	for _, change := range []func() (string, error){
+		func() (string, error) { _, stamp, err := s.Rekey(t.Context(), "Lynn"); return stamp, err },
+		func() (string, error) { return s.Revoke(t.Context(), "Lynn") },
+	} {
+		if live, err := s.Confirm(t.Context(), patience, change); err != nil || !live {
+			t.Fatalf("with a service: %v, %v", live, err)
+		}
 	}
-	if v, _ := (<-seen).Village("Lynn"); v.KeyHash != nil {
+	if !revoked.Load() {
 		t.Error("it was confirmed before the service had read it")
 	}
-	cancel()
-	<-done
 }

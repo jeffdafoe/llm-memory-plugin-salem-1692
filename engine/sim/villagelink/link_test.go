@@ -117,6 +117,9 @@ func TestWithoutAnAddressThereIsNoLink(t *testing.T) {
 	if New(c) != nil {
 		t.Error("there is a link")
 	}
+	if _, err := New(c).Send(beverly, "talk", 1); err != ErrImpassable {
+		t.Error(err)
+	}
 }
 
 // With something wrong or missing, the link says what, and does not try.
@@ -159,6 +162,9 @@ func TestWhatIsMissingIsSaid(t *testing.T) {
 		}
 		if _, err := l.Send(beverly, "talk", 1); err != ErrImpassable {
 			t.Errorf("%s: %v", what, err)
+		}
+		if s, _ := l.Status(); strings.Contains(fmt.Sprintf("%+v", s), key[:32]) || s.Problem != l.problem {
+			t.Errorf("%s: an operator reads %+v", what, s)
 		}
 	}
 }
@@ -408,7 +414,7 @@ func TestWhatComesIn(t *testing.T) {
 		began <- struct{}{}
 		<-hold
 	})
-	l.OnRefused(func(r wire.Refused) { got <- r.ID + r.Reason })
+	l.OnRefused(func(_ context.Context, r wire.Refused) { got <- r.ID + r.Reason })
 	start(t, l)
 	s := until(t, l, "all came in", func(s Status) bool { return s.Refused == 1 })
 	if s.Received != 4 || s.Dropped != 1 {

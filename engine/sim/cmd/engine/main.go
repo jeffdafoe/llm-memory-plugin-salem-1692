@@ -1021,7 +1021,8 @@ gate:
 	}
 
 	// So does the link to other villages, and its last message is worked on before the final
-	// checkpoint: nothing that another village was told may be missing in the save.
+	// checkpoint: nothing that another village was told may be missing in the save. A handler
+	// that does not end in time breaks that rule, which package villagelink gives it.
 	cancelLink()
 	select {
 	case <-linkDone:

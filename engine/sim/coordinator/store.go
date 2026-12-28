@@ -330,7 +330,7 @@ var addressShape = regexp.MustCompile(`^https://[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::[
 
 func parseAddress(raw string) (string, error) {
 	address := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), "/")
-	if !addressShape.MatchString(address) {
+	if len(address) > 300 || !addressShape.MatchString(address) { // a host name has at most 253
 		return "", fmt.Errorf("the address of a village is like https://village.example.com, got %q", raw)
 	}
 	return address, nil

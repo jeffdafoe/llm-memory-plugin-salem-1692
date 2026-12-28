@@ -15,7 +15,6 @@
 package villagelink
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -87,7 +86,7 @@ type Link struct {
 	limits   limits
 	problem  string // why there will be no connection, or ""
 	handlers map[string]Handler
-	refused  func(wire.Refused)
+	refused  func(context.Context, wire.Refused)
 
 	mu      sync.Mutex
 	changed chan struct{} // closed at the next change of status
@@ -109,7 +108,7 @@ type message struct {
 
 // Status is what an operator can read about the link. The key is not in it.
 type Status struct {
-	Address string `json:"address"`
+	Address string `json:"address,omitempty"`
 	// Problem says why the engine does not even try, for example "no key".
 	Problem string `json:"problem,omitempty"`
 	Linked  bool   `json:"linked"`
@@ -143,17 +142,22 @@ func New(c Config) *Link {
 		return nil
 	}
 	l := &Link{config: c, limits: defaultLimits, handlers: map[string]Handler{}, changed: make(chan struct{})}
-	if err := check(c); err != nil {
-		l.problem = err.Error()
+	l.status.Roads = []wire.Road{}
+	err := checkAddress(c.URL)
+	if err == nil {
+		l.status.Address = c.URL // not a bad one, which may have a password in it
+		err = checkVillage(c)
 	}
-	l.status = Status{Address: c.URL, Problem: l.problem, Roads: []wire.Road{}}
+	if err != nil {
+		l.problem = err.Error()
+		l.status.Problem = l.problem
+	}
 	return l
 }
 
-func check(c Config) error {
-	u, err := url.Parse(c.URL)
+func checkAddress(address string) error {
+	u, err := url.Parse(address)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		// The address may have a password in it, so it is not repeated.
 		return errors.New("COORDINATOR_URL is not an address like wss://village.example.com/coordinator/link")
 	}
 	host := u.Hostname()
@@ -162,6 +166,10 @@ func check(c Config) error {
 	if u.Scheme != "wss" && !(u.Scheme == "ws" && loopback) {
 		return errors.New("COORDINATOR_URL must begin with wss://, or everybody on the way can read the key")
 	}
+	return nil
+}
+
+func checkVillage(c Config) error {
 	if _, err := wire.HashKey(c.Key); err != nil {
 		return fmt.Errorf("COORDINATOR_KEY: %w", err)
 	}
@@ -176,7 +184,7 @@ func (l *Link) Handle(kind string, h Handler) { l.handlers[kind] = h }
 
 // OnRefused sets who hears of a message that the coordinator did not take. It runs like a
 // Handler. Call it before Run.
-func (l *Link) OnRefused(f func(wire.Refused)) { l.refused = f }
+func (l *Link) OnRefused(f func(context.Context, wire.Refused)) { l.refused = f }
 
 // Run connects, and connects again, until ctx ends. When it returns, no handler runs.
 func (l *Link) Run(ctx context.Context) {
@@ -366,14 +374,18 @@ func (l *Link) setRoads(s *session, roads []wire.Road) {
 	if roads == nil {
 		roads = []wire.Road{}
 	}
+	first := false
 	l.update(func() {
 		if l.session == nil {
 			now := time.Now().UTC()
 			l.session, l.status.Linked, l.status.Since = s, true, &now
-			log.Printf("village link: connected to the coordinator, %d roads", len(roads))
+			first = true
 		}
 		l.status.Roads = roads
 	})
+	if first {
+		log.Printf("village link: connected to the coordinator, %d roads", len(roads))
+	}
 	if l.config.OnRoads != nil {
 		names := make([]string, 0, len(roads))
 		for _, r := range roads {
@@ -422,7 +434,7 @@ func (l *Link) work(ctx context.Context, s *session) {
 					l.handlers[in.Kind](ctx, in)
 				}
 			case wire.Refused:
-				l.refused(in)
+				l.refused(ctx, in)
 			}
 			l.mu.Lock()
 			s.inBytes -= m.size
@@ -479,27 +491,33 @@ func (l *Link) ping(ctx context.Context, conn *websocket.Conn) error {
 }
 
 // Send puts a message to another village into the queue, and returns its id. It never
-// waits, so the world's goroutine may call it. body becomes JSON.
+// waits, so the world's goroutine may call it. body becomes JSON, on the caller's time. A
+// nil Link is a village without a connection.
 func (l *Link) Send(villageID, kind string, body any) (id string, err error) {
+	s, session := l.roadTo(villageID)
+	if s == nil {
+		return "", ErrImpassable
+	}
 	data, err := wire.Encode(body)
 	if err != nil {
 		return "", err
 	}
 	id = wire.Random(8)
+	frame, err := wire.Encode(wire.Send{Type: wire.TypeSend, To: villageID, Session: session, ID: id, Kind: kind, Body: data})
+	if err != nil {
+		return "", err
+	}
+	if len(frame) > wire.MaxFrame {
+		return "", ErrTooBig
+	}
+	// The lock was free while the JSON was made. If the road was shut meanwhile, the
+	// coordinator refuses the old session; if the connection ended, its queue is gone.
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	s := l.session
-	at := slices.IndexFunc(l.status.Roads, func(r wire.Road) bool { return r.Open && r.VillageID == villageID })
-	if s == nil || at < 0 {
+	if l.session != s {
 		return "", ErrImpassable
 	}
-	frame, err := wire.Encode(wire.Send{Type: wire.TypeSend, To: villageID, Session: l.status.Roads[at].Session, ID: id, Kind: kind, Body: bytes.TrimSpace(data)})
-	switch {
-	case err != nil:
-		return "", err
-	case len(frame) > wire.MaxFrame:
-		return "", ErrTooBig
-	case s.outBytes+len(frame) > l.limits.queueBytes:
+	if s.outBytes+len(frame) > l.limits.queueBytes {
 		return "", ErrQueueFull
 	}
 	select {
@@ -509,4 +527,20 @@ func (l *Link) Send(villageID, kind string, body any) (id string, err error) {
 	default:
 		return "", ErrQueueFull
 	}
+}
+
+// roadTo is the connection and the session of the open road to a village. The connection
+// is nil if there is none.
+func (l *Link) roadTo(villageID string) (*session, string) {
+	if l == nil {
+		return nil, ""
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, r := range l.status.Roads {
+		if r.Open && r.VillageID == villageID {
+			return l.session, r.Session
+		}
+	}
+	return nil, ""
 }

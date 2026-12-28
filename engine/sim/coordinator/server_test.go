@@ -4,18 +4,23 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/pgtest"
@@ -34,6 +39,8 @@ type service struct {
 	url  string
 	keys map[string]string
 	stop func() // ends the service and waits for it
+	// pings counts those that came to the villages.
+	pings atomic.Int64
 }
 
 // startService runs a coordinator with Salem, Beverly and Lynn, and roads from Salem to
@@ -121,7 +128,10 @@ func (s *service) dial(h http.Header) (*websocket.Conn, string) {
 	s.t.Helper()
 	ctx, cancel := context.WithTimeout(s.t.Context(), patience)
 	defer cancel()
-	conn, resp, err := websocket.Dial(ctx, s.url, &websocket.DialOptions{HTTPHeader: h})
+	conn, resp, err := websocket.Dial(ctx, s.url, &websocket.DialOptions{
+		HTTPHeader:     h,
+		OnPingReceived: func(context.Context, []byte) bool { s.pings.Add(1); return true },
+	})
 	if err == nil {
 		conn.SetReadLimit(wire.MaxDelivered)
 		s.t.Cleanup(func() { conn.CloseNow() })
@@ -384,6 +394,10 @@ func TestAnImpassableRoadIsRefusedAtOnce(t *testing.T) {
 	} {
 		beverly.getsRefusal(beverly.send(r, `1`), wire.Impassable)
 	}
+	salem.send(salem.roads["Lynn"], `"first"`)
+	if got := lynn.getsMessage(); string(got.Body) != `"first"` {
+		t.Errorf("Lynn got %s", got.Body)
+	}
 	lynn.CloseNow()
 	salem.untilShut("Lynn")
 	salem.getsRefusal(salem.send(wire.Road{VillageID: lynnID, Session: "0123456789abcdef"}, `1`), wire.Impassable)
@@ -522,7 +536,9 @@ func TestARevocationDuringTheLogin(t *testing.T) {
 			t.Errorf("%+v", refusal)
 			return
 		}
-		s.change(func() (string, error) { return s.store.Revoke(t.Context(), "Beverly") })
+		if live, err := s.store.Confirm(r.Context(), patience, func() (string, error) { return s.store.Revoke(r.Context(), "Beverly") }); err != nil || !live {
+			t.Error(live, err)
+		}
 		if l, _ := s.Server.connect(w, r, in); l != nil {
 			t.Error("the revoked key has a connection")
 		}
@@ -533,7 +549,9 @@ func TestARevocationDuringTheLogin(t *testing.T) {
 	if refused != "" {
 		t.Fatal(refused)
 	}
-	if _, _, err := conn.Read(t.Context()); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+	ctx, cancel := context.WithTimeout(t.Context(), patience)
+	defer cancel()
+	if _, _, err := conn.Read(ctx); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
 		t.Errorf("the connection ends with %v", err)
 	}
 }
@@ -587,13 +605,22 @@ func TestACopyIsRefusedWhileTheFirstAnswers(t *testing.T) {
 // nobody reads it, so it answers no ping.
 func TestADeadConnectionGivesWay(t *testing.T) {
 	t.Parallel()
-	s := startService(t, func(l *limits) { l.probe = 100 * time.Millisecond })
+	s := startService(t, func(l *limits) { l.probe, l.ping = 100*time.Millisecond, time.Hour })
 	beverly := s.connect("Beverly")
 	if _, refused := s.dial(s.header("Salem", salemID)); refused != "" {
 		t.Fatal(refused)
 	}
 	beverly.untilOpen("Salem")
 	first := beverly.roads["Salem"]
+	s.hub.mu.Lock()
+	held := s.hub.ready && s.hub.roads != nil
+	for _, v := range s.hub.villages {
+		held = held && (v.Name != "Salem" || v.link != nil)
+	}
+	s.hub.mu.Unlock()
+	if !held {
+		t.Fatal("the dead connection is not held")
+	}
 	salem := s.connect("Salem")
 	salem.untilOpen("Beverly")
 	beverly.until("a new session", func() bool { r := beverly.roads["Salem"]; return r.Open && r.Session != first.Session })
@@ -615,18 +642,22 @@ func TestADeadConnectionIsFoundByItsPing(t *testing.T) {
 func TestWithoutTheDatabase(t *testing.T) {
 	t.Parallel()
 	s := startService(t, nil)
-	salem := s.connect("Salem")
-	salem.CloseNow()
+	salem, lynn := s.connect("Salem"), s.connect("Lynn")
+	salem.untilOpen("Lynn")
 	name := s.store.pool.Config().ConnConfig.Database
 	allow := func(yes bool) {
 		pgtest.Exec(t, pgtest.Address(t, "postgres"), fmt.Sprintf(`ALTER DATABASE %s ALLOW_CONNECTIONS %v`, name, yes))
 		pgtest.Exec(t, pgtest.Address(t, "postgres"), fmt.Sprintf(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '%s'`, name))
 	}
 	allow(false)
-	s.eventually("Salem, which is known, comes back", func() bool {
-		_, refused := s.dial(s.header("Salem", salemID)) // the service may still look at the old one
-		return refused == ""
-	})
+	salem.send(salem.roads["Lynn"], `"still"`)
+	if got := lynn.getsMessage(); string(got.Body) != `"still"` {
+		t.Errorf("Lynn got %s", got.Body)
+	}
+	lynn.CloseNow()
+	salem.untilShut("Lynn")
+	s.connect("Lynn") // which is known
+	salem.untilOpen("Lynn")
 	if _, got := s.dial(s.header("Beverly", beverlyID)); got != wire.Unavailable {
 		t.Errorf("a first connection without the database: %q", got)
 	}
@@ -647,19 +678,26 @@ func TestWithoutTheStampFile(t *testing.T) {
 	t.Parallel()
 	s := startService(t, nil)
 	salem := s.connect("Salem")
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	other := &Store{pool: s.store.pool, stateDir: s.store.stateDir + "-moved"}
-	broken := &Server{store: other, hub: s.hub}
-	if _, err := broken.refresh(ctx); err == nil {
-		t.Fatal("it read a file that is not there")
+	file := filepath.Join(s.store.stateDir, stampFileName)
+	// With the lock, so that the service does not read it just now.
+	if err := s.store.locked(t.Context(), func(pgx.Tx, string) error {
+		return errors.Join(os.Rename(file, file+"-away"), os.Mkdir(file, 0o700)) // a directory cannot be read as a file
+	}); err != nil {
+		t.Fatal(err)
 	}
+	pgtest.Exec(t, s.store.pool.Config().ConnString(), `SELECT pg_notify('`+changedChannel+`', '')`) // the service looks
 	salem.ended()
 	if _, got := s.dial(s.header("Salem", salemID)); got != wire.Unavailable {
 		t.Errorf("a connection meanwhile: %q", got)
 	}
-	s.join("Beverly", "Lynn") // any change brings a refresh
-	s.connect("Salem")
+	s.eventually("the file is back", func() bool { // the service tries to read it each second
+		_ = os.Remove(file)
+		return os.Rename(file+"-away", file) == nil
+	})
+	s.eventually("the service reads it again", func() bool {
+		_, refused := s.dial(s.header("Salem", salemID))
+		return refused == ""
+	})
 }
 
 // Nothing secret and nothing that was said is in the log.

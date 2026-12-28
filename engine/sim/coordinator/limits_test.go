@@ -3,6 +3,8 @@ package coordinator
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -48,7 +50,7 @@ func (h *hub) sendTest(from, to *link, body string) (answers int) {
 // A village that floods another fills only its own queue there. The next one waits for one
 // message of it and not for all.
 func TestAFloodDoesNotHoldUpTheOthers(t *testing.T) {
-	h, a, b, c := testHub(limits{roadFrames: 10, roadBytes: 1000, allBytes: 10000, refusals: 5})
+	h, a, b, c := testHub(limits{roadFrames: 10, roadBytes: 1000, senderBytes: 10000, allBytes: 10000, refusals: 5})
 	for i := range 12 {
 		if refused := h.sendTest(a, b, fmt.Sprint("a", i)); refused != max(0, i-9) {
 			t.Fatalf("%d answers after message %d", refused, i)
@@ -74,13 +76,14 @@ func TestAFloodDoesNotHoldUpTheOthers(t *testing.T) {
 
 func TestWhatMayWaitHasALimit(t *testing.T) {
 	big := strings.Repeat("x", 400)
-	h, a, b, c := testHub(limits{roadFrames: 10, roadBytes: 1000, allBytes: 1500, refusals: 2})
+	h, a, b, c := testHub(limits{roadFrames: 10, roadBytes: 1000, senderBytes: 1300, allBytes: 2200, refusals: 3})
 	for i, tc := range []struct {
 		from, to *link
 		refused  int
 	}{
 		{a, b, 0}, {a, b, 0}, {a, b, 1}, // the third is over the bytes of the road
-		{c, b, 0}, {c, a, 1}, // over those of the service
+		{a, c, 1}, {a, c, 2}, // over those of the sender
+		{c, b, 0}, {c, a, 0}, {b, a, 1}, // over those of the service
 	} {
 		if got := h.sendTest(tc.from, tc.to, big); got != tc.refused {
 			t.Errorf("%d: %d answers, want %d", i, got, tc.refused)
@@ -90,12 +93,89 @@ func TestWhatMayWaitHasALimit(t *testing.T) {
 	if m := (wire.Send{To: "nobody"}); !h.send(a, m, nil) || h.send(a, m, nil) {
 		t.Error("the limit of the answers")
 	}
-	// What is dropped does not count any more (rows D4, D5, O5, O7).
-	for _, r := range h.roads {
-		h.shut(r)
+}
+
+// Rows D4, D5, O5, O7: what waits on a road that is shut is dropped, and only that.
+func TestAShutRoadDropsWhatWaits(t *testing.T) {
+	h, a, b, c := testHub(limits{roadFrames: 10, roadBytes: 1000, senderBytes: 1000, allBytes: 1000, refusals: 1})
+	for _, m := range []struct {
+		from, to *link
+		body     string
+	}{{a, b, "a1"}, {c, b, "c1"}, {a, b, "a2"}, {b, a, "b1"}, {c, a, "c2"}} {
+		h.sendTest(m.from, m.to, m.body)
 	}
-	if h.waiting != 0 || h.next(b) != nil && h.next(b) != nil {
-		t.Errorf("%d bytes wait after the roads were shut", h.waiting)
+	for _, r := range h.roads {
+		if r.a == a.village && r.b == b.village {
+			h.shut(r)
+		}
+	}
+	if h.waiting != 4 {
+		t.Errorf("%d bytes wait, want those of c1 and c2", h.waiting)
+	}
+	rest := func(l *link) (got []string) {
+		for f := h.next(l); f != nil; f = h.next(l) {
+			if frame, is := f.([]byte); is { // and not the new roads
+				got = append(got, string(frame))
+			}
+		}
+		return got
+	}
+	if got := fmt.Sprint(rest(b), rest(a), h.waiting); got != "[c1] [c2] 0" {
+		t.Error(got)
+	}
+	// The end of a link drops all that waits for it and from it.
+	h.sendTest(a, c, "a3")
+	h.sendTest(c, a, "c3")
+	h.sendTest(c, b, "c4")
+	c.conn = closedConn(t)
+	h.end(c, websocket.StatusNormalClosure, "test")
+	if h.waiting != 0 || len(a.queues)+len(b.queues)+len(c.queues) != 0 {
+		t.Errorf("%d bytes wait", h.waiting)
+	}
+}
+
+// closedConn is a connection for a hub that wants to close one.
+func closedConn(t *testing.T) *websocket.Conn {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if conn, err := websocket.Accept(w, r, nil); err == nil {
+			_ = conn.CloseNow()
+		}
+	}))
+	t.Cleanup(server.Close)
+	conn, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return conn
+}
+
+// The refresh that read the database just before a first login stored its id comes after it.
+// And a restored database gives the number of a road to another one.
+func TestAnOlderOrRestoredTable(t *testing.T) {
+	h, a, b, c := testHub(limits{})
+	hash := []byte("hash")
+	var rows []VillageRow
+	for _, l := range []*link{a, b, c} {
+		l.keyHash = hash
+		row := l.village.VillageRow
+		row.KeyHash = hash
+		rows = append(rows, row)
+	}
+	roads := []RoadRow{{Row: 0, A: 0, B: 1}, {Row: 1, A: 1, B: 2}}
+	rows[0].VillageID = ""
+	h.install(Tables{Villages: rows, Roads: roads})
+	if got := h.roadsOf(b.village); len(got) != 2 || got[1].VillageID != a.id || !got[1].Open {
+		t.Errorf("the id of a connected village is gone: %+v", got)
+	}
+	before := h.roads[0].session
+	roads[0].B = 2 // the same number, now from Salem to Lynn
+	h.install(Tables{Villages: rows, Roads: roads})
+	if r := h.roads[0]; r.b != c.village || r.session == before || r.session == "" {
+		t.Errorf("%+v", r)
+	}
+	if got := h.roadsOf(b.village); len(got) != 1 || got[0].Name != "Lynn" {
+		t.Errorf("Beverly still has the road: %+v", got)
 	}
 }
 
@@ -110,7 +190,7 @@ func TestTheAllowanceOfAVillage(t *testing.T) {
 	}{
 		{0, 1000, 0},
 		{0, 200, 2 * time.Second},
-		{0, 0, 2 * time.Second}, // a new connection does not help
+		{0, 0, 2 * time.Second}, // what a new connection asks first
 		{time.Second, 0, time.Second},
 		{2 * time.Second, 0, 0},
 		{time.Hour, 1100, time.Second}, // it does not save up more than the burst
@@ -139,11 +219,19 @@ func TestAVillageThatSendsTooMuchIsSlowedDown(t *testing.T) {
 	salem, beverly := s.connect("Salem"), s.connect("Beverly")
 	salem.untilOpen("Beverly")
 	began := time.Now()
+	pings := s.pings.Load()
+	var sent []string
 	for range frames {
-		salem.send(salem.roads["Beverly"], `"`+strings.Repeat("x", size)+`"`)
+		sent = append(sent, salem.send(salem.roads["Beverly"], `"`+strings.Repeat("x", size)+`"`))
 	}
-	for range frames {
-		beverly.getsMessage()
+	for _, id := range sent {
+		if got := beverly.getsMessage(); got.ID != id {
+			t.Fatalf("got %s, want %s", got.ID, id)
+		}
+	}
+	// Each side has one ping at a time, so more than two mean that Salem's were answered.
+	if n := s.pings.Load() - pings; n < 5 {
+		t.Errorf("%d pings", n)
 	}
 	// All but the burst and the last had to wait, 40 ms each.
 	if took, least := time.Since(began), (frames-3)*40*time.Millisecond; took < least {
@@ -151,34 +239,56 @@ func TestAVillageThatSendsTooMuchIsSlowedDown(t *testing.T) {
 	}
 }
 
-// A receiver that does not read loses its connection, and nobody waits for it.
-func TestAReceiverThatDoesNotRead(t *testing.T) {
+// While one receiver does not read, the others get their messages.
+func TestNobodyWaitsForAReceiverThatDoesNotRead(t *testing.T) {
 	t.Parallel()
-	s := startService(t, func(l *limits) {
-		l.write = 500 * time.Millisecond
+	s, salem, lynn := withDeafBeverly(t, time.Hour)
+	toLynn := salem.roads["Lynn"]
+	salem.send(toLynn, `"through"`)
+	if got := lynn.getsMessage(); string(got.Body) != `"through"` {
+		t.Error("Lynn got something else")
+	}
+	s.hub.mu.Lock()
+	defer s.hub.mu.Unlock()
+	for _, v := range s.hub.villages {
+		if v.Name == "Beverly" && (v.link == nil || len(v.link.queues) == 0) {
+			t.Error("nothing waited for Beverly, so this shows nothing")
+		}
+	}
+}
+
+// It loses its connection after a while.
+func TestAReceiverThatDoesNotReadIsCutOff(t *testing.T) {
+	t.Parallel()
+	_, salem, _ := withDeafBeverly(t, 200*time.Millisecond)
+	toLynn := salem.roads["Lynn"]
+	salem.untilShut("Beverly")
+	if salem.roads["Lynn"] != toLynn {
+		t.Error("the road to Lynn changed")
+	}
+}
+
+// withDeafBeverly connects all three. Beverly does not read, and gets more than the
+// buffers of the system take.
+func withDeafBeverly(t *testing.T, write time.Duration) (s *service, salem, lynn *fakeVillage) {
+	t.Helper()
+	s = startService(t, func(l *limits) {
+		l.write = write
 		l.rate, l.burst = 100<<20, 100<<20
-		l.roadBytes, l.allBytes = 40<<20, 80<<20
+		l.roadBytes, l.senderBytes, l.allBytes = 40<<20, 80<<20, 80<<20
 		l.ping = time.Hour // or the ping finds it first
 	})
-	salem, lynn := s.connect("Salem"), s.connect("Lynn")
+	salem, lynn = s.connect("Salem"), s.connect("Lynn")
 	if _, refused := s.dial(s.header("Beverly", beverlyID)); refused != "" {
 		t.Fatal(refused)
 	}
 	salem.untilOpen("Beverly")
 	salem.untilOpen("Lynn")
-	toBeverly, toLynn := salem.roads["Beverly"], salem.roads["Lynn"]
 	big := `"` + strings.Repeat("x", 500<<10) + `"`
-	for range 30 { // more than the buffers of the system take
-		salem.send(toBeverly, big)
+	for range 30 {
+		salem.send(salem.roads["Beverly"], big)
 	}
-	salem.send(toLynn, `"through"`)
-	if got := lynn.getsMessage(); string(got.Body) != `"through"` {
-		t.Error("Lynn got something else")
-	}
-	salem.untilShut("Beverly")
-	if salem.roads["Lynn"] != toLynn {
-		t.Error("the road to Lynn changed")
-	}
+	return s, salem, lynn
 }
 
 // A frame that never ends.

@@ -33,7 +33,8 @@ type connected struct {
 	world    *sim.World
 	link     *villagelink.Link
 	got      chan wire.Message
-	hold     chan struct{} // the handler of "slow" waits for it
+	began    chan struct{} // the handler of "slow" has a message
+	hold     chan struct{} // and waits for this
 	stop     func()
 }
 
@@ -51,10 +52,11 @@ func startVillage(t *testing.T, dsn, url, key string) *connected {
 	e := &connected{
 		t: t, name: world.Settings.VillageName, id: world.Settings.VillageID, world: world,
 		link: newVillageLink(world, url, key),
-		got:  make(chan wire.Message, 100), hold: make(chan struct{}),
+		got:  make(chan wire.Message, 100), began: make(chan struct{}, 1000), hold: make(chan struct{}),
 	}
 	e.link.Handle("talk", func(_ context.Context, m wire.Message) { e.got <- m })
 	e.link.Handle("slow", func(ctx context.Context, _ wire.Message) {
+		e.began <- struct{}{}
 		select {
 		case <-e.hold:
 		case <-ctx.Done():
@@ -123,6 +125,23 @@ func (e *connected) says(to *connected, text string) {
 	}
 }
 
+// saysUntil is says after a flood: it sends again until one arrives, as everybody must who
+// needs an answer.
+func (e *connected) saysUntil(to *connected, text string) {
+	e.t.Helper()
+	for late := time.Now().Add(linkPatience); time.Now().Before(late); {
+		if _, err := e.link.Send(to.id, "talk", text); err != nil && err != villagelink.ErrQueueFull {
+			e.t.Fatal(err)
+		}
+		select {
+		case <-to.got:
+			return
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	e.t.Fatalf("%s never got %q", to.name, text)
+}
+
 // answers asks the world's goroutine something, many times.
 func (e *connected) answers() {
 	e.t.Helper()
@@ -146,8 +165,11 @@ func TestTwoVillages(t *testing.T) {
 	defer log.SetOutput(old)
 	from := beverlyDSN[strings.LastIndex(beverlyDSN, "/")+1:]
 	from, _, _ = strings.Cut(from, "?")
-	pgtest.Exec(t, pgtest.Address(t, "postgres"), "CREATE DATABASE salem_of_two TEMPLATE "+from)
-	salemDSN := pgtest.Address(t, "salem_of_two")
+	pgtest.Exec(t, pgtest.Address(t, "postgres"), "CREATE DATABASE "+from+"_salem TEMPLATE "+from)
+	t.Cleanup(func() {
+		pgtest.Exec(t, pgtest.Address(t, "postgres"), "DROP DATABASE "+from+"_salem WITH (FORCE)")
+	})
+	salemDSN := pgtest.Address(t, from+"_salem")
 	pgtest.Exec(t, salemDSN, `UPDATE setting SET value = 'Salem' WHERE key = 'village_name'`)
 	pgtest.Exec(t, salemDSN, `UPDATE setting SET value = gen_random_uuid() WHERE key = 'village_id'`)
 
@@ -203,19 +225,36 @@ func TestTwoVillages(t *testing.T) {
 	salem.says(beverly, "Good day to you.")
 	beverly.says(salem, "And to you.")
 
-	// A flood. Beverly works on the first message and does not come to the others. Neither
-	// world waits, and the road stays open.
-	for range 300 {
-		if _, err := salem.link.Send(beverly.id, "slow", strings.Repeat("x", 20<<10)); err != nil && err != villagelink.ErrQueueFull {
+	// A flood. Beverly works on the first message, and what comes after it fills her queue
+	// until the engine drops the rest. Neither world waits, and the road stays open.
+	before, _ := salem.link.Status()
+	flood := func() {
+		t.Helper()
+		if _, err := salem.link.Send(beverly.id, "slow", strings.Repeat("x", 10<<10)); err != nil && err != villagelink.ErrQueueFull {
 			t.Fatal(err)
 		}
+	}
+	flood()
+	<-beverly.began
+	for late := time.Now().Add(linkPatience); ; {
+		if s, _ := beverly.link.Status(); s.Dropped > 0 {
+			break
+		}
+		if time.Now().After(late) {
+			t.Fatal("Beverly's queue is never full")
+		}
+		flood()
 	}
 	salem.answers()
 	beverly.answers()
 	close(beverly.hold)
-	salem.until("all went out", func(s villagelink.Status) bool { return s.Sent > 1 })
-	salem.untilRoad(true)
+	salem.until("all went out", func(s villagelink.Status) bool { return s.Sent >= before.Sent+60 })
+	<-beverly.began // the next one
 	beverly.says(salem, "What was that?")
+	salem.saysUntil(beverly, "Nothing.")
+	if after, _ := salem.link.Status(); after.Roads[0] != before.Roads[0] {
+		t.Errorf("the road was shut in between: %+v, %+v", before.Roads[0], after.Roads[0])
+	}
 
 	// An engine stops, and comes back from its database.
 	beverly.stop()
