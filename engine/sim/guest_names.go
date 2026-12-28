@@ -35,6 +35,9 @@ import (
 // that is the engine's hint for a tool (seller "John Ellis"). Words that stand without
 // quote marks are protected with Keep.
 //
+// Accepted: a player can be called "Will" or "Grace". A guest then reads "Will of Beverly"
+// also where the engine's own sentence has that word.
+//
 // Everything here is only for a guest. For all others NamesSeenBy returns nil, and the
 // methods of a nil *ReaderNames return their text unchanged.
 
@@ -319,9 +322,9 @@ func endsWithLetter(s string) bool {
 // holds for every name without a village.
 //
 // Use it once for a name: what it returns is not something that he said any more. In a
-// village without a guest it returns said as it is.
+// village that never had a guest it returns said as it is.
 func nameSaidBy(w *World, reader *Actor, said string) string {
-	if reader == nil || (reader.Guest == nil && !anyGuest(w)) {
+	if reader == nil || (reader.Guest == nil && !knowsGuests(w)) {
 		return said
 	}
 	if said = strings.TrimSpace(said); said == "" {
@@ -329,6 +332,10 @@ func nameSaidBy(w *World, reader *Actor, said string) string {
 	}
 	here := ofVillage + VillageNameOr(w.Settings.VillageName)
 	if n := len(said) - len(here); n > 0 && strings.EqualFold(said[n:], here) {
+		// Unless that is a whole name, from before players could not take one (LLM-1544).
+		if reader.Guest == nil && livesHereByName(w, said) {
+			return said
+		}
 		return said[:n]
 	}
 	if reader.Guest == nil || strings.Contains(strings.ToLower(said), ofVillage) {

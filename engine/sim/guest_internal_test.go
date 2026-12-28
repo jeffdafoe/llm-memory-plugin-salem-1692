@@ -220,7 +220,7 @@ func TestGuest_WhomTheToolTakes(t *testing.T) {
 		{"4", "lives here", "John Ellis", nil, nobody, ""},
 		{"5a", "lives here", "John Ellis of Salem", both, salemJohn, ""},
 		{"5b", "lives here", "John Ellis of Salem", []string{salemJohn}, salemJohn, ""},
-		{"6", "lives here", "John Ellis of Salem", []string{john}, refused, "John Ellis"},
+		{"6", "lives here", "John Ellis of Salem", []string{john, "he was here"}, refused, "John Ellis"},
 		{"7", "lives here", "John Ellis of Ipswich", both, refused, "John Ellis and John Ellis of Salem"},
 		{"8", "lives here", "John Ellis of Beverly", both, john, ""},
 		{"9", "lives here", "Josiah Cane", []string{cane}, cane, ""},
@@ -259,6 +259,10 @@ func TestGuest_WhomTheToolTakes(t *testing.T) {
 				for _, id := range row.present {
 					if id == "resident cane away" {
 						w.AwayActors["cane"] = &Actor{ID: "cane", DisplayName: "Josiah Cane", LLMAgent: "a", Away: &AwayRecord{Status: AwayTraveling}}
+						continue
+					}
+					if id == "he was here" {
+						awayDo(t, w, GuestLeaves(comes(t, w, "Salem", "John Ellis", homeJohn).ID, awayNow))
 						continue
 					}
 					in = append(in, ActorID(id))
@@ -635,5 +639,34 @@ func TestPlayerName_NoVillageInIt(t *testing.T) {
 	w.logNamesLikeGuests()
 	if got := namesLikeGuests(w); !slices.Equal(got, []string{"Wendy of the Hill"}) || w.Actors["wendy"].DisplayName != "Wendy of the Hill" {
 		t.Errorf("names like those of guests: %v", got)
+	}
+}
+
+// TestGuest_NoneAndNothingChanges: in a village without a guest every answer is the one
+// from before, also for a name that has "of" in it.
+func TestGuest_NoneAndNothingChanges(t *testing.T) {
+	w := guestTown(t)
+	w.Actors["hannah"].Inventory["salt"] = 3
+	talk(t, w, "hannah", "john", "vstr-00000001")
+	for _, name := range []string{"John Ellis of the Inn", "John Ellis of Beverly", "John Ellis of Salem", "Peter Quill"} {
+		if err := namesakeInHuddle(w, "hannah", w.Actors["hannah"].CurrentHuddleID, name); err != nil {
+			t.Errorf("%q: %v", name, err)
+		}
+		_, err := GiveItems("hannah", name, []PayItemInput{{Item: "salt", Qty: 1}}, "", awayNow).Fn(w)
+		if want := fmt.Sprintf("no one named %q in this conversation — re-check who is here before giving.", name); err == nil || err.Error() != want {
+			t.Errorf("%q: %v", name, err)
+		}
+		if got := nameSaidBy(w, w.Actors["hannah"], name); got != name {
+			t.Errorf("%q is taken for %q", name, got)
+		}
+	}
+	// With one, a place behind the name is still no village.
+	comes(t, w, "Salem", "Peter Quill", homeCane)
+	if err := namesakeInHuddle(w, "hannah", w.Actors["hannah"].CurrentHuddleID, "John Ellis of the Inn"); err != nil {
+		t.Errorf("a place is taken for a village: %v", err)
+	}
+	w.Actors["wendy"].DisplayName = "Wendy of Beverly" // from before the rule
+	if got := nameSaidBy(w, w.Actors["hannah"], "Wendy of Beverly"); got != "Wendy of Beverly" {
+		t.Errorf("Wendy of Beverly is taken for %q", got)
 	}
 }

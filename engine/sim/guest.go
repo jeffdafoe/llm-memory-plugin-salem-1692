@@ -117,9 +117,10 @@ func (g *GuestMark) bareName(name string) string {
 	return strings.TrimSuffix(name, ofVillage+g.VillageName)
 }
 
-// anyGuest reports whether a guest is in the village now.
-func anyGuest(w *World) bool {
-	for _, a := range w.Actors {
+// knowsGuests reports whether a guest is in the village or has been. Until then nobody has
+// a namesake, and every answer of the tools is the one from before LLM-1544.
+func knowsGuests(w *World) bool {
+	for _, a := range w.everybody() {
 		if a != nil && a.Guest != nil {
 			return true
 		}
@@ -219,7 +220,7 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 		}
 		delete(w.AwayActors, id)
 		a.Away = nil
-		a.Guest, a.DisplayName, a.SpriteID = &in.Mark, name, in.Sprite
+		a.Guest, a.DisplayName, a.SpriteID, a.LLMAgent = &in.Mark, name, in.Sprite, ""
 		clearStateOfBeingHere(a)
 		fillMissingNeeds(a)
 		a.Coins, a.Inventory = in.Coins, map[ItemKind]int{}

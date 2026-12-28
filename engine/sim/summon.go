@@ -514,7 +514,7 @@ func resolveSummonTarget(w *World, summoner *Actor, raw string) (ActorID, bool, 
 	}
 	if found == "" {
 		// A guest from another village, by his name without the village.
-		if summoner != nil && summoner.Guest == nil && anyGuest(w) && !livesHereByName(w, name) {
+		if summoner != nil && summoner.Guest == nil && knowsGuests(w) && !livesHereByName(w, name) {
 			return matchPersonPass(w, slices.Collect(maps.Keys(w.Actors)), name, func(a *Actor) (string, bool) {
 				return a.BareName(), a.Guest != nil
 			})

@@ -84,11 +84,14 @@ func livesHereByName(w *World, name string) bool {
 // and a namesake from another village is, or nil when there is none. Call it when
 // matchPersonByName found nobody.
 //
-// It is nil in a village without a guest: nobody else has a namesake.
+// It is nil in a village that never had a guest: nobody there has a namesake.
 func namesakeHere(w *World, reader *Actor, candidates []ActorID, name string) error {
+	if !knowsGuests(w) {
+		return nil
+	}
 	target := strings.TrimSpace(nameSaidBy(w, reader, name))
 	bare := target
-	if i := strings.LastIndex(strings.ToLower(target), ofVillage); i >= 0 {
+	if i := strings.LastIndex(strings.ToLower(target), ofVillage); i >= 0 && likeAVillage(target[i+len(ofVillage):]) {
 		bare = target[:i]
 	}
 	var here []string
@@ -114,6 +117,15 @@ func namesakeHere(w *World, reader *Actor, candidates []ActorID, name string) er
 		return fmt.Errorf("that is your own name. %s %s here: if you mean them, say the full name", present, verb)
 	}
 	return fmt.Errorf("%s is not here. %s %s here, and that is %s: if you mean them, say the full name", target, present, verb, other)
+}
+
+// likeAVillage tells "John Ellis of Ipswich" from "John Ellis of the Inn", in any case.
+func likeAVillage(s string) bool {
+	if s == "" || strings.HasPrefix(strings.ToLower(s), "the ") {
+		return false
+	}
+	_, err := ParseVillageName(strings.ToUpper(s[:1]) + s[1:])
+	return err == nil
 }
 
 // matchPersonPass runs one pass of matchPersonByName. nameOf returns the name

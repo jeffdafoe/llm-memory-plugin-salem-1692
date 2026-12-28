@@ -166,7 +166,7 @@ func doorstepVisitorNamed(w *World, host *Actor, structureID StructureID, name s
 	if len(named) == 1 {
 		return named[0], nil
 	}
-	if len(named) == 0 && anyGuest(w) {
+	if len(named) == 0 && knowsGuests(w) {
 		// A guest whose short name nobody here has ("Josiah Cane") is found as in a trade.
 		if id, ok, _ := matchPersonByName(w, host, ids, name); ok {
 			return w.Actors[id], nil
