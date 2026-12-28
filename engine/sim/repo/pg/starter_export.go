@@ -242,8 +242,9 @@ func starterScope(ctx context.Context, tx pgx.Tx) (*sim.Terrain, starterWords, e
 		// of the looks that came with the game are of version 4.
 		"{sprites}", `(SELECT n.id FROM public.npc_sprite n WHERE n.sheet `+ourArt+`
 			AND (substr(n.id::text, 15, 1) <> '5' OR n.id IN (SELECT w.sprite_id FROM public.actor w WHERE w.id IN {actors})))`,
-		// The villagers and their beasts, not the players. Travelers have no actor row.
-		"{actors}", `(SELECT v.id FROM public.actor v WHERE COALESCE(v.login_username, '') = '')`,
+		// The villagers and their beasts, not the players, and nobody from another village.
+		// Travelers have no actor row.
+		"{actors}", `(SELECT v.id FROM public.actor v WHERE COALESCE(v.login_username, '') = '' AND v.guest_village_id IS NULL)`,
 		// The lasting things. What belongs to someone who is not in the copy is not in
 		// it either, nor a storm's wreckage, a building in bought art, or anything
 		// attached to what is left out.

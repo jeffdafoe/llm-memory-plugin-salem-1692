@@ -973,9 +973,12 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 			// derived once from the acting actor / snapshot (LLM-356) and threaded
 			// to the off-world memory tools via HandlerInput; sim.MemoryPartition is
 			// the single derivation point shared with the perception tool-gate.
-			memSlugPrefix, memHasPartition := sim.MemoryPartition(actor.Kind, actor.DisplayName)
+			memSlugPrefix, memHasPartition := actor.MemoryPartition()
 			memDateStamp := memoryDateStamp(snap.LocalDateUTC)
 			content, outcome := h.dispatch(ctx, w, job, vc, actor.LLMAgent, memSlugPrefix, memHasPartition, memDateStamp, perceivedPlaces, rememberedPlaces, recallFacts, len(result.ShownNotices) > 0)
+			// A guest from another village reads the names as he knows them, here as in
+			// his prompt (LLM-1544). For everybody else this changes nothing.
+			content = payload.Names.SeenText(content)
 			transcript = append(transcript, toolResultMsg(call.ID, content))
 
 			if outcome.stale {

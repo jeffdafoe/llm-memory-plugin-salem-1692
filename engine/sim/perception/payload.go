@@ -69,6 +69,11 @@ func (s BaselineStatus) String() string {
 type Payload struct {
 	ActorID sim.ActorID
 
+	// Names are the names of people as the subject knows them, when the subject is a guest
+	// from another village (LLM-1544, guest.go), and nil for everybody else. All other
+	// names in here are those of the world, except NearbyPeople.
+	Names *sim.ReaderNames
+
 	// SelfTraveler carries the subject's OWN transient-traveler persona, non-nil
 	// only when the subject is a salem-visitor (VisitorState set on its snapshot).
 	// Render opens the user_message with a prose self-identity preface built from
@@ -898,7 +903,8 @@ type Payload struct {
 	// NearbyPeople are the names of the people in the conversation whom the
 	// subject knows and may keep a relationship file on (buildNearbyPeople).
 	// Render does not use it: the harness sends it as llm.Request.NearbyPeople,
-	// and memory-api attaches the files. LLM-1324.
+	// and memory-api attaches the files. LLM-1324. For a guest from another village the
+	// files are at home, so these are the names as he knows them (LLM-1544).
 	NearbyPeople []string
 
 	// OwnNotes are the subject's own memorize notes about the place it has just

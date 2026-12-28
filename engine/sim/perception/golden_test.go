@@ -341,7 +341,7 @@ func TestGoldensSelfNameIffSharedVillager(t *testing.T) {
 			if name == "" {
 				return
 			}
-			marker := "You are " + name + ".\n"
+			marker := "You are " + sanitizeInline(a.BareName()) + ".\n" // to a guest his village is not in it (LLM-1544)
 			wantSelfName := a.Kind == sim.KindNPCShared && a.VisitorState == nil
 			hasSelfName := strings.Contains(renderScenario(sc), marker)
 			if wantSelfName != hasSelfName {

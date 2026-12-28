@@ -125,6 +125,9 @@ func Pay(buyerID ActorID, recipientName string, amount int, forText string, at t
 				)
 			}
 			if !ok {
+				if err := namesakeInHuddle(w, buyerID, buyer.CurrentHuddleID, recipientName); err != nil {
+					return nil, err
+				}
 				// Reroute a workplace name to the worker (ZBBS-HOME-460). The
 				// buy cues name the structure ("buy from Ellis Farm"), so the
 				// model passes the building where the tool wants the co-present
@@ -140,7 +143,7 @@ func Pay(buyerID ActorID, recipientName string, amount int, forText string, at t
 				if !peerOK {
 					return nil, fmt.Errorf(
 						"no one named %q is in this conversation.",
-						recipientName,
+						nameSaidBy(w, buyer, recipientName),
 					)
 				}
 				sellerID = peerID
@@ -409,7 +412,12 @@ func Pay(buyerID ActorID, recipientName string, amount int, forText string, at t
 // co-present visitor's personal name ("Daniel Holcomb" for "Daniel Holcomb
 // the carter", LLM-1050).
 func findHuddlePeerByDisplayName(w *World, buyerID ActorID, huddleID HuddleID, name string) (ActorID, bool, bool) {
-	return matchPersonByName(w, huddleMemberIDs(w, huddleID, buyerID), name)
+	return matchPersonByName(w, w.Actors[buyerID], huddleMemberIDs(w, huddleID, buyerID), name)
+}
+
+// namesakeInHuddle is namesakeHere among the peers that findHuddlePeerByDisplayName looks at.
+func namesakeInHuddle(w *World, buyerID ActorID, huddleID HuddleID, name string) error {
+	return namesakeHere(w, w.Actors[buyerID], huddleMemberIDs(w, huddleID, buyerID), name)
 }
 
 // findHuddlePeerByWorkplaceName resolves a building/structure name to the

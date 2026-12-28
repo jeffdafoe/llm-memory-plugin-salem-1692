@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -216,8 +217,15 @@ func matchRecallFacts(f perception.RecallFacts, query string) []string {
 	// their words), then known people by a unique first name on the words left.
 	matched := map[string]bool{}
 	firstCount := map[string]int{}
-	for _, p := range f.People {
-		if fullNamed(p.Name) {
+	// The longest names first: in "John Ellis of Salem" nobody has named John Ellis
+	// (LLM-1544). The order of f.People decides nothing else here.
+	people := slices.Clone(f.People)
+	slices.SortStableFunc(people, func(a, b perception.RecallPerson) int { return cmp.Compare(len(b.Name), len(a.Name)) })
+	isPerson := map[string]bool{}
+	for _, p := range people {
+		isPerson[p.Name] = true
+		before := slices.Clone(covered)
+		if fullNamed(p.Name) && !slices.Equal(before, covered) {
 			matched[p.Name] = true
 		}
 		if p.Known {
@@ -256,7 +264,7 @@ func matchRecallFacts(f perception.RecallFacts, query string) []string {
 	var out []string
 	jobWord := recallHasJobWord(q)
 	for _, d := range f.Dealings {
-		if jobWord || matched[d.Person] || fullNamed(d.Person) || placeNamed(d.Places) {
+		if jobWord || matched[d.Person] || (!isPerson[d.Person] && fullNamed(d.Person)) || placeNamed(d.Places) {
 			out = append(out, d.Text)
 		}
 	}
@@ -491,7 +499,7 @@ func makeRecallHandler(searcher llm.MemorySearcher) ObservationFn {
 		// What he has learned answers first (LLM-1409). Pure matching over facts the
 		// harness built from this tick's snapshot; no I/O. These are the actor's own
 		// engine facts, not notes, so they answer even with no memory partition.
-		known := matchRecallFacts(in.RecallFacts, query)
+		known := matchRecallFacts(in.RecallFacts, in.RecallFacts.Names.SaidText(query))
 		namespace := strings.TrimSpace(in.LLMMemoryAgent)
 		if namespace == "" || !in.MemoryHasPartition {
 			// No memory partition (decorative / PC, or a shared-VA actor whose

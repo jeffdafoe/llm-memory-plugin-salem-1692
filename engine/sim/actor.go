@@ -125,10 +125,11 @@ func ClassifyActorKind(loginUsername, llmAgent string) ActorKind {
 // than the derived Kind.
 //
 // Reading the columns is deliberate, not incidental (LLM-586). This predicate
-// is the in-memory mirror of the actor_display_name_excl constraint, whose SQL
-// is character-for-character the same test:
+// is the in-memory mirror of the actor_person_name_excl constraint, whose SQL
+// is character-for-character the same test (actor_display_name_excl is the older one,
+// without the guests):
 //
-//	WHERE (llm_memory_agent IS NOT NULL OR login_username IS NOT NULL)
+//	WHERE (llm_memory_agent IS NOT NULL OR login_username IS NOT NULL OR guest_village_id IS NOT NULL)
 //
 // Going through Kind instead would make the two equivalent only so long as
 // Kind is recomputed synchronously on every write to either column — a
@@ -148,8 +149,11 @@ func ClassifyActorKind(loginUsername, llmAgent string) ActorKind {
 // agent is scenery as far as ticking is concerned but occupies a name as far
 // as the database is concerned. Erring toward "driven" is the safe direction —
 // it over-enforces uniqueness rather than under-enforcing it.
+//
+// A guest from another village is driven too (LLM-1544): his mind is at home, so he has
+// no agent here. actor_person_name_excl names his column guest_village_id for that.
 func ActorIsDriven(a *Actor) bool {
-	return a != nil && (a.LLMAgent != "" || a.LoginUsername != "")
+	return a != nil && (a.LLMAgent != "" || a.LoginUsername != "" || a.Guest != nil)
 }
 
 // MemoryPartition is the SINGLE source of truth for where an actor's private
@@ -183,6 +187,16 @@ func MemoryPartition(kind ActorKind, displayName string) (slugPrefix string, has
 	default:
 		return "", false
 	}
+}
+
+// MemoryPartition is where this actor's private memory lives (see the function of the same
+// name). A guest from another village has none here (LLM-1544): his memory is at home, and
+// by its name a folder of his could be taken for one of our own people.
+func (s *ActorSnapshot) MemoryPartition() (slugPrefix string, hasMemory bool) {
+	if s.Guest != nil {
+		return "", false
+	}
+	return MemoryPartition(s.Kind, s.DisplayName)
 }
 
 // Slugify lowercases a string and collapses each run of non-alphanumeric
@@ -1682,6 +1696,11 @@ type Actor struct {
 	// Away is set exactly while this person is in World.AwayActors (LLM-1542, away.go):
 	// since when, and the purse and pack he took. nil for everybody in the village.
 	Away *AwayRecord
+
+	// Guest says from which village he is visiting (LLM-1544, guest.go). nil for everybody
+	// who lives here and for the invented travelers. Never changed in place, so a copy of
+	// the actor may share it.
+	Guest *GuestMark
 }
 
 // PendingSummon is the target-side perception cue: a messenger delivered a
@@ -1995,6 +2014,10 @@ type ActorSnapshot struct {
 	// scanning the published snapshot, instead of a command-channel round trip
 	// into live world state for a pure read.
 	LoginUsername string
+
+	// Guest mirrors Actor.Guest: from which village he is visiting, nil for everybody who
+	// lives here (LLM-1544).
+	Guest *GuestMark
 
 	// IsAdmin mirrors the live Actor's admin flag, so the HTTP surface can turn
 	// a caller without it away before a command runs (httpapi requireAdmin).

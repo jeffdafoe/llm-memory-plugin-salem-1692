@@ -422,7 +422,7 @@ func actorHasMemory(actorID sim.ActorID, snap *sim.Snapshot) bool {
 	if !ok || a == nil {
 		return false
 	}
-	_, hasMemory := sim.MemoryPartition(a.Kind, a.DisplayName)
+	_, hasMemory := a.MemoryPartition()
 	return hasMemory
 }
 

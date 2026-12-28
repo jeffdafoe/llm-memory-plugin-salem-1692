@@ -2292,6 +2292,7 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	// LLM-1542: the people who are away. Before the steps that look for somebody among
 	// them: his notices, his story, his camp, the coins that passed between him and others.
 	w.settleAwayActorsOnLoad()
+	w.logNamesLikeGuests()
 	// LLM-369: rehydrate in-flight visitors from their durable mirror into
 	// World.Actors — the reverse of the SaveSnapshot filter that keeps them out
 	// of the actor aggregate. AFTER rebuildIndices so the secondary-index maps
@@ -3342,6 +3343,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		Role:                       a.Role,
 		LLMAgent:                   a.LLMAgent,
 		LoginUsername:              a.LoginUsername,
+		Guest:                      a.Guest,
 		IsAdmin:                    a.IsAdmin,
 		LastPCSeenAt:               lastPCSeenAt,
 		InsideStructureID:          a.InsideStructureID,

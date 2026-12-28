@@ -534,16 +534,16 @@ func TestNobodyDealsWithTheMagistrate(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"Magistrate", "magistrate.", string(MagistrateActorID)} {
-		if id, ok, _ := resolveSummonTarget(w, name); ok {
+		if id, ok, _ := resolveSummonTarget(w, nil, name); ok {
 			t.Errorf("a messenger would fetch %q for %q", id, name)
 		}
 	}
 	for _, to := range []string{"Magistrate", "the Magistrate"} {
-		if got := resolveAddressee(to, "May I speak?", w, []ActorID{MagistrateActorID, "elizabeth"}); got != MagistrateActorID {
+		if got := resolveAddressee(nil, to, "May I speak?", w, []ActorID{MagistrateActorID, "elizabeth"}); got != MagistrateActorID {
 			t.Errorf("speech to %q reaches %q", to, got)
 		}
 	}
-	if got := resolveAddressee("", "Magistrate, may I speak?", w, []ActorID{MagistrateActorID, "elizabeth"}); got != MagistrateActorID {
+	if got := resolveAddressee(nil, "", "Magistrate, may I speak?", w, []ActorID{MagistrateActorID, "elizabeth"}); got != MagistrateActorID {
 		t.Errorf("\"Magistrate, ...\" reaches %q", got)
 	}
 }

@@ -118,6 +118,7 @@ func actorParentColumns() []string {
 		"production_total_seconds",
 		"production_inputs",
 		"presence", "away_since", "away_coins",
+		"guest_village_id", "guest_village", "guest_home_id", "guest_trip",
 	}
 }
 
@@ -184,6 +185,7 @@ func oneBareActorRows() *pgxmock.Rows {
 		int64(0),                     // production_total_seconds — no cycle (LLM-1256)
 		[]byte(nil),                  // production_inputs — no cycle (LLM-1538)
 		"here", (*time.Time)(nil), 0, // presence, away_since, away_coins (LLM-1542)
+		(*string)(nil), (*string)(nil), (*string)(nil), (*string)(nil), // guest_* (LLM-1544)
 	)
 }
 
@@ -369,6 +371,7 @@ func TestActorsRepo_LoadAll_HappyPath(t *testing.T) {
 				int64(1500),                         // production_total_seconds — the cycle opened at 1500 s of work (LLM-1256)
 				[]byte(`[{"item":"iron","qty":2}]`), // production_inputs (LLM-1538)
 				"here", (*time.Time)(nil), 0,        // presence, away_since, away_coins (LLM-1542)
+				(*string)(nil), (*string)(nil), (*string)(nil), (*string)(nil), // guest_* (LLM-1544)
 			).
 			AddRow(
 				actB, "Bare", 0, 0,
@@ -394,6 +397,7 @@ func TestActorsRepo_LoadAll_HappyPath(t *testing.T) {
 				int64(0),                     // production_total_seconds — no cycle (LLM-1256)
 				[]byte(nil),                  // production_inputs — no cycle (LLM-1538)
 				"here", (*time.Time)(nil), 0, // presence, away_since, away_coins (LLM-1542)
+				(*string)(nil), (*string)(nil), (*string)(nil), (*string)(nil), // guest_* (LLM-1544)
 			))
 
 	mock.ExpectQuery(`FROM actor_need\b`).
@@ -724,6 +728,7 @@ func TestActorsRepo_SaveSnapshot_FullActor(t *testing.T) {
 			int64(0),       // production_total_seconds — no cycle (LLM-1256)
 			nil,            // production_inputs — no cycle (LLM-1538)
 			"here", nil, 0, // presence, away_since, away_coins (LLM-1542)
+			nil, nil, nil, nil, // guest_* (LLM-1544)
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 
@@ -830,6 +835,7 @@ func TestActorsRepo_SaveSnapshot_BareActor(t *testing.T) {
 			int64(0),       // production_total_seconds — no cycle (LLM-1256)
 			nil,            // production_inputs — no cycle (LLM-1538)
 			"here", nil, 0, // presence, away_since, away_coins (LLM-1542)
+			nil, nil, nil, nil, // guest_* (LLM-1544)
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
@@ -896,6 +902,7 @@ func TestActorsRepo_SaveSnapshot_WokenKeeperIsSavedAsleep(t *testing.T) {
 			int64(0),       // production_total_seconds — no cycle (LLM-1256)
 			nil,            // production_inputs — no cycle (LLM-1538)
 			"here", nil, 0, // presence, away_since, away_coins (LLM-1542)
+			nil, nil, nil, nil, // guest_* (LLM-1544)
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
@@ -1052,6 +1059,7 @@ func TestActorsRepo_SaveSnapshot_ZeroQtyInventoryDropped(t *testing.T) {
 			int64(0),       // production_total_seconds — no cycle (LLM-1256)
 			nil,            // production_inputs — no cycle (LLM-1538)
 			"here", nil, 0, // presence, away_since, away_coins (LLM-1542)
+			nil, nil, nil, nil, // guest_* (LLM-1544)
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
@@ -1133,6 +1141,7 @@ func TestActorsRepo_SaveSnapshot_ToolWearUsesLeft(t *testing.T) {
 			int64(0),       // production_total_seconds — no cycle (LLM-1256)
 			nil,            // production_inputs — no cycle (LLM-1538)
 			"here", nil, 0, // presence, away_since, away_coins (LLM-1542)
+			nil, nil, nil, nil, // guest_* (LLM-1544)
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
@@ -1470,6 +1479,7 @@ func TestActorsRepo_LoadAll_Continuity(t *testing.T) {
 				int64(0),                     // production_total_seconds — no cycle (LLM-1256)
 				[]byte(nil),                  // production_inputs — no cycle (LLM-1538)
 				"here", (*time.Time)(nil), 0, // presence, away_since, away_coins (LLM-1542)
+				(*string)(nil), (*string)(nil), (*string)(nil), (*string)(nil), // guest_* (LLM-1544)
 			))
 	mock.ExpectQuery(`FROM actor_need\b`).WillReturnRows(emptyNeedRows())
 	mock.ExpectQuery(`FROM actor_inventory\b`).WillReturnRows(emptyInvRows())
@@ -1683,6 +1693,7 @@ func TestActorsRepo_SaveSnapshot_Continuity(t *testing.T) {
 			int64(0),       // production_total_seconds — no cycle (LLM-1256)
 			nil,            // production_inputs — no cycle (LLM-1538)
 			"here", nil, 0, // presence, away_since, away_coins (LLM-1542)
+			nil, nil, nil, nil, // guest_* (LLM-1544)
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
@@ -1800,6 +1811,7 @@ func TestActorsRepo_SaveSnapshot_EmptySalientFacts(t *testing.T) {
 			int64(0),       // production_total_seconds — no cycle (LLM-1256)
 			nil,            // production_inputs — no cycle (LLM-1538)
 			"here", nil, 0, // presence, away_since, away_coins (LLM-1542)
+			nil, nil, nil, nil, // guest_* (LLM-1544)
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
@@ -1989,6 +2001,7 @@ func TestActorsRepo_SaveSnapshot_AcquaintanceMultibyteWithinLimit(t *testing.T) 
 			int64(0),       // production_total_seconds — no cycle (LLM-1256)
 			nil,            // production_inputs — no cycle (LLM-1538)
 			"here", nil, 0, // presence, away_since, away_coins (LLM-1542)
+			nil, nil, nil, nil, // guest_* (LLM-1544)
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
@@ -2269,6 +2282,7 @@ func TestActorsRepo_SaveSnapshot_Slice3(t *testing.T) {
 			int64(2400),                         // production_total_seconds — the live cycle opened at 2400 s (LLM-1256)
 			[]byte(`[{"item":"meat","qty":2}]`), // production_inputs (LLM-1538)
 			"here", nil, 0,                      // presence, away_since, away_coins (LLM-1542)
+			nil, nil, nil, nil, // guest_* (LLM-1544)
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).

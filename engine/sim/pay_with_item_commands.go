@@ -451,6 +451,9 @@ func PayWithItem(
 			// path. ZBBS-HOME-460.
 			var reroutedSellerName string
 			if !ok {
+				if err := namesakeInHuddle(w, buyerID, buyer.CurrentHuddleID, sellerName); err != nil {
+					return nil, err
+				}
 				// Reroute a workplace name to the worker — see sim.Pay's note.
 				// The restock/satiation buy cues name the structure ("buy from
 				// Ellis Farm"), so the model offers to the place where the
@@ -465,7 +468,7 @@ func PayWithItem(
 				if !peerOK {
 					return nil, fmt.Errorf(
 						"no one named %q in this conversation — re-check who is here before offering.",
-						sellerName,
+						nameSaidBy(w, buyer, sellerName),
 					)
 				}
 				sellerID = peerID
@@ -3550,7 +3553,7 @@ func resolvePayConsumers(w *World, buyer *Actor, sellerID ActorID, names []strin
 		if target == "" {
 			return nil, errors.New("consumer name is empty after trim — every consumer must have a name.")
 		}
-		found, _, ambiguous := matchPersonByName(w, candidates, target)
+		found, _, ambiguous := matchPersonByName(w, buyer, candidates, target)
 		if ambiguous {
 			return nil, fmt.Errorf(
 				"more than one person named %q is in this conversation — use a unique full name.",
@@ -3558,9 +3561,12 @@ func resolvePayConsumers(w *World, buyer *Actor, sellerID ActorID, names []strin
 			)
 		}
 		if found == "" {
+			if err := namesakeHere(w, buyer, candidates, target); err != nil {
+				return nil, err
+			}
 			return nil, fmt.Errorf(
 				"no one named %q in this conversation — re-check who is here before offering.",
-				target,
+				nameSaidBy(w, buyer, target),
 			)
 		}
 		if found == sellerID {

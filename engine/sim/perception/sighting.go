@@ -568,6 +568,9 @@ func namedActors(snap *sim.Snapshot, texts []string) []namedPerson {
 		name  string   // the name a line speaks
 		words []string // the whole name
 		core  []string // without leading titles
+		// guest: from another village (LLM-1544). core is then his name without the village,
+		// and said on its own it is his only when nobody who lives here has it.
+		guest bool
 	}
 	var cands []candidate
 	travelers := make(map[sim.ActorID]bool)
@@ -576,7 +579,11 @@ func namedActors(snap *sim.Snapshot, texts []string) []namedPerson {
 		if len(words) == 0 {
 			return
 		}
-		cands = append(cands, candidate{id: id, name: name, words: words, core: coreNameWords(words)})
+		c := candidate{id: id, name: name, words: words, core: coreNameWords(words)}
+		if a := snap.Actors[id]; a != nil && a.Guest != nil {
+			c.core, c.guest = nameWords(sanitizeInline(a.BareName())), true
+		}
+		cands = append(cands, c)
 	}
 	// liveTravelerNames: persona names walking the village now, whatever id they
 	// carry. A traveler who arrived before LLM-1114 keeps the random id he
@@ -619,6 +626,15 @@ func namedActors(snap *sim.Snapshot, texts []string) []namedPerson {
 	}
 	// Map order is random; sort so ties resolve the same way every render.
 	sort.Slice(cands, func(i, j int) bool { return cands[i].id < cands[j].id })
+
+	// "John Ellis" is ours, and not the guest John Ellis of Salem.
+	livesHere := make(map[string]bool)
+	for _, c := range cands {
+		if !c.guest {
+			livesHere[strings.Join(c.words, " ")] = true
+			livesHere[strings.Join(c.core, " ")] = true
+		}
+	}
 
 	// Single-word index: the first and last core word of each name. A one-word
 	// name ("Jefferey") is its own first word. A title or an initial is never
@@ -685,7 +701,7 @@ func namedActors(snap *sim.Snapshot, texts []string) []namedPerson {
 				if runsAt(toks, i, c.words) {
 					n = len(c.words)
 				}
-				if runsAt(toks, i, c.core) && len(c.core) > n {
+				if runsAt(toks, i, c.core) && len(c.core) > n && !(c.guest && livesHere[strings.Join(c.core, " ")]) {
 					n = len(c.core)
 				}
 				switch {

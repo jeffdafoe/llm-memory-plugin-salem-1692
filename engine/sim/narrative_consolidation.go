@@ -359,10 +359,11 @@ func snapshotPeerSummaries(w *World, actor *Actor) []NarrativePeerSummary {
 		if rel.SummaryText == "" {
 			continue
 		}
-		// A neighbor on a journey is still part of this life. A guest who has gone home is
-		// not: people of another village in the story mixed up the two villages (LLM-1540).
+		// A neighbor on a journey is still part of this life. A guest from another village
+		// is not, here or gone home: people of another village in the story mixed up the
+		// two villages (LLM-1540).
 		peer := w.anyActor(peerID)
-		if peer == nil || peer.DisplayName == "" || (peer.Away != nil && peer.Away.Status == AwayLeft) {
+		if peer == nil || peer.DisplayName == "" || peer.Guest != nil || (peer.Away != nil && peer.Away.Status == AwayLeft) {
 			continue
 		}
 		out = append(out, NarrativePeerSummary{

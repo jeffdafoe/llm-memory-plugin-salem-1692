@@ -316,10 +316,11 @@ func findCourtResident(w *World, name string) (*Actor, error) {
 	}
 }
 
-// courtCanHear: residents and players. A traveler is gone before the court sits,
+// courtCanHear: residents and players. A traveler is gone before the court sits, and so
+// may a guest from another village be, whom a call to court would also hold here,
 // and scenery (pen animals, the lamplighter) has no part in a dispute.
 func courtCanHear(a *Actor) bool {
-	if a.VisitorState != nil || IsVisitorActorID(a.ID) {
+	if a.FromElsewhere() || IsVisitorActorID(a.ID) {
 		return false
 	}
 	switch a.Kind {

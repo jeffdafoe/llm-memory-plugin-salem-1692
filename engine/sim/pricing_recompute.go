@@ -398,7 +398,7 @@ func sortedItemKinds(set map[ItemKind]struct{}) []ItemKind {
 // resident NPC, never a player, a decorative or a visitor — the supplier notion
 // villageSupplierHolds uses.
 func marketResident(a *Actor) bool {
-	return a != nil && a.VisitorState == nil && a.Kind != KindPC && a.Kind != KindDecorative
+	return a != nil && !a.FromElsewhere() && a.Kind != KindPC && a.Kind != KindDecorative
 }
 
 // marketLines is, per actor, the goods he holds for sale (produce, forage and

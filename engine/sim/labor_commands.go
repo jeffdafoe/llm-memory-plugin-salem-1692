@@ -250,9 +250,12 @@ func SolicitWorkStarting(workerID ActorID, employerName string, reward int, rewa
 				)
 			}
 			if !ok {
+				if err := namesakeInHuddle(w, workerID, worker.CurrentHuddleID, employerName); err != nil {
+					return nil, err
+				}
 				return nil, fmt.Errorf(
 					"no one named %q in this conversation — re-check who is here before offering to work.",
-					employerName,
+					nameSaidBy(w, worker, employerName),
 				)
 			}
 			if employerID == workerID {
@@ -517,9 +520,12 @@ func OfferWorkStarting(employerID ActorID, workerName string, reward int, reward
 				)
 			}
 			if !ok {
+				if err := namesakeInHuddle(w, employerID, employer.CurrentHuddleID, workerName); err != nil {
+					return nil, err
+				}
 				return nil, fmt.Errorf(
 					"no one named %q in this conversation — re-check who is here before offering them work.",
-					workerName,
+					nameSaidBy(w, employer, workerName),
 				)
 			}
 			// Defensive only: the huddle-peer resolver excludes the caller, so naming

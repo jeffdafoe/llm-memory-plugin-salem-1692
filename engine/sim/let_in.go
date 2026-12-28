@@ -93,7 +93,10 @@ func LetIn(hostID ActorID, visitorName string, now time.Time) Command {
 			if effectiveEntryPolicy(w, sid, vobj, now) != EntryPolicyOwner {
 				return nil, ModelFacingError{Msg: "anyone may walk in here already."}
 			}
-			visitor := doorstepVisitorNamed(w, host, sid, visitorName)
+			visitor, err := doorstepVisitorNamed(w, host, sid, visitorName)
+			if err != nil {
+				return nil, ModelFacingError{Msg: err.Error()}
+			}
 			if visitor == nil {
 				return nil, ModelFacingError{Msg: strings.TrimSpace(visitorName) + " is not at your door."}
 			}
@@ -137,28 +140,43 @@ func LetIn(hostID ActorID, visitorName string, now time.Time) Command {
 // sees "a stranger" at the door and has no name to give. Nil otherwise (two at
 // the door sharing the name, or several and none named): the members map has
 // no order, so a pick among equals would be arbitrary.
-func doorstepVisitorNamed(w *World, host *Actor, structureID StructureID, name string) *Actor {
+//
+// Of two namesakes from two villages only the one that is named comes in (LLM-1544). When
+// the other one stands there, the error names him: the host does know a name, and it is
+// not this man's.
+func doorstepVisitorNamed(w *World, host *Actor, structureID StructureID, name string) (*Actor, error) {
 	h, ok := w.Huddles[host.CurrentHuddleID]
 	if !ok || h.ConcludedAt != nil {
-		return nil
+		return nil, nil
 	}
-	want := strings.TrimSpace(name)
+	want := strings.TrimSpace(nameSaidBy(w, host, name))
 	var atDoor, named []*Actor
+	var ids []ActorID
 	for id := range h.Members {
 		a := w.Actors[id]
 		if id == host.ID || a == nil || !AtDoorOf(w.VillageObjects, w.Assets, a.InsideStructureID, a.Pos, structureID) {
 			continue
 		}
 		atDoor = append(atDoor, a)
+		ids = append(ids, id)
 		if strings.EqualFold(strings.TrimSpace(a.DisplayName), want) {
 			named = append(named, a)
 		}
 	}
 	if len(named) == 1 {
-		return named[0]
+		return named[0], nil
+	}
+	if len(named) == 0 && anyGuest(w) {
+		// A guest whose short name nobody here has ("Josiah Cane") is found as in a trade.
+		if id, ok, _ := matchPersonByName(w, host, ids, name); ok {
+			return w.Actors[id], nil
+		}
+		if err := namesakeHere(w, host, ids, name); err != nil {
+			return nil, err
+		}
 	}
 	if len(atDoor) == 1 {
-		return atDoor[0]
+		return atDoor[0], nil
 	}
-	return nil
+	return nil, nil
 }

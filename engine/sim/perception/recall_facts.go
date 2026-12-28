@@ -37,6 +37,9 @@ import (
 // RecallFacts is the per-turn set of facts recall can answer from. The zero value
 // means "knows nothing", and recall then behaves as it did before LLM-1409.
 type RecallFacts struct {
+	// Names are how the actor says the names of people, when he is a guest from another
+	// village (LLM-1544), and nil for everybody else. The facts have the names of the world.
+	Names *sim.ReaderNames
 	// Dealings are the actor's own live labor jobs, in LaborID order.
 	Dealings []RecallFact
 	// People are the other villagers, sorted by name. Known is false for one he has
@@ -84,6 +87,7 @@ func BuildRecallFacts(snap *sim.Snapshot, subjectID sim.ActorID) RecallFacts {
 	}
 	nouns := buildItemNouns(snap)
 	return RecallFacts{
+		Names:      sim.NamesSeenBy(snap, subjectID),
 		Dealings:   recallDealings(snap, subjectID, subject, nouns),
 		People:     recallPeople(snap, subjectID, subject),
 		Places:     recallPlaces(snap, subjectID, subject, nouns),

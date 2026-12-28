@@ -188,7 +188,7 @@ func SpeakTo(speakerID ActorID, text, to string, mentions []SpeakMention, hasNew
 			// gates, against the committed peer set; carried on the event for
 			// the turn-state core (WORK-370). No-huddle / no-peer speaks resolve
 			// to empty (whole-huddle).
-			addressedID := resolveAddressee(to, text, w, peerIDs)
+			addressedID := resolveAddressee(actor, to, text, w, peerIDs)
 			if answering {
 				// Whoever it names: it is said to the court, and nobody else owes a reply.
 				addressedID = MagistrateActorID
@@ -483,7 +483,7 @@ func filterSpeakMentions(w *World, speaker *Actor, mentions []SpeakMention) []Sp
 // separate vocative-absentee gate already rejects an NPC addressing an
 // absent actor by name in the text; a `to` naming an absentee is simply
 // ignored here, leaving the utterance addressed to the whole huddle.
-func resolveAddressee(to, text string, w *World, peerIDs []ActorID) ActorID {
+func resolveAddressee(speaker *Actor, to, text string, w *World, peerIDs []ActorID) ActorID {
 	if len(peerIDs) == 0 {
 		return ""
 	}
@@ -492,6 +492,9 @@ func resolveAddressee(to, text string, w *World, peerIDs []ActorID) ActorID {
 	//    the name it sees in perception, which may be either form.
 	if to = strings.TrimSpace(to); to != "" {
 		want := strings.ToLower(to)
+		if strings.Contains(want, " ") { // a first name alone finds whoever is here
+			want = strings.ToLower(nameSaidBy(w, speaker, to))
+		}
 		for _, pid := range peerIDs {
 			a := w.Actors[pid]
 			if a == nil || a.DisplayName == "" {

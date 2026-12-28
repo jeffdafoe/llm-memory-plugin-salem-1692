@@ -39,14 +39,15 @@ const selectSettingSQL = `SELECT value FROM setting WHERE key = $1`
 // string.
 //
 // Somebody who is away is in the list (LLM-1542): the day he left has lines, and the API
-// makes no note of a day without any. A guest who has gone home is not: his own village
-// keeps his memory.
+// makes no note of a day without any. A guest from another village is not, here or gone
+// home (LLM-1544): his own village keeps his memory.
 const listAgentizedActorsSQL = `
 SELECT id, llm_memory_agent, COALESCE(display_name, ''), COALESCE(login_username, '')
   FROM actor
  WHERE llm_memory_agent IS NOT NULL
    AND llm_memory_agent <> ''
-   AND presence <> 'left'`
+   AND presence <> 'left'
+   AND guest_village_id IS NULL`
 
 // SimPushStore is the simpush.Store implementation. Construct with
 // NewSimPushStore and hand to simpush.NewDispatcher.

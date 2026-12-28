@@ -652,7 +652,8 @@ func resolveQuoteTargetBuyer(w *World, sellerID ActorID, scene *Scene, name stri
 	for huddleID := range scene.Huddles {
 		candidates = append(candidates, huddleMemberIDs(w, huddleID, sellerID)...)
 	}
-	found, _, ambiguous := matchPersonByName(w, candidates, target)
+	seller := w.Actors[sellerID]
+	found, _, ambiguous := matchPersonByName(w, seller, candidates, target)
 	if ambiguous {
 		return "", fmt.Errorf(
 			"more than one person named %q is in this scene — use a unique full name before quoting.",
@@ -660,9 +661,12 @@ func resolveQuoteTargetBuyer(w *World, sellerID ActorID, scene *Scene, name stri
 		)
 	}
 	if found == "" {
+		if err := namesakeHere(w, seller, candidates, target); err != nil {
+			return "", err
+		}
 		return "", fmt.Errorf(
 			"no one named %q in this scene — re-check who is here before quoting.",
-			target,
+			nameSaidBy(w, seller, target),
 		)
 	}
 	return found, nil
@@ -698,7 +702,7 @@ func resolveQuoteConsumers(w *World, seller *Actor, names []string) ([]ActorID, 
 		if target == "" {
 			return nil, errors.New("consumer name is empty after trim — every consumer must have a name.")
 		}
-		found, _, ambiguous := matchPersonByName(w, candidates, target)
+		found, _, ambiguous := matchPersonByName(w, seller, candidates, target)
 		if ambiguous {
 			return nil, fmt.Errorf(
 				"more than one person named %q is in this conversation — use a unique full name.",
@@ -706,9 +710,12 @@ func resolveQuoteConsumers(w *World, seller *Actor, names []string) ([]ActorID, 
 			)
 		}
 		if found == "" {
+			if err := namesakeHere(w, seller, candidates, target); err != nil {
+				return nil, err
+			}
 			return nil, fmt.Errorf(
 				"no one named %q in this conversation — re-check who is here before quoting.",
-				target,
+				nameSaidBy(w, seller, target),
 			)
 		}
 		if found == seller.ID {

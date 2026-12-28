@@ -101,6 +101,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		p.SelectionReason = fmt.Sprintf("actor %q not in snapshot — no perception context", actorID)
 		return p
 	}
+	p.Names = sim.NamesSeenBy(snap, actorID)
 
 	// ZBBS-HOME-413: drop any seller-side pay-offer warrant whose ledger entry
 	// is no longer pending. The PayOfferWarrant is stamped once (on
@@ -421,6 +422,9 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// LLM-1324: whose relationship files memory-api puts beside this prompt, for
 	// the stateful NPC that Relationships leaves out.
 	p.NearbyPeople = buildNearbyPeople(snap, actorID, actorSnap, p.Surroundings.HuddleMembers)
+	for i, name := range p.NearbyPeople {
+		p.NearbyPeople[i] = p.Names.Seen(name)
+	}
 	// LLM-387: gossip the subject carries about people NOT in the scene, the
 	// absent-subject twin of Relationships. Built off Surroundings so present
 	// peers can be filtered (no gossiping to someone's face).

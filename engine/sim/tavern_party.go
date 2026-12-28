@@ -225,7 +225,7 @@ func partyPersonByName(w *World, name string) (*Actor, error) {
 			people = append(people, id)
 		}
 	}
-	id, ok, several := matchPersonByName(w, people, name)
+	id, ok, several := matchPersonByName(w, nil, people, name)
 	if several {
 		return nil, fmt.Errorf("%w %q", ErrTavernPartyNamesakes, name)
 	}
@@ -339,6 +339,8 @@ func keptFromParty(w *World, a *Actor, now time.Time) string {
 		return "only a villager can be called"
 	case a.VisitorState != nil:
 		return "a traveler, and only those who live here are called"
+	case a.Guest != nil:
+		return "a guest from another village, and only those who live here are called"
 	case a.BreakUntil != nil && a.BreakUntil.After(now):
 		return "on a break"
 	case actorOnShift(w, a, localMinuteOfDay(w, now)):

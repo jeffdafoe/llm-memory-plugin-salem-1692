@@ -686,7 +686,7 @@ func SummonErrandMessengerByID(w *World, id ErrandID) (ActorID, bool) {
 // tolerance, ambiguity — without driving a full dispatch. MUST be called on the
 // world goroutine (it reads w.Actors), same as the accessors above.
 func ResolveSummonTargetForTest(w *World, raw string) (ActorID, bool, bool) {
-	return resolveSummonTarget(w, raw)
+	return resolveSummonTarget(w, nil, raw)
 }
 
 // SummonPointDestinationForTest exposes summonPointDestination (LLM-323 gate 3)
