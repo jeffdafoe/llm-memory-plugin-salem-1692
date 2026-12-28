@@ -176,9 +176,10 @@ func (o *VillageObject) OwnedByOther(actorID ActorID) bool {
 // named tree would win the tile over a real bush (asset-refresh-defaults note). A
 // cue that sends an actor to an unnamed source sends it where arrival refuses it,
 // and it walks again with no error — live three times (LLM-60, LLM-398, LLM-623).
-// Nil-safe: a nil object is not attributable.
+// Nil-safe: a nil object is not attributable. Nor is a road sign (LLM-1545): it has a name,
+// but nothing is taken or done at it, and it would win the tile over a well beside it.
 func (o *VillageObject) Attributable() bool {
-	return o != nil && o.DisplayName != ""
+	return o != nil && o.DisplayName != "" && !o.IsRoadSign()
 }
 
 // IsFiniteGatherableSource reports whether the object carries a FINITE
@@ -604,10 +605,20 @@ func (o *VillageObject) HasTag(tag string) bool {
 // catalog name (Asset.Name). Convenience for rendering — callsites usually
 // have the Asset in hand alongside the VillageObject.
 func (o *VillageObject) EffectiveDisplayName(catalogName string) string {
-	if o.DisplayName != "" {
-		return o.DisplayName
+	if name := o.OwnName(); name != "" {
+		return name
 	}
 	return catalogName
+}
+
+// OwnName is the DisplayName as the name of the thing itself, "" when it has none. A road
+// sign (LLM-1545) is named after its road: who mends its crooked arm mends the post, and not
+// the Beverly road.
+func (o *VillageObject) OwnName() string {
+	if o.IsRoadSign() {
+		return ""
+	}
+	return o.DisplayName
 }
 
 // EffectiveLoiterOffset returns the loiter offset (X, Y), falling back to

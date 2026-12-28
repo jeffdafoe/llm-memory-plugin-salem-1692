@@ -51,6 +51,18 @@ func (e *connected) putSign(to string) (sign sim.VillageObjectID, road sim.TileP
 	return sign, road
 }
 
+// untilWorldKnows waits until the link has told the world of the road: the link itself knows it
+// a moment before.
+func (e *connected) untilWorldKnows(other string, open bool) {
+	e.t.Helper()
+	e.untilRoad(open)
+	for late := time.Now().Add(linkPatience); e.world.RoadsOpenNow()[other] != open; time.Sleep(time.Millisecond) {
+		if time.Now().After(late) {
+			e.t.Fatalf("the world of %s never hears that the road is open: %v", e.name, open)
+		}
+	}
+}
+
 // Two real engines, the real coordinator and a sign in each village (LLM-1545). The five
 // minutes until people know of a road are not waited for: the road ticker is called with a
 // later time. The rows of the walk table that need one village only are in package sim.
@@ -59,8 +71,8 @@ func TestRoadSignsOfTwoVillages(t *testing.T) {
 	two := newTwoVillages(t)
 	salem := startVillage(t, two.salemDSN, two.url, two.keys["Salem"])
 	beverly := startVillage(t, two.beverlyDSN, two.url, two.keys["Beverly"])
-	salem.untilRoad(true)
-	beverly.untilRoad(true)
+	salem.untilWorldKnows(beverly.id, true)
+	beverly.untilWorldKnows(salem.id, true)
 
 	sign, road := salem.putSign(beverly.id)
 	signOfBeverly, _ := beverly.putSign(salem.id)
@@ -154,28 +166,39 @@ func TestRoadSignsOfTwoVillages(t *testing.T) {
 		t.Errorf("the guest is %d tiles from the sign", d)
 	}
 
+	// He stays there for the next part, whatever his own day has for him.
+	stay := func() {
+		t.Helper()
+		ask(salem, func(w *sim.World) (bool, error) {
+			w.Actors[walker].State = sim.StateIdle
+			_, err := sim.SetActorPosition(walker, road, time.Now()).Fn(w)
+			return true, err
+		})
+	}
+
 	// Beverly stops: no departure at once, and the sign follows after five minutes.
 	beverly.stop()
-	salem.untilRoad(false)
+	salem.untilWorldKnows(beverly.id, false)
 	journey(sim.ErrRoadImpassable)
 	says(salem, sign, "The Beverly road")
 	if _, version := onTheMap(); version != openMap {
 		t.Error("the map changes at once")
 	}
+	stay()
 	fiveMinutesLater()
 	says(salem, sign, "The Beverly road is impassable")
 	there, version := onTheMap()
 	if version == openMap || there.LeadsTo[0].Open || there.Note == nil {
 		t.Errorf("on the map: %+v", there)
 	}
-	if knows := ask(salem, func(w *sim.World) (sim.RoadNews, error) { return w.Actors[walker].RoadNews[beverly.id], nil }); knows.Open || knows.ChangedAt.IsZero() {
+	if knows := ask(salem, func(w *sim.World) (sim.RoadNews, error) { return w.Actors[walker].RoadNews[beverly.id], nil }); knows.Open || knows.AsOf.IsZero() || knows.ChangedAt.IsZero() {
 		t.Errorf("he stands at the sign and knows %+v", knows)
 	}
 
 	// And back again. Beverly has its sign from its database, as it was.
 	beverly = startVillage(t, two.beverlyDSN, two.url, two.keys["Beverly"])
 	says(beverly, signOfBeverly, "The Salem road")
-	salem.untilRoad(true)
+	salem.untilWorldKnows(beverly.id, true)
 	journey(nil)
 	says(salem, sign, "The Beverly road is impassable")
 
@@ -183,7 +206,7 @@ func TestRoadSignsOfTwoVillages(t *testing.T) {
 	salem.stop()
 	salem = startVillage(t, two.salemDSN, two.url, two.keys["Salem"])
 	says(salem, sign, "The Beverly road is impassable")
-	salem.untilRoad(true)
+	salem.untilWorldKnows(beverly.id, true)
 	fiveMinutesLater()
 	says(salem, sign, "The Beverly road")
 	if again, version := onTheMap(); version != openMap {

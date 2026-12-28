@@ -124,8 +124,9 @@ func (s *Server) handleRoads(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	out := RoadsDTO{ContractVersion: ContractVersion, Villages: []RoadVillageDTO{}, Signs: []RoadSignRowDTO{}}
+	openNow := s.world.RoadsOpenNow()
 	for id, v := range snap.KnownVillages {
-		out.Villages = append(out.Villages, RoadVillageDTO{ID: id, Name: v.Name, Open: v.Open, OpenNow: s.world.RoadOpenNow(id)})
+		out.Villages = append(out.Villages, RoadVillageDTO{ID: id, Name: v.Name, Open: v.Open, OpenNow: openNow[id]})
 	}
 	slices.SortFunc(out.Villages, func(a, b RoadVillageDTO) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID)) })
 	for _, o := range sim.RoadSigns(snap.VillageObjects) {

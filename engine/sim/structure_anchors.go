@@ -640,6 +640,9 @@ func pickObjectVisitorSlotAvoiding(w *World, objID VillageObjectID, actor *Actor
 	if !ok || asset == nil {
 		return Position{}, false
 	}
+	if vobj.IsRoadSign() {
+		return pickSignSlot(w, vobj, actor, grid, reserved, func(p Position) bool { return FindPath(grid, actor.Pos, p) != nil })
+	}
 	pin := computeLoiterTile(vobj, asset)
 	// Prefer the ring slots nearest the object itself. The default pin sits two
 	// tiles below the object, so its ring spans three rows; without this an

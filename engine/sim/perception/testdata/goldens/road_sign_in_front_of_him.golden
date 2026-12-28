@@ -14,7 +14,7 @@ Coins in your purse: 0 — you have no coins to spend, so you cannot pay for any
 You are outdoors, with no one else here to hear you speak.
 
 ## The roads to other villages
-- You are at the signpost where the road leaves the village. It says: "The Ipswich road is impassable."
+- You are at the signpost of the Ipswich road. It says: "The Ipswich road is impassable."
 While a road is impassable nobody can go to that village or come from there. What blocks it lies some miles out. Nobody here has seen it, and nobody here can clear it or is paid to.
 
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

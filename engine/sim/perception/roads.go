@@ -15,8 +15,8 @@ import (
 // be used, one knows only from its sign or from somebody who tells it (sim/road_news.go).
 //
 // The section is not there on every turn, only when it matters: at the sign, when somebody
-// speaks of that village, and for some hours after the subject has learned that a road has
-// become impassable or is open again. Asked without having heard, he reads just that. Else
+// speaks of that village, and for some hours after a sign has changed, for a subject who
+// knows of it. Asked without having heard, he reads just that. Else
 // the model makes up an answer.
 //
 // Without a road sign in the village there is nothing of it in any prompt.
@@ -30,13 +30,14 @@ type RoadView struct {
 	// not used then.
 	Sign string
 	// Road is "Beverly road" and Side is where it leaves the village: "west".
+	// With signs at two exits, Side has both: "west and to the south".
 	Road, Side string
 	// Heard is false when he knows nothing of how it is now.
 	Heard bool
 	Open  bool
-	Again bool // it is open, and he knew it as impassable
+	Again bool // it is open, and was impassable until not long ago
 	Told  bool // somebody told him; false: he read it at the sign
-	// News: he has learned it not long ago. Without a word about that the model answers a
+	// News: the sign has changed not long ago. Without a word about that the model answers a
 	// question about the road, but never tells of it by itself.
 	News bool
 	When SightingWhen
@@ -76,15 +77,26 @@ func buildRoads(snap *sim.Snapshot, subject *sim.ActorSnapshot, p *Payload) []Ro
 			if !fresh && !named {
 				continue
 			}
-			v := RoadView{Road: village.Name + " road", Side: sim.RoadDirection(snap.Terrain.Where(), sign), Heard: heard}
+			v := RoadView{Road: village.Name + " road", Side: roadSides(snap, signs, id), Heard: heard}
 			if heard {
 				v.Open, v.Told, v.When = news.Open, news.Told, sightingWhen(snap, news.AsOf)
-				v.Again, v.News = news.Open && !news.ChangedAt.IsZero(), fresh
+				v.Again, v.News = news.Open && fresh, fresh
 			}
 			out = append(out, v)
 		}
 	}
 	return out
+}
+
+// roadSides names each side of the village on which a road leaves for this other village.
+func roadSides(snap *sim.Snapshot, signs []*sim.VillageObject, villageID string) string {
+	var sides []string
+	for _, o := range signs {
+		if side := sim.RoadDirection(snap.Terrain, o); slices.Contains(o.LeadsTo, villageID) && !slices.Contains(sides, side) {
+			sides = append(sides, side)
+		}
+	}
+	return strings.Join(sides, " and to the ")
 }
 
 func allOpen(sign *sim.VillageObject, known map[string]sim.KnownVillage) bool {
@@ -99,7 +111,7 @@ func renderRoads(b *strings.Builder, roads []RoadView) {
 	shut := false
 	for _, v := range roads {
 		if v.Sign != "" {
-			fmt.Fprintf(b, "- You are at the signpost where the road leaves the village. It says: \"%s.\"\n", sanitizeInline(v.Sign))
+			fmt.Fprintf(b, "- You are at the signpost of the %s. It says: \"%s.\"\n", sanitizeInline(v.Road), sanitizeInline(v.Sign))
 			shut = shut || !v.Open
 			continue
 		}

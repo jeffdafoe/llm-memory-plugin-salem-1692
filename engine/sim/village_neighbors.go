@@ -42,6 +42,8 @@ type VillageRoad struct {
 type KnownVillage struct {
 	Name string
 	Open bool // what the signs say of the road
+	// ChangedAt is when the signs began to say so. Zero: they never said anything else.
+	ChangedAt time.Time
 }
 
 // roadsNow is the last word of the coordinator. It is never changed: a new list makes a new
@@ -71,6 +73,9 @@ func (w *World) SetVillageRoads(list []VillageRoad, linked bool) {
 	now := time.Now()
 	last := w.neighbors.now.Load()
 	if last == nil {
+		if !linked {
+			return // no list has come yet, and without one every road is impassable
+		}
 		last = &roadsNow{}
 	}
 	next := &roadsNow{names: last.names, roads: map[string]roadNow{}}
@@ -109,14 +114,19 @@ func (w *World) SetVillageRoads(list []VillageRoad, linked bool) {
 		if old.open {
 			gone.since = now
 		}
+		if !gone.listed && now.Sub(gone.since) > RoadNewsDelay {
+			continue // the signs say so by now, and roadTo has the same answer without it
+		}
 		next.roads[id] = gone
 	}
 	w.neighbors.now.Store(next)
 }
 
-// roadTo is the state of a road now. A village that no list has named has no open road.
-func (w *World) roadTo(villageID string) roadNow {
-	if now := w.neighbors.now.Load(); now != nil {
+// roadTo is the state of a road in one word of the coordinator (nil: there was none yet). A
+// village that is not in it has no open road, since the start of the engine or for longer
+// than anybody asks.
+func (w *World) roadTo(now *roadsNow, villageID string) roadNow {
+	if now != nil {
 		if r, ok := now.roads[villageID]; ok {
 			return r
 		}
@@ -124,9 +134,19 @@ func (w *World) roadTo(villageID string) roadNow {
 	return roadNow{since: w.LoadedAt}
 }
 
-// RoadOpenNow reports whether the road to a village is open in this moment. Any goroutine may
-// ask. To start a journey, ask JourneyTo.
-func (w *World) RoadOpenNow(villageID string) bool { return w.roadTo(villageID).open }
+// RoadsOpenNow is the villages to which the road is open in this moment, by id. Any goroutine
+// may ask. To start a journey, ask JourneyTo.
+func (w *World) RoadsOpenNow() map[string]bool {
+	open := map[string]bool{}
+	if now := w.neighbors.now.Load(); now != nil {
+		for id, r := range now.roads {
+			if r.open {
+				open[id] = true
+			}
+		}
+	}
+	return open
+}
 
 // isRealVillage reports whether a town of the invented travelers is this village (LLM-1541)
 // or one that a road leads to. No class of travelers comes only from towns that can be
@@ -197,13 +217,13 @@ func (w *World) settleRoads(now time.Time) {
 		}
 	}
 	for id, known := range next {
-		r := w.roadTo(id)
+		r := w.roadTo(last, id) // of the same list for all of them
 		if last != nil && !r.listed && !ledTo[id] {
 			delete(next, id) // no road any more, and no sign that needs the name
 			continue
 		}
 		if r.open != known.Open && now.Sub(r.since) >= RoadNewsDelay {
-			known.Open = r.open
+			known.Open, known.ChangedAt = r.open, now.UTC().Truncate(time.Microsecond) // as the database keeps it
 			next[id] = known
 			log.Printf("sim/roads: the signs say now that the road to %s is open: %v", known.Name, known.Open)
 		}

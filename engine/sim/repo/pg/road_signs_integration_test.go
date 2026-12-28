@@ -67,6 +67,10 @@ func TestIntegration_RoadSigns(t *testing.T) {
 	v.start()
 	v.sign("Beverly road", map[string]sim.KnownVillage{signBeverly: open}, signBeverly)
 	v.do(sim.SettleRoads(time.Now().Add(sim.RoadNewsDelay))) // no link
+	shut.ChangedAt = v.w.KnownVillages[signBeverly].ChangedAt
+	if shut.ChangedAt.IsZero() {
+		t.Error("nobody knows since when")
+	}
 	v.save("impassable")
 	v.start()
 	v.sign("Beverly road", map[string]sim.KnownVillage{signBeverly: shut}, signBeverly)
@@ -80,9 +84,9 @@ func TestIntegration_RoadSigns(t *testing.T) {
 	list(sim.VillageRoad{VillageID: signBeverly, Name: "Wenham"})
 	v.save("renamed")
 	v.start()
-	v.sign("Wenham road", map[string]sim.KnownVillage{signBeverly: {Name: "Wenham"}}, signBeverly)
+	v.sign("Wenham road", map[string]sim.KnownVillage{signBeverly: {Name: "Wenham", ChangedAt: shut.ChangedAt}}, signBeverly)
 	list()
-	v.sign("Wenham road", map[string]sim.KnownVillage{signBeverly: {Name: "Wenham"}}, signBeverly)
+	v.sign("Wenham road", map[string]sim.KnownVillage{signBeverly: {Name: "Wenham", ChangedAt: shut.ChangedAt}}, signBeverly)
 	v.do(sim.DeleteVillageObject(signPost))
 	list()
 	v.save("without a sign")

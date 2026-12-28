@@ -327,7 +327,7 @@ func SpeakTo(speakerID ActorID, text, to string, mentions []SpeakMention, hasNew
 						propagateRumorOnSpeak(w, h, speakerID, at)
 						// LLM-1545: who speaks of a road to another village tells the
 						// others what he knows of it.
-						tellRoadNews(w, h, actor, text, at)
+						tellRoadNews(w, h, actor, text)
 						// LLM-545: a traveler's carried word is spent on the
 						// peers it actually conversed with — same active-only
 						// gate as the rumor hop above, so the identity preface

@@ -880,8 +880,8 @@ func sourceActivityLabel(snap *sim.Snapshot, objID sim.VillageObjectID) string {
 	if st := snap.Structures[sim.StructureID(objID)]; st != nil && st.DisplayName != "" {
 		return st.DisplayName
 	}
-	if obj := snap.VillageObjects[objID]; obj != nil && obj.DisplayName != "" {
-		return obj.DisplayName
+	if obj := snap.VillageObjects[objID]; obj != nil {
+		return obj.OwnName()
 	}
 	return ""
 }

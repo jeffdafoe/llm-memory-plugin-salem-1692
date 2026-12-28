@@ -105,11 +105,17 @@ func TestRoadSign(t *testing.T) {
 		}
 		rec := postReq(t, h, path, "tok", `{"object_id":"sign","village_ids":["`+beverlyID+`"]}`)
 		var got adminObjectLeadsToResponse
-		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.DisplayName != "Beverly road" || got.Sign == nil || got.Sign.Words != "The Beverly road" {
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK || got.DisplayName != "Beverly road" || got.Sign == nil || got.Sign.Words != "The Beverly road" {
 			t.Fatalf("%s = %d %s", path, rec.Code, rec.Body)
 		}
 		if rec := postReq(t, h, bridgeBase+"object/set-display-name", "tok", `{"object_id":"sign","display_name":"x"}`); rec.Code != http.StatusUnprocessableEntity {
 			t.Errorf("another name = %d", rec.Code)
+		}
+		if rec := postReq(t, h, path, "tok", `{"object_id":"sign","villages":[]}`); rec.Code != http.StatusBadRequest {
+			t.Errorf("a wrong field = %d", rec.Code)
+		}
+		if s, _ := mapSign(); len(s.LeadsTo) != 1 {
+			t.Errorf("a wrong field has emptied the sign: %+v", s)
 		}
 		if path == editor {
 			if rec := postReq(t, h, path, "tok", `{"object_id":"sign","village_ids":[]}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"sign":null`) {
@@ -137,13 +143,17 @@ func TestRoadSign(t *testing.T) {
 	}
 	do(t, w, sim.SettleRoads(time.Now().Add(sim.RoadNewsDelay)))
 	sign, version := mapSign()
-	if version == open || version == before || sign.LeadsTo[0].Open {
+	beverly[0].Open = false
+	if version == open || version == before || !slices.Equal(sign.LeadsTo, beverly) {
 		t.Errorf("on the map: %+v", sign)
 	}
 	var objects []ObjectDTO
 	get("/api/village/objects", &objects)
 	i := slices.IndexFunc(objects, func(o ObjectDTO) bool { return o.ID == "sign" })
-	if o := objects[i]; o.Sign == nil || o.Sign.Words != "The Beverly road is impassable" || o.Sign.LeadsTo[0].Open || o.EffectiveLoiterOffsetY != 0 {
+	if i < 0 {
+		t.Fatal("the sign is gone")
+	}
+	if o := objects[i]; o.Sign == nil || o.Sign.Words != "The Beverly road is impassable" || !slices.Equal(o.Sign.LeadsTo, []sim.SignRoad{{VillageID: beverlyID, Name: "Beverly"}}) || o.EffectiveLoiterOffsetY != 0 {
 		t.Errorf("object: %+v %+v", o, o.Sign)
 	}
 	if o := objects[1-min(i, 1)]; o.Sign != nil {

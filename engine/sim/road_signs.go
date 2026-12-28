@@ -68,7 +68,7 @@ func (w *World) JourneyTo(villageID string) error {
 	if len(w.signsTo(villageID)) == 0 {
 		return ErrNoRoadSign
 	}
-	if !w.roadTo(villageID).open {
+	if !w.roadTo(w.neighbors.now.Load(), villageID).open {
 		return ErrRoadImpassable
 	}
 	return nil
@@ -117,11 +117,23 @@ func arrivalPlace(w *World, a *Actor, villageID string) (Position, bool) {
 		return path != nil
 	}
 	for _, sign := range w.signsTo(villageID) {
-		if at, ok := pickObjectVisitorSlot(w, sign.ID, a, grid); ok && reaches(at) {
+		if at, ok := pickSignSlot(w, sign, a, grid, nil, reaches); ok {
 			return at, true
 		}
 	}
 	return pickVisitorEdgeTileFor(w, grid, to, anchor, inputsRandOrDefault(nil))
+}
+
+// pickSignSlot is a free tile beside a sign that has a way: reaches is asked for each. A sign
+// can stand in a fence or at a stream, with tiles on both sides, and the choice of a tile
+// goes by the id of the person, so the wrong side would be wrong for him for ever.
+func pickSignSlot(w *World, sign *VillageObject, a *Actor, grid *WalkGrid, reserved map[Position]struct{}, reaches func(Position) bool) (Position, bool) {
+	asset := w.Assets[sign.AssetID]
+	if asset == nil {
+		return Position{}, false
+	}
+	noWay := func(p Position) bool { return !reaches(p) }
+	return pickVisitorSlotAtPin(w, computeLoiterTile(sign, asset), a, grid, reserved, noWay, nil, string(sign.ID))
 }
 
 // signVillages is what a sign leads to, with the names. A village without a name is left
@@ -232,7 +244,7 @@ func SetRoadSign(id VillageObjectID, villageIDs []string, now time.Time) Command
 			})
 			log.Printf("sim/roads: the sign %s leads to %d villages now: %q", id, len(leads), o.DisplayName)
 		}
-		out := SetRoadSignResult{ID: id, DisplayName: o.DisplayName, LeadsTo: o.LeadsTo}
+		out := SetRoadSignResult{ID: id, DisplayName: o.DisplayName, LeadsTo: slices.Clone(o.LeadsTo)}
 		if o.IsRoadSign() {
 			out.Words = RoadSignWords(o, w.KnownVillages)
 		}
@@ -357,9 +369,26 @@ func roadSignCalled(o *VillageObject, known map[string]KnownVillage, name string
 	return false
 }
 
-// RoadDirection is the side of the village on which a road leaves it: "west".
-func RoadDirection(land Area, o *VillageObject) string {
-	at := o.Pos.Tile()
+// RoadDirection is the side of the village on which a road leaves it: "west". For a sign that
+// does not stand at the edge it is the part of the village in which the sign stands.
+func RoadDirection(t *Terrain, o *VillageObject) string {
+	land, at := t.Where(), RoadLeavesAt(t, o)
+	side := ""
+	switch at.Y {
+	case land.Y:
+		side = "north"
+	case land.Y + land.H - 1:
+		side = "south"
+	}
+	switch at.X {
+	case land.X:
+		side += "west"
+	case land.X + land.W - 1:
+		side += "east"
+	}
+	if side != "" {
+		return side
+	}
 	dx := float64(at.X) - (float64(land.X) + float64(land.W-1)/2)
 	dy := float64(at.Y) - (float64(land.Y) + float64(land.H-1)/2)
 	// Tiles count to the south, and a circle to the north.
@@ -415,15 +444,20 @@ func (s *Snapshot) BeyondTheEdge(to TilePos) (code, words string) {
 	}
 	land := s.Terrain.Where()
 	edge := TilePos{X: min(max(to.X, land.X), land.X+land.W-1), Y: min(max(to.Y, land.Y), land.Y+land.H-1)}
+	var here *VillageObject
+	near := RoadSignReach + 1
 	for _, o := range signs {
 		// The road may leave the map a little beside its sign.
-		if edge.Chebyshev(o.Pos.Tile()) <= RoadSignReach || edge.Chebyshev(RoadLeavesAt(s.Terrain, o)) <= RoadSignReach/2 {
-			return EdgeRoad, RoadSignWords(o, s.KnownVillages) + "."
+		if d := min(edge.Chebyshev(o.Pos.Tile()), edge.Chebyshev(RoadLeavesAt(s.Terrain, o))); d < near {
+			here, near = o, d
 		}
+	}
+	if here != nil {
+		return EdgeRoad, RoadSignWords(here, s.KnownVillages) + "."
 	}
 	words = "There are only woods that way."
 	for _, o := range signs {
-		words += " The " + o.DisplayName + " leaves the village to the " + RoadDirection(land, o) + "."
+		words += " The " + o.DisplayName + " leaves the village to the " + RoadDirection(s.Terrain, o) + "."
 	}
 	return EdgeWoods, words
 }

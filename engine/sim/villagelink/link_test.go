@@ -361,7 +361,7 @@ func TestAConnectionEndsAndComesBack(t *testing.T) {
 	c.OnRoads = func(list []wire.Road, linked bool) {
 		line := fmt.Sprint(linked)
 		for _, r := range list {
-			line += fmt.Sprint(" ", r.Name, " ", r.Open)
+			line += fmt.Sprintf(" %s %q %q %v", r.Name, r.VillageID, r.Session, r.Open)
 		}
 		told = append(told, line)
 	}
@@ -384,8 +384,10 @@ func TestAConnectionEndsAndComesBack(t *testing.T) {
 	}
 	stop()
 	// The world hears of each end, and stop is one too.
-	list := "true Beverly true Lynn false"
-	if want := []string{list, "false", list, "false"}; !slices.Equal(told, want) {
+	list := func(session string) string {
+		return fmt.Sprintf("true Beverly %q %q true Lynn \"\" \"\" false", beverly, session)
+	}
+	if want := []string{list("s1"), "false", list("s2"), "false"}; !slices.Equal(told, want) {
 		t.Errorf("the world was told %q, want %q", told, want)
 	}
 }
