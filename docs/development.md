@@ -14,6 +14,8 @@ You cannot run the whole game on your own computer with these steps. There is no
 | `engine/sim/handlers/` | Runs a villager's turn: calls the model and does what it asks for |
 | `engine/sim/httpapi/` | The HTTP and WebSocket API that the client uses |
 | `engine/sim/repo/pg/` | Loads the world from PostgreSQL and saves it |
+| `engine/sim/villagelink/` | The engine's connection to other villages |
+| `engine/sim/coordinator/` | The service between the villages, a program of its own (`engine/sim/cmd/coordinator/`) |
 | `client/scripts/` | The Godot client's code |
 | `client/tests/` | The client's tests |
 | `migrations/` | The database schema (`schema.sql`) and the changes made after it |

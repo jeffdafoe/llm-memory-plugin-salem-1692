@@ -1,0 +1,14 @@
+#!/bin/sh
+# Managed by Ansible (roles/coordinator). The commands of the coordinator, as the user and
+# with the settings of its service. Without arguments it shows them.
+set -eu
+if [ "$(id -u)" != 0 ]; then
+    echo "Please run as root (sudo)" >&2
+    exit 1
+fi
+set -a
+. /etc/salem-coordinator/env
+STATE_DIRECTORY=/var/lib/salem-coordinator
+set +a
+cd /
+exec runuser -u {{ coordinator_user }} -- /usr/local/lib/salem-coordinator/coordinator "$@"

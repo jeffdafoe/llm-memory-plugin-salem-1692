@@ -17,12 +17,12 @@ import (
 	"testing/synctest"
 	"time"
 
-	embeddedpostgres "github.com/fergusstrange/embedded-postgres/v2"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/pgtest"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/pg"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagepeople"
 )
@@ -168,18 +168,12 @@ func (c *promptReader) ListNotes(context.Context, string, string) ([]llm.NoteMet
 }
 func (c *promptReader) DeleteNote(context.Context, string, string) error { return nil }
 
-// newBeverly is the address of a database made as deploy.yml makes it for a new install,
-// in a PostgreSQL of its own. (The integration tests of repo/pg have a helper for this,
-// which a test in another package cannot call.)
+// newBeverly is the address of a database made as deploy.yml makes it for a new install.
+// (The integration tests of repo/pg have a helper for this, which a test in another
+// package cannot call.)
 func newBeverly(t *testing.T) string {
 	t.Helper()
-	db := embeddedpostgres.NewDatabase(embeddedpostgres.DefaultConfig().
-		Version(embeddedpostgres.V17).Port(0).Encoding("UTF8").Locale("C"))
-	if err := db.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	dsn := db.ConnectionURL()
+	dsn := pgtest.Database(t)
 
 	dir := filepath.Join("..", "..", "..", "..", "migrations")
 	read := func(name string) string {

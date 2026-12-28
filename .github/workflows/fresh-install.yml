@@ -21,6 +21,9 @@ on:
             - "engine/sim/cmd/village-layout/**"
             - "engine/sim/cmd/village-people/**"
             - "engine/sim/villagepeople/**"
+            - "engine/sim/cmd/coordinator/**"
+            - "engine/sim/coordinator/**"
+            - "engine/sim/villagelink/**"
             - "install.sh"
             - "deploy.sh"
             - "reinstall.sh"
@@ -85,7 +88,8 @@ jobs:
                   dir="/etc/letsencrypt/live/$HOST"
                   sudo mkdir -p "$dir"
                   sudo openssl req -x509 -newkey rsa:2048 -nodes -days 2 \
-                      -subj "/CN=$HOST" -keyout "$dir/privkey.pem" -out "$dir/fullchain.pem"
+                      -subj "/CN=$HOST" -addext "subjectAltName=DNS:$HOST" \
+                      -keyout "$dir/privkey.pem" -out "$dir/fullchain.pem"
 
             # It knows one admin, "keeper", and writes down the keys and the accounts it
             # gets.
@@ -239,6 +243,12 @@ jobs:
                       echo "$path $code"
                       test "$code" = 200
                   done
+                  # Only our own server has the coordinator between villages (LLM-1543).
+                  test ! -e /etc/systemd/system/salem-coordinator.service
+                  test ! -e /usr/local/bin/salem-coordinator
+                  if sudo grep -r coordinator /etc/nginx; then exit 1; fi
+                  sudo grep -qx 'COORDINATOR_URL=' /etc/salem-1692/env
+
                   # The engine answers this one, and refuses it without a login.
                   test "$(get /api/village/world)" = 401
 
@@ -274,6 +284,93 @@ jobs:
 
             - name: Check that the same people live in it
               run: *people
+
+            # What our own server gets: the service, and our village as the first one that
+            # connects to it, through nginx and TLS.
+            - name: Check a server with the coordinator between villages
+              run: |
+                  set -euo pipefail
+                  settings="$REPO/infrastructure/local-secrets.yml"
+                  sudo cp -p "$settings" "$settings.before"
+                  pid() { systemctl show salem-coordinator -p MainPID --value; }
+                  # wait_for SECONDS COMMAND...
+                  wait_for() {
+                      local left="$1"; shift
+                      until "$@"; do
+                          left=$((left - 1))
+                          if [ "$left" -le 0 ]; then echo "it did not happen: $*"; sudo journalctl -u salem-coordinator -u salem-engine --no-pager -n 50; exit 1; fi
+                          sleep 1
+                      done
+                  }
+                  # says UNIT TEXT: in the log since the last call of mark. Not grep -q, which
+                  # ends early: journalctl then fails, and pipefail reports that.
+                  mark() { since="$(sudo journalctl -n 0 --show-cursor --no-pager | sed -n 's/^-- cursor: //p')"; test -n "$since"; }
+                  says() { sudo journalctl -u "$1" --after-cursor "$since" --no-pager -o cat | grep -F "$2" > /dev/null; }
+                  mark
+
+                  echo 'coordinator_enabled: true' | sudo tee -a "$settings" > /dev/null
+                  sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/coordinator.log"
+                  systemctl is-active salem-coordinator
+                  before="$(pid)"
+                  # It listens for nginx only, and has no key to give away.
+                  sudo ss -ltnH 'sport = :8091' | grep -F '127.0.0.1:8091'
+                  test "$(sudo ss -ltnH 'sport = :8091' | wc -l)" = 1
+                  test "$(curl -sk --resolve "$HOST:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$HOST/coordinator/link")" = 401
+
+                  # The engine must find the host name and trust its certificate.
+                  echo "127.0.0.1 $HOST" | sudo tee -a /etc/hosts > /dev/null
+                  sudo cp "/etc/letsencrypt/live/$HOST/fullchain.pem" /usr/local/share/ca-certificates/village-test.crt
+                  sudo update-ca-certificates > /dev/null
+
+                  sudo salem-coordinator invite Beverly "https://$HOST" > "$RUNNER_TEMP/invitation"
+                  grep '^coordinator_' "$RUNNER_TEMP/invitation" | sudo tee -a "$settings" > /dev/null
+                  grep -q "wss://$HOST/coordinator/link" "$RUNNER_TEMP/invitation"
+                  sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/connected.log"
+                  # It is refused until its first save, a minute after the start.
+                  wait_for 120 says salem-engine 'village link: connected to the coordinator, 0 roads'
+                  id="$(sudo -u postgres psql -d salem -tAc "SELECT value FROM setting WHERE key = 'village_id'")"
+                  sudo salem-coordinator list | tee /dev/stderr | grep -E "^Beverly +valid +$id .* connected for "
+
+                  # That deploy built the coordinator again and did not restart it.
+                  test "$(pid)" = "$before"
+
+                  # An engine that is stopped is gone at once, and comes back.
+                  mark
+                  sudo systemctl stop salem-engine
+                  wait_for 20 says salem-coordinator 'Beverly is not connected any more'
+                  mark
+                  sudo systemctl start salem-engine
+                  wait_for 120 says salem-coordinator 'Beverly is connected'
+
+                  mark
+                  sudo salem-coordinator revoke Beverly
+                  wait_for 20 says salem-coordinator 'Beverly is not connected any more: "wrong_key"'
+                  wait_for 60 says salem-engine 'wrong_key'
+                  systemctl is-active salem-engine
+
+                  # The key is in the two files that need it, and in no log.
+                  sed -n 's/^coordinator_key: "\(.*\)"$/\1/p' "$RUNNER_TEMP/invitation" > "$RUNNER_TEMP/link-key"
+                  test "$(wc -c < "$RUNNER_TEMP/link-key")" = 65
+                  sudo journalctl --no-pager > "$RUNNER_TEMP/journal2.log"
+                  if sudo grep -rlFf "$RUNNER_TEMP/link-key" /var/log /etc/salem-coordinator /etc/nginx "$RUNNER_TEMP"/*.log; then
+                      echo "the key is in these files"
+                      exit 1
+                  fi
+
+                  # A database from a backup: all keys are invalid.
+                  sudo salem-coordinator rekey Beverly > /dev/null
+                  mark
+                  sudo systemctl stop salem-coordinator
+                  sudo -u postgres psql -q -d salem_coordinator -c "UPDATE state SET stamp = 'of a backup'"
+                  sudo systemctl start salem-coordinator
+                  wait_for 20 says salem-coordinator 'THE DATABASE IS NOT THE ONE OF THE LAST CHANGE'
+                  sudo salem-coordinator list | grep -E '^Beverly +none '
+
+                  # Switched off again. The steps below go on with a server without one.
+                  sudo mv "$settings.before" "$settings"
+                  sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/off.log"
+                  test "$(systemctl is-active salem-coordinator)" = inactive
+                  if sudo grep -r coordinator /etc/nginx; then exit 1; fi
 
             # Nobody can log in here without llm-memory-api, so the player is put in
             # the database, while the engine is down: it saves only whom it knows. The
@@ -402,7 +499,9 @@ jobs:
 
             - name: Show the engine's log
               if: always()
-              run: sudo journalctl -u salem-engine --no-pager -n 200
+              run: |
+                  sudo journalctl -u salem-engine --no-pager -n 200
+                  sudo journalctl -u salem-coordinator --no-pager -n 100
 
             # A reload that nginx refuses shows only in nginx's own log.
             - name: Show nginx's state and log

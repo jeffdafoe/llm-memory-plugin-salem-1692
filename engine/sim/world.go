@@ -1964,6 +1964,9 @@ type World struct {
 	tickAdmission TickAdmissionController
 
 	repo Repository
+
+	// neighbors is the villages that a road leads to (LLM-1543, village_neighbors.go).
+	neighbors villageNeighbors
 }
 
 // nextEventSeq increments the per-run event counter and returns the new

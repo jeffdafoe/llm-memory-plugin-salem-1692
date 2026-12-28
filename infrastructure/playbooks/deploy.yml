@@ -914,6 +914,26 @@
       delay: 1
       until: village_page.rc == 0
 
+    # Last, because the village runs without it.
+    - name: Set up the coordinator between villages
+      include_role:
+        name: coordinator
+      when: coordinator_enabled | default(false) | bool
+
+    # Its database and its keys stay.
+    - name: Look for a coordinator that is switched off
+      stat:
+        path: /etc/systemd/system/salem-coordinator.service
+      register: coordinator_service
+      when: not (coordinator_enabled | default(false) | bool)
+
+    - name: Stop it
+      systemd:
+        name: salem-coordinator
+        enabled: no
+        state: stopped
+      when: coordinator_service is not skipped and coordinator_service.stat.exists
+
     - name: Display deployment complete message
       debug:
         msg: "Deploy complete! Village: https://{{ village_server_name }}/, Branch: {{ deploy_branch | default('main') }}"

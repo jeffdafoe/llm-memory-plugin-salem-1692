@@ -1,0 +1,34 @@
+[Unit]
+Description=Salem 1692 Coordinator (connects villages)
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User={{ coordinator_user }}
+EnvironmentFile=/etc/salem-coordinator/env
+ExecStart=/usr/local/lib/salem-coordinator/coordinator serve
+Restart=on-failure
+RestartSec=5
+# /var/lib/salem-coordinator has one file, "stamp". It shows that the database is the one
+# that the coordinator last changed. After a restored backup it is not, and then all keys
+# are made invalid (engine/sim/coordinator/stamp.go). Whoever restores the whole server
+# deletes this file before the service starts.
+StateDirectory=salem-coordinator
+StateDirectoryMode=0700
+# It writes only there, and talks to nginx and PostgreSQL.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# At most 64 MB of messages wait in it (allBytes in hub.go). The rest is small.
+Environment=GOMEMLIMIT=128MiB
+MemoryMax=192M
+MemorySwapMax=64M
+
+[Install]
+WantedBy=multi-user.target

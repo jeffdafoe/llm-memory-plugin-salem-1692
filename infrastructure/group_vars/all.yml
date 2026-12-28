@@ -24,6 +24,12 @@ engine_port: 8090
 # Listen address; nginx proxies to 127.0.0.1, so nothing else needs the port.
 engine_host: 127.0.0.1
 
+# The coordinator that connects villages (roles/coordinator). It runs only on a server with
+# coordinator_enabled: true in local-secrets.yml.
+coordinator_port: 8091
+coordinator_user: salem-coordinator
+coordinator_database: salem_coordinator
+
 # Umbilical debug/control surface (operator-gated on plugins/administer).
 # umbilical_enabled arms the read surface (telemetry + state); control adds the
 # world-mutating routes (nudge + force-phase). Both render into /etc/salem-1692/env

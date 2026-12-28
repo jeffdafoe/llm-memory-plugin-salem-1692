@@ -15,6 +15,7 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/chatlog"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/promptlog"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/telemetry"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagelink"
 )
 
 // Server serves the read surface for one world. It holds the *sim.World and
@@ -76,6 +77,8 @@ type Server struct {
 	// not import the cascade package that owns the route builders. Nil when
 	// unwired → the /route handler answers 503.
 	routeForcer func(attrSlug string, start bool) sim.Command
+	// villageLink is the link to other villages (LLM-1543). Nil: none is configured.
+	villageLink *villagelink.Link
 	// court backs POST /umbilical/court/sit (LLM-695). Nil → 503.
 	court CourtSitter
 	// recipeWriter backs the operator-gated POST /umbilical/recipe/set control
@@ -202,6 +205,13 @@ func (s *Server) SetEventsHub(h *Hub) {
 // it once during startup.
 func (s *Server) SetTelemetry(ring *telemetry.RingSink) {
 	s.telemetry = ring
+}
+
+// SetVillageLink attaches the link to other villages (LLM-1543): GET
+// /umbilical/village-link shows it, and the village's name cannot change while there is
+// one. Same wiring-time-only contract as SetTelemetry.
+func (s *Server) SetVillageLink(l *villagelink.Link) {
+	s.villageLink = l
 }
 
 // SetPrompts attaches the per-actor rendered-prompt ring (ZBBS-HOME-360),

@@ -49,6 +49,7 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/cascade"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/chatlog"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/court"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/handlers"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/httpapi"
@@ -59,6 +60,7 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/pg"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/simpush"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/telemetry"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagelink"
 )
 
 // finalCheckpointTimeout bounds the shutdown checkpoint so a wedged DB can't
@@ -71,6 +73,9 @@ const worldStopTimeout = 10 * time.Second
 
 // httpShutdownTimeout bounds the graceful HTTP server drain on shutdown.
 const httpShutdownTimeout = 5 * time.Second
+
+// linkStopTimeout bounds how long shutdown waits for the last message from another village.
+const linkStopTimeout = 5 * time.Second
 
 // runtime bundles the dependencies run needs. World is already loaded +
 // finalized by the caller (so the choice of repo / load orchestrator stays in
@@ -186,6 +191,9 @@ type runtime struct {
 	// POST /api/village/pc/outfit (LLM-691), wired whenever pg is present. Nil in
 	// the headless lifecycle test → that route answers 503.
 	SpriteWriter *pg.SpritesRepo
+	// VillageLink is the connection to other villages (LLM-1543). Nil in a village that is
+	// not connected, which is the default.
+	VillageLink *villagelink.Link
 }
 
 func main() {
@@ -403,6 +411,7 @@ func main() {
 		CourtRequests:       pg.NewCourtRequestsRepo(pool),
 		CourtCases:          pg.NewCourtCasesRepo(pool),
 		SimPush:             simPush,
+		VillageLink:         newVillageLink(world, os.Getenv("COORDINATOR_URL"), os.Getenv("COORDINATOR_KEY")),
 	}
 
 	// Shutdown signals. SIGINT/SIGTERM force-stop (exit whether or not the world
@@ -450,6 +459,37 @@ func main() {
 		log.Fatalf("engine: %v", err)
 	}
 	log.Println("engine: stopped")
+}
+
+// newVillageLink is the link to other villages, or nil without an address. Address and key
+// come from the environment and not from the settings, because GET /umbilical/settings
+// shows every setting. Call it before run: the world does not run yet, so its settings can
+// be read here.
+func newVillageLink(world *sim.World, address, key string) *villagelink.Link {
+	return villagelink.New(villagelink.Config{
+		URL: address, Key: key,
+		VillageID: world.Settings.VillageID, VillageName: sim.VillageNameOr(world.Settings.VillageName),
+		OnRoads: world.SetNeighborVillages,
+	})
+}
+
+// villageHealth is what the village tells the coordinator about itself (LLM-1543). It reads
+// what the umbilical's alarms read (httpapi/alarms.go). These records have locks of their
+// own, so it answers also when the world stands still. The coordinator judges them
+// (coordinator/sanity.go).
+func villageHealth(world *sim.World, saves *sim.CheckpointHealth) func(*wire.Report) {
+	return func(r *wire.Report) {
+		save := saves.Snapshot()
+		saved := save.TotalSuccesses > 0
+		timeouts := world.WorldCommandHealthSnapshot().ConsecutiveTimeouts
+		stopped, now := 0, time.Now()
+		for _, ticker := range world.TickerHealthSnapshot() {
+			if ticker.IsStale(now) {
+				stopped++
+			}
+		}
+		r.Saved, r.FailedSaves, r.WorldTimeouts, r.StoppedTickers = &saved, &save.ConsecutiveFailures, &timeouts, &stopped
+	}
 }
 
 // checkArgs refuses every command-line argument. The engine has none, and an
@@ -797,12 +837,29 @@ func run(rt runtime, stop stopSignals) error {
 		close(simPushDone)
 	}
 
+	// Declared here because the link below reports it too. See the checkpointer.
+	checkpointHealth := &sim.CheckpointHealth{}
+
+	// The link to other villages (LLM-1543). It has a context of its own, because it stops
+	// before the final checkpoint: see the shutdown below.
+	linkCtx, cancelLink := context.WithCancel(worldCtx)
+	defer cancelLink()
+	linkDone := make(chan struct{})
+	if rt.VillageLink != nil {
+		rt.VillageLink.SetHealth(villageHealth(rt.World, checkpointHealth))
+		go func() {
+			defer close(linkDone)
+			rt.VillageLink.Run(linkCtx)
+		}()
+	} else {
+		close(linkDone)
+	}
+
 	// Periodic checkpointer. checkpointerDone closes when the loop has fully
 	// stopped — the shutdown path waits on it before forcing the final
 	// checkpoint, so the two never overlap. checkpointHealth records each
 	// attempt's outcome so the umbilical can surface checkpoint health
 	// remotely (ZBBS-HOME-334) — wired to the HTTP server below.
-	checkpointHealth := &sim.CheckpointHealth{}
 	checkpointerDone := make(chan struct{})
 	go func() {
 		sim.RunCheckpointer(checkpointerCtx, rt.World, rt.Save, checkpointHealth)
@@ -845,6 +902,7 @@ func run(rt runtime, stop stopSignals) error {
 		if rt.ClientEvents != nil {
 			server.SetClientEventStore(rt.ClientEvents)
 		}
+		server.SetVillageLink(rt.VillageLink)
 		// Enables the operator-gated umbilical routes. Nil when UMBILICAL_ENABLED
 		// is unset → SetTelemetry not called → routes never registered.
 		if rt.Umbilical != nil {
@@ -983,6 +1041,16 @@ gate:
 			log.Printf("engine: http shutdown: %v", err)
 		}
 		cancelHTTP()
+	}
+
+	// So does the link to other villages, and its last message is worked on before the final
+	// checkpoint: nothing that another village was told may be missing in the save. A handler
+	// that does not end in time breaks that rule, which package villagelink gives it.
+	cancelLink()
+	select {
+	case <-linkDone:
+	case <-time.After(linkStopTimeout):
+		log.Printf("engine: a message from another village is still worked on after %s; going on without it", linkStopTimeout)
 	}
 
 	// Shutdown order is load-bearing:

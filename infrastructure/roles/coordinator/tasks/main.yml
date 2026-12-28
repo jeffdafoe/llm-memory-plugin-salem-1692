@@ -1,0 +1,114 @@
+---
+# The coordinator, which connects villages (LLM-1543, engine/sim/coordinator). There is one
+# for all villages, on our server. deploy.yml runs this role only with
+#
+#     coordinator_enabled: true
+#
+# in local-secrets.yml, so another owner's server has none. A village that connects to it
+# needs coordinator_url and coordinator_key there, and that goes for our village too.
+#
+# To invite a village: sudo salem-coordinator invite NAME https://its.address
+
+# The env file is read by systemd and by a shell, which would give a $ another meaning.
+- name: Check the public address of the coordinator
+  assert:
+    that: coordinator_public_url | default('wss://' ~ village_server_name, true) is match('^wss://[A-Za-z0-9.:/_-]+$')
+    fail_msg: "coordinator_public_url must be like wss://village.example.com/coordinator/link"
+    quiet: true
+
+- name: Ensure the coordinator's user exists
+  user:
+    name: "{{ coordinator_user }}"
+    system: yes
+    shell: /usr/sbin/nologin
+    home: /nonexistent
+    create_home: no
+
+# The database user has the name of the system user. PostgreSQL then lets the coordinator in
+# over the local socket without a password ("peer" in Debian's pg_hba.conf), and nobody else.
+- name: Create the coordinator's database user and database
+  shell: |
+    set -eu
+    sql() { sudo -u postgres psql -v ON_ERROR_STOP=1 -tAc "$1"; }
+    if [ "$(sql "SELECT 1 FROM pg_roles WHERE rolname = '{{ coordinator_user }}'")" != 1 ]; then
+        sudo -u postgres createuser {{ coordinator_user }}
+    fi
+    if [ "$(sql "SELECT 1 FROM pg_database WHERE datname = '{{ coordinator_database }}'")" != 1 ]; then
+        sudo -u postgres createdb -O {{ coordinator_user }} {{ coordinator_database }}
+    fi
+  changed_when: false
+
+- name: Create the coordinator's directories
+  file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    mode: "0755"
+  loop:
+    - /usr/local/lib/salem-coordinator
+    - /etc/salem-coordinator
+
+# The same source gives the same bytes: -trimpath and -buildvcs=false leave out where and
+# from which commit it was built. So the copy below changes nothing in most deploys, and
+# the service is not restarted.
+- name: Build the coordinator
+  command:
+    cmd: go build -trimpath -buildvcs=false -o /usr/local/lib/salem-coordinator/coordinator.new ./sim/cmd/coordinator
+    chdir: "{{ project_root }}/engine"
+  environment:
+    GOPATH: /root/go
+    PATH: "{{ go_install_dir }}/bin:/root/go/bin:{{ ansible_env.PATH }}"
+    GOTOOLCHAIN: local
+    CGO_ENABLED: "0"
+  changed_when: false
+
+- name: Install the coordinator
+  copy:
+    src: /usr/local/lib/salem-coordinator/coordinator.new
+    dest: /usr/local/lib/salem-coordinator/coordinator
+    remote_src: yes
+    owner: root
+    mode: "0755"
+  register: coordinator_program
+
+- name: Write the coordinator's settings
+  template:
+    src: env.j2
+    dest: /etc/salem-coordinator/env
+    owner: root
+    mode: "0644"
+  register: coordinator_env
+
+- name: Install the command for the operator
+  template:
+    src: salem-coordinator.sh.j2
+    dest: /usr/local/bin/salem-coordinator
+    owner: root
+    mode: "0755"
+
+- name: Write the coordinator's service
+  template:
+    src: salem-coordinator.service.j2
+    dest: /etc/systemd/system/salem-coordinator.service
+    owner: root
+    mode: "0644"
+  register: coordinator_unit
+
+# Only when something of it changed. Each restart closes the roads of all villages for some
+# seconds.
+- name: Start the coordinator
+  systemd:
+    name: salem-coordinator
+    daemon_reload: yes
+    enabled: yes
+    state: "{{ 'restarted' if coordinator_program.changed or coordinator_env.changed or coordinator_unit.changed else 'started' }}"
+
+# Without a key it refuses (401), but only once it has read its database (503 before).
+- name: Check that the coordinator answers
+  uri:
+    url: "http://127.0.0.1:{{ coordinator_port }}/link"
+    status_code: 401
+  register: coordinator_answer
+  until: coordinator_answer.status | default(-1) == 401
+  retries: 15
+  delay: 1

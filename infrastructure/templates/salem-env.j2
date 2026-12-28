@@ -3,5 +3,7 @@ PORT={{ engine_port }}
 ENGINE_HOST={{ engine_host }}
 LLM_MEMORY_URL={{ llm_memory_api_url | default('http://127.0.0.1:3100') }}
 LLM_MEMORY_ENGINE_KEY={{ llm_memory_engine_key }}
+COORDINATOR_URL={{ coordinator_url | default('') }}
+COORDINATOR_KEY={{ coordinator_key | default('') }}
 UMBILICAL_ENABLED={{ umbilical_enabled | default('false') }}
 UMBILICAL_CONTROL_ENABLED={{ umbilical_control_enabled | default('false') }}

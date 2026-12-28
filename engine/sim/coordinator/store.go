@@ -1,0 +1,418 @@
+package coordinator
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagename"
+)
+
+// store.go — the coordinator's own database: the villages and the roads between them.
+// The service and the commands on the server are two programs that both use it.
+
+// schema makes the tables. It is here and not in migrations/, because the deploy runs
+// those files on the village's database.
+const schema = `
+CREATE TABLE IF NOT EXISTS village (
+	id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	name       text NOT NULL,
+	name_key   text NOT NULL UNIQUE, -- villagename.Key
+	address    text NOT NULL,
+	key_hash   bytea UNIQUE,         -- NULL: no valid key
+	village_id uuid UNIQUE,          -- NULL until its first connection
+	invited_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS road (
+	id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	a  bigint NOT NULL REFERENCES village (id),
+	b  bigint NOT NULL REFERENCES village (id),
+	CHECK (a < b),
+	UNIQUE (a, b)
+);
+CREATE TABLE IF NOT EXISTS state (
+	only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
+	stamp    text NOT NULL
+);
+INSERT INTO state (stamp) VALUES ('') ON CONFLICT DO NOTHING;`
+
+// The channels of PostgreSQL's NOTIFY. A command says "changed", and the service answers
+// "applied" when it works with the change. Both carry the stamp of the change.
+const (
+	changedChannel = "coordinator_changed"
+	appliedChannel = "coordinator_applied"
+)
+
+// Store is the database and the stamp file beside it.
+type Store struct {
+	pool     *pgxpool.Pool
+	stateDir string
+}
+
+// VillageRow is one invited village.
+type VillageRow struct {
+	Row       int64
+	Name      string
+	Address   string
+	KeyHash   []byte // nil: no valid key
+	VillageID string // "" until its first connection
+}
+
+// RoadRow joins two villages. A road that is parted and joined again has another Row.
+type RoadRow struct{ Row, A, B int64 }
+
+// Tables is all that the database has.
+type Tables struct {
+	Stamp    string
+	Villages []VillageRow
+	Roads    []RoadRow
+}
+
+// Village finds a village by its name.
+func (t Tables) Village(name string) (VillageRow, bool) {
+	for _, v := range t.Villages {
+		if villagename.Key(v.Name) == villagename.Key(name) {
+			return v, true
+		}
+	}
+	return VillageRow{}, false
+}
+
+// OpenStore makes the tables if they are not there.
+func OpenStore(ctx context.Context, pool *pgxpool.Pool, stateDir string) (*Store, error) {
+	if err := checkStateDir(stateDir); err != nil {
+		return nil, err
+	}
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		// Two programs that start at once must not both make the tables. PostgreSQL
+		// gives this lock (any fixed number) back at the end of the transaction.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1543)`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, schema)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("make the coordinator's tables: %w", err)
+	}
+	return &Store{pool: pool, stateDir: stateDir}, nil
+}
+
+// locked runs fn in a transaction that has the lock on the stamp, so that nobody sees the
+// file and the database in the middle of a change. If the stamps differ, it first makes
+// all keys invalid, in a transaction of its own that stays also when fn fails.
+func (s *Store) locked(ctx context.Context, fn func(tx pgx.Tx, stamp string) error) error {
+	differs := false
+	check := func(tx pgx.Tx) (string, error) {
+		var stamp string
+		if err := tx.QueryRow(ctx, `SELECT stamp FROM state FOR UPDATE`).Scan(&stamp); err != nil {
+			return "", err
+		}
+		inFile, err := readStamp(s.stateDir)
+		differs = err == nil && (stamp == "" || stamp != inFile)
+		return stamp, err
+	}
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		stamp, err := check(tx)
+		if err != nil || differs {
+			return err
+		}
+		return fn(tx, stamp)
+	})
+	if err != nil || !differs {
+		return err
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Another program may have done it since.
+		if _, err := check(tx); err != nil || !differs {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE village SET key_hash = NULL WHERE key_hash IS NOT NULL`)
+		if err != nil {
+			return err
+		}
+		if n := tag.RowsAffected(); n > 0 {
+			log.Printf("coordinator: THE DATABASE IS NOT THE ONE OF THE LAST CHANGE (a restored backup?). The keys of %d villages are invalid now. Look at the villages and roads with `list`, then make new keys with `rekey`", n)
+		}
+		_, err = s.newStamp(ctx, tx)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return s.locked(ctx, fn)
+}
+
+// newStamp is the last step of each change, before the commit.
+func (s *Store) newStamp(ctx context.Context, tx pgx.Tx) (string, error) {
+	stamp := wire.Random(16)
+	if _, err := tx.Exec(ctx, `UPDATE state SET stamp = $1`, stamp); err != nil {
+		return "", err
+	}
+	// PostgreSQL sends a notification at the commit, and not if the transaction fails.
+	if _, err := tx.Exec(ctx, `SELECT pg_notify($1, $2)`, changedChannel, stamp); err != nil {
+		return "", err
+	}
+	return stamp, writeStamp(s.stateDir, stamp)
+}
+
+// change runs fn and gives the database a new stamp, which it returns.
+func (s *Store) change(ctx context.Context, fn func(tx pgx.Tx) error) (string, error) {
+	var stamp string
+	err := s.locked(ctx, func(tx pgx.Tx, _ string) error {
+		if err := fn(tx); err != nil {
+			return err
+		}
+		var err error
+		stamp, err = s.newStamp(ctx, tx)
+		return err
+	})
+	return stamp, err
+}
+
+// Load reads everything.
+func (s *Store) Load(ctx context.Context) (Tables, error) {
+	var t Tables
+	err := s.locked(ctx, func(tx pgx.Tx, stamp string) error {
+		t = Tables{Stamp: stamp}
+		rows, err := tx.Query(ctx, `SELECT id, name, address, key_hash, coalesce(village_id::text, '') FROM village ORDER BY lower(name)`)
+		if err != nil {
+			return err
+		}
+		if t.Villages, err = pgx.CollectRows(rows, pgx.RowToStructByPos[VillageRow]); err != nil {
+			return err
+		}
+		if rows, err = tx.Query(ctx, `SELECT id, a, b FROM road ORDER BY id`); err != nil {
+			return err
+		}
+		t.Roads, err = pgx.CollectRows(rows, pgx.RowToStructByPos[RoadRow])
+		return err
+	})
+	return t, err
+}
+
+// Invite makes a village and returns its key, which nobody can read again, and the stamp
+// of the change.
+func (s *Store) Invite(ctx context.Context, name, address string) (key, stamp string, err error) {
+	if name, err = villagename.Parse(name); err != nil {
+		return "", "", err
+	}
+	if address, err = parseAddress(address); err != nil {
+		return "", "", err
+	}
+	key = wire.NewKey()
+	hash, err := wire.HashKey(key)
+	if err != nil {
+		return "", "", err
+	}
+	stamp, err = s.change(ctx, func(tx pgx.Tx) error {
+		var taken string
+		err := tx.QueryRow(ctx, `SELECT name FROM village WHERE name_key = $1`, villagename.Key(name)).Scan(&taken)
+		if err == nil {
+			return fmt.Errorf("the village %s has this name already, or one with the same letters. A new key for it is `rekey`", taken)
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO village (name, name_key, address, key_hash) VALUES ($1, $2, $3, $4)`, name, villagename.Key(name), address, hash)
+		return err
+	})
+	return key, stamp, err
+}
+
+// Rekey gives a village a new key. The old one ends.
+func (s *Store) Rekey(ctx context.Context, name string) (key, stamp string, err error) {
+	key = wire.NewKey()
+	hash, err := wire.HashKey(key)
+	if err != nil {
+		return "", "", err
+	}
+	stamp, err = s.update(ctx, name, `UPDATE village SET key_hash = $2 WHERE name_key = $1`, hash)
+	return key, stamp, err
+}
+
+// Revoke ends the key of a village. Its roads stay, and are impassable.
+func (s *Store) Revoke(ctx context.Context, name string) (string, error) {
+	return s.update(ctx, name, `UPDATE village SET key_hash = NULL WHERE name_key = $1`)
+}
+
+// SetAddress is for a village that moved to another host name.
+func (s *Store) SetAddress(ctx context.Context, name, address string) (string, error) {
+	address, err := parseAddress(address)
+	if err != nil {
+		return "", err
+	}
+	return s.update(ctx, name, `UPDATE village SET address = $2 WHERE name_key = $1`, address)
+}
+
+func (s *Store) update(ctx context.Context, name, sql string, args ...any) (string, error) {
+	return s.change(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, sql, append([]any{villagename.Key(name)}, args...)...)
+		if err == nil && tag.RowsAffected() == 0 {
+			err = fmt.Errorf("there is no village called %q", name)
+		}
+		return err
+	})
+}
+
+// JoinRoad joins two villages by a road.
+func (s *Store) JoinRoad(ctx context.Context, a, b string) (string, error) {
+	return s.road(ctx, a, b, `INSERT INTO road (a, b) VALUES (least($1::bigint, $2), greatest($1::bigint, $2)) ON CONFLICT DO NOTHING`, "they have a road already")
+}
+
+// PartRoad takes the road between two villages away.
+func (s *Store) PartRoad(ctx context.Context, a, b string) (string, error) {
+	return s.road(ctx, a, b, `DELETE FROM road WHERE a = least($1::bigint, $2) AND b = greatest($1::bigint, $2)`, "they have no road")
+}
+
+func (s *Store) road(ctx context.Context, a, b, sql, nothing string) (string, error) {
+	return s.change(ctx, func(tx pgx.Tx) error {
+		var rows [2]int64
+		for i, name := range []string{a, b} {
+			err := tx.QueryRow(ctx, `SELECT id FROM village WHERE name_key = $1`, villagename.Key(name)).Scan(&rows[i])
+			if errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("there is no village called %q", name)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		if rows[0] == rows[1] {
+			return errors.New("a road joins two villages")
+		}
+		tag, err := tx.Exec(ctx, sql, rows[0], rows[1])
+		if err == nil && tag.RowsAffected() == 0 {
+			err = errors.New(nothing)
+		}
+		return err
+	})
+}
+
+var (
+	errIDTaken = errors.New("the id belongs to another invitation, or the invitation to another id")
+	errKeyGone = errors.New("the key is not valid any more")
+)
+
+// tieID ties an invitation to the id of the village that uses it first.
+func (s *Store) tieID(ctx context.Context, v VillageRow, id string) error {
+	_, err := s.change(ctx, func(tx pgx.Tx) error {
+		var now string
+		err := tx.QueryRow(ctx, `SELECT coalesce(village_id::text, '') FROM village WHERE id = $1 AND key_hash = $2`, v.Row, v.KeyHash).Scan(&now)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return errKeyGone
+		case err != nil:
+			return err
+		case now != "" && now != id:
+			return errIDTaken
+		}
+		_, err = tx.Exec(ctx, `UPDATE village SET village_id = $2 WHERE id = $1`, v.Row, id)
+		if isUnique(err) {
+			return errIDTaken
+		}
+		return err
+	})
+	return err
+}
+
+func isUnique(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+// addressShape is https, a host and perhaps a port. The browsers of players will go
+// there, so nothing else may be in it.
+var addressShape = regexp.MustCompile(`^https://[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::[0-9]{1,5})?$`)
+
+func parseAddress(raw string) (string, error) {
+	address := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), "/")
+	if len(address) > 300 || !addressShape.MatchString(address) { // a host name has at most 253
+		return "", fmt.Errorf("the address of a village is like https://village.example.com, got %q", raw)
+	}
+	return address, nil
+}
+
+// watch calls refresh at the start and after each change, one call at a time, until ctx
+// ends. It listens before it reads, so no change falls between the two. When it loses the
+// database it tries again each second, and reads everything again: a notification from
+// the time in between is lost.
+func (s *Store) watch(ctx context.Context, refresh func(context.Context) (string, error)) {
+	for ctx.Err() == nil {
+		err := s.watchOnce(ctx, refresh)
+		if ctx.Err() != nil {
+			return
+		}
+		log.Printf("coordinator: reading the villages again in a second: %v", err)
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+func (s *Store) watchOnce(ctx context.Context, refresh func(context.Context) (string, error)) error {
+	// A connection of its own: LISTEN belongs to a connection, and this one waits for ever.
+	conn, err := pgx.ConnectConfig(ctx, s.pool.Config().ConnConfig)
+	if err != nil {
+		return err
+	}
+	defer conn.Close(context.Background())
+	if _, err := conn.Exec(ctx, `LISTEN `+changedChannel); err != nil {
+		return err
+	}
+	change := ""
+	for {
+		stamp, err := refresh(ctx)
+		if err != nil {
+			return err
+		}
+		if change == "" {
+			change = stamp
+		}
+		if _, err := conn.Exec(ctx, `SELECT pg_notify($1, $2)`, appliedChannel, change); err != nil {
+			return err
+		}
+		n, err := conn.WaitForNotification(ctx)
+		if err != nil {
+			return err
+		}
+		change = n.Payload
+	}
+}
+
+// Confirm runs a change, and then waits until the running service works with it. It
+// returns false when the service does not say so in time: it may not be running.
+func (s *Store) Confirm(ctx context.Context, wait time.Duration, change func() (string, error)) (bool, error) {
+	conn, err := pgx.ConnectConfig(ctx, s.pool.Config().ConnConfig)
+	if err != nil {
+		return false, err
+	}
+	defer conn.Close(context.Background())
+	if _, err := conn.Exec(ctx, `LISTEN `+appliedChannel); err != nil {
+		return false, err
+	}
+	stamp, err := change()
+	if err != nil {
+		return false, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	for {
+		n, err := conn.WaitForNotification(ctx)
+		if err != nil {
+			return false, nil
+		}
+		if n.Payload == stamp {
+			return true, nil
+		}
+	}
+}

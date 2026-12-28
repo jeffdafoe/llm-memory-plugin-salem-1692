@@ -1,0 +1,392 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"os"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/pgtest"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/mem"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/pg"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagelink"
+)
+
+func TestMain(m *testing.M) { os.Exit(pgtest.Run(m)) }
+
+// linkPatience only ends a test that fails.
+const linkPatience = 60 * time.Second
+
+// connected is one engine of TestTwoVillages, as main starts it.
+type connected struct {
+	t        *testing.T
+	name, id string
+	world    *sim.World
+	link     *villagelink.Link
+	got      chan wire.Message
+	began    chan struct{} // the handler of "slow" has a message
+	hold     chan struct{} // and waits for this
+	stop     func()
+	diskFull atomic.Bool // no save succeeds
+}
+
+func startVillage(t *testing.T, dsn, url, key string) *connected {
+	t.Helper()
+	pool, err := pgxpool.New(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := pg.NewRepository(pool)
+	world, err := pg.LoadWorld(t.Context(), repo, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	world.Settings.CheckpointInterval = 500 * time.Millisecond // the link waits for the first save
+	e := &connected{
+		t: t, name: world.Settings.VillageName, id: world.Settings.VillageID, world: world,
+		link: newVillageLink(world, url, key),
+		got:  make(chan wire.Message, 100), began: make(chan struct{}, 1000), hold: make(chan struct{}),
+	}
+	e.link.Handle("talk", func(_ context.Context, m wire.Message) { e.got <- m })
+	e.link.Handle("slow", func(ctx context.Context, _ wire.Message) {
+		e.began <- struct{}{}
+		select {
+		case <-e.hold:
+		case <-ctx.Done():
+		}
+	})
+	stop, done := make(chan struct{}, 1), make(chan error, 1)
+	go func() {
+		done <- run(runtime{
+			World: world, LLMClient: &promptReader{kinds: map[string]int{}, spoken: map[string]int{}}, VillageLink: e.link,
+			Save: func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
+				if e.diskFull.Load() {
+					return errors.New("the disk is full")
+				}
+				return pg.SaveWorld(ctx, repo, cp)
+			},
+		}, stopSignals{force: stop, graceful: make(chan struct{}, 1)})
+	}()
+	stopped := false
+	e.stop = func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		stop <- struct{}{}
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+		pool.Close()
+	}
+	t.Cleanup(e.stop)
+	return e
+}
+
+func (e *connected) until(what string, is func(villagelink.Status) bool) {
+	e.t.Helper()
+	late := time.After(linkPatience)
+	for {
+		s, changed := e.link.Status()
+		if is(s) {
+			return
+		}
+		select {
+		case <-changed:
+		case <-late:
+			e.t.Fatalf("%s: it did not happen: %s; %+v", e.name, what, s)
+		}
+	}
+}
+
+func (e *connected) untilRoad(open bool) {
+	e.t.Helper()
+	e.until(fmt.Sprintf("the road is open: %v", open), func(s villagelink.Status) bool {
+		return s.Linked && len(s.Roads) == 1 && s.Roads[0].Open == open
+	})
+}
+
+// session is the one of the open road.
+func (e *connected) session() string {
+	s, _ := e.link.Status()
+	if len(s.Roads) != 1 {
+		e.t.Fatalf("%s: %+v", e.name, s)
+	}
+	return s.Roads[0].Session
+}
+
+// forget drops the messages that have come and that no test has looked at. Without it, a
+// second copy of a message from saysUntil would be taken for the next message.
+func (e *connected) forget() {
+	for {
+		select {
+		case <-e.got:
+		default:
+			return
+		}
+	}
+}
+
+// says sends a message to another village and waits until it is there. It must come over
+// the present session of the road.
+func (e *connected) says(to *connected, text string) {
+	e.t.Helper()
+	id, err := e.link.Send(to.id, "talk", text)
+	if err != nil {
+		e.t.Fatalf("%s to %s: %v", e.name, to.name, err)
+	}
+	select {
+	case m := <-to.got:
+		if m.From != e.id || m.ID != id || m.Session != to.session() || string(m.Body) != fmt.Sprintf("%q", text) {
+			e.t.Errorf("%s got %+v with %s", to.name, m, m.Body)
+		}
+	case <-time.After(linkPatience):
+		e.t.Fatalf("%s did not get %q", to.name, text)
+	}
+}
+
+// begins waits until the slow handler has a message.
+func (e *connected) begins() {
+	e.t.Helper()
+	select {
+	case <-e.began:
+	case <-time.After(linkPatience):
+		e.t.Fatalf("%s works on no message", e.name)
+	}
+}
+
+// saysUntil is says after a flood: it sends again until one arrives, as everybody must who
+// needs an answer.
+func (e *connected) saysUntil(to *connected, text string) {
+	e.t.Helper()
+	for late := time.Now().Add(linkPatience); time.Now().Before(late); {
+		if _, err := e.link.Send(to.id, "talk", text); err != nil && err != villagelink.ErrQueueFull {
+			e.t.Fatal(err)
+		}
+		select {
+		case m := <-to.got:
+			if m.From != e.id || string(m.Body) != fmt.Sprintf("%q", text) {
+				e.t.Errorf("%s got %+v with %s", to.name, m, m.Body)
+			}
+			return
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	e.t.Fatalf("%s never got %q", to.name, text)
+}
+
+// answers asks the world's goroutine something, many times.
+func (e *connected) answers() {
+	e.t.Helper()
+	ctx, cancel := context.WithTimeout(e.t.Context(), linkPatience)
+	defer cancel()
+	for range 20 {
+		if _, err := e.world.SendContext(ctx, sim.Command{Fn: func(*sim.World) (any, error) { return nil, nil }}); err != nil {
+			e.t.Fatalf("the world of %s does not answer: %v", e.name, err)
+		}
+	}
+}
+
+// What the village tells of itself is what the alarms of the umbilical see. The clock is
+// synctest's.
+func TestVillageHealth(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		repo, _ := mem.NewRepository()
+		world, err := sim.LoadWorld(t.Context(), repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saves := &sim.CheckpointHealth{}
+		says := func() string {
+			var r wire.Report
+			villageHealth(world, saves)(&r)
+			return fmt.Sprintf("%v %d %d %d", *r.Saved, *r.FailedSaves, *r.WorldTimeouts, *r.StoppedTickers)
+		}
+		expect := func(want string) {
+			t.Helper()
+			if got := says(); got != want {
+				t.Errorf("saved, failed saves, world timeouts, stopped tickers: %s, want %s", got, want)
+			}
+		}
+		expect("false 0 0 0")
+		saves.RecordSuccess(time.Now(), nil)
+		expect("true 0 0 0")
+		saves.RecordFailure(time.Now(), nil)
+		saves.RecordFailure(time.Now(), nil)
+		expect("true 2 0 0")
+		saves.RecordSuccess(time.Now(), nil)
+
+		// Nobody runs this world, so it answers no question, and no clock in it goes.
+		world.RegisterTicker("a clock", time.Minute)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { defer close(done); sim.RunWorldCommandProbe(ctx, world) }()
+		time.Sleep(time.Minute)
+		var r wire.Report
+		villageHealth(world, saves)(&r)
+		if *r.WorldTimeouts < 2 || *r.StoppedTickers != 0 {
+			t.Errorf("after a minute: %s", says())
+		}
+		time.Sleep(10 * time.Minute)
+		villageHealth(world, saves)(&r)
+		if *r.StoppedTickers != 1 {
+			t.Errorf("after ten more: %s", says())
+		}
+		cancel()
+		<-done
+	})
+}
+
+// Two real engines with a village each, and the real coordinator between them, over real
+// connections and on a real PostgreSQL (LLM-1543). Both villages come from the same
+// starter data, as all installs do. The rows of the walk tables that need no engine are
+// tested in packages coordinator and villagelink.
+func TestTwoVillages(t *testing.T) {
+	beverlyDSN := newBeverly(t) // skips in -short mode
+	old := log.Writer()
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(old)
+	from := beverlyDSN[strings.LastIndex(beverlyDSN, "/")+1:]
+	from, _, _ = strings.Cut(from, "?")
+	pgtest.Exec(t, pgtest.Address(t, "postgres"), "CREATE DATABASE "+from+"_salem TEMPLATE "+from)
+	t.Cleanup(func() {
+		pgtest.Exec(t, pgtest.Address(t, "postgres"), "DROP DATABASE "+from+"_salem WITH (FORCE)")
+	})
+	salemDSN := pgtest.Address(t, from+"_salem")
+	pgtest.Exec(t, salemDSN, `UPDATE setting SET value = 'Salem' WHERE key = 'village_name'`)
+	pgtest.Exec(t, salemDSN, `UPDATE setting SET value = gen_random_uuid() WHERE key = 'village_id'`)
+
+	pool, err := pgxpool.New(t.Context(), pgtest.Database(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	store, err := coordinator.OpenStore(t.Context(), pool, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := "ws://" + listener.Addr().String() + "/link"
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- coordinator.NewServer(store).Serve(ctx, listener) }()
+	defer func() {
+		cancel()
+		if err := <-served; err != nil {
+			t.Error(err)
+		}
+	}()
+	command := func(f func() (string, error)) {
+		t.Helper()
+		if live, err := store.Confirm(t.Context(), linkPatience, f); err != nil || !live {
+			t.Fatal(live, err)
+		}
+	}
+	keys := map[string]string{}
+	for _, name := range []string{"Salem", "Beverly"} {
+		command(func() (stamp string, err error) {
+			keys[name], stamp, err = store.Invite(t.Context(), name, "https://"+strings.ToLower(name)+".example.com")
+			return stamp, err
+		})
+	}
+	command(func() (string, error) { return store.JoinRoad(t.Context(), "Salem", "Beverly") })
+
+	salem := startVillage(t, salemDSN, url, keys["Salem"])
+	salem.untilRoad(false)
+	if _, err := salem.link.Send("22222222-2222-4222-8222-222222222222", "talk", "hello?"); err != villagelink.ErrImpassable {
+		t.Errorf("a message over an impassable road: %v", err)
+	}
+	beverly := startVillage(t, beverlyDSN, url, keys["Beverly"])
+	if salem.name != "Salem" || beverly.name != "Beverly" || salem.id == beverly.id {
+		t.Fatalf("%s %s, %s %s", salem.name, salem.id, beverly.name, beverly.id)
+	}
+	salem.untilRoad(true)
+	beverly.untilRoad(true)
+	salem.says(beverly, "Good day to you.")
+	beverly.says(salem, "And to you.")
+
+	// A flood. Beverly works on the first message, and what comes after it fills her queue
+	// until the engine drops the rest. Neither world waits, and the road stays open.
+	before, _ := salem.link.Status()
+	flood := func() {
+		t.Helper()
+		if _, err := salem.link.Send(beverly.id, "slow", strings.Repeat("x", 10<<10)); err != nil && err != villagelink.ErrQueueFull {
+			t.Fatal(err)
+		}
+	}
+	flood()
+	beverly.begins()
+	for late := time.Now().Add(linkPatience); ; {
+		if s, _ := beverly.link.Status(); s.Dropped > 0 {
+			break
+		}
+		if time.Now().After(late) {
+			t.Fatal("Beverly's queue is never full")
+		}
+		flood()
+	}
+	salem.answers()
+	beverly.answers()
+	close(beverly.hold)
+	beverly.begins() // with the next one
+	beverly.says(salem, "What was that?")
+	salem.saysUntil(beverly, "Nothing.")
+	if after, _ := salem.link.Status(); !slices.Equal(after.Roads, before.Roads) {
+		t.Errorf("the road was shut in between: %+v, %+v", before.Roads, after.Roads)
+	}
+
+	// Beverly cannot save. Nobody may travel there, but it stays connected.
+	beverly.diskFull.Store(true)
+	salem.untilRoad(false)
+	beverly.until("the reason", func(s villagelink.Status) bool {
+		return s.Linked && s.Insane != nil && s.Insane.Refused == wire.CannotSave
+	})
+	beverly.diskFull.Store(false)
+	salem.untilRoad(true)
+	beverly.untilRoad(true)
+	if beverly.session() == before.Roads[0].Session {
+		t.Error("the road has its old session")
+	}
+	// What came before the road was shut is here already. From now on, a message of the old
+	// session would be a fault, and says finds it.
+	beverly.forget()
+	salem.says(beverly, "Is it mended?")
+
+	// An engine stops, and comes back from its database.
+	beverly.stop()
+	salem.untilRoad(false)
+	beverly = startVillage(t, beverlyDSN, url, keys["Beverly"])
+	salem.untilRoad(true)
+	beverly.untilRoad(true)
+	salem.says(beverly, "There you are.")
+
+	// Its key is revoked. Its people live on.
+	command(func() (string, error) { return store.Revoke(t.Context(), "Beverly") })
+	salem.untilRoad(false)
+	beverly.until("the refusal", func(s villagelink.Status) bool {
+		return !s.Linked && len(s.Roads) == 0 && s.LastFailure != nil && s.LastFailure.Refused == wire.WrongKey
+	})
+	beverly.answers()
+
+	// A village without the setting has no link.
+	if newVillageLink(salem.world, "", keys["Salem"]) != nil {
+		t.Error("a link without an address")
+	}
+}
