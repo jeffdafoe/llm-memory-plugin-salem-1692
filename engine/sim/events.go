@@ -227,9 +227,11 @@ type ReactorTickDue struct {
 
 func (ReactorTickDue) isSimEvent() {}
 
-// ActorDeparted fires when an actor is removed from World.Actors —
-// today only emitted by the visitor cleanup path (engine/sim/visitor.go
-// CleanupExpiredVisitor) past the visitor's ExpiresAt + grace window.
+// ActorDeparted fires when an actor is removed from World.Actors: by the
+// visitor cleanup path (engine/sim/visitor.go CleanupExpiredVisitor) past
+// the visitor's ExpiresAt + grace window, when an NPC is deleted, and when a
+// villager goes on a journey (SendAway). He is then in World.AwayActors, and
+// NPCCreated fires when he is back.
 // Subscribers handle "left the village" semantics: action-log entry,
 // analytics, downstream cache invalidation. Distinct from ActorMoveStopped
 // (which is a movement-state transition for a still-present actor) and
@@ -243,7 +245,7 @@ func (ReactorTickDue) isSimEvent() {}
 // carries Archetype/Origin/Disposition so action-log / analytics can
 // surface "Elias the peddler left the village" prose without joining
 // back to a world record that no longer exists. Nil for non-visitor
-// departures (no such path today; reserved for future).
+// departures.
 type ActorDeparted struct {
 	EventBase
 	ActorID               ActorID

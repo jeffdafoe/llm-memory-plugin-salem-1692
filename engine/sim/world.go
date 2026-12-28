@@ -1299,6 +1299,11 @@ type World struct {
 	Orders         map[OrderID]*Order
 	VillageObjects map[VillageObjectID]*VillageObject
 
+	// AwayActors are the people who belong to the village's record and are not in it
+	// (LLM-1542, away.go): on a journey, or a guest who has gone home. Nobody is in both
+	// maps. In every save, like Actors.
+	AwayActors map[ActorID]*Actor
+
 	// HomeBakes holds the single shared evening bake in progress at each home
 	// structure (LLM-454), keyed by home StructureID. TRANSIENT — deliberately NOT
 	// checkpointed: a restart drops it (and the participants' SourceActivity), which
@@ -1994,6 +1999,7 @@ func (w *World) withRoot(root EventID, fn func()) {
 func NewWorld(repo Repository) *World {
 	w := &World{
 		Actors:               make(map[ActorID]*Actor),
+		AwayActors:           make(map[ActorID]*Actor),
 		Structures:           make(map[StructureID]*Structure),
 		Huddles:              make(map[HuddleID]*Huddle),
 		Scenes:               make(map[SceneID]*Scene),
@@ -2156,21 +2162,14 @@ func LoadWorld(ctx context.Context, repo Repository) (*World, error) {
 	if err != nil {
 		return nil, err
 	}
-	w.Actors = actors
+	w.PlaceLoadedActors(actors)
 	// Backfill any registry need missing from a loaded actor's rows (a need
 	// added after the actor's rows were first written — e.g. cold, LLM-412) so
 	// SnapshotNeeds never log-spams a missing key and the next checkpoint
 	// persists the new row. Zero is the correct seed for every need (fully
 	// sated / not cold).
 	for _, a := range w.Actors {
-		if a.Needs == nil {
-			a.Needs = make(map[NeedKey]int, len(Needs))
-		}
-		for _, n := range Needs {
-			if _, ok := a.Needs[n.Key]; !ok {
-				a.Needs[n.Key] = 0
-			}
-		}
+		fillMissingNeeds(a)
 	}
 
 	huddles, err := repo.Huddles.LoadAll(ctx)
@@ -2290,6 +2289,9 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	w.Environment.LastSnowTierEmitted = SnowTierNow(w)
 
 	w.rebuildIndices()
+	// LLM-1542: the people who are away. Before the steps that look for somebody among
+	// them: his notices, his story, his camp, the coins that passed between him and others.
+	w.settleAwayActorsOnLoad()
 	// LLM-369: rehydrate in-flight visitors from their durable mirror into
 	// World.Actors — the reverse of the SaveSnapshot filter that keeps them out
 	// of the actor aggregate. AFTER rebuildIndices so the secondary-index maps
@@ -3031,6 +3033,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 	for id, a := range w.Actors {
 		snap.Actors[id] = w.publishedActorSnapshot(a, now, ledgerLoopHuddles, commerceHuddles)
 	}
+	snap.Away = awayPeople(w)
 	for id, h := range w.Huddles {
 		snap.Huddles[id] = CloneHuddle(h)
 	}

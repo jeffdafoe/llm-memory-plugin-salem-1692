@@ -275,6 +275,10 @@ type Payload struct {
 	// counterpart, carried in from outside by a traveler.
 	VillageWord []VillageRumorView
 
+	// Away are the neighbors who are on a journey (LLM-1542), for a resident who knows
+	// them by name: "## Away from the village".
+	Away []AwayNeighborView
+
 	// Sightings are true fact lines about absent people named in the subject's
 	// current conversation (LLM-1110): when and where the subject last saw each
 	// one, or that it has not seen them. Built by buildSightings (sighting.go),

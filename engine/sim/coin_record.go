@@ -930,7 +930,8 @@ func (w *World) rehydrateCoinRecordOnLoad(ctx context.Context) error {
 		return err
 	}
 	w.CoinRecord = make(map[ActorID]map[ActorID]*CoinPairRecord)
-	byName := actorIDsByDisplayName(w.Actors)
+	people := w.everybody() // what passed with somebody who is away is still remembered
+	byName := actorIDsByDisplayName(people)
 	var unresolved, ambiguous, malformed int
 	for _, row := range rows {
 		amount, convErr := strconv.Atoi(strings.TrimSpace(row.Amount))
@@ -938,7 +939,7 @@ func (w *World) rehydrateCoinRecordOnLoad(ctx context.Context) error {
 			malformed++
 			continue
 		}
-		counterpartyID, ok := resolveCoinCounterparty(row, w.Actors, byName)
+		counterpartyID, ok := resolveCoinCounterparty(row, people, byName)
 		if !ok {
 			// Overwhelmingly a visitor whose actor row was deleted at cleanup —
 			// see the file header. Counted, not logged per row.

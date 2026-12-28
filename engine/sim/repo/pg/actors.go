@@ -139,7 +139,10 @@ SELECT
     room_chore,
     room_square_structure_id,
     production_total_seconds,
-    production_inputs
+    production_inputs,
+    presence,
+    away_since,
+    away_coins
   FROM actor`
 
 // loadAllNeedsSQLA selects every actor_need row. Joined to actors in
@@ -195,7 +198,8 @@ INSERT INTO actor (
     room_square_x, room_square_y, room_square_room, room_chore,
     room_square_structure_id,
     production_total_seconds,
-    production_inputs
+    production_inputs,
+    presence, away_since, away_coins
 ) VALUES (
     $1, $2, $3, $4,
     $5, $6, $7,
@@ -218,7 +222,8 @@ INSERT INTO actor (
     $47, $48, $49, $50,
     $51,
     $52,
-    $53
+    $53,
+    $54, $55, $56
 )
 ON CONFLICT (id) DO UPDATE SET
     display_name           = EXCLUDED.display_name,
@@ -272,7 +277,10 @@ ON CONFLICT (id) DO UPDATE SET
     room_chore             = EXCLUDED.room_chore,
     room_square_structure_id = EXCLUDED.room_square_structure_id,
     production_total_seconds = EXCLUDED.production_total_seconds,
-    production_inputs      = EXCLUDED.production_inputs`
+    production_inputs      = EXCLUDED.production_inputs,
+    presence               = EXCLUDED.presence,
+    away_since             = EXCLUDED.away_since,
+    away_coins             = EXCLUDED.away_coins`
 
 // upsertNeedSQLA writes one actor_need row. PK is (actor_id, key)
 // per the table definition — UPSERT inserts new (actor, need)
@@ -641,6 +649,9 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			roomSquareStructure  string
 			productionTotal      int64
 			productionInputs     []byte
+			presence             string
+			awaySince            *time.Time
+			awayCoins            int
 		)
 		if err := rows.Scan(
 			&id, &displayName, &currentX, &currentY,
@@ -667,6 +678,7 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			&roomSquareStructure,
 			&productionTotal,
 			&productionInputs,
+			&presence, &awaySince, &awayCoins,
 		); err != nil {
 			return nil, fmt.Errorf("pg actors LoadAll scan: %w", err)
 		}
@@ -781,6 +793,7 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			RoomSquare:     roomSquare,
 			RoomSquareRoom: roomSquareRoom,
 			RoomChore:      roomChore,
+			Away:           awayFromSQL(presence, awaySince, awayCoins),
 		}
 		out[a.ID] = a
 	}
@@ -813,6 +826,9 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 		return nil, err
 	}
 	if err := r.loadAllKnownPlaces(ctx, out); err != nil {
+		return nil, err
+	}
+	if err := r.loadAllAwayItems(ctx, out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -1608,6 +1624,9 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 		if strings.TrimSpace(string(a.State)) == "" {
 			return fmt.Errorf("pg actors SaveSnapshot: id=%s has empty State (FSM bug — every actor must be in a named state)", a.ID)
 		}
+		if a.Away != nil && ((a.Away.Status != sim.AwayTraveling && a.Away.Status != sim.AwayLeft) || a.Away.Since.IsZero()) {
+			return fmt.Errorf("pg actors SaveSnapshot: id=%s has an away record with status %q since %v", a.ID, a.Away.Status, a.Away.Since)
+		}
 		// Schedule fields are all-or-none on the DB side
 		// (actor_schedule_window_all_or_none CHECK).
 		if (a.ScheduleStartMin == nil) != (a.ScheduleEndMin == nil) {
@@ -1894,6 +1913,9 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 			roomSquareStructureArg(a),                    // $51 room_square_structure_id (LLM-1250)
 			productionTotalArg(a.ProductionActivity),     // $52 production_total_seconds (LLM-1256)
 			encodeProductionInputs(a.ProductionActivity), // $53 production_inputs (LLM-1538)
+			presenceArg(a.Away),                          // $54 presence (LLM-1542)
+			awaySinceArg(a.Away),                         // $55 away_since (LLM-1542)
+			awayCoinsArg(a.Away),                         // $56 away_coins (LLM-1542)
 		); err != nil {
 			return fmt.Errorf("pg actors SaveSnapshot: upsert actor id=%s: %w", a.ID, err)
 		}
@@ -2148,22 +2170,28 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 	// occupant's active row UPSERTs; the pre-pass activePrivateRooms guard
 	// rejects a double-occupancy snapshot up front, so this loop never
 	// presents two active private claimants for one room to the index.
-	for _, a := range persisted {
-		for rk, ra := range a.RoomAccess {
-			if ra == nil {
-				continue
-			}
-			if _, err := tx.Exec(ctx, upsertRoomAccessSQLA,
-				int64(rk.RoomID),                     // $1 room_id
-				string(a.ID),                         // $2 actor_id
-				nilOnZero(ra.LedgerID),               // $3 granted_via_ledger_id
-				ra.CreatedAt,                         // $4 granted_at
-				ra.ExpiresAt,                         // $5 expires_at
-				string(roomKindForSource(rk.Source)), // $6 kind
-				ra.Active,                            // $7 active
-				roomGen,                              // $8 snapshot_gen
-			); err != nil {
-				return fmt.Errorf("pg actors SaveSnapshot: upsert room access actor=%s room=%d: %w", a.ID, rk.RoomID, err)
+	//
+	// The grants that have ended go first (LLM-1542). The index is checked at each
+	// row, so a room that ended and was let again since the last save would
+	// otherwise have two holders whenever the new one's row came first.
+	for _, active := range []bool{false, true} {
+		for _, a := range persisted {
+			for rk, ra := range a.RoomAccess {
+				if ra == nil || ra.Active != active {
+					continue
+				}
+				if _, err := tx.Exec(ctx, upsertRoomAccessSQLA,
+					int64(rk.RoomID),                     // $1 room_id
+					string(a.ID),                         // $2 actor_id
+					nilOnZero(ra.LedgerID),               // $3 granted_via_ledger_id
+					ra.CreatedAt,                         // $4 granted_at
+					ra.ExpiresAt,                         // $5 expires_at
+					string(roomKindForSource(rk.Source)), // $6 kind
+					ra.Active,                            // $7 active
+					roomGen,                              // $8 snapshot_gen
+				); err != nil {
+					return fmt.Errorf("pg actors SaveSnapshot: upsert room access actor=%s room=%d: %w", a.ID, rk.RoomID, err)
+				}
 			}
 		}
 	}
@@ -2236,7 +2264,9 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 	if _, err := tx.Exec(ctx, deleteStaleKnownPlaceSQLA, knownPlaceGen); err != nil {
 		return fmt.Errorf("pg actors SaveSnapshot: delete stale known_place: %w", err)
 	}
-	return nil
+
+	// Step 35: what the people who are away took with them (LLM-1542).
+	return saveAwayItems(ctx, tx, persisted)
 }
 
 // deref unwraps a *string to its value or empty-string-on-nil. The

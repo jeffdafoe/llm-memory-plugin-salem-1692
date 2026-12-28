@@ -132,7 +132,7 @@ func checkNewPlayerName(w *World, self ActorID, name string) error {
 // with a duck by name.
 func playerNameTaken(w *World, self ActorID, name string) bool {
 	look := nameLook(name)
-	for id, a := range w.Actors {
+	for id, a := range w.everybody() { // also of somebody who is away
 		if a == nil || id == self {
 			continue
 		}

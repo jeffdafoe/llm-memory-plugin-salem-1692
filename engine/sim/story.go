@@ -560,11 +560,14 @@ func (w *World) emitStoryChanged(actor *Actor, now time.Time) {
 
 // storyPlayer returns the actor when it is a player with a login.
 func storyPlayer(w *World, id ActorID) *Actor {
-	a := w.Actors[id]
-	if a == nil || a.Kind != KindPC || a.LoginUsername == "" {
-		return nil
+	if a := w.Actors[id]; hasStory(a) {
+		return a
 	}
-	return a
+	return nil
+}
+
+func hasStory(a *Actor) bool {
+	return a != nil && a.Kind == KindPC && a.LoginUsername != ""
 }
 
 // storyStateHolds reports whether the world already shows m done for actor.
@@ -1044,7 +1047,8 @@ func (w *World) rehydrateStoryOnLoad(ctx context.Context, now time.Time) error {
 		return fmt.Errorf("load progress: %w", err)
 	}
 	for actorID, rows := range progress {
-		if storyPlayer(w, actorID) == nil {
+		// A player who is away keeps his: a row that is not loaded is deleted by the next save.
+		if !hasStory(w.anyActor(actorID)) {
 			continue
 		}
 		kept := make(map[StoryMissionID]*StoryProgress, len(rows))

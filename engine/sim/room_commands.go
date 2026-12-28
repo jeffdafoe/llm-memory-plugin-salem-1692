@@ -125,9 +125,10 @@ func AssignBedroomForLodger(structureID StructureID, buyerID ActorID, ledgerID i
 }
 
 // roomOccupiedByAny returns true if any actor in the world holds an
-// active access on roomID.
+// active access on roomID. Somebody who is away keeps the room he has paid for
+// (LLM-1542), and the database allows one holder of a room, wherever he is.
 func roomOccupiedByAny(w *World, roomID RoomID) bool {
-	for _, a := range w.Actors {
+	for _, a := range w.everybody() {
 		if ra, ok := a.RoomAccess[RoomAccessKey{RoomID: roomID, Source: AccessSourceLedger}]; ok && ra.Active {
 			return true
 		}
@@ -138,7 +139,7 @@ func roomOccupiedByAny(w *World, roomID RoomID) bool {
 // roomOccupiedByOther returns true if any actor OTHER than exceptID
 // holds an active access on roomID.
 func roomOccupiedByOther(w *World, roomID RoomID, exceptID ActorID) bool {
-	for id, a := range w.Actors {
+	for id, a := range w.everybody() {
 		if id == exceptID {
 			continue
 		}
@@ -216,7 +217,7 @@ func ExpireRoomAccess(now time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
 			count := 0
-			for _, actor := range w.Actors {
+			for _, actor := range w.everybody() { // a room also ends for somebody who is away
 				var ended *RoomAccess
 				for _, ra := range actor.RoomAccess {
 					if !ra.Active || ra.ExpiresAt == nil {

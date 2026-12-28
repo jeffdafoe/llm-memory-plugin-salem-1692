@@ -349,6 +349,13 @@ func buildKeeperLodgingView(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, me
 			}
 		}
 	}
+	for _, gone := range snap.Away { // a room stays his while he is away
+		for _, ra := range gone.RoomAccess {
+			if sim.IsActiveLedgerGrant(ra, now) && privateRooms[ra.RoomID] {
+				occupied[ra.RoomID] = true
+			}
+		}
+	}
 
 	available := total - len(occupied)
 	if available < 0 {

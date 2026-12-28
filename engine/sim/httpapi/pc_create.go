@@ -101,6 +101,10 @@ func (s *Server) handlePCCreate(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "character name already in use")
 			return
 		}
+		if errors.Is(err, sim.ErrPlayerAway) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		// Reachable despite the pre-checks above: the command's validation is
 		// stricter than hasInvalidControlChar (a display name is a single-line
 		// label, so \t \n \r are refused too — see sim.containsControlChar —

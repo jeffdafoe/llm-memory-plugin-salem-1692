@@ -425,6 +425,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// absent-subject twin of Relationships. Built off Surroundings so present
 	// peers can be filtered (no gossiping to someone's face).
 	p.VillageWord = buildVillageWord(actorID, actorSnap, p.Surroundings, snap.PublishedAt)
+	p.Away = buildAwayNeighbors(snap, actorSnap)
 	p.RecentConversation, p.ConveyedSpeech = buildRecentConversation(snap, actorID, actorSnap, heardNow)
 	// LLM-1110: a true "when you last saw them" line for each absent person named
 	// in this turn's conversation. Reads Surroundings, RecentConversation and

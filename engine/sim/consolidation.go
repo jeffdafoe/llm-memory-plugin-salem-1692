@@ -251,7 +251,7 @@ func FindConsolidationCandidates(at time.Time, limit int) Command {
 
 			for _, e := range all {
 				peerName := ""
-				if peer, ok := w.Actors[e.peerID]; ok && peer != nil {
+				if peer := w.anyActor(e.peerID); peer != nil {
 					peerName = peer.DisplayName
 				}
 				factsCopy := make([]SalientFact, len(e.rel.SalientFacts))

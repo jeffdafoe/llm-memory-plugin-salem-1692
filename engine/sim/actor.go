@@ -1678,6 +1678,10 @@ type Actor struct {
 	// (which runs purely off the snapshot) can read them.
 	PendingSummon *PendingSummon
 	SummonRefusal *SummonRefusal
+
+	// Away is set exactly while this person is in World.AwayActors (LLM-1542, away.go):
+	// since when, and the purse and pack he took. nil for everybody in the village.
+	Away *AwayRecord
 }
 
 // PendingSummon is the target-side perception cue: a messenger delivered a
@@ -1791,6 +1795,7 @@ func CloneActor(a *Actor) *Actor {
 	}
 	cp.WornSpares = cloneWornSpares(a.WornSpares)
 	cp.BoughtFrom = maps.Clone(a.BoughtFrom)
+	cp.Away = a.Away.Clone()
 	cp.Wearing = append([]ItemKind(nil), a.Wearing...)
 	if a.BreakUntil != nil {
 		t := *a.BreakUntil

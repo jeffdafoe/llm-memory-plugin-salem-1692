@@ -67,7 +67,8 @@ type RebookLodgerRecord struct {
 type RebookLodgersResult struct {
 	Renewals []RebookLodgerRecord
 	// Holds counts free grant-extensions for offline players this sweep (LLM-450):
-	// the room is frozen and held, not billed, while the player is away.
+	// the room is frozen and held, not billed, while the player is away. Also while the
+	// keeper is on a journey (LLM-1542).
 	Holds int
 }
 
@@ -132,7 +133,10 @@ func RebookLodgersDue(now time.Time) Command {
 					continue
 				}
 
-				if PCPresenceStale(lodger.LastPCSeenAt, now, PCPresenceStaleAfter(w)) {
+				// LLM-1542: the same hold while the keeper is on a journey: there is
+				// nobody to pay.
+				keeperAway := keeperIsAway(w, room.StructureID)
+				if keeperAway || PCPresenceStale(lodger.LastPCSeenAt, now, PCPresenceStaleAfter(w)) {
 					// LLM-450: an offline player's room is FROZEN, not billed.
 					// Extend the grant for free — no coin debit, no keeper credit,
 					// no audit row — so it never lapses while the player is away.
@@ -149,8 +153,8 @@ func RebookLodgersDue(now time.Time) Command {
 					deferPaidNights(w, lodgerID, room.StructureID, *grant.ExpiresAt, now)
 					grant.ExpiresAt = &newExpires
 					result.Holds++
-					log.Printf("sim/lodger_rebook: holding room %d for offline player %q free until %v (not billed)",
-						grant.RoomID, lodgerID, newExpires)
+					log.Printf("sim/lodger_rebook: holding room %d for player %q free until %v (not billed; keeper away: %t)",
+						grant.RoomID, lodgerID, newExpires, keeperAway)
 					continue
 				}
 

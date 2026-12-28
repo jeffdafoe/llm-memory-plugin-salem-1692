@@ -56,6 +56,13 @@ func CreatePC(loginUsername, characterName, spriteID string, now time.Time) Comm
 	return Command{
 		Fn: func(w *World) (any, error) {
 			existingID, exists := findPCByLoginUsername(w, loginUsername) // "" for a new player
+			// His row is still there, and a second one with the same login would make every
+			// save of the village fail (LLM-1542).
+			for _, a := range w.AwayActors {
+				if a.LoginUsername == loginUsername {
+					return CreatePCResult{}, ErrPlayerAway
+				}
+			}
 			if spriteID != "" {
 				sprite := w.Sprites[SpriteID(spriteID)]
 				if sprite == nil {
@@ -163,6 +170,10 @@ func CreatePC(loginUsername, characterName, spriteID string, now time.Time) Comm
 	}
 }
 
+// ErrPlayerAway is returned when a player asks for a character while his own is away from
+// the village (LLM-1542).
+var ErrPlayerAway = errors.New("your character is away from the village")
+
 // findPCByLoginUsername returns the id of the PC actor whose LoginUsername
 // matches, or ok=false. Sim-package twin of httpapi.findPCByLogin (which can't
 // be reached from here); login_username is unique by construction so the first
@@ -215,7 +226,7 @@ func findLodgingStructure(w *World) (StructureID, bool) {
 func mintPCActorID(w *World) ActorID {
 	for attempt := 0; attempt < 10; attempt++ {
 		candidate := ActorID(newUUIDv4())
-		if _, exists := w.Actors[candidate]; !exists {
+		if w.anyActor(candidate) == nil {
 			return candidate
 		}
 	}
