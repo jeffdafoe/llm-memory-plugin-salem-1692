@@ -63,7 +63,7 @@ func leadTo(t *testing.T, w *World, sign VillageObjectID, ids ...string) SetRoad
 }
 
 func TestTheSignFollowsTheRoad(t *testing.T) {
-	const open, shut, none = "The Beverly road", "The Beverly road is impassable", "The road to Beverly is not open yet"
+	const open, shut, none = "The Beverly road", "The Beverly road is impassable", "no road" // none: the sign has only the name
 	list := func(w *World, isOpen bool, session string) {
 		w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", isOpen, session)}, true)
 	}
@@ -243,6 +243,12 @@ func TestTheSignFollowsTheRoad(t *testing.T) {
 				}
 				says := func(want string) {
 					t.Helper()
+					if noRoad := w.KnownVillages[beverlyID].NoRoad; noRoad != (want == none) {
+						t.Errorf("no road: %v, want %q", noRoad, want)
+					}
+					if want == none {
+						want = open
+					}
 					if got := RoadSignWords(w.VillageObjects["post1"], w.KnownVillages); got != want {
 						t.Errorf("the sign says %q, want %q", got, want)
 					}
@@ -306,8 +312,8 @@ func TestSetRoadSign(t *testing.T) {
 		name, words string
 	}{
 		{[]string{beverlyID}, "Beverly road", "The Beverly road"},
-		{[]string{ipswichID}, "Ipswich road", "The road to Ipswich is not open yet"},
-		{[]string{ipswichID, beverlyID}, "Ipswich and Beverly road", "The Ipswich and Beverly road. The way to Ipswich is not open yet"},
+		{[]string{ipswichID}, "Ipswich road", "The Ipswich road"},
+		{[]string{ipswichID, beverlyID}, "Ipswich and Beverly road", "The Ipswich and Beverly road"},
 		{nil, "", ""},
 	} {
 		events = nil
@@ -625,7 +631,7 @@ func TestBeyondTheEdge(t *testing.T) {
 	w.VillageObjects["post2"].Pos = TilePos{X: 0, Y: land.Y + land.H - 30}.Center()
 	w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", false, ""), road(ipswichID, "Ipswich", true, "i")}, true)
 	leadTo(t, w, "post1", beverlyID)
-	asks(land.X-1, 0, EdgeRoad, "The road to Beverly is not open yet.")
+	asks(land.X-1, 0, EdgeRoad, "The Beverly road. There is no way through to Beverly.")
 	asks(0, land.Y-1, EdgeWoods, "There are only woods that way.")
 	w.KnownVillages[beverlyID] = KnownVillage{Name: "Beverly"}
 	leadTo(t, w, "post2", ipswichID)
@@ -741,15 +747,15 @@ func TestNoRoadYet(t *testing.T) {
 		}
 		// Only the id is known, and there is no link at all.
 		got := leadTo(t, w, "post1", beverlyID)
-		if want := []SignRoad{{VillageID: beverlyID, NoRoad: true}}; got.Words != "This road is not open yet" || !slices.Equal(SignRoads(w.VillageObjects["post1"], w.KnownVillages), want) {
+		if want := []SignRoad{{VillageID: beverlyID, NoRoad: true}}; got.Words != "The road out of the village" || !slices.Equal(SignRoads(w.VillageObjects["post1"], w.KnownVillages), want) {
 			t.Errorf("%+v", got)
 		}
 		wait(t, w, time.Hour)
-		is("road out of the village", "This road is not open yet", ErrNoRoadYet)
+		is("road out of the village", "The road out of the village", ErrNoRoadYet)
 		// The coordinator lists it, and its road has never been open.
 		w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", false, "")}, true)
 		wait(t, w, time.Hour)
-		is("Beverly road", "The road to Beverly is not open yet", ErrNoRoadYet)
+		is("Beverly road", "The Beverly road", ErrNoRoadYet)
 		tellRoadNews(w, &Huddle{Members: map[ActorID]struct{}{constable.ID: {}}}, &Actor{RoadNews: map[string]RoadNews{beverlyID: {AsOf: time.Now()}}}, "Beverly is shut.")
 		if len(constable.RoadNews) > 0 {
 			t.Errorf("the constable knows of a road that is not there: %v", constable.RoadNews)
@@ -792,16 +798,20 @@ func TestNoRoadYet(t *testing.T) {
 
 func TestWordsOfAMixedSign(t *testing.T) {
 	known := map[string]KnownVillage{"o": {Name: "Beverly", Open: true}, "s": {Name: "Ipswich"}, "n": {Name: "Lynn", NoRoad: true}, "id": {NoRoad: true}, "id2": {NoRoad: true}}
-	for want, ids := range map[string][]string{
-		"The Beverly and Ipswich road. The way to Ipswich is impassable":                                            {"o", "s"},
-		"The Beverly, Ipswich and Lynn road. The way to Lynn is not open yet, and the way to Ipswich is impassable": {"o", "s", "n"},
-		"The Ipswich and Lynn road. The way to Lynn is not open yet, and the way to Ipswich is impassable":          {"s", "n"},
-		"The Beverly road. Another way is not open yet":                                                             {"o", "id"},
-		"The Beverly road. Other ways are not open yet":                                                             {"o", "id", "id2"},
-		"The Beverly road": {"o"},
+	for _, c := range []struct {
+		ids          []string
+		words, noWay string
+	}{
+		{[]string{"o"}, "The Beverly road", ""},
+		{[]string{"o", "s"}, "The Beverly and Ipswich road. The way to Ipswich is impassable", ""},
+		{[]string{"o", "s", "n"}, "The Beverly, Ipswich and Lynn road. The way to Ipswich is impassable", "Lynn"},
+		{[]string{"o", "id"}, "The Beverly road", "another village"},
+		{[]string{"n", "id", "id2"}, "The Lynn road", "Lynn and another village"},
+		{[]string{"id"}, "The road out of the village", "another village"},
 	} {
-		if got := RoadSignWords(&VillageObject{LeadsTo: ids}, known); got != want {
-			t.Errorf("%v: %q, want %q", ids, got, want)
+		o := &VillageObject{LeadsTo: c.ids}
+		if words, noWay := RoadSignWords(o, known), NoRoadTo(o, known); words != c.words || noWay != c.noWay {
+			t.Errorf("%v: %q and no way to %q, want %q and %q", c.ids, words, noWay, c.words, c.noWay)
 		}
 	}
 }

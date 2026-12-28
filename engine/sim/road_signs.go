@@ -181,46 +181,44 @@ func roadSignName(o *VillageObject, known map[string]KnownVillage) string {
 	return "road out of the village"
 }
 
-// RoadSignWords is what a road sign says.
+// RoadSignWords is what a road sign says. Of a village to which there is no road yet it has
+// only the name (Jeff, 2026-12-28): whether one can go there is told elsewhere (NoRoadTo).
 func RoadSignWords(o *VillageObject, known map[string]KnownVillage) string {
-	var all, shut, none []string
+	var all, shut []string
 	for _, v := range signVillages(o, known) {
 		all = append(all, v.Name)
-		switch {
-		case v.NoRoad:
-			none = append(none, v.Name)
-		case !v.Open:
+		if !v.Open && !v.NoRoad {
 			shut = append(shut, v.Name)
 		}
 	}
-	unnamed := len(o.LeadsTo) - len(all) // there is no road to those either
 	switch {
 	case len(all) == 0:
-		return "This road is not open yet"
-	case len(none) == len(all) && unnamed == 0:
-		return "The road to " + andList(all) + " is not open yet"
-	case len(shut) == len(all) && unnamed == 0:
+		return "The road out of the village"
+	case len(shut) == 0:
+		return "The " + andList(all) + " road"
+	case len(shut) == len(all):
 		return "The " + andList(all) + " road is impassable"
 	}
-	var but []string
-	if len(none) > 0 {
-		but = append(but, "the way to "+andList(none)+" is not open yet")
+	return "The " + andList(all) + " road. The way to " + andList(shut) + " is impassable"
+}
+
+// NoRoadTo names the villages of a sign to which there is no road yet: "Beverly and Lynn", or
+// "another village" when nobody here knows the name of one. "" when there is a road to each.
+func NoRoadTo(o *VillageObject, known map[string]KnownVillage) string {
+	var names []string
+	unnamed := false
+	for _, id := range o.LeadsTo {
+		switch v := known[id]; {
+		case v.Name == "":
+			unnamed = true
+		case v.NoRoad:
+			names = append(names, v.Name)
+		}
 	}
-	if len(shut) > 0 {
-		but = append(but, "the way to "+andList(shut)+" is impassable")
+	if unnamed {
+		names = append(names, "another village")
 	}
-	switch {
-	case unnamed == 1:
-		but = append(but, "another way is not open yet")
-	case unnamed > 1:
-		but = append(but, "other ways are not open yet")
-	}
-	words := "The " + andList(all) + " road"
-	if len(but) > 0 {
-		rest := strings.Join(but, ", and ")
-		words += ". " + strings.ToUpper(rest[:1]) + rest[1:]
-	}
-	return words
+	return andList(names)
 }
 
 // andList joins names as one says them: "Beverly, Ipswich and Lynn".
@@ -245,8 +243,8 @@ type SetRoadSignResult struct {
 // SetRoadSign makes a signpost lead to these villages, or to none. It is the same for a post
 // that has just been placed and for one that leads somewhere already.
 //
-// There need be no road to a village, and nobody here need know its name: the sign says that
-// the road is not open yet, and follows when the coordinator lists it. When another sign
+// There need be no road to a village, and nobody here need know its name: the sign gets it
+// when the coordinator lists the village. When another sign
 // leads to one of them, this refuses with a *SignElsewhereError, or with move takes the
 // village off that sign.
 func SetRoadSign(id VillageObjectID, villageIDs []string, move bool, now time.Time) Command {
@@ -533,7 +531,11 @@ func (s *Snapshot) BeyondTheEdge(to TilePos) (code, words string) {
 		}
 	}
 	if here != nil {
-		return EdgeRoad, RoadSignWords(here, s.KnownVillages) + "."
+		words = RoadSignWords(here, s.KnownVillages) + "."
+		if none := NoRoadTo(here, s.KnownVillages); none != "" {
+			words += " There is no way through to " + none + "."
+		}
+		return EdgeRoad, words
 	}
 	words = "There are only woods that way."
 	for _, o := range signs {

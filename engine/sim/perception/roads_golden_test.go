@@ -105,6 +105,18 @@ func TestRoadLineWithoutARoad(t *testing.T) {
 	}
 }
 
+// The sign itself has only the name, so the line says that nobody can go there.
+func TestRoadSignWithoutARoad(t *testing.T) {
+	snap := roadScene("", false, nil)
+	snap.KnownVillages[ipswichID] = sim.KnownVillage{Name: "Ipswich", NoRoad: true}
+	m := snap.Actors[sightMoses]
+	m.InsideStructureID, m.CurrentHuddleID, m.Pos = "", "", sim.TilePos{X: sim.StartArea().X + 3, Y: -20}
+	const want = "- You are at the signpost of the Ipswich road. It says: \"The Ipswich road.\" But there is no road to Ipswich yet, and nobody can go there or come from there.\n\n"
+	if text := combinedPrompt(Render(Build(snap, sightMoses, nil), DefaultRenderConfig())); !strings.Contains(text, want) {
+		t.Error(text)
+	}
+}
+
 // The line in each case, and when there is none.
 func TestRoadLines(t *testing.T) {
 	const west = "The Ipswich road leaves the village to the west. "

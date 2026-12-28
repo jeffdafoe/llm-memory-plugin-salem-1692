@@ -31,7 +31,7 @@ type RoadView struct {
 	Sign string
 	// Road is "Beverly road" and Side is where it leaves the village: "west".
 	Road, Side string
-	// NoRoad is the village to which there is no road yet: only Side is used then.
+	// NoRoad is the village to which there is no road yet. With Sign, those of that sign.
 	NoRoad string
 	// Heard is false when he knows nothing of how it is now.
 	Heard bool
@@ -58,7 +58,7 @@ func buildRoads(snap *sim.Snapshot, subject *sim.ActorSnapshot, p *Payload) []Ro
 	done := map[string]bool{} // villages that have their line
 	if subject.InsideStructureID == "" {
 		if sign := sim.NearestRoadSign(snap.VillageObjects, subject.Pos); sign != nil {
-			out = append(out, RoadView{Sign: sim.RoadSignWords(sign, snap.KnownVillages), Road: sign.DisplayName, Open: noneShut(sign, snap.KnownVillages)})
+			out = append(out, RoadView{Sign: sim.RoadSignWords(sign, snap.KnownVillages), Road: sign.DisplayName, Open: noneShut(sign, snap.KnownVillages), NoRoad: sim.NoRoadTo(sign, snap.KnownVillages)})
 			for _, id := range sign.LeadsTo {
 				done[id] = true
 			}
@@ -108,7 +108,11 @@ func renderRoads(b *strings.Builder, roads []RoadView) {
 	shut := false
 	for _, v := range roads {
 		if v.Sign != "" {
-			fmt.Fprintf(b, "- You are at the signpost of the %s. It says: \"%s.\"\n", sanitizeInline(v.Road), sanitizeInline(v.Sign))
+			fmt.Fprintf(b, "- You are at the signpost of the %s. It says: \"%s.\"", sanitizeInline(v.Road), sanitizeInline(v.Sign))
+			if v.NoRoad != "" {
+				fmt.Fprintf(b, " But there is no road to %s yet, and nobody can go there or come from there.", sanitizeInline(v.NoRoad))
+			}
+			b.WriteString("\n")
 			shut = shut || !v.Open
 			continue
 		}

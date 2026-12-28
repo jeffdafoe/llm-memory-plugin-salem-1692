@@ -195,7 +195,7 @@ func TestWalkBeyondTheEdge(t *testing.T) {
 	if rec := postReq(t, h, bridgeBase+"object/set-leads-to", "tok", `{"object_id":"sign","village_ids":["`+ipswichID+`"]}`); rec.Code != http.StatusOK {
 		t.Fatal(rec.Body)
 	}
-	asks(land.X-3, 11, `{"code":"road","error":"The road to Ipswich is not open yet."}`)
+	asks(land.X-3, 11, `{"code":"road","error":"The Ipswich road. There is no way through to Ipswich."}`)
 	asks(5, land.Y-2, `{"code":"woods","error":"There are only woods that way."}`)
 }
 
