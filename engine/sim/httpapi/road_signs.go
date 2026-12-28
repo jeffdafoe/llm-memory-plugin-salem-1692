@@ -40,17 +40,22 @@ type adminObjectLeadsToRequest struct {
 	// list makes it an ordinary signpost. Left out is an error, so that a slip in the name of
 	// the field empties no sign.
 	VillageIDs *[]string `json:"village_ids"`
+	// Move takes the villages off another sign that leads there. Without it that is 409.
+	Move bool `json:"move"`
 }
 
 type adminObjectLeadsToResponse struct {
 	ID          string       `json:"id"`
 	DisplayName string       `json:"display_name"`
 	Sign        *RoadSignDTO `json:"sign"`
+	// MovedFrom are the signs that led to one of these villages before.
+	MovedFrom []string `json:"moved_from,omitempty"`
 }
 
 // handleAdminObjectSetLeadsTo sets the villages that a signpost leads to
-// (sim.SetRoadSign). 400 for a bad body, 403 not an admin, 404 no such object, 422 for
-// something that is no signpost or a village that this one does not know.
+// (sim.SetRoadSign). 400 for a bad body, 403 not an admin, 404 no such object, 409 with
+// the other sign when one leads there already, 422 for something that is no signpost or no
+// list of villages.
 func (s *Server) handleAdminObjectSetLeadsTo(w http.ResponseWriter, r *http.Request) {
 	user := userFromContext(r.Context())
 	if user == nil {
@@ -69,12 +74,20 @@ func (s *Server) handleAdminObjectSetLeadsTo(w http.ResponseWriter, r *http.Requ
 	}
 	var known map[string]sim.KnownVillage
 	res, err := s.world.SendContext(r.Context(), bridgeAdminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
-		out, err := sim.SetRoadSign(sim.VillageObjectID(req.ObjectID), *req.VillageIDs, time.Now().UTC()).Fn(world)
+		out, err := sim.SetRoadSign(sim.VillageObjectID(req.ObjectID), *req.VillageIDs, req.Move, time.Now().UTC()).Fn(world)
 		known = world.KnownVillages // never changed in place
 		return out, err
 	}))
 	if err != nil {
+		var elsewhere *sim.SignElsewhereError
 		switch {
+		case errors.As(err, &elsewhere):
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"error": err.Error(), "code": "other_sign", "village_id": elsewhere.VillageID, "sign_id": string(elsewhere.SignID),
+				"tile_x": elsewhere.At.X, "tile_y": elsewhere.At.Y,
+			})
 		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		case errors.Is(err, errAdminForbidden):
 			writeError(w, http.StatusForbidden, err.Error())
@@ -86,16 +99,21 @@ func (s *Server) handleAdminObjectSetLeadsTo(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	out := res.(sim.SetRoadSignResult)
-	writeJSON(w, adminObjectLeadsToResponse{
+	dto := adminObjectLeadsToResponse{
 		ID: string(out.ID), DisplayName: out.DisplayName,
 		Sign: roadSignDTO(&sim.VillageObject{LeadsTo: out.LeadsTo}, known),
-	})
+	}
+	for _, id := range out.MovedFrom {
+		dto.MovedFrom = append(dto.MovedFrom, string(id))
+	}
+	writeJSON(w, dto)
 }
 
 // RoadsDTO is the answer of GET /api/village/roads and /umbilical/roads.
 type RoadsDTO struct {
 	ContractVersion int `json:"contract_version"`
-	// Villages are the ones that a sign can lead to, by name.
+	// Villages are the ones that this village knows, by name. A sign can lead to any other
+	// one too, by its id.
 	Villages []RoadVillageDTO `json:"villages"`
 	Signs    []RoadSignRowDTO `json:"signs"`
 }
@@ -107,6 +125,7 @@ type RoadVillageDTO struct {
 	Name    string `json:"name"`
 	Open    bool   `json:"open"`
 	OpenNow bool   `json:"open_now"`
+	NoRoad  bool   `json:"no_road"` // there is no road yet, or no more
 }
 
 type RoadSignRowDTO struct {
@@ -126,7 +145,7 @@ func (s *Server) handleRoads(w http.ResponseWriter, _ *http.Request) {
 	out := RoadsDTO{ContractVersion: ContractVersion, Villages: []RoadVillageDTO{}, Signs: []RoadSignRowDTO{}}
 	openNow := s.world.RoadsOpenNow()
 	for id, v := range snap.KnownVillages {
-		out.Villages = append(out.Villages, RoadVillageDTO{ID: id, Name: v.Name, Open: v.Open, OpenNow: openNow[id]})
+		out.Villages = append(out.Villages, RoadVillageDTO{ID: id, Name: v.Name, Open: v.Open, OpenNow: openNow[id], NoRoad: v.NoRoad})
 	}
 	slices.SortFunc(out.Villages, func(a, b RoadVillageDTO) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID)) })
 	for _, o := range sim.RoadSigns(snap.VillageObjects) {

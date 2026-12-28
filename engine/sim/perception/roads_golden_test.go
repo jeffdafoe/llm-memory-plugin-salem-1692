@@ -61,6 +61,14 @@ func init() {
 				return roadScene("A cold day.", false, &sim.RoadNews{Told: true, AsOf: roadAgo(4 * time.Hour), ChangedAt: roadAgo(2 * time.Hour)})
 			},
 		},
+		"road_that_is_not_open_yet_asked_about": {
+			"The same question, and there is no road to Ipswich yet, only the signpost for one.",
+			func() *sim.Snapshot {
+				snap := roadScene(roadQuestion, false, nil)
+				snap.KnownVillages[ipswichID] = sim.KnownVillage{Name: "Ipswich", NoRoad: true}
+				return snap
+			},
+		},
 		"road_sign_in_front_of_him": {
 			"Moses stands alone at the sign to Ipswich, and the road is impassable.",
 			func() *sim.Snapshot {
@@ -77,6 +85,35 @@ func init() {
 			name: name, summary: "LLM-1545: " + c.summary,
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return c.snap(), sightMoses, nil },
 		})
+	}
+}
+
+// A road that is not there yet is no closed road: it is spoken of only when asked for, and
+// what he once knew of it does not count.
+func TestRoadLineWithoutARoad(t *testing.T) {
+	for said, want := range map[string]string{
+		roadQuestion:  "- There is no road to Ipswich yet. A signpost for it stands in the west, and nobody can go there or come from there.",
+		"A cold day.": "",
+	} {
+		snap := roadScene(said, false, &sim.RoadNews{AsOf: roadAgo(time.Hour), ChangedAt: roadAgo(time.Hour)})
+		snap.KnownVillages[ipswichID] = sim.KnownVillage{Name: "Ipswich", NoRoad: true}
+		text := combinedPrompt(Render(Build(snap, sightMoses, nil), DefaultRenderConfig()))
+		_, section, _ := strings.Cut(text, "## The roads to other villages\n")
+		if section, _, _ = strings.Cut(section, "\n\n"); section != want {
+			t.Errorf("%q: %q", said, section)
+		}
+	}
+}
+
+// The sign itself has only the name, so the line says that nobody can go there.
+func TestRoadSignWithoutARoad(t *testing.T) {
+	snap := roadScene("", false, nil)
+	snap.KnownVillages[ipswichID] = sim.KnownVillage{Name: "Ipswich", NoRoad: true}
+	m := snap.Actors[sightMoses]
+	m.InsideStructureID, m.CurrentHuddleID, m.Pos = "", "", sim.TilePos{X: sim.StartArea().X + 3, Y: -20}
+	const want = "- You are at the signpost of the Ipswich road. It says: \"The Ipswich road.\" But there is no road to Ipswich yet, and nobody can go there or come from there.\n\n"
+	if text := combinedPrompt(Render(Build(snap, sightMoses, nil), DefaultRenderConfig())); !strings.Contains(text, want) {
+		t.Error(text)
 	}
 }
 

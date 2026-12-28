@@ -30,8 +30,9 @@ type RoadView struct {
 	// not used then.
 	Sign string
 	// Road is "Beverly road" and Side is where it leaves the village: "west".
-	// With signs at two exits, Side has both: "west and to the south".
 	Road, Side string
+	// NoRoad is the village to which there is no road yet. With Sign, those of that sign.
+	NoRoad string
 	// Heard is false when he knows nothing of how it is now.
 	Heard bool
 	Open  bool
@@ -57,7 +58,7 @@ func buildRoads(snap *sim.Snapshot, subject *sim.ActorSnapshot, p *Payload) []Ro
 	done := map[string]bool{} // villages that have their line
 	if subject.InsideStructureID == "" {
 		if sign := sim.NearestRoadSign(snap.VillageObjects, subject.Pos); sign != nil {
-			out = append(out, RoadView{Sign: sim.RoadSignWords(sign, snap.KnownVillages), Road: sign.DisplayName, Open: allOpen(sign, snap.KnownVillages)})
+			out = append(out, RoadView{Sign: sim.RoadSignWords(sign, snap.KnownVillages), Road: sign.DisplayName, Open: noneShut(sign, snap.KnownVillages), NoRoad: sim.NoRoadTo(sign, snap.KnownVillages)})
 			for _, id := range sign.LeadsTo {
 				done[id] = true
 			}
@@ -74,10 +75,16 @@ func buildRoads(snap *sim.Snapshot, subject *sim.ActorSnapshot, p *Payload) []Ro
 			news, heard := subject.RoadNews[id]
 			fresh := !news.ChangedAt.IsZero() && snap.PublishedAt.Sub(news.ChangedAt) < roadNewsFresh
 			named := slices.ContainsFunc(texts, func(text string) bool { return sim.NamesVillage(text, village.Name) })
+			if village.NoRoad {
+				if named {
+					out = append(out, RoadView{NoRoad: village.Name, Side: sim.RoadDirection(snap.Terrain, sign)})
+				}
+				continue
+			}
 			if !fresh && !named {
 				continue
 			}
-			v := RoadView{Road: village.Name + " road", Side: roadSides(snap, signs, id), Heard: heard}
+			v := RoadView{Road: village.Name + " road", Side: sim.RoadDirection(snap.Terrain, sign), Heard: heard}
 			if heard {
 				v.Open, v.Told, v.When = news.Open, news.Told, sightingWhen(snap, news.AsOf)
 				v.Again, v.News = news.Open && fresh, fresh
@@ -88,19 +95,9 @@ func buildRoads(snap *sim.Snapshot, subject *sim.ActorSnapshot, p *Payload) []Ro
 	return out
 }
 
-// roadSides names each side of the village on which a road leaves for this other village.
-func roadSides(snap *sim.Snapshot, signs []*sim.VillageObject, villageID string) string {
-	var sides []string
-	for _, o := range signs {
-		if side := sim.RoadDirection(snap.Terrain, o); slices.Contains(o.LeadsTo, villageID) && !slices.Contains(sides, side) {
-			sides = append(sides, side)
-		}
-	}
-	return strings.Join(sides, " and to the ")
-}
-
-func allOpen(sign *sim.VillageObject, known map[string]sim.KnownVillage) bool {
-	return !slices.ContainsFunc(sign.LeadsTo, func(id string) bool { return !known[id].Open })
+// noneShut: no road of the sign is impassable. One that is not there yet does not count.
+func noneShut(sign *sim.VillageObject, known map[string]sim.KnownVillage) bool {
+	return !slices.ContainsFunc(sign.LeadsTo, func(id string) bool { return !known[id].Open && !known[id].NoRoad })
 }
 
 func renderRoads(b *strings.Builder, roads []RoadView) {
@@ -111,8 +108,16 @@ func renderRoads(b *strings.Builder, roads []RoadView) {
 	shut := false
 	for _, v := range roads {
 		if v.Sign != "" {
-			fmt.Fprintf(b, "- You are at the signpost of the %s. It says: \"%s.\"\n", sanitizeInline(v.Road), sanitizeInline(v.Sign))
+			fmt.Fprintf(b, "- You are at the signpost of the %s. It says: \"%s.\"", sanitizeInline(v.Road), sanitizeInline(v.Sign))
+			if v.NoRoad != "" {
+				fmt.Fprintf(b, " But there is no road to %s yet, and nobody can go there or come from there.", sanitizeInline(v.NoRoad))
+			}
+			b.WriteString("\n")
 			shut = shut || !v.Open
+			continue
+		}
+		if v.NoRoad != "" {
+			fmt.Fprintf(b, "- There is no road to %s yet. A signpost for it stands in the %s, and nobody can go there or come from there.\n", sanitizeInline(v.NoRoad), v.Side)
 			continue
 		}
 		fmt.Fprintf(b, "- The %s leaves the village to the %s. ", sanitizeInline(v.Road), v.Side)
