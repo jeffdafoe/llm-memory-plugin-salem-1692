@@ -1,0 +1,512 @@
+// Package villagelink is a village's connection to the coordinator, through which it
+// reaches other villages (LLM-1543). The other end is package coordinator, and what they
+// say is in coordinator/wire.
+//
+// A village without the setting COORDINATOR_URL has no Link, and nothing here runs.
+//
+// The rule for the engine: the world never waits for the link. Send puts a message into a
+// queue and returns at once, also when it cannot. What comes in is handled by a goroutine
+// of the link.
+//
+// What the link promises to a caller is what the coordinator promises: a message arrives
+// at most once, or not at all, and nobody says which. All that waits belongs to one
+// connection and one session of a road, and is dropped with it. So whoever needs an answer
+// sends again until there is one, and starts over when the session of the road is new.
+package villagelink
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"math/rand/v2"
+	"net"
+	"net/http"
+	"net/url"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagename"
+)
+
+// Config says who the village is and where the coordinator is.
+type Config struct {
+	URL, Key               string
+	VillageID, VillageName string
+	// OnRoads gets the names of the villages that a road leads to, each time that the
+	// coordinator sends the list. It must return at once.
+	OnRoads func(names []string)
+}
+
+// Handler works on the messages of one kind. The next message waits until it returns, and
+// so does the end of the link: when ctx ends it must return soon, and must have nothing
+// left that still changes the world. The body comes from another village and may be
+// anything.
+type Handler func(ctx context.Context, m wire.Message)
+
+// Why Send did not take a message.
+var (
+	// ErrImpassable: no open road to that village, or no link at all.
+	ErrImpassable = errors.New("the road is impassable")
+	ErrQueueFull  = errors.New("too many messages wait already")
+	ErrTooBig     = fmt.Errorf("a message has at most %d bytes", wire.MaxFrame)
+)
+
+// limits are the times and sizes of the link. The tests make them smaller.
+type limits struct {
+	dial time.Duration
+	// A dead line is found after at most ping + pong.
+	ping, pong, write time.Duration
+	// firstWait is how long the link waits after the first failure. The wait doubles up to
+	// longestWait. It starts again from firstWait after a connection of at least steady.
+	firstWait, longestWait, steady time.Duration
+	// personWait is the wait after a refusal that only a person can put right.
+	personWait time.Duration
+	// queueFrames and queueBytes are how much may wait, in each direction.
+	queueFrames, queueBytes int
+}
+
+var defaultLimits = limits{
+	dial: 30 * time.Second, // the coordinator asks an old connection first, for 10 seconds
+	ping: 20 * time.Second, pong: 20 * time.Second, write: 20 * time.Second,
+	firstWait: time.Second, longestWait: time.Minute, steady: time.Minute,
+	personWait:  5 * time.Minute,
+	queueFrames: 64, queueBytes: 4 << 20,
+}
+
+// Link is the connection, and stays the same through all reconnections.
+type Link struct {
+	config   Config
+	limits   limits
+	problem  string // why there will be no connection, or ""
+	handlers map[string]Handler
+	refused  func(wire.Refused)
+
+	mu      sync.Mutex
+	changed chan struct{} // closed at the next change of status
+	status  Status
+	session *session // nil: not connected
+}
+
+// session is one connection.
+type session struct {
+	out, in           chan message
+	outBytes, inBytes int // under Link.mu
+}
+
+type message struct {
+	size  int
+	frame []byte // out
+	in    any    // in: wire.Message or wire.Refused
+}
+
+// Status is what an operator can read about the link. The key is not in it.
+type Status struct {
+	Address string `json:"address"`
+	// Problem says why the engine does not even try, for example "no key".
+	Problem string `json:"problem,omitempty"`
+	Linked  bool   `json:"linked"`
+	// Since is when the present connection began, or when the last one ended.
+	Since *time.Time `json:"since,omitempty"`
+	// LastFailure is why the last try failed or the last connection ended. Refused is one
+	// of the reasons in package wire if the coordinator refused.
+	LastFailure *Failure `json:"last_failure,omitempty"`
+	// Roads is empty without a link: all roads are impassable then.
+	Roads []wire.Road `json:"roads"`
+	// The counts are since the engine started. Dropped is what came in and had no handler
+	// or no room.
+	Sent     int `json:"sent"`
+	Received int `json:"received"`
+	Refused  int `json:"refused"`
+	Dropped  int `json:"dropped"`
+}
+
+type Failure struct {
+	At      time.Time `json:"at"`
+	Refused string    `json:"refused,omitempty"`
+	Message string    `json:"message"`
+}
+
+func (f *Failure) Error() string { return f.Message }
+
+// New returns nil when no address is set. If something else is missing, it returns a Link
+// that never connects and says why.
+func New(c Config) *Link {
+	if c.URL == "" {
+		return nil
+	}
+	l := &Link{config: c, limits: defaultLimits, handlers: map[string]Handler{}, changed: make(chan struct{})}
+	if err := check(c); err != nil {
+		l.problem = err.Error()
+	}
+	l.status = Status{Address: c.URL, Problem: l.problem, Roads: []wire.Road{}}
+	return l
+}
+
+func check(c Config) error {
+	u, err := url.Parse(c.URL)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		// The address may have a password in it, so it is not repeated.
+		return errors.New("COORDINATOR_URL is not an address like wss://village.example.com/coordinator/link")
+	}
+	host := u.Hostname()
+	ip := net.ParseIP(host)
+	loopback := host == "localhost" || ip != nil && ip.IsLoopback()
+	if u.Scheme != "wss" && !(u.Scheme == "ws" && loopback) {
+		return errors.New("COORDINATOR_URL must begin with wss://, or everybody on the way can read the key")
+	}
+	if _, err := wire.HashKey(c.Key); err != nil {
+		return fmt.Errorf("COORDINATOR_KEY: %w", err)
+	}
+	if _, err := villagename.ParseID(c.VillageID); err != nil {
+		return errors.New("this village has no id")
+	}
+	return nil
+}
+
+// Handle sets the handler of a kind. Call it before Run.
+func (l *Link) Handle(kind string, h Handler) { l.handlers[kind] = h }
+
+// OnRefused sets who hears of a message that the coordinator did not take. It runs like a
+// Handler. Call it before Run.
+func (l *Link) OnRefused(f func(wire.Refused)) { l.refused = f }
+
+// Run connects, and connects again, until ctx ends. When it returns, no handler runs.
+func (l *Link) Run(ctx context.Context) {
+	if l.problem != "" {
+		log.Printf("village link: NO CONNECTION to other villages: %s", l.problem)
+		return
+	}
+	failures, logged := 0, ""
+	for {
+		began := time.Now()
+		linked, err := l.connect(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		failure := l.fail(err)
+		if linked {
+			logged = "" // it was good in between
+			if time.Since(began) >= l.limits.steady {
+				failures = 0
+			}
+		}
+		// The same trouble is written down once and not at each try.
+		if text := failure.Refused + failure.Message; text != logged {
+			log.Printf("village link: no connection: %q. All roads are impassable. Trying again", failure.Message)
+			logged = text
+		}
+		wait := l.limits.wait(failures, failure.Refused)
+		failures++
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+// wait is how long to wait after a failure, when there were so many before it.
+func (l limits) wait(failures int, refused string) time.Duration {
+	longest := l.longestWait
+	switch refused {
+	case wire.WrongKey, wire.Version, wire.BadRequest, wire.AnotherName, wire.AnotherID:
+		longest = l.personWait
+	default:
+		if failures < 30 { // more would overflow
+			longest = min(longest, l.firstWait<<failures)
+		}
+	}
+	// A random part, because after a restart of the coordinator all villages come at once.
+	return longest/2 + rand.N(longest/2+1)
+}
+
+func (l *Link) fail(err error) *Failure {
+	f, ok := err.(*Failure)
+	if !ok {
+		f = &Failure{Message: err.Error()}
+	}
+	f.At = time.Now().UTC()
+	l.update(func() { l.status.LastFailure = f })
+	return f
+}
+
+// update changes the status under the lock, and wakes whoever waits for a change.
+func (l *Link) update(f func()) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	f()
+	close(l.changed)
+	l.changed = make(chan struct{})
+}
+
+// Status is the state now, and a channel that is closed at the next change.
+func (l *Link) Status() (Status, <-chan struct{}) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	s := l.status
+	s.Roads = slices.Clone(s.Roads)
+	return s, l.changed
+}
+
+// connect makes one connection and stays until it ends. linked is true if the coordinator
+// took it.
+func (l *Link) connect(ctx context.Context) (linked bool, err error) {
+	conn, err := l.dial(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer conn.CloseNow()
+	conn.SetReadLimit(wire.MaxDelivered)
+
+	// All goroutines of the connection end with this context, and the first one that ends
+	// for a reason ends the others. Its cause is that reason.
+	ctx, end := context.WithCancelCause(ctx)
+	s := &session{out: make(chan message, l.limits.queueFrames), in: make(chan message, l.limits.queueFrames)}
+	var running sync.WaitGroup
+	defer func() {
+		end(err)
+		conn.CloseNow() // or a write would go on
+		l.update(func() {
+			now := time.Now().UTC()
+			if l.session != nil {
+				l.status.Since = &now
+			}
+			l.session, l.status.Linked, l.status.Roads = nil, false, []wire.Road{}
+		})
+		running.Wait()
+	}()
+	running.Go(func() { end(l.write(ctx, conn, s)) })
+	running.Go(func() { end(l.ping(ctx, conn)) })
+	running.Go(func() { l.work(ctx, s) })
+	err = l.read(ctx, conn, s)
+	if cause := context.Cause(ctx); cause != nil {
+		err = cause
+	}
+	l.mu.Lock()
+	linked = l.session != nil
+	l.mu.Unlock()
+	return linked, err
+}
+
+func (l *Link) dial(ctx context.Context) (*websocket.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, l.limits.dial)
+	defer cancel()
+	conn, resp, err := websocket.Dial(ctx, l.config.URL, &websocket.DialOptions{
+		// A redirect is not followed: the key would go to another server.
+		HTTPClient: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		HTTPHeader: http.Header{
+			"Authorization":      {"Bearer " + l.config.Key},
+			wire.HeaderVillageID: {l.config.VillageID},
+			wire.HeaderName:      {l.config.VillageName},
+			wire.HeaderProtocol:  {wire.Protocol},
+		},
+	})
+	if err == nil {
+		return conn, nil
+	}
+	if resp == nil || resp.StatusCode == http.StatusSwitchingProtocols {
+		return nil, err
+	}
+	var r wire.Refusal
+	body, _ := io.ReadAll(resp.Body)
+	if json.Unmarshal(body, &r) == nil && r.Refused != "" {
+		return nil, &Failure{Refused: r.Refused, Message: r.Refused + ": " + r.Message}
+	}
+	// Not the coordinator: a web server in front of it, or another address.
+	return nil, fmt.Errorf("the address answers with HTTP status %d", resp.StatusCode)
+}
+
+func (l *Link) read(ctx context.Context, conn *websocket.Conn, s *session) error {
+	for {
+		_, frame, err := conn.Read(ctx)
+		if err != nil {
+			return err
+		}
+		var kind struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(frame, &kind); err != nil {
+			return errors.New("the coordinator sent something that is not JSON")
+		}
+		switch kind.Type {
+		case wire.TypeRoads:
+			var list wire.Roads
+			if err := json.Unmarshal(frame, &list); err != nil {
+				return errors.New("the coordinator sent a list of roads that cannot be read")
+			}
+			l.setRoads(s, list.Roads)
+		case wire.TypeMessage:
+			var m wire.Message
+			if err := json.Unmarshal(frame, &m); err != nil {
+				return errors.New("the coordinator sent a message that cannot be read")
+			}
+			l.take(s, message{size: len(frame), in: m}, l.handlers[m.Kind] != nil)
+		case wire.TypeRefused:
+			var r wire.Refused
+			if err := json.Unmarshal(frame, &r); err != nil {
+				return errors.New("the coordinator sent an answer that cannot be read")
+			}
+			l.update(func() { l.status.Refused++ })
+			l.take(s, message{size: len(frame), in: r}, l.refused != nil)
+		}
+		// Any other type is from a newer coordinator, and not for this engine.
+	}
+}
+
+// setRoads takes a new list. The first one makes the link complete.
+func (l *Link) setRoads(s *session, roads []wire.Road) {
+	if roads == nil {
+		roads = []wire.Road{}
+	}
+	l.update(func() {
+		if l.session == nil {
+			now := time.Now().UTC()
+			l.session, l.status.Linked, l.status.Since = s, true, &now
+			log.Printf("village link: connected to the coordinator, %d roads", len(roads))
+		}
+		l.status.Roads = roads
+	})
+	if l.config.OnRoads != nil {
+		names := make([]string, 0, len(roads))
+		for _, r := range roads {
+			names = append(names, r.Name)
+		}
+		l.config.OnRoads(names)
+	}
+}
+
+// take puts what came in into the queue of the worker, or drops it. It does not wait: the
+// reader also answers the pings.
+func (l *Link) take(s *session, m message, wanted bool) {
+	l.update(func() {
+		if _, is := m.in.(wire.Message); is {
+			l.status.Received++
+		}
+		if !wanted || s.inBytes+m.size > l.limits.queueBytes {
+			l.status.Dropped++
+			return
+		}
+		select {
+		case s.in <- m:
+			s.inBytes += m.size
+		default:
+			l.status.Dropped++
+		}
+	})
+}
+
+// work calls the handlers, one message after the other.
+func (l *Link) work(ctx context.Context, s *session) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case m := <-s.in:
+			// With both ready, select takes one at random. After the end nothing more may be
+			// handled.
+			if ctx.Err() != nil {
+				return
+			}
+			switch in := m.in.(type) {
+			case wire.Message:
+				// The road may have been shut since it came in.
+				if l.has(s, in.From, in.Session) {
+					l.handlers[in.Kind](ctx, in)
+				}
+			case wire.Refused:
+				l.refused(in)
+			}
+			l.mu.Lock()
+			s.inBytes -= m.size
+			l.mu.Unlock()
+		}
+	}
+}
+
+// has reports whether the road to a village is open in this session.
+func (l *Link) has(s *session, villageID, roadSession string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.session == s && slices.ContainsFunc(l.status.Roads, func(r wire.Road) bool {
+		return r.Open && r.VillageID == villageID && r.Session == roadSession
+	})
+}
+
+func (l *Link) write(ctx context.Context, conn *websocket.Conn, s *session) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case m := <-s.out:
+			timeout, cancel := context.WithTimeout(ctx, l.limits.write)
+			err := conn.Write(timeout, websocket.MessageText, m.frame)
+			cancel()
+			if err != nil {
+				return fmt.Errorf("the coordinator does not take a message: %w", err)
+			}
+			l.update(func() {
+				s.outBytes -= m.size
+				l.status.Sent++
+			})
+		}
+	}
+}
+
+func (l *Link) ping(ctx context.Context, conn *websocket.Conn) error {
+	ticker := time.NewTicker(l.limits.ping)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+		timeout, cancel := context.WithTimeout(ctx, l.limits.pong)
+		err := conn.Ping(timeout)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("the coordinator does not answer: %w", err)
+		}
+	}
+}
+
+// Send puts a message to another village into the queue, and returns its id. It never
+// waits, so the world's goroutine may call it. body becomes JSON.
+func (l *Link) Send(villageID, kind string, body any) (id string, err error) {
+	data, err := wire.Encode(body)
+	if err != nil {
+		return "", err
+	}
+	id = wire.Random(8)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	s := l.session
+	at := slices.IndexFunc(l.status.Roads, func(r wire.Road) bool { return r.Open && r.VillageID == villageID })
+	if s == nil || at < 0 {
+		return "", ErrImpassable
+	}
+	frame, err := wire.Encode(wire.Send{Type: wire.TypeSend, To: villageID, Session: l.status.Roads[at].Session, ID: id, Kind: kind, Body: bytes.TrimSpace(data)})
+	switch {
+	case err != nil:
+		return "", err
+	case len(frame) > wire.MaxFrame:
+		return "", ErrTooBig
+	case s.outBytes+len(frame) > l.limits.queueBytes:
+		return "", ErrQueueFull
+	}
+	select {
+	case s.out <- message{size: len(frame), frame: frame}:
+		s.outBytes += len(frame)
+		return id, nil
+	default:
+		return "", ErrQueueFull
+	}
+}

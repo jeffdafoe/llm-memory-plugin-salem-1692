@@ -1,0 +1,429 @@
+package villagelink
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
+)
+
+// link_test.go — the engine's end alone, with a coordinator that does what each test
+// wants. The tests with the real one are in cmd/engine.
+
+const (
+	patience = 30 * time.Second // only a test that fails waits so long
+	salem    = "11111111-1111-4111-8111-111111111111"
+	beverly  = "22222222-2222-4222-8222-222222222222"
+)
+
+var key = strings.Repeat("0123456789abcdef", 4)
+
+func config(url string) Config {
+	return Config{URL: url, Key: key, VillageID: salem, VillageName: "Salem"}
+}
+
+// fastLimits are for tests that wait for a second try.
+var fastLimits = func() limits {
+	l := defaultLimits
+	l.firstWait, l.longestWait, l.personWait = 10*time.Millisecond, 20*time.Millisecond, 20*time.Millisecond
+	return l
+}()
+
+// start runs the link until the test ends.
+func start(t *testing.T, l *Link) (stop func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); l.Run(ctx) }()
+	stop = func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(patience):
+			t.Error("the link does not stop")
+		}
+	}
+	t.Cleanup(stop)
+	return stop
+}
+
+func until(t *testing.T, l *Link, what string, is func(Status) bool) Status {
+	t.Helper()
+	late := time.After(patience)
+	for {
+		s, changed := l.Status()
+		if is(s) {
+			return s
+		}
+		select {
+		case <-changed:
+		case <-late:
+			t.Fatalf("it did not happen: %s; %+v", what, s)
+		}
+	}
+}
+
+// coordinator is a server that calls talk for each connection.
+func coordinator(t *testing.T, talk func(ctx context.Context, conn *websocket.Conn)) (url string) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		talk(t.Context(), conn)
+	}))
+	t.Cleanup(server.Close)
+	return "ws" + strings.TrimPrefix(server.URL, "http")
+}
+
+func say(t *testing.T, conn *websocket.Conn, v any) {
+	data, err := wire.Encode(v)
+	if err != nil {
+		t.Error(err)
+	}
+	_ = conn.Write(context.Background(), websocket.MessageText, data) // an error shows at the other end
+}
+
+func roadTo(name, id, session string) wire.Road {
+	return wire.Road{VillageID: id, Name: name, Address: "https://a.example.com", Open: session != "", Session: session}
+}
+
+func roads(list ...wire.Road) wire.Roads { return wire.Roads{Type: wire.TypeRoads, Roads: list} }
+
+// silent stays connected and reads until the end.
+func silent(ctx context.Context, conn *websocket.Conn) {
+	for {
+		if _, _, err := conn.Read(ctx); err != nil {
+			return
+		}
+	}
+}
+
+func TestWithoutAnAddressThereIsNoLink(t *testing.T) {
+	c := config("")
+	if New(c) != nil {
+		t.Error("there is a link")
+	}
+}
+
+// With something wrong or missing, the link says what, and does not try.
+func TestWhatIsMissingIsSaid(t *testing.T) {
+	var out bytes.Buffer
+	old := log.Writer()
+	log.SetOutput(&out)
+	defer log.SetOutput(old)
+	const good = "wss://village.example.com/coordinator/link"
+	for what, tc := range map[string]struct {
+		change func(*Config)
+		want   string // "" for a link that would try
+	}{
+		"all there":        {func(*Config) {}, ""},
+		"loopback":         {func(c *Config) { c.URL = "ws://127.0.0.1:8091/link" }, ""},
+		"IPv6 loopback":    {func(c *Config) { c.URL = "ws://[::1]:8091/link" }, ""},
+		"localhost":        {func(c *Config) { c.URL = "ws://localhost/link" }, ""},
+		"in the open":      {func(c *Config) { c.URL = "ws://village.example.com/link" }, "wss://"},
+		"another loopback": {func(c *Config) { c.URL = "ws://localhost.example.com/link" }, "wss://"},
+		"a web page":       {func(c *Config) { c.URL = "https://village.example.com" }, "wss://"},
+		"a login in it":    {func(c *Config) { c.URL = "wss://me:" + key + "@village.example.com" }, "address"},
+		"no host":          {func(c *Config) { c.URL = "wss:///link" }, "address"},
+		"no key":           {func(c *Config) { c.Key = "" }, "COORDINATOR_KEY"},
+		"half a key":       {func(c *Config) { c.Key = key[:32] }, "COORDINATOR_KEY"},
+		"no id":            {func(c *Config) { c.VillageID = "" }, "no id"},
+	} {
+		c := config(good)
+		tc.change(&c)
+		out.Reset()
+		l := New(c)
+		if (l.problem == "") != (tc.want == "") || !strings.Contains(l.problem, tc.want) {
+			t.Errorf("%s: %q", what, l.problem)
+		}
+		if tc.want == "" {
+			continue
+		}
+		l.Run(t.Context()) // returns at once
+		if text := out.String(); strings.Count(text, "\n") != 1 || !strings.Contains(text, l.problem) || strings.Contains(text, key[:32]) {
+			t.Errorf("%s: the log says %q", what, text)
+		}
+		if _, err := l.Send(beverly, "talk", 1); err != ErrImpassable {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+}
+
+// The key goes to the address that was set, and to no other.
+func TestARedirectIsNotFollowed(t *testing.T) {
+	got := make(chan string, 10)
+	thief := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got <- r.Header.Get("Authorization") }))
+	defer thief.Close()
+	server := httptest.NewServer(http.RedirectHandler(thief.URL, http.StatusTemporaryRedirect))
+	defer server.Close()
+	l := New(config("ws" + strings.TrimPrefix(server.URL, "http")))
+	start(t, l)
+	s := until(t, l, "a failure", func(s Status) bool { return s.LastFailure != nil })
+	if !strings.Contains(s.LastFailure.Message, "307") || len(got) != 0 {
+		t.Errorf("%+v, and %d requests at the other address", s.LastFailure, len(got))
+	}
+}
+
+func TestWhoAmI(t *testing.T) {
+	got := make(chan http.Header, 100)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.Header
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(wire.Refusal{Refused: wire.AnotherName, Message: "this village was invited as Lynn"})
+	}))
+	defer server.Close()
+	l := New(config("ws" + strings.TrimPrefix(server.URL, "http")))
+	start(t, l)
+	s := until(t, l, "a refusal", func(s Status) bool { return s.LastFailure != nil })
+	if s.Linked || s.LastFailure.Refused != wire.AnotherName || !strings.Contains(s.LastFailure.Message, "Lynn") {
+		t.Errorf("%+v", s.LastFailure)
+	}
+	h := <-got
+	if h.Get("Authorization") != "Bearer "+key || h.Get(wire.HeaderVillageID) != salem || h.Get(wire.HeaderName) != "Salem" || h.Get(wire.HeaderProtocol) != wire.Protocol {
+		t.Errorf("%v", h)
+	}
+	if data, _ := json.Marshal(s); strings.Contains(string(data), key) {
+		t.Error("the key is in the status")
+	}
+}
+
+// How long until the next try.
+func TestTheWaitGrows(t *testing.T) {
+	for _, tc := range []struct {
+		failures int
+		refused  string
+		longest  time.Duration
+	}{
+		{0, "", time.Second}, {1, wire.InUse, 2 * time.Second}, {5, wire.Unavailable, 32 * time.Second},
+		{6, "", time.Minute}, {1000, "", time.Minute}, {0, wire.WrongKey, 5 * time.Minute}, {9, wire.AnotherID, 5 * time.Minute},
+	} {
+		for range 100 {
+			if got := defaultLimits.wait(tc.failures, tc.refused); got < tc.longest/2 || got > tc.longest+1 {
+				t.Fatalf("after %d failures and %q: %s, want up to %s", tc.failures, tc.refused, got, tc.longest)
+			}
+		}
+	}
+}
+
+// The same trouble is in the log once, however often the link tries.
+func TestTheLogHasEachTroubleOnce(t *testing.T) {
+	var mu sync.Mutex
+	var out bytes.Buffer
+	old := log.Writer()
+	log.SetOutput(writerFunc(func(p []byte) (int, error) { mu.Lock(); defer mu.Unlock(); return out.Write(p) }))
+	defer log.SetOutput(old)
+	tries := make(chan struct{}, 1000)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		tries <- struct{}{}
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer server.Close()
+	l := New(config("ws" + strings.TrimPrefix(server.URL, "http")))
+	l.limits = fastLimits
+	stop := start(t, l)
+	for range 5 {
+		<-tries
+	}
+	stop()
+	mu.Lock()
+	defer mu.Unlock()
+	if n := strings.Count(out.String(), "village link:"); n != 1 {
+		t.Errorf("%d lines:\n%s", n, out.String())
+	}
+}
+
+type writerFunc func(p []byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+func TestAConnectionEndsAndComesBack(t *testing.T) {
+	cut := make(chan struct{})
+	n := 0
+	url := coordinator(t, func(ctx context.Context, conn *websocket.Conn) {
+		n++
+		say(t, conn, roads(roadTo("Beverly", beverly, fmt.Sprint("s", n)), roadTo("Lynn", "", "")))
+		if n == 1 {
+			<-cut
+			return
+		}
+		silent(ctx, conn)
+	})
+	var names [][]string
+	c := config(url)
+	c.OnRoads = func(list []string) { names = append(names, list) }
+	l := New(c)
+	l.limits = fastLimits
+	stop := start(t, l)
+	s := until(t, l, "linked", func(s Status) bool { return s.Linked })
+	if len(s.Roads) != 2 || s.Roads[0].Session != "s1" || s.Since == nil {
+		t.Errorf("%+v", s)
+	}
+	close(cut)
+	s = until(t, l, "the end", func(s Status) bool { return !s.Linked })
+	if len(s.Roads) != 0 {
+		t.Errorf("roads without a link: %+v", s.Roads)
+	}
+	s = until(t, l, "linked again", func(s Status) bool { return s.Linked })
+	if s.Roads[0].Session != "s2" || s.LastFailure == nil {
+		t.Errorf("%+v", s)
+	}
+	stop()
+	if len(names) != 2 || strings.Join(names[1], " ") != "Beverly Lynn" {
+		t.Errorf("names: %v", names)
+	}
+}
+
+// The coordinator accepts and then says nothing, or stops answering.
+func TestADeadLineIsFound(t *testing.T) {
+	url := coordinator(t, func(ctx context.Context, conn *websocket.Conn) {
+		say(t, conn, roads(roadTo("Beverly", beverly, "s")))
+		<-ctx.Done() // it does not read, so it answers no ping
+	})
+	l := New(config(url))
+	l.limits.ping, l.limits.pong = 20*time.Millisecond, 500*time.Millisecond
+	start(t, l)
+	until(t, l, "linked", func(s Status) bool { return s.Linked })
+	s := until(t, l, "the end", func(s Status) bool { return !s.Linked && s.LastFailure != nil })
+	if !strings.Contains(s.LastFailure.Message, "does not answer") {
+		t.Errorf("%+v", s.LastFailure)
+	}
+}
+
+// The world's goroutine calls Send, so it must return whatever the coordinator does. This
+// one never reads.
+func TestSendNeverWaits(t *testing.T) {
+	url := coordinator(t, func(ctx context.Context, conn *websocket.Conn) {
+		say(t, conn, roads(roadTo("Beverly", beverly, "0123456789abcdef"), roadTo("Lynn", salem, "")))
+		<-ctx.Done()
+	})
+	l := New(config(url))
+	start(t, l)
+	if _, err := l.Send(beverly, "talk", 1); err != ErrImpassable {
+		t.Errorf("before the connection: %v", err)
+	}
+	until(t, l, "linked", func(s Status) bool { return s.Linked })
+	for what, tc := range map[string]struct {
+		to   string
+		body any
+		want error
+	}{
+		"a shut road": {salem, 1, ErrImpassable},
+		"nobody":      {"", 1, ErrImpassable},
+		"too big":     {beverly, strings.Repeat("x", wire.MaxFrame), ErrTooBig},
+	} {
+		if _, err := l.Send(tc.to, "talk", tc.body); err != tc.want {
+			t.Errorf("%s: %v, want %v", what, err, tc.want)
+		}
+	}
+	if _, err := l.Send(beverly, "talk", func() {}); err == nil {
+		t.Error("something that is not JSON was sent")
+	}
+	full := false
+	for range 200 { // the buffers of the system take some
+		if _, err := l.Send(beverly, "talk", strings.Repeat("x", 500<<10)); err == ErrQueueFull {
+			full = true
+			break
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !full {
+		t.Error("the queue is never full")
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.session.outBytes > l.limits.queueBytes {
+		t.Errorf("%d bytes wait", l.session.outBytes)
+	}
+}
+
+// A handler that hangs costs messages and not the connection, and ends with the link.
+func TestASlowHandler(t *testing.T) {
+	const frames = 100
+	ping := make(chan error, 1)
+	url := coordinator(t, func(ctx context.Context, conn *websocket.Conn) {
+		say(t, conn, roads(roadTo("Beverly", beverly, "s")))
+		for i := range frames {
+			say(t, conn, wire.Message{Type: wire.TypeMessage, From: beverly, Session: "s", ID: fmt.Sprint(i), Kind: "talk", Body: []byte("1")})
+		}
+		go func() { ping <- conn.Ping(ctx) }()
+		silent(ctx, conn)
+	})
+	l := New(config(url))
+	l.limits.queueFrames = 10
+	handled := make(chan string, frames)
+	l.Handle("talk", func(ctx context.Context, m wire.Message) {
+		handled <- m.ID
+		<-ctx.Done()
+	})
+	stop := start(t, l)
+	s := until(t, l, "all came in", func(s Status) bool { return s.Received == frames })
+	if err := <-ping; err != nil || !s.Linked {
+		t.Errorf("linked: %v, ping: %v", s.Linked, err)
+	}
+	if s.Dropped < frames-11 || s.Dropped > frames-10 {
+		t.Errorf("%d dropped", s.Dropped)
+	}
+	stop() // returns only after the handler
+	if len(handled) != 1 {
+		t.Errorf("%d messages were handled", len(handled))
+	}
+}
+
+func TestWhatComesIn(t *testing.T) {
+	message := func(session, id, kind string) wire.Message {
+		return wire.Message{Type: wire.TypeMessage, From: beverly, Session: session, ID: id, Kind: kind, Body: []byte(`{"a":1}`)}
+	}
+	began, hold := make(chan struct{}, 2), make(chan struct{})
+	url := coordinator(t, func(ctx context.Context, conn *websocket.Conn) {
+		say(t, conn, roads(roadTo("Beverly", beverly, "s1")))
+		say(t, conn, map[string]string{"type": "from the future"})
+		say(t, conn, message("s1", "first", "talk"))
+		say(t, conn, message("s1", "unknown", "song"))
+		<-began // the first is in its handler, so the next one waits
+		say(t, conn, message("s1", "late", "talk"))
+		say(t, conn, roads(roadTo("Beverly", beverly, "s2"))) // the road was shut in between
+		say(t, conn, message("s2", "last", "talk"))
+		say(t, conn, wire.Refused{Type: wire.TypeRefused, ID: "r", To: beverly, Reason: wire.Busy})
+		silent(ctx, conn)
+	})
+	l := New(config(url))
+	got := make(chan string, 10)
+	l.Handle("talk", func(_ context.Context, m wire.Message) {
+		got <- m.ID + string(m.Body)
+		began <- struct{}{}
+		<-hold
+	})
+	l.OnRefused(func(r wire.Refused) { got <- r.ID + r.Reason })
+	start(t, l)
+	s := until(t, l, "all came in", func(s Status) bool { return s.Refused == 1 })
+	if s.Received != 4 || s.Dropped != 1 {
+		t.Errorf("%+v", s)
+	}
+	close(hold)
+	// The late one belongs to a session that has ended.
+	for _, want := range []string{`first{"a":1}`, `last{"a":1}`, "rbusy"} {
+		select {
+		case g := <-got:
+			if g != want {
+				t.Errorf("got %s, want %s", g, want)
+			}
+		case <-time.After(patience):
+			t.Fatalf("no %s", want)
+		}
+	}
+}

@@ -91,6 +91,12 @@ func (s *Server) handleUmbilicalSettingSet(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	auditUmbilical(user.Username, "settings.set", fmt.Sprintf("key=%q", req.Key))
+	// The coordinator knows this village by its name, and the people of other villages
+	// remember ours by it. With another name it would refuse the link (LLM-1543).
+	if req.Key == sim.VillageNameSettingKey && s.villageLink != nil {
+		writeError(w, http.StatusConflict, "this village is connected to others under its name, so the name cannot change. It could only with COORDINATOR_URL taken away first")
+		return
+	}
 
 	res, err := s.world.SendContext(r.Context(), sim.Command{Fn: func(world *sim.World) (any, error) {
 		// Checks that need the world beyond the setting's own value (a good named
