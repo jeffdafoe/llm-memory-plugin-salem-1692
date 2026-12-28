@@ -72,7 +72,7 @@ func TestCartOnTheWire(t *testing.T) {
 // The way it came is on the world read, for a client that comes late, and not in the
 // frame of every step.
 func TestCartTrailIsOnTheWorldReadOnly(t *testing.T) {
-	land := &sim.Terrain{Data: make([]byte, sim.MapW*sim.MapH)}
+	land := &sim.Terrain{Area: sim.StartArea(), Data: make([]byte, sim.StartMapW*sim.StartMapH)}
 	for i := range land.Data {
 		land.Data[i] = sim.TerrainDirt
 	}

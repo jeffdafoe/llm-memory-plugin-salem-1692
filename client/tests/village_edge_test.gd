@@ -452,7 +452,8 @@ func _test_world_refreshes_the_edge() -> void:
     for row in _land():
         for tile in row:
             bytes.append(tile)
-    world.set_terrain_bytes(bytes)
+    var api: Node = root.get_node("VillageApi")
+    world.set_terrain_bytes(bytes, WIDTH, HEIGHT, Vector2i(api.pad_x, api.pad_y) - PAD)
     _check("the village's land brings its woods", [changes[0], world.village_edge.tree_count > 100], [1, true])
     _check("they stand among the objects", objects.get_child_count(), world.village_edge._rows.size())
 

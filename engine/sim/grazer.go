@@ -126,14 +126,10 @@ func buildGrazerWalkGrid(w *World) (*WalkGrid, error) {
 		}
 		anchor := obj.Pos.Tile()
 		for ty := anchor.Y - asset.FootprintTop; ty <= anchor.Y+asset.FootprintBottom; ty++ {
-			if ty < 0 || ty >= MapH {
-				continue
-			}
 			for tx := anchor.X - asset.FootprintLeft; tx <= anchor.X+asset.FootprintRight; tx++ {
-				if tx < 0 || tx >= MapW {
-					continue
+				if grid.Has(tx, ty) {
+					grid.cost[grid.Index(tx, ty)] = 0
 				}
-				grid.cost[ty*MapW+tx] = 0
 			}
 		}
 	}

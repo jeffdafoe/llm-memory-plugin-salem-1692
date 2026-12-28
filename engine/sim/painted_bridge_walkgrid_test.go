@@ -38,15 +38,15 @@ var bridgeCrossings = []bridgeCrossing{
 func bridgeGrid(t *testing.T, c bridgeCrossing, asset *sim.Asset, pos sim.WorldPos) *sim.WalkGrid {
 	t.Helper()
 	terrain := makeAllGrassTerrain()
-	for y := 0; y < sim.MapH; y++ {
+	for y := 0; y < sim.StartMapH; y++ {
 		for x := sim.PadX + c.x0; x <= sim.PadX+c.x1; x++ {
-			terrain.Data[y*sim.MapW+x] = sim.TerrainShallowWater
+			terrain.Data[y*sim.StartMapW+x] = sim.TerrainShallowWater
 		}
 	}
 	for y := c.roadY0; y <= c.roadY1; y++ {
 		for x := c.x0 - 12; x <= c.x1+12; x++ {
 			if x < c.x0 || x > c.x1 {
-				terrain.Data[(sim.PadY+y)*sim.MapW+sim.PadX+x] = sim.TerrainCobblestone
+				terrain.Data[(sim.PadY+y)*sim.StartMapW+sim.PadX+x] = sim.TerrainCobblestone
 			}
 		}
 	}

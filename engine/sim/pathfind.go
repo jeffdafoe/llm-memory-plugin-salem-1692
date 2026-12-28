@@ -8,7 +8,7 @@ import (
 
 // Pathfinding — in-memory port of engine/pathfind.go.
 //
-// Grid A* over the world tile grid (MapW × MapH). Walkability and
+// Grid A* over the tiles of the village's land. Walkability and
 // step cost are computed at query time from current terrain + current
 // village_object placements (obstacles + passages + doors).
 //
@@ -50,24 +50,22 @@ const OverhangSurcharge uint8 = 8
 // WalkGrid is per-tile A* step cost for one path query. 0 = impassable;
 // positive values are the cost of stepping ONTO that tile.
 type WalkGrid struct {
-	cost []uint8 // row-major, size MapW*MapH
+	Area         // the land it was made for
+	cost []uint8 // one per tile, in the order of Area.Index
 }
 
 // CanWalk reports whether (x, y) is in bounds and walkable.
 func (g *WalkGrid) CanWalk(x, y int) bool {
-	if x < 0 || x >= MapW || y < 0 || y >= MapH {
-		return false
-	}
-	return g.cost[y*MapW+x] > 0
+	return g.Has(x, y) && g.cost[g.Index(x, y)] > 0
 }
 
 // CostAt returns the step cost for entering (x, y). 0 for impassable
 // or out-of-bounds.
 func (g *WalkGrid) CostAt(x, y int) int {
-	if x < 0 || x >= MapW || y < 0 || y >= MapH {
+	if !g.Has(x, y) {
 		return 0
 	}
-	return int(g.cost[y*MapW+x])
+	return int(g.cost[g.Index(x, y)])
 }
 
 // pathCostScale is how many path-cost units one unit of tile cost is worth,
@@ -151,7 +149,7 @@ func buildWaterfowlWalkGrid(w *World) (*WalkGrid, error) {
 	}
 	for p := range bridgeDeckTiles(w) {
 		if !isWaterTile(w, p.X, p.Y) {
-			grid.cost[p.Y*MapW+p.X] = 0
+			grid.cost[grid.Index(p.X, p.Y)] = 0
 		}
 	}
 	return grid, nil
@@ -164,12 +162,12 @@ func buildWalkGridWithTerrainCost(w *World, terrainCost func(byte) uint8) (*Walk
 	if w.Terrain == nil {
 		return nil, fmt.Errorf("terrain not loaded")
 	}
-	if len(w.Terrain.Data) != MapW*MapH {
-		return nil, fmt.Errorf("terrain size mismatch: got %d, want %d",
-			len(w.Terrain.Data), MapW*MapH)
+	if !w.Terrain.Whole() {
+		return nil, fmt.Errorf("terrain size mismatch: got %d, want %d x %d",
+			len(w.Terrain.Data), w.Terrain.W, w.Terrain.H)
 	}
 
-	g := &WalkGrid{cost: make([]uint8, MapW*MapH)}
+	g := &WalkGrid{Area: w.Terrain.Area, cost: make([]uint8, w.Terrain.Size())}
 	for i, b := range w.Terrain.Data {
 		g.cost[i] = terrainCost(b)
 	}
@@ -203,14 +201,10 @@ func buildWalkGridWithTerrainCost(w *World, terrainCost func(byte) uint8) (*Walk
 				stamp = 1
 			}
 			for ty := anchor.Y - asset.FootprintTop; ty <= anchor.Y+asset.FootprintBottom; ty++ {
-				if ty < 0 || ty >= MapH {
-					continue
-				}
 				for tx := anchor.X - asset.FootprintLeft; tx <= anchor.X+asset.FootprintRight; tx++ {
-					if tx < 0 || tx >= MapW {
-						continue
+					if g.Has(tx, ty) {
+						g.cost[g.Index(tx, ty)] = stamp
 					}
-					g.cost[ty*MapW+tx] = stamp
 				}
 			}
 
@@ -218,11 +212,8 @@ func buildWalkGridWithTerrainCost(w *World, terrainCost func(byte) uint8) (*Walk
 			// overhang).
 			if !isPassage {
 				for ty := anchor.Y - asset.FootprintTop - 1; ty <= anchor.Y+asset.FootprintBottom+1; ty++ {
-					if ty < 0 || ty >= MapH {
-						continue
-					}
 					for tx := anchor.X - asset.FootprintLeft - 1; tx <= anchor.X+asset.FootprintRight+1; tx++ {
-						if tx < 0 || tx >= MapW {
+						if !g.Has(tx, ty) {
 							continue
 						}
 						// Skip footprint interior — already stamped 0.
@@ -230,13 +221,14 @@ func buildWalkGridWithTerrainCost(w *World, terrainCost func(byte) uint8) (*Walk
 							ty >= anchor.Y-asset.FootprintTop && ty <= anchor.Y+asset.FootprintBottom {
 							continue
 						}
-						existing := g.cost[ty*MapW+tx]
+						i := g.Index(tx, ty)
+						existing := g.cost[i]
 						// Don't overwrite impassable (water, another
 						// building's footprint) or already-surcharged tiles.
 						if existing == 0 || existing >= OverhangSurcharge {
 							continue
 						}
-						g.cost[ty*MapW+tx] = OverhangSurcharge
+						g.cost[i] = OverhangSurcharge
 					}
 				}
 			}
@@ -265,10 +257,9 @@ func buildWalkGridWithTerrainCost(w *World, terrainCost func(byte) uint8) (*Walk
 	// least-disruptive compromise — see legacy comment block for the
 	// history.
 	stampWalk := func(tx, ty int) {
-		if tx < 0 || tx >= MapW || ty < 0 || ty >= MapH {
-			return
+		if g.Has(tx, ty) {
+			g.cost[g.Index(tx, ty)] = 1
 		}
-		g.cost[ty*MapW+tx] = 1
 	}
 	for _, d := range doorTiles {
 		stampWalk(d.x, d.y)
@@ -343,7 +334,7 @@ func FindPath(g *WalkGrid, start, goal GridPoint) []GridPoint {
 		return nil
 	}
 	// Off the map, further than one tile, nothing he could step on is near.
-	if start.X < -1 || start.X > MapW || start.Y < -1 || start.Y > MapH {
+	if !oneWider(g.Area).Has(start.X, start.Y) {
 		return nil
 	}
 
@@ -361,7 +352,7 @@ func FindPath(g *WalkGrid, start, goal GridPoint) []GridPoint {
 
 	s := pathSearches.Get().(*pathSearch)
 	defer pathSearches.Put(s)
-	s.begin()
+	s.begin(oneWider(g.Area))
 	s.reach(start, start, 0)
 	s.open.push(aStarItem{pos: start, gCost: 0, fCost: manhattan(start, goal)})
 
@@ -372,20 +363,20 @@ func FindPath(g *WalkGrid, start, goal GridPoint) []GridPoint {
 		if current.pos == goal {
 			path := []GridPoint{goal}
 			for cursor := goal; cursor != start; {
-				cursor = s.tiles[pathTile(cursor)].from
+				cursor = s.tiles[s.area.Index(cursor.X, cursor.Y)].from
 				path = append(path, cursor)
 			}
 			slices.Reverse(path)
 			return path
 		}
-		s.tiles[pathTile(current.pos)].closed = true
+		s.tiles[s.area.Index(current.pos.X, current.pos.Y)].closed = true
 
 		for _, d := range neighbors {
 			next := GridPoint{current.pos.X + d.X, current.pos.Y + d.Y}
 			if !g.CanWalk(next.X, next.Y) {
 				continue
 			}
-			tile := &s.tiles[pathTile(next)]
+			tile := &s.tiles[s.area.Index(next.X, next.Y)]
 			known := tile.search == s.search
 			if known && tile.closed {
 				continue
@@ -411,8 +402,10 @@ func FindPath(g *WalkGrid, start, goal GridPoint) []GridPoint {
 // that a short walk does not have to wipe the whole map.
 type pathSearch struct {
 	search uint64
-	tiles  []pathTileState
-	open   aStarQueue
+	// area is the map with one more row and column on each side: a walk may start there.
+	area  Area
+	tiles []pathTileState
+	open  aStarQueue
 }
 
 type pathTileState struct {
@@ -424,22 +417,26 @@ type pathTileState struct {
 
 // pathSearches hands out the memory. A sync.Pool is safe for many goroutines at
 // once, and Go empties it by itself when nobody searches for a while.
-var pathSearches = sync.Pool{New: func() any {
-	return &pathSearch{tiles: make([]pathTileState, (MapW+2)*(MapH+2))}
-}}
+var pathSearches = sync.Pool{New: func() any { return new(pathSearch) }}
 
-// pathTile is a tile's place in pathSearch.tiles, which has one more row and column
-// on each side than the map: a walk may start there.
-func pathTile(p GridPoint) int { return (p.Y+1)*(MapW+2) + p.X + 1 }
+// oneWider is an area with one more row and column on each side.
+func oneWider(a Area) Area { return Area{X: a.X - 1, Y: a.Y - 1, W: a.W + 2, H: a.H + 2} }
 
-func (s *pathSearch) begin() {
+// begin makes the memory ready for a search on a map. The last search can have been on a
+// map of another size. Its entries lie elsewhere then, and still count as empty by their
+// number.
+func (s *pathSearch) begin(area Area) {
+	s.area = area
+	if len(s.tiles) < area.Size() {
+		s.tiles = make([]pathTileState, area.Size())
+	}
 	s.search++
 	s.open = s.open[:0]
 }
 
 // reach notes the cheapest way to a tile so far.
 func (s *pathSearch) reach(p, from GridPoint, gCost int) {
-	s.tiles[pathTile(p)] = pathTileState{search: s.search, gCost: gCost, from: from}
+	s.tiles[s.area.Index(p.X, p.Y)] = pathTileState{search: s.search, gCost: gCost, from: from}
 }
 
 // FindPathBlocking is FindPath with extra tiles treated as impassable for
@@ -472,10 +469,10 @@ func FindPathBlocking(g *WalkGrid, start, goal GridPoint, blocked []GridPoint) [
 	saved := make([]savedTile, 0, len(blocked))
 	seen := make(map[int]struct{}, len(blocked))
 	for _, b := range blocked {
-		if b.X < 0 || b.X >= MapW || b.Y < 0 || b.Y >= MapH {
+		if !g.Has(b.X, b.Y) {
 			continue
 		}
-		idx := b.Y*MapW + b.X
+		idx := g.Index(b.X, b.Y)
 		if _, dup := seen[idx]; dup {
 			continue
 		}

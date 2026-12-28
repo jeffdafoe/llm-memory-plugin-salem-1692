@@ -137,11 +137,12 @@ var starterTables = []starterTable{
 		order: "t.id",
 	},
 	{
-		// data is written by starterTerrain.
+		// data is written by starterTerrain. The corner of a starter village is the one that
+		// the columns have by default (starterScope).
 		name:  "village_terrain",
 		copy:  "id width height",
 		set:   map[string]string{"data": "NULL"},
-		leave: "updated_by updated_at",
+		leave: "corner_x corner_y updated_by updated_at",
 		order: "t.id",
 	},
 	{

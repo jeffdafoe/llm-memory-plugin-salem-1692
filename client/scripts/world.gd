@@ -191,16 +191,14 @@ const BRIDGE_GROUP := "bridges"
 var map_data: Array = []
 # Counts changes to map_data, so roaming_fish retakes its schools' water.
 var water_version: int = 0
+# How large the land is and where it lies belongs to the village (LLM-1611). Both come
+# with the land from the engine and can change while the page is open (_take_area). Until
+# then these are the made-up land behind the login screen.
 var map_width: int = 260
 var map_height: int = 204
 
-# World origin offset — where world (0,0) sits inside the grid.
-# pad_x = 60 centred the old 80-wide map in 200 columns; LLM-1270 added 20
-# columns east without moving it, and LLM-1526 added 40 in the west and 24 rows in
-# the north. Vertically biased so the
-# existing village sits in the southern half of the grid and there's 90 rows
-# of space north of origin for building. ZBBS-041 grew the map northward;
-# pad_y = 22 + 90 + 24 to keep world (0,0) anchored to the same tile as before.
+# World origin offset — where world (0,0) sits inside map_data. Not VillageApi.pad_x,
+# which is the number of that tile and is the same in every village.
 var pad_x: int = 100
 var pad_y: int = 136
 
@@ -3129,20 +3127,20 @@ func _on_terrain_loaded(result: int, response_code: int, headers: PackedStringAr
     VillageApi.refresh_geometry(json)
 
     # v2 renamed the dimension keys width/height -> map_w/map_h.
-    var saved_width: int = json.get("map_w", 0)
-    var saved_height: int = json.get("map_h", 0)
+    var width: int = json.get("map_w", 0)
+    var height: int = json.get("map_h", 0)
+    # An engine from before LLM-1611 has no first tile: its land begins at tile (0,0).
+    var first := Vector2i(int(json.get("first_x", 0)), int(json.get("first_y", 0)))
     var data_b64: String = json.get("data", "")
 
-    if saved_width != map_width or saved_height != map_height:
-        push_warning("Saved terrain size mismatch, ignoring")
-        return
-
     if data_b64 == "":
-        # The village has no land yet. The first save gives it this one.
+        # The village has no land yet. The first save gives it the made-up one.
+        if width > 0 and height > 0 and _take_area(width, height, first):
+            _generate_terrain()
         terrain_saver.loaded = true
         return
     var bytes: PackedByteArray = Marshalls.base64_to_raw(data_b64)
-    if bytes.size() != map_width * map_height:
+    if width < 1 or height < 1 or bytes.size() != width * height:
         push_warning("Terrain data size mismatch")
         return
 
@@ -3155,15 +3153,31 @@ func _on_terrain_loaded(result: int, response_code: int, headers: PackedStringAr
         return
     terrain_saver.version = str(json.get("version", ""))
     terrain_saver.loaded = true
-    set_terrain_bytes(bytes)
+    set_terrain_bytes(bytes, width, height, first)
 
-## Puts the land of a flat byte grid, row by row, on the map.
-func set_terrain_bytes(bytes: PackedByteArray) -> void:
-    var idx: int = 0
-    for y in range(map_height):
-        for x in range(map_width):
-            map_data[y][x] = bytes[idx]
-            idx += 1
+## The number of the land's north-west tile, the first in map_data.
+func first_tile() -> Vector2i:
+    return Vector2i(VillageApi.pad_x - pad_x, VillageApi.pad_y - pad_y)
+
+## Takes the size and the place of the land. Returns whether they are new; then map_data
+## has to be filled again.
+func _take_area(width: int, height: int, first: Vector2i) -> bool:
+    var pad := Vector2i(VillageApi.pad_x, VillageApi.pad_y) - first
+    if width == map_width and height == map_height and pad == Vector2i(pad_x, pad_y):
+        return false
+    map_width = width
+    map_height = height
+    pad_x = pad.x
+    pad_y = pad.y
+    return true
+
+## Puts the land of a flat byte grid, row by row, on the map. It has width * height tiles,
+## and the first one has the number first.
+func set_terrain_bytes(bytes: PackedByteArray, width: int, height: int, first: Vector2i) -> void:
+    _take_area(width, height, first)
+    map_data = []
+    for y in map_height:
+        map_data.append(Array(bytes.slice(y * map_width, (y + 1) * map_width)))
 
     # Sync renderer with updated map data
     _sync_renderer()

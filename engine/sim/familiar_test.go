@@ -27,14 +27,14 @@ var familiarOwnerPos = sim.Position{X: 100, Y: familiarRoadY + 5}
 // familiarTerrain is all grass with one dirt road across the map at
 // familiarRoadY, so the only map-edge road tiles are at its two ends.
 func familiarTerrain() *sim.Terrain {
-	data := make([]byte, sim.MapW*sim.MapH)
+	data := make([]byte, sim.StartMapW*sim.StartMapH)
 	for i := range data {
 		data[i] = sim.TerrainLightGrass
 	}
-	for x := 0; x < sim.MapW; x++ {
-		data[familiarRoadY*sim.MapW+x] = sim.TerrainDirt
+	for x := 0; x < sim.StartMapW; x++ {
+		data[familiarRoadY*sim.StartMapW+x] = sim.TerrainDirt
 	}
-	return &sim.Terrain{Data: data}
+	return &sim.Terrain{Area: sim.StartArea(), Data: data}
 }
 
 // familiarWorld seeds a player holding a duck pendant and a loaf, wearing
@@ -115,7 +115,7 @@ func chebyshev(a, b sim.Position) int {
 }
 
 func nearMapEdge(p sim.Position) bool {
-	return p.X < familiarEdgeScan || p.X >= sim.MapW-familiarEdgeScan
+	return p.X < familiarEdgeScan || p.X >= sim.StartMapW-familiarEdgeScan
 }
 
 func useItem(t *testing.T, w *sim.World, kind sim.ItemKind, action string, now time.Time) error {

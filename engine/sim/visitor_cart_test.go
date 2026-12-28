@@ -73,7 +73,7 @@ func TestTheTraderComesAndGoesWithHisCart(t *testing.T) {
 		if c.Kind != sim.CartKindHorse || c.Owner != a.ID || c.Driver != a.ID || c.Load["basket"] != 2 || c.Load["keg"] != 0 {
 			t.Errorf("he comes with %+v, want a horse cart of his own with two baskets", c)
 		}
-		if c.At.X != 0 && c.At.Y != 0 && c.At.X != sim.MapW-2 && c.At.Y != sim.MapH-2 {
+		if c.At.X != 0 && c.At.Y != 0 && c.At.X != sim.StartMapW-2 && c.At.Y != sim.StartMapH-2 {
 			t.Errorf("he comes in at %v, not at the map's edge", c.At)
 		}
 	})

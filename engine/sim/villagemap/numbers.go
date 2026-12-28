@@ -19,6 +19,9 @@ var digits = [10][digitRows]string{
 	{"###", "# #", "###", "  #", "###"},
 }
 
+// minus is for the tiles north and west of tile 0.
+var minus = [digitRows]string{"   ", "   ", "###", "   ", "   "}
+
 const (
 	digitRows = 5
 	digitDot  = 2            // pixels for the side of a dot
@@ -40,7 +43,14 @@ func (c *canvas) numbers() {
 		}
 	}
 	// The first number is the first tile of the part that step divides.
-	first := func(from int) int { return (from + step - 1) / step * step }
+	// Below 0 as well: there Go rounds a division up, towards 0.
+	first := func(from int) int {
+		n := from - from%step
+		if n < from {
+			n += step
+		}
+		return n
+	}
 	for x := first(c.Part.X); x < c.Part.X+c.Part.W; x += step {
 		px := c.Left + (x-c.Part.X)*c.Scale
 		for y := c.Top; y < c.Height; y += 4 {
@@ -64,7 +74,11 @@ func (c *canvas) write(text string, x, y int) {
 	x = max(0, min(x, c.Width-len(text)*digitStep))
 	y = max(0, min(y, c.Height-digitRows*digitDot))
 	for i, d := range text {
-		for row, dots := range digits[d-'0'] {
+		glyph := minus
+		if d != '-' {
+			glyph = digits[d-'0']
+		}
+		for row, dots := range glyph {
 			for col, dot := range dots {
 				if dot != '#' {
 					continue

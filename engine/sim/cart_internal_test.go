@@ -22,7 +22,7 @@ func cartTile(x, y int) GridPoint { return GridPoint{X: cartTestAt.X + x, Y: car
 func cartVillage(t *testing.T, picture string, people ...*Actor) *World {
 	t.Helper()
 	w := &World{
-		Terrain: &Terrain{Data: make([]byte, MapW*MapH)}, Structures: map[StructureID]*Structure{}, Actors: map[ActorID]*Actor{},
+		Terrain: &Terrain{Area: StartArea(), Data: make([]byte, StartMapW*StartMapH)}, Structures: map[StructureID]*Structure{}, Actors: map[ActorID]*Actor{},
 		Assets: map[AssetID]*Asset{
 			"wall":  {ID: "wall", Category: "structure", IsObstacle: true},
 			"crate": {ID: "crate", Category: "prop"},
@@ -38,7 +38,7 @@ func cartVillage(t *testing.T, picture string, people ...*Actor) *World {
 		for x, ch := range strings.TrimSpace(line) {
 			p := cartTile(x, y)
 			land := map[rune]byte{'#': TerrainDirt, 'c': TerrainDirt, '.': TerrainLightGrass, 'H': TerrainLightGrass, 'l': TerrainLightGrass, '~': TerrainDeepWater}[ch]
-			w.Terrain.Data[p.Y*MapW+p.X] = land
+			w.Terrain.Data[p.Y*StartMapW+p.X] = land
 			if asset := map[rune]AssetID{'c': "crate", 'l': "crate", 'H': "wall"}[ch]; asset != "" {
 				putCartObject(w, asset, p)
 			}

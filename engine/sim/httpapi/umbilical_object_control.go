@@ -92,7 +92,7 @@ func (s *Server) handleUmbilicalObjectCreate(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, "attached_to must be non-empty when provided")
 		return
 	}
-	if status, msg := validateObjectPosition(req.X, req.Y); msg != "" {
+	if status, msg := s.validateObjectPosition(req.X, req.Y); msg != "" {
 		writeError(w, status, msg)
 		return
 	}
@@ -141,7 +141,7 @@ func (s *Server) handleUmbilicalObjectMove(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "object_id is required")
 		return
 	}
-	if status, msg := validateObjectPosition(req.X, req.Y); msg != "" {
+	if status, msg := s.validateObjectPosition(req.X, req.Y); msg != "" {
 		writeError(w, status, msg)
 		return
 	}

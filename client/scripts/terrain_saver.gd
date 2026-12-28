@@ -11,6 +11,9 @@ extends Node
 
 const CACHE_KEY: String = "salem_terrain_unsaved"
 const TIMEOUT_SECONDS: float = 30.0
+## The land that every village starts with: its first tile, width and height
+## (sim.StartArea in the engine). Only for _version_of.
+const START_AREA: Array[int] = [0, 0, 260, 204]
 
 var world: Node = null
 ## The version of the engine's land that map_data comes from. "" when it has none.
@@ -61,6 +64,8 @@ func save() -> void:
         _unanswered.append(sent_version)
     var kept: Dictionary = payload.duplicate()
     kept["unanswered"] = _unanswered
+    kept["first_x"] = world.first_tile().x
+    kept["first_y"] = world.first_tile().y
     _keep(JSON.stringify(kept))
     # A save that is running starts the next one when it ends.
     if not sending:
@@ -135,14 +140,19 @@ func restore() -> bool:
     # Without a base it comes from a client before LLM-1489. No engine took those
     # saves, so the land in it can be months old.
     var bytes := PackedByteArray()
-    if payload is Dictionary and payload.get("base") is String and payload.get("data") is String \
-            and int(payload.get("width", 0)) == world.map_width and int(payload.get("height", 0)) == world.map_height:
+    var width := 0
+    var height := 0
+    if payload is Dictionary and payload.get("base") is String and payload.get("data") is String:
+        width = int(payload.get("width", 0))
+        height = int(payload.get("height", 0))
         bytes = Marshalls.base64_to_raw(payload["data"])
-    if bytes.size() != world.map_width * world.map_height:
+    if width < 1 or height < 1 or bytes.size() != width * height:
         _write_cache("")
         return false
     _kept = kept
-    world.set_terrain_bytes(bytes)
+    # With its own size. If the village has another one by now, the engine refuses this
+    # save, and the village's land is loaded.
+    world.set_terrain_bytes(bytes, width, height, Vector2i(int(payload.get("first_x", 0)), int(payload.get("first_y", 0))))
     version = payload["base"]
     loaded = true
     if payload.get("unanswered") is Array:
@@ -157,11 +167,16 @@ func _flat() -> PackedByteArray:
         bytes.append_array(PackedByteArray(row))
     return bytes
 
-## The version that the engine gives this land (Terrain.Version in the engine).
+## The version that the engine gives this land (Terrain.Version in the engine): where it
+## lies counts once it is not the start's.
 func _version_of(land: PackedByteArray) -> String:
     var hash := HashingContext.new()
     hash.start(HashingContext.HASH_SHA256)
     hash.update(land)
+    var first: Vector2i = world.first_tile()
+    var area: Array[int] = [first.x, first.y, world.map_width, world.map_height]
+    if area != START_AREA:
+        hash.update(("%d,%d,%d,%d" % area).to_utf8_buffer())
     return hash.finish().hex_encode()
 
 # --- Kept in the browser (localStorage). Other builds have none. ---

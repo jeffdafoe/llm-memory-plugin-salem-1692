@@ -47,7 +47,7 @@ func TestCartsUnreadable(t *testing.T) {
 	}
 	for _, bad := range []string{
 		`{"id":"b","kind":"ox","x":1,"y":1,"facing":"up"}`, `{"id":"b","kind":"goat","x":1,"y":1,"facing":"east"}`, `{"kind":"ox","x":1,"y":1,"facing":"east"}`,
-		`{"id":"b","kind":"ox","x":1,"y":1,"facing":"east","load":{"wood":9}}`, `{"id":"b","kind":"ox","x":100000,"y":1,"facing":"east"}`, good,
+		`{"id":"b","kind":"ox","x":1,"y":1,"facing":"east","load":{"wood":9}}`, good,
 		`{"id":"b","kind":"ox","x":1,"y":1,"facing":"east","home":{"x":1,"y":1,"facing":"up"}}`,
 	} {
 		if c, err := decodeCarts([]byte("[" + good + "," + bad + "]")); err == nil || len(c) != 1 || c["a"] == nil {

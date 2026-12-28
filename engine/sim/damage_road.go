@@ -117,7 +117,7 @@ func (v roadObstacleVariant) stumpOffset() (TilePos, bool) {
 	if v.StumpState == "" {
 		return TilePos{}, false
 	}
-	base := TilePos{X: MapW / 2, Y: MapH / 2}
+	base := TilePos{X: PadX, Y: PadY} // any tile will do
 	c := base.Center()
 	t := WorldPos{X: c.X + v.StumpDX, Y: c.Y + v.StumpDY}.Tile()
 	return TilePos{X: t.X - base.X, Y: t.Y - base.Y}, true
@@ -302,21 +302,18 @@ func pickIndex(rng DamageRoller, n int) int {
 // always exists; the stump takes one tile of it at most, on the far side of
 // the cut end, and a box two tiles deep still leaves a ring round both.
 func roadObstacleSites(w *World, grid *WalkGrid, asset *Asset, stump *TilePos) []TilePos {
-	if w.Terrain == nil || len(w.Terrain.Data) != MapW*MapH || asset == nil {
+	if !w.Terrain.Whole() || asset == nil {
 		return nil
 	}
 	isRoad := func(x, y int) bool {
-		if x < 0 || x >= MapW || y < 0 || y >= MapH {
-			return false
-		}
-		b := w.Terrain.Data[y*MapW+x]
-		return b == TerrainDirt || b == TerrainCobblestone
+		b, ok := w.Terrain.At(x, y)
+		return ok && (b == TerrainDirt || b == TerrainCobblestone)
 	}
 	isOpen := func(x, y int) bool {
 		if !grid.CanWalk(x, y) {
 			return false
 		}
-		b := w.Terrain.Data[y*MapW+x]
+		b, _ := w.Terrain.At(x, y)
 		return b != TerrainShallowWater && b != TerrainDeepWater
 	}
 	occupied := make(map[TilePos]struct{})
@@ -333,8 +330,9 @@ func roadObstacleSites(w *World, grid *WalkGrid, asset *Asset, stump *TilePos) [
 	landmarks := namedStructureTiles(w)
 
 	var out []TilePos
-	for y := 0; y < MapH; y++ {
-		for x := 0; x < MapW; x++ {
+	land := w.Terrain.Area
+	for y := land.Y; y < land.Y+land.H; y++ {
+		for x := land.X; x < land.X+land.W; x++ {
 			if !isRoad(x, y) {
 				continue
 			}

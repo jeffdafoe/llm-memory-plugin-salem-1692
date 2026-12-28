@@ -48,7 +48,7 @@ type Picture struct {
 
 // Plan works out what a picture with these choices looks like, without drawing it.
 func (v *Village) Plan(o Options) (Picture, error) {
-	p := Picture{Part: Rect{W: v.land.W, H: v.land.H}, Scale: o.Scale}
+	p := Picture{Part: v.Land(), Scale: o.Scale}
 	if o.Part != (Rect{}) {
 		if o.Part.W <= 0 || o.Part.H <= 0 {
 			return Picture{}, fmt.Errorf("%w: a part needs a width and a height", ErrChoice)
@@ -59,13 +59,17 @@ func (v *Village) Plan(o Options) (Picture, error) {
 		ask := Rect{X: max(-far, min(o.Part.X, far)), Y: max(-far, min(o.Part.Y, far)), W: min(o.Part.W, far), H: min(o.Part.H, far)}
 		p.Part = overlap(ask, p.Part)
 		if p.Part.W <= 0 || p.Part.H <= 0 {
-			return Picture{}, fmt.Errorf("%w: the part is outside of the land, which is %d x %d tiles", ErrChoice, v.land.W, v.land.H)
+			return Picture{}, fmt.Errorf("%w: the part is outside of the land, which is %d x %d tiles from tile (%d, %d) on",
+				ErrChoice, v.land.W, v.land.H, v.land.X, v.land.Y)
 		}
 	}
 	if o.Numbers {
 		// Room for the longest number, of a column or a row. So also the narrowest part
 		// has a picture that is wide enough for each of them.
-		digits := max(len(fmt.Sprint(p.Part.X+p.Part.W)), len(fmt.Sprint(p.Part.Y+p.Part.H)))
+		digits := 0
+		for _, n := range []int{p.Part.X, p.Part.X + p.Part.W, p.Part.Y, p.Part.Y + p.Part.H} {
+			digits = max(digits, len(fmt.Sprint(n)))
+		}
 		p.Left = digits*digitStep + 2*digitDot
 		p.Top = digitRows*digitDot + 2*digitDot
 	}
@@ -166,7 +170,7 @@ func (v *Village) Draw(o Options) (*image.Paletted, error) {
 
 	for y := p.Part.Y; y < p.Part.Y+p.Part.H; y++ {
 		for x := p.Part.X; x < p.Part.X+p.Part.W; x++ {
-			ground := v.land.Tiles[y*v.land.W+x]
+			ground := v.land.Tiles[(y-v.land.Y)*v.land.W+x-v.land.X]
 			if ground > sim.TerrainCleared {
 				ground = inkUnknown
 			}

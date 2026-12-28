@@ -36,7 +36,7 @@ func (s *Server) handleUmbilicalNPCCreate(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "sprite_id is required")
 		return
 	}
-	if status, msg := validateObjectPosition(req.X, req.Y); msg != "" {
+	if status, msg := s.validateObjectPosition(req.X, req.Y); msg != "" {
 		writeError(w, status, msg)
 		return
 	}

@@ -1677,7 +1677,7 @@ type World struct {
 	// (e.g. via a Command), so it can't race a republish reading this field.
 	ItemKinds map[ItemKind]*ItemKindDef
 
-	// Terrain — reference state, MapW * MapH bytes of per-tile terrain type.
+	// Terrain — reference state, the village's land: its size and the type of each tile.
 	// Loaded at startup; only SetTerrain replaces it.
 	Terrain *Terrain
 
@@ -2288,6 +2288,7 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	// connected clients on the dusting.
 	w.Environment.LastSnowTierEmitted = SnowTierNow(w)
 
+	w.dropCartsOffTheMap()
 	w.rebuildIndices()
 	// LLM-1542: the people who are away. Before the steps that look for somebody among
 	// them: his notices, his story, his camp, the coins that passed between him and others.

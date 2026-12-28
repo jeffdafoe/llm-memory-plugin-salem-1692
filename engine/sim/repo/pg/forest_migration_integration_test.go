@@ -140,7 +140,7 @@ func TestIntegration_ForestPlanting(t *testing.T) {
 	land := terrainBlob(sim.TerrainDarkGrass)
 	setLand := func() {
 		must(`INSERT INTO village_terrain (id, width, height, data) VALUES (1, $1, $2, $3)
-		      ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, data = EXCLUDED.data`, sim.MapW, sim.MapH, land)
+		      ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, data = EXCLUDED.data`, sim.StartMapW, sim.StartMapH, land)
 	}
 	setLand()
 	must(`INSERT INTO asset (id, name, category, is_obstacle, footprint_left, footprint_right, footprint_top)
@@ -149,7 +149,7 @@ func TestIntegration_ForestPlanting(t *testing.T) {
 	      VALUES ($1, -1392, -176, '84a2e5af-59c7-4484-b272-2c577afb2c76', '', 'wendy', 7)`, forestRange)
 
 	// The first tree of the list is at (-2258, -1013): tile (-71, -32).
-	wood := (-32+sim.PadY)*sim.MapW + -71 + sim.PadX
+	wood := (-32+sim.PadY)*sim.StartMapW + -71 + sim.PadX
 	land[wood+1] = sim.TerrainThickWoods
 	setLand()
 	if err := exec(forestSQL(t, "up")); err == nil || !strings.Contains(err.Error(), "open grass") {
@@ -241,7 +241,7 @@ func TestIntegration_ForestRest(t *testing.T) {
 	land := terrainBlob(sim.TerrainDarkGrass)
 	setLand := func() {
 		must(`INSERT INTO village_terrain (id, width, height, data) VALUES (1, $1, $2, $3)
-		      ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, data = EXCLUDED.data`, sim.MapW, sim.MapH, land)
+		      ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, data = EXCLUDED.data`, sim.StartMapW, sim.StartMapH, land)
 	}
 	setLand()
 	must(`INSERT INTO asset (id, name, category, is_obstacle, footprint_left, footprint_right, footprint_top)
@@ -256,7 +256,7 @@ func TestIntegration_ForestRest(t *testing.T) {
 	}
 
 	// Number 1 is at (-2447, -3926): tile (-77, -123). Someone stands there.
-	wood := (-123+sim.PadY)*sim.MapW + -77 + sim.PadX
+	wood := (-123+sim.PadY)*sim.StartMapW + -77 + sim.PadX
 	land[wood+1] = sim.TerrainThickWoods
 	setLand()
 	refused("a tree beside the thick woods", "open grass")
@@ -265,10 +265,10 @@ func TestIntegration_ForestRest(t *testing.T) {
 	setLand()
 	refused("a tree on a road", "open grass")
 	land[wood] = sim.TerrainDarkGrass
-	land[wood+sim.MapW] = sim.TerrainShallowWater
+	land[wood+sim.StartMapW] = sim.TerrainShallowWater
 	setLand()
 	refused("water on the tile south of a tree", "open grass")
-	land[wood+sim.MapW] = sim.TerrainDarkGrass
+	land[wood+sim.StartMapW] = sim.TerrainDarkGrass
 	setLand()
 	must(`UPDATE village_object SET x = -2447, y = -3926 + 8 * 32 WHERE id = $1`, forestRange)
 	refused("a tree in a building's footprint", "something stands")

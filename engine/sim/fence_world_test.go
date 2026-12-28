@@ -56,15 +56,15 @@ func picketTestAsset() *sim.Asset {
 // fence and house assets, and runs the world goroutine.
 func buildFenceWorld(t *testing.T, water ...sim.TilePos) *sim.World {
 	t.Helper()
-	data := make([]byte, sim.MapW*sim.MapH)
+	data := make([]byte, sim.StartMapW*sim.StartMapH)
 	for i := range data {
 		data[i] = sim.TerrainLightGrass
 	}
 	for _, tp := range water {
-		data[tp.Y*sim.MapW+tp.X] = sim.TerrainDeepWater
+		data[tp.Y*sim.StartMapW+tp.X] = sim.TerrainDeepWater
 	}
 	repo, handles := mem.NewRepository()
-	handles.Terrain.Seed(&sim.Terrain{Data: data})
+	handles.Terrain.Seed(&sim.Terrain{Area: sim.StartArea(), Data: data})
 	handles.Assets.Seed(map[sim.AssetID]*sim.Asset{
 		fenceTestAssetID: fenceTestAsset(),
 		"house":          fenceTestHouseAsset(),
@@ -267,9 +267,9 @@ func TestPlaceFenceRun_BlockedTilePlacesNothing(t *testing.T) {
 		{"water on the top edge", sim.TilePos{sim.PadX + 10, sim.PadY + 10}, sim.TilePos{sim.PadX + 13, sim.PadY + 12}, water, "water"},
 		{"house footprint under the left edge", sim.TilePos{sim.PadX + 20, sim.PadY + 18}, sim.TilePos{sim.PadX + 25, sim.PadY + 24}, sim.TilePos{sim.PadX + 20, sim.PadY + 20}, "footprint"},
 		{"another fence asset under the run", sim.TilePos{sim.PadX + 28, sim.PadY + 30}, sim.TilePos{sim.PadX + 35, sim.PadY + 30}, sim.TilePos{sim.PadX + 30, sim.PadY + 30}, "fence"},
-		// An off-grid corner has no tile to name: the error carries (-1,-1) and the
+		// A corner off the map has no tile to name: the error says OffMap and carries the
 		// clamped pixel position instead.
-		{"off the map", sim.TilePos{-2, sim.PadY + 5}, sim.TilePos{sim.PadX + 2, sim.PadY + 5}, sim.TilePos{-1, -1}, "bounds"},
+		{"off the map", sim.TilePos{-2, sim.PadY + 5}, sim.TilePos{sim.PadX + 2, sim.PadY + 5}, sim.TilePos{}, "bounds"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -280,7 +280,7 @@ func TestPlaceFenceRun_BlockedTilePlacesNothing(t *testing.T) {
 				t.Fatalf("err = %v, want sim.ErrFenceTileBlocked (%s)", err, tc.blockedBy)
 			}
 			var blocked *sim.FenceTileBlocked
-			if !errors.As(err, &blocked) || blocked.Tile != tc.wantTile {
+			if !errors.As(err, &blocked) || blocked.Tile != tc.wantTile || blocked.OffMap != (tc.blockedBy == "bounds") {
 				t.Errorf("blocked tile = %+v, want %v", blocked, tc.wantTile)
 			}
 			if got := countObjects(t, w); got != before {
@@ -326,7 +326,7 @@ func TestPlaceFenceRun_Guards(t *testing.T) {
 	// A ring over nearly the whole grid is 752 segments > cap (and every tile
 	// of it is in bounds, so the cap — not the bounds check — is what refuses).
 	cx, cy := tilePx(sim.TilePos{X: 1, Y: 1})
-	dx, dy := tilePx(sim.TilePos{X: sim.MapW - 1, Y: sim.MapH - 1})
+	dx, dy := tilePx(sim.TilePos{X: sim.StartMapW - 1, Y: sim.StartMapH - 1})
 	if _, err := w.Send(sim.PlaceFenceRun(fenceTestAssetID, cx, cy, dx, dy, "tester")); !errors.Is(err, sim.ErrFenceRunTooLarge) {
 		t.Errorf("oversized run err = %v, want sim.ErrFenceRunTooLarge", err)
 	}

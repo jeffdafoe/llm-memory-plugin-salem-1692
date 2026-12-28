@@ -216,14 +216,14 @@ func TestPitchTent_RefusesBadGround(t *testing.T) {
 		{
 			name: "dirt under the tent",
 			terrain: func(tr *sim.Terrain) {
-				tr.Data[(campStand.Y-3)*sim.MapW+campStand.X] = sim.TerrainDirt
+				tr.Data[(campStand.Y-3)*sim.StartMapW+campStand.X] = sim.TerrainDirt
 			},
 			want: sim.ErrCampNotGrass,
 		},
 		{
 			name: "cobblestone under the fire ring",
 			terrain: func(tr *sim.Terrain) {
-				tr.Data[(campStand.Y+1)*sim.MapW+campStand.X+2] = sim.TerrainCobblestone
+				tr.Data[(campStand.Y+1)*sim.StartMapW+campStand.X+2] = sim.TerrainCobblestone
 			},
 			want: sim.ErrCampNotGrass,
 		},

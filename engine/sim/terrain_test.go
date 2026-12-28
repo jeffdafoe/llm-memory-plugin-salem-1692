@@ -9,23 +9,23 @@ import (
 )
 
 func TestTerrainValidate(t *testing.T) {
-	grid := func() []byte { return bytes.Repeat([]byte{sim.TerrainDirt}, sim.MapW*sim.MapH) }
-	if err := (&sim.Terrain{Data: grid()}).Validate(); err != nil {
+	grid := func() []byte { return bytes.Repeat([]byte{sim.TerrainDirt}, sim.StartMapW*sim.StartMapH) }
+	if err := (&sim.Terrain{Area: sim.StartArea(), Data: grid()}).Validate(); err != nil {
 		t.Errorf("good land: %v", err)
 	}
 	for tile := sim.TerrainDirt; tile <= sim.TerrainCleared; tile++ {
-		if err := (&sim.Terrain{Data: bytes.Repeat([]byte{tile}, sim.MapW*sim.MapH)}).Validate(); err != nil {
+		if err := (&sim.Terrain{Area: sim.StartArea(), Data: bytes.Repeat([]byte{tile}, sim.StartMapW*sim.StartMapH)}).Validate(); err != nil {
 			t.Errorf("land of tile %d: %v", tile, err)
 		}
 	}
 	for _, tile := range []byte{0, sim.TerrainCleared + 1, 255} {
 		bad := grid()
 		bad[len(bad)-1] = tile
-		if err := (&sim.Terrain{Data: bad}).Validate(); !errors.Is(err, sim.ErrInvalidTerrain) {
+		if err := (&sim.Terrain{Area: sim.StartArea(), Data: bad}).Validate(); !errors.Is(err, sim.ErrInvalidTerrain) {
 			t.Errorf("tile %d: err = %v", tile, err)
 		}
 	}
-	if err := (&sim.Terrain{Data: grid()[1:]}).Validate(); !errors.Is(err, sim.ErrInvalidTerrain) {
+	if err := (&sim.Terrain{Area: sim.StartArea(), Data: grid()[1:]}).Validate(); !errors.Is(err, sim.ErrInvalidTerrain) {
 		t.Errorf("too few tiles: err = %v", err)
 	}
 }
@@ -33,7 +33,7 @@ func TestTerrainValidate(t *testing.T) {
 func TestSetTerrain(t *testing.T) {
 	w, events := buildAssetWorld(t)
 	old := w.Published().Terrain
-	next := &sim.Terrain{Data: bytes.Repeat([]byte{sim.TerrainDirt}, sim.MapW*sim.MapH)}
+	next := &sim.Terrain{Area: sim.StartArea(), Data: bytes.Repeat([]byte{sim.TerrainDirt}, sim.StartMapW*sim.StartMapH)}
 	if _, err := w.Send(sim.SetTerrain(next)); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestSetTerrain(t *testing.T) {
 	}
 	// The client works the version out for itself (client/tests/terrain_saver_test.gd
 	// has the same one).
-	grass := &sim.Terrain{Data: bytes.Repeat([]byte{sim.TerrainLightGrass}, sim.MapW*sim.MapH)}
+	grass := &sim.Terrain{Area: sim.StartArea(), Data: bytes.Repeat([]byte{sim.TerrainLightGrass}, sim.StartMapW*sim.StartMapH)}
 	if got := grass.Version(); got != "b04dbd616cfc4867486824e8373a1767370196ba0e30ea794f30bfb63be496e0" {
 		t.Errorf("version of an all-grass land = %q", got)
 	}

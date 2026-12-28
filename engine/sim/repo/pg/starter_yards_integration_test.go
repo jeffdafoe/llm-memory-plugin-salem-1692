@@ -108,7 +108,7 @@ func TestIntegration_NewInstallHasTheYardsWhole(t *testing.T) {
 		dx, dy := to.Tile().X-from.Tile().X, to.Tile().Y-from.Tile().Y
 		tiles, all := 0, 0
 		for i, tile := range was.Terrain.Data {
-			if tile == yard.ground && w.Terrain.Data[i+dy*sim.MapW+dx] == yard.ground {
+			if tile == yard.ground && w.Terrain.Data[i+dy*sim.StartMapW+dx] == yard.ground {
 				tiles++
 			}
 			if w.Terrain.Data[i] == yard.ground {
@@ -120,7 +120,7 @@ func TestIntegration_NewInstallHasTheYardsWhole(t *testing.T) {
 		}
 		for _, at := range yard.road {
 			at := at.Grid().Add(sim.TileOffset{DX: dx, DY: dy})
-			if v := w.Terrain.Data[at.Y*sim.MapW+at.X]; v != sim.TerrainDirt && v != sim.TerrainCobblestone {
+			if v := w.Terrain.Data[at.Y*sim.StartMapW+at.X]; v != sim.TerrainDirt && v != sim.TerrainCobblestone {
 				t.Errorf("%s: the road does not run in at the gate", yard.name)
 				break
 			}

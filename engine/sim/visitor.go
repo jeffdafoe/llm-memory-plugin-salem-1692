@@ -2472,7 +2472,7 @@ func structureIDValid(w *World, id VillageObjectID) bool {
 // continuous water) are skipped naturally — zero road candidates at any
 // depth, the algorithm rotates to the next shuffled edge.
 //
-// r is non-nil. anchorTile is in internal grid coords (PadX/PadY-offset).
+// r is non-nil. anchorTile is a map tile.
 //
 // MUST be called from inside a Command.Fn (reads w.Terrain).
 func pickVisitorEdgeTile(w *World, grid *WalkGrid, anchorTile GridPoint, r *rand.Rand) (Position, bool) {
@@ -2506,7 +2506,7 @@ func pickVisitorEdgeTileFor(w *World, grid *WalkGrid, sid StructureID, anchorTil
 // walkable road tile, in the shuffled edge and depth order described on
 // pickVisitorEdgeTile, for which reaches reports a path.
 func pickEdgeTileReaching(w *World, grid *WalkGrid, r *rand.Rand, reaches func(GridPoint) bool) (Position, bool) {
-	if w.Terrain == nil || len(w.Terrain.Data) != MapW*MapH {
+	if !w.Terrain.Whole() {
 		return Position{}, false
 	}
 	if grid == nil {
@@ -2518,11 +2518,12 @@ func pickEdgeTileReaching(w *World, grid *WalkGrid, r *rand.Rand, reaches func(G
 		coord    func(depth, along int) GridPoint
 		alongLen int
 	}
+	land := w.Terrain.Area
 	edges := []edgeMap{
-		{func(d, a int) GridPoint { return GridPoint{X: a, Y: d} }, MapW},
-		{func(d, a int) GridPoint { return GridPoint{X: a, Y: MapH - 1 - d} }, MapW},
-		{func(d, a int) GridPoint { return GridPoint{X: d, Y: a} }, MapH},
-		{func(d, a int) GridPoint { return GridPoint{X: MapW - 1 - d, Y: a} }, MapH},
+		{func(d, a int) GridPoint { return GridPoint{X: land.X + a, Y: land.Y + d} }, land.W},
+		{func(d, a int) GridPoint { return GridPoint{X: land.X + a, Y: land.Y + land.H - 1 - d} }, land.W},
+		{func(d, a int) GridPoint { return GridPoint{X: land.X + d, Y: land.Y + a} }, land.H},
+		{func(d, a int) GridPoint { return GridPoint{X: land.X + land.W - 1 - d, Y: land.Y + a} }, land.H},
 	}
 	r.Shuffle(len(edges), func(i, j int) { edges[i], edges[j] = edges[j], edges[i] })
 
@@ -2531,10 +2532,7 @@ func pickEdgeTileReaching(w *World, grid *WalkGrid, r *rand.Rand, reaches func(G
 			var candidates []GridPoint
 			for along := 0; along < e.alongLen; along++ {
 				p := e.coord(depth, along)
-				if p.X < 0 || p.X >= MapW || p.Y < 0 || p.Y >= MapH {
-					continue
-				}
-				if isRoadByte(w.Terrain.Data[p.Y*MapW+p.X]) {
+				if b, ok := w.Terrain.At(p.X, p.Y); ok && isRoadByte(b) {
 					candidates = append(candidates, p)
 				}
 			}

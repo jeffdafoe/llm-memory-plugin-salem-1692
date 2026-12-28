@@ -37,6 +37,7 @@ const TESTS := [
     "_test_night_factor_is_zero_by_day_and_full_at_night",
     "_test_tree_tiles_reads_only_trees_on_the_grid",
     "_test_refresh_builds_and_places_the_mask",
+    "_test_other_land_rebuilds_the_mask",
     "_test_refresh_with_no_trees_turns_the_woods_off",
     "_test_a_moved_tree_rebuilds_the_mask",
     "_test_woods_light_subtracts_a_share_of_the_tint",
@@ -257,6 +258,19 @@ func _test_refresh_builds_and_places_the_mask() -> void:
     _check("it subtracts", light.blend_mode == Light2D.BLEND_MODE_SUB)
     var img: Image = light.texture.get_image()
     _check("the tree's tile (the grid origin) is dark", is_equal_approx(img.get_pixel(10, 5).a, 1.0))
+    _teardown_world(stub)
+    _done()
+
+func _test_other_land_rebuilds_the_mask() -> void:
+    var stub := _setup_world()
+    stub.add_object("t1", "oak", Vector2(0.0, 0.0))
+    _shade.refresh_woods()
+    # The village grows by 12 columns in the east. No tree moves and no number changes.
+    stub.map_width += 12
+    _shade.refresh_woods()
+    var light: PointLight2D = _shade.woods_light
+    _check("the texture has the new size", light.texture.get_width() == stub.map_width)
+    _check("the light sits on the new centre", light.position.is_equal_approx(Vector2((26 - 10) * 32.0, (15 - 5) * 32.0)))
     _teardown_world(stub)
     _done()
 

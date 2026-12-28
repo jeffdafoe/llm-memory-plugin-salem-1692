@@ -1280,7 +1280,7 @@ func TestClassifyTileBlocker(t *testing.T) {
 	waterTile := sim.Position{X: sim.PadX + 30, Y: sim.PadY + 30}
 	if _, err := w.Send(sim.Command{
 		Fn: func(world *sim.World) (any, error) {
-			world.Terrain.Data[waterTile.Y*sim.MapW+waterTile.X] = sim.TerrainDeepWater
+			world.Terrain.Data[waterTile.Y*sim.StartMapW+waterTile.X] = sim.TerrainDeepWater
 			world.Actors["sitter"] = &sim.Actor{ID: "sitter", Pos: sim.TilePos{X: sim.PadX + 7, Y: sim.PadY + 7}}
 			return nil, nil
 		},

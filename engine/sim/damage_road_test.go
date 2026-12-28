@@ -44,13 +44,13 @@ func buildRoadDamageWorld(t *testing.T, paint roadTiles, landmark sim.TilePos) *
 	w, cancel := buildDamageWorld(t)
 	t.Cleanup(cancel)
 	mustSend(t, w, func(world *sim.World) {
-		data := make([]byte, sim.MapW*sim.MapH)
-		for y := 0; y < sim.MapH; y++ {
-			for x := 0; x < sim.MapW; x++ {
-				data[y*sim.MapW+x] = paint(x, y)
+		data := make([]byte, sim.StartMapW*sim.StartMapH)
+		for y := 0; y < sim.StartMapH; y++ {
+			for x := 0; x < sim.StartMapW; x++ {
+				data[y*sim.StartMapW+x] = paint(x, y)
 			}
 		}
-		world.Terrain = &sim.Terrain{Data: data}
+		world.Terrain = &sim.Terrain{Area: sim.StartArea(), Data: data}
 		// A Fallen Maple (the painted art's footprint, 3 wide and 4 deep; stump
 		// two tiles east and two south of the anchor) and the Storm Stump; the
 		// other variants are absent, so every break is a maple.
@@ -166,7 +166,7 @@ func TestRoadDamagePlacesAFallenTreeAcrossTheRoad(t *testing.T) {
 		if stTile != (sim.TilePos{X: a.X + 2, Y: a.Y + 2}) {
 			t.Errorf("stump tile %v, want %v — just past the cut end", stTile, sim.TilePos{X: a.X + 2, Y: a.Y + 2})
 		}
-		if b := world.Terrain.Data[stTile.Y*sim.MapW+stTile.X]; b == sim.TerrainDirt || b == sim.TerrainCobblestone {
+		if b := world.Terrain.Data[stTile.Y*sim.StartMapW+stTile.X]; b == sim.TerrainDirt || b == sim.TerrainCobblestone {
 			t.Errorf("stump stands on the road at %v", stTile)
 		}
 		if grid.CanWalk(stTile.X, stTile.Y) {
@@ -486,7 +486,7 @@ func TestSnappedTreeClosesAnEastWestRoad(t *testing.T) {
 				if want := (sim.TilePos{X: a.X + tc.stumpDX, Y: a.Y + tc.stumpDY}); st != want {
 					t.Errorf("stump tile %v, want %v", st, want)
 				}
-				if b := world.Terrain.Data[st.Y*sim.MapW+st.X]; b == sim.TerrainDirt || b == sim.TerrainCobblestone {
+				if b := world.Terrain.Data[st.Y*sim.StartMapW+st.X]; b == sim.TerrainDirt || b == sim.TerrainCobblestone {
 					t.Errorf("stump stands on the road at %v", st)
 				}
 			})

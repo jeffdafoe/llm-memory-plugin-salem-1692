@@ -33,7 +33,7 @@ func TestOnToldWay(t *testing.T) {
 // Whoever gets no nearer for the watchdog's whole window goes straight on, whatever way
 // round there is: two ways round, each of which leads to the other, would hold them.
 func TestChooseWay_StraightOnWhenNoWayRoundLedAnywhere(t *testing.T) {
-	w := &World{Terrain: &Terrain{Data: make([]byte, MapW*MapH)}, Actors: map[ActorID]*Actor{}}
+	w := &World{Terrain: &Terrain{Area: StartArea(), Data: make([]byte, StartMapW*StartMapH)}, Actors: map[ActorID]*Actor{}}
 	for i := range w.Terrain.Data {
 		w.Terrain.Data[i] = TerrainDirt
 	}

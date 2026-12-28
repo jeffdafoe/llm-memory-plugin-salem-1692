@@ -69,10 +69,8 @@ func FromVillage(
 	return New(landOf(terrain), things)
 }
 
-// landOf is the only place here that knows how large the land is. With a size for each
-// village (LLM-1611) it comes from the village.
 func landOf(t *sim.Terrain) Land {
-	return Land{W: sim.MapW, H: sim.MapH, Tiles: t.Data}
+	return Land{X: t.X, Y: t.Y, W: t.W, H: t.H, Tiles: t.Data}
 }
 
 // kindOf sorts an object into the kinds that the map knows. ok is false for what is too

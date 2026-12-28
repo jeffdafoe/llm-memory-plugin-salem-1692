@@ -698,16 +698,16 @@ func TestHandleAdminObjectPromoteToStructure_Forbidden(t *testing.T) {
 // non-finite path (400) can't be reached through the JSON decoder (NaN/Inf
 // aren't valid JSON numbers), so it's exercised here alongside the bounds rule.
 func TestValidateObjectPosition(t *testing.T) {
-	if status, msg := validateObjectPosition(10, 10); msg != "" || status != 0 {
+	if status, msg := positionOnLand(sim.StartArea(), 10, 10); msg != "" || status != 0 {
 		t.Errorf("in-bounds: status=%d msg=%q, want (0, \"\")", status, msg)
 	}
 	for _, bad := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
-		if status, msg := validateObjectPosition(bad, 0); status != http.StatusBadRequest || msg == "" {
+		if status, msg := positionOnLand(sim.StartArea(), bad, 0); status != http.StatusBadRequest || msg == "" {
 			t.Errorf("non-finite %v: status=%d msg=%q, want 400 + msg", bad, status, msg)
 		}
 	}
-	farX := float64(sim.MapW-sim.PadX)*sim.TileSize + 1
-	if status, _ := validateObjectPosition(farX, 0); status != http.StatusUnprocessableEntity {
+	farX := float64(sim.StartMapW-sim.PadX)*sim.TileSize + 1
+	if status, _ := positionOnLand(sim.StartArea(), farX, 0); status != http.StatusUnprocessableEntity {
 		t.Errorf("off-map x: status=%d, want 422", status)
 	}
 }

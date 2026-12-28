@@ -237,6 +237,55 @@ func TestNumbers(t *testing.T) {
 	}
 }
 
+// The numbers of a village that has grown to the north and the west go on below 0.
+func TestNumbersBelowZero(t *testing.T) {
+	v, err := New(Land{X: -73, Y: -25, W: 300, H: 200, Tiles: bytes.Repeat([]byte{sim.TerrainLightGrass}, 300*200)}, []Thing{
+		{ID: "a", Kind: KindBuilding, Area: Rect{X: -30, Y: -12, W: 4, H: 3}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := Options{Scale: 5, Numbers: true}
+	p, err := v.Plan(o)
+	if err != nil || p.Part != (Rect{X: -73, Y: -25, W: 300, H: 200}) || p.Left < 3*digitStep {
+		t.Fatalf("%+v, %v", p, err)
+	}
+	img, err := v.Draw(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pixel := func(x, y int) image.Point { return image.Pt(p.Left+(x-p.Part.X)*p.Scale, p.Top+(y-p.Part.Y)*p.Scale) }
+	var columns []int
+	for x := p.Part.X; x < p.Part.X+p.Part.W; x++ {
+		at := pixel(x, p.Part.Y)
+		if img.ColorIndexAt(at.X, at.Y) == inkText && img.ColorIndexAt(at.X, at.Y+4) == inkText {
+			columns = append(columns, x)
+		}
+	}
+	if len(columns) < 3 || columns[0] < p.Part.X || columns[0] >= 0 || !slices.Contains(columns, 0) {
+		t.Errorf("lines at the columns %v", columns)
+	}
+	step := columns[1] - columns[0]
+	for i, x := range columns {
+		if x%step != 0 || x != columns[0]+i*step {
+			t.Errorf("lines at the columns %v, want each %d", columns, step)
+		}
+	}
+	// The minus is one dot high, left of the digits.
+	at := pixel(columns[0], p.Part.Y)
+	width := len(fmt.Sprint(columns[0])) * digitStep
+	minus := image.Pt(at.X-width/2+digitDot/2, digitDot+2*digitDot)
+	if img.ColorIndexAt(minus.X, minus.Y) != inkText || img.ColorIndexAt(minus.X, minus.Y-digitDot) == inkText {
+		t.Errorf("no minus before the number of column %d", columns[0])
+	}
+	if at := pixel(-28, -11); img.ColorIndexAt(at.X, at.Y) != inkBuilding {
+		t.Error("the building is not where it stands")
+	}
+	if _, err := v.Plan(Options{Part: Rect{X: -90, Y: 0, W: 10, H: 10}}); !errors.Is(err, ErrChoice) {
+		t.Errorf("a part west of the land: %v", err)
+	}
+}
+
 // The narrowest part still has room for its numbers: here one column, with rows of three
 // digits and a column of one, and the other way round.
 func TestNumbersOnANarrowPart(t *testing.T) {
@@ -521,11 +570,11 @@ func TestFromVillage(t *testing.T) {
 	objects["nothing"] = nil
 	structures := map[sim.StructureID]*sim.Structure{"00": {}, "05": {}, "15": {}}
 
-	v, err := FromVillage(&sim.Terrain{Data: make([]byte, sim.MapW*sim.MapH)}, assets, objects, structures)
+	v, err := FromVillage(&sim.Terrain{Area: sim.StartArea(), Data: make([]byte, sim.StartMapW*sim.StartMapH)}, assets, objects, structures)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w, h := v.Size(); w != sim.MapW || h != sim.MapH {
+	if w, h := v.Land().W, v.Land().H; w != sim.StartMapW || h != sim.StartMapH {
 		t.Errorf("the land is %d x %d", w, h)
 	}
 	x, y := sim.PadX, sim.PadY // world tile (0,0)
@@ -583,7 +632,7 @@ func TestCategoriesAreInTheCatalog(t *testing.T) {
 
 // How long one new picture takes, with its file: today's size, and the largest picture.
 func BenchmarkPNG(b *testing.B) {
-	for _, side := range []struct{ w, h int }{{sim.MapW, sim.MapH}, {MaxSide / DefaultScale, MaxSide / DefaultScale}} {
+	for _, side := range []struct{ w, h int }{{sim.StartMapW, sim.StartMapH}, {MaxSide / DefaultScale, MaxSide / DefaultScale}} {
 		b.Run(fmt.Sprintf("%dx%d", side.w, side.h), func(b *testing.B) {
 			rng := rand.New(rand.NewPCG(1, 2))
 			land := Land{W: side.w, H: side.h, Tiles: make([]byte, side.w*side.h)}

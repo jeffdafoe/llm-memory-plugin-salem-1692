@@ -47,7 +47,7 @@ func mustSaw(t *testing.T, f *integrationFixture, way string) {
 	}
 }
 
-func sawCell(x, y int) int { return (y+sim.PadY)*sim.MapW + x + sim.PadX }
+func sawCell(x, y int) int { return (y+sim.PadY)*sim.StartMapW + x + sim.PadX }
 
 // seedArcheryRange puts the Archery Range, the two ponds, the road between them and two
 // men, one of them where the stream will come, into a fresh database.
@@ -82,7 +82,7 @@ func seedArcheryRange(t *testing.T, f *integrationFixture) (land []byte) {
 		  VALUES ($1, -1383.95703125, -162.547607421875, $2, 'Archery Range', 'open', 7, 'wendy')`, []any{sawRange, sawArchery}},
 		{`INSERT INTO structure (id, display_name, snapshot_gen) VALUES ($1, 'Archery Range', 9)`, []any{sawRange}},
 		{`INSERT INTO village_terrain (id, width, height, data) VALUES (1, $1, $2, $3)
-		  ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, data = EXCLUDED.data`, []any{sim.MapW, sim.MapH, land}},
+		  ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, data = EXCLUDED.data`, []any{sim.StartMapW, sim.StartMapH, land}},
 		{`INSERT INTO actor (id, display_name, llm_memory_agent, current_x, current_y) VALUES
 		  ($1, 'Test Walker', 'test-walker', -10, -8), ($2, 'Test Loafer', 'test-loafer', -23, -13)`, []any{sawWalker, sawLoafer}},
 	} {

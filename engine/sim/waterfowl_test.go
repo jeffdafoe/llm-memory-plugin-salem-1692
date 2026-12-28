@@ -24,16 +24,16 @@ var pondMinX, pondMinY, pondMaxX, pondMaxY = sim.PadX + 20, sim.PadY + 20, sim.P
 // makePondTerrain returns all-grass terrain with the pond rectangle
 // painted shallow water.
 func makePondTerrain() *sim.Terrain {
-	data := make([]byte, sim.MapW*sim.MapH)
+	data := make([]byte, sim.StartMapW*sim.StartMapH)
 	for i := range data {
 		data[i] = sim.TerrainLightGrass
 	}
 	for y := pondMinY; y <= pondMaxY; y++ {
 		for x := pondMinX; x <= pondMaxX; x++ {
-			data[y*sim.MapW+x] = sim.TerrainShallowWater
+			data[y*sim.StartMapW+x] = sim.TerrainShallowWater
 		}
 	}
-	return &sim.Terrain{Data: data}
+	return &sim.Terrain{Area: sim.StartArea(), Data: data}
 }
 
 func seedDuckSprite(handles *mem.Handles) {
@@ -165,7 +165,7 @@ func TestWaterfowlRegionAndShore(t *testing.T) {
 			seen[p] = true
 		}
 		for _, p := range shore {
-			b := world.Terrain.Data[p.Y*sim.MapW+p.X]
+			b := world.Terrain.Data[p.Y*sim.StartMapW+p.X]
 			if b == sim.TerrainShallowWater || b == sim.TerrainDeepWater {
 				t.Errorf("shore tile (%d,%d) is water", p.X, p.Y)
 			}

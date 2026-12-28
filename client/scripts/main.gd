@@ -297,15 +297,9 @@ func _ready() -> void:
 
     camera.find_pc = func() -> Node2D: return world.placed_npcs.get(_pc_actor_id, null)
 
-    # Set camera bounds to match the terrain (2x scaled = 32px per tile)
-    # Terrain extends into negative tile coordinates, so bounds start negative.
-    # pad_x/pad_y live on World — asymmetric after ZBBS-041 (more space north).
-    camera.map_bounds = Rect2(
-        -world.pad_x * 32, -world.pad_y * 32,
-        world.map_width * 32, world.map_height * 32
-    )
-
-    world.edge_changed.connect(func() -> void: camera.view_limits = world.village_edge.limits)
+    # The camera stops where the land ends, also when other land has come.
+    _fit_camera_to_land()
+    world.edge_changed.connect(_fit_camera_to_land)
 
     # Center camera on the village crossroads (same position as always)
     camera.position = Vector2(40 * 32.0, 22 * 32.0)
@@ -341,6 +335,15 @@ func _ready() -> void:
     _fill_loading_bar(_LAMP_BAR_STARTED)
     Catalog.catalog_loaded.connect(_fill_loading_bar.bind(_LAMP_BAR_CATALOG))
     world.village_loaded.connect(_fill_loading_bar.bind(_LAMP_BAR_VILLAGE))
+
+## Set the camera's bounds to the land (2x scaled = 32px per tile). It begins north and
+## west of world (0,0), so the bounds start negative.
+func _fit_camera_to_land() -> void:
+    camera.map_bounds = Rect2(
+        -world.pad_x * 32, -world.pad_y * 32,
+        world.map_width * 32, world.map_height * 32
+    )
+    camera.view_limits = world.village_edge.limits
 
 func _on_auth_ready() -> void:
     if Auth.authenticated:

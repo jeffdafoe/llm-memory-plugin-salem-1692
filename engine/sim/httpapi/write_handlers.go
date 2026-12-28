@@ -143,7 +143,7 @@ func (s *Server) handlePCMove(w http.ResponseWriter, r *http.Request) {
 		}
 		cmd = moveToLivestockPCCommand(user.Username, sim.ActorID(req.Destination.ActorID))
 	} else {
-		dest, status, msg := buildMoveDestination(req.Destination)
+		dest, status, msg := buildMoveDestination(s.landArea(), req.Destination)
 		if msg != "" {
 			writeError(w, status, msg)
 			return
@@ -231,7 +231,7 @@ func enterOrKnockPCCommand(username string, structureID sim.StructureID, leaveHu
 // sim.MoveDestination. On rejection it returns a non-empty msg with the HTTP
 // status to use (400 for a malformed/empty payload, 422 for an out-of-bounds
 // tile — well-formed but unreachable).
-func buildMoveDestination(d moveDestinationRequest) (sim.MoveDestination, int, string) {
+func buildMoveDestination(land sim.Area, d moveDestinationRequest) (sim.MoveDestination, int, string) {
 	switch sim.MoveDestinationKind(d.Kind) {
 	case sim.MoveDestinationPosition:
 		if d.Position == nil {
@@ -243,7 +243,7 @@ func buildMoveDestination(d moveDestinationRequest) (sim.MoveDestination, int, s
 		if d.ObjectID != "" {
 			return sim.MoveDestination{}, http.StatusBadRequest, "position destination must not include object_id"
 		}
-		if d.Position.X < 0 || d.Position.X >= sim.MapW || d.Position.Y < 0 || d.Position.Y >= sim.MapH {
+		if !land.Has(d.Position.X, d.Position.Y) {
 			return sim.MoveDestination{}, http.StatusUnprocessableEntity, "position is outside the map"
 		}
 		return sim.NewPositionDestination(sim.Position{X: d.Position.X, Y: d.Position.Y}), 0, ""
@@ -746,7 +746,7 @@ func (s *Server) handleAdminObjectCreate(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "attached_to must be non-empty when provided")
 		return
 	}
-	if status, msg := validateObjectPosition(req.X, req.Y); msg != "" {
+	if status, msg := s.validateObjectPosition(req.X, req.Y); msg != "" {
 		writeError(w, status, msg)
 		return
 	}
@@ -832,7 +832,7 @@ func (s *Server) handleAdminObjectMove(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "object_id is required")
 		return
 	}
-	if status, msg := validateObjectPosition(req.X, req.Y); msg != "" {
+	if status, msg := s.validateObjectPosition(req.X, req.Y); msg != "" {
 		writeError(w, status, msg)
 		return
 	}
@@ -872,22 +872,28 @@ func (s *Server) handleAdminObjectMove(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, adminObjectMoveResponse{ID: string(out.ID), X: out.X, Y: out.Y})
 }
 
+// landArea is where the village's land lies, from the published snapshot.
+func (s *Server) landArea() sim.Area {
+	if snap := s.world.Published(); snap != nil {
+		return snap.Terrain.Where()
+	}
+	return sim.StartArea()
+}
+
 // validateObjectPosition checks an object move target. Objects live in absolute
-// world-pixel coordinates: the renderable grid spans tiles [0, MapW) × [0, MapH)
-// and world (0,0) sits at tile (PadX, PadY), so world-pixel x = (tile-PadX)*
-// TileSize. The full padded grid therefore covers [-PadX*TileSize,
-// (MapW-PadX)*TileSize] in x and the PadY/MapH analog in y; a target outside
-// that rectangle would place the object off the map (422). A non-finite
-// coordinate is a malformed request (400). Returns (0, "") when valid.
-func validateObjectPosition(x, y float64) (int, string) {
+// world-pixel coordinates; a target outside the village's land would place the object
+// off the map (422). A non-finite coordinate is a malformed request (400). Returns
+// (0, "") when valid.
+func (s *Server) validateObjectPosition(x, y float64) (int, string) {
+	return positionOnLand(s.landArea(), x, y)
+}
+
+func positionOnLand(land sim.Area, x, y float64) (int, string) {
 	if math.IsNaN(x) || math.IsNaN(y) || math.IsInf(x, 0) || math.IsInf(y, 0) {
 		return http.StatusBadRequest, "position must be a finite coordinate"
 	}
-	minX := -float64(sim.PadX) * sim.TileSize
-	maxX := float64(sim.MapW-sim.PadX) * sim.TileSize
-	minY := -float64(sim.PadY) * sim.TileSize
-	maxY := float64(sim.MapH-sim.PadY) * sim.TileSize
-	if x < minX || x > maxX || y < minY || y > maxY {
+	from, to := land.Pixels()
+	if x < from.X || x > to.X || y < from.Y || y > to.Y {
 		return http.StatusUnprocessableEntity, "position is outside the map"
 	}
 	return 0, ""

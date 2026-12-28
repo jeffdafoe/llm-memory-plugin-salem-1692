@@ -55,11 +55,11 @@ func TestEnRouteLinePlaceResolvesByMoveTo(t *testing.T) {
 	// The same name, exactly as shown, through the move_to command in a world where
 	// the house is nearer to him than the farm.
 	repo, handles := mem.NewRepository()
-	grass := make([]byte, sim.MapW*sim.MapH)
+	grass := make([]byte, sim.StartMapW*sim.StartMapH)
 	for i := range grass {
 		grass[i] = sim.TerrainLightGrass
 	}
-	handles.Terrain.Seed(&sim.Terrain{Data: grass})
+	handles.Terrain.Seed(&sim.Terrain{Area: sim.StartArea(), Data: grass})
 	handles.Assets.Seed(leftShopAssets())
 	at := func(x, y int) sim.WorldPos {
 		return sim.WorldPos{X: float64(x-sim.PadX) * sim.TileSize, Y: float64(y-sim.PadY) * sim.TileSize}

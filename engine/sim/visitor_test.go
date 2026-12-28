@@ -23,11 +23,11 @@ var visitorSpawnDaytime = time.Date(2026, 7, 15, 20, 0, 0, 0, time.UTC)
 // every tile is a road, so pickVisitorEdgeTile finds candidates at depth 0
 // on every edge and FindPathToAdjacent always succeeds.
 func makeAllDirtTerrain() *sim.Terrain {
-	data := make([]byte, sim.MapW*sim.MapH)
+	data := make([]byte, sim.StartMapW*sim.StartMapH)
 	for i := range data {
 		data[i] = sim.TerrainDirt
 	}
-	return &sim.Terrain{Data: data}
+	return &sim.Terrain{Area: sim.StartArea(), Data: data}
 }
 
 // TestExtractSurname covers the surname-extraction helper used by the
@@ -851,7 +851,7 @@ func TestVisitorArrivesAndLeavesByAWalledInTavern(t *testing.T) {
 		t.Fatal("the departing visitor has no planned walk to the map edge")
 	}
 	end := mi.Path[len(mi.Path)-1]
-	if end.X != 0 && end.X != sim.MapW-1 && end.Y != 0 && end.Y != sim.MapH-1 {
+	if end.X != 0 && end.X != sim.StartMapW-1 && end.Y != 0 && end.Y != sim.StartMapH-1 {
 		t.Errorf("the exit walk ends at %v, not on the map edge", end)
 	}
 }

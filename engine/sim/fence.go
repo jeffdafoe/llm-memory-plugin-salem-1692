@@ -94,14 +94,18 @@ var ErrFenceTileBlocked = errors.New("fence tile blocked")
 var ErrFenceRunNotFound = errors.New("fence run not found")
 
 // FenceTileBlocked carries the first offending tile of a refused run. Tile is the
-// padded grid tile ((-1,-1) when a corner is off the grid and there is no tile
-// to name); X/Y are world pixels — the tile's top-left, or the clamped corner.
+// tile's number; X/Y are world pixels — the tile's top-left, or the clamped corner
+// when a corner is off the map and there is no tile to name (OffMap).
 type FenceTileBlocked struct {
-	Tile TilePos
-	X, Y float64
+	Tile   TilePos
+	OffMap bool
+	X, Y   float64
 }
 
 func (e *FenceTileBlocked) Error() string {
+	if e.OffMap {
+		return fmt.Sprintf("%v: off the map", ErrFenceTileBlocked)
+	}
 	return fmt.Sprintf("%v at tile (%d,%d)", ErrFenceTileBlocked, e.Tile.X, e.Tile.Y)
 }
 
@@ -202,10 +206,7 @@ func fenceRunTiles(a, b TilePos) []TilePos {
 // the same tile — which is what the obstacle stamp keys on. An anchor_y of 1.0
 // would land on the next tile's top edge, so the asset is authored below it.
 func fenceSegmentPos(t TilePos, asset *Asset) WorldPos {
-	origin := WorldPos{
-		X: float64(t.X-PadX) * TileSize,
-		Y: float64(t.Y-PadY) * TileSize,
-	}
+	origin := t.Origin()
 	return WorldPos{
 		X: origin.X + asset.AnchorX*TileSize,
 		Y: origin.Y + asset.AnchorY*TileSize,
@@ -213,22 +214,19 @@ func fenceSegmentPos(t TilePos, asset *Asset) WorldPos {
 }
 
 // fenceCornerTile converts one drag corner from world pixels to its padded
-// grid tile, refusing a corner off the grid with *FenceTileBlocked. The
+// tile, refusing a corner off the village's land with *FenceTileBlocked. The
 // pixel range is checked BEFORE the float→int conversion in WorldPos.Tile():
 // a finite value beyond the int range converts implementation-specifically in
 // Go, so a tile-side bounds check alone is not a reliable guard for a direct
 // engine caller. Off-grid corners report the clamped pixel position rather
 // than a tile, since there is no tile to name.
-func fenceCornerTile(x, y float64) (TilePos, error) {
-	minX := -float64(PadX) * TileSize
-	maxX := float64(MapW-PadX) * TileSize
-	minY := -float64(PadY) * TileSize
-	maxY := float64(MapH-PadY) * TileSize
-	if x < minX || x >= maxX || y < minY || y >= maxY {
+func fenceCornerTile(land Area, x, y float64) (TilePos, error) {
+	from, to := land.Pixels()
+	if x < from.X || x >= to.X || y < from.Y || y >= to.Y {
 		return TilePos{}, &FenceTileBlocked{
-			Tile: TilePos{X: -1, Y: -1},
-			X:    math.Max(minX, math.Min(x, maxX)),
-			Y:    math.Max(minY, math.Min(y, maxY)),
+			OffMap: true,
+			X:      math.Max(from.X, math.Min(x, to.X)),
+			Y:      math.Max(from.Y, math.Min(y, to.Y)),
 		}
 	}
 	return WorldPos{X: x, Y: y}.Tile(), nil
@@ -436,11 +434,11 @@ func PlaceFenceRun(assetID AssetID, x1, y1, x2, y2 float64, placedBy string) Com
 			// fenceRunTiles allocate an enormous slice or overflow the
 			// width/height arithmetic. A corner off the grid is a blocked tile
 			// — the same answer the per-tile walk check would give.
-			a, err := fenceCornerTile(x1, y1)
+			a, err := fenceCornerTile(w.Terrain.Where(), x1, y1)
 			if err != nil {
 				return nil, err
 			}
-			b, err := fenceCornerTile(x2, y2)
+			b, err := fenceCornerTile(w.Terrain.Where(), x2, y2)
 			if err != nil {
 				return nil, err
 			}
@@ -462,11 +460,8 @@ func PlaceFenceRun(assetID AssetID, x1, y1, x2, y2 float64, placedBy string) Com
 					continue
 				}
 				if !grid.CanWalk(t.X, t.Y) {
-					return nil, &FenceTileBlocked{
-						Tile: t,
-						X:    float64(t.X-PadX) * TileSize,
-						Y:    float64(t.Y-PadY) * TileSize,
-					}
+					at := t.Origin()
+					return nil, &FenceTileBlocked{Tile: t, X: at.X, Y: at.Y}
 				}
 				fresh = append(fresh, t)
 			}

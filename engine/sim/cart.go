@@ -197,12 +197,29 @@ func (c *Cart) heading() cartHeading {
 	return cartAnyway
 }
 
-// Valid reports whether a cart from outside the engine is one it can have.
+// Valid reports whether a cart from outside the engine is one it can have. If its places
+// are on the map is for standsOn to say.
 func (c *Cart) Valid() bool {
-	if c.Home != nil && (!inCartMap(c.Home.At) || (&Cart{Facing: c.Home.Facing}).heading() == cartAnyway) {
+	if c.Home != nil && (&Cart{Facing: c.Home.Facing}).heading() == cartAnyway {
 		return false
 	}
-	return c.ID != "" && cartBuilds[c.Kind] != nil && c.heading() != cartAnyway && inCartMap(c.At) && cartBuilds[c.Kind].carries(c.Load)
+	return c.ID != "" && cartBuilds[c.Kind] != nil && c.heading() != cartAnyway && cartBuilds[c.Kind].carries(c.Load)
+}
+
+// standsOn reports whether the cart's place and its home are on this land.
+func (c *Cart) standsOn(land Area) bool {
+	return land.holdsBlock(c.At) && (c.Home == nil || land.holdsBlock(c.Home.At))
+}
+
+// dropCartsOffTheMap leaves out a saved cart that no tile of the land is under, at the
+// start of the engine. No way could be found for it.
+func (w *World) dropCartsOffTheMap() {
+	for id, c := range w.Environment.Carts {
+		if !c.standsOn(w.Terrain.Where()) {
+			log.Printf("sim/cart: the cart %s at %v is not on the map and is left out", id, c.At)
+			delete(w.Environment.Carts, id)
+		}
+	}
 }
 
 func (b *cartBuild) carries(load CartLoad) bool {
@@ -786,7 +803,7 @@ func lookAheadOfCart(w *World, driver ActorID, c *Cart, trip *cartOnTheRoad, ahe
 	if err != nil {
 		return false, false, false, err
 	}
-	people := cartFolkGround(standingFolk(w, driver))
+	people := cartFolkGround(ground.Area, standingFolk(w, driver))
 	rig := rigOf(w, c).clone()
 	things, thingsNow, who, whoNow := map[GridPoint]bool{}, map[GridPoint]bool{}, map[GridPoint]bool{}, map[GridPoint]bool{}
 	rig.touches(ground, thingsNow)

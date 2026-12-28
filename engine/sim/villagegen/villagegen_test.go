@@ -76,7 +76,7 @@ func loadVillage(t testing.TB) Map {
 	}
 	old := false
 	m := Map{
-		Terrain: &sim.Terrain{},
+		Terrain: &sim.Terrain{Area: sim.StartArea()},
 		Assets:  map[sim.AssetID]*sim.Asset{},
 		Objects: map[sim.VillageObjectID]*sim.VillageObject{},
 		Actors:  map[sim.ActorID]*sim.Actor{},

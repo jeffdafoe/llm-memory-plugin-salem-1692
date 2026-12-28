@@ -46,7 +46,7 @@ func lotsSQL(t *testing.T, way string) string {
 	return string(b)
 }
 
-func lotsCell(x, y int) int { return (y+sim.PadY)*sim.MapW + x + sim.PadX }
+func lotsCell(x, y int) int { return (y+sim.PadY)*sim.StartMapW + x + sim.PadX }
 
 // lotsMoat is the tiles of the moat, by the migration; live, that is checked by it.
 func lotsMoat(t *testing.T) (tiles [][2]int) {
@@ -114,7 +114,7 @@ func seedMansion(t *testing.T, f *integrationFixture) (land []byte) {
 		  SELECT id, 'hunger', -1, 3, 3, 'periodic', 24, 'raspberries', 7 FROM village_object WHERE display_name = 'Raspberry Bush'`, nil},
 		{`INSERT INTO structure (id, display_name, snapshot_gen) VALUES ($1, 'Large Mansion', 9)`, []any{lotsMansion}},
 		{`INSERT INTO village_terrain (id, width, height, data) VALUES (1, $1, $2, $3)
-		  ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, data = EXCLUDED.data`, []any{sim.MapW, sim.MapH, land}},
+		  ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, data = EXCLUDED.data`, []any{sim.StartMapW, sim.StartMapH, land}},
 		{`INSERT INTO actor (id, display_name, llm_memory_agent, current_x, current_y) VALUES
 		  ($1, 'Test Walker', 'test-walker', 50, 22), ($2, 'Duck', NULL, 80, 38), ($3, 'Test Loafer', 'test-loafer', 76, 48), ($4, 'Duck', NULL, 76, 22)`, []any{lotsWalker, lotsDuck, lotsLoafer, lotsDuck2}},
 	} {
@@ -230,7 +230,7 @@ func TestHouseLotsOnTheOldMap_Integration(t *testing.T) {
 	const w, h, padX, padY = 220, 180, 60, 112
 	var old []byte
 	for y := range h {
-		start := (y+sim.PadY-padY)*sim.MapW + sim.PadX - padX
+		start := (y+sim.PadY-padY)*sim.StartMapW + sim.PadX - padX
 		old = append(old, land[start:start+w]...)
 	}
 	if _, err := f.Pool.Exec(t.Context(), `UPDATE village_terrain SET width = $1, height = $2, data = $3`, w, h, old); err != nil {

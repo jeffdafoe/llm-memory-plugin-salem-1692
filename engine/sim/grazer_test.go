@@ -32,12 +32,12 @@ func gateTestAsset() *sim.Asset {
 // sprite (grazer+ambient) and one decorative cow at tile pos.
 func buildGrazerWorld(t *testing.T, pos sim.TilePos) *sim.World {
 	t.Helper()
-	data := make([]byte, sim.MapW*sim.MapH)
+	data := make([]byte, sim.StartMapW*sim.StartMapH)
 	for i := range data {
 		data[i] = sim.TerrainLightGrass
 	}
 	repo, handles := mem.NewRepository()
-	handles.Terrain.Seed(&sim.Terrain{Data: data})
+	handles.Terrain.Seed(&sim.Terrain{Area: sim.StartArea(), Data: data})
 	handles.Assets.Seed(map[sim.AssetID]*sim.Asset{
 		fenceTestAssetID: fenceTestAsset(),
 		gateAssetID:      gateTestAsset(),
@@ -133,8 +133,8 @@ func TestGrazerWalkGrid(t *testing.T) {
 			t.Error("fence corner should be impassable on both grids")
 		}
 		diff := 0
-		for y := 0; y < sim.MapH; y++ {
-			for x := 0; x < sim.MapW; x++ {
+		for y := 0; y < sim.StartMapH; y++ {
+			for x := 0; x < sim.StartMapW; x++ {
 				if std.CostAt(x, y) != grz.CostAt(x, y) {
 					diff++
 				}

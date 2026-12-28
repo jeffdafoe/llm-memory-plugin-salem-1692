@@ -34,8 +34,8 @@ var _upload_pending: bool = false
 
 # Map data reference — set by world.gd via _sync_renderer
 var map_data: Array = []
-var map_width: int = 260
-var map_height: int = 204
+var map_width: int = 0
+var map_height: int = 0
 
 # Tile offset (array index to world position); overwritten from world.gd
 var pad_x: int = 0

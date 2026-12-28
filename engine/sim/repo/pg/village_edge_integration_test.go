@@ -27,15 +27,15 @@ func onFoot(t *testing.T, f *integrationFixture) (*sim.WalkGrid, []bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen := make([]bool, sim.MapW*sim.MapH)
+	seen := make([]bool, sim.StartMapW*sim.StartMapH)
 	queue := []sim.GridPoint{sim.VillageTile{X: 40, Y: 25}.Grid()} // the road south of the well
 	for len(queue) > 0 {
 		p := queue[0]
 		queue = queue[1:]
-		if !grid.CanWalk(p.X, p.Y) || seen[p.Y*sim.MapW+p.X] {
+		if !grid.CanWalk(p.X, p.Y) || seen[p.Y*sim.StartMapW+p.X] {
 			continue
 		}
-		seen[p.Y*sim.MapW+p.X] = true
+		seen[p.Y*sim.StartMapW+p.X] = true
 		queue = append(queue, sim.GridPoint{X: p.X + 1, Y: p.Y}, sim.GridPoint{X: p.X - 1, Y: p.Y}, sim.GridPoint{X: p.X, Y: p.Y + 1}, sim.GridPoint{X: p.X, Y: p.Y - 1})
 	}
 	return grid, seen
@@ -47,14 +47,14 @@ func TestIntegration_VillageEdge(t *testing.T) {
 	execAll(t, f, down) // a new install has had the up
 	w, before := readLand(t, f)
 	_, had := onFoot(t, f)
-	if w != sim.MapW || bytes.IndexByte(before, sim.TerrainThickWoods) >= 0 {
+	if w != sim.StartMapW || bytes.IndexByte(before, sim.TerrainThickWoods) >= 0 {
 		t.Fatalf("%d columns, or woods left after the down", w)
 	}
 	// Somebody in the west of the map, where the woods come, and somebody on the square.
 	execAll(t, f, `WITH two AS (SELECT id, row_number() OVER (ORDER BY id::text) AS n FROM actor ORDER BY id::text LIMIT 2)
 		UPDATE actor a SET current_x = CASE n WHEN 1 THEN -98 ELSE 40 END, current_y = CASE n WHEN 1 THEN -36 ELSE 21 END FROM two WHERE two.id = a.id`, up)
 	_, land := readLand(t, f)
-	if err := (&sim.Terrain{Data: land}).Validate(); err != nil {
+	if err := (&sim.Terrain{Area: sim.StartArea(), Data: land}).Validate(); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(t, f, `SELECT count(*) FROM actor WHERE current_x = 40 AND current_y = 21`); n == 0 {
@@ -94,14 +94,14 @@ func TestIntegration_VillageEdge(t *testing.T) {
 	sides := map[string]bool{}
 	for i, v := range land {
 		x, y := i%w, i/w
-		if x > 0 && y > 0 && x < w-1 && y < sim.MapH-1 {
+		if x > 0 && y > 0 && x < w-1 && y < sim.StartMapH-1 {
 			continue
 		}
 		side := "east"
 		switch {
 		case y == 0:
 			side = "north"
-		case y == sim.MapH-1:
+		case y == sim.StartMapH-1:
 			side = "south"
 		case x == 0:
 			side = "west"
@@ -115,7 +115,7 @@ func TestIntegration_VillageEdge(t *testing.T) {
 			near := false
 			for dy := -2; dy <= 2; dy++ {
 				for dx := -2; dx <= 2; dx++ {
-					if nx, ny := x+dx, y+dy; nx >= 0 && ny >= 0 && nx < w && ny < sim.MapH {
+					if nx, ny := x+dx, y+dy; nx >= 0 && ny >= 0 && nx < w && ny < sim.StartMapH {
 						n := land[ny*w+nx]
 						near = near || n == sim.TerrainDirt || n == sim.TerrainShallowWater || n == sim.TerrainDeepWater
 					}
@@ -147,7 +147,7 @@ func TestIntegration_VillageEdge(t *testing.T) {
 	grass := func(b byte) bool { return b == sim.TerrainLightGrass || b == sim.TerrainDarkGrass }
 	for i := range land {
 		x, y, was, now := i%w, i/w, before[i], land[i]
-		river := y >= sim.MapH-8 && x >= 145 && x < 182
+		river := y >= sim.StartMapH-8 && x >= 145 && x < 182
 		if was == now || now == sim.TerrainThickWoods && grass(was) || x >= 238 && (now == sim.TerrainDirt || grass(was) && grass(now)) || river {
 			continue
 		}
@@ -155,7 +155,7 @@ func TestIntegration_VillageEdge(t *testing.T) {
 	}
 	// The striped grass is mixed: no long run of one kind goes in to the edge.
 	striped := 0
-	for y := range sim.MapH {
+	for y := range sim.StartMapH {
 		same := true
 		for x := 242; x < w; x++ {
 			same = same && before[y*w+x] == before[y*w+242] && grass(before[y*w+x])
@@ -196,7 +196,7 @@ func TestIntegration_VillageEdge(t *testing.T) {
 	}
 	execAll(t, f, up)
 	_, land = readLand(t, f)
-	for i := (sim.MapH - 8) * w; i < len(land); i++ {
+	for i := (sim.StartMapH - 8) * w; i < len(land); i++ {
 		if x := i % w; x >= 145 && x <= 182 && land[i] != before[i] && land[i] != sim.TerrainThickWoods {
 			t.Fatalf("the river goes on at tile (%d, %d) with a tree beside it", x, i/w)
 		}

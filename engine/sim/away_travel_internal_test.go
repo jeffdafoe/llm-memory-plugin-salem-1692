@@ -472,16 +472,16 @@ func TestAway_SentFor(t *testing.T) {
 // TestAway_ComesInOnTheRoad: he stands on the road at the edge of the map, outdoors.
 func TestAway_ComesInOnTheRoad(t *testing.T) {
 	w, john, _, _ := awayTown(t)
-	w.Terrain = &Terrain{Data: make([]byte, MapW*MapH)}
+	w.Terrain = &Terrain{Area: StartArea(), Data: make([]byte, StartMapW*StartMapH)}
 	for i := range w.Terrain.Data {
 		w.Terrain.Data[i] = TerrainLightGrass
 	}
-	for x := range MapW { // a road from the west edge to the east one
-		w.Terrain.Data[60*MapW+x] = TerrainDirt
+	for x := range StartMapW { // a road from the west edge to the east one
+		w.Terrain.Data[60*StartMapW+x] = TerrainDirt
 	}
 	awayDo(t, w, SendAway("john", 0, nil, awayNow))
 	awayDo(t, w, BringBack("john", awayNow))
-	if john.Pos.Y != 60 || (john.Pos.X >= VisitorEdgeScanMaxDepth && john.Pos.X < MapW-VisitorEdgeScanMaxDepth) || john.InsideStructureID != "" {
+	if john.Pos.Y != 60 || (john.Pos.X >= VisitorEdgeScanMaxDepth && john.Pos.X < StartMapW-VisitorEdgeScanMaxDepth) || john.InsideStructureID != "" {
 		t.Errorf("he stands at %v in %q, want him on the road at the edge", john.Pos, john.InsideStructureID)
 	}
 	if _, out := w.outdoorActors["john"]; !out {

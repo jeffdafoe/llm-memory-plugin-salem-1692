@@ -36,7 +36,7 @@ func TestTavernExteriorMigration_Integration(t *testing.T) {
 
 	// The live ground (2026-12-25): the road on rows 21 to 23, the stone path down to it.
 	land := terrainBlob(sim.TerrainLightGrass)
-	cell := func(x, y int) int { return (y+sim.PadY)*sim.MapW + x + sim.PadX }
+	cell := func(x, y int) int { return (y+sim.PadY)*sim.StartMapW + x + sim.PadX }
 	for x := 38; x <= 61; x++ {
 		for y := 21; y <= 23; y++ {
 			land[cell(x, y)] = sim.TerrainDirt
@@ -63,7 +63,7 @@ func TestTavernExteriorMigration_Integration(t *testing.T) {
 		   ('`+inWall+`', 'Test Walker', 'test-walker', 54, 16), ('`+atPile+`', 'Test Loafer', 'test-loafer', 52, 9)`,
 		`INSERT INTO actor (id, display_name, llm_memory_agent, current_x, current_y, inside_structure_id) VALUES ('`+inside+`', 'Test Guest', 'test-guest', 48, 21, '`+tavern+`')`)
 	if _, err := f.Pool.Exec(t.Context(), `INSERT INTO village_terrain (id, width, height, data) VALUES (1, $1, $2, $3)
-		ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, data = EXCLUDED.data`, sim.MapW, sim.MapH, land); err != nil {
+		ON CONFLICT (id) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, data = EXCLUDED.data`, sim.StartMapW, sim.StartMapH, land); err != nil {
 		t.Fatal(err)
 	}
 	seedBuryingWorldState(t, f)

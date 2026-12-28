@@ -30,7 +30,7 @@ func stopsAtPost(post Position) map[GridPoint]int {
 func roomAtPost(ground *cartGround, build *cartBuild, post Position) map[GridPoint]int {
 	fits, room := map[GridPoint]int{}, map[GridPoint]int{}
 	for p, price := range stopsAtPost(post) {
-		if !inCartMap(p) || !ground.fits(p) {
+		if !ground.fits(p) {
 			continue
 		}
 		fits[p] = price
