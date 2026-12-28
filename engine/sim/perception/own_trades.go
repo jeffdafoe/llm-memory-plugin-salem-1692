@@ -46,7 +46,11 @@ func buildNamedAbsent(snap *sim.Snapshot, subjectID sim.ActorID, subject *sim.Ac
 	if q := p.CourtQuestion; q != nil {
 		texts = append(texts, q.Text)
 		for _, d := range q.Dealings {
-			skip[d.With] = true
+			// Not a traveler's: that list has only what the subject bought of them. What
+			// they bought is on their own rows, which have no id (LoadDealings).
+			if !sim.IsVisitorActorID(d.With) {
+				skip[d.With] = true
+			}
 		}
 	}
 	if len(texts) == 0 {
@@ -65,6 +69,9 @@ func buildNamedAbsent(snap *sim.Snapshot, subjectID sim.ActorID, subject *sim.Ac
 // before this prompt was built. It stands in the recent conversation only. The turn
 // answers it and its own warrant is then dropped (discharged_keys.go), so no later turn
 // has it as new.
+//
+// A line that woke nobody, because it was said to somebody else while the court sat or at
+// a Tavern party, counts only if it comes after the wake. The subject owes it no answer.
 func speechAfterTheWake(p *Payload) []string {
 	var woken time.Time
 	for _, w := range p.Warrants {

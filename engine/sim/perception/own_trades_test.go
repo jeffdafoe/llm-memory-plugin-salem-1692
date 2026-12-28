@@ -161,6 +161,9 @@ func TestNamedAbsent(t *testing.T) {
 			s.snap.Actors["anne"] = &sim.ActorSnapshot{Kind: sim.KindNPCShared, DisplayName: "Anne Crane"}
 		}, says("Is that the Crane wood?")}, nil},
 		{"a line that an earlier turn has had", []func(*scene){ring("marsh", -time.Minute, "I asked after Whitcombe."), says("Well?")}, nil},
+		{"a line between two wakes, said to somebody else", []func(*scene){says("Good day."), ring("marsh", -time.Millisecond, "Whitcombe was here."), func(s *scene) {
+			s.warrants = append(s.warrants, sim.WarrantMeta{TriggerActorID: "marsh", OccurredAt: s.snap.PublishedAt.Add(-time.Hour), Reason: sim.BasicWarrantReason{K: sim.WarrantKindNPCSpoke}})
+		}}, nil},
 		{"a line that came after the wake", []func(*scene){says("Well?"), ring("marsh", time.Millisecond, "It is about Whitcombe.")}, []string{"Master Whitcombe"}},
 		{"his own words after the wake", []func(*scene){says("Well?"), ring("josiah", time.Millisecond, "It is about Whitcombe.")}, nil},
 		{"a turn that nobody's words began", []func(*scene){ring("marsh", 0, "I asked after Whitcombe."), func(s *scene) {
@@ -178,6 +181,10 @@ func TestNamedAbsent(t *testing.T) {
 		{"his question, which brings the smith's dealings along", []func(*scene){func(s *scene) {
 			s.snap.Actors["josiah"].CourtQuestion = &sim.CourtQuestionSnapshot{ID: 1, Text: "Josiah Thorne, what did you buy of Master Whitcombe, and what of Ezekiel Crane?",
 				Dealings: []sim.CourtDealings{{With: "ezekiel", Name: "Ezekiel Crane", Lines: []string{"x"}}}}
+		}}, []string{"Master Whitcombe"}},
+		{"his question in a case against the traveler himself", []func(*scene){func(s *scene) {
+			s.snap.Actors["josiah"].CourtQuestion = &sim.CourtQuestionSnapshot{ID: 1, Text: "Josiah Thorne, what did you buy of Master Whitcombe?",
+				Dealings: []sim.CourtDealings{{With: whitcombeID(), Name: tradeCarter, Lines: []string{"x"}}}}
 		}}, []string{"Master Whitcombe"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {

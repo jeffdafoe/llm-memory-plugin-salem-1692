@@ -93,6 +93,7 @@ func TestOwnTradesFrom_EachRow(t *testing.T) {
 		{"a row without an id is no resident's", ezekiel, ActionTypeSettled, settled(SettlementSale, "Ezekiel Crane", "", "x"), ""},
 		{"a longer name", whitcombe, ActionTypeSettled, settled(SettlementSale, "Master Whitcomber the carter", "", "x"), ""},
 		{"the same man under another calling", whitcombe, ActionTypeSettled, settled(SettlementSale, "Master Whitcombe the nail-buyer", "", "nails"), "nails"},
+		{"a traveler's `paid` row without an id", whitcombe, ActionTypePaid, bought(map[string]any{"recipient": ownTradesCarter, "recipient_actor_id": nil}), ""},
 		{"another kind of row", ezekiel, ActionTypeHired, bought(nil), ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -1,6 +1,8 @@
 package sim
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -153,6 +155,23 @@ func TestSettleCarterBuyLeg_HolderGetsSettledRow(t *testing.T) {
 	}
 	if _, ok := p["counterparty_actor_id"]; ok {
 		t.Errorf("payload = %+v, want no id for the visitor carter", p)
+	}
+	// Asked about him afterwards, she reads the sale from this row (LLM-1601).
+	larkin, ok := VisitorPersonaByName("Asa Larkin")
+	if !ok {
+		t.Fatal("Asa Larkin is not a visitor persona")
+	}
+	raw, err := json.Marshal(p) // as it comes out of the database
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := CourtRecordRow{At: rows[0].OccurredAt, ActorID: "liz", Kind: ActionTypeSettled}
+	if err := json.Unmarshal(raw, &row.Payload); err != nil {
+		t.Fatal(err)
+	}
+	read := OwnTradesFrom([]CourtRecordRow{row}, []TradePartner{{ID: larkin.ID, Name: larkin.Name, Traveler: true}}, w.ItemKinds, time.UTC, carterNow.Add(time.Hour))
+	if len(read) != 1 || len(read[0].Lines) != 1 || !strings.HasSuffix(read[0].Lines[0], ": "+want) {
+		t.Errorf("she reads %+v, want %q", read, want)
 	}
 	// The carter's own paid row is unchanged: still exactly one.
 	if n := len(durableOfType(sink.rows, ActionTypePaid)); n != 1 {

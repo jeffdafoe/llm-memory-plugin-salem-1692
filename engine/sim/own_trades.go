@@ -3,7 +3,6 @@ package sim
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -77,9 +76,9 @@ func OwnTradesFrom(rows []CourtRecordRow, people []TradePartner, kinds map[ItemK
 }
 
 // inRow reports whether p is the other person of one of the villager's own rows, and the
-// name the row has for them. An id in the row decides. A `settled` row has no id for a
-// traveler (RecordPassiveSettlement), only the name with the calling of that visit:
-// "Master Whitcombe the carter".
+// name the row has for them. An id in the row decides, and every `paid` row has one. A
+// `settled` row has none for a traveler (RecordPassiveSettlement), only the name with the
+// calling of that visit: "Master Whitcombe the carter".
 func (p TradePartner) inRow(r CourtRecordRow) (name string, ok bool) {
 	idKey, nameKey := "recipient_actor_id", "recipient"
 	if r.Kind == ActionTypeSettled {
@@ -92,11 +91,14 @@ func (p TradePartner) inRow(r CourtRecordRow) (name string, ok bool) {
 	if id := rowText(r, idKey); id != "" {
 		return name, ActorID(id) == p.ID
 	}
-	return name, p.Traveler && (name == p.Name || strings.HasPrefix(name, p.Name+" the "))
+	return name, r.Kind == ActionTypeSettled && p.Traveler && personaNameFromDisplayName(name) == p.Name
 }
 
 // ownTradeText is one of the villager's own rows in words, or "" for a row that is no
-// trade: coins by hand, a wage, a night's rent, a payment by order of the court.
+// trade: coins by hand, a wage, a night's rent, a payment by order of the court. The
+// prompt calls these lines certain, so every word is the engine's: goods from the catalog,
+// and names that are the village's or that player_name.go has checked. What a payer said
+// that coins were for stands only on the rows left out here.
 func ownTradeText(other string, r CourtRecordRow, kinds map[ItemKind]*ItemKindDef) string {
 	if r.Kind == ActionTypeSettled {
 		sold := []SettlementKind{SettlementSale, SettlementCommission, SettlementCarterBuy, SettlementGift}
