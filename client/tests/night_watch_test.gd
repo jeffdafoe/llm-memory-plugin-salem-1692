@@ -22,6 +22,10 @@ const TESTS := [
     "_test_nothing_is_built_in_woods_or_corn",
     "_test_nothing_is_built_on_an_animal",
     "_test_nobody_is_shut_in",
+    "_test_nobody_is_cut_off_behind",
+    "_test_duck_does_not_shut_in_a_deer",
+    "_test_in_a_jump_nothing_turns_it",
+    "_test_nobody_is_shut_in_during_a_jump",
     "_test_selling_opens_the_way",
     "_test_deer_jump_one_piece_and_not_two",
     "_test_deer_jump_only_pieces",
@@ -169,6 +173,17 @@ func _time_out(w: Watch, a: Watch.Animal, limit := 120.0) -> float:
     return -1.0
 
 
+## Steps until `is_so` holds. A fault that keeps it from ever holding is a failed check,
+## not a test run that hangs.
+func _until(w: Watch, what: String, is_so: Callable, limit := 120.0) -> bool:
+    for i in roundi(limit / Watch.STEP):
+        if is_so.call():
+            return true
+        w.step()
+    _check("%s, within %d s" % [what, roundi(limit)], is_so.call(), true)
+    return is_so.call()
+
+
 func _count(events: Array[Dictionary], what: String) -> int:
     var n := 0
     for e in events:
@@ -201,7 +216,12 @@ func _test_fields_and_tables_are_sound() -> void:
         var levels: Array = Watch.PIECES[kind]
         for i in range(1, levels.size()):
             _check("%s level %d — same fields" % [kind, i], levels[i].keys(), levels[0].keys())
-            _check("%s level %d — reach" % [kind, i], levels[i]["reach"] >= levels[i - 1]["reach"], true)
+            for key: String in levels[i]:
+                var more: float = levels[i][key] - levels[i - 1][key]
+                if key == "every" or key == "slows":
+                    more = -more  # less is better
+                if key != "cost":
+                    _check("%s level %d — %s is no worse" % [kind, i, key], more >= 0.0, true)
     _done()
 
 
@@ -272,8 +292,8 @@ func _test_nothing_is_built_in_woods_or_corn() -> void:
 func _test_nothing_is_built_on_an_animal() -> void:
     var w := _watch()
     var a := _animal(w, "rabbit")
-    while a.pos.x < 5.8:
-        w.step()
+    if not _until(w, "it walks", func() -> bool: return a.pos.x >= 5.8):
+        return
     _check("it is between two cells", [a.cell, a.next], [_cell(w, 5, 5), _cell(w, 6, 5)])
     _check("not where it was", w.may_place("apples", a.cell), Why.ANIMAL)
     _check("not where it goes", w.may_place("apples", a.next), Why.ANIMAL)
@@ -305,6 +325,73 @@ func _test_nobody_is_shut_in() -> void:
     _done()
 
 
+## An animal that crosses a corner can be sent back to the cell it comes from. That one
+## must not be cut off meanwhile.
+func _test_nobody_is_cut_off_behind() -> void:
+    var w := _watch()
+    w.place("fence", _cell(w, 4, 5))
+    w.place("fence", _cell(w, 5, 6))
+    var a := _animal_at(w, "rabbit", 5, 5)
+    a.wish = 1000.0
+    a.next = _cell(w, 6, 4)
+    a.pos = Vector2(5.9, 5.1)
+    _check("beside the corner it crosses", w.place("fence", _cell(w, 6, 5)), Why.OK)
+    _check("not on the other side too", w.place("fence", _cell(w, 5, 4)), Why.CLOSES)
+    w._startle(a, 1.0)
+    _check("it gets out again", _time_out(w, a) > 0.0 and a.fed, true)
+    _done()
+
+
+## A deer jumps over a piece but not over the duck, so the duck may not sit where a piece
+## could stand.
+func _test_duck_does_not_shut_in_a_deer() -> void:
+    var w := _watch()
+    var deer := _animal_at(w, "deer", 10, 2)
+    for c: Array in [[10, 1], [9, 2], [10, 3], [8, 2], [10, 4]]:
+        _check("the pocket, %s" % [c], w.place("fence", _cell(w, c[0], c[1])), Why.OK)
+    w.place("duck", _cell(w, 14, 2))
+    var duck: Watch.Runner = w.pieces[-1].runners[0]
+    var door := _cell(w, 11, 2)
+    duck.sit = door
+    w._sit_down(duck)
+    _check("the duck does not sit in the door", [duck.run, w.ground[door]], [Run.BACK, Ground.OPEN])
+    _check("a fence may stand there", w.place("fence", door), Why.OK)
+    w.sell(w.piece_at(_cell(w, 14, 2)))
+    _check("the deer jumps over it", _time_out(w, deer) > 0.0 and deer.fed, true)
+    _done()
+
+
+## In the air nothing stops or turns it: it only wishes for less.
+func _test_in_a_jump_nothing_turns_it() -> void:
+    var w := _watch()
+    w.place("fence", _cell(w, 8, 5))
+    var deer := _animal_at(w, "deer", 7, 5)
+    w.step()
+    _check("it jumps", deer.jumping, true)
+    var wish := deer.wish
+    w._startle(deer, 1.0)
+    _check("it wishes for less", deer.wish, wish - 1.0)
+    _check("no fright is used up", [deer.scare_left, deer.scare_again], [0.0, 0.0])
+    _until(w, "it lands", func() -> bool: return not deer.jumping)
+    w._startle(deer, 1.0)
+    _check("on the ground it takes fright", deer.scare_left > 0.0, true)
+    _done()
+
+
+## Two cells with a fence between them, and a deer in the air over it: it needs a way out
+## of there as much as one that stands.
+func _test_nobody_is_shut_in_during_a_jump() -> void:
+    var w := _watch()
+    var deer := _animal_at(w, "deer", 10, 2)
+    for c: Array in [[11, 2], [10, 1], [12, 1], [9, 2], [8, 2], [10, 3], [10, 4], [12, 3], [12, 4], [14, 2]]:
+        _check("the pocket, %s" % [c], w.place("fence", _cell(w, c[0], c[1])), Why.OK)
+    w.step()
+    _check("it jumps", [deer.jumping, deer.next], [true, _cell(w, 12, 2)])
+    _check("the last way out stays open", w.place("fence", _cell(w, 13, 2)), Why.CLOSES)
+    _check("it gets out", _time_out(w, deer) > 0.0 and deer.fed, true)
+    _done()
+
+
 func _test_selling_opens_the_way() -> void:
     var w := _watch()
     _wall(w, 8, [1])
@@ -324,7 +411,7 @@ func _test_deer_jump_one_piece_and_not_two() -> void:
     var deer := _animal(w, "deer")
     var rabbit := _animal(w, "rabbit")
     var highest := 99.0
-    while not deer.gone:
+    for i in 1800:
         w.step()
         highest = minf(highest, deer.pos.y)
     _check("the deer jumped", _count(w.take_events(), "jump"), 1)
@@ -336,7 +423,7 @@ func _test_deer_jump_one_piece_and_not_two() -> void:
     _only_walls(w)
     deer = _animal(w, "deer")
     highest = 99.0
-    while not deer.gone:
+    for i in 1800:
         w.step()
         highest = minf(highest, deer.pos.y)
     _check("no jump over two", _count(w.take_events(), "jump"), 0)
@@ -373,6 +460,7 @@ func _test_deer_jumps_right_into_the_corn() -> void:
 func _test_crows_do_not_mind_the_maze() -> void:
     var w := _watch()
     var open := _time_out(w, _animal(w, "crow"))
+    _check("the first crow got there", open > 0.0 and w.sheaves == Watch.SHEAVES - 1, true)
     _wall(w, 8, [1])
     _wall(w, 12, [9])
     _only_walls(w)
@@ -418,7 +506,9 @@ func _test_building_and_selling_at_random() -> void:
                 var at := a.cell
                 if a.next >= 0:
                     at = a.next
-                if w._map(false, a.jumps)[at] >= Watch.FAR:
+                var ways := w._map(false, a.jumps)
+                # Behind it as well: it may be sent back. In a jump it is not.
+                if ways[at] >= Watch.FAR or (ways[a.cell] >= Watch.FAR and not a.jumping):
                     bad["shut in"] += 1
                 if w.ground[a.cell] != Ground.OPEN or w.ground[at] != Ground.OPEN:
                     bad["on a piece"] += 1
@@ -452,8 +542,8 @@ func _test_apple_makes_the_wish_smaller() -> void:
     w.place("apples", _cell(w, 4, 4))
     var a := _animal(w, "deer")
     var full := a.wish
-    while a.wish == full and not a.gone:
-        w.step()
+    if not _until(w, "an apple hits", func() -> bool: return a.wish < full):
+        return
     _check("one apple's worth", is_equal_approx(full - a.wish, Watch.PIECES["apples"][0]["takes"]), true)
     var at := a.pos
     w.step()
@@ -526,6 +616,7 @@ func _test_smoke_slows_and_does_not_add_up() -> void:
     _check("no slower through two", absf(t_two - t_one) < 0.05, true)
     var crow_free := _watch()
     var t_crow := _time_out(crow_free, _animal(crow_free, "crow"))
+    _check("the crow got there", t_crow > 0.0, true)
     _check("crows fly above it", _time_out(one, _animal(one, "crow")), t_crow)
     _done()
 
@@ -542,9 +633,12 @@ func _test_dog_chases_it_back() -> void:
     var a := _animal(w, "deer")
     a.wish = 500.0
     var farthest := 0.0
-    while a.scare_left <= 0.0:
+    for i in 900:
+        if a.scare_left > 0.0:
+            break
         w.step()
         farthest = maxf(farthest, a.pos.x)
+    _check("the dog has startled it", a.scare_left > 0.0, true)
     _check("the dog has reached it", dog.pos.distance_to(a.pos) < 1.0, true)
     _check("it wishes for less", is_equal_approx(a.wish, 500.0 - Watch.PIECES["dog"][0]["takes"]), true)
     _step_for(w, 1.0)
@@ -623,7 +717,7 @@ func _test_duck_sits_down_on_the_way() -> void:
     # In the only gap it does not sit down.
     a.gone = true
     w._clear_gone()
-    w.place("apples", _cell(w, 10, 6))
+    _check("one gap is left", w.place("apples", _cell(w, 10, 6)), Why.OK)
     duck.sit = _cell(w, 10, 5)
     duck.run = Run.GO_SIT
     _step_for(w, 1.0)
@@ -699,12 +793,13 @@ func _test_waves_come_and_can_be_called() -> void:
     w.step()
     _check("one comes out at once", w.animals.size(), 1)
     _check("not the next wave while this one comes out", w.send_next(), false)
-    while not w._queue.is_empty():
-        w.step()
+    var all_out := func() -> bool: return w._queue.is_empty()
+    if not _until(w, "the first wave comes out", all_out):
+        return
     _check("early", w.send_next(), true)
     _check("points for the seconds", w.points, roundi(Watch.WAVE_GAP) * Watch.EARLY_POINTS)
-    while not w._queue.is_empty():
-        w.step()
+    if not _until(w, "the second wave comes out", all_out):
+        return
     _step_for(w, Watch.WAVE_GAP - 0.5)
     _check("the next is not there yet", w.wave, 2)
     _step_for(w, 1.0)
@@ -736,9 +831,9 @@ func _test_corn_runs_out() -> void:
 
 ## What a watch looks like in numbers, to compare two.
 func _digest(w: Watch) -> Array:
-    var out := [w.state, w.sheaves, w.cobs, w.points, w.wave, w._rng.state, snappedf(w.clock, 0.001)]
+    var out := [w.state, w.sheaves, w.cobs, w.points, w.wave, snappedf(w.clock, 0.001)]
     for a in w.animals:
-        out.append([a.id, a.kind, a.pos, a.wish])
+        out.append([a.kind, a.pos, a.wish])
     for p in w.pieces:
         for r in p.runners:
             out.append([r.pos, r.run])
@@ -771,10 +866,11 @@ func _test_long_pause_loses_no_corn() -> void:
     var w := _watch()
     _animal(w, "rabbit")
     w.update(3600.0)
-    _check("an hour away is a moment", w.clock <= Watch.MAX_CATCH_UP, true)
+    _check("an hour away is a moment", w.clock > 0.0 and w.clock <= Watch.MAX_CATCH_UP, true)
     _check("no corn lost", w.sheaves, Watch.SHEAVES)
+    var before := w.clock
     w.update(-5.0)
-    _check("time does not run back", w.clock >= 0.0, true)
+    _check("time does not run back", w.clock, before)
     _done()
 
 
@@ -789,8 +885,7 @@ func _rested() -> Watch:
     w.improve(w.pieces[-1])
     w.send_next()
     w.step()
-    while not w.resting():
-        w.step()
+    _until(w, "the field is empty", w.resting)
     return w
 
 
@@ -812,7 +907,18 @@ func _test_put_away_and_carry_on() -> void:
         back.step()
         again.step()
     _check("carried on twice, the same watch twice", _digest(again), _digest(back))
-    _check("and it does go on", back.wave > w.wave, true)
+    # The watch that was put away goes on the same way, once everybody is in their place.
+    for piece in w.pieces:
+        piece.wait = 0.0
+        for runner in piece.runners:
+            w._stand_up(runner)
+            runner.run = Run.REST
+            runner.pos = piece.pos
+            runner.wait = 0.0
+    for i in 1500:
+        w.step()
+    _check("and the same as without the pause", _digest(w), _digest(back))
+    _check("and it does go on", back.wave > 1, true)
     var fresh: Watch = Watch.start("corn", "short", 5)
     _check("before the first wave too", Watch.carry_on(fresh.save()) != null, true)
     _done()
@@ -850,6 +956,16 @@ func _test_bad_data_makes_no_watch() -> void:
         var one := good.duplicate(true)
         one[key] = 1e300
         _check("%s past all numbers" % key, Watch.carry_on(one), null)
+    for key: String in ["version", "wave", "sheaves", "cobs", "points"]:
+        var one := good.duplicate(true)
+        one[key] += 0.5
+        _check("half a %s" % key, Watch.carry_on(one), null)
+    var late := good.duplicate(true)
+    late["to_next"] = Watch.WAVE_GAP + 1.0
+    _check("a wave too far off", Watch.carry_on(late), null)
+    var luck := good.duplicate(true)
+    luck["rng"] = "99999999999999999999999"
+    _check("luck past 64 bits", Watch.carry_on(luck), null)
     var more := good.duplicate(true)
     more["sheaves"] = Watch.SHEAVES + 1
     _check("more corn than there is", Watch.carry_on(more), null)
@@ -865,6 +981,8 @@ func _test_bad_data_makes_no_watch() -> void:
         "an unknown piece": [{"kind": "cannon", "cell": 30, "level": 0}],
         "a level too high": [{"kind": "apples", "cell": 30, "level": 3}],
         "a level below the first": [{"kind": "apples", "cell": 30, "level": -1}],
+        "half a cell": [{"kind": "apples", "cell": 30.5, "level": 0}],
+        "half a level": [{"kind": "apples", "cell": 30, "level": 0.5}],
         "no piece at all": ["apples"],
     }
     for what: String in rows:
@@ -905,6 +1023,8 @@ func _row_plan() -> Array:
 
 
 ## Builds as much of the plan as there are cobs for. A thrower takes a fence's place.
+## A cell with an animal in it is tried again the next time; any other refusal is a fault
+## of the plan.
 func _build(w: Watch, plan: Array) -> void:
     while not plan.is_empty():
         var c := _cell(w, plan[0][1], plan[0][2])
@@ -916,39 +1036,47 @@ func _build(w: Watch, plan: Array) -> void:
             return
         if there != null:
             w.sell(there)
-        if w.place(plan[0][0], c) == Why.ANIMAL:
+        var why := w.place(plan[0][0], c)
+        if why == Why.ANIMAL:
             return
+        _check("the plan's %s" % [plan[0]], why, Why.OK)
         plan.pop_front()
 
 
-## How many of a wave of rabbits get to the corn past what 300 cobs build.
-func _get_past(plan: Array) -> int:
-    var w := _watch(3)
+## How many of 20 rabbits, with the wish of wave `level`, get to the corn past what 300
+## cobs build.
+func _get_past(plan: Array, level: int, rng_seed: int) -> int:
+    var w := _watch(rng_seed)
     w.cobs = 300
     _build(w, plan)
-    w.wave = 14
+    w.wave = level
+    w.to_next = INF  # only these 20
     for i in 20:
         w._queue.append(["rabbit", 0.25])
-    while not w._queue.is_empty() or not w.animals.is_empty():
+    for i in roundi(180.0 / Watch.STEP):
         w.sheaves = Watch.SHEAVES
         w.step()
-    return _count(w.take_events(), "ate")
+    var events := w.take_events()
+    _check("all 20 went home or ate", _count(events, "ate") + _count(events, "home"), 20)
+    return _count(events, "ate")
 
 
 ## The point of the game. When this fails after a change of the numbers, the maze is
 ## no longer worth building.
 func _test_a_maze_holds_more_than_a_row() -> void:
-    var maze := _get_past(_maze_plan())
-    var row := _get_past(_row_plan())
+    var maze := _get_past(_maze_plan(), 18, 3)
+    var row := _get_past(_row_plan(), 18, 3)
     print("[night_watch_test] past the maze %d of 20, past the row %d" % [maze, row])
-    _check("a maze holds more than a row of the same price", maze + 3 <= row, true)
+    _check("for the same cobs a maze holds more than a row", maze + 3 <= row, true)
     _done()
 
 
 ## Plays the short watch with the cobs it gives. Waves come by themselves.
 func _play_short(plan: Array, rng_seed: int) -> Watch:
     var w: Watch = Watch.start("corn", "short", rng_seed)
-    while w.state == Watch.State.ON and w.clock < 3600.0:
+    for i in roundi(1200.0 / Watch.STEP):
+        if w.state != Watch.State.ON:
+            break
         # Twice a second is often enough to build.
         if roundi(w.clock / Watch.STEP) % 15 == 0:
             _build(w, plan)

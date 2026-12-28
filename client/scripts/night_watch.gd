@@ -331,7 +331,7 @@ func may_place(kind: String, cell: int) -> Why:
         return Why.OVER
     if not PIECES.has(kind):
         return Why.UNKNOWN
-    var why := _may_stand(cell)
+    var why := _may_stand(cell, Ground.PIECE)
     if why != Why.OK:
         return why
     if cobs < int(PIECES[kind][0]["cost"]):
@@ -533,8 +533,7 @@ func _clear_gone() -> void:
 ## The steps out of a cell as [cell, cost, cell, cost, …]. A step across a corner needs
 ## both cells beside it free, so a slanting row of pieces is a wall. A jump goes straight
 ## over one piece into a free cell; trees and the sitting duck are not jumped.
-## `also` is a cell to take as built on, for a look ahead.
-func _steps_from(cell: int, jumps: bool, also := -1) -> PackedInt32Array:
+func _steps_from(cell: int, jumps: bool) -> PackedInt32Array:
     var out := PackedInt32Array()
     var x := cell % cols
     @warning_ignore("integer_division")
@@ -542,38 +541,28 @@ func _steps_from(cell: int, jumps: bool, also := -1) -> PackedInt32Array:
     for k in 8:
         var nx := x + DX[k]
         var ny := y + DY[k]
-        if not _is_free(nx, ny, also):
-            if jumps and k < 4 and _is_piece(nx, ny, also) and _is_free(nx + DX[k], ny + DY[k], also):
+        if not _is(nx, ny, Ground.OPEN):
+            if jumps and k < 4 and _is(nx, ny, Ground.PIECE) and _is(nx + DX[k], ny + DY[k], Ground.OPEN):
                 out.append((ny + DY[k]) * cols + nx + DX[k])
                 out.append(JUMP)
             continue
         if k < 4:
             out.append(ny * cols + nx)
             out.append(STRAIGHT)
-        elif _is_free(nx, y, also) and _is_free(x, ny, also):
+        elif _is(nx, y, Ground.OPEN) and _is(x, ny, Ground.OPEN):
             out.append(ny * cols + nx)
             out.append(DIAGONAL)
     return out
 
 
-func _is_free(x: int, y: int, also: int) -> bool:
-    if x < 0 or y < 0 or x >= cols or y >= rows:
-        return false
-    var c := y * cols + x
-    return ground[c] == Ground.OPEN and c != also
-
-
-func _is_piece(x: int, y: int, also: int) -> bool:
-    if x < 0 or y < 0 or x >= cols or y >= rows:
-        return false
-    var c := y * cols + x
-    return ground[c] == Ground.PIECE or c == also
+func _is(x: int, y: int, what: Ground) -> bool:
+    return x >= 0 and y >= 0 and x < cols and y < rows and ground[y * cols + x] == what
 
 
 ## How far every cell is from the nearest of `goals`; FAR where there is no way.
 ## Dijkstra with a ring of buckets: a step costs JUMP at the most, so what is found
 ## at distance d always lands in another bucket than the one being read.
-func _distances(goals: Array[int], jumps: bool, also := -1) -> PackedInt32Array:
+func _distances(goals: Array[int], jumps: bool) -> PackedInt32Array:
     var dist := PackedInt32Array()
     dist.resize(ground.size())
     dist.fill(FAR)
@@ -592,7 +581,7 @@ func _distances(goals: Array[int], jumps: bool, also := -1) -> PackedInt32Array:
             waiting -= 1
             if dist[c] != d:
                 continue  # a shorter way was found since
-            var steps := _steps_from(c, jumps, also)
+            var steps := _steps_from(c, jumps)
             for i in range(0, steps.size(), 2):
                 var to := steps[i]
                 var far := d + steps[i + 1]
@@ -623,9 +612,9 @@ func _forget_maps() -> void:
     _maps = [PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array()]
 
 
-## Whether something may stand in this cell: open ground, nobody there, the way from
-## the woods to the corn stays open, and nobody who is out is shut in.
-func _may_stand(cell: int) -> Why:
+## Whether a piece, or the duck, may stand in this cell: open ground, nobody there, and
+## it closes no way.
+func _may_stand(cell: int, what: Ground) -> Why:
     if cell < 0 or cell >= ground.size() or ground[cell] == Ground.WILD:
         return Why.GROUND
     if woods.has(cell) or corn.has(cell):
@@ -635,27 +624,43 @@ func _may_stand(cell: int) -> Why:
     for a in animals:
         if not a.flies and not a.gone and (a.cell == cell or a.next == cell):
             return Why.ANIMAL
-    var walk := _distances(corn, false, cell)
+    # It stands there for the length of the question.
+    ground[cell] = what
+    var closed := _is_closed()
+    ground[cell] = Ground.OPEN
+    if closed:
+        return Why.CLOSES
+    return Why.OK
+
+
+## Whether the ground as it is leaves the woods, or anybody who is out, without a way to
+## the corn. Reads no map that was made before.
+func _is_closed() -> bool:
+    var walk := _distances(corn, false)
     for c in woods:
         if walk[c] >= FAR:
-            return Why.CLOSES
+            return true
     var jump := PackedInt32Array()
     for a in animals:
         if a.flies or a.gone:
             continue
-        var at := a.cell
+        # Where it goes, and where it comes from: a fright sends it back there.
+        var needs: Array[int] = []
         if a.next >= 0:
-            at = a.next
-        if walk[at] < FAR:
-            continue
-        # Only one who jumps can be where no walker gets.
-        if not a.jumps:
-            return Why.CLOSES
-        if jump.is_empty():
-            jump = _distances(corn, true, cell)
-        if jump[at] >= FAR:
-            return Why.CLOSES
-    return Why.OK
+            needs.append(a.next)
+        if not a.jumping:
+            needs.append(a.cell)
+        for at in needs:
+            if walk[at] < FAR:
+                continue
+            # Only one who jumps can be where no walker gets.
+            if not a.jumps:
+                return true
+            if jump.is_empty():
+                jump = _distances(corn, true)
+            if jump[at] >= FAR:
+                return true
+    return false
 
 
 func _put(kind: String, cell: int, level: int) -> Piece:
@@ -693,7 +698,7 @@ func way_left(a: Animal) -> float:
 
 
 func _walk(a: Animal) -> void:
-    if a.eat_left > 0.0 and not a.jumping:
+    if a.eat_left > 0.0:
         return
     var speed: float = ANIMALS[a.kind]["speed"] * a.slow
     if a.jumping:
@@ -768,15 +773,16 @@ func _change_mind(a: Animal, takes: float) -> bool:
     return true
 
 
-## A dog or a duck is after it: it turns round and runs back the way it came.
+## A dog or a duck is after it: it turns round and runs back the way it came. In a jump
+## nothing stops or turns it; it only wishes for less.
 func _startle(a: Animal, takes: float) -> void:
-    if _change_mind(a, takes) or a.scare_again > 0.0:
+    if _change_mind(a, takes) or a.jumping or a.scare_again > 0.0:
         return
     a.scare_left = SCARE_TIME
     a.scare_again = SCARE_AGAIN
     a.eat_left = 0.0
-    # Its last cell is still free: nothing is built where an animal comes from.
-    if a.next >= 0 and not a.jumping:
+    # Its last cell is still free and has a way: _may_stand looks after both.
+    if a.next >= 0:
         var back := a.cell
         a.cell = a.next
         a.next = back
@@ -839,7 +845,9 @@ func _fly_apples() -> void:
         a.coming -= apple.takes
         if a.gone:
             continue
-        if not _change_mind(a, apple.takes) and a.eat_again <= 0.0 and a.scare_left <= 0.0:
+        if _change_mind(a, apple.takes) or a.jumping or a.scare_left > 0.0:
+            continue
+        if a.eat_again <= 0.0:
             a.eat_left = EAT_TIME
             a.eat_again = EAT_AGAIN
     apples = apples.filter(func(apple: Apple) -> bool: return apple.t < apple.time)
@@ -943,17 +951,20 @@ func _spot_to_sit(p: Piece) -> int:
     var reach: float = stats(p)["reach"]
     var map := _map(false, false)
     var at := woods[0]
-    # There is always a way. Without one this would never end, and freeze the game.
-    if map[at] >= FAR:
-        return -1
     while map[at] > 0:
         var steps := _steps_from(at, false)
+        var nearer := -1
         var best := FAR
         for i in range(0, steps.size(), 2):
             var far := map[steps[i]] + steps[i + 1]
             if far < best:
                 best = far
-                at = steps[i]
+                nearer = steps[i]
+        # Each step comes nearer to the corn. If one ever does not, stop: a loop without
+        # an end would freeze the browser.
+        if nearer < 0 or map[nearer] >= map[at]:
+            return -1
+        at = nearer
         if not corn.has(at) and not woods.has(at) and p.pos.distance_to(middle(at)) <= reach:
             spots.append(at)
     if spots.is_empty():
@@ -961,9 +972,9 @@ func _spot_to_sit(p: Piece) -> int:
     return spots[_rng.randi_range(0, spots.size() - 1)]
 
 
-## It sits only where a piece could stand, so it never closes the way either.
+## It sits only where that closes no way. Meanwhile somebody may have come there.
 func _sit_down(r: Runner) -> void:
-    if _may_stand(r.sit) != Why.OK:
+    if _may_stand(r.sit, Ground.DUCK) != Why.OK:
         r.sit = -1
         _turn_back(r)
         return
@@ -985,7 +996,8 @@ func _stand_up(r: Runner) -> void:
 
 
 ## The watch as plain data that survives JSON, to carry on another time. Empty unless
-## it is resting(). Dogs and ducks are back in their places afterwards.
+## it is resting(). Afterwards every piece is as if just put up: dogs and ducks are in
+## their places, and throwers have an apple in hand.
 func save() -> Dictionary:
     if not resting():
         return {}
@@ -1010,21 +1022,24 @@ func save() -> Dictionary:
 
 ## The watch that save() put away, or null when the data does not make one: another
 ## version, an unknown name, a number out of range, or a maze that could not be built.
+## It does not prove that the watch was played: cobs, points and corn can be made up.
 static func carry_on(data: Dictionary) -> RefCounted:
     if _number(data, "version") != VERSION:
         return null
     if not data.get("field") is String or not data.get("watch") is String or not data.get("rng") is String:
         return null
-    if not data.get("pieces") is Array or not String(data["rng"]).is_valid_int():
+    if not data.get("pieces") is Array or str(String(data["rng"]).to_int()) != data["rng"]:
         return null
     var w := start(data["field"], data["watch"], 0)
     if w == null:
         return null
-    for key: String in ["wave", "to_next", "clock", "sheaves", "cobs", "points"]:
-        if _number(data, key) < 0.0 or _number(data, key) > MOST:
+    for key: String in ["wave", "sheaves", "cobs", "points"]:
+        if _whole(data, key) < 0:
             return null
+    if _number(data, "clock") < 0.0 or _number(data, "to_next") < 0.0 or data["to_next"] > WAVE_GAP:
+        return null
     w.wave = int(data["wave"])
-    w.to_next = minf(float(data["to_next"]), WAVE_GAP)
+    w.to_next = float(data["to_next"])
     w.clock = float(data["clock"])
     w.sheaves = int(data["sheaves"])
     w.cobs = int(data["cobs"])
@@ -1042,9 +1057,9 @@ static func carry_on(data: Dictionary) -> RefCounted:
 func _put_back(row: Dictionary) -> bool:
     if not row.get("kind") is String or not PIECES.has(row["kind"]):
         return false
-    var cell := int(_number(row, "cell"))
-    var level := int(_number(row, "level"))
-    if level < 0 or level >= PIECES[row["kind"]].size() or _may_stand(cell) != Why.OK:
+    var cell := _whole(row, "cell")
+    var level := _whole(row, "level")
+    if level < 0 or level >= PIECES[row["kind"]].size() or _may_stand(cell, Ground.PIECE) != Why.OK:
         return false
     _put(row["kind"], cell, level)
     return true
@@ -1056,3 +1071,11 @@ static func _number(data: Dictionary, key: String) -> float:
     if (v is int or v is float) and is_finite(v):
         return float(v)
     return -1.0
+
+
+## A whole number from 0 to MOST from saved data, or -1.
+static func _whole(data: Dictionary, key: String) -> int:
+    var v := _number(data, key)
+    if v < 0.0 or v > MOST or v != floorf(v):
+        return -1
+    return int(v)
