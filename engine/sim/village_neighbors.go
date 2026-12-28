@@ -41,7 +41,7 @@ type VillageRoad struct {
 // its name while there is no link, and a restart does not change what it says.
 type KnownVillage struct {
 	Name string // "" for a village of which we have only the id: no list has named it yet
-	Open bool   // what the signs say of the road
+	Open bool   // how the road is, as people see it at its sign (which has only its name)
 	// NoRoad: there is no road yet, or it was taken away. Open is false then. This is not
 	// "impassable": nobody talks of a road that is not there. It ends when the road opens.
 	NoRoad bool

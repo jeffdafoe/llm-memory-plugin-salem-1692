@@ -79,7 +79,7 @@ func TestRoadSignsOfTwoVillages(t *testing.T) {
 	words := func(e *connected, id sim.VillageObjectID) string {
 		t.Helper()
 		return ask(e, func(w *sim.World) (string, error) {
-			return sim.RoadSignWords(w.VillageObjects[id], w.KnownVillages), nil
+			return sim.RoadState(w.VillageObjects[id], w.KnownVillages), nil
 		})
 	}
 	says := func(e *connected, id sim.VillageObjectID, want string) {

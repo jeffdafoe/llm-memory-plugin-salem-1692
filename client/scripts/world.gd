@@ -3492,6 +3492,9 @@ func _place_object(data: Dictionary) -> void:
     container.set_meta("has_interior", bool(data.get("has_interior", false)))
     # A thing to look at closely (LLM-1563, LookSpots). Sent only when true.
     container.set_meta("look", bool(data.get("look", false)))
+    # What a road sign says (LLM-1628). Sent only for a signpost that leads to
+    # another village; kept current by object_sign_changed.
+    container.set_meta("sign", data.get("sign", null))
     # Per-instance object_refresh policies. In v2 these ride the ObjectDTO
     # (there is no standalone GET); the editor reads them off this meta on
     # selection rather than fetching. Server omits the field for objects with
@@ -4809,6 +4812,26 @@ func apply_object_content_changed(data: Dictionary) -> void:
     node.set_meta("content_text", content_text)
     node.set_meta("content_posted_at", content_posted_at)
     object_content_changed.emit(object_id, content_text, content_posted_at)
+
+## --- Road signs (LLM-1628) ---------------------------------------------------
+## A signpost that leads to other villages carries what it says in its `sign` meta:
+## {"words", "leads_to"}, null for an ordinary post. The signal is for whoever shows
+## the words: they changed, or the sign is no more (main.gd keeps an open one current).
+signal object_sign_changed(object_id: String)
+
+func apply_object_sign_changed(data: Dictionary) -> void:
+    var object_id: String = str(data.get("id", ""))
+    if not placed_objects.has(object_id):
+        return
+    placed_objects[object_id].set_meta("sign", data.get("sign", null))
+    object_sign_changed.emit(object_id)
+
+## What the road sign with this id says, or "" when there is no such sign.
+func sign_words(object_id: String) -> String:
+    var node = placed_objects.get(object_id, null)
+    if node == null or not is_instance_valid(node) or not LookSpots.is_sign(node):
+        return ""
+    return str(node.get_meta("sign").get("words", ""))
 
 ## --- Door notes (LLM-19) -----------------------------------------------------
 ## A note a player left at a door nobody answered shows as a small paper pinned

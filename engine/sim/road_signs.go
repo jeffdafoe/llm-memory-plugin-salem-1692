@@ -181,9 +181,25 @@ func roadSignName(o *VillageObject, known map[string]KnownVillage) string {
 	return "road out of the village"
 }
 
-// RoadSignWords is what a road sign says. Of a village to which there is no road yet it has
-// only the name (Jeff, 2026-12-28): whether one can go there is told elsewhere (NoRoadTo).
+// RoadSignWords is what is painted on a road sign: only the name, "Beverly Road", with a
+// capital as on a board. It never says that a road is impassable or not open yet (Jeff,
+// 2026-12-28): the road itself shows that, and RoadState and NoRoadTo tell it to people.
 func RoadSignWords(o *VillageObject, known map[string]KnownVillage) string {
+	villages := signVillages(o, known)
+	if len(villages) == 0 {
+		return "Road out of the village"
+	}
+	names := make([]string, len(villages))
+	for i, v := range villages {
+		names[i] = v.Name
+	}
+	return andList(names) + " Road"
+}
+
+// RoadState is how the road of a sign is, for the people who stand there: "The Beverly road",
+// or "The Beverly road is impassable". Of a village to which there is no road yet it has only
+// the name; NoRoadTo has those.
+func RoadState(o *VillageObject, known map[string]KnownVillage) string {
 	var all, shut []string
 	for _, v := range signVillages(o, known) {
 		all = append(all, v.Name)
@@ -512,7 +528,7 @@ const (
 )
 
 // BeyondTheEdge is what a player reads who wants to walk off the map to this tile: at a
-// road sign what that says, and anywhere else that there are only woods, and where the roads
+// road sign how that road is, and anywhere else that there are only woods, and where the roads
 // are. code and words are "" in a village without a road sign: there the edge is only the
 // end of the map, as it always was.
 func (s *Snapshot) BeyondTheEdge(to TilePos) (code, words string) {
@@ -531,7 +547,7 @@ func (s *Snapshot) BeyondTheEdge(to TilePos) (code, words string) {
 		}
 	}
 	if here != nil {
-		words = RoadSignWords(here, s.KnownVillages) + "."
+		words = RoadState(here, s.KnownVillages) + "."
 		if none := NoRoadTo(here, s.KnownVillages); none != "" {
 			words += " There is no way through to " + none + "."
 		}

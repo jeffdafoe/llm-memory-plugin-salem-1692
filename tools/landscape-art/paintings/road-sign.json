@@ -1,0 +1,10 @@
+{
+ "model": "google/gemini-nano-banana-3",
+ "note": "The large picture of a road sign (LLM-1628), client/assets/looks/road-sign.webp: as the model painted it, only saved as WebP. Sent with horse-cart-side and tools/structure-art/paintings/tavern.webp on grey, as examples of the style; resolution 1K. The client writes the words on the board.",
+ "paintings": {
+  "road-sign": {
+   "aspect_ratio": "4:3",
+   "prompt": "An old New England fingerpost: a stout square post on the left with a carved round knob on top, and pegged to it one long, thick board that points to the right, its end cut to a clean arrow point. The board is stained nearly black-brown with pine tar, smooth and even, with a carved bead moulding round its edge that catches the light, so that pale painted letters would stand out on it. Hand-forged iron nails with large heads in the corners. Handsome and well made. Late golden afternoon light from the upper left, warm glow between the trees behind. It is for a game in Salem, Massachusetts in 1692: a player walks up to the sign at the end of the village road and sees it large, to read it. The sign's board is the subject: large, seen straight from the front and level, it fills most of the width of the picture. Its face is one calm, even, EMPTY surface with room for two lines of large lettering, which the game paints there later: absolutely no letters, no words, no numbers, no scribbles or marks that look like writing. Behind it, softer and simpler than the sign, a dirt road with cart ruts leads away into New England woods. Period work only: hand-hewn wood, wooden pegs or hand-forged iron. No modern screws, no metal poles, no people, no animals, no border, no caption. The attached pictures are only examples of the painting style of our game: a smooth hand-painted illustration, clear shapes with a fine dark outline, visible brush strokes, rich but natural colours. Not pixel art, no blocky pixels, not a photograph, not 3D."
+  }
+ }
+}

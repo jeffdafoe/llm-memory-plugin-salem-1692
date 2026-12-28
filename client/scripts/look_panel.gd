@@ -11,6 +11,10 @@ extends CanvasLayer
 ## lines: "# " before a line makes it large, for a name; "_" before it makes it
 ## slanted; an empty line is a gap; letters between "~" are worn almost away.
 ##
+## A picture whose entry says `words: painted` is a board (LLM-1628): its words are
+## one sentence in pale paint, without marks, broken into lines here, as large as the
+## board allows. They can change while somebody reads (change_words).
+##
 ## A press beside the window, or Escape, closes it.
 
 const PICTURES := "res://assets/looks/"
@@ -22,6 +26,7 @@ const CAPS_PATH := "res://assets/fonts/IMFellGreatPrimerSC-Regular.ttf"
 ## around the thing in the window is the picture's own.
 const SCREEN_MARGIN := 26.0
 const FADE_SEC := 0.3
+const WORDS_FADE_SEC := 0.8
 ## Sizes as shares of the plain line's, and the share of a line's size it takes
 ## up the page.
 const LARGE := 1.42
@@ -33,6 +38,13 @@ const GAP := 0.55
 const PICTURE_TALL := 1080.0
 ## The plain line at its largest, in the picture's px: a short text must not shout.
 const SIZE_MAX := 57.0
+## The same for painted words, which are read from the road.
+const PAINT_SIZE_MAX := 92.0
+## How small they may get, as a share, to stand in fewer lines.
+const FEWER_LINES := 0.78
+const PAINT := Color(0.96, 0.89, 0.70)
+## Six villages with the longest names that the engine takes are above it on a phone.
+const SIZE_LEAST := 1.0
 ## How much of a worn letter is left.
 const WORN := 0.3
 
@@ -52,8 +64,12 @@ var _lines: Array = []
 ## Where the words go on the picture, as shares of its width and height.
 var _area := Rect2(0.15, 0.3, 0.7, 0.6)
 var _tilt := 0.0
+var _painted := false
+## The painted sentence; _fit breaks it into _lines.
+var _sentence := ""
 var _unit := 20.0
 var _tween: Tween = null
+var _words_tween: Tween = null
 ## Escape went down on the window and is not up yet.
 var _escape_held := false
 
@@ -130,17 +146,21 @@ func open_look(name_of_picture: String, text: String) -> bool:
         push_warning("no picture to look at: " + name_of_picture)
         return false
     var at: Array = place["area"]
-    open(load(path), text, Rect2(at[0], at[1], at[2], at[3]), float(place.get("tilt", 0.0)))
+    open(load(path), text, Rect2(at[0], at[1], at[2], at[3]), float(place.get("tilt", 0.0)), place.get("words", "") == "painted")
     return true
 
 
 ## area: where the words go, as shares of the picture. tilt: how far the words
-## lean with the thing, in degrees.
-func open(texture: Texture2D, text: String, area: Rect2, tilt := 0.0) -> void:
+## lean with the thing, in degrees. painted: the text is a board's sentence.
+func open(texture: Texture2D, text: String, area: Rect2, tilt := 0.0, painted := false) -> void:
     picture.texture = texture
-    _lines = lines_of(text)
+    _painted = painted
+    _set_text(text)
     _area = area
     _tilt = tilt
+    if _words_tween != null:
+        _words_tween.kill()
+    words.modulate.a = 1.0
     visible = true
     _fit()
     if _tween != null:
@@ -149,6 +169,24 @@ func open(texture: Texture2D, text: String, area: Rect2, tilt := 0.0) -> void:
     _tween = create_tween()
     _tween.tween_property(_root, "modulate:a", 1.0, FADE_SEC)
     opened.emit()
+
+
+## The words of the open window are others now: the new ones come up in their place.
+func change_words(text: String) -> void:
+    if not visible or (_painted and text == _sentence):
+        return
+    _set_text(text)
+    _fit()
+    if _words_tween != null:
+        _words_tween.kill()
+    words.modulate.a = 0.0
+    _words_tween = create_tween()
+    _words_tween.tween_property(words, "modulate:a", 1.0, WORDS_FADE_SEC)
+
+
+func _set_text(text: String) -> void:
+    _sentence = text if _painted else ""
+    _lines = [] if _painted else lines_of(text)
 
 
 func close() -> void:
@@ -252,6 +290,10 @@ func _fit() -> void:
     words.rotation_degrees = _tilt
     picture.position = Vector2.ZERO
     var box := _area.size * picture.size
+    if _painted:
+        _break_sentence(box, PAINT_SIZE_MAX * k)
+        words.queue_redraw()
+        return
     var tall := 0.0
     for line in _lines:
         tall += _share(line["kind"]) * LINE
@@ -265,6 +307,53 @@ func _fit() -> void:
     while _unit > 4.0 and widest.call() > box.x:
         _unit *= 0.98
     words.queue_redraw()
+
+
+## The painted sentence, as large as it fits the box, broken into lines of like
+## length. Fewer lines are worth letters that are a little smaller: a short name
+## stands in one.
+func _break_sentence(box: Vector2, largest: float) -> void:
+    var best := _size_in_lines(_sentence.length(), box, largest)
+    var count := 1
+    _unit = _size_in_lines(count, box, best)
+    while _unit < best * FEWER_LINES:
+        count += 1
+        _unit = _size_in_lines(count, box, best)
+    var narrow := 0.0
+    var wide := box.x
+    for i in 8:
+        var middle := (narrow + wide) / 2.0
+        if _broken(middle, _unit).size() > count:
+            narrow = middle
+        else:
+            wide = middle
+    _lines = _broken(wide, _unit)
+
+
+## The largest size, from this one down, at which the sentence fits the box in no
+## more lines than these.
+func _size_in_lines(most: int, box: Vector2, unit: float) -> float:
+    while unit > SIZE_LEAST:
+        var lines := _broken(box.x, unit)
+        if lines.size() <= most and lines.size() * LINE * unit <= box.y \
+                and lines.all(func(line): return _line_width(line, unit) <= box.x):
+            break
+        unit *= 0.96
+    return unit
+
+
+## The sentence in lines no wider than this, but for a word that is wider by itself.
+func _broken(width: float, unit: float) -> Array:
+    var out: Array = []
+    for word in _sentence.split(" ", false):
+        var letters: Array = Array(word.split("")).map(func(l): return [l, false])
+        if not out.is_empty():
+            var longer := {"kind": "plain", "letters": out[-1]["letters"] + [[" ", false]] + letters}
+            if _line_width(longer, unit) <= width:
+                out[-1] = longer
+                continue
+        out.append({"kind": "plain", "letters": letters})
+    return out
 
 
 ## Letters cut into the stone: the light comes from the upper left, so the far
@@ -288,8 +377,14 @@ func _draw_words() -> void:
             for letter in line["letters"]:
                 var left := WORN if letter[1] else 1.0
                 var at := Vector2(x, y + step * 0.78 + jitter.randf_range(-0.012, 0.012) * size)
+                x += font.get_string_size(letter[0], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + _spacing(size)
+                if _painted:
+                    # Paint lies on the wood: a thin shade under it, and each letter a
+                    # little more or less worn.
+                    words.draw_char(font, at + Vector2(edge, edge) * 0.8, letter[0], size, Color(0.07, 0.05, 0.03, 0.6))
+                    words.draw_char(font, at, letter[0], size, Color(PAINT, jitter.randf_range(0.86, 0.98)))
+                    continue
                 words.draw_char(font, at + Vector2(edge, edge), letter[0], size, Color(0.80, 0.85, 0.87, 0.55 * left))
                 words.draw_char(font, at - Vector2(edge, edge) * 0.4, letter[0], size, Color(0.02, 0.03, 0.04, 0.5 * left))
                 words.draw_char(font, at, letter[0], size, Color(0.05, 0.065, 0.08, 0.88 * left))
-                x += font.get_string_size(letter[0], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + _spacing(size)
         y += step

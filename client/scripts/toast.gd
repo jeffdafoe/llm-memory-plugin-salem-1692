@@ -89,8 +89,16 @@ func warning(message: String) -> void:
 ## Tell the PLAYER something their own action could not do — a refused Your Pack
 ## action ("Walk up to your tent first.", LLM-798). The same banner, in the
 ## game's brown rather than an admin's alarm colours.
+## Told again while it still shows (a second click into the woods, LLM-1628), it
+## stays longer and does not fill the screen with copies.
 func notice(message: String) -> void:
+    if message == "" or _stack == null:
+        return
+    for panel in _stack.get_children():
+        if panel.get_meta("notice", "") == message:
+            _dismiss(panel)
     _post(message, COLOR_NOTICE_BG, COLOR_NOTICE_BORDER)
+    _stack.get_child(-1).set_meta("notice", message)
 
 func _post(message: String, bg: Color, border: Color) -> void:
     if message == "" or _stack == null:

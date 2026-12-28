@@ -13,8 +13,8 @@ import (
 
 // road_news.go — LLM-1545. What a person knows of the roads to other villages.
 //
-// He knows what a sign said, and when: he read it himself, or somebody told him. It is
-// never about the road itself, which only the engine knows (village_neighbors.go). That
+// He knows how a road was at its sign, and when: he saw it himself, or somebody told him. It
+// follows the road by five minutes (KnownVillage.Open in village_neighbors.go). That
 // there is a road to Beverly, and where it leaves the village, everybody knows without
 // this, as everybody knows the buildings.
 //

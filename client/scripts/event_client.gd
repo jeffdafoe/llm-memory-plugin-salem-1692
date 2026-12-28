@@ -249,6 +249,9 @@ func _handle_message(data: String) -> void:
             _on_object_owner_changed(event_data)
         "object_display_name_changed":
             _on_object_display_name_changed(event_data)
+        "object_sign_changed":
+            if world != null:
+                world.apply_object_sign_changed(event_data)
         "object_promoted_to_structure":
             _on_object_promoted_to_structure(event_data)
         "object_state_changed":
@@ -643,6 +646,8 @@ func _on_object_deleted(data: Dictionary) -> void:
         return
     var node: Node2D = world.placed_objects[obj_id]
     world.placed_objects.erase(obj_id)
+    if LookSpots.is_sign(node):
+        world.object_sign_changed.emit(str(obj_id))
     node.queue_free()
 
 func _on_object_moved(data: Dictionary) -> void:

@@ -105,7 +105,7 @@ func TestRoadSign(t *testing.T) {
 		}
 		rec := postReq(t, h, path, "tok", `{"object_id":"sign","village_ids":["`+beverlyID+`"]}`)
 		var got adminObjectLeadsToResponse
-		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK || got.DisplayName != "Beverly road" || got.Sign == nil || got.Sign.Words != "The Beverly road" {
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK || got.DisplayName != "Beverly road" || got.Sign == nil || got.Sign.Words != "Beverly Road" {
 			t.Fatalf("%s = %d %s", path, rec.Code, rec.Body)
 		}
 		if rec := postReq(t, h, bridgeBase+"object/set-display-name", "tok", `{"object_id":"sign","display_name":"x"}`); rec.Code != http.StatusUnprocessableEntity {
@@ -149,7 +149,7 @@ func TestRoadSign(t *testing.T) {
 		t.Errorf("on the map: %+v, note %+v", sign, sign.Note)
 	}
 	get("/api/village/umbilical/roads", &roads)
-	if len(roads.Signs) != 1 || roads.Signs[0].ID != "sign" || roads.Signs[0].TileX != land.X+3 || roads.Signs[0].Words != "The Beverly road" {
+	if len(roads.Signs) != 1 || roads.Signs[0].ID != "sign" || roads.Signs[0].TileX != land.X+3 || roads.Signs[0].Words != "Beverly Road" {
 		t.Errorf("signs: %+v", roads.Signs)
 	}
 
@@ -171,7 +171,7 @@ func TestRoadSign(t *testing.T) {
 	if i < 0 {
 		t.Fatal("the sign is gone")
 	}
-	if o := objects[i]; o.Sign == nil || o.Sign.Words != "The Beverly road is impassable" || !slices.Equal(o.Sign.LeadsTo, []sim.SignRoad{{VillageID: beverlyID, Name: "Beverly"}}) || o.EffectiveLoiterOffsetY != 0 {
+	if o := objects[i]; o.Sign == nil || o.Sign.Words != "Beverly Road" || !slices.Equal(o.Sign.LeadsTo, []sim.SignRoad{{VillageID: beverlyID, Name: "Beverly"}}) || o.EffectiveLoiterOffsetY != 0 {
 		t.Errorf("object: %+v %+v", o, o.Sign)
 	}
 	if o := objects[1-min(i, 1)]; o.Sign != nil {
@@ -201,8 +201,8 @@ func TestWalkBeyondTheEdge(t *testing.T) {
 
 func TestRoadSignFrame(t *testing.T) {
 	for want, e := range map[string]*sim.RoadSignChanged{
-		`{"id":"s","sign":{"words":"The Beverly road","leads_to":[{"id":"b","name":"Beverly","open":true}]}}`: {
-			ObjectID: "s", Words: "The Beverly road", LeadsTo: []sim.SignRoad{{VillageID: "b", Name: "Beverly", Open: true}}},
+		`{"id":"s","sign":{"words":"Beverly Road","leads_to":[{"id":"b","name":"Beverly","open":true}]}}`: {
+			ObjectID: "s", Words: "Beverly Road", LeadsTo: []sim.SignRoad{{VillageID: "b", Name: "Beverly", Open: true}}},
 		`{"id":"s","sign":null}`: {ObjectID: "s", LeadsTo: []sim.SignRoad{}},
 	} {
 		frame, ok := TranslateEvent(e)

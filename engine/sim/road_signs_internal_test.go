@@ -249,8 +249,8 @@ func TestTheSignFollowsTheRoad(t *testing.T) {
 					if want == none {
 						want = open
 					}
-					if got := RoadSignWords(w.VillageObjects["post1"], w.KnownVillages); got != want {
-						t.Errorf("the sign says %q, want %q", got, want)
+					if got := RoadState(w.VillageObjects["post1"], w.KnownVillages); got != want {
+						t.Errorf("at the sign: %q, want %q", got, want)
 					}
 				}
 				leave := func(want error) {
@@ -311,9 +311,9 @@ func TestSetRoadSign(t *testing.T) {
 		ids         []string
 		name, words string
 	}{
-		{[]string{beverlyID}, "Beverly road", "The Beverly road"},
-		{[]string{ipswichID}, "Ipswich road", "The Ipswich road"},
-		{[]string{ipswichID, beverlyID}, "Ipswich and Beverly road", "The Ipswich and Beverly road"},
+		{[]string{beverlyID}, "Beverly road", "Beverly Road"},
+		{[]string{ipswichID}, "Ipswich road", "Ipswich Road"},
+		{[]string{ipswichID, beverlyID}, "Ipswich and Beverly road", "Ipswich and Beverly Road"},
 		{nil, "", ""},
 	} {
 		events = nil
@@ -741,13 +741,13 @@ func TestNoRoadYet(t *testing.T) {
 		is := func(name, words string, journey error) {
 			t.Helper()
 			o := w.VillageObjects["post1"]
-			if got := RoadSignWords(o, w.KnownVillages); o.DisplayName != name || got != words || w.JourneyTo(beverlyID) != journey {
+			if got := RoadState(o, w.KnownVillages); o.DisplayName != name || got != words || w.JourneyTo(beverlyID) != journey {
 				t.Errorf("%q says %q, and a journey %v; want %q, %q, %v", o.DisplayName, got, w.JourneyTo(beverlyID), name, words, journey)
 			}
 		}
 		// Only the id is known, and there is no link at all.
 		got := leadTo(t, w, "post1", beverlyID)
-		if want := []SignRoad{{VillageID: beverlyID, NoRoad: true}}; got.Words != "The road out of the village" || !slices.Equal(SignRoads(w.VillageObjects["post1"], w.KnownVillages), want) {
+		if want := []SignRoad{{VillageID: beverlyID, NoRoad: true}}; got.Words != "Road out of the village" || !slices.Equal(SignRoads(w.VillageObjects["post1"], w.KnownVillages), want) {
 			t.Errorf("%+v", got)
 		}
 		wait(t, w, time.Hour)
@@ -796,22 +796,24 @@ func TestNoRoadYet(t *testing.T) {
 	})
 }
 
+// The board has only the name, however the road is.
 func TestWordsOfAMixedSign(t *testing.T) {
 	known := map[string]KnownVillage{"o": {Name: "Beverly", Open: true}, "s": {Name: "Ipswich"}, "n": {Name: "Lynn", NoRoad: true}, "id": {NoRoad: true}, "id2": {NoRoad: true}}
 	for _, c := range []struct {
-		ids          []string
-		words, noWay string
+		ids                 []string
+		words, state, noWay string
 	}{
-		{[]string{"o"}, "The Beverly road", ""},
-		{[]string{"o", "s"}, "The Beverly and Ipswich road. The way to Ipswich is impassable", ""},
-		{[]string{"o", "s", "n"}, "The Beverly, Ipswich and Lynn road. The way to Ipswich is impassable", "Lynn"},
-		{[]string{"o", "id"}, "The Beverly road", "another village"},
-		{[]string{"n", "id", "id2"}, "The Lynn road", "Lynn and another village"},
-		{[]string{"id"}, "The road out of the village", "another village"},
+		{[]string{"o"}, "Beverly Road", "The Beverly road", ""},
+		{[]string{"s"}, "Ipswich Road", "The Ipswich road is impassable", ""},
+		{[]string{"o", "s"}, "Beverly and Ipswich Road", "The Beverly and Ipswich road. The way to Ipswich is impassable", ""},
+		{[]string{"o", "s", "n"}, "Beverly, Ipswich and Lynn Road", "The Beverly, Ipswich and Lynn road. The way to Ipswich is impassable", "Lynn"},
+		{[]string{"o", "id"}, "Beverly Road", "The Beverly road", "another village"},
+		{[]string{"n", "id", "id2"}, "Lynn Road", "The Lynn road", "Lynn and another village"},
+		{[]string{"id"}, "Road out of the village", "The road out of the village", "another village"},
 	} {
 		o := &VillageObject{LeadsTo: c.ids}
-		if words, noWay := RoadSignWords(o, known), NoRoadTo(o, known); words != c.words || noWay != c.noWay {
-			t.Errorf("%v: %q and no way to %q, want %q and %q", c.ids, words, noWay, c.words, c.noWay)
+		if words, state, noWay := RoadSignWords(o, known), RoadState(o, known), NoRoadTo(o, known); words != c.words || state != c.state || noWay != c.noWay {
+			t.Errorf("%v: %q, %q and no way to %q, want %+v", c.ids, words, state, noWay, c)
 		}
 	}
 }
@@ -834,7 +836,7 @@ func TestOneSignForEachVillage(t *testing.T) {
 
 	before := w.VillageObjects["post1"].LeadsTo
 	got := awayDo(t, w, SetRoadSign("post2", []string{beverlyID}, true, time.Now())).(SetRoadSignResult)
-	if !slices.Equal(got.MovedFrom, []VillageObjectID{"post1"}) || got.Words != "The Beverly road" ||
+	if !slices.Equal(got.MovedFrom, []VillageObjectID{"post1"}) || got.Words != "Beverly Road" ||
 		w.VillageObjects["post1"].DisplayName != "Ipswich road" || !slices.Equal(before, []string{ipswichID, beverlyID}) {
 		t.Errorf("moved: %+v, %q, and the old list is %v", got, w.VillageObjects["post1"].DisplayName, before)
 	}
