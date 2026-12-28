@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -127,6 +128,10 @@ type Server struct {
 	// terrainBehind: the database has land that the village did not take. Under
 	// terrainEditMu.
 	terrainBehind bool
+	// landGrower stores a growth of the land, and checkpoint saves the village, which taking
+	// a growth back needs (LLM-1611). Nil when unwired → those routes answer 503.
+	landGrower LandGrower
+	checkpoint func(ctx context.Context) error
 	// terrainSaveTimeout is defaultTerrainSaveTimeout, except in a test.
 	terrainSaveTimeout time.Duration
 	// villageMaps draws the village's map and keeps the last picture (LLM-1613).
@@ -389,6 +394,13 @@ func (s *Server) SetStandingRankWriter(wr StandingRankWriter) {
 // (LLM-1489). Optional: unset → the route answers 503. Call it before Handler.
 func (s *Server) SetTerrainWriter(wr TerrainWriter) {
 	s.terrainWriter = wr
+}
+
+// SetLandGrower injects what the operator's changes of the land need besides the terrain
+// writer: the durable half of a growth, and a checkpoint of the village (LLM-1611).
+// Optional: unset → the routes answer 503. Call it before Handler.
+func (s *Server) SetLandGrower(g LandGrower, checkpoint func(ctx context.Context) error) {
+	s.landGrower, s.checkpoint = g, checkpoint
 }
 
 // SetLookWriter injects the durable write behind the operator's text and look

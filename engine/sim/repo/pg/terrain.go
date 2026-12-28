@@ -39,11 +39,30 @@ const loadTerrainSQL = `SELECT corner_x, corner_y, width, height, data FROM vill
 // Runs against the pool directly (no Tx) — read-only restart path, same
 // posture as the other repos' LoadAll.
 func (r *TerrainRepo) Load(ctx context.Context) (*sim.Terrain, error) {
+	return r.load(ctx, loadTerrainSQL)
+}
+
+// Settled is Load for the time after a write that gave an error. The database can still be
+// busy with that write's commit, and Load would then give the land from before it. The
+// write has the row locked until it is decided, so this waits for the lock, and gives an
+// error when that takes longer than ctx allows. What it gives does not change any more.
+//
+// Without a row there is nothing to wait for, and the first land of a village can still be
+// on its way. That is an error too.
+func (r *TerrainRepo) Settled(ctx context.Context) (*sim.Terrain, error) {
+	t, err := r.load(ctx, loadTerrainSQL+` FOR UPDATE`)
+	if err == nil && t == nil {
+		return nil, errors.New("pg terrain Settled: there is no land yet")
+	}
+	return t, err
+}
+
+func (r *TerrainRepo) load(ctx context.Context, query string) (*sim.Terrain, error) {
 	var (
 		corner sim.VillageTile
 		t      sim.Terrain
 	)
-	err := r.pool.QueryRow(ctx, loadTerrainSQL).Scan(&corner.X, &corner.Y, &t.W, &t.H, &t.Data)
+	err := r.pool.QueryRow(ctx, query).Scan(&corner.X, &corner.Y, &t.W, &t.H, &t.Data)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -67,10 +86,15 @@ ON CONFLICT (id) DO UPDATE SET corner_x = EXCLUDED.corner_x, corner_y = EXCLUDED
     width = EXCLUDED.width, height = EXCLUDED.height, data = EXCLUDED.data, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`
 
 // Save stores land that an admin painted (LLM-1489). The caller has validated it.
+//
+// A transaction for one statement, because of Settled: the commit goes out only when the
+// row is locked. A statement alone could still take effect after Settled has looked.
 func (r *TerrainRepo) Save(ctx context.Context, t *sim.Terrain, username string) error {
+	return r.inTx(ctx, "Save", func(tx pgx.Tx) error { return saveTerrain(ctx, tx, t, username) })
+}
+
+func saveTerrain(ctx context.Context, tx pgx.Tx, t *sim.Terrain, username string) error {
 	corner := t.Tile(0).Village()
-	if _, err := r.pool.Exec(ctx, saveTerrainSQL, corner.X, corner.Y, t.W, t.H, t.Data, username); err != nil {
-		return fmt.Errorf("pg terrain Save: %w", err)
-	}
-	return nil
+	_, err := tx.Exec(ctx, saveTerrainSQL, corner.X, corner.Y, t.W, t.H, t.Data, username)
+	return err
 }

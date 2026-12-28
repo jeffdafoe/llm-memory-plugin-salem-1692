@@ -738,6 +738,9 @@ func MoveVillageObject(id VillageObjectID, x, y float64) Command {
 			if math.IsNaN(x) || math.IsNaN(y) || math.IsInf(x, 0) || math.IsInf(y, 0) {
 				return nil, ErrInvalidObjectPosition
 			}
+			if err := w.checkOnLand(WorldPos{X: x, Y: y}); err != nil {
+				return nil, err
+			}
 			obj, ok := w.VillageObjects[id]
 			if !ok {
 				return nil, ErrVillageObjectNotFound
@@ -758,6 +761,15 @@ func MoveVillageObject(id VillageObjectID, x, y float64) Command {
 			return MoveObjectResult{ID: id, X: x, Y: y}, nil
 		},
 	}
+}
+
+// checkOnLand refuses a place off the village's land. The handlers have asked the published
+// snapshot already; in between, a growth can have been taken back (LLM-1611).
+func (w *World) checkOnLand(p WorldPos) error {
+	if at := p.Tile(); !w.Terrain.Where().Has(at.X, at.Y) {
+		return ErrInvalidObjectPosition
+	}
+	return nil
 }
 
 // ErrUnknownAsset is returned by CreateVillageObject when asset_id does not
@@ -785,6 +797,9 @@ func CreateVillageObject(assetID AssetID, x, y float64, attachedTo VillageObject
 		Fn: func(w *World) (any, error) {
 			if math.IsNaN(x) || math.IsNaN(y) || math.IsInf(x, 0) || math.IsInf(y, 0) {
 				return nil, ErrInvalidObjectPosition
+			}
+			if err := w.checkOnLand(WorldPos{X: x, Y: y}); err != nil {
+				return nil, err
 			}
 			asset, ok := w.Assets[assetID]
 			if !ok || asset == nil {
