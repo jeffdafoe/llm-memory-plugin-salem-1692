@@ -1,0 +1,1058 @@
+extends RefCounted
+
+## The night watch (LLM-1622), the rules only: a maze game in which the player
+## keeps animals from Moses's corn.
+##
+## Animals come out of the woods and walk the shortest open way to the corn. The
+## pieces the player puts down are the walls of the maze, and they change the
+## animals' minds: each animal has a WISH for corn, the pieces make it smaller,
+## and when it is gone the animal drops its cob and runs home. Nobody is hurt.
+## An animal that reaches the corn eats a sheaf; at none left the watch is lost.
+##
+## No nodes and no drawing, like repair_games.gd, so that tests can play whole
+## watches. A panel makes a watch with start() or carry_on(), calls update(dt)
+## each frame, reads the public state to draw it and take_events() for what has
+## just happened.
+##
+## Time runs in fixed steps of STEP seconds and all chance comes from one seeded
+## source, so the same seed and the same moves at the same steps give the same
+## watch. Places on the ground are in cells: the middle of cell (3, 2) is
+## (3.5, 2.5). A cell is also one number, y * cols + x.
+
+const STEP := 1.0 / 30.0
+## The most time one update() makes up for. A browser tab that was in the
+## background hands over all its lost time at once, and the corn would be gone.
+const MAX_CATCH_UP := 0.25
+
+const SHEAVES := 20
+const START_COBS := 80
+const SELL_SHARE := 0.75
+## Seconds from the last animal of a wave out of the woods to the next wave.
+const WAVE_GAP := 20.0
+## Points for each second the next wave is called early.
+const EARLY_POINTS := 5
+## Each wave's animals wish for corn this much more than those of the one before.
+const WISH_GROWTH := 1.12
+
+## What a step costs on the maps of ways. The deer's jump over one piece covers two
+## cells, and is dearer than walking them: it goes round when that is no longer.
+const STRAIGHT := 10
+const DIAGONAL := 14
+const JUMP := 30
+const FAR := 1 << 30
+
+## A jump takes as long as it costs on the map: three cells of walking. The deer stops,
+## gathers itself and goes.
+const JUMP_SPEED := float(2 * STRAIGHT) / JUMP
+const HOME_SPEED := 5.0  # cells a second
+const APPLE_SPEED := 7.0
+## An animal stops for an apple, but not for each one: else enough throwers would
+## hold it in one place for good. The same goes for being chased.
+const EAT_TIME := 0.35
+const EAT_AGAIN := 2.0
+const SCARE_TIME := 1.2
+const SCARE_AGAIN := 4.5
+
+const TOUCH := 0.6  # cells from an animal at which a dog or duck has reached it
+const DUCK_SITS := 0.25  # how often the duck sits down on the way instead
+const SIT_TIME := 3.0
+
+const VERSION := 1
+const MOST := 1e9  # no number of a saved watch is larger; far larger ones do not fit an int
+
+enum Ground { OPEN, WILD, PIECE, DUCK }
+enum State { ON, WON, LOST }
+## Why a piece cannot go somewhere, or be made better.
+enum Why { OK, OVER, UNKNOWN, GROUND, TAKEN, COBS, ANIMAL, CLOSES, BEST }
+enum Run { REST, OUT, GO_SIT, SIT, BACK }
+
+## The grounds. "#" is woods, corn or a tree: nobody walks or builds there.
+## "w" is where the animals come out of the woods, "c" where they reach the corn.
+const FIELDS := {
+    "corn": [
+        "######################",
+        "#....................#",
+        "#....................#",
+        "#....................#",
+        "w....................c",
+        "w....................c",
+        "w....................c",
+        "#....................#",
+        "#....................#",
+        "#....................#",
+        "######################",
+    ],
+}
+
+## speed is cells a second, pays is cobs, size is what the duck goes by.
+const ANIMALS := {
+    "rabbit": {"wish": 10.0, "speed": 2.0, "size": 1, "pays": 1, "flies": false, "jumps": false},
+    "crow": {"wish": 9.0, "speed": 1.7, "size": 1, "pays": 2, "flies": true, "jumps": false},
+    "deer": {"wish": 32.0, "speed": 1.3, "size": 3, "pays": 4, "flies": false, "jumps": true},
+}
+
+## The pieces, with one row for each level. A thrower costs much more than a fence and
+## reaches across several turns of a winding way, so that a maze holds more than a row
+## that cost the same (night_watch_test checks it).
+## cost is what that level costs, reach is in cells from the piece's middle, every is
+## seconds between two goes, takes is how much wish a hit takes away. slows (smoke) is
+## the share of its speed an animal keeps.
+## runners is how many dogs or ducks live there, and around (duck) is how many cells
+## from the chased animal the others take fright too.
+const PIECES := {
+    "fence": [
+        {"cost": 1, "reach": 0.0},
+    ],
+    "apples": [
+        {"cost": 10, "reach": 3.2, "every": 0.9, "takes": 4.5},
+        {"cost": 20, "reach": 3.5, "every": 0.8, "takes": 9.5},
+        {"cost": 45, "reach": 3.9, "every": 0.7, "takes": 20.0},
+    ],
+    "smoke": [
+        {"cost": 12, "reach": 1.8, "slows": 0.65},
+        {"cost": 15, "reach": 2.1, "slows": 0.55},
+        {"cost": 25, "reach": 2.5, "slows": 0.45},
+    ],
+    "dog": [
+        {"cost": 25, "reach": 4.0, "every": 2.5, "takes": 14.0, "speed": 6.0, "runs": 3.0, "runners": 1},
+        {"cost": 25, "reach": 4.5, "every": 2.2, "takes": 28.0, "speed": 6.5, "runs": 3.0, "runners": 1},
+        {"cost": 45, "reach": 5.5, "every": 1.8, "takes": 55.0, "speed": 7.0, "runs": 3.0, "runners": 1},
+    ],
+    "duck": [
+        {"cost": 30, "reach": 7.0, "every": 3.0, "takes": 9.0, "speed": 4.0, "runs": 4.0, "runners": 1, "around": 0.0},
+        {"cost": 30, "reach": 7.0, "every": 2.5, "takes": 18.0, "speed": 4.5, "runs": 4.5, "runners": 1, "around": 1.5},
+        {"cost": 50, "reach": 8.0, "every": 2.5, "takes": 30.0, "speed": 4.5, "runs": 4.5, "runners": 2, "around": 1.5},
+    ],
+}
+
+## The watches: a list of waves, each a list of [animal, how many, seconds between two].
+## They come close together, which is what makes a maze worth building: a stream of single
+## animals is held just as well by a plain row of throwers.
+const WATCHES := {
+    "short": [
+        [["rabbit", 5, 0.8]],
+        [["rabbit", 9, 0.5]],
+        [["crow", 5, 0.8]],
+        [["deer", 3, 0.8]],
+        [["rabbit", 14, 0.3]],
+        [["deer", 5, 0.7]],
+        [["crow", 9, 0.5]],
+        [["rabbit", 12, 0.3], ["deer", 3, 0.7]],
+        [["deer", 7, 0.6]],
+        [["rabbit", 20, 0.25]],
+        [["crow", 14, 0.4]],
+        [["deer", 7, 0.6], ["crow", 5, 0.5]],
+        [["rabbit", 25, 0.25]],
+        [["deer", 10, 0.6]],
+        [["deer", 6, 0.6], ["rabbit", 15, 0.25], ["crow", 8, 0.4]],
+    ],
+}
+
+## Straight neighbours first: of two ways of the same length an animal takes the
+## first found.
+const DX: Array[int] = [1, 0, 0, -1, 1, 1, -1, -1]
+const DY: Array[int] = [0, 1, -1, 0, 1, -1, 1, -1]
+
+
+class Animal:
+    extends RefCounted
+    var id := 0
+    var kind := ""
+    var wish := 0.0
+    var full_wish := 0.0  # what it came with, for a bar
+    var pos := Vector2.ZERO
+    var cell := 0  # the cell it stands in or has just left
+    var next := -1  # the cell it is on its way to; -1 for none
+    var jumping := false
+    var flies := false
+    var jumps := false
+    var land := Vector2.ZERO  # where a crow is headed
+    var slow := 1.0
+    var eat_left := 0.0
+    var eat_again := 0.0
+    var scare_left := 0.0
+    var scare_again := 0.0
+    var coming := 0.0  # what the apples in the air for it will take away
+    var gone := false  # out of the game: sent home, or it has eaten
+    var fed := false  # it got to the corn
+
+
+class Piece:
+    extends RefCounted
+    var id := 0
+    var kind := ""
+    var cell := 0
+    var pos := Vector2.ZERO
+    var level := 0  # 0 is the first
+    var wait := 0.0
+    var runners: Array[Runner] = []
+
+
+## A dog or a duck. It runs straight, over whatever is in between.
+class Runner:
+    extends RefCounted
+    var pos := Vector2.ZERO
+    var run := Run.REST
+    var wait := 0.0
+    var left := 0.0  # seconds until it gives up, or stands up again
+    var bite := 0.0  # seconds until it can startle the same animal again
+    var target: Animal = null
+    var sit := -1  # the cell it is on its way to sit in, or sits in
+
+
+class Apple:
+    extends RefCounted
+    var from := Vector2.ZERO
+    var to := Vector2.ZERO
+    var t := 0.0
+    var time := 0.1
+    var takes := 0.0
+    var target: Animal = null
+
+
+var field_name := ""
+var watch_name := ""
+var cols := 0
+var rows := 0
+var ground := PackedByteArray()  # a Ground for each cell
+var woods: Array[int] = []  # the cells where animals come out
+var corn: Array[int] = []  # the cells where they reach the corn
+
+var state := State.ON
+var sheaves := SHEAVES
+var cobs := START_COBS
+var points := 0
+var wave := 0  # waves that have started
+var to_next := 0.0  # seconds to the next wave, once this one is out of the woods
+var clock := 0.0
+
+var animals: Array[Animal] = []
+## Those on their way home. They run straight over everything, nothing aims at them
+## and they are in nobody's way.
+var leaving: Array[Animal] = []
+var pieces: Array[Piece] = []
+var apples: Array[Apple] = []
+
+var _rng := RandomNumberGenerator.new()
+var _waves: Array = []
+var _queue: Array = []  # the rest of this wave: [animal, seconds after the one before]
+var _queue_wait := 0.0
+var _behind := 0.0  # time handed to update() and not yet played
+var _last_id := 0
+var _events: Array[Dictionary] = []
+## The maps of ways that have been asked for since the ground last changed, see _map().
+var _maps: Array[PackedInt32Array] = []
+
+
+## A new watch, or null when there is no such field or watch.
+static func start(field: String, watch: String, rng_seed: int) -> RefCounted:
+    if not FIELDS.has(field) or not WATCHES.has(watch):
+        return null
+    var w := new()
+    w._lay_out(field, watch)
+    w._rng.seed = rng_seed
+    return w
+
+
+func _lay_out(field: String, watch: String) -> void:
+    field_name = field
+    watch_name = watch
+    _waves = WATCHES[watch]
+    var lines: Array = FIELDS[field]
+    rows = lines.size()
+    cols = String(lines[0]).length()
+    ground.resize(rows * cols)
+    for y in rows:
+        for x in cols:
+            var c := y * cols + x
+            var letter: String = lines[y][x]
+            ground[c] = Ground.OPEN
+            if letter == "#":
+                ground[c] = Ground.WILD
+            elif letter == "w":
+                woods.append(c)
+            elif letter == "c":
+                corn.append(c)
+    _forget_maps()
+
+
+# --- What the panel asks -----------------------------------------------------
+
+
+func cell_at(pos: Vector2) -> int:
+    var x := floori(pos.x)
+    var y := floori(pos.y)
+    if x < 0 or y < 0 or x >= cols or y >= rows:
+        return -1
+    return y * cols + x
+
+
+func middle(cell: int) -> Vector2:
+    @warning_ignore("integer_division")
+    return Vector2(cell % cols + 0.5, cell / cols + 0.5)
+
+
+func piece_at(cell: int) -> Piece:
+    for p in pieces:
+        if p.cell == cell:
+            return p
+    return null
+
+
+## The numbers of a piece at its level.
+func stats(p: Piece) -> Dictionary:
+    return PIECES[p.kind][p.level]
+
+
+func waves_total() -> int:
+    return _waves.size()
+
+
+## Everything that happened since the last call, in order: dictionaries with "what"
+## ("wave", "throw", "land", "home", "ate", "jump", "chase", "sit", "over") and "pos".
+func take_events() -> Array[Dictionary]:
+    var out := _events
+    _events = []
+    return out
+
+
+## Nobody is out and nothing is in the air: the moment at which a watch can be put
+## away with save().
+func resting() -> bool:
+    return state == State.ON and animals.is_empty() and _queue.is_empty() and apples.is_empty()
+
+
+# --- What the player does ----------------------------------------------------
+
+
+## Whether this piece may go into this cell. Nothing is changed.
+func may_place(kind: String, cell: int) -> Why:
+    if state != State.ON:
+        return Why.OVER
+    if not PIECES.has(kind):
+        return Why.UNKNOWN
+    var why := _may_stand(cell)
+    if why != Why.OK:
+        return why
+    if cobs < int(PIECES[kind][0]["cost"]):
+        return Why.COBS
+    return Why.OK
+
+
+func place(kind: String, cell: int) -> Why:
+    var why := may_place(kind, cell)
+    if why != Why.OK:
+        return why
+    cobs -= int(PIECES[kind][0]["cost"])
+    _put(kind, cell, 0)
+    _forget_maps()
+    return Why.OK
+
+
+func may_improve(p: Piece) -> Why:
+    if state != State.ON:
+        return Why.OVER
+    if not pieces.has(p):
+        return Why.UNKNOWN
+    if p.level + 1 >= PIECES[p.kind].size():
+        return Why.BEST
+    if cobs < int(PIECES[p.kind][p.level + 1]["cost"]):
+        return Why.COBS
+    return Why.OK
+
+
+func improve(p: Piece) -> Why:
+    var why := may_improve(p)
+    if why != Why.OK:
+        return why
+    p.level += 1
+    cobs -= int(stats(p)["cost"])
+    _house_runners(p)
+    return Why.OK
+
+
+## What a piece brings when it is sold: a share of all that was paid for it.
+func worth(p: Piece) -> int:
+    var paid := 0
+    for i in p.level + 1:
+        paid += int(PIECES[p.kind][i]["cost"])
+    return floori(paid * SELL_SHARE)
+
+
+## Takes a piece away again. Never closes a way: it only makes room.
+func sell(p: Piece) -> bool:
+    if state != State.ON or not pieces.has(p):
+        return false
+    cobs += worth(p)
+    for r in p.runners:
+        _stand_up(r)
+    pieces.erase(p)
+    ground[p.cell] = Ground.OPEN
+    _forget_maps()
+    return true
+
+
+## Whether the next wave can be called: the last one is out of the woods, and there
+## is another.
+func may_send() -> bool:
+    return state == State.ON and _queue.is_empty() and wave < _waves.size()
+
+
+## Calls the next wave now. The first one comes only when it is called. Each second
+## that a later one comes early is worth points.
+func send_next() -> bool:
+    if not may_send():
+        return false
+    if wave > 0:
+        points += ceili(to_next) * EARLY_POINTS
+    _begin_wave()
+    return true
+
+
+# --- Time --------------------------------------------------------------------
+
+
+func update(dt: float) -> void:
+    _behind += clampf(dt, 0.0, MAX_CATCH_UP)
+    while _behind >= STEP:
+        _behind -= STEP
+        step()
+
+
+## One fixed step of the watch.
+func step() -> void:
+    _walk_home()
+    if state != State.ON:
+        return
+    clock += STEP
+    _run_waves()
+    for a in animals:
+        a.slow = 1.0
+        a.eat_left = maxf(0.0, a.eat_left - STEP)
+        a.eat_again = maxf(0.0, a.eat_again - STEP)
+        a.scare_left = maxf(0.0, a.scare_left - STEP)
+        a.scare_again = maxf(0.0, a.scare_again - STEP)
+    for p in pieces:
+        match p.kind:
+            "fence":
+                pass
+            "apples":
+                _throw_apples(p)
+            "smoke":
+                _blow_smoke(p)
+            _:
+                for r in p.runners:
+                    _run(p, r)
+    _fly_apples()
+    for a in animals:
+        if a.gone:
+            continue
+        if a.flies:
+            _fly(a)
+        else:
+            _walk(a)
+    _clear_gone()
+    if sheaves <= 0:
+        _end(State.LOST)
+    elif wave == _waves.size() and _queue.is_empty() and animals.is_empty():
+        _end(State.WON)
+
+
+func _end(how: State) -> void:
+    state = how
+    apples.clear()
+    _tell("over", Vector2.ZERO, {"won": how == State.WON})
+
+
+func _tell(what: String, pos: Vector2, more := {}) -> void:
+    var e := {"what": what, "pos": pos}
+    e.merge(more)
+    _events.append(e)
+
+
+# --- Waves -------------------------------------------------------------------
+
+
+func _begin_wave() -> void:
+    for group: Array in _waves[wave]:
+        for i in int(group[1]):
+            _queue.append([group[0], float(group[2])])
+    _queue_wait = 0.0
+    wave += 1
+    to_next = WAVE_GAP
+    _tell("wave", Vector2.ZERO, {"wave": wave})
+
+
+func _run_waves() -> void:
+    if not _queue.is_empty():
+        _queue_wait -= STEP
+        # Not a loop: two animals never come out in one step.
+        if _queue_wait <= 0.0:
+            var due: Array = _queue.pop_front()
+            _come_out(due[0])
+            if not _queue.is_empty():
+                _queue_wait += float(_queue[0][1])
+        return
+    if wave == 0 or wave == _waves.size():
+        return
+    to_next = maxf(0.0, to_next - STEP)
+    if to_next <= 0.0:
+        _begin_wave()
+
+
+func _come_out(kind: String) -> Animal:
+    var about: Dictionary = ANIMALS[kind]
+    var a := Animal.new()
+    _last_id += 1
+    a.id = _last_id
+    a.kind = kind
+    a.full_wish = about["wish"] * pow(WISH_GROWTH, maxi(0, wave - 1))
+    a.wish = a.full_wish
+    a.flies = about["flies"]
+    a.jumps = about["jumps"]
+    a.cell = woods[_rng.randi_range(0, woods.size() - 1)]
+    a.pos = middle(a.cell)
+    a.land = middle(corn[_rng.randi_range(0, corn.size() - 1)])
+    animals.append(a)
+    return a
+
+
+func _clear_gone() -> void:
+    var any := false
+    for a in animals:
+        if a.gone:
+            any = true
+            leaving.append(a)
+    if any:
+        animals = animals.filter(func(a: Animal) -> bool: return not a.gone)
+
+
+# --- The ways through the maze -----------------------------------------------
+
+
+## The steps out of a cell as [cell, cost, cell, cost, …]. A step across a corner needs
+## both cells beside it free, so a slanting row of pieces is a wall. A jump goes straight
+## over one piece into a free cell; trees and the sitting duck are not jumped.
+## `also` is a cell to take as built on, for a look ahead.
+func _steps_from(cell: int, jumps: bool, also := -1) -> PackedInt32Array:
+    var out := PackedInt32Array()
+    var x := cell % cols
+    @warning_ignore("integer_division")
+    var y := cell / cols
+    for k in 8:
+        var nx := x + DX[k]
+        var ny := y + DY[k]
+        if not _is_free(nx, ny, also):
+            if jumps and k < 4 and _is_piece(nx, ny, also) and _is_free(nx + DX[k], ny + DY[k], also):
+                out.append((ny + DY[k]) * cols + nx + DX[k])
+                out.append(JUMP)
+            continue
+        if k < 4:
+            out.append(ny * cols + nx)
+            out.append(STRAIGHT)
+        elif _is_free(nx, y, also) and _is_free(x, ny, also):
+            out.append(ny * cols + nx)
+            out.append(DIAGONAL)
+    return out
+
+
+func _is_free(x: int, y: int, also: int) -> bool:
+    if x < 0 or y < 0 or x >= cols or y >= rows:
+        return false
+    var c := y * cols + x
+    return ground[c] == Ground.OPEN and c != also
+
+
+func _is_piece(x: int, y: int, also: int) -> bool:
+    if x < 0 or y < 0 or x >= cols or y >= rows:
+        return false
+    var c := y * cols + x
+    return ground[c] == Ground.PIECE or c == also
+
+
+## How far every cell is from the nearest of `goals`; FAR where there is no way.
+## Dijkstra with a ring of buckets: a step costs JUMP at the most, so what is found
+## at distance d always lands in another bucket than the one being read.
+func _distances(goals: Array[int], jumps: bool, also := -1) -> PackedInt32Array:
+    var dist := PackedInt32Array()
+    dist.resize(ground.size())
+    dist.fill(FAR)
+    var ring: Array[Array] = []
+    for i in JUMP + 1:
+        ring.append([])
+    var waiting := 0
+    for c in goals:
+        dist[c] = 0
+        ring[0].append(c)
+        waiting += 1
+    var d := 0
+    while waiting > 0:
+        var here: Array = ring[d % ring.size()]
+        for c: int in here:
+            waiting -= 1
+            if dist[c] != d:
+                continue  # a shorter way was found since
+            var steps := _steps_from(c, jumps, also)
+            for i in range(0, steps.size(), 2):
+                var to := steps[i]
+                var far := d + steps[i + 1]
+                if far < dist[to]:
+                    dist[to] = far
+                    ring[far % ring.size()].append(to)
+                    waiting += 1
+        here.clear()
+        d += 1
+    return dist
+
+
+## How far each cell is from the corn, or from the woods, for one who only walks or for
+## one who jumps as well. A map takes about a millisecond on a desktop, more in a
+## browser, so it is made when it is first needed.
+func _map(to_woods: bool, jumps: bool) -> PackedInt32Array:
+    var i := int(to_woods) * 2 + int(jumps)
+    if _maps[i].is_empty():
+        var goals := corn
+        if to_woods:
+            goals = woods
+        _maps[i] = _distances(goals, jumps)
+    return _maps[i]
+
+
+## The ground has changed: the maps are made anew.
+func _forget_maps() -> void:
+    _maps = [PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array()]
+
+
+## Whether something may stand in this cell: open ground, nobody there, the way from
+## the woods to the corn stays open, and nobody who is out is shut in.
+func _may_stand(cell: int) -> Why:
+    if cell < 0 or cell >= ground.size() or ground[cell] == Ground.WILD:
+        return Why.GROUND
+    if woods.has(cell) or corn.has(cell):
+        return Why.GROUND
+    if ground[cell] != Ground.OPEN:
+        return Why.TAKEN
+    for a in animals:
+        if not a.flies and not a.gone and (a.cell == cell or a.next == cell):
+            return Why.ANIMAL
+    var walk := _distances(corn, false, cell)
+    for c in woods:
+        if walk[c] >= FAR:
+            return Why.CLOSES
+    var jump := PackedInt32Array()
+    for a in animals:
+        if a.flies or a.gone:
+            continue
+        var at := a.cell
+        if a.next >= 0:
+            at = a.next
+        if walk[at] < FAR:
+            continue
+        # Only one who jumps can be where no walker gets.
+        if not a.jumps:
+            return Why.CLOSES
+        if jump.is_empty():
+            jump = _distances(corn, true, cell)
+        if jump[at] >= FAR:
+            return Why.CLOSES
+    return Why.OK
+
+
+func _put(kind: String, cell: int, level: int) -> Piece:
+    var p := Piece.new()
+    _last_id += 1
+    p.id = _last_id
+    p.kind = kind
+    p.cell = cell
+    p.pos = middle(cell)
+    p.level = level
+    _house_runners(p)
+    pieces.append(p)
+    ground[cell] = Ground.PIECE
+    return p
+
+
+func _house_runners(p: Piece) -> void:
+    while p.runners.size() < int(stats(p).get("runners", 0)):
+        var r := Runner.new()
+        r.pos = p.pos
+        p.runners.append(r)
+
+
+# --- Animals -----------------------------------------------------------------
+
+
+## How far an animal still has to the corn, in cells. For who is aimed at first.
+func way_left(a: Animal) -> float:
+    if a.flies:
+        return a.pos.distance_to(a.land)
+    var at := a.cell
+    if a.next >= 0:
+        at = a.next
+    return _map(false, a.jumps)[at] / float(STRAIGHT) + a.pos.distance_to(middle(at))
+
+
+func _walk(a: Animal) -> void:
+    if a.eat_left > 0.0 and not a.jumping:
+        return
+    var speed: float = ANIMALS[a.kind]["speed"] * a.slow
+    if a.jumping:
+        speed = ANIMALS[a.kind]["speed"] * JUMP_SPEED
+    var go := speed * STEP
+    while go > 0.0:
+        if a.next < 0:
+            _choose_step(a)
+            if a.next < 0:
+                return
+        var to := middle(a.next)
+        var rest := a.pos.distance_to(to)
+        if rest > go:
+            a.pos = a.pos.move_toward(to, go)
+            return
+        go -= rest
+        a.pos = to
+        a.cell = a.next
+        a.next = -1
+        if corn.has(a.cell):
+            _eat_corn(a)
+            return
+        if a.jumping:
+            a.jumping = false
+            return  # it lands, and walks on in the next step
+
+
+## The next cell on the way to the corn, or back to the woods while it is chased.
+## Chased to the edge of the woods it stands there.
+func _choose_step(a: Animal) -> void:
+    var map := _map(a.scare_left > 0.0, a.jumps)
+    if map[a.cell] == 0:
+        return
+    var steps := _steps_from(a.cell, a.jumps)
+    var best := FAR
+    for i in range(0, steps.size(), 2):
+        var far := map[steps[i]] + steps[i + 1]
+        if far < best:
+            best = far
+            a.next = steps[i]
+            a.jumping = steps[i + 1] == JUMP
+    if a.jumping:
+        _tell("jump", a.pos, {"id": a.id})
+
+
+func _fly(a: Animal) -> void:
+    if a.eat_left > 0.0:
+        return
+    a.pos = a.pos.move_toward(a.land, ANIMALS[a.kind]["speed"] * STEP)
+    if a.pos.is_equal_approx(a.land):
+        _eat_corn(a)
+
+
+func _eat_corn(a: Animal) -> void:
+    a.gone = true
+    a.fed = true
+    sheaves = maxi(0, sheaves - 1)
+    _tell("ate", a.pos, {"id": a.id, "kind": a.kind})
+
+
+## Takes away some of an animal's wish. True when that was the last of it.
+func _change_mind(a: Animal, takes: float) -> bool:
+    a.wish -= takes
+    if a.wish > 0.0:
+        return false
+    a.wish = 0.0
+    a.gone = true
+    var pays := int(ANIMALS[a.kind]["pays"])
+    cobs += pays
+    points += pays * 10
+    _tell("home", a.pos, {"id": a.id, "kind": a.kind, "cobs": pays})
+    return true
+
+
+## A dog or a duck is after it: it turns round and runs back the way it came.
+func _startle(a: Animal, takes: float) -> void:
+    if _change_mind(a, takes) or a.scare_again > 0.0:
+        return
+    a.scare_left = SCARE_TIME
+    a.scare_again = SCARE_AGAIN
+    a.eat_left = 0.0
+    # Its last cell is still free: nothing is built where an animal comes from.
+    if a.next >= 0 and not a.jumping:
+        var back := a.cell
+        a.cell = a.next
+        a.next = back
+
+
+func _walk_home() -> void:
+    if leaving.is_empty():
+        return
+    for a in leaving:
+        a.pos.x -= HOME_SPEED * STEP
+    leaving = leaving.filter(func(a: Animal) -> bool: return a.pos.x > -1.0)
+
+
+# --- Pieces ------------------------------------------------------------------
+
+
+## At the one nearest to the corn, but at none that has enough apples coming already:
+## else a tight maze, where many throwers reach the same animal, is worse than a row.
+func _throw_apples(p: Piece) -> void:
+    p.wait = maxf(0.0, p.wait - STEP)
+    if p.wait > 0.0:
+        return
+    var s := stats(p)
+    var best: Animal = null
+    var best_left := 0.0
+    for a in animals:
+        if a.gone or a.coming >= a.wish or p.pos.distance_to(a.pos) > s["reach"]:
+            continue
+        var left := way_left(a)
+        if best == null or left < best_left:
+            best = a
+            best_left = left
+    if best == null:
+        return
+    p.wait = s["every"]
+    var apple := Apple.new()
+    apple.from = p.pos
+    apple.to = best.pos
+    apple.time = maxf(0.1, p.pos.distance_to(best.pos) / APPLE_SPEED)
+    apple.takes = s["takes"]
+    apple.target = best
+    best.coming += apple.takes
+    apples.append(apple)
+    _tell("throw", p.pos, {"to": best.pos})
+
+
+## An apple goes where its animal goes. If the animal has left meanwhile, it lands
+## where that was, and nothing happens.
+func _fly_apples() -> void:
+    if apples.is_empty():
+        return
+    for apple in apples:
+        apple.t += STEP
+        if not apple.target.gone:
+            apple.to = apple.target.pos
+        if apple.t < apple.time:
+            continue
+        _tell("land", apple.to)
+        var a := apple.target
+        a.coming -= apple.takes
+        if a.gone:
+            continue
+        if not _change_mind(a, apple.takes) and a.eat_again <= 0.0 and a.scare_left <= 0.0:
+            a.eat_left = EAT_TIME
+            a.eat_again = EAT_AGAIN
+    apples = apples.filter(func(apple: Apple) -> bool: return apple.t < apple.time)
+
+
+## Two pots on one place are no slower than the better one.
+func _blow_smoke(p: Piece) -> void:
+    var s := stats(p)
+    for a in animals:
+        if not a.flies and p.pos.distance_to(a.pos) <= s["reach"]:
+            a.slow = minf(a.slow, s["slows"])
+
+
+## A dog or a duck, for one step.
+func _run(p: Piece, r: Runner) -> void:
+    var s := stats(p)
+    match r.run:
+        Run.REST:
+            r.wait = maxf(0.0, r.wait - STEP)
+            if r.wait <= 0.0:
+                _set_off(p, r)
+        Run.OUT:
+            r.left -= STEP
+            r.bite = maxf(0.0, r.bite - STEP)
+            if r.left <= 0.0 or r.target.gone:
+                _turn_back(r)
+                return
+            r.pos = r.pos.move_toward(r.target.pos, s["speed"] * STEP)
+            if r.bite <= 0.0 and r.pos.distance_to(r.target.pos) <= TOUCH:
+                _reach(p, r)
+        Run.GO_SIT:
+            var spot := middle(r.sit)
+            r.pos = r.pos.move_toward(spot, s["speed"] * STEP)
+            if r.pos.is_equal_approx(spot):
+                _sit_down(r)
+        Run.SIT:
+            r.left -= STEP
+            if r.left <= 0.0:
+                _stand_up(r)
+                _turn_back(r)
+        Run.BACK:
+            r.pos = r.pos.move_toward(p.pos, s["speed"] * STEP)
+            if r.pos.is_equal_approx(p.pos):
+                r.run = Run.REST
+                r.wait = s["every"]
+
+
+func _turn_back(r: Runner) -> void:
+    r.run = Run.BACK
+    r.target = null
+
+
+## The dog takes the one nearest to the corn. The duck takes no orders: it goes for the
+## largest, or sits down on the way.
+func _set_off(p: Piece, r: Runner) -> void:
+    var s := stats(p)
+    var best: Animal = null
+    var best_rank := 0.0
+    for a in animals:
+        if a.flies or a.gone or p.pos.distance_to(a.pos) > s["reach"]:
+            continue
+        var rank := -way_left(a)
+        if p.kind == "duck":
+            # Of two of a size, the nearer one. No way on a field is 1000 cells long.
+            rank = ANIMALS[a.kind]["size"] * 1000.0 - p.pos.distance_to(a.pos)
+        elif a.scare_again > 0.0:
+            continue
+        if best == null or rank > best_rank:
+            best = a
+            best_rank = rank
+    if best == null:
+        return
+    if p.kind == "duck" and _rng.randf() < DUCK_SITS:
+        r.sit = _spot_to_sit(p)
+        if r.sit >= 0:
+            r.run = Run.GO_SIT
+            return
+    r.target = best
+    r.run = Run.OUT
+    r.left = s["runs"]
+    r.bite = 0.0
+    _tell("chase", p.pos, {"by": p.kind, "id": best.id})
+
+
+func _reach(p: Piece, r: Runner) -> void:
+    var s := stats(p)
+    var around: float = s.get("around", 0.0)
+    if around > 0.0:
+        for a in animals:
+            if a != r.target and not a.flies and not a.gone and a.pos.distance_to(r.target.pos) <= around:
+                _startle(a, s["takes"])
+    _startle(r.target, s["takes"])
+    r.bite = 1.0
+    if p.kind == "dog":
+        _turn_back(r)
+
+
+## A cell on the walkers' way within the duck's reach, or -1.
+func _spot_to_sit(p: Piece) -> int:
+    var spots: Array[int] = []
+    var reach: float = stats(p)["reach"]
+    var map := _map(false, false)
+    var at := woods[0]
+    # There is always a way. Without one this would never end, and freeze the game.
+    if map[at] >= FAR:
+        return -1
+    while map[at] > 0:
+        var steps := _steps_from(at, false)
+        var best := FAR
+        for i in range(0, steps.size(), 2):
+            var far := map[steps[i]] + steps[i + 1]
+            if far < best:
+                best = far
+                at = steps[i]
+        if not corn.has(at) and not woods.has(at) and p.pos.distance_to(middle(at)) <= reach:
+            spots.append(at)
+    if spots.is_empty():
+        return -1
+    return spots[_rng.randi_range(0, spots.size() - 1)]
+
+
+## It sits only where a piece could stand, so it never closes the way either.
+func _sit_down(r: Runner) -> void:
+    if _may_stand(r.sit) != Why.OK:
+        r.sit = -1
+        _turn_back(r)
+        return
+    r.run = Run.SIT
+    r.left = SIT_TIME
+    ground[r.sit] = Ground.DUCK
+    _forget_maps()
+    _tell("sit", r.pos)
+
+
+func _stand_up(r: Runner) -> void:
+    if r.run == Run.SIT:
+        ground[r.sit] = Ground.OPEN
+        _forget_maps()
+    r.sit = -1
+
+
+# --- Putting a watch away ----------------------------------------------------
+
+
+## The watch as plain data that survives JSON, to carry on another time. Empty unless
+## it is resting(). Dogs and ducks are back in their places afterwards.
+func save() -> Dictionary:
+    if not resting():
+        return {}
+    var list: Array[Dictionary] = []
+    for p in pieces:
+        list.append({"kind": p.kind, "cell": p.cell, "level": p.level})
+    return {
+        "version": VERSION,
+        "field": field_name,
+        "watch": watch_name,
+        # Text: a JSON number cannot hold all 64 bits of it.
+        "rng": str(_rng.state),
+        "wave": wave,
+        "to_next": to_next,
+        "clock": clock,
+        "sheaves": sheaves,
+        "cobs": cobs,
+        "points": points,
+        "pieces": list,
+    }
+
+
+## The watch that save() put away, or null when the data does not make one: another
+## version, an unknown name, a number out of range, or a maze that could not be built.
+static func carry_on(data: Dictionary) -> RefCounted:
+    if _number(data, "version") != VERSION:
+        return null
+    if not data.get("field") is String or not data.get("watch") is String or not data.get("rng") is String:
+        return null
+    if not data.get("pieces") is Array or not String(data["rng"]).is_valid_int():
+        return null
+    var w := start(data["field"], data["watch"], 0)
+    if w == null:
+        return null
+    for key: String in ["wave", "to_next", "clock", "sheaves", "cobs", "points"]:
+        if _number(data, key) < 0.0 or _number(data, key) > MOST:
+            return null
+    w.wave = int(data["wave"])
+    w.to_next = minf(float(data["to_next"]), WAVE_GAP)
+    w.clock = float(data["clock"])
+    w.sheaves = int(data["sheaves"])
+    w.cobs = int(data["cobs"])
+    w.points = int(data["points"])
+    if w.wave >= w.waves_total() or w.sheaves < 1 or w.sheaves > SHEAVES:
+        return null
+    for row: Variant in data["pieces"]:
+        if not row is Dictionary or not w._put_back(row):
+            return null
+    w._forget_maps()
+    w._rng.state = String(data["rng"]).to_int()
+    return w
+
+
+func _put_back(row: Dictionary) -> bool:
+    if not row.get("kind") is String or not PIECES.has(row["kind"]):
+        return false
+    var cell := int(_number(row, "cell"))
+    var level := int(_number(row, "level"))
+    if level < 0 or level >= PIECES[row["kind"]].size() or _may_stand(cell) != Why.OK:
+        return false
+    _put(row["kind"], cell, level)
+    return true
+
+
+## A number from saved data, or -1 for none. JSON makes every number a float.
+static func _number(data: Dictionary, key: String) -> float:
+    var v: Variant = data.get(key)
+    if (v is int or v is float) and is_finite(v):
+        return float(v)
+    return -1.0
