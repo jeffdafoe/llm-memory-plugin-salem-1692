@@ -2,10 +2,12 @@ package coordinator
 
 import (
 	"bytes"
+	"context"
 	"log"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -18,10 +20,7 @@ import (
 
 // limits are what one village may use. The tests make them smaller.
 type limits struct {
-	// rate is the bytes that a village may send each second, and burst how many at once
-	// after it was quiet. A small frame counts as minCost, so there is a limit for the
-	// number of frames too.
-	rate, burst, minCost int
+	rate, burst, minCost int // see wire.Rate
 	// roadFrames and roadBytes are how much of one village may wait for one other. Each
 	// sender has a queue of its own at each receiver, so one that sends too much fills
 	// only that, and does not cost the receiver its connection.
@@ -41,7 +40,7 @@ type limits struct {
 }
 
 var defaultLimits = limits{
-	rate: 256 << 10, burst: 2 << 20, minCost: 4 << 10,
+	rate: wire.Rate, burst: wire.Burst, minCost: wire.MinCost,
 	roadFrames: 64, roadBytes: 2 << 20, senderBytes: 8 << 20, allBytes: 64 << 20, refusals: 256,
 	write: 20 * time.Second, read: 30 * time.Second,
 	ping: 20 * time.Second, pong: 20 * time.Second, probe: 10 * time.Second,
@@ -64,10 +63,9 @@ type village struct {
 	link *link // nil: not connected
 	// deciding is true while a login of this village is looked at.
 	deciding bool
-	// tokens is how many bytes it may send now, as of filled. It is here and not in the
-	// link, so that a new connection does not start with a full allowance.
-	tokens float64
-	filled time.Time
+	// allowance is here and not in the link, so that a new connection does not start with
+	// a full one.
+	allowance wire.Allowance
 }
 
 type road struct {
@@ -94,6 +92,8 @@ type link struct {
 	wake chan struct{}
 	// done is closed when the link has ended.
 	done chan struct{}
+	// heard is when the last frame came in, in nanoseconds.
+	heard atomic.Int64
 
 	// The rest is under hub.mu.
 	ended bool
@@ -126,20 +126,19 @@ func (h *hub) install(t Tables) {
 		rows[row.Row] = true
 		v := h.villages[row.Row]
 		if v == nil {
-			v = &village{tokens: float64(h.limits.burst), filled: time.Now()}
+			v = &village{}
 			h.villages[row.Row] = v
 		}
-		if l := v.link; l != nil {
-			if row.VillageID == "" {
-				// The tables are from just before the first login stored the id. The next
-				// refresh, for that change, has it.
-				row.VillageID = l.id
-			}
-			if !bytes.Equal(l.keyHash, row.KeyHash) || row.VillageID != l.id {
-				h.end(l, websocket.StatusPolicyViolation, wire.WrongKey)
-			}
+		if row.VillageID == "" && row.KeyHash != nil && bytes.Equal(row.KeyHash, v.KeyHash) {
+			// The tables may be from just before the first login stored the id. The next
+			// refresh, for that change, has it. With another key the row may be from a
+			// restored database, and then it is right.
+			row.VillageID = v.VillageID
 		}
 		v.VillageRow = row
+		if l := v.link; l != nil && (!bytes.Equal(l.keyHash, row.KeyHash) || row.VillageID != l.id) {
+			h.end(l, websocket.StatusPolicyViolation, wire.WrongKey)
+		}
 	}
 	for id, v := range h.villages {
 		if !rows[id] { // no command does this
@@ -307,15 +306,17 @@ func (h *hub) deliver(from *village, m wire.Send, frame []byte) (refusal string)
 	if to == nil {
 		return wire.Impassable
 	}
+	q := &queue{from: from}
 	at := slices.IndexFunc(to.queues, func(q *queue) bool { return q.from == from })
-	if at < 0 {
-		to.queues = append(to.queues, &queue{from: from})
-		at = len(to.queues) - 1
+	if at >= 0 {
+		q = to.queues[at]
 	}
-	q := to.queues[at]
 	if len(q.frames) >= h.limits.roadFrames || q.bytes+len(frame) > h.limits.roadBytes ||
 		waiting+len(frame) > h.limits.senderBytes || h.waiting+len(frame) > h.limits.allBytes {
 		return wire.Busy
+	}
+	if at < 0 {
+		to.queues = append(to.queues, q)
 	}
 	q.frames = append(q.frames, frame)
 	q.bytes += len(frame)
@@ -372,11 +373,15 @@ func (h *hub) next(l *link) any {
 func (h *hub) spend(v *village, n int, now time.Time) time.Duration {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	rate := float64(h.limits.rate)
-	v.tokens = min(v.tokens+now.Sub(v.filled).Seconds()*rate, float64(h.limits.burst)) - float64(n)
-	v.filled = now
-	if v.tokens >= 0 {
-		return 0
-	}
-	return time.Duration(-v.tokens / rate * float64(time.Second))
+	return v.allowance.Spend(n, h.limits.rate, h.limits.burst, now)
+}
+
+// alive pings a village and waits for the answer. The answer comes behind all that the
+// village has sent before, and the service reads that slowly if it is too much. So a frame
+// that came in meanwhile is as good as an answer.
+func (l *link) alive(ctx context.Context, wait time.Duration) bool {
+	began := time.Now().UnixNano()
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	return l.conn.Ping(ctx) == nil || l.heard.Load() >= began
 }

@@ -357,6 +357,89 @@ func TestSendNeverWaits(t *testing.T) {
 	}
 }
 
+// The engine keeps to the rate that the coordinator allows, also after a new connection.
+func TestTheLinkKeepsToTheRate(t *testing.T) {
+	got := make(chan struct{}, 100)
+	url := coordinator(t, func(ctx context.Context, conn *websocket.Conn) {
+		say(t, conn, roads(roadTo("Beverly", beverly, "s")))
+		for {
+			if _, _, err := conn.Read(ctx); err != nil {
+				return
+			}
+			got <- struct{}{}
+		}
+	})
+	l := New(config(url))
+	l.limits.rate, l.limits.burst = 20*wire.MinCost, 5*wire.MinCost
+	start(t, l)
+	until(t, l, "linked", func(s Status) bool { return s.Linked })
+	began := time.Now()
+	for range 25 {
+		if _, err := l.Send(beverly, "talk", 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 25 {
+		select {
+		case <-got:
+		case <-time.After(patience):
+			t.Fatal("a message is missing")
+		}
+	}
+	// Five at once and then 50 ms for each, where the last one is not waited for.
+	if took := time.Since(began); took < 900*time.Millisecond {
+		t.Errorf("it took %s", took)
+	}
+}
+
+// whileEncoding calls itself when it is made into JSON.
+type whileEncoding func()
+
+func (f whileEncoding) MarshalJSON() ([]byte, error) { f(); return []byte("1"), nil }
+
+// The road is shut and opened again while the message is made.
+func TestSendAndANewSession(t *testing.T) {
+	next, got := make(chan string), make(chan string, 10)
+	url := coordinator(t, func(ctx context.Context, conn *websocket.Conn) {
+		say(t, conn, roads(roadTo("Beverly", beverly, "s1")))
+		go func() {
+			for session := range next {
+				say(t, conn, roads(roadTo("Beverly", beverly, session)))
+			}
+		}()
+		for {
+			_, frame, err := conn.Read(ctx)
+			if err != nil {
+				return
+			}
+			var m wire.Send
+			_ = json.Unmarshal(frame, &m)
+			got <- m.Session + string(m.Body)
+		}
+	})
+	l := New(config(url))
+	start(t, l)
+	defer close(next)
+	until(t, l, "linked", func(s Status) bool { return s.Linked })
+	if _, err := l.Send(beverly, "talk", whileEncoding(func() {
+		next <- "s2"
+		until(t, l, "the new session", func(s Status) bool { return s.Roads[0].Session == "s2" })
+	})); err != ErrImpassable {
+		t.Errorf("a message for the old session: %v", err)
+	}
+	if _, err := l.Send(beverly, "talk", 2); err != nil {
+		t.Error(err)
+	}
+	select {
+	case first := <-got:
+		if first != "s22" {
+			t.Errorf("the coordinator got %s", first)
+		}
+	case <-time.After(patience):
+		t.Error("the coordinator got nothing")
+	}
+}
+
 // A handler that hangs costs messages and not the connection, and ends with the link.
 func TestASlowHandler(t *testing.T) {
 	const frames = 100

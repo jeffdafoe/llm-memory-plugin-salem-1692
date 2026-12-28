@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -125,6 +126,16 @@ func (e *connected) says(to *connected, text string) {
 	}
 }
 
+// begins waits until the slow handler has a message.
+func (e *connected) begins() {
+	e.t.Helper()
+	select {
+	case <-e.began:
+	case <-time.After(linkPatience):
+		e.t.Fatalf("%s works on no message", e.name)
+	}
+}
+
 // saysUntil is says after a flood: it sends again until one arrives, as everybody must who
 // needs an answer.
 func (e *connected) saysUntil(to *connected, text string) {
@@ -134,7 +145,10 @@ func (e *connected) saysUntil(to *connected, text string) {
 			e.t.Fatal(err)
 		}
 		select {
-		case <-to.got:
+		case m := <-to.got:
+			if m.From != e.id || string(m.Body) != fmt.Sprintf("%q", text) {
+				e.t.Errorf("%s got %+v with %s", to.name, m, m.Body)
+			}
 			return
 		case <-time.After(100 * time.Millisecond):
 		}
@@ -235,7 +249,7 @@ func TestTwoVillages(t *testing.T) {
 		}
 	}
 	flood()
-	<-beverly.began
+	beverly.begins()
 	for late := time.Now().Add(linkPatience); ; {
 		if s, _ := beverly.link.Status(); s.Dropped > 0 {
 			break
@@ -248,12 +262,11 @@ func TestTwoVillages(t *testing.T) {
 	salem.answers()
 	beverly.answers()
 	close(beverly.hold)
-	salem.until("all went out", func(s villagelink.Status) bool { return s.Sent >= before.Sent+60 })
-	<-beverly.began // the next one
+	beverly.begins() // with the next one
 	beverly.says(salem, "What was that?")
 	salem.saysUntil(beverly, "Nothing.")
-	if after, _ := salem.link.Status(); after.Roads[0] != before.Roads[0] {
-		t.Errorf("the road was shut in between: %+v, %+v", before.Roads[0], after.Roads[0])
+	if after, _ := salem.link.Status(); !slices.Equal(after.Roads, before.Roads) {
+		t.Errorf("the road was shut in between: %+v, %+v", before.Roads, after.Roads)
 	}
 
 	// An engine stops, and comes back from its database.

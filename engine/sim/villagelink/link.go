@@ -70,6 +70,7 @@ type limits struct {
 	personWait time.Duration
 	// queueFrames and queueBytes are how much may wait, in each direction.
 	queueFrames, queueBytes int
+	rate, burst             int // see wire.Rate
 }
 
 var defaultLimits = limits{
@@ -78,6 +79,7 @@ var defaultLimits = limits{
 	firstWait: time.Second, longestWait: time.Minute, steady: time.Minute,
 	personWait:  5 * time.Minute,
 	queueFrames: 64, queueBytes: 4 << 20,
+	rate: wire.Rate, burst: wire.Burst,
 }
 
 // Link is the connection, and stays the same through all reconnections.
@@ -92,6 +94,8 @@ type Link struct {
 	changed chan struct{} // closed at the next change of status
 	status  Status
 	session *session // nil: not connected
+
+	allowance wire.Allowance // only the writer uses it; it outlives a connection
 }
 
 // session is one connection.
@@ -468,6 +472,11 @@ func (l *Link) write(ctx context.Context, conn *websocket.Conn, s *session) erro
 				s.outBytes -= m.size
 				l.status.Sent++
 			})
+			wait := l.allowance.Spend(max(m.size, wire.MinCost), l.limits.rate, l.limits.burst, time.Now())
+			select {
+			case <-ctx.Done():
+			case <-time.After(wait):
+			}
 		}
 	}
 }
@@ -510,11 +519,10 @@ func (l *Link) Send(villageID, kind string, body any) (id string, err error) {
 	if len(frame) > wire.MaxFrame {
 		return "", ErrTooBig
 	}
-	// The lock was free while the JSON was made. If the road was shut meanwhile, the
-	// coordinator refuses the old session; if the connection ended, its queue is gone.
+	// The lock was free while the JSON was made, and the road may be another one now.
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.session != s {
+	if s2, session2 := l.openRoad(villageID); s2 != s || session2 != session {
 		return "", ErrImpassable
 	}
 	if s.outBytes+len(frame) > l.limits.queueBytes {
@@ -529,14 +537,18 @@ func (l *Link) Send(villageID, kind string, body any) (id string, err error) {
 	}
 }
 
-// roadTo is the connection and the session of the open road to a village. The connection
-// is nil if there is none.
 func (l *Link) roadTo(villageID string) (*session, string) {
 	if l == nil {
 		return nil, ""
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return l.openRoad(villageID)
+}
+
+// openRoad is the connection and the session of the open road to a village. The connection
+// is nil if there is none. It needs the lock.
+func (l *Link) openRoad(villageID string) (*session, string) {
 	for _, r := range l.status.Roads {
 		if r.Open && r.VillageID == villageID {
 			return l.session, r.Session

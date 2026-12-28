@@ -222,10 +222,7 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, in login) (*lin
 	if in.old != nil {
 		// After a crash or a lost line the service can hold a dead connection for a while.
 		// To refuse the new one then would lock the village out.
-		ctx, cancel := context.WithTimeout(r.Context(), h.limits.probe)
-		err := in.old.conn.Ping(ctx)
-		cancel()
-		if err == nil {
+		if in.old.alive(r.Context(), h.limits.probe) {
 			return nil, &wire.Refusal{Refused: wire.InUse, Message: "this village is connected already. Does a copy of it run somewhere?"}
 		}
 		if r.Context().Err() != nil { // the new one is gone, which says nothing about the old one
@@ -272,7 +269,7 @@ func (s *Server) readLoop(l *link) (websocket.StatusCode, error) {
 	for {
 		// A village that sends too much is not refused: the service reads its next frame
 		// later, and TCP then slows the village down. The longest wait is that for one
-		// largest frame, two seconds, so the pongs, which are read here too, come in time.
+		// largest frame, two seconds.
 		if wait := s.hub.spend(l.village, cost, time.Now()); wait > 0 {
 			select {
 			case <-time.After(wait):
@@ -284,6 +281,7 @@ func (s *Server) readLoop(l *link) (websocket.StatusCode, error) {
 		if err != nil {
 			return websocket.StatusPolicyViolation, err
 		}
+		l.heard.Store(time.Now().UnixNano())
 		cost = max(len(frame), s.hub.limits.minCost)
 		m, err := parseSend(kind, frame)
 		if err != nil {
@@ -380,10 +378,7 @@ func (s *Server) pingLoop(l *link) {
 			return
 		case <-ticker.C:
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), s.hub.limits.pong)
-		err := l.conn.Ping(ctx)
-		cancel()
-		if err != nil {
+		if !l.alive(context.Background(), s.hub.limits.pong) {
 			s.hub.endLink(l, websocket.StatusPolicyViolation, "it does not answer a ping")
 			return
 		}

@@ -337,6 +337,7 @@ jobs:
                   mark
                   sudo systemctl stop salem-engine
                   wait_for 20 says salem-coordinator 'Beverly is not connected any more'
+                  mark
                   sudo systemctl start salem-engine
                   wait_for 60 says salem-coordinator 'Beverly is connected'
 

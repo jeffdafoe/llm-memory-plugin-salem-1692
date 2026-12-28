@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"time"
 )
 
 // Protocol is the version that both sides must have.
@@ -40,6 +41,30 @@ const (
 	// coordinator's envelope.
 	MaxDelivered = MaxFrame + 1<<10
 )
+
+// How much a village may send. The coordinator reads a village that sends more only as fast
+// as this. The engine keeps to it by itself: or its answers to pings would wait behind all
+// that is on its way, and it could lose its connection.
+const (
+	// Rate is the bytes for each second, and Burst how many at once after it was quiet.
+	Rate  = 256 << 10
+	Burst = 2 << 20
+	// MinCost is what a small frame counts, so there is a limit for the number too.
+	MinCost = 4 << 10
+)
+
+// Allowance is how much a village may send now. The zero value is a full one.
+type Allowance struct {
+	debt float64 // bytes that were sent and are not made good yet
+	last time.Time
+}
+
+// Spend takes a frame of n bytes, and returns how long to wait before the next one.
+func (a *Allowance) Spend(n, rate, burst int, now time.Time) time.Duration {
+	a.debt = max(0, a.debt-now.Sub(a.last).Seconds()*float64(rate)) + float64(n)
+	a.last = now
+	return time.Duration(max(0, a.debt-float64(burst)) / float64(rate) * float64(time.Second))
+}
 
 // Why the coordinator refuses a connection.
 const (

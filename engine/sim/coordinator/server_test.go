@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,8 +38,6 @@ type service struct {
 	url  string
 	keys map[string]string
 	stop func() // ends the service and waits for it
-	// pings counts those that came to the villages.
-	pings atomic.Int64
 }
 
 // startService runs a coordinator with Salem, Beverly and Lynn, and roads from Salem to
@@ -128,10 +125,7 @@ func (s *service) dial(h http.Header) (*websocket.Conn, string) {
 	s.t.Helper()
 	ctx, cancel := context.WithTimeout(s.t.Context(), patience)
 	defer cancel()
-	conn, resp, err := websocket.Dial(ctx, s.url, &websocket.DialOptions{
-		HTTPHeader:     h,
-		OnPingReceived: func(context.Context, []byte) bool { s.pings.Add(1); return true },
-	})
+	conn, resp, err := websocket.Dial(ctx, s.url, &websocket.DialOptions{HTTPHeader: h})
 	if err == nil {
 		conn.SetReadLimit(wire.MaxDelivered)
 		s.t.Cleanup(func() { conn.CloseNow() })

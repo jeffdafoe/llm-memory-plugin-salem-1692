@@ -23,7 +23,7 @@ func testHub(l limits) (h *hub, a, b, c *link) {
 	h.ready = true
 	var links []*link
 	for i, name := range []string{"Salem", "Beverly", "Lynn"} {
-		v := &village{VillageRow: VillageRow{Row: int64(i), Name: name, VillageID: ids[name]}, tokens: float64(l.burst)}
+		v := &village{VillageRow: VillageRow{Row: int64(i), Name: name, VillageID: ids[name]}}
 		v.link = &link{village: v, id: v.VillageID, wake: make(chan struct{}, 1), done: make(chan struct{})}
 		h.villages[v.Row] = v
 		links = append(links, v.link)
@@ -157,7 +157,7 @@ func TestAnOlderOrRestoredTable(t *testing.T) {
 	hash := []byte("hash")
 	var rows []VillageRow
 	for _, l := range []*link{a, b, c} {
-		l.keyHash = hash
+		l.keyHash, l.village.KeyHash = hash, hash
 		row := l.village.VillageRow
 		row.KeyHash = hash
 		rows = append(rows, row)
@@ -168,21 +168,34 @@ func TestAnOlderOrRestoredTable(t *testing.T) {
 	if got := h.roadsOf(b.village); len(got) != 2 || got[1].VillageID != a.id || !got[1].Open {
 		t.Errorf("the id of a connected village is gone: %+v", got)
 	}
+	// Also when the village has gone again.
+	c.conn = closedConn(t)
+	h.end(c, websocket.StatusNormalClosure, "test")
+	rows[2].VillageID = ""
+	h.install(Tables{Villages: rows, Roads: roads})
+	if got := c.village.VillageID; got != lynnID {
+		t.Errorf("the id of Lynn is %q", got)
+	}
 	before := h.roads[0].session
 	roads[0].B = 2 // the same number, now from Salem to Lynn
 	h.install(Tables{Villages: rows, Roads: roads})
-	if r := h.roads[0]; r.b != c.village || r.session == before || r.session == "" {
+	if r := h.roads[0]; r.b != c.village || r.session == before {
 		t.Errorf("%+v", r)
 	}
 	if got := h.roadsOf(b.village); len(got) != 1 || got[0].Name != "Lynn" {
 		t.Errorf("Beverly still has the road: %+v", got)
+	}
+	// A new key and no id: a restored database, and not an older one.
+	rows[2].KeyHash = []byte("another")
+	h.install(Tables{Villages: rows, Roads: roads})
+	if got := c.village.VillageID; got != "" {
+		t.Errorf("Lynn has the id %q from before", got)
 	}
 }
 
 func TestTheAllowanceOfAVillage(t *testing.T) {
 	h, a, _, _ := testHub(limits{rate: 100, burst: 1000})
 	now := time.Unix(1000, 0)
-	a.village.filled = now
 	for i, tc := range []struct {
 		after time.Duration
 		cost  int
@@ -200,26 +213,26 @@ func TestTheAllowanceOfAVillage(t *testing.T) {
 			t.Errorf("%d: it waits %s, want %s", i, got, tc.wait)
 		}
 	}
-	// The promise in readLoop: a pong is not held up for longer than the ping allows.
+	// A frame that is read slowly is still faster than the time for an answer.
 	l := defaultLimits
-	if longest := time.Duration(wire.MaxFrame/l.rate) * time.Second; longest > l.pong/4 {
-		t.Errorf("the longest wait is %s, and a ping ends after %s", longest, l.pong)
+	if longest := time.Duration(wire.MaxFrame/l.rate) * time.Second; longest > l.probe/4 {
+		t.Errorf("the longest wait is %s, and a ping ends after %s", longest, l.probe)
 	}
 }
 
 // The same over real connections: a village that sends all the time is slowed down, keeps
-// its connection, and loses nothing. The pings are fast, to come between.
+// its connection, and loses nothing. All its frames are on their way at once, so the answer
+// to a ping comes seconds later than allowed.
 func TestAVillageThatSendsTooMuchIsSlowedDown(t *testing.T) {
 	t.Parallel()
 	const frames, size = 60, 4 << 10
 	s := startService(t, func(l *limits) {
-		l.rate, l.burst, l.minCost = 100<<10, size, size
-		l.ping, l.pong = 20*time.Millisecond, patience
+		l.rate, l.burst, l.minCost = 40<<10, size, size // 100 ms for each
+		l.ping, l.pong = 50*time.Millisecond, 2*time.Second
 	})
 	salem, beverly := s.connect("Salem"), s.connect("Beverly")
 	salem.untilOpen("Beverly")
 	began := time.Now()
-	pings := s.pings.Load()
 	var sent []string
 	for range frames {
 		sent = append(sent, salem.send(salem.roads["Beverly"], `"`+strings.Repeat("x", size)+`"`))
@@ -229,12 +242,8 @@ func TestAVillageThatSendsTooMuchIsSlowedDown(t *testing.T) {
 			t.Fatalf("got %s, want %s", got.ID, id)
 		}
 	}
-	// Each side has one ping at a time, so more than two mean that Salem's were answered.
-	if n := s.pings.Load() - pings; n < 5 {
-		t.Errorf("%d pings", n)
-	}
-	// All but the burst and the last had to wait, 40 ms each.
-	if took, least := time.Since(began), (frames-3)*40*time.Millisecond; took < least {
+	// All but the burst and the last had to wait.
+	if took, least := time.Since(began), (frames-3)*100*time.Millisecond; took < least {
 		t.Errorf("it took %s, and should take %s", took, least)
 	}
 }
