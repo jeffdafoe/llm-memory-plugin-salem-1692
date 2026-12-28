@@ -99,7 +99,7 @@ func TestRoadLines(t *testing.T) {
 		"asked, open again":                {"What of Ipswich?", changed(read(true, 30*time.Minute), 40*time.Hour), west + "Its signpost said a short while ago that it is open again.", false},
 		"asked, told of it":                {"What of Ipswich?", told(read(false, 3*time.Hour)), west + "You were told that it is impassable: its signpost said so this morning.", true},
 		"not asked, and it is old":         {"A cold day.", changed(read(false, time.Hour), roadNewsFresh), "", false},
-		"not asked, and it is new":         {"A cold day.", changed(read(false, time.Hour), roadNewsFresh-time.Second), west + "Its signpost said this morning that it is impassable.", true},
+		"not asked, and it is new":         {"A cold day.", changed(read(false, time.Hour), roadNewsFresh-time.Second), west + "Its signpost said this morning that it is impassable. That is news here: others may not have heard it.", true},
 		"not asked, and it was never news": {"A cold day.", read(true, time.Minute), "", false},
 		"another word":                     {"The Ipswichers are a proud lot.", read(false, time.Hour), "", false},
 	} {

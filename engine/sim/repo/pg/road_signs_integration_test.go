@@ -1,0 +1,113 @@
+package pg
+
+import (
+	"maps"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+)
+
+// road_signs_integration_test.go — LLM-1545, real pg: the signs and the villages that they
+// lead to, over saves and restarts.
+
+const (
+	signPost    = sim.VillageObjectID("eeeeeeee-0000-0000-0000-000000001545")
+	signAsset   = "aaaaaaaa-0000-0000-0000-000000001545"
+	signBeverly = "11111111-1111-4111-8111-000000001545"
+	signIpswich = "22222222-2222-4222-8222-000000001545"
+)
+
+// signVillage is the away village with a signpost in it.
+func signVillage(t *testing.T) *awayVillage {
+	t.Helper()
+	v := newAwayVillage(t)
+	v.exec(`INSERT INTO asset (id, name, category, default_state) VALUES ($1, 'Wood Sign Post', 'sign', 'default')`, signAsset)
+	v.exec(`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name) VALUES ($1, $2, 320, 320, '', '')`, string(signPost), signAsset)
+	v.start()
+	return v
+}
+
+func (v *awayVillage) sign(name string, known map[string]sim.KnownVillage, leadsTo ...string) {
+	v.t.Helper()
+	o := v.w.VillageObjects[signPost]
+	if o.DisplayName != name || !slices.Equal(o.LeadsTo, leadsTo) || !maps.Equal(v.w.KnownVillages, known) {
+		v.t.Errorf("the sign is %q to %v, and known are %v; want %q, %v, %v", o.DisplayName, o.LeadsTo, v.w.KnownVillages, name, leadsTo, known)
+	}
+}
+
+// Rows 11, 12, 14, 15, 16 and 30 of the walk table.
+func TestIntegration_RoadSigns(t *testing.T) {
+	t.Parallel()
+	v := signVillage(t)
+	list := func(roads ...sim.VillageRoad) {
+		v.w.SetVillageRoads(roads, true)
+		v.do(sim.SettleRoads(time.Now()))
+	}
+	beverly := sim.VillageRoad{VillageID: signBeverly, Name: "Beverly", Open: true, Session: "a"}
+	ipswich := sim.VillageRoad{VillageID: signIpswich, Name: "Ipswich"}
+	open, shut := sim.KnownVillage{Name: "Beverly", Open: true}, sim.KnownVillage{Name: "Beverly"}
+
+	v.sign("", map[string]sim.KnownVillage{})
+	list(beverly, ipswich)
+	v.do(sim.SetRoadSign(signPost, []string{signBeverly}, time.Now()))
+	v.start() // a crash before the save
+	v.sign("", map[string]sim.KnownVillage{})
+
+	list(beverly, ipswich)
+	v.do(sim.SetRoadSign(signPost, []string{signBeverly}, time.Now()))
+	v.save("with a sign")
+	v.start()
+	v.sign("Beverly road", map[string]sim.KnownVillage{signBeverly: open, signIpswich: {Name: "Ipswich"}}, signBeverly)
+
+	// The state of the sign is saved, and is not the one of the moment.
+	list(sim.VillageRoad{VillageID: signBeverly, Name: "Beverly"})
+	v.save("before anybody knows of it")
+	v.start()
+	v.sign("Beverly road", map[string]sim.KnownVillage{signBeverly: open}, signBeverly)
+	v.do(sim.SettleRoads(time.Now().Add(sim.RoadNewsDelay))) // no link
+	v.save("impassable")
+	v.start()
+	v.sign("Beverly road", map[string]sim.KnownVillage{signBeverly: shut}, signBeverly)
+
+	// The older engine writes the rows without the new column, and its owner renames the post.
+	v.exec(`UPDATE village_object SET display_name = 'Old Path' WHERE id = $1`, string(signPost))
+	v.start()
+	v.sign("Beverly road", map[string]sim.KnownVillage{signBeverly: shut}, signBeverly)
+
+	// Another name, then no road and no sign.
+	list(sim.VillageRoad{VillageID: signBeverly, Name: "Wenham"})
+	v.save("renamed")
+	v.start()
+	v.sign("Wenham road", map[string]sim.KnownVillage{signBeverly: {Name: "Wenham"}}, signBeverly)
+	list()
+	v.sign("Wenham road", map[string]sim.KnownVillage{signBeverly: {Name: "Wenham"}}, signBeverly)
+	v.do(sim.DeleteVillageObject(signPost))
+	list()
+	v.save("without a sign")
+	if n := v.count(`SELECT count(*) FROM known_village`); n != 0 {
+		t.Errorf("%d villages are left", n)
+	}
+}
+
+// The migration goes back and forth, also twice.
+func TestIntegration_RoadSignsMigration(t *testing.T) {
+	t.Parallel()
+	v := signVillage(t)
+	v.w.SetVillageRoads([]sim.VillageRoad{{VillageID: signBeverly, Name: "Beverly"}}, true)
+	v.do(sim.SetRoadSign(signPost, []string{signBeverly}, time.Now()))
+	v.save("with a sign")
+	up, down := readMigrationsFile(t, "LLM-1545-road-signs_up.sql"), readMigrationsFile(t, "LLM-1545-road-signs_down.sql")
+	for _, sql := range []string{up, down, down} {
+		v.exec(sql)
+	}
+	if n := v.count(`SELECT count(*) FROM village_object WHERE id = '` + string(signPost) + `' AND display_name = ''`); n != 1 {
+		t.Error("the post has kept the name of a road")
+	}
+	v.exec(up)
+	v.exec(up)
+	v.start()
+	v.sign("", map[string]sim.KnownVillage{})
+	v.save("after it")
+}

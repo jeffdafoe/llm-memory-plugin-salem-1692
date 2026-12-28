@@ -36,7 +36,10 @@ type RoadView struct {
 	Open  bool
 	Again bool // it is open, and he knew it as impassable
 	Told  bool // somebody told him; false: he read it at the sign
-	When  SightingWhen
+	// News: he has learned it not long ago. Without a word about that the model answers a
+	// question about the road, but never tells of it by itself.
+	News bool
+	When SightingWhen
 }
 
 // buildRoads reads the recent conversation and the warrants of the payload, so Build must
@@ -76,7 +79,7 @@ func buildRoads(snap *sim.Snapshot, subject *sim.ActorSnapshot, p *Payload) []Ro
 			v := RoadView{Road: village.Name + " road", Side: sim.RoadDirection(snap.Terrain.Where(), sign), Heard: heard}
 			if heard {
 				v.Open, v.Told, v.When = news.Open, news.Told, sightingWhen(snap, news.AsOf)
-				v.Again = news.Open && !news.ChangedAt.IsZero()
+				v.Again, v.News = news.Open && !news.ChangedAt.IsZero(), fresh
 			}
 			out = append(out, v)
 		}
@@ -115,6 +118,9 @@ func renderRoads(b *strings.Builder, roads []RoadView) {
 			fmt.Fprintf(b, "You were told that it is %s: its signpost said so %s.", state, sightingWhenPhrase(v.When))
 		default:
 			fmt.Fprintf(b, "Its signpost said %s that it is %s.", sightingWhenPhrase(v.When), state)
+		}
+		if v.News {
+			b.WriteString(" That is news here: others may not have heard it.")
 		}
 		b.WriteString("\n")
 		shut = shut || v.Heard && !v.Open
