@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -117,8 +118,9 @@ func (g *GuestMark) bareName(name string) string {
 	return strings.TrimSuffix(name, ofVillage+g.VillageName)
 }
 
-// knowsGuests reports whether a guest is in the village or has been. Until then nobody has
-// a namesake, and every answer of the tools is the one from before LLM-1544.
+// knowsGuests reports whether a guest is in the village, or has been and is still known
+// (his row is there). Until then nobody has a namesake, and every answer of the tools is
+// the one from before LLM-1544.
 func knowsGuests(w *World) bool {
 	for _, a := range w.everybody() {
 		if a != nil && a.Guest != nil {
@@ -170,12 +172,13 @@ func (in GuestArrival) check(w *World) (GuestArrival, error) {
 	if utf8.RuneCountInString(in.Name) > MaxGuestNameLen || !playerNameSpelled(in.Name) || hasWordOf(in.Name) {
 		return bad("his name %q", in.Name)
 	}
-	if in.Coins < 0 {
+	// The columns hold no more, as in BringBack.
+	if in.Coins < 0 || in.Coins > math.MaxInt32 {
 		return bad("%d coins", in.Coins)
 	}
 	seen := map[ItemKind]bool{}
 	for _, g := range in.Pack {
-		if w.ItemKinds[g.Kind] == nil || g.Qty <= 0 || seen[g.Kind] {
+		if w.ItemKinds[g.Kind] == nil || g.Qty <= 0 || g.Qty > math.MaxInt16 || seen[g.Kind] {
 			return bad("%d of %q in his pack", g.Qty, g.Kind)
 		}
 		seen[g.Kind] = true

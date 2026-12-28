@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
 
@@ -145,14 +147,19 @@ func TestIntegration_Guest_UniqueNames(t *testing.T) {
 	v := newAwayVillage(t)
 	id := v.do(sim.GuestArrives(guestArrival("John Ellis", awayJohn, firstTrip, 0), v.now)).(sim.ActorID)
 	v.save("with the guest")
-	for who, sql := range map[string]string{
+	for who, sql := range map[string]string{ // each has another constraint to break
 		"a villager":    `UPDATE actor SET display_name = 'John Ellis of Andover' WHERE id = '` + string(awayHannah) + `'`,
 		"a player":      `UPDATE actor SET display_name = 'John Ellis of Andover' WHERE id = '` + string(awayWendy) + `'`,
 		"another guest": `INSERT INTO actor (id, display_name, current_x, current_y, guest_village_id, guest_village, guest_home_id, guest_trip) SELECT gen_random_uuid(), display_name, 0, 0, guest_village_id, guest_village, guest_home_id, guest_trip FROM actor WHERE id = '` + string(id) + `'`,
 		"half a mark":   `UPDATE actor SET guest_trip = NULL WHERE id = '` + string(id) + `'`,
 	} {
-		if _, err := v.f.Pool.Exec(t.Context(), sql); err == nil || !strings.Contains(err.Error(), "actor_person_name_excl") && !strings.Contains(err.Error(), "actor_guest_whole") {
-			t.Errorf("%s: the database says %v", who, err)
+		want := "actor_person_name_excl"
+		if who == "half a mark" {
+			want = "actor_guest_whole"
+		}
+		var refused *pgconn.PgError
+		if _, err := v.f.Pool.Exec(t.Context(), sql); !errors.As(err, &refused) || refused.ConstraintName != want {
+			t.Errorf("%s: the database says %v, want %s", who, err, want)
 		}
 	}
 	// Another person of Andover with the same name, here and after the first has left.

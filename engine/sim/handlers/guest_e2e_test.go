@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -107,6 +108,22 @@ func offeredTo(t *testing.T, w *sim.World) sim.ActorID {
 	return id.(sim.ActorID)
 }
 
+// holdings is all that everybody has.
+func holdings(t *testing.T, w *sim.World) string {
+	t.Helper()
+	all, err := w.Send(sim.Command{Fn: func(w *sim.World) (any, error) {
+		have := map[sim.ActorID]string{}
+		for id, a := range w.Actors {
+			have[id] = fmt.Sprint(a.Coins, a.Inventory)
+		}
+		return fmt.Sprint(have), nil // Go prints a map in the order of its keys
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return all.(string)
+}
+
 // TestGuest_OffersReachTheRightJohn is "pay reaches the right man from both sides", with a
 // purchase and a gift.
 func TestGuest_OffersReachTheRightJohn(t *testing.T) {
@@ -134,6 +151,7 @@ func TestGuest_OffersReachTheRightJohn(t *testing.T) {
 			if c.hannah {
 				me = "hannah"
 			}
+			before := holdings(t, w)
 			want := map[string]sim.ActorID{ours: "john", theirs: johnOfSalem, none: ""}[c.want]
 			client, _ := runGiftTurn(t, w, me, func(c *llm.FakeClient) llm.Client { return c }, nil,
 				newToolCall("c1", 0, tool.name, strings.ReplaceAll(tool.args, "NAME", c.says)))
@@ -156,8 +174,11 @@ func TestGuest_OffersReachTheRightJohn(t *testing.T) {
 					t.Errorf("the prompt of %s has no %q:\n%s", me, s, prompt)
 				}
 			}
-			if strings.Contains(prompt+answer, never) && !strings.Contains(c.says, never) {
+			if strings.Contains(prompt, never) || strings.Contains(answer, never) && !strings.Contains(c.says, never) {
 				t.Errorf("%s reads %q:\n%s\n%s", me, never, prompt, answer)
+			}
+			if after := holdings(t, w); c.want == none && after != before {
+				t.Errorf("%s to %q by %s was refused, and moved something:\n%s\n%s", tool.name, c.says, me, before, after)
 			}
 		}
 	}
@@ -217,6 +238,10 @@ func TestGuest_RecallKeepsNamesakesApart(t *testing.T) {
 		{"hannah", "What do I know of John Ellis?", []string{ours}},
 		{"hannah", "What do I know of John Ellis of Salem?", []string{theirs}},
 		{"hannah", "john ellis of salem, and John Ellis", []string{ours, theirs}},
+		{"hannah", "What do I know of John Ellis of Ipswich?", nil},
+		{"hannah", "What do I know of John Ellis of Beverly?", []string{ours}},
+		{"hannah", "What do I know of John Ellis of the Inn?", []string{ours}},
+		{"josiah-salem", "What do I know of John Ellis of Ipswich?", nil},
 		{"josiah-salem", "What do I know of John Ellis?", []string{theirs}},
 		{"josiah-salem", "What do I know of John Ellis of Beverly?", []string{ours}},
 	} {

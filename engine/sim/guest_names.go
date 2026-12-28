@@ -273,12 +273,14 @@ func (r *ReaderNames) SaidText(text string) string {
 		if !strings.Contains(name, " ") && strings.ToLower(name) == name {
 			return name, 0
 		}
-		if village, of := strings.CutPrefix(rest, ofVillage); of {
-			if first, _ := utf8.DecodeRuneInString(village); unicode.IsUpper(first) {
-				return name, 0 // "John Ellis of Ipswich"
-			}
+		if len(rest) > len(ofVillage) && strings.EqualFold(rest[:len(ofVillage)], ofVillage) &&
+			!strings.HasPrefix(strings.ToLower(rest[len(ofVillage):]), "the ") {
+			return name, 0 // "John Ellis of Ipswich"
 		}
-		return r.said[strings.ToLower(name)], 0
+		if inTheWorld, ok := r.said[strings.ToLower(name)]; ok {
+			return inTheWorld, 0
+		}
+		return name, 0 // a letter whose small form is another one than the pattern thinks
 	})
 }
 

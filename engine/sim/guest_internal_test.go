@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -165,6 +166,8 @@ func TestGuestArrives_Refusals(t *testing.T) {
 		"a line break in his name":       func(in *GuestArrival, w *World) { in.Name = "John\nEllis" },
 		"a village in his name":          func(in *GuestArrival, w *World) { in.Name = "John Ellis of Ipswich" },
 		"41 letters":                     func(in *GuestArrival, w *World) { in.Name = strings.Repeat("a", 41) },
+		"more coins than a purse holds":  func(in *GuestArrival, w *World) { in.Coins = math.MaxInt32 + 1 },
+		"more goods than a pack holds":   func(in *GuestArrival, w *World) { in.Pack[0].Qty = math.MaxInt16 + 1 },
 		"a debt":                         func(in *GuestArrival, w *World) { in.Coins = -1 },
 		"goods nobody knows here":        func(in *GuestArrival, w *World) { in.Pack[0].Kind = "gold" },
 		"no goods":                       func(in *GuestArrival, w *World) { in.Pack[0].Qty = 0 },
@@ -224,8 +227,10 @@ func TestGuest_WhomTheToolTakes(t *testing.T) {
 		{"7", "lives here", "John Ellis of Ipswich", both, refused, "John Ellis and John Ellis of Salem"},
 		{"8", "lives here", "John Ellis of Beverly", both, john, ""},
 		{"9", "lives here", "Josiah Cane", []string{cane}, cane, ""},
+		{"9b", "lives here", "Josiah Cane of Beverly", []string{cane}, refused, "Josiah Cane of Salem"},
+		{"9c", "lives here", "Josiah Cane of Ipswich", []string{cane}, refused, "Josiah Cane of Salem"},
 		{"10", "lives here", "Josiah Cane", []string{cane, "resident cane away"}, refused, "Josiah Cane of Salem"},
-		{"11", "lives here", "Josiah Cane", []string{cane, ipswichCane}, several, ""},
+		{"11", "lives here", "Josiah Cane", []string{cane, ipswichCane}, refused, "Josiah Cane of Ipswich and Josiah Cane of Salem"},
 		{"12", "lives here", "Daniel Holcomb", []string{carter}, carter, ""},
 		{"13", "from Salem", "John Ellis", both, salemJohn, ""},
 		{"14", "from Salem", "John Ellis", []string{john}, refused, "John Ellis"},
@@ -297,6 +302,17 @@ func TestGuest_WhomTheToolTakes(t *testing.T) {
 	}
 }
 
+// isOther is err, or an error when ids is not the one other person in the talk of me.
+func isOther(w *World, me *Actor, ids []ActorID, err error) error {
+	if err != nil {
+		return err
+	}
+	if len(ids) != 1 || ids[0] == me.ID || w.Actors[ids[0]].CurrentHuddleID != me.CurrentHuddleID {
+		return fmt.Errorf("the name is taken for %q", ids)
+	}
+	return nil
+}
+
 // TestGuest_NothingMovesOnAGuess: each command that takes a person's name, with only the
 // namesake there. None may go through, and each says who is there. With the full name each
 // gets past the name.
@@ -311,16 +327,16 @@ func TestGuest_NothingMovesOnAGuess(t *testing.T) {
 			return run(GiveItems(me.ID, name, []PayItemInput{{Item: "salt", Qty: 1}}, "", awayNow), w)
 		},
 		"consumers of an offer": func(w *World, me *Actor, name string) error {
-			_, err := resolvePayConsumers(w, me, "", []string{name})
-			return err
+			ids, err := resolvePayConsumers(w, me, "", []string{name})
+			return isOther(w, me, ids, err)
 		},
 		"consumers of a quote": func(w *World, me *Actor, name string) error {
-			_, err := resolveQuoteConsumers(w, me, []string{name})
-			return err
+			ids, err := resolveQuoteConsumers(w, me, []string{name})
+			return isOther(w, me, ids, err)
 		},
 		"buyer of a quote": func(w *World, me *Actor, name string) error {
-			_, err := resolveQuoteTargetBuyer(w, me.ID, &Scene{Huddles: map[HuddleID]struct{}{me.CurrentHuddleID: {}}}, name)
-			return err
+			id, err := resolveQuoteTargetBuyer(w, me.ID, &Scene{Huddles: map[HuddleID]struct{}{me.CurrentHuddleID: {}}}, name)
+			return isOther(w, me, []ActorID{id}, err)
 		},
 	}
 	for tool, do := range tools {
@@ -347,25 +363,26 @@ func TestGuest_NothingMovesOnAGuess(t *testing.T) {
 			}
 			me.Inventory["salt"] = 3
 			talk(t, w, me.ID, c.there)
-			coins := func() (all map[ActorID]int) {
-				all = map[ActorID]int{}
+			// All that everybody has: a refusal may move nothing.
+			holdings := func() (all map[ActorID]string) {
+				all = map[ActorID]string{}
 				for id, a := range w.Actors {
-					all[id] = a.Coins
+					all[id] = fmt.Sprint(a.Coins, a.Inventory) // Go prints a map in the order of its keys
 				}
 				return all
 			}
-			before := coins()
+			before, coins := holdings(), w.Actors[c.there].Coins
 			if err := do(w, me, c.short); err == nil || !strings.Contains(err.Error(), c.namesInAnswer) {
 				t.Errorf("%s: %s says %q: %v", tool, me.DisplayName, c.short, err)
 			}
-			if !maps.Equal(before, coins()) || len(w.PayLedger) != 0 {
+			if !maps.Equal(before, holdings()) || len(w.PayLedger) != 0 {
 				t.Errorf("%s: something moved on a short name", tool)
 			}
 			if err := do(w, me, c.full); err != nil {
 				t.Errorf("%s: %s says %q: %v", tool, me.DisplayName, c.full, err)
 			}
-			if tool == "pay" && w.Actors[c.there].Coins != before[c.there]+5 {
-				t.Errorf("pay: %s has %d coins, had %d", w.Actors[c.there].DisplayName, w.Actors[c.there].Coins, before[c.there])
+			if tool == "pay" && w.Actors[c.there].Coins != coins+5 {
+				t.Errorf("pay: %s has %d coins, had %d", w.Actors[c.there].DisplayName, w.Actors[c.there].Coins, coins)
 			}
 		}
 	}
@@ -395,15 +412,16 @@ func TestGuest_AtTheDoor(t *testing.T) {
 		want   ActorID
 		names  string
 	}{
-		"the guest by his full name":             {"John Ellis of Salem", []ActorID{salem}, salem, ""},
-		"his namesake asked for":                 {"John Ellis", []ActorID{salem}, "", "John Ellis of Salem is here"},
-		"our own, and the guest asked for":       {"John Ellis of Salem", []ActorID{"john"}, "", "John Ellis is here"},
-		"both, our own":                          {"John Ellis", []ActorID{"john", salem}, "john", ""},
-		"both, the guest":                        {"john ellis of salem", []ActorID{"john", salem}, salem, ""},
-		"a stranger, whatever the name":          {"Hannah Boggs", []ActorID{salem}, salem, ""},
-		"no name for the stranger":               {"the stranger", []ActorID{"john"}, "john", ""},
-		"a guest whose short name nobody has":    {"Josiah Cane", []ActorID{"john", guestID("Salem", homeCane)}, guestID("Salem", homeCane), ""},
-		"two, and a name that is neither's name": {"Hannah Boggs", []ActorID{"john", salem}, "", ""},
+		"the guest by his full name":                 {"John Ellis of Salem", []ActorID{salem}, salem, ""},
+		"his namesake asked for":                     {"John Ellis", []ActorID{salem}, "", "John Ellis of Salem is here"},
+		"our own, and the guest asked for":           {"John Ellis of Salem", []ActorID{"john"}, "", "John Ellis is here"},
+		"both, our own":                              {"John Ellis", []ActorID{"john", salem}, "john", ""},
+		"both, the guest":                            {"john ellis of salem", []ActorID{"john", salem}, salem, ""},
+		"a stranger, whatever the name":              {"Hannah Boggs", []ActorID{salem}, salem, ""},
+		"no name for the stranger":                   {"the stranger", []ActorID{"john"}, "john", ""},
+		"a guest whose short name nobody has":        {"Josiah Cane", []ActorID{"john", guestID("Salem", homeCane)}, guestID("Salem", homeCane), ""},
+		"a guest, and one of this village asked for": {"Josiah Cane of Beverly", []ActorID{guestID("Salem", homeCane)}, "", "Josiah Cane of Salem is here"},
+		"two, and a name that is neither's name":     {"Hannah Boggs", []ActorID{"john", salem}, "", ""},
 	} {
 		w := guestTown(t)
 		comes(t, w, "Salem", "John Ellis", homeJohn)
@@ -453,6 +471,7 @@ func TestGuest_Summoned(t *testing.T) {
 		{"hannah", "John Ellis.", false, "john", ""},
 		{"hannah", "John Ellis of Salem", false, salemJohn, ""},
 		{"hannah", "Josiah Cane", false, cane, ""},
+		{"hannah", "Josiah Cane of Beverly", false, "", "Josiah Cane of Salem is here"},
 		{"hannah", "John Ellis", true, "", "John Ellis is away"},
 		{"hannah", "John Ellis of Ipswich", false, "", "John Ellis and John Ellis of Salem are here"},
 		{cane, "John Ellis", false, salemJohn, ""},
@@ -556,19 +575,7 @@ func TestGuest_WhereTheVillageCountsHim(t *testing.T) {
 		"in the life story of a neighbor": func(a *Actor) bool {
 			return len(snapshotPeerSummaries(w, &Actor{Relationships: map[ActorID]*Relationship{a.ID: {SummaryText: "Kind."}}})) == 1
 		},
-		"sent away by the operator": func(a *Actor) bool {
-			_, err := SendAway(a.ID, 0, nil, awayNow).Fn(w)
-			return !errors.Is(err, ErrNotAVillager)
-		},
-		"changed by the operator": func(a *Actor) bool {
-			_, err := SetActorAgentLink(a.ID, VendorAgentName).Fn(w)
-			_, err2 := SetActorDisplayName(a.ID, a.DisplayName).Fn(w)
-			return err == nil && err2 == nil
-		},
 	} {
-		if row == "sent away by the operator" {
-			continue // last, because then Hannah is gone
-		}
 		if asks(guest) {
 			t.Errorf("%s: the guest is one", row)
 		}
@@ -576,11 +583,28 @@ func TestGuest_WhereTheVillageCountsHim(t *testing.T) {
 			t.Errorf("%s: Hannah, who lives here, is none, so this shows nothing", row)
 		}
 	}
+	was := *guest
+	for change, c := range map[string]func(ActorID) Command{
+		"agent": func(id ActorID) Command { return SetActorAgentLink(id, "zbbs-other") },
+		"name":  func(id ActorID) Command { return SetActorDisplayName(id, "Other Name") },
+		"home":  func(id ActorID) Command { return SetActorHomeStructure(id, "inn") },
+		"work":  func(id ActorID) Command { return SetActorWorkStructure(id, "inn") },
+	} {
+		if _, err := c(guest.ID).Fn(w); !errors.Is(err, ErrGuestNotEditable) || !errors.Is(err, ErrActorNotFound) {
+			t.Errorf("the operator changes the %s of a guest: %v", change, err)
+		}
+		if _, err := c(lives.ID).Fn(w); err != nil {
+			t.Errorf("the operator cannot change the %s of Hannah either, so this shows nothing: %v", change, err)
+		}
+	}
+	if guest.LLMAgent != was.LLMAgent || guest.DisplayName != was.DisplayName || guest.HomeStructureID != was.HomeStructureID || guest.WorkStructureID != was.WorkStructureID {
+		t.Errorf("the guest is changed: %+v", guest)
+	}
 	if _, err := SendAway(guest.ID, 0, nil, awayNow).Fn(w); !errors.Is(err, ErrNotAVillager) {
 		t.Errorf("the operator sends a guest away: %v", err)
 	}
-	if guest.LLMAgent != "" {
-		t.Error("the guest has an agent of ours")
+	if _, err := SendAway(lives.ID, 0, nil, awayNow).Fn(w); err != nil {
+		t.Errorf("the operator cannot send Hannah away: %v", err)
 	}
 	three := func(name string, g *GuestMark) string { return withoutTitle(&Actor{DisplayName: name, Guest: g}) }
 	if got := three("Constable Gideon Marsh", nil); got != "Gideon Marsh" {

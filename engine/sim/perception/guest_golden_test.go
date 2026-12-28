@@ -277,6 +277,9 @@ func TestSeenText_WhatStays(t *testing.T) {
 			t.Errorf("%q\n reads %q\n want  %q", text, got, want)
 		}
 	}
+	if got, want := names.SaidText("john ellis of ipswich, John Ellis of the Inn, John Elli\u017f"), "john ellis of ipswich, John Ellis of Topsfield of the Inn, John Elli\u017f"; got != want {
+		t.Errorf("he says %q, want %q", got, want)
+	}
 	const words = "Ask John Ellis, or John Ellis of Topsfield."
 	if got := names.SeenText("- " + names.Keep(words) + " John Ellis"); got != "- "+words+" John Ellis of Beverly" {
 		t.Errorf("words that are kept read %q", got)
@@ -298,7 +301,8 @@ func TestGuest_NamedInSpeech(t *testing.T) {
 		{"Where is John Ellis?", nil, []string{"John Ellis"}},
 		{"Where is John Ellis of Topsfield?", nil, []string{"John Ellis of Topsfield"}},
 		{"Is there news from Topsfield?", nil, nil},
-		{"Where is John?", nil, nil}, // two of them
+		{"Is there news from Topsfield?", func(s *sim.Snapshot) { delete(s.Actors, "josiah-topsfield") }, nil}, // one of there
+		{"Where is John?", nil, nil},                                                                           // two of them
 		{"Where is Josiah Thorne?", nil, []string{"Josiah Thorne of Topsfield"}},
 		{"Where is Josiah?", nil, []string{"Josiah Thorne of Topsfield"}},
 		{"Where is Josiah Thorne?", func(s *sim.Snapshot) { addSightActor(s, "josiah", "Josiah Thorne") }, []string{"Josiah Thorne"}},
@@ -313,6 +317,21 @@ func TestGuest_NamedInSpeech(t *testing.T) {
 		}
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%q names %v, want %v", c.text, got, c.want)
+		}
+	}
+}
+
+// TestGuest_WordsThatAreOneName: somebody says nothing but a name. The one who said it is
+// named as the guest knows him, and what he said stays.
+func TestGuest_WordsThatAreOneName(t *testing.T) {
+	snap, me, _ := twoJohns("josiah-topsfield")
+	for i, said := range []string{"John Ellis", "John Ellis of Topsfield"} {
+		snap.Huddles[sightHuddle].RecentUtterances[i].Text = said
+	}
+	got := Render(Build(snap, me, nil), DefaultRenderConfig()).EphemeralText
+	for _, line := range []string{"- John Ellis of Beverly said (40s ago): John Ellis\n", "- John Ellis said (20s ago): John Ellis of Topsfield\n"} {
+		if !strings.Contains(got, line) {
+			t.Errorf("no line %q in\n%s", line, got)
 		}
 	}
 }

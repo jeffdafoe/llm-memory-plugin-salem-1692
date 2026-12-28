@@ -31,7 +31,7 @@ import (
 //     without the village ("Josiah Cane" for "Josiah Cane of Salem", LLM-1544).
 //     Only for somebody who lives here, and only when nobody who lives here has
 //     that name, here or on a journey. Otherwise a short name would slip to a
-//     namesake, and the caller says so with namesakeHere.
+//     namesake, and the caller says so with namesakeHere (guestByShortName).
 //
 // Pass 1 wins outright, so a resident whose name equals a visitor's personal
 // name resolves to the resident and the visitor fallback never runs. Inside
@@ -59,13 +59,30 @@ func matchPersonByName(w *World, reader *Actor, candidates []ActorID, name strin
 		}
 		return personaNameFromDisplayName(a.DisplayName), true
 	})
-	if ok || ambiguous || (reader != nil && reader.Guest != nil) || livesHereByName(w, target) {
+	if ok || ambiguous {
 		return id, ok, ambiguous
 	}
+	id, ok = guestByShortName(w, reader, candidates, name)
+	return id, ok, false
+}
 
-	return matchPersonPass(w, candidates, target, func(a *Actor) (string, bool) {
+// guestByShortName is the third pass of matchPersonByName: the one guest among candidates
+// whose name without his village is said. Of two with the same name it finds neither, and
+// namesakeHere then gives the full names of both.
+func guestByShortName(w *World, reader *Actor, candidates []ActorID, said string) (ActorID, bool) {
+	said = strings.TrimSpace(said)
+	// With a village behind it, also with that of this one, it is no short name: "Josiah
+	// Cane of Beverly" is not Josiah Cane of Salem.
+	if bare, _ := splitVillage(said); bare != said {
+		return "", false
+	}
+	if (reader != nil && reader.Guest != nil) || !knowsGuests(w) || livesHereByName(w, said) {
+		return "", false
+	}
+	id, ok, _ := matchPersonPass(w, candidates, said, func(a *Actor) (string, bool) {
 		return a.BareName(), a.Guest != nil
 	})
+	return id, ok
 }
 
 // livesHereByName reports whether somebody who lives here has this name, with or without
@@ -90,10 +107,7 @@ func namesakeHere(w *World, reader *Actor, candidates []ActorID, name string) er
 		return nil
 	}
 	target := strings.TrimSpace(nameSaidBy(w, reader, name))
-	bare := target
-	if i := strings.LastIndex(strings.ToLower(target), ofVillage); i >= 0 && likeAVillage(target[i+len(ofVillage):]) {
-		bare = target[:i]
-	}
+	bare, _ := splitVillage(target)
 	var here []string
 	for _, id := range candidates {
 		a := w.Actors[id]
@@ -119,13 +133,21 @@ func namesakeHere(w *World, reader *Actor, candidates []ActorID, name string) er
 	return fmt.Errorf("%s is not here. %s %s here, and that is %s: if you mean them, say the full name", target, present, verb, other)
 }
 
-// likeAVillage tells "John Ellis of Ipswich" from "John Ellis of the Inn", in any case.
-func likeAVillage(s string) bool {
-	if s == "" || strings.HasPrefix(strings.ToLower(s), "the ") {
-		return false
+// splitVillage takes a name apart into the person and the village, in any letter case. The
+// village is "" when none is said. "John Ellis of the Inn" has none.
+func splitVillage(name string) (person, village string) {
+	i := strings.LastIndex(strings.ToLower(name), ofVillage)
+	if i < 0 {
+		return name, ""
 	}
-	_, err := ParseVillageName(strings.ToUpper(s[:1]) + s[1:])
-	return err == nil
+	village = name[i+len(ofVillage):]
+	if village == "" || strings.HasPrefix(strings.ToLower(village), "the ") {
+		return name, ""
+	}
+	if _, err := ParseVillageName(strings.ToUpper(village[:1]) + village[1:]); err != nil {
+		return name, ""
+	}
+	return name[:i], village
 }
 
 // matchPersonPass runs one pass of matchPersonByName. nameOf returns the name

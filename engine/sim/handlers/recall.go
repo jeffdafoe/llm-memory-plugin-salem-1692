@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -190,6 +189,9 @@ func recallHasJobWord(q string) bool {
 // A query that names nothing he knows returns nil, and recall answers as before.
 func matchRecallFacts(f perception.RecallFacts, query string) []string {
 	q := normalizeRecallText(query)
+	if f.Here != "" { // "John Ellis of Beverly" is our own John Ellis
+		q = strings.ReplaceAll(q, " of"+normalizeRecallText(f.Here), " ")
+	}
 	words := strings.Fields(q)
 	// covered marks the query words that are part of a full name or a place name;
 	// the first-name pass looks only at the rest.
@@ -204,6 +206,10 @@ func matchRecallFacts(f perception.RecallFacts, query string) []string {
 		found := false
 		for i := 0; i+len(nw) <= len(words); i++ {
 			if recallWordsEqual(words[i:i+len(nw)], nw) {
+				// "John Ellis of Salem" does not name John Ellis (LLM-1544).
+				if rest := words[i+len(nw):]; f.Here != "" && len(rest) > 1 && rest[0] == "of" && rest[1] != "the" {
+					continue
+				}
 				found = true
 				for j := i; j < i+len(nw); j++ {
 					covered[j] = true
@@ -217,15 +223,8 @@ func matchRecallFacts(f perception.RecallFacts, query string) []string {
 	// their words), then known people by a unique first name on the words left.
 	matched := map[string]bool{}
 	firstCount := map[string]int{}
-	// The longest names first: in "John Ellis of Salem" nobody has named John Ellis
-	// (LLM-1544). The order of f.People decides nothing else here.
-	people := slices.Clone(f.People)
-	slices.SortStableFunc(people, func(a, b perception.RecallPerson) int { return cmp.Compare(len(b.Name), len(a.Name)) })
-	isPerson := map[string]bool{}
-	for _, p := range people {
-		isPerson[p.Name] = true
-		before := slices.Clone(covered)
-		if fullNamed(p.Name) && !slices.Equal(before, covered) {
+	for _, p := range f.People {
+		if fullNamed(p.Name) {
 			matched[p.Name] = true
 		}
 		if p.Known {
@@ -264,7 +263,7 @@ func matchRecallFacts(f perception.RecallFacts, query string) []string {
 	var out []string
 	jobWord := recallHasJobWord(q)
 	for _, d := range f.Dealings {
-		if jobWord || matched[d.Person] || (!isPerson[d.Person] && fullNamed(d.Person)) || placeNamed(d.Places) {
+		if jobWord || matched[d.Person] || fullNamed(d.Person) || placeNamed(d.Places) {
 			out = append(out, d.Text)
 		}
 	}
