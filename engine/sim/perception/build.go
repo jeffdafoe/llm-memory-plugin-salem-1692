@@ -27,6 +27,8 @@ type buildOptions struct {
 	endedGifts map[sim.LedgerID]struct{}
 	// ownNotes are the subject's own notes for this turn (WithOwnNotes).
 	ownNotes []OwnNoteView
+	// ownTrades: see WithOwnTrades (own_trades.go).
+	ownTrades []sim.CourtDealings
 }
 
 // WithOwnNotes puts the subject's own memorize notes in the payload. They come
@@ -82,10 +84,11 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	}
 
 	p := Payload{
-		ActorID:  actorID,
-		Warrants: orderWarrants(warrants),
-		Baseline: BaselineMissingNoScene,
-		OwnNotes: o.ownNotes,
+		ActorID:   actorID,
+		Warrants:  orderWarrants(warrants),
+		Baseline:  BaselineMissingNoScene,
+		OwnNotes:  o.ownNotes,
+		OwnTrades: o.ownTrades,
 	}
 
 	if snap == nil {
@@ -811,6 +814,8 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.SummonRefusal = buildSummonRefusal(actorSnap)
 	applyCourtCall(&p, snap, actorSnap) // LLM-1322: last, it takes other views out
 	applyCourtQuestion(&p, snap, actorSnap)
+	// Reads Surroundings, Warrants and CourtQuestion, so it follows all three.
+	p.NamedAbsent = buildNamedAbsent(snap, actorID, actorSnap, &p)
 
 	// Group the consumed warrants by the scene they reference. Only event-
 	// sourced warrants carry a scene (the zero-lineage invariant: full

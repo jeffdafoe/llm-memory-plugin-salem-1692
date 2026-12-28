@@ -638,6 +638,11 @@ func run(rt runtime, stop stopSignals) error {
 		Registry: registry,
 		OwnNotes: ownNotes,
 	}
+	// Nil without a database (the lifecycle test). A nil *pg.ActionLogRepo in the
+	// interface would not compare as nil, so it is set only when there is one.
+	if rt.ActionLog != nil {
+		harnessCfg.OwnTrades = rt.ActionLog
+	}
 	// Capture rendered prompts only when the umbilical (and its ring) is wired —
 	// leaving PromptSink as a nil interface otherwise, so the harness skips the
 	// capture entirely rather than calling a typed-nil sink each tick.

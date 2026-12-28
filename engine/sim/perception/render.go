@@ -336,6 +336,8 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// LLM-1110: the true twin of the word above — when the subject last saw each
 	// absent person named in this conversation, from the engine's own record.
 	renderSightings(&ephemeral, p.Sightings)
+	// LLM-1601: and what the subject bought of them or sold to them.
+	renderOwnTrades(&ephemeral, p.OwnTrades)
 	// LLM-217: the subject's own recent deeds render just above the spoken
 	// turns — together they are the actor's short-term memory of the scene,
 	// and the action trail is what makes a self-loop (leave ↔ bounce back)

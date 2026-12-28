@@ -939,13 +939,23 @@ SELECT occurred_at, actor_id::text, action_type, payload
 // LoadDealings returns those rows, oldest first. An id that the table cannot hold (a
 // traveler's) is left out: the log keeps such rows without an id.
 func (r *ActionLogRepo) LoadDealings(ctx context.Context, ids []sim.ActorID, start, end time.Time) ([]sim.CourtRecordRow, error) {
+	return r.loadDealingRows(ctx, ids, sim.CourtDealingKinds, start, end)
+}
+
+// LoadOwnTrades returns the villager's own rows that can be a trade (sim.OwnTradeKinds),
+// oldest first, for sim.OwnTradesFrom (LLM-1601). None for a traveler, as in LoadDealings.
+func (r *ActionLogRepo) LoadOwnTrades(ctx context.Context, villager sim.ActorID, start, end time.Time) ([]sim.CourtRecordRow, error) {
+	return r.loadDealingRows(ctx, []sim.ActorID{villager}, sim.OwnTradeKinds, start, end)
+}
+
+func (r *ActionLogRepo) loadDealingRows(ctx context.Context, ids []sim.ActorID, types []sim.ActionType, start, end time.Time) ([]sim.CourtRecordRow, error) {
 	var actors, kinds []string
 	for _, id := range ids {
 		if sim.IsPersistedActorID(id) {
 			actors = append(actors, string(id))
 		}
 	}
-	for _, k := range sim.CourtDealingKinds {
+	for _, k := range types {
 		kinds = append(kinds, string(k))
 	}
 	if len(actors) == 0 {
