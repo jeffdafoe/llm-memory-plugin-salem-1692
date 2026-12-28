@@ -333,6 +333,8 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// here" (its co-present twin) but is about the ABSENT, and is framed as
 	// fallible talk rather than a faithful readout.
 	renderVillageWord(&ephemeral, p.VillageWord)
+	// LLM-1542: who is on a journey, so that nobody goes to look for them.
+	renderAwayNeighbors(&ephemeral, p.Away)
 	// LLM-1110: the true twin of the word above — when the subject last saw each
 	// absent person named in this conversation, from the engine's own record.
 	renderSightings(&ephemeral, p.Sightings)

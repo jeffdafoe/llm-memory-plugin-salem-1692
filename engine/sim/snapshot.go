@@ -19,6 +19,9 @@ type Snapshot struct {
 	Scenes     map[SceneID]*Scene
 	Structures map[StructureID]*Structure
 	Orders     map[OrderID]*Order
+	// Away is everybody who is not in the village (LLM-1542), by id: they are not in
+	// Actors. For the neighbors, who know of it, and for whoever counts let rooms.
+	Away []AwayPerson
 	// OrderMessenger is the display name of the messenger who could go to the buyer of a
 	// finished order right now (LLM-1362), "" when he is out or there is none. The
 	// maker's prompt offers send_messenger only while it is set.

@@ -180,7 +180,7 @@ var starterTables = []starterTable{
 			"lantern_lit_until lantern_candle_left_seconds standing standing_rank_seen farm_tools_worn_qty " +
 			"farm_tools_worn_at estate_rate_paid_coins estate_rate_paid_by estate_rate_paid_at wright_job_kind " +
 			"wright_job_order_id room_square_x room_square_y room_square_structure_id room_square_room room_chore " +
-			"production_total_seconds production_inputs",
+			"production_total_seconds production_inputs presence away_since away_coins",
 		where: "t.id IN {actors}",
 		order: "t.display_name, t.id",
 	},
@@ -253,7 +253,7 @@ const starterLeftOut = `
 	user user_profile pc_story_mission client_event game_text
 	visitor recurring_visitor recurring_visitor_acquaintance
 	actor_relationship actor_narrative_state npc_acquaintance actor_known_place actor_contact actor_sighting
-	actor_dwell_credit actor_interaction_cooldown room_access change_notice door_note
+	actor_dwell_credit actor_interaction_cooldown actor_away_item room_access change_notice door_note
 	agent_action_log pay_ledger labor_contract wage_debt court_case court_visibility_request
 	scene scenes scene_huddle scene_huddle_ref scene_quote huddle_member
 	narration_pool_expansion messenger_messages migrations_applied

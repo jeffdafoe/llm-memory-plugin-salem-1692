@@ -599,6 +599,13 @@ func namedActors(snap *sim.Snapshot, texts []string) []namedPerson {
 		}
 		add(id, name)
 	}
+	// Somebody on a journey is still one of the village (LLM-1542). Without him his first
+	// name alone would mean the other man who has it.
+	for _, gone := range snap.Away {
+		if gone.Status == sim.AwayTraveling {
+			add(gone.ID, sanitizeInline(gone.DisplayName))
+		}
+	}
 	for _, persona := range sim.VisitorPersonas() {
 		name := sanitizeInline(persona.Name)
 		if liveTravelerNames[name] {

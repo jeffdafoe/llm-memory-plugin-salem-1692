@@ -124,7 +124,7 @@ func (w *World) rehydrateNoticesOnLoad(ctx context.Context) error {
 		return err
 	}
 	for _, s := range stored {
-		a := w.Actors[s.ActorID]
+		a := w.anyActor(s.ActorID) // somebody who is away reads his when he is back
 		if a == nil || !isAgentNPC(a) {
 			// A traveler whose stay ended while the engine was down, for example.
 			log.Printf("sim/notice: dropping a saved notice, kind %q: nobody here to tell (%s)", s.Kind, s.ActorID)

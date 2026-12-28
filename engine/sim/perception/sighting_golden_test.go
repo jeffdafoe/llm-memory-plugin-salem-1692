@@ -138,6 +138,11 @@ func TestGoldensSightingNeverNamesSomeoneHere(t *testing.T) {
 						id = aid
 					}
 				}
+				for _, gone := range snap.Away { // LLM-1542: on a journey
+					if gone.DisplayName == v.Name {
+						id = gone.ID
+					}
+				}
 				// LLM-1114: a traveler who has left is no actor, but his persona
 				// is one fixed man with one fixed id.
 				if p, ok := sim.VisitorPersonaByName(v.Name); ok && id == "" {

@@ -850,7 +850,7 @@ func settleUnfinishedCampsOnLoad(w *World) int {
 	}
 	settled := 0
 	for _, tent := range tents {
-		owner := w.Actors[tent.OwnerActorID]
+		owner := w.anyActor(tent.OwnerActorID) // a player who is away still has his tent
 		if owner != nil && owner.HomeStructureID == StructureID(tent.ID) {
 			camp := FindCamp(w.VillageObjects, owner.ID)
 			if tent.CurrentState == TentStatePacked || camp.Fire == nil || camp.Stool == nil || camp.Woodpile == nil {

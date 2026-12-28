@@ -34,7 +34,10 @@ import (
 // the durable write can run off the world goroutine without racing world
 // mutations. Built by World.BuildCheckpointSnapshot on the world goroutine.
 type CheckpointSnapshot struct {
-	Actors         map[ActorID]*Actor
+	Actors map[ActorID]*Actor
+	// AwayActors are the people who are not in the village now (LLM-1542). Everybody
+	// joins the two for the write.
+	AwayActors     map[ActorID]*Actor
 	Structures     map[StructureID]*Structure
 	Huddles        map[HuddleID]*Huddle
 	Scenes         map[SceneID]*Scene
@@ -181,6 +184,7 @@ type MutableWorldSettings struct {
 func (w *World) BuildCheckpointSnapshot() *CheckpointSnapshot {
 	cp := &CheckpointSnapshot{
 		Actors:          make(map[ActorID]*Actor, len(w.Actors)),
+		AwayActors:      make(map[ActorID]*Actor, len(w.AwayActors)),
 		Structures:      make(map[StructureID]*Structure, len(w.Structures)),
 		Huddles:         make(map[HuddleID]*Huddle, len(w.Huddles)),
 		Scenes:          make(map[SceneID]*Scene, len(w.Scenes)),
@@ -230,6 +234,9 @@ func (w *World) BuildCheckpointSnapshot() *CheckpointSnapshot {
 	cp.SightingPairs = FlattenSightingLedger(w.SightingLedger)
 	for id, a := range w.Actors {
 		cp.Actors[id] = CloneActor(a)
+	}
+	for id, a := range w.AwayActors {
+		cp.AwayActors[id] = CloneActor(a)
 	}
 	for id, s := range w.Structures {
 		cp.Structures[id] = CloneStructure(s)

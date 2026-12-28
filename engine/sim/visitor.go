@@ -641,7 +641,7 @@ func removeVisitor(w *World, id ActorID, actor *Actor, now time.Time, r *rand.Ra
 func expireVisitorOrdersAtDeparture(w *World, id ActorID, now time.Time) {
 	var open []*Order
 	for _, o := range w.Orders {
-		if o != nil && o.State == OrderStateReady && orderBelongsToVisitor(o, id) {
+		if o != nil && o.State == OrderStateReady && orderInvolves(o, id) {
 			open = append(open, o)
 		}
 	}
@@ -654,9 +654,9 @@ func expireVisitorOrdersAtDeparture(w *World, id ActorID, now time.Time) {
 	}
 }
 
-// orderBelongsToVisitor reports whether the order is the visitor's to close as he
+// orderInvolves reports whether the order is the visitor's to close as he
 // leaves: he is its buyer, its seller, or one of its consumers.
-func orderBelongsToVisitor(o *Order, id ActorID) bool {
+func orderInvolves(o *Order, id ActorID) bool {
 	if o.BuyerID == id || o.SellerID == id {
 		return true
 	}
@@ -2316,8 +2316,10 @@ func loadActorSurnames(w *World) map[string]bool {
 // predicate names — rather than testing Kind, so the two cannot drift even if
 // some future path sets llm_memory_agent or login_username without
 // recomputing Kind.
+//
+// People who are away count as well (World.everybody): their rows are in the same table.
 func displayNameInUse(w *World, name string) bool {
-	for _, a := range w.Actors {
+	for _, a := range w.everybody() {
 		if ActorIsDriven(a) && a.DisplayName == name {
 			return true
 		}
@@ -2333,7 +2335,7 @@ func displayNameInUse(w *World, name string) bool {
 // displayNameInUse is for, and it is the one that mirrors the database
 // constraint.
 func displayNameInUseAny(w *World, name string) bool {
-	for _, a := range w.Actors {
+	for _, a := range w.everybody() {
 		if a != nil && a.DisplayName == name {
 			return true
 		}

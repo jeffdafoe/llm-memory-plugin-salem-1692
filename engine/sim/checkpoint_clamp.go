@@ -207,6 +207,7 @@ func (cp *CheckpointSnapshot) ClampToPersistable() *ClampReport {
 		return r
 	}
 	clampActors(cp.Actors, r)
+	clampActors(cp.AwayActors, r)
 	clampOrders(cp.Orders, r)
 	clampScenes(cp.Scenes, r)
 	return r

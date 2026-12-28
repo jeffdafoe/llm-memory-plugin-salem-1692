@@ -329,6 +329,9 @@ func DispatchSummon(summonerID ActorID, targetRaw string, reason string, say str
 					"more than one villager is called %q — name them more precisely", strings.TrimSpace(targetRaw))
 			}
 			if !ok {
+				if gone := awayByName(w, targetRaw); gone != nil {
+					return nil, fmt.Errorf("%s is away from the village and cannot be sent for", gone.DisplayName)
+				}
 				return nil, fmt.Errorf(
 					"there is no one called %q to summon — name someone you know is in the village", strings.TrimSpace(targetRaw))
 			}

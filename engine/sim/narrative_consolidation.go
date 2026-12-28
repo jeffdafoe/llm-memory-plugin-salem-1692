@@ -359,8 +359,10 @@ func snapshotPeerSummaries(w *World, actor *Actor) []NarrativePeerSummary {
 		if rel.SummaryText == "" {
 			continue
 		}
-		peer, ok := w.Actors[peerID]
-		if !ok || peer == nil || peer.DisplayName == "" {
+		// A neighbor on a journey is still part of this life. A guest who has gone home is
+		// not: people of another village in the story mixed up the two villages (LLM-1540).
+		peer := w.anyActor(peerID)
+		if peer == nil || peer.DisplayName == "" || (peer.Away != nil && peer.Away.Status == AwayLeft) {
 			continue
 		}
 		out = append(out, NarrativePeerSummary{
@@ -397,11 +399,14 @@ func snapshotDwellingAndHousehold(w *World, actor *Actor) (string, []string) {
 		dwelling = s.DisplayName
 	}
 	var household []string
-	for _, other := range w.Actors {
+	for _, other := range w.everybody() { // a husband on a journey still lives here
 		if other == nil || other.ID == actor.ID {
 			continue
 		}
 		if other.HomeStructureID != home || other.DisplayName == "" {
+			continue
+		}
+		if other.Away != nil && other.Away.Status == AwayLeft {
 			continue
 		}
 		household = append(household, other.DisplayName)

@@ -34,23 +34,33 @@ type Purchase struct {
 // putBought is putStock for goods the actor bought himself of seller at the time at.
 // With no seller or a zero time it is putStock.
 func (a *Actor) putBought(kind ItemKind, qty int, worn []int, seller string, at time.Time) {
+	if at.IsZero() {
+		seller = ""
+	}
+	a.putBack(kind, qty, worn, Purchase{Seller: seller, At: at})
+}
+
+// putBack is putStock for goods that come with a record of who they were bought of: a
+// purchase, or what a man took on a journey and brings home (LLM-1542). The record holds
+// only if it is true of every unit he then has.
+func (a *Actor) putBack(kind ItemKind, qty int, worn []int, bought Purchase) {
 	// Read before putStock, which forgets the entry.
 	before, known := a.BoughtFrom[kind]
 	hadNone := a.Inventory[kind] <= 0
 	a.putStock(kind, qty, worn)
-	if seller == "" || at.IsZero() {
+	if bought.Seller == "" {
 		return
 	}
-	if !hadNone && (!known || before.Seller != seller) {
+	if !hadNone && (!known || before.Seller != bought.Seller) {
 		return // some of what he holds came from elsewhere
 	}
-	if !hadNone && !before.At.Equal(at) {
-		at = time.Time{}
+	if !hadNone && !before.At.Equal(bought.At) {
+		bought.At = time.Time{}
 	}
 	if a.BoughtFrom == nil {
 		a.BoughtFrom = make(map[ItemKind]Purchase)
 	}
-	a.BoughtFrom[kind] = Purchase{Seller: seller, At: at}
+	a.BoughtFrom[kind] = bought
 }
 
 // purchaseTime is at when receiver is the buyer, and the zero time when somebody else
