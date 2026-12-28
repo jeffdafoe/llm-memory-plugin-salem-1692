@@ -193,13 +193,13 @@ func RoadSignWords(o *VillageObject, known map[string]KnownVillage) string {
 			shut = append(shut, v.Name)
 		}
 	}
-	unnamed := len(all) < len(o.LeadsTo) // there is no road to those either
+	unnamed := len(o.LeadsTo) - len(all) // there is no road to those either
 	switch {
 	case len(all) == 0:
 		return "This road is not open yet"
-	case len(none) == len(all) && !unnamed:
+	case len(none) == len(all) && unnamed == 0:
 		return "The road to " + andList(all) + " is not open yet"
-	case len(shut) == len(all) && !unnamed:
+	case len(shut) == len(all) && unnamed == 0:
 		return "The " + andList(all) + " road is impassable"
 	}
 	var but []string
@@ -209,8 +209,11 @@ func RoadSignWords(o *VillageObject, known map[string]KnownVillage) string {
 	if len(shut) > 0 {
 		but = append(but, "the way to "+andList(shut)+" is impassable")
 	}
-	if unnamed {
+	switch {
+	case unnamed == 1:
 		but = append(but, "another way is not open yet")
+	case unnamed > 1:
+		but = append(but, "other ways are not open yet")
 	}
 	words := "The " + andList(all) + " road"
 	if len(but) > 0 {
