@@ -1,8 +1,8 @@
 """LLM-1622: the small folk of the night watch, drawn at final size like the hen and
 the cow (animals.py, cow.py) and as much of a caricature: a cheeky rabbit with one
 bent ear, a smug crow with a corn grain in his beak, and Moses's dog, who is glad
-about everything. Facing east -> {(x, y): colour}, feet on row 63. Standing only:
-not yet packed.
+about everything. Facing east -> {(x, y): colour}, feet on row 63. Not yet
+packed.
 
     python tools/char-art/target/field.py OUT.png
 
@@ -45,46 +45,74 @@ def _fill(f, mask, tones, out, soft=None):
 FUR = ("3c2c20", "7c6450", "9c8268", "b89e82", "d0b89c", "cdbfa8", "e6dac6", "f8f2e6")
 
 
-def rabbit():
+def rabbit(up=0, stretch=0.0, ears=0.0):
+    """up: px off the ground. stretch 0 sits, 1 flies at full length. ears: how far they
+    lie back in the wind."""
     c, f = FUR, {}
-    far = _stroke([(27, 34, 2.4), (30, 25, 3), (32, 21, 2.6), (37, 23, 2.2)])        # bent over
+    k = stretch
+    hx, hy = 26 + round(5 * k), 41 - up + round(3 * k)
+
+    def at(x, y):
+        return hx - 26 + x, hy - 41 + y
+
+    far = _stroke([(*at(27, 34), 2.4), (*at(30 - 5 * ears, 25 + ears), 3), (*at(32 - 11 * ears, 21 + 2 * ears), 2.6),
+                   (*at(37 - 21 * ears, 23 - ears), 2.2)])                           # bent over, or streaming
     _fill(f, far, (c[1], c[1], c[2], c[2]), c[0])
-    _fill(f, egg(3, 53, 4.4, 4.4), c[5:8], c[0])                                     # the puff
-    _fill(f, _stroke([(27, 52, 2), (30, 60, 2)]) | egg(31, 62, 3, 1.4), c[1:4], c[0])     # the far front paw
-    body = egg(17, 52, 11, 8) | egg(22, 49, 7, 8)
+    _fill(f, egg(3 - round(k), 53 - up - round(3 * k), 4.4, 4.4), c[5:8], c[0])      # the puff
+    if k < 0.3:
+        _fill(f, _stroke([(27, 52 - up, 2), (30, 60 - up, 2)]) | egg(31, 62 - up, 3, 1.4), c[1:4], c[0])
+    else:                                                                            # paws ahead, foot behind
+        _fill(f, _stroke([(29, 51 - up, 2.2), (35 + 4 * k, 55 - up, 2)]), c[1:4], c[0])
+        _fill(f, _stroke([(9, 55 - up, 2.6), (1 - 3 * k, 60 - up, 2)]), c[1:4], c[0])
+    body = egg(17 + round(2 * k), 52 - up - round(2 * k), 11 + 2.5 * k, 8 - 1.2 * k) | egg(22 + round(4 * k), 49 - up, 7, 8 - 1.5 * k)
     _fill(f, body, c[1:5], c[0])
     for x, y in _inside(body):
-        if x + (y - 50) * 0.2 > 25 or y > 57:
+        if x + (y + up - 50) * 0.2 > 25 + 5 * k or y > 57 - up - 2 * k:
             f[(x, y)] = c[6]
-    haunch = egg(11, 53, 8.4, 7.6)
+    if k < 0.3:
+        haunch = egg(11, 53 - up, 8.4, 7.6)
+    else:
+        haunch = egg(11 - round(k), 52 - up, 8.6, 6.6)
     _fill(f, haunch, c[1:5], c[0], mix(c[0], c[1], 0.55))
-    _fill(f, _stroke([(22, 50, 2.6), (24, 60, 2)]) | egg(25, 62, 3, 1.4), c[1:5], c[0], mix(c[0], c[1], 0.6))
-    foot = {(x, y) for x in range(5, 20) for y in range(59, 64) if not (y == 59 and x > 15) and (x, y) not in ((5, 59), (5, 63), (19, 60), (19, 63))}
-    _fill(f, foot, (c[2], c[3], c[4], c[4]), c[0])                                   # the long foot
-    for x in (15, 17):
-        f[(x, 61)] = f[(x, 62)] = mix(c[0], c[1], 0.6)
-    skull = egg(26, 41, 9.4, 8.2) | egg(31, 44, 6, 5)
+    if k < 0.3:
+        _fill(f, _stroke([(22, 50 - up, 2.6), (24, 60 - up, 2)]) | egg(25, 62 - up, 3, 1.4), c[1:5], c[0], mix(c[0], c[1], 0.6))
+        foot = {(x, y) for x in range(5, 20) for y in range(59, 64)
+                if not (y == 59 and x > 15) and (x, y) not in ((5, 59), (5, 63), (19, 60), (19, 63))}
+        _fill(f, {(x, y - up) for x, y in foot}, (c[2], c[3], c[4], c[4]), c[0])     # the long foot
+        for x in (15, 17):
+            f[(x, 61 - up)] = f[(x, 62 - up)] = mix(c[0], c[1], 0.6)
+    else:
+        _fill(f, _stroke([(25, 51 - up, 2.8), (31 + 5 * k, 57 - up, 2.2)]), c[1:5], c[0], mix(c[0], c[1], 0.6))
+        _fill(f, _stroke([(8, 56 - up, 3), (-1 - 4 * k, 62 - up, 2.2)]), c[2:5], c[0], mix(c[0], c[1], 0.6))
+    skull = egg(hx, hy, 9.4, 8.2) | egg(hx + 5, hy + 3, 6, 5)
     head_shadow(f, c, skull)
     _fill(f, skull, c[1:5], c[0], mix(c[0], c[1], 0.45))
-    for x, y in egg(32, 45.5, 4.6, 3.8) | egg(28, 41, 4.4, 5):
+    for x, y in egg(hx + 6, hy + 4.5, 4.6, 3.8) | egg(hx + 2, hy, 4.4, 5):
         if (x, y) in skull and not _edge(skull, (x, y)):
-            f[(x, y)] = c[6] if y < 46 else c[5]
-    eye_side(f, 27, 38, False)
+            f[(x, y)] = c[6] if y < hy + 5 else c[5]
+    eye_side(f, hx + 1, hy - 3, False)
     for q in ((36, 42), (37, 42), (36, 43), (37, 43)):
-        f[q] = PINK[0] if q == (37, 43) else PINK[1]
+        f[at(*q)] = PINK[0] if q == (37, 43) else PINK[1]
     for q in ((33, 47), (34, 47), (35, 46), (32, 46)):                               # the smile
-        f[q] = mix(c[0], c[5], 0.2)
+        f[at(*q)] = mix(c[0], c[5], 0.2)
     for x in (34, 35):                                                               # two teeth
-        f[(x, 48)] = f[(x, 49)] = WHITE
-        f[(x, 50)] = c[0]
-    f[(33, 48)] = f[(33, 49)] = f[(36, 48)] = f[(36, 49)] = c[0]
+        f[at(x, 48)] = f[at(x, 49)] = WHITE
+        f[at(x, 50)] = c[0]
+    for q in ((33, 48), (33, 49), (36, 48), (36, 49)):
+        f[at(*q)] = c[0]
     for q in ((25, 45), (26, 45), (25, 46), (26, 46)):
-        f[q] = PINK[1]
-    near = _stroke([(23, 34, 2.8), (20, 25, 3.8), (17, 15, 2)])
+        f[at(*q)] = PINK[1]
+    near = _stroke([(*at(23, 34), 2.8), (*at(20 - 5 * ears, 25 + 5 * ears), 3.8), (*at(17 - 11 * ears, 15 + 14 * ears), 2)])
     _fill(f, near, c[1:5], c[0])
     for q in _inside(near, 2):
         f[q] = PINK[2]
     return f
+
+
+def rabbit_hop():
+    """Sits, pushes off, flies, lands on his paws. 27 px a hop."""
+    return [(rabbit(*p), ms) for p, ms in (((0, 0, 0), 70), ((1, 0.5, 0.15), 50), ((6, 1, 0.5), 60), ((9, 0.9, 0.85), 70),
+                                           ((6, 0.6, 0.9), 60), ((1, 0.35, 0.5), 50), ((0, 0, 0.2), 60))]
 
 
 # ---- the crow ------------------------------------------------------------------
@@ -94,7 +122,7 @@ HORNY = ("16161c", "3a3a44", "585864", "7c7c8a")
 GRAIN = ("8a5a10", "e8b02c", "fbdc6a")
 
 
-def crow():
+def crow(grain=True):
     c, f = INK, {}
     for x, foot in ((12, 63), (18, 62)):                                             # two thin legs
         for y in range(56, foot):
@@ -111,6 +139,19 @@ def crow():
         for x0 in x0s:
             for i in range(4):
                 f[(x0 + i, y0 - i // 2)] = c[4] if i < 3 and y0 == 54 else c[3]
+    _crow_head(f, c, 23, 38, grain)
+    return f
+
+
+def _crow_head(f, c, hx, hy, grain):
+    """Drawn round (23, 38) and moved to (hx, hy)."""
+    own = {}
+    _crow_face(own, c, grain)
+    for (x, y), tone in own.items():
+        f[(x - 23 + hx, y - 38 + hy)] = tone
+
+
+def _crow_face(f, c, grain):
     for x, y in ((21, 28), (20, 27), (19, 29), (18, 28), (22, 29), (17, 30)):        # a tuft that never lies down
         for q in ((x, y), (x, y + 1), (x + 1, y + 1), (x, y + 2)):
             f[q] = c[0]
@@ -122,7 +163,8 @@ def crow():
     _fill(f, beak, HORNY[1:], HORNY[0])
     for i in range(1, 10):
         f[(30 + i, 41 - (i > 6))] = HORNY[0]
-    _fill(f, egg(38, 43.5, 2.6, 2.4), GRAIN[1:], GRAIN[0])                           # the stolen grain
+    if grain:
+        _fill(f, egg(38, 43.5, 2.6, 2.4), GRAIN[1:], GRAIN[0])                           # the stolen grain
     ball_white = egg(26, 36.5, 3.6, 4)
     for q in ball_white:                                                             # a pale eye, for he is black
         f[q] = "e9e6da" if not _edge(ball_white, q) else c[0]
@@ -135,7 +177,44 @@ def crow():
             if (x, y) in skull:
                 f[(x, y)] = c[3]
         f[(x, 35)] = c[0]
-    return f
+
+
+def crow_flies(beat=0.0, grain=False, rise=0):
+    """beat: 1 with the wings up, -1 with them down."""
+    c, f = INK, {}
+
+    def wing(x, tones, out):
+        """From the shoulder to a tip with three fingers. Halfway it is seen from its edge."""
+        reach = 0.45 + 0.55 * abs(beat)
+        lift = 27 * beat if beat > 0 else 17 * beat
+        tip = (x - 15 * reach, 42 - lift)
+        mid = (x - 4, 42 - lift * 0.55 - 2)
+        mask = _stroke([(x, 43, 4.2), (*mid, 5.2 * (0.55 + 0.45 * abs(beat))), (*tip, 2.6)])
+        for k, (dx, dy) in enumerate(((-5, 1), (-4, 4), (-1, 6))):
+            mask |= _stroke([(*tip, 2), (tip[0] + dx, tip[1] + (dy - 3) * (1 if beat > 0 else -1), 1)])
+        _fill(f, mask, tones, out)
+        return mask
+
+    wing(21, (c[1], c[1], c[2]), c[0])                                               # the far one
+    tail = _stroke([(5, 44, 3.4), (-4, 45, 3.2), (-9, 45, 2.2)])
+    _fill(f, tail, c[1:4], c[0])
+    for x in (4, 8):                                                                 # his feet, tucked up
+        for i in range(4):
+            f[(x + i, 51)] = HORNY[2]
+        f[(x - 1, 51)] = f[(x + 4, 51)] = HORNY[0]
+    body = egg(13, 44, 12, 7) | egg(20, 42, 7, 7)
+    _fill(f, body, c[1:5], c[0])
+    _crow_head(f, c, 27, 37, grain)
+    near = wing(16, c[2:5], c[0])
+    for x, y in _inside(near):
+        if (x * 2 + y) % 9 == 0:
+            f[(x, y)] = c[4]
+    return {(x, y - rise): tone for (x, y), tone in f.items()}
+
+
+def crow_flight(grain=False):
+    return [(crow_flies(beat, grain, rise), ms) for beat, rise, ms in
+            ((1, 0, 70), (0.45, 1, 50), (-0.3, 3, 50), (-1, 4, 80), (-0.4, 3, 60), (0.4, 1, 60))]
 
 
 # ---- the dog -------------------------------------------------------------------
@@ -145,37 +224,67 @@ TAN = ("8a5226", "b8743a", "d29456")
 COLLAR = ("5a1a14", "a8392c", "d05a44")
 
 
-def _paw(f, x, top, foot, far=False):
+def _paw(f, x, top, foot, far=False, reach=0, bend=0):
+    """A leg in one piece from the hip over the knee to the paw, which is reach px ahead."""
     c = COAT
-    for y in range(top, foot + 1):
-        for i in range(6):
-            edge = i in (0, 5) or y == foot
-            sock = y > foot - 6
-            tone = (c[5] if far else c[6] if i > 2 else c[7]) if sock else (c[1] if far else c[3] if i < 3 else c[2])
-            if not (edge and y < top + 5):
-                f[(x + i, y)] = c[0] if edge else tone
-    for y in (foot - 2, foot - 1):
-        f[(x + 6, y)] = c[0]
-        f[(x + 5, y)] = c[5] if far else c[7]
-    f[(x + 6, foot)] = c[0]
+    hip, paw = (x + 2.5, top + 1), (x + 2.5 + reach, foot - 2)
+    knee = ((hip[0] + paw[0]) / 2 + bend * 1.2, (hip[1] + paw[1]) / 2)
+    mask = _stroke([(*hip, 2.6), (*knee, 2.4), (*paw, 2)])
+    mask |= {(round(paw[0]) + i, foot - k) for i in range(-3, 5) for k in range(4) if not (k == 3 and i in (-3, 4))}
+    mask = {(a, b) for a, b in mask if b <= foot}
+    for a, b in mask:
+        if _edge(mask, (a, b)):
+            if b > top + 3:                                                          # it grows out of the body
+                f[(a, b)] = c[0]
+        elif b > foot - 6:
+            f[(a, b)] = c[5] if far else c[7] if a < paw[0] else c[6]
+        else:
+            f[(a, b)] = c[1] if far else c[3] if a < (hip[0] + paw[0]) / 2 else c[2]
 
 
-def dog():
+def dog(legs=((0, 0, 0),) * 4, bob=0, wag=0, flap=0, loll=0):
+    """legs: (paw ahead, lifted, knee bent) for near fore, near hind, far fore, far hind."""
+    nf, nh, ff, fh = legs
+    f = {}
+    _paw(f, 17, 50, 62 - fh[1], True, fh[0], -fh[2])
+    _paw(f, 37, 50, 62 - ff[1], True, ff[0], ff[2])
+    for (x, y), tone in _dog_body(wag, flap, loll).items():
+        f[(x, y - bob)] = tone
+    under = {}
+    _paw(under, 11, 48, 63 - nh[1], False, nh[0], -nh[2])
+    _paw(under, 30, 49, 63 - nf[1], False, nf[0], nf[2])
+    f.update(under)
+    return f
+
+
+# Gathered, pushing off, at full stretch, down on the fore paws, over them, and off again.
+GALLOP = [
+    (((-4, 3, 3), (6, 0, 1), (-2, 4, 3), (8, 0, 1)), 1, 0, 1, 0),
+    (((3, 5, 3), (0, 0, 0), (5, 6, 3), (3, 0, 0)), 0, 1, 2, 1),
+    (((9, 5, 0), (-7, 1, 0), (11, 4, 0), (-9, 2, 0)), 4, 1, 3, 2),
+    (((8, 0, 0), (-9, 5, 1), (6, 1, 0), (-7, 6, 1)), 3, 0, 2, 1),
+    (((1, 0, 0), (-3, 5, 3), (-2, 0, 0), (0, 6, 3)), 0, -1, 0, -1),
+    (((-6, 0, 0), (4, 4, 2), (-8, 1, 1), (6, 4, 2)), 1, -1, 0, -1),
+]
+
+
+def dog_run():
+    return [(dog(*pose), 60) for pose in GALLOP]
+
+
+def _dog_body(wag=0, flap=0, loll=0):
+    """All but the legs. wag and loll move the tail and the tongue; flap lifts the ear."""
     c, f = COAT, {}
-    tail = _stroke([(11, 43, 3), (5, 37, 3.4), (4, 29, 3), (8, 24, 1.8)])            # up, and it wags
+    tail = _stroke([(11, 43, 3), (5, 37, 3.4), (4 - 2 * wag, 29 + abs(wag), 3), (8 - 5 * wag, 24 + 2 * abs(wag), 1.8)])            # up, and it wags
     _fill(f, tail, c[1:5], c[0])
     for x, y in _inside(tail):
-        if y < 31:
-            f[(x, y)] = c[7] if x < 6 else c[6]
-    _paw(f, 17, 50, 62, True)
-    _paw(f, 37, 50, 62, True)
+        if y < 31 + abs(wag):
+            f[(x, y)] = c[7] if x < 6 - 3 * wag else c[6]
     body = egg(23, 46, 14, 8.6) | egg(33, 44, 10, 10)
     _fill(f, body, c[1:5], c[0])
     for x, y in _inside(body):
         if x - 0.5 * (44 - y) > 37 or y > 51 + (x < 14):
             f[(x, y)] = c[6] if y < 50 else c[5]
-    _paw(f, 11, 48, 63)
-    _paw(f, 30, 49, 63)
     neck = egg(37, 37, 8, 8)
     _fill(f, neck, c[1:5], c[0], c[2])
     for x, y in _inside(neck):
@@ -224,10 +333,10 @@ def dog():
     for y, (left, right) in enumerate(((0, 4), (0, 4), (0, 5), (1, 6), (1, 6), (2, 6), (3, 5))):
         for x in range(left, right + 1):                     # it lolls: forward, and wider at its round end
             rim = x in (left, right) or y == 6
-            f[(mx + x, my + y)] = "8a3440" if rim else "c4606c" if y == 0 else "f8aab0" if x == left + 1 else "d8707c" if x == left + 3 and y < 4 else "ec8e98"
+            f[(mx + x + round(loll * y / 5), my + y)] = "8a3440" if rim else "c4606c" if y == 0 else "f8aab0" if x == left + 1 else "d8707c" if x == left + 3 and y < 4 else "ec8e98"
     for x in range(5):                                       # dark behind it
         f[(mx + x, my - 1)] = c[0]
-    ear = _stroke([(hx - 5, hy - 8, 3.4), (hx - 10, hy - 7, 4), (hx - 12, hy + 1, 3.4)])   # it flops
+    ear = _stroke([(hx - 5, hy - 8, 3.4), (hx - 10 - flap, hy - 7 - flap, 4), (hx - 12 - 2 * flap, hy + 1 - 4 * flap, 3.4)])   # it flops
     _fill(f, ear, c[1:4], c[0])
     return f
 
