@@ -170,6 +170,8 @@ var lantern_lights: Node = null
 var carts: Node = null
 # The figure at the treeline (LLM-844, treeline_figure.gd).
 var treeline_figure: Node = null
+# Measures how smoothly the village runs here (LLM-1527, frame_rate.gd).
+var frame_rate: Node = null
 # Saves the painted land (LLM-1489, terrain_saver.gd).
 var terrain_saver: Node = null
 
@@ -340,7 +342,7 @@ func build_terrain() -> void:
     treeline_figure.world = self
     add_child(treeline_figure)
 
-    var frame_rate := Node.new()
+    frame_rate = Node.new()
     frame_rate.set_script(FrameRateScript)
     frame_rate.world = self
     add_child(frame_rate)
@@ -409,6 +411,8 @@ func load_objects() -> void:
 ## trying to reconcile. Keeps the NPC sheet texture cache since those files
 ## don't change mid-session.
 func reset_world_state() -> void:
+    if frame_rate != null:
+        frame_rate.slowdown.reconnecting()
     for obj_id in placed_objects:
         var node: Node2D = placed_objects[obj_id]
         if is_instance_valid(node):

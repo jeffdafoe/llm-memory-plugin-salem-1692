@@ -51,6 +51,9 @@ var clientEventKinds = map[string]struct{}{
 	// LLM-1527: how smoothly the village runs on a player's device, one row per
 	// few minutes of play.
 	"frame_rate": {},
+	// LLM-1630: the game got slow for a player, with the place where they were
+	// (client_slowdown.go).
+	clientEventSlowdown: {},
 }
 
 // ClientEventStore writes and reads client_event rows. *pg.ClientEventsRepo
@@ -194,19 +197,27 @@ type ClientEventDTO struct {
 
 // UmbilicalClientEventsDTO is the GET /umbilical/client-events response: counts
 // by UTC day and kind over the whole window, plus the most recent rows. has_more
-// is true only when the rows hit the cap; the counts are never capped.
+// is true only when the rows hit the cap; the counts are never capped. Places is
+// there only for kind=slowdown.
 type UmbilicalClientEventsDTO struct {
 	ContractVersion int                      `json:"contract_version"`
 	Counts          []ClientEventDayCountDTO `json:"counts"`
 	Returned        int                      `json:"returned"`
 	HasMore         bool                     `json:"has_more"`
 	Events          []ClientEventDTO         `json:"events"`
+	// omitzero leaves out a nil slice but keeps an empty one, so a village with no
+	// slowdowns answers "places": [] and any other kind has no such key.
+	Places []SlowdownPlaceDTO `json:"places,omitzero"`
+	// PlacesCapped: there are more slowdowns than the list was made from; ask for a
+	// shorter time with since.
+	PlacesCapped bool `json:"places_capped,omitempty"`
 }
 
 // handleUmbilicalClientEvents serves counts and recent client events. Optional
 // query params: kind, since / until (RFC3339, at window [since, until)), limit
-// (same parse + cap as /actions). 400 on an unparseable since/until; 503 when no
-// store is wired.
+// (same parse + cap as /actions). kind=slowdown adds the list by place, which is
+// made from the whole window and not from the returned rows. 400 on an unparseable
+// since/until; 503 when no store is wired.
 func (s *Server) handleUmbilicalClientEvents(w http.ResponseWriter, r *http.Request) {
 	if s.clientEvents == nil {
 		writeError(w, http.StatusServiceUnavailable, "client event store not configured")
@@ -273,6 +284,18 @@ func (s *Server) handleUmbilicalClientEvents(w http.ResponseWriter, r *http.Requ
 			Kind:     ev.Kind,
 			Detail:   detail,
 		})
+	}
+	if filter.Kind == clientEventSlowdown {
+		slow, err := s.clientEvents.LoadClientEvents(r.Context(), filter, slowdownPlacesMaxRows+1)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "load slowdowns")
+			return
+		}
+		if len(slow) > slowdownPlacesMaxRows {
+			slow = slow[:slowdownPlacesMaxRows]
+			out.PlacesCapped = true
+		}
+		out.Places = slowdownPlaces(slow)
 	}
 	writeJSON(w, out)
 }
