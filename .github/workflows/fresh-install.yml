@@ -439,7 +439,8 @@ jobs:
                   test "$(as ci-token-of-keeper '/api/events?village=Beverly')" = 200
                   python3 -c 'import json, sys; got = {e["what"] for e in json.load(open(sys.argv[1]))["events"]}; assert {"connected", "disconnected", "refused"} <= got, got' "$RUNNER_TEMP/answer"
                   test "$(as ci-token-of-keeper /api/daily)" = 200
-                  grep -q '"connected_seconds":[1-9]' "$RUNNER_TEMP/answer"
+                  # Not its connected_seconds: it can be connected for less than one here.
+                  grep -q '"connections":[1-9]' "$RUNNER_TEMP/answer"
                   test "$(as ci-token-of-keeper /api/travelers)" = 200
                   test "$(as ci-token-of-keeper '/api/messages?a=Beverly&b=Salem')" = 409
                   sudo salem-coordinator events | tee /dev/stderr | grep -E ' connected +Beverly'
