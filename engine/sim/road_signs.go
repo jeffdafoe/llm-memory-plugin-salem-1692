@@ -193,23 +193,31 @@ func RoadSignWords(o *VillageObject, known map[string]KnownVillage) string {
 			shut = append(shut, v.Name)
 		}
 	}
+	unnamed := len(all) < len(o.LeadsTo) // there is no road to those either
 	switch {
 	case len(all) == 0:
 		return "This road is not open yet"
-	case len(none) == len(all):
+	case len(none) == len(all) && !unnamed:
 		return "The road to " + andList(all) + " is not open yet"
-	case len(none) > 0:
-		words := "The " + andList(all) + " road. The way to " + andList(none) + " is not open yet"
-		if len(shut) > 0 {
-			words += ", and the way to " + andList(shut) + " is impassable"
-		}
-		return words
-	case len(shut) == 0:
-		return "The " + andList(all) + " road"
-	case len(shut) == len(all):
+	case len(shut) == len(all) && !unnamed:
 		return "The " + andList(all) + " road is impassable"
 	}
-	return "The " + andList(all) + " road. The way to " + andList(shut) + " is impassable"
+	var but []string
+	if len(none) > 0 {
+		but = append(but, "the way to "+andList(none)+" is not open yet")
+	}
+	if len(shut) > 0 {
+		but = append(but, "the way to "+andList(shut)+" is impassable")
+	}
+	if unnamed {
+		but = append(but, "another way is not open yet")
+	}
+	words := "The " + andList(all) + " road"
+	if len(but) > 0 {
+		rest := strings.Join(but, ", and ")
+		words += ". " + strings.ToUpper(rest[:1]) + rest[1:]
+	}
+	return words
 }
 
 // andList joins names as one says them: "Beverly, Ipswich and Lynn".

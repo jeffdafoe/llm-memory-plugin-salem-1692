@@ -45,7 +45,8 @@ type KnownVillage struct {
 	// NoRoad: there is no road yet, or it was taken away. Open is false then. This is not
 	// "impassable": nobody talks of a road that is not there. It ends when the road opens.
 	NoRoad bool
-	// ChangedAt is when the signs began to say so. Zero: they never said anything else.
+	// ChangedAt is when the signs began to say so. Zero: they never said anything else of
+	// this road. So an open road with a time was impassable before.
 	ChangedAt time.Time
 }
 
@@ -59,6 +60,7 @@ type roadsNow struct {
 type roadNow struct {
 	name, session string
 	open          bool
+	opened        bool      // it is open, or was since it is in the list: also for a moment between two ticks
 	since         time.Time // open, or impassable, without a break since then
 	listed        bool      // in the last list. Without a link the list before it counts
 }
@@ -107,6 +109,7 @@ func (w *World) SetVillageRoads(list []VillageRoad, linked bool) {
 		if old, ok := last.roads[id]; ok && old.open == road.open && old.session == road.session {
 			road.since = old.since
 		}
+		road.opened = r.Open || last.roads[id].listed && last.roads[id].opened
 		next.roads[id] = road
 	}
 	for id, old := range last.roads {
@@ -227,19 +230,20 @@ func (w *World) settleRoads(now time.Time) {
 		}
 		longEnough := now.Sub(r.since) >= RoadNewsDelay
 		switch {
-		case known.NoRoad && r.open:
-			// Nobody has heard anything of this road, so there is nothing to wait for.
-			known.NoRoad, known.Open = false, true
+		case known.NoRoad && r.opened:
+			// Nobody has heard anything of this road, so there is nothing to wait for. If it is
+			// shut again already, the five minutes for that run.
+			known.NoRoad, known.Open, known.ChangedAt = false, true, time.Time{}
 		case known.NoRoad:
 			continue
 		case last != nil && !r.listed && longEnough:
-			known.NoRoad, known.Open = true, false
+			known.NoRoad, known.Open, known.ChangedAt = true, false, time.Time{}
+			w.forgetRoad(id)
 		case r.open != known.Open && longEnough:
-			known.Open = r.open
+			known.Open, known.ChangedAt = r.open, now.UTC().Truncate(time.Microsecond) // as the database keeps it
 		default:
 			continue
 		}
-		known.ChangedAt = now.UTC().Truncate(time.Microsecond) // as the database keeps it
 		next[id] = known
 		log.Printf("sim/roads: the signs say now of the road to %s: open %v, no road %v", known.Name, known.Open, known.NoRoad)
 	}

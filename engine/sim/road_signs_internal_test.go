@@ -758,10 +758,24 @@ func TestNoRoadYet(t *testing.T) {
 		w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", true, "b")}, true)
 		tick(t, w)
 		is("Beverly road", "The Beverly road", nil)
-		if news := constable.RoadNews[beverlyID]; !news.Open || news.ChangedAt.IsZero() {
+		if news := constable.RoadNews[beverlyID]; !news.Open || !news.ChangedAt.IsZero() {
 			t.Errorf("the constable knows %+v", news)
 		}
 		w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", false, "")}, true)
+		is("Beverly road", "The Beverly road", ErrRoadImpassable)
+		wait(t, w, RoadNewsDelay)
+		is("Beverly road", "The Beverly road is impassable", ErrRoadImpassable)
+
+		// The road is taken away. What people knew of it is not told of the next one, which is
+		// open for a moment only, between two ticks.
+		w.SetVillageRoads(nil, true)
+		wait(t, w, RoadNewsDelay+RoadTickInterval)
+		if len(constable.RoadNews) > 0 {
+			t.Errorf("the constable still knows %v", constable.RoadNews)
+		}
+		w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", true, "c")}, true)
+		w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", false, "")}, true)
+		tick(t, w)
 		is("Beverly road", "The Beverly road", ErrRoadImpassable)
 		wait(t, w, RoadNewsDelay)
 		is("Beverly road", "The Beverly road is impassable", ErrRoadImpassable)
@@ -782,7 +796,8 @@ func TestWordsOfAMixedSign(t *testing.T) {
 		"The Beverly and Ipswich road. The way to Ipswich is impassable":                                            {"o", "s"},
 		"The Beverly, Ipswich and Lynn road. The way to Lynn is not open yet, and the way to Ipswich is impassable": {"o", "s", "n"},
 		"The Ipswich and Lynn road. The way to Lynn is not open yet, and the way to Ipswich is impassable":          {"s", "n"},
-		"The Beverly road": {"o", "id"},
+		"The Beverly road. Another way is not open yet":                                                             {"o", "id"},
+		"The Beverly road": {"o"},
 	} {
 		if got := RoadSignWords(&VillageObject{LeadsTo: ids}, known); got != want {
 			t.Errorf("%v: %q, want %q", ids, got, want)

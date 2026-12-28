@@ -49,6 +49,14 @@ func (a *Actor) learnRoad(villageID string, news RoadNews) {
 	a.RoadNews[villageID] = news
 }
 
+// forgetRoad takes the news of a road that is no more from everybody. If there is a road again
+// some day, the old news would be told of it.
+func (w *World) forgetRoad(villageID string) {
+	for _, a := range w.everybody() {
+		delete(a.RoadNews, villageID)
+	}
+}
+
 // readRoadSigns lets everybody read the signs who is near one. The constable knows them
 // all, as he knows what is broken in the village (perception/public_works.go).
 func (w *World) readRoadSigns(now time.Time) {

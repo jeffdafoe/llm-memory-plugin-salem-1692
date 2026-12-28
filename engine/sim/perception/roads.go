@@ -36,6 +36,7 @@ type RoadView struct {
 	// Heard is false when he knows nothing of how it is now.
 	Heard bool
 	Open  bool
+	Again bool // it is open, and was impassable until not long ago
 	Told  bool // somebody told him; false: he read it at the sign
 	// News: the sign has changed not long ago. Without a word about that the model answers a
 	// question about the road, but never tells of it by itself.
@@ -86,7 +87,7 @@ func buildRoads(snap *sim.Snapshot, subject *sim.ActorSnapshot, p *Payload) []Ro
 			v := RoadView{Road: village.Name + " road", Side: sim.RoadDirection(snap.Terrain, sign), Heard: heard}
 			if heard {
 				v.Open, v.Told, v.When = news.Open, news.Told, sightingWhen(snap, news.AsOf)
-				v.News = fresh
+				v.Again, v.News = news.Open && fresh, fresh
 			}
 			out = append(out, v)
 		}
@@ -117,7 +118,10 @@ func renderRoads(b *strings.Builder, roads []RoadView) {
 		}
 		fmt.Fprintf(b, "- The %s leaves the village to the %s. ", sanitizeInline(v.Road), v.Side)
 		state := "impassable"
-		if v.Open {
+		switch {
+		case v.Again:
+			state = "open again"
+		case v.Open:
 			state = "open"
 		}
 		switch {
