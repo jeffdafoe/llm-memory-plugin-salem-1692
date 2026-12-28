@@ -230,6 +230,16 @@ func TestGuest_RecallKeepsNamesakesApart(t *testing.T) {
 		"john-salem": person("John Ellis of Salem", "tavernkeeper", salem), "josiah-salem": person("Josiah Thorne of Salem", "storekeeper", salem),
 	}}
 	const ours, theirs = "John Ellis is an innkeeper.", "John Ellis of Salem is a tavernkeeper."
+	// With only one John whom she knows, "John" alone would be he.
+	one := *snap
+	one.Actors = map[sim.ActorID]*sim.ActorSnapshot{"john": snap.Actors["john"], "hannah": snap.Actors["hannah"], "josiah-salem": snap.Actors["josiah-salem"]}
+	if got := matchRecallFacts(perception.BuildRecallFacts(&one, "hannah"), "What do I know of John Ellis of Ipswich?"); got != nil {
+		t.Errorf("a John whom nobody knows calls up %q", got)
+	}
+	delete(one.Actors, "josiah-salem") // no guest: as it always was
+	if got := matchRecallFacts(perception.BuildRecallFacts(&one, "hannah"), "What do I know of John Ellis of Ipswich?"); !slices.Equal(got, []string{ours}) {
+		t.Errorf("without a guest recall answers %q", got)
+	}
 	for _, c := range []struct {
 		me   sim.ActorID
 		asks string

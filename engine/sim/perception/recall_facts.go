@@ -2,6 +2,7 @@ package perception
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -98,6 +99,18 @@ func BuildRecallFacts(snap *sim.Snapshot, subjectID sim.ActorID) RecallFacts {
 		Purchases:  BuildRecallPurchases(snap, subjectID),
 		PlaceNames: villagePlaceNames(snap),
 	}
+}
+
+// Elsewhere reports whether the words from i on say that the person who was named before
+// them is of another village: "of salem". It is false for "of the inn" and for this
+// village, and always in a village that never had a guest. words are in small letters.
+func (f RecallFacts) Elsewhere(words []string, i int) bool {
+	if f.Here == "" || len(words) < i+2 || words[i] != "of" || words[i+1] == "the" {
+		return false
+	}
+	here := strings.Fields(strings.ToLower(f.Here))
+	after := words[i+1:]
+	return len(after) < len(here) || !slices.Equal(after[:len(here)], here)
 }
 
 // hereWithGuests is RecallFacts.Here.

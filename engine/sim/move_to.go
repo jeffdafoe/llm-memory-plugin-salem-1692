@@ -2,6 +2,7 @@ package sim
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -523,9 +524,9 @@ func keeperNamesSaidBy(w *World, a *Actor, place string) string {
 		if keeper == nil || keeper.WorkStructureID == "" || keeper.DisplayName == "" {
 			continue
 		}
-		if at := strings.Index(strings.ToLower(place), strings.ToLower(keeper.DisplayName+here)); at >= 0 {
-			name := len(keeper.DisplayName)
-			return place[:at+name] + place[at+name+len(here):]
+		full := regexp.MustCompile("(?i)" + regexp.QuoteMeta(keeper.DisplayName) + regexp.QuoteMeta(here))
+		if at := full.FindStringIndex(place); at != nil {
+			return place[:at[0]] + keeper.DisplayName + place[at[1]:]
 		}
 	}
 	return place

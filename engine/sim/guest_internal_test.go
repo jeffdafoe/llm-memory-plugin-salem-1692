@@ -418,6 +418,7 @@ func TestGuest_AtTheDoor(t *testing.T) {
 		"both, our own":                              {"John Ellis", []ActorID{"john", salem}, "john", ""},
 		"both, the guest":                            {"john ellis of salem", []ActorID{"john", salem}, salem, ""},
 		"a stranger, whatever the name":              {"Hannah Boggs", []ActorID{salem}, salem, ""},
+		"somebody of a third village asked for":      {"Hannah Boggs of Ipswich", []ActorID{salem}, "", ""},
 		"no name for the stranger":                   {"the stranger", []ActorID{"john"}, "john", ""},
 		"a guest whose short name nobody has":        {"Josiah Cane", []ActorID{"john", guestID("Salem", homeCane)}, guestID("Salem", homeCane), ""},
 		"a guest, and one of this village asked for": {"Josiah Cane of Beverly", []ActorID{guestID("Salem", homeCane)}, "", "Josiah Cane of Salem is here"},
@@ -516,12 +517,28 @@ func TestGuest_SpokenTo(t *testing.T) {
 	}
 }
 
+func TestSplitVillage(t *testing.T) {
+	for name, want := range map[string][2]string{
+		"John Ellis":              {"John Ellis", ""},
+		"John Ellis of Salem":     {"John Ellis", "Salem"},
+		"JOHN ELLIS OF salem":     {"JOHN ELLIS", "salem"},
+		"John Ellis of the Inn":   {"John Ellis of the Inn", ""},
+		"John Ellis of ":          {"John Ellis of ", ""},
+		"\u0130\u0130 of Salem":   {"\u0130\u0130", "Salem"}, // this letter is longer in small letters
+		"Ann of Kent of St Johns": {"Ann of Kent", "St Johns"},
+	} {
+		if person, village := splitVillage(name); person != want[0] || village != want[1] {
+			t.Errorf("%q is %q of %q", name, person, village)
+		}
+	}
+}
+
 func TestGuest_WalksToAKeepersShop(t *testing.T) {
 	w := guestTown(t)
 	josiah := comes(t, w, "Salem", "Josiah Thorne", homeJosiah)
 	for says, want := range map[string]string{
 		"John Ellis of Beverly's Inn": "John Ellis's Inn",
-		"john ellis of beverly's Inn": "john ellis's Inn",
+		"john ellis of beverly's Inn": "John Ellis's Inn",
 		"the Inn":                     "the Inn",
 		"Church of Beverly":           "Church of Beverly",
 	} {

@@ -2,6 +2,7 @@ package sim
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -136,19 +137,23 @@ func namesakeHere(w *World, reader *Actor, candidates []ActorID, name string) er
 // splitVillage takes a name apart into the person and the village, in any letter case. The
 // village is "" when none is said. "John Ellis of the Inn" has none.
 func splitVillage(name string) (person, village string) {
-	i := strings.LastIndex(strings.ToLower(name), ofVillage)
-	if i < 0 {
+	// Looked for in the name itself: a letter can have another length in small letters.
+	all := ofInAName.FindAllStringIndex(name, -1)
+	if len(all) == 0 {
 		return name, ""
 	}
-	village = name[i+len(ofVillage):]
+	at := all[len(all)-1]
+	village = name[at[1]:]
 	if village == "" || strings.HasPrefix(strings.ToLower(village), "the ") {
 		return name, ""
 	}
 	if _, err := ParseVillageName(strings.ToUpper(village[:1]) + village[1:]); err != nil {
 		return name, ""
 	}
-	return name[:i], village
+	return name[:at[0]], village
 }
+
+var ofInAName = regexp.MustCompile(`(?i) of `)
 
 // matchPersonPass runs one pass of matchPersonByName. nameOf returns the name
 // a candidate answers to in this pass, and false when the candidate takes no

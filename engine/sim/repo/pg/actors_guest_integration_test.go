@@ -241,3 +241,26 @@ func TestIntegration_Guest_DownMigration(t *testing.T) {
 	}
 	v.restart("after the down")
 }
+
+// TestIntegration_Guest_StillKnownAfterARestart: a guest has gone home, and the engine has
+// started again. The village still knows that there are two of the name. In one that never
+// had a guest the answer is that from before.
+func TestIntegration_Guest_StillKnownAfterARestart(t *testing.T) {
+	for visited, want := range map[bool]string{true: "John Ellis is here, and that is somebody else", false: `no one named "John Ellis of Andover"`} {
+		v := newAwayVillage(t)
+		if visited {
+			id := v.do(sim.GuestArrives(guestArrival("John Ellis", awayJohn, firstTrip, 0), v.now)).(sim.ActorID)
+			v.do(sim.GuestLeaves(id, v.now))
+		}
+		v.restart("before they talk")
+		v.w.Actors[awayHannah].Inventory["salt"] = 2
+		scene := v.do(sim.CreateScene("test", sim.NewStructureBound(awayStore), v.now)).(sim.SceneID)
+		for _, id := range []sim.ActorID{awayHannah, awayJohn} {
+			v.do(sim.JoinHuddle(id, awayStore, scene, v.now))
+		}
+		_, err := sim.GiveItems(awayHannah, "John Ellis of Andover", []sim.PayItemInput{{Item: "salt", Qty: 1}}, "", v.now).Fn(v.w)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("visited %t: %v, want %q", visited, err, want)
+		}
+	}
+}

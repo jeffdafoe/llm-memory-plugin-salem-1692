@@ -174,6 +174,10 @@ func doorstepVisitorNamed(w *World, host *Actor, structureID StructureID, name s
 		if err := namesakeHere(w, host, ids, name); err != nil {
 			return nil, err
 		}
+		// Whoever says a village with the name knows whom he means.
+		if _, village := splitVillage(want); village != "" {
+			return nil, nil
+		}
 	}
 	if len(atDoor) == 1 {
 		return atDoor[0], nil

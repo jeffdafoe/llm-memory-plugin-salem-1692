@@ -343,4 +343,10 @@ func TestGuest_NearbyPeople(t *testing.T) {
 	if got := Build(snap, me, nil).NearbyPeople; !slices.Equal(got, []string{"John Ellis of Beverly", "John Ellis"}) {
 		t.Errorf("the files of %v are asked for", got)
 	}
+	// And a neighbor here has one file for each of the two.
+	snap, me, _ = twoJohns("john")
+	snap.Actors[me].Kind = sim.KindNPCStateful
+	if got := Build(snap, me, nil).NearbyPeople; !slices.Equal(got, []string{"John Ellis of Topsfield", "Josiah Thorne of Topsfield"}) {
+		t.Errorf("for our own John the files of %v are asked for", got)
+	}
 }

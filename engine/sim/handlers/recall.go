@@ -189,9 +189,6 @@ func recallHasJobWord(q string) bool {
 // A query that names nothing he knows returns nil, and recall answers as before.
 func matchRecallFacts(f perception.RecallFacts, query string) []string {
 	q := normalizeRecallText(query)
-	if f.Here != "" { // "John Ellis of Beverly" is our own John Ellis
-		q = strings.ReplaceAll(q, " of"+normalizeRecallText(f.Here), " ")
-	}
 	words := strings.Fields(q)
 	// covered marks the query words that are part of a full name or a place name;
 	// the first-name pass looks only at the rest.
@@ -206,11 +203,11 @@ func matchRecallFacts(f perception.RecallFacts, query string) []string {
 		found := false
 		for i := 0; i+len(nw) <= len(words); i++ {
 			if recallWordsEqual(words[i:i+len(nw)], nw) {
-				// "John Ellis of Salem" does not name John Ellis (LLM-1544).
-				if rest := words[i+len(nw):]; f.Here != "" && len(rest) > 1 && rest[0] == "of" && rest[1] != "the" {
-					continue
+				// "John Ellis of Salem" does not name John Ellis (LLM-1544). His words are
+				// covered all the same, or "John" alone would then find him.
+				if !f.Elsewhere(words, i+len(nw)) {
+					found = true
 				}
-				found = true
 				for j := i; j < i+len(nw); j++ {
 					covered[j] = true
 				}
