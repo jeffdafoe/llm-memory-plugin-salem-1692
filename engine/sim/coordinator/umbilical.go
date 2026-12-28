@@ -234,24 +234,30 @@ func (u *umbilical) verify(ctx context.Context, token string) (name string, p *p
 	defer resp.Body.Close()
 	// Another status can have a body that looks like a yes.
 	if resp.StatusCode != http.StatusOK {
-		return fault(resp.Status)
+		return fault(resp.StatusCode)
 	}
 	var who struct {
-		Valid       bool                `json:"valid"`
+		Valid       *bool               `json:"valid"`
 		Agent       string              `json:"agent"`
 		Realms      []string            `json:"realms"`
 		Permissions map[string][]string `json:"permissions"`
 	}
-	if json.NewDecoder(io.LimitReader(resp.Body, maxAnswer)).Decode(&who) != nil {
-		return fault("the answer cannot be read")
+	// All of it is read before a word of it counts: what is cut off or has more behind it is
+	// no answer.
+	text, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
+	switch {
+	case err != nil:
+		return fault(err)
+	case len(text) > maxAnswer || json.Unmarshal(text, &who) != nil || who.Valid == nil || *who.Valid && who.Agent == "":
+		return fault("the answer is not what it should be")
 	}
 	may := func(resource string) bool {
 		return slices.ContainsFunc(who.Permissions[resource], func(action string) bool { return action == operatorAction || action == "*" })
 	}
 	switch {
-	case !who.Valid:
+	case !*who.Valid:
 		return "", notLoggedIn
-	case who.Agent == "" || !slices.Contains(who.Realms, operatorRealm) || !may(operatorResource) && !may("*"):
+	case !slices.Contains(who.Realms, operatorRealm) || !may(operatorResource) && !may("*"):
 		return "", notAllowed
 	}
 	return who.Agent, nil

@@ -257,9 +257,12 @@ func TestWhatLLMMemoryAnswers(t *testing.T) {
 		with(`["salem"]`, `null`):                                                       "right",
 		with(`["other"]`, `{"*":["*"]}`):                                                "right",
 		with(`null`, `{"*":["*"]}`):                                                     "right",
-		`{"valid":true,"realms":["salem"],"permissions":{"*":["*"]}}`:                   "right", // nobody
+		`{"valid":true,"realms":["salem"],"permissions":{"*":["*"]}}`:                   "unavailable", // nobody
 		`{"valid":false,"agent":"keeper","realms":["salem"],"permissions":{"*":["*"]}}`: "login",
-		`{}`:                           "login",
+		`{}`:                 "unavailable",
+		`null`:               "unavailable",
+		keepersAnswer + `{}`: "unavailable",
+		keepersAnswer + strings.Repeat(" ", maxAnswer): "unavailable",
 		`yes`:                          "unavailable",
 		``:                             "unavailable",
 		`{"valid":`:                    "unavailable",
@@ -300,6 +303,10 @@ func TestWithoutLLMMemory(t *testing.T) {
 		},
 		"another good status": func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusAccepted)
+			_, _ = io.WriteString(w, keepersAnswer)
+		},
+		"it stops in the middle of the answer": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "1000")
 			_, _ = io.WriteString(w, keepersAnswer)
 		},
 		"it sends us somewhere else": func(w http.ResponseWriter, r *http.Request) {

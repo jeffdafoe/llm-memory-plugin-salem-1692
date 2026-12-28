@@ -412,6 +412,9 @@ jobs:
                   test "$(ask /llm/admin/login --data '{}' -c "$RUNNER_TEMP/cookies")" = 200
                   grep -q '__Host-llm_session' "$RUNNER_TEMP/cookies"
                   test "$(ask /api/villages/rekey -b "$RUNNER_TEMP/cookies" -H "Origin: https://$HOST" --data '{"name":"Beverly"}')" = 403
+                  test "$(ask /api/villages/address -b "$RUNNER_TEMP/cookies" -H "Origin: https://$WORLD" --data "{\"name\":\"Beverly\",\"address\":\"https://$HOST\"}")" = 200
+                  test "$(ask /api/overview -b "$RUNNER_TEMP/cookies" -H 'Sec-Fetch-Site: same-site')" = 403
+                  test "$(ask /api/overview -b "$RUNNER_TEMP/cookies" -H 'Sec-Fetch-Site: same-origin')" = 200
                   # as TOKEN PATH...: an agent's request. It prints the status, and the answer
                   # goes into a file.
                   as() {
