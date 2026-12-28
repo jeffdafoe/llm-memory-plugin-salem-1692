@@ -20,7 +20,7 @@ const (
 // The assets of a snapshot are the world's own, and an admin who drags a door or a
 // footprint in the editor changes them in place. A map that is drawn in that moment can
 // have the old size of a building in one direction and the new one in the other. The
-// next map is right.
+// next map is right. LLM-1617 is to end this for all readers of the assets.
 //
 // People are not in it. A player's camp is left out too, because it shows where the
 // player lives and sleeps, and this map also goes to the coordinator.

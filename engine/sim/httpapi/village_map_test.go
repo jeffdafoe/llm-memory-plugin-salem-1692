@@ -2,10 +2,10 @@ package httpapi
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"image/png"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -240,15 +240,19 @@ func TestVillageMapDoesNotNeedTheWorld(t *testing.T) {
 	}()
 	<-busy
 	defer func() { close(free); <-done }()
-	// A request that waits for the world gives up at this time and has no map. One that
-	// does not wait never comes near it.
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	patient := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) { h.ServeHTTP(rw, r.WithContext(ctx)) })
-	for _, path := range []string{adminMap, umbilicalMap} {
-		readMap(t, patient, path+"?people=1")
-		if file := readMapPicture(t, patient, path+".png?people=1"); len(file) == 0 {
-			t.Errorf("%s: no picture", path)
+	// The time limit is only for the day when a request does wait for the world: then this
+	// test fails and lets the world go on. A request that does not wait never comes near it.
+	limit := time.After(20 * time.Second)
+	for _, path := range []string{adminMap, adminMap + ".png", umbilicalMap, umbilicalMap + ".png"} {
+		answer := make(chan *httptest.ResponseRecorder, 1)
+		go func() { answer <- req(t, h, path+"?people=1", "tok") }()
+		select {
+		case rec := <-answer:
+			if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
+				t.Errorf("GET %s = %d with %d bytes", path, rec.Code, rec.Body.Len())
+			}
+		case <-limit:
+			t.Fatalf("GET %s waits for the world", path)
 		}
 	}
 }
