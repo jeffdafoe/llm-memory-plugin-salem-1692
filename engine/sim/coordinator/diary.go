@@ -67,8 +67,6 @@ const (
 	foldWithin = 10 * time.Minute
 	// maxUnwritten is how many events wait in memory for a database that does not take them.
 	maxUnwritten = 2000
-	// diaryWait is the longest time for one write.
-	diaryWait = 5 * time.Second
 )
 
 // What can happen.
@@ -262,7 +260,7 @@ func (h *hub) pass() {
 
 // writeDiary writes all that waits. When it fails, all of it still waits.
 func (h *hub) writeDiary(ctx context.Context, pool *pgxpool.Pool) error {
-	ctx, cancel := context.WithTimeout(ctx, diaryWait)
+	ctx, cancel := context.WithTimeout(ctx, h.limits.diary)
 	defer cancel()
 	d := &h.diary
 	select {

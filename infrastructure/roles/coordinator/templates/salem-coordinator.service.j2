@@ -25,7 +25,8 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-# At most 64 MB of messages wait in it (allBytes in hub.go). The rest is small.
+# At most 64 MB of messages wait in it (allBytes in hub.go), and 8 MB of texts are kept while
+# an operator asks for that (keptText in messages.go). The rest is small.
 Environment=GOMEMLIMIT=128MiB
 MemoryMax=192M
 MemorySwapMax=64M

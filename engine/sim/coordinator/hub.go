@@ -39,8 +39,9 @@ type limits struct {
 	// connection has to answer when the village comes a second time.
 	ping, pong, probe time.Duration
 	// every is how often all villages are asked who travels, and how often the diary is
-	// written. answer is how long a village has to answer a question.
-	every, answer time.Duration
+	// written. answer is how long a village has to answer a question, and diary how long the
+	// database has for one write.
+	every, answer, diary time.Duration
 	// fault is how long two villages may not agree about a journey.
 	fault time.Duration
 }
@@ -50,7 +51,7 @@ var defaultLimits = limits{
 	roadFrames: 64, roadBytes: 2 << 20, senderBytes: 8 << 20, allBytes: 64 << 20, refusals: 256,
 	write: 20 * time.Second, read: 30 * time.Second,
 	ping: 20 * time.Second, pong: 20 * time.Second, probe: 10 * time.Second,
-	every: time.Minute, answer: 5 * time.Second, fault: 5 * time.Minute,
+	every: time.Minute, answer: 5 * time.Second, diary: 5 * time.Second, fault: 5 * time.Minute,
 }
 
 type hub struct {

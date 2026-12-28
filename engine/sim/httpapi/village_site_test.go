@@ -186,7 +186,7 @@ func TestCoordinatorSiteWithUmbilical(t *testing.T) {
 		return resp.StatusCode
 	}
 	for _, path := range []string{
-		"/", "/states", "/apis", "/api/", "/llm/", "/llm/admin/agents", "/llm/admin/loginx", "/v1/admin/login", "/api/states", "/api/overviewx", "/api/overview/", "/api/villages", "/api/villages/drop",
+		"/", "/states", "/apis", "/api/", "/llm/", "/llm/admin/agents", "/llm/admin/loginx", "/v1/admin/login", "/api/states", "/api/overviewx", "/api/overview/", "/api/villages", "/api/villages/drop", "/api/messages/", "/api/messages/text", "/api/event",
 		"/api/../states", "/api/%2e%2e/states", "/api/overview/../../states", "/api//../states", "/api/%2E%2E%2Fstates",
 	} {
 		if status := send(path, ""); status != http.StatusNotFound {
@@ -199,6 +199,7 @@ func TestCoordinatorSiteWithUmbilical(t *testing.T) {
 	})
 	for _, path := range []string{
 		"/api", "/api/overview", "/api/history", "/api/history?before=7",
+		"/api/travelers", "/api/messages?a=Salem&b=Beverly", "/api/messages/texts", "/api/events?village=Old%20Town&before=7-1", "/api/daily?days=7",
 		"/api/villages/invite", "/api/villages/rekey", "/api/villages/address", "/api/villages/revoke", "/api/roads/join", "/api/roads/part",
 	} {
 		if status := send(path, "{}"); status != http.StatusOK {

@@ -147,6 +147,13 @@ func TestCommands(t *testing.T) {
 			t.Errorf("no line %s in\n%s", line, out)
 		}
 	}
+	// The service writes them once a minute, so here are some of our own.
+	pgtest.Exec(t, env["DATABASE_URL"], `INSERT INTO event (at, last_at, times, what, village, other, reason, message) VALUES
+		(now() - interval '1 hour', now(), 7, 'refused', 'Salem', '', 'cannot_save', E'it \x1b[31m cannot'),
+		(now(), now() - interval '1 minute', 1, 'road_open', 'Beverly', 'Salem', '', '')`)
+	if events, err := do("events"); err != nil || !regexp.MustCompile(`(?m)^FIRST .*\n(?:.*started.*\n)?.* 1 +road_open +Beverly - Salem *\n.* 7 +refused +Salem +cannot_save: it \?\[31m cannot$`).MatchString(events) {
+		t.Errorf("the events: %v\n%s", err, events)
+	}
 	for key := range keys {
 		if strings.Contains(out, key) {
 			t.Errorf("a key in\n%s", out)

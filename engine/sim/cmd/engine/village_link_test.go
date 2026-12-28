@@ -286,7 +286,9 @@ func TestTwoVillages(t *testing.T) {
 	url := "ws://" + listener.Addr().String() + "/link"
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
-	go func() { served <- coordinator.NewServer(store).Serve(ctx, listener) }()
+	server := coordinator.NewServer(store)
+	look := lookAt(t, server, url)
+	go func() { served <- server.Serve(ctx, listener) }()
 	defer func() {
 		cancel()
 		if err := <-served; err != nil {
@@ -321,6 +323,7 @@ func TestTwoVillages(t *testing.T) {
 	beverly.untilRoad(true)
 	salem.says(beverly, "Good day to you.")
 	beverly.says(salem, "And to you.")
+	whoTravels(t, look, salem, beverly)
 
 	// A flood. Beverly works on the first message, and what comes after it fills her queue
 	// until the engine drops the rest. Neither world waits, and the road stays open.

@@ -41,6 +41,14 @@ type panel struct {
 
 func startPanel(t *testing.T) *panel {
 	t.Helper()
+	p := newPanel(t)
+	p.serve("127.0.0.1:0")
+	return p
+}
+
+// newPanel is startPanel before the start.
+func newPanel(t *testing.T) *panel {
+	t.Helper()
 	p := &panel{service: newService(t), knows: map[string]string{
 		keeper: keepersAnswer,
 		player: `{"valid":true,"agent":"goody","realms":["salem"],"permissions":{}}`,
@@ -65,7 +73,6 @@ func startPanel(t *testing.T) *panel {
 	if err := p.EnableUmbilical(p.settings()); err != nil {
 		t.Fatal(err)
 	}
-	p.serve("127.0.0.1:0")
 	return p
 }
 

@@ -728,6 +728,14 @@ func TestTheLogHasNoKeyAndNoMessage(t *testing.T) {
 	s := startService(t, nil)
 	salem, beverly := s.connect("Salem"), s.connect("Beverly")
 	salem.untilOpen("Beverly")
+	// Also not while the texts are kept, and not who travels.
+	s.hub.mu.Lock()
+	s.hub.keepTexts(s.hub.roadBetween("Salem", "Beverly"))
+	s.hub.mu.Unlock()
+	says := `{"away":[{"trip":"t1","person":"p1","name":"The secret traveler","village":"` + beverlyID + `"}]}`
+	salem.says.Store(&says)
+	beverly.says.Store(&says)
+	s.minute(t.Context())
 	salem.send(salem.roads["Beverly"], `"a secret word"`)
 	beverly.getsMessage()
 	if err := salem.write(`{"a secret word": `); err != nil {
@@ -740,6 +748,13 @@ func TestTheLogHasNoKeyAndNoMessage(t *testing.T) {
 	s.change(func() (string, error) { return s.store.Revoke(t.Context(), "Beverly") })
 	s.stop()
 	text := out.String()
+	var tables string
+	if err := s.store.pool.QueryRow(t.Context(), `SELECT concat((SELECT string_agg(e::text, ' ') FROM event e), (SELECT string_agg(d::text, ' ') FROM daily d), (SELECT string_agg(h::text, ' ') FROM history h))`).Scan(&tables); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(tables, "secret") || !strings.Contains(tables, "most_away") {
+		t.Errorf("the database has:\n%s", tables)
+	}
 	for _, word := range []string{s.keys["Salem"], s.keys["Beverly"], "secret"} {
 		if strings.Contains(text, word) {
 			t.Errorf("the log has %q:\n%s", word, text)
