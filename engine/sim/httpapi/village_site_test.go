@@ -67,6 +67,14 @@ func TestVillageSite(t *testing.T) {
 		t.Errorf("a burst of logins = %v, want some 429", got)
 	}
 
+	// The coordinator between villages (LLM-1543), which a server may have too.
+	if got := send(30, http.MethodGet, "/coordinator/link"); got[http.StatusOK] < 10 || got[http.StatusTooManyRequests] == 0 {
+		t.Errorf("30 logins of a village = %v, want at least 10 and some 429", got)
+	}
+	if _, ok := forwarded.Load("/link"); !ok {
+		t.Error("the coordinator got no login")
+	}
+
 	// The page itself has no limit. This is checked before the player flood, so
 	// the time it takes does not refill the player zone before the checks below.
 	if got := send(1000, http.MethodGet, "/"); got[http.StatusOK] != 1000 {
@@ -131,11 +139,14 @@ func startVillageSite(t *testing.T, upstream string) string {
 		"{{ village_server_name }}", "village.test",
 		"{{ project_root }}", dir,
 		"{{ engine_port }}", upstreamPort,
+		"{{ coordinator_port }}", upstreamPort,
 		"127.0.0.1:3100", upstream,
 		"listen 443 ssl;", "listen "+addr+";",
 		"listen 80;", "listen "+redirectAddr+";",
 		"/var/log/nginx/", dir+"/",
 	).Replace(string(raw))
+	// The parts for a server with a coordinator stay in.
+	site = regexp.MustCompile(`(?m)^\{% .* %\}$`).ReplaceAllString(site, "")
 	site = regexp.MustCompile(`(?m)^\s*(ssl_\w+|include) .*/etc/letsencrypt/.*$`).ReplaceAllString(site, "")
 
 	var temp strings.Builder
