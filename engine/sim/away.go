@@ -175,6 +175,7 @@ func clearStateOfBeingHere(a *Actor) {
 	// object removed while he is away, every save of the village would fail.
 	a.DwellCredits = make(map[DwellCreditKey]*DwellCredit)
 	a.rearmBursts = nil
+	a.lastStrandedWarrantAt = time.Time{}
 	if a.ProductionActivity != nil {
 		// As after a restart: the first tick at his work sets the clock and counts nothing,
 		// so the days of his absence are not days of work.

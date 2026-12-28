@@ -3030,6 +3030,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 	for id, a := range w.Actors {
 		snap.Actors[id] = w.publishedActorSnapshot(a, now, ledgerLoopHuddles, commerceHuddles)
 	}
+	snap.Away = awayPeople(w)
 	for id, h := range w.Huddles {
 		snap.Huddles[id] = CloneHuddle(h)
 	}

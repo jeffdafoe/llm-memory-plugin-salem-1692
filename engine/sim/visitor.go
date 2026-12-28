@@ -641,7 +641,7 @@ func removeVisitor(w *World, id ActorID, actor *Actor, now time.Time, r *rand.Ra
 func expireVisitorOrdersAtDeparture(w *World, id ActorID, now time.Time) {
 	var open []*Order
 	for _, o := range w.Orders {
-		if o != nil && o.State == OrderStateReady && orderBelongsToVisitor(o, id) {
+		if o != nil && o.State == OrderStateReady && orderInvolves(o, id) {
 			open = append(open, o)
 		}
 	}
@@ -654,9 +654,9 @@ func expireVisitorOrdersAtDeparture(w *World, id ActorID, now time.Time) {
 	}
 }
 
-// orderBelongsToVisitor reports whether the order is the visitor's to close as he
+// orderInvolves reports whether the order is the visitor's to close as he
 // leaves: he is its buyer, its seller, or one of its consumers.
-func orderBelongsToVisitor(o *Order, id ActorID) bool {
+func orderInvolves(o *Order, id ActorID) bool {
 	if o.BuyerID == id || o.SellerID == id {
 		return true
 	}

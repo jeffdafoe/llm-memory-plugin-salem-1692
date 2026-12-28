@@ -1,0 +1,163 @@
+package pg
+
+import (
+	"context"
+	"maps"
+	"testing"
+	"time"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+)
+
+// away_travel_integration_test.go — LLM-1542, real pg: a person goes away and comes back,
+// and the engine dies at each step of it.
+
+// johnsWealth is all that John owns, at home and on the road, and whether he is away.
+func johnsWealth(w *sim.World) (coins int, goods map[sim.ItemKind]int, away bool) {
+	a := w.Actors[awayJohn]
+	if a == nil {
+		a, away = w.AwayActors[awayJohn], true
+	}
+	if a == nil {
+		return 0, nil, false
+	}
+	coins, goods = a.Coins, maps.Clone(a.Inventory)
+	if a.Away != nil {
+		coins += a.Away.Coins
+		for _, g := range a.Away.Pack {
+			goods[g.Kind] += g.Qty
+		}
+	}
+	return coins, goods, away
+}
+
+// TestIntegration_AwayTravel_CrashTable is the crash table of the ticket. A crash goes back
+// to the last save: he is then wholly here or wholly away, and he owns the same.
+func TestIntegration_AwayTravel_CrashTable(t *testing.T) {
+	go_ := func(v *awayVillage) {
+		if _, err := sim.SendAway(awayJohn, 15, []sim.ActorInventoryRow{{ItemKind: "flour", Quantity: 5}, {ItemKind: "hammer", Quantity: 1}}, v.now).Fn(v.w); err != nil {
+			v.t.Fatal(err)
+		}
+	}
+	back := func(v *awayVillage) {
+		if _, err := sim.BringBack(awayJohn, v.now).Fn(v.w); err != nil {
+			v.t.Fatal(err)
+		}
+	}
+	save := func(v *awayVillage) { v.save("") }
+	crash := func(v *awayVillage) { v.start() }
+	for _, c := range []struct {
+		name  string
+		steps []func(*awayVillage)
+		away  bool
+	}{
+		{"1 crash after he went, before the save", []func(*awayVillage){go_, crash}, false},
+		{"2 crash after the save of his going", []func(*awayVillage){go_, save, crash}, true},
+		{"3 crash again while he is away", []func(*awayVillage){go_, save, crash, crash, save, crash}, true},
+		{"4 crash after he came back, before the save", []func(*awayVillage){go_, save, back, crash}, true},
+		{"5 and he is brought back again", []func(*awayVillage){go_, save, back, crash, back, save, crash}, false},
+		{"6 crash after the save of his return", []func(*awayVillage){go_, save, back, save, crash}, false},
+		{"7 there and back between two saves", []func(*awayVillage){go_, back, save, crash}, false},
+		{"8 a second journey", []func(*awayVillage){go_, save, crash, back, save, crash, go_, save, crash}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := newAwayVillage(t)
+			coins, goods, _ := johnsWealth(v.w)
+			for _, step := range c.steps {
+				step(v)
+			}
+			gotCoins, gotGoods, away := johnsWealth(v.w)
+			if away != c.away || gotCoins != coins || !maps.Equal(gotGoods, goods) {
+				t.Errorf("away %t with %d coins and %v; want %t, %d and %v", away, gotCoins, gotGoods, c.away, coins, goods)
+			}
+			want := 0
+			if c.away {
+				want = 2
+			}
+			if n := v.count(`SELECT count(*) FROM actor_away_item`); n != want {
+				t.Errorf("%d rows of goods on the road, want %d", n, want)
+			}
+			john := v.w.Actors[awayJohn]
+			if john == nil {
+				john = v.w.AwayActors[awayJohn]
+			}
+			if john.Relationships[awayHannah] == nil || john.Narrative == nil || john.BusinessownerState == nil || john.RestockPolicy == nil {
+				t.Errorf("he has relationships %v, story %v, trade %v, stock rules %v", john.Relationships, john.Narrative, john.BusinessownerState, john.RestockPolicy)
+			}
+		})
+	}
+}
+
+// TestIntegration_AwayTravel_WhileTheEngineSaves: he goes and comes all the time while saves
+// are made. Whatever moment a save takes, it holds one John with all that he owns. Run it
+// with -race too.
+func TestIntegration_AwayTravel_WhileTheEngineSaves(t *testing.T) {
+	v := newAwayVillage(t)
+	coins, goods, _ := johnsWealth(v.w)
+	ctx, cancel := context.WithCancel(t.Context())
+	ran := make(chan struct{})
+	go func() { v.w.Run(ctx); close(ran) }()
+	defer func() { cancel(); <-ran }()
+
+	stop, traveled := make(chan struct{}), make(chan int)
+	go func() {
+		trips := 0
+		for {
+			select {
+			case <-stop:
+				traveled <- trips
+				return
+			default:
+			}
+			// Two operators at once: one of the two commands is refused each time.
+			for range 2 {
+				_, _ = v.w.Send(sim.SendAway(awayJohn, 15, []sim.ActorInventoryRow{{ItemKind: "flour", Quantity: 5}}, v.now))
+			}
+			for range 2 {
+				_, _ = v.w.Send(sim.BringBack(awayJohn, v.now))
+			}
+			trips++
+		}
+	}()
+	seen := map[bool]int{}
+	for i := 0; i < 200 && (i < 20 || seen[true] == 0 || seen[false] == 0); i++ {
+		if _, err := sim.CheckpointNow(ctx, v.w, func(ctx context.Context, cp *sim.CheckpointSnapshot) error { return SaveWorld(ctx, v.repo, cp) }); err != nil {
+			t.Fatalf("save %d: %v", i, err)
+		}
+		saved, err := LoadWorld(ctx, v.repo, true)
+		if err != nil {
+			t.Fatalf("start from save %d: %v", i, err)
+		}
+		gotCoins, gotGoods, away := johnsWealth(saved)
+		seen[away]++
+		if gotCoins != coins || !maps.Equal(gotGoods, goods) {
+			t.Fatalf("save %d, away %t: %d coins and %v, want %d and %v", i, away, gotCoins, gotGoods, coins, goods)
+		}
+	}
+	close(stop)
+	if trips := <-traveled; trips == 0 || seen[true] == 0 || seen[false] == 0 {
+		t.Errorf("%d trips, %d saves with him away and %d with him here: this shows nothing", trips, seen[true], seen[false])
+	}
+}
+
+// TestIntegration_AwayTravel_HisPlaceIsGone: his shop is taken down while he is away. He
+// comes home without a trade, and the village is saved and starts.
+func TestIntegration_AwayTravel_HisPlaceIsGone(t *testing.T) {
+	v := newAwayVillage(t)
+	if _, err := sim.SendAway(awayJohn, 15, nil, v.now).Fn(v.w); err != nil {
+		t.Fatal(err)
+	}
+	// By the engine itself, while it runs.
+	delete(v.w.Structures, awayStore)
+	delete(v.w.VillageObjects, sim.VillageObjectID(awayStore))
+	if _, err := sim.BringBack(awayJohn, v.now.Add(time.Hour)).Fn(v.w); err != nil {
+		t.Fatal(err)
+	}
+	if john := v.w.Actors[awayJohn]; john.WorkStructureID != "" || john.HomeStructureID != awayHouse {
+		t.Errorf("work %q and home %q, want none and his house", john.WorkStructureID, john.HomeStructureID)
+	}
+	v.restart("with him back")
+	if v.w.Actors[awayJohn] == nil {
+		t.Error("he is not in the village after the start")
+	}
+}

@@ -147,6 +147,13 @@ func umbilicalStructuresFromSnapshot(snap *sim.Snapshot, scope string) Umbilical
 			}
 		}
 	}
+	for _, gone := range snap.Away {
+		for _, ra := range gone.RoomAccess {
+			if sim.IsActiveLedgerGrant(ra, snap.PublishedAt) {
+				occupied[ra.RoomID] = true
+			}
+		}
+	}
 
 	for id, st := range snap.Structures {
 		if st == nil {
