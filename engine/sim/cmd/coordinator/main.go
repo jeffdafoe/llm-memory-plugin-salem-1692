@@ -1,8 +1,10 @@
 // Command coordinator connects villages (LLM-1543): `coordinator serve` is the service,
 // and the other commands change who is invited. Package coordinator says how it works.
 //
-// It has no web page for its operator. The commands run on the server, as the user of the
-// service; the deploy installs `salem-coordinator`, which does that (roles/coordinator).
+// The commands run on the server, as the user of the service; the deploy installs
+// `salem-coordinator`, which does that (roles/coordinator). The umbilical can do the same
+// over the web, if it is switched on. The commands work without it and without
+// llm-memory-api.
 package main
 
 import (
@@ -12,10 +14,12 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -34,6 +38,7 @@ const usage = `usage:
   address NAME ADDRESS      change the address where a village is played
   road join NAME NAME       join two villages by a road
   road part NAME NAME       take the road away
+  history                   show the last 100 changes
   serve                     run the service
 `
 
@@ -54,7 +59,7 @@ func main() {
 
 func run(ctx context.Context, args []string, env func(string) string, out io.Writer) error {
 	// The number of words of each command, with its own name.
-	words := map[string]int{"list": 1, "serve": 1, "invite": 3, "rekey": 2, "revoke": 2, "address": 3, "road": 4}
+	words := map[string]int{"list": 1, "serve": 1, "history": 1, "invite": 3, "rekey": 2, "revoke": 2, "address": 3, "road": 4}
 	if len(args) == 0 || words[args[0]] != len(args) {
 		fmt.Fprint(out, usage)
 		return errors.New("nothing was done")
@@ -74,12 +79,17 @@ func run(ctx context.Context, args []string, env func(string) string, out io.Wri
 	}
 	switch args[0] {
 	case "serve":
-		return serve(ctx, store, env("COORDINATOR_LISTEN"))
+		return serve(ctx, store, env)
 	case "list":
 		return list(ctx, store, env("COORDINATOR_LISTEN"), out)
+	case "history":
+		return history(ctx, store, out)
 	}
 
-	// All others change something.
+	// All others change something. sudo says who called it.
+	if user := env("SUDO_USER"); user != "" {
+		store = store.As(coordinator.Actor{Name: "the server (" + user + ")"})
+	}
 	var key string
 	live, err := store.Confirm(ctx, confirmWait, func() (stamp string, err error) {
 		switch args[0] {
@@ -118,15 +128,36 @@ func run(ctx context.Context, args []string, env func(string) string, out io.Wri
 	return errors.New("no answer from the running coordinator")
 }
 
-func serve(ctx context.Context, store *coordinator.Store, address string) error {
+func serve(ctx context.Context, store *coordinator.Store, env func(string) string) error {
+	address := env("COORDINATOR_LISTEN")
 	if address == "" {
 		return errors.New("COORDINATOR_LISTEN is not set")
+	}
+	server := coordinator.NewServer(store)
+	if origin := env("COORDINATOR_ADMIN_ORIGIN"); origin != "" { // the switch of the umbilical
+		if err := server.EnableUmbilical(coordinator.UmbilicalSettings{Origin: origin, PublicURL: env("COORDINATOR_PUBLIC_URL"), MemoryURL: env("LLM_MEMORY_URL")}); err != nil {
+			return err
+		}
 	}
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		return err
 	}
-	return coordinator.NewServer(store).Serve(ctx, listener)
+	return server.Serve(ctx, listener)
+}
+
+// history prints the oldest first, so that the last line is the last thing that was done.
+func history(ctx context.Context, store *coordinator.Store, out io.Writer) error {
+	entries, err := store.History(ctx, math.MaxInt64)
+	if err != nil {
+		return err
+	}
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "WHEN\tWHO\tFROM\tWHAT\tABOUT")
+	for _, e := range slices.Backward(entries) {
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", e.At.Format(time.DateTime), e.Who, e.Address, e.Action, e.About)
+	}
+	return w.Flush()
 }
 
 // states asks the running service. It returns nil when there is none.

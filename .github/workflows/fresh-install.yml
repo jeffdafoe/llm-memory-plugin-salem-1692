@@ -98,7 +98,8 @@ jobs:
             # gets.
             # create-agents.sh looks for the text "memory-api create-agents" in it,
             # and restarts nothing after "No changes.". The second part answers the
-            # deploy, which asks whether the engine's key is known.
+            # deploy, which asks whether the engine's key is known, and the coordinator,
+            # which asks whose session token it got.
             - name: Put a stand-in for llm-memory-api in place
               run: |
                   sudo tee /usr/local/bin/memory-api > /dev/null <<'SH'
@@ -117,17 +118,32 @@ jobs:
                   SH
                   sudo chmod 755 /usr/local/bin/memory-api
                   sudo tee /opt/memory-api.py > /dev/null <<'PY'
-                  import http.server, os
+                  import http.server, json, os
                   class Handler(http.server.BaseHTTPRequestHandler):
                       def do_POST(self):
+                          body = self.rfile.read(int(self.headers["Content-Length"] or 0))
+                          if self.path == "/v1/auth/verify":
+                              token = json.loads(body)["token"]
+                              names = {"ci-token-of-keeper": {"plugins": ["administer"]}, "ci-token-of-goody": {}}
+                              who = {"valid": token in names}
+                              if token in names:
+                                  who.update(agent=token[12:], realms=["salem"], permissions=names[token])
+                              return self.answer(200, who)
+                          if self.path == "/v1/admin/login":
+                              return self.answer(200, {}, "__Host-llm_session=ci-token-of-keeper; Path=/; Secure; HttpOnly; SameSite=Strict")
                           keys = []
                           if os.path.exists("/root/accounts"):
                               keys = [line.split("|")[0] for line in open("/root/accounts")]
                           known = self.headers["Authorization"] == "Bearer " + (keys or ["none"])[-1]
-                          self.send_response(200 if known else 403)
-                          self.send_header("Content-Length", "2")
+                          self.answer(200 if known else 403, {})
+                      def answer(self, status, value, cookie=None):
+                          text = json.dumps(value).encode()
+                          self.send_response(status)
+                          self.send_header("Content-Length", str(len(text)))
+                          if cookie:
+                              self.send_header("Set-Cookie", cookie)
                           self.end_headers()
-                          self.wfile.write(b"{}")
+                          self.wfile.write(text)
                   http.server.HTTPServer(("127.0.0.1", 3100), Handler).serve_forever()
                   PY
                   sudo systemd-run --unit=memory-api-stand-in /usr/bin/python3 /opt/memory-api.py
@@ -331,9 +347,20 @@ jobs:
                   # It listens for nginx only, and has no key to give away.
                   sudo ss -ltnH 'sport = :8091' | grep -F '127.0.0.1:8091'
                   test "$(sudo ss -ltnH 'sport = :8091' | wc -l)" = 1
-                  ask() { curl -sk --resolve "$WORLD:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$WORLD$1"; }
+                  ask() { curl -sk --resolve "$WORLD:443:127.0.0.1" -o /dev/null -w '%{http_code}' "${@:2}" "https://$WORLD$1"; }
                   test "$(ask /link)" = 401
                   test "$(ask /states)" = 404
+
+                  # Its umbilical is off: neither nginx nor the service has it.
+                  no_umbilical() {
+                      test "$(ask /api)" = 404
+                      test "$(ask /api/overview)" = 404
+                      test "$(ask /api/villages/invite --data '{}')" = 404
+                      test "$(ask /llm/admin/login --data '{}')" = 404
+                      test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8091/api/overview)" = 404
+                      test "$(curl -s -o /dev/null -w '%{http_code}' --data '{}' http://127.0.0.1:8091/api/villages/invite)" = 404
+                  }
+                  no_umbilical
 
                   # The engine must find the host name and trust its certificate.
                   echo "127.0.0.1 $WORLD" | sudo tee -a /etc/hosts > /dev/null
@@ -375,6 +402,61 @@ jobs:
                       exit 1
                   fi
 
+                  # The umbilical, switched on, first as the page uses it and then as an agent.
+                  echo "coordinator_admin: true" | sudo tee -a "$settings" > /dev/null
+                  sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/umbilical.log"
+                  for path in /states /api/states /api/../states /api/%2e%2e/states /api//../states /api/overview/../../states; do
+                      test "$(ask "$path" --path-as-is)" = 404
+                  done
+                  test "$(ask /api/overview)" = 401
+                  test "$(ask /llm/admin/login --data '{}' -c "$RUNNER_TEMP/cookies")" = 200
+                  grep -q '__Host-llm_session' "$RUNNER_TEMP/cookies"
+                  test "$(ask /api/villages/rekey -b "$RUNNER_TEMP/cookies" -H "Origin: https://$HOST" --data '{"name":"Beverly"}')" = 403
+                  test "$(ask /api/villages/address -b "$RUNNER_TEMP/cookies" -H "Origin: https://$WORLD" --data "{\"name\":\"Beverly\",\"address\":\"https://$HOST\"}")" = 200
+                  test "$(ask /api/overview -b "$RUNNER_TEMP/cookies" -H 'Sec-Fetch-Site: same-site')" = 403
+                  test "$(ask /api/overview -b "$RUNNER_TEMP/cookies" -H 'Sec-Fetch-Site: same-origin')" = 200
+                  # as TOKEN PATH...: an agent's request. It prints the status, and the answer
+                  # goes into a file.
+                  as() {
+                      local token="$1" path="$2"; shift 2
+                      curl -sk --resolve "$WORLD:443:127.0.0.1" -H "Authorization: Bearer $token" -H 'X-Real-IP: 203.0.113.9' \
+                          -o "$RUNNER_TEMP/answer" -w '%{http_code}' "$@" "https://$WORLD$path"
+                  }
+                  test "$(as ci-token-of-nobody /api/overview)" = 401
+                  test "$(as ci-token-of-goody /api/overview)" = 403
+                  test "$(as ci-token-of-keeper /api)" = 200
+                  grep -q '"/api/overview"' "$RUNNER_TEMP/answer"
+                  test "$(as ci-token-of-keeper /api/villages/rekey --data '{"name":"Beverly"}')" = 200
+                  python3 -c 'import json, sys; a = json.load(open(sys.argv[1])); assert a["live"] is True; print(a["coordinator_key"])' "$RUNNER_TEMP/answer" > "$RUNNER_TEMP/new-key"
+                  test "$(wc -c < "$RUNNER_TEMP/new-key")" = 65
+                  sudo salem-coordinator list | grep -E '^Beverly +valid '
+                  # The address in the history is what nginx says, not the caller.
+                  sudo salem-coordinator history | tee /dev/stderr | grep -E ' keeper +127\.0\.0\.1 +rekey +Beverly$'
+                  test "$(as ci-token-of-keeper '/api/history?before=999999')" = 200
+                  grep -q '"action":"rekey"' "$RUNNER_TEMP/answer"
+                  # The key opens a link and not the umbilical. A token opens no link.
+                  test "$(as "$(cat "$RUNNER_TEMP/new-key")" /api/overview)" = 401
+                  test "$(as ci-token-of-keeper /link)" = 401
+
+                  # Without llm-memory-api nobody gets in, and the commands work.
+                  sudo systemctl stop memory-api-stand-in
+                  test "$(as ci-token-of-keeper /api/overview)" = 503
+                  sudo salem-coordinator list | grep -E '^Beverly +valid '
+
+                  # The key and the tokens are in no log.
+                  echo ci-token-of- | cat - "$RUNNER_TEMP/new-key" > "$RUNNER_TEMP/secrets"
+                  sudo journalctl --no-pager -u salem-coordinator -u nginx > "$RUNNER_TEMP/journal3.log"
+                  found="$(sudo grep -rlFf "$RUNNER_TEMP/secrets" /var/log/nginx /etc/salem-coordinator /etc/nginx "$RUNNER_TEMP"/*.log || test $? = 1)"
+                  if [ -n "$found" ]; then
+                      echo "a key or a token is in $found"
+                      exit 1
+                  fi
+                  sudo systemd-run --unit=memory-api-stand-in /usr/bin/python3 /opt/memory-api.py
+                  for _ in $(seq 20); do
+                      if curl -s -o /dev/null --data '{}' http://127.0.0.1:3100/; then break; fi
+                      sleep 0.5
+                  done
+
                   # A database from a backup: all keys are invalid.
                   sudo salem-coordinator rekey Beverly > /dev/null
                   mark
@@ -383,6 +465,13 @@ jobs:
                   sudo systemctl start salem-coordinator
                   wait_for 20 says salem-coordinator 'THE DATABASE IS NOT THE ONE OF THE LAST CHANGE'
                   sudo salem-coordinator list | grep -E '^Beverly +none '
+
+                  # Without its switch, a deploy takes the umbilical away.
+                  sudo sed -i '/^coordinator_admin:/d' "$settings"
+                  sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/umbilical-off.log"
+                  test "$(ask /link)" = 401
+                  test "$(ask /states)" = 404
+                  no_umbilical
 
                   # Switched off again. The steps below go on with a server without one.
                   sudo mv "$settings.before" "$settings"

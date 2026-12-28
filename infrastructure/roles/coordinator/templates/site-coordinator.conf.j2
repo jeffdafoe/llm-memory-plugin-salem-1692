@@ -6,6 +6,12 @@
 # of the zones are global to nginx: keep the prefix.
 limit_req_zone $binary_remote_addr zone=coordinator_login:10m rate=1r/s;
 limit_conn_zone $binary_remote_addr zone=coordinator_conn:10m;
+{% if coordinator_admin | bool %}
+# The umbilical. Each call costs one question to llm-memory, whose login is limited as on the
+# village's site.
+limit_req_zone $binary_remote_addr zone=coordinator_admin_login:10m rate=1r/s;
+limit_req_zone $binary_remote_addr zone=coordinator_admin:10m rate=10r/s;
+{% endif %}
 
 server {
     listen 80;
@@ -39,6 +45,40 @@ server {
         proxy_send_timeout 3600s;
     }
 
+{% if coordinator_admin | bool %}
+    # The login and the logout of llm-memory, as on the village's site. It sets its cookie for
+    # this host name. X-Forwarded-For is the caller's address alone, which is what llm-memory
+    # counts logins by.
+    location ~ ^/llm/admin/(?<coordinator_auth_call>login|logout)$ {
+        limit_req zone=coordinator_admin_login burst=10 nodelay;
+        limit_req_status 429;
+        limit_conn coordinator_conn 20;
+        limit_conn_status 429;
+        client_max_body_size 4k;
+
+        proxy_pass http://127.0.0.1:3100/v1/admin/$coordinator_auth_call;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # The umbilical (engine/sim/coordinator/umbilical.go). Each path is named here, and the
+    # address for the service is put together from the names. So no spelling of a path
+    # reaches /states, which has no login. nginx overwrites the X-Real-IP of the caller.
+    location ~ ^/api(?<coordinator_call>|/overview|/history|/villages/(?:invite|rekey|address|revoke)|/roads/(?:join|part))$ {
+        limit_req zone=coordinator_admin burst=50 nodelay;
+        limit_req_status 429;
+        limit_conn coordinator_conn 20;
+        limit_conn_status 429;
+        client_max_body_size 4k;
+
+        proxy_pass http://127.0.0.1:{{ coordinator_port }}/api$coordinator_call$is_args$args;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
+{% endif %}
     # Also /states, which is for the command `salem-coordinator list` on the server only.
     location / {
         return 404;

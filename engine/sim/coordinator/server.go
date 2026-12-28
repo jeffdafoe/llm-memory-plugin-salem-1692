@@ -7,6 +7,7 @@
 //   - store.go, stamp.go: the database, the commands' changes, and a restored backup.
 //   - hub.go: who is connected, and what waits for whom.
 //   - server.go: the connections.
+//   - umbilical.go, history.go: the routes for whoever runs it, and what was done.
 //
 // Its owner may read what goes through it, but it writes no message down, neither in the
 // database nor in the log. The limits are there because another village may be broken
@@ -37,8 +38,9 @@ import (
 
 // Server is the running service.
 type Server struct {
-	store *Store
-	hub   *hub
+	store     *Store
+	hub       *hub
+	umbilical *umbilical // nil: switched off
 
 	// strangers counts the logins with a key that is not known, for one line in the log
 	// each minute at most. Both are under the hub's lock.
@@ -62,6 +64,9 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /link", s.handleLink)
 	mux.HandleFunc("GET /states", s.handleStates)
+	if s.umbilical != nil {
+		s.umbilical.register(mux)
+	}
 	server := &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -127,27 +132,31 @@ func statusFor(reason string) int {
 	return http.StatusForbidden // a sanity check
 }
 
-// State is what the running service knows of a village, for `list`.
+// State is what the running service knows of a village, for `list` and the umbilical.
 type State struct {
 	Connected bool      `json:"connected"`
-	Since     time.Time `json:"since"` // of the connection or of the refusal; zero for neither
+	Since     time.Time `json:"since,omitzero"` // of the connection or of the refusal; zero for neither
 	// Reason is why the roads of a connected village are impassable, or why the last login
 	// of another one was refused.
 	Reason *wire.Refusal `json:"reason,omitempty"`
 }
 
-// handleStates answers `list`, which is another program. nginx passes only /link on, so
-// nobody outside the server can ask.
+// state needs the hub's lock.
+func (v *village) state() State {
+	if v.link != nil {
+		return State{Connected: true, Since: v.link.since, Reason: v.link.insane}
+	}
+	return State{Since: v.refusedAt, Reason: v.refusal}
+}
+
+// handleStates answers `list`, which is another program. It has no login. nginx passes only
+// /link and the routes of the umbilical on, so nobody outside the server can ask.
 func (s *Server) handleStates(w http.ResponseWriter, _ *http.Request) {
 	h := s.hub
 	states := map[string]State{}
 	h.mu.Lock()
 	for _, v := range h.villages {
-		if v.link != nil {
-			states[v.Name] = State{Connected: true, Since: v.link.since, Reason: v.link.insane}
-		} else {
-			states[v.Name] = State{Since: v.refusedAt, Reason: v.refusal}
-		}
+		states[v.Name] = v.state()
 	}
 	h.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")

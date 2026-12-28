@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
@@ -222,6 +223,39 @@ func restoreFromBefore(t *testing.T, s *Store, change func()) {
 		INSERT INTO village OVERRIDING SYSTEM VALUE SELECT * FROM backup_village;
 		INSERT INTO road OVERRIDING SYSTEM VALUE SELECT * FROM backup_road;
 		INSERT INTO state SELECT * FROM backup_state;`)
+}
+
+// Whoever asks for a change may go away at any moment, for example a browser or a village
+// at its first connection. The worst moment is between the stamp file and the commit: a
+// commit that is not sent then makes all keys invalid.
+func TestACallerWhoGoesAwayDoesNotBreakAChange(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	invite(t, s, "Salem")
+	before := load(t, s).Stamp
+	gone, leave := context.WithCancel(t.Context())
+	s.afterStampFile = leave
+	stamp, err := s.SetAddress(gone, "Salem", "https://new.example.com")
+	s.afterStampFile = nil
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := load(t, s)
+	if v, _ := after.Village("Salem"); after.Stamp != stamp || v.KeyHash == nil || v.Address != "https://new.example.com" {
+		t.Errorf("the change is not whole: %+v", after)
+	}
+	// And a little earlier, before the file: nothing is changed.
+	ctx, goAway := context.WithCancel(t.Context())
+	if _, err := s.change(ctx, "test", func(tx pgx.Tx) (string, error) {
+		_, err := tx.Exec(ctx, `UPDATE village SET key_hash = NULL`)
+		goAway()
+		return "", err
+	}); err == nil {
+		t.Error("a change by somebody who is gone")
+	}
+	if after := load(t, s); after.Stamp != stamp || stamp == before || validKeys(t, s) != "Salem" {
+		t.Errorf("the change is not nothing: %+v", after)
+	}
 }
 
 // A wrong setting or a directory that cannot be read is no restored backup.

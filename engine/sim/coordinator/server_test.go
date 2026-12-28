@@ -44,6 +44,17 @@ type service struct {
 // the other two.
 func startService(t *testing.T, change func(*limits)) *service {
 	t.Helper()
+	s := newService(t)
+	if change != nil {
+		change(&s.hub.limits)
+	}
+	s.serve("127.0.0.1:0")
+	return s
+}
+
+// newService is startService before the start.
+func newService(t *testing.T) *service {
+	t.Helper()
 	s := &service{t: t, Server: NewServer(newStore(t)), keys: map[string]string{}}
 	for _, name := range []string{"Salem", "Beverly", "Lynn"} {
 		s.keys[name] = invite(t, s.store, name)
@@ -53,10 +64,6 @@ func startService(t *testing.T, change func(*limits)) *service {
 			t.Fatal(err)
 		}
 	}
-	if change != nil {
-		change(&s.hub.limits)
-	}
-	s.serve("127.0.0.1:0")
 	return s
 }
 

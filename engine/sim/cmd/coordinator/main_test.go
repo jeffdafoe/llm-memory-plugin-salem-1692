@@ -130,7 +130,30 @@ func TestCommands(t *testing.T) {
 		t.Errorf("a key or a hash in\n%s", out)
 	}
 
-	for _, line := range []string{"", "invite Lynn", "road mend Salem Beverly", "road join Salem", "revoke Lynn", "drop Salem"} {
+	env["SUDO_USER"] = "goody"
+	if _, err := do("road part Beverly Salem"); err != nil {
+		t.Error(err)
+	}
+	out, err = do("history")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{
+		`(?m)^[-0-9]{10} [:0-9]{8} +the server +invite +Beverly, https://beverly.example.com$`,
+		`(?m) +the server +revoke +Beverly$`,
+		`(?m) +the server \(goody\) +part a road +Beverly - Salem$`,
+	} {
+		if !regexp.MustCompile(line).MatchString(out) {
+			t.Errorf("no line %s in\n%s", line, out)
+		}
+	}
+	for key := range keys {
+		if strings.Contains(out, key) {
+			t.Errorf("a key in\n%s", out)
+		}
+	}
+
+	for _, line := range []string{"history all", "", "invite Lynn", "road mend Salem Beverly", "road join Salem", "revoke Lynn", "drop Salem"} {
 		if _, err := do(line); err == nil {
 			t.Errorf("%q was accepted", line)
 		}

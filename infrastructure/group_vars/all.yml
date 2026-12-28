@@ -27,6 +27,10 @@ engine_host: 127.0.0.1
 # The coordinator that connects villages (roles/coordinator). It runs only on a server with
 # a coordinator_server_name in local-secrets.yml: the host name that it gets for itself.
 coordinator_port: 8091
+# Its umbilical: the same as the commands over the web, at /api on the same host name, for who
+# has the right plugins/administer of llm-memory. It can let another server in, so it is off
+# until local-secrets.yml says coordinator_admin: true.
+coordinator_admin: false
 coordinator_user: salem-coordinator
 coordinator_database: salem_coordinator
 

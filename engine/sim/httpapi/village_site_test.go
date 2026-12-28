@@ -102,14 +102,15 @@ func TestVillageSite(t *testing.T) {
 }
 
 // The site of the coordinator between villages (LLM-1608) passes on the one path that
-// villages use, with the headers of their login, and nothing else.
+// villages use, with the headers of their login, and nothing else. This is the site of a
+// server without the umbilical.
 func TestCoordinatorSite(t *testing.T) {
 	var got sync.Map // path → the headers it arrived with
 	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		got.Store(r.URL.Path, r.Header.Clone())
 	}))
 	defer upstream.Close()
-	site := startSite(t, "coordinator/templates/site-coordinator.conf.j2", strings.TrimPrefix(upstream.URL, "http://"))
+	site := startSite(t, "coordinator/templates/site-coordinator.conf.j2", strings.TrimPrefix(upstream.URL, "http://"), "")
 
 	send := func(path string) int {
 		t.Helper()
@@ -128,7 +129,7 @@ func TestCoordinatorSite(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode
 	}
-	for _, path := range []string{"/", "/states", "/link/", "/link/x", "/linkx", "/%6cinks"} {
+	for _, path := range []string{"/", "/states", "/link/", "/link/x", "/linkx", "/%6cinks", "/api", "/api/overview", "/api/villages/invite", "/llm/admin/login"} {
 		if status := send(path); status != http.StatusNotFound {
 			t.Errorf("%s = %d, want 404", path, status)
 		}
@@ -158,15 +159,85 @@ func TestCoordinatorSite(t *testing.T) {
 	}
 }
 
+// With the umbilical switched on (LLM-1609) the site also passes on its routes, by their
+// names, and the login of llm-memory. No spelling of a path reaches /states, which has no login.
+func TestCoordinatorSiteWithUmbilical(t *testing.T) {
+	var got sync.Map // path and query → its Authorization, X-Real-IP and X-Forwarded-For
+	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got.Store(r.URL.RequestURI(), strings.Join([]string{r.Header.Get("Authorization"), r.Header.Get("X-Real-IP"), r.Header.Get("X-Forwarded-For")}, "|"))
+	}))
+	defer upstream.Close()
+	site := startSite(t, "coordinator/templates/site-coordinator.conf.j2", strings.TrimPrefix(upstream.URL, "http://"), "coordinator_admin | bool")
+
+	send := func(path, body string) int {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, site, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.URL.Opaque = path // as it is, not cleaned
+		req.Header.Set("Authorization", "Bearer token")
+		req.Header.Set("X-Real-IP", "203.0.113.9")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for _, path := range []string{
+		"/", "/states", "/apis", "/api/", "/llm/", "/llm/admin/agents", "/llm/admin/loginx", "/v1/admin/login", "/api/states", "/api/overviewx", "/api/overview/", "/api/villages", "/api/villages/drop",
+		"/api/../states", "/api/%2e%2e/states", "/api/overview/../../states", "/api//../states", "/api/%2E%2E%2Fstates",
+	} {
+		if status := send(path, ""); status != http.StatusNotFound {
+			t.Errorf("%s = %d, want 404", path, status)
+		}
+	}
+	got.Range(func(path, _ any) bool {
+		t.Errorf("%v was passed on", path)
+		return true
+	})
+	for _, path := range []string{
+		"/api", "/api/overview", "/api/history", "/api/history?before=7",
+		"/api/villages/invite", "/api/villages/rekey", "/api/villages/address", "/api/villages/revoke", "/api/roads/join", "/api/roads/part",
+	} {
+		if status := send(path, "{}"); status != http.StatusOK {
+			t.Errorf("%s = %d, want 200", path, status)
+		}
+		if address, _ := got.Load(path); address != "Bearer token|127.0.0.1|" {
+			t.Errorf("%s arrived with %v, want the token and the address that nginx sees", path, address)
+		}
+	}
+	if status := send("/api/villages/invite", strings.Repeat("x", 5<<10)); status != http.StatusRequestEntityTooLarge {
+		t.Errorf("a long body = %d, want 413", status)
+	}
+	count := map[int]int{}
+	for range 30 {
+		count[send("/llm/admin/login", "{}")]++
+	}
+	if arrived, _ := got.Load("/v1/admin/login"); arrived != "Bearer token|127.0.0.1|127.0.0.1" {
+		t.Errorf("a login arrived with %v, want only the caller's address", arrived)
+	}
+	if count[http.StatusOK] == 0 || count[http.StatusTooManyRequests] == 0 {
+		t.Errorf("30 logins = %v, want some of each", count)
+	}
+	if status := send("/api/villages/revoke", "{}"); status != http.StatusOK {
+		t.Errorf("a revocation after too many logins = %d, want 200", status)
+	}
+}
+
 func startVillageSite(t *testing.T, upstream string) string {
 	t.Helper()
-	return startSite(t, "nginx/templates/site-village.conf.j2", upstream)
+	return startSite(t, "nginx/templates/site-village.conf.j2", upstream, "")
 }
+
+// templateIf is a block of a template that is there only under a condition.
+var templateIf = regexp.MustCompile(`(?s)\{% if ([^%]+) %\}\n(.*?)\{% endif %\}\n`)
 
 // startSite renders a template of infrastructure/roles, starts nginx on it, and returns the
 // site's URL. TLS is taken out and both upstreams point at the stub. It skips where nginx is not installed, except in CI, where
-// it must run.
-func startSite(t *testing.T, template, upstream string) string {
+// it must run. isTrue is the condition of the template that is true, "" for none.
+func startSite(t *testing.T, template, upstream, isTrue string) string {
 	t.Helper()
 	nginx, err := exec.LookPath("nginx")
 	if err != nil {
@@ -199,7 +270,13 @@ func startSite(t *testing.T, template, upstream string) string {
 		"listen 443 ssl;", "listen "+addr+";",
 		"listen 80;", "listen "+redirectAddr+";",
 		"/var/log/nginx/", dir+"/",
-	).Replace(string(raw))
+	).Replace(templateIf.ReplaceAllStringFunc(string(raw), func(block string) string {
+		parts := templateIf.FindStringSubmatch(block)
+		if parts[1] == isTrue {
+			return parts[2]
+		}
+		return ""
+	}))
 	site = regexp.MustCompile(`(?m)^\s*(ssl_\w+|include) .*/etc/letsencrypt/.*$`).ReplaceAllString(site, "")
 
 	var temp strings.Builder
