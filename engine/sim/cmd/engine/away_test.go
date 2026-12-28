@@ -50,12 +50,16 @@ func TestVillageWithoutItsShopkeeper(t *testing.T) {
 		repo := pg.NewRepository(pool)
 		model := &awayWatcher{promptReader: promptReader{kinds: map[string]int{}, spoken: map[string]int{}}, turns: map[string]*awayTurns{}}
 		// runFor starts the engine from its last save, runs it, and stops it, which saves.
-		// The turns are counted under phase from just after the command has run.
+		// The turns are counted under phase as soon as the command has run and every turn
+		// from before it is over; without a command, from the start.
 		runFor := func(phase string, length time.Duration, then sim.Command) {
 			t.Helper()
 			world, err := pg.LoadWorld(t.Context(), repo, true)
 			if err != nil {
 				t.Fatalf("the engine does not start: %v", err)
+			}
+			if then.Fn == nil {
+				model.count(phase)
 			}
 			stop, done := make(chan struct{}, 1), make(chan error, 1)
 			go func() {
@@ -73,7 +77,7 @@ func TestVillageWithoutItsShopkeeper(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			time.Sleep(time.Second)
+			synctest.Wait() // until all goroutines of the engine wait for something
 			model.count(phase)
 			time.Sleep(length)
 			model.count("")

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -280,7 +281,7 @@ func TestAway_TwoCommandsForOnePerson(t *testing.T) {
 		c.a.ID = "x"
 		w.AwayActors["x"] = c.a
 		was := CloneActor(c.a)
-		if _, err := BringBack("x", awayNow).Fn(w); !errors.Is(err, c.want) || w.Actors["x"] != nil || w.AwayActors["x"] != c.a || c.a.Coins != was.Coins || c.a.Away.Coins != was.Away.Coins || c.a.Inventory["flour"] != was.Inventory["flour"] {
+		if _, err := BringBack("x", awayNow).Fn(w); !errors.Is(err, c.want) || w.Actors["x"] != nil || w.AwayActors["x"] != c.a || c.a.Coins != was.Coins || !maps.Equal(c.a.Inventory, was.Inventory) || !reflect.DeepEqual(c.a.Away, was.Away) {
 			t.Errorf("%s: %v, and he has %+v", name, err, c.a)
 		}
 		delete(w.AwayActors, "x")
@@ -334,12 +335,14 @@ func TestAway_TheTurnInFlightEndsWithoutEffect(t *testing.T) {
 // TestAway_ADealThatWasOnTheTable: an offer that nobody had taken is not a reason to stay.
 // Nobody can take it while he is away, and no coin moves.
 func TestAway_ADealThatWasOnTheTable(t *testing.T) {
-	for _, away := range []bool{false, true} {
-		t.Run(fmt.Sprintf("away=%t", away), func(t *testing.T) { dealOnTheTable(t, away) })
+	for _, job := range []LaborID{3, 4} { // he offers to work, and he offers work
+		for _, away := range []bool{false, true} {
+			t.Run(fmt.Sprintf("job offer %d, away=%t", job, away), func(t *testing.T) { dealOnTheTable(t, job, away) })
+		}
 	}
 }
 
-func dealOnTheTable(t *testing.T, away bool) {
+func dealOnTheTable(t *testing.T, job LaborID, away bool) {
 	w, john, hannah, _ := awayTown(t)
 	scene := awayDo(t, w, CreateScene("test", NewStructureBound("inn"), awayNow)).(SceneID)
 	awayDo(t, w, JoinHuddle("john", "inn", scene, awayNow))
@@ -352,24 +355,28 @@ func dealOnTheTable(t *testing.T, away bool) {
 	hannah.Inventory["flour"] = 5
 	entry(1, "john", "hannah")
 	entry(2, "hannah", "john")
-	w.LaborLedger[3] = &LaborOffer{ID: 3, WorkerID: "john", EmployerID: "hannah", InitiatedBy: "john", Reward: 4, DurationMin: 60, State: LaborStatePending,
+	worker, employer := ActorID("john"), ActorID("hannah")
+	if job == 4 {
+		worker, employer = employer, worker
+	}
+	offer := &LaborOffer{ID: job, WorkerID: worker, EmployerID: employer, InitiatedBy: "john", Reward: 4, DurationMin: 60, State: LaborStatePending,
 		HuddleID: h, SceneID: scene, CreatedAt: awayNow, ExpiresAt: awayNow.Add(3 * time.Minute)}
+	w.LaborLedger[job] = offer
 	if away {
 		awayDo(t, w, SendAway("john", 15, nil, awayNow))
-		// And one that he had made to a hand.
-		w.LaborLedger[4] = &LaborOffer{ID: 4, WorkerID: "hannah", EmployerID: "john", InitiatedBy: "john", Reward: 4, DurationMin: 60, State: LaborStatePending,
-			HuddleID: h, SceneID: scene, CreatedAt: awayNow, ExpiresAt: awayNow.Add(3 * time.Minute)}
 	}
 	at := awayNow.Add(time.Minute)
 	_, _ = AcceptPay("hannah", 1, at).Fn(w)
 	_, _ = AcceptPay("john", 2, at).Fn(w)
-	_, _ = AcceptWork("hannah", 3, at).Fn(w)
-	_, _ = AcceptWork("hannah", 4, at).Fn(w)
+	_, _ = AcceptWork("hannah", job, at).Fn(w)
 	if !away { // or the offers of this test were no good, and it shows nothing
-		if len(w.Orders) != 2 || w.LaborLedger[3].State != LaborStateWorking {
-			t.Errorf("with John here: orders %+v, job %s: the offers cannot be taken", w.Orders, w.LaborLedger[3].State)
+		if len(w.Orders) != 2 || offer.State != LaborStateWorking {
+			t.Errorf("with John here: orders %+v, job %s: the offers cannot be taken", w.Orders, offer.State)
 		}
 		return
+	}
+	if offer.State == LaborStateWorking || offer.State == LaborStateEnRoute || offer.State == LaborStateBooked {
+		t.Errorf("a job was agreed with a man who is away: %s", offer.State)
 	}
 	awayDo(t, w, EvaluatePayLedgerSweep(awayNow.Add(4*time.Minute)))
 	awayDo(t, w, EvaluateLaborLedgerSweep(awayNow.Add(4*time.Minute)))
@@ -378,10 +385,8 @@ func dealOnTheTable(t *testing.T, away bool) {
 			t.Errorf("offer %d is %s after its time", id, e.State)
 		}
 	}
-	for id, o := range w.LaborLedger {
-		if o.State != LaborStateExpired && o.State != LaborStateFailedUnavailable {
-			t.Errorf("job offer %d is %s after its time", id, o.State)
-		}
+	if offer.State != LaborStateExpired && offer.State != LaborStateFailedUnavailable {
+		t.Errorf("the job offer is %s after its time", offer.State)
 	}
 	if john.Coins != 45 || hannah.Coins != 50 || hannah.Inventory["flour"] != 5 || john.Inventory["flour"] != 20 {
 		t.Errorf("John %d coins %v, Hannah %d coins %v: something was traded", john.Coins, john.Inventory, hannah.Coins, hannah.Inventory)
