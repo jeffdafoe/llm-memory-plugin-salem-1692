@@ -7,7 +7,6 @@ import (
 	"maps"
 	"slices"
 	"sort"
-	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -1678,8 +1677,9 @@ type World struct {
 	// (e.g. via a Command), so it can't race a republish reading this field.
 	ItemKinds map[ItemKind]*ItemKindDef
 
-	// checkpointing is held by a checkpoint (CheckpointNow), never on the world goroutine.
-	checkpointing sync.Mutex
+	// checkpointing has a value in it while a checkpoint runs (CheckpointNow). Never waited
+	// for on the world goroutine.
+	checkpointing chan struct{}
 
 	// Terrain — reference state, the village's land: its size and the type of each tile.
 	// Loaded at startup; only SetTerrain replaces it.
@@ -2002,6 +2002,7 @@ func (w *World) withRoot(root EventID, fn func()) {
 // producers; the world goroutine drains it.
 func NewWorld(repo Repository) *World {
 	w := &World{
+		checkpointing:        make(chan struct{}, 1),
 		Actors:               make(map[ActorID]*Actor),
 		AwayActors:           make(map[ActorID]*Actor),
 		Structures:           make(map[StructureID]*Structure),

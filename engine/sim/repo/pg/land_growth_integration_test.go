@@ -503,11 +503,90 @@ func TestIntegration_LandGrowthRows(t *testing.T) {
 		t.Errorf("more than %d growths are kept: %+v, %v", growthsKept, g, err)
 	}
 
-	// The second half of a growth fails: the land has no bytes. The first half is gone too.
-	if err := repo.Grow(t.Context(), lands[0], &sim.Terrain{Area: lands[1].Area}, "a"); err == nil {
-		t.Error("land without bytes was stored")
+	// The second statement of a growth fails: the database takes no land without bytes. What
+	// the first one did is gone too.
+	small, large := lands[2], lands[3]
+	noBytes := &sim.Terrain{Area: large.Area}
+	is := func(what string, land *sim.Terrain, growth *sim.Terrain) {
+		t.Helper()
+		if now, err := repo.Load(t.Context()); err != nil || now.Version() != land.Version() {
+			t.Errorf("%s: the land is %+v, %v", what, now, err)
+		}
+		g, err := repo.LastGrowth(t.Context())
+		if err != nil || (g == nil) != (growth == nil) || g != nil && g.Before.Version() != growth.Version() {
+			t.Errorf("%s: the last growth is %+v, %v", what, g, err)
+		}
 	}
-	if g, err := repo.LastGrowth(t.Context()); g != nil || err != nil {
-		t.Errorf("half of a growth was stored: %+v, %v", g, err)
+	is("at first", small, nil)
+	if err := repo.Grow(t.Context(), small, noBytes, "a"); err == nil || !strings.Contains(err.Error(), "null value") {
+		t.Errorf("a growth without bytes: %v", err)
+	}
+	is("after half of a growth", small, nil)
+	if err := repo.Grow(t.Context(), small, large, "a"); err != nil {
+		t.Fatal(err)
+	}
+	g, err := repo.LastGrowth(t.Context())
+	if err != nil || g == nil {
+		t.Fatalf("%+v, %v", g, err)
+	}
+	if err := repo.TakeBack(t.Context(), g.ID, noBytes, "a"); err == nil || !strings.Contains(err.Error(), "null value") {
+		t.Errorf("an undo without bytes: %v", err)
+	}
+	is("after half of an undo", large, small)
+	if err := repo.TakeBack(t.Context(), g.ID, g.Before, "a"); err != nil {
+		t.Errorf("the second try: %v", err)
+	}
+	is("after the undo", small, nil)
+}
+
+// A write whose commit is still on its way. The land from before it is no answer then: it
+// would be taken for a write that did not go through.
+func TestIntegration_LandSettled(t *testing.T) {
+	f := newFixture(t)
+	repo := NewTerrainRepo(f.Pool)
+	if land, err := repo.Settled(t.Context()); err == nil {
+		t.Errorf("a village without land has %+v", land)
+	}
+	old := &sim.Terrain{Area: sim.Area{W: 3, H: 2}, Data: bytes.Repeat([]byte{sim.TerrainDirt}, 6)}
+	if err := repo.Save(t.Context(), old, "a"); err != nil {
+		t.Fatal(err)
+	}
+	next, _, err := old.Grow(sim.SideNorth, 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, commit := range []bool{false, true} {
+		tx, err := f.Pool.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := saveTerrain(t.Context(), tx, next, "a"); err != nil {
+			t.Fatal(err)
+		}
+		short, stop := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		if land, err := repo.Settled(short); err == nil {
+			t.Errorf("while it is on its way: %+v", land.Area)
+		}
+		stop()
+		answer := make(chan *sim.Terrain, 1)
+		go func() {
+			land, err := repo.Settled(t.Context())
+			if err != nil {
+				t.Error(err)
+			}
+			answer <- land
+		}()
+		want := old
+		if commit {
+			want, err = next, tx.Commit(t.Context())
+		} else {
+			err = tx.Rollback(t.Context())
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if land := <-answer; land == nil || land.Version() != want.Version() {
+			t.Errorf("commit %v: %+v, want %+v", commit, land, want)
+		}
 	}
 }

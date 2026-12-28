@@ -293,8 +293,8 @@ func TestTheTraderWhoseCartIsShutIn(t *testing.T) {
 	})
 }
 
-// The village grows on every side while a traveler leads his cart out. The road's end that
-// he goes to is no longer at the edge, so from there he goes on to where it is now.
+// The village grows while a traveler leads his cart out, on the side that he goes to. The
+// road's end there is no longer at the edge, so from it he goes on to where it is now.
 func TestTheTraderLeavesWhileTheVillageGrows(t *testing.T) {
 	now := visitorSpawnDaytime
 	w, tick, in := ciderTraderWorld(t, postByTheMill)
@@ -320,41 +320,61 @@ func TestTheTraderLeavesWhileTheVillageGrows(t *testing.T) {
 	}
 	walk(5, func(*sim.World) bool { return false })
 
-	var land sim.Area
+	const more = 12
+	var side sim.Side
+	var out func(at sim.Position) int // how far past the old edge a place is; 0 is on it
 	in(func(w *sim.World) {
-		grown := w.Terrain
-		for _, side := range []sim.Side{sim.SideNorth, sim.SideEast, sim.SideSouth, sim.SideWest} {
-			rows, wide := 12, grown.W
-			if side == sim.SideEast || side == sim.SideWest {
-				rows, wide = grown.H, 12
-			}
-			var err error
-			if grown, _, err = grown.Grow(side, 12, slices.Repeat([]string{strings.Repeat("1", wide)}, rows)); err != nil {
-				t.Error(err)
-				return
-			}
+		mi := w.Actors[id].MoveIntent
+		if mi == nil || mi.Destination.Position == nil || w.Actors[id].VisitorState.Phase != sim.VisitorPhaseDeparting {
+			t.Errorf("he is not on his way out: %+v", mi)
+			return
+		}
+		old, to := w.Terrain.Area, *mi.Destination.Position
+		rows, wide := more, old.W
+		switch {
+		case to.Y == old.Y:
+			side, out = sim.SideNorth, func(at sim.Position) int { return old.Y - at.Y }
+		case to.Y == old.Y+old.H-2:
+			side, out = sim.SideSouth, func(at sim.Position) int { return at.Y - to.Y }
+		case to.X == old.X:
+			side, out = sim.SideWest, func(at sim.Position) int { return old.X - at.X }
+		case to.X == old.X+old.W-2:
+			side, out = sim.SideEast, func(at sim.Position) int { return at.X - to.X }
+		default:
+			t.Errorf("he goes to %v, which is not at the edge", to)
+			return
+		}
+		if side == sim.SideWest || side == sim.SideEast {
+			rows, wide = old.H, more
+		}
+		grown, _, err := w.Terrain.Grow(side, more, slices.Repeat([]string{strings.Repeat("1", wide)}, rows))
+		if err != nil {
+			t.Error(err)
+			return
 		}
 		if _, err := sim.SetTerrain(grown).Fn(w); err != nil {
 			t.Error(err)
 		}
-		land = grown.Area
 	})
-	var last sim.Position
+	if out == nil {
+		t.FailNow()
+	}
+	last := 0
 	for range 40 {
 		if walk(100, func(w *sim.World) bool {
 			if w.Actors[id] == nil {
 				return true
 			}
-			last = theCart(t, w).At
+			last = out(theCart(t, w).At)
 			return false
 		}) {
 			break
 		}
 		tick(now)
 	}
-	// The last place that this test saw is the edge, or one step before it.
-	if near := min(last.X-land.X, last.Y-land.Y, land.X+land.W-2-last.X, land.Y+land.H-2-last.Y); near > 1 {
-		t.Errorf("his cart was last seen at %v, %d tiles from the edge of %+v", last, near, land)
+	// This test looks after each step, and he is gone in the step that gets him to the edge.
+	if last < more-1 || last > more {
+		t.Errorf("his cart was last seen %d tiles past the old edge in the %s, want %d", last, side, more)
 	}
 	in(func(w *sim.World) {
 		if w.Actors[id] != nil || len(w.Environment.Carts) != 0 {

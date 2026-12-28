@@ -497,9 +497,15 @@ func RunCheckpointer(ctx context.Context, w *World, save CheckpointFunc, health 
 // older village over a newer one, and whoever ran one himself knows that the database has
 // at least that (LLM-1611, a growth of the land that is taken back).
 func CheckpointNow(ctx context.Context, w *World, save CheckpointFunc) (*ClampReport, error) {
-	w.checkpointing.Lock()
-	defer w.checkpointing.Unlock()
 	empty := &ClampReport{}
+	// The wait for the one before it ends with ctx, which a mutex could not do: a channel
+	// with room for one value is a lock that select can wait for.
+	select {
+	case w.checkpointing <- struct{}{}:
+		defer func() { <-w.checkpointing }()
+	case <-ctx.Done():
+		return empty, fmt.Errorf("wait for another checkpoint: %w", ctx.Err())
+	}
 	res, err := w.SendContext(ctx, CheckpointSnapshotCommand())
 	if err != nil {
 		return empty, fmt.Errorf("build checkpoint snapshot: %w", err)

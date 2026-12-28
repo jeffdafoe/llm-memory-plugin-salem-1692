@@ -1,11 +1,15 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -18,30 +22,38 @@ const landRoute = "/api/village/umbilical/terrain"
 
 // landStore is the database's half of the land in memory. fail is asked before each write,
 // with its name: "" lets it through, "refuse" does not store it, "lost" stores it and loses
-// the answer, and "away" is that and a database that cannot be read afterwards.
+// the answer, and "away" is that and a database that cannot be read afterwards. written is
+// called after each write that went through. Both are called without the lock, so that
+// writes at one time are seen.
 type landStore struct {
 	mu          sync.Mutex
 	land        *sim.Terrain
 	growths     []sim.LandGrowth
+	writes      []string // their names
 	fail        func(what string) string
+	written     func(what string)
 	unreadable  bool
 	checkpoints []sim.Area // the village's land at each checkpoint
 	world       *sim.World
 }
 
 func (s *landStore) write(what string, do func()) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	how := ""
 	if s.fail != nil {
 		how = s.fail(what)
 	}
+	s.mu.Lock()
+	s.writes = append(s.writes, what)
 	if how != "refuse" {
 		do()
 	}
 	s.unreadable = how == "away"
+	s.mu.Unlock()
 	if how != "" {
 		return errors.New("the connection is gone")
+	}
+	if s.written != nil {
+		s.written(what)
 	}
 	return nil
 }
@@ -77,7 +89,7 @@ func (s *landStore) TakeBack(_ context.Context, id int64, small *sim.Terrain, _ 
 	})
 }
 
-func (s *landStore) Load(context.Context) (*sim.Terrain, error) {
+func (s *landStore) Settled(context.Context) (*sim.Terrain, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.unreadable {
@@ -183,12 +195,16 @@ func TestUmbilicalTerrain(t *testing.T) {
 		list, _ := json.Marshal(rows)
 		return fmt.Sprintf(`{"x":%d,"y":%d,"rows":%s,"base":%q,"dry_run":%v}`, x, y, list, base, dry)
 	}
+	writes := len(store.writes)
 	if out := post("/paint", paint(10, -1, now.Version, true, "666", ".6."), http.StatusOK); out["changed"] != 4.0 || out["version"] != now.Version {
 		t.Errorf("the dry run says %v", out)
 	}
+	if read().Version != now.Version || store.land.Version() != now.Version || len(store.writes) != writes {
+		t.Error("a dry run painted")
+	}
 	painted := post("/paint", paint(10, -1, now.Version, false, "666", ".6."), http.StatusOK)
 	now = read()
-	if now.Version != painted["version"] || tileOf(now, 10, -1) != "6" || tileOf(now, 11, 0) != "6" || tileOf(now, 10, 0) != "2" || store.land.Version() != now.Version {
+	if painted["changed"] != 4.0 || now.Version != painted["version"] || tileOf(now, 10, -1) != "6" || tileOf(now, 11, 0) != "6" || tileOf(now, 10, 0) != "2" || store.land.Version() != now.Version {
 		t.Errorf("painted: %v", painted)
 	}
 	// The same again changes nothing, and nothing is stored.
@@ -295,17 +311,34 @@ func TestUmbilicalTerrain_Failures(t *testing.T) {
 		{"undo-grow", "take back", "away", 500, "after", "after", true},
 	} {
 		t.Run(c.change+"/"+c.at+"/"+c.how, func(t *testing.T) {
-			_, store, post, read := landServer(t)
-			body := func(base string) string { return fmt.Sprintf(`{"side":"north","count":5,"base":%q}`, base) }
-			if c.change != "grow" {
-				post("/grow", body(store.land.Version()), http.StatusOK)
+			srv, store, post, read := landServer(t)
+			seedAdmin(t, srv.world, "the-admin", "op")
+			small := store.land
+			large, _, err := small.Grow(sim.SideNorth, 5, nil)
+			if err != nil {
+				t.Fatal(err)
 			}
-			before := read()
+			growBody := func(base string) string { return fmt.Sprintf(`{"side":"north","count":5,"base":%q}`, base) }
+			paintBody := func(base string) string { return fmt.Sprintf(`{"x":0,"y":0,"rows":["9"],"base":%q}`, base) }
+			undoBody := func(base string) string { return fmt.Sprintf(`{"base":%q}`, base) }
+
+			var body func(string) string
+			lands, growths := map[string]*sim.Terrain{}, map[string]int{}
 			switch c.change {
+			case "grow":
+				body = growBody
+				lands["before"], lands["after"], growths["after"] = small, large, 1
 			case "paint":
-				body = func(base string) string { return fmt.Sprintf(`{"x":0,"y":0,"rows":["9"],"base":%q}`, base) }
+				body = paintBody
+				painted, _, err := small.Paint(0, 0, []string{"9"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				lands["before"], lands["after"] = small, painted
 			case "undo-grow":
-				body = func(base string) string { return fmt.Sprintf(`{"base":%q}`, base) }
+				body = undoBody
+				post("/grow", growBody(small.Version()), http.StatusOK)
+				lands["before"], lands["after"], growths["before"] = large, small, 1
 			}
 			store.fail = func(what string) string {
 				if what == c.at {
@@ -313,88 +346,178 @@ func TestUmbilicalTerrain_Failures(t *testing.T) {
 				}
 				return ""
 			}
-			post("/"+c.change, body(before.Version), c.status)
-			is := func(version string) string {
-				if version == before.Version {
-					return "before"
-				}
-				return "after"
-			}
+			post("/"+c.change, body(lands["before"].Version()), c.status)
 			now := read()
-			if is(now.Version) != c.village || is(store.land.Version()) != c.database {
-				t.Errorf("the village has the land from %s and the database that from %s, want %s and %s", is(now.Version), is(store.land.Version()), c.village, c.database)
+			if now.Version != lands[c.village].Version() || now.Land != areaToWire(lands[c.village].Area) {
+				t.Errorf("the village has the land %+v, want the one from %s", now.Land, c.village)
 			}
-			// The next change goes through, or none does.
-			store.fail, store.unreadable = nil, false
-			want := http.StatusOK
-			if c.shut {
-				want = http.StatusServiceUnavailable
+			if store.land.Version() != lands[c.database].Version() || len(store.growths) != growths[c.database] {
+				t.Errorf("the database has the land %+v and %d growths, want those from %s", store.land.Area, len(store.growths), c.database)
 			}
-			post("/paint", fmt.Sprintf(`{"x":3,"y":3,"rows":["7"],"base":%q}`, now.Version), want)
-			if !c.shut && store.land.Version() != read().Version {
-				t.Error("the village and the database have different land")
+
+			store.fail, store.unreadable, store.writes = nil, false, nil
+			if !c.shut {
+				post("/paint", paintBody(now.Version), http.StatusOK)
+				post("/grow", growBody(read().Version), http.StatusOK)
+				post("/undo-grow", undoBody(read().Version), http.StatusOK)
+				if store.land.Version() != read().Version {
+					t.Error("the village and the database have different land")
+				}
+				return
 			}
+			allShut(t, srv, store, now)
 		})
 	}
 }
 
-// A growth, a painting over the umbilical and a save in the editor at one time, all made for
-// the same land: one is taken, and the others are refused. The one that is taken stands
-// still between its check and its end, so that the others have all the time to get in.
-func TestUmbilicalTerrain_AtOnce(t *testing.T) {
-	for _, first := range []string{"grow", "paint", "save"} {
-		t.Run(first, func(t *testing.T) {
-			srv, store, _, read := landServer(t)
+// allShut tries every way to change the land, each as it would be right for now.
+func allShut(t *testing.T, srv *Server, store *landStore, now umbilicalLandDTO) {
+	t.Helper()
+	store.writes = nil
+	whole := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{sim.TerrainDirt}, now.Land.W*now.Land.H))
+	for _, c := range [][3]string{
+		{http.MethodPost, landRoute + "/paint", fmt.Sprintf(`{"x":0,"y":0,"rows":["9"],"base":%q}`, now.Version)},
+		{http.MethodPost, landRoute + "/grow", fmt.Sprintf(`{"side":"north","count":5,"base":%q}`, now.Version)},
+		{http.MethodPost, landRoute + "/undo-grow", fmt.Sprintf(`{"base":%q}`, now.Version)},
+		{http.MethodPut, "/api/village/terrain", fmt.Sprintf(`{"width":%d,"height":%d,"data":%q,"base":%q}`, now.Land.W, now.Land.H, whole, now.Version)},
+	} {
+		if rec := doReq(t, srv, c[0], c[1], c[2]); rec.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s = %d %.200s, want 503", c[1], rec.Code, rec.Body)
+		}
+	}
+	if len(store.writes) != 0 {
+		t.Errorf("after it was shut the database got %v", store.writes)
+	}
+}
+
+// The land is stored, and the village does not answer any more. The database is ahead then.
+func TestUmbilicalTerrain_VillageBehind(t *testing.T) {
+	for _, change := range []string{`/grow {"side":"west","count":3,"base":%q}`, `/paint {"x":0,"y":0,"rows":["9"],"base":%q}`} {
+		path, body, _ := strings.Cut(change, " ")
+		t.Run(path, func(t *testing.T) {
+			srv, store, post, read := landServer(t)
 			seedAdmin(t, srv.world, "the-admin", "op")
-			base := read().Version
-			h := srv.Handler()
-			send := map[string]func() int{
-				"grow": func() int {
-					return postReq(t, h, landRoute+"/grow", "tok", fmt.Sprintf(`{"side":"west","count":9,"base":%q}`, base)).Code
-				},
-				"paint": func() int {
-					return postReq(t, h, landRoute+"/paint", "tok", fmt.Sprintf(`{"x":0,"y":0,"rows":["9"],"base":%q}`, base)).Code
-				},
-				"save": func() int {
-					return doReq(t, srv, http.MethodPut, "/api/village/terrain", terrainBody(land(sim.TerrainRoughGrass), base)).Code
-				},
+			before := read()
+			srv.terrainSaveTimeout = 50 * time.Millisecond
+			base := store.land.Version()
+			hold, held := make(chan struct{}), make(chan struct{})
+			defer close(hold)
+			store.written = func(string) {
+				go func() {
+					_, _ = srv.world.Send(sim.Command{Fn: func(*sim.World) (any, error) { close(held); <-hold; return nil, nil }})
+				}()
+				<-held
 			}
-			writing, goOn := make(chan struct{}), make(chan struct{})
-			var once sync.Once
-			store.fail = func(string) string {
-				once.Do(func() { close(writing); <-goOn })
-				return ""
+			post(path, fmt.Sprintf(body, base), http.StatusInternalServerError)
+			if store.land.Version() == base {
+				t.Error("it is not stored")
 			}
-			codes := map[string]int{}
-			var mu sync.Mutex
-			var all sync.WaitGroup
-			run := func(what string) {
-				all.Go(func() {
-					code := send[what]()
-					mu.Lock()
-					defer mu.Unlock()
-					codes[what] = code
-				})
-			}
-			run(first)
-			<-writing
-			for what := range send {
-				if what != first {
-					run(what)
-				}
-			}
-			time.Sleep(20 * time.Millisecond) // the others get as far as they can
-			close(goOn)
-			all.Wait()
-			for what, code := range codes {
-				if want := map[bool]int{true: http.StatusOK, false: http.StatusConflict}[what == first]; code != want {
-					t.Errorf("%s: status %d, want %d", what, code, want)
-				}
-			}
-			if now := read(); now.Version != store.land.Version() || now.Version == base {
-				t.Error("the village and the database have different land, or the old one")
-			}
+			store.written = nil
+			allShut(t, srv, store, before)
 		})
+	}
+}
+
+// toldWhenRead is a request body that says when all of it was read. A handler reads it
+// right before it waits for its turn.
+type toldWhenRead struct {
+	*strings.Reader
+	told func()
+}
+
+func (b toldWhenRead) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	if err == io.EOF {
+		b.told()
+	}
+	return n, err
+}
+
+// A growth, a painting over the umbilical, an undo and a save in the editor at one time, all
+// made for the same land: one is taken, and the others are refused without a write. The one
+// that is taken stands still before its write, or after it and before the village has the
+// land, while the others have read their requests and get as far as they can.
+func TestUmbilicalTerrain_AtOnce(t *testing.T) {
+	for _, first := range []string{"grow", "paint", "undo-grow", "save"} {
+		for _, stands := range []string{"before the write", "after the write"} {
+			t.Run(first+" "+stands, func(t *testing.T) {
+				srv, store, post, read := landServer(t)
+				seedAdmin(t, srv.world, "the-admin", "op")
+				post("/grow", fmt.Sprintf(`{"side":"west","count":9,"base":%q}`, read().Version), http.StatusOK)
+				store.writes = nil
+				now := read()
+				h := srv.Handler()
+				whole := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{sim.TerrainRoughGrass}, now.Land.W*now.Land.H))
+				requests := map[string][3]string{
+					"grow":      {http.MethodPost, landRoute + "/grow", fmt.Sprintf(`{"side":"south","count":9,"base":%q}`, now.Version)},
+					"paint":     {http.MethodPost, landRoute + "/paint", fmt.Sprintf(`{"x":0,"y":0,"rows":["9"],"base":%q}`, now.Version)},
+					"undo-grow": {http.MethodPost, landRoute + "/undo-grow", fmt.Sprintf(`{"base":%q}`, now.Version)},
+					"save": {http.MethodPut, "/api/village/terrain",
+						fmt.Sprintf(`{"width":%d,"height":%d,"data":%q,"base":%q}`, now.Land.W, now.Land.H, whole, now.Version)},
+				}
+				standing, goOn := make(chan struct{}), make(chan struct{})
+				var once sync.Once
+				stand := func() { once.Do(func() { close(standing); <-goOn }) }
+				if stands == "before the write" {
+					store.fail = func(string) string { stand(); return "" }
+				} else {
+					store.written = func(string) { stand() }
+				}
+
+				codes := map[string]int{}
+				var mu sync.Mutex
+				var all, haveRead sync.WaitGroup
+				run := func(what string, told func()) {
+					all.Go(func() {
+						r := httptest.NewRequest(requests[what][0], requests[what][1], toldWhenRead{strings.NewReader(requests[what][2]), sync.OnceFunc(told)})
+						r.Header.Set("Authorization", "Bearer tok")
+						rec := httptest.NewRecorder()
+						h.ServeHTTP(rec, r)
+						mu.Lock()
+						defer mu.Unlock()
+						codes[what] = rec.Code
+					})
+				}
+				run(first, func() {})
+				arrives := func(what string, ch <-chan struct{}) {
+					select {
+					case <-ch:
+					case <-time.After(20 * time.Second):
+						t.Errorf("%s: nobody gets there", what)
+					}
+				}
+				arrives("the write", standing)
+				for what := range requests {
+					if what != first {
+						haveRead.Add(1)
+						run(what, haveRead.Done)
+					}
+				}
+				theyHave := make(chan struct{})
+				go func() { haveRead.Wait(); close(theyHave) }()
+				arrives("the end of the other requests", theyHave)
+				time.Sleep(20 * time.Millisecond) // from the end of the body to the wait for their turn
+				mu.Lock()
+				if len(codes) != 0 {
+					t.Errorf("answered while another change was under way: %v", codes)
+				}
+				mu.Unlock()
+				close(goOn)
+				all.Wait()
+				for what, code := range codes {
+					if want := map[bool]int{true: http.StatusOK, false: http.StatusConflict}[what == first]; code != want {
+						t.Errorf("%s: status %d, want %d", what, code, want)
+					}
+				}
+				want := map[string]string{"grow": "[grow]", "paint": "[save]", "save": "[save]", "undo-grow": "[checkpoint take back]"}[first]
+				if got := fmt.Sprint(store.writes); got != want {
+					t.Errorf("the database got %s, want %s", got, want)
+				}
+				if after := read(); after.Version != store.land.Version() || after.Version == now.Version {
+					t.Error("the village and the database have different land, or the old one")
+				}
+			})
+		}
 	}
 }
 
@@ -415,7 +538,7 @@ func TestUmbilicalTerrain_WhoAndWhat(t *testing.T) {
 		}
 	}
 
-	srv, _, post, _ := landServer(t)
+	srv, _, post, read := landServer(t)
 	h = srv.Handler()
 	var part umbilicalLandDTO
 	rec := req(t, h, landRoute+"?x=49&y=-5&w=4&h=7", "tok")
@@ -432,5 +555,7 @@ func TestUmbilicalTerrain_WhoAndWhat(t *testing.T) {
 	if len(rows)+200 > maxWrittenLandBytes {
 		t.Errorf("the largest land needs %d bytes, and %d are taken", len(rows), maxWrittenLandBytes)
 	}
-	post("/paint", fmt.Sprintf(`{"x":0,"y":0,"rows":[%q],"base":"x"}`, strings.Repeat("3", maxWrittenLandBytes)), http.StatusBadRequest)
+	good := fmt.Sprintf(`{"x":0,"y":0,"rows":["3"],"base":%q}`, read().Version)
+	post("/paint", good[:1]+strings.Repeat(" ", maxWrittenLandBytes)+good[1:], http.StatusBadRequest)
+	post("/paint", good[:1]+strings.Repeat(" ", maxWrittenLandBytes-len(good))+good[1:], http.StatusOK)
 }

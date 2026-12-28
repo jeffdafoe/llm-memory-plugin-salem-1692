@@ -289,47 +289,61 @@ func TestLandInUseIsShort(t *testing.T) {
 }
 
 // Of two checkpoints at one time the second begins with the village as it is after the
-// first one's write, so it never writes an older one over a newer one.
+// first one's write, so it never writes an older one over a newer one. And who waits for his
+// turn gives up when his time is over.
 func TestCheckpointsTakeTurns(t *testing.T) {
 	w := NewWorld(Repository{})
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second) // everything here ends with it
 	defer cancel()
 	go w.Run(ctx)
 	var writing atomic.Int32
-	started, goOn := make(chan int, 2), make(chan struct{})
+	started, goOn := make(chan int, 3), make(chan struct{})
 	save := func(_ context.Context, cp *CheckpointSnapshot) error {
 		if writing.Add(1) != 1 {
 			t.Error("two checkpoints write at one time")
 		}
+		defer writing.Add(-1)
 		started <- len(cp.VillageObjects)
-		<-goOn
-		writing.Add(-1)
-		return nil
+		select {
+		case <-goOn:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	next := func(want int) {
+		t.Helper()
+		select {
+		case n := <-started:
+			if n != want {
+				t.Errorf("it has %d things, want %d", n, want)
+			}
+		case <-ctx.Done():
+			t.Fatal("it does not begin")
+		}
 	}
 	done := make(chan error, 2)
 	run := func() { _, err := CheckpointNow(ctx, w, save); done <- err }
 	go run()
-	if n := <-started; n != 0 {
-		t.Fatalf("the first one has %d things", n)
+	next(0)
+
+	short, stop := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer stop()
+	if _, err := CheckpointNow(short, w, save); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("one that waits too long: %v", err)
 	}
+
 	go run()
+	time.Sleep(20 * time.Millisecond) // it gets as far as it can
 	// A thing that comes while the first one writes is in the second one.
-	if _, err := w.Send(Command{Fn: func(w *World) (any, error) {
+	if _, err := w.SendContext(ctx, Command{Fn: func(w *World) (any, error) {
 		w.VillageObjects["new"] = &VillageObject{ID: "new", PlacedBy: "a", AssetID: "a"}
 		return nil, nil
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	goOn <- struct{}{}
-	select {
-	case n := <-started:
-		if n != 1 {
-			t.Errorf("the second one has %d things, want 1", n)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the second one does not begin")
-	}
-	goOn <- struct{}{}
+	close(goOn)
+	next(1)
 	for range 2 {
 		if err := <-done; err != nil {
 			t.Error(err)

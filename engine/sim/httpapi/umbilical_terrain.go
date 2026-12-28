@@ -30,7 +30,9 @@ import (
 // LandGrower is the durable half of a growth, injected by cmd/engine (SetLandGrower).
 // pg.TerrainRepo satisfies it.
 type LandGrower interface {
-	Load(ctx context.Context) (*sim.Terrain, error)
+	// Settled is the stored land once no earlier write can change it any more. Never nil
+	// without an error.
+	Settled(ctx context.Context) (*sim.Terrain, error)
 	Grow(ctx context.Context, before, grown *sim.Terrain, username string) error
 	LastGrowth(ctx context.Context) (*sim.LandGrowth, error)
 	TakeBack(ctx context.Context, growth int64, small *sim.Terrain, username string) error
@@ -380,12 +382,12 @@ func (s *Server) storeLand(r *http.Request, user string, land *sim.Terrain, writ
 	log.Printf("terrain change by %s: %v", user, err)
 	again, stop := context.WithTimeout(context.WithoutCancel(r.Context()), s.terrainSaveTimeout)
 	defer stop()
-	there, err := s.landGrower.Load(again)
+	there, err := s.landGrower.Settled(again)
 	if err != nil {
 		log.Printf("terrain change by %s: is it stored? %v", user, err)
 		return false, false
 	}
-	return there != nil && there.Area == land.Area && bytes.Equal(there.Data, land.Data), true
+	return there.Area == land.Area && bytes.Equal(there.Data, land.Data), true
 }
 
 // storeAndShow stores new land and then puts it under the village. When it returns false it
