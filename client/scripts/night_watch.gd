@@ -774,7 +774,8 @@ func _change_mind(a: Animal, takes: float) -> bool:
 
 
 ## A dog or a duck is after it: it turns round and runs back the way it came. In a jump
-## nothing stops or turns it; it only wishes for less.
+## nothing stops or turns it; it only wishes for less. When that was the last of its wish
+## it runs home from there, even if it was about to land in the corn.
 func _startle(a: Animal, takes: float) -> void:
     if _change_mind(a, takes) or a.jumping or a.scare_again > 0.0:
         return
@@ -1036,7 +1037,9 @@ static func carry_on(data: Dictionary) -> RefCounted:
     for key: String in ["wave", "sheaves", "cobs", "points"]:
         if _whole(data, key) < 0:
             return null
-    if _number(data, "clock") < 0.0 or _number(data, "to_next") < 0.0 or data["to_next"] > WAVE_GAP:
+    if _number(data, "clock") < 0.0 or data["clock"] > MOST:
+        return null
+    if _number(data, "to_next") < 0.0 or data["to_next"] > WAVE_GAP:
         return null
     w.wave = int(data["wave"])
     w.to_next = float(data["to_next"])

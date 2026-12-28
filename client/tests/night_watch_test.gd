@@ -375,6 +375,15 @@ func _test_in_a_jump_nothing_turns_it() -> void:
     _until(w, "it lands", func() -> bool: return not deer.jumping)
     w._startle(deer, 1.0)
     _check("on the ground it takes fright", deer.scare_left > 0.0, true)
+    # The last of its wish goes while it is in the air, right before the corn.
+    w = _watch()
+    w.place("fence", _cell(w, 20, 5))
+    deer = _animal_at(w, "deer", 19, 5)
+    _until(w, "it is nearly over", func() -> bool: return deer.pos.x > 21.0)
+    _check("still in the air", deer.jumping, true)
+    w._startle(deer, deer.wish)
+    _step_for(w, 1.0)
+    _check("it runs home and has not eaten", [deer.gone, deer.fed, w.sheaves], [true, false, Watch.SHEAVES])
     _done()
 
 
@@ -952,7 +961,7 @@ func _test_bad_data_makes_no_watch() -> void:
         var one := good.duplicate(true)
         one[key] = bad[key]
         _check("bad %s" % key, Watch.carry_on(one), null)
-    for key: String in ["wave", "sheaves", "cobs", "points"]:
+    for key: String in ["wave", "sheaves", "cobs", "points", "clock", "to_next"]:
         var one := good.duplicate(true)
         one[key] = 1e300
         _check("%s past all numbers" % key, Watch.carry_on(one), null)
