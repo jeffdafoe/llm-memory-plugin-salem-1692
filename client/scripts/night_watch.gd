@@ -562,7 +562,8 @@ func _is(x: int, y: int, what: Ground) -> bool:
 ## How far every cell is from the nearest of `goals`; FAR where there is no way.
 ## Dijkstra with a ring of buckets: a step costs JUMP at the most, so what is found
 ## at distance d always lands in another bucket than the one being read.
-func _distances(goals: Array[int], jumps: bool) -> PackedInt32Array:
+## No way leads through a cell of `shun`.
+func _distances(goals: Array[int], jumps: bool, shun: Array[int] = []) -> PackedInt32Array:
     var dist := PackedInt32Array()
     dist.resize(ground.size())
     dist.fill(FAR)
@@ -585,7 +586,7 @@ func _distances(goals: Array[int], jumps: bool) -> PackedInt32Array:
             for i in range(0, steps.size(), 2):
                 var to := steps[i]
                 var far := d + steps[i + 1]
-                if far < dist[to]:
+                if far < dist[to] and not shun.has(to):
                     dist[to] = far
                     ring[far % ring.size()].append(to)
                     waiting += 1
@@ -600,10 +601,11 @@ func _distances(goals: Array[int], jumps: bool) -> PackedInt32Array:
 func _map(to_woods: bool, jumps: bool) -> PackedInt32Array:
     var i := int(to_woods) * 2 + int(jumps)
     if _maps[i].is_empty():
-        var goals := corn
         if to_woods:
-            goals = woods
-        _maps[i] = _distances(goals, jumps)
+            # Not through the corn: one that is chased would eat on its way.
+            _maps[i] = _distances(woods, jumps, corn)
+        else:
+            _maps[i] = _distances(corn, jumps)
     return _maps[i]
 
 
@@ -727,7 +729,7 @@ func _walk(a: Animal) -> void:
 
 
 ## The next cell on the way to the corn, or back to the woods while it is chased.
-## Chased to the edge of the woods it stands there.
+## Chased to the edge of the woods it stands there, and also where no way leads back.
 func _choose_step(a: Animal) -> void:
     var map := _map(a.scare_left > 0.0, a.jumps)
     if map[a.cell] == 0:
@@ -1029,7 +1031,10 @@ static func carry_on(data: Dictionary) -> RefCounted:
         return null
     if not data.get("field") is String or not data.get("watch") is String or not data.get("rng") is String:
         return null
-    if not data.get("pieces") is Array or str(String(data["rng"]).to_int()) != data["rng"]:
+    # 64 bits have 20 characters at the most. Longer text makes to_int() log an error.
+    if String(data["rng"]).length() > 20 or str(String(data["rng"]).to_int()) != data["rng"]:
+        return null
+    if not data.get("pieces") is Array:
         return null
     var w := start(data["field"], data["watch"], 0)
     if w == null:

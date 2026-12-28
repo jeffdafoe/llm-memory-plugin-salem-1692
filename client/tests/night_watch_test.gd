@@ -39,6 +39,7 @@ const TESTS := [
     "_test_dog_chases_it_back",
     "_test_dogs_do_not_hold_an_animal_for_good",
     "_test_chased_to_the_woods_it_waits_there",
+    "_test_chased_it_does_not_run_through_the_corn",
     "_test_duck_goes_for_the_largest",
     "_test_duck_sits_down_on_the_way",
     "_test_sitting_duck_gets_up_when_sold",
@@ -681,6 +682,23 @@ func _test_chased_to_the_woods_it_waits_there() -> void:
     _check("back at the woods", w.woods.has(a.cell) and a.next == -1, true)
     _check("still out", a.gone, false)
     _check("then it tries again", _time_out(w, a) > 0.0 and a.fed, true)
+    _done()
+
+
+## The lane is closed behind it, so the only way back to the woods is through the corn.
+## It does not take that one: it stands until the fright is over.
+func _test_chased_it_does_not_run_through_the_corn() -> void:
+    var w := _watch()
+    var a := _animal_at(w, "rabbit", 18, 4)
+    a.wish = 1000.0
+    for x in range(14, 21):
+        w.place("fence", _cell(w, x, 5))
+    for y in range(1, 5):
+        _check("the lane is closed at row %d" % y, w.place("fence", _cell(w, 14, y)), Why.OK)
+    w._startle(a, 1.0)
+    _step_for(w, Watch.SCARE_TIME - 0.1)
+    _check("it has not eaten in its fright", [a.fed, a.pos], [false, w.middle(_cell(w, 18, 4))])
+    _check("then it goes on", _time_out(w, a) > 0.0 and a.fed, true)
     _done()
 
 
