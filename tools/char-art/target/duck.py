@@ -146,3 +146,92 @@ def duck_sit(coat="mallard"):
     """He settles, dozes off, opens one eye to see if anybody minds, and dozes on."""
     return [(sits(coat, 0, 0, 0), 500), (sits(coat, 0, 0, 1), 120), (sits(coat, 0, 0, 0), 300), (sits(coat, 1, 2, 0), 600),
             (sits(coat, 0, 2, 0), 600), (sits(coat, 1, 2, 0), 600), (sits(coat, 0, 1, 0), 700)]
+
+# ---- from the front and from behind ----------------------------------------------
+MID = 20                       # the middle of these views
+
+
+def _wings_wide(f, cx, y, up, tones, out):
+    for s in (-1, 1):
+        tip, mid = (cx + s * (15 + 4 * (1 - up)), y - 2 - 17 * up), (cx + s * 11, y - 1 - 8 * up)
+        mask = _stroke([(cx + s * 6, y, 3.4), (*mid, 4.4), (*tip, 2.2)])
+        for dx, dy in ((4, -2), (5, 2), (3, 5)):
+            mask |= _stroke([(*tip, 1.8), (tip[0] + s * dx, tip[1] + dy, 1)])
+        _fill(f, mask, tones, out)
+        for q in _inside(mask):
+            if (abs(q[0] - cx) + 2 * q[1]) % 7 == 0:
+                f[q] = tones[0]
+
+
+def _feet(f, cx, lift, bob, behind):
+    for s, up in ((-1, lift[0]), (1, lift[1])):
+        x = cx + s * 4
+        for y in range(54 - bob, 62 - up):
+            f[(x, y)], f[(x + 1, y)] = BILL[1], BILL[2]
+        web = {(x + i, 63 - up - j) for i in range(-3, 5) for j in range(3 if not behind else 2) if not (j == 2 and i in (-3, 4))}
+        for q in web:
+            f[q] = BILL[2] if q[1] < 63 - up else BILL[0]
+
+
+def charge_south(coat="mallard", lift=(0, 0), wings=1.0, bob=0, open_=1.0):
+    """Coming for us. Run."""
+    o, head, body, wing, ring = DUCKS[coat]
+    f, cx, b = {}, MID, -bob
+    _feet(f, cx, lift, bob, False)
+    _wings_wide(f, cx, 47 + b, wings, wing[1:] + (body[1],), o)
+    ball(f, egg(cx, 48 + b, 8.6, 8), body, cx, 48 + b, 10, 9, o)
+    hx, hy = cx, 36 + b
+    if ring:
+        for x in range(hx - 5, hx + 6):
+            f[(x, hy + 7)] = "dcd6c6" if abs(x - hx) == 5 else "ffffff"
+            f[(x, hy + 8)] = "f4f0e4"
+    ball(f, egg(hx, hy, 8, 7.4), head, hx, hy, 8, 8, o)
+    for s in (-1, 1):
+        for x, y in egg(hx + s * 3.6, hy - 1, 2.8, 3):
+            f[(x, y)] = WHITE
+        for q in ((0, 0), (1, 0), (0, 1), (1, 1), (0, -1), (1, -1)):
+            f[(hx + s * 3 - (1 if s > 0 else 0) + q[0], hy + q[1])] = EYE
+        for i in range(6):                                                           # two brows that meet
+            for j in range(2):
+                f[(hx + s * (1 + i), hy - 3 - i // 2 + j)] = o
+    gape = round(1 + 4 * open_)
+    mouth = egg(hx, hy + 4 + gape / 2, 4.4, 1.2 + gape / 2)
+    for q in mouth:
+        f[q] = MOUTH[0]
+    for x in range(-2, 3):
+        f[(hx + x, hy + 4 + gape)] = MOUTH[2]
+        f[(hx + x, hy + 3 + gape)] = MOUTH[1]
+    ball(f, egg(hx, hy + 3, 4.8, 1.9), BILL[1:], hx, hy + 3, 5, 2, BILL[0])
+    ball(f, egg(hx, hy + 5 + gape, 3.8, 1.3), BILL[1:], hx, hy + 5 + gape, 4, 2, BILL[0])
+    return f
+
+
+def charge_north(coat="mallard", lift=(0, 0), wings=1.0, bob=0, open_=1.0):
+    """After somebody else. A better view."""
+    o, head, body, wing, ring = DUCKS[coat]
+    f, cx, b = {}, MID, -bob
+    ball(f, egg(cx, 36 + b, 7.6, 7.2), head, cx, 36 + b, 8, 8, o)
+    if ring:
+        for x in range(cx - 5, cx + 6):
+            f[(x, 42 + b)] = f[(x, 43 + b)] = "ffffff"
+    _feet(f, cx, lift, bob, True)
+    _wings_wide(f, cx, 47 + b, wings, wing[1:] + (body[1],), o)
+    ball(f, egg(cx, 49 + b, 8.6, 7.6), body, cx, 49 + b, 10, 9, o)
+    ball(f, egg(cx, 50 + b, 4, 4.4) | egg(cx, 46 + b, 2.4, 3), body[1:], cx, 48 + b, 4, 5, mix(o, body[0], 0.4))   # the tail, up
+    return f
+
+
+def _rush(view, coat):
+    return [(view(coat, *pose), 60) for pose in (((0, 4), 1.0, 0, 1.0), ((0, 7), 0.75, 1, 1.0), ((2, 3), 0.35, 3, 0.7),
+                                                 ((4, 0), 0.1, 0, 0.5), ((7, 0), 0.4, 1, 0.8), ((3, 2), 0.8, 3, 1.0))]
+
+
+def duck_charge_south(coat="mallard"):
+    return _rush(charge_south, coat)
+
+
+def duck_charge_north(coat="mallard"):
+    return _rush(charge_north, coat)
+
+
+# ---- end of these views
