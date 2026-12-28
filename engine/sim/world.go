@@ -1635,6 +1635,10 @@ type World struct {
 
 	// Asset catalog — reference state, loaded at startup. Looked up by
 	// VillageObject.AssetID for state resolution, footprint, anchor, etc.
+	//
+	// The published Snapshot holds this same map. Never write into the map or into an
+	// asset in it: change one with editAsset (asset_admin.go), which puts copies in
+	// their place. Outside of the world goroutine read Snapshot.Assets, not this field.
 	Assets map[AssetID]*Asset
 
 	// Sprite catalog — reference state, loaded at startup. The character-

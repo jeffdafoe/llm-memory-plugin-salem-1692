@@ -449,11 +449,12 @@ type Snapshot struct {
 	// radius). Plain int, copied at publish; <= 0 means use DefaultOutdoorSceneRadiusValue.
 	DefaultOutdoorSceneRadius int
 
-	// Assets aliases World.Assets (reference data, read-only post-load) so the
+	// Assets aliases World.Assets (reference data, never changed in place) so the
 	// perception gather cue can resolve a loiter pin via the SAME asset-aware
 	// computeLoiterTile the gather command uses (ResolveGatherSource) — keeping cue
 	// and command in exact lockstep on which bush is harvested (LLM-93). The map is
-	// aliased, not deep-copied, like RestockPolicy: assets never mutate after load.
+	// aliased, not deep-copied, like RestockPolicy: an admin's edit puts a new map with
+	// a new asset into the world (editAsset), and this snapshot keeps the old ones.
 	Assets map[AssetID]*Asset
 
 	// ZoomMinAdmin / ZoomMinRegular mirror WorldSettings.ZoomMin* — the
