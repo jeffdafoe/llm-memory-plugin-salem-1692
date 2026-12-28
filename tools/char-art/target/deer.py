@@ -2,7 +2,7 @@
 whose helpers it uses, and as much of a caricature: a head nearly as big as the
 body is high, one big eye, stubby legs. A doe with her tail up, a buck who is sure
 that the corn is his, and a spotted doe with a corn leaf in her mouth.
-Facing east -> {(x, y): colour}, hooves on row 63. Standing only: not yet packed.
+Facing east -> {(x, y): colour}, hooves on row 63. Not yet packed.
 
     python tools/char-art/target/deer.py OUT.png
 
@@ -73,18 +73,45 @@ DEER = {
 }
 
 
-def east(kind="doe"):
+STAND = ((0, 0, 0),) * 4
+
+
+def east(kind="doe", legs=STAND, bob=0, flick=0):
+    """legs: (hoof ahead, lifted, knee bent) for near fore, near hind, far fore, far
+    hind. The body rides bob px up; the legs stay on the ground."""
     coat, has = DEER[kind]
-    return _east(COATS[coat], **has)
+    c, f = COATS[coat], {}
+    nf, nh, ff, fh = legs
+    leg(f, c, 21, 47, 62 - fh[1], dark=True, w=5, reach=fh[0], bend=-fh[2] - 1)
+    leg(f, c, 42, 46, 62 - ff[1], dark=True, w=5, reach=ff[0], bend=ff[2])
+    for (x, y), tone in _body(c, flick=flick, **has).items():
+        f[(x, y - bob)] = tone
+    leg(f, c, 13, 45, 63 - nh[1], w=6, reach=nh[0], bend=-nh[2] - 1)
+    leg(f, c, 33, 46, 63 - nf[1], w=6, reach=nf[0], bend=nf[2])
+    return f
 
 
-def _east(c, spots=False, horns=False, tail_up=True, leaf=False):
+# A leg's eight places in a trot: on the ground from ahead to behind, then lifted, bent
+# and swung forward. On the ground it goes back 3.5 px a beat, as fast as the deer goes on.
+TROT = [(7, 0, 0), (4, 0, 0), (0, 0, 0), (-3, 0, 0), (-7, 0, 0), (-6, 3, 1), (0, 5, 2), (6, 3, 1)]
+BEAT = 80
+
+
+def walk_east(kind="doe"):
+    """Near fore with far hind, then the other two."""
+    out = []
+    for i in range(8):
+        one, two = TROT[i], TROT[(i + 4) % 8]
+        out.append((east(kind, (one, two, two, one), bob=(0, 1, 2, 1, 0, 1, 2, 1)[i], flick=(0, 0, 1, 1, 1, 1, 0, 0)[i]), BEAT))
+    return out
+
+
+def _body(c, spots=False, horns=False, tail_up=True, leaf=False, flick=0):
+    """All but the legs."""
     f = {}
-    # The far legs, the tail, the far ear: behind everything.
-    leg(f, c, 21, 47, 62, dark=True, w=5, bend=-1)
-    leg(f, c, 42, 46, 62, dark=True, w=5)
+    # The tail and the far ear: behind everything.
     if tail_up:
-        t = egg(10, 32, 4, 6.5) | egg(8, 28, 3, 4)
+        t = egg(10, 32, 4, 6.5) | egg(8 - flick, 28, 3, 4)
         ball(f, t, c[5:8], 9, 30, 4, 7, c[0])
         for x, y in t:
             if x > 10 and not _edge(t, (x, y)):
@@ -120,9 +147,6 @@ def _east(c, spots=False, horns=False, tail_up=True, leaf=False):
         for x, y in ((15, 34), (21, 32), (27, 32), (33, 33), (18, 38), (24, 36), (30, 37), (13, 39)):
             for q in ((x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)):
                 f[q] = c[7]
-
-    leg(f, c, 13, 45, 63, w=6, bend=-1)
-    leg(f, c, 33, 46, 63, w=6)
 
     # The head: nearly as big as the body is high.
     skull = egg(hx, hy, 12.5, 11) | egg(hx + 8, hy + 4, 8, 6)
