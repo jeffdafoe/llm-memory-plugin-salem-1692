@@ -17,11 +17,6 @@ const (
 // published snapshot (sim.Snapshot), never those of the running world, which only the
 // world's own goroutine may read.
 //
-// The assets of a snapshot are the world's own, and an admin who drags a door or a
-// footprint in the editor changes them in place. A map that is drawn in that moment can
-// have the old size of a building in one direction and the new one in the other. The
-// next map is right. LLM-1617 is to end this for all readers of the assets.
-//
 // People are not in it. A player's camp is left out too, because it shows where the
 // player lives and sleeps, and this map also goes to the coordinator.
 func FromVillage(
@@ -60,9 +55,8 @@ func FromVillage(
 		if t.Name == "" {
 			t.Name = a.Name
 		}
-		// Each read once: an edit between a check for nil and the use must not matter.
-		if dx, dy := a.DoorOffsetX, a.DoorOffsetY; kind == KindBuilding && dx != nil && dy != nil {
-			t.Door = &Tile{X: at.X + *dx, Y: at.Y + *dy}
+		if kind == KindBuilding && a.DoorOffsetX != nil && a.DoorOffsetY != nil {
+			t.Door = &Tile{X: at.X + *a.DoorOffsetX, Y: at.Y + *a.DoorOffsetY}
 		}
 		things = append(things, t)
 	}

@@ -2,6 +2,8 @@ package sim
 
 import (
 	"errors"
+	"maps"
+	"slices"
 	"sort"
 	"time"
 )
@@ -14,10 +16,11 @@ import (
 // — the durable write lives in the pg repo (UpdateAsset*, the source of truth the
 // catalog rebuilds from on restart) and these commands are the live-catalog half
 // the httpapi /api/assets/{id}/{door,footprint,stand} handlers run BEFORE the
-// durable write (apply-then-persist — see the handler comment). Each mutates
-// World.Assets[id] in place and emits its Asset*Changed event, which the hub
-// translates to the asset_* WS frame the editor already consumes
-// (event_client.gd) so a co-editing admin's marker refreshes live.
+// durable write (apply-then-persist — see the handler comment). Each puts a
+// changed copy of the asset into the catalog (editAsset) and emits its
+// Asset*Changed event, which the hub translates to the asset_* WS frame the
+// editor already consumes (event_client.gd) so a co-editing admin's marker
+// refreshes live.
 //
 // The emitted event and the returned result carry their own copies of the offset
 // pointers (copyIntPtr), not the asset's stored pointers — the same
@@ -29,6 +32,71 @@ import (
 // family (npc/object admin edits broadcast before their persistence lands); the
 // only difference is assets persist via an immediate direct write rather than the
 // deferred checkpoint sweep.
+
+// editAsset is the only way to change an asset of the running world. It gives
+// change a copy of the asset, and puts that copy into a copy of the catalog.
+//
+// The reason: the published Snapshot holds the same map and the same assets as the
+// world, not copies of them. Requests and the villagers' perception read them on
+// other goroutines (Go's threads) while the world goes on, without a lock. Whoever
+// changed an asset in place would change it under a reader's eyes: half of an old
+// and half of a new footprint, or a door that is gone between the check and the use.
+// This way a reader keeps the old catalog whole, and the next snapshot has the new one.
+//
+// The copy shares no memory with the old asset (cloneAsset), so change may write to
+// any part of it. An error from change leaves the catalog as it was. Returns the asset
+// that is now in the catalog, or ErrAssetNotFound. World goroutine only.
+func editAsset(w *World, id AssetID, change func(*Asset) error) (*Asset, error) {
+	old := w.Assets[id]
+	if old == nil {
+		return nil, ErrAssetNotFound
+	}
+	edited := cloneAsset(old)
+	if err := change(edited); err != nil {
+		return nil, err
+	}
+	assets := maps.Clone(w.Assets)
+	assets[id] = edited
+	w.Assets = assets
+	return edited, nil
+}
+
+// cloneAsset copies an asset with everything that it points to. In Go, copying a
+// struct copies its pointers and slices only as references to the same memory, so each
+// of those needs a copy of its own here. TestCloneAssetSharesNothing fails when a new
+// field of Asset is forgotten.
+func cloneAsset(a *Asset) *Asset {
+	c := *a
+	c.PackID = clonePtr(a.PackID)
+	c.FitsSlot = clonePtr(a.FitsSlot)
+	c.DoorOffsetX, c.DoorOffsetY = clonePtr(a.DoorOffsetX), clonePtr(a.DoorOffsetY)
+	c.StandOffsetX, c.StandOffsetY = clonePtr(a.StandOffsetX), clonePtr(a.StandOffsetY)
+	if c.Pack = clonePtr(a.Pack); c.Pack != nil {
+		c.Pack.URL = clonePtr(a.Pack.URL)
+	}
+	c.States = slices.Clone(a.States)
+	for i := range c.States {
+		c.States[i].Tags = slices.Clone(c.States[i].Tags)
+		c.States[i].Light = clonePtr(c.States[i].Light)
+	}
+	c.Slots = slices.Clone(a.Slots)
+	c.RefreshDefaults = slices.Clone(a.RefreshDefaults)
+	for i, r := range c.RefreshDefaults {
+		if r != nil {
+			c.RefreshDefaults[i] = cloneObjectRefresh(r)
+		}
+	}
+	return &c
+}
+
+// clonePtr returns a pointer to a copy of what p points to, or nil for nil.
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
 
 // ErrAssetNotFound is returned by the SetAsset* commands when no catalog asset has
 // the given id. The handler maps it to 404 (the id is a URL path segment).
@@ -87,12 +155,14 @@ func SetAssetDoorOffset(id AssetID, x, y *int) Command {
 			if (x == nil) != (y == nil) {
 				return nil, ErrInvalidDoorOffset
 			}
-			a, ok := w.Assets[id]
-			if !ok || a == nil {
-				return nil, ErrAssetNotFound
+			a, err := editAsset(w, id, func(a *Asset) error {
+				a.DoorOffsetX = copyIntPtr(x)
+				a.DoorOffsetY = copyIntPtr(y)
+				return nil
+			})
+			if err != nil {
+				return nil, err
 			}
-			a.DoorOffsetX = copyIntPtr(x)
-			a.DoorOffsetY = copyIntPtr(y)
 			now := time.Now().UTC()
 			w.emit(&AssetDoorOffsetChanged{
 				AssetID: id,
@@ -120,14 +190,15 @@ func SetAssetFootprint(id AssetID, left, right, top, bottom int) Command {
 			if left < 0 || right < 0 || top < 0 || bottom < 0 {
 				return nil, ErrInvalidFootprint
 			}
-			a, ok := w.Assets[id]
-			if !ok || a == nil {
-				return nil, ErrAssetNotFound
+			if _, err := editAsset(w, id, func(a *Asset) error {
+				a.FootprintLeft = left
+				a.FootprintRight = right
+				a.FootprintTop = top
+				a.FootprintBottom = bottom
+				return nil
+			}); err != nil {
+				return nil, err
 			}
-			a.FootprintLeft = left
-			a.FootprintRight = right
-			a.FootprintTop = top
-			a.FootprintBottom = bottom
 			w.emit(&AssetFootprintChanged{
 				AssetID: id,
 				Left:    left,
@@ -151,12 +222,14 @@ func SetAssetStandOffset(id AssetID, x, y *int) Command {
 			if (x == nil) != (y == nil) {
 				return nil, ErrInvalidStandOffset
 			}
-			a, ok := w.Assets[id]
-			if !ok || a == nil {
-				return nil, ErrAssetNotFound
+			a, err := editAsset(w, id, func(a *Asset) error {
+				a.StandOffsetX = copyIntPtr(x)
+				a.StandOffsetY = copyIntPtr(y)
+				return nil
+			})
+			if err != nil {
+				return nil, err
 			}
-			a.StandOffsetX = copyIntPtr(x)
-			a.StandOffsetY = copyIntPtr(y)
 			w.emit(&AssetStandOffsetChanged{
 				AssetID: id,
 				X:       copyIntPtr(a.StandOffsetX),
@@ -190,11 +263,12 @@ type AssetStateTagsResult struct {
 func SetAssetVisibleWhenInside(id AssetID, visible bool) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
-			a, ok := w.Assets[id]
-			if !ok || a == nil {
-				return nil, ErrAssetNotFound
+			if _, err := editAsset(w, id, func(a *Asset) error {
+				a.VisibleWhenInside = visible
+				return nil
+			}); err != nil {
+				return nil, err
 			}
-			a.VisibleWhenInside = visible
 			w.emit(&AssetVisibleWhenInsideChanged{
 				AssetID:           id,
 				VisibleWhenInside: visible,
@@ -215,13 +289,14 @@ func SetAssetVisibleWhenInside(id AssetID, visible bool) Command {
 func AddAssetStateTag(id AssetID, state, tag string) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
-			st, err := findAssetState(w, id, state)
+			st, err := editAssetState(w, id, state, func(st *AssetState) {
+				if !st.HasTag(tag) {
+					st.Tags = append(st.Tags, tag)
+					sort.Strings(st.Tags)
+				}
+			})
 			if err != nil {
 				return nil, err
-			}
-			if !st.HasTag(tag) {
-				st.Tags = append(st.Tags, tag)
-				sort.Strings(st.Tags)
 			}
 			return emitStateTags(w, id, state, st), nil
 		},
@@ -236,36 +311,40 @@ func AddAssetStateTag(id AssetID, state, tag string) Command {
 func RemoveAssetStateTag(id AssetID, state, tag string) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
-			st, err := findAssetState(w, id, state)
+			st, err := editAssetState(w, id, state, func(st *AssetState) {
+				if st.HasTag(tag) {
+					kept := make([]string, 0, len(st.Tags))
+					for _, t := range st.Tags {
+						if t != tag {
+							kept = append(kept, t)
+						}
+					}
+					st.Tags = kept
+				}
+			})
 			if err != nil {
 				return nil, err
-			}
-			if st.HasTag(tag) {
-				kept := make([]string, 0, len(st.Tags))
-				for _, t := range st.Tags {
-					if t != tag {
-						kept = append(kept, t)
-					}
-				}
-				st.Tags = kept
 			}
 			return emitStateTags(w, id, state, st), nil
 		},
 	}
 }
 
-// findAssetState resolves the asset + named state, returning the shared error
+// editAssetState is editAsset for one named state, returning the shared error
 // sentinels the two state-tag commands map to 404s.
-func findAssetState(w *World, id AssetID, state string) (*AssetState, error) {
-	a, ok := w.Assets[id]
-	if !ok || a == nil {
-		return nil, ErrAssetNotFound
+func editAssetState(w *World, id AssetID, state string, change func(*AssetState)) (*AssetState, error) {
+	a, err := editAsset(w, id, func(a *Asset) error {
+		st := a.FindState(state)
+		if st == nil {
+			return ErrAssetStateNotFound
+		}
+		change(st)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	st := a.FindState(state)
-	if st == nil {
-		return nil, ErrAssetStateNotFound
-	}
-	return st, nil
+	return a.FindState(state), nil
 }
 
 // emitStateTags emits AssetStateTagsChanged and builds the command result, each

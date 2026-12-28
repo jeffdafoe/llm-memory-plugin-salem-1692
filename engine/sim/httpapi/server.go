@@ -646,7 +646,7 @@ func (s *Server) handleAgentDrivers(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleObjects(w http.ResponseWriter, _ *http.Request) {
 	snap := s.world.Published()
-	writeJSON(w, objectsFromSnapshot(snap, s.world.Assets))
+	writeJSON(w, objectsFromSnapshot(snap, snap.Assets))
 }
 
 // handleTerrain serves the terrain grid from the published snapshot, which aliases
@@ -660,16 +660,11 @@ func (s *Server) handleTerrain(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, terrainDTO(terrain))
 }
 
-// handleAssets serves the asset catalog. Reads world.Assets directly, with no lock:
-// reference state loaded at startup.
-//
-// INVARIANT for the future SIGHUP hot-reload (not yet wired — cmd/engine
-// registers only SIGINT/SIGTERM): a reload MUST publish a NEW asset map and swap it
-// atomically (e.g. atomic.Pointer, the way world.Publish works for per-tick state).
-// It must NOT mutate the existing map in place — the handlers read it concurrently
-// without synchronization, so an in-place mutation would race.
+// handleAssets serves the asset catalog from the published snapshot, with no lock. The
+// snapshot shares the catalog with the world, so an edit, and a future reload, must put
+// a new map in its place and never write into this one (sim.World.Assets).
 func (s *Server) handleAssets(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, assetsFromCatalog(s.world.Assets))
+	writeJSON(w, assetsFromCatalog(s.world.Published().Assets))
 }
 
 // handleSprites serves the raw character-sprite catalog (the editor's sprite

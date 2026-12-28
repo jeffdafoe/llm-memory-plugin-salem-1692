@@ -36,10 +36,6 @@ func SetAssetRefreshDefaults(id AssetID, rows []*ObjectRefresh) Command {
 			if err := ValidateObjectRefreshes(rows); err != nil {
 				return nil, err
 			}
-			a, ok := w.Assets[id]
-			if !ok || a == nil {
-				return nil, ErrAssetNotFound
-			}
 			next := make([]*ObjectRefresh, 0, len(rows))
 			for _, r := range rows {
 				clone := cloneObjectRefresh(r)
@@ -47,7 +43,12 @@ func SetAssetRefreshDefaults(id AssetID, rows []*ObjectRefresh) Command {
 				clone.LastRefreshAt = nil // a template carries no regen anchor
 				next = append(next, clone)
 			}
-			a.RefreshDefaults = next
+			if _, err := editAsset(w, id, func(a *Asset) error {
+				a.RefreshDefaults = next
+				return nil
+			}); err != nil {
+				return nil, err
+			}
 
 			// Deep copy for the result: the handler reads it off the world goroutine
 			// to build the durable write + response, and must not alias stored rows.
