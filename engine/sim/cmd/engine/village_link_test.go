@@ -120,7 +120,29 @@ func (e *connected) untilRoad(open bool) {
 	})
 }
 
-// says sends a message to another village and waits until it is there.
+// session is the one of the open road.
+func (e *connected) session() string {
+	s, _ := e.link.Status()
+	if len(s.Roads) != 1 {
+		e.t.Fatalf("%s: %+v", e.name, s)
+	}
+	return s.Roads[0].Session
+}
+
+// forget drops the messages that have come and that no test has looked at. Without it, a
+// second copy of a message from saysUntil would be taken for the next message.
+func (e *connected) forget() {
+	for {
+		select {
+		case <-e.got:
+		default:
+			return
+		}
+	}
+}
+
+// says sends a message to another village and waits until it is there. It must come over
+// the present session of the road.
 func (e *connected) says(to *connected, text string) {
 	e.t.Helper()
 	id, err := e.link.Send(to.id, "talk", text)
@@ -129,7 +151,7 @@ func (e *connected) says(to *connected, text string) {
 	}
 	select {
 	case m := <-to.got:
-		if m.From != e.id || m.ID != id || string(m.Body) != fmt.Sprintf("%q", text) {
+		if m.From != e.id || m.ID != id || m.Session != to.session() || string(m.Body) != fmt.Sprintf("%q", text) {
 			e.t.Errorf("%s got %+v with %s", to.name, m, m.Body)
 		}
 	case <-time.After(linkPatience):
@@ -339,6 +361,12 @@ func TestTwoVillages(t *testing.T) {
 	beverly.diskFull.Store(false)
 	salem.untilRoad(true)
 	beverly.untilRoad(true)
+	if beverly.session() == before.Roads[0].Session {
+		t.Error("the road has its old session")
+	}
+	// What came before the road was shut is here already. From now on, a message of the old
+	// session would be a fault, and says finds it.
+	beverly.forget()
 	salem.says(beverly, "Is it mended?")
 
 	// An engine stops, and comes back from its database.

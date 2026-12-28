@@ -338,9 +338,9 @@ func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 func TestAConnectionEndsAndComesBack(t *testing.T) {
 	cut := make(chan struct{})
-	n := 0
+	var count atomic.Int32 // each connection has a goroutine of its own
 	url := coordinator(t, func(ctx context.Context, conn *websocket.Conn) {
-		n++
+		n := count.Add(1)
 		say(t, conn, roads(roadTo("Beverly", beverly, fmt.Sprint("s", n)), roadTo("Lynn", "", "")))
 		if n == 1 {
 			<-cut
