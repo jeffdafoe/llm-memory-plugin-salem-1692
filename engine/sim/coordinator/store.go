@@ -43,6 +43,12 @@ CREATE TABLE IF NOT EXISTS state (
 	only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
 	stamp    text NOT NULL
 );
+CREATE TABLE IF NOT EXISTS last_run ( -- of the engine of a village, see restored.go
+	village bigint PRIMARY KEY REFERENCES village (id),
+	run     text NOT NULL,
+	save    bigint NOT NULL,
+	seen    timestamptz NOT NULL
+);
 INSERT INTO state (stamp) VALUES ('') ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS history ( -- what was done, by whom
 	id      bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -77,6 +83,7 @@ type VillageRow struct {
 	Address   string
 	KeyHash   []byte // nil: no valid key
 	VillageID string // "" until its first connection
+	LastRun
 }
 
 // RoadRow joins two villages. A road that is parted and joined again has another Row.
@@ -248,7 +255,9 @@ func (s *Store) Load(ctx context.Context) (Tables, error) {
 	var t Tables
 	err := s.locked(ctx, func(tx pgx.Tx, stamp string) error {
 		t = Tables{Stamp: stamp}
-		rows, err := tx.Query(ctx, `SELECT id, name, address, key_hash, coalesce(village_id::text, '') FROM village ORDER BY lower(name)`)
+		rows, err := tx.Query(ctx, `SELECT id, name, address, key_hash, coalesce(village_id::text, ''),
+			coalesce(run, ''), coalesce(save, 0), coalesce(seen, 'epoch')
+			FROM village LEFT JOIN last_run ON village = village.id ORDER BY lower(name)`)
 		if err != nil {
 			return err
 		}

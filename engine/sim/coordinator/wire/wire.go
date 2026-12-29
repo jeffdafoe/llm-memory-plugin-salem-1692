@@ -85,6 +85,7 @@ const (
 	AnotherName  = "another_name"  // not the name of the invitation
 	CannotSave   = "cannot_save"   // no save since its start, or the last ones failed
 	WorldStopped = "world_stopped" // its world does not run
+	Restored     = "restored"      // it went back in time, and somebody could be in two villages
 )
 
 // Report is what a village says about itself: facts, which the coordinator judges. So a
@@ -103,7 +104,19 @@ type Report struct {
 	// StoppedTickers how many of its clocks stand still.
 	WorldTimeouts  *int `json:"world_timeouts,omitempty"`
 	StoppedTickers *int `json:"stopped_tickers,omitempty"`
+	// Run is a random value of this start of the engine. LoadedSave is the number of the save
+	// that it began with, and Save that of the last one that is in its database. Each save
+	// has a higher number than the one before it, so a village that begins with a lower one
+	// than it had was restored from a backup (LLM-1546).
+	Run        string `json:"run,omitempty"`
+	LoadedSave *int64 `json:"loaded_save,omitempty"`
+	Save       *int64 `json:"save,omitempty"`
 }
+
+// RestoreWait is how long the roads of a restored village stay shut after it was last
+// connected. By then every guest that it had sent out is out of the other village, because
+// the lease that it gave him is over by then.
+const RestoreWait = 15 * time.Minute
 
 // ReportCost is what a new report counts in the allowance. Each one can shut or open roads,
 // which other villages must work on, so there is about one each second at most.

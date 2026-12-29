@@ -296,6 +296,7 @@ func (h *hub) writeDiary(ctx context.Context, pool *pgxpool.Pool) error {
 			ON CONFLICT (day, run, a, b) DO UPDATE SET numbers = EXCLUDED.numbers, version = EXCLUDED.version
 			WHERE daily.version < EXCLUDED.version`, key.day, d.run, key.a, key.b, maps.Clone(n), d.version)
 	}
+	h.queueLastRuns(batch)
 	today := d.now()
 	h.mu.Unlock()
 	batch.Queue(`DELETE FROM event WHERE last_at < now() - make_interval(days => $1)`, eventDays)
