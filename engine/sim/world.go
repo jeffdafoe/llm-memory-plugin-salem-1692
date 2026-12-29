@@ -1382,6 +1382,10 @@ type World struct {
 	// changed in place, only replaced (settleRoads): the snapshots share it.
 	KnownVillages map[string]KnownVillage
 
+	// BlockedRoads is what lies on the road of a sign (LLM-1629, road_blockage.go). It is
+	// worked out from the placed objects. Never changed in place, only replaced.
+	BlockedRoads map[VillageObjectID]RoadBlockKind
+
 	// GuestPasses: who a resident has let into their home, and until when
 	// (LLM-20, let_in.go) — structure → guest → pass. A pass is one more leg of
 	// structureMembershipAllows. Memory only and restart-lossy: a lost pass is a
@@ -2385,6 +2389,7 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	if err := w.loadKnownVillages(ctx); err != nil {
 		return fmt.Errorf("sim: FinalizeLoad: %w", err)
 	}
+	w.loadBlockedRoads()
 	// LLM-1563: the texts, and the things that show them. Order-free.
 	if err := w.loadLooks(ctx); err != nil {
 		return fmt.Errorf("sim: FinalizeLoad: load looks: %w", err)
@@ -3111,7 +3116,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		snap.LaborLedger[id] = CloneLaborOffer(o)
 	}
 	snap.WageDebts = cloneWageDebts(w.WageDebts)
-	snap.KnownVillages = w.KnownVillages
+	snap.KnownVillages, snap.BlockedRoads = w.KnownVillages, w.BlockedRoads
 	for id, n := range w.NoticeboardContent {
 		if n == nil {
 			continue

@@ -55,6 +55,9 @@ type CreatePCResult struct {
 func CreatePC(loginUsername, characterName, spriteID string, now time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
+			if IsGuestLogin(loginUsername) {
+				return CreatePCResult{}, ErrGuestNotEditable // his character is made at home
+			}
 			existingID, exists := findPCByLoginUsername(w, loginUsername) // "" for a new player
 			// His row is still there, and a second one with the same login would make every
 			// save of the village fail (LLM-1542).
@@ -180,7 +183,7 @@ var ErrPlayerAway = errors.New("your character is away from the village")
 // match is authoritative.
 func findPCByLoginUsername(w *World, loginUsername string) (ActorID, bool) {
 	for id, a := range w.Actors {
-		if a != nil && a.Kind == KindPC && a.LoginUsername == loginUsername {
+		if a != nil && a.Kind == KindPC && a.LoginUsername == loginUsername && a.Guest == nil {
 			return id, true
 		}
 	}

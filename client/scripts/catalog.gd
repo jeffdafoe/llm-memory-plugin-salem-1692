@@ -395,13 +395,15 @@ func _parse_catalog(data: Array) -> void:
             item["footprint_top"]    = 0
             item["footprint_bottom"] = 0
 
-        # Group by category, under the category's group if it has one
+        # Group by category, under the category's group if it has one. What lies on a
+        # closed road is not in the editor's list: only the engine places it (LLM-1629).
         var cat: String = item.get("category", "uncategorized")
         var group: String = item.get("category_group", "")
         var by_category: Dictionary = categories
         if group != "":
             by_category = category_groups.get_or_add(group, {})
-        by_category.get_or_add(cat, []).append(item)
+        if cat != "road-blockage":
+            by_category.get_or_add(cat, []).append(item)
 
         # Track packs
         var pack = item.get("pack", null)

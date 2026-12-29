@@ -1,0 +1,95 @@
+{
+  "model": "google/gemini-nano-banana-3",
+  "note": "The prompts of what lies on a closed road (LLM-1629), resolution 1K, 1:1. 'like' is the picture that was sent along. road-scene is our own game scene, drawn by the client: painted into that, the model keeps our scale, our light and our drawing. The later ones each send an earlier painting back.",
+  "paintings": {
+    "road-washout-scene": {
+      "like": "road-scene",
+      "prompt": "The attached picture is a scene from our game, a New England village of 1692: a dirt road runs up into a wood, seen from above at a slant. Paint this very same scene again, same view, same scale, same trees, same grass, same road, with one change: in the middle of the picture the road is gone. A swollen brook has taken it: a broad stretch of fast brown water covers the place, wider in the middle than at the sides, with white broken water over a few boulders, undercut earth banks and the road breaking off jaggedly on both sides. It must be obvious at a glance that no person and no cart can get across. It belongs to this ground: its edges are irregular and organic, soil and grass crumble into it, nothing about it is rectangular and it has no outline. Same clear daylight from the upper left, same level of detail as the trees and the grass. No people, no bridge, no text."
+    },
+    "road-washout-ns": {
+      "like": "road-washout-scene",
+      "background": "transparent",
+      "prompt": "The attached picture is a scene from our game: a flood has washed out a dirt road at the edge of a wood. Cut the flood out of the scene: paint only the very same flood again, exactly as it is, same shape, same size in the picture, same brown water with white broken water, same boulders in the same places, same steep raw earth banks above it and the same crumbling lower bank, with the broken ends of the road's earth right at the lips. Remove everything else: no trees, no grass around it, no road leading to it. Where trees stood in front of the water, show the water and the bank that were hidden behind them. At the far left and the far right the water narrows and ends ragged among a few stones, dark wet earth and dead leaves. Fully transparent background. No text, no border, no outline."
+    },
+    "road-washout-ns-snow": {
+      "like": "road-washout-ns",
+      "background": "transparent",
+      "prompt": "The attached picture shows a flood from our game that has torn a dirt road away, cut out on a flat background. Paint the very same flood again, same outline, same place and size in the picture, same boulders in the same places, now in deep winter: clean white snow lies on the tops of the banks, on the lower bank and on every boulder, with soft blue-grey shade; thin grey ice at the edges of the water; the raw earth face of the bank stays dark brown, and the water still runs brown with a little white broken water. Pixel-level detail and colours as in the attached picture. No trees, no road, nothing else. Flat plain grey background. No text, no border, no outline."
+    },
+    "road-washout-we": {
+      "like": "road-washout-ns",
+      "background": "transparent",
+      "prompt": "The attached picture shows a flood from our game, seen from above at a slant and cut out on a flat background: a swollen brown brook that crosses a road that runs up the screen, so the brook runs from left to right. Paint the same kind of flood for a road that runs from left to right on the screen: now the brook runs from the top edge of the picture down to the bottom edge, towards us, and it is widest in the middle of the picture, about half as wide as the picture. Same scale and size of details, same brown water with a little white broken water, same grey-brown boulders, same colours, same pixel-level drawing. The view is still from above at a slant with the light from the upper left. The left bank and the right bank are low raw earth edges with a crumbling lip, roots and lumps of earth, seen from above; in the middle of the picture, where the road broke off, each bank is a jagged bite of stony road earth. No high wall of earth across the picture. Irregular, organic, not symmetrical, nothing rectangular. No trees, no grass field, no road, nothing else. Flat plain grey background. No text, no border, no outline."
+    },
+    "road-washout-we-snow": {
+      "like": "road-washout-we",
+      "background": "transparent",
+      "prompt": "The attached picture shows a flood from our game that has torn a dirt road away, cut out on a flat background. Paint the very same flood again, same outline, same place and size in the picture, same boulders in the same places, now in deep winter: clean white snow lies on the top of both banks and on every boulder, with soft blue-grey shade; thin grey ice at the edges of the water; the raw earth edge stays dark brown, and the water still runs brown with a little white broken water. Pixel-level detail and colours as in the attached picture. No trees, no road, nothing else. Flat plain grey background. No text, no border, no outline."
+    },
+    "road-snowdrift-ns": {
+      "like": "road-washout-ns-snow",
+      "background": "transparent",
+      "prompt": "The attached picture shows, cut out on a flat grey background, a thing from our game that lies across a dirt road between two woods and closes it: a flood. The road runs up the screen, so the thing lies from left to right. Paint another thing that closes the same road, at the same place and the same size in the picture, seen from the same height above at the same slant, with the same light from the upper left, the same crisp pixel-level drawing and the same amount of detail. The new thing: a huge snowdrift that the wind has piled right across the road, higher than a man, in long smooth waves with sharp curling crests and deep blue-grey hollows behind them. The bare tips of a few buried young birches and the tops of two small firs look out of it. At its two ends it runs out low and thin. Clean white snow, pale blue and grey-violet shade, no pure flat white areas, no footprints. Irregular and organic, nothing rectangular, not symmetrical. It must be plain at a glance that no person and no cart can get past it. Only this one thing: no trees around it, no grass field, no road leading to it, no people. Flat plain grey background. No text, no border, no outline."
+    },
+    "road-mire-ns": {
+      "like": "road-washout-ns",
+      "background": "transparent",
+      "prompt": "The attached picture shows, cut out on a flat grey background, a thing from our game that lies across a dirt road between two woods and closes it: a flood. The road runs up the screen, so the thing lies from left to right. Paint another thing that closes the same road, at the same place and the same size in the picture, seen from the same height above at the same slant, with the same light from the upper left, the same crisp pixel-level drawing and the same amount of detail. The new thing: a mire. The road has sunk into deep black mud: a wide bog of thick, wet, nearly black-brown mud with dull shine, slow bubbles, a few puddles that mirror a pale sky, deep churned ruts that end in it, tufts of rushes and rotten sticks at its rim. A little left of the middle one large wooden cart wheel is stuck in it, leaning, sunk to the hub, with one broken spoke. No water flows, no bank, no cart, no animal. Irregular and organic, nothing rectangular, not symmetrical. It must be plain at a glance that no person and no cart can get past it. Only this one thing: no trees around it, no grass field, no road leading to it, no people. Flat plain grey background. No text, no border, no outline."
+    },
+    "road-growth-ns": {
+      "like": "road-washout-ns",
+      "background": "transparent",
+      "prompt": "The attached picture shows, cut out on a flat grey background, a thing from our game that lies across a dirt road between two woods and closes it: a flood. The road runs up the screen, so the thing lies from left to right. Paint another thing that closes the same road, at the same place and the same size in the picture, seen from the same height above at the same slant, with the same light from the upper left, the same crisp pixel-level drawing and the same amount of detail. The new thing: young growth over an old track that nobody has used for years: a dense, chest-high tangle of brambles with arching thorny stems, bracken ferns, goldenrod and nettles, and out of it stand eight or ten slender young birches with white stems and small light green crowns, no taller than two men, in uneven groups. Under the front edge one sees the last bit of two old wheel tracks that fade into the tangle. Summer greens in several tones. Its lower edge is ragged leaves and stems, without earth. Irregular and organic, nothing rectangular, not symmetrical. It must be plain at a glance that no person and no cart can get past it. Only this one thing: no trees around it, no grass field, no road leading to it, no people. Flat plain grey background. No text, no border, no outline."
+    },
+    "road-snowdrift-we": {
+      "like": "road-snowdrift-ns",
+      "background": "transparent",
+      "prompt": "The attached picture shows a thing from our game, seen from above at a slant and cut out on a flat background. It closes a road that runs up the screen, so it lies from left to right. Paint the same kind of thing for a road that runs from left to right on the screen: now it lies from the top of the picture to the bottom, a long upright shape about half as wide as it is high, from the top edge of the picture down to the bottom edge. It is a huge snowdrift, higher than a man, in long smooth waves with sharp curling crests and deep blue-grey hollows, with the bare tips of a few buried young birches and the tops of two small firs looking out. Same scale and size of details, same colours, same drawing, seen from the same height at the same slant, things in it stand upright, light from the upper left. Irregular, organic, nothing rectangular. Pixel-level detail and colours as in the attached picture. No trees around it, no road, nothing else. Flat plain grey background. No text, no border, no outline."
+    },
+    "road-mire-we": {
+      "like": "road-mire-ns",
+      "background": "transparent",
+      "prompt": "The attached picture shows a thing from our game, seen from above at a slant and cut out on a flat background. It closes a road that runs up the screen, so it lies from left to right. Paint the same kind of thing for a road that runs from left to right on the screen: now it lies from the top of the picture to the bottom, a long upright shape about half as wide as it is high, from the top edge of the picture down to the bottom edge. It is a wide bog of thick wet black-brown mud with a few puddles, rotten sticks and roots, low broken earth edges on its left and on its right, and one large wooden cart wheel stuck in the middle of it, leaning, sunk to the hub. No high wall of earth across the picture. Same scale and size of details, same colours, same drawing, seen from the same height at the same slant, things in it stand upright, light from the upper left. Irregular, organic, nothing rectangular. Pixel-level detail and colours as in the attached picture. No trees around it, no road, nothing else. Flat plain grey background. No text, no border, no outline."
+    },
+    "road-growth-we": {
+      "like": "road-growth-ns",
+      "background": "transparent",
+      "prompt": "The attached picture shows a thing from our game, seen from above at a slant and cut out on a flat background. It closes a road that runs up the screen, so it lies from left to right. Paint the same kind of thing for a road that runs from left to right on the screen: now it lies from the top of the picture to the bottom, a long upright shape about half as wide as it is high, from the top edge of the picture down to the bottom edge. It is a dense, chest-high tangle of brambles, bracken ferns, goldenrod and nettles, out of which stand eight or ten slender young birches with small light green crowns, no taller than two men. On its right edge one sees the last bit of two old wheel tracks that come from the right and fade into the tangle. Same scale and size of details, same colours, same drawing, seen from the same height at the same slant, things in it stand upright, light from the upper left. Irregular, organic, nothing rectangular. Pixel-level detail and colours as in the attached picture. No trees around it, no road, nothing else. Flat plain grey background. No text, no border, no outline."
+    },
+    "road-mire-ns-snow": {
+      "like": "road-mire-ns",
+      "background": "transparent",
+      "prompt": "The attached picture shows a thing from our game that lies across a dirt road and closes it, cut out on a flat background. Paint the very same thing again, same outline, same place and size in the picture, every part where it is, now in deep winter: clean white snow with soft blue-grey shade lies on the banks, on the wheel's rim and hub and in patches on the mud; the puddles are grey ice; most of the black-brown mud still shows, half frozen. Pixel-level detail and colours as in the attached picture. No trees around it, no road, nothing else. Flat plain grey background. No text, no border, no outline."
+    },
+    "road-mire-we-snow": {
+      "like": "road-mire-we",
+      "background": "transparent",
+      "prompt": "The attached picture shows a thing from our game that lies across a dirt road and closes it, cut out on a flat background. Paint the very same thing again, same outline, same place and size in the picture, every part where it is, now in deep winter: clean white snow with soft blue-grey shade lies on the banks, on the wheel's rim and hub and in patches on the mud; the puddles are grey ice; most of the black-brown mud still shows, half frozen. Pixel-level detail and colours as in the attached picture. No trees around it, no road, nothing else. Flat plain grey background. No text, no border, no outline."
+    },
+    "road-growth-ns-snow": {
+      "like": "road-growth-ns",
+      "background": "transparent",
+      "prompt": "The attached picture shows a thing from our game that lies across a dirt road and closes it, cut out on a flat background. Paint the very same thing again, same outline, same place and size in the picture, every part where it is, now in deep winter: the brambles, ferns and birches are bare and brown, and clean white snow with soft blue-grey shade lies thick on the tangle and along the twigs, so that it is a wall of snowy thicket. The wheel tracks are under snow. Pixel-level detail and colours as in the attached picture. No trees around it, no road, nothing else. Flat plain grey background. No text, no border, no outline."
+    },
+    "road-growth-we-snow": {
+      "like": "road-growth-we",
+      "background": "transparent",
+      "prompt": "The attached picture shows a thing from our game that lies across a dirt road and closes it, cut out on a flat background. Paint the very same thing again, same outline, same place and size in the picture, every part where it is, now in deep winter: the brambles, ferns and birches are bare and brown, and clean white snow with soft blue-grey shade lies thick on the tangle and along the twigs, so that it is a wall of snowy thicket. The wheel tracks are under snow. Pixel-level detail and colours as in the attached picture. No trees around it, no road, nothing else. Flat plain grey background. No text, no border, no outline."
+    },
+    "road-growth-ns-winter": {
+      "like": "road-growth-ns",
+      "background": "transparent",
+      "prompt": "The attached picture shows a thing from our game that lies across a dirt road and closes it, cut out on a flat background. Paint the very same thing again, same outline, same place and size in the picture, every part where it is, now in winter without snow: no green leaf is left. The brambles are a dense tangle of bare red-brown and grey stems, the ferns and goldenrod are dead, bent and straw-brown, and the slender birches are bare with fine dark twigs. Just as dense as before: nobody gets through. Pixel-level detail and colours as in the attached picture. No trees around it, no road, nothing else. Flat plain grey background. No text, no border, no outline."
+    },
+    "road-growth-we-winter": {
+      "like": "road-growth-we",
+      "background": "transparent",
+      "prompt": "The attached picture shows a thing from our game that lies across a dirt road and closes it, cut out on a flat background. Paint the very same thing again, same outline, same place and size in the picture, every part where it is, now in winter without snow: no green leaf is left. The brambles are a dense tangle of bare red-brown and grey stems, the ferns and goldenrod are dead, bent and straw-brown, and the slender birches are bare with fine dark twigs. Just as dense as before: nobody gets through. Pixel-level detail and colours as in the attached picture. No trees around it, no road, nothing else. Flat plain grey background. No text, no border, no outline."
+    },
+    "road-stumps": {
+      "like": "road-growth-ns",
+      "background": "transparent",
+      "prompt": "The attached picture shows young growth over an old track from our game, cut out on a flat background. Somebody has cut a way through it. Paint only what is left at the side of the way, six separate small groups in two rows of three with wide empty space between them, none touching another: each group is two or three thin, freshly cut birch stumps, ankle to knee high, with pale cut tops, with a few cut bramble stems and one or two ferns at the foot, each group different. Same scale and drawing as in the attached picture, seen from the same height at the same slant, light from the upper left. Pixel-level detail and colours as in the attached picture. No trees around it, no road, nothing else. Flat plain grey background. No text, no border, no outline."
+    }
+  }
+}

@@ -312,7 +312,7 @@ func landInUse(w *World, keep Area) error {
 	off := func(p TilePos) bool { return !keep.Has(p.X, p.Y) }
 	var what []string
 	for id, o := range w.VillageObjects {
-		if o == nil {
+		if o == nil || o.RoadBlockage() != "" { // it goes by itself when its road is not there
 			continue
 		}
 		at := o.Pos.Tile()

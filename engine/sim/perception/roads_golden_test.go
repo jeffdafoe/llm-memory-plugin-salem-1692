@@ -80,6 +80,25 @@ func init() {
 				return snap
 			},
 		},
+		"road_washed_out_in_front_of_him": {
+			"LLM-1629. The same place, and a brook has torn the road away there.",
+			func() *sim.Snapshot {
+				snap := roadScene("", false, nil)
+				snap.Huddles = nil
+				m := snap.Actors[sightMoses]
+				m.InsideStructureID, m.CurrentHuddleID = "", ""
+				m.Pos = sim.TilePos{X: sim.StartArea().X + 3, Y: -20}
+				snap.BlockedRoads = map[sim.VillageObjectID]sim.RoadBlockKind{roadSign: sim.RoadWashout}
+				return snap
+			},
+		},
+		"road_snowed_in_and_he_is_asked_to_clear_it": {
+			"LLM-1629. Gideon Marsh asks Moses to clear the road with him. Moses heard that a drift lies on it.",
+			func() *sim.Snapshot {
+				return roadScene("They say the Ipswich road is shut. Come and clear it with me, the town will surely pay you.", false,
+					&sim.RoadNews{Told: true, AsOf: roadAgo(4 * time.Hour), ChangedAt: roadAgo(5 * time.Hour), Block: sim.RoadSnowdrift})
+			},
+		},
 	} {
 		perceptionScenarios = append(perceptionScenarios, perceptionScenario{
 			name: name, summary: "LLM-1545: " + c.summary,
@@ -165,5 +184,38 @@ func TestNoSignNoRoads(t *testing.T) {
 		if text := combinedPrompt(Render(Build(snap, sightMoses, nil), DefaultRenderConfig())); strings.Contains(text, "roads to other villages") {
 			t.Errorf("%s: the section is there", name)
 		}
+	}
+}
+
+// What lies on a closed road (LLM-1629): at the sign as one sees it, and in few words for
+// whoever is not there. Nobody can clear it, and nobody is paid to.
+func TestRoadBlockageLines(t *testing.T) {
+	const tail = "\nNobody can go to that village by this road or come from there, for it is as bad for miles further out. " +
+		"All the shovels of this village would make no mark on it, and nobody here is paid to try."
+	section := func(snap *sim.Snapshot) string {
+		_, after, _ := strings.Cut(combinedPrompt(Render(Build(snap, sightMoses, nil), DefaultRenderConfig())), "## The roads to other villages\n")
+		after, _, _ = strings.Cut(after, "\n\n")
+		return after
+	}
+	for _, kind := range []sim.RoadBlockKind{sim.RoadWashout, sim.RoadSnowdrift, sim.RoadMire} {
+		snap := roadScene("", false, nil)
+		snap.BlockedRoads = map[sim.VillageObjectID]sim.RoadBlockKind{roadSign: kind}
+		m := snap.Actors[sightMoses]
+		m.InsideStructureID, m.CurrentHuddleID, m.Pos = "", "", sim.TilePos{X: sim.StartArea().X + 3, Y: -20}
+		if got, want := section(snap), "- You are at the signpost of the Ipswich road. It says: \"Ipswich Road.\" The Ipswich road is impassable. "+kind.Scene()+tail; got != want {
+			t.Errorf("at the sign:\n%s\nwant\n%s", got, want)
+		}
+		// He was there this morning. What lies there now he has not seen.
+		snap = roadScene(roadQuestion, false, &sim.RoadNews{AsOf: roadAgo(3 * time.Hour), Block: kind})
+		snap.BlockedRoads = map[sim.VillageObjectID]sim.RoadBlockKind{roadSign: sim.RoadGrowth}
+		if got, want := section(snap), "- The Ipswich road leaves the village to the west. You saw at its signpost this morning that it is impassable. "+kind.Short()+tail; got != want {
+			t.Errorf("asked:\n%s\nwant\n%s", got, want)
+		}
+	}
+	snap := roadScene(roadQuestion, false, nil)
+	snap.KnownVillages[ipswichID] = sim.KnownVillage{Name: "Ipswich", NoRoad: true}
+	snap.BlockedRoads = map[sim.VillageObjectID]sim.RoadBlockKind{roadSign: sim.RoadGrowth}
+	if got, want := section(snap), "- There is no road to Ipswich yet. A signpost for it stands in the west, and nobody can go there or come from there. "+sim.RoadGrowth.Short()+tail; got != want {
+		t.Errorf("no road yet:\n%s\nwant\n%s", got, want)
 	}
 }

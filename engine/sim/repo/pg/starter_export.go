@@ -256,7 +256,7 @@ func starterScope(ctx context.Context, tx pgx.Tx) (*sim.Terrain, starterWords, e
 		"{objects}", `(WITH RECURSIVE fit AS (
 				SELECT o.id, o.attached_to FROM public.village_object o JOIN public.asset oa ON oa.id = o.asset_id
 				 WHERE (o.asset_id IN {assets} OR o.asset_id IN `+boughtTree+`)
-				   AND o.expires_at IS NULL AND oa.category <> 'debris' AND NOT 'road_obstacle' = ANY (o.tags)
+				   AND o.expires_at IS NULL AND oa.category NOT IN ('debris', 'road-blockage') AND NOT 'road_obstacle' = ANY (o.tags)
 				   AND (COALESCE(o.owner_actor_id, '') = '' OR o.owner_actor_id IN (SELECT id::text FROM public.actor WHERE id IN {actors}))
 			), kept AS (
 				SELECT id FROM fit WHERE attached_to IS NULL
