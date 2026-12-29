@@ -39,6 +39,21 @@ func (p *TickWorkerPool) worker(ctx context.Context) {
 	}
 }
 
+// guestWorker runs the turns of the guests (LLM-1549), like worker.
+func (p *TickWorkerPool) guestWorker(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case job := <-p.guestJobs:
+			if ctx.Err() != nil {
+				return
+			}
+			p.runJob(ctx, job)
+		}
+	}
+}
+
 // maxPlayerRun bounds the player lane's precedence (LLM-723): after this many
 // player turns in a row, a waiting village turn runs next. One player line
 // wakes every NPC in the room, all in the player lane, so unbounded

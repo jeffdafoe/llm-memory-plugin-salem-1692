@@ -87,7 +87,7 @@ func TestHarness_PersistTickToolResults_OnSuccess(t *testing.T) {
 		{Role: llm.RoleAssistant, ToolCalls: []llm.RawToolCall{{ID: "c-move", Name: "move_to"}}},
 		{Role: llm.RoleTool, ToolCallID: "c-move", Content: "[ok]"},
 	}
-	h.persistTickToolResults(context.Background(), "zbbs-josiah", "scene-x", "sc-conv-x",
+	h.persistTickToolResults(context.Background(), h.client, "zbbs-josiah", "scene-x", "sc-conv-x",
 		transcript, sim.TickStatusSuccess)
 
 	persists := client.PersistRequests()
@@ -136,7 +136,7 @@ func TestHarness_PersistTickToolResults_GateMatrix(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			client := llm.NewFakeClient()
 			h, _ := newTestHarness(t, client, 0, 0)
-			h.persistTickToolResults(context.Background(), "zbbs-josiah", "scene-x", "sc-conv-x",
+			h.persistTickToolResults(context.Background(), h.client, "zbbs-josiah", "scene-x", "sc-conv-x",
 				transcript, tc.status)
 			got := len(client.PersistRequests())
 			want := 0

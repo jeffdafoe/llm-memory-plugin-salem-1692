@@ -616,6 +616,17 @@ func (l *Link) ping(ctx context.Context, conn *websocket.Conn) error {
 // waits, so the world's goroutine may call it. body becomes JSON, on the caller's time. A
 // nil Link is a village without a connection.
 func (l *Link) Send(villageID, kind string, body any) (id string, err error) {
+	return l.send(villageID, kind, wire.Random(8), body)
+}
+
+// Reply is Send for the answer to a message: it gets the id of that message. So the one who
+// waits for it knows it, and the coordinator can see how long it took (LLM-1549).
+func (l *Link) Reply(to wire.Message, kind string, body any) error {
+	_, err := l.send(to.From, kind, to.ID, body)
+	return err
+}
+
+func (l *Link) send(villageID, kind, id string, body any) (string, error) {
 	s, session := l.roadTo(villageID)
 	if s == nil {
 		return "", ErrImpassable
@@ -624,7 +635,6 @@ func (l *Link) Send(villageID, kind string, body any) (id string, err error) {
 	if err != nil {
 		return "", err
 	}
-	id = wire.Random(8)
 	frame, err := wire.Encode(wire.Send{Type: wire.TypeSend, To: villageID, Session: session, ID: id, Kind: kind, Body: data})
 	if err != nil {
 		return "", err

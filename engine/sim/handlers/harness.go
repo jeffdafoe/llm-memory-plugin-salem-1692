@@ -100,6 +100,10 @@ type HarnessConfig struct {
 	// him and is not there (own_trades.go, LLM-1601). Nil = never.
 	OwnTrades OwnTradesReader
 
+	// MindRoad leads to the minds of the guests from other villages, who think at home
+	// (guest_mind.go, LLM-1549). Nil in a village without a link, which has no guests.
+	MindRoad MindRoad
+
 	// Clock is injectable for tests. Zero → time.Now.
 	Clock func() time.Time
 }
@@ -139,6 +143,8 @@ type Harness struct {
 
 	// ownTrades reads a villager's own trades (own_trades.go, LLM-1601); nil = never.
 	ownTrades OwnTradesReader
+
+	mindRoad MindRoad // guest_mind.go, LLM-1549
 
 	clock func() time.Time
 }
@@ -184,6 +190,7 @@ func NewHarness(cfg HarnessConfig) (*Harness, error) {
 		ownNotes:                cfg.OwnNotes,
 		ownNotesSeen:            newOwnNotesTracker(),
 		ownTrades:               cfg.OwnTrades,
+		mindRoad:                cfg.MindRoad,
 		clock:                   clk,
 	}, nil
 }
@@ -406,7 +413,8 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 	// history loader (chat_messages.scene_id filter) sees a coherent
 	// conversation across iterations. Model is the actor's VA slug.
 	sceneID := llm.NewSceneID()
-	model := actor.LLMAgent
+	client, model, endMind := h.mindFor(ctx, w, job, actor)
+	defer endMind()
 	// ZBBS-HOME-397: the conversation_id grouping key, threaded alongside the
 	// per-tick sceneID so memory-api can group the whole exchange under one
 	// conversation in the admin chat viewer (see conversationIDFromPayload).
@@ -439,7 +447,7 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 	// presence of trailing tool messages, so spurious exits skip the
 	// call. See engine/sim/llm/memapi package doc.
 	defer func() {
-		h.persistTickToolResults(ctx, model, sceneID, conversationID, transcript, result.TerminalStatus)
+		h.persistTickToolResults(ctx, client, model, sceneID, conversationID, transcript, result.TerminalStatus)
 	}()
 
 	// --- iteration loop ---
@@ -649,7 +657,7 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 			return result
 		}
 
-		resp, err := h.client.Complete(ctx, llm.Request{
+		resp, err := client.Complete(ctx, llm.Request{
 			Model:            model,
 			SceneID:          sceneID,
 			ConversationID:   conversationID,
@@ -3050,6 +3058,7 @@ func truncateUTF8(s string, max int) string {
 
 func (h *Harness) persistTickToolResults(
 	ctx context.Context,
+	client llm.Client,
 	model, sceneID, conversationID string,
 	transcript []llm.Message,
 	status sim.TickTerminalStatus,
@@ -3063,7 +3072,7 @@ func (h *Harness) persistTickToolResults(
 	default:
 		return
 	}
-	persister, ok := h.client.(llm.ToolResultPersister)
+	persister, ok := client.(llm.ToolResultPersister)
 	if !ok {
 		return
 	}

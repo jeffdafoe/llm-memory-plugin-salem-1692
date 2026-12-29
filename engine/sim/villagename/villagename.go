@@ -71,3 +71,11 @@ func ParseID(raw string) (string, error) {
 	}
 	return id, nil
 }
+
+// Slug is the name of the village in a path: "Martha's Vineyard" is "marthas-vineyard". In a
+// villager's notes villages/<slug>/ is all that he has from there (LLM-1548). It must be the
+// name that llm-memory-api gives to that folder (VillageSlug in its package sim), or a search
+// in the notes of that village does not find it. name must be one that Parse returned.
+func Slug(name string) string {
+	return strings.NewReplacer("'", "", " ", "-").Replace(strings.ToLower(name))
+}

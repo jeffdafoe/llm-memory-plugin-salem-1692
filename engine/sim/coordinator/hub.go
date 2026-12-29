@@ -461,6 +461,7 @@ func (h *hub) deliver(from *village, m wire.Send, frame []byte) (refusal string)
 	h.diary.count(from, numSentBytes, len(frame))
 	h.diary.countRoad(on, numMessages, 1)
 	h.diary.countRoad(on, numBytes, len(frame))
+	h.countMind(on, from, record)
 	if at < 0 {
 		to.queues = append(to.queues, q)
 	}

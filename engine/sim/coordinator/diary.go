@@ -102,6 +102,11 @@ const (
 	// A village cannot tell these two for villagers and players apart.
 	numJourneysRefused = "journeys_refused"
 	numJourneysOverdue = "journeys_overdue" // over without a word from the other village
+	// of the home village, whose villager thinks at home while he is away (minds.go)
+	numMindCalls   = "mind_calls"
+	numMindAnswers = "mind_answers"
+	numMindMs      = "mind_ms" // of all answers together
+	numMostMindMs  = "most_mind_ms"
 	// of a road
 	numOpen     = "open_seconds"
 	numShut     = "impassable_seconds"
