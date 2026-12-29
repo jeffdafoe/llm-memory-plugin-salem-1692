@@ -505,7 +505,7 @@ func makeRecallHandler(searcher llm.MemorySearcher) ObservationFn {
 		// What he has learned answers first (LLM-1409). Pure matching over facts the
 		// harness built from this tick's snapshot; no I/O. These are the actor's own
 		// engine facts, not notes, so they answer even with no memory partition.
-		known := matchRecallFacts(in.RecallFacts, in.RecallFacts.Names.SaidText(query))
+		known := append(matchVisitFacts(in, query), matchRecallFacts(in.RecallFacts, in.RecallFacts.Names.SaidText(query))...)
 		namespace := strings.TrimSpace(in.LLMMemoryAgent)
 		if namespace == "" || !in.MemoryHasPartition {
 			// No memory partition (decorative / PC, or a shared-VA actor whose

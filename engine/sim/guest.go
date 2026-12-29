@@ -206,7 +206,10 @@ func (in GuestArrival) check(w *World) (GuestArrival, error) {
 		return bad("his id at home: %v", err)
 	}
 	in.Mark.HomeActorID = ActorID(home)
-	if in.Mark.Trip, err = ParseVillageID(in.Mark.Trip); err != nil {
+	if in.Mark.Trip, err = ParseVillageID(in.Mark.Trip); err == nil && in.Mark.Trip == neverHere {
+		err = errors.New("no trip")
+	}
+	if err != nil {
 		return bad("the id of the trip: %v", err)
 	}
 	in.Name = strings.TrimSpace(in.Name)
@@ -287,6 +290,7 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 		if a != nil && (a.Guest == nil || a.Away == nil || a.Away.Status != AwayLeft) {
 			return nil, ErrNotAGuest
 		}
+		w.nameElsewhereIsFree(guestName(in.Name, in.Mark.VillageName), id) // hearsay gives way
 		if err := in.hasRoomForName(w, id); err != nil {
 			return nil, err
 		}
@@ -305,7 +309,7 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 		if kind != KindPC { // a player goes home when he likes
 			in.Mark.Visit.LeavesOn = guestLeavesOn(w, now, in.Nights)
 		}
-		if a != nil {
+		if a != nil && !a.Guest.NeverHere() {
 			in.Mark.Visit.Count = max(a.Guest.Visit.Count, 1) + 1
 		}
 		if a == nil {
@@ -316,6 +320,9 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 		a.Guest, a.DisplayName, a.SpriteID, a.LLMAgent = &in.Mark, name, in.Sprite, ""
 		a.Kind, a.LoginUsername, a.GuestSession = kind, login, ""
 		a.Wearing, a.LanternLitUntil, a.LanternCandleLeft = nil, time.Time{}, 0 // of his last visit
+		if kind != KindPC {
+			a.setVisit(VillageVisit{Trip: in.Mark.Trip, VillageID: in.Mark.VillageID, VillageName: in.Mark.VillageName, Began: in.Mark.Visit.Since})
+		}
 		clearStateOfBeingHere(a)
 		fillMissingNeeds(a)
 		a.Coins, a.Inventory = in.Coins, map[ItemKind]int{}
@@ -339,7 +346,9 @@ func GuestLeaves(id ActorID, now time.Time) Command {
 		if a == nil || a.Guest == nil {
 			return nil, ErrNotAGuest
 		}
+		ended := now
 		if a.isAway(AwayHeld) {
+			ended = a.Away.Since // since then he has heard nothing
 			// Into the village for this one command, so that he leaves as everybody does and
 			// whoever has an order or a job with him gets what is due.
 			delete(w.AwayActors, id)
@@ -352,6 +361,7 @@ func GuestLeaves(id ActorID, now time.Time) Command {
 		a.Away = packUp(a, a.Coins, maps.Clone(a.Inventory), now)
 		a.Away.Status = AwayLeft
 		a.GuestSession = ""
+		a.endVisit(a.Guest.Trip, ended)
 		w.AwayActors[id] = a
 		log.Printf("sim/guest: %s (%s) goes home", a.DisplayName, id)
 		return w.awayPerson(a), nil

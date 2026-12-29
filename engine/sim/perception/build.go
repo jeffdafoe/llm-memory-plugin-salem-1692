@@ -187,6 +187,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.SelfTraveler = buildTravelerSelf(snap, actorID, actorSnap)
 	p.Guest = buildGuestScene(snap, actorID, actorSnap)
 	p.Warrants = guestPaceAsOfNow(p.Warrants, p.Guest)
+	p.Homecoming = buildHomecoming(snap, actorSnap)
 	p.WarrantPlaceNames = buildWarrantPlaceNames(snap, p.Warrants)
 	p.WarrantPlaceKeepers = buildWarrantPlaceKeepers(snap, p.Warrants)
 	p.EatHereKinds = buildEatHereKinds(snap)

@@ -1,8 +1,11 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"log"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -90,19 +93,26 @@ func (h *Harness) ownNotesFor(ctx context.Context, snap *sim.Snapshot, actorID s
 
 	// People he was already looked up for, as long as they are still here.
 	people := map[sim.ActorID]struct{}{}
-	var names []string
+	// By the folder of the notes: those about a guest from Beverly are in the folder of
+	// Beverly, as recall has it (memoryFolder, LLM-1550).
+	names, found := map[string][]string{}, 0
 	for _, m := range company {
 		if _, known := seen.people[m.ID]; known {
 			people[m.ID] = struct{}{}
 			continue
 		}
-		if len(names) < ownNotesMaxPeople {
+		if found < ownNotesMaxPeople {
 			people[m.ID] = struct{}{}
-			names = append(names, m.DisplayName)
+			folder := prefix
+			if there := snap.Actors[m.ID]; there != nil && there.Guest != nil {
+				folder = VisitFolder(prefix, there.Guest.VillageName)
+			}
+			names[folder] = append(names[folder], m.DisplayName)
+			found++
 		}
 	}
 	if place != "" && place != seen.place {
-		names = append(names, place)
+		names[prefix] = append(names[prefix], place)
 	}
 
 	shown := map[string]struct{}{}
@@ -111,12 +121,20 @@ func (h *Harness) ownNotesFor(ctx context.Context, snap *sim.Snapshot, actorID s
 	}
 	if len(names) > 0 {
 		searchCtx, cancel := context.WithTimeout(ctx, ownNotesTimeout)
-		hits, err := h.ownNotes.SearchOwnNotes(searchCtx, namespace, strings.Join(names, ", "), prefix+memorySubfolder, ownNotesSearchLimit)
+		var hits []llm.MemoryHit
+		for _, folder := range slices.Sorted(maps.Keys(names)) {
+			more, err := h.ownNotes.SearchOwnNotes(searchCtx, namespace, strings.Join(names[folder], ", "), folder+memorySubfolder, ownNotesSearchLimit)
+			if err != nil {
+				// He goes without. The turn is recorded all the same, so an outage costs
+				// one wait for each arrival and not one for each turn.
+				log.Printf("handlers: own notes for actor %q (ns %q): search: %v", actorID, namespace, err)
+				break
+			}
+			hits = append(hits, more...)
+		}
 		cancel()
-		if err != nil {
-			// He goes without. The turn is recorded all the same, so an outage costs
-			// one wait for each arrival and not one for each turn.
-			log.Printf("handlers: own notes for actor %q (ns %q): search: %v", actorID, namespace, err)
+		if len(names) > 1 {
+			slices.SortStableFunc(hits, func(x, y llm.MemoryHit) int { return cmp.Compare(y.Similarity, x.Similarity) })
 		}
 		for _, hit := range hits {
 			if len(notes) == ownNotesPerTurn {

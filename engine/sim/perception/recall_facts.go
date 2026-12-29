@@ -41,8 +41,8 @@ type RecallFacts struct {
 	// Names are how the actor says the names of people, when he is a guest from another
 	// village (LLM-1544), and nil for everybody else. The facts have the names of the world.
 	Names *sim.ReaderNames
-	// Here is the name of this village when somebody of another one is here or has been, and
-	// "" otherwise. With it, recall keeps "John Ellis" and "John Ellis of Salem" apart.
+	// Here is the name of this village when it knows of another one, and "" otherwise. With it,
+	// recall keeps "John Ellis" and "John Ellis of Salem" apart.
 	Here string
 	// Village is the name of the village he lives in, and Villages are the others that a
 	// question of his can be about (LLM-1550).
@@ -97,12 +97,44 @@ func BuildRecallFacts(snap *sim.Snapshot, subjectID sim.ActorID) RecallFacts {
 	return RecallFacts{
 		Names:      sim.NamesSeenBy(snap, subjectID),
 		Here:       hereWithGuests(snap),
+		Village:    sim.VillageNameOr(snap.VillageName),
+		Villages:   otherVillages(snap),
 		Dealings:   recallDealings(snap, subjectID, subject, nouns),
 		People:     recallPeople(snap, subjectID, subject),
 		Places:     recallPlaces(snap, subjectID, subject, nouns),
 		Purchases:  BuildRecallPurchases(snap, subjectID),
 		PlaceNames: villagePlaceNames(snap),
 	}
+}
+
+// AsSeen returns the facts of a guest in the names that he knows, for his home, where recall
+// runs (LLM-1550). For everybody else they are as they were.
+func (f RecallFacts) AsSeen() RecallFacts {
+	names := f.Names
+	if names == nil {
+		return f
+	}
+	facts := func(from []RecallFact) []RecallFact {
+		out := make([]RecallFact, len(from))
+		for i, x := range from {
+			out[i] = RecallFact{Text: names.SeenText(x.Text), Person: names.Seen(x.Person), Places: x.Places}
+		}
+		return out
+	}
+	f.Names, f.Here = nil, ""
+	f.Dealings, f.Places = facts(f.Dealings), facts(f.Places)
+	people := make([]RecallPerson, len(f.People))
+	for i, p := range f.People {
+		people[i] = RecallPerson{Name: names.Seen(p.Name), Known: p.Known, Text: names.SeenText(p.Text)}
+	}
+	f.People = people
+	bought := make([]RecallPurchase, len(f.Purchases))
+	for i, p := range f.Purchases {
+		p.Of = names.SeenText(p.Of)
+		bought[i] = p
+	}
+	f.Purchases = bought
+	return f
 }
 
 // Elsewhere reports whether the words from i on say that the person who was named before
@@ -117,17 +149,34 @@ func (f RecallFacts) Elsewhere(words []string, i int) bool {
 	return len(after) < len(here) || !slices.Equal(after[:len(here)], here)
 }
 
-// hereWithGuests is RecallFacts.Here.
-func hereWithGuests(snap *sim.Snapshot) string {
+// otherVillages is every other village of which this one knows, by name: a question can be
+// about each of them.
+func otherVillages(snap *sim.Snapshot) []string {
+	var out []string
+	for _, v := range snap.KnownVillages {
+		out = append(out, v.Name)
+	}
 	for _, a := range snap.Actors {
 		if a != nil && a.Guest != nil {
-			return sim.VillageNameOr(snap.VillageName)
+			out = append(out, a.Guest.VillageName)
 		}
 	}
 	for _, p := range snap.Away {
 		if p.Guest != nil {
-			return sim.VillageNameOr(snap.VillageName)
+			out = append(out, p.Guest.VillageName)
 		}
+		if p.Trip != nil {
+			out = append(out, p.Trip.VillageName)
+		}
+	}
+	slices.Sort(out)
+	return slices.DeleteFunc(slices.Compact(out), func(name string) bool { return name == "" })
+}
+
+// hereWithGuests is RecallFacts.Here.
+func hereWithGuests(snap *sim.Snapshot) string {
+	if len(otherVillages(snap)) > 0 {
+		return sim.VillageNameOr(snap.VillageName)
 	}
 	return ""
 }

@@ -98,7 +98,7 @@ const (
 var JourneyKinds = []string{
 	journeyGuest, journeyLeased, journeyCarried, journeyClosed, journeyRecall, journeyLease,
 	journeyIn, journeyRefused, journeyCarries, journeyBack, journeyAskTerms, journeyTerms,
-	journeyDoor, journeyDoorOpen,
+	journeyDoor, journeyDoorOpen, VisitDayHad,
 }
 
 // JourneyBody is the body of every message. Each kind uses a part of it. What comes from
@@ -131,6 +131,8 @@ type JourneyBody struct {
 	Newest  int64 `json:"newest,omitempty"`
 	// Reason is why he is refused, one of the Refused words of journey_host.go.
 	Reason string `json:"reason,omitempty"`
+	// Day is the day of a visit that is saved at home: visit_day_had (visit_days.go).
+	Day string `json:"day,omitempty"`
 
 	// journey_terms: what a guest may bring.
 	Kinds    []ItemKind `json:"kinds,omitempty"`
@@ -165,9 +167,11 @@ type tripKey struct{ village, trip string }
 
 // journeys is what the world keeps of the journeys, in memory only. World goroutine.
 type journeys struct {
-	// saved is the people of the last good save who are on a journey: our own, the guests
-	// who are here, and the guests who have left. They are copies, and nobody changes them.
-	saved map[ActorID]*Actor
+	// saved is the people of the last good save who are on a journey or were on one in the last
+	// days: our own, the guests who are here, and the guests who have left. They are copies, and
+	// nobody changes them. savedNumber is the number of that save.
+	saved       map[ActorID]*Actor
+	savedNumber int64
 	// began is the first time that anything was asked of the journeys in this process.
 	began    time.Time
 	sessions map[string]string    // the last known session of the road to a village
@@ -195,9 +199,13 @@ type journeys struct {
 	letIn   []time.Time // when guests came in, of the last 24 hours
 	carries map[tripKey]carried
 	silent  map[tripKey]mindSilence // see traveler_mind.go
-	leaving map[tripKey]time.Time   // when he goes, wherever he is then
-	doors   map[string]door         // by the hash of the code
-	answers map[string]answers      // by village
+	// today is the day of UTC as DaysToTell has last seen it, and todayFrom the number of the
+	// newest save then. Any later save has all of the days before.
+	today     string
+	todayFrom int64
+	leaving   map[tripKey]time.Time // when he goes, wherever he is then
+	doors     map[string]door       // by the hash of the code
+	answers   map[string]answers    // by village
 }
 
 // answersPerMinute is how many messages one village can make us say in a minute. All villages
@@ -272,12 +280,13 @@ func (a *Actor) isAway(status AwayStatus) bool {
 // guestKey is the trip on which a guest is, or was.
 func (a *Actor) guestKey() tripKey { return tripKey{a.Guest.VillageID, a.Guest.Trip} }
 
-// onJourney picks the people whom journeys.saved has.
+// onJourney picks the people whom journeys.saved has: those on a journey, and those whose visit
+// is not long ago.
 func onJourney(everybody ...map[ActorID]*Actor) map[ActorID]*Actor {
 	out := map[ActorID]*Actor{}
 	for _, people := range everybody {
 		for id, a := range people {
-			if a != nil && (a.Guest != nil || a.trip() != nil) {
+			if a != nil && (a.Guest != nil || a.trip() != nil || len(a.Visits) > 0) {
 				out[id] = a
 			}
 		}
@@ -291,7 +300,7 @@ func (w *World) loadJourneys() {
 	for id, a := range saved {
 		saved[id] = CloneActor(a)
 	}
-	w.journeys = journeys{saved: saved}
+	w.journeys = journeys{saved: saved, savedNumber: w.Environment.SaveNumber}
 }
 
 // JourneysSaved must run after each good save, with what was saved. It answers what waited
@@ -301,7 +310,7 @@ func JourneysSaved(cp *CheckpointSnapshot, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		j := w.journeysNow(now)
 		before := j.saved
-		j.saved = saved
+		j.saved, j.savedNumber = saved, cp.Environment.SaveNumber
 		var step JourneyStep
 		for _, id := range slices.Sorted(maps.Keys(before)) {
 			if t := before[id].trip(); t != nil && (saved[id].trip() == nil || saved[id].trip().ID != t.ID) {
@@ -315,6 +324,11 @@ func JourneysSaved(cp *CheckpointSnapshot, now time.Time) Command {
 			}
 			if is.Guest != nil && !is.isAway(AwayLeft) && (was == nil || was.Guest == nil || was.guestKey() != is.guestKey()) {
 				step.say(is.Guest.VillageID, journeyIn, JourneyBody{Trip: is.Guest.Trip})
+			}
+			for _, v := range is.Visits {
+				if i := was.visitOn(v.Trip); is.Guest == nil && v.Told != "" && (i < 0 || was.Visits[i].Told < v.Told) {
+					step.say(v.VillageID, VisitDayHad, JourneyBody{Trip: v.Trip, Day: v.Told})
+				}
 			}
 		}
 		w.sayWhatIsDue(now, &step)
@@ -362,7 +376,7 @@ func (w *World) hearJourney(from, kind string, body []byte, now time.Time) (Jour
 		return w.finishStep(step), nil
 	}
 	trip, err := ParseVillageID(b.Trip) // it has the rule for the shape of a UUID
-	if err != nil {
+	if err != nil || trip == neverHere {
 		return JourneyStep{}, fmt.Errorf("a %s without a trip", kind)
 	}
 	b.Trip = trip
@@ -371,6 +385,8 @@ func (w *World) hearJourney(from, kind string, body []byte, now time.Time) (Jour
 		w.homeHears(from, kind, b, now, &step)
 	case journeyGuest, journeyLeased, journeyCarried, journeyClosed, journeyRecall, journeyDoor:
 		w.hostHears(from, kind, b, now, &step)
+	case VisitDayHad:
+		w.hearDayHad(from, b, now)
 	default:
 		return JourneyStep{}, fmt.Errorf("a journey message of the kind %q", kind)
 	}

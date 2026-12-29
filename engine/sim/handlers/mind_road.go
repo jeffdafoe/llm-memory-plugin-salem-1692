@@ -56,6 +56,9 @@ const (
 	maxMindToolsN  = 80
 	maxMindResults = 64 // and the most tools that he calls in one answer
 	maxMindNear    = 8
+	maxMindKnows   = 40_000 // as JSON. A village of forty people has about 6000
+	maxKnowsN      = 200    // of each kind
+	maxKnowsSays   = 400    // characters in one line
 	maxNameUnits   = 100
 )
 
@@ -76,6 +79,34 @@ type MindCall struct {
 	Scene string     `json:"scene,omitempty"` // llm.Request.EphemeralContext
 	Tools []MindTool `json:"tools,omitempty"`
 	Near  []string   `json:"near,omitempty"` // llm.Request.NearbyPeople
+	// Knows is what he has learned in the host's village. His recall answers from it, as it does
+	// at home from what that village knows (LLM-1550). nil from an older host.
+	Knows *MindKnows `json:"knows,omitempty"`
+}
+
+// MindKnows is perception.RecallFacts in the names that he knows.
+type MindKnows struct {
+	Dealings   []MindFact     `json:"dealings,omitempty"`
+	People     []MindFact     `json:"people,omitempty"` // Person is his name
+	Places     []MindFact     `json:"places,omitempty"`
+	Bought     []MindPurchase `json:"bought,omitempty"`
+	PlaceNames []string       `json:"place_names,omitempty"`
+}
+
+// MindFact is a line that recall can say, and what calls it up.
+type MindFact struct {
+	Says   string   `json:"says,omitempty"`
+	Person string   `json:"person,omitempty"`
+	Known  bool     `json:"known,omitempty"` // of People: they know each other
+	Places []string `json:"places,omitempty"`
+}
+
+// MindPurchase is a perception.RecallPurchase.
+type MindPurchase struct {
+	Good    string   `json:"good"`
+	Pronoun string   `json:"pronoun"`
+	Of      string   `json:"of"`
+	Names   []string `json:"names"`
 }
 
 // MindResult is what one of his tools said.
@@ -170,6 +201,12 @@ func parseMindCall(body []byte, results bool) (MindCall, error) {
 	}
 	if size > maxMindTools {
 		return c, errMindTooBig
+	}
+	if c.Knows != nil {
+		// What he knows there is a help and no more: too much of it is left out.
+		if b, err := json.Marshal(c.Knows); err != nil || len(b) > maxMindKnows {
+			c.Knows = nil
+		}
 	}
 	for _, name := range c.Near {
 		if strings.TrimSpace(name) == "" || len(utf16.Encode([]rune(name))) > maxNameUnits {

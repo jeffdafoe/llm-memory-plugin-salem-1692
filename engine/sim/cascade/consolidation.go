@@ -93,6 +93,14 @@ func runConsolidationSweep(ctx context.Context, w *sim.World, client llm.Client)
 		case <-ticker.C:
 			w.BeatTicker("consolidation")
 			runOneSweep(ctx, w, client)
+		case <-w.ImpressionsWanted():
+			// A villager comes home from another village, and will be asked whom he met there
+			// (LLM-1550). A day of it has at most twenty people.
+			for range 4 {
+				if runOneSweep(ctx, w, client) < sim.ConsolidationsPerSweep {
+					break
+				}
+			}
 		}
 	}
 }
@@ -105,10 +113,10 @@ func runConsolidationSweep(ctx context.Context, w *sim.World, client llm.Client)
 // (a few NPCs) and would multiply LLM cost spikes.
 //
 // Honors ctx cancellation between candidates so a shutdown mid-sweep
-// returns promptly.
-func runOneSweep(ctx context.Context, w *sim.World, client llm.Client) {
+// returns promptly. Returns how many candidates it found.
+func runOneSweep(ctx context.Context, w *sim.World, client llm.Client) int {
 	if ctx.Err() != nil {
-		return
+		return 0
 	}
 	now := time.Now()
 	res, err := w.SendContext(ctx, sim.FindConsolidationCandidates(now, sim.ConsolidationsPerSweep))
@@ -116,19 +124,20 @@ func runOneSweep(ctx context.Context, w *sim.World, client llm.Client) {
 		if ctx.Err() == nil {
 			log.Printf("cascade/consolidation: find candidates: %v", err)
 		}
-		return
+		return 0
 	}
 	candidates, ok := res.([]sim.ConsolidationCandidate)
 	if !ok {
 		log.Printf("cascade/consolidation: find candidates returned %T, want []sim.ConsolidationCandidate", res)
-		return
+		return 0
 	}
 	for _, c := range candidates {
 		if ctx.Err() != nil {
-			return
+			break
 		}
 		consolidateOne(ctx, w, client, c)
 	}
+	return len(candidates)
 }
 
 // consolidateOne issues the LLM call for one candidate and applies

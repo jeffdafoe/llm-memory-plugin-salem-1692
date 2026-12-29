@@ -865,6 +865,9 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 	if err := r.loadAllAwayItems(ctx, out); err != nil {
 		return nil, err
 	}
+	if err := r.loadAllVisits(ctx, out); err != nil {
+		return nil, err
+	}
 	if err := r.loadAllJourneys(ctx, out); err != nil {
 		return nil, err
 	}
@@ -2310,7 +2313,10 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 	if err := saveAwayItems(ctx, tx, persisted); err != nil {
 		return err
 	}
-	return saveJourneys(ctx, tx, persisted)
+	if err := saveJourneys(ctx, tx, persisted); err != nil {
+		return err
+	}
+	return saveVisits(ctx, tx, persisted)
 }
 
 // deref unwraps a *string to its value or empty-string-on-nil. The

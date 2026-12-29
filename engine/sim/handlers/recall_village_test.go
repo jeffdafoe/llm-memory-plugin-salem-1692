@@ -27,11 +27,11 @@ func TestRecallVillages(t *testing.T) {
 		"prices in Beverly, Beverly Farms, Salem and St Johns": {"Beverly", "Beverly Farms", ""}, // no more than three searches
 		"": {""},
 	} {
-		if got := recallVillages(facts, query); !slices.Equal(got, want) {
+		if got := recallVillages(HandlerInput{RecallFacts: facts}, query); !slices.Equal(got, want) {
 			t.Errorf("recallVillages(%q) = %q, want %q", query, got, want)
 		}
 	}
-	if got := recallVillages(perception.RecallFacts{}, "Hannah Boggs of Beverly"); !slices.Equal(got, []string{""}) {
+	if got := recallVillages(HandlerInput{}, "Hannah Boggs of Beverly"); !slices.Equal(got, []string{""}) {
 		t.Errorf("a village that knows no other: %q", got)
 	}
 }

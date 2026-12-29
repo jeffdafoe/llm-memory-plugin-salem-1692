@@ -179,8 +179,8 @@ func FindConsolidationCandidates(at time.Time, limit int) Command {
 				ceiling bool
 			}
 			var all []entry
-			for _, actor := range w.Actors {
-				if actor.Kind != KindNPCShared {
+			for _, actor := range w.everybody() { // a villager on a journey has impressions too
+				if actor == nil || actor.Kind != KindNPCShared {
 					continue
 				}
 				// Transient-visitor skip: visitors are KindNPCShared but
@@ -202,6 +202,14 @@ func FindConsolidationCandidates(at time.Time, limit int) Command {
 					}
 					n := len(rel.SalientFacts)
 					if n == 0 {
+						continue
+					}
+					// Somebody of another village who is not here now (LLM-1550). All that was
+					// between them is known, so there is nothing to wait for: also with fewer
+					// facts, and on the day of the last impression. In the trials he mixed up
+					// the one of whom he had no impression.
+					if peer := w.AwayActors[peerID]; peer != nil && peer.Guest != nil && peer.isAway(AwayLeft) {
+						all = append(all, entry{actor: actor, peerID: peerID, rel: rel})
 						continue
 					}
 					// Dealing gate (LLM-434): skip a pair that has never carried a
@@ -331,8 +339,8 @@ func ApplyConsolidation(actorID, peerID ActorID, newSummary string, snapshotFact
 			if newSummary == "" {
 				return nil, fmt.Errorf("ApplyConsolidation: empty new summary for %q→%q", actorID, peerID)
 			}
-			actor, ok := w.Actors[actorID]
-			if !ok || actor == nil {
+			actor := w.anyActor(actorID)
+			if actor == nil {
 				return nil, fmt.Errorf("ApplyConsolidation: actor %q not found", actorID)
 			}
 			if actor.Kind != KindNPCShared {
@@ -398,8 +406,8 @@ func ApplyConsolidation(actorID, peerID ActorID, newSummary string, snapshotFact
 func ClearConsolidation(actorID, peerID ActorID, snapshotFacts []SalientFact, at time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
-			actor, ok := w.Actors[actorID]
-			if !ok || actor == nil {
+			actor := w.anyActor(actorID)
+			if actor == nil {
 				return nil, fmt.Errorf("ClearConsolidation: actor %q not found", actorID)
 			}
 			if actor.Kind != KindNPCShared {
@@ -421,9 +429,12 @@ func ClearConsolidation(actorID, peerID ActorID, snapshotFacts []SalientFact, at
 			}
 			rel.SalientFacts = rel.SalientFacts[n:]
 			if len(rel.SalientFacts) == 0 {
-				// No judgment, no fresh facts — drop the edge entirely.
-				delete(actor.Relationships, peerID)
-				return nil, nil
+				// No judgment, no fresh facts — drop the edge entirely. Unless he met this
+				// person in another village: at home he is asked whom he met (LLM-1550).
+				if peer := w.anyActor(peerID); peer == nil || peer.Guest == nil || len(actor.Visits) == 0 {
+					delete(actor.Relationships, peerID)
+					return nil, nil
+				}
 			}
 			// Facts landed during the LLM call: keep the row for the next
 			// sweep to judge, but clear the (now-absent) summary and stamp.

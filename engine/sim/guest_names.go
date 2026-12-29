@@ -61,12 +61,12 @@ func NamesSeenBy(snap *Snapshot, reader ActorID) *ReaderNames {
 	if snap == nil {
 		return nil
 	}
-	me := snap.Actors[reader]
-	if me == nil || me.Guest == nil {
+	from := guestIn(snap, reader)
+	if from == nil {
 		return nil
 	}
 	r := &ReaderNames{
-		home: me.Guest.VillageName, here: VillageNameOr(snap.VillageName),
+		home: from.VillageName, here: VillageNameOr(snap.VillageName),
 		seen: map[string]string{}, said: map[string]string{},
 	}
 	add := func(id ActorID, name string, guest *GuestMark, lives bool) {
@@ -74,7 +74,7 @@ func NamesSeenBy(snap *Snapshot, reader ActorID) *ReaderNames {
 			return
 		}
 		switch {
-		case guest != nil && guest.VillageID == me.Guest.VillageID:
+		case guest != nil && guest.VillageID == from.VillageID:
 			r.seen[name] = guest.bareName(name)
 			r.said[strings.ToLower(guest.bareName(name))] = name
 		case lives:
@@ -126,6 +126,19 @@ func NamesSeenBy(snap *Snapshot, reader ActorID) *ReaderNames {
 	r.seenRE = anyOf(r.seen, "")
 	r.saidRE = anyOf(r.said, "(?i)")
 	return r
+}
+
+// guestIn is the mark of a guest who is here or has gone home, or nil.
+func guestIn(snap *Snapshot, id ActorID) *GuestMark {
+	if a := snap.Actors[id]; a != nil {
+		return a.Guest
+	}
+	for _, p := range snap.Away {
+		if p.ID == id {
+			return p.Guest
+		}
+	}
+	return nil
 }
 
 // livesHere reports whether this is a person of the village, whose name gets "of Beverly"

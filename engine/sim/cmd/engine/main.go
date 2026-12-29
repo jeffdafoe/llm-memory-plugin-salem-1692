@@ -149,6 +149,10 @@ type runtime struct {
 	// goroutine (bound to worldCtx, waited at shutdown before the pool closes).
 	// Nil in the headless lifecycle test (mem-backed, no pg).
 	SimPush *simpush.Dispatcher
+	// VisitLog and VisitPush are for the days of a villager in another village (LLM-1550,
+	// village_days.go). Nil without a database, as SimPush.
+	VisitLog  visitLog
+	VisitPush visitPush
 	// RecipeWriter is the durable item_recipe upsert behind the operator-gated
 	// /umbilical/recipe/set route (LLM-97). run wires it via SetRecipeWriter when
 	// the umbilical control surface is enabled. Nil in the headless lifecycle
@@ -367,10 +371,9 @@ func main() {
 	// cursor, and POSTs each agentized actor's completed-day rows to
 	// llm-memory-api's /v1/sim/conversation-day. Authenticated as salem-engine
 	// with the same key the LLM client uses.
-	simPush := simpush.NewDispatcher(
-		pg.NewSimPushStore(pool),
-		simpush.NewHTTPPoster(llmMemoryURL, engineKey, world.Settings.Timezone),
-	)
+	dayLog := pg.NewSimPushStore(pool)
+	dayPoster := simpush.NewHTTPPoster(llmMemoryURL, engineKey, world.Settings.Timezone)
+	simPush := simpush.NewDispatcher(dayLog, dayPoster)
 
 	// vaBudgetHealth records which VAs the LLM boundary is currently refusing for
 	// cost-budget exhaustion (LLM-513). The memapi client feeds it at the Complete
@@ -416,6 +419,8 @@ func main() {
 		CourtRequests:       pg.NewCourtRequestsRepo(pool),
 		CourtCases:          pg.NewCourtCasesRepo(pool),
 		SimPush:             simPush,
+		VisitLog:            dayLog,
+		VisitPush:           dayPoster,
 		VillageLink:         newVillageLink(world, os.Getenv("COORDINATOR_URL"), os.Getenv("COORDINATOR_KEY")),
 	}
 
@@ -913,6 +918,10 @@ func run(rt runtime, stop stopSignals) error {
 		}
 		rt.World.RegisterTicker(sim.JourneyTicker, sim.JourneyTick)
 		var linkParts sync.WaitGroup
+		if rt.VisitLog != nil && rt.VisitPush != nil {
+			days := newDayKeeper(rt.World, rt.VillageLink, rt.VisitLog, rt.VisitPush) // before the link runs
+			linkParts.Go(func() { days.run(linkCtx) })
+		}
 		linkParts.Go(func() {
 			rt.VillageLink.Run(linkCtx)
 			minds.wait()

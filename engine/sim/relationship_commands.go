@@ -104,11 +104,7 @@ func recordInteractionFact(actorID, otherID ActorID, fact SalientFact) Command {
 				}
 				actor.Relationships[otherID] = rel
 			}
-			rel.SalientFacts = append(rel.SalientFacts, fact)
-			if len(rel.SalientFacts) > MaxSalientFactsPerRelationship {
-				rel.SalientFacts = rel.SalientFacts[1:]
-				rel.DroppedFactCount++
-			}
+			rel.addFact(fact)
 			rel.InteractionCount++
 			lastAt := at
 			rel.LastInteractionAt = &lastAt

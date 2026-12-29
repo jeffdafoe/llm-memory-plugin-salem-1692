@@ -60,7 +60,10 @@ type pushBody struct {
 	Actor      string      `json:"actor,omitempty"`
 	Day        string      `json:"day"`
 	Timezone   string      `json:"timezone"`
-	Events     []pushEvent `json:"events"`
+	// Village is the name of the other village for a day, or a part of one, that he was there
+	// (LLM-1548). llm-memory-api keeps it apart from his days at home.
+	Village string      `json:"village,omitempty"`
+	Events  []pushEvent `json:"events"`
 }
 
 // HTTPPoster POSTs day batches to llm-memory-api. Construct with NewHTTPPoster.
@@ -108,12 +111,27 @@ func NewHTTPPoster(baseURL, apiKey, timezone string) *HTTPPoster {
 // failures are real errors, so the dispatcher leaves the day's cursor un-stamped
 // and retries. Ported from v1's postSimDay.
 func (p *HTTPPoster) PostDay(ctx context.Context, agent, slugPrefix, actorName, day string, events []sim.SimDayEvent) error {
+	return p.post(ctx, agent, slugPrefix, actorName, day, "", events)
+}
+
+// PostVisitDay is PostDay for the hours of a day in another village. A villager who does not
+// dream is no error: nothing is kept of the day then, as of his days at home.
+func (p *HTTPPoster) PostVisitDay(ctx context.Context, agent, slugPrefix, actorName, day, village string, events []sim.SimDayEvent) error {
+	err := p.post(ctx, agent, slugPrefix, actorName, day, village, events)
+	if errors.Is(err, errSkippedNonSim) || errors.Is(err, errSkippedUnknown) {
+		return nil
+	}
+	return err
+}
+
+func (p *HTTPPoster) post(ctx context.Context, agent, slugPrefix, actorName, day, village string, events []sim.SimDayEvent) error {
 	body, err := json.Marshal(pushBody{
 		Agent:      agent,
 		SlugPrefix: slugPrefix,
 		Actor:      actorName,
 		Day:        day,
 		Timezone:   p.timezone,
+		Village:    village,
 		Events:     toWireEvents(events),
 	})
 	if err != nil {

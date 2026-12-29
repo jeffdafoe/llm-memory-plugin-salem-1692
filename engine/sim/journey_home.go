@@ -76,6 +76,9 @@ func (w *World) beginTrip(a *Actor, villageID string, nights int, now time.Time)
 	a.Away.Trip = &Trip{ID: newUUIDv4(), VillageID: villageID, VillageName: w.villageNamed(villageID), Nights: nights, HeardAt: now.UTC()}
 	j.unleased[a.Away.Trip.ID] = true
 	j.save = true
+	if isAgentNPC(a) { // a player remembers it himself
+		a.setVisit(VillageVisit{Trip: a.Away.Trip.ID, VillageID: villageID, VillageName: a.Away.Trip.VillageName, Began: now.UTC().Truncate(time.Microsecond)})
+	}
 	delete(j.ends, a.ID)
 	log.Printf("sim/journey: %s (%s) goes to %s, trip %s", a.DisplayName, a.ID, a.Away.Trip.VillageName, a.Away.Trip.ID)
 }
@@ -164,6 +167,9 @@ func (w *World) homeHears(from, kind string, b JourneyBody, now time.Time, step 
 		if days := j.began24[a.ID]; len(days) > 0 && t.Carries == 0 { // he has what he took, so this was no journey
 			j.began24[a.ID] = days[:len(days)-1]
 		}
+		if t.Carries == 0 {
+			a.dropVisit(t.ID)
+		}
 		w.comeHome(a, a.Away.Coins, a.Away.Pack, now)
 	case journeyCarries:
 		if b.Carries > t.Carries {
@@ -211,6 +217,10 @@ func (w *World) comeHome(a *Actor, coins int, pack []AwayGoods, now time.Time) {
 			fits = append(fits, g)
 		}
 	}
+	if j.unleased[t.ID] {
+		a.dropVisit(t.ID) // he was never there
+	}
+	a.endVisit(t.ID, now)
 	w.putBackHome(a, coins, fits, t.VillageID, now.UTC())
 	delete(j.answered, t.ID)
 	delete(j.unleased, t.ID)
@@ -251,6 +261,7 @@ func (w *World) endOverdue(a *Actor, now time.Time) {
 // which runs in every village.
 func (w *World) tendTravelers(now time.Time) {
 	w.tendPlayersOnTheRoad(now)
+	w.forgetOldVisits(now)
 	var overdue []*Actor
 	for _, a := range w.AwayActors {
 		t := a.trip()
