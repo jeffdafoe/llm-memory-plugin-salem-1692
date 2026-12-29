@@ -82,3 +82,34 @@ func TestIntegration_GuestPlayer(t *testing.T) {
 	}
 	v.save("after down and up")
 }
+
+// The session of a guest is saved with him, ends when he leaves, and its migration runs twice.
+func TestIntegration_GuestSession(t *testing.T) {
+	v := newAwayVillage(t)
+	in := guestArrival("Jeff Cole", awayJohn, firstTrip, 40)
+	in.Login = "jeff"
+	id := v.do(sim.GuestArrives(in, v.now)).(sim.ActorID)
+	hash := sim.SecretHash("a session")
+	v.w.Actors[id].GuestSession = hash
+	v.restart("with a session")
+	if got := v.w.AwayActors[id].GuestSession; got != hash {
+		t.Errorf("after a restart the session is %q", got)
+	}
+	v.do(sim.GuestLeaves(id, v.now))
+	v.save("he has gone")
+	if n := v.count(`SELECT count(*) FROM actor WHERE guest_session IS NOT NULL`); n != 0 {
+		t.Errorf("%d sessions are left", n)
+	}
+	dir, err := findMigrationsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"LLM-1552b-guest-session_down.sql", "LLM-1552b-guest-session_up.sql", "LLM-1552b-guest-session_up.sql"} {
+		sql, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.exec(string(sql))
+	}
+	v.restart("after down and up")
+}
