@@ -77,11 +77,12 @@ func (t *Tables) loadWishes(ctx context.Context, tx pgx.Tx) error {
 
 // setWishes stores all wishes of a village (rows of the table village), and makes and ends
 // the roads that follow from them. The key must still be the one that the village came with.
-func (s *Store) setWishes(ctx context.Context, v VillageRow, to []int64) error {
+// changed is false if the database had them already.
+func (s *Store) setWishes(ctx context.Context, v VillageRow, to []int64) (changed bool, err error) {
 	if to == nil {
 		to = []int64{} // nil would be NULL, and "not in NULL" is true for no row
 	}
-	return s.locked(ctx, func(tx pgx.Tx, stamp string) error {
+	err = s.locked(ctx, func(tx pgx.Tx, stamp string) error {
 		var name string
 		err := tx.QueryRow(ctx, `SELECT name FROM village WHERE id = $1 AND key_hash = $2`, v.Row, v.KeyHash).Scan(&name)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -98,7 +99,7 @@ func (s *Store) setWishes(ctx context.Context, v VillageRow, to []int64) error {
 		if err != nil {
 			return err
 		}
-		if gone.RowsAffected()+come.RowsAffected() == 0 {
+		if changed = gone.RowsAffected()+come.RowsAffected() > 0; !changed {
 			return nil
 		}
 		if err := settleSigns(ctx, tx, Actor{Name: "the village " + name}); err != nil {
@@ -108,6 +109,7 @@ func (s *Store) setWishes(ctx context.Context, v VillageRow, to []int64) error {
 		_, err = tx.Exec(ctx, `SELECT pg_notify($1, $2)`, changedChannel, stamp)
 		return err
 	})
+	return changed && err == nil, err
 }
 
 // settleSigns brings the roads in line with the wishes: all roads, because that is as cheap
@@ -306,8 +308,10 @@ func (h *hub) nextWishes(now time.Time) (*wishJob, time.Duration) {
 	return nil, wait
 }
 
-// triedWishes takes the end of a job. Only a change that was stored counts for the limit.
-func (h *hub) triedWishes(job *wishJob, err error, now time.Time) {
+// triedWishes takes the end of a job. Only a change that was stored counts for the limit:
+// not a failure, and not a list that the database had already. That happens when a refresh
+// brought the wishes from just before the last change.
+func (h *hub) triedWishes(job *wishJob, changed bool, err error, now time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	v := job.village
@@ -315,7 +319,10 @@ func (h *hub) triedWishes(job *wishJob, err error, now time.Time) {
 		v.again = now.Add(h.limits.wishRetry)
 		return
 	}
-	v.again = now.Add(v.wishAllowance.Spend(h.limits.wishCost, 1, h.limits.wishBurst, now))
+	v.again = now
+	if changed {
+		v.again = now.Add(v.wishAllowance.Spend(h.limits.wishCost, 1, h.limits.wishBurst, now))
+	}
 	v.wishes = job.to // the refresh that follows has the same
 	h.tellVillages()
 }
@@ -334,9 +341,9 @@ func (s *Server) keepWishes(ctx context.Context) {
 			continue
 		}
 		writing, cancel := context.WithTimeout(ctx, h.limits.wishWrite)
-		err := s.store.setWishes(writing, job.row, slices.Collect(maps.Keys(job.to)))
+		changed, err := s.store.setWishes(writing, job.row, slices.Collect(maps.Keys(job.to)))
 		cancel()
-		h.triedWishes(job, err, time.Now())
+		h.triedWishes(job, changed, err, time.Now())
 		if err != nil && ctx.Err() == nil {
 			log.Printf("coordinator: store where the signs of %s lead: %v. Trying again", job.row.Name, err)
 		}

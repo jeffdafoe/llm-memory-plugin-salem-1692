@@ -61,7 +61,9 @@ func (l *Link) keepWishing(ctx context.Context, conn *websocket.Conn, s *session
 						log.Printf("village link: our signs lead to %d villages, and the coordinator takes at most %d. It is not told of the change", len(now), wire.MaxWishes)
 					}
 					tooMany = true
-				case last == nil || !slices.Equal(now, last):
+				case last != nil && slices.Equal(now, last):
+					tooMany = false
+				default:
 					if err := l.wish(ctx, conn, now); err != nil {
 						return err
 					}

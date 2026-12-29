@@ -368,7 +368,7 @@ func TestSignsHaveALimit(t *testing.T) {
 		if job == nil {
 			return wait.String()
 		}
-		h.triedWishes(job, fails, now)
+		h.triedWishes(job, fails == nil, fails, now)
 		return fmt.Sprint(job.row.Name, " ", len(job.to))
 	}
 	if got := next(); got != "1h0m0s" {
@@ -490,8 +490,7 @@ func TestTheDatabaseIsSlowForSigns(t *testing.T) {
 	s.stored("Beverly>Salem Salem-Beverly/command")
 }
 
-// A list that waits is stored also when its village has gone. One that came with an old key
-// is not.
+// A list that waits is stored also when its village has gone.
 func TestAVillageGoesBeforeItsSignsAreStored(t *testing.T) {
 	t.Parallel()
 	s := startApart(t, func(l *limits) { l.wishWrite, l.wishRetry = 300*time.Millisecond, 10*time.Millisecond })
@@ -509,25 +508,36 @@ func TestAVillageGoesBeforeItsSignsAreStored(t *testing.T) {
 
 	s.stored("Salem>Beverly")
 	salem.noRoads()
+}
 
-	beverly = s.connect("Beverly")
-	beverly.signsTo("Salem")
-	s.stored(bothSigns)
-	s.change(func() (stamp string, err error) {
-		s.keys["Beverly"], stamp, err = s.store.Rekey(t.Context(), "Beverly")
-		return stamp, err
-	})
-	beverly.ended()
-	s.hub.mu.Lock()
-	for _, v := range s.hub.villages {
-		if v.Name == "Beverly" {
-			v.wants = nil // as if this had come just before the new key
+// A list that came with an old key is not stored, and the hub does not ask for it.
+func TestSignsWithAnOldKey(t *testing.T) {
+	h, a, b, _ := testHub(defaultLimits)
+	a.keyHash, a.village.KeyHash = []byte("old"), []byte("old")
+	h.wished(a, wire.Wishes{Villages: []string{b.id}})
+	a.village.KeyHash = []byte("new")
+	if job, _ := h.nextWishes(time.Now()); job != nil {
+		t.Errorf("the old key: %+v", job)
+	}
+	a.village.KeyHash = []byte("old")
+	if job, _ := h.nextWishes(time.Now()); job == nil {
+		t.Error("the right key: nothing is stored")
+	}
+
+	s := newStore(t)
+	invite(t, s, "Salem")
+	invite(t, s, "Beverly")
+	rows := load(t, s).Villages                // Beverly, Salem
+	for _, want := range []bool{true, false} { // the second time it is there already
+		if changed, err := s.setWishes(t.Context(), rows[1], []int64{rows[0].Row}); err != nil || changed != want {
+			t.Errorf("changed %v, want %v: %v", changed, want, err)
 		}
 	}
-	s.hub.mu.Unlock()
-	s.hub.wakeWishes()
-	if job, _ := s.hub.nextWishes(time.Now()); job != nil {
-		t.Errorf("a list that came with the old key is to be stored: %+v", job)
+	if _, _, err := s.Rekey(t.Context(), "Salem"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.setWishes(t.Context(), rows[1], nil); !errors.Is(err, errKeyGone) || len(load(t, s).Wishes) != 1 {
+		t.Errorf("with the old key: %v", err)
 	}
 }
 
