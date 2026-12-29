@@ -38,7 +38,10 @@ type service struct {
 	t    *testing.T
 	url  string
 	keys map[string]string
-	stop func() // ends the service and waits for it
+	// paints has, by the name of a village, its func(wire.Question) string: what follows the id
+	// in its answer to the question for its map. Without it, it does not answer that one.
+	paints sync.Map
+	stop   func() // ends the service and waits for it
 }
 
 // startService runs a coordinator with Salem, Beverly and Lynn, and roads from Salem to
@@ -197,6 +200,12 @@ func (s *service) connect(name string) *fakeVillage {
 				v.list.Store(&list)
 			case wire.TypeQuestion:
 				q := decode[wire.Question](s.t, frame)
+				if q.Question == wire.AskMap {
+					if paint, ok := s.paints.Load(name); ok {
+						_ = v.write(`{"type":"answer","id":"` + q.ID + `",` + paint.(func(wire.Question) string)(q) + `}`)
+					}
+					continue
+				}
 				v.asks <- q // first, so that who has the answer finds the question here
 				if says := v.says.Load(); says != nil {
 					_ = v.write(answerTo(q.ID, *says))

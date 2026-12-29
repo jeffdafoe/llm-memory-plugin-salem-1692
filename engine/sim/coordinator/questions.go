@@ -19,7 +19,8 @@ import (
 // question is one thing that can be asked.
 type question struct {
 	name string
-	most int // the most bytes of an answer
+	most int    // the most bytes of an answer
+	have string // wire.Question.Have
 	// read checks an answer and returns it in its own type, or false. It can be anything,
 	// because it comes from another server. It runs without the hub's lock, on the goroutine
 	// that reads the connection of that village.
