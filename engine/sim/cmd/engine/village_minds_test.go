@@ -18,6 +18,7 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/handlers"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagelink"
 )
 
 // recorder is on the line of a village, and keeps every byte that its engine receives from
@@ -113,6 +114,8 @@ func (h *travelersHome) Complete(ctx context.Context, req llm.Request) (llm.Resp
 	}
 	speaks := slices.ContainsFunc(req.Tools, func(t llm.ToolSpec) bool { return t.Name == "speak" })
 	switch {
+	case slow != nil: // for TestAMindOnTheWay: at once something that Beverly would hear
+		return do("speak", map[string]string{"text": noteSaid})
 	case !speaks || req.Messages[0].Role == llm.RoleTool:
 		return do("done", nil)
 	case round == 1:
@@ -265,12 +268,13 @@ func TestAVillagerThinksAtHome(t *testing.T) {
 			kept := slices.ContainsFunc(home.kept, func(p llm.PersistRequest) bool {
 				return p.Model == agent && p.SceneID == first.SceneID && p.Results[0].ID == "call_speak"
 			})
+			all := slices.Clone(home.kept)
 			home.mu.Unlock()
 			if kept {
 				break
 			}
 			if time.Now().After(late) {
-				t.Fatalf("what the last tool said to %s is not in his history: %+v", name, home.kept)
+				t.Fatalf("what the last tool said to %s is not in his history: %+v", name, all)
 			}
 		}
 	}
@@ -373,7 +377,11 @@ func TestAMindOnTheWay(t *testing.T) {
 			beverly.putSign(salem.id)
 			who, guest, _, _ := goes(t, salem, beverly, home, func(a *sim.Actor) bool { return a.Kind == sim.KindNPCStateful && a.Coins >= 3 })
 			beverly.meets(guest)
-			<-home.began
+			select {
+			case <-home.began:
+			case <-time.After(linkPatience):
+				t.Fatal("his agent is not asked")
+			}
 			thinks := func(w *sim.World) bool { return w.Actors[guest] != nil && w.Actors[guest].TickInFlight }
 			if !ask(beverly, func(w *sim.World) (bool, error) { return thinks(w), nil }) {
 				t.Fatal("no turn of his is on its way")
@@ -466,10 +474,16 @@ func TestMindKeeper_Lines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := &mindKeeper{home: home, waiting: map[string]waitingMind{}, lines: map[mindLine][]mindMessage{}}
+	// The road to Beverly is open in the session "s".
+	open := villagelink.Status{Roads: []wire.Road{{VillageID: "beverly", Open: true, Session: "s"}}}
+	k := &mindKeeper{
+		home: home, waiting: map[string]waitingMind{}, lines: map[mindLine][]mindMessage{},
+		status: func() (villagelink.Status, <-chan struct{}) { return open, nil },
+	}
+	session := "s"
 	call := func(trip, turn string) {
 		body, _ := json.Marshal(handlers.MindCall{Trip: strings.Repeat(trip, 8) + "-0000-4000-8000-000000000000", Turn: turn, Reads: "a"})
-		k.called(t.Context(), wire.Message{From: "beverly", Kind: wire.MindCall, Body: body})
+		k.called(t.Context(), wire.Message{From: "beverly", Session: session, Kind: wire.MindCall, Body: body})
 	}
 	call("1", "a")
 	for { // until it is worked on, and the line is empty again
@@ -491,6 +505,9 @@ func TestMindKeeper_Lines(t *testing.T) {
 	if got := <-done; got != "2a" {
 		t.Errorf("%s: the other trip waits", got)
 	}
+	// From before the road was shut and opened again: it is not worked on.
+	session = "older"
+	call("3", "a")
 	close(holds)
 	k.wait()
 	close(done)

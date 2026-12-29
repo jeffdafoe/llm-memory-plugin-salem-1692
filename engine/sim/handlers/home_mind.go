@@ -126,14 +126,24 @@ func (h *HomeMind) Answer(ctx context.Context, village string, body []byte) Mind
 		answer.Problem = mindBad
 		return answer
 	}
-	resp, err := h.think(ctx, who, call)
+	// there looks if he is still there, which costs nothing. He may have come home meanwhile,
+	// or been called home.
+	there := func() error {
+		_, err := h.find(ctx, village, call.Trip, call.Turn, true)
+		return err
+	}
+	resp, err := h.think(ctx, who, call, there)
+	var refusal sim.MindRefusal
+	if errors.As(err, &refusal) {
+		answer.Problem = string(refusal)
+		return answer
+	}
 	if err != nil {
 		answer.Problem = mindProblem(ctx, err)
 		log.Printf("handlers: the mind of %s in %s: %v", who.Self.DisplayName, who.Village, err)
 		return answer
 	}
-	// He may have come home meanwhile, or been called home.
-	if _, err := h.find(ctx, village, call.Trip, call.Turn, true); err != nil {
+	if err := there(); err != nil {
 		answer.Problem = refusalWord(err)
 		return answer
 	}
@@ -160,7 +170,7 @@ func refusalWord(err error) string {
 
 // think asks his agent until he does something, and does recall and memorize on the way. The
 // calls in the answer are those for the other village.
-func (h *HomeMind) think(ctx context.Context, who sim.TravelerMind, call MindCall) (llm.Response, error) {
+func (h *HomeMind) think(ctx context.Context, who sim.TravelerMind, call MindCall, stillThere func() error) (llm.Response, error) {
 	self := who.Self
 	scene := call.Scene
 	if remembers := perception.TravelerRemembers(who.Snap, self, call.Near); remembers != "" {
@@ -217,6 +227,9 @@ func (h *HomeMind) think(ctx context.Context, who sim.TravelerMind, call MindCal
 		}
 		if len(here) == 0 {
 			return resp, nil
+		}
+		if err := stillThere(); err != nil {
+			return llm.Response{}, err
 		}
 		results := make([]llm.ToolResult, len(here))
 		for i, c := range here {

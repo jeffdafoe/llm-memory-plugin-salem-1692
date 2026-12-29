@@ -14,6 +14,7 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/handlers"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagelink"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagename"
 )
 
 // village_minds.go — LLM-1549: between the link and the minds of the villagers who are in
@@ -34,8 +35,9 @@ const (
 var errNoAnswer = errors.New("no answer will come")
 
 type mindKeeper struct {
-	link *villagelink.Link
-	home *handlers.HomeMind
+	link   *villagelink.Link
+	status func() (villagelink.Status, <-chan struct{}) // of the link
+	home   *handlers.HomeMind
 
 	mu      sync.Mutex
 	waiting map[string]waitingMind // at the host: by the id of the call
@@ -74,7 +76,7 @@ func newMindKeeper(world *sim.World, link *villagelink.Link, client llm.Client, 
 	if err != nil {
 		return nil, err
 	}
-	k := &mindKeeper{link: link, home: home, waiting: map[string]waitingMind{}, lines: map[mindLine][]mindMessage{}}
+	k := &mindKeeper{link: link, status: link.Status, home: home, waiting: map[string]waitingMind{}, lines: map[mindLine][]mindMessage{}}
 	link.Handle(wire.MindCall, k.called)
 	link.Handle(wire.MindResults, k.called)
 	link.Handle(wire.MindAnswer, k.answered)
@@ -84,7 +86,7 @@ func newMindKeeper(world *sim.World, link *villagelink.Link, client llm.Client, 
 
 // Ask implements handlers.MindRoad.
 func (k *mindKeeper) Ask(ctx context.Context, village string, call handlers.MindCall) (handlers.MindAnswer, error) {
-	status, changed := k.link.Status()
+	status, changed := k.status()
 	session := openSession(status, village)
 	mine := waitingMind{village: village, session: session, answer: make(chan handlers.MindAnswer, 1)}
 	// Under the lock, or the answer could be here before anybody waits for it.
@@ -115,7 +117,7 @@ func (k *mindKeeper) Ask(ctx context.Context, village string, call handlers.Mind
 			return handlers.MindAnswer{}, ctx.Err()
 		case <-changed:
 			// With a new session of the road, all that was on its way is lost.
-			if status, changed = k.link.Status(); openSession(status, village) != session {
+			if status, changed = k.status(); openSession(status, village) != session {
 				return handlers.MindAnswer{}, errNoAnswer
 			}
 		}
@@ -168,7 +170,9 @@ func (k *mindKeeper) called(ctx context.Context, m wire.Message) {
 		Trip string `json:"trip"`
 	}
 	_ = json.Unmarshal(m.Body, &is) // HomeMind says what is wrong with it
-	line := mindLine{m.From, is.Trip}
+	// In its usual spelling, or one trip would have two lines. All that is no trip has one.
+	trip, _ := villagename.ParseID(is.Trip)
+	line := mindLine{m.From, trip}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	waits, works := k.lines[line]
@@ -210,6 +214,11 @@ func (k *mindKeeper) work(line mindLine) {
 func (k *mindKeeper) do(m mindMessage) {
 	ctx, cancel := context.WithDeadline(m.ctx, m.at.Add(handlers.MindBudget))
 	defer cancel()
+	ctx, done := k.whileOpen(ctx, m.From, m.Session)
+	defer done()
+	if ctx.Err() != nil {
+		return // it waited too long, and nobody can get an answer
+	}
 	if m.Kind == wire.MindResults {
 		k.home.Hear(ctx, m.From, m.Body)
 		return
@@ -219,6 +228,31 @@ func (k *mindKeeper) do(m mindMessage) {
 		log.Printf("engine: an answer for a villager who is away cannot be sent: %v", err)
 		_ = k.link.Reply(m.Message, wire.MindAnswer, k.home.TooBig(answer))
 	}
+}
+
+// whileOpen is a context that ends with this session of the road. Nobody gets the answer then,
+// so his agent need not be asked. done must be called.
+func (k *mindKeeper) whileOpen(ctx context.Context, village, session string) (_ context.Context, done func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	status, changed := k.status()
+	if openSession(status, village) != session {
+		cancel()
+		return ctx, cancel
+	}
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		for openSession(status, village) == session {
+			select {
+			case <-ctx.Done():
+				return
+			case <-changed:
+				status, changed = k.status()
+			}
+		}
+		cancel()
+	}()
+	return ctx, func() { cancel(); <-watched }
 }
 
 // wait returns when no call is worked on any more. Call it when the link has ended.

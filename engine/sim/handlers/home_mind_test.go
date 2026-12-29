@@ -280,10 +280,10 @@ func TestHomeMind_WhatHisToolsSaid(t *testing.T) {
 // He comes home, or is called home, while his agent thinks (M8, M9). Nothing goes out then. A
 // note that he made stays where it is.
 func TestHomeMind_HeIsNotThereAnyMore(t *testing.T) {
-	h, book := homeOf(t, away(sim.KindNPCStateful), does("", `memorize {"topic":"a","body":"b"}`), does("", speaks))
+	h, book := homeOf(t, away(sim.KindNPCStateful), does("", `memorize {"topic":"a","body":"b"}`), does("", `memorize {"topic":"c","body":"d"}`))
 	find, looks := h.find, 0
 	h.find = func(ctx context.Context, village, trip, turn string, look bool) (sim.TravelerMind, error) {
-		if looks++; looks > 1 {
+		if looks++; looks > 2 {
 			if !look {
 				t.Error("the second look is counted as a turn")
 			}
@@ -294,8 +294,21 @@ func TestHomeMind_HeIsNotThereAnyMore(t *testing.T) {
 	if a := answers(t, h, firstCall()); a.Problem != string(sim.MindNotHere) || a.Does != nil || a.Thought {
 		t.Errorf("%+v", a)
 	}
-	if len(book.saved) != 1 {
-		t.Errorf("%q", book.saved)
+	if len(book.saved) != 1 || !strings.HasSuffix(book.saved[0], "-a") {
+		t.Errorf("only the note from before stays: %q", book.saved)
+	}
+
+	// The same with something for the other village.
+	h, _ = homeOf(t, away(sim.KindNPCStateful), does("", speaks))
+	find, looks = h.find, 1
+	h.find = func(ctx context.Context, village, trip, turn string, look bool) (sim.TravelerMind, error) {
+		if looks++; looks > 2 {
+			return sim.TravelerMind{}, sim.MindNotHere
+		}
+		return find(ctx, village, trip, turn, look)
+	}
+	if a := answers(t, h, firstCall()); a.Problem != string(sim.MindNotHere) || a.Does != nil {
+		t.Errorf("%+v", a)
 	}
 }
 
