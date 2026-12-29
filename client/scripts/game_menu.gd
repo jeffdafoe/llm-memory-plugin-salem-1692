@@ -1,9 +1,9 @@
 extends Control
 ## The game menu (LLM-1393): the panel that hangs from the top bar's Menu
-## button. It holds what a player reads now and then (the date, their name,
-## where they lodge, their Standing) and what they do seldom (clothes, sound,
-## credits, logout; Edit and Config for an admin). The bar itself keeps only
-## what is needed at a glance.
+## button. It holds the sound at the top, as players change it often (LLM-1643);
+## what a player reads now and then (the date, their name, where they lodge,
+## their Standing); and what they do seldom (clothes, credits, logout; Edit and
+## Config for an admin). The bar itself keeps only what is needed at a glance.
 ##
 ## top_bar.gd makes it, on a layer of its own; main.gd feeds it and listens to
 ## it directly. A press outside closes it.
@@ -133,6 +133,7 @@ func _ready() -> void:
     var column := VBoxContainer.new()
     column.add_theme_constant_override("separation", 0)
     _panel.add_child(column)
+    column.add_child(_build_sound_row())
     column.add_child(_build_head())
 
     # The open step of the player's story, to read again (LLM-893).
@@ -149,7 +150,6 @@ func _ready() -> void:
     night_watch_row = _row(ICON_MOON, "The night watch", night_watch_pressed.emit)
     night_watch_row.visible = false
     column.add_child(night_watch_row)
-    column.add_child(_build_sound_row())
     credits_row = _row(ICON_CREDITS, "Credits", credits_pressed.emit)
     column.add_child(credits_row)
     edit_row = _row(ICON_EDIT, "Edit the village", _toggle_edit)
@@ -491,7 +491,11 @@ func _log_out() -> void:
 
 func _build_sound_row() -> Control:
     sound_row = PanelContainer.new()
-    sound_row.add_theme_stylebox_override("panel", _row_box(Color(0, 0, 0, 0)))
+    # The first row: its line is under it, not along its top.
+    var row_box := _row_box(Color(0, 0, 0, 0))
+    row_box.border_width_top = 0
+    row_box.border_width_bottom = 1
+    sound_row.add_theme_stylebox_override("panel", row_box)
     var box := HBoxContainer.new()
     box.add_theme_constant_override("separation", OrientationGuard.text_size(11))
     sound_row.add_child(box)
