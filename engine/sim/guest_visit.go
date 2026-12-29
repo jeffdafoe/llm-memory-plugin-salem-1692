@@ -229,6 +229,9 @@ func (GuestPaceWarrantReason) DedupDiscriminator() uint64 { return 0 }
 // and the idle and the work-seeking sweeps leave him to this one. Like the pacing of the
 // travelers it does not stop while nobody watches, or he would stand here for days.
 //
+// While nothing changes for him, the pace slows down to one turn in half an hour, by the
+// rule for every wake that brings nothing new (stale_wake.go).
+//
 // MUST run inside a Command.Fn on the world goroutine.
 func paceGuests(w *World, now time.Time) (paced int) {
 	pace := DefaultVisitorPaceInterval
@@ -245,7 +248,7 @@ func paceGuests(w *World, now time.Time) (paced int) {
 			a.WarrantedSince != nil, a.TickInFlight:
 			continue
 		}
-		if quietLongerThan(w, a, now, pace) &&
+		if quietLongerThan(w, a, now, pace) && !guestPaceIsStale(w, a, now) &&
 			tryStampWarrant(w, a, WarrantMeta{TriggerActorID: a.ID, Reason: GuestPaceWarrantReason{}}, now) {
 			paced++
 		}
@@ -253,11 +256,23 @@ func paceGuests(w *World, now time.Time) (paced int) {
 	return paced
 }
 
+// guestPaceIsStale reports whether the last turn of this pace was in the same situation, and
+// not long enough ago. In a trial about half of the calls of a free day were turns that said
+// again that the Tavern is shut until three.
+//
+// EvaluateReactors has the same check, but it lets the wake wait until its time has come,
+// whatever happens before. Here nothing is stamped, so he is woken as soon as the Tavern
+// opens.
+func guestPaceIsStale(w *World, a *Actor, now time.Time) bool {
+	last := a.StaleWake[WarrantKindGuestPace]
+	return w.Settings.staleWakeDecayEnabled() && last != nil &&
+		now.Before(last.LastEmitAt.Add(staleWakeBackoff(w.Settings, last.Streak))) &&
+		last.Fingerprint == actorSituationFingerprint(w, a, now)
+}
+
 // guestPaceChanges is what a guest who stands still could wait for: the morning on which he
 // goes home, and the keeper of an inn or a tavern. It is a part of his situation in
-// stale_wake.go. While nothing changes there, the pace slows down to one turn in half an
-// hour: in a trial about half of the calls of a free day were turns that said again that the
-// Tavern is shut until three.
+// stale_wake.go.
 func guestPaceChanges(w *World, a *Actor, now time.Time) string {
 	var open []string
 	for id, o := range w.VillageObjects {
