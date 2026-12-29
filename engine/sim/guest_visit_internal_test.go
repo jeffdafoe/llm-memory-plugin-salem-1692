@@ -91,6 +91,7 @@ func TestGuestVisit_WhereHeWalks(t *testing.T) {
 		"an id from home":                        {says: storeID, shown: "the Tavern, a short way off", reads: []string{`you know no place "store" in Beverly.`, `"Tavern"`, "is in Salem, and " + road}},
 		"an id that somebody only spoke of":      {says: storeID, shown: `John Ellis said: "the store"`, reads: []string{"you know no place"}},
 		"the id of a sign from home":             {says: "post1", reads: []string{"you know no place"}},
+		"another id that begins like it":         {says: storeID, shown: "the storehouse (destination: storehouse)", reads: []string{"you know no place"}},
 		"an id that he was shown":                {says: storeID, shown: "General Store (destination: store)", goes: storeID},
 		"an id that is nowhere here":             {says: "019d79ef-aaaa", reads: []string{"you know no place", road}},
 		"home, and he means to stay":             {says: "home", reads: []string{"your home is in Salem, and this is Beverly", "(destination: the Salem road)"}},
@@ -416,6 +417,9 @@ func TestGuestLeaves_ClosesWhatIsOpen(t *testing.T) {
 		john := w.Actors["john"]
 		if me.Away == nil || me.Away.Coins != c.his || me.Coins != 0 || john.Coins != c.johns {
 			t.Errorf("%s: he goes with %+v, and John has %d coins, want %d and %d", name, me.Away, john.Coins, c.his, c.johns)
+		}
+		if want := map[bool]int{true: 56, false: 50}[name == "flour that Hannah buys for him"]; w.Actors["hannah"].Coins != want {
+			t.Errorf("%s: Hannah has %d coins, want %d", name, w.Actors["hannah"].Coins, want)
 		}
 		if o := w.LaborLedger[9]; o != nil && o.State != c.job {
 			t.Errorf("%s: the job is %s, want %s", name, o.State, c.job)

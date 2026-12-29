@@ -192,7 +192,7 @@ func MoveToShownDestination(actorID ActorID, destination, shown string, shownObj
 // shownAsDestination reports whether a text offers this id as a place to walk to. Every cue of
 // the engine writes it as "(destination: ...)" or as "move_to with destination "..."".
 func shownAsDestination(text, id string) bool {
-	return strings.Contains(text, "destination: "+id) || strings.Contains(text, `destination "`+id+`"`)
+	return strings.Contains(text, "(destination: "+id+")") || strings.Contains(text, `destination "`+id+`"`)
 }
 
 // noPlaceForGuest is the answer to a guest who names a place that is not here.
