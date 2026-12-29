@@ -159,3 +159,28 @@ func TestPostDay_FatalStatus(t *testing.T) {
 		t.Error("PostDay on 500 = nil, want an error")
 	}
 }
+
+// A day in another village goes out with the name of that village, and his own name is the
+// short one: as "Lewis Walker of Salem" he would get a file about himself (LLM-1550).
+func TestPostVisitDay(t *testing.T) {
+	cap := &capture{}
+	p := posterServer(t, http.StatusOK, cap)
+	at := time.Date(2026, 12, 29, 21, 0, 0, 0, time.UTC)
+	events := []sim.SimDayEvent{{At: at, Kind: sim.ActionTypeSpoke, Speaker: "Lewis Walker", Payload: map[string]any{"text": "Good day"}}}
+	if err := p.PostVisitDay(context.Background(), "salem-vendor", "lewis-walker/", "Lewis Walker", "2026-12-29", "Beverly", events); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"agent":"salem-vendor","slug_prefix":"lewis-walker/","actor":"Lewis Walker","day":"2026-12-29","timezone":"America/New_York","village":"Beverly","events":[{"at":"2026-12-29T21:00:00Z","kind":"spoke","payload":{"text":"Good day"},"speaker":"Lewis Walker"}]}`
+	if string(cap.body) != want || cap.path != "/v1/sim/conversation-day" {
+		t.Errorf("sent %s to %s, want %s", cap.body, cap.path, want)
+	}
+	for status, fails := range map[int]bool{http.StatusBadRequest: false, http.StatusNotFound: false, http.StatusInternalServerError: true} {
+		if err := posterServer(t, status, &capture{}).PostVisitDay(context.Background(), "a", "", "A", "2026-12-29", "Beverly", events); (err != nil) != fails {
+			t.Errorf("%d: %v", status, err)
+		}
+	}
+	// A day at home has no village in it.
+	if err := p.PostDay(context.Background(), "salem-vendor", "lewis-walker/", "Lewis Walker", "2026-12-29", events); err != nil || bytes.Contains(cap.body, []byte("village")) {
+		t.Errorf("%v, sent %s", err, cap.body)
+	}
+}

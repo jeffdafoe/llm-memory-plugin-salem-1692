@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
@@ -21,6 +22,7 @@ import (
 // visitDays is what one village has for the days.
 type visitDays struct {
 	log  map[sim.ActorID][]sim.SimDayEvent // of the host
+	mu   sync.Mutex                        // for the test with two engines
 	got  []string                          // what llm-memory-api of the home has been given
 	down bool                              // it does not answer
 }
@@ -43,6 +45,8 @@ func (d *visitDays) PostVisitDay(_ context.Context, agent, prefix, name, day, vi
 	for _, e := range events {
 		lines = append(lines, fmt.Sprintf("%s %s %v", e.Speaker, e.Kind, e.Payload["text"]))
 	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	d.got = append(d.got, fmt.Sprintf("%s|%s|%s|%s|%s: %s", agent, prefix, name, village, day, strings.Join(lines, "; ")))
 	return nil
 }

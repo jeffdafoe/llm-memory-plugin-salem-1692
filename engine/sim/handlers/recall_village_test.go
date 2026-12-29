@@ -61,7 +61,11 @@ func TestRecall_SearchesTheVillageOfTheQuestion(t *testing.T) {
 		if got := strings.Contains(out, "You remember of Beverly:\n"); got != slices.Contains(want, "Beverly") {
 			t.Errorf("%q: %q", query, out)
 		}
-		if got := strings.Contains(out, "You remember:\n"); got != slices.Contains(want, "") {
+		ofHome := "You remember:\n"
+		if len(want) > 1 {
+			ofHome = "You remember of Salem:\n" // beside the other one it needs its name
+		}
+		if got := strings.Contains(out, ofHome); got != slices.Contains(want, "") {
 			t.Errorf("%q: %q", query, out)
 		}
 	}

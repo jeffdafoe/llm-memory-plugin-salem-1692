@@ -68,7 +68,10 @@ func (m guestMind) Complete(ctx context.Context, req llm.Request) (llm.Response,
 	}
 	call := MindCall{
 		Trip: m.guest.Trip, Turn: req.SceneID, Talk: req.ConversationID,
-		Scene: req.EphemeralContext, Near: req.NearbyPeople, Knows: m.knows(),
+		Scene: req.EphemeralContext, Near: req.NearbyPeople,
+	}
+	if m.knows != nil {
+		call.Knows = m.knows()
 	}
 	// His home adds its own recall and memorize, and leaves these out if we send them.
 	for _, t := range req.Tools {
