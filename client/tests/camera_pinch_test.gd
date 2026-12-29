@@ -16,8 +16,8 @@ extends SceneTree
 ## midpoint stays under it; the zoom limits; nothing moves when a finger lands
 ## or lifts, or on the first drag of the finger that stays; two fingers moving
 ## together pan and do not zoom, also at a zoom limit; trembling fingers do not
-## zoom; one finger still pans; a modal; three fingers; and
-## touch_gesture_was_pinch, the flag main.gd reads so a finger from a pinch
+## zoom; one finger still pans, but not one that landed on a panel; a modal;
+## three fingers; and touch_gesture_was_pinch, the flag main.gd reads so a finger from a pinch
 ## never walks the player.
 ##
 ## Run headless (CI and local):
@@ -39,6 +39,8 @@ const TESTS := [
     "_test_trembling_fingers_do_not_zoom",
     "_test_second_finger_marks_pinch_until_next_gesture",
     "_test_one_finger_still_pans",
+    "_test_finger_from_a_panel_does_not_pan",
+    "_test_pinch_with_a_finger_from_a_panel",
     "_test_finger_lifted_under_modal_is_forgotten",
     "_test_pinch_under_modal_or_panel_does_nothing",
     "_test_pinch_under_modal_closed_in_the_same_frame",
@@ -328,6 +330,57 @@ func _test_one_finger_still_pans() -> void:
     await _move({0: Vector2(280, 300)})
     _check_close("one-finger drag pans", _camera.position, Vector2(40, 0), 0.01)
     _check("one-finger drag leaves zoom alone", _camera.zoom, Vector2.ONE)
+    _done()
+
+
+## A panel at the left of the screen, as the game menu is at the right.
+func _panel() -> Control:
+    var panel := Control.new()
+    root.add_child(panel)
+    panel.position = Vector2(0, 200)
+    panel.size = Vector2(300, 400)
+    _camera.register_ui_panel(panel)
+    return panel
+
+
+## LLM-1644: until it is lifted. Its next drag, from the map, pans.
+func _test_finger_from_a_panel_does_not_pan() -> void:
+    var panel := _panel()
+    _touch(0, Vector2(200, 300), true)
+    await _move({0: Vector2(400, 300)})
+    await _move({0: Vector2(500, 300)})
+    _check("off the panel: the view stays", _camera.position, Vector2.ZERO)
+    _touch(0, Vector2(500, 300), false)
+    _touch(0, Vector2(500, 300), true)
+    await _move({0: Vector2(480, 300)})
+    _check_close("lifted, then a drag on the map: pans", _camera.position, Vector2(40, 0), 0.01)
+    panel.free()
+    _done()
+
+
+## LLM-1644: it pinches as any other. When the other finger lifts, it still does
+## not pan; when it lifts itself, the other one does.
+func _test_pinch_with_a_finger_from_a_panel() -> void:
+    for lifted in [1, 0]:
+        _camera.zoom = Vector2.ONE
+        _camera.position = Vector2.ZERO
+        var panel := _panel()
+        _touch(0, Vector2(250, 300), true)
+        _touch(1, Vector2(450, 300), true)
+        var held := _world_at(Vector2(350, 300))
+        await _move({0: Vector2(350, 300), 1: Vector2(750, 300)})
+        _check_zoom("finger %d to lift: span x2 doubles the picture" % lifted, 2.0)
+        _check_close("finger %d to lift: about the fingers" % lifted, _world_at(Vector2(550, 300)), held, 0.1)
+        var position: Vector2 = _camera.position
+        var stays: int = 1 - lifted
+        var at := Vector2(350 + 400 * stays, 300)
+        _touch(lifted, Vector2(350 + 400 * lifted, 300), false)
+        await _move({stays: at + Vector2(40, 0)})
+        _check("finger %d lifted: does the other pan" % lifted, _camera.position.x < position.x - 10.0, stays == 1)
+        if stays == 0:
+            _check("the one from the panel leaves the view", _camera.position, position)
+        _touch(stays, at + Vector2(40, 0), false)
+        panel.free()
     _done()
 
 

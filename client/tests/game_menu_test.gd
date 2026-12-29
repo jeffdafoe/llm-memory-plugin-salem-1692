@@ -7,7 +7,7 @@ extends SceneTree
 ## closes, on its button, on a press outside and on Esc; Pack opens with one
 ## press from an open menu, and Menu from an open pack; rows are a finger high
 ## on a phone; the admin rows; the name; sound, first in the menu, and its slider
-## dragged beside the bar; and Standing from /pc/me and from the story_changed
+## dragged beside the bar and off the menu; and Standing from /pc/me and from the story_changed
 ## frame.
 ##
 ## Run headless (CI and local):
@@ -26,6 +26,7 @@ const TESTS := [
     "_test_name",
     "_test_sound",
     "_test_sound_is_first_and_can_be_dragged",
+    "_test_a_drag_from_the_slider_leaves_the_map",
     "_test_phone_sizes",
     "_test_as_tall_as_its_contents",
     "_test_standing",
@@ -402,6 +403,36 @@ func _test_sound_is_first_and_can_be_dragged() -> void:
             root.push_input(move, true)
             _check("%s: the drag has ended" % layout, sound.volume, there)
         _menu.close()
+    sound.set_volume(was[0])
+    sound.set_muted(was[1])
+    _done()
+
+
+## LLM-1644: a finger that slid from the slider past the menu's edge took the
+## village along.
+func _test_a_drag_from_the_slider_leaves_the_map() -> void:
+    var sound: Node = root.get_node("Sound")
+    var was := [sound.volume, sound.muted]
+    for touch in [false, true]:
+        _guard._touch_text = touch
+        _layer.free()
+        _build_bar()
+        var camera: Camera2D = load("res://scripts/camera.gd").new()
+        root.add_child(camera)
+        camera.map_bounds = Rect2(-5000, -5000, 10000, 10000)
+        camera.position = Vector2.ZERO
+        camera.register_ui_panel(_menu.ui_panel())
+        _menu.toggle()
+        for i in 3:
+            await process_frame
+        sound.set_volume(0.5)
+        var from: Vector2 = _centre(_menu.sound_slider)
+        await _drag(touch, [from, Vector2(700, from.y), Vector2(500, from.y)])
+        _check("touch %s: the slider went to zero" % touch, sound.volume, 0.0)
+        _check("touch %s: the map stood still" % touch, camera.position, Vector2.ZERO)
+        await _drag(touch, [Vector2(500, 400), Vector2(400, 400)])
+        _check("touch %s: a drag on the map pans" % touch, camera.position.x >= 100.0, true)
+        camera.free()
     sound.set_volume(was[0])
     sound.set_muted(was[1])
     _done()
