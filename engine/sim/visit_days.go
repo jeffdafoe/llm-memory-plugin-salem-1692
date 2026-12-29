@@ -64,6 +64,8 @@ type VillageVisit struct {
 	Ended                  time.Time // zero while it goes on
 	// Told is the last day of it that the home has, "2026-12-29", or "".
 	Told string
+	// Met is whom he met on it, with their ids here. Only at home.
+	Met []ActorID
 }
 
 // lastDay is the day on which it ended, or "".
@@ -102,6 +104,18 @@ func (a *Actor) setVisit(v VillageVisit) {
 	a.Visits = visits
 }
 
+// beginVisit notes that one of our villagers is in another village. With the first lease that
+// we give for him, and not when he goes: until then that village does not have him, and has
+// nothing to tell of him. A player remembers it himself.
+func (w *World) beginVisit(a *Actor) {
+	t := a.Away.Trip
+	if !isAgentNPC(a) || a.visitOn(t.ID) >= 0 {
+		return
+	}
+	a.setVisit(VillageVisit{Trip: t.ID, VillageID: t.VillageID, VillageName: t.VillageName, Began: a.Away.Since.UTC().Truncate(time.Microsecond)})
+	w.journeys.save = true
+}
+
 func (a *Actor) endVisit(trip string, now time.Time) {
 	if i := a.visitOn(trip); i >= 0 && a.Visits[i].Ended.IsZero() {
 		v := a.Visits[i]
@@ -116,11 +130,19 @@ func (a *Actor) dropVisit(trip string) {
 
 // forgetOldVisits drops the visits for which no late day will be taken any more.
 func (w *World) forgetOldVisits(now time.Time) {
-	old := func(v VillageVisit) bool { return !v.Ended.IsZero() && now.Sub(v.Ended) >= visitKept }
+	isOld := func(v VillageVisit) bool { return !v.Ended.IsZero() && now.Sub(v.Ended) >= visitKept }
 	for _, a := range w.everybody() {
-		if a != nil && slices.ContainsFunc(a.Visits, old) {
-			a.Visits = slices.DeleteFunc(slices.Clone(a.Visits), old)
+		if a == nil || !slices.ContainsFunc(a.Visits, isOld) {
+			continue
 		}
+		all := a.Visits
+		a.Visits = slices.DeleteFunc(slices.Clone(all), func(v VillageVisit) bool {
+			// One that ended on the day on which another one began goes together with it: the log
+			// of that day has both (DayToTell.Before).
+			return isOld(v) && !slices.ContainsFunc(all, func(next VillageVisit) bool {
+				return next.Trip != v.Trip && !isOld(next) && next.Began.UTC().Format(visitDayFormat) == v.lastDay()
+			})
+		})
 	}
 }
 
@@ -136,9 +158,10 @@ type DayToTell struct {
 	// day, and this one replaces theirs.
 	From, Until time.Time
 	Before      []timeSpan
-	// Names puts the names in it into those that he knows.
-	Names  *ReaderNames
-	People []VisitPerson
+	// Names puts the names in it into those that he knows. FullName is his own here.
+	Names    *ReaderNames
+	FullName string
+	People   []VisitPerson
 }
 
 type timeSpan struct{ from, until time.Time }
@@ -223,6 +246,7 @@ func (w *World) dayToTell(saved, live *Actor, today string, now time.Time) (DayT
 		if d.Names = NamesSeenBy(w.buildPublishedSnapshot(), saved.ID); d.Names == nil {
 			return DayToTell{}, false
 		}
+		d.FullName = saved.DisplayName
 		d.People = w.peopleOfTheDay(saved, d)
 		return d, true
 	}
@@ -339,27 +363,27 @@ func TakeVisitDay(from, trip, day string, people []VisitPerson, now time.Time) C
 			return nil, err
 		}
 		start, _ := time.Parse(visitDayFormat, day)
-		met := 0
+		met := slices.Clone(v.Met)
 		for _, p := range people[:min(len(people), maxVisitPeople)] {
-			if w.metElsewhere(a, v, p, start, now) {
-				met++
+			if id, ok := w.metElsewhere(a, v, p, start, now); ok && !slices.Contains(met, id) {
+				met = append(met, id)
 			}
 		}
-		v.Told = day
+		v.Told, v.Met = day, met
 		a.setVisit(v)
 		w.journeysNow(now).save = true
 		w.wantImpressions()
-		log.Printf("sim/journey: the day %s of %s in %s is here, with %d people", day, a.DisplayName, v.VillageName, met)
+		log.Printf("sim/journey: the day %s of %s in %s is here. He has met %d people", day, a.DisplayName, v.VillageName, len(met))
 		return nil, nil
 	}}
 }
 
 // metElsewhere keeps what was between one of our villagers and somebody whom he met in another
 // village on the day that began at start.
-func (w *World) metElsewhere(a *Actor, v VillageVisit, p VisitPerson, start, now time.Time) bool {
-	peer := w.personElsewhere(cmp.Or(p.Village, v.VillageID), p, now)
+func (w *World) metElsewhere(a *Actor, v VillageVisit, p VisitPerson, start, now time.Time) (ActorID, bool) {
+	peer := w.personElsewhere(cmp.Or(p.Village, v.VillageID), v.VillageID, p, now)
 	if peer == nil {
-		return false
+		return "", false
 	}
 	rel := a.Relationships[peer.ID]
 	if rel == nil {
@@ -379,7 +403,6 @@ func (w *World) metElsewhere(a *Actor, v VillageVisit, p VisitPerson, start, now
 		rel.InteractionCount++
 		last = f.At
 	}
-	// He met him while he was there, and that is how the visit finds him (MetOn).
 	if last.Before(v.Began) {
 		last = v.Began
 	}
@@ -395,7 +418,7 @@ func (w *World) metElsewhere(a *Actor, v VillageVisit, p VisitPerson, start, now
 			a.Acquaintances[peer.DisplayName] = Acquaintance{FirstInteractedAt: last}
 		}
 	}
-	return true
+	return peer.ID, true
 }
 
 // addFact puts a fact behind the others. Over the most that are kept, the oldest one goes.
@@ -414,7 +437,10 @@ func (g *GuestMark) NeverHere() bool { return g != nil && g.Trip == neverHere }
 // personElsewhere finds the person of another village in our record, or puts him there. He is
 // like a guest who has gone home, with the id that he would have here, so when he comes on a
 // visit people know him. nil: he cannot be kept.
-func (w *World) personElsewhere(villageID string, p VisitPerson, now time.Time) *Actor {
+//
+// saidBy is the village that tells of him. Of a third village it tells only that somebody was
+// there: it can change no name, and takes no place from those of whom his own village told.
+func (w *World) personElsewhere(villageID, saidBy string, p VisitPerson, now time.Time) *Actor {
 	village, err := ParseVillageName(w.villageNamed(villageID))
 	if err != nil || villageID == w.Settings.VillageID || strings.EqualFold(village, VillageNameOr(w.Settings.VillageName)) {
 		return nil // one of our own is no person of another village, whatever they say
@@ -431,10 +457,21 @@ func (w *World) personElsewhere(villageID string, p VisitPerson, now time.Time) 
 	if is != nil && !is.Guest.NeverHere() {
 		return is // he has been here, and said himself who he is
 	}
+	if villageID != saidBy {
+		if is != nil {
+			return is
+		}
+		if w.nameTakenElsewhere(name) || w.countElsewhere(villageID) >= maxKnownElsewhere {
+			return nil
+		}
+	}
 	if is == nil || is.DisplayName != name {
 		if !w.nameElsewhereIsFree(name, id) {
 			return nil
 		}
+	}
+	if is != nil && is.DisplayName != name {
+		w.forgetName(id, is.DisplayName)
 	}
 	if is == nil {
 		is = &Actor{ID: id, Kind: KindNPCShared, SpriteID: w.anySpriteOfAPerson(), Facing: "south", Inventory: map[ItemKind]int{}}
@@ -465,19 +502,39 @@ func (w *World) nameElsewhereIsFree(name string, but ActorID) bool {
 	return true
 }
 
+func (w *World) nameTakenElsewhere(name string) bool {
+	for _, a := range w.everybody() {
+		if a != nil && a.DisplayName == name {
+			return true
+		}
+	}
+	return false
+}
+
+// countElsewhere is how many people of a village are kept who were never here.
+func (w *World) countElsewhere(villageID string) (n int) {
+	for _, a := range w.AwayActors {
+		if a.Guest.NeverHere() && a.Guest.VillageID == villageID {
+			n++
+		}
+	}
+	return n
+}
+
 func (w *World) forgetTooManyElsewhere(villageID string, but ActorID) {
+	if w.countElsewhere(villageID) <= maxKnownElsewhere {
+		return
+	}
 	var oldest *Actor
-	n := 0
 	for _, a := range w.AwayActors {
 		if !a.Guest.NeverHere() || a.Guest.VillageID != villageID {
 			continue
 		}
-		n++
 		if a.ID != but && (oldest == nil || cmp.Or(a.Away.Since.Compare(oldest.Away.Since), cmp.Compare(a.ID, oldest.ID)) < 0) {
 			oldest = a
 		}
 	}
-	if n > maxKnownElsewhere && oldest != nil {
+	if oldest != nil {
 		w.forgetElsewhere(oldest.ID)
 	}
 }
@@ -485,10 +542,22 @@ func (w *World) forgetTooManyElsewhere(villageID string, but ActorID) {
 // forgetElsewhere takes somebody who was never here out of our record, and out of everybody's
 // memory: a relationship with a person who has no row would stop every save.
 func (w *World) forgetElsewhere(id ActorID) {
+	name := w.AwayActors[id].DisplayName
 	delete(w.AwayActors, id)
 	for _, a := range w.everybody() {
 		if a != nil {
 			delete(a.Relationships, id)
+		}
+	}
+	w.forgetName(id, name)
+}
+
+// forgetName takes a name that somebody elsewhere does not have any more from those whom our
+// people know by name. Else the next one of that name would be an old acquaintance.
+func (w *World) forgetName(id ActorID, name string) {
+	for other, a := range w.everybody() {
+		if a != nil && other != id {
+			delete(a.Acquaintances, name)
 		}
 	}
 }
@@ -526,12 +595,12 @@ func (s *ActorSnapshot) MetOn(v *VillageVisit, snap *Snapshot) []MetElsewhere {
 	var out []MetElsewhere
 	add := func(id ActorID, name string, g *GuestMark) {
 		rel := s.Relationships[id]
-		if g == nil || rel == nil || rel.LastInteractionAt == nil || rel.LastInteractionAt.Before(v.Began) || rel.LastInteractionAt.After(v.Ended.Add(5*time.Minute)) {
+		if g == nil || rel == nil || !slices.Contains(v.Met, id) {
 			return
 		}
 		met := MetElsewhere{ID: id, Name: name, Bare: g.bareName(name), Impression: rel.SummaryText, times: rel.InteractionCount}
 		for _, f := range rel.SalientFacts {
-			if f.Kind != InteractionSpoke && f.Kind != InteractionHeard && !f.At.Before(v.Began) {
+			if f.Kind != InteractionSpoke && f.Kind != InteractionHeard && !f.At.Before(v.Began) && f.At.Before(v.Ended.Add(5*time.Minute)) {
 				met.Deals = append(met.Deals, f.Text)
 			}
 		}

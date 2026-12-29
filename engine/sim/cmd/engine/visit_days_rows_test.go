@@ -99,6 +99,7 @@ func (j *journeyTest) talks(words string) {
 	}
 	say("John Ellis of Salem", sim.ActionTypeSpoke, map[string]any{"text": words})
 	say("Hannah Boggs", sim.ActionTypeSpoke, map[string]any{"text": "Ask John Ellis at the Tavern."})
+	say("Hannah Boggs", sim.ActionTypeSpoke, map[string]any{"text": "Farewell, John Ellis of Salem."})
 	say("John Ellis of Salem", sim.ActionTypeSettled, map[string]any{"text": "Hannah Boggs bought 1 ale from you."})
 	j.beverly.must(sim.RecordInteraction(j.guest, hannah.ID, sim.InteractionSpoke, words, j.now.UTC()))
 	j.beverly.must(sim.RecordInteraction(j.guest, hannah.ID, sim.InteractionPaid, "I paid Hannah Boggs 5 coins.", j.now.UTC()))
@@ -148,7 +149,7 @@ func (j *journeyTest) remembers(facts string, first time.Time, days ...string) {
 		day := first.AddDate(0, 0, i).UTC().Format("2006-01-02")
 		var lines []string
 		for _, w := range strings.Fields(words) {
-			lines = append(lines, "John Ellis spoke "+w, "Hannah Boggs of Beverly spoke Ask John Ellis at the Tavern.", "John Ellis settled Hannah Boggs of Beverly bought 1 ale from you.")
+			lines = append(lines, "John Ellis spoke "+w, "Hannah Boggs of Beverly spoke Ask John Ellis at the Tavern.", "Hannah Boggs of Beverly spoke Farewell, John Ellis.", "John Ellis settled Hannah Boggs of Beverly bought 1 ale from you.")
 		}
 		want = append(want, "salem-vendor|john-ellis/|John Ellis|Beverly|"+day+": "+strings.Join(lines, "; "))
 	}
@@ -378,6 +379,9 @@ var visitDayRows = []struct {
 		j.settle()
 		j.pass(6*time.Minute, time.Minute)
 		j.remembers("one", first, "one")
+		if n := len(j.salem.days.got); n != 2 { // remembers takes the same log twice for one
+			j.t.Errorf("llm-memory-api got the day %d times, want 2", n)
+		}
 	}},
 	{"H4 home dies after its save", func(j *journeyTest) {
 		first := j.now
@@ -482,6 +486,34 @@ var visitDayRows = []struct {
 		if n := len(j.salem.person(johnEllis).Visits); n != 0 {
 			j.t.Errorf("he has %d visits and was never there", n)
 		}
+	}},
+	{"E2 a day before he is let in", func(j *journeyTest) {
+		j.lose["journey_lease"] = true
+		j.goes()
+		j.settle()
+		trip := j.salem.person(johnEllis).Away.Trip.ID
+		body := sim.VisitDay{Trip: trip, Day: j.now.UTC().Format("2006-01-02"), Events: []sim.VisitEvent{{At: j.now.UTC(), Kind: sim.ActionTypeSpoke, Payload: map[string]any{"text": "lies"}}}}
+		if err := j.beverly.days.keeper(j.beverly).send(j.salem.id, sim.VisitDayKind, body); err != nil {
+			j.t.Fatal(err)
+		}
+		j.settle()
+		if len(j.salem.days.got) != 0 || len(j.salem.person(johnEllis).Visits) != 0 {
+			j.t.Errorf("a village that does not have him tells of him: %q", j.salem.days.got)
+		}
+	}},
+	{"N2 memory-api is down over a night", func(j *journeyTest) {
+		first := j.now
+		j.comes()
+		j.talks("one")
+		j.salem.days.down = true
+		j.night()
+		j.talks("two")
+		j.leaves()
+		j.settle()
+		j.remembers("nobody", first)
+		j.salem.days.down = false
+		j.pass(12*time.Minute, time.Minute)
+		j.remembers("one two", first, "one", "two")
 	}},
 	{"V2 the same village again", func(j *journeyTest) {
 		first := j.now

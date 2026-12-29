@@ -82,12 +82,13 @@ func namesNeighbor(f perception.RecallFacts, text string) bool {
 // about it, and so is a note at home that names it: recall looks for "John Ellis of Beverly"
 // only there.
 func memoryFolder(in HandlerInput, topic string) string {
-	for _, village := range namedVillages(in.RecallFacts, topic) {
+	named := namedVillages(in.RecallFacts, topic)
+	for _, village := range named {
 		if village != "" {
 			return VisitFolder(in.MemorySlugPrefix, village)
 		}
 	}
-	if in.Visiting != "" {
+	if in.Visiting != "" && len(named) == 0 { // "Hannah Boggs of Salem" is about home there too
 		return VisitFolder(in.MemorySlugPrefix, in.Visiting)
 	}
 	return in.MemorySlugPrefix
@@ -138,7 +139,11 @@ func matchVisitFacts(in HandlerInput, query string) []string {
 	}
 	f, home := in.VisitFacts, in.RecallFacts
 	words := normalizeRecallText(query)
-	here := slices.Contains(namedVillages(home, query), in.Visiting)
+	named := namedVillages(home, query)
+	here := slices.Contains(named, in.Visiting)
+	if len(named) > 0 && !here {
+		return nil // "whom have I met in Salem"
+	}
 	ofVillage := " of " + in.Visiting
 	names := slices.Clone(f.PlaceNames)
 	for _, p := range f.People {

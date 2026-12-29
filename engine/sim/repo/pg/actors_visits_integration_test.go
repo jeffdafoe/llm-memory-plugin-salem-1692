@@ -29,11 +29,12 @@ func TestIntegration_Visits_SavedLoadedAndMigrated(t *testing.T) {
 		ID: "77777777-7777-4777-8777-777777777777", Name: "John Ellis", Known: true,
 		Facts: []sim.VisitFact{{At: at, Kind: sim.InteractionPaid, Text: "I paid John Ellis of Andover 5 coins."}},
 	}}, v.now))
-	want[1].Told = at.Format("2006-01-02")
 	peer, err := sim.GuestActorID(andover, "77777777-7777-4777-8777-777777777777")
 	if err != nil {
 		t.Fatal(err)
 	}
+	want = []sim.VillageVisit{want[0], want[1]}
+	want[1].Told, want[1].Met = at.Format("2006-01-02"), []sim.ActorID{peer}
 	for _, when := range []string{"after a restart", "after another"} {
 		v.restart(when)
 		john = v.w.Actors[awayJohn]
@@ -82,4 +83,43 @@ func TestIntegration_Visits_SavedLoadedAndMigrated(t *testing.T) {
 		t.Errorf("%d visits after down and up", n)
 	}
 	v.save("after down and up")
+}
+
+// A villager who is sent off from the middle of a talk has no row at home that says so. What is
+// said there while he is away is not in his day (LLM-1550). For a guest the visit is the time
+// in which he is here, so his day keeps it.
+func TestLoadDayEvents_NotWhileHeIsAway(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	const him, bob = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
+	seedActorForLog(t, ctx, f.Pool, him, "Ezekiel")
+	seedActorForLog(t, ctx, f.Pool, bob, "Bob")
+	insertAgentActionRow(t, ctx, f.Pool, him, "spoke", "Ezekiel", "hud-1", `{"text":"hello"}`, loadDayStart.Add(9*time.Hour), "ok")
+	for hour, text := range map[int]string{10: "before", 12: "away", 15: "back"} {
+		insertAgentActionRow(t, ctx, f.Pool, bob, "spoke", "Bob", "hud-1", `{"text":"`+text+`"}`, loadDayStart.Add(time.Duration(hour)*time.Hour), "ok")
+	}
+	if _, err := f.Pool.Exec(ctx, `INSERT INTO actor_visit (actor_id, trip, village_id, village, began_at, ended_at) VALUES ($1, $2, $2, 'Andover', $3, $4)`,
+		him, firstTrip, loadDayStart.Add(11*time.Hour), loadDayStart.Add(14*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	heard := func() (texts []any) {
+		t.Helper()
+		events, err := NewActionLogRepo(f.Pool).LoadDayEvents(ctx, him, loadDayStart, loadDayEnd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range events {
+			texts = append(texts, e.Payload["text"])
+		}
+		return texts
+	}
+	if got := heard(); !reflect.DeepEqual(got, []any{"hello", "before", "back"}) {
+		t.Errorf("one of our own hears %v", got)
+	}
+	if _, err := f.Pool.Exec(ctx, `UPDATE actor SET guest_village_id = $2, guest_village = 'Andover', guest_home_id = $2, guest_trip = $2 WHERE id = $1`, him, firstTrip); err != nil {
+		t.Fatal(err)
+	}
+	if got := heard(); len(got) != 4 {
+		t.Errorf("a guest hears %v", got)
+	}
 }

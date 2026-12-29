@@ -64,6 +64,7 @@ func TestRecall_WhileHeIsAway(t *testing.T) {
 		"the price of nails":                {nil, []string{"Beverly", ""}},
 		"Beverly places, Margaret Farnum":   {nil, []string{"Beverly"}}, // see below
 		"Hannah Boggs of Salem":             {nil, []string{""}},
+		"whom have I met in Salem":          {nil, []string{""}},
 		"John Ellis of Beverly and Salem's": {[]string{theJob, john}, []string{"Beverly", ""}},
 	} {
 		s := &fakeSearcher{}
@@ -109,7 +110,7 @@ func TestMemorize_TheFolderOfAVillage(t *testing.T) {
 		"John Ellis":                 {"", "villages/beverly/"},
 		"John Ellis of Beverly":      {"villages/beverly/", "villages/beverly/"},
 		"News of Ipswich":            {"villages/ipswich/", "villages/ipswich/"},
-		"Prices in Salem":            {"", "villages/beverly/"},
+		"Prices in Salem":            {"", ""}, // about home, there too
 		"Salem and Beverly compared": {"villages/beverly/", "villages/beverly/"},
 	} {
 		for _, prefix := range []string{"", "josiah-thorne/"} {

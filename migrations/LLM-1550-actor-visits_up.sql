@@ -9,6 +9,8 @@
 --   began_at, ended_at   when he left home and came back. For a guest his stay here.
 --                        ended_at is NULL while it goes on
 --   told                 the last day (UTC) that is saved at his home. NULL: none yet
+--   met                  at home: whom he met there, by actor.id. No foreign key: somebody who
+--                        is forgotten is only left out
 --
 -- For three days after ended_at his prompt says that he came home, and a row goes after seven.
 --
@@ -29,6 +31,7 @@ CREATE TABLE IF NOT EXISTS public.actor_visit (
     began_at   timestamptz NOT NULL,
     ended_at   timestamptz,
     told       date,
+    met        uuid[] NOT NULL DEFAULT '{}',
     PRIMARY KEY (actor_id, trip)
 );
 

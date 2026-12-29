@@ -132,7 +132,7 @@ func (w *World) peopleOfTheDay(saved *Actor, d DayToTell) []VisitPerson {
 			if f.At.Before(d.From) || !f.At.Before(d.Until) {
 				continue
 			}
-			text := f.Text
+			text, _ := d.heard(f.Text).(string)
 			if f.Kind != InteractionSpoke && f.Kind != InteractionHeard {
 				text = d.Names.SeenText(text)
 			}
@@ -161,7 +161,7 @@ func (d DayToTell) Tell(events []SimDayEvent) VisitDay {
 		payload := make(map[string]any, len(e.Payload))
 		for key, value := range e.Payload {
 			if key == "text" && wordsAsSaid(e.Kind) {
-				payload[key] = value
+				payload[key] = d.heard(value)
 			} else {
 				payload[key] = d.seen(value)
 			}
@@ -174,6 +174,16 @@ func (d DayToTell) Tell(events []SimDayEvent) VisitDay {
 		out.Events = out.Events[1+len(out.Events)*(size-MaxVisitDay)/size:]
 	}
 	return out
+}
+
+// heard is what somebody said, as he said it. Only the traveler's own full name in it becomes
+// the short one: the writers of his memories would take "Lewis Walker of Salem" for another man.
+func (d DayToTell) heard(value any) any {
+	words, ok := value.(string)
+	if !ok || d.FullName == "" {
+		return value
+	}
+	return strings.ReplaceAll(words, d.FullName, d.Names.Seen(d.FullName))
 }
 
 func (d VisitDay) size() int {

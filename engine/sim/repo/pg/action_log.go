@@ -275,6 +275,10 @@ rows AS (
          WHERE al.huddle_id = mi.huddle_id
            AND al.occurred_at >= mi.start_at AND al.occurred_at < mi.end_at
            AND al.action_type = 'spoke' AND al.result = 'ok'
+           AND NOT EXISTS (
+               SELECT 1 FROM actor_visit v JOIN actor me ON me.id = v.actor_id
+                WHERE v.actor_id = $1 AND me.guest_village_id IS NULL
+                  AND al.occurred_at >= v.began_at AND (v.ended_at IS NULL OR al.occurred_at < v.ended_at))
         OFFSET 0
      ) heard
 )
@@ -313,6 +317,10 @@ SELECT occurred_at, action_type, payload, speaker_name, source
 //
 // The speech branch of `rows` then takes each `spoke` row whose occurred_at falls inside
 // any such interval for the same huddle.
+//
+// While he is in another village he hears nothing here (LLM-1550): a villager who was sent from
+// the middle of a talk has no row at home that ends his interval, so actor_visit ends it. For a
+// guest actor_visit has the time in which he IS here.
 //
 // NULL-actor rows (LLM-573): a transient visitor's beats persist with actor_id
 // NULL, since a "vstr-" id cannot satisfy the column's FK to actor(id). They

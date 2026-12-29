@@ -30,6 +30,7 @@ func homeAgain(change func(*sim.Snapshot, *sim.ActorSnapshot)) *sim.Snapshot {
 	} {
 		id := sim.ActorID(p.name)
 		at := began.Add(time.Duration(i+1) * time.Hour)
+		moses.Visits[0].Met = append(moses.Visits[0].Met, id)
 		moses.Relationships[id] = &sim.Relationship{SummaryText: p.summary, InteractionCount: 9 - i, LastInteractionAt: &at}
 		snap.Away = append(snap.Away, sim.AwayPerson{ID: id, DisplayName: p.name, Kind: sim.KindNPCShared, Status: sim.AwayLeft,
 			Guest: &sim.GuestMark{VillageID: beverlyID, VillageName: "Beverly"}})
@@ -64,8 +65,9 @@ func init() {
 			v := &a.Visits[0]
 			v.Began, v.Ended = v.Began.Add(-48*time.Hour), v.Ended.Add(-48*time.Hour)
 			for _, r := range a.Relationships {
-				at := r.LastInteractionAt.Add(-48 * time.Hour)
-				r.LastInteractionAt = &at
+				for i := range r.SalientFacts {
+					r.SalientFacts[i].At = r.SalientFacts[i].At.Add(-48 * time.Hour)
+				}
 			}
 		}},
 	} {
@@ -100,7 +102,7 @@ func TestHomecoming_WhenAndWho(t *testing.T) {
 			"You came home to Salem this morning, from your visit to Beverly.\n\n"},
 		"the last of two visits": {func(_ *sim.Snapshot, a *sim.ActorSnapshot) {
 			v := a.Visits[0]
-			v.VillageName, v.Began, v.Ended = "Ipswich", v.Ended.Add(10*time.Minute), v.Ended.Add(time.Hour)
+			v.VillageName, v.Met, v.Began, v.Ended = "Ipswich", nil, v.Ended.Add(10*time.Minute), v.Ended.Add(time.Hour)
 			a.Visits = append(a.Visits, v)
 		}, "You came home to Salem this afternoon, from your visit to Ipswich.\n\n"},
 	} {
@@ -109,8 +111,19 @@ func TestHomecoming_WhenAndWho(t *testing.T) {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
-	// A neighbor of his is no part of the journey, whatever they had to do that day.
+	// A guest from Beverly with whom he talks at home is no part of the journey. And whom he met
+	// there stays a part of it, also when they meet again.
 	snap := homeAgain(func(snap *sim.Snapshot, a *sim.ActorSnapshot) {
+		now := snap.PublishedAt
+		a.Relationships["guest"] = &sim.Relationship{SummaryText: "GUEST", InteractionCount: 50, LastInteractionAt: &now}
+		snap.Actors["guest"] = &sim.ActorSnapshot{DisplayName: "Ann Hale of Beverly", Guest: &sim.GuestMark{VillageID: beverlyID, VillageName: "Beverly"}}
+		a.Relationships["Hannah Boggs of Beverly"].LastInteractionAt = &now
+	})
+	if got := homecomingText(snap, sightMoses); strings.Contains(got, "GUEST") || !strings.Contains(got, "- Hannah Boggs of Beverly") {
+		t.Errorf("whom he met: %q", got)
+	}
+	// A neighbor of his is no part of the journey, whatever they had to do that day.
+	snap = homeAgain(func(snap *sim.Snapshot, a *sim.ActorSnapshot) {
 		at := a.Visits[0].Began.Add(time.Hour)
 		a.Relationships[sightElizabeth] = &sim.Relationship{SummaryText: "NEIGHBOR", InteractionCount: 50, LastInteractionAt: &at}
 	})

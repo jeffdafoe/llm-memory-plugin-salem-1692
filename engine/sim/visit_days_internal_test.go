@@ -184,6 +184,43 @@ func TestTakeVisitDay_AVillageMadeAnew(t *testing.T) {
 	}
 }
 
+// What Beverly says of a person of Ipswich changes nothing of what is known from Ipswich, and a
+// name that is given up is nobody's friend any more.
+func TestTakeVisitDay_NamesOfOthers(t *testing.T) {
+	w, lewis := lewisInBeverly()
+	again := func(p VisitPerson) {
+		t.Helper()
+		lewis.Visits[0].Told = ""
+		p.Known, p.Facts = true, []VisitFact{aFact("a")}
+		if err := takeDay(t, w, "2026-12-29", p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id, _ := GuestActorID(ipswichID, personID(1))
+	again(VisitPerson{ID: personID(1), Village: ipswichID, Name: "Ann Hale"})
+	again(VisitPerson{ID: personID(1), Village: ipswichID, Name: "Eve Hale"})
+	if got := w.AwayActors[id].DisplayName; got != "Ann Hale of Ipswich" {
+		t.Errorf("Beverly calls her %q", got)
+	}
+	again(VisitPerson{ID: personID(2), Village: ipswichID, Name: "Ann Hale"})
+	if other, _ := GuestActorID(ipswichID, personID(2)); w.AwayActors[other] != nil || w.AwayActors[id] == nil {
+		t.Error("another one takes her place")
+	}
+	again(VisitPerson{ID: personID(3), Name: "Ann Hale"})
+	again(VisitPerson{ID: personID(3), Name: "Ann Wood"}) // she has married
+	if _, old := lewis.Acquaintances["Ann Hale of Beverly"]; old {
+		t.Error("he knows somebody by a name that nobody has")
+	}
+	if _, now := lewis.Acquaintances["Ann Wood of Beverly"]; !now {
+		t.Error("he does not know her any more")
+	}
+	is, _ := GuestActorID(beverlyID, personID(3))
+	w.forgetElsewhere(is)
+	if _, old := lewis.Acquaintances["Ann Wood of Beverly"]; old || w.AwayActors[is] != nil {
+		t.Error("she is forgotten, and her name is not")
+	}
+}
+
 func TestVisitDay_Which(t *testing.T) {
 	now := visitNoon.Add(time.Hour)
 	for name, c := range map[string]struct {
@@ -375,6 +412,18 @@ func TestForgetOldVisits(t *testing.T) {
 	if len(lewis.Visits) != 2 {
 		t.Error("too early")
 	}
+	// Another one began on that day and is not old yet: its log has both.
+	same := goesOn
+	same.Trip, same.Began, same.Ended = ipswichID, visitNoon.Add(time.Hour), visitNoon.Add(3*time.Hour)
+	lewis.Visits = []VillageVisit{ended, same}
+	if w.forgetOldVisits(visitNoon.Add(visitKept + time.Hour)); len(lewis.Visits) != 2 {
+		t.Errorf("%+v", lewis.Visits)
+	}
+	if w.forgetOldVisits(visitNoon.Add(visitKept + 3*time.Hour)); len(lewis.Visits) != 0 {
+		t.Errorf("%+v", lewis.Visits)
+	}
+	lewis.Visits = []VillageVisit{ended, goesOn}
+	lewis.Visits[1].Began = visitNoon.Add(24 * time.Hour)
 	w.forgetOldVisits(visitNoon.Add(visitKept))
 	if len(lewis.Visits) != 1 || lewis.Visits[0].Trip != lewisTrip {
 		t.Errorf("%+v", lewis.Visits)
