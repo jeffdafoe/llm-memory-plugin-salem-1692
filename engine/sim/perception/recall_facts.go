@@ -44,6 +44,10 @@ type RecallFacts struct {
 	// Here is the name of this village when somebody of another one is here or has been, and
 	// "" otherwise. With it, recall keeps "John Ellis" and "John Ellis of Salem" apart.
 	Here string
+	// Village is the name of the village he lives in, and Villages are the others that a
+	// question of his can be about (LLM-1550).
+	Village  string
+	Villages []string
 	// Dealings are the actor's own live labor jobs, in LaborID order.
 	Dealings []RecallFact
 	// People are the other villagers, sorted by name. Known is false for one he has

@@ -252,7 +252,7 @@ func TestRecallKnows_StrangerSomeoneMayTellYou(t *testing.T) {
 func TestRecallKnows_UnknownPlaceAddsNothing(t *testing.T) {
 	snap := recallVillage()
 	out := recallOut(t, snap, silenceID, "Where is the Mill?", staleHits)
-	if want := formatRecallHits(staleHits, time.Now()); out != want {
+	if want := formatRecallHits("", staleHits, time.Now()); out != want {
 		t.Errorf("unknown place changed the result\n--- got ---\n%s\n--- want ---\n%s", out, want)
 	}
 }
@@ -282,7 +282,7 @@ func TestRecallKnows_NoMatchIsUnchanged(t *testing.T) {
 	snap := recallVillage()
 	for _, hits := range [][]llm.MemoryHit{staleHits, nil} {
 		out := recallOut(t, snap, silenceID, "the smell of rain on the common", hits)
-		if want := formatRecallHits(hits, time.Now()); out != want {
+		if want := formatRecallHits("", hits, time.Now()); out != want {
 			t.Errorf("no-match result changed\n--- got ---\n%s\n--- want ---\n%s", out, want)
 		}
 	}
@@ -461,7 +461,7 @@ func TestRecallGolden(t *testing.T) {
 	args := in.Args.(RecallArgs)
 	known := matchRecallFacts(in.RecallFacts, args.Query)
 	// formatRecallResult with the fixture clock, so the note ages are stable.
-	got := formatRecallResult(known, hits, recallNow)
+	got := formatRecallResult(known, []villageHits{{"", hits}}, recallNow)
 
 	path := filepath.Join("testdata", "goldens", "recall_job_person_place.golden")
 	if *updateRecallGoldens {
@@ -516,7 +516,7 @@ func TestRecallKnows_JobWordsAreWholeWords(t *testing.T) {
 	snap := recallVillage()
 	for _, q := range []string{"the smell of rain by the workshop", "a promising remedy", "the payload of the cart"} {
 		out := recallOut(t, snap, silenceID, q, staleHits)
-		if want := formatRecallHits(staleHits, time.Now()); out != want {
+		if want := formatRecallHits("", staleHits, time.Now()); out != want {
 			t.Errorf("query %q called up facts\n--- got ---\n%s", q, out)
 		}
 	}

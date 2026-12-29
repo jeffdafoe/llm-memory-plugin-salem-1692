@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
 )
 
 // The engine's own search asks the API not to mark the notes as read, and drops
@@ -34,7 +36,7 @@ func TestSearchOwnNotes(t *testing.T) {
 		if !strings.Contains(body, flag) || !strings.Contains(body, `"slug_prefix":"memory/"`) {
 			t.Errorf("own notes sent %s", body)
 		}
-		hits, err = c.SearchMemory(context.Background(), "ns", "Mill", "", 5)
+		hits, err = c.SearchMemory(context.Background(), llm.MemorySearch{Namespace: "ns", Query: "Mill", SlugPrefix: "", Limit: 5})
 		if err != nil || len(hits) != tc.call {
 			t.Errorf("mode %q: recall %d hits, %v; want %d", tc.mode, len(hits), err, tc.call)
 		}

@@ -464,6 +464,10 @@ type searchMemoryRequest struct {
 	Namespace  string `json:"namespace"`
 	SlugPrefix string `json:"slug_prefix,omitempty"`
 	Limit      int    `json:"limit"`
+	// Village and HomeOnly keep what a villager has from other villages apart from home
+	// (LLM-1548). One of the two at most, or it is a 400.
+	Village  string `json:"village,omitempty"`
+	HomeOnly bool   `json:"home_only,omitempty"`
 	// NoAccessStamp asks the API not to mark the returned notes as read
 	// (LLM-1374). An API that does not know the field ignores it and marks them.
 	NoAccessStamp bool `json:"no_access_stamp,omitempty"`
@@ -563,8 +567,8 @@ const searchModeKeyword = "keyword"
 // Errors carry no llm.Error classification (unlike Complete): recall's
 // ObservationFn turns any error into an in-character "the memory wouldn't
 // come" tool result, so the caller only needs to know success-vs-failure.
-func (c *Client) SearchMemory(ctx context.Context, namespace, query, slugPrefix string, limit int) ([]llm.MemoryHit, error) {
-	hits, _, err := c.searchMemory(ctx, searchMemoryRequest{Query: query, Namespace: namespace, SlugPrefix: slugPrefix, Limit: limit})
+func (c *Client) SearchMemory(ctx context.Context, s llm.MemorySearch) ([]llm.MemoryHit, error) {
+	hits, _, err := c.searchMemory(ctx, searchMemoryRequest{Query: s.Query, Namespace: s.Namespace, SlugPrefix: s.SlugPrefix, Limit: s.Limit, Village: s.Village, HomeOnly: s.Village == ""})
 	return hits, err
 }
 

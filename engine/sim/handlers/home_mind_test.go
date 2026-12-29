@@ -33,8 +33,8 @@ type notebook struct {
 	saved    []string // namespace and slug
 }
 
-func (n *notebook) SearchMemory(_ context.Context, namespace, _, prefix string, _ int) ([]llm.MemoryHit, error) {
-	n.searched = append(n.searched, namespace+" "+prefix)
+func (n *notebook) SearchMemory(_ context.Context, s llm.MemorySearch) ([]llm.MemoryHit, error) {
+	n.searched = append(n.searched, s.Namespace+" "+s.SlugPrefix)
 	return []llm.MemoryHit{{Heading: "## the well", ChunkText: "## the well\n\n" + noteWord}}, nil
 }
 

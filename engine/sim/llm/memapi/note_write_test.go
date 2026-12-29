@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
 )
 
 // TestSearchMemory_SendsSlugPrefix verifies the LLM-356 slug_prefix reaches the
@@ -22,7 +24,7 @@ func TestSearchMemory_SendsSlugPrefix(t *testing.T) {
 	defer srv.Close()
 
 	c := NewClient(srv.URL, "k")
-	if _, err := c.SearchMemory(context.Background(), "salem-vendor", "smith", "anne-walker/", 5); err != nil {
+	if _, err := c.SearchMemory(context.Background(), llm.MemorySearch{Namespace: "salem-vendor", Query: "smith", SlugPrefix: "anne-walker/", Limit: 5}); err != nil {
 		t.Fatalf("SearchMemory: %v", err)
 	}
 	if gotReq.SlugPrefix != "anne-walker/" {

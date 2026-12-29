@@ -37,7 +37,7 @@ func TestRecallKnows_WhoAGoodWasBoughtOf(t *testing.T) {
 	}
 
 	// A good with no purchase behind it, a longer word and a place's name change nothing.
-	want := formatRecallHits(staleHits, time.Now())
+	want := formatRecallHits("", staleHits, time.Now())
 	for _, q := range []string{"where did this bread come from", "the saltbox", "the Salt Road House"} {
 		if out := recallOut(t, saltVillage(), silenceID, q, staleHits); out != want {
 			t.Errorf("query %q: got\n%s\nwant\n%s", q, out, want)

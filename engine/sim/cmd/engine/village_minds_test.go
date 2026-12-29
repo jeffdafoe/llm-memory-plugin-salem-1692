@@ -126,10 +126,10 @@ func (h *travelersHome) Complete(ctx context.Context, req llm.Request) (llm.Resp
 	return do("speak", map[string]string{"text": "At home they call it the " + noteSaid + " well."})
 }
 
-func (h *travelersHome) SearchMemory(_ context.Context, namespace, _, prefix string, _ int) ([]llm.MemoryHit, error) {
+func (h *travelersHome) SearchMemory(_ context.Context, s llm.MemorySearch) ([]llm.MemoryHit, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.searched = append(h.searched, namespace+" "+prefix)
+	h.searched = append(h.searched, s.Namespace+" "+s.SlugPrefix)
 	return []llm.MemoryHit{{Heading: "## the well", ChunkText: noteSaid + " and " + noteUnsaid}}, nil
 }
 

@@ -117,7 +117,7 @@ func TestRun_LifecycleAndFinalCheckpoint(t *testing.T) {
 // without coupling the test to the full llm.Client surface.
 type stubSearcher struct{}
 
-func (stubSearcher) SearchMemory(context.Context, string, string, string, int) ([]llm.MemoryHit, error) {
+func (stubSearcher) SearchMemory(context.Context, llm.MemorySearch) ([]llm.MemoryHit, error) {
 	return nil, nil
 }
 
