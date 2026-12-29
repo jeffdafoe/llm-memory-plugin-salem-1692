@@ -1392,6 +1392,10 @@ type World struct {
 	// (LLM-1536, wage_debt.go). Saved with the checkpoint. World-goroutine-only.
 	WageDebts map[LaborID]*WageDebt
 
+	// attention is the list "For your attention" with the letters (LLM-1642). It is never
+	// changed in place. nil until something is in it. See attention.go.
+	attention *AttentionState
+
 	// KnownVillages are the other villages by id (LLM-1545, village_neighbors.go). Never
 	// changed in place, only replaced (settleRoads): the snapshots share it.
 	KnownVillages map[string]KnownVillage
@@ -2364,6 +2368,10 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	if err := w.rehydrateNoticesOnLoad(ctx); err != nil {
 		return fmt.Errorf("sim: FinalizeLoad: rehydrate change notices: %w", err)
 	}
+	// LLM-1642: the letters. Before every step below that can write a new one.
+	if err := w.rehydrateAttentionOnLoad(ctx); err != nil {
+		return fmt.Errorf("sim: FinalizeLoad: rehydrate letters: %w", err)
+	}
 	// LLM-1244: anyone inside a structure whose door moved while the engine was
 	// down (a migration) goes onto the current door tile, or no walk out can
 	// start. After visitors, who can be inside too; before the room squares,
@@ -3137,6 +3145,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		snap.LaborLedger[id] = CloneLaborOffer(o)
 	}
 	snap.WageDebts = cloneWageDebts(w.WageDebts)
+	snap.Attention = w.attention // never changed in place
 	snap.KnownVillages, snap.BlockedRoads = w.KnownVillages, w.BlockedRoads
 	for id, n := range w.NoticeboardContent {
 		if n == nil {

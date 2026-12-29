@@ -201,6 +201,13 @@ func narrateLapsedOrder(w *World, o *Order, settled expirySettlement, at time.Ti
 		}
 		narration := change.Line()
 		RecordChangeNotice(w, party, change, at)
+		if party.Kind == KindPC { // no turns, so no notice: a letter (LLM-1642)
+			title := "Your order has lapsed"
+			if role == OrderRoleSeller {
+				title = "An order that you took has lapsed"
+			}
+			w.SendLetter(party.ID, Letter{Kind: LetterOrderLapsed, Title: title, Body: narration}, at)
+		}
 		if _, err := AppendActionLogEntry(ActionLogEntry{
 			ActorID:          party.ID,
 			OccurredAt:       at,

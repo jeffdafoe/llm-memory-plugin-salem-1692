@@ -52,6 +52,9 @@ type CheckpointSnapshot struct {
 	// WageDebts: the wages still owed for finished jobs (LLM-1536), in the same Tx as the
 	// purses they are paid from.
 	WageDebts map[LaborID]*WageDebt
+	// Attention: the letters of each player and what he has seen (LLM-1642), in the same Tx
+	// as the events that wrote them. The world's own records: they are never changed in place.
+	Attention map[ActorID]*PlayerAttention
 	// KnownVillages: the other villages, by id (LLM-1545). Shared, because the world never
 	// changes that map in place.
 	KnownVillages   map[string]KnownVillage
@@ -271,6 +274,9 @@ func (w *World) BuildCheckpointSnapshot() *CheckpointSnapshot {
 		cp.LaborContracts[id] = CloneLaborOffer(o)
 	}
 	cp.WageDebts = cloneWageDebts(w.WageDebts)
+	if w.attention != nil {
+		cp.Attention = w.attention.Players
+	}
 	cp.KnownVillages = w.KnownVillages
 	return cp
 }

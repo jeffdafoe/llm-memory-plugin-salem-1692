@@ -30,6 +30,7 @@ type Repository struct {
 	DoorNotes            DoorNotesRepo
 	ChangeNotices        ChangeNoticesRepo
 	WageDebts            WageDebtsRepo
+	Attention            AttentionRepo
 	KnownVillages        KnownVillagesRepo
 	Story                StoryRepo
 	Contacts             ContactsRepo
@@ -289,6 +290,15 @@ type KnownVillagesRepo interface {
 type WageDebtsRepo interface {
 	LoadAll(ctx context.Context) ([]*WageDebt, error)
 	SaveSnapshot(ctx context.Context, tx Tx, debts map[LaborID]*WageDebt) error
+}
+
+// AttentionRepo loads and checkpoints the letters of each player and what he has seen on
+// the list "For your attention" (LLM-1642). SaveSnapshot makes the tables equal to the
+// records, in the SaveWorld Tx, so a letter and the event that wrote it are saved together.
+// LoadAll runs at FinalizeLoad, and gives the letters of a player the oldest first.
+type AttentionRepo interface {
+	LoadAll(ctx context.Context) (map[ActorID]*PlayerAttention, error)
+	SaveSnapshot(ctx context.Context, tx Tx, players map[ActorID]*PlayerAttention) error
 }
 
 // StoryRepo loads the story catalog and loads + checkpoints each player's

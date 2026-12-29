@@ -552,6 +552,12 @@ func (s *Server) Handler() http.Handler {
 	// LLM-892: the player closed a story popup.
 	mux.HandleFunc("GET /api/village/pc/look", s.playerAction(s.handlePCLook)) // LLM-1563
 	mux.HandleFunc("POST /api/village/pc/story/seen", s.playerAction(s.handlePCStorySeen))
+	// LLM-1642: the list "For your attention" and the letters — see pc_attention.go. The
+	// GET is a pure snapshot read.
+	mux.HandleFunc("GET /api/village/pc/letters", s.requireAuth(s.handlePCLetters))
+	mux.HandleFunc("POST /api/village/pc/letters/read", s.playerAction(s.handlePCLettersRead))
+	mux.HandleFunc("POST /api/village/pc/letters/keep", s.playerAction(s.handlePCLetterKeep))
+	mux.HandleFunc("POST /api/village/pc/attention/seen", s.playerAction(s.handlePCAttentionSeen))
 	// LLM-1552: players travel between villages. guest/enter is without a login, because the door
 	// code in it is one; guest/logout has the cookie that it ends.
 	if s.hurry != nil {

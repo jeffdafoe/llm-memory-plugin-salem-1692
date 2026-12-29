@@ -140,6 +140,9 @@ type pcMeResponse struct {
 	// the popups not yet closed. Same shape as the story_changed frame. Absent
 	// when the player has no story rows.
 	Story *storyWireDTO `json:"story,omitempty"`
+	// Attention is the list "For your attention" (LLM-1642), as in the attention_changed
+	// frame. Absent without a character.
+	Attention *attentionWireDTO `json:"attention,omitempty"`
 	// VacantRooms names the bedrooms nobody has taken at the building the PC
 	// is in, when it has an upstairs hall the client draws (LLM-801) — those
 	// doors stand open. Absent anywhere else (and when every room is let).
@@ -359,6 +362,7 @@ func (s *Server) handlePCMe(w http.ResponseWriter, r *http.Request) {
 	if view, ok := snap.StoryViews[pcID]; ok {
 		resp.Story = storyWire(view)
 	}
+	resp.Attention = attentionOf(snap, pcID, pc)
 	if pc.InsideStructureID != "" && roomlayout.ForRoom(string(pc.InsideStructureID), sim.HallRoomName) != nil {
 		resp.VacantRooms = sim.VacantRooms(snap, pc.InsideStructureID)
 		resp.MyRoom = sim.HeldRoomName(snap, pc, pc.InsideStructureID)
