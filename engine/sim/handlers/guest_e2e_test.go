@@ -261,3 +261,50 @@ func TestGuest_RecallKeepsNamesakesApart(t *testing.T) {
 		}
 	}
 }
+
+// TestGuest_WalksOnlyToAnIDThatHeWasShown: LLM-1547, whole turns. The General Store has the
+// same id in every village, so an id counts only when it is in what he has read this turn.
+func TestGuest_WalksOnlyToAnIDThatHeWasShown(t *testing.T) {
+	const store = "019d79ef-d9df-7f74-b155-4b413d04c1bd"
+	for name, c := range map[string]struct {
+		who    string // "josiah" or "hannah"
+		calls  []string
+		walks  bool
+		answer string // in the answer to the last call
+	}{
+		"an id from home":                        {"josiah", []string{store}, false, "you know no place"},
+		"asked again, the refusal is no showing": {"josiah", []string{"the " + store, store}, false, "you know no place"},
+		"the name of the place here":             {"josiah", []string{"General Store"}, true, ""},
+		"somebody who lives here":                {"hannah", []string{store}, true, ""},
+	} {
+		w, _, josiah := bothJohns(t)
+		me := sim.ActorID("hannah")
+		if c.who == "josiah" {
+			me = josiah
+		}
+		if _, err := w.Send(sim.Command{Fn: func(w *sim.World) (any, error) {
+			w.Structures[store] = &sim.Structure{ID: store, DisplayName: "General Store"}
+			w.VillageObjects[store] = &sim.VillageObject{ID: store, AssetID: "bldg-asset", Pos: sim.WorldPos{X: 640, Y: 160}, Tags: []string{sim.TagBusiness}}
+			return nil, nil
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		var calls []llm.RawToolCall
+		for i, to := range c.calls {
+			calls = append(calls, newToolCall(fmt.Sprintf("c%d", i+1), 0, "move_to", fmt.Sprintf(`{"destination": %q}`, to)))
+		}
+		client, _ := runGiftTurn(t, w, me, func(c *llm.FakeClient) llm.Client { return c }, nil, calls...)
+		walking, err := w.Send(sim.Command{Fn: func(w *sim.World) (any, error) { return w.Actors[me].MoveIntent != nil, nil }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if walking.(bool) != c.walks {
+			t.Errorf("%s: he walks: %v", name, walking)
+		}
+		if c.answer != "" {
+			if got := giftCallResult(client, fmt.Sprintf("c%d", len(calls))); !strings.Contains(got, c.answer) {
+				t.Errorf("%s: the answer is %q", name, got)
+			}
+		}
+	}
+}
