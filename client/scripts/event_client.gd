@@ -53,6 +53,11 @@ signal pc_needs_changed(actor_id: String, needs: Dictionary)
 ## The same object as /pc/me's story.
 signal story_changed(story: Dictionary)
 
+## The local player's list "For your attention" changed (LLM-1642): a line, a letter,
+## or what he has seen. To this player's sockets only, and the same object as
+## /pc/me's attention.
+signal attention_changed(attention: Dictionary)
+
 ## LLM-654: the town's broken-things news changed (a well broke or was mended,
 ## or the chest crossed the line where it can pay the bounty). The sprite and
 ## the boards ride their own frames; main.gd uses this to refresh the ticker's
@@ -430,6 +435,8 @@ func _handle_message(data: String) -> void:
             )
         "story_changed":
             story_changed.emit(event_data)
+        "attention_changed":
+            attention_changed.emit(event_data)
         "pay_offer":
             # pay-with-item lifecycle (ZBBS-WORK-296). Routed through world
             # like npc_spoke: world resolves buyer/seller ids -> display

@@ -9,6 +9,7 @@ extends Control
 ## it directly. A press outside closes it.
 
 signal story_pressed
+signal attention_pressed
 signal clothes_pressed
 signal night_watch_pressed
 signal credits_pressed
@@ -32,6 +33,7 @@ const COLOR_TRACK := Color(0.25, 0.20, 0.14)
 
 # Lucide glyphs. See the codebase note icon-fonts.
 const ICON_STORY := 0xE05F     # book-open
+const ICON_BELL := 0xE059
 const ICON_SHIRT := 0xE1CA
 const ICON_MOON := 0xE11E
 const ICON_VOLUME := 0xE1AB
@@ -74,6 +76,8 @@ var next_rank_label: Label = null
 var standing_bar: ProgressBar = null
 var prose_label: Label = null
 var story_row: Button = null
+var attention_row: Button = null
+var attention_count: Label = null
 var clothes_row: Button = null
 var night_watch_row: Button = null
 var sound_row: PanelContainer = null
@@ -143,6 +147,15 @@ func _ready() -> void:
     _story_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     _story_text.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
     column.add_child(story_row)
+    # What needs the player (LLM-1642), with the number of things that wait.
+    attention_row = _row(ICON_BELL, "For your attention", attention_pressed.emit)
+    attention_row.visible = false
+    var attention_box: HBoxContainer = attention_row.get_child(0)
+    attention_box.offset_right = -attention_box.offset_left
+    attention_box.add_child(_spacer())
+    attention_count = _label("", 17, COLOR_GOLD)
+    attention_box.add_child(attention_count)
+    column.add_child(attention_row)
     clothes_row = _row(ICON_SHIRT, "Your clothes", clothes_pressed.emit)
     clothes_row.visible = false
     column.add_child(clothes_row)
@@ -224,7 +237,7 @@ func _fit() -> void:
     var row_height := ROW_HEIGHT
     if OrientationGuard.is_touch():
         row_height = UPRIGHT_ROW_HEIGHT if upright else TOUCH_ROW_HEIGHT
-    for row in [story_row, clothes_row, night_watch_row, sound_row, credits_row, edit_row, config_row, logout_row]:
+    for row in [story_row, attention_row, clothes_row, night_watch_row, sound_row, credits_row, edit_row, config_row, logout_row]:
         row.custom_minimum_size.y = row_height
     mute_button.custom_minimum_size.y = row_height * 0.72
     sound_slider.custom_minimum_size.y = row_height * 0.9
@@ -454,6 +467,13 @@ static func standing_share(standing: int, rank: Dictionary, next) -> float:
 
 
 # --- the rows ---
+
+## waiting is how many things wait for the player; the row stays when none does.
+func set_attention(show: bool, waiting: int) -> void:
+    attention_row.visible = show
+    attention_count.text = str(waiting) if waiting > 0 else ""
+    _shrink.call_deferred()
+
 
 func set_clothes_visible(show: bool) -> void:
     clothes_row.visible = show

@@ -22,6 +22,8 @@ const DoorPanelScript = preload("res://scripts/door_panel.gd")
 const FirePanelScript = preload("res://scripts/fire_panel.gd")
 const NotePanelScript = preload("res://scripts/note_panel.gd")
 const StoryPanelScript = preload("res://scripts/story_panel.gd")
+const AttentionScript = preload("res://scripts/attention.gd")
+const AttentionPanelScript = preload("res://scripts/attention_panel.gd")
 const LookPanelScript = preload("res://scripts/look_panel.gd")
 ## No tile to walk to (_walk_out_tile).
 const NO_TILE := Vector2i(-1000000, -1000000)
@@ -74,6 +76,10 @@ var fire_panel_layer: CanvasLayer = null
 var note_panel_layer: CanvasLayer = null
 ## The story popup (LLM-893): each step of the player's story, on parchment.
 var story_panel_layer: CanvasLayer = null
+## What needs the player, and his letters (LLM-1642): what the engine told, and the
+## window that shows it.
+var attention: Node = null
+var attention_panel_layer: CanvasLayer = null
 ## The room of the building the player's character is in (LLM-750).
 ## See client/scripts/interior_panel.gd.
 var interior_panel_layer: CanvasLayer = null
@@ -447,6 +453,7 @@ func _on_authenticated() -> void:
         event_client.pc_sleep_ended.connect(_on_pc_sleep_ended)
         event_client.pc_needs_changed.connect(_on_event_pc_needs_changed)
         event_client.story_changed.connect(_on_story)
+        event_client.attention_changed.connect(attention.frame)
         event_client.pc_idle_prompt.connect(_on_pc_idle_prompt)
         event_client.pc_idle_prompt_cleared.connect(_on_pc_idle_prompt_cleared)
         event_client.damage_news_changed.connect(_on_damage_news_changed)
@@ -856,6 +863,8 @@ func _build_ui() -> void:
     story_panel_layer.seen.connect(_on_story_seen)
     top_bar.menu.story_pressed.connect(story_panel_layer.open_mission)
 
+    _build_attention()
+
     # A thing looked at closely (LLM-1563): a gravestone, large, with its words.
     look_panel_layer = CanvasLayer.new()
     look_panel_layer.name = "LookPanelLayer"
@@ -1214,6 +1223,9 @@ func _show_login_screen(message: String) -> void:
         village_map_layer.forget()
     if story_panel_layer != null:
         story_panel_layer.reset()
+    if attention != null:
+        attention_panel_layer.reset()
+        attention.forget()
     if look_panel_layer != null:
         _forget_look()
         look_panel_layer.close()
@@ -2273,6 +2285,54 @@ func _on_story(story: Dictionary) -> void:
         top_bar.menu.set_story(story)
     if story_panel_layer != null:
         story_panel_layer.set_story(story)
+
+
+## "For your attention" (LLM-1642). Modal tier, and over the editor too.
+func _build_attention() -> void:
+    attention = Node.new()
+    attention.name = "Attention"
+    attention.set_script(AttentionScript)
+    attention.asleep = func() -> bool: return _pc_sleeping_until != ""
+    add_child(attention)
+    attention_panel_layer = CanvasLayer.new()
+    attention_panel_layer.name = "AttentionPanelLayer"
+    attention_panel_layer.set_script(AttentionPanelScript)
+    attention_panel_layer.attention = attention
+    attention_panel_layer.on_screen = _attention_on_screen
+    add_child(attention_panel_layer)
+    attention_panel_layer.opened.connect(func():
+        _set_modal_blocker("attention", true)
+        editor.popup_open = true)
+    attention_panel_layer.closed.connect(func():
+        _set_modal_blocker("attention", false)
+        editor.popup_open = false)
+    attention_panel_layer.place_pressed.connect(_on_attention_place)
+    attention.changed.connect(func():
+        top_bar.name_turns.set_kinds(attention.new_kinds())
+        top_bar.menu.set_attention(attention.known, attention.waiting()))
+    top_bar.name_turns.pressed.connect(attention_panel_layer.open)
+    top_bar.menu.attention_pressed.connect(attention_panel_layer.open)
+    talk_panel_layer.attention_told.connect(attention.told)
+
+
+## Whether the player can see that window: not in a hidden browser tab, under another
+## window, or behind the cover that asks to turn the device.
+func _attention_on_screen() -> bool:
+    if _modal_blockers.keys().any(func(b): return not (b in ["interior", "attention"])):
+        return false
+    if OrientationGuard._covering:
+        return false
+    return not (OS.has_feature("web") and bool(JavaScriptBridge.eval("document.hidden", true)))
+
+
+## A line that leads to a place in the village. As on the map: from a room nobody
+## sees the village, so the list stays open.
+func _on_attention_place(tile: Vector2i) -> void:
+    if interior_panel_layer != null and interior_panel_layer.is_open():
+        Toast.notice("You cannot see that from in here.")
+        return
+    attention_panel_layer.close()
+    camera.go_and_stay(VillageApi.tile_to_world(tile.x, tile.y))
 
 
 ## The windows that are open, by name, for the record of a slowdown (LLM-1630).
