@@ -91,6 +91,17 @@ var tree_count := 0
 var limits := {}
 var look := "summer"
 
+## The places on closed roads (LLM-1629): what lies there ("art", an Image or null, drawn over
+## "picture") the road under it ("road"), world pixels, and
+## "west_east", the way that the road runs. No tree stands in the one or hides the other. The trees keep their places
+## and are only not drawn, so they are back when the road is open. The woods beside a road are
+## thin, as if one could walk through them, so a thicket of young trees stands at both ends of
+## the place, on ground that is woods.
+var _closed: Array[Dictionary] = []
+var _thickets: Array[Node2D] = []
+var _layer: Node2D = null
+var _layer_z := 0
+
 var _ground := PackedByteArray()
 var _from_woods := PackedFloat32Array()
 var _editing := false
@@ -142,7 +153,7 @@ func _show_look() -> void:
     _trees_material.set_shader_parameter("dim", colours["dim"])
     _floor.material.set_shader_parameter("colour", colours["floor"])
     _end.material.set_shader_parameter("colour", colours["end"])
-    for row in _rows:
+    for row in _rows + _thickets:
         row.queue_redraw()
 
 ## In the editor the woods are thin and nothing is dark, so that the ground under
@@ -150,7 +161,7 @@ func _show_look() -> void:
 func set_editing(editing: bool) -> void:
     _editing = editing
     _end.visible = not editing
-    for row in _rows:
+    for row in _rows + _thickets:
         row.modulate.a = EDITING_ALPHA if editing else 1.0
 
 ## Take the land (world.map_data) and plant the woods into layer, which y-sorts
@@ -159,6 +170,8 @@ func set_land(map: Array, width: int, height: int, first_tile: Vector2i, layer: 
     for row in _rows:
         row.queue_free()
     _rows.clear()
+    _layer = layer
+    _layer_z = z
     tree_count = 0
     limits = {}
     grid_w = width + 2 * MARGIN
@@ -181,6 +194,7 @@ func set_land(map: Array, width: int, height: int, first_tile: Vector2i, layer: 
         part.material.set_shader_parameter("pad", Vector2(pad))
         part.queue_redraw()
     _plant(layer, z)
+    _grow_thickets()
     _show_look()
 
 ## The ground with its margin: past the map water goes on, and woods stand
@@ -282,6 +296,97 @@ func seen_on_the_way(at: Vector2) -> float:
     var from_edge := minf(minf(place.x, place.y), minf(size.x - place.x, size.y - place.y))
     return smoothstep(0.5, WAY_OUT, from_edge)
 
+## Keep the woods off closed roads: [{"picture": Rect2, "road": Rect2, "art": Image,
+## "west_east": bool}, ...].
+func set_closed_roads(closed: Array[Dictionary]) -> void:
+    if closed == _closed:
+        return
+    _closed = closed
+    for row in _rows:
+        row.queue_redraw()
+    _grow_thickets()
+
+## Whether a tree drawn in rect, its foot at foot, stands on what lies on a closed road or
+## hides the road there. Only the middle of the crown counts.
+func on_a_closed_road(foot: Vector2, rect: Rect2) -> bool:
+    for place in _closed:
+        if _lies_at(place, foot) or _hides(place["road"], foot, rect):
+            return true
+    return false
+
+## How far a point is from the middle of a closed place: 1 on the oval in its picture.
+func _from_middle(place: Dictionary, at: Vector2) -> float:
+    var picture: Rect2 = place["picture"]
+    return ((at - picture.get_center()) / (picture.size * 0.5)).length()
+
+## Whether something is drawn there. A tree may stand on the outermost of its two ends.
+func _lies_at(place: Dictionary, at: Vector2) -> bool:
+    var picture: Rect2 = place["picture"]
+    if not picture.has_point(at) or _from_middle(place, at) > 0.95:
+        return false
+    var art: Image = place.get("art")
+    if art == null:
+        return true
+    var pixel := Vector2i((at - picture.position) / picture.size * Vector2(art.get_size()))
+    return art.get_pixelv(pixel.clamp(Vector2i.ZERO, art.get_size() - Vector2i.ONE)).a > 0.0
+
+func _hides(road: Rect2, foot: Vector2, rect: Rect2) -> bool:
+    return foot.y > road.position.y and rect.grow_individual(-rect.size.x * 0.2, -rect.size.y * 0.08, -rect.size.x * 0.2, 0.0).intersects(road)
+
+const THICKET_STEP := 24.0
+const THICKET_REACH := 1.75
+
+func _grow_thickets() -> void:
+    for tree in _thickets:
+        tree.queue_free()
+    _thickets.clear()
+    if _layer == null or _rows.is_empty():
+        return
+    var rng := RandomNumberGenerator.new()
+    for place in _closed:
+        # A young tree on the near side may stand before the road's edge, or that side is open.
+        var road: Rect2 = place["road"]
+        road.size.y -= 2.0 * TILE
+        # Only at the two ends, and not along the road, which it would hide.
+        var around: Rect2 = place["picture"]
+        around = around.grow_individual(0.0, 3.0 * TILE, 0.0, 3.0 * TILE) if place["west_east"] else around.grow_individual(3.0 * TILE, 0.0, 3.0 * TILE, 0.0)
+        for cy in int(around.size.y / THICKET_STEP):
+            for cx in int(around.size.x / THICKET_STEP):
+                var cell := Vector2i((around.position / THICKET_STEP).floor()) + Vector2i(cx, cy)
+                rng.seed = hash(Vector3i(cell.x, cell.y, 3))
+                var foot := ((Vector2(cell) + Vector2(rng.randf(), rng.randf())) * THICKET_STEP).round()
+                var tile := Vector2i((foot / TILE).floor()) + pad
+                var far := _from_middle(place, foot)
+                if far > THICKET_REACH or _lies_at(place, foot) or tile.x < 0 or tile.y < 0 or tile.x >= grid_w or tile.y >= grid_h \
+                        or _ground[tile.y * grid_w + tile.x] != Terrain.THICK_WOODS:
+                    continue
+                var kind: String = ROWS_KINDS[rng.randi() % ROWS_KINDS.size()]
+                var tree := ("young-%s-1" if far > 1.25 and rng.randf() < 0.35 else "sapling-%s-1") % kind
+                var size: Vector2 = (Sheet.FRAMES[tree] as Rect2).size * RENDER_SCALE
+                if _hides(road, foot, Rect2(foot - size * ANCHOR, size)):
+                    continue
+                var light := 1.0 - smoothstep(SHADE_BEGINS, SHADE_FULL, depth_at(tile.x, tile.y))
+                var node := Node2D.new()
+                node.name = "Thicket_%d_%d" % [cell.x, cell.y]
+                node.position = foot
+                node.z_index = _layer_z
+                node.material = _trees_material
+                node.modulate.a = EDITING_ALPHA if _editing else 1.0
+                # As a row of one tree, whose place is counted from the grid's corner.
+                var row: Array = [[tree, foot / TILE + Vector2(pad), rng.randf() < 0.5, light]]
+                node.draw.connect(_draw_trees.bind(node, row, false))
+                _layer.add_child(node)
+                _thickets.append(node)
+
+## What the dark of the woods makes of a thing on the ground at a place, as its trees sink in it.
+func shade_at(at: Vector2) -> Color:
+    if depth.is_empty():
+        return Color.WHITE
+    var tile := Vector2i((at / TILE).floor()) + pad
+    var light := 1.0 - smoothstep(SHADE_BEGINS, SHADE_FULL, depth_at(tile.x, tile.y))
+    var dim: Color = DARK[look]["dim"]
+    return Color(dim.r, dim.g, dim.b).lerp(Color.WHITE, light)
+
 ## A field as a texture, one texel a tile. Half floats: 16 bits can be read smooth
 ## in every browser, and the engine converts them much faster than a loop here could.
 func _texture(field: PackedFloat32Array) -> ImageTexture:
@@ -337,7 +442,7 @@ func _plant(layer: Node2D, z: int) -> void:
         row.material = _trees_material
         row.modulate.a = EDITING_ALPHA if _editing else 1.0
         row.position.y = (key.y - pad.y + 0.5) * TILE
-        row.draw.connect(_draw_row.bind(row, trees))
+        row.draw.connect(_draw_trees.bind(row, trees, true))
         layer.add_child(row)
         _rows.append(row)
 
@@ -413,12 +518,15 @@ func _plant_rows(rows: Dictionary) -> void:
             tree += "@m"
         _add_tree(rows, tree, tile, place, rng))
 
-func _draw_row(row: Node2D, trees: Array) -> void:
+## The trees of one node. make_room: leave out those that are in the way on a closed road.
+func _draw_trees(row: Node2D, trees: Array, make_room: bool) -> void:
     for tree: Array in trees:
         var frame: Rect2 = Sheet.FRAMES[tree[0]]
         var size: Vector2 = frame.size * RENDER_SCALE
-        var foot: Vector2 = ((tree[1] - Vector2(pad)) * TILE - Vector2(0.0, row.position.y)).round()
+        var foot: Vector2 = ((tree[1] - Vector2(pad)) * TILE - row.position).round()
         var rect := Rect2(foot - size * ANCHOR, size)
+        if make_room and on_a_closed_road(foot + row.position, Rect2(rect.position + row.position, rect.size)):
+            continue
         if tree[2]:
             rect.size.x = -rect.size.x
         # The shader reads the light in green; alpha stays free for the editor.

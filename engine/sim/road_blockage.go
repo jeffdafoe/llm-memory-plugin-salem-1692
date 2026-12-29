@@ -15,9 +15,10 @@ import (
 // use it: a washout, a snowdrift, a mire, or the growth over a road that was never open.
 //
 // It follows the SIGN of the road (KnownVillage.Open), so it comes and goes five minutes
-// behind the coordinator, and a restart changes nothing. It is one placed object, one tile
-// deep, over the whole width of the road's narrowest place between the sign and the edge of
-// the map, where nobody can walk around it. Where the land is open everywhere, nothing is
+// behind the coordinator, and a restart changes nothing. It is one placed object, three
+// tiles along the road and as wide as the road, at the place nearest to the sign between it and the
+// edge of the map where nobody can walk around it. Farther out the woods are dark, and their
+// trees hide it. Where the land is open everywhere, nothing is
 // placed, and the owner is told (Snapshot.RoadCannotClose).
 //
 // Its asset says everything about it: what it is, which way the road runs and how wide it
@@ -44,6 +45,9 @@ var roadBlockKinds = []RoadBlockKind{RoadWashout, RoadSnowdrift, RoadMire, RoadG
 const (
 	// widestBlockage is how many tiles wide a road may be that can be closed.
 	widestBlockage = 3
+	// blockageReach is how many tiles along the road it takes before and behind its middle
+	// row. The picture is as large as that: nobody is to stand in the water.
+	blockageReach = 1
 	// mostBehind is how many tiles may be shut off behind a blockage. What is cut off is the
 	// end of a road, and not a part of the village.
 	mostBehind = 200
@@ -134,7 +138,8 @@ func (w *World) notByHand(id VillageObjectID) error {
 	return nil
 }
 
-// roadLine is a row of tiles from one side of a road to the other.
+// roadLine is the place of a blockage: a row of tiles from one side of a road to the other,
+// which is its middle, and blockageReach more rows on both sides of that.
 type roadLine struct {
 	First    TilePos // the most northern or western tile
 	WestEast bool    // the way of the road, as in roadBlockLook
@@ -148,10 +153,23 @@ func (l roadLine) tile(n int) TilePos {
 	return TilePos{X: l.First.X + n, Y: l.First.Y}
 }
 
+// row is the line moved along its road.
+func (l roadLine) row(on int) roadLine {
+	if l.WestEast {
+		l.First.X += on
+	} else {
+		l.First.Y += on
+	}
+	return l
+}
+
+// tiles is all that it covers.
 func (l roadLine) tiles() []TilePos {
-	out := make([]TilePos, l.Width)
-	for n := range out {
-		out[n] = l.tile(n)
+	var out []TilePos
+	for on := -blockageReach; on <= blockageReach; on++ {
+		for n := range l.Width {
+			out = append(out, l.row(on).tile(n))
+		}
 	}
 	return out
 }
@@ -303,11 +321,11 @@ func newRoadGround(terrain *Terrain, assets map[AssetID]*Asset, objects map[Vill
 // nobody off from anything, and what lies behind it then. open is the ends of the roads that
 // can be used: none of them may be behind it.
 func (g *roadGround) closes(l roadLine, end *roadEnd, open map[TilePos]bool) (behind map[TilePos]bool, ok bool) {
+	if !g.fits(l) {
+		return nil, false
+	}
 	on := map[TilePos]bool{}
 	for _, p := range l.tiles() {
-		if !g.grid.CanWalk(p.X, p.Y) || g.notHere[p] {
-			return nil, false // the ground there has changed
-		}
 		on[p] = true
 	}
 	walk := func(p TilePos) bool { return !on[p] && g.grid.CanWalk(p.X, p.Y) }
@@ -342,6 +360,36 @@ func (g *roadGround) closes(l roadLine, end *roadEnd, open map[TilePos]bool) (be
 	return behind, true
 }
 
+// fits reports whether something can lie there: on the road in its middle row, on no bridge,
+// and in none of its rows with open ground beside it, which its picture would cover.
+func (g *roadGround) fits(l roadLine) bool {
+	land := g.terrain.Where()
+	walk := func(p TilePos) bool { return g.grid.CanWalk(p.X, p.Y) }
+	for on := -blockageReach; on <= blockageReach; on++ {
+		row := l.row(on)
+		for n := range l.Width {
+			p := row.tile(n)
+			if !land.Has(p.X, p.Y) || g.notHere[p] || on == 0 && !walk(p) {
+				return false
+			}
+			if !walk(p) {
+				continue
+			}
+			from, to := n, n
+			for to-from < widestBlockage && walk(row.tile(from-1)) {
+				from--
+			}
+			for to-from < widestBlockage && walk(row.tile(to+1)) {
+				to++
+			}
+			if to-from >= widestBlockage {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // shut takes a line that is closed out of the ground, so that the next one is judged with it:
 // each of two lines alone can leave the village whole, and both together part it.
 func (g *roadGround) shut(l roadLine) {
@@ -365,8 +413,8 @@ func (g *roadGround) near(l roadLine, behind map[TilePos]bool) []TilePos {
 	return out
 }
 
-// place finds the line on which this road can be closed: the narrowest, and of those the one
-// that is nearest to its sign.
+// place finds the line on which this road can be closed: the one nearest to its sign, where
+// the village sees it, and of two as near the narrower.
 func (g *roadGround) place(end *roadEnd, open map[TilePos]bool) (best roadLine, behind map[TilePos]bool, ok bool) {
 	land := g.terrain.Where()
 	walk := func(p TilePos) bool { return g.grid.CanWalk(p.X, p.Y) }
@@ -395,7 +443,7 @@ func (g *roadGround) place(end *roadEnd, open map[TilePos]bool) (best roadLine, 
 	}
 	sign := end.signs[0].Pos.Tile()
 	order := slices.SortedFunc(maps.Keys(lines), func(a, b roadLine) int {
-		return cmp.Or(cmp.Compare(a.Width, b.Width), cmp.Compare(steps(a.anchor(), sign), steps(b.anchor(), sign)),
+		return cmp.Or(cmp.Compare(steps(a.anchor(), sign), steps(b.anchor(), sign)), cmp.Compare(a.Width, b.Width),
 			cmp.Compare(land.Index(a.First.X, a.First.Y), land.Index(b.First.X, b.First.Y)), cmp.Compare(btoi(a.WestEast), btoi(b.WestEast)))
 	})
 	for _, l := range order {
@@ -631,7 +679,7 @@ func (w *World) leaveStumps(l roadLine, now time.Time) {
 	if asset == nil {
 		return
 	}
-	for _, at := range []TilePos{l.tile(-1), l.tile(l.Width)} {
+	for _, at := range []TilePos{l.tile(-1), l.tile(l.Width)} { // beside its middle row
 		if w.Terrain.Where().Has(at.X, at.Y) {
 			placeVillageObject(w, RoadCutGrowthAssetID, asset, at.Center(), "", "", asset.DefaultState).ExpiresAt = now.Add(roadStumpTime)
 		}
@@ -897,5 +945,6 @@ func (s *Snapshot) RoadCannotClose(sign *VillageObject) string {
 		return "This road cannot be closed off now: the only narrow place on it is also the way to another road, which is open."
 	}
 	return fmt.Sprintf("This road cannot be closed off: people could walk around whatever lies on it, or would be shut off from something. "+
-		"Between the sign and the edge of the map it needs a place at most %d tiles wide, with thick woods, water or fences on both sides.", widestBlockage)
+		"Between the sign and the edge of the map it needs a place at most %d tiles wide, over %d tiles of its length, with thick woods, water or fences on both sides.",
+		widestBlockage, 2*blockageReach+1)
 }
