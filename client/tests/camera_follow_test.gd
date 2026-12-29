@@ -42,6 +42,7 @@ const TESTS := [
     "_test_behind_a_window",
     "_test_not_in_the_editor",
     "_test_put_somewhere",
+    "_test_a_place_on_the_map",
     "_test_no_new_walk",
     "_test_a_glide_goes_first",
     "_test_nobody_there",
@@ -592,6 +593,19 @@ func _test_put_somewhere() -> void:
     _me.position = Vector2(700, 300)
     _frames(20)
     _check("carried, woken or back: the view stays", _camera.position, Vector2.ZERO)
+    _done()
+
+
+## A place pressed on the village's map (LLM-1615), in the middle of a walk.
+func _test_a_place_on_the_map() -> void:
+    _walk(1)
+    _frames(5, Vector2(2.4, 0))
+    _camera.go_and_stay(Vector2(3000, -2000))
+    _frames(40, Vector2(2.4, 0))
+    _check("the view goes there and stays, as he walks on", _camera.position.distance_to(Vector2(3000, -2000)) < 1.5, true)
+    _walk(2)
+    _frames(40)
+    _check("the next walk brings it back to him", _in_the_middle(), true)
     _done()
 
 
