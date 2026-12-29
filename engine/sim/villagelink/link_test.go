@@ -524,6 +524,8 @@ func TestASlowHandler(t *testing.T) {
 	if s.Dropped < frames-11 || s.Dropped > frames-10 { // the one in the handler may have left the queue
 		t.Errorf("%d dropped", s.Dropped)
 	}
+	for late := time.Now().Add(patience); len(handled) == 0 && time.Now().Before(late); time.Sleep(time.Millisecond) {
+	}
 	stop() // returns only after the handler
 	if len(handled) != 1 {
 		t.Errorf("%d messages were handled", len(handled))
