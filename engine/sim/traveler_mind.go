@@ -20,8 +20,8 @@ import (
 // home calls him (callHome). When it is the road that is shut, his lease ends long before.
 
 const (
-	// DefaultTravelerTurnsPerDay: a quiet day has about 200 turns (paceGuests), and an evening
-	// among people about 100.
+	// DefaultTravelerTurnsPerDay: a whole day has 30 to 80 calls in the trials of LLM-1637, and
+	// a day on which something changes for him all the time about 200 (paceGuests).
 	DefaultTravelerTurnsPerDay = 400
 	// maxCallsPerTurn is how many calls belong to one turn. The harness of the host makes at
 	// most 9 (handlers.DefaultIterationBudget and DefaultMaxObservationRounds).
