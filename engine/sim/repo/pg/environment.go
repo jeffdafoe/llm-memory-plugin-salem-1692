@@ -60,7 +60,7 @@ func NewEnvironmentRepo(pool Pool) *EnvironmentRepo {
 const loadWorldStateSQL = `
 SELECT phase, last_transition_at, last_rotation_at, weather, atmosphere, last_needs_tick_at,
        town_chest_coins, input_shortages, last_carter_at, omens, snow_cover_x100, sightings_since,
-       durable_log_seq, market_prices, carts, last_cider_trader_at
+       durable_log_seq, market_prices, carts, last_cider_trader_at, save_number
   FROM world_state
  WHERE id = 1`
 
@@ -82,9 +82,9 @@ const upsertWorldStateSQL = `
 INSERT INTO world_state (
     id, phase, last_transition_at, last_rotation_at,
     weather, atmosphere, last_needs_tick_at, town_chest_coins, input_shortages, last_carter_at, omens,
-    snow_cover_x100, sightings_since, durable_log_seq, market_prices, carts, last_cider_trader_at
+    snow_cover_x100, sightings_since, durable_log_seq, market_prices, carts, last_cider_trader_at, save_number
 ) VALUES (
-    1, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, $13, $14::jsonb, $15::jsonb, $16
+    1, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, $13, $14::jsonb, $15::jsonb, $16, $17
 )
 ON CONFLICT (id) DO UPDATE SET
     phase              = EXCLUDED.phase,
@@ -102,7 +102,8 @@ ON CONFLICT (id) DO UPDATE SET
     durable_log_seq    = EXCLUDED.durable_log_seq,
     market_prices      = EXCLUDED.market_prices,
     carts              = EXCLUDED.carts,
-    last_cider_trader_at = EXCLUDED.last_cider_trader_at`
+    last_cider_trader_at = EXCLUDED.last_cider_trader_at,
+    save_number        = EXCLUDED.save_number`
 
 // Load reads the world_state singleton + every setting row, returning
 // a fully populated (env, phase, settings) triple. Missing setting rows
@@ -146,12 +147,13 @@ func (r *EnvironmentRepo) loadWorldState(ctx context.Context) (sim.WorldEnvironm
 		marketPrices        []byte
 		carts               []byte
 		lastCiderTraderAt   *time.Time
+		saveNumber          int64
 	)
 	err := r.pool.QueryRow(ctx, loadWorldStateSQL).Scan(
 		&phase, &lastTransitionAt, &lastRotationAt,
 		&weather, &atmosphere, &lastNeedsTickAt,
 		&townChest, &inputShortages, &lastCarterAt, &omens, &snowCoverX100, &sightingsSince,
-		&durableLogSeq, &marketPrices, &carts, &lastCiderTraderAt,
+		&durableLogSeq, &marketPrices, &carts, &lastCiderTraderAt, &saveNumber,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -171,6 +173,7 @@ func (r *EnvironmentRepo) loadWorldState(ctx context.Context) (sim.WorldEnvironm
 		// snow on the village than the sweep can ever melt off in a season.
 		SnowCoverX100: min(max(snowCoverX100, 0), sim.SnowCoverMax*100),
 		DurableLogSeq: durableLogSeq,
+		SaveNumber:    saveNumber,
 	}
 	if lastNeedsTickAt != nil {
 		env.LastNeedsTickAt = *lastNeedsTickAt
@@ -1025,6 +1028,7 @@ func (r *EnvironmentRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, env sim.W
 		string(pricesJSON),    // $14 market_prices (LLM-1379)
 		cartsArg,              // $15 carts (LLM-1582, nullable)
 		lastCiderTraderArg,    // $16 last_cider_trader_at (LLM-1561, nullable)
+		env.SaveNumber,        // $17 save_number (LLM-1546)
 	); err != nil {
 		return fmt.Errorf("pg environment SaveSnapshot: upsert: %w", err)
 	}

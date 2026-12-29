@@ -46,6 +46,7 @@ type WorldEnvironment struct {
 	SnowCoverX100           int             // the snow lying on the village, 0..SnowCoverMax×100 (snow.go, LLM-850). Durable — persisted in world_state.snow_cover_x100: a restart must not melt the snow.
 	LastSnowTierEmitted     SnowTier        // the tier the last SnowTierChanged carried, the emit dedupe (snow.go). Transient — FinalizeLoad sets it to the loaded cover's tier.
 	DurableLogSeq           int64           // the number of the last row given to the durable action log (LLM-1370). Durable — persisted in world_state.durable_log_seq with the purses: after a crash, a row with a higher number tells of something that the saved world does not know (repo/pg/undone_actions.go).
+	SaveNumber              int64           // goes up by one with each checkpoint that is made (checkpoint.go, LLM-1546). Durable — persisted in world_state.save_number. A lower number than before means that the village was restored from a backup.
 	SightingsSince          time.Time       // when the sighting record began, the first sweep ever (sighting_ledger.go, LLM-1110). Durable — persisted in world_state.sightings_since: a "have not seen" line claims only the span since then, and that span must survive restarts. Zero until the first sweep.
 
 	// MarketPrices is the market price of each good (pricing.go, LLM-1379).
@@ -1689,6 +1690,8 @@ type World struct {
 	// for on the world goroutine.
 	checkpointing chan struct{}
 
+	saveNumbers saveNumbers // checkpoint.go
+
 	// Terrain — reference state, the village's land: its size and the type of each tile.
 	// Loaded at startup; only SetTerrain replaces it.
 	Terrain *Terrain
@@ -2301,6 +2304,7 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	// connected clients on the dusting.
 	w.Environment.LastSnowTierEmitted = SnowTierNow(w)
 
+	w.saveNumbers.loaded.Store(w.Environment.SaveNumber)
 	w.dropCartsOffTheMap()
 	w.rebuildIndices()
 	// LLM-1542: the people who are away. Before the steps that look for somebody among

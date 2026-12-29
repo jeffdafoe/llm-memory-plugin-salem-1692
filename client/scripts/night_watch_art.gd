@@ -10,7 +10,9 @@ extends RefCounted
 ## The movements: walk, flee (chased), eat, home (sent home) for every animal, fed for a
 ## crow that flies home with its grain, jump for the deer; run for the dog and the duck,
 ## back and sit for the duck. The boy has idle, ready (the sling goes round) and throw,
-## which begins when the apple leaves the sling, at thrown_from(). All fit the speeds of the rules at 32 px a cell. Whoever is
+## which begins when the apple leaves the sling, at thrown_from(). The dog's kennel and the
+## duck's basket have home (he is in) and out, the pot has smoke, the apple has fly. These
+## look the same from everywhere: ask for "south". All fit the speeds of the rules at 32 px a cell. Whoever is
 ## slower or faster than that must count the seconds as much slower or faster, or the feet
 ## slide.
 ##
