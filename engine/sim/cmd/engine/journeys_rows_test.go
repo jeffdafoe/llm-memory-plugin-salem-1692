@@ -395,29 +395,7 @@ var journeyRows = []struct {
 	}},
 	{"X4b he sleeps while he is held", func(j *journeyTest) {
 		j.comes()
-		hannah := j.beverly.person("Hannah Boggs") // she keeps the Inn, and stands in it
-		inn := hannah.WorkStructureID
-		var room sim.RoomID
-		for _, r := range j.beverly.w.Structures[inn].Rooms {
-			if r.Kind == sim.RoomKindPrivate {
-				room = r.ID
-			}
-		}
-		until, paid := j.now.Add(8*time.Hour).UTC().Truncate(time.Microsecond), j.now.Add(24*time.Hour).UTC()
-		a := j.beverly.w.Actors[j.guest]
-		a.RoomAccess = map[sim.RoomAccessKey]*sim.RoomAccess{
-			{RoomID: room, Source: sim.AccessSourceLedger}: {RoomID: room, Source: sim.AccessSourceLedger, Active: true, ExpiresAt: &paid, LedgerID: 7002, CreatedAt: j.now.UTC()},
-		}
-		// The room was paid for, and the database wants to know with what.
-		j.beverly.w.Orders[7002] = &sim.Order{
-			ID: 7002, State: sim.OrderStateReady, BuyerID: j.guest, SellerID: hannah.ID, ConsumerIDs: []sim.ActorID{j.guest},
-			Item: "ale", Qty: 1, Amount: 1, CreatedAt: j.now.UTC(), ExpiresAt: j.now.Add(48 * time.Hour).UTC(),
-		}
-		j.beverly.must(sim.SetActorPosition(j.guest, hannah.Pos, j.now.UTC()))
-		if room == 0 || a.InsideStructureID != inn {
-			j.t.Fatalf("room %d of %q, and he is in %q", room, inn, a.InsideStructureID)
-		}
-		a.State, a.SleepingUntil, a.InsideRoomID = sim.StateSleeping, &until, room
+		inn, room, until := j.goesToBed(24 * time.Hour)
 		asleep := func(when string) {
 			j.t.Helper()
 			j.is("away", "here")
@@ -449,6 +427,33 @@ var journeyRows = []struct {
 		if a := j.beverly.w.Actors[j.guest]; a.State != sim.StateIdle || a.SleepingUntil != nil || a.InsideRoomID != 0 {
 			j.t.Errorf("when his night is over: %s until %v in room %d", a.State, a.SleepingUntil, a.InsideRoomID)
 		}
+	}},
+	{"X4c he sleeps while he is held, and his room is not paid any longer", func(j *journeyTest) {
+		j.comes()
+		j.goesToBed(time.Hour)
+		j.roads(false)
+		j.pass(2*time.Hour, time.Hour)
+		j.is("away", "held")
+		j.roads(true)
+		j.settle()
+		j.is("away", "here")
+		if a := j.beverly.w.Actors[j.guest]; a.State != sim.StateIdle || a.SleepingUntil != nil || a.InsideRoomID != 0 {
+			j.t.Errorf("%s until %v in room %d", a.State, a.SleepingUntil, a.InsideRoomID)
+		}
+	}},
+	{"X4d he sleeps while he is held, and goes home", func(j *journeyTest) {
+		j.comes()
+		j.goesToBed(24 * time.Hour)
+		j.beverly.save()
+		j.beverly.crash()
+		j.is("away", "held")
+		j.beverly.must(sim.SendGuestHome(j.guest, j.now))
+		if a := j.beverly.w.AwayActors[j.guest]; a.State != sim.StateIdle || a.SleepingUntil != nil {
+			j.t.Errorf("he has left, and is %s until %v", a.State, a.SleepingUntil)
+		}
+		j.beverly.save()
+		j.settle()
+		j.is("home", "left, settled")
 	}},
 	{"X5 a new journey, and the host has not heard of the end of the last", func(j *journeyTest) {
 		j.comes()
@@ -792,6 +797,37 @@ var journeyRows = []struct {
 			}
 		}
 	}},
+}
+
+// goesToBed has him asleep for eight hours in a room of the Inn, which is paid for as long as
+// it says.
+func (j *journeyTest) goesToBed(paid time.Duration) (inn sim.StructureID, room sim.RoomID, until time.Time) {
+	j.t.Helper()
+	w, hannah := j.beverly.w, j.beverly.person("Hannah Boggs") // she keeps the Inn, and stands in it
+	inn = hannah.WorkStructureID
+	for _, r := range w.Structures[inn].Rooms {
+		if r.Kind == sim.RoomKindPrivate {
+			room = r.ID
+		}
+	}
+	until = j.now.Add(8 * time.Hour).UTC().Truncate(time.Microsecond)
+	end := j.now.Add(paid).UTC()
+	a := w.Actors[j.guest]
+	a.RoomAccess = map[sim.RoomAccessKey]*sim.RoomAccess{
+		{RoomID: room, Source: sim.AccessSourceLedger}: {RoomID: room, Source: sim.AccessSourceLedger, Active: true, ExpiresAt: &end, LedgerID: 7002, CreatedAt: j.now.UTC()},
+	}
+	// The database wants to know with what the room was paid.
+	w.Orders[7002] = &sim.Order{
+		ID: 7002, State: sim.OrderStateReady, BuyerID: j.guest, SellerID: hannah.ID, ConsumerIDs: []sim.ActorID{j.guest},
+		Item: "ale", Qty: 1, Amount: 1, CreatedAt: j.now.UTC(), ExpiresAt: j.now.Add(48 * time.Hour).UTC(),
+	}
+	j.beverly.must(sim.SetActorPosition(j.guest, hannah.Pos, j.now.UTC()))
+	if room == 0 || a.InsideStructureID != inn {
+		j.t.Fatalf("room %d of %q, and he is in %q", room, inn, a.InsideStructureID)
+	}
+	asleep := until
+	a.State, a.SleepingUntil, a.InsideRoomID = sim.StateSleeping, &asleep, room
+	return inn, room, until
 }
 
 // callsHome asks for him as an operator does. It returns true if he is still on his journey

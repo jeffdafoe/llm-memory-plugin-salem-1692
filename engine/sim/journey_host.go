@@ -422,8 +422,8 @@ func (w *World) hold(a *Actor, now time.Time) {
 	log.Printf("sim/journey: %s is held still: no word from home for %s", a.DisplayName, LeaseTime)
 }
 
-// goOnSleeping puts a guest who was held asleep into his bed again. If his time to wake has
-// come, or he has no room here any more, he is awake.
+// goOnSleeping puts a guest who was held asleep to bed again, in a room of this inn that is
+// paid for. If his time to wake has come, or he has no such room any more, he is awake.
 func (w *World) goOnSleeping(a *Actor, until, now time.Time) {
 	room, ok := npcSleepRoomAt(w, a, a.InsideStructureID, now)
 	if a.InsideStructureID == "" || !ok || !until.After(now) {
@@ -441,13 +441,13 @@ func (w *World) letGoOn(a *Actor, now time.Time) {
 	slept := a.SleepingUntil
 	a.State, a.SleepingUntil = StateIdle, nil
 	comeInWhereHeStands(w, a, now.UTC())
-	if slept != nil {
-		w.goOnSleeping(a, *slept, now.UTC())
-	}
 	for _, o := range w.LaborLedger {
 		if o != nil && o.State == LaborStateWorking && o.WorkerID == a.ID {
 			a.State, a.LaborID, a.LaboringUntil = StateLaboring, o.ID, clonePtr(o.WorkingUntil)
 		}
+	}
+	if slept != nil && a.LaborID == 0 { // nobody does both
+		w.goOnSleeping(a, *slept, now.UTC())
 	}
 	requestNoticeTurn(w, a, now.UTC())
 	log.Printf("sim/journey: %s goes on", a.DisplayName)
