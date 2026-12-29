@@ -10,6 +10,8 @@ signal session_expired   # Emitted when the server rejects our token with 401 mi
 var authenticated: bool = false
 var username: String = ""
 var can_edit: bool = false
+# An admin of this village, who need not be an operator (LLM-1618).
+var village_admin: bool = false
 
 # Grows with every login and logout, so that an answer about an earlier one is
 # told apart from an answer about this one.
@@ -141,6 +143,7 @@ func _on_verify_response(result: int, response_code: int, body: PackedByteArray,
     authenticated = true
     username = login
     can_edit = json.get("can_edit", false)
+    village_admin = json.get("admin", false)
     _verify_retry_seconds = VERIFY_RETRY_FIRST_SECONDS
     auth_ready.emit()
     logged_in.emit()
@@ -177,6 +180,11 @@ func _forget_login() -> void:
     authenticated = false
     username = ""
     can_edit = false
+    village_admin = false
+
+## Who sees the editor and the config. The engine asks for an admin again at each change.
+func may_edit() -> bool:
+    return can_edit or village_admin
 
 func is_authenticated() -> bool:
     return authenticated

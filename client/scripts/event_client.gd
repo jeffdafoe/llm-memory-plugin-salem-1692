@@ -181,7 +181,9 @@ func _process(delta: float) -> void:
     # Handle terrain reload debounce
     if _terrain_reload_timer > 0:
         _terrain_reload_timer -= delta
-        if _terrain_reload_timer <= 0 and world != null:
+        # The land can be here by now: who makes the village bigger loads it by himself, and a
+        # growth that could not be taken back is news of the land that was never gone here.
+        if _terrain_reload_timer <= 0 and world != null and world.terrain_saver.version != world.terrain_saver.news:
             world.reload_terrain()
 
     # Handle reconnect timer

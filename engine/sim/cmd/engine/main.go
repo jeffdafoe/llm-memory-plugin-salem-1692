@@ -940,6 +940,7 @@ func run(rt runtime, stop stopSignals) error {
 	}
 	linkParts.Go(func() { rt.VillageLink.Run(linkCtx) })
 	linkParts.Go(func() { journeys.run(linkCtx) })
+	linkParts.Go(func() { newCoordinatorNews(rt.World, rt.VillageLink).run(linkCtx) })
 	linkDone := make(chan struct{})
 	go func() {
 		defer close(linkDone)
