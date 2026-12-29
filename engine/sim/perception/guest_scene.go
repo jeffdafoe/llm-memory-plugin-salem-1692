@@ -219,9 +219,19 @@ func buildGuestFreeDay(snap *sim.Snapshot, a *sim.ActorSnapshot) *GuestFreeDay {
 		return nil
 	}
 	v := &GuestFreeDay{Work: a.State != sim.StateLaboring}
+	// Where he stands is known by the place where people stand at a thing, not by its corner:
+	// a picnic ground is wide, and in a trial he was sent to the one that he sat in.
+	at := sim.VillageObjectID("")
+	if a.InsideStructureID == "" {
+		at, _ = sim.ResolveLoiteringObject(snap.VillageObjects, snap.Assets, a.Pos, sim.LoiterAttributionTiles)
+	}
 	for _, o := range snap.VillageObjects {
 		if !o.Attributable() || tirednessRefreshMagnitude(o) <= 0 {
 			continue
+		}
+		if o.ID == at {
+			v.Seat, v.SeatID = nil, "" // he sits there
+			return v
 		}
 		tile := o.Pos.Tile()
 		s := RoundsShop{Name: objectLabel(o), Steps: a.Pos.Chebyshev(tile),
@@ -229,9 +239,6 @@ func buildGuestFreeDay(snap *sim.Snapshot, a *sim.ActorSnapshot) *GuestFreeDay {
 		if v.Seat == nil || s.Steps < v.Seat.Steps || s.Steps == v.Seat.Steps && o.ID < v.SeatID {
 			v.Seat, v.SeatID = &s, o.ID
 		}
-	}
-	if v.Seat != nil && v.Seat.Steps <= sim.LoiterAttributionTiles {
-		v.Seat, v.SeatID = nil, "" // he sits there
 	}
 	return v
 }

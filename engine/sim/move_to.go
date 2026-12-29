@@ -1127,6 +1127,11 @@ func moveToStructureLabeled(actorID ActorID, structureID StructureID, spokenAs s
 					return MoveActorResult{}, TerminalNoOpError{Msg: alreadyAtMsg(w, a, structureID, moveToLabel(spokenAs, string(structureID)), now)}
 				}
 			}
+			if spokenAs != "" { // his own choice, and not the engine's
+				if err := shutDoorForGuest(w, a, structureID, spokenAs, now); err != nil {
+					return MoveActorResult{}, err
+				}
+			}
 			// LLM-366: we deliberately do NOT drop the actor's stale "found it
 			// shut/dry" memory here. It used to be cleared on commit so a mid-walk
 			// re-tick couldn't steer the actor off its own destination (ZBBS-HOME-405)

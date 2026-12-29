@@ -1,6 +1,7 @@
 package perception
 
 import (
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -87,9 +88,16 @@ func freeDay(at time.Time, change func(*sim.Snapshot, *sim.ActorSnapshot)) *sim.
 		guest.Guest.Visit.LeavesOn = onDay(31, 7, 0)
 		guest.Pos = sim.TilePos{X: 33, Y: 6}
 		opens, closes := 15*60, 23*60
+		east, south := 0, 0
 		joanna := snap.Actors["joanna"]
 		joanna.State, joanna.ScheduleStartMin, joanna.ScheduleEndMin = sim.StateSleeping, &opens, &closes
-		snap.VillageObjects["tree"] = &sim.VillageObject{ID: "tree", DisplayName: "Shade Tree", Pos: sim.TilePos{X: 36, Y: 12}.Center(),
+		// People stand five tiles south of its corner.
+		snap.Assets, south = maps.Clone(snap.Assets), 5
+		if snap.Assets == nil {
+			snap.Assets = map[sim.AssetID]*sim.Asset{}
+		}
+		snap.Assets["shade"] = &sim.Asset{ID: "shade"}
+		snap.VillageObjects["tree"] = &sim.VillageObject{ID: "tree", AssetID: "shade", LoiterOffsetX: &east, LoiterOffsetY: &south, DisplayName: "Shade Tree", Pos: sim.TilePos{X: 36, Y: 12}.Center(),
 			Refreshes: []*sim.ObjectRefresh{{Attribute: "tiredness", Amount: -2}}}
 		walk := func(minutes int, to sim.StructureID) sim.ActionLogEntry {
 			return sim.ActionLogEntry{ActorID: "guest", ActionType: sim.ActionTypeWalked, OccurredAt: onDay(30, 7, minutes), DestStructureID: to, StructureID: to, Text: snap.Structures[to].DisplayName}
@@ -272,7 +280,7 @@ func TestGuestScene_FreeDay(t *testing.T) {
 		"the evening of it":           {onDay(30, 19, 0), nil, false, false, false},
 		"the morning he goes home":    {onDay(31, 7, 5), nil, false, false, false},
 		"he works for somebody":       {onDay(30, 9, 0), func(_ *sim.Snapshot, g *sim.ActorSnapshot) { g.State = sim.StateLaboring }, true, false, true},
-		"he is at the tree":           {onDay(30, 9, 0), func(_ *sim.Snapshot, g *sim.ActorSnapshot) { g.Pos = sim.TilePos{X: 36, Y: 11} }, true, true, false},
+		"he is at the tree":           {onDay(30, 9, 0), func(_ *sim.Snapshot, g *sim.ActorSnapshot) { g.Pos = sim.TilePos{X: 36, Y: 17} }, true, true, false},
 		"a guest whom a player leads": {onDay(30, 9, 0), func(_ *sim.Snapshot, g *sim.ActorSnapshot) { g.Kind = sim.KindPC }, false, false, false},
 		"one night, the next morning": {onDay(30, 9, 0), func(_ *sim.Snapshot, g *sim.ActorSnapshot) { g.Guest.Visit.LeavesOn = onDay(30, 7, 0) }, false, false, false},
 	} {

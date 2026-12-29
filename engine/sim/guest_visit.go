@@ -215,6 +215,31 @@ func noPlaceForGuest(w *World, a *Actor, target string, now time.Time) error {
 		target, here, places, a.Guest.VillageName, road)
 }
 
+// guestShutDoorMemory is how long a guest does not walk back to a door that he found shut.
+const guestShutDoorMemory = time.Hour
+
+// shutDoorForGuest is the answer to a guest who means to go back to a place that he found
+// shut less than an hour ago, and that is still shut (LLM-1637). His prompt says so already,
+// but in the trials he went all the same, to wait at the door. nil for everybody else, when
+// somebody tends it again, and when he has a room or a job there.
+func shutDoorForGuest(w *World, a *Actor, structureID StructureID, label string, now time.Time) error {
+	if !a.GuestIsVillager() || !structureHasWorker(w, structureID) || businessTendedAt(w, structureID) {
+		return nil
+	}
+	found, ok := a.Observed.At(ObservedStateKey{StructureID: structureID, Condition: ObservedClosed})
+	if !ok || now.Sub(found) >= guestShutDoorMemory {
+		return nil
+	}
+	if _, room := lodgerRoomAt(w, a, structureID, now); room || workerHasLiveJob(w, a.ID) {
+		return nil
+	}
+	hours := ShutHoursPhrase(keeperShiftWindows(w, structureID, now), localMinuteOfDay(w, now))
+	if hours == "" {
+		hours = "just now, with no one tending it"
+	}
+	return fmt.Errorf("%q is shut %s, and you found it so not an hour ago. Stay where you are, or choose something else to do", label, hours)
+}
+
 // GuestPaceWarrantReason wakes a guest who has stood still for a while, so that he thinks
 // about what to do with his day (paceGuests). Like VisitorRoundsWarrantReason it names no
 // place and has no source event.
