@@ -68,6 +68,13 @@ func cleanRefusal(r wire.Refusal) wire.Refusal {
 	return wire.Refusal{Refused: Clean(r.Refused, maxWord), Message: Clean(r.Message, maxText), Code: Clean(r.Code, maxWord)}
 }
 
+// cleaned is cleanRefusal for a coordinator that has our key: it could write it into our log.
+func (t *target) cleaned(r wire.Refusal) wire.Refusal {
+	r.Refused = strings.ReplaceAll(r.Refused, t.key.text(), "(key)")
+	r.Message = strings.ReplaceAll(r.Message, t.key.text(), "(key)")
+	return cleanRefusal(r)
+}
+
 // lineLimit keeps the log short.
 type lineLimit struct {
 	mu    sync.Mutex

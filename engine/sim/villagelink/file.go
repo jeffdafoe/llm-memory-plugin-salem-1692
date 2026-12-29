@@ -188,8 +188,7 @@ func removeOld(dir, what string) {
 	}
 }
 
-// tidy is called when an admin has decided something and it is stored. Then the bad file that was
-// kept is of no use either.
+// tidy takes the bad file away too, which was kept.
 func tidy(dir string) { removeOld(dir, "-*"); removeOld(dir, ".bad") }
 
 // loadMembership is what the village begins with. setting is the address that the database has.

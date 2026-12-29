@@ -310,7 +310,6 @@ func (l *Link) become(ctx context.Context, m membership) error {
 		l.resume(ctx)
 		return ErrNotStored
 	}
-	tidy(l.config.StateDir)
 	moved := l.member.Address != m.Address
 	l.set(m)
 	log.Printf("village link: the coordinator is %q now, and the state %s", m.Address, m.State)
@@ -328,6 +327,9 @@ func (l *Link) store(m membership) bool {
 	err := l.toDisk(l.config.StateDir, m)
 	if err == nil {
 		l.unsaved = false
+		if m.State != Lost { // it is on the disk for certain, so what was kept is of no use any more
+			tidy(l.config.StateDir)
+		}
 		return true
 	}
 	log.Printf("village link: the file of the coordinator cannot be written: %v", err)

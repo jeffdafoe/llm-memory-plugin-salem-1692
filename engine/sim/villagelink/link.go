@@ -25,7 +25,6 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -458,9 +457,7 @@ func (l *Link) dial(ctx context.Context, t *target, report string) (*websocket.C
 	var r wire.Refusal
 	body, _ := io.ReadAll(resp.Body)
 	if json.Unmarshal(body, &r) == nil && r.Refused != "" {
-		// It knows our key, and could write it into our log.
-		r.Message = strings.ReplaceAll(r.Message, t.key.text(), "(key)")
-		r = cleanRefusal(r)
+		r = t.cleaned(r)
 		f := &Failure{Refused: r.Refused, Message: r.Refused + ": " + r.Message}
 		if r.Refused == wire.Waiting && codeShape.MatchString(r.Code) {
 			f.code = r.Code
@@ -525,11 +522,7 @@ func (l *Link) read(ctx context.Context, conn *websocket.Conn, s *session) error
 func (l *Link) setRoads(s *session, list wire.Roads) {
 	roads := l.goodRoads(list.Roads)
 	if list.Insane != nil {
-		insane := *list.Insane
-		if t := l.target; t != nil { // Run waits for the end of this goroutine before it takes it away
-			insane.Message = strings.ReplaceAll(insane.Message, t.key.text(), "(key)")
-		}
-		insane = cleanRefusal(insane)
+		insane := l.target.cleaned(*list.Insane) // Run waits for the end of this goroutine before it takes the target away
 		list.Insane = &insane
 	}
 	first := false
