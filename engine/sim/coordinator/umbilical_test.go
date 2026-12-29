@@ -516,7 +516,7 @@ func TestTheListOfRoutes(t *testing.T) {
 	var list struct {
 		Routes []struct{ Method, Path, Summary string }
 	}
-	if err := json.Unmarshal([]byte(r.text), &list); err != nil || len(list.Routes) != 3+len(actions)+5 {
+	if err := json.Unmarshal([]byte(r.text), &list); err != nil || len(list.Routes) != 3+len(actions)+5+3 {
 		t.Fatalf("%v %s", err, r.text)
 	}
 	for _, route := range list.Routes {

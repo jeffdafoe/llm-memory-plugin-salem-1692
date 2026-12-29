@@ -215,7 +215,10 @@ type Refused struct {
 type Question struct {
 	Type     string `json:"type"`
 	ID       string `json:"id"`
-	Question string `json:"question"` // one of the names below
+	Question string `json:"question"` // one of the names below, or AskMap (maps.go)
+	// Have is the version that the coordinator has of what it asks for, or "". An older
+	// engine ignores it.
+	Have string `json:"have,omitempty"`
 }
 
 // AskTravelers is the question who is traveling. The answer is Travelers.

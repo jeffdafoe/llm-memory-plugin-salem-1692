@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS history ( -- what was done, by whom
 	action  text NOT NULL,
 	about   text NOT NULL
 );
-CREATE INDEX IF NOT EXISTS history_at ON history (at);` + diarySchema + wishSchema
+CREATE INDEX IF NOT EXISTS history_at ON history (at);` + diarySchema + wishSchema + mapSchema
 
 // The channels of PostgreSQL's NOTIFY. A command says "changed", and the service answers
 // "applied" when it works with the change. Both carry the stamp of the change.
@@ -321,9 +321,27 @@ func (s *Store) Rekey(ctx context.Context, name string) (key, stamp string, err 
 	return key, stamp, err
 }
 
-// Revoke ends the key of a village. Its roads stay, and are impassable.
+// Revoke ends the key of a village. Its roads stay, and are impassable. Its map goes: we
+// have no more business with this village, and if it comes back it sends a new one.
 func (s *Store) Revoke(ctx context.Context, name string) (string, error) {
-	return s.update(ctx, "revoke", name, `UPDATE village SET key_hash = NULL WHERE name_key = $1 RETURNING name`)
+	return s.change(ctx, "revoke", func(tx pgx.Tx) (about string, err error) {
+		var row int64
+		err = tx.QueryRow(ctx, `UPDATE village SET key_hash = NULL WHERE name_key = $1 RETURNING id, name`, villagename.Key(name)).Scan(&row, &about)
+		if err != nil {
+			return "", noVillage(err, name)
+		}
+		// A statement of its own, after the UPDATE has the lock on the village: see storeMap.
+		_, err = tx.Exec(ctx, `DELETE FROM village_map WHERE village = $1`, row)
+		return about, err
+	})
+}
+
+// noVillage makes the answer for a person out of "no rows".
+func noVillage(err error, name string) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return refused("there is no village called %q", name)
+	}
+	return err
 }
 
 // SetAddress is for a village that moved to another host name.
@@ -339,10 +357,7 @@ func (s *Store) SetAddress(ctx context.Context, name, address string) (string, e
 func (s *Store) update(ctx context.Context, action, name, sql string, args ...any) (string, error) {
 	return s.change(ctx, action, func(tx pgx.Tx) (about string, err error) {
 		err = tx.QueryRow(ctx, sql, append([]any{villagename.Key(name)}, args...)...).Scan(&about)
-		if errors.Is(err, pgx.ErrNoRows) {
-			err = refused("there is no village called %q", name)
-		}
-		return about, err
+		return about, noVillage(err, name)
 	})
 }
 

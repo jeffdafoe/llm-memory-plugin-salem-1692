@@ -279,6 +279,7 @@ func TestVillageHealth(t *testing.T) {
 // a road between them.
 type twoVillages struct {
 	salemDSN, beverlyDSN, url string
+	coordinatorDSN            string            // its database
 	keys                      map[string]string // by the name of the village
 	store                     *coordinator.Store
 	// command makes a change in the coordinator, and waits until it is live.
@@ -317,7 +318,8 @@ func newTwoVillagesApart(t *testing.T) twoVillages {
 	salem, beverly := twoDatabases(t)
 	salemDSN, beverlyDSN := pgtest.Address(t, salem), pgtest.Address(t, beverly)
 
-	pool, err := pgxpool.New(t.Context(), pgtest.Database(t))
+	coordinatorDSN := pgtest.Database(t)
+	pool, err := pgxpool.New(t.Context(), coordinatorDSN)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +357,7 @@ func newTwoVillagesApart(t *testing.T) twoVillages {
 			return stamp, err
 		})
 	}
-	return twoVillages{salemDSN: salemDSN, beverlyDSN: beverlyDSN, url: url, keys: keys, store: store, command: command, look: look}
+	return twoVillages{salemDSN: salemDSN, beverlyDSN: beverlyDSN, url: url, coordinatorDSN: coordinatorDSN, keys: keys, store: store, command: command, look: look}
 }
 
 // Two real engines with a village each, and the real coordinator between them, over real
