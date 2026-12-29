@@ -156,9 +156,10 @@ func (u *umbilical) villageMap(w http.ResponseWriter, r *http.Request, s *Store)
 			case <-r.Context().Done():
 				return
 			}
-			if m, ok = read(); !ok {
-				return
-			}
+		}
+		// Also when it was not asked now: somebody else may have had it asked since the first read.
+		if m, ok = read(); !ok {
+			return
 		}
 	}
 	var view *mapView
