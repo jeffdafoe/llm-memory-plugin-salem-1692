@@ -16,6 +16,7 @@ STRAW = ("8a6a20", "c89c38", "e4c05c", "f6de90")
 IRON = ("0e0e12", "26272e", "3a3c46", "565a68", "7a8092")
 EMBER = ("7a1c10", "d04a18", "f49030", "ffd878")
 BONE = ("8a7c66", "e8dfca", "fbf6ea")
+SNOW = ("8d9eae", "c9d4de", "e2e9ef", "f8fbfd")
 
 
 def _rect(x0, y0, x1, y1):
@@ -41,7 +42,18 @@ def _tail(f, wag):
             f[(x, y)] = "fbf8f1" if x < 45 + wag else "e8e1d4"
 
 
-def kennel(home=True, wag=0, shut=False, dip=0):
+def _snowed(f, xs, deep):
+    """Snow on whatever is highest in each column."""
+    for x in xs:
+        ys = [y for a, y in f if a == x]
+        if ys:
+            y0 = min(ys)
+            n = deep + (x * 5 % 7) // 3
+            for k in range(-1, n):
+                f[(x, y0 + k)] = SNOW[0] if k == -1 else SNOW[1] if k == n - 1 else SNOW[3]
+
+
+def kennel(home=True, wag=0, shut=False, dip=0, snow=False):
     """home: he is in. wag: -1, 0 or 1. dip: px that his head hangs."""
     f = {}
     if home:
@@ -101,19 +113,23 @@ def kennel(home=True, wag=0, shut=False, dip=0):
     ridge = _rect(MID - 3, 20, MID + 3, 23)
     for q in ridge:
         f[q] = PLANK[0] if _edge(ridge, q) else PLANK[3]
+    if snow:                                                 # the roof only, not his tail
+        cap = {q: f[q] for q in roof | ridge}
+        _snowed(cap, range(-2, 43), 4)
+        f.update(cap)
     _bone(f, 1, 60)
     return f
 
 
-def kennel_home():
+def kennel_home(snow=False):
     """He lies in wait. The tail gives him away."""
     wags = ((0, 90), (1, 110), (0, 90), (-1, 110))
-    awake = [(kennel(True, w), ms) for w, ms in wags] * 3
-    return awake + [(kennel(True, 0, dip=1), 200), (kennel(True, 0, True, 2), 900), (kennel(True, 0, True, 1), 700), (kennel(True, 0, dip=1), 160)]
+    awake = [(kennel(True, w, snow=snow), ms) for w, ms in wags] * 3
+    return awake + [(kennel(True, 0, s, d, snow), ms) for s, d, ms in ((False, 1, 200), (True, 2, 900), (True, 1, 700), (False, 1, 160))]
 
 
-def kennel_empty():
-    return [(kennel(False), 1000)]
+def kennel_empty(snow=False):
+    return [(kennel(False, snow=snow), 1000)]
 
 
 def _weave(f, m, top):

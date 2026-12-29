@@ -12,7 +12,14 @@ extends RefCounted
 ## back and sit for the duck. The boy has idle, ready (the sling goes round) and throw,
 ## which begins when the apple leaves the sling, at thrown_from(). The dog's kennel and the
 ## duck's basket have home (he is in) and out, the pot has smoke, the apple has fly. These
-## look the same from everywhere: ask for "south". All fit the speeds of the rules at 32 px a cell. Whoever is
+## look the same from everywhere: ask for "south". boy_cold and kennel_snow are for winter.
+##
+## The corn, also "south" only: corn0 and corn1 have spring, summer and autumn, and each of
+## these with _shakes (somebody is in it) and _gone. In winter there is one crib for all of
+## the corn, crib or crib_snow, with fill0 (empty) to fill4, and _shakes: crib_fill() says
+## which. cob falls when an animal goes home.
+##
+## All fit the speeds of the rules at 32 px a cell. Whoever is
 ## slower or faster than that must count the seconds as much slower or faster, or the feet
 ## slide.
 ##
@@ -58,9 +65,14 @@ static func thrown_from(toward: String) -> Vector2:
 ## How long a movement takes, in seconds.
 static func length(who: String, move: String) -> float:
     var ms := 0
-    for f in Cells.FRAMES[who][move]["east"]:
+    for f in Cells.FRAMES[who][move]["south"]:
         ms += f[1]
     return ms / 1000.0
+
+
+## Which filling of the crib shows so many sheaves of all. Empty only when none is left.
+static func crib_fill(sheaves: int, all: int) -> String:
+    return "fill%d" % clampi(ceili(4.0 * sheaves / all), 0, 4)
 
 
 ## The picture after so many seconds of the movement. One that does not loop stays on its
