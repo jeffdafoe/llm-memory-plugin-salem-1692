@@ -94,7 +94,7 @@ func TestGoodsFromTheRoad(t *testing.T) {
 			t.Fatal(err)
 		}
 		pack, _ := w.goodsFromTheRoad([]JourneyGoods{g}, 10, now)
-		if _, err := json.Marshal(w.goodsForTheRoad(pack)); err != nil || !pack[0].Bought.At.IsZero() {
+		if _, err := json.Marshal(w.goodsForTheRoad(pack, map[string]string{})); err != nil || !pack[0].Bought.At.IsZero() {
 			t.Errorf("bought at %s: %+v, %v", at, pack[0].Bought, err)
 		}
 	}
@@ -102,7 +102,7 @@ func TestGoodsFromTheRoad(t *testing.T) {
 	if pack, over := w.goodsFromTheRoad(long, 10, now); len(over) != maxGoodsNotTaken+1 || len(pack) != 1 || len(goodsInWords(over)) != 10 {
 		t.Errorf("of a very long list %+v is taken, with %d lines", pack, len(over))
 	}
-	if got := w.goodsForTheRoad([]AwayGoods{{Kind: "hammer", Qty: 5000, Worn: make([]int, 5000)}}); len(got[0].Worn) != maxWornCarried || got[0].Qty != 5000 {
+	if got := w.goodsForTheRoad([]AwayGoods{{Kind: "hammer", Qty: 5000, Worn: make([]int, 5000)}}, map[string]string{}); len(got[0].Worn) != maxWornCarried || got[0].Qty != 5000 {
 		t.Errorf("%d hammers with the wear of %d", got[0].Qty, len(got[0].Worn))
 	}
 }

@@ -56,15 +56,54 @@ type journeyTest struct {
 	letters  []letter
 	lose     map[string]bool // the kinds that get lost
 	twice    bool            // each message arrives twice
-	said     map[string]int  // how often each kind was said
+	said     map[string]int  // how often each kind was said, and how many got "a yes"
 	overdue  bool            // he came home without a word from Beverly: what he traded last is lost to him
 	who      sim.ActorID     // the traveler, at home
 	guest    sim.ActorID     // and as a guest
-	coins    int             // all that he and Beverly's Hannah have together, at the start
+	company  []companion     // all travelers, when there are more than one. who and guest are one of them
+	coins    int             // all that they and Beverly's Hannah have together, at the start
 	restored bool            // goods may exist twice after a restore
 	address  string          // of both villages, or "" for the usual ones
 	noLooks  bool            // no look can be stored
 	nights   int             // for how long he goes, 0 is one
+}
+
+// companion is one of several travelers.
+type companion struct{ who, guest sim.ActorID }
+
+// each does something for each traveler, as who and guest.
+func (j *journeyTest) each(f func()) {
+	if j.company == nil {
+		f()
+		return
+	}
+	who, guest := j.who, j.guest
+	for _, p := range j.company {
+		j.who, j.guest = p.who, p.guest
+		f()
+	}
+	j.who, j.guest = who, guest
+}
+
+// brings gives John Ellis some neighbors who travel too. A list has more than one line then.
+func (j *journeyTest) brings(names ...string) {
+	j.t.Helper()
+	j.company = []companion{{j.who, j.guest}}
+	john := j.salem.person(johnEllis)
+	for i, name := range names {
+		a := sim.CloneActor(john)
+		a.ID, a.DisplayName = sim.ActorID(fmt.Sprintf("99999999-9999-4999-8999-%012d", i)), name
+		a.HomeStructureID, a.WorkStructureID, a.InsideStructureID, a.Role = "", "", "", ""
+		guest, err := sim.GuestActorID(j.salem.id, a.ID)
+		if err != nil {
+			j.t.Fatal(err)
+		}
+		j.salem.w.Actors[a.ID] = a
+		j.company = append(j.company, companion{a.ID, guest})
+		j.coins += a.Coins
+	}
+	j.salem.save()
+	j.salem.crash() // the world makes its lists of who is where when it is loaded
 }
 
 var journeyCopies atomic.Int64
@@ -234,6 +273,10 @@ func (v *roadside) took(step sim.JourneyStep) {
 			v.j.t.Fatalf("%s to %s: %v", v.name, m.To, err)
 		}
 		v.j.said[m.Kind]++
+		v.j.said["a yes"] += strings.Count(m.Body.May, "y")
+		if len(m.Body.May) > 1 {
+			v.j.said["for several"]++
+		}
 		if !v.j.open || v.j.lose[m.Kind] {
 			continue
 		}
@@ -243,6 +286,20 @@ func (v *roadside) took(step sim.JourneyStep) {
 			v.j.letters = append(v.j.letters, l)
 		}
 	}
+}
+
+// yesTo is a yes for everybody in a journey_lease.
+func yesTo(t *testing.T, m sim.JourneyMessage) []byte {
+	t.Helper()
+	n := len(m.Body.Trips)
+	if m.Kind != "journey_lease" || n == 0 {
+		t.Fatalf("no journey_lease: %+v", m)
+	}
+	yes, err := json.Marshal(sim.JourneyBody{Ask: m.Body.Ask, May: strings.Repeat("y", n), Heard: make([]int64, n)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return yes
 }
 
 // deliver gives the first message to its village, unless its road was shut since.
@@ -320,11 +377,14 @@ func (v *roadside) restore(backup string, wait time.Duration) {
 func (v *roadside) tick() {
 	v.j.t.Helper()
 	if !v.dead {
-		differs := v.j.differs()
+		differs := map[sim.ActorID]bool{}
+		v.j.each(func() { differs[v.j.who] = v.j.differs() })
 		v.must(sim.SettleRoads(v.j.now))
-		if differs && v.j.atHome() == "home" {
-			v.j.overdue = true
-		}
+		v.j.each(func() {
+			if differs[v.j.who] && v.j.atHome() == "home" {
+				v.j.overdue = true
+			}
+		})
 		v.do(sim.TendJourneys(v.j.now))
 		if v.days != nil {
 			v.days.keeper(v).tell(v.j.t.Context())
@@ -457,9 +517,11 @@ func (j *journeyTest) check() {
 	if j.salem == nil || j.beverly == nil || j.who == "" {
 		return
 	}
-	if !j.salem.dead && !j.beverly.dead && j.salem.w.Actors[j.who] != nil && j.beverly.w.Actors[j.guest] != nil {
-		j.t.Fatal("he is active in both villages")
-	}
+	j.each(func() {
+		if !j.salem.dead && !j.beverly.dead && j.salem.w.Actors[j.who] != nil && j.beverly.w.Actors[j.guest] != nil {
+			j.t.Fatalf("%s is active in both villages", j.who)
+		}
+	})
 }
 
 func (j *journeyTest) is(home, host string) {

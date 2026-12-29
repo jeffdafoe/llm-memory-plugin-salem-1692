@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -85,17 +84,16 @@ func TestALeaseEndsInASlowEngine(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ask := ""
+			var yes []byte
 			for _, m := range run(sim.JourneysSaved(res.(*sim.CheckpointSnapshot), time.Now())).Say {
 				if m.Kind == "journey_lease" {
-					ask = m.Body.Ask
+					yes = yesTo(t, m)
 				}
 			}
 			run(sim.TendJourneys(time.Now()))
 			is(t, world, "without an answer", true)
-			yes, err := json.Marshal(sim.JourneyBody{Trip: in.Mark.Trip, Ask: ask})
-			if err != nil || ask == "" {
-				t.Fatal("no ask", err)
+			if yes == nil {
+				t.Fatal("no ask")
 			}
 			answer := func(busy time.Duration) {
 				go func() {
@@ -111,7 +109,7 @@ func TestALeaseEndsInASlowEngine(t *testing.T) {
 			// first command after it is an ordinary one: he may not have a part in it.
 			for _, m := range run(sim.TendJourneys(time.Now())).Say {
 				if m.Kind == "journey_lease" {
-					yes, _ = json.Marshal(sim.JourneyBody{Trip: in.Mark.Trip, Ask: m.Body.Ask})
+					yes = yesTo(t, m)
 				}
 			}
 			answer(0)

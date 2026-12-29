@@ -74,11 +74,17 @@ func cloneInventory(a *Actor) map[ItemKind]int {
 	return out
 }
 
-// goodsForTheRoad writes a pack for another village.
-func (w *World) goodsForTheRoad(pack []AwayGoods) []JourneyGoods {
+// goodsForTheRoad writes a pack for another village. names has the names that were looked up
+// already in this command, because each one is a look at everybody.
+func (w *World) goodsForTheRoad(pack []AwayGoods, names map[string]string) []JourneyGoods {
 	out := make([]JourneyGoods, 0, len(pack))
 	for _, g := range pack {
-		out = append(out, JourneyGoods{Kind: g.Kind, Qty: g.Qty, Worn: g.Worn[:min(len(g.Worn), maxWornCarried)], Seller: w.nameForTheRoad(g.Bought.Seller), BoughtAt: g.Bought.At})
+		seller, known := names[g.Bought.Seller]
+		if !known {
+			seller = w.nameForTheRoad(g.Bought.Seller)
+			names[g.Bought.Seller] = seller
+		}
+		out = append(out, JourneyGoods{Kind: g.Kind, Qty: g.Qty, Worn: g.Worn[:min(len(g.Worn), maxWornCarried)], Seller: seller, BoughtAt: g.Bought.At})
 	}
 	return out
 }

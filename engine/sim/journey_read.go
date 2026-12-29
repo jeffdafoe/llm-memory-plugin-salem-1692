@@ -50,10 +50,24 @@ func ReadJourney(kind string, body []byte) (JourneyBody, error) {
 	if len(b.Layers) > maxLayersBytes {
 		b.Layers = nil // he gets the plain look
 	}
-	// A clone, or the rest of a long list would stay in memory behind the part of it.
-	b.Pack = slices.Clone(b.Pack[:min(len(b.Pack), maxPackRead)])
-	for i := range b.Pack {
-		g := &b.Pack[i]
+	b.Pack = readPack(b.Pack)
+	if err := readLists(kind, &b); err != nil {
+		return JourneyBody{}, err
+	}
+	for _, word := range []string{b.Trip, string(b.Person), b.Name, string(b.Look), b.Shop, b.Login, b.Ask, b.Reason, b.Day, b.Door} {
+		if len(word) > 10*maxWordRead {
+			return JourneyBody{}, fmt.Errorf("a %s with a word of %d letters", kind, len(word))
+		}
+	}
+	return b, nil
+}
+
+// readPack cuts a pack. It is a clone, or the rest of a long list would stay in memory behind the
+// part of it.
+func readPack(pack []JourneyGoods) []JourneyGoods {
+	pack = slices.Clone(pack[:min(len(pack), maxPackRead)])
+	for i := range pack {
+		g := &pack[i]
 		if len(g.Kind) > maxWordRead {
 			g.Kind = g.Kind[:maxWordRead] // no village has it, before and after
 		}
@@ -62,12 +76,7 @@ func ReadJourney(kind string, body []byte) (JourneyBody, error) {
 		}
 		g.Worn = slices.Clone(g.Worn[:min(len(g.Worn), max(g.Qty, 0), maxWornCarried)])
 	}
-	for _, word := range []string{b.Trip, string(b.Person), b.Name, string(b.Look), b.Shop, b.Login, b.Ask, b.Reason, b.Day, b.Door} {
-		if len(word) > 10*maxWordRead {
-			return JourneyBody{}, fmt.Errorf("a %s with a word of %d letters", kind, len(word))
-		}
-	}
-	return b, nil
+	return pack
 }
 
 // HearJourney works on a message from another village. The error is for the log: the message
