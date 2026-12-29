@@ -109,6 +109,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		token:      token, // already verified above
 		auth:       s.auth,
 		login:      login,
+		guest:      newGuestReader(s.world, login),
 	}
 	// Queue the hello frame before registering so it is the first data frame
 	// the write pump sends (the channel is FIFO and has room). Any broadcast

@@ -324,7 +324,7 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			writeAuthError(w, "invalid")
 			return
 		}
-		next(w, r.WithContext(context.WithValue(r.Context(), userCtxKey, res.User)))
+		s.forGuest(w, r.WithContext(context.WithValue(r.Context(), userCtxKey, res.User)), res.User.Username, next)
 	}
 }
 
