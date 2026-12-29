@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS last_run ( -- of the engine of a village, see restore
 	village bigint PRIMARY KEY REFERENCES village (id),
 	run     text NOT NULL,
 	save    bigint NOT NULL,
-	seen    timestamptz NOT NULL
+	seen    timestamptz NOT NULL,
+	hold    timestamptz NOT NULL
 );
 INSERT INTO state (stamp) VALUES ('') ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS history ( -- what was done, by whom
@@ -256,7 +257,7 @@ func (s *Store) Load(ctx context.Context) (Tables, error) {
 	err := s.locked(ctx, func(tx pgx.Tx, stamp string) error {
 		t = Tables{Stamp: stamp}
 		rows, err := tx.Query(ctx, `SELECT id, name, address, key_hash, coalesce(village_id::text, ''),
-			coalesce(run, ''), coalesce(save, 0), coalesce(seen, 'epoch')
+			coalesce(run, ''), coalesce(save, 0), coalesce(seen, 'epoch'), coalesce(hold, 'epoch')
 			FROM village LEFT JOIN last_run ON village = village.id ORDER BY lower(name)`)
 		if err != nil {
 			return err

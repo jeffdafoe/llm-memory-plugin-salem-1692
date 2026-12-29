@@ -31,21 +31,26 @@ type LastRun struct {
 	Run  string    // "" if none ever said
 	Save int64     // the number of its last save
 	Seen time.Time // when it was last connected
+	// Hold is until when the roads stay shut after the village went back. It stays when the
+	// restored engine starts once more: by then it can have saved past the old number, and is
+	// still the village that has forgotten.
+	Hold time.Time
 }
 
 // wentBack is a sanityCheck. After the wait the village is taken as it is.
 func (h *hub) wentBack(v *village, r wire.Report) string {
-	last := v.LastRun
-	if !saysRun(r) || last.Run == "" || r.Run == last.Run || *r.LoadedSave >= last.Save {
-		return ""
+	last, now := &v.LastRun, h.diary.now()
+	if saysRun(r) && last.Run != "" && r.Run != last.Run && *r.LoadedSave < last.Save {
+		if until := last.Seen.Add(wire.RestoreWait); until.After(last.Hold) {
+			last.Hold = until
+		}
 	}
-	until := last.Seen.Add(wire.RestoreWait)
-	if !h.diary.now().Before(until) {
+	if !now.Before(last.Hold) {
 		return ""
 	}
 	// The moment and not how long it is until then: the engine logs a message that is new.
-	return fmt.Sprintf("the village has gone back in time, from save %d to save %d. Was it restored from a backup? Its roads can open at %s UTC",
-		last.Save, *r.LoadedSave, until.UTC().Format("15:04:05"))
+	return fmt.Sprintf("the village has gone back in time, to before its save %d. Was it restored from a backup? Its roads can open at %s UTC",
+		last.Save, last.Hold.UTC().Format("15:04:05"))
 }
 
 func saysRun(r wire.Report) bool {
@@ -55,9 +60,14 @@ func saysRun(r wire.Report) bool {
 // seen writes down that the engine of a village is connected now, unless it must wait. It
 // needs the hub's lock.
 func (h *hub) seen(l *link) {
-	if saysRun(l.report) && h.wentBack(l.village, l.report) == "" {
-		l.village.LastRun = LastRun{Run: l.report.Run, Save: *l.report.Save, Seen: h.diary.now()}
+	if !saysRun(l.report) || h.wentBack(l.village, l.report) != "" {
+		return
 	}
+	now := LastRun{Run: l.report.Run, Save: *l.report.Save, Seen: h.diary.now(), Hold: l.village.Hold}
+	if now.Run == l.village.Run {
+		now.Save = max(now.Save, l.village.Save)
+	}
+	l.village.LastRun = now
 }
 
 // queueLastRuns adds the last runs to what the diary writes. They do not go through
@@ -70,10 +80,10 @@ func (h *hub) queueLastRuns(batch *pgx.Batch) {
 		}
 		if v.LastRun.Run != "" {
 			// A write that was given up can be done after the next one.
-			batch.Queue(`INSERT INTO last_run (village, run, save, seen) VALUES ($1, $2, $3, $4)
-				ON CONFLICT (village) DO UPDATE SET run = EXCLUDED.run, save = EXCLUDED.save, seen = EXCLUDED.seen
+			batch.Queue(`INSERT INTO last_run (village, run, save, seen, hold) VALUES ($1, $2, $3, $4, $5)
+				ON CONFLICT (village) DO UPDATE SET run = EXCLUDED.run, save = EXCLUDED.save, seen = EXCLUDED.seen, hold = EXCLUDED.hold
 				WHERE last_run.seen <= EXCLUDED.seen`,
-				v.Row, v.LastRun.Run, v.LastRun.Save, v.LastRun.Seen)
+				v.Row, v.LastRun.Run, v.LastRun.Save, v.LastRun.Seen, v.LastRun.Hold)
 		}
 	}
 }

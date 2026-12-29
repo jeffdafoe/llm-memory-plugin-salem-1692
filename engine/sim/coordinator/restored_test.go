@@ -115,13 +115,23 @@ func TestARestoredVillageIsRefused(t *testing.T) {
 		t.Errorf("from an older save: %q", refused)
 	}
 	for _, v := range again.hub.villages {
-		if v.Name == "Salem" && (v.refusal == nil || !strings.Contains(v.refusal.Message, "from save 8 to save 7") ||
+		if v.Name == "Salem" && (v.refusal == nil || !strings.Contains(v.refusal.Message, "before its save 8") ||
 			!strings.Contains(v.refusal.Message, c.now().Add(wire.RestoreWait).Format("15:04:05"))) {
 			t.Errorf("the owner reads %+v", v.refusal)
 		}
 	}
-	c.pass(wire.RestoreWait)
-	if _, refused := login(again, "second", 7, 20); refused != "" {
+	// It has saved past the old number in the meantime, and starts once more. So does the
+	// service.
+	again.stop()
+	third := &service{t: t, Server: NewServer(s.store), keys: s.keys}
+	third.hub.diary.now = c.now
+	third.serve("127.0.0.1:0")
+	c.pass(wire.RestoreWait - time.Second)
+	if _, refused := login(third, "third", 20, 20); refused != wire.Restored {
+		t.Errorf("a second start before the wait is over: %q", refused)
+	}
+	c.pass(time.Second)
+	if _, refused := login(third, "third", 20, 20); refused != "" {
 		t.Errorf("after the wait: %q", refused)
 	}
 }
