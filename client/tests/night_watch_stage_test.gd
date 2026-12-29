@@ -147,12 +147,16 @@ func _test_fences_join() -> void:
     for c in [[4, 4], [5, 4], [6, 4], [5, 3], [5, 5], [9, 8]]:
         s.watch.place("fence", _cell(s, c[0], c[1]))
     s.watch.place("apples", _cell(s, 7, 4))
+    s.watch.place("fence", _cell(s, 7, 5))
+    s.watch.place("fence", _cell(s, 7, 3))
     var ways := {}
     for p in _all(s, "fence"):
         ways[Vector2i((p.at.get_center() / Stage.CELL).floor())] = p.move
     _check("a cross", ways.get(Vector2i(5, 4)), "15")
     _check("an end", ways.get(Vector2i(4, 4)), "2")
     _check("up to the boy", ways.get(Vector2i(6, 4)), "10")
+    _check("not over his feet", ways.get(Vector2i(7, 5)), "0")
+    _check("but down behind him", ways.get(Vector2i(7, 3)), "4")
     _check("alone", ways.get(Vector2i(9, 8)), "0")
     # The last cell of a row and the first of the next one are not beside each other.
     s.watch.pieces.clear()

@@ -1,5 +1,5 @@
 """Pack the animals of the night watch and the boy (LLM-1622: target/deer.py, field.py,
-duck.py, boy.py, yard.py, corn.py, crib.py) into one sheet, each different picture once and cut to its edges, and write the table
+duck.py, boy.py, yard.py, corn.py, crib.py, railfence.py) into one sheet, each different picture once and cut to its edges, and write the table
 that says where they are:
 
     python tools/char-art/nightpack.py
@@ -8,7 +8,6 @@ writes client/assets/night-watch/animals.png and client/scripts/night_watch_cell
 Then import in Godot, and commit both with the .import file. night_watch_art.gd reads
 the table. South, north and east are packed; west is east mirrored.
 """
-import functools
 import json
 import os
 import sys
@@ -17,16 +16,14 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "target"))
-sys.path.append(os.path.join(HERE, "..", "landscape-art"))
 import animals as A  # noqa: E402
 import boy as B      # noqa: E402
 import corn as N     # noqa: E402
 import crib as R     # noqa: E402
+import railfence as L  # noqa: E402
 import deer as D     # noqa: E402
 import duck as K     # noqa: E402
-import fences         # noqa: E402
 import field as F    # noqa: E402
-import plants        # noqa: E402
 import yard as Y     # noqa: E402
 
 CLIENT = os.path.normpath(os.path.join(HERE, "..", "..", "client"))
@@ -102,32 +99,10 @@ def crib(snow):
     return thing(**moves)
 
 
-@functools.lru_cache(None)
-def _fence_piece(ways):
-    """32 x 32, as the village's own (landscape-art/fences.py), and the joins that it lacks."""
-    plants.use_frame(fences.CELL, fences.CELL, density=fences.DENSITY)
-    known = {flags: 11 + i for i, (_, flags) in enumerate(fences.PIECES)}
-    flags = tuple(ways >> k & 1 for k in range(4))
-    return fences.shrink_shaded(*fences.paint_cell(flags, known.get(flags, 40 + ways)), fences.fence_palette())
-
-
 def fence(snow):
     """Every way to join, as a maze needs: the movement is a number, 1 for a neighbor in the
     north, 2 east, 4 south, 8 west."""
-    moves = {}
-    for ways in range(16):
-        px, f = _fence_piece(ways).load(), {}
-        for x in range(32):
-            for y in range(32):
-                if px[x, y][3]:
-                    f[(x, y + 38)] = "%02x%02x%02x%02x" % px[x, y]     # its posts end 26 px down in the cell
-        if snow:                                             # on whatever looks up
-            wood = {q for q, c in f.items() if c.endswith("ff")}
-            for x, y in wood:
-                if (x, y - 1) not in wood and y > 38:
-                    f[(x, y)] = R.SNOW[3]
-        moves[str(ways)] = still(f)
-    return thing(**moves)
+    return thing(**{str(ways): still(L.rail_fence(ways, snow)) for ways in range(16)})
 
 
 def things():

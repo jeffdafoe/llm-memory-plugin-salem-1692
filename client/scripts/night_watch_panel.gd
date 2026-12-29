@@ -668,7 +668,7 @@ func _cell_rect(cell: int) -> Rect2:
 func _look(kind: String) -> Art.Look:
     match kind:
         "fence":
-            return Art.look("fence_snow" if stage.snowy else "fence", "10", "south", 0.0)
+            return Art.look("fence_snow" if stage.snowy else "fence", "0", "south", 0.0)
         "apples":
             return Art.look("boy_cold" if stage.cold() else "boy", "idle", "south", 0.0)
         "smoke":
@@ -682,12 +682,12 @@ static func _sheet_texture() -> Texture2D:
     return load(Cells.SHEET)
 
 
-static func _show_picture(on: TextureRect, look: Art.Look, most: float) -> void:
+static func _show_picture(on: TextureRect, look: Art.Look, most: float, by := 1.0) -> void:
     var part := AtlasTexture.new()
     part.atlas = _sheet_texture()
     part.region = look.region
     on.texture = part
-    on.custom_minimum_size = (look.region.size * minf(1.0, most / look.region.size.y)).round()
+    on.custom_minimum_size = (look.region.size * minf(by, most / look.region.size.y)).round()
 
 
 static func _show_look(on: TextureRect, who: String, move: String, most: float) -> void:
@@ -697,10 +697,7 @@ static func _show_look(on: TextureRect, who: String, move: String, most: float) 
 ## Everything that looks different in another season.
 func _dress() -> void:
     for kind: String in cards:
-        _show_picture(cards[kind].get_meta("picture"), _look(kind), 56.0)
-    var fence := "fence_snow" if stage.snowy else "fence"
-    _show_look(cards["fence"].get_meta("picture"), fence, "2", 56.0)
-    _show_look(cards["fence"].get_meta("second"), fence, "8", 56.0)
+        _show_picture(cards[kind].get_meta("picture"), _look(kind), 56.0, 1.5 if kind == "fence" else 1.0)
     if not stage.cold():
         var season := stage.season if ["spring", "summer", "autumn"].has(stage.season) else "summer"
         _show_look(corn_icon, "corn0", season, 38.0)
@@ -831,18 +828,7 @@ func _build_card(kind: String) -> void:
     row.mouse_filter = Control.MOUSE_FILTER_IGNORE
     column.add_child(row)
     var picture := _picture()
-    if kind == "fence":
-        # Two cells of it: one alone looks like a signpost.
-        var pair := HBoxContainer.new()
-        pair.add_theme_constant_override("separation", 0)
-        pair.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        pair.add_child(picture)
-        var second := _picture()
-        pair.add_child(second)
-        card.set_meta("second", second)
-        row.add_child(pair)
-    else:
-        row.add_child(picture)
+    row.add_child(picture)
     card.set_meta("picture", picture)
     var cob := _picture()
     _show_look(cob, "cob", "falls", 20.0)
