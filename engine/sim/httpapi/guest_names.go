@@ -110,8 +110,10 @@ func newGuestReader(world *sim.World, login string) *guestReader {
 }
 
 // look returns the names as he knows them, or nil when he is not in the village now.
-func (g *guestReader) look() *sim.ReaderNames {
-	if snap := g.world.Published(); snap != g.of {
+func (g *guestReader) look() *sim.ReaderNames { return g.lookAt(g.world.Published()) }
+
+func (g *guestReader) lookAt(snap *sim.Snapshot) *sim.ReaderNames {
+	if snap != g.of {
 		g.of, g.names = snap, nil
 		if id, _, ok := findPCSnapshotByLogin(snap, g.login); ok {
 			g.names = sim.NamesSeenBy(snap, id)
@@ -120,11 +122,24 @@ func (g *guestReader) look() *sim.ReaderNames {
 	return g.names
 }
 
-// frameSettles is how long a frame about somebody new waits for the snapshot that knows him.
+// frameSettles is how long a frame about a new name waits for the snapshot that has it. It is
+// a matter of milliseconds. Without it he has gone again or has another name by now, and
+// there is a frame for that too.
 const frameSettles = time.Second
 
-// frame translates a live frame. ok is false when he may not have it: he is not here, or the
-// frame cannot be read.
+// snapshotWith waits for the snapshot in which somebody has this name, or returns nil.
+func (g *guestReader) snapshotWith(id sim.ActorID, name string) *sim.Snapshot {
+	for late := time.Now().Add(frameSettles); time.Now().Before(late); time.Sleep(5 * time.Millisecond) {
+		snap := g.world.Published()
+		if a := snap.Actors[id]; a != nil && a.DisplayName == name {
+			return snap
+		}
+	}
+	return nil
+}
+
+// frame translates a live frame. ok is false when he does not get it: he is not here, the
+// frame cannot be read, or it has a name that is over already.
 func (g *guestReader) frame(data []byte) (out []byte, ok bool) {
 	v, err := decodeAny(data)
 	frame, isObject := v.(map[string]any)
@@ -133,17 +148,16 @@ func (g *guestReader) frame(data []byte) (out []byte, ok bool) {
 		return nil, false
 	}
 	kind, _ := frame["type"].(string)
+	snap := g.world.Published()
 	if body, _ := frame["data"].(map[string]any); kind == "npc_created" || kind == "npc_display_name_changed" {
 		// It leaves the world a moment before the snapshot that has this name.
 		id, _ := body["id"].(string)
 		name, _ := body["display_name"].(string)
-		for late := time.Now().Add(frameSettles); time.Now().Before(late); time.Sleep(5 * time.Millisecond) {
-			if a := g.world.Published().Actors[sim.ActorID(id)]; a != nil && a.DisplayName == name {
-				break
-			}
+		if snap = g.snapshotWith(sim.ActorID(id), name); snap == nil {
+			return nil, false
 		}
 	}
-	names := g.look()
+	names := g.lookAt(snap)
 	if names == nil {
 		return nil, false
 	}
@@ -179,26 +193,34 @@ func (s *Server) forGuest(w http.ResponseWriter, r *http.Request, login string, 
 		next(w, r)
 		return
 	}
+	before := reader.look()
+	if before == nil {
+		writeError(w, http.StatusForbidden, "you are not in the village now")
+		return
+	}
 	held := &guestWriter{ResponseWriter: w}
 	next(held, r)
 	if held.status == 0 {
 		return // the caller has gone, and the handler has written nothing
 	}
+	w.Header().Del("Content-Length")
 	answer := held.body.Bytes()
 	if len(answer) > 0 {
 		names := reader.look()
+		if names == nil {
+			names = before // he left meanwhile. What he did is done, and he reads what came of it
+		}
 		v, err := decodeAny(answer)
-		if err == nil && names != nil {
+		if err == nil {
 			answer, err = json.Marshal(seenByGuest(names, r.URL.Path, "", v))
 		}
-		if err != nil || names == nil {
-			// Never the names of the people here as his neighbors.
-			log.Printf("httpapi: the answer of %s for %q is held back: guest here %v, %v", r.URL.Path, login, names != nil, err)
-			writeError(w, http.StatusForbidden, "you are not in the village now")
+		if err != nil {
+			// All these routes write JSON. Whatever else it is may have a bare name in it.
+			log.Printf("httpapi: the answer of %s for %q cannot be translated: %v", r.URL.Path, login, err)
+			writeError(w, http.StatusInternalServerError, "the answer cannot be shown to a guest")
 			return
 		}
 	}
-	w.Header().Del("Content-Length")
 	w.WriteHeader(held.status)
 	_, _ = w.Write(answer)
 }

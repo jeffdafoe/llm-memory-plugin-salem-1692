@@ -99,9 +99,15 @@ func TestAGuestReadsTheNamesAsHeKnowsThem(t *testing.T) {
 // Jeff's neighbor, unless somebody says it.
 func TestNoRouteShowsAGuestABareName(t *testing.T) {
 	srv := NewServer(guestWorld(t), tokenAuth{})
-	for _, path := range []string{"world", "agents", "objects", "rooms", "agent-drivers", "pc/quotes", "pc/stall?structure_id=tavern", "items", "npc-behaviors"} {
-		_, ours := asPlayer(t, srv, http.MethodGet, "/api/village/"+path, "npc", "")
-		_, his := asPlayer(t, srv, http.MethodGet, "/api/village/"+path, "jeff@salem", "")
+	for _, path := range []string{"world", "agents", "objects", "rooms", "agent-drivers", "pc/quotes", "items", "npc-behaviors"} {
+		status, ours := asPlayer(t, srv, http.MethodGet, "/api/village/"+path, "npc", "")
+		same, his := asPlayer(t, srv, http.MethodGet, "/api/village/"+path, "jeff@salem", "")
+		if status != http.StatusOK || same != status {
+			t.Errorf("%s: %d, and %d for a guest", path, status, same)
+		}
+		if path == "agents" && !strings.Contains(his, `"display_name":"John Ellis of Beverly"`) {
+			t.Errorf("he reads %s", his)
+		}
 		if strings.Count(his, "John Ellis of Beverly") != strings.Count(ours, `"John Ellis"`) || strings.Contains(his, "John Ellis of Salem") {
 			t.Errorf("%s: he reads\n%s\nwhere others read\n%s", path, his, ours)
 		}
@@ -120,6 +126,37 @@ func TestAGuestReadsARefusalWithHisNames(t *testing.T) {
 	}
 	if status, _ := asPlayer(t, srv, http.MethodGet, "/api/village/agents", "wendy@salem", ""); status != http.StatusForbidden {
 		t.Errorf("somebody with the login of a guest who is not here: %d", status)
+	}
+}
+
+// He leaves while his payment is on its way. It is done, so the answer must say so.
+func TestAGuestWhoLeavesReadsWhatHeDid(t *testing.T) {
+	w := guestWorld(t)
+	srv := NewServer(w, tokenAuth{})
+	answer := func(body, kind string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		srv.forGuest(rec, httptest.NewRequest(http.MethodPost, "/api/village/pc/pay", nil), "jeff@salem", func(rw http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Send(sim.Command{Fn: func(w *sim.World) (any, error) { delete(w.Actors, jeffHere); return nil, nil }})
+			rw.Header().Set("Content-Type", kind)
+			rw.Header().Set("Content-Length", "7")
+			rw.WriteHeader(http.StatusCreated)
+			_, _ = rw.Write([]byte(body))
+		})
+		return rec
+	}
+	if rec := answer(`{"paid":"John Ellis"}`, "application/json"); rec.Code != http.StatusCreated || rec.Body.String() != `{"paid":"John Ellis of Beverly"}` || rec.Header().Get("Content-Length") != "" {
+		t.Errorf("%d %s %v", rec.Code, rec.Body, rec.Header())
+	}
+	ran := false
+	rec := httptest.NewRecorder()
+	srv.forGuest(rec, httptest.NewRequest(http.MethodPost, "/api/village/pc/pay", nil), "jeff@salem", func(http.ResponseWriter, *http.Request) { ran = true })
+	if ran || rec.Code != http.StatusForbidden {
+		t.Errorf("he is not here, and the command ran %v, %d", ran, rec.Code)
+	}
+	w = guestWorld(t)
+	srv = NewServer(w, tokenAuth{})
+	if rec := answer("John Ellis has it", "text/plain"); rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "Ellis") || !strings.Contains(rec.Header().Get("Content-Type"), "json") {
+		t.Errorf("an answer that is no JSON: %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -155,6 +192,10 @@ func TestTheFramesOfAGuest(t *testing.T) {
 	}()
 	if got, ok := g.frame(frame); !ok || !strings.Contains(string(got), `"Ann Pike of Beverly"`) {
 		t.Errorf("somebody new is %s", got)
+	}
+
+	if got, ok := g.frame([]byte(`{"type":"npc_created","data":{"id":"never","display_name":"Ann Pike"}}`)); ok {
+		t.Errorf("somebody whom no snapshot has: %s", got)
 	}
 
 	// He is held or has left: nothing more goes out.

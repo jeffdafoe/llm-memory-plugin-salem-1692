@@ -155,6 +155,9 @@ func (c *client) writePump() {
 			if !ok {
 				continue
 			}
+			if c.cause.Load() != nil { // the translation can wait for a moment
+				break
+			}
 			msg = seen
 		}
 		// A write that misses its deadline closes the connection, which ends
