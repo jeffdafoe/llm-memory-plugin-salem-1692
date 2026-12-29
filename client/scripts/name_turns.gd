@@ -54,8 +54,13 @@ func set_kinds(kinds: Array) -> void:
     if kinds.is_empty():
         _stop()
         return
+    # Kinds that share a picture share its turn.
+    var there: Array = []
     for kind in kinds:
-        _icons.append(_icon(str(kind)))
+        var picture := Art.picture(str(kind))
+        if not there.has(picture):
+            there.append(picture)
+            _icons.append(_icon(str(kind)))
     if not visible:
         # In the middle of the name's turn, as it stands there now.
         _time = SLOT * 0.5

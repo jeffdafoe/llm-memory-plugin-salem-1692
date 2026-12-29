@@ -1,7 +1,8 @@
 extends RefCounted
 
 ## The picture of each kind of line in "For your attention" (LLM-1642), and the
-## candle glow behind it for the top bar. A new kind gets a pair here; until then,
+## candle glow behind it for the top bar. Several kinds can have the same pair: they
+## share one turn in the bar. A new kind gets a pair here; until then,
 ## and in a client older than the engine, it shows the plain wax seal.
 ## tools/landscape-art/attention_icons.py makes them.
 

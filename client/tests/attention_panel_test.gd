@@ -208,6 +208,8 @@ func _test_turns() -> void:
     var time: float = turns._time
     turns.set_kinds(["join_requests", "letters"])
     _check("told the same again: it goes on", [turns._time, turns._icons.size()], [time, 2])
+    turns.set_kinds(["something_else", "letters", "another_thing"])
+    _check("kinds with the same picture share one turn", turns._icons.map(func(i: Node2D) -> String: return i.get_child(1).texture.resource_path.get_file()), ["attention-seal.png", "attention-letter.png"])
     turns.set_kinds(["something_else"])
     _check("a kind not known here: the plain seal", turns._icons[0].get_child(1).texture.resource_path, "res://assets/ui/attention-seal.png")
     turns.pose(1.44 * 1.5)
