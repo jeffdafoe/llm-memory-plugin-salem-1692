@@ -27,6 +27,8 @@ var loaded: bool = false
 ## The engine is making the land bigger, or takes that back (land_size.gd). Nobody paints
 ## meanwhile, not even when the form is closed: the strokes would be on the old land.
 var held: bool = false
+## Seconds until a load is tried again that has failed while loaded is false.
+var load_again: float = 3.0
 ## The last version that the engine told of, and how often it did.
 var news: String = ""
 var news_count: int = 0

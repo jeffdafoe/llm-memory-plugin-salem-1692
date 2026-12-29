@@ -3125,6 +3125,12 @@ func _on_terrain_loaded(result: int, response_code: int, headers: PackedStringAr
         return
     if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
         # No saved terrain — keep the procedurally generated one
+        # But when the land that is shown is known to be the old one, nobody can paint
+        # before the new one is here (LLM-1618).
+        if not terrain_saver.loaded and terrain_saver.version != "":
+            get_tree().create_timer(terrain_saver.load_again).timeout.connect(func() -> void:
+                if not terrain_saver.loaded:
+                    _load_terrain())
         return
 
     var json = JSON.parse_string(body.get_string_from_utf8())
@@ -3157,12 +3163,14 @@ func _on_terrain_loaded(result: int, response_code: int, headers: PackedStringAr
     if terrain_saver.version != asked_at:
         _load_terrain()
         return
+    # The land changed while this was on its way, and this can be the one from before that.
+    # Each further load needs further news, so this comes to an end.
+    if terrain_saver.news_count != news_at and terrain_saver.news != str(json.get("version", "")):
+        _load_terrain()
+        return
     terrain_saver.version = str(json.get("version", ""))
     terrain_saver.loaded = true
     set_terrain_bytes(bytes, width, height, first)
-    # The land changed while this was on its way, and this can be the one from before that.
-    if terrain_saver.news_count != news_at and terrain_saver.news != terrain_saver.version:
-        _load_terrain()
 
 ## Takes the size and the place of the land. Returns whether they are new; then map_data
 ## has to be filled again.

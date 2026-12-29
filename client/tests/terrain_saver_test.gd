@@ -567,10 +567,20 @@ func _test_news_during_a_load() -> void:
     events._process(5.0)
     await _until("the load goes out", func(): return not _peers.is_empty())
     events._on_terrain_updated({"version": "v1"})
-    var small := _land(3, "small", Vector2i(-4, -6), Vector2i(50, 40))
-    _answers = [small, _land(2, "v1")]
-    await _until("both loads", func(): return _asked.size() == 2 and _saver.version == "v1")
-    _check("the land as it is", _area(), [START, Vector2i(260, 204)])
+    var shown := [0]
+    var count := func() -> void: shown[0] += 1
+    _world.village_edge = load("res://scripts/village_edge.gd").new()
+    _world.add_child(_world.village_edge)
+    _world.terrain_renderer = load("res://scripts/terrain_renderer.gd").new()
+    _world.add_child(_world.terrain_renderer)
+    _world.objects_node = _world.get_node("Objects")
+    _world.edge_changed.connect(count)
+    # The second load fails: the smaller land must not have been shown in between.
+    _answers = [_land(3, "small", Vector2i(-4, -6), Vector2i(50, 40)), [502, ""]]
+    await _until("both loads", func(): return _asked.size() == 2)
+    await create_timer(0.1).timeout
+    _check("the land as it is", [_area(), _saver.version, _saver.loaded], [[START, Vector2i(260, 204)], "v1", true])
+    _check("never shown", shown[0], 0)
     events._process(5.0)
     # The second piece of news comes before the first is loaded: there is nothing to do.
     events._on_terrain_updated({"version": "small"})
@@ -584,6 +594,6 @@ func _test_news_during_a_load() -> void:
     _answers = [_land(4, "v3")]
     await _until("the newest land", func(): return _saver.version == "v3")
     await create_timer(0.05).timeout
-    _check("one load", _asked.size(), 3)
+    _check("one load", [_asked.size(), shown[0]], [3, 1])
     events.free()
     _completed["_test_news_during_a_load"] = true

@@ -18,6 +18,8 @@ const ROUTE := "/api/village/admin/terrain/"
 const LOOK_DELAY := 0.25
 ## And when the land is not here that the engine has, because a load of it has failed.
 var look_again := 3.0
+const MOST_LOOKS := 5
+var _looks := 0           # that ended without the engine's land, since the last choice
 const GROW_TIMEOUT := 45.0
 ## Taking back saves the whole village first.
 const TAKE_BACK_TIMEOUT := 120.0
@@ -224,7 +226,7 @@ func _build_back() -> void:
     _back_note = _text(_back_box, panel.COLOR_TEXT_DIM)
     _back_go = _main_button(_back_box, func() -> void:
         if _back_again:
-            _look()
+            _look_soon(0.01)
         else:
             _take_back())
     _back_close = _button(_back_box, "Keep it", _show_form.bind(""))
@@ -284,6 +286,7 @@ func _open(form: String) -> void:
 
 func _look_soon(delay := LOOK_DELAY) -> void:
     _asked += 1
+    _looks = 0
     for side in SIDES:
         panel._set_tool_active(_side_buttons[side], side == _side)
     _count_header.text = _lines_word().to_upper()
@@ -311,22 +314,35 @@ func _look() -> void:
     if mine != _asked:
         return
     if not world.terrain_saver.loaded:
-        _timer.start(look_again) # _on_land_here is faster
+        _wait_for_the_land()
         return
     _looked_at = world.terrain_saver.version
     var answer: Dictionary = await _send(form, true, GROW_TIMEOUT)
     if mine != _asked:
         return
     if answer["code"] == "changed":
-        world.reload_terrain() # and then _on_land_here looks again, or this:
-        _timer.start(look_again)
-        if form == "grow":
-            _say_grow("Somebody else has changed the land. Looking again…")
+        world.reload_terrain()
+        _wait_for_the_land()
         return
     if form == "grow":
         _show_grow(answer)
     else:
         _show_take_back(answer)
+
+## The engine has other land than this page. When it comes, _on_land_here looks again. When it
+## does not, this looks some more times, and then the owner has to press.
+func _wait_for_the_land() -> void:
+    _looks += 1
+    if _looks < MOST_LOOKS:
+        _timer.start(look_again)
+        if _form == "grow":
+            _say_grow("Somebody else has changed the land. Looking again…")
+        return
+    var words := "The village has other land than this page, and it does not get here. "
+    if _form == "grow":
+        _say_grow(words + "Press a side to look again.")
+    else:
+        _show_back(words, "", "", true, "Look again")
 
 func _grow() -> void:
     var count := _count()
@@ -372,7 +388,9 @@ func _change(form: String, timeout: float, done: String) -> void:
     if answer["code"] == "in_use" and _form == "back":
         _show_take_back(answer)
         return
-    # The engine can have done it, and its answer was lost. So the land is asked for.
+    # The engine can have done it, and its answer was lost, or have done it and put the land
+    # back. So the land is asked for, and nobody paints before it is here.
+    world.terrain_saver.loaded = false
     world.reload_terrain()
     if answer["code"] == "changed":
         _show_form("")

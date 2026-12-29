@@ -475,6 +475,22 @@ func _test_somebody_else_changes_the_land() -> void:
         _check("asked", _asked_for(), [LOOK, LOAD, LOOK, LOAD, LOOK] if form == _size._grow_button else [BACK, LOAD, BACK, LOAD, BACK])
         _check("for the new land", _asked[-1][1]["base"], next)
         _size._show_form("")
+    # The land never comes. That has an end, and a press begins anew.
+    _size.look_again = 0.2
+    for form in [_size._grow_button, _size._back_button]:
+        _asked = []
+        _answers = []
+        for i in _size.MOST_LOOKS:
+            _answers.append([409, "{\"error\":\"x\",\"code\":\"changed\"}"])
+            _answers.append(_load("v6", Vector2i(-4, -6), 27, 10))
+        form.pressed.emit()
+        await _until("it gives up", func(): return "does not get here" in _size._grow_said.text + _size._back_said.text and _answers.is_empty())
+        await create_timer(0.4).timeout
+        _check("no more requests", _asked.size(), 2 * _size.MOST_LOOKS)
+        _answers = [_land(-4, -6, 27, 5)]
+        (_size._side_buttons["south"] if form == _size._grow_button else _size._back_go).pressed.emit()
+        await _until("the look", func(): return _answers.is_empty() and not (_size._grow_go if form == _size._grow_button else _size._back_go).disabled)
+        _size._show_form("")
     _completed["_test_somebody_else_changes_the_land"] = true
 
 
@@ -526,9 +542,16 @@ func _test_the_news_comes_first() -> void:
     _saver.version = "smaller"
     _world.set_terrain_bytes(_ground(20, 3), 20, 3, Vector2i(-4, -1))
     _asked = []
-    _answers = [[500, "{\"error\":\"the village could not be saved, so the growth was not taken back\"}"], _load("v9", Vector2i(-4, -1), 20, 5)]
+    # The first load fails, and the second is slow.
+    _saver.load_again = 0.05
+    _answers = [[500, "{\"error\":\"the village could not be saved, so the growth was not taken back\"}"], [502, ""]]
+    await _until("the refusal", func(): return _answers.is_empty() and not _size._busy)
+    await create_timer(0.2).timeout
+    _world.paint_terrain(5, -1, 6)
+    _check("nobody paints on the smaller land", [_saver.unsaved(), _saver.loaded, _world.map_height], [false, false, 3])
+    _answers = [_load("v9", Vector2i(-4, -1), 20, 5)]
     await _until("the land from before", func(): return _saver.version == "v9")
-    _check("asked", _asked_for(), [BACK, LOAD])
+    _check("asked", _asked_for(), [BACK, LOAD, LOAD])
     _check("its size", [_size._size_label.text, _saver.held, _saver.loaded], ["20 x 5 tiles", false, true])
     _check("the words", _size._size_said.text, "The village could not be saved, so the growth was not taken back.")
     _completed["_test_the_news_comes_first"] = true
