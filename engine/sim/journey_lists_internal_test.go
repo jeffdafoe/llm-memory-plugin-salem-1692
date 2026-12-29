@@ -610,7 +610,7 @@ func TestGoodsOfAList(t *testing.T) {
 			goods[i] = TripGoods{Trip: crowdTrip(i), Carries: 1}
 		}
 		goods[1200].Pack = []JourneyGoods{{Kind: ItemKind(strings.Repeat("k", 2*goodsInMessage)), Qty: 1}}
-		sayGoods(salemID, goods, &step)
+		sayGoods(salemID, goods, goodsAtOnce, &step)
 		var lines []int
 		var trips []string
 		for _, m := range step.Say {
@@ -621,6 +621,9 @@ func TestGoodsOfAList(t *testing.T) {
 		}
 		if fmt.Sprint(lines) != "[500 500 200 1 99]" || len(slices.Compact(trips)) != len(goods) {
 			t.Errorf("messages with %v lines, %d in all", lines, len(trips))
+		}
+		if n := sayGoods(salemID, goods, 2, &JourneyStep{}); n != 2 {
+			t.Errorf("%d messages, and there is room for 2", n)
 		}
 	})
 }
@@ -656,7 +659,7 @@ func TestARestartWithMany(t *testing.T) {
 		c.are("then", 0, 0, n, 0)
 	})
 	t.Run("N16 Beverly does not know them", func(t *testing.T) {
-		c := newCrowd(t, 90)
+		c := newCrowd(t, 45)
 		clear(c.beverly.w.Actors)
 		c.beverly.w.journeys.saved = map[ActorID]*Actor{}
 		var each []int
@@ -676,8 +679,8 @@ func TestARestartWithMany(t *testing.T) {
 			}
 			each = append(each, n)
 		}
-		if fmt.Sprint(each) != "[20 20 20 20 20 20 20 20 20]" || len(names) != 90 {
-			t.Errorf("announced in each tick: %v, %d people of 90", each, len(names))
+		if fmt.Sprint(each) != "[10 10 10 10 10 10 10 10 10]" || len(names) != 45 {
+			t.Errorf("announced in each tick: %v, %d people of 45", each, len(names))
 		}
 	})
 }
@@ -710,14 +713,14 @@ func TestListsForManyVillages(t *testing.T) {
 				asked[m.To]++
 			}
 		}
-		if n > 30 {
+		if n > 20 {
 			t.Fatalf("tick %d: %d lists", tick, n)
 		}
-		if tick == 3 && len(asked) != 100 {
-			t.Fatalf("after 20 seconds %d villages of 100 are asked", len(asked))
+		if tick == 4 && len(asked) != 100 {
+			t.Fatalf("after 25 seconds %d villages of 100 are asked", len(asked))
 		}
 	}
-	if least := slices.Min(slices.Collect(maps.Values(asked))); least < 3 {
+	if least := slices.Min(slices.Collect(maps.Values(asked))); least < 2 { // each 25 seconds, and a lease has ten minutes
 		t.Errorf("in a minute one village is asked only %d times", least)
 	}
 }
@@ -830,4 +833,102 @@ func TestListsInBothDirections(t *testing.T) {
 	c.lose = func(_ string, m JourneyMessage) bool { return m.Kind == journeyRecall }
 	pass(12 * time.Minute)
 	is("when his lease is over", 29, 40)
+}
+
+// Many villages whose roads open again and again do not push out one whose road stays open.
+func TestAListIsNotPushedOut(t *testing.T) {
+	c := newCrowd(t, 0)
+	w := c.beverly.w
+	const many = 40
+	village := func(i int) string { return fmt.Sprintf("66666666-6666-4666-8666-%012d", i) }
+	for i := range many {
+		for k := range 1 + max(0, i%4-2)*linesInList { // some need two pieces
+			guest := ActorID(fmt.Sprintf("77777777-7777-5777-8%03d-%012d", i, k))
+			w.Actors[guest] = &Actor{ID: guest, DisplayName: "V", Kind: KindNPCShared, Needs: map[NeedKey]int{},
+				Guest: &GuestMark{VillageID: village(i), VillageName: "V", HomeActorID: crowdID(k), Trip: crowdTrip(i*1000 + k), Visit: GuestVisit{Since: c.now}}}
+		}
+	}
+	w.loadJourneys()
+	last := map[string]int{}
+	for tick := range 30 {
+		var roads []VillageRoad
+		for i := range many {
+			session := "steady"
+			if i > 0 {
+				session = fmt.Sprint(tick)
+			}
+			roads = append(roads, VillageRoad{VillageID: village(i), Name: "V" + crowdName(i), Open: true, Session: session})
+		}
+		w.SetVillageRoads(roads, true)
+		c.now = c.now.Add(JourneyTick)
+		res, err := TendJourneys(c.now).Fn(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lists := 0
+		for _, m := range res.(JourneyStep).Say {
+			if m.Kind == journeyLease {
+				lists++
+				last[m.To] = tick
+			}
+		}
+		if lists > listsAtOnce || lists < listsAtOnce-1 {
+			t.Fatalf("tick %d: %d lists", tick, lists)
+		}
+		for i := range many {
+			if at, ok := last[village(i)]; tick >= 6 && (!ok || tick-at > 6) {
+				t.Fatalf("village %d waits since tick %d of %d", i, at, tick)
+			}
+		}
+	}
+}
+
+// Goods for very many villages leave room for the lists in the link.
+func TestGoodsLeaveRoom(t *testing.T) {
+	c := newCrowd(t, 0)
+	w := c.beverly.w
+	var roads []VillageRoad
+	for i := range 100 {
+		id := fmt.Sprintf("66666666-6666-4666-8666-%012d", i)
+		roads = append(roads, VillageRoad{VillageID: id, Name: "V" + crowdName(i), Open: true, Session: "1"})
+		guest := ActorID(fmt.Sprintf("77777777-7777-5777-8777-%012d", i))
+		w.Actors[guest] = &Actor{ID: guest, DisplayName: crowdName(i), Kind: KindNPCShared, Needs: map[NeedKey]int{},
+			Guest: &GuestMark{VillageID: id, VillageName: "V" + crowdName(i), HomeActorID: crowdID(i), Trip: crowdTrip(i), Visit: GuestVisit{Since: c.now}}}
+	}
+	w.loadJourneys()
+	w.SetVillageRoads(roads, true)
+	w.journeysNow(c.now)
+	for _, a := range w.Actors {
+		w.journeys.numbers[a.guestKey()] = 0
+		w.journeys.leases[a.guestKey()] = c.now
+	}
+	heard := map[string]bool{}
+	for range 40 { // each list is answered, and says what was heard
+		c.now = c.now.Add(JourneyTick)
+		res, err := JourneysSaved(w.BuildCheckpointSnapshot(), c.now).Fn(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := len(res.(JourneyStep).Say); n > 60 {
+			t.Fatalf("%d messages at once", n)
+		}
+		for say := res.(JourneyStep).Say; len(say) > 0; say = say[1:] {
+			m := say[0]
+			switch m.Kind {
+			case journeyCarries:
+				heard[m.To] = true
+			case journeyLease:
+				n := int64(0)
+				if heard[m.To] {
+					n = 1
+				}
+				var step JourneyStep
+				w.hostHearsAnswer(m.To, JourneyBody{Ask: m.Body.Ask, May: "y", Heard: []int64{n}}, c.now, &step)
+				say = append(say, step.Say...)
+			}
+		}
+	}
+	if len(heard) != 100 {
+		t.Errorf("the goods of %d guests of 100 are told", len(heard))
+	}
 }

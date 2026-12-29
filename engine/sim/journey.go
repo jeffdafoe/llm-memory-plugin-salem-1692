@@ -197,6 +197,7 @@ type journeys struct {
 	// At the host:
 	asks    map[string]*leaseAsk  // each journey_lease that has no answer yet, by its Ask
 	listed  map[string]time.Time  // when the list for a village went out last
+	askNow  map[string]bool       // the road to it has opened again since
 	leases  map[tripKey]time.Time // the moment of the newest ask that was answered
 	waiting map[tripKey]waitingGuest
 	numbers map[tripKey]int64 // the number of the last goods that his home has heard
@@ -251,7 +252,7 @@ func (w *World) journeysNow(now time.Time) *journeys {
 		j.recalled, j.terms = map[string]bool{}, map[string]JourneyBody{}
 		j.asks, j.leases = map[string]*leaseAsk{}, map[tripKey]time.Time{}
 		j.waiting, j.numbers = map[tripKey]waitingGuest{}, map[tripKey]int64{}
-		j.listed, j.lists = map[string]time.Time{}, map[string]answers{}
+		j.listed, j.askNow, j.lists = map[string]time.Time{}, map[string]bool{}, map[string]answers{}
 		j.carries, j.leaving = map[tripKey]carried{}, map[tripKey]time.Time{}
 		j.knocks, j.ends, j.doors = map[string]*knock{}, map[ActorID]JourneyEnd{}, map[string]door{}
 		j.began24, j.answers = map[ActorID][]time.Time{}, map[string]answers{}
@@ -341,8 +342,9 @@ func JourneysSaved(cp *CheckpointSnapshot, now time.Time) Command {
 				}
 			}
 		}
+		said := 0
 		for _, village := range slices.Sorted(maps.Keys(goods)) {
-			sayGoods(village, goods[village], &step)
+			said += sayGoods(village, goods[village], goodsAtOnce-said, &step)
 		}
 		w.sayWhatIsDue(now, &step)
 		return w.finishStep(step), nil
@@ -366,10 +368,14 @@ func TendJourneys(now time.Time) Command {
 func HearJourneyBody(from, kind string, body JourneyBody, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		j := w.journeysNow(now)
-		if isList(kind, body) {
-			// Before the work, because a list can be long. A village that brings many people has
-			// used up its answers, and the lists of those who are here may not wait for that.
-			if !within(listsPerMinute, j.lists, from, 1, now) {
+		if kind == journeyLease || kind == journeyCarries {
+			// Counted before the work, because a list can be long. A village that brings many people
+			// has used up its answers, and the lists of those who are here may not wait for that.
+			limit, counts := answersPerMinute, j.answers
+			if isList(kind, body) {
+				limit, counts = listsPerMinute, j.lists
+			}
+			if !within(limit, counts, from, 1, now) {
 				return JourneyStep{}, nil
 			}
 			return w.hearJourney(from, kind, body, now)
@@ -455,6 +461,7 @@ func (w *World) sayWhatIsDue(now time.Time, step *JourneyStep) {
 		maps.DeleteFunc(j.answers, func(village string, _ answers) bool { return gone(village) })
 		maps.DeleteFunc(j.lists, func(village string, _ answers) bool { return gone(village) })
 		maps.DeleteFunc(j.listed, func(village string, _ time.Time) bool { return gone(village) })
+		maps.DeleteFunc(j.askNow, func(village string, _ bool) bool { return gone(village) })
 		for village, r := range roads.roads {
 			if !r.open {
 				continue
@@ -473,7 +480,7 @@ func (w *World) sayWhatIsDue(now time.Time, step *JourneyStep) {
 				}
 			}
 			delete(j.terms, village)
-			delete(j.listed, village)
+			j.askNow[village] = true // it does not go before those who have waited longer
 		}
 	}
 	guests := map[string]*hereFrom{}

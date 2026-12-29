@@ -40,12 +40,16 @@ const (
 	// (maxWornCarried), and then he has a message of his own.
 	goodsInMessage = 128 << 10
 
-	// What is said by the clock has a limit for each time that sayWhatIsDue runs. There is room
-	// for 64 messages in the link, and after a break everything is due at once. Whoever has
+	// What is said at once has a limit. There is room for 64 messages in the link, and after a
+	// break everything is due in one moment. What does not go out now is said later: whoever has
 	// waited longest goes first, so everybody has his turn.
-	listsAtOnce            = 30
-	singlesAtOnce          = 30 // messages about one person
-	singlesAtOnceToVillage = maxWaitingGuests
+	//
+	// The pieces for one village go out together. So one with more than 10,000 guests goes alone,
+	// and over the limit.
+	listsAtOnce            = 20
+	goodsAtOnce            = 20
+	singlesAtOnce          = 20 // messages about one person
+	singlesAtOnceToVillage = 10
 
 	// listsPerMinute is how many lists, and messages with goods, one village may send us.
 	listsPerMinute = 300
@@ -118,7 +122,7 @@ func (w *World) sayLists(guests map[string]*hereFrom, now time.Time, step *Journ
 		if guests[village].held || noAnswer[village] {
 			every = sayEvery
 		}
-		if last, ok := j.listed[village]; !ok || now.Sub(last) >= every {
+		if last, ok := j.listed[village]; !ok || j.askNow[village] || now.Sub(last) >= every {
 			due = append(due, village)
 		}
 	}
@@ -128,10 +132,11 @@ func (w *World) sayLists(guests map[string]*hereFrom, now time.Time, step *Journ
 		trips := guests[village].trips
 		pieces := (len(trips) + linesInList - 1) / linesInList
 		if said > 0 && said+pieces > listsAtOnce {
-			return // the next time, and then before the others
+			continue // the next time, and then before the others
 		}
 		said += pieces
 		j.listed[village] = now
+		delete(j.askNow, village)
 		for piece := range slices.Chunk(trips, linesInList) {
 			w.askLeases(village, piece, true, now, step)
 		}
@@ -275,7 +280,7 @@ func (w *World) hostHearsAnswer(from string, b JourneyBody, now time.Time, step 
 			again = append(again, *g)
 		}
 	}
-	sayGoods(from, again, step)
+	sayGoods(from, again, goodsAtOnce, step)
 }
 
 // goodsToTell is what the home of a guest must hear of his goods, from what is saved, or nil.
@@ -310,24 +315,31 @@ func (w *World) goodsToTell(a *Actor, again bool, names map[string]string) *Trip
 	return &TripGoods{Trip: key.trip, Carries: last.number, Coins: coins, Pack: w.goodsForTheRoad(pack, names)}
 }
 
-// sayGoods puts goods into as few messages as there must be.
-func sayGoods(to string, goods []TripGoods, step *JourneyStep) {
+// sayGoods puts goods into as few messages as there must be, and returns how many. What is over
+// the limit is not said now: the answer to the next list shows that it was not heard.
+func sayGoods(to string, goods []TripGoods, limit int, step *JourneyStep) (said int) {
 	begin, size := 0, 0
 	for i, g := range goods {
 		line, err := json.Marshal(g)
 		if err != nil {
 			log.Printf("sim/journey: goods cannot be told: %v", err) // texts and numbers
-			return
+			return said
 		}
 		if i > begin && (size+len(line) > goodsInMessage || i-begin >= linesInList) {
+			if said >= limit {
+				return said
+			}
 			step.say(to, journeyCarries, JourneyBody{Goods: goods[begin:i]})
+			said++
 			begin, size = i, 0
 		}
 		size += len(line) + 1
 	}
-	if begin < len(goods) {
+	if begin < len(goods) && said < limit {
 		step.say(to, journeyCarries, JourneyBody{Goods: goods[begin:]})
+		said++
 	}
+	return said
 }
 
 // homeHearsGoods takes what our people have in another village now. It has no answer: the next
