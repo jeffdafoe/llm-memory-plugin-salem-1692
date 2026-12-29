@@ -26,6 +26,8 @@ const Cells = preload("res://scripts/night_watch_cells.gd")
 const FONT: Font = preload("res://assets/fonts/IMFellEnglish-Regular.ttf")
 const TITLE_FONT: Font = preload("res://assets/fonts/IMFellGreatPrimerSC-Regular.ttf")
 
+const TOO_SMALL := "The corn field needs a larger screen than this one."
+
 const FIELD := "corn"
 const WATCH := "short"
 
@@ -145,11 +147,20 @@ func watch() -> Watch:
     return stage.watch
 
 
+## Not on a phone (Jeff, 2026-12-29): a cell there is too small for a finger. Whoever makes
+## a way in can ask, and leave it out.
+static func playable() -> bool:
+    return not OrientationGuard.is_phone()
+
+
 # --- Opening and closing -----------------------------------------------------
 
 
 func open() -> void:
     if _open:
+        return
+    if not playable():
+        Toast.notice(TOO_SMALL)
         return
     _open = true
     visible = true

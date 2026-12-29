@@ -18,6 +18,7 @@ const TESTS := [
     "_test_a_reason_for_every_refusal",
     "_test_cells_between",
     "_test_opening",
+    "_test_not_on_a_phone",
     "_test_cards",
     "_test_a_press_can_be_moved",
     "_test_a_row_of_fences",
@@ -43,10 +44,8 @@ const SCREENS := [
     ["desktop, 4:3", Vector2i(1280, 960), false],
     ["desktop, wide", Vector2i(2560, 1080), false],
     ["tablet, sideways", Vector2i(1024, 768), true],
-    ["phone, sideways", Vector2i(667, 375), true],
     ["tablet, upright", Vector2i(768, 1024), true],
-    ["phone, upright", Vector2i(390, 844), true],
-    ["short phone, upright", Vector2i(375, 667), true],
+    ["long tablet, upright", Vector2i(600, 960), true],
     ["split screen, just wide", Vector2i(1100, 720), true, true],
     ["split screen, just narrow", Vector2i(1099, 720), true, true],
     ["split screen, small", Vector2i(720, 720), true, true],
@@ -353,6 +352,24 @@ func _test_opening() -> void:
     _done()
 
 
+func _test_not_on_a_phone() -> void:
+    var guard := root.get_node("OrientationGuard")
+    var toasts: Node = root.get_node("Toast").ui_panel()
+    var before := toasts.get_child_count()
+    guard._phone = true
+    _panel = PanelScript.new()
+    root.add_child(_panel)
+    var told := []
+    _panel.opened.connect(func() -> void: told.append("opened"))
+    _panel.open()
+    _check("it stays shut", [PanelScript.playable(), _panel.is_open(), _panel.visible, _panel.watch(), told], [false, false, false, null, []])
+    _check("and says why", [toasts.get_child_count() - before, toasts.get_child(-1).get_meta("notice", "")], [1, PanelScript.TOO_SMALL])
+    guard._phone = false
+    _panel.open()
+    _check("on a tablet it opens", [PanelScript.playable(), _panel.is_open()], [true, true])
+    _done()
+
+
 func _test_cards() -> void:
     for touch in [false, true]:
         await _start(Vector2i(1280, 720), touch)
@@ -496,7 +513,7 @@ func _test_the_window_changes() -> void:
     w.place("apples", _cell(20, 9))
     _panel.select(w.piece_at(_cell(20, 9)))
     await _settle()
-    for size in [Vector2i(390, 844), Vector2i(1024, 768), Vector2i(768, 1024)]:
+    for size in [Vector2i(600, 960), Vector2i(1024, 768), Vector2i(768, 1024)]:
         root.size = size
         root.get_node("OrientationGuard")._apply_base()
         await _settle()
@@ -549,7 +566,7 @@ func _test_refused() -> void:
 
 
 func _test_the_finger_shows_its_cell() -> void:
-    await _start(Vector2i(390, 844), true)
+    await _start(Vector2i(600, 960), true)
     _take("apples")
     _press(_at(6, 4), true)
     _check("aimed at while it is down", [_panel.aim_cell, _panel._by_finger, _panel._aiming()], [_cell(6, 4), true, true])
@@ -573,7 +590,7 @@ func _test_the_finger_shows_its_cell() -> void:
 
 
 func _test_a_piece_that_stands() -> void:
-    for screen in [[Vector2i(1280, 720), false], [Vector2i(1024, 768), true], [Vector2i(390, 844), true]]:
+    for screen in [[Vector2i(1280, 720), false], [Vector2i(1024, 768), true], [Vector2i(600, 960), true]]:
         await _start(screen[0], screen[1])
         var w: Watch = _panel.watch()
         _take("apples")
@@ -829,9 +846,9 @@ func _test_a_whole_watch_by_mouse() -> void:
     _done()
 
 
-## On a phone, and with two boys only: lost.
+## On a tablet, and with two boys only: lost.
 func _test_a_whole_watch_by_touch() -> void:
-    await _start(Vector2i(390, 844), true)
+    await _start(Vector2i(600, 960), true)
     _panel.new_watch(2)
     _hold()
     await _play_to_the_end([["apples", 8, 5], ["apples", 10, 5], ["fence", 9, 5], ["smoke", 9, 4], ["dog", 12, 4]])
