@@ -30,7 +30,8 @@ import (
 
 // reach is what is known of a village at its address.
 type reach struct {
-	tried, good time.Time // the last try, and the last one that was good; zero: never
+	begun       time.Time // the last try began
+	tried, good time.Time // the last try ended, and the last one that was good; zero: never
 	notBefore   time.Time
 	failing     time.Time // since when all tries failed, or zero
 	problem     string    // of the last try: wire.Unreachable, wire.AnotherVillage or ""
@@ -115,11 +116,12 @@ func (h *hub) nextReach(now time.Time) (*reachJob, time.Duration) {
 	var next *request
 	for _, r := range h.requests {
 		// Once it was good, it is not asked again: at the connection it will be.
-		if r.reach.good.IsZero() && !r.deciding && due(r.reach.due(0, h.limits.reachAsker)) && (next == nil || r.reach.tried.Before(next.reach.tried)) {
+		if r.reach.good.IsZero() && r.insane == nil && !r.deciding && due(r.reach.due(0, h.limits.reachAsker)) && (next == nil || r.reach.tried.Before(next.reach.tried)) {
 			next = r
 		}
 	}
 	if next != nil {
+		next.reach.begun = now
 		return &reachJob{next.address, next.keyHash, next.reach.took}, 0
 	}
 	return nil, wait
@@ -127,21 +129,26 @@ func (h *hub) nextReach(now time.Time) (*reachJob, time.Duration) {
 
 // reached takes what was found of a connected village. It needs the hub's lock.
 func (h *hub) reached(v *village, problem string, now time.Time) {
-	first := v.reach.failing.IsZero()
+	if problem != "" && v.reach.failing.IsZero() {
+		log.Printf("coordinator: %s is not at its address: %s", v.Name, reachMessages[problem])
+	}
 	v.reach.took(problem, now)
 	before := v.reach.shut
 	if problem == "" {
 		v.reach.shut = ""
-	} else if first {
-		log.Printf("coordinator: %s is not at its address: %s", v.Name, reachMessages[problem])
-		for _, other := range h.villages {
-			other.reach.again = other != v // is it perhaps our own line?
-		}
-	} else if now.Sub(v.reach.failing) >= h.limits.reachShut {
-		if problem == wire.AnotherVillage || h.reachesSince(v.reach.failing) {
+	} else if v.reach.shut == "" && now.Sub(v.reach.failing) >= h.limits.reachShut {
+		// The others were looked for after the last failure.
+		if problem == wire.AnotherVillage || h.reachesSince(now.Add(-2*h.limits.reachAgain)) {
 			v.reach.shut = reachMessages[problem]
 		} else {
 			log.Printf("coordinator: no village can be reached at its address since %s. The fault may be here, so no road is shut", v.reach.failing.UTC().Format(time.DateTime))
+		}
+	}
+	if problem == wire.Unreachable && v.reach.shut == "" {
+		for _, other := range h.villages { // is it perhaps our own line?
+			if other != v && other.reach.failing.IsZero() {
+				other.reach.again = true
+			}
 		}
 	}
 	if v.reach.shut != before {

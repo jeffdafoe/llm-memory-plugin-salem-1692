@@ -397,7 +397,11 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, in login) (*lin
 	h.diary.happened(eventConnected, v.Name, "", "", "")
 	h.diary.count(v, numConnections, 1)
 	v.VillageID = in.id // an older refresh may have taken it away again
-	v.says, v.reach = in.address, reach{}
+	v.says = in.address
+	if v.says == "" {
+		v.reach = reach{} // an older engine does not know the question
+	}
+	v.reach.again = true // what was found before counts until then
 	h.wakeReach()
 	v.refusal = nil
 	log.Printf("coordinator: %s is connected", v.Name)

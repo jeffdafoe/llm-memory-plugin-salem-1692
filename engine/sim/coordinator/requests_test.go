@@ -223,14 +223,10 @@ func TestAVillageIsRefused(t *testing.T) {
 	if load(t, g.store).Stamp != before {
 		t.Error("a refusal makes a new stamp")
 	}
-	// R17: with another key too, for a day. Also after a restart.
+	// R17: with another key it is another request. The refused one stays refused.
 	g = g.again()
+	refusedKey := rowley.key
 	rowley.key = wire.NewKey()
-	if got := g.login(rowley); got != wire.Declined {
-		t.Errorf("with another key: %q", got)
-	}
-	pgtest.Exec(t, g.store.pool.Config().ConnString(), `UPDATE declined SET at = now() - interval '25 hours'`)
-	g = g.again()
 	next := g.waits(rowley)
 	if next == code {
 		t.Error("another key has the same code")
@@ -240,6 +236,10 @@ func TestAVillageIsRefused(t *testing.T) {
 	}
 	if got := g.login(rowley); got != "" {
 		t.Error(got)
+	}
+	rowley.key = refusedKey
+	if got := g.login(rowley); got != wire.InUse && got != wire.Declined {
+		t.Errorf("the refused key: %q", got)
 	}
 }
 
@@ -304,6 +304,16 @@ func TestWhoAsks(t *testing.T) {
 	code, other := g.waits(beverly), g.waits(thief)
 	if code == other || g.seen() != "Beverly member, Beverly member" {
 		t.Errorf("%s and %s: %s", code, other, g.seen())
+	}
+	// To refuse the thief does not keep the real one out.
+	if err := g.decides(other, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.login(thief); got != wire.Declined {
+		t.Errorf("the thief: %q", got)
+	}
+	if got := g.login(beverly); got != wire.Waiting {
+		t.Errorf("after the thief was refused: %q", got)
 	}
 	// It comes back with its old key meanwhile. Then it cannot be replaced.
 	member := g.connect("Beverly")
@@ -411,6 +421,32 @@ func TestAfterARestoredDatabase(t *testing.T) {
 	next.waits(newTown("Lancaster", "66666666-6666-4666-8666-666666666666")) // takes the only place
 
 	next.waits(rowley)
+	// Revoked while it waits: the list, and an approval that began before, know it.
+	g2 := next
+	g2.hub.mu.Lock()
+	var old request
+	for _, r := range g2.hub.requests {
+		if r.name == "Rowley" {
+			old = *r
+		}
+	}
+	g2.hub.mu.Unlock()
+	pgtest.Exec(t, g.store.pool.Config().ConnString(), `UPDATE village SET revoked_at = now() WHERE name = 'Rowley'`)
+	if _, err := next.store.approve(t.Context(), &old); err == nil || !strings.Contains(err.Error(), "changed") {
+		t.Errorf("a revoked village was approved: %v", err)
+	}
+	if _, err := next.refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if next.seen() != "Lancaster" {
+		t.Errorf("after the revocation: %s", next.seen())
+	}
+	pgtest.Exec(t, g.store.pool.Config().ConnString(), `UPDATE village SET revoked_at = NULL WHERE name = 'Rowley'`)
+	if _, err := next.refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	next.waits(rowley)
+
 	thief := newTown("Rowley", rowleyID)
 	if got := next.login(thief); got != wire.Full { // it knows the id and not the key
 		t.Errorf("another key: %q", got)
@@ -586,10 +622,30 @@ func TestAMemberIsLookedFor(t *testing.T) {
 	if a.insane == nil || a.insane.Refused != wire.Unreachable || b.insane != nil {
 		t.Fatalf("%+v %+v", a.insane, b.insane)
 	}
-	c.pass(defaultLimits.reachAgain)
+	// A new connection does not open them, and a login is not refused for it.
+	a.village.link = nil // as end does, but for the socket that is not there in this test
+	if refused := h.insane(a.village, a.report); refused != nil {
+		t.Errorf("a login: %+v", refused)
+	}
+	a = &link{village: a.village, id: a.id, report: a.report, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	a.village.link, a.village.reach.again = a, true
+	h.judge(a)
+	if a.insane == nil {
+		t.Error("a new connection opens the roads")
+	}
 	both("", "")
 	if a.insane != nil {
 		t.Errorf("found again: %+v", a.insane)
+	}
+	// It was found once more, and then our own line broke: that shuts nothing.
+	c.pass(defaultLimits.reachEvery)
+	both(wire.Unreachable, "")
+	both(wire.Unreachable, "")
+	c.pass(defaultLimits.reachShut)
+	both(wire.Unreachable, wire.Unreachable)
+	both(wire.Unreachable, wire.Unreachable)
+	if a.insane != nil || b.insane != nil {
+		t.Errorf("our own line: %+v %+v", a.insane, b.insane)
 	}
 	// Our own village and an older engine are not looked for.
 	a.village.Own, b.village.says = true, ""
@@ -615,11 +671,21 @@ func TestAnAskerIsLookedFor(t *testing.T) {
 	if n := g.web.called(rowley.address); n != 1 {
 		t.Errorf("%d calls", n)
 	}
-	// Another address of the same key is no way round it.
-	rowley.address = "https://other.example.com"
-	if got := g.login(rowley); got != wire.Checking || g.web.called(rowley.address) != 0 {
+	// Another address of the same key is no way round it, and neither is a third one.
+	for _, address := range []string{"https://other.example.com", "https://third.example.com"} {
+		rowley.address = address
+		if got := g.login(rowley); got != wire.Checking || g.web.called(address) != 0 {
+			t.Errorf("%s: %q", address, got)
+		}
+	}
+	// One that cannot be shown to the owner is not looked for.
+	ipswich := newTown("Ipswich", ipswichID)
+	ipswich.report = `,"saved":false`
+	if got := g.login(ipswich); got != wire.CannotSave || g.web.called(ipswich.address) != 0 {
 		t.Errorf("%q", got)
 	}
+	ipswich.report = ""
+	g.waits(ipswich)
 }
 
 func TestLookAt(t *testing.T) {

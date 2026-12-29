@@ -211,6 +211,9 @@ func (h *hub) install(t Tables) {
 			// restored database, and then it is right.
 			row.VillageID = v.VillageID
 		}
+		if row.Address != v.Address || row.Own != v.Own {
+			v.reach = reach{} // what was found was about another address, or does not matter any more
+		}
 		v.VillageRow = row
 		if l := v.link; l != nil && (!bytes.Equal(l.keyHash, row.KeyHash) || row.VillageID != l.id) {
 			h.end(l, websocket.StatusPolicyViolation, wire.WrongKey)
@@ -391,7 +394,6 @@ func (h *hub) end(l *link, code websocket.StatusCode, reason string) {
 	maps.DeleteFunc(h.differs, func(key journeyKey, _ time.Time) bool { return key.home == l.id || key.host == l.id })
 	l.queues, l.refused, l.asked, l.questions = nil, nil, nil, nil
 	l.village.link = nil
-	l.village.reach = reach{}
 	l.village.refusal = nil // from before; the next try is what counts
 	h.settle(l.village)
 	log.Printf("coordinator: %s is not connected any more: %q", l.village.Name, reason)

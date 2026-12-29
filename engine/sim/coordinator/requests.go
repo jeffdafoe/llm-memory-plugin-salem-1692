@@ -43,30 +43,21 @@ ALTER TABLE village ADD COLUMN IF NOT EXISTS own boolean NOT NULL DEFAULT false;
 CREATE UNIQUE INDEX IF NOT EXISTS village_own ON village (own) WHERE own;
 ALTER TABLE state ADD COLUMN IF NOT EXISTS code_secret text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS declined ( -- requests that the owner refused
-	key_hash   bytea PRIMARY KEY,
-	village_id uuid NOT NULL,
-	at         timestamptz NOT NULL DEFAULT now()
+	key_hash bytea PRIMARY KEY,
+	at       timestamptz NOT NULL DEFAULT now()
 );`
 
 const (
 	declinedKept = 30 * 24 * time.Hour // the refused engine reads it once and stops by itself
-	declinedRest = 24 * time.Hour      // and its village may ask again after this, with another key
 	decidedKept  = time.Hour
 )
 
-// DeclinedRow is a request that the owner refused.
-type DeclinedRow struct {
-	KeyHash   []byte
-	VillageID string
-	At        time.Time
-}
-
 func (t *Tables) loadDeclined(ctx context.Context, tx pgx.Tx) error {
-	rows, err := tx.Query(ctx, `SELECT key_hash, village_id::text, at FROM declined WHERE at > now() - make_interval(secs => $1)`, declinedKept.Seconds())
+	rows, err := tx.Query(ctx, `SELECT key_hash FROM declined WHERE at > now() - make_interval(secs => $1)`, declinedKept.Seconds())
 	if err != nil {
 		return err
 	}
-	t.Declined, err = pgx.CollectRows(rows, pgx.RowToStructByPos[DeclinedRow])
+	t.Declined, err = pgx.CollectRows(rows, pgx.RowTo[[]byte])
 	return err
 }
 
@@ -97,8 +88,11 @@ func (r *request) ready() bool { return r.insane == nil && !r.reach.good.IsZero(
 
 // requesting is what the hub has of the requests.
 type requesting struct {
-	requests   map[string]*request // by the hash of the key
-	declined   []DeclinedRow
+	requests map[string]*request // by the hash of the key
+	// declined is the keys that the owner refused. The keys and not the villages: every member
+	// knows the id of the others, and somebody who is refused with it may not keep the real one
+	// out.
+	declined   [][]byte
 	codeSecret string
 	// decided is what became of the last codes, for somebody who decides a second time.
 	decided map[string]decision
@@ -118,12 +112,72 @@ func newRequesting() requesting {
 // installRequests is a part of install.
 func (h *hub) installRequests(t Tables) {
 	h.declined, h.codeSecret = t.Declined, t.CodeSecret
-	for _, v := range h.villages {
-		if v.KeyHash != nil {
-			delete(h.requests, string(v.KeyHash)) // approved
+	for key, r := range h.requests {
+		// It may be approved, or the owner has ended its connection, or the name is taken now.
+		if known, no := h.standing(r.keyHash, r.id, r.name); no == nil && !h.isKey(r.keyHash) {
+			r.known = known
+		} else if !r.deciding {
+			delete(h.requests, key)
 		}
 	}
 	h.wakeReach()
+}
+
+func (h *hub) isKey(hash []byte) bool {
+	for _, v := range h.villages {
+		if v.KeyHash != nil && bytes.Equal(v.KeyHash, hash) {
+			return true
+		}
+	}
+	return false
+}
+
+// standing is what is known of a village that comes with a key that is not valid, or why it
+// cannot even ask.
+func (h *hub) standing(keyHash []byte, id, name string) (known string, no *wire.Refusal) {
+	refuse := func(reason, format string, args ...any) (string, *wire.Refusal) {
+		return "", &wire.Refusal{Refused: reason, Message: fmt.Sprintf(format, args...)}
+	}
+	var its, namesake *village
+	for _, v := range h.villages {
+		if v.VillageID == id {
+			its = v
+		} else if villagename.Key(v.Name) == villagename.Key(name) {
+			namesake = v
+		}
+		// One that was invited and never came has no id. After a restored database it needs a new
+		// invitation.
+		if v.VillageID == "" || !bytes.Equal(v.KeyBefore, keyHash) {
+			continue
+		}
+		switch {
+		case v.RevokedAt != nil:
+			return refuse(wire.Revoked, "the owner of the coordinator has ended the connection of this village")
+		case v.KeyHash != nil:
+			return refuse(wire.Revoked, "this village has a newer key")
+		case v.VillageID != id:
+			return refuse(wire.AnotherID, "this key belongs to a village with another id")
+		}
+		known = knownSameKey
+	}
+	switch {
+	case its != nil && its.link != nil:
+		return refuse(wire.InUse, "this village is connected already. Does a copy of it run somewhere?")
+	case its != nil && its.Name != name:
+		return refuse(wire.AnotherName, "this village is known here as %s", its.Name)
+	case namesake != nil:
+		return refuse(wire.NameTaken, "this village is called %s, and another village has that name. Its owner must choose another one", name)
+	case slices.ContainsFunc(h.declined, func(hash []byte) bool { return bytes.Equal(hash, keyHash) }):
+		return refuse(wire.Declined, "the owner of the coordinator has refused this village")
+	case its == nil || known == knownSameKey:
+	case its.KeyHash != nil:
+		known = knownMember
+	case its.RevokedAt != nil:
+		known = knownRevoked
+	default:
+		known = knownBack
+	}
+	return known, nil
 }
 
 // codeLetters has no I, L, O and U, which are easily read as something else.
@@ -184,45 +238,12 @@ func (h *hub) asksToJoin(in login, from netip.Prefix, now time.Time) *wire.Refus
 		return no(wire.BadRequest, "the address of the village must be like https://village.example.com, without a port")
 	}
 
-	r := &request{keyHash: in.keyHash, id: in.id, name: name, address: address, from: from, since: now}
-	var namesake *village
-	for _, v := range h.villages {
-		same := v.VillageID == in.id
-		if bytes.Equal(v.KeyBefore, in.keyHash) {
-			switch {
-			case v.RevokedAt != nil:
-				return no(wire.Revoked, "the owner of the coordinator has ended the connection of this village")
-			case v.KeyHash != nil:
-				return no(wire.Revoked, "this village has a newer key")
-			case !same:
-				return no(wire.AnotherID, "this key belongs to a village with another id")
-			}
-			r.known = knownSameKey
-		}
-		switch {
-		case same && v.link != nil:
-			return no(wire.InUse, "this village is connected already. Does a copy of it run somewhere?")
-		case same && v.Name != name:
-			return no(wire.AnotherName, "this village is known here as %s", v.Name)
-		case !same && villagename.Key(v.Name) == villagename.Key(name):
-			namesake = v
-		case same && v.KeyHash != nil:
-			r.known = knownMember
-		case same && v.RevokedAt != nil:
-			r.known = knownRevoked
-		case same && r.known == knownNew:
-			r.known = knownBack
-		}
-	}
-	if namesake != nil {
-		return no(wire.NameTaken, "this village is called %s, and another village has that name. Its owner must choose another one", name)
-	}
-	for _, d := range h.declined {
-		if bytes.Equal(d.KeyHash, in.keyHash) || d.VillageID == in.id && now.Sub(d.At) < declinedRest {
-			return no(wire.Declined, "the owner of the coordinator has refused this village")
-		}
+	known, refusal := h.standing(in.keyHash, in.id, name)
+	if refusal != nil {
+		return no(refusal.Refused, "%s", refusal.Message)
 	}
 
+	r := &request{keyHash: in.keyHash, id: in.id, name: name, address: address, from: from, since: now, known: known}
 	r.code = h.codeOf(r)
 	if old := h.requests[key]; old != nil && old.code == r.code {
 		old.known, r = r.known, old
@@ -232,8 +253,11 @@ func (h *hub) asksToJoin(in login, from netip.Prefix, now time.Time) *wire.Refus
 				return &wire.Refusal{Refused: wire.Unavailable, Message: "the coordinator is just deciding about this village"}
 			}
 			// Other details of the same village. The old code is gone with it. Its address is not
-			// looked at sooner than that of the old one, or it could be changed again and again.
-			r.reach.notBefore = old.reach.tried.Add(time.Minute)
+			// looked at too soon after that of the old one, or it could be changed again and again.
+			r.reach.notBefore = old.reach.notBefore
+			if at := old.reach.begun.Add(time.Minute); at.After(r.reach.notBefore) {
+				r.reach.notBefore = at
+			}
 			delete(h.requests, key)
 		}
 		if !h.roomFor(r, now) {
@@ -246,15 +270,16 @@ func (h *hub) asksToJoin(in login, from netip.Prefix, now time.Time) *wire.Refus
 		}
 		h.requests[key] = r
 		h.diary.happened(eventAsked, "", "", "", "a village asks to join")
-		h.wakeReach()
 	}
-	r.seen, r.from, r.insane = now, from, h.insaneAsker(in.report)
+	// from stays the first one, or somebody with two addresses could make room again and again.
+	r.seen, r.insane = now, h.insaneAsker(in.report)
 	switch {
 	case r.insane != nil:
 		return r.insane
 	case r.reach.problem != "":
 		return &wire.Refusal{Refused: r.reach.problem, Message: reachMessages[r.reach.problem]}
 	case r.reach.good.IsZero():
+		h.wakeReach()
 		return &wire.Refusal{Refused: wire.Checking, Message: "the coordinator is looking whether the village is at " + r.address}
 	}
 	return &wire.Refusal{Refused: wire.Waiting, Message: "the owner of the coordinator has not answered yet", Code: r.code}
@@ -410,7 +435,7 @@ func (h *hub) beginDecision(code string, approve bool) (*request, *village, erro
 		case d.approved:
 			return nil, nil, refused("this village was approved already. To end its connection, revoke it")
 		}
-		return nil, nil, refused("this village was refused already. It can ask again tomorrow")
+		return nil, nil, refused("this village was refused already. It can ask again with another key")
 	}
 	var r *request
 	for _, other := range h.requests {
@@ -471,8 +496,15 @@ func (s *Store) approve(ctx context.Context, r *request) (string, error) {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return "", err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM declined WHERE village_id = $1`, r.id); err != nil {
+		// The list that the owner looked at may be older than the last command on the server.
+		var changed bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM village WHERE village_id = $1 AND (revoked_at IS NOT NULL) <> $2)
+			OR $3 AND NOT EXISTS (SELECT FROM village WHERE village_id = $1 AND key_hash IS NULL AND key_before = $4)`,
+			r.id, r.known == knownRevoked, r.known == knownSameKey, r.keyHash).Scan(&changed); err != nil {
 			return "", err
+		}
+		if changed {
+			return "", refused("something about %s has just changed. Look at the list again", r.name)
 		}
 		var name string
 		err = tx.QueryRow(ctx, `UPDATE village SET key_before = coalesce(key_hash, key_before), key_hash = $2, address = $3, revoked_at = NULL WHERE village_id = $1 RETURNING name`,
@@ -497,7 +529,7 @@ func (s *Store) decline(ctx context.Context, r *request) (string, error) {
 		if _, err := tx.Exec(ctx, `DELETE FROM declined WHERE at < now() - make_interval(secs => $1)`, declinedKept.Seconds()); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO declined (key_hash, village_id) VALUES ($1, $2) ON CONFLICT (key_hash) DO UPDATE SET at = now()`, r.keyHash, r.id); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO declined (key_hash) VALUES ($1) ON CONFLICT (key_hash) DO UPDATE SET at = now()`, r.keyHash); err != nil {
 			return err
 		}
 		if err := s.by.record(ctx, tx, "refuse", r.name+", "+r.address+", "+r.code); err != nil {

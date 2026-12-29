@@ -106,7 +106,7 @@ type Tables struct {
 	Roads    []RoadRow
 	Wishes   []WishRow
 	Parted   []PairRow
-	Declined []DeclinedRow
+	Declined [][]byte // the hashes of the keys that were refused
 	// CodeSecret is what the codes of the requests are made with.
 	CodeSecret string
 }

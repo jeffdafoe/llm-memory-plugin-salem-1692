@@ -31,6 +31,9 @@ type sanityCheck struct {
 	// asker: a village that asks to join is looked at too (requests.go). It has no row yet, so
 	// v is nil then.
 	asker bool
+	// linked: only a connected village is looked at. At a login it would keep a village out for
+	// something that is only looked at while it is connected.
+	linked bool
 }
 
 // The first one that finds something is the reason that the owner reads.
@@ -70,7 +73,7 @@ var sanityChecks = []sanityCheck{
 		}
 		return ""
 	}},
-	{name: wire.Unreachable, why: func(_ *hub, v *village, _ wire.Report) string { return v.reach.shut }}, // reach.go
+	{name: wire.Unreachable, linked: true, why: func(_ *hub, v *village, _ wire.Report) string { return v.reach.shut }}, // reach.go
 }
 
 // insaneAsker is insane for a village that asks to join.
@@ -89,6 +92,9 @@ func (h *hub) insaneAsker(r wire.Report) *wire.Refusal {
 // insane is the first reason why a village is not sane, or nil.
 func (h *hub) insane(v *village, r wire.Report) *wire.Refusal {
 	for _, check := range sanityChecks {
+		if check.linked && v.link == nil {
+			continue
+		}
 		if why := check.why(h, v, r); why != "" {
 			return &wire.Refusal{Refused: check.name, Message: why}
 		}
