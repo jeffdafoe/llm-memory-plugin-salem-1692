@@ -182,7 +182,8 @@ var starterTables = []starterTable{
 			"farm_tools_worn_at estate_rate_paid_coins estate_rate_paid_by estate_rate_paid_at wright_job_kind " +
 			"wright_job_order_id room_square_x room_square_y room_square_structure_id room_square_room room_chore " +
 			"production_total_seconds production_inputs presence away_since away_coins " +
-			"guest_village_id guest_village guest_home_id guest_trip",
+			"guest_village_id guest_village guest_home_id guest_trip " +
+			"guest_since guest_leaves_on guest_shop guest_visits",
 		where: "t.id IN {actors}",
 		order: "t.display_name, t.id",
 	},

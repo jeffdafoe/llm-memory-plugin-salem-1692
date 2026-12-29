@@ -281,6 +281,14 @@ func twoDatabases(t *testing.T) (salem, beverly string) {
 
 func newTwoVillages(t *testing.T) twoVillages {
 	t.Helper()
+	two := newTwoVillagesApart(t)
+	two.command(func() (string, error) { return two.store.JoinRoad(t.Context(), "Salem", "Beverly") })
+	return two
+}
+
+// newTwoVillagesApart is newTwoVillages without a road.
+func newTwoVillagesApart(t *testing.T) twoVillages {
+	t.Helper()
 	salem, beverly := twoDatabases(t)
 	salemDSN, beverlyDSN := pgtest.Address(t, salem), pgtest.Address(t, beverly)
 
@@ -322,7 +330,6 @@ func newTwoVillages(t *testing.T) twoVillages {
 			return stamp, err
 		})
 	}
-	command(func() (string, error) { return store.JoinRoad(t.Context(), "Salem", "Beverly") })
 	return twoVillages{salemDSN: salemDSN, beverlyDSN: beverlyDSN, url: url, keys: keys, store: store, command: command, look: look}
 }
 

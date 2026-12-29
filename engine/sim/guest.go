@@ -52,11 +52,14 @@ var (
 // GuestMark says where a guest is from. It is on Actor and on ActorSnapshot, and nil for
 // everybody who lives here. It is never changed, only replaced, so copies may share it.
 type GuestMark struct {
-	VillageID   string    // the id of his village (Settings.VillageID there)
-	VillageName string    // and its name, as in his own DisplayName
-	HomeActorID ActorID   // his id at home. Here he has another one, see GuestActorID
-	Trip        string    // the id that his village gave to this journey; after it the last one
-	Since       time.Time // when this visit began
+	VillageID   string  // the id of his village (Settings.VillageID there)
+	VillageName string  // and its name, as in his own DisplayName
+	HomeActorID ActorID // his id at home. Here he has another one, see GuestActorID
+	Trip        string  // the id that his village gave to this journey; after it the last one
+
+	// Visit is this stay: since when, until when (guest_visit.go). GuestArrives sets it, and
+	// does not read what is in the arrival.
+	Visit GuestVisit
 }
 
 // GuestActorID is the id that a person of another village has here. It cannot be his id at
@@ -140,11 +143,13 @@ type GuestArrival struct {
 	Sprite SpriteID
 	Coins  int
 	Pack   []AwayGoods
+	Nights int    // how many nights he means to stay, 1 to MaxGuestNights; 0 is one
+	Shop   string // the name of his shop at home, or "". A strange one is left out
 }
 
 // check returns the arrival in the usual spelling, or what is wrong with it. What another
 // village sends is not trusted: its name and its people's names go into prompts.
-func (in GuestArrival) check(w *World, now time.Time) (GuestArrival, error) {
+func (in GuestArrival) check(w *World) (GuestArrival, error) {
 	bad := func(format string, args ...any) (GuestArrival, error) {
 		return in, fmt.Errorf("%w: "+format, append([]any{ErrBadGuest}, args...)...)
 	}
@@ -171,9 +176,6 @@ func (in GuestArrival) check(w *World, now time.Time) (GuestArrival, error) {
 	if in.Mark.Trip, err = ParseVillageID(in.Mark.Trip); err != nil {
 		return bad("the id of the trip: %v", err)
 	}
-	if in.Mark.Since.IsZero() {
-		in.Mark.Since = now.UTC()
-	}
 	in.Name = strings.TrimSpace(in.Name)
 	if utf8.RuneCountInString(in.Name) > MaxGuestNameLen || !playerNameSpelled(in.Name) || hasWordOf(in.Name) {
 		return bad("his name %q", in.Name)
@@ -182,6 +184,13 @@ func (in GuestArrival) check(w *World, now time.Time) (GuestArrival, error) {
 	if in.Coins < 0 || in.Coins > math.MaxInt32 {
 		return bad("%d coins", in.Coins)
 	}
+	if in.Nights == 0 {
+		in.Nights = 1
+	}
+	if in.Nights < 1 || in.Nights > MaxGuestNights {
+		return bad("%d nights", in.Nights)
+	}
+	in.Shop = guestShopName(in.Shop)
 	seen := map[ItemKind]bool{}
 	for _, g := range in.Pack {
 		if w.ItemKinds[g.Kind] == nil || g.Qty <= 0 || g.Qty > math.MaxInt16 || seen[g.Kind] {
@@ -202,7 +211,7 @@ func (in GuestArrival) check(w *World, now time.Time) (GuestArrival, error) {
 // (LLM-1549). For the engine he is driven all the same (ActorIsDriven).
 func GuestArrives(in GuestArrival, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
-		in, err := in.check(w, now)
+		in, err := in.check(w)
 		if err != nil {
 			return nil, err
 		}
@@ -224,6 +233,10 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 			}
 		}
 
+		in.Mark.Visit = GuestVisit{Since: now.UTC().Truncate(time.Microsecond), LeavesOn: guestLeavesOn(w, now, in.Nights), Shop: in.Shop, Count: 1}
+		if a != nil {
+			in.Mark.Visit.Count = max(a.Guest.Visit.Count, 1) + 1
+		}
 		if a == nil {
 			a = &Actor{ID: id, Kind: KindNPCShared, Facing: "south", Needs: seedVisitorNeeds()}
 		}
@@ -243,9 +256,10 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 	}}
 }
 
-// GuestLeaves takes a guest out of the village, also one who is held. His row stays (AwayLeft), so that people
-// remember him. Purse and pack are in the away record: they are his, and he has them
-// with him. What becomes of his open orders and jobs is LLM-1547.
+// GuestLeaves takes a guest out of the village, also one who is held. His row stays
+// (AwayLeft), so that people remember him. Purse and pack are in the away record: they are his, and he has them
+// with him. His open orders and jobs are closed first, so what they give back goes home
+// with him.
 func GuestLeaves(id ActorID, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		a := w.hereOrHeld(id)
@@ -260,6 +274,7 @@ func GuestLeaves(id ActorID, now time.Time) Command {
 			w.Actors[id] = a
 			w.outdoorActors[id] = struct{}{}
 		}
+		closeGuestBusiness(w, a, now)
 		takeOutOfTheVillage(w, a, now)
 		a.Away = packUp(a, a.Coins, maps.Clone(a.Inventory), now)
 		a.Away.Status = AwayLeft

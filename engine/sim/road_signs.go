@@ -64,6 +64,13 @@ func RoadSigns(objects map[VillageObjectID]*VillageObject) []*VillageObject {
 
 func (w *World) roadSigns() []*VillageObject { return RoadSigns(w.VillageObjects) }
 
+// UnknownVillageError: the coordinator has a list of the villages, and this one is not in it.
+type UnknownVillageError struct{ VillageID string }
+
+func (e *UnknownVillageError) Error() string {
+	return "there is no village " + e.VillageID + " to connect with"
+}
+
 // SignElsewhereError: another sign leads to that village already. A connection of two villages
 // is one sign in each, so that it is clear where a traveler leaves and where he arrives.
 type SignElsewhereError struct {
@@ -98,7 +105,10 @@ func (w *World) signsTo(villageID string) []*VillageObject {
 
 // SignTo is the sign for a village that is nearest to from, or nil. World goroutine.
 func (w *World) SignTo(villageID string, from TilePos) *VillageObject {
-	signs := w.signsTo(villageID)
+	return nearestSign(w.signsTo(villageID), from)
+}
+
+func nearestSign(signs []*VillageObject, from TilePos) *VillageObject {
 	if len(signs) == 0 {
 		return nil
 	}
@@ -259,10 +269,13 @@ type SetRoadSignResult struct {
 // SetRoadSign makes a signpost lead to these villages, or to none. It is the same for a post
 // that has just been placed and for one that leads somewhere already.
 //
-// There need be no road to a village, and nobody here need know its name: the sign gets it
-// when the coordinator lists the village. When another sign
-// leads to one of them, this refuses with a *SignElsewhereError, or with move takes the
-// village off that sign.
+// There need be no road to a village: the sign asks for one, and it opens when the other
+// village has a sign to us (village_connections.go). A village that the coordinator does not
+// list is refused. Without a list nobody can say which villages there are, so then any id is
+// taken, and the sign gets its name with the next list.
+//
+// When another sign leads to one of them, this refuses with a *SignElsewhereError, or with
+// move takes the village off that sign.
 func SetRoadSign(id VillageObjectID, villageIDs []string, move bool, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		o := w.VillageObjects[id]
@@ -277,6 +290,7 @@ func SetRoadSign(id VillageObjectID, villageIDs []string, move bool, now time.Ti
 		if len(villageIDs) > MaxSignVillages {
 			return nil, fmt.Errorf("%w: at most %d villages", ErrBadSignVillages, MaxSignVillages)
 		}
+		list := w.VillageList()
 		var leads []string
 		for _, raw := range villageIDs {
 			village, err := ParseVillageID(raw)
@@ -287,6 +301,13 @@ func SetRoadSign(id VillageObjectID, villageIDs []string, move bool, now time.Ti
 				return nil, fmt.Errorf("%w: that is this village", ErrBadSignVillages)
 			case slices.Contains(leads, village):
 				return nil, fmt.Errorf("%w: %s is named twice", ErrBadSignVillages, village)
+			}
+			// Where one of our signs leads already, one may lead further. Or nobody could take
+			// another village off that sign, or move it. And a village to which a road is open is
+			// there, also when the list with it comes some seconds later.
+			_, listed := list[village]
+			if list != nil && !listed && len(w.signsTo(village)) == 0 && !w.roadTo(w.neighbors.now.Load(), village).open {
+				return nil, &UnknownVillageError{village}
 			}
 			leads = append(leads, village)
 		}
@@ -308,7 +329,7 @@ func SetRoadSign(id VillageObjectID, villageIDs []string, move bool, now time.Ti
 				if next == nil {
 					next = map[string]KnownVillage{}
 				}
-				next[village] = KnownVillage{NoRoad: true}
+				next[village] = KnownVillage{Name: list[village].Name, NoRoad: true}
 				w.KnownVillages = next
 			}
 		}

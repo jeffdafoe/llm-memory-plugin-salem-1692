@@ -87,6 +87,8 @@ func EvaluateReturnToPostBackstop(now time.Time) Command {
 					t.SkippedScope++
 					continue
 				}
+				// Not FromElsewhere: a guest who has taken a job here is held to it
+				// like anybody (LLM-1547).
 				if a.VisitorState != nil {
 					t.SkippedScope++
 					continue

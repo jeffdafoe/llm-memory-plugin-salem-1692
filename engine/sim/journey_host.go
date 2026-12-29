@@ -254,6 +254,8 @@ func (w *World) arrivalFrom(key tripKey, b JourneyBody, now time.Time) (GuestArr
 		Name:   b.Name,
 		Sprite: b.Look,
 		Coins:  b.Coins,
+		Nights: min(max(b.Nights, 1), MaxGuestNights),
+		Shop:   b.Shop, // GuestArrives leaves out one that cannot stand in a prompt
 	}
 	if w.Sprites[in.Sprite] == nil || w.Sprites[in.Sprite].IsAnimal() {
 		in.Sprite = w.anySpriteOfAPerson()
@@ -263,7 +265,7 @@ func (w *World) arrivalFrom(key tripKey, b JourneyBody, now time.Time) (GuestArr
 	if len(over) > 0 || b.Coins > w.Settings.GuestMaxCoins {
 		return in, refusal{RefusedTooMuch, fmt.Sprintf("they bring too much: %d coins, %q", b.Coins, over)}
 	}
-	return in.check(w, now)
+	return in.check(w)
 }
 
 // roomForGuest reports whether one more guest may come. Everybody who was here in the last
@@ -277,7 +279,7 @@ func (w *World) roomForGuest(id ActorID, now time.Time) error {
 		if !a.isAway(AwayLeft) {
 			present++
 		}
-		if now.Sub(a.Guest.Since) < 24*time.Hour {
+		if now.Sub(a.Guest.Visit.Since) < 24*time.Hour {
 			today++
 		}
 	}
@@ -333,6 +335,11 @@ func (w *World) tendGuests(now time.Time) {
 		goes, going := j.leaving[key]
 		switch {
 		case a.isAway(AwayHeld):
+			// The road may be gone for good. By now his home has him back, or he can go back
+			// with what he has as soon as there is a road.
+			if now.Sub(a.Away.Since) >= SilentHost {
+				w.sendGuestOff(a, false, now)
+			}
 		case !w.hasLease(key, now):
 			w.hold(a, now)
 		case going && !now.Before(goes) && w.RoadsOpenNow()[key.village]:
@@ -387,14 +394,10 @@ func (w *World) callHome(a *Actor, now time.Time) {
 		return
 	}
 	j.leaving[key] = now.Add(walkHome)
-	if sign := w.SignTo(key.village, a.Pos); sign != nil {
-		if a.InsideStructureID == "" && a.Pos.Chebyshev(sign.Pos.Tile()) <= 1 {
-			j.leaving[key] = now
-			return
-		}
-		if _, err := MoveActor(a.ID, NewObjectVisitDestination(sign.ID), true, now.UTC()).Fn(w); err != nil {
-			log.Printf("sim/journey: %s cannot walk to the road: %v", a.DisplayName, err)
-		}
+	if GuestAtRoadHome(w, a) {
+		j.leaving[key] = now
+	} else if _, err := walkRoadHome(w, a, roadHomeUnsigned, now.UTC()); err != nil {
+		log.Printf("sim/journey: %s cannot walk to the road: %v", a.DisplayName, err)
 	}
 }
 
@@ -411,20 +414,29 @@ func SendGuestHome(id ActorID, now time.Time) Command {
 		} else {
 			w.callHome(a, now)
 		}
-		return AwayPerson{ID: a.ID, DisplayName: a.DisplayName, Kind: a.Kind, Status: AwayLeft, Since: a.Guest.Since, Guest: a.Guest, CalledHome: true}, nil
+		return AwayPerson{ID: a.ID, DisplayName: a.DisplayName, Kind: a.Kind, Status: AwayLeft, Since: a.Guest.Visit.Since, Guest: a.Guest, CalledHome: true}, nil
 	}}
 }
 
-// RegisterJourneys lets a guest go home who walks to the sign for his village. Call it before
-// the world runs.
+// RegisterJourneys lets a guest go home who has walked to the road home. Call it before the
+// world runs.
 func RegisterJourneys(w *World) {
 	w.Subscribe(SubscriberFunc(func(w *World, evt Event) {
 		e, ok := evt.(*ActorArrived)
-		if !ok || e.DestObjectID == "" {
+		if !ok {
 			return
 		}
-		a, sign := w.Actors[e.ActorID], w.VillageObjects[e.DestObjectID]
-		if a == nil || a.Guest == nil || sign == nil || !sign.IsRoadSign() || !slices.Contains(sign.LeadsTo, a.Guest.VillageID) {
+		a := w.Actors[e.ActorID]
+		if a == nil || a.Guest == nil {
+			return
+		}
+		// He came in at this place too, and he can pass it. Only a walk that was to end here
+		// is his way home (walkRoadHome).
+		if _, sign := RoadHome(w.VillageObjects, a.Guest, e.FinalPosition); sign != nil {
+			if e.DestObjectID != sign.ID {
+				return
+			}
+		} else if e.DestObjectID != "" || e.DestStructureID != "" || !isRoadOut(w, e.FinalPosition) {
 			return
 		}
 		// Not here, because whoever moves him still has him in hand. TendJourneys does it.

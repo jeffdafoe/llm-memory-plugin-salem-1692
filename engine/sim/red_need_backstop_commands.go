@@ -90,6 +90,8 @@ func EvaluateRedNeedBackstop(now time.Time) Command {
 					t.SkippedScope++
 					continue
 				}
+				// Not FromElsewhere: a guest from another village stays for days, and
+				// has to eat and drink like anybody (LLM-1547).
 				if a.VisitorState != nil {
 					t.SkippedScope++
 					continue

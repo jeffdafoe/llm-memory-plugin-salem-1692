@@ -325,7 +325,8 @@ func IncrementNeedsTick(cappedHours int) Command {
 
 				// ZBBS-WORK-277 — #1 need-threshold producer. Only agent-backed
 				// NPCs warrant: PCs accrue needs but don't reactor-tick, and
-				// transient visitors run their own ExpiresAt lifecycle. The
+				// transient visitors run their own ExpiresAt lifecycle. A guest from
+				// another village does warrant: he is here for days (LLM-1547). The
 				// WarrantedSince/TickInFlight gate leaves an actor already pending
 				// or mid-tick alone (that tick's perception already sees the need)
 				// — decision A, 2026-05-22. One-warrant-per-actor-per-tick comes

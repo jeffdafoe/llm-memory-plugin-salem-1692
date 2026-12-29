@@ -23,7 +23,7 @@ func villageTravelers(world *sim.World) villagelink.Answerer {
 		t := wire.Travelers{Away: []wire.Traveler{}, Guests: []wire.Traveler{}}
 		guest := func(g *sim.GuestMark, name string, kind sim.ActorKind, held bool) {
 			t.Guests = append(t.Guests, wire.Traveler{
-				Trip: g.Trip, Person: string(g.HomeActorID), Name: name, Player: kind == sim.KindPC, Village: g.VillageID, Since: g.Since.UTC(), Held: held,
+				Trip: g.Trip, Person: string(g.HomeActorID), Name: name, Player: kind == sim.KindPC, Village: g.VillageID, Since: g.Visit.Since.UTC(), Held: held,
 			})
 		}
 		for _, p := range snap.Away {

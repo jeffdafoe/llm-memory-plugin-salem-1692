@@ -176,6 +176,11 @@ type HandlerInput struct {
 	// the harness (off-world); the move_to Command consults them on the world goroutine.
 	PerceivedObjectIDs []sim.VillageObjectID
 
+	// ReadByGuest is all that a guest from another village has read in this turn: his
+	// prompt and the answers of his tools. move_to takes an id from him only when it is in
+	// here (sim.MoveToShownDestination). "" for everybody who lives here.
+	ReadByGuest string
+
 	// RememberedPlaces is the actor's DURABLE known-places set (LLM-77) split by
 	// kind — the places it has personally experienced across its life. Only its
 	// ObjectIDs are consulted now, as the move_to name-resolver's memory-backed

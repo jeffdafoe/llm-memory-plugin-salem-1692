@@ -20,12 +20,11 @@ func journeyVillage(t *testing.T) (v *awayVillage, ids map[string]sim.ActorID) {
 	t.Helper()
 	v = newAwayVillage(t)
 	v.do(sim.SendAway(awayJohn, 15, nil, v.now))
-	v.w.AwayActors[awayJohn].Away.Trip = &sim.Trip{ID: firstTrip, VillageID: "11111111-1111-4111-8111-111111111111", VillageName: "Andover", Carries: 7, HeardAt: v.now.UTC().Truncate(time.Microsecond)}
+	v.w.AwayActors[awayJohn].Away.Trip = &sim.Trip{ID: firstTrip, VillageID: "11111111-1111-4111-8111-111111111111", VillageName: "Andover", Nights: 2, Carries: 7, HeardAt: v.now.UTC().Truncate(time.Microsecond)}
 	ids = map[string]sim.ActorID{}
 	for i, who := range []string{"here", "held", "left", "settled"} {
 		home := sim.ActorID(strings.Replace("77777777-7777-4777-8777-77777777777x", "x", string(rune('0'+i)), 1))
 		in := guestArrival("Tobias "+string(rune('A'+i)), home, firstTrip, 10+i)
-		in.Mark.Since = v.now.Add(-time.Hour).UTC().Truncate(time.Microsecond)
 		ids[who] = v.do(sim.GuestArrives(in, v.now)).(sim.ActorID)
 	}
 	held := v.w.Actors[ids["held"]]
@@ -41,7 +40,7 @@ func journeyVillage(t *testing.T) (v *awayVillage, ids map[string]sim.ActorID) {
 func TestIntegration_Journey_SavedAndLoaded(t *testing.T) {
 	v, ids := journeyVillage(t)
 	trip := *v.w.AwayActors[awayJohn].Away.Trip
-	since := v.w.Actors[ids["here"]].Guest.Since
+	since := v.w.Actors[ids["here"]].Guest.Visit.Since
 	for _, when := range []string{"after a restart", "after another"} {
 		v.restart(when)
 		john := v.w.AwayActors[awayJohn]
@@ -55,7 +54,7 @@ func TestIntegration_Journey_SavedAndLoaded(t *testing.T) {
 			settled bool
 		}{"here": {sim.AwayHeld, false}, "held": {sim.AwayHeld, false}, "left": {sim.AwayLeft, false}, "settled": {sim.AwayLeft, true}} {
 			a := v.w.AwayActors[ids[who]]
-			if a == nil || a.Away.Status != want.status || a.Away.Settled != want.settled || !a.Guest.Since.Equal(since) {
+			if a == nil || a.Away.Status != want.status || a.Away.Settled != want.settled || !a.Guest.Visit.Since.Equal(since) {
 				t.Errorf("%s, %q: %+v", when, who, a)
 				continue
 			}

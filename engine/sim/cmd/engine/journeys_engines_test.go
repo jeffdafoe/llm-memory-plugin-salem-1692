@@ -46,7 +46,7 @@ func TestAJourneyOfTwoEngines(t *testing.T) {
 				if a.Coins < 3 {
 					continue
 				}
-				if res, err := sim.StartJourney(id, beverly.id, 3, nil, time.Now()).Fn(w); err == nil {
+				if res, err := sim.StartJourney(id, beverly.id, 1, 3, nil, time.Now()).Fn(w); err == nil {
 					name = res.(sim.AwayPerson).DisplayName
 					return id, nil
 				} else if errors.Is(err, sim.ErrNoTerms) {

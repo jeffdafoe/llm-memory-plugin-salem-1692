@@ -589,12 +589,12 @@ type TravelerSeekBedView struct {
 }
 
 // buildTravelerSeekBed returns the seek-a-bed view when the subject is a homeless
-// traveler (no home, no active room grant), it is the civil evening, and the keeper
+// traveler or a guest from another village (no home, no active room grant), it is the civil evening, and the keeper
 // of a lodging structure is co-present in its huddle — the moment a booking is both
 // wanted and actionable (pay_with_item needs a co-present seller). nil otherwise.
 // Pure over the snapshot.
 func buildTravelerSeekBed(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, members []HuddleMember) *TravelerSeekBedView {
-	if snap == nil || actorSnap == nil || actorSnap.VisitorState == nil {
+	if snap == nil || actorSnap == nil || !actorSnap.FromElsewhere() {
 		return nil
 	}
 	if !actorSnapIsLodgingSeeker(actorSnap, snap.PublishedAt) {
@@ -643,8 +643,9 @@ func renderTravelerSeekBed(b *strings.Builder, v *TravelerSeekBedView) {
 		keeper, inn, ware, keeper, payment)
 }
 
-// buildVisitorEveningLeisure is the transient-traveler arm of the evening-leisure
-// cue (LLM-373), dispatched from buildEveningLeisure. A homeless traveler has no
+// buildVisitorEveningLeisure is the arm of the evening-leisure cue for a transient
+// traveler (LLM-373) and a guest from another village (LLM-1547), dispatched from
+// buildEveningLeisure. A homeless traveler has no
 // night-place of its own, so the resident sim.SubjectNightPlace / sim.InEveningLeisure gates
 // exclude it — but of an evening it should be drawn to the tavern like anyone, for
 // company and to seek its bed. This returns the same EveningLeisureView the resident
@@ -675,7 +676,10 @@ func buildVisitorEveningLeisure(snap *sim.Snapshot, a *sim.ActorSnapshot) *Eveni
 	if a.MoveDestKind == sim.MoveDestinationStructureEnter && a.MoveDestStructureID == venueID {
 		return nil // already walking in — the invitation was acted on
 	}
-	return &EveningLeisureView{VenueID: venueID, VenueLabel: venueLabel}
+	if a.Guest != nil && structureSnapIsLodging(snap, a.InsideStructureID) {
+		return nil // at the inn already, and "## A bed for the night" speaks of the beds there
+	}
+	return &EveningLeisureView{VenueID: venueID, VenueLabel: venueLabel, Guest: a.Guest != nil}
 }
 
 // visitorCivilEvening reports whether now is in the village's civil evening

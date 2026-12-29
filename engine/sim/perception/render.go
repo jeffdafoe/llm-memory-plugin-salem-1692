@@ -294,6 +294,9 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// Ephemeral: self-state first (ZBBS-WORK-410), then identity, surroundings,
 	// anchors, steers, relationships, the offers awaiting this actor's decision,
 	// owed orders, recovery/satiation/restock/lodging affordances, summons, scene.
+	// Before all of it, a guest reads in which village he is (LLM-1547). Not durable: his
+	// home replays the durable part of each turn, also when he is back.
+	renderGuestScene(&ephemeral, p.Guest)
 	ephemeral.WriteString(selfState.String())
 	renderLaborSelfState(&ephemeral, p.Laboring, nameOf, p.RenderedAt)
 	// LLM-229: the pre-work leg — a worker who accepted a job and is relocating
@@ -2680,8 +2683,12 @@ func renderEveningLeisure(b *strings.Builder, v *EveningLeisureView) {
 	if v.HomeID == "" {
 		// Transient traveler (LLM-373): no home of its own to offer as the stay-in
 		// alternative — the tavern is where it passes the evening AND seeks its bed.
-		fmt.Fprintf(b, "Your rounds are done, and the tavern is open of an evening — you might make your way to %s (destination: %s) for company and a bed for the night, or bide where you are, as you please.\n\n",
-			venue, v.VenueID)
+		done := "Your rounds are done"
+		if v.Guest {
+			done = "The day is done"
+		}
+		fmt.Fprintf(b, "%s, and the tavern is open of an evening — you might make your way to %s (destination: %s) for company and a bed for the night, or bide where you are, as you please.\n\n",
+			done, venue, v.VenueID)
 		return
 	}
 	home := anchorPlace(v.HomeLabel, "your home")
@@ -5747,6 +5754,8 @@ func renderWarrantLine(n int, w sim.WarrantMeta, nameOf func(sim.ActorID) string
 		// bearings, and he decides with move_to. Same no-coercion register as the
 		// seek-work / at-ease impulse lines.
 		return fmt.Sprintf("%d. You pause a moment on your rounds — thinking where to carry your pack and your news next, or whether the light is going and it's time to see about a bed.\n", n), false
+	case sim.GuestPaceWarrantReason:
+		return fmt.Sprintf("%d. You have stood a while with nothing pressing. Your time here is your own: you think about where to go next, whom to talk to, or whether to stay where you are.\n", n), false
 	case sim.UnfinishedIntentWarrantReason:
 		// LLM-414: the actor's own last turn queued an action after a terminal
 		// one and the harness dropped it (a spoken agreement is terminal, so

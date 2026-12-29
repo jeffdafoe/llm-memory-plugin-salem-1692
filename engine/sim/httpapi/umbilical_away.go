@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -24,6 +25,7 @@ type awaySendRequest struct {
 	Coins   int                  `json:"coins,omitempty"`
 	Items   []umbilicalGrantItem `json:"items,omitempty"`
 	Village string               `json:"village,omitempty"` // the id of a village: a real journey (sim.StartJourney)
+	Nights  int                  `json:"nights,omitempty"`  // there, 1 when it is not said
 }
 
 type awayReturnRequest struct {
@@ -108,7 +110,7 @@ func (s *Server) handleUmbilicalAwaySend(w http.ResponseWriter, r *http.Request)
 	}
 	auditUmbilical(user.Username, "away.send", fmt.Sprintf("actor=%q village=%q coins=%d items=%d", req.ActorID, req.Village, req.Coins, len(goods)))
 	if req.Village != "" {
-		s.answerAway(w, r, sim.StartJourney(sim.ActorID(req.ActorID), req.Village, req.Coins, goods, time.Now()))
+		s.answerAway(w, r, sim.StartJourney(sim.ActorID(req.ActorID), req.Village, cmp.Or(req.Nights, 1), req.Coins, goods, time.Now()))
 		return
 	}
 	s.answerAway(w, r, sim.SendAway(sim.ActorID(req.ActorID), req.Coins, goods, time.Now().UTC()))
@@ -154,7 +156,7 @@ func writeAwayError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, sim.ErrInvalidInventory):
 		writeError(w, http.StatusBadRequest, "each item once, with a qty above zero")
-	case errors.Is(err, sim.ErrNotAVillager), errors.Is(err, sim.ErrUnknownItemKind),
+	case errors.Is(err, sim.ErrNotAVillager), errors.Is(err, sim.ErrUnknownItemKind), errors.Is(err, sim.ErrNights),
 		errors.Is(err, sim.ErrHoldingsUnderflow), errors.Is(err, sim.ErrHoldingsOverflow):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	default:

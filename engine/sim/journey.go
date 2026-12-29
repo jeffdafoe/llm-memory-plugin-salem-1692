@@ -55,7 +55,7 @@ const (
 	HomeWait = 15 * time.Minute
 	// SilentHost is when a villager comes home by himself, because the other village has not
 	// said anything of him for so long.
-	SilentHost = 48 * time.Hour
+	SilentHost = 48 * time.Hour // and when a guest who is held is sent home, if there is a road again
 	// JourneyTick is how often TendJourneys runs.
 	JourneyTick = 5 * time.Second
 
@@ -106,6 +106,8 @@ type JourneyBody struct {
 	Person ActorID  `json:"person,omitempty"` // his id at home
 	Name   string   `json:"name,omitempty"`   // as at home
 	Look   SpriteID `json:"look,omitempty"`
+	Nights int      `json:"nights,omitempty"` // how long he means to stay
+	Shop   string   `json:"shop,omitempty"`   // the name of his shop
 
 	// What he has: journey_guest, journey_carries, journey_back. No needs in journey_carries.
 	Coins int             `json:"coins,omitempty"`

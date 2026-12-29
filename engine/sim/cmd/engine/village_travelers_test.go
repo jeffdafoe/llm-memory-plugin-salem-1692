@@ -28,7 +28,7 @@ func TestVillageTravelers(t *testing.T) {
 	const beverly, trip = "22222222-2222-4222-8222-222222222222", "bbbbbbbb-0000-4000-8000-000000000001"
 	since := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
 	if _, err := world.Send(sim.Command{Fn: func(w *sim.World) (any, error) {
-		mark := &sim.GuestMark{VillageID: beverly, VillageName: "Beverly", HomeActorID: "john-at-home", Trip: trip, Since: since}
+		mark := &sim.GuestMark{VillageID: beverly, VillageName: "Beverly", HomeActorID: "john-at-home", Trip: trip, Visit: sim.GuestVisit{Since: since}}
 		w.Actors["here"] = &sim.Actor{ID: "here", DisplayName: "Hannah Boggs", Kind: sim.KindNPCShared}
 		w.Actors["guest"] = &sim.Actor{ID: "guest", DisplayName: "John Ellis of Beverly", Kind: sim.KindNPCShared, Guest: mark}
 		for id, status := range map[sim.ActorID]sim.AwayStatus{"josiah": sim.AwayTraveling, "gone": sim.AwayLeft, "jeff": sim.AwayTraveling} {

@@ -348,7 +348,7 @@ func (j *journeyTest) pass(d, step time.Duration) {
 // goes sends John Ellis to Beverly.
 func (j *journeyTest) goes() {
 	j.t.Helper()
-	j.salem.must(sim.StartJourney(j.who, j.beverly.id, 40, []sim.ActorInventoryRow{{ItemKind: string(journeyWare), Quantity: 6}}, j.now))
+	j.salem.must(sim.StartJourney(j.who, j.beverly.id, 1, 40, []sim.ActorInventoryRow{{ItemKind: string(journeyWare), Quantity: 6}}, j.now))
 	j.salem.wantsSave = true
 	j.check()
 }

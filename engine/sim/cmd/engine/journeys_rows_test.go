@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
@@ -426,6 +428,19 @@ var journeyRows = []struct {
 			j.t.Fatal("he is on a lease")
 		}
 	}},
+	{"X16 the road is gone for good while he is in Beverly", func(j *journeyTest) {
+		j.comes()
+		j.buys()
+		j.roads(false)
+		j.pass(47*time.Hour, time.Hour)
+		j.is("away", "held")
+		j.pass(3*time.Hour, time.Hour)
+		j.is("home", "left")
+		j.beverly.save()
+		j.roads(true) // or not for good
+		j.settle()
+		j.is("home", "left, settled")
+	}},
 	{"X6 the machine of the host sleeps", func(j *journeyTest) {
 		j.comes()
 		j.now = j.now.Add(time.Hour)
@@ -568,7 +583,7 @@ var journeyRows = []struct {
 		j.lose["journey_terms"] = true
 		j.roads(true)
 		j.settle()
-		if _, err := sim.StartJourney(j.who, j.beverly.id, 0, nil, j.now).Fn(j.salem.w); !errors.Is(err, sim.ErrNoTerms) {
+		if _, err := sim.StartJourney(j.who, j.beverly.id, 1, 0, nil, j.now).Fn(j.salem.w); !errors.Is(err, sim.ErrNoTerms) {
 			j.t.Errorf("a journey begins: %v", err)
 		}
 		j.is("home", "unknown")
@@ -578,7 +593,7 @@ var journeyRows = []struct {
 		john.Coins, john.Inventory[journeyWare] = 5000, 300
 		j.salem.w.ItemKinds["salem_pie"] = &sim.ItemKindDef{Name: "salem_pie"}
 		john.Inventory["salem_pie"] = 2
-		j.salem.must(sim.StartJourney(j.who, j.beverly.id, 5000, []sim.ActorInventoryRow{{ItemKind: string(journeyWare), Quantity: 300}, {ItemKind: "salem_pie", Quantity: 2}}, j.now))
+		j.salem.must(sim.StartJourney(j.who, j.beverly.id, 1, 5000, []sim.ActorInventoryRow{{ItemKind: string(journeyWare), Quantity: 300}, {ItemKind: "salem_pie", Quantity: 2}}, j.now))
 		delete(john.Inventory, "salem_pie") // it was only for this
 		j.settle()
 		j.is("away", "here")
@@ -683,6 +698,12 @@ func randomJourneys(j *journeyTest, seed uint64) {
 	r := rand.New(rand.NewPCG(seed, 1546))
 	counts := map[string]int{}
 	overdue := false
+	var history []string // of a run that fails
+	defer func() {
+		if j.t.Failed() {
+			j.t.Logf("seed %d:\n%s", seed, strings.Join(history, "\n"))
+		}
+	}()
 	for range 400 {
 		v := j.salem
 		if r.IntN(2) == 0 {
@@ -703,6 +724,7 @@ func randomJourneys(j *journeyTest, seed uint64) {
 				}
 			}
 			l := j.letters[i]
+			history = append(history, "  "+l.kind+" from "+l.from.name+" "+string(l.body))
 			j.letters = append(j.letters[:i:i], j.letters[i+1:]...)
 			switch r.IntN(8) {
 			case 0:
@@ -734,7 +756,7 @@ func randomJourneys(j *journeyTest, seed uint64) {
 			what = "the road shuts"
 			j.roads(false)
 		case n < 95 && j.atHome() == "home":
-			if _, err := sim.StartJourney(j.who, j.beverly.id, 10, nil, j.now).Fn(j.salem.w); err == nil {
+			if _, err := sim.StartJourney(j.who, j.beverly.id, 1, 10, nil, j.now).Fn(j.salem.w); err == nil {
 				what = "goes"
 			}
 		case n < 92 && j.atHost() == "here":
@@ -753,15 +775,29 @@ func randomJourneys(j *journeyTest, seed uint64) {
 			}
 		}
 		counts[what]++
+		if what != "nothing" {
+			john, guest := j.salem.person(johnEllis), j.beverly.w.Actors[j.guest]
+			line := fmt.Sprintf("%s %s: at home %q with %d coins", v.name, what, j.atHome(), john.Coins)
+			if john.Away != nil {
+				line += fmt.Sprintf(" and %d on the road", john.Away.Coins)
+			}
+			if line += fmt.Sprintf(", in Beverly %q", j.atHost()); guest != nil {
+				line += fmt.Sprintf(" with %d", guest.Coins)
+			}
+			history = append(history, fmt.Sprintf("%s, Hannah %d", line, j.beverly.person("Hannah Boggs").Coins))
+		}
 		j.check()
 	}
 	j.roads(true)
 	for range 40 {
-		if j.atHome() == "away" {
-			j.callsHome()
+		if j.atHome() == "away" && !j.callsHome() {
+			overdue = true // what he bought since his home heard of him last is lost to him
 		}
 		j.pass(time.Minute, 10*time.Second)
+		j.salem.save() // as each engine does in a minute
+		j.beverly.save()
 	}
+	j.settle()
 	if j.atHome() != "home" || j.atHost() != "left, settled" && j.atHost() != "unknown" {
 		j.t.Fatalf("seed %d: at the end he is %q at home and %q in Beverly. %v", seed, j.atHome(), j.atHost(), counts)
 	}

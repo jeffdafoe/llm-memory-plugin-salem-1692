@@ -1,0 +1,264 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/pg"
+)
+
+const salemOfTheGuest = "11111111-1111-4111-8111-111111111111"
+
+// TestAGuestsVisit runs a whole visit in the real engine on an artificial clock (LLM-1547).
+// Josiah Thorne of Salem comes to Beverly in the evening, takes a bed, buys bread, sleeps, and
+// walks to the Salem road in the morning. The engine is stopped while he sleeps and started
+// from its save.
+//
+// His mind is a few rules that act only on what the prompt says and on the tools that it
+// offers (visitorsMind). So each step shows that the prompt has what he needs for it, in the
+// words that the tools take, and that he is woken often enough to do it.
+func TestAGuestsVisit(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs PostgreSQL")
+	}
+	dsn := newBeverly(t)
+	old := log.Writer()
+	log.SetOutput(io.Discard)
+	if os.Getenv("VISIT_LOG") != "" {
+		log.SetOutput(old)
+	}
+	defer log.SetOutput(old)
+
+	synctest.Test(t, func(t *testing.T) {
+		loc, err := time.LoadLocation(sim.DefaultTimezone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clock := func(day, hour, minute int) time.Time {
+			return time.Date(2026, time.October, day, hour, minute, 0, 0, loc)
+		}
+		time.Sleep(time.Until(clock(6, 18, 40)))
+		pool, err := pgxpool.New(t.Context(), dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pool.Close()
+		repo := pg.NewRepository(pool)
+		mind := &visitorsMind{promptReader: promptReader{kinds: map[string]int{}, spoken: map[string]int{}}}
+
+		// from starts the engine from its last save, does what comes first, and lets it run
+		// until something is true or the hour has come. It stops it with a save.
+		from := func(first sim.Command, until func(w *sim.World, a *sim.Actor) bool, late time.Time) (reached bool) {
+			t.Helper()
+			world, err := pg.LoadWorld(t.Context(), repo, true)
+			if err != nil {
+				t.Fatalf("the engine does not start: %v", err)
+			}
+			world.SetVillageRoads([]sim.VillageRoad{{VillageID: salemOfTheGuest, Name: "Salem", Open: true, Session: "1"}}, true)
+			// After a start a guest is held until his home says that he may be here (LLM-1546).
+			res, err := sim.TendJourneys(time.Now()).Fn(world)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range res.(sim.JourneyStep).Say {
+				if m.Kind == "journey_lease" {
+					yes, _ := json.Marshal(sim.JourneyBody{Trip: m.Body.Trip, Ask: m.Body.Ask})
+					if _, err := sim.HearJourney(m.To, "journey_leased", yes, time.Now()).Fn(world); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			stop, done := make(chan struct{}, 1), make(chan error, 1)
+			go func() {
+				done <- run(runtime{World: world, LLMClient: mind, Save: func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
+					err := pg.SaveWorld(ctx, repo, cp)
+					if err != nil {
+						t.Errorf("a save failed: %v", err)
+					}
+					return err
+				}}, stopSignals{force: stop, graceful: make(chan struct{}, 1)})
+			}()
+			time.Sleep(15 * time.Second) // the sign has its name with the first beat of the roads
+			if first.Fn != nil {
+				if _, err := world.Send(first); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for !reached && time.Now().Before(late) {
+				time.Sleep(10 * time.Second)
+				res, err := world.Send(sim.Command{Fn: func(w *sim.World) (any, error) { return until(w, w.Actors[mind.guest]), nil }})
+				if err != nil {
+					t.Fatal(err)
+				}
+				reached = res.(bool)
+			}
+			if p := world.CommandPanicHealthSnapshot(); p.Count != 0 {
+				t.Errorf("the engine recovered from %d panics: %+v", p.Count, p)
+			}
+			stop <- struct{}{}
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+			return reached
+		}
+
+		comes := sim.Command{Fn: func(w *sim.World) (any, error) {
+			land := w.Terrain.Where()
+			road := sim.TilePos{X: land.X, Y: land.Y}
+			for ; ; road.Y++ {
+				b, ok := w.Terrain.At(road.X, road.Y)
+				if !ok {
+					return nil, fmt.Errorf("no road leaves the starter village in the west")
+				}
+				if b == sim.TerrainDirt || b == sim.TerrainCobblestone {
+					break
+				}
+			}
+			at := sim.TilePos{X: road.X + 3, Y: road.Y}.Center()
+			made, err := sim.CreateVillageObject(signPostAsset, at.X, at.Y, "", "the test").Fn(w)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := sim.SetRoadSign(made.(sim.CreateObjectResult).Object.ID, []string{salemOfTheGuest}, false, time.Now()).Fn(w); err != nil {
+				return nil, err
+			}
+			for _, a := range w.Actors { // whoever keeps a house for travelers has bread
+				if o := w.VillageObjects[sim.VillageObjectID(a.WorkStructureID)]; o != nil && o.HasTag("lodging") {
+					a.Inventory["bread"] += 6
+				}
+			}
+			id, err := sim.GuestArrives(sim.GuestArrival{
+				Mark: sim.GuestMark{VillageID: salemOfTheGuest, VillageName: "Salem", HomeActorID: "33333333-3333-4333-8333-333333333333", Trip: "44444444-4444-4444-8444-444444444444"},
+				Name: "Josiah Thorne", Coins: 40, Nights: 1, Shop: "General Store", Pack: []sim.AwayGoods{{Kind: "flour", Qty: 4}},
+			}, time.Now().UTC()).Fn(w)
+			if err != nil {
+				return nil, err
+			}
+			mind.guest = id.(sim.ActorID)
+			if !sim.GuestAtRoadHome(w, w.Actors[mind.guest]) {
+				t.Errorf("he does not come in at the sign, but at %v", w.Actors[mind.guest].Pos)
+			}
+			return nil, nil
+		}}
+		if !from(comes, func(_ *sim.World, a *sim.Actor) bool { return a.State == sim.StateSleeping }, clock(6, 21, 0)) {
+			t.Fatalf("he does not go to bed. He did: %v\nHis last prompt:\n%s", mind.did, mind.last)
+		}
+		slept := time.Now()
+
+		time.Sleep(time.Until(clock(7, 6, 45)))
+		var coins, bread, rooms int
+		home := func(w *sim.World, a *sim.Actor) bool {
+			coins, bread, rooms = a.Coins, a.Inventory["bread"], len(a.RoomAccess)
+			return a.Guest.MeansToLeave(time.Now()) && a.State != sim.StateSleeping && sim.GuestAtRoadHome(w, a)
+		}
+		if !from(sim.Command{}, home, clock(7, 9, 0)) {
+			t.Fatalf("he does not go to the road. He did: %v\nHis last prompt:\n%s", mind.did, mind.last)
+		}
+		t.Logf("in bed at %s, at the road at %s, %d turns: %v", slept.In(loc).Format("15:04"), time.Now().In(loc).Format("15:04"), mind.turns, mind.did)
+		if coins >= 40 || bread == 0 || rooms == 0 {
+			t.Errorf("he goes home with %d coins and %d loaves, and had %d rooms", coins, bread, rooms)
+		}
+		if n := slices.Index(mind.did, "turn_in"); n < 0 || slices.Contains(mind.did[:n], "move_to the Salem road") {
+			t.Errorf("he did %v", mind.did)
+		}
+		// 14 hours at the pace of a guest, without the time asleep, and what he does himself.
+		if mind.turns > 60 {
+			t.Errorf("the visit took %d turns", mind.turns)
+		}
+
+		from(sim.GuestLeaves(mind.guest, time.Now().UTC()), func(*sim.World, *sim.Actor) bool { return true }, clock(7, 10, 0))
+		world, err := pg.LoadWorld(t.Context(), repo, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a := world.AwayActors[mind.guest]; a == nil || a.Away.Status != sim.AwayLeft || a.Away.Coins != coins {
+			t.Errorf("after he has left he is %+v", a)
+		}
+	})
+}
+
+// visitorsMind is the model of everybody. Those who live here take every offer and do nothing
+// else.
+type visitorsMind struct {
+	promptReader
+	guest  sim.ActorID
+	turns  int
+	did    []string
+	last   string // his last prompt
+	keeper string // who let him the bed, as he calls them
+}
+
+var (
+	aPlaceToGo  = regexp.MustCompile(`takes you home \(destination: ([^)]+)\)`)
+	aBedForHim  = regexp.MustCompile(`Call pay_with_item with seller "([^"]+)", item "nights_stay"`)
+	anInnByName = regexp.MustCompile(`heard named in Beverly: (?:[^\n]*; )?([^;\n]+) \(rooms and meals\)`)
+	anOffer     = regexp.MustCompile(`offer id (\d+)`)
+)
+
+func (m *visitorsMind) Complete(_ context.Context, req llm.Request) (llm.Response, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(req.Tools) == 0 {
+		return llm.Response{Content: "nothing notable"}, nil
+	}
+	name, args := "done", map[string]any{}
+	prompt := req.Messages[0].Content + "\n" + req.EphemeralContext
+	can := func(tool string) bool {
+		return slices.ContainsFunc(req.Tools, func(t llm.ToolSpec) bool { return t.Name == tool })
+	}
+	first := len(req.Messages) == 1 // one action in each turn
+	if req.SimActorID != string(m.guest) {
+		if offer := anOffer.FindStringSubmatch(prompt); first && offer != nil && can("accept_pay") {
+			name, args = "accept_pay", map[string]any{"ledger_id": json.Number(offer[1]), "say": "Done, and welcome."}
+		}
+	} else {
+		m.last = prompt
+		m.turns++
+		if first {
+			name, args = m.decide(prompt, can)
+		}
+		if name != "done" {
+			did := name
+			if to, ok := args["destination"]; ok {
+				did += " " + to.(string)
+			}
+			m.did = append(m.did, did)
+		}
+	}
+	raw, err := json.Marshal(args)
+	return llm.Response{ToolCalls: []llm.RawToolCall{{ID: "1", Name: name, Arguments: raw}}}, err
+}
+
+func (m *visitorsMind) decide(prompt string, can func(string) bool) (string, map[string]any) {
+	has := func(words string) bool { return strings.Contains(prompt, words) }
+	road, bed, inn := aPlaceToGo.FindStringSubmatch(prompt), aBedForHim.FindStringSubmatch(prompt), anInnByName.FindStringSubmatch(prompt)
+	switch {
+	case road != nil && can("move_to") && !has("You are at the signpost of the Salem road"):
+		return "move_to", map[string]any{"destination": road[1]}
+	case road != nil:
+	case bed != nil && can("pay_with_item"):
+		m.keeper = bed[1]
+		return "pay_with_item", map[string]any{"seller": bed[1], "item": "nights_stay", "qty": 1, "consume_now": false, "amount": 4, "say": "A bed for the night, if you please."}
+	case has("## Your lodging") && !has("loaves of bread") && !has("loaf of bread") && can("pay_with_item"):
+		return "pay_with_item", map[string]any{"seller": m.keeper, "item": "bread", "qty": 2, "consume_now": false, "amount": 4, "say": "And bread for the road."}
+	case has("## Your lodging") && can("turn_in"):
+		return "turn_in", map[string]any{"say": "Good night to you."}
+	case inn != nil && !has("(rooms and meals), right here") && !has("You are inside the Inn") && !has("You are inside the Tavern") && can("move_to"):
+		return "move_to", map[string]any{"destination": inn[1]}
+	}
+	return "done", map[string]any{}
+}

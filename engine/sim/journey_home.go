@@ -16,15 +16,21 @@ import (
 // as the road is open, so this lasts some seconds.
 var ErrNoTerms = errors.New("the other village has not said yet what a guest may bring")
 
+// ErrNights: a journey is for 1 to MaxGuestNights nights.
+var ErrNights = fmt.Errorf("a journey is for 1 to %d nights", MaxGuestNights)
+
 // StartJourney sends a villager to another village. He takes coins and goods as with
 // SendAway. What the other village does not know or does not let in stays at home, and so
 // does what is over our own limit for the way back.
 //
-// The road must be open. It does not check that he stands at the sign (World.SignTo).
-func StartJourney(id ActorID, villageID string, coins int, goods []ActorInventoryRow, now time.Time) Command {
+// He means to stay for 1 to MaxGuestNights nights. The road must be open. It does not check that he stands at the sign (World.SignTo).
+func StartJourney(id ActorID, villageID string, nights, coins int, goods []ActorInventoryRow, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		if err := w.JourneyTo(villageID); err != nil {
 			return nil, err
+		}
+		if nights < 1 || nights > MaxGuestNights {
+			return nil, ErrNights
 		}
 		j := w.journeysNow(now)
 		terms, ok := j.terms[villageID]
@@ -56,7 +62,7 @@ func StartJourney(id ActorID, villageID string, coins int, goods []ActorInventor
 			return nil, err
 		}
 		a := w.AwayActors[id]
-		a.Away.Trip = &Trip{ID: newUUIDv4(), VillageID: villageID, VillageName: w.villageNamed(villageID), HeardAt: now.UTC()}
+		a.Away.Trip = &Trip{ID: newUUIDv4(), VillageID: villageID, VillageName: w.villageNamed(villageID), Nights: nights, HeardAt: now.UTC()}
 		j.unleased[a.Away.Trip.ID] = true
 		j.save = true
 		log.Printf("sim/journey: %s (%s) goes to %s, trip %s", a.DisplayName, id, a.Away.Trip.VillageName, a.Away.Trip.ID)
@@ -90,6 +96,7 @@ func (w *World) sayAtHome(a *Actor, now time.Time, step *JourneyStep) {
 			step.say(t.VillageID, journeyGuest, JourneyBody{
 				Trip: t.ID, Person: a.ID, Name: a.DisplayName, Look: a.SpriteID,
 				Coins: coins, Pack: w.goodsForTheRoad(pack), Needs: a.Needs, Carries: t.Carries,
+				Nights: t.Nights, Shop: w.shopOf(a),
 			})
 		}
 	case j.recalled[t.ID]:
@@ -97,6 +104,14 @@ func (w *World) sayAtHome(a *Actor, now time.Time, step *JourneyStep) {
 			step.say(t.VillageID, journeyRecall, JourneyBody{Trip: t.ID})
 		}
 	}
+}
+
+// shopOf is the name of the place that he keeps, or "".
+func (w *World) shopOf(a *Actor) string {
+	if s := w.Structures[a.WorkStructureID]; s != nil && a.WorkStructureID != a.HomeStructureID {
+		return s.DisplayName
+	}
+	return ""
 }
 
 // homeHears works on what the host says of one of our people.

@@ -63,6 +63,7 @@ type AwayRecord struct {
 type Trip struct {
 	ID                     string    // a random UUID
 	VillageID, VillageName string    // where he is
+	Nights                 int       // how long he means to stay there
 	Carries                int64     // the number of the last `carries` that was taken into Coins and Pack
 	HeardAt                time.Time // when that village last said anything of him
 }

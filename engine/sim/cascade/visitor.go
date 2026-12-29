@@ -112,9 +112,9 @@ func runOneVisitorTick(ctx context.Context, w *sim.World, r *rand.Rand) {
 		return
 	}
 	if tm.Spawned > 0 || tm.DespawnsStarted > 0 || tm.CleanedUp > 0 ||
-		tm.RoundsPaced > 0 || tm.CircuitToLodging > 0 {
-		log.Printf("cascade/visitor: spawned=%d peddler=%d carter=%d trader=%d despawns=%d cleaned=%d rounds_paced=%d to_lodging=%d",
-			tm.Spawned, tm.SpawnedPeddler, tm.SpawnedCarter, tm.SpawnedTrader, tm.DespawnsStarted, tm.CleanedUp, tm.RoundsPaced, tm.CircuitToLodging)
+		tm.RoundsPaced > 0 || tm.CircuitToLodging > 0 || tm.GuestsPaced > 0 {
+		log.Printf("cascade/visitor: spawned=%d peddler=%d carter=%d trader=%d despawns=%d cleaned=%d rounds_paced=%d to_lodging=%d guests_paced=%d",
+			tm.Spawned, tm.SpawnedPeddler, tm.SpawnedCarter, tm.SpawnedTrader, tm.DespawnsStarted, tm.CleanedUp, tm.RoundsPaced, tm.CircuitToLodging, tm.GuestsPaced)
 	}
 }
 
