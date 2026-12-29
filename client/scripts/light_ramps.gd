@@ -236,10 +236,12 @@ func _show(held: Dictionary) -> void:
     var picture = held["picture"]
     if picture != null and is_instance_valid(picture):
         paint(picture, held["shift"], now)
+    # One reading for all of them, so that the lights of a building flicker together.
+    var time := Time.get_ticks_msec() / 1000.0
     for entry in held["lights"]:
         var light: PointLight2D = entry["light"]
         var wobble := 1.0
         if entry["period"] > 0.0:
-            wobble += entry["flicker"] * sin(TAU * Time.get_ticks_msec() / 1000.0 / entry["period"] + held["seed"])
+            wobble += entry["flicker"] * sin(TAU * time / entry["period"] + held["seed"])
         light.enabled = now > 0.0
         light.energy = entry["energy"] * now * wobble
