@@ -61,6 +61,14 @@ func NewServer(store *Store) *Server {
 	return &Server{store: store, hub: newHub(defaultLimits), outside: newOutside(dialPublic)}
 }
 
+// LookWith sets the client with which the service looks for the villages at their addresses, and
+// takes the pauses between two looks away. It is for a test, whose villages have no address in
+// the internet. Call it before Serve.
+func (s *Server) LookWith(c *http.Client) {
+	s.outside = c
+	s.hub.limits.reachSource, s.hub.limits.reachPause = 0, 0
+}
+
 // Serve runs until ctx ends.
 func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	ctx, cancel := context.WithCancel(ctx)

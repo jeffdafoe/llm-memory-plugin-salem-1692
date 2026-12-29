@@ -154,7 +154,8 @@ func run(ctx context.Context, args []string, env func(string) string, out io.Wri
 		return err
 	}
 	if key != "" {
-		fmt.Fprintf(out, "The owner of the village puts these two lines into infrastructure/local-secrets.yml and\ndeploys. The key is not shown again. Send it on a way that nobody else can read.\n\ncoordinator_url: %q\ncoordinator_key: %q\n\n",
+		// The one line is the body of the route, and can be put into a file for it.
+		fmt.Fprintf(out, "The village joins with this key, and nobody has to approve it. The key is not shown again.\nSend it on a way that nobody else can read. An operator of the village gives it to the\nvillage's umbilical, POST /api/village/umbilical/coordinator/join:\n\n{\"address\":%q,\"key\":%q}\n\n",
 			env("COORDINATOR_PUBLIC_URL"), key)
 	}
 	return confirmed(live, out)

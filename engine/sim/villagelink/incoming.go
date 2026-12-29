@@ -185,7 +185,7 @@ func doubles(n int, entry func(int) (id, name string)) known {
 // own name and id belong to nobody else. id is "" for a village that never connected.
 func (l *Link) good(k known, id, name string) bool {
 	parsed, err := villagename.Parse(name)
-	if err != nil || parsed != name || k.names[villagename.Key(name)] > 1 || villagename.Key(name) == villagename.Key(l.config.VillageName) {
+	if err != nil || parsed != name || k.names[villagename.Key(name)] > 1 || villagename.Key(name) == villagename.Key(l.villageName()) {
 		return false
 	}
 	return id == "" || k.ids[id] == 1 && id != l.config.VillageID

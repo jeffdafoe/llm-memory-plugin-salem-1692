@@ -252,7 +252,9 @@ jobs:
                   test ! -e /etc/systemd/system/salem-coordinator.service
                   test ! -e /usr/local/bin/salem-coordinator
                   if sudo grep -r coordinator /etc/nginx; then exit 1; fi
-                  sudo grep -qx 'COORDINATOR_URL=' /etc/salem-1692/env
+                  # Every village can join one, and tells it this address.
+                  sudo grep -qx "VILLAGE_ADDRESS=https://$HOST" /etc/salem-1692/env
+                  test "$(get '/api/village/coordinator/check?nonce=ci')" = 404
 
                   # The engine answers this one, and refuses it without a login.
                   test "$(get /api/village/world)" = 401
@@ -291,7 +293,8 @@ jobs:
               run: *people
 
             # What our own server gets: the service, and our village as the first one that
-            # connects to it, through nginx and TLS.
+            # joins it, through nginx and TLS. Its owner asks and the owner of the
+            # coordinator approves the code, while both run.
             - name: Check a server with the coordinator between villages
               run: |
                   set -euo pipefail
@@ -311,7 +314,29 @@ jobs:
                   # ends early: journalctl then fails, and pipefail reports that.
                   mark() { since="$(sudo journalctl -n 0 --show-cursor --no-pager | sed -n 's/^-- cursor: //p')"; test -n "$since"; }
                   says() { sudo journalctl -u "$1" --after-cursor "$since" --no-pager -o cat | grep -F "$2" > /dev/null; }
+                  # village PATH [CURL OPTIONS]: an operator's request to the village. The answer
+                  # goes into a file, and the status is printed.
+                  village() {
+                      curl -sk --resolve "$HOST:443:127.0.0.1" -H 'Authorization: Bearer ci-token-of-keeper' \
+                          -o "$RUNNER_TEMP/village-answer" -w '%{http_code}' "${@:2}" "https://$HOST/api/village/umbilical/coordinator$1"
+                  }
+                  # of FIELD: one field of how the village stands with its coordinator.
+                  of() { test "$(village '')" = 200 && python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$RUNNER_TEMP/village-answer" "$1"; }
+                  has_code() { test -n "$(of code)"; }
                   mark
+
+                  # The engine and the coordinator must find each other by name and trust the
+                  # certificates. The coordinator goes only to addresses that are in the internet,
+                  # so the village gets one, which leads to this machine. Both programs read the
+                  # certificates once, so this comes before the deploy that starts them.
+                  public=11.0.0.1
+                  printf '%s\n' "127.0.0.1 $WORLD" "$public $HOST" | sudo tee -a /etc/hosts > /dev/null
+                  sudo iptables -t nat -A OUTPUT -p tcp -d "$public" --dport 443 -j REDIRECT --to-ports 443
+                  for host in "$HOST" "$WORLD"; do
+                      sudo cp "/etc/letsencrypt/live/$host/fullchain.pem" "/usr/local/share/ca-certificates/$host.crt"
+                  done
+                  sudo update-ca-certificates > /dev/null
+                  curl -sS -o /dev/null "https://$HOST/index.html"
 
                   echo "coordinator_server_name: $WORLD" | sudo tee -a "$settings" > /dev/null
 
@@ -348,21 +373,30 @@ jobs:
                   }
                   no_umbilical
 
-                  # The engine must find the host name and trust its certificate.
-                  echo "127.0.0.1 $WORLD" | sudo tee -a /etc/hosts > /dev/null
-                  sudo cp "/etc/letsencrypt/live/$WORLD/fullchain.pem" /usr/local/share/ca-certificates/world-test.crt
-                  sudo update-ca-certificates > /dev/null
-
-                  sudo salem-coordinator invite Beverly "https://$HOST" > "$RUNNER_TEMP/invitation"
-                  grep '^coordinator_' "$RUNNER_TEMP/invitation" | sudo tee -a "$settings" > /dev/null
-                  grep -q "wss://$WORLD/link" "$RUNNER_TEMP/invitation"
-                  sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/connected.log"
-                  # It is refused until its first save, a minute after the start.
-                  wait_for 120 says salem-engine 'village link: connected to the coordinator, 0 roads'
+                  # The village asks. It is refused until its first save, a minute after the start,
+                  # and then the coordinator looks whether it is at its address.
+                  test "$(village /join --data "{\"address\":\"$WORLD\"}")" = 200
+                  test "$(of state)" = asking
+                  wait_for 180 has_code
+                  sudo salem-coordinator requests | tee /dev/stderr | grep -F "$(of code)" | grep -F "https://$HOST"
+                  test "$(sudo stat -c '%a %U' /var/lib/salem-coordinator/sock)" = '600 salem-coordinator'
+                  sudo salem-coordinator approve "$(of code)"
+                  wait_for 60 says salem-engine 'village link: connected to the coordinator, 0 roads'
+                  test "$(of state)" = joined
                   id="$(sudo -u postgres psql -d salem -tAc "SELECT value FROM setting WHERE key = 'village_id'")"
                   sudo salem-coordinator list | tee /dev/stderr | grep -E "^Beverly +valid +$id .* connected for "
-                  sudo salem-coordinator requests | grep '^CODE ' # over the socket file of the service
-                  test "$(sudo stat -c '%a %U' /var/lib/salem-coordinator/sock)" = '600 salem-coordinator'
+
+                  # The key is in one file, which only the engine can read.
+                  file=/var/lib/salem-engine/coordinator.json
+                  test "$(sudo stat -c '%a %U' "$file")" = "600 $(systemctl show salem-engine -p User --value)"
+                  sudo python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["key"])' "$file" > "$RUNNER_TEMP/link-key"
+                  test "$(wc -c < "$RUNNER_TEMP/link-key")" = 65
+
+                  # A deploy keeps the village connected.
+                  mark
+                  sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/connected.log"
+                  wait_for 120 says salem-engine 'village link: connected to the coordinator, 0 roads'
+                  test "$(of state)" = joined
 
                   # That deploy built the coordinator again and did not restart it.
                   test "$(pid)" = "$before"
@@ -383,14 +417,13 @@ jobs:
                   mark
                   sudo salem-coordinator revoke Beverly
                   wait_for 20 says salem-coordinator 'Beverly is not connected any more: "wrong_key"'
-                  wait_for 60 says salem-engine 'wrong_key'
+                  wait_for 60 says salem-engine "the state with the coordinator $WORLD is ended now"
+                  test "$(of state)" = ended
                   systemctl is-active salem-engine
 
-                  # The key is in the two files that need it, and in no log.
-                  sed -n 's/^coordinator_key: "\(.*\)"$/\1/p' "$RUNNER_TEMP/invitation" > "$RUNNER_TEMP/link-key"
-                  test "$(wc -c < "$RUNNER_TEMP/link-key")" = 65
+                  # The old key is in no file any more, and never was in a log.
                   sudo journalctl --no-pager > "$RUNNER_TEMP/journal2.log"
-                  if sudo grep -rlFf "$RUNNER_TEMP/link-key" /var/log /etc/salem-coordinator /etc/nginx "$RUNNER_TEMP"/*.log; then
+                  if sudo grep -rlFf "$RUNNER_TEMP/link-key" /var/log /var/lib/salem-engine /etc/salem-1692 /etc/salem-coordinator /etc/nginx "$RUNNER_TEMP"/*.log; then
                       echo "the key is in these files"
                       exit 1
                   fi
@@ -465,14 +498,32 @@ jobs:
                       sleep 0.5
                   done
 
-                  # A database from a backup: all keys are invalid.
-                  sudo salem-coordinator rekey Beverly > /dev/null
+                  # With a key from the owner of the coordinator nobody has to approve anything.
+                  mark
+                  sudo salem-coordinator rekey Beverly | grep '^{"address":' > "$RUNNER_TEMP/invitation"
+                  test "$(village /join --data "@$RUNNER_TEMP/invitation")" = 200
+                  wait_for 60 says salem-engine 'village link: connected to the coordinator, 0 roads'
+
+                  # A database from a backup: all keys are invalid. The village comes back by
+                  # itself, and one command lets it in.
                   mark
                   sudo systemctl stop salem-coordinator
                   sudo -u postgres psql -q -d salem_coordinator -c "UPDATE state SET stamp = 'of a backup'"
                   sudo systemctl start salem-coordinator
                   wait_for 20 says salem-coordinator 'THE DATABASE IS NOT THE ONE OF THE LAST CHANGE'
                   sudo salem-coordinator list | grep -E '^Beverly +none '
+                  is_back() { sudo salem-coordinator requests | grep -F "https://$HOST" > /dev/null; }
+                  wait_for 120 is_back
+                  test "$(of state)" = joined
+                  sudo salem-coordinator approve --all-known --yes
+                  sudo salem-coordinator list | grep -E '^Beverly +valid '
+                  # All roads are held shut for 15 minutes then, which it reads.
+                  wait_for 60 says salem-engine 'restored: '
+
+                  # It leaves, and nothing of the key stays.
+                  test "$(village /leave --data '{}')" = 200
+                  test "$(of state)" = none
+                  sudo cat "$file" | tee /dev/stderr | grep -v '"key"' | grep -F '"state":"none"'
 
                   # Without its switch, a deploy takes the umbilical away.
                   sudo sed -i '/^coordinator_admin:/d' "$settings"
@@ -486,6 +537,8 @@ jobs:
                   sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/off.log"
                   test "$(systemctl is-active salem-coordinator)" = inactive
                   if sudo grep -r coordinator /etc/nginx; then exit 1; fi
+                  sudo iptables -t nat -D OUTPUT -p tcp -d "$public" --dport 443 -j REDIRECT --to-ports 443
+                  sudo sed -i "/ $HOST\$/d" /etc/hosts
 
             # Nobody can log in here without llm-memory-api, so the player is put in
             # the database, while the engine is down: it saves only whom it knows. The

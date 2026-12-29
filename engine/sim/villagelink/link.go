@@ -2,7 +2,9 @@
 // reaches other villages (LLM-1543). The other end is package coordinator, and what they
 // say is in coordinator/wire.
 //
-// A village without the setting COORDINATOR_URL has no Link, and nothing here runs.
+// Every village has a Link. Without a coordinator it connects to nobody, and its owner can join
+// one while the engine runs (join.go). Anybody can run a coordinator, so there are limits for
+// what comes in (incoming.go).
 //
 // The rule for the engine: the world never waits for the link. Send puts a message into a
 // queue and returns at once, also when it cannot. What comes in is handled by a goroutine
@@ -20,11 +22,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"math/rand/v2"
-	"net"
 	"net/http"
-	"net/url"
 	"slices"
 	"sync"
 	"time"
@@ -32,13 +31,24 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
-	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagename"
 )
 
-// Config says who the village is and where the coordinator is.
+// Config says who the village is.
 type Config struct {
-	URL, Key               string
-	VillageID, VillageName string
+	VillageID string
+	// VillageName is asked at each login, because a village without a coordinator can get another
+	// name. It must not wait for the world. Nil: it has no name.
+	VillageName func() string
+	// VillageAddress is where this village is played, like https://village.example.com. "": it
+	// cannot ask to join, and needs an invitation.
+	VillageAddress string
+	// StateDir is where the file with the key is. "": this engine can have no coordinator.
+	StateDir string
+	// Setting is the address of the coordinator that the database has (loadMembership).
+	Setting string
+	// AskEvery is the longest time between two tries while the owner of the coordinator has not
+	// answered. It is for tests; 0 is the usual one.
+	AskEvery time.Duration
 	// Health fills in how the village is (all fields of the report but the name). It is
 	// asked every few seconds, and must not wait for the world: a world that stands still
 	// is one of the things that it tells. Nil: the village says nothing about it.
@@ -70,8 +80,11 @@ type limits struct {
 	// firstWait is how long the link waits after the first failure. The wait doubles up to
 	// longestWait. It starts again from firstWait after a connection of at least steady.
 	firstWait, longestWait, steady time.Duration
-	// personWait is the wait after a refusal that only a person can put right.
-	personWait time.Duration
+	// personWait is the wait after a refusal that only a person can put right, and askWait that
+	// of a village that asks to join.
+	personWait, askWait time.Duration
+	// unanswered is how long a village asks, and look how often Run looks at the time.
+	unanswered, look time.Duration
 	// queueFrames and queueBytes are how much may wait to go out. queueBytes is also how much of
 	// what came in may wait, in at most inFrames messages, and inFramesOfOne from one village.
 	queueFrames, queueBytes int
@@ -90,7 +103,8 @@ var defaultLimits = limits{
 	dial: 30 * time.Second, // the coordinator asks an old connection first, for 10 seconds
 	ping: 20 * time.Second, pong: 20 * time.Second, write: 20 * time.Second,
 	firstWait: time.Second, longestWait: time.Minute, steady: time.Minute,
-	personWait:  5 * time.Minute,
+	personWait: 5 * time.Minute, askWait: 30 * time.Second,
+	unanswered: 14 * 24 * time.Hour, look: time.Minute,
 	queueFrames: 64, queueBytes: 4 << 20, inFrames: 256, inFramesOfOne: 64,
 	rate: wire.Rate, burst: wire.Burst,
 	// Four villages that all send as fast as they may.
@@ -106,18 +120,34 @@ var defaultLimits = limits{
 type Link struct {
 	config    Config
 	limits    limits
-	problem   string // why there will be no connection, or ""
 	handlers  map[string]Handler
 	answerers map[string]func(have string) (any, error) // questions.go
 	refused   func(context.Context, wire.Refused)
 	// wishes and onVillages: see wishes.go.
 	wishes     func() (villages []string, known bool)
 	onVillages func([]wire.Village)
+	// onEnd, onAddress, between: see OnEnd, OnAddress and SetBetween.
+	onEnd     []func()
+	onAddress func(ctx context.Context, address string) error
+	between   func(ctx context.Context) (Between, error)
+
+	// For join.go. Only Run uses unsaved: what the state is now is not in the file yet.
+	orders  chan order
+	heard   chan struct{} // has room for one value: "there is news"
+	over    chan struct{} // closed when Run has ended
+	unsaved bool
+	clock   func() time.Time
+	toDisk  func(dir string, m membership) error
 
 	mu      sync.Mutex
 	changed chan struct{} // closed at the next change of status
 	status  Status
 	session *session // nil: not connected
+	// member and target are written by Run only, with the lock. So Run reads them without it.
+	member membership
+	target *target // nil: nothing to connect to
+	code   string  // see Membership
+	news   news
 
 	// These outlive a connection, or a new one would make each of them full again.
 	allowance  wire.Allowance // only the writer uses it
@@ -149,7 +179,7 @@ type message struct {
 // Status is what an operator can read about the link. The key is not in it.
 type Status struct {
 	Address string `json:"address,omitempty"`
-	// Problem says why the engine does not even try, for example "no key".
+	// Problem says why the engine does not even try: this village has no id.
 	Problem string `json:"problem,omitempty"`
 	Linked  bool   `json:"linked"`
 	// Since is when the present connection began, or when the last one ended.
@@ -174,52 +204,27 @@ type Failure struct {
 	At      time.Time `json:"at"`
 	Refused string    `json:"refused,omitempty"`
 	Message string    `json:"message"`
+	code    string    // see Membership
 }
 
 func (f *Failure) Error() string { return f.Message }
 
-// New returns nil when no address is set. If something else is missing, it returns a Link
-// that never connects and says why.
+// New makes the Link of a village, also of one without a coordinator: it can get one while the
+// engine runs (join.go). It reads the file, and nothing runs before Run. The caller gives the
+// address in Membership to the setting coordinator_address, which follows the file.
 func New(c Config) *Link {
-	if c.URL == "" {
-		return nil
+	l := &Link{
+		config: c, limits: defaultLimits, handlers: map[string]Handler{}, answerers: map[string]func(string) (any, error){},
+		changed: make(chan struct{}), orders: make(chan order), heard: make(chan struct{}, 1), over: make(chan struct{}),
+		clock: time.Now, toDisk: writeFile,
 	}
-	l := &Link{config: c, limits: defaultLimits, handlers: map[string]Handler{}, answerers: map[string]func(string) (any, error){}, changed: make(chan struct{})}
+	if c.AskEvery > 0 {
+		l.limits.askWait = c.AskEvery
+	}
 	l.status.Roads = []wire.Road{}
-	err := checkAddress(c.URL)
-	if err == nil {
-		l.status.Address = c.URL // not a bad one, which may have a password in it
-		err = checkVillage(c)
-	}
-	if err != nil {
-		l.problem = err.Error()
-		l.status.Problem = l.problem
-	}
+	l.member = loadMembership(c.StateDir, c.Setting)
+	l.status.Address = l.member.Address
 	return l
-}
-
-func checkAddress(address string) error {
-	u, err := url.Parse(address)
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return errors.New("COORDINATOR_URL is not an address like wss://world.example.com/link")
-	}
-	host := u.Hostname()
-	ip := net.ParseIP(host)
-	loopback := host == "localhost" || ip != nil && ip.IsLoopback()
-	if u.Scheme != "wss" && !(u.Scheme == "ws" && loopback) {
-		return errors.New("COORDINATOR_URL must begin with wss://, or everybody on the way can read the key")
-	}
-	return nil
-}
-
-func checkVillage(c Config) error {
-	if _, err := wire.HashKey(c.Key); err != nil {
-		return fmt.Errorf("COORDINATOR_KEY: %w", err)
-	}
-	if _, err := villagename.ParseID(c.VillageID); err != nil {
-		return errors.New("this village has no id")
-	}
-	return nil
 }
 
 // Handle sets the handler of a kind. Call it before Run.
@@ -228,9 +233,27 @@ func (l *Link) Handle(kind string, h Handler) { l.handlers[kind] = h }
 // SetHealth sets Config.Health, for a caller that has it only later. Call it before Run.
 func (l *Link) SetHealth(f func(*wire.Report)) { l.config.Health = f }
 
+// OnEnd adds something that must end with a connection to a coordinator, besides the handlers: f
+// waits for it. Call it before Run.
+func (l *Link) OnEnd(f func()) { l.onEnd = append(l.onEnd, f) }
+
+// OnAddress sets who hears of another coordinator, or of none (""). Call it before Run.
+func (l *Link) OnAddress(f func(ctx context.Context, address string) error) { l.onAddress = f }
+
+// SetBetween sets who says which people are between two villages now. The answer must have in it
+// what all earlier messages did. Call it before Run.
+func (l *Link) SetBetween(f func(ctx context.Context) (Between, error)) { l.between = f }
+
+func (l *Link) villageName() string {
+	if l.config.VillageName == nil {
+		return ""
+	}
+	return l.config.VillageName()
+}
+
 // report is the present report as JSON, which can also be compared.
 func (l *Link) report() string {
-	r := wire.Report{Name: l.config.VillageName}
+	r := wire.Report{Name: l.villageName()}
 	if l.config.Health != nil {
 		l.config.Health(&r)
 	}
@@ -245,21 +268,18 @@ func (l *Link) report() string {
 // Handler. Call it before Run.
 func (l *Link) OnRefused(f func(context.Context, wire.Refused)) { l.refused = f }
 
-// Run connects, and connects again, until ctx ends. When it returns, no handler runs.
-func (l *Link) Run(ctx context.Context) {
-	if l.problem != "" {
-		log.Printf("village link: NO CONNECTION to other villages: %s", l.problem)
-		return
-	}
+// keepConnecting connects, and connects again, until ctx ends. When it returns, no handler runs.
+func (l *Link) keepConnecting(ctx context.Context, t *target) {
 	failures, logged := 0, ""
 	for {
-		began := time.Now()
+		began, name := time.Now(), l.villageName()
 		report := l.report()
-		linked, err := l.connect(ctx, report)
+		linked, err := l.connect(ctx, t, report)
 		if ctx.Err() != nil {
 			return
 		}
 		failure := l.fail(err)
+		l.told(func(n *news) { n.refused = failure.Refused })
 		if linked {
 			logged = "" // it was good in between
 			if time.Since(began) >= l.limits.steady {
@@ -273,19 +293,23 @@ func (l *Link) Run(ctx context.Context) {
 		}
 		wait := l.limits.wait(failures, failure.Refused)
 		failures++
-		if failure.Refused == "" {
-			report = "" // nothing that the village reports has to do with it
+		var other func() bool // what makes it worth to try at once
+		switch failure.Refused {
+		case "": // nothing that the village reports has to do with it
+		case wire.Waiting, wire.Checking, wire.Unreachable, wire.AnotherVillage, wire.Full, wire.NameTaken, wire.AnotherName:
+			other = func() bool { return l.villageName() != name }
+		default: // after a start this is the first save
+			other = func() bool { return l.report() != report }
 		}
-		if !l.pause(ctx, wait, report) {
+		if !l.pause(ctx, wait, other) {
 			return
 		}
 	}
 }
 
-// pause waits before the next try. If the coordinator refused a report, it ends as soon as
-// there is another one: after a start this is the first save. It returns false at the end
-// of ctx.
-func (l *Link) pause(ctx context.Context, wait time.Duration, refused string) bool {
+// pause waits before the next try, or until other says that something is different now (nil:
+// nothing can be). It returns false at the end of ctx.
+func (l *Link) pause(ctx context.Context, wait time.Duration, other func() bool) bool {
 	over := time.After(wait)
 	ticker := time.NewTicker(l.limits.report)
 	defer ticker.Stop()
@@ -296,7 +320,7 @@ func (l *Link) pause(ctx context.Context, wait time.Duration, refused string) bo
 		case <-over:
 			return true
 		case <-ticker.C:
-			if refused != "" && l.report() != refused {
+			if other != nil && other() {
 				return true
 			}
 		}
@@ -307,8 +331,11 @@ func (l *Link) pause(ctx context.Context, wait time.Duration, refused string) bo
 func (l limits) wait(failures int, refused string) time.Duration {
 	longest := l.longestWait
 	switch refused {
-	case wire.WrongKey, wire.Version, wire.BadRequest, wire.NameTaken, wire.AnotherName, wire.AnotherID:
+	case wire.WrongKey, wire.Version, wire.BadRequest, wire.NameTaken, wire.AnotherName, wire.AnotherID, wire.Full, wire.Declined, wire.Revoked:
 		longest = l.personWait
+	case wire.Waiting, wire.Checking, wire.Unreachable, wire.AnotherVillage:
+		// The coordinator forgets a request that has not come for an hour.
+		longest = l.askWait
 	default:
 		if failures < 30 { // more would overflow
 			longest = min(longest, l.firstWait<<failures)
@@ -324,7 +351,7 @@ func (l *Link) fail(err error) *Failure {
 		f = &Failure{Message: Clean(err.Error(), maxText)} // it can have the coordinator's last words in it
 	}
 	f.At = time.Now().UTC()
-	l.update(func() { l.status.LastFailure = f })
+	l.update(func() { l.status.LastFailure, l.code = f, f.code })
 	return f
 }
 
@@ -348,8 +375,8 @@ func (l *Link) Status() (Status, <-chan struct{}) {
 
 // connect makes one connection and stays until it ends. linked is true if the coordinator
 // took it.
-func (l *Link) connect(ctx context.Context, report string) (linked bool, err error) {
-	conn, err := l.dial(ctx, report)
+func (l *Link) connect(ctx context.Context, t *target, report string) (linked bool, err error) {
+	conn, err := l.dial(ctx, t, report)
 	if err != nil {
 		return false, err
 	}
@@ -400,17 +427,21 @@ func (l *Link) connect(ctx context.Context, report string) (linked bool, err err
 	return linked, err
 }
 
-func (l *Link) dial(ctx context.Context, report string) (*websocket.Conn, error) {
+func (l *Link) dial(ctx context.Context, t *target, report string) (*websocket.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, l.limits.dial)
 	defer cancel()
-	conn, resp, err := websocket.Dial(ctx, l.config.URL, &websocket.DialOptions{
+	header := http.Header{
+		"Authorization":      {"Bearer " + t.key.text()},
+		wire.HeaderVillageID: {l.config.VillageID},
+		wire.HeaderReport:    {report},
+		wire.HeaderProtocol:  {wire.Protocol},
+	}
+	if l.config.VillageAddress != "" {
+		header.Set(wire.HeaderAddress, l.config.VillageAddress) // with it an unknown key is a request
+	}
+	conn, resp, err := websocket.Dial(ctx, t.address, &websocket.DialOptions{
 		HTTPClient: l.client(),
-		HTTPHeader: http.Header{
-			"Authorization":      {"Bearer " + l.config.Key},
-			wire.HeaderVillageID: {l.config.VillageID},
-			wire.HeaderReport:    {report},
-			wire.HeaderProtocol:  {wire.Protocol},
-		},
+		HTTPHeader: header,
 		// Each ping makes us write an answer, so it counts like a frame. The reader calls this.
 		OnPingReceived: func(ctx context.Context, _ []byte) bool { l.oneFrame(ctx); return true },
 		OnPongReceived: func(ctx context.Context, _ []byte) { l.oneFrame(ctx) },
@@ -425,7 +456,11 @@ func (l *Link) dial(ctx context.Context, report string) (*websocket.Conn, error)
 	body, _ := io.ReadAll(resp.Body)
 	if json.Unmarshal(body, &r) == nil && r.Refused != "" {
 		r = cleanRefusal(r)
-		return nil, &Failure{Refused: r.Refused, Message: r.Refused + ": " + r.Message}
+		f := &Failure{Refused: r.Refused, Message: r.Refused + ": " + r.Message}
+		if r.Refused == wire.Waiting {
+			f.code = r.Code
+		}
+		return nil, f
 	}
 	// Not the coordinator: a web server in front of it, or another address.
 	return nil, fmt.Errorf("the address answers with HTTP status %d", resp.StatusCode)
@@ -494,12 +529,14 @@ func (l *Link) setRoads(s *session, list wire.Roads) {
 		if l.session == nil {
 			now := time.Now().UTC()
 			l.session, l.status.Linked, l.status.Since = s, true, &now
+			l.code = ""
 			first = true
 		}
 		l.status.Roads = roads
 		before, l.status.Insane = l.status.Insane, list.Insane
 	})
 	if first {
+		l.told(func(n *news) { *n = news{linked: true} })
 		l.lines.printf("village link: connected to the coordinator, %d roads", len(roads))
 	}
 	switch now := list.Insane; {

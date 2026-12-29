@@ -96,7 +96,7 @@ type route struct {
 
 func (u *umbilical) routes() []route {
 	const live = " Answers live: false if it is stored but the service has not confirmed it, so an old key or road may still work."
-	const key = " Answers coordinator_key, which nobody can read again, and coordinator_url: the two lines for the local-secrets.yml of its owner."
+	const key = " Answers coordinator_key, which nobody can read again, and coordinator_url: key and address for POST /api/village/umbilical/coordinator/join of the village."
 	const code = " Body: code (as in /api/requests)." + live
 	return append([]route{
 		{"GET", "/api", "This list.", u.list},

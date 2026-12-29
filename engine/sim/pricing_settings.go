@@ -262,7 +262,11 @@ func FormatPricingOverrides(overrides map[ItemKind]PricingOverride) string {
 // setter sees WorldSettings alone and cannot know the catalog, so the umbilical
 // write calls this first, on the world goroutine. nil for every other key.
 func ValidateSettingForWorld(w *World, key, raw string) error {
-	if strings.TrimSpace(key) != pricingOverridesSettingKey {
+	switch strings.TrimSpace(key) {
+	case CoordinatorAddressSettingKey:
+		return errCoordinatorAddress
+	case pricingOverridesSettingKey:
+	default:
 		return nil
 	}
 	overrides, err := ParsePricingOverrides(raw)

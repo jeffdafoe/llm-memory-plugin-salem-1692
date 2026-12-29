@@ -135,6 +135,7 @@ func buildSettingRegistry() []SettingSpec {
 		// name that they were written with.
 		villageNameSetting(),
 		villageIDSetting(),
+		coordinatorAddressSetting(),
 		boolSetting("agent_ticks_paused", SettingEffectImmediate, func(s *WorldSettings) *bool { return &s.AgentTicksPaused }),
 
 		// --- lodging -------------------------------------------------------

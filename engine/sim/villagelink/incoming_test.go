@@ -76,7 +76,7 @@ func TestListsOfTheCoordinator(t *testing.T) {
 		"more":                          {many(300), "256"},
 		"a bad one does not take place": {append([]wire.Road{is("", lynn)}, many(256)...), "256"},
 	} {
-		l := New(config("wss://a.example.com/link"))
+		l := newLink(config("wss://a.example.com/link"))
 		var villages []wire.Village
 		for _, r := range tc.list {
 			villages = append(villages, wire.Village{Name: r.Name, ID: r.VillageID})
@@ -122,7 +122,7 @@ func TestTheWordsOfTheCoordinator(t *testing.T) {
 		say(t, conn, list)
 		silent(ctx, conn)
 	})
-	l := New(config(url))
+	l := newLink(config(url))
 	start(t, l)
 	s := until(t, l, "the last list", func(s Status) bool { return len(s.Roads) == 1 })
 	if s.Insane == nil || len(s.Insane.Refused) != maxWord || len(s.Insane.Message) != maxText || strings.ContainsAny(s.Insane.Refused+s.Insane.Message, "\n") {
@@ -137,7 +137,7 @@ func TestTheWordsOfTheCoordinator(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(bad)
 	}))
 	defer refused.Close()
-	l = New(config("ws" + strings.TrimPrefix(refused.URL, "http")))
+	l = newLink(config("ws" + strings.TrimPrefix(refused.URL, "http")))
 	start(t, l)
 	s = until(t, l, "the refusal", func(s Status) bool { return s.LastFailure != nil })
 	if f := s.LastFailure; strings.Contains(f.Message+f.Refused, "\n") || len(f.Message) > maxText+maxWord+2 || len(f.Refused) > maxWord {
@@ -159,7 +159,7 @@ func TestOneVillageDoesNotPushTheOthersOut(t *testing.T) {
 		say(t, conn, said(lynn, 0))
 		silent(ctx, conn)
 	})
-	l := New(config(url))
+	l := newLink(config(url))
 	l.limits.handleRate, l.limits.handleBurst = 200, 5
 	hold, got := make(chan struct{}), make(chan string, flood)
 	l.Handle("talk", func(ctx context.Context, m wire.Message) {
@@ -211,7 +211,7 @@ func TestTheReaderSlowsAFloodDown(t *testing.T) {
 		say(t, conn, roads(roadTo("Lynn", lynn, "s")))
 		silent(ctx, conn)
 	})
-	l := New(config(url))
+	l := newLink(config(url))
 	l.limits.inRate, l.limits.inBurst = 50*wire.MinCost, 5*wire.MinCost // a frame each 20 ms
 	l.limits.ping, l.limits.pong = 50*time.Millisecond, 200*time.Millisecond
 	began := time.Now()
@@ -235,7 +235,7 @@ func TestTheBytesAreCountedInTheNetwork(t *testing.T) {
 		say(t, conn, roads(roadTo("Lynn", lynn, "s")))
 		silent(ctx, conn)
 	})
-	l := New(config(url))
+	l := newLink(config(url))
 	l.limits.inRate, l.limits.inBurst = 200<<10, 100<<10 // a second for what is over the burst
 	began := time.Now()
 	start(t, l)
@@ -329,7 +329,7 @@ func TestTheAnswersHaveAShareOfTheTime(t *testing.T) {
 		took <- time.Since(began)
 		silent(ctx, conn)
 	})
-	l := New(config(url))
+	l := newLink(config(url))
 	l.Answer("slow", func() (any, error) { time.Sleep(takes); return 1, nil })
 	start(t, l)
 	select {

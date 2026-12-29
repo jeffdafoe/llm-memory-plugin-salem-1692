@@ -20,7 +20,7 @@ import (
 //	POST pc/journey/return            come home, asked at home
 //	POST pc/journey/home              go home, asked in the other village at the sign
 //
-// The routes are there only in a village with a coordinator (SetTravel). A refusal has a code
+// Without a coordinator there is no road, and they say so. A refusal has a code
 // for the client, and words for the player.
 
 const (
