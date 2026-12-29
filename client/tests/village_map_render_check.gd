@@ -1,27 +1,38 @@
 extends SceneTree
-## Draws the map's window for a look at it. Not a CI suite: the headless renderer draws
-## nothing. Runs windowed, by hand.
+## Draws the window with the village's map (village_map_panel.gd), for a look at it. Not a CI
+## suite: the headless renderer draws nothing. Runs windowed, by hand, and quits by itself:
+##   godot_console --path client --position -4000,-4000 --resolution 320x180 --audio-driver Dummy
+##     --script res://tests/village_map_render_check.gd -- <map.json> <map.png> <out.png> [words]
+## The first two are answers of the engine: /umbilical/map, and /umbilical/map.png?scale=8.
+## Words: "upright" or "sideways", a phone; "tablet"; else a desktop. "zoom=x,y,factor": zoomed
+## at that place of the map. "pack": Your Pack with the row that opens it.
 
-const DIR := "C:/temp/llm/map1615/"
 var _frames := 0
-var _shots: Array = []
+var _args: PackedStringArray = []
 var _vp: SubViewport = null
 var _panel: CanvasLayer = null
 
 
 func _initialize() -> void:
     create_timer(30.0).timeout.connect(quit.bind(2))     # never left running
-    _shots = JSON.parse_string(FileAccess.get_file_as_string(DIR + OS.get_cmdline_user_args()[0]))
+    _args = OS.get_cmdline_user_args()
     process_frame.connect(_tick)
 
 
-func _start(shot: Dictionary) -> void:
-    if _vp != null:
-        _vp.queue_free()
+func _start() -> void:
+    var guard: Node = root.get_node("OrientationGuard")
+    var pixels := Vector2i(1920, 1080)
+    var design := Vector2(1280, 720)
+    if _args.has("upright") or _args.has("sideways") or _args.has("tablet"):
+        guard._touch_text = true
+        guard._phone = not _args.has("tablet")
+        pixels = Vector2i(1280, 800) if _args.has("tablet") else (Vector2i(780, 1688) if _args.has("upright") else Vector2i(1688, 780))
+        guard._upright = not guard.is_sideways(pixels, "")
+        design = Vector2(guard.design_base(guard._upright))
+    var scale := minf(pixels.x / design.x, pixels.y / design.y)
     _vp = SubViewport.new()
-    var scale := float(shot.get("dpr", 1.5))
-    _vp.size = Vector2i(Vector2(1280, 720) * scale)
-    _vp.size_2d_override = Vector2i(1280, 720)
+    _vp.size = pixels
+    _vp.size_2d_override = Vector2i((Vector2(pixels) / scale).round())
     _vp.size_2d_override_stretch = true
     _vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
     root.add_child(_vp)
@@ -38,30 +49,42 @@ func _start(shot: Dictionary) -> void:
     var bar := PanelContainer.new()
     bar.set_script(load("res://scripts/top_bar.gd"))
     bar_layer.add_child(bar)
+    if _args.has("pack"):
+        bar.set_purse(14, [])
+        var pack_layer := CanvasLayer.new()
+        pack_layer.layer = 4
+        _vp.add_child(pack_layer)
+        var pack: Control = load("res://scripts/inventory_panel.gd").new()
+        pack_layer.add_child(pack)
+        pack.set_inventory([
+            {"item_kind": "village_map", "display_label": "Map of Salem", "quantity": 0, "uncounted": true, "actions": ["open"],
+                "description": "The whole village on one sheet: the houses, the roads and the water. Press a place on it to look there."},
+            {"item_kind": "bread", "display_label": "Bread", "quantity": 2, "category": "food", "actions": ["eat"]},
+            {"item_kind": "lantern", "display_label": "Horn lantern", "quantity": 1, "category": "tool", "actions": ["light"]}])
+        pack.show_at(Rect2(design.x - 180.0, 4, 70, 32))
+        pack.toggle_description("village_map")
+        return
     _panel = load("res://scripts/village_map_panel.gd").new()
+    var list := FileAccess.get_file_as_bytes(_args[0])
+    var version := str(JSON.parse_string(list.get_string_from_utf8())["version"])
+    _panel.fetch = func(route: String, answered: Callable) -> void:
+        if route.contains(".png"):
+            answered.call(200, PackedStringArray(["x-map-version: " + version]), FileAccess.get_file_as_bytes(_args[1]))
+        else:
+            answered.call(200, PackedStringArray(), list)
     _vp.add_child(_panel)
-    if shot.has("font"):
-        var f := FontFile.new()
-        f.load_dynamic_font(DIR + "fonts/" + shot["font"])
-        _panel.view.note_font = f
-    var list: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DIR + "list.json"))
-    var img := Image.load_from_file(DIR + shot["map"])
-    img.generate_mipmaps()
-    _panel.lay_out(Vector2(list["map_w"], list["map_h"]), Vector2(1280, 720), 40.0)
-    _panel.view.set_map(list, ImageTexture.create_from_image(img))
+    _panel.open()
 
 
 func _tick() -> void:
     _frames += 1
     if _frames == 1:
-        if _shots.is_empty():
-            quit(0)
-            return
-        _start(_shots[0])
-    if _frames == 8 and _shots[0].has("zoom"):
-        var z: Array = _shots[0]["zoom"]
-        _panel.view.zoom(Vector2(z[0], z[1]), z[2])
+        _start()
+    if _frames == 8:
+        for word in _args:
+            if word.begins_with("zoom="):
+                var z := word.trim_prefix("zoom=").split_floats(",")
+                _panel.view.zoom(Vector2(z[0], z[1]), z[2])
     if _frames == 16:
-        var shot: Dictionary = _shots.pop_front()
-        _vp.get_texture().get_image().save_png(DIR + "out/" + shot["out"])
-        _frames = 0
+        _vp.get_texture().get_image().save_png(_args[2])
+        quit(0)

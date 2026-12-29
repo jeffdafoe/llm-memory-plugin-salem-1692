@@ -10,11 +10,14 @@ signal place_pressed(world_pos: Vector2)
 
 const COLOR_INK := Color(0.17, 0.11, 0.06)
 const COLOR_HALO := Color(0.95, 0.90, 0.78, 0.85)
+const COLOR_LINE := Color(0.36, 0.26, 0.15)
 const COLOR_PEN := Color(0.13, 0.16, 0.36)
 ## Design px.
 const NAME_SIZE := 13
 const HOVER_COLOR := Color(0.55, 0.13, 0.07)
 const NOTE_SIZE := 27
+## A pen note grows less on a touch screen than print does: it is large already.
+const NOTE_TOUCH_SCALE := 1.15
 ## How the pen notes slant, in radians: up to the right.
 const NOTE_SLANT := -0.10
 ## How far a note stands from the end of its road, and from the edge of the sheet.
@@ -27,12 +30,19 @@ const ARROW := 7.0
 const PEN_WIDTH := 1.6
 ## From a name to the thing it names, and between two names.
 const NAME_GAP := 2.0
-const NAME_AIR := Vector2(3.0, 0.0)
+const NAME_AIR := 3.0
+const CELL := 64.0
+## While a hand moves the map, what is written is worked out anew in each frame, unless that
+## took longer than this (microseconds) the last time. Then it goes along until the hand lifts.
+const WRITE_QUICKLY := 6000
+## A note is at most this share of the sheet wide, with letters of at least this size.
+const NOTE_SHARE := 0.55
+const NOTE_LEAST := 15
 ## One turn of the wheel, and the largest size of a tile, in design px.
 const ZOOM_STEP := 1.25
-const LARGEST_TILE := 20.0
+const LARGEST_TILE := 20
 ## A press that moves further than this drags the map.
-const DRAG_START := 6.0
+const DRAG_START := 6
 
 var name_font: Font = null
 var note_font: Font = null
@@ -47,13 +57,25 @@ var _names: Array = []
 ## Design px for a tile, and where the land's north-west corner is in this control.
 var _tile_px := 1.0
 var _corner := Vector2.ZERO
-## What is written now: {text, at, rect, thing, size, small}.
+## What is written now. A name: {text, rect, thing, size}. A note: {text, at, size, line} and
+## `letters`, some rectangles that cover the slanted words closely.
 var _written: Array = []
 var _notes: Array = []
+## The map lies otherwise than when that was worked out (_write).
+var _stale := false
+var _write_took := 0
 var _hover := ""
 
+## The hand on the map: where the button went down, where it was last, and whether it drags.
 var _pressed_at := Vector2.INF
+var _hand := Vector2.ZERO
 var _dragging := false
+## Fingers on the screen, index -> place in this control, and the span and the middle of
+## the first two that the map shows now.
+var _fingers := {}
+var _span := 0.0
+var _middle := Vector2.ZERO
+var _pinch_moved := false
 
 
 func _ready() -> void:
@@ -70,12 +92,20 @@ func set_map(list: Dictionary, picture: Texture2D) -> void:
     _picture = picture
     _names = list.get("names", [])
     _tile_size = int(list["tile_size"])
+    # The same land can stay as the hand has zoomed and dragged it.
     var same: bool = land == _land
     _land = land
     if same:
-        _write()
+        _move()
     else:
         fit()
+
+
+func forget() -> void:
+    _picture = null
+    _land = Rect2i()
+    _names = []
+    _move()
 
 
 # --- where is what ---
@@ -96,7 +126,7 @@ func fit() -> void:
 func zoom(at: Vector2, factor: float) -> void:
     var least := fit_tile_px()
     var before := _tile_px
-    _tile_px = clampf(_tile_px * factor, least, maxf(least, LARGEST_TILE))
+    _tile_px = clampf(_tile_px * factor, least, maxf(least, OrientationGuard.text_size(LARGEST_TILE)))
     _corner = at - (at - _corner) * (_tile_px / before)
     _settle()
 
@@ -107,12 +137,19 @@ func _settle() -> void:
     for axis in 2:
         var room: float = size[axis] - drawn[axis]
         _corner[axis] = room / 2.0 if room >= -0.01 else clampf(_corner[axis], room, 0.0)
-    _write()
+    _move()
 
 
-## The tile at a point of this control. Off the land it is a tile that the land has not.
+## The names are worked out once a frame, however often the map moves in it.
+func _move() -> void:
+    _stale = true
+    queue_redraw()
+
+
+## The tile at a point of this control: at the very edge, and past it, the last one there.
 func tile_at(at: Vector2) -> Vector2i:
-    return _land.position + Vector2i(((at - _corner) / _tile_px).floor())
+    var tile := _land.position + Vector2i(((at - _corner) / _tile_px).floor())
+    return tile.clamp(_land.position, _land.end - Vector2i.ONE)
 
 
 ## Where some tiles are drawn.
@@ -137,13 +174,17 @@ func world_of_thing(thing: Dictionary) -> Vector2:
 
 # --- the names ---
 
-## Which names go first when there is not room for all: houses and places, the larger
-## before the smaller, then wells and bridges, whose names say little.
+## Which names go first when there is not room for all: shops and public places, then
+## homes, then wells and bridges, whose names say little. Of each the larger ones first.
 static func ranked(names: Array) -> Array:
+    var rank := func(n: Dictionary) -> int:
+        if n["kind"] in ["well", "bridge"]:
+            return 2
+        return 1 if n.get("home", false) else 0
     var out := names.filter(func(n): return str(n.get("kind", "")) in ["building", "place", "well", "bridge"] and str(n.get("name", "")) != "")
     out.sort_custom(func(a, b):
-        var ra := 1 if a["kind"] in ["well", "bridge"] else 0
-        var rb := 1 if b["kind"] in ["well", "bridge"] else 0
+        var ra: int = rank.call(a)
+        var rb: int = rank.call(b)
         if ra != rb:
             return ra < rb
         var sa: float = area_of(a).get_area()
@@ -167,26 +208,36 @@ static func note_text(sign: Dictionary) -> String:
 
 ## Works out what is written where, for the size and the place of the map now.
 func _write() -> void:
+    var began := Time.get_ticks_usec()
+    _stale = false
     _written = []
     _notes = []
-    queue_redraw()
-    if name_font == null or not _land.has_area():
+    if name_font == null or note_font == null or not _land.has_area():
         return
     var sheet := Rect2(Vector2.ZERO, size)
-    var taken: Array[Rect2] = []
     # Neither a name nor a note covers another house.
     var houses: Array[Rect2] = []
+    # Where the names of houses and places would like to be, and what it costs a note to be
+    # there: the name of a shop is wanted more than that of a home.
+    var wanted: Array = []
     for thing in _names:
+        var own := rect_of(area_of(thing))
+        if not own.grow(60.0).intersects(sheet):
+            continue
         if thing.get("kind") == "building":
-            houses.append(rect_of(area_of(thing)))
-    for thing in _names:
-        if thing.get("kind") == "sign" and thing.has("note") and note_text(thing) != "":
-            var note := _place_note(note_text(thing), thing["note"], sheet, taken, houses)
-            if not note.is_empty():
-                _notes.append(note)
-                taken.append(note["bounds"])
-                for point in note["line"]:
-                    taken.append(Rect2(point, Vector2.ZERO).grow(2.0))
+            houses.append(own)
+        if thing.get("kind") in ["building", "place"]:
+            wanted.append([own.grow_individual(34.0, 0.0, 34.0, 20.0), 40.0 if thing.get("home", false) else 120.0])
+    _write_notes(sheet, houses, wanted)
+    # What a name must not lie on. A house stands in the way of all names but its own.
+    var taken := {}
+    for house in houses:
+        _take(taken, house)
+    for note in _notes:
+        for piece in note["letters"]:
+            _take(taken, piece)
+        for point in note["line"]:
+            _take(taken, Rect2(point, Vector2.ZERO).grow(2.0))
     var px := OrientationGuard.text_size(NAME_SIZE)
     for thing in ranked(_names):
         var own := rect_of(area_of(thing))
@@ -194,73 +245,180 @@ func _write() -> void:
             continue
         var text := str(thing["name"])
         var room := name_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px)
-        var middle := own.get_center()
-        for corner in [
-                Vector2(middle.x - room.x / 2.0, own.end.y + NAME_GAP - 1),
-                Vector2(middle.x - room.x / 2.0, own.position.y - room.y - NAME_GAP + 1),
-                Vector2(own.end.x + NAME_GAP + 2, middle.y - room.y / 2.0),
-                Vector2(own.position.x - room.x - NAME_GAP - 2, middle.y - room.y / 2.0)]:
+        for corner in _places_for_name(own, room):
             var rect := Rect2(corner, room)
             if not sheet.encloses(rect):
                 continue
-            var bumps := func(other: Rect2) -> bool: return other.intersects(rect.grow_individual(NAME_AIR.x, -2, NAME_AIR.x, -2))
-            if taken.any(bumps) or houses.any(func(h): return h != own and bumps.call(h)):
+            if _is_taken(taken, rect.grow_individual(NAME_AIR, -2.0, NAME_AIR, -2.0), own):
                 continue
-            taken.append(rect)
-            _written.append({"text": text, "rect": rect, "thing": thing, "size": px})
+            _take(taken, rect)
+            _written.append({"text": text, "rect": rect, "thing": thing, "size": px, "from": own.get_center()})
             break
+    _write_took = Time.get_ticks_usec() - began
 
 
-## A pen note for the road that leaves at a tile, slanted, with a line of the same pen to
-## that road: two roads can leave close together. Of the places round the end of the road
-## it takes the nearest that is free of what is in `taken` and of the houses.
-func _place_note(text: String, tile: Dictionary, sheet: Rect2, taken: Array[Rect2], houses: Array[Rect2]) -> Dictionary:
-    var end := rect_of(Rect2(tile["x"], tile["y"], 1, 1)).get_center()
-    if not sheet.grow(_tile_px * 2.0).has_point(end):
-        return {}
-    # The road ends at the edge of the sheet. The line meets it a little further in.
+## The rectangles that are taken, sorted into squares of CELL design px, so that a large
+## village need not compare each name with all the others.
+static func _take(taken: Dictionary, rect: Rect2) -> void:
+    for cell in _cells(rect):
+        if not taken.has(cell):
+            taken[cell] = []
+        taken[cell].append(rect)
+
+
+static func _is_taken(taken: Dictionary, rect: Rect2, but: Rect2) -> bool:
+    for cell in _cells(rect):
+        for other in taken.get(cell, []):
+            if other != but and other.intersects(rect):
+                return true
+    return false
+
+
+static func _cells(rect: Rect2) -> Array[Vector2i]:
+    var out: Array[Vector2i] = []
+    var first := Vector2i((rect.position / CELL).floor())
+    var last := Vector2i((rect.end / CELL).floor())
+    for y in range(first.y, last.y + 1):
+        for x in range(first.x, last.x + 1):
+            out.append(Vector2i(x, y))
+    return out
+
+
+## The map has moved under what is written on it: each name goes with its thing, and each
+## note with the end of its road.
+func _carry() -> void:
+    for w in _written:
+        w["rect"].position += rect_of(area_of(w["thing"])).get_center() - w["from"]
+        w["from"] = rect_of(area_of(w["thing"])).get_center()
+    for note in _notes:
+        var way: Vector2 = _corner + note["on_land"] * _tile_px - note["line"][-1]
+        note["at"] += way
+        note["line"] = Transform2D(0.0, way) * note["line"]
+
+
+## Where a name can stand at its thing, the best first: under it, over it, beside it, then
+## under and over it but moved to one side.
+static func _places_for_name(own: Rect2, room: Vector2) -> Array[Vector2]:
+    var middle := own.get_center()
+    var under := own.end.y + NAME_GAP - 1.0
+    var over := own.position.y - room.y - NAME_GAP + 1.0
+    var left := own.end.x - room.x
+    return [
+        Vector2(middle.x - room.x / 2.0, under), Vector2(middle.x - room.x / 2.0, over),
+        Vector2(own.end.x + NAME_GAP + 2.0, middle.y - room.y / 2.0),
+        Vector2(own.position.x - room.x - NAME_GAP - 2.0, middle.y - room.y / 2.0),
+        Vector2(own.position.x, under), Vector2(left, under), Vector2(own.position.x, over), Vector2(left, over)]
+
+
+func _write_notes(sheet: Rect2, houses: Array[Rect2], wanted: Array) -> void:
     var inside := sheet.grow(-NOTE_MARGIN)
-    end = end.clamp(inside.position, inside.end)
-    var px := OrientationGuard.text_size(NOTE_SIZE)
+    var signs := []
+    for thing in _names:
+        if thing.get("kind") != "sign" or not thing.has("note") or note_text(thing) == "":
+            continue
+        var tile: Dictionary = thing["note"]
+        var end := rect_of(Rect2(tile["x"], tile["y"], 1, 1)).get_center()
+        if sheet.grow(_tile_px * 2.0).has_point(end):
+            # The road ends at the edge of the sheet. The line meets it a little further in.
+            signs.append([note_text(thing), end.clamp(inside.position, inside.end)])
+    for i in signs.size():
+        var others: Array[Vector2] = []
+        for j in signs.size():
+            if j != i:
+                others.append(signs[j][1])
+        var note := _place_note(signs[i][0], signs[i][1], inside, others, houses, wanted)
+        if not note.is_empty():
+            _notes.append(note)
+
+
+## A pen note for the road that ends at a point, slanted, with a line of the same pen to
+## that road: two roads can leave close together. Of the places round the end of the road
+## it takes the cheapest. The dearest faults are to lie on another note, and a line that
+## crosses another one or passes the end of another road, because that would show a wrong way.
+func _place_note(text: String, end: Vector2, inside: Rect2, others: Array[Vector2], houses: Array[Rect2], wanted: Array) -> Dictionary:
+    # A sign can lead to six villages: then smaller letters, and at last not all of them.
+    var px := OrientationGuard.text_size(NOTE_SIZE, NOTE_TOUCH_SCALE)
+    var room := inside.size.x * NOTE_SHARE
     var wide := note_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+    if wide > room:
+        px = clampi(int(px * room / wide), mini(NOTE_LEAST, px), px)
+    while text.length() > 4 and note_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > room:
+        text = text.left(-4).strip_edges() + "..."
+    wide = note_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
     # The letters without the empty space that the font keeps over and under them.
     var letters := Rect2(0, -px * 0.62, wide, px * 0.80)
-    var turn := Transform2D(NOTE_SLANT, Vector2.ZERO)
-    var box: Rect2 = turn * letters
+    var box: Rect2 = Transform2D(NOTE_SLANT, Vector2.ZERO) * letters
+    var reach_of_it := Rect2(end, Vector2.ZERO).grow_individual(box.size.x + NOTE_REACHES[-1], box.size.y + NOTE_REACHES[-1], box.size.x + NOTE_REACHES[-1], box.size.y + NOTE_REACHES[-1])
+    houses = houses.filter(func(house): return house.intersects(reach_of_it))
+    wanted = wanted.filter(func(name): return name[0].intersects(reach_of_it))
     var best := {}
     var least := INF
     for reach in NOTE_REACHES:
         for i in 24:
             var way := Vector2.from_angle(TAU * i / 24.0)
             var middle: Vector2 = end + way * reach + (box.size / 2.0) * way
-            var at := Rect2(middle - box.size / 2.0, box.size)
-            at.position = at.position.clamp(inside.position, (inside.end - box.size).max(inside.position))
-            var origin := at.position - box.position
-            var line := _pen_line(Transform2D(NOTE_SLANT, origin), letters, end)
+            var corner := (middle - box.size / 2.0).clamp(inside.position, (inside.end - box.size).max(inside.position))
+            var place := Transform2D(NOTE_SLANT, corner - box.position)
+            var line := _pen_line(place, letters, end)
             var long := line[0].distance_to(end)
             if long < LINE_LEAST:
                 continue
             var cost := absf(long - LINE_LENGTH)
-            for other in taken:
-                if at.intersects(other.grow(4.0)):
+            var pieces := _pieces(place, letters)
+            for other in others:
+                for piece in pieces:
+                    if piece.grow(6.0).has_point(other):
+                        cost += 1000.0
+                if Geometry2D.get_closest_point_to_segment(other, line[0], end).distance_to(other) < 10.0:
+                    cost += 600.0
+            for note in _notes:
+                if note["bounds"].grow(6.0).intersects(Rect2(corner, box.size)):
+                    for piece in pieces:
+                        for other in note["letters"]:
+                            if piece.grow(4.0).intersects(other):
+                                cost += 1000.0
+                for piece in note["letters"]:
+                    for point in line:
+                        if piece.has_point(point):
+                            cost += 500.0
+                for piece in pieces:
+                    for point in note["line"]:
+                        if piece.has_point(point):
+                            cost += 500.0
+                if Geometry2D.segment_intersects_segment(line[0], end, note["line"][0], note["line"][-1]) != null:
                     cost += 1000.0
-                for point in line:
-                    if other.has_point(point):
-                        cost += 200.0
+            if cost >= least:
+                continue
             for house in houses:
-                if at.intersects(house):
-                    cost += 100.0
+                for piece in pieces:
+                    if piece.intersects(house):
+                        cost += 100.0
+            for name in wanted:
+                if pieces.any(func(piece): return piece.intersects(name[0])):
+                    cost += name[1]
             if cost < least:
                 least = cost
-                best = {"text": text, "at": origin, "size": px, "bounds": at, "line": line}
+                best = {"text": text, "at": place.origin, "size": px, "bounds": Rect2(corner, box.size), "letters": pieces, "line": line,
+                    "on_land": (end - _corner) / _tile_px}
     return best
+
+
+## The slanted words as a few upright rectangles: one round all of them has empty corners.
+static func _pieces(place: Transform2D, letters: Rect2) -> Array[Rect2]:
+    var out: Array[Rect2] = []
+    var count := clampi(ceili(letters.size.x / 40.0), 1, 8)
+    var wide := letters.size.x / count
+    for i in count:
+        out.append(place * Rect2(letters.position + Vector2(i * wide, 0), Vector2(wide, letters.size.y)))
+    return out
 
 
 ## From the letters of a note to the end of its road, a little bent, as a hand draws it.
 func _pen_line(place: Transform2D, letters: Rect2, end: Vector2) -> PackedVector2Array:
     var near := (place.affine_inverse() * end).clamp(letters.position, letters.end)
     # Not from the very corner of the first or the last letter.
-    near.x = clampf(near.x, letters.position.x + minf(12.0, letters.size.x / 2.0), letters.end.x - minf(12.0, letters.size.x / 2.0))
+    var side := minf(12.0, letters.size.x / 2.0)
+    near.x = clampf(near.x, letters.position.x + side, letters.end.x - side)
     var from: Vector2 = place * near
     from += (end - from).limit_length(4.0)
     var bend: Vector2 = (from + end) / 2.0 + (end - from).orthogonal() * 0.16
@@ -272,9 +430,17 @@ func _pen_line(place: Transform2D, letters: Rect2, end: Vector2) -> PackedVector
 
 
 func _draw() -> void:
+    if _stale:
+        if _write_took > WRITE_QUICKLY and (_dragging or _fingers.size() >= 2) and _pressed_at.is_finite():
+            _carry()
+        else:
+            _write()
     if _picture == null:
         return
-    draw_texture_rect(_picture, Rect2(_corner, Vector2(_land.size) * _tile_px), false)
+    var land := rect_of(Rect2(_land))
+    draw_texture_rect(_picture, land, false)
+    if not land.grow(0.5).encloses(Rect2(Vector2.ZERO, size)):
+        draw_rect(land, COLOR_LINE, false, 1.0)
     for w in _written:
         var base: Vector2 = w["rect"].position + Vector2(0, name_font.get_ascent(w["size"]))
         var ink := HOVER_COLOR if _hover == str(w["thing"]["id"]) else COLOR_INK
@@ -286,7 +452,7 @@ func _draw() -> void:
         draw_polyline(line, pen_color, PEN_WIDTH, true)
         var tip := line[-1]
         var back := (line[-3] - tip).normalized() * OrientationGuard.text_size(ARROW)
-        draw_polyline([tip + back.rotated(0.5), tip, tip + back.rotated(-0.42)], pen_color, PEN_WIDTH, true)
+        draw_polyline(PackedVector2Array([tip + back.rotated(0.5), tip, tip + back.rotated(-0.42)]), pen_color, PEN_WIDTH, true)
         draw_set_transform(n["at"], NOTE_SLANT)
         draw_string(note_font, Vector2.ZERO, n["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, n["size"], pen_color)
     draw_set_transform(Vector2.ZERO)
@@ -318,30 +484,87 @@ func _gui_input(event: InputEvent) -> void:
         elif event.button_index == MOUSE_BUTTON_LEFT:
             if event.pressed:
                 _pressed_at = event.position
+                _hand = event.position
                 _dragging = false
             else:
                 var tapped := _pressed_at.is_finite() and not _dragging
                 _pressed_at = Vector2.INF
+                _dragging = false
+                _move()
                 if tapped:
                     _press(event.position)
         accept_event()
+    elif event is InputEventMagnifyGesture:
+        zoom(event.position, event.factor)
+        accept_event()
     elif event is InputEventMouseMotion:
-        if _pressed_at.is_finite():
-            if not _dragging and event.position.distance_to(_pressed_at) > DRAG_START:
+        # A finger is a mouse too: the first of two that pinch does not also drag.
+        if _pressed_at.is_finite() and _fingers.size() < 2:
+            if event.position.distance_to(_pressed_at) > OrientationGuard.text_size(DRAG_START):
                 _dragging = true
             if _dragging:
-                _corner += event.relative
+                _corner += event.position - _hand
                 _settle()
-        else:
+        elif not _pressed_at.is_finite():
             _set_hover(str(_thing_at(event.position).get("id", "")))
+        _hand = event.position
         accept_event()
 
 
+## Two fingers zoom and move the map, as in the village (camera.gd). The web build sends a
+## pinch only as two streams of touches, and each finger's own way is measured from its last
+## place, never from event.relative, which there can be the other finger's.
+func _input(event: InputEvent) -> void:
+    if not is_visible_in_tree():
+        _fingers.clear()
+        return
+    if event is InputEventScreenTouch:
+        _follow_pinch()
+        if event.pressed:
+            _fingers[event.index] = _here(event.position)
+        else:
+            _fingers.erase(event.index)
+        if _fingers.size() >= 2:
+            # Not a tap any more, also when one of the two lifts first.
+            _dragging = true
+            _hold()
+    elif event is InputEventScreenDrag and _fingers.has(event.index):
+        _fingers[event.index] = _here(event.position)
+        _pinch_moved = _fingers.size() >= 2
+
+
+func _process(_delta: float) -> void:
+    _follow_pinch()
+
+
+func _here(screen: Vector2) -> Vector2:
+    return get_global_transform().affine_inverse() * screen
+
+
+## Measure the two fingers as they are, without moving the map.
+func _hold() -> void:
+    _pinch_moved = false
+    var at: Array = _fingers.values()
+    _span = maxf((at[0] as Vector2).distance_to(at[1]), 40.0)
+    _middle = (at[0] + at[1]) / 2.0
+
+
+## Once a frame, not once an event: between the events of two fingers the span is wrong.
+func _follow_pinch() -> void:
+    if not _pinch_moved or _fingers.size() < 2:
+        return
+    var span := _span
+    var middle := _middle
+    _hold()
+    _corner += _middle - middle
+    zoom(_middle, _span / span)
+
+
 func _press(at: Vector2) -> void:
+    if _picture == null:
+        return
     var thing := _thing_at(at)
     if not thing.is_empty():
         place_pressed.emit(world_of_thing(thing))
-        return
-    var tile := tile_at(at)
-    if _land.has_point(tile):
-        place_pressed.emit(world_of_tile(tile))
+    elif rect_of(Rect2(_land)).grow(1.0).has_point(at):     # and not the bare paper round the land
+        place_pressed.emit(world_of_tile(tile_at(at)))

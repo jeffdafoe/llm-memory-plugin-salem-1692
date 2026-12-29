@@ -74,6 +74,9 @@ func TestVillageMap(t *testing.T) {
 	}
 
 	whole := readMap(t, h, adminMap)
+	if whole.Village != sim.DefaultVillageName {
+		t.Errorf("the village is called %q", whole.Village)
+	}
 	if whole.ContractVersion != ContractVersion || whole.MapW != sim.StartMapW || whole.MapH != sim.StartMapH || whole.TileSize != 32 {
 		t.Errorf("header: %+v", whole)
 	}
@@ -287,5 +290,81 @@ func TestVillageMapWithoutLand(t *testing.T) {
 		if rec := req(t, h, path, "tok"); rec.Code != http.StatusServiceUnavailable {
 			t.Errorf("GET %s = %d %s, want 503", path, rec.Code, rec.Body)
 		}
+	}
+}
+
+// An admin always has a map of the village in the pack (LLM-1615), under the village's own
+// name, also in the pack that an item action answers with. A player and a guest have none.
+func TestVillageMapInThePack(t *testing.T) {
+	catalog := map[sim.ItemKind]*sim.ItemKindDef{"bread": {Name: "bread", DisplayLabel: "Bread"}}
+	st := sim.PackState{Inventory: map[sim.ItemKind]int{"bread": 2}}
+	maps := func(mapOf string) (rows []pcInventoryEntry) {
+		for _, e := range pcPackEntries(st, mapOf, nil, catalog, nil, nil, "pc", time.Now()) {
+			if e.ItemKind == villageMapKind {
+				rows = append(rows, e)
+			}
+		}
+		return rows
+	}
+	for _, c := range []struct {
+		who          string
+		admin, guest bool
+		village      string
+		want         string
+	}{
+		{"an admin", true, false, "Beverly", "Map of Beverly"},
+		{"an admin of a village that never got a name", true, false, "", "Map of Salem"},
+		{"a player", false, false, "Beverly", ""},
+		{"an admin of another village, who is a guest here", true, true, "Beverly", ""},
+	} {
+		rows := maps(adminsMapOf(c.admin, c.guest, c.village))
+		if c.want == "" {
+			if len(rows) != 0 {
+				t.Errorf("%s has a map: %+v", c.who, rows)
+			}
+			continue
+		}
+		if len(rows) != 1 {
+			t.Fatalf("%s: %d maps in the pack", c.who, len(rows))
+		}
+		m := rows[0]
+		if m.DisplayLabel != c.want || !m.Uncounted || m.Quantity != 0 || m.Tradeable != 0 || m.Description == "" || len(m.Actions) != 1 || m.Actions[0] != itemActionOpen {
+			t.Errorf("%s: %+v", c.who, m)
+		}
+	}
+}
+
+// The same rule says who has the map in the pack and who gets it from the route.
+func TestVillageMapOnMe(t *testing.T) {
+	_, w, h := mapServer(t)
+	rows := func() (n int) {
+		rec := postReq(t, h, "/api/village/pc/me", "tok", "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("pc/me = %d %s", rec.Code, rec.Body)
+		}
+		var me struct {
+			Inventory []pcInventoryEntry `json:"inventory"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range me.Inventory {
+			if e.ItemKind == villageMapKind {
+				n++
+			}
+		}
+		return n
+	}
+	if got := rows(); got != 1 {
+		t.Errorf("the admin has %d maps in the pack", got)
+	}
+	if _, err := w.Send(sim.Command{Fn: func(w *sim.World) (any, error) {
+		w.Actors["the-admin"].IsAdmin = false
+		return nil, nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, code := rows(), req(t, h, adminMap, "tok").Code; got != 0 || code != http.StatusForbidden {
+		t.Errorf("no longer an admin: %d maps in the pack, the route says %d", got, code)
 	}
 }

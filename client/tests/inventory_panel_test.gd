@@ -526,7 +526,7 @@ func _test_tent_rows() -> void:
     p.set_inventory([{"item_kind": "tent", "display_label": "Tent", "quantity": 1, "capabilities": ["shelter"], "actions": ["pitch"]}])
     p.show_at(Rect2(600, 0, 32, 32))
     _check("carried tent: Pitch", _rows(p).get("Tent"), ["Pitch"])
-    p.set_inventory([{"item_kind": "tent", "display_label": "Tent — pitched by the Inn", "quantity": 0, "pitched": true, "actions": ["strike"]}])
+    p.set_inventory([{"item_kind": "tent", "display_label": "Tent — pitched by the Inn", "quantity": 0, "pitched": true, "uncounted": true, "actions": ["strike"]}])
     _check("pitched tent: a row with Strike", _rows(p).get("Tent — pitched by the Inn"), ["Strike"])
     var counts := 0
     for child in p._content.get_children():

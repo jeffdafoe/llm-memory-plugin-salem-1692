@@ -58,6 +58,7 @@ func FromVillage(
 		if t.Name == "" {
 			t.Name = a.Name
 		}
+		t.Home = kind == KindBuilding && !o.HasTag(sim.TagBusiness) && !o.HasTag(sim.TagMeetingHouse)
 		if kind == KindBuilding && a.DoorOffsetX != nil && a.DoorOffsetY != nil {
 			t.Door = &Tile{X: at.X + *a.DoorOffsetX, Y: at.Y + *a.DoorOffsetY}
 		}

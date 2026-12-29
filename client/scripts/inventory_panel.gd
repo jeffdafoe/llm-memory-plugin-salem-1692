@@ -37,7 +37,7 @@ const PANEL_PAD: float = 16.0
 const ROW_SEPARATION: int = 6
 
 ## Button text per item-action slug. A slug missing here shows capitalized.
-const ACTION_LABELS := {"wear": "Wear", "remove": "Remove", "pitch": "Pitch", "strike": "Strike", "eat": "Eat", "drink": "Drink", "light": "Light", "put_out": "Put out", "hang": "Hang over the door", "bury": "Bury by the hearth"}
+const ACTION_LABELS := {"wear": "Wear", "remove": "Remove", "pitch": "Pitch", "strike": "Strike", "eat": "Eat", "drink": "Drink", "light": "Light", "put_out": "Put out", "open": "Open", "hang": "Hang over the door", "bury": "Bury by the hearth"}
 ## The Light button when Put out kept part of a candle (LLM-846).
 const LIGHT_PART_BURNED_LABEL := "Light (candle part burned)"
 
@@ -237,8 +237,9 @@ func _rebuild() -> void:
     for entry in _items:
         var label_text := str(entry.get("display_label", entry.get("item_kind", "")))
         var qty := int(entry.get("quantity", 0))
-        # A pitched tent (LLM-798) is out of the pack: no count, but its row stays.
-        if label_text == "" or (qty <= 0 and not bool(entry.get("pitched", false))):
+        # What is no counted good, such as a pitched tent (LLM-798) or an admin's map
+        # (LLM-1615), has a row without a count.
+        if label_text == "" or (qty <= 0 and not bool(entry.get("uncounted", false))):
             continue
         var actions = entry.get("actions", [])
         if typeof(actions) != TYPE_ARRAY:
