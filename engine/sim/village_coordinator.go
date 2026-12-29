@@ -3,6 +3,8 @@ package sim
 import (
 	"context"
 	"errors"
+	"fmt"
+	"time"
 )
 
 // village_coordinator.go — LLM-1638: what the world has to do with the coordinator, through
@@ -75,4 +77,58 @@ func (w *World) AnybodyBetweenVillages() bool {
 		}
 	}
 	return false
+}
+
+// JoinRequest is a village that asks to join the coordinator on this village's own server.
+type JoinRequest struct {
+	Code  string // what the two owners compare
+	Name  string
+	Since time.Time
+}
+
+// CoordinatorChanged says to one admin that something about the coordinator is different now. It
+// has no content: his page asks again. Login is stamped at the emit, as in AttentionChanged.
+type CoordinatorChanged struct {
+	EventBase
+	ActorID ActorID
+	Login   string
+}
+
+func (CoordinatorChanged) isSimEvent() {}
+
+// CoordinatorNews is the command with which the link says that something about the coordinator is
+// different. asking is the villages that wait for an answer of the admins here: they make one line
+// on the list "For your attention" of every admin, and none of them can put it away. Without any
+// the line goes.
+func CoordinatorNews(asking []JoinRequest, now time.Time) Command {
+	return Command{Fn: func(w *World) (any, error) {
+		if len(asking) == 0 {
+			w.ClearAttention(AttentionJoinRequests, ToAdmins, now)
+		} else {
+			w.SetAttention(joinRequestsLine(asking), now)
+		}
+		for id, a := range w.Actors {
+			if attendedPlayer(a) && adminHere(a) {
+				w.emit(&CoordinatorChanged{ActorID: id, Login: a.LoginUsername})
+			}
+		}
+		return nil, nil
+	}}
+}
+
+func joinRequestsLine(asking []JoinRequest) AttentionLine {
+	l := AttentionLine{
+		Kind: AttentionJoinRequests, For: ToAdmins, Opens: AttentionTarget{What: "join_requests"},
+		Title: asking[0].Name + " would like to join your coordinator", Text: "It waits for your answer.",
+	}
+	if len(asking) > 1 {
+		l.Title, l.Text = fmt.Sprintf("%d villages would like to join your coordinator", len(asking)), "They wait for your answer."
+	}
+	for _, r := range asking {
+		l.Items = append(l.Items, r.Code)
+		if r.Since.After(l.At) {
+			l.At = r.Since
+		}
+	}
+	return l
 }

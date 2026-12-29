@@ -3,6 +3,7 @@ package villagelink
 import (
 	"context"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"regexp"
@@ -70,9 +71,14 @@ func cleanRefusal(r wire.Refusal) wire.Refusal {
 
 // cleaned is cleanRefusal for a coordinator that has our key: it could write it into our log.
 func (t *target) cleaned(r wire.Refusal) wire.Refusal {
-	r.Refused = strings.ReplaceAll(r.Refused, t.key.text(), "(key)")
-	r.Message = strings.ReplaceAll(r.Message, t.key.text(), "(key)")
+	r.Refused, r.Message = t.withoutKey(r.Refused), t.withoutKey(r.Message)
 	return cleanRefusal(r)
+}
+
+// withoutKey takes the key out of a text. What cannot be printed goes first: a key with such a
+// letter in the middle would not be found, and be whole again afterwards.
+func (t *target) withoutKey(text string) string {
+	return strings.ReplaceAll(Clean(text, math.MaxInt), t.key.text(), "(key)")
 }
 
 // lineLimit keeps the log short.
@@ -247,7 +253,7 @@ func (l *Link) leftOut(what string, n int) {
 		return
 	}
 	l.complained = time.Now()
-	l.lines.printf("village link: %d %s in the list of the coordinator are left out: a bad name or id, one that is there twice, our own, or more than %d", n, what, maxVillages)
+	l.lines.printf("village link: %d %s in the list of the coordinator are left out: a bad name, id, address or code, one that is there twice, our own, or too many", n, what)
 }
 
 // arrivals is the messages that wait for the worker. All of it needs Link.mu.

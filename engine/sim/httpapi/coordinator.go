@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -19,9 +20,11 @@ import (
 //	POST /api/village/admin/coordinator/ask-again
 //	POST /api/village/admin/coordinator/leave
 //	POST /api/village/admin/coordinator/seen            an admin has read the last answer
+//	POST /api/village/admin/coordinator/decide          {code, approve, known}: about a village that asks
+//	                                                    to join, on the coordinator's own server
 //	GET  /api/village/coordinator/check?nonce=          for the coordinator, without a login
 //
-// The first five are below /umbilical/coordinator too, for an operator. There join also takes
+// All but the last one are below /umbilical/coordinator too, for an operator. There join also takes
 // {key}, from an invitation. No answer has a key in it.
 
 // CoordinatorDTO is the answer of GET /api/village/coordinator, and of the POST routes.
@@ -43,10 +46,41 @@ type CoordinatorDTO struct {
 	AnswerRead bool `json:"answer_read"`
 	// AskAgainAt is when a village that was refused may ask again.
 	AskAgainAt *time.Time `json:"ask_again_at"`
-	// Leaving and Requests are null until the village can call its people home, and until the
-	// one on the server of the coordinator can approve others.
-	Leaving  *struct{} `json:"leaving"`
-	Requests *struct{} `json:"requests"`
+	// Leaving is null until the village can call its people home.
+	Leaving *struct{} `json:"leaving"`
+	// Requests is the villages that ask to join, the oldest first, in the village on the
+	// coordinator's own server. Null in every other one, and while there is no list.
+	Requests []CoordinatorRequestDTO `json:"requests"`
+}
+
+// CoordinatorRequestDTO is a village that asks. Its owner chose name and address, so a page shows
+// them as plain text.
+type CoordinatorRequestDTO struct {
+	Code    string    `json:"code"`
+	Name    string    `json:"name"`
+	Address string    `json:"address"`
+	Since   time.Time `json:"since"`
+	// Known is one of the Known words of package wire, or "" for a new village.
+	Known string `json:"known"`
+	// Warning is a sentence to read before deciding, or "".
+	Warning string `json:"warning"`
+}
+
+// requestWarning says what is special about a village that asks.
+func requestWarning(r wire.Request) string {
+	switch r.Known {
+	case wire.KnownNew:
+		return ""
+	case wire.KnownMember:
+		return r.Name + " is a member already. If you approve this, the key that it has now ends."
+	case wire.KnownBack:
+		return r.Name + " was here before, and comes with another key."
+	case wire.KnownRevoked:
+		return "You have ended the connection of " + r.Name + " before."
+	case wire.KnownSameKey:
+		return r.Name + " has the key from before the coordinator's database was restored, so you need not compare the code. Have you ended its connection or given it a new key since that backup?"
+	}
+	return "The coordinator says something about " + r.Name + " that this engine does not know: " + r.Known + "."
 }
 
 func (s *Server) coordinatorDTO() CoordinatorDTO {
@@ -65,6 +99,12 @@ func (s *Server) coordinatorDTO() CoordinatorDTO {
 		status, _ = s.villageLink.Status()
 	}
 	out.Linked = status.Linked
+	if requests, _ := s.villageLink.Requests(); requests != nil {
+		out.Requests = []CoordinatorRequestDTO{}
+		for _, r := range requests {
+			out.Requests = append(out.Requests, CoordinatorRequestDTO{Code: r.Code, Name: r.Name, Address: r.Address, Since: r.Since, Known: r.Known, Warning: requestWarning(r)})
+		}
+	}
 	out.Message = coordinatorWords(m, status, s.world.VillageName(), time.Now())
 	return out
 }
@@ -215,6 +255,39 @@ func (s *Server) coordinatorAction(name string, operator bool, do func(ctx conte
 	})
 }
 
+type coordinatorDecideRequest struct {
+	Code string `json:"code"`
+	// Approve must be there: a refusal by mistake keeps a village out for a day.
+	Approve *bool `json:"approve"`
+	// Known is that of the request on the page. When it is another one now, the coordinator says
+	// that the admin should look again. Without it the engine takes the one that it has.
+	Known *string `json:"known"`
+}
+
+// handleCoordinatorDecide approves or refuses a village that asks to join. The coordinator does it,
+// and writes the login of whoever says so into its history.
+func (s *Server) handleCoordinatorDecide(operator bool) http.HandlerFunc {
+	return s.coordinatorOrder(func(ctx context.Context, w http.ResponseWriter, r *http.Request) error {
+		var req coordinatorDecideRequest
+		if !decodeAdminBody(w, r, &req) {
+			return errAnswered
+		}
+		if req.Approve == nil {
+			writeCoded(w, http.StatusUnprocessableEntity, map[string]any{"error": "approve must be true or false", "code": "approve"})
+			return errAnswered
+		}
+		user := userFromContext(r.Context())
+		if user == nil { // both ways to this route have a login
+			writeAuthError(w, "invalid")
+			return errAnswered
+		}
+		if operator {
+			auditUmbilical(user.Username, "coordinator.decide", fmt.Sprintf("%q approve=%v", req.Code, *req.Approve))
+		}
+		return s.villageLink.Decide(ctx, req.Code, *req.Approve, req.Known, user.Username)
+	})
+}
+
 // coordinatorActions are the POST routes, by the last part of their path.
 func (s *Server) coordinatorActions(operator bool) map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
@@ -222,6 +295,7 @@ func (s *Server) coordinatorActions(operator bool) map[string]http.HandlerFunc {
 		"ask-again": s.coordinatorAction("ask-again", operator, func(ctx context.Context) error { return s.villageLink.AskAgain(ctx) }),
 		"leave":     s.coordinatorAction("leave", operator, func(ctx context.Context) error { return s.villageLink.Leave(ctx) }),
 		"seen":      s.coordinatorAction("seen", operator, func(ctx context.Context) error { return s.villageLink.Seen(ctx) }),
+		"decide":    s.handleCoordinatorDecide(operator),
 	}
 }
 
@@ -236,6 +310,7 @@ func (s *Server) umbilicalCoordinatorRoutes() []umbilicalRoute {
 		route("ask-again", "Ask the same coordinator once more, after it said no (a day later), ended the connection, or did not answer. Body: {}."),
 		route("leave", "Leave the coordinator, or call a request off. Body: {}. 409 travelers with away and guests while somebody is between two villages. The road signs stay, and their roads are impassable."),
 		route("seen", "Say that the last answer of the coordinator was read. Body: {}."),
+		route("decide", "Approve or refuse a village that asks to join the coordinator, in the village on the coordinator's own server. Body: {code, approve, known?}. known is that of the request that you have looked at: when it has changed since, the answer is 409 refused. The code is in requests of GET /umbilical/coordinator: compare it with the one that the owner of the other village reads, but not for known same_key. 409 not_own when this village has no list of requests, 409 refused with the reason of the coordinator, 503 no_answer when nobody knows whether it was done."),
 	}
 }
 
@@ -247,6 +322,7 @@ func writeCoordinatorError(w http.ResponseWriter, err error) {
 		signs     villagelink.ErrOldSigns
 		early     villagelink.ErrTooEarly
 		travelers villagelink.ErrTravelers
+		problem   villagelink.ErrProblem
 	)
 	switch {
 	case errors.Is(err, context.Canceled):
@@ -266,6 +342,17 @@ func writeCoordinatorError(w http.ResponseWriter, err error) {
 	case errors.As(err, &travelers):
 		is(http.StatusConflict, "travelers")
 		body["away"], body["guests"] = travelers.Away, travelers.Guests
+	case errors.Is(err, villagelink.ErrNoCode):
+		is(http.StatusUnprocessableEntity, "code")
+	case errors.Is(err, villagelink.ErrNoKnown):
+		is(http.StatusUnprocessableEntity, "known")
+	case errors.Is(err, villagelink.ErrNotOwn):
+		is(http.StatusConflict, "not_own")
+	case errors.As(err, &problem):
+		is(http.StatusConflict, "refused")
+		body["error"] = coordinatorSays(problem.Words)
+	case errors.Is(err, villagelink.ErrNoAnswer):
+		is(http.StatusServiceUnavailable, "no_answer")
 	case errors.Is(err, villagelink.ErrNoPlace):
 		is(http.StatusServiceUnavailable, "no_place")
 	case errors.Is(err, villagelink.ErrNoAddress):

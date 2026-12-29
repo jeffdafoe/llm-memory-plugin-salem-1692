@@ -376,6 +376,7 @@ func (l *Link) halt() {
 			l.member.SignsOf = l.member.Address
 		}
 		l.target, l.code, l.news = nil, "", news{}
+		l.requests, l.requestsTold = nil, false
 	})
 }
 

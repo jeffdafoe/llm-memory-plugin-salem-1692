@@ -95,11 +95,14 @@ var frameResync = map[string]string{
 	"zoom_settings_changed":             "world.zoom_min_admin",
 
 	"client_trigger": "-",
-	"livestock_fed":  "-",
-	"outhouse_used":  "-",
-	"pay_offer":      "-",
-	"pay_resolved":   "-",
-	"room_event":     "-",
+	// It has no content. An open panel reads GET /api/village/coordinator, and the line about
+	// requests is in pc_me.attention.
+	"coordinator_changed": "-",
+	"livestock_fed":       "-",
+	"outhouse_used":       "-",
+	"pay_offer":           "-",
+	"pay_resolved":        "-",
+	"room_event":          "-",
 	// Connecting answers the candle, so there is never one to restore; the
 	// client lowers its own (main.gd _on_ws_reconnected).
 	"pc_idle_prompt":         "-",
