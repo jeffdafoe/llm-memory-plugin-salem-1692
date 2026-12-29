@@ -1,11 +1,17 @@
-"""LLM-1622: Moses's corn. A clump of it stands on a cell, higher than a deer, and it is one
-of the sheaves that the player looks after. When somebody has eaten it, only stubs are
-left. And the cob that an animal drops when it goes home: the money of the game.
-The ground on row 63, the middle on column 20.
+"""LLM-1622: Moses's corn through the year (LLM-1623, "The corn's year"), and the cob that an
+animal drops when it goes home: the money of the game.
+
+- spring: shoots, and holes where the seed was pulled up
+- summer: a clump higher than a deer, and stubs
+- autumn: a shock, tied and dry, and what is left when it has come apart
+- winter: the crib, from full to empty
+
+In the first three each picture is one of the sheaves that the player looks after. The crib
+holds all of them. The ground on row 63, the middle on column 20.
 """
 import math
 
-from cow import egg, mix
+from cow import ball, egg, mix
 from field import _fill, _stroke
 from work import _edge
 
@@ -146,3 +152,209 @@ def cob(turn=0):
 
 def cob_falls():
     return [(cob(i), 90) for i in range(4)]
+
+
+# ---- spring ----------------------------------------------------------------------
+
+SOIL = ("4a3220", "6a4a30", "84603e", "9c764e")
+YOUNG = ("24400f", "3f7420", "62a030", "8cc848", "bce878")
+
+
+def _hill(f, x, y, open_=False):
+    """Three seeds went into each."""
+    m = egg(x, y, 5.6, 2.6)
+    for q in m:
+        f[q] = SOIL[0] if _edge(m, q) and q[1] > y else SOIL[3] if q[1] < y - 1 else SOIL[2] if (q[0] * 3 + q[1]) % 4 else SOIL[1]
+    if open_:
+        for q in egg(x, y - 0.5, 2.6, 1.2):
+            f[q] = "2c1c12"
+        for q in ((x - 5, y + 1), (x + 6, y), (x + 4, y + 2), (x - 4, y - 2)):
+            f[q] = SOIL[1]
+
+
+HILLS = ((9, 52), (31, 53), (20, 61))
+
+
+def _shoot(f, x, y, high, sway):
+    for way, long, droop in ((-1, 6, 3), (1, 6.5, 3.4)):
+        _leaf(f, x, y - high * 0.3, way, long, droop, YOUNG, sway, rise=high * 0.55)
+    for i in range(high):
+        q = (round(x + sway * (i / high) ** 2), y - i)
+        f[q] = YOUNG[3]
+        f[(q[0] + 1, q[1])] = YOUNG[1]
+    f[(round(x + sway), y - high)] = YOUNG[4]
+
+
+def shoots(kind=0, sway=0.0):
+    f = {}
+    for i, (x, y) in enumerate(HILLS):
+        _hill(f, x, y)
+        _shoot(f, x, y - 1, (13, 10, 12)[(i + kind) % 3], sway)
+    return f
+
+
+def pulled(kind=0):
+    """A crow was here. It leaves the green part, which it does not like."""
+    f = {}
+    for i, (x, y) in enumerate(HILLS):
+        _hill(f, x, y, True)
+        if i != kind:
+            for k in range(8):
+                q = (x + 3 + k, y + 2 - k % 5 // 3)
+                if q[1] < 64:
+                    f[q] = YOUNG[2] if k < 6 else "f4ecd0"
+                    f[(q[0], q[1] - 1)] = YOUNG[3]
+    return f
+
+
+# ---- autumn ----------------------------------------------------------------------
+
+STRAW = ("4a3412", "8a6426", "b48a3a", "d4ac54", "ecd084")
+PUMPKIN = ("5c2408", "b4501a", "dc7424", "f29a3c", "fcc070")
+
+
+def _pumpkin(f, x, y, r=6.0):
+    m = egg(x, y, r, r * 0.78)
+    ball(f, m, PUMPKIN[1:], x, y, r, r * 0.8, PUMPKIN[0])
+    for q in m:
+        if not _edge(m, q) and (q[0] - round(x)) % 4 == 2:   # its ribs
+            f[q] = PUMPKIN[1]
+    for i in range(3):
+        f[(round(x) + i // 2, round(y - r * 0.8) - i)] = "5e7030"
+
+
+def shock(kind=0, sway=0.0):
+    """Stalks stood up together and tied, wide at the foot like a skirt."""
+    f, waist = {}, 30
+    body = set()
+    for y in range(18, 64):
+        half = 5.2 + (waist - y) * 0.42 if y < waist else 5.2 + ((y - waist) / 34) ** 0.8 * 11
+        for x in range(round(MID - half), round(MID + half) + 1):
+            if y > 60 and (x * 7 + kind) % 5 == 0 and y > 61:
+                continue
+            body.add((x + round(sway * (63 - y) / 45), y))
+    for x, y in body:
+        half = 5.2 + (waist - y) * 0.42 if y < waist else 5.2 + ((y - waist) / 34) ** 0.8 * 11
+        lane = round((x - MID - sway * (63 - y) / 45) / half * 7)      # each stalk runs from the top to the foot
+        tone = 1 + (lane * 5 + kind) % 3
+        if lane < -3 and tone < 4:
+            tone += 1
+        elif lane > 4 and tone > 1:
+            tone -= 1
+        f[(x, y)] = STRAW[0] if _edge(body, (x, y)) else STRAW[tone]
+    top = MID + sway * 45 / 45
+    for dx, dy, way in ((-7, 16, -1), (-3, 13, -1), (2, 12, 1), (6, 15, 1), (0, 15, 1)):
+        for i in range(8):                                   # the dry tassels
+            q = (round(top + dx + way * i * 0.4), 18 + dy // 6 - i)
+            f[q] = TASSEL[1 + i % 2]
+            f.setdefault((q[0] + 1, q[1]), TASSEL[0])
+    dry = tuple(mix(a, b, 0.75) for a, b in zip(DRY, STRAW))
+    for x, y, way, long, droop in ((MID - 5, 26, -1, 9, 13), (MID + 5, 25, 1, 9, 12), (MID - 8, 42, -1, 8, 12), (MID + 9, 44, 1, 7, 11), (MID + 1, 38, 1, 7, 12)):
+        _leaf(f, x + sway * (63 - y) / 45, y, way, long, droop, dry, sway, rise=4)
+    for x in range(MID - 6, MID + 7):                        # tied with a stalk
+        for j in range(3):
+            q = (x + round(sway * 0.7), waist - 1 + j + (abs(x - MID) < 4))
+            f[q] = STRAW[0] if j == 2 or abs(x - MID) == 6 else STRAW[4] if (x + j) % 3 else STRAW[1]
+    for x, y, way in ((MID - 6, 50, -1), (MID + 7, 53, 1)):  # cobs that nobody has husked yet
+        ear = _stroke([(x, y, 2.4), (x + way * 2, y - 7, 1.6)])
+        _fill(f, ear, GRAIN[1:], GRAIN[0])
+        for q in _stroke([(x - way, y + 1, 2.2), (x - way * 0.5, y - 2, 1)]):
+            f[q] = STRAW[4] if q[0] % 2 else STRAW[3]
+    if kind == 1:
+        _pumpkin(f, MID + 13, 58)
+    return {q: c for q, c in f.items() if q[1] < 64}
+
+
+def fallen(kind=0):
+    """The string is bitten through. The pumpkin did not taste."""
+    f = {}
+    for i, (x0, y0, x1, y1) in enumerate(((4, 60, 24, 55), (36, 61, 14, 57), (8, 62, 34, 60), (30, 56, 38, 62), (10, 57, 2, 62))):
+        m = {q for q in _stroke([(x0, y0, 1.5), (x1, y1, 1.0)]) if q[1] < 64}
+        for q in m:
+            f[q] = STRAW[0] if _edge(m, q) else STRAW[2 + (i + q[0] // 5) % 3]
+    _core(f, 15, 60)
+    _core(f, 27, 62, -1)
+    if kind == 1:
+        _pumpkin(f, MID + 13, 58)
+        for q in egg(MID + 11, 57, 2, 1.8):                  # tried, all the same
+            f[q] = PUMPKIN[4]
+    return f
+
+
+# ---- winter ----------------------------------------------------------------------
+
+BOARD = ("2a1c12", "5c4430", "7a5e44", "947658", "ac8e6c")
+THATCH = ("33291e", "6a5638", "8c744c", "ac9262", "c8b080")
+SNOW = ("8d9eae", "c9d4de", "e2e9ef", "f8fbfd")
+CRIB = 47                      # half of its width
+
+
+def crib(full=4, snow=True, jolt=0):
+    """Moses's crib from the front, on stones, so that no mouse gets in: that is the plan.
+    full: 0 empty to 4, up to the roof. jolt: px that it shakes."""
+    f, c = {}, MID
+    for x in (c - 36, c, c + 36):                            # a post, and a flat stone on it
+        for a in range(-2, 3):
+            for y in range(54, 64):
+                f[(x + a, y)] = BOARD[0] if abs(a) == 2 or y == 63 else BOARD[2]
+        cap = egg(x, 54, 6, 1.8)
+        for q in cap:
+            f[q] = "34343a" if _edge(cap, q) else "8c8c92" if q[1] < 54 else "6c6c74"
+    up = {}
+    inside = {(x, y) for y in range(14, 53) for x in range(c - 42 - (52 - y) // 9, c + 44 + (52 - y) // 9)}
+    for q in inside:
+        up[q] = "1c120c"
+    top = 52 - round(full * 8.6)
+    for row, y in enumerate(range(50, top, -5)):             # the cobs, lying as they were thrown
+        for i, x in enumerate(range(c - 42 + row % 2 * 5, c + 44, 9)):
+            way = 1 if (i * 7 + row * 3) % 3 else -1
+            ear = _stroke([(x - 3 * way, y + 1, 1.9), (x + 4 * way, y - 1, 1.6)])
+            tone = GRAIN if (i * 5 + row * 7) % 6 else ("4a1410", "8a2c20", "b04030", "d06a4c")       # some are red
+            for q in ear:
+                if q in inside:
+                    up[q] = tone[0] if _edge(ear, q) else tone[3] if (q[0] + q[1]) % 3 == 0 else tone[2] if q[1] <= y else tone[1]
+    for i, x in enumerate(range(c - 44, c + 46, 8)):         # upright slats, with air between them
+        lean = (x - c) / 44 * 4
+        for y in range(13, 54):
+            at = round(x + lean * (53 - y) / 40)
+            for a in range(4):
+                up[(at + a, y)] = BOARD[0] if a == 3 else BOARD[4] if a == 0 and (y + i) % 7 else BOARD[2 + (i * 3 + y // 11) % 2]
+    for y0 in (33, 50):                                      # and two rails
+        for x in range(c - 45, c + 48):
+            for a in range(4):
+                up[(x, y0 + a)] = BOARD[0] if a == 3 or x in (c - 45, c + 47) else BOARD[3] if a == 0 else BOARD[2]
+        for x in range(c - 42, c + 46, 16):
+            up[(x, y0 + 1)] = BOARD[0]
+    roof = set()
+    for y in range(-13, 18):
+        half = CRIB - 13 + (y + 13) * 0.62
+        roof |= {(x, y) for x in range(round(c - half), round(c + half) + 1)}
+    roof |= {(x, 18 + (x * 5 % 7) // 3) for x in range(c - 51, c + 52)} | {(x, 18) for x in range(c - 51, c + 52)}
+    for x, y in roof:
+        k = (x * 11 + (y + 13) // 5 * 7) % 9
+        tone = 1 if (y + 13) % 5 == 4 and k < 6 else 3 if k < 3 else 2
+        up[(x, y)] = THATCH[0] if _edge(roof, (x, y)) else THATCH[min(4, tone + (y < -9))]
+    if snow:
+        for x in range(c - 51, c + 52):
+            ys = [y for a, y in roof if a == x]
+            y0 = min(ys)
+            deep = 11 + round(3 * math.sin(x * 0.31) + 2 * math.sin(x * 0.83 + 1))
+            for y in range(y0 - 2, y0 + (deep if abs(x - c) < 35 else 5 + x % 3)):
+                last = y >= y0 + (deep if abs(x - c) < 35 else 5 + x % 3) - 2
+                up[(x, y)] = SNOW[0] if y == y0 - 2 else SNOW[1] if last else SNOW[3] if y < y0 + 5 else SNOW[2]
+        for x in range(c - 48, c + 49, 13):                  # icicles
+            for i in range(3 + x % 4):
+                up[(x, 20 + i)] = SNOW[2] if i % 2 else SNOW[1]
+        for x in (c - 36, c, c + 36):
+            for a in range(-5, 6):
+                f[(x + a, 63)] = f[(x + a, 62 + (abs(a) > 3))] = SNOW[2]
+    for (x, y), tone in up.items():
+        f[(x + jolt, y)] = tone
+    if full < 2:                                             # what fell out on the way
+        _core(f, c - 20, 62)
+        _core(f, c + 18, 61, -1)
+    return f
+
+
+def crib_shakes(full=4, snow=True):
+    return [(crib(full, snow, j), 70) for j in (0, 1, 0, -1)]
