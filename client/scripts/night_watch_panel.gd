@@ -56,7 +56,7 @@ const WHY := {
 ## The text of this panel grows less on a touch screen than that of others: the field
 ## needs the room.
 const TOUCH_TEXT := 1.25
-## A screen narrower than this is one held upright: the bars take more rows.
+## A screen narrower than this is a tablet held upright: the bars take more rows.
 const NARROW := 1100.0
 const SEND_H := 84.0  # the large button, upright, where it has a row of its own
 const EDGE := 6.0
@@ -136,7 +136,14 @@ func _ready() -> void:
     _build_ui()
     visible = false
     set_process(false)
-    root.resized.connect(_lay_out)
+    root.resized.connect(_on_resized)
+
+
+## A tablet may be turned in the middle of a press, and the cell is then somewhere else.
+func _on_resized() -> void:
+    if _open:
+        _forget_press()
+        _lay_out()
 
 
 func is_open() -> bool:
@@ -163,6 +170,8 @@ func open() -> void:
         Toast.notice(TOO_SMALL)
         return
     _open = true
+    # Sideways the field is larger; the player may choose (Jeff, 2026-12-29).
+    OrientationGuard.let_turn(true)
     visible = true
     set_process(true)
     if watch() == null or watch().state != Watch.State.ON:
@@ -207,6 +216,7 @@ func close() -> void:
         stage.watch = null
     stage.playing = false
     _open = false
+    OrientationGuard.let_turn(false)
     visible = false
     set_process(false)
     closed.emit()

@@ -134,6 +134,8 @@ func _test_cover_decision_matrix() -> void:
     # Held upright, with the page made shorter by the browser for its keyboard.
     _check("a shorter page is not sideways", _guard_script.should_cover(true, Vector2i(1200, 1000), "portrait-primary"), false)
     _check("a tall half of a sideways screen does not cover", _guard_script.should_cover(true, Vector2i(900, 1200), "landscape-primary"), false)
+    _check("sideways is allowed while a panel lets it turn", _guard_script.should_cover(true, Vector2i(2000, 1200), "landscape-primary", true), false)
+    _check("and upright too", _guard_script.should_cover(true, Vector2i(1200, 2000), "portrait-primary", true), false)
     _check("narrow desktop window does not cover", _guard_script.should_cover(false, Vector2i(600, 900)), false)
     _check("desktop landscape does not cover", _guard_script.should_cover(false, Vector2i(1920, 1080)), false)
     _done()

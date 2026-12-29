@@ -25,6 +25,7 @@ const TESTS := [
     "_test_a_press_that_is_lost",
     "_test_let_go_over_a_button",
     "_test_the_window_changes",
+    "_test_a_tablet_may_be_turned",
     "_test_refused",
     "_test_the_finger_shows_its_cell",
     "_test_a_piece_that_stands",
@@ -105,6 +106,7 @@ func _done() -> void:
     if _panel != null:
         _panel.free()
         _panel = null
+    root.get_node("OrientationGuard").let_turn(false)
     root.get_node("OrientationGuard")._touch_text = false
     root.size = _was_size
     root.get_node("OrientationGuard")._apply_base()
@@ -362,6 +364,7 @@ func _test_not_on_a_phone() -> void:
     var told := []
     _panel.opened.connect(func() -> void: told.append("opened"))
     _panel.open()
+    _check("the phone stays upright", guard._may_turn, false)
     _check("it stays shut", [PanelScript.playable(), _panel.is_open(), _panel.visible, _panel.watch(), told], [false, false, false, null, []])
     _check("and says why", [toasts.get_child_count() - before, toasts.get_child(-1).get_meta("notice", "")], [1, PanelScript.TOO_SMALL])
     guard._phone = false
@@ -624,6 +627,38 @@ func _test_a_piece_that_stands() -> void:
         _check("a fence has one level and brings nothing", [_panel.popup_label.text, _panel.better_button.visible, _panel.sell_button.text], ["Fence", false, "Take away"])
         _tap_on(_panel.sell_button)
         _check("taken away", w.pieces.size(), 0)
+    _done()
+
+
+## Turned in the middle of a wave: the same watch goes on, and a press that was under way
+## builds nothing. Only while the panel is open.
+func _test_a_tablet_may_be_turned() -> void:
+    var guard := root.get_node("OrientationGuard")
+    await _start(Vector2i(768, 1024), true)
+    _check("open: it may turn", guard._may_turn, true)
+    var w: Watch = _panel.watch()
+    _tap_on(_panel.send_button)
+    _run(3.0)
+    var upright: float = _panel.stage.stretch() * root.get_final_transform().get_scale().x
+    _take("apples")
+    _press(_at(8, 5), true)
+    root.size = Vector2i(1024, 768)
+    guard._apply_base()
+    await _settle()
+    _press(_at(8, 5), false)
+    _check("nothing was built by turning", w.pieces.size(), 0)
+    _tap(_at(8, 5))
+    _check("and the next tap builds", _kind_at(8, 5), "apples")
+    _check("the same watch, not paused", [_panel.watch() == w, w.wave, _panel.paused], [true, 1, false])
+    var sideways: float = _panel.stage.stretch() * root.get_final_transform().get_scale().x
+    _check("sideways the field is at least a third larger", sideways / upright > 1.33, true)
+    _fits("sideways, in a wave")
+    _panel.close()
+    _check("shut: upright again", guard._may_turn, false)
+    _panel.open()
+    _hold()
+    _panel.reset()
+    _check("logged out: upright again", guard._may_turn, false)
     _done()
 
 
