@@ -200,6 +200,9 @@ signal lodging_changed(inn_name: String, until_label: String)
 ## /pc/me's story (LLM-893), for the menu's Standing. {} when there is no PC or
 ## no story.
 signal story_changed(story: Dictionary)
+## /pc/me's list "For your attention" (LLM-1642) and whose it is: ("", {}) when there
+## is no PC. Not told when /pc/me failed: the list stays through a lost connection.
+signal attention_told(actor_id: String, attention: Dictionary)
 
 ## /pc/me's vacant_rooms (LLM-801): the bedrooms nobody has taken at the inn
 ## the PC is in. main.gd forwards them to the room window's hall.
@@ -1228,6 +1231,7 @@ func _apply_pc_state(data: Dictionary) -> void:
 
     if not pc_exists:
         _set_no_pc_state()
+        attention_told.emit("", {})
         return
 
     character_name = str(data.get("character_name", ""))
@@ -1268,6 +1272,8 @@ func _apply_pc_state(data: Dictionary) -> void:
     _push_lodging()
     var story = data.get("story")
     story_changed.emit(story if story is Dictionary else {})
+    var attention = data.get("attention")
+    attention_told.emit(pc_actor_id, attention if attention is Dictionary else {})
     # The bedrooms nobody has taken where the PC is (LLM-801): their doors
     # stand open in the hall upstairs. Absent elsewhere.
     var vacant = data.get("vacant_rooms", [])

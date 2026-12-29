@@ -90,6 +90,12 @@ func seasonLookChain(m time.Month, tier SnowTier) []string {
 	return base
 }
 
+// seasonLooksNow is the look chain of the village's month at now, under the snow that lies.
+func seasonLooksNow(w *World, now time.Time) []string {
+	month, _ := VillageMonthDay(w, now)
+	return seasonLookChain(month, SnowTierNow(w))
+}
+
 // stateLook is the season look a state renders: its season tag's suffix, or
 // summer for a state with none.
 func stateLook(s *AssetState) string {

@@ -39,6 +39,7 @@ const TALK := [
 
 ## Popup -> its steps, methods here, in the order a player meets them.
 const POPUPS := {
+    "attention": ["_step_attention_icon", "_step_attention", "_step_letters", "_step_letter", "_step_letter_long"],
     # A popup of the Toast autoload is in the window, not the SubViewport: "window".
     "cold": ["_step_cold"],
     "credits": ["_step_credits", "_step_credits_end"],
@@ -407,18 +408,82 @@ func _step_woods() -> void:
     root.get_node("Toast").notice("There are only woods that way. The Beverly road leaves the village to the west.")
 
 
+# --- "For your attention" and the letters (LLM-1642) ---
+
+const LETTER_RULING := "The Magistrate has heard the complaint of Ezekiel Crane, that you took a shovel from his yard and did not bring it back. He finds that the shovel was lent to you, and that it was lent for a day and kept for nine. You shall bring it back before the Sabbath, and pay Ezekiel Crane two coins for the days he dug with his hands.\n\nWhat the Magistrate has ruled, he has ruled."
+
+var _attention: Node = null
+var _attention_panel: CanvasLayer = null
+
+func _letter_at(hours: float) -> String:
+    return Time.get_datetime_string_from_unix_time(int(Time.get_unix_time_from_system() - hours * 3600.0)) + "Z"
+
+
+func _attention_letters() -> Array:
+    var out := [
+        {"id": "l1", "title": "The Magistrate has ruled in your case", "body": LETTER_RULING, "at": _letter_at(20), "read": false, "kept": false},
+        {"id": "l2", "title": "Your order has lapsed", "body": "Ezekiel Crane did not have the two shovels ready in time. Your four coins are back in your purse.", "at": _letter_at(50), "read": false, "kept": false},
+        {"id": "l3", "title": "Your room at the Inn is no longer held", "body": "Hannah Boggs has let the room to another. The two coins that you paid ahead are lost.", "at": _letter_at(77), "read": false, "kept": false},
+        {"id": "l4", "title": "The Magistrate has ruled in the case of Prudence Ward", "body": "The hen is hers.\n\n" + LETTER_RULING, "at": _letter_at(125), "read": true, "kept": true},
+    ]
+    for i in 9:
+        out.append({"id": "l%d" % (i + 5), "title": "Your order has lapsed", "body": "Ezekiel Crane did not have the nails ready in time. Your coins are back in your purse.", "at": _letter_at(240 + 30 * i), "read": true, "kept": i == 4})
+    return out
+
+
+func _step_attention_icon() -> void:
+    _attention = load("res://scripts/attention.gd").new()
+    _attention.send = func(method: int, _route: String, _body: String, answer: Callable) -> void:
+        if method == HTTPClient.METHOD_GET:
+            answer.call_deferred(200, JSON.stringify({"run": "a", "rev": 1, "letters": _attention_letters()}))
+    _vp.add_child(_attention)
+    _attention_panel = load("res://scripts/attention_panel.gd").new()
+    _attention_panel.attention = _attention
+    _attention_panel.texture_hook = _story_art
+    _vp.add_child(_attention_panel)
+    _attention.changed.connect(func():
+        _bar.name_turns.set_kinds(_attention.new_kinds())
+        _bar.menu.set_attention(_attention.known, _attention.waiting()))
+    _attention.told("pc", {"run": "a", "rev": 1, "lines": [
+        {"kind": "join_requests", "title": "Beverly would like to join your coordinator", "text": "It waits for your answer.",
+            "at": _letter_at(4), "waits": true, "new": ["K7QM-2XRD"], "opens": {"what": "join_requests"}},
+        {"kind": "letters", "title": "You have 3 new letters", "text": "The newest: The Magistrate has ruled in your case",
+            "at": _letter_at(20), "waits": true, "new": ["l1", "l2", "l3"], "opens": {"what": "letters"}}]})
+    # A still picture: in the middle of the letter's turn.
+    _bar.name_turns.set_process(false)
+    _bar.name_turns.pose(_bar.name_turns.SLOT * 2.5)
+
+
+func _step_attention() -> void:
+    _attention_panel.open()
+
+func _step_letters() -> void:
+    _attention_panel.show_letters()
+
+func _step_letter() -> void:
+    _attention_panel.show_letter("l1")
+
+func _step_letter_long() -> void:
+    var long: Dictionary = _attention.letter("l4")
+    long["body"] = long["body"] + "\n\n" + "\n\n".join([LETTER_RULING, LETTER_RULING, LETTER_RULING])
+    _attention_panel.show_letter("l4")
+
+
 # --- the story popup (LLM-893) ---
 
 const STORY_ART := "C:/dev/llm-memory-village-tiles"     # the private art, not in this repo
 
 var _story: CanvasLayer = null
 
+func _story_art(path: String) -> Texture2D:
+    var img := Image.load_from_file(OS.get_environment("STORY_ART") + path if OS.has_environment("STORY_ART") else STORY_ART + path)
+    return ImageTexture.create_from_image(img) if img != null else null
+
+
 func _story_sheet(item: Dictionary, more: bool = false) -> void:
     if _story == null:
         _story = load("res://scripts/story_panel.gd").new()
-        _story.texture_hook = func(path: String) -> Texture2D:
-            var img := Image.load_from_file(OS.get_environment("STORY_ART") + path if OS.has_environment("STORY_ART") else STORY_ART + path)
-            return ImageTexture.create_from_image(img) if img != null else null
+        _story.texture_hook = _story_art
         _vp.add_child(_story)
     _story._queue = [{}] if more else []
     _story._show(item)

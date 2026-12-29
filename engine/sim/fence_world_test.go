@@ -69,6 +69,7 @@ func buildFenceWorld(t *testing.T, water ...sim.TilePos) *sim.World {
 		fenceTestAssetID: fenceTestAsset(),
 		"house":          fenceTestHouseAsset(),
 		"picket":         picketTestAsset(),
+		zigzagAssetID:    zigzagTestAsset(),
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {

@@ -40,6 +40,7 @@ func buildGrazerWorld(t *testing.T, pos sim.TilePos) *sim.World {
 	handles.Terrain.Seed(&sim.Terrain{Area: sim.StartArea(), Data: data})
 	handles.Assets.Seed(map[sim.AssetID]*sim.Asset{
 		fenceTestAssetID: fenceTestAsset(),
+		zigzagAssetID:    zigzagTestAsset(),
 		gateAssetID:      gateTestAsset(),
 	})
 	handles.Sprites.Seed(map[sim.SpriteID]*sim.Sprite{
@@ -80,9 +81,15 @@ func buildGrazerWorld(t *testing.T, pos sim.TilePos) *sim.World {
 // gate across the gap. Returns the gate's object id.
 func buildPenWithGate(t *testing.T, w *sim.World, x1, y1, x2, y2, gapX int) sim.VillageObjectID {
 	t.Helper()
+	return buildPenOf(t, w, fenceTestAssetID, x1, y1, x2, y2, gapX)
+}
+
+// buildPenOf is buildPenWithGate with a fence of the given asset.
+func buildPenOf(t *testing.T, w *sim.World, fence sim.AssetID, x1, y1, x2, y2, gapX int) sim.VillageObjectID {
+	t.Helper()
 	ax, ay := tilePx(sim.TilePos{X: x1, Y: y1})
 	bx, by := tilePx(sim.TilePos{X: x2, Y: y2})
-	r, err := w.Send(sim.PlaceFenceRun(fenceTestAssetID, ax, ay, bx, by, "tester"))
+	r, err := w.Send(sim.PlaceFenceRun(fence, ax, ay, bx, by, "tester"))
 	if err != nil {
 		t.Fatalf("pen: %v", err)
 	}

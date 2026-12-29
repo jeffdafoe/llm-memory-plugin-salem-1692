@@ -1,0 +1,14 @@
+{
+  "model": "google/gemini-nano-banana-3",
+  "note": "The prompts of the sealed letter that takes turns with the game's name when a player has new mail (LLM-1638). Sent with no example picture, resolution 1K, transparent background; a shape goes before 'rest'. Jeff chose 'tilted' (letter.webp). scroll.webp is 'scroll', for whatever passes between villages, as a request to join (Jeff's choice). attention-village.webp is 'village', not used yet: Jeff keeps it for what happens inside one village. It was sent with letter.webp as the example of the style, 'must still read as a letter' said 'must still read at once', and 'village_end' came last. tools/landscape-art/attention_icons.py finishes both (LLM-1642).",
+  "aspect_ratio": "1:1",
+  "shapes": {
+    "folded": "One folded letter of thick cream paper, seen straight from the front and lying level, wider than tall, its four corners folded in to the middle and held there by one large round blob of dark red sealing wax.",
+    "tilted": "One thick folded letter of cream paper, turned a little to the left as if somebody had just laid it down, with one plain pointed flap coming down over it and one large round dark red wax seal at the point of the flap.",
+    "scroll": "One short, fat roll of cream parchment lying on a slant from the lower left to the upper right, tied round the middle with one broad dark red ribbon, with a round dark red wax seal on the ribbon.",
+    "bundle": "A small bundle of two folded cream paper letters, one a little askew behind the other, tied crosswise with one thick piece of brown string, and one round dark red wax seal on the front letter.",
+    "village": "A tiny New England village as one compact cluster on a small round patch of green: a plain white-boarded meeting house with a small square bell turret in the middle, and one small steep-roofed brown timber house at each side of it, touching it."
+  },
+  "rest": "It is a small icon for the status bar of a game set in a New England village in 1692, shown on a very dark brown bar, and it will be shrunk to 30 pixels tall, so it must still read as a letter at that size: one bold simple silhouette, very few parts, a strong dark brown outline, three or four broad flat tones, smooth clean edges, no realism. Warm cream and old parchment colours, lit softly from the upper left, darker at the lower right. One subject, centred, filling the square with a small margin. A smooth hand-painted illustration: not pixel art, no blocky pixels, not a photograph, not glossy, not a mobile game icon, not a modern envelope. Transparent background. No letters, no writing, no numbers, no text, no stamp, no emblem on the seal, no border, no ground, no cast shadow, no sparkles, no glow, no other objects.",
+  "village_end": "The picture that is sent along shows another icon of the same set: use the same way of painting, the same outline and the same warm colours, but paint only the subject described here, not the letter."
+}

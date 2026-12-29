@@ -29,6 +29,9 @@ import (
 // here: the bush's stock half and season half together, or the season look
 // alone for a tree or forest prop with no stock.
 //
+// A fence with season art (the zigzag rail fence, LLM-1634) picks here too: the piece it
+// has, in the season's look.
+//
 // Both derive RIPENESS from the same predicate (any finite gatherable row with
 // units left), which is what keeps "looks ready" and "can be gathered"
 // identical: an unripe crop has no stock, so ResolveGatherSource, the at-source
@@ -80,13 +83,20 @@ func refreshObjectBerryState(w *World, obj *VillageObject, now time.Time) {
 	row, hasStock := gatherableSupply(obj)
 
 	// The season looks of this month under the snow that lies now (season_art.go).
-	month, _ := VillageMonthDay(w, now)
-	looks := seasonLookChain(month, SnowTierNow(w))
+	looks := seasonLooksNow(w, now)
 
 	target := ""
 	switch {
 	case len(growthStates(asset)) > 0:
 		target = cropStageState(asset, row, hasStock, now, regrowPct(w, row, now), looks)
+	case asset.StateForTag(TagFenceH) != nil:
+		// A fence keeps the piece its neighbours gave it (fence.go) and takes only that
+		// piece's look. One with no season art, or on a break, stays as it is.
+		piece := fencePieceOfState(asset.FindState(obj.CurrentState))
+		if piece == "" || !hasSeasonArt(asset) {
+			return
+		}
+		target = seasonState(asset, piece, looks)
 	default:
 		// The stock half: a bush with berries / bare states shows one or the
 		// other. stockTag stays "" for an asset that is not stock-tracked.
