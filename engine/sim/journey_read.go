@@ -3,7 +3,6 @@ package sim
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 	"slices"
 	"time"
 )
@@ -38,8 +37,16 @@ func ReadJourney(kind string, body []byte) (JourneyBody, error) {
 		return terms, nil
 	}
 	b.Kinds = nil
-	maps.DeleteFunc(b.Needs, func(key NeedKey, _ int) bool { _, known := FindNeed(key); return !known })
-	b.Needs = maps.Clone(b.Needs) // a map keeps the room of what was taken out of it
+	var needs map[NeedKey]int // another map, because one keeps the room of what is taken out of it
+	for _, n := range Needs {
+		if v, ok := b.Needs[n.Key]; ok {
+			if needs == nil {
+				needs = map[NeedKey]int{}
+			}
+			needs[n.Key] = v
+		}
+	}
+	b.Needs = needs
 	if len(b.Layers) > maxLayersBytes {
 		b.Layers = nil // he gets the plain look
 	}

@@ -250,7 +250,7 @@ type arrivals struct {
 // sender is a village of which something waits, or is worked on.
 type sender struct {
 	messages, bytes int
-	turn            int // when it had its last turn; 0 for one that comes new
+	turn            int // when it had its last turn, or when it came
 }
 
 // from is the village that a message is from, or "" for a word of the coordinator.
@@ -262,27 +262,39 @@ func (m message) from() string {
 }
 
 // add takes a message. It returns how many messages are lost by that: this one when its village
-// has too much here already, or the last ones of the village with the most.
+// has too much here already, or the last ones of the villages with the most.
 func (a *arrivals) add(m message, l limits) (lost int) {
 	if a.villages == nil {
 		a.villages = map[string]*sender{}
 	}
 	of := a.villages[m.from()]
 	if of == nil {
-		of = &sender{}
+		of = &sender{turn: a.turns} // not before those who wait already
 	}
 	if of.messages >= l.inFramesOfOne || of.bytes+m.size > l.queueBytes/2 {
 		return 1
 	}
-	for len(a.waiting) >= l.inFrames || a.bytes+m.size > l.queueBytes {
-		most := a.mostOf()
-		if most < 0 || a.villages[a.waiting[most].from()].bytes <= of.bytes+m.size && a.villages[a.waiting[most].from()].messages <= of.messages+1 {
-			return lost + 1 // nobody has more than this one
+	fits := func(a *arrivals) bool { return len(a.waiting) < l.inFrames && a.bytes+m.size <= l.queueBytes }
+	if !fits(a) {
+		// On a copy, or others could lose their messages for one that has no room all the same.
+		rest := a.clone()
+		for !fits(rest) {
+			most := rest.mostOf()
+			if most < 0 {
+				return 1
+			}
+			if with := rest.villages[rest.waiting[most].from()]; with.messages <= of.messages+1 && with.bytes <= of.bytes+m.size {
+				return 1 // nobody has more than this one
+			}
+			gone := rest.waiting[most]
+			rest.waiting = slices.Delete(rest.waiting, most, most+1)
+			rest.done(gone)
+			lost++
 		}
-		gone := a.waiting[most]
-		a.waiting = slices.Delete(a.waiting, most, most+1)
-		a.done(gone)
-		lost++
+		*a = *rest
+		if there := a.villages[m.from()]; there != nil {
+			of = there
+		}
 	}
 	a.villages[m.from()] = of
 	a.waiting = append(a.waiting, m)
@@ -290,6 +302,15 @@ func (a *arrivals) add(m message, l limits) (lost int) {
 	of.messages++
 	of.bytes += m.size
 	return lost
+}
+
+func (a *arrivals) clone() *arrivals {
+	c := &arrivals{waiting: slices.Clone(a.waiting), bytes: a.bytes, turns: a.turns, villages: map[string]*sender{}}
+	for village, of := range a.villages {
+		same := *of
+		c.villages[village] = &same
+	}
+	return c
 }
 
 // mostOf is the last message of the village that has the most, or -1.

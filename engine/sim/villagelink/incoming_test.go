@@ -187,8 +187,8 @@ func TestOneVillageDoesNotPushTheOthersOut(t *testing.T) {
 			t.Fatalf("only %d messages", i)
 		}
 	}
-	// One of Beverly is in the handler when Lynn's comes, and the next turn is hers.
-	if turn == 0 || turn > 2 {
+	// One of Beverly is in the handler when Lynn's comes, and at most one more goes before it.
+	if turn == 0 || turn > 3 {
 		t.Errorf("Lynn was heard at place %d", turn)
 	}
 	// Five at once, and then 5 ms for each.
@@ -282,6 +282,32 @@ func TestTheVillagesTakeTurns(t *testing.T) {
 	}
 	if a.bytes > small.queueBytes {
 		t.Errorf("%d bytes wait", a.bytes)
+	}
+
+	// Nobody loses a message for one that has no room all the same.
+	a = arrivals{}
+	for _, m := range []message{from("A", 200), from("A", 10), from("B", 400), from("C", 300)} {
+		a.add(m, small)
+	}
+	if lost := a.add(from("D", 400), small); lost != 1 || len(a.waiting) != 4 || a.bytes != 910 {
+		t.Errorf("%d lost, %d wait with %d bytes", lost, len(a.waiting), a.bytes)
+	}
+
+	// Two that come back again and again do not keep a third one waiting.
+	a = arrivals{}
+	a.add(from("B", 10), small)
+	first, _ := a.next()
+	a.add(from("B", 10), small)
+	a.done(first)
+	order = ""
+	for _, village := range []string{"A", "C", "A", "C"} {
+		a.add(from(village, 10), small)
+		m, _ := a.next()
+		order += m.from()
+		a.done(m)
+	}
+	if !strings.Contains(order, "B") {
+		t.Errorf("B never had a turn: %s", order)
 	}
 }
 
