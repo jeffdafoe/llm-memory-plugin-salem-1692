@@ -277,7 +277,7 @@ func TestCourtInvitationTakesNothingAway(t *testing.T) {
 	for _, sc := range perceptionScenarios {
 		snap, id, warrants := sc.build()
 		a := snap.Actors[id]
-		if a == nil || a.VisitorState != nil || a.CourtCall != nil {
+		if a == nil || a.FromElsewhere() || a.CourtCall != nil { // the court calls nobody from elsewhere (courtCanHear)
 			continue
 		}
 		withCourtClock(snap)

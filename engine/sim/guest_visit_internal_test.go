@@ -244,6 +244,19 @@ func TestGuest_TheSweeps(t *testing.T) {
 			func(*World, time.Time) Command { return IncrementNeedsTick(1) }, nil, true},
 		"seek work": {func(_ *World, a *Actor) { a.Attributes = map[string][]byte{AttrWorker: nil} },
 			func(_ *World, now time.Time) Command { return EvaluateSeekWorkBackstop(now) }, nil, false},
+		"shift duty, with a room at the inn": {func(w *World, a *Actor) {
+			end := time.Date(2026, 12, 30, 11, 0, 0, 0, time.UTC)
+			w.Structures["store"].Rooms = []*Room{{ID: 2, StructureID: "store", Kind: RoomKindPrivate}}
+			a.RoomAccess = map[RoomAccessKey]*RoomAccess{{RoomID: 2, Source: AccessSourceLedger}: {RoomID: 2, Source: AccessSourceLedger, Active: true, ExpiresAt: &end}}
+		}, func(_ *World, now time.Time) Command { return ShiftTick(now.Add(7 * time.Hour)) }, nil, true},
+		"return to post, with a job here": {func(w *World, a *Actor) {
+			until := time.Date(2026, 12, 29, 18, 0, 0, 0, time.UTC)
+			john := &Actor{ID: "john", Kind: KindNPCShared, DisplayName: "John Ellis", State: StateIdle, WorkStructureID: "store"}
+			w.Actors["john"] = john
+			setActorInsideStructure(w, john, "store")
+			a.State, a.LaborID, a.LaboringUntil = StateLaboring, 9, &until
+			w.LaborLedger = map[LaborID]*LaborOffer{9: {ID: 9, WorkerID: a.ID, EmployerID: "john", State: LaborStateWorking, WorkingUntil: &until}}
+		}, func(_ *World, now time.Time) Command { return EvaluateReturnToPostBackstop(now) }, nil, true},
 		"impressions of people": {func(_ *World, a *Actor) {
 			a.Relationships = map[ActorID]*Relationship{"p": {SalientFacts: slices.Repeat([]SalientFact{{Kind: InteractionPaid, Text: "He paid me.", At: awayNow}}, ConsolidationCeiling)}}
 		}, func(_ *World, now time.Time) Command { return FindConsolidationCandidates(now, 100) },
