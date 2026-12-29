@@ -97,6 +97,10 @@ var _caps: Font = null
 var _fetching: Dictionary = {}
 ## Page -> the rows as they are drawn, to leave them be when nothing changed.
 var _drawn: Dictionary = {}
+## The place in the letters that is kept while new lines are laid out, and which
+## asking for it counts.
+var _kept_place: Array = []
+var _places_asked := 0
 var _refused := ""
 ## Frames until what is on the page counts as shown; -1 when it was told.
 var _to_tell := -1
@@ -433,6 +437,8 @@ func _on_keep_refused(id: String, sentence: String) -> void:
 
 func _show_page(which: Page) -> void:
     page = which
+    _kept_place = []
+    _places_asked += 1
     for of_page in scrolls:
         scrolls[of_page].visible = of_page == page
     foot_label.visible = page == Page.LETTER
@@ -481,7 +487,7 @@ func _fill_letters() -> void:
     var rows: Array = [words] if words != "" else attention.letters.map(func(one: Dictionary) -> Dictionary:
         return {"id": str(one.get("id", "")), "title": str(one.get("title", "")), "body": str(one.get("body", "")),
             "read": bool(one.get("read", false)), "kept": bool(one.get("kept", false)), "when": _when(one)})
-    var anchor := _anchor()
+    var anchors := _anchors()
     if not _redraw(Page.LETTERS, letter_rows, rows):
         return
     if words != "":
@@ -489,31 +495,44 @@ func _fill_letters() -> void:
         return
     for row in rows:
         letter_rows.add_child(_letter_line(row))
-    _stay_at(anchor)
+    _stay_at(anchors)
     _to_tell = SHOWN_FRAMES
 
 
-## The letter at the top of what shows, and how far it is scrolled past; {} at the top.
-func _anchor() -> Dictionary:
+## The letters from the top of what shows on, each with how far it is scrolled past;
+## [] at the top of the list.
+func _anchors() -> Array:
+    # The last new lines have no places yet: what was kept for them counts still.
+    if not _kept_place.is_empty():
+        return _kept_place
     var at: int = scrolls[Page.LETTERS].scroll_vertical
-    if at > 0:
-        for row in letter_rows.get_children():
-            if row.position.y + row.size.y > at and row.has_meta("id"):
-                return {"id": row.get_meta("id"), "past": at - row.position.y}
-    return {}
+    if at <= 0:
+        return []
+    return letter_rows.get_children().filter(func(row: Control) -> bool:
+        return row.has_meta("id") and row.position.y + row.size.y > at).map(func(row: Control) -> Dictionary:
+            return {"id": row.get_meta("id"), "past": at - row.position.y})
 
 
 ## New letters come in at the top: what the player looks at stays where it is.
-func _stay_at(anchor: Dictionary) -> void:
-    if anchor.is_empty():
+func _stay_at(anchors: Array) -> void:
+    if anchors.is_empty():
         return
+    _kept_place = anchors
+    _places_asked += 1
+    var asked := _places_asked
     # The new lines have their places once they are laid out.
     await get_tree().process_frame
-    if not visible or page != Page.LETTERS:
+    if asked != _places_asked:
         return
+    _kept_place = []
+    var rows := {}
     for row in letter_rows.get_children():
-        if row.get_meta("id", "") == anchor["id"]:
-            scrolls[Page.LETTERS].scroll_vertical = roundi(row.position.y + anchor["past"])
+        rows[row.get_meta("id", "")] = row
+    for anchor in anchors:
+        # The first of them can have been pushed out.
+        if rows.has(anchor["id"]):
+            scrolls[Page.LETTERS].scroll_vertical = roundi(rows[anchor["id"]].position.y + anchor["past"])
+            return
 
 
 ## Clears the page for new rows, or says that it shows these already.
@@ -558,8 +577,8 @@ func _thing(row: Dictionary) -> Control:
     box.add_child(_picture(row["kind"], PICTURE_SIDE))
     var words := _words()
     box.add_child(words)
-    words.add_child(_two_lines(_label(row["title"], 19, COLOR_INK if row["waits"] else COLOR_FADED)))
-    words.add_child(_under(_two_lines(_label(row["text"], 15, COLOR_FADED)), row["when"], false))
+    words.add_child(_wrapped(_label(row["title"], 19, COLOR_INK if row["waits"] else COLOR_FADED)))
+    words.add_child(_under(_wrapped(_label(row["text"], 15, COLOR_FADED)), row["when"], false))
     return line
 
 
@@ -670,10 +689,9 @@ func _one_line(label: Label) -> Label:
     return label
 
 
-func _two_lines(label: Label) -> Label:
+## All of it: a line that opens nothing has no other place to be read.
+func _wrapped(label: Label) -> Label:
     label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    label.max_lines_visible = 2
-    label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
     return label
 
 
@@ -806,6 +824,7 @@ func _fetch(path: String) -> void:
         return
     var http := HTTPRequest.new()
     http.accept_gzip = false
+    http.timeout = 15.0
     add_child(http)
     _fetching[path] = true
     http.request_completed.connect(func(result: int, code: int, _headers, body: PackedByteArray) -> void:

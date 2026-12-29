@@ -20,6 +20,7 @@ const TESTS := [
     "_test_letters_follow_the_list",
     "_test_old_letters_are_dropped",
     "_test_the_engine_starts_again",
+    "_test_late_answers_of_the_last_run",
     "_test_letters_that_fail",
     "_test_read",
     "_test_keep",
@@ -280,6 +281,30 @@ func _test_the_engine_starts_again() -> void:
     await create_timer(0.7).timeout
     _answer("letters", 200, _letters(1, [_letter("l1"), _letter("l0")], "b"))
     _check("and its letters count", [_a.letters.size(), _routes().has("letters")], [2, false])
+    _done()
+
+
+## An answer of the run that is over comes after the new run's list.
+func _test_late_answers_of_the_last_run() -> void:
+    _a.told("pc", _list(5, [MAIL]))
+    _a.open_letters()
+    _a.list_shown()
+    _a.frame(_list(1, [MAIL], "b"))
+    _answer("letters", 200, _letters(5, [_letter("old")]))
+    _check("its letters never count, not as the first ones either", [_a.letters_known, _a.letters], [false, []])
+    _answer("attention/seen", 200, {"attention": _list(6, [_with(MAIL, {"new": []})])})
+    _a.frame(_list(1, [MAIL], "b"))
+    _check("the new run may not know what was seen: told again", _routes().has("attention/seen"), true)
+    await create_timer(0.7).timeout
+    _answer("letters", 200, _letters(1, [_letter("l1")], "b"))
+    _a.read_letter("l1")
+    _a.keep_letter("l1", true)
+    _a.frame(_list(1, [MAIL], "c"))
+    _answer("letters/keep", 200, {"attention": _list(2, [MAIL], "b")})
+    _answer("letters/read", 200, {"attention": _list(2, [MAIL], "b")})
+    _check("not kept, and he can try again", [_a.letter("l1")["kept"], _a.can_keep()], [false, true])
+    _a.frame(_list(1, [MAIL], "c"))
+    _check("read is told again", _routes().has("letters/read"), true)
     _done()
 
 

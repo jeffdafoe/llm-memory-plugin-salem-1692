@@ -336,8 +336,9 @@ func _on_letters(code: int, answer: Dictionary) -> void:
     if good:
         var run := str(answer.get("run", ""))
         var rev := int(answer.get("rev", 0))
-        # Older than the list: what was just read would look unread again.
-        if not letters_known or not (_over.has(run) or (run == _run and rev < _rev)):
+        # Older than the list: what was just read would look unread again. The first
+        # ones may be a moment older; those of a run that is over never count.
+        if not _over.has(run) and (not letters_known or run != _run or rev >= _rev):
             _letters_run = run
             _letters_rev = rev
             letters = told_letters.filter(func(one) -> bool: return one is Dictionary)
@@ -364,7 +365,14 @@ func _ask_letters_later() -> void:
 # --- the wire ---
 
 func _post(route: String, body: Dictionary, answer: Callable) -> void:
-    _ask(HTTPClient.METHOD_POST, route, JSON.stringify(body), answer)
+    var run := _run
+    _ask(HTTPClient.METHOD_POST, route, JSON.stringify(body), func(code: int, data: Dictionary) -> void:
+        # The engine has started again meanwhile and may not know of it: as if no
+        # answer had come.
+        if run != _run:
+            answer.call(0, {})
+        else:
+            answer.call(code, data))
 
 
 func _ask(method: int, route: String, body: String, answer: Callable) -> void:
