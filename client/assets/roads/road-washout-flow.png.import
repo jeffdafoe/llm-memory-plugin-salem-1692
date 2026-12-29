@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://m1d5qkqgs75b"
-path="res://.godot/imported/road-blockage.png-088e148a38e89d0d0c9ce7b58d7b4ead.ctex"
+uid="uid://cr44nuibofswl"
+path="res://.godot/imported/road-washout-flow.png-83dc0158a1d6cfd6084af19dd34861a7.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/roads/road-blockage.png"
-dest_files=["res://.godot/imported/road-blockage.png-088e148a38e89d0d0c9ce7b58d7b4ead.ctex"]
+source_file="res://assets/roads/road-washout-flow.png"
+dest_files=["res://.godot/imported/road-washout-flow.png-83dc0158a1d6cfd6084af19dd34861a7.ctex"]
 
 [params]
 

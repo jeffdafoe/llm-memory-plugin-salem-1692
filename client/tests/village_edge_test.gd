@@ -18,6 +18,7 @@ const TESTS := [
     "_test_depth_on_a_road",
     "_test_seasons",
     "_test_editing",
+    "_test_closed_road",
     "_test_travelers",
     "_test_view_stays_in_sight",
     "_test_view_reaches_everything",
@@ -241,6 +242,58 @@ func _test_editing() -> void:
     _edge.set_editing(false)
     _check("dark again", [_edge._end.visible, _edge._rows[0].modulate.a], [true, 1.0])
     _done("_test_editing")
+
+
+func _trees_with_places() -> Array:
+    var out := []
+    for row in _edge._rows:
+        out.append_array(row.draw.get_connections()[0]["callable"].get_bound_arguments()[1])
+    return out
+
+
+## What lies on a closed road (LLM-1629): no tree on it, none before the road, and a thicket at
+## both of its ends as long as it lies there.
+func _test_closed_road() -> void:
+    _edge.set_land(_land(), WIDTH, HEIGHT, -PAD, _layer, 10)
+    _edge.set_look("summer")
+    var drawn := func() -> Array:
+        var feet: Array = []
+        for tree in _trees_with_places():
+            var size: Vector2 = (Sheet.FRAMES[tree[0]] as Rect2).size * Edge.RENDER_SCALE
+            var foot: Vector2 = ((tree[1] - Vector2(_edge.pad)) * 32.0).round()
+            if not _edge.on_a_closed_road(foot, Rect2(foot - size * Edge.ANCHOR, size)):
+                feet.append(foot)
+        return feet
+    var before: int = drawn.call().size()
+    var children: int = _layer.get_child_count()
+    # A road in the middle of the woods, from north to south.
+    var middle := Vector2.ZERO
+    for y in range(20, HEIGHT - 20):
+        for x in range(8, WIDTH - 8):
+            if middle == Vector2.ZERO and _edge.depth_at(x + Edge.MARGIN, y + Edge.MARGIN) > 3.0 and _edge._ground[(y + Edge.MARGIN) * _edge.grid_w + x + Edge.MARGIN] == Terrain.THICK_WOODS:
+                middle = (Vector2(x, y) - Vector2(PAD)) * 32.0
+    var picture := Rect2(middle - Vector2(134, 90), Vector2(268, 180))
+    var road := Rect2(middle - Vector2(64, 80), Vector2(128, 160))
+    var closed: Array[Dictionary] = [{"picture": picture, "road": road, "art": null, "west_east": false}]
+    _edge.set_closed_roads(closed)
+    var after: Array = drawn.call()
+    _check("trees make room", after.size() < before, true)
+    _check("none stands on it", after.any(func(foot): return _edge._from_middle(closed[0], foot) < 0.95), false)
+    _check("a thicket grows", _edge._thickets.size() > 0 and _layer.get_child_count() > children, true)
+    _check("at its ends, not on it", _edge._thickets.any(func(tree): return _edge._lies_at(closed[0], tree.position)), false)
+    _check("and not along the road", _edge._thickets.any(func(tree): return tree.position.y < picture.position.y - 24.0 or tree.position.y > picture.end.y + 24.0), false)
+    _edge.set_look("winter")
+    _edge.set_closed_roads([] as Array[Dictionary])
+    await process_frame
+    _check("the road is open: every tree is back", drawn.call().size(), before)
+    _check("and the thicket is gone", _layer.get_child_count(), children)
+    _check("in the open nothing is dark", _edge.shade_at(Vector2(WIDTH / 2.0, HEIGHT / 2.0) * 32.0 - Vector2(PAD) * 32.0), Color.WHITE)
+    _check("deep in the woods it is", _edge.shade_at(-Vector2(PAD) * 32.0 - Vector2(320, 320)).v < 0.6, true)
+    var world = load("res://scripts/world.gd").new()
+    _check("the washout's water runs", world._flow_material("res://assets/roads/road-washout.png") != null, true)
+    _check("the mire stands still", world._flow_material("res://assets/roads/road-mire.png"), null)
+    world.free()
+    _done("_test_closed_road")
 
 
 func _test_travelers() -> void:

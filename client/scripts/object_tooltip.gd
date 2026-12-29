@@ -419,6 +419,9 @@ func _find_object_at_world(world_pos: Vector2) -> Node2D:
         # A fish school's home, hidden in play (LLM-1269).
         if world.roaming_fish.hides(child):
             continue
+        # What lies on a closed road says itself what it is.
+        if child.is_in_group(world.ROAD_BLOCKAGE_GROUP):
+            continue
         var sprite_node: Node2D = null
         for grandchild in child.get_children():
             if grandchild is Sprite2D or grandchild is AnimatedSprite2D:

@@ -5,6 +5,7 @@
 BEGIN;
 
 DELETE FROM village_object WHERE asset_id IN (SELECT id FROM asset WHERE category = 'road-blockage');
+DELETE FROM asset_state_tag WHERE state_id IN (SELECT s.id FROM asset_state s JOIN asset a ON a.id = s.asset_id WHERE a.category = 'road-blockage');
 DELETE FROM asset_state WHERE asset_id IN (SELECT id FROM asset WHERE category = 'road-blockage');
 DELETE FROM asset WHERE category = 'road-blockage';
 

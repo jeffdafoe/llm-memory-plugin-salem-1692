@@ -69,6 +69,9 @@ type roadBlockLook struct {
 // RoadCutGrowthAssetID is what stays of the growth at the side of a road that has opened.
 const RoadCutGrowthAssetID AssetID = "16290000-0000-4000-8000-000000000001"
 
+// roadStumpsSecond is the state with the other picture of the stumps.
+const roadStumpsSecond = "second"
+
 // assetID is fixed: the migration LLM-1629-road-blockage has the same ones.
 func (l roadBlockLook) assetID() AssetID {
 	way := 1
@@ -679,9 +682,13 @@ func (w *World) leaveStumps(l roadLine, now time.Time) {
 	if asset == nil {
 		return
 	}
-	for _, at := range []TilePos{l.tile(-1), l.tile(l.Width)} { // beside its middle row
+	for i, at := range []TilePos{l.tile(-1), l.tile(l.Width)} { // beside its middle row
+		state := asset.DefaultState
+		if i == 1 && asset.FindState(roadStumpsSecond) != nil {
+			state = roadStumpsSecond // not the same picture twice
+		}
 		if w.Terrain.Where().Has(at.X, at.Y) {
-			placeVillageObject(w, RoadCutGrowthAssetID, asset, at.Center(), "", "", asset.DefaultState).ExpiresAt = now.Add(roadStumpTime)
+			placeVillageObject(w, RoadCutGrowthAssetID, asset, at.Center(), "", "", state).ExpiresAt = now.Add(roadStumpTime)
 		}
 	}
 }
