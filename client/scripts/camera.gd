@@ -558,6 +558,12 @@ func center_on(world_pos: Vector2, seconds: float = CENTER_ON_DURATION) -> void:
     _center_on_tween.tween_method(func(at: Vector2) -> void: position = _on_pixels(_clamp_position_value(at)),
             position, target, seconds)
 
+## Go to a place that the player has chosen, and stay there: the view leaves his character
+## until the next walk, as after a drag.
+func go_and_stay(world_pos: Vector2) -> void:
+    _view_follow.on = false
+    center_on(world_pos)
+
 ## The clamped position for an arbitrary target, without moving the camera.
 ## The visible area depends on viewport size, zoom level, and clamp_panel
 ## insets — a left-anchored panel of width L lets the camera shift L/zoom

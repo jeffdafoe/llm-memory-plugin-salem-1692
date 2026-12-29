@@ -574,6 +574,9 @@ func _test_tent_rows() -> void:
         [_tile(p, "tent").get_child_count(), _card_words(p)], [1, ["Tent — pitched by the Inn"]])
     _button(p, "Tent — pitched by the Inn").pressed.emit()
     _check("Strike asks for strike", log, ["tent:strike"])
+    # An admin's map (LLM-1615).
+    p.action_finished([{"item_kind": "village_map", "display_label": "Map of Salem", "quantity": 0, "uncounted": true, "actions": ["open"]}])
+    _check("the map: its own icon, and Open", [_kinds(p), _rows(p)], [["village_map"], {"Map of Salem": ["Open"]}])
     p.set_inventory([{"item_kind": "bread", "display_label": "Bread", "quantity": 0, "actions": []}])
     _check("an empty row that is not a tent stays hidden", _rows(p).has("Bread"), false)
     p.free()

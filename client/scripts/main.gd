@@ -14,6 +14,7 @@ const EventClientScript = preload("res://scripts/event_client.gd")
 const TalkPanelScript = preload("res://scripts/talk_panel.gd")
 const NoticePanelScript = preload("res://scripts/notice_panel.gd")
 const CreditsScrollScript = preload("res://scripts/credits_scroll.gd")
+const VillageMapPanelScript = preload("res://scripts/village_map_panel.gd")
 const InventoryPanelScript = preload("res://scripts/inventory_panel.gd")
 const RepairPanelScript = preload("res://scripts/repair_panel.gd")
 const NightWatchPanelScript = preload("res://scripts/night_watch_panel.gd")
@@ -55,6 +56,7 @@ var event_client: Node = null
 var talk_panel_layer: CanvasLayer = null
 var notice_panel_layer: CanvasLayer = null
 var credits_scroll_layer: CanvasLayer = null
+var village_map_layer: CanvasLayer = null
 var inventory_panel_layer: CanvasLayer = null
 ## The town's repair work for the player (LLM-690): offer dialog + mini-game.
 ## See client/scripts/repair_panel.gd.
@@ -759,6 +761,21 @@ func _build_ui() -> void:
     credits_scroll_layer.closed.connect(func(): _set_modal_blocker("credits", false))
     top_bar.menu.credits_pressed.connect(credits_scroll_layer.open)
 
+    # The village's map (LLM-1615), opened from the pack. It also opens while an admin
+    # edits, so it holds the editor back as the popups do.
+    village_map_layer = CanvasLayer.new()
+    village_map_layer.name = "VillageMapLayer"
+    village_map_layer.set_script(VillageMapPanelScript)
+    add_child(village_map_layer)
+    village_map_layer.opened.connect(func():
+        _set_modal_blocker("village_map", true)
+        editor.popup_open = true)
+    village_map_layer.closed.connect(func():
+        _set_modal_blocker("village_map", false)
+        editor.popup_open = false)
+    village_map_layer.place_pressed.connect(_on_map_place_pressed)
+    world.edge_changed.connect(village_map_layer.refresh)
+
     # Repair panel (LLM-690) — the town's repair work: opens on the arrival
     # thought's offer (talk panel) when the walk was to that work
     # (_on_repair_offered), or on a click at a damaged object (the
@@ -1047,6 +1064,16 @@ func _build_ui() -> void:
     # top bar renders the coords. Hidden whenever edit mode turns off.
     editor.cursor_tile_changed.connect(_on_cursor_tile_changed)
 
+## A place on the village's map: go there. From a room nobody sees the village, so the map
+## stays open and says so.
+func _on_map_place_pressed(world_pos: Vector2) -> void:
+    if interior_panel_layer != null and interior_panel_layer.is_open():
+        Toast.notice("You cannot see that from in here.")
+        return
+    village_map_layer.close()
+    camera.go_and_stay(world_pos)
+
+
 func _on_config_pressed() -> void:
     if config_panel != null:
         config_panel.visible = not config_panel.visible
@@ -1173,6 +1200,8 @@ func _show_login_screen(message: String) -> void:
         night_watch_layer.reset()
     if credits_scroll_layer != null:
         credits_scroll_layer.close()
+    if village_map_layer != null:
+        village_map_layer.forget()
     if story_panel_layer != null:
         story_panel_layer.reset()
     if look_panel_layer != null:
@@ -2291,6 +2320,12 @@ func _on_story_seen(key: String) -> void:
 ## as it now stands and the panel redraws from it; /pc/me is refreshed too so the
 ## talk panel's copy catches up. A refusal's line goes under the list.
 func _on_item_action_requested(item_kind: String, action: String, panel: Control) -> void:
+    if item_kind == "village_map" and action == "open":
+        # Nothing for the engine to do. It gives the map itself only to who may have it.
+        panel.action_finished()
+        panel.close()
+        village_map_layer.open()
+        return
     var http := HTTPRequest.new()
     http.accept_gzip = false
     add_child(http)

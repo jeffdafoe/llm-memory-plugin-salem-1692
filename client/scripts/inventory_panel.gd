@@ -53,7 +53,7 @@ const ICON_UNKNOWN := "unknown"
 const ROOM_KEY := "room_key"
 
 ## Button text per item-action slug. A slug missing here shows capitalized.
-const ACTION_LABELS := {"wear": "Wear", "remove": "Remove", "pitch": "Pitch", "strike": "Strike", "eat": "Eat", "drink": "Drink", "light": "Light", "put_out": "Put out", "hang": "Hang over the door", "bury": "Bury by the hearth"}
+const ACTION_LABELS := {"wear": "Wear", "remove": "Remove", "pitch": "Pitch", "strike": "Strike", "eat": "Eat", "drink": "Drink", "light": "Light", "put_out": "Put out", "open": "Open", "hang": "Hang over the door", "bury": "Bury by the hearth"}
 ## The Light button when Put out kept part of a candle (LLM-846).
 const LIGHT_PART_BURNED_LABEL := "Light (candle part burned)"
 
