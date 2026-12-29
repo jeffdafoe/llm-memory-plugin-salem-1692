@@ -46,6 +46,11 @@ func (v *TravelView) Offered() bool { return v != nil && len(v.Offers) > 0 }
 // those are set.
 func buildTravel(snap *sim.Snapshot, a *sim.ActorSnapshot, p *Payload) *TravelView {
 	if plan := a.TravelPlan; plan != nil {
+		// Somebody calls him: then he reads of that alone. He can go there, and the plan is over,
+		// or go on to the sign, where he is turned back.
+		if p.CourtQuestion != nil || p.CourtCall.HoldsTurn() || p.SummonsForYou != nil {
+			return nil
+		}
 		v := &TravelView{Plan: plan}
 		if sign := snap.VillageObjects[plan.Sign]; sign != nil {
 			v.Road = sign.DisplayName

@@ -304,6 +304,9 @@ func TestTheWayToTheSign(t *testing.T) {
 		"W5 he goes somewhere else, and to the sign later": {again: true, run: func(t *testing.T, w *World, a *Actor) {
 			goes(t, w, a, 1)
 			awayDo(t, w, MoveToObject(a.ID, "lamp", time.Now()))
+			if w.travelPlan(a) != nil {
+				t.Error("he walks somewhere else, and still has the plan")
+			}
 			tick(t, w)
 			awayDo(t, w, MoveToObject(a.ID, "post1", time.Now()))
 			arrives(w, a)

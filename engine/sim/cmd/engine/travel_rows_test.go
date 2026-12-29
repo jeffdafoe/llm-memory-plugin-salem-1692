@@ -62,6 +62,7 @@ var travelRows = []struct {
 		j.pass(quarter+time.Minute, time.Minute) // it counts from its start
 		j.is("home", "unknown")
 		j.has(60, journeyAll)
+		j.isTold("You set out for " + j.beverly.name + ", but the road could not be passed, and you came home again.")
 	}},
 	{"W17 he stays on, and Beverly calls him home", func(j *journeyTest) {
 		j.comes()
@@ -77,10 +78,13 @@ var travelRows = []struct {
 		j.comes()
 		a := j.beverly.w.Actors[j.guest]
 		mark := *a.Guest
-		mark.Visit.LeavesOn = time.Time{}
+		// Nobody can have asked for so many nights: four days and four hours, less three minutes.
+		mark.Visit.LeavesOn, mark.Visit.Since = time.Time{}, j.now.Add(3*time.Minute-100*time.Hour)
 		a.Guest = &mark
-		j.waitUntil(j.now.Add(20 * time.Hour))
+		j.pass(2*time.Minute, time.Minute)
 		j.is("away", "here")
+		j.pass(8*time.Minute, time.Minute)
+		j.is("home", "left, settled")
 	}},
 	{"W18 Beverly does not send him home, and Salem calls him", func(j *journeyTest) {
 		j.comes()
@@ -98,11 +102,25 @@ var travelRows = []struct {
 	}},
 	{"W18 and Beverly does not listen", func(j *journeyTest) {
 		j.lose["journey_recall"] = true
+		j.beverly.w.Settings.DawnTime = "04:00" // it is Salem's dawn that counts
 		j.comes()
-		due := j.beverly.w.Actors[j.guest].Guest.Visit.LeavesOn.Add(12 * time.Hour)
 		j.keepsHim()
-		j.waitUntil(due.Add(time.Minute))
-		j.pass(quarter+time.Minute, time.Minute)
+		here := j.now.In(j.salem.w.Settings.Location)
+		due := time.Date(here.Year(), here.Month(), here.Day()+1, 7+12, 0, 0, 0, here.Location())
+		j.waitUntil(due.Add(-time.Minute))
+		if j.said["journey_recall"] != 0 {
+			j.t.Error("he is called home too early")
+		}
+		j.pass(2*time.Minute, time.Minute)
+		if j.said["journey_recall"] == 0 {
+			j.t.Error("he is not called home")
+		}
+		leases := j.said["journey_leased"]
+		j.pass(12*time.Minute, time.Minute)
+		if j.atHome() != "away" || j.said["journey_leased"] != leases {
+			j.t.Errorf("he is %q while the last lease may be good, and there were %d new ones", j.atHome(), j.said["journey_leased"]-leases)
+		}
+		j.pass(4*time.Minute, time.Minute)
 		j.is("home", "left, settled") // Beverly asks if he may still be there
 		j.has(60, journeyAll)
 	}},
@@ -115,6 +133,10 @@ var travelRows = []struct {
 		j.is("away", "held")
 		j.pass(2*time.Hour, 30*time.Minute)
 		j.is("home", "held")
+		j.has(60, journeyAll)
+		j.roads(true)
+		j.pass(2*time.Minute, 5*time.Second)
+		j.is("home", "left, settled")
 		j.has(60, journeyAll)
 	}},
 	{"an operator sends the keeper of the Tavern", func(j *journeyTest) {

@@ -102,6 +102,30 @@ func TestTheJourneyGivesWay(t *testing.T) {
 	}
 }
 
+// On his way he reads of the journey, unless somebody calls him: at the sign it would tell him to
+// wait there.
+func TestACallComesBeforeTheJourney(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(*sim.Snapshot, *sim.ActorSnapshot)
+		want   bool
+	}{
+		"nobody calls": {func(*sim.Snapshot, *sim.ActorSnapshot) {}, true},
+		"the court calls": {func(snap *sim.Snapshot, _ *sim.ActorSnapshot) {
+			withCourtCall(snap, sightMoses, sim.CourtCallSnapshot{Summoned: true}, false)
+		}, false},
+	} {
+		snap := travelScene(func(snap *sim.Snapshot, m *sim.ActorSnapshot) {
+			withCourtClock(snap)
+			travelAlone(snap, m, sim.TilePos{X: sim.StartArea().X + 3, Y: -20})
+			m.TravelPlan = &sim.TravelPlan{VillageID: ipswichID, Village: "Ipswich", Sign: roadSign, Nights: 1, AtSign: sightPublished}
+			c.change(snap, m)
+		})
+		if text := combinedPrompt(Render(Build(snap, sightMoses, nil), DefaultRenderConfig())); strings.Contains(text, travelHeading) != c.want {
+			t.Errorf("%s: %s", name, text)
+		}
+	}
+}
+
 // Of the people whom he knows there, the one whose namesake is with him is left out
 // (homecoming.go).
 func TestTheJourneyNamesNoNamesakeOfWhoIsHere(t *testing.T) {
