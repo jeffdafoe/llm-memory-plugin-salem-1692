@@ -116,11 +116,11 @@ func renderTravel(b *strings.Builder, v *TravelView) {
 	b.WriteString("## A journey to another village\n")
 	if p := v.Plan; p != nil {
 		if p.AtSign.IsZero() {
-			fmt.Fprintf(b, "You have made up your mind to go to %s and stay there for %s. Your pack is ready, and you are walking to the signpost of the %s, where the journey begins.\n\n",
+			fmt.Fprintf(b, "You have made up your mind to go to %s and stay there for %s. You are walking to the signpost of the %s, where the journey begins.\n\n",
 				sanitizeInline(p.Village), nightsInWords(p.Nights), sanitizeInline(v.Road))
 			return
 		}
-		fmt.Fprintf(b, "You stand at the signpost of the %s with your pack. In a moment you are off to %s, for %s. There is nothing more to do here: call done().\n\n",
+		fmt.Fprintf(b, "You stand at the signpost of the %s, about to set out for %s and to stay there for %s. There is nothing more to do here: call done() and wait a moment.\n\n",
 			sanitizeInline(v.Road), sanitizeInline(p.Village), nightsInWords(p.Nights))
 		return
 	}
@@ -145,7 +145,7 @@ func renderTravel(b *strings.Builder, v *TravelView) {
 		for _, n := range o.CameBack {
 			fmt.Fprintf(b, " %s was there, and came home %s.", n.Name, sightingWhenPhrase(n.When))
 		}
-		fmt.Fprintf(b, " Your purse is enough for a bed and meals in %s for %s.\n", sanitizeInline(o.Village), upToNights(o.MaxNights))
+		fmt.Fprintf(b, " Your purse should be enough for a bed and meals in %s for %s.\n", sanitizeInline(o.Village), upToNights(o.MaxNights))
 	}
 	b.WriteString("No order and no promised work waits for you here today.")
 	if v.Shop != "" {

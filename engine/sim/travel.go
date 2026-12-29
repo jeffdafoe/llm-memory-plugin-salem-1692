@@ -32,8 +32,9 @@ const (
 	// DefaultTravelMaxAway is how many villagers are away at a time.
 	DefaultTravelMaxAway = 1
 	// DefaultTravelEveryDays is on how many days the thought of a journey comes to one
-	// villager once.
-	DefaultTravelEveryDays = 14
+	// villager once. On real turns about one in five said yes to it, so each goes about once in
+	// a month, and with some ten who can go, one of them every three days.
+	DefaultTravelEveryDays = 5
 )
 
 const (
@@ -49,6 +50,11 @@ const (
 	// travelLeavesBefore is how long before dusk nobody thinks of leaving any more. Who is on
 	// his way by then still goes, until dusk.
 	travelLeavesBefore = 2 * time.Hour
+	// The thought comes to him when he has been left alone for travelThoughtQuiet, and stays for
+	// travelThoughtLasts. If it stayed for the whole day, somebody who often sits alone would read
+	// it twenty times, and go nearly each time.
+	travelThoughtQuiet = 5 * time.Minute
+	travelThoughtLasts = time.Hour
 	// travelWaitsAtSign is how long he waits at the sign while the other village has not said yet
 	// what a guest may bring. It is asked as soon as the road opens.
 	travelWaitsAtSign = time.Minute
@@ -72,7 +78,7 @@ type TravelPlan struct {
 	Nights    int
 	// Walk is his walk to the sign. With any other one the plan is over.
 	Walk MovementAttemptID
-	// AtSign is when he came to the sign. Zero while he walks.
+	// AtSign is when he came to the sign. There he can still be turned back. Zero while he walks.
 	AtSign time.Time
 }
 
@@ -95,10 +101,18 @@ func standsAtSign(a *Actor, sign *VillageObject) bool {
 	return sign.IsRoadSign() && a.InsideStructureID == "" && a.Pos.Chebyshev(sign.Pos.Tile()) <= guestSignReach
 }
 
-// travelOffers is where he can choose to go now, by name. nil is nowhere.
+// travelOffers is where he can choose to go now, by name: as long as the thought is with him
+// (wakeWithTravel). nil is nowhere. It runs for everybody at each publish.
 func (w *World) travelOffers(a *Actor, now time.Time) []TravelOffer {
-	// It runs for everybody at each publish. So first what costs nothing: in a village without a
-	// road sign no other village is known, and most people have no such day.
+	if a.ThoughtOfTravel.IsZero() || now.Sub(a.ThoughtOfTravel) >= travelThoughtLasts {
+		return nil
+	}
+	return w.couldTravelTo(a, now)
+}
+
+// couldTravelTo is where the thought of a journey could take him now. In a village without a road
+// sign no other village is known, and most people have no such day, so that is asked first.
+func (w *World) couldTravelTo(a *Actor, now time.Time) []TravelOffer {
 	if len(w.KnownVillages) == 0 || !mayBeSentAway(a) || !w.thinksOfTravel(a, now) {
 		return nil
 	}
@@ -328,6 +342,33 @@ func ChooseTravel(id ActorID, village string, nights int, say string, hasNewNews
 	}}
 }
 
+// TravelThoughtWarrantReason wakes a villager with the thought that he could go to another
+// village.
+type TravelThoughtWarrantReason struct{}
+
+func (TravelThoughtWarrantReason) isWarrantReason()           {}
+func (TravelThoughtWarrantReason) Kind() WarrantKind          { return WarrantKindTravelThought }
+func (TravelThoughtWarrantReason) DedupDiscriminator() uint64 { return 0 }
+
+// wakeWithTravel gives each villager who could go today the thought of it, once, with a turn of
+// its own. A hand without work can be without a turn all day while no player is in the village
+// (eco_mode.go), and would never go. A restart of the engine can bring the thought a second time.
+func (w *World) wakeWithTravel(now time.Time) {
+	if len(w.KnownVillages) == 0 {
+		return
+	}
+	date := w.villageDate(now)
+	for _, a := range w.Actors {
+		if !a.ThoughtOfTravel.IsZero() && w.villageDate(a.ThoughtOfTravel) == date || a.MoveIntent != nil || a.CurrentHuddleID != "" || a.WarrantedSince != nil || a.TickInFlight ||
+			a.State == StateResting || !quietLongerThan(w, a, now, travelThoughtQuiet) || len(w.couldTravelTo(a, now)) == 0 {
+			continue
+		}
+		if tryStampWarrant(w, a, WarrantMeta{TriggerActorID: a.ID, Reason: TravelThoughtWarrantReason{}, OccurredAt: now}, now) {
+			a.ThoughtOfTravel = now
+		}
+	}
+}
+
 // walkToSign sends him to a sign. That he walks there already, or stands there, is no error.
 func (w *World) walkToSign(a *Actor, sign *VillageObject, now time.Time) error {
 	_, err := moveToObjectLabeled(a.ID, sign.ID, WithDefiniteArticle(sign.DisplayName), now).Fn(w)
@@ -373,7 +414,16 @@ func (w *World) beginPlannedJourneys(now time.Time) {
 		if p.AtSign.IsZero() {
 			continue
 		}
+		// What must be true when he leaves. The day of the thought and the two hours before dusk
+		// were for the choice.
 		why := cmp.Or(w.travelHour(now, 0), w.keptFromTravel(a, now))
+		switch {
+		case why != "":
+		case w.staysAtHisPost(a):
+			why = "nobody else is there to do your work here"
+		case a.Coins < p.Nights*travelNightCoins:
+			why = "you have not enough coins left for it"
+		}
 		if why == "" {
 			_, err := StartJourney(a.ID, p.VillageID, p.Nights, travelPurse(a, p.Nights), travelPack(w, a, p.Nights), now).Fn(w)
 			switch {
@@ -394,7 +444,8 @@ func (w *World) beginPlannedJourneys(now time.Time) {
 }
 
 // turnBack ends a journey that did not come about. He is told, and does not think of one again
-// on this day: else he would walk to the sign all day.
+// on this day: else he would walk to the sign all day. A restart of the engine forgets that, and
+// then he can walk there once more.
 func (w *World) turnBack(a *Actor, told string, now time.Time) {
 	a.TravelPlan, a.TurnedBackOn = nil, w.villageDate(now)
 	log.Printf("sim/travel: %s (%s) turns back. %s", a.DisplayName, a.ID, told)

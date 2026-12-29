@@ -56,6 +56,7 @@ func travelMan(w *World, id ActorID, name string) *Actor {
 }
 
 func offered(w *World, a *Actor) string {
+	a.ThoughtOfTravel = time.Now()
 	var out []string
 	for _, o := range w.publishedActorSnapshot(a, time.Now(), nil, nil).Travel {
 		out = append(out, fmt.Sprint(o.Village, " ", o.MaxNights))
@@ -64,6 +65,7 @@ func offered(w *World, a *Actor) string {
 }
 
 func choose(w *World, id ActorID, nights int) (TravelChosen, error) {
+	w.Actors[id].ThoughtOfTravel = time.Now()
 	res, err := ChooseTravel(id, "Beverly", nights, "", false, time.Now().UTC()).Fn(w)
 	out, _ := res.(TravelChosen)
 	return out, err
@@ -115,6 +117,9 @@ func TestWhoCanChooseAJourney(t *testing.T) {
 		"he turned back yesterday": {func(w *World, a *Actor) { a.TurnedBackOn = w.villageDate(time.Now().Add(-24 * time.Hour)) }, "Beverly 3"},
 		"home again since six days": {func(_ *World, a *Actor) {
 			a.Visits = []VillageVisit{{Trip: "t", VillageID: beverlyID, Ended: time.Now().Add(-6 * 24 * time.Hour)}}
+		}, ""},
+		"home again since nearly a week": {func(_ *World, a *Actor) {
+			a.Visits = []VillageVisit{{Trip: "t", VillageID: beverlyID, Ended: time.Now().Add(time.Second - travelRest)}}
 		}, ""},
 		"home again since a week": {func(_ *World, a *Actor) {
 			a.Visits = []VillageVisit{{Trip: "t", VillageID: beverlyID, Ended: time.Now().Add(-travelRest)}}
@@ -283,7 +288,10 @@ func TestTheWayToTheSign(t *testing.T) {
 			leadTo(t, w, "post2", ipswichID)
 			w.VillageObjects["post3"] = &VillageObject{ID: "post3", AssetID: "post", Pos: WorldPos{X: 80 * TileSize}}
 			goes(t, w, a, 1)
-			delete(w.VillageObjects, "post1")
+			awayDo(t, w, DeleteVillageObject("post1"))
+			if !slices.ContainsFunc(a.Notices, func(n ChangeNotice) bool { return n.Kind() == NoticeKindSignGone }) {
+				t.Error("he is not told that the sign is gone")
+			}
 			a.MoveIntent = nil // the walk ends, because the place is gone (locomotion)
 			tick(t, w)
 			awayDo(t, w, SetRoadSign("post3", []string{beverlyID}, false, time.Now()))
@@ -304,6 +312,23 @@ func TestTheWayToTheSign(t *testing.T) {
 		"W6 he is hired on the way": {told: "somebody here still needs you.", run: func(t *testing.T, w *World, a *Actor) {
 			goes(t, w, a, 1)
 			w.LaborLedger = map[LaborID]*LaborOffer{1: {ID: 1, State: LaborStateBooked, WorkerID: a.ID}}
+			arrives(w, a)
+			tick(t, w)
+		}},
+		"he spends his coins on the way": {told: "you have not enough coins left for it.", run: func(t *testing.T, w *World, a *Actor) {
+			goes(t, w, a, 3)
+			a.Coins = 44
+			arrives(w, a)
+			tick(t, w)
+		}},
+		"the other one at the farm leaves while he walks": {told: "nobody else is there to do your work here.", run: func(t *testing.T, w *World, a *Actor) {
+			bnPlace(w, "farm", "The Farm", 3)
+			w.VillageObjects["farm"].Tags = []string{TagWholesaler}
+			moses := travelMan(w, "moses", "Moses James")
+			a.WorkStructureID, moses.WorkStructureID = "farm", "farm"
+			goes(t, w, a, 1)
+			w.Settings.TravelMaxAway = 2
+			awayDo(t, w, SendAway("moses", 0, nil, time.Now()))
 			arrives(w, a)
 			tick(t, w)
 		}},
@@ -385,7 +410,11 @@ func TestTheWayToTheSign(t *testing.T) {
 				if c.away {
 					return
 				}
-				// W15: not again on this day after he turned back.
+				// W15: not again on this day after he turned back. That this alone is enough is a row
+				// of TestWhoCanChooseAJourney.
+				if turned := lewis.TurnedBackOn == w.villageDate(time.Now()); turned != (c.told != "") {
+					t.Errorf("he turned back on %q", lewis.TurnedBackOn)
+				}
 				w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", true, "b")}, true)
 				w.LaborLedger = nil
 				if got := offered(w, lewis); (got != "") != c.again {
@@ -396,11 +425,58 @@ func TestTheWayToTheSign(t *testing.T) {
 	}
 }
 
+// The thought comes once on such a day, when he has been left alone, and stays for an hour.
+func TestTheThoughtOfAJourney(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w, lewis := travelVillage(t)
+		anne := travelMan(w, "anne", "Anne Walker")
+		anne.Coins = 5 // she looks for work
+		thoughts := func(a *Actor) (n int) {
+			for _, m := range a.Warrants {
+				if m.Kind() == WarrantKindTravelThought {
+					n++
+				}
+			}
+			return n
+		}
+		can := func() bool { return len(w.publishedActorSnapshot(lewis, time.Now(), nil, nil).Travel) > 0 }
+		if can() || thoughts(lewis) != 0 {
+			t.Error("he thinks of it at once")
+		}
+		lewis.CurrentHuddleID = "talk"
+		wait(t, w, 10*time.Minute)
+		if can() || thoughts(lewis) != 0 {
+			t.Error("he thinks of it in a conversation")
+		}
+		lewis.CurrentHuddleID = ""
+		tick(t, w)
+		if !can() || thoughts(lewis) != 1 {
+			t.Fatalf("%d thoughts, and he can go: %v", thoughts(lewis), can())
+		}
+		lewis.Warrants, lewis.WarrantedSince = nil, nil // he has had his turn, and stays
+		wait(t, w, travelThoughtLasts-RoadTickInterval)
+		if !can() {
+			t.Error("the thought does not stay for an hour")
+		}
+		wait(t, w, 2*time.Hour)
+		if can() || thoughts(lewis) != 0 {
+			t.Error("he thinks of it a second time on the same day")
+		}
+		wait(t, w, 18*time.Hour) // ten in the morning
+		if thoughts(lewis) != 1 {
+			t.Error("not on the next day either")
+		}
+		if thoughts(anne) != 0 {
+			t.Error("somebody who cannot go thinks of it")
+		}
+	})
+}
+
 // What the command says to what a model can get wrong.
 func TestChoosingWithTheWrongWords(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w, lewis := travelVillage(t)
-		lewis.Coins = 31
+		lewis.Coins, lewis.ThoughtOfTravel = 31, time.Now()
 		for _, c := range []struct {
 			village string
 			nights  int

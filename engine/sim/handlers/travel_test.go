@@ -57,8 +57,8 @@ func TestDecodeTravelArgs(t *testing.T) {
 
 func TestWhatTheToolTravelAnswers(t *testing.T) {
 	for want, got := range map[string]string{
-		"[ok] You take your pack and set out for the signpost of the Beverly road. From there you go to Beverly, for 2 nights.": travelReceipt("", sim.TravelChosen{Village: "Beverly", Nights: 2, Road: "Beverly road"}),
-		`[ok] You said: "I am off.". You stand at the signpost with your pack. From there you go to Beverly, for one night.`:    travelReceipt("I am off.", sim.TravelChosen{Village: "Beverly", Nights: 1, AtSign: true, Announced: true}),
+		"[ok] You set out for the signpost of the Beverly road. From there you go to Beverly, for 2 nights.":          travelReceipt("", sim.TravelChosen{Village: "Beverly", Nights: 2, Road: "Beverly road"}),
+		`[ok] You said: "I am off.". You stand at the signpost already. From there you go to Beverly, for one night.`: travelReceipt("I am off.", sim.TravelChosen{Village: "Beverly", Nights: 1, AtSign: true, Announced: true}),
 	} {
 		if got != want {
 			t.Errorf("%q, want %q", got, want)

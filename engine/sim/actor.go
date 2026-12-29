@@ -1554,6 +1554,8 @@ type Actor struct {
 	// over already: ask World.travelPlan.
 	TravelPlan   *TravelPlan
 	TurnedBackOn string
+	// ThoughtOfTravel is when the thought of a journey last came to him.
+	ThoughtOfTravel time.Time
 
 	// Behavior history — load-bearing for diff-against-previous and loop
 	// detection. RecentActions and LastSnapshot are in-memory only (not

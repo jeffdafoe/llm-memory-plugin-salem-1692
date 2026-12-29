@@ -51,7 +51,7 @@ var travelSchema = json.RawMessage(`{
     "additionalProperties": false
 }`)
 
-const travelDescription = "Set out for another village and stay there for one to three nights. You walk to the signpost of its road, and the journey begins there. You take your clothes, some coins and something to eat; the rest of what is yours stays at home. While you are away you cannot do anything here. Put any parting words in say; do not speak separately. This ends your turn."
+const travelDescription = "Set out for another village and stay there for one to three nights. You walk to the signpost of its road, and the journey begins there. You take your clothes, some of your coins, and food if you have any; the rest of what is yours stays at home. While you are away you cannot do anything here. Put any parting words in say; do not speak separately. This ends your turn."
 
 // DecodeTravelArgs parses the arguments. What is wrong with them the model reads.
 func DecodeTravelArgs(raw json.RawMessage) (any, error) {
@@ -106,9 +106,9 @@ func travelReceipt(say string, r sim.TravelChosen) string {
 	if r.Nights > 1 {
 		nights = fmt.Sprintf("%d nights", r.Nights)
 	}
-	way := "You take your pack and set out for the signpost of the " + r.Road
+	way := "You set out for the signpost of the " + r.Road
 	if r.AtSign {
-		way = "You stand at the signpost with your pack"
+		way = "You stand at the signpost already"
 	}
 	return fmt.Sprintf("[ok] %s%s. From there you go to %s, for %s.", sayEcho(say, r.Announced, r.SayRefused), way, r.Village, nights)
 }
