@@ -125,6 +125,9 @@ func buildSettingRegistry() []SettingSpec {
 		floatSetting("world_zoom_min_admin", SettingEffectImmediate, func(s *WorldSettings) *float64 { return &s.ZoomMinAdmin }),
 		floatSetting("world_zoom_min_regular", SettingEffectImmediate, func(s *WorldSettings) *float64 { return &s.ZoomMinRegular }),
 		nightColorSetting(),
+		// LLM-1622: pc/me reads it from the snapshot. The client asks at login, so a player
+		// who is named while he plays sees it when he loads the page again.
+		optionalStringSetting(NightWatchPlayersSettingKey, SettingEffectImmediate, func(s *WorldSettings) *string { return &s.NightWatchPlayers }),
 
 		// --- which village this is (LLM-1541) ------------------------------
 		// The prompts read the name off the snapshot of the moment. A villager's

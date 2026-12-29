@@ -480,6 +480,10 @@ type Snapshot struct {
 	// public /world read is lock-free off the snapshot (LLM-842).
 	NightColor string
 
+	// NightWatchPlayers mirrors WorldSettings.NightWatchPlayers for the lock-free pc/me
+	// read (LLM-1622).
+	NightWatchPlayers string
+
 	// SnowTier is the tier the snow cover shows at publish (snow.go, LLM-850),
 	// resolved here because the thresholds are settings the lock-free /world
 	// read cannot reach.
