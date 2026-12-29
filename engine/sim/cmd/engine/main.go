@@ -195,6 +195,10 @@ type runtime struct {
 	// VillageLink is the connection to other villages (LLM-1543). Nil in a village that is
 	// not connected, which is the default.
 	VillageLink *villagelink.Link
+
+	// MindRoad leads to the minds of the guests in a test that has no link. Nil: by the link,
+	// and without one no guest thinks.
+	MindRoad handlers.MindRoad
 }
 
 func main() {
@@ -705,6 +709,7 @@ func run(rt runtime, stop stopSignals) error {
 		OwnNotes: ownNotes,
 	}
 	// The villagers who are away think at home, on both ends of the road (LLM-1549).
+	harnessCfg.MindRoad = rt.MindRoad
 	var minds *mindKeeper
 	if rt.VillageLink != nil {
 		var err error

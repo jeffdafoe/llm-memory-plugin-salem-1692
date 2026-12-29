@@ -22,9 +22,14 @@ import (
 //	what they said        -- mind_call -->  and so on
 //	what the last said    -- mind_results -->  for his history
 //
-// So he is the same person with the same memory, his home pays, and the host never has his
+// So he is the same person with the same memory, his home pays, and the host is never sent his
 // instructions, his memory or a key. What it gets is what he does. Not what he thinks: text
 // that he wrote without a tool stays at home (MindAnswer.Thought).
+//
+// What he does can have something of his memory in it, and must: he speaks out of it. The host
+// makes his scene, so it can make him talk, about whomever it likes. That is as when somebody
+// asks a guest questions all day, and it is accepted (design, "Trust"). What limits it is how
+// often he may think in a day (sim.TravelerThinks).
 //
 // Both sides treat the other as hostile. The walk table is on LLM-1549.
 
@@ -49,7 +54,7 @@ const (
 	maxMindScene   = 60_000
 	maxMindTools   = 150_000 // all of them together
 	maxMindToolsN  = 80
-	maxMindResults = 2 * DefaultMaxToolCallsPerResponse
+	maxMindResults = 64 // and the most tools that he calls in one answer
 	maxMindNear    = 8
 	maxNameUnits   = 100
 )
@@ -185,5 +190,5 @@ func (a MindAnswer) check() bool {
 		}
 		seen[act.ID] = true
 	}
-	return len(a.Does) <= maxMindToolsN
+	return len(a.Does) <= maxMindResults
 }

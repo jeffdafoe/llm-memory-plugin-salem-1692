@@ -52,7 +52,7 @@ func (r MindRefusal) Error() string { return string(r) }
 type travelerTurns struct {
 	day   time.Time // the village date
 	used  int
-	turn  string // the last one, and its calls
+	turn  string // the last one, with its trip, and its calls
 	calls int
 }
 
@@ -67,10 +67,11 @@ type TravelerMind struct {
 }
 
 // TravelerThinks reports whether the village that has one of our villagers may ask his mind,
-// and returns him. turn is an id that the host chose for this turn of his. With results true
-// it only tells what his last tools said: that costs nothing and is not counted. The error is
-// a MindRefusal.
-func TravelerThinks(village, trip, turn string, results bool, now time.Time) Command {
+// and returns him. turn is an id that the host chose for this turn of his. A turn that comes
+// back after another one counts again. With look true it costs nothing and is not counted: the
+// host only tells what his last tools said, or we look if he is still there. The error is a
+// MindRefusal.
+func TravelerThinks(village, trip, turn string, look bool, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		j := w.journeysNow(now)
 		a := traveler(w.AwayActors, tripKey{village, trip})
@@ -82,8 +83,8 @@ func TravelerThinks(village, trip, turn string, results bool, now time.Time) Com
 		if at, ok := j.answered[trip]; !ok || longestSince(at, now) >= LeaseTime || j.recalled[trip] {
 			return nil, MindNotHere
 		}
-		if !results {
-			if err := w.countTravelerTurn(a, turn, now); err != nil {
+		if !look {
+			if err := w.countTravelerTurn(a, trip+" "+turn, now); err != nil {
 				return nil, err
 			}
 		}
@@ -124,15 +125,6 @@ func (w *World) countTravelerTurn(a *Actor, turn string, now time.Time) error {
 	return nil
 }
 
-// thinksElsewhere reports whether the mind of somebody who is here is in another village: a
-// guest who is a villager. A guest who is a player has a player.
-func thinksElsewhere(a *Actor) bool { return a != nil && a.Guest != nil && isAgentNPC(a) }
-
-// ThinksElsewhere is thinksElsewhere on the snapshot.
-func (s *ActorSnapshot) ThinksElsewhere() bool {
-	return s != nil && s.Guest != nil && (s.Kind == KindNPCStateful || s.Kind == KindNPCShared)
-}
-
 // mindSilence is a guest whose mind did not answer the last time.
 type mindSilence struct {
 	since, last time.Time // the first and the last failure in a row
@@ -142,7 +134,7 @@ type mindSilence struct {
 
 // noteGuestMind keeps how the mind of a guest did in the turn that has just ended.
 func (w *World) noteGuestMind(a *Actor, result TickResult, now time.Time) {
-	if !thinksElsewhere(a) {
+	if !a.GuestIsVillager() {
 		return
 	}
 	j, key := w.journeysNow(now), a.guestKey()
@@ -174,7 +166,7 @@ func (w *World) noteGuestMind(a *Actor, result TickResult, now time.Time) {
 
 // guestMindWait is until when a guest is not woken because his mind is silent, or zero.
 func (w *World) guestMindWait(a *Actor, now time.Time) time.Time {
-	if !thinksElsewhere(a) {
+	if !a.GuestIsVillager() {
 		return time.Time{}
 	}
 	if s, ok := w.journeys.silent[a.guestKey()]; ok && now.Before(s.until) {
@@ -186,7 +178,7 @@ func (w *World) guestMindWait(a *Actor, now time.Time) time.Time {
 // tickLane is the queue for a turn of this actor. A guest has one of his own: his turns wait
 // for another village, and the people who live here must not wait for it too.
 func tickLane(w *World, a *Actor) TickLane {
-	if thinksElsewhere(a) {
+	if a.GuestIsVillager() {
 		return TickLaneGuest
 	}
 	return WarrantCycleLane(w, a.Warrants)

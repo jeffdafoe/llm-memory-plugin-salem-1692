@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
@@ -24,7 +25,7 @@ import (
 // it either.
 
 // TravelerFinder says who asks, with sim.TravelerThinks on the world's goroutine.
-type TravelerFinder func(ctx context.Context, village, trip, turn string, results bool) (sim.TravelerMind, error)
+type TravelerFinder func(ctx context.Context, village, trip, turn string, look bool) (sim.TravelerMind, error)
 
 // HomeMind answers for our villagers who are away.
 type HomeMind struct {
@@ -32,6 +33,37 @@ type HomeMind struct {
 	find      TravelerFinder
 	memory    *Registry // recall and memorize
 	validator *Validator
+
+	mu   sync.Mutex
+	open map[sim.ActorID]openTurn
+}
+
+// openTurn is the tools that one of our villagers has called in his last answer. Only what
+// these said is taken, and once. Without that the other village could write into his history
+// what it likes, and that is not counted.
+type openTurn struct {
+	trip, turn string
+	calls      map[string]bool // by id
+}
+
+// take reports whether these are the results of the tools of his last answer, and closes them.
+func (h *HomeMind) take(id sim.ActorID, call MindCall) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	is := h.open[id]
+	if len(call.Results) == 0 {
+		return true
+	}
+	if is.trip != call.Trip || is.turn != call.Turn {
+		return false
+	}
+	for _, r := range call.Results {
+		if !is.calls[r.ID] {
+			return false
+		}
+	}
+	delete(h.open, id)
+	return true
 }
 
 // NewHomeMind builds it over the same client as the harness.
@@ -43,7 +75,7 @@ func NewHomeMind(client llm.Client, searcher llm.MemorySearcher, writer llm.Memo
 	if err := errors.Join(RegisterRecall(memory, searcher), RegisterMemorize(memory, writer)); err != nil {
 		return nil, err
 	}
-	return &HomeMind{client: client, find: find, memory: memory, validator: NewValidator(memory)}, nil
+	return &HomeMind{client: client, find: find, memory: memory, validator: NewValidator(memory), open: map[sim.ActorID]openTurn{}}, nil
 }
 
 // Busy is the answer when too many calls wait already.
@@ -68,7 +100,7 @@ func (h *HomeMind) Hear(ctx context.Context, village string, body []byte) {
 		return
 	}
 	who, err := h.find(ctx, village, call.Trip, call.Turn, true)
-	if err != nil {
+	if err != nil || !h.take(who.ID, call) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, persistTimeout)
@@ -87,12 +119,11 @@ func (h *HomeMind) Answer(ctx context.Context, village string, body []byte) Mind
 	}
 	who, err := h.find(ctx, village, call.Trip, call.Turn, false)
 	if err != nil {
-		var refusal sim.MindRefusal
-		if !errors.As(err, &refusal) {
-			answer.Problem = mindFailed // the world does not answer
-			return answer
-		}
-		answer.Problem = string(refusal)
+		answer.Problem = refusalWord(err)
+		return answer
+	}
+	if !h.take(who.ID, call) {
+		answer.Problem = mindBad
 		return answer
 	}
 	resp, err := h.think(ctx, who, call)
@@ -101,11 +132,30 @@ func (h *HomeMind) Answer(ctx context.Context, village string, body []byte) Mind
 		log.Printf("handlers: the mind of %s in %s: %v", who.Self.DisplayName, who.Village, err)
 		return answer
 	}
-	for _, c := range resp.ToolCalls {
-		answer.Does = append(answer.Does, MindAct{ID: c.ID, Name: c.Name, Arguments: c.Arguments})
+	// He may have come home meanwhile, or been called home.
+	if _, err := h.find(ctx, village, call.Trip, call.Turn, true); err != nil {
+		answer.Problem = refusalWord(err)
+		return answer
 	}
+	calls := map[string]bool{}
+	for _, c := range resp.ToolCalls[:min(len(resp.ToolCalls), maxMindResults)] {
+		answer.Does = append(answer.Does, MindAct{ID: c.ID, Name: c.Name, Arguments: c.Arguments})
+		calls[c.ID] = true
+	}
+	h.mu.Lock()
+	h.open[who.ID] = openTurn{trip: call.Trip, turn: call.Turn, calls: calls}
+	h.mu.Unlock()
 	answer.Thought = strings.TrimSpace(resp.Content) != ""
 	return answer
+}
+
+// refusalWord is the word for an error of the finder.
+func refusalWord(err error) string {
+	var refusal sim.MindRefusal
+	if errors.As(err, &refusal) {
+		return string(refusal)
+	}
+	return mindFailed // the world does not answer
 }
 
 // think asks his agent until he does something, and does recall and memorize on the way. The

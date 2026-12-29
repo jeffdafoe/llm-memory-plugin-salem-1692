@@ -237,16 +237,7 @@ func TestAVillagerThinksAtHome(t *testing.T) {
 		who, guest, name, agent := goes(t, salem, beverly, home, func(a *sim.Actor) bool { return a.Kind == kind && a.VisitorState == nil && a.Coins >= 3 })
 		secrets = append(secrets, `"`+agent+`"`)
 		beverly.meets(guest)
-		beverly.eventually(name+" speaks from his own memory", func(w *sim.World) bool {
-			for _, h := range w.Huddles {
-				for _, u := range h.RecentUtterances {
-					if u.SpeakerID == guest && strings.Contains(u.Text, noteSaid) {
-						return true
-					}
-				}
-			}
-			return false
-		})
+		beverly.eventually(name+" speaks from his own memory", func(w *sim.World) bool { return saidBy(w, guest, noteSaid) })
 
 		prefix, _ := sim.MemoryPartition(kind, name)
 		asked := home.of(who)
@@ -268,6 +259,20 @@ func TestAVillagerThinksAtHome(t *testing.T) {
 			t.Errorf("the notes of %s are in %q", name, home.saved)
 		}
 		home.mu.Unlock()
+		// What his last tool said comes home too, into the same scene.
+		for late := time.Now().Add(linkPatience); ; time.Sleep(20 * time.Millisecond) {
+			home.mu.Lock()
+			kept := slices.ContainsFunc(home.kept, func(p llm.PersistRequest) bool {
+				return p.Model == agent && p.SceneID == first.SceneID && p.Results[0].ID == "call_speak"
+			})
+			home.mu.Unlock()
+			if kept {
+				break
+			}
+			if time.Now().After(late) {
+				t.Fatalf("what the last tool said to %s is not in his history: %+v", name, home.kept)
+			}
+		}
 	}
 
 	if !line.has("mind_answer") || !line.has(noteSaid) {
@@ -335,46 +340,87 @@ func (m *hostsModel) Complete(ctx context.Context, req llm.Request) (llm.Respons
 	return m.promptReader.Complete(ctx, req)
 }
 
-// The home stops while it works on a call (M2, M3). The turn in Beverly ends then, and does not
-// wait for the 90 seconds, so nobody there waits for him.
-func TestAMindWhoseHomeStops(t *testing.T) {
+// What can happen while the home works on a call. The turn in Beverly ends then, and does not
+// wait for the 90 seconds, so nobody there waits for him. The answer that the agent gives later
+// is not heard there.
+func TestAMindOnTheWay(t *testing.T) {
 	t.Parallel()
-	two := newTwoVillages(t)
-	home := &travelersHome{
-		promptReader: promptReader{kinds: map[string]int{}, spoken: map[string]int{}}, travels: map[string]bool{},
-		slow: make(chan struct{}), began: make(chan struct{}, 100),
+	for name, c := range map[string]struct {
+		happens func(*testing.T, twoVillages, *connected, sim.ActorID)
+		ends    bool // at once, or with the answer
+	}{
+		"the home stops (M3)": {func(_ *testing.T, _ twoVillages, salem *connected, _ sim.ActorID) { salem.stop() }, true},
+		"the road is another one (M2)": {func(t *testing.T, two twoVillages, _ *connected, _ sim.ActorID) {
+			two.command(func() (string, error) { return two.store.PartRoad(t.Context(), "Salem", "Beverly") })
+			two.command(func() (string, error) { return two.store.JoinRoad(t.Context(), "Salem", "Beverly") })
+		}, true},
+		"he is called home (M9)": {func(_ *testing.T, _ twoVillages, salem *connected, who sim.ActorID) {
+			ask(salem, func(w *sim.World) (bool, error) { _, err := sim.BringBack(who, time.Now()).Fn(w); return true, err })
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			two := newTwoVillages(t)
+			home := &travelersHome{
+				promptReader: promptReader{kinds: map[string]int{}, spoken: map[string]int{}}, travels: map[string]bool{},
+				slow: make(chan struct{}), began: make(chan struct{}, 100),
+			}
+			salem := startVillageWith(t, two.salemDSN, two.url, two.keys["Salem"], home)
+			beverly := startVillage(t, two.beverlyDSN, two.url, two.keys["Beverly"])
+			salem.untilWorldKnows(beverly.id, true)
+			beverly.untilWorldKnows(salem.id, true)
+			salem.putSign(beverly.id)
+			beverly.putSign(salem.id)
+			who, guest, _, _ := goes(t, salem, beverly, home, func(a *sim.Actor) bool { return a.Kind == sim.KindNPCStateful && a.Coins >= 3 })
+			beverly.meets(guest)
+			<-home.began
+			thinks := func(w *sim.World) bool { return w.Actors[guest] != nil && w.Actors[guest].TickInFlight }
+			if !ask(beverly, func(w *sim.World) (bool, error) { return thinks(w), nil }) {
+				t.Fatal("no turn of his is on its way")
+			}
+			at := time.Now()
+			c.happens(t, two, salem, who)
+			if c.ends {
+				beverly.eventually("his turn ends", func(w *sim.World) bool { return !thinks(w) })
+				if took := time.Since(at); took > 30*time.Second {
+					t.Errorf("it took %s", took)
+				}
+			}
+			close(home.slow)
+			beverly.eventually("his turn ends", func(w *sim.World) bool { return !thinks(w) })
+			if ask(beverly, func(w *sim.World) (bool, error) { return saidBy(w, guest, noteSaid), nil }) {
+				t.Error("the answer was heard")
+			}
+		})
 	}
-	salem := startVillageWith(t, two.salemDSN, two.url, two.keys["Salem"], home)
-	beverly := startVillage(t, two.beverlyDSN, two.url, two.keys["Beverly"])
-	salem.untilWorldKnows(beverly.id, true)
-	beverly.untilWorldKnows(salem.id, true)
-	salem.putSign(beverly.id)
-	beverly.putSign(salem.id)
-	_, guest, _, _ := goes(t, salem, beverly, home, func(a *sim.Actor) bool { return a.Kind == sim.KindNPCStateful && a.Coins >= 3 })
-	beverly.meets(guest)
-	<-home.began
-	thinks := func(w *sim.World) bool { return w.Actors[guest] != nil && w.Actors[guest].TickInFlight }
-	if !ask(beverly, func(w *sim.World) (bool, error) { return thinks(w), nil }) {
-		t.Fatal("no turn of his is on its way")
+}
+
+// saidBy reports whether somebody has said something with this word in it.
+func saidBy(w *sim.World, who sim.ActorID, word string) bool {
+	for _, h := range w.Huddles {
+		for _, u := range h.RecentUtterances {
+			if u.SpeakerID == who && strings.Contains(u.Text, word) {
+				return true
+			}
+		}
 	}
-	at := time.Now()
-	salem.stop()
-	beverly.eventually("his turn ends", func(w *sim.World) bool { return !thinks(w) })
-	if took := time.Since(at); took > 30*time.Second {
-		t.Errorf("it took %s", took)
-	}
+	return false
 }
 
 // The first answer of the village that was asked counts, and nothing else (M4, M5, M6).
 func TestMindKeeper_Answers(t *testing.T) {
 	k := &mindKeeper{waiting: map[string]waitingMind{}, lines: map[mindLine][]mindMessage{}}
-	w := waitingMind{village: "salem", answer: make(chan handlers.MindAnswer, 1)}
+	w := waitingMind{village: "salem", session: "s", answer: make(chan handlers.MindAnswer, 1)}
 	k.waiting["1"] = w
+	session := "s"
 	say := func(id, from, body string) {
-		k.answered(t.Context(), wire.Message{ID: id, From: from, Body: json.RawMessage(body)})
+		k.answered(t.Context(), wire.Message{ID: id, From: from, Session: session, Body: json.RawMessage(body)})
 	}
 	say("1", "ipswich", `{"turn":"wrong"}`)
 	say("2", "salem", `{"turn":"wrong"}`)
+	session = "another"
+	say("1", "salem", `{"turn":"wrong"}`)
+	session = "s"
 	select {
 	case a := <-w.answer:
 		t.Fatalf("%+v", a)
@@ -394,9 +440,9 @@ func TestMindKeeper_Answers(t *testing.T) {
 	// One that cannot be read, and one that the coordinator did not take.
 	for id, end := range map[string]func(){
 		"3": func() { say("3", "salem", `[]`) },
-		"4": func() { k.end("4", "salem", nil) },
+		"4": func() { k.end("4", "salem", "", nil) },
 	} {
-		w := waitingMind{village: "salem", answer: make(chan handlers.MindAnswer, 1)}
+		w := waitingMind{village: "salem", session: "s", answer: make(chan handlers.MindAnswer, 1)}
 		k.waiting[id] = w
 		end()
 		if a, ok := <-w.answer; ok {

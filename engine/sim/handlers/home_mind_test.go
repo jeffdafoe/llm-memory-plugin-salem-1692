@@ -228,20 +228,74 @@ func TestHomeMind_Memory(t *testing.T) {
 	})
 }
 
+// Only what the tools of his last answer said is taken, and once. All else would be a way for
+// the other village to write into his history without a count.
 func TestHomeMind_WhatHisToolsSaid(t *testing.T) {
-	h, book := homeOf(t, away(sim.KindNPCStateful), does("", `done {}`))
-	call := firstCall()
-	call.Reads, call.Results = "", []MindResult{{ID: "call_1", Says: "[ok]"}}
-	answers(t, h, call)
-	if m := book.Requests()[0].Messages; len(m) != 1 || m[0].Role != llm.RoleTool || m[0].ToolCallID != "call_1" {
+	said := func(turn, id string) MindCall {
+		c := firstCall()
+		if turn != "" {
+			c.Turn = turn
+		}
+		c.Reads, c.Results = "", []MindResult{{ID: id, Says: "[ok]"}}
+		return c
+	}
+	const other = "55555555-5555-4555-8555-555555555555"
+	hear := func(h *HomeMind, village string, c MindCall) {
+		body, _ := json.Marshal(c)
+		h.Hear(t.Context(), village, body)
+	}
+	h, book := homeOf(t, away(sim.KindNPCStateful), does("", speaks), does("", `done {}`), does("", speaks))
+	if a := answers(t, h, said("", "call_speak_a")); a.Problem != mindBad {
+		t.Errorf("results before any answer: %+v", a)
+	}
+	answers(t, h, firstCall())
+	for name, c := range map[string]MindCall{"another tool": said("", "call_x"), "another turn": said(other, "call_speak_a")} {
+		if a := answers(t, h, c); a.Problem != mindBad {
+			t.Errorf("%s: %+v", name, a)
+		}
+		hear(h, "beverly", c)
+	}
+	if book.CallCount() != 1 || len(book.PersistRequests()) != 0 {
+		t.Errorf("%d calls, %d in his history", book.CallCount(), len(book.PersistRequests()))
+	}
+	if a := answers(t, h, said("", "call_speak_a")); a.names() != "done" {
+		t.Errorf("%+v", a)
+	}
+	if m := book.Requests()[1].Messages; len(m) != 1 || m[0].Role != llm.RoleTool || m[0].ToolCallID != "call_speak_a" {
 		t.Errorf("%+v", m)
 	}
-	body, _ := json.Marshal(MindCall{Trip: awayTrip, Turn: call.Turn, Results: []MindResult{{ID: "call_2", Says: "bye"}}})
-	h.Hear(t.Context(), "ipswich", body)
+	hear(h, "beverly", said("", "call_speak_a"))
+	hear(h, "ipswich", said("", "call_done_a"))
 	h.Hear(t.Context(), "beverly", []byte("{"))
-	h.Hear(t.Context(), "beverly", body)
-	if p := book.PersistRequests(); len(p) != 1 || p[0].Results[0].ID != "call_2" || p[0].SceneID != book.Requests()[0].SceneID || p[0].Model != agentWord {
+	if len(book.PersistRequests()) != 0 {
+		t.Errorf("in his history: %+v", book.PersistRequests())
+	}
+	hear(h, "beverly", said("", "call_done_a"))
+	hear(h, "beverly", said("", "call_done_a"))
+	if p := book.PersistRequests(); len(p) != 1 || p[0].Results[0].ID != "call_done_a" || p[0].SceneID != book.Requests()[0].SceneID || p[0].Model != agentWord {
 		t.Errorf("%+v", p)
+	}
+}
+
+// He comes home, or is called home, while his agent thinks (M8, M9). Nothing goes out then. A
+// note that he made stays where it is.
+func TestHomeMind_HeIsNotThereAnyMore(t *testing.T) {
+	h, book := homeOf(t, away(sim.KindNPCStateful), does("", `memorize {"topic":"a","body":"b"}`), does("", speaks))
+	find, looks := h.find, 0
+	h.find = func(ctx context.Context, village, trip, turn string, look bool) (sim.TravelerMind, error) {
+		if looks++; looks > 1 {
+			if !look {
+				t.Error("the second look is counted as a turn")
+			}
+			return sim.TravelerMind{}, sim.MindNotHere
+		}
+		return find(ctx, village, trip, turn, look)
+	}
+	if a := answers(t, h, firstCall()); a.Problem != string(sim.MindNotHere) || a.Does != nil || a.Thought {
+		t.Errorf("%+v", a)
+	}
+	if len(book.saved) != 1 {
+		t.Errorf("%q", book.saved)
 	}
 }
 

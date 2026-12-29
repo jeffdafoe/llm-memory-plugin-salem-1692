@@ -110,7 +110,7 @@ func TestTravelerThinks_HowOften(t *testing.T) { // M10, M17
 	// The next trip of the same day goes on with the count, and the next day begins it again.
 	a.Away.Trip.ID = testIpswichID
 	w.journeys.answered[testIpswichID] = now
-	if _, err := TravelerThinks(testBeverlyID, testIpswichID, "five", false, now).Fn(w); !errors.Is(err, MindNoTurns) {
+	if _, err := TravelerThinks(testBeverlyID, testIpswichID, "three", false, now).Fn(w); !errors.Is(err, MindNoTurns) {
 		t.Errorf("another trip on the same day: %v", err)
 	}
 	tomorrow := *w.Published()

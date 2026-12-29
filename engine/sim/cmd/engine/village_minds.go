@@ -44,7 +44,7 @@ type mindKeeper struct {
 }
 
 type waitingMind struct {
-	village string
+	village, session string
 	// answer has room for one value, and is closed when none will come.
 	answer chan handlers.MindAnswer
 }
@@ -61,9 +61,9 @@ type mindMessage struct {
 }
 
 func newMindKeeper(world *sim.World, link *villagelink.Link, client llm.Client, searcher llm.MemorySearcher, writer llm.MemoryWriter) (*mindKeeper, error) {
-	find := func(ctx context.Context, village, trip, turn string, results bool) (sim.TravelerMind, error) {
+	find := func(ctx context.Context, village, trip, turn string, look bool) (sim.TravelerMind, error) {
 		res, err := world.SendContext(ctx, atItsTurn(func(now time.Time) sim.Command {
-			return sim.TravelerThinks(village, trip, turn, results, now)
+			return sim.TravelerThinks(village, trip, turn, look, now)
 		}))
 		if err != nil {
 			return sim.TravelerMind{}, err
@@ -78,7 +78,7 @@ func newMindKeeper(world *sim.World, link *villagelink.Link, client llm.Client, 
 	link.Handle(wire.MindCall, k.called)
 	link.Handle(wire.MindResults, k.called)
 	link.Handle(wire.MindAnswer, k.answered)
-	link.OnRefused(func(_ context.Context, r wire.Refused) { k.end(r.ID, r.To, nil) })
+	link.OnRefused(func(_ context.Context, r wire.Refused) { k.end(r.ID, r.To, "", nil) })
 	return k, nil
 }
 
@@ -86,12 +86,15 @@ func newMindKeeper(world *sim.World, link *villagelink.Link, client llm.Client, 
 func (k *mindKeeper) Ask(ctx context.Context, village string, call handlers.MindCall) (handlers.MindAnswer, error) {
 	status, changed := k.link.Status()
 	session := openSession(status, village)
-	mine := waitingMind{village: village, answer: make(chan handlers.MindAnswer, 1)}
+	mine := waitingMind{village: village, session: session, answer: make(chan handlers.MindAnswer, 1)}
 	// Under the lock, or the answer could be here before anybody waits for it.
 	k.mu.Lock()
-	id, err := k.link.Send(village, wire.MindCall, call)
+	id, err := k.link.SendIn(village, session, wire.MindCall, call)
 	if err != nil {
 		k.mu.Unlock()
+		if errors.Is(err, villagelink.ErrTooBig) {
+			return k.home.TooBig(handlers.MindAnswer{}), nil
+		}
 		return handlers.MindAnswer{}, err
 	}
 	k.waiting[id] = mine
@@ -112,7 +115,7 @@ func (k *mindKeeper) Ask(ctx context.Context, village string, call handlers.Mind
 			return handlers.MindAnswer{}, ctx.Err()
 		case <-changed:
 			// With a new session of the road, all that was on its way is lost.
-			if status, changed = k.link.Status(); session == "" || openSession(status, village) != session {
+			if status, changed = k.link.Status(); openSession(status, village) != session {
 				return handlers.MindAnswer{}, errNoAnswer
 			}
 		}
@@ -136,18 +139,19 @@ func (k *mindKeeper) Tell(village string, call handlers.MindCall) {
 func (k *mindKeeper) answered(_ context.Context, m wire.Message) {
 	var answer handlers.MindAnswer
 	if json.Unmarshal(m.Body, &answer) != nil {
-		k.end(m.ID, m.From, nil)
+		k.end(m.ID, m.From, m.Session, nil)
 		return
 	}
-	k.end(m.ID, m.From, &answer)
+	k.end(m.ID, m.From, m.Session, &answer)
 }
 
-// end gives an answer to whoever waits for it, once. nil: there is none.
-func (k *mindKeeper) end(id, village string, answer *handlers.MindAnswer) {
+// end gives an answer to whoever waits for it, once. nil: there is none. session is that of the
+// answer, or "" if the coordinator says it.
+func (k *mindKeeper) end(id, village, session string, answer *handlers.MindAnswer) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	w, ok := k.waiting[id]
-	if !ok || w.village != village {
+	if !ok || w.village != village || session != "" && session != w.session {
 		return // too late, a second time, or from somebody who was not asked
 	}
 	delete(k.waiting, id)

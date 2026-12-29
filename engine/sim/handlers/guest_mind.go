@@ -41,7 +41,7 @@ type guestMind struct {
 // mindFor is the client for a turn of this actor, and the name under which it is logged. end
 // must be called when the turn is over.
 func (h *Harness) mindFor(ctx context.Context, w *sim.World, job tickJob, actor *sim.ActorSnapshot) (client llm.Client, model string, end func()) {
-	if !actor.ThinksElsewhere() || h.mindRoad == nil {
+	if !actor.GuestIsVillager() {
 		return h.client, actor.LLMAgent, func() {}
 	}
 	turn, end := context.WithTimeout(ctx, guestTurnLasts)
@@ -53,8 +53,12 @@ func (h *Harness) mindFor(ctx context.Context, w *sim.World, job tickJob, actor 
 
 // Complete implements llm.Client.
 func (m guestMind) Complete(ctx context.Context, req llm.Request) (llm.Response, error) {
+	gone := &llm.Error{Class: llm.ErrorTransport, Message: errGuestGone.Error(), Cause: errGuestGone}
 	if !m.here() {
-		return llm.Response{}, &llm.Error{Class: llm.ErrorTransport, Message: errGuestGone.Error(), Cause: errGuestGone}
+		return llm.Response{}, gone
+	}
+	if m.road == nil {
+		return llm.Response{}, &llm.Error{Class: llm.ErrorTransport, Message: "this village has no link to his home"}
 	}
 	call := MindCall{
 		Trip: m.guest.Trip, Turn: req.SceneID, Talk: req.ConversationID,
@@ -80,6 +84,8 @@ func (m guestMind) Complete(ctx context.Context, req llm.Request) (llm.Response,
 	switch {
 	case ctx.Err() != nil:
 		return llm.Response{}, &llm.Error{Class: llm.ErrorContextCancelled, Message: "the engine stops", Cause: ctx.Err()}
+	case !m.here():
+		return llm.Response{}, gone
 	case err != nil:
 		return llm.Response{}, &llm.Error{Class: llm.ErrorTransport, Message: "his home did not answer: " + err.Error()}
 	case answer.Problem != "":
@@ -115,6 +121,9 @@ var mindProblems = map[string]llm.ErrorClass{
 // PersistToolResults implements llm.ToolResultPersister. Nobody waits for it: if it is lost,
 // memory-api writes that there is no result.
 func (m guestMind) PersistToolResults(_ context.Context, req llm.PersistRequest) error {
+	if m.road == nil {
+		return nil
+	}
 	call := MindCall{Trip: m.guest.Trip, Turn: req.SceneID, Talk: req.ConversationID}
 	for _, r := range req.Results {
 		call.Results = append(call.Results, MindResult{ID: r.ID, Says: r.Content})

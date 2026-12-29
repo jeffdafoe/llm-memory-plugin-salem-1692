@@ -34,7 +34,7 @@ const maxNearbyNameUnits = 100
 // included. The result is in PeerID order, like SurroundingsView.HuddleMembers,
 // so the same company always gives the same prompt.
 func buildNearbyPeople(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot, members []HuddleMember) []string {
-	if snap == nil || a == nil || a.Kind != sim.KindNPCStateful && !a.ThinksElsewhere() {
+	if snap == nil || a == nil || a.Kind != sim.KindNPCStateful && !a.GuestIsVillager() {
 		return nil
 	}
 	known := make([]HuddleMember, 0, len(members))

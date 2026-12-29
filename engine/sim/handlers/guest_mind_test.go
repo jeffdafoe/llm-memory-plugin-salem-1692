@@ -9,6 +9,7 @@ import (
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/mem"
 )
 
 // fakeRoad is a home that gives one answer.
@@ -82,6 +83,7 @@ func TestGuestMind_NoAnswer(t *testing.T) {
 		"later":                   {fakeRoad{answer: MindAnswer{Problem: string(sim.MindLater)}}, llm.ErrorRateLimited},
 		"not here":                {fakeRoad{answer: MindAnswer{Problem: string(sim.MindNotHere)}}, llm.ErrorTransport},
 		"a word that is new":      {fakeRoad{answer: MindAnswer{Problem: "asleep"}}, llm.ErrorTransport},
+		"too big for the road":    {fakeRoad{answer: MindAnswer{Problem: mindTooBig}}, llm.ErrorTooLarge},
 		"for another turn":        {fakeRoad{answer: MindAnswer{Trip: awayTrip, Turn: "turn-0"}}, llm.ErrorMalformed},
 		"for another trip":        {fakeRoad{answer: MindAnswer{Trip: "x", Turn: "turn-1"}}, llm.ErrorMalformed},
 		"a tool with a bad name":  {fakeRoad{answer: act("c1", "Speak\nnow", `{}`)}, llm.ErrorMalformed}, // M20
@@ -118,7 +120,7 @@ func TestMindFor(t *testing.T) {
 		"lives here":             {sim.ActorSnapshot{Kind: sim.KindNPCShared, LLMAgent: "salem-vendor"}, road, true},
 		"a guest":                {sim.ActorSnapshot{Kind: sim.KindNPCShared, Guest: guest}, road, false},
 		"a player who visits":    {sim.ActorSnapshot{Kind: sim.KindPC, Guest: guest}, road, true},
-		"a guest without a link": {sim.ActorSnapshot{Kind: sim.KindNPCShared, Guest: guest}, nil, true},
+		"a guest without a link": {sim.ActorSnapshot{Kind: sim.KindNPCShared, Guest: guest}, nil, false},
 	} {
 		h := &Harness{client: own, mindRoad: c.road}
 		client, model, end := h.mindFor(t.Context(), nil, tickJob{}, &c.actor)
@@ -127,4 +129,71 @@ func TestMindFor(t *testing.T) {
 			t.Errorf("%s: thinks here: %v, as %q", name, here, model)
 		}
 	}
+}
+
+// nearRoad is the mind of a guest without another village: this model answers for him.
+type nearRoad struct{ model llm.Client }
+
+func (r nearRoad) Ask(ctx context.Context, _ string, c MindCall) (MindAnswer, error) {
+	req := llm.Request{SceneID: c.Turn, EphemeralContext: c.Scene, NearbyPeople: c.Near, Messages: []llm.Message{{Role: llm.RoleUser, Content: c.Reads}}}
+	if len(c.Results) > 0 {
+		req.Messages = nil
+		for _, res := range c.Results {
+			req.Messages = append(req.Messages, toolResultMsg(res.ID, res.Says))
+		}
+	}
+	for _, t := range c.Tools {
+		req.Tools = append(req.Tools, llm.ToolSpec{Name: t.Name, Description: t.About, Schema: t.Schema})
+	}
+	resp, err := r.model.Complete(ctx, req)
+	a := MindAnswer{Trip: c.Trip, Turn: c.Turn, Thought: resp.Content != ""}
+	for _, call := range resp.ToolCalls {
+		a.Does = append(a.Does, MindAct{ID: call.ID, Name: call.Name, Arguments: call.Arguments})
+	}
+	return a, err
+}
+
+func (r nearRoad) Tell(_ string, c MindCall) {
+	if keeps, ok := r.model.(llm.ToolResultPersister); ok {
+		_ = keeps.PersistToolResults(context.Background(), llm.PersistRequest{Model: hisHome, SceneID: c.Turn, Results: toolResults(c.Results)})
+	}
+}
+
+// Without a link nobody is asked, and least of all the host's own model.
+func TestGuestMind_NoLink(t *testing.T) {
+	own := llm.NewFakeClient()
+	h := &Harness{client: own}
+	client, model, end := h.mindFor(t.Context(), worldWithAttempt(t), tickJob{actorID: "g", attemptID: "a"}, &sim.ActorSnapshot{Kind: sim.KindNPCShared, Guest: &sim.GuestMark{}})
+	defer end()
+	if _, err := client.Complete(t.Context(), guestRequest); llm.Classify(err) != llm.ErrorTransport {
+		t.Errorf("%v", err)
+	}
+	if err := client.(llm.ToolResultPersister).PersistToolResults(t.Context(), llm.PersistRequest{}); err != nil {
+		t.Error(err)
+	}
+	if own.CallCount() != 0 || model != hisHome {
+		t.Errorf("the host's model was asked %d times, as %q", own.CallCount(), model)
+	}
+}
+
+// worldWithAttempt has the guest "g" in the turn "a".
+func worldWithAttempt(t *testing.T) *sim.World {
+	t.Helper()
+	repo, handles := mem.NewRepository()
+	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{"g": {ID: "g", Kind: sim.KindNPCShared}})
+	w, err := sim.LoadWorld(t.Context(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go w.Run(t.Context())
+	if _, err := w.Send(sim.Command{Fn: func(w *sim.World) (any, error) {
+		w.Actors["g"].TickInFlight, w.Actors["g"].TickAttemptID = true, "a"
+		return nil, nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Send(sim.Command{Fn: func(*sim.World) (any, error) { return nil, nil }}); err != nil {
+		t.Fatal(err)
+	}
+	return w
 }

@@ -83,7 +83,7 @@ func runGiftTurn(t *testing.T, w *sim.World, actor sim.ActorID, wrap func(*llm.F
 		script = append(script, llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{c}}})
 	}
 	client := llm.NewFakeClient(script...)
-	h, err := NewHarness(HarnessConfig{Client: wrap(client), Registry: r})
+	h, err := NewHarness(HarnessConfig{Client: wrap(client), MindRoad: nearRoad{wrap(client)}, Registry: r})
 	if err != nil {
 		t.Fatal(err)
 	}
