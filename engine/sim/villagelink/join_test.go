@@ -531,6 +531,11 @@ func TestLeave(t *testing.T) {
 		t.Errorf("it is %s", l.state())
 	}
 	second = nil
+	l.between = func(context.Context) (Between, error) { return Between{}, context.DeadlineExceeded }
+	if err := l.Leave(t.Context()); err == nil || l.state() != Joined {
+		t.Errorf("the world does not answer: %v, and it is %s", err, l.state())
+	}
+	l.between = func(context.Context) (Between, error) { return Between{}, nil }
 	must(t, l.Leave(t.Context()))
 	gone("left", o.url)
 	if _, err := l.Send(beverly, "talk", 1); err != ErrImpassable {

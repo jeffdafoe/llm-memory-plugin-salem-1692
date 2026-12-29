@@ -29,8 +29,9 @@ const (
 	// askAgainAfter is how long an admin waits after a refusal. It is a rule of this engine
 	// alone, so that nobody nags.
 	askAgainAfter = 24 * time.Hour
-	// settingPatience is how long Run waits for the world to take the setting.
-	settingPatience = 10 * time.Second
+	// worldPatience is how long Run waits for the world, to take the setting or to say who is
+	// between two villages. A world that stands still must not hold up all other orders.
+	worldPatience = 10 * time.Second
 )
 
 // Why an order is not carried out. The words are for the admin.
@@ -285,9 +286,11 @@ func (l *Link) nobodyBetween(ctx context.Context) error {
 	if l.between == nil {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, worldPatience)
+	defer cancel()
 	b, err := l.between(ctx)
 	if err != nil {
-		return err
+		return err // nobody knows it, so the village stays
 	}
 	if len(b.Away)+len(b.Guests) > 0 {
 		return ErrTravelers{b}
@@ -340,7 +343,7 @@ func (l *Link) tellSetting(ctx context.Context) {
 	if l.onAddress == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, settingPatience)
+	ctx, cancel := context.WithTimeout(ctx, worldPatience)
 	defer cancel()
 	if err := l.onAddress(ctx, l.member.Address); err != nil {
 		log.Printf("village link: the setting coordinator_address is not written now: %v", err)
