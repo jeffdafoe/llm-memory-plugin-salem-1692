@@ -316,6 +316,24 @@ func TestListsThatGetLost(t *testing.T) {
 			t.Errorf("he is asked for %d times in three minutes", n)
 		}
 	})
+	t.Run("there is room for the first piece only", func(t *testing.T) {
+		c := newCrowd(t, 1200)
+		at, n := time.Time{}, 0
+		c.lose = func(_ string, m JourneyMessage) bool {
+			if m.Kind != journeyLease {
+				return false
+			}
+			if !c.now.Equal(at) {
+				at, n = c.now, 0
+			}
+			n++
+			return n > 1
+		}
+		c.pass(time.Minute)
+		c.are("after a minute", 1200, 0, 0, 0)
+		c.pass(time.Hour)
+		c.are("after an hour", 1200, 0, 0, 0)
+	})
 	t.Run("N3 everything comes twice", func(t *testing.T) {
 		c := newCrowd(t, 700)
 		c.twice = true

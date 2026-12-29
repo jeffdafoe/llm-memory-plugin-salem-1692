@@ -44,8 +44,8 @@ const (
 	// break everything is due in one moment. What does not go out now is said later: whoever has
 	// waited longest goes first, so everybody has his turn.
 	//
-	// The pieces for one village go out together. So one with more than 10,000 guests goes alone,
-	// and over the limit.
+	// The pieces for one village go out together. So one with more than 10,000 guests goes before
+	// the others, and over the limit.
 	listsAtOnce            = 20
 	goodsAtOnce            = 20
 	singlesAtOnce          = 20 // messages about one person
@@ -135,6 +135,11 @@ func (w *World) sayLists(guests map[string]*hereFrom, now time.Time, step *Journ
 			continue // the next time, and then before the others
 		}
 		said += pieces
+		// Whoever has the oldest lease goes first. If there is no room for the end of a long list,
+		// it is not the same people who miss it each time.
+		slices.SortStableFunc(trips, func(a, b string) int {
+			return j.leases[tripKey{village, a}].Compare(j.leases[tripKey{village, b}])
+		})
 		j.listed[village] = now
 		delete(j.askNow, village)
 		for piece := range slices.Chunk(trips, linesInList) {
