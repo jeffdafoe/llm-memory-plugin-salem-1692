@@ -287,6 +287,7 @@ func SetRoadSign(id VillageObjectID, villageIDs []string, move bool, now time.Ti
 		if len(villageIDs) > MaxSignVillages {
 			return nil, fmt.Errorf("%w: at most %d villages", ErrBadSignVillages, MaxSignVillages)
 		}
+		list := w.VillageList()
 		var leads []string
 		for _, raw := range villageIDs {
 			village, err := ParseVillageID(raw)
@@ -298,10 +299,9 @@ func SetRoadSign(id VillageObjectID, villageIDs []string, move bool, now time.Ti
 			case slices.Contains(leads, village):
 				return nil, fmt.Errorf("%w: %s is named twice", ErrBadSignVillages, village)
 			}
-			// What a sign leads to already may stay, or one could not take another village off
-			// that sign.
-			_, known := w.KnownVillages[village]
-			if _, found, isList := w.listed(village); isList && !found && !known && !slices.Contains(o.LeadsTo, village) {
+			// Where one of our signs leads already, one may lead further. Or nobody could take
+			// another village off that sign, or move it.
+			if _, listed := list[village]; list != nil && !listed && len(w.signsTo(village)) == 0 {
 				return nil, &UnknownVillageError{village}
 			}
 			leads = append(leads, village)
@@ -324,8 +324,7 @@ func SetRoadSign(id VillageObjectID, villageIDs []string, move bool, now time.Ti
 				if next == nil {
 					next = map[string]KnownVillage{}
 				}
-				listed, _, _ := w.listed(village)
-				next[village] = KnownVillage{Name: listed.Name, NoRoad: true}
+				next[village] = KnownVillage{Name: list[village].Name, NoRoad: true}
 				w.KnownVillages = next
 			}
 		}

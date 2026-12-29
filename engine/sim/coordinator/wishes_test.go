@@ -1,10 +1,13 @@
 package coordinator
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -350,49 +353,182 @@ func TestSignsToNobody(t *testing.T) {
 	s.stored("Lynn>Salem Salem-Lynn/signs Salem>Lynn")
 }
 
-// A village that changes its signs all the time is stored a few times, and then rarely; the
-// last list counts. Its messages do not wait for the database.
+// A village that changes its signs all the time is stored ten times, and then once a minute.
+// The others do not wait for that, and it is the last list that counts.
 func TestSignsHaveALimit(t *testing.T) {
+	l := defaultLimits
+	h, a, b, c := testHub(l)
+	for _, l := range []*link{a, b, c} {
+		l.keyHash, l.village.KeyHash = []byte(l.id), []byte(l.id)
+	}
+	now := time.Unix(1000, 0)
+	var fails error // of the database
+	next := func() string {
+		job, wait := h.nextWishes(now)
+		if job == nil {
+			return wait.String()
+		}
+		h.triedWishes(job, fails, now)
+		return fmt.Sprint(job.row.Name, " ", len(job.to))
+	}
+	if got := next(); got != "1h0m0s" {
+		t.Errorf("nobody has said anything: %s", got)
+	}
+	signs := func(l *link, n int) {
+		h.wished(l, wire.Wishes{Villages: []string{salemID, beverlyID, lynnID}[1 : 1+n]})
+	}
+	for i := range 11 { // ten and the one that has to wait for the next
+		signs(a, 1+i%2)
+		if got, want := next(), fmt.Sprint("Salem ", 1+i%2); got != want {
+			t.Errorf("change %d: %s, want %s", i, got, want)
+		}
+	}
+	for i := range 50 {
+		signs(a, i%2)
+	}
+	signs(a, 0)
+	if got := next(); got != "1m0s" {
+		t.Errorf("after eleven changes: %s", got)
+	}
+	signs(b, 2)
+	if got := next(); got != "Beverly 1" { // the second one is itself
+		t.Errorf("another village: %s", got)
+	}
+	now = now.Add(time.Minute)
+	if got := next(); got != "Salem 0" {
+		t.Errorf("a minute later: %s", got)
+	}
+	if got := next(); got != "1h0m0s" {
+		t.Errorf("all is stored: %s", got)
+	}
+	// What the database did not take does not count. It is tried again after ten seconds.
+	fails = errors.New("the database is gone")
+	signs(c, 1)
+	for range 30 {
+		if got := next(); got != "Lynn 1" {
+			t.Fatalf("while the database is gone: %s", got)
+		}
+		if got := next(); got != "10s" {
+			t.Fatalf("after a failure: %s", got)
+		}
+		now = now.Add(10 * time.Second)
+	}
+	fails = nil
+	if got := next(); got != "Lynn 1" {
+		t.Errorf("the database is back: %s", got)
+	}
+	signs(c, 0)
+	if got := next(); got != "Lynn 0" {
+		t.Errorf("and the next change: %s", got)
+	}
+}
+
+// The same on the running service.
+func TestTheLastListCounts(t *testing.T) {
 	t.Parallel()
-	s := startApart(t, func(l *limits) { l.wishCost, l.wishBurst, l.reportCost = 2, 4, 0 }) // two at once, then one in two seconds
-	salem, beverly := s.twoConnected()
+	s := startApart(t, func(l *limits) { l.wishCost, l.wishBurst, l.reportCost = 1, 2, 0 })
+	salem, _ := s.twoConnected()
 	salem.sees("Beverly+")
-	beverly.sees("Salem+")
+	for range 20 {
+		salem.signsTo("Beverly")
+		salem.signsTo()
+	}
 	salem.signsTo("Beverly")
 	s.stored("Salem>Beverly")
 	salem.signsTo()
 	s.stored("")
-	salem.signsTo("Beverly") // the third, which must be the last without a wait
-	began := time.Now()
-	s.stored("Salem>Beverly")
-	for range 20 {
-		salem.signsTo()
-		salem.signsTo("Beverly")
-	}
-	salem.signsTo()
-	s.stored("")
-	if took := time.Since(began); took < time.Second {
-		t.Errorf("a fourth change after %s", took)
-	}
+}
 
+// blocked holds the lock that each change needs, until the test calls free. failed waits until
+// one more write of this village was given up.
+func (s *service) blocked(name string) (failed, free func()) {
+	s.t.Helper()
+	tx, err := s.store.pool.Begin(s.t.Context())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	free = sync.OnceFunc(func() { _ = tx.Rollback(context.Background()) })
+	s.t.Cleanup(free) // or the end of a test that fails would wait for the lock
+	if _, err := tx.Exec(s.t.Context(), `SELECT stamp FROM state FOR UPDATE`); err != nil {
+		s.t.Fatal(err)
+	}
+	// Nothing can be stored now, so again changes only with a failure.
+	again := func() (at time.Time) {
+		s.hub.mu.Lock()
+		defer s.hub.mu.Unlock()
+		for _, v := range s.hub.villages {
+			if v.Name == name {
+				at = v.again
+			}
+		}
+		return at
+	}
+	return func() {
+		s.t.Helper()
+		before := again()
+		s.eventually("a write is given up", func() bool { return !again().Equal(before) })
+	}, free
+}
+
+// While the database does not take the wishes, the messages go on. The write is given up and
+// tried again, without another word of the village.
+func TestTheDatabaseIsSlowForSigns(t *testing.T) {
+	t.Parallel()
+	s := startApart(t, func(l *limits) { l.wishWrite, l.wishRetry = 300*time.Millisecond, 10*time.Millisecond })
+	salem, beverly := s.twoConnected()
 	s.join("Salem", "Beverly")
 	salem.untilOpen("Beverly")
-	tx, err := s.store.pool.Begin(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tx.Exec(t.Context(), `SELECT stamp FROM state FOR UPDATE`); err != nil { // nothing can be stored
-		t.Fatal(err)
-	}
+	failed, free := s.blocked("Beverly")
 	beverly.signsTo("Salem")
+	failed()
 	salem.send(salem.roads["Beverly"], `"hello"`)
 	if m := beverly.getsMessage(); string(m.Body) != `"hello"` {
 		t.Errorf("Beverly got %s", m.Body)
 	}
-	if err := tx.Rollback(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	failed()
+	free()
 	s.stored("Beverly>Salem Salem-Beverly/command")
+}
+
+// A list that waits is stored also when its village has gone. One that came with an old key
+// is not.
+func TestAVillageGoesBeforeItsSignsAreStored(t *testing.T) {
+	t.Parallel()
+	s := startApart(t, func(l *limits) { l.wishWrite, l.wishRetry = 300*time.Millisecond, 10*time.Millisecond })
+	salem, beverly := s.twoConnected()
+	salem.signsTo("Beverly")
+	beverly.signsTo("Salem")
+	salem.untilOpen("Beverly")
+	failed, free := s.blocked("Beverly")
+	beverly.signsTo()
+	failed()
+	beverly.CloseNow()
+	salem.untilShut("Beverly")
+	failed()
+	free()
+
+	s.stored("Salem>Beverly")
+	salem.noRoads()
+
+	beverly = s.connect("Beverly")
+	beverly.signsTo("Salem")
+	s.stored(bothSigns)
+	s.change(func() (stamp string, err error) {
+		s.keys["Beverly"], stamp, err = s.store.Rekey(t.Context(), "Beverly")
+		return stamp, err
+	})
+	beverly.ended()
+	s.hub.mu.Lock()
+	for _, v := range s.hub.villages {
+		if v.Name == "Beverly" {
+			v.wants = nil // as if this had come just before the new key
+		}
+	}
+	s.hub.mu.Unlock()
+	s.hub.wakeWishes()
+	if job, _ := s.hub.nextWishes(time.Now()); job != nil {
+		t.Errorf("a list that came with the old key is to be stored: %+v", job)
+	}
 }
 
 // After a list the next one waits, and then has the last state.

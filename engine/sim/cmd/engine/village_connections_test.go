@@ -15,7 +15,7 @@ func (e *connected) untilState(other, want string) sim.VillageConnection {
 	got := ""
 	for late := time.Now().Add(linkPatience); time.Now().Before(late); time.Sleep(5 * time.Millisecond) {
 		status, _ := e.link.Status()
-		all := e.world.VillageConnections(e.world.Published(), status.Linked)
+		all := e.world.VillageConnections(e.world.Published(), e.world.VillageList(), status.Linked)
 		i := slices.IndexFunc(all, func(c sim.VillageConnection) bool { return c.VillageID == other })
 		if i < 0 {
 			if got = ""; want == "" {
@@ -36,12 +36,12 @@ func (e *connected) untilListed(want ...string) {
 	e.t.Helper()
 	var got []string
 	for late := time.Now().Add(linkPatience); time.Now().Before(late); time.Sleep(5 * time.Millisecond) {
-		list, _ := e.world.VillageList()
+		list := e.world.VillageList()
 		got = nil
-		for _, v := range list {
+		for _, v := range list.Sorted() {
 			got = append(got, fmt.Sprintf("%s %v", v.Name, v.Online))
 		}
-		if slices.Equal(got, want) {
+		if list != nil && slices.Equal(got, want) {
 			return
 		}
 	}

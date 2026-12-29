@@ -3,6 +3,7 @@ package villagelink
 import (
 	"context"
 	"fmt"
+	"log"
 	"slices"
 	"time"
 
@@ -47,16 +48,24 @@ func (l *Link) keepWishing(ctx context.Context, conn *websocket.Conn, s *session
 	ticker := time.NewTicker(l.limits.report)
 	defer ticker.Stop()
 	var last []string // nil: nothing was sent yet
+	tooMany := false  // and the log says so
 	for {
 		if l.wishes != nil {
 			if now, known := l.wishes(); known {
-				// More than this would cost the village its connection.
-				now = append([]string{}, now[:min(len(now), wire.MaxWishes)]...)
-				if last == nil || !slices.Equal(now, last) {
+				now = append([]string{}, now...) // [] and not null
+				switch {
+				case len(now) > wire.MaxWishes:
+					// It would cost the village its connection, and a part of the list would end the
+					// other roads. So the coordinator keeps what it has.
+					if !tooMany {
+						log.Printf("village link: our signs lead to %d villages, and the coordinator takes at most %d. It is not told of the change", len(now), wire.MaxWishes)
+					}
+					tooMany = true
+				case last == nil || !slices.Equal(now, last):
 					if err := l.wish(ctx, conn, now); err != nil {
 						return err
 					}
-					last = now
+					last, tooMany = now, false
 				}
 			}
 		}

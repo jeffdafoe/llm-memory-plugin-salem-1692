@@ -65,7 +65,7 @@ func TestHowAConnectionStands(t *testing.T) {
 			s.VillageObjects["post"].LeadsTo = []string{listedBeverly}
 		}
 		got := ""
-		for _, c := range w.VillageConnections(s, !tc.unlinked) {
+		for _, c := range w.VillageConnections(s, w.VillageList(), !tc.unlinked) {
 			got += fmt.Sprintf("%s %s %v %v", c.State, c.Name, c.Online, c.TheirSign)
 			if (c.Sign != nil) != tc.sign {
 				t.Errorf("%s: our sign is %v", tc.name, c.Sign)
@@ -81,23 +81,23 @@ func TestHowAConnectionStands(t *testing.T) {
 // not the same as none.
 func TestTheVillageList(t *testing.T) {
 	w := &World{}
-	if _, ok := w.VillageList(); ok {
+	if w.VillageList() != nil {
 		t.Error("there is a list before one came")
 	}
 	w.SetVillageList([]ListedVillage{
 		{VillageID: listedLynn, Name: "Lynn"}, {VillageID: listedBeverly, Name: "Rowley", Online: true},
 		{VillageID: "x", Name: "Ipswich"}, {VillageID: "00000000-0000-4000-8000-0000000000b3", Name: "<b>Bold</b>"},
 	})
-	list, ok := w.VillageList()
-	if !ok || len(list) != 2 || list[0].Name != "Rowley" || list[1].Name != "Lynn" {
+	list := w.VillageList().Sorted()
+	if len(list) != 2 || list[0].Name != "Rowley" || list[1].Name != "Lynn" {
 		t.Errorf("the list: %+v", list)
 	}
 	w.SetVillageList([]ListedVillage{})
-	if list, ok := w.VillageList(); !ok || list == nil || len(list) != 0 {
-		t.Errorf("an empty list: %v %v", list, ok)
+	if list := w.VillageList(); list == nil || len(list) != 0 {
+		t.Errorf("an empty list: %v", list)
 	}
 	w.SetVillageList(nil)
-	if _, ok := w.VillageList(); ok {
+	if w.VillageList() != nil {
 		t.Error("without a link there is a list")
 	}
 }
@@ -122,13 +122,23 @@ func TestASignAsksForARoad(t *testing.T) {
 	if got, err := set("one", stranger); err != nil || got.Words != "Road out of the village" {
 		t.Errorf("without a list: %+v %v", got, err)
 	}
-	w.SetVillageRoads(nil, true)
+	const revoked = "00000000-0000-4000-8000-0000000000fd"
+	w.SetVillageRoads([]VillageRoad{{VillageID: revoked, Name: "Rowley"}}, true)
 	w.SetVillageList([]ListedVillage{{VillageID: listedBeverly, Name: "Beverly"}, {VillageID: listedLynn, Name: "Lynn"}})
 	var unknown *UnknownVillageError
 	if _, err := set("two", "00000000-0000-4000-8000-0000000000fe"); !errors.As(err, &unknown) || unknown.VillageID != "00000000-0000-4000-8000-0000000000fe" {
 		t.Errorf("a village that is not in the list: %v", err)
 	}
-	// What the sign has already may stay beside a new one.
+	if _, err := set("two", revoked); !errors.As(err, &unknown) || unknown.VillageID != revoked {
+		t.Errorf("a revoked village with a road: %v", err)
+	}
+	w.SetVillageRoads(nil, true)
+	// What the sign has already may stay beside a new one, and go to another sign.
+	for _, to := range []VillageObjectID{"two", "one"} {
+		if _, err := SetRoadSign(to, []string{stranger}, true, now).Fn(w); err != nil {
+			t.Errorf("moved to the sign %s: %v", to, err)
+		}
+	}
 	if got, err := set("one", stranger, listedLynn); err != nil || got.Words != "Lynn Road" {
 		t.Errorf("a second village: %+v %v", got, err)
 	}
@@ -140,6 +150,7 @@ func TestASignAsksForARoad(t *testing.T) {
 	}
 	// Ten seconds later it is all the same, and the list itself did not come in.
 	w.settleRoads(now.Add(10 * time.Second))
+	delete(w.KnownVillages, revoked)
 	if len(w.KnownVillages) != 3 || w.VillageObjects["two"].DisplayName != "Beverly road" {
 		t.Errorf("known: %+v", w.KnownVillages)
 	}

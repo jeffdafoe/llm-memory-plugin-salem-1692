@@ -70,7 +70,7 @@ type roadNow struct {
 type villageNeighbors struct {
 	now atomic.Pointer[roadsNow]
 	// list is all villages, by id. Nil without a link (village_connections.go).
-	list atomic.Pointer[map[string]ListedVillage]
+	list atomic.Pointer[VillageList]
 }
 
 // SetVillageRoads takes the whole list of roads from the coordinator. linked is false when
@@ -216,6 +216,7 @@ func (w *World) settleRoads(now time.Time) {
 			}
 		}
 	}
+	list := w.VillageList()
 	ledTo := map[string]bool{}
 	for _, o := range w.VillageObjects {
 		if o.IsRoadSign() {
@@ -231,7 +232,7 @@ func (w *World) settleRoads(now time.Time) {
 			continue
 		}
 		// Without a road the name comes from the list of all villages.
-		if v, found, _ := w.listed(id); found && !r.listed && v.Name != known.Name {
+		if v, found := list[id]; found && !r.listed && v.Name != known.Name {
 			known.Name = v.Name
 			next[id] = known
 		}

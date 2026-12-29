@@ -3,6 +3,7 @@ package villagelink
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -92,6 +93,18 @@ func TestWhereOurSignsLead(t *testing.T) {
 			t.Errorf("it said %q, want %q", got, want)
 		}
 	}
+	// More than the coordinator takes is not sent, and no part of it either.
+	many := make([]string, wire.MaxWishes+1)
+	for i := range many {
+		many[i] = fmt.Sprintf("%08d-0000-4000-8000-000000000000", i)
+	}
+	signs.Store(&many)
+	select {
+	case w := <-wishes:
+		t.Errorf("it sent %d of %d", len(w), len(many))
+	case <-time.After(50 * time.Millisecond):
+	}
+	signs.Store(&[]string{beverly})
 	next <- struct{}{} // the connection ends
 	if list := get(t, "the end of the list", lists); list != nil {
 		t.Errorf("without a link there is a list: %+v", list)

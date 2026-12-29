@@ -1,6 +1,7 @@
 package coordinator
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,7 +29,7 @@ import (
 //   - `road part` is stronger: the pair is written down in the table parted, and signs do
 //     not bring that road back. `road join` ends that.
 //
-// The connection of a village only puts its last list into memory. Server.keepWishes brings
+// A connection only puts the last list of its village into memory. Server.keepWishes brings
 // the database in line with it, so no message waits for the database, and of many changes in
 // a short time only the last one is stored.
 //
@@ -155,18 +156,20 @@ type wishing struct {
 	// allowance. again is when the next change may be stored.
 	wishAllowance wire.Allowance
 	again         time.Time
+	// wants is the last list that the village sent, and wantsKey the key that it came with.
+	// They are here and not in the link too: a list that waits for the database is stored
+	// also when the village has gone meanwhile. Without a wantsKey the village has said
+	// nothing since the service started, and so has taken nothing back.
+	wants    []string
+	wantsKey []byte
 }
 
-// told is what one connection has of the list of the villages, and what it said itself.
+// told is what one connection has of the list of the villages.
 type told struct {
 	newVillages bool           // the list must be looked at again
 	villages    *wire.Villages // the one that was written last
 	villagesAt  time.Time
 	later       bool // a timer wakes the writer
-	// wants is the last list of this connection. saidWants is false before the first one:
-	// then the village has not taken anything back.
-	wants     []string
-	saidWants bool
 }
 
 // installWishes is a part of install.
@@ -253,7 +256,7 @@ func (h *hub) wished(l *link, w wire.Wishes) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if !l.ended {
-		l.wants, l.saidWants = w.Villages, true
+		l.village.wants, l.village.wantsKey = w.Villages, l.keyHash
 		h.wakeWishes()
 	}
 }
@@ -282,12 +285,12 @@ func (h *hub) nextWishes(now time.Time) (*wishJob, time.Duration) {
 		return nil, wait // the next install wakes
 	}
 	for _, v := range h.villages {
-		if v.link == nil || !v.link.saidWants {
+		if v.wantsKey == nil || !bytes.Equal(v.wantsKey, v.KeyHash) {
 			continue
 		}
 		to := map[int64]bool{}
 		for _, other := range h.villages {
-			if other != v && other.VillageID != "" && slices.Contains(v.link.wants, other.VillageID) {
+			if other != v && other.VillageID != "" && slices.Contains(v.wants, other.VillageID) {
 				to[other.Row] = true
 			}
 		}
@@ -298,10 +301,23 @@ func (h *hub) nextWishes(now time.Time) (*wishJob, time.Duration) {
 			wait = min(wait, early)
 			continue
 		}
-		v.again = now.Add(v.wishAllowance.Spend(h.limits.wishCost, 1, h.limits.wishBurst, now))
 		return &wishJob{v, v.VillageRow, to}, 0
 	}
 	return nil, wait
+}
+
+// triedWishes takes the end of a job. Only a change that was stored counts for the limit.
+func (h *hub) triedWishes(job *wishJob, err error, now time.Time) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	v := job.village
+	if err != nil {
+		v.again = now.Add(h.limits.wishRetry)
+		return
+	}
+	v.again = now.Add(v.wishAllowance.Spend(h.limits.wishCost, 1, h.limits.wishBurst, now))
+	v.wishes = job.to // the refresh that follows has the same
+	h.tellVillages()
 }
 
 // keepWishes stores the wishes until ctx ends.
@@ -320,14 +336,7 @@ func (s *Server) keepWishes(ctx context.Context) {
 		writing, cancel := context.WithTimeout(ctx, h.limits.wishWrite)
 		err := s.store.setWishes(writing, job.row, slices.Collect(maps.Keys(job.to)))
 		cancel()
-		h.mu.Lock()
-		if err == nil {
-			job.village.wishes = job.to // the refresh that follows has the same
-			h.tellVillages()
-		} else if again := time.Now().Add(h.limits.wishRetry); again.After(job.village.again) {
-			job.village.again = again
-		}
-		h.mu.Unlock()
+		h.triedWishes(job, err, time.Now())
 		if err != nil && ctx.Err() == nil {
 			log.Printf("coordinator: store where the signs of %s lead: %v. Trying again", job.row.Name, err)
 		}

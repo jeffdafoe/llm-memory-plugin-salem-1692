@@ -85,11 +85,11 @@ func (s *Server) handleConnections(w http.ResponseWriter, _ *http.Request) {
 			out.Link = linkLinked
 		}
 	}
+	list := s.world.VillageList() // one for both parts of the answer
 	if linked {
-		list, ok := s.world.VillageList()
-		if ok {
+		if list != nil {
 			out.Villages = []ListedVillageDTO{}
-			for _, v := range list {
+			for _, v := range list.Sorted() {
 				out.Villages = append(out.Villages, ListedVillageDTO{ID: v.VillageID, Name: v.Name, Online: v.Online})
 			}
 		} else {
@@ -99,7 +99,7 @@ func (s *Server) handleConnections(w http.ResponseWriter, _ *http.Request) {
 			}
 		}
 	}
-	for _, c := range s.world.VillageConnections(snap, linked) {
+	for _, c := range s.world.VillageConnections(snap, list, linked) {
 		dto := ConnectionDTO{ID: c.VillageID, Name: c.Name, State: c.State, Online: c.Online, TheirSign: c.TheirSign}
 		if c.Sign != nil {
 			at := c.Sign.Pos.Tile()

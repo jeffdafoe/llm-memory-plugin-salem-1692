@@ -21,6 +21,10 @@ type ListedVillage struct {
 	Parted          bool // signs make no road to it: it was taken away at the coordinator
 }
 
+// VillageList is one list of the coordinator, by id. It is never changed. Nil: there is no list
+// now, which is not the same as an empty one.
+type VillageList map[string]ListedVillage
+
 // SetVillageList takes the whole list from the coordinator, or nil when the connection has
 // ended. As with SetVillageRoads, it does not wait for the world.
 func (w *World) SetVillageList(list []ListedVillage) {
@@ -28,7 +32,7 @@ func (w *World) SetVillageList(list []ListedVillage) {
 		w.neighbors.list.Store(nil)
 		return
 	}
-	next := map[string]ListedVillage{}
+	next := VillageList{}
 	for _, v := range list {
 		name, err := ParseVillageName(v.Name) // as in SetVillageRoads
 		if err != nil {
@@ -46,16 +50,19 @@ func (w *World) SetVillageList(list []ListedVillage) {
 	w.neighbors.list.Store(&next)
 }
 
-// VillageList is the villages of the coordinator's list, those that are online first, then by
-// name. false: there is no list now, which is not the same as an empty one. Any goroutine may
-// ask.
-func (w *World) VillageList() ([]ListedVillage, bool) {
-	list := w.neighbors.list.Load()
-	if list == nil {
-		return nil, false
+// VillageList is the last list. Any goroutine may ask. The next call can return another one,
+// so whoever needs it twice keeps it.
+func (w *World) VillageList() VillageList {
+	if list := w.neighbors.list.Load(); list != nil {
+		return *list
 	}
+	return nil
+}
+
+// Sorted is the villages that are online first, then by name.
+func (l VillageList) Sorted() []ListedVillage {
 	out := []ListedVillage{}
-	for _, v := range *list {
+	for _, v := range l {
 		out = append(out, v)
 	}
 	slices.SortFunc(out, func(a, b ListedVillage) int {
@@ -67,17 +74,7 @@ func (w *World) VillageList() ([]ListedVillage, bool) {
 		}
 		return cmp.Compare(a.Name, b.Name)
 	})
-	return out, true
-}
-
-// listed finds a village in the list. known is false when there is no list.
-func (w *World) listed(villageID string) (v ListedVillage, found, known bool) {
-	list := w.neighbors.list.Load()
-	if list == nil {
-		return v, false, false
-	}
-	v, found = (*list)[villageID]
-	return v, found, true
+	return out
 }
 
 // How a connection to another village stands.
@@ -116,9 +113,9 @@ type VillageConnection struct {
 	Sign      *VillageObject // ours, or nil
 }
 
-// VillageConnections says how all connections stand, by name. linked is whether the link to
-// the coordinator is there. Any goroutine may ask.
-func (w *World) VillageConnections(s *Snapshot, linked bool) []VillageConnection {
+// VillageConnections says how all connections stand, by name. list is from VillageList, and
+// linked is whether the link to the coordinator is there. Any goroutine may ask.
+func (w *World) VillageConnections(s *Snapshot, list VillageList, linked bool) []VillageConnection {
 	signs := map[string]*VillageObject{}
 	concerned := map[string]bool{}
 	for _, sign := range RoadSigns(s.VillageObjects) {
@@ -138,17 +135,15 @@ func (w *World) VillageConnections(s *Snapshot, linked bool) []VillageConnection
 				}
 			}
 		}
-		if list := w.neighbors.list.Load(); list != nil {
-			for id, v := range *list {
-				if v.Wants {
-					concerned[id] = true
-				}
+		for id, v := range list {
+			if v.Wants {
+				concerned[id] = true
 			}
 		}
 	}
 	out := []VillageConnection{}
 	for id := range concerned {
-		village, found, known := w.listed(id)
+		village, found := list[id]
 		road := w.roadTo(now, id)
 		c := VillageConnection{
 			VillageID: id, Name: cmp.Or(s.KnownVillages[id].Name, village.Name, road.name),
@@ -165,7 +160,7 @@ func (w *World) VillageConnections(s *Snapshot, linked bool) []VillageConnection
 			c.State = ConnectionShut
 		case village.Parted:
 			c.State = ConnectionParted
-		case !known || !found:
+		case !found:
 			c.State = ConnectionUnknown
 		case c.Sign == nil:
 			c.State = ConnectionWanted
