@@ -162,35 +162,47 @@ func (u *umbilical) villageMap(w http.ResponseWriter, r *http.Request, s *Store)
 			return
 		}
 	}
-	var view *mapView
 	h.mu.Lock()
-	if m != nil {
-		view = &mapView{mapHead: m.head(), Names: h.mapNames(v, m.Names)}
-	}
-	result := map[string]any{"village": v.Name, "id": v.VillageID, "connected": v.link != nil, "map": view}
+	roads := h.mapRoads(v)
+	result := map[string]any{"village": v.Name, "id": v.VillageID, "connected": v.link != nil}
 	if v.mapProblem != "" {
 		result["problem"] = v.Name + " gave no good map (" + v.mapProblem + ")"
 	}
 	h.mu.Unlock()
+	var view *mapView // null in the answer
+	if m != nil {
+		view = &mapView{mapHead: m.head(), Names: mapNames(roads, m.Names)}
+	}
+	result["map"] = view
 	answer(w, http.StatusOK, result)
 }
 
-// mapNames puts in how the roads are. It needs the hub's lock.
-func (h *hub) mapNames(v *village, names []wire.MapName) []mapNameView {
+// mapRoads is how the road from a village to each other one is, by the id of that one. It
+// needs the hub's lock.
+func (h *hub) mapRoads(v *village) map[string]mapRoad {
+	roads := map[string]mapRoad{}
+	for _, other := range h.villages {
+		if other.VillageID != "" {
+			roads[other.VillageID] = mapRoad{ID: other.VillageID, Name: other.Name, NoRoad: true}
+		}
+	}
+	for _, r := range h.roads {
+		if other := r.other(v); (r.a == v || r.b == v) && other.VillageID != "" {
+			roads[other.VillageID] = mapRoad{ID: other.VillageID, Name: other.Name, Open: r.session != ""}
+		}
+	}
+	return roads
+}
+
+// mapNames puts in how the roads are.
+func mapNames(roads map[string]mapRoad, names []wire.MapName) []mapNameView {
 	list := []mapNameView{}
 	for _, n := range names {
 		view := mapNameView{Name: n.Name, Kind: n.Kind, Area: n.Area, Note: n.Note}
 		for _, id := range n.LeadsTo {
-			road := mapRoad{ID: id, NoRoad: true}
-			for _, other := range h.villages {
-				if other.VillageID == id {
-					road.Name = other.Name
-				}
-			}
-			for _, r := range h.roads {
-				if (r.a == v || r.b == v) && r.other(v).VillageID == id {
-					road.Open, road.NoRoad = r.session != "", false
-				}
+			road, known := roads[id]
+			if !known {
+				road = mapRoad{ID: id, NoRoad: true}
 			}
 			view.LeadsTo = append(view.LeadsTo, road)
 		}

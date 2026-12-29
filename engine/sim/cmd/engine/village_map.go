@@ -36,14 +36,11 @@ func villageMap(world *sim.World) func(have string) (any, error) {
 // mapForCoordinator draws a map that keeps to the limits of package wire.
 func mapForCoordinator(v *villagemap.Village) (wire.Map, error) {
 	land := v.Land()
-	m := wire.Map{Version: v.Version(), X: land.X, Y: land.Y, W: land.W, H: land.H, Names: mapNames(v.Names())}
-	names, err := wire.Encode(m.Names)
-	if err != nil {
+	m := wire.Map{Version: v.Version(), X: land.X, Y: land.Y, W: land.W, H: land.H}
+	var err error
+	if m.Names, err = mapNames(v.Names()); err != nil {
 		return m, err
 	}
-	// What the names leave of a frame, which has the picture as base64: 4 bytes for 3.
-	const envelope = 1 << 10
-	room := min(wire.MaxMapFile, (wire.MaxFrame-envelope-len(names))/4*3)
 	plan, err := v.Plan(villagemap.Options{})
 	if err != nil {
 		return m, err
@@ -60,7 +57,7 @@ func mapForCoordinator(v *villagemap.Village) (wire.Map, error) {
 		if err := png.Encode(&file, img); err != nil {
 			return m, err
 		}
-		if file.Len() <= room {
+		if file.Len() <= wire.MaxMapFile {
 			m.PNG = file.Bytes()
 			return m, nil
 		}
@@ -68,10 +65,14 @@ func mapForCoordinator(v *villagemap.Village) (wire.Map, error) {
 	return m, fmt.Errorf("the map of %d x %d tiles with %d names is too large", land.W, land.H, len(m.Names))
 }
 
+// roomForNames is what a picture leaves of a frame. It is in there as base64, which has 4
+// bytes for 3, and the envelope needs less than 1 KiB.
+const roomForNames = wire.MaxFrame - (wire.MaxMapFile+2)/3*4 - 1<<10
+
 // mapNames is the list of names as the coordinator takes it. An owner may call a thing what
 // he likes, so what a name may not have there is left out here. Otherwise one odd name would
 // cost the village its map.
-func mapNames(things []villagemap.Thing) []wire.MapName {
+func mapNames(things []villagemap.Thing) ([]wire.MapName, error) {
 	names := []wire.MapName{}
 	for _, t := range things {
 		name := strings.TrimSpace(strings.Map(func(r rune) rune {
@@ -95,6 +96,17 @@ func mapNames(things []villagemap.Thing) []wire.MapName {
 		}
 		names = append(names, n)
 	}
-	// If there are too many, the last ones are the signs, and the first ones bridges and houses.
-	return names[max(0, len(names)-wire.MaxMapNames):]
+	// If there are too many the first ones go: bridges and houses. The last ones are the signs.
+	first, room := len(names), roomForNames
+	for first > 0 && len(names)-first < wire.MaxMapNames {
+		text, err := wire.Encode(names[first-1])
+		if err != nil {
+			return nil, err
+		}
+		if room -= len(text) + 1; room < 0 {
+			break
+		}
+		first--
+	}
+	return names[first:], nil
 }

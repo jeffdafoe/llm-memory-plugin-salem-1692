@@ -204,10 +204,11 @@ func picture(t *testing.T, url, village string) *image.Paletted {
 // ground is as wild as possible and whose things have long and odd names.
 func TestMapForCoordinator(t *testing.T) {
 	t.Parallel()
+	dice := rand.New(rand.NewPCG(1, 2)) // the same land each time
 	wild := func(w, h int) villagemap.Land {
 		land := villagemap.Land{X: -5, W: w, H: h, Tiles: make([]byte, w*h)}
 		for i := range land.Tiles {
-			land.Tiles[i] = byte(1 + rand.IntN(9))
+			land.Tiles[i] = byte(1 + dice.IntN(9))
 		}
 		return land
 	}
@@ -220,12 +221,18 @@ func TestMapForCoordinator(t *testing.T) {
 	for i := range 2 * wire.MaxMapNames {
 		many = append(many, villagemap.Thing{ID: fmt.Sprint("m", i), Name: strings.Repeat("x", 100), Kind: villagemap.KindBuilding, Area: villagemap.Rect{X: i % 100, W: 1, H: 1}})
 	}
+	// Names that take more room than there is, of the most bytes that a character can have. The
+	// picture keeps its room, and 374 of these fit beside it.
+	long := slices.Clone(many)
+	for i := range long[len(things):] {
+		long[len(things)+i].Name = strings.Repeat("🏠", 100)
+	}
 	for _, tc := range []struct {
 		w, h, names int
 		things      []villagemap.Thing
 	}{
 		{1, 1, 2, things}, {260, 204, 2, things}, {512, 512, 2, things}, {sim.MaxMapSide, sim.MaxMapTiles / sim.MaxMapSide, 2, things},
-		{256, sim.MaxMapSide, 2, things}, {512, 512, wire.MaxMapNames, many},
+		{256, sim.MaxMapSide, 2, things}, {512, 512, wire.MaxMapNames, many}, {512, 512, 374, long},
 	} {
 		v, err := villagemap.New(wild(tc.w, tc.h), tc.things)
 		if err != nil {
@@ -239,7 +246,7 @@ func TestMapForCoordinator(t *testing.T) {
 		answer, _ := wire.Encode(m)
 		frame, _ := wire.Encode(wire.Answer{Type: wire.TypeAnswer, ID: strings.Repeat("x", 16), Answer: answer})
 		head, err := png.DecodeConfig(bytes.NewReader(m.PNG))
-		if err != nil || len(m.PNG) > wire.MaxMapFile || len(frame) > wire.MaxFrame || head.Width != tc.w*m.Scale || head.Height != tc.h*m.Scale || len(m.Names) != tc.names {
+		if err != nil || len(m.PNG) > wire.MaxMapFile || len(frame) > wire.MaxFrame || head.Width != tc.w*m.Scale || head.Height != tc.h*m.Scale || m.Scale < 3 || len(m.Names) != tc.names {
 			t.Errorf("%d x %d: scale %d, %d bytes, a frame of %d, %d names, %v", tc.w, tc.h, m.Scale, len(m.PNG), len(frame), len(m.Names), err)
 		}
 		sign := m.Names[len(m.Names)-1]

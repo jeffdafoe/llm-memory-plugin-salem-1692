@@ -279,7 +279,6 @@ func TestBadMaps(t *testing.T) {
 	var truecolor bytes.Buffer
 	_ = png.Encode(&truecolor, image.NewNRGBA(image.Rect(0, 0, 12, 8)))
 	for what, tc := range map[string]struct{ answer, problem string }{
-		"an older engine":               {`"problem":"unknown_question"`, "unknown_question"},
 		"it cannot":                     {`"problem":"failed"`, "failed"},
 		"it is too big for it":          {`"problem":"too_big"`, "too_big"},
 		"nothing":                       {`"answer":{}`, nonsense},
@@ -404,6 +403,9 @@ func TestWhenTheMapIsAskedFor(t *testing.T) {
 	p.eventually("the answer", func() bool { return see[mapReply](p, lynnMap).Problem != "" })
 	c.pass(time.Hour)
 	quiet("an older engine", n+1)
+	c.pass(25 * time.Hour)
+	see[mapReply](p, lynnMap)
+	quiet("an older engine whose map is opened", n+1)
 	if seen := see[mapReply](p, lynnMap); seen.version() != "v3" {
 		t.Errorf("the map of before the older engine: %s", seen.version())
 	}
@@ -519,7 +521,7 @@ func TestTheMemoryForAMap(t *testing.T) {
 		runtime.ReadMemStats(&after)
 		all := (after.TotalAlloc - before.TotalAlloc) >> 20
 		t.Logf("%s: %d KiB in the frame, %d MiB in all, %v", what, len(tc.answer)>>10, all, err)
-		if (err == nil) != tc.ok || all > 80 {
+		if (err == nil) != tc.ok || all > 12 {
 			t.Errorf("%s: %v, and %d MiB", what, err, all)
 		}
 	}

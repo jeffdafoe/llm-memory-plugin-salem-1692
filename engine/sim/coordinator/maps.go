@@ -98,12 +98,12 @@ func (h *hub) wantMap(v *village) {
 }
 
 // openMap has a village asked for somebody who looks at its map. Who comes while it is asked
-// waits for the same answer. It returns nil when it is not asked now: it is not connected, or
-// has just been asked.
+// waits for the same answer. It returns nil when it is not asked now: it is not connected, has
+// just been asked, or does not know the question.
 func (h *hub) openMap(v *village) (done chan struct{}, l *link) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if v.link == nil || !v.mapAsking && h.diary.now().Sub(v.mapTried) < h.limits.mapPause {
+	if v.link == nil || v.mapProblem == wire.UnknownQuestion || !v.mapAsking && h.diary.now().Sub(v.mapTried) < h.limits.mapPause {
 		return nil, nil
 	}
 	if v.mapDone == nil {
@@ -198,7 +198,7 @@ func (s *Server) fetchMap(ctx context.Context, v *village) {
 const notKept = "not_stored"
 
 // askForMap returns why there is no answer that could be stored, or "".
-func (s *Server) askForMap(ctx context.Context, v *village, name string) (problem string) {
+func (s *Server) askForMap(ctx context.Context, v *village, name string) string {
 	h := s.hub
 	store := func(what string, f func(context.Context) error) bool {
 		short, cancel := context.WithTimeout(ctx, h.limits.mapStore)
@@ -219,7 +219,7 @@ func (s *Server) askForMap(ctx context.Context, v *village, name string) (proble
 	// These are under the hub's lock: keep can run after ask has returned, when ctx ended.
 	var said *keptMap
 	var key []byte
-	problem = noAnswer
+	problem := noAnswer
 	h.ask(ctx, v, &question{
 		name: wire.AskMap, most: wire.MaxFrame, have: have,
 		read: func(answer json.RawMessage) (any, bool) {
@@ -262,12 +262,16 @@ type keptMap struct {
 // readMap checks a map that a village sent, as an answer to a question with this have. The
 // errors do not repeat a word of it.
 func (h *hub) readMap(answer json.RawMessage, have string) (*keptMap, error) {
-	// One at a time, all of it: a list of empty names takes thirty times the memory of its
-	// text, and a picture that of its pixels.
+	// One at a time: a picture takes the memory of its pixels.
 	h.decoding.Lock()
 	defer h.decoding.Unlock()
-	var in wire.Map
-	if json.Unmarshal(answer, &in) != nil || !idShape.MatchString(in.Version) {
+	var in struct {
+		wire.Map
+		Names fewNames `json:"names"` // in the place of Map.Names
+	}
+	if err := json.Unmarshal(answer, &in); errors.Is(err, errManyNames) {
+		return nil, err
+	} else if err != nil || !idShape.MatchString(in.Version) {
 		return nil, errors.New("it is not the JSON that it should be")
 	}
 	m := &keptMap{Version: in.Version, X: in.X, Y: in.Y, W: in.W, H: in.H, Scale: in.Scale, Names: in.Names}
@@ -297,6 +301,35 @@ func (h *hub) readMap(answer json.RawMessage, have string) (*keptMap, error) {
 	return m, err
 }
 
+// fewNames is a list of names that is read only as far as it may be long. An empty name takes
+// three bytes of text and a hundred of memory.
+type fewNames []wire.MapName
+
+var errManyNames = errors.New("it has too many names")
+
+func (f *fewNames) UnmarshalJSON(text []byte) error {
+	*f = nil
+	dec := json.NewDecoder(bytes.NewReader(text))
+	begin, err := dec.Token()
+	if err != nil || begin == nil { // null
+		return err
+	}
+	if begin != json.Delim('[') {
+		return errors.New("the names are no list")
+	}
+	for dec.More() {
+		if len(*f) == wire.MaxMapNames {
+			return errManyNames
+		}
+		var n wire.MapName
+		if err := dec.Decode(&n); err != nil {
+			return err
+		}
+		*f = append(*f, n)
+	}
+	return nil
+}
+
 func near(numbers ...int) bool {
 	for _, n := range numbers {
 		if n < -far || n > far {
@@ -307,9 +340,6 @@ func near(numbers ...int) bool {
 }
 
 func checkMapNames(names []wire.MapName) error {
-	if len(names) > wire.MaxMapNames {
-		return fmt.Errorf("it has %d names", len(names))
-	}
 	for i, n := range names {
 		length := utf8.RuneCountInString(n.Name)
 		if length < 1 || length > wire.MaxMapName || !kindShape.MatchString(n.Kind) {
