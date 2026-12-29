@@ -55,7 +55,7 @@ const WHY := {
 ## needs the room.
 const TOUCH_TEXT := 1.25
 ## A screen narrower than this is one held upright: the bars take more rows.
-const NARROW := 1000.0
+const NARROW := 1100.0
 const SEND_H := 84.0  # the large button, upright, where it has a row of its own
 const EDGE := 6.0
 const PAD := 12.0
@@ -191,7 +191,6 @@ func close() -> void:
     if not _open:
         return
     pause()
-    _forget_press()
     select(null)
     if watch().state != Watch.State.ON:
         stage.watch = null
@@ -208,9 +207,14 @@ func reset() -> void:
     stage.watch = null
 
 
-## Before the first wave there is nothing to stop.
+## Also for whatever interrupts the player: another window, another tab. The letting go of a
+## press may never arrive then, so the press is forgotten in any case. Before the first wave
+## there is nothing to stop.
 func pause() -> void:
-    if not _open or paused or watch().wave == 0 or watch().state != Watch.State.ON:
+    if not _open:
+        return
+    _forget_press()
+    if paused or watch().wave == 0 or watch().state != Watch.State.ON:
         return
     paused = true
     stage.playing = false
@@ -228,10 +232,7 @@ func go_on() -> void:
 
 func _notification(what: int) -> void:
     if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
-        if _open:
-            # The letting go of a press never arrives then.
-            _forget_press()
-            pause()
+        pause()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -268,6 +269,7 @@ func _on_send_pressed() -> void:
     if paused:
         go_on()
         return
+    _count_sheaves()  # what is gone by now went in the wave before
     watch().send_next()
     _sync()
 
@@ -344,13 +346,16 @@ func _move(cell: int) -> void:
     var last := aim_cell
     if cell == last:
         return
+    aim_cell = cell
     if _pressed and chosen == "fence" and selected == null:
         if not _laying:
             _laying = true
             _lay(_press_cell)
         for c in between(last, cell, watch().cols):
             _lay(c)
-    _aim_at(cell)
+        _changed()
+    else:
+        _ask()
 
 
 ## One more fence of a row. It passes in silence over what stands there already.
@@ -359,14 +364,15 @@ func _lay(cell: int) -> void:
         return
     var why := watch().place("fence", cell)
     if why == Watch.Why.OK:
-        _changed()
-    elif why != Watch.Why.TAKEN and why != Watch.Why.GROUND:
+        return
+    if why != Watch.Why.TAKEN and why != Watch.Why.GROUND:
         _say(_words(why, "fence"))
 
 
 func _let_go(cell: int) -> void:
     if not _pressed:
         return
+    _move(cell)  # the last bit of the way may come without a move of its own
     var from := _press_cell
     var laid := _laying
     _forget_press(_by_finger)
@@ -587,7 +593,7 @@ func _on_over(won: bool) -> void:
         if worst == 0 or _eaten_in[wave] > _eaten_in[worst]:
             worst = wave
     if worst > 0 and _eaten_in.size() > 1:
-        lines.append("Wave %d ate the most: %s." % [worst, _count(_eaten_in[worst], "sheaf", "sheaves")])
+        lines.append("Most of it went in wave %d: %s." % [worst, _count(_eaten_in[worst], "sheaf", "sheaves")])
     end_text.text = "\n".join(lines)
     _show_end(true)
     _sync()
@@ -874,6 +880,7 @@ func _build_say() -> void:
 
 func _build_popup() -> void:
     popup = _plate()
+    popup.minimum_size_changed.connect(_place_popup)
     var column := VBoxContainer.new()
     column.add_theme_constant_override("separation", 6)
     popup.add_child(column)
@@ -896,6 +903,7 @@ func _build_end() -> void:
     end_veil.mouse_filter = Control.MOUSE_FILTER_STOP
     root.add_child(end_veil)
     end_card = _plate(18.0)
+    end_card.minimum_size_changed.connect(_place_end)
     var column := VBoxContainer.new()
     column.add_theme_constant_override("separation", 10)
     end_card.add_child(column)

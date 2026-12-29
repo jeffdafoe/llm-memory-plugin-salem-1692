@@ -22,6 +22,8 @@ const TESTS := [
     "_test_a_press_can_be_moved",
     "_test_a_row_of_fences",
     "_test_a_press_that_is_lost",
+    "_test_let_go_over_a_button",
+    "_test_the_window_changes",
     "_test_refused",
     "_test_the_finger_shows_its_cell",
     "_test_a_piece_that_stands",
@@ -34,7 +36,8 @@ const TESTS := [
     "_test_a_whole_watch_by_touch",
 ]
 
-## [name, the window, on a touch screen]
+## [name, the window, on a touch screen, and whether the device is held upright although
+## the window is wide: beside another one]
 const SCREENS := [
     ["desktop", Vector2i(1280, 720), false],
     ["desktop, 4:3", Vector2i(1280, 960), false],
@@ -43,7 +46,10 @@ const SCREENS := [
     ["phone, sideways", Vector2i(667, 375), true],
     ["tablet, upright", Vector2i(768, 1024), true],
     ["phone, upright", Vector2i(390, 844), true],
-    ["phone with its keyboard's bar, upright", Vector2i(375, 667), true],
+    ["short phone, upright", Vector2i(375, 667), true],
+    ["split screen, just wide", Vector2i(1100, 720), true, true],
+    ["split screen, just narrow", Vector2i(1099, 720), true, true],
+    ["split screen, small", Vector2i(720, 720), true, true],
 ]
 
 
@@ -253,6 +259,7 @@ func _fits(where: String) -> void:
 
 func _test_everything_is_on_the_screen() -> void:
     for s in SCREENS:
+        root.get_node("OrientationGuard")._screen_held = "portrait-primary" if s.size() > 3 else ""
         await _start(s[1], s[2])
         if root.size != s[1]:
             _check("the window can be %s" % s[1], root.size, s[1])
@@ -274,7 +281,6 @@ func _test_everything_is_on_the_screen() -> void:
             w.place("apples", _cell(corner[0], corner[1]))
             _panel.select(w.piece_at(_cell(corner[0], corner[1])))
             await _settle()
-            _panel._place_popup()
             _fits("%s, a piece in %s" % [s[0], corner])
             _check("%s: the popup does not hide the piece in %s" % [s[0], corner],
                 _panel.popup.get_global_rect().has_point(_at(corner[0], corner[1])), false)
@@ -290,8 +296,8 @@ func _test_everything_is_on_the_screen() -> void:
         w._end(Watch.State.WON)
         _panel._on_over(true)
         await _settle()
-        _panel._place_end()
         _fits(s[0] + ", the end")
+    root.get_node("OrientationGuard")._screen_held = ""
     _done()
 
 
@@ -412,6 +418,10 @@ func _test_a_row_of_fences() -> void:
         _move(_at(12, 4))
         _press(_at(12, 4), false)
         _check("on from a fence", [_panel.watch().pieces.size(), _panel.say_box.visible], [12, false])
+        # The hand is quicker than its moves: let go farther on.
+        _press(_at(2, 9), true)
+        _press(_at(5, 9), false)
+        _check("up to where it was let go", [_kind_at(2, 9), _kind_at(3, 9), _kind_at(4, 9), _kind_at(5, 9)], ["fence", "fence", "fence", "fence"])
         # Off the field and on again somewhere else: no row in between.
         _press(_at(14, 8), true)
         _move(_at(15, 8))
@@ -429,18 +439,75 @@ func _test_a_row_of_fences() -> void:
     _done()
 
 
-## The window loses the focus in the middle of a press: the letting go never comes.
+## Something comes between in the middle of a press: another tab, or another window of the
+## game. The letting go comes late or never.
 func _test_a_press_that_is_lost() -> void:
-    await _start()
-    _press(_at(8, 2), true)
-    _move(_at(8, 3))
-    _panel.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
-    var before: int = _panel.watch().pieces.size()
-    _move(_at(8, 7), false)
-    _check("no more fences", _panel.watch().pieces.size(), before)
-    _press(_at(8, 7), false)
-    _check("nor by letting go", _panel.watch().pieces.size(), before)
-    _check("before the first wave it does not pause", _panel.paused, false)
+    for touch in [false, true]:
+        for when in ["before the first wave", "playing", "paused"]:
+            for kind in ["fence", "apples"]:
+                await _start(Vector2i(1280, 720), touch)
+                var w: Watch = _panel.watch()
+                _take(kind)
+                if when != "before the first wave":
+                    _panel._on_send_pressed()
+                if when == "paused":
+                    _panel.pause()
+                _press(_at(8, 2), true)
+                _move(_at(8, 3))
+                if kind == "fence":
+                    _panel.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+                else:
+                    _panel.pause()
+                var before := [w.pieces.size(), w.cobs]
+                _move(_at(8, 7))
+                _check("%s, %s: nothing more" % [when, kind], [w.pieces.size(), w.cobs], before)
+                _press(_at(8, 7), false)
+                _check("%s, %s: nor by letting go" % [when, kind], [w.pieces.size(), w.cobs], before)
+                _check("%s: paused only when there is something to stop" % when, _panel.paused, when != "before the first wave")
+                _tap(_at(14, 7))
+                _check("%s, %s: the next tap works" % [when, kind], _kind_at(14, 7), kind)
+    _done()
+
+
+func _test_let_go_over_a_button() -> void:
+    for touch in [false, true]:
+        await _start(Vector2i(1280, 720), touch)
+        _take("apples")
+        for b in [_panel.cards["dog"], _panel.close_button, _panel.send_button]:
+            _press(_at(8, 5), true)
+            _move(b.get_global_rect().get_center())
+            _press(b.get_global_rect().get_center(), false)
+        _check("neither the field nor the button", [_panel.watch().pieces.size(), _panel.chosen, _panel.is_open(), _panel.watch().wave], [0, "apples", true, 0])
+    _done()
+
+
+## The device is turned, or the window made smaller, with something open in it.
+func _test_the_window_changes() -> void:
+    await _start(Vector2i(1024, 768), true)
+    var w: Watch = _panel.watch()
+    w.cobs = 500
+    w.place("apples", _cell(20, 9))
+    _panel.select(w.piece_at(_cell(20, 9)))
+    await _settle()
+    for size in [Vector2i(390, 844), Vector2i(1024, 768), Vector2i(768, 1024)]:
+        root.size = size
+        root.get_node("OrientationGuard")._apply_base()
+        await _settle()
+        _fits("turned to %s" % size)
+        _tap_on(_panel.better_button if w.pieces[0].level < 2 else _panel.sell_button)
+        await _settle()
+    _check("each press counted", w.pieces.size(), 0)
+    w.place("apples", _cell(20, 9))
+    _check("a new one in its place is not selected", [_panel.selected, _panel.popup.visible], [null, false])
+    w._end(Watch.State.WON)
+    _panel._on_over(true)
+    await _settle()
+    root.size = Vector2i(1024, 768)
+    root.get_node("OrientationGuard")._apply_base()
+    await _settle()
+    _fits("turned at the end")
+    _tap_on(_panel.end_again)
+    _check("and it goes on", _panel.watch() == w, false)
     _done()
 
 
@@ -549,8 +616,10 @@ func _test_sending() -> void:
     _check("not two at once", _panel.send_button.disabled, true)
     _tap_on(_panel.send_button)
     _check("a second press does nothing", w.wave, 1)
-    while not w.may_send():
-        _tick()
+    for i in 600:
+        if not w.may_send():
+            _tick()
+    _check("they are all out of the woods", w.may_send(), true)
     w.to_next = 11.6
     _tick()
     _check("how long, and what for", _panel.send_more.text, "in 12 seconds, or now for 60 points")
@@ -579,6 +648,7 @@ func _test_pause() -> void:
     _run(1.0)
     _check("time stands still", [_panel.paused, w.clock, _panel.pause_button.text, _panel.send_label.text], [true, then, "Go on", "Go on"])
     _check("it says so", _panel.say_label.text, "Paused. You can still build.")
+    await _settle()
     var drawn := [0]
     _panel.stage.draw.connect(func() -> void: drawn[0] += 1)
     _tap(_at(9, 3))
@@ -604,7 +674,11 @@ func _test_closing_keeps_the_watch() -> void:
     var w: Watch = _panel.watch()
     _tap(_at(9, 3))
     _tap_on(_panel.send_button)
-    _run(2.0)
+    w.place("apples", _cell(5, 5))
+    for i in 600:
+        if w.apples.is_empty():
+            _tick()
+    _check("an apple is in the air", [w.apples.size(), _panel.stage._flights.size()], [1, 1])
     _tap_on(_panel.close_button)
     var then := w.clock
     _check("shut", [_panel.is_open(), _panel.visible, _panel.stage.playing], [false, false, false])
@@ -613,6 +687,7 @@ func _test_closing_keeps_the_watch() -> void:
     _hold()
     _run(0.5)
     _check("the same watch, and it waits", [_panel.watch() == w, _panel.paused, w.clock], [true, true, then])
+    _check("with its apple in the air", _panel.stage._flights.size(), 1)
     var esc := InputEventKey.new()
     esc.keycode = KEY_ESCAPE
     esc.pressed = true
@@ -662,14 +737,13 @@ func _test_the_end() -> void:
     w._end(Watch.State.WON)
     _panel._on_over(true)
     _check("won", [_panel.end_card.visible, _panel.end_title.text], [true, "The corn is safe"])
-    _check("what is left, and where it went", _panel.end_text.text, "Moses has 11 of his 20 sheaves.\nYou have 0 points.\nWave 5 ate the most: 7 sheaves.")
+    _check("what is left, and where it went", _panel.end_text.text, "Moses has 11 of his 20 sheaves.\nYou have 0 points.\nMost of it went in wave 5: 7 sheaves.")
     _press(_at(5, 5), false)
     _tap(_at(2, 2))
     _tap_on(_panel.cards["dog"])
     _check("nothing can be built", [w.pieces.size(), _panel.chosen], [0, "fence"])
     _check("no pause, no wave", [_panel.pause_button.disabled, _panel.send_button.disabled], [true, true])
     await _settle()
-    _panel._place_end()
     _tap_on(_panel.end_close)
     _check("shut", _panel.is_open(), false)
     _panel.open()
@@ -733,7 +807,6 @@ func _play_to_the_end(plan: Array) -> void:
         _tick()
         ticks += 1
     await _settle()
-    _panel._place_end()
 
 
 func _test_a_whole_watch_by_mouse() -> void:
