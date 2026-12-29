@@ -1,5 +1,5 @@
 extends RefCounted
-## Which picture of an animal of the night watch to show (LLM-1622). The pictures and
+## Which picture of an animal of the night watch, or of the boy, to show (LLM-1622). The pictures and
 ## their table come from tools/char-art/nightpack.py; the rules are night_watch.gd.
 ##
 ##   const Art = preload("res://scripts/night_watch_art.gd")
@@ -9,7 +9,8 @@ extends RefCounted
 ##
 ## The movements: walk, flee (chased), eat, home (sent home) for every animal, fed for a
 ## crow that flies home with its grain, jump for the deer; run for the dog and the duck,
-## back and sit for the duck. All fit the speeds of the rules at 32 px a cell. Whoever is
+## back and sit for the duck. The boy has idle, ready (the sling goes round) and throw,
+## which begins when the apple leaves the sling, at thrown_from(). All fit the speeds of the rules at 32 px a cell. Whoever is
 ## slower or faster than that must count the seconds as much slower or faster, or the feet
 ## slide.
 ##
@@ -44,6 +45,12 @@ static func facing(way: Vector2) -> String:
     if absf(way.x) >= absf(way.y):
         return "west" if way.x < 0.0 else "east"
     return "north" if way.y < 0.0 else "south"
+
+
+## Where an apple leaves the boy's sling, from his place on the ground.
+static func thrown_from(toward: String) -> Vector2:
+    var from: Array = Cells.THROWN_FROM["east" if toward == "west" else toward]
+    return Vector2(-from[0] if toward == "west" else from[0], from[1])
 
 
 ## How long a movement takes, in seconds.

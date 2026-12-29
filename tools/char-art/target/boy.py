@@ -292,11 +292,15 @@ def ready(facing):
     return out
 
 
+# Where the pouch is when the apple leaves it.
+RELEASE = {"east": (39, 24), "south": (12, 58), "north": (20, 11)}
+
+
 def throw(facing):
     """From the moment that the apple leaves the sling: 0.69 s, less than the shortest wait
     between two throws (night_watch.gd, PIECES)."""
     if facing == "east":
-        rows = [(dict(hand=(29, 31), other=(9, 48), eye="aim", mouth="oh", lean=3, step=5, sling=(39, 24, False)), 70),
+        rows = [(dict(hand=(29, 31), other=(9, 48), eye="aim", mouth="oh", lean=3, step=5, sling=(*RELEASE[facing], False)), 70),
                 (dict(hand=(29, 44), other=(8, 46), eye="open", mouth="oh", lean=4, step=5, lift=2, sling=(34, 54, False)), 110),
                 (dict(hand=(20, 48), other=(24, 48), eye="open", mouth="grin", lean=1, step=2, sling=(19, 59, False)), 90),
                 (dict(hand=(18, 51), other=(27, 55), eye="open", mouth="grin", lean=4, drop=4, step=3, sling=(16, 61, False), tip=1), 90),
@@ -306,7 +310,7 @@ def throw(facing):
         def x(v):
             return MID + m * (v - MID)
         low = facing == "south"
-        rows = [(dict(hand=(x(9), 47 if low else 22), other=(x(27), 47), eye="aim", mouth="oh", lean=m, step=3, sling=(x(12), 58 if low else 11, False)), 70),
+        rows = [(dict(hand=(x(9), 47 if low else 22), other=(x(27), 47), eye="aim", mouth="oh", lean=m, step=3, sling=(*RELEASE[facing], False)), 70),
                 (dict(hand=(x(15), 51 if low else 34), other=(x(28), 46), eye="open", mouth="oh", lean=2 * m, step=3, drop=1, sling=(x(20), 60 if low else 24, False)), 110),
                 (dict(hand=(x(9), 50), other=(x(24), 50), eye="open", mouth="grin", step=2, sling=(x(8), 60, False)), 90),
                 (dict(hand=(x(8), 53), other=(x(25), 56), eye="open", mouth="grin", lean=2 * m, drop=4, step=3, sling=(x(6), 62, False)), 90),

@@ -80,6 +80,8 @@ func _everybody_has_every_movement() -> void:
     _has("dog", "run")
     for move in ["run", "back", "sit"]:
         _has("duck", move)
+    for move in ["idle", "ready", "throw"]:
+        _has("boy", move)
 
 
 func _has(who: String, move: String) -> void:
@@ -98,6 +100,8 @@ func _they_take_as_long_as_the_rules() -> void:
     var jump: float = float(Watch.JUMP) / Watch.STRAIGHT / Watch.ANIMALS["deer"]["speed"]
     for who in Art.LOOKS["deer"]:
         _check("%s jumps as long" % who, absf(Art.length(who, "jump") - jump) < 0.01, true)
+    for level in Watch.PIECES["apples"]:
+        _check("the boy has thrown before the next one", Art.length("boy", "throw") <= level["every"], true)
     _check("the duck sits as long", absf(Art.length("duck", "sit") - Watch.SIT_TIME) < 0.01, true)
 
 
@@ -123,6 +127,9 @@ func _looks_and_facings() -> void:
     _check("west is the same picture", west.region, east.region)
     _check("mirrored", [east.mirrored, west.mirrored], [false, true])
     _check("about its place", west.at.position.x, -east.at.end.x)
+    var thrown := Art.thrown_from("east")
+    _check("he throws ahead", thrown.x > 0.0 and thrown.y < 0.0, true)
+    _check("and mirrored", Art.thrown_from("west"), Vector2(-thrown.x, thrown.y))
     var round_trip := Art.length("dog", "run")
     _check("it loops", Art.look("dog", "run", "east", round_trip + 0.01).region, Art.look("dog", "run", "east", 0.01).region)
     _check("or stays on the last", Art.look("dog", "run", "east", 99.0, false).region, Art.look("dog", "run", "east", round_trip - 0.01).region)
