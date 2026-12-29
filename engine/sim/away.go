@@ -38,7 +38,7 @@ const (
 	AwayLeft AwayStatus = "left"
 	// AwayHeld is a guest whose home has not said lately that he may be here (journey.go).
 	// He is out of the village until it does. What is his is in his own row, as when he is
-	// here, and his orders, his jobs and his room wait.
+	// here, and his orders, his jobs, his room and his sleep wait.
 	AwayHeld AwayStatus = "held"
 )
 
@@ -143,7 +143,11 @@ func (w *World) PlaceLoadedActors(loaded map[ActorID]*Actor) {
 func (w *World) settleAwayActorsOnLoad() {
 	w.DropAwayHuddleMembers()
 	for _, a := range w.AwayActors {
-		clearStateOfBeingHere(a)
+		if a.isAway(AwayHeld) {
+			clearStateOfHeld(a)
+		} else {
+			clearStateOfBeingHere(a)
+		}
 		fillMissingNeeds(a)
 		w.dropLostHomes(a)
 	}
@@ -227,6 +231,17 @@ func clearStateOfBeingHere(a *Actor) {
 		// so the days of his absence are not days of work.
 		a.ProductionActivity.LastProgressAt = time.Time{}
 		a.ProductionNagAt = time.Time{}
+	}
+}
+
+// clearStateOfHeld is clearStateOfBeingHere for a guest who is held. If he slept, his row
+// keeps until when: he is held at each start of the engine, and must not stand about in the
+// inn at night because of that. goOnSleeping has the rest of it.
+func clearStateOfHeld(a *Actor) {
+	until := a.SavedRest().SleepingUntil // also when a knock has just interrupted it
+	clearStateOfBeingHere(a)
+	if until != nil {
+		a.State, a.SleepingUntil = StateSleeping, until
 	}
 }
 
