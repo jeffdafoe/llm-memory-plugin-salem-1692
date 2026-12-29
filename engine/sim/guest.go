@@ -214,7 +214,7 @@ func (in GuestArrival) check(w *World) (GuestArrival, error) {
 	}
 	in.Name = strings.TrimSpace(in.Name)
 	if utf8.RuneCountInString(in.Name) > MaxGuestNameLen || !playerNameSpelled(in.Name) || hasWordOf(in.Name) {
-		return bad("his name %q", in.Name)
+		return bad("his name %.60q", in.Name)
 	}
 	// The columns hold no more, as in BringBack.
 	if in.Coins < 0 || in.Coins > math.MaxInt32 {
@@ -228,12 +228,12 @@ func (in GuestArrival) check(w *World) (GuestArrival, error) {
 	}
 	in.Shop = guestShopName(in.Shop)
 	if in.Login != "" && !loginShape.MatchString(in.Login) {
-		return bad("his login %q", in.Login)
+		return bad("his login %.60q", in.Login)
 	}
 	seen := map[ItemKind]bool{}
 	for _, g := range in.Pack {
 		if w.ItemKinds[g.Kind] == nil || g.Qty <= 0 || g.Qty > math.MaxInt16 || seen[g.Kind] {
-			return bad("%d of %q in his pack", g.Qty, g.Kind)
+			return bad("%d of %.60q in his pack", g.Qty, g.Kind)
 		}
 		seen[g.Kind] = true
 	}

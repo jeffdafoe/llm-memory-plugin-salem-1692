@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"maps"
 	"sync"
 	"time"
 
@@ -49,8 +50,9 @@ type dayKeeper struct {
 	mu   sync.Mutex
 	// waits has the villages with a day in the line, and rest until when nothing is taken from
 	// one.
-	waits map[string]bool
-	rest  map[string]time.Time
+	waits  map[string]bool
+	rest   map[string]time.Time
+	logged time.Time // when pause wrote a line last
 }
 
 func newDayKeeper(world *sim.World, link *villagelink.Link, days visitLog, push visitPush) *dayKeeper {
@@ -169,8 +171,14 @@ func (k *dayKeeper) take(ctx context.Context, m wire.Message) {
 
 // pause takes nothing from this village for a while.
 func (k *dayKeeper) pause(village string, why error) {
-	log.Printf("engine: a day of a visit from the village %s is not taken: %v", village, why)
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	k.rest[village] = time.Now().Add(dayRest)
+	now := time.Now()
+	// There can be many villages, and invented ones.
+	if now.Sub(k.logged) >= 10*time.Second {
+		k.logged = now
+		log.Printf("engine: a day of a visit from the village %s is not taken: %v", village, why)
+	}
+	maps.DeleteFunc(k.rest, func(_ string, until time.Time) bool { return now.After(until) })
+	k.rest[village] = now.Add(dayRest)
 }

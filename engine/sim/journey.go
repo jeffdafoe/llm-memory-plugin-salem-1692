@@ -348,9 +348,9 @@ func TendJourneys(now time.Time) Command {
 	}}
 }
 
-// HearJourney works on a message from another village. The error is for the log: the message
-// was no message.
-func HearJourney(from, kind string, body []byte, now time.Time) Command {
+// HearJourneyBody works on a message from another village, which ReadJourney has read. The error
+// is for the log.
+func HearJourneyBody(from, kind string, body JourneyBody, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		step, err := w.hearJourney(from, kind, body, now)
 		if len(step.Say) > 0 && !w.journeys.mayAnswer(from, len(step.Say), now) {
@@ -360,12 +360,8 @@ func HearJourney(from, kind string, body []byte, now time.Time) Command {
 	}}
 }
 
-func (w *World) hearJourney(from, kind string, body []byte, now time.Time) (JourneyStep, error) {
+func (w *World) hearJourney(from, kind string, b JourneyBody, now time.Time) (JourneyStep, error) {
 	j := w.journeysNow(now)
-	var b JourneyBody
-	if err := json.Unmarshal(body, &b); err != nil {
-		return JourneyStep{}, fmt.Errorf("a %s that cannot be read", kind)
-	}
 	var step JourneyStep
 	switch kind {
 	case journeyAskTerms:
@@ -420,6 +416,12 @@ func (w *World) sayWhatIsDue(now time.Time, step *JourneyStep) {
 	j := &w.journeys
 	open := map[string]bool{}
 	if roads := w.neighbors.now.Load(); roads != nil {
+		// A coordinator can invent villages without an end, so nothing is kept of those that are
+		// not there any more.
+		gone := func(village string) bool { _, there := roads.roads[village]; return !there }
+		maps.DeleteFunc(j.sessions, func(village, _ string) bool { return gone(village) })
+		maps.DeleteFunc(j.terms, func(village string, _ JourneyBody) bool { return gone(village) })
+		maps.DeleteFunc(j.answers, func(village string, _ answers) bool { return gone(village) })
 		for village, r := range roads.roads {
 			if !r.open {
 				continue

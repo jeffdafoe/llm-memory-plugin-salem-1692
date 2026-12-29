@@ -128,7 +128,7 @@ func TestConnections(t *testing.T) {
 
 	// The coordinator holds our roads shut; an old one; none now; and a refusal.
 	insane := connectionsServer(t, w, wire.Roads{Type: wire.TypeRoads, Insane: &wire.Refusal{Refused: wire.CannotSave, Message: "it cannot save"}})
-	if got := read(insane); !strings.Contains(got, `"link":"linked","message":"All roads of this village are impassable: it cannot save."`) {
+	if got := read(insane); !strings.Contains(got, `"link":"linked","message":"All roads of this village are impassable. The coordinator says: it cannot save"`) {
 		t.Errorf("insane: %s", got)
 	}
 	w.SetVillageList(nil)
@@ -136,7 +136,7 @@ func TestConnections(t *testing.T) {
 		t.Errorf("an old coordinator: %s", got)
 	}
 	refused := connectionsServer(t, w, wire.Refusal{Refused: wire.WrongKey, Message: "the key is not valid"})
-	if got := read(refused); !strings.Contains(got, `"link":"down"`) || !strings.Contains(got, `the key is not valid`) || !strings.Contains(got, `"villages":null`) || !strings.Contains(got, `"state":"no_link"`) {
+	if got := read(refused); !strings.Contains(got, `"link":"down"`) || !strings.Contains(got, `The coordinator says: wrong_key: the key is not valid`) || !strings.Contains(got, `"villages":null`) || !strings.Contains(got, `"state":"no_link"`) {
 		t.Errorf("refused: %s", got)
 	}
 }
