@@ -32,6 +32,7 @@ type decideRequest struct {
 
 type localAnswer struct {
 	Requests []RequestView `json:"requests,omitempty"`
+	NotReady int           `json:"not_ready,omitempty"`
 	Live     bool          `json:"live"`
 	Names    []string      `json:"names,omitempty"`
 	Refused  string        `json:"refused,omitempty"` // for the person
@@ -68,7 +69,8 @@ func (s *Server) serveLocal(ctx context.Context) {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /requests", func(w http.ResponseWriter, _ *http.Request) {
-		answer(w, http.StatusOK, localAnswer{Requests: s.hub.requestViews()})
+		ready, others := s.hub.requestViews()
+		answer(w, http.StatusOK, localAnswer{Requests: ready, NotReady: others})
 	})
 	mux.HandleFunc("POST /decide", func(w http.ResponseWriter, r *http.Request) {
 		d, p := readBody[decideRequest](w, r)
@@ -105,10 +107,11 @@ func (s *Server) serveLocal(ctx context.Context) {
 	<-stopped
 }
 
-// Requests asks the running service which villages want to join.
-func (s *Store) Requests(ctx context.Context) ([]RequestView, error) {
+// Requests asks the running service which villages want to join. notReady is how many more
+// there are whose state or address is not good.
+func (s *Store) Requests(ctx context.Context) (ready []RequestView, notReady int, err error) {
 	a, err := s.askService(ctx, http.MethodGet, "/requests", nil)
-	return a.Requests, err
+	return a.Requests, a.NotReady, err
 }
 
 // Decide has the running service approve or refuse the request with this code.

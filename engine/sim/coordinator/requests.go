@@ -66,7 +66,7 @@ const (
 	knownNew     = ""
 	knownMember  = "member"   // it has a valid key. An approval ends that one
 	knownBack    = "back"     // it was here, and its key has ended
-	knownSameKey = "same_key" // it has the key from before the database was restored
+	knownSameKey = "same_key" // it has the key from before the database was restored, at the same address
 	knownRevoked = "revoked"  // the owner has ended its connection
 )
 
@@ -96,6 +96,8 @@ type requesting struct {
 	codeSecret string
 	// decided is what became of the last codes, for somebody who decides a second time.
 	decided map[string]decision
+	// looks is when the last look at an address began for a request from there.
+	looks map[netip.Prefix]time.Time
 	// reachWake has room for one value: "there may be an address to look at".
 	reachWake chan struct{}
 }
@@ -106,7 +108,7 @@ type decision struct {
 }
 
 func newRequesting() requesting {
-	return requesting{requests: map[string]*request{}, decided: map[string]decision{}, reachWake: make(chan struct{}, 1)}
+	return requesting{requests: map[string]*request{}, decided: map[string]decision{}, looks: map[netip.Prefix]time.Time{}, reachWake: make(chan struct{}, 1)}
 }
 
 // installRequests is a part of install.
@@ -114,7 +116,7 @@ func (h *hub) installRequests(t Tables) {
 	h.declined, h.codeSecret = t.Declined, t.CodeSecret
 	for key, r := range h.requests {
 		// It may be approved, or the owner has ended its connection, or the name is taken now.
-		if known, no := h.standing(r.keyHash, r.id, r.name); no == nil && !h.isKey(r.keyHash) {
+		if known, no := h.standing(r.keyHash, r.id, r.name, r.address); no == nil && !h.isKey(r.keyHash) {
 			r.known = known
 		} else if !r.deciding {
 			delete(h.requests, key)
@@ -134,7 +136,7 @@ func (h *hub) isKey(hash []byte) bool {
 
 // standing is what is known of a village that comes with a key that is not valid, or why it
 // cannot even ask.
-func (h *hub) standing(keyHash []byte, id, name string) (known string, no *wire.Refusal) {
+func (h *hub) standing(keyHash []byte, id, name, address string) (known string, no *wire.Refusal) {
 	refuse := func(reason, format string, args ...any) (string, *wire.Refusal) {
 		return "", &wire.Refusal{Refused: reason, Message: fmt.Sprintf(format, args...)}
 	}
@@ -158,7 +160,11 @@ func (h *hub) standing(keyHash []byte, id, name string) (known string, no *wire.
 		case v.VillageID != id:
 			return refuse(wire.AnotherID, "this key belongs to a village with another id")
 		}
-		known = knownSameKey
+		// A key that was replaced since the backup looks the same. Whoever has got hold of it is
+		// not at the address of the village.
+		if v.Address == address {
+			known = knownSameKey
+		}
 	}
 	switch {
 	case its != nil && its.link != nil:
@@ -238,7 +244,7 @@ func (h *hub) asksToJoin(in login, from netip.Prefix, now time.Time) *wire.Refus
 		return no(wire.BadRequest, "the address of the village must be like https://village.example.com, without a port")
 	}
 
-	known, refusal := h.standing(in.keyHash, in.id, name)
+	known, refusal := h.standing(in.keyHash, in.id, name, address)
 	if refusal != nil {
 		return no(refusal.Refused, "%s", refusal.Message)
 	}
@@ -252,13 +258,7 @@ func (h *hub) asksToJoin(in login, from netip.Prefix, now time.Time) *wire.Refus
 			if old.deciding {
 				return &wire.Refusal{Refused: wire.Unavailable, Message: "the coordinator is just deciding about this village"}
 			}
-			// Other details of the same village. The old code is gone with it. Its address is not
-			// looked at too soon after that of the old one, or it could be changed again and again.
-			r.reach.notBefore = old.reach.notBefore
-			if at := old.reach.begun.Add(time.Minute); at.After(r.reach.notBefore) {
-				r.reach.notBefore = at
-			}
-			delete(h.requests, key)
+			delete(h.requests, key) // other details of the same village. The old code is gone with it
 		}
 		if !h.roomFor(r, now) {
 			return no(wire.Full, "too many villages wait here already")
@@ -294,7 +294,7 @@ func (h *hub) roomFor(r *request, now time.Time) bool {
 		return true
 	}
 	all, from := 0, 0
-	var idle *request
+	var idle *request // the one that gives way: who cannot be shown to the owner before who is idle
 	for _, other := range h.requests {
 		if other.known == knownSameKey {
 			continue
@@ -303,7 +303,11 @@ func (h *hub) roomFor(r *request, now time.Time) bool {
 		if other.from == r.from {
 			from++
 		}
-		if !other.deciding && now.Sub(other.seen) >= h.limits.requestIdle && (idle == nil || other.seen.Before(idle.seen)) {
+		failed := other.insane != nil || other.reach.problem != ""
+		if other.deciding || !failed && now.Sub(other.seen) < h.limits.requestIdle {
+			continue
+		}
+		if idle == nil || failed && idle.ready() || failed != idle.ready() && other.seen.Before(idle.seen) {
 			idle = other
 		}
 	}
@@ -325,6 +329,11 @@ func (h *hub) forgetRequests(now time.Time) {
 			delete(h.requests, key)
 		}
 	}
+	for from, at := range h.looks {
+		if now.Sub(at) >= h.limits.reachSource {
+			delete(h.looks, from)
+		}
+	}
 	for code, d := range h.decided {
 		if now.Sub(d.at) >= decidedKept {
 			delete(h.decided, code)
@@ -344,14 +353,16 @@ type RequestView struct {
 	Warning  string    `json:"warning,omitempty"`
 }
 
-// requestViews is all requests that can be decided, the oldest first.
-func (h *hub) requestViews() []RequestView {
+// requestViews is all requests that can be decided, the oldest first, and how many others
+// there are.
+func (h *hub) requestViews() (ready []RequestView, others int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.forgetRequests(h.diary.now())
 	out := []RequestView{}
 	for _, r := range h.requests {
 		if !r.ready() {
+			others++
 			continue
 		}
 		view := RequestView{Code: r.code, Name: r.name, Address: r.address, Since: r.since.UTC(), LastSeen: r.seen.UTC(), Known: r.known}
@@ -363,7 +374,7 @@ func (h *hub) requestViews() []RequestView {
 		case knownRevoked:
 			view.Warning = "You have ended the connection of " + r.name + " before."
 		case knownSameKey:
-			view.Warning = r.name + " has the key from before the database was restored, so no code must be compared. Have you ended its connection since that backup?"
+			view.Warning = r.name + " has the key from before the database was restored, so no code must be compared. Have you ended its connection or given it a new key since that backup?"
 		}
 		out = append(out, view)
 	}
@@ -373,7 +384,7 @@ func (h *hub) requestViews() []RequestView {
 		}
 		return strings.Compare(a.Code, b.Code)
 	})
-	return out
+	return out, others
 }
 
 // errNotStored: the database did not say that the decision is stored.
@@ -385,10 +396,12 @@ func (s *Server) decide(ctx context.Context, rawCode string, approve bool, by Ac
 	h, code := s.hub, tidyCode(rawCode)
 	h.mu.Lock()
 	r, member, err := h.beginDecision(code, approve)
-	h.mu.Unlock()
 	if err != nil || r == nil {
+		h.mu.Unlock()
 		return err == nil, err // r is nil: it is done already
 	}
+	asked := *r // for the database, which works without the lock
+	h.mu.Unlock()
 	stored := false
 	defer func() {
 		h.mu.Lock()
@@ -405,9 +418,9 @@ func (s *Server) decide(ctx context.Context, rawCode string, approve bool, by Ac
 	store := s.store.As(by)
 	live, err = store.Confirm(ctx, confirmWait, func() (string, error) {
 		if approve {
-			return store.approve(ctx, r)
+			return store.approve(ctx, &asked)
 		}
-		return store.decline(ctx, r)
+		return store.decline(ctx, &asked)
 	})
 	var no *RefusedError
 	switch {
@@ -428,22 +441,20 @@ func (h *hub) beginDecision(code string, approve bool) (*request, *village, erro
 		return nil, nil, refused("the coordinator is not ready")
 	}
 	h.forgetRequests(h.diary.now())
-	if d, ok := h.decided[code]; ok {
-		switch {
-		case d.approved == approve:
-			return nil, nil, nil
-		case d.approved:
-			return nil, nil, refused("this village was approved already. To end its connection, revoke it")
-		}
-		return nil, nil, refused("this village was refused already. It can ask again with another key")
-	}
 	var r *request
 	for _, other := range h.requests {
 		if other.code == code && other.ready() {
 			r = other
 		}
 	}
+	d, was := h.decided[code]
 	switch {
+	case r == nil && was && d.approved == approve:
+		return nil, nil, nil
+	case r == nil && was && d.approved:
+		return nil, nil, refused("this village was approved already. To end its connection, revoke it")
+	case r == nil && was:
+		return nil, nil, refused("this village was refused already. It can ask again with another key")
 	case r == nil:
 		return nil, nil, refused("no village asks with this code now. Its owner can read the code in his panel")
 	case r.deciding:
@@ -471,7 +482,8 @@ func (h *hub) beginDecision(code string, approve bool) (*request, *village, erro
 // approveKnown approves all villages that came back with the key from before the database was
 // restored. It returns the names of those that it let in.
 func (s *Server) approveKnown(ctx context.Context, by Actor) (names []string, err error) {
-	for _, view := range s.hub.requestViews() {
+	views, _ := s.hub.requestViews()
+	for _, view := range views {
 		if view.Known != knownSameKey {
 			continue
 		}
@@ -531,6 +543,13 @@ func (s *Store) decline(ctx context.Context, r *request) (string, error) {
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO declined (key_hash) VALUES ($1) ON CONFLICT (key_hash) DO UPDATE SET at = now()`, r.keyHash); err != nil {
 			return err
+		}
+		// One that comes back after a restored database was a member. The owner refuses it because
+		// he had ended its connection, and the backup does not know that.
+		if r.known == knownSameKey {
+			if _, err := tx.Exec(ctx, `UPDATE village SET revoked_at = now() WHERE village_id = $1 AND key_hash IS NULL AND key_before = $2`, r.id, r.keyHash); err != nil {
+				return err
+			}
 		}
 		if err := s.by.record(ctx, tx, "refuse", r.name+", "+r.address+", "+r.code); err != nil {
 			return err

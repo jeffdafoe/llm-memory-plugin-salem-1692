@@ -116,7 +116,7 @@ func run(ctx context.Context, args []string, env func(string) string, out io.Wri
 		if err := requests(ctx, store, "same_key", out); err != nil {
 			return err
 		}
-		fmt.Fprintln(out, "\nThese come with the key from before the database was restored. If you have revoked one of\nthem since that backup, refuse it by its code first. Then: approve --all-known --yes")
+		fmt.Fprintln(out, "\nThese come with the key from before the database was restored. If you have revoked one of\nthem or given it a new key since that backup, refuse it by its code first. Then: approve --all-known --yes")
 		return nil
 	case args[0] == "approve" || args[0] == "refuse":
 		live, err := store.Decide(ctx, args[1], args[0] == "approve")
@@ -189,7 +189,7 @@ func serve(ctx context.Context, store *coordinator.Store, env func(string) strin
 
 // requests prints the villages that ask to join: all of them, or those of one kind.
 func requests(ctx context.Context, store *coordinator.Store, known string, out io.Writer) error {
-	list, err := store.Requests(ctx)
+	list, notReady, err := store.Requests(ctx)
 	if err != nil {
 		return err
 	}
@@ -200,7 +200,11 @@ func requests(ctx context.Context, store *coordinator.Store, known string, out i
 			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", r.Code, r.Name, r.Address, r.Since.Format(time.DateTime), r.Warning)
 		}
 	}
-	return w.Flush()
+	if err := w.Flush(); err != nil || known != "" || notReady == 0 {
+		return err
+	}
+	fmt.Fprintf(out, "\n%d more are not shown: they are not at their address, or cannot save, or were not looked at yet.\n", notReady)
+	return nil
 }
 
 // history prints the oldest first, so that the last line is the last thing that was done.

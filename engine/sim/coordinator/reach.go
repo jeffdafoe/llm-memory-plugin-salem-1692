@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strings"
 	"syscall"
 	"time"
 
@@ -30,13 +31,14 @@ import (
 
 // reach is what is known of a village at its address.
 type reach struct {
-	begun       time.Time // the last try began
 	tried, good time.Time // the last try ended, and the last one that was good; zero: never
-	notBefore   time.Time
-	failing     time.Time // since when all tries failed, or zero
-	problem     string    // of the last try: wire.Unreachable, wire.AnotherVillage or ""
-	again       bool      // look at it now
-	shut        string    // why the roads of a connected village are shut, or ""
+	// notBefore is for a member: one that connects again and again, and whose address hangs,
+	// may not keep the service busy.
+	notBefore time.Time
+	failing   time.Time // since when all tries failed, or zero
+	problem   string    // of the last try: wire.Unreachable, wire.AnotherVillage or ""
+	again     bool      // look at it now
+	shut      string    // why the roads of a connected village are shut, or ""
 }
 
 var reachMessages = map[string]string{
@@ -54,9 +56,9 @@ func (r *reach) took(problem string, now time.Time) {
 	}
 }
 
-// due is when to look next.
-func (r *reach) due(every, again time.Duration) time.Time {
-	at := r.notBefore
+// due is when to look next. since is when there was first something to look at.
+func (r *reach) due(since time.Time, every, again time.Duration) time.Time {
+	at := since
 	switch {
 	case r.again || r.tried.IsZero():
 	case r.problem != "":
@@ -64,13 +66,19 @@ func (r *reach) due(every, again time.Duration) time.Time {
 	default:
 		at = r.tried.Add(every)
 	}
+	if r.notBefore.After(at) {
+		return r.notBefore
+	}
 	return at
 }
 
 // looked reports whether this village is looked for at its address: not an older engine, which
 // does not know the question, and not our own one. That is on this server, and on some
-// networks a server cannot call itself by its public name.
-func (v *village) looked() bool { return v.link != nil && v.says != "" && !v.Own }
+// networks a server cannot call itself by its public name. One that was invited with a port in
+// its address is not looked for either, because dialPublic goes to 443 only.
+func (v *village) looked() bool {
+	return v.link != nil && v.says != "" && !v.Own && strings.Count(v.Address, ":") == 1
+}
 
 func (h *hub) wakeReach() {
 	select {
@@ -103,7 +111,8 @@ func (h *hub) nextReach(now time.Time) (*reachJob, time.Duration) {
 		return nil, wait // the next install wakes
 	}
 	for _, v := range h.villages {
-		if v.looked() && due(v.reach.due(h.limits.reachEvery, h.limits.reachAgain)) {
+		if v.looked() && due(v.reach.due(time.Time{}, h.limits.reachEvery, h.limits.reachAgain)) {
+			v.reach.notBefore = now.Add(h.limits.reachPause)
 			l, address := v.link, v.Address
 			return &reachJob{address, v.KeyHash, func(problem string, now time.Time) {
 				if v.link == l && v.Address == address {
@@ -112,16 +121,25 @@ func (h *hub) nextReach(now time.Time) (*reachJob, time.Duration) {
 			}}, 0
 		}
 	}
-	// The one that was tried longest ago comes first.
+	// The one that has waited longest comes first, a new one or one that is tried again. So who
+	// sends many new ones does not get before the others.
 	var next *request
+	var first time.Time
 	for _, r := range h.requests {
 		// Once it was good, it is not asked again: at the connection it will be.
-		if r.reach.good.IsZero() && r.insane == nil && !r.deciding && due(r.reach.due(0, h.limits.reachAsker)) && (next == nil || r.reach.tried.Before(next.reach.tried)) {
-			next = r
+		if !r.reach.good.IsZero() || r.insane != nil || r.deciding {
+			continue
+		}
+		at := r.reach.due(r.since, 0, h.limits.reachAsker)
+		if last, ok := h.looks[r.from]; ok && at.Before(last.Add(h.limits.reachSource)) {
+			at = last.Add(h.limits.reachSource)
+		}
+		if due(at) && (next == nil || at.Before(first)) {
+			next, first = r, at
 		}
 	}
 	if next != nil {
-		next.reach.begun = now
+		h.looks[next.from] = now
 		return &reachJob{next.address, next.keyHash, next.reach.took}, 0
 	}
 	return nil, wait
@@ -248,12 +266,15 @@ func dialPublic(ctx context.Context, network, address string) (net.Conn, error) 
 	return d.DialContext(ctx, network, address)
 }
 
+// globalIPv6 is all that is given out today.
+var globalIPv6 = netip.MustParsePrefix("2000::/3")
+
 // notPublic is what net/netip does not know as special. The IPv6 ones have an IPv4 address in
 // them, or lead to one.
 var notPublic = func() (list []netip.Prefix) {
 	for _, p := range []string{
 		"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
-		"::/96", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001::/23", "2001:db8::/32", "2002::/16", "fec0::/10",
+		"2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20",
 	} {
 		list = append(list, netip.MustParsePrefix(p))
 	}
@@ -262,6 +283,9 @@ var notPublic = func() (list []netip.Prefix) {
 
 func isPublic(a netip.Addr) bool {
 	a = a.Unmap()
+	if a.Is6() && !globalIPv6.Contains(a) {
+		return false
+	}
 	if !a.IsGlobalUnicast() || a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() || a.Zone() != "" {
 		return false
 	}

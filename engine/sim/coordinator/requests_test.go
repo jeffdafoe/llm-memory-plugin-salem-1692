@@ -89,12 +89,19 @@ type gate struct {
 
 func (g *gate) use(s *service) *gate {
 	s.outside = &http.Client{Transport: g.web}
+	s.hub.limits.reachSource, s.hub.limits.reachPause = 0, 0
 	return &gate{s, g.web}
 }
 
+// newGate looks at the addresses without a pause, but for the tests that are about it.
 func newGate(t *testing.T) *gate {
 	g := &gate{web: &web{at: map[string]string{}, calls: map[string]int{}}}
 	return g.use(newService(t))
+}
+
+func (h *hub) views() []RequestView {
+	ready, _ := h.requestViews()
+	return ready
 }
 
 func startGate(t *testing.T) *gate {
@@ -125,7 +132,7 @@ func (g *gate) waits(v *town) string {
 	g.t.Helper()
 	g.web.put(v.address, v.key)
 	g.eventually(v.name+" waits", func() bool { return g.login(v) == wire.Waiting })
-	for _, r := range g.hub.requestViews() {
+	for _, r := range g.hub.views() {
 		if r.Name == v.name && r.Address == v.address {
 			return r.Code
 		}
@@ -145,7 +152,7 @@ func (g *gate) decides(code string, approve bool) error {
 
 func (g *gate) seen() string {
 	var names []string
-	for _, r := range g.hub.requestViews() {
+	for _, r := range g.hub.views() {
 		names = append(names, strings.TrimSuffix(r.Name+" "+r.Known, " "))
 	}
 	return strings.Join(names, ", ")
@@ -362,7 +369,7 @@ func TestTwoRequestsWithOneName(t *testing.T) {
 	c.address = a.address
 	g.web.put(a.address, c.key)
 	g.eventually("it waits", func() bool { return g.login(c) == wire.Waiting })
-	if err := g.decides(g.hub.requestViews()[0].Code, true); err == nil || !strings.Contains(err.Error(), "Rowley") {
+	if err := g.decides(g.hub.views()[0].Code, true); err == nil || !strings.Contains(err.Error(), "Rowley") {
 		t.Errorf("two villages at one address: %v", err)
 	}
 }
@@ -447,6 +454,17 @@ func TestAfterARestoredDatabase(t *testing.T) {
 	}
 	next.waits(rowley)
 
+	// Somebody has the old key, which was replaced after the backup. He is somewhere else.
+	stolen := *rowley
+	stolen.address = "https://thief.example.com"
+	next.hub.limits.requests = 2
+	next.waits(&stolen)
+	if next.seen() != "Lancaster, Rowley back" && next.seen() != "Rowley back, Lancaster" {
+		t.Errorf("the old key from another address: %s", next.seen())
+	}
+	next.waits(rowley)
+	next.hub.limits.requests = 1
+
 	thief := newTown("Rowley", rowleyID)
 	if got := next.login(thief); got != wire.Full { // it knows the id and not the key
 		t.Errorf("another key: %q", got)
@@ -467,6 +485,90 @@ func TestAfterARestoredDatabase(t *testing.T) {
 	c.pass(time.Since(c.now()).Abs() + wire.RestoreWait + time.Minute) // the hold is by the clock of the database
 	if got := next.login(rowley); got != "" {
 		t.Errorf("after the wait: %q", got)
+	}
+}
+
+// A member that comes back after a restored database, and that the owner had revoked since.
+func TestToRefuseOneThatComesBack(t *testing.T) {
+	t.Parallel()
+	g := startGate(t)
+	rowley := newTown("Rowley", rowleyID)
+	if err := g.decides(g.waits(rowley), true); err != nil {
+		t.Fatal(err)
+	}
+	g.stop()
+	if err := writeStamp(g.store.stateDir, wire.Random(16)); err != nil {
+		t.Fatal(err)
+	}
+	g = g.use(&service{t: t, Server: NewServer(g.store), keys: g.keys})
+	g.serve("127.0.0.1:0")
+	if err := g.decides(g.waits(rowley), false); err != nil {
+		t.Fatal(err)
+	}
+	pgtest.Exec(t, g.store.pool.Config().ConnString(), `DELETE FROM declined`) // as after 30 days
+	g = g.again()
+	if got := g.login(rowley); got != wire.Revoked {
+		t.Errorf("%q", got)
+	}
+}
+
+// Who sends new requests all the time does not get before the others, and neither does a
+// member that connects again and again.
+func TestNobodyIsKeptWaiting(t *testing.T) {
+	h, c := askHub(defaultLimits)
+	next := func() string {
+		job, _ := h.nextReach(c.now())
+		if job == nil {
+			return ""
+		}
+		h.mu.Lock()
+		job.took(wire.Unreachable, c.now())
+		h.mu.Unlock()
+		return job.address
+	}
+	honest := numbered(1, "192.0.2.1")
+	h.asksAs(honest, c.now())
+	if got := next(); got != honest.address {
+		t.Fatal(got)
+	}
+	flood, waited := 0, 0
+	for passed := time.Duration(0); passed <= defaultLimits.reachAsker+time.Minute; passed += 5 * time.Second {
+		c.pass(5 * time.Second)
+		h.asksAs(honest, c.now())
+		bad := numbered(2, "192.0.2.2")
+		bad.name = "" // forgets the one before
+		h.asksAs(bad, c.now())
+		stranger := numbered(3, "192.0.2.2")
+		stranger.key = bad.key
+		h.asksAs(stranger, c.now())
+		switch next() {
+		case honest.address:
+			waited++
+		case stranger.address:
+			flood++
+		}
+	}
+	if waited != 1 || flood > int((defaultLimits.reachAsker+time.Minute)/defaultLimits.reachSource)+1 {
+		t.Errorf("the honest one was looked for %d times, the other %d times", waited, flood)
+	}
+	h.requests = map[string]*request{}
+	member := h.villages[0]
+	member.says, member.Address = "https://salem.example.com", "https://salem.example.com"
+	looks := 0
+	for range 12 { // a minute
+		member.reach.again = true
+		if next() == member.Address {
+			looks++
+		}
+		c.pass(5 * time.Second)
+	}
+	if looks != 1 {
+		t.Errorf("a member was looked for %d times in a minute", looks)
+	}
+	member.Address, member.reach.again = "https://salem.example.com:8443", true
+	c.pass(time.Hour)
+	if got := next(); got != "" {
+		t.Errorf("an address with a port: %s", got)
 	}
 }
 
@@ -633,6 +735,7 @@ func TestAMemberIsLookedFor(t *testing.T) {
 	if a.insane == nil {
 		t.Error("a new connection opens the roads")
 	}
+	c.pass(defaultLimits.reachPause)
 	both("", "")
 	if a.insane != nil {
 		t.Errorf("found again: %+v", a.insane)
@@ -659,6 +762,7 @@ func TestAMemberIsLookedFor(t *testing.T) {
 func TestAnAskerIsLookedFor(t *testing.T) {
 	t.Parallel()
 	g := newGate(t)
+	g.hub.limits.reachSource = defaultLimits.reachSource
 	c := noon()
 	g.hub.diary.now = c.now
 	g.serve("127.0.0.1:0")
@@ -680,12 +784,16 @@ func TestAnAskerIsLookedFor(t *testing.T) {
 	}
 	// One that cannot be shown to the owner is not looked for.
 	ipswich := newTown("Ipswich", ipswichID)
+	ipswich.from = "192.0.2.44" // or it would wait for the look at Rowley
 	ipswich.report = `,"saved":false`
 	if got := g.login(ipswich); got != wire.CannotSave || g.web.called(ipswich.address) != 0 {
 		t.Errorf("%q", got)
 	}
 	ipswich.report = ""
 	g.waits(ipswich)
+	if _, others := g.hub.requestViews(); others != 1 {
+		t.Errorf("%d are not ready", others)
+	}
 }
 
 func TestLookAt(t *testing.T) {
@@ -748,7 +856,7 @@ func TestLookAt(t *testing.T) {
 func TestIsPublic(t *testing.T) {
 	for _, no := range []string{
 		"127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "0.0.0.0", "0.1.2.3", "100.64.0.1", "192.0.0.8", "198.18.0.1", "224.0.0.1", "255.255.255.255", "240.0.0.1",
-		"::1", "::", "fe80::1", "fe80::1%eth0", "fc00::1", "fd12::1", "ff02::1", "::ffff:127.0.0.1", "::ffff:10.0.0.1", "::7f00:1", "64:ff9b::7f00:1", "2002:7f00:1::1", "2001:0:1::1", "fec0::1",
+		"::1", "::", "fe80::1", "fe80::1%eth0", "fc00::1", "fd12::1", "ff02::1", "::ffff:127.0.0.1", "::ffff:10.0.0.1", "::7f00:1", "64:ff9b::7f00:1", "2002:7f00:1::1", "2001:0:1::1", "fec0::1", "::ffff:0:7f00:1", "4000::1",
 	} {
 		if isPublic(netip.MustParseAddr(no)) {
 			t.Errorf("%s is public", no)
@@ -768,8 +876,8 @@ func TestTheCommandsAboutRequests(t *testing.T) {
 	rowley := newTown("Rowley", rowleyID)
 	code := g.waits(rowley)
 	store := g.store.As(Actor{Name: "the server (goody)"})
-	g.eventually("the socket", func() bool { _, err := store.Requests(t.Context()); return err == nil })
-	list, err := store.Requests(t.Context())
+	g.eventually("the socket", func() bool { _, _, err := store.Requests(t.Context()); return err == nil })
+	list, _, err := store.Requests(t.Context())
 	if err != nil || len(list) != 1 || list[0].Code != code || list[0].Address != rowley.address {
 		t.Fatalf("%v, %+v", err, list)
 	}
@@ -797,7 +905,7 @@ func TestTheCommandsAboutRequests(t *testing.T) {
 		}
 	}
 	g.stop()
-	if _, err := store.Requests(t.Context()); err == nil {
+	if _, _, err := store.Requests(t.Context()); err == nil {
 		t.Error("an answer without a service")
 	}
 }

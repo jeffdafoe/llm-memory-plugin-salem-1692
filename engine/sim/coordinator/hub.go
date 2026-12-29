@@ -65,6 +65,9 @@ type limits struct {
 	// long after a failure, and reachShut how long it must fail until its roads are shut.
 	// reachAsker is the wait after a failure of a village that asks to join.
 	reachEvery, reachAgain, reachShut, reachAsker time.Duration
+	// Two looks at one member are reachPause apart, and two for requests from one address
+	// reachSource.
+	reachPause, reachSource time.Duration
 }
 
 var defaultLimits = limits{
@@ -78,6 +81,7 @@ var defaultLimits = limits{
 	mapOld: 24 * time.Hour, mapOpen: 8 * time.Second, mapPause: 10 * time.Second, mapRetry: 10 * time.Minute, mapStore: 10 * time.Second,
 	requests: 50, requestsFrom: 3, requestKept: time.Hour, requestIdle: 10 * time.Minute,
 	reachEvery: time.Hour, reachAgain: 5 * time.Minute, reachShut: 15 * time.Minute, reachAsker: 10 * time.Minute,
+	reachPause: time.Minute, reachSource: 20 * time.Second,
 }
 
 type hub struct {
@@ -212,7 +216,7 @@ func (h *hub) install(t Tables) {
 			row.VillageID = v.VillageID
 		}
 		if row.Address != v.Address || row.Own != v.Own {
-			v.reach = reach{} // what was found was about another address, or does not matter any more
+			v.reach = reach{notBefore: v.reach.notBefore} // what was found was about another address, or does not matter any more
 		}
 		v.VillageRow = row
 		if l := v.link; l != nil && (!bytes.Equal(l.keyHash, row.KeyHash) || row.VillageID != l.id) {

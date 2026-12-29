@@ -102,7 +102,7 @@ func (u *umbilical) routes() []route {
 		{"GET", "/api", "This list.", u.list},
 		{"GET", "/api/overview", "The service (since when it runs, whether it has its database, what waits), each village (connected or not, since when, why it was refused or its roads are shut, its last report, what waits for it, whether it has a valid key) each road (open, or why not, and by_signs: it ends when one of its two signs goes), the wishes (a sign leads there, and there is no road) and the parted pairs (signs do not bring a road back there).", u.overview},
 		{"GET", "/api/history", "What was done, by whom, when and from where, commands on the server too. What happened by itself is in /api/events. Up to 100 entries, the newest first. Query: before (optional, an id).", u.history},
-		{"GET", "/api/requests", "The villages that ask to join, the oldest first: code (their owner sees the same one, compare it with him), name, address, since, last_seen, known (empty: never seen before; member, back, same_key, revoked) and warning, a sentence to show. A village whose address or state is not good is not in it yet.", u.requests},
+		{"GET", "/api/requests", "The villages that ask to join, the oldest first: code (their owner sees the same one, compare it with him), name, address, since, last_seen, known (empty: never seen before; member, back, same_key, revoked) and warning, a sentence to show. A village whose address or state is not good is not in it yet: not_ready is how many of these there are.", u.requests},
 		{"POST", "/api/requests/approve", "Let a village in. It connects by itself within a minute." + code, u.decide(true)},
 		{"POST", "/api/requests/refuse", "Refuse a village. Its owner reads that, and can ask again with another key." + code, u.decide(false)},
 		{"POST", "/api/villages/invite", "Let a village in that has not asked, with a key that its owner gets from you. Body: name, address (like https://village.example.com)." + key + live, u.action(func(ctx context.Context, s *Store, b body) (string, string, error) {
@@ -339,7 +339,8 @@ func (u *umbilical) action(do func(context.Context, *Store, body) (key, stamp st
 }
 
 func (u *umbilical) requests(w http.ResponseWriter, _ *http.Request, _ *Store) {
-	answer(w, http.StatusOK, map[string]any{"requests": u.hub.requestViews()})
+	ready, others := u.hub.requestViews()
+	answer(w, http.StatusOK, map[string]any{"requests": ready, "not_ready": others})
 }
 
 func (u *umbilical) decide(approve bool) func(http.ResponseWriter, *http.Request, *Store) {
