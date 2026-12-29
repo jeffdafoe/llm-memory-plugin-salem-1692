@@ -64,12 +64,16 @@ const (
 // VillageApi.tile_to_world), NOT v1's pixel floats.
 type pcMeResponse struct {
 	LoginUsername string `json:"login_username"`
-	// CanEdit gates the client's editor + config tools. It mirrors the
-	// operator capability (plugins/administer) — the same gate requireOperator
-	// uses for the umbilical. The Godot client reads this on token-verify
-	// (auth.gd) to show/hide the edit UI; it is identity-level, so it's set
-	// whether or not the caller has a PC yet.
+	// CanEdit gates the client's operator tools (the Village tab, the alarms). It
+	// mirrors the operator capability (plugins/administer) — the same gate
+	// requireOperator uses for the umbilical. The Godot client reads this on
+	// token-verify (auth.gd); it is identity-level, so it's set whether or not
+	// the caller has a PC yet.
 	CanEdit bool `json:"can_edit"`
+	// Admin: the caller is an admin of this village, whom requireAdmin lets change it
+	// (LLM-1618). The client shows the editor and the config to him too: the owner of a
+	// village need not be an operator.
+	Admin bool `json:"admin"`
 	// NightWatch lets the client show the way into the night watch (LLM-1622). Set by the
 	// login name, with or without a PC, and left out for everybody else.
 	NightWatch bool `json:"night_watch,omitempty"`
@@ -193,10 +197,9 @@ type pcLodgingDTO struct {
 	// pay recipient and scope the held-room empty-state to that case. Empty when
 	// the inn has no resolvable keeper.
 	KeeperName string `json:"keeper_name,omitempty"`
-	// UntilLabel is a duration-voiced phrase for the time left on the stay
-	// ("for about 2 more nights"), computed engine-side so the client needs no
-	// timezone math — the snapshot carries no Location (perception is
-	// duration-based for the same reason).
+	// UntilLabel says how long the stay is paid, after the word "paid": "for 2
+	// more nights", or "until 11am today" on the morning it ends. Computed here so
+	// the client needs no timezone math.
 	UntilLabel string `json:"until_label"`
 	// ExpiresAt is the held grant's expiry instant, surfaced raw (RFC3339) for
 	// any future precise client use; the human-facing string is UntilLabel.
@@ -274,6 +277,7 @@ func (s *Server) handlePCMe(w http.ResponseWriter, r *http.Request) {
 	resp := pcMeResponse{
 		LoginUsername: user.Username,
 		CanEdit:       hasPermission(user, permResourcePlugins, permActionAdminister),
+		Admin:         publishedAdmin(snap, user.Username),
 		NightWatch:    sim.MayPlayNightWatch(snap.NightWatchPlayers, user.Username),
 		HuddleMembers: []pcHuddleMember{},
 		Inventory:     []pcInventoryEntry{},
@@ -404,7 +408,7 @@ func pcLodgingSurface(snap *sim.Snapshot, pc *sim.ActorSnapshot) *pcLodgingDTO {
 	return &pcLodgingDTO{
 		InnName:    innName,
 		KeeperName: keeperName,
-		UntilLabel: pcLodgingUntilLabel(best.ExpiresAt.Sub(now)),
+		UntilLabel: pcLodgingUntilLabel(*best.ExpiresAt, now, snap.VillageLocation),
 		ExpiresAt:  *best.ExpiresAt,
 	}
 }
@@ -448,19 +452,34 @@ func structureIDForRoom(snap *sim.Snapshot, roomID sim.RoomID) (sim.StructureID,
 	return "", false
 }
 
-// pcLodgingUntilLabel voices the time left on a lodging grant as a duration
-// phrase — no timezone, since the snapshot carries no Location. Three tiers
-// matching the perception lodging cue (lodgingStatusLine).
-func pcLodgingUntilLabel(d time.Duration) string {
-	switch {
-	case d <= 24*time.Hour:
-		return "through the day"
-	case d <= 48*time.Hour:
-		return "through tomorrow"
-	default:
-		nights := int(d / (24 * time.Hour))
-		return fmt.Sprintf("for about %d more nights", nights)
+// pcLodgingUntilLabel says how long a stay is still paid (see UntilLabel). It
+// counts the nights by the village's calendar. The hours left would not do: a stay
+// ends at the check-out hour, so at 7 in the evening three nights are 2 days and 16
+// hours. loc is nil on a hand-built snapshot only.
+func pcLodgingUntilLabel(expires, now time.Time, loc *time.Location) string {
+	if loc == nil {
+		loc = time.UTC
 	}
+	expires, now = expires.In(loc), now.In(loc)
+	switch nights := calendarDays(now, expires); {
+	case nights > 1:
+		return fmt.Sprintf("for %d more nights", nights)
+	case nights == 1:
+		return "for 1 more night"
+	default:
+		// time.Format takes a sample of the wanted text, not a pattern: "3pm" gives "11am".
+		return "until " + expires.Format("3pm") + " today"
+	}
+}
+
+// calendarDays is how many dates to is after from, each read in its own zone. The
+// dates are compared in UTC, where every day has 24 hours; a village day has 23 or 25
+// when the clocks change.
+func calendarDays(from, to time.Time) int {
+	date := func(t time.Time) time.Time {
+		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+	}
+	return int(date(to).Sub(date(from)) / (24 * time.Hour))
 }
 
 // findPCSnapshotByLogin returns the PC actor (id + snapshot) whose LoginUsername

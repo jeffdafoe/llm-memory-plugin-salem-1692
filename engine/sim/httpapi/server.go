@@ -406,7 +406,7 @@ func (s *Server) SetTerrainWriter(wr TerrainWriter) {
 	s.terrainWriter = wr
 }
 
-// SetLandGrower injects what the operator's changes of the land need besides the terrain
+// SetLandGrower injects what the growths of the land need besides the terrain
 // writer: the durable half of a growth, and a checkpoint of the village (LLM-1611).
 // Optional: unset → the routes answer 503. Call it before Handler.
 func (s *Server) SetLandGrower(g LandGrower, checkpoint func(ctx context.Context) error) {
@@ -457,7 +457,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/village/objects", s.requireAuth(s.handleObjects))
 	mux.HandleFunc("GET /api/village/object/gather", s.requireAuth(s.handleObjectGather)) // LLM-52: hover berry count
 	mux.HandleFunc("GET /api/village/terrain", s.requireAuth(s.handleTerrain))
-	mux.HandleFunc("PUT /api/village/terrain", s.requireAdmin(s.handleTerrainSave))     // LLM-1489
+	mux.HandleFunc("PUT /api/village/terrain", s.requireAdmin(s.handleTerrainSave)) // LLM-1489
+	// The same handlers as /umbilical/terrain (umbilical_terrain.go, LLM-1618).
+	mux.HandleFunc("GET /api/village/admin/terrain", s.requireAdmin(s.handleLand))
+	mux.HandleFunc("POST /api/village/admin/terrain/paint", s.requireAdmin(s.handleLandPaint))
+	mux.HandleFunc("POST /api/village/admin/terrain/grow", s.requireAdmin(s.handleLandGrow))
+	mux.HandleFunc("POST /api/village/admin/terrain/undo-grow", s.requireAdmin(s.handleLandUndoGrow))
 	mux.HandleFunc("GET /api/village/roads", s.requireAdmin(s.handleRoads))             // LLM-1545
 	mux.HandleFunc("GET /api/village/connections", s.requireAdmin(s.handleConnections)) // LLM-1626
 	mux.HandleFunc("GET /api/village/map", s.requireAdmin(s.handleVillageMap))          // LLM-1613

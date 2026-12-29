@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -9,7 +10,7 @@ import (
 )
 
 // land_growth.go — LLM-1611. Making a village's land bigger, painting a part of it, and
-// taking the last growth back. The operator's routes are httpapi/umbilical_terrain.go.
+// taking the last growth back. The routes are httpapi/umbilical_terrain.go.
 //
 // A growth adds rows or columns on one side. No tile that is there gets another number
 // (geom.go), so it works in a running village, like a save of painted land: nobody has to
@@ -236,6 +237,16 @@ func (r EdgeRun) GoesOn(grown *Terrain, side Side) bool {
 	})
 }
 
+// SignsLeftBehind lists the road signs that stand at the end of a road now, and would not
+// after a growth: the road goes on, and its new end is too far away. The owner has to move
+// them. Until then nothing lies on such a road while it is closed (road_blockage.go).
+func SignsLeftBehind(before, grown *Terrain, objects map[VillageObjectID]*VillageObject) []*VillageObject {
+	atAnEnd := func(t *Terrain, sign *VillageObject) bool { return len(edgeRoad(t, RoadLeavesAt(t, sign))) > 0 }
+	return slices.DeleteFunc(RoadSigns(objects), func(sign *VillageObject) bool {
+		return !atAnEnd(before, sign) || atAnEnd(grown, sign)
+	})
+}
+
 // LandGrowth is a growth as the database keeps it: what the land was before.
 type LandGrowth struct {
 	ID     int64
@@ -267,12 +278,37 @@ func (g LandGrowth) TakenBack(now *Terrain, ground bool) (small *Terrain, painte
 	return small, painted, nil
 }
 
+// InTheWay is one thing on land that would go.
+type InTheWay struct {
+	Kind string // "thing", "person" or "cart"
+	ID   string
+	Name string // of a cart it is the id
+	At   TilePos
+	// Coming: a person who is not there yet, and has a way over it before him.
+	Coming bool
+}
+
+func (i InTheWay) String() string {
+	switch {
+	case i.Coming:
+		return i.Name + ", who is on the way there"
+	case i.Kind == "thing":
+		return fmt.Sprintf("%s (object %s) at (%d, %d)", i.Name, i.ID, i.At.X, i.At.Y)
+	case i.Kind == "cart":
+		return fmt.Sprintf("the cart %s at (%d, %d)", i.ID, i.At.X, i.At.Y)
+	}
+	return fmt.Sprintf("%s at (%d, %d)", i.Name, i.At.X, i.At.Y)
+}
+
 // ErrLandInUse says what is in the way when a growth is to be taken back.
-type ErrLandInUse struct{ What []string }
+type ErrLandInUse struct{ What []InTheWay }
 
 func (e ErrLandInUse) Error() string {
 	const most = 8
-	list := e.What
+	list := make([]string, len(e.What))
+	for i, what := range e.What {
+		list[i] = what.String()
+	}
 	more := ""
 	if len(list) > most {
 		more = fmt.Sprintf(", and %d more", len(list)-most)
@@ -310,7 +346,7 @@ func TakeBackGrowth(small *Terrain, was string) Command {
 // MUST be called from inside a Command.Fn.
 func landInUse(w *World, keep Area) error {
 	off := func(p TilePos) bool { return !keep.Has(p.X, p.Y) }
-	var what []string
+	var what []InTheWay
 	for id, o := range w.VillageObjects {
 		if o == nil || o.RoadBlockage() != "" { // it goes by itself when its road is not there
 			continue
@@ -327,19 +363,19 @@ func landInUse(w *World, keep Area) error {
 			if a := w.Assets[o.AssetID]; name == "" && a != nil {
 				name = a.Name
 			}
-			what = append(what, fmt.Sprintf("%s (object %s) at (%d, %d)", name, id, at.X, at.Y))
+			what = append(what, InTheWay{Kind: "thing", ID: string(id), Name: name, At: at})
 		}
 	}
-	for _, a := range w.Actors {
+	for id, a := range w.Actors {
 		if a == nil {
 			continue
 		}
 		switch {
 		case off(a.Pos):
-			what = append(what, fmt.Sprintf("%s at (%d, %d)", a.DisplayName, a.Pos.X, a.Pos.Y))
+			what = append(what, InTheWay{Kind: "person", ID: string(id), Name: a.DisplayName, At: a.Pos})
 		case a.MoveIntent != nil && (a.MoveIntent.Destination.Position != nil && off(*a.MoveIntent.Destination.Position) ||
 			slices.ContainsFunc(wayAhead(a), off)):
-			what = append(what, a.DisplayName+", who is on the way there")
+			what = append(what, InTheWay{Kind: "person", ID: string(id), Name: a.DisplayName, At: a.Pos, Coming: true})
 		}
 	}
 	for id, c := range w.Environment.Carts {
@@ -348,13 +384,16 @@ func landInUse(w *World, keep Area) error {
 			stands = stands || off(tile)
 		}
 		if stands || !c.standsOn(keep) {
-			what = append(what, fmt.Sprintf("the cart %s at (%d, %d)", id, c.At.X, c.At.Y))
+			what = append(what, InTheWay{Kind: "cart", ID: string(id), Name: string(id), At: c.At})
 		}
 	}
 	if len(what) == 0 {
 		return nil
 	}
-	slices.Sort(what) // out of Go maps, which have another order each time
+	// Out of Go maps, which have another order each time.
+	slices.SortFunc(what, func(a, b InTheWay) int {
+		return cmp.Or(cmp.Compare(a.String(), b.String()), cmp.Compare(a.ID, b.ID))
+	})
 	return ErrLandInUse{What: what}
 }
 

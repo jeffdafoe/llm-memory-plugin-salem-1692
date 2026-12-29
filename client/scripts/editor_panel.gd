@@ -58,6 +58,9 @@ const TICKER_HEIGHT: float = 23.0
 const CELL_SIZE: int = 52  # Grid cell size — sprites render proportionally within
 const GROUPED_HEADER_INDENT: int = 12  # A category's heading under its group's
 
+const LandSizeScript = preload("res://scripts/land_size.gd")
+const TerrainPack = preload("res://scripts/terrain_pack.gd")
+
 var _font: Font = null
 # Lucide icon font — loaded alongside the body font so any control that
 # wants an icon glyph (heart, X, gear, …) can swap fonts on a single
@@ -95,7 +98,9 @@ var _name_input_object_id: String = ""
 # the submit handler always emits so Enter can retry a rejected rename.
 var _name_last_saved: String = ""
 var _catalog_container: VBoxContainer = null
-var _terrain_picker: VBoxContainer = null
+var _terrain_picker: ScrollContainer = null
+var _terrain_list: VBoxContainer = null  # the brushes
+var _land_size: VBoxContainer = null     # the size of the land, below them (land_size.gd)
 var _catalog_scroll: ScrollContainer = null
 # View tabs — "Catalog" (placement palette) and "Villagers" (browser of
 # placed NPCs). Sit between the tool buttons and the scrollable content
@@ -290,7 +295,11 @@ var _npc_name_input: LineEdit = null
 var _npc_sprites_loaded: bool = false
 
 # Reference to world for agent name lookups — set by main.gd
-var world: Node2D = null
+var world: Node2D = null:
+    set(value):
+        world = value
+        if _land_size != null:
+            _land_size.world = value
 
 # Terrain type names and colors for the picker
 const TERRAIN_TYPES = [
@@ -1055,19 +1064,34 @@ func _ready() -> void:
     _selection_info.add_child(sel_sep)
 
     # Terrain type picker (hidden by default, shown when Terrain tool active)
-    _terrain_picker = VBoxContainer.new()
+    _terrain_picker = ScrollContainer.new()
     _terrain_picker.visible = false
-    _terrain_picker.add_theme_constant_override("separation", 4)
+    _terrain_picker.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    _terrain_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _terrain_picker.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     vbox.add_child(_terrain_picker)
+    var terrain_box := VBoxContainer.new()
+    terrain_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    terrain_box.add_theme_constant_override("separation", 8)
+    _terrain_picker.add_child(terrain_box)
+    _terrain_list = VBoxContainer.new()
+    _terrain_list.add_theme_constant_override("separation", 4)
+    terrain_box.add_child(_terrain_list)
 
     var terrain_header = Label.new()
     terrain_header.text = "TERRAIN TYPE"
     terrain_header.add_theme_color_override("font_color", COLOR_LABEL)
     terrain_header.add_theme_font_size_override("font_size", 11)
-    _terrain_picker.add_child(terrain_header)
+    _terrain_list.add_child(terrain_header)
 
     for t in TERRAIN_TYPES:
         _add_terrain_item(t)
+
+    _land_size = LandSizeScript.new()
+    _land_size.panel = self
+    _land_size.form_opened.connect(_on_land_form_opened)
+    terrain_box.add_child(_land_size)
+    _land_size.world = world
 
     # Scrollable catalog area
     _catalog_scroll = ScrollContainer.new()
@@ -2888,10 +2912,7 @@ func _add_terrain_item(t: Dictionary) -> void:
     item.add_child(hbox)
 
     # Color swatch
-    var swatch = ColorRect.new()
-    swatch.custom_minimum_size = Vector2(20, 20)
-    swatch.color = t["color"]
-    hbox.add_child(swatch)
+    hbox.add_child(_terrain_swatch(t))
 
     # Name
     var label = Label.new()
@@ -2904,7 +2925,23 @@ func _add_terrain_item(t: Dictionary) -> void:
     hbox.add_child(label)
 
     item.gui_input.connect(_on_terrain_item_input.bind(item, t["id"]))
-    _terrain_picker.add_child(item)
+    _terrain_list.add_child(item)
+
+## A piece of the real ground, or the plain colour for thick woods, which have none.
+func _terrain_swatch(t: Dictionary) -> Control:
+    var at: int = TerrainPack.LAYER_ORDER.find(t["id"])
+    if at < 0:
+        var plain := ColorRect.new()
+        plain.custom_minimum_size = Vector2(20, 20)
+        plain.color = t["color"]
+        return plain
+    var ground := AtlasTexture.new()
+    ground.atlas = load(TerrainPack.SHEETS["summer"])
+    ground.region = Rect2(Vector2(at % TerrainPack.ATLAS_COLS, at / TerrainPack.ATLAS_COLS) * TerrainPack.TEXTURE_PX, Vector2(20, 20))
+    var swatch := TextureRect.new()
+    swatch.texture = ground
+    swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+    return swatch
 
 func _on_terrain_item_input(event: InputEvent, item: Control, terrain_id: int) -> void:
     if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -2920,6 +2957,16 @@ func _on_terrain_item_input(event: InputEvent, item: Control, terrain_id: int) -
         item.add_theme_stylebox_override("panel", sel_style)
 
         terrain_type_selected.emit(terrain_id)
+
+## The land is made bigger, or that is taken back: the brush is put away meanwhile.
+func _on_land_form_opened(open: bool) -> void:
+    _terrain_list.visible = not open
+    if not open:
+        return
+    if _selected_terrain_item != null:
+        _selected_terrain_item.add_theme_stylebox_override("panel", _selected_terrain_item.get_meta("style_normal"))
+        _selected_terrain_item = null
+    terrain_type_selected.emit(0)
 
 func _on_terrain_pressed() -> void:
     _terrain_active = not _terrain_active
@@ -2947,6 +2994,7 @@ func _on_terrain_pressed() -> void:
             var old_style: StyleBoxFlat = _selected_terrain_item.get_meta("style_normal")
             _selected_terrain_item.add_theme_stylebox_override("panel", old_style)
             _selected_terrain_item = null
+        _land_size.reset()
 
     terrain_mode_toggled.emit(_terrain_active)
 
@@ -3048,6 +3096,7 @@ func exit_terrain_mode() -> void:
             _show_browse_surfaces()
         else:
             _terrain_picker.visible = false
+        _land_size.reset()
         if _selected_terrain_item != null:
             var old_style: StyleBoxFlat = _selected_terrain_item.get_meta("style_normal")
             _selected_terrain_item.add_theme_stylebox_override("panel", old_style)

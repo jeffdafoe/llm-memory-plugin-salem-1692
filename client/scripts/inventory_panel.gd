@@ -10,13 +10,14 @@ extends Control
 ## list of dicts with display_label / quantity / category / capabilities /
 ## actions. Each action slug (LLM-800: wear, remove; LLM-888: eat, drink) is a button on its row;
 ## a press emits item_action_requested and main.gd posts /pc/item/use.
-## The panel renders flat-list (sorted by category then label) since v1
-## inventories are short; categories are visible via the existing
-## ordering rather than explicit headers.
 ##
-## A row whose good has a description (LLM-894) has a tappable name: a tap
-## opens the description in a box under the row, a second tap or a tap on
-## another name closes it. One box is open at a time.
+## The goods are a grid of painted icons (LLM-1645), sorted by category then
+## label. A tap on an icon opens its card under that row: the name, the
+## description and the action buttons. A second tap, or a tap on another icon,
+## closes it. The icons come from tools/landscape-art/pack_icons.py.
+##
+## A room the player pays for is a key in the grid. It is no item: the panel makes
+## it from the lodging (set_lodging), so no list of goods ever holds it.
 
 signal closed
 ## A row's action button was pressed (LLM-800).
@@ -32,9 +33,24 @@ const COLOR_QTY = Color(0.92, 0.78, 0.42, 1.0)  # gold, matches coin chip
 const COLOR_CARD_BG = Color(0.10, 0.08, 0.06, 0.92)
 const COLOR_CARD_BORDER = Color(0.45, 0.35, 0.22, 0.8)
 
-const PANEL_WIDTH: float = 280.0
 const PANEL_PAD: float = 16.0
 const ROW_SEPARATION: int = 6
+
+## Design px. A square is a finger's size on every touch screen, as the rows of the
+## game menu are.
+const COLUMNS := 5
+const TILE_GAP := 6
+const TILE := 52.0
+const TOUCH_TILE := 64.0
+const UPRIGHT_TILE := 88.0
+const COLOR_TILE := Color(0.21, 0.17, 0.13)
+const COLOR_TILE_BORDER := Color(0.33, 0.27, 0.18)
+const COLOR_TILE_OPEN := Color(0.33, 0.24, 0.13)
+
+const ICON_PATH := "res://assets/ui/pack/%s.png"
+## For a good with no icon of its own: a new kind can be made while the game runs.
+const ICON_UNKNOWN := "unknown"
+const ROOM_KEY := "room_key"
 
 ## Button text per item-action slug. A slug missing here shows capitalized.
 const ACTION_LABELS := {"wear": "Wear", "remove": "Remove", "pitch": "Pitch", "strike": "Strike", "eat": "Eat", "drink": "Drink", "light": "Light", "put_out": "Put out", "open": "Open", "hang": "Hang over the door", "bury": "Bury by the hearth"}
@@ -57,8 +73,10 @@ var _busy: bool = false
 var _answered_seq := -1
 ## Holds the rows clear of the scroll bar, when there is one.
 var _beside_bar: MarginContainer = null
-## The item kind whose description box is open (LLM-894), "" for none.
-var _open_kind := ""
+## The good whose card is open (_id_of), "" for none.
+var _open_id := ""
+## The rented room, as a row of the pack; {} for none.
+var _room_key := {}
 
 func _ready() -> void:
     _font = load("res://assets/fonts/IMFellEnglish-Regular.ttf")
@@ -74,7 +92,6 @@ func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_IGNORE
 
     _panel = PanelContainer.new()
-    _panel.custom_minimum_size = Vector2(PANEL_WIDTH, 0)
     _panel.mouse_filter = Control.MOUSE_FILTER_STOP
 
     var panel_style = StyleBoxFlat.new()
@@ -150,7 +167,30 @@ func show_at(icon_rect: Rect2) -> void:
 func set_inventory(items: Array, sent_seq: int = -1) -> void:
     if sent_seq >= 0 and sent_seq <= _answered_seq:
         return
-    _items = _sorted_items(items)
+    var sorted := _sorted_items(items)
+    # A rebuild between a press and its release would lose the tap, and nearly every
+    # poll brings the same goods.
+    if sorted == _items:
+        return
+    _items = sorted
+    if visible:
+        _rebuild()
+        _reposition()
+
+
+## The room the player pays for, from /pc/me's lodging: where it is, and how long
+## it is paid ("for 3 more nights"). "" for no room.
+func set_lodging(inn_name: String, until_label: String) -> void:
+    var key := {}
+    if inn_name != "":
+        # It names its place, as a player may come to hold other keys.
+        # Its id is no item kind, so it is never taken for a good.
+        key = {"id": "lodging:room_key", "item_kind": ROOM_KEY, "display_label": "Room key, %s" % inn_name, "uncounted": true,
+            "note": "Paid %s" % until_label if until_label != "" else "",
+            "description": "The key to the room you rent."}
+    if key == _room_key:
+        return
+    _room_key = key
     if visible:
         _rebuild()
         _reposition()
@@ -160,7 +200,7 @@ func close() -> void:
     if not visible:
         return
     visible = false
-    _open_kind = ""
+    _open_id = ""
     closed.emit()
 
 
@@ -224,117 +264,177 @@ func _rebuild() -> void:
     for child in _content.get_children():
         child.queue_free()
 
-    if _items.is_empty():
-        var empty := Label.new()
-        empty.text = "Your pack is empty."
-        empty.add_theme_color_override("font_color", COLOR_TEXT_DIM)
-        empty.add_theme_font_override("font", _font)
-        empty.add_theme_font_size_override("font_size", OrientationGuard.text_size(14))
-        empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-        _content.add_child(empty)
-        return
-
+    var shown: Array = []
+    if not _room_key.is_empty():
+        shown.append(_room_key)
     for entry in _items:
-        var label_text := str(entry.get("display_label", entry.get("item_kind", "")))
-        var qty := int(entry.get("quantity", 0))
         # What is no counted good, such as a pitched tent (LLM-798) or an admin's map
-        # (LLM-1615), has a row without a count.
-        if label_text == "" or (qty <= 0 and not bool(entry.get("uncounted", false))):
-            continue
-        var actions = entry.get("actions", [])
-        if typeof(actions) != TYPE_ARRAY:
-            actions = []
-        var item_kind := str(entry.get("item_kind", ""))
-        var description := str(entry.get("description", "")).strip_edges()
-        var row := _build_row(label_text, qty, item_kind, actions, int(entry.get("candle_left_minutes", 0)))
+        # (LLM-1615), shows without a count.
+        if _name_of(entry) != "" and (int(entry.get("quantity", 0)) > 0 or bool(entry.get("uncounted", false))):
+            shown.append(entry)
+    if shown.is_empty():
+        _content.add_child(_line("Your pack is empty.", 14, COLOR_TEXT_DIM))
+        _content.get_child(-1).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    var tile := _tile_size()
+    # As wide as a full row, so the panel keeps its width and a card has room.
+    _content.custom_minimum_size.x = COLUMNS * tile + (COLUMNS - 1) * TILE_GAP
+
+    var open: Dictionary = {}
+    for first in range(0, shown.size(), COLUMNS):
+        var row := HBoxContainer.new()
+        row.add_theme_constant_override("separation", TILE_GAP)
         _content.add_child(row)
-        if description != "" and item_kind != "":
-            _make_name_tappable(row, item_kind)
-            if item_kind == _open_kind:
-                _content.add_child(_description_box(description))
+        for entry in shown.slice(first, first + COLUMNS):
+            row.add_child(_build_tile(entry, tile))
+            if _open_id != "" and _id_of(entry) == _open_id:
+                open = entry
+                _content.add_child(_build_card(entry, tile))
+    if open.is_empty():
+        # Its good is gone; it must not open by itself when the good comes back.
+        _open_id = ""
 
 
-## Each row: display label flush-left, quantity flush-right in the
-## coin-chip gold so the eye groups them with the purse below the
-## title. Multiplication sign is the Latin-1 × (U+00D7), supported by
-## IMFellEnglish. One button per item action follows the count (LLM-800).
-func _build_row(label_text: String, qty: int, item_kind: String, actions: Array, candle_left_minutes: int = 0) -> HBoxContainer:
-    var row := HBoxContainer.new()
-    row.add_theme_constant_override("separation", 12)
+func _id_of(entry: Dictionary) -> String:
+    return str(entry.get("id", entry.get("item_kind", "")))
 
-    var name_label := Label.new()
-    name_label.text = label_text
-    name_label.add_theme_color_override("font_color", COLOR_TEXT)
-    name_label.add_theme_font_override("font", _font)
-    name_label.add_theme_font_size_override("font_size", OrientationGuard.text_size(16))
-    name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    row.add_child(name_label)
 
-    if qty > 0:
-        row.add_child(_qty_label(qty))
+func _name_of(entry: Dictionary) -> String:
+    return str(entry.get("display_label", entry.get("item_kind", "")))
 
+
+func _tile_size() -> float:
+    if OrientationGuard.is_upright():
+        return UPRIGHT_TILE
+    return TOUCH_TILE if OrientationGuard.is_touch() else TILE
+
+
+static func icon_of(item_kind: String) -> Texture2D:
+    var path := ICON_PATH % item_kind
+    return load(path if ResourceLoader.exists(path) else ICON_PATH % ICON_UNKNOWN)
+
+
+## A square with the good's icon, and how many there are when more than one.
+func _build_tile(entry: Dictionary, size: float) -> Panel:
+    var id := _id_of(entry)
+    var is_open := id != "" and id == _open_id
+    var tile := Panel.new()
+    tile.custom_minimum_size = Vector2(size, size)
+    tile.add_theme_stylebox_override("panel", _box(COLOR_TILE_OPEN if is_open else COLOR_TILE, COLOR_QTY if is_open else COLOR_TILE_BORDER))
+    if not OrientationGuard.is_touch():
+        tile.tooltip_text = _name_of(entry)
+    if id != "":
+        PeriodTheme.on_tap(tile, toggle_card.bind(id))
+
+    var icon := TextureRect.new()
+    icon.texture = icon_of(str(entry.get("item_kind", "")))
+    icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+    icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, roundi(size * 0.09))
+    tile.add_child(icon)
+
+    var quantity := int(entry.get("quantity", 0))
+    if quantity > 1:
+        var count := _line(str(quantity), 14, COLOR_QTY)
+        count.add_theme_color_override("font_outline_color", COLOR_PANEL_BG)
+        count.add_theme_constant_override("outline_size", OrientationGuard.text_size(5))
+        count.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+        count.offset_right = -5
+        count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+        count.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+        tile.add_child(count)
+    return tile
+
+
+## What the open good is, and one button per item action (LLM-800).
+func _build_card(entry: Dictionary, tile: float) -> PanelContainer:
+    var card := PanelContainer.new()
+    card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var style := _box(COLOR_CARD_BG, COLOR_QTY)
+    style.set_content_margin_all(OrientationGuard.text_size(10))
+    card.add_theme_stylebox_override("panel", style)
+    var column := VBoxContainer.new()
+    column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    column.add_theme_constant_override("separation", 2)
+    card.add_child(column)
+
+    column.add_child(_wrapped(_name_of(entry), 18, COLOR_TEXT))
+    var note := str(entry.get("note", ""))
+    if note == "" and int(entry.get("quantity", 0)) > 1:
+        note = "You have %d." % int(entry["quantity"])
+    if note != "":
+        column.add_child(_wrapped(note, 14, COLOR_QTY))
+    var description := str(entry.get("description", "")).strip_edges()
+    if description != "":
+        column.add_child(_wrapped(description, 14, COLOR_TEXT_DIM))
+
+    var actions = entry.get("actions", [])
+    if typeof(actions) != TYPE_ARRAY or actions.is_empty():
+        return card
+    var gap := Control.new()
+    gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    gap.custom_minimum_size.y = 4
+    column.add_child(gap)
+    var buttons := HFlowContainer.new()
+    buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    buttons.add_theme_constant_override("h_separation", 8)
+    buttons.add_theme_constant_override("v_separation", 8)
+    column.add_child(buttons)
+    var item_kind := str(entry["item_kind"])
     for action in actions:
         var slug := str(action)
         var text := str(ACTION_LABELS.get(slug, slug.capitalize()))
-        if slug == "light" and candle_left_minutes > 0:
+        if slug == "light" and int(entry.get("candle_left_minutes", 0)) > 0:
             text = LIGHT_PART_BURNED_LABEL
-        var b := PeriodTheme.button(text, OrientationGuard.text_size(14))
-        b.disabled = _busy or item_kind == ""
+        var b := PeriodTheme.button(text, OrientationGuard.text_size(16))
+        b.custom_minimum_size = Vector2(tile * 1.3, maxf(PeriodTheme.TAP_H, tile * 0.75))
+        b.disabled = _busy
         b.pressed.connect(_on_action_pressed.bind(item_kind, slug))
-        b.mouse_filter = Control.MOUSE_FILTER_PASS     # a drag on it scrolls the rows
-        row.add_child(b)
-
-    return row
-
-
-## A Label ignores the mouse by default; the name takes taps here so a tap
-## opens or closes the row's description box.
-func _make_name_tappable(row: HBoxContainer, item_kind: String) -> void:
-    PeriodTheme.on_tap(row.get_child(0), toggle_description.bind(item_kind))
+        b.mouse_filter = Control.MOUSE_FILTER_PASS     # a drag on it scrolls the pack
+        buttons.add_child(b)
+    return card
 
 
-## Open item_kind's description box, or close it when it is the one open.
-func toggle_description(item_kind: String) -> void:
-    if _open_kind == item_kind:
-        _open_kind = ""
-    else:
-        _open_kind = item_kind
+## Open the card of the good with this id, or close it when it is the one open.
+func toggle_card(id: String) -> void:
+    _open_id = "" if _open_id == id else id
     _rebuild()
-    _reposition()
+    await _reposition()
+    if visible and _open_id == id:
+        _show_open_card()
 
 
-func _description_box(text: String) -> PanelContainer:
-    var box := PanelContainer.new()
-    box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    var style := StyleBoxFlat.new()
-    style.bg_color = COLOR_CARD_BG
-    style.set_border_width_all(1)
-    style.border_color = COLOR_CARD_BORDER
-    style.set_corner_radius_all(4)
-    style.content_margin_left = 8.0
-    style.content_margin_right = 8.0
-    style.content_margin_top = 4.0
-    style.content_margin_bottom = 4.0
-    box.add_theme_stylebox_override("panel", style)
-    var label := Label.new()
-    label.text = text
-    label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    label.add_theme_color_override("font_color", COLOR_TEXT_DIM)
-    label.add_theme_font_override("font", _font)
-    label.add_theme_font_size_override("font_size", OrientationGuard.text_size(14))
-    box.add_child(label)
+## In a pack that scrolls, the card may have opened below the edge.
+func _show_open_card() -> void:
+    for child in _content.get_children():
+        if child is PanelContainer and not child.is_queued_for_deletion():
+            _scroll.ensure_control_visible(child)
+
+
+func _box(fill: Color, border: Color) -> StyleBoxFlat:
+    var box := StyleBoxFlat.new()
+    box.bg_color = fill
+    box.border_color = border
+    box.set_border_width_all(1)
+    box.set_corner_radius_all(4)
     return box
 
 
-func _qty_label(qty: int) -> Label:
-    var qty_label := Label.new()
-    qty_label.text = "× %d" % qty
-    qty_label.add_theme_color_override("font_color", COLOR_QTY)
-    qty_label.add_theme_font_override("font", _font)
-    qty_label.add_theme_font_size_override("font_size", OrientationGuard.text_size(14))
-    qty_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    return qty_label
+func _line(text: String, size: int, color: Color) -> Label:
+    var label := Label.new()
+    label.text = text
+    label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    label.add_theme_color_override("font_color", color)
+    label.add_theme_font_override("font", _font)
+    label.add_theme_font_size_override("font_size", OrientationGuard.text_size(size))
+    return label
+
+
+func _wrapped(text: String, size: int, color: Color) -> Label:
+    var label := _line(text, size, color)
+    label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    return label
 
 
 func _on_action_pressed(item_kind: String, action: String) -> void:
