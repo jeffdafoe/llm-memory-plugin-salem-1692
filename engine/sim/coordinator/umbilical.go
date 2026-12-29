@@ -59,10 +59,11 @@ type UmbilicalSettings struct {
 
 type umbilical struct {
 	UmbilicalSettings
-	store *Store
-	hub   *hub
-	since time.Time
-	asks  *http.Client
+	server *Server // for the requests, which it decides itself
+	store  *Store
+	hub    *hub
+	since  time.Time
+	asks   *http.Client
 }
 
 // EnableUmbilical switches the routes on. It is called before Serve.
@@ -74,7 +75,7 @@ func (s *Server) EnableUmbilical(settings UmbilicalSettings) error {
 		return errors.New("the umbilical needs the address of llm-memory-api")
 	}
 	s.umbilical = &umbilical{
-		UmbilicalSettings: settings, store: s.store, hub: s.hub, since: time.Now(),
+		UmbilicalSettings: settings, server: s, store: s.store, hub: s.hub, since: time.Now(),
 		asks: &http.Client{
 			Timeout: verifyWait,
 			// The token goes to llm-memory-api and nowhere else.
@@ -96,11 +97,15 @@ type route struct {
 func (u *umbilical) routes() []route {
 	const live = " Answers live: false if it is stored but the service has not confirmed it, so an old key or road may still work."
 	const key = " Answers coordinator_key, which nobody can read again, and coordinator_url: the two lines for the local-secrets.yml of its owner."
+	const code = " Body: code (as in /api/requests)." + live
 	return append([]route{
 		{"GET", "/api", "This list.", u.list},
 		{"GET", "/api/overview", "The service (since when it runs, whether it has its database, what waits), each village (connected or not, since when, why it was refused or its roads are shut, its last report, what waits for it, whether it has a valid key) each road (open, or why not, and by_signs: it ends when one of its two signs goes), the wishes (a sign leads there, and there is no road) and the parted pairs (signs do not bring a road back there).", u.overview},
 		{"GET", "/api/history", "What was done, by whom, when and from where, commands on the server too. What happened by itself is in /api/events. Up to 100 entries, the newest first. Query: before (optional, an id).", u.history},
-		{"POST", "/api/villages/invite", "Invite a village. Body: name, address (like https://village.example.com)." + key + live, u.action(func(ctx context.Context, s *Store, b body) (string, string, error) {
+		{"GET", "/api/requests", "The villages that ask to join, the oldest first: code (their owner sees the same one, compare it with him), name, address, since, last_seen, known (empty: never seen before; member, back, same_key, revoked) and warning, a sentence to show. A village whose address or state is not good is not in it yet: not_ready is how many of these there are.", u.requests},
+		{"POST", "/api/requests/approve", "Let a village in. It connects by itself within a minute." + code, u.decide(true)},
+		{"POST", "/api/requests/refuse", "Refuse a village. Its owner reads that, and can ask again with another key." + code, u.decide(false)},
+		{"POST", "/api/villages/invite", "Let a village in that has not asked, with a key that its owner gets from you. Body: name, address (like https://village.example.com)." + key + live, u.action(func(ctx context.Context, s *Store, b body) (string, string, error) {
 			return s.Invite(ctx, b.Name, b.Address)
 		})},
 		{"POST", "/api/villages/rekey", "Give a village a new key. The old one ends at once. Body: name." + key + live, u.action(func(ctx context.Context, s *Store, b body) (string, string, error) {
@@ -333,6 +338,33 @@ func (u *umbilical) action(do func(context.Context, *Store, body) (key, stamp st
 	}
 }
 
+func (u *umbilical) requests(w http.ResponseWriter, _ *http.Request, _ *Store) {
+	ready, others := u.hub.requestViews()
+	answer(w, http.StatusOK, map[string]any{"requests": ready, "not_ready": others})
+}
+
+func (u *umbilical) decide(approve bool) func(http.ResponseWriter, *http.Request, *Store) {
+	return func(w http.ResponseWriter, r *http.Request, s *Store) {
+		b, p := readBody[struct {
+			Code string `json:"code"`
+		}](w, r)
+		if p != nil {
+			p.send(w)
+			return
+		}
+		live, err := u.server.decide(r.Context(), b.Code, approve, "", s.by)
+		var no *RefusedError
+		switch {
+		case errors.As(err, &no):
+			(&problem{http.StatusConflict, "refused", no.Error()}).send(w)
+		case err != nil:
+			notStored.send(w)
+		default:
+			answer(w, http.StatusOK, map[string]any{"live": live})
+		}
+	}
+}
+
 type serviceView struct {
 	Since time.Time `json:"since"`
 	// Ready is false while it takes no village, because it could not read which keys are valid.
@@ -350,6 +382,11 @@ type villageView struct {
 	Address string `json:"address"`
 	ID      string `json:"id"` // "" until its first connection
 	HasKey  bool   `json:"has_key"`
+	// RevokedAt is when the owner ended its connection.
+	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+	Own       bool       `json:"own,omitempty"` // the village on the coordinator's own server
+	// SaysAddress is where the village says that it is played, if that is not Address.
+	SaysAddress string `json:"says_address,omitempty"`
 	State
 	// Report is what a connected village said about itself last.
 	Report          *wire.Report `json:"report,omitempty"`
@@ -380,7 +417,10 @@ func (u *umbilical) overview(w http.ResponseWriter, r *http.Request, s *Store) {
 	h.endTexts(false)
 	service.Ready, service.WaitingBytes, service.Written, service.EventsLost = h.ready, h.waiting, h.diary.written.UTC(), h.diary.lost
 	for _, v := range h.villages {
-		view := villageView{Name: v.Name, Address: v.Address, ID: v.VillageID, HasKey: v.KeyHash != nil, State: v.state()}
+		view := villageView{Name: v.Name, Address: v.Address, ID: v.VillageID, HasKey: v.KeyHash != nil, RevokedAt: v.RevokedAt, Own: v.Own, State: v.state()}
+		if says, err := parseAddress(v.says); err == nil && says != v.Address {
+			view.SaysAddress = says
+		}
 		if v.link != nil {
 			report := v.link.report // a copy, which nobody changes
 			view.Report = &report

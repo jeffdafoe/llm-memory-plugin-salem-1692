@@ -80,6 +80,7 @@ const (
 	eventSane         = "sane"
 	eventRoadOpen     = "road_open"
 	eventRoadShut     = "road_shut"
+	eventAsked        = "asked" // villages ask to join. Without their names, or strangers could fill the table
 )
 
 // The numbers of a day. A new one is one more name here. Those that begin with "most_" are

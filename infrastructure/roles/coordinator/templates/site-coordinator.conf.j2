@@ -41,6 +41,8 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;
+        # Only so many villages may ask to join from one address.
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_read_timeout 3600s;
         proxy_send_timeout 3600s;
     }
@@ -66,7 +68,7 @@ server {
     # The umbilical (engine/sim/coordinator, umbilical*.go). Each path is named here, and the
     # address for the service is put together from the names. So no spelling of a path
     # reaches /states, which has no login. nginx overwrites the X-Real-IP of the caller.
-    location ~ ^/api(?<coordinator_call>|/overview|/history|/travelers|/messages|/messages/texts|/events|/daily|/maps|/map|/map\.png|/villages/(?:invite|rekey|address|revoke)|/roads/(?:join|part))$ {
+    location ~ ^/api(?<coordinator_call>|/overview|/history|/travelers|/messages|/messages/texts|/events|/daily|/maps|/map|/map\.png|/requests|/requests/(?:approve|refuse)|/villages/(?:invite|rekey|address|revoke)|/roads/(?:join|part))$ {
         limit_req zone=coordinator_admin burst=50 nodelay;
         limit_req_status 429;
         limit_conn coordinator_conn 20;
