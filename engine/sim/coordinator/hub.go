@@ -468,7 +468,8 @@ func (h *hub) deliver(from *village, m wire.Send, frame []byte) (refusal string)
 }
 
 // next is the next frame for a village: its roads if they changed, then the list of the
-// villages if that changed, then answers, then questions, then one message of each sender in turn. It returns nil when there is nothing.
+// villages if that changed, then answers, then questions, then one message of each sender in
+// turn. It returns nil when there is nothing.
 func (h *hub) next(l *link) any {
 	h.mu.Lock()
 	defer h.mu.Unlock()

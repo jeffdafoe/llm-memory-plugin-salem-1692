@@ -269,8 +269,10 @@ type SetRoadSignResult struct {
 // There need be no road to a village: the sign asks for one, and it opens when the other
 // village has a sign to us (village_connections.go). A village that the coordinator does not
 // list is refused. Without a list nobody can say which villages there are, so then any id is
-// taken, and the sign gets its name with the next list. When another sign leads to one of them, this refuses with a *SignElsewhereError, or with move takes the
-// village off that sign.
+// taken, and the sign gets its name with the next list.
+//
+// When another sign leads to one of them, this refuses with a *SignElsewhereError, or with
+// move takes the village off that sign.
 func SetRoadSign(id VillageObjectID, villageIDs []string, move bool, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		o := w.VillageObjects[id]
