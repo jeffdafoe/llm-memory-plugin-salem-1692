@@ -1549,6 +1549,14 @@ type Actor struct {
 	// road_news.go). In memory only.
 	RoadNews map[string]RoadNews
 
+	// TravelPlan is the journey that he has chosen and not begun, and TurnedBackOn the date on
+	// which he last turned back from one (LLM-1551, travel.go). In memory only. The plan can be
+	// over already: ask World.travelPlan.
+	TravelPlan   *TravelPlan
+	TurnedBackOn string
+	// ThoughtOfTravel is when the thought of a journey last came to him.
+	ThoughtOfTravel time.Time
+
 	// Behavior history — load-bearing for diff-against-previous and loop
 	// detection. RecentActions and LastSnapshot are in-memory only (not
 	// checkpointed); post-restart blind spot for the first few ticks is
@@ -2169,6 +2177,11 @@ type ActorSnapshot struct {
 
 	// RoadNews mirrors Actor.RoadNews (LLM-1545).
 	RoadNews map[string]RoadNews
+
+	// Travel is where he can choose to go now, and TravelPlan the journey for which he walks to
+	// the sign (LLM-1551). Worked out by publishedActorSnapshot.
+	Travel     []TravelOffer
+	TravelPlan *TravelPlan
 
 	// AwaitingReplyFrom mirrors the live Actor's turn-state edge
 	// (Actor.awaitingReplyFrom) at snapshot time: addressee -> when this actor

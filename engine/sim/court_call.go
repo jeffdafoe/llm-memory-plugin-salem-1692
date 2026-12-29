@@ -419,7 +419,7 @@ func answersCourt(w *World, a *Actor, now time.Time) bool {
 func CourtSilencesKind(k WarrantKind) bool {
 	switch k {
 	case WarrantKindShiftDuty, WarrantKindReturnToPost, WarrantKindConstableRounds,
-		WarrantKindSeekWork, WarrantKindAtEase, WarrantKindRestock, WarrantKindFarmUpkeep,
+		WarrantKindSeekWork, WarrantKindAtEase, WarrantKindTravelThought, WarrantKindRestock, WarrantKindFarmUpkeep,
 		WarrantKindProductionChoice, WarrantKindStallRepair, WarrantKindStallRepairHired,
 		WarrantKindHearthLow, WarrantKindHearthStokeHired, WarrantKindEnRouteCheck:
 		return true

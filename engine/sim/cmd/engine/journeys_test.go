@@ -64,6 +64,7 @@ type journeyTest struct {
 	restored bool            // goods may exist twice after a restore
 	address  string          // of both villages, or "" for the usual ones
 	noLooks  bool            // no look can be stored
+	nights   int             // for how long he goes, 0 is one
 }
 
 var journeyCopies atomic.Int64
@@ -393,7 +394,7 @@ func (j *journeyTest) pass(d, step time.Duration) {
 // goes sends John Ellis to Beverly.
 func (j *journeyTest) goes() {
 	j.t.Helper()
-	j.salem.must(sim.StartJourney(j.who, j.beverly.id, 1, 40, []sim.ActorInventoryRow{{ItemKind: string(journeyWare), Quantity: 6}}, j.now))
+	j.salem.must(sim.StartJourney(j.who, j.beverly.id, max(j.nights, 1), 40, []sim.ActorInventoryRow{{ItemKind: string(journeyWare), Quantity: 6}}, j.now))
 	j.salem.wantsSave = true
 	j.check()
 }
@@ -522,6 +523,9 @@ func TestJourneys(t *testing.T) {
 			j.withDays()
 			row.do(j)
 		})
+	}
+	for _, row := range travelRows {
+		run("travel "+row.name, row.do)
 	}
 	for seed := range uint64(journeySeeds) {
 		run(fmt.Sprintf("random %d", seed), func(j *journeyTest) { randomJourneys(j, seed) })

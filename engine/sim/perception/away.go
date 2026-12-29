@@ -24,6 +24,10 @@ type AwayNeighborView struct {
 	// Place is the workplace that nobody keeps while he is gone, with its article; ""
 	// when he has none or somebody else works there.
 	Place string
+	// Village and Nights are where the journey goes and for how long, and Back when that is
+	// over (LLM-1551). "" without another village.
+	Village, Back string
+	Nights        int
 }
 
 func buildAwayNeighbors(snap *sim.Snapshot, subject *sim.ActorSnapshot) []AwayNeighborView {
@@ -36,6 +40,9 @@ func buildAwayNeighbors(snap *sim.Snapshot, subject *sim.ActorSnapshot) []AwayNe
 			continue
 		}
 		v := AwayNeighborView{Name: sanitizeInline(gone.DisplayName), When: sightingWhen(snap, gone.Since)}
+		if t := gone.Trip; t != nil && t.VillageName != "" {
+			v.Village, v.Nights, v.Back = sanitizeInline(t.VillageName), t.Nights, backWhen(snap, gone.Since, t.Nights)
+		}
 		if st := snap.Structures[gone.WorkStructureID]; st != nil && !hasWorker(snap, st.ID) {
 			if name := sanitizeInline(st.DisplayName); name != "" {
 				v.Place = sim.WithDefiniteArticle(name)
@@ -61,7 +68,14 @@ func renderAwayNeighbors(b *strings.Builder, away []AwayNeighborView) {
 	}
 	b.WriteString("## Away from the village\n")
 	for _, v := range away {
-		fmt.Fprintf(b, "- %s left the village %s and is not back yet.", v.Name, sightingWhenPhrase(v.When))
+		switch {
+		case v.Village == "":
+			fmt.Fprintf(b, "- %s left the village %s and is not back yet.", v.Name, sightingWhenPhrase(v.When))
+		case v.Back == "":
+			fmt.Fprintf(b, "- %s left for %s %s and is not back yet.", v.Name, v.Village, sightingWhenPhrase(v.When))
+		default:
+			fmt.Fprintf(b, "- %s left for %s %s, to stay there for %s, and is expected back %s.", v.Name, v.Village, sightingWhenPhrase(v.When), nightsInWords(v.Nights), v.Back)
+		}
 		if v.Place != "" {
 			fmt.Fprintf(b, " Until then nobody keeps %s.", v.Place)
 		}

@@ -31,6 +31,7 @@ var courtRoomOffTools = map[string]struct{}{
 	// Sending a messenger for somebody takes the sender out to the summoning place, and
 	// word of a finished order is sent from the sender's shop.
 	"summon":              {},
+	travelToolName:        {}, // out of the room, and out of the village
 	sendMessengerToolName: {},
 }
 

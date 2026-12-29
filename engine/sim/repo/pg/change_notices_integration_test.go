@@ -82,6 +82,10 @@ var noticeKindSamples = map[sim.NoticeKind]struct {
 		data:   sim.SignGoneChange{Road: "Beverly road"},
 		stored: `{"road":"Beverly road"}`,
 	},
+	sim.NoticeKindJourneyOff: {
+		data:   sim.JourneyOffChange{Text: "You meant to go to Beverly, but at the signpost you turned back: the road could not be passed."},
+		stored: `{"text":"You meant to go to Beverly, but at the signpost you turned back: the road could not be passed."}`,
+	},
 	sim.NoticeKindOperatorNews: {
 		data:   sim.NewOperatorNewsChange("Word has come from the selectmen: the town has raised your wage as constable."),
 		stored: `{"text":"Word has come from the selectmen: the town has raised your wage as constable."}`,

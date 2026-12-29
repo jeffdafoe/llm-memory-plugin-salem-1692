@@ -512,6 +512,8 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	s.JourneyMaxCoins = parseIntSetting(values, "journey_max_coins", sim.DefaultJourneyMaxCoins)
 	s.JourneyMaxGoods = parseIntSetting(values, "journey_max_goods", sim.DefaultJourneyMaxGoods)
 	s.TravelerTurnsPerDay = parseIntSetting(values, "traveler_turns_per_day", sim.DefaultTravelerTurnsPerDay)
+	s.TravelMaxAway = parseIntSetting(values, "travel_max_away", sim.DefaultTravelMaxAway)
+	s.TravelEveryDays = parseIntSetting(values, "travel_every_days", sim.DefaultTravelEveryDays)
 	s.VisitorReturnMaxDays = parseIntSetting(values, "visitor_return_max_days", sim.DefaultVisitorReturnMaxDays)
 	// LLM-410: wholesale factor pack + purse.
 	s.VisitorFactorPackUnits = parseIntSetting(values, "visitor_factor_pack_units", sim.DefaultVisitorFactorPackUnits)

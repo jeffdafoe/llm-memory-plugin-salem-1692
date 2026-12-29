@@ -217,6 +217,7 @@ func clearStateOfBeingHere(a *Actor) {
 	a.LaborID, a.LaboringUntil = 0, nil
 	a.SourceActivity = nil
 	a.MoveIntent, a.ResumeDestination = nil, nil
+	a.TravelPlan = nil
 	a.GatherTargetObjectID, a.VisitTargetObjectID = "", ""
 	a.HerdTargetID, a.HerdHoldUntil = "", time.Time{}
 	a.PendingSummon, a.SummonRefusal = nil, nil

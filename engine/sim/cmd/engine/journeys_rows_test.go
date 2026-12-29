@@ -234,6 +234,7 @@ var journeyRows = []struct {
 		j.is("home", "left, settled")
 	}},
 	{"L1b a villager comes home by himself after two days", func(j *journeyTest) {
+		j.nights = 3 // or he is called home before that (W18 in travel_rows_test.go)
 		j.comes()
 		j.beverly.dies()
 		j.pass(47*time.Hour, time.Hour)
@@ -243,6 +244,7 @@ var journeyRows = []struct {
 		j.has(60, journeyAll)
 	}},
 	{"L1c the two days go on over restarts", func(j *journeyTest) {
+		j.nights = 3
 		j.comes()
 		j.beverly.dies()
 		for range 5 {
@@ -492,6 +494,7 @@ var journeyRows = []struct {
 		}
 	}},
 	{"X16 the road is gone for good while he is in Beverly", func(j *journeyTest) {
+		j.nights = 3 // or he is called home before the two days are over (W18 in travel_rows_test.go)
 		j.comes()
 		j.buys()
 		j.roads(false)

@@ -1802,6 +1802,12 @@ func commitResultContent(vc *ValidatedCall, cmdResult any) string {
 			return fmt.Sprintf("[ok] You open the door and %s steps inside.", r.VisitorName)
 		}
 	}
+	if vc.Name == travelToolName {
+		if r, ok := cmdResult.(sim.TravelChosen); ok {
+			args, _ := vc.DecodedArgs.(TravelArgs)
+			return travelReceipt(args.Say, r)
+		}
+	}
 	// place_ward (LLM-897): say the ward is up, so the model does not read a bare
 	// [ok] as nothing done and put it up again.
 	if vc.Name == placeWardToolName {

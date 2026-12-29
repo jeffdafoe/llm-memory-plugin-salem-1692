@@ -13,7 +13,7 @@ import (
 func TestGateTools_AtCourt(t *testing.T) {
 	r := laborSpeakOnlyRegistry(t)
 	for _, register := range []func(*Registry) error{
-		RegisterGiveFamily, RegisterLaborFamily, RegisterDeliverOrder, RegisterSendMessenger, RegisterSummon,
+		RegisterGiveFamily, RegisterLaborFamily, RegisterDeliverOrder, RegisterSendMessenger, RegisterSummon, RegisterTravel,
 		RegisterAcceptPay, RegisterDeclinePay, RegisterCounterPay, RegisterWithdrawPay,
 	} {
 		if err := register(r); err != nil {
@@ -29,6 +29,7 @@ func TestGateTools_AtCourt(t *testing.T) {
 	p.GiftsForMe = []perception.GiftOfferView{{}}
 	p.LaborOffersForMe = []perception.LaborOfferView{{}}
 	p.CanSolicitWork = true
+	p.Travel = &perception.TravelView{Offers: []perception.TravelChoice{{Village: "Beverly", MaxNights: 1}}}
 	p.HireableWorkers = []sim.ActorID{"peer"}
 	p.BookedWork = &perception.BookedJobView{LaborID: 4, Other: "peer", WithYou: true}
 	p.WageDebts = []perception.WageDebtView{{LaborID: 3, Other: "peer", SubjectOwes: true, Coins: 6, WithYou: true, HasSome: true}}
