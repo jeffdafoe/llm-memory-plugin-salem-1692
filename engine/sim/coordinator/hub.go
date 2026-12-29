@@ -215,8 +215,8 @@ func (h *hub) install(t Tables) {
 			// restored database, and then it is right.
 			row.VillageID = v.VillageID
 		}
-		if row.Address != v.Address || row.Own != v.Own {
-			v.reach = reach{notBefore: v.reach.notBefore} // what was found was about another address, or does not matter any more
+		if row.Address != v.Address || row.Own != v.Own || !bytes.Equal(row.KeyHash, v.KeyHash) {
+			v.reach = reach{notBefore: v.reach.notBefore} // what was found was about another address or key, or does not matter any more
 		}
 		v.VillageRow = row
 		if l := v.link; l != nil && (!bytes.Equal(l.keyHash, row.KeyHash) || row.VillageID != l.id) {

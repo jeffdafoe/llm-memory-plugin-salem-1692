@@ -189,7 +189,9 @@ func (s *Store) locked(ctx context.Context, fn func(tx pgx.Tx, stamp string) err
 		}
 		// The saves of the villages that the database knows are old too, so it could not tell a
 		// village that was restored together with it (restored.go).
-		if _, err := tx.Exec(ctx, `UPDATE last_run SET hold = greatest(hold, now() + make_interval(secs => $1))`, wire.RestoreWait.Seconds()); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO last_run (village, run, save, seen, hold)
+			SELECT id, '', 0, 'epoch', now() + make_interval(secs => $1) FROM village
+			ON CONFLICT (village) DO UPDATE SET hold = greatest(last_run.hold, EXCLUDED.hold)`, wire.RestoreWait.Seconds()); err != nil {
 			return err
 		}
 		if n := tag.RowsAffected(); n > 0 {

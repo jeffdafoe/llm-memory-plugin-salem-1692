@@ -143,7 +143,7 @@ func (g *gate) waits(v *town) string {
 
 func (g *gate) decides(code string, approve bool) error {
 	g.t.Helper()
-	live, err := g.decide(g.t.Context(), code, approve, Actor{Name: "goody"})
+	live, err := g.decide(g.t.Context(), code, approve, "", Actor{Name: "goody"})
 	if err == nil && !live {
 		g.t.Error("the service does not work with it")
 	}
@@ -439,6 +439,7 @@ func TestAfterARestoredDatabase(t *testing.T) {
 	}
 	g2.hub.mu.Unlock()
 	pgtest.Exec(t, g.store.pool.Config().ConnString(), `UPDATE village SET revoked_at = now() WHERE name = 'Rowley'`)
+	old.member = true
 	if _, err := next.store.approve(t.Context(), &old); err == nil || !strings.Contains(err.Error(), "changed") {
 		t.Errorf("a revoked village was approved: %v", err)
 	}
@@ -936,6 +937,58 @@ func TestTheRoutesForRequests(t *testing.T) {
 	}
 }
 
+// Two requests with one id, which nobody here knows, are approved at once: one gets in, and
+// its key is not replaced by the other.
+func TestTwoApprovalsForOneID(t *testing.T) {
+	t.Parallel()
+	g := startGate(t)
+	a, b := newTown("Rowley", rowleyID), newTown("Rowley", rowleyID)
+	b.address = "https://other.example.com"
+	codes := []string{g.waits(a), g.waits(b)}
+	g.store.afterStampFile = func() {
+		if _, err := g.decide(context.Background(), codes[1], true, "", Actor{Name: "somebody"}); err == nil {
+			t.Error("both were approved")
+		}
+	}
+	err := g.decides(codes[0], true)
+	g.store.afterStampFile = nil
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An approval that looked before the other one was stored.
+	hash, _ := wire.HashKey(b.key)
+	if _, err := g.store.approve(t.Context(), &request{keyHash: hash, id: b.id, name: b.name, address: b.address}); err == nil || !strings.Contains(err.Error(), "changed") {
+		t.Errorf("the second one: %v", err)
+	}
+	if got := g.login(a); got != "" {
+		t.Errorf("the first one: %q", got)
+	}
+	// Without a look at the code only those that came back can be approved.
+	if _, err := g.decide(t.Context(), codes[1], true, knownSameKey, Actor{Name: "goody"}); err == nil {
+		t.Error("a member's key was replaced without a look at the code")
+	}
+}
+
+// The database is restored while the service runs.
+func TestAHoldFromTheDatabase(t *testing.T) {
+	t.Parallel()
+	g := startGate(t)
+	g.connect("Salem")
+	if err := writeStamp(g.store.stateDir, wire.Random(16)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	g.hub.mu.Lock()
+	defer g.hub.mu.Unlock()
+	for _, v := range g.hub.villages {
+		if time.Until(v.Hold) < wire.RestoreWait-time.Minute || v.KeyHash != nil || v.link != nil {
+			t.Errorf("%+v", v.VillageRow)
+		}
+	}
+}
+
 // Nobody can log in as a village while it is being decided about.
 func TestALoginDuringADecision(t *testing.T) {
 	t.Parallel()
@@ -949,7 +1002,7 @@ func TestALoginDuringADecision(t *testing.T) {
 		if _, refused := g.dial(g.header("Beverly", beverlyID)); refused != wire.InUse {
 			t.Errorf("with the old key: %q", refused)
 		}
-		if _, err := g.decide(context.Background(), code, false, Actor{Name: "somebody"}); err == nil {
+		if _, err := g.decide(context.Background(), code, false, "", Actor{Name: "somebody"}); err == nil {
 			t.Error("two decisions at once")
 		}
 	}

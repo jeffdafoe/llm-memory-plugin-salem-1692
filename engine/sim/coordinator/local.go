@@ -78,7 +78,7 @@ func (s *Server) serveLocal(ctx context.Context) {
 			p.send(w)
 			return
 		}
-		live, err := s.decide(r.Context(), d.Code, d.Approve, Actor{Name: d.By})
+		live, err := s.decide(r.Context(), d.Code, d.Approve, "", Actor{Name: d.By})
 		decided(w, localAnswer{Live: live}, err)
 	})
 	mux.HandleFunc("POST /approve-known", func(w http.ResponseWriter, r *http.Request) {

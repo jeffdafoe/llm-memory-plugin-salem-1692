@@ -81,7 +81,14 @@ type request struct {
 	insane            *wire.Refusal // why the owner does not see it yet, or nil
 	reach             reach
 	deciding          bool // an approval or a refusal is being stored
+	// member and memberKey are the row that the village has already, as it was when the owner
+	// decided. Only for the database.
+	member    bool
+	memberKey []byte
 }
+
+// failed: something is wrong with it, and not only that nobody has looked yet.
+func (r *request) failed() bool { return r.insane != nil || r.reach.problem != "" }
 
 // ready: the owner may see it and decide.
 func (r *request) ready() bool { return r.insane == nil && !r.reach.good.IsZero() }
@@ -258,7 +265,9 @@ func (h *hub) asksToJoin(in login, from netip.Prefix, now time.Time) *wire.Refus
 			if old.deciding {
 				return &wire.Refusal{Refused: wire.Unavailable, Message: "the coordinator is just deciding about this village"}
 			}
-			delete(h.requests, key) // other details of the same village. The old code is gone with it
+			// Other details of the same village. The old code is gone with it.
+			delete(h.requests, key)
+			r.from = old.from
 		}
 		if !h.roomFor(r, now) {
 			return no(wire.Full, "too many villages wait here already")
@@ -303,11 +312,10 @@ func (h *hub) roomFor(r *request, now time.Time) bool {
 		if other.from == r.from {
 			from++
 		}
-		failed := other.insane != nil || other.reach.problem != ""
-		if other.deciding || !failed && now.Sub(other.seen) < h.limits.requestIdle {
+		if other.deciding || !other.failed() && now.Sub(other.seen) < h.limits.requestIdle {
 			continue
 		}
-		if idle == nil || failed && idle.ready() || failed != idle.ready() && other.seen.Before(idle.seen) {
+		if idle == nil || other.failed() && !idle.failed() || other.failed() == idle.failed() && other.seen.Before(idle.seen) {
 			idle = other
 		}
 	}
@@ -390,17 +398,21 @@ func (h *hub) requestViews() (ready []RequestView, others int) {
 // errNotStored: the database did not say that the decision is stored.
 var errNotStored = errors.New("the database did not answer")
 
-// decide approves or refuses the request with a code. live is false when it is stored, and
+// decide approves or refuses the request with a code. With onlyKnown it does so only while the
+// request is of that kind, for a decision without a look at the code. live is false when it is stored, and
 // the service does not work with it yet. A RefusedError is for the person who decided.
-func (s *Server) decide(ctx context.Context, rawCode string, approve bool, by Actor) (live bool, err error) {
+func (s *Server) decide(ctx context.Context, rawCode string, approve bool, onlyKnown string, by Actor) (live bool, err error) {
 	h, code := s.hub, tidyCode(rawCode)
 	h.mu.Lock()
-	r, member, err := h.beginDecision(code, approve)
+	r, member, err := h.beginDecision(code, approve, onlyKnown)
 	if err != nil || r == nil {
 		h.mu.Unlock()
 		return err == nil, err // r is nil: it is done already
 	}
 	asked := *r // for the database, which works without the lock
+	if member != nil {
+		asked.member, asked.memberKey = true, member.KeyHash
+	}
 	h.mu.Unlock()
 	stored := false
 	defer func() {
@@ -436,7 +448,7 @@ func (s *Server) decide(ctx context.Context, rawCode string, approve bool, by Ac
 // beginDecision finds the request and holds it, and the village that it is about, until the
 // decision is stored. Nobody can log in as this village meanwhile. It returns nil for a
 // decision that was made already. It needs the hub's lock.
-func (h *hub) beginDecision(code string, approve bool) (*request, *village, error) {
+func (h *hub) beginDecision(code string, approve bool, onlyKnown string) (*request, *village, error) {
 	if !h.ready {
 		return nil, nil, refused("the coordinator is not ready")
 	}
@@ -457,8 +469,13 @@ func (h *hub) beginDecision(code string, approve bool) (*request, *village, erro
 		return nil, nil, refused("this village was refused already. It can ask again with another key")
 	case r == nil:
 		return nil, nil, refused("no village asks with this code now. Its owner can read the code in his panel")
-	case r.deciding:
-		return nil, nil, refused("somebody else is just deciding about %s", r.name)
+	case onlyKnown != "" && r.known != onlyKnown:
+		return nil, nil, refused("something about %s has just changed. Look at the list again", r.name)
+	}
+	for _, other := range h.requests { // r itself, or another one with the same id
+		if other.deciding && other.id == r.id {
+			return nil, nil, refused("somebody else is just deciding about %s", r.name)
+		}
 	}
 	var member *village
 	for _, v := range h.villages {
@@ -487,7 +504,7 @@ func (s *Server) approveKnown(ctx context.Context, by Actor) (names []string, er
 		if view.Known != knownSameKey {
 			continue
 		}
-		if _, err := s.decide(ctx, view.Code, true, by); err != nil {
+		if _, err := s.decide(ctx, view.Code, true, knownSameKey, by); err != nil {
 			return names, fmt.Errorf("%s: %w", view.Name, err)
 		}
 		names = append(names, view.Name)
@@ -510,9 +527,10 @@ func (s *Store) approve(ctx context.Context, r *request) (string, error) {
 		}
 		// The list that the owner looked at may be older than the last command on the server.
 		var changed bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM village WHERE village_id = $1 AND (revoked_at IS NOT NULL) <> $2)
-			OR $3 AND NOT EXISTS (SELECT FROM village WHERE village_id = $1 AND key_hash IS NULL AND key_before = $4)`,
-			r.id, r.known == knownRevoked, r.known == knownSameKey, r.keyHash).Scan(&changed); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT $2 <> EXISTS (SELECT FROM village WHERE village_id = $1 AND key_hash IS NOT DISTINCT FROM $3 AND (revoked_at IS NOT NULL) = $4
+				AND ($5 = false OR key_before = $6 AND address = $7))
+			OR NOT $2 AND EXISTS (SELECT FROM village WHERE village_id = $1)`,
+			r.id, r.member, r.memberKey, r.known == knownRevoked, r.known == knownSameKey, r.keyHash, r.address).Scan(&changed); err != nil {
 			return "", err
 		}
 		if changed {

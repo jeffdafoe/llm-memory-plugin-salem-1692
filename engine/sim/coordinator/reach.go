@@ -115,7 +115,7 @@ func (h *hub) nextReach(now time.Time) (*reachJob, time.Duration) {
 			v.reach.notBefore = now.Add(h.limits.reachPause)
 			l, address := v.link, v.Address
 			return &reachJob{address, v.KeyHash, func(problem string, now time.Time) {
-				if v.link == l && v.Address == address {
+				if v.link == l && v.Address == address && v.looked() {
 					h.reached(v, problem, now)
 				}
 			}}, 0
