@@ -31,8 +31,10 @@ func FromVillage(
 	}
 	things := make([]Thing, 0, len(objects))
 	for id, o := range objects {
-		if o == nil || o.AttachedTo != "" || isCamp(o) {
-			continue // what is attached to an object stands on that object's tiles
+		if o == nil || o.AttachedTo != "" || isCamp(o) || o.RoadBlockage() != "" {
+			// What is attached to an object stands on that object's tiles. What lies on a closed
+			// road is no thing of the village: the sign says how the road is.
+			continue
 		}
 		a := assets[o.AssetID]
 		if a == nil {

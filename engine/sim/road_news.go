@@ -27,6 +27,8 @@ type RoadNews struct {
 	Open bool
 	AsOf time.Time // when the sign said so
 	Told bool      // by somebody else; false when he read it himself
+	// Block is what lies on it there, "" when nothing does (road_blockage.go).
+	Block RoadBlockKind
 	// ChangedAt is when the sign began to say so (KnownVillage.ChangedAt). It is the time of
 	// the change and not of his learning it: after a restart nobody knows anything, and an old
 	// closure would be news again.
@@ -80,7 +82,7 @@ func (w *World) readRoadSigns(now time.Time) {
 				if known.NoRoad {
 					continue // there is nothing to tell of a road that is not there
 				}
-				a.learnRoad(id, RoadNews{Open: known.Open, AsOf: now, ChangedAt: known.ChangedAt})
+				a.learnRoad(id, RoadNews{Open: known.Open, AsOf: now, ChangedAt: known.ChangedAt, Block: w.BlockedRoads[sign.ID]})
 			}
 		}
 	}
@@ -114,6 +116,9 @@ func NamesVillage(text, name string) bool {
 var passingWords = []string{
 	"impassable", "passable", "open", "opened", "reopened", "closed", "shut", "blocked", "block", "barred", "clear",
 	"cleared", "cut off", "through", "pass", "washed out", "flooded",
+	// what can lie on it (road_blockage.go)
+	"washed away", "washout", "torn away", "snowed in", "snowed under", "snowdrift", "drift", "drifts", "mire", "mud",
+	"grown over", "overgrown", "brambles",
 }
 
 // saysHowTheRoadIs reports whether one sentence of a text names a village and says something
@@ -159,10 +164,12 @@ func wordsAt(text, words string) int {
 	}
 }
 
-// SettleRoads is one tick: the signs follow the coordinator's word, and people read them.
+// SettleRoads is one tick: the signs follow the coordinator's word, what lies on the roads
+// follows the signs, and people see both.
 func SettleRoads(now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		w.settleRoads(now)
+		w.settleRoadBlockages(now)
 		w.readRoadSigns(now)
 		return nil, nil
 	}}

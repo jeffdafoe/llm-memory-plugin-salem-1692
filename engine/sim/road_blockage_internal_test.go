@@ -1,0 +1,550 @@
+package sim
+
+import (
+	"errors"
+	"fmt"
+	"math/rand"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+// road_blockage_internal_test.go — LLM-1629. The rows of the walk table on the ticket. The
+// clock is synctest's, as in road_signs_internal_test.go.
+
+// blockWorld is signWorld with thick woods along the north and the west edge, 12 tiles deep,
+// and a road out through each: the north road at x 0 to 1, and the west road at y 0 to 2. The
+// north road is one tile wide at one place, 6 tiles from the edge. post1 stands at the
+// north road and post2 at the west road.
+func blockWorld(t *testing.T) *World {
+	t.Helper()
+	w := signWorld(t)
+	land := w.Terrain.Where()
+	for y := land.Y; y < land.Y+land.H; y++ {
+		for x := land.X; x < land.X+land.W; x++ {
+			if y < land.Y+12 || x < land.X+12 {
+				paint(w, x, y, TerrainThickWoods)
+			}
+		}
+	}
+	for d := range 20 {
+		for n := range 3 {
+			paint(w, land.X+d, n, TerrainDirt)
+			if n < 2 {
+				paint(w, n, land.Y+d, TerrainDirt)
+			}
+		}
+	}
+	paint(w, 1, land.Y+6, TerrainThickWoods)
+	// A clearing in which each post stands.
+	for dy := -1; dy <= 1; dy++ {
+		for dx := -1; dx <= 1; dx++ {
+			paint(w, 3+dx, land.Y+8+dy, TerrainLightGrass)
+			paint(w, land.X+8+dx, 4+dy, TerrainLightGrass)
+		}
+	}
+	w.VillageObjects["post1"].Pos = TilePos{X: 3, Y: land.Y + 8}.Center()
+	w.VillageObjects["post2"].Pos = TilePos{X: land.X + 8, Y: 4}.Center()
+	door := 0
+	w.Assets["house"] = &Asset{ID: "house", IsObstacle: true, FootprintLeft: 1, FootprintRight: 1, DoorOffsetX: &door, DoorOffsetY: &door}
+	w.VillageObjects["tavern"].AssetID = "house"
+	for id, look := range roadBlockLooks {
+		a := &Asset{ID: id, Name: "Road " + string(look.Kind), Category: "road-blockage", DefaultState: "default", IsObstacle: true}
+		before, after := (look.Width-1)/2, look.Width/2
+		if look.WestEast {
+			a.FootprintTop, a.FootprintBottom = before, after
+		} else {
+			a.FootprintLeft, a.FootprintRight = before, after
+		}
+		w.Assets[id] = a
+	}
+	w.Assets[RoadCutGrowthAssetID] = &Asset{ID: RoadCutGrowthAssetID, DefaultState: "default"}
+	return w
+}
+
+func paint(w *World, x, y int, tile byte) { w.Terrain.Data[w.Terrain.Index(x, y)] = tile }
+
+// lies is what lies on the roads: "washout 0,-130 1 wide".
+func lies(w *World) []string {
+	out := []string{}
+	for _, o := range w.VillageObjects {
+		if kind := o.RoadBlockage(); kind != "" {
+			l := lineOf(o)
+			out = append(out, fmt.Sprintf("%s %d,%d %d wide", kind, l.First.X, l.First.Y, l.Width))
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func liesNow(t *testing.T, w *World, what string, want ...string) {
+	t.Helper()
+	if got := lies(w); !slices.Equal(got, append([]string{}, want...)) {
+		t.Errorf("%s: on the roads lies %q, want %q", what, got, want)
+	}
+}
+
+// wayOut reports whether somebody finds a way from the tavern to a tile at the edge.
+func wayOut(t *testing.T, w *World, edge TilePos) bool {
+	t.Helper()
+	grid, err := buildWalkGrid(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return FindPath(grid, TilePos{X: 5, Y: 5}, edge) != nil
+}
+
+// closeRoad has a road that was open and is shut now, with a snowdrift on it: which of the
+// others lies there is chosen by chance.
+func closeRoad(t *testing.T, w *World, post VillageObjectID, id, name string) {
+	t.Helper()
+	w.SetVillageRoads([]VillageRoad{road(id, name, true, "a")}, true)
+	tick(t, w)
+	leadTo(t, w, post, id)
+	tick(t, w)
+	w.SetVillageRoads([]VillageRoad{road(id, name, false, "")}, true)
+	// With snow on the village it is always a drift.
+	w.Environment.SnowCoverX100 = 50 * 100
+	w.Settings.SnowTierDusting, w.Settings.SnowTierLight, w.Settings.SnowTierDeep = 1, 20, 60
+	wait(t, w, RoadNewsDelay)
+}
+
+// Rows 1, 2, 6, 7 and 11: the way is shut and open again, and the narrowest place is taken.
+func TestAClosedRoadIsBlocked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := blockWorld(t)
+		land := w.Terrain.Where()
+		edge := TilePos{X: 0, Y: land.Y}
+		w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", true, "a")}, true)
+		leadTo(t, w, "post1", beverlyID)
+		tick(t, w)
+		liesNow(t, w, "open")
+
+		w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", false, "")}, true)
+		wait(t, w, RoadNewsDelay-RoadTickInterval)
+		liesNow(t, w, "shut for less than five minutes")
+		if !wayOut(t, w, edge) {
+			t.Error("there is no way out while the road is open")
+		}
+		wait(t, w, RoadTickInterval)
+		got := lies(w)
+		if len(got) != 1 || !strings.HasSuffix(got[0], fmt.Sprintf(" 0,%d 1 wide", land.Y+6)) ||
+			!strings.HasPrefix(got[0], "washout") && !strings.HasPrefix(got[0], "mire") {
+			t.Fatalf("on the road lies %q", got)
+		}
+		if wayOut(t, w, edge) || !wayOut(t, w, TilePos{X: land.X, Y: 1}) {
+			t.Error("the closed road can be walked, or the other one cannot")
+		}
+		id := w.VillageObjects["post1"].ID
+		if w.BlockedRoads[id] == "" || w.BlockedRoads["post2"] != "" {
+			t.Errorf("the signs: %v", w.BlockedRoads)
+		}
+		// Snow does not change what lies there, and nor does the time.
+		w.Environment.SnowCoverX100 = 50 * 100
+		wait(t, w, time.Hour)
+		liesNow(t, w, "with snow", got...)
+		// A restart reads it out of the save.
+		w.BlockedRoads = nil
+		w.loadBlockedRoads()
+		if w.BlockedRoads[id] == "" {
+			t.Error("after a restart the sign does not know")
+		}
+
+		w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", true, "b")}, true)
+		wait(t, w, RoadNewsDelay)
+		liesNow(t, w, "open again")
+		if !wayOut(t, w, edge) || len(w.BlockedRoads) != 0 || len(w.VillageObjects) != 4 {
+			t.Errorf("open again: %v, %d objects", w.BlockedRoads, len(w.VillageObjects))
+		}
+	})
+}
+
+// Rows 3 to 5: the growth over a road that was never open, and its stumps.
+func TestTheGrowthIsCutOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := blockWorld(t)
+		land := w.Terrain.Where()
+		leadTo(t, w, "post1", beverlyID)
+		tick(t, w)
+		liesNow(t, w, "no road yet", fmt.Sprintf("growth 0,%d 1 wide", land.Y+6))
+		w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", true, "a")}, true)
+		tick(t, w)
+		liesNow(t, w, "open")
+		stumps := func() (at []TilePos) {
+			for _, o := range w.VillageObjects {
+				if o.AssetID == RoadCutGrowthAssetID {
+					at = append(at, o.Pos.Tile())
+					if left := time.Until(o.ExpiresAt); left > roadStumpTime || left < roadStumpTime-time.Hour {
+						t.Errorf("a stump stands for %v", left)
+					}
+				}
+			}
+			slices.SortFunc(at, func(a, b TilePos) int { return a.X - b.X })
+			return at
+		}
+		if got := stumps(); !slices.Equal(got, []TilePos{{X: -1, Y: land.Y + 6}, {X: 1, Y: land.Y + 6}}) {
+			t.Errorf("stumps at %v", got)
+		}
+		if !wayOut(t, w, TilePos{X: 0, Y: land.Y}) {
+			t.Error("the stumps are in the way")
+		}
+		w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", false, "")}, true)
+		wait(t, w, RoadNewsDelay)
+		if len(lies(w)) != 1 || w.BlockedRoads["post1"] == RoadGrowth || len(stumps()) != 0 {
+			t.Errorf("closed again: %q, stumps at %v", lies(w), stumps())
+		}
+		// A sign that goes leaves nothing behind (row 16).
+		awayDo(t, w, DeleteVillageObject("post1"))
+		tick(t, w)
+		liesNow(t, w, "no sign")
+		leadTo(t, w, "post2", ipswichID)
+		tick(t, w)
+		awayDo(t, w, DeleteVillageObject("post2"))
+		tick(t, w)
+		if liesNow(t, w, "no sign at the other road"); len(stumps()) != 0 {
+			t.Error("nobody has cut anything there")
+		}
+	})
+}
+
+// Rows 12, 13 and 17 to 19.
+func TestABlockageFollowsTheLand(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := blockWorld(t)
+		land := w.Terrain.Where()
+		closeRoad(t, w, "post1", beverlyID, "Beverly")
+		liesNow(t, w, "in the snow", fmt.Sprintf("snowdrift 0,%d 1 wide", land.Y+6))
+		wait(t, w, 20*time.Minute)
+		// The coordinator takes the road off its list: it is no road any more.
+		w.SetVillageRoads(nil, true)
+		wait(t, w, 2*RoadNewsDelay)
+		if !w.KnownVillages[beverlyID].NoRoad {
+			t.Fatal("there is a road")
+		}
+		liesNow(t, w, "off the list", fmt.Sprintf("snowdrift 0,%d 1 wide", land.Y+6))
+
+		// The narrow place is cut wide open: it lies two tiles wide now, near the sign.
+		paint(w, 1, land.Y+6, TerrainDirt)
+		tick(t, w)
+		if got := lies(w); len(got) != 1 || !strings.HasPrefix(got[0], "snowdrift 0,") || !strings.HasSuffix(got[0], " 2 wide") || wayOut(t, w, TilePos{Y: land.Y}) {
+			t.Errorf("wider: %q", got)
+		}
+		snap := func() *Snapshot {
+			return &Snapshot{Terrain: w.Terrain, Assets: w.Assets, VillageObjects: w.VillageObjects, Structures: w.Structures}
+		}
+		if why := snap().RoadCannotClose(w.VillageObjects["post1"]); why != "" {
+			t.Errorf("it cannot be closed: %s", why)
+		}
+		// All the woods round it are cleared.
+		was := slices.Clone(w.Terrain.Data)
+		for y := land.Y; y < land.Y+12; y++ {
+			for x := -20; x < 20; x++ {
+				if x < 0 || x > 1 {
+					paint(w, x, y, TerrainLightGrass)
+				}
+			}
+		}
+		tick(t, w)
+		liesNow(t, w, "open land")
+		if why := snap().RoadCannotClose(w.VillageObjects["post1"]); !strings.Contains(why, "walk around") {
+			t.Errorf("the owner reads %q", why)
+		}
+		w.Terrain.Data = was
+		tick(t, w)
+		// Spring comes.
+		w.Environment.SnowCoverX100, w.Settings.VillageMonthOverride = 0, 1
+		for _, o := range w.VillageObjects {
+			if o.RoadBlockage() != "" {
+				w.removeRoadBlockage(o, time.Now())
+			}
+		}
+		w.placeRoadBlockage(roadLine{First: TilePos{X: 0, Y: land.Y + 7}, Width: 2}, RoadSnowdrift, time.Now())
+		tick(t, w)
+		liesNow(t, w, "January without snow", fmt.Sprintf("snowdrift 0,%d 2 wide", land.Y+7))
+		w.Settings.VillageMonthOverride = 4
+		tick(t, w)
+		liesNow(t, w, "April", fmt.Sprintf("washout 0,%d 2 wide", land.Y+7))
+		if w.BlockedRoads["post1"] != RoadWashout {
+			t.Errorf("the sign: %v", w.BlockedRoads)
+		}
+
+		// The land grows, and the sign is far from the new edge. Then that is taken back, which
+		// is refused for a thing that stands there.
+		grown, _, err := w.Terrain.Grow(SideNorth, 12, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		small := w.Terrain
+		w.placeRoadBlockage(roadLine{First: TilePos{X: 0, Y: land.Y - 3}, Width: 2}, RoadMire, time.Now())
+		awayDo(t, w, SetTerrain(grown))
+		if err := landInUse(w, small.Area); err != nil {
+			t.Errorf("the growth cannot be taken back: %v", err)
+		}
+		tick(t, w)
+		liesNow(t, w, "grown")
+		if why := snap().RoadCannotClose(w.VillageObjects["post1"]); !strings.Contains(why, "no road leaves the map") {
+			t.Errorf("the owner reads %q", why)
+		}
+	})
+}
+
+// Rows 14, 15 and 20 to 22.
+func TestSignsAndTheRoadTheyStandAt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := blockWorld(t)
+		land := w.Terrain.Where()
+		north := fmt.Sprintf("snowdrift 0,%d 1 wide", land.Y+6)
+		closeRoad(t, w, "post1", beverlyID, "Beverly")
+		liesNow(t, w, "one sign", north)
+		var object VillageObjectID
+		for id, o := range w.VillageObjects {
+			if o.RoadBlockage() != "" {
+				object = id
+			}
+		}
+		// Along the same road.
+		awayDo(t, w, MoveVillageObject("post1", TilePos{X: 2}.Center().X, TilePos{Y: land.Y + 8}.Center().Y))
+		tick(t, w)
+		if liesNow(t, w, "moved a little", north); w.VillageObjects[object] == nil {
+			t.Error("it is another object")
+		}
+		// To the west road, with its kind, though the snow is gone.
+		w.Environment.SnowCoverX100, w.Settings.VillageMonthOverride = 0, 1
+		at := TilePos{X: land.X + 7, Y: 5}.Center()
+		awayDo(t, w, MoveVillageObject("post1", at.X, at.Y))
+		tick(t, w)
+		if got := lies(w); len(got) != 1 || !strings.HasPrefix(got[0], "snowdrift -") || !strings.HasSuffix(got[0], ",0 3 wide") {
+			t.Errorf("at the other road: %q", got)
+		}
+		if !wayOut(t, w, TilePos{Y: land.Y}) || wayOut(t, w, TilePos{X: land.X, Y: 1}) {
+			t.Error("the wrong road is closed")
+		}
+		// A second sign at the west road leads to a village that can be reached.
+		w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", false, ""), road(ipswichID, "Ipswich", true, "i")}, true)
+		leadTo(t, w, "post2", ipswichID)
+		tick(t, w)
+		liesNow(t, w, "one of two signs is open")
+		// Both shut: one thing for both.
+		w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", false, ""), road(ipswichID, "Ipswich", false, "")}, true)
+		wait(t, w, RoadNewsDelay)
+		if got := lies(w); len(got) != 1 || w.BlockedRoads["post1"] == "" || w.BlockedRoads["post1"] != w.BlockedRoads["post2"] {
+			t.Errorf("both shut: %q, %v", got, w.BlockedRoads)
+		}
+		// One sign for two villages, and one of them can be reached.
+		awayDo(t, w, SetRoadSign("post1", []string{beverlyID, ipswichID}, true, time.Now()))
+		w.SetVillageRoads([]VillageRoad{road(beverlyID, "Beverly", false, ""), road(ipswichID, "Ipswich", true, "j")}, true)
+		wait(t, w, RoadNewsDelay)
+		liesNow(t, w, "one of two villages is open")
+	})
+}
+
+// Row 24, and what a blockage may never do: shut somebody off from a place.
+func TestNothingIsShutOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := blockWorld(t)
+		land := w.Terrain.Where()
+		// A clearing behind the narrow place, with a well in it.
+		for y := land.Y + 2; y < land.Y+5; y++ {
+			for x := 2; x < 6; x++ {
+				paint(w, x, y, TerrainLightGrass)
+			}
+		}
+		w.VillageObjects["well"] = &VillageObject{ID: "well", AssetID: "a", DisplayName: "Old Well", Pos: TilePos{X: 4, Y: land.Y + 3}.Center()}
+		closeRoad(t, w, "post1", beverlyID, "Beverly")
+		liesNow(t, w, "past the well", fmt.Sprintf("snowdrift 0,%d 2 wide", land.Y+1))
+		// A house right at the edge. Then there is no place at all.
+		bnPlace(w, "hut", "Hut", 0)
+		w.VillageObjects["hut"].Pos = TilePos{X: 1, Y: land.Y}.Center()
+		w.VillageObjects["hut"].AssetID = "hut"
+		x, y := 0, 0
+		w.Assets["hut"] = &Asset{ID: "hut", IsObstacle: true, DoorOffsetX: &x, DoorOffsetY: &y}
+		tick(t, w)
+		liesNow(t, w, "a hut at the edge")
+		delete(w.VillageObjects, "hut")
+		delete(w.Structures, "hut")
+		tick(t, w)
+		if len(lies(w)) != 1 {
+			t.Error("the hut is gone, and the road is open")
+		}
+
+		// A bridge at the narrow place: it lies elsewhere.
+		w2 := blockWorld(t)
+		w2.Assets["bridge"] = &Asset{ID: "bridge", IsPassage: true}
+		w2.VillageObjects["bridge"] = &VillageObject{ID: "bridge", AssetID: "bridge", Pos: TilePos{X: 0, Y: land.Y + 6}.Center()}
+		closeRoad(t, w2, "post1", beverlyID, "Beverly")
+		if got := lies(w2); len(got) != 1 || !strings.HasSuffix(got[0], "2 wide") {
+			t.Errorf("with a bridge: %q", got)
+		}
+	})
+}
+
+// Rows 1, 9, 25, 27 and 28: nobody is caught, and a walk ends well.
+func TestNobodyIsShutIn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := blockWorld(t)
+		land := w.Terrain.Where()
+		put := func(id ActorID, x, y int) *Actor {
+			a := &Actor{ID: id, DisplayName: string(id), Pos: TilePos{X: x, Y: y}, Kind: KindNPCShared}
+			w.Actors[id] = a
+			w.outdoorActors[id] = struct{}{}
+			return a
+		}
+		behind, on, near := put("behind", 0, land.Y+1), put("on", 0, land.Y+6), put("near", 0, land.Y+7)
+		walker, leaver := put("walker", 1, land.Y+15), put("leaver", 0, land.Y+16)
+		awayDo(t, w, MoveActor("walker", NewPositionDestination(TilePos{X: 0, Y: land.Y}), true, time.Now()))
+		leaver.VisitorState = &VisitorState{Phase: VisitorPhaseDeparting, ExpiresAt: time.Now().Add(time.Hour)}
+		awayDo(t, w, MoveActor("leaver", NewPositionDestination(TilePos{X: 0, Y: land.Y}), true, time.Now()))
+		w.Environment.Carts = map[CartID]*Cart{"ox": {ID: "ox", Kind: CartKindOx, At: TilePos{X: 0, Y: land.Y + 2}, Facing: "north"}}
+
+		closeRoad(t, w, "post1", beverlyID, "Beverly")
+		liesNow(t, w, "closed", fmt.Sprintf("snowdrift 0,%d 1 wide", land.Y+6))
+		if near.Pos != (TilePos{X: 0, Y: land.Y + 7}) {
+			t.Errorf("he stood on the near side and is at %v", near.Pos)
+		}
+		seen := map[TilePos]ActorID{}
+		for _, a := range []*Actor{behind, on, near} {
+			if other, taken := seen[a.Pos]; taken || a.Pos.Y <= land.Y+6 || a.Pos.Y > land.Y+10 || !wayOut(t, w, a.Pos) {
+				t.Errorf("%s is at %v (%s is there too)", a.ID, a.Pos, other)
+			}
+			seen[a.Pos] = a.ID
+		}
+		if at := w.Environment.Carts["ox"].At; at.Y <= land.Y+6 || at.Y > land.Y+25 {
+			t.Errorf("the cart is at %v", at)
+		}
+		if leaver.MoveIntent == nil || leaver.MoveIntent.Destination.Position.X != land.X {
+			t.Errorf("the traveler goes to %+v, want the west road", leaver.MoveIntent)
+		}
+		for range 5 {
+			awayDo(t, w, EvaluateLocomotion(time.Now()))
+		}
+		if walker.MoveIntent != nil || walker.Pos.Y <= land.Y+6 {
+			t.Errorf("the walk goes on at %v: %+v", walker.Pos, walker.MoveIntent)
+		}
+		// Somebody is put behind it in another way.
+		on.Pos = TilePos{X: 0, Y: land.Y}
+		tick(t, w)
+		if on.Pos.Y <= land.Y+6 {
+			t.Errorf("he is shut in at %v", on.Pos)
+		}
+	})
+}
+
+// Rows 25 and 26: a traveler still comes in, by another road or on the near side.
+func TestTravelersAtAClosedRoad(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := blockWorld(t)
+		land := w.Terrain.Where()
+		comes := func(what string, want func(TilePos) bool) {
+			t.Helper()
+			grid, err := buildWalkGrid(w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			seen := map[TilePos]bool{}
+			for seed := range int64(40) {
+				at, ok := pickVisitorEdgeTileFor(w, grid, "tavern", TilePos{}, rand.New(rand.NewSource(seed)))
+				if !ok || !want(at) {
+					t.Fatalf("%s: he comes in at %v, %v", what, at, ok)
+				}
+				seen[at] = true
+			}
+			if len(seen) < 2 {
+				t.Errorf("%s: always at %v", what, seen)
+			}
+		}
+		comes("both open", func(p TilePos) bool { return p.Y == land.Y || p.X == land.X })
+		closeRoad(t, w, "post1", beverlyID, "Beverly")
+		comes("the north road closed", func(p TilePos) bool { return p.X == land.X })
+		leadTo(t, w, "post2", ipswichID)
+		tick(t, w)
+		if len(lies(w)) != 2 {
+			t.Fatalf("%q", lies(w))
+		}
+		comes("both closed", func(p TilePos) bool { return (p.Y > land.Y+6 || p.X > land.X) && wayOut(t, w, p) })
+
+		// Whoever comes home from Beverly stands at its sign.
+		home := &Actor{ID: "home", HomeStructureID: "tavern"}
+		if at, ok := arrivalPlace(w, home, beverlyID); !ok || at.Chebyshev(w.VillageObjects["post1"].Pos.Tile()) != 1 {
+			t.Errorf("he comes home at %v, %v", at, ok)
+		}
+	})
+}
+
+// Nobody but the engine changes one.
+func TestTheOwnerCannotTouchABlockage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := blockWorld(t)
+		closeRoad(t, w, "post1", beverlyID, "Beverly")
+		var o *VillageObject
+		for _, one := range w.VillageObjects {
+			if one.RoadBlockage() != "" {
+				o = one
+			}
+		}
+		before := *o
+		for name, c := range map[string]Command{
+			"move": MoveVillageObject(o.ID, 0, 0), "delete": DeleteVillageObject(o.ID), "own": SetVillageObjectOwner(o.ID, ""),
+			"state": SetVillageObjectState(o.ID, "other"), "name": SetVillageObjectDisplayName(o.ID, "Mine"), "tag": AddVillageObjectTag(o.ID, "well"),
+			"untag": RemoveVillageObjectTag(o.ID, "well"), "refresh": SetVillageObjectRefreshes(o.ID, nil), "policy": SetVillageObjectEntryPolicy(o.ID, EntryPolicyOpen),
+			"loiter": SetVillageObjectLoiterOffset(o.ID, nil, nil), "look": SetObjectLook(o.ID, nil),
+			"create": CreateVillageObject(o.AssetID, 0, 0, "", "jeff"), "attach": CreateVillageObject("a", 0, 0, o.ID, "jeff"),
+		} {
+			if _, err := c.Fn(w); !errors.Is(err, ErrRoadBlockage) {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		if o.Pos != before.Pos || o.DisplayName != "" || PublicWorksKind(o) != "" || o.Attributable() {
+			t.Errorf("it is %+v", o)
+		}
+	})
+}
+
+// Row 29, and a database without the assets.
+func TestAVillageWithoutSignsHasNoBlockage(t *testing.T) {
+	w := blockWorld(t)
+	tick(t, w)
+	if len(w.VillageObjects) != 4 || w.BlockedRoads != nil {
+		t.Errorf("%d objects, %v", len(w.VillageObjects), w.BlockedRoads)
+	}
+	for id := range roadBlockLooks {
+		delete(w.Assets, id)
+	}
+	leadTo(t, w, "post1", beverlyID)
+	tick(t, w)
+	if len(w.VillageObjects) != 4 || w.BlockedRoads != nil {
+		t.Errorf("without assets: %d objects, %v", len(w.VillageObjects), w.BlockedRoads)
+	}
+}
+
+func TestNewRoadBlockKind(t *testing.T) {
+	end := &roadEnd{signs: []*VillageObject{{LeadsTo: []string{beverlyID, ipswichID}}}}
+	none, shut := KnownVillage{NoRoad: true}, KnownVillage{}
+	for _, c := range []struct {
+		beverly, ipswich KnownVillage
+		snow             SnowTier
+		roll             float64
+		want             RoadBlockKind
+	}{
+		{none, none, SnowTierDeep, 0, RoadGrowth},
+		{none, shut, SnowTierNone, 0, RoadWashout},
+		{shut, shut, SnowTierDusting, 0.9, RoadMire},
+		{shut, shut, SnowTierLight, 0.9, RoadSnowdrift},
+		{shut, shut, SnowTierDeep, 0, RoadSnowdrift},
+	} {
+		if got := newRoadBlockKind(end, map[string]KnownVillage{beverlyID: c.beverly, ipswichID: c.ipswich}, c.snow, c.roll); got != c.want {
+			t.Errorf("%+v: %s", c, got)
+		}
+	}
+	for id, look := range roadBlockLooks {
+		o := &VillageObject{AssetID: id, Pos: TilePos{X: -3, Y: 7}.Center()}
+		if l := lineOf(o); l.anchor() != o.Pos.Tile() || l.Width != look.Width || l.WestEast != look.WestEast {
+			t.Errorf("%s: %+v", id, l)
+		}
+	}
+	if len(roadBlockLooks) != 24 {
+		t.Errorf("%d assets", len(roadBlockLooks))
+	}
+}
+

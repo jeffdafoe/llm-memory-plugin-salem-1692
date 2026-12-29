@@ -125,6 +125,10 @@ type Snapshot struct {
 	// them (LLM-1545). Shared with the world, which never changes the map in place.
 	KnownVillages map[string]KnownVillage
 
+	// BlockedRoads is what lies on the road of a sign (LLM-1629), by the sign. Shared like
+	// KnownVillages.
+	BlockedRoads map[VillageObjectID]RoadBlockKind
+
 	// ActionLog is the published snapshot of World.ActionLog — the
 	// append-only audit trail of committed agent + engine-source
 	// actions, shared via publishedActionLog. Consumed by the

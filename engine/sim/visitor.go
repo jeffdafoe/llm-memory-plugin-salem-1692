@@ -2505,6 +2505,10 @@ func pickVisitorEdgeTileFor(w *World, grid *WalkGrid, sid StructureID, anchorTil
 // pickEdgeTileReaching is the edge sweep the two pickers share: the first
 // walkable road tile, in the shuffled edge and depth order described on
 // pickVisitorEdgeTile, for which reaches reports a path.
+//
+// While something lies on a road (road_blockage.go), it takes another road first: a side of
+// the map is given up where the sweep comes to a closed road. If there is no other road, it
+// sweeps again as if nothing had been said, and finds the near side of a closed one.
 func pickEdgeTileReaching(w *World, grid *WalkGrid, r *rand.Rand, reaches func(GridPoint) bool) (Position, bool) {
 	if !w.Terrain.Whole() {
 		return Position{}, false
@@ -2517,21 +2521,26 @@ func pickEdgeTileReaching(w *World, grid *WalkGrid, r *rand.Rand, reaches func(G
 	type edgeMap struct {
 		coord    func(depth, along int) GridPoint
 		alongLen int
+		// fromNorthOrSouth: the roads that come in on this side run from north to south.
+		fromNorthOrSouth bool
 	}
 	land := w.Terrain.Area
 	edges := []edgeMap{
-		{func(d, a int) GridPoint { return GridPoint{X: land.X + a, Y: land.Y + d} }, land.W},
-		{func(d, a int) GridPoint { return GridPoint{X: land.X + a, Y: land.Y + land.H - 1 - d} }, land.W},
-		{func(d, a int) GridPoint { return GridPoint{X: land.X + d, Y: land.Y + a} }, land.H},
-		{func(d, a int) GridPoint { return GridPoint{X: land.X + land.W - 1 - d, Y: land.Y + a} }, land.H},
+		{func(d, a int) GridPoint { return GridPoint{X: land.X + a, Y: land.Y + d} }, land.W, true},
+		{func(d, a int) GridPoint { return GridPoint{X: land.X + a, Y: land.Y + land.H - 1 - d} }, land.W, true},
+		{func(d, a int) GridPoint { return GridPoint{X: land.X + d, Y: land.Y + a} }, land.H, false},
+		{func(d, a int) GridPoint { return GridPoint{X: land.X + land.W - 1 - d, Y: land.Y + a} }, land.H, false},
 	}
 	r.Shuffle(len(edges), func(i, j int) { edges[i], edges[j] = edges[j], edges[i] })
 
-	for _, e := range edges {
+	sweep := func(e edgeMap, closed map[TilePos]bool) (Position, bool) {
 		for depth := 0; depth < VisitorEdgeScanMaxDepth; depth++ {
 			var candidates []GridPoint
 			for along := 0; along < e.alongLen; along++ {
 				p := e.coord(depth, along)
+				if closed[p] {
+					return Position{}, false
+				}
 				if b, ok := w.Terrain.At(p.X, p.Y); ok && isRoadByte(b) {
 					candidates = append(candidates, p)
 				}
@@ -2547,6 +2556,24 @@ func pickEdgeTileReaching(w *World, grid *WalkGrid, r *rand.Rand, reaches func(G
 				if reaches(c) {
 					return Position{X: c.X, Y: c.Y}, true
 				}
+			}
+		}
+		return Position{}, false
+	}
+	northSouth, westEast := blockedRoadTiles(w)
+	for _, e := range edges {
+		closed := westEast
+		if e.fromNorthOrSouth {
+			closed = northSouth
+		}
+		if at, ok := sweep(e, closed); ok {
+			return at, true
+		}
+	}
+	if len(northSouth) > 0 || len(westEast) > 0 {
+		for _, e := range edges {
+			if at, ok := sweep(e, nil); ok {
+				return at, true
 			}
 		}
 	}
