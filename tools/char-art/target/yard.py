@@ -1,0 +1,214 @@
+"""LLM-1622: what stands on the field in the night watch besides the fence and the boy: the
+dog's kennel, which was built when he was smaller, the duck's basket and the smoke pot.
+Seen from the front, the ground on row 63, the middle on column 20.
+"""
+from cow import WHITE, ball, egg, mix
+from duck import sits
+from field import _fill, _inside, _stroke, dog_south
+from work import _edge
+
+MID = 20
+# outline, dark, middle, light, highlight
+PLANK = ("2e1c10", "6a4a2c", "86623c", "a27a4c", "bc9462")
+SHINGLE = ("26201c", "4e4640", "6a6058", "867a6e", "a09484")
+WICKER = ("3a2410", "7a5228", "a0723a", "c29450", "dcb270")
+STRAW = ("8a6a20", "c89c38", "e4c05c", "f6de90")
+IRON = ("0e0e12", "26272e", "3a3c46", "565a68", "7a8092")
+EMBER = ("7a1c10", "d04a18", "f49030", "ffd878")
+BONE = ("8a7c66", "e8dfca", "fbf6ea")
+
+
+def _rect(x0, y0, x1, y1):
+    return {(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)}
+
+
+def _bone(f, x, y):
+    m = _rect(x, y, x + 6, y + 1) | egg(x - 1, y - 1, 1.2, 1.2) | egg(x - 1, y + 2, 1.2, 1.2) | egg(x + 7, y - 1, 1.2, 1.2) | egg(x + 7, y + 2, 1.2, 1.2)
+    out = {(a + i, b + j) for a, b in m for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1))} - m
+    for q in out:
+        f[q] = BONE[0]
+    for q in m:
+        f[q] = BONE[2] if q[1] <= y else BONE[1]
+
+
+def _tail(f, wag):
+    """It has no room inside, so it is out at the back."""
+    pts = [(37, 47, 2.6), (43 + abs(wag), 43 - wag, 2.8), (45 + wag, 36 - abs(wag), 2.2), (43 + 3 * wag, 31, 1.2)]
+    t = _stroke(pts)
+    _fill(f, t, ("2a2622", "3c3630", "534b43", "6e645a"), "14110f")
+    for x, y in _inside(t):
+        if y < 36:
+            f[(x, y)] = "fbf8f1" if x < 45 + wag else "e8e1d4"
+
+
+def kennel(home=True, wag=0, shut=False, dip=0):
+    """home: he is in. wag: -1, 0 or 1. dip: px that his head hangs."""
+    f = {}
+    if home:
+        _tail(f, wag)
+    wall = _rect(4, 38, 36, 62) | {(x, y) for y in range(24, 40) for x in range(41) if abs(x - MID) < (y - 22) * 1.02}
+    for x, y in wall:                                        # upright planks, no two alike
+        n = (x - 4) // 5
+        tone = PLANK[2 + (n * 7 % 3 == 0) - (n % 4 == 3)]
+        if (x - 4) % 5 == 4:
+            tone = PLANK[0] if (y + n) % 9 else PLANK[1]
+        elif (x * 5 + y + n * 3) % 17 == 0:
+            tone = PLANK[1]
+        elif (x - 4) % 5 == 0:
+            tone = PLANK[3]
+        f[(x, y)] = PLANK[0] if _edge(wall, (x, y)) else tone
+    for x in (6, 11, 31, 34):
+        f[(x, 60)] = f[(x, 45)] = PLANK[0]                   # nails
+    door = egg(MID, 47, 11, 10) | _rect(9, 47, 31, 62)
+    for q in door:
+        f[q] = "120c08" if not _edge(door, q) else PLANK[0]
+    for x in range(10, 31):                                  # straw on the floor
+        for y in range(59 + (x * 7 % 3), 63):
+            f[(x, y)] = STRAW[1 + (x * 3 + y * 5 + x * y // 7) % 3]
+    if home:
+        own = {}
+        for (x, y), c in dog_south(flap=0, loll=0).items():
+            if 16 < y < 38 or (37 < y < 46 and abs(x - 24) < 4):
+                own[(x - 24 + MID, y + 20 + dip)] = c
+        if shut:                                             # asleep, but not very
+            for s in (-1, 1):
+                x0 = MID - 8 if s < 0 else MID + 4
+                for i in range(5):
+                    for j in range(6):
+                        own[(x0 + i, 24 + 20 + dip + j)] = "b8743a"
+                    own[(x0 + i, 48 + dip + (i in (1, 2, 3)))] = "1e1614"
+        for q, c in own.items():
+            if q[1] < 64:
+                f[q] = c
+    # the roof last, for he has knocked it a little askew
+    roof = set()
+    for y in range(22, 42):
+        half = 3 + (y - 22) * 1.02
+        for x in range(round(MID - half), round(MID + half) + 1):
+            inner = 3 + (y - 30) * 1.02
+            if y < 31 or abs(x - MID) > inner:
+                roof.add((x, y - (1 if x > MID + 6 else 0)))
+    for x, y in roof:
+        row = (y + abs(x - MID)) // 4
+        c = SHINGLE[3] if x < MID else SHINGLE[2]
+        if (y + abs(x - MID)) % 4 == 3:
+            c = SHINGLE[1]
+        elif (x + row * 3) % 6 == 0:
+            c = SHINGLE[1] if x > MID else SHINGLE[2]
+        elif (x * 3 + row * 5) % 11 == 0:
+            c = "6a7a4a"                                     # moss
+        f[(x, y)] = SHINGLE[0] if _edge(roof, (x, y)) else c
+    ridge = _rect(MID - 3, 20, MID + 3, 23)
+    for q in ridge:
+        f[q] = PLANK[0] if _edge(ridge, q) else PLANK[3]
+    _bone(f, 1, 60)
+    return f
+
+
+def kennel_home():
+    """He lies in wait. The tail gives him away."""
+    wags = ((0, 90), (1, 110), (0, 90), (-1, 110))
+    awake = [(kennel(True, w), ms) for w, ms in wags] * 3
+    return awake + [(kennel(True, 0, dip=1), 200), (kennel(True, 0, True, 2), 900), (kennel(True, 0, True, 1), 700), (kennel(True, 0, dip=1), 160)]
+
+
+def kennel_empty():
+    return [(kennel(False), 1000)]
+
+
+def _weave(f, m, top):
+    for x, y in m:
+        if _edge(m, (x, y)):
+            f[(x, y)] = WICKER[0]
+            continue
+        a, b = x // 3, (y - top) // 3
+        c = 3 if (a + b) % 2 else 2
+        if x % 3 == 2:
+            c -= 1
+        if (y - top) % 3 == 2:
+            c -= 1
+        if x > MID + 9:
+            c -= 1
+        elif x < MID - 6 and c > 1:
+            c += (y - top) % 3 == 0
+        f[(x, y)] = WICKER[max(1, c)]
+
+
+def basket(who=None, feather=False):
+    """The duck's. who: breath and shut of duck.sits, or None when he is out."""
+    f = {}
+    back = egg(MID, 50, 15.5, 5)
+    for q in back:
+        f[q] = WICKER[0] if _edge(back, q) else WICKER[1]
+    for q in egg(MID, 51, 13.4, 3.8):                        # straw, more than fits
+        f[q] = STRAW[1 + (q[0] * 5 + q[1] * 4 + q[0] * q[1] // 5) % 3]
+    for x, dx, n in ((6, -1, 5), (10, -1, 3), (31, 1, 4), (34, 1, 5), (28, 0, 3)):
+        for i in range(n):
+            f[(x + dx * i // 2, 48 - i)] = STRAW[2 + (i % 2)]
+    if who:
+        breath, shut = who
+        for (x, y), c in sits("mallard", breath, shut, 0).items():
+            if y - 7 < 55:
+                f[(x + MID - 14, y - 7)] = c
+    elif feather:
+        for i, (x, y) in enumerate(((17, 49), (18, 48), (19, 47), (20, 46), (21, 45), (22, 45))):
+            f[(x, y)] = "7a6858" if i < 2 else "c4b6a0"
+            f[(x + 1, y)] = "dcd0bc"
+    front = {(x, y) for x, y in egg(MID, 52, 15.5, 11.4) if y >= 52 - round(abs(x - MID) / 15 * -1)}
+    front = {(x, y) for x, y in front if y <= 63 and (y >= 54 or abs(x - MID) > 9)}
+    _weave(f, front, 52)
+    rim = {(x, y) for x, y in egg(MID, 51, 16.6, 5.6) - egg(MID, 49.6, 14.4, 4) if y > 50}
+    for x, y in rim:                                         # a plaited rim
+        f[(x, y)] = WICKER[0] if _edge(rim, (x, y)) else WICKER[4] if (x + y) % 4 < 2 else WICKER[2]
+    return f
+
+
+def basket_home():
+    """He is not asleep. He is thinking of somebody."""
+    return [(basket((0, 0)), 1400), (basket((0, 1)), 140), (basket((0, 0)), 900), (basket((1, 2)), 700), (basket((0, 2)), 700), (basket((0, 1)), 600)]
+
+
+def basket_empty():
+    return [(basket(None, True), 1000)]
+
+
+def pot(beat=0):
+    """An iron pot on embers, with damp leaves on top: it makes much more smoke than fire."""
+    f = {}
+    for x, tip in ((9, 7), (31, 33)):                        # three legs, two to be seen
+        _fill(f, _stroke([(x, 56, 1.6), (tip, 62, 1.2)]), IRON[1:4], IRON[0])
+    for i, x in enumerate(range(10, 31, 3)):                 # embers under it
+        k = (i * 5 + beat * 3) % 4
+        for a in range(3):
+            f[(x + a, 62)] = EMBER[k]
+            f[(x + a, 61)] = EMBER[max(0, k - 1)] if a != 1 else EMBER[min(3, k + 1)]
+            f[(x + a, 63)] = EMBER[0]
+    for a, b in ((8, 63), (15, 60), (26, 60), (32, 63)):     # and what they were
+        for q in _stroke([(a - 2, b, 0.8), (a + 3, b - 1, 0.8)]):
+            if q[1] < 64:
+                f[q] = PLANK[0] if (q[0] + q[1]) % 3 else PLANK[1]
+    belly = egg(MID, 51, 13, 9.4)
+    _fill(f, belly, IRON[1:], IRON[0])
+    for x, y in _inside(belly):                              # it glows from below
+        if y > 57:
+            f[(x, y)] = mix(IRON[1], EMBER[1], 0.55 if (x + beat) % 3 else 0.35)
+    for s in (-1, 1):                                        # the ears for its handle
+        ring = egg(MID + s * 14, 45, 2.4, 2.4) - egg(MID + s * 14, 45, 0.8, 0.8)
+        for q in ring:
+            f[q] = IRON[0] if _edge(ring, q) and q[1] > 45 else IRON[2]
+    lip = egg(MID, 43, 13.6, 3.4)
+    _fill(f, lip, IRON[2:], IRON[0])
+    for q in egg(MID, 43, 11.4, 2.2):
+        f[q] = "1a120e"
+    green = (("26361c", "46602e", "5e7e3c", "7c9c50"), ("4a3014", "7a5424", "9c7432", "bc9446"))
+    for i, (x, y, r) in enumerate(((11, 42, 3), (28, 42, 3.2), (16, 40, 3.8), (24, 40, 4), (20, 38, 3.8))):
+        g = green[i % 2]
+        _fill(f, egg(x, y, r, r * 0.8), g[1:], g[0])         # wet leaves
+    for i in range(3):                                       # one of them has caught fire, a little
+        if (beat + i) % 3:
+            f[(15 + 5 * i, 37 + i % 2)] = EMBER[2]
+    return f
+
+
+def pot_smokes():
+    return [(pot(b), 180) for b in range(4)]

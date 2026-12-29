@@ -156,8 +156,8 @@ def _nibble(f, c, hx, hy, eat):
         crumbs(f, hx + 14, hy + 13, jaw)
 
 
-def rabbit_eats():
-    return [(rabbit(eat=b, ears=0.12 * (i % 2)), ms) for i, (b, ms) in enumerate(NIBBLES)]
+def rabbit_eats(view=None):
+    return [((view or rabbit)(eat=b, ears=0.12 * (i % 2)), ms) for i, (b, ms) in enumerate(NIBBLES)]
 
 
 def rabbit_hop(scared=False):
@@ -306,12 +306,12 @@ def crow_flight(grain=False, scared=False):
     return [(crow_flies(beat, grain, rise, i % 4 if scared else None), round(ms * 0.7) if scared else ms) for i, (beat, rise, ms) in enumerate(((1, 0, 70), (0.45, 1, 50), (-0.3, 3, 50), (-1, 4, 80), (-0.4, 3, 60), (0.4, 1, 60)))]
 
 
-def crow_eats():
+def crow_eats(view=None):
     """The apple is on his beak. He looks at it, throws it up, and swallows it whole."""
     beats = ((1, 0), (-0.3, 3), (-1, 4), (0.4, 1), (1, 0), (-0.3, 3), (-1, 4), (0.4, 1))
     did = ("stuck", "stuck", "stuck", "toss", "throat", "throat", "crop", "crop")
     ms = (100, 90, 110, 90, 80, 70, 90, 70)
-    return [(crow_flies(b, False, r, eat=e), t) for (b, r), e, t in zip(beats, did, ms)]
+    return [((view or crow_flies)(b, False, r, eat=e), t) for (b, r), e, t in zip(beats, did, ms)]
 
 
 # ---- the dog -------------------------------------------------------------------
@@ -441,7 +441,7 @@ def _dog_body(wag=0, flap=0, loll=0):
 MID = 20                       # the middle of these views
 
 
-def rabbit_south(up=0, air=0.0, ears=0.0, scared=None):
+def rabbit_south(up=0, air=0.0, ears=0.0, scared=None, eat=None):
     """Hopping toward us. air: 0 sits, 1 in full flight. ears: how far they lag behind."""
     c, f, cx, b = FUR, {}, MID, -up
     if scared is None:
@@ -475,13 +475,18 @@ def rabbit_south(up=0, air=0.0, ears=0.0, scared=None):
     hx, hy = cx, 41 + b
     skull = egg(hx, hy - 1, 7.6, 8) | egg(hx, hy + 2.5, 9.4, 6)
     _fill(f, skull, c[1:5], c[0], mix(c[0], c[1], 0.45))
+    if eat and eat[1]:
+        _cheeks(f, c, hx, hy + 5, eat[1], c[5:8])
     for s in (-1, 1):
         for x, y in egg(hx + s * 3, hy + 4, 4.4, 3.8) | egg(hx + s * 5, hy, 3.6, 4.6):
             if (x, y) in skull and not _edge(skull, (x, y)):
                 f[(x, y)] = c[6]
         for q in ((hx + s * 8, hy + 4), (hx + s * 7, hy + 4), (hx + s * 7, hy + 5)):
             f[q] = PINK[1]
-    if scared is None:
+    if eat and eat[2]:
+        for x0 in (hx - 7, hx + 3):
+            bliss(f, x0, hy - 2)
+    elif scared is None:
         eye_side(f, hx - 7, hy - 3, False)
         eye_side(f, hx + 3, hy - 3, False)
     else:
@@ -497,10 +502,32 @@ def rabbit_south(up=0, air=0.0, ears=0.0, scared=None):
             f[(hx + x, hy + y)] = c[0] if x == 0 or y == 8 else WHITE
     for y in (6, 7, 8):
         f[(hx - 2, hy + y)] = f[(hx + 2, hy + y)] = c[0]
+    if eat:
+        for y in (6, 7, 8):                                                          # the jaw goes, the teeth stay
+            f[(hx - 3, hy + y + eat[3])] = f[(hx + 3, hy + y + eat[3])] = c[5]
+        if eat[0]:
+            apple(f, hx, hy + 12, False, eat[0])
+            if eat[0] < 6:
+                for q in egg(hx, hy + 13 - eat[0], eat[0] * 0.6, 1.6):
+                    f[q] = "fbf0cc"
+            for s in (-1, 1):
+                _fill(f, egg(hx + s * (eat[0] + 0.6), hy + 14, 2.2, 2.6), c[2:5], c[0])
+        if eat[3]:
+            crumbs(f, hx - 9, hy + 16, 1)
     return f
 
 
-def rabbit_north(up=0, air=0.0, ears=0.0, scared=None):
+def _cheeks(f, c, hx, y, r, tones):
+    """Both, out over the sides of his head."""
+    for s in (-1, 1):
+        mid = hx + s * (6 + r * 0.55), y
+        _fill(f, egg(*mid, 2 + r * 0.75, 2 + r * 0.7), tones, mix(c[0], c[2], 0.3))
+        for q in egg(mid[0] + s, y + 0.5, 1 + r * 0.12, 1):
+            if tones == c[5:8]:
+                f[q] = PINK[2]
+
+
+def rabbit_north(up=0, air=0.0, ears=0.0, scared=None, eat=None):
     """Hopping away: mostly tail."""
     c, f, cx, b = FUR, {}, MID, -up
     if scared is None:
@@ -509,6 +536,10 @@ def rabbit_north(up=0, air=0.0, ears=0.0, scared=None):
         _fill(f, _stroke([(cx + 4, 34 + b, 2.6), (cx + 6 + 4 * ears, 24 + b + 3 * ears, 3.6), (cx + 7 + 9 * ears, 15 + b + 9 * ears, 2)]), c[1:5], c[0])
         drops(f, cx - 9, 32 + b, scared)
     _fill(f, _stroke([(cx - 4, 34 + b, 2.6), (cx - 6 - 4 * ears, 24 + b + 3 * ears, 3.6), (cx - 7 - 9 * ears, 15 + b + 9 * ears, 2)]), c[1:5], c[0])
+    if eat and eat[1]:
+        _cheeks(f, c, cx, 46 + b, eat[1] * 1.15, c[3:6])
+    if eat and eat[3]:
+        crumbs(f, cx + 13, 53 + b, 0)
     _fill(f, egg(cx, 40 + b, 7.6, 8) | egg(cx, 43.5 + b, 9.4, 6), c[1:5], c[0])
     body = egg(cx, 53 + b, 9.6, 8.4)
     _fill(f, body, c[1:5], c[0], c[1])
@@ -542,18 +573,42 @@ def _wings(f, cx, y, beat, tones, out):
                 f[q] = tones[-1]
 
 
-def crow_south(beat=0.0, grain=False, rise=0):
+def crow_south(beat=0.0, grain=False, rise=0, scared=None, eat=None):
+    """scared and eat as from the side."""
     c, f, cx = INK, {}, MID
     _wings(f, cx, 48, beat, c[2:5], c[0])
     for s in (-1, 1):                                                                # his feet, tucked up
         for i in range(-1, 2):
             f[(cx + s * 4 + i, 54)] = HORNY[2]
     _fill(f, egg(cx, 47, 7.4, 7), c[1:5], c[0])
+    if eat in ("throat", "crop"):
+        y = 47 if eat == "throat" else 51
+        _fill(f, egg(cx, y, 6.4, 5.6), c[1:5], c[0])
     hx, hy = cx, 36
+    if scared is not None:                                                           # every feather on end
+        for x, dx in ((-6, -3), (-3, -1), (3, 1), (6, 3)):
+            for k in range(5):
+                f[(hx + x + round(dx * k / 4), hy - 7 - k)] = f[(hx + x + 1 + round(dx * k / 4), hy - 7 - k)] = c[0]
     for x, y in ((0, -11), (-2, -10), (2, -10), (-3, -9), (1, -12)):
         for q in ((x, y), (x, y + 1), (x, y + 2)):
             f[(hx + q[0], hy + q[1])] = c[0]
     _fill(f, egg(hx, hy, 9, 8.4), c[1:5], c[0], c[0])
+    if scared is not None or eat in ("stuck", "toss"):
+        for s, x0 in ((-1, hx - 9), (1, hx + 1)):                                    # and both look at the apple
+            wide_eye(f, x0, hy - 7, c[0], -s if eat == "stuck" else 0, 8, 9)
+        if eat == "stuck":
+            _fill(f, {(hx + i, hy + 2 + j) for j in range(5) for i in range(-4, 5) if abs(i) <= 4.2 - j * 0.3}, (HORNY[2], HORNY[3], "9a9aa8"), HORNY[0])
+            apple(f, hx, hy + 9, False, 5.4)
+        else:
+            for q in egg(hx, hy + 5, 3.6, 4.4):
+                f[q] = "6e2a30"
+            _fill(f, {(hx + i, hy + j) for j in range(4) for i in range(-3, 4) if abs(i) <= j + 0.6}, HORNY[1:], HORNY[0])
+            _fill(f, {(hx + i, hy + 8 + j) for j in range(4) for i in range(-3, 4) if abs(i) <= 3.4 - j}, HORNY[1:], HORNY[0])
+        if eat == "toss":
+            apple(f, hx, hy - 17, False, 5.4)
+        if scared is not None:
+            drops(f, hx - 9, hy - 8, scared)
+        return {(x, y - rise): tone for (x, y), tone in f.items()}
     for s in (-1, 1):                                                                # both lids half down, each its own
         white = egg(hx + s * 4.5, hy - 1, 2.8, 3.2)
         for q in white:
@@ -573,8 +628,20 @@ def crow_south(beat=0.0, grain=False, rise=0):
     return {(x, y - rise): tone for (x, y), tone in f.items()}
 
 
-def crow_north(beat=0.0, grain=False, rise=0):
+def crow_north(beat=0.0, grain=False, rise=0, scared=None, eat=None):
     c, f, cx = INK, {}, MID
+    if eat == "stuck":                                                               # it looks out past his cheek
+        apple(f, cx + 8, 41, False, 5.4)
+    elif eat == "toss":
+        apple(f, cx, 19, False, 5.4)
+    elif eat:
+        y = 45 if eat == "throat" else 49
+        _fill(f, egg(cx - 6, y, 5, 4.4) | egg(cx + 6, y, 5, 4.4), c[1:5], c[0])
+    if scared is not None:
+        for x, dx in ((-6, -3), (-3, -1), (3, 1), (6, 3)):
+            for k in range(5):
+                f[(cx + x + round(dx * k / 4), 30 - k)] = f[(cx + x + 1 + round(dx * k / 4), 30 - k)] = c[0]
+        drops(f, cx - 9, 28, scared)
     _fill(f, egg(cx, 37, 8.6, 8), c[1:5], c[0])
     for x, y in ((0, -11), (-2, -10), (2, -10), (3, -9), (-1, -12)):
         for q in ((x, y), (x, y + 1), (x, y + 2)):
@@ -589,9 +656,9 @@ def crow_north(beat=0.0, grain=False, rise=0):
     return {(x, y - rise): tone for (x, y), tone in f.items()}
 
 
-def _flight(view, grain):
-    return [(view(beat, grain, rise), ms) for beat, rise, ms in
-            ((1, 0, 70), (0.45, 1, 50), (-0.3, 3, 50), (-1, 4, 80), (-0.4, 3, 60), (0.4, 1, 60))]
+def _flight(view, grain, scared=False):
+    return [(view(beat, grain, rise, i % 4 if scared else None), round(ms * 0.7) if scared else ms) for i, (beat, rise, ms) in
+            enumerate(((1, 0, 70), (0.45, 1, 50), (-0.3, 3, 50), (-1, 4, 80), (-0.4, 3, 60), (0.4, 1, 60)))]
 
 
 def _socks(f, x, top, foot, far=False):
@@ -690,8 +757,8 @@ def _bound(view):
         ((0, 1), 0, -1, 0, 0), ((3, 1), 1, -0.4, 0.5, 1), ((7, 6), 4, 0.4, 1, 1), ((6, 7), 3, 1, 1, 0), ((1, 3), 1, 0.4, 0.4, -1), ((0, 0), 0, -0.4, 0, -1))]
 
 
-SOUTH = {"rabbit": lambda scared=False: _hop(rabbit_south, scared), "crow": lambda grain=False: _flight(crow_south, grain), "dog": lambda: _bound(dog_south)}
-NORTH = {"rabbit": lambda scared=False: _hop(rabbit_north, scared), "crow": lambda grain=False: _flight(crow_north, grain), "dog": lambda: _bound(dog_north)}
+SOUTH = {"rabbit": lambda scared=False: _hop(rabbit_south, scared), "crow": lambda grain=False, scared=False: _flight(crow_south, grain, scared), "dog": lambda: _bound(dog_south)}
+NORTH = {"rabbit": lambda scared=False: _hop(rabbit_north, scared), "crow": lambda grain=False, scared=False: _flight(crow_north, grain, scared), "dog": lambda: _bound(dog_north)}
 
 
 # ---- end of these views
