@@ -413,6 +413,7 @@ func (l *Link) dial(ctx context.Context, report string) (*websocket.Conn, error)
 		},
 		// Each ping makes us write an answer, so it counts like a frame. The reader calls this.
 		OnPingReceived: func(ctx context.Context, _ []byte) bool { l.oneFrame(ctx); return true },
+		OnPongReceived: func(ctx context.Context, _ []byte) { l.oneFrame(ctx) },
 	})
 	if err == nil {
 		return conn, nil

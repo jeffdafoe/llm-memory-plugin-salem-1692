@@ -33,16 +33,16 @@ var shape = regexp.MustCompile(`^[A-Z][A-Za-z]*(?:[ '-][A-Za-z]+)*$`)
 var wordOf = regexp.MustCompile(`(?i)\bof\b`)
 
 // Parse returns the name without spaces round it, or an error that says what is wrong
-// with it.
+// with it. The error goes into logs, and has only the beginning of a long text.
 func Parse(raw string) (string, error) {
 	name := strings.TrimSpace(raw)
 	switch {
 	case !shape.MatchString(name):
-		return "", fmt.Errorf("a village name has only Latin letters (one space, hyphen or apostrophe between words) and starts with a capital, got %q", raw)
+		return "", fmt.Errorf("a village name has only Latin letters (one space, hyphen or apostrophe between words) and starts with a capital, got %.60q", raw)
 	case len(name) > MaxLen: // the shape allows only one-byte characters
-		return "", fmt.Errorf("a village name has at most %d characters, got %q", MaxLen, raw)
+		return "", fmt.Errorf("a village name has at most %d characters, got %.60q", MaxLen, raw)
 	case wordOf.MatchString(name):
-		return "", fmt.Errorf(`a village name cannot have the word "of" in it, got %q`, raw)
+		return "", fmt.Errorf(`a village name cannot have the word "of" in it, got %.60q`, raw)
 	case strings.EqualFold(name, Boston), strings.EqualFold(name, SalemTown):
 		return "", fmt.Errorf("%s is another place in the villagers' world, so the village cannot have its name", name)
 	}
@@ -67,7 +67,7 @@ var idShape = regexp.MustCompile(`^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$`
 func ParseID(raw string) (string, error) {
 	id := strings.ToLower(strings.TrimSpace(raw))
 	if !idShape.MatchString(id) {
-		return "", fmt.Errorf("a village id must be a UUID, got %q", raw)
+		return "", fmt.Errorf("a village id must be a UUID, got %.60q", raw)
 	}
 	return id, nil
 }
