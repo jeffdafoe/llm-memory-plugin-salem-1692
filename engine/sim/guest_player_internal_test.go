@@ -17,6 +17,7 @@ func playerArrival(name, login string, home ActorID, trip int) GuestArrival {
 
 func TestAGuestWhoIsAPlayer(t *testing.T) {
 	w := guestTown(t)
+	w.LoadedAt = awayNow
 	id := awayDo(t, w, GuestArrives(playerArrival("Jeff Cole", "jeff", homeJohn, 1), awayNow)).(ActorID)
 	a := w.Actors[id]
 	if a.Kind != KindPC || a.LoginUsername != "jeff@salem" || !a.GuestIsPlayer() || a.GuestIsVillager() || !a.Guest.Visit.LeavesOn.IsZero() {

@@ -23,10 +23,7 @@ func TestIntegration_GuestPlayer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = v.f.Pool.Exec(t.Context(), string(sql))
-		if err != nil {
-			_, _ = v.f.Pool.Exec(t.Context(), "ROLLBACK")
-		}
+		_, err = v.f.Pool.Exec(t.Context(), string(sql)) // after a fault the pool drops the connection
 		return err
 	}
 	const up, down = "LLM-1552-guest-players_up.sql", "LLM-1552-guest-players_down.sql"
@@ -41,18 +38,33 @@ func TestIntegration_GuestPlayer(t *testing.T) {
 		t.Fatalf("the down, with a player held: %v", err)
 	}
 
-	// The same login for another character, in one save. Either row can be written first, so
-	// there are some of them.
+	// The new row gets the login before the old one loses it: the constraint must wait for the
+	// end of the transaction, and still hold there.
 	v.do(sim.GuestLeaves(old, v.now))
-	v.save("he has gone")
-	last := old
-	for i, home := range []sim.ActorID{awayHannah, awayJohn, awayHannah, awayJohn} {
-		in := guestArrival([]string{"Jeff Dane", "Jeff Cole"}[i%2], home, secondTrip, 1)
+	other := guestArrival("Jeff Dane", awayHannah, secondTrip, 1)
+	other.Login = "jane"
+	next := v.do(sim.GuestArrives(other, v.now)).(sim.ActorID)
+	v.save("two logins")
+	const move, drop = `UPDATE actor SET login_username = 'jeff@andover' WHERE id = '`, `UPDATE actor SET login_username = NULL WHERE id = '`
+	if _, err := v.f.Pool.Exec(t.Context(), move+string(next)+`'`); err == nil {
+		t.Error("two rows have one login")
+	}
+	v.exec(`BEGIN; ` + move + string(next) + `'; ` + drop + string(old) + `'; COMMIT`)
+	v.start()
+	if v.w.AwayActors[next].LoginUsername != "jeff@andover" || v.w.AwayActors[old].LoginUsername != "" {
+		t.Errorf("%q and %q", v.w.AwayActors[next].LoginUsername, v.w.AwayActors[old].LoginUsername)
+	}
+	v.do(sim.GuestLeaves(next, v.now))
+
+	// The same by the engine itself, in one save.
+	last := next
+	for i, home := range []sim.ActorID{awayJohn, awayHannah, awayJohn, awayHannah} {
+		in := guestArrival([]string{"Jeff Cole", "Jeff Dane"}[i%2], home, secondTrip, 1)
 		in.Login = "jeff"
 		id := v.do(sim.GuestArrives(in, v.now)).(sim.ActorID)
-		v.save("the login has moved")
-		if v.w.AwayActors[last].LoginUsername != "" {
-			t.Fatal("two have the login")
+		v.restart("the login has moved")
+		if v.w.AwayActors[last].LoginUsername != "" || v.w.AwayActors[id].LoginUsername != "jeff@andover" {
+			t.Fatal("the login did not move")
 		}
 		v.do(sim.GuestLeaves(id, v.now))
 		v.save("he has gone again")

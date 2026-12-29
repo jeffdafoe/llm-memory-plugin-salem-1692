@@ -275,7 +275,7 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 			for other, p := range w.everybody() {
 				switch {
 				case other == id || p == nil || p.LoginUsername != login:
-				case p.isAway(AwayLeft):
+				case p.isAway(AwayLeft) && p.Guest != nil && p.Guest.VillageID == in.Mark.VillageID:
 					// The character that this player had before at home, and was here once. The
 					// column takes a login once only.
 					p.LoginUsername, p.Kind = "", KindNPCShared
