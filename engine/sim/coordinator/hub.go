@@ -45,6 +45,13 @@ type limits struct {
 	every, answer, diary time.Duration
 	// fault is how long two villages may not agree about a journey.
 	fault time.Duration
+	// villages is the time between two lists of the villages for one village.
+	villages time.Duration
+	// A village may change its wishes wishBurst/wishCost times in a row, and then once in
+	// wishCost seconds. wishWrite is how long the database has for it, and wishRetry the wait
+	// after a failure.
+	wishCost, wishBurst  int
+	wishWrite, wishRetry time.Duration
 }
 
 var defaultLimits = limits{
@@ -53,6 +60,8 @@ var defaultLimits = limits{
 	write: 20 * time.Second, read: 30 * time.Second,
 	ping: 20 * time.Second, pong: 20 * time.Second, probe: 10 * time.Second,
 	every: time.Minute, answer: 5 * time.Second, diary: 5 * time.Second, fault: 5 * time.Minute,
+	villages: 5 * time.Second,
+	wishCost: 60, wishBurst: 600, wishWrite: 10 * time.Second, wishRetry: 10 * time.Second,
 }
 
 type hub struct {
@@ -69,6 +78,10 @@ type hub struct {
 	diary   diary
 	texts   texts                    // see messages.go
 	differs map[journeyKey]time.Time // since when two villages do not agree about a journey
+
+	parted map[PairRow]bool // see wishes.go
+	// wishWake has room for one value: "there may be wishes to store".
+	wishWake chan struct{}
 }
 
 type village struct {
@@ -83,11 +96,13 @@ type village struct {
 	refusal   *wire.Refusal
 	refusedAt time.Time
 	travels   travels // what it said last of who travels
+	wishing
 }
 
 type road struct {
-	id   int64
-	a, b *village
+	id      int64
+	a, b    *village
+	bySigns bool // see wishes.go
 	// session is wire.Road.Session. The road is open when it is not "": both villages are
 	// connected and sane.
 	session string
@@ -128,6 +143,7 @@ type link struct {
 	writing   *messageRecord     // of the message that next gave out last, until it is written
 	asked     map[string]*asking // the open questions, by name
 	questions []*asking          // those that are not written yet
+	told
 }
 
 // queue is what one village has sent to another and is not written yet.
@@ -143,7 +159,7 @@ type waitingMessage struct {
 }
 
 func newHub(l limits) *hub {
-	return &hub{limits: l, villages: map[int64]*village{}, roads: map[int64]*road{}, diary: newDiary()}
+	return &hub{limits: l, villages: map[int64]*village{}, roads: map[int64]*road{}, diary: newDiary(), wishWake: make(chan struct{}, 1)}
 }
 
 // install brings the hub in line with the database.
@@ -182,11 +198,12 @@ func (h *hub) install(t Tables) {
 		// The ends are compared, because a restored database can give the number of a road
 		// to another one.
 		if r := h.roads[row.Row]; r != nil && r.a.Row == row.A && r.b.Row == row.B {
+			r.bySigns = row.BySigns
 			roads[row.Row] = r
 			delete(h.roads, row.Row)
 			continue
 		}
-		roads[row.Row] = &road{id: row.Row, a: h.villages[row.A], b: h.villages[row.B]}
+		roads[row.Row] = &road{id: row.Row, a: h.villages[row.A], b: h.villages[row.B], bySigns: row.BySigns}
 	}
 	for _, r := range h.roads { // parted
 		h.shut(r)
@@ -195,6 +212,7 @@ func (h *hub) install(t Tables) {
 		}
 	}
 	h.roads = roads
+	h.installWishes(t)
 	for _, v := range h.villages {
 		h.judge(v.link) // the other villages may be others now
 		h.settle(v)
@@ -261,6 +279,7 @@ func (h *hub) settle(v *village) {
 		h.tellRoads(r.b)
 	}
 	h.tellRoads(v)
+	h.tellVillages()
 }
 
 func (v *village) passable() bool { return v.link != nil && v.link.insane == nil }
@@ -448,8 +467,8 @@ func (h *hub) deliver(from *village, m wire.Send, frame []byte) (refusal string)
 	return ""
 }
 
-// next is the next frame for a village: its roads if they changed, then answers, then
-// questions, then one message of each sender in turn. It returns nil when there is nothing.
+// next is the next frame for a village: its roads if they changed, then the list of the
+// villages if that changed, then answers, then questions, then one message of each sender in turn. It returns nil when there is nothing.
 func (h *hub) next(l *link) any {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -464,6 +483,9 @@ func (h *hub) next(l *link) any {
 			l.sent = &list
 			return list
 		}
+	}
+	if list := h.villagesFor(l); list != nil {
+		return *list
 	}
 	if len(l.refused) > 0 {
 		r := l.refused[0]

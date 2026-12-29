@@ -447,9 +447,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/village/objects", s.requireAuth(s.handleObjects))
 	mux.HandleFunc("GET /api/village/object/gather", s.requireAuth(s.handleObjectGather)) // LLM-52: hover berry count
 	mux.HandleFunc("GET /api/village/terrain", s.requireAuth(s.handleTerrain))
-	mux.HandleFunc("PUT /api/village/terrain", s.requireAdmin(s.handleTerrainSave)) // LLM-1489
-	mux.HandleFunc("GET /api/village/roads", s.requireAdmin(s.handleRoads))         // LLM-1545
-	mux.HandleFunc("GET /api/village/map", s.requireAdmin(s.handleVillageMap))      // LLM-1613
+	mux.HandleFunc("PUT /api/village/terrain", s.requireAdmin(s.handleTerrainSave))     // LLM-1489
+	mux.HandleFunc("GET /api/village/roads", s.requireAdmin(s.handleRoads))             // LLM-1545
+	mux.HandleFunc("GET /api/village/connections", s.requireAdmin(s.handleConnections)) // LLM-1626
+	mux.HandleFunc("GET /api/village/map", s.requireAdmin(s.handleVillageMap))          // LLM-1613
 	mux.HandleFunc("GET /api/village/map.png", s.requireAdmin(s.handleVillageMapPicture))
 	mux.HandleFunc("GET /api/village/assets", s.requireAuth(s.handleAssets))
 	mux.HandleFunc("GET /api/village/sprites", s.requireAuth(s.handleSprites))

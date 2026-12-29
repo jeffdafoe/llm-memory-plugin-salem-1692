@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS history ( -- what was done, by whom
 	action  text NOT NULL,
 	about   text NOT NULL
 );
-CREATE INDEX IF NOT EXISTS history_at ON history (at);` + diarySchema
+CREATE INDEX IF NOT EXISTS history_at ON history (at);` + diarySchema + wishSchema
 
 // The channels of PostgreSQL's NOTIFY. A command says "changed", and the service answers
 // "applied" when it works with the change. Both carry the stamp of the change.
@@ -80,13 +80,18 @@ type VillageRow struct {
 }
 
 // RoadRow joins two villages. A road that is parted and joined again has another Row.
-type RoadRow struct{ Row, A, B int64 }
+type RoadRow struct {
+	Row, A, B int64
+	BySigns   bool // it ends when one of the two signs goes (wishes.go)
+}
 
 // Tables is all that the database has.
 type Tables struct {
 	Stamp    string
 	Villages []VillageRow
 	Roads    []RoadRow
+	Wishes   []WishRow
+	Parted   []PairRow
 }
 
 // RefusedError is a change that the rules do not allow. Its text is for the person who
@@ -255,11 +260,13 @@ func (s *Store) Load(ctx context.Context) (Tables, error) {
 		if t.Villages, err = pgx.CollectRows(rows, pgx.RowToStructByPos[VillageRow]); err != nil {
 			return err
 		}
-		if rows, err = tx.Query(ctx, `SELECT id, a, b FROM road ORDER BY id`); err != nil {
+		if rows, err = tx.Query(ctx, `SELECT id, a, b, by_signs FROM road ORDER BY id`); err != nil {
 			return err
 		}
-		t.Roads, err = pgx.CollectRows(rows, pgx.RowToStructByPos[RoadRow])
-		return err
+		if t.Roads, err = pgx.CollectRows(rows, pgx.RowToStructByPos[RoadRow]); err != nil {
+			return err
+		}
+		return t.loadWishes(ctx, tx)
 	})
 	return t, err
 }
@@ -329,17 +336,46 @@ func (s *Store) update(ctx context.Context, action, name, sql string, args ...an
 	})
 }
 
-// JoinRoad joins two villages by a road.
+// JoinRoad joins two villages by a road, which needs no signs.
 func (s *Store) JoinRoad(ctx context.Context, a, b string) (string, error) {
-	return s.road(ctx, "join a road", a, b, `INSERT INTO road (a, b) VALUES (least($1::bigint, $2), greatest($1::bigint, $2)) ON CONFLICT DO NOTHING`, "they have a road already")
+	return s.road(ctx, "join a road", a, b, func(tx pgx.Tx, p PairRow) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM parted WHERE a = $1 AND b = $2`, p.A, p.B); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO road (a, b) VALUES ($1, $2) ON CONFLICT DO NOTHING`, p.A, p.B)
+		if err == nil && tag.RowsAffected() == 0 {
+			err = refused("they have a road already")
+		}
+		return err
+	})
 }
 
-// PartRoad takes the road between two villages away.
+// PartRoad takes the road between two villages away. Signs do not bring it back, only
+// JoinRoad does. It also keeps a road from coming that only one of the two has a sign for.
 func (s *Store) PartRoad(ctx context.Context, a, b string) (string, error) {
-	return s.road(ctx, "part a road", a, b, `DELETE FROM road WHERE a = least($1::bigint, $2) AND b = greatest($1::bigint, $2)`, "they have no road")
+	return s.road(ctx, "part a road", a, b, func(tx pgx.Tx, p PairRow) error {
+		tag, err := tx.Exec(ctx, `DELETE FROM road WHERE a = $1 AND b = $2`, p.A, p.B)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			var wanted bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM wish WHERE village IN ($1, $2) AND leads_to IN ($1, $2))`, p.A, p.B).Scan(&wanted); err != nil {
+				return err
+			}
+			if !wanted {
+				return refused("they have no road")
+			}
+		}
+		tag, err = tx.Exec(ctx, `INSERT INTO parted (a, b) VALUES ($1, $2) ON CONFLICT DO NOTHING`, p.A, p.B)
+		if err == nil && tag.RowsAffected() == 0 {
+			err = refused("their road is taken away already, and their signs do not bring it back")
+		}
+		return err
+	})
 }
 
-func (s *Store) road(ctx context.Context, action, a, b, sql, nothing string) (string, error) {
+func (s *Store) road(ctx context.Context, action, a, b string, do func(pgx.Tx, PairRow) error) (string, error) {
 	return s.change(ctx, action, func(tx pgx.Tx) (string, error) {
 		var rows [2]int64
 		var names [2]string
@@ -355,11 +391,10 @@ func (s *Store) road(ctx context.Context, action, a, b, sql, nothing string) (st
 		if rows[0] == rows[1] {
 			return "", refused("a road joins two villages")
 		}
-		tag, err := tx.Exec(ctx, sql, rows[0], rows[1])
-		if err == nil && tag.RowsAffected() == 0 {
-			err = refused("%s", nothing)
+		if err := do(tx, pairOf(rows[0], rows[1])); err != nil {
+			return "", err
 		}
-		return names[0] + " - " + names[1], err
+		return names[0] + " - " + names[1], settleSigns(ctx, tx, s.by)
 	})
 }
 

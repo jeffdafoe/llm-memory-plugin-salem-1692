@@ -12,6 +12,7 @@
 //   - messages.go: the last messages of each road.
 //   - questions.go, travelers.go: what it asks a village, and who is traveling.
 //   - umbilical_watch.go: the routes for the last three.
+//   - wishes.go: the list of the villages, and the roads that their signs make.
 //
 // Its owner may read what goes through it, but it writes no message down, neither in the
 // database nor in the log. The limits are there because another village may be broken
@@ -73,6 +74,11 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 		defer close(minutes)
 		s.eachMinute(ctx)
 	}()
+	wishes := make(chan struct{})
+	go func() {
+		defer close(wishes)
+		s.keepWishes(ctx)
+	}()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /link", s.handleLink)
 	mux.HandleFunc("GET /states", s.handleStates)
@@ -104,6 +110,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 		_ = server.Close()
 	}
 	<-minutes
+	<-wishes
 	// With the ends of the connections. It waits only as long as one write may take.
 	_ = s.hub.writeDiary(context.Background(), s.store.pool)
 	return err
@@ -402,6 +409,10 @@ func (s *Server) readLoop(l *link) (websocket.StatusCode, error) {
 		case wire.Answer:
 			s.hub.answered(l, parsed)
 			continue
+		case wire.Wishes:
+			cost = max(cost, s.hub.limits.reportCost)
+			s.hub.wished(l, parsed)
+			continue
 		case wire.Send:
 			m = parsed
 		}
@@ -436,8 +447,8 @@ var (
 	sessionShape = regexp.MustCompile(`^[0-9a-f]{16}$`)
 )
 
-// parseFrame reads a frame of a village: a wire.Reported, a wire.Answer, or else a
-// wire.Send. The errors do not repeat what was sent.
+// parseFrame reads a frame of a village: a wire.Reported, a wire.Answer, a wire.Wishes, or
+// else a wire.Send. The errors do not repeat what was sent.
 func parseFrame(kind websocket.MessageType, frame []byte) (any, error) {
 	if kind != websocket.MessageText || !utf8.Valid(frame) {
 		return nil, errors.New("a frame must be text")
@@ -452,7 +463,11 @@ func parseFrame(kind websocket.MessageType, frame []byte) (any, error) {
 	var is struct {
 		Type string `json:"type"`
 	}
-	if json.Unmarshal(frame, &is) == nil && is.Type == wire.TypeAnswer {
+	isJSON := json.Unmarshal(frame, &is) == nil
+	if isJSON && is.Type == wire.TypeWishes {
+		return parseWishes(frame)
+	}
+	if isJSON && is.Type == wire.TypeAnswer {
 		var a wire.Answer
 		if json.Unmarshal(frame, &a) != nil {
 			// A field has a wrong type. The others were read, so the question knows that this

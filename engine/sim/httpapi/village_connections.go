@@ -1,0 +1,116 @@
+package httpapi
+
+import (
+	"net/http"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+)
+
+// village_connections.go — LLM-1626. What an owner needs to connect the village with another
+// one: which villages there are, and how each connection stands. POST
+// /admin/object/set-leads-to makes one and ends one.
+
+// How the link to the coordinator is, in ConnectionsDTO.
+const (
+	linkLinked = "linked"
+	linkNone   = "none"    // no coordinator is configured
+	linkDown   = "down"    // there is one, and no connection to it now
+	linkNoList = "no_list" // connected, and the coordinator has sent no list: it is an older one
+)
+
+// ConnectionsDTO is the answer of GET /api/village/connections and /umbilical/connections.
+type ConnectionsDTO struct {
+	ContractVersion int    `json:"contract_version"`
+	Link            string `json:"link"`
+	// Message is a sentence for the owner when something is wrong with the link, or with our
+	// own village as the coordinator sees it. "" when all is well.
+	Message string `json:"message,omitempty"`
+	// Villages is what one can choose from, those that are online first. Null when there is
+	// no list, which is not the same as an empty one.
+	Villages []ListedVillageDTO `json:"villages"`
+	// Connections has a village as soon as one of the two has a sign, or there is a road.
+	Connections []ConnectionDTO `json:"connections"`
+}
+
+// The names come from other villages. They have the shape of a village name, and a page must
+// show them as text all the same.
+
+type ListedVillageDTO struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Online bool   `json:"online"`
+}
+
+type ConnectionDTO struct {
+	ID        string             `json:"id"`
+	Name      string             `json:"name"`
+	State     string             `json:"state"` // sim.ConnectionConnected and so on
+	Online    bool               `json:"online"`
+	TheirSign bool               `json:"their_sign"`
+	Sign      *ConnectionSignDTO `json:"sign"` // ours, or null
+}
+
+type ConnectionSignDTO struct {
+	ID    string `json:"id"`
+	TileX int    `json:"tile_x"`
+	TileY int    `json:"tile_y"`
+}
+
+func (s *Server) handleConnections(w http.ResponseWriter, _ *http.Request) {
+	snap := s.world.Published()
+	if snap == nil {
+		writeError(w, http.StatusServiceUnavailable, "the village is not ready yet")
+		return
+	}
+	out := ConnectionsDTO{ContractVersion: ContractVersion, Link: linkNone, Connections: []ConnectionDTO{}}
+	linked := false
+	if s.villageLink == nil {
+		out.Message = "This village has no coordinator, so it cannot be connected with other villages."
+	} else {
+		status, _ := s.villageLink.Status()
+		linked = status.Linked
+		switch {
+		case !linked:
+			out.Link = linkDown
+			out.Message = "This village has no connection to the coordinator now, so nobody can say which other villages there are."
+			// What the coordinator says itself is written for an owner. Other failures are for an
+			// operator, in /umbilical/village-link.
+			if f := status.LastFailure; f != nil && f.Refused != "" {
+				out.Message += " The coordinator refused it: " + f.Message + "."
+			}
+		case status.Insane != nil:
+			out.Link = linkLinked
+			out.Message = "All roads of this village are impassable: " + status.Insane.Message + "."
+		default:
+			out.Link = linkLinked
+		}
+	}
+	if linked {
+		list, ok := s.world.VillageList()
+		if ok {
+			out.Villages = []ListedVillageDTO{}
+			for _, v := range list {
+				out.Villages = append(out.Villages, ListedVillageDTO{ID: v.VillageID, Name: v.Name, Online: v.Online})
+			}
+		} else {
+			out.Link = linkNoList
+			if out.Message == "" {
+				out.Message = "The coordinator has not sent the list of the villages."
+			}
+		}
+	}
+	for _, c := range s.world.VillageConnections(snap, linked) {
+		dto := ConnectionDTO{ID: c.VillageID, Name: c.Name, State: c.State, Online: c.Online, TheirSign: c.TheirSign}
+		if c.Sign != nil {
+			at := c.Sign.Pos.Tile()
+			dto.Sign = &ConnectionSignDTO{ID: string(c.Sign.ID), TileX: at.X, TileY: at.Y}
+		}
+		out.Connections = append(out.Connections, dto)
+	}
+	writeJSON(w, out)
+}
+
+// writeUnknownVillage is the answer to a sign that is to lead to a village that is not there.
+func writeUnknownVillage(w http.ResponseWriter, err *sim.UnknownVillageError) {
+	writeCoded(w, http.StatusUnprocessableEntity, map[string]any{"error": err.Error(), "code": "unknown_village", "village_id": err.VillageID})
+}

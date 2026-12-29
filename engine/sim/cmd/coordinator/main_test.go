@@ -120,7 +120,7 @@ func TestCommands(t *testing.T) {
 	for _, line := range []string{
 		`(?m)^Beverly +none +never connected +https://beverly.example.com +not connected$`,
 		`(?m)^Salem +valid +never connected +https://village.example.com +not connected$`,
-		`(?m)^Salem - Beverly$`,
+		`(?m)^Salem - Beverly +by command$`,
 	} {
 		if !regexp.MustCompile(line).MatchString(out) {
 			t.Errorf("no line %s in\n%s", line, out)
@@ -146,6 +146,11 @@ func TestCommands(t *testing.T) {
 		if !regexp.MustCompile(line).MatchString(out) {
 			t.Errorf("no line %s in\n%s", line, out)
 		}
+	}
+	// Signs, as the villages send them.
+	pgtest.Exec(t, env["DATABASE_URL"], `INSERT INTO wish (village, leads_to) SELECT a.id, b.id FROM village a, village b WHERE a.name = 'Salem' AND b.name = 'Beverly'`)
+	if list, err := do("list"); err != nil || !regexp.MustCompile(`(?m)^Salem - Beverly +taken away; signs do not bring it back$`).MatchString(list) || !regexp.MustCompile(`(?m)^Salem +Beverly$`).MatchString(list) {
+		t.Errorf("the list: %v\n%s", err, list)
 	}
 	// The service writes them once a minute, so here are some of our own.
 	pgtest.Exec(t, env["DATABASE_URL"], `INSERT INTO event (at, last_at, times, what, village, other, reason, message) VALUES

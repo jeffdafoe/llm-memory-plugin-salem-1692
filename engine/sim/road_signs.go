@@ -64,6 +64,13 @@ func RoadSigns(objects map[VillageObjectID]*VillageObject) []*VillageObject {
 
 func (w *World) roadSigns() []*VillageObject { return RoadSigns(w.VillageObjects) }
 
+// UnknownVillageError: the coordinator has a list of the villages, and this one is not in it.
+type UnknownVillageError struct{ VillageID string }
+
+func (e *UnknownVillageError) Error() string {
+	return "there is no village " + e.VillageID + " to connect with"
+}
+
 // SignElsewhereError: another sign leads to that village already. A connection of two villages
 // is one sign in each, so that it is clear where a traveler leaves and where he arrives.
 type SignElsewhereError struct {
@@ -259,9 +266,10 @@ type SetRoadSignResult struct {
 // SetRoadSign makes a signpost lead to these villages, or to none. It is the same for a post
 // that has just been placed and for one that leads somewhere already.
 //
-// There need be no road to a village, and nobody here need know its name: the sign gets it
-// when the coordinator lists the village. When another sign
-// leads to one of them, this refuses with a *SignElsewhereError, or with move takes the
+// There need be no road to a village: the sign asks for one, and it opens when the other
+// village has a sign to us (village_connections.go). A village that the coordinator does not
+// list is refused. Without a list nobody can say which villages there are, so then any id is
+// taken, and the sign gets its name with the next list. When another sign leads to one of them, this refuses with a *SignElsewhereError, or with move takes the
 // village off that sign.
 func SetRoadSign(id VillageObjectID, villageIDs []string, move bool, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
@@ -288,6 +296,12 @@ func SetRoadSign(id VillageObjectID, villageIDs []string, move bool, now time.Ti
 			case slices.Contains(leads, village):
 				return nil, fmt.Errorf("%w: %s is named twice", ErrBadSignVillages, village)
 			}
+			// What a sign leads to already may stay, or one could not take another village off
+			// that sign.
+			_, known := w.KnownVillages[village]
+			if _, found, isList := w.listed(village); isList && !found && !known && !slices.Contains(o.LeadsTo, village) {
+				return nil, &UnknownVillageError{village}
+			}
 			leads = append(leads, village)
 		}
 		var others []*VillageObject
@@ -308,7 +322,8 @@ func SetRoadSign(id VillageObjectID, villageIDs []string, move bool, now time.Ti
 				if next == nil {
 					next = map[string]KnownVillage{}
 				}
-				next[village] = KnownVillage{NoRoad: true}
+				listed, _, _ := w.listed(village)
+				next[village] = KnownVillage{Name: listed.Name, NoRoad: true}
 				w.KnownVillages = next
 			}
 		}

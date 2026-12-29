@@ -69,6 +69,8 @@ type roadNow struct {
 // pointer needs no lock, and the link need not wait for the world.
 type villageNeighbors struct {
 	now atomic.Pointer[roadsNow]
+	// list is all villages, by id. Nil without a link (village_connections.go).
+	list atomic.Pointer[map[string]ListedVillage]
 }
 
 // SetVillageRoads takes the whole list of roads from the coordinator. linked is false when
@@ -227,6 +229,11 @@ func (w *World) settleRoads(now time.Time) {
 		if (last != nil && !r.listed || known.Name == "") && !ledTo[id] {
 			delete(next, id) // no road any more, and no sign that needs it
 			continue
+		}
+		// Without a road the name comes from the list of all villages.
+		if v, found, _ := w.listed(id); found && !r.listed && v.Name != known.Name {
+			known.Name = v.Name
+			next[id] = known
 		}
 		longEnough := now.Sub(r.since) >= RoadNewsDelay
 		switch {
