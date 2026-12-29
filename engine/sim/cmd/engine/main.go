@@ -30,6 +30,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
@@ -196,12 +197,11 @@ type runtime struct {
 	// POST /api/village/pc/outfit (LLM-691), wired whenever pg is present. Nil in
 	// the headless lifecycle test → that route answers 503.
 	SpriteWriter *pg.SpritesRepo
-	// VillageLink is the connection to other villages (LLM-1543). Nil in a village that is
-	// not connected, which is the default.
+	// VillageLink is the connection to other villages (LLM-1543), also in a village without a
+	// coordinator. Nil in a test that does not need it: then run makes one that can join none.
 	VillageLink *villagelink.Link
 
-	// MindRoad leads to the minds of the guests in a test that has no link. Nil: by the link,
-	// and without one no guest thinks.
+	// MindRoad leads to the minds of the guests in a test. Nil: by the link.
 	MindRoad handlers.MindRoad
 }
 
@@ -421,7 +421,7 @@ func main() {
 		SimPush:             simPush,
 		VisitLog:            dayLog,
 		VisitPush:           dayPoster,
-		VillageLink:         newVillageLink(world, os.Getenv("COORDINATOR_URL"), os.Getenv("COORDINATOR_KEY")),
+		VillageLink:         newVillageLink(world, villagelink.Config{StateDir: stateDir, VillageAddress: villageAddress(os.Getenv("VILLAGE_ADDRESS"))}),
 	}
 
 	// Shutdown signals. SIGINT/SIGTERM force-stop (exit whether or not the world
@@ -471,25 +471,28 @@ func main() {
 	log.Println("engine: stopped")
 }
 
-// newVillageLink is the link to other villages, or nil without an address. Address and key
-// come from the environment and not from the settings, because GET /umbilical/settings
-// shows every setting. Call it before run: the world does not run yet, so its settings can
-// be read here.
-func newVillageLink(world *sim.World, address, key string) *villagelink.Link {
-	link := villagelink.New(villagelink.Config{
-		URL: address, Key: key,
-		VillageID: world.Settings.VillageID, VillageName: sim.VillageNameOr(world.Settings.VillageName),
-		OnRoads: func(roads []wire.Road, linked bool) {
-			list := make([]sim.VillageRoad, len(roads))
-			for i, r := range roads {
-				list[i] = sim.VillageRoad{VillageID: r.VillageID, Name: r.Name, Open: r.Open, Session: r.Session, Address: r.Address}
-			}
-			world.SetVillageRoads(list, linked)
-		},
-	})
-	if link == nil {
-		return nil
+// newVillageLink is the link to other villages, which every village has (LLM-1638): its owner
+// can join a coordinator while the engine runs. c says where the key is kept and where this
+// village is played. Call it before run: the world does not run yet, so its settings can be read
+// and written here.
+func newVillageLink(world *sim.World, c villagelink.Config) *villagelink.Link {
+	c.VillageID, c.Setting = world.Settings.VillageID, world.Settings.CoordinatorAddress
+	c.VillageName = world.VillageName
+	c.OnRoads = func(roads []wire.Road, linked bool) {
+		list := make([]sim.VillageRoad, len(roads))
+		for i, r := range roads {
+			list[i] = sim.VillageRoad{VillageID: r.VillageID, Name: r.Name, Open: r.Open, Session: r.Session, Address: r.Address}
+		}
+		world.SetVillageRoads(list, linked)
 	}
+	link := villagelink.New(c)
+	// The file counts, and the setting follows it: the database may be an older one, or the last
+	// engine may have stopped between the two.
+	world.Settings.CoordinatorAddress = link.Membership().Address
+	link.OnAddress(func(ctx context.Context, address string) error {
+		_, err := world.SendContext(ctx, sim.SetCoordinatorAddress(address))
+		return err
+	})
 	// The coordinator makes a road when two villages have a sign to each other (LLM-1626).
 	link.SetWishes(world.SignedVillages)
 	link.OnVillages(func(villages []wire.Village) {
@@ -525,6 +528,18 @@ func villageHealth(world *sim.World, saves *sim.CheckpointHealth) func(*wire.Rep
 		}
 		r.Saved, r.FailedSaves, r.WorldTimeouts, r.StoppedTickers = &saved, &save.ConsecutiveFailures, &timeouts, &stopped
 	}
+}
+
+// villageAddress is where this village is played, from the deploy, or "" with a line in the log
+// when that is no address. The coordinator has the same rule, and writes it in small letters.
+func villageAddress(raw string) string {
+	address := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), "/")
+	u, err := url.Parse(address)
+	if err == nil && u.Scheme == "https" && u.Port() == "" && u.Host != "" && address == "https://"+u.Host {
+		return address
+	}
+	log.Printf("engine: VILLAGE_ADDRESS is not an address like https://village.example.com, so this village cannot ask a coordinator to let it in")
+	return ""
 }
 
 // checkArgs refuses every command-line argument. The engine has none, and an
@@ -714,13 +729,14 @@ func run(rt runtime, stop stopSignals) error {
 		OwnNotes: ownNotes,
 	}
 	// The villagers who are away think at home, on both ends of the road (LLM-1549).
-	harnessCfg.MindRoad = rt.MindRoad
-	var minds *mindKeeper
-	if rt.VillageLink != nil {
-		var err error
-		if minds, err = newMindKeeper(rt.World, rt.VillageLink, rt.LLMClient, searcher, writer); err != nil {
-			return fmt.Errorf("the minds of the travelers: %w", err)
-		}
+	if rt.VillageLink == nil {
+		rt.VillageLink = newVillageLink(rt.World, villagelink.Config{})
+	}
+	minds, err := newMindKeeper(rt.World, rt.VillageLink, rt.LLMClient, searcher, writer)
+	if err != nil {
+		return fmt.Errorf("the minds of the travelers: %w", err)
+	}
+	if harnessCfg.MindRoad = rt.MindRoad; harnessCfg.MindRoad == nil {
 		harnessCfg.MindRoad = minds
 	}
 	// Nil without a database (the lifecycle test). A nil *pg.ActionLogRepo in the
@@ -887,54 +903,48 @@ func run(rt runtime, stop stopSignals) error {
 	// Declared here because the link below reports it too. See the checkpointer.
 	checkpointHealth := &sim.CheckpointHealth{}
 
-	// The link to other villages (LLM-1543). It has a context of its own, because it stops
-	// before the final checkpoint: see the shutdown below.
+	// The link to other villages (LLM-1543). All of it is there in every village, and does
+	// nothing without a coordinator. It has a context of its own, because it stops before the
+	// final checkpoint: see the shutdown below.
 	linkCtx, cancelLink := context.WithCancel(worldCtx)
 	defer cancelLink()
-	linkDone := make(chan struct{})
-	var journeys *journeyKeeper // nil without the link
-	if rt.VillageLink != nil {
-		rt.VillageLink.SetHealth(villageHealth(rt.World, checkpointHealth))
-		rt.VillageLink.Answer(wire.AskTravelers, villageTravelers(rt.World))
-		rt.VillageLink.AnswerNewer(wire.AskMap, villageMap(rt.World))
-		save := rt.Save
-		keeper := newJourneyKeeper(rt.World, rt.VillageLink, func(ctx context.Context) error {
-			clamps, err := sim.CheckpointNow(ctx, rt.World, rt.Save)
-			if err == nil {
-				checkpointHealth.RecordSuccess(time.Now(), clamps)
-			}
-			return err
-		})
-		if rt.SpriteWriter != nil { // a nil pointer in an interface is not nil
-			keeper.looks = rt.SpriteWriter
+	rt.VillageLink.SetHealth(villageHealth(rt.World, checkpointHealth))
+	rt.VillageLink.Answer(wire.AskTravelers, villageTravelers(rt.World))
+	rt.VillageLink.AnswerNewer(wire.AskMap, villageMap(rt.World))
+	rt.VillageLink.OnEnd(minds.wait) // the calls to the minds run beside the handlers
+	save := rt.Save
+	journeys := newJourneyKeeper(rt.World, rt.VillageLink, func(ctx context.Context) error {
+		clamps, err := sim.CheckpointNow(ctx, rt.World, rt.Save)
+		if err == nil {
+			checkpointHealth.RecordSuccess(time.Now(), clamps)
 		}
-		journeys = keeper
-		// Whoever saves, the journeys hear of it: they say only what is saved.
-		rt.Save = func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
-			if err := save(ctx, cp); err != nil {
-				return err
-			}
-			keeper.saved(ctx, cp)
-			return nil
-		}
-		rt.World.RegisterTicker(sim.JourneyTicker, sim.JourneyTick)
-		var linkParts sync.WaitGroup
-		if rt.VisitLog != nil && rt.VisitPush != nil {
-			days := newDayKeeper(rt.World, rt.VillageLink, rt.VisitLog, rt.VisitPush) // before the link runs
-			linkParts.Go(func() { days.run(linkCtx) })
-		}
-		linkParts.Go(func() {
-			rt.VillageLink.Run(linkCtx)
-			minds.wait()
-		})
-		linkParts.Go(func() { keeper.run(linkCtx) })
-		go func() {
-			defer close(linkDone)
-			linkParts.Wait()
-		}()
-	} else {
-		close(linkDone)
+		return err
+	})
+	if rt.SpriteWriter != nil { // a nil pointer in an interface is not nil
+		journeys.looks = rt.SpriteWriter
 	}
+	rt.VillageLink.SetBetween(journeys.between)
+	// Whoever saves, the journeys hear of it: they say only what is saved.
+	rt.Save = func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
+		if err := save(ctx, cp); err != nil {
+			return err
+		}
+		journeys.saved(ctx, cp)
+		return nil
+	}
+	rt.World.RegisterTicker(sim.JourneyTicker, sim.JourneyTick)
+	var linkParts sync.WaitGroup
+	if rt.VisitLog != nil && rt.VisitPush != nil {
+		days := newDayKeeper(rt.World, rt.VillageLink, rt.VisitLog, rt.VisitPush) // before the link runs
+		linkParts.Go(func() { days.run(linkCtx) })
+	}
+	linkParts.Go(func() { rt.VillageLink.Run(linkCtx) })
+	linkParts.Go(func() { journeys.run(linkCtx) })
+	linkDone := make(chan struct{})
+	go func() {
+		defer close(linkDone)
+		linkParts.Wait()
+	}()
 
 	// Periodic checkpointer. checkpointerDone closes when the loop has fully
 	// stopped — the shutdown path waits on it before forcing the final
@@ -993,9 +1003,7 @@ func run(rt runtime, stop stopSignals) error {
 			server.SetClientEventStore(rt.ClientEvents)
 		}
 		server.SetVillageLink(rt.VillageLink)
-		if journeys != nil {
-			server.SetTravel(journeys.Hurry, journeys.saveNow)
-		}
+		server.SetTravel(journeys.Hurry, journeys.saveNow)
 		// Enables the operator-gated umbilical routes. Nil when UMBILICAL_ENABLED
 		// is unset → SetTelemetry not called → routes never registered.
 		if rt.Umbilical != nil {

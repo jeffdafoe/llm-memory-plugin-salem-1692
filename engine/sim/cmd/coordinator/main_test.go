@@ -94,8 +94,8 @@ func TestCommands(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", line, err)
 		}
-		key := regexp.MustCompile(`coordinator_key: "([0-9a-f]{64})"`).FindStringSubmatch(out)
-		if (key != nil) != hasKey || hasKey && (keys[key[1]] || !strings.Contains(out, `coordinator_url: "wss://world.example.com/link"`)) {
+		key := regexp.MustCompile(`"key":"([0-9a-f]{64})"`).FindStringSubmatch(out)
+		if (key != nil) != hasKey || hasKey && (keys[key[1]] || !strings.Contains(out, `{"address":"wss://world.example.com/link",`)) {
 			t.Errorf("%s: %s", line, out)
 		}
 		if key != nil {

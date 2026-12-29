@@ -32,6 +32,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -55,10 +56,31 @@ type Server struct {
 	strangersLog time.Time
 
 	outside *http.Client // for the addresses of the villages (reach.go)
+	host    string       // see CalledAt
 }
 
 func NewServer(store *Store) *Server {
 	return &Server{store: store, hub: newHub(defaultLimits), outside: newOutside(dialPublic)}
+}
+
+// CalledAt says where the villages connect to, like wss://world.example.com/link. The proof that a
+// village is at its address is for this host name only (wire.Proof), so a village must join with
+// it and with no other name of the same server. Call it before Serve.
+func (s *Server) CalledAt(address string) error {
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" {
+		return errors.New("the address of the coordinator must be like wss://world.example.com/link")
+	}
+	s.host = strings.ToLower(strings.TrimSuffix(u.Host, ":443"))
+	return nil
+}
+
+// LookWith sets the client with which the service looks for the villages at their addresses, and
+// takes the pauses between two looks away. It is for a test, whose villages have no address in
+// the internet. Call it before Serve.
+func (s *Server) LookWith(c *http.Client) {
+	s.outside = c
+	s.hub.limits.reachSource, s.hub.limits.reachPause = 0, 0
 }
 
 // Serve runs until ctx ends.

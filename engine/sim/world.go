@@ -74,6 +74,9 @@ type WorldSettings struct {
 	// village_name.go). VillageID is "" in a database that has none.
 	VillageName string
 	VillageID   string
+	// CoordinatorAddress is through whom the village reaches others, or "" (LLM-1638,
+	// village_coordinator.go).
+	CoordinatorAddress string
 
 	// Phase boundary times in HH:MM, interpreted in Timezone.
 	DawnTime     string

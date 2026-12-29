@@ -64,7 +64,7 @@ func (w *web) RoundTrip(r *http.Request) (*http.Response, error) {
 	status, body := http.StatusNotFound, "no such page"
 	if there {
 		hash, _ := wire.HashKey(key)
-		data, _ := json.Marshal(wire.AddressCheck{Proof: wire.Proof(hash, r.URL.Query().Get("nonce"))})
+		data, _ := json.Marshal(wire.AddressCheck{Proof: wire.Proof(hash, "", r.URL.Query().Get("nonce"))})
 		status, body = http.StatusOK, string(data)
 	}
 	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}, Request: r}, nil
@@ -809,7 +809,7 @@ func TestLookAt(t *testing.T) {
 	}))
 	defer there.Close()
 	good := func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(wire.AddressCheck{Proof: wire.Proof(hash, r.URL.Query().Get("nonce"))})
+		_ = json.NewEncoder(w).Encode(wire.AddressCheck{Proof: wire.Proof(hash, "", r.URL.Query().Get("nonce"))})
 	}
 	s := &Server{outside: newOutside(func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, there.Listener.Addr().String())

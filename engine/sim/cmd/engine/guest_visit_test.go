@@ -61,6 +61,22 @@ func TestAGuestsVisit(t *testing.T) {
 		repo := pg.NewRepository(pool)
 		mind := &visitorsMind{promptReader: promptReader{kinds: map[string]int{}, spoken: map[string]int{}}}
 
+		// lease says for his home that he may be here, for longer than the visit. Without a word
+		// from there a guest is held (LLM-1546), also in a village without a link.
+		long := time.Now().Add(48 * time.Hour)
+		lease := func(w *sim.World, step any) error {
+			for _, m := range step.(sim.JourneyStep).Say {
+				if m.Kind != "journey_lease" {
+					continue
+				}
+				yes, _ := json.Marshal(sim.JourneyBody{Trip: m.Body.Trip, Ask: m.Body.Ask})
+				if _, err := sim.HearJourney(m.To, "journey_leased", yes, long).Fn(w); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+
 		// from starts the engine from its last save, does what comes first, and lets it run
 		// until something is true or the hour has come. It stops it with a save.
 		from := func(first sim.Command, until func(w *sim.World, a *sim.Actor) bool, late time.Time) (reached bool) {
@@ -70,20 +86,13 @@ func TestAGuestsVisit(t *testing.T) {
 				t.Fatalf("the engine does not start: %v", err)
 			}
 			world.SetVillageRoads([]sim.VillageRoad{{VillageID: salemOfTheGuest, Name: "Salem", Open: true, Session: "1"}}, true)
-			// After a start a guest is held until his home says that he may be here (LLM-1546).
-			// Here it says so once, for longer than the visit.
-			long := time.Now().Add(24 * time.Hour)
+			// After a start he is held until his home has said it again.
 			res, err := sim.TendJourneys(long).Fn(world)
+			if err == nil {
+				err = lease(world, res)
+			}
 			if err != nil {
 				t.Fatal(err)
-			}
-			for _, m := range res.(sim.JourneyStep).Say {
-				if m.Kind == "journey_lease" {
-					yes, _ := json.Marshal(sim.JourneyBody{Trip: m.Body.Trip, Ask: m.Body.Ask})
-					if _, err := sim.HearJourney(m.To, "journey_leased", yes, long).Fn(world); err != nil {
-						t.Fatal(err)
-					}
-				}
 			}
 			stop, done := make(chan struct{}, 1), make(chan error, 1)
 			go func() {
@@ -155,7 +164,16 @@ func TestAGuestsVisit(t *testing.T) {
 			if !sim.GuestAtRoadHome(w, w.Actors[mind.guest]) {
 				t.Errorf("he does not come in at the sign, but at %v", w.Actors[mind.guest].Pos)
 			}
-			return nil, nil
+			// He came without the messages of a journey. After a save his home is asked.
+			cp, err := sim.CheckpointSnapshotCommand().Fn(w)
+			if err != nil {
+				return nil, err
+			}
+			step, err := sim.JourneysSaved(cp.(*sim.CheckpointSnapshot), long).Fn(w)
+			if err != nil {
+				return nil, err
+			}
+			return nil, lease(w, step)
 		}}
 		if !from(comes, func(_ *sim.World, a *sim.Actor) bool { return a.State == sim.StateSleeping }, clock(6, 21, 0)) {
 			t.Fatalf("he does not go to bed. He did: %v\nHis last prompt:\n%s", mind.did, mind.last)
@@ -164,14 +182,29 @@ func TestAGuestsVisit(t *testing.T) {
 
 		time.Sleep(time.Until(clock(7, 6, 45)))
 		var coins, bread, rooms int
+		// Some seconds after he has come to the sign, the journeys send him home.
 		home := func(w *sim.World, a *sim.Actor) bool {
-			coins, bread, rooms = a.Coins, a.Inventory["bread"], len(a.RoomAccess)
-			return a.Guest.MeansToLeave(time.Now()) && a.State != sim.StateSleeping && sim.GuestAtRoadHome(w, a)
+			if a != nil {
+				rooms = len(a.RoomAccess)
+				return false
+			}
+			a = w.AwayActors[mind.guest]
+			if a == nil || a.Away.Status != sim.AwayLeft {
+				t.Errorf("he is gone, and not home: %+v", a)
+				return true
+			}
+			coins, bread = a.Away.Coins, 0
+			for _, g := range a.Away.Pack {
+				if g.Kind == "bread" {
+					bread = g.Qty
+				}
+			}
+			return true
 		}
 		if !from(sim.Command{}, home, clock(7, 9, 0)) {
-			t.Fatalf("he does not go to the road. He did: %v\nHis last prompt:\n%s", mind.did, mind.last)
+			t.Fatalf("he does not go home. He did: %v\nHis last prompt:\n%s", mind.did, mind.last)
 		}
-		t.Logf("in bed at %s, at the road at %s, %d turns: %v", slept.In(loc).Format("15:04"), time.Now().In(loc).Format("15:04"), mind.turns, mind.did)
+		t.Logf("in bed at %s, gone at %s, %d turns: %v", slept.In(loc).Format("15:04"), time.Now().In(loc).Format("15:04"), mind.turns, mind.did)
 		if coins >= 40 || bread == 0 || rooms == 0 {
 			t.Errorf("he goes home with %d coins and %d loaves, and had %d rooms", coins, bread, rooms)
 		}
@@ -183,7 +216,6 @@ func TestAGuestsVisit(t *testing.T) {
 			t.Errorf("the visit took %d turns", mind.turns)
 		}
 
-		from(sim.GuestLeaves(mind.guest, time.Now().UTC()), func(*sim.World, *sim.Actor) bool { return true }, clock(7, 10, 0))
 		world, err := pg.LoadWorld(t.Context(), repo, true)
 		if err != nil {
 			t.Fatal(err)

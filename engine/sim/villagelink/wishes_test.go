@@ -16,7 +16,7 @@ import (
 
 // wisher is a link whose village has signs that the test changes. nil: nobody can say it yet.
 func wisher(url string) (l *Link, signs *atomic.Pointer[[]string], lists chan []wire.Village) {
-	l = New(config(url))
+	l = newLink(config(url))
 	l.limits = fastLimits
 	l.limits.report = 5 * time.Millisecond
 	signs, lists = &atomic.Pointer[[]string]{}, make(chan []wire.Village, 100)

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -56,6 +58,18 @@ func (anyLogin) Verify(token string) httpapi.VerifyResult {
 	return httpapi.VerifyResult{Valid: true, User: &httpapi.AuthUser{Username: token, Realms: []string{"salem"}}}
 }
 
+// linkTo is for a village that has joined the coordinator at url with this key already. The file
+// is as the engine writes it (villagelink/file.go).
+func linkTo(t *testing.T, url, key string) villagelink.Config {
+	t.Helper()
+	dir := t.TempDir()
+	file := fmt.Sprintf(`{"state":"joined","address":%q,"key":%q,"since":"2026-12-29T12:00:00Z","answer_read":true}`, url, key)
+	if err := os.WriteFile(filepath.Join(dir, "coordinator.json"), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return villagelink.Config{StateDir: dir}
+}
+
 func startVillage(t *testing.T, dsn, url, key string) *connected {
 	t.Helper()
 	return startVillageWith(t, dsn, url, key, &promptReader{kinds: map[string]int{}, spoken: map[string]int{}})
@@ -63,6 +77,12 @@ func startVillage(t *testing.T, dsn, url, key string) *connected {
 
 // startVillageWith is startVillage with this model for everybody.
 func startVillageWith(t *testing.T, dsn, url, key string, model llm.Client) *connected {
+	t.Helper()
+	return startVillageAt(t, dsn, linkTo(t, url, key), model)
+}
+
+// startVillageAt is startVillage with this way to a coordinator, or with none yet.
+func startVillageAt(t *testing.T, dsn string, way villagelink.Config, model llm.Client) *connected {
 	t.Helper()
 	pool, err := pgxpool.New(t.Context(), dsn)
 	if err != nil {
@@ -78,7 +98,7 @@ func startVillageWith(t *testing.T, dsn, url, key string, model llm.Client) *con
 	world.Settings.CheckpointInterval = 500 * time.Millisecond // the link waits for the first save
 	e := &connected{
 		t: t, name: world.Settings.VillageName, id: world.Settings.VillageID, world: world,
-		link: newVillageLink(world, url, key),
+		link: newVillageLink(world, way),
 		days: &visitDays{},
 		got:  make(chan wire.Message, 100), began: make(chan struct{}, 1000), hold: make(chan struct{}),
 	}
@@ -320,6 +340,13 @@ func newTwoVillages(t *testing.T) twoVillages {
 // newTwoVillagesApart is newTwoVillages without a road.
 func newTwoVillagesApart(t *testing.T) twoVillages {
 	t.Helper()
+	return newTwoVillagesWith(t, nil, "Salem", "Beverly")
+}
+
+// newTwoVillagesWith is newTwoVillages without a road, and only these have an invitation.
+// outside is how the coordinator gets to the addresses of the villages (nil: as always).
+func newTwoVillagesWith(t *testing.T, outside *http.Client, invited ...string) twoVillages {
+	t.Helper()
 	salem, beverly := twoDatabases(t)
 	salemDSN, beverlyDSN := pgtest.Address(t, salem), pgtest.Address(t, beverly)
 
@@ -341,6 +368,12 @@ func newTwoVillagesApart(t *testing.T) twoVillages {
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	server := coordinator.NewServer(store)
+	if err := server.CalledAt(url); err != nil {
+		t.Fatal(err)
+	}
+	if outside != nil {
+		server.LookWith(outside)
+	}
 	look := lookAt(t, server, url)
 	go func() { served <- server.Serve(ctx, listener) }()
 	t.Cleanup(func() {
@@ -356,7 +389,7 @@ func newTwoVillagesApart(t *testing.T) twoVillages {
 		}
 	}
 	keys := map[string]string{}
-	for _, name := range []string{"Salem", "Beverly"} {
+	for _, name := range invited {
 		command(func() (stamp string, err error) {
 			keys[name], stamp, err = store.Invite(t.Context(), name, "https://"+strings.ToLower(name)+".example.com")
 			return stamp, err
@@ -451,9 +484,4 @@ func TestTwoVillages(t *testing.T) {
 		return !s.Linked && len(s.Roads) == 0 && s.LastFailure != nil && s.LastFailure.Refused == wire.WrongKey
 	})
 	beverly.answers()
-
-	// A village without the setting has no link.
-	if newVillageLink(salem.world, "", keys["Salem"]) != nil {
-		t.Error("a link without an address")
-	}
 }

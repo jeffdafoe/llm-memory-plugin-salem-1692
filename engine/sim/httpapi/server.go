@@ -14,6 +14,7 @@ import (
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/chatlog"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/promptlog"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/telemetry"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagelink"
@@ -79,10 +80,10 @@ type Server struct {
 	// not import the cascade package that owns the route builders. Nil when
 	// unwired → the /route handler answers 503.
 	routeForcer func(attrSlug string, start bool) sim.Command
-	// villageLink is the link to other villages (LLM-1543). Nil: none is configured.
+	// villageLink is the link to other villages (LLM-1543). Nil only in a test.
 	villageLink *villagelink.Link
-	// hurry is set in a village whose players can travel (SetTravel, LLM-1552). Nil: the routes
-	// for that are not there.
+	// hurry is for players who travel (SetTravel, LLM-1552). Nil only in a test: the routes for
+	// that are not there then.
 	hurry        func()
 	saveVillage  func(ctx context.Context) error
 	doorLimiter  *clientLogRateLimiter
@@ -224,8 +225,9 @@ func (s *Server) SetTelemetry(ring *telemetry.RingSink) {
 }
 
 // SetVillageLink attaches the link to other villages (LLM-1543): GET
-// /umbilical/village-link shows it, and the village's name cannot change while there is
-// one. Same wiring-time-only contract as SetTelemetry.
+// /umbilical/village-link shows it, the owner joins a coordinator with it (LLM-1638), and the
+// village's name cannot change while it has joined one. Same wiring-time-only contract as
+// SetTelemetry.
 func (s *Server) SetVillageLink(l *villagelink.Link) {
 	s.villageLink = l
 }
@@ -459,6 +461,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/village/roads", s.requireAdmin(s.handleRoads))             // LLM-1545
 	mux.HandleFunc("GET /api/village/connections", s.requireAdmin(s.handleConnections)) // LLM-1626
 	mux.HandleFunc("GET /api/village/map", s.requireAdmin(s.handleVillageMap))          // LLM-1613
+	mux.HandleFunc("GET /api/village/coordinator", s.requireAdmin(s.handleCoordinator)) // LLM-1638
+	for name, handler := range s.coordinatorActions(false) {
+		mux.HandleFunc("POST /api/village/admin/coordinator/"+name, s.requireAdmin(handler))
+	}
+	mux.HandleFunc("GET "+wire.AddressCheckPath, s.handleCoordinatorCheck) // without a login
 	mux.HandleFunc("GET /api/village/map.png", s.requireAdmin(s.handleVillageMapPicture))
 	mux.HandleFunc("GET /api/village/assets", s.requireAuth(s.handleAssets))
 	mux.HandleFunc("GET /api/village/sprites", s.requireAuth(s.handleSprites))

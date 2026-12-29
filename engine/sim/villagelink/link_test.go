@@ -31,8 +31,23 @@ const (
 
 var key = strings.Repeat("0123456789abcdef", 4)
 
+// config is the village Salem. The address goes into the setting, and newLink makes a village of
+// it that has joined there: these tests are about the connection and not about the way to it.
 func config(url string) Config {
-	return Config{URL: url, Key: key, VillageID: salem, VillageName: "Salem"}
+	return Config{Setting: url, VillageID: salem, VillageName: func() string { return "Salem" }}
+}
+
+func newLink(c Config) *Link {
+	url := c.Setting
+	c.Setting = ""
+	l := New(c)
+	k, err := NewKey(key)
+	if err != nil {
+		panic(err)
+	}
+	l.member = membership{State: Joined, Address: url, Key: k, SignsOf: url}
+	l.status.Address = url
+	return l
 }
 
 // fastLimits are for tests that wait for a second try.
@@ -114,63 +129,6 @@ func silent(ctx context.Context, conn *websocket.Conn) {
 	}
 }
 
-func TestWithoutAnAddressThereIsNoLink(t *testing.T) {
-	c := config("")
-	if New(c) != nil {
-		t.Error("there is a link")
-	}
-	if _, err := New(c).Send(beverly, "talk", 1); err != ErrImpassable {
-		t.Error(err)
-	}
-}
-
-// With something wrong or missing, the link says what, and does not try.
-func TestWhatIsMissingIsSaid(t *testing.T) {
-	var out bytes.Buffer
-	old := log.Writer()
-	log.SetOutput(&out)
-	defer log.SetOutput(old)
-	const good = "wss://world.example.com/link"
-	for what, tc := range map[string]struct {
-		change func(*Config)
-		want   string // "" for a link that would try
-	}{
-		"all there":        {func(*Config) {}, ""},
-		"loopback":         {func(c *Config) { c.URL = "ws://127.0.0.1:8091/link" }, ""},
-		"IPv6 loopback":    {func(c *Config) { c.URL = "ws://[::1]:8091/link" }, ""},
-		"localhost":        {func(c *Config) { c.URL = "ws://localhost/link" }, ""},
-		"in the open":      {func(c *Config) { c.URL = "ws://village.example.com/link" }, "wss://"},
-		"another loopback": {func(c *Config) { c.URL = "ws://localhost.example.com/link" }, "wss://"},
-		"a web page":       {func(c *Config) { c.URL = "https://village.example.com" }, "wss://"},
-		"a login in it":    {func(c *Config) { c.URL = "wss://me:" + key + "@village.example.com" }, "address"},
-		"no host":          {func(c *Config) { c.URL = "wss:///link" }, "address"},
-		"no key":           {func(c *Config) { c.Key = "" }, "COORDINATOR_KEY"},
-		"half a key":       {func(c *Config) { c.Key = key[:32] }, "COORDINATOR_KEY"},
-		"no id":            {func(c *Config) { c.VillageID = "" }, "no id"},
-	} {
-		c := config(good)
-		tc.change(&c)
-		out.Reset()
-		l := New(c)
-		if (l.problem == "") != (tc.want == "") || !strings.Contains(l.problem, tc.want) {
-			t.Errorf("%s: %q", what, l.problem)
-		}
-		if tc.want == "" {
-			continue
-		}
-		l.Run(t.Context()) // returns at once
-		if text := out.String(); strings.Count(text, "\n") != 1 || !strings.Contains(text, l.problem) || strings.Contains(text, key[:32]) {
-			t.Errorf("%s: the log says %q", what, text)
-		}
-		if _, err := l.Send(beverly, "talk", 1); err != ErrImpassable {
-			t.Errorf("%s: %v", what, err)
-		}
-		if s, _ := l.Status(); strings.Contains(fmt.Sprintf("%+v", s), key[:32]) || s.Problem != l.problem {
-			t.Errorf("%s: an operator reads %+v", what, s)
-		}
-	}
-}
-
 // The key goes to the address that was set, and to no other.
 func TestARedirectIsNotFollowed(t *testing.T) {
 	got := make(chan string, 10)
@@ -178,7 +136,7 @@ func TestARedirectIsNotFollowed(t *testing.T) {
 	defer thief.Close()
 	server := httptest.NewServer(http.RedirectHandler(thief.URL, http.StatusTemporaryRedirect))
 	defer server.Close()
-	l := New(config("ws" + strings.TrimPrefix(server.URL, "http")))
+	l := newLink(config("ws" + strings.TrimPrefix(server.URL, "http")))
 	start(t, l)
 	s := until(t, l, "a failure", func(s Status) bool { return s.LastFailure != nil })
 	if !strings.Contains(s.LastFailure.Message, "307") || len(got) != 0 {
@@ -194,7 +152,7 @@ func TestWhoAmI(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(wire.Refusal{Refused: wire.AnotherName, Message: "this village was invited as Lynn"})
 	}))
 	defer server.Close()
-	l := New(config("ws" + strings.TrimPrefix(server.URL, "http")))
+	l := newLink(config("ws" + strings.TrimPrefix(server.URL, "http")))
 	start(t, l)
 	s := until(t, l, "a refusal", func(s Status) bool { return s.LastFailure != nil })
 	if s.Linked || s.LastFailure.Refused != wire.AnotherName || !strings.Contains(s.LastFailure.Message, "Lynn") {
@@ -269,7 +227,7 @@ func TestANewReportEndsTheWait(t *testing.T) {
 		}
 		r.Saved, r.FailedSaves = &ok, &failed
 	}
-	l := New(c)
+	l := newLink(c)
 	l.limits.firstWait, l.limits.longestWait, l.limits.report = time.Hour, time.Hour, 10*time.Millisecond
 	start(t, l)
 	s := until(t, l, "a refusal", func(s Status) bool { return s.LastFailure != nil })
@@ -319,7 +277,7 @@ func TestTheLogHasEachTroubleOnce(t *testing.T) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer server.Close()
-	l := New(config("ws" + strings.TrimPrefix(server.URL, "http")))
+	l := newLink(config("ws" + strings.TrimPrefix(server.URL, "http")))
 	l.limits = fastLimits
 	stop := start(t, l)
 	for range 5 {
@@ -365,7 +323,7 @@ func TestAConnectionEndsAndComesBack(t *testing.T) {
 		}
 		told = append(told, line)
 	}
-	l := New(c)
+	l := newLink(c)
 	l.limits = fastLimits
 	stop := start(t, l)
 	s := until(t, l, "linked", func(s Status) bool { return s.Linked })
@@ -398,7 +356,7 @@ func TestADeadLineIsFound(t *testing.T) {
 		say(t, conn, roads(roadTo("Beverly", beverly, "s")))
 		<-ctx.Done() // it does not read, so it answers no ping
 	})
-	l := New(config(url))
+	l := newLink(config(url))
 	l.limits.ping, l.limits.pong = 20*time.Millisecond, 500*time.Millisecond
 	start(t, l)
 	until(t, l, "linked", func(s Status) bool { return s.Linked })
@@ -415,7 +373,7 @@ func TestSendNeverWaits(t *testing.T) {
 		say(t, conn, roads(roadTo("Beverly", beverly, "0123456789abcdef"), roadTo("Lynn", salem, "")))
 		<-ctx.Done()
 	})
-	l := New(config(url))
+	l := newLink(config(url))
 	if _, err := l.Send(beverly, "talk", 1); err != ErrImpassable {
 		t.Errorf("before the connection: %v", err)
 	}
@@ -468,7 +426,7 @@ func TestTheLinkKeepsToTheRate(t *testing.T) {
 			got <- struct{}{}
 		}
 	})
-	l := New(config(url))
+	l := newLink(config(url))
 	l.limits.rate, l.limits.burst = 20*wire.MinCost, 5*wire.MinCost
 	start(t, l)
 	until(t, l, "linked", func(s Status) bool { return s.Linked })
@@ -516,7 +474,7 @@ func TestSendAndANewSession(t *testing.T) {
 			got <- m.Session + string(m.Body)
 		}
 	})
-	l := New(config(url))
+	l := newLink(config(url))
 	start(t, l)
 	defer close(next)
 	until(t, l, "linked", func(s Status) bool { return s.Linked })
@@ -551,7 +509,7 @@ func TestASlowHandler(t *testing.T) {
 		go func() { ping <- conn.Ping(ctx) }()
 		silent(ctx, conn)
 	})
-	l := New(config(url))
+	l := newLink(config(url))
 	l.limits.inFrames = 10
 	handled := make(chan string, frames)
 	l.Handle("talk", func(ctx context.Context, m wire.Message) {
@@ -565,6 +523,8 @@ func TestASlowHandler(t *testing.T) {
 	}
 	if s.Dropped < frames-11 || s.Dropped > frames-10 { // the one in the handler may have left the queue
 		t.Errorf("%d dropped", s.Dropped)
+	}
+	for late := time.Now().Add(patience); len(handled) == 0 && time.Now().Before(late); time.Sleep(time.Millisecond) {
 	}
 	stop() // returns only after the handler
 	if len(handled) != 1 {
@@ -589,7 +549,7 @@ func TestWhatComesIn(t *testing.T) {
 		say(t, conn, wire.Refused{Type: wire.TypeRefused, ID: "r", To: beverly, Reason: wire.Busy})
 		silent(ctx, conn)
 	})
-	l := New(config(url))
+	l := newLink(config(url))
 	got := make(chan string, 10)
 	l.Handle("talk", func(_ context.Context, m wire.Message) {
 		got <- m.ID + string(m.Body)

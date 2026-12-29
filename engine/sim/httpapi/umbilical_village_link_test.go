@@ -34,10 +34,19 @@ func TestUmbilicalVillageLink(t *testing.T) {
 		t.Errorf("a new name without a link: %d", rec.Code)
 	}
 
-	key := strings.Repeat("0123456789abcdef", 4)
-	srv.SetVillageLink(villagelink.New(villagelink.Config{URL: "wss://a.example.com/link", Key: key}))
+	// The same with a link and no coordinator, which is the usual village.
+	srv.SetVillageLink(villagelink.New(villagelink.Config{}))
+	if out, _ := read(); out.Configured || out.Link != nil {
+		t.Errorf("without a coordinator: %+v", out)
+	}
+	if rec := postReq(t, h, "/api/village/umbilical/settings/set", "tok", rename); rec.Code != http.StatusOK {
+		t.Errorf("a new name without a coordinator: %d", rec.Code)
+	}
+
+	const key = keyOfTheVillage
+	srv.SetVillageLink(joinedLink(t, "wss://a.example.com/link"))
 	out, body := read()
-	if !out.Configured || out.Link == nil || out.Link.Linked || !strings.Contains(out.Link.Problem, "no id") || out.Link.Roads == nil {
+	if !out.Configured || out.Link == nil || out.Link.Linked || out.Link.Address != "wss://a.example.com/link" || out.Link.Roads == nil {
 		t.Errorf("%s", body)
 	}
 	settings := req(t, h, "/api/village/umbilical/settings", "tok").Body.String()

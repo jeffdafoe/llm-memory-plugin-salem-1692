@@ -3,8 +3,11 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -43,10 +46,7 @@ func connectionsServer(t *testing.T, w *sim.World, first ...any) http.Handler {
 			_, _, _ = conn.Read(r.Context())
 		}))
 		t.Cleanup(server.Close)
-		link := villagelink.New(villagelink.Config{
-			URL: "ws" + strings.TrimPrefix(server.URL, "http"), Key: strings.Repeat("0123456789abcdef", 4),
-			VillageID: "00000000-0000-4000-8000-000000000001", VillageName: "Salem",
-		})
+		link := joinedLink(t, "ws"+strings.TrimPrefix(server.URL, "http")+"/link")
 		ctx, stop := context.WithCancel(context.Background())
 		done := make(chan struct{})
 		go func() { defer close(done); link.Run(ctx) }()
@@ -65,6 +65,21 @@ func connectionsServer(t *testing.T, w *sim.World, first ...any) http.Handler {
 		srv.SetVillageLink(link)
 	}
 	return srv.Handler()
+}
+
+const keyOfTheVillage = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+// joinedLink is the link of a village that has joined this coordinator. Nobody runs it yet.
+func joinedLink(t *testing.T, address string) *villagelink.Link {
+	t.Helper()
+	dir := t.TempDir()
+	file := fmt.Sprintf(`{"state":"joined","address":%q,"key":%q,"since":"2026-12-29T12:00:00Z","answer_read":true}`, address, keyOfTheVillage)
+	if err := os.WriteFile(filepath.Join(dir, "coordinator.json"), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return villagelink.New(villagelink.Config{
+		StateDir: dir, VillageID: "00000000-0000-4000-8000-000000000001", VillageName: func() string { return "Salem" }, VillageAddress: "https://salem.example.com",
+	})
 }
 
 func TestConnections(t *testing.T) {

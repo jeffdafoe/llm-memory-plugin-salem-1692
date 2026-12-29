@@ -70,8 +70,9 @@ const (
 	// using the old one. Narrowing one of these to a verified value is a
 	// one-line change once someone reads the consumer.
 	SettingEffectUnaudited SettingEffect = "unaudited"
-	// SettingEffectNever — the setting is only read: every write is refused, and
-	// the checkpoint leaves its row alone (village_id, LLM-1541).
+	// SettingEffectNever — an operator can only read it: every write is refused.
+	// The checkpoint leaves the row of village_id alone (LLM-1541), and writes that
+	// of coordinator_address, which the engine itself changes (LLM-1638).
 	SettingEffectNever SettingEffect = "never"
 )
 

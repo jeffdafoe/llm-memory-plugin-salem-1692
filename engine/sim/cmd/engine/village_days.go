@@ -43,6 +43,7 @@ type dayKeeper struct {
 	// do runs a command of the world at its turn, and send puts a message on the road.
 	do   func(context.Context, func(now time.Time) sim.Command) (any, error)
 	send func(to, kind string, body any) error
+	idle func() bool
 	log  visitLog
 	push visitPush
 
@@ -64,11 +65,28 @@ func newDayKeeper(world *sim.World, link *villagelink.Link, days visitLog, push 
 			_, err := link.Send(to, kind, body)
 			return err
 		},
-		log: days, push: push,
+		idle: func() bool { return idle(world, link) },
+		log:  days, push: push,
 		line: make(chan wire.Message, daysInLine), waits: map[string]bool{}, rest: map[string]time.Time{},
 	}
 	link.Handle(sim.VisitDayKind, k.hear)
+	link.OnEnd(k.drop)
 	return k
+}
+
+// drop forgets the days that wait, when the village has another coordinator or none. The host
+// says them again.
+func (k *dayKeeper) drop() {
+	for {
+		select {
+		case m := <-k.line:
+			k.mu.Lock()
+			delete(k.waits, m.From)
+			k.mu.Unlock()
+		default:
+			return
+		}
+	}
 }
 
 // run works until ctx ends.
@@ -95,7 +113,9 @@ func (k *dayKeeper) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			k.tell(ctx)
+			if !k.idle() {
+				k.tell(ctx)
+			}
 		}
 	}
 }
