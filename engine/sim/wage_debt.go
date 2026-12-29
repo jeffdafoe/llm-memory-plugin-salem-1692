@@ -343,7 +343,7 @@ func (w *World) rehydrateWageDebtsOnLoad(ctx context.Context) error {
 		if uint64(d.LaborID) > w.laborLedgerSeq {
 			w.laborLedgerSeq = uint64(d.LaborID)
 		}
-		if w.Actors[d.EmployerID] == nil || w.Actors[d.WorkerID] == nil || d.Coins < 0 || d.paid() {
+		if w.hereOrHeld(d.EmployerID) == nil || w.hereOrHeld(d.WorkerID) == nil || d.Coins < 0 || d.paid() {
 			log.Printf("sim: dropping the saved wage debt of labor %d (%q owes %q %d coins and %v): a party is gone, or nothing is owed", d.LaborID, d.EmployerID, d.WorkerID, d.Coins, d.Goods)
 			continue
 		}

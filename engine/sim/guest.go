@@ -53,10 +53,11 @@ var (
 // GuestMark says where a guest is from. It is on Actor and on ActorSnapshot, and nil for
 // everybody who lives here. It is never changed, only replaced, so copies may share it.
 type GuestMark struct {
-	VillageID   string  // the id of his village (Settings.VillageID there)
-	VillageName string  // and its name, as in his own DisplayName
-	HomeActorID ActorID // his id at home. Here he has another one, see GuestActorID
-	Trip        string  // the id that his village gave to this journey; after it the last one
+	VillageID   string    // the id of his village (Settings.VillageID there)
+	VillageName string    // and its name, as in his own DisplayName
+	HomeActorID ActorID   // his id at home. Here he has another one, see GuestActorID
+	Trip        string    // the id that his village gave to this journey; after it the last one
+	Since       time.Time // when this visit began
 }
 
 // GuestActorID is the id that a person of another village has here. It cannot be his id at
@@ -141,7 +142,7 @@ type GuestArrival struct {
 
 // check returns the arrival in the usual spelling, or what is wrong with it. What another
 // village sends is not trusted: its name and its people's names go into prompts.
-func (in GuestArrival) check(w *World) (GuestArrival, error) {
+func (in GuestArrival) check(w *World, now time.Time) (GuestArrival, error) {
 	bad := func(format string, args ...any) (GuestArrival, error) {
 		return in, fmt.Errorf("%w: "+format, append([]any{ErrBadGuest}, args...)...)
 	}
@@ -167,6 +168,9 @@ func (in GuestArrival) check(w *World) (GuestArrival, error) {
 	in.Mark.HomeActorID = ActorID(home)
 	if in.Mark.Trip, err = ParseVillageID(in.Mark.Trip); err != nil {
 		return bad("the id of the trip: %v", err)
+	}
+	if in.Mark.Since.IsZero() {
+		in.Mark.Since = now.UTC()
 	}
 	in.Name = strings.TrimSpace(in.Name)
 	if utf8.RuneCountInString(in.Name) > MaxGuestNameLen || !playerNameSpelled(in.Name) || hasWordOf(in.Name) {
@@ -196,7 +200,7 @@ func (in GuestArrival) check(w *World) (GuestArrival, error) {
 // (LLM-1549). For the engine he is driven all the same (ActorIsDriven).
 func GuestArrives(in GuestArrival, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
-		in, err := in.check(w)
+		in, err := in.check(w, now)
 		if err != nil {
 			return nil, err
 		}

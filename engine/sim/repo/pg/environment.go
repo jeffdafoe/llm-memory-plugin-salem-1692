@@ -502,6 +502,12 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	s.VisitorTickInterval = parseDurationSetting(values, "visitor_tick_interval_seconds", 60*time.Second)
 	// LLM-372: returner comeback window (wall-clock days).
 	s.VisitorReturnMinDays = parseIntSetting(values, "visitor_return_min_days", sim.DefaultVisitorReturnMinDays)
+	s.GuestsMaxPresent = parseIntSetting(values, "guests_max_present", sim.DefaultGuestsMaxPresent)
+	s.GuestsMaxNewPerDay = parseIntSetting(values, "guests_max_new_per_day", sim.DefaultGuestsMaxNewPerDay)
+	s.GuestMaxCoins = parseIntSetting(values, "guest_max_coins", sim.DefaultGuestMaxCoins)
+	s.GuestMaxGoods = parseIntSetting(values, "guest_max_goods", sim.DefaultGuestMaxGoods)
+	s.JourneyMaxCoins = parseIntSetting(values, "journey_max_coins", sim.DefaultJourneyMaxCoins)
+	s.JourneyMaxGoods = parseIntSetting(values, "journey_max_goods", sim.DefaultJourneyMaxGoods)
 	s.VisitorReturnMaxDays = parseIntSetting(values, "visitor_return_max_days", sim.DefaultVisitorReturnMaxDays)
 	// LLM-410: wholesale factor pack + purse.
 	s.VisitorFactorPackUnits = parseIntSetting(values, "visitor_factor_pack_units", sim.DefaultVisitorFactorPackUnits)

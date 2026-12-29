@@ -1,0 +1,417 @@
+package sim
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+)
+
+// journey.go — LLM-1546: a person goes to another village and comes back, and is never in two
+// villages at once, never lost and never robbed. Also when an engine dies in the middle, when
+// messages come late, twice or not at all, and when a village is restored from a backup.
+//
+// His own village (home) decides where he is. The other one (host) has him as a guest.
+//
+//	home                                  host
+//	SendAway, a trip, SAVE
+//	   journey_guest ------------------->
+//	   <------------------- journey_lease    may he be here?
+//	   journey_leased ------------------>    he comes in, SAVE
+//	   <---------------------- journey_in
+//	   <------------------- journey_lease    each minute
+//	   <----------------- journey_carries    after each save in which he has something else
+//	   SAVE, journey_carried ----------->
+//	   <-------------------- journey_back    he has left, SAVED
+//	   he is home, SAVE
+//	   journey_closed ------------------>
+//
+// Four rules make it safe:
+//
+//  1. A village says only what it has saved. All messages are made from World.journeys.saved,
+//     the people of the last good save, and not from the world. So a crash cannot take back
+//     something that the other village has heard.
+//  2. What needs an answer is said again until the answer is there. So each message can come
+//     twice, or after the matter is over, and must do no harm then.
+//  3. Whatever the host says of a trip that is not open at home, the answer is
+//     journey_closed. Then the host takes him out.
+//  4. A guest is here on a lease that the host must ask for. It is good for LeaseTime from the
+//     moment of the ask. When it is over he is taken out of the world and held still. The home
+//     takes him back by itself no sooner than HomeWait after its last answer.
+//
+// The home's part is in journey_home.go, the host's in journey_host.go, and what a person
+// carries over the road in journey_goods.go. Nothing here knows of a network: the engine
+// (cmd/engine/village_journeys.go) gives the messages to the link. The walk tables are on
+// LLM-1546.
+
+const (
+	// LeaseTime is how long an answer of his home is good for, from the moment of the ask.
+	LeaseTime = 10 * time.Minute
+	// HomeWait is how long after its last answer the home may take him back by itself. The
+	// lease began before that answer, so it always ends first. The rest is for a host whose
+	// world is slow. It is also the wait after a restore (wire.RestoreWait).
+	HomeWait = 15 * time.Minute
+	// SilentHost is when a villager comes home by himself, because the other village has not
+	// said anything of him for so long.
+	SilentHost = 48 * time.Hour
+	// JourneyTick is how often TendJourneys runs.
+	JourneyTick = 5 * time.Second
+
+	leaseEvery = time.Minute      // how often the host asks for a guest who is here
+	sayEvery   = 15 * time.Second // and how often anything else is said again
+	walkHome   = 5 * time.Minute  // how long a guest who is called home may walk to the road
+)
+
+// The limits, when the owner has set none (settings with the same names). One of our villagers
+// has some tens of coins, and an invented merchant up to 200.
+const (
+	DefaultGuestsMaxPresent   = 5
+	DefaultGuestsMaxNewPerDay = 10
+	DefaultGuestMaxCoins      = 300
+	DefaultGuestMaxGoods      = 40
+	DefaultJourneyMaxCoins    = 500
+	DefaultJourneyMaxGoods    = 60
+)
+
+// The kinds of the messages. They must fit the coordinator's rule for a kind.
+const (
+	journeyGuest    = "journey_guest"     // home: he is on his way, with all that he has
+	journeyLeased   = "journey_leased"    // home: he may be there
+	journeyCarried  = "journey_carried"   // home: it is saved what he has
+	journeyClosed   = "journey_closed"    // home: he is not on this trip
+	journeyRecall   = "journey_recall"    // home: send him back
+	journeyLease    = "journey_lease"     // host: may he be here?
+	journeyIn       = "journey_in"        // host: he is here
+	journeyRefused  = "journey_refused"   // host: he cannot come in
+	journeyCarries  = "journey_carries"   // host: what he has now
+	journeyBack     = "journey_back"      // host: he has left, with all that he has
+	journeyAskTerms = "journey_ask_terms" // home: what may a guest bring?
+	journeyTerms    = "journey_terms"     // host: this
+)
+
+// JourneyKinds is every kind that HearJourney knows.
+var JourneyKinds = []string{
+	journeyGuest, journeyLeased, journeyCarried, journeyClosed, journeyRecall, journeyLease,
+	journeyIn, journeyRefused, journeyCarries, journeyBack, journeyAskTerms, journeyTerms,
+}
+
+// JourneyBody is the body of every message. Each kind uses a part of it. What comes from
+// another village can be anything.
+type JourneyBody struct {
+	Trip string `json:"trip,omitempty"`
+
+	// Who he is: journey_guest.
+	Person ActorID  `json:"person,omitempty"` // his id at home
+	Name   string   `json:"name,omitempty"`   // as at home
+	Look   SpriteID `json:"look,omitempty"`
+
+	// What he has: journey_guest, journey_carries, journey_back. No needs in journey_carries.
+	Coins int             `json:"coins,omitempty"`
+	Pack  []JourneyGoods  `json:"pack,omitempty"`
+	Needs map[NeedKey]int `json:"needs,omitempty"`
+
+	// Ask is a random value of one journey_lease. Its journey_leased has it too, so the host
+	// knows when it asked.
+	Ask string `json:"ask,omitempty"`
+	// Carries is the number of a journey_carries, of the last one that the home has
+	// (journey_leased), or of the last one that it has saved (journey_carried).
+	Carries int64 `json:"carries,omitempty"`
+	// Reason is why he is refused, one of the Refused words of journey_host.go.
+	Reason string `json:"reason,omitempty"`
+
+	// journey_terms: what a guest may bring.
+	Kinds    []ItemKind `json:"kinds,omitempty"`
+	MaxCoins int        `json:"max_coins,omitempty"`
+	MaxGoods int        `json:"max_goods,omitempty"` // of each kind
+}
+
+// JourneyMessage is a message to another village.
+type JourneyMessage struct {
+	To, Kind string
+	Body     JourneyBody
+}
+
+// JourneyStep is what the engine has to do after one of the journey commands.
+type JourneyStep struct {
+	Say []JourneyMessage
+	// Save: somebody waits for the next save, so it should not wait for its minute.
+	Save bool
+}
+
+// tripKey names a trip. The village belongs to it: another village could use the same id.
+type tripKey struct{ village, trip string }
+
+// journeys is what the world keeps of the journeys, in memory only. World goroutine.
+type journeys struct {
+	// saved is the people of the last good save who are on a journey: our own, the guests
+	// who are here, and the guests who have left. They are copies, and nobody changes them.
+	saved map[ActorID]*Actor
+	// began is the first time that anything was asked of the journeys in this process.
+	began    time.Time
+	sessions map[string]string    // the last known session of the road to a village
+	said     map[saying]time.Time // when something was said last
+	save     bool
+
+	// At home, by trip:
+	answered map[string]time.Time // the last journey_leased
+	unleased map[string]bool      // began in this process, and no journey_leased went out yet
+	there    map[string]bool      // the host has said in this session that he is there
+	recalled map[string]bool
+	terms    map[string]JourneyBody // journey_terms, by village
+	refused  int                    // journeys that the host refused
+	overdue  int                    // journeys that ended without a journey_back
+
+	// At the host:
+	asks    map[tripKey]map[string]time.Time // when each journey_lease was sent
+	leases  map[tripKey]time.Time            // the moment of the newest ask that was answered
+	waiting map[tripKey]waitingGuest
+	numbers map[tripKey]int64 // the last journey_carries that his home has
+	carries map[tripKey]carried
+	leaving map[tripKey]time.Time // when he goes, wherever he is then
+}
+
+// saying is one thing that is said again and again.
+type saying struct {
+	kind string
+	tripKey
+}
+
+func (w *World) journeysNow(now time.Time) *journeys {
+	j := &w.journeys
+	if j.began.IsZero() {
+		j.began = now
+		j.sessions, j.said = map[string]string{}, map[saying]time.Time{}
+		j.answered, j.unleased, j.there = map[string]time.Time{}, map[string]bool{}, map[string]bool{}
+		j.recalled, j.terms = map[string]bool{}, map[string]JourneyBody{}
+		j.asks, j.leases = map[tripKey]map[string]time.Time{}, map[tripKey]time.Time{}
+		j.waiting, j.numbers = map[tripKey]waitingGuest{}, map[tripKey]int64{}
+		j.carries, j.leaving = map[tripKey]carried{}, map[tripKey]time.Time{}
+	}
+	return j
+}
+
+// longestSince and shortestSince measure by two clocks, when both times have both: the
+// steady one, which nobody can set, and the one on the wall, which goes on while the machine
+// sleeps. For the end of a lease the longer time counts, and for the right to take him back
+// the shorter one. So a clock that is wrong can only make them wait.
+func longestSince(t, now time.Time) time.Duration {
+	return max(now.Sub(t), now.Round(0).Sub(t.Round(0))) // Round(0) takes the steady clock off
+}
+
+func shortestSince(t, now time.Time) time.Duration {
+	return min(now.Sub(t), now.Round(0).Sub(t.Round(0)))
+}
+
+// trip is his journey to another village, or nil. Also for a nil actor.
+func (a *Actor) trip() *Trip {
+	if a == nil || a.Away == nil {
+		return nil
+	}
+	return a.Away.Trip
+}
+
+func (a *Actor) isAway(status AwayStatus) bool {
+	return a != nil && a.Away != nil && a.Away.Status == status
+}
+
+// guestKey is the trip on which a guest is, or was.
+func (a *Actor) guestKey() tripKey { return tripKey{a.Guest.VillageID, a.Guest.Trip} }
+
+// onJourney picks the people whom journeys.saved has.
+func onJourney(everybody ...map[ActorID]*Actor) map[ActorID]*Actor {
+	out := map[ActorID]*Actor{}
+	for _, people := range everybody {
+		for id, a := range people {
+			if a != nil && (a.Guest != nil || a.trip() != nil) {
+				out[id] = a
+			}
+		}
+	}
+	return out
+}
+
+// loadJourneys is a part of FinalizeLoad: what was loaded is what is saved.
+func (w *World) loadJourneys() {
+	saved := onJourney(w.Actors, w.AwayActors)
+	for id, a := range saved {
+		saved[id] = CloneActor(a)
+	}
+	w.journeys = journeys{saved: saved}
+}
+
+// JourneysSaved must run after each good save, with what was saved. It answers what waited
+// for the save. cp may not be changed any more.
+func JourneysSaved(cp *CheckpointSnapshot, now time.Time) Command {
+	saved := onJourney(cp.Actors, cp.AwayActors)
+	return Command{Fn: func(w *World) (any, error) {
+		j := w.journeysNow(now)
+		before := j.saved
+		j.saved = saved
+		var step JourneyStep
+		for _, id := range slices.Sorted(maps.Keys(before)) {
+			if t := before[id].trip(); t != nil && (saved[id].trip() == nil || saved[id].trip().ID != t.ID) {
+				step.say(t.VillageID, journeyClosed, JourneyBody{Trip: t.ID}) // he is home
+			}
+		}
+		for _, id := range slices.Sorted(maps.Keys(saved)) {
+			is, was := saved[id], before[id]
+			if t, old := is.trip(), was.trip(); t != nil && t.Carries > 0 && (old == nil || old.Carries < t.Carries) {
+				step.say(t.VillageID, journeyCarried, JourneyBody{Trip: t.ID, Carries: t.Carries})
+			}
+			if is.Guest != nil && !is.isAway(AwayLeft) && (was == nil || was.Guest == nil || was.guestKey() != is.guestKey()) {
+				step.say(is.Guest.VillageID, journeyIn, JourneyBody{Trip: is.Guest.Trip})
+			}
+		}
+		w.sayWhatIsDue(now, &step)
+		return w.finishStep(step), nil
+	}}
+}
+
+// TendJourneys does what time brings: it ends leases, sends home whoever must go, and says
+// again what has no answer. The engine calls it each JourneyTick while it has a link.
+func TendJourneys(now time.Time) Command {
+	return Command{Fn: func(w *World) (any, error) {
+		w.journeysNow(now)
+		w.tendGuests(now)
+		w.tendTravelers(now)
+		var step JourneyStep
+		w.sayWhatIsDue(now, &step)
+		return w.finishStep(step), nil
+	}}
+}
+
+// HearJourney works on a message from another village. The error is for the log: the message
+// was no message.
+func HearJourney(from, kind string, body []byte, now time.Time) Command {
+	return Command{Fn: func(w *World) (any, error) {
+		j := w.journeysNow(now)
+		var b JourneyBody
+		if err := json.Unmarshal(body, &b); err != nil {
+			return JourneyStep{}, fmt.Errorf("a %s that cannot be read", kind)
+		}
+		var step JourneyStep
+		switch kind {
+		case journeyAskTerms:
+			step.say(from, journeyTerms, w.termsForGuests())
+			return w.finishStep(step), nil
+		case journeyTerms:
+			j.terms[from] = b
+			return w.finishStep(step), nil
+		}
+		trip, err := ParseVillageID(b.Trip) // it has the rule for the shape of a UUID
+		if err != nil {
+			return JourneyStep{}, fmt.Errorf("a %s without a trip", kind)
+		}
+		b.Trip = trip
+		switch kind {
+		case journeyLease, journeyIn, journeyRefused, journeyCarries, journeyBack:
+			w.homeHears(from, kind, b, now, &step)
+		case journeyGuest, journeyLeased, journeyCarried, journeyClosed, journeyRecall:
+			w.hostHears(from, kind, b, now, &step)
+		default:
+			return JourneyStep{}, fmt.Errorf("a journey message of the kind %q", kind)
+		}
+		return w.finishStep(step), nil
+	}}
+}
+
+func (s *JourneyStep) say(to, kind string, b JourneyBody) {
+	s.Say = append(s.Say, JourneyMessage{To: to, Kind: kind, Body: b})
+}
+
+// finishStep leaves out what cannot go over the road now, and takes the wish for a save.
+func (w *World) finishStep(step JourneyStep) JourneyStep {
+	open := w.RoadsOpenNow()
+	step.Say = slices.DeleteFunc(step.Say, func(m JourneyMessage) bool { return !open[m.To] })
+	step.Save, w.journeys.save = w.journeys.save, false
+	return step
+}
+
+// due reports whether it is time to say something, and takes it as said.
+func (j *journeys) due(kind string, key tripKey, every time.Duration, now time.Time) bool {
+	s := saying{kind, key}
+	if last, ok := j.said[s]; ok && now.Sub(last) < every {
+		return false
+	}
+	j.said[s] = now
+	return true
+}
+
+// sayWhatIsDue says all that waits for an answer, from what is saved.
+func (w *World) sayWhatIsDue(now time.Time, step *JourneyStep) {
+	j := &w.journeys
+	open := map[string]bool{}
+	if roads := w.neighbors.now.Load(); roads != nil {
+		for village, r := range roads.roads {
+			if !r.open {
+				continue
+			}
+			open[village] = true
+			if j.sessions[village] == r.session {
+				continue
+			}
+			// The road was shut in between. What was on its way is lost, and the other village
+			// may be another one now, from a backup. So everything is said again.
+			j.sessions[village] = r.session
+			maps.DeleteFunc(j.said, func(s saying, _ time.Time) bool { return s.village == village })
+			for _, a := range w.AwayActors {
+				if t := a.trip(); t != nil && t.VillageID == village {
+					delete(j.there, t.ID)
+				}
+			}
+			delete(j.terms, village)
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(j.saved)) {
+		saved, live := j.saved[id], w.anyActor(id)
+		switch t := saved.trip(); {
+		case t != nil && open[t.VillageID]:
+			if on := live.trip(); on != nil && on.ID == t.ID { // or he is home, and waits for the save
+				w.sayAtHome(saved, now, step)
+			}
+		case saved.Guest != nil && open[saved.Guest.VillageID]:
+			if live != nil && live.Guest != nil && live.guestKey() == saved.guestKey() {
+				w.sayAtHost(saved, live, now, step)
+			}
+		}
+	}
+	w.sayForWaiting(now, open, step)
+	for _, sign := range w.roadSigns() {
+		for _, village := range sign.LeadsTo {
+			if _, has := j.terms[village]; !has && open[village] && j.due(journeyAskTerms, tripKey{village: village}, 2*sayEvery, now) {
+				step.say(village, journeyAskTerms, JourneyBody{})
+			}
+		}
+	}
+}
+
+// villageNamed is the name of another village as the coordinator has it, or "".
+func (w *World) villageNamed(id string) string {
+	return cmp.Or(w.roadTo(w.neighbors.now.Load(), id).name, w.KnownVillages[id].Name)
+}
+
+// JourneyTicker is the name under which the ticker of the journeys is watched.
+const JourneyTicker = "journeys"
+
+// BeatJourneys says that this ticker is alive.
+func (w *World) BeatJourneys() { w.beatTicker(JourneyTicker) }
+
+// sortedGuests is every guest who is here or held, by id.
+func (w *World) sortedGuests() []*Actor {
+	var out []*Actor
+	for _, a := range w.everybody() {
+		if a != nil && a.Guest != nil && !a.isAway(AwayLeft) {
+			out = append(out, a)
+		}
+	}
+	slices.SortFunc(out, func(x, y *Actor) int { return cmp.Compare(x.ID, y.ID) })
+	return out
+}
+
+// journeyCounts is how many journeys of our own people were refused by the other village, and
+// how many ended without a word from it, since the engine started.
+func (w *World) journeyCounts() (refused, overdue int) {
+	return w.journeys.refused, w.journeys.overdue
+}

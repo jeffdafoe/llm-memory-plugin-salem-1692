@@ -36,6 +36,10 @@ const (
 	// AwayLeft is a guest from another village who has gone home. His row stays, so that
 	// the people here remember him.
 	AwayLeft AwayStatus = "left"
+	// AwayHeld is a guest whose home has not said lately that he may be here (journey.go).
+	// He is out of the village until it does. What is his is in his own row, as when he is
+	// here, and his orders, his jobs and his room wait.
+	AwayHeld AwayStatus = "held"
 )
 
 // AwayRecord is what the village keeps about a person's absence. Actor.Away points to it
@@ -48,6 +52,19 @@ type AwayRecord struct {
 	Since  time.Time
 	Coins  int
 	Pack   []AwayGoods // by kind, each kind once
+	// Trip is his journey to another village, nil for somebody whom an operator took out of
+	// the village without one.
+	Trip *Trip
+	// Settled: the home of a guest who has left knows it. Until then it is told again.
+	Settled bool
+}
+
+// Trip is a journey of one of our own people, as his home keeps it (journey.go).
+type Trip struct {
+	ID                     string    // a random UUID
+	VillageID, VillageName string    // where he is
+	Carries                int64     // the number of the last `carries` that was taken into Coins and Pack
+	HeardAt                time.Time // when that village last said anything of him
 }
 
 // AwayGoods is one kind of good in the pack of a person who is away.
@@ -64,6 +81,10 @@ func (r *AwayRecord) Clone() *AwayRecord {
 		return nil
 	}
 	cp := *r
+	if r.Trip != nil {
+		trip := *r.Trip
+		cp.Trip = &trip
+	}
 	cp.Pack = slices.Clone(r.Pack)
 	for i := range cp.Pack {
 		cp.Pack[i].Worn = slices.Clone(cp.Pack[i].Worn)
@@ -98,6 +119,11 @@ func (w *World) PlaceLoadedActors(loaded map[ActorID]*Actor) {
 	w.Actors = make(map[ActorID]*Actor, len(loaded))
 	w.AwayActors = make(map[ActorID]*Actor)
 	for id, a := range loaded {
+		if a != nil && a.Guest != nil && a.Away == nil {
+			// Nobody knows yet if his home still has him on this journey. He may have been
+			// taken home while this village was down (journey.go).
+			a.Away = &AwayRecord{Status: AwayHeld, Since: time.Now().UTC()}
+		}
 		if a != nil && a.Away != nil {
 			w.AwayActors[id] = a
 		} else {
@@ -133,7 +159,7 @@ func (w *World) DropAwayHuddleMembers() {
 		}
 		for id := range w.AwayActors {
 			if _, in := h.Members[id]; in {
-				log.Printf("sim/away: %s is away, taking him out of the saved huddle %s", id, hid)
+				log.Printf("sim/away: %s is not in the village now, taking them out of the saved huddle %s", id, hid)
 				delete(h.Members, id)
 			}
 		}
