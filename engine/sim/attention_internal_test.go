@@ -160,8 +160,11 @@ func TestAttention_ManyThingsLeaveTheirLine(t *testing.T) {
 	}
 	w.ClearAttention(AttentionJoinRequests, ToAdmins, attentionNoon.Add(4*time.Hour))
 	seen := w.attention.Players["jeff"].Seen
-	if len(seen) != maxSeenOffLine || seen[0].Item != "2-0" {
-		t.Errorf("%d remembered, the first is %v; want the last %d", len(seen), seen[0], maxSeenOffLine)
+	if len(seen) != maxSeenOffLine {
+		t.Fatalf("%d remembered, want %d", len(seen), maxSeenOffLine)
+	}
+	if seen[0].Item != "2-0" {
+		t.Errorf("the first is %v, want the last ones that left", seen[0])
 	}
 }
 

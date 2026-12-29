@@ -76,7 +76,7 @@ func (w *World) SendLetter(to ActorID, l Letter, now time.Time) bool {
 	// Before one is dropped: its row must not be taken for the row of the new letter.
 	id := ""
 	for id == "" || slices.ContainsFunc(p.Letters, func(o PlayerLetter) bool { return o.ID == id }) {
-		id = "letter-" + randomHex(4)
+		id = "letter-" + randomHex(8)
 	}
 	for len(p.Letters) >= MaxLetters {
 		p.dropLetter(letterToDrop(p.Letters))
