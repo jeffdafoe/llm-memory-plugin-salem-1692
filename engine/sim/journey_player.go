@@ -249,7 +249,8 @@ func (w *World) journeyEnded(a *Actor, end JourneyEnd, now time.Time) {
 	// The other village can write anything for a kind. The log has it.
 	all := len(end.Lost)
 	end.Lost = slices.DeleteFunc(end.Lost, func(g ActorInventoryRow) bool { return w.ItemKinds[ItemKind(g.ItemKind)] == nil || g.Quantity <= 0 })
-	end.MoreLost = len(end.Lost) < all || all >= maxGoodsNotTaken
+	end.MoreLost = len(end.Lost) < all || all > maxGoodsNotTaken
+	end.Lost = end.Lost[:min(len(end.Lost), maxGoodsNotTaken)]
 	w.journeysNow(now).ends[a.ID] = end
 }
 
@@ -278,11 +279,11 @@ type GuestDress struct {
 // maxLayersBytes is the most that the layers of a look may have. Our own have some 1000.
 const maxLayersBytes = 16 << 10
 
-// dressFor makes the look of a player who may come in, or nil when there is none to make: then
-// he comes in with the look of anybody. Nothing is made for somebody who will be refused, or
-// his village could fill the table: those who are refused count for no limit.
+// dressFor makes the look of a player who may come in. It is nil for a villager, and for
+// somebody who will be refused: his village could fill the table else, because those who are
+// refused count for no limit.
 func (w *World) dressFor(key tripKey, b JourneyBody, now time.Time) *GuestDress {
-	if b.Login == "" || len(b.Layers) == 0 || len(b.Layers) > maxLayersBytes {
+	if b.Login == "" {
 		return nil
 	}
 	in, err := w.arrivalFrom(key, b, now)
@@ -296,9 +297,12 @@ func (w *World) dressFor(key tripKey, b JourneyBody, now time.Time) *GuestDress 
 	if _, ok := arrivalPlace(w, &Actor{ID: id}, key.village); !ok {
 		return nil
 	}
-	layers := OutfitAsKnownHere(b.Layers)
+	var layers json.RawMessage
+	if len(b.Layers) <= maxLayersBytes {
+		layers = OutfitAsKnownHere(b.Layers)
+	}
 	if layers == nil {
-		return nil
+		layers = plainOutfit
 	}
 	sprite, err := NewOutfitSprite(id, in.Name, layers)
 	if err != nil {
@@ -307,33 +311,25 @@ func (w *World) dressFor(key tripKey, b JourneyBody, now time.Time) *GuestDress 
 	return &GuestDress{Village: key.village, Trip: key.trip, Sprite: sprite}
 }
 
-// GuestDressed lets a player in whose look is in the database now. saved is false when that
-// went wrong: he comes in all the same, with the look of anybody.
+// GuestDressed lets a player in whose look is in the database now. If it could not be stored
+// he goes on waiting: his home is asked again, and so is the database.
 func GuestDressed(d GuestDress, saved bool, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		j, key := w.journeysNow(now), tripKey{d.Village, d.Trip}
 		var step JourneyStep
-		if waits, ok := j.waiting[key]; ok && w.hasLease(key, now) && w.guestOn(key) == nil {
+		if waits, ok := j.waiting[key]; ok && saved && w.hasLease(key, now) && w.guestOn(key) == nil {
 			delete(j.waiting, key)
-			look := d.Sprite
-			if !saved {
-				look = nil
-			}
-			w.letIn(key, waits.body, look, now, &step)
+			w.letIn(key, waits.body, d.Sprite, now, &step)
 		}
 		return w.finishStep(step), nil
 	}}
 }
 
-// putOnLook dresses a player who has just come in. He shows what he holds of it, as every
-// player does (ReconcilePCOutfits).
-func (w *World) putOnLook(a *Actor, look *Sprite, now time.Time) {
-	if look == nil || look.ID != OutfitSpriteID(a.ID) {
-		return
-	}
+// showWhatHeHolds takes off a player who has just come in what he has no good for, as for every
+// player (ReconcilePCOutfits).
+func (w *World) showWhatHeHolds(a *Actor, look *Sprite, now time.Time) {
 	shown := pcShownSprite(a, look, look.Layers)
 	w.InstallSprite(shown)
-	a.SpriteID = shown.ID
 	w.emit(&NPCSpriteChanged{ActorID: a.ID, Sprite: shown, At: now.UTC()})
 }
 

@@ -728,6 +728,20 @@ func OutfitAsKnownHere(raw json.RawMessage) json.RawMessage {
 	return out
 }
 
+// plainOutfit is the look of a player from another village whose own look is none that we know:
+// what everybody can wear here without a good.
+var plainOutfit = func() json.RawMessage {
+	raw, err := OutfitLayers(false, []OutfitPiece{
+		{Layer: "body", Ramps: map[string]int{"skin": 4}}, {Layer: "shoes", Ramps: map[string]int{"c4": farmerUndyed["c4"]}},
+		{Layer: "breeches", Ramps: map[string]int{"c3": farmerUndyed["c3"]}}, {Layer: "shirt", Ramps: map[string]int{"c4": farmerUndyed["c4"]}},
+		{Layer: "hair", Ramps: map[string]int{"hair": 1}},
+	})
+	if err != nil {
+		panic(err) // TestPlainOutfit
+	}
+	return raw
+}()
+
 func containsInt(list []int, v int) bool {
 	for _, x := range list {
 		if x == v {

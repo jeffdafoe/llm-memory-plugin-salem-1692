@@ -203,3 +203,48 @@ func TestEvaluatorAdmitsPlayerCycleWhenVillageQueueFull(t *testing.T) {
 		t.Fatal("expected a deferred record for hannah tagged lane=village")
 	}
 }
+
+// A guest's turn waits for another village. Here three of them wait for ever, and the turn of
+// somebody who lives here is done all the same, with one worker (LLM-1549, M15).
+func TestGuestLane_HoldsNobodyUp(t *testing.T) {
+	waits, done := make(chan struct{}), make(chan sim.ActorID, 10)
+	p := newPoolWithRunner(&sim.World{}, nil, runnerFunc(func(ctx context.Context, _ *sim.World, job tickJob) sim.TickResult {
+		if job.attemptID == "guest" {
+			waits <- struct{}{}
+			<-ctx.Done()
+		} else {
+			done <- job.actorID
+		}
+		return sim.TickResult{}
+	}))
+	for range guestWorkers {
+		if !p.CanAdmit(sim.TickLaneGuest) {
+			t.Fatal("no room for a guest")
+		}
+		p.queue(sim.TickLaneGuest) <- tickJob{attemptID: "guest"}
+	}
+	if p.CanAdmit(sim.TickLaneGuest) || !p.CanAdmit(sim.TickLaneVillage) || !p.CanAdmit(sim.TickLanePlayer) {
+		t.Error("the guests have a queue of their own, and it is full")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	for range guestWorkers {
+		p.wg.Go(func() { p.guestWorker(ctx) })
+	}
+	p.wg.Add(1)
+	go p.worker(ctx)
+	for range guestWorkers {
+		<-waits
+	}
+	p.jobs <- tickJob{actorID: "hannah"}
+	if got := <-done; got != "hannah" {
+		t.Errorf("%s", got)
+	}
+	cancel()
+	p.wg.Wait()
+}
+
+type runnerFunc func(context.Context, *sim.World, tickJob) sim.TickResult
+
+func (f runnerFunc) RunTick(ctx context.Context, w *sim.World, job tickJob) sim.TickResult {
+	return f(ctx, w, job)
+}

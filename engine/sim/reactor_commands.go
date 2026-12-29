@@ -423,6 +423,7 @@ func CompleteReactorTick(actorID ActorID, attemptID TickAttemptID, result TickRe
 			if result.ModelAnswered {
 				noteModelAnswered(actor)
 			}
+			w.noteGuestMind(actor, result, now)
 			if len(result.FailedBatch) > 0 {
 				done.Retried, done.Lost = settleFailedFirstCall(w, actor, result, now)
 			} else {
@@ -817,6 +818,13 @@ func EvaluateReactors(now time.Time) Command {
 					continue
 				}
 
+				// A guest from another village whose mind there is silent (LLM-1549). Force
+				// does not bypass it: a red need would ask it again every few seconds.
+				if until := w.guestMindWait(actor, now); !until.IsZero() {
+					actor.WarrantDueAt = &until
+					continue
+				}
+
 				// Per-actor minimum tick gap — an always-on pacing floor,
 				// separate from the optional per-minute rate cap below. A
 				// warrant coming due inside the gap has its WarrantDueAt
@@ -1033,7 +1041,7 @@ func EvaluateReactors(now time.Time) Command {
 					}
 				}
 
-				lane := WarrantCycleLane(w, actor.Warrants)
+				lane := tickLane(w, actor)
 
 				// Scope gate (LLM-1230): one turn at a time per conversation.
 				// With more than one tick worker, two members of one

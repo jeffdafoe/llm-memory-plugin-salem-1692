@@ -195,6 +195,10 @@ type runtime struct {
 	// VillageLink is the connection to other villages (LLM-1543). Nil in a village that is
 	// not connected, which is the default.
 	VillageLink *villagelink.Link
+
+	// MindRoad leads to the minds of the guests in a test that has no link. Nil: by the link,
+	// and without one no guest thinks.
+	MindRoad handlers.MindRoad
 }
 
 func main() {
@@ -704,6 +708,16 @@ func run(rt runtime, stop stopSignals) error {
 		Registry: registry,
 		OwnNotes: ownNotes,
 	}
+	// The villagers who are away think at home, on both ends of the road (LLM-1549).
+	harnessCfg.MindRoad = rt.MindRoad
+	var minds *mindKeeper
+	if rt.VillageLink != nil {
+		var err error
+		if minds, err = newMindKeeper(rt.World, rt.VillageLink, rt.LLMClient, searcher, writer); err != nil {
+			return fmt.Errorf("the minds of the travelers: %w", err)
+		}
+		harnessCfg.MindRoad = minds
+	}
 	// Nil without a database (the lifecycle test). A nil *pg.ActionLogRepo in the
 	// interface would not compare as nil, so it is set only when there is one.
 	if rt.ActionLog != nil {
@@ -898,7 +912,10 @@ func run(rt runtime, stop stopSignals) error {
 		}
 		rt.World.RegisterTicker(sim.JourneyTicker, sim.JourneyTick)
 		var linkParts sync.WaitGroup
-		linkParts.Go(func() { rt.VillageLink.Run(linkCtx) })
+		linkParts.Go(func() {
+			rt.VillageLink.Run(linkCtx)
+			minds.wait()
+		})
 		linkParts.Go(func() { keeper.run(linkCtx) })
 		go func() {
 			defer close(linkDone)

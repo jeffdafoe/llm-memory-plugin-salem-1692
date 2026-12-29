@@ -85,6 +85,20 @@ func TestAPlayerAtTheSignStays(t *testing.T) {
 	}
 }
 
+func TestPlainOutfit(t *testing.T) {
+	if _, err := ValidateFarmerOutfit(plainOutfit); err != nil {
+		t.Error(err)
+	}
+	if got := OutfitAsKnownHere(plainOutfit); string(got) != string(plainOutfit) {
+		t.Errorf("without a good it shows %s", got)
+	}
+	for _, raw := range []string{"", "x", "[]", "{}", `[{"sheet":"/etc/passwd"}]`, `[{"sheet":"res://assets/characters/layers/shirt.png","ramps":{"c4":25}}]`} {
+		if got := OutfitAsKnownHere([]byte(raw)); got != nil {
+			t.Errorf("%q is a look: %s", raw, got)
+		}
+	}
+}
+
 func TestVillageAddress(t *testing.T) {
 	for raw, ok := range map[string]bool{
 		"https://beverly.example.com": true, "https://beverly.example.com:8443": true, "https://beverly.example.com/": false,

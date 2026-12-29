@@ -179,12 +179,13 @@ type journeys struct {
 	unleased map[string]bool      // began in this process, and no journey_leased went out yet
 	there    map[string]bool      // the host has said in this session that he is there
 	recalled map[string]bool
-	terms    map[string]JourneyBody  // journey_terms, by village
-	refused  int                     // journeys that the host refused
-	overdue  int                     // journeys that ended without a journey_back
-	knocks   map[string]*knock       // the door code that a player waits for
-	ends     map[ActorID]JourneyEnd  // how the last journey of a player ended, for an hour
-	began24  map[ActorID][]time.Time // when each player began a journey, of the last 24 hours
+	terms    map[string]JourneyBody     // journey_terms, by village
+	refused  int                        // journeys that the host refused
+	overdue  int                        // journeys that ended without a journey_back
+	knocks   map[string]*knock          // the door code that a player waits for
+	ends     map[ActorID]JourneyEnd     // how the last journey of a player ended, for an hour
+	began24  map[ActorID][]time.Time    // when each player began a journey, of the last 24 hours
+	turns    map[ActorID]*travelerTurns // by person, see traveler_mind.go
 
 	// At the host:
 	asks    map[tripKey]map[string]time.Time // when each journey_lease was sent
@@ -193,9 +194,10 @@ type journeys struct {
 	numbers map[tripKey]homeNumbers
 	letIn   []time.Time // when guests came in, of the last 24 hours
 	carries map[tripKey]carried
-	leaving map[tripKey]time.Time // when he goes, wherever he is then
-	doors   map[string]door       // by the hash of the code
-	answers map[string]answers    // by village
+	silent  map[tripKey]mindSilence // see traveler_mind.go
+	leaving map[tripKey]time.Time   // when he goes, wherever he is then
+	doors   map[string]door         // by the hash of the code
+	answers map[string]answers      // by village
 }
 
 // answersPerMinute is how many messages one village can make us say in a minute. All villages
@@ -238,6 +240,7 @@ func (w *World) journeysNow(now time.Time) *journeys {
 		j.carries, j.leaving = map[tripKey]carried{}, map[tripKey]time.Time{}
 		j.knocks, j.ends, j.doors = map[string]*knock{}, map[ActorID]JourneyEnd{}, map[string]door{}
 		j.began24, j.answers = map[ActorID][]time.Time{}, map[string]answers{}
+		j.turns, j.silent = map[ActorID]*travelerTurns{}, map[tripKey]mindSilence{}
 	}
 	return j
 }

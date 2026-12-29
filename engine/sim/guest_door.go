@@ -98,16 +98,11 @@ func (w *World) hearDoor(a *Actor, key tripKey, b JourneyBody, now time.Time, st
 	step.say(key.village, journeyDoorOpen, JourneyBody{Trip: key.trip, Door: b.Door})
 }
 
-// DoorEntry is who has come in by a door code.
-type DoorEntry struct {
-	Login string
-	// Replaced: another session of his has ended with this. It must be saved before anybody
-	// relies on it: after a crash the engine knows what the last save has.
-	Replaced bool
-}
-
 // EnterByDoor takes a door code and gives its guest a session. Both are hashes. Of two who come
 // with one code, the second finds no door.
+//
+// Save before the entry is answered: another session of his has ended with it, and after a
+// crash the engine knows only what the last save has. The same holds for EndGuestSession.
 func EnterByDoor(code, session string, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		j := w.journeysNow(now)
@@ -121,22 +116,33 @@ func EnterByDoor(code, session string, now time.Time) Command {
 		if !a.GuestIsPlayer() || a.isAway(AwayLeft) {
 			return nil, ErrDoorShut
 		}
-		entry := DoorEntry{Login: a.LoginUsername, Replaced: a.GuestSession != ""}
 		a.GuestSession = session
 		j.save = true
-		return entry, nil
+		return a.LoginUsername, nil
 	}}
 }
 
-// EndGuestSession is the logout of a guest. He stays in the village, as a player does. Save
-// before the logout is answered, as with DoorEntry.Replaced.
+// EndGuestSession is the logout of a guest. He stays in the village, as a player does. It
+// returns whose session it was, or "".
 func EndGuestSession(session string) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		for _, a := range w.sortedGuests() {
 			if session != "" && a.GuestSession == session {
 				a.GuestSession = ""
 				w.journeys.save = true
+				return a.ID, nil
 			}
+		}
+		return ActorID(""), nil
+	}}
+}
+
+// UndoEndGuestSession is for a logout that could not be saved: he is still logged in, and can
+// try again. Not when he has come in anew or has gone meanwhile.
+func UndoEndGuestSession(id ActorID, session string) Command {
+	return Command{Fn: func(w *World) (any, error) {
+		if a := w.anyActor(id); a.GuestIsPlayer() && a.GuestSession == "" && !a.isAway(AwayLeft) {
+			a.GuestSession = session
 		}
 		return nil, nil
 	}}

@@ -53,6 +53,16 @@ func TestBuildNearbyPeople(t *testing.T) {
 	if got := nearbyPeopleOf(shared, company(), nil); got != "" {
 		t.Errorf("shared NPC: %q, want none", got)
 	}
+	// A guest from another village has his files at home (LLM-1549), and a player has none.
+	guest := knows()
+	guest.Kind, guest.Guest = sim.KindNPCShared, &sim.GuestMark{VillageName: "Ipswich"}
+	if got, want := nearbyPeopleOf(guest, company(), nil), "Moses James|Asa Larkin the factor"; !strings.HasPrefix(got, "Moses James") || strings.Count(got, "|") != 1 {
+		t.Errorf("guest: %q, want %q and his village", got, want)
+	}
+	guest.Kind = sim.KindPC
+	if got := nearbyPeopleOf(guest, company(), nil); got != "" {
+		t.Errorf("a player who visits: %q, want none", got)
+	}
 	if got := nearbyPeopleOf(knows(), nil, nil); got != "" {
 		t.Errorf("alone: %q, want none", got)
 	}

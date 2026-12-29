@@ -288,8 +288,8 @@ func (w *World) arrivalFrom(key tripKey, b JourneyBody, now time.Time) (GuestArr
 	if w.Sprites[in.Sprite] == nil || w.Sprites[in.Sprite].IsAnimal() {
 		in.Sprite = w.anySpriteOfAPerson()
 	}
-	if b.Login != "" && in.Sprite != "" && !playerMayWear(w, "", w.Sprites[in.Sprite]) {
-		in.Sprite = w.anySpriteForAPlayer() // not that of somebody who lives here
+	if b.Login != "" {
+		in.Sprite = "" // a player has a look of his own, made of layers (dressFor)
 	}
 	var over []ActorInventoryRow
 	in.Pack, over = w.goodsFromTheRoad(b.Pack, w.Settings.GuestMaxGoods, now)
@@ -328,7 +328,7 @@ func (w *World) roomForGuest(id ActorID, now time.Time) error {
 }
 
 // letIn puts a guest into the village. All is checked once more: he has waited. look is that
-// of a player, or nil.
+// of a player, which is in the database, and nil for a villager.
 func (w *World) letIn(key tripKey, b JourneyBody, look *Sprite, now time.Time, step *JourneyStep) {
 	in, err := w.arrivalFrom(key, b, now)
 	var id ActorID
@@ -341,6 +341,10 @@ func (w *World) letIn(key tripKey, b JourneyBody, look *Sprite, now time.Time, s
 			err = refusal{RefusedNoPlace, "no way leads into the village"}
 		}
 	}
+	if err == nil && look != nil {
+		w.InstallSprite(look)
+		in.Sprite = look.ID
+	}
 	if err == nil {
 		_, err = GuestArrives(in, now.UTC()).Fn(w)
 	}
@@ -349,7 +353,9 @@ func (w *World) letIn(key tripKey, b JourneyBody, look *Sprite, now time.Time, s
 		return
 	}
 	needsFromTheRoad(w.Actors[id], b.Needs)
-	w.putOnLook(w.Actors[id], look, now)
+	if look != nil {
+		w.showWhatHeHolds(w.Actors[id], look, now)
+	}
 	w.journeys.letIn = append(w.journeys.letIn, now)
 	w.journeys.save = true
 }
@@ -363,16 +369,6 @@ func (w *World) anySpriteOfAPerson() SpriteID {
 		}
 	}
 	return ""
-}
-
-// anySpriteForAPlayer is anySpriteOfAPerson among those that a player may have.
-func (w *World) anySpriteForAPlayer() SpriteID {
-	for _, id := range slices.Sorted(maps.Keys(w.Sprites)) {
-		if playerMayWear(w, "", w.Sprites[id]) {
-			return id
-		}
-	}
-	return w.anySpriteOfAPerson()
 }
 
 // afterEndedLeases puts the end of the leases before a command of the world. TendJourneys does

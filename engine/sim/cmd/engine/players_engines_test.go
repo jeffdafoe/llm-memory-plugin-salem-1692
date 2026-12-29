@@ -190,6 +190,30 @@ func TestAPlayerInAnotherVillage(t *testing.T) {
 		t.Errorf("the coordinator sees %+v, want a player", seen.Journeys)
 	}
 
+	// C4b: a session that was thrown out stays out when Beverly crashes at once, and nothing is
+	// answered that is not saved.
+	thief := &browser{e: beverly, cookie: guest.cookie}
+	beverly.diskFull.Store(true)
+	if status, out := guest.calls("POST", "guest/logout", ""); status != 503 || guest.cookie == "" {
+		t.Errorf("a logout that is not saved: %d %v", status, out)
+	}
+	unsaved := &browser{e: beverly}
+	if status, out := unsaved.calls("POST", "guest/enter", knock()); status != 503 || out["code"] != "not_saved" || unsaved.cookie != "" {
+		t.Errorf("an entry that is not saved: %d %v", status, out)
+	}
+	beverly.diskFull.Store(false)
+	if status, out := guest.calls("POST", "guest/enter", knock()); status != 200 {
+		t.Fatal(status, out)
+	}
+	beverly.diskFull.Store(true) // so the end of the engine saves nothing, as a crash
+	beverly.stop()
+	beverly = startVillage(t, two.beverlyDSN, two.url, two.keys["Beverly"])
+	guest.e, stranger.e, thief.e = beverly, beverly, beverly
+	if status, out := thief.calls("POST", "pc/me", ""); status != 401 || out["code"] != "guest_over" {
+		t.Errorf("after the crash the old cookie is good again: %d %v", status, out)
+	}
+	guest.until("the new cookie is good after the crash", func(me map[string]any) bool { return me["exists"] == true })
+
 	// Beverly starts again: she waits for the word of her home, and goes on with her cookie.
 	beverly.stop() // with a save
 	beverly = startVillage(t, two.beverlyDSN, two.url, two.keys["Beverly"])

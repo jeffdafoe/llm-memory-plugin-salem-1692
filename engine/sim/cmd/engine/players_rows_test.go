@@ -272,8 +272,8 @@ var playerRows = []struct {
 		if j.enters(j.beverly, j.door("zero"), "older") != nil {
 			j.t.Fatal("she cannot come in")
 		}
-		if entry := j.beverly.must(sim.EnterByDoor(j.door("one"), "unsaved", j.now)).(sim.DoorEntry); !entry.Replaced || entry.Login != "wendy@salem" {
-			j.t.Errorf("the second entry is %+v", entry)
+		if login := j.beverly.must(sim.EnterByDoor(j.door("one"), "unsaved", j.now)); login != "wendy@salem" {
+			j.t.Errorf("it is %v who has come in", login)
 		}
 		j.beverly.crash()
 		if j.sessionIs("unsaved") != "" {
@@ -375,13 +375,24 @@ var playerRows = []struct {
 			j.t.Errorf("she wears %s", got)
 		}
 	}},
-	{"T4b no look at all, or one that cannot be stored", func(j *journeyTest) {
-		j.noLooks = true
+	{"T4b no look that is known here", func(j *journeyTest) {
+		j.salem.w.Actors[j.who].SpriteID = j.salem.person(johnEllis).SpriteID // and not that of our John
 		j.arrives()
 		j.beverly.save()
-		if g := j.beverly.w.Actors[j.guest]; g.SpriteID == "" || g.SpriteID == sim.OutfitSpriteID(j.guest) {
+		g := j.beverly.w.Actors[j.guest]
+		if g.SpriteID != sim.OutfitSpriteID(j.guest) || !strings.Contains(string(j.beverly.w.Sprites[g.SpriteID].Layers), "breeches") {
 			j.t.Errorf("she wears %q", g.SpriteID)
 		}
+	}},
+	{"S1 her look cannot be stored now", func(j *journeyTest) {
+		j.noLooks = true
+		j.salem.must(sim.StartPlayerJourney(wendy, j.beverly.id, j.now))
+		j.settle()
+		j.is("away", "unknown")
+		j.noLooks = false
+		j.pass(30*time.Second, 5*time.Second)
+		j.is("away", "here")
+		j.beverly.save()
 	}},
 	{"T6 no address to send a browser to", func(j *journeyTest) {
 		j.arrives()

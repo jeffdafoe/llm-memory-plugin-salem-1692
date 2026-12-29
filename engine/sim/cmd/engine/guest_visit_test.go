@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/handlers"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/pg"
 )
@@ -86,7 +87,7 @@ func TestAGuestsVisit(t *testing.T) {
 			}
 			stop, done := make(chan struct{}, 1), make(chan error, 1)
 			go func() {
-				done <- run(runtime{World: world, LLMClient: mind, Save: func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
+				done <- run(runtime{World: world, LLMClient: mind, MindRoad: &mindAtHand{model: mind, who: func() string { return string(mind.guest) }}, Save: func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
 					err := pg.SaveWorld(ctx, repo, cp)
 					if err != nil {
 						t.Errorf("a save failed: %v", err)
@@ -222,7 +223,7 @@ func (m *visitorsMind) Complete(_ context.Context, req llm.Request) (llm.Respons
 	can := func(tool string) bool {
 		return slices.ContainsFunc(req.Tools, func(t llm.ToolSpec) bool { return t.Name == tool })
 	}
-	first := len(req.Messages) == 1 // one action in each turn
+	first := req.Messages[0].Role == llm.RoleUser // one action in each turn
 	if req.SimActorID != string(m.guest) {
 		if offer := anOffer.FindStringSubmatch(prompt); first && offer != nil && can("accept_pay") {
 			name, args = "accept_pay", map[string]any{"ledger_id": json.Number(offer[1]), "say": "Done, and welcome."}
@@ -264,3 +265,33 @@ func (m *visitorsMind) decide(prompt string, can func(string) bool) (string, map
 	}
 	return "done", map[string]any{}
 }
+
+// mindAtHand is the mind of a guest without another village: this model answers for him.
+type mindAtHand struct {
+	model llm.Client
+	who   func() string // his id here
+}
+
+func (m *mindAtHand) Ask(ctx context.Context, _ string, c handlers.MindCall) (handlers.MindAnswer, error) {
+	req := llm.Request{SceneID: c.Turn, EphemeralContext: c.Scene, NearbyPeople: c.Near, SimActorID: m.who()}
+	for _, r := range c.Results {
+		req.Messages = append(req.Messages, llm.Message{Role: llm.RoleTool, ToolCallID: r.ID, Content: r.Says})
+	}
+	if c.Reads != "" {
+		req.Messages = []llm.Message{{Role: llm.RoleUser, Content: c.Reads}}
+	}
+	for _, t := range c.Tools {
+		req.Tools = append(req.Tools, llm.ToolSpec{Name: t.Name, Description: t.About, Schema: t.Schema})
+	}
+	resp, err := m.model.Complete(ctx, req)
+	if err != nil {
+		return handlers.MindAnswer{}, err
+	}
+	a := handlers.MindAnswer{Trip: c.Trip, Turn: c.Turn, Thought: resp.Content != ""}
+	for _, call := range resp.ToolCalls {
+		a.Does = append(a.Does, handlers.MindAct{ID: call.ID, Name: call.Name, Arguments: call.Arguments})
+	}
+	return a, nil
+}
+
+func (m *mindAtHand) Tell(string, handlers.MindCall) {}

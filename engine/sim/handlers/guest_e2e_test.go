@@ -167,7 +167,7 @@ func TestGuest_OffersReachTheRightJohn(t *testing.T) {
 			sees := []string{", John Ellis.", "John Ellis of Salem", "Josiah Thorne of Salem"}
 			never := "of Beverly"
 			if !c.hannah {
-				sees, never = []string{"John Ellis of Beverly", "Hannah Boggs of Beverly", "You are Josiah Thorne."}, "of Salem"
+				sees, never = []string{"John Ellis of Beverly", "Hannah Boggs of Beverly", "You are Josiah Thorne, from Salem"}, "of Salem"
 			}
 			for _, s := range sees {
 				if !strings.Contains(prompt, s) {

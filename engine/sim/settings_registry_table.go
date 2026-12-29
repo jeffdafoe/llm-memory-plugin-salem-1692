@@ -333,6 +333,7 @@ func buildSettingRegistry() []SettingSpec {
 		intSetting("guest_max_goods", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.GuestMaxGoods }),
 		intSetting("journey_max_coins", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.JourneyMaxCoins }),
 		intSetting("journey_max_goods", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.JourneyMaxGoods }),
+		intSetting("traveler_turns_per_day", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.TravelerTurnsPerDay }),
 		intSetting("visitor_factor_pack_units", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorFactorPackUnits }),
 		intSetting("visitor_factor_purse_min", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorFactorPurseMin }),
 		intSetting("visitor_factor_purse_max", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorFactorPurseMax }),

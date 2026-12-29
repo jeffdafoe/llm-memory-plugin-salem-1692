@@ -24,3 +24,12 @@ func TestInstallerHasTheSameRulesForAVillageName(t *testing.T) {
 		}
 	}
 }
+
+// The same names as in TestVillageSlug of llm-memory-api, which makes the folders.
+func TestSlugIsTheFolderOfLLMMemory(t *testing.T) {
+	for in, want := range map[string]string{"Beverly": "beverly", "St Johns": "st-johns", "St-Johns": "st-johns", "Martha's Vineyard": "marthas-vineyard"} {
+		if got := Slug(in); got != want {
+			t.Errorf("Slug(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

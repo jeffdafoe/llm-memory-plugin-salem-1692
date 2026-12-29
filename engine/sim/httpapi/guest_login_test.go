@@ -194,7 +194,9 @@ func TestLogoutOfAGuest(t *testing.T) {
 	if rec := guestRequest(h, "POST", "/api/village/guest/logout", "", nil, cookie); rec.Code != 503 {
 		t.Errorf("a logout that is not saved: %d", rec.Code)
 	}
-	cookie = withSession(t, w)
+	if rec := guestRequest(h, "POST", "/api/village/pc/me", "", nil, cookie); rec.Code != 200 {
+		t.Errorf("and he is logged in no more: %d", rec.Code)
+	}
 	full = false
 	if rec := guestRequest(h, "POST", "/api/village/guest/logout", "", nil, cookie); saves != 2 || rec.Code != 200 || !strings.Contains(rec.Header().Get("Set-Cookie"), "Max-Age=0") {
 		t.Errorf("%d %v", rec.Code, rec.Header())

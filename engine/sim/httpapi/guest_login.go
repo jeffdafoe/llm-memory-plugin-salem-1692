@@ -136,18 +136,24 @@ func (s *Server) handleGuestEnter(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "the door does not open")
 		return
 	}
-	entry := res.(sim.DoorEntry)
-	if entry.Replaced {
-		// He may have come in again to throw somebody out. A crash must not let that one in
-		// again. If the save fails, he plays, and the next one has it.
-		if err := s.saveVillage(r.Context()); err != nil {
-			log.Printf("httpapi: a guest has a new session, and the old one is not saved as ended: %v", err)
-		}
-	} else {
-		s.hurry()
+	// He may have come in again to throw somebody out, and a crash must not let that one in
+	// again. So nobody has entered before it is saved. The code is used up all the same.
+	if err := s.saveNow(r); err != nil {
+		log.Printf("httpapi: the entry of a guest is not saved: %v", err)
+		writeCoded(w, http.StatusServiceUnavailable, map[string]any{"error": "The village cannot save you now. Get a new door code in a moment.", "code": "not_saved"})
+		return
 	}
 	setGuestCookie(w, secret)
-	writeJSON(w, map[string]any{"login_username": entry.Login})
+	writeJSON(w, map[string]any{"login_username": res})
+}
+
+// savePatience is how long an entry or a logout waits for its save.
+const savePatience = 30 * time.Second
+
+func (s *Server) saveNow(r *http.Request) error {
+	ctx, cancel := context.WithTimeout(r.Context(), savePatience)
+	defer cancel()
+	return s.saveVillage(ctx)
 }
 
 // handleGuestLogout ends the session of a guest, also of one who is held. He stays in the
@@ -161,10 +167,12 @@ func (s *Server) handleGuestLogout(w http.ResponseWriter, r *http.Request) {
 	if sim.IsSecret(c.Value) {
 		hash := sim.SecretHash(c.Value)
 		if _, good := s.world.Published().GuestSessions[hash]; good {
-			// Also saved: after a crash the session would be good again.
-			_, err := s.world.SendContext(r.Context(), sim.EndGuestSession(hash))
+			// Saved before it is answered, as an entry is.
+			who, err := s.world.SendContext(r.Context(), sim.EndGuestSession(hash))
 			if err == nil {
-				err = s.saveVillage(r.Context())
+				if err = s.saveNow(r); err != nil {
+					_, _ = s.world.SendContext(context.WithoutCancel(r.Context()), sim.UndoEndGuestSession(who.(sim.ActorID), hash))
+				}
 			}
 			if err != nil {
 				log.Printf("httpapi: the logout of a guest is not saved: %v", err)

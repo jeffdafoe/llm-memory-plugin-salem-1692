@@ -796,6 +796,10 @@ type WorldSettings struct {
 	// taken: another village could send home a man with a million coins.
 	JourneyMaxCoins int
 	JourneyMaxGoods int
+	// TravelerTurnsPerDay is how often one of our villagers may think on a day while he is in
+	// another village (traveler_mind.go). We pay for it, and that village decides how often it
+	// asks. 0 is never.
+	TravelerTurnsPerDay int
 
 	// Factor pack + purse (LLM-410). A wholesale factor spawns carrying a bale of
 	// imported cloth/charms to sell (VisitorFactorPackUnits of each factorWareKind) and a

@@ -22,6 +22,10 @@ const (
 	// in-flight while the batch goes stale relative to newer open warrants.
 	minTickJobBuffer = 2
 	maxTickJobBuffer = 16
+
+	// guestWorkers is how many guests can think at once. More than one, so that the slow
+	// home of one guest does not hold up a guest from another village.
+	guestWorkers = 3
 )
 
 // TickWorkerPool is the off-world tick execution pool. It plays three roles:
@@ -52,6 +56,11 @@ type TickWorkerPool struct {
 	// character caused. Workers drain it before jobs, so a player-triggered
 	// turn waits only for the turn already running. Same buffer size as jobs.
 	playerJobs chan tickJob
+
+	// guestJobs is the TickLaneGuest queue (LLM-1549), with workers of its own: a
+	// guest's turn waits for an answer from another village, up to minutes, and the
+	// people who live here must not wait behind it.
+	guestJobs chan tickJob
 
 	// stopping flips true on Stop. CanAdmit reads it (from the world
 	// goroutine); Stop writes it — hence atomic.
@@ -124,13 +133,17 @@ func newPoolWithRunner(w *sim.World, sink sim.TickTelemetrySink, runner tickRunn
 		workerCount: count,
 		jobs:        make(chan tickJob, buf),
 		playerJobs:  make(chan tickJob, buf),
+		guestJobs:   make(chan tickJob, guestWorkers),
 	}
 }
 
 // queue returns the job channel for a lane.
 func (p *TickWorkerPool) queue(lane sim.TickLane) chan tickJob {
-	if lane == sim.TickLanePlayer {
+	switch lane {
+	case sim.TickLanePlayer:
 		return p.playerJobs
+	case sim.TickLaneGuest:
+		return p.guestJobs
 	}
 	return p.jobs
 }
@@ -172,6 +185,9 @@ func (p *TickWorkerPool) Start(ctx context.Context) {
 	for i := 0; i < p.workerCount; i++ {
 		p.wg.Add(1)
 		go p.worker(workerCtx)
+	}
+	for range guestWorkers {
+		p.wg.Go(func() { p.guestWorker(workerCtx) })
 	}
 }
 

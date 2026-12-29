@@ -23,7 +23,8 @@ const maxNearbyNameUnits = 100
 // namespace (context/people/<name>, written by the nightly dream). LLM-1324.
 //
 // Only a stateful NPC has such a namespace. A shared NPC has the engine's own
-// "## What you remember of those here" instead.
+// "## What you remember of those here" instead. For a guest from another village
+// the names go to his home, which knows what he has of them (LLM-1549).
 //
 // Someone the subject does not know by name is left out, as in "## Around
 // you". Travelers are in: they get files like anyone else. So is company gone
@@ -33,7 +34,7 @@ const maxNearbyNameUnits = 100
 // included. The result is in PeerID order, like SurroundingsView.HuddleMembers,
 // so the same company always gives the same prompt.
 func buildNearbyPeople(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot, members []HuddleMember) []string {
-	if snap == nil || a == nil || a.Kind != sim.KindNPCStateful {
+	if snap == nil || a == nil || a.Kind != sim.KindNPCStateful && !a.GuestIsVillager() {
 		return nil
 	}
 	known := make([]HuddleMember, 0, len(members))
