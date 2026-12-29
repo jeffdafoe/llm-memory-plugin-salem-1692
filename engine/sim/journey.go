@@ -193,6 +193,8 @@ type journeys struct {
 	ends     map[ActorID]JourneyEnd     // how the last journey of a player ended, for an hour
 	began24  map[ActorID][]time.Time    // when each player began a journey, of the last 24 hours
 	turns    map[ActorID]*travelerTurns // by person, see traveler_mind.go
+	took     map[string]*Purse          // what each one took with him, see journey_ended.go
+	ended    []EndedTrip                // the oldest first; never changed in place
 
 	// At the host:
 	asks    map[string]*leaseAsk  // each journey_lease that has no answer yet, by its Ask
@@ -250,6 +252,7 @@ func (w *World) journeysNow(now time.Time) *journeys {
 		j.sessions, j.said = map[string]string{}, map[saying]time.Time{}
 		j.answered, j.unleased, j.there = map[string]time.Time{}, map[string]bool{}, map[string]bool{}
 		j.recalled, j.terms = map[string]bool{}, map[string]JourneyBody{}
+		j.took = map[string]*Purse{}
 		j.asks, j.leases = map[string]*leaseAsk{}, map[tripKey]time.Time{}
 		j.waiting, j.numbers = map[tripKey]waitingGuest{}, map[tripKey]int64{}
 		j.listed, j.askNow, j.lists = map[string]time.Time{}, map[string]bool{}, map[string]answers{}

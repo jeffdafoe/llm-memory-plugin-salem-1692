@@ -219,12 +219,13 @@ type Question struct {
 	Type     string `json:"type"`
 	ID       string `json:"id"`
 	Question string `json:"question"` // one of the names below, or AskMap (maps.go)
-	// Have is the version that the coordinator has of what it asks for, or "". An older
-	// engine ignores it.
+	// Have is the version that the coordinator has of what it asks for, or "". For AskTravelers
+	// it is the Next of the last piece. An older engine ignores it.
 	Have string `json:"have,omitempty"`
 }
 
-// AskTravelers is the question who is traveling. The answer is Travelers.
+// AskTravelers is the question who is traveling. The answer is Travelers, in as many pieces as
+// there must be, all of one moment.
 const AskTravelers = "travelers"
 
 // Answer is the answer to the Question with this ID, or the Problem why there is none.
@@ -250,6 +251,26 @@ type Travelers struct {
 	// how many ended without a word from it. Both since the engine started.
 	Refused int `json:"refused,omitempty"`
 	Overdue int `json:"overdue,omitempty"`
+	// Ended is the journeys of its own people that ended in the last minutes. It is not
+	// complete: a restart of the engine forgets them.
+	Ended []Ended `json:"ended,omitempty"`
+	// Next is not "" when there is another piece. Whoever wants it asks with this as Have.
+	Next string `json:"next,omitempty"`
+}
+
+// Purse is coins and goods by kind. The kinds are words of that village and can be anything.
+type Purse struct {
+	Coins int            `json:"coins"`
+	Goods map[string]int `json:"goods,omitempty"`
+}
+
+// Ended is a journey that is over, as the home of the traveler tells it.
+type Ended struct {
+	Trip    string `json:"trip"`
+	Village string `json:"village"`
+	How     string `json:"how"` // back, refused or silent (no word came from there any more)
+	Took    *Purse `json:"took,omitempty"`
+	Brought *Purse `json:"brought,omitempty"`
 }
 
 // Traveler is one person on a journey. Both villages tell of him with the same Trip, Person
@@ -266,6 +287,10 @@ type Traveler struct {
 	// Held: this guest is held still, because his home has not said lately that he may be
 	// there (LLM-1546).
 	Held bool `json:"held,omitempty"`
+	// Took is what he had when he left, which only his home tells. Has is what he has now: the
+	// host knows it, and his home says what it has heard last. nil if the village does not say.
+	Took *Purse `json:"took,omitempty"`
+	Has  *Purse `json:"has,omitempty"`
 }
 
 // Encode is json.Marshal without its HTML escaping. That writes six bytes for each <, >

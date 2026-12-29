@@ -88,6 +88,10 @@ func saidGuests(list ...string) string {
 
 const nobody = `{"away":[],"guests":[]}`
 
+func saidHas(purse string) string {
+	return `{"away":[],"guests":[{"trip":"t2","person":"p2","name":"John","village":"` + salemID + `","has":` + purse + `}]}`
+}
+
 type travelersReply struct {
 	Journeys []Journey
 	Villages []travelsView
@@ -210,7 +214,11 @@ func travelersOf(t *testing.T, answer string) any {
 	if !ok {
 		t.Fatalf("it is refused: %s", answer)
 	}
-	return said
+	all, next, ok := joinTravelers(nil, said)
+	if !ok || next != "" {
+		t.Fatalf("it is not a whole answer: %s", answer)
+	}
+	return all
 }
 
 // Rows A2 to A7, A9 and A10: whatever a village answers, its link and the others go on, and
@@ -265,7 +273,14 @@ func TestBadAnswers(t *testing.T) {
 		"no person":              {`"answer":` + saidGuests(traveler("t2", "", "John", salemID)), "nonsense"},
 		"a bad village":          {`"answer":` + saidGuests(traveler("t2", "p2", "John", "Salem")), "nonsense"},
 		"one journey, two times": {`"answer":` + saidGuests(good, good), "nonsense"},
-		"64 KiB and more":        {`"answer":` + saidGuests(traveler("t2", "p2", strings.Repeat("x", 65<<10), salemID)), "too_much"},
+		"256 KiB and more":       {`"answer":` + saidGuests(traveler("t2", "p2", strings.Repeat("x", 257<<10), salemID)), "too_much"},
+		"coins below zero":       {`"answer":` + saidHas(`{"coins":-1}`), "nonsense"},
+		"too many coins":         {`"answer":` + saidHas(`{"coins":99999999999}`), "nonsense"},
+		"goods below zero":       {`"answer":` + saidHas(`{"coins":1,"goods":{"ale":-1}}`), "nonsense"},
+		"a kind that is a book":  {`"answer":` + saidHas(`{"coins":1,"goods":{"`+strings.Repeat("x", 61)+`":1}}`), "nonsense"},
+		"an end without a trip":  {`"answer":{"away":[],"guests":[],"ended":[{"village":"` + salemID + `","how":"back"}]}`, "nonsense"},
+		"an end of its own":      {`"answer":{"away":[],"guests":[],"ended":[{"trip":"t1","village":"` + salemID + `","how":"eaten"}]}`, "nonsense"},
+		"a next with a space":    {`"answer":{"away":[],"guests":[],"next":"a b"}`, "nonsense"},
 	} {
 		id, done := ask()
 		if err := lynn.write(`{"type":"answer","id":"` + id + `",` + tc.answer + `}`); err != nil {
@@ -1149,5 +1164,111 @@ func TestTheEventsHaveAnEnd(t *testing.T) {
 		if r := p.get(path, keeper); !r.is(http.StatusBadRequest, "bad_request") {
 			t.Errorf("%s: %d %s", path, r.status, r.text)
 		}
+	}
+}
+
+// Rows Q1 to Q4 of LLM-1641: an answer in pieces, over a real connection.
+func TestTravelersInPieces(t *testing.T) {
+	t.Parallel()
+	guest := func(n int) string { return traveler(fmt.Sprint("t", n), fmt.Sprint("p", n), "John Ellis", salemID) }
+	piece := func(next string, guests ...string) string {
+		return `{"away":[],"guests":[` + strings.Join(guests, ",") + `],"next":"` + next + `"}`
+	}
+	start := func(t *testing.T, change func(*limits)) (*panel, *fakeVillage) {
+		p := newPanel(t)
+		p.hub.limits.every, p.hub.limits.answer = time.Hour, patience
+		change(&p.hub.limits)
+		p.serve("127.0.0.1:0")
+		return p, p.connect("Lynn")
+	}
+	question := func(t *testing.T, v *fakeVillage, have string) wire.Question {
+		t.Helper()
+		select {
+		case q := <-v.asks:
+			if q.Have != have {
+				t.Fatalf("it is asked for %q, want %q", q.Have, have)
+			}
+			return q
+		case <-time.After(patience):
+			t.Fatal("it is not asked")
+			return wire.Question{}
+		}
+	}
+	reply := func(t *testing.T, v *fakeVillage, id, answer string) {
+		t.Helper()
+		if err := v.write(answerTo(id, answer)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	look := func(p *panel) chan travelersReply {
+		done := make(chan travelersReply, 1)
+		go func() { done <- see[travelersReply](p, "/api/travelers") }()
+		return done
+	}
+	guests := func(r travelersReply) int {
+		return r.Villages[slices.IndexFunc(r.Villages, func(v travelsView) bool { return v.Name == "Lynn" })].Guests
+	}
+
+	t.Run("two pieces, and then one is missing", func(t *testing.T) {
+		p, lynn := start(t, func(*limits) {})
+		done := look(p)
+		first := question(t, lynn, "")
+		reply(t, lynn, first.ID, piece("n1", guest(1), guest(2)))
+		second := question(t, lynn, "n1")
+		reply(t, lynn, first.ID, piece("", guest(9))) // the first one once more: nobody waits for it
+		select {
+		case <-done:
+			t.Fatal("half of an answer is shown")
+		case <-time.After(20 * time.Millisecond):
+		}
+		reply(t, lynn, second.ID, piece("", guest(3)))
+		if r := <-done; guests(r) != 3 || r.problem("Lynn") != "" {
+			t.Fatalf("%d guests, %q", guests(r), r.problem("Lynn"))
+		}
+
+		p.hub.mu.Lock()
+		p.hub.limits.answer = 50 * time.Millisecond
+		p.hub.mu.Unlock()
+		done = look(p)
+		reply(t, lynn, question(t, lynn, "").ID, piece("n2", guest(4)))
+		question(t, lynn, "n2") // and Lynn says nothing
+		if r := <-done; guests(r) != 3 || r.problem("Lynn") != "Lynn gave no good answer (no_answer)" {
+			t.Errorf("%d guests, %q", guests(r), r.problem("Lynn"))
+		}
+	})
+	t.Run("one journey in two pieces", func(t *testing.T) {
+		p, lynn := start(t, func(*limits) {})
+		done := look(p)
+		reply(t, lynn, question(t, lynn, "").ID, piece("n1", guest(1)))
+		reply(t, lynn, question(t, lynn, "n1").ID, piece("", guest(1)))
+		if r := <-done; guests(r) != 0 || r.problem("Lynn") != "Lynn gave no good answer (nonsense)" {
+			t.Errorf("%d guests, %q", guests(r), r.problem("Lynn"))
+		}
+	})
+	for what, change := range map[string]func(*limits){
+		"pieces without end": func(l *limits) { l.pieces = 5 },
+		"bytes without end":  func(l *limits) { l.piecesBytes = 700 },
+	} {
+		t.Run(what, func(t *testing.T) {
+			p, lynn := start(t, change)
+			done := look(p)
+			have := ""
+			for n := range 5 {
+				reply(t, lynn, question(t, lynn, have).ID, piece(fmt.Sprint("n", n), guest(n)))
+				if have = fmt.Sprint("n", n); n == 4 {
+					break
+				}
+			}
+			if r := <-done; guests(r) != 0 || r.problem("Lynn") != "Lynn gave no good answer (too_much)" {
+				t.Errorf("%d guests, %q", guests(r), r.problem("Lynn"))
+			}
+			salem := p.connect("Salem") // and the others go on
+			done = look(p)
+			reply(t, salem, question(t, salem, "").ID, nobody)
+			reply(t, lynn, question(t, lynn, "").ID, piece("", guest(7)))
+			if r := <-done; guests(r) != 1 {
+				t.Errorf("then it has %d guests", guests(r))
+			}
+		})
 	}
 }

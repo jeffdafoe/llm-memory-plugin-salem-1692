@@ -25,6 +25,9 @@ type Snapshot struct {
 	// How many journeys of our people the other village refused, and how many ended without a
 	// word from it, since the engine started (LLM-1546).
 	JourneysRefused, JourneysOverdue int
+	// JourneysEnded is the journeys of our own people that ended in the last minutes
+	// (journey_ended.go). Shared: never changed in place.
+	JourneysEnded []EndedTrip
 	// JourneyEnds is how the last journey of a player ended, for an hour. GuestSessions is the
 	// sessions of the players from other villages, by hash (guest_door.go).
 	JourneyEnds   map[ActorID]JourneyEnd

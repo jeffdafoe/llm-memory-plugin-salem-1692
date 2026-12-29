@@ -16,7 +16,7 @@ import (
 
 func (u *umbilical) watchRoutes() []route {
 	return []route{
-		{"GET", "/api/travelers", "Who is traveling now. It asks all connected villages, so it can take 5 seconds. For each journey: state (there: both villages know of it; on_the_way: only the home; only_host: only the other one; conflict: they name two different people; unknown: one of the two cannot be asked), fault (they have not agreed for 5 minutes), message, name, player, from, to, since. villages has what each said last and when, or the problem.", u.travelers},
+		{"GET", "/api/travelers", "Who is traveling now. It asks all connected villages, so it can take 5 seconds. For each journey: state (there: both villages know of it; on_the_way: only the home; only_host: only the other one; conflict: they name two different people; unknown: one of the two cannot be asked), fault (they have not agreed for 5 minutes), message, name, player, from, to, since. At most 1000 of them, the faults first; all is how many there are, and faults how many of these are faults. villages has what each said last and when, or the problem.", u.travelers},
 		{"GET", "/api/messages", "The last messages of a road, at most 300, the newest first, since the last start of the service: at, from, to, kind, bytes, id and became (waiting, delivered to the connection of the receiver, impassable, busy, dropped). Query: a, b (the villages), limit (optional, 100), text=true (optional, with the texts that were kept).", u.messages},
 		{"POST", "/api/messages/texts", "Keep the full text of the messages of one road from now on, in memory only, for an hour or until on is false. This is what other people's villagers and players say: only to find a fault. The history says who did it. Body: a, b, on.", u.keepTexts},
 		{"GET", "/api/events", "What happened in the last 30 days, the newest first: when a village was connected, disconnected, refused, insane (its roads are impassable) or sane again, a road_open or road_shut, and the service started. The same thing again within 10 minutes is one entry, with times and last_at. Up to 100 entries. Query: village (optional), before (optional, the next of the answer before).", u.events},
@@ -54,7 +54,11 @@ type travelsView struct {
 
 func (u *umbilical) travelers(w http.ResponseWriter, r *http.Request, _ *Store) {
 	h := u.hub
-	h.askAll(r.Context(), askTravelers)
+	// A long answer comes in pieces. Whoever looks does not wait for all of them, and sees what
+	// the village said the last time.
+	ctx, cancel := context.WithTimeout(r.Context(), h.limits.answer+time.Second)
+	h.askAll(ctx, askTravelers)
+	cancel()
 	villages := []travelsView{}
 	h.mu.Lock()
 	journeys := h.journeys()
@@ -64,7 +68,13 @@ func (u *umbilical) travelers(w http.ResponseWriter, r *http.Request, _ *Store) 
 	}
 	h.mu.Unlock()
 	slices.SortFunc(villages, func(a, b travelsView) int { return strings.Compare(a.Name, b.Name) })
-	answer(w, http.StatusOK, map[string]any{"journeys": journeys, "villages": villages})
+	all, faults := len(journeys), 0
+	for _, j := range journeys {
+		if j.Fault {
+			faults++
+		}
+	}
+	answer(w, http.StatusOK, map[string]any{"journeys": journeys[:min(all, shownJourneys)], "all": all, "faults": faults, "villages": villages})
 }
 
 const noRoad = "there is no road between two villages with these names"

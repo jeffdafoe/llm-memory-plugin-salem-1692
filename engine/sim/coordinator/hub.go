@@ -43,6 +43,10 @@ type limits struct {
 	// written. answer is how long a village has to answer a question, and diary how long the
 	// database has for one write.
 	every, answer, diary time.Duration
+	// pieces is how many pieces an answer may have, piecesBytes how many bytes they may have
+	// together, and piecesTime how long all of them may take.
+	pieces, piecesBytes int
+	piecesTime          time.Duration
 	// fault is how long two villages may not agree about a journey.
 	fault time.Duration
 	// villages is the time between two lists of the villages for one village.
@@ -79,6 +83,7 @@ var defaultLimits = limits{
 	write: 20 * time.Second, read: 30 * time.Second,
 	ping: 20 * time.Second, pong: 20 * time.Second, probe: 10 * time.Second,
 	every: time.Minute, answer: 5 * time.Second, diary: 5 * time.Second, fault: 5 * time.Minute,
+	pieces: 100, piecesBytes: 8 << 20, piecesTime: 30 * time.Second,
 	villages: 5 * time.Second, ownRequests: 5 * time.Second, decide: 15 * time.Second,
 	wishCost: 60, wishBurst: 600, wishWrite: 10 * time.Second, wishRetry: 10 * time.Second,
 	mapOld: 24 * time.Hour, mapOpen: 8 * time.Second, mapPause: 10 * time.Second, mapRetry: 10 * time.Minute, mapStore: 10 * time.Second,
@@ -548,7 +553,7 @@ func (h *hub) next(l *link) any {
 	if len(l.questions) > 0 {
 		a := l.questions[0]
 		l.questions = slices.Delete(l.questions, 0, 1)
-		return wire.Question{Type: wire.TypeQuestion, ID: a.id, Question: a.question.name, Have: a.question.have}
+		return wire.Question{Type: wire.TypeQuestion, ID: a.id, Question: a.question.name, Have: a.have}
 	}
 	for len(l.queues) > 0 {
 		// What is taken out is set to nil, or the memory behind the slice would keep it.
