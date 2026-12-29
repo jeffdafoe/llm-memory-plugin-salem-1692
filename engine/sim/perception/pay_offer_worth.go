@@ -122,7 +122,13 @@ func offerItemUnitWorthSource(snap *sim.Snapshot, actorID sim.ActorID, kind sim.
 		return 0, worthNone
 	}
 	if sold := sellerGoingPrice(snap, actorID, kind, restockSalesWindow); sold.known() {
-		return sold.nearest(), worthFromSales
+		unit := sold.nearest()
+		// LLM-1650: a meal that has been going for too much is worth what the wares
+		// cue says to ask for it, not the dear price.
+		if meal := mealPriceUnit(snap, actorID, kind); meal > 0 && unit > meal {
+			unit = meal
+		}
+		return unit, worthFromSales
 	}
 	if paid := buyerGoingPrice(snap, actorID, kind, restockSalesWindow); paid.known() {
 		return paid.nearest(), worthFromPurchases

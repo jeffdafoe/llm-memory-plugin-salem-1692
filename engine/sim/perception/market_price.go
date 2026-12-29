@@ -10,7 +10,7 @@ import (
 //
 // The engine works out one price per good for the whole village from supply and
 // demand (sim/pricing.go) and SHOWS it; nothing holds a villager to it. With
-// pricing_engine_assist = live it reaches four places:
+// pricing_engine_assist = live it reaches these places:
 //
 //   - "## What your wares fetch" (trade_value.go): the village price takes the
 //     place of the fixed wholesale-retail range, with a few words on how the
@@ -18,6 +18,9 @@ import (
 //     short of his good (wholesaleAskUnit).
 //   - "## Restocking" (restock.go): the buyer's overpay guard reads the village
 //     price.
+//   - A cooked meal sold above the village price (mealPriceUnit): the cook's
+//     wares line gets an ask that brings it down, and the buyer's food cues show
+//     that price in place of the dearer one he last paid.
 //   - "## Your trade" (forge_choice.go) and "## Keeping up production"
 //     (production_inputs.go): a glutted good — unsold this past while, and the
 //     village price under what its makings cost the maker — loses its "running
@@ -92,6 +95,50 @@ func wholesaleAskUnit(vp villagePrice, wholesale, retail, makingsUnit, lastUnit 
 		return 0
 	}
 	return ask
+}
+
+// mealPriceUnit is what a meal ought to fetch at this cook's counter, in whole
+// coins (LLM-1650): the village price, but never under what a serving's makings
+// cost the cook, rounded up. 0 means there is no such price: pricing is not live,
+// the good is not a meal eaten on the spot, or the seller does not cook it.
+//
+// It is the one figure both sides of the counter read when a meal has been going
+// for more than this. Without it neither side could bring a price down: the
+// cook's line repeated what she had lately sold at, the buyer's cue repeated what
+// he had last paid, and each sale confirmed the next. Live case: Hannah Boggs
+// sold porridge at 5 coins for weeks while the village price stood at 3.
+//
+// Only meals: everybody has to eat, there are two kitchens, and a meal cannot be
+// carried off and sold on, so nothing else pulls a dear one back.
+func mealPriceUnit(snap *sim.Snapshot, sellerID sim.ActorID, item sim.ItemKind) int {
+	vp, live := liveVillagePrice(snap, item)
+	if !live || !snap.ItemKinds[item].EatHereOnly() {
+		return 0
+	}
+	seller := snap.Actors[sellerID]
+	if seller == nil || !seller.RestockPolicy.Produces(item) {
+		return 0
+	}
+	unit := vp.Unit
+	if cost := producedMakingsCost(snap, sellerID, snap.Recipes[item]); cost.known() {
+		unit = max(unit, (cost.Batch+cost.Qty-1)/cost.Qty)
+	}
+	return unit
+}
+
+// buyerPriceHint is the price a food cue shows a buyer for one seller's good, and
+// the same price as a number for "can these coins buy one?" (0 when unknown).
+//
+// It is what he last paid there, or fallback when he never bought it there. The
+// one exception is a meal he last paid more for than mealPriceUnit: then it is
+// that price, so he does not open at the dear one (LLM-1650). It never shows a
+// price to a buyer who has none on record, and never raises one.
+func buyerPriceHint(snap *sim.Snapshot, buyerID, sellerID sim.ActorID, item sim.ItemKind, fallback string) (string, int) {
+	lastPaid := buyerLastPaidUnitCoins(snap, buyerID, sellerID, item)
+	if unit := mealPriceUnit(snap, sellerID, item); unit > 0 && lastPaid > unit {
+		return "~" + coinsPhrase(unit), unit
+	}
+	return buyerLastPaidText(snap, buyerID, sellerID, item, fallback), lastPaid
 }
 
 // movementPhrase is the words for a movement tier, or "" for none. Village-wide

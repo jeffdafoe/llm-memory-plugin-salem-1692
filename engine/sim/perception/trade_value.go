@@ -181,6 +181,13 @@ type TradeValueItem struct {
 	// RecentUnit.
 	MakingsAskUnit int
 
+	// MealAskUnit is the ask that brings a dear meal DOWN (LLM-1650), the one ask
+	// here that lowers a price: set for a meal the actor cooks when his usual sale
+	// is above mealPriceUnit (market_price.go), and 0 otherwise. Render then leaves
+	// RecentUnit out, because the model holds to its own last price when it is shown
+	// one. Never set together with MakingsAskUnit: a real loss wins.
+	MealAskUnit int
+
 	// MakingsMargin is the produce-side sibling of AtOrBelowCost (LLM-475): the
 	// actor's realized SALE rate for a good it MAKES, judged against what the
 	// makings actually cost it. The resold-goods path had this register from the
@@ -551,6 +558,14 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 				makingsAskUnit = recentUnit
 			}
 		}
+		// LLM-1650: the ask that brings a dear meal down (see the MealAskUnit field
+		// comment). recentUnit is already cleared for a wholesale good.
+		mealAskUnit := 0
+		if makingsAskUnit == 0 {
+			if unit := mealPriceUnit(snap, actorID, item); unit > 0 && recentUnit > unit {
+				mealAskUnit = unit
+			}
+		}
 		// The verdict and the price on the line can disagree (see the MakingsMargin
 		// field comment). After the ask above, which acts on the real loss. The price
 		// the verdict sits beside is the bulk rate on the wholesale-channel line.
@@ -632,6 +647,7 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			StrictlyBelowCost: strictlyBelowCost,
 			AskUnit:           askUnit,
 			MakingsAskUnit:    makingsAskUnit,
+			MealAskUnit:       mealAskUnit,
 			MakingsMargin:     makingsTier,
 			ReserveFloor:      reserveFloor,
 			ReserveHeld:       reserveHeld,
@@ -989,7 +1005,11 @@ func renderTradeValue(b *strings.Builder, v *TradeValueView) {
 		if it.PaidUnit > 0 {
 			clauses += fmt.Sprintf("; you have lately paid about %s each for it", coinsPhrase(it.PaidUnit))
 		}
-		if it.RecentUnit > 0 {
+		// LLM-1650: a meal sold above the village price does not repeat the dear
+		// price; the ask at the end of the line names the one to go to.
+		if it.MealAskUnit > 0 {
+			clauses += "; folk have lately paid you more than that"
+		} else if it.RecentUnit > 0 {
 			clauses += fmt.Sprintf("; of late you have sold for about %s each", coinsPhrase(it.RecentUnit))
 		}
 		// LLM-292: the resale cost clause carries its stake. The bare fact failed
@@ -1069,6 +1089,9 @@ func renderTradeValue(b *strings.Builder, v *TradeValueView) {
 		// with the resale ask (LLM-627).
 		if it.MakingsAskUnit > 0 {
 			clauses += fmt.Sprintf(" — ask %s or more at your counter", coinsPhrase(it.MakingsAskUnit))
+		}
+		if it.MealAskUnit > 0 {
+			clauses += fmt.Sprintf(" — ask %s each at your counter", coinsPhrase(it.MealAskUnit))
 		}
 		if unsold {
 			// LLM-1386: a line that would say nothing but its price and "unsold"
