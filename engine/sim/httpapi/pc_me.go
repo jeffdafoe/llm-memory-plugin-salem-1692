@@ -310,11 +310,11 @@ func (s *Server) handlePCMe(w http.ResponseWriter, r *http.Request) {
 		resp.AudienceRoomID = &room
 	}
 
-	resp.HuddleMembers = pcHuddleRoster(snap, pc, pcID, audienceStructureID, snap.PublishedAt, sim.PCPresenceStaleAfter(s.world))
+	resp.HuddleMembers = pcHuddleRoster(snap, pc, pcID, audienceStructureID, snap.PublishedAt, snap.PCPresenceStaleAfter)
 	resp.DormantMembers = pcDormantRoster(snap, pc, pcID, audienceStructureID)
 	resp.RecentSpeech = pcRecentSpeechBackload(snap, pc, audienceStructureID)
-	tradeable := sim.TradeableUnits(s.world.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, pcID, pc))
-	resp.Inventory = pcPackEntries(pc.PackState(), tradeable, s.world.ItemKinds, snap.VillageObjects, snap.Structures, pcID, time.Now().UTC())
+	tradeable := sim.TradeableUnits(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, pcID, pc))
+	resp.Inventory = pcPackEntries(pc.PackState(), tradeable, snap.ItemKinds, snap.VillageObjects, snap.Structures, pcID, time.Now().UTC())
 
 	for k, v := range pc.Needs {
 		resp.Needs[string(k)] = v
