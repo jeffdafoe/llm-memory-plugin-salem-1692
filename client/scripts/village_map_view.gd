@@ -17,6 +17,14 @@ const HOVER_COLOR := Color(0.55, 0.13, 0.07)
 const NOTE_SIZE := 27
 ## How the pen notes slant, in radians: up to the right.
 const NOTE_SLANT := -0.10
+## How far a note stands from the end of its road, and from the edge of the sheet.
+const NOTE_REACHES := [30.0, 45.0, 60.0, 80.0, 110.0]
+const NOTE_MARGIN := 8.0
+## The best length for the line from a note to its road, and the shortest that reads as one.
+const LINE_LENGTH := 46.0
+const LINE_LEAST := 26.0
+const ARROW := 7.0
+const PEN_WIDTH := 1.6
 ## From a name to the thing it names, and between two names.
 const NAME_GAP := 2.0
 const NAME_AIR := Vector2(3.0, 0.0)
@@ -166,17 +174,19 @@ func _write() -> void:
         return
     var sheet := Rect2(Vector2.ZERO, size)
     var taken: Array[Rect2] = []
-    for thing in _names:
-        if thing.get("kind") == "sign" and thing.has("note") and note_text(thing) != "":
-            var note := _place_note(note_text(thing), thing["note"], sheet)
-            if not note.is_empty():
-                _notes.append(note)
-                taken.append(note["bounds"])
-    # A name does not cover another house.
+    # Neither a name nor a note covers another house.
     var houses: Array[Rect2] = []
     for thing in _names:
         if thing.get("kind") == "building":
             houses.append(rect_of(area_of(thing)))
+    for thing in _names:
+        if thing.get("kind") == "sign" and thing.has("note") and note_text(thing) != "":
+            var note := _place_note(note_text(thing), thing["note"], sheet, taken, houses)
+            if not note.is_empty():
+                _notes.append(note)
+                taken.append(note["bounds"])
+                for point in note["line"]:
+                    taken.append(Rect2(point, Vector2.ZERO).grow(2.0))
     var px := OrientationGuard.text_size(NAME_SIZE)
     for thing in ranked(_names):
         var own := rect_of(area_of(thing))
@@ -201,23 +211,64 @@ func _write() -> void:
             break
 
 
-## A pen note beside the place where the road leaves: inward from the edge, slanted.
-func _place_note(text: String, tile: Dictionary, sheet: Rect2) -> Dictionary:
-    var at := rect_of(Rect2(tile["x"], tile["y"], 1, 1)).get_center()
-    if not sheet.grow(_tile_px * 2.0).has_point(at):
+## A pen note for the road that leaves at a tile, slanted, with a line of the same pen to
+## that road: two roads can leave close together. Of the places round the end of the road
+## it takes the nearest that is free of what is in `taken` and of the houses.
+func _place_note(text: String, tile: Dictionary, sheet: Rect2, taken: Array[Rect2], houses: Array[Rect2]) -> Dictionary:
+    var end := rect_of(Rect2(tile["x"], tile["y"], 1, 1)).get_center()
+    if not sheet.grow(_tile_px * 2.0).has_point(end):
         return {}
+    # The road ends at the edge of the sheet. The line meets it a little further in.
+    var inside := sheet.grow(-NOTE_MARGIN)
+    end = end.clamp(inside.position, inside.end)
     var px := OrientationGuard.text_size(NOTE_SIZE)
-    var room := note_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px)
+    var wide := note_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+    # The letters without the empty space that the font keeps over and under them.
+    var letters := Rect2(0, -px * 0.62, wide, px * 0.80)
     var turn := Transform2D(NOTE_SLANT, Vector2.ZERO)
-    var box: Rect2 = turn * Rect2(Vector2(0, -note_font.get_ascent(px)), room)
-    # Over the road where there is room, else under it.
-    var want := Vector2(at.x - box.size.x / 2.0, at.y - box.size.y - 2.0)
-    if want.y < 4.0:
-        want.y = at.y + 6.0
-    var inside := sheet.grow(-8.0)
-    want.x = clampf(want.x, inside.position.x, maxf(inside.position.x, inside.end.x - box.size.x))
-    want.y = clampf(want.y, inside.position.y, maxf(inside.position.y, inside.end.y - box.size.y))
-    return {"text": text, "at": want - box.position, "size": px, "bounds": Rect2(want, box.size)}
+    var box: Rect2 = turn * letters
+    var best := {}
+    var least := INF
+    for reach in NOTE_REACHES:
+        for i in 24:
+            var way := Vector2.from_angle(TAU * i / 24.0)
+            var middle: Vector2 = end + way * reach + (box.size / 2.0) * way
+            var at := Rect2(middle - box.size / 2.0, box.size)
+            at.position = at.position.clamp(inside.position, (inside.end - box.size).max(inside.position))
+            var origin := at.position - box.position
+            var line := _pen_line(Transform2D(NOTE_SLANT, origin), letters, end)
+            var long := line[0].distance_to(end)
+            if long < LINE_LEAST:
+                continue
+            var cost := absf(long - LINE_LENGTH)
+            for other in taken:
+                if at.intersects(other.grow(4.0)):
+                    cost += 1000.0
+                for point in line:
+                    if other.has_point(point):
+                        cost += 200.0
+            for house in houses:
+                if at.intersects(house):
+                    cost += 100.0
+            if cost < least:
+                least = cost
+                best = {"text": text, "at": origin, "size": px, "bounds": at, "line": line}
+    return best
+
+
+## From the letters of a note to the end of its road, a little bent, as a hand draws it.
+func _pen_line(place: Transform2D, letters: Rect2, end: Vector2) -> PackedVector2Array:
+    var near := (place.affine_inverse() * end).clamp(letters.position, letters.end)
+    # Not from the very corner of the first or the last letter.
+    near.x = clampf(near.x, letters.position.x + minf(12.0, letters.size.x / 2.0), letters.end.x - minf(12.0, letters.size.x / 2.0))
+    var from: Vector2 = place * near
+    from += (end - from).limit_length(4.0)
+    var bend: Vector2 = (from + end) / 2.0 + (end - from).orthogonal() * 0.16
+    var line: PackedVector2Array = []
+    for i in 13:
+        var t := i / 12.0
+        line.append(from.lerp(bend, t).lerp(bend.lerp(end, t), t))
+    return line
 
 
 func _draw() -> void:
@@ -230,6 +281,12 @@ func _draw() -> void:
         draw_string_outline(name_font, base, w["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, w["size"], 5, COLOR_HALO)
         draw_string(name_font, base, w["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, w["size"], ink)
     for n in _notes:
+        draw_set_transform(Vector2.ZERO)
+        var line: PackedVector2Array = n["line"]
+        draw_polyline(line, pen_color, PEN_WIDTH, true)
+        var tip := line[-1]
+        var back := (line[-3] - tip).normalized() * OrientationGuard.text_size(ARROW)
+        draw_polyline([tip + back.rotated(0.5), tip, tip + back.rotated(-0.42)], pen_color, PEN_WIDTH, true)
         draw_set_transform(n["at"], NOTE_SLANT)
         draw_string(note_font, Vector2.ZERO, n["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, n["size"], pen_color)
     draw_set_transform(Vector2.ZERO)
