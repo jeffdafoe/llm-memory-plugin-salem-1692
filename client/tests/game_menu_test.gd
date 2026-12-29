@@ -6,8 +6,9 @@ extends SceneTree
 ## Covers: real clicks on the bar arrive with a room open; the menu opens and
 ## closes, on its button, on a press outside and on Esc; Pack opens with one
 ## press from an open menu, and Menu from an open pack; rows are a finger high
-## on a phone; the admin rows; the name; sound; and Standing from /pc/me and
-## from the story_changed frame.
+## on a phone; the admin rows; the name; sound, first in the menu, and its slider
+## dragged beside the bar; and Standing from /pc/me and from the story_changed
+## frame.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/game_menu_test.gd
@@ -24,6 +25,7 @@ const TESTS := [
     "_test_admin_rows",
     "_test_name",
     "_test_sound",
+    "_test_sound_is_first_and_can_be_dragged",
     "_test_phone_sizes",
     "_test_as_tall_as_its_contents",
     "_test_standing",
@@ -325,6 +327,67 @@ func _test_sound() -> void:
     _check("and keeps the menu open", _menu.visible, true)
     _menu.sound_slider.value = 0.8
     _check("the slider sets the volume and unmutes", [is_equal_approx(sound.volume, 0.8), sound.muted], [true, false])
+    sound.set_volume(was[0])
+    sound.set_muted(was[1])
+    _done()
+
+
+## Press at the first place, move through the others, and let go at the last: a
+## finger as the browser sends it, or a mouse.
+func _drag(touch: bool, places: Array) -> void:
+    for i in places.size() + 1:
+        var at: Vector2 = places[mini(i, places.size() - 1)]
+        var ends: bool = i == 0 or i == places.size()
+        var event: InputEvent
+        if touch:
+            event = InputEventScreenTouch.new() if ends else InputEventScreenDrag.new()
+        else:
+            event = InputEventMouseButton.new() if ends else InputEventMouseMotion.new()
+            event.global_position = at
+            if ends:
+                event.button_index = MOUSE_BUTTON_LEFT
+            else:
+                event.button_mask = MOUSE_BUTTON_MASK_LEFT
+        if ends:
+            event.pressed = i == 0
+        event.position = at
+        if touch:
+            Input.parse_input_event(event)
+            Input.flush_buffered_events()
+        else:
+            root.push_input(event, true)
+        await process_frame
+
+
+## LLM-1643: sound is the first row, for a player with no character too. That puts
+## the slider right under the bar and its Menu button: a drag that strays onto
+## them must neither close the menu nor press anything.
+func _test_sound_is_first_and_can_be_dragged() -> void:
+    var sound: Node = root.get_node("Sound")
+    var was := [sound.volume, sound.muted]
+    for device in ["desktop", "tablet", "phone upright", "phone sideways"]:
+        _guard._touch_text = device != "desktop"
+        _guard._upright = device == "phone upright"
+        _layer.free()
+        _build_bar()
+        var packs := [0]
+        _bar.inventory_toggle_requested.connect(func(_r): packs[0] += 1)
+        _menu.toggle()
+        for i in 3:
+            await process_frame
+        var panel: Rect2 = _menu.ui_panel().get_global_rect()
+        _check("%s: sound is at the top of the panel" % device,
+            [_menu.sound_row.is_visible_in_tree(), _menu.sound_row.get_global_rect().position.y - panel.position.y], [true, 1.0])
+        _check("%s: over the name" % device, _menu.sound_row.get_global_rect().end.y <= _menu.name_label.get_global_rect().position.y, true)
+        var slider: Rect2 = _menu.sound_slider.get_global_rect()
+        var y := slider.get_center().y
+        var touch: bool = device != "desktop"
+        sound.set_volume(0.5)
+        await _drag(touch, [slider.get_center(), Vector2(slider.end.x - 2.0, y), Vector2(slider.position.x + 1.0, y)])
+        _check("%s: dragged to the left end" % device, [sound.volume, _menu.visible], [0.0, true])
+        await _drag(touch, [Vector2(slider.position.x + 1.0, y), slider.get_center(), _centre(_bar.pack_button), _centre(_bar.menu_button)])
+        _check("%s: dragged off, up onto Menu: full, and still open" % device, [sound.volume, _menu.visible, packs[0]], [1.0, true, 0])
+        _menu.close()
     sound.set_volume(was[0])
     sound.set_muted(was[1])
     _done()
