@@ -3714,10 +3714,11 @@ func _sync_smoke(container: Node2D) -> void:
 
 const CHIMNEY_SMOKE := "ChimneySmoke"
 
-## A building with a hearth chimney (ChimneySmoke.HEARTH_FLUES: the Tavern)
-## smokes while its fire burns (LLM-1224): from the hearth_lit_until meta until
-## that time on the engine clock. Before the first world read gives the clock,
-## a fire with a burn-out time counts as burning.
+## A building with a hearth chimney (ChimneySmoke.HEARTH_FLUES: the Tavern and
+## the Inn) always smokes (LLM-1631), as its room always shows a fire: wood
+## smoke while its hearth burns (LLM-1224: until the hearth_lit_until meta on
+## the engine clock), a wisp while it has no wood on it. Before the first world
+## read gives the clock, a fire with a burn-out time counts as burning.
 func sync_hearth_smoke(container: Node2D) -> void:
     var flue = ChimneySmoke.hearth_flue(str(container.get_meta("asset_id", "")))
     var smoke: Node2D = container.get_node_or_null(HEARTH_SMOKE)
@@ -3725,20 +3726,16 @@ func sync_hearth_smoke(container: Node2D) -> void:
         return
     var until: float = float(container.get_meta("hearth_lit_until", 0.0))
     var now := engine_now_unix()
-    var lit: bool = until > 0.0 and (now <= 0.0 or now < until)
+    var burning: bool = until > 0.0 and (now <= 0.0 or now < until)
     if smoke == null:
-        if not lit:
-            return
         smoke = ChimneySmoke.new()
         smoke.name = HEARTH_SMOKE
         smoke.z_index = 1       # over whoever walks behind the building
         smoke.flue = flue
-        smoke.soot = ChimneySmoke.WOOD_SMOKE
-        smoke.thin = ChimneySmoke.WOOD_THIN
         smoke.clock = engine_now_unix
         container.add_child(smoke)
     smoke.out_at = until
-    smoke.light(lit)
+    smoke.wood_fire(burning)
 
 const HEARTH_SMOKE := "HearthSmoke"
 
@@ -3780,7 +3777,7 @@ func sync_home_smoke(container) -> void:
         smoke.flue = flue
         smoke.clock = engine_now_unix       # the village's wind is read on it
         container.add_child(smoke)
-    smoke.home_fire(villager_home(str(container.get_meta("object_id", ""))))
+    smoke.wood_fire(villager_home(str(container.get_meta("object_id", ""))))
 
 const HOME_SMOKE := "HomeSmoke"
 

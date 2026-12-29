@@ -4474,6 +4474,11 @@ func _test_hearth_fire_in_the_room() -> void:
     building.set_meta("hearth_lit_until", NOW_HEARTH + 5000.0)
     _panel._tend_hearths(0.016)
     _check("and wood on it after: a stoke", fire._flare > 0.9, true)
+    # LLM-1631: with no wood on it the Tavern's fire burns low, never out.
+    building.set_meta("hearth_lit_until", 0.0)
+    for i in 200:
+        _panel._tend_hearths(0.1)
+    _check("no wood on it: low, not out", [fire._burn <= HearthFire.LOW_CAP + 0.001, fire._burn >= HearthFire.BURN_LOW - 0.001, fire.is_out()], [true, true, false])
     fire._flare = 0.0
     var stirrer := Node2D.new()
     stirrer.position = fire.coals() + Vector2(15, 10)
@@ -4519,6 +4524,7 @@ func _test_home_fire_follows_who_is_home() -> void:
     for i in int(HearthFire.CATCH_SECONDS * 60.0) + 2:
         _panel._tend_hearths(1.0 / 60.0)
     _check("caught in CATCH_SECONDS", fire._alight, 1.0)
+    _check("a home's fire is not the engine's to feed: not held low", [fire.fed, fire._top(0.0, NOW_HEARTH)], [false, 1.0])
     ann.set_meta("inside_structure_id", "")
     ann.set_meta("inside", false)
     _panel._tend_hearths(0.5)

@@ -1,7 +1,8 @@
 extends Node2D
 ## Smoke from a chimney on the map: dark puffs leave a smithy's flue while the
 ## forge is lit (LLM-1198), paler wood smoke the Tavern's and the Inn's while
-## their hearth burns (LLM-1224, LLM-1241), and the Bloomery's stack and a low
+## their hearth burns (LLM-1224, LLM-1241), a wisp while it has no wood on it
+## (LLM-1631), and the Bloomery's stack and a low
 ## haze about its furnace while anyone works it (LLM-1261). Puffs swell, drift
 ## off on the wind and thin out. The node stays while the last of them fade.
 
@@ -10,9 +11,11 @@ const FLUE := Vector2(-16, -174)
 ## The Smithy's (LLM-1264), turned: from its anchor (stalls.py smithy_flue).
 const SMITHY_FLUE := Vector2(-19, -156)
 const SMITHY := "res://assets/structures/smithy.png"
-## Buildings whose chimney smokes while their hearth burns: asset id -> the
-## flue from the anchor, world px (tools/structure-art/tavern.py and
-## tools/structure-art/inn.py flue_offset).
+## Buildings whose chimney smokes by their hearth: asset id -> the flue from
+## the anchor, world px (tools/structure-art/tavern.py and
+## tools/structure-art/inn.py flue_offset). It always smokes: wood smoke while
+## the hearth burns, and with no wood on it a wisp (wood_fire()), as the room
+## inside always shows a fire (HearthFire).
 const HEARTH_FLUES := {
     "c0931ece-b4ae-4e51-9ba8-a095b7687300": Vector2(-69, -306),    # the Tavern (LLM-1584)
     "cc041321-f924-4204-ad41-0e6688cafb0e": Vector2(44, -258),     # the Inn (LLM-1586)
@@ -20,7 +23,7 @@ const HEARTH_FLUES := {
 ## The painted homes (LLM-1277): asset id -> the flue from the anchor, world px
 ## (tools/structure-art/house.py flue_offset, and ironmaster_cottage.py's). A
 ## home's chimney always smokes: wood smoke while a villager is home, and while
-## nobody is, the fire banked to embers, a wisp (home_fire()). The client warns
+## nobody is, the fire banked to embers, a wisp (wood_fire()). The client warns
 ## of a villager's home with no flue here (has_flue); one drawn with no chimney
 ## goes in with null.
 const HOME_FLUES := {
@@ -30,13 +33,14 @@ const HOME_FLUES := {
     "177028b2-e591-4725-9d6d-e321c9f8d589": Vector2(-38, -155),    # House North (Small) (LLM-1292)
     "df8c4075-715e-4750-a9af-1fba98ee7390": Vector2(52, -112),     # Ironmaster's Cottage (LLM-1367)
 }
-## The banked fire's wisp: a thread of small pale puffs, thin as breath. A
-## burning hearth's smoke is WOOD_SMOKE at a chimney's pace and size.
-const WISP_EVERY := 0.7
-const WISP_SMALLEST := 1
-const WISP_LARGEST := 4
-const WISP_SMOKE := Color(0.7, 0.69, 0.67, 0.35)
-const WISP_THIN := Color(0.82, 0.81, 0.8, 0.0)
+## The banked fire's wisp: a thread of small puffs. It leaves the chimney dark,
+## to show on snow, and fades pale, to show on grass (LLM-1631). A burning
+## hearth's smoke is WOOD_SMOKE at a chimney's pace and size.
+const WISP_EVERY := 0.5
+const WISP_SMALLEST := 2
+const WISP_LARGEST := 10
+const WISP_SMOKE := Color(0.36, 0.34, 0.33, 0.6)
+const WISP_THIN := Color(0.84, 0.83, 0.81, 0.0)
 ## The Bloomery (LLM-1261): coal smoke from its stack, and a haze rolling out of
 ## the furnace mouth under the eaves and hanging low about the shed, while
 ## anyone is inside working it. From the anchor, world px (tools/structure-art/
@@ -136,8 +140,8 @@ var lit := true
 var flue := FLUE
 var soot := SOOT
 var thin := THIN
-## A hearth's fire goes out on the clock, with no word from the engine: the
-## engine time it burns out (0: no end) and the engine clock to read it on
+## A hearth's fire burns down to a wisp on the clock, with no word from the
+## engine: the engine time it burns out (0: no end) and the engine clock to read it on
 ## (world.engine_now_unix, which is 0 until the first world read).
 var out_at := 0.0
 var clock := Callable()
@@ -284,7 +288,7 @@ func _now() -> float:
     return now
 
 
-## The flue of a building whose chimney smokes while its hearth burns, or null.
+## The flue of a building whose chimney smokes by its hearth, or null.
 static func hearth_flue(asset_id: String):
     return HEARTH_FLUES.get(asset_id, null)
 
@@ -300,10 +304,12 @@ static func has_flue(asset_id: String) -> bool:
     return HOME_FLUES.has(asset_id) or HEARTH_FLUES.has(asset_id)
 
 
-## Make this node a home's chimney (LLM-1277): wood smoke while `burning` (a
-## villager is home), else the banked fire's wisp. Each puff keeps the look it
-## left with, so a change shows in the new puffs and the old ones rise away.
-func home_fire(burning: bool) -> void:
+## Make this node a wood fire's chimney: wood smoke while `burning` (a home's
+## while a villager is home, LLM-1277; the Tavern's and the Inn's while their
+## hearth has wood on it, LLM-1631), else the banked fire's wisp. Each puff
+## keeps the look it left with, so a change shows in the new puffs and the old
+## ones rise away.
+func wood_fire(burning: bool) -> void:
     if burning:
         every = EVERY
         smallest = SMALLEST
@@ -322,15 +328,15 @@ func home_fire(burning: bool) -> void:
     light(true)
 
 
-## Whether a home's chimney is burning (home_fire); a new home's is.
+## Whether a wood fire's chimney is burning (wood_fire); a new one's is.
 var _burning := true
 
 
 func _process(delta: float) -> void:
-    if lit and out_at > 0.0 and clock.is_valid():
+    if _burning and out_at > 0.0 and clock.is_valid():
         var now: float = clock.call()
         if now > 0.0 and now >= out_at:
-            lit = false
+            wood_fire(false)
     _next -= delta
     if lit and _next <= 0.0:
         var burst := burst_here() if bursts else 1.0
@@ -359,8 +365,8 @@ func _process(delta: float) -> void:
             puff["drift"] = lerpf(HAZE_CALM["drift"], HAZE_BREEZY["drift"], k)
         else:
             puff["start"] = Vector2(randf_range(-spread.x, spread.x), randf_range(-spread.y, spread.y))
-        # The look it leaves with, kept: a home's chimney changes between wood
-        # smoke and a wisp (home_fire), and the puffs in the air do not.
+        # The look it leaves with, kept: a wood fire's chimney changes between
+        # wood smoke and a wisp (wood_fire), and the puffs in the air do not.
         for key in ["smallest", "largest", "soot", "thin"]:
             if not puff.has(key):
                 puff[key] = get(key)

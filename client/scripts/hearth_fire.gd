@@ -13,8 +13,9 @@ extends Node2D
 ## The flames swell and settle (SWELL_*, a new height every few seconds,
 ## eased to), and the glow with them; the glow also flickers (FLICKER_*). Over
 ## the minutes the fire's burn wanders (BURN_*): it burns up for a while, then
-## settles low. A hearth with under LOW_SECONDS of wood left burns no higher
-## than LOW_CAP. By day the window's light washes the glow down to DAY_SHARE.
+## settles low. A hearth with under LOW_SECONDS of wood left, or none
+## (LLM-1631: the Tavern's and the Inn's never go out in the room), burns no
+## higher than LOW_CAP. By day the window's light washes the glow down to DAY_SHARE.
 ##
 ## A home's fire goes out while nobody is home (LLM-1277, put_out): its flames
 ## die away over OUT_SECONDS, its embers dull and its glow falls to EMBER_GLOW,
@@ -99,6 +100,10 @@ const SPARK_COLOURS := [Color("fff4c4"), Color("fff4c4"), Color("fcd468")]
 var rng := RandomNumberGenerator.new()
 ## The fire's size in room px (one picture of its sheet).
 var size := Vector2.ZERO
+## Whether the fire is a hearth of the engine's, fed with wood (the Tavern's, the
+## Inn's): a lit_until of 0 then says it has none on it. A home's is not: it
+## reads 0 always, and its people keep it (put_out).
+var fed := false
 var _flames: Sprite2D = null
 var _glow: Sprite2D = null
 var _sparks: Node2D = null
@@ -236,6 +241,9 @@ func tick(delta: float, daylight: float, lit_until: float, now: float) -> void:
         # is not wood on the fire.
         if _seen_until >= 0.0 and lit_until > _seen_until and (now <= 0.0 or lit_until > now):
             stoke()
+        elif _seen_until < 0.0:
+            # The first look at the hearth: a low fire is low as the window opens.
+            _burn = minf(_burn, _top(lit_until, now))
         _seen_until = lit_until
     _time = fmod(_time + delta * (1.0 + FLARE_PACE * _flare), TIME_WRAP)
     _swell_left -= delta
@@ -252,7 +260,9 @@ func tick(delta: float, daylight: float, lit_until: float, now: float) -> void:
     if _burn_left <= 0.0:
         _burn_left = rng.randf_range(BURN_MIN, BURN_MAX)
         _burn_to = rng.randf_range(BURN_LOW, 1.0)
-    _burn = move_toward(_burn, minf(_burn_to, _top(lit_until, now)), BURN_EASE * delta)
+    # Not known just now: held to what was last known of it.
+    var wood_until := lit_until if lit_until >= 0.0 else _seen_until
+    _burn = move_toward(_burn, minf(_burn_to, _top(wood_until, now)), BURN_EASE * delta)
     _flare = maxf(0.0, _flare - delta / FLARE_SECONDS)
     _alight = move_toward(_alight, 0.0 if _out else 1.0, delta / (OUT_SECONDS if _out else CATCH_SECONDS))
     _pop_left -= delta
@@ -279,11 +289,12 @@ func poke() -> void:
     _throw(POKE_SPARKS, 1.0)
 
 
-## The highest the fire burns now: LOW_CAP with under LOW_SECONDS of wood
-## left, else full (also when its wood is not known, or the time has passed).
+## The highest the fire burns now: LOW_CAP with under LOW_SECONDS of wood left
+## or none, else full (also when its wood is not known, and a home's).
 func _top(lit_until: float, now: float) -> float:
-    var left := lit_until - now
-    if lit_until > 0.0 and now > 0.0 and left > 0.0 and left < LOW_SECONDS:
+    if fed and lit_until == 0.0:
+        return LOW_CAP
+    if lit_until > 0.0 and now > 0.0 and lit_until - now < LOW_SECONDS:
         return LOW_CAP
     return 1.0
 

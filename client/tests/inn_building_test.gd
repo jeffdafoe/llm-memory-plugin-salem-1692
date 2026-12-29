@@ -182,6 +182,15 @@ func _test_smoke_leaves_the_chimney() -> void:
     _check("a burning hearth: smokes", smoke != null and smoke.lit, true)
     if smoke != null:
         _check("from the Inn's flue", smoke.flue, flue)
+        _check("wood smoke", smoke.soot, ChimneySmoke.WOOD_SMOKE)
+        # Its time passes on the engine clock: a wisp (LLM-1631).
+        parts[0]._engine_clock_unix = NOW + 3601.0
+        smoke._process(0.0)
+        _check("burned out: a wisp", [smoke.lit, smoke.soot], [true, ChimneySmoke.WISP_SMOKE])
+    _free(parts[0])
+    parts = _setup("default", "")
+    smoke = parts[1].get_node_or_null("HearthSmoke")
+    _check("no wood on the hearth: a wisp", smoke != null and smoke.lit and smoke.soot == ChimneySmoke.WISP_SMOKE, true)
     _free(parts[0])
     _done()
 

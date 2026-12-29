@@ -13,9 +13,9 @@ extends SceneTree
 ##     burn-out time again after a spell of not knowing it (-1), nor a
 ##     burn-out time already past; a later lit_until is: a flare, sparks
 ##     and a full burn; the flare fades;
-##   - a hearth with over 0 and under LOW_SECONDS of wood left settles no
-##     higher than LOW_CAP; one with plenty, or whose time has passed, or
-##     not known, is not held down;
+##   - a hearth with under LOW_SECONDS of wood left, or none (LLM-1631), settles
+##     no higher than LOW_CAP, and is low at once as the window opens; one with
+##     plenty, or not known, and a home's are not held down;
 ##   - a poke flares it POKE and throws sparks;
 ##   - a burst's sparks leave one by one, a stray spark at once; sparks are
 ##     added onto the room;
@@ -218,9 +218,28 @@ func _test_low_hearth() -> void:
     _check("a second of wood left: low", fire._top(NOW + 1.0, NOW), HearthFire.LOW_CAP)
     _check("just under LOW_SECONDS left: low", fire._top(NOW + HearthFire.LOW_SECONDS - 1.0, NOW), HearthFire.LOW_CAP)
     _check("LOW_SECONDS left: not low", fire._top(NOW + HearthFire.LOW_SECONDS, NOW), 1.0)
-    _check("its time just now: not held down", fire._top(NOW, NOW), 1.0)
-    _check("its time passed: not held down", fire._top(NOW - 60.0, NOW), 1.0)
-    _check("no hearth, or not known: not held down", [fire._top(0.0, NOW), fire._top(-1.0, NOW), fire._top(NOW + 60.0, 0.0)], [1.0, 1.0, 1.0])
+    _check("its time just now: low", fire._top(NOW, NOW), HearthFire.LOW_CAP)
+    _check("its time passed: low", fire._top(NOW - 60.0, NOW), HearthFire.LOW_CAP)
+    _check("a home's, or not known: not held down", [fire._top(0.0, NOW), fire._top(-1.0, NOW), fire._top(NOW + 60.0, 0.0)], [1.0, 1.0, 1.0])
+    fire.fed = true
+    _check("a fed hearth with no wood on it: low, the clock known or not", [fire._top(0.0, NOW), fire._top(0.0, 0.0)], [HearthFire.LOW_CAP, HearthFire.LOW_CAP])
+    _check("a fed hearth not known: not held down", fire._top(-1.0, NOW), 1.0)
+    # As the window opens: low at once with no wood, untouched with plenty.
+    for until in [0.0, NOW - 60.0, NOW + 1800.0, NOW + 7200.0]:
+        var opened := _fire()
+        opened.fed = true
+        opened._burn = 1.0
+        opened._burn_to = 1.0
+        opened.tick(0.0, 0.0, until, NOW)
+        _check("opened with %s s of wood" % (until - NOW), opened._burn, 1.0 if until > NOW + 3600.0 else HearthFire.LOW_CAP)
+        _check("and it burns, not out", [opened.is_out(), opened._alight], [false, 1.0])
+        # Its building off the map a while (a resync): held as last known.
+        opened._burn_to = 1.0
+        opened._burn_left = 100.0
+        for i in 100:
+            opened.tick(0.1, 0.0, -1.0, NOW)
+        _check("not known a while, with %s s of wood before" % (until - NOW), opened._burn, 1.0 if until > NOW + 3600.0 else HearthFire.LOW_CAP)
+        opened.free()
     var lowest := 1.0
     var highest := 0.0
     # Ten minutes with plenty of wood: it wanders, never under BURN_LOW.
