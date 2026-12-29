@@ -80,10 +80,30 @@ func _everybody_has_every_movement() -> void:
     _has("dog", "run")
     for move in ["run", "back", "sit"]:
         _has("duck", move)
+    for move in ["idle", "ready", "throw"]:
+        _has("boy", move)
+        _has("boy_cold", move)
+    for who in ["kennel", "kennel_snow", "basket"]:
+        _has(who, "home", ["south"])
+        _has(who, "out", ["south"])
+    _has("pot", "smoke", ["south"])
+    _has("apple", "fly", ["south"])
+    _has("cob", "falls", ["south"])
+    for who in ["corn0", "corn1"]:
+        for season in ["spring", "summer", "autumn"]:
+            for state in ["", "_shakes", "_gone"]:
+                _has(who, season + state, ["south"])
+    for sheaves in Watch.SHEAVES + 1:
+        for who in ["crib", "crib_snow"]:
+            _has(who, Art.crib_fill(sheaves, Watch.SHEAVES), ["south"])
+            _has(who, Art.crib_fill(sheaves, Watch.SHEAVES) + "_shakes", ["south"])
+    _check("the crib is full", Art.crib_fill(Watch.SHEAVES, Watch.SHEAVES), "fill4")
+    _check("the last sheaf shows", Art.crib_fill(1, Watch.SHEAVES), "fill1")
+    _check("and then none", Art.crib_fill(0, Watch.SHEAVES), "fill0")
 
 
-func _has(who: String, move: String) -> void:
-    for toward in FACINGS:
+func _has(who: String, move: String, facings: Array = FACINGS) -> void:
+    for toward in facings:
         var there: bool = Cells.FRAMES.get(who, {}).get(move, {}).has("east" if toward == "west" else toward)
         _check("%s, %s, %s" % [who, move, toward], there, true)
         if there:
@@ -98,6 +118,9 @@ func _they_take_as_long_as_the_rules() -> void:
     var jump: float = float(Watch.JUMP) / Watch.STRAIGHT / Watch.ANIMALS["deer"]["speed"]
     for who in Art.LOOKS["deer"]:
         _check("%s jumps as long" % who, absf(Art.length(who, "jump") - jump) < 0.01, true)
+    for level in Watch.PIECES["apples"]:
+        for who in ["boy", "boy_cold"]:
+            _check("%s has thrown before the next one" % who, Art.length(who, "throw") <= level["every"], true)
     _check("the duck sits as long", absf(Art.length("duck", "sit") - Watch.SIT_TIME) < 0.01, true)
 
 
@@ -123,6 +146,9 @@ func _looks_and_facings() -> void:
     _check("west is the same picture", west.region, east.region)
     _check("mirrored", [east.mirrored, west.mirrored], [false, true])
     _check("about its place", west.at.position.x, -east.at.end.x)
+    var thrown := Art.thrown_from("east")
+    _check("he throws ahead", thrown.x > 0.0 and thrown.y < 0.0, true)
+    _check("and mirrored", Art.thrown_from("west"), Vector2(-thrown.x, thrown.y))
     var round_trip := Art.length("dog", "run")
     _check("it loops", Art.look("dog", "run", "east", round_trip + 0.01).region, Art.look("dog", "run", "east", 0.01).region)
     _check("or stays on the last", Art.look("dog", "run", "east", 99.0, false).region, Art.look("dog", "run", "east", round_trip - 0.01).region)

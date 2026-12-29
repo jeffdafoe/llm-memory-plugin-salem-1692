@@ -1,5 +1,5 @@
 extends RefCounted
-## Which picture of an animal of the night watch to show (LLM-1622). The pictures and
+## Which picture of an animal of the night watch, or of the boy, to show (LLM-1622). The pictures and
 ## their table come from tools/char-art/nightpack.py; the rules are night_watch.gd.
 ##
 ##   const Art = preload("res://scripts/night_watch_art.gd")
@@ -9,7 +9,17 @@ extends RefCounted
 ##
 ## The movements: walk, flee (chased), eat, home (sent home) for every animal, fed for a
 ## crow that flies home with its grain, jump for the deer; run for the dog and the duck,
-## back and sit for the duck. All fit the speeds of the rules at 32 px a cell. Whoever is
+## back and sit for the duck. The boy has idle, ready (the sling goes round) and throw,
+## which begins when the apple leaves the sling, at thrown_from(). The dog's kennel and the
+## duck's basket have home (he is in) and out, the pot has smoke, the apple has fly. These
+## look the same from everywhere: ask for "south". boy_cold and kennel_snow are for winter.
+##
+## The corn, also "south" only: corn0 and corn1 have spring, summer and autumn, and each of
+## these with _shakes (somebody is in it) and _gone. In winter there is one crib for all of
+## the corn, crib or crib_snow, with fill0 (empty) to fill4, and _shakes: crib_fill() says
+## which. cob falls when an animal goes home.
+##
+## All fit the speeds of the rules at 32 px a cell. Whoever is
 ## slower or faster than that must count the seconds as much slower or faster, or the feet
 ## slide.
 ##
@@ -46,12 +56,23 @@ static func facing(way: Vector2) -> String:
     return "north" if way.y < 0.0 else "south"
 
 
+## Where an apple leaves the boy's sling, from his place on the ground.
+static func thrown_from(toward: String) -> Vector2:
+    var from: Array = Cells.THROWN_FROM["east" if toward == "west" else toward]
+    return Vector2(-from[0] if toward == "west" else from[0], from[1])
+
+
 ## How long a movement takes, in seconds.
 static func length(who: String, move: String) -> float:
     var ms := 0
-    for f in Cells.FRAMES[who][move]["east"]:
+    for f in Cells.FRAMES[who][move]["south"]:
         ms += f[1]
     return ms / 1000.0
+
+
+## Which filling of the crib shows so many sheaves of all. Empty only when none is left.
+static func crib_fill(sheaves: int, all: int) -> String:
+    return "fill%d" % clampi(ceili(4.0 * sheaves / all), 0, 4)
 
 
 ## The picture after so many seconds of the movement. One that does not loop stays on its

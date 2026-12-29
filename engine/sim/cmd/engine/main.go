@@ -500,7 +500,10 @@ func newVillageLink(world *sim.World, address, key string) *villagelink.Link {
 // own, so it answers also when the world stands still. The coordinator judges them
 // (coordinator/sanity.go).
 func villageHealth(world *sim.World, saves *sim.CheckpointHealth) func(*wire.Report) {
+	run := wire.Random(8)
 	return func(r *wire.Report) {
+		loadedSave, lastSave := world.SaveNumbers()
+		r.Run, r.LoadedSave, r.Save = run, &loadedSave, &lastSave
 		save := saves.Snapshot()
 		saved := save.TotalSuccesses > 0
 		timeouts := world.WorldCommandHealthSnapshot().ConsecutiveTimeouts

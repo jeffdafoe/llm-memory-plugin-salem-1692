@@ -361,6 +361,7 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, in login) (*lin
 	v.VillageID = in.id // an older refresh may have taken it away again
 	v.refusal = nil
 	log.Printf("coordinator: %s is connected", v.Name)
+	h.seen(l)
 	h.judge(l) // the other villages may be others than at the check
 	return l, nil
 }
