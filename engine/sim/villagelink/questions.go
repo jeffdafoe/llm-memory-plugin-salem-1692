@@ -20,7 +20,13 @@ type Answerer func() (any, error)
 
 // Answer sets who answers a question. Call it before Run. A question without an Answerer
 // is answered with wire.UnknownQuestion.
-func (l *Link) Answer(name string, f Answerer) { l.answerers[name] = f }
+func (l *Link) Answer(name string, f Answerer) {
+	l.AnswerNewer(name, func(string) (any, error) { return f() })
+}
+
+// AnswerNewer is Answer for something that has versions. f gets the version that the
+// coordinator has, or "", and need not send that one again.
+func (l *Link) AnswerNewer(name string, f func(have string) (any, error)) { l.answerers[name] = f }
 
 // maxQuestions is how many questions may wait. What is over it gets no answer, which is all
 // right: the coordinator asks each one only once at a time.
@@ -72,7 +78,7 @@ func (l *Link) answerTo(q wire.Question) wire.Answer {
 		a.Problem = wire.UnknownQuestion
 		return a
 	}
-	what, err := f()
+	what, err := f(q.Have)
 	var data json.RawMessage
 	if err == nil {
 		data, err = wire.Encode(what)

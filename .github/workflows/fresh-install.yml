@@ -429,6 +429,11 @@ jobs:
                   grep -q '"connections":[1-9]' "$RUNNER_TEMP/answer"
                   test "$(as ci-token-of-keeper /api/travelers)" = 200
                   test "$(as ci-token-of-keeper '/api/messages?a=Beverly&b=Salem')" = 409
+                  # The map that the engine drew, also with the signature of a PNG.
+                  test "$(as ci-token-of-keeper '/api/map?village=Beverly')" = 200
+                  python3 -c 'import json, sys; m = json.load(open(sys.argv[1]))["map"]; assert m["map_w"] > 0 and m["names"], m' "$RUNNER_TEMP/answer"
+                  test "$(as ci-token-of-keeper '/api/map.png?village=Beverly')" = 200
+                  test "$(head -c 4 "$RUNNER_TEMP/answer" | tail -c 3)" = PNG
                   sudo salem-coordinator events | tee /dev/stderr | grep -E ' connected +Beverly'
                   # The key opens a link and not the umbilical. A token opens no link.
                   test "$(as "$(cat "$RUNNER_TEMP/new-key")" /api/overview)" = 401

@@ -890,6 +890,7 @@ func run(rt runtime, stop stopSignals) error {
 	if rt.VillageLink != nil {
 		rt.VillageLink.SetHealth(villageHealth(rt.World, checkpointHealth))
 		rt.VillageLink.Answer(wire.AskTravelers, villageTravelers(rt.World))
+		rt.VillageLink.AnswerNewer(wire.AskMap, villageMap(rt.World))
 		save := rt.Save
 		keeper := newJourneyKeeper(rt.World, rt.VillageLink, func(ctx context.Context) error {
 			clamps, err := sim.CheckpointNow(ctx, rt.World, rt.Save)

@@ -22,8 +22,8 @@ func TestQuestions(t *testing.T) {
 		say(t, conn, roads(roadTo("Beverly", beverly, "0123456789abcdef")))
 		say(t, conn, wire.Message{Type: wire.TypeMessage, From: beverly, Session: "0123456789abcdef", ID: "1", Kind: "slow", Body: json.RawMessage(`1`)})
 		<-began // the handler has it, and does not end
-		for _, name := range []string{"good", "unknown", "broken", "no JSON", "big", "good"} {
-			say(t, conn, wire.Question{Type: wire.TypeQuestion, ID: "id of " + name, Question: name})
+		for _, name := range []string{"good", "unknown", "broken", "no JSON", "big", "good", "newer"} {
+			say(t, conn, wire.Question{Type: wire.TypeQuestion, ID: "id of " + name, Question: name, Have: "v1"})
 			_, frame, err := conn.Read(ctx)
 			var a wire.Answer
 			if err != nil || json.Unmarshal(frame, &a) != nil || a.Type != wire.TypeAnswer {
@@ -41,6 +41,7 @@ func TestQuestions(t *testing.T) {
 	l.Answer("broken", func() (any, error) { return nil, errors.New("it is broken") })
 	l.Answer("no JSON", func() (any, error) { return make(chan int), nil })
 	l.Answer("big", func() (any, error) { return strings.Repeat("x", wire.MaxFrame), nil })
+	l.AnswerNewer("newer", func(have string) (any, error) { return "newer than " + have, nil })
 	start(t, l)
 	var got []string
 	for a := range answers {
@@ -48,7 +49,7 @@ func TestQuestions(t *testing.T) {
 	}
 	want := []string{
 		`id of good: {"a":"<b>"}`, "id of unknown: unknown_question", "id of broken: failed", "id of no JSON: failed",
-		"id of big: too_big", `id of good: {"a":"<b>"}`,
+		"id of big: too_big", `id of good: {"a":"<b>"}`, `id of newer: "newer than v1"`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

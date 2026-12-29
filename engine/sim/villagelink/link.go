@@ -95,7 +95,7 @@ type Link struct {
 	limits    limits
 	problem   string // why there will be no connection, or ""
 	handlers  map[string]Handler
-	answerers map[string]Answerer // questions.go
+	answerers map[string]func(have string) (any, error) // questions.go
 	refused   func(context.Context, wire.Refused)
 	// wishes and onVillages: see wishes.go.
 	wishes     func() (villages []string, known bool)
@@ -163,7 +163,7 @@ func New(c Config) *Link {
 	if c.URL == "" {
 		return nil
 	}
-	l := &Link{config: c, limits: defaultLimits, handlers: map[string]Handler{}, answerers: map[string]Answerer{}, changed: make(chan struct{})}
+	l := &Link{config: c, limits: defaultLimits, handlers: map[string]Handler{}, answerers: map[string]func(string) (any, error){}, changed: make(chan struct{})}
 	l.status.Roads = []wire.Road{}
 	err := checkAddress(c.URL)
 	if err == nil {

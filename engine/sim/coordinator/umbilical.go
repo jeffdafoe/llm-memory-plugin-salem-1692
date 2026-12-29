@@ -118,7 +118,7 @@ func (u *umbilical) routes() []route {
 		{"POST", "/api/roads/part", "Take the road between two villages away. Signs do not bring it back, only join does. Body: a, b." + live, u.action(func(ctx context.Context, s *Store, b body) (string, string, error) {
 			return withoutKey(s.PartRoad(ctx, b.A, b.B))
 		})},
-	}, u.watchRoutes()...)
+	}, slices.Concat(u.watchRoutes(), u.mapRoutes())...)
 }
 
 func withoutKey(stamp string, err error) (string, string, error) { return "", stamp, err }

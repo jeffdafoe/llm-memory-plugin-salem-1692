@@ -52,6 +52,10 @@ type limits struct {
 	// after a failure.
 	wishCost, wishBurst  int
 	wishWrite, wishRetry time.Duration
+	// A map that somebody opens is asked for again when it is older than mapOld, and he waits
+	// for that no longer than mapOpen. A village is asked for its map once in mapPause at most,
+	// and mapRetry after a failure when nobody opens it. mapStore is how long the database has.
+	mapOld, mapOpen, mapPause, mapRetry, mapStore time.Duration
 }
 
 var defaultLimits = limits{
@@ -62,6 +66,7 @@ var defaultLimits = limits{
 	every: time.Minute, answer: 5 * time.Second, diary: 5 * time.Second, fault: 5 * time.Minute,
 	villages: 5 * time.Second,
 	wishCost: 60, wishBurst: 600, wishWrite: 10 * time.Second, wishRetry: 10 * time.Second,
+	mapOld: 24 * time.Hour, mapOpen: 8 * time.Second, mapPause: 10 * time.Second, mapRetry: 10 * time.Minute, mapStore: 10 * time.Second,
 }
 
 type hub struct {
@@ -82,6 +87,7 @@ type hub struct {
 	parted map[PairRow]bool // see wishes.go
 	// wishWake has room for one value: "there may be wishes to store".
 	wishWake chan struct{}
+	mapping
 }
 
 type village struct {
@@ -97,6 +103,7 @@ type village struct {
 	refusedAt time.Time
 	travels   travels // what it said last of who travels
 	wishing
+	mapped
 }
 
 type road struct {
@@ -159,7 +166,7 @@ type waitingMessage struct {
 }
 
 func newHub(l limits) *hub {
-	return &hub{limits: l, villages: map[int64]*village{}, roads: map[int64]*road{}, diary: newDiary(), wishWake: make(chan struct{}, 1)}
+	return &hub{limits: l, villages: map[int64]*village{}, roads: map[int64]*road{}, diary: newDiary(), wishWake: make(chan struct{}, 1), mapping: newMapping()}
 }
 
 // install brings the hub in line with the database.
@@ -501,7 +508,7 @@ func (h *hub) next(l *link) any {
 	if len(l.questions) > 0 {
 		a := l.questions[0]
 		l.questions = slices.Delete(l.questions, 0, 1)
-		return wire.Question{Type: wire.TypeQuestion, ID: a.id, Question: a.question.name}
+		return wire.Question{Type: wire.TypeQuestion, ID: a.id, Question: a.question.name, Have: a.question.have}
 	}
 	for len(l.queues) > 0 {
 		// What is taken out is set to nil, or the memory behind the slice would keep it.

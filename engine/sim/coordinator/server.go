@@ -13,6 +13,7 @@
 //   - questions.go, travelers.go: what it asks a village, and who is traveling.
 //   - umbilical_watch.go: the routes for the last three.
 //   - wishes.go: the list of the villages, and the roads that their signs make.
+//   - maps.go, umbilical_maps.go: the last map of each village.
 //
 // Its owner may read what goes through it, but it writes no message down, neither in the
 // database nor in the log. The limits are there because another village may be broken
@@ -79,6 +80,11 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 		defer close(wishes)
 		s.keepWishes(ctx)
 	}()
+	maps := make(chan struct{})
+	go func() {
+		defer close(maps)
+		s.keepMaps(ctx)
+	}()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /link", s.handleLink)
 	mux.HandleFunc("GET /states", s.handleStates)
@@ -111,6 +117,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	}
 	<-minutes
 	<-wishes
+	<-maps
 	// With the ends of the connections. It waits only as long as one write may take.
 	_ = s.hub.writeDiary(context.Background(), s.store.pool)
 	return err
@@ -363,6 +370,7 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, in login) (*lin
 	log.Printf("coordinator: %s is connected", v.Name)
 	h.seen(l)
 	h.judge(l) // the other villages may be others than at the check
+	h.wantMap(v)
 	return l, nil
 }
 
