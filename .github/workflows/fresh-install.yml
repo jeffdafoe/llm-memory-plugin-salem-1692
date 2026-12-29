@@ -8,30 +8,16 @@ name: "Fresh install"
 # puts a self-signed one in its place), llm-memory-api (a stand-in takes the
 # call that makes the villagers' accounts), and Debian itself (the runner is
 # Ubuntu).
+#
+# It takes 16 to 18 minutes, so it runs each night on main and not on pull
+# requests (LLM-1632). Before you merge a change to the install, run it on the
+# branch: gh workflow run fresh-install.yml --ref <branch>
 
 on:
-    push:
-        branches: ["main"]
-        paths: &paths
-            - "infrastructure/**"
-            - "migrations/schema.sql"
-            - "migrations/seed.sql"
-            - "migrations/starter.sql"
-            - "migrations/starter-migrations.txt"
-            - "engine/sim/cmd/village-layout/**"
-            - "engine/sim/cmd/village-people/**"
-            - "engine/sim/villagepeople/**"
-            - "engine/sim/cmd/coordinator/**"
-            - "engine/sim/coordinator/**"
-            - "engine/sim/villagelink/**"
-            - "install.sh"
-            - "deploy.sh"
-            - "reinstall.sh"
-            - ".github/workflows/fresh-install.yml"
-            - ".github/scripts/fresh-install.exp"
-    pull_request:
-        branches: ["main"]
-        paths: *paths
+    schedule:
+        # 08:53 UTC, half an hour after the nightly engine tests.
+        - cron: "53 8 * * *"
+    workflow_dispatch:
 
 permissions:
     contents: read
@@ -628,3 +614,26 @@ jobs:
                   sudo ss -ltnp
                   sudo journalctl -u nginx --no-pager -n 100
                   sudo tail -n 100 /var/log/nginx/error.log || true
+
+    # Only for the nightly run: nobody watches it, so a red one opens an issue.
+    report-nightly:
+        name: Report the nightly run
+        needs: fresh-install
+        if: always() && github.event_name == 'schedule'
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            issues: write
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Open, update or close the issue
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  GH_REPO: ${{ github.repository }}
+                  RESULT: ${{ needs.fresh-install.result }}
+              run: bash .github/scripts/nightly-issue.sh "Fresh install" "$RESULT"
