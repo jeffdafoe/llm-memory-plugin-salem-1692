@@ -458,6 +458,7 @@ func isAmbientWarrantKind(k WarrantKind) bool {
 		WarrantKindStranded,
 		WarrantKindShiftDuty,
 		WarrantKindConstableRounds,
+		WarrantKindGuestPace,
 		WarrantKindRestock,
 		WarrantKindDwellTickApplied,
 		WarrantKindDwellEnded:

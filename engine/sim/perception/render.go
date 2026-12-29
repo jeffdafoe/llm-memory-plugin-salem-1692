@@ -5755,7 +5755,7 @@ func renderWarrantLine(n int, w sim.WarrantMeta, nameOf func(sim.ActorID) string
 		// seek-work / at-ease impulse lines.
 		return fmt.Sprintf("%d. You pause a moment on your rounds — thinking where to carry your pack and your news next, or whether the light is going and it's time to see about a bed.\n", n), false
 	case sim.GuestPaceWarrantReason:
-		return fmt.Sprintf("%d. You have stood a while with nothing pressing. Your time here is your own: you think about where to go next, whom to talk to, or whether to stay where you are.\n", n), false
+		return fmt.Sprintf("%d. A while has passed quietly, and nothing presses. Your time here is your own: you can stay as you are, find somebody to talk to, or see to something that you still want to do here.\n", n), false
 	case sim.UnfinishedIntentWarrantReason:
 		// LLM-414: the actor's own last turn queued an action after a terminal
 		// one and the harness dropped it (a spoken agreement is terminal, so

@@ -39,11 +39,13 @@ type GuestSceneView struct {
 	RoadSign bool
 	Going    bool // his last morning has come, so the way home is named as a place to go to
 
-	Places []RoundsShop // where he can go here
+	Places []GuestPlace // where he can go here
+
+	FreeDay *GuestFreeDay // nil but for a whole day between the one he came and the one he goes
 }
 
 // buildGuestScene is pure over the snapshot.
-func buildGuestScene(snap *sim.Snapshot, a *sim.ActorSnapshot) *GuestSceneView {
+func buildGuestScene(snap *sim.Snapshot, id sim.ActorID, a *sim.ActorSnapshot) *GuestSceneView {
 	if snap == nil || a == nil || a.Guest == nil {
 		return nil
 	}
@@ -53,7 +55,7 @@ func buildGuestScene(snap *sim.Snapshot, a *sim.ActorSnapshot) *GuestSceneView {
 		Name: a.DisplayName, Home: a.Guest.VillageName, Village: sim.VillageNameOr(snap.VillageName),
 		Again: visit.Count > 1, Shop: visit.Shop,
 		Road: road, RoadSign: sign != nil, Going: a.Guest.MeansToLeave(snap.PublishedAt),
-		Places: guestPlaces(snap, a),
+		Places: guestPlaces(snap, a, guestCalls(snap, id, a)), FreeDay: buildGuestFreeDay(snap, a),
 	}
 	if !visit.Since.IsZero() && !visit.LeavesOn.IsZero() {
 		v.Known = true
@@ -99,19 +101,34 @@ func guestLeaves(snap *sim.Snapshot, on time.Time) string {
 	return "and you mean to go home in " + countWord(days) + " days, in the morning"
 }
 
-// guestPlaces is what he has heard named here: the shops that are open now, the inn and the
-// tavern. The shops are those of the rounds of an invented traveler (buildTravelerRounds).
-// Where he stands is left out, "## Around you" has it.
-func guestPlaces(snap *sim.Snapshot, a *sim.ActorSnapshot) []RoundsShop {
-	var out []RoundsShop
+// GuestPlace is a place that he has heard named here.
+type GuestPlace struct {
+	RoundsShop
+	Shut   bool   // nobody tends it now
+	Hours  string // for a shut one, "until 3 in the afternoon"; "" when it should be open
+	Called int    // how often he has walked there today
+	Talked bool   // and he said something there
+}
+
+// guestPlaces is what he has heard named here: the shops that are open now, and the inn and
+// the tavern at any hour, because a stranger needs them. A shop that he went to today is
+// named too when it is shut, so that he reads what came of it. The shops are those of the
+// rounds of an invented traveler (buildTravelerRounds). Where he stands is left out,
+// "## Around you" has it.
+func guestPlaces(snap *sim.Snapshot, a *sim.ActorSnapshot, today map[sim.StructureID]guestCall) []GuestPlace {
+	var out []GuestPlace
 	for id, o := range snap.VillageObjects {
 		at := sim.StructureID(id)
 		st := snap.Structures[at]
-		if o == nil || st == nil || st.DisplayName == "" || at == a.InsideStructureID {
+		if o == nil || st == nil || st.DisplayName == "" || at == a.InsideStructureID || actorAtStructure(snap, a, at) {
 			continue
 		}
 		inn, tavern := structureSnapIsLodging(snap, at), o.HasTag(sim.VisitorTagTavern)
-		if !inn && !tavern && !(structureSnapIsBusiness(snap, at) && snapshotKeeperPresent(snap, at)) {
+		if !inn && !tavern && !structureSnapIsBusiness(snap, at) {
+			continue
+		}
+		open, call := snapshotKeeperPresent(snap, at), today[at]
+		if !open && !inn && !tavern && call.times == 0 {
 			continue
 		}
 		name := st.DisplayName
@@ -119,19 +136,89 @@ func guestPlaces(snap *sim.Snapshot, a *sim.ActorSnapshot) []RoundsShop {
 			name += " (rooms and meals)"
 		}
 		tile := o.Pos.Tile()
-		out = append(out, RoundsShop{
+		p := GuestPlace{RoundsShop: RoundsShop{
 			Name:      name,
 			Direction: cardinalDirection(float64(a.Pos.X), float64(a.Pos.Y), float64(tile.X), float64(tile.Y)),
 			Steps:     a.Pos.Chebyshev(tile),
-		})
+		}, Shut: !open, Called: call.times, Talked: call.talked}
+		if p.Shut && snap.LocalMinuteOfDay != nil {
+			p.Hours = sim.ShutHoursPhrase(snapshotKeeperShiftWindows(snap, at, snap.PublishedAt), *snap.LocalMinuteOfDay)
+		}
+		out = append(out, p)
 	}
-	slices.SortFunc(out, func(x, y RoundsShop) int {
+	slices.SortFunc(out, func(x, y GuestPlace) int {
 		if x.Steps != y.Steps {
 			return x.Steps - y.Steps
 		}
 		return strings.Compare(x.Name, y.Name)
 	})
 	return out
+}
+
+// guestCall is what came of his walks to one place today.
+type guestCall struct {
+	times  int
+	talked bool
+}
+
+// guestCalls reads from the action log where he has walked today, since he came in. The list
+// of his last deeds has five of them, and in a trial he had forgotten by then that he had
+// been at the same shut door. The log begins again when the engine restarts, and so does this.
+func guestCalls(snap *sim.Snapshot, id sim.ActorID, a *sim.ActorSnapshot) map[sim.StructureID]guestCall {
+	out := map[sim.StructureID]guestCall{}
+	if snap.PublishedAt.IsZero() {
+		return out
+	}
+	today := guestDay(snap, snap.PublishedAt)
+	for _, e := range snap.ActionLog {
+		if e.ActorID != id || e.OccurredAt.Before(a.Guest.Visit.Since) || guestDay(snap, e.OccurredAt) != today {
+			continue
+		}
+		switch {
+		case e.ActionType == sim.ActionTypeWalked && e.DestStructureID != "":
+			c := out[e.DestStructureID]
+			c.times++
+			out[e.DestStructureID] = c
+		case e.ActionType == sim.ActionTypeSpoke && out[e.StructureID].times > 0:
+			c := out[e.StructureID]
+			c.talked = true
+			out[e.StructureID] = c
+		}
+	}
+	return out
+}
+
+// GuestFreeDay is what a whole day here can be good for.
+type GuestFreeDay struct {
+	Work bool        // somebody may hire him (sim.SubjectForHire), and he has no job now
+	Seat *RoundsShop // the nearest place to sit, nil when there is none or he is there
+	// SeatID is that place as move_to takes it.
+	SeatID sim.VillageObjectID
+}
+
+// buildGuestFreeDay is nil on every other day of his visit, and in the evening, which has its
+// own cues.
+func buildGuestFreeDay(snap *sim.Snapshot, a *sim.ActorSnapshot) *GuestFreeDay {
+	if !a.GuestIsVillager() || !a.Guest.FreeDay(snap.PublishedAt, snap.VillageLocation) || snap.LocalMinuteOfDay == nil ||
+		!snap.DawnDuskMinuteOK || *snap.LocalMinuteOfDay < snap.DawnMinute || *snap.LocalMinuteOfDay >= snap.DuskMinute {
+		return nil
+	}
+	v := &GuestFreeDay{Work: a.State != sim.StateLaboring}
+	for _, o := range snap.VillageObjects {
+		if !o.Attributable() || tirednessRefreshMagnitude(o) <= 0 {
+			continue
+		}
+		tile := o.Pos.Tile()
+		s := RoundsShop{Name: objectLabel(o), Steps: a.Pos.Chebyshev(tile),
+			Direction: cardinalDirection(float64(a.Pos.X), float64(a.Pos.Y), float64(tile.X), float64(tile.Y))}
+		if v.Seat == nil || s.Steps < v.Seat.Steps || s.Steps == v.Seat.Steps && o.ID < v.SeatID {
+			v.Seat, v.SeatID = &s, o.ID
+		}
+	}
+	if v.Seat != nil && v.Seat.Steps <= sim.LoiterAttributionTiles {
+		v.Seat, v.SeatID = nil, "" // he sits there
+	}
+	return v
 }
 
 func renderGuestScene(b *strings.Builder, v *GuestSceneView) {
@@ -161,16 +248,8 @@ func renderGuestScene(b *strings.Builder, v *GuestSceneView) {
 	} else {
 		fmt.Fprintf(b, " Your work in %s waits until you are back, and here you have only what you carry.\n", home)
 	}
-	if len(v.Places) > 0 {
-		fmt.Fprintf(b, "Places you have heard named in %s: ", village)
-		for i, p := range v.Places {
-			if i > 0 {
-				b.WriteString("; ")
-			}
-			fmt.Fprintf(b, "%s, %s", sanitizeInline(p.Name), roundsDistPhrase(p.Steps, p.Direction))
-		}
-		b.WriteString(".\n")
-	}
+	renderGuestFreeDay(b, v)
+	renderGuestPlaces(b, village, v.Places)
 	if v.Going {
 		road := sanitizeInline(v.Road)
 		if v.RoadSign {
@@ -180,4 +259,71 @@ func renderGuestScene(b *strings.Builder, v *GuestSceneView) {
 		}
 	}
 	b.WriteString("\n")
+}
+
+// renderGuestFreeDay says what the day is. In the trials he took it for the day on which he
+// goes home, and stood at the road at half past seven in the morning.
+func renderGuestFreeDay(b *strings.Builder, v *GuestSceneView) {
+	d := v.FreeDay
+	if d == nil {
+		return
+	}
+	b.WriteString("Today is not the day for the road: it is a whole day to spend here, with nobody waiting for you, and another night comes before you go. There is no hurry in it.")
+	if d.Work {
+		b.WriteString(" Whoever keeps shop here may be glad of a hand for some hours, and pay for it.")
+	}
+	b.WriteString(" At home they will ask what you saw and heard: who keeps which trade here, what things cost, what people talk about.")
+	if d.Seat != nil {
+		fmt.Fprintf(b, " And it is no shame to sit an hour or two: %s, %s, is a good place for it (destination: %s).",
+			sanitizeInline(d.Seat.Name), roundsDistPhrase(d.Seat.Steps, d.Seat.Direction), d.SeatID)
+	} else {
+		b.WriteString(" And it is no shame to stay an hour or two where you are.")
+	}
+	b.WriteString("\n")
+}
+
+// renderGuestPlaces names the open places as places to go to, and the shut ones apart, with
+// the hour at which they open. In the trials the shut Tavern stood among the others, and he
+// walked to it all morning.
+func renderGuestPlaces(b *strings.Builder, village string, places []GuestPlace) {
+	var open, shut []string
+	for _, p := range places {
+		s := sanitizeInline(p.Name) + ", " + roundsDistPhrase(p.Steps, p.Direction)
+		if !p.Shut {
+			switch {
+			case p.Talked:
+				s += ", where you have called " + guestTimes(p.Called) + " today and had your talk"
+			case p.Called > 0:
+				s += ", where you have called " + guestTimes(p.Called) + " today"
+			}
+			open = append(open, s)
+			continue
+		}
+		s = sanitizeInline(p.Name) + ", "
+		if p.Hours != "" {
+			s += "shut " + p.Hours
+		} else {
+			s += "shut, with no one tending it"
+		}
+		if p.Called > 0 {
+			s += " (you have been there " + guestTimes(p.Called) + " today)"
+		}
+		shut = append(shut, s)
+	}
+	if len(open) > 0 {
+		fmt.Fprintf(b, "Places you have heard named in %s: %s.\n", village, strings.Join(open, "; "))
+	}
+	if len(shut) > 0 {
+		fmt.Fprintf(b, "Not open now, so there is nothing for you there: %s.\n", strings.Join(shut, "; "))
+	}
+}
+
+func guestTimes(n int) string {
+	switch n {
+	case 1:
+		return "once"
+	case 2:
+		return "twice"
+	}
+	return countWord(n) + " times"
 }

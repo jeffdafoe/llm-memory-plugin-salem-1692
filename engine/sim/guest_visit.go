@@ -253,6 +253,22 @@ func paceGuests(w *World, now time.Time) (paced int) {
 	return paced
 }
 
+// guestPaceChanges is what a guest who stands still could wait for: the morning on which he
+// goes home, and the keeper of an inn or a tavern. It is a part of his situation in
+// stale_wake.go. While nothing changes there, the pace slows down to one turn in half an
+// hour: in a trial about half of the calls of a free day were turns that said again that the
+// Tavern is shut until three.
+func guestPaceChanges(w *World, a *Actor, now time.Time) string {
+	var open []string
+	for id, o := range w.VillageObjects {
+		if o != nil && (o.HasTag(VisitorTagTavern) || structureIsLodging(w, StructureID(id))) && keeperPresentAt(w, StructureID(id)) {
+			open = append(open, string(id))
+		}
+	}
+	slices.Sort(open)
+	return fmt.Sprint(a.Guest.MeansToLeave(now), open)
+}
+
 // guestNight is from the hour at which lodgers go to bed until dawn.
 func guestNight(w *World, now time.Time) bool {
 	dawn, _, ok := worldDawnDuskMinutes(w)

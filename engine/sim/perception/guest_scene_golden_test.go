@@ -23,8 +23,8 @@ func onDay(day, hour, minute int) time.Time {
 	return time.Date(2026, 12, day, hour, minute, 0, 0, bostonTime).UTC()
 }
 
-// visitScene is Beverly with an Inn, a Tavern, a General Store that has its keeper in it and
-// a Mill that has not, and the Topsfield road in the east. Josiah Thorne of Topsfield came at four on
+// visitScene is Beverly with an Inn, a Tavern and a General Store that have their keepers in
+// them and a Mill that has not, and the Topsfield road in the east. Josiah Thorne of Topsfield came at four on
 // Tuesday, December 29, and means to leave on Wednesday morning. He is outdoors by the sign.
 func visitScene(at time.Time, change func(*sim.Snapshot, *sim.ActorSnapshot)) *sim.Snapshot {
 	snap := sightingBaseSnapshot()
@@ -56,7 +56,7 @@ func visitScene(at time.Time, change func(*sim.Snapshot, *sim.ActorSnapshot)) *s
 	}
 	snap.Actors = map[sim.ActorID]*sim.ActorSnapshot{
 		"hannah": person("Hannah Boggs", "innkeeper", "inn"), "keeper": person("Josiah Thorne", "storekeeper", "general store"),
-		"miller": person("Moses James", "miller", "mill"),
+		"miller": person("Moses James", "miller", "mill"), "joanna": person("Joanna Emery", "tavernkeeper", "tavern"),
 	}
 	snap.Actors["miller"].InsideStructureID = "inn"
 	guest := &sim.ActorSnapshot{Kind: sim.KindNPCShared, DisplayName: "Josiah Thorne of Topsfield", State: sim.StateIdle, Coins: 40,
@@ -76,6 +76,35 @@ func atTheInn(snap *sim.Snapshot, guest *sim.ActorSnapshot) {
 		a.InsideStructureID, a.CurrentHuddleID, a.Pos = "inn", sightHuddle, sim.TilePos{X: 10, Y: 10}
 	}
 	snap.Huddles = map[sim.HuddleID]*sim.Huddle{sightHuddle: {ID: sightHuddle, Members: map[sim.ActorID]struct{}{"guest": {}, "hannah": {}}}}
+}
+
+// freeDay is the Wednesday of a visit of two nights: he came on Tuesday at four and goes home
+// on Thursday. The Tavern is shut until three, its keeper asleep in it, and a shade tree
+// stands by the road. He has walked to the Tavern twice this morning, and once to the General
+// Store, where he had a word with the keeper.
+func freeDay(at time.Time, change func(*sim.Snapshot, *sim.ActorSnapshot)) *sim.Snapshot {
+	return visitScene(at, func(snap *sim.Snapshot, guest *sim.ActorSnapshot) {
+		guest.Guest.Visit.LeavesOn = onDay(31, 7, 0)
+		guest.Pos = sim.TilePos{X: 33, Y: 6}
+		opens, closes := 15*60, 23*60
+		joanna := snap.Actors["joanna"]
+		joanna.State, joanna.ScheduleStartMin, joanna.ScheduleEndMin = sim.StateSleeping, &opens, &closes
+		snap.VillageObjects["tree"] = &sim.VillageObject{ID: "tree", DisplayName: "Shade Tree", Pos: sim.TilePos{X: 36, Y: 12}.Center(),
+			Refreshes: []*sim.ObjectRefresh{{Attribute: "tiredness", Amount: -2}}}
+		walk := func(minutes int, to sim.StructureID) sim.ActionLogEntry {
+			return sim.ActionLogEntry{ActorID: "guest", ActionType: sim.ActionTypeWalked, OccurredAt: onDay(30, 7, minutes), DestStructureID: to, StructureID: to, Text: snap.Structures[to].DisplayName}
+		}
+		snap.ActionLog = []sim.ActionLogEntry{
+			{ActorID: "guest", ActionType: sim.ActionTypeWalked, OccurredAt: onDay(29, 17, 0), DestStructureID: "general store", StructureID: "general store", Text: "General Store"},
+			walk(5, "tavern"), walk(10, "general store"),
+			{ActorID: "guest", ActionType: sim.ActionTypeSpoke, OccurredAt: onDay(30, 7, 11), StructureID: "general store", HuddleID: "over", Text: "Good morning to you."},
+			{ActorID: "keeper", ActionType: sim.ActionTypeWalked, OccurredAt: onDay(30, 7, 12), DestStructureID: "inn", StructureID: "inn", Text: "Inn"},
+			walk(20, "tavern"),
+		}
+		if change != nil {
+			change(snap, guest)
+		}
+	})
 }
 
 func init() {
@@ -98,6 +127,14 @@ func init() {
 		"guest_on_the_morning_he_goes_home": {
 			"The night is over. The road home is named as a place that he can walk to.",
 			func() *sim.Snapshot { return visitScene(onDay(30, 7, 5), atTheInn) },
+		},
+		"guest_on_the_morning_of_his_free_day": {
+			"LLM-1637. He stays two nights, and this is the day between. The shut Tavern is no place to go to, he reads where he has been, and what the day is good for.",
+			func() *sim.Snapshot { return freeDay(onDay(30, 9, 0), nil) },
+		},
+		"guest_with_a_keeper_on_his_free_day": {
+			"LLM-1637. The same day, at the Inn with Hannah Boggs. He can ask her for some hours of work, with 40 coins in his purse.",
+			func() *sim.Snapshot { return freeDay(onDay(30, 9, 0), atTheInn) },
 		},
 		"guest_without_a_shop_or_a_sign_here_again": {
 			"Two nights, no shop at home, a village without a sign for his, and not his first visit.",
