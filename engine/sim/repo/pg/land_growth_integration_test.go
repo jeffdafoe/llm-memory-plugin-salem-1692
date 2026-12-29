@@ -537,6 +537,93 @@ func TestIntegration_AgentMakesAnExpansion(t *testing.T) {
 	v.umbilical(http.MethodPost, "terrain/undo-grow", map[string]any{"base": back.Version}, http.StatusConflict)
 }
 
+// ownerAuth lets every token in as somebody without any right at the memory API.
+type ownerAuth struct{}
+
+func (ownerAuth) Verify(string) httpapi.VerifyResult {
+	return httpapi.VerifyResult{Valid: true, User: &httpapi.AuthUser{Username: "the-owner", Realms: []string{"salem"}}}
+}
+
+// LLM-1618: the owner of a village has no agent. He grows it in the editor, paints a road on
+// the new land with the brush, and takes the growth back. These are the requests that the
+// editor sends (client/scripts/land_size.gd, terrain_saver.gd).
+func TestIntegration_OwnerGrowsInTheEditor(t *testing.T) {
+	v := runVillage(t, livingVillage(t))
+	srv := httpapi.NewServer(v.w, ownerAuth{})
+	land := NewTerrainRepo(v.f.Pool)
+	srv.SetTerrainWriter(land)
+	srv.SetLandGrower(land, v.checkpoint)
+	h := srv.Handler()
+	send := func(method, path string, body map[string]any, want int) landAnswer {
+		t.Helper()
+		text, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest(method, "/api/village/"+path, bytes.NewReader(text))
+		r.Header.Set("Authorization", "Bearer owner")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		if rec.Code != want {
+			t.Fatalf("%s %s = %d %.300s, want %d", method, path, rec.Code, rec.Body, want)
+		}
+		var out landAnswer
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return out
+	}
+	before := v.savedPlaces()
+	small := v.w.Published().Terrain
+	grow := map[string]any{"side": "west", "count": 25, "base": small.Version(), "dry_run": true}
+	send(http.MethodPost, "admin/terrain/grow", grow, http.StatusForbidden) // he is nobody here yet
+
+	// The starter village has no player, so a villager lends him his body. Nobody has both an
+	// agent and a login.
+	owner, agent := v.who("Josiah Thorne"), ""
+	admin := func(is bool) {
+		v.in(func(w *sim.World) error {
+			a := w.Actors[owner]
+			a.LoginUsername, a.IsAdmin = "", is
+			if is {
+				a.LoginUsername = "the-owner"
+			}
+			a.LLMAgent, agent = agent, a.LLMAgent
+			return nil
+		})
+	}
+	admin(true)
+	send(http.MethodPost, "admin/terrain/grow", grow, http.StatusOK)
+	if v.w.Published().Terrain.Version() != small.Version() {
+		t.Error("the look at the result changed the land")
+	}
+	grow["dry_run"] = false
+	grown := send(http.MethodPost, "admin/terrain/grow", grow, http.StatusOK)
+	now := v.w.Published().Terrain
+	if now.Version() != grown.Version || now.Area != (sim.Area{X: small.X - 25, Y: small.Y, W: small.W + 25, H: small.H}) {
+		t.Fatalf("the land is %+v", now.Area)
+	}
+
+	painted := bytes.Clone(now.Data)
+	for x := small.X - 20; x < small.X-5; x++ {
+		painted[now.Index(x, 40)] = sim.TerrainDirt
+	}
+	saved := send(http.MethodPut, "terrain", map[string]any{"width": now.W, "height": now.H, "data": painted, "base": grown.Version}, http.StatusOK)
+	stored, err := land.Load(t.Context())
+	if err != nil || stored.Version() != saved.Version {
+		t.Errorf("the database has other land than the one with the road (%v)", err)
+	}
+	if at, _ := stored.At(small.X-10, 40); at != sim.TerrainDirt {
+		t.Error("the road on the new land is not stored")
+	}
+
+	send(http.MethodPost, "admin/terrain/undo-grow", map[string]any{"base": saved.Version, "dry_run": true}, http.StatusOK)
+	back := send(http.MethodPost, "admin/terrain/undo-grow", map[string]any{"base": saved.Version}, http.StatusOK)
+	if stored, err = land.Load(t.Context()); err != nil || back.Version != small.Version() || stored.Version() != small.Version() {
+		t.Errorf("after the growth was taken back the land is not the one of before (%v)", err)
+	}
+	admin(false)
+	samePlaces(t, "a growth in the editor", before, v.savedPlaces())
+}
+
 // The database keeps the last growths and forgets older ones, and stores a growth whole or
 // not at all.
 func TestIntegration_LandGrowthRows(t *testing.T) {

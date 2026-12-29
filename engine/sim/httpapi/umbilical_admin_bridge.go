@@ -29,11 +29,12 @@ import (
 // handler's own.
 
 // operatorBridgeKey is the context key of the operator grant. Unexported and
-// set only by umbilicalAdminBridge, so no client input can forge the mark.
+// set only by umbilicalAdminBridge and byOperator (umbilical_terrain.go), so no client
+// input can forge the mark.
 type operatorBridgeKey struct{}
 
 // operatorBridgeGranted reports whether the request came through the
-// umbilical's admin bridge.
+// umbilical's admin bridge or one of its routes for the land.
 func operatorBridgeGranted(ctx context.Context) bool {
 	granted, _ := ctx.Value(operatorBridgeKey{}).(bool)
 	return granted

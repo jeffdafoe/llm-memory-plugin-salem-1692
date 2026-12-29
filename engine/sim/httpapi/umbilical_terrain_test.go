@@ -106,7 +106,13 @@ func (s *landStore) checkpoint(context.Context) error {
 // 51, and a brook in the west at row 60.
 func landServer(t *testing.T) (*Server, *landStore, func(path, body string, want int) map[string]any, func() umbilicalLandDTO) {
 	t.Helper()
-	srv, h := controlServer(t, operatorPerms)
+	return landServerFor(t, operatorPerms, landRoute)
+}
+
+// landServerFor is landServer for somebody with these rights, who uses the routes under base.
+func landServerFor(t *testing.T, perms map[string][]string, base string) (*Server, *landStore, func(path, body string, want int) map[string]any, func() umbilicalLandDTO) {
+	t.Helper()
+	srv, h := controlServer(t, perms)
 	land := &sim.Terrain{Area: sim.StartArea(), Data: land(sim.TerrainLightGrass)}
 	for n := range 30 {
 		land.Data[land.Index(50, land.Y+n)], land.Data[land.Index(51, land.Y+n)] = sim.TerrainDirt, sim.TerrainDirt
@@ -120,7 +126,7 @@ func landServer(t *testing.T) (*Server, *landStore, func(path, body string, want
 	srv.SetLandGrower(store, store.checkpoint)
 	post := func(path, body string, want int) map[string]any {
 		t.Helper()
-		rec := postReq(t, h, landRoute+path, "tok", body)
+		rec := postReq(t, h, base+path, "tok", body)
 		if rec.Code != want {
 			t.Errorf("POST %s %.150s = %d %.300s, want %d", path, body, rec.Code, rec.Body, want)
 		}
@@ -132,7 +138,7 @@ func landServer(t *testing.T) (*Server, *landStore, func(path, body string, want
 	}
 	read := func() umbilicalLandDTO {
 		t.Helper()
-		rec := req(t, h, landRoute, "tok")
+		rec := req(t, h, base, "tok")
 		var out umbilicalLandDTO
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK {
 			t.Fatalf("GET terrain = %d %.200s", rec.Code, rec.Body)
