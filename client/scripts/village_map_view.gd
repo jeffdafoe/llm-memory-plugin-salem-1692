@@ -10,7 +10,6 @@ signal place_pressed(world_pos: Vector2)
 
 const COLOR_INK := Color(0.17, 0.11, 0.06)
 const COLOR_HALO := Color(0.95, 0.90, 0.78, 0.85)
-const COLOR_LINE := Color(0.36, 0.26, 0.15)
 const COLOR_PEN := Color(0.13, 0.16, 0.36)
 ## Design px.
 const NAME_SIZE := 13
@@ -48,6 +47,9 @@ var name_font: Font = null
 var note_font: Font = null
 var pen_color := COLOR_PEN
 
+## Draws the picture, behind the names: only that is worn, and not what is written on it.
+var _ground: Control = null
+var _worn: ShaderMaterial = null
 var _picture: Texture2D = null
 ## Tiles: the north-west one, and how many.
 var _land := Rect2i()
@@ -82,6 +84,15 @@ func _ready() -> void:
     clip_contents = true
     mouse_filter = Control.MOUSE_FILTER_STOP
     texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+    _worn = ShaderMaterial.new()
+    _worn.shader = load("res://scripts/worn_map.gdshader")
+    _worn.set_shader_parameter("noise", load("res://assets/terrain/edge-noise.png"))
+    _ground = Control.new()
+    _ground.show_behind_parent = true
+    _ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    _ground.material = _worn
+    _ground.draw.connect(_draw_ground)
+    add_child(_ground)
     resized.connect(fit)
     mouse_exited.connect(func(): _set_hover(""))
 
@@ -144,6 +155,8 @@ func _settle() -> void:
 func _move() -> void:
     _stale = true
     queue_redraw()
+    if _ground != null:
+        _ground.queue_redraw()
 
 
 ## The tile at a point of this control: at the very edge, and past it, the last one there.
@@ -451,10 +464,6 @@ func _draw() -> void:
             _write()
     if _picture == null:
         return
-    var land := rect_of(Rect2(_land))
-    draw_texture_rect(_picture, land, false)
-    if not land.grow(0.5).encloses(Rect2(Vector2.ZERO, size)):
-        draw_rect(land, COLOR_LINE, false, 1.0)
     for w in _written:
         var base: Vector2 = w["rect"].position + Vector2(0, name_font.get_ascent(w["size"]))
         var ink := HOVER_COLOR if _hover == str(w["thing"]["id"]) else COLOR_INK
@@ -470,6 +479,15 @@ func _draw() -> void:
         draw_set_transform(n["at"], NOTE_SLANT)
         draw_string(note_font, Vector2.ZERO, n["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, n["size"], pen_color)
     draw_set_transform(Vector2.ZERO)
+
+
+func _draw_ground() -> void:
+    if _picture == null:
+        return
+    var land := rect_of(Rect2(_land))
+    _worn.set_shader_parameter("land", Vector4(land.position.x, land.position.y, land.size.x, land.size.y))
+    _worn.set_shader_parameter("sheet", size)
+    _ground.draw_texture_rect(_picture, land, false)
 
 
 # --- the hand on it ---

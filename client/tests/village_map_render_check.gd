@@ -72,6 +72,11 @@ func _start() -> void:
             answered.call(200, PackedStringArray(["x-map-version: " + version]), FileAccess.get_file_as_bytes(_args[1]))
         else:
             answered.call(200, PackedStringArray(), list)
+    # The parchment is not in this repo: "sheet=<story-sheet.png>", else plain paper.
+    _panel.fetch_art = func(answered: Callable) -> void:
+        for word in _args:
+            if word.begins_with("sheet="):
+                answered.call(200, PackedStringArray(), FileAccess.get_file_as_bytes(word.trim_prefix("sheet=")))
     _vp.add_child(_panel)
     _panel.open()
 

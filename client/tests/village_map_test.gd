@@ -33,6 +33,7 @@ const TESTS := [
     "_test_closing_ends_the_request",
     "_test_forget",
     "_test_how_it_closes",
+    "_test_the_torn_sheet",
     "_test_the_scale_of_the_picture",
     "_test_headers",
     "_test_note_words",
@@ -119,6 +120,7 @@ func _fresh() -> void:
     _answers = {"list": _list(LAND), "code": 200, "png_code": 200, "png_version": ""}
     _panel = load("res://scripts/village_map_panel.gd").new()
     _panel.fetch = _engine
+    _panel.fetch_art = func(_answered): pass
     root.add_child(_panel)
     _panel.place_pressed.connect(func(at: Vector2): _pressed.append(at))
 
@@ -556,6 +558,29 @@ func _test_how_it_closes() -> void:
 
 
 # --- small parts ---
+
+## The art of the sheet is not in this repo. Without it the paper is plain, and the map lies
+## at the same place on both.
+func _test_the_torn_sheet() -> void:
+    var asked := [0]
+    var answer := [404, PackedByteArray()]
+    _panel.fetch_art = func(answered: Callable):
+        asked[0] += 1
+        answered.call(answer[0], PackedStringArray(), answer[1])
+    _open(_list(LAND))
+    var where: Rect2 = _panel.view.get_global_rect()
+    _check("plain paper", _panel.sheet.get_theme_stylebox("panel") is StyleBoxFlat, true)
+    _panel.close()
+    answer[0] = 200
+    answer[1] = Image.create(465, 273, false, Image.FORMAT_RGBA8).save_png_to_buffer()
+    _open(_list(LAND))
+    _check("the torn sheet", _panel.sheet.get_theme_stylebox("panel") is StyleBoxTexture, true)
+    _check("the map is where it was", _panel.view.get_global_rect(), where)
+    _panel.close()
+    _open(_list(LAND))
+    _check("asked for until it is there, and then no more", asked[0], 2)
+    _done()
+
 
 func _test_the_scale_of_the_picture() -> void:
     for size in [[260, 204, 8], [512, 512, 4], [724, 724, 2], [1024, 1024, 2], [1024, 100, 4], [10, 10, 8]]:

@@ -17,13 +17,20 @@ const COLOR_PAPER := Color(0.925, 0.863, 0.714)
 const COLOR_PAPER_EDGE := Color(0.62, 0.50, 0.32)
 const COLOR_INK := Color(0.23, 0.165, 0.086)
 const COLOR_INK_HOVER := Color(0.55, 0.13, 0.07)
-const COLOR_LINE := Color(0.36, 0.26, 0.15)
+## The torn sheet under the map, from the private tiles repo as the story window's: "Pixel
+## Parchment UI Kit" by The Bee's Knees (credits scroll). Plain paper until it is there.
+const SHEET_ART := "/tilesets/parchment-ui/story-sheet.png"
+const SHEET_SLICE := {"left": 78.0, "top": 52.0, "right": 30.0, "bottom": 30.0}
+## A little yellower than the art, as the paper of the map is.
+const SHEET_TINT := Color(1.06, 1.05, 0.95)
 ## Design px.
 const GAP := 14.0
-const PAD := 14.0
-const EDGE := 2.0
+## From the edge of the sheet to the map. The torn edge takes some of it.
+const PAD_LEFT := 34.0
+const PAD_RIGHT := 26.0
+const PAD_BOTTOM := 24.0
 const HEAD := 34.0
-const HEAD_GAP := 2.0
+const HEAD_GAP := 8.0
 ## How much higher than the whole map the paper is on a phone held upright.
 const UPRIGHT_ROOM := 1.7
 ## Without a map yet, the sheet has the shape of a new village.
@@ -53,6 +60,8 @@ var word: Label = null
 ## Sends one request: route, then func(code: int, headers: PackedStringArray, body:
 ## PackedByteArray). A test puts its own here.
 var fetch: Callable = _fetch
+var fetch_art: Callable = _fetch_art
+var _has_art := false
 
 var _head: Control = null
 ## The version of the map that the view shows, "" for none.
@@ -80,18 +89,10 @@ func _build() -> void:
 
     sheet = PanelContainer.new()
     sheet.mouse_filter = Control.MOUSE_FILTER_STOP
-    var paper := StyleBoxFlat.new()
-    paper.bg_color = COLOR_PAPER
-    paper.border_color = COLOR_PAPER_EDGE
-    paper.set_border_width_all(int(EDGE))
-    paper.set_content_margin_all(PAD)
-    paper.content_margin_top = HEAD_GAP
-    paper.shadow_color = Color(0, 0, 0, 0.5)
-    paper.shadow_size = 14
-    sheet.add_theme_stylebox_override("panel", paper)
+    _dress_sheet(null)
     add_child(sheet)
     var column := VBoxContainer.new()
-    column.add_theme_constant_override("separation", int(HEAD_GAP))
+    column.add_theme_constant_override("separation", 0)
     sheet.add_child(column)
 
     _head = Control.new()
@@ -122,12 +123,7 @@ func _build() -> void:
     _head.add_child(close_button)
 
     var line := PanelContainer.new()
-    var rule := StyleBoxFlat.new()
-    rule.draw_center = false
-    rule.border_color = COLOR_LINE
-    rule.set_border_width_all(1)
-    rule.set_content_margin_all(1)
-    line.add_theme_stylebox_override("panel", rule)
+    line.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
     line.size_flags_vertical = Control.SIZE_EXPAND_FILL
     column.add_child(line)
     view = MapView.new()
@@ -146,6 +142,30 @@ func _build() -> void:
     line.add_child(word)
 
 
+func _dress_sheet(art: Texture2D) -> void:
+    var paper: StyleBox
+    if art == null:
+        var flat := StyleBoxFlat.new()
+        flat.bg_color = COLOR_PAPER
+        flat.border_color = COLOR_PAPER_EDGE
+        flat.set_border_width_all(2)
+        flat.shadow_color = Color(0, 0, 0, 0.5)
+        flat.shadow_size = 14
+        paper = flat
+    else:
+        var torn := StyleBoxTexture.new()
+        torn.texture = art
+        torn.modulate_color = SHEET_TINT
+        for side in SHEET_SLICE:
+            torn.set("texture_margin_" + side, SHEET_SLICE[side])
+        paper = torn
+    paper.content_margin_left = PAD_LEFT
+    paper.content_margin_right = PAD_RIGHT
+    paper.content_margin_top = HEAD_GAP
+    paper.content_margin_bottom = PAD_BOTTOM
+    sheet.add_theme_stylebox_override("panel", paper)
+
+
 ## The sheet is as large as the screen under the top bar lets it be, in the shape of the
 ## land, so that the map fills it.
 func _lay_out() -> void:
@@ -157,8 +177,8 @@ func _lay_out() -> void:
     _head.custom_minimum_size.y = head
     close_button.offset_left = -head
     var free := Vector2(screen.x - 2.0 * GAP, screen.y - top - 2.0 * GAP)
-    # All of the sheet that is not map: the paper's edge, the head, and the ruled line.
-    var around := Vector2(2.0 * PAD + 2.0, HEAD_GAP + head + HEAD_GAP + PAD + 2.0)
+    # All of the sheet that is not map.
+    var around := Vector2(PAD_LEFT + PAD_RIGHT, HEAD_GAP + head + PAD_BOTTOM)
     var tile := minf((free.x - around.x) / _land.x, (free.y - around.y) / _land.y)
     var map := _land * tile
     if OrientationGuard.is_upright():
@@ -180,7 +200,32 @@ func open() -> void:
     # A map from before stays in sight while the engine is asked if it is still right.
     view.fit()
     opened.emit()
+    _get_art()
     refresh()
+
+
+## Once. It needs no login, and without it the paper is plain.
+func _get_art() -> void:
+    if _has_art:
+        return
+    fetch_art.call(func(code: int, _headers: PackedStringArray, png: PackedByteArray) -> void:
+        var img := Image.new()
+        if _has_art or code != 200 or img.load_png_from_buffer(png) != OK:
+            return
+        _has_art = true
+        _dress_sheet(ImageTexture.create_from_image(img)))
+
+
+func _fetch_art(answered: Callable) -> void:
+    var http := HTTPRequest.new()
+    http.accept_gzip = false
+    http.timeout = 30.0
+    add_child(http)
+    http.request_completed.connect(func(result: int, code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
+        http.queue_free()
+        answered.call(code if result == HTTPRequest.RESULT_SUCCESS else 0, headers, body))
+    if http.request(VillageApi.api_base + SHEET_ART) != OK:
+        http.queue_free()
 
 
 ## main.gd also calls this on logout.
