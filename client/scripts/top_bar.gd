@@ -15,6 +15,7 @@ signal inventory_toggle_requested(icon_rect: Rect2)
 signal wake_pressed
 
 const GameMenuScript := preload("res://scripts/game_menu.gd")
+const NameTurnsScript := preload("res://scripts/name_turns.gd")
 
 ## The layer main.gd puts the bar on: above the room window (2), whose dimming
 ## fills the screen and takes every press under it, and below the talk panel
@@ -25,6 +26,9 @@ const LAYER := 3
 var menu: Control = null
 
 var title_label: Label = null
+## On the name: the pictures of what is new for the player take turns with it, and
+## a press there opens "For your attention" (LLM-1642). main.gd listens to it.
+var name_turns: Button = null
 ## Pack and Menu: a glyph and its word, the glyph alone on a phone held upright.
 var pack_button: Button = null
 var menu_button: Button = null
@@ -165,6 +169,9 @@ func _ready() -> void:
     title_label = _text_label("", 26, COLOR_TEXT)
     title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     hbox.add_child(title_label)
+    name_turns = NameTurnsScript.new()
+    # From the edge of the screen to a little past the name.
+    name_turns.lie_on(title_label, 12.0, 12.0)
 
     # Right side container
     _right_box = HBoxContainer.new()

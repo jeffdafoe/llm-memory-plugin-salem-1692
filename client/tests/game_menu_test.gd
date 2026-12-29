@@ -32,6 +32,7 @@ const TESTS := [
     "_test_standing_reaches_the_menu",
     "_test_editor_leaves_the_menu_alone",
     "_test_the_night_watch_is_for_those_who_are_named",
+    "_test_for_your_attention",
 ]
 
 const STORY := {"standing": 10, "rank": {"id": "stranger", "name": "Stranger", "at": 0},
@@ -414,12 +415,13 @@ func _test_phone_sizes() -> void:
     _build_bar()
     _menu.set_clothes_visible(true)
     _menu.set_night_watch_visible(true)
+    _menu.set_attention(true, 3)
     _menu.set_character_name("Goodwife Temperance Whitcombe of the Marsh")
     _menu.set_story(STORY)
     _menu.toggle()
     for i in 3:
         await process_frame
-    for row in [_menu.clothes_row, _menu.night_watch_row, _menu.sound_row, _menu.credits_row, _menu.logout_row]:
+    for row in [_menu.attention_row, _menu.clothes_row, _menu.night_watch_row, _menu.sound_row, _menu.credits_row, _menu.logout_row]:
         _check("a row is a finger high", row.size.y, 88.0)
     var panel: Control = _menu.ui_panel()
     _check("under the bar", panel.get_global_rect().position.y, _guard.top_bar_height() + 6.0)
@@ -555,4 +557,29 @@ func _test_the_night_watch_is_for_those_who_are_named() -> void:
         await process_frame
     await _click(_centre(_menu.night_watch_row))
     _check("pressed: the menu closes and says so", [_menu.visible, opened[0]], [false, 1])
+    _done()
+
+
+## LLM-1642: its place in the menu, and the number at the right end of the row.
+func _test_for_your_attention() -> void:
+    _check("no list: no row", _menu.attention_row.visible, false)
+    _menu.set_attention(true, 0)
+    _check("nothing waits: the row, no number", [_menu.attention_row.visible, _menu.attention_count.text], [true, ""])
+    _menu.set_attention(true, 12)
+    _menu.set_clothes_visible(true)
+    _menu.set_story({"mission": {"title": "A Fire of Your Own"}})
+    _menu.toggle()
+    for i in 3:
+        await process_frame
+    var tops: Array = [_menu.sound_row, _menu.name_label, _menu.story_row, _menu.attention_row, _menu.clothes_row].map(
+        func(c: Control) -> float: return c.get_global_rect().position.y)
+    var sorted := tops.duplicate()
+    sorted.sort()
+    _check("under the story's step, over the clothes", tops, sorted)
+    var number: Rect2 = _menu.attention_count.get_global_rect()
+    _check("the number is at the right end", [_menu.attention_count.text, _menu.attention_row.get_global_rect().end.x - number.end.x], ["12", 12.0])
+    var heard := [0]
+    _menu.attention_pressed.connect(func(): heard[0] += 1)
+    await _click(_centre(_menu.attention_row))
+    _check("it asks for the list, and the menu is out of its way", [heard[0], _menu.visible], [1, false])
     _done()
