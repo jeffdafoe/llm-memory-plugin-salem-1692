@@ -40,6 +40,10 @@ type seenMap struct {
 	}
 }
 
+// houseAsset is "House North (Small)" of the starter village. Not any asset of the category
+// "structure" would do: the tent is one too, and the map leaves camps out (LLM-1647).
+const houseAsset sim.AssetID = "177028b2-e591-4725-9d6d-e321c9f8d589"
+
 // Two real engines and the real coordinator: each village has its own map there, with a new
 // building after the next question, and also when the village is away (LLM-1612).
 func TestMapsOfTwoVillages(t *testing.T) {
@@ -86,19 +90,13 @@ func TestMapsOfTwoVillages(t *testing.T) {
 			return false, err
 		}
 		w.Terrain = grown
-		for id, a := range w.Assets {
-			if a.Category != "structure" {
-				continue
-			}
-			made, err := sim.CreateVillageObject(id, 16, 16, "", "the test").Fn(w)
-			if err != nil {
-				return false, err
-			}
-			house := made.(sim.CreateObjectResult).Object.ID
-			_, err = sim.SetVillageObjectDisplayName(house, "Goody <b>Nurse & Son").Fn(w)
-			return true, err
+		made, err := sim.CreateVillageObject(houseAsset, 16, 16, "", "the test").Fn(w)
+		if err != nil {
+			return false, err
 		}
-		return false, fmt.Errorf("no house in the catalog")
+		house := made.(sim.CreateObjectResult).Object.ID
+		_, err = sim.SetVillageObjectDisplayName(house, "Goody <b>Nurse & Son").Fn(w)
+		return true, err
 	})
 	if seen := see(beverly); seen.Map.Version != first.Map.Version {
 		t.Error("a map that is not old was asked for")
