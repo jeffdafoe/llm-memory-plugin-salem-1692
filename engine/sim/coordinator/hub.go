@@ -56,6 +56,18 @@ type limits struct {
 	// for that no longer than mapOpen. A village is asked for its map once in mapPause at most,
 	// and mapRetry after a failure when nobody opens it. mapStore is how long the database has.
 	mapOld, mapOpen, mapPause, mapRetry, mapStore time.Duration
+	// requests is how many villages may wait for an approval, and requestsFrom how many of them
+	// from one address. One that has not asked again for requestKept is forgotten, and one that
+	// has not for requestIdle gives way when there is no room.
+	requests, requestsFrom   int
+	requestKept, requestIdle time.Duration
+	// reachEvery is how often a connected village is looked for at its address, reachAgain how
+	// long after a failure, and reachShut how long it must fail until its roads are shut.
+	// reachAsker is the wait after a failure of a village that asks to join.
+	reachEvery, reachAgain, reachShut, reachAsker time.Duration
+	// Two looks at one member are reachPause apart, and two for requests from one address
+	// reachSource.
+	reachPause, reachSource time.Duration
 }
 
 var defaultLimits = limits{
@@ -67,6 +79,9 @@ var defaultLimits = limits{
 	villages: 5 * time.Second,
 	wishCost: 60, wishBurst: 600, wishWrite: 10 * time.Second, wishRetry: 10 * time.Second,
 	mapOld: 24 * time.Hour, mapOpen: 8 * time.Second, mapPause: 10 * time.Second, mapRetry: 10 * time.Minute, mapStore: 10 * time.Second,
+	requests: 50, requestsFrom: 3, requestKept: time.Hour, requestIdle: 10 * time.Minute,
+	reachEvery: time.Hour, reachAgain: 5 * time.Minute, reachShut: 15 * time.Minute, reachAsker: 10 * time.Minute,
+	reachPause: time.Minute, reachSource: 20 * time.Second,
 }
 
 type hub struct {
@@ -88,6 +103,7 @@ type hub struct {
 	// wishWake has room for one value: "there may be wishes to store".
 	wishWake chan struct{}
 	mapping
+	requesting // see requests.go
 }
 
 type village struct {
@@ -102,6 +118,10 @@ type village struct {
 	refusal   *wire.Refusal
 	refusedAt time.Time
 	travels   travels // what it said last of who travels
+	// says is the address that the engine gave at its last login, "" from an older one, and
+	// reach is whether it is really at VillageRow.Address (reach.go).
+	says  string
+	reach reach
 	wishing
 	mapped
 }
@@ -166,7 +186,7 @@ type waitingMessage struct {
 }
 
 func newHub(l limits) *hub {
-	return &hub{limits: l, villages: map[int64]*village{}, roads: map[int64]*road{}, diary: newDiary(), wishWake: make(chan struct{}, 1), mapping: newMapping()}
+	return &hub{limits: l, villages: map[int64]*village{}, roads: map[int64]*road{}, diary: newDiary(), wishWake: make(chan struct{}, 1), mapping: newMapping(), requesting: newRequesting()}
 }
 
 // install brings the hub in line with the database.
@@ -183,13 +203,20 @@ func (h *hub) install(t Tables) {
 			v = &village{}
 			h.villages[row.Row] = v
 		} else {
+			hold := row.Hold
 			row.LastRun = v.LastRun // the database has it from up to a minute ago
+			if hold.After(row.Hold) {
+				row.Hold = hold // but only the database knows of its own restore
+			}
 		}
 		if row.VillageID == "" && row.KeyHash != nil && bytes.Equal(row.KeyHash, v.KeyHash) {
 			// The tables may be from just before the first login stored the id. The next
 			// refresh, for that change, has it. With another key the row may be from a
 			// restored database, and then it is right.
 			row.VillageID = v.VillageID
+		}
+		if row.Address != v.Address || row.Own != v.Own || !bytes.Equal(row.KeyHash, v.KeyHash) {
+			v.reach = reach{notBefore: v.reach.notBefore} // what was found was about another address or key, or does not matter any more
 		}
 		v.VillageRow = row
 		if l := v.link; l != nil && (!bytes.Equal(l.keyHash, row.KeyHash) || row.VillageID != l.id) {
@@ -222,6 +249,7 @@ func (h *hub) install(t Tables) {
 	}
 	h.roads = roads
 	h.installWishes(t)
+	h.installRequests(t)
 	for _, v := range h.villages {
 		h.judge(v.link) // the other villages may be others now
 		h.settle(v)

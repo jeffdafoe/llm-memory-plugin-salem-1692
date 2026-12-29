@@ -1,7 +1,6 @@
-// Package coordinator is the service that connects villages (LLM-1543). It knows who was
-// invited and which villages have a road, tells each village which of its roads are open,
-// and relays messages. It is the only one of its kind, and runs on our server; a village
-// needs none to run.
+// Package coordinator is the service that connects villages (LLM-1543). It knows who may
+// connect and which villages have a road, tells each village which of its roads are open,
+// and relays messages. Anybody can run one; a village needs none to run.
 //
 //   - wire: the messages.
 //   - store.go, stamp.go: the database, the commands' changes, and a restored backup.
@@ -14,6 +13,8 @@
 //   - umbilical_watch.go: the routes for the last three.
 //   - wishes.go: the list of the villages, and the roads that their signs make.
 //   - maps.go, umbilical_maps.go: the last map of each village.
+//   - requests.go, reach.go: villages that ask to join, and whether a village is at its address.
+//   - local.go: what the commands on the server ask of the running service.
 //
 // Its owner may read what goes through it, but it writes no message down, neither in the
 // database nor in the log. The limits are there because another village may be broken
@@ -52,10 +53,12 @@ type Server struct {
 	// each minute at most. Both are under the hub's lock.
 	strangers    int
 	strangersLog time.Time
+
+	outside *http.Client // for the addresses of the villages (reach.go)
 }
 
 func NewServer(store *Store) *Server {
-	return &Server{store: store, hub: newHub(defaultLimits)}
+	return &Server{store: store, hub: newHub(defaultLimits), outside: newOutside(dialPublic)}
 }
 
 // Serve runs until ctx ends.
@@ -84,6 +87,16 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	go func() {
 		defer close(maps)
 		s.keepMaps(ctx)
+	}()
+	reaching := make(chan struct{})
+	go func() {
+		defer close(reaching)
+		s.keepReaching(ctx)
+	}()
+	local := make(chan struct{})
+	go func() {
+		defer close(local)
+		s.serveLocal(ctx)
 	}()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /link", s.handleLink)
@@ -118,6 +131,8 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	<-minutes
 	<-wishes
 	<-maps
+	<-reaching
+	<-local
 	// With the ends of the connections. It waits only as long as one write may take.
 	_ = s.hub.writeDiary(context.Background(), s.store.pool)
 	return err
@@ -146,6 +161,7 @@ func (s *Server) minute(ctx context.Context) {
 	h.mu.Lock()
 	h.journeys() // or a difference would begin only when somebody looks
 	h.endTexts(false)
+	h.forgetRequests(h.diary.now())
 	h.mu.Unlock()
 }
 
@@ -224,6 +240,7 @@ type login struct {
 	row     VillageRow // the village's row when the login began
 	keyHash []byte
 	id      string
+	address string // where the village says that it is played; "" from an older engine
 	report  wire.Report
 	old     *link // the connection that the village has already, or nil
 }
@@ -257,7 +274,7 @@ func (s *Server) check(r *http.Request) (login, *wire.Refusal) {
 	in := login{}
 	in.keyHash, _ = wire.HashKey(key) // nil for a key of a wrong shape, which nobody has
 	id, idErr := villagename.ParseID(r.Header.Get(wire.HeaderVillageID))
-	in.id = id
+	in.id, in.address = id, r.Header.Get(wire.HeaderAddress)
 	reportErr := json.Unmarshal([]byte(r.Header.Get(wire.HeaderReport)), &in.report)
 
 	h := s.hub
@@ -272,6 +289,20 @@ func (s *Server) check(r *http.Request) (login, *wire.Refusal) {
 		}
 	}
 	v := in.village
+	if v == nil && in.address != "" && in.keyHash != nil {
+		no := func(reason, message string) (login, *wire.Refusal) {
+			return in, &wire.Refusal{Refused: reason, Message: message}
+		}
+		switch {
+		case r.Header.Get(wire.HeaderProtocol) != wire.Protocol:
+			return no(wire.Version, "the coordinator speaks version "+wire.Protocol)
+		case idErr != nil:
+			return no(wire.BadRequest, "the village id is not a UUID")
+		case reportErr != nil:
+			return no(wire.BadRequest, "the report of the village is not the JSON that it should be")
+		}
+		return in, h.asksToJoin(in, source(r.Header.Get("X-Real-IP")), h.diary.now())
+	}
 	if v == nil {
 		h.diary.happened(eventRefused, "", "", wire.WrongKey, "a login without a valid key")
 		s.strangers++
@@ -366,6 +397,12 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, in login) (*lin
 	h.diary.happened(eventConnected, v.Name, "", "", "")
 	h.diary.count(v, numConnections, 1)
 	v.VillageID = in.id // an older refresh may have taken it away again
+	v.says = in.address
+	if v.says == "" {
+		v.reach = reach{notBefore: v.reach.notBefore} // an older engine does not know the question
+	}
+	v.reach.again = true // what was found before counts until then
+	h.wakeReach()
 	v.refusal = nil
 	log.Printf("coordinator: %s is connected", v.Name)
 	h.seen(l)

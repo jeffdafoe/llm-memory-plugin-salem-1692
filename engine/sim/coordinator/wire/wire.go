@@ -6,7 +6,8 @@
 // HTTP status and a Refusal. After that both sides send JSON text frames: a village Send,
 // and Reported when its report changes; the coordinator Roads, Message and Refused. The
 // coordinator can also ask a village something: a Question, and an Answer to it (LLM-1604).
-// And they agree about which roads there are: Villages and Wishes (wishes.go).
+// And they agree about which roads there are: Villages and Wishes (wishes.go). How a village
+// asks to join is in join.go.
 //
 // What the relay promises: a frame that it took is delivered at most once, to the village
 // it was for, with the true sender. Frames from one connection to another keep their
@@ -127,6 +128,8 @@ const ReportCost = Rate
 type Refusal struct {
 	Refused string `json:"refused"`
 	Message string `json:"message"`
+	// Code is for Waiting: the two owners compare it (join.go).
+	Code string `json:"code,omitempty"`
 }
 
 // The types of the frames.

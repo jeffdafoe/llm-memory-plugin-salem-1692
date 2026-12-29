@@ -361,6 +361,8 @@ jobs:
                   wait_for 120 says salem-engine 'village link: connected to the coordinator, 0 roads'
                   id="$(sudo -u postgres psql -d salem -tAc "SELECT value FROM setting WHERE key = 'village_id'")"
                   sudo salem-coordinator list | tee /dev/stderr | grep -E "^Beverly +valid +$id .* connected for "
+                  sudo salem-coordinator requests | grep '^CODE ' # over the socket file of the service
+                  test "$(sudo stat -c '%a %U' /var/lib/salem-coordinator/sock)" = '600 salem-coordinator'
 
                   # That deploy built the coordinator again and did not restart it.
                   test "$(pid)" = "$before"

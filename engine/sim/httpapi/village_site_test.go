@@ -120,6 +120,8 @@ func TestCoordinatorSite(t *testing.T) {
 		}
 		req.Header.Set("Authorization", "Bearer key")
 		req.Header.Set("X-Village-Report", "{}")
+		req.Header.Set("X-Village-Address", "https://village.example.com")
+		req.Header.Set("X-Real-IP", "192.0.2.1") // a lie
 		req.Header.Set("Connection", "Upgrade")
 		req.Header.Set("Upgrade", "websocket")
 		resp, err := http.DefaultClient.Do(req)
@@ -145,7 +147,7 @@ func TestCoordinatorSite(t *testing.T) {
 	if !ok {
 		t.Fatal("/link was not passed on")
 	}
-	for name, want := range map[string]string{"Authorization": "Bearer key", "X-Village-Report": "{}", "Connection": "upgrade", "Upgrade": "websocket"} {
+	for name, want := range map[string]string{"Authorization": "Bearer key", "X-Village-Report": "{}", "X-Village-Address": "https://village.example.com", "X-Real-IP": "127.0.0.1", "Connection": "upgrade", "Upgrade": "websocket"} {
 		if value := headers.(http.Header).Get(name); value != want {
 			t.Errorf("%s: %q, want %q", name, value, want)
 		}
@@ -188,7 +190,7 @@ func TestCoordinatorSiteWithUmbilical(t *testing.T) {
 	for _, path := range []string{
 		"/", "/states", "/apis", "/api/", "/llm/", "/llm/admin/agents", "/llm/admin/loginx", "/v1/admin/login", "/api/states", "/api/overviewx", "/api/overview/", "/api/villages", "/api/villages/drop", "/api/messages/", "/api/messages/text", "/api/event",
 		"/api/../states", "/api/%2e%2e/states", "/api/overview/../../states", "/api//../states", "/api/%2E%2E%2Fstates",
-		"/api/map-png", "/api/map.png/../../states",
+		"/api/map-png", "/api/map.png/../../states", "/api/requests/", "/api/requests/all", "/requests", "/decide",
 	} {
 		if status := send(path, ""); status != http.StatusNotFound {
 			t.Errorf("%s = %d, want 404", path, status)
@@ -203,6 +205,7 @@ func TestCoordinatorSiteWithUmbilical(t *testing.T) {
 		"/api/travelers", "/api/messages?a=Salem&b=Beverly", "/api/messages/texts", "/api/events?village=Old%20Town&before=7-1", "/api/daily?days=7",
 		"/api/maps", "/api/map?village=Old%20Town", "/api/map.png?village=Old%20Town&version=7f",
 		"/api/villages/invite", "/api/villages/rekey", "/api/villages/address", "/api/villages/revoke", "/api/roads/join", "/api/roads/part",
+		"/api/requests", "/api/requests/approve", "/api/requests/refuse",
 	} {
 		if status := send(path, "{}"); status != http.StatusOK {
 			t.Errorf("%s = %d, want 200", path, status)
