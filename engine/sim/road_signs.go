@@ -300,8 +300,10 @@ func SetRoadSign(id VillageObjectID, villageIDs []string, move bool, now time.Ti
 				return nil, fmt.Errorf("%w: %s is named twice", ErrBadSignVillages, village)
 			}
 			// Where one of our signs leads already, one may lead further. Or nobody could take
-			// another village off that sign, or move it.
-			if _, listed := list[village]; list != nil && !listed && len(w.signsTo(village)) == 0 {
+			// another village off that sign, or move it. And a village to which a road is open is
+			// there, also when the list with it comes some seconds later.
+			_, listed := list[village]
+			if list != nil && !listed && len(w.signsTo(village)) == 0 && !w.roadTo(w.neighbors.now.Load(), village).open {
 				return nil, &UnknownVillageError{village}
 			}
 			leads = append(leads, village)

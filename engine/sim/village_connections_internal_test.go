@@ -132,6 +132,14 @@ func TestASignAsksForARoad(t *testing.T) {
 	if _, err := set("two", revoked); !errors.As(err, &unknown) || unknown.VillageID != revoked {
 		t.Errorf("a revoked village with a road: %v", err)
 	}
+	// The road to a new village can be open before the list has it.
+	const early = "00000000-0000-4000-8000-0000000000fc"
+	w.SetVillageRoads([]VillageRoad{{VillageID: early, Name: "Ipswich", Open: true, Session: "s"}}, true)
+	for _, to := range [][]string{{early}, nil} {
+		if _, err := set("two", to...); err != nil {
+			t.Errorf("an open road, and the list is not there yet: %v", err)
+		}
+	}
 	w.SetVillageRoads(nil, true)
 	// What the sign has already may stay beside a new one, and go to another sign.
 	for _, to := range []VillageObjectID{"two", "one"} {
@@ -151,6 +159,7 @@ func TestASignAsksForARoad(t *testing.T) {
 	// Ten seconds later it is all the same, and the list itself did not come in.
 	w.settleRoads(now.Add(10 * time.Second))
 	delete(w.KnownVillages, revoked)
+	delete(w.KnownVillages, early)
 	if len(w.KnownVillages) != 3 || w.VillageObjects["two"].DisplayName != "Beverly road" {
 		t.Errorf("known: %+v", w.KnownVillages)
 	}
