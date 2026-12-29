@@ -33,8 +33,10 @@ func lie_on(name_label: Label, left: float, right: float) -> void:
     tooltip_text = "For your attention"
     for state in ["normal", "hover", "pressed", "disabled", "focus"]:
         add_theme_stylebox_override(state, StyleBoxEmpty.new())
+    # As high as the bar, for a finger; the words stay in its middle.
+    name_label.size_flags_vertical = Control.SIZE_FILL
     name_label.add_child(self)
-    set_anchors_preset(Control.PRESET_FULL_RECT)
+    set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     offset_left = -left
     offset_right = right
     name_label.resized.connect(_place)
@@ -55,7 +57,8 @@ func set_kinds(kinds: Array) -> void:
     for kind in kinds:
         _icons.append(_icon(str(kind)))
     if not visible:
-        _time = 0.0
+        # In the middle of the name's turn, as it stands there now.
+        _time = SLOT * 0.5
     visible = true
     set_process(true)
     _place()
@@ -91,8 +94,7 @@ func _place() -> void:
 
 
 func _process(delta: float) -> void:
-    _time = fposmod(_time + delta, round_seconds())
-    pose(_time)
+    pose(fposmod(_time + delta, round_seconds()))
 
 
 ## One whole round, in seconds.
@@ -100,8 +102,9 @@ func round_seconds() -> float:
     return SLOT * (_icons.size() + 1)
 
 
-## t seconds into a round. The name comes first.
+## Go to t seconds into a round. The name comes first.
 func pose(t: float) -> void:
+    _time = t
     if _icons.is_empty():
         return
     # The name's own colour fades and not its children: self_modulate.
