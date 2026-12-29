@@ -94,6 +94,9 @@ const CREDITS := [
         ["Igino Marini", "https://fonts.google.com/specimen/IM+Fell+English", [
             [["IM Fell English", "https://fonts.google.com/specimen/IM+Fell+English"], ["IM Fell Great Primer SC", "https://fonts.google.com/specimen/IM+Fell+Great+Primer+SC"]],
         ]],
+        ["Kimberly Geswein", "https://fonts.google.com/specimen/La+Belle+Aurore", [
+            [["La Belle Aurore", "https://fonts.google.com/specimen/La+Belle+Aurore"]],
+        ]],
         ["Lucide", "https://lucide.dev/", [
             [["icons", "https://lucide.dev/"]],
         ]],

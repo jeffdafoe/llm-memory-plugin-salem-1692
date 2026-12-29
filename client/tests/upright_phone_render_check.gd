@@ -267,7 +267,7 @@ const PACK_ITEMS := [
     {"item_kind": "bread", "display_label": "Bread", "quantity": 2, "category": "food", "actions": ["eat"]},
     {"item_kind": "duck_pendant", "display_label": "Duck pendant", "quantity": 1, "category": "charm", "actions": ["wear"]},
     {"item_kind": "lantern", "display_label": "Horn lantern", "quantity": 1, "category": "tool", "actions": ["light"]},
-    {"item_kind": "tent", "display_label": "Tent — pitched by the Inn", "quantity": 0, "pitched": true, "actions": ["strike"]},
+    {"item_kind": "tent", "display_label": "Tent — pitched by the Inn", "quantity": 0, "pitched": true, "uncounted": true, "actions": ["strike"]},
     {"item_kind": "parchment", "display_label": "Parchment", "quantity": 3, "category": "writing"},
 ]
 var _pack_box: Control = null

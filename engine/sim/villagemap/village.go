@@ -23,7 +23,7 @@ import (
 
 // look goes into the version of every map. Raise it when draw.go changes how the same
 // village looks, so that a kept picture with the old look is not taken for a current one.
-const look = 2
+const look = 3
 
 // Rect is a part of the map in tiles. X and Y are its north-west tile. Tiles are counted
 // from world (0,0), as everywhere (sim.TilePos), so west and north of it they are negative.
@@ -86,6 +86,9 @@ type Thing struct {
 	Kind Kind   `json:"kind"`
 	Area Rect   `json:"area"`
 	Door *Tile  `json:"door,omitempty"` // nil when it has none
+	// Home is a building where people only live: no shop, workshop, farm or public house.
+	// When a map has not room for all names, these can wait.
+	Home bool `json:"home,omitempty"`
 	// LeadsTo is where the road of a sign leads (LLM-1545), and Note is the place on the
 	// map for "to Beverly": where that road leaves the land, or the sign's own tile. The
 	// words are not in the picture; whoever shows the map writes them. Both are left out

@@ -41,6 +41,8 @@ type VillageMapDTO struct {
 	// Version changes when the land or something on it does, and not with the choices or
 	// when people walk. Who has a picture with this version does not need a new one.
 	Version string `json:"version"`
+	// Village is what the village is called now, for the title of the map.
+	Village string `json:"village"`
 	MapW    int    `json:"map_w"`
 	MapH    int    `json:"map_h"`
 	// The number of the north-west tile, as in TerrainDTO.
@@ -66,6 +68,7 @@ type VillageMapPersonDTO struct {
 // villageMap is what one request asks for.
 type villageMap struct {
 	village *villagemap.Village
+	name    string // of the village
 	options villagemap.Options
 	picture villagemap.Picture
 	people  []VillageMapPersonDTO
@@ -87,6 +90,7 @@ func (s *Server) readVillageMap(w http.ResponseWriter, r *http.Request) (m villa
 		writeError(w, http.StatusServiceUnavailable, "the village is not ready yet")
 		return m, false
 	}
+	m.name = sim.VillageNameOr(snap.VillageName)
 	m.village, err = villagemap.FromVillage(snap.Terrain, snap.Assets, snap.VillageObjects, snap.Structures, snap.KnownVillages)
 	if errors.Is(err, villagemap.ErrNoLand) {
 		writeError(w, http.StatusServiceUnavailable, err.Error())
@@ -119,6 +123,7 @@ func (s *Server) handleVillageMap(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, VillageMapDTO{
 		ContractVersion: ContractVersion,
 		Version:         m.village.Version(),
+		Village:         m.name,
 		MapW:            land.W,
 		MapH:            land.H,
 		FirstX:          land.X,
