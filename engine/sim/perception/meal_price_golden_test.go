@@ -136,7 +136,9 @@ func TestMealAskOnTheCooksLine(t *testing.T) {
 
 // TestMealAskYieldsToALoss: a sale above the village price can still lose coin
 // over the week's real totals (one very cheap batch). The ask that stops a loss
-// wins, and the two never share a line.
+// wins on the cook's line, and the other two readers leave the price alone with
+// it: the buyer still reads what he last paid, and a barter offer is weighed at
+// the price she is told to hold.
 func TestMealAskYieldsToALoss(t *testing.T) {
 	snap := dearPorridge(20)
 	book := sim.NewRingBuffer[sim.PriceObservation](8)
@@ -148,8 +150,14 @@ func TestMealAskYieldsToALoss(t *testing.T) {
 	book.Push(sim.PriceObservation{BuyerID: "malcolm", Amount: 5, Qty: 1, Consumers: 1, At: at})
 	snap.PriceBook[sim.PriceBookKey{SellerID: "hannah", Item: "porridge"}] = book
 	line := waresLine(t, snap, "Porridge")
-	if !strings.Contains(line, "or more at your counter") || strings.Contains(line, "coins each at your counter") {
+	if !strings.HasSuffix(line, " — ask 5 coins or more at your counter.") || strings.Contains(line, "coins each at your counter") {
 		t.Errorf("want the loss ask alone:\n%s", line)
+	}
+	if text, coins := buyerPriceHint(snap, "malcolm", "hannah", "porridge", "ask the seller"); text != "~5 coins" || coins != 5 {
+		t.Errorf("buyer's hint = %q, %d; want the 5 he last paid", text, coins)
+	}
+	if got := offerItemUnitWorth(snap, "hannah", "porridge"); got != 5 {
+		t.Errorf("barter worth = %d, want the 5 she is told to hold", got)
 	}
 }
 

@@ -100,7 +100,11 @@ func wholesaleAskUnit(vp villagePrice, wholesale, retail, makingsUnit, lastUnit 
 // mealPriceUnit is what a meal ought to fetch at this cook's counter, in whole
 // coins (LLM-1650): the village price, but never under what a serving's makings
 // cost the cook, rounded up. 0 means there is no such price: pricing is not live,
-// the good is not a meal eaten on the spot, or the seller does not cook it.
+// the good is not a meal eaten on the spot, the seller does not cook it, or his
+// week's sales of it really lost him coin. That last one is the loss verdict of
+// the wares cue (makingsMarginBelowCost), whose own ask pushes the price up; the
+// test sits here so that the cook's line, the buyer's cue and a barter offer all
+// leave the price alone together.
 //
 // It is the one figure both sides of the counter read when a meal has been going
 // for more than this. Without it neither side could bring a price down: the
@@ -121,6 +125,12 @@ func mealPriceUnit(snap *sim.Snapshot, sellerID sim.ActorID, item sim.ItemKind) 
 	}
 	unit := vp.Unit
 	if cost := producedMakingsCost(snap, sellerID, snap.Recipes[item]); cost.known() {
+		// coins per unit sold < real batch cost / batch size, multiplied out (int64
+		// so a corrupt huge figure cannot wrap around).
+		units, coins := sellerRecentSales(snap, sellerID, item, restockSalesWindow)
+		if units > 0 && int64(coins)*int64(cost.Qty) < int64(cost.Real)*int64(units) {
+			return 0
+		}
 		unit = max(unit, (cost.Batch+cost.Qty-1)/cost.Qty)
 	}
 	return unit

@@ -185,7 +185,7 @@ type TradeValueItem struct {
 	// here that lowers a price: set for a meal the actor cooks when his usual sale
 	// is above mealPriceUnit (market_price.go), and 0 otherwise. Render then leaves
 	// RecentUnit out, because the model holds to its own last price when it is shown
-	// one. Never set together with MakingsAskUnit: a real loss wins.
+	// one. Never set together with MakingsAskUnit: mealPriceUnit is 0 on a real loss.
 	MealAskUnit int
 
 	// MakingsMargin is the produce-side sibling of AtOrBelowCost (LLM-475): the
@@ -561,10 +561,8 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		// LLM-1650: the ask that brings a dear meal down (see the MealAskUnit field
 		// comment). recentUnit is already cleared for a wholesale good.
 		mealAskUnit := 0
-		if makingsAskUnit == 0 {
-			if unit := mealPriceUnit(snap, actorID, item); unit > 0 && recentUnit > unit {
-				mealAskUnit = unit
-			}
+		if unit := mealPriceUnit(snap, actorID, item); unit > 0 && recentUnit > unit {
+			mealAskUnit = unit
 		}
 		// The verdict and the price on the line can disagree (see the MakingsMargin
 		// field comment). After the ask above, which acts on the real loss. The price
