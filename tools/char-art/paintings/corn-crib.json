@@ -1,0 +1,13 @@
+{
+ "model": "google/gemini-nano-banana-3",
+ "aspect_ratio": "4:3",
+ "painted": "2026-12-29",
+ "corn-crib": {
+  "prompt": "The attached picture is a small game sprite, enlarged. It is a corn crib on a farm in New England in 1692: a low open-fronted shed on short posts with flat stones on them, a roof of split wooden shingles, a big heap of golden ears of corn inside, a few of them dark red, held in by two boards at the front, four braids of dried corn hanging under the eaves, and a pale painted board in the middle of the eaves with one ear of corn on it. Paint this shed again as a slightly funny caricature that suits big-headed cartoon animals: the same parts in the same places, but the roof sags a little in the middle like an old hat, the posts are short and stout, the ears of corn are fewer and much larger, and the painted sign hangs a little crooked. One look must say: this shed is full of corn. The ears of corn are large, plump and rounded, with rows of kernels hinted at and some green-yellow husk, clearly golden against the dark inside. Seen straight from the front and slightly above, exactly level and symmetrical, not turned, no side wall to be seen. A smooth hand-painted storybook illustration in broad flat tones with a dark brown outline, soft light from the upper left, large clear shapes that still read when the picture is shrunk to 100 pixels wide. Not pixel art, no blocky pixels, not a photograph, not 3D. Transparent background: no ground, no grass, no snow, no cast shadow, no people, no animals, no letters, no words, no border. ",
+  "like": "our own hand-pixelled crib, enlarged on grey"
+ },
+ "corn-crib-empty": {
+  "prompt": "Paint the attached picture again exactly as it is, with one change: the shed is empty. All the corn is gone: no heap, no ears of corn inside, and no braids of corn hanging under the eaves. One sees the bare dark back wall of upright boards, the four empty nails or hooks under the eaves, and the bare floor with only a few dry scraps of husk on it. Everything else stays exactly the same and in exactly the same place: the sagging shingle roof, the crooked sign with the painted ear of corn, the corner posts, the two front boards with their nails, the short stout posts and the flat stones, the size, the colours, the outline and the light. Straight from the front. Transparent background: no ground, no shadow, no other objects, no text, no border.",
+  "like": "corn-crib, on grey"
+ }
+}

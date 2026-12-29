@@ -1,5 +1,5 @@
 """Pack the animals of the night watch and the boy (LLM-1622: target/deer.py, field.py,
-duck.py, boy.py, yard.py, corn.py) into one sheet, each different picture once and cut to its edges, and write the table
+duck.py, boy.py, yard.py, corn.py, crib.py) into one sheet, each different picture once and cut to its edges, and write the table
 that says where they are:
 
     python tools/char-art/nightpack.py
@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.join(HERE, "target"))
 import animals as A  # noqa: E402
 import boy as B      # noqa: E402
 import corn as N     # noqa: E402
+import crib as R     # noqa: E402
 import deer as D     # noqa: E402
 import duck as K     # noqa: E402
 import field as F    # noqa: E402
@@ -92,8 +93,8 @@ def corn(kind):
 def crib(snow):
     moves = {}
     for full in range(5):
-        moves["fill%d" % full] = still(N.crib(full, snow))
-        moves["fill%d_shakes" % full] = N.crib_shakes(full, snow)
+        moves["fill%d" % full] = still(R.crib(full, snow))
+        moves["fill%d_shakes" % full] = R.crib_shakes(full, snow)
     return thing(**moves)
 
 
