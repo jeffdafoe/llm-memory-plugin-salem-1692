@@ -358,13 +358,26 @@ func TestVillageMapOnMe(t *testing.T) {
 	if got := rows(); got != 1 {
 		t.Errorf("the admin has %d maps in the pack", got)
 	}
-	if _, err := w.Send(sim.Command{Fn: func(w *sim.World) (any, error) {
-		w.Actors["the-admin"].IsAdmin = false
-		return nil, nil
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	if got, code := rows(), req(t, h, adminMap, "tok").Code; got != 0 || code != http.StatusForbidden {
-		t.Errorf("no longer an admin: %d maps in the pack, the route says %d", got, code)
+	for _, now := range []struct {
+		who    string
+		change func(*sim.Actor)
+	}{
+		{"an admin of his own village, who is a guest here", func(a *sim.Actor) { a.Guest = &sim.GuestMark{} }},
+		{"no longer an admin", func(a *sim.Actor) { a.Guest, a.IsAdmin = nil, false }},
+	} {
+		if _, err := w.Send(sim.Command{Fn: func(w *sim.World) (any, error) {
+			now.change(w.Actors["the-admin"])
+			return nil, nil
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := rows(); got != 0 {
+			t.Errorf("%s: %d maps in the pack", now.who, got)
+		}
+		for _, end := range []string{"", ".png"} {
+			if code := req(t, h, adminMap+end, "tok").Code; code != http.StatusForbidden {
+				t.Errorf("%s: GET %s = %d", now.who, adminMap+end, code)
+			}
+		}
 	}
 }

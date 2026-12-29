@@ -60,6 +60,7 @@ var _version := ""
 var _land := FIRST_LAND
 ## Counts the questions, so that the answer to an old one is dropped.
 var _asked := 0
+var _http: HTTPRequest = null
 
 
 func _ready() -> void:
@@ -184,7 +185,7 @@ func open() -> void:
 
 ## main.gd also calls this on logout.
 func close() -> void:
-    _asked += 1
+    _stop_asking()
     if not visible:
         return
     visible = false
@@ -194,15 +195,29 @@ func close() -> void:
 ## On logout: the next one to log in on this page may be nobody who has a map.
 func forget() -> void:
     close()
+    _drop_map()
+
+
+func _drop_map() -> void:
     _version = ""
     view.forget()
+
+
+## The answer to what was asked is not wanted any more, also not what it says of the login:
+## the next player can be there by then.
+func _stop_asking() -> void:
+    _asked += 1
+    if is_instance_valid(_http):
+        _http.cancel_request()
+        _http.queue_free()
+    _http = null
 
 
 ## Ask what the village looks like now. main.gd also calls this when its land has changed.
 func refresh() -> void:
     if not visible:
         return
-    _asked += 1
+    _stop_asking()
     if _version == "":
         title.text = "Map of the village"
         word.text = "Unfolding the map..."
@@ -218,7 +233,7 @@ func _ask(asked: int, tries: int) -> void:
             return
         var list = JSON.parse_string(body.get_string_from_utf8()) if code == 200 else null
         if not (list is Dictionary and _is_map(list)):
-            _fail()
+            _fail(code)
             return
         if str(list["version"]) == _version:
             # The village can have a new name for the same map.
@@ -230,7 +245,7 @@ func _ask(asked: int, tries: int) -> void:
             if asked != _asked:
                 return
             if png_code != 200:
-                _fail()
+                _fail(png_code)
                 return
             if header(headers, "X-Map-Version") != str(list["version"]):
                 _ask(asked, tries - 1)
@@ -268,8 +283,12 @@ func _set_title(list: Dictionary) -> void:
     title.text = "Map of " + (village if village != "" else "the village")
 
 
-## A map that is there already stays: it may only be a little old.
-func _fail() -> void:
+## A map that is there already stays, as it may only be a little old. But not for somebody
+## who may not have one any more.
+func _fail(code := 0) -> void:
+    if code == 403:
+        _drop_map()
+        title.text = "Map of the village"
     if _version == "":
         word.text = FAILED
 
@@ -290,6 +309,7 @@ static func header(headers: PackedStringArray, wanted: String) -> String:
 
 func _fetch(route: String, answered: Callable) -> void:
     var http := HTTPRequest.new()
+    _http = http
     http.accept_gzip = false
     http.timeout = 30.0
     add_child(http)

@@ -20,12 +20,17 @@ const TESTS := [
     "_test_a_name_goes_to_the_middle_of_its_area",
     "_test_a_drag_is_no_press",
     "_test_two_fingers",
+    "_test_a_finger_beside_the_map",
+    "_test_a_pinch_that_is_broken_off",
     "_test_bare_paper_is_no_place",
     "_test_the_picture_only_when_it_is_new",
     "_test_a_village_that_has_grown",
     "_test_list_and_picture_belong_together",
     "_test_no_map_to_be_had",
+    "_test_nobody_who_may_not_have_it",
+    "_test_broken_entries_are_left_out",
     "_test_an_old_answer_is_dropped",
+    "_test_closing_ends_the_request",
     "_test_forget",
     "_test_how_it_closes",
     "_test_the_scale_of_the_picture",
@@ -323,6 +328,46 @@ func _test_two_fingers() -> void:
     _done()
 
 
+## One finger on the sheet's head and one that taps the map: that is a tap.
+func _test_a_finger_beside_the_map() -> void:
+    _open(_list(LAND))
+    var view: Control = _panel.view
+    var before: float = view._tile_px
+    var middle: Vector2 = view.size / 2.0
+    _finger(0, Vector2(20, -20), true)
+    _finger(1, middle, true)
+    _finger_to(0, Vector2(200, -20))
+    view._process(0.016)
+    _check("no pinch", [view._tile_px, view._fingers.size()], [before, 1])
+    _click(middle)
+    _check("a press", _pressed.size(), 1)
+    _done()
+
+
+## The window closes, or the page loses the focus, while two fingers are down: nobody says
+## that they lift. The next tap is a tap.
+func _test_a_pinch_that_is_broken_off() -> void:
+    _open(_list(LAND))
+    var view: Control = _panel.view
+    var middle: Vector2 = view.size / 2.0
+    for how in ["closed", "focus"]:
+        _pressed.clear()
+        _finger(0, middle - Vector2(50, 0), true)
+        _button(view.get_global_transform() * (middle - Vector2(50, 0)), true)
+        _finger(1, middle + Vector2(50, 0), true)
+        if how == "closed":
+            _panel.close()
+            _open(_list(LAND))
+        else:
+            view.notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+        _check(how + ": nothing is held", [view._fingers.size(), view._pressed_at.is_finite(), view._dragging], [0, false, false])
+        _finger(0, middle, true)
+        _click(middle)
+        _finger(0, middle, false)
+        _check(how + ": then a tap", _pressed.size(), 1)
+    _done()
+
+
 func _test_bare_paper_is_no_place() -> void:
     _open(_list(LAND))
     var view: Control = _panel.view
@@ -408,6 +453,42 @@ func _test_no_map_to_be_had() -> void:
     _open(_list(LAND))
     _check("a map from before stays", [_panel.word.text, _panel.view._picture != null], ["", true])
     _done()
+
+
+## He was an admin when he opened it the last time.
+func _test_nobody_who_may_not_have_it() -> void:
+    _open(_list(LAND, "one", [_house("Tavern", Rect2i(2, -4, 5, 3))]))
+    _panel.close()
+    _answers["code"] = 403
+    _open(_list(LAND))
+    _check("the old map is gone", [_panel.view._picture, _panel.view._names, _panel.word.text], [null, [], _panel.FAILED])
+    _click(Vector2(50, 50))
+    _check("and no place to press", _pressed, [])
+    _done()
+
+
+func _test_broken_entries_are_left_out() -> void:
+    var good := _house("Tavern", Rect2i(2, -4, 5, 3))
+    _open(_list(LAND, "one", [null, 7, {}, {"id": "a", "name": "a", "kind": "building"}, {"id": "a", "name": "a", "kind": "building", "area": {"x": 1}},
+        _house("b", Rect2i(0, 0, 3, 3), {"kind": "sign", "note": "here", "leads_to": []}), _house("c", Rect2i(0, 0, 3, 3), {"kind": "sign", "leads_to": [null]}), good]))
+    _check("only the Tavern", _panel.view._written.map(func(w): return w["text"]), ["Tavern"])
+    _done()
+
+
+## A real request, to nowhere: closing the window ends it.
+func _test_closing_ends_the_request() -> void:
+    _panel.fetch = _panel._fetch
+    _ask_there("http://127.0.0.1:9")
+    _panel.open()
+    var http: HTTPRequest = _panel._http
+    _check("it is on its way", http != null, true)
+    _panel.close()
+    _check("it has ended", [_panel._http, http.is_queued_for_deletion()], [null, true])
+    _done()
+
+
+func _ask_there(url: String) -> void:
+    root.get_node("VillageApi").api_base = url
 
 
 func _test_an_old_answer_is_dropped() -> void:

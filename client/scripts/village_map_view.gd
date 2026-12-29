@@ -90,7 +90,7 @@ func _ready() -> void:
 func set_map(list: Dictionary, picture: Texture2D) -> void:
     var land := Rect2i(int(list["first_x"]), int(list["first_y"]), int(list["map_w"]), int(list["map_h"]))
     _picture = picture
-    _names = list.get("names", [])
+    _names = list["names"].filter(is_thing)
     _tile_size = int(list["tile_size"])
     # The same land can stay as the hand has zoomed and dragged it.
     var same: bool = land == _land
@@ -160,6 +160,20 @@ func rect_of(area: Rect2) -> Rect2:
 ## The middle of a tile in world pixels.
 func world_of_tile(tile: Vector2i) -> Vector2:
     return (Vector2(tile) + Vector2(0.5, 0.5)) * _tile_size
+
+
+## Whether an entry of the list has all that is read of it here. What has not is left out.
+static func is_thing(entry) -> bool:
+    if not (entry is Dictionary and entry.has("id") and entry.has("name") and entry.has("kind")):
+        return false
+    var numbers := func(where, keys: Array) -> bool:
+        return where is Dictionary and keys.all(func(k): return where.get(k) is float or where.get(k) is int)
+    if not numbers.call(entry.get("area"), ["x", "y", "w", "h"]):
+        return false
+    if entry.has("note") and not numbers.call(entry["note"], ["x", "y"]):
+        return false
+    var leads_to = entry.get("leads_to", [])
+    return leads_to is Array and leads_to.all(func(to): return to is Dictionary)
 
 
 static func area_of(thing: Dictionary) -> Rect2:
@@ -514,14 +528,21 @@ func _gui_input(event: InputEvent) -> void:
 ## Two fingers zoom and move the map, as in the village (camera.gd). The web build sends a
 ## pinch only as two streams of touches, and each finger's own way is measured from its last
 ## place, never from event.relative, which there can be the other finger's.
+##
+## A finger counts when it came down on the map, and then wherever it goes until it lifts.
 func _input(event: InputEvent) -> void:
     if not is_visible_in_tree():
-        _fingers.clear()
         return
     if event is InputEventScreenTouch:
+        var at := _here(event.position)
+        if event.pressed:
+            if not Rect2(Vector2.ZERO, size).has_point(at):
+                return
+        elif not _fingers.has(event.index):
+            return
         _follow_pinch()
         if event.pressed:
-            _fingers[event.index] = _here(event.position)
+            _fingers[event.index] = at
         else:
             _fingers.erase(event.index)
         if _fingers.size() >= 2:
@@ -535,6 +556,21 @@ func _input(event: InputEvent) -> void:
 
 func _process(_delta: float) -> void:
     _follow_pinch()
+
+
+## The window closed, or the page lost the focus: a finger or a button that lifts now is
+## never told here.
+func _notification(what: int) -> void:
+    if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT \
+            or (what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree()):
+        let_go()
+
+
+func let_go() -> void:
+    _fingers.clear()
+    _pinch_moved = false
+    _pressed_at = Vector2.INF
+    _dragging = false
 
 
 func _here(screen: Vector2) -> Vector2:
