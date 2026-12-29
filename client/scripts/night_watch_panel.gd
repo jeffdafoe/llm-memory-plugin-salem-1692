@@ -347,7 +347,9 @@ func _move(cell: int) -> void:
     if cell == last:
         return
     aim_cell = cell
-    if _pressed and chosen == "fence" and selected == null:
+    # Straight off the field is no row: it only takes the press back.
+    var row := _laying or cell >= 0
+    if _pressed and chosen == "fence" and selected == null and row:
         if not _laying:
             _laying = true
             _lay(_press_cell)

@@ -478,6 +478,13 @@ func _test_let_go_over_a_button() -> void:
             _move(b.get_global_rect().get_center())
             _press(b.get_global_rect().get_center(), false)
         _check("neither the field nor the button", [_panel.watch().pieces.size(), _panel.chosen, _panel.is_open(), _panel.watch().wave], [0, "apples", true, 0])
+        _take("fence")
+        for moved in [false, true]:
+            _press(_at(8, 5), true)
+            if moved:
+                _move(_panel.send_button.get_global_rect().get_center())
+            _press(_panel.send_button.get_global_rect().get_center(), false)
+            _check("nor a fence (moved: %s)" % moved, [_panel.watch().pieces.size(), _panel.watch().cobs, _panel.watch().wave], [0, Watch.START_COBS, 0])
     _done()
 
 
