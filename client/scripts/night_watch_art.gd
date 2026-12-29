@@ -38,6 +38,8 @@ const LOOKS := {
 
 class Look:
     extends RefCounted
+    var who := ""
+    var move := ""
     var region := Rect2()
     var at := Rect2()
     var mirrored := false
@@ -82,7 +84,10 @@ static func look(who: String, move: String, toward: String, seconds: float, loop
     var frames: Array = Cells.FRAMES[who][move]["east" if mirrored else toward]
     var ms := maxf(0.0, seconds) * 1000.0
     if loops:
-        ms = fmod(ms, length(who, move) * 1000.0)
+        var whole := 0
+        for f in frames:
+            whole += f[1]
+        ms = fmod(ms, whole)
     var frame: Array = frames[-1]
     for f in frames:
         if ms < f[1]:
@@ -93,6 +98,8 @@ static func look(who: String, move: String, toward: String, seconds: float, loop
     var size := Vector2(Cells.CELLS[c + 2], Cells.CELLS[c + 3])
     var left: float = Cells.CELLS[c + 4]
     var p := Look.new()
+    p.who = who
+    p.move = move
     p.region = Rect2(Vector2(Cells.CELLS[c], Cells.CELLS[c + 1]), size)
     p.at = Rect2(Vector2(-left - size.x if mirrored else left, Cells.CELLS[c + 5]), size)
     p.mirrored = mirrored

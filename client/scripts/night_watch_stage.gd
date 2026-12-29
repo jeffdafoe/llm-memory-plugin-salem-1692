@@ -1,0 +1,664 @@
+extends Control
+## The field of the night watch, drawn (LLM-1622). It plays a watch (night_watch.gd) and
+## shows it: the ground and the woods in the village's season, the corn, the pieces, the
+## animals, the apples and the smoke. No buttons and no choices: those are the panel's.
+##
+##   stage.open(watch, "winter", true)
+##   stage.advance(delta)          # each frame; or set playing and it does so itself
+##   stage.refresh()               # after a piece was put up or sold while it does not play
+##
+## Everything on it is a Picture, a part of a sheet and where it goes. pictures() makes the
+## list from the state of the watch, and _draw() only paints it. So the tests can look at
+## all that would be drawn, without a window.
+##
+## Places in the watch are in cells; here a cell is CELL px, and the whole is stretched to
+## the size of this control. To the right of the watch's field are MARGIN more columns, where
+## the corn stands: nobody walks there and nothing is built there.
+
+const Watch = preload("res://scripts/night_watch.gd")
+const Art = preload("res://scripts/night_watch_art.gd")
+const Cells = preload("res://scripts/night_watch_cells.gd")
+const Woods = preload("res://scripts/village_edge_sheet.gd")
+const VillageEdge = preload("res://scripts/village_edge.gd")
+const Terrain = preload("res://scripts/terrain_renderer.gd")
+const Smoke = preload("res://scripts/chimney_smoke.gd")
+
+const CELL := 32.0
+const MARGIN := 2
+## Who stands on a cell stands a little below its middle.
+const FOOT := 10.0
+## The grass on the ground's atlas.
+const GRASS := Rect2(512, 512, 512, 512)
+
+const CROW_HEIGHT := 24.0
+## How high over its place an animal takes an apple.
+const MOUTH := {"rabbit": 16.0, "crow": 22.0, "deer": 34.0}
+const THROW_HEIGHT := 14.0
+const SHAKE_TIME := 0.6
+const COB_TIME := 0.8
+
+## One animal of a group thinks of corn, once it has been here for a bit (Jeff, 2026-12-29).
+const THINKS_AFTER := 1.3
+const THINKS_UNTIL := 3.0  # later it has other worries
+const THINKS_FOR := 1.0
+const THINKS_AGAIN := 5.0
+const HEAD := {"rabbit": Vector2(12, -40), "crow": Vector2(14, -46), "deer": Vector2(26, -56)}
+
+const PUFFS := 16
+const PUFF_TIME := 4.5
+const PUFF_TINT := Color(0.86, 0.87, 0.88, 0.5)
+const PUFF_TINT_ON_SNOW := Color(0.42, 0.44, 0.48, 0.42)
+const SHADOW := Color(0.08, 0.12, 0.10, 0.24)
+
+## Where the woods stand, in cells: [tree, x, y of its foot]. Behind the field large ones,
+## in front of it only small ones, which hide nothing.
+const TREES := [
+    ["hemlock-1@s", 0.3, 1.2], ["white-pine-2@s", 1.8, 0.9], ["red-oak-1@s", 3.8, 0.8], ["hemlock-2@s", 5.6, 1.0],
+    ["paper-birch-1@s", 7.0, 0.8], ["white-pine-3@s", 8.3, 0.9], ["hemlock-3@s", 10.0, 0.9], ["sugar-maple-1@s", 11.8, 0.8],
+    ["white-pine-1@s", 13.6, 0.9], ["hemlock-1@s", 15.4, 1.0], ["paper-birch-3@s", 17.1, 0.8], ["white-pine-2@s", 18.6, 0.9],
+    ["hemlock-2@s", 20.4, 0.9], ["red-oak-3@s", 22.4, 0.8], ["white-pine-3@s", 23.8, 1.0],
+    ["white-pine-1@s", 0.1, 2.6], ["hemlock-3@s", 0.4, 3.9], ["hemlock-2@s", 0.1, 8.4], ["white-pine-3@s", 0.5, 9.6],
+]
+const SMALL_TREES := ["sapling-hemlock-1", "sapling-white-pine-1"]
+
+
+class Picture:
+    extends RefCounted
+    var who := ""  # as in the table of night_watch_cells.gd, or "tree" or "puff"
+    var move := ""
+    var sheet := ""  # the path of its texture
+    var region := Rect2()
+    var at := Rect2()  # in px of the field, before it is stretched
+    var mirrored := false
+    var tint := Color.WHITE
+    var depth := 0.0  # the ground that it stands on: who stands lower is nearer
+
+
+## What the stage remembers of somebody from one frame to the next.
+class Actor:
+    extends RefCounted
+    var facing := "east"
+    var seconds := 0.0  # of the movement
+    var was := Vector2.ZERO
+
+
+## An apple on its way: where it left the sling, and where the mouth is, or last was.
+class Flight:
+    extends RefCounted
+    var from := Vector2.ZERO
+    var to := Vector2.ZERO
+
+
+## The watch has ended. Sent when the stage is done with that frame, so that whoever hears
+## it may open the next one at once.
+signal over(won: bool)
+
+var watch: Watch = null
+var season := "summer"
+var snowy := false
+## Plays by itself while this is on.
+var playing := false
+
+var clock := 0.0
+
+var _actors := {}  # by "a<id>" for animals and "r<piece>/<n>" for runners
+var _flights := {}  # Watch.Apple -> Flight
+var _woods: Array[Picture] = []  # they do not change while a watch is open
+var _boys := {}  # piece id -> {"at": when he threw, "facing": where to}
+var _eaten := {}  # which of the sheaves are gone: index -> when
+var _cobs: Array[Dictionary] = []
+var _shaken := -100.0  # when somebody was last at the crib
+var _thinker := -1
+var _thought_at := -100.0
+var _came := {}  # animal id -> when it came
+var _textures := {}
+
+
+func _init() -> void:
+    texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+
+func open(new_watch: Watch, new_season: String, snow_lies: bool) -> void:
+    watch = new_watch
+    season = new_season
+    snowy = snow_lies
+    clock = 0.0
+    # What happened before is in the state of the watch already.
+    watch.take_events()
+    _actors.clear()
+    _flights.clear()
+    _woods.clear()
+    _add_woods(_woods)
+    _boys.clear()
+    _eaten.clear()
+    _cobs.clear()
+    _came.clear()
+    _shaken = -100.0
+    _thinker = -1
+    _thought_at = -100.0
+    # A watch that is carried on has lost some already.
+    for i in Watch.SHEAVES - watch.sheaves:
+        _lose_sheaf(Vector2(watch.cols, watch.rows / 2.0), -100.0)
+    _follow_apples()
+    refresh()
+
+
+## Draw it again. Whoever changes the watch while it does not play must ask for it.
+func refresh() -> void:
+    queue_redraw()
+
+
+func _process(delta: float) -> void:
+    if playing and watch != null:
+        advance(delta)
+
+
+## The size of the field in its own px.
+func field_size() -> Vector2:
+    return Vector2(watch.cols + MARGIN, watch.rows) * CELL
+
+
+## How much the field is stretched. It keeps its shape.
+func stretch() -> float:
+    if watch == null:
+        return 0.0
+    var whole := field_size()
+    return minf(size.x / whole.x, size.y / whole.y)
+
+
+## Which cell of the watch is at this place of the control, or -1.
+func cell_under(place: Vector2) -> int:
+    var by := stretch()
+    if by <= 0.0:
+        return -1
+    return watch.cell_at(place / by / CELL)
+
+
+func advance(delta: float) -> void:
+    clock += delta
+    var before := watch.state
+    watch.update(delta)
+    for e in watch.take_events():
+        _on_event(e)
+    _move_on(delta)
+    _follow_apples()
+    _think()
+    _cobs = _cobs.filter(func(c: Dictionary) -> bool: return clock - c["since"] < COB_TIME)
+    refresh()
+    if before == Watch.State.ON and watch.state != Watch.State.ON:
+        over.emit(watch.state == Watch.State.WON)
+
+
+func _on_event(e: Dictionary) -> void:
+    match e["what"]:
+        "throw":
+            var p: Watch.Piece = watch.piece_at(watch.cell_at(e["pos"]))
+            if p != null:
+                _boys[p.id] = {"at": clock, "facing": Art.facing(e["to"] - p.pos)}
+        "home":
+            _cobs.append({"pos": e["pos"], "since": clock})
+        "ate":
+            _shaken = clock
+            _lose_sheaf(e["pos"], clock)
+
+
+# --- Who does what -----------------------------------------------------------
+
+
+func _actor(key: String, pos: Vector2) -> Actor:
+    if not _actors.has(key):
+        var fresh := Actor.new()
+        fresh.was = pos
+        # Not all in step.
+        fresh.seconds = fmod(hash(key) % 1000 / 700.0, 1.4)
+        _actors[key] = fresh
+    return _actors[key]
+
+
+func _move_on(delta: float) -> void:
+    var here := {}
+    # After the end no animal, dog or duck goes on but those on their way home: the rules
+    # move nobody else, and they would run on the spot. The wind and the smoke go on.
+    var stepping := delta if watch.state == Watch.State.ON else 0.0
+    for a in watch.animals:
+        if not _came.has(a.id):
+            _came[a.id] = clock
+        var key := "a%d" % a.id
+        here[key] = true
+        var actor := _actor(key, a.pos)
+        actor.seconds += stepping * a.slow
+        if a.flies:
+            _turn(actor, a.land - a.pos)
+        elif a.next >= 0:
+            _turn(actor, watch.middle(a.next) - a.pos)
+        actor.was = a.pos
+    for a in watch.leaving:
+        var key := "a%d" % a.id
+        here[key] = true
+        var actor := _actor(key, a.pos)
+        actor.seconds += delta
+        actor.facing = "west"
+    for p in watch.pieces:
+        for i in p.runners.size():
+            var r: Watch.Runner = p.runners[i]
+            var key := "r%d/%d" % [p.id, i]
+            here[key] = true
+            var actor := _actor(key, r.pos)
+            actor.seconds += stepping
+            _turn(actor, r.pos - actor.was)
+            actor.was = r.pos
+    for key in _actors.keys():
+        if not here.has(key):
+            _actors.erase(key)
+    for id in _boys.keys():
+        if clock - _boys[id]["at"] > 2.0:
+            _boys.erase(id)
+    for id in _came.keys():
+        if not here.has("a%d" % id):
+            _came.erase(id)
+
+
+func _turn(actor: Actor, way: Vector2) -> void:
+    if way.length_squared() > 0.000001:
+        actor.facing = Art.facing(way)
+
+
+func _follow_apples() -> void:
+    var flying := {}
+    for apple in watch.apples:
+        flying[apple] = true
+        var a := apple.target
+        if not _flights.has(apple):
+            var fresh := Flight.new()
+            # It was thrown in this very frame, so the boy still faces the way he threw it.
+            var boy: Watch.Piece = watch.piece_at(watch.cell_at(apple.from))
+            var facing := Art.facing(apple.to - apple.from)
+            if boy != null and _boys.has(boy.id):
+                facing = _boys[boy.id]["facing"]
+            fresh.from = _ground(apple.from) - Vector2(5, 0) + Art.thrown_from(facing)
+            fresh.to = _mouth(a)
+            _flights[apple] = fresh
+        elif not a.gone:
+            _flights[apple].to = _mouth(a)
+    for apple in _flights.keys():
+        if not flying.has(apple):
+            _flights.erase(apple)
+
+
+func _mouth(a: Watch.Animal) -> Vector2:
+    return _ground(_place(a)) - Vector2(0, MOUTH[a.kind] + _height(a))
+
+
+## The first of a group that has been here long enough has the thought for all of them.
+func _think() -> void:
+    if clock - _thought_at < THINKS_AGAIN or watch.state != Watch.State.ON:
+        return
+    for a in watch.animals:
+        var here: float = clock - _came.get(a.id, clock)
+        if here >= THINKS_AFTER and here <= THINKS_UNTIL and a.eat_left <= 0.0 and a.scare_left <= 0.0 and not a.jumping:
+            _thinker = a.id
+            _thought_at = clock
+            return
+
+
+# --- The corn ----------------------------------------------------------------
+
+
+func cold() -> bool:
+    return season == "winter"
+
+
+## Where the sheaves stand, in cells: three rows deep behind the last column.
+static func sheaf_place(i: int, rows: int) -> Vector2:
+    @warning_ignore("integer_division")
+    var row := i / 3
+    return Vector2(21.45 + i % 3 * 0.95 + row % 2 * 0.25, rows / 2.0 + (row - 3) * 1.18 + (i * 7 % 3 - 1) * 0.16)
+
+
+## The one nearest to that place is the one that is gone.
+func _lose_sheaf(pos: Vector2, when: float) -> void:
+    var best := -1
+    var best_far := INF
+    for i in Watch.SHEAVES:
+        var far := sheaf_place(i, watch.rows).distance_squared_to(pos)
+        if not _eaten.has(i) and far < best_far:
+            best = i
+            best_far = far
+    if best >= 0:
+        _eaten[best] = when
+
+
+# --- What is to be drawn -----------------------------------------------------
+
+
+## All pictures of this moment, the farthest first.
+func pictures() -> Array[Picture]:
+    var out: Array[Picture] = _woods.duplicate()
+    _add_corn(out)
+    _add_pieces(out)
+    _add_animals(out)
+    _add_runners(out)
+    out.sort_custom(func(a: Picture, b: Picture) -> bool: return a.depth < b.depth)
+    # What is in the air is in front of everything.
+    _add_smoke(out)
+    _add_apples(out)
+    _add_cobs(out)
+    _add_thought(out)
+    return out
+
+
+## Where a shadow lies: [middle, half its width].
+func shadows() -> Array:
+    var out := []
+    for a in watch.animals + watch.leaving:
+        out.append([_ground(_place(a)), 16.0 if a.kind == "deer" else 10.0])
+    for p in watch.pieces:
+        if p.kind != "fence":
+            out.append([_ground(p.pos), 11.0 if p.kind == "apples" else 15.0])
+        for r in p.runners:
+            if r.run != Watch.Run.REST:
+                out.append([_ground(r.pos), 16.0 if p.kind == "dog" else 10.0])
+    if cold():
+        out.append([_ground(_crib_place()), 46.0])
+    else:
+        for i in Watch.SHEAVES:
+            if not _eaten.has(i):
+                out.append([_ground(sheaf_place(i, watch.rows)), 13.0])
+    return out
+
+
+func _ground(pos: Vector2) -> Vector2:
+    return pos * CELL + Vector2(0, FOOT)
+
+
+func _add(out: Array[Picture], p: Art.Look, foot: Vector2, depth: float, tint := Color.WHITE) -> Picture:
+    var pic := Picture.new()
+    pic.who = p.who
+    pic.move = p.move
+    pic.sheet = Cells.SHEET
+    pic.region = p.region
+    pic.at = Rect2((foot + p.at.position).round(), p.at.size)
+    pic.mirrored = p.mirrored
+    pic.depth = depth
+    pic.tint = tint
+    out.append(pic)
+    return pic
+
+
+func _add_tree(out: Array[Picture], tree: String, x: float, y: float) -> void:
+    var pic := Picture.new()
+    pic.who = "tree"
+    pic.sheet = VillageEdge.SHEET % VillageEdge.look_for(season, snowy)
+    pic.region = Woods.FRAMES[tree]
+    var foot := Vector2(x, y) * CELL
+    pic.at = Rect2((foot - pic.region.size * VillageEdge.ANCHOR).round(), pic.region.size)
+    pic.depth = foot.y
+    out.append(pic)
+
+
+func _add_woods(out: Array[Picture]) -> void:
+    for t in TREES:
+        _add_tree(out, t[0], t[1], t[2])
+    for i in (watch.cols + MARGIN) * 5 / 4:
+        _add_tree(out, SMALL_TREES[i % 2], 0.3 + i * 0.8, watch.rows - 0.12 + i * 7 % 5 * 0.04)
+
+
+func _crib_place() -> Vector2:
+    return Vector2(watch.cols + 0.35, watch.rows / 2.0 + 0.7)
+
+
+func _add_corn(out: Array[Picture]) -> void:
+    var shaking := clock - _shaken < SHAKE_TIME
+    if cold():
+        var who := "crib_snow" if snowy else "crib"
+        var move := Art.crib_fill(watch.sheaves, Watch.SHEAVES)
+        if shaking:
+            move += "_shakes"
+        var foot := _ground(_crib_place())
+        _add(out, Art.look(who, move, "south", clock), foot, foot.y)
+        return
+    for i in Watch.SHEAVES:
+        var move := season
+        if not ["spring", "summer", "autumn"].has(season):
+            move = "summer"
+        if _eaten.has(i):
+            move += "_shakes" if clock - _eaten[i] < SHAKE_TIME else "_gone"
+        var foot := _ground(sheaf_place(i, watch.rows))
+        # The wind goes through the field, and not through all of it at once.
+        _add(out, Art.look("corn%d" % (i % 2), move, "south", clock + 20.0 - foot.x * 0.012), foot, foot.y)
+
+
+func _add_pieces(out: Array[Picture]) -> void:
+    var taken := {}
+    for p in watch.pieces:
+        taken[p.cell] = true
+    for p in watch.pieces:
+        var foot := _ground(p.pos)
+        match p.kind:
+            "fence":
+                var ways := 0
+                var x := p.cell % watch.cols
+                if taken.has(p.cell - watch.cols):
+                    ways += 1
+                if x < watch.cols - 1 and taken.has(p.cell + 1):
+                    ways += 2
+                if taken.has(p.cell + watch.cols):
+                    ways += 4
+                if x > 0 and taken.has(p.cell - 1):
+                    ways += 8
+                _add(out, Art.look("fence_snow" if snowy else "fence", str(ways), "south", 0.0), foot, foot.y)
+            "apples":
+                _add_boy(out, p, foot)
+            "smoke":
+                _add(out, Art.look("pot", "smoke", "south", clock), foot, foot.y)
+            _:
+                var home := false
+                for r in p.runners:
+                    home = home or r.run == Watch.Run.REST
+                var who := "basket"
+                if p.kind == "dog":
+                    who = "kennel_snow" if snowy else "kennel"
+                _add(out, Art.look(who, "home" if home else "out", "south", clock + p.id), foot, foot.y)
+
+
+func _add_boy(out: Array[Picture], p: Watch.Piece, foot: Vector2) -> void:
+    var who := "boy_cold" if cold() else "boy"
+    var stands := foot - Vector2(5, 0)
+    var last: Dictionary = _boys.get(p.id, {"at": -100.0, "facing": "south"})
+    var since: float = clock - last["at"]
+    var look: Art.Look = null
+    if since < Art.length(who, "throw"):
+        look = Art.look(who, "throw", last["facing"], since, false)
+    else:
+        var near := _nearest(p)
+        if near != null:
+            look = Art.look(who, "ready", Art.facing(near.pos - p.pos), clock)
+        else:
+            look = Art.look(who, "idle", "south", clock + p.id * 0.83)
+    _add(out, look, stands, foot.y)
+    _add(out, Art.look("apples", "full", "south", 0.0), foot + Vector2(10, 5), foot.y + 5.0)
+
+
+## The animal that he looks at: a little farther than he can throw.
+func _nearest(p: Watch.Piece) -> Watch.Animal:
+    var best: Watch.Animal = null
+    var best_far: float = watch.stats(p)["reach"] * 1.5
+    for a in watch.animals:
+        var far := a.pos.distance_to(p.pos)
+        if far < best_far:
+            best = a
+            best_far = far
+    return best
+
+
+## Where an animal is seen. In a jump that is not where the rules have it: it steps back,
+## waits and leaps.
+func _place(a: Watch.Animal) -> Vector2:
+    var beside := _beside(a)
+    if not a.jumping or a.gone or a.next < 0:
+        return a.pos + beside
+    var from := watch.middle(a.cell)
+    var to := watch.middle(a.next)
+    return from.lerp(to, Art.look(_look_of(a), "jump", Art.facing(to - from), _jumped(a), false).over) + beside
+
+
+## They all take the same way, so each walks a little beside it: a crowd and not a heap.
+static func _beside(a: Watch.Animal) -> Vector2:
+    return Vector2(a.id * 37 % 13 - 6, a.id * 23 % 11 - 5) / CELL
+
+
+## Seconds of its jump that are over.
+func _jumped(a: Watch.Animal) -> float:
+    var from := watch.middle(a.cell)
+    var to := watch.middle(a.next)
+    return a.pos.distance_to(from) / maxf(0.001, to.distance_to(from)) * Art.length(_look_of(a), "jump")
+
+
+func _look_of(a: Watch.Animal) -> String:
+    return Art.look_of(a.kind, a.id)
+
+
+func _height(a: Watch.Animal) -> float:
+    if not a.flies:
+        return 0.0
+    if a.gone:
+        return CROW_HEIGHT
+    return CROW_HEIGHT * clampf(a.pos.distance_to(a.land) / 2.0, 0.25, 1.0)
+
+
+func _add_animals(out: Array[Picture]) -> void:
+    for a in watch.animals:
+        var who := _look_of(a)
+        var actor := _actor("a%d" % a.id, a.pos)
+        var look: Art.Look = null
+        if a.jumping and a.next >= 0:
+            look = Art.look(who, "jump", Art.facing(watch.middle(a.next) - watch.middle(a.cell)), _jumped(a), false)
+        elif a.eat_left > 0.0:
+            look = Art.look(who, "eat", actor.facing, Watch.EAT_TIME - a.eat_left, false)
+        elif a.scare_left > 0.0:
+            look = Art.look(who, "flee", actor.facing, actor.seconds)
+        else:
+            look = Art.look(who, "walk", actor.facing, actor.seconds)
+        var foot := _ground(_place(a))
+        _add(out, look, foot - Vector2(0, _height(a)), foot.y)
+    for a in watch.leaving:
+        var who := _look_of(a)
+        var move := "fed" if a.fed and a.kind == "crow" else "home"
+        var foot := _ground(_place(a))
+        _add(out, Art.look(who, move, "west", _actor("a%d" % a.id, a.pos).seconds), foot - Vector2(0, _height(a)), foot.y)
+
+
+func _add_runners(out: Array[Picture]) -> void:
+    for p in watch.pieces:
+        for i in p.runners.size():
+            var r: Watch.Runner = p.runners[i]
+            if r.run == Watch.Run.REST:
+                continue
+            var actor := _actor("r%d/%d" % [p.id, i], r.pos)
+            var foot := _ground(r.pos)
+            var look: Art.Look = null
+            if p.kind == "duck" and r.run == Watch.Run.SIT:
+                look = Art.look("duck", "sit", "east", Watch.SIT_TIME - r.left, false)
+            elif p.kind == "duck" and r.run == Watch.Run.BACK:
+                look = Art.look("duck", "back", actor.facing, actor.seconds)
+            else:
+                look = Art.look(p.kind, "run", actor.facing, actor.seconds)
+            _add(out, look, foot, foot.y)
+
+
+## It rolls out of the pot and over the ground, as far as the pot reaches.
+func _add_smoke(out: Array[Picture]) -> void:
+    for p in watch.pieces:
+        if p.kind != "smoke":
+            continue
+        var reach: float = watch.stats(p)["reach"] * CELL
+        for i in PUFFS:
+            var t := fposmod(clock / PUFF_TIME + float(i) / PUFFS, 1.0)
+            var round_trip := floorf(clock / PUFF_TIME + float(i) / PUFFS)
+            var angle := (i * 5 % PUFFS + round_trip * 0.37) * TAU / PUFFS
+            var way := Vector2(cos(angle), sin(angle) * 0.72) * reach * sqrt(t)
+            var r := lerpf(5.0, 15.0, t)
+            var pic := Picture.new()
+            pic.who = "puff"
+            pic.sheet = Smoke.PUFFS.resource_path
+            pic.region = Smoke.puff_cell(ceili(r), (i + int(round_trip)) % Smoke.PUFF_SHAPES)
+            var side := r * Smoke.PUFF_SPAN
+            # It comes over the rim first, and then it is low.
+            var middle := _ground(p.pos) + way - Vector2(0, lerpf(24.0, 7.0, minf(1.0, t * 3.0)))
+            pic.at = Rect2(middle - Vector2(side, side) / 2.0, Vector2(side, side))
+            pic.tint = PUFF_TINT_ON_SNOW if snowy else PUFF_TINT
+            pic.tint.a *= minf(1.0, t * 6.0) * (1.0 - t * t)
+            out.append(pic)
+
+
+func _add_apples(out: Array[Picture]) -> void:
+    for apple in watch.apples:
+        if not _flights.has(apple):
+            continue
+        var flight: Flight = _flights[apple]
+        var t := clampf(apple.t / apple.time, 0.0, 1.0)
+        var at := flight.from.lerp(flight.to, t) - Vector2(0, 4.0 * THROW_HEIGHT * t * (1.0 - t))
+        # The picture stands on the ground, and here its middle is wanted.
+        _add(out, Art.look("apple", "fly", "south", 0.0), at + Vector2(0, 5), 0.0)
+
+
+## What an animal drops when it goes home: it hops up and is gone, into the player's pocket.
+func _add_cobs(out: Array[Picture]) -> void:
+    for c in _cobs:
+        var t: float = (clock - c["since"]) / COB_TIME
+        var up := 26.0 * sin(t * PI * 0.6)
+        var tint := Color(1, 1, 1, minf(1.0, (1.0 - t) * 3.0))
+        _add(out, Art.look("cob", "falls", "south", clock - c["since"], false), _ground(c["pos"]) - Vector2(0, up), 0.0, tint)
+
+
+func _add_thought(out: Array[Picture]) -> void:
+    if clock - _thought_at > THINKS_FOR:
+        return
+    for a in watch.animals:
+        if a.id != _thinker:
+            continue
+        var head: Vector2 = HEAD[a.kind]
+        if _actor("a%d" % a.id, a.pos).facing == "west":
+            head.x = -head.x
+        # The tail of the bubble is 15 px left of its middle.
+        var foot := _ground(_place(a)) + head + Vector2(17, 0)
+        var whole := field_size()
+        foot = foot.clamp(Vector2(20, 40), whole - Vector2(20, 0))
+        _add(out, Art.look("bubble", "corn", "south", 0.0), foot, 0.0)
+
+
+# --- Drawing -----------------------------------------------------------------
+
+
+func _texture(path: String) -> Texture2D:
+    if not _textures.has(path):
+        _textures[path] = load(path)
+    return _textures[path]
+
+
+func _draw() -> void:
+    if watch == null:
+        return
+    var by := stretch()
+    draw_set_transform(Vector2.ZERO, 0.0, Vector2(by, by))
+    var ground := _texture(Terrain.ground_sheet_path(season, snowy))
+    var whole := field_size()
+    var x := 0.0
+    while x < whole.x:
+        var part := Vector2(minf(GRASS.size.x, whole.x - x), whole.y)
+        draw_texture_rect_region(ground, Rect2(Vector2(x, 0), part), Rect2(GRASS.position, part))
+        x += GRASS.size.x
+    for s in shadows():
+        draw_set_transform(s[0] * by, 0.0, Vector2(by, by * 0.27))
+        draw_circle(Vector2.ZERO, s[1], SHADOW)
+    draw_set_transform(Vector2.ZERO, 0.0, Vector2(by, by))
+    var flipped := false
+    for p in pictures():
+        if p.mirrored:
+            # The whole field turned over at the middle of this picture, which leaves it in its place.
+            draw_set_transform(Vector2((2.0 * p.at.position.x + p.at.size.x) * by, 0.0), 0.0, Vector2(-by, by))
+        elif flipped:
+            draw_set_transform(Vector2.ZERO, 0.0, Vector2(by, by))
+        flipped = p.mirrored
+        draw_texture_rect_region(_texture(p.sheet), p.at, p.region, p.tint)
+    draw_set_transform(Vector2.ZERO)
