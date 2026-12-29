@@ -82,6 +82,11 @@ func _everybody_has_every_movement() -> void:
         _has("duck", move)
     for move in ["idle", "ready", "throw"]:
         _has("boy", move)
+    for who in ["kennel", "basket"]:
+        _has(who, "home")
+        _has(who, "out")
+    _has("pot", "smoke")
+    _has("apple", "fly")
 
 
 func _has(who: String, move: String) -> void:
