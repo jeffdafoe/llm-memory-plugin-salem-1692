@@ -45,9 +45,12 @@ func carriedBy(a *Actor) (coins int, pack []AwayGoods) {
 	return r.Coins, r.Pack
 }
 
-// goodsInWords is for the log. The kinds may be any text.
+// maxGoodsNotTaken is how many kinds of goods that are not taken are remembered.
+const maxGoodsNotTaken = 100
+
+// goodsInWords is for the log. The kinds may be any text, and there may be many.
 func goodsInWords(goods []ActorInventoryRow) (words []string) {
-	for _, g := range goods {
+	for _, g := range goods[:min(len(goods), 10)] {
 		words = append(words, fmt.Sprintf("%d of %.40q", g.Quantity, g.ItemKind))
 	}
 	return words
@@ -85,7 +88,7 @@ func (w *World) goodsFromTheRoad(goods []JourneyGoods, most int, now time.Time) 
 	most = min(most, math.MaxInt16) // the column holds no more
 	seen := map[ItemKind]bool{}
 	no := func(qty int, kind ItemKind) {
-		if len(over) < 10 { // the list can be very long
+		if len(over) < maxGoodsNotTaken { // the list can be very long
 			over = append(over, ActorInventoryRow{ItemKind: string(kind), Quantity: qty})
 		}
 	}

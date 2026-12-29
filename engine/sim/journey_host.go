@@ -211,7 +211,9 @@ func (w *World) hearGuest(a *Actor, key tripKey, b JourneyBody, now time.Time, s
 			}
 			return
 		}
-		err = w.roomForGuest(id, now)
+		if err = w.roomForGuest(id, now); err == nil {
+			err = in.hasRoomForName(w, id)
+		}
 	}
 	if err != nil {
 		w.refuseGuest(key, b, err, now, step)
@@ -286,6 +288,9 @@ func (w *World) arrivalFrom(key tripKey, b JourneyBody, now time.Time) (GuestArr
 	if w.Sprites[in.Sprite] == nil || w.Sprites[in.Sprite].IsAnimal() {
 		in.Sprite = w.anySpriteOfAPerson()
 	}
+	if b.Login != "" && in.Sprite != "" && !playerMayWear(w, "", w.Sprites[in.Sprite]) {
+		in.Sprite = w.anySpriteForAPlayer() // not that of somebody who lives here
+	}
 	var over []ActorInventoryRow
 	in.Pack, over = w.goodsFromTheRoad(b.Pack, w.Settings.GuestMaxGoods, now)
 	if len(over) > 0 || b.Coins > w.Settings.GuestMaxCoins {
@@ -358,6 +363,16 @@ func (w *World) anySpriteOfAPerson() SpriteID {
 		}
 	}
 	return ""
+}
+
+// anySpriteForAPlayer is anySpriteOfAPerson among those that a player may have.
+func (w *World) anySpriteForAPlayer() SpriteID {
+	for _, id := range slices.Sorted(maps.Keys(w.Sprites)) {
+		if playerMayWear(w, "", w.Sprites[id]) {
+			return id
+		}
+	}
+	return w.anySpriteOfAPerson()
 }
 
 // afterEndedLeases puts the end of the leases before a command of the world. TendJourneys does

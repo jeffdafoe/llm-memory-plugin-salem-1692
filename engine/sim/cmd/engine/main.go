@@ -966,7 +966,7 @@ func run(rt runtime, stop stopSignals) error {
 		}
 		server.SetVillageLink(rt.VillageLink)
 		if journeys != nil {
-			server.SetTravel(journeys.Hurry)
+			server.SetTravel(journeys.Hurry, journeys.saveNow)
 		}
 		// Enables the operator-gated umbilical routes. Nil when UMBILICAL_ENABLED
 		// is unset → SetTelemetry not called → routes never registered.

@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -71,7 +73,7 @@ func TestTheCookieOfAGuest(t *testing.T) {
 	cookie := withSession(t, w)
 	others := &refuses{t: t}
 	srv := NewServer(w, others)
-	srv.SetTravel(func() {})
+	srv.SetTravel(func() {}, func(context.Context) error { return nil })
 	h := srv.Handler()
 	const me = "/api/village/pc/me"
 
@@ -140,7 +142,7 @@ func TestAGuestWhoIsHeldReadsWhy(t *testing.T) {
 	w := guestWorld(t)
 	cookie := withSession(t, w)
 	srv := NewServer(w, tokenAuth{})
-	srv.SetTravel(func() {})
+	srv.SetTravel(func() {}, func(context.Context) error { return nil })
 	h := srv.Handler()
 	hold := func(status sim.AwayStatus) {
 		inWorld(t, w, func(w *sim.World) {
@@ -176,12 +178,25 @@ func TestLogoutOfAGuest(t *testing.T) {
 	w := guestWorld(t)
 	cookie := withSession(t, w)
 	srv := NewServer(w, tokenAuth{})
-	srv.SetTravel(func() {})
+	srv.SetTravel(func() {}, func(context.Context) error { return nil })
 	h := srv.Handler()
 	if rec := guestRequest(h, "POST", "/api/village/guest/logout", "", func(r *http.Request) { r.Header.Set("Origin", "https://evil.example.com") }, cookie); rec.Code != 401 {
 		t.Errorf("another site logs him out: %d", rec.Code)
 	}
-	if rec := guestRequest(h, "POST", "/api/village/guest/logout", "", nil, cookie); rec.Code != 200 || !strings.Contains(rec.Header().Get("Set-Cookie"), "Max-Age=0") {
+	// A logout that is not saved is none: after a crash the cookie would be good again.
+	saves, full := 0, true
+	srv.saveVillage = func(context.Context) error {
+		if saves++; full {
+			return errors.New("the disk is full")
+		}
+		return nil
+	}
+	if rec := guestRequest(h, "POST", "/api/village/guest/logout", "", nil, cookie); rec.Code != 503 {
+		t.Errorf("a logout that is not saved: %d", rec.Code)
+	}
+	cookie = withSession(t, w)
+	full = false
+	if rec := guestRequest(h, "POST", "/api/village/guest/logout", "", nil, cookie); saves != 2 || rec.Code != 200 || !strings.Contains(rec.Header().Get("Set-Cookie"), "Max-Age=0") {
 		t.Errorf("%d %v", rec.Code, rec.Header())
 	}
 	if rec := guestRequest(h, "POST", "/api/village/pc/me", "", nil, cookie); codeOf(rec) != "guest_over" {
@@ -195,7 +210,7 @@ func TestLogoutOfAGuest(t *testing.T) {
 func TestTheDoor(t *testing.T) {
 	w := guestWorld(t)
 	srv := NewServer(w, tokenAuth{})
-	srv.SetTravel(func() {})
+	srv.SetTravel(func() {}, func(context.Context) error { return nil })
 	h := srv.Handler()
 	enter := func(body string, change func(*http.Request)) *httptest.ResponseRecorder {
 		return guestRequest(h, "POST", "/api/village/guest/enter", body, change)
@@ -237,7 +252,7 @@ func TestNothingIsOpenWithoutACoordinator(t *testing.T) {
 // Every route for travelers but the two of the door asks for a login.
 func TestTheRoutesOfTravelersAskForALogin(t *testing.T) {
 	srv := NewServer(guestWorld(t), &refuses{t: t})
-	srv.SetTravel(func() {})
+	srv.SetTravel(func() {}, func(context.Context) error { return nil })
 	h := srv.Handler()
 	for _, path := range []string{"GET pc/journey/plan", "POST pc/journey/start", "POST pc/journey/door", "POST pc/journey/return", "POST pc/journey/home", "POST guest/logout", "POST pc/me"} {
 		method, path, _ := strings.Cut(path, " ")

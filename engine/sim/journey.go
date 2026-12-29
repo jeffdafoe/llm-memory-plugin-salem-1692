@@ -67,12 +67,13 @@ const (
 // The limits, when the owner has set none (settings with the same names). One of our villagers
 // has some tens of coins, and an invented merchant up to 200.
 const (
-	DefaultGuestsMaxPresent   = 5
-	DefaultGuestsMaxNewPerDay = 20
-	DefaultGuestMaxCoins      = 300
-	DefaultGuestMaxGoods      = 40
-	DefaultJourneyMaxCoins    = 500
-	DefaultJourneyMaxGoods    = 60
+	DefaultGuestsMaxPresent     = 5
+	DefaultGuestsMaxNewPerDay   = 20
+	DefaultGuestMaxCoins        = 300
+	DefaultGuestMaxGoods        = 40
+	DefaultJourneyMaxCoins      = 500
+	DefaultJourneyMaxGoods      = 60
+	DefaultPlayerJourneysPerDay = 6
 )
 
 // The kinds of the messages. They must fit the coordinator's rule for a kind.
@@ -178,11 +179,12 @@ type journeys struct {
 	unleased map[string]bool      // began in this process, and no journey_leased went out yet
 	there    map[string]bool      // the host has said in this session that he is there
 	recalled map[string]bool
-	terms    map[string]JourneyBody // journey_terms, by village
-	refused  int                    // journeys that the host refused
-	overdue  int                    // journeys that ended without a journey_back
-	knocks   map[string]*knock      // the door code that a player waits for
-	ends     map[ActorID]JourneyEnd // how the last journey of a player ended, for an hour
+	terms    map[string]JourneyBody  // journey_terms, by village
+	refused  int                     // journeys that the host refused
+	overdue  int                     // journeys that ended without a journey_back
+	knocks   map[string]*knock       // the door code that a player waits for
+	ends     map[ActorID]JourneyEnd  // how the last journey of a player ended, for an hour
+	began24  map[ActorID][]time.Time // when each player began a journey, of the last 24 hours
 
 	// At the host:
 	asks    map[tripKey]map[string]time.Time // when each journey_lease was sent
@@ -193,6 +195,29 @@ type journeys struct {
 	carries map[tripKey]carried
 	leaving map[tripKey]time.Time // when he goes, wherever he is then
 	doors   map[string]door       // by the hash of the code
+	answers map[string]answers    // by village
+}
+
+// answersPerMinute is how many messages one village can make us say in a minute. All villages
+// share our end of the link, and one that floods us may not keep the leases of the others from
+// going out. What is not said now is asked again. Five guests need some twenty.
+const answersPerMinute = 300
+
+// answers is how many there were in the minute that began at since.
+type answers struct {
+	since time.Time
+	n     int
+}
+
+// mayAnswer counts the messages that a village makes us say.
+func (j *journeys) mayAnswer(village string, n int, now time.Time) bool {
+	a := j.answers[village]
+	if a.since.IsZero() || longestSince(a.since, now) >= time.Minute {
+		a = answers{since: now}
+	}
+	a.n += n
+	j.answers[village] = a
+	return a.n <= answersPerMinute
 }
 
 // saying is one thing that is said again and again.
@@ -212,6 +237,7 @@ func (w *World) journeysNow(now time.Time) *journeys {
 		j.waiting, j.numbers = map[tripKey]waitingGuest{}, map[tripKey]homeNumbers{}
 		j.carries, j.leaving = map[tripKey]carried{}, map[tripKey]time.Time{}
 		j.knocks, j.ends, j.doors = map[string]*knock{}, map[ActorID]JourneyEnd{}, map[string]door{}
+		j.began24, j.answers = map[ActorID][]time.Time{}, map[string]answers{}
 	}
 	return j
 }
@@ -309,35 +335,43 @@ func TendJourneys(now time.Time) Command {
 // was no message.
 func HearJourney(from, kind string, body []byte, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
-		j := w.journeysNow(now)
-		var b JourneyBody
-		if err := json.Unmarshal(body, &b); err != nil {
-			return JourneyStep{}, fmt.Errorf("a %s that cannot be read", kind)
+		step, err := w.hearJourney(from, kind, body, now)
+		if len(step.Say) > 0 && !w.journeys.mayAnswer(from, len(step.Say), now) {
+			step.Say = nil
 		}
-		var step JourneyStep
-		switch kind {
-		case journeyAskTerms:
-			step.say(from, journeyTerms, w.termsForGuests())
-			return w.finishStep(step), nil
-		case journeyTerms:
-			j.terms[from] = b
-			return w.finishStep(step), nil
-		}
-		trip, err := ParseVillageID(b.Trip) // it has the rule for the shape of a UUID
-		if err != nil {
-			return JourneyStep{}, fmt.Errorf("a %s without a trip", kind)
-		}
-		b.Trip = trip
-		switch kind {
-		case journeyLease, journeyIn, journeyRefused, journeyCarries, journeyBack, journeyDoorOpen:
-			w.homeHears(from, kind, b, now, &step)
-		case journeyGuest, journeyLeased, journeyCarried, journeyClosed, journeyRecall, journeyDoor:
-			w.hostHears(from, kind, b, now, &step)
-		default:
-			return JourneyStep{}, fmt.Errorf("a journey message of the kind %q", kind)
-		}
-		return w.finishStep(step), nil
+		return step, err
 	}}
+}
+
+func (w *World) hearJourney(from, kind string, body []byte, now time.Time) (JourneyStep, error) {
+	j := w.journeysNow(now)
+	var b JourneyBody
+	if err := json.Unmarshal(body, &b); err != nil {
+		return JourneyStep{}, fmt.Errorf("a %s that cannot be read", kind)
+	}
+	var step JourneyStep
+	switch kind {
+	case journeyAskTerms:
+		step.say(from, journeyTerms, w.termsForGuests())
+		return w.finishStep(step), nil
+	case journeyTerms:
+		j.terms[from] = b
+		return w.finishStep(step), nil
+	}
+	trip, err := ParseVillageID(b.Trip) // it has the rule for the shape of a UUID
+	if err != nil {
+		return JourneyStep{}, fmt.Errorf("a %s without a trip", kind)
+	}
+	b.Trip = trip
+	switch kind {
+	case journeyLease, journeyIn, journeyRefused, journeyCarries, journeyBack, journeyDoorOpen:
+		w.homeHears(from, kind, b, now, &step)
+	case journeyGuest, journeyLeased, journeyCarried, journeyClosed, journeyRecall, journeyDoor:
+		w.hostHears(from, kind, b, now, &step)
+	default:
+		return JourneyStep{}, fmt.Errorf("a journey message of the kind %q", kind)
+	}
+	return w.finishStep(step), nil
 }
 
 func (s *JourneyStep) say(to, kind string, b JourneyBody) {

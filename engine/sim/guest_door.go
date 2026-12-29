@@ -91,11 +91,19 @@ func (w *World) hearDoor(a *Actor, key tripKey, b JourneyBody, now time.Time, st
 			j.doors[hash] = d
 		}
 		j.doors[b.Door] = door{trip: key, at: now}
-	} else if d.shut || d.trip != key {
+	} else if d.shut || d.trip != key || longestSince(d.at, now) >= DoorTime {
 		return
 	}
 	// Known already and open: the answer was lost. The time still counts from the first word.
 	step.say(key.village, journeyDoorOpen, JourneyBody{Trip: key.trip, Door: b.Door})
+}
+
+// DoorEntry is who has come in by a door code.
+type DoorEntry struct {
+	Login string
+	// Replaced: another session of his has ended with this. It must be saved before anybody
+	// relies on it: after a crash the engine knows what the last save has.
+	Replaced bool
 }
 
 // EnterByDoor takes a door code and gives its guest a session. Both are hashes. Of two who come
@@ -113,13 +121,15 @@ func EnterByDoor(code, session string, now time.Time) Command {
 		if !a.GuestIsPlayer() || a.isAway(AwayLeft) {
 			return nil, ErrDoorShut
 		}
+		entry := DoorEntry{Login: a.LoginUsername, Replaced: a.GuestSession != ""}
 		a.GuestSession = session
 		j.save = true
-		return a.LoginUsername, nil
+		return entry, nil
 	}}
 }
 
-// EndGuestSession is the logout of a guest. He stays in the village, as a player does.
+// EndGuestSession is the logout of a guest. He stays in the village, as a player does. Save
+// before the logout is answered, as with DoorEntry.Replaced.
 func EndGuestSession(session string) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		for _, a := range w.sortedGuests() {

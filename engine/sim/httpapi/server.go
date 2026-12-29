@@ -84,6 +84,7 @@ type Server struct {
 	// hurry is set in a village whose players can travel (SetTravel, LLM-1552). Nil: the routes
 	// for that are not there.
 	hurry        func()
+	saveVillage  func(ctx context.Context) error
 	doorLimiter  *clientLogRateLimiter
 	doorPatience time.Duration
 	// court backs POST /umbilical/court/sit (LLM-695). Nil → 503.

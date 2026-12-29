@@ -161,6 +161,9 @@ func (w *World) homeHears(from, kind string, b JourneyBody, now time.Time, step 
 		j.refused++
 		log.Printf("sim/journey: %s does not let %s in: %.40q", t.VillageName, a.DisplayName, b.Reason)
 		w.journeyEnded(a, JourneyEnd{How: EndRefused, Reason: knownRefusal(b.Reason)}, now)
+		if days := j.began24[a.ID]; len(days) > 0 && t.Carries == 0 { // he has what he took, so this was no journey
+			j.began24[a.ID] = days[:len(days)-1]
+		}
 		w.comeHome(a, a.Away.Coins, a.Away.Pack, now)
 	case journeyCarries:
 		if b.Carries > t.Carries {

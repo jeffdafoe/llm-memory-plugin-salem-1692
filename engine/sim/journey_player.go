@@ -29,6 +29,7 @@ var (
 	ErrNotThereYet    = errors.New("the other village has not said yet that you are there")
 	ErrCalledHome     = errors.New("you are on your way home")
 	ErrNoAddress      = errors.New("it is not known where the other village is played")
+	ErrEnoughForToday = errors.New("you have been on the road enough for one day")
 	ErrBeginsAtHome   = errors.New("you are a guest here, and every journey begins at home")
 )
 
@@ -63,6 +64,8 @@ type JourneyEnd struct {
 	// What he had and could not bring home: over the limits, or a good that is unknown here.
 	LostCoins int
 	Lost      []ActorInventoryRow
+	// MoreLost: and other goods, that this village has no name for, or too many to list.
+	MoreLost bool
 }
 
 // playerOf finds the character of somebody who lives here, in the village or away.
@@ -106,6 +109,9 @@ func (w *World) planJourney(login, villageID string, now time.Time) (*Actor, Jou
 	if reason := keptFromLeaving(w, a, now); reason != "" {
 		return nil, plan, ErrCannotGo{Name: a.DisplayName, Reason: reason}
 	}
+	if len(w.journeysOfTheDay(a.ID, now)) >= w.Settings.PlayerJourneysPerDay {
+		return nil, plan, ErrEnoughForToday
+	}
 
 	plan.Coins = min(a.Coins, max(0, terms.MaxCoins), max(0, w.Settings.JourneyMaxCoins))
 	plan.StayCoins = a.Coins - plan.Coins
@@ -127,6 +133,16 @@ func (w *World) planJourney(login, villageID string, now time.Time) (*Actor, Jou
 		}
 	}
 	return a, plan, nil
+}
+
+// journeysOfTheDay is when a player began the journeys of the last 24 hours. What he brings
+// home is the word of the other village, and its limit is for one journey. So without this one
+// a player and a village that lies could make as many coins as they like. In memory only, as
+// letIn: neither of the two can make the engine restart.
+func (w *World) journeysOfTheDay(id ActorID, now time.Time) []time.Time {
+	j := w.journeysNow(now)
+	j.began24[id] = slices.DeleteFunc(j.began24[id], func(at time.Time) bool { return now.Sub(at) >= 24*time.Hour })
+	return j.began24[id]
 }
 
 // PlanPlayerJourney is what a player would take to another village, or why he cannot go. It
@@ -151,6 +167,7 @@ func StartPlayerJourney(login, villageID string, now time.Time) Command {
 		}
 		w.goAway(a, plan.Coins, take, now.UTC())
 		w.beginTrip(a, villageID, 1, now) // the nights are for a villager
+		w.journeys.began24[a.ID] = append(w.journeysOfTheDay(a.ID, now), now)
 		return plan, nil
 	}}
 }
@@ -230,7 +247,9 @@ func (w *World) journeyEnded(a *Actor, end JourneyEnd, now time.Time) {
 	}
 	end.At, end.VillageID, end.VillageName = now.UTC(), a.Away.Trip.VillageID, a.Away.Trip.VillageName
 	// The other village can write anything for a kind. The log has it.
+	all := len(end.Lost)
 	end.Lost = slices.DeleteFunc(end.Lost, func(g ActorInventoryRow) bool { return w.ItemKinds[ItemKind(g.ItemKind)] == nil || g.Quantity <= 0 })
+	end.MoreLost = len(end.Lost) < all || all >= maxGoodsNotTaken
 	w.journeysNow(now).ends[a.ID] = end
 }
 
@@ -260,7 +279,8 @@ type GuestDress struct {
 const maxLayersBytes = 16 << 10
 
 // dressFor makes the look of a player who may come in, or nil when there is none to make: then
-// he comes in with the look of anybody. Nothing is made for somebody who will be refused.
+// he comes in with the look of anybody. Nothing is made for somebody who will be refused, or
+// his village could fill the table: those who are refused count for no limit.
 func (w *World) dressFor(key tripKey, b JourneyBody, now time.Time) *GuestDress {
 	if b.Login == "" || len(b.Layers) == 0 || len(b.Layers) > maxLayersBytes {
 		return nil
@@ -270,7 +290,10 @@ func (w *World) dressFor(key tripKey, b JourneyBody, now time.Time) *GuestDress 
 		return nil
 	}
 	id, err := GuestActorID(in.Mark.VillageID, in.Mark.HomeActorID)
-	if err != nil || w.roomForGuest(id, now) != nil {
+	if err != nil || w.roomForGuest(id, now) != nil || in.hasRoomForName(w, id) != nil {
+		return nil
+	}
+	if _, ok := arrivalPlace(w, &Actor{ID: id}, key.village); !ok {
 		return nil
 	}
 	layers := OutfitAsKnownHere(b.Layers)

@@ -46,6 +46,7 @@ var journeyRefusals = []struct {
 	{sim.ErrNoTerms, http.StatusServiceUnavailable, "try_again"},
 	{sim.ErrTakesNoPlayers, http.StatusUnprocessableEntity, "no_players"},
 	{sim.ErrNoVillageTakes, http.StatusUnprocessableEntity, "name"},
+	{sim.ErrEnoughForToday, http.StatusUnprocessableEntity, "enough_today"},
 	{sim.ErrNotAway, http.StatusConflict, "not_away"},
 	{sim.ErrNotThereYet, http.StatusServiceUnavailable, "on_the_way"},
 	{sim.ErrCalledHome, http.StatusConflict, "coming_home"},
@@ -212,6 +213,7 @@ type journeyEndDTO struct {
 	// What he had and could not bring home.
 	LostCoins int        `json:"lost_coins,omitempty"`
 	Lost      []goodsDTO `json:"lost,omitempty"`
+	MoreLost  bool       `json:"more_lost,omitempty"` // and goods that this village has no name for
 }
 
 // refusedInWords is why another village did not let him in, by sim.Refused....
@@ -246,7 +248,7 @@ func (s *Server) journeyOf(resp *pcMeResponse, snap *sim.Snapshot, login string,
 	if !ok || pcID == "" {
 		return
 	}
-	dto := &journeyEndDTO{At: end.At, Village: end.VillageName, How: end.How, Reason: end.Reason, LostCoins: end.LostCoins, Lost: goodsToWire(snap, end.Lost)}
+	dto := &journeyEndDTO{At: end.At, Village: end.VillageName, How: end.How, Reason: end.Reason, LostCoins: end.LostCoins, Lost: goodsToWire(snap, end.Lost), MoreLost: end.MoreLost}
 	switch end.How {
 	case sim.EndRefused:
 		dto.Message = end.VillageName + " did not let you in. " + refusedInWords[end.Reason]
@@ -255,7 +257,7 @@ func (s *Server) journeyOf(resp *pcMeResponse, snap *sim.Snapshot, login string,
 	default:
 		dto.Message = "You are home from " + end.VillageName + "."
 	}
-	if end.LostCoins > 0 || len(end.Lost) > 0 {
+	if end.LostCoins > 0 || len(end.Lost) > 0 || end.MoreLost {
 		dto.Message += " Not all that you had with you could come home."
 	}
 	resp.JourneyEnd = dto

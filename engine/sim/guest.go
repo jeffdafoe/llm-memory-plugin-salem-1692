@@ -237,6 +237,31 @@ func (in GuestArrival) check(w *World) (GuestArrival, error) {
 	return in, nil
 }
 
+// hasRoomForName reports what in this village stands against a guest who has passed check: a
+// name or a login that somebody else has. The database would refuse every save with both.
+func (in GuestArrival) hasRoomForName(w *World, id ActorID) error {
+	name, login := guestName(in.Name, in.Mark.VillageName), ""
+	if in.Login != "" {
+		login = guestLogin(in.Login, in.Mark.VillageName)
+	}
+	for other, p := range w.everybody() {
+		switch {
+		case other == id || p == nil:
+		case ActorIsDriven(p) && p.DisplayName == name:
+			return ErrDisplayNameTaken
+		case login != "" && p.LoginUsername == login && !loginIsFree(p, in):
+			return ErrLoginTaken
+		}
+	}
+	return nil
+}
+
+// loginIsFree reports whether a guest who has gone home gives his login to a new one: it is the
+// character that this player had before at home. The column takes each login once.
+func loginIsFree(was *Actor, in GuestArrival) bool {
+	return was.isAway(AwayLeft) && was.Guest != nil && was.Guest.VillageID == in.Mark.VillageID
+}
+
 // GuestArrives puts a person of another village into this one, at the sign for his village
 // or on a road at the edge of the map. Somebody who was here before is the same person again: his row was kept with
 // Away.Status AwayLeft, and with it what people here remember of him.
@@ -262,25 +287,16 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 		if a != nil && (a.Guest == nil || a.Away == nil || a.Away.Status != AwayLeft) {
 			return nil, ErrNotAGuest
 		}
-		name := guestName(in.Name, in.Mark.VillageName)
-		for other, p := range w.everybody() {
-			if other != id && ActorIsDriven(p) && p.DisplayName == name {
-				return nil, ErrDisplayNameTaken // the database would refuse every save
-			}
+		if err := in.hasRoomForName(w, id); err != nil {
+			return nil, err
 		}
-
+		name := guestName(in.Name, in.Mark.VillageName)
 		login, kind := "", KindNPCShared
 		if in.Login != "" {
 			login, kind = guestLogin(in.Login, in.Mark.VillageName), KindPC
-			for other, p := range w.everybody() {
-				switch {
-				case other == id || p == nil || p.LoginUsername != login:
-				case p.isAway(AwayLeft) && p.Guest != nil && p.Guest.VillageID == in.Mark.VillageID:
-					// The character that this player had before at home, and was here once. The
-					// column takes a login once only.
-					p.LoginUsername, p.Kind = "", KindNPCShared
-				default:
-					return nil, ErrLoginTaken
+			for other, p := range w.AwayActors {
+				if other != id && p.LoginUsername == login {
+					p.LoginUsername, p.Kind = "", KindNPCShared // loginIsFree
 				}
 			}
 		}

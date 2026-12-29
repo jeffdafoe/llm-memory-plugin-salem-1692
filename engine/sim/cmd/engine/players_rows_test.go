@@ -232,7 +232,7 @@ var playerRows = []struct {
 		good := sim.SecretHash("a")
 		for what, opens := range map[string]bool{
 			"another village": says("33333333-3333-4333-8333-333333333333", trip, good),
-			"another trip":    says(j.salem.id, "99999999-0000-4000-8000-000000000009", good),
+			"another trip":    says(j.salem.id, "99999999-0000-4000-8000-000000000009", sim.SecretHash("b")),
 			"no hash":         says(j.salem.id, trip, "a"),
 			"the code itself": says(j.salem.id, trip, sim.NewSecret()),
 		} {
@@ -269,7 +269,12 @@ var playerRows = []struct {
 	}},
 	{"C2 C3 C4 the host restarts, and she is held", func(j *journeyTest) {
 		j.arrives()
-		_ = j.enters(j.beverly, j.door("one"), "unsaved")
+		if j.enters(j.beverly, j.door("zero"), "older") != nil {
+			j.t.Fatal("she cannot come in")
+		}
+		if entry := j.beverly.must(sim.EnterByDoor(j.door("one"), "unsaved", j.now)).(sim.DoorEntry); !entry.Replaced || entry.Login != "wendy@salem" {
+			j.t.Errorf("the second entry is %+v", entry)
+		}
 		j.beverly.crash()
 		if j.sessionIs("unsaved") != "" {
 			j.t.Error("a session that was never saved")
@@ -349,12 +354,13 @@ var playerRows = []struct {
 	{"T9 more comes home than may", func(j *journeyTest) {
 		j.arrives()
 		g := j.beverly.w.Actors[j.guest]
-		g.Coins, g.Inventory["ale"] = 100_000, 200
+		g.Coins, g.Inventory["ale"], g.Inventory[sim.HornLanternKind] = 100_000, 200, 1
+		delete(j.salem.w.ItemKinds, sim.HornLanternKind) // Salem has no name for it
 		j.toSign(j.beverly, j.guest)
 		j.beverly.must(sim.GoHome("wendy@salem", j.now))
 		j.settle()
 		j.is("home", "left, settled")
-		if end := j.ended(sim.EndBack); end.LostCoins != 99_500 || len(end.Lost) != 1 || end.Lost[0].ItemKind != "ale" || end.Lost[0].Quantity != 140 {
+		if end := j.ended(sim.EndBack); end.LostCoins != 99_500 || len(end.Lost) != 1 || end.Lost[0].ItemKind != "ale" || end.Lost[0].Quantity != 140 || !end.MoreLost {
 			j.t.Errorf("she reads %+v", end)
 		}
 	}},
@@ -408,6 +414,8 @@ var playerRows = []struct {
 		}
 		until := j.now.Add(time.Hour).UTC()
 		j.arrives()
+		seen := j.now.Add(100 * 24 * time.Hour) // so it is not the hold for a player who is offline
+		a.LastPCSeenAt = &seen
 		j.salem.diskFull = true // a paid room needs the row of its purchase, which is not there
 		a.RoomAccess = map[sim.RoomAccessKey]*sim.RoomAccess{{RoomID: room, Source: sim.AccessSourceLedger}: {RoomID: room, Source: sim.AccessSourceLedger, Active: true, LedgerID: 1, CreatedAt: j.now.UTC(), ExpiresAt: &until}}
 		coins := a.Coins
@@ -419,6 +427,72 @@ var playerRows = []struct {
 		grant := j.salem.w.AwayActors[j.who].RoomAccess[sim.RoomAccessKey{RoomID: room, Source: sim.AccessSourceLedger}]
 		if grant == nil || !grant.Active || !grant.ExpiresAt.After(until.Add(24*time.Hour)) || a.Coins != coins {
 			j.t.Errorf("after three days her room is %+v, and she has %d coins of %d", grant, a.Coins, coins)
+		}
+	}},
+	{"T10 a village that lies makes no endless coins", func(j *journeyTest) {
+		for n := range sim.DefaultPlayerJourneysPerDay {
+			if n > 0 {
+				j.toSign(j.salem, j.who)
+			}
+			j.arrives()
+			j.toSign(j.beverly, j.guest)
+			j.beverly.must(sim.GoHome("wendy@salem", j.now))
+			j.settle()
+		}
+		j.toSign(j.salem, j.who)
+		start := func() sim.Command { return sim.StartPlayerJourney(wendy, j.beverly.id, j.now) }
+		j.refusal(start(), j.salem, sim.ErrEnoughForToday)
+		j.now = j.now.Add(24 * time.Hour)
+		j.settle()
+		j.toSign(j.salem, j.who)
+		// One who was refused has not been away.
+		j.beverly.w.Settings.GuestsMaxPresent = 0
+		for range sim.DefaultPlayerJourneysPerDay + 2 {
+			j.salem.must(start())
+			j.settle()
+			j.is("home", "left, settled")
+			j.toSign(j.salem, j.who)
+		}
+	}},
+	{"T11 nothing is stored for a guest who is refused", func(j *journeyTest) {
+		var before int
+		count := func() (n int) {
+			if err := j.beverly.pool.QueryRow(j.t.Context(), `SELECT count(*) FROM npc_sprite`).Scan(&n); err != nil {
+				j.t.Fatal(err)
+			}
+			return n
+		}
+		j.arrives()
+		before = count()
+		look := j.salem.w.Sprites[sim.OutfitSpriteID(j.who)].Layers
+		for what, c := range map[string]struct{ name, login, want string }{
+			"her name": {"Wendy Cole", "ann", sim.RefusedName}, "her login": {"Ann Pike", wendy, sim.RefusedLogin},
+		} {
+			body, _ := json.Marshal(sim.JourneyBody{Trip: "99999999-0000-4000-8000-000000000001", Person: "99999999-0000-4000-8000-000000000002", Name: c.name, Login: c.login, Layers: look})
+			step := j.beverly.must(sim.HearJourney(j.salem.id, "journey_guest", body, j.now)).(sim.JourneyStep)
+			if len(step.Say) != 1 || step.Say[0].Kind != "journey_refused" || step.Say[0].Body.Reason != c.want || step.Dress != nil {
+				j.t.Errorf("%s: %+v", what, step)
+			}
+		}
+		if n := count(); n != before {
+			j.t.Errorf("%d looks are stored for nobody", n-before)
+		}
+	}},
+	{"T12 a village that floods this one", func(j *journeyTest) {
+		body, _ := json.Marshal(sim.JourneyBody{})
+		said := func() (n int) {
+			for range 1000 {
+				n += len(j.beverly.must(sim.HearJourney(j.salem.id, "journey_ask_terms", body, j.now)).(sim.JourneyStep).Say)
+			}
+			return n
+		}
+		j.now = j.now.Add(2 * time.Minute)
+		if n := said(); n != 300 {
+			j.t.Errorf("it gets %d answers in a minute", n)
+		}
+		j.now = j.now.Add(time.Minute)
+		if n := said(); n != 300 {
+			j.t.Errorf("and %d in the next", n)
 		}
 	}},
 	{"every message arrives twice", func(j *journeyTest) {
