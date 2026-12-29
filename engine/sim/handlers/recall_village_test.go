@@ -70,3 +70,33 @@ func TestRecall_SearchesTheVillageOfTheQuestion(t *testing.T) {
 		}
 	}
 }
+
+// The neighbor who asks him has the name of the one for whom he looks: the answer says that it
+// was the other one.
+func TestRecall_ANamesakeIsWithHim(t *testing.T) {
+	const line = "That was Hannah Boggs of Beverly. The Hannah Boggs who is with you now is your neighbor, and had no part in it."
+	s := &fakeSearcher{hits: []llm.MemoryHit{{Heading: "## Hannah Boggs", ChunkText: "She keeps the inn."}}}
+	for name, c := range map[string]struct {
+		query, visiting string
+		withHim, want   bool
+	}{
+		"she asks, and he looks for the other":  {"Hannah Boggs of Beverly", "", true, true},
+		"he looks for both":                     {"Hannah Boggs of Beverly and Salem", "", true, true},
+		"he looks for her":                      {"Hannah Boggs", "", true, false},
+		"he looks for somebody else of Beverly": {"John Ellis of Beverly", "", true, false},
+		"she is not with him":                   {"Hannah Boggs of Beverly", "", false, false},
+		"he is in Beverly":                      {"Hannah Boggs of Beverly", "Beverly", true, false},
+	} {
+		out, err := runRecall(t, s, HandlerInput{
+			ActorID: "lewis", LLMMemoryAgent: "salem-vendor", MemorySlugPrefix: "lewis-walker/", MemoryHasPartition: true, Visiting: c.visiting,
+			RecallFacts: perception.RecallFacts{Village: "Salem", Villages: []string{"Beverly"}, People: []perception.RecallPerson{{Name: "Hannah Boggs", WithHim: c.withHim}}},
+			Args:        RecallArgs{Query: c.query},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, line) != c.want {
+			t.Errorf("%s: %q", name, out)
+		}
+	}
+}

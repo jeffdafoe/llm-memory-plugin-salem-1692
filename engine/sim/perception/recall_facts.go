@@ -81,6 +81,8 @@ type RecallPerson struct {
 	Name  string
 	Known bool
 	Text  string
+	// WithHim: they are in one conversation now.
+	WithHim bool
 }
 
 // BuildRecallFacts collects what subjectID has learned from snap. Pure over the
@@ -125,7 +127,7 @@ func (f RecallFacts) AsSeen() RecallFacts {
 	f.Dealings, f.Places = facts(f.Dealings), facts(f.Places)
 	people := make([]RecallPerson, len(f.People))
 	for i, p := range f.People {
-		people[i] = RecallPerson{Name: names.Seen(p.Name), Known: p.Known, Text: names.SeenText(p.Text)}
+		people[i] = RecallPerson{Name: names.Seen(p.Name), Known: p.Known, Text: names.SeenText(p.Text), WithHim: p.WithHim}
 	}
 	f.People = people
 	bought := make([]RecallPurchase, len(f.Purchases))
@@ -358,12 +360,17 @@ func isVillager(a *sim.ActorSnapshot) bool {
 // an acquaintance knows: trade and workplace, and home only when the home is among
 // the subject's known places. A stranger carries the name alone.
 func recallPeople(snap *sim.Snapshot, subjectID sim.ActorID, subject *sim.ActorSnapshot) []RecallPerson {
+	var with map[sim.ActorID]struct{}
+	if h := snap.Huddles[subject.CurrentHuddleID]; h != nil {
+		with = h.Members
+	}
 	var out []RecallPerson
 	for id, a := range snap.Actors {
 		if id == subjectID || !isVillager(a) {
 			continue
 		}
 		p := RecallPerson{Name: a.DisplayName, Known: knows(subject, a.DisplayName)}
+		_, p.WithHim = with[id]
 		if p.Known {
 			p.Text = acquaintanceText(snap, subject, a)
 		} else {

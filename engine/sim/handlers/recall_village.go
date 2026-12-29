@@ -98,6 +98,27 @@ func memoryFolder(in HandlerInput, topic string) string {
 type villageHits struct {
 	village string
 	hits    []llm.MemoryHit
+	// others are the neighbors who are with him now and have the name of somebody of that
+	// village for whom he looked.
+	others []string
+}
+
+// namesakesWithHim returns the neighbors with whom he speaks now and whose name is in a question
+// about another village. John Ellis of Salem asked him about the last business between them. He
+// looked up "John Ellis of Beverly" and told the man before him what he had found: so it was in
+// 14 of 15 such answers of the trials.
+func namesakesWithHim(in HandlerInput, village, query string) []string {
+	if village == "" || in.Visiting != "" {
+		return nil
+	}
+	words := normalizeRecallText(query)
+	var out []string
+	for _, p := range in.RecallFacts.People {
+		if name := normalizeRecallName(p.Name); p.WithHim && name != "" && strings.Contains(words, name) {
+			out = append(out, p.Name)
+		}
+	}
+	return out
 }
 
 // recallNotes searches his notes, once for each village that the question is about.
@@ -111,7 +132,7 @@ func recallNotes(ctx context.Context, searcher llm.MemorySearcher, in HandlerInp
 			return nil, err
 		}
 		if len(hits) > 0 {
-			out = append(out, villageHits{village, hits})
+			out = append(out, villageHits{village, hits, namesakesWithHim(in, village, query)})
 		}
 	}
 	if len(out) > 1 {

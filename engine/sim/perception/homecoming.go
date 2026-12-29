@@ -22,6 +22,11 @@ import (
 // answers thanked HER for the porridge of Hannah Boggs of Beverly. With the words that this is
 // another woman, and her full name in the impression too, it was 0 of 60.
 //
+// But when the neighbor himself asks about the last business between them, even that is not
+// enough: 14 of 180 answers gave him the deals of the other one. With only the name of the other
+// one in the text he looked for that man with recall, and it was 14 of 90. So as long as a
+// neighbor is with him, his namesake is not in the text: 0 of 45.
+//
 // Only for some days: an old matter that stays in the prompt comes back in every talk
 // (LLM-1403). After that he has it in his notes, and what he thinks of somebody when they meet
 // again.
@@ -42,8 +47,6 @@ type HomecomingView struct {
 	When    SightingWhen
 	Dealt   []HomecomingPeer
 	Met     []string // the others whom he met
-	// Here are those who have the name of somebody who is with him now.
-	Here []HomecomingNamesake
 }
 
 // HomecomingPeer is somebody with whom he had to do there.
@@ -54,13 +57,6 @@ type HomecomingPeer struct {
 	Namesake string
 	Own      bool
 	Says     string // his impression, or what they dealt
-}
-
-// HomecomingNamesake is somebody there whose name a neighbor has who is with him now. What they
-// dealt is not in the text.
-type HomecomingNamesake struct {
-	Name, Neighbor string
-	Dealt          bool // false: he only met him
 }
 
 // buildHomecoming is pure over the snapshot. present is who is with him.
@@ -94,7 +90,6 @@ func buildHomecoming(snap *sim.Snapshot, a *sim.ActorSnapshot, present []HuddleM
 	met := a.MetOn(v, snap)
 	for _, p := range met[:min(len(met), homecomingPeople)] {
 		if here[p.Bare] {
-			out.Here = append(out.Here, HomecomingNamesake{sanitizeInline(p.Name), sanitizeInline(p.Bare), p.Impression != "" || len(p.Deals) > 0})
 			continue
 		}
 		peer := HomecomingPeer{Name: sanitizeInline(p.Name), Says: fullNameIn(sanitizeInline(p.Impression), p.Bare, p.Name)}
@@ -151,17 +146,6 @@ func renderHomecoming(b *strings.Builder, v *HomecomingView) {
 		if len(v.Met) > 0 {
 			fmt.Fprintf(b, "You also met %s there.\n", joinAnd(v.Met))
 		}
-	}
-	for i, p := range v.Here {
-		you := "You also"
-		if i == 0 && len(v.Dealt) == 0 && len(v.Met) == 0 {
-			you = "You"
-		}
-		did := "met"
-		if p.Dealt {
-			did = "dealt with"
-		}
-		fmt.Fprintf(b, "%s %s %s there, who only has the name of the %s who is with you now.\n", you, did, p.Name, p.Neighbor)
 	}
 	b.WriteString("\n")
 }

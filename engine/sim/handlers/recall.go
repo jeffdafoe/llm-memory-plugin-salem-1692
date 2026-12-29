@@ -376,6 +376,10 @@ func formatRecallResult(known []string, notes []villageHits, now time.Time) stri
 	}
 	for _, n := range notes {
 		blocks = append(blocks, formatRecallHits(n.village, n.hits, now))
+		for _, name := range n.others {
+			// Behind the notes: it is the last that he reads before he speaks.
+			blocks = append(blocks, fmt.Sprintf("That was %s of %s. The %s who is with you now is your neighbor, and had no part in it.", name, n.village, name))
+		}
 	}
 	if len(blocks) == 0 {
 		return recallNoMemoryText

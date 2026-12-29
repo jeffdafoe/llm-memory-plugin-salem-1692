@@ -421,6 +421,35 @@ func TestRecallKnows_NoPartitionFactsOnly(t *testing.T) {
 	}
 }
 
+// The facts say who is in one conversation with him: recall tells him from a namesake elsewhere.
+func TestBuildRecallFacts_WhoIsWithHim(t *testing.T) {
+	snap := recallVillage()
+	with := func() (names []string) {
+		for _, p := range perception.BuildRecallFacts(snap, silenceID).People {
+			if p.WithHim {
+				names = append(names, p.Name)
+			}
+		}
+		return names
+	}
+	if got := with(); len(got) != 0 {
+		t.Errorf("she is alone, with %q", got)
+	}
+	var other sim.ActorID
+	for _, p := range perception.BuildRecallFacts(snap, silenceID).People[:1] {
+		for id, a := range snap.Actors {
+			if a.DisplayName == p.Name {
+				other = id
+			}
+		}
+	}
+	snap.Actors[silenceID].CurrentHuddleID = "h"
+	snap.Huddles = map[sim.HuddleID]*sim.Huddle{"h": {ID: "h", Members: map[sim.ActorID]struct{}{silenceID: {}, other: {}}}}
+	if got := with(); len(got) != 1 || got[0] != snap.Actors[other].DisplayName {
+		t.Errorf("she speaks with %q, got %q", snap.Actors[other].DisplayName, got)
+	}
+}
+
 // The builder is deterministic: two builds of the same snapshot are equal, so the
 // golden below cannot churn on map order.
 func TestBuildRecallFacts_Deterministic(t *testing.T) {
@@ -461,7 +490,7 @@ func TestRecallGolden(t *testing.T) {
 	args := in.Args.(RecallArgs)
 	known := matchRecallFacts(in.RecallFacts, args.Query)
 	// formatRecallResult with the fixture clock, so the note ages are stable.
-	got := formatRecallResult(known, []villageHits{{"", hits}}, recallNow)
+	got := formatRecallResult(known, []villageHits{{village: "", hits: hits}}, recallNow)
 
 	path := filepath.Join("testdata", "goldens", "recall_job_person_place.golden")
 	if *updateRecallGoldens {
