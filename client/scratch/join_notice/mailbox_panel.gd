@@ -1,10 +1,10 @@
 extends "res://scratch/join_notice/join_requests_panel.gd"
 ## SCRATCH, LLM-1638 with the player's mailbox (Jeff, 2026-12-29: "maybe we can fold that
-## user mailbox thing we designed into this?"): the letter in the bar opens the letters.
-## What waits for an answer stands at the top with a gold edge until somebody has given
-## it. A letter is finished text; it is bright until it was read, and then dim.
+## user mailbox thing we designed into this?"): the letters, opened from the line "You have
+## 10 new letters" of attention_panel.gd.
+## A letter is finished text; it is bright until it was read, and then dim.
 
-## {title, line, when, state}: state is "waits", "new" or "read". Made up.
+## {title, line, when, state}: state is "new" or "read". Made up.
 const LETTERS := [
     {"title": "The Magistrate has ruled in your case", "line": "It was against Ezekiel Crane, about a shovel.", "when": "yesterday", "state": "new"},
     {"title": "Your order has lapsed", "line": "Two shovels from Ezekiel Crane. The deposit is lost.", "when": "2 days ago", "state": "new"},
@@ -25,9 +25,6 @@ func _fill(chosen: int) -> void:
     list.add_theme_constant_override("separation", _px(6))
     _column.add_child(list)
     var rows: Array = []
-    for request in _requests:
-        rows.append({"title": "%s would like to join your coordinator" % JoinLook.plain(request["name"]), "line": "Waits for your answer",
-            "when": request["waited"] + " ago", "state": "waits"})
     rows.append_array(LETTERS)
     for row in rows:
         list.add_child(_letter(row))

@@ -1,5 +1,5 @@
 extends RefCounted
-## SCRATCH, LLM-1638: the game menu (scripts/game_menu.gd) with "Your letters", and with
+## SCRATCH, LLM-1638: the game menu (scripts/game_menu.gd) with "For your attention", and with
 ## what is wanted least often one step deeper, in "Settings": sound, credits, the editor
 ## and Config of an admin, and Logout. Its rows take the place of the others, so the menu
 ## never gets taller than now.
@@ -12,7 +12,7 @@ const CHEVRON_LEFT := 0xE06E
 static func dress(menu: Control, unread: int, waits: int, settings_open: bool) -> void:
     var column: VBoxContainer = menu._panel.get_child(0)
     var height: float = menu.credits_row.custom_minimum_size.y
-    var letters: Button = _row(menu, JoinLook.ICON_MAIL, "Your letters", height)
+    var letters: Button = _row(menu, 0xE059, "For your attention", height)
     if unread + waits > 0:
         _at_right(menu, letters, _count(menu, unread, waits), JoinLook.BRIGHT_GOLD, menu._font)
     var settings: Button = _row(menu, menu.ICON_CONFIG, "Settings", height)
@@ -37,7 +37,7 @@ static func dress(menu: Control, unread: int, waits: int, settings_open: bool) -
 static func _count(_menu: Control, unread: int, waits: int) -> String:
     if waits > 0 and unread == 0:
         return "%d waits" % waits
-    return "%d new" % (unread + waits)
+    return str(unread + waits)
 
 
 static func _row(menu: Control, icon: int, text: String, height: float) -> Button:

@@ -8,8 +8,8 @@ extends "res://tests/upright_phone_render_check.gd"
 ## Words: "desktop" (--resolution 1280x720), "tablet upright window" (800x1280) or
 ## "upright" (a phone, 640x360). "pulse": new mail takes turns with the game's name, "two"
 ## with a second picture, "gif" one round in GIF_FRAMES pictures, "new" with the banner.
-## "menu", with "settings" or "today" (as it is without this). "letters open": the player's
-## letters; "open": the requests alone, "many" for five of them, "pick" for one out of the
+## "menu", with "settings" or "today" (as it is without this). "attention open": what needs
+## the player; "letters open": his letters; "open": the requests alone, "many" for five of them, "pick" for one out of the
 ## list. Without "outside" the player sits in the Tavern; that needs the clothes of ten
 ## people in ROWS (rooms_render_check.gd): [{"layers": [...]}].
 ## OUT is where the pictures go, DATA and ASSETS where the copies are.
@@ -56,7 +56,7 @@ func _run_once() -> void:
     if _words.has("pulse"):
         var pictures := ["letter"]
         if _words.has("two"):
-            pictures.append("scroll")
+            pictures.append("horse")
         _letter = load(HERE + "name_turns.gd").over(_bar.title_label, root.get_node("OrientationGuard").top_bar_height(), pictures)
         _letter.running = false
         _letter.pose(_letter.SLOT * 1.5)
@@ -68,7 +68,7 @@ func _run_once() -> void:
     if _words.has("menu") and not _words.has("today"):
         load(HERE + "menu_with_letters.gd").dress(_bar.menu, 2, 1, _words.has("settings"))
     if _words.has("open"):
-        var kind := "mailbox_panel.gd" if _words.has("letters") else "join_requests_panel.gd"
+        var kind := "attention_panel.gd" if _words.has("attention") else ("mailbox_panel.gd" if _words.has("letters") else "join_requests_panel.gd")
         var panel: CanvasLayer = load(HERE + kind).new()
         _vp.add_child(panel)
         panel.open(requests, requests.size() / 2 if _words.has("pick") else -1)
