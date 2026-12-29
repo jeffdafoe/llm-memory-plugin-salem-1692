@@ -97,6 +97,8 @@ type limits struct {
 	handleRate, handleBurst int
 	// report is how often the link looks for something new to report.
 	report time.Duration
+	// decide is how long the coordinator has for the answer to a decision (own.go).
+	decide time.Duration
 }
 
 var defaultLimits = limits{
@@ -114,6 +116,7 @@ var defaultLimits = limits{
 	// guests need about one message a second.
 	handleRate: 20, handleBurst: 40,
 	report: 5 * time.Second,
+	decide: 20 * time.Second, // the coordinator gives the database 15
 }
 
 // Link is the connection, and stays the same through all reconnections.
@@ -150,6 +153,9 @@ type Link struct {
 	target *target // nil: nothing to connect to
 	code   string  // see Membership
 	news   news
+	// requests and requestsTold: see Requests.
+	requests     []wire.Request
+	requestsTold bool
 
 	// These outlive a connection, or a new one would make each of them full again.
 	allowance  wire.Allowance // only the writer uses it
@@ -170,6 +176,9 @@ type session struct {
 	// takesWishes is closed when the first list of the villages has come.
 	takesWishes chan struct{}
 	listed      sync.Once
+	decisions   chan decision   // own.go
+	pending     *pending        // under Link.mu
+	over        <-chan struct{} // closed when the connection ends
 }
 
 type message struct {
@@ -391,6 +400,7 @@ func (l *Link) connect(ctx context.Context, t *target, report string) (linked bo
 	s := &session{
 		out: make(chan message, l.limits.queueFrames), came: make(chan struct{}, 1),
 		questions: make(chan wire.Question, maxQuestions), takesWishes: make(chan struct{}),
+		decisions: make(chan decision), over: ctx.Done(),
 	}
 	var running sync.WaitGroup
 	defer func() {
@@ -404,6 +414,7 @@ func (l *Link) connect(ctx context.Context, t *target, report string) (linked bo
 				wasLinked = true
 			}
 			l.session, l.status.Linked, l.status.Roads, l.status.Insane = nil, false, []wire.Road{}, nil
+			l.requests, l.requestsTold = nil, false
 		})
 		if wasLinked && l.config.OnRoads != nil {
 			l.config.OnRoads(nil, false)
@@ -417,6 +428,7 @@ func (l *Link) connect(ctx context.Context, t *target, report string) (linked bo
 	running.Go(func() { end(l.ping(ctx, conn)) })
 	running.Go(func() { end(l.keepReporting(ctx, conn, report)) })
 	running.Go(func() { end(l.keepWishing(ctx, conn, s)) })
+	running.Go(func() { end(l.keepDeciding(ctx, conn, s)) })
 	running.Go(func() { l.work(ctx, s) })
 	running.Go(func() { end(l.answer(ctx, conn, s)) })
 	err = l.read(ctx, conn, s)
@@ -494,6 +506,18 @@ func (l *Link) read(ctx context.Context, conn *websocket.Conn, s *session) error
 				return errors.New("the coordinator sent a list of villages that cannot be read")
 			}
 			l.setVillages(s, l.goodVillages(list.Villages))
+		case wire.TypeRequests:
+			var list wire.Requests
+			if err := json.Unmarshal(frame, &list); err != nil {
+				return errors.New("the coordinator sent a list of requests that cannot be read")
+			}
+			l.setRequests(list.Requests)
+		case wire.TypeDecided:
+			var d wire.Decided
+			if err := json.Unmarshal(frame, &d); err != nil {
+				return errors.New("the coordinator sent an answer to a decision that cannot be read")
+			}
+			l.decided(s, d)
 		case wire.TypeMessage:
 			var m wire.Message
 			if err := json.Unmarshal(frame, &m); err != nil {

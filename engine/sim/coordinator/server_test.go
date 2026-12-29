@@ -170,6 +170,9 @@ type fakeVillage struct {
 	asks chan wire.Question
 	// list is the last list of the villages.
 	list atomic.Pointer[wire.Villages]
+	// requests is the last list of the requests, and decided the answers to its decisions.
+	requests atomic.Pointer[wire.Requests]
+	decided  chan wire.Decided
 }
 
 func (s *service) connect(name string) *fakeVillage {
@@ -178,7 +181,7 @@ func (s *service) connect(name string) *fakeVillage {
 	if refused != "" {
 		s.t.Fatalf("%s was refused: %s", name, refused)
 	}
-	v := &fakeVillage{Conn: conn, t: s.t, name: name, in: make(chan any, 1000), asks: make(chan wire.Question, 1000)}
+	v := &fakeVillage{Conn: conn, t: s.t, name: name, in: make(chan any, 1000), asks: make(chan wire.Question, 1000), decided: make(chan wire.Decided, 1000)}
 	go func() {
 		defer close(v.in)
 		for {
@@ -198,6 +201,11 @@ func (s *service) connect(name string) *fakeVillage {
 			case wire.TypeVillages:
 				list := decode[wire.Villages](s.t, frame)
 				v.list.Store(&list)
+			case wire.TypeRequests:
+				list := decode[wire.Requests](s.t, frame)
+				v.requests.Store(&list)
+			case wire.TypeDecided:
+				v.decided <- decode[wire.Decided](s.t, frame)
 			case wire.TypeQuestion:
 				q := decode[wire.Question](s.t, frame)
 				if q.Question == wire.AskMap {

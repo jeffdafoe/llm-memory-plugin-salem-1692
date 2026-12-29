@@ -247,7 +247,7 @@ func (l *Link) leftOut(what string, n int) {
 		return
 	}
 	l.complained = time.Now()
-	l.lines.printf("village link: %d %s in the list of the coordinator are left out: a bad name or id, one that is there twice, our own, or more than %d", n, what, maxVillages)
+	l.lines.printf("village link: %d %s in the list of the coordinator are left out: a bad name, id, address or code, one that is there twice, our own, or too many", n, what)
 }
 
 // arrivals is the messages that wait for the worker. All of it needs Link.mu.

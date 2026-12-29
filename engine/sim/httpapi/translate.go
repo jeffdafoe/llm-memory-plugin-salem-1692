@@ -591,6 +591,9 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 	case *sim.AttentionChanged:
 		// LLM-1642: a player's list "For your attention", to that player's sockets only.
 		return onlyFor(e.ActorID, WireFrame{Type: "attention_changed", Target: e.Login, Data: attentionWire(e.View)}), true
+	case *sim.CoordinatorChanged:
+		// LLM-1638: this admin's panel about the coordinator should ask again.
+		return onlyFor(e.ActorID, WireFrame{Type: "coordinator_changed", Target: e.Login}), true
 	case *sim.PCIdlePromptShown:
 		// LLM-466: this PC's client has gone an hour without input, so it no
 		// longer counts as an audience. The client raises the candle overlay; a

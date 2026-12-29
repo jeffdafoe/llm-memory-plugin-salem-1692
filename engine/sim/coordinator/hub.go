@@ -47,6 +47,9 @@ type limits struct {
 	fault time.Duration
 	// villages is the time between two lists of the villages for one village.
 	villages time.Duration
+	// ownRequests is the time between two lists of the requests for our own village, and decide
+	// how long one decision of its admins may take (own.go).
+	ownRequests, decide time.Duration
 	// A village may change its wishes wishBurst/wishCost times in a row, and then once in
 	// wishCost seconds. wishWrite is how long the database has for it, and wishRetry the wait
 	// after a failure.
@@ -76,7 +79,7 @@ var defaultLimits = limits{
 	write: 20 * time.Second, read: 30 * time.Second,
 	ping: 20 * time.Second, pong: 20 * time.Second, probe: 10 * time.Second,
 	every: time.Minute, answer: 5 * time.Second, diary: 5 * time.Second, fault: 5 * time.Minute,
-	villages: 5 * time.Second,
+	villages: 5 * time.Second, ownRequests: 5 * time.Second, decide: 15 * time.Second,
 	wishCost: 60, wishBurst: 600, wishWrite: 10 * time.Second, wishRetry: 10 * time.Second,
 	mapOld: 24 * time.Hour, mapOpen: 8 * time.Second, mapPause: 10 * time.Second, mapRetry: 10 * time.Minute, mapStore: 10 * time.Second,
 	requests: 50, requestsFrom: 3, requestKept: time.Hour, requestIdle: 10 * time.Minute,
@@ -171,6 +174,7 @@ type link struct {
 	asked     map[string]*asking // the open questions, by name
 	questions []*asking          // those that are not written yet
 	told
+	owning
 }
 
 // queue is what one village has sent to another and is not written yet.
@@ -508,7 +512,7 @@ func (h *hub) deliver(from *village, m wire.Send, frame []byte) (refusal string)
 }
 
 // next is the next frame for a village: its roads if they changed, then the list of the
-// villages if that changed, then answers, then questions, then one message of each sender in
+// villages if that changed, then the requests if this is our own village, then answers, then questions, then one message of each sender in
 // turn. It returns nil when there is nothing.
 func (h *hub) next(l *link) any {
 	h.mu.Lock()
@@ -527,6 +531,14 @@ func (h *hub) next(l *link) any {
 	}
 	if list := h.villagesFor(l); list != nil {
 		return *list
+	}
+	if list := h.requestsFor(l); list != nil {
+		return *list
+	}
+	if len(l.decided) > 0 {
+		d := l.decided[0]
+		l.decided = l.decided[1:]
+		return d
 	}
 	if len(l.refused) > 0 {
 		r := l.refused[0]

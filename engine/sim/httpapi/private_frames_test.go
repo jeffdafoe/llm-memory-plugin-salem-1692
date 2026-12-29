@@ -44,6 +44,7 @@ func privateEvents(actorID sim.ActorID) map[string]sim.Event {
 		"AttentionChanged": &sim.AttentionChanged{ActorID: actorID, View: sim.AttentionView{Lines: []sim.AttentionLineView{
 			{Kind: sim.AttentionLetters, Title: secretText},
 		}}},
+		"CoordinatorChanged": &sim.CoordinatorChanged{ActorID: actorID},
 	}
 }
 

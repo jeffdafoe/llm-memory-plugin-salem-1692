@@ -152,7 +152,7 @@ func TestTheOwnerJoinsACoordinator(t *testing.T) {
 	// Nobody else may do or read any of this.
 	for name, h := range map[string]http.Handler{"without a login": h, "a player": NewServer(seededWorld(t), permAuth{nil}).Handler()} {
 		token := map[string]string{"without a login": "", "a player": "tok"}[name]
-		for _, path := range []string{"join", "leave", "ask-again", "seen"} {
+		for _, path := range []string{"join", "leave", "ask-again", "seen", "decide"} {
 			if rec := postReq(t, h, editor+path, token, `{"address":"world.example.com"}`); rec.Code != http.StatusUnauthorized && rec.Code != http.StatusForbidden {
 				t.Errorf("%s: %s %d", name, path, rec.Code)
 			}
