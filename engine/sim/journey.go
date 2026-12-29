@@ -368,6 +368,7 @@ func TendJourneys(now time.Time) Command {
 func HearJourneyBody(from, kind string, body JourneyBody, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		j := w.journeysNow(now)
+		w.openRoads()
 		if kind == journeyLease || kind == journeyCarries {
 			// Counted before the work, because a list can be long. A village that brings many people
 			// has used up its answers, and the lists of those who are here may not wait for that.
@@ -448,8 +449,10 @@ func (j *journeys) due(kind string, key tripKey, every time.Duration, now time.T
 	return true
 }
 
-// sayWhatIsDue says all that waits for an answer, from what is saved.
-func (w *World) sayWhatIsDue(now time.Time, step *JourneyStep) {
+// openRoads returns the villages to which a road is open, and starts over with each whose road
+// has another session than before. Before a message is worked on too: else the next tick would
+// take away again what the first messages of the new session have said.
+func (w *World) openRoads() map[string]bool {
 	j := &w.journeys
 	open := map[string]bool{}
 	if roads := w.neighbors.now.Load(); roads != nil {
@@ -483,6 +486,12 @@ func (w *World) sayWhatIsDue(now time.Time, step *JourneyStep) {
 			j.askNow[village] = true // it does not go before those who have waited longer
 		}
 	}
+	return open
+}
+
+// sayWhatIsDue says all that waits for an answer, from what is saved.
+func (w *World) sayWhatIsDue(now time.Time, step *JourneyStep) {
+	j, open := &w.journeys, w.openRoads()
 	guests := map[string]*hereFrom{}
 	var singles []single
 	for _, id := range slices.Sorted(maps.Keys(j.saved)) {

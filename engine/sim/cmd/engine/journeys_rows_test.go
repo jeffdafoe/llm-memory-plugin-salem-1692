@@ -667,6 +667,66 @@ var journeyRows = []struct {
 		j.is("home", "unknown")
 		j.has(60, journeyAll)
 	}},
+	{"X11c the same, and he is announced once more behind the refusal", func(j *journeyTest) {
+		take := func() letter { l := j.letters[0]; j.letters = j.letters[1:]; return l }
+		hear := func(l letter) { j.letters = append([]letter{l}, j.letters...); j.deliver() }
+		j.goes()
+		j.salem.save()
+		guests := []letter{take()}
+		for range 2 {
+			j.now = j.now.Add(20 * time.Second)
+			j.salem.tick()
+			guests = append(guests, take())
+		}
+		hear(guests[0]) // Beverly asks for the lease
+		hear(take())    // and Salem says yes. That is on its way behind the other two
+		yes := take()
+		most := j.beverly.w.Settings.GuestsMaxPresent
+		j.beverly.w.Settings.GuestsMaxPresent = 0
+		hear(guests[1]) // he is refused, and will be home as soon as Salem hears it
+		j.beverly.w.Settings.GuestsMaxPresent = most
+		hear(guests[2]) // now there is room, and he waits
+		hear(yes)
+		j.settle()
+		j.is("home", "unknown")
+		j.has(60, journeyAll)
+	}},
+	{"X23 home hears no goods that the host has not saved", func(j *journeyTest) {
+		j.comes()
+		j.beverly.diskFull = true
+		j.buys()
+		j.pass(3*time.Minute, 5*time.Second) // with lists and their answers
+		j.has(60, journeyAll)
+		j.beverly.crash()
+		j.beverly.diskFull = false
+		j.settle()
+		j.is("away", "here")
+		j.has(60, journeyAll)
+		j.nothingLost()
+	}},
+	{"X24 he was taken home, home dies before the save, and the host has started again", func(j *journeyTest) {
+		j.comes()
+		j.buys()
+		j.beverly.save()
+		j.settle()
+		j.salem.save() // it has a number for his goods
+		j.roads(false)
+		j.buys()
+		j.beverly.save()
+		j.pass(quarter, time.Minute)
+		j.salem.diskFull = true
+		if j.callsHome() {
+			j.t.Fatal("he cannot be taken home")
+		}
+		j.beverly.crash()                    // it has forgotten what it told, and the road opens
+		j.pass(2*time.Minute, 5*time.Second) // Salem says that he is not to be there now
+		j.salem.diskFull = false
+		j.salem.crash()
+		j.is("away", "held")
+		j.pass(3*time.Minute, 5*time.Second)
+		j.is("away", "here")
+		j.has(40, map[sim.ItemKind]int{journeyWare: 8, "ale": 9})
+	}},
 	{"X17 one man comes too often", func(j *journeyTest) {
 		j.beverly.w.Settings.GuestsMaxNewPerDay = 2
 		for range 2 {

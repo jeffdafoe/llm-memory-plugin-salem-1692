@@ -149,7 +149,8 @@ type single struct {
 	say func()
 }
 
-// saySingles says those that are due, whoever has waited longest first.
+// saySingles says those that are due. The villages take turns, and of each one whoever has
+// waited longest goes first.
 func (w *World) saySingles(all []single, now time.Time) {
 	j := &w.journeys
 	all = slices.DeleteFunc(all, func(s single) bool {
@@ -157,16 +158,15 @@ func (w *World) saySingles(all []single, now time.Time) {
 		return ok && now.Sub(last) < sayEvery
 	})
 	slices.SortStableFunc(all, func(a, b single) int { return j.said[a.saying].Compare(j.said[b.saying]) })
-	said, to := 0, map[string]int{}
+	turns, before := make([][]single, singlesAtOnceToVillage), map[string]int{}
 	for _, s := range all {
-		if said >= singlesAtOnce {
-			return
+		if turn := before[s.village]; turn < len(turns) {
+			turns[turn] = append(turns[turn], s)
+			before[s.village]++
 		}
-		if to[s.village] >= singlesAtOnceToVillage {
-			continue
-		}
-		said++
-		to[s.village]++
+	}
+	all = slices.Concat(turns...)
+	for _, s := range all[:min(len(all), singlesAtOnce)] {
 		j.said[s.saying] = now
 		s.say()
 	}
@@ -208,9 +208,10 @@ func (w *World) homeHearsList(from string, b JourneyBody, now time.Time, step *J
 		a := away[trip]
 		if a == nil {
 			// As homeHears: he is home, or nobody here knows this trip. If he has just come home,
-			// the word for it waits for the save.
+			// the word for it waits for the save. After a crash he would be on his journey again,
+			// with the goods of that number.
 			if may[i] = isClosed; saved[trip] != nil {
-				may[i] = notNow
+				may[i], heard[i] = notNow, saved[trip].Away.Trip.Carries
 			}
 			continue
 		}

@@ -289,6 +289,33 @@ func TestListsThatGetLost(t *testing.T) {
 			c.are(kind+", and again", 3, 0, 0, 0)
 		}
 	})
+	t.Run("no answer at all", func(t *testing.T) {
+		c := newCrowd(t, 3)
+		c.pass(time.Minute)
+		c.lose = func(_ string, m JourneyMessage) bool { return m.Kind == journeyLeased }
+		c.pass(12 * time.Minute)
+		c.are("then", 0, 3, 0, 0)
+		c.pass(time.Hour)
+		if n := len(c.beverly.w.journeys.asks); n > 41 { // one in 15 seconds, for ten minutes
+			t.Errorf("%d questions are kept", n)
+		}
+		c.lose = nil
+		c.pass(20 * time.Second)
+		c.are("when there is one", 3, 0, 0, 0)
+	})
+	t.Run("a guest who is held is asked for each 15 seconds", func(t *testing.T) {
+		c := newCrowd(t, 3)
+		c.pass(5 * time.Minute)
+		c.beverly.w.hold(c.guest(1), c.now)
+		// Salem says something each time, and not yes.
+		c.salem.w.journeys.recalled[crowdTrip(1)] = true
+		c.lose = func(_ string, m JourneyMessage) bool { return m.Kind == journeyRecall }
+		before := c.said[journeyLease]
+		c.pass(3 * time.Minute)
+		if n := c.said[journeyLease] - before; n < 10 || n > 13 {
+			t.Errorf("he is asked for %d times in three minutes", n)
+		}
+	})
 	t.Run("N3 everything comes twice", func(t *testing.T) {
 		c := newCrowd(t, 700)
 		c.twice = true
@@ -456,9 +483,10 @@ func TestTheLettersOfAList(t *testing.T) {
 	w := c.salem.w
 	c.salem.do(BringBackForTest(crowdID(1), c.now)) // N8: he is called home
 	a := w.AwayActors[crowdID(2)]
-	w.comeHome(a, 40, nil, c.now)    // N9: he has just come home, and that is not saved
-	c.travel(c.salem, 5, 6)          // and he is not saved either
-	delete(w.AwayActors, crowdID(3)) // nobody knows of him any more
+	w.journeys.saved[a.ID].Away.Trip.Carries = 5 // what he has after a crash
+	w.comeHome(a, 40, nil, c.now)                // N9: he has just come home, and that is not saved
+	c.travel(c.salem, 5, 6)                      // and he is not saved either
+	delete(w.AwayActors, crowdID(3))             // nobody knows of him any more
 	delete(w.journeys.saved, crowdID(3))
 	w.AwayActors[crowdID(4)].Away.Trip.VillageID = "33333333-3333-4333-8333-333333333333" // X9: he is in another village
 	w.journeys.saved[crowdID(4)] = w.AwayActors[crowdID(4)]
@@ -482,7 +510,7 @@ func TestTheLettersOfAList(t *testing.T) {
 	if err := json.Unmarshal(c.letters[0].body, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.May != "ccc"+"ynnccn"+"y" || fmt.Sprint(got.Heard) != "[0 0 0 7 1 0 0 0 0 7]" {
+	if got.May != "ccc"+"ynnccn"+"y" || fmt.Sprint(got.Heard) != "[0 0 0 7 1 5 0 0 0 7]" {
 		t.Errorf("Salem says %q and %v", got.May, got.Heard)
 	}
 	if _, ok := w.journeys.answered[crowdTrip(1)]; ok {
@@ -639,6 +667,20 @@ func TestARestartWithMany(t *testing.T) {
 		c.are("then", n, 0, 0, 0)
 		if c.said[journeyGuest] > 2*singlesAtOnceToVillage {
 			t.Errorf("%d people are announced who are in Beverly's list", c.said[journeyGuest])
+		}
+	})
+	t.Run("N14b the list comes before the first tick of Salem", func(t *testing.T) {
+		c := newCrowd(t, n)
+		c.pass(5 * time.Minute)
+		for range 3 { // the road, again and again
+			c.said = map[string]int{}
+			c.roads()
+			c.beverly.do(TendJourneys(c.now))
+			c.deliver()
+			c.pass(time.Minute)
+			if c.said[journeyGuest] != 0 {
+				t.Fatalf("%d people are announced who are in Beverly's list", c.said[journeyGuest])
+			}
 		}
 	})
 	t.Run("N15 of Beverly", func(t *testing.T) {
@@ -930,5 +972,31 @@ func TestGoodsLeaveRoom(t *testing.T) {
 	}
 	if len(heard) != 100 {
 		t.Errorf("the goods of %d guests of 100 are told", len(heard))
+	}
+}
+
+// One message to a village waits no longer because others have many.
+func TestSinglesTakeTurns(t *testing.T) {
+	c := newCrowd(t, 0)
+	w := c.beverly.w
+	w.journeysNow(c.now)
+	village := func(i int) string { return fmt.Sprintf("66666666-6666-4666-8666-%012d", i) }
+	last, longest := 0, 0
+	for tick := range 60 {
+		c.now = c.now.Add(JourneyTick)
+		var all []single
+		for i := range 16 {
+			for k := range 20 {
+				all = append(all, single{saying{journeyLease, tripKey{village(i), crowdTrip(k)}}, func() {}})
+			}
+		}
+		said := false
+		all = append(all, single{saying{journeyBack, tripKey{village(99), crowdTrip(0)}}, func() { said = true }})
+		if w.saySingles(all, c.now); said {
+			longest, last = max(longest, tick-last), tick
+		}
+	}
+	if longest != 3 || last < 56 {
+		t.Errorf("the one message is said each %d ticks, want 3 (15 seconds). The last time was tick %d", longest, last)
 	}
 }
