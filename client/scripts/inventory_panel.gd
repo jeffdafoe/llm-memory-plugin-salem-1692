@@ -73,8 +73,8 @@ var _busy: bool = false
 var _answered_seq := -1
 ## Holds the rows clear of the scroll bar, when there is one.
 var _beside_bar: MarginContainer = null
-## The item kind whose card is open, "" for none.
-var _open_kind := ""
+## The good whose card is open (_id_of), "" for none.
+var _open_id := ""
 ## The rented room, as a row of the pack; {} for none.
 var _room_key := {}
 
@@ -167,7 +167,12 @@ func show_at(icon_rect: Rect2) -> void:
 func set_inventory(items: Array, sent_seq: int = -1) -> void:
     if sent_seq >= 0 and sent_seq <= _answered_seq:
         return
-    _items = _sorted_items(items)
+    var sorted := _sorted_items(items)
+    # A rebuild between a press and its release would lose the tap, and nearly every
+    # poll brings the same goods.
+    if sorted == _items:
+        return
+    _items = sorted
     if visible:
         _rebuild()
         _reposition()
@@ -179,7 +184,8 @@ func set_lodging(inn_name: String, until_label: String) -> void:
     var key := {}
     if inn_name != "":
         # It names its place, as a player may come to hold other keys.
-        key = {"item_kind": ROOM_KEY, "display_label": "Room key, %s" % inn_name, "uncounted": true,
+        # Its id is no item kind, so it is never taken for a good.
+        key = {"id": "lodging:room_key", "item_kind": ROOM_KEY, "display_label": "Room key, %s" % inn_name, "uncounted": true,
             "note": "Paid %s" % until_label if until_label != "" else "",
             "description": "The key to the room you rent."}
     if key == _room_key:
@@ -194,7 +200,7 @@ func close() -> void:
     if not visible:
         return
     visible = false
-    _open_kind = ""
+    _open_id = ""
     closed.emit()
 
 
@@ -280,12 +286,16 @@ func _rebuild() -> void:
         _content.add_child(row)
         for entry in shown.slice(first, first + COLUMNS):
             row.add_child(_build_tile(entry, tile))
-            if _open_kind != "" and str(entry.get("item_kind", "")) == _open_kind:
+            if _open_id != "" and _id_of(entry) == _open_id:
                 open = entry
                 _content.add_child(_build_card(entry, tile))
     if open.is_empty():
         # Its good is gone; it must not open by itself when the good comes back.
-        _open_kind = ""
+        _open_id = ""
+
+
+func _id_of(entry: Dictionary) -> String:
+    return str(entry.get("id", entry.get("item_kind", "")))
 
 
 func _name_of(entry: Dictionary) -> String:
@@ -305,18 +315,18 @@ static func icon_of(item_kind: String) -> Texture2D:
 
 ## A square with the good's icon, and how many there are when more than one.
 func _build_tile(entry: Dictionary, size: float) -> Panel:
-    var item_kind := str(entry.get("item_kind", ""))
-    var is_open := item_kind != "" and item_kind == _open_kind
+    var id := _id_of(entry)
+    var is_open := id != "" and id == _open_id
     var tile := Panel.new()
     tile.custom_minimum_size = Vector2(size, size)
     tile.add_theme_stylebox_override("panel", _box(COLOR_TILE_OPEN if is_open else COLOR_TILE, COLOR_QTY if is_open else COLOR_TILE_BORDER))
     if not OrientationGuard.is_touch():
         tile.tooltip_text = _name_of(entry)
-    if item_kind != "":
-        PeriodTheme.on_tap(tile, toggle_card.bind(item_kind))
+    if id != "":
+        PeriodTheme.on_tap(tile, toggle_card.bind(id))
 
     var icon := TextureRect.new()
-    icon.texture = icon_of(item_kind)
+    icon.texture = icon_of(str(entry.get("item_kind", "")))
     icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
     icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
     icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -386,12 +396,12 @@ func _build_card(entry: Dictionary, tile: float) -> PanelContainer:
     return card
 
 
-## Open item_kind's card, or close it when it is the one open.
-func toggle_card(item_kind: String) -> void:
-    _open_kind = "" if _open_kind == item_kind else item_kind
+## Open the card of the good with this id, or close it when it is the one open.
+func toggle_card(id: String) -> void:
+    _open_id = "" if _open_id == id else id
     _rebuild()
     await _reposition()
-    if visible and _open_kind == item_kind:
+    if visible and _open_id == id:
         _show_open_card()
 
 

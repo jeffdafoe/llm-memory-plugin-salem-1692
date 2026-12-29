@@ -42,6 +42,8 @@ const TESTS := [
     "_test_room_key",
     "_test_full_pack_scrolls",
     "_test_card_real_clicks",
+    "_test_poll_between_press_and_release",
+    "_test_another_card_while_an_action_is_asked",
 ]
 
 const ITEMS := [
@@ -163,13 +165,13 @@ func _card_buttons(p: Control) -> Array:
 ## label text -> [button texts] for every good: each card is opened in turn.
 func _rows(p: Control) -> Dictionary:
     var out := {}
-    var was: String = p._open_kind
+    var was: String = p._open_id
     for entry in p._items:
-        p._open_kind = str(entry["item_kind"])
+        p._open_id = str(entry["item_kind"])
         p._rebuild()
         if _card(p) != null:
             out[_card_words(p)[0]] = _card_buttons(p).map(func(b): return b.text)
-    p._open_kind = was
+    p._open_id = was
     p._rebuild()
     return out
 
@@ -178,7 +180,7 @@ func _rows(p: Control) -> Dictionary:
 func _button(p: Control, label: String) -> Button:
     for entry in p._items:
         if entry["display_label"] == label:
-            p._open_kind = str(entry["item_kind"])
+            p._open_id = str(entry["item_kind"])
             p._rebuild()
             var buttons := _card_buttons(p)
             return null if buttons.is_empty() else buttons[0]
@@ -567,7 +569,9 @@ func _test_tent_rows() -> void:
     _check("carried tent: Pitch", _rows(p).get("Tent"), ["Pitch"])
     p.set_inventory([{"item_kind": "tent", "display_label": "Tent — pitched by the Inn", "quantity": 0, "pitched": true, "uncounted": true, "actions": ["strike"]}])
     _check("pitched tent: a row with Strike", _rows(p).get("Tent — pitched by the Inn"), ["Strike"])
-    _check("pitched tent: no count", [_tile(p, "tent").get_child_count(), _card_words(p).size()], [1, 0])
+    p.toggle_card("tent")
+    _check("pitched tent: no number, and its card says where, and nothing of how many",
+        [_tile(p, "tent").get_child_count(), _card_words(p)], [1, ["Tent — pitched by the Inn"]])
     _button(p, "Tent — pitched by the Inn").pressed.emit()
     _check("Strike asks for strike", log, ["tent:strike"])
     p.set_inventory([{"item_kind": "bread", "display_label": "Bread", "quantity": 0, "actions": []}])
@@ -682,6 +686,33 @@ func _test_full_pack_scrolls() -> void:
     var card: Rect2 = _card(p).get_global_rect()
     _check("full: the last good's card comes into view", p._scroll.get_global_rect().grow(1.0).encloses(card), true)
     p.toggle_card("good99")
+    # A long card in the last row, on a phone held upright: its last button too, and
+    # still after a poll.
+    var guard: Node = root.get_node("OrientationGuard")
+    guard._touch_text = true
+    guard._upright = true
+    var window: Vector2i = root.size
+    root.size = Vector2i(720, 1280)     # headless, it opens far smaller
+    many[99].merge({"description": "A brown stoneware jug with a bearded face on its neck, come over from the Rhineland by way of London. Country people bury one by the hearth to turn ill-wishing away.",
+        "actions": ["hang", "bury", "light"]}, true)
+    p.set_inventory(many)
+    p.toggle_card("good99")
+    for i in 5:
+        await process_frame
+    p.set_inventory(many.duplicate(true))
+    for i in 2:
+        await process_frame
+    var last: Button = _card_buttons(p)[-1]
+    _check("full, upright: the card's last button is in view", p._scroll.get_global_rect().grow(1.0).encloses(last.get_global_rect()), true)
+    var asked: Array = []
+    p.item_action_requested.connect(func(_kind: String, action: String): asked.append(action))
+    _click(last.get_global_rect().get_center())
+    _check("full, upright: and takes a press", asked, ["light"])
+    p.action_finished()
+    p.toggle_card("good99")
+    root.size = window
+    guard._touch_text = false
+    guard._upright = false
     p.set_inventory(ITEMS)
     for i in 4:
         await process_frame
@@ -788,13 +819,17 @@ func _test_room_key() -> void:
     p.set_lodging("Inn", "for 3 more nights")
     _check("first in the pack", _kinds(p)[0], "room_key")
     _check("no number", _tile(p, "room_key").get_child_count(), 1)
-    p.toggle_card("room_key")
+    p.toggle_card("lodging:room_key")
     _check("its card names the place and the nights", _card_words(p).slice(0, 2), ["Room key, Inn", "Paid for 3 more nights"])
     _check("nothing to do with it", _card_buttons(p), [])
     p.action_finished(ITEMS)
     _check("still there after an action's answer", _kinds(p)[0], "room_key")
     p.set_lodging("Inn", "until 11am today")
     _check("the card follows the time", _card_words(p)[1], "Paid until 11am today")
+    # An operator can make a good of any name, also this one.
+    p.set_inventory(ITEMS + [{"item_kind": "room_key", "display_label": "Another key", "quantity": 1, "actions": ["eat"]}])
+    _check("a good of the same kind has a card of its own", [p._content.get_children().filter(func(n): return n is PanelContainer and not n.is_queued_for_deletion()).size(), _card_words(p)[0]], [1, "Room key, Inn"])
+    p.set_inventory(ITEMS)
     p.set_lodging("", "")
     _check("the stay is over: gone, and its card", [_kinds(p).has("room_key"), _card(p)], [false, null])
     p.set_inventory([])
@@ -849,6 +884,52 @@ func _test_card_real_clicks() -> void:
     _check("the pack still stays open", p.visible, true)
     p.free()
     _done()
+
+
+## Nearly every poll brings the same goods. One that lands while the finger is down must
+## not cost the tap.
+func _test_poll_between_press_and_release() -> void:
+    var p := _panel([])
+    for i in 2:
+        await process_frame
+    var at: Vector2 = _tile(p, "duck_pendant").get_global_rect().get_center()
+    _click_half(at, true)
+    p.set_inventory(ITEMS.duplicate(true), 7)
+    p.set_lodging("", "")
+    await process_frame
+    _click_half(at, false)
+    _check("the tap opens the card", _card_words(p), ["Duck pendant"])
+    p.free()
+    _done()
+
+
+## An action is on its way, the player opens another card, and a poll with other goods
+## comes: one request, and buttons that work again only with the answer.
+func _test_another_card_while_an_action_is_asked() -> void:
+    var log: Array = []
+    var p := _panel(log)
+    _button(p, "Duck pendant").pressed.emit()
+    p.toggle_card("silver_locket")
+    p.set_inventory(ITEMS.slice(1), 3)
+    var remove: Button = _card_buttons(p)[0]
+    remove.pressed.emit()
+    _check("still waiting: off, and nothing more is asked", [remove.disabled, log], [true, ["duck_pendant:wear"]])
+    var after: Array = ITEMS.duplicate(true)
+    after[2]["actions"] = ["wear"]
+    p.action_finished(after, 4)
+    _check("answered: the open card has the new action, and it is on",
+        [_card_words(p)[0], _card_buttons(p)[0].text, _card_buttons(p)[0].disabled], ["Silver locket", "Wear", false])
+    p.free()
+    _done()
+
+
+func _click_half(at: Vector2, pressed: bool) -> void:
+    var ev := InputEventMouseButton.new()
+    ev.button_index = MOUSE_BUTTON_LEFT
+    ev.pressed = pressed
+    ev.position = at
+    ev.global_position = at
+    root.push_input(ev, true)
 
 
 func _click(at: Vector2) -> void:

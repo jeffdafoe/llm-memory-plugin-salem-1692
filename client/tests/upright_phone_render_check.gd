@@ -293,7 +293,7 @@ func _step_pack_card() -> void:
 
 
 func _step_pack_key() -> void:
-    _pack_box.toggle_card("room_key")
+    _pack_box.toggle_card("lodging:room_key")
 
 
 ## One of everything that has an icon.
@@ -302,7 +302,7 @@ func _step_pack_full() -> void:
     for file in DirAccess.get_files_at("res://assets/ui/pack"):
         if file.ends_with(".png"):
             items.append({"item_kind": file.get_basename(), "display_label": file, "quantity": items.size() % 15 + 1, "actions": ["eat"]})
-    _pack_box.toggle_card("room_key")
+    _pack_box.toggle_card("lodging:room_key")
     _pack_box.set_inventory(items)
 
 
