@@ -221,7 +221,7 @@ func TestRegisterTools_CacheStableOrder(t *testing.T) {
 		"gather", "produce", "repair", "service_equipment", "stoke", "bake", "place_ward", "let_in", "turn_in", "take_break", "stay_open", "deliver_order", "send_messenger", "stop",
 		"solicit_work", "offer_work", "accept_work", "decline_work", "call_off_work", "pay_wage",
 		"accept_pay", "decline_pay", "counter_pay", "withdraw_pay",
-		"accept_gift", "decline_gift", "summon", "bring_before_magistrates",
+		"accept_gift", "decline_gift", "travel", "summon", "bring_before_magistrates",
 	}
 
 	maxCommon, maxCommonName := -1, ""
@@ -273,7 +273,7 @@ func TestRegisterTools_AdvertisedToolNamesExact(t *testing.T) {
 		"gather", "produce", "repair", "service_equipment", "stoke", "bake", "place_ward", "let_in", "turn_in", "take_break", "stay_open", "deliver_order", "send_messenger", "stop",
 		"solicit_work", "offer_work", "accept_work", "decline_work", "call_off_work", "pay_wage",
 		"accept_pay", "decline_pay", "counter_pay", "withdraw_pay",
-		"accept_gift", "decline_gift", "summon", "bring_before_magistrates", "done", "recall", "memorize",
+		"accept_gift", "decline_gift", "travel", "summon", "bring_before_magistrates", "done", "recall", "memorize",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("advertised tool sequence drifted (LLM-328):\ngot  %v\nwant %v", got, want)
@@ -503,7 +503,7 @@ func TestTerminalToolsMatchPerceptionInvariantList(t *testing.T) {
 	wantTerminal := []string{
 		"accept_pay", "accept_work", "bake", "call_off_work", "counter_pay", "decline_pay", "decline_work",
 		"gather", "move_to", "offer_trade", "offer_work", "pay_wage", "pay_with_item", "repair",
-		"sell", "service_equipment", "solicit_work", "speak", "stoke", "stop", "summon", "turn_in",
+		"sell", "service_equipment", "solicit_work", "speak", "stoke", "stop", "summon", "travel", "turn_in",
 		"withdraw_pay",
 	}
 	// The comparison below sorts only `got`, so an out-of-order insertion here would

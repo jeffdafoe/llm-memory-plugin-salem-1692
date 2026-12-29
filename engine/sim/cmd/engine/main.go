@@ -763,6 +763,7 @@ func run(rt runtime, stop stopSignals) error {
 	sim.RegisterVisitorReturnerSubscriber(rt.World)       // LLM-372: promote a traveler who meets a player to a durable returner + record familiarity
 	sim.RegisterRoomWalkSubscriber(rt.World)              // LLM-768: walk a stoker to the hearth (keeper back after) and a diner to a seat, inside rooms
 	sim.RegisterSummonSubscriber(rt.World)                // ZBBS-HOME-311: advance summon errands on arrival + arrival-warrant suppression hook
+	sim.RegisterTravel(rt.World)                          // LLM-1551: a villager who walks to a sign to go to another village
 	sim.RegisterJourneys(rt.World)                        // LLM-1546: a guest who walks to the sign for his village goes home
 	sim.RegisterSleepSubscriber(rt.World)                 // ZBBS-HOME-284 #2: auto-sleep NPCs on arrival home
 	sim.RegisterClosedBusinessSubscriber(rt.World)        // ZBBS-HOME-353: remember a business found shut on arrival
@@ -1324,6 +1325,7 @@ func registerTools(r *handlers.Registry, searcher llm.MemorySearcher, writer llm
 		// gift resolution group (LLM-138): only a recipient with a pending gift.
 		{"accept_gift", handlers.RegisterAcceptGift},
 		{"decline_gift", handlers.RegisterDeclineGift},
+		{"travel", handlers.RegisterTravel},                                   // LLM-1551: only on a day on which he could go to another village
 		{"summon", handlers.RegisterSummon},                                   // ZBBS-HOME-311: currently gated off for everyone (LLM-322)
 		{"bring_before_magistrates", handlers.RegisterBringBeforeMagistrates}, // LLM-695: only a constable under the day's limit
 		// `done` — the universal terminal tool. The NPC's instructions tell it

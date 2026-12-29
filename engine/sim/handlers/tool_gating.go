@@ -563,6 +563,7 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 	offerBake := payload.BakeChoice != nil
 	offerPlaceWard := payload.WardPlace != nil
 	offerTurnIn := payload.TurnInChoice != nil
+	offerTravel := payload.Travel.Offered()
 	offerCourtFiling := payload.Court.OffersFiling()
 	hasLaborOffer := len(perception.PendingLaborOffers(payload)) > 0
 	canSolicitWork := payload.CanSolicitWork
@@ -767,6 +768,10 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 		// from, so tool and cue can't drift. sim.TurnIn stays authoritative — it
 		// re-checks the residency/off-shift/window gate on the world goroutine.
 		if spec.Name == turnInToolName && !offerTurnIn {
+			continue
+		}
+		// LLM-1551: offered beside the section that names the villages, from the same view.
+		if spec.Name == travelToolName && !offerTravel {
 			continue
 		}
 		// bring_before_magistrates (LLM-695): the constable under today's limit,

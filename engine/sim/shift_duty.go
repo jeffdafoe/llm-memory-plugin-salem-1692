@@ -410,6 +410,10 @@ func shiftDutyTarget(w *World, a *Actor, nowMinute int, now time.Time) (target S
 	if isAgent && answersCourt(w, a, now) {
 		return "", false, false
 	}
+	// Nor who is on his way to another village (LLM-1551).
+	if a.TravelPlan != nil && w.travelPlan(a) != nil {
+		return "", false, false
+	}
 	// Resting NPCs are left alone (same suppressor as the reactor / #1 / sleep).
 	if a.SleepingUntil != nil && a.SleepingUntil.After(now) {
 		return "", false, false

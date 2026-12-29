@@ -341,6 +341,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// LLM-1542: who is on a journey, so that nobody goes to look for them.
 	renderAwayNeighbors(&ephemeral, p.Away)
 	renderRoads(&ephemeral, p.Roads)
+	renderTravel(&ephemeral, p.Travel)
 	// LLM-1110: the true twin of the word above — when the subject last saw each
 	// absent person named in this conversation, from the engine's own record.
 	renderSightings(&ephemeral, p.Sightings)

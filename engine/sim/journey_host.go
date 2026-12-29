@@ -404,6 +404,7 @@ func (w *World) tendHeldGuests(now time.Time) {
 // tendGuests holds the guests whose lease is over, and sends off those who must go.
 func (w *World) tendGuests(now time.Time) {
 	j := &w.journeys
+	w.endLongStays(now)
 	for _, a := range w.sortedGuests() {
 		key := a.guestKey()
 		goes, going := j.leaving[key]
