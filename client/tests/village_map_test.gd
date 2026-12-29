@@ -732,6 +732,7 @@ func _test_the_pack_opens_it() -> void:
     pack.item_action_requested.connect(main._on_item_action_requested.bind(pack))
     pack.set_inventory([{"item_kind": "village_map", "display_label": "Map of Salem", "quantity": 0, "uncounted": true, "actions": ["open"]}])
     pack.show_at(Rect2(600, 0, 32, 32))
+    pack.toggle_card("village_map")
     var buttons := pack.find_children("*", "Button", true, false).filter(func(b): return b.text == "Open")
     _check("a button to open it", buttons.size(), 1)
     buttons[0].pressed.emit()

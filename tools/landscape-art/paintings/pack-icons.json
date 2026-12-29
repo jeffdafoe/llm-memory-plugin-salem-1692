@@ -1,0 +1,122 @@
+{
+  "model": "google/gemini-nano-banana-3",
+  "note": "The prompts of the icons of Your Pack and of the knapsack on the Pack button (LLM-1645). Each was sent with client/assets/ui/coin-stack.png as the example of the style, aspect ratio 1:1, resolution 1K, transparent background. kinds: the item kinds of the sheet's nine squares, row by row. room_key, village_map and unknown (a good with no icon) are no goods of the catalog. not_used: painted for later, not cut.",
+  "knapsack": "An old worn traveller's pack of pale canvas seen from the front, slim and a little lopsided from years of use, its cloth hanging straight down in a few hard folds, a scuffed leather flap with a crooked lower edge, one patched corner, and a thin tightly rolled russet blanket tied across the top with two cords. Its outline is angular and lean, with straight sides and firm corners. Never plump, round, puffy, bulging or soft like a cushion; no gathered or ruffled cloth. It is a small icon for the button that opens the player's pack, in a game set in a New England village in 1692, shown on a very dark brown bar, and it will be shrunk to 30 pixels tall, so it must still read at that size as a bag you carry your things in: one bold simple silhouette, very few parts, a strong dark brown outline, three or four broad flat tones, smooth clean edges, no realism. Warm muted colours of worn leather, linen, wood, iron and old brass, lit softly from the upper left, darker at the lower right. A smooth hand-painted illustration in the manner of the example picture (gold coins from the same game): not pixel art, no blocky pixels, not a photograph, not glossy, not a mobile game icon. One subject, centred, filling the square with a small margin. Transparent background. No letters, no numbers, no text, no border, no frame, no ground, no cast shadow, no sparkles. No other objects.",
+  "sheets": {
+    "pack-goods-1": {
+      "kinds": [
+        "bread",
+        "room_key",
+        "iron_key",
+        "tent",
+        "horn_lantern",
+        "ale",
+        "apples",
+        "hammer",
+        "quill_and_ink"
+      ],
+      "prompt": "A sheet of nine separate small icons, in three rows of three, evenly spaced on an exact 3 by 3 grid, each centred in its own square with a clear empty margin all round and none touching another. All nine are the same size and painted by the same hand. Row by row, from the upper left: 1) a round crusty loaf of dark bread; 2) an old iron door key with a round bow, and a small wooden tag tied to it with a string; 3) a small old rusty iron key, plain, with a different heart-shaped bow and no tag; 4) a small canvas tent with an open front and two wooden poles; 5) a horn lantern: a squat tin lantern with a warm glowing window of horn, a pointed top and a ring; 6) a pewter tankard of ale with foam; 7) three red apples in a little heap; 8) a simple claw hammer with a wooden handle; 9) a white goose quill standing in a small dark ink pot. They are the things in a player's pack in a game set in a New England village in 1692, shown on very dark brown squares, and each will be shrunk to 44 pixels, so each must still read at that size: one bold simple silhouette, very few parts, a strong dark brown outline, three or four broad flat tones, smooth clean edges, no realism. Warm muted colours of worn leather, linen, wood, iron and old brass, lit softly from the upper left, darker at the lower right. A smooth hand-painted illustration in the manner of the example picture (gold coins from the same game): not pixel art, no blocky pixels, not a photograph, not glossy, not a mobile game icon. Transparent background. No letters, no numbers, no text, no border, no frame, no ground, no cast shadow, no sparkles.",
+      "not_used": [
+        "iron_key"
+      ]
+    },
+    "pack-goods-2": {
+      "kinds": [
+        "blueberries",
+        "raspberries",
+        "carrots",
+        "cheese",
+        "journeycake",
+        "meat",
+        "fried_meat",
+        "porridge",
+        "stew"
+      ],
+      "prompt": "A sheet of nine separate small icons, in three rows of three, evenly spaced on an exact 3 by 3 grid, each centred in its own square with a clear empty margin all round and none touching another. All nine are the same size and painted by the same hand. Row by row, from the upper left: 1) a small heap of dark blue wild blueberries with two green leaves; 2) a small heap of red raspberries with one green leaf; 3) a bunch of three orange carrots with green tops, a little earth on them; 4) a wedge of hard yellow cheese with a brown rind; 5) two flat round thin cakes of coarse baked cornmeal, one leaning on the other, pale golden; 6) a cut of fresh raw red meat with a white rim of fat and a round bone; 7) two thick slices of brown fried meat on a round pewter plate; 8) a wooden bowl of thick pale porridge with a wooden spoon standing in it; 9) an earthenware bowl of dark brown stew with chunks of carrot and meat. They are the things in a player's pack in a game set in a New England village in 1692, shown on very dark brown squares, and each will be shrunk to 44 pixels, so each must still read at that size: one bold simple silhouette, very few parts, a strong dark brown outline, three or four broad flat tones, smooth clean edges, no realism. Warm muted colours of worn leather, linen, wood, iron and old brass, lit softly from the upper left, darker at the lower right. A smooth hand-painted illustration in the manner of the example picture (gold coins from the same game): not pixel art, no blocky pixels, not a photograph, not glossy, not a mobile game icon. Transparent background. No letters, no numbers, no text, no border, no frame, no ground, no cast shadow, no sparkles."
+    },
+    "pack-goods-3": {
+      "kinds": [
+        "cider",
+        "coca_tea",
+        "milk",
+        "water",
+        "cider_keg",
+        "flour",
+        "salt",
+        "sage",
+        "wheat"
+      ],
+      "prompt": "A sheet of nine separate small icons, in three rows of three, evenly spaced on an exact 3 by 3 grid, each centred in its own square with a clear empty margin all round and none touching another. All nine are the same size and painted by the same hand. Row by row, from the upper left: 1) a brown stoneware mug with a handle, filled with clear golden cider; 2) a small pale clay cup of greenish tea with steam, one long green leaf beside it; 3) a cream-coloured clay jug full of white milk; 4) a wooden bucket with iron hoops and a rope handle, full of clear blue water; 5) a small oak keg lying on its side with iron hoops and a wooden bung; 6) an open cloth sack of white flour; 7) a small tied canvas sack with a little heap of coarse white salt crystals in front of it; 8) a tied bunch of fresh grey-green sage leaves; 9) a tied sheaf of golden ears of wheat. They are the things in a player's pack in a game set in a New England village in 1692, shown on very dark brown squares, and each will be shrunk to 44 pixels, so each must still read at that size: one bold simple silhouette, very few parts, a strong dark brown outline, three or four broad flat tones, smooth clean edges, no realism. Warm muted colours of worn leather, linen, wood, iron and old brass, lit softly from the upper left, darker at the lower right. A smooth hand-painted illustration in the manner of the example picture (gold coins from the same game): not pixel art, no blocky pixels, not a photograph, not glossy, not a mobile game icon. Transparent background. No letters, no numbers, no text, no border, no frame, no ground, no cast shadow, no sparkles."
+    },
+    "pack-goods-4": {
+      "kinds": [
+        "firewood",
+        "log",
+        "board",
+        "bog_ore",
+        "iron",
+        "whetstone",
+        "thread",
+        "nail",
+        "horseshoe"
+      ],
+      "prompt": "A sheet of nine separate small icons, in three rows of three, evenly spaced on an exact 3 by 3 grid, each centred in its own square with a clear empty margin all round and none touching another. All nine are the same size and painted by the same hand. Row by row, from the upper left: 1) a small stack of split firewood logs with pale cut ends; 2) one long thick tree trunk section with bark, lying at a slant, its round cut end showing rings; 3) two long straight sawn pale wooden boards, one on the other, lying at a slant; 4) a heap of three rough rust-brown lumps of ore; 5) a stack of two plain dark grey bars of iron, lying at a slant; 6) a flat grey rectangular sharpening stone with a lighter worn hollow on its top; 7) a wooden spool wound with pale linen thread, the loose end hanging down; 8) three square black iron nails, crossed; 9) a dark iron horseshoe with nail holes, open end up. They are the things in a player's pack in a game set in a New England village in 1692, shown on very dark brown squares, and each will be shrunk to 44 pixels, so each must still read at that size: one bold simple silhouette, very few parts, a strong dark brown outline, three or four broad flat tones, smooth clean edges, no realism. Warm muted colours of worn leather, linen, wood, iron and old brass, lit softly from the upper left, darker at the lower right. A smooth hand-painted illustration in the manner of the example picture (gold coins from the same game): not pixel art, no blocky pixels, not a photograph, not glossy, not a mobile game icon. Transparent background. No letters, no numbers, no text, no border, no frame, no ground, no cast shadow, no sparkles."
+    },
+    "pack-goods-5": {
+      "kinds": [
+        "axe",
+        "shovel",
+        "skillet",
+        "tallow_candle",
+        "parchment",
+        "greenweed",
+        "indigo",
+        "logwood",
+        "madder"
+      ],
+      "prompt": "A sheet of nine separate small icons, in three rows of three, evenly spaced on an exact 3 by 3 grid, each centred in its own square with a clear empty margin all round and none touching another. All nine are the same size and painted by the same hand. Row by row, from the upper left: 1) a felling axe with a long pale wooden handle and an iron head, at a slant; 2) a wooden shovel with an iron edge and a long handle, at a slant; 3) a black iron skillet with a long handle and three short legs; 4) a plain unlit cream tallow candle with a dark wick, a little bent, with drips; 5) one sheet of pale parchment, blank, its corners curling; 6) a tied bundle of dried stalks with small green-yellow leaves, beside a patch of green cloth; 7) a cracked square cake of deep blue indigo; 8) a small heap of dark purple-red wood chips; 9) a small wooden bowl heaped with ground brick-red powder. They are the things in a player's pack in a game set in a New England village in 1692, shown on very dark brown squares, and each will be shrunk to 44 pixels, so each must still read at that size: one bold simple silhouette, very few parts, a strong dark brown outline, three or four broad flat tones, smooth clean edges, no realism. Warm muted colours of worn leather, linen, wood, iron and old brass, lit softly from the upper left, darker at the lower right. A smooth hand-painted illustration in the manner of the example picture (gold coins from the same game): not pixel art, no blocky pixels, not a photograph, not glossy, not a mobile game icon. Transparent background. No letters, no numbers, no text, no border, no frame, no ground, no cast shadow, no sparkles."
+    },
+    "pack-goods-6": {
+      "kinds": [
+        "weld",
+        "duck_pendant",
+        "silver_locket",
+        "whalebone_charm",
+        "witch_bottle",
+        "spectacles",
+        "gloves",
+        "village_map",
+        "unknown"
+      ],
+      "prompt": "A sheet of nine separate small icons, in three rows of three, evenly spaced on an exact 3 by 3 grid, each centred in its own square with a clear empty margin all round and none touching another. All nine are the same size and painted by the same hand. Row by row, from the upper left: 1) a tied bundle of tall dried stalks with small yellow flowers; 2) a little duck carved from pale wood hanging on a brown cord loop; 3) a bright pale silver oval locket on a silver chain; 4) a small ivory-white carved whalebone charm in the shape of a whale's tail, on a cord; 5) a squat brown stoneware jug with a bearded face on its neck and a cork; 6) round glass spectacles in a thin brass wire frame; 7) a pair of brown leather work gloves, one lying on the other; 8) a half-unrolled old parchment map with a few brown lines of roads and a small house drawn on it; 9) a small bundle of plain brown cloth tied shut at the top with a string. They are the things in a player's pack in a game set in a New England village in 1692, shown on very dark brown squares, and each will be shrunk to 44 pixels, so each must still read at that size: one bold simple silhouette, very few parts, a strong dark brown outline, three or four broad flat tones, smooth clean edges, no realism. Warm muted colours of worn leather, linen, wood, iron and old brass, lit softly from the upper left, darker at the lower right. A smooth hand-painted illustration in the manner of the example picture (gold coins from the same game): not pixel art, no blocky pixels, not a photograph, not glossy, not a mobile game icon. Transparent background. No letters, no numbers, no text, no border, no frame, no ground, no cast shadow, no sparkles."
+    },
+    "pack-goods-7": {
+      "kinds": [
+        "boots",
+        "cuffed_boots",
+        "knee_socks",
+        "stockings",
+        "brimmed_hat",
+        "felt_hat",
+        "straw_hat",
+        "headscarf",
+        "scarf"
+      ],
+      "prompt": "A sheet of nine separate small icons, in three rows of three, evenly spaced on an exact 3 by 3 grid, each centred in its own square with a clear empty margin all round and none touching another. All nine are the same size and painted by the same hand. Row by row, from the upper left: 1) a pair of stout dark brown leather ankle boots; 2) a pair of tall brown leather boots with a wide turned-down cuff at the top; 3) a pair of short plain grey wool socks, folded over each other; 4) a pair of long cream knitted wool stockings with a darned heel; 5) a stiff black hat with a tall flat crown, a flat brim and a band with a buckle; 6) a soft brown felt hat with a low round crown and a wide floppy brim; 7) a broad hat of plaited yellow straw; 8) a close white linen cap with two strings to tie under the chin; 9) a square of cream linen folded into a neckerchief, knotted in front. They are the things in a player's pack in a game set in a New England village in 1692, shown on very dark brown squares, and each will be shrunk to 44 pixels, so each must still read at that size: one bold simple silhouette, very few parts, a strong dark brown outline, three or four broad flat tones, smooth clean edges, no realism. Warm muted colours of worn leather, linen, wood, iron and old brass, lit softly from the upper left, darker at the lower right. A smooth hand-painted illustration in the manner of the example picture (gold coins from the same game): not pixel art, no blocky pixels, not a photograph, not glossy, not a mobile game icon. Transparent background. No letters, no numbers, no text, no border, no frame, no ground, no cast shadow, no sparkles."
+    },
+    "pack-goods-8": {
+      "kinds": [
+        "cloak",
+        "mantled_cloak",
+        "mantle",
+        "linen_shirt",
+        "vest",
+        "long_dress",
+        "frilly_dress",
+        "frilly_skirt",
+        "suspenders"
+      ],
+      "prompt": "A sheet of nine separate small icons, in three rows of three, evenly spaced on an exact 3 by 3 grid, each centred in its own square with a clear empty margin all round and none touching another. All nine are the same size and painted by the same hand. Row by row, from the upper left: 1) a long dark grey wool cloak with a clasp at the neck, hanging; 2) a long dark brown wool cloak with a second short cape over its shoulders, hanging; 3) a short russet wool shoulder cape, hanging, only as long as it is wide; 4) a long loose cream linen shirt with full sleeves, laid flat; 5) a sleeveless brown wool waistcoat with a row of buttons, laid flat; 6) a laced dark green bodice joined to a skirt, laid flat; 7) a full blue-grey dress with white frills at the hem and the sleeves, laid flat; 8) a full russet skirt with one frill at the hem, laid flat, no top; 9) a coiled brown leather belt with an iron buckle. They are the things in a player's pack in a game set in a New England village in 1692, shown on very dark brown squares, and each will be shrunk to 44 pixels, so each must still read at that size: one bold simple silhouette, very few parts, a strong dark brown outline, three or four broad flat tones, smooth clean edges, no realism. Warm muted colours of worn leather, linen, wood, iron and old brass, lit softly from the upper left, darker at the lower right. A smooth hand-painted illustration in the manner of the example picture (gold coins from the same game): not pixel art, no blocky pixels, not a photograph, not glossy, not a mobile game icon. Transparent background. No letters, no numbers, no text, no border, no frame, no ground, no cast shadow, no sparkles."
+    }
+  }
+}
