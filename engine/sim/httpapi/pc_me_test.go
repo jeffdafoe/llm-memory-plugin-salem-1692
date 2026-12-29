@@ -165,6 +165,29 @@ func TestHandlePCMe_CanEdit(t *testing.T) {
 	}
 }
 
+// LLM-1618: an admin of the village is shown the editor without an operator's right, and
+// an operator who is nobody in the village is not an admin of it. A guest is none here,
+// whatever he is at home.
+func TestHandlePCMe_Admin(t *testing.T) {
+	w := seededWorld(t)
+	seedAdmin(t, w, "the-owner", "op")
+	owner := func() pcMeResponse { return pcMe(t, NewServer(w, permAuth{map[string][]string{}})) }
+	if me := owner(); !me.Admin || me.CanEdit {
+		t.Errorf("the owner: admin %v, operator %v", me.Admin, me.CanEdit)
+	}
+	inWorld(t, w, func(w *sim.World) { w.Actors["the-owner"].Guest = &sim.GuestMark{} })
+	if owner().Admin {
+		t.Error("a guest is an admin")
+	}
+	inWorld(t, w, func(w *sim.World) { w.Actors["the-owner"].Guest, w.Actors["the-owner"].IsAdmin = nil, false })
+	if owner().Admin {
+		t.Error("a player is an admin")
+	}
+	if me := pcMe(t, NewServer(seededWorld(t), permAuth{operatorPerms})); me.Admin || !me.CanEdit {
+		t.Errorf("an operator: admin %v, operator %v", me.Admin, me.CanEdit)
+	}
+}
+
 // The way into the night watch (LLM-1622): only for a player whom the setting names. For
 // anybody else the word is not even in the answer, an operator too.
 func TestHandlePCMe_NightWatch(t *testing.T) {

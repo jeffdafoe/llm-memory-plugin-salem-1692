@@ -26,6 +26,7 @@ const landRoute = "/api/village/umbilical/terrain"
 // called after each write that went through. Both are called without the lock, so that
 // writes at one time are seen.
 type landStore struct {
+	reading     func() // called when the last growth is read; may be nil
 	mu          sync.Mutex
 	land        *sim.Terrain
 	growths     []sim.LandGrowth
@@ -64,12 +65,15 @@ func (s *landStore) Save(_ context.Context, t *sim.Terrain, _ string) error {
 
 func (s *landStore) Grow(_ context.Context, before, grown *sim.Terrain, by string) error {
 	return s.write("grow", func() {
-		s.growths = append(s.growths, sim.LandGrowth{ID: int64(len(s.growths) + 1), At: time.Now().UTC(), By: by, Before: before})
+		s.growths = append(s.growths, sim.LandGrowth{ID: int64(len(s.growths) + 1), At: time.Now().In(time.FixedZone("", -5*3600)), By: by, Before: before})
 		s.land = grown
 	})
 }
 
 func (s *landStore) LastGrowth(context.Context) (*sim.LandGrowth, error) {
+	if s.reading != nil {
+		s.reading()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.growths) == 0 {
@@ -106,7 +110,13 @@ func (s *landStore) checkpoint(context.Context) error {
 // 51, and a brook in the west at row 60.
 func landServer(t *testing.T) (*Server, *landStore, func(path, body string, want int) map[string]any, func() umbilicalLandDTO) {
 	t.Helper()
-	srv, h := controlServer(t, operatorPerms)
+	return landServerFor(t, operatorPerms, landRoute)
+}
+
+// landServerFor is landServer for somebody with these rights, who uses the routes under base.
+func landServerFor(t *testing.T, perms map[string][]string, base string) (*Server, *landStore, func(path, body string, want int) map[string]any, func() umbilicalLandDTO) {
+	t.Helper()
+	srv, h := controlServer(t, perms)
 	land := &sim.Terrain{Area: sim.StartArea(), Data: land(sim.TerrainLightGrass)}
 	for n := range 30 {
 		land.Data[land.Index(50, land.Y+n)], land.Data[land.Index(51, land.Y+n)] = sim.TerrainDirt, sim.TerrainDirt
@@ -120,7 +130,7 @@ func landServer(t *testing.T) (*Server, *landStore, func(path, body string, want
 	srv.SetLandGrower(store, store.checkpoint)
 	post := func(path, body string, want int) map[string]any {
 		t.Helper()
-		rec := postReq(t, h, landRoute+path, "tok", body)
+		rec := postReq(t, h, base+path, "tok", body)
 		if rec.Code != want {
 			t.Errorf("POST %s %.150s = %d %.300s, want %d", path, body, rec.Code, rec.Body, want)
 		}
@@ -132,7 +142,7 @@ func landServer(t *testing.T) (*Server, *landStore, func(path, body string, want
 	}
 	read := func() umbilicalLandDTO {
 		t.Helper()
-		rec := req(t, h, landRoute, "tok")
+		rec := req(t, h, base, "tok")
 		var out umbilicalLandDTO
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK {
 			t.Fatalf("GET terrain = %d %.200s", rec.Code, rec.Body)

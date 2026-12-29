@@ -250,6 +250,22 @@ func TestAVillageIsRefused(t *testing.T) {
 	}
 }
 
+// A refusal has no stamp of its own, so the service can take an older change for it, and still
+// have the tables from before. The refused village may not ask again in that moment.
+func TestARefusalCountsAtOnce(t *testing.T) {
+	t.Parallel()
+	g := startGate(t)
+	rowley := newTown("Rowley", rowleyID)
+	code, before := g.waits(rowley), load(t, g.store)
+	if err := g.decides(code, false); err != nil {
+		t.Fatal(err)
+	}
+	g.hub.install(before)
+	if got := g.login(rowley); got != wire.Declined || g.seen() != "" {
+		t.Errorf("%q, %s", got, g.seen())
+	}
+}
+
 // Rows R11 to R14, and what a member can be.
 func TestWhoAsks(t *testing.T) {
 	t.Parallel()

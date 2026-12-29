@@ -282,7 +282,7 @@ func TestTakeBackGrowth(t *testing.T) {
 
 // The refusal stays readable when a whole wood is in the way.
 func TestLandInUseIsShort(t *testing.T) {
-	err := ErrLandInUse{What: slices.Repeat([]string{"a tree"}, 50)}
+	err := ErrLandInUse{What: slices.Repeat([]InTheWay{{Kind: "person", Name: "Ann"}}, 50)}
 	if text := err.Error(); len(text) > 200 || !strings.HasSuffix(text, ", and 42 more") {
 		t.Error(text)
 	}

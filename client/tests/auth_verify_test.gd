@@ -140,6 +140,16 @@ func _test_other_errors_retry() -> void:
     _check("the next outage starts with a short wait", _auth._verify_retry_seconds, _auth.VERIFY_RETRY_FIRST_SECONDS)
     _check("no token in the page", _auth.socket_protocols(), PackedStringArray())
     _check("calls name the player", _auth.auth_headers(false), PackedStringArray(["X-Village-Player: wendy"]))
+    # Who sees the editor (LLM-1618): an operator, or an admin of this village.
+    for c in [["\"can_edit\":true", true], ["\"can_edit\":false,\"admin\":true", true], ["\"can_edit\":false,\"admin\":false", false], ["\"can_edit\":false", false]]:
+        _auth.username = ""
+        _answers = [[200, "{\"login_username\":\"olive\",%s}" % c[0]]]
+        _auth._verify_login()
+        await _until("olive", func(): return _auth.username == "olive")
+        _check("%s: the editor" % c[0], _auth.may_edit(), c[1])
+    _auth.village_admin = true
+    _auth._forget_login()
+    _check("nobody is logged in", _auth.may_edit(), false)
     _done()
 
 

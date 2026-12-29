@@ -434,7 +434,7 @@ func _on_authenticated() -> void:
 
     # Update username display
     top_bar.menu.set_username(Auth.username)
-    top_bar.menu.set_admin(Auth.can_edit)
+    top_bar.menu.set_admin(Auth.may_edit())
     top_bar.visible = true
 
     # Connect WebSocket event stream for real-time sync
