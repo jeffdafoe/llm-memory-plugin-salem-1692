@@ -72,7 +72,9 @@ def shadow(parts):
     would be darker there."""
     im = Image.new("1", (CELL_W * 2, CELL_H * 2))
     d = ImageDraw.Draw(im)
-    for (ax, ay), (bx, by), *_ in parts:
+    for (ax, ay), (bx, by), _, a_ends, _ in parts:
+        if not a_ends:                                       # the neighbor's shadow comes over the edge from the west or north
+            ax, ay = 2 * ax - bx, 2 * ay - by
         far = [(ax, ay), (bx, by), (bx + CAST[0], by + CAST[1]), (ax + CAST[0], ay + CAST[1])]
         d.polygon([(x + LEFT, y - TILE_TOP + ABOVE) for x, y in far], fill=1)
     return [(x, y) for y in range(ABOVE, ABOVE + TILE) for x in range(LEFT, LEFT + TILE) if im.getpixel((x, y))]
