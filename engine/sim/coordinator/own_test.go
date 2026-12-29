@@ -62,17 +62,17 @@ func (v *fakeVillage) hears(want string) {
 	v.t.Fatalf("%s heard %q, want %q", v.name, got, want)
 }
 
-func decideFrame(id, code string, approve bool) string {
-	data, _ := json.Marshal(wire.Decide{Type: wire.TypeDecide, ID: id, Code: code, Approve: approve, By: "jeff"})
+func decideFrame(id, code string, approve bool, known ...string) string {
+	data, _ := json.Marshal(wire.Decide{Type: wire.TypeDecide, ID: id, Code: code, Approve: approve, Known: strings.Join(known, ""), By: "jeff"})
 	return string(data)
 }
 
 // decides sends a decision and returns the problem.
-func (v *fakeVillage) decides(code string, approve bool) string {
+func (v *fakeVillage) decides(code string, approve bool, known ...string) string {
 	v.t.Helper()
 	v.n++
 	id := fmt.Sprint("d", v.n)
-	if err := v.write(decideFrame(id, code, approve)); err != nil {
+	if err := v.write(decideFrame(id, code, approve, known...)); err != nil {
 		v.t.Fatal(err)
 	}
 	return v.answered(id, code)
@@ -332,6 +332,63 @@ func TestADecisionThatWaited(t *testing.T) {
 	}
 }
 
+// The owner ends the connection of a village while the same village asks with another key. The
+// code stays, so an admin whose page is older could take that back without knowing it.
+func TestAVillageIsRevokedWhileItAsks(t *testing.T) {
+	t.Parallel()
+	g := startOwnGate(t, nil)
+	salem := g.connect("Salem")
+	g.connect("Beverly").CloseNow()
+	beverly := newTown("Beverly", beverlyID)
+	g.web.put(beverly.address, beverly.key)
+	g.eventually("it is away", func() bool { return g.login(beverly) != wire.InUse })
+	code := g.waits(beverly)
+	salem.hears("Beverly member")
+	if problem := salem.decides(code, true); !strings.Contains(problem, "has just changed") {
+		t.Errorf("an admin who took it for a new village: %q", problem)
+	}
+	g.change(func() (string, error) { return g.store.Revoke(t.Context(), "Beverly") })
+	salem.hears("Beverly revoked")
+	if problem := salem.decides(code, true, wire.KnownMember); !strings.Contains(problem, "has just changed") {
+		t.Errorf("from an older page: %q", problem)
+	}
+	if v, _ := load(t, g.store).Village("Beverly"); v.RevokedAt == nil {
+		t.Error("it is not revoked any more")
+	}
+	if problem := salem.decides(code, true, wire.KnownRevoked); problem != "" {
+		t.Error(problem)
+	}
+}
+
+// Somebody asks as our own village, from another address, and the owner approves it.
+func TestAnotherAddressIsNotOurOwnVillage(t *testing.T) {
+	t.Parallel()
+	g := startOwnGate(t, nil)
+	for _, tc := range []struct {
+		address string
+		own     bool
+	}{{"https://salem.example.com", true}, {"https://ipswich.example.com", false}} {
+		g.own("Salem")
+		if v, _ := load(t, g.store).Village("Salem"); v.VillageID == "" {
+			g.connect("Salem").CloseNow() // so that its id is known
+		}
+		salem := newTown("Salem", salemID)
+		salem.address = tc.address
+		g.web.put(salem.address, salem.key)
+		g.eventually("it is away", func() bool { return g.login(salem) != wire.InUse })
+		if err := g.decides(g.waits(salem), true); err != nil {
+			t.Fatal(err)
+		}
+		if v, _ := load(t, g.store).Village("Salem"); v.Own != tc.own || v.Address != tc.address {
+			t.Errorf("%+v", v)
+		}
+	}
+	history, err := g.store.History(t.Context(), 1<<60)
+	if err != nil || !strings.Contains(history[0].About, "not the coordinator's own village any more") {
+		t.Errorf("%v, %+v", err, history[0])
+	}
+}
+
 // The right is taken away in the database while the decision waits there, and the hub does not
 // know it yet.
 func TestTheRightEndsDuringADecision(t *testing.T) {
@@ -370,8 +427,22 @@ func TestTheRightEndsDuringADecision(t *testing.T) {
 			if err := tx.Commit(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			if problem := salem.answered("a", code); problem != notOwn {
-				t.Errorf("%s, approve %v: %q", what, approve, problem)
+			// A village without a key can lose its connection before the answer.
+			g.eventually("the decision ends", func() bool {
+				g.hub.mu.Lock()
+				defer g.hub.mu.Unlock()
+				for _, r := range g.hub.requests {
+					return !r.deciding
+				}
+				return true
+			})
+			if strings.Contains(change, "own = false") {
+				if problem := salem.answered("a", code); problem != notOwn {
+					t.Errorf("%s, approve %v: %q", what, approve, problem)
+				}
+			}
+			if g.seen() == "" {
+				t.Errorf("%s, approve %v: the request is gone", what, approve)
 			}
 			if history, err := g.store.History(t.Context(), 1<<60); err != nil || history[0].Action == "approve" || history[0].Action == "refuse" {
 				t.Errorf("%s, approve %v: %v, %+v", what, approve, err, history[0])

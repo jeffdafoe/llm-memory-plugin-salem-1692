@@ -56,7 +56,11 @@ type Decide struct {
 	ID      string `json:"id"`
 	Code    string `json:"code"`
 	Approve bool   `json:"approve"` // or refuse
-	By      string `json:"by"`      // the admin, for the coordinator's history
+	// Known is that of the Request that the admin has seen. The code stays the same when it
+	// changes, for example because the village was revoked meanwhile, and then the admin must
+	// look again.
+	Known string `json:"known"`
+	By    string `json:"by"` // the admin, for the coordinator's history
 }
 
 // Decided is the answer to a Decide. Problem is why it was not done, in words for the admin, or "".

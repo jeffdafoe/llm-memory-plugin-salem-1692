@@ -410,8 +410,11 @@ func (h *hub) requestViews() (ready []RequestView, others int) {
 // errNotStored: the database did not say that the decision is stored.
 var errNotStored = errors.New("the database did not answer")
 
+// onlyNew is decide's onlyKnown for a village that nobody knows, because knownNew is "".
+const onlyNew = "new"
+
 // decide approves or refuses the request with a code. With onlyKnown it does so only while the
-// request is of that kind, for a decision without a look at the code. live is false when it is stored, and
+// request is of that kind, "" is for any. live is false when it is stored, and
 // the service does not work with it yet. A RefusedError is for the person who decided.
 func (s *Server) decide(ctx context.Context, rawCode string, approve bool, onlyKnown string, by Actor) (live bool, err error) {
 	h, code := s.hub, tidyCode(rawCode)
@@ -482,7 +485,7 @@ func (h *hub) beginDecision(code string, approve bool, onlyKnown string) (*reque
 		return nil, nil, refused("this village was refused already. It can ask again with another key")
 	case r == nil:
 		return nil, nil, refused("no village asks with this code now. Its owner can read the code in his panel")
-	case onlyKnown != "" && r.known != onlyKnown:
+	case onlyKnown != "" && r.known != onlyKnown && (onlyKnown != onlyNew || r.known != knownNew):
 		return nil, nil, refused("something about %s has just changed. Look at the list again", r.name)
 	}
 	for _, other := range h.requests { // r itself, or another one with the same id
@@ -551,6 +554,15 @@ func (s *Store) approve(ctx context.Context, r *request) (string, error) {
 		}
 		if changed {
 			return "", refused("something about %s has just changed. Look at the list again", r.name)
+		}
+		// Whoever is our own village decides about all others. Every member knows its id and its name,
+		// so somebody else could ask as this village, from another address.
+		moved, err := tx.Exec(ctx, `UPDATE village SET own = false WHERE village_id = $1 AND own AND address <> $2`, r.id, r.address)
+		if err != nil {
+			return "", err
+		}
+		if moved.RowsAffected() > 0 {
+			about += ". It has another address, so it is not the coordinator's own village any more"
 		}
 		var name string
 		err = tx.QueryRow(ctx, `UPDATE village SET key_before = coalesce(key_hash, key_before), key_hash = $2, address = $3, revoked_at = NULL WHERE village_id = $1 RETURNING name`,

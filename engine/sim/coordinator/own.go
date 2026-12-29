@@ -72,8 +72,8 @@ func (h *hub) requestsFor(l *link) *wire.Requests {
 	if !l.newRequests || l.village.Own && !h.mayGo(l, &l.requestPace, h.limits.ownRequests) {
 		return nil
 	}
-	l.newRequests = false
-	list := &wire.Requests{Type: wire.TypeRequests} // null: it is not our own any more
+	l.newRequests, l.requestPace.last = false, time.Now() // to look costs something too
+	list := &wire.Requests{Type: wire.TypeRequests}       // null: it is not our own any more
 	if l.village.Own {
 		list.Requests = []wire.Request{}
 		for _, r := range h.readyRequests() {
@@ -87,7 +87,7 @@ func (h *hub) requestsFor(l *link) *wire.Requests {
 	if reflect.DeepEqual(l.requests, list) {
 		return nil
 	}
-	l.requests, l.requestPace.last = list, time.Now()
+	l.requests = list
 	return list
 }
 
@@ -100,7 +100,7 @@ func parseDecide(frame []byte) (wire.Decide, error) {
 	var must struct {
 		Approve *bool `json:"approve"` // a frame without it is no refusal
 	}
-	if json.Unmarshal(frame, &d) != nil || json.Unmarshal(frame, &must) != nil || must.Approve == nil || !idShape.MatchString(d.ID) || len(d.Code) > 20 || d.By == "" || utf8.RuneCountInString(d.By) > maxBy {
+	if json.Unmarshal(frame, &d) != nil || json.Unmarshal(frame, &must) != nil || must.Approve == nil || !idShape.MatchString(d.ID) || len(d.Code) > 20 || len(d.Known) > 40 || d.By == "" || utf8.RuneCountInString(d.By) > maxBy {
 		return d, errors.New("a decision is not what it should be")
 	}
 	for _, r := range d.By { // it goes into the history and the log
@@ -213,7 +213,11 @@ func (s *Server) decideFor(ctx context.Context, d ownDecision) (problem string, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, h.limits.decide)
 	defer cancel()
-	_, err := s.decide(ctx, d.Code, d.Approve, "", Actor{Name: d.By + ", in the village " + row.Name, own: &row})
+	known := d.Known
+	if known == knownNew {
+		known = onlyNew
+	}
+	_, err := s.decide(ctx, d.Code, d.Approve, known, Actor{Name: d.By + ", in the village " + row.Name, own: &row})
 	var no *RefusedError
 	switch {
 	case err == nil:

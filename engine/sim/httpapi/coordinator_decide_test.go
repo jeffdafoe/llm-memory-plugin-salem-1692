@@ -116,9 +116,9 @@ func TestAnAdminDecidesAboutARequest(t *testing.T) {
 	if body := is(editor, `{"code":"`+beverly+`","approve":true}`, http.StatusOK, ""); !strings.Contains(body, `"requests":[`+wantLynn+`]`) {
 		t.Errorf("after the approval: %s", body)
 	}
-	is(umbilical, `{"code":"`+beverly+`","approve":true}`, http.StatusOK, "")
-	for _, want := range []wire.Decide{{Code: lynn}, {Code: beverly, Approve: true}, {Code: beverly, Approve: true}} {
-		if d := <-decided; d.Code != want.Code || d.Approve != want.Approve || d.By != "op" {
+	is(umbilical, `{"code":"`+beverly+`","approve":true,"known":"back"}`, http.StatusOK, "")
+	for _, want := range []wire.Decide{{Code: lynn, Known: wire.KnownMember}, {Code: beverly, Approve: true}, {Code: beverly, Approve: true, Known: wire.KnownBack}} {
+		if d := <-decided; d.Code != want.Code || d.Approve != want.Approve || d.Known != want.Known || d.By != "op" {
 			t.Errorf("%+v, want %+v", d, want)
 		}
 	}

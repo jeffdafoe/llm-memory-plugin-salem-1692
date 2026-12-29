@@ -289,7 +289,7 @@ func (l *Link) keepConnecting(ctx context.Context, t *target) {
 		if ctx.Err() != nil {
 			return
 		}
-		failure := l.fail(err)
+		failure := l.fail(t, err)
 		l.told(func(n *news) { n.refused = failure.Refused })
 		if linked {
 			logged = "" // it was good in between
@@ -356,10 +356,10 @@ func (l limits) wait(failures int, refused string) time.Duration {
 	return longest/2 + rand.N(longest/2+1)
 }
 
-func (l *Link) fail(err error) *Failure {
+func (l *Link) fail(t *target, err error) *Failure {
 	f, ok := err.(*Failure)
 	if !ok {
-		f = &Failure{Message: Clean(err.Error(), maxText)} // it can have the coordinator's last words in it
+		f = &Failure{Message: Clean(t.withoutKey(err.Error()), maxText)} // it can have the coordinator's last words in it
 	}
 	f.At = time.Now().UTC()
 	l.update(func() { l.status.LastFailure, l.code = f, f.code })

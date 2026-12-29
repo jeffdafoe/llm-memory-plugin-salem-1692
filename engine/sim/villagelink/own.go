@@ -77,6 +77,10 @@ func (l *Link) goodRequests(list []wire.Request) []wire.Request {
 	}
 	out, now := []wire.Request{}, l.now()
 	for _, r := range list {
+		// The coordinator has our key, and 64 letters can be a host name.
+		if t := l.target; t != nil && strings.Contains(r.Address, t.key.text()) {
+			continue
+		}
 		name, err := villagename.Parse(r.Name)
 		if err != nil || name != r.Name || villagename.Key(name) == villagename.Key(l.villageName()) || len(out) == wire.MaxRequests ||
 			!requestCode.MatchString(r.Code) || codes[r.Code] > 1 || !knownShape.MatchString(r.Known) ||
@@ -123,9 +127,10 @@ func (l *Link) decided(s *session, d wire.Decided) {
 	})
 }
 
-// Decide lets the village with this code in, or refuses it. by is the admin who says so. It waits
+// Decide lets the village with this code in, or refuses it. known is Request.Known as the admin has
+// seen it, or nil for that of the list now. by is the admin who says so. It waits
 // for the answer of the coordinator. When ctx ends before the decision is on its way, the error is that of ctx.
-func (l *Link) Decide(ctx context.Context, code string, approve bool, by string) error {
+func (l *Link) Decide(ctx context.Context, code string, approve bool, known *string, by string) error {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	if !requestCode.MatchString(code) {
 		return ErrNoCode
@@ -133,18 +138,26 @@ func (l *Link) Decide(ctx context.Context, code string, approve bool, by string)
 	if by = Clean(by, maxWord); by == "" {
 		by = "somebody"
 	}
+	d := decision{wire.Decide{Type: wire.TypeDecide, ID: wire.Random(8), Code: code, Approve: approve, By: by}, make(chan error, 1)}
 	var s *session
 	if l != nil {
 		l.mu.Lock()
 		if l.requests != nil {
 			s = l.session
 		}
+		for _, r := range l.requests {
+			if r.Code == code {
+				d.Known = r.Known
+			}
+		}
 		l.mu.Unlock()
+	}
+	if known != nil {
+		d.Known = Clean(*known, maxWord)
 	}
 	if s == nil {
 		return ErrNotOwn
 	}
-	d := decision{wire.Decide{Type: wire.TypeDecide, ID: wire.Random(8), Code: code, Approve: approve, By: by}, make(chan error, 1)}
 	select {
 	case s.decisions <- d:
 	case <-s.over:

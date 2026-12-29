@@ -20,7 +20,7 @@ import (
 //	POST /api/village/admin/coordinator/ask-again
 //	POST /api/village/admin/coordinator/leave
 //	POST /api/village/admin/coordinator/seen            an admin has read the last answer
-//	POST /api/village/admin/coordinator/decide          {code, approve}: about a village that asks
+//	POST /api/village/admin/coordinator/decide          {code, approve, known}: about a village that asks
 //	                                                    to join, on the coordinator's own server
 //	GET  /api/village/coordinator/check?nonce=          for the coordinator, without a login
 //
@@ -259,6 +259,9 @@ type coordinatorDecideRequest struct {
 	Code string `json:"code"`
 	// Approve must be there: a refusal by mistake keeps a village out for a day.
 	Approve *bool `json:"approve"`
+	// Known is that of the request on the page. When it is another one now, the coordinator says
+	// that the admin should look again. Without it the engine takes the one that it has.
+	Known *string `json:"known"`
 }
 
 // handleCoordinatorDecide approves or refuses a village that asks to join. The coordinator does it,
@@ -281,7 +284,7 @@ func (s *Server) handleCoordinatorDecide(operator bool) http.HandlerFunc {
 		if operator {
 			auditUmbilical(user.Username, "coordinator.decide", fmt.Sprintf("%q approve=%v", req.Code, *req.Approve))
 		}
-		return s.villageLink.Decide(ctx, req.Code, *req.Approve, user.Username)
+		return s.villageLink.Decide(ctx, req.Code, *req.Approve, req.Known, user.Username)
 	})
 }
 
@@ -307,7 +310,7 @@ func (s *Server) umbilicalCoordinatorRoutes() []umbilicalRoute {
 		route("ask-again", "Ask the same coordinator once more, after it said no (a day later), ended the connection, or did not answer. Body: {}."),
 		route("leave", "Leave the coordinator, or call a request off. Body: {}. 409 travelers with away and guests while somebody is between two villages. The road signs stay, and their roads are impassable."),
 		route("seen", "Say that the last answer of the coordinator was read. Body: {}."),
-		route("decide", "Approve or refuse a village that asks to join the coordinator, in the village on the coordinator's own server. Body: {code, approve}. The code is in requests of GET /umbilical/coordinator: compare it with the one that the owner of the other village reads, but not for known same_key. 409 not_own when this village has no list of requests, 409 refused with the reason of the coordinator, 503 no_answer when nobody knows whether it was done."),
+		route("decide", "Approve or refuse a village that asks to join the coordinator, in the village on the coordinator's own server. Body: {code, approve, known?}. known is that of the request that you have looked at: when it has changed since, the answer is 409 refused. The code is in requests of GET /umbilical/coordinator: compare it with the one that the owner of the other village reads, but not for known same_key. 409 not_own when this village has no list of requests, 409 refused with the reason of the coordinator, 503 no_answer when nobody knows whether it was done."),
 	}
 }
 

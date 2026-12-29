@@ -120,7 +120,9 @@ func answers(d wire.Decide, problem string) wire.Decided {
 func TestAnAdminDecides(t *testing.T) {
 	t.Parallel()
 	got := make(chan wire.Decide, 10)
-	l := judge(t, requests(asks("Beverly", code), asks("Lynn", "0000-0001")), func(conn *websocket.Conn, d wire.Decide) {
+	member := asks("Beverly", code)
+	member.Known = wire.KnownMember
+	l := judge(t, requests(member, asks("Lynn", "0000-0001"), wire.Request{Code: "0000-0003", Name: "Ipswich", Address: "https://" + key}), func(conn *websocket.Conn, d wire.Decide) {
 		got <- d
 		// Answers that nobody waits for come first.
 		say(t, conn, wire.Decided{Type: wire.TypeDecided, ID: d.ID, Code: "0000-0009", Problem: "wrong"})
@@ -130,21 +132,21 @@ func TestAnAdminDecides(t *testing.T) {
 			return
 		}
 		if d.Code != code {
-			say(t, conn, answers(d, "no\nvillage asks with "+key))
+			say(t, conn, answers(d, "no\nvillage asks with "+key[:30]+"\u200b"+key[30:]))
 			return
 		}
 		say(t, conn, answers(d, ""))
 	})
-	if err := l.Decide(t.Context(), code, true, "jeff"); !errors.Is(err, ErrNotOwn) {
+	if err := l.Decide(t.Context(), code, true, nil, "jeff"); !errors.Is(err, ErrNotOwn) {
 		t.Errorf("before the link runs: %v", err)
 	}
 	start(t, l)
-	l.hears(t, 2)
+	l.hears(t, 2) // and not the one with our key in it
 	before, _ := l.Requests()
-	if err := l.Decide(t.Context(), " k7qm-2xrd ", true, "je\u202eff"); err != nil {
+	if err := l.Decide(t.Context(), " k7qm-2xrd ", true, nil, "je\u202eff"); err != nil {
 		t.Fatal(err)
 	}
-	if d := <-got; d.Code != code || !d.Approve || d.By != "jeff" || d.ID == "" {
+	if d := <-got; d.Code != code || !d.Approve || d.By != "jeff" || d.ID == "" || d.Known != wire.KnownMember {
 		t.Errorf("%+v", d)
 	}
 	// It is off the list at once, and the list that somebody has already is not changed.
@@ -152,19 +154,22 @@ func TestAnAdminDecides(t *testing.T) {
 		t.Errorf("%+v, %+v", list, before)
 	}
 	var problem ErrProblem
-	if err := l.Decide(t.Context(), "0000-0001", false, ""); !errors.As(err, &problem) || problem.Words != "novillage asks with (key)" {
+	if err := l.Decide(t.Context(), "0000-0001", false, nil, ""); !errors.As(err, &problem) || problem.Words != "novillage asks with (key)" {
 		t.Errorf("%v", err)
 	}
 	if d := <-got; d.Approve || d.By != "somebody" {
 		t.Errorf("%+v", d)
 	}
 	l.hears(t, 1)
-	if err := l.Decide(t.Context(), "0000-0002", false, "jeff"); !errors.As(err, &problem) || problem.Words == "" {
+	seen := wire.KnownBack // on a page that is older than the list
+	if err := l.Decide(t.Context(), "0000-0002", false, &seen, "jeff"); !errors.As(err, &problem) || problem.Words == "" {
 		t.Errorf("a reason that cannot be read: %v", err)
 	}
-	<-got
+	if d := <-got; d.Known != seen {
+		t.Errorf("%+v", d)
+	}
 	for _, code := range []string{"", "K7QM2XRD", "K7QM-2XRD-1", "K7QM-2XR\n"} {
-		if err := l.Decide(t.Context(), code, true, "jeff"); !errors.Is(err, ErrNoCode) {
+		if err := l.Decide(t.Context(), code, true, nil, "jeff"); !errors.Is(err, ErrNoCode) {
 			t.Errorf("%q: %v", code, err)
 		}
 	}
@@ -188,12 +193,12 @@ func TestALateAnswer(t *testing.T) {
 	l.limits.decide = 50 * time.Millisecond
 	start(t, l)
 	l.hears(t, 1)
-	if err := l.Decide(t.Context(), code, true, "jeff"); !errors.Is(err, ErrNoAnswer) {
+	if err := l.Decide(t.Context(), code, true, nil, "jeff"); !errors.Is(err, ErrNoAnswer) {
 		t.Errorf("no answer: %v", err)
 	}
 	l.hears(t, 1)
 	var problem ErrProblem
-	if err := l.Decide(t.Context(), code, false, "ann"); !errors.As(err, &problem) {
+	if err := l.Decide(t.Context(), code, false, nil, "ann"); !errors.As(err, &problem) {
 		t.Errorf("the refusal after it: %v", err)
 	}
 }
@@ -210,13 +215,13 @@ func TestOneDecisionAtATime(t *testing.T) {
 	l.hears(t, 1)
 	done := make(chan error, 2)
 	waiting, leave := context.WithCancel(t.Context())
-	go func() { done <- l.Decide(waiting, code, true, "jeff") }()
+	go func() { done <- l.Decide(waiting, code, true, nil, "jeff") }()
 	get(t, "the first decision", came)
-	go func() { done <- l.Decide(context.Background(), code, true, "jeff") }()
+	go func() { done <- l.Decide(context.Background(), code, true, nil, "jeff") }()
 	// A third one, whose page is closed meanwhile, does not go out.
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
-	if err := l.Decide(ctx, code, true, "ann"); !errors.Is(err, context.DeadlineExceeded) {
+	if err := l.Decide(ctx, code, true, nil, "ann"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("the third one: %v", err)
 	}
 	if len(came) != 0 {
@@ -242,14 +247,14 @@ func TestTheConnectionEndsDuringADecision(t *testing.T) {
 	l.limits.firstWait, l.limits.longestWait = time.Hour, time.Hour
 	start(t, l)
 	l.hears(t, 1)
-	if err := l.Decide(t.Context(), code, true, "jeff"); !errors.Is(err, ErrNoAnswer) {
+	if err := l.Decide(t.Context(), code, true, nil, "jeff"); !errors.Is(err, ErrNoAnswer) {
 		t.Errorf("%v", err)
 	}
 	until(t, l, "the end", func(s Status) bool { return !s.Linked })
 	if list, told := l.Requests(); list != nil || told {
 		t.Errorf("without a link: %+v, %v", list, told)
 	}
-	if err := l.Decide(t.Context(), code, true, "jeff"); !errors.Is(err, ErrNotOwn) {
+	if err := l.Decide(t.Context(), code, true, nil, "jeff"); !errors.Is(err, ErrNotOwn) {
 		t.Errorf("after it: %v", err)
 	}
 }
@@ -282,7 +287,7 @@ func TestNobodyDecidesForAnother(t *testing.T) {
 	}
 	no := func(when string) {
 		t.Helper()
-		if err := l.Decide(t.Context(), code, true, "jeff"); !errors.Is(err, ErrNotOwn) {
+		if err := l.Decide(t.Context(), code, true, nil, "jeff"); !errors.Is(err, ErrNotOwn) {
 			t.Errorf("%s: %v", when, err)
 		}
 	}
