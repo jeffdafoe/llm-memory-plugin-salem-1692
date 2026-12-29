@@ -772,6 +772,50 @@ func TestGrowthStaysWithItsSign(t *testing.T) {
 	}
 }
 
+// A road that is wider beside the middle row, or goes a step aside there: nobody can stand on
+// what lies there, in none of its rows.
+func TestNobodyStandsInThePicture(t *testing.T) {
+	for name, rows := range map[string][3][2]int{
+		"narrow in the middle": {{-1, 1}, {0, 0}, {-1, 1}},
+		"a step aside":         {{0, 1}, {0, 1}, {1, 2}},
+		"two steps":            {{0, 0}, {0, 1}, {1, 2}},
+	} {
+		w := blockWorld(t)
+		land := w.Terrain.Where()
+		for y := land.Y; y < land.Y+12; y++ {
+			for x := -6; x < 9; x++ {
+				tile := TerrainThickWoods
+				in := [2]int{-3, 3} // too wide everywhere else
+				if n := y - (land.Y + 4); n >= 0 && n < 3 {
+					in = rows[n]
+				}
+				if x >= in[0] && x <= in[1] {
+					tile = TerrainDirt
+				}
+				paint(w, x, y, tile)
+			}
+		}
+		w.VillageObjects["post1"].Pos = TilePos{X: 5, Y: land.Y + 7}.Center()
+		w.VillageObjects["post1"].LeadsTo = []string{beverlyID}
+		w.KnownVillages = map[string]KnownVillage{beverlyID: {Name: "Beverly"}}
+		w.settleRoadBlockages(time.Now())
+		grid, err := buildWalkGrid(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(lies(w)) != 1 || wayOut(t, w, TilePos{Y: land.Y}) {
+			t.Errorf("%s: on the road lies %q", name, lies(w))
+		}
+		for y := land.Y + 4; y < land.Y+7; y++ {
+			for x := -6; x < 9; x++ {
+				if grid.CanWalk(x, y) {
+					t.Errorf("%s: one can stand at (%d,%d)", name, x, y-land.Y)
+				}
+			}
+		}
+	}
+}
+
 // Nobody but the engine changes one.
 func TestTheOwnerCannotTouchABlockage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

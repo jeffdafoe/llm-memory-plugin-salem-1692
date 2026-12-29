@@ -363,34 +363,55 @@ func (g *roadGround) closes(l roadLine, end *roadEnd, open map[TilePos]bool) (be
 	return behind, true
 }
 
-// fits reports whether something can lie there: on the road in its middle row, on no bridge,
-// and in none of its rows with open ground beside it, which its picture would cover.
+// fits reports whether something can lie there: with a road in its middle row, on no bridge,
+// and with no open ground beside it in any of its rows, which its picture would cover.
 func (g *roadGround) fits(l roadLine) bool {
-	land := g.terrain.Where()
-	walk := func(p TilePos) bool { return g.grid.CanWalk(p.X, p.Y) }
+	land, road := g.terrain.Where(), false
 	for on := -blockageReach; on <= blockageReach; on++ {
 		row := l.row(on)
 		for n := range l.Width {
 			p := row.tile(n)
-			if !land.Has(p.X, p.Y) || g.notHere[p] || on == 0 && !walk(p) {
+			if !land.Has(p.X, p.Y) || g.notHere[p] {
 				return false
 			}
-			if !walk(p) {
-				continue
-			}
-			from, to := n, n
-			for to-from < widestBlockage && walk(row.tile(from-1)) {
-				from--
-			}
-			for to-from < widestBlockage && walk(row.tile(to+1)) {
-				to++
-			}
-			if to-from >= widestBlockage {
-				return false
-			}
+			road = road || on == 0 && g.isRoad(p)
+		}
+		if g.walk(row.tile(0)) && g.walk(row.tile(-1)) || g.walk(row.tile(l.Width-1)) && g.walk(row.tile(l.Width)) {
+			return false
 		}
 	}
-	return true
+	return road
+}
+
+// wideEnough makes a line so wide that it covers the way in each of its rows: a road can be
+// wider there than in the middle one, or go a step aside. ok is false when that is too wide.
+func (g *roadGround) wideEnough(l roadLine) (_ roadLine, ok bool) {
+	for l.Width <= widestBlockage {
+		before, after := false, false
+		for on := -blockageReach; on <= blockageReach; on++ {
+			row := l.row(on)
+			before = before || g.walk(row.tile(0)) && g.walk(row.tile(-1))
+			after = after || g.walk(row.tile(l.Width-1)) && g.walk(row.tile(l.Width))
+		}
+		if !before && !after {
+			return l, true
+		}
+		if before {
+			l.First, l.Width = l.tile(-1), l.Width+1
+		}
+		if after {
+			l.Width++
+		}
+	}
+	return l, false
+}
+
+func (g *roadGround) walk(p TilePos) bool { return g.grid.CanWalk(p.X, p.Y) }
+
+// isRoad: a road that one can walk on.
+func (g *roadGround) isRoad(p TilePos) bool {
+	b, _ := g.terrain.At(p.X, p.Y)
+	return (b == TerrainDirt || b == TerrainCobblestone) && g.walk(p)
 }
 
 // shut takes a line that is closed out of the ground, so that the next one is judged with it:
@@ -420,26 +441,18 @@ func (g *roadGround) near(l roadLine, behind map[TilePos]bool) []TilePos {
 // the village sees it, and of two as near the narrower.
 func (g *roadGround) place(end *roadEnd, open map[TilePos]bool) (best roadLine, behind map[TilePos]bool, ok bool) {
 	land := g.terrain.Where()
-	walk := func(p TilePos) bool { return g.grid.CanWalk(p.X, p.Y) }
-	// Wide enough: a road goes on to its first open ground, and past that no line can close it.
-	reached, whole := flood(end.tiles, 4*mostBehind, walk)
+	// Far enough: a road goes on to its first open ground, and past that no line can close it.
+	reached, whole := flood(end.tiles, 4*mostBehind, g.walk)
 	if whole && len(reached) <= mostBehind {
 		return best, nil, false // no way leads there as it is
 	}
 	lines := map[roadLine]bool{}
 	for p := range reached {
-		if b, _ := g.terrain.At(p.X, p.Y); b != TerrainDirt && b != TerrainCobblestone {
+		if !g.isRoad(p) {
 			continue
 		}
 		for _, westEast := range []bool{false, true} {
-			l := roadLine{First: p, WestEast: westEast, Width: 1}
-			for l.Width <= widestBlockage && walk(l.tile(-1)) {
-				l.First, l.Width = l.tile(-1), l.Width+1
-			}
-			for l.Width <= widestBlockage && walk(l.tile(l.Width)) {
-				l.Width++
-			}
-			if l.Width <= widestBlockage {
+			if l, ok := g.wideEnough(roadLine{First: p, WestEast: westEast, Width: 1}); ok {
 				lines[l] = true
 			}
 		}

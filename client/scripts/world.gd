@@ -3200,6 +3200,10 @@ func find_object_at(screen_pos: Vector2) -> Dictionary:
     var viewport: Viewport = get_viewport()
     var canvas_transform: Transform2D = viewport.get_canvas_transform()
     var world_pos: Vector2 = canvas_transform.affine_inverse() * screen_pos
+    # What lies on a closed road is no place to go to, and hides what is behind it: a press
+    # there is one on the ground, and the engine says why one cannot walk there (LLM-1629).
+    if village_edge != null and village_edge.lies_on_a_road(world_pos):
+        return {}
 
     var best_id: String = ""
     var best_asset_id: String = ""
@@ -3212,8 +3216,6 @@ func find_object_at(screen_pos: Vector2) -> Dictionary:
             continue
         if roaming_fish.hides(node):
             continue
-        # What lies on a closed road is no place to go to: a press there is one on the ground,
-        # and the engine says why one cannot walk there (LLM-1629).
         if node.is_in_group(ROAD_BLOCKAGE_GROUP):
             continue
         var sprite_node: Node2D = null

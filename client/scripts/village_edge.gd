@@ -319,7 +319,11 @@ func _from_middle(place: Dictionary, at: Vector2) -> float:
     var picture: Rect2 = place["picture"]
     return ((at - picture.get_center()) / (picture.size * 0.5)).length()
 
-## Whether something is drawn there. A tree may stand on the outermost of its two ends.
+## Whether what lies on a closed road is drawn at a place.
+func lies_on_a_road(at: Vector2) -> bool:
+    return _closed.any(func(place: Dictionary) -> bool: return _lies_at(place, at))
+
+## The same of one of them. A tree may stand on the outermost of its two ends.
 func _lies_at(place: Dictionary, at: Vector2) -> bool:
     var picture: Rect2 = place["picture"]
     if not picture.has_point(at) or _from_middle(place, at) > 0.95:
@@ -344,9 +348,6 @@ func _grow_thickets() -> void:
         return
     var rng := RandomNumberGenerator.new()
     for place in _closed:
-        # A young tree on the near side may stand before the road's edge, or that side is open.
-        var road: Rect2 = place["road"]
-        road.size.y -= 2.0 * TILE
         # Only at the two ends, and not along the road, which it would hide.
         var around: Rect2 = place["picture"]
         around = around.grow_individual(0.0, 3.0 * TILE, 0.0, 3.0 * TILE) if place["west_east"] else around.grow_individual(3.0 * TILE, 0.0, 3.0 * TILE, 0.0)
@@ -357,13 +358,18 @@ func _grow_thickets() -> void:
                 var foot := ((Vector2(cell) + Vector2(rng.randf(), rng.randf())) * THICKET_STEP).round()
                 var tile := Vector2i((foot / TILE).floor()) + pad
                 var far := _from_middle(place, foot)
-                if far > THICKET_REACH or _lies_at(place, foot) or tile.x < 0 or tile.y < 0 or tile.x >= grid_w or tile.y >= grid_h \
+                if far > THICKET_REACH or lies_on_a_road(foot) or tile.x < 0 or tile.y < 0 or tile.x >= grid_w or tile.y >= grid_h \
                         or _ground[tile.y * grid_w + tile.x] != Terrain.THICK_WOODS:
                     continue
                 var kind: String = ROWS_KINDS[rng.randi() % ROWS_KINDS.size()]
                 var tree := ("young-%s-1" if far > 1.25 and rng.randf() < 0.35 else "sapling-%s-1") % kind
                 var size: Vector2 = (Sheet.FRAMES[tree] as Rect2).size * RENDER_SCALE
-                if _hides(road, foot, Rect2(foot - size * ANCHOR, size)):
+                # Of no closed road, also when two lie side by side. A young tree on the near side
+                # may stand before the road's edge, or that side is open.
+                if _closed.any(func(other: Dictionary) -> bool:
+                    var road: Rect2 = other["road"]
+                    road.size.y -= 2.0 * TILE
+                    return _hides(road, foot, Rect2(foot - size * ANCHOR, size))):
                     continue
                 var light := 1.0 - smoothstep(SHADE_BEGINS, SHADE_FULL, depth_at(tile.x, tile.y))
                 var node := Node2D.new()
@@ -520,6 +526,7 @@ func _plant_rows(rows: Dictionary) -> void:
 
 ## The trees of one node. make_room: leave out those that are in the way on a closed road.
 func _draw_trees(row: Node2D, trees: Array, make_room: bool) -> void:
+    make_room = make_room and not _closed.is_empty()
     for tree: Array in trees:
         var frame: Rect2 = Sheet.FRAMES[tree[0]]
         var size: Vector2 = frame.size * RENDER_SCALE
