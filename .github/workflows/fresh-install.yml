@@ -372,6 +372,11 @@ jobs:
                   mark
                   sudo systemctl start salem-engine
                   wait_for 120 says salem-coordinator 'Beverly is connected'
+                  # It has sent the map that its engine drew.
+                  has_map() {
+                      test "$(sudo -u postgres psql -d salem_coordinator -tAc "SELECT count(*) FROM village_map WHERE w > 100 AND json_array_length(names) > 0 AND substr(png, 2, 3) = 'PNG'::bytea")" = 1
+                  }
+                  wait_for 30 has_map
 
                   mark
                   sudo salem-coordinator revoke Beverly
@@ -429,11 +434,11 @@ jobs:
                   grep -q '"connections":[1-9]' "$RUNNER_TEMP/answer"
                   test "$(as ci-token-of-keeper /api/travelers)" = 200
                   test "$(as ci-token-of-keeper '/api/messages?a=Beverly&b=Salem')" = 409
-                  # The map that the engine drew, also with the signature of a PNG.
+                  # Beverly was revoked above, so its map is gone.
+                  test "$(as ci-token-of-keeper /api/maps)" = 200
                   test "$(as ci-token-of-keeper '/api/map?village=Beverly')" = 200
-                  python3 -c 'import json, sys; m = json.load(open(sys.argv[1]))["map"]; assert m["map_w"] > 0 and m["names"], m' "$RUNNER_TEMP/answer"
-                  test "$(as ci-token-of-keeper '/api/map.png?village=Beverly')" = 200
-                  test "$(head -c 4 "$RUNNER_TEMP/answer" | tail -c 3)" = PNG
+                  grep -q '"map":null' "$RUNNER_TEMP/answer"
+                  test "$(as ci-token-of-keeper '/api/map.png?village=Beverly')" = 409
                   sudo salem-coordinator events | tee /dev/stderr | grep -E ' connected +Beverly'
                   # The key opens a link and not the umbilical. A token opens no link.
                   test "$(as "$(cat "$RUNNER_TEMP/new-key")" /api/overview)" = 401
