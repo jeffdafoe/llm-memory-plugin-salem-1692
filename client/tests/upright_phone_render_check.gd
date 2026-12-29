@@ -49,7 +49,7 @@ const POPUPS := {
     "door": ["_step_door", "_step_door_unanswered", "_step_note", "_step_feed"],
     "fire": ["_step_fire", "_step_fire_game", "_step_candle", "_step_notice"],
     "grave": ["_step_look", "_step_look_long"],
-    "sign": ["_step_sign", "_step_sign_long"],
+    "sign": ["_step_sign", "_step_sign_two", "_step_sign_long"],
     "woods": ["_step_woods"],     # a Toast too
     "pay": ["_step_typing", "_step_pay_opens", "_step_pay_deal", "_step_pay_give_note"],
     "story": ["_step_story_catch_up", "_step_story_omen", "_step_story_finish", "_step_story_rank", "_step_story_rank_down", "_step_story_offer"],
@@ -391,6 +391,9 @@ func _step_look_long() -> void:
 
 func _step_sign() -> void:
     _popup(load("res://scripts/look_panel.gd").new()).open_look("road-sign", "Beverly Road")
+
+func _step_sign_two() -> void:
+    _popup(load("res://scripts/look_panel.gd").new()).open_look("road-sign", "Marblehead and Gloucester Road")
 
 func _step_sign_long() -> void:
     _popup(load("res://scripts/look_panel.gd").new()).open_look("road-sign", "Beverly, Ipswich, Marblehead, Gloucester, Andover and Topsfield Road")

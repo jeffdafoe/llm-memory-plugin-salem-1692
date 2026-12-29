@@ -12,8 +12,8 @@ extends CanvasLayer
 ## slanted; an empty line is a gap; letters between "~" are worn almost away.
 ##
 ## A picture whose entry says `words: painted` is a board (LLM-1628): its words are
-## one sentence in pale paint, without marks, broken into lines here, as large as the
-## board allows. They can change while somebody reads (change_words).
+## one sentence in dark paint by an unskilled hand, without marks, broken into lines
+## here, as large as the board allows. They can change while somebody reads (change_words).
 ##
 ## A press beside the window, or Escape, closes it.
 
@@ -42,7 +42,7 @@ const SIZE_MAX := 57.0
 const PAINT_SIZE_MAX := 92.0
 ## How small they may get, as a share, to stand in fewer lines.
 const FEWER_LINES := 0.78
-const PAINT := Color(0.96, 0.89, 0.70)
+const PAINT := Color(0.055, 0.04, 0.03)
 ## Six villages with the longest names that the engine takes are above it on a phone.
 const SIZE_LEAST := 1.0
 ## How much of a worn letter is left.
@@ -379,10 +379,16 @@ func _draw_words() -> void:
                 var at := Vector2(x, y + step * 0.78 + jitter.randf_range(-0.012, 0.012) * size)
                 x += font.get_string_size(letter[0], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + _spacing(size)
                 if _painted:
-                    # Paint lies on the wood: a thin shade under it, and each letter a
-                    # little more or less worn.
-                    words.draw_char(font, at + Vector2(edge, edge) * 0.8, letter[0], size, Color(0.07, 0.05, 0.03, 0.6))
-                    words.draw_char(font, at, letter[0], size, Color(PAINT, jitter.randf_range(0.86, 0.98)))
+                    # No two letters alike: each a little turned, larger or smaller, and
+                    # off the line. The light catches the lower edge of the paint.
+                    var turned := Transform2D(jitter.randf_range(-0.055, 0.055),
+                        Vector2(jitter.randf_range(0.94, 1.05), jitter.randf_range(0.93, 1.09)),
+                        jitter.randf_range(-0.04, 0.04), at + Vector2(0.0, jitter.randf_range(-0.03, 0.03) * size))
+                    words.draw_set_transform_matrix(turned)
+                    words.draw_char(font, Vector2(edge, edge) * 0.7, letter[0], size, Color(0.85, 0.80, 0.70, 0.22))
+                    words.draw_char(font, Vector2(-edge, 0.0) * 0.35, letter[0], size, Color(PAINT, 0.5))
+                    words.draw_char(font, Vector2.ZERO, letter[0], size, Color(PAINT, jitter.randf_range(0.86, 0.98)))
+                    words.draw_set_transform_matrix(Transform2D.IDENTITY)
                     continue
                 words.draw_char(font, at + Vector2(edge, edge), letter[0], size, Color(0.80, 0.85, 0.87, 0.55 * left))
                 words.draw_char(font, at - Vector2(edge, edge) * 0.4, letter[0], size, Color(0.02, 0.03, 0.04, 0.5 * left))
