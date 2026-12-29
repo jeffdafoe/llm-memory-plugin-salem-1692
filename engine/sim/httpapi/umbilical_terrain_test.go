@@ -26,6 +26,7 @@ const landRoute = "/api/village/umbilical/terrain"
 // called after each write that went through. Both are called without the lock, so that
 // writes at one time are seen.
 type landStore struct {
+	reading     func() // called when the last growth is read; may be nil
 	mu          sync.Mutex
 	land        *sim.Terrain
 	growths     []sim.LandGrowth
@@ -70,6 +71,9 @@ func (s *landStore) Grow(_ context.Context, before, grown *sim.Terrain, by strin
 }
 
 func (s *landStore) LastGrowth(context.Context) (*sim.LandGrowth, error) {
+	if s.reading != nil {
+		s.reading()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.growths) == 0 {

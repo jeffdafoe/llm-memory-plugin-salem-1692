@@ -464,6 +464,17 @@ func _test_somebody_else_changes_the_land() -> void:
     await _until("the land", func(): return _saver.version == "v4")
     _check("nothing was done", _size._size_said.text.begins_with("The land was changed by somebody else"), true)
     _check("the size", _size._size_label.text, "27 x 10 tiles")
+    # The load of the new land fails. The form looks again by itself.
+    _size.look_again = 0.7
+    for form in [_size._grow_button, _size._back_button]:
+        _asked = []
+        var next: String = "v5" if form == _size._grow_button else "v6"
+        _answers = [[409, "{\"error\":\"x\",\"code\":\"changed\"}"], [502, ""], [409, "{\"error\":\"x\",\"code\":\"changed\"}"], _load(next, Vector2i(-4, -6), 27, 10), _land(-4, -6, 27, 5)]
+        form.pressed.emit()
+        await _until("the look after all", func(): return _answers.is_empty() and not (_size._grow_go if form == _size._grow_button else _size._back_go).disabled)
+        _check("asked", _asked_for(), [LOOK, LOAD, LOOK, LOAD, LOOK] if form == _size._grow_button else [BACK, LOAD, BACK, LOAD, BACK])
+        _check("for the new land", _asked[-1][1]["base"], next)
+        _size._show_form("")
     _completed["_test_somebody_else_changes_the_land"] = true
 
 
@@ -476,14 +487,19 @@ func _test_left_while_it_grows() -> void:
     _check("no second one", _size._grow_button.disabled, true)
     _size._open("grow")
     _check("still closed", _size._form, "")
+    _world.paint_terrain(5, 0, 5)
+    _check("nobody paints on the old land", [_saver.unsaved(), _world.map_data[6][9]], [false, 2])
     _answers = [_land(-4, -26, 20, 30, {"version": "v2"}), _load("v2", Vector2i(-4, -26), 20, 30)]
     await _until("the new land", func(): return _saver.version == "v2")
     _check("the buttons work again", _size._grow_button.disabled, false)
+    _world.paint_terrain(5, 0, 5)
+    _check("and the brush", _saver.unsaved(), true)
     _completed["_test_left_while_it_grows"] = true
 
 
 ## Taking back saves the whole village, and the news of the smaller land is faster. The owner
-## has left the form and paints on it already.
+## has left the form. In the second round the village could not be saved, so the engine has put
+## the larger land back.
 func _test_the_news_comes_first() -> void:
     await _look(_size._back_button, [_land(-4, -1, 20, 5)])
     _size._back_go.pressed.emit()
@@ -493,14 +509,28 @@ func _test_the_news_comes_first() -> void:
     _saver.version = "small" # what event_client.gd and the load do
     _world.set_terrain_bytes(_ground(20, 5), 20, 5, Vector2i(-4, -1))
     _world.paint_terrain(5, 0, 5)
+    _check("not yet", _saver.unsaved(), false)
     _asked = []
     _answers = [_land(-4, -1, 20, 5, {"version": "small", "dry_run": false})]
     await _until("the answer", func(): return not _size._busy)
     _check("no second load", [_asked_for(), _saver.loaded], [[BACK], true])
+    _world.paint_terrain(5, 0, 5)
     _answers = [[200, "{\"version\":\"v9\"}"]]
     _saver.save()
     await _until("the stroke", func(): return not _saver.unsaved())
     _check("saved on the smaller land", _asked[1][1]["base"], "small")
+
+    await _look(_size._back_button, [_land(-4, -1, 20, 3)])
+    _size._back_go.pressed.emit()
+    await _until("it is sent", func(): return not _peers.is_empty())
+    _saver.version = "smaller"
+    _world.set_terrain_bytes(_ground(20, 3), 20, 3, Vector2i(-4, -1))
+    _asked = []
+    _answers = [[500, "{\"error\":\"the village could not be saved, so the growth was not taken back\"}"], _load("v9", Vector2i(-4, -1), 20, 5)]
+    await _until("the land from before", func(): return _saver.version == "v9")
+    _check("asked", _asked_for(), [BACK, LOAD])
+    _check("its size", [_size._size_label.text, _saver.held, _saver.loaded], ["20 x 5 tiles", false, true])
+    _check("the words", _size._size_said.text, "The village could not be saved, so the growth was not taken back.")
     _completed["_test_the_news_comes_first"] = true
 
 

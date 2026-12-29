@@ -26,6 +26,7 @@ const TESTS := [
     "_test_news_of_a_larger_village",
     "_test_the_village_grows",
     "_test_no_first_tile",
+    "_test_news_during_a_load",
     "_test_kept_painting_of_another_size",
 ]
 
@@ -552,3 +553,37 @@ func _test_no_first_tile() -> void:
         [30, 20, "old", bytes])
     _check("the engine's area", _area(), [Vector2i(5, 6), Vector2i(60, 50)])
     _completed["_test_no_first_tile"] = true
+
+
+## A growth is taken back, and the engine puts it under the village again, because it could
+## not save. The first piece of news is loaded, and the second tells of the land that this page
+## still shows: it must not end with the smaller land.
+func _test_news_during_a_load() -> void:
+    var events: Node = load("res://scripts/event_client.gd").new()
+    events.world = _world
+    root.add_child(events)
+    events.set_process(false)
+    events._on_terrain_updated({"version": "small"})
+    events._process(5.0)
+    await _until("the load goes out", func(): return not _peers.is_empty())
+    events._on_terrain_updated({"version": "v1"})
+    var small := _land(3, "small", Vector2i(-4, -6), Vector2i(50, 40))
+    _answers = [small, _land(2, "v1")]
+    await _until("both loads", func(): return _asked.size() == 2 and _saver.version == "v1")
+    _check("the land as it is", _area(), [START, Vector2i(260, 204)])
+    events._process(5.0)
+    # The second piece of news comes before the first is loaded: there is nothing to do.
+    events._on_terrain_updated({"version": "small"})
+    events._on_terrain_updated({"version": "v1"})
+    events._process(5.0)
+    await create_timer(0.05).timeout
+    _check("no more loads", _asked.size(), 2)
+    # News that is older than the land in the answer is no reason for another load.
+    events._on_terrain_updated({"version": "v2"})
+    events._process(5.0)
+    _answers = [_land(4, "v3")]
+    await _until("the newest land", func(): return _saver.version == "v3")
+    await create_timer(0.05).timeout
+    _check("one load", _asked.size(), 3)
+    events.free()
+    _completed["_test_news_during_a_load"] = true

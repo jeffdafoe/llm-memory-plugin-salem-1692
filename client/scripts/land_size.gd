@@ -16,6 +16,8 @@ signal form_opened(open: bool)
 const ROUTE := "/api/village/admin/terrain/"
 ## A pause in choosing before the engine is asked.
 const LOOK_DELAY := 0.25
+## And when the land is not here that the engine has, because a load of it has failed.
+var look_again := 3.0
 const GROW_TIMEOUT := 45.0
 ## Taking back saves the whole village first.
 const TAKE_BACK_TIMEOUT := 120.0
@@ -306,14 +308,18 @@ func _look() -> void:
         if mine == _asked:
             _not_saved()
         return
-    if mine != _asked or not world.terrain_saver.loaded:
-        return # the land is on its way, and _on_land_here looks again
+    if mine != _asked:
+        return
+    if not world.terrain_saver.loaded:
+        _timer.start(look_again) # _on_land_here is faster
+        return
     _looked_at = world.terrain_saver.version
     var answer: Dictionary = await _send(form, true, GROW_TIMEOUT)
     if mine != _asked:
         return
     if answer["code"] == "changed":
-        world.reload_terrain() # and then _on_land_here looks again
+        world.reload_terrain() # and then _on_land_here looks again, or this:
+        _timer.start(look_again)
         if form == "grow":
             _say_grow("Somebody else has changed the land. Looking again…")
         return
@@ -334,6 +340,7 @@ func _change(form: String, timeout: float, done: String) -> void:
     if _busy:
         return
     _busy = true
+    world.terrain_saver.held = true
     _asked += 1
     for button in [_grow_go, _back_go]:
         button.disabled = true
@@ -343,11 +350,13 @@ func _change(form: String, timeout: float, done: String) -> void:
     _show_size()
     if not await world.terrain_saver.settle() or not world.terrain_saver.loaded:
         _busy = false
+        world.terrain_saver.held = false
         _show_size()
         _not_saved()
         return
     var answer: Dictionary = await _send(form, false, timeout)
     _busy = false
+    world.terrain_saver.held = false
     if answer["ok"]:
         # Nobody paints on the old land until the new one is here. The news of it can have
         # come before this answer, and then it is here already.

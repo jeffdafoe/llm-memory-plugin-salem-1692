@@ -106,6 +106,24 @@ func TestAdminTerrain(t *testing.T) {
 	}
 }
 
+// Somebody takes his right away while the database is read.
+func TestAdminTerrain_NoAdminAnyMore(t *testing.T) {
+	srv, store, post, _ := ownerServer(t)
+	grown := post("/grow", fmt.Sprintf(`{"side":"north","count":5,"base":%q}`, store.land.Version()), http.StatusOK)["version"].(string)
+	store.writes = nil
+	for _, dry := range []bool{true, false} {
+		store.reading = func() { inWorld(t, srv.world, func(w *sim.World) { w.Actors["the-owner"].IsAdmin = false }) }
+		post("/undo-grow", fmt.Sprintf(`{"base":%q,"dry_run":%v}`, grown, dry), http.StatusForbidden)
+		inWorld(t, srv.world, func(w *sim.World) { w.Actors["the-owner"].IsAdmin = true })
+	}
+	if srv.world.Published().Terrain.Version() != grown || len(store.writes) != 0 {
+		t.Errorf("the growth was taken back; the database got %v", store.writes)
+	}
+	// The refusal is no failure: the next change is taken.
+	store.reading = nil
+	post("/undo-grow", fmt.Sprintf(`{"base":%q}`, grown), http.StatusOK)
+}
+
 // A road sign that a growth leaves behind is in the answer.
 func TestAdminTerrain_Signs(t *testing.T) {
 	srv, _, post, read := ownerServer(t)

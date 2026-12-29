@@ -329,9 +329,13 @@ func (s *Server) handleLandUndoGrow(w http.ResponseWriter, r *http.Request) {
 	// steps.
 	live, stop := context.WithTimeout(context.WithoutCancel(r.Context()), s.terrainSaveTimeout)
 	defer stop()
-	_, err = s.world.SendContext(live, step)
+	// Asked for an admin once more, in the same step: the database was read since the last time.
+	_, err = s.world.SendContext(live, bridgeAdminCommand(r.Context(), user, step.Fn))
 	var inUse sim.ErrLandInUse
 	switch {
+	case errors.Is(err, errAdminForbidden):
+		writeError(w, http.StatusForbidden, err.Error())
+		return
 	case errors.As(err, &inUse):
 		what := make([]inTheWayDTO, len(inUse.What))
 		for i, one := range inUse.What {
@@ -404,6 +408,11 @@ func (s *Server) landRequest(w http.ResponseWriter, r *http.Request, dst any) (u
 
 // landToChange gives the live land when base is its version. When it is not, or there is no
 // land, it has written the answer. The caller holds terrainEditMu.
+//
+// This is where an admin is let in (or an operator, byOperator). For a growth and a painting
+// it is the last time that anybody asks, as for a save in the editor: the database comes
+// next, and a refusal after it would leave it ahead of the village. Undo-grow, where the
+// village comes first, asks again in that step.
 func (s *Server) landToChange(w http.ResponseWriter, r *http.Request, base string) (*sim.Terrain, bool) {
 	if base == "" {
 		writeError(w, http.StatusBadRequest, "base is required: the version of the land that you looked at (GET .../terrain)")

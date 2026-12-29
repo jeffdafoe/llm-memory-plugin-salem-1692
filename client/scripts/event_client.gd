@@ -181,8 +181,9 @@ func _process(delta: float) -> void:
     # Handle terrain reload debounce
     if _terrain_reload_timer > 0:
         _terrain_reload_timer -= delta
-        # The one who has made the village bigger has loaded the new land by himself.
-        if _terrain_reload_timer <= 0 and world != null and world.terrain_saver.version != _terrain_news:
+        # The land can be here by now: who makes the village bigger loads it by himself, and a
+        # growth that could not be taken back is news of the land that was never gone here.
+        if _terrain_reload_timer <= 0 and world != null and world.terrain_saver.version != world.terrain_saver.news:
             world.reload_terrain()
 
     # Handle reconnect timer
@@ -712,13 +713,11 @@ func _on_object_promoted_to_structure(data: Dictionary) -> void:
 # Debounce terrain reloads — painting triggers frequent saves
 var _terrain_reload_timer: float = 0.0
 const TERRAIN_RELOAD_DELAY: float = 1.0
-var _terrain_news: String = "" # the version that the last frame told of
 
 func _on_terrain_updated(data: Dictionary) -> void:
     # Not for the painter, who has this land already. His other tabs need it.
     if world == null or not world.terrain_saver.land_changed(str(data.get("version", ""))):
         return
-    _terrain_news = str(data.get("version", ""))
     # Debounce: reset timer on each event, only reload after a pause
     _terrain_reload_timer = TERRAIN_RELOAD_DELAY
 

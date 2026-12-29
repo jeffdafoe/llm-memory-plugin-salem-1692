@@ -24,6 +24,12 @@ var version: String = ""
 ## False until the engine's land has arrived, and again while new land is on its way that this
 ## page knows of. Nothing can be painted then.
 var loaded: bool = false
+## The engine is making the land bigger, or takes that back (land_size.gd). Nobody paints
+## meanwhile, not even when the form is closed: the strokes would be on the old land.
+var held: bool = false
+## The last version that the engine told of, and how often it did.
+var news: String = ""
+var news_count: int = 0
 
 # Each painted cell counts one; what is above _saved_edits is not saved.
 var _edits: int = 0
@@ -46,6 +52,8 @@ func unsaved() -> bool:
 ## save says so too, and may do it before its answer is here, so during a save this waits
 ## for the answer.
 func land_changed(new_version: String) -> bool:
+    news = new_version
+    news_count += 1
     if _saving:
         _heard = new_version
         return false
