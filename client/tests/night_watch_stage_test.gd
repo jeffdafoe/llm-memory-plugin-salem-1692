@@ -361,10 +361,14 @@ func _test_an_apple_keeps_its_way() -> void:
     a.wish = 1000.0
     a.cell = _cell(s, 5, 5)
     a.pos = w.middle(a.cell)
-    while w.apples.is_empty():
+    for i in 60:
         s.advance(1.0 / 30.0)
+        if not w.apples.is_empty():
+            break
     var apple: Watch.Apple = w.apples[0]
     var from: Vector2 = s._flights[apple].from
+    _check("it leaves the sling to the west", from, s._ground(w.middle(_cell(s, 8, 5))) - Vector2(5, 0) + Art.thrown_from("west"))
+    apple.time = 1.0
     var boy: Watch.Piece = w.pieces[0]
     s._boys[boy.id] = {"at": s.clock, "facing": "east"}
     s.advance(1.0 / 30.0)
@@ -373,13 +377,18 @@ func _test_an_apple_keeps_its_way() -> void:
     s.advance(1.0 / 30.0)
     _check("he is sold", s._flights[apple].from, from)
     _check("and it flies on", _all(s, "apple").size(), 1)
+    apple.t = 0.0
+    var seen: Stage.Picture = _all(s, "apple")[0]
+    _check("one sees it there", seen.at.get_center().distance_to(from) < 4.0, true)
     w._change_mind(a, 10000.0)
     var to: Vector2 = s._flights[apple].to
     s.advance(1.0 / 30.0)
     s.advance(1.0 / 30.0)
-    if s._flights.has(apple):
-        _check("it does not follow it home", s._flights[apple].to, to)
-    _play(s, 1.0)
+    _check("it still flies", s._flights.has(apple), true)
+    _check("it does not follow it home", s._flights[apple].to, to)
+    s.open(w, "summer", false)
+    _check("nor is it lost when the watch is opened again", _all(s, "apple").size(), 1)
+    _play(s, 1.5)
     _check("nothing is kept of it", s._flights.size(), 0)
     _check("nor of him", s._boys.size() <= 1, true)
     _play(s, 2.0)
@@ -413,7 +422,8 @@ func _test_the_end() -> void:
     w.place("dog", _cell(s, 6, 5))
     w.send_next()
     var ends := []
-    s.over.connect(func(won: bool) -> void: ends.append(won))
+    # The last one that ate has turned round already: the stage is done with this frame.
+    s.over.connect(func(won: bool) -> void: ends.append([won, w.leaving.any(func(a: Watch.Animal) -> bool: return a.fed and s._actors["a%d" % a.id].facing == "west")]))
     for i in 60:
         s.advance(1.0 / 30.0)
     w.sheaves = 1
@@ -421,12 +431,14 @@ func _test_the_end() -> void:
         s.advance(1.0 / 30.0)
         if w.state != Watch.State.ON:
             break
-    _check("it is lost", ends, [false])
+    _check("it is lost", ends, [[false, true]])
     var still := {}
     for key in s._actors:
         if not key.begins_with("a") or w.animals.any(func(a: Watch.Animal) -> bool: return key == "a%d" % a.id):
             still[key] = s._actors[key].seconds
+    _check("somebody is left standing", still.is_empty(), false)
     _play(s, 6.0)
+    _check("nobody thinks of corn any more", s._thought_at < s.clock - 5.0, true)
     for key in still:
         _check("%s stands still" % key, s._actors[key].seconds, still[key])
     _check("the others are home", w.leaving.is_empty(), true)
@@ -446,8 +458,8 @@ func _test_two_ducks() -> void:
     var w := s.watch
     w.place("duck", _cell(s, 8, 7))
     var p: Watch.Piece = w.pieces[0]
-    while w.improve(p) == Watch.Why.OK:
-        pass
+    for level in 2:
+        _check("better", w.improve(p), Watch.Why.OK)
     _check("there are two", p.runners.size(), 2)
     s.advance(1.0 / 30.0)
     _check("both in it", [_all(s, "basket", "home").size(), _all(s, "duck").size()], [1, 0])

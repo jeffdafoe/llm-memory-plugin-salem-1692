@@ -139,6 +139,7 @@ func open(new_watch: Watch, new_season: String, snow_lies: bool) -> void:
     # A watch that is carried on has lost some already.
     for i in Watch.SHEAVES - watch.sheaves:
         _lose_sheaf(Vector2(watch.cols, watch.rows / 2.0), -100.0)
+    _follow_apples()
     refresh()
 
 
@@ -216,8 +217,8 @@ func _actor(key: String, pos: Vector2) -> Actor:
 
 func _move_on(delta: float) -> void:
     var here := {}
-    # After the end nobody goes on but those on their way home. The others stand still, or
-    # they would run on the spot.
+    # After the end no animal, dog or duck goes on but those on their way home: the rules
+    # move nobody else, and they would run on the spot. The wind and the smoke go on.
     var stepping := delta if watch.state == Watch.State.ON else 0.0
     for a in watch.animals:
         if not _came.has(a.id):
@@ -290,7 +291,7 @@ func _mouth(a: Watch.Animal) -> Vector2:
 
 ## The first of a group that has been here long enough has the thought for all of them.
 func _think() -> void:
-    if clock - _thought_at < THINKS_AGAIN:
+    if clock - _thought_at < THINKS_AGAIN or watch.state != Watch.State.ON:
         return
     for a in watch.animals:
         var here: float = clock - _came.get(a.id, clock)
