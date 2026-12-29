@@ -106,7 +106,7 @@ type villageHits struct {
 // namesakesWithHim returns the neighbors with whom he speaks now and whose name is in a question
 // about another village. John Ellis of Salem asked him about the last business between them. He
 // looked up "John Ellis of Beverly" and told the man before him what he had found: so it was in
-// 14 of 15 such answers of the trials.
+// 14 of 15 such answers of the trials, and with the line that says who it was in 0 of 7.
 func namesakesWithHim(in HandlerInput, village, query string) []string {
 	if village == "" || in.Visiting != "" {
 		return nil

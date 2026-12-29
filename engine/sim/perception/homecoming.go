@@ -26,7 +26,7 @@ import (
 // But when the neighbor himself asks about the last business between them, even that is not
 // enough: 14 of 180 answers gave him the deals of the other one. With only the name of the other
 // one in the text he looked for that man with recall, and it was 14 of 90. So as long as a
-// neighbor is with him, his namesake is not in the text: 0 of 45.
+// neighbor is with him, his namesake is not in the text: 0 of 180.
 //
 // Only for some days: an old matter that stays in the prompt comes back in every talk
 // (LLM-1403). After that he has it in his notes, and what he thinks of somebody when they meet
