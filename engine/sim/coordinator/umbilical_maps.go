@@ -187,7 +187,10 @@ func (h *hub) mapRoads(v *village) map[string]mapRoad {
 		}
 	}
 	for _, r := range h.roads {
-		if other := r.other(v); (r.a == v || r.b == v) && other.VillageID != "" {
+		if r.a != v && r.b != v {
+			continue
+		}
+		if other := r.other(v); other.VillageID != "" {
 			roads[other.VillageID] = mapRoad{ID: other.VillageID, Name: other.Name, Open: r.session != ""}
 		}
 	}
@@ -211,6 +214,8 @@ func mapNames(roads map[string]mapRoad, names []wire.MapName) []mapNameView {
 	return list
 }
 
+// mapPicture compares the version, so that the names and the picture of a page belong
+// together. It is the village's own word: one that lies can send two pictures with one version.
 func (u *umbilical) mapPicture(w http.ResponseWriter, r *http.Request, s *Store) {
 	v := u.villageOf(w, r)
 	if v == nil {

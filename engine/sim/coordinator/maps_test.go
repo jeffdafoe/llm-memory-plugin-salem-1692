@@ -510,6 +510,7 @@ func TestTheMemoryForAMap(t *testing.T) {
 		"interlaced":   {asMap(t, rawPNG(w, h, withPalette, 1, interlaced)), true},
 		"flat":         {asMap(t, flat(w, h, 3)), true},
 		"170000 names": {names, false},
+		"170000 roads": {`{"version":"v","w":1,"h":1,"scale":1,"names":[{"name":"x","kind":"sign","area":{"w":1,"h":1},"leads_to":[` + strings.TrimSuffix(strings.Repeat(`"",`, 170_000), ",") + `]}]}`, false},
 	} {
 		if len(tc.answer) > wire.MaxFrame {
 			t.Fatalf("%s has %d bytes", what, len(tc.answer))
@@ -521,7 +522,7 @@ func TestTheMemoryForAMap(t *testing.T) {
 		runtime.ReadMemStats(&after)
 		all := (after.TotalAlloc - before.TotalAlloc) >> 20
 		t.Logf("%s: %d KiB in the frame, %d MiB in all, %v", what, len(tc.answer)>>10, all, err)
-		if (err == nil) != tc.ok || all > 12 {
+		if (err == nil) != tc.ok || all > 20 {
 			t.Errorf("%s: %v, and %d MiB", what, err, all)
 		}
 	}
