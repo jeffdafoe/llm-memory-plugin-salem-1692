@@ -484,6 +484,19 @@ func _test_closing_ends_the_request() -> void:
     _check("it is on its way", http != null, true)
     _panel.close()
     _check("it has ended", [_panel._http, http.is_queued_for_deletion()], [null, true])
+    # Its answer was in already: the login that it speaks of can be over, and another be there.
+    var auth: Node = root.get_node("Auth")
+    var expired := [0]
+    var count := func(): expired[0] += 1
+    auth.session_expired.connect(count)
+    auth.authenticated = true
+    http.request_completed.emit(HTTPRequest.RESULT_SUCCESS, 401, PackedStringArray(), PackedByteArray())
+    _check("a late 401 logs nobody out", [expired[0], auth.authenticated], [0, true])
+    _panel.open()
+    _panel._http.request_completed.emit(HTTPRequest.RESULT_SUCCESS, 401, PackedStringArray(), PackedByteArray())
+    _check("but the one that is waited for does", expired[0], 1)
+    auth.session_expired.disconnect(count)
+    auth.authenticated = false
     _done()
 
 

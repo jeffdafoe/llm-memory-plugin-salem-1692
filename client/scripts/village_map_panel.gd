@@ -315,7 +315,8 @@ func _fetch(route: String, answered: Callable) -> void:
     add_child(http)
     http.request_completed.connect(func(result: int, code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
         http.queue_free()
-        if not Auth.check_response(code):
+        # An answer that was in when its request was cancelled can still come here.
+        if http != _http or not Auth.check_response(code):
             return
         answered.call(code if result == HTTPRequest.RESULT_SUCCESS else 0, headers, body))
     if http.request(VillageApi.api_base + route, Auth.auth_headers(false)) != OK:
