@@ -19,6 +19,7 @@ const TESTS := [
     "_test_asleep_nothing_is_sent",
     "_test_letters_follow_the_list",
     "_test_old_letters_are_dropped",
+    "_test_the_engine_starts_again",
     "_test_letters_that_fail",
     "_test_read",
     "_test_keep",
@@ -134,6 +135,8 @@ func _test_which_object_counts() -> void:
     _check("an equal one is taken", _titles(), [REQUEST["title"]])
     _a.told("pc", _list(3, [MAIL], "b"))
     _check("another run is taken with any rev", _titles(), [MAIL["title"]])
+    _a.told("pc", _list(99, [REQUEST], "a"))
+    _check("a late answer of the run that is over is not", _titles(), [MAIL["title"]])
     _a.told("pc", _list(4, [], "b"))
     _check("an empty list is a list", [_a.known, _titles()], [true, []])
     var before := _changes
@@ -183,7 +186,10 @@ func _test_a_failed_seen_is_sent_again() -> void:
         _check("%d: with the next list" % code, [_routes(), _out[0]["body"]], [["attention/seen"], {"seen": {"join_requests": ["K7QM-2XRD"]}}])
     _answer("attention/seen", 404, {"error": "no character"})
     _a.told("pc", _list(1, [REQUEST]))
-    _check("refused for good: not again", _out, [])
+    _check("refused for good: not again, and no icon", [_out, _a.new_kinds()], [[], []])
+    _a.told("pc", _list(2, [_with(REQUEST, {"new": ["K7QM-2XRD", "NEW1"]})]))
+    _a.list_shown()
+    _check("the next one goes without it", _out[0]["body"], {"seen": {"join_requests": ["NEW1"]}})
     _done()
 
 
@@ -195,8 +201,7 @@ func _test_what_came_later_stays_new() -> void:
     _a.list_shown()
     _check("waits for the answer to the first", _routes(), ["attention/seen"])
     _answer("attention/seen", 200, {"attention": _list(3, [_with(REQUEST, {"new": ["NEW1"]})])})
-    _a.told("pc", _list(3, [_with(REQUEST, {"new": ["NEW1"]})]))
-    _check("and then goes alone", _out[0]["body"], {"seen": {"join_requests": ["NEW1"]}})
+    _check("and then goes alone, at once", _out.map(func(o): return o["body"]), [{"seen": {"join_requests": ["NEW1"]}}])
     _done()
 
 
@@ -257,6 +262,24 @@ func _test_old_letters_are_dropped() -> void:
     _answer("letters", 200, _letters(6, [_letter("l1", true)]))
     await create_timer(1.2).timeout
     _check("then it is content", _out, [])
+    _done()
+
+
+func _test_the_engine_starts_again() -> void:
+    _a.told("pc", _list(5, [MAIL]))
+    _a.open_letters()
+    _answer("letters", 200, _letters(5, [_letter("l1")]))
+    _a.frame(_list(6, [MAIL]))
+    _a.list_shown()
+    _a.told("pc", _list(1, [MAIL], "b"))
+    _answer("letters", 200, _letters(6, []))
+    _check("letters of the run that is over are dropped", _a.letters.size(), 1)
+    _answer("attention/seen", 0)
+    _a.told("pc", _list(1, [MAIL], "b"))
+    _check("what was shown is told to the new one", _routes().has("attention/seen"), true)
+    await create_timer(0.7).timeout
+    _answer("letters", 200, _letters(1, [_letter("l1"), _letter("l0")], "b"))
+    _check("and its letters count", [_a.letters.size(), _routes().has("letters")], [2, false])
     _done()
 
 

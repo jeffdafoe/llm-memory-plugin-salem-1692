@@ -111,6 +111,7 @@ func _build() -> void:
     _panel.attention = _a
     _panel.clock = func() -> float: return float(Time.get_unix_time_from_datetime_string("2026-12-30T18:00:00Z"))
     _panel.bias = func() -> int: return -300
+    _panel.texture_hook = func(_path: String) -> Texture2D: return null
     root.add_child(_panel)
 
 
@@ -353,7 +354,7 @@ func _test_letters() -> void:
         ["Letter l2", "One. Two.", "yesterday", "Letter l1", "Words of it.", String.chr(_panel.ICON_KEPT), "yesterday"])
     var titles: Array = _panel.letter_rows.get_children().map(func(r: Node) -> Color:
         return r.find_children("*", "Label", true, false)[0].get_theme_color("font_color"))
-    _check("bright until read, then dim", titles, [_panel.COLOR_BRIGHT, _panel.COLOR_DIM])
+    _check("dark ink until read, then faded", titles, [_panel.COLOR_INK, _panel.COLOR_FADED])
     _check("the mark is on the kept one", _panel.letter_rows.find_children("Kept", "", true, false).size(), 1)
     _check("the letters shown are seen, none is read", [_routes().count("attention/seen"), _routes().has("letters/read")], [1, false])
     _panel.back()
@@ -383,7 +384,7 @@ func _test_read_when_it_was_open() -> void:
     _check("on the screen: read", [_routes(), _out[0]["body"]], [["letters/read"], {"ids": ["l2"]}])
     _panel.back()
     await _settle()
-    _check("back: it is dim now", _panel.letter_rows.get_child(0).find_children("*", "Label", true, false)[0].get_theme_color("font_color"), _panel.COLOR_DIM)
+    _check("back: it is faded now", _panel.letter_rows.get_child(0).find_children("*", "Label", true, false)[0].get_theme_color("font_color"), _panel.COLOR_FADED)
     _done()
 
 
@@ -455,6 +456,10 @@ func _test_new_letters_do_not_move_the_list() -> void:
     _tell_letters([_letter("l33"), _letter("l32"), _letter("l31")] + many)
     await _settle()
     _check("further down: what he looks at stays", twelfth.call(), at)
+    many.pop_front()
+    _tell_letters([_letter("l34")] + many)
+    await _settle()
+    _check("also when others are pushed out", twelfth.call(), at)
     _panel.show_letter("l12")
     await _settle()
     _panel.back()
@@ -478,29 +483,51 @@ func _test_a_press_while_the_answer_comes() -> void:
     _done()
 
 
-func _test_a_finger_scrolls() -> void:
-    await _open_letters(range(30).map(func(i: int) -> Dictionary: return _letter("l%d" % i, true)))
-    var from := _centre(_panel.letter_rows.get_child(5))
-    var touch := InputEventScreenTouch.new()
-    touch.pressed = true
-    touch.position = from
-    Input.parse_input_event(touch)
-    Input.flush_buffered_events()
-    await process_frame
-    for i in 10:
-        var drag := InputEventScreenDrag.new()
-        drag.position = from - Vector2(0, 20 * (i + 1))
-        drag.relative = Vector2(0, -20)
-        Input.parse_input_event(drag)
+## A finger's drag upwards from here, as the browser sends it.
+func _drag_up(from: Vector2) -> void:
+    for down in [true, false]:
+        if not down:
+            for i in 10:
+                var drag := InputEventScreenDrag.new()
+                drag.position = from - Vector2(0, 20 * (i + 1))
+                drag.relative = Vector2(0, -20)
+                Input.parse_input_event(drag)
+                Input.flush_buffered_events()
+                await process_frame
+        var touch := InputEventScreenTouch.new()
+        touch.pressed = down
+        touch.position = from if down else from - Vector2(0, 200)
+        Input.parse_input_event(touch)
         Input.flush_buffered_events()
         await process_frame
-    touch = InputEventScreenTouch.new()
-    touch.pressed = false
-    touch.position = from - Vector2(0, 200)
-    Input.parse_input_event(touch)
-    Input.flush_buffered_events()
-    await process_frame
-    _check("a drag opens no letter", _panel.page, _panel.Page.LETTERS)
+
+
+## On a phone and on a tablet, each page: the finger goes down on a line or on the words.
+func _test_a_finger_scrolls() -> void:
+    # A ScrollContainer follows a finger only where there is a touch screen.
+    Input.emulate_touch_from_mouse = true
+    _check("there is a touch screen", DisplayServer.is_touchscreen_available(), true)
+    var long := "\n".join(range(120).map(func(i: int) -> String: return "Line %d of a long letter" % i))
+    for screen in [Vector2i(720, 1280), Vector2i(720, 1152)]:
+        _screen(screen, true, true)
+        _panel.free()
+        _a.free()
+        _build()
+        _tell(range(25).map(func(_i): return REQUEST) + [MAIL])
+        _panel.open()
+        await _settle(8)
+        await _drag_up(_centre(_panel.line_rows.get_child(6)))
+        _check("%s: the list scrolls, from a line that opens nothing too" % screen, _panel.scrolls[_panel.Page.LIST].scroll_vertical > 100, true)
+        _panel.show_letters()
+        _answer("letters", 200, {"run": "a", "rev": _rev, "letters": range(30).map(func(i): return _letter("l%d" % i, true, false, long))})
+        await _settle(8)
+        await _drag_up(_centre(_panel.letter_rows.get_child(6)))
+        _check("%s: the letters scroll, and none opens" % screen, [_panel.scrolls[_panel.Page.LETTERS].scroll_vertical > 100, _panel.page], [true, _panel.Page.LETTERS])
+        _panel.show_letter("l3")
+        await _settle(8)
+        await _drag_up(_centre(_panel.scrolls[_panel.Page.LETTER]))
+        _check("%s: a long letter scrolls" % screen, _panel.scrolls[_panel.Page.LETTER].scroll_vertical > 100, true)
+    Input.emulate_touch_from_mouse = false
     _done()
 
 
@@ -543,6 +570,10 @@ func _test_escape() -> void:
     key.pressed = true
     root.push_input(key)
     _check("a new press is for the others", root.is_input_handled(), false)
+    _panel.open()
+    _panel.on_screen = func() -> bool: return false
+    root.push_input(key)
+    _check("another window lies over it: it is meant for that", [root.is_input_handled(), _panel.visible], [false, true])
     _done()
 
 
@@ -664,8 +695,10 @@ func _test_main() -> void:
     _check("no story comes over it", main._story_must_wait(), true)
     main._set_modal_blocker("candle_prompt", true)
     _check("another window is over it", main._attention_on_screen(), false)
-    main._set_modal_blocker("candle_prompt", false)
     main.attention_panel_layer.close()
+    main.top_bar.name_turns.pressed.emit()
+    _check("and it does not open under one", main.attention_panel_layer.visible, false)
+    main._set_modal_blocker("candle_prompt", false)
     _check("closed: the village has the presses again", [main.camera.modal_open, main.editor.popup_open], [false, false])
     main.top_bar.name_turns.pressed.emit()
     _check("the icon opens it too", main.attention_panel_layer.visible, true)

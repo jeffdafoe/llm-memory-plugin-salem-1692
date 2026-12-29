@@ -55,7 +55,10 @@ var _letters_asked := false
 var _again := AGAIN_FIRST
 ## Grows when all is forgotten: an answer to an older request is dropped.
 var _session := 0
-## What was shown and the engine does not know yet: {kind: {id: true}}, {id: true}.
+## The runs of the engine that are over: an answer of one can still be on its way.
+var _over: Dictionary = {}
+## What was shown and is not in the engine's list as seen yet: {kind: {id: true}} and
+## {id: true}. false: the engine has refused it for good, so it is not sent again.
 var _seen: Dictionary = {}
 var _read: Dictionary = {}
 var _seen_on_way := false
@@ -94,8 +97,10 @@ func take(attention: Dictionary) -> void:
     var rev := int(attention.get("rev", 0))
     if run == "" or not told_lines is Array:
         return
-    if known and run == _run and rev < _rev:
+    if _over.has(run) or (known and run == _run and rev < _rev):
         return
+    if known and run != _run:
+        _over[_run] = true
     var was := [known, lines]
     known = true
     _run = run
@@ -116,6 +121,7 @@ func forget() -> void:
     letters = []
     letters_known = false
     letters_failed = false
+    _over = {}
     _run = ""
     _rev = 0
     _actor_id = ""
@@ -192,36 +198,50 @@ func _shown_more() -> void:
 func send_shown() -> void:
     if asleep.call():
         return
-    if not _seen.is_empty() and not _seen_on_way:
+    var kinds := {}
+    for kind in _seen:
+        var ids := _to_send(_seen[kind])
+        if not ids.is_empty():
+            kinds[kind] = ids
+    if not kinds.is_empty() and not _seen_on_way:
         _seen_on_way = true
-        var kinds := {}
-        for kind in _seen:
-            kinds[kind] = _seen[kind].keys()
         _post(SEEN_ROUTE, {"seen": kinds}, func(code: int, answer: Dictionary) -> void:
             _seen_on_way = false
-            if not _settled(code):
-                return
             for kind in kinds:
-                for id in kinds[kind]:
-                    _seen[kind].erase(id)
-                if _seen[kind].is_empty():
-                    _seen.erase(kind)
-            _take_answer(answer))
-    if not _read.is_empty() and not _read_on_way:
+                _settle(_seen[kind], kinds[kind], code)
+            _after(code, answer))
+    var read := _to_send(_read)
+    if not read.is_empty() and not _read_on_way:
         _read_on_way = true
-        var ids := _read.keys()
-        _post(READ_ROUTE, {"ids": ids}, func(code: int, answer: Dictionary) -> void:
+        _post(READ_ROUTE, {"ids": read}, func(code: int, answer: Dictionary) -> void:
             _read_on_way = false
-            if not _settled(code):
-                return
-            for id in ids:
-                _read.erase(id)
-            _take_answer(answer))
+            _settle(_read, read, code)
+            _after(code, answer))
 
 
-## Whether a POST is done with: taken, or refused for good. Any other is sent again.
-func _settled(code: int) -> bool:
-    return (code >= 200 and code < 300) or (code >= 400 and code < 500 and not code in [401, 408, 429])
+func _to_send(shown: Dictionary) -> Array:
+    return shown.keys().filter(func(id: String) -> bool: return shown[id])
+
+
+## Taken: the engine's own list says it from now on. Refused for good: not sent again.
+## Any other answer, or none: it goes out again with the next list.
+func _settle(shown: Dictionary, ids: Array, code: int) -> void:
+    for id in ids:
+        if _is_good(code):
+            shown.erase(id)
+        elif code >= 400 and code < 500 and not code in [401, 408, 429]:
+            shown[id] = false
+
+
+## What was shown while the POST was on its way goes out now.
+func _after(code: int, answer: Dictionary) -> void:
+    if _is_good(code):
+        _take_answer(answer)
+        send_shown()
+
+
+func _is_good(code: int) -> bool:
+    return code >= 200 and code < 300
 
 
 func _take_answer(answer: Dictionary) -> void:
@@ -275,7 +295,7 @@ func keep_letter(id: String, keep: bool) -> void:
     _post(KEEP_ROUTE, {"id": id, "keep": keep}, func(code: int, answer: Dictionary) -> void:
         _keep_on_way = false
         var why := str(answer.get("code", ""))
-        if code >= 200 and code < 300:
+        if _is_good(code):
             var one := letter(id)
             if not one.is_empty():
                 one["kept"] = keep
@@ -312,12 +332,12 @@ func _ask_letters() -> void:
 func _on_letters(code: int, answer: Dictionary) -> void:
     _letters_asked = false
     var told_letters = answer.get("letters")
-    var good := code >= 200 and code < 300 and told_letters is Array
+    var good := _is_good(code) and told_letters is Array
     if good:
         var run := str(answer.get("run", ""))
         var rev := int(answer.get("rev", 0))
         # Older than the list: what was just read would look unread again.
-        if not letters_known or run != _run or rev >= _rev:
+        if not letters_known or not (_over.has(run) or (run == _run and rev < _rev)):
             _letters_run = run
             _letters_rev = rev
             letters = told_letters.filter(func(one) -> bool: return one is Dictionary)

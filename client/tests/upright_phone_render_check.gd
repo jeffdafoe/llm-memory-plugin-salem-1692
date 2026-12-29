@@ -439,6 +439,7 @@ func _step_attention_icon() -> void:
     _vp.add_child(_attention)
     _attention_panel = load("res://scripts/attention_panel.gd").new()
     _attention_panel.attention = _attention
+    _attention_panel.texture_hook = _story_art
     _vp.add_child(_attention_panel)
     _attention.changed.connect(func():
         _bar.name_turns.set_kinds(_attention.new_kinds())
@@ -474,12 +475,15 @@ const STORY_ART := "C:/dev/llm-memory-village-tiles"     # the private art, not 
 
 var _story: CanvasLayer = null
 
+func _story_art(path: String) -> Texture2D:
+    var img := Image.load_from_file(OS.get_environment("STORY_ART") + path if OS.has_environment("STORY_ART") else STORY_ART + path)
+    return ImageTexture.create_from_image(img) if img != null else null
+
+
 func _story_sheet(item: Dictionary, more: bool = false) -> void:
     if _story == null:
         _story = load("res://scripts/story_panel.gd").new()
-        _story.texture_hook = func(path: String) -> Texture2D:
-            var img := Image.load_from_file(OS.get_environment("STORY_ART") + path if OS.has_environment("STORY_ART") else STORY_ART + path)
-            return ImageTexture.create_from_image(img) if img != null else null
+        _story.texture_hook = _story_art
         _vp.add_child(_story)
     _story._queue = [{}] if more else []
     _story._show(item)

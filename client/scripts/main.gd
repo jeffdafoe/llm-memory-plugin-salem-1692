@@ -2300,15 +2300,24 @@ func _build_attention() -> void:
     attention.changed.connect(func():
         top_bar.name_turns.set_kinds(attention.new_kinds())
         top_bar.menu.set_attention(attention.known, attention.waiting()))
-    top_bar.name_turns.pressed.connect(attention_panel_layer.open)
-    top_bar.menu.attention_pressed.connect(attention_panel_layer.open)
+    top_bar.name_turns.pressed.connect(_open_attention)
+    top_bar.menu.attention_pressed.connect(_open_attention)
     talk_panel_layer.attention_told.connect(attention.told)
+
+
+func _open_attention() -> void:
+    if not _another_window_than_attention():
+        attention_panel_layer.open()
+
+
+func _another_window_than_attention() -> bool:
+    return _modal_blockers.keys().any(func(b): return not (b in ["interior", "attention"]))
 
 
 ## Whether the player can see that window: not in a hidden browser tab, under another
 ## window, or behind the cover that asks to turn the device.
 func _attention_on_screen() -> bool:
-    if _modal_blockers.keys().any(func(b): return not (b in ["interior", "attention"])):
+    if _another_window_than_attention():
         return false
     if OrientationGuard._covering:
         return false
