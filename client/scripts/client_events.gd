@@ -20,11 +20,15 @@ var _window_count: int = 0
 
 ## Report one client-only event. `kind` must be on the engine's allowlist
 ## (client_event.go); `detail` is a small object (the engine refuses anything
-## over 1 KB). No-op when unauthenticated or when the local cap is hit.
-func report(kind: String, detail: Dictionary = {}) -> void:
+## over 1 KB). No-op when unauthenticated or when the local cap is hit. `leaving`:
+## the page may be closing.
+func report(kind: String, detail: Dictionary = {}, leaving := false) -> void:
     if not Auth.is_authenticated():
         return
     if not _allow():
+        return
+    if leaving and OS.has_feature("web"):
+        _send_while_leaving(kind, detail)
         return
     var http := HTTPRequest.new()
     http.accept_gzip = false
@@ -39,6 +43,21 @@ func report(kind: String, detail: Dictionary = {}) -> void:
         Auth.auth_headers(), HTTPClient.METHOD_POST, payload)
     if err != OK:
         http.queue_free()
+
+# The browser drops the requests of a page that closes, except one it was asked to
+# keep alive, which HTTPRequest cannot ask.
+func _send_while_leaving(kind: String, detail: Dictionary) -> void:
+    var headers := {}
+    for line in Auth.auth_headers():
+        headers[line.get_slice(": ", 0)] = line.substr(line.find(": ") + 2)
+    var options := {
+        "method": "POST",
+        "keepalive": true,
+        "headers": headers,
+        "body": JSON.stringify({"kind": kind, "detail": detail}),
+    }
+    JavaScriptBridge.eval("fetch(%s, %s).catch(function () {});" % [
+        JSON.stringify(Auth.api_base + "/api/village/client-event"), JSON.stringify(options)], true)
 
 # Fixed-window local throttle. Returns true if a report may be sent now.
 func _allow() -> bool:

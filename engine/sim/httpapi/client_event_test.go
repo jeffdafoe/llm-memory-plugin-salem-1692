@@ -23,6 +23,7 @@ type fakeClientEventStore struct {
 	counts    []sim.ClientEventDayCount
 	gotFilter sim.ClientEventFilter
 	gotLimit  int
+	limits    []int
 }
 
 func (f *fakeClientEventStore) InsertClientEvent(_ context.Context, ev sim.ClientEvent) error {
@@ -36,6 +37,7 @@ func (f *fakeClientEventStore) InsertClientEvent(_ context.Context, ev sim.Clien
 func (f *fakeClientEventStore) LoadClientEvents(_ context.Context, filter sim.ClientEventFilter, limit int) ([]sim.ClientEvent, error) {
 	f.gotFilter = filter
 	f.gotLimit = limit
+	f.limits = append(f.limits, limit)
 	return f.rows, nil
 }
 

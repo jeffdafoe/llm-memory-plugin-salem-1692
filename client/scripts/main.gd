@@ -291,6 +291,7 @@ var _pc_http_move: HTTPRequest = null
 func _ready() -> void:
     # Always generate terrain — it's visible behind the login screen
     world.build_terrain()
+    world.frame_rate.slowdown.windows = _open_windows
 
     # Give camera a reference to the editor for left-click pan coordination
     camera.editor_ref = editor
@@ -2168,6 +2169,22 @@ func _on_story(story: Dictionary) -> void:
         story_panel_layer.set_story(story)
 
 
+## The windows that are open, by name, for the record of a slowdown (LLM-1630).
+func _open_windows() -> String:
+    var names: Array = _modal_blockers.keys().filter(func(b): return not (b in ["interior", "world_loading"]))
+    if interior_panel_layer != null and interior_panel_layer.is_open():
+        names.append("room")
+    if talk_panel_layer != null and talk_panel_layer.talk_sheet.is_visible_in_tree():
+        names.append("talk")
+    if top_bar != null and top_bar.menu.visible:
+        names.append("menu")
+    if inventory_panel_layer != null and inventory_panel_layer.get_child(0).visible:
+        names.append("pack")
+    if editor != null and editor.active:
+        names.append("editor")
+    return ", ".join(names)
+
+
 ## What keeps a story popup from opening by itself: another window (a room is
 ## not one: people live in there), the menu or the pack open, a player asleep, at
 ## work in the editor, or writing.
@@ -2261,6 +2278,8 @@ func _sync_interior() -> void:
         return
     _interior_structure_id = sid
     _interior_room = in_room
+    if world.get("frame_rate") != null:
+        world.frame_rate.slowdown.happened("entering a room" if sid != "" else "leaving a room")
     if sid != "":
         interior_panel_layer.open(sid, in_room)
     elif still_there:
