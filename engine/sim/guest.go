@@ -8,10 +8,13 @@ import (
 	"log"
 	"maps"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagename"
 )
 
 // guest.go — LLM-1544: a person from another village who is visiting this one.
@@ -45,6 +48,8 @@ var (
 	// ErrGuestNotEditable: his village decides who he is. It is an ErrActorNotFound for the
 	// editor's routes, which find only the people of this village.
 	ErrGuestNotEditable = fmt.Errorf("%w: a guest from another village cannot be changed here", ErrActorNotFound)
+	// ErrLoginTaken: somebody who is here has this login. Two would stop every save.
+	ErrLoginTaken = errors.New("somebody in the village has this login already")
 	// ErrBadGuest: his village sent something that cannot be a person.
 	ErrBadGuest = errors.New("not a guest that can come in")
 )
@@ -105,6 +110,22 @@ func (a *Actor) FromElsewhere() bool { return a.VisitorState != nil || a.Guest !
 // FromElsewhere is Actor.FromElsewhere on the snapshot.
 func (s *ActorSnapshot) FromElsewhere() bool { return s.VisitorState != nil || s.Guest != nil }
 
+// GuestIsPlayer reports whether this is a guest whom a player leads (LLM-1552), and not a
+// villager with his mind at home. Nobody wakes a player or thinks for him. False for
+// everybody who lives here.
+func (a *Actor) GuestIsPlayer() bool { return a != nil && a.Guest != nil && a.Kind == KindPC }
+
+// GuestIsPlayer is Actor.GuestIsPlayer on the snapshot.
+func (s *ActorSnapshot) GuestIsPlayer() bool { return s != nil && s.Guest != nil && s.Kind == KindPC }
+
+// GuestIsVillager reports whether this is a guest with a mind of his own, which is at home.
+func (a *Actor) GuestIsVillager() bool { return a != nil && a.Guest != nil && !a.GuestIsPlayer() }
+
+// GuestIsVillager is Actor.GuestIsVillager on the snapshot.
+func (s *ActorSnapshot) GuestIsVillager() bool {
+	return s != nil && s.Guest != nil && !s.GuestIsPlayer()
+}
+
 // BareName is his name without the village: "John Ellis" for "John Ellis of Beverly". For
 // everybody who lives here it is his name.
 func (a *Actor) BareName() string { return a.Guest.bareName(a.DisplayName) }
@@ -145,7 +166,19 @@ type GuestArrival struct {
 	Pack   []AwayGoods
 	Nights int    // how many nights he means to stay, 1 to MaxGuestNights; 0 is one
 	Shop   string // the name of his shop at home, or "". A strange one is left out
+	Login  string // his login at home, for a player. "" is a villager
 }
+
+// loginShape is what a login of llm-memory looks like. It has no "@", so the login of a guest
+// (guestLogin) cannot be that of somebody who lives here.
+var loginShape = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,30}$`)
+
+// guestLogin is the login of a player of another village in this one, "jeff@salem". The
+// coordinator lets no two villages have names with the same letters.
+func guestLogin(login, village string) string { return login + "@" + villagename.Key(village) }
+
+// IsGuestLogin reports whether a login can only be that of a guest.
+func IsGuestLogin(login string) bool { return strings.Contains(login, "@") }
 
 // check returns the arrival in the usual spelling, or what is wrong with it. What another
 // village sends is not trusted: its name and its people's names go into prompts.
@@ -191,6 +224,9 @@ func (in GuestArrival) check(w *World) (GuestArrival, error) {
 		return bad("%d nights", in.Nights)
 	}
 	in.Shop = guestShopName(in.Shop)
+	if in.Login != "" && !loginShape.MatchString(in.Login) {
+		return bad("his login %q", in.Login)
+	}
 	seen := map[ItemKind]bool{}
 	for _, g := range in.Pack {
 		if w.ItemKinds[g.Kind] == nil || g.Qty <= 0 || g.Qty > math.MaxInt16 || seen[g.Kind] {
@@ -233,16 +269,37 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 			}
 		}
 
-		in.Mark.Visit = GuestVisit{Since: now.UTC().Truncate(time.Microsecond), LeavesOn: guestLeavesOn(w, now, in.Nights), Shop: in.Shop, Count: 1}
+		login, kind := "", KindNPCShared
+		if in.Login != "" {
+			login, kind = guestLogin(in.Login, in.Mark.VillageName), KindPC
+			for other, p := range w.everybody() {
+				switch {
+				case other == id || p == nil || p.LoginUsername != login:
+				case p.isAway(AwayLeft) && p.Guest != nil && p.Guest.VillageID == in.Mark.VillageID:
+					// The character that this player had before at home, and was here once. The
+					// column takes a login once only.
+					p.LoginUsername, p.Kind = "", KindNPCShared
+				default:
+					return nil, ErrLoginTaken
+				}
+			}
+		}
+
+		in.Mark.Visit = GuestVisit{Since: now.UTC().Truncate(time.Microsecond), Shop: in.Shop, Count: 1}
+		if kind != KindPC { // a player goes home when he likes
+			in.Mark.Visit.LeavesOn = guestLeavesOn(w, now, in.Nights)
+		}
 		if a != nil {
 			in.Mark.Visit.Count = max(a.Guest.Visit.Count, 1) + 1
 		}
 		if a == nil {
-			a = &Actor{ID: id, Kind: KindNPCShared, Facing: "south", Needs: seedVisitorNeeds()}
+			a = &Actor{ID: id, Facing: "south", Needs: seedVisitorNeeds()}
 		}
 		delete(w.AwayActors, id)
 		a.Away = nil
 		a.Guest, a.DisplayName, a.SpriteID, a.LLMAgent = &in.Mark, name, in.Sprite, ""
+		a.Kind, a.LoginUsername = kind, login
+		a.Wearing, a.LanternLitUntil, a.LanternCandleLeft = nil, time.Time{}, 0 // of his last visit
 		clearStateOfBeingHere(a)
 		fillMissingNeeds(a)
 		a.Coins, a.Inventory = in.Coins, map[ItemKind]int{}

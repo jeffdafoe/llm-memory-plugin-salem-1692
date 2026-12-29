@@ -101,6 +101,10 @@ func (s *Server) handlePCCreate(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "character name already in use")
 			return
 		}
+		if errors.Is(err, sim.ErrGuestNotEditable) {
+			writeError(w, http.StatusForbidden, "your character is made in your own village")
+			return
+		}
 		if errors.Is(err, sim.ErrPlayerAway) {
 			writeError(w, http.StatusConflict, err.Error())
 			return

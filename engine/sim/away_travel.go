@@ -158,6 +158,7 @@ func takeOutOfTheVillage(w *World, a *Actor, now time.Time) {
 		emitMoveStopped(w, a, to, MoveStoppedCancelled, attempt, now)
 	}
 	clearActiveRoute(w, a.ID)
+	putOutLantern(w, a, now) // a candle does not burn down in a pack
 	leaveHuddleBeforeRemoval(w, a, now)
 	w.emit(&ActorDeparted{
 		ActorID:               a.ID,

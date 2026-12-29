@@ -545,7 +545,8 @@ func findAdminByLogin(world *sim.World, loginUsername string) (sim.ActorID, bool
 		matched = id
 		found = a
 	}
-	if found == nil || !found.IsAdmin {
+	// A guest from another village has no right here, whatever his row says (LLM-1552).
+	if found == nil || !found.IsAdmin || found.Guest != nil {
 		return "", false
 	}
 	return matched, true
@@ -608,7 +609,7 @@ func publishedAdmin(snap *sim.Snapshot, loginUsername string) bool {
 		return false
 	}
 	for _, a := range snap.Actors {
-		if a != nil && a.IsAdmin && a.LoginUsername == loginUsername {
+		if a != nil && a.IsAdmin && a.Guest == nil && a.LoginUsername == loginUsername {
 			return true
 		}
 	}

@@ -236,7 +236,7 @@ func paceGuests(w *World, now time.Time) (paced int) {
 		pace = guestNightPace
 	}
 	for _, a := range w.Actors {
-		if a == nil || a.Guest == nil {
+		if !a.GuestIsVillager() {
 			continue
 		}
 		switch {
