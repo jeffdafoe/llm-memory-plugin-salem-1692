@@ -137,7 +137,7 @@ func pcShownSprite(a *Actor, sprite *Sprite, chosen json.RawMessage) *Sprite {
 // else its Layers (a row as loaded at boot). Nil for a PC not wearing its own
 // outfit.
 func (w *World) chosenOutfit(id ActorID) json.RawMessage {
-	a := w.Actors[id]
+	a := w.anyActor(id)
 	if a == nil || a.SpriteID != OutfitSpriteID(id) {
 		return nil
 	}

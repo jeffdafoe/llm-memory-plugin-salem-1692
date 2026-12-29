@@ -703,6 +703,31 @@ func ValidateFarmerOutfit(raw json.RawMessage) (json.RawMessage, error) {
 	return out, nil
 }
 
+// OutfitAsKnownHere is a layer list from another village, as far as this one has it: a layer
+// that is not in our wardrobe is left out, and so is a piece of which a part is missing then.
+// nil when what is left is no person. The result has passed ValidateFarmerOutfit.
+func OutfitAsKnownHere(raw json.RawMessage) json.RawMessage {
+	var layers []outfitLayer
+	if err := json.Unmarshal(raw, &layers); err != nil {
+		return nil
+	}
+	known := layers[:0]
+	for _, l := range layers {
+		if len(wardrobeSheets[l.Sheet]) > 0 {
+			known = append(known, l)
+		}
+	}
+	data, err := json.Marshal(known)
+	if err != nil {
+		return nil
+	}
+	out, err := ValidateFarmerOutfit(VisibleOutfit(data, nil))
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
 func containsInt(list []int, v int) bool {
 	for _, x := range list {
 		if x == v {

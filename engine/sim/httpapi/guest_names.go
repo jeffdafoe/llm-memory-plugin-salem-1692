@@ -43,7 +43,7 @@ func keepsWords(where string, in map[string]any, field string) bool {
 		return where == "npc_spoke" || where == "/api/village/pc/look" || strings.HasPrefix(kind, "speech_") // a line of pc/me recent_speech
 	case "message": // what a buyer or a seller says to an offer
 		return strings.HasPrefix(where, "pay_") || where == "/api/village/pc/quotes"
-	case "login_username", "sprite":
+	case "login_username", "sprite", "address":
 		return true
 	}
 	return false

@@ -48,7 +48,9 @@ type AwayPerson struct {
 	Guest           *GuestMark                    // where he is from, for a guest who has gone home or is held
 	Trip            *Trip                         // which journey of our own person, and where to. nil without another village
 	Settled         bool                          // the home of a guest who has gone knows it
-	CalledHome      bool                          // only as an answer of BringBack: he is not back yet
+	CalledHome      bool                          // his home has called him, and he is not back yet
+	Login           string                        // of a player
+	There           bool                          // the other village has said that he is there
 }
 
 // keptFromLeaving is what keeps a villager in the village, in words for the operator, or
@@ -115,7 +117,7 @@ func SendAway(id ActorID, coins int, goods []ActorInventoryRow, now time.Time) C
 		if a == nil {
 			return nil, ErrActorNotFound
 		}
-		if !isAgentNPC(a) || a.FromElsewhere() || a.FamiliarOf != "" || IsMagistrateActorID(id) {
+		if !mayBeSentAway(a) {
 			return nil, ErrNotAVillager
 		}
 		if reason := keptFromLeaving(w, a, now); reason != "" {
@@ -139,12 +141,23 @@ func SendAway(id ActorID, coins int, goods []ActorInventoryRow, now time.Time) C
 			take[kind] = row.Quantity
 		}
 
-		takeOutOfTheVillage(w, a, now)
-		a.Away = packUp(a, coins, take, now)
-		w.AwayActors[id] = a
-		log.Printf("sim/away: %s (%s) goes away with %d coins and %d kinds of goods", a.DisplayName, id, coins, len(take))
-		return awayPerson(a), nil
+		w.goAway(a, coins, take, now)
+		return w.awayPerson(a), nil
 	}}
+}
+
+// mayBeSentAway reports whether this is a villager who can leave the village by the word of an
+// operator, or by his own.
+func mayBeSentAway(a *Actor) bool {
+	return isAgentNPC(a) && !a.FromElsewhere() && a.FamiliarOf == "" && !IsMagistrateActorID(a.ID)
+}
+
+// goAway takes somebody out of the village with what he takes. The caller has checked all.
+func (w *World) goAway(a *Actor, coins int, take map[ItemKind]int, now time.Time) {
+	takeOutOfTheVillage(w, a, now)
+	a.Away = packUp(a, coins, take, now)
+	w.AwayActors[a.ID] = a
+	log.Printf("sim/away: %s (%s) goes away with %d coins and %d kinds of goods", a.DisplayName, a.ID, coins, len(take))
 }
 
 // takeOutOfTheVillage ends what he is doing and takes him out of World.Actors. The caller
@@ -205,10 +218,7 @@ func BringBack(id ActorID, now time.Time) Command {
 		if a == nil || a.Away == nil || a.Away.Status != AwayTraveling {
 			return nil, ErrNotAway
 		}
-		if !isAgentNPC(a) {
-			return nil, ErrNotAVillager
-		}
-		person := awayPerson(a)
+		person := w.awayPerson(a)
 		if t := a.Away.Trip; t != nil {
 			if !w.mayTakeBack(t, now) {
 				w.journeysNow(now).recalled[t.ID] = true
@@ -289,16 +299,21 @@ func AwayPeople() Command {
 func awayPeople(w *World) []AwayPerson {
 	out := make([]AwayPerson, 0, len(w.AwayActors))
 	for _, a := range w.AwayActors {
-		out = append(out, awayPerson(a))
+		out = append(out, w.awayPerson(a))
 	}
 	slices.SortFunc(out, func(x, y AwayPerson) int { return cmp.Compare(x.ID, y.ID) })
 	return out
 }
 
 // awayPerson copies what others may read of somebody who is away.
-func awayPerson(a *Actor) AwayPerson {
+func (w *World) awayPerson(a *Actor) AwayPerson {
 	r := a.Away.Clone()
+	there, called := false, false
+	if r.Trip != nil {
+		there, called = w.journeys.there[r.Trip.ID], w.journeys.recalled[r.Trip.ID]
+	}
 	return AwayPerson{
+		Login: a.LoginUsername, There: there, CalledHome: called,
 		ID: a.ID, DisplayName: a.DisplayName, Kind: a.Kind, Status: r.Status, Since: r.Since,
 		WorkStructureID: a.WorkStructureID, HomeStructureID: a.HomeStructureID, RoomAccess: cloneRoomAccess(a.RoomAccess),
 		Coins: r.Coins, Pack: r.Pack, Guest: a.Guest, Trip: r.Trip, Settled: r.Settled,

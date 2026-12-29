@@ -89,12 +89,15 @@ const (
 	journeyBack     = "journey_back"      // host: he has left, with all that he has
 	journeyAskTerms = "journey_ask_terms" // home: what may a guest bring?
 	journeyTerms    = "journey_terms"     // host: this
+	journeyDoor     = "journey_door"      // home: this code opens the door for him (journey_player.go)
+	journeyDoorOpen = "journey_door_open" // host: it does
 )
 
 // JourneyKinds is every kind that HearJourney knows.
 var JourneyKinds = []string{
 	journeyGuest, journeyLeased, journeyCarried, journeyClosed, journeyRecall, journeyLease,
 	journeyIn, journeyRefused, journeyCarries, journeyBack, journeyAskTerms, journeyTerms,
+	journeyDoor, journeyDoorOpen,
 }
 
 // JourneyBody is the body of every message. Each kind uses a part of it. What comes from
@@ -108,6 +111,9 @@ type JourneyBody struct {
 	Look   SpriteID `json:"look,omitempty"`
 	Nights int      `json:"nights,omitempty"` // how long he means to stay
 	Shop   string   `json:"shop,omitempty"`   // the name of his shop
+	// A player: his login at home, and the layers of his look (wardrobe.go).
+	Login  string          `json:"login,omitempty"`
+	Layers json.RawMessage `json:"layers,omitempty"`
 
 	// What he has: journey_guest, journey_carries, journey_back. No needs in journey_carries.
 	Coins int             `json:"coins,omitempty"`
@@ -129,6 +135,12 @@ type JourneyBody struct {
 	Kinds    []ItemKind `json:"kinds,omitempty"`
 	MaxCoins int        `json:"max_coins,omitempty"`
 	MaxGoods int        `json:"max_goods,omitempty"` // of each kind
+	// Players: this village takes players too. One from before LLM-1552 does not say it, and
+	// would let him in as a villager.
+	Players bool `json:"players,omitempty"`
+
+	// Door is the hash of a door code: journey_door, journey_door_open.
+	Door string `json:"door,omitempty"`
 }
 
 // JourneyMessage is a message to another village.
@@ -142,6 +154,9 @@ type JourneyStep struct {
 	Say []JourneyMessage
 	// Save: somebody waits for the next save, so it should not wait for its minute.
 	Save bool
+	// Dress is the look of a player who may come in. Its row must be in the database before
+	// the world has somebody who wears it. Then GuestDressed lets him in.
+	Dress *GuestDress
 }
 
 // tripKey names a trip. The village belongs to it: another village could use the same id.
@@ -166,6 +181,8 @@ type journeys struct {
 	terms    map[string]JourneyBody // journey_terms, by village
 	refused  int                    // journeys that the host refused
 	overdue  int                    // journeys that ended without a journey_back
+	knocks   map[string]*knock      // the door code that a player waits for
+	ends     map[ActorID]JourneyEnd // how the last journey of a player ended, for an hour
 
 	// At the host:
 	asks    map[tripKey]map[string]time.Time // when each journey_lease was sent
@@ -175,6 +192,7 @@ type journeys struct {
 	letIn   []time.Time // when guests came in, of the last 24 hours
 	carries map[tripKey]carried
 	leaving map[tripKey]time.Time // when he goes, wherever he is then
+	doors   map[string]door       // by the hash of the code
 }
 
 // saying is one thing that is said again and again.
@@ -193,6 +211,7 @@ func (w *World) journeysNow(now time.Time) *journeys {
 		j.asks, j.leases = map[tripKey]map[string]time.Time{}, map[tripKey]time.Time{}
 		j.waiting, j.numbers = map[tripKey]waitingGuest{}, map[tripKey]homeNumbers{}
 		j.carries, j.leaving = map[tripKey]carried{}, map[tripKey]time.Time{}
+		j.knocks, j.ends, j.doors = map[string]*knock{}, map[ActorID]JourneyEnd{}, map[string]door{}
 	}
 	return j
 }
@@ -310,9 +329,9 @@ func HearJourney(from, kind string, body []byte, now time.Time) Command {
 		}
 		b.Trip = trip
 		switch kind {
-		case journeyLease, journeyIn, journeyRefused, journeyCarries, journeyBack:
+		case journeyLease, journeyIn, journeyRefused, journeyCarries, journeyBack, journeyDoorOpen:
 			w.homeHears(from, kind, b, now, &step)
-		case journeyGuest, journeyLeased, journeyCarried, journeyClosed, journeyRecall:
+		case journeyGuest, journeyLeased, journeyCarried, journeyClosed, journeyRecall, journeyDoor:
 			w.hostHears(from, kind, b, now, &step)
 		default:
 			return JourneyStep{}, fmt.Errorf("a journey message of the kind %q", kind)

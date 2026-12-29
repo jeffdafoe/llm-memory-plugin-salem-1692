@@ -3082,6 +3082,8 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 	}
 	snap.Away = awayPeople(w)
 	snap.JourneysRefused, snap.JourneysOverdue = w.journeyCounts()
+	snap.JourneyEnds, snap.GuestSessions = maps.Clone(w.journeys.ends), w.guestSessions()
+	snap.GuestDoors = w.openDoors()
 	for id, h := range w.Huddles {
 		snap.Huddles[id] = CloneHuddle(h)
 	}

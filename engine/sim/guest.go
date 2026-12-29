@@ -298,7 +298,7 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 		delete(w.AwayActors, id)
 		a.Away = nil
 		a.Guest, a.DisplayName, a.SpriteID, a.LLMAgent = &in.Mark, name, in.Sprite, ""
-		a.Kind, a.LoginUsername = kind, login
+		a.Kind, a.LoginUsername, a.GuestSession = kind, login, ""
 		a.Wearing, a.LanternLitUntil, a.LanternCandleLeft = nil, time.Time{}, 0 // of his last visit
 		clearStateOfBeingHere(a)
 		fillMissingNeeds(a)
@@ -335,9 +335,10 @@ func GuestLeaves(id ActorID, now time.Time) Command {
 		takeOutOfTheVillage(w, a, now)
 		a.Away = packUp(a, a.Coins, maps.Clone(a.Inventory), now)
 		a.Away.Status = AwayLeft
+		a.GuestSession = ""
 		w.AwayActors[id] = a
 		log.Printf("sim/guest: %s (%s) goes home", a.DisplayName, id)
-		return awayPerson(a), nil
+		return w.awayPerson(a), nil
 	}}
 }
 

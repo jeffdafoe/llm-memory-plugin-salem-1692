@@ -24,6 +24,9 @@ const (
 	// login (LLM-1451). It bounds how long a connection outlives a logout or a
 	// password change, together with the time the token cache holds an answer.
 	loginCheckPeriod = 5 * time.Minute
+	// guestCheckPeriod is that for a guest from another village (LLM-1552). It costs one look
+	// into the snapshot.
+	guestCheckPeriod = 4 * time.Second
 )
 
 // maxMessageSize caps inbound frames. Clients are read-only this slice (they
@@ -196,6 +199,9 @@ func (c *client) loginLoop() {
 		// A random wait in the second half of the period spreads the checks out:
 		// after an engine restart all the players connect within seconds.
 		half := c.hub.loginCheckPeriod / 2
+		if c.guest != nil {
+			half = min(half, guestCheckPeriod/2)
+		}
 		wait := time.NewTimer(half + rand.N(half))
 		select {
 		case <-c.readDone:

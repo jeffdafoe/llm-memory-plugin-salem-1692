@@ -9,6 +9,7 @@ import (
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/httpapi"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagelink"
 )
 
@@ -24,10 +25,14 @@ const savesApart = 10 * time.Second
 type journeyKeeper struct {
 	world *sim.World
 	link  *villagelink.Link
+	// looks stores the look of a player who comes in. Nil without a database.
+	looks httpapi.SpriteWriter
 	// saveNow makes a checkpoint, like the periodic one.
 	saveNow func(context.Context) error
 	// wake has room for one value: "a save is wanted".
 	wake chan struct{}
+	// hurry has room for one value too: "somebody waits for what the journeys have to say".
+	hurry chan struct{}
 	// one lets one command through at a time, together with what it says: the other village
 	// must hear things in the order in which they happened here.
 	one        sync.Mutex
@@ -35,7 +40,7 @@ type journeyKeeper struct {
 }
 
 func newJourneyKeeper(world *sim.World, link *villagelink.Link, saveNow func(context.Context) error) *journeyKeeper {
-	k := &journeyKeeper{world: world, link: link, saveNow: saveNow, wake: make(chan struct{}, 1)}
+	k := &journeyKeeper{world: world, link: link, saveNow: saveNow, wake: make(chan struct{}, 1), hurry: make(chan struct{}, 1)}
 	for _, kind := range sim.JourneyKinds {
 		link.Handle(kind, k.hear)
 	}
@@ -63,6 +68,16 @@ func (k *journeyKeeper) saved(ctx context.Context, cp *sim.CheckpointSnapshot) {
 func (k *journeyKeeper) do(ctx context.Context, cmd sim.Command) {
 	k.one.Lock()
 	defer k.one.Unlock()
+	for next := &cmd; next != nil; {
+		next = k.step(ctx, *next)
+	}
+}
+
+// lookPatience is how long the database has to store a look. The leases wait for it.
+const lookPatience = 5 * time.Second
+
+// step runs one command, and returns the one that must follow it, or nil.
+func (k *journeyKeeper) step(ctx context.Context, cmd sim.Command) *sim.Command {
 	res, err := k.world.SendContext(ctx, cmd)
 	if err != nil {
 		// A message that is no message: one line in a minute, for there can be many.
@@ -70,7 +85,7 @@ func (k *journeyKeeper) do(ctx context.Context, cmd sim.Command) {
 			k.complained = time.Now()
 			log.Printf("engine: journeys: %v", err)
 		}
-		return
+		return nil
 	}
 	step := res.(sim.JourneyStep)
 	for _, m := range step.Say {
@@ -83,6 +98,28 @@ func (k *journeyKeeper) do(ctx context.Context, cmd sim.Command) {
 		case k.wake <- struct{}{}:
 		default:
 		}
+	}
+	if step.Dress == nil {
+		return nil
+	}
+	dress, saved := *step.Dress, false
+	if k.looks != nil {
+		storing, cancel := context.WithTimeout(ctx, lookPatience)
+		err := k.looks.UpsertRigSprite(storing, dress.Sprite)
+		cancel()
+		if saved = err == nil; !saved {
+			log.Printf("engine: journeys: the look of a guest is not stored: %v", err)
+		}
+	}
+	then := atItsTurn(func(now time.Time) sim.Command { return sim.GuestDressed(dress, saved, now) })
+	return &then
+}
+
+// Hurry lets the journeys say at once what they have to say, and save at once: a player waits.
+func (k *journeyKeeper) Hurry() {
+	select {
+	case k.hurry <- struct{}{}:
+	default:
 	}
 }
 
@@ -100,6 +137,8 @@ func (k *journeyKeeper) run(ctx context.Context) {
 			return
 		case <-ticker.C:
 			k.world.BeatJourneys()
+			k.do(ctx, atItsTurn(sim.TendJourneys))
+		case <-k.hurry:
 			k.do(ctx, atItsTurn(sim.TendJourneys))
 		}
 	}

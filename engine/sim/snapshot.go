@@ -25,6 +25,12 @@ type Snapshot struct {
 	// How many journeys of our people the other village refused, and how many ended without a
 	// word from it, since the engine started (LLM-1546).
 	JourneysRefused, JourneysOverdue int
+	// JourneyEnds is how the last journey of a player ended, for an hour. GuestSessions is the
+	// sessions of the players from other villages, by hash (guest_door.go).
+	JourneyEnds   map[ActorID]JourneyEnd
+	GuestSessions map[string]GuestSession
+	// GuestDoors is the door codes that are open, by hash: a wrong one needs no command.
+	GuestDoors map[string]bool
 	// OrderMessenger is the display name of the messenger who could go to the buyer of a
 	// finished order right now (LLM-1362), "" when he is out or there is none. The
 	// maker's prompt offers send_messenger only while it is set.
