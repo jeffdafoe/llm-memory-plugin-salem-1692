@@ -195,12 +195,8 @@ signal needs_changed(needs: Dictionary)
 signal dwelling_attributes_changed(attrs: PackedStringArray)
 
 ## Emitted whenever /pc/me reports the PC's lodging (LLM-38). inn_name +
-## until_label are empty when the PC holds no room. main.gd forwards to the top
-## bar's "Lodged at …" chip.
+## until_label are empty when the PC holds no room. For the room key in the pack.
 signal lodging_changed(inn_name: String, until_label: String)
-## Emitted when the PC's pitched camp changes (LLM-798). main.gd forwards to
-## the menu's home line.
-signal camp_changed(pitched: bool, place: String)
 ## /pc/me's story (LLM-893), for the menu's Standing. {} when there is no PC or
 ## no story.
 signal story_changed(story: Dictionary)
@@ -1266,14 +1262,14 @@ func _apply_pc_state(data: Dictionary) -> void:
             dwelling.append(str(entry))
     dwelling_attributes_changed.emit(dwelling)
 
-    # Active lodging (LLM-38) — surfaced as the menu's "Lodged at …" line and
+    # Active lodging (LLM-38) — surfaced as the room key in the pack and
     # used for the Pay box's empty-state copy. Absent when the PC holds no room.
     var lodging_data = data.get("lodging", {})
     pc_lodging = lodging_data if typeof(lodging_data) == TYPE_DICTIONARY else {}
     # The pitched camp (LLM-798) — absent while the tent is in the pack.
     var camp_data = data.get("camp", {})
     pc_camp = camp_data if typeof(camp_data) == TYPE_DICTIONARY else {}
-    _push_lodging_to_top_bar()
+    _push_lodging()
     var story = data.get("story")
     story_changed.emit(story if story is Dictionary else {})
     var attention = data.get("attention")
@@ -1457,7 +1453,7 @@ func _set_no_pc_state() -> void:
     _clear_nearby_chips()
     _push_purse_to_top_bar()
     _push_needs_to_top_bar()
-    _push_lodging_to_top_bar()
+    _push_lodging()
     story_changed.emit({})
 
 
@@ -1682,11 +1678,8 @@ func _push_purse_to_top_bar() -> void:
     character_name_changed.emit(character_name)
 
 
-## Emit lodging_changed so main.gd can update the menu's "Lodged at …" line
-## (LLM-38). Empty strings (no PC, or an empty pc_lodging) hide the chip.
-func _push_lodging_to_top_bar() -> void:
+func _push_lodging() -> void:
     lodging_changed.emit(str(pc_lodging.get("inn_name", "")), str(pc_lodging.get("until_label", "")))
-    camp_changed.emit(str(pc_camp.get("tent_id", "")) != "", str(pc_camp.get("place", "")))
 
 
 ## Emit needs_changed so main.gd can update the top bar's HUD readout.

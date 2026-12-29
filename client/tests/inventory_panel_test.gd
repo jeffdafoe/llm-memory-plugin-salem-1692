@@ -4,8 +4,9 @@ extends SceneTree
 ## client/scripts/inventory_panel.gd) and the player's own duck quacking
 ## (client/scripts/familiar_quack.gd).
 ##
-## Covers: a row with actions draws one button per action with its label and a
-## row without draws none; a press emits item_action_requested and disables the
+## Covers: a tap on a good's icon opens its card (LLM-1645), and a poll keeps it
+## open; the card of a good with actions has one button per action with its label and
+## one without has none; the room key; a press emits item_action_requested and disables the
 ## buttons until action_finished; a refusal draws nothing in the pack (main.gd
 ## pops it up as a notice, LLM-798); the duck quacks once on coming to rest beside its owner,
 ## not while walking, not for someone else's duck, not when the owner is indoors.
@@ -36,9 +37,13 @@ const TESTS := [
     "_test_lantern_rows",
     "_test_close_button_closes",
     "_test_ward_rows",
-    "_test_description_box",
+    "_test_card",
+    "_test_grid",
+    "_test_room_key",
     "_test_full_pack_scrolls",
-    "_test_description_box_real_clicks",
+    "_test_card_real_clicks",
+    "_test_poll_between_press_and_release",
+    "_test_another_card_while_an_action_is_asked",
 ]
 
 const ITEMS := [
@@ -112,38 +117,73 @@ func _panel(log: Array) -> Control:
     return p
 
 
-## label text -> [button texts] for every item row on the panel.
-func _rows(p: Control) -> Dictionary:
-    var out := {}
-    for child in p._content.get_children():
-        if child.is_queued_for_deletion() or not (child is HBoxContainer):
-            continue
-        var label := ""
-        var buttons: Array = []
-        for c in child.get_children():
-            if c is Button:
-                buttons.append(c.text)
-            elif c is Label and label == "":
-                label = c.text
-        out[label] = buttons
+## The kinds in the grid, as they lie.
+func _kinds(p: Control) -> Array:
+    var out: Array = []
+    for row in p._content.get_children():
+        if row is HBoxContainer and not row.is_queued_for_deletion():
+            for tile in row.get_children():
+                out.append(_kind_of(p, tile))
     return out
 
 
-func _button(p: Control, row_label: String) -> Button:
+## A tile has no words. Its icon is named after its kind.
+func _kind_of(_p: Control, tile: Control) -> String:
+    return (tile.get_child(0) as TextureRect).texture.resource_path.get_file().get_basename()
+
+
+func _tile(p: Control, kind: String) -> Control:
+    for row in p._content.get_children():
+        if row is HBoxContainer and not row.is_queued_for_deletion():
+            for tile in row.get_children():
+                if _kind_of(p, tile) == kind:
+                    return tile
+    return null
+
+
+func _card(p: Control) -> PanelContainer:
     for child in p._content.get_children():
-        if child.is_queued_for_deletion() or not (child is HBoxContainer):
-            continue
-        # The row's first Label is its name; the pack header leads with a spacer.
-        var children: Array = child.get_children()
-        var name_label: Label = null
-        for c in children:
-            if c is Label:
-                name_label = c
-                break
-        if name_label != null and name_label.text == row_label:
-            for c in children:
-                if c is Button:
-                    return c
+        if child is PanelContainer and not child.is_queued_for_deletion():
+            return child
+    return null
+
+
+## The words on the open card, top to bottom.
+func _card_words(p: Control) -> Array:
+    var out: Array = []
+    if _card(p) != null:
+        for child in _card(p).get_child(0).get_children():
+            if child is Label:
+                out.append(child.text)
+    return out
+
+
+func _card_buttons(p: Control) -> Array:
+    return [] if _card(p) == null else _card(p).find_children("*", "Button", true, false)
+
+
+## label text -> [button texts] for every good: each card is opened in turn.
+func _rows(p: Control) -> Dictionary:
+    var out := {}
+    var was: String = p._open_id
+    for entry in p._items:
+        p._open_id = str(entry["item_kind"])
+        p._rebuild()
+        if _card(p) != null:
+            out[_card_words(p)[0]] = _card_buttons(p).map(func(b): return b.text)
+    p._open_id = was
+    p._rebuild()
+    return out
+
+
+## The first button on a good's card, which is opened for it.
+func _button(p: Control, label: String) -> Button:
+    for entry in p._items:
+        if entry["display_label"] == label:
+            p._open_id = str(entry["item_kind"])
+            p._rebuild()
+            var buttons := _card_buttons(p)
+            return null if buttons.is_empty() else buttons[0]
     return null
 
 
@@ -232,12 +272,13 @@ func _test_older_poll_does_not_undo_the_answer() -> void:
 ## not also a walk: it must cover the buttons while open and drop out closed.
 func _test_ui_panel_covers_the_popover() -> void:
     var p := _panel([])
-    await process_frame
-    await process_frame
     var ui: Control = p.ui_panel()
-    var b := _button(p, "Duck pendant")
+    p.toggle_card("duck_pendant")
+    for i in 3:
+        await process_frame
+    var b: Button = _card_buttons(p)[0]
     _check("open: visible to the camera", ui.is_visible_in_tree(), true)
-    _check("open: covers a row button", ui.get_global_rect().has_point(b.get_global_rect().get_center()), true)
+    _check("open: covers a card's button", ui.get_global_rect().has_point(b.get_global_rect().get_center()), true)
     p.close()
     _check("closed: out of the camera's way", ui.is_visible_in_tree(), false)
     p.free()
@@ -528,15 +569,14 @@ func _test_tent_rows() -> void:
     _check("carried tent: Pitch", _rows(p).get("Tent"), ["Pitch"])
     p.set_inventory([{"item_kind": "tent", "display_label": "Tent — pitched by the Inn", "quantity": 0, "pitched": true, "uncounted": true, "actions": ["strike"]}])
     _check("pitched tent: a row with Strike", _rows(p).get("Tent — pitched by the Inn"), ["Strike"])
-    var counts := 0
-    for child in p._content.get_children():
-        if child is HBoxContainer and not child.is_queued_for_deletion():
-            for c in child.get_children():
-                if c is Label and c.text.begins_with("×"):
-                    counts += 1
-    _check("pitched tent: no count", counts, 0)
+    p.toggle_card("tent")
+    _check("pitched tent: no number, and its card says where, and nothing of how many",
+        [_tile(p, "tent").get_child_count(), _card_words(p)], [1, ["Tent — pitched by the Inn"]])
     _button(p, "Tent — pitched by the Inn").pressed.emit()
     _check("Strike asks for strike", log, ["tent:strike"])
+    # An admin's map (LLM-1615).
+    p.action_finished([{"item_kind": "village_map", "display_label": "Map of Salem", "quantity": 0, "uncounted": true, "actions": ["open"]}])
+    _check("the map: its own icon, and Open", [_kinds(p), _rows(p)], [["village_map"], {"Map of Salem": ["Open"]}])
     p.set_inventory([{"item_kind": "bread", "display_label": "Bread", "quantity": 0, "actions": []}])
     _check("an empty row that is not a tent stays hidden", _rows(p).has("Bread"), false)
     p.free()
@@ -612,29 +652,6 @@ func _test_close_button_closes() -> void:
     _done()
 
 
-## The description boxes on the panel, in order: their texts.
-func _descriptions(p: Control) -> Array:
-    var out: Array = []
-    for child in p._content.get_children():
-        if child.is_queued_for_deletion() or not (child is PanelContainer):
-            continue
-        out.append((child.get_child(0) as Label).text)
-    return out
-
-
-## The name Label of the row whose name is row_label, or null.
-func _name_label(p: Control, row_label: String) -> Label:
-    for child in p._content.get_children():
-        if child.is_queued_for_deletion() or not (child is HBoxContainer):
-            continue
-        for c in child.get_children():
-            if c is Label:
-                if c.text == row_label:
-                    return c
-                break
-    return null
-
-
 ## A press on c and its release `far` px lower, having been `out` px lower.
 func _drag(c: Control, far: float, out := 0.0) -> void:
     for pressed in [true, false]:
@@ -649,17 +666,13 @@ func _drag(c: Control, far: float, out := 0.0) -> void:
         c.gui_input.emit(event)
 
 
-func _tap_name(p: Control, row_label: String) -> void:
-    _drag(_name_label(p, row_label), 0.0)
-
-
 ## LLM-1410: more rows than the screen holds scroll under the title, and the
 ## pack stays under its button; a short pack has no scroll and shrinks again.
 func _test_full_pack_scrolls() -> void:
     var p: Control = load(PANEL_PATH).new()
     root.add_child(p)
     var many: Array = []
-    for i in 60:
+    for i in 100:
         many.append({"item_kind": "good%d" % i, "display_label": "Good %d" % i, "quantity": 1, "actions": ["eat"]})
     p.set_inventory(many)
     p.show_at(Rect2(600, 0, 32, 32))
@@ -670,6 +683,39 @@ func _test_full_pack_scrolls() -> void:
     _check("full: ends on the screen", p._panel.get_global_rect().end.y <= screen.y, true)
     _check("full: the rows scroll", p._content.size.y > p._scroll.size.y, true)
     _check("full: the title stays", p._head.is_visible_in_tree(), true)
+    p.toggle_card("good99")
+    for i in 5:
+        await process_frame
+    var card: Rect2 = _card(p).get_global_rect()
+    _check("full: the last good's card comes into view", p._scroll.get_global_rect().grow(1.0).encloses(card), true)
+    p.toggle_card("good99")
+    # A long card in the last row, on a phone held upright: its last button too, and
+    # still after a poll.
+    var guard: Node = root.get_node("OrientationGuard")
+    guard._touch_text = true
+    guard._upright = true
+    var window: Vector2i = root.size
+    root.size = Vector2i(720, 1280)     # headless, it opens far smaller
+    many[99].merge({"description": "A brown stoneware jug with a bearded face on its neck, come over from the Rhineland by way of London. Country people bury one by the hearth to turn ill-wishing away.",
+        "actions": ["hang", "bury", "light"]}, true)
+    p.set_inventory(many)
+    p.toggle_card("good99")
+    for i in 5:
+        await process_frame
+    p.set_inventory(many.duplicate(true))
+    for i in 2:
+        await process_frame
+    var last: Button = _card_buttons(p)[-1]
+    _check("full, upright: the card's last button is in view", p._scroll.get_global_rect().grow(1.0).encloses(last.get_global_rect()), true)
+    var asked: Array = []
+    p.item_action_requested.connect(func(_kind: String, action: String): asked.append(action))
+    _click(last.get_global_rect().get_center())
+    _check("full, upright: and takes a press", asked, ["light"])
+    p.action_finished()
+    p.toggle_card("good99")
+    root.size = window
+    guard._touch_text = false
+    guard._upright = false
     p.set_inventory(ITEMS)
     for i in 4:
         await process_frame
@@ -685,10 +731,9 @@ func _test_full_pack_scrolls() -> void:
     _done()
 
 
-## LLM-894: a tap on a described good's name opens its description under the
-## row; a second tap closes it, a tap on another opens that one instead, and it
-## stays open across a poll. A good with no description has no tappable name.
-func _test_description_box() -> void:
+## LLM-1645, LLM-894: a tap on an icon opens the good's card under its row; a second
+## tap closes it, a tap on another opens that one instead, and a poll keeps it open.
+func _test_card() -> void:
     var p: Control = load(PANEL_PATH).new()
     root.add_child(p)
     var items := [
@@ -696,41 +741,125 @@ func _test_description_box() -> void:
             "description": "A round loaf."},
         {"item_kind": "tent", "display_label": "Tent", "quantity": 1, "category": "gear", "actions": ["pitch"],
             "description": "A canvas tent."},
-        {"item_kind": "nail", "display_label": "Nails", "quantity": 3, "category": "tool", "actions": []},
+        {"item_kind": "nail", "display_label": "Nails", "quantity": 1, "category": "tool", "actions": []},
     ]
     p.set_inventory(items)
     p.show_at(Rect2(600, 0, 32, 32))
-    _check("closed at first", _descriptions(p), [])
-    _check("a described name takes taps", _name_label(p, "Bread").mouse_filter, Control.MOUSE_FILTER_PASS)
-    _check("a name with no description does not", _name_label(p, "Nails").mouse_filter, Control.MOUSE_FILTER_IGNORE)
-
-    _drag(_name_label(p, "Bread"), 40.0)
-    _check("a drag that begins on a name opens nothing", _descriptions(p), [])
-    _drag(_name_label(p, "Bread"), 0.0, 40.0)
-    _check("nor one that comes back to it", _descriptions(p), [])
-    _tap_name(p, "Bread")
-    _check("a tap opens it", _descriptions(p), ["A round loaf."])
-    _check("the box sits under its row", p._content.get_child(p._content.get_children().find(_name_label(p, "Bread").get_parent()) + 1) is PanelContainer, true)
-    _check("the rows keep their buttons", _rows(p).get("Bread"), ["Eat"])
-    _tap_name(p, "Tent")
-    _check("a tap on another opens that one instead", _descriptions(p), ["A canvas tent."])
+    _check("closed at first", _card(p), null)
+    _drag(_tile(p, "bread"), 40.0)
+    _check("a drag that begins on an icon opens nothing", _card(p), null)
+    _drag(_tile(p, "bread"), 0.0, 40.0)
+    _check("nor one that comes back to it", _card(p), null)
+    _drag(_tile(p, "bread"), 0.0)
+    _check("a tap opens it: name, how many, description", _card_words(p), ["Bread", "You have 2.", "A round loaf."])
+    _check("and what can be done", _card_buttons(p).map(func(b): return b.text), ["Eat"])
+    _drag(_tile(p, "tent"), 0.0)
+    _check("a tap on another opens that one instead", _card_words(p), ["Tent", "A canvas tent."])
+    _drag(_tile(p, "nail"), 0.0)
+    _check("one with no description and no actions", [_card_words(p), _card_buttons(p)], [["Nails"], []])
+    _drag(_tile(p, "tent"), 0.0)
     p.set_inventory(items)
-    _check("a poll keeps it open", _descriptions(p), ["A canvas tent."])
-    _tap_name(p, "Tent")
-    _check("a second tap closes it", _descriptions(p), [])
-    _tap_name(p, "Bread")
+    _check("a poll keeps it open", _card_words(p), ["Tent", "A canvas tent."])
+    p.set_inventory([items[0]])
+    _check("its good is gone: closed", _card(p), null)
+    p.set_inventory(items)
+    _check("the good is back: still closed", _card(p), null)
+    _drag(_tile(p, "tent"), 0.0)
+    _drag(_tile(p, "tent"), 0.0)
+    _check("a second tap closes it", _card(p), null)
+    _drag(_tile(p, "bread"), 0.0)
     p.close()
     p.show_at(Rect2(600, 0, 32, 32))
-    _check("closing the pack closes it", _descriptions(p), [])
+    _check("closing the pack closes it", _card(p), null)
     p.free()
     _done()
 
 
-## LLM-894: real clicks through the viewport's GUI dispatch. The tapped name
-## is freed by the rebuild its own click starts; the next click must find the
-## rebuilt name and close the box, without an engine error or a close of the
-## pack.
-func _test_description_box_real_clicks() -> void:
+## The squares on each kind of screen: a finger's size, five to a row, with the number
+## from two on. The card lies under the row of its good, as wide as the row, and all of
+## its words are inside it.
+func _test_grid() -> void:
+    var guard: Node = root.get_node("OrientationGuard")
+    var items: Array = []
+    for kind in ["apples", "axe", "boots", "bread", "carrots", "cheese", "cider"]:
+        items.append({"item_kind": kind, "display_label": kind, "quantity": 1 if kind == "axe" else 12, "actions": ["eat"],
+            "description": "Coarse bay salt in a canvas sack, up from the Boston docks — a pinch turns a plain pot into a good one."})
+    items.append({"item_kind": "a_new_good", "display_label": "zither", "quantity": 1})
+    items.append({"item_kind": "none", "display_label": "None left", "quantity": 0})
+    for layout in [[false, false, 52.0], [true, false, 64.0], [true, true, 88.0]]:
+        guard._touch_text = layout[0]
+        guard._upright = layout[1]
+        var p: Control = load(PANEL_PATH).new()
+        root.add_child(p)
+        p.set_inventory(items)
+        p.show_at(Rect2(600, 0, 32, 32))
+        p.toggle_card("carrots")
+        for i in 5:
+            await process_frame
+        var on := "%d px" % layout[2]
+        _check("%s: every good that is there, and one with no icon" % on, _kinds(p),
+            ["apples", "axe", "boots", "bread", "carrots", "cheese", "cider", "unknown"])
+        var tile := _tile(p, "carrots")
+        _check("%s: the size" % on, tile.size, Vector2(layout[2], layout[2]))
+        _check("%s: a number from two on" % on, [tile.get_child(1).text, _tile(p, "axe").get_child_count()], ["12", 1])
+        var rows: Array = p._content.get_children().filter(func(n): return not n.is_queued_for_deletion())
+        _check("%s: five, the card, the rest" % on, rows.map(func(n): return n.get_child_count() if n is HBoxContainer else 0), [5, 0, 3])
+        var card := _card(p)
+        _check("%s: as wide as the row" % on, card.size.x, layout[2] * 5 + 24.0)
+        for part in card.get_child(0).get_children():
+            _check("%s: all of the card is inside it" % on, card.get_global_rect().encloses(part.get_global_rect()), true)
+        _check("%s: the card is no taller than it must be" % on, card.size.y, card.get_combined_minimum_size().y)
+        p.free()
+    guard._touch_text = false
+    guard._upright = false
+    _done()
+
+
+## A paid room is a key in the pack. It comes from the lodging, not from the goods.
+func _test_room_key() -> void:
+    var log: Array = []
+    var p := _panel(log)
+    p.set_lodging("Inn", "for 3 more nights")
+    _check("first in the pack", _kinds(p)[0], "room_key")
+    _check("no number", _tile(p, "room_key").get_child_count(), 1)
+    p.toggle_card("lodging:room_key")
+    _check("its card names the place and the nights", _card_words(p).slice(0, 2), ["Room key, Inn", "Paid for 3 more nights"])
+    _check("nothing to do with it", _card_buttons(p), [])
+    p.action_finished(ITEMS)
+    _check("still there after an action's answer", _kinds(p)[0], "room_key")
+    p.set_lodging("Inn", "until 11am today")
+    _check("the card follows the time", _card_words(p)[1], "Paid until 11am today")
+    # An operator can make a good of any name, also this one.
+    p.set_inventory(ITEMS + [{"item_kind": "room_key", "display_label": "Another key", "quantity": 1, "actions": ["eat"]}])
+    _check("a good of the same kind has a card of its own", [p._content.get_children().filter(func(n): return n is PanelContainer and not n.is_queued_for_deletion()).size(), _card_words(p)[0]], [1, "Room key, Inn"])
+    p.set_inventory(ITEMS)
+    p.set_lodging("", "")
+    _check("the stay is over: gone, and its card", [_kinds(p).has("room_key"), _card(p)], [false, null])
+    p.set_inventory([])
+    p.set_lodging("Tavern", "")
+    _check("all alone: the pack is not empty", [_kinds(p), p._content.get_children().any(func(n): return n is Label and not n.is_queued_for_deletion())], [["room_key"], false])
+    p.free()
+
+    # From /pc/me, through the talk panel, as main.gd connects it.
+    var talk: CanvasLayer = load("res://scripts/talk_panel.gd").new()
+    root.add_child(talk)
+    talk.refresh_timer.stop()
+    talk.http_me.cancel_request()
+    p = _panel(log)
+    talk.lodging_changed.connect(p.set_lodging)
+    talk._apply_pc_state({"exists": true, "actor_id": "pc", "lodging": {"inn_name": "Inn", "until_label": "for 1 more night"}})
+    _check("/pc/me brings it", _kinds(p)[0], "room_key")
+    talk._apply_pc_state({"exists": false})
+    _check("no character: gone", _kinds(p).has("room_key"), false)
+    talk.free()
+    p.free()
+    _done()
+
+
+## Real clicks through the viewport's GUI dispatch. The tapped icon is freed by the
+## rebuild its own click starts; the next click must find the rebuilt one and close the
+## card, without an engine error or a close of the pack.
+func _test_card_real_clicks() -> void:
     var p: Control = load(PANEL_PATH).new()
     root.add_child(p)
     p.set_inventory([{"item_kind": "bread", "display_label": "Bread", "quantity": 2, "category": "food",
@@ -738,18 +867,72 @@ func _test_description_box_real_clicks() -> void:
     p.show_at(Rect2(600, 0, 32, 32))
     await process_frame
     await process_frame
-    _click(_name_label(p, "Bread").get_global_rect().get_center())
+    _click(_tile(p, "bread").get_global_rect().get_center())
     await process_frame
     await process_frame
-    _check("a real click opens it", _descriptions(p), ["A round loaf."])
+    _check("a real click opens it", _card_words(p), ["Bread", "You have 2.", "A round loaf."])
     _check("the pack stays open", p.visible, true)
-    _click(_name_label(p, "Bread").get_global_rect().get_center())
+    var asked: Array = []
+    p.item_action_requested.connect(func(kind: String, action: String): asked.append([kind, action]))
+    _click(_card_buttons(p)[0].get_global_rect().get_center())
+    await process_frame
+    _check("a real click on its button", [asked, p.visible], [[["bread", "eat"]], true])
+    p.action_finished()
     await process_frame
     await process_frame
-    _check("a second real click on the rebuilt name closes it", _descriptions(p), [])
+    _click(_tile(p, "bread").get_global_rect().get_center())
+    await process_frame
+    await process_frame
+    _check("a second real click on the rebuilt icon closes it", _card(p), null)
     _check("the pack still stays open", p.visible, true)
     p.free()
     _done()
+
+
+## Nearly every poll brings the same goods. One that lands while the finger is down must
+## not cost the tap.
+func _test_poll_between_press_and_release() -> void:
+    var p := _panel([])
+    for i in 2:
+        await process_frame
+    var at: Vector2 = _tile(p, "duck_pendant").get_global_rect().get_center()
+    _click_half(at, true)
+    p.set_inventory(ITEMS.duplicate(true), 7)
+    p.set_lodging("", "")
+    await process_frame
+    _click_half(at, false)
+    _check("the tap opens the card", _card_words(p), ["Duck pendant"])
+    p.free()
+    _done()
+
+
+## An action is on its way, the player opens another card, and a poll with other goods
+## comes: one request, and buttons that work again only with the answer.
+func _test_another_card_while_an_action_is_asked() -> void:
+    var log: Array = []
+    var p := _panel(log)
+    _button(p, "Duck pendant").pressed.emit()
+    p.toggle_card("silver_locket")
+    p.set_inventory(ITEMS.slice(1), 3)
+    var remove: Button = _card_buttons(p)[0]
+    remove.pressed.emit()
+    _check("still waiting: off, and nothing more is asked", [remove.disabled, log], [true, ["duck_pendant:wear"]])
+    var after: Array = ITEMS.duplicate(true)
+    after[2]["actions"] = ["wear"]
+    p.action_finished(after, 4)
+    _check("answered: the open card has the new action, and it is on",
+        [_card_words(p)[0], _card_buttons(p)[0].text, _card_buttons(p)[0].disabled], ["Silver locket", "Wear", false])
+    p.free()
+    _done()
+
+
+func _click_half(at: Vector2, pressed: bool) -> void:
+    var ev := InputEventMouseButton.new()
+    ev.button_index = MOUSE_BUTTON_LEFT
+    ev.pressed = pressed
+    ev.position = at
+    ev.global_position = at
+    root.push_input(ev, true)
 
 
 func _click(at: Vector2) -> void:

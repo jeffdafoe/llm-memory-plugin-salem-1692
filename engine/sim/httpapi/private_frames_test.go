@@ -41,6 +41,9 @@ func privateEvents(actorID sim.ActorID) map[string]sim.Event {
 		// find it the same way.
 		"ClientTrigger": &sim.ClientTrigger{ActorID: actorID, Kind: "treeline_figure", Detail: json.RawMessage(`{"s":"` + secretText + `"}`)},
 		"StoryChanged":  &sim.StoryChanged{ActorID: actorID, View: sim.StoryView{Prose: secretText}},
+		"AttentionChanged": &sim.AttentionChanged{ActorID: actorID, View: sim.AttentionView{Lines: []sim.AttentionLineView{
+			{Kind: sim.AttentionLetters, Title: secretText},
+		}}},
 	}
 }
 

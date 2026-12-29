@@ -48,8 +48,8 @@ func TestPCLodgingSurface_ActiveGrant(t *testing.T) {
 	if v.KeeperName != "John Ellis" {
 		t.Errorf("KeeperName = %q, want John Ellis", v.KeeperName)
 	}
-	if v.UntilLabel != "for about 3 more nights" {
-		t.Errorf("UntilLabel = %q, want 'for about 3 more nights'", v.UntilLabel)
+	if v.UntilLabel != "for 3 more nights" {
+		t.Errorf("UntilLabel = %q, want 'for 3 more nights'", v.UntilLabel)
 	}
 	if !v.ExpiresAt.Equal(expires) {
 		t.Errorf("ExpiresAt = %v, want %v", v.ExpiresAt, expires)
@@ -73,18 +73,38 @@ func TestPCLodgingSurface_ExpiredGrant_Nil(t *testing.T) {
 	}
 }
 
-func TestPCLodgingUntilLabel_Tiers(t *testing.T) {
+// The nights are counted by the village's calendar (LLM-1645): a stay ends at the
+// check-out hour, 11 in the morning.
+func TestPCLodgingUntilLabel(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(month time.Month, day, hour, minute int) time.Time {
+		return time.Date(2026, month, day, hour, minute, 0, 0, loc)
+	}
 	cases := []struct {
-		d    time.Duration
-		want string
+		name         string
+		now, expires time.Time
+		want         string
 	}{
-		{72 * time.Hour, "for about 3 more nights"},
-		{30 * time.Hour, "through tomorrow"},
-		{2 * time.Hour, "through the day"},
+		{"evening, three nights to sleep", at(12, 20, 19, 0), at(12, 23, 11, 0), "for 3 more nights"},
+		{"the same day, before check-out hour", at(12, 20, 9, 0), at(12, 23, 11, 0), "for 3 more nights"},
+		{"evening, the last night", at(12, 22, 19, 0), at(12, 23, 11, 0), "for 1 more night"},
+		{"a minute before midnight", at(12, 22, 23, 59), at(12, 23, 11, 0), "for 1 more night"},
+		{"after midnight, the last night", at(12, 23, 0, 30), at(12, 23, 11, 0), "until 11am today"},
+		{"the morning of check-out", at(12, 23, 10, 59), at(12, 23, 11, 0), "until 11am today"},
+		{"over the end of a month and a year", at(12, 30, 19, 0), time.Date(2027, 1, 2, 11, 0, 0, 0, loc), "for 3 more nights"},
+		{"over a day of 23 hours", at(3, 7, 19, 0), at(3, 9, 11, 0), "for 2 more nights"},
+		{"over a day of 25 hours", at(10, 31, 0, 30), at(11, 2, 11, 0), "for 2 more nights"},
 	}
 	for _, c := range cases {
-		if got := pcLodgingUntilLabel(c.d); got != c.want {
-			t.Errorf("pcLodgingUntilLabel(%s) = %q, want %q", c.d, got, c.want)
+		// In UTC, as the snapshot has them.
+		if got := pcLodgingUntilLabel(c.expires.UTC(), c.now.UTC(), loc); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
+	}
+	if got := pcLodgingUntilLabel(time.Date(2026, 6, 20, 11, 0, 0, 0, time.UTC), time.Date(2026, 6, 19, 20, 0, 0, 0, time.UTC), nil); got != "for 1 more night" {
+		t.Errorf("no village location: %q, want UTC's 'for 1 more night'", got)
 	}
 }

@@ -130,6 +130,10 @@ type Snapshot struct {
 	// copied. nil when nobody owes one.
 	WageDebts map[LaborID]*WageDebt
 
+	// Attention is the list "For your attention" with the letters (LLM-1642), the world's
+	// own: it is never changed in place. nil for a village without any.
+	Attention *AttentionState
+
 	// KnownVillages are the other villages by id, and what the signs say of the roads to
 	// them (LLM-1545). Shared with the world, which never changes the map in place.
 	KnownVillages map[string]KnownVillage
