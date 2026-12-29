@@ -365,9 +365,11 @@ func _drag(touch: bool, places: Array) -> void:
 func _test_sound_is_first_and_can_be_dragged() -> void:
     var sound: Node = root.get_node("Sound")
     var was := [sound.volume, sound.muted]
-    for device in ["desktop", "tablet", "phone upright", "phone sideways"]:
-        _guard._touch_text = device != "desktop"
-        _guard._upright = device == "phone upright"
+    # The three layouts; a tablet and a phone held sideways share "touch".
+    for layout in ["mouse", "touch", "touch upright"]:
+        var touch: bool = layout != "mouse"
+        _guard._touch_text = touch
+        _guard._upright = layout == "touch upright"
         _layer.free()
         _build_bar()
         var packs := [0]
@@ -376,17 +378,28 @@ func _test_sound_is_first_and_can_be_dragged() -> void:
         for i in 3:
             await process_frame
         var panel: Rect2 = _menu.ui_panel().get_global_rect()
-        _check("%s: sound is at the top of the panel" % device,
-            [_menu.sound_row.is_visible_in_tree(), _menu.sound_row.get_global_rect().position.y - panel.position.y], [true, 1.0])
-        _check("%s: over the name" % device, _menu.sound_row.get_global_rect().end.y <= _menu.name_label.get_global_rect().position.y, true)
+        var row: Rect2 = _menu.sound_row.get_global_rect()
+        _check("%s: sound is at the top of the panel" % layout, [_menu.sound_row.is_visible_in_tree(), row.position.y - panel.position.y], [true, 1.0])
+        _check("%s: over the name, under the bar" % layout,
+            [row.end.y <= _menu.name_label.get_global_rect().position.y, row.position.y > _bar.get_global_rect().end.y], [true, true])
+        var box: StyleBoxFlat = _menu.sound_row.get_theme_stylebox("panel")
+        _check("%s: its line is under it" % layout, [box.border_width_top, box.border_width_bottom], [0, 1])
         var slider: Rect2 = _menu.sound_slider.get_global_rect()
-        var y := slider.get_center().y
-        var touch: bool = device != "desktop"
+        var left := Vector2(slider.position.x + 1.0, slider.get_center().y)
         sound.set_volume(0.5)
-        await _drag(touch, [slider.get_center(), Vector2(slider.end.x - 2.0, y), Vector2(slider.position.x + 1.0, y)])
-        _check("%s: dragged to the left end" % device, [sound.volume, _menu.visible], [0.0, true])
-        await _drag(touch, [Vector2(slider.position.x + 1.0, y), slider.get_center(), _centre(_bar.pack_button), _centre(_bar.menu_button)])
-        _check("%s: dragged off, up onto Menu: full, and still open" % device, [sound.volume, _menu.visible, packs[0]], [1.0, true, 0])
+        await _drag(touch, [slider.get_center(), Vector2(slider.end.x - 2.0, left.y), left])
+        _check("%s: dragged to the left end" % layout, [sound.volume, _menu.visible], [0.0, true])
+        for button in ["pack_button", "menu_button"]:
+            await _drag(touch, [left, slider.get_center(), Vector2(slider.end.x + 40.0, left.y), _centre(_bar.get(button))])
+            _check("%s: let go on %s: still open, nothing pressed" % [layout, button], [_menu.visible, packs[0]], [true, 0])
+            # The slider has let go too: a move after it changes nothing.
+            var there: float = sound.volume
+            _check("%s: the drag went up" % layout, there > 0.0, true)
+            var move := InputEventMouseMotion.new()
+            move.position = left
+            move.global_position = left
+            root.push_input(move, true)
+            _check("%s: the drag has ended" % layout, sound.volume, there)
         _menu.close()
     sound.set_volume(was[0])
     sound.set_muted(was[1])
