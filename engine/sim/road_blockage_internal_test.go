@@ -522,10 +522,172 @@ func TestTravelersAtAClosedRoad(t *testing.T) {
 		}
 		comes("both closed", func(p TilePos) bool { return (p.Y > land.Y+6 || p.X > land.X) && wayOut(t, w, p) })
 
+		// The road ends where it is closed, and there is only grass on the near side.
+		was := slices.Clone(w.Terrain.Data)
+		for i, b := range w.Terrain.Data {
+			if p := w.Terrain.Tile(i); b == TerrainDirt && p.Y > land.Y+6 && p.X > land.X+7 {
+				w.Terrain.Data[i] = TerrainLightGrass
+			}
+		}
+		comes("closed, and no street", func(p TilePos) bool { return wayOut(t, w, p) })
+		w.Terrain.Data = was
+
 		// Whoever comes home from Beverly stands at its sign.
 		home := &Actor{ID: "home", HomeStructureID: "tavern"}
 		if at, ok := arrivalPlace(w, home, beverlyID); !ok || at.Chebyshev(w.VillageObjects["post1"].Pos.Tile()) != 1 {
 			t.Errorf("he comes home at %v, %v", at, ok)
+		}
+	})
+}
+
+// A closed road at the very edge does not hide an open one on the same side.
+func TestAnOpenRoadBesideAClosedOne(t *testing.T) {
+	w := blockWorld(t)
+	land := w.Terrain.Where()
+	for d := range 12 {
+		paint(w, 30, land.Y+d, TerrainDirt)
+		for y := range 3 {
+			paint(w, land.X+d, y, TerrainThickWoods) // no west road
+		}
+	}
+	w.placeRoadBlockage(roadLine{First: TilePos{X: 0, Y: land.Y}, Width: 2}, RoadMire, time.Now())
+	grid, err := buildWalkGrid(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byIt := 0
+	for seed := range int64(20) {
+		at, ok := pickVisitorEdgeTileFor(w, grid, "tavern", TilePos{}, rand.New(rand.NewSource(seed)))
+		if !ok || at.X < 2 && at.X >= 0 {
+			t.Fatalf("he comes in at %v, %v", at, ok)
+		}
+		if at == (TilePos{X: 30, Y: land.Y}) {
+			byIt++
+		}
+	}
+	if byIt == 0 {
+		t.Error("nobody comes by the open road")
+	}
+}
+
+// Two roads that lie close together, each with a mire: the words are those of the right one.
+// And two roads that leave the village as one: the owner reads why the closed one stays free.
+func TestTwoRoadsCloseTogether(t *testing.T) {
+	w := blockWorld(t)
+	land := w.Terrain.Where()
+	for d := range 12 {
+		paint(w, 7, land.Y+d, TerrainDirt)
+		paint(w, 8, land.Y+d, TerrainDirt)
+	}
+	for dx := range 3 {
+		paint(w, 9+dx, land.Y+8, TerrainLightGrass)
+	}
+	w.VillageObjects["post2"].Pos = TilePos{X: 10, Y: land.Y + 8}.Center()
+	w.VillageObjects["post1"].LeadsTo, w.VillageObjects["post2"].LeadsTo = []string{beverlyID}, []string{ipswichID}
+	snap := func() *Snapshot {
+		return &Snapshot{Terrain: w.Terrain, Assets: w.Assets, VillageObjects: w.VillageObjects, Structures: w.Structures, KnownVillages: w.KnownVillages, BlockedRoads: w.BlockedRoads}
+	}
+	w.KnownVillages = map[string]KnownVillage{beverlyID: {Name: "Beverly"}, ipswichID: {Name: "Ipswich"}}
+	w.placeRoadBlockage(roadLine{First: TilePos{X: 0, Y: land.Y + 6}, Width: 1}, RoadMire, time.Now())
+	w.placeRoadBlockage(roadLine{First: TilePos{X: 7, Y: land.Y + 6}, Width: 2}, RoadMire, time.Now())
+	w.settleRoadBlockages(time.Now())
+	if got := lies(w); len(got) != 2 || len(w.BlockedRoads) != 2 {
+		t.Fatalf("on the roads lies %q, %v", got, w.BlockedRoads)
+	}
+	for x, name := range map[int]string{0: "Beverly", 7: "Ipswich", 8: "Ipswich"} {
+		if got := snap().BehindClosedRoad(TilePos{X: x, Y: land.Y + 2}); !strings.HasPrefix(got, "The "+name+" road is impassable.") {
+			t.Errorf("at x %d: %q", x, got)
+		}
+	}
+	// The second road joins the first behind its narrow place, and is open.
+	for y := land.Y + 5; y < land.Y+12; y++ {
+		paint(w, 7, y, TerrainThickWoods)
+		paint(w, 8, y, TerrainThickWoods)
+	}
+	for x := range 7 {
+		paint(w, x, land.Y+3, TerrainDirt)
+	}
+	for y := range 3 {
+		paint(w, 0, land.Y+y, TerrainDirt)
+		paint(w, 1, land.Y+y, TerrainThickWoods)
+	}
+	w.KnownVillages = map[string]KnownVillage{beverlyID: {Name: "Beverly"}, ipswichID: {Name: "Ipswich", Open: true}}
+	if why := snap().RoadCannotClose(w.VillageObjects["post1"]); why != "" {
+		t.Errorf("it can be closed farther out: %q", why)
+	}
+	for y := range 3 { // now the first road is four tiles wide there
+		for x := -2; x < 2; x++ {
+			paint(w, x, land.Y+y, TerrainDirt)
+		}
+	}
+	if why := snap().RoadCannotClose(w.VillageObjects["post1"]); !strings.Contains(why, "another road, which is open") {
+		t.Errorf("the owner reads %q", why)
+	}
+}
+
+// Two parts of the village whose only way to each other is the narrow place itself: closing
+// it would part them, so nothing lies there.
+func TestAClosedRoadDoesNotPartTheVillage(t *testing.T) {
+	w := blockWorld(t)
+	land := w.Terrain.Where()
+	// Both sides of the narrow place are open to a part of their own, and the parts are kept
+	// from each other by water. Its south side is woods.
+	for y := land.Y + 7; y < land.Y+land.H; y++ {
+		paint(w, 0, y, TerrainDeepWater)
+		paint(w, 1, y, TerrainDeepWater)
+	}
+	for x := land.X; x < land.X+land.W; x++ {
+		paint(w, x, land.Y+5, TerrainThickWoods)
+		if x != 0 {
+			paint(w, x, land.Y+6, TerrainLightGrass)
+			if x != 1 {
+				paint(w, x, land.Y+7, TerrainLightGrass)
+			}
+		}
+	}
+	paint(w, 0, land.Y+5, TerrainDirt)
+	paint(w, 1, land.Y+5, TerrainThickWoods)
+	ground, err := newRoadGround(w.Terrain, w.Assets, w.VillageObjects, w.Structures)
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := &roadEnd{tiles: []TilePos{{X: 0, Y: land.Y}, {X: 1, Y: land.Y}}}
+	if _, ok := ground.closes(roadLine{First: TilePos{X: 0, Y: land.Y + 6}, Width: 1}, end, nil); ok {
+		t.Error("the west cannot get to the east any more")
+	}
+	if _, ok := ground.closes(roadLine{First: TilePos{X: 0, Y: land.Y + 5}, Width: 1}, end, nil); !ok {
+		t.Error("one tile farther out it parts nobody")
+	}
+}
+
+// One road opens for the first time in the moment in which the sign of another one closes.
+func TestOneRoadOpensAndAnotherCloses(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := blockWorld(t)
+		land := w.Terrain.Where()
+		closeRoad(t, w, "post2", ipswichID, "Ipswich") // the snow is there now
+		w.removeRoadBlockage(w.VillageObjects[func() VillageObjectID {
+			for id, o := range w.VillageObjects {
+				if o.RoadBlockage() != "" {
+					return id
+				}
+			}
+			return ""
+		}()], time.Now())
+		leadTo(t, w, "post1", beverlyID)
+		w.KnownVillages = map[string]KnownVillage{beverlyID: {Name: "Beverly", NoRoad: true}, ipswichID: {Name: "Ipswich", Open: true}}
+		w.settleRoadBlockages(time.Now())
+		liesNow(t, w, "before", fmt.Sprintf("growth 0,%d 1 wide", land.Y+6))
+		w.KnownVillages = map[string]KnownVillage{beverlyID: {Name: "Beverly", Open: true}, ipswichID: {Name: "Ipswich"}}
+		w.settleRoadBlockages(time.Now())
+		stumps := 0
+		for _, o := range w.VillageObjects {
+			if o.AssetID == RoadCutGrowthAssetID {
+				stumps++
+			}
+		}
+		if got := lies(w); len(got) != 1 || !strings.HasPrefix(got[0], "snowdrift -") || stumps != 2 {
+			t.Errorf("on the roads lies %q, with %d stumps", got, stumps)
 		}
 	})
 }

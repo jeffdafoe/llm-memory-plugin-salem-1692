@@ -320,13 +320,17 @@ func (g *roadGround) closes(l roadLine, end *roadEnd, open map[TilePos]bool) (be
 			return nil, false
 		}
 	}
-	// On its near side is the village, and no pocket in which somebody would be caught.
+	// On its near side is the village, and all of it: no pocket in which somebody would be
+	// caught, and no two parts whose only way to each other goes over this line.
 	near := g.near(l, behind)
 	if len(near) == 0 {
 		return nil, false
 	}
-	for _, p := range near {
-		if _, whole := flood([]TilePos{p}, mostBehind, walk); whole {
+	if _, whole := flood(near[:1], mostBehind, walk); whole {
+		return nil, false
+	}
+	for _, p := range near[1:] {
+		if FindPathBlocking(g.grid, near[0], p, l.tiles()) == nil {
 			return nil, false
 		}
 	}
@@ -480,6 +484,21 @@ func (w *World) loadBlockedRoads() {
 // MUST be called from inside a Command.Fn.
 func (w *World) settleRoadBlockages(now time.Time) {
 	ground, ends, open, closed, bare, left := w.matchRoadBlockages()
+	// What lies on a road that has opened goes, and no other road gets it.
+	var over []*VillageObject
+	left = slices.DeleteFunc(left, func(o *VillageObject) bool {
+		opened := slices.ContainsFunc(ends, func(e *roadEnd) bool {
+			if e.shut(w.KnownVillages) {
+				return false
+			}
+			_, ok := ground.closes(lineOf(o), e, nil)
+			return ok
+		})
+		if opened {
+			over = append(over, o)
+		}
+		return opened
+	})
 	for _, e := range bare {
 		line, behind, ok := ground.place(e, open)
 		if !ok {
@@ -503,25 +522,16 @@ func (w *World) settleRoadBlockages(now time.Time) {
 		if !w.placeRoadBlockage(line, kind, now) {
 			continue
 		}
+		w.removeStumps(line, behind, now)
 		closed[e] = closedRoad{line: line, kind: kind, behind: behind}
 		log.Printf("sim/roads: %s lies on the %s now, at tile (%d,%d), %d wide", kind, e.signs[0].DisplayName, line.First.X, line.First.Y, line.Width)
 	}
-	for _, o := range left {
+	for _, o := range append(left, over...) {
 		w.removeRoadBlockage(o, now)
 		log.Printf("sim/roads: the %s at tile (%d,%d) is gone", o.RoadBlockage(), o.Pos.Tile().X, o.Pos.Tile().Y)
-		if o.RoadBlockage() != RoadGrowth {
-			continue
-		}
 		// The road has opened for the first time, so somebody has cut a way through. For any
 		// other reason, such as a sign that is gone, there was no such work.
-		opened := func(e *roadEnd) bool {
-			if e.shut(w.KnownVillages) {
-				return false
-			}
-			_, ok := ground.closes(lineOf(o), e, nil)
-			return ok
-		}
-		if slices.ContainsFunc(ends, opened) {
+		if o.RoadBlockage() == RoadGrowth && slices.Contains(over, o) {
 			w.leaveStumps(lineOf(o), now)
 		}
 	}
@@ -563,15 +573,6 @@ func (w *World) placeRoadBlockage(l roadLine, kind RoadBlockKind, now time.Time)
 		log.Printf("sim/roads: the catalog has no %s for a road that is %d wide (asset %s)", kind, l.Width, id)
 		return false
 	}
-	var stumps []VillageObjectID
-	for _, o := range w.VillageObjects {
-		if o != nil && o.AssetID == RoadCutGrowthAssetID && o.Pos.Tile().Chebyshev(l.anchor()) <= noteAtEdge {
-			stumps = append(stumps, o.ID)
-		}
-	}
-	for _, id := range stumps {
-		w.removeRoadThing(id, now)
-	}
 	placeVillageObject(w, id, asset, l.anchor().Center(), "", "", asset.DefaultState)
 	return true
 }
@@ -582,6 +583,24 @@ func (w *World) removeRoadBlockage(o *VillageObject, now time.Time) { w.removeRo
 func (w *World) removeRoadThing(id VillageObjectID, now time.Time) {
 	for _, gone := range deleteObjectCascade(w, id) {
 		w.emit(&VillageObjectDeleted{ObjectID: gone, At: now})
+	}
+}
+
+// removeStumps takes away the stumps beside a road that is closed again.
+func (w *World) removeStumps(l roadLine, behind map[TilePos]bool, now time.Time) {
+	on := l.tiles()
+	var stumps []VillageObjectID
+	for _, o := range w.VillageObjects {
+		if o != nil && o.AssetID == RoadCutGrowthAssetID && slices.ContainsFunc(cardinalSteps[:], func(d TilePos) bool {
+			p := o.Pos.Tile()
+			p = TilePos{X: p.X + d.X, Y: p.Y + d.Y}
+			return behind[p] || slices.Contains(on, p)
+		}) {
+			stumps = append(stumps, o.ID)
+		}
+	}
+	for _, id := range stumps {
+		w.removeRoadThing(id, now)
 	}
 }
 
@@ -749,6 +768,24 @@ func (w *World) leaveAnotherWay(a *Actor, now time.Time) {
 	}
 }
 
+// besideClosedRoads is the tiles in front of what lies on the roads, on both of its sides.
+func besideClosedRoads(w *World, grid *WalkGrid) []TilePos {
+	beside := map[TilePos]bool{}
+	for _, o := range w.VillageObjects {
+		if o.RoadBlockage() == "" {
+			continue
+		}
+		for _, p := range lineOf(o).tiles() {
+			for _, d := range cardinalSteps {
+				if n := (TilePos{X: p.X + d.X, Y: p.Y + d.Y}); grid.CanWalk(n.X, n.Y) {
+					beside[n] = true
+				}
+			}
+		}
+	}
+	return sortedTiles(beside)
+}
+
 // blockedRoadTiles is the tiles on which something lies, for the roads from north to south
 // and for those from west to east.
 func blockedRoadTiles(w *World) (northSouth, westEast map[TilePos]bool) {
@@ -784,21 +821,24 @@ func (s *Snapshot) BehindClosedRoad(to TilePos) string {
 	if err != nil {
 		return ""
 	}
-	piece, whole := flood([]TilePos{to}, mostBehind, func(p TilePos) bool { return grid.CanWalk(p.X, p.Y) })
-	if !whole {
-		return "" // the village
-	}
+	ends, _ := roadEndsOf(s.Terrain, RoadSigns(s.VillageObjects))
 	for _, o := range blockages {
-		at := slices.ContainsFunc(lineOf(o).tiles(), func(p TilePos) bool {
-			return p == to || slices.ContainsFunc(cardinalSteps[:], func(d TilePos) bool { return piece[TilePos{X: p.X + d.X, Y: p.Y + d.Y}] })
-		})
-		if !at {
+		// What it shuts off: its own tiles, and the small piece of land that it touches.
+		shut := map[TilePos]bool{}
+		for _, p := range lineOf(o).tiles() {
+			shut[p] = true
+			for _, d := range cardinalSteps {
+				piece, whole := flood([]TilePos{{X: p.X + d.X, Y: p.Y + d.Y}}, mostBehind, func(p TilePos) bool { return grid.CanWalk(p.X, p.Y) })
+				if whole {
+					maps.Copy(shut, piece)
+				}
+			}
+		}
+		if !shut[to] {
 			continue
 		}
-		for _, sign := range RoadSigns(s.VillageObjects) {
-			if s.BlockedRoads[sign.ID] == o.RoadBlockage() && sign.Pos.Tile().Chebyshev(o.Pos.Tile()) <= 2*noteAtEdge {
-				return s.roadWords(sign)
-			}
+		if i := slices.IndexFunc(ends, func(e *roadEnd) bool { return shut[e.tiles[0]] }); i >= 0 {
+			return s.roadWords(ends[i].signs[0])
 		}
 	}
 	return ""
@@ -810,19 +850,31 @@ func (s *Snapshot) RoadCannotClose(sign *VillageObject) string {
 	if !s.Terrain.Whole() {
 		return ""
 	}
-	ends, far := roadEndsOf(s.Terrain, []*VillageObject{sign})
-	if len(far) > 0 {
+	ends, far := roadEndsOf(s.Terrain, RoadSigns(s.VillageObjects))
+	if slices.Contains(far, sign) {
 		return fmt.Sprintf("This road cannot be closed off: no road leaves the map within %d tiles of this sign.", noteAtEdge)
 	}
+	i := slices.IndexFunc(ends, func(e *roadEnd) bool { return slices.Contains(e.signs, sign) })
 	ground, err := newRoadGround(s.Terrain, s.Assets, s.VillageObjects, s.Structures)
-	if err != nil {
+	if err != nil || i < 0 {
 		return ""
 	}
-	if reached, whole := flood(ends[0].tiles, mostBehind, func(p TilePos) bool { return ground.grid.CanWalk(p.X, p.Y) }); whole && len(reached) <= mostBehind {
+	end, open := ends[i], map[TilePos]bool{}
+	for _, e := range ends {
+		if e != end && !e.shut(s.KnownVillages) {
+			for _, p := range e.tiles {
+				open[p] = true
+			}
+		}
+	}
+	if reached, whole := flood(end.tiles, mostBehind, func(p TilePos) bool { return ground.grid.CanWalk(p.X, p.Y) }); whole && len(reached) <= mostBehind {
 		return "" // it is closed off as it is
 	}
-	if _, _, ok := ground.place(ends[0], nil); ok {
+	if _, _, ok := ground.place(end, open); ok {
 		return ""
+	}
+	if _, _, ok := ground.place(end, nil); ok {
+		return "This road cannot be closed off now: the only narrow place on it is also the way to another road, which is open."
 	}
 	return fmt.Sprintf("This road cannot be closed off: people could walk around whatever lies on it, or would be shut off from something. "+
 		"Between the sign and the edge of the map it needs a place at most %d tiles wide, with thick woods, water or fences on both sides.", widestBlockage)

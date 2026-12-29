@@ -2507,7 +2507,7 @@ func pickVisitorEdgeTileFor(w *World, grid *WalkGrid, sid StructureID, anchorTil
 // pickVisitorEdgeTile, for which reaches reports a path.
 //
 // While something lies on a road (road_blockage.go), it takes another road first: a side of
-// the map is given up where the sweep comes to a closed road. If there is no other road, it
+// the map is given up at the depth at which a closed road lies. If there is no other road, it
 // sweeps again as if nothing had been said, and finds the near side of a closed one.
 func pickEdgeTileReaching(w *World, grid *WalkGrid, r *rand.Rand, reaches func(GridPoint) bool) (Position, bool) {
 	if !w.Terrain.Whole() {
@@ -2536,16 +2536,15 @@ func pickEdgeTileReaching(w *World, grid *WalkGrid, r *rand.Rand, reaches func(G
 	sweep := func(e edgeMap, closed map[TilePos]bool) (Position, bool) {
 		for depth := 0; depth < VisitorEdgeScanMaxDepth; depth++ {
 			var candidates []GridPoint
+			last := false
 			for along := 0; along < e.alongLen; along++ {
 				p := e.coord(depth, along)
-				if closed[p] {
-					return Position{}, false
-				}
+				last = last || closed[p]
 				if b, ok := w.Terrain.At(p.X, p.Y); ok && isRoadByte(b) {
 					candidates = append(candidates, p)
 				}
 			}
-			if len(candidates) == 0 {
+			if len(candidates) == 0 && !last {
 				continue
 			}
 			r.Shuffle(len(candidates), func(i, j int) { candidates[i], candidates[j] = candidates[j], candidates[i] })
@@ -2556,6 +2555,9 @@ func pickEdgeTileReaching(w *World, grid *WalkGrid, r *rand.Rand, reaches func(G
 				if reaches(c) {
 					return Position{X: c.X, Y: c.Y}, true
 				}
+			}
+			if last {
+				return Position{}, false // farther in are the streets, and no road from outside
 			}
 		}
 		return Position{}, false
@@ -2574,6 +2576,14 @@ func pickEdgeTileReaching(w *World, grid *WalkGrid, r *rand.Rand, reaches func(G
 		for _, e := range edges {
 			if at, ok := sweep(e, nil); ok {
 				return at, true
+			}
+		}
+		// The road ends where it is closed, and there is only grass on the near side.
+		beside := besideClosedRoads(w, grid)
+		r.Shuffle(len(beside), func(i, j int) { beside[i], beside[j] = beside[j], beside[i] })
+		for _, p := range beside {
+			if reaches(p) {
+				return p, true
 			}
 		}
 	}
