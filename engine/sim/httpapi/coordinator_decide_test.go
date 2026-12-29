@@ -107,6 +107,7 @@ func TestAnAdminDecidesAboutARequest(t *testing.T) {
 	is(editor, `{"code":"`+beverly+`"}`, http.StatusUnprocessableEntity, "approve")
 	is(editor, `{"code":"`+beverly+`","approve":null}`, http.StatusUnprocessableEntity, "approve")
 	is(editor, `{"code":"x","approve":true}`, http.StatusUnprocessableEntity, "code")
+	is(editor, `{"code":"`+beverly+`","approve":true,"known":"`+strings.Repeat("ä", 40)+`"}`, http.StatusUnprocessableEntity, "known")
 	if len(decided) != 0 {
 		t.Fatalf("%+v", <-decided)
 	}

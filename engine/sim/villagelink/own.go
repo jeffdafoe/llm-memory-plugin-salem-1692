@@ -26,6 +26,8 @@ var (
 	ErrNoAnswer = errors.New("the coordinator has not answered. Look at the list again before you decide once more")
 	// ErrNoCode is for something that cannot be a code.
 	ErrNoCode = errors.New("a code is like K7QM-2XRD")
+	// ErrNoKnown: the coordinator would end the connection for it.
+	ErrNoKnown = errors.New("known must be that of the request in the list")
 )
 
 // ErrProblem: the coordinator has not done it. The words are its own.
@@ -131,9 +133,13 @@ func (l *Link) decided(s *session, d wire.Decided) {
 // seen it, or nil for that of the list now. by is the admin who says so. It waits
 // for the answer of the coordinator. When ctx ends before the decision is on its way, the error is that of ctx.
 func (l *Link) Decide(ctx context.Context, code string, approve bool, known *string, by string) error {
-	code = strings.ToUpper(strings.TrimSpace(code))
+	// No code has the letters O, I and L, so somebody who types one means a digit.
+	code = strings.NewReplacer("O", "0", "I", "1", "L", "1").Replace(strings.ToUpper(strings.TrimSpace(code)))
 	if !requestCode.MatchString(code) {
 		return ErrNoCode
+	}
+	if known != nil && !knownShape.MatchString(*known) {
+		return ErrNoKnown
 	}
 	if by = Clean(by, maxWord); by == "" {
 		by = "somebody"
@@ -153,7 +159,7 @@ func (l *Link) Decide(ctx context.Context, code string, approve bool, known *str
 		l.mu.Unlock()
 	}
 	if known != nil {
-		d.Known = Clean(*known, maxWord)
+		d.Known = *known
 	}
 	if s == nil {
 		return ErrNotOwn

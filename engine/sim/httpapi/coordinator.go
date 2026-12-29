@@ -344,6 +344,8 @@ func writeCoordinatorError(w http.ResponseWriter, err error) {
 		body["away"], body["guests"] = travelers.Away, travelers.Guests
 	case errors.Is(err, villagelink.ErrNoCode):
 		is(http.StatusUnprocessableEntity, "code")
+	case errors.Is(err, villagelink.ErrNoKnown):
+		is(http.StatusUnprocessableEntity, "known")
 	case errors.Is(err, villagelink.ErrNotOwn):
 		is(http.StatusConflict, "not_own")
 	case errors.As(err, &problem):

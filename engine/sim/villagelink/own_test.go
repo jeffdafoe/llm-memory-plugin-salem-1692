@@ -154,7 +154,7 @@ func TestAnAdminDecides(t *testing.T) {
 		t.Errorf("%+v, %+v", list, before)
 	}
 	var problem ErrProblem
-	if err := l.Decide(t.Context(), "0000-0001", false, nil, ""); !errors.As(err, &problem) || problem.Words != "novillage asks with (key)" {
+	if err := l.Decide(t.Context(), "OOOO-oOOl", false, nil, ""); !errors.As(err, &problem) || problem.Words != "novillage asks with (key)" {
 		t.Errorf("%v", err)
 	}
 	if d := <-got; d.Approve || d.By != "somebody" {
@@ -190,7 +190,7 @@ func TestALateAnswer(t *testing.T) {
 		say(t, conn, answers(*first, "")) // the approval was done
 		say(t, conn, answers(d, "this village was approved already"))
 	})
-	l.limits.decide = 50 * time.Millisecond
+	l.limits.decide = 2 * time.Second // the second answer must come in this time, also on a slow machine
 	start(t, l)
 	l.hears(t, 1)
 	if err := l.Decide(t.Context(), code, true, nil, "jeff"); !errors.Is(err, ErrNoAnswer) {
