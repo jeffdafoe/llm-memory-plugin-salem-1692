@@ -115,7 +115,7 @@ type Report struct {
 
 // RestoreWait is how long the roads of a restored village stay shut after it was last
 // connected. By then every guest that it had sent out is out of the other village, because
-// the lease that it gave him is over by then.
+// the lease that it gave him is over.
 const RestoreWait = 15 * time.Minute
 
 // ReportCost is what a new report counts in the allowance. Each one can shut or open roads,
