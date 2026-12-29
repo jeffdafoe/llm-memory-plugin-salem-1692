@@ -193,6 +193,14 @@ def shoots(kind=0, sway=0.0):
     return f
 
 
+def breeze(kind=0):
+    return [(shoots(kind, s), 260) for s in (0.0, 1.0, 1.6, 1.0, 0.0, -0.6)]
+
+
+def shoots_shake(kind=0):
+    return [(shoots(kind, s), 70) for s in (0.0, 2.0, 0.0, -2.0)]
+
+
 def pulled(kind=0):
     """A crow was here. It leaves the green part, which it does not like."""
     f = {}
@@ -263,6 +271,10 @@ def shock(kind=0, sway=0.0):
     if kind == 1:
         _pumpkin(f, MID + 13, 58)
     return {q: c for q, c in f.items() if q[1] < 64}
+
+
+def shock_shakes(kind=0):
+    return [(shock(kind, s), 70) for s in (0.0, 2.0, 0.0, -2.0)]
 
 
 def fallen(kind=0):
