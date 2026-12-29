@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS history ( -- what was done, by whom
 	action  text NOT NULL,
 	about   text NOT NULL
 );
-CREATE INDEX IF NOT EXISTS history_at ON history (at);` + diarySchema + wishSchema + mapSchema
+CREATE INDEX IF NOT EXISTS history_at ON history (at);` + diarySchema + wishSchema + mapSchema + joinSchema
 
 // The channels of PostgreSQL's NOTIFY. A command says "changed", and the service answers
 // "applied" when it works with the change. Both carry the stamp of the change.
@@ -84,6 +84,12 @@ type VillageRow struct {
 	Address   string
 	KeyHash   []byte // nil: no valid key
 	VillageID string // "" until its first connection
+	// KeyBefore is the last key that ended: it was revoked or replaced, or the database was
+	// restored. Whoever comes with it is told so, or can ask again (requests.go).
+	KeyBefore []byte
+	RevokedAt *time.Time // nil: not revoked
+	// Own is the village on the coordinator's own server.
+	Own bool
 	LastRun
 }
 
@@ -100,6 +106,9 @@ type Tables struct {
 	Roads    []RoadRow
 	Wishes   []WishRow
 	Parted   []PairRow
+	Declined []DeclinedRow
+	// CodeSecret is what the codes of the requests are made with.
+	CodeSecret string
 }
 
 // RefusedError is a change that the rules do not allow. Its text is for the person who
@@ -133,7 +142,10 @@ func OpenStore(ctx context.Context, pool *pgxpool.Pool, stateDir string) (*Store
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1543)`); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, schema)
+		if _, err := tx.Exec(ctx, schema); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE state SET code_secret = $1 WHERE code_secret = ''`, wire.Random(32))
 		return err
 	})
 	if err != nil {
@@ -171,12 +183,17 @@ func (s *Store) locked(ctx context.Context, fn func(tx pgx.Tx, stamp string) err
 		if _, err := check(tx); err != nil || !differs {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE village SET key_hash = NULL WHERE key_hash IS NOT NULL`)
+		tag, err := tx.Exec(ctx, `UPDATE village SET key_before = key_hash, key_hash = NULL WHERE key_hash IS NOT NULL`)
 		if err != nil {
 			return err
 		}
+		// The saves of the villages that the database knows are old too, so it could not tell a
+		// village that was restored together with it (restored.go).
+		if _, err := tx.Exec(ctx, `UPDATE last_run SET hold = greatest(hold, now() + make_interval(secs => $1))`, wire.RestoreWait.Seconds()); err != nil {
+			return err
+		}
 		if n := tag.RowsAffected(); n > 0 {
-			log.Printf("coordinator: THE DATABASE IS NOT THE ONE OF THE LAST CHANGE (a restored backup?). The keys of %d villages are invalid now. Look at the villages and roads with `list`, then make new keys with `rekey`", n)
+			log.Printf("coordinator: THE DATABASE IS NOT THE ONE OF THE LAST CHANGE (a restored backup?). The keys of %d villages are invalid now. Look at the villages and roads with `list`. Villages that ask again by themselves are in `requests`, and `approve --all-known` lets them in. All others need a new key by `rekey`", n)
 		}
 		_, err = s.newStamp(ctx, tx)
 		return err
@@ -261,7 +278,10 @@ func (s *Store) Load(ctx context.Context) (Tables, error) {
 	var t Tables
 	err := s.locked(ctx, func(tx pgx.Tx, stamp string) error {
 		t = Tables{Stamp: stamp}
-		rows, err := tx.Query(ctx, `SELECT id, name, address, key_hash, coalesce(village_id::text, ''),
+		if err := tx.QueryRow(ctx, `SELECT code_secret FROM state`).Scan(&t.CodeSecret); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT id, name, address, key_hash, coalesce(village_id::text, ''), key_before, revoked_at, own,
 			coalesce(run, ''), coalesce(save, 0), coalesce(seen, 'epoch'), coalesce(hold, 'epoch')
 			FROM village LEFT JOIN last_run ON village = village.id ORDER BY lower(name)`)
 		if err != nil {
@@ -274,6 +294,9 @@ func (s *Store) Load(ctx context.Context) (Tables, error) {
 			return err
 		}
 		if t.Roads, err = pgx.CollectRows(rows, pgx.RowToStructByPos[RoadRow]); err != nil {
+			return err
+		}
+		if err := t.loadDeclined(ctx, tx); err != nil {
 			return err
 		}
 		return t.loadWishes(ctx, tx)
@@ -317,7 +340,7 @@ func (s *Store) Rekey(ctx context.Context, name string) (key, stamp string, err 
 	if err != nil {
 		return "", "", err
 	}
-	stamp, err = s.update(ctx, "rekey", name, `UPDATE village SET key_hash = $2 WHERE name_key = $1 RETURNING name`, hash)
+	stamp, err = s.update(ctx, "rekey", name, `UPDATE village SET key_before = coalesce(key_hash, key_before), key_hash = $2, revoked_at = NULL WHERE name_key = $1 RETURNING name`, hash)
 	return key, stamp, err
 }
 
@@ -326,7 +349,7 @@ func (s *Store) Rekey(ctx context.Context, name string) (key, stamp string, err 
 func (s *Store) Revoke(ctx context.Context, name string) (string, error) {
 	return s.change(ctx, "revoke", func(tx pgx.Tx) (about string, err error) {
 		var row int64
-		err = tx.QueryRow(ctx, `UPDATE village SET key_hash = NULL WHERE name_key = $1 RETURNING id, name`, villagename.Key(name)).Scan(&row, &about)
+		err = tx.QueryRow(ctx, `UPDATE village SET key_before = coalesce(key_hash, key_before), key_hash = NULL, revoked_at = now() WHERE name_key = $1 RETURNING id, name`, villagename.Key(name)).Scan(&row, &about)
 		if err != nil {
 			return "", noVillage(err, name)
 		}

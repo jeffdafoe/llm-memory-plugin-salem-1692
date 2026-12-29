@@ -118,7 +118,7 @@ func TestCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, line := range []string{
-		`(?m)^Beverly +none +never connected +https://beverly.example.com +not connected$`,
+		`(?m)^Beverly +revoked +never connected +https://beverly.example.com +not connected$`,
 		`(?m)^Salem +valid +never connected +https://village.example.com +not connected$`,
 		`(?m)^Salem - Beverly +by command$`,
 	} {
@@ -128,6 +128,18 @@ func TestCommands(t *testing.T) {
 	}
 	if regexp.MustCompile(`[0-9a-f]{32}`).MatchString(out) {
 		t.Errorf("a key or a hash in\n%s", out)
+	}
+
+	// Nobody asks to join here. What the requests do is in requests_test.go of the package.
+	for line, want := range map[string]string{"requests": "CODE", "approve --all-known": "--yes", "approve --all-known --yes": "Approved: 0", "own Salem": "Done"} {
+		if out, err := do(line); err != nil || !strings.Contains(out, want) {
+			t.Errorf("%s: %v, %s", line, err, out)
+		}
+	}
+	for _, line := range []string{"approve 0000-0000", "refuse 0000-0000"} {
+		if _, err := do(line); err == nil || !strings.Contains(err.Error(), "no village asks with this code") {
+			t.Errorf("%s: %v", line, err)
+		}
 	}
 
 	env["SUDO_USER"] = "goody"
@@ -165,7 +177,7 @@ func TestCommands(t *testing.T) {
 		}
 	}
 
-	for _, line := range []string{"history all", "", "invite Lynn", "road mend Salem Beverly", "road join Salem", "revoke Lynn", "drop Salem"} {
+	for _, line := range []string{"history all", "", "invite Lynn", "road mend Salem Beverly", "road join Salem", "revoke Lynn", "drop Salem", "own Lynn", "approve", "approve --all-known no", "refuse --all-known --yes"} {
 		if _, err := do(line); err == nil {
 			t.Errorf("%q was accepted", line)
 		}

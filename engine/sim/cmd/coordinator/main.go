@@ -1,5 +1,5 @@
 // Command coordinator connects villages (LLM-1543): `coordinator serve` is the service,
-// and the other commands change who is invited. Package coordinator says how it works.
+// and the other commands change who may connect. Package coordinator says how it works.
 //
 // The commands run on the server, as the user of the service; the deploy installs
 // `salem-coordinator`, which does that (roles/coordinator). The umbilical can do the same
@@ -34,7 +34,14 @@ import (
 
 const usage = `usage:
   list                      show the villages and roads
-  invite NAME ADDRESS       invite a village, for example: invite Beverly https://village.example.com
+  requests                  show the villages that ask to join
+  approve CODE              let the village in that shows this code to its owner
+  approve --all-known       show the villages that come back after a restored database
+  approve --all-known --yes let all of them in
+  refuse CODE               refuse a village
+  own NAME                  say which village is the one on this server
+  invite NAME ADDRESS       let a village in that has not asked, with a key for its owner,
+                            for example: invite Beverly https://village.example.com
   rekey NAME                give a village a new key; the old one ends at once
   revoke NAME               end the key of a village; its roads become impassable
   address NAME ADDRESS      change the address where a village is played
@@ -49,6 +56,8 @@ const usage = `usage:
 // change.
 const confirmWait = 5 * time.Second
 
+const allKnown = "--all-known"
+
 func main() {
 	log.SetOutput(linelog.NewWriter(os.Stderr))
 	// The context ends at Ctrl-C and at `systemctl stop`.
@@ -62,8 +71,9 @@ func main() {
 
 func run(ctx context.Context, args []string, env func(string) string, out io.Writer) error {
 	// The number of words of each command, with its own name.
-	words := map[string]int{"list": 1, "serve": 1, "history": 1, "events": 1, "invite": 3, "rekey": 2, "revoke": 2, "address": 3, "road": 4}
-	if len(args) == 0 || words[args[0]] != len(args) {
+	words := map[string]int{"requests": 1, "approve": 2, "refuse": 2, "own": 2, "list": 1, "serve": 1, "history": 1, "events": 1, "invite": 3, "rekey": 2, "revoke": 2, "address": 3, "road": 4}
+	all := len(args) == 3 && args[0] == "approve" && args[1] == allKnown && args[2] == "--yes"
+	if !all && (len(args) == 0 || words[args[0]] != len(args)) {
 		fmt.Fprint(out, usage)
 		return errors.New("nothing was done")
 	}
@@ -89,11 +99,31 @@ func run(ctx context.Context, args []string, env func(string) string, out io.Wri
 		return history(ctx, store, out)
 	case "events":
 		return events(ctx, store, out)
+	case "requests":
+		return requests(ctx, store, "", out)
 	}
 
 	// All others change something. sudo says who called it.
 	if user := env("SUDO_USER"); user != "" {
 		store = store.As(coordinator.Actor{Name: "the server (" + user + ")"})
+	}
+	switch {
+	case all:
+		names, err := store.ApproveKnown(ctx)
+		fmt.Fprintf(out, "Approved: %d %s\n", len(names), strings.Join(names, ", "))
+		return err
+	case args[0] == "approve" && args[1] == allKnown:
+		if err := requests(ctx, store, "same_key", out); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "\nThese come with the key from before the database was restored. If you have revoked one of\nthem since that backup, refuse it by its code first. Then: approve --all-known --yes")
+		return nil
+	case args[0] == "approve" || args[0] == "refuse":
+		live, err := store.Decide(ctx, args[1], args[0] == "approve")
+		if err != nil {
+			return err
+		}
+		return confirmed(live, out)
 	}
 	var key string
 	live, err := store.Confirm(ctx, confirmWait, func() (stamp string, err error) {
@@ -104,6 +134,8 @@ func run(ctx context.Context, args []string, env func(string) string, out io.Wri
 			key, stamp, err = store.Rekey(ctx, args[1])
 		case "revoke":
 			stamp, err = store.Revoke(ctx, args[1])
+		case "own":
+			stamp, err = store.SetOwn(ctx, args[1])
 		case "address":
 			stamp, err = store.SetAddress(ctx, args[1], args[2])
 		case "road":
@@ -125,6 +157,10 @@ func run(ctx context.Context, args []string, env func(string) string, out io.Wri
 		fmt.Fprintf(out, "The owner of the village puts these two lines into infrastructure/local-secrets.yml and\ndeploys. The key is not shown again. Send it on a way that nobody else can read.\n\ncoordinator_url: %q\ncoordinator_key: %q\n\n",
 			env("COORDINATOR_PUBLIC_URL"), key)
 	}
+	return confirmed(live, out)
+}
+
+func confirmed(live bool, out io.Writer) error {
 	if live {
 		fmt.Fprintln(out, "Done. The coordinator works with it now.")
 		return nil
@@ -149,6 +185,22 @@ func serve(ctx context.Context, store *coordinator.Store, env func(string) strin
 		return err
 	}
 	return server.Serve(ctx, listener)
+}
+
+// requests prints the villages that ask to join: all of them, or those of one kind.
+func requests(ctx context.Context, store *coordinator.Store, known string, out io.Writer) error {
+	list, err := store.Requests(ctx)
+	if err != nil {
+		return err
+	}
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "CODE\tVILLAGE\tADDRESS\tSINCE\tNOTE")
+	for _, r := range list {
+		if known == "" || r.Known == known {
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", r.Code, r.Name, r.Address, r.Since.Format(time.DateTime), r.Warning)
+		}
+	}
+	return w.Flush()
 }
 
 // history prints the oldest first, so that the last line is the last thing that was done.
@@ -242,6 +294,9 @@ func list(ctx context.Context, store *coordinator.Store, address string, out io.
 		key, id := "valid", v.VillageID
 		if v.KeyHash == nil {
 			key = "none"
+		}
+		if v.RevokedAt != nil {
+			key = "revoked"
 		}
 		if id == "" {
 			id = "never connected"

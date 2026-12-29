@@ -28,11 +28,14 @@ const (
 type sanityCheck struct {
 	name string // for wire.Refusal
 	why  func(h *hub, v *village, r wire.Report) string
+	// asker: a village that asks to join is looked at too (requests.go). It has no row yet, so
+	// v is nil then.
+	asker bool
 }
 
 // The first one that finds something is the reason that the owner reads.
 var sanityChecks = []sanityCheck{
-	{wire.NameTaken, func(h *hub, v *village, r wire.Report) string {
+	{name: wire.NameTaken, why: func(h *hub, v *village, r wire.Report) string {
 		// With all invited villages, not only those that are connected. Or two of one
 		// name could take turns.
 		for _, other := range h.villages {
@@ -42,14 +45,14 @@ var sanityChecks = []sanityCheck{
 		}
 		return ""
 	}},
-	{wire.AnotherName, func(_ *hub, v *village, r wire.Report) string {
+	{name: wire.AnotherName, why: func(_ *hub, v *village, r wire.Report) string {
 		if r.Name != v.Name {
 			return "this village was invited as " + v.Name + ", and has another name"
 		}
 		return ""
 	}},
-	{wire.Restored, (*hub).wentBack}, // before the next one, which holds for a minute after each start
-	{wire.CannotSave, func(_ *hub, _ *village, r wire.Report) string {
+	{name: wire.Restored, why: (*hub).wentBack}, // before the next one, which holds for a minute after each start
+	{name: wire.CannotSave, asker: true, why: func(_ *hub, _ *village, r wire.Report) string {
 		switch {
 		case r.FailedSaves != nil && *r.FailedSaves >= tooManyFailedSaves:
 			return "the village cannot save: its last saves failed"
@@ -58,7 +61,7 @@ var sanityChecks = []sanityCheck{
 		}
 		return ""
 	}},
-	{wire.WorldStopped, func(_ *hub, _ *village, r wire.Report) string {
+	{name: wire.WorldStopped, asker: true, why: func(_ *hub, _ *village, r wire.Report) string {
 		switch {
 		case r.WorldTimeouts != nil && *r.WorldTimeouts >= tooManyWorldTimeouts:
 			return "the world of the village does not answer"
@@ -67,6 +70,20 @@ var sanityChecks = []sanityCheck{
 		}
 		return ""
 	}},
+	{name: wire.Unreachable, why: func(_ *hub, v *village, _ wire.Report) string { return v.reach.shut }}, // reach.go
+}
+
+// insaneAsker is insane for a village that asks to join.
+func (h *hub) insaneAsker(r wire.Report) *wire.Refusal {
+	for _, check := range sanityChecks {
+		if !check.asker {
+			continue
+		}
+		if why := check.why(h, nil, r); why != "" {
+			return &wire.Refusal{Refused: check.name, Message: why}
+		}
+	}
+	return nil
 }
 
 // insane is the first reason why a village is not sane, or nil.

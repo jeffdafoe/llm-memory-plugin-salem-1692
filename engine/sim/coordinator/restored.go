@@ -23,6 +23,9 @@ import (
 // The numbers of two starts are compared, and not the numbers of two reports: an engine that
 // comes back while the coordinator is down has passed the old number when they meet again.
 //
+// When the coordinator's own database was restored, the numbers in it are old too, and tell
+// nothing. Then the roads of all villages stay shut that long (Store.locked).
+//
 // Accepted: a report comes a few seconds after the save, and the table has it a minute after
 // that. A backup from just these moments is not noticed.
 
@@ -49,8 +52,12 @@ func (h *hub) wentBack(v *village, r wire.Report) string {
 		return ""
 	}
 	// The moment and not how long it is until then: the engine logs a message that is new.
-	return fmt.Sprintf("the village has gone back in time, to before its save %d. Was it restored from a backup? Its roads can open at %s UTC",
-		last.Save, last.Hold.UTC().Format("15:04:05"))
+	opens := last.Hold.UTC().Format("15:04:05")
+	if !last.Hold.After(last.Seen.Add(wire.RestoreWait)) {
+		return fmt.Sprintf("the village has gone back in time, to before its save %d. Was it restored from a backup? Its roads can open at %s UTC", last.Save, opens)
+	}
+	// Store.locked has set it, for all villages.
+	return fmt.Sprintf("the database of the coordinator is not the one of its last change. Was it restored from a backup? The roads can open at %s UTC", opens)
 }
 
 func saysRun(r wire.Report) bool {

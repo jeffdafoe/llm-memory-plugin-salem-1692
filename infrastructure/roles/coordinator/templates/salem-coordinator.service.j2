@@ -9,13 +9,14 @@ EnvironmentFile=/etc/salem-coordinator/env
 ExecStart=/usr/local/lib/salem-coordinator/coordinator serve
 Restart=on-failure
 RestartSec=5
-# /var/lib/salem-coordinator has one file, "stamp". It shows that the database is the one
+# /var/lib/salem-coordinator has the socket for the commands, and one file, "stamp". It shows that the database is the one
 # that the coordinator last changed. After a restored backup it is not, and then all keys
 # are made invalid (engine/sim/coordinator/stamp.go). Whoever restores the whole server
 # deletes this file before the service starts.
 StateDirectory=salem-coordinator
 StateDirectoryMode=0700
-# It writes only there, and talks to nginx and PostgreSQL.
+# It writes only there. It talks to nginx and PostgreSQL, and calls the villages at their
+# addresses (reach.go).
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
