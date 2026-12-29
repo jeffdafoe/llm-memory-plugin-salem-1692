@@ -2561,7 +2561,7 @@ func paint_terrain(tile_x: int, tile_y: int, terrain_type: int) -> void:
     if ax < 0 or ax >= map_width or ay < 0 or ay >= map_height:
         return
     # Until the village's land is here, this is a made-up map (_generate_terrain).
-    if terrain_saver != null and not terrain_saver.loaded:
+    if terrain_saver != null and (not terrain_saver.loaded or terrain_saver.held):
         return
 
     if map_data[ay][ax] == terrain_type:
@@ -3012,7 +3012,7 @@ func get_dusk_minute() -> int:
 ## camera. Used by the initial load and by the zoom_settings_changed WS
 ## event when an admin retunes the values.
 func apply_zoom_floor_from_config(cfg: Dictionary) -> void:
-    var key: String = "zoom_min_admin" if Auth.can_edit else "zoom_min_regular"
+    var key: String = "zoom_min_admin" if Auth.may_edit() else "zoom_min_regular"
     var value = cfg.get(key, null)
     if value == null:
         return
@@ -3112,18 +3112,25 @@ func _load_terrain() -> void:
     http_req.accept_gzip = false
     add_child(http_req)
 
-    http_req.request_completed.connect(_on_terrain_loaded.bind(http_req, terrain_saver.version))
+    http_req.request_completed.connect(_on_terrain_loaded.bind(http_req, terrain_saver.version, terrain_saver.news_count))
     var headers: PackedStringArray = Auth.auth_headers(false)
     http_req.request(api_base + "/api/village/terrain", headers)
 
-## asked_at is the version of the land here when the request went out.
-func _on_terrain_loaded(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray, http_req: HTTPRequest, asked_at: String) -> void:
+## asked_at is the version of the land here when the request went out, and news_at how much
+## news there had been.
+func _on_terrain_loaded(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray, http_req: HTTPRequest, asked_at: String, news_at: int) -> void:
     http_req.queue_free()
 
     if not Auth.check_response(response_code):
         return
     if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
         # No saved terrain — keep the procedurally generated one
+        # But when the land that is shown is known to be the old one, nobody can paint
+        # before the new one is here (LLM-1618).
+        if not terrain_saver.loaded and terrain_saver.version != "":
+            get_tree().create_timer(terrain_saver.load_again).timeout.connect(func() -> void:
+                if not terrain_saver.loaded:
+                    _load_terrain())
         return
 
     var json = JSON.parse_string(body.get_string_from_utf8())
@@ -3154,6 +3161,11 @@ func _on_terrain_loaded(result: int, response_code: int, headers: PackedStringAr
         return
     # A save ended while this was on its way, so this can be the land from before it.
     if terrain_saver.version != asked_at:
+        _load_terrain()
+        return
+    # The land changed while this was on its way, and this can be the one from before that.
+    # Each further load needs further news, so this comes to an end.
+    if terrain_saver.news_count != news_at and terrain_saver.news != str(json.get("version", "")):
         _load_terrain()
         return
     terrain_saver.version = str(json.get("version", ""))

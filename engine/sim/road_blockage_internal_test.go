@@ -288,6 +288,36 @@ func TestABlockageFollowsTheLand(t *testing.T) {
 		if why := snap().RoadCannotClose(w.VillageObjects["post1"]); !strings.Contains(why, "no road leaves the map") {
 			t.Errorf("the owner reads %q", why)
 		}
+		// The owner is told to move that sign, and not the one in the west (LLM-1618).
+		leadTo(t, w, "post2", ipswichID)
+		if left := SignsLeftBehind(small, grown, w.VillageObjects); len(left) != 1 || left[0].ID != "post1" {
+			t.Errorf("left behind: %v", left)
+		}
+		// A sign three rows from the edge is still at the end of the road after five more rows.
+		near := *w.VillageObjects["post1"]
+		near.Pos = TilePos{X: 2, Y: land.Y + 3}.Center()
+		for rows, want := range map[int]int{5: 0, 6: 1} {
+			grown, _, err := small.Grow(SideNorth, rows, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if left := SignsLeftBehind(small, grown, map[VillageObjectID]*VillageObject{near.ID: &near}); len(left) != want {
+				t.Errorf("%d rows leave %d signs behind, want %d", rows, len(left), want)
+			}
+		}
+		// Who comes from Beverly still arrives at the sign where it stands.
+		if at, ok := arrivalPlace(w, bnActor("tavern", ""), beverlyID); !ok || at.Chebyshev(w.VillageObjects["post1"].Pos.Tile()) > 1 {
+			t.Errorf("arrives at %v %v", at, ok)
+		}
+		// The sign is moved to the road's new end, and the closed road is closed again.
+		awayDo(t, w, MoveVillageObject("post1", TilePos{X: 2}.Center().X, TilePos{Y: grown.Y + 6}.Center().Y))
+		tick(t, w)
+		if got := lies(w); !slices.Contains(got, fmt.Sprintf("growth 0,%d 2 wide", grown.Y+5)) || wayOut(t, w, TilePos{Y: grown.Y}) {
+			t.Errorf("moved to the new end: %q", got)
+		}
+		if err := landInUse(w, small.Area); err == nil || !strings.Contains(err.Error(), "Beverly road") {
+			t.Errorf("the sign is not in the way: %v", err)
+		}
 	})
 }
 
