@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"regexp"
@@ -156,7 +157,8 @@ func parseMindCall(body []byte, results bool) (MindCall, error) {
 	}
 	size = 0
 	for _, t := range c.Tools {
-		if !mindNameShape.MatchString(t.Name) || !json.Valid(t.Schema) {
+		// It was read from JSON, so it is some JSON. Only an object is a schema.
+		if !mindNameShape.MatchString(t.Name) || !bytes.HasPrefix(t.Schema, []byte("{")) {
 			return c, errMindBad
 		}
 		size += len(t.About) + len(t.Schema)

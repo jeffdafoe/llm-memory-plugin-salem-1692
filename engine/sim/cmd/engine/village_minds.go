@@ -55,6 +55,9 @@ type mindLine struct{ village, trip string }
 type mindMessage struct {
 	wire.Message
 	at time.Time
+	// ctx is that of the connection on which it came. When that has ended, nobody can get the
+	// answer any more.
+	ctx context.Context
 }
 
 func newMindKeeper(world *sim.World, link *villagelink.Link, client llm.Client, searcher llm.MemorySearcher, writer llm.MemoryWriter) (*mindKeeper, error) {
@@ -177,15 +180,14 @@ func (k *mindKeeper) called(ctx context.Context, m wire.Message) {
 		}
 		return
 	}
-	k.lines[line] = append(waits, mindMessage{m, time.Now()})
+	k.lines[line] = append(waits, mindMessage{m, time.Now(), ctx})
 	if !works {
-		k.running.Go(func() { k.work(ctx, line) })
+		k.running.Go(func() { k.work(line) })
 	}
 }
 
-// work answers the calls about one trip until none is left. When the connection ends, so does
-// ctx, and nobody can get the answers any more.
-func (k *mindKeeper) work(ctx context.Context, line mindLine) {
+// work answers the calls about one trip until none is left.
+func (k *mindKeeper) work(line mindLine) {
 	for {
 		k.mu.Lock()
 		waits := k.lines[line]
@@ -197,12 +199,12 @@ func (k *mindKeeper) work(ctx context.Context, line mindLine) {
 		m := waits[0]
 		k.lines[line] = waits[1:]
 		k.mu.Unlock()
-		k.do(ctx, m)
+		k.do(m)
 	}
 }
 
-func (k *mindKeeper) do(ctx context.Context, m mindMessage) {
-	ctx, cancel := context.WithDeadline(ctx, m.at.Add(handlers.MindBudget))
+func (k *mindKeeper) do(m mindMessage) {
+	ctx, cancel := context.WithDeadline(m.ctx, m.at.Add(handlers.MindBudget))
 	defer cancel()
 	if m.Kind == wire.MindResults {
 		k.home.Hear(ctx, m.From, m.Body)
@@ -211,6 +213,7 @@ func (k *mindKeeper) do(ctx context.Context, m mindMessage) {
 	answer := k.home.Answer(ctx, m.From, m.Body)
 	if err := k.link.Reply(m.Message, wire.MindAnswer, answer); errors.Is(err, villagelink.ErrTooBig) {
 		log.Printf("engine: an answer for a villager who is away cannot be sent: %v", err)
+		_ = k.link.Reply(m.Message, wire.MindAnswer, k.home.TooBig(answer))
 	}
 }
 

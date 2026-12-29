@@ -52,6 +52,11 @@ func (h *HomeMind) Busy(body []byte) MindAnswer {
 	return MindAnswer{Trip: call.Trip, Turn: call.Turn, Problem: mindBusy}
 }
 
+// TooBig is what goes out in the place of an answer that does not fit on the road.
+func (h *HomeMind) TooBig(answer MindAnswer) MindAnswer {
+	return MindAnswer{Trip: answer.Trip, Turn: answer.Turn, Problem: mindTooBig}
+}
+
 // Hear takes the results of the last tools of a turn (mind_results) into his history.
 func (h *HomeMind) Hear(ctx context.Context, village string, body []byte) {
 	call, err := parseMindCall(body, true)
