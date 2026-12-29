@@ -1,0 +1,80 @@
+extends RefCounted
+## Which picture of an animal of the night watch to show (LLM-1622). The pictures and
+## their table come from tools/char-art/nightpack.py; the rules are night_watch.gd.
+##
+##   const Art = preload("res://scripts/night_watch_art.gd")
+##   var p := Art.look("buck", "jump", Art.facing(way), seconds, false)
+##   # p.region is on the sheet NightWatchCells.SHEET. Draw it at p.at, which is measured
+##   # from the animal's place on the ground, mirrored if p.mirrored.
+##
+## The movements: walk, flee (chased), eat, home (sent home) for every animal, fed for a
+## crow that flies home with its grain, jump for the deer; run for the dog and the duck,
+## back and sit for the duck. All fit the speeds of the rules at 32 px a cell. Whoever is
+## slower or faster than that must count the seconds as much slower or faster, or the feet
+## slide.
+##
+## In a jump the rules move the deer evenly, but it steps back, waits and leaps. So draw it
+## at from.lerp(to, p.over) with the two places of the jump, and not at its place.
+
+const Cells = preload("res://scripts/night_watch_cells.gd")
+
+## The looks of each animal of the rules. Take one by the animal's id, so that it keeps it.
+const LOOKS := {
+    "deer": ["doe", "buck", "doe", "spotted"],
+    "rabbit": ["rabbit"],
+    "crow": ["crow"],
+}
+
+
+class Look:
+    extends RefCounted
+    var region := Rect2()
+    var at := Rect2()
+    var mirrored := false
+    var over := -1.0  # how much of a jump is behind it, -1 for no jump
+
+
+static func look_of(kind: String, id: int) -> String:
+    var looks: Array = LOOKS[kind]
+    return looks[id % looks.size()]
+
+
+## Sideways wins on a slanting way: from the side one sees best what they do.
+static func facing(way: Vector2) -> String:
+    if absf(way.x) >= absf(way.y):
+        return "west" if way.x < 0.0 else "east"
+    return "north" if way.y < 0.0 else "south"
+
+
+## How long a movement takes, in seconds.
+static func length(who: String, move: String) -> float:
+    var ms := 0
+    for f in Cells.FRAMES[who][move]["east"]:
+        ms += f[1]
+    return ms / 1000.0
+
+
+## The picture after so many seconds of the movement. One that does not loop stays on its
+## last picture.
+static func look(who: String, move: String, toward: String, seconds: float, loops := true) -> Look:
+    var mirrored := toward == "west"
+    var frames: Array = Cells.FRAMES[who][move]["east" if mirrored else toward]
+    var ms := maxf(0.0, seconds) * 1000.0
+    if loops:
+        ms = fmod(ms, length(who, move) * 1000.0)
+    var frame: Array = frames[-1]
+    for f in frames:
+        if ms < f[1]:
+            frame = f
+            break
+        ms -= f[1]
+    var c: int = frame[0] * 6
+    var size := Vector2(Cells.CELLS[c + 2], Cells.CELLS[c + 3])
+    var left: float = Cells.CELLS[c + 4]
+    var p := Look.new()
+    p.region = Rect2(Vector2(Cells.CELLS[c], Cells.CELLS[c + 1]), size)
+    p.at = Rect2(Vector2(-left - size.x if mirrored else left, Cells.CELLS[c + 5]), size)
+    p.mirrored = mirrored
+    if frame.size() > 2:
+        p.over = frame[2]
+    return p
