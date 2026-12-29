@@ -909,7 +909,7 @@ func run(rt runtime, stop stopSignals) error {
 	linkCtx, cancelLink := context.WithCancel(worldCtx)
 	defer cancelLink()
 	rt.VillageLink.SetHealth(villageHealth(rt.World, checkpointHealth))
-	rt.VillageLink.Answer(wire.AskTravelers, villageTravelers(rt.World))
+	rt.VillageLink.AnswerNewer(wire.AskTravelers, villageTravelers(rt.World))
 	rt.VillageLink.AnswerNewer(wire.AskMap, villageMap(rt.World))
 	rt.VillageLink.OnEnd(minds.wait) // the calls to the minds run beside the handlers
 	save := rt.Save

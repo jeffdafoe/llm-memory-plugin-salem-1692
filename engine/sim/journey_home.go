@@ -75,6 +75,8 @@ func (w *World) beginTrip(a *Actor, villageID string, nights int, now time.Time)
 	j := w.journeysNow(now)
 	a.Away.Trip = &Trip{ID: newUUIDv4(), VillageID: villageID, VillageName: w.villageNamed(villageID), Nights: nights, HeardAt: now.UTC()}
 	j.unleased[a.Away.Trip.ID] = true
+	took := purseOf(a.Away.Coins, a.Away.Pack)
+	j.took[a.Away.Trip.ID] = &took
 	j.save = true
 	delete(j.ends, a.ID)
 	log.Printf("sim/journey: %s (%s) goes to %s, trip %s", a.DisplayName, a.ID, a.Away.Trip.VillageName, a.Away.Trip.ID)
@@ -158,7 +160,7 @@ func (w *World) homeHears(from, kind string, b JourneyBody, now time.Time, step 
 		if i := a.visitOn(t.ID); i >= 0 && a.Visits[i].Told == "" && t.Carries == 0 {
 			a.dropVisit(t.ID)
 		}
-		w.comeHome(a, a.Away.Coins, a.Away.Pack, now)
+		w.comeHome(a, EndRefused, a.Away.Coins, a.Away.Pack, now)
 		if isAgentNPC(a) {
 			w.tellRefused(a, t.VillageName, knownRefusal(b.Reason), now)
 		}
@@ -166,7 +168,7 @@ func (w *World) homeHears(from, kind string, b JourneyBody, now time.Time, step 
 		coins, pack, lost := w.whatComesHome(a, b, now)
 		w.journeyEnded(a, JourneyEnd{How: EndBack, LostCoins: max(b.Coins, 0) - coins, Lost: lost}, now)
 		needsFromTheRoad(a, b.Needs)
-		w.comeHome(a, coins, pack, now)
+		w.comeHome(a, EndBack, coins, pack, now)
 	}
 }
 
@@ -187,8 +189,8 @@ func (w *World) whatComesHome(a *Actor, b JourneyBody, now time.Time) (int, []Aw
 	return coins, pack, lost
 }
 
-// comeHome ends a journey. What the columns cannot hold is cut.
-func (w *World) comeHome(a *Actor, coins int, pack []AwayGoods, now time.Time) {
+// comeHome ends a journey. how is one of the End words. What the columns cannot hold is cut.
+func (w *World) comeHome(a *Actor, how string, coins int, pack []AwayGoods, now time.Time) {
 	t, j := a.Away.Trip, w.journeysNow(now)
 	coins = min(coins, max(0, math.MaxInt32-a.Coins))
 	fits := make([]AwayGoods, 0, len(pack))
@@ -199,6 +201,7 @@ func (w *World) comeHome(a *Actor, coins int, pack []AwayGoods, now time.Time) {
 		}
 	}
 	a.endVisit(t.ID, now)
+	w.tripEnded(t, how, purseOf(coins, fits), now)
 	w.putBackHome(a, coins, fits, t.VillageID, now.UTC())
 	delete(j.answered, t.ID)
 	delete(j.unleased, t.ID)
@@ -231,7 +234,7 @@ func (w *World) endOverdue(a *Actor, now time.Time) {
 	}
 	log.Printf("sim/journey: %s comes home from %s without a word from there. The last one was at %s", a.DisplayName, t.VillageName, t.HeardAt.Format(time.DateTime))
 	w.journeyEnded(a, JourneyEnd{How: EndSilent}, now)
-	w.comeHome(a, a.Away.Coins, a.Away.Pack, now)
+	w.comeHome(a, EndSilent, a.Away.Coins, a.Away.Pack, now)
 }
 
 // tendTravelers brings a villager home whom nobody has told of for two days, and everybody who
@@ -241,6 +244,7 @@ func (w *World) tendTravelers(now time.Time) {
 	w.tendPlayersOnTheRoad(now)
 	w.forgetOldVisits(now)
 	w.callOverdueHome(now)
+	w.forgetEndedTrips(now)
 	var overdue []*Actor
 	for _, a := range w.AwayActors {
 		t := a.trip()

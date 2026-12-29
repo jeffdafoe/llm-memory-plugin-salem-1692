@@ -51,6 +51,8 @@ type AwayPerson struct {
 	CalledHome      bool                          // his home has called him, and he is not back yet
 	Login           string                        // of a player
 	There           bool                          // the other village has said that he is there
+	Took            *Purse                        // what he had when he left; nil when this engine did not see that
+	Own             *Purse                        // what a guest who is held has: it is in his own row, and not with him
 }
 
 // keptFromLeaving is what keeps a villager in the village, in words for the operator, or
@@ -315,10 +317,16 @@ func awayPeople(w *World) []AwayPerson {
 func (w *World) awayPerson(a *Actor) AwayPerson {
 	r := a.Away.Clone()
 	there, called := false, false
+	var took, own *Purse
 	if r.Trip != nil {
 		there, called = w.journeys.there[r.Trip.ID], w.journeys.recalled[r.Trip.ID]
+		took = w.journeys.took[r.Trip.ID]
+	}
+	if r.Status == AwayHeld {
+		own = &Purse{Coins: a.Coins, Goods: cloneInventory(a)}
 	}
 	return AwayPerson{
+		Took: took, Own: own,
 		Login: a.LoginUsername, There: there, CalledHome: called,
 		ID: a.ID, DisplayName: a.DisplayName, Kind: a.Kind, Status: r.Status, Since: r.Since,
 		WorkStructureID: a.WorkStructureID, HomeStructureID: a.HomeStructureID, RoomAccess: cloneRoomAccess(a.RoomAccess),

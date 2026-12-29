@@ -19,12 +19,63 @@ import (
 // wrong between themselves, and the home is the authority on its people (LLM-1546). Who
 // travels is in memory only: in no table and no log. The daily numbers have no names.
 
-var askTravelers = &question{name: wire.AskTravelers, most: 64 << 10, read: readTravelers, keep: keepTravelers}
+var askTravelers = &question{name: wire.AskTravelers, most: 256 << 10, read: readTravelers, join: joinTravelers, keep: keepTravelers}
+
+const (
+	// maxKindsInPurse and maxKindLetters are for what a village says that somebody has. Nobody
+	// has more than some 70 kinds of goods.
+	maxKindsInPurse, maxKindLetters = 200, 60
+	maxCoinsInPurse                 = 1 << 31
+	// shownJourneys is how many a read shows, the faults first.
+	shownJourneys = 1000
+)
+
+// allTravelers is the pieces of one answer (wire.Travelers) that are here.
+type allTravelers struct {
+	wire.Travelers
+	seen map[[3]string]bool // the list, the village and the trip
+}
+
+// joinTravelers adds a piece. A journey is of one person, so it can be in a list only once.
+func joinTravelers(before, piece any) (any, string, bool) {
+	all, more := &allTravelers{seen: map[[3]string]bool{}}, piece.(wire.Travelers) // from readTravelers
+	if before != nil {
+		all = before.(*allTravelers)
+	}
+	first := func(list, village, trip string) bool {
+		key := [3]string{list, village, trip}
+		was := all.seen[key]
+		all.seen[key] = true
+		return !was || trip == ""
+	}
+	for _, t := range more.Away {
+		if !first("away", t.Village, t.Trip) {
+			return nil, "", false
+		}
+	}
+	for _, t := range more.Guests {
+		if !first("guest", t.Village, t.Trip) {
+			return nil, "", false
+		}
+	}
+	for _, e := range more.Ended {
+		if !first("ended", e.Village, e.Trip) {
+			return nil, "", false
+		}
+	}
+	all.Away, all.Guests = append(all.Away, more.Away...), append(all.Guests, more.Guests...)
+	all.Ended = append(all.Ended, more.Ended...)
+	all.Refused, all.Overdue = more.Refused, more.Overdue
+	return all, more.Next, true
+}
 
 // travels is what a village said last.
 type travels struct {
 	at           time.Time // zero: it never said anything
 	away, guests []wire.Traveler
+	// ended is the journeys of its people that ended in the last minutes. A village says each of
+	// them for some minutes, so it comes in many answers. LLM-1640 reads it.
+	ended []wire.Ended
 	// journeys are those of its own people, for the numbers: key → a player. It is nil until
 	// the first answer after a start of the service. That one only shows who is away already.
 	journeys map[string]bool
@@ -44,7 +95,7 @@ func keepTravelers(h *hub, l *link, answer any, problem string) {
 	if problem != "" {
 		return // what it said last stays, with its time
 	}
-	said := answer.(wire.Travelers)          // from readTravelers
+	said := answer.(*allTravelers)           // from joinTravelers
 	if was := &v.travels; !was.at.IsZero() { // or it is not known what is counted already
 		refused, overdue := said.Refused, said.Overdue
 		if l.report.Run == was.run {
@@ -68,6 +119,7 @@ func keepTravelers(h *hub, l *link, answer any, problem string) {
 	}
 	h.countJourneys(v, now)
 	v.travels.at, v.travels.away, v.travels.guests, v.travels.journeys = h.diary.now().UTC(), said.Away, said.Guests, now
+	v.travels.ended = said.Ended
 }
 
 // countJourneys compares who is away now with who was away at the answer before.
@@ -91,17 +143,42 @@ func (h *hub) countJourneys(v *village, now map[string]bool) {
 	}
 }
 
-// readTravelers checks what a village said: it can be anything.
+// goodPurse checks what a village says that somebody has. nil is fine: it does not say.
+func goodPurse(p *wire.Purse) bool {
+	if p == nil {
+		return true
+	}
+	if p.Coins < 0 || p.Coins > maxCoinsInPurse || len(p.Goods) > maxKindsInPurse {
+		return false
+	}
+	for kind, n := range p.Goods {
+		if kind == "" || len(kind) > maxKindLetters || n < 0 || n > maxCoinsInPurse {
+			return false
+		}
+	}
+	return true
+}
+
+// readTravelers checks one piece of what a village said: it can be anything.
 func readTravelers(answer json.RawMessage) (any, bool) {
 	var said wire.Travelers
 	// A list that is missing is not an empty one: it would look as if all were back.
 	if json.Unmarshal(answer, &said) != nil || said.Away == nil || said.Guests == nil ||
-		min(said.Refused, said.Overdue) < 0 || max(said.Refused, said.Overdue) > 1e6 {
+		min(said.Refused, said.Overdue) < 0 || max(said.Refused, said.Overdue) > 1e6 ||
+		said.Next != "" && !idShape.MatchString(said.Next) {
 		return nil, false
+	}
+	for i := range said.Ended {
+		e := &said.Ended[i]
+		id, err := villagename.ParseID(e.Village)
+		if err != nil || !idShape.MatchString(e.Trip) || !goodPurse(e.Took) || !goodPurse(e.Brought) ||
+			e.How != "back" && e.How != "refused" && e.How != "silent" {
+			return nil, false
+		}
+		e.Village = id
 	}
 	for i, list := range [][]wire.Traveler{said.Away, said.Guests} {
 		guests := i == 1
-		seen := map[[2]string]bool{}
 		for i := range list {
 			t := &list[i]
 			if t.Village != "" {
@@ -113,14 +190,10 @@ func readTravelers(answer json.RawMessage) (any, bool) {
 			}
 			if n := utf8.RuneCountInString(t.Name); n == 0 || n > 100 ||
 				t.Trip != "" && !idShape.MatchString(t.Trip) || !idShape.MatchString(t.Person) ||
-				guests && (t.Trip == "" || t.Village == "") { // of a guest both are known
+				guests && (t.Trip == "" || t.Village == "") || // of a guest both are known
+				!goodPurse(t.Took) || !goodPurse(t.Has) {
 				return nil, false
 			}
-			journey := [2]string{t.Village, t.Trip}
-			if t.Trip != "" && seen[journey] { // one journey is of one person
-				return nil, false
-			}
-			seen[journey] = true
 		}
 	}
 	return said, true

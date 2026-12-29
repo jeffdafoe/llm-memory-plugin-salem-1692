@@ -49,7 +49,7 @@ type JourneyPlan struct {
 	Goods, Stay            []ActorInventoryRow // by kind
 }
 
-// How a journey of a player ended.
+// How a journey ended.
 const (
 	EndBack    = "back"    // he came home
 	EndRefused = "refused" // the other village did not let him in: Reason

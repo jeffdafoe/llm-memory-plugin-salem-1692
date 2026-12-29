@@ -25,6 +25,10 @@ type question struct {
 	// because it comes from another server. It runs without the hub's lock, on the goroutine
 	// that reads the connection of that village.
 	read func(answer json.RawMessage) (any, bool)
+	// join is for an answer that comes in pieces, or nil. It adds what read returned to what
+	// there is (nil at first), and returns the Have that asks for the next piece, or "" when it
+	// was the last one. false: they do not fit. It runs under the hub's lock.
+	join func(all, said any) (joined any, next string, ok bool)
 	// keep gets what read returned, or why there is no answer (one of the words below). It
 	// runs under the hub's lock.
 	keep func(h *hub, l *link, said any, problem string)
@@ -40,8 +44,30 @@ const (
 // asking is a question that waits for its answer. A connection has one of each kind at most.
 type asking struct {
 	question *question
-	id       string
+	id       string        // of the piece that is asked for now
+	have     string        // wire.Question.Have
 	over     chan struct{} // closed when keep has run
+	// Of an answer in pieces:
+	began         time.Time
+	all           any // the pieces that are here
+	pieces, bytes int
+}
+
+// askPiece puts a question into the queue of a connection. It needs the lock.
+func (h *hub) askPiece(l *link, a *asking, have string) {
+	id := wire.Random(8)
+	a.id, a.have = id, have
+	l.questions = append(l.questions, a)
+	l.poke()
+	// The question ends by itself, also when nobody waits for it any more, and all pieces
+	// together have an end too.
+	time.AfterFunc(min(h.limits.answer, h.limits.piecesTime-time.Since(a.began)), func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if a.id == id { // and not the next piece already
+			h.concludeNow(l, a, nil, noAnswer)
+		}
+	})
 }
 
 // ask asks a village and returns when the answer was kept, when it is clear that there is
@@ -55,15 +81,12 @@ func (h *hub) ask(ctx context.Context, v *village, q *question) {
 	}
 	a := l.asked[q.name]
 	if a == nil {
-		a = &asking{question: q, id: wire.Random(8), over: make(chan struct{})}
+		a = &asking{question: q, over: make(chan struct{}), began: time.Now()}
 		if l.asked == nil {
 			l.asked = map[string]*asking{}
 		}
 		l.asked[q.name] = a
-		l.questions = append(l.questions, a)
-		l.poke()
-		// The question ends by itself, also when nobody waits for it any more.
-		time.AfterFunc(h.limits.answer, func() { h.conclude(l, a, nil, noAnswer) })
+		h.askPiece(l, a, q.have)
 	}
 	h.mu.Unlock()
 	select {
@@ -95,9 +118,13 @@ func (h *hub) askAll(ctx context.Context, q *question) {
 func (h *hub) answered(l *link, in wire.Answer) {
 	h.mu.Lock()
 	var a *asking
+	tooMuch := false
 	for _, open := range l.asked {
 		if open.id == in.ID {
 			a = open
+			a.pieces++
+			a.bytes += len(in.Answer)
+			tooMuch = len(in.Answer) > a.question.most || a.bytes > h.limits.piecesBytes
 		}
 	}
 	h.mu.Unlock()
@@ -109,7 +136,7 @@ func (h *hub) answered(l *link, in wire.Answer) {
 	case problem == wire.UnknownQuestion || problem == wire.NotAnswered || problem == wire.AnswerTooBig:
 	case problem != "" || len(in.Answer) == 0:
 		problem = nonsense
-	case len(in.Answer) > a.question.most:
+	case tooMuch:
 		problem = answerTooMuch
 	}
 	var said any
@@ -127,8 +154,29 @@ func (h *hub) answered(l *link, in wire.Answer) {
 func (h *hub) conclude(l *link, a *asking, said any, problem string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.concludeNow(l, a, said, problem)
+}
+
+// concludeNow is conclude for somebody who has the lock. A piece that is not the last one does
+// not end the question: the next one is asked for.
+func (h *hub) concludeNow(l *link, a *asking, said any, problem string) {
 	if l.asked[a.question.name] != a { // it is over, or the connection is
 		return
+	}
+	if problem == "" && a.question.join != nil {
+		all, next, ok := a.question.join(a.all, said)
+		switch {
+		case !ok:
+			said, problem = nil, nonsense
+		case next == "":
+			said = all
+		case a.pieces >= h.limits.pieces:
+			said, problem = nil, answerTooMuch
+		default:
+			a.all = all
+			h.askPiece(l, a, next)
+			return
+		}
 	}
 	delete(l.asked, a.question.name)
 	// Perhaps it was never written, because the village does not read.
