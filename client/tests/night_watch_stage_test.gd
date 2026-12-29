@@ -24,6 +24,11 @@ const TESTS := [
     "_test_one_thought_at_a_time",
     "_test_a_cob_for_each_one_sent_home",
     "_test_cells_under_the_finger",
+    "_test_an_apple_keeps_its_way",
+    "_test_opening_counts_nothing_twice",
+    "_test_the_end",
+    "_test_two_ducks",
+    "_test_the_nearest_sheaf",
 ]
 
 var _checks := 0
@@ -44,6 +49,7 @@ func _run_once() -> void:
         var n: String = m["name"]
         if n.begins_with("_test_"):
             _check("harness — %s ran to completion" % n, _completed.has(n), true)
+    await _draws_in_the_tree()
     print("\n[night_watch_stage_test] %d checks, %d failure(s)" % [_checks, _failures])
     if _failures == 0:
         print("[night_watch_stage_test] ALL PASS")
@@ -147,6 +153,11 @@ func _test_fences_join() -> void:
     _check("an end", ways.get(Vector2i(4, 4)), "2")
     _check("up to the boy", ways.get(Vector2i(6, 4)), "10")
     _check("alone", ways.get(Vector2i(9, 8)), "0")
+    # The last cell of a row and the first of the next one are not beside each other.
+    s.watch.pieces.clear()
+    s.watch._put("fence", _cell(s, s.watch.cols - 1, 7), 0)
+    s.watch._put("fence", _cell(s, 0, 8), 0)
+    _check("not round the edge", _all(s, "fence").map(func(p: Stage.Picture) -> String: return p.move), ["0", "0"])
     s.free()
     _done()
 
@@ -165,10 +176,13 @@ func _test_a_jump_is_drawn_where_it_is() -> void:
     var back := 0.0
     var jumped := false
     var most := 0.0
+    var other := 0
     for i in 600:
         s.advance(1.0 / 30.0)
         if a.jumping:
             jumped = true
+            if _all(s, s._look_of(a), "jump").size() != 1:
+                other += 1
             var x := s._place(a).x
             if before >= 0.0:
                 back = minf(back, x - before)
@@ -177,6 +191,8 @@ func _test_a_jump_is_drawn_where_it_is() -> void:
         elif jumped:
             break
     _check("it jumped", jumped, true)
+    _check("and one sees nothing else", other, 0)
+    _check("and landed", a.jumping, false)
     _check("it steps back first", back < 0.0, true)
     _check("never farther than a quarter of the way at once", most < 0.6, true)
     _check("it lands where the rules have it", s._place(a), a.pos + s._beside(a))
@@ -334,3 +350,151 @@ func _test_cells_under_the_finger() -> void:
     _check("nor is what is outside", s.cell_under(Vector2(-3, 10)), -1)
     s.free()
     _done()
+
+
+## Thrown once, it keeps the place where it left the sling, whatever the boy does then.
+func _test_an_apple_keeps_its_way() -> void:
+    var s := _stage()
+    var w := s.watch
+    w.place("apples", _cell(s, 8, 5))
+    var a: Watch.Animal = w._come_out("deer")
+    a.wish = 1000.0
+    a.cell = _cell(s, 5, 5)
+    a.pos = w.middle(a.cell)
+    while w.apples.is_empty():
+        s.advance(1.0 / 30.0)
+    var apple: Watch.Apple = w.apples[0]
+    var from: Vector2 = s._flights[apple].from
+    var boy: Watch.Piece = w.pieces[0]
+    s._boys[boy.id] = {"at": s.clock, "facing": "east"}
+    s.advance(1.0 / 30.0)
+    _check("he throws another way", s._flights[apple].from, from)
+    w.sell(boy)
+    s.advance(1.0 / 30.0)
+    _check("he is sold", s._flights[apple].from, from)
+    _check("and it flies on", _all(s, "apple").size(), 1)
+    w._change_mind(a, 10000.0)
+    var to: Vector2 = s._flights[apple].to
+    s.advance(1.0 / 30.0)
+    s.advance(1.0 / 30.0)
+    if s._flights.has(apple):
+        _check("it does not follow it home", s._flights[apple].to, to)
+    _play(s, 1.0)
+    _check("nothing is kept of it", s._flights.size(), 0)
+    _check("nor of him", s._boys.size() <= 1, true)
+    _play(s, 2.0)
+    _check("in the end nothing", s._boys.size(), 0)
+    s.free()
+    _done()
+
+
+func _test_opening_counts_nothing_twice() -> void:
+    var s := _stage()
+    var fresh := Stage.new()
+    _check("before a watch is open", fresh.cell_under(Vector2(5, 5)), -1)
+    fresh.free()
+    var w := Watch.start("corn", "short", 1)
+    var a: Watch.Animal = w._come_out("rabbit")
+    w._eat_corn(a)
+    s.open(w, "summer", false)
+    s.advance(1.0 / 30.0)
+    _check("one is gone and not two", s._eaten.size(), 1)
+    # The same stage again.
+    s.open(Watch.start("corn", "short", 2), "summer", false)
+    _check("a new field is whole", _corn(s, "summer").size(), Watch.SHEAVES)
+    _check("and empty", _all(s, "rabbit").size(), 0)
+    s.free()
+    _done()
+
+
+func _test_the_end() -> void:
+    var s := _stage()
+    var w := s.watch
+    w.place("dog", _cell(s, 6, 5))
+    w.send_next()
+    var ends := []
+    s.over.connect(func(won: bool) -> void: ends.append(won))
+    for i in 60:
+        s.advance(1.0 / 30.0)
+    w.sheaves = 1
+    for i in 1500:
+        s.advance(1.0 / 30.0)
+        if w.state != Watch.State.ON:
+            break
+    _check("it is lost", ends, [false])
+    var still := {}
+    for key in s._actors:
+        if not key.begins_with("a") or w.animals.any(func(a: Watch.Animal) -> bool: return key == "a%d" % a.id):
+            still[key] = s._actors[key].seconds
+    _play(s, 6.0)
+    for key in still:
+        _check("%s stands still" % key, s._actors[key].seconds, still[key])
+    _check("the others are home", w.leaving.is_empty(), true)
+    _check("told once", ends.size(), 1)
+    # Whoever hears it may open the next watch at once.
+    s.open(Watch.start("corn", "short", 3), "summer", false)
+    s.over.connect(func(_won: bool) -> void: s.open(Watch.start("corn", "short", 4), "winter", true), CONNECT_ONE_SHOT)
+    s.watch.sheaves = 0
+    s.advance(1.0 / 30.0)
+    _check("the next one is open", [s.watch.state, s.clock, s.season], [Watch.State.ON, 0.0, "winter"])
+    s.free()
+    _done()
+
+
+func _test_two_ducks() -> void:
+    var s := _stage()
+    var w := s.watch
+    w.place("duck", _cell(s, 8, 7))
+    var p: Watch.Piece = w.pieces[0]
+    while w.improve(p) == Watch.Why.OK:
+        pass
+    _check("there are two", p.runners.size(), 2)
+    s.advance(1.0 / 30.0)
+    _check("both in it", [_all(s, "basket", "home").size(), _all(s, "duck").size()], [1, 0])
+    p.runners[0].run = Run.BACK
+    p.runners[0].pos = Vector2(3.5, 3.5)
+    _check("one is out", [_all(s, "basket", "home").size(), _all(s, "duck").size()], [1, 1])
+    p.runners[1].run = Run.BACK
+    p.runners[1].pos = Vector2(4.5, 3.5)
+    _check("both are out", [_all(s, "basket", "out").size(), _all(s, "duck").size()], [1, 2])
+    w.sell(p)
+    s.advance(1.0 / 30.0)
+    _check("sold, and nobody is left behind", [_all(s, "basket").size(), _all(s, "duck").size(), s._actors.size()], [0, 0, 0])
+    s.free()
+    _done()
+
+
+func _test_the_nearest_sheaf() -> void:
+    var s := _stage()
+    s._lose_sheaf(Stage.sheaf_place(9, s.watch.rows) + Vector2(-0.2, 0.05), s.clock)
+    _check("that one", s._eaten.keys(), [9])
+    s.clock += Stage.SHAKE_TIME - 0.05
+    _check("it still shakes", [_corn(s, "summer_shakes").size(), _corn(s, "summer_gone").size()], [1, 0])
+    s.clock += 0.1
+    _check("and is gone", [_corn(s, "summer_shakes").size(), _corn(s, "summer_gone").size()], [0, 1])
+    s.free()
+    _done()
+
+
+## In the tree, so that _draw() runs, also with something mirrored in it.
+func _draws_in_the_tree() -> void:
+    var s := _stage("winter", true)
+    _build(s)
+    root.add_child(s)
+    var drawn := [0]
+    s.draw.connect(func() -> void: drawn[0] += 1)
+    s.watch.send_next()
+    s.playing = true
+    for i in 5:
+        await process_frame
+    _check("it plays and draws by itself", drawn[0] >= 3 and s.clock > 0.0, true)
+    s.playing = false
+    await process_frame
+    await process_frame
+    var before: int = drawn[0]
+    s.watch.sell(s.watch.pieces[0])
+    s.refresh()
+    await process_frame
+    await process_frame
+    _check("a sale in a pause is drawn", drawn[0], before + 1)
+    s.free()

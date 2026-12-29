@@ -5,6 +5,7 @@ extends Control
 ##
 ##   stage.open(watch, "winter", true)
 ##   stage.advance(delta)          # each frame; or set playing and it does so itself
+##   stage.refresh()               # after a piece was put up or sold while it does not play
 ##
 ## Everything on it is a Picture, a part of a sheet and where it goes. pictures() makes the
 ## list from the state of the watch, and _draw() only paints it. So the tests can look at
@@ -31,7 +32,7 @@ const GRASS := Rect2(512, 512, 512, 512)
 
 const CROW_HEIGHT := 24.0
 ## How high over its place an animal takes an apple.
-const MOUTH := {"rabbit": 16.0, "crow": 24.0, "deer": 34.0}
+const MOUTH := {"rabbit": 16.0, "crow": 22.0, "deer": 34.0}
 const THROW_HEIGHT := 14.0
 const SHAKE_TIME := 0.6
 const COB_TIME := 0.8
@@ -81,6 +82,15 @@ class Actor:
     var was := Vector2.ZERO
 
 
+## An apple on its way: where it left the sling, and where the mouth is, or last was.
+class Flight:
+    extends RefCounted
+    var from := Vector2.ZERO
+    var to := Vector2.ZERO
+
+
+## The watch has ended. Sent when the stage is done with that frame, so that whoever hears
+## it may open the next one at once.
 signal over(won: bool)
 
 var watch: Watch = null
@@ -92,6 +102,8 @@ var playing := false
 var clock := 0.0
 
 var _actors := {}  # by "a<id>" for animals and "r<piece>/<n>" for runners
+var _flights := {}  # Watch.Apple -> Flight
+var _woods: Array[Picture] = []  # they do not change while a watch is open
 var _boys := {}  # piece id -> {"at": when he threw, "facing": where to}
 var _eaten := {}  # which of the sheaves are gone: index -> when
 var _cobs: Array[Dictionary] = []
@@ -111,7 +123,12 @@ func open(new_watch: Watch, new_season: String, snow_lies: bool) -> void:
     season = new_season
     snowy = snow_lies
     clock = 0.0
+    # What happened before is in the state of the watch already.
+    watch.take_events()
     _actors.clear()
+    _flights.clear()
+    _woods.clear()
+    _add_woods(_woods)
     _boys.clear()
     _eaten.clear()
     _cobs.clear()
@@ -122,6 +139,11 @@ func open(new_watch: Watch, new_season: String, snow_lies: bool) -> void:
     # A watch that is carried on has lost some already.
     for i in Watch.SHEAVES - watch.sheaves:
         _lose_sheaf(Vector2(watch.cols, watch.rows / 2.0), -100.0)
+    refresh()
+
+
+## Draw it again. Whoever changes the watch while it does not play must ask for it.
+func refresh() -> void:
     queue_redraw()
 
 
@@ -137,6 +159,8 @@ func field_size() -> Vector2:
 
 ## How much the field is stretched. It keeps its shape.
 func stretch() -> float:
+    if watch == null:
+        return 0.0
     var whole := field_size()
     return minf(size.x / whole.x, size.y / whole.y)
 
@@ -144,20 +168,24 @@ func stretch() -> float:
 ## Which cell of the watch is at this place of the control, or -1.
 func cell_under(place: Vector2) -> int:
     var by := stretch()
-    if watch == null or by <= 0.0:
+    if by <= 0.0:
         return -1
     return watch.cell_at(place / by / CELL)
 
 
 func advance(delta: float) -> void:
     clock += delta
+    var before := watch.state
     watch.update(delta)
     for e in watch.take_events():
         _on_event(e)
     _move_on(delta)
+    _follow_apples()
     _think()
     _cobs = _cobs.filter(func(c: Dictionary) -> bool: return clock - c["since"] < COB_TIME)
-    queue_redraw()
+    refresh()
+    if before == Watch.State.ON and watch.state != Watch.State.ON:
+        over.emit(watch.state == Watch.State.WON)
 
 
 func _on_event(e: Dictionary) -> void:
@@ -171,8 +199,6 @@ func _on_event(e: Dictionary) -> void:
         "ate":
             _shaken = clock
             _lose_sheaf(e["pos"], clock)
-        "over":
-            over.emit(e["won"])
 
 
 # --- Who does what -----------------------------------------------------------
@@ -190,13 +216,16 @@ func _actor(key: String, pos: Vector2) -> Actor:
 
 func _move_on(delta: float) -> void:
     var here := {}
+    # After the end nobody goes on but those on their way home. The others stand still, or
+    # they would run on the spot.
+    var stepping := delta if watch.state == Watch.State.ON else 0.0
     for a in watch.animals:
         if not _came.has(a.id):
             _came[a.id] = clock
         var key := "a%d" % a.id
         here[key] = true
         var actor := _actor(key, a.pos)
-        actor.seconds += delta * a.slow
+        actor.seconds += stepping * a.slow
         if a.flies:
             _turn(actor, a.land - a.pos)
         elif a.next >= 0:
@@ -214,12 +243,15 @@ func _move_on(delta: float) -> void:
             var key := "r%d/%d" % [p.id, i]
             here[key] = true
             var actor := _actor(key, r.pos)
-            actor.seconds += delta
+            actor.seconds += stepping
             _turn(actor, r.pos - actor.was)
             actor.was = r.pos
     for key in _actors.keys():
         if not here.has(key):
             _actors.erase(key)
+    for id in _boys.keys():
+        if clock - _boys[id]["at"] > 2.0:
+            _boys.erase(id)
     for id in _came.keys():
         if not here.has("a%d" % id):
             _came.erase(id)
@@ -228,6 +260,32 @@ func _move_on(delta: float) -> void:
 func _turn(actor: Actor, way: Vector2) -> void:
     if way.length_squared() > 0.000001:
         actor.facing = Art.facing(way)
+
+
+func _follow_apples() -> void:
+    var flying := {}
+    for apple in watch.apples:
+        flying[apple] = true
+        var a := apple.target
+        if not _flights.has(apple):
+            var fresh := Flight.new()
+            # It was thrown in this very frame, so the boy still faces the way he threw it.
+            var boy: Watch.Piece = watch.piece_at(watch.cell_at(apple.from))
+            var facing := Art.facing(apple.to - apple.from)
+            if boy != null and _boys.has(boy.id):
+                facing = _boys[boy.id]["facing"]
+            fresh.from = _ground(apple.from) - Vector2(5, 0) + Art.thrown_from(facing)
+            fresh.to = _mouth(a)
+            _flights[apple] = fresh
+        elif not a.gone:
+            _flights[apple].to = _mouth(a)
+    for apple in _flights.keys():
+        if not flying.has(apple):
+            _flights.erase(apple)
+
+
+func _mouth(a: Watch.Animal) -> Vector2:
+    return _ground(_place(a)) - Vector2(0, MOUTH[a.kind] + _height(a))
 
 
 ## The first of a group that has been here long enough has the thought for all of them.
@@ -274,8 +332,7 @@ func _lose_sheaf(pos: Vector2, when: float) -> void:
 
 ## All pictures of this moment, the farthest first.
 func pictures() -> Array[Picture]:
-    var out: Array[Picture] = []
-    _add_woods(out)
+    var out: Array[Picture] = _woods.duplicate()
     _add_corn(out)
     _add_pieces(out)
     _add_animals(out)
@@ -379,9 +436,15 @@ func _add_pieces(out: Array[Picture]) -> void:
         match p.kind:
             "fence":
                 var ways := 0
-                for side in [[-watch.cols, 1], [1, 2], [watch.cols, 4], [-1, 8]]:
-                    if taken.has(p.cell + side[0]):
-                        ways += side[1]
+                var x := p.cell % watch.cols
+                if taken.has(p.cell - watch.cols):
+                    ways += 1
+                if x < watch.cols - 1 and taken.has(p.cell + 1):
+                    ways += 2
+                if taken.has(p.cell + watch.cols):
+                    ways += 4
+                if x > 0 and taken.has(p.cell - 1):
+                    ways += 8
                 _add(out, Art.look("fence_snow" if snowy else "fence", str(ways), "south", 0.0), foot, foot.y)
             "apples":
                 _add_boy(out, p, foot)
@@ -529,15 +592,11 @@ func _add_smoke(out: Array[Picture]) -> void:
 
 func _add_apples(out: Array[Picture]) -> void:
     for apple in watch.apples:
-        var boy: Watch.Piece = watch.piece_at(watch.cell_at(apple.from))
-        var facing := Art.facing(apple.to - apple.from)
-        if boy != null and _boys.has(boy.id):
-            facing = _boys[boy.id]["facing"]
-        var from := _ground(apple.from) - Vector2(5, 0) + Art.thrown_from(facing)
-        # To its mouth, and if it has left meanwhile, to where it was.
-        var to := _ground(apple.to + _beside(apple.target)) - Vector2(0, MOUTH[apple.target.kind])
+        if not _flights.has(apple):
+            continue
+        var flight: Flight = _flights[apple]
         var t := clampf(apple.t / apple.time, 0.0, 1.0)
-        var at := from.lerp(to, t) - Vector2(0, 4.0 * THROW_HEIGHT * t * (1.0 - t))
+        var at := flight.from.lerp(flight.to, t) - Vector2(0, 4.0 * THROW_HEIGHT * t * (1.0 - t))
         # The picture stands on the ground, and here its middle is wanted.
         _add(out, Art.look("apple", "fly", "south", 0.0), at + Vector2(0, 5), 0.0)
 

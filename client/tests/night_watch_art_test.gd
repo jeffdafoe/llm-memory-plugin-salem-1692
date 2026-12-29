@@ -112,6 +112,13 @@ func _has(who: String, move: String, facings: Array = FACINGS) -> void:
 
 
 func _they_take_as_long_as_the_rules() -> void:
+    for who in Cells.FRAMES:
+        for move in Cells.FRAMES[who]:
+            for toward in Cells.FRAMES[who][move]:
+                var ms := 0
+                for f in Cells.FRAMES[who][move][toward]:
+                    ms += f[1]
+                _check("%s, %s takes as long to the %s" % [who, move, toward], ms / 1000.0, Art.length(who, move))
     for kind in Watch.ANIMALS:
         for who in Art.LOOKS[kind]:
             _check("%s eats as long" % who, is_equal_approx(Art.length(who, "eat"), Watch.EAT_TIME), true)

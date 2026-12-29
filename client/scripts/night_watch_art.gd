@@ -84,7 +84,10 @@ static func look(who: String, move: String, toward: String, seconds: float, loop
     var frames: Array = Cells.FRAMES[who][move]["east" if mirrored else toward]
     var ms := maxf(0.0, seconds) * 1000.0
     if loops:
-        ms = fmod(ms, length(who, move) * 1000.0)
+        var whole := 0
+        for f in frames:
+            whole += f[1]
+        ms = fmod(ms, whole)
     var frame: Array = frames[-1]
     for f in frames:
         if ms < f[1]:
