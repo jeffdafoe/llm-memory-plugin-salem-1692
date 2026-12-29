@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -97,7 +98,8 @@ func TestAGuestsVisit(t *testing.T) {
 			go func() {
 				done <- run(runtime{World: world, LLMClient: mind, MindRoad: &mindAtHand{model: mind, who: func() string { return string(mind.guest) }}, Save: func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
 					err := pg.SaveWorld(ctx, repo, cp)
-					if err != nil {
+					// The stop cancels a save that is under way, and makes the final one after it.
+					if err != nil && !errors.Is(ctx.Err(), context.Canceled) {
 						t.Errorf("a save failed: %v", err)
 					}
 					return err
