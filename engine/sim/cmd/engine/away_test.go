@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"io"
 	"log"
 	"os"
@@ -65,7 +66,8 @@ func TestVillageWithoutItsShopkeeper(t *testing.T) {
 			go func() {
 				done <- run(runtime{World: world, LLMClient: model, Save: func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
 					err := pg.SaveWorld(ctx, repo, cp)
-					if err != nil {
+					// The stop cancels a save that is under way, and makes the final one after it.
+					if err != nil && !errors.Is(ctx.Err(), context.Canceled) {
 						t.Errorf("a save failed: %v", err)
 					}
 					return err
