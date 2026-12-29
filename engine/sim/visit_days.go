@@ -340,6 +340,10 @@ func (w *World) visitorOn(village, trip string) (*Actor, VillageVisit) {
 
 // takes reports whether this can be a day of the visit. After its end one more day is taken:
 // the host can have sent him off a little later than we took him back.
+//
+// It need not be the next day. A host says them in their order, so a gap comes only when this
+// village comes from a backup that knows less than was answered. The days after the gap are
+// still good, and nobody says the lost ones again.
 func (v VillageVisit) takes(day string, now time.Time) error {
 	at, err := time.Parse(visitDayFormat, day)
 	if err != nil || day < v.Began.UTC().Format(visitDayFormat) || at.After(now.Add(time.Hour)) {

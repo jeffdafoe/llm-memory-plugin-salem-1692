@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -218,6 +219,42 @@ func TestTakeVisitDay_NamesOfOthers(t *testing.T) {
 	w.forgetElsewhere(is)
 	if _, old := lewis.Acquaintances["Ann Wood of Beverly"]; old || w.AwayActors[is] != nil {
 		t.Error("she is forgotten, and her name is not")
+	}
+}
+
+// Row V3 of the walk table: he was in two villages, and the days of the first one come last. Each
+// day belongs to its own visit.
+func TestTakeVisitDay_TwoVillages(t *testing.T) {
+	const ipswichTrip = "99999999-9999-4999-8999-999999999999"
+	w, lewis := lewisInBeverly()
+	lewis.Visits[0].Ended = visitNoon.Add(time.Hour)
+	lewis.Visits = append(lewis.Visits, VillageVisit{Trip: ipswichTrip, VillageID: ipswichID, VillageName: "Ipswich",
+		Began: visitNoon.Add(2 * time.Hour), Ended: visitNoon.Add(4 * time.Hour)})
+	day := visitNoon.Format(visitDayFormat)
+	late := aFact("Ipswich")
+	late.At = visitNoon.Add(3 * time.Hour)
+	if _, err := TakeVisitDay(ipswichID, ipswichTrip, day, []VisitPerson{{ID: personID(1), Name: "Ann Hale", Known: true, Facts: []VisitFact{late}}}, visitNoon.Add(5*time.Hour)).Fn(w); err != nil {
+		t.Fatal(err)
+	}
+	if err := takeDay(t, w, day, VisitPerson{ID: personID(1), Name: "Ann Hale", Known: true, Facts: []VisitFact{aFact("Beverly")}}); err != nil {
+		t.Fatal(err)
+	}
+	for i, village := range []string{beverlyID, ipswichID} {
+		id, err := GuestActorID(village, personID(1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := lewis.Visits[i]
+		if v.Told != day || !slices.Equal(v.Met, []ActorID{id}) {
+			t.Errorf("%s: told %q, met %v, want %v", v.VillageName, v.Told, v.Met, id)
+		}
+		if r := lewis.Relationships[id]; r == nil || len(r.SalientFacts) != 1 || r.SalientFacts[0].Text != v.VillageName {
+			t.Errorf("%s: %+v", v.VillageName, r)
+		}
+	}
+	// The village that he did not visit on this trip has no day of it.
+	if _, err := TakeVisitDay(ipswichID, lewisTrip, "2026-12-30", nil, visitNoon.Add(24*time.Hour)).Fn(w); err != nil || lewis.Visits[0].Told != day {
+		t.Errorf("Ipswich tells of the days in Beverly: %v, %+v", err, lewis.Visits[0])
 	}
 }
 

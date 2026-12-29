@@ -42,6 +42,8 @@ type HomecomingView struct {
 	When    SightingWhen
 	Dealt   []HomecomingPeer
 	Met     []string // the others whom he met
+	// Here are the names of those who are with him now and have a namesake there.
+	Here []string
 }
 
 // HomecomingPeer is somebody with whom he had to do there.
@@ -54,8 +56,8 @@ type HomecomingPeer struct {
 	Says     string // his impression, or what they dealt
 }
 
-// buildHomecoming is pure over the snapshot.
-func buildHomecoming(snap *sim.Snapshot, a *sim.ActorSnapshot) *HomecomingView {
+// buildHomecoming is pure over the snapshot. present is who is with him.
+func buildHomecoming(snap *sim.Snapshot, a *sim.ActorSnapshot, present []HuddleMember) *HomecomingView {
 	v := a.LastVisit()
 	if v == nil || snap == nil || snap.PublishedAt.Before(v.Ended.Add(-time.Minute)) {
 		return nil
@@ -75,9 +77,19 @@ func buildHomecoming(snap *sim.Snapshot, a *sim.ActorSnapshot) *HomecomingView {
 			neighbors[p.DisplayName] = true
 		}
 	}
+	here := map[string]bool{}
+	for _, m := range present {
+		if p := snap.Actors[m.ID]; p != nil && p.Guest == nil {
+			here[p.DisplayName] = true
+		}
+	}
 	out := &HomecomingView{Home: sim.VillageNameOr(snap.VillageName), Village: v.VillageName, When: when}
 	met := a.MetOn(v, snap)
 	for _, p := range met[:min(len(met), homecomingPeople)] {
+		if here[p.Bare] {
+			out.Here = append(out.Here, sanitizeInline(p.Bare))
+			continue
+		}
 		peer := HomecomingPeer{Name: sanitizeInline(p.Name), Says: fullNameIn(sanitizeInline(p.Impression), p.Bare, p.Name)}
 		if p.Impression == "" {
 			peer.Says = sanitizeInline(strings.Join(p.Deals[max(0, len(p.Deals)-homecomingDeals):], " "))
@@ -132,6 +144,9 @@ func renderHomecoming(b *strings.Builder, v *HomecomingView) {
 		if len(v.Met) > 0 {
 			fmt.Fprintf(b, "You also met %s there.\n", joinAnd(v.Met))
 		}
+	}
+	for _, name := range v.Here {
+		fmt.Fprintf(b, "%s has a %s too, whom you met. That is not the %s who is with you now, and nothing you did in %s was with the one who is with you.\n", v.Village, name, name, v.Village)
 	}
 	b.WriteString("\n")
 }

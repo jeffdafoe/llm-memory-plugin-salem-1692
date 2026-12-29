@@ -1,6 +1,7 @@
 package perception
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +50,18 @@ func homeAgain(change func(*sim.Snapshot, *sim.ActorSnapshot)) *sim.Snapshot {
 }
 
 func init() {
+	// The Hannah Boggs of Salem comes in and speaks to him.
+	withHannah := func(snap *sim.Snapshot, _ *sim.ActorSnapshot) {
+		snap.Away = slices.DeleteFunc(snap.Away, func(p sim.AwayPerson) bool { return p.ID == "hannah" })
+		hannah := *snap.Actors[sightMarsh]
+		hannah.DisplayName = "Hannah Boggs"
+		snap.Actors["hannah"] = &hannah
+		for _, h := range snap.Huddles {
+			if _, in := h.Members[sightMoses]; in {
+				h.Members["hannah"] = struct{}{}
+			}
+		}
+	}
 	for name, c := range map[string]struct {
 		summary string
 		change  func(*sim.Snapshot, *sim.ActorSnapshot)
@@ -56,6 +69,8 @@ func init() {
 		"home_again_from_another_village": {"LLM-1550: Moses James came home from Beverly this morning. He reads so first, " +
 			"with what he thinks of two people. Of a third there is only the deal, and of the last only that he met him. Beverly's " +
 			"Hannah Boggs and Moses James have the names of a neighbor and of himself.", nil},
+		"home_again_with_her_namesake_here": {"LLM-1550: Hannah Boggs of Salem stands before him. What he dealt with Hannah Boggs " +
+			"of Beverly is left out: he answered her with it when she asked about the last business between them.", withHannah},
 		"home_again_with_an_agent_of_his_own": {"LLM-1550: the same for a villager with an agent of his own, two days later. What he " +
 			"thinks of people is in his files, so he reads only the names.", func(snap *sim.Snapshot, a *sim.ActorSnapshot) {
 			a.Kind = sim.KindNPCStateful
@@ -80,7 +95,7 @@ func init() {
 
 func homecomingText(snap *sim.Snapshot, id sim.ActorID) string {
 	var b strings.Builder
-	renderHomecoming(&b, buildHomecoming(snap, snap.Actors[id]))
+	renderHomecoming(&b, buildHomecoming(snap, snap.Actors[id], nil))
 	return b.String()
 }
 
