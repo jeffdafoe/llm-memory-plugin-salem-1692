@@ -29,7 +29,7 @@ fi
 
 body="$check ended with \"$result\" on commit $GITHUB_SHA: $run_url
 
-It runs each night on main and not on pull requests, so the fault came with a change since the last green night."
+This check runs each night on main and not on pull requests. Look at the run first: the cause can be a change since the last green night, or the runner."
 
 if [ -n "$number" ]; then
     gh issue comment "$number" --body "$body"
