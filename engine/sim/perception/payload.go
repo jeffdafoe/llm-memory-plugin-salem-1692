@@ -292,6 +292,10 @@ type Payload struct {
 	// them by name: "## Away from the village".
 	Away []AwayNeighborView
 
+	// Travel is the journey to another village that he could choose today, or has chosen
+	// (LLM-1551). It also decides if the tool travel is offered.
+	Travel *TravelView
+
 	// Roads are the roads to other villages that matter on this turn (LLM-1545):
 	// "## The roads to other villages".
 	Roads []RoadView

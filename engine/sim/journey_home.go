@@ -169,6 +169,9 @@ func (w *World) homeHears(from, kind string, b JourneyBody, now time.Time, step 
 			a.dropVisit(t.ID)
 		}
 		w.comeHome(a, a.Away.Coins, a.Away.Pack, now)
+		if isAgentNPC(a) {
+			w.tellRefused(a, t.VillageName, knownRefusal(b.Reason), now)
+		}
 	case journeyCarries:
 		if b.Carries > t.Carries {
 			a.Away.Coins, a.Away.Pack, _ = w.whatComesHome(a, b, now)
@@ -257,17 +260,22 @@ func (w *World) endOverdue(a *Actor, now time.Time) {
 func (w *World) tendTravelers(now time.Time) {
 	w.tendPlayersOnTheRoad(now)
 	w.forgetOldVisits(now)
+	w.callOverdueHome(now)
 	var overdue []*Actor
 	for _, a := range w.AwayActors {
 		t := a.trip()
 		if t == nil || !w.mayTakeBack(t, now) {
 			continue
 		}
-		if w.journeys.recalled[t.ID] || isAgentNPC(a) && now.Sub(t.HeardAt) >= SilentHost {
+		if w.journeys.recalled[t.ID] || isAgentNPC(a) && now.Sub(t.HeardAt) >= SilentHost || w.neverLetIn(a, now) {
 			overdue = append(overdue, a)
 		}
 	}
 	for _, a := range overdue {
+		village, never := a.Away.Trip.VillageName, w.neverLetIn(a, now)
 		w.endOverdue(a, now)
+		if never {
+			w.turnBack(a, fmt.Sprintf("You set out for %s, but the road could not be passed, and you came home again.", village), now)
+		}
 	}
 }

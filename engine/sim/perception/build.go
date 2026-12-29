@@ -824,6 +824,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.SummonRefusal = buildSummonRefusal(actorSnap)
 	applyCourtCall(&p, snap, actorSnap) // LLM-1322: last, it takes other views out
 	applyCourtQuestion(&p, snap, actorSnap)
+	p.Travel = buildTravel(snap, actorSnap, &p) // LLM-1551: not while somebody waits for an answer or calls him
 	// Reads Surroundings, Warrants and CourtQuestion, so it follows all three.
 	p.NamedAbsent = buildNamedAbsent(snap, actorID, actorSnap, &p)
 
@@ -2951,6 +2952,10 @@ func buildDutySteer(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 	// shouldSkipNoop holds the noop gate open on SummonsForYou in this
 	// steer's place, so the suppression cannot skip-lock the target.
 	if sim.SummonsActive(snap, a) {
+		return nil
+	}
+	// LLM-1551: nor does it call back who is on his way to another village.
+	if a.TravelPlan != nil {
 		return nil
 	}
 	// LLM-514: a constable mid-rounds is owned by the rounds cue — the single

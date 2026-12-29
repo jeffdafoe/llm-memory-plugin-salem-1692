@@ -804,6 +804,11 @@ type WorldSettings struct {
 	// another village (traveler_mind.go). We pay for it, and that village decides how often it
 	// asks. 0 is never.
 	TravelerTurnsPerDay int
+	// TravelMaxAway is how many of our villagers may be away at a time by their own choice, and
+	// TravelEveryDays on how many days the thought of a journey comes to one of them once
+	// (travel.go). 0 is never, for both. An operator can send somebody all the same.
+	TravelMaxAway   int
+	TravelEveryDays int
 
 	// Factor pack + purse (LLM-410). A wholesale factor spawns carrying a bale of
 	// imported cloth/charms to sell (VisitorFactorPackUnits of each factorWareKind) and a
@@ -3513,6 +3518,7 @@ func (w *World) publishedActorSnapshot(a *Actor, now time.Time, ledgerLoopHuddle
 	sa.ReplyPacingWindow = replyPacedCadence(w, a, now)
 	sa.PartyAt = partyPlace(w, a.ID)
 	sa.CourtCall = courtCallFor(w, a, now)
+	sa.Travel, sa.TravelPlan = w.travelOffers(a, now), w.travelPlan(a)
 	sa.AtCourt = atCourt(w, a)
 	sa.CourtRuled = sa.AtCourt && w.courtRoom.Ruled
 	sa.CourtFloor = sa.AtCourt && w.courtRoom.floorOpen()

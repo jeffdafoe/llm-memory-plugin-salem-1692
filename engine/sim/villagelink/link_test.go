@@ -552,7 +552,7 @@ func TestASlowHandler(t *testing.T) {
 		silent(ctx, conn)
 	})
 	l := New(config(url))
-	l.limits.queueFrames = 10
+	l.limits.inFrames = 10
 	handled := make(chan string, frames)
 	l.Handle("talk", func(ctx context.Context, m wire.Message) {
 		handled <- m.ID
@@ -563,7 +563,7 @@ func TestASlowHandler(t *testing.T) {
 	if err := <-ping; err != nil || !s.Linked {
 		t.Errorf("linked: %v, ping: %v", s.Linked, err)
 	}
-	if s.Dropped < frames-11 || s.Dropped > frames-10 {
+	if s.Dropped < frames-11 || s.Dropped > frames-10 { // the one in the handler may have left the queue
 		t.Errorf("%d dropped", s.Dropped)
 	}
 	stop() // returns only after the handler
@@ -603,15 +603,18 @@ func TestWhatComesIn(t *testing.T) {
 		t.Errorf("%+v", s)
 	}
 	close(hold)
-	// The late one belongs to a session that has ended.
-	for _, want := range []string{`first{"a":1}`, `last{"a":1}`, "rbusy"} {
+	// The late one belongs to a session that has ended. The coordinator's own word has a turn
+	// of its own.
+	var all []string
+	for range 3 {
 		select {
 		case g := <-got:
-			if g != want {
-				t.Errorf("got %s, want %s", g, want)
-			}
+			all = append(all, g)
 		case <-time.After(patience):
-			t.Fatalf("no %s", want)
+			t.Fatalf("only %s", all)
 		}
+	}
+	if slices.Sort(all[1:]); !slices.Equal(all, []string{`first{"a":1}`, `last{"a":1}`, "rbusy"}) {
+		t.Errorf("got %s", all)
 	}
 }

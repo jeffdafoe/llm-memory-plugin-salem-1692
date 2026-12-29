@@ -341,6 +341,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// LLM-1542: who is on a journey, so that nobody goes to look for them.
 	renderAwayNeighbors(&ephemeral, p.Away)
 	renderRoads(&ephemeral, p.Roads)
+	renderTravel(&ephemeral, p.Travel)
 	// LLM-1110: the true twin of the word above — when the subject last saw each
 	// absent person named in this conversation, from the engine's own record.
 	renderSightings(&ephemeral, p.Sightings)
@@ -5760,6 +5761,8 @@ func renderWarrantLine(n int, w sim.WarrantMeta, nameOf func(sim.ActorID) string
 			return fmt.Sprintf("%d. The morning on which you meant to go home has come, and the road is waiting.\n", n), false
 		}
 		return fmt.Sprintf("%d. A while has passed quietly, and nothing presses. Your time here is your own: you can stay as you are, find somebody to talk to, or see to something that you still want to do here.\n", n), false
+	case sim.TravelThoughtWarrantReason:
+		return fmt.Sprintf("%d. Nothing presses just now, and your thoughts go to the road out of the village.\n", n), false
 	case sim.UnfinishedIntentWarrantReason:
 		// LLM-414: the actor's own last turn queued an action after a terminal
 		// one and the harness dropped it (a spoken agreement is terminal, so

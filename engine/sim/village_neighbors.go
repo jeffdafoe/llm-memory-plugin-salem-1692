@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
-	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -76,6 +76,14 @@ type villageNeighbors struct {
 	list atomic.Pointer[VillageList]
 }
 
+// maxRoadsKept is how many roads are remembered, with those that have left the list. The link
+// takes 256 in a list, and a coordinator that names others each time could fill the memory.
+const maxRoadsKept = 512
+
+// addressShape is an address to which the browser of a player may go: https, a host and perhaps
+// a port. The coordinator has the same rule.
+var addressShape = regexp.MustCompile(`^https://[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::[0-9]{1,5})?$`)
+
 // SetVillageRoads takes the whole list of roads from the coordinator. linked is false when
 // the connection has ended: then there is no list, and all roads are impassable. It does not
 // wait for the world. One goroutine at a time may call it, and the link has only one.
@@ -121,6 +129,9 @@ func (w *World) SetVillageRoads(list []VillageRoad, linked bool) {
 		if _, ok := next.roads[id]; ok {
 			continue
 		}
+		if len(next.roads) >= maxRoadsKept {
+			break // an honest list never comes near this
+		}
 		gone := roadNow{name: old.name, address: old.address, since: old.since, listed: old.listed && !linked}
 		if old.open {
 			gone.since = now
@@ -148,8 +159,7 @@ func (w *World) roadTo(now *roadsNow, villageID string) roadNow {
 // villageAddress returns an address to which a player's browser may be sent, or "". It is
 // https and a host, as the coordinator has it, and nothing else: no path, no password.
 func villageAddress(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || raw != "https://"+u.Host {
+	if len(raw) > 300 || !addressShape.MatchString(raw) {
 		return ""
 	}
 	return raw
@@ -223,6 +233,16 @@ func (w *World) settleRoads(now time.Time) {
 	if next == nil {
 		next = map[string]KnownVillage{}
 	}
+	// In one line for all of them: a coordinator can change every name in every tick.
+	var news []string
+	defer func() {
+		if n := len(news); n > 5 {
+			news = append(news[:5], fmt.Sprintf("and %d more", n-5))
+		}
+		if len(news) > 0 {
+			log.Printf("sim/roads: %s", strings.Join(news, "; "))
+		}
+	}()
 	last := w.neighbors.now.Load()
 	if last != nil {
 		for id, r := range last.roads {
@@ -232,7 +252,7 @@ func (w *World) settleRoads(now time.Time) {
 			case !ok:
 				next[id] = KnownVillage{Name: r.name, NoRoad: true} // until it opens, see below
 			case known.Name != r.name:
-				log.Printf("sim/roads: the village %q is called %s now", known.Name, r.name)
+				news = append(news, fmt.Sprintf("the village %q is called %s now", known.Name, r.name))
 				known.Name = r.name
 				next[id] = known
 			}
@@ -275,7 +295,7 @@ func (w *World) settleRoads(now time.Time) {
 			continue
 		}
 		next[id] = known
-		log.Printf("sim/roads: the signs say now of the road to %s: open %v, no road %v", known.Name, known.Open, known.NoRoad)
+		news = append(news, fmt.Sprintf("the signs say now of the road to %s: open %v, no road %v", known.Name, known.Open, known.NoRoad))
 	}
 	if maps.Equal(next, w.KnownVillages) {
 		return

@@ -55,7 +55,23 @@ func atItsTurn(cmd func(now time.Time) sim.Command) sim.Command {
 }
 
 func (k *journeyKeeper) hear(ctx context.Context, m wire.Message) {
-	k.do(ctx, atItsTurn(func(now time.Time) sim.Command { return sim.HearJourney(m.From, m.Kind, m.Body, now) }))
+	b, err := sim.ReadJourney(m.Kind, m.Body) // here, and not on the time of the world
+	if err != nil {
+		k.one.Lock()
+		defer k.one.Unlock()
+		k.complain(err)
+		return
+	}
+	k.do(ctx, atItsTurn(func(now time.Time) sim.Command { return sim.HearJourneyBody(m.From, m.Kind, b, now) }))
+}
+
+// complain writes down that a message was no message: one line in a minute, for there can be
+// many. It needs one.
+func (k *journeyKeeper) complain(err error) {
+	if time.Since(k.complained) >= time.Minute {
+		k.complained = time.Now()
+		log.Printf("engine: journeys: %v", err)
+	}
 }
 
 // saved must run after each good save.
@@ -80,10 +96,8 @@ const lookPatience = 5 * time.Second
 func (k *journeyKeeper) step(ctx context.Context, cmd sim.Command) *sim.Command {
 	res, err := k.world.SendContext(ctx, cmd)
 	if err != nil {
-		// A message that is no message: one line in a minute, for there can be many.
-		if ctx.Err() == nil && time.Since(k.complained) >= time.Minute {
-			k.complained = time.Now()
-			log.Printf("engine: journeys: %v", err)
+		if ctx.Err() == nil {
+			k.complain(err)
 		}
 		return nil
 	}
