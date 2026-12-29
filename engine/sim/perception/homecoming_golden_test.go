@@ -137,6 +137,30 @@ func TestHomecoming_WhenAndWho(t *testing.T) {
 	if got := homecomingText(snap, sightMoses); strings.Contains(got, "GUEST") || !strings.Contains(got, "- Hannah Boggs of Beverly") {
 		t.Errorf("whom he met: %q", got)
 	}
+	// Hannah Boggs of Salem comes to him: nothing of what he dealt with the other one is there.
+	// He dealt with nobody else, or he only met her.
+	for _, c := range []struct {
+		summary, want string
+	}{
+		{"She is fair.", "You came home to Salem this morning, from your visit to Beverly.\nYou dealt with Hannah Boggs of Beverly there, who only has the name of the Hannah Boggs who is with you now.\n\n"},
+		{"", "You came home to Salem this morning, from your visit to Beverly.\nYou met Hannah Boggs of Beverly there, who only has the name of the Hannah Boggs who is with you now.\n\n"},
+	} {
+		snap = homeAgain(func(snap *sim.Snapshot, a *sim.ActorSnapshot) {
+			a.Visits[0].Met = a.Visits[0].Met[:1]
+			a.Relationships["Hannah Boggs of Beverly"].SummaryText = c.summary
+			snap.Actors["hannah"] = &sim.ActorSnapshot{DisplayName: "Hannah Boggs"}
+			snap.Actors["guest"] = &sim.ActorSnapshot{DisplayName: "Hannah Boggs", Guest: &sim.GuestMark{VillageName: "Ipswich"}}
+		})
+		var b strings.Builder
+		renderHomecoming(&b, buildHomecoming(snap, snap.Actors[sightMoses], []HuddleMember{{ID: "hannah"}}))
+		if got := b.String(); got != c.want {
+			t.Errorf("%q, want %q", got, c.want)
+		}
+		b.Reset()
+		if renderHomecoming(&b, buildHomecoming(snap, snap.Actors[sightMoses], []HuddleMember{{ID: "guest"}})); strings.Contains(b.String(), "with you now") {
+			t.Errorf("a guest is no neighbor: %q", b.String())
+		}
+	}
 	// A neighbor of his is no part of the journey, whatever they had to do that day.
 	snap = homeAgain(func(snap *sim.Snapshot, a *sim.ActorSnapshot) {
 		at := a.Visits[0].Began.Add(time.Hour)

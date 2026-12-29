@@ -42,8 +42,8 @@ type HomecomingView struct {
 	When    SightingWhen
 	Dealt   []HomecomingPeer
 	Met     []string // the others whom he met
-	// Here are the names of those who are with him now and have a namesake there.
-	Here []string
+	// Here are those who have the name of somebody who is with him now.
+	Here []HomecomingNamesake
 }
 
 // HomecomingPeer is somebody with whom he had to do there.
@@ -54,6 +54,13 @@ type HomecomingPeer struct {
 	Namesake string
 	Own      bool
 	Says     string // his impression, or what they dealt
+}
+
+// HomecomingNamesake is somebody there whose name a neighbor has who is with him now. What they
+// dealt is not in the text.
+type HomecomingNamesake struct {
+	Name, Neighbor string
+	Dealt          bool // false: he only met him
 }
 
 // buildHomecoming is pure over the snapshot. present is who is with him.
@@ -87,7 +94,7 @@ func buildHomecoming(snap *sim.Snapshot, a *sim.ActorSnapshot, present []HuddleM
 	met := a.MetOn(v, snap)
 	for _, p := range met[:min(len(met), homecomingPeople)] {
 		if here[p.Bare] {
-			out.Here = append(out.Here, sanitizeInline(p.Bare))
+			out.Here = append(out.Here, HomecomingNamesake{sanitizeInline(p.Name), sanitizeInline(p.Bare), p.Impression != "" || len(p.Deals) > 0})
 			continue
 		}
 		peer := HomecomingPeer{Name: sanitizeInline(p.Name), Says: fullNameIn(sanitizeInline(p.Impression), p.Bare, p.Name)}
@@ -145,8 +152,16 @@ func renderHomecoming(b *strings.Builder, v *HomecomingView) {
 			fmt.Fprintf(b, "You also met %s there.\n", joinAnd(v.Met))
 		}
 	}
-	for _, name := range v.Here {
-		fmt.Fprintf(b, "%s has a %s too, whom you met. That is not the %s who is with you now, and nothing you did in %s was with the one who is with you.\n", v.Village, name, name, v.Village)
+	for i, p := range v.Here {
+		you := "You also"
+		if i == 0 && len(v.Dealt) == 0 && len(v.Met) == 0 {
+			you = "You"
+		}
+		did := "met"
+		if p.Dealt {
+			did = "dealt with"
+		}
+		fmt.Fprintf(b, "%s %s %s there, who only has the name of the %s who is with you now.\n", you, did, p.Name, p.Neighbor)
 	}
 	b.WriteString("\n")
 }
