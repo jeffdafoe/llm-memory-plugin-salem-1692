@@ -48,6 +48,7 @@ var sanityChecks = []sanityCheck{
 		}
 		return ""
 	}},
+	{wire.Restored, (*hub).wentBack}, // before the next one, which holds for a minute after each start
 	{wire.CannotSave, func(_ *hub, _ *village, r wire.Report) string {
 		switch {
 		case r.FailedSaves != nil && *r.FailedSaves >= tooManyFailedSaves:
