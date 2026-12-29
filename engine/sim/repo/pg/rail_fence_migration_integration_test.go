@@ -22,7 +22,7 @@ func TestRailFenceMigration_Integration(t *testing.T) {
 	catalog := func() []string {
 		t.Helper()
 		return column(t, f, `SELECT concat_ws(' ', a.name, a.is_obstacle, s.state, s.src_x, s.src_y, array_agg(t.tag ORDER BY t.tag))
-		    FROM asset a JOIN asset_state s ON s.asset_id = a.id JOIN asset_state_tag t ON t.state_id = s.id
+		    FROM asset a JOIN asset_state s ON s.asset_id = a.id LEFT JOIN asset_state_tag t ON t.state_id = s.id
 		   WHERE a.id = '`+railFence+`' GROUP BY a.name, a.is_obstacle, s.id ORDER BY s.src_y, s.src_x`)
 	}
 	var want []string
