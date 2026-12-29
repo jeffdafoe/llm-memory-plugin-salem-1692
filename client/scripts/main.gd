@@ -34,6 +34,8 @@ const StormFXScript = preload("res://scripts/storm_fx.gd")
 const FootstepsScript = preload("res://scripts/footsteps.gd")
 const TavernMusicScript = preload("res://scripts/tavern_music.gd")
 const FamiliarQuackScript = preload("res://scripts/familiar_quack.gd")
+## The board that every road sign's words are painted on (assets/looks/).
+const ROAD_SIGN_PICTURE := "road-sign"
 
 @onready var world: Node2D = $World
 @onready var camera: Camera2D = $Camera
@@ -278,6 +280,8 @@ var _pending_outhouse_id := ""
 var _pc_http_outhouse: HTTPRequest = null
 ## The thing to look at closely once the walk to it ends (LLM-1563).
 var _pending_look_id := ""
+## The road sign that the player is reading (LLM-1628), "" for none.
+var _read_sign_id := ""
 ## The engine has taken the walk to it: that walk's end is next.
 var _look_walk_taken := false
 var _pc_http_look: HTTPRequest = null
@@ -451,6 +455,8 @@ func _on_authenticated() -> void:
     # refresh — wire here, after world is reachable. Idempotent.
     if notice_panel_layer != null and notice_panel_layer.has_method("attach_world"):
         notice_panel_layer.attach_world(world)
+    if not world.object_sign_changed.is_connected(_on_object_sign_changed):
+        world.object_sign_changed.connect(_on_object_sign_changed)
     if repair_panel_layer != null:
         repair_panel_layer.world = world
 
@@ -824,8 +830,8 @@ func _build_ui() -> void:
     look_panel_layer.name = "LookPanelLayer"
     look_panel_layer.set_script(LookPanelScript)
     add_child(look_panel_layer)
-    look_panel_layer.opened.connect(func(): _set_modal_blocker("look", true))
-    look_panel_layer.closed.connect(func(): _set_modal_blocker("look", false))
+    look_panel_layer.opened.connect(_on_look_opened)
+    look_panel_layer.closed.connect(_on_look_closed)
 
     # Interior window (LLM-750): opens when the player's character goes into
     # a building that has a room; modal like the repair panel.
@@ -1746,7 +1752,7 @@ func _post_pc_move_to_screen(screen_pos: Vector2, repair_probed: bool = false) -
     # Beside it: it opens. From further off the walk there opens it on arrival
     # (_open_look_if_there).
     if look_id != "" and _near_look(look_id):
-        _open_look(look_id)
+        _look_at(look_id)
         return
     _ensure_pc_http_move()
     var headers := Auth.auth_headers()
@@ -1838,6 +1844,7 @@ func _ensure_pc_http_move() -> void:
             # A walk-out that waited for this answer goes next (LLM-787).
             call_deferred("_send_queued_leave")
             if c < 200 or c >= 300:
+                _tell_refused_walk(b)
                 # Server rejected the move. Roll back any side-effects
                 # the in-flight click set up — today the only one is the
                 # ZBBS-112 pending-notice flag. Without this, a 4xx/5xx
@@ -1890,6 +1897,18 @@ func _ensure_pc_http_move() -> void:
                 # answer, so ask now rather than wait for it.
                 _open_door_if_there()
         )
+
+## A walk that the engine refused in words for the player (LLM-1628): beyond the edge
+## of the map there are only woods, or a road that nobody gets through. Such an answer
+## has a `code`; without one the text is for us, and the player sees nothing, as ever.
+func _tell_refused_walk(body: PackedByteArray) -> void:
+    # Not parse_string: that logs an error for an answer that is no JSON.
+    var json := JSON.new()
+    if json.parse(body.get_string_from_utf8()) != OK or not json.data is Dictionary:
+        return
+    var code = json.data.get("code")
+    if code is String and code != "":
+        Toast.notice(str(json.data.get("error", "")))
 
 ## Where closing a room's window walks the player (LLM-787): the building's
 ## loiter pin, just outside its door, in tiles —
@@ -2016,7 +2035,7 @@ func _open_look_if_there() -> void:
     if _near_look(_pending_look_id):
         var id := _pending_look_id
         _pending_look_id = ""
-        _open_look(id)
+        _look_at(id)
     elif _look_walk_taken:
         # That walk ended somewhere else: a later one is not to open it.
         _pending_look_id = ""
@@ -2046,6 +2065,42 @@ func _look_meant(screen_pos: Vector2) -> String:
             or _is_readable_noticeboard(other) or _is_outhouse(other):
         return ""
     return id
+
+## The thing that was pressed, seen from near: a road sign or something with a look.
+func _look_at(id: String) -> void:
+    if world.sign_words(id) != "":
+        _read_sign(id)
+    else:
+        _open_look(id)
+
+## Read a road sign (LLM-1628): its words are in the object list already. As for a
+## look, nothing opens over another window.
+func _read_sign(id: String) -> void:
+    if camera != null and camera.modal_open:
+        return
+    if look_panel_layer.open_look(ROAD_SIGN_PICTURE, world.sign_words(id)):
+        _read_sign_id = id
+
+## Whatever opens in the window takes the place of a sign; _read_sign says so again
+## after it has opened one.
+func _on_look_opened() -> void:
+    _set_modal_blocker("look", true)
+    _read_sign_id = ""
+
+func _on_look_closed() -> void:
+    _set_modal_blocker("look", false)
+    _read_sign_id = ""
+
+## The sign that the player reads says something else now, or is a sign no more. Also
+## asked when the village was loaded again: a frame may have been missed.
+func _on_object_sign_changed(id: String) -> void:
+    if id == "" or id != _read_sign_id:
+        return
+    var words: String = world.sign_words(id)
+    if words == "":
+        look_panel_layer.close()
+    else:
+        look_panel_layer.change_words(words)
 
 ## Look closely at a thing: the engine gives its picture and its words to a player
 ## who stands beside it, and the window shows them. An answer that comes when another
@@ -2593,6 +2648,7 @@ const _WORLD_READY_FADE_DURATION: float = 0.4
 func _on_world_ready() -> void:
     _world_ready_fired = true
     _set_modal_blocker("world_loading", false)
+    _on_object_sign_changed(_read_sign_id)
     _put_out_loading_lamp()
     if login_screen == null:
         return

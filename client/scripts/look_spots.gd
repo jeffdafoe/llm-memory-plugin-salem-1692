@@ -1,10 +1,12 @@
 class_name LookSpots
 ## Where a player presses, and stands, to look closely at a thing (LLM-1563). A
 ## placed object can be looked at when the engine says so (`look` in the object
-## list). The window is look_panel.gd; main.gd joins the two.
+## list), and a road sign, to read it (LLM-1628). The window is look_panel.gd;
+## main.gd joins the two.
 ##
 ## Nothing shows that a thing can be looked at, neither a mark on the map nor the
-## pointer over it: a player finds it out of curiosity.
+## pointer over it: a player finds it out of curiosity. (A road sign shows its name,
+## as each named thing does.)
 
 ## How near the thing's own tile, and the tile where its visitors stand, the player
 ## reads it, in king's moves: the engine's lookReach and lookPinReach (sim/look.go).
@@ -24,7 +26,13 @@ static var _solid: Dictionary = {}
 
 
 static func can_look(node: Node2D) -> bool:
-    return bool(node.get_meta("look", false))
+    return bool(node.get_meta("look", false)) or is_sign(node)
+
+
+## A signpost that leads to another village. What it says is in its `sign`, which an
+## ordinary object does not have.
+static func is_sign(node: Node2D) -> bool:
+    return node.has_meta("sign") and node.get_meta("sign") is Dictionary
 
 
 ## Whether the character stands near enough to read it.

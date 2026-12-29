@@ -1,0 +1,10 @@
+{
+ "model": "google/gemini-nano-banana-3",
+ "note": "The large picture of a road sign (LLM-1628), client/assets/looks/road-sign.webp: as the model painted it, only saved as WebP. No example picture was sent; resolution 1K. The client writes the words on the plank. Jeff wanted the tone of Robert Eggers' film The Witch, and not a storybook sign.",
+ "paintings": {
+  "road-sign": {
+   "aspect_ratio": "4:3",
+   "prompt": "A dark oil painting on old canvas, in the manner of the 17th-century Dutch and Spanish masters, thick dry brushwork, cracked varnish, deep blacks. Seen from quite near: a crooked post, only a debarked sapling trunk, and nailed across it one rough split plank, crude, warped and grey, the ends hacked with an axe, one end a little lower than the other. The plank fills most of the width in the middle of the picture. Behind it a bare field of dead grass and then a wall of black pines, too close and too tall, no sky but a dull strip. Light like one overcast window from the left. The mood is that of a slow, severe film about a Puritan family alone at the edge of a wood in the 1600s: natural light only, silence, hunger, dread; nothing happens and something is wrong. Almost without colour: ash grey, peat brown, bone, black. No fantasy-game look, no cartoon, no dark outlines round things, no glossy finish, no glow, no golden light, no picturesque stone wall, no neat arrow-shaped board, nothing decorative, nothing cosy. There is no lettering anywhere: the place where the name of a road will be added later is bare, calm and even, wide enough for two words: no letters, no numbers, no scratches that look like writing. No people, no animals, no ghosts, no skulls, no blood, no border, no caption, no signature."
+  }
+ }
+}
