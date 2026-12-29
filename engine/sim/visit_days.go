@@ -131,11 +131,38 @@ type DayToTell struct {
 	Guest     ActorID
 	To        string // his village
 	Trip, Day string
-	// From and Until are the part of the day in which he was here.
+	// From and Until are the part of the day in which he was here on this visit. Before is the
+	// parts of earlier visits on the same day: llm-memory-api keeps one log for a village and a
+	// day, and this one replaces theirs.
 	From, Until time.Time
+	Before      []timeSpan
 	// Names puts the names in it into those that he knows.
 	Names  *ReaderNames
 	People []VisitPerson
+}
+
+type timeSpan struct{ from, until time.Time }
+
+func (s timeSpan) has(at time.Time) bool { return !at.Before(s.from) && at.Before(s.until) }
+
+// partOf is the part of the day that begins at start in which this visit went on.
+func (v VillageVisit) partOf(start time.Time) timeSpan {
+	s := timeSpan{start, start.AddDate(0, 0, 1)}
+	if s.from.Before(v.Began) {
+		s.from = v.Began
+	}
+	if !v.Ended.IsZero() && s.until.After(v.Ended) {
+		s.until = v.Ended
+	}
+	return s
+}
+
+// LogFrom is the beginning of what his home must have of the log.
+func (d DayToTell) LogFrom() time.Time {
+	if len(d.Before) > 0 {
+		return d.Before[0].from
+	}
+	return d.From
 }
 
 // DaysToTell returns what the homes of our guests must hear now, at most one day for each
@@ -180,15 +207,22 @@ func (w *World) dayToTell(saved, live *Actor, today string, now time.Time) (DayT
 		if !j.due(VisitDayKind, tripKey{v.VillageID, v.Trip}, visitDayEvery, now) {
 			return DayToTell{}, false
 		}
-		from, _ := time.Parse(visitDayFormat, day) // nextDay made it
-		d := DayToTell{Guest: saved.ID, To: v.VillageID, Trip: v.Trip, Day: day, From: from, Until: from.AddDate(0, 0, 1)}
-		if d.From.Before(v.Began) {
-			d.From = v.Began
+		start, _ := time.Parse(visitDayFormat, day) // nextDay made it
+		part := v.partOf(start)
+		d := DayToTell{Guest: saved.ID, To: v.VillageID, Trip: v.Trip, Day: day, From: part.from, Until: part.until}
+		for _, earlier := range saved.Visits {
+			if earlier.Trip == v.Trip {
+				break // they are in their order
+			}
+			if part := earlier.partOf(start); part.from.Before(part.until) {
+				d.Before = append(d.Before, part)
+			}
 		}
-		if last != "" && d.Until.After(v.Ended) {
-			d.Until = v.Ended
+		// Everybody who is here now, and he among those who have gone. Without his names nothing
+		// goes out: he would mix up the people of the two villages for good.
+		if d.Names = NamesSeenBy(w.buildPublishedSnapshot(), saved.ID); d.Names == nil {
+			return DayToTell{}, false
 		}
-		d.Names = NamesSeenBy(w.Published(), saved.ID)
 		d.People = w.peopleOfTheDay(saved, d)
 		return d, true
 	}

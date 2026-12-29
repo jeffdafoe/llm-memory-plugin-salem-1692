@@ -18,7 +18,7 @@ import (
 
 const (
 	// daysTick is how often the host looks for a day to tell.
-	daysTick = 30 * time.Second
+	daysTick = 10 * time.Second
 	// dayPushLasts is how long the home waits for llm-memory-api.
 	dayPushLasts = 40 * time.Second
 	// dayRest is how long nothing is taken from a village after llm-memory-api did not take a
@@ -39,10 +39,11 @@ type visitPush interface {
 }
 
 type dayKeeper struct {
-	world *sim.World
-	link  *villagelink.Link
-	log   visitLog
-	push  visitPush
+	// do runs a command of the world at its turn, and send puts a message on the road.
+	do   func(context.Context, func(now time.Time) sim.Command) (any, error)
+	send func(to, kind string, body any) error
+	log  visitLog
+	push visitPush
 
 	line chan wire.Message // at home
 	mu   sync.Mutex
@@ -53,8 +54,17 @@ type dayKeeper struct {
 }
 
 func newDayKeeper(world *sim.World, link *villagelink.Link, days visitLog, push visitPush) *dayKeeper {
-	k := &dayKeeper{world: world, link: link, log: days, push: push,
-		line: make(chan wire.Message, daysInLine), waits: map[string]bool{}, rest: map[string]time.Time{}}
+	k := &dayKeeper{
+		do: func(ctx context.Context, cmd func(time.Time) sim.Command) (any, error) {
+			return world.SendContext(ctx, atItsTurn(cmd))
+		},
+		send: func(to, kind string, body any) error {
+			_, err := link.Send(to, kind, body)
+			return err
+		},
+		log: days, push: push,
+		line: make(chan wire.Message, daysInLine), waits: map[string]bool{}, rest: map[string]time.Time{},
+	}
 	link.Handle(sim.VisitDayKind, k.hear)
 	return k
 }
@@ -90,20 +100,20 @@ func (k *dayKeeper) run(ctx context.Context) {
 
 // tell says the days that are due, at the host. What does not go out is said again later.
 func (k *dayKeeper) tell(ctx context.Context) {
-	res, err := k.world.SendContext(ctx, atItsTurn(sim.DaysToTell))
+	res, err := k.do(ctx, sim.DaysToTell)
 	if err != nil {
 		return // the engine stops
 	}
 	days, _ := res.([]sim.DayToTell)
 	for _, d := range days {
-		events, err := k.log.DayEvents(ctx, d.Guest, d.From, d.Until)
+		events, err := k.log.DayEvents(ctx, d.Guest, d.LogFrom(), d.Until)
 		if err != nil {
 			if ctx.Err() == nil {
 				log.Printf("engine: the day %s of the guest %s: %v", d.Day, d.Guest, err)
 			}
 			continue
 		}
-		if _, err := k.link.Send(d.To, sim.VisitDayKind, d.Tell(events)); err != nil {
+		if err := k.send(d.To, sim.VisitDayKind, d.Tell(events)); err != nil {
 			log.Printf("engine: the day %s of the guest %s cannot be sent now: %v", d.Day, d.Guest, err)
 		}
 	}
@@ -130,16 +140,14 @@ func (k *dayKeeper) take(ctx context.Context, m wire.Message) {
 		k.pause(m.From, err)
 		return
 	}
-	res, err := k.world.SendContext(ctx, atItsTurn(func(now time.Time) sim.Command {
-		return sim.CheckVisitDay(m.From, d.Trip, d.Day, now)
-	}))
+	res, err := k.do(ctx, func(now time.Time) sim.Command { return sim.CheckVisitDay(m.From, d.Trip, d.Day, now) })
 	if err != nil {
 		k.pause(m.From, err)
 		return
 	}
 	is := res.(sim.VisitDayCheck)
 	if is.Had {
-		_, _ = k.link.Send(m.From, sim.VisitDayHad, sim.JourneyBody{Trip: d.Trip, Day: d.Day})
+		_ = k.send(m.From, sim.VisitDayHad, sim.JourneyBody{Trip: d.Trip, Day: d.Day})
 	}
 	if !is.Take {
 		return
@@ -154,9 +162,7 @@ func (k *dayKeeper) take(ctx context.Context, m wire.Message) {
 			return
 		}
 	}
-	if _, err := k.world.SendContext(ctx, atItsTurn(func(now time.Time) sim.Command {
-		return sim.TakeVisitDay(m.From, d.Trip, d.Day, d.People, now)
-	})); err != nil {
+	if _, err := k.do(ctx, func(now time.Time) sim.Command { return sim.TakeVisitDay(m.From, d.Trip, d.Day, d.People, now) }); err != nil {
 		k.pause(m.From, err)
 	}
 }

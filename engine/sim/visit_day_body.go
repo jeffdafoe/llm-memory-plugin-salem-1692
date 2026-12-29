@@ -153,8 +153,9 @@ func (w *World) peopleOfTheDay(saved *Actor, d DayToTell) []VisitPerson {
 // Tell makes the message out of the day and its log.
 func (d DayToTell) Tell(events []SimDayEvent) VisitDay {
 	out := VisitDay{Trip: d.Trip, Day: d.Day, People: d.People}
+	parts := append(slices.Clone(d.Before), timeSpan{d.From, d.Until})
 	for _, e := range events {
-		if !visitEventKinds[e.Kind] || e.At.Before(d.From) || !e.At.Before(d.Until) {
+		if !visitEventKinds[e.Kind] || !slices.ContainsFunc(parts, func(s timeSpan) bool { return s.has(e.At) }) {
 			continue
 		}
 		payload := make(map[string]any, len(e.Payload))

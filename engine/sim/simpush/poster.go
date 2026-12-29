@@ -55,11 +55,11 @@ type pushEvent struct {
 // the dream writers take a label at face value, so a UTC one makes a supper at
 // 6:32 PM a visit near midnight (LLM-1346).
 type pushBody struct {
-	Agent      string      `json:"agent"`
-	SlugPrefix string      `json:"slug_prefix,omitempty"`
-	Actor      string      `json:"actor,omitempty"`
-	Day        string      `json:"day"`
-	Timezone   string      `json:"timezone"`
+	Agent      string `json:"agent"`
+	SlugPrefix string `json:"slug_prefix,omitempty"`
+	Actor      string `json:"actor,omitempty"`
+	Day        string `json:"day"`
+	Timezone   string `json:"timezone"`
 	// Village is the name of the other village for a day, or a part of one, that he was there
 	// (LLM-1548). llm-memory-api keeps it apart from his days at home.
 	Village string      `json:"village,omitempty"`

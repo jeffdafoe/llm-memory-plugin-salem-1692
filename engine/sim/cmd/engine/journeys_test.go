@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/pgtest"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/pg"
 )
@@ -34,6 +35,7 @@ type roadside struct {
 	wantsSave    bool
 	diskFull     bool
 	dead         bool // its engine does not run
+	days         *visitDays
 }
 
 // letter is a message on its way.
@@ -247,7 +249,9 @@ func (j *journeyTest) deliver() {
 	j.t.Helper()
 	l := j.letters[0]
 	j.letters = j.letters[1:]
-	if l.session == j.session && j.open {
+	if l.session == j.session && j.open && l.kind == sim.VisitDayKind {
+		l.to.days.keeper(l.to).take(j.t.Context(), wire.Message{From: l.from.id, Kind: l.kind, Body: l.body})
+	} else if l.session == j.session && j.open {
 		l.to.do(sim.HearJourney(l.from.id, l.kind, l.body, j.now))
 	}
 }
@@ -321,6 +325,9 @@ func (v *roadside) tick() {
 			v.j.overdue = true
 		}
 		v.do(sim.TendJourneys(v.j.now))
+		if v.days != nil {
+			v.days.keeper(v).tell(v.j.t.Context())
+		}
 	}
 }
 
@@ -507,6 +514,12 @@ func TestJourneys(t *testing.T) {
 	for _, row := range playerRows {
 		run("player "+row.name, func(j *journeyTest) {
 			j.asPlayer()
+			row.do(j)
+		})
+	}
+	for _, row := range visitDayRows {
+		run("days "+row.name, func(j *journeyTest) {
+			j.withDays()
 			row.do(j)
 		})
 	}
