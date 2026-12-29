@@ -27,6 +27,7 @@ import (
 	"net/url"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -72,9 +73,16 @@ type limits struct {
 	firstWait, longestWait, steady time.Duration
 	// personWait is the wait after a refusal that only a person can put right.
 	personWait time.Duration
-	// queueFrames and queueBytes are how much may wait, in each direction.
+	// queueFrames and queueBytes are how much may wait to go out. queueBytes is also how much of
+	// what came in may wait, in at most inFrames messages, and inFramesOfOne from one village.
 	queueFrames, queueBytes int
+	inFrames, inFramesOfOne int
 	rate, burst             int // see wire.Rate
+	// inRate is how many bytes a second the reader takes, and inBurst how many at once after it
+	// was quiet. handleRate is how many messages a second go on to the village, and handleBurst
+	// how many at once (incoming.go).
+	inRate, inBurst         int
+	handleRate, handleBurst int
 	// report is how often the link looks for something new to report.
 	report time.Duration
 }
@@ -84,8 +92,14 @@ var defaultLimits = limits{
 	ping: 20 * time.Second, pong: 20 * time.Second, write: 20 * time.Second,
 	firstWait: time.Second, longestWait: time.Minute, steady: time.Minute,
 	personWait:  5 * time.Minute,
-	queueFrames: 64, queueBytes: 4 << 20,
+	queueFrames: 64, queueBytes: 4 << 20, inFrames: 256, inFramesOfOne: 64,
 	rate: wire.Rate, burst: wire.Burst,
+	// Four villages that all send as fast as they may.
+	inRate: 4 * wire.Rate, inBurst: 4 * wire.Burst,
+	// One command with the new snapshot takes 3 to 6 ms on our server, with 51 people and 699
+	// things in the village (measured 2026-12-29), so this is a tenth of the world's time. Five
+	// guests need about one message a second.
+	handleRate: 20, handleBurst: 40,
 	report: 5 * time.Second,
 }
 
@@ -106,14 +120,22 @@ type Link struct {
 	status  Status
 	session *session // nil: not connected
 
-	allowance wire.Allowance // only the writer uses it; it outlives a connection
+	// These outlive a connection, or a new one would make each of them full again.
+	allowance  wire.Allowance // only the writer uses it
+	arrived    wire.Allowance // only the reader, in bytes
+	handled    wire.Allowance // only the worker, in messages
+	lines      lineLimit
+	complained time.Time // see leftOut
 }
 
 // session is one connection.
 type session struct {
-	out, in           chan message
-	outBytes, inBytes int // under Link.mu
-	questions         chan wire.Question
+	out       chan message
+	outBytes  int           // under Link.mu
+	in        arrivals      // under Link.mu
+	came      chan struct{} // has room for one value: "there is something in in"
+	lastFrame atomic.Int64  // when the last frame came in, in nanoseconds
+	questions chan wire.Question
 	// takesWishes is closed when the first list of the villages has come.
 	takesWishes chan struct{}
 	listed      sync.Once
@@ -247,7 +269,7 @@ func (l *Link) Run(ctx context.Context) {
 		}
 		// The same trouble is written down once and not at each try.
 		if text := failure.Refused + failure.Message; text != logged {
-			log.Printf("village link: no connection: %q. All roads are impassable. Trying again", failure.Message)
+			l.lines.printf("village link: no connection: %q. All roads are impassable. Trying again", failure.Message)
 			logged = text
 		}
 		wait := l.limits.wait(failures, failure.Refused)
@@ -300,7 +322,7 @@ func (l limits) wait(failures int, refused string) time.Duration {
 func (l *Link) fail(err error) *Failure {
 	f, ok := err.(*Failure)
 	if !ok {
-		f = &Failure{Message: err.Error()}
+		f = &Failure{Message: Clean(err.Error(), maxText)} // it can have the coordinator's last words in it
 	}
 	f.At = time.Now().UTC()
 	l.update(func() { l.status.LastFailure = f })
@@ -339,7 +361,7 @@ func (l *Link) connect(ctx context.Context, report string) (linked bool, err err
 	// for a reason ends the others. Its cause is that reason.
 	ctx, end := context.WithCancelCause(ctx)
 	s := &session{
-		out: make(chan message, l.limits.queueFrames), in: make(chan message, l.limits.queueFrames),
+		out: make(chan message, l.limits.queueFrames), came: make(chan struct{}, 1),
 		questions: make(chan wire.Question, maxQuestions), takesWishes: make(chan struct{}),
 	}
 	var running sync.WaitGroup
@@ -364,7 +386,7 @@ func (l *Link) connect(ctx context.Context, report string) (linked bool, err err
 		running.Wait()
 	}()
 	running.Go(func() { end(l.write(ctx, conn, s)) })
-	running.Go(func() { end(l.ping(ctx, conn)) })
+	running.Go(func() { end(l.ping(ctx, conn, s)) })
 	running.Go(func() { end(l.keepReporting(ctx, conn, report)) })
 	running.Go(func() { end(l.keepWishing(ctx, conn, s)) })
 	running.Go(func() { l.work(ctx, s) })
@@ -391,6 +413,8 @@ func (l *Link) dial(ctx context.Context, report string) (*websocket.Conn, error)
 			wire.HeaderReport:    {report},
 			wire.HeaderProtocol:  {wire.Protocol},
 		},
+		// Each ping makes us write an answer, so it counts like a frame. The reader calls this.
+		OnPingReceived: func(ctx context.Context, _ []byte) bool { l.slowDown(ctx, 0); return true },
 	})
 	if err == nil {
 		return conn, nil
@@ -401,6 +425,7 @@ func (l *Link) dial(ctx context.Context, report string) (*websocket.Conn, error)
 	var r wire.Refusal
 	body, _ := io.ReadAll(resp.Body)
 	if json.Unmarshal(body, &r) == nil && r.Refused != "" {
+		r = cleanRefusal(r)
 		return nil, &Failure{Refused: r.Refused, Message: r.Refused + ": " + r.Message}
 	}
 	// Not the coordinator: a web server in front of it, or another address.
@@ -413,6 +438,8 @@ func (l *Link) read(ctx context.Context, conn *websocket.Conn, s *session) error
 		if err != nil {
 			return err
 		}
+		s.lastFrame.Store(time.Now().UnixNano())
+		l.slowDown(ctx, len(frame))
 		var kind struct {
 			Type string `json:"type"`
 		}
@@ -431,7 +458,7 @@ func (l *Link) read(ctx context.Context, conn *websocket.Conn, s *session) error
 			if err := json.Unmarshal(frame, &list); err != nil {
 				return errors.New("the coordinator sent a list of villages that cannot be read")
 			}
-			l.setVillages(s, list.Villages)
+			l.setVillages(s, l.goodVillages(list.Villages))
 		case wire.TypeMessage:
 			var m wire.Message
 			if err := json.Unmarshal(frame, &m); err != nil {
@@ -458,9 +485,10 @@ func (l *Link) read(ctx context.Context, conn *websocket.Conn, s *session) error
 
 // setRoads takes a new list. The first one makes the link complete.
 func (l *Link) setRoads(s *session, list wire.Roads) {
-	roads := list.Roads
-	if roads == nil {
-		roads = []wire.Road{}
+	roads := l.goodRoads(list.Roads)
+	if list.Insane != nil {
+		insane := cleanRefusal(*list.Insane)
+		list.Insane = &insane
 	}
 	first := false
 	var before *wire.Refusal
@@ -474,13 +502,13 @@ func (l *Link) setRoads(s *session, list wire.Roads) {
 		before, l.status.Insane = l.status.Insane, list.Insane
 	})
 	if first {
-		log.Printf("village link: connected to the coordinator, %d roads", len(roads))
+		l.lines.printf("village link: connected to the coordinator, %d roads", len(roads))
 	}
 	switch now := list.Insane; {
 	case now != nil && (before == nil || before.Refused != now.Refused):
-		log.Printf("village link: the coordinator holds all roads shut: %q", now.Refused+": "+now.Message)
+		l.lines.printf("village link: the coordinator holds all roads shut: %q", now.Refused+": "+now.Message)
 	case now == nil && before != nil:
-		log.Printf("village link: the coordinator opens the roads again")
+		l.lines.printf("village link: the coordinator opens the roads again")
 	}
 	if l.config.OnRoads != nil {
 		l.config.OnRoads(slices.Clone(roads), true)
@@ -494,44 +522,51 @@ func (l *Link) take(s *session, m message, wanted bool) {
 		if _, is := m.in.(wire.Message); is {
 			l.status.Received++
 		}
-		if !wanted || s.inBytes+m.size > l.limits.queueBytes {
-			l.status.Dropped++
-			return
-		}
-		select {
-		case s.in <- m:
-			s.inBytes += m.size
-		default:
+		if !wanted || !s.in.add(m, l.limits) {
 			l.status.Dropped++
 		}
 	})
+	select {
+	case s.came <- struct{}{}:
+	default: // the worker is awake already
+	}
 }
 
-// work calls the handlers, one message after the other.
+// work calls the handlers, one message after the other, and only so many in a second.
 func (l *Link) work(ctx context.Context, s *session) {
 	for {
+		l.mu.Lock()
+		m, ok := s.in.next()
+		l.mu.Unlock()
+		if !ok {
+			select {
+			case <-ctx.Done():
+				return
+			case <-s.came:
+			}
+			continue
+		}
+		wait := l.handled.Spend(1, l.limits.handleRate, l.limits.handleBurst, time.Now())
 		select {
 		case <-ctx.Done():
-			return
-		case m := <-s.in:
-			// With both ready, select takes one at random. After the end nothing more may be
-			// handled.
-			if ctx.Err() != nil {
-				return
-			}
-			switch in := m.in.(type) {
-			case wire.Message:
-				// The road may have been shut since it came in.
-				if l.has(s, in.From, in.Session) {
-					l.handlers[in.Kind](ctx, in)
-				}
-			case wire.Refused:
-				l.refused(ctx, in)
-			}
-			l.mu.Lock()
-			s.inBytes -= m.size
-			l.mu.Unlock()
+		case <-time.After(wait):
 		}
+		// With both ready, select takes one at random. After the end nothing more may be handled.
+		if ctx.Err() != nil {
+			return
+		}
+		switch in := m.in.(type) {
+		case wire.Message:
+			// The road may have been shut since it came in.
+			if l.has(s, in.From, in.Session) {
+				l.handlers[in.Kind](ctx, in)
+			}
+		case wire.Refused:
+			l.refused(ctx, in)
+		}
+		l.mu.Lock()
+		s.in.done(m)
+		l.mu.Unlock()
 	}
 }
 
@@ -594,7 +629,10 @@ func (l *Link) keepReporting(ctx context.Context, conn *websocket.Conn, last str
 	}
 }
 
-func (l *Link) ping(ctx context.Context, conn *websocket.Conn) error {
+// ping asks whether the coordinator is there. The answer waits behind all that was sent before,
+// and the reader may be slowing that down (slowDown). So any frame that came in since the
+// question is an answer too.
+func (l *Link) ping(ctx context.Context, conn *websocket.Conn, s *session) error {
 	ticker := time.NewTicker(l.limits.ping)
 	defer ticker.Stop()
 	for {
@@ -603,9 +641,13 @@ func (l *Link) ping(ctx context.Context, conn *websocket.Conn) error {
 			return ctx.Err()
 		case <-ticker.C:
 		}
+		asked := time.Now().UnixNano()
 		timeout, cancel := context.WithTimeout(ctx, l.limits.pong)
 		err := conn.Ping(timeout)
 		cancel()
+		if err != nil && s.lastFrame.Load() > asked && ctx.Err() == nil {
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("the coordinator does not answer: %w", err)
 		}

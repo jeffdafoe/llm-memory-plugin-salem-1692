@@ -76,11 +76,11 @@ func (s *Server) handleConnections(w http.ResponseWriter, _ *http.Request) {
 			// What the coordinator says itself is written for an owner. Other failures are for an
 			// operator, in /umbilical/village-link.
 			if f := status.LastFailure; f != nil && f.Refused != "" {
-				out.Message += " The coordinator refused it: " + f.Message + "."
+				out.Message += " " + coordinatorSays(f.Message)
 			}
 		case status.Insane != nil:
 			out.Link = linkLinked
-			out.Message = "All roads of this village are impassable: " + status.Insane.Message + "."
+			out.Message = "All roads of this village are impassable. " + coordinatorSays(status.Insane.Message)
 		default:
 			out.Link = linkLinked
 		}
@@ -109,6 +109,10 @@ func (s *Server) handleConnections(w http.ResponseWriter, _ *http.Request) {
 	}
 	writeJSON(w, out)
 }
+
+// coordinatorSays marks a text of the coordinator as its own. It can be somebody else's, and may
+// say anything. The link has cut the text and taken out what cannot be printed (LLM-1638).
+func coordinatorSays(text string) string { return "The coordinator says: " + text }
 
 // writeUnknownVillage is the answer to a sign that is to lead to a village that is not there.
 func writeUnknownVillage(w http.ResponseWriter, err *sim.UnknownVillageError) {

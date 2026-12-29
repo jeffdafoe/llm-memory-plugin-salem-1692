@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -53,10 +53,12 @@ func (l *Link) answer(ctx context.Context, conn *websocket.Conn, s *session) err
 			return ctx.Err()
 		case q = <-s.questions:
 		}
+		began := time.Now()
 		frame, err := wire.Encode(l.answerTo(q))
 		if err != nil {
 			return err
 		}
+		took := time.Since(began)
 		if len(frame) > wire.MaxFrame { // it would cost this village its connection
 			if frame, err = wire.Encode(wire.Answer{Type: wire.TypeAnswer, ID: q.ID, Problem: wire.AnswerTooBig}); err != nil {
 				return err
@@ -67,6 +69,12 @@ func (l *Link) answer(ctx context.Context, conn *websocket.Conn, s *session) err
 		cancel()
 		if err != nil {
 			return fmt.Errorf("the coordinator does not take an answer: %w", err)
+		}
+		// The map is drawn for each question that asks for it, so the questions could keep a
+		// processor busy.
+		select {
+		case <-ctx.Done():
+		case <-time.After(answerShare * took):
 		}
 	}
 }
@@ -85,7 +93,7 @@ func (l *Link) answerTo(q wire.Question) wire.Answer {
 	}
 	if err != nil {
 		// The name is one of our own, or f would be nil.
-		log.Printf("village link: no answer to the question %s of the coordinator: %v", q.Question, err)
+		l.lines.printf("village link: no answer to the question %s of the coordinator: %v", q.Question, err)
 		a.Problem = wire.NotAnswered
 		return a
 	}

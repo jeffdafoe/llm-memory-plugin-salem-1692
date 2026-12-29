@@ -552,7 +552,7 @@ func TestASlowHandler(t *testing.T) {
 		silent(ctx, conn)
 	})
 	l := New(config(url))
-	l.limits.queueFrames = 10
+	l.limits.inFrames = 10
 	handled := make(chan string, frames)
 	l.Handle("talk", func(ctx context.Context, m wire.Message) {
 		handled <- m.ID
@@ -563,7 +563,7 @@ func TestASlowHandler(t *testing.T) {
 	if err := <-ping; err != nil || !s.Linked {
 		t.Errorf("linked: %v, ping: %v", s.Linked, err)
 	}
-	if s.Dropped < frames-11 || s.Dropped > frames-10 {
+	if s.Dropped < frames-11 || s.Dropped > frames-10 { // the one in the handler may have left the queue
 		t.Errorf("%d dropped", s.Dropped)
 	}
 	stop() // returns only after the handler
