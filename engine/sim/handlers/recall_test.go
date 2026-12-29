@@ -22,11 +22,14 @@ type fakeSearcher struct {
 	gotQuery  string
 	gotPrefix string
 	gotLimit  int
+
+	gotVillages []string // of all calls
 }
 
-func (f *fakeSearcher) SearchMemory(_ context.Context, namespace, query, slugPrefix string, limit int) ([]llm.MemoryHit, error) {
+func (f *fakeSearcher) SearchMemory(_ context.Context, s llm.MemorySearch) ([]llm.MemoryHit, error) {
 	f.calls++
-	f.gotNS, f.gotQuery, f.gotPrefix, f.gotLimit = namespace, query, slugPrefix, limit
+	f.gotNS, f.gotQuery, f.gotPrefix, f.gotLimit = s.Namespace, s.Query, s.SlugPrefix, s.Limit
+	f.gotVillages = append(f.gotVillages, s.Village)
 	return f.hits, f.err
 }
 
@@ -182,7 +185,7 @@ func TestDecodeRecallArgs(t *testing.T) {
 }
 
 func TestFormatRecallHits_Empty(t *testing.T) {
-	if got := formatRecallHits(nil, time.Now()); got != recallNoMemoryText {
+	if got := formatRecallResult(nil, nil, time.Now()); got != recallNoMemoryText {
 		t.Errorf("got %q, want %q", got, recallNoMemoryText)
 	}
 }
@@ -205,7 +208,7 @@ func TestFormatRecallHits_AgeFraming(t *testing.T) {
 			ChunkText: "## evening routine\n\nA quiet day spent at home.",
 		},
 	}
-	out := formatRecallHits(hits, now)
+	out := formatRecallHits("", hits, now)
 	if !strings.Contains(out, "From two days ago — Day's end reflections:") {
 		t.Errorf("dated hit should carry the age framing; got %q", out)
 	}
@@ -227,7 +230,7 @@ func TestFormatRecallHits_FutureCreatedAt(t *testing.T) {
 		ChunkText: "## A memory from the future\n\nSomething skewed.",
 		CreatedAt: now.Add(2 * time.Hour),
 	}}
-	out := formatRecallHits(hits, now)
+	out := formatRecallHits("", hits, now)
 	if !strings.Contains(out, "— A memory from the future —") {
 		t.Errorf("future-dated hit should keep the bare heading form; got %q", out)
 	}

@@ -258,7 +258,7 @@ const starterLeftOut = `
 	user user_profile pc_story_mission client_event game_text
 	visitor recurring_visitor recurring_visitor_acquaintance
 	actor_relationship actor_narrative_state npc_acquaintance actor_known_place actor_contact actor_sighting
-	actor_dwell_credit actor_interaction_cooldown actor_away_item actor_journey room_access change_notice door_note known_village
+	actor_dwell_credit actor_interaction_cooldown actor_away_item actor_journey actor_visit room_access change_notice door_note known_village
 	agent_action_log pay_ledger labor_contract wage_debt court_case court_visibility_request
 	scene scenes scene_huddle scene_huddle_ref scene_quote huddle_member
 	narration_pool_expansion messenger_messages migrations_applied

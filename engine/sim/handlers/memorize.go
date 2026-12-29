@@ -192,7 +192,8 @@ func makeMemorizeHandler(writer llm.MemoryWriter) ObservationFn {
 			return memorizeFailedText, nil
 		}
 
-		slug := memorizeSlug(in.MemorySlugPrefix, in.MemoryDateStamp, topic)
+		folder := memoryFolder(in, topic)
+		slug := memorizeSlug(folder, in.MemoryDateStamp, topic)
 		if slug == "" {
 			return memorizeNoInputText, nil
 		}
@@ -206,9 +207,13 @@ func makeMemorizeHandler(writer llm.MemoryWriter) ObservationFn {
 
 		// Prune to the cap. Best-effort: the memory is already saved, so a prune
 		// failure must not fail the tool — log and return success.
-		pruneMemories(ctx, writer, namespace, in.MemorySlugPrefix, in.ActorID)
+		pruneMemories(ctx, writer, namespace, folder, in.ActorID)
 
-		return fmt.Sprintf(memorizeSavedFormat, topic) + purchaseReminder(in.RecallFacts, topic+"\n"+body), nil
+		facts := in.RecallFacts
+		if in.Visiting != "" {
+			facts = in.VisitFacts // his pack is with him
+		}
+		return fmt.Sprintf(memorizeSavedFormat, topic) + purchaseReminder(facts, topic+"\n"+body), nil
 	}
 }
 

@@ -85,6 +85,10 @@ type Payload struct {
 	// (guest_scene.go). nil for everybody else.
 	Guest *GuestSceneView
 
+	// Homecoming is where a villager was who has come home in the last days, and whom he met
+	// there (homecoming.go). nil for everybody else.
+	Homecoming *HomecomingView
+
 	// TravelerRounds / TravelerSeekBed are the traveler's day-plan cues (LLM-373):
 	// the daytime "## On your rounds" circuit framing, and the evening "## A bed for
 	// the night" booking cue at the inn. Both non-nil only for a salem-visitor in the

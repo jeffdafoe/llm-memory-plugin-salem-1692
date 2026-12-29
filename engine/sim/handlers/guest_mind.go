@@ -7,6 +7,7 @@ import (
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/perception"
 )
 
 // guest_mind.go — LLM-1549: the host's side of mind_road.go. For the harness the mind of a
@@ -34,6 +35,9 @@ type guestMind struct {
 	guest *sim.GuestMark
 	// here reports whether he is still in this turn.
 	here func() bool
+	// knows is what he has learned here, for his recall at home. His pack can change during a
+	// turn, so it is made for each call.
+	knows func() *MindKnows
 	// turn ends when the turn has taken too long.
 	turn context.Context
 }
@@ -48,6 +52,8 @@ func (h *Harness) mindFor(ctx context.Context, w *sim.World, job tickJob, actor 
 	return guestMind{road: h.mindRoad, guest: actor.Guest, turn: turn, here: func() bool {
 		a := w.Published().Actors[job.actorID]
 		return a != nil && a.TickAttemptID == job.attemptID
+	}, knows: func() *MindKnows {
+		return mindKnows(perception.BuildRecallFacts(w.Published(), job.actorID))
 	}}, hisHome, end
 }
 
@@ -63,6 +69,9 @@ func (m guestMind) Complete(ctx context.Context, req llm.Request) (llm.Response,
 	call := MindCall{
 		Trip: m.guest.Trip, Turn: req.SceneID, Talk: req.ConversationID,
 		Scene: req.EphemeralContext, Near: req.NearbyPeople,
+	}
+	if m.knows != nil {
+		call.Knows = m.knows()
 	}
 	// His home adds its own recall and memorize, and leaves these out if we send them.
 	for _, t := range req.Tools {

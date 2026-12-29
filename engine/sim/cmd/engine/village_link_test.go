@@ -43,6 +43,7 @@ type connected struct {
 	stop     func()
 	diskFull atomic.Bool // no save succeeds
 	url      string      // of its routes. A bearer token is the login of the same name
+	days     *visitDays  // what its llm-memory-api has got of days in other villages
 }
 
 // anyLogin takes each token for the login of the same name.
@@ -72,10 +73,13 @@ func startVillageWith(t *testing.T, dsn, url, key string, model llm.Client) *con
 	if err != nil {
 		t.Fatal(err)
 	}
+	actionLog := pg.NewActionLogRepo(pool)
+	world.SetActionLogSink(actionLog)
 	world.Settings.CheckpointInterval = 500 * time.Millisecond // the link waits for the first save
 	e := &connected{
 		t: t, name: world.Settings.VillageName, id: world.Settings.VillageID, world: world,
 		link: newVillageLink(world, url, key),
+		days: &visitDays{},
 		got:  make(chan wire.Message, 100), began: make(chan struct{}, 1000), hold: make(chan struct{}),
 	}
 	e.link.Handle("talk", func(_ context.Context, m wire.Message) { e.got <- m })
@@ -96,6 +100,7 @@ func startVillageWith(t *testing.T, dsn, url, key string, model llm.Client) *con
 		done <- run(runtime{
 			HTTPListener: listener, Auth: anyLogin{}, SpriteWriter: pg.NewSpritesRepo(pool),
 			World: world, LLMClient: model, VillageLink: e.link,
+			ActionLog: actionLog, VisitLog: pg.NewSimPushStore(pool), VisitPush: e.days,
 			Save: func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
 				if e.diskFull.Load() {
 					return errors.New("the disk is full")

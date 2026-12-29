@@ -2011,6 +2011,9 @@ type World struct {
 
 	// neighbors is the villages that a road leads to (LLM-1543, village_neighbors.go).
 	neighbors villageNeighbors
+	// impressionsWanted has a value when the sweep that writes impressions should not wait for
+	// its time (visit_days.go).
+	impressionsWanted chan struct{}
 }
 
 // nextEventSeq increments the per-run event counter and returns the new
@@ -2043,6 +2046,7 @@ func (w *World) withRoot(root EventID, fn func()) {
 func NewWorld(repo Repository) *World {
 	w := &World{
 		checkpointing:        make(chan struct{}, 1),
+		impressionsWanted:    make(chan struct{}, 1),
 		Actors:               make(map[ActorID]*Actor),
 		AwayActors:           make(map[ActorID]*Actor),
 		Structures:           make(map[StructureID]*Structure),
@@ -3446,6 +3450,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		Coins:                      a.Coins,
 		Acquaintances:              cloneAcquaintances(a.Acquaintances),
 		Relationships:              cloneRelationships(a.Relationships),
+		Visits:                     a.Visits,
 		Narrative:                  cloneNarrativeState(a.Narrative),
 		RoadNews:                   cloneRoadNews(a.RoadNews),
 		Rumors:                     append([]KnownRumor(nil), a.Rumors...), // pure-value deep copy (LLM-387); see ActorSnapshot.Rumors

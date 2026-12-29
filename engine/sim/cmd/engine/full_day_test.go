@@ -154,7 +154,7 @@ func (c *promptReader) read(model, prompt string) {
 	}
 }
 
-func (c *promptReader) SearchMemory(context.Context, string, string, string, int) ([]llm.MemoryHit, error) {
+func (c *promptReader) SearchMemory(context.Context, llm.MemorySearch) ([]llm.MemoryHit, error) {
 	return nil, nil
 }
 func (c *promptReader) SearchOwnNotes(context.Context, string, string, string, int) ([]llm.MemoryHit, error) {

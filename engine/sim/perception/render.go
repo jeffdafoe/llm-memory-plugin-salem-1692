@@ -297,6 +297,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// Before all of it, a guest reads in which village he is (LLM-1547). Not durable: his
 	// home replays the durable part of each turn, also when he is back.
 	renderGuestScene(&ephemeral, p.Guest)
+	renderHomecoming(&ephemeral, p.Homecoming)
 	ephemeral.WriteString(selfState.String())
 	renderLaborSelfState(&ephemeral, p.Laboring, nameOf, p.RenderedAt)
 	// LLM-229: the pre-work leg — a worker who accepted a job and is relocating

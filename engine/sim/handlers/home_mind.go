@@ -235,7 +235,7 @@ func (h *HomeMind) think(ctx context.Context, who sim.TravelerMind, call MindCal
 		for i, c := range here {
 			results[i] = llm.ToolResult{ID: c.ID, Content: "[error: excess_calls_truncated] too many at once"}
 			if hasMemory && i < DefaultMaxToolCallsPerResponse && round < maxMemoryRounds {
-				results[i].Content = h.useMemory(ctx, who, prefix, c)
+				results[i].Content = h.useMemory(ctx, who, prefix, call.Knows.facts(), c)
 			}
 		}
 		if len(does) > 0 || round >= maxMemoryRounds {
@@ -254,10 +254,9 @@ func (h *HomeMind) think(ctx context.Context, who sim.TravelerMind, call MindCal
 	}
 }
 
-// useMemory runs recall or memorize. He searches all that he has. What he writes down while he
-// is away goes to the notes of that village, so that at home it does not pass for something
-// about a neighbor of the same name (LLM-1548).
-func (h *HomeMind) useMemory(ctx context.Context, who sim.TravelerMind, prefix string, c llm.RawToolCall) string {
+// useMemory runs recall or memorize, with the handlers that he uses at home. Which village a
+// question or a note is about: recall_village.go.
+func (h *HomeMind) useMemory(ctx context.Context, who sim.TravelerMind, prefix string, knows perception.RecallFacts, c llm.RawToolCall) string {
 	vc, verr := h.validator.Validate(c)
 	if verr != nil {
 		return formatValidationError(verr)
@@ -269,11 +268,9 @@ func (h *HomeMind) useMemory(ctx context.Context, who sim.TravelerMind, prefix s
 		MemoryHasPartition: true,
 		MemoryDateStamp:    memoryDateStamp(who.Snap.LocalDateUTC),
 		Args:               vc.DecodedArgs,
-	}
-	if vc.Name == memorizeToolName {
-		in.MemorySlugPrefix = VisitFolder(prefix, who.Village)
-	} else {
-		in.RecallFacts = perception.BuildRecallFacts(who.Snap, who.ID)
+		RecallFacts:        perception.BuildRecallFacts(who.Snap, who.ID),
+		Visiting:           who.Village,
+		VisitFacts:         knows,
 	}
 	said, err := vc.Entry.Observation()(ctx, in)
 	if err != nil {

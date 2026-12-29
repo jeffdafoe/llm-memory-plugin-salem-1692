@@ -35,7 +35,7 @@ type MemoryHit struct {
 // caller's responsibility — recall passes the acting NPC's own namespace,
 // never "*", so an NPC can only remember its own memory.
 //
-// slugPrefix narrows the search below the namespace to source_files under a
+// SlugPrefix narrows the search below the namespace to source_files under a
 // prefix (LLM-355/356): a shared-VA NPC's memory lives at "<name>/memory/…"
 // inside one shared namespace (salem-vendor), so recall passes "<name>/" to
 // keep each NPC from remembering another's. Empty = whole namespace (a
@@ -45,7 +45,20 @@ type MemoryHit struct {
 //
 // Implemented by llm/memapi.Client. An empty result is NOT an error.
 type MemorySearcher interface {
-	SearchMemory(ctx context.Context, namespace, query, slugPrefix string, limit int) ([]MemoryHit, error)
+	SearchMemory(ctx context.Context, search MemorySearch) ([]MemoryHit, error)
+}
+
+// MemorySearch is one search of recall.
+type MemorySearch struct {
+	Namespace  string
+	Query      string
+	SlugPrefix string // see MemorySearcher; "" is the whole namespace
+	// Village is another village by its name: only what he has from there is searched, with
+	// what he thinks of its people. "" is home: all but what he has from other villages. There
+	// is no search of both, because two villages have people of the same names, and the notes
+	// often leave out the village (LLM-1548, LLM-1550).
+	Village string
+	Limit   int
 }
 
 // OwnNotesSearcher is the search the engine runs FOR an NPC when it comes

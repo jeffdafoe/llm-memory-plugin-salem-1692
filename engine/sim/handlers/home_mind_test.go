@@ -29,12 +29,12 @@ var homeSecrets = []string{soulWord, peerWord, noteWord, thoughtWord, errorWord,
 // notebook is a memory-api with one note in it.
 type notebook struct {
 	*llm.FakeClient
-	searched []string // namespace and prefix
+	searched []string // namespace, prefix and village
 	saved    []string // namespace and slug
 }
 
-func (n *notebook) SearchMemory(_ context.Context, namespace, _, prefix string, _ int) ([]llm.MemoryHit, error) {
-	n.searched = append(n.searched, namespace+" "+prefix)
+func (n *notebook) SearchMemory(_ context.Context, s llm.MemorySearch) ([]llm.MemoryHit, error) {
+	n.searched = append(n.searched, strings.TrimSpace(s.Namespace+" "+s.SlugPrefix+" "+s.Village))
 	return []llm.MemoryHit{{Heading: "## the well", ChunkText: "## the well\n\n" + noteWord}}, nil
 }
 
@@ -183,7 +183,8 @@ func TestHomeMind_Memory(t *testing.T) {
 			if a := answers(t, h, firstCall()); a.names() != "speak" {
 				t.Errorf("the other village sees %q", a.names())
 			}
-			if want := []string{who.agent + " " + who.prefix}; !slices.Equal(book.searched, want) {
+			// The well is nobody of home, so it can be one of either village (LLM-1550).
+			if want := []string{who.agent + " " + who.prefix + " Beverly", strings.TrimSpace(who.agent + " " + who.prefix)}; !slices.Equal(book.searched, want) {
 				t.Errorf("searched %q, want %q", book.searched, want)
 			}
 			if want := []string{who.agent + " " + who.prefix + "villages/beverly/memory/2026-12-29-john-ellis"}; !slices.Equal(book.saved, want) {
@@ -209,7 +210,7 @@ func TestHomeMind_Memory(t *testing.T) {
 		if a := answers(t, h, firstCall()); a.names() != "" || a.Problem != "" {
 			t.Errorf("%+v", a)
 		}
-		if n := book.CallCount(); n != maxMemoryRounds+1 || len(book.searched) != maxMemoryRounds {
+		if n := book.CallCount(); n != maxMemoryRounds+1 || len(book.searched) != 2*maxMemoryRounds {
 			t.Errorf("%d calls and %d searches", n, len(book.searched))
 		}
 		if got := toolNames(book.Requests()[maxMemoryRounds]); !slices.Equal(got, []string{"speak"}) {

@@ -117,7 +117,7 @@ func (f *FakeClient) CallCount() int {
 // TestRun_WiresOffWorldCascades reach world.Run instead of erroring out before
 // it. Tests that exercise recall itself use a dedicated searcher mock, not this.
 // Ctx-cancel handling mirrors Complete/PersistToolResults for consistency.
-func (f *FakeClient) SearchMemory(ctx context.Context, namespace, query, slugPrefix string, limit int) ([]MemoryHit, error) {
+func (f *FakeClient) SearchMemory(ctx context.Context, _ MemorySearch) ([]MemoryHit, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, &Error{
 			Class:   ErrorContextCancelled,
@@ -131,7 +131,7 @@ func (f *FakeClient) SearchMemory(ctx context.Context, namespace, query, slugPre
 // SearchOwnNotes implements OwnNotesSearcher, which cmd/engine's run() also
 // type-asserts at startup (LLM-1374). No hits, like SearchMemory.
 func (f *FakeClient) SearchOwnNotes(ctx context.Context, namespace, query, slugPrefix string, limit int) ([]MemoryHit, error) {
-	return f.SearchMemory(ctx, namespace, query, slugPrefix, limit)
+	return f.SearchMemory(ctx, MemorySearch{Namespace: namespace, Query: query, SlugPrefix: slugPrefix, Limit: limit})
 }
 
 // SaveNote / ListNotes / DeleteNote implement MemoryWriter — the capability the

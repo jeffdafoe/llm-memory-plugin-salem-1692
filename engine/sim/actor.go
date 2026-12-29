@@ -1708,6 +1708,10 @@ type Actor struct {
 	// who lives here and for the invented travelers. Never changed in place, so a copy of
 	// the actor may share it.
 	Guest *GuestMark
+
+	// Visits are the stays in other villages of one of our own villagers, and for a guest his
+	// stays here, of the last days (LLM-1550, visit_days.go). Never changed in place either.
+	Visits []VillageVisit
 }
 
 // PendingSummon is the target-side perception cue: a messenger delivered a
@@ -2026,6 +2030,9 @@ type ActorSnapshot struct {
 	// Guest mirrors Actor.Guest: from which village he is visiting, nil for everybody who
 	// lives here (LLM-1544).
 	Guest *GuestMark
+
+	// Visits mirrors Actor.Visits.
+	Visits []VillageVisit
 
 	// IsAdmin mirrors the live Actor's admin flag, so the HTTP surface can turn
 	// a caller without it away before a command runs (httpapi requireAdmin).

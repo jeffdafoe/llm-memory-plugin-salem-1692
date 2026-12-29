@@ -151,6 +151,7 @@ func (w *World) homeHears(from, kind string, b JourneyBody, now time.Time, step 
 		}
 		j.answered[t.ID] = now
 		delete(j.unleased, t.ID)
+		w.beginVisit(a, now)
 		step.say(from, journeyLeased, JourneyBody{Trip: t.ID, Ask: b.Ask, Carries: saved.Away.Trip.Carries, Newest: t.Carries})
 	case journeyIn:
 		j.there[t.ID] = true
@@ -163,6 +164,9 @@ func (w *World) homeHears(from, kind string, b JourneyBody, now time.Time, step 
 		w.journeyEnded(a, JourneyEnd{How: EndRefused, Reason: knownRefusal(b.Reason)}, now)
 		if days := j.began24[a.ID]; len(days) > 0 && t.Carries == 0 { // he has what he took, so this was no journey
 			j.began24[a.ID] = days[:len(days)-1]
+		}
+		if i := a.visitOn(t.ID); i >= 0 && a.Visits[i].Told == "" && t.Carries == 0 {
+			a.dropVisit(t.ID)
 		}
 		w.comeHome(a, a.Away.Coins, a.Away.Pack, now)
 	case journeyCarries:
@@ -211,6 +215,7 @@ func (w *World) comeHome(a *Actor, coins int, pack []AwayGoods, now time.Time) {
 			fits = append(fits, g)
 		}
 	}
+	a.endVisit(t.ID, now)
 	w.putBackHome(a, coins, fits, t.VillageID, now.UTC())
 	delete(j.answered, t.ID)
 	delete(j.unleased, t.ID)
@@ -251,6 +256,7 @@ func (w *World) endOverdue(a *Actor, now time.Time) {
 // which runs in every village.
 func (w *World) tendTravelers(now time.Time) {
 	w.tendPlayersOnTheRoad(now)
+	w.forgetOldVisits(now)
 	var overdue []*Actor
 	for _, a := range w.AwayActors {
 		t := a.trip()

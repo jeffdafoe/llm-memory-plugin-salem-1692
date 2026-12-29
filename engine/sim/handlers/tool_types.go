@@ -198,6 +198,12 @@ type HandlerInput struct {
 	// world goroutine with no world access. Only recall reads it.
 	RecallFacts perception.RecallFacts
 
+	// Visiting is the name of the village where he is, when one of our villagers is away and
+	// runs recall or memorize at home (HomeMind), and VisitFacts is what he has learned there,
+	// from that village. "" and nothing for everybody else (LLM-1550).
+	Visiting   string
+	VisitFacts perception.RecallFacts
+
 	// HasNewNews is the turn-state gate's new-news signal (ZBBS-WORK-370): true
 	// when the tick's consumed warrant batch carries any fresh stimulus (a Force
 	// warrant or any high-information kind), false when it is only low-info

@@ -369,15 +369,22 @@ func formatRecallKnown(known []string) string {
 // matched it is exactly formatRecallHits, so a query that names nothing he knows
 // reads as it did before LLM-1409. With facts and no note hits, the facts stand
 // alone rather than closing on "Nothing comes to mind."
-func formatRecallResult(known []string, hits []llm.MemoryHit, now time.Time) string {
-	block := formatRecallKnown(known)
-	if block == "" {
-		return formatRecallHits(hits, now)
+func formatRecallResult(known []string, notes []villageHits, now time.Time) string {
+	var blocks []string
+	if block := formatRecallKnown(known); block != "" {
+		blocks = append(blocks, block)
 	}
-	if len(hits) == 0 {
-		return block
+	for _, n := range notes {
+		blocks = append(blocks, formatRecallHits(n.village, n.hits, now))
+		for _, name := range n.others {
+			// Behind the notes: it is the last that he reads before he speaks.
+			blocks = append(blocks, fmt.Sprintf("That was %s of %s. The %s who is with you now is your neighbor, and had no part in it.", name, n.village, name))
+		}
 	}
-	return block + "\n\n" + formatRecallHits(hits, now)
+	if len(blocks) == 0 {
+		return recallNoMemoryText
+	}
+	return strings.Join(blocks, "\n\n")
 }
 
 // DecodeRecallArgs parses the raw tool-call arguments into a RecallArgs.
@@ -425,12 +432,19 @@ func DecodeRecallArgs(raw json.RawMessage) (any, error) {
 // being spliced into the heading — the heading is the NPC's own authored
 // topic name, not a generic label. Zero CreatedAt or zero now (older API,
 // raw ingest, hand-built test input) keeps the bare "— <heading> —" form.
-func formatRecallHits(hits []llm.MemoryHit, now time.Time) string {
+//
+// village is the other village that they are from, or "". The text of a note often does not
+// say it (LLM-1548), so the line above them does.
+func formatRecallHits(village string, hits []llm.MemoryHit, now time.Time) string {
 	if len(hits) == 0 {
 		return recallNoMemoryText
 	}
 	var b strings.Builder
-	b.WriteString("You remember:\n\n")
+	if village == "" {
+		b.WriteString("You remember:\n\n")
+	} else {
+		fmt.Fprintf(&b, "You remember of %s:\n\n", village)
+	}
 	for _, h := range hits {
 		label := strings.TrimSpace(strings.TrimLeft(h.Heading, "#"))
 		text := h.ChunkText
@@ -495,7 +509,7 @@ func makeRecallHandler(searcher llm.MemorySearcher) ObservationFn {
 		// What he has learned answers first (LLM-1409). Pure matching over facts the
 		// harness built from this tick's snapshot; no I/O. These are the actor's own
 		// engine facts, not notes, so they answer even with no memory partition.
-		known := matchRecallFacts(in.RecallFacts, in.RecallFacts.Names.SaidText(query))
+		known := append(matchVisitFacts(in, query), matchRecallFacts(in.RecallFacts, in.RecallFacts.Names.SaidText(query))...)
 		namespace := strings.TrimSpace(in.LLMMemoryAgent)
 		if namespace == "" || !in.MemoryHasPartition {
 			// No memory partition (decorative / PC, or a shared-VA actor whose
@@ -516,7 +530,7 @@ func makeRecallHandler(searcher llm.MemorySearcher) ObservationFn {
 			}
 			return recallFailedText, nil
 		}
-		hits, err := searcher.SearchMemory(ctx, namespace, query, in.MemorySlugPrefix, recallResultLimit)
+		notes, err := recallNotes(ctx, searcher, in, namespace, query)
 		if err != nil {
 			// Detailed error to the log; in-character string to the model
 			// (don't leak API/transport detail into the LLM transcript). The facts
@@ -530,6 +544,6 @@ func makeRecallHandler(searcher llm.MemorySearcher) ObservationFn {
 		// time.Now() rather than a snapshot clock: recall runs live during the
 		// tick, and a memory's age against the actual present is exactly the
 		// point. formatRecallHits stays pure for tests.
-		return formatRecallResult(known, hits, time.Now()), nil
+		return formatRecallResult(known, notes, time.Now()), nil
 	}
 }

@@ -126,10 +126,10 @@ func (h *travelersHome) Complete(ctx context.Context, req llm.Request) (llm.Resp
 	return do("speak", map[string]string{"text": "At home they call it the " + noteSaid + " well."})
 }
 
-func (h *travelersHome) SearchMemory(_ context.Context, namespace, _, prefix string, _ int) ([]llm.MemoryHit, error) {
+func (h *travelersHome) SearchMemory(_ context.Context, s llm.MemorySearch) ([]llm.MemoryHit, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.searched = append(h.searched, namespace+" "+prefix)
+	h.searched = append(h.searched, s.Namespace+" "+s.SlugPrefix)
 	return []llm.MemoryHit{{Heading: "## the well", ChunkText: noteSaid + " and " + noteUnsaid}}, nil
 }
 
@@ -277,6 +277,7 @@ func TestAVillagerThinksAtHome(t *testing.T) {
 				t.Fatalf("what the last tool said to %s is not in his history: %+v", name, all)
 			}
 		}
+		comesHomeAgain(t, salem, beverly, who, guest, name, agent+"|"+prefix)
 	}
 
 	if !line.has("mind_answer") || !line.has(noteSaid) {
@@ -328,6 +329,50 @@ func TestAVillagerThinksAtHome(t *testing.T) {
 	if n["mind_calls"] < 2 || n["mind_answers"] < 2 || n["mind_answers"] > n["mind_calls"] || n["most_mind_ms"] > n["mind_ms"] {
 		t.Errorf("the numbers of Salem: %v", n)
 	}
+}
+
+// comesHomeAgain is LLM-1550 in the same two engines: he goes, and his home has his day in
+// Beverly, out of the log in Beverly's database, and reads that he was there.
+func comesHomeAgain(t *testing.T, salem, beverly *connected, who, guest sim.ActorID, name, agent string) {
+	t.Helper()
+	ask(beverly, func(w *sim.World) (bool, error) {
+		_, err := sim.SendGuestHome(guest, time.Now()).Fn(w)
+		if a, sign := w.Actors[guest], w.SignTo(salem.id, sim.TilePos{}); err == nil && a != nil && sign != nil {
+			_, err = sim.SetActorPosition(guest, sim.TilePos{X: sign.Pos.Tile().X, Y: sign.Pos.Tile().Y + 1}, time.Now()).Fn(w)
+		}
+		return true, err
+	})
+	if ask(beverly, func(w *sim.World) (bool, error) { return w.Actors[guest] != nil, nil }) {
+		ask(beverly, func(w *sim.World) (bool, error) { // he need not walk for this test
+			_, err := sim.GuestLeaves(guest, time.Now()).Fn(w)
+			return true, err
+		})
+	}
+	salem.eventually(name+" is home", func(w *sim.World) bool { return w.Actors[who] != nil })
+	today := ""
+	salem.eventually("his day in Beverly is home", func(w *sim.World) bool {
+		v := w.Actors[who].Visits
+		if len(v) == 1 {
+			today = v[0].Told
+		}
+		return today != ""
+	})
+	salem.days.mu.Lock()
+	got := salem.days.got[len(salem.days.got)-1]
+	salem.days.mu.Unlock()
+	if !strings.HasPrefix(got, agent+"|"+name+"|Beverly|"+today+": ") || !strings.Contains(got, name+" spoke At home they call it the "+noteSaid+" well.") || strings.Contains(got, name+" of Salem") {
+		t.Errorf("llm-memory-api of Salem has %q", got)
+	}
+	snap := salem.world.Published()
+	if v := snap.Actors[who].LastVisit(); v == nil || v.VillageName != "Beverly" {
+		t.Errorf("his last visit is %+v", v)
+	} else if met := snap.Actors[who].MetOn(v, snap); len(met) == 0 || !strings.HasSuffix(met[0].Name, " of Beverly") {
+		t.Errorf("he has met %+v", met)
+	}
+	beverly.eventually("Beverly knows that the day is saved", func(w *sim.World) bool {
+		v := w.AwayActors[guest].Visits
+		return len(v) == 1 && v[0].Told == today
+	})
 }
 
 // hostsModel is the model of the village that has the guests.

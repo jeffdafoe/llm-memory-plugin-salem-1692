@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
 )
 
 // TestSearchMemory verifies the /v1/memory/search request shape (path, bearer
@@ -26,7 +28,7 @@ func TestSearchMemory(t *testing.T) {
 	defer srv.Close()
 
 	c := NewClient(srv.URL, "test-key")
-	hits, err := c.SearchMemory(context.Background(), "salem-john", "who is bea", "", 5)
+	hits, err := c.SearchMemory(context.Background(), llm.MemorySearch{Namespace: "salem-john", Query: "who is bea", SlugPrefix: "", Limit: 5})
 	if err != nil {
 		t.Fatalf("SearchMemory: %v", err)
 	}
@@ -66,7 +68,7 @@ func TestSearchMemory_CreatedAtLiberalDecode(t *testing.T) {
 	defer srv.Close()
 
 	c := NewClient(srv.URL, "k")
-	hits, err := c.SearchMemory(context.Background(), "ns", "q", "", 5)
+	hits, err := c.SearchMemory(context.Background(), llm.MemorySearch{Namespace: "ns", Query: "q", SlugPrefix: "", Limit: 5})
 	if err != nil {
 		t.Fatalf("SearchMemory with odd created_at values: %v", err)
 	}
@@ -91,7 +93,7 @@ func TestSearchMemory_StringChunkCount(t *testing.T) {
 	defer srv.Close()
 
 	c := NewClient(srv.URL, "k")
-	hits, err := c.SearchMemory(context.Background(), "salem-visitor", "who is bea", "", 5)
+	hits, err := c.SearchMemory(context.Background(), llm.MemorySearch{Namespace: "salem-visitor", Query: "who is bea", SlugPrefix: "", Limit: 5})
 	if err != nil {
 		t.Fatalf("SearchMemory with string chunk_count: %v", err)
 	}
@@ -109,7 +111,7 @@ func TestSearchMemory_EmptyResults(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := NewClient(srv.URL, "k")
-	hits, err := c.SearchMemory(context.Background(), "ns", "q", "", 5)
+	hits, err := c.SearchMemory(context.Background(), llm.MemorySearch{Namespace: "ns", Query: "q", SlugPrefix: "", Limit: 5})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -125,7 +127,7 @@ func TestSearchMemory_HTTPError(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := NewClient(srv.URL, "k")
-	if _, err := c.SearchMemory(context.Background(), "ns", "q", "", 5); err == nil {
+	if _, err := c.SearchMemory(context.Background(), llm.MemorySearch{Namespace: "ns", Query: "q", SlugPrefix: "", Limit: 5}); err == nil {
 		t.Fatal("expected an error on HTTP 500")
 	}
 }

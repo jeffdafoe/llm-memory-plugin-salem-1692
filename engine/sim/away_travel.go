@@ -294,9 +294,12 @@ func comeInWhereHeStands(w *World, a *Actor, now time.Time) {
 	})
 }
 
-// AwayPeople is a Command that lists everybody who is not in the village, by id.
+// AwayPeople is a Command that lists everybody who is not in the village, by id. Without those
+// who were never here (visit_days.go).
 func AwayPeople() Command {
-	return Command{Fn: func(w *World) (any, error) { return awayPeople(w), nil }}
+	return Command{Fn: func(w *World) (any, error) {
+		return slices.DeleteFunc(awayPeople(w), func(p AwayPerson) bool { return p.Guest.NeverHere() }), nil
+	}}
 }
 
 func awayPeople(w *World) []AwayPerson {
