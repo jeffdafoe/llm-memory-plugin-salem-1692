@@ -14,15 +14,15 @@ import (
 // saved together with the facts of that day.
 
 const loadAllVisitsSQL = `
-SELECT actor_id::text, trip::text, village_id::text, village, began_at, ended_at, told::text, met::text[]
+SELECT actor_id::text, trip::text, village_id::text, village, began_at, ended_at, told::text, met::text[], let_in_at
   FROM actor_visit
  ORDER BY actor_id, began_at, trip`
 
 const deleteVisitsSQL = `DELETE FROM actor_visit`
 
 const insertVisitSQL = `
-INSERT INTO actor_visit (actor_id, trip, village_id, village, began_at, ended_at, told, met)
-VALUES ($1, $2, $3, $4, $5, $6, $7::text::date, $8::text[]::uuid[])`
+INSERT INTO actor_visit (actor_id, trip, village_id, village, began_at, ended_at, told, met, let_in_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7::text::date, $8::text[]::uuid[], $9)`
 
 func (r *ActorsRepo) loadAllVisits(ctx context.Context, actors map[sim.ActorID]*sim.Actor) error {
 	rows, err := r.pool.Query(ctx, loadAllVisitsSQL)
@@ -37,8 +37,9 @@ func (r *ActorsRepo) loadAllVisits(ctx context.Context, actors map[sim.ActorID]*
 			ended   *time.Time
 			told    *string
 			met     []string
+			letIn   *time.Time
 		)
-		if err := rows.Scan(&actorID, &v.Trip, &v.VillageID, &v.VillageName, &v.Began, &ended, &told, &met); err != nil {
+		if err := rows.Scan(&actorID, &v.Trip, &v.VillageID, &v.VillageName, &v.Began, &ended, &told, &met, &letIn); err != nil {
 			return fmt.Errorf("pg actors LoadAll visits scan: %w", err)
 		}
 		a := actors[sim.ActorID(actorID)]
@@ -48,6 +49,9 @@ func (r *ActorsRepo) loadAllVisits(ctx context.Context, actors map[sim.ActorID]*
 		v.Began, v.Told = v.Began.UTC(), deref(told)
 		if ended != nil {
 			v.Ended = ended.UTC()
+		}
+		if letIn != nil {
+			v.LetIn = letIn.UTC()
 		}
 		for _, id := range met {
 			v.Met = append(v.Met, sim.ActorID(id))
@@ -71,7 +75,7 @@ func saveVisits(ctx context.Context, tx sim.Tx, actors []*sim.Actor) error {
 			for i, id := range v.Met {
 				met[i] = string(id)
 			}
-			if _, err := tx.Exec(ctx, insertVisitSQL, string(a.ID), v.Trip, v.VillageID, v.VillageName, v.Began, nilOnZeroTime(v.Ended), nilOnEmpty(v.Told), met); err != nil {
+			if _, err := tx.Exec(ctx, insertVisitSQL, string(a.ID), v.Trip, v.VillageID, v.VillageName, v.Began, nilOnZeroTime(v.Ended), nilOnEmpty(v.Told), met, nilOnZeroTime(v.LetIn)); err != nil {
 				return fmt.Errorf("pg actors SaveSnapshot: insert visit of %s: %w", a.ID, err)
 			}
 		}

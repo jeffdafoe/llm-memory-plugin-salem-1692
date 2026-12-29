@@ -191,7 +191,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.WarrantPlaceKeepers = buildWarrantPlaceKeepers(snap, p.Warrants)
 	p.EatHereKinds = buildEatHereKinds(snap)
 	p.Surroundings = buildSurroundings(snap, actorID, actorSnap)
-	p.Homecoming = buildHomecoming(snap, actorSnap, slices.Concat(p.Surroundings.HuddleMembers, p.Surroundings.CoPresent))
+	p.Homecoming = buildHomecoming(snap, actorSnap, withHim(p.Surroundings))
 	p.AtCourt = actorSnap.AtCourt
 	p.CourtRuled = actorSnap.CourtRuled
 	p.CourtFloor = actorSnap.CourtFloor

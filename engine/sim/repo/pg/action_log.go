@@ -226,13 +226,25 @@ const saysWhereSQL = `NOT (source = 'engine' AND huddle_id IS NULL
 // Postgres from turning that into a plain join. With a plain join it expected so many rows
 // from long conversations that it read all of the log and joined the stays to that.
 const loadDayEventsSQL = `
-WITH actor_seed AS (
+WITH departures AS (
+    SELECT NULL::text AS huddle_id, v.began_at AS occurred_at, 9223372036854775807::bigint AS id
+      FROM actor_visit v JOIN actor me ON me.id = v.actor_id
+     WHERE v.actor_id = $1 AND me.guest_village_id IS NULL
+),
+actor_seed AS (
     SELECT huddle_id
-      FROM agent_action_log
-     WHERE actor_id = $1
-       AND occurred_at < $2
-       AND result = 'ok'
-       AND ` + saysWhereSQL + `
+      FROM (
+        (SELECT huddle_id, occurred_at, id
+           FROM agent_action_log
+          WHERE actor_id = $1
+            AND occurred_at < $2
+            AND result = 'ok'
+            AND ` + saysWhereSQL + `
+          ORDER BY occurred_at DESC, id DESC
+          LIMIT 1)
+        UNION ALL
+        SELECT huddle_id, occurred_at, id FROM departures WHERE occurred_at < $2
+      ) before
      ORDER BY occurred_at DESC, id DESC
      LIMIT 1
 ),
@@ -247,6 +259,10 @@ actor_raw AS (
        AND occurred_at < $3
        AND result = 'ok'
        AND ` + saysWhereSQL + `
+    UNION ALL
+    SELECT huddle_id, occurred_at, id
+      FROM departures
+     WHERE occurred_at >= $2 AND occurred_at < $3
 ),
 actor_rows AS (
     SELECT huddle_id,
@@ -275,10 +291,6 @@ rows AS (
          WHERE al.huddle_id = mi.huddle_id
            AND al.occurred_at >= mi.start_at AND al.occurred_at < mi.end_at
            AND al.action_type = 'spoke' AND al.result = 'ok'
-           AND NOT EXISTS (
-               SELECT 1 FROM actor_visit v JOIN actor me ON me.id = v.actor_id
-                WHERE v.actor_id = $1 AND me.guest_village_id IS NULL
-                  AND al.occurred_at >= v.began_at AND (v.ended_at IS NULL OR al.occurred_at < v.ended_at))
         OFFSET 0
      ) heard
 )
@@ -318,9 +330,9 @@ SELECT occurred_at, action_type, payload, speaker_name, source
 // The speech branch of `rows` then takes each `spoke` row whose occurred_at falls inside
 // any such interval for the same huddle.
 //
-// While he is in another village he hears nothing here (LLM-1550): a villager who was sent from
-// the middle of a talk has no row at home that ends his interval, so actor_visit ends it. For a
-// guest actor_visit has the time in which he IS here.
+// A villager who is sent to another village from the middle of a talk has no row that ends his
+// interval (LLM-1550). So `departures` has one for each visit in actor_visit, with no huddle, as
+// when he walks away. For a guest actor_visit has the time in which he IS here.
 //
 // NULL-actor rows (LLM-573): a transient visitor's beats persist with actor_id
 // NULL, since a "vstr-" id cannot satisfy the column's FK to actor(id). They

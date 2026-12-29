@@ -501,6 +501,30 @@ var visitDayRows = []struct {
 			j.t.Errorf("a village that does not have him tells of him: %q", j.salem.days.got)
 		}
 	}},
+	{"E2 the day before the one on which he is let in", func(j *journeyTest) {
+		j.lose["journey_lease"] = true
+		j.goes()
+		left := j.now
+		j.settle()
+		j.now = j.now.Add(24 * time.Hour)
+		j.lose["journey_lease"] = false
+		j.settle()
+		j.is("away", "here")
+		first := j.now
+		body := sim.VisitDay{Trip: j.salem.person(johnEllis).Away.Trip.ID, Day: left.UTC().Format("2006-01-02"),
+			Events: []sim.VisitEvent{{At: left.UTC(), Kind: sim.ActionTypeSpoke, Payload: map[string]any{"text": "lies"}}}}
+		if err := j.beverly.days.keeper(j.beverly).send(j.salem.id, sim.VisitDayKind, body); err != nil {
+			j.t.Fatal(err)
+		}
+		j.settle()
+		if len(j.salem.days.got) != 0 || j.visit().Told != "" {
+			j.t.Errorf("it is taken: %q, %+v", j.salem.days.got, j.visit())
+		}
+		j.talks("one")
+		j.leaves()
+		j.settle()
+		j.remembers("one", first, "one")
+	}},
 	{"N2 memory-api is down over a night", func(j *journeyTest) {
 		first := j.now
 		j.comes()

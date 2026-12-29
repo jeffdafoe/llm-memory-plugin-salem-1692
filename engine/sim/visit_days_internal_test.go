@@ -216,8 +216,18 @@ func TestTakeVisitDay_NamesOfOthers(t *testing.T) {
 		t.Error("he does not know her any more")
 	}
 	is, _ := GuestActorID(beverlyID, personID(3))
+	in := arrival("Beverly", "Ann Reed", personID(3), 1) // she has married again, and comes here
+	in.Mark.VillageID, in.Sprite, in.Pack = beverlyID, "man", nil
+	if _, err := GuestArrives(in, visitNoon.Add(2*time.Hour)).Fn(w); err != nil {
+		t.Fatal(err)
+	}
+	if _, old := lewis.Acquaintances["Ann Wood of Beverly"]; old || w.Actors[is] == nil {
+		t.Error("she is here with a new name, and he knows somebody by the old one")
+	}
+	again(VisitPerson{ID: personID(4), Name: "Ann Dale"})
+	is, _ = GuestActorID(beverlyID, personID(4))
 	w.forgetElsewhere(is)
-	if _, old := lewis.Acquaintances["Ann Wood of Beverly"]; old || w.AwayActors[is] != nil {
+	if _, old := lewis.Acquaintances["Ann Dale of Beverly"]; old || w.AwayActors[is] != nil {
 		t.Error("she is forgotten, and her name is not")
 	}
 }

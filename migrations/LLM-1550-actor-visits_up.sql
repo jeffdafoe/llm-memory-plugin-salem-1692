@@ -8,6 +8,8 @@
 --   village_id, village  the other village: where he was. For a guest his own one
 --   began_at, ended_at   when he left home and came back. For a guest his stay here.
 --                        ended_at is NULL while it goes on
+--   let_in_at            at home: when it first allowed the other village to have him. That
+--                        village has no day before it
 --   told                 the last day (UTC) that is saved at his home. NULL: none yet
 --   met                  at home: whom he met there, by actor.id. No foreign key: somebody who
 --                        is forgotten is only left out
@@ -32,6 +34,7 @@ CREATE TABLE IF NOT EXISTS public.actor_visit (
     ended_at   timestamptz,
     told       date,
     met        uuid[] NOT NULL DEFAULT '{}',
+    let_in_at  timestamptz,
     PRIMARY KEY (actor_id, trip)
 );
 

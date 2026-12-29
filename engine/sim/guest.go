@@ -315,6 +315,9 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 		if a == nil {
 			a = &Actor{ID: id, Facing: "south", Needs: seedVisitorNeeds()}
 		}
+		if a.DisplayName != "" && a.DisplayName != name {
+			w.forgetName(id, a.DisplayName) // he was known by another one
+		}
 		delete(w.AwayActors, id)
 		a.Away = nil
 		a.Guest, a.DisplayName, a.SpriteID, a.LLMAgent = &in.Mark, name, in.Sprite, ""

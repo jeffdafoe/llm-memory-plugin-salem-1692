@@ -54,7 +54,8 @@ func init() {
 	withHannah := func(snap *sim.Snapshot, _ *sim.ActorSnapshot) {
 		snap.Away = slices.DeleteFunc(snap.Away, func(p sim.AwayPerson) bool { return p.ID == "hannah" })
 		hannah := *snap.Actors[sightMarsh]
-		hannah.DisplayName = "Hannah Boggs"
+		hannah.DisplayName, hannah.Role = "Hannah Boggs", "innkeeper"
+		snap.Actors[sightMoses].Acquaintances["Hannah Boggs"] = sim.Acquaintance{}
 		snap.Actors["hannah"] = &hannah
 		for _, h := range snap.Huddles {
 			if _, in := h.Members[sightMoses]; in {
@@ -148,6 +149,19 @@ func TestHomecoming_WhenAndWho(t *testing.T) {
 		renderHomecoming(&b, buildHomecoming(snap, snap.Actors[sightMoses], []HuddleMember{{ID: with}}))
 		if got := b.String(); strings.Contains(got, "Hannah Boggs of Beverly") != there || !strings.Contains(got, "John Ellis of Beverly") {
 			t.Errorf("with %s: %q", with, got)
+		}
+	}
+	// recall has the same rule for who is with him: also when they have not begun to speak.
+	snap = homeAgain(func(snap *sim.Snapshot, a *sim.ActorSnapshot) {
+		snap.Actors["hannah"] = &sim.ActorSnapshot{DisplayName: "Hannah Boggs", Kind: sim.KindNPCShared}
+		a.CurrentHuddleID, a.ColocatedAudienceIDs = "", []sim.ActorID{"hannah"}
+	})
+	if got := Build(snap, sightMoses, nil).Homecoming; got == nil || slices.ContainsFunc(got.Dealt, func(p HomecomingPeer) bool { return p.Name == "Hannah Boggs of Beverly" }) {
+		t.Errorf("Hannah stands beside him: %+v", got)
+	}
+	for _, p := range BuildRecallFacts(snap, sightMoses).People {
+		if p.WithHim != (p.Name == "Hannah Boggs") {
+			t.Errorf("recall: %+v", p)
 		}
 	}
 	// A neighbor of his is no part of the journey, whatever they had to do that day.

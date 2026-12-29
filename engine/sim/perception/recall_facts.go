@@ -81,7 +81,7 @@ type RecallPerson struct {
 	Name  string
 	Known bool
 	Text  string
-	// WithHim: they are in one conversation now.
+	// WithHim: he speaks with him now, or would if he said something.
 	WithHim bool
 }
 
@@ -360,17 +360,17 @@ func isVillager(a *sim.ActorSnapshot) bool {
 // an acquaintance knows: trade and workplace, and home only when the home is among
 // the subject's known places. A stranger carries the name alone.
 func recallPeople(snap *sim.Snapshot, subjectID sim.ActorID, subject *sim.ActorSnapshot) []RecallPerson {
-	var with map[sim.ActorID]struct{}
-	if h := snap.Huddles[subject.CurrentHuddleID]; h != nil {
-		with = h.Members
+	near := buildSurroundings(snap, subjectID, subject)
+	with := map[sim.ActorID]bool{}
+	for _, m := range withHim(near) {
+		with[m.ID] = true
 	}
 	var out []RecallPerson
 	for id, a := range snap.Actors {
 		if id == subjectID || !isVillager(a) {
 			continue
 		}
-		p := RecallPerson{Name: a.DisplayName, Known: knows(subject, a.DisplayName)}
-		_, p.WithHim = with[id]
+		p := RecallPerson{Name: a.DisplayName, Known: knows(subject, a.DisplayName), WithHim: with[id]}
 		if p.Known {
 			p.Text = acquaintanceText(snap, subject, a)
 		} else {

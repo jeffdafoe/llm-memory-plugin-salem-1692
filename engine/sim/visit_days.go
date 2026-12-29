@@ -62,6 +62,8 @@ type VillageVisit struct {
 	VillageID, VillageName string // the other village; for a guest his own
 	Began                  time.Time
 	Ended                  time.Time // zero while it goes on
+	// LetIn is when his home first allowed the other village to have him. Only at home.
+	LetIn time.Time
 	// Told is the last day of it that the home has, "2026-12-29", or "".
 	Told string
 	// Met is whom he met on it, with their ids here. Only at home.
@@ -107,12 +109,13 @@ func (a *Actor) setVisit(v VillageVisit) {
 // beginVisit notes that one of our villagers is in another village. With the first lease that
 // we give for him, and not when he goes: until then that village does not have him, and has
 // nothing to tell of him. A player remembers it himself.
-func (w *World) beginVisit(a *Actor) {
+func (w *World) beginVisit(a *Actor, now time.Time) {
 	t := a.Away.Trip
 	if !isAgentNPC(a) || a.visitOn(t.ID) >= 0 {
 		return
 	}
-	a.setVisit(VillageVisit{Trip: t.ID, VillageID: t.VillageID, VillageName: t.VillageName, Began: a.Away.Since.UTC().Truncate(time.Microsecond)})
+	a.setVisit(VillageVisit{Trip: t.ID, VillageID: t.VillageID, VillageName: t.VillageName, Began: a.Away.Since.UTC().Truncate(time.Microsecond),
+		LetIn: now.UTC().Truncate(time.Microsecond)})
 	w.journeys.save = true
 }
 
@@ -303,6 +306,11 @@ func CheckVisitDay(from, trip, day string, now time.Time) Command {
 			// Forgotten, or we come from a backup. The host must not say it for ever.
 			return VisitDayCheck{Had: true}, nil
 		}
+		if v.beforeLetIn(day) {
+			// An honest host has no such day, but for a clock that is behind. It is not taken,
+			// and answered: else the host would never come to the next one.
+			return VisitDayCheck{Had: true}, nil
+		}
 		if day <= v.Told {
 			saved := w.journeys.saved[a.ID]
 			i := -1
@@ -338,6 +346,11 @@ func (w *World) visitorOn(village, trip string) (*Actor, VillageVisit) {
 	return nil, VillageVisit{}
 }
 
+// beforeLetIn reports whether the other village did not have him yet on this day.
+func (v VillageVisit) beforeLetIn(day string) bool {
+	return !v.LetIn.IsZero() && day < v.LetIn.UTC().Format(visitDayFormat)
+}
+
 // takes reports whether this can be a day of the visit. After its end one more day is taken:
 // the host can have sent him off a little later than we took him back.
 //
@@ -360,7 +373,7 @@ func (v VillageVisit) takes(day string, now time.Time) error {
 func TakeVisitDay(from, trip, day string, people []VisitPerson, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		a, v := w.visitorOn(from, trip)
-		if a == nil || day <= v.Told {
+		if a == nil || day <= v.Told || v.beforeLetIn(day) {
 			return nil, nil // it came twice at once
 		}
 		if err := v.takes(day, now); err != nil {

@@ -22,7 +22,7 @@ func TestIntegration_Visits_SavedLoadedAndMigrated(t *testing.T) {
 	john.Kind = sim.KindNPCShared
 	john.Visits = []sim.VillageVisit{
 		{Trip: "22222222-2222-4222-8222-222222222222", VillageID: andover, VillageName: "Andover", Began: at.Add(-50 * time.Hour), Ended: at.Add(-30 * time.Hour), Told: at.Add(-30 * time.Hour).Format("2006-01-02")},
-		{Trip: firstTrip, VillageID: andover, VillageName: "Andover", Began: at.Add(-2 * time.Hour)},
+		{Trip: firstTrip, VillageID: andover, VillageName: "Andover", Began: at.Add(-2 * time.Hour), LetIn: at.Add(-time.Hour)},
 	}
 	want := john.Visits
 	v.do(sim.TakeVisitDay(andover, firstTrip, at.Format("2006-01-02"), []sim.VisitPerson{{
@@ -86,8 +86,8 @@ func TestIntegration_Visits_SavedLoadedAndMigrated(t *testing.T) {
 }
 
 // A villager who is sent off from the middle of a talk has no row at home that says so. What is
-// said there while he is away is not in his day (LLM-1550). For a guest the visit is the time
-// in which he is here, so his day keeps it.
+// said there after that is not in his day (LLM-1550), until he says something there again. For a
+// guest the visit is the time in which he is here, so his day keeps it.
 func TestLoadDayEvents_NotWhileHeIsAway(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
@@ -113,13 +113,23 @@ func TestLoadDayEvents_NotWhileHeIsAway(t *testing.T) {
 		}
 		return texts
 	}
-	if got := heard(); !reflect.DeepEqual(got, []any{"hello", "before", "back"}) {
+	if got := heard(); !reflect.DeepEqual(got, []any{"hello", "before"}) {
 		t.Errorf("one of our own hears %v", got)
+	}
+	// The next day: he has not been in that talk since the day before.
+	next, err := NewActionLogRepo(f.Pool).LoadDayEvents(ctx, him, loadDayStart.Add(13*time.Hour), loadDayEnd)
+	if err != nil || len(next) != 0 {
+		t.Errorf("a day that begins while he is away has %v, %v", next, err)
+	}
+	insertAgentActionRow(t, ctx, f.Pool, him, "spoke", "Ezekiel", "hud-1", `{"text":"again"}`, loadDayStart.Add(16*time.Hour), "ok")
+	insertAgentActionRow(t, ctx, f.Pool, bob, "spoke", "Bob", "hud-1", `{"text":"welcome"}`, loadDayStart.Add(17*time.Hour), "ok")
+	if got := heard(); !reflect.DeepEqual(got, []any{"hello", "before", "again", "welcome"}) {
+		t.Errorf("after he has come back to the talk he hears %v", got)
 	}
 	if _, err := f.Pool.Exec(ctx, `UPDATE actor SET guest_village_id = $2, guest_village = 'Andover', guest_home_id = $2, guest_trip = $2 WHERE id = $1`, him, firstTrip); err != nil {
 		t.Fatal(err)
 	}
-	if got := heard(); len(got) != 4 {
+	if got := heard(); len(got) != 6 {
 		t.Errorf("a guest hears %v", got)
 	}
 }

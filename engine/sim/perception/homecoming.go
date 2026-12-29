@@ -3,6 +3,7 @@ package perception
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -57,6 +58,12 @@ type HomecomingPeer struct {
 	Namesake string
 	Own      bool
 	Says     string // his impression, or what they dealt
+}
+
+// withHim is whom he speaks with, or who hears him when he begins to speak. recall uses the same
+// rule (RecallPerson.WithHim).
+func withHim(s SurroundingsView) []HuddleMember {
+	return slices.Concat(s.HuddleMembers, s.CoPresent)
 }
 
 // buildHomecoming is pure over the snapshot. present is who is with him.
