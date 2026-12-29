@@ -392,6 +392,8 @@ func TestNobodyIsShutIn(t *testing.T) {
 			return a
 		}
 		behind, on, near := put("behind", 0, land.Y+1), put("on", 0, land.Y+6), put("near", 0, land.Y+7)
+		comer := put("comer", 0, land.Y+3)
+		awayDo(t, w, MoveActor("comer", NewStructureEnterDestination("tavern"), true, time.Now()))
 		walker, leaver := put("walker", 1, land.Y+15), put("leaver", 0, land.Y+16)
 		awayDo(t, w, MoveActor("walker", NewPositionDestination(TilePos{X: 0, Y: land.Y}), true, time.Now()))
 		leaver.VisitorState = &VisitorState{Phase: VisitorPhaseDeparting, ExpiresAt: time.Now().Add(time.Hour)}
@@ -404,7 +406,7 @@ func TestNobodyIsShutIn(t *testing.T) {
 			t.Errorf("he stood on the near side and is at %v", near.Pos)
 		}
 		seen := map[TilePos]ActorID{}
-		for _, a := range []*Actor{behind, on, near} {
+		for _, a := range []*Actor{behind, on, near, comer} {
 			if other, taken := seen[a.Pos]; taken || a.Pos.Y <= land.Y+6 || a.Pos.Y > land.Y+10 || !wayOut(t, w, a.Pos) {
 				t.Errorf("%s is at %v (%s is there too)", a.ID, a.Pos, other)
 			}
@@ -415,6 +417,9 @@ func TestNobodyIsShutIn(t *testing.T) {
 		}
 		if leaver.MoveIntent == nil || leaver.MoveIntent.Destination.Position.X != land.X {
 			t.Errorf("the traveler goes to %+v, want the west road", leaver.MoveIntent)
+		}
+		if m := comer.MoveIntent; comer.Pos.Y <= land.Y+6 || m == nil || *m.Destination.StructureID != "tavern" {
+			t.Errorf("who was coming in is at %v with %+v", comer.Pos, m)
 		}
 		for range 5 {
 			awayDo(t, w, EvaluateLocomotion(time.Now()))
@@ -427,6 +432,59 @@ func TestNobodyIsShutIn(t *testing.T) {
 		tick(t, w)
 		if on.Pos.Y <= land.Y+6 {
 			t.Errorf("he is shut in at %v", on.Pos)
+		}
+	})
+}
+
+// Row 27: a cart that somebody leads out of the village when the road closes behind them.
+func TestACartIsLedOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := blockWorld(t)
+		land := w.Terrain.Where()
+		amos := &Actor{ID: "amos", DisplayName: "Amos", Kind: KindNPCShared, Pos: TilePos{X: 0, Y: land.Y + 5}}
+		w.Actors["amos"], w.outdoorActors["amos"] = amos, struct{}{}
+		w.Environment.Carts = map[CartID]*Cart{"c": {ID: "c", Kind: CartKindHorse, At: TilePos{X: 0, Y: land.Y + 4}, Facing: "north"}}
+		awayDo(t, w, DriveCart("amos", "c", TilePos{X: 0, Y: land.Y}, time.Now()))
+		if w.Environment.Carts["c"].Driver != "amos" {
+			t.Fatal("he does not lead it")
+		}
+		closeRoad(t, w, "post1", beverlyID, "Beverly")
+		c := w.Environment.Carts["c"]
+		if c.Driver != "" || c.At.Y <= land.Y+6 || amos.MoveIntent != nil || amos.Pos.Y <= land.Y+6 || amos.Pos.Chebyshev(c.At) > cartReachTiles {
+			t.Errorf("the cart %+v, Amos at %v with %+v", c, amos.Pos, amos.MoveIntent)
+		}
+		if !wayOut(t, w, amos.Pos) {
+			t.Error("he cannot get to the village")
+		}
+	})
+}
+
+// What a player reads who wants to go on.
+func TestWordsAtAClosedRoad(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := blockWorld(t)
+		land := w.Terrain.Where()
+		closeRoad(t, w, "post1", beverlyID, "Beverly")
+		s := &Snapshot{Terrain: w.Terrain, Assets: w.Assets, VillageObjects: w.VillageObjects, KnownVillages: w.KnownVillages, BlockedRoads: w.BlockedRoads}
+		const drift = "The Beverly road is impassable. A wall of drifted snow lies across it there."
+		if code, words := s.BeyondTheEdge(TilePos{X: 0, Y: land.Y - 1}); code != EdgeRoad || words != drift {
+			t.Errorf("beyond the edge: %s %q", code, words)
+		}
+		for y, want := range map[int]string{0: drift, 5: drift, 6: drift, 7: "", 20: ""} {
+			if got := s.BehindClosedRoad(TilePos{X: 0, Y: land.Y + y}); got != want {
+				t.Errorf("row %d: %q", y, got)
+			}
+		}
+		if got := s.BehindClosedRoad(TilePos{X: 9, Y: land.Y + 3}); got != "" {
+			t.Errorf("in the woods: %q", got)
+		}
+		for _, kind := range roadBlockKinds {
+			if kind.Scene() == "" || kind.Short() == "" {
+				t.Errorf("%s has no words", kind)
+			}
+		}
+		if !saysHowTheRoadIs("The Beverly road is snowed in", "Beverly") {
+			t.Error("the talk of it is not understood")
 		}
 	})
 }
@@ -547,4 +605,3 @@ func TestNewRoadBlockKind(t *testing.T) {
 		t.Errorf("%d assets", len(roadBlockLooks))
 	}
 }
-

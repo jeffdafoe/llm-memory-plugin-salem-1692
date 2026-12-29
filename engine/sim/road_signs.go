@@ -547,11 +547,7 @@ func (s *Snapshot) BeyondTheEdge(to TilePos) (code, words string) {
 		}
 	}
 	if here != nil {
-		words = RoadState(here, s.KnownVillages) + "."
-		if none := NoRoadTo(here, s.KnownVillages); none != "" {
-			words += " There is no way through to " + none + "."
-		}
-		return EdgeRoad, words
+		return EdgeRoad, s.roadWords(here)
 	}
 	words = "There are only woods that way."
 	for _, o := range signs {
@@ -561,4 +557,16 @@ func (s *Snapshot) BeyondTheEdge(to TilePos) (code, words string) {
 		words += " The " + o.DisplayName + " leaves the village to the " + RoadDirection(s.Terrain, o) + "."
 	}
 	return EdgeWoods, words
+}
+
+// roadWords is how the road of a sign is, for a player who wants to use it.
+func (s *Snapshot) roadWords(sign *VillageObject) string {
+	words := RoadState(sign, s.KnownVillages) + "."
+	if none := NoRoadTo(sign, s.KnownVillages); none != "" {
+		words += " There is no way through to " + none + "."
+	}
+	if lies := s.BlockedRoads[sign.ID].Short(); lies != "" {
+		words += " " + lies
+	}
+	return words
 }

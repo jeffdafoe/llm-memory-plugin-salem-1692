@@ -172,8 +172,27 @@ func (s *Server) writeBeyondTheEdge(w http.ResponseWriter, x, y int) bool {
 	if code == "" {
 		return false
 	}
+	writeRoadWords(w, code, words)
+	return true
+}
+
+// writeBehindClosedRoad answers a walk to a tile that lies behind a closed road, or on it, in
+// the same way. It returns false, and writes nothing, for any other tile.
+func (s *Server) writeBehindClosedRoad(w http.ResponseWriter, x, y int) bool {
+	snap := s.world.Published()
+	if snap == nil {
+		return false
+	}
+	words := snap.BehindClosedRoad(sim.TilePos{X: x, Y: y})
+	if words == "" {
+		return false
+	}
+	writeRoadWords(w, sim.EdgeRoad, words)
+	return true
+}
+
+func writeRoadWords(w http.ResponseWriter, code, words string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusUnprocessableEntity)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": words, "code": code})
-	return true
 }

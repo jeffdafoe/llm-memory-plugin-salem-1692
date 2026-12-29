@@ -199,6 +199,61 @@ func TestWalkBeyondTheEdge(t *testing.T) {
 	asks(5, land.Y-2, `{"code":"woods","error":"There are only woods that way."}`)
 }
 
+// Something lies on the closed road beyond the sign. A player who clicks on it, behind it or
+// past the edge reads what it is, and one who clicks into the woods gets the plain refusal.
+func TestWalkToAClosedRoad(t *testing.T) {
+	h, w := roadServer(t)
+	land := sim.StartArea()
+	do(t, w, sim.Command{Fn: func(w *sim.World) (any, error) {
+		w.Assets["16290000-0000-4000-8000-000000000321"] = &sim.Asset{ID: "16290000-0000-4000-8000-000000000321", IsObstacle: true}
+		data := slices.Clone(w.Terrain.Data)
+		for x := range 6 {
+			for y := range land.H {
+				if land.Y+y != 10 {
+					data[land.W*y+x] = sim.TerrainThickWoods
+				}
+			}
+		}
+		w.Terrain = &sim.Terrain{Area: land, Data: data}
+		w.VillageObjects["sign"].LeadsTo = []string{ipswichID}
+		w.VillageObjects["sign"].Pos = sim.TilePos{X: land.X + 7, Y: 11}.Center()
+		w.KnownVillages = map[string]sim.KnownVillage{ipswichID: {Name: "Ipswich"}}
+		w.VillageObjects["mire"] = &sim.VillageObject{ID: "mire", AssetID: "16290000-0000-4000-8000-000000000321", Pos: sim.TilePos{X: land.X + 4, Y: 10}.Center()}
+		return nil, nil
+	}})
+	do(t, w, sim.SettleRoads(time.Now()))
+	const words = `{"code":"road","error":"The Ipswich road is impassable. It has sunk into black mud there."}`
+	for at, want := range map[sim.TilePos]string{
+		{X: land.X - 1, Y: 10}: words, {X: land.X, Y: 10}: words, {X: land.X + 3, Y: 10}: words, {X: land.X + 4, Y: 10}: words, {X: land.X + 2, Y: 14}: "",
+	} {
+		body, _ := json.Marshal(map[string]any{"destination": map[string]any{"kind": "position", "position": map[string]int{"x": at.X, "y": at.Y}}})
+		rec := postReq(t, h, "/api/village/pc/move", "tok", string(body))
+		if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusUnprocessableEntity || want != "" && got != want || want == "" && strings.Contains(got, "code") {
+			t.Errorf("%v = %d %s, want %s", at, rec.Code, got, want)
+		}
+	}
+	// The owner reads which road cannot be closed off, and cannot take the mire away.
+	var roads RoadsDTO
+	if err := json.Unmarshal(req(t, h, "/api/village/roads", "tok").Body.Bytes(), &roads); err != nil || len(roads.Signs) != 1 || roads.Signs[0].CannotClose != "" {
+		t.Errorf("%+v (%v)", roads.Signs, err)
+	}
+	for _, path := range []string{"/api/village/admin/object/delete", bridgeBase + "object/delete"} {
+		if rec := postReq(t, h, path, "tok", `{"object_id":"mire"}`); rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s = %d %s", path, rec.Code, rec.Body)
+		}
+	}
+	do(t, w, sim.Command{Fn: func(w *sim.World) (any, error) {
+		w.Terrain = &sim.Terrain{Area: land, Data: slices.Repeat([]byte{sim.TerrainLightGrass}, land.Size())}
+		for x := range 20 {
+			w.Terrain.Data[w.Terrain.Index(land.X+x, 10)] = sim.TerrainDirt
+		}
+		return nil, nil
+	}})
+	if err := json.Unmarshal(req(t, h, "/api/village/roads", "tok").Body.Bytes(), &roads); err != nil || !strings.HasPrefix(roads.Signs[0].CannotClose, "This road cannot be closed off") {
+		t.Errorf("open land: %+v (%v)", roads.Signs, err)
+	}
+}
+
 func TestRoadSignFrame(t *testing.T) {
 	for want, e := range map[string]*sim.RoadSignChanged{
 		`{"id":"s","sign":{"words":"Beverly Road","leads_to":[{"id":"b","name":"Beverly","open":true}]}}`: {

@@ -168,6 +168,9 @@ func (s *Server) handlePCMove(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, err.Error())
 			return
 		}
+		if p := req.Destination.Position; p != nil && s.writeBehindClosedRoad(w, p.X, p.Y) {
+			return
+		}
 		// Any other rejection is a sim state-validation failure: the move can't
 		// happen right now (no path, closed door, members-only, in a huddle).
 		writeError(w, http.StatusUnprocessableEntity, err.Error())

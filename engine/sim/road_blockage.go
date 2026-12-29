@@ -95,6 +95,36 @@ func (o *VillageObject) RoadBlockage() RoadBlockKind {
 	return roadBlockLooks[o.AssetID].Kind
 }
 
+// Scene is what one sees who stands before it, as a sentence for a villager's prompt.
+func (k RoadBlockKind) Scene() string {
+	switch k {
+	case RoadWashout:
+		return "A brook has torn the road away: brown water runs fast through a deep gully, right across."
+	case RoadSnowdrift:
+		return "A wall of drifted snow lies right across the road, higher than a man. Only the tips of the young trees look out of it."
+	case RoadMire:
+		return "The road has sunk into black mud, right across, and a cart wheel is stuck in it to the hub."
+	case RoadGrowth:
+		return "The old wheel tracks fade into brambles, ferns and young birches, too thick for anybody to get through."
+	}
+	return ""
+}
+
+// Short is the same in few words: for whoever is not there, and for a player.
+func (k RoadBlockKind) Short() string {
+	switch k {
+	case RoadWashout:
+		return "A brook has torn the road away there."
+	case RoadSnowdrift:
+		return "A wall of drifted snow lies across it there."
+	case RoadMire:
+		return "It has sunk into black mud there."
+	case RoadGrowth:
+		return "The old track is grown over with brambles and young birches there."
+	}
+	return ""
+}
+
 // notByHand refuses to change a road blockage. The commands behind the editor and the
 // umbilical ask it.
 func (w *World) notByHand(id VillageObjectID) error {
@@ -600,14 +630,16 @@ func (w *World) bringToNearSide(ground *roadGround, closed map[*roadEnd]closedRo
 			shut[p] = true
 		}
 		// Whoever is on his way out of the village by this road has to go another way.
+		going := func(m *MoveIntent) bool {
+			return m != nil && m.Destination.Position != nil && shut[*m.Destination.Position]
+		}
 		var leaving []ActorID
 		var caught []*Actor
 		for _, a := range w.Actors {
 			if a == nil || a.InsideStructureID != "" {
 				continue
 			}
-			going := a.MoveIntent != nil && a.MoveIntent.Destination.Position != nil && shut[*a.MoveIntent.Destination.Position]
-			if (shut[a.Pos] || going) && w.isLeaving(a) {
+			if (shut[a.Pos] || going(a.MoveIntent)) && w.isLeaving(a) {
 				leaving = append(leaving, a.ID)
 			}
 			if shut[a.Pos] && cartLedBy(w, a.ID) == nil { // whoever leads a cart is moved with it
@@ -621,7 +653,14 @@ func (w *World) bringToNearSide(ground *roadGround, closed map[*roadEnd]closedRo
 
 		slices.SortFunc(caught, func(a, b *Actor) int { return cmp.Compare(a.ID, b.ID) })
 		for _, a := range caught {
+			was := a.MoveIntent
 			w.putOnNearSide(a, order, now)
+			// Whoever was coming into the village goes on from there.
+			if was != nil && !going(was) && a.MoveIntent == nil {
+				if _, err := MoveActor(a.ID, was.Destination, false, now).Fn(w); err != nil {
+					log.Printf("sim/roads: %s does not go on: %v", a.DisplayName, err)
+				}
+			}
 		}
 		for _, cart := range cartsInOrder(w) {
 			if slices.ContainsFunc(tilesOfBlock(cart.At), func(p TilePos) bool { return shut[p] }) {
@@ -727,6 +766,42 @@ func blockedRoadTiles(w *World) (northSouth, westEast map[TilePos]bool) {
 		}
 	}
 	return northSouth, westEast
+}
+
+// BehindClosedRoad is what a player reads who wants to walk to a tile on which something lies
+// across a road, or to one behind it. "" for any other tile.
+func (s *Snapshot) BehindClosedRoad(to TilePos) string {
+	var blockages []*VillageObject
+	for _, o := range s.VillageObjects {
+		if o.RoadBlockage() != "" {
+			blockages = append(blockages, o)
+		}
+	}
+	if len(blockages) == 0 {
+		return ""
+	}
+	grid, err := NewWalkGrid(s.Terrain, s.Assets, s.VillageObjects)
+	if err != nil {
+		return ""
+	}
+	piece, whole := flood([]TilePos{to}, mostBehind, func(p TilePos) bool { return grid.CanWalk(p.X, p.Y) })
+	if !whole {
+		return "" // the village
+	}
+	for _, o := range blockages {
+		at := slices.ContainsFunc(lineOf(o).tiles(), func(p TilePos) bool {
+			return p == to || slices.ContainsFunc(cardinalSteps[:], func(d TilePos) bool { return piece[TilePos{X: p.X + d.X, Y: p.Y + d.Y}] })
+		})
+		if !at {
+			continue
+		}
+		for _, sign := range RoadSigns(s.VillageObjects) {
+			if s.BlockedRoads[sign.ID] == o.RoadBlockage() && sign.Pos.Tile().Chebyshev(o.Pos.Tile()) <= 2*noteAtEdge {
+				return s.roadWords(sign)
+			}
+		}
+	}
+	return ""
 }
 
 // RoadCannotClose tells the owner why nothing will lie on the road of a sign while it is
