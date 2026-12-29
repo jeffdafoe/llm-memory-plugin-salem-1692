@@ -106,6 +106,8 @@ func TestAVillagerSetsOut(t *testing.T) {
 			if first != nil {
 				world.SetVillageRoads([]sim.VillageRoad{{VillageID: lynn, Name: "Lynn", Open: true, Session: "1"}}, true)
 				ask(func(w *sim.World) (any, error) { return nil, first(w) })
+				// The journeys see the road first: what was said before a road opened is forgotten.
+				ask(func(w *sim.World) (any, error) { return sim.TendJourneys(time.Now()).Fn(w) })
 				ask(func(w *sim.World) (any, error) {
 					terms, _ := json.Marshal(sim.JourneyBody{Kinds: []sim.ItemKind{"bread"}, MaxCoins: 300, MaxGoods: 40})
 					return sim.HearJourney(lynn, "journey_terms", terms, time.Now()).Fn(w)

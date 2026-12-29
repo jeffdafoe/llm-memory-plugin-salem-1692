@@ -65,7 +65,7 @@ func TestPCPackEntries_WardActions(t *testing.T) {
 	st := sim.PackState{Inventory: map[sim.ItemKind]int{sim.HorseshoeKind: 1, sim.WitchBottleKind: 1}}
 	actions := func(objs map[sim.VillageObjectID]*sim.VillageObject) map[string][]string {
 		out := map[string][]string{}
-		for _, e := range pcPackEntries(st, nil, catalog, objs, nil, "pc", time.Now()) {
+		for _, e := range pcPackEntries(st, "", nil, catalog, objs, nil, "pc", time.Now()) {
 			out[e.ItemKind] = e.Actions
 		}
 		return out

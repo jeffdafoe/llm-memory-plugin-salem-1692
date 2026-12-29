@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -489,6 +490,7 @@ func (s *Server) umbilicalRoutes() []umbilicalRoute {
 		{http.MethodGet, umbilicalBasePath + "/world-command-health", "Liveness of the single world command goroutine every ticker feeds, MEASURED by a periodic no-op probe rather than inferred from silence: round-trip times, consecutive missed deadlines, and which half of the round-trip expired (queue saturated vs loop wedged). A non-zero consecutive_timeouts means the world is not processing commands; a slowest_round_trip_ms creeping toward the deadline means it is about to stop.", false, s.handleUmbilicalWorldCommandHealth},
 		{http.MethodGet, umbilicalBasePath + "/checkpoint-health", "Durable-checkpoint health: last success/failure/attempt times, consecutive-failure streak, totals, and last error. A non-zero consecutive_failures or a stale last_success_at means durability is broken.", false, s.handleUmbilicalCheckpointHealth},
 		{http.MethodGet, umbilicalBasePath + "/village-link", "The link to the coordinator, through which this village reaches others (LLM-1543): configured or not, linked or not and since when, why the last try or connection failed (refused has the coordinator's reason), the roads with their state, and message counts. Never the key.", false, s.handleUmbilicalVillageLink},
+		{http.MethodGet, umbilicalBasePath + "/coordinator", "How this village stands with its coordinator (LLM-1638), as its owner reads it: state (none, asking, joined, declined, ended, unanswered, lost), coordinator (host name), code (what the owner of the coordinator needs to approve this village), since, linked, message, answer_read, ask_again_at. Never the key.", false, s.handleCoordinator},
 		{http.MethodGet, umbilicalBasePath + "/alarms", "Critical engine-health alarms currently firing: durability broken (the checkpointer has failed N times running), the checkpoint had to clamp impossible values, cadence drivers have stopped beating, or the world command loop is not processing commands. Empty when healthy. The SAME alarms are stamped onto every umbilical response (top-level ALARMS key + X-Umbilical-Alarms header), so you do not need to poll this — it exists for the client's operator ticker.", false, s.handleUmbilicalAlarms},
 		{http.MethodGet, umbilicalBasePath + "/errors", "Recent non-2xx responses the engine returned (server-observed) for remote visibility into client-facing failures.", false, s.handleUmbilicalErrors},
 		{http.MethodGet, umbilicalBasePath + "/client-errors", "Client-reported (untrusted) runtime-error feed beaconed by the Godot client.", false, s.handleUmbilicalClientErrors},
@@ -589,6 +591,9 @@ func (s *Server) umbilicalRoutes() []umbilicalRoute {
 		{http.MethodPost, umbilicalBasePath + "/road/damage", "Bring a tree down across a road now (LLM-677): a random fallen-tree asset at a random site that cuts a road with open ground around it. No roll and no guards beyond a free site. Returns the obstacle id; mend it via /object/damage. Body: {action: \"damage\"|\"storm\"}.", true, s.handleUmbilicalRoadDamage},
 		{http.MethodPost, umbilicalBasePath + "/minor/damage", "Break a minor work NOW (LLM-790): a fence rail down, a signpost arm crooked, or a crate lid loose. No roll and no open cap. With id, that object (it must be able to break now — a fence needs sound neighbours to sag into); else a random candidate, narrowed by form. 400 an unknown form, 404 an unknown id, 409 when nothing (or not that object) can break into that form now. Mend it via /object/damage. Body: {id?, form?: \"fence\"|\"signpost\"|\"crate\"}. Response: {id, state, form}.", true, s.handleUmbilicalMinorDamage},
 
+		// What needs the players (LLM-1642).
+		{http.MethodGet, umbilicalBasePath + "/attention", "The list \"For your attention\" (LLM-1642): the lines that are set now (kind, for all admins or one player, title, text, ids), and for each player how many letters he has, by kind, with unread, kept and seen. Without the texts of the letters.", false, s.handleUmbilicalAttention},
+
 		// Player story missions (LLM-892).
 		{http.MethodGet, umbilicalBasePath + "/story", "Player story missions (LLM-892): each player's Standing, rank, the story view the client gets (open beat + popups not yet closed, same shape as /pc/me story) and the raw pc_story_mission rows. Every player with a login by name, or one with ?id=<actor>.", false, s.handleUmbilicalStory},
 		{http.MethodPost, umbilicalBasePath + "/story/reset", "Wipe one player's story (rows, Standing, rank-seen mark) and start it again (LLM-892): the start beats are offered, and what the world already shows done (a pitched tent, a lit fire) is caught up at once. For testing. The next checkpoint sweeps the old rows. Body: {actor_id}.", true, s.handleUmbilicalStoryReset},
@@ -647,8 +652,9 @@ func (s *Server) umbilicalRoutes() []umbilicalRoute {
 		// SetSatisfiesWriter wired (else 503).
 		{http.MethodPost, umbilicalBasePath + "/item/set-satisfies", "Add or update one item's immediate per-unit need-ease magnitude (upsert keyed item+attribute; the item must already exist and the attribute must be a tracked need). Edits preserve any authored dwell triple. Body: {item, attribute, amount}.", true, s.handleUmbilicalSetSatisfies},
 	},
-		// The editor's object and NPC admin routes, run for an operator (LLM-1268).
-		s.umbilicalAdminBridgeRoutes()...)
+		// The editor's object and NPC admin routes, run for an operator (LLM-1268), and the ones
+		// for the coordinator (LLM-1638).
+		slices.Concat(s.umbilicalAdminBridgeRoutes(), s.umbilicalCoordinatorRoutes())...)
 }
 
 // UmbilicalRouteDTO is one route on the manifest wire.

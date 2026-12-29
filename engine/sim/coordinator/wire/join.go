@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 )
 
 // join.go — a village asks to join (LLM-1638). There is no message of its own for that: a
@@ -39,8 +40,12 @@ type AddressCheck struct {
 
 // Proof is what only an engine with the key can answer to a nonce. The coordinator has the
 // hash of the key and not the key, so the proof is made from the hash.
-func Proof(keyHash []byte, nonce string) string {
+//
+// host is the host name of the coordinator, each side as it knows it itself. A village gives its
+// key to its coordinator with each login. Without the name that one could log in with it at
+// another coordinator, as this village, and the village would prove there that it is true.
+func Proof(keyHash []byte, host, nonce string) string {
 	mac := hmac.New(sha256.New, keyHash)
-	mac.Write([]byte("address " + nonce))
+	fmt.Fprintf(mac, "address %d:%s %s", len(host), host, nonce)
 	return hex.EncodeToString(mac.Sum(nil))
 }

@@ -594,6 +594,7 @@ func TestFromVillage(t *testing.T) {
 		objects[key] = &sim.VillageObject{ID: key, AssetID: id, Pos: sim.WorldPos{X: float64(i)*sim.TileSize + 5, Y: 7}}
 	}
 	objects["00"].DisplayName = "Fox Residence"
+	objects["01"].Tags = []string{sim.TagBusiness}
 	objects["03"].Tags = []string{sim.TagWell}
 	objects["05"].DisplayName = "Burying Ground"
 	objects["on the house"] = &sim.VillageObject{ID: "on the house", AssetID: "lantern", AttachedTo: "00"}
@@ -609,7 +610,7 @@ func TestFromVillage(t *testing.T) {
 	}
 	x, y := 0, 0 // world tile (0,0)
 	want := map[string]Thing{
-		"00": {Name: "Fox Residence", Kind: KindBuilding, Area: Rect{X: x - 2, Y: y - 4, W: 4, H: 6}, Door: &Tile{X: x + 1, Y: y}},
+		"00": {Name: "Fox Residence", Kind: KindBuilding, Home: true, Area: Rect{X: x - 2, Y: y - 4, W: 4, H: 6}, Door: &Tile{X: x + 1, Y: y}},
 		"01": {Name: "Shed", Kind: KindBuilding, Area: Rect{X: x + 1, Y: y, W: 1, H: 1}}, // half a door is none
 		"02": {Name: "Bridge", Kind: KindBridge, Area: Rect{X: x, Y: y - 1, W: 5, H: 2}},
 		"03": {Name: "Well (Roofed)", Kind: KindWell, Area: Rect{X: x + 3, Y: y - 3, W: 1, H: 4}},
@@ -630,7 +631,7 @@ func TestFromVillage(t *testing.T) {
 		}
 		delete(want, got.ID)
 		door := fmt.Sprint(got.Door == nil, w.Door == nil)
-		if got.Name != w.Name || got.Kind != w.Kind || got.Area != w.Area || (door != "true true" && (door != "false false" || *got.Door != *w.Door)) {
+		if got.Name != w.Name || got.Kind != w.Kind || got.Home != w.Home || got.Area != w.Area || (door != "true true" && (door != "false false" || *got.Door != *w.Door)) {
 			t.Errorf("got %+v, want %+v", got, w)
 		}
 	}

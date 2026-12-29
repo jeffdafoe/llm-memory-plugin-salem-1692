@@ -140,6 +140,9 @@ type pcMeResponse struct {
 	// the popups not yet closed. Same shape as the story_changed frame. Absent
 	// when the player has no story rows.
 	Story *storyWireDTO `json:"story,omitempty"`
+	// Attention is the list "For your attention" (LLM-1642), as in the attention_changed
+	// frame. Absent without a character.
+	Attention *attentionWireDTO `json:"attention,omitempty"`
 	// VacantRooms names the bedrooms nobody has taken at the building the PC
 	// is in, when it has an upstairs hall the client draws (LLM-801) — those
 	// doors stand open. Absent anywhere else (and when every room is let).
@@ -219,6 +222,9 @@ type pcInventoryEntry struct {
 	// Pitched marks the row for the PC's pitched tent (LLM-798): out of the pack
 	// (Quantity 0), shown without a count, its action Strike.
 	Pitched bool `json:"pitched,omitempty"`
+	// Uncounted marks a row that is not a counted good, such as the pitched tent or an
+	// admin's map: the pack shows it with Quantity 0, and without a count.
+	Uncounted bool `json:"uncounted,omitempty"`
 	// CandleLeftMinutes is the part-burned candle kept by Put out (LLM-846), on
 	// the lantern's row only, rounded up so any stub shows; omitted when none.
 	CandleLeftMinutes int `json:"candle_left_minutes,omitempty"`
@@ -328,7 +334,7 @@ func (s *Server) handlePCMe(w http.ResponseWriter, r *http.Request) {
 	resp.DormantMembers = pcDormantRoster(snap, pc, pcID, audienceStructureID)
 	resp.RecentSpeech = pcRecentSpeechBackload(snap, pc, audienceStructureID)
 	tradeable := sim.TradeableUnits(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, pcID, pc))
-	resp.Inventory = pcPackEntries(pc.PackState(), tradeable, snap.ItemKinds, snap.VillageObjects, snap.Structures, pcID, time.Now().UTC())
+	resp.Inventory = pcPackEntries(pc.PackState(), adminsMapOf(pc.IsAdmin, pc.Guest != nil, snap.VillageName), tradeable, snap.ItemKinds, snap.VillageObjects, snap.Structures, pcID, time.Now().UTC())
 
 	for k, v := range pc.Needs {
 		resp.Needs[string(k)] = v
@@ -356,6 +362,7 @@ func (s *Server) handlePCMe(w http.ResponseWriter, r *http.Request) {
 	if view, ok := snap.StoryViews[pcID]; ok {
 		resp.Story = storyWire(view)
 	}
+	resp.Attention = attentionOf(snap, pcID, pc)
 	if pc.InsideStructureID != "" && roomlayout.ForRoom(string(pc.InsideStructureID), sim.HallRoomName) != nil {
 		resp.VacantRooms = sim.VacantRooms(snap, pc.InsideStructureID)
 		resp.MyRoom = sim.HeldRoomName(snap, pc, pc.InsideStructureID)
@@ -1091,13 +1098,43 @@ func pcDwellingAttributes(pc *sim.ActorSnapshot, now time.Time) []string {
 	return attrs
 }
 
+// The map of the village in the pack (LLM-1615). It is no good of the catalog: an admin
+// has it without carrying anything, so it cannot be sold, lost or taken on a journey. The
+// client opens it by itself and asks the routes of village_map.go, so sim.UseItem does not
+// know the action.
+const (
+	villageMapKind = "village_map"
+	itemActionOpen = "open"
+)
+
+// adminsMapOf is the village's name for one of its admins, who always has a map of it, and
+// "" for anybody else. The same rule as publishedAdmin: a guest is no admin here.
+func adminsMapOf(admin, guest bool, village string) string {
+	if !admin || guest {
+		return ""
+	}
+	return sim.VillageNameOr(village)
+}
+
 // pcPackEntries is the Your Pack list: the carried goods (pcInventoryEntries)
 // and, while the PC's tent is pitched (LLM-798), a row for it — out of the pack,
 // so quantity 0 and Pitched, labelled with where it stands ("Tent — pitched by
 // the Inn"), its one action Strike.
-func pcPackEntries(st sim.PackState, tradeable map[sim.ItemKind]int, catalog map[sim.ItemKind]*sim.ItemKindDef,
+//
+// mapOf is the village of which the PC has a map without carrying one, "" for no map
+// (adminsMapOf).
+func pcPackEntries(st sim.PackState, mapOf string, tradeable map[sim.ItemKind]int, catalog map[sim.ItemKind]*sim.ItemKindDef,
 	objects map[sim.VillageObjectID]*sim.VillageObject, structures map[sim.StructureID]*sim.Structure, pcID sim.ActorID, now time.Time) []pcInventoryEntry {
 	out := pcInventoryEntries(st.WithCamp(objects, pcID), tradeable, catalog, now)
+	if mapOf != "" {
+		out = append(out, pcInventoryEntry{
+			ItemKind:     villageMapKind,
+			DisplayLabel: "Map of " + mapOf,
+			Actions:      []string{itemActionOpen},
+			Uncounted:    true,
+			Description:  "The whole village on one sheet: the houses, the roads and the water. Press a place on it to look there.",
+		})
+	}
 	camp := sim.FindCamp(objects, pcID)
 	if camp == nil {
 		return out
@@ -1119,6 +1156,7 @@ func pcPackEntries(st sim.PackState, tradeable map[sim.ItemKind]int, catalog map
 		DisplayLabel: label,
 		Actions:      []string{sim.ItemActionStrike},
 		Pitched:      true,
+		Uncounted:    true,
 		Description:  description,
 	})
 }

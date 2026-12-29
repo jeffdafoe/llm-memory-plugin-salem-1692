@@ -20,8 +20,8 @@ import (
 // is looked up in the published snapshot at each request, and is never sent to llm-memory. So
 // it is good exactly as long as he is a guest here, and nothing has to end it.
 //
-// All of this is there only in a village with a coordinator (SetTravel). Without one no route,
-// no cookie and no code means anything.
+// All of this is there in every village (SetTravel). Without a coordinator no code and no cookie
+// is good, because nobody comes.
 
 // guestCookie holds the session of a guest. The prefix makes the browser refuse one that
 // another host has set.
@@ -32,8 +32,9 @@ const guestCookie = "__Host-salem_guest"
 const guestToken = "guest:"
 
 // SetTravel lets players come from other villages and go to them. hurry makes the engine say
-// at once what the journeys have to say. Call it before Handler, in a village with a
-// coordinator only. saveVillage makes a checkpoint, and returns when it is there.
+// at once what the journeys have to say. saveVillage makes a checkpoint, and returns when it is
+// there. Call it before Handler, also in a village without a coordinator: it can lose one while
+// a player is away, and he must be able to call himself home (LLM-1638).
 func (s *Server) SetTravel(hurry func(), saveVillage func(ctx context.Context) error) {
 	s.hurry, s.saveVillage = hurry, saveVillage
 	s.auth = guestAuth{world: s.world, others: s.auth}

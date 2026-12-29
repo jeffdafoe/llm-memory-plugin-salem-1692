@@ -5,6 +5,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -59,9 +60,19 @@ func Clean(text string, most int) string {
 	return text
 }
 
+// codeShape is a code that an owner can read to somebody else.
+var codeShape = regexp.MustCompile(`^[0-9A-Z-]{4,20}$`)
+
 // cleanRefusal is a copy that may be shown.
 func cleanRefusal(r wire.Refusal) wire.Refusal {
 	return wire.Refusal{Refused: Clean(r.Refused, maxWord), Message: Clean(r.Message, maxText), Code: Clean(r.Code, maxWord)}
+}
+
+// cleaned is cleanRefusal for a coordinator that has our key: it could write it into our log.
+func (t *target) cleaned(r wire.Refusal) wire.Refusal {
+	r.Refused = strings.ReplaceAll(r.Refused, t.key.text(), "(key)")
+	r.Message = strings.ReplaceAll(r.Message, t.key.text(), "(key)")
+	return cleanRefusal(r)
 }
 
 // lineLimit keeps the log short.
@@ -185,7 +196,7 @@ func doubles(n int, entry func(int) (id, name string)) known {
 // own name and id belong to nobody else. id is "" for a village that never connected.
 func (l *Link) good(k known, id, name string) bool {
 	parsed, err := villagename.Parse(name)
-	if err != nil || parsed != name || k.names[villagename.Key(name)] > 1 || villagename.Key(name) == villagename.Key(l.config.VillageName) {
+	if err != nil || parsed != name || k.names[villagename.Key(name)] > 1 || villagename.Key(name) == villagename.Key(l.villageName()) {
 		return false
 	}
 	return id == "" || k.ids[id] == 1 && id != l.config.VillageID

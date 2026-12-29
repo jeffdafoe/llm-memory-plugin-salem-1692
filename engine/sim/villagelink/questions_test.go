@@ -35,7 +35,7 @@ func TestQuestions(t *testing.T) {
 		close(answers)
 		silent(ctx, conn)
 	})
-	l := New(config(url))
+	l := newLink(config(url))
 	l.Handle("slow", func(ctx context.Context, _ wire.Message) { close(began); <-ctx.Done() })
 	l.Answer("good", func() (any, error) { return map[string]string{"a": "<b>"}, nil })
 	l.Answer("broken", func() (any, error) { return nil, errors.New("it is broken") })

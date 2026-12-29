@@ -129,6 +129,40 @@ func (k *journeyKeeper) step(ctx context.Context, cmd sim.Command) *sim.Command 
 	return &then
 }
 
+// idle reports whether the journeys have nothing to do: the village has no coordinator, and
+// nobody is between two villages. Then the world need not be asked every few seconds, in all the
+// villages that are alone.
+func idle(world *sim.World, link *villagelink.Link) bool {
+	return !link.InUse() && !world.AnybodyBetweenVillages()
+}
+
+// between is who is between two villages, for a village that wants to leave its coordinator. It
+// waits for its turn: a player whose look is just being stored could come in after the answer.
+func (k *journeyKeeper) between(ctx context.Context) (villagelink.Between, error) {
+	for !k.one.TryLock() { // a Lock would not end with ctx
+		select {
+		case <-ctx.Done():
+			return villagelink.Between{}, ctx.Err()
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	defer k.one.Unlock()
+	b := villagelink.Between{Away: []villagelink.Traveler{}, Guests: []villagelink.Traveler{}}
+	people, err := k.world.WhoIsBetweenVillages(ctx)
+	if err != nil {
+		return b, err
+	}
+	for _, p := range people {
+		who := villagelink.Traveler{Name: p.Name, Village: p.Village}
+		if p.Guest {
+			b.Guests = append(b.Guests, who)
+		} else {
+			b.Away = append(b.Away, who)
+		}
+	}
+	return b, nil
+}
+
 // Hurry lets the journeys say at once what they have to say, and save at once: a player waits.
 func (k *journeyKeeper) Hurry() {
 	select {
@@ -151,7 +185,9 @@ func (k *journeyKeeper) run(ctx context.Context) {
 			return
 		case <-ticker.C:
 			k.world.BeatJourneys()
-			k.do(ctx, atItsTurn(sim.TendJourneys))
+			if !idle(k.world, k.link) {
+				k.do(ctx, atItsTurn(sim.TendJourneys))
+			}
 		case <-k.hurry:
 			k.do(ctx, atItsTurn(sim.TendJourneys))
 		}

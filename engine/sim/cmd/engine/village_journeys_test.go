@@ -32,7 +32,7 @@ func TestALeaseEndsInASlowEngine(t *testing.T) {
 		}
 		world.Settings.VillageName, world.Settings.VillageID = "Beverly", "22222222-2222-4222-8222-222222222222"
 		world.SetVillageRoads([]sim.VillageRoad{{VillageID: salem, Name: "Salem", Open: true, Session: "1"}}, true)
-		link := villagelink.New(villagelink.Config{URL: "ws://127.0.0.1:1/link", Key: wire.NewKey(), VillageID: world.Settings.VillageID, VillageName: "Beverly"})
+		link := newVillageLink(world, villagelink.Config{})
 		if _, err := sim.GuestArrives(in, time.Now().UTC()).Fn(world); err != nil {
 			t.Fatal(err)
 		}

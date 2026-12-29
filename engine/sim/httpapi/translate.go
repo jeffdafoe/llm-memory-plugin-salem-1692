@@ -588,6 +588,9 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 	case *sim.StoryChanged:
 		// LLM-892: a player's whole story view, to that player's sockets only.
 		return onlyFor(e.ActorID, WireFrame{Type: "story_changed", Target: e.Login, Data: storyWire(e.View)}), true
+	case *sim.AttentionChanged:
+		// LLM-1642: a player's list "For your attention", to that player's sockets only.
+		return onlyFor(e.ActorID, WireFrame{Type: "attention_changed", Target: e.Login, Data: attentionWire(e.View)}), true
 	case *sim.PCIdlePromptShown:
 		// LLM-466: this PC's client has gone an hour without input, so it no
 		// longer counts as an audience. The client raises the candle overlay; a

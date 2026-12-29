@@ -5,10 +5,12 @@
 #     coordinator_server_name: world.example.com
 #
 # in local-secrets.yml, so another owner's server has none. The name must point to this
-# server in DNS before the first deploy with it, or there is no certificate. A village that
-# connects needs coordinator_url and coordinator_key there, and that goes for ours too.
+# server in DNS before the first deploy with it, or there is no certificate. The owner of a
+# village joins with this name, while the village runs, and that goes for ours too.
 #
-# To invite a village: sudo salem-coordinator invite NAME https://its.address
+# To see who asks to join:  sudo salem-coordinator requests
+# To let one in:            sudo salem-coordinator approve CODE
+# To invite one:            sudo salem-coordinator invite NAME https://its.address
 #
 # With coordinator_admin: true it can also be worked over the web, at /api on its host name,
 # by who has the right plugins/administer of llm-memory.

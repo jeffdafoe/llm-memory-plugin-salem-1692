@@ -202,7 +202,7 @@ func (v *runningVillage) everywhere(name string) sim.TilePos {
 }
 
 // buildingColor is that of a building on the map (villagemap/draw.go).
-var buildingColor = color.RGBA{R: 0xA2, G: 0x44, B: 0x2F, A: 255}
+var buildingColor = color.RGBA{R: 0x9C, G: 0x43, B: 0x30, A: 255}
 
 // walk sends a villager to a tile and lets him get there.
 func (v *runningVillage) walk(id sim.ActorID, to sim.TilePos) {

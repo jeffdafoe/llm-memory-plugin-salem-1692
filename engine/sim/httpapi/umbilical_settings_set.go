@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagelink"
 )
 
 // umbilical_settings_set.go — LLM-577. The generic world-setting write.
@@ -93,8 +94,8 @@ func (s *Server) handleUmbilicalSettingSet(w http.ResponseWriter, r *http.Reques
 	auditUmbilical(user.Username, "settings.set", fmt.Sprintf("key=%q", req.Key))
 	// The coordinator knows this village by its name, and the people of other villages
 	// remember ours by it. With another name it would refuse the link (LLM-1543).
-	if req.Key == sim.VillageNameSettingKey && s.villageLink != nil {
-		writeError(w, http.StatusConflict, "this village is connected to others under its name, so the name cannot change. It could only with COORDINATOR_URL taken away first")
+	if req.Key == sim.VillageNameSettingKey && s.villageLink.Membership().State == villagelink.Joined {
+		writeError(w, http.StatusConflict, "this village has joined a coordinator under its name, so the name cannot change. Leave the coordinator first")
 		return
 	}
 

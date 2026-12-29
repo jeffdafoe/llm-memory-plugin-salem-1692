@@ -239,6 +239,12 @@ func SaveWorld(ctx context.Context, repo sim.Repository, cp *sim.CheckpointSnaps
 			return fmt.Errorf("pg SaveWorld: WageDebts.SaveSnapshot: %w", err)
 		}
 	}
+	// LLM-1642: the players' letters, in the same Tx as the coins and orders they tell of.
+	if repo.Attention != nil {
+		if err := repo.Attention.SaveSnapshot(ctx, tx, cp.Attention); err != nil {
+			return fmt.Errorf("pg SaveWorld: Attention.SaveSnapshot: %w", err)
+		}
+	}
 	if err := repo.Environment.SaveSnapshot(ctx, tx, cp.Environment, cp.Phase); err != nil {
 		return fmt.Errorf("pg SaveWorld: Environment.SaveSnapshot: %w", err)
 	}

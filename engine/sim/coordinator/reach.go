@@ -232,7 +232,7 @@ func (s *Server) lookAt(ctx context.Context, address string, keyHash []byte) (pr
 		return wire.Unreachable // the web server of a village whose engine is just starting
 	}
 	var answer wire.AddressCheck
-	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &answer) != nil || !hmac.Equal([]byte(answer.Proof), []byte(wire.Proof(keyHash, nonce))) {
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &answer) != nil || !hmac.Equal([]byte(answer.Proof), []byte(wire.Proof(keyHash, s.host, nonce))) {
 		return wire.AnotherVillage
 	}
 	return ""

@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagelink"
 )
 
 // village_connections.go — LLM-1626. What an owner needs to connect the village with another
@@ -13,7 +14,7 @@ import (
 // How the link to the coordinator is, in ConnectionsDTO.
 const (
 	linkLinked = "linked"
-	linkNone   = "none"    // no coordinator is configured
+	linkNone   = "none"    // the village has no coordinator, or none that has let it in
 	linkDown   = "down"    // there is one, and no connection to it now
 	linkNoList = "no_list" // connected, and the coordinator has sent no list: it is an older one
 )
@@ -64,9 +65,12 @@ func (s *Server) handleConnections(w http.ResponseWriter, _ *http.Request) {
 	}
 	out := ConnectionsDTO{ContractVersion: ContractVersion, Link: linkNone, Connections: []ConnectionDTO{}}
 	linked := false
-	if s.villageLink == nil {
+	switch m := s.villageLink.Membership(); m.State {
+	case villagelink.None:
 		out.Message = "This village has no coordinator, so it cannot be connected with other villages."
-	} else {
+	default: // it asks, or its coordinator does not let it in
+		out.Message = s.coordinatorDTO().Message
+	case villagelink.Joined:
 		status, _ := s.villageLink.Status()
 		linked = status.Linked
 		switch {
