@@ -260,3 +260,25 @@ def bubble():
     for (x, y), c in cob().items():
         f[(x, y - 15)] = c
     return f
+
+
+STAR = ("....o....",
+        "...oho...",
+        "ooohgoooo",
+        "ohhggggdo",
+        ".ohggggo.",
+        "..oggdo..",
+        ".ohgogdo.",
+        ".odo.odo.",
+        ".oo...oo.")
+
+
+def stars(n):
+    """The level of a piece, on the ground before it. The first level has none."""
+    f, left = {}, MID - 4 * n
+    for i in range(n):
+        for y, row in enumerate(STAR):
+            for x, c in enumerate(row):
+                if c != ".":
+                    f[(left + 8 * i + x, 55 + y)] = {"o": "4a2c08", "h": "ffeaa0", "g": "f2c03c", "d": "c88a1c"}[c]
+    return f

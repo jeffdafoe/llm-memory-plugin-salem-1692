@@ -29,6 +29,7 @@ const TESTS := [
     "_test_the_end",
     "_test_two_ducks",
     "_test_the_nearest_sheaf",
+    "_test_stars_for_the_level",
 ]
 
 var _checks := 0
@@ -484,6 +485,26 @@ func _test_the_nearest_sheaf() -> void:
     _check("it still shakes", [_corn(s, "summer_shakes").size(), _corn(s, "summer_gone").size()], [1, 0])
     s.clock += 0.1
     _check("and is gone", [_corn(s, "summer_shakes").size(), _corn(s, "summer_gone").size()], [0, 1])
+    s.free()
+    _done()
+
+
+func _test_stars_for_the_level() -> void:
+    var s := _stage()
+    var w := s.watch
+    for i in 4:
+        w.place(["apples", "smoke", "dog", "duck"][i], _cell(s, 3 + 3 * i, 5))
+    w.place("fence", _cell(s, 16, 5))
+    _check("the first level has none", _all(s, "stars").size(), 0)
+    for want in ["two", "three"]:
+        for p in w.pieces:
+            w.improve(p)
+        _check("each has its stars, but not the fence", [_all(s, "stars").size(), _all(s, "stars", want).size()], [4, 4])
+    for p in _all(s, "stars"):
+        var cell := s.watch.cell_at(p.at.get_center() / Stage.CELL)
+        _check("they lie in the piece's own cell", w.piece_at(cell) != null, true)
+    for kind in Watch.PIECES:
+        _check("%s has a mark for every level" % kind, Watch.PIECES[kind].size() <= Stage.STARS.size(), true)
     s.free()
     _done()
 

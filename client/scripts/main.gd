@@ -16,6 +16,7 @@ const NoticePanelScript = preload("res://scripts/notice_panel.gd")
 const CreditsScrollScript = preload("res://scripts/credits_scroll.gd")
 const InventoryPanelScript = preload("res://scripts/inventory_panel.gd")
 const RepairPanelScript = preload("res://scripts/repair_panel.gd")
+const NightWatchPanelScript = preload("res://scripts/night_watch_panel.gd")
 const DoorPanelScript = preload("res://scripts/door_panel.gd")
 const FirePanelScript = preload("res://scripts/fire_panel.gd")
 const NotePanelScript = preload("res://scripts/note_panel.gd")
@@ -58,6 +59,8 @@ var inventory_panel_layer: CanvasLayer = null
 ## The town's repair work for the player (LLM-690): offer dialog + mini-game.
 ## See client/scripts/repair_panel.gd.
 var repair_panel_layer: CanvasLayer = null
+## The maze game (LLM-1622). See client/scripts/night_watch_panel.gd. Nothing opens it yet.
+var night_watch_layer: CanvasLayer = null
 ## The door popup (LLM-785): at the door of a house the player may not walk
 ## into, Knock or Leave.
 var door_panel_layer: CanvasLayer = null
@@ -781,6 +784,15 @@ func _build_ui() -> void:
     if talk_panel_layer.has_signal("repair_offered"):
         talk_panel_layer.repair_offered.connect(_on_repair_offered)
 
+    # The night watch (LLM-1622), a game in a panel of its own. Modal tier.
+    night_watch_layer = CanvasLayer.new()
+    night_watch_layer.name = "NightWatchLayer"
+    night_watch_layer.set_script(NightWatchPanelScript)
+    add_child(night_watch_layer)
+    night_watch_layer.world = world
+    night_watch_layer.opened.connect(func(): _set_modal_blocker("night_watch", true))
+    night_watch_layer.closed.connect(func(): _set_modal_blocker("night_watch", false))
+
     # Door popup (LLM-785) — at the door of a house the player may not walk
     # into: Knock or Leave. Modal tier, like the repair panel.
     door_panel_layer = CanvasLayer.new()
@@ -1165,6 +1177,8 @@ func _on_session_expired() -> void:
 func _show_login_screen(message: String) -> void:
     if repair_panel_layer != null:
         repair_panel_layer.reset()
+    if night_watch_layer != null:
+        night_watch_layer.reset()
     if credits_scroll_layer != null:
         credits_scroll_layer.close()
     if story_panel_layer != null:
@@ -2479,6 +2493,9 @@ func _set_modal_blocker(blocker_name: String, enabled: bool) -> void:
         return
     if enabled:
         _modal_blockers[blocker_name] = true
+        # A window that opens by itself over the game must not cost the player his corn.
+        if blocker_name != "night_watch" and night_watch_layer != null:
+            night_watch_layer.pause()
         # The menu closes on any press outside it, so left open it would take
         # the first press on a window that opens over it (the Pay box can open by
         # itself). A room's window is under the bar, and the menu works in it.
