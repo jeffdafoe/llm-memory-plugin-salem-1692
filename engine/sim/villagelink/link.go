@@ -25,6 +25,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -131,11 +132,13 @@ type Link struct {
 	onAddress func(ctx context.Context, address string) error
 	between   func(ctx context.Context) (Between, error)
 
-	// For join.go. Only Run uses unsaved: what the state is now is not in the file yet.
+	// For join.go. Only Run uses unsaved and untold: what is now is not in the file yet, or not
+	// in the settings.
 	orders  chan order
 	heard   chan struct{} // has room for one value: "there is news"
 	over    chan struct{} // closed when Run has ended
 	unsaved bool
+	untold  bool
 	clock   func() time.Time
 	toDisk  func(dir string, m membership) error
 
@@ -455,9 +458,11 @@ func (l *Link) dial(ctx context.Context, t *target, report string) (*websocket.C
 	var r wire.Refusal
 	body, _ := io.ReadAll(resp.Body)
 	if json.Unmarshal(body, &r) == nil && r.Refused != "" {
+		// It knows our key, and could write it into our log.
+		r.Message = strings.ReplaceAll(r.Message, t.key.text(), "(key)")
 		r = cleanRefusal(r)
 		f := &Failure{Refused: r.Refused, Message: r.Refused + ": " + r.Message}
-		if r.Refused == wire.Waiting {
+		if r.Refused == wire.Waiting && codeShape.MatchString(r.Code) {
 			f.code = r.Code
 		}
 		return nil, f
@@ -520,7 +525,11 @@ func (l *Link) read(ctx context.Context, conn *websocket.Conn, s *session) error
 func (l *Link) setRoads(s *session, list wire.Roads) {
 	roads := l.goodRoads(list.Roads)
 	if list.Insane != nil {
-		insane := cleanRefusal(*list.Insane)
+		insane := *list.Insane
+		if t := l.target; t != nil { // Run waits for the end of this goroutine before it takes it away
+			insane.Message = strings.ReplaceAll(insane.Message, t.key.text(), "(key)")
+		}
+		insane = cleanRefusal(insane)
 		list.Insane = &insane
 	}
 	first := false

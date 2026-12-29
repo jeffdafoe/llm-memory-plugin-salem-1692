@@ -136,6 +136,10 @@ func must(t *testing.T, err error) {
 func onDisk(t *testing.T, dir string) stored {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(dir, fileName))
+	for late := time.Now().Add(patience); err != nil && time.Now().Before(late); { // on Windows it cannot be read while it is replaced
+		time.Sleep(time.Millisecond)
+		data, err = os.ReadFile(filepath.Join(dir, fileName))
+	}
 	must(t, err)
 	var f stored
 	must(t, json.Unmarshal(data, &f))
@@ -240,9 +244,95 @@ func TestTheFile(t *testing.T) {
 	if strings.Contains(out(), key[:20]) {
 		t.Error("the key is in the log")
 	}
+	// And it goes when there is something new.
+	{
+		dir := t.TempDir()
+		must(t, os.WriteFile(filepath.Join(dir, fileName), []byte(key), 0o600))
+		c := salemIn(dir)
+		c.Setting = address
+		l, _ := quick(c)
+		start(t, l)
+		must(t, l.Leave(t.Context()))
+		if files, _ := os.ReadDir(dir); len(files) != 1 || onDisk(t, dir).State != None {
+			t.Errorf("after leaving there are %d files", len(files))
+		}
+	}
+	// What an engine left that died while it wrote the file is taken away.
+	dir := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(dir, fileName+"-123"), []byte(key), 0o600))
+	New(salemIn(dir))
+	if files, _ := os.ReadDir(dir); len(files) != 0 {
+		t.Errorf("%d files are left", len(files))
+	}
 	// Without a place nothing is written anywhere.
 	if err := writeFile("", membership{State: None}); !errors.Is(err, ErrNoPlace) {
 		t.Error(err)
+	}
+}
+
+// The coordinator knows our key, and may send it back.
+func TestTheCoordinatorSaysOurKey(t *testing.T) {
+	out := logged(t)
+	o := newOwner(t, wire.Refusal{Refused: "from the future", Message: "x " + key})
+	k, _ := NewKey(key)
+	l, _ := quick(salemIn(t.TempDir()))
+	start(t, l)
+	must(t, l.Join(t.Context(), o.url, k))
+	s := until(t, l, "the refusal", func(s Status) bool { return s.LastFailure != nil })
+	if text := fmt.Sprintf("%+v", s.LastFailure) + out(); strings.Contains(text, key) || !strings.Contains(text, "(key)") {
+		t.Errorf("the key is in %s", text)
+	}
+	o.mu.Lock()
+	o.answer, o.talk = wire.Refusal{}, func(ctx context.Context, conn *websocket.Conn) {
+		list := roads()
+		list.Insane = &wire.Refusal{Refused: "x", Message: key}
+		say(t, conn, list)
+		silent(ctx, conn)
+	}
+	o.mu.Unlock()
+	s = until(t, l, "the reason", func(s Status) bool { return s.Insane != nil })
+	if strings.Contains(fmt.Sprintf("%+v", *s.Insane)+out(), key) {
+		t.Error("the key is in the reason or in the log")
+	}
+}
+
+// A coordinator has the key of its villages, and could log in with it at another one as if it
+// were the village. The proof is good for one host name only.
+func TestTheProofIsForOneCoordinator(t *testing.T) {
+	l := newLink(config("wss://world.example.com/link"))
+	l.target = &target{address: l.member.Address, key: l.member.Key}
+	hash, err := wire.HashKey(key)
+	must(t, err)
+	proof, ok := l.Proof("n")
+	if !ok || proof != wire.Proof(hash, "world.example.com", "n") || proof == wire.Proof(hash, "other.example.com", "n") {
+		t.Error("the proof is not for the coordinator of this village")
+	}
+}
+
+// The world does not take the setting at first.
+func TestTheSettingIsToldAgain(t *testing.T) {
+	logged(t)
+	o := newOwner(t, waits)
+	l, _ := quick(salemIn(t.TempDir()))
+	told := make(chan string, 10)
+	fails := true
+	l.OnAddress(func(_ context.Context, address string) error {
+		if fails {
+			fails = false
+			return context.DeadlineExceeded
+		}
+		told <- address
+		return nil
+	})
+	start(t, l)
+	must(t, l.Join(t.Context(), o.url, Key{}))
+	select {
+	case address := <-told:
+		if address != o.url {
+			t.Error(address)
+		}
+	case <-time.After(patience):
+		t.Error("it is never told")
 	}
 }
 
@@ -272,7 +362,7 @@ func TestAVillageAsksAndIsApproved(t *testing.T) {
 	until(t, l, "the code", func(Status) bool { return l.Membership().Code == waits.Code })
 	proof, ok := l.Proof("nonce")
 	hash, err := wire.HashKey(onDisk(t, dir).Key)
-	if err != nil || !ok || proof != wire.Proof(hash, "nonce") {
+	if err != nil || !ok || proof != wire.Proof(hash, HostOf(o.url), "nonce") {
 		t.Errorf("the proof: %v %v", ok, err)
 	}
 	if err := l.Join(t.Context(), o.url, Key{}); !errors.Is(err, ErrNotNow) {
@@ -332,12 +422,16 @@ func TestWhatARefusalDoes(t *testing.T) {
 				start(t, l)
 				if want == "" {
 					until(t, l, "the refusal", func(s Status) bool { return s.LastFailure != nil && s.LastFailure.Refused == word })
-					time.Sleep(50 * time.Millisecond)
+					for late := time.Now().Add(patience); ; time.Sleep(time.Millisecond) {
+						if n, _ := o.came(); n >= 3 {
+							break
+						}
+						if time.Now().After(late) {
+							t.Fatal("it does not come again")
+						}
+					}
 					if m := l.Membership(); m.State != before || !m.AnswerRead {
 						t.Errorf("%+v", m)
-					}
-					if n, _ := o.came(); n < 2 && word != wire.Full {
-						t.Errorf("it came %d times", n)
 					}
 					return
 				}
@@ -448,6 +542,8 @@ func TestWhoCannotJoin(t *testing.T) {
 		"left, with signs, another one":    {file: &membership{State: None, SignsOf: here}, signs: signs, address: there, want: ErrOldSigns{"world.example.com"}},
 		"left, with signs, the same one":   {file: &membership{State: None, SignsOf: here}, signs: signs, address: here},
 		"left, without signs, another one": {file: &membership{State: None, SignsOf: here}, address: there},
+		"signs of nobody knows where":      {signs: signs, address: here, want: ErrOldSigns{}},
+		"nobody knows if there are signs":  {signs: func() ([]string, bool) { return nil, false }, address: here, want: ErrOldSigns{}},
 	} {
 		dir := t.TempDir()
 		if tc.file != nil {
@@ -595,7 +691,8 @@ func TestTheEngineStopsMeanwhile(t *testing.T) {
 	o := newOwner(t, waits)
 	l, _ := quick(salemIn(t.TempDir()))
 	hold, held := make(chan struct{}), make(chan struct{})
-	l.OnAddress(func(ctx context.Context, _ string) error { close(held); <-hold; return ctx.Err() })
+	var once sync.Once
+	l.OnAddress(func(ctx context.Context, _ string) error { once.Do(func() { close(held) }); <-hold; return ctx.Err() })
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); l.Run(ctx) }()

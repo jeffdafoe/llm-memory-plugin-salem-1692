@@ -57,6 +57,9 @@ func (e ErrLeaveFirst) Error() string {
 type ErrOldSigns struct{ Host string }
 
 func (e ErrOldSigns) Error() string {
+	if e.Host == "" { // the file is gone, and nobody knows it any more
+		return "this village has road signs that lead to other villages, and nobody knows at which coordinator these are. Take them away first"
+	}
 	return fmt.Sprintf("the road signs of this village still lead to villages at %s. Take them away first, or join %s again", e.Host, e.Host)
 }
 
@@ -116,8 +119,9 @@ func (l *Link) Membership() Membership {
 // InUse reports whether there is a coordinator that the village is connected to, or tries to be.
 func (l *Link) InUse() bool { return l.Membership().State.tries() }
 
-// Proof answers the coordinator's question whether this engine is really at its address. false:
-// no coordinator is in use, so nobody asks that. Any goroutine may call it.
+// Proof answers the coordinator's question whether this engine is really at its address. It is
+// good at our own coordinator and at no other one. false: none is in use, so nobody asks that.
+// Any goroutine may call it.
 func (l *Link) Proof(nonce string) (proof string, ok bool) {
 	if l == nil {
 		return "", false
@@ -131,7 +135,7 @@ func (l *Link) Proof(nonce string) (proof string, ok bool) {
 	if err != nil {
 		return "", false
 	}
-	return wire.Proof(hash, nonce), true
+	return wire.Proof(hash, HostOf(l.target.address), nonce), true
 }
 
 // target is a coordinator to connect to. It never changes: another one is another value.
@@ -201,7 +205,7 @@ func (l *Link) join(ctx context.Context, address string, key Key) error {
 		return ErrNoAddress
 	case !invited && m.State == Declined && l.now().Before(m.Since.Add(askAgainAfter)):
 		return ErrTooEarly{m.Since.Add(askAgainAfter)}
-	case m.SignsOf != "" && m.SignsOf != address && l.hasSigns():
+	case m.SignsOf != address && l.hasSigns():
 		return ErrOldSigns{HostOf(m.SignsOf)}
 	}
 	if !invited {
@@ -221,8 +225,8 @@ func (l *Link) hasSigns() bool {
 	if l.wishes == nil {
 		return false
 	}
-	villages, _ := l.wishes()
-	return len(villages) > 0
+	villages, known := l.wishes()
+	return !known || len(villages) > 0
 }
 
 func (l *Link) noID() bool {
@@ -278,7 +282,7 @@ func (l *Link) Leave(ctx context.Context) error {
 			l.resume(ctx)
 			return err
 		}
-		return l.become(ctx, membership{State: None, Since: l.now(), AnswerRead: true, SignsOf: m.SignsOf})
+		return l.become(ctx, membership{State: None, Since: l.now(), AnswerRead: true, SignsOf: l.member.SignsOf})
 	})
 }
 
@@ -306,6 +310,7 @@ func (l *Link) become(ctx context.Context, m membership) error {
 		l.resume(ctx)
 		return ErrNotStored
 	}
+	tidy(l.config.StateDir)
 	moved := l.member.Address != m.Address
 	l.set(m)
 	log.Printf("village link: the coordinator is %q now, and the state %s", m.Address, m.State)
@@ -317,7 +322,8 @@ func (l *Link) become(ctx context.Context, m membership) error {
 }
 
 // store writes the file. After an error it looks what is there: the new file can be in its place
-// although the last sync failed.
+// although the last sync failed. If the server then loses its power, the old one can be back, and
+// the village goes on from there.
 func (l *Link) store(m membership) bool {
 	err := l.toDisk(l.config.StateDir, m)
 	if err == nil {
@@ -338,14 +344,15 @@ func (l *Link) set(m membership) {
 }
 
 // tellSetting gives the address to the settings of the village, where everybody may read it. If
-// the world does not take it now, the next start does it: see New.
+// the world does not take it now, Run tries again, and the next start does it too: see New.
 func (l *Link) tellSetting(ctx context.Context) {
 	if l.onAddress == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, worldPatience)
 	defer cancel()
-	if err := l.onAddress(ctx, l.member.Address); err != nil {
+	err := l.onAddress(ctx, l.member.Address)
+	if l.untold = err != nil; l.untold {
 		log.Printf("village link: the setting coordinator_address is not written now: %v", err)
 	}
 }
@@ -361,7 +368,13 @@ func (l *Link) halt() {
 	for _, end := range l.onEnd {
 		end()
 	}
-	l.update(func() { l.target, l.code, l.news = nil, "", news{} })
+	l.update(func() {
+		// It was let in, and Run has not looked since then: signs could be set there already.
+		if l.news.linked {
+			l.member.SignsOf = l.member.Address
+		}
+		l.target, l.code, l.news = nil, "", news{}
+	})
 }
 
 // resume connects, when the state is one in which the village has a coordinator.
@@ -391,7 +404,7 @@ func (l *Link) Run(ctx context.Context) {
 	ticker := time.NewTicker(l.limits.look)
 	defer ticker.Stop()
 	l.resume(ctx)
-	for {
+	for ctx.Err() == nil { // with more than one ready, select takes one at random
 		select {
 		case <-ctx.Done():
 			return
@@ -407,6 +420,9 @@ func (l *Link) Run(ctx context.Context) {
 			}
 			if l.unsaved && l.store(l.member) {
 				l.unsaved = false
+			}
+			if l.untold {
+				l.tellSetting(ctx)
 			}
 		}
 	}

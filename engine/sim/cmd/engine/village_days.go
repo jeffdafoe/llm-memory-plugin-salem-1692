@@ -70,7 +70,23 @@ func newDayKeeper(world *sim.World, link *villagelink.Link, days visitLog, push 
 		line: make(chan wire.Message, daysInLine), waits: map[string]bool{}, rest: map[string]time.Time{},
 	}
 	link.Handle(sim.VisitDayKind, k.hear)
+	link.OnEnd(k.drop)
 	return k
+}
+
+// drop forgets the days that wait, when the village has another coordinator or none. The host
+// says them again.
+func (k *dayKeeper) drop() {
+	for {
+		select {
+		case m := <-k.line:
+			k.mu.Lock()
+			delete(k.waits, m.From)
+			k.mu.Unlock()
+		default:
+			return
+		}
+	}
 }
 
 // run works until ctx ends.

@@ -174,9 +174,28 @@ func writeFile(dir string, m membership) error {
 	return d.Sync()
 }
 
+// removeOld takes files away that nobody needs any more and that can have a key in them: "-*" is
+// what an engine left that died while it wrote.
+func removeOld(dir, what string) {
+	if dir == "" {
+		return
+	}
+	left, _ := filepath.Glob(filepath.Join(dir, fileName+what))
+	for _, name := range left {
+		if err := os.Remove(name); err != nil {
+			log.Printf("village link: an old file of the coordinator cannot be removed: %v", err)
+		}
+	}
+}
+
+// tidy is called when an admin has decided something and it is stored. Then the bad file that was
+// kept is of no use either.
+func tidy(dir string) { removeOld(dir, "-*"); removeOld(dir, ".bad") }
+
 // loadMembership is what the village begins with. setting is the address that the database has.
 // The file counts, and the setting only says that there should be one.
 func loadMembership(dir, setting string) membership {
+	removeOld(dir, "-*")
 	m, err := readFile(dir)
 	if err == nil {
 		return m

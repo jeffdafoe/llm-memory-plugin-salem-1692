@@ -368,6 +368,9 @@ func newTwoVillagesWith(t *testing.T, outside *http.Client, invited ...string) t
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	server := coordinator.NewServer(store)
+	if err := server.CalledAt(url); err != nil {
+		t.Fatal(err)
+	}
 	if outside != nil {
 		server.LookWith(outside)
 	}

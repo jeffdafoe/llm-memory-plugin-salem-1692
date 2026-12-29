@@ -32,6 +32,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -55,10 +56,22 @@ type Server struct {
 	strangersLog time.Time
 
 	outside *http.Client // for the addresses of the villages (reach.go)
+	host    string       // see CalledAt
 }
 
 func NewServer(store *Store) *Server {
 	return &Server{store: store, hub: newHub(defaultLimits), outside: newOutside(dialPublic)}
+}
+
+// CalledAt says where the villages connect to, like wss://world.example.com/link. The proof that a
+// village is at its address is for this host name only (wire.Proof). Call it before Serve.
+func (s *Server) CalledAt(address string) error {
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" {
+		return errors.New("the address of the coordinator must be like wss://world.example.com/link")
+	}
+	s.host = strings.ToLower(u.Host)
+	return nil
 }
 
 // LookWith sets the client with which the service looks for the villages at their addresses, and

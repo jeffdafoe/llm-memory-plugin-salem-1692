@@ -125,7 +125,7 @@ func TestTheOwnerJoinsACoordinator(t *testing.T) {
 		t.Fatal(err)
 	}
 	var proof wire.AddressCheck
-	if rec := check("?nonce=abc"); json.Unmarshal(rec.Body.Bytes(), &proof) != nil || proof.Proof != wire.Proof(hash, "abc") {
+	if rec := check("?nonce=abc"); json.Unmarshal(rec.Body.Bytes(), &proof) != nil || proof.Proof != wire.Proof(hash, host, "abc") {
 		t.Errorf("the proof: %d %s", rec.Code, rec.Body)
 	}
 	for _, query := range []string{"", "?nonce=", "?nonce=" + strings.Repeat("a", 500)} {

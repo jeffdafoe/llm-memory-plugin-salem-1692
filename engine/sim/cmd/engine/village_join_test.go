@@ -252,10 +252,10 @@ func TestWhoIsBetweenVillages(t *testing.T) {
 		t.Fatal(err)
 	}
 	world.Settings.VillageName, world.Settings.VillageID = "Beverly", "22222222-2222-4222-8222-222222222222"
+	k := newJourneyKeeper(world, newVillageLink(world, villagelink.Config{}), nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go world.Run(ctx)
-	k := newJourneyKeeper(world, newVillageLink(world, villagelink.Config{}), nil)
 	is := func(when string, away, guests int) {
 		t.Helper()
 		b, err := k.between(ctx)

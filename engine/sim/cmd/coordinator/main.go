@@ -176,6 +176,9 @@ func serve(ctx context.Context, store *coordinator.Store, env func(string) strin
 		return errors.New("COORDINATOR_LISTEN is not set")
 	}
 	server := coordinator.NewServer(store)
+	if err := server.CalledAt(env("COORDINATOR_PUBLIC_URL")); err != nil {
+		return fmt.Errorf("COORDINATOR_PUBLIC_URL: %w", err)
+	}
 	if origin := env("COORDINATOR_ADMIN_ORIGIN"); origin != "" { // the switch of the umbilical
 		if err := server.EnableUmbilical(coordinator.UmbilicalSettings{Origin: origin, PublicURL: env("COORDINATOR_PUBLIC_URL"), MemoryURL: env("LLM_MEMORY_URL")}); err != nil {
 			return err

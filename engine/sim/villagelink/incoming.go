@@ -5,6 +5,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -58,6 +59,9 @@ func Clean(text string, most int) string {
 	}
 	return text
 }
+
+// codeShape is a code that an owner can read to somebody else.
+var codeShape = regexp.MustCompile(`^[0-9A-Z-]{4,20}$`)
 
 // cleanRefusal is a copy that may be shown.
 func cleanRefusal(r wire.Refusal) wire.Refusal {

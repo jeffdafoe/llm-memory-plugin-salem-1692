@@ -139,7 +139,13 @@ func idle(world *sim.World, link *villagelink.Link) bool {
 // between is who is between two villages, for a village that wants to leave its coordinator. It
 // waits for its turn: a player whose look is just being stored could come in after the answer.
 func (k *journeyKeeper) between(ctx context.Context) (villagelink.Between, error) {
-	k.one.Lock()
+	for !k.one.TryLock() { // a Lock would not end with ctx
+		select {
+		case <-ctx.Done():
+			return villagelink.Between{}, ctx.Err()
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
 	defer k.one.Unlock()
 	b := villagelink.Between{Away: []villagelink.Traveler{}, Guests: []villagelink.Traveler{}}
 	people, err := k.world.WhoIsBetweenVillages(ctx)
