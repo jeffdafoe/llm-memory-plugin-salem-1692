@@ -134,6 +134,9 @@ var _dragged: bool = false
 ## touch pinch as two InputEventScreenDrag streams, never as the trackpad's
 ## InputEventMagnifyGesture, so the camera follows the fingers itself.
 var _touches: Dictionary = {}  # finger index -> screen position
+## A finger that landed on a panel does not pan until it lifts (LLM-1644): one that
+## slides from the menu's sound slider onto the map.
+var _from_ui: Dictionary = {}  # finger index -> whether it landed on a panel
 ## The span and the midpoint of the pinch that the view shows now.
 var _pinch_span: float = 0.0
 var _pinch_center: Vector2 = Vector2.ZERO
@@ -285,6 +288,7 @@ func _input(event: InputEvent) -> void:
             if _touches.is_empty():
                 touch_gesture_was_pinch = false
             _touches[event.index] = event.position
+            _from_ui[event.index] = _is_over_ui(event.position)
             if _touches.size() >= 2:
                 touch_gesture_was_pinch = true
         else:
@@ -396,7 +400,7 @@ func _input(event: InputEvent) -> void:
         if _touches.size() >= 2:
             get_viewport().set_input_as_handled()
             return
-        if _is_over_ui(event.position):
+        if _from_ui[event.index] or _is_over_ui(event.position):
             return
         position -= finger_delta / zoom
         _clamp_position()
