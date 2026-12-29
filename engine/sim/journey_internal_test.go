@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -86,6 +87,16 @@ func TestGoodsFromTheRoad(t *testing.T) {
 	}
 	if b := pack[1]; b.Qty != 10 || b.Worn != nil || b.Bought.Seller != "John Ellis" || !b.Bought.At.Equal(now.Add(-time.Hour)) {
 		t.Errorf("the bread: %+v", b)
+	}
+	for _, at := range []string{`"0000-01-01T00:00:00+23:59"`, `"0001-01-01T00:00:00Z"`, `"9999-12-31T23:59:59-23:59"`} {
+		var g JourneyGoods
+		if err := json.Unmarshal([]byte(`{"kind":"bread","qty":1,"seller":"John Ellis of Salem","bought_at":`+at+`}`), &g); err != nil {
+			t.Fatal(err)
+		}
+		pack, _ := w.goodsFromTheRoad([]JourneyGoods{g}, 10, now)
+		if _, err := json.Marshal(w.goodsForTheRoad(pack)); err != nil || !pack[0].Bought.At.IsZero() {
+			t.Errorf("bought at %s: %+v, %v", at, pack[0].Bought, err)
+		}
 	}
 	long := append(make([]JourneyGoods, 100_000), JourneyGoods{Kind: "bread", Qty: 2})
 	if pack, over := w.goodsFromTheRoad(long, 10, now); len(over) != 10 || len(pack) != 1 {

@@ -106,6 +106,20 @@ func TestALeaseEndsInASlowEngine(t *testing.T) {
 			}
 			answer(sim.LeaseTime)
 			is(t, world, "with an answer that is too old when the world comes to it", true)
+
+			// A new ask, and an answer in time. Then the whole machine stops for long, and the
+			// first command after it is an ordinary one: he may not have a part in it.
+			for _, m := range run(sim.TendJourneys(time.Now())).Say {
+				if m.Kind == "journey_lease" {
+					yes, _ = json.Marshal(sim.JourneyBody{Trip: in.Mark.Trip, Ask: m.Body.Ask})
+				}
+			}
+			answer(0)
+			is(t, world, "with a good answer", false)
+			time.Sleep(sim.LeaseTime - time.Second)
+			is(t, world, "just before the lease is over", false)
+			time.Sleep(time.Second)
+			is(t, world, "in the first command after it", true)
 		})
 	})
 }

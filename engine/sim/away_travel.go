@@ -192,7 +192,8 @@ func packUp(a *Actor, coins int, take map[ItemKind]int, now time.Time) *AwayReco
 // he was gone: his needs and his batch are as he left them.
 //
 // Somebody who is in another village cannot be here as long as he may be there. Then that
-// village is asked to send him home, and the answer has CalledHome (journey_home.go). A guest
+// village is asked to send him home, and the answer has CalledHome. If it does not, he comes
+// after HomeWait by himself (journey_home.go). A guest
 // from another village is sent to his home.
 func BringBack(id ActorID, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {

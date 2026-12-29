@@ -226,10 +226,7 @@ var journeyRows = []struct {
 			j.t.Fatal("he can be taken home too soon")
 		}
 		j.pass(2*time.Minute, time.Minute)
-		if j.callsHome() {
-			j.t.Fatal("he cannot be taken home")
-		}
-		j.is("home", "here") // Beverly is a world that stands still
+		j.is("home", "here") // by himself, after he was called. Beverly is a world that stands still
 		j.has(50, journeyBought)
 		j.settle()
 		j.beverly.crash() // and it comes back
@@ -279,7 +276,8 @@ var journeyRows = []struct {
 		j.is("away", "here")
 		j.pass(2*time.Minute+10*time.Second, 5*time.Second)
 		j.is("away", "held")
-		for j.callsHome() { // check() looks at each moment
+		j.callsHome()
+		for j.atHome() == "away" { // check() looks at each moment
 			j.pass(5*time.Second, 5*time.Second)
 		}
 		j.is("home", "held")
@@ -441,6 +439,21 @@ var journeyRows = []struct {
 		j.settle()
 		j.is("home", "left, settled")
 	}},
+	{"O2f the host does not send him home", func(j *journeyTest) {
+		j.comes()
+		j.pass(5*time.Minute, 10*time.Second)
+		j.lose["journey_recall"] = true // or it does not listen
+		if !j.callsHome() {
+			j.t.Fatal("he is on a lease")
+		}
+		j.pass(9*time.Minute, 10*time.Second)
+		j.is("away", "here")
+		j.pass(2*time.Minute, 10*time.Second)
+		j.is("away", "held") // no new lease
+		j.pass(5*time.Minute, 10*time.Second)
+		j.is("home", "left, settled")
+		j.has(60, journeyAll)
+	}},
 	{"X6 the machine of the host sleeps", func(j *journeyTest) {
 		j.comes()
 		j.now = j.now.Add(time.Hour)
@@ -566,6 +579,16 @@ var journeyRows = []struct {
 		j.is("home", "left, settled")
 		if j.said["journey_refused"] == 0 {
 			j.t.Error("he is not refused")
+		}
+		// After a restart the host has only his last visit.
+		j.beverly.crash()
+		j.beverly.w.Settings.GuestsMaxNewPerDay = 1
+		j.settle()
+		before := j.said["journey_refused"]
+		j.goes()
+		j.settle()
+		if j.is("home", "left, settled"); j.said["journey_refused"] == before {
+			j.t.Error("he is not refused after a restart")
 		}
 	}},
 	{"X18 home has heard what he has, and cannot save it", func(j *journeyTest) {
@@ -753,7 +776,6 @@ var journeySeeds = func() int {
 func randomJourneys(j *journeyTest, seed uint64) {
 	r := rand.New(rand.NewPCG(seed, 1546))
 	counts := map[string]int{}
-	overdue := false
 	var history []string // of a run that fails
 	defer func() {
 		if j.t.Failed() {
@@ -803,8 +825,10 @@ func randomJourneys(j *journeyTest, seed uint64) {
 		case n < 82:
 			what = "time"
 			j.now = j.now.Add([]time.Duration{time.Second, 5 * time.Second, 20 * time.Second, time.Minute, 4 * time.Minute, 11 * time.Minute}[r.IntN(6)])
-			j.salem.tick()
+			// The host first: it looks at its leases each JourneyTick, and before each command
+			// (afterEndedLeases). Here the time goes in one leap.
 			j.beverly.tick()
+			j.salem.tick()
 		case n < 85:
 			what = "crash"
 			v.crash()
@@ -825,9 +849,10 @@ func randomJourneys(j *journeyTest, seed uint64) {
 			j.beverly.must(sim.GuestLeaves(j.guest, j.now))
 		case n == 99 && j.atHome() == "away":
 			what = "called home"
-			before := j.said["journey_leased"]
-			if !j.callsHome() && before > 0 {
-				what, overdue = "taken home", true
+			differs := j.differs()
+			if !j.callsHome() {
+				what = "taken home"
+				j.overdue = j.overdue || differs
 			}
 		}
 		counts[what]++
@@ -846,8 +871,8 @@ func randomJourneys(j *journeyTest, seed uint64) {
 	}
 	j.roads(true)
 	for range 40 {
-		if j.atHome() == "away" && !j.callsHome() {
-			overdue = true // what he bought since his home heard of him last is lost to him
+		if differs := j.differs(); j.atHome() == "away" && !j.callsHome() && differs {
+			j.overdue = true
 		}
 		j.pass(time.Minute, 10*time.Second)
 		j.salem.save() // as each engine does in a minute
@@ -857,8 +882,8 @@ func randomJourneys(j *journeyTest, seed uint64) {
 	if j.atHome() != "home" || j.atHost() != "left, settled" && j.atHost() != "unknown" {
 		j.t.Fatalf("seed %d: at the end he is %q at home and %q in Beverly. %v", seed, j.atHome(), j.atHost(), counts)
 	}
-	if !overdue {
+	if !j.overdue {
 		j.nothingLost()
 	}
-	j.t.Logf("%v, nothing overdue: %v", counts, !overdue)
+	j.t.Logf("%v, nothing overdue: %v", counts, !j.overdue)
 }

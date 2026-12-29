@@ -2656,6 +2656,9 @@ func (w *World) Run(ctx context.Context) {
 			// the loop (republish, deltas, reply) runs as for any failed
 			// command. emitPostCommandDeltas contains its own panics the same
 			// way. See command_panic_health.go.
+			if len(w.journeys.leases) > 0 {
+				cmd.Fn = afterEndedLeases(cmd.Fn) // LLM-1546
+			}
 			value, err := w.runCommandFn(cmd)
 			w.TickCounter++
 			// Capture the pre-republish published snapshot so emitNeedsDeltas can

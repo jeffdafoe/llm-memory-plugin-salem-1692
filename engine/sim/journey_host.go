@@ -112,8 +112,9 @@ func (w *World) sayCarries(saved *Actor, now time.Time, step *JourneyStep) {
 	coins, pack := carriedBy(saved)
 	b := JourneyBody{Trip: key.trip, Coins: coins, Pack: w.goodsForTheRoad(pack)}
 	content, err := json.Marshal(b)
-	if err != nil { // it has only numbers and names
-		panic(err)
+	if err != nil {
+		log.Printf("sim/journey: what %s has cannot be told: %v", saved.DisplayName, err)
+		return
 	}
 	last := j.carries[key]
 	if last.content != string(content) {
@@ -289,10 +290,10 @@ func (w *World) arrivalFrom(key tripKey, b JourneyBody, now time.Time) (GuestArr
 func (w *World) roomForGuest(id ActorID, now time.Time) error {
 	present, today := 0, 0
 	for other, a := range w.everybody() {
-		if a == nil || a.Guest == nil || other == id {
+		if a == nil || a.Guest == nil {
 			continue
 		}
-		if !a.isAway(AwayLeft) {
+		if !a.isAway(AwayLeft) && other != id {
 			present++
 		}
 		if now.Sub(a.Guest.Visit.Since) < 24*time.Hour {
@@ -347,6 +348,36 @@ func (w *World) anySpriteOfAPerson() SpriteID {
 	return ""
 }
 
+// afterEndedLeases puts the end of the leases before a command of the world. TendJourneys does
+// the same, but it waits for its turn like every other command. After a long stop of the whole
+// machine there can be others before it, and his home may have him back by then.
+func afterEndedLeases(fn func(*World) (any, error)) func(*World) (any, error) {
+	return func(w *World) (any, error) {
+		now := time.Now()
+		for key := range w.journeys.leases {
+			if w.hasLease(key, now) {
+				continue
+			}
+			if a := w.guestOn(key); a != nil && a.Away == nil {
+				w.hold(a, now)
+			}
+			delete(w.journeys.leases, key)
+		}
+		return fn(w)
+	}
+}
+
+// tendHeldGuests sends home whoever has been held for so long that no word will come: the road
+// may be gone for good. By now his home has him back, or he can go back with what he has as
+// soon as there is a road. The ticker of the roads calls it, which runs in every village.
+func (w *World) tendHeldGuests(now time.Time) {
+	for _, a := range w.sortedGuests() {
+		if a.isAway(AwayHeld) && now.Sub(a.Away.Since) >= SilentHost {
+			w.sendGuestOff(a, false, now)
+		}
+	}
+}
+
 // tendGuests holds the guests whose lease is over, and sends off those who must go.
 func (w *World) tendGuests(now time.Time) {
 	j := &w.journeys
@@ -355,11 +386,6 @@ func (w *World) tendGuests(now time.Time) {
 		goes, going := j.leaving[key]
 		switch {
 		case a.isAway(AwayHeld):
-			// The road may be gone for good. By now his home has him back, or he can go back
-			// with what he has as soon as there is a road.
-			if now.Sub(a.Away.Since) >= SilentHost {
-				w.sendGuestOff(a, false, now)
-			}
 		case !w.hasLease(key, now):
 			w.hold(a, now)
 		case going && !now.Before(goes) && w.RoadsOpenNow()[key.village]:

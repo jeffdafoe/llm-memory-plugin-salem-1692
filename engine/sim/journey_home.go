@@ -134,6 +134,9 @@ func (w *World) homeHears(from, kind string, b JourneyBody, now time.Time, step 
 		if saved == nil {
 			return // it cannot know of him yet
 		}
+		if j.recalled[t.ID] {
+			return // or a village that does not send him could keep him for ever
+		}
 		j.answered[t.ID] = now
 		delete(j.unleased, t.ID)
 		step.say(from, journeyLeased, JourneyBody{Trip: t.ID, Ask: b.Ask, Carries: saved.Away.Trip.Carries, Newest: t.Carries})
@@ -221,12 +224,17 @@ func (w *World) endOverdue(a *Actor, now time.Time) {
 	w.comeHome(a, a.Away.Coins, a.Away.Pack, now)
 }
 
-// tendTravelers brings a villager home whom nobody has told of for two days. The ticker of the
-// roads calls it, which runs in every village.
+// tendTravelers brings a villager home whom nobody has told of for two days, and everybody who
+// was called home and whom the other village has not sent. The ticker of the roads calls it,
+// which runs in every village.
 func (w *World) tendTravelers(now time.Time) {
 	var overdue []*Actor
 	for _, a := range w.AwayActors {
-		if t := a.trip(); t != nil && isAgentNPC(a) && now.Sub(t.HeardAt) >= SilentHost && w.mayTakeBack(t, now) {
+		t := a.trip()
+		if t == nil || !w.mayTakeBack(t, now) {
+			continue
+		}
+		if w.journeys.recalled[t.ID] || isAgentNPC(a) && now.Sub(t.HeardAt) >= SilentHost {
 			overdue = append(overdue, a)
 		}
 	}

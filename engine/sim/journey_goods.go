@@ -30,7 +30,9 @@ const maxKindsCarried = 60
 
 // maxWornCarried is of how many of one kind the wear is told. All else in a message has a
 // limit already, and one that is too big for the road could never bring him home.
-const maxWornCarried = 100
+const maxWornCarried = 1000
+
+const tenYears = 10 * 365 * 24 * time.Hour
 
 // carriedBy is all that a person has with him: in the away record of somebody who is on a
 // journey or has left, else in his own row. a is not changed.
@@ -94,7 +96,8 @@ func (w *World) goodsFromTheRoad(goods []JourneyGoods, most int, now time.Time) 
 		if worn = worn[:min(len(worn), g.Qty)]; len(worn) > 0 {
 			taken.Worn = worn
 		}
-		if taken.Bought.Seller != "" && !g.BoughtAt.After(now) {
+		// A time from the year 0 can be read here, and not be written again.
+		if ago := now.Sub(g.BoughtAt); taken.Bought.Seller != "" && ago >= 0 && ago < tenYears {
 			taken.Bought.At = g.BoughtAt.UTC()
 		}
 		pack = append(pack, taken)

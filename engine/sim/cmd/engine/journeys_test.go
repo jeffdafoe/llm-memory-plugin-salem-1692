@@ -55,6 +55,7 @@ type journeyTest struct {
 	lose     map[string]bool // the kinds that get lost
 	twice    bool            // each message arrives twice
 	said     map[string]int  // how often each kind was said
+	overdue  bool            // he came home without a word from Beverly: what he traded last is lost to him
 	who      sim.ActorID     // the traveler, at home
 	guest    sim.ActorID     // and as a guest
 	coins    int             // all that he and Beverly's Hannah have together, at the start
@@ -302,9 +303,34 @@ func (v *roadside) restore(backup string, wait time.Duration) {
 func (v *roadside) tick() {
 	v.j.t.Helper()
 	if !v.dead {
+		differs := v.j.differs()
 		v.must(sim.SettleRoads(v.j.now))
+		if differs && v.j.atHome() == "home" {
+			v.j.overdue = true
+		}
 		v.do(sim.TendJourneys(v.j.now))
 	}
+}
+
+// differs reports whether he has other coins in Beverly now than his home knows of. If he
+// comes home without a word from there in this moment, what he traded last is lost to him.
+func (j *journeyTest) differs() bool {
+	if j.who == "" || j.atHome() != "away" {
+		return false
+	}
+	home := j.salem.w.AwayActors[j.who].Away
+	guest := j.beverly.w.Actors[j.guest]
+	if guest == nil {
+		guest = j.beverly.w.AwayActors[j.guest]
+	}
+	if guest == nil || home.Trip == nil || guest.Guest.Trip != home.Trip.ID {
+		return false
+	}
+	coins := guest.Coins
+	if guest.Away != nil {
+		coins += guest.Away.Coins
+	}
+	return coins != home.Coins
 }
 
 // dies stops the engine of a village for good, until crash starts it again.

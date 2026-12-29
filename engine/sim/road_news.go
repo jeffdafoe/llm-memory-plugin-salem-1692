@@ -167,6 +167,7 @@ func SettleRoads(now time.Time) Command {
 		// Also in a village that has lost its link for good: here somebody is missed.
 		w.journeysNow(now)
 		w.tendTravelers(now)
+		w.tendHeldGuests(now)
 		return nil, nil
 	}}
 }
