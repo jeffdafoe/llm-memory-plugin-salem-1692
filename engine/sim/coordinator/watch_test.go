@@ -1245,6 +1245,30 @@ func TestTravelersInPieces(t *testing.T) {
 			t.Errorf("%d guests, %q", guests(r), r.problem("Lynn"))
 		}
 	})
+	t.Run("only the last piece is too much", func(t *testing.T) {
+		p, lynn := start(t, func(l *limits) { l.piecesBytes = 300 })
+		done := look(p)
+		reply(t, lynn, question(t, lynn, "").ID, piece("n1", guest(1)))
+		reply(t, lynn, question(t, lynn, "n1").ID, piece("", guest(2), guest(3)))
+		if r := <-done; guests(r) != 0 || r.problem("Lynn") != "Lynn gave no good answer (too_much)" {
+			t.Errorf("%d guests, %q", guests(r), r.problem("Lynn"))
+		}
+	})
+	t.Run("all pieces together take too long", func(t *testing.T) {
+		p, lynn := start(t, func(l *limits) { l.piecesTime = 2 * time.Second }) // and one piece may take longer
+		done := look(p)
+		reply(t, lynn, question(t, lynn, "").ID, piece("n1", guest(1)))
+		late, asked := question(t, lynn, "n1"), time.Now()
+		if r := <-done; guests(r) != 0 || r.problem("Lynn") != "Lynn gave no good answer (no_answer)" || time.Since(asked) > patience/2 {
+			t.Errorf("%d guests, %q after %v", guests(r), r.problem("Lynn"), time.Since(asked))
+		}
+		reply(t, lynn, late.ID, piece("", guest(2)))
+		done = look(p)
+		reply(t, lynn, question(t, lynn, "").ID, piece("", guest(3), guest(4), guest(5)))
+		if r := <-done; guests(r) != 3 {
+			t.Errorf("then it has %d guests", guests(r))
+		}
+	})
 	for what, change := range map[string]func(*limits){
 		"pieces without end": func(l *limits) { l.pieces = 5 },
 		"bytes without end":  func(l *limits) { l.piecesBytes = 700 },

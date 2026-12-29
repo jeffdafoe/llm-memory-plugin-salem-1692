@@ -44,7 +44,9 @@ type limits struct {
 	// database has for one write.
 	every, answer, diary time.Duration
 	// pieces is how many pieces an answer may have, piecesBytes how many bytes they may have
-	// together, and piecesTime how long all of them may take.
+	// together, and piecesTime how long all of them may take. The bytes are few because of the
+	// memory: what a village has made for that takes nine times as much of it as on the wire, and
+	// the last answer is still there while the next one comes. The service has 192 MB.
 	pieces, piecesBytes int
 	piecesTime          time.Duration
 	// fault is how long two villages may not agree about a journey.
@@ -83,7 +85,7 @@ var defaultLimits = limits{
 	write: 20 * time.Second, read: 30 * time.Second,
 	ping: 20 * time.Second, pong: 20 * time.Second, probe: 10 * time.Second,
 	every: time.Minute, answer: 5 * time.Second, diary: 5 * time.Second, fault: 5 * time.Minute,
-	pieces: 100, piecesBytes: 8 << 20, piecesTime: 30 * time.Second,
+	pieces: 100, piecesBytes: 2 << 20, piecesTime: 30 * time.Second,
 	villages: 5 * time.Second, ownRequests: 5 * time.Second, decide: 15 * time.Second,
 	wishCost: 60, wishBurst: 600, wishWrite: 10 * time.Second, wishRetry: 10 * time.Second,
 	mapOld: 24 * time.Hour, mapOpen: 8 * time.Second, mapPause: 10 * time.Second, mapRetry: 10 * time.Minute, mapStore: 10 * time.Second,

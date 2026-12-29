@@ -59,8 +59,9 @@ func (h *hub) askPiece(l *link, a *asking, have string) {
 	a.id, a.have = id, have
 	l.questions = append(l.questions, a)
 	l.poke()
-	// The question ends by itself, also when nobody waits for it any more.
-	time.AfterFunc(h.limits.answer, func() {
+	// The question ends by itself, also when nobody waits for it any more, and all pieces
+	// together have an end too.
+	time.AfterFunc(min(h.limits.answer, h.limits.piecesTime-time.Since(a.began)), func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if a.id == id { // and not the next piece already
@@ -117,11 +118,13 @@ func (h *hub) askAll(ctx context.Context, q *question) {
 func (h *hub) answered(l *link, in wire.Answer) {
 	h.mu.Lock()
 	var a *asking
+	tooMuch := false
 	for _, open := range l.asked {
 		if open.id == in.ID {
 			a = open
 			a.pieces++
 			a.bytes += len(in.Answer)
+			tooMuch = len(in.Answer) > a.question.most || a.bytes > h.limits.piecesBytes
 		}
 	}
 	h.mu.Unlock()
@@ -133,7 +136,7 @@ func (h *hub) answered(l *link, in wire.Answer) {
 	case problem == wire.UnknownQuestion || problem == wire.NotAnswered || problem == wire.AnswerTooBig:
 	case problem != "" || len(in.Answer) == 0:
 		problem = nonsense
-	case len(in.Answer) > a.question.most:
+	case tooMuch:
 		problem = answerTooMuch
 	}
 	var said any
@@ -167,10 +170,8 @@ func (h *hub) concludeNow(l *link, a *asking, said any, problem string) {
 			said, problem = nil, nonsense
 		case next == "":
 			said = all
-		case a.pieces >= h.limits.pieces || a.bytes > h.limits.piecesBytes:
+		case a.pieces >= h.limits.pieces:
 			said, problem = nil, answerTooMuch
-		case time.Since(a.began) > h.limits.piecesTime:
-			said, problem = nil, noAnswer
 		default:
 			a.all = all
 			h.askPiece(l, a, next)
