@@ -287,7 +287,7 @@ func fenceAssetCheck(asset *Asset) error {
 		return fmt.Errorf("%w: asset is not an obstacle", ErrFenceAssetUnsupported)
 	}
 	for _, tag := range fencePieceTags {
-		if asset.StateForTag(tag) == nil {
+		if !hasPlainPiece(asset, tag) {
 			return fmt.Errorf("%w: missing %s", ErrFenceAssetUnsupported, tag)
 		}
 	}
@@ -315,6 +315,12 @@ func fenceAssetTiles(w *World, assetID AssetID) map[TilePos]*VillageObject {
 	return tiles
 }
 
+// hasPlainPiece reports whether the asset shows the piece out of every season. Only then can
+// it be laid: with a picture for the snow alone there would be nothing to show without snow.
+func hasPlainPiece(asset *Asset, tag string) bool {
+	return seasonState(asset, tag, []string{lookSummer}) != ""
+}
+
 // fencePieceAt resolves the piece tag for tile t against the occupied set: the
 // join's own tag where the asset has art for it, else the piece.
 func fencePieceAt(asset *Asset, occupied map[TilePos]*VillageObject, t TilePos) string {
@@ -322,15 +328,15 @@ func fencePieceAt(asset *Asset, occupied map[TilePos]*VillageObject, t TilePos) 
 	_, e := occupied[TilePos{X: t.X + 1, Y: t.Y}]
 	_, s := occupied[TilePos{X: t.X, Y: t.Y + 1}]
 	_, w := occupied[TilePos{X: t.X - 1, Y: t.Y}]
-	if join := fenceJoinFor(n, e, s, w); join != "" && asset.StateForTag(join) != nil {
+	if join := fenceJoinFor(n, e, s, w); join != "" && hasPlainPiece(asset, join) {
 		return join
 	}
 	return fencePieceFor(n, e, s, w)
 }
 
 // fenceStateAt is the name of the state that the segment on tile t shows: its piece, in the
-// season look that looks asks for (seasonLooksNow) where the asset has one. "" when no state
-// carries the piece.
+// season look that looks asks for (seasonLooksNow) where the asset has one. "" only for an
+// asset that fenceAssetCheck refuses.
 func fenceStateAt(asset *Asset, occupied map[TilePos]*VillageObject, t TilePos, looks []string) string {
 	return seasonState(asset, fencePieceAt(asset, occupied, t), looks)
 }

@@ -2,6 +2,8 @@ package pg
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,7 +18,32 @@ const railFence = "16340000-0000-4000-8000-000000000001"
 func TestRailFenceMigration_Integration(t *testing.T) {
 	f := newInstall(t)
 	up, down := readMigrationsFile(t, "LLM-1634-rail-fence_up.sql"), readMigrationsFile(t, "LLM-1634-rail-fence_down.sql")
-	execAll(t, f, up) // a rerun changes nothing
+	// What the install itself has brought, before this test runs the migration.
+	catalog := func() []string {
+		t.Helper()
+		return column(t, f, `SELECT concat_ws(' ', a.name, a.is_obstacle, s.state, s.src_x, s.src_y, array_agg(t.tag ORDER BY t.tag))
+		    FROM asset a JOIN asset_state s ON s.asset_id = a.id JOIN asset_state_tag t ON t.state_id = s.id
+		   WHERE a.id = '`+railFence+`' GROUP BY a.name, a.is_obstacle, s.id ORDER BY s.src_y, s.src_x`)
+	}
+	var want []string
+	for i, prefix := range []string{"", "winter-snowy-"} {
+		for ways, piece := range []string{"post", "v-bottom", "end-left", "corner-bl", "v-top", "v", "corner-tl", "tee-e",
+			"end-right", "corner-br", "h", "tee-n", "corner-tr", "tee-w", "tee-s", "cross"} {
+			tags := "fence-" + piece
+			if prefix != "" {
+				tags += ",season-winter-snowy"
+			}
+			// Every tag is here, so none makes it breakable (minor-of-..., damage_minor.go).
+			want = append(want, fmt.Sprintf("Zigzag Rail Fence t %s%s %d %d {%s}", prefix, piece, ways*48, i*56, tags))
+		}
+	}
+	if got := catalog(); !slices.Equal(got, want) {
+		t.Fatalf("a new install has\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	execAll(t, f, up)
+	if got := catalog(); !slices.Equal(got, want) {
+		t.Errorf("after a rerun it has\n%s", strings.Join(got, "\n"))
+	}
 
 	w, err := LoadWorld(t.Context(), NewRepository(f.Pool), false)
 	if err != nil {
@@ -103,7 +130,7 @@ func TestRailFenceMigration_Integration(t *testing.T) {
 		t.Errorf("the down leaves %v", left)
 	}
 	execAll(t, f, up)
-	if tags := column(t, f, `SELECT count(*)::text FROM asset_state_tag t JOIN asset_state s ON s.id = t.state_id WHERE s.asset_id = '`+railFence+`'`); tags[0] != "48" {
-		t.Errorf("up again: %s tags, want 48", tags[0])
+	if got := catalog(); !slices.Equal(got, want) {
+		t.Errorf("up after the down: it has\n%s", strings.Join(got, "\n"))
 	}
 }

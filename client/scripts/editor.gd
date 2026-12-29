@@ -1897,9 +1897,9 @@ func _fence_run_segments(a: Vector2i, b: Vector2i, existing: Dictionary, joins: 
         out.append([t, tag])
     return out
 
-## The join tags that the asset has art for.
-func _fence_joins(asset_id: String) -> Array:
-    return FENCE_JOIN_TAGS.filter(func(tag): return Catalog.get_state_for_tag(asset_id, tag) != null)
+## The join tags that the asset has art for, and not for a season alone (sim.hasPlainPiece).
+func _fence_joins(asset_id: String, catalog: Node = Catalog) -> Array:
+    return FENCE_JOIN_TAGS.filter(func(tag): return catalog.get_fence_state(asset_id, tag, false) != null)
 
 func _begin_fence_drag(screen_pos: Vector2) -> void:
     if _fence_preview == null:

@@ -484,7 +484,7 @@ func get_fence_state(asset_id: String, tag: String, snowy: bool) -> Variant:
         if tags.has("season-winter-snowy"):
             if snowy:
                 return s
-        elif plain == null:
+        elif plain == null and not tags.any(func(t): return str(t).begins_with("season-")):
             plain = s
     return plain
 

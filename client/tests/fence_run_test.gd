@@ -194,13 +194,19 @@ func _test_snowy_piece() -> void:
     var catalog = load("res://scripts/catalog.gd").new()
     var plain := {"state": "h", "tags": ["fence-h"]}
     var snow := {"state": "winter-snowy-h", "tags": ["fence-h", "season-winter-snowy"]}
-    catalog.assets = {"zigzag": {"states": [plain, snow]}, "turned": {"states": [snow, plain]}, "ranch": {"states": [plain]}}
+    var autumn := {"state": "autumn-h", "tags": ["fence-h", "season-autumn"]}
+    var cross := {"state": "cross", "tags": ["fence-cross"]}
+    var snow_cross := {"state": "winter-snowy-cross", "tags": ["fence-cross", "season-winter-snowy"]}
+    catalog.assets = {"zigzag": {"states": [plain, snow, cross, snow_cross]}, "turned": {"states": [snow, autumn, plain]}, "ranch": {"states": [plain]},
+        "snow only": {"states": [plain, snow_cross]}}
     for id in ["zigzag", "turned"]:
         _check("%s without snow" % id, catalog.get_fence_state(id, "fence-h", false), plain)
         _check("%s in snow" % id, catalog.get_fence_state(id, "fence-h", true), snow)
     _check("a fence without snow art, in snow", catalog.get_fence_state("ranch", "fence-h", true), plain)
     _check("no such piece", catalog.get_fence_state("ranch", "fence-cross", true), null)
     _check("no such asset", catalog.get_fence_state("gone", "fence-h", true), null)
+    _check("the joins it has", _editor._fence_joins("zigzag", catalog), ["fence-cross"])
+    _check("a join for the snow alone is none", _editor._fence_joins("snow only", catalog), [])
     catalog.free()
     _done()
 

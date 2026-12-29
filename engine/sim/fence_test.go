@@ -1,8 +1,10 @@
 package sim
 
 import (
+	"errors"
 	"reflect"
 	"testing"
+	"time"
 )
 
 // fenceTestAssetID is the fence asset every fence test places.
@@ -180,6 +182,11 @@ func TestFenceJoins(t *testing.T) {
 	for i, tag := range fenceJoinTags {
 		zigzag.States = append(zigzag.States, AssetState{ID: AssetStateID(20 + i), State: tag, Tags: []string{tag}})
 	}
+	// Art for a join in the snow alone is none: without snow there would be no picture.
+	snowOnly := fenceTestAsset()
+	for i, tag := range fenceJoinTags {
+		snowOnly.States = append(snowOnly.States, AssetState{ID: AssetStateID(20 + i), State: tag, Tags: []string{tag, "season-winter-snowy"}})
+	}
 	at := TilePos{X: 5, Y: 5}
 	for ways := range 16 {
 		n, e, s, w := ways&1 != 0, ways&2 != 0, ways&4 != 0, ways&8 != 0
@@ -197,11 +204,29 @@ func TestFenceJoins(t *testing.T) {
 		if got := fencePieceAt(ranch, occupied, at); got != piece {
 			t.Errorf("ways %d: the ranch fence shows %q, want %q", ways, got, piece)
 		}
+		for _, tier := range []SnowTier{SnowTierNone, SnowTierDeep} {
+			got := fenceStateAt(snowOnly, occupied, at, seasonLookChain(time.January, tier))
+			if want := ranch.StateForTag(piece).State; got != want {
+				t.Errorf("ways %d, snow %d: a fence with joins for the snow alone shows %q, want %q", ways, tier, got, want)
+			}
+		}
 		if join != "" {
 			piece = join
 		}
 		if got := fencePieceAt(zigzag, occupied, at); got != piece {
 			t.Errorf("ways %d: a fence with join art shows %q, want %q", ways, got, piece)
 		}
+	}
+}
+
+// A piece that every fence needs must have a picture without a season too.
+func TestFenceAssetCheckWantsPlainPieces(t *testing.T) {
+	a := fenceTestAsset()
+	if err := fenceAssetCheck(a); err != nil {
+		t.Fatalf("the ranch fence: %v", err)
+	}
+	a.FindState("v").Tags = []string{TagFenceV, "season-winter-snowy"}
+	if err := fenceAssetCheck(a); !errors.Is(err, ErrFenceAssetUnsupported) {
+		t.Errorf("a fence whose middle piece is for the snow alone: err = %v, want ErrFenceAssetUnsupported", err)
 	}
 }
