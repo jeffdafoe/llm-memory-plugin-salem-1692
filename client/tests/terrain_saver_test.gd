@@ -218,7 +218,11 @@ func _test_land_changed_by_another() -> void:
     _paint(0, 5)
     _answers = [[409, "{}"], _land(3, "v9")]
     _saver.save()
+    await _until("the refusal", _idle)
+    _paint(1, 6)
+    _check("nobody paints on the old land", [_saver.loaded, _saver.unsaved()], [false, false])
     await _until("the land as it is", func(): return _saver.version == "v9")
+    _check("and one paints again", _saver.loaded, true)
     _check("requests", [_asked[0][0], _asked[1][0]], ["PUT", "GET"])
     _check("the painting is gone", _world.map_data[0][0], 3)
     _check("saved", _saver.unsaved(), false)

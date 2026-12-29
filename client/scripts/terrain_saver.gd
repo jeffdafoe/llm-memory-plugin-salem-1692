@@ -15,10 +15,14 @@ const TIMEOUT_SECONDS: float = 30.0
 ## (sim.StartArea in the engine). Only for _version_of.
 const START_AREA: Array[int] = [-100, -136, 260, 204]
 
+## A save has ended, well or not. The next one may have begun already.
+signal save_ended
+
 var world: Node = null
 ## The version of the engine's land that map_data comes from. "" when it has none.
 var version: String = ""
-## False until the engine's land has arrived. Nothing can be painted before that.
+## False until the engine's land has arrived, and again while new land is on its way that this
+## page knows of. Nothing can be painted then.
 var loaded: bool = false
 
 # Each painted cell counts one; what is above _saved_edits is not saved.
@@ -78,11 +82,20 @@ func save() -> void:
     http.request_completed.connect(func(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray):
         http.queue_free()
         _on_answer(result, code, body, sent)
+        save_ended.emit()
     )
     _saving = true
     if http.request(world.api_base + "/api/village/terrain", Auth.auth_headers(), HTTPClient.METHOD_PUT, JSON.stringify(payload)) != OK:
         http.queue_free()
         _on_answer(HTTPRequest.RESULT_REQUEST_FAILED, 0, PackedByteArray(), sent)
+
+## Saves what is painted and waits for the end of it. False when some of it is still unsaved.
+## A painting that the engine has refused is gone, and then the land is on its way (save).
+func settle() -> bool:
+    save()
+    while _saving:
+        await save_ended
+    return not unsaved()
 
 func _on_answer(result: int, code: int, body: PackedByteArray, sent: int) -> void:
     _saving = false
@@ -120,6 +133,8 @@ func _on_answer(result: int, code: int, body: PackedByteArray, sent: int) -> voi
             Toast.error("The land changed after you loaded it, so your painting was not saved. Here is the land as it is now.")
         else:
             Toast.error("The village did not take your painting, so it was not saved.")
+        # What is painted before the land is here would be refused too.
+        loaded = false
         world.reload_terrain()
         return
     # An ended login, or an engine that is not there. The painting stays, and goes out
