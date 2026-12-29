@@ -85,9 +85,10 @@ func TestIntegration_Guest_ComesAgainAndIsKnown(t *testing.T) {
 		VALUES ($1, now(), 'agent', 'spoke', '{"text": "Good day."}', 'ok', 'John Ellis of Andover')`, string(id))
 
 	v.start()
-	a := v.w.Actors[id]
+	// After a restart nobody knows yet if his home still has him on this journey (LLM-1546).
+	a := v.w.AwayActors[id]
 	check("after a restart", a, firstTrip)
-	if a.Coins != 40 || a.Inventory["salt"] != 3 || a.Inventory["coat"] != 2 || a.BoughtFrom["salt"].Seller != "John Ellis of Andover" || a.Away != nil {
+	if a.Coins != 40 || a.Inventory["salt"] != 3 || a.Inventory["coat"] != 2 || a.BoughtFrom["salt"].Seller != "John Ellis of Andover" || a.Away.Status != sim.AwayHeld || a.Away.Coins != 0 || len(a.Away.Pack) != 0 {
 		t.Errorf("after a restart he has %d coins and %v", a.Coins, a.Inventory)
 	}
 	if our := v.w.Actors[awayJohn]; our == nil || our.Guest != nil || our.DisplayName != "John Ellis" || our.Coins != 60 {
@@ -110,8 +111,8 @@ func TestIntegration_Guest_ComesAgainAndIsKnown(t *testing.T) {
 		t.Errorf("at the second visit his id is %v, was %v", back, id)
 	}
 	v.restart("at his second visit")
-	check("at his second visit", v.w.Actors[id], secondTrip)
-	if a := v.w.Actors[id]; a.Coins != 7 || a.Inventory["salt"] != 3 || len(v.w.AwayActors) != 0 {
+	check("at his second visit", v.w.AwayActors[id], secondTrip)
+	if a := v.w.AwayActors[id]; a.Coins != 7 || a.Inventory["salt"] != 3 || a.Away.Status != sim.AwayHeld || len(v.w.AwayActors) != 1 {
 		t.Errorf("at his second visit he has %d coins and %v, %d people are away", a.Coins, a.Inventory, len(v.w.AwayActors))
 	}
 }
@@ -122,6 +123,9 @@ func TestIntegration_Guest_CrashAtEachStep(t *testing.T) {
 	v := newAwayVillage(t)
 	where := func(id sim.ActorID) string {
 		here, away := v.w.Actors[id] != nil, v.w.AwayActors[id] != nil
+		if away && !here && v.w.AwayActors[id].Away.Status == sim.AwayHeld {
+			return "held"
+		}
 		return map[[2]bool]string{{true, false}: "here", {false, true}: "gone", {false, false}: "unknown", {true, true}: "both"}[[2]bool{here, away}]
 	}
 	id, err := sim.GuestActorID("11111111-1111-4111-8111-111111111111", awayJohn)
@@ -141,9 +145,9 @@ func TestIntegration_Guest_CrashAtEachStep(t *testing.T) {
 			t.Errorf("%s, crash after the save: %s, want %s", what, got, after)
 		}
 	}
-	step("he comes", sim.GuestArrives(guestArrival("John Ellis", awayJohn, firstTrip, 40), v.now), "unknown", "here")
-	step("he leaves", sim.GuestLeaves(id, v.now), "here", "gone")
-	step("he comes again", sim.GuestArrives(guestArrival("John Ellis", awayJohn, secondTrip, 40), v.now), "gone", "here")
+	step("he comes", sim.GuestArrives(guestArrival("John Ellis", awayJohn, firstTrip, 40), v.now), "unknown", "held")
+	step("he leaves", sim.GuestLeaves(id, v.now), "held", "gone")
+	step("he comes again", sim.GuestArrives(guestArrival("John Ellis", awayJohn, secondTrip, 40), v.now), "gone", "held")
 }
 
 // TestIntegration_Guest_UniqueNames: the database refuses a second person with the name of
@@ -240,11 +244,15 @@ func TestIntegration_Guest_DownMigration(t *testing.T) {
 		v.exec(string(sql))
 	}
 	run("LLM-1544-guest-names_up.sql")
-	if v.start(); v.w.Actors[here] == nil || v.w.AwayActors[gone] == nil {
+	if v.start(); v.w.AwayActors[here] == nil || v.w.AwayActors[gone] == nil {
 		t.Fatal("the up, run again, lost a guest")
 	}
+	v.do(sim.GuestLeaves(here, v.now)) // or the first one of these stops
+	v.save("nobody is here as a guest")
+	run("LLM-1546b-journeys_down.sql")
 	run("LLM-1544-guest-names_down.sql")
 	run("LLM-1544-guest-names_up.sql")
+	run("LLM-1546b-journeys_up.sql")
 	v.start()
 	if len(v.w.Actors) != 3 || len(v.w.AwayActors) != 0 || v.w.Actors[awayJohn].Coins != 60 {
 		t.Errorf("after the down %d people are here and %d away", len(v.w.Actors), len(v.w.AwayActors))
@@ -293,14 +301,14 @@ func TestIntegration_GuestVisit_Migration(t *testing.T) {
 		v.exec(string(sql))
 	}
 	v.start()
-	if a := v.w.Actors[id]; a == nil || a.Guest == nil || a.Guest.VillageName != "Andover" || a.Guest.Visit != (sim.GuestVisit{}) || a.Coins != 40 {
+	if a := v.w.AwayActors[id]; a == nil || a.Guest == nil || a.Guest.VillageName != "Andover" || a.Guest.Visit != (sim.GuestVisit{}) || a.Coins != 40 {
 		t.Errorf("he is %+v", a)
 	}
 	v.save("as he is")
 	v.do(sim.GuestLeaves(id, v.now))
 	v.do(sim.GuestArrives(guestArrival("John Ellis", awayJohn, secondTrip, 40), v.now))
 	v.restart("at the next visit")
-	if a := v.w.Actors[id]; a == nil || a.Guest.Visit.Count != 2 {
+	if a := v.w.AwayActors[id]; a == nil || a.Guest.Visit.Count != 2 {
 		t.Errorf("at the next visit he is %+v", a)
 	}
 }

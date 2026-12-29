@@ -262,6 +262,23 @@ type twoVillages struct {
 	look func(path string, seen any)
 }
 
+// twoDatabases makes a Salem and a Beverly from the same starter data, and returns the names
+// of the two databases.
+func twoDatabases(t *testing.T) (salem, beverly string) {
+	t.Helper()
+	beverlyDSN := newBeverly(t) // skips in -short mode
+	beverly = beverlyDSN[strings.LastIndex(beverlyDSN, "/")+1:]
+	beverly, _, _ = strings.Cut(beverly, "?")
+	salem = beverly + "_salem"
+	pgtest.Exec(t, pgtest.Address(t, "postgres"), "CREATE DATABASE "+salem+" TEMPLATE "+beverly)
+	t.Cleanup(func() {
+		pgtest.Exec(t, pgtest.Address(t, "postgres"), "DROP DATABASE "+salem+" WITH (FORCE)")
+	})
+	pgtest.Exec(t, pgtest.Address(t, salem), `UPDATE setting SET value = 'Salem' WHERE key = 'village_name'`)
+	pgtest.Exec(t, pgtest.Address(t, salem), `UPDATE setting SET value = gen_random_uuid() WHERE key = 'village_id'`)
+	return salem, beverly
+}
+
 func newTwoVillages(t *testing.T) twoVillages {
 	t.Helper()
 	two := newTwoVillagesApart(t)
@@ -272,16 +289,8 @@ func newTwoVillages(t *testing.T) twoVillages {
 // newTwoVillagesApart is newTwoVillages without a road.
 func newTwoVillagesApart(t *testing.T) twoVillages {
 	t.Helper()
-	beverlyDSN := newBeverly(t) // skips in -short mode
-	from := beverlyDSN[strings.LastIndex(beverlyDSN, "/")+1:]
-	from, _, _ = strings.Cut(from, "?")
-	pgtest.Exec(t, pgtest.Address(t, "postgres"), "CREATE DATABASE "+from+"_salem TEMPLATE "+from)
-	t.Cleanup(func() {
-		pgtest.Exec(t, pgtest.Address(t, "postgres"), "DROP DATABASE "+from+"_salem WITH (FORCE)")
-	})
-	salemDSN := pgtest.Address(t, from+"_salem")
-	pgtest.Exec(t, salemDSN, `UPDATE setting SET value = 'Salem' WHERE key = 'village_name'`)
-	pgtest.Exec(t, salemDSN, `UPDATE setting SET value = gen_random_uuid() WHERE key = 'village_id'`)
+	salem, beverly := twoDatabases(t)
+	salemDSN, beverlyDSN := pgtest.Address(t, salem), pgtest.Address(t, beverly)
 
 	pool, err := pgxpool.New(t.Context(), pgtest.Database(t))
 	if err != nil {

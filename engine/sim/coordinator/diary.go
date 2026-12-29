@@ -99,6 +99,9 @@ const (
 	// and, with "villagers" or "players" behind them:
 	numJourneysStarted = "journeys_started_"
 	numJourneysEnded   = "journeys_ended_"
+	// A village cannot tell these two for villagers and players apart.
+	numJourneysRefused = "journeys_refused"
+	numJourneysOverdue = "journeys_overdue" // over without a word from the other village
 	// of a road
 	numOpen     = "open_seconds"
 	numShut     = "impassable_seconds"

@@ -289,6 +289,7 @@ func expectLoadAllSlice3Empty(mock pgxmock.PgxPoolIface) {
 	mock.ExpectQuery(`FROM actor_attribute\b`).WillReturnRows(emptyAttrRows())
 	mock.ExpectQuery(`FROM actor_known_place\b`).WillReturnRows(emptyKnownPlaceRows())
 	mock.ExpectQuery(`FROM actor_away_item\b`).WillReturnRows(emptyAwayItemRows())
+	mock.ExpectQuery(`FROM actor_journey\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "trip", "village_id", "village", "nights", "carries", "heard_at"}))
 }
 
 func emptyAwayItemRows() *pgxmock.Rows {
@@ -324,6 +325,7 @@ func expectActorSlice3TailsEmpty(mock pgxmock.PgxPoolIface, dwellGen, roomGen, a
 		WithArgs(knownPlaceGen).
 		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
 	mock.ExpectExec(`DELETE FROM actor_away_item`).WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
+	mock.ExpectExec(`DELETE FROM actor_journey`).WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
 }
 
 // --- LoadAll happy path ---------------------------------------------------
@@ -2106,6 +2108,7 @@ func TestActorsRepo_LoadAll_Slice3(t *testing.T) {
 	mock.ExpectQuery(`FROM actor_known_place\b`).WillReturnRows(emptyKnownPlaceRows())
 
 	mock.ExpectQuery(`FROM actor_away_item\b`).WillReturnRows(emptyAwayItemRows())
+	mock.ExpectQuery(`FROM actor_journey\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "trip", "village_id", "village", "nights", "carries", "heard_at"}))
 
 	actors, err := repo.LoadAll(context.Background())
 	if err != nil {
@@ -2371,6 +2374,7 @@ func TestActorsRepo_SaveSnapshot_Slice3(t *testing.T) {
 	}
 
 	mock.ExpectExec(`DELETE FROM actor_away_item`).WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
+	mock.ExpectExec(`DELETE FROM actor_journey`).WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
 
 	if err := repo.SaveSnapshot(context.Background(), fakeTx{mock: mock}, actors); err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)

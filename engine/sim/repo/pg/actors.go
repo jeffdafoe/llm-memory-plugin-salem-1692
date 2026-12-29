@@ -859,6 +859,9 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 	if err := r.loadAllAwayItems(ctx, out); err != nil {
 		return nil, err
 	}
+	if err := r.loadAllJourneys(ctx, out); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -1652,7 +1655,7 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 		if strings.TrimSpace(string(a.State)) == "" {
 			return fmt.Errorf("pg actors SaveSnapshot: id=%s has empty State (FSM bug — every actor must be in a named state)", a.ID)
 		}
-		if a.Away != nil && ((a.Away.Status != sim.AwayTraveling && a.Away.Status != sim.AwayLeft) || a.Away.Since.IsZero()) {
+		if a.Away != nil && ((a.Away.Status != sim.AwayTraveling && a.Away.Status != sim.AwayLeft && a.Away.Status != sim.AwayHeld) || a.Away.Since.IsZero()) {
 			return fmt.Errorf("pg actors SaveSnapshot: id=%s has an away record with status %q since %v", a.ID, a.Away.Status, a.Away.Since)
 		}
 		// Schedule fields are all-or-none on the DB side
@@ -2297,7 +2300,10 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 	}
 
 	// Step 35: what the people who are away took with them (LLM-1542).
-	return saveAwayItems(ctx, tx, persisted)
+	if err := saveAwayItems(ctx, tx, persisted); err != nil {
+		return err
+	}
+	return saveJourneys(ctx, tx, persisted)
 }
 
 // deref unwraps a *string to its value or empty-string-on-nil. The

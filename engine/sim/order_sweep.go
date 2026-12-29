@@ -171,6 +171,10 @@ func EvaluateOrderSweep(now time.Time) Command {
 				if cartLoadIsOut(w, id, now) {
 					continue
 				}
+				// LLM-1546: a guest who is held still can neither fetch it nor be paid back.
+				if w.isHeld(o.BuyerID, o.SellerID) || w.isHeld(o.ConsumerIDs...) {
+					continue
+				}
 				expired = append(expired, id)
 			}
 			if len(expired) == 0 {

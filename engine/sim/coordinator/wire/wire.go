@@ -240,6 +240,10 @@ const (
 type Travelers struct {
 	Away   []Traveler `json:"away"`   // its own people who are away
 	Guests []Traveler `json:"guests"` // people of other villages who are here
+	// Refused is how many journeys of its own people the other village refused, and Overdue
+	// how many ended without a word from it. Both since the engine started.
+	Refused int `json:"refused,omitempty"`
+	Overdue int `json:"overdue,omitempty"`
 }
 
 // Traveler is one person on a journey. Both villages tell of him with the same Trip, Person
@@ -253,6 +257,9 @@ type Traveler struct {
 	// if the village does not say.
 	Village string    `json:"village,omitempty"`
 	Since   time.Time `json:"since,omitzero"` // zero if the village does not say
+	// Held: this guest is held still, because his home has not said lately that he may be
+	// there (LLM-1546).
+	Held bool `json:"held,omitempty"`
 }
 
 // Encode is json.Marshal without its HTML escaping. That writes six bytes for each <, >

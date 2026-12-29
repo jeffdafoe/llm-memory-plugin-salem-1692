@@ -782,6 +782,19 @@ type WorldSettings struct {
 	VisitorReturnMinDays int
 	VisitorReturnMaxDays int
 
+	// Guests from other villages (LLM-1546, journey_host.go): how many may be here at once,
+	// how many times somebody may come in 24 hours, and how many coins and goods of each kind one may bring.
+	// 0 is none.
+	GuestsMaxPresent   int
+	GuestsMaxNewPerDay int
+	GuestMaxCoins      int
+	GuestMaxGoods      int
+	// JourneyMaxCoins and JourneyMaxGoods are what one of our own people may take on a
+	// journey, and what one journey may bring home (journey_home.go). What is over it is not
+	// taken: another village could send home a man with a million coins.
+	JourneyMaxCoins int
+	JourneyMaxGoods int
+
 	// Factor pack + purse (LLM-410). A wholesale factor spawns carrying a bale of
 	// imported cloth/charms to sell (VisitorFactorPackUnits of each factorWareKind) and a
 	// purse pulled from [VisitorFactorPurseMin, VisitorFactorPurseMax] — heavier than an
@@ -1691,6 +1704,8 @@ type World struct {
 	checkpointing chan struct{}
 
 	saveNumbers saveNumbers // checkpoint.go
+
+	journeys journeys // journey.go
 
 	// Terrain — reference state, the village's land: its size and the type of each tile.
 	// Loaded at startup; only SetTerrain replaces it.
@@ -2610,6 +2625,7 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	}
 
 	w.republish()
+	w.loadJourneys() // LLM-1546: last, so that it is the village as it begins
 	return nil
 }
 
@@ -2640,6 +2656,9 @@ func (w *World) Run(ctx context.Context) {
 			// the loop (republish, deltas, reply) runs as for any failed
 			// command. emitPostCommandDeltas contains its own panics the same
 			// way. See command_panic_health.go.
+			if len(w.journeys.leases) > 0 {
+				cmd.Fn = afterEndedLeases(cmd.Fn) // LLM-1546
+			}
 			value, err := w.runCommandFn(cmd)
 			w.TickCounter++
 			// Capture the pre-republish published snapshot so emitNeedsDeltas can
@@ -3057,6 +3076,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		snap.Actors[id] = w.publishedActorSnapshot(a, now, ledgerLoopHuddles, commerceHuddles)
 	}
 	snap.Away = awayPeople(w)
+	snap.JourneysRefused, snap.JourneysOverdue = w.journeyCounts()
 	for id, h := range w.Huddles {
 		snap.Huddles[id] = CloneHuddle(h)
 	}

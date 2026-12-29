@@ -69,6 +69,21 @@ func TestAGuestsVisit(t *testing.T) {
 				t.Fatalf("the engine does not start: %v", err)
 			}
 			world.SetVillageRoads([]sim.VillageRoad{{VillageID: salemOfTheGuest, Name: "Salem", Open: true, Session: "1"}}, true)
+			// After a start a guest is held until his home says that he may be here (LLM-1546).
+			// Here it says so once, for longer than the visit.
+			long := time.Now().Add(24 * time.Hour)
+			res, err := sim.TendJourneys(long).Fn(world)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range res.(sim.JourneyStep).Say {
+				if m.Kind == "journey_lease" {
+					yes, _ := json.Marshal(sim.JourneyBody{Trip: m.Body.Trip, Ask: m.Body.Ask})
+					if _, err := sim.HearJourney(m.To, "journey_leased", yes, long).Fn(world); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
 			stop, done := make(chan struct{}, 1), make(chan error, 1)
 			go func() {
 				done <- run(runtime{World: world, LLMClient: mind, Save: func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
