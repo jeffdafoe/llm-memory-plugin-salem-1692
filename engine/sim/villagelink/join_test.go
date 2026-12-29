@@ -273,25 +273,25 @@ func TestTheFile(t *testing.T) {
 // The coordinator knows our key, and may send it back.
 func TestTheCoordinatorSaysOurKey(t *testing.T) {
 	out := logged(t)
-	o := newOwner(t, wire.Refusal{Refused: "from the future", Message: "x " + key})
+	o := newOwner(t, wire.Refusal{Refused: key, Message: "x " + key})
 	k, _ := NewKey(key)
 	l, _ := quick(salemIn(t.TempDir()))
 	start(t, l)
 	must(t, l.Join(t.Context(), o.url, k))
 	s := until(t, l, "the refusal", func(s Status) bool { return s.LastFailure != nil })
-	if text := fmt.Sprintf("%+v", s.LastFailure) + out(); strings.Contains(text, key) || !strings.Contains(text, "(key)") {
+	if text := fmt.Sprintf("%+v", s.LastFailure) + out(); strings.Contains(text, key[:20]) || !strings.Contains(text, "(key)") {
 		t.Errorf("the key is in %s", text)
 	}
 	o.mu.Lock()
 	o.answer, o.talk = wire.Refusal{}, func(ctx context.Context, conn *websocket.Conn) {
 		list := roads()
-		list.Insane = &wire.Refusal{Refused: "x", Message: key}
+		list.Insane = &wire.Refusal{Refused: key, Message: key}
 		say(t, conn, list)
 		silent(ctx, conn)
 	}
 	o.mu.Unlock()
 	s = until(t, l, "the reason", func(s Status) bool { return s.Insane != nil })
-	if strings.Contains(fmt.Sprintf("%+v", *s.Insane)+out(), key) {
+	if strings.Contains(fmt.Sprintf("%+v", *s.Insane)+out(), key[:20]) {
 		t.Error("the key is in the reason or in the log")
 	}
 }

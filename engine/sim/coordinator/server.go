@@ -64,13 +64,14 @@ func NewServer(store *Store) *Server {
 }
 
 // CalledAt says where the villages connect to, like wss://world.example.com/link. The proof that a
-// village is at its address is for this host name only (wire.Proof). Call it before Serve.
+// village is at its address is for this host name only (wire.Proof), so a village must join with
+// it and with no other name of the same server. Call it before Serve.
 func (s *Server) CalledAt(address string) error {
 	u, err := url.Parse(address)
 	if err != nil || u.Host == "" {
 		return errors.New("the address of the coordinator must be like wss://world.example.com/link")
 	}
-	s.host = strings.ToLower(u.Host)
+	s.host = strings.ToLower(strings.TrimSuffix(u.Host, ":443"))
 	return nil
 }
 

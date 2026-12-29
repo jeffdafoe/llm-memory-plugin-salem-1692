@@ -120,7 +120,7 @@ func coordinatorWords(m villagelink.Membership, status villagelink.Status, villa
 	case wire.Unreachable:
 		return host + " cannot reach this village at its address, so players could not either. It looks again by itself."
 	case wire.AnotherVillage:
-		return host + " found something else at the address of this village. It looks again by itself."
+		return host + " looked at the address of this village and did not find it there. Is " + host + " the name that its owner gave you? It looks again by itself."
 	case wire.NameTaken:
 		return "Another village at " + host + " is called " + village + " already. Give this village another name, and it asks again by itself."
 	case wire.Full:

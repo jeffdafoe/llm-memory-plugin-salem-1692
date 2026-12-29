@@ -182,7 +182,7 @@ func TestCoordinatorWords(t *testing.T) {
 		{"waiting", villagelink.Membership{State: villagelink.Asking}, failed(wire.Waiting), "Send them this code"},
 		{"checking", villagelink.Membership{State: villagelink.Asking}, failed(wire.Checking), "is looking whether"},
 		{"unreachable", villagelink.Membership{State: villagelink.Asking}, failed(wire.Unreachable), "cannot reach this village"},
-		{"another village", villagelink.Membership{State: villagelink.Asking}, failed(wire.AnotherVillage), "something else at the address"},
+		{"another village", villagelink.Membership{State: villagelink.Asking}, failed(wire.AnotherVillage), "did not find it there"},
 		{"name taken", villagelink.Membership{State: villagelink.Asking}, failed(wire.NameTaken), "is called Salem already"},
 		{"full", villagelink.Membership{State: villagelink.Asking}, failed(wire.Full), "Too many villages"},
 		{"in use", villagelink.Membership{State: villagelink.Joined}, failed(wire.InUse), "a copy of this server"},
