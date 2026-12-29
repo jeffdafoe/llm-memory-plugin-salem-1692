@@ -179,6 +179,11 @@ func (e *roadEnd) shut(known map[string]KnownVillage) bool {
 	return !e.any(func(id string) bool { return known[id].Open })
 }
 
+// neverOpen: there is no road yet to any of them.
+func (e *roadEnd) neverOpen(known map[string]KnownVillage) bool {
+	return !e.any(func(id string) bool { v, ok := known[id]; return ok && !v.NoRoad })
+}
+
 func (e *roadEnd) any(is func(villageID string) bool) bool {
 	return slices.ContainsFunc(e.signs, func(o *VillageObject) bool { return slices.ContainsFunc(o.LeadsTo, is) })
 }
@@ -337,6 +342,14 @@ func (g *roadGround) closes(l roadLine, end *roadEnd, open map[TilePos]bool) (be
 	return behind, true
 }
 
+// shut takes a line that is closed out of the ground, so that the next one is judged with it:
+// each of two lines alone can leave the village whole, and both together part it.
+func (g *roadGround) shut(l roadLine) {
+	for _, p := range l.tiles() {
+		g.grid.cost[g.grid.Index(p.X, p.Y)] = 0
+	}
+}
+
 // near is the tiles beside a line from which one comes out of the village.
 func (g *roadGround) near(l roadLine, behind map[TilePos]bool) []TilePos {
 	on := l.tiles()
@@ -407,6 +420,20 @@ type closedRoad struct {
 	behind map[TilePos]bool
 }
 
+// closes reports whether what lies there closes this road end too: two signs at one road can
+// be two ends, if the road is parted at the edge.
+func (c closedRoad) closes(e *roadEnd) bool {
+	return c.behind[e.tiles[0]] || slices.Contains(c.line.tiles(), e.tiles[0])
+}
+
+// closedAlready is the road that is closed by the same thing as e, or nil.
+func closedAlready(closed map[*roadEnd]closedRoad, ends []*roadEnd, e *roadEnd) *roadEnd {
+	if i := slices.IndexFunc(ends, func(other *roadEnd) bool { c, ok := closed[other]; return ok && c.closes(e) }); i >= 0 {
+		return ends[i]
+	}
+	return nil
+}
+
 // matchRoadBlockages finds for each closed road the blockage that closes it. bare has the
 // closed roads that none closes, left the blockages that close none.
 func (w *World) matchRoadBlockages() (ground *roadGround, ends []*roadEnd, open map[TilePos]bool, closed map[*roadEnd]closedRoad, bare []*roadEnd, left []*VillageObject) {
@@ -440,13 +467,18 @@ func (w *World) matchRoadBlockages() (ground *roadGround, ends []*roadEnd, open 
 	}
 	used := map[VillageObjectID]bool{}
 	bare = slices.DeleteFunc(bare, func(e *roadEnd) bool {
+		if other := closedAlready(closed, ends, e); other != nil {
+			closed[e] = closed[other]
+			return true
+		}
 		for _, o := range left {
-			if w.Assets[o.AssetID] == nil {
-				continue
+			if w.Assets[o.AssetID] == nil || o.RoadBlockage() == RoadGrowth && !e.neverOpen(w.KnownVillages) {
+				continue // growth has no place on a road that was used, as when its sign leads elsewhere now
 			}
 			if behind, ok := ground.closes(lineOf(o), e, open); ok {
 				used[o.ID] = true
 				closed[e] = closedRoad{line: lineOf(o), kind: o.RoadBlockage(), behind: behind}
+				ground.shut(lineOf(o))
 				return true
 			}
 		}
@@ -484,7 +516,7 @@ func (w *World) loadBlockedRoads() {
 // MUST be called from inside a Command.Fn.
 func (w *World) settleRoadBlockages(now time.Time) {
 	ground, ends, open, closed, bare, left := w.matchRoadBlockages()
-	// What lies on a road that has opened goes, and no other road gets it.
+	// What lies on a road that has opened.
 	var over []*VillageObject
 	left = slices.DeleteFunc(left, func(o *VillageObject) bool {
 		opened := slices.ContainsFunc(ends, func(e *roadEnd) bool {
@@ -500,28 +532,27 @@ func (w *World) settleRoadBlockages(now time.Time) {
 		return opened
 	})
 	for _, e := range bare {
+		if other := closedAlready(closed, ends, e); other != nil {
+			closed[e] = closed[other]
+			continue
+		}
 		line, behind, ok := ground.place(e, open)
 		if !ok {
 			continue // the owner reads why (Snapshot.RoadCannotClose)
 		}
-		// Two signs at one road can still be two ends, if the road is parted at the edge. What
-		// was put down for the first closes the second as well.
-		if i := slices.IndexFunc(ends, func(other *roadEnd) bool { return closed[other].behind[e.tiles[0]] }); i >= 0 {
-			closed[e] = closed[ends[i]]
-			continue
-		}
-		kind := RoadBlockKind("")
-		// What lay on the road stays the same when it only has to lie somewhere else.
-		if i := nearestBlockage(left, line.anchor()); i >= 0 {
-			kind = left[i].RoadBlockage()
-			w.removeRoadBlockage(left[i], now)
-			left = slices.Delete(left, i, i+1)
-		} else {
-			kind = newRoadBlockKind(e, w.KnownVillages, SnowTierNow(w), rand.Float64())
+		kind := newRoadBlockKind(e, w.KnownVillages, SnowTierNow(w), rand.Float64())
+		// What lay at this sign at the last beat stays the same when it only has to lie
+		// somewhere else, on this road or on the one where the sign stands now.
+		for _, sign := range e.signs {
+			if was := w.BlockedRoads[sign.ID]; was != "" && (was != RoadGrowth || kind == RoadGrowth) {
+				kind = was
+				break
+			}
 		}
 		if !w.placeRoadBlockage(line, kind, now) {
 			continue
 		}
+		ground.shut(line)
 		w.removeStumps(line, behind, now)
 		closed[e] = closedRoad{line: line, kind: kind, behind: behind}
 		log.Printf("sim/roads: %s lies on the %s now, at tile (%d,%d), %d wide", kind, e.signs[0].DisplayName, line.First.X, line.First.Y, line.Width)
@@ -540,21 +571,10 @@ func (w *World) settleRoadBlockages(now time.Time) {
 	w.bringToNearSide(ground, closed, now)
 }
 
-// nearestBlockage is the one that lay on the same road most likely, or -1.
-func nearestBlockage(left []*VillageObject, to TilePos) int {
-	best := -1
-	for i, o := range left {
-		if best < 0 || o.Pos.Tile().Chebyshev(to) < left[best].Pos.Tile().Chebyshev(to) {
-			best = i
-		}
-	}
-	return best
-}
-
 // newRoadBlockKind chooses what lies on a road that closes now. roll is from 0 to 1.
 func newRoadBlockKind(e *roadEnd, known map[string]KnownVillage, snow SnowTier, roll float64) RoadBlockKind {
 	switch {
-	case !e.any(func(id string) bool { v, ok := known[id]; return ok && !v.NoRoad }):
+	case e.neverOpen(known):
 		return RoadGrowth
 	case snow == SnowTierLight || snow == SnowTierDeep:
 		return RoadSnowdrift

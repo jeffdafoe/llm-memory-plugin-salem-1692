@@ -692,6 +692,106 @@ func TestOneRoadOpensAndAnotherCloses(t *testing.T) {
 	})
 }
 
+// Two ways join the two halves of a village, and each is closed at a place that also closes a
+// road out. One alone leaves the village whole, both together would part it.
+func TestTwoClosedRoadsDoNotPartTheVillage(t *testing.T) {
+	w := blockWorld(t)
+	land := w.Terrain.Where()
+	row := land.Y + 30
+	for y := land.Y; y < land.Y+land.H; y++ {
+		for x := land.X; x < land.X+land.W; x++ {
+			tile := TerrainThickWoods
+			inside := func(x0, x1, y0, y1 int) bool { return x >= x0 && x <= x1 && y >= y0 && y <= y1 }
+			switch {
+			case y > row, inside(2, 20, row-20, row-8): // the two halves
+				tile = TerrainLightGrass
+			case inside(2, 2, row-7, row), inside(20, 20, row-7, row): // the two ways
+				tile = TerrainLightGrass
+			case inside(-3, 0, land.Y, row-1), inside(22, 25, land.Y, row-1), inside(0, 1, row, row), inside(21, 22, row, row):
+				tile = TerrainDirt // the two roads, too wide to be closed but where they meet the ways
+			}
+			paint(w, x, y, tile)
+		}
+	}
+	w.VillageObjects["post1"].Pos = TilePos{X: -5, Y: land.Y + 3}.Center()
+	w.VillageObjects["post2"].Pos = TilePos{X: 27, Y: land.Y + 3}.Center()
+	w.VillageObjects["post1"].LeadsTo, w.VillageObjects["post2"].LeadsTo = []string{beverlyID}, []string{ipswichID}
+	w.KnownVillages = map[string]KnownVillage{beverlyID: {Name: "Beverly"}, ipswichID: {Name: "Ipswich"}}
+	for beat := range 2 { // the second beat judges what lies there already
+		w.settleRoadBlockages(time.Now())
+		if got := lies(w); len(got) != 1 || !strings.HasSuffix(got[0], fmt.Sprintf(" 0,%d 3 wide", row)) || !wayOut(t, w, TilePos{X: 10, Y: row - 10}) {
+			t.Errorf("beat %d: on the roads lies %q", beat, got)
+		}
+	}
+}
+
+// A road that is parted at the edge by a strip of grass is two ends, and one thing closes both.
+func TestOneThingClosesAPartedRoad(t *testing.T) {
+	w := blockWorld(t)
+	land := w.Terrain.Where()
+	for y := land.Y; y < land.Y+9; y++ {
+		for x := -6; x < 9; x++ {
+			paint(w, x, y, TerrainLightGrass)
+		}
+	}
+	for x := -6; x < 9; x++ {
+		switch x {
+		case 0, 2:
+			paint(w, x, land.Y, TerrainDirt)
+		case 1:
+		default:
+			paint(w, x, land.Y, TerrainThickWoods)
+		}
+	}
+	w.VillageObjects["post1"].Pos = TilePos{X: -2, Y: land.Y + 4}.Center()
+	w.VillageObjects["post2"].Pos = TilePos{X: 4, Y: land.Y + 4}.Center()
+	w.VillageObjects["post1"].LeadsTo, w.VillageObjects["post2"].LeadsTo = []string{beverlyID}, []string{ipswichID}
+	w.KnownVillages = map[string]KnownVillage{beverlyID: {Name: "Beverly"}, ipswichID: {Name: "Ipswich"}}
+	for beat := range 2 {
+		w.settleRoadBlockages(time.Now())
+		if got := lies(w); len(got) != 1 || !strings.HasSuffix(got[0], fmt.Sprintf(" 0,%d 3 wide", land.Y)) || len(w.BlockedRoads) != 2 {
+			t.Errorf("beat %d: on the roads lies %q, %v", beat, got, w.BlockedRoads)
+		}
+	}
+}
+
+// The sign of a road that was never open is taken away in the moment in which another road
+// closes: that one does not get the growth.
+func TestGrowthStaysWithItsSign(t *testing.T) {
+	w := blockWorld(t)
+	w.Settings.SnowTierDusting, w.Settings.SnowTierLight, w.Settings.SnowTierDeep = 1, 20, 60
+	w.Environment.SnowCoverX100 = 50 * 100
+	w.VillageObjects["post1"].LeadsTo, w.VillageObjects["post2"].LeadsTo = []string{beverlyID}, []string{ipswichID}
+	w.KnownVillages = map[string]KnownVillage{beverlyID: {Name: "Beverly", NoRoad: true}, ipswichID: {Name: "Ipswich", Open: true}}
+	w.settleRoadBlockages(time.Now())
+	if w.BlockedRoads["post1"] != RoadGrowth {
+		t.Fatal(w.BlockedRoads)
+	}
+	awayDo(t, w, DeleteVillageObject("post1"))
+	w.KnownVillages = map[string]KnownVillage{beverlyID: {Name: "Beverly", NoRoad: true}, ipswichID: {Name: "Ipswich"}}
+	w.settleRoadBlockages(time.Now())
+	if got := lies(w); len(got) != 1 || w.BlockedRoads["post2"] != RoadSnowdrift {
+		t.Errorf("on the roads lies %q, %v", got, w.BlockedRoads)
+	}
+	// A sign that led to a village without a road leads to one with a closed road now.
+	w.VillageObjects["post2"].LeadsTo = []string{beverlyID}
+	w.BlockedRoads = nil
+	for _, o := range w.VillageObjects {
+		if o.RoadBlockage() != "" {
+			w.removeRoadBlockage(o, time.Now())
+		}
+	}
+	w.settleRoadBlockages(time.Now())
+	if w.BlockedRoads["post2"] != RoadGrowth {
+		t.Error(w.BlockedRoads)
+	}
+	w.VillageObjects["post2"].LeadsTo = []string{ipswichID}
+	w.settleRoadBlockages(time.Now())
+	if got := lies(w); len(got) != 1 || w.BlockedRoads["post2"] != RoadSnowdrift {
+		t.Errorf("led elsewhere: %q, %v", got, w.BlockedRoads)
+	}
+}
+
 // Nobody but the engine changes one.
 func TestTheOwnerCannotTouchABlockage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
