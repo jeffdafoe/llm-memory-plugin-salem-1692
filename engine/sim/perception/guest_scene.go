@@ -65,6 +65,21 @@ func buildGuestScene(snap *sim.Snapshot, id sim.ActorID, a *sim.ActorSnapshot) *
 	return v
 }
 
+// guestPaceAsOfNow makes the line of his wake agree with the scene below it. The caller's
+// list is not changed.
+func guestPaceAsOfNow(warrants []sim.WarrantMeta, v *GuestSceneView) []sim.WarrantMeta {
+	if v == nil || !v.Going {
+		return warrants
+	}
+	out := slices.Clone(warrants)
+	for i := range out {
+		if _, ok := out[i].Reason.(sim.GuestPaceWarrantReason); ok {
+			out[i].Reason = sim.GuestPaceWarrantReason{GoingHome: true}
+		}
+	}
+	return out
+}
+
 // guestDay numbers the dates of the village, as guestLeavesOn counts them.
 func guestDay(snap *sim.Snapshot, at time.Time) int {
 	loc := snap.VillageLocation

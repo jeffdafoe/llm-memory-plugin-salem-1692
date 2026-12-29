@@ -73,15 +73,15 @@ func TestGuestForHire(t *testing.T) {
 		change          func(*Actor)
 		refused         string // "" when the offer stands
 	}{
-		"the day he comes":                    {2, 240, at(29, 17, 0), LaborStartNow, nil, "taken on as a worker"},
-		"one night, the morning after":        {1, 240, at(30, 9, 0), LaborStartNow, nil, "taken on as a worker"},
+		"the day he comes":                    {2, 240, at(29, 17, 0), LaborStartNow, nil, "only passing through"},
+		"one night, the morning after":        {1, 240, at(30, 9, 0), LaborStartNow, nil, "only passing through"},
 		"his free day":                        {2, 480, at(30, 9, 0), LaborStartNow, nil, ""},
 		"his free day, shop not open yet":     {2, 480, at(30, 8, 0), LaborStartNextOpening, nil, ""},
 		"for the morning on which he goes":    {2, 240, at(30, 12, 0), LaborStartNextOpening, nil, "tomorrow at 7 in the morning"},
 		"for the next of two free days":       {3, 240, at(30, 12, 0), LaborStartNextOpening, nil, ""},
 		"late, done by the morning":           {2, 420, at(30, 23, 30), LaborStartNow, nil, ""},
 		"late, a minute into the morning":     {2, 421, at(30, 23, 30), LaborStartNow, nil, "tomorrow at 7 in the morning"},
-		"the morning on which he goes":        {2, 240, at(31, 9, 0), LaborStartNow, nil, "taken on as a worker"},
+		"the morning on which he goes":        {2, 240, at(31, 9, 0), LaborStartNow, nil, "only passing through"},
 		"a guest whom a player leads":         {2, 240, at(30, 9, 0), LaborStartNow, func(a *Actor) { a.Kind = KindPC }, "taken on as a worker"},
 		"a villager who is not for hire":      {2, 240, at(30, 9, 0), LaborStartNow, func(a *Actor) { a.Guest = nil }, "taken on as a worker"},
 		"a villager who is, for tomorrow too": {2, 240, at(30, 12, 0), LaborStartNextOpening, func(a *Actor) { a.Guest, a.Attributes = nil, map[string][]byte{AttrWorker: nil} }, ""},
@@ -126,7 +126,6 @@ func TestGuestForHire_IsNoWorker(t *testing.T) {
 // again as soon as something changes that he could wait for.
 func TestGuestPaceSlowsDown(t *testing.T) {
 	free := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
-	goingHome := 0  // turns that say that his last morning has come
 	silent := false // his mind at home does not answer
 	// run counts the turns of three hours.
 	run := func(change func(w *World, a *Actor, now time.Time)) (turns []time.Duration) {
@@ -140,9 +139,6 @@ func TestGuestPaceSlowsDown(t *testing.T) {
 		w.Subscribe(SubscriberFunc(func(_ *World, evt Event) {
 			if e, ok := evt.(*ReactorTickDue); ok && e.ActorID == a.ID {
 				turns = append(turns, e.EmittedAt.Sub(free))
-				if slices.ContainsFunc(e.Warrants, func(m WarrantMeta) bool { return m.Reason == GuestPaceWarrantReason{GoingHome: true} }) {
-					goingHome++
-				}
 			}
 		}))
 		for now := free; now.Before(free.Add(3 * time.Hour)); now = now.Add(15 * time.Second) {
@@ -177,18 +173,14 @@ func TestGuestPaceSlowsDown(t *testing.T) {
 		t.Errorf("the Tavern opens at %v, and his turns are at %v", opens, open)
 	}
 
-	if goingHome != 0 {
-		t.Errorf("%d turns on his free day say that he goes home", goingHome)
-	}
-
 	// He stands awake before dawn, and his pace is at its slowest when his last morning comes.
 	free = time.Date(2026, 12, 31, 4, 40, 0, 0, time.UTC)
 	morning := 2*time.Hour + 20*time.Minute
 	last := run(func(*World, *Actor, time.Time) {})
 	if !slices.ContainsFunc(last, func(at time.Duration) bool {
 		return at >= morning && at < morning+DefaultVisitorPaceInterval+time.Minute
-	}) || goingHome == 0 {
-		t.Errorf("dawn is at %v, and his turns are at %v, %d of them about the way home", morning, last, goingHome)
+	}) {
+		t.Errorf("dawn is at %v, and his turns are at %v", morning, last)
 	}
 	free = time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
 

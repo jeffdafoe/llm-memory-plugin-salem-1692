@@ -149,9 +149,7 @@ func init() {
 		perceptionScenarios = append(perceptionScenarios, perceptionScenario{
 			name: name, summary: "LLM-1547: " + c.summary,
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
-				snap := c.snap()
-				going := snap.Actors["guest"].Guest.MeansToLeave(snap.PublishedAt)
-				return snap, "guest", []sim.WarrantMeta{{TriggerActorID: "guest", Reason: sim.GuestPaceWarrantReason{GoingHome: going}}}
+				return c.snap(), "guest", []sim.WarrantMeta{{TriggerActorID: "guest", Reason: sim.GuestPaceWarrantReason{}}}
 			},
 		})
 	}

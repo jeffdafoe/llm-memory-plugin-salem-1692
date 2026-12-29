@@ -202,6 +202,9 @@ func SolicitWorkStarting(workerID ActorID, employerName string, reward int, rewa
 			// SolicitWork is exported and tool/test/cascade callers reach the
 			// substrate directly.
 			if !actorForHire(w, worker, at) {
+				if worker.GuestIsVillager() {
+					return nil, errors.New("you are only passing through, and take work for pay on a day that you spend here from morning to evening.")
+				}
 				return nil, errors.New(
 					"you aren't taken on as a worker — only villagers minded up as workers can offer their labor for pay.",
 				)
@@ -547,6 +550,9 @@ func OfferWorkStarting(employerID ActorID, workerName string, reward int, reward
 			// layer only names carriers as targets, and this re-checks the resolved
 			// actor for direct / stale-perception callers.
 			if !actorForHire(w, worker, at) {
+				if worker.GuestIsVillager() {
+					return nil, fmt.Errorf("%s is only passing through, and takes work for pay on a day that they spend here from morning to evening.", worker.DisplayName)
+				}
 				return nil, fmt.Errorf(
 					"%s is not taken on as a worker — only villagers minded up as workers can be hired for odd jobs.",
 					worker.DisplayName,
