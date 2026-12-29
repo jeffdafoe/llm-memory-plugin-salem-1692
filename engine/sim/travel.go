@@ -97,9 +97,13 @@ func standsAtSign(a *Actor, sign *VillageObject) bool {
 
 // travelOffers is where he can choose to go now, by name. nil is nowhere.
 func (w *World) travelOffers(a *Actor, now time.Time) []TravelOffer {
+	// It runs for everybody at each publish. So first what costs nothing: in a village without a
+	// road sign no other village is known, and most people have no such day.
+	if len(w.KnownVillages) == 0 || !mayBeSentAway(a) || !w.thinksOfTravel(a, now) {
+		return nil
+	}
 	signs := w.roadSigns()
-	if len(signs) == 0 || !mayBeSentAway(a) || !w.thinksOfTravel(a, now) || w.travelPlan(a) != nil || !nameForAGuest(a.DisplayName) ||
-		w.staysAtHisPost(a) || w.travelHour(now, travelLeavesBefore) != "" || w.needsWork(a) || anyNeedRedOrWorse(w, a) ||
+	if len(signs) == 0 || w.travelPlan(a) != nil || !nameForAGuest(a.DisplayName) || w.staysAtHisPost(a) || w.travelHour(now, travelLeavesBefore) != "" || w.needsWork(a) || anyNeedRedOrWorse(w, a) ||
 		w.keptFromTravel(a, now) != "" {
 		return nil
 	}
