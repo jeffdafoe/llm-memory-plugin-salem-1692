@@ -103,8 +103,9 @@ func (w *World) travelOffers(a *Actor, now time.Time) []TravelOffer {
 		return nil
 	}
 	signs := w.roadSigns()
-	if len(signs) == 0 || w.travelPlan(a) != nil || !nameForAGuest(a.DisplayName) || w.staysAtHisPost(a) || w.travelHour(now, travelLeavesBefore) != "" || w.needsWork(a) || anyNeedRedOrWorse(w, a) ||
-		w.keptFromTravel(a, now) != "" {
+	if len(signs) == 0 || w.travelPlan(a) != nil || !nameForAGuest(a.DisplayName) ||
+		w.staysAtHisPost(a) || w.needsWork(a) || anyNeedRedOrWorse(w, a) ||
+		w.travelHour(now, travelLeavesBefore) != "" || w.keptFromTravel(a, now) != "" {
 		return nil
 	}
 	var out []TravelOffer
