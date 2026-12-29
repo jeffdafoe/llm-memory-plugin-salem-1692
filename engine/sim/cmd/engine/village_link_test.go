@@ -18,6 +18,7 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/pgtest"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/mem"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/pg"
@@ -43,6 +44,12 @@ type connected struct {
 }
 
 func startVillage(t *testing.T, dsn, url, key string) *connected {
+	t.Helper()
+	return startVillageWith(t, dsn, url, key, &promptReader{kinds: map[string]int{}, spoken: map[string]int{}})
+}
+
+// startVillageWith is startVillage with this model for everybody.
+func startVillageWith(t *testing.T, dsn, url, key string, model llm.Client) *connected {
 	t.Helper()
 	pool, err := pgxpool.New(t.Context(), dsn)
 	if err != nil {
@@ -70,7 +77,7 @@ func startVillage(t *testing.T, dsn, url, key string) *connected {
 	stop, done := make(chan struct{}, 1), make(chan error, 1)
 	go func() {
 		done <- run(runtime{
-			World: world, LLMClient: &promptReader{kinds: map[string]int{}, spoken: map[string]int{}}, VillageLink: e.link,
+			World: world, LLMClient: model, VillageLink: e.link,
 			Save: func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
 				if e.diskFull.Load() {
 					return errors.New("the disk is full")

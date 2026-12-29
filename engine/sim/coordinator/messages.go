@@ -45,6 +45,8 @@ type messageRecord struct {
 	Text   json.RawMessage `json:"text,omitempty"`
 
 	road *road
+	// answered: this is a wire.MindCall, and its answer was here (minds.go).
+	answered bool
 }
 
 // texts says of which road the text is kept.

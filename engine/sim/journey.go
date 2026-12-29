@@ -163,9 +163,10 @@ type journeys struct {
 	unleased map[string]bool      // began in this process, and no journey_leased went out yet
 	there    map[string]bool      // the host has said in this session that he is there
 	recalled map[string]bool
-	terms    map[string]JourneyBody // journey_terms, by village
-	refused  int                    // journeys that the host refused
-	overdue  int                    // journeys that ended without a journey_back
+	terms    map[string]JourneyBody     // journey_terms, by village
+	refused  int                        // journeys that the host refused
+	overdue  int                        // journeys that ended without a journey_back
+	turns    map[ActorID]*travelerTurns // by person, see traveler_mind.go
 
 	// At the host:
 	asks    map[tripKey]map[string]time.Time // when each journey_lease was sent
@@ -174,7 +175,8 @@ type journeys struct {
 	numbers map[tripKey]homeNumbers
 	letIn   []time.Time // when guests came in, of the last 24 hours
 	carries map[tripKey]carried
-	leaving map[tripKey]time.Time // when he goes, wherever he is then
+	leaving map[tripKey]time.Time   // when he goes, wherever he is then
+	silent  map[tripKey]mindSilence // see traveler_mind.go
 }
 
 // saying is one thing that is said again and again.
@@ -193,6 +195,7 @@ func (w *World) journeysNow(now time.Time) *journeys {
 		j.asks, j.leases = map[tripKey]map[string]time.Time{}, map[tripKey]time.Time{}
 		j.waiting, j.numbers = map[tripKey]waitingGuest{}, map[tripKey]homeNumbers{}
 		j.carries, j.leaving = map[tripKey]carried{}, map[tripKey]time.Time{}
+		j.turns, j.silent = map[ActorID]*travelerTurns{}, map[tripKey]mindSilence{}
 	}
 	return j
 }

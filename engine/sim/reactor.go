@@ -1585,12 +1585,17 @@ type TickLane int
 const (
 	TickLaneVillage TickLane = iota
 	TickLanePlayer
+	// TickLaneGuest is for the guests from other villages, who think at home (LLM-1549).
+	TickLaneGuest
 )
 
 // String is the telemetry label for a lane.
 func (l TickLane) String() string {
-	if l == TickLanePlayer {
+	switch l {
+	case TickLanePlayer:
 		return "player"
+	case TickLaneGuest:
+		return "guest"
 	}
 	return "village"
 }
