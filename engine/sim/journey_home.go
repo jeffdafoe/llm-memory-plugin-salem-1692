@@ -52,7 +52,7 @@ func StartJourney(id ActorID, villageID string, coins int, goods []ActorInventor
 				take = append(take, row)
 			}
 		}
-		if _, err := SendAway(id, min(coins, max(0, terms.MaxCoins), w.Settings.JourneyMaxCoins), take, now).Fn(w); err != nil {
+		if _, err := SendAway(id, min(coins, max(0, terms.MaxCoins), w.Settings.JourneyMaxCoins), take, now.UTC()).Fn(w); err != nil {
 			return nil, err
 		}
 		a := w.AwayActors[id]
@@ -173,7 +173,7 @@ func (w *World) comeHome(a *Actor, coins int, pack []AwayGoods, now time.Time) {
 			fits = append(fits, g)
 		}
 	}
-	w.putBackHome(a, coins, fits, t.VillageID, now)
+	w.putBackHome(a, coins, fits, t.VillageID, now.UTC())
 	delete(j.answered, t.ID)
 	delete(j.unleased, t.ID)
 	delete(j.there, t.ID)

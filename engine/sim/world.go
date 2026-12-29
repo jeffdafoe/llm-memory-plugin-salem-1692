@@ -3073,6 +3073,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		snap.Actors[id] = w.publishedActorSnapshot(a, now, ledgerLoopHuddles, commerceHuddles)
 	}
 	snap.Away = awayPeople(w)
+	snap.JourneysRefused, snap.JourneysOverdue = w.journeyCounts()
 	for id, h := range w.Huddles {
 		snap.Huddles[id] = CloneHuddle(h)
 	}

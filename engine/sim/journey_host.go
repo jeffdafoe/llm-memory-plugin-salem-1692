@@ -301,7 +301,7 @@ func (w *World) letIn(key tripKey, b JourneyBody, now time.Time, step *JourneySt
 		}
 	}
 	if err == nil {
-		_, err = GuestArrives(in, now).Fn(w)
+		_, err = GuestArrives(in, now.UTC()).Fn(w)
 	}
 	if err != nil {
 		w.refuseGuest(key, b, err, step)
@@ -355,7 +355,7 @@ func (w *World) tendGuests(now time.Time) {
 // hold takes a guest out of the world, because his home does not say that he may be here. It
 // may have taken him back.
 func (w *World) hold(a *Actor, now time.Time) {
-	takeOutOfTheVillage(w, a, now)
+	takeOutOfTheVillage(w, a, now.UTC())
 	a.Away = &AwayRecord{Status: AwayHeld, Since: now.UTC()}
 	w.AwayActors[a.ID] = a
 	delete(w.journeys.leaving, a.guestKey())
@@ -366,13 +366,13 @@ func (w *World) hold(a *Actor, now time.Time) {
 func (w *World) letGoOn(a *Actor, now time.Time) {
 	delete(w.AwayActors, a.ID)
 	a.Away = nil
-	comeInWhereHeStands(w, a, now)
+	comeInWhereHeStands(w, a, now.UTC())
 	for _, o := range w.LaborLedger {
 		if o != nil && o.State == LaborStateWorking && o.WorkerID == a.ID {
 			a.State, a.LaborID, a.LaboringUntil = StateLaboring, o.ID, clonePtr(o.WorkingUntil)
 		}
 	}
-	requestNoticeTurn(w, a, now)
+	requestNoticeTurn(w, a, now.UTC())
 	log.Printf("sim/journey: %s goes on", a.DisplayName)
 }
 
@@ -389,13 +389,13 @@ func (w *World) callHome(a *Actor, now time.Time) {
 			j.leaving[key] = now
 			return
 		}
-		if _, err := MoveActor(a.ID, NewObjectVisitDestination(sign.ID), true, now).Fn(w); err != nil {
+		if _, err := MoveActor(a.ID, NewObjectVisitDestination(sign.ID), true, now.UTC()).Fn(w); err != nil {
 			log.Printf("sim/journey: %s cannot walk to the road: %v", a.DisplayName, err)
 		}
 	}
 }
 
-// SendGuestHome is the operator's way to end a visit.
+// SendGuestHome is the operator's way to end a visit. He is on his way then, not gone.
 func SendGuestHome(id ActorID, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		a := w.anyActor(id)
@@ -408,7 +408,7 @@ func SendGuestHome(id ActorID, now time.Time) Command {
 		} else {
 			w.callHome(a, now)
 		}
-		return nil, nil
+		return AwayPerson{ID: a.ID, DisplayName: a.DisplayName, Kind: a.Kind, Status: AwayLeft, Since: a.Guest.Since, Guest: a.Guest, CalledHome: true}, nil
 	}}
 }
 
@@ -432,15 +432,7 @@ func RegisterJourneys(w *World) {
 // sendGuestOff ends the visit of a guest who is here or held. settled: his home knows it, and
 // has him already.
 func (w *World) sendGuestOff(a *Actor, settled bool, now time.Time) {
-	if a.isAway(AwayHeld) {
-		// Into the village for this one command, so that he leaves as everybody does and
-		// whoever has an order or a job with him gets what is due.
-		delete(w.AwayActors, a.ID)
-		a.Away = nil
-		w.Actors[a.ID] = a
-		w.outdoorActors[a.ID] = struct{}{}
-	}
-	if _, err := GuestLeaves(a.ID, now).Fn(w); err != nil {
+	if _, err := GuestLeaves(a.ID, now.UTC()).Fn(w); err != nil {
 		log.Printf("sim/journey: %s does not leave: %v", a.DisplayName, err) // he is a guest and here
 		return
 	}

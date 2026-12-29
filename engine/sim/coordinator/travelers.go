@@ -28,6 +28,9 @@ type travels struct {
 	// journeys are those of its own people, for the numbers: key → a player. It is nil until
 	// the first answer after a start of the service. That one only shows who is away already.
 	journeys map[string]bool
+	// run is the engine that said it, and refused and overdue its counts (wire.Travelers).
+	run              string
+	refused, overdue int
 
 	// asked is the connection over which it was asked last, and problem is why there was no
 	// good answer then, or "".
@@ -41,7 +44,20 @@ func keepTravelers(h *hub, l *link, answer any, problem string) {
 	if problem != "" {
 		return // what it said last stays, with its time
 	}
-	said := answer.(wire.Travelers) // from readTravelers
+	said := answer.(wire.Travelers)          // from readTravelers
+	if was := &v.travels; !was.at.IsZero() { // or it is not known what is counted already
+		refused, overdue := said.Refused, said.Overdue
+		if l.report.Run == was.run {
+			refused, overdue = refused-was.refused, overdue-was.overdue
+		}
+		if refused > 0 {
+			h.diary.count(v, numJourneysRefused, refused)
+		}
+		if overdue > 0 {
+			h.diary.count(v, numJourneysOverdue, overdue)
+		}
+	}
+	v.travels.run, v.travels.refused, v.travels.overdue = l.report.Run, said.Refused, said.Overdue
 	now := map[string]bool{}
 	for _, t := range said.Away {
 		if t.Trip != "" {
@@ -79,7 +95,8 @@ func (h *hub) countJourneys(v *village, now map[string]bool) {
 func readTravelers(answer json.RawMessage) (any, bool) {
 	var said wire.Travelers
 	// A list that is missing is not an empty one: it would look as if all were back.
-	if json.Unmarshal(answer, &said) != nil || said.Away == nil || said.Guests == nil {
+	if json.Unmarshal(answer, &said) != nil || said.Away == nil || said.Guests == nil ||
+		min(said.Refused, said.Overdue) < 0 || max(said.Refused, said.Overdue) > 1e6 {
 		return nil, false
 	}
 	for i, list := range [][]wire.Traveler{said.Away, said.Guests} {
@@ -132,6 +149,8 @@ type Journey struct {
 	To           string    `json:"to"`   // where he goes or is, the same
 	Since        time.Time `json:"since,omitzero"`
 	Trip         string    `json:"trip,omitempty"`
+	// Held: he is held still in the other village (wire.Traveler).
+	Held bool `json:"held,omitempty"`
 }
 
 // journeyKey has both villages in it. A village can tell only its own half, so with a false
@@ -195,8 +214,11 @@ func (h *hub) journeys() []Journey {
 			t = both.host
 		}
 		j := Journey{Name: t.Name, Player: t.Player, Since: t.Since, Trip: t.Trip}
-		if j.Since.IsZero() && both.host != nil {
-			j.Since = both.host.Since
+		if both.host != nil {
+			j.Held = both.host.Held
+			if j.Since.IsZero() {
+				j.Since = both.host.Since
+			}
 		}
 		missing := ""
 		for _, end := range []struct {

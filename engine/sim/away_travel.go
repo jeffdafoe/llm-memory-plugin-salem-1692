@@ -192,9 +192,13 @@ func packUp(a *Actor, coins int, take map[ItemKind]int, now time.Time) *AwayReco
 // he was gone: his needs and his batch are as he left them.
 //
 // Somebody who is in another village cannot be here as long as he may be there. Then that
-// village is asked to send him home, and the answer has CalledHome (journey_home.go).
+// village is asked to send him home, and the answer has CalledHome (journey_home.go). A guest
+// from another village is sent to his home.
 func BringBack(id ActorID, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
+		if a := w.anyActor(id); a != nil && a.Guest != nil && !a.isAway(AwayLeft) {
+			return SendGuestHome(id, now).Fn(w)
+		}
 		a := w.AwayActors[id]
 		if a == nil || a.Away == nil || a.Away.Status != AwayTraveling {
 			return nil, ErrNotAway
@@ -221,7 +225,7 @@ func BringBack(id ActorID, now time.Time) Command {
 				return nil, ErrHoldingsOverflow
 			}
 		}
-		w.putBackHome(a, a.Away.Coins, a.Away.Pack, "", now)
+		w.putBackHome(a, a.Away.Coins, a.Away.Pack, "", now.UTC())
 		return person, nil
 	}}
 }
