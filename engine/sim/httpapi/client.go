@@ -70,6 +70,9 @@ type client struct {
 	// loginLoop asks auth about it again while the connection is open.
 	token string
 	auth  Authenticator
+	// guest translates the names in the frames for a guest from another village, and is nil for
+	// everybody else (guest_names.go). Only the write pump uses it.
+	guest *guestReader
 	// login is the verified principal's username (from the token's AuthUser).
 	// The hub refcounts it in connectedLogins so the PC presence heartbeat
 	// (LLM-342) can tell which PCs currently hold a live socket. Empty when the
@@ -146,6 +149,13 @@ func (c *client) writePump() {
 	for msg := range c.send {
 		if c.cause.Load() != nil {
 			break
+		}
+		if c.guest != nil {
+			seen, ok := c.guest.frame(msg)
+			if !ok {
+				continue
+			}
+			msg = seen
 		}
 		// A write that misses its deadline closes the connection, which ends
 		// the read pump too.
