@@ -218,6 +218,9 @@ func BringBack(id ActorID, now time.Time) Command {
 		if a == nil || a.Away == nil || a.Away.Status != AwayTraveling {
 			return nil, ErrNotAway
 		}
+		if !isAgentNPC(a) && a.Away.Trip == nil {
+			return nil, ErrNotAVillager // a player is away on a journey only
+		}
 		person := w.awayPerson(a)
 		if t := a.Away.Trip; t != nil {
 			if !w.mayTakeBack(t, now) {

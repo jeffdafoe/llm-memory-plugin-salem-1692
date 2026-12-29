@@ -77,7 +77,7 @@ func TestGoodsFromTheRoad(t *testing.T) {
 		{Kind: "bread", Qty: 1}, {Kind: "gold", Qty: 1}, {Kind: "hammer", Qty: -1},
 	}, 10, now)
 	if len(over) != 4 { // two loaves, the second bread, the gold, and the hammer below zero
-		t.Errorf("not taken: %q", over)
+		t.Errorf("not taken: %v", over)
 	}
 	if len(pack) != 2 {
 		t.Fatalf("%+v", pack)

@@ -61,7 +61,7 @@ type roadsNow struct {
 
 type roadNow struct {
 	name, session string
-	address       string    // "" when it is not one that a browser may be sent to
+	address       string // "" when it is not one that a browser may be sent to
 	open          bool
 	opened        bool      // it is open, or was since it is in the list: also for a moment between two ticks
 	since         time.Time // open, or impassable, without a break since then

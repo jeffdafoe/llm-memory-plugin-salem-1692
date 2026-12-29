@@ -22,7 +22,7 @@ import (
 //	R3  also the wait: TestARestoredVillageIsRefused there
 //	O3  a player who is away logs in at home: actors_away_integration_test.go (ErrPlayerAway) in package pg
 //	O4  an answer of a model comes too late: away_travel_internal_test.go
-//	O5  two people with one door code: LLM-1552, there is no door code yet
+//	O5  two people with one door code: players_rows_test.go
 
 // quarter is a little more than HomeWait.
 const quarter = sim.HomeWait + time.Minute

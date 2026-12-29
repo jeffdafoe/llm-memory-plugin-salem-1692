@@ -55,6 +55,47 @@ func TestAGuestWhoIsAPlayer(t *testing.T) {
 	}
 }
 
+// A walk to the sign takes a villager home. A player can walk there to read it, and goes only
+// when he says so, or when his home has called him.
+func TestAPlayerAtTheSignStays(t *testing.T) {
+	for what, c := range map[string]struct{ player, called, goes bool }{
+		"a villager":                   {false, false, true},
+		"a player":                     {true, false, false},
+		"a player who was called home": {true, true, true},
+	} {
+		w := guestTown(t)
+		w.Terrain = nil
+		RegisterJourneys(w)
+		w.VillageObjects["sign"] = &VillageObject{ID: "sign", AssetID: "post", Pos: WorldPos{X: 80, Y: 80}, DisplayName: "Salem road", LeadsTo: []string{testSalemID}}
+		w.Assets["post"] = &Asset{ID: "post", Category: "sign"}
+		in := arrival("Salem", "Jeff Cole", homeJohn, 1)
+		if c.player {
+			in.Login = "jeff"
+		}
+		a := w.Actors[awayDo(t, w, GuestArrives(in, awayNow)).(ActorID)]
+		a.Pos = w.VillageObjects["sign"].Pos.Tile()
+		w.journeysNow(awayNow)
+		if c.called {
+			w.journeys.leaving[a.guestKey()] = awayNow.Add(walkHome)
+		}
+		w.emit(&ActorArrived{ActorID: a.ID, FinalPosition: a.Pos, DestObjectID: "sign", At: awayNow})
+		if at, going := w.journeys.leaving[a.guestKey()]; (going && at.Equal(awayNow)) != c.goes {
+			t.Errorf("%s: goes %v", what, going)
+		}
+	}
+}
+
+func TestVillageAddress(t *testing.T) {
+	for raw, ok := range map[string]bool{
+		"https://beverly.example.com": true, "https://beverly.example.com:8443": true, "https://beverly.example.com/": false,
+		"http://beverly.example.com": false, "https://a@beverly.example.com": false, "https://beverly.example.com/#door=x": false, "https://": false, "": false, "beverly.example.com": false, "javascript:alert(1)": false,
+	} {
+		if got := villageAddress(raw); (got == raw && raw != "") != ok || !ok && got != "" {
+			t.Errorf("%q: %q", raw, got)
+		}
+	}
+}
+
 func TestTheLoginOfAGuest(t *testing.T) {
 	for login, ok := range map[string]bool{
 		"jeff": true, "jeff_d-2": true, "j": false, "Jeff": false, "jeff@salem": false, "je ff": false, "jeff\n": false, "2jeff": false, strings.Repeat("j", 32): false,
