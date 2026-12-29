@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -14,8 +15,9 @@ import (
 // later lets a player buy and lay fencing.
 //
 // A fence asset is an ordinary obstacle asset whose STATES are the pieces of a
-// 16x16 fence sheet (one cell = one world tile at object render scale 2.0),
-// each state tagged with the role it plays. Piece selection lives here, not in
+// fence sheet, one piece to a world tile, each state tagged with the role it
+// plays. A cell may be larger than the tile (the zigzag rail fence, whose rails
+// reach over it); see fenceSegmentPos for the anchor it then needs. Piece selection lives here, not in
 // the client: the client sends the two corners of a drag in world pixels, the
 // engine floors them to tiles, lays the ring, picks each tile's piece from its
 // NEIGHBOURS (LLM-638 — so runs connect: a line drawn onto the end of another
@@ -49,6 +51,21 @@ const (
 	TagFenceEndRight = "fence-end-right"
 	TagFencePost     = "fence-post" // a lone post: no neighbours
 )
+
+// Fence join tags (LLM-1634): where a run branches off a straight one, named for the side
+// that the branch goes to, and the cross. OPTIONAL: an asset without one shows the
+// straight piece there (fencePieceFor), as the ranch fence does, whose posts look the same
+// with a side run or without.
+const (
+	TagFenceTeeN  = "fence-tee-n"
+	TagFenceTeeE  = "fence-tee-e"
+	TagFenceTeeS  = "fence-tee-s"
+	TagFenceTeeW  = "fence-tee-w"
+	TagFenceCross = "fence-cross"
+)
+
+// fenceJoinTags lists the optional tags.
+var fenceJoinTags = []string{TagFenceTeeN, TagFenceTeeE, TagFenceTeeS, TagFenceTeeW, TagFenceCross}
 
 // fencePieceTags is the full vocabulary a fence asset must carry. With pieces
 // chosen by neighbourhood any tag can be needed by any run, so the asset is
@@ -114,12 +131,13 @@ func (e *FenceTileBlocked) Unwrap() error { return ErrFenceTileBlocked }
 // fencePieceFor is THE piece predicate: which tag a fence tile takes given
 // which of its four edge neighbours are fence (same asset). Corners, ends and
 // mids all derive from it; a lone run yields exactly the vocabulary a
-// rectangle or line would be drawn with by hand. The sheet has no T or cross
-// art, so three or four neighbours fall back to the straight piece — E+W
-// present reads as a post with rails both sides (`h`), N+S with one side as a
-// plain post (`v`); the rails of the side neighbour run into the post, which is
-// what a top-down junction looks like anyway. Pure; the client preview mirrors
-// it (editor.gd _fence_piece_for, pinned by tests/fence_run_test.gd).
+// rectangle or line would be drawn with by hand. Three or four neighbours give
+// the straight piece — E+W present reads as a post with rails both sides (`h`),
+// N+S with one side as a plain post (`v`); the rails of the side neighbour run
+// into the post, which is what a top-down junction looks like anyway. An asset
+// with art of its own for a join shows that instead (fenceJoinFor). Pure; the
+// client preview mirrors it (editor.gd _fence_piece_for, pinned by
+// tests/fence_run_test.gd).
 func fencePieceFor(n, e, s, w bool) string {
 	switch {
 	case e && w:
@@ -144,6 +162,25 @@ func fencePieceFor(n, e, s, w bool) string {
 		return TagFenceVBottom
 	default:
 		return TagFencePost
+	}
+}
+
+// fenceJoinFor is the optional tag of a tile with three or four neighbours, and
+// "" with fewer. The client mirrors it too (editor.gd _fence_join_for).
+func fenceJoinFor(n, e, s, w bool) string {
+	switch {
+	case n && e && s && w:
+		return TagFenceCross
+	case n && e && w:
+		return TagFenceTeeN
+	case n && e && s:
+		return TagFenceTeeE
+	case e && s && w:
+		return TagFenceTeeS
+	case n && s && w:
+		return TagFenceTeeW
+	default:
+		return ""
 	}
 }
 
@@ -199,9 +236,11 @@ func fenceRunTiles(a, b TilePos) []TilePos {
 	return out
 }
 
-// fenceSegmentPos is where a segment's anchor goes so the 16x16 piece, drawn at
-// render scale 2.0 with the asset's anchor, fills its tile exactly: the tile's
-// world-pixel origin plus the anchor fraction of a tile. With the standing
+// fenceSegmentPos is where a segment's anchor goes so a piece of one tile, drawn
+// with the asset's anchor, fills its tile exactly: the tile's world-pixel
+// origin plus the anchor fraction of a tile. A larger cell is laid the same way,
+// so what it reaches over the tile splits by the anchor: with the anchor y at
+// 0.875, 24 px more than a tile are 21 above it and 3 below. With the standing
 // anchor (0.5, 0.85) that is (+16, +27.2), and WorldPos.Tile() floors back to
 // the same tile — which is what the obstacle stamp keys on. An anchor_y of 1.0
 // would land on the next tile's top edge, so the asset is authored below it.
@@ -276,13 +315,39 @@ func fenceAssetTiles(w *World, assetID AssetID) map[TilePos]*VillageObject {
 	return tiles
 }
 
-// fencePieceAt resolves the piece for tile t against the occupied set.
-func fencePieceAt(occupied map[TilePos]*VillageObject, t TilePos) string {
+// fencePieceAt resolves the piece tag for tile t against the occupied set: the
+// join's own tag where the asset has art for it, else the piece.
+func fencePieceAt(asset *Asset, occupied map[TilePos]*VillageObject, t TilePos) string {
 	_, n := occupied[TilePos{X: t.X, Y: t.Y - 1}]
 	_, e := occupied[TilePos{X: t.X + 1, Y: t.Y}]
 	_, s := occupied[TilePos{X: t.X, Y: t.Y + 1}]
 	_, w := occupied[TilePos{X: t.X - 1, Y: t.Y}]
+	if join := fenceJoinFor(n, e, s, w); join != "" && asset.StateForTag(join) != nil {
+		return join
+	}
 	return fencePieceFor(n, e, s, w)
+}
+
+// fenceStateAt is the name of the state that the segment on tile t shows: its piece, in the
+// season look that looks asks for (seasonLooksNow) where the asset has one. "" when no state
+// carries the piece.
+func fenceStateAt(asset *Asset, occupied map[TilePos]*VillageObject, t TilePos, looks []string) string {
+	return seasonState(asset, fencePieceAt(asset, occupied, t), looks)
+}
+
+// fencePieceOfState is the piece tag that a state of a fence carries, "" for a state that is
+// no piece (a break). The season sweep keeps a segment on its piece by it (berry_state.go), so
+// on a fence with season art every state must carry exactly one.
+func fencePieceOfState(s *AssetState) string {
+	if s == nil {
+		return ""
+	}
+	for _, tag := range s.Tags {
+		if slices.Contains(fencePieceTags, tag) || slices.Contains(fenceJoinTags, tag) {
+			return tag
+		}
+	}
+	return ""
 }
 
 // fenceNeighbourTiles lists the four edge-adjacent tiles of t.
@@ -299,6 +364,7 @@ func fenceNeighbourTiles(t TilePos) [4]TilePos {
 // fenceAssetCheck). Tiles with no segment are skipped. Returns the ids flipped.
 func refenceTiles(w *World, asset *Asset, occupied map[TilePos]*VillageObject, tiles []TilePos) []VillageObjectID {
 	var flipped []VillageObjectID
+	looks := seasonLooksNow(w, time.Now().UTC())
 	seen := make(map[TilePos]bool, len(tiles))
 	for _, t := range tiles {
 		if seen[t] {
@@ -309,11 +375,11 @@ func refenceTiles(w *World, asset *Asset, occupied map[TilePos]*VillageObject, t
 		if !ok || obj == nil {
 			continue
 		}
-		st := asset.StateForTag(fencePieceAt(occupied, t))
-		if st == nil || obj.CurrentState == st.State {
+		state := fenceStateAt(asset, occupied, t, looks)
+		if state == "" || obj.CurrentState == state {
 			continue
 		}
-		setVillageObjectStateInline(w, obj, st.State)
+		setVillageObjectStateInline(w, obj, state)
 		flipped = append(flipped, obj.ID)
 	}
 	return flipped
@@ -481,9 +547,10 @@ func PlaceFenceRun(assetID AssetID, x1, y1, x2, y2 float64, placedBy string) Com
 			for _, t := range fresh {
 				occupied[t] = nil // reserve the tile; the object lands below
 			}
+			looks := seasonLooksNow(w, now)
 			pieces := make(map[TilePos]string, len(fresh))
 			for _, t := range fresh {
-				pieces[t] = asset.StateForTag(fencePieceAt(occupied, t)).State
+				pieces[t] = fenceStateAt(asset, occupied, t, looks)
 			}
 			objects := make([]*VillageObject, 0, len(fresh))
 			for _, t := range fresh {

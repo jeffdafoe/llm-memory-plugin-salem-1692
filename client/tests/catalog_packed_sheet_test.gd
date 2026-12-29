@@ -212,6 +212,9 @@ const FENCES := {
     "res://assets/trees/ranch-fence.png": Vector2i(736, 32),
     "res://assets/trees/ranch-fence-gate.png": Vector2i(128, 96),
     "res://assets/trees/stone-gate.png": Vector2i(256, 128),
+    # migrations/LLM-1634-rail-fence_up.sql (tools/char-art/railfencepack.py): sixteen joins
+    # of 48x56, the second row with snow.
+    "res://assets/trees/rail-fence.png": Vector2i(768, 112),
 }
 # migrations/LLM-968e-painted-lamps_up.sql (tools/landscape-art/lamps.py): the two
 # lamp posts unlit and lit (96x160 frames), the sign post's one frame, the

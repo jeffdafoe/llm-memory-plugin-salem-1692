@@ -32,9 +32,10 @@ def _rail(f, a, b, tone, snow):
         f[(round(x), round(y))] = CUT
 
 
-def rail_fence(ways, snow=False):
+def legs_of(ways):
+    """Where the rails run, each from joint to joint, on the ground."""
     n, e, s, w = (ways >> k & 1 for k in range(4))
-    legs = []                                                # each from joint to joint, on the ground
+    legs = []
     if n:                                                    # up and down it turns more often, or one would see only edges
         legs += [((CX + 7, CY - 24), (CX - 7, CY - 12)), ((CX - 7, CY - 12), (CX + 4, CY))]
     if s:
@@ -45,6 +46,11 @@ def rail_fence(ways, snow=False):
         legs += [((CX - 1, CY - 2), (35, CY + 3))]
     if not ways:                                             # two that lie across each other
         legs += [((5, CY + 3), (27, CY - 2)), ((5, CY - 2), (27, CY + 3))]
+    return legs
+
+
+def rail_fence(ways, snow=False):
+    legs = legs_of(ways)
     legs.sort(key=lambda leg: leg[0][1] + leg[1][1])
     f = {}
     for k in range(COURSES):                                 # course by course, or nothing lies on anything

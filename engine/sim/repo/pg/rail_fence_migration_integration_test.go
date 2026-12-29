@@ -1,0 +1,109 @@
+package pg
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+)
+
+const railFence = "16340000-0000-4000-8000-000000000001"
+
+// LLM-1634: the engine lays the zigzag rail fence from the catalog of a new install, and each
+// segment shows the picture that joins to the neighbors it has, with snow and without. The
+// sheet has a column for each join: 1 for a neighbor in the north, 2 east, 4 south, 8 west.
+func TestRailFenceMigration_Integration(t *testing.T) {
+	f := newInstall(t)
+	up, down := readMigrationsFile(t, "LLM-1634-rail-fence_up.sql"), readMigrationsFile(t, "LLM-1634-rail-fence_down.sql")
+	execAll(t, f, up) // a rerun changes nothing
+
+	w, err := LoadWorld(t.Context(), NewRepository(f.Pool), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	go w.Run(ctx)
+	do := func(fn func(w *sim.World)) {
+		t.Helper()
+		if _, err := w.Send(sim.Command{Fn: func(w *sim.World) (any, error) { fn(w); return nil, nil }}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	do(func(w *sim.World) { // open ground
+		clear(w.VillageObjects)
+		for i := range w.Terrain.Data {
+			w.Terrain.Data[i] = sim.TerrainLightGrass
+		}
+		w.Settings.SnowTierDusting, w.Settings.SnowTierLight, w.Settings.SnowTierDeep = 1, 20, 60
+	})
+	asset := w.Assets[railFence]
+	if asset == nil || len(asset.States) != 32 {
+		t.Fatalf("the catalog has %+v", asset)
+	}
+
+	for _, tc := range []struct {
+		cover, srcY, x int
+	}{{0, 0, 10}, {45, 56, 30}} {
+		do(func(w *sim.World) { w.Environment.SnowCoverX100 = tc.cover * 100 })
+		at := func(x, y int) sim.TilePos { return sim.TilePos{X: tc.x + x, Y: 10 + y} }
+		// Two pens that share a corner in the middle, and one alone: all sixteen joins.
+		// The two lines through the first pen make its joins of three.
+		for _, run := range [][2]sim.TilePos{
+			{at(0, 0), at(4, 4)}, {at(4, 4), at(6, 6)}, {at(2, 0), at(2, 4)}, {at(0, 2), at(4, 2)},
+			{at(8, 0), at(8, 0)}, {at(10, 0), at(10, 2)}, {at(12, 0), at(14, 0)},
+		} {
+			a, b := run[0].Center(), run[1].Center()
+			if _, err := w.Send(sim.PlaceFenceRun(railFence, a.X, a.Y, b.X, b.Y, "tester")); err != nil {
+				t.Fatalf("%v: %v", run, err)
+			}
+		}
+		do(func(w *sim.World) {
+			segments := map[sim.TilePos]*sim.VillageObject{}
+			for _, o := range w.VillageObjects {
+				if tile := o.Pos.Tile(); tile.X >= tc.x && tile.X < tc.x+20 {
+					segments[tile] = o
+				}
+			}
+			seen := map[int]bool{}
+			for tile, o := range segments {
+				ways := 0
+				for i, d := range []sim.TileOffset{{DY: -1}, {DX: 1}, {DY: 1}, {DX: -1}} {
+					if segments[tile.Add(d)] != nil {
+						ways |= 1 << i
+					}
+				}
+				seen[ways] = true
+				s := asset.FindState(o.CurrentState)
+				if s == nil || s.SrcX != ways*48 || s.SrcY != tc.srcY || s.SrcW != 48 || s.SrcH != 56 || s.Sheet != "res://assets/trees/rail-fence.png" {
+					t.Errorf("snow %d, neighbors %d: %q shows %+v", tc.cover, ways, o.CurrentState, s)
+					continue
+				}
+				// The cell reaches 8 px over the tile's left edge and 21 over its top.
+				left, top := o.Pos.X-asset.AnchorX*float64(s.SrcW), o.Pos.Y-asset.AnchorY*float64(s.SrcH)
+				if origin := tile.Origin(); left != origin.X-8 || top != origin.Y-21 {
+					t.Errorf("the cell of %v lies at %v, %v", tile, left, top)
+				}
+			}
+			if len(seen) != 16 {
+				t.Errorf("snow %d: only %d of the sixteen joins were laid: %v", tc.cover, len(seen), seen)
+			}
+		})
+	}
+
+	// The down refuses while one stands, and takes everything when none does.
+	execAll(t, f, `INSERT INTO village_object (id, asset_id, current_state, x, y) VALUES (gen_random_uuid(), '`+railFence+`', 'h', 16, 28)`)
+	if _, err := f.Pool.Exec(t.Context(), down); err == nil || !strings.Contains(err.Error(), "1 segment(s)") {
+		t.Fatalf("the down with one placed: %v", err)
+	}
+	execAll(t, f, `ROLLBACK`, `DELETE FROM village_object WHERE asset_id = '`+railFence+`'`, down)
+	left := column(t, f, `SELECT state FROM asset_state WHERE asset_id = '`+railFence+`' UNION ALL SELECT name FROM asset WHERE id = '`+railFence+`'`)
+	if len(left) > 0 {
+		t.Errorf("the down leaves %v", left)
+	}
+	execAll(t, f, up)
+	if tags := column(t, f, `SELECT count(*)::text FROM asset_state_tag t JOIN asset_state s ON s.id = t.state_id WHERE s.asset_id = '`+railFence+`'`); tags[0] != "48" {
+		t.Errorf("up again: %s tags, want 48", tags[0])
+	}
+}

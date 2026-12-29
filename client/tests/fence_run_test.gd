@@ -22,7 +22,11 @@ const TESTS := [
     "_test_tiles_geometry",
     "_test_isolated_shapes_resolve_as_drawn",
     "_test_run_onto_existing_segment",
+    "_test_join_matrix",
+    "_test_joins_only_where_the_asset_has_them",
+    "_test_snowy_piece",
     "_test_anchor_pos_fills_tile",
+    "_test_a_larger_cell_lies_on_its_tile",
 ]
 
 var _editor = null
@@ -87,8 +91,8 @@ func _seg(x: int, y: int, tag: String) -> Array:
     return [Vector2i(x, y), tag]
 
 
-func _segments(a: Vector2i, b: Vector2i, existing: Dictionary = {}) -> Array:
-    return _editor._fence_run_segments(a, b, existing)
+func _segments(a: Vector2i, b: Vector2i, existing: Dictionary = {}, joins: Array = []) -> Array:
+    return _editor._fence_run_segments(a, b, existing, joins)
 
 
 ## The engine's TestFencePieceFor matrix, row for row.
@@ -163,6 +167,44 @@ func _test_run_onto_existing_segment() -> void:
     _done()
 
 
+## The engine's TestFenceJoins matrix: all sixteen, by the neighbors' bits (1 north, 2 east,
+## 4 south, 8 west).
+func _test_join_matrix() -> void:
+    var want := {11: "fence-tee-n", 7: "fence-tee-e", 14: "fence-tee-s", 13: "fence-tee-w", 15: "fence-cross"}
+    for ways in 16:
+        _check("join of %d" % ways, _editor._fence_join_for(ways & 1 != 0, ways & 2 != 0, ways & 4 != 0, ways & 8 != 0), want.get(ways, ""))
+    _check("the list has each of them", _editor.FENCE_JOIN_TAGS.size() == want.size() and want.values().all(func(t): return _editor.FENCE_JOIN_TAGS.has(t)), true)
+    _done()
+
+
+## A line drawn across the ends of two others, which leaves one tile between them: a cross.
+func _test_joins_only_where_the_asset_has_them() -> void:
+    var existing := {Vector2i(11, 9): true, Vector2i(11, 11): true, Vector2i(13, 9): true}
+    var a := Vector2i(10, 10)
+    var b := Vector2i(14, 10)
+    _check("with join art", _segments(a, b, existing, _editor.FENCE_JOIN_TAGS),
+        [_seg(10, 10, "fence-end-left"), _seg(11, 10, "fence-cross"), _seg(12, 10, "fence-h"), _seg(13, 10, "fence-tee-n"), _seg(14, 10, "fence-end-right")])
+    _check("without", _segments(a, b, existing),
+        [_seg(10, 10, "fence-end-left"), _seg(11, 10, "fence-h"), _seg(12, 10, "fence-h"), _seg(13, 10, "fence-h"), _seg(14, 10, "fence-end-right")])
+    _done()
+
+
+## The preview takes the piece with snow only in snow, and in either order of the states.
+func _test_snowy_piece() -> void:
+    var catalog = load("res://scripts/catalog.gd").new()
+    var plain := {"state": "h", "tags": ["fence-h"]}
+    var snow := {"state": "winter-snowy-h", "tags": ["fence-h", "season-winter-snowy"]}
+    catalog.assets = {"zigzag": {"states": [plain, snow]}, "turned": {"states": [snow, plain]}, "ranch": {"states": [plain]}}
+    for id in ["zigzag", "turned"]:
+        _check("%s without snow" % id, catalog.get_fence_state(id, "fence-h", false), plain)
+        _check("%s in snow" % id, catalog.get_fence_state(id, "fence-h", true), snow)
+    _check("a fence without snow art, in snow", catalog.get_fence_state("ranch", "fence-h", true), plain)
+    _check("no such piece", catalog.get_fence_state("ranch", "fence-cross", true), null)
+    _check("no such asset", catalog.get_fence_state("gone", "fence-h", true), null)
+    catalog.free()
+    _done()
+
+
 ## The sprite's top-left (anchor position minus anchor fraction × 16px × scale 2)
 ## must be the tile origin, and the position must floor back to the same tile —
 ## the engine stamps the obstacle on floor(pos / 32).
@@ -172,4 +214,13 @@ func _test_anchor_pos_fills_tile() -> void:
     var top_left := pos - Vector2(0.5 * 32.0, 0.85 * 32.0)
     _check("sprite top-left is the tile origin", top_left.is_equal_approx(Vector2(96, 224)), true)
     _check("anchor floors to its own tile", Vector2i(int(floor(pos.x / 32.0)), int(floor(pos.y / 32.0))), Vector2i(3, 7))
+    _done()
+
+
+## The zigzag rail fence (LLM-1634): cells of 48x56 on a tile of 32, 8 px over each side, 21
+## above and 3 below, on whole pixels.
+func _test_a_larger_cell_lies_on_its_tile() -> void:
+    var pos: Vector2 = _editor._fence_tile_anchor_pos(Vector2i(3, 7), {"anchor_x": 0.5, "anchor_y": 0.875})
+    _check("its top-left", pos - Vector2(48 * 0.5, 56 * 0.875), Vector2(96 - 8, 224 - 21))
+    _check("its own tile", Vector2i(int(floor(pos.x / 32.0)), int(floor(pos.y / 32.0))), Vector2i(3, 7))
     _done()
