@@ -104,17 +104,21 @@ func TestIntegration_Journey_Migration(t *testing.T) {
 	v.do(sim.TendJourneys(v.now)) // the engine runs, and an hour later nobody can have him any more
 	v.do(sim.BringBack(awayJohn, v.now.Add(time.Hour)))
 	v.save("he is home")
+	if err := run(down); err == nil || !strings.Contains(err.Error(), "Tobias A of Andover, Tobias B of Andover.") {
+		t.Fatalf("the down, with one guest here and one held: %v", err)
+	}
+	v.do(sim.GuestLeaves(ids["here"], v.now))
+	v.do(sim.GuestLeaves(ids["held"], v.now))
+	v.save("nobody travels")
 	if err := run(down); err != nil {
 		t.Fatal(err)
-	}
-	if n := v.count(`SELECT count(*) FROM actor WHERE presence = 'here' AND guest_trip IS NOT NULL`); n != 2 {
-		t.Errorf("%d guests are here after the down, want the one who was and the one who was held", n)
 	}
 	if err := run(up); err != nil {
 		t.Fatal(err)
 	}
 	v.start()
-	if a := v.w.AwayActors[ids["held"]]; a == nil || a.Away.Status != sim.AwayHeld || a.Coins != 11 {
+	// Nobody knows any more if his home has heard that he has left, so it is told again.
+	if a := v.w.AwayActors[ids["held"]]; a == nil || a.Away.Status != sim.AwayLeft || a.Away.Settled || a.Away.Coins != 11 {
 		t.Errorf("after down and up the guest is %+v", a)
 	}
 	v.save("after down and up")

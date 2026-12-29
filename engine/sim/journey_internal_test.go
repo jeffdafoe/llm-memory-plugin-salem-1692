@@ -87,8 +87,11 @@ func TestGoodsFromTheRoad(t *testing.T) {
 	if b := pack[1]; b.Qty != 10 || b.Worn != nil || b.Bought.Seller != "John Ellis" || !b.Bought.At.Equal(now.Add(-time.Hour)) {
 		t.Errorf("the bread: %+v", b)
 	}
-	endless := make([]JourneyGoods, 100_000)
-	if _, over := w.goodsFromTheRoad(endless, 10, now); len(over) > 10 {
-		t.Errorf("%d lines about a list without end", len(over))
+	long := append(make([]JourneyGoods, 100_000), JourneyGoods{Kind: "bread", Qty: 2})
+	if pack, over := w.goodsFromTheRoad(long, 10, now); len(over) != 10 || len(pack) != 1 {
+		t.Errorf("of a very long list %+v is taken, with %d lines", pack, len(over))
+	}
+	if got := w.goodsForTheRoad([]AwayGoods{{Kind: "hammer", Qty: 5000, Worn: make([]int, 5000)}}); len(got[0].Worn) != maxWornCarried || got[0].Qty != 5000 {
+		t.Errorf("%d hammers with the wear of %d", got[0].Qty, len(got[0].Worn))
 	}
 }

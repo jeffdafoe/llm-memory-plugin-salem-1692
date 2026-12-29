@@ -783,7 +783,7 @@ type WorldSettings struct {
 	VisitorReturnMaxDays int
 
 	// Guests from other villages (LLM-1546, journey_host.go): how many may be here at once,
-	// how many may come in 24 hours, and how many coins and goods of each kind one may bring.
+	// how many times somebody may come in 24 hours, and how many coins and goods of each kind one may bring.
 	// 0 is none.
 	GuestsMaxPresent   int
 	GuestsMaxNewPerDay int

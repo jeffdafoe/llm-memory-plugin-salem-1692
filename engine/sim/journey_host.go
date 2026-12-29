@@ -28,6 +28,10 @@ type waitingGuest struct {
 	since time.Time
 }
 
+// homeNumbers is the numbers of the journey_carries that his home has: of the last one that is
+// saved there, and of the last one that it has heard. The second one is only for counting on.
+type homeNumbers struct{ saved, newest int64 }
+
 // carried is a journey_carries.
 type carried struct {
 	content string // what he had, to see if it is something else now
@@ -113,11 +117,11 @@ func (w *World) sayCarries(saved *Actor, now time.Time, step *JourneyStep) {
 	}
 	last := j.carries[key]
 	if last.content != string(content) {
-		last = carried{content: string(content), number: max(last.number, homeHas) + 1}
+		last = carried{content: string(content), number: max(last.number, homeHas.saved, homeHas.newest) + 1}
 		j.carries[key] = last
 		delete(j.said, saying{journeyCarries, key})
 	}
-	if last.number > homeHas && j.due(journeyCarries, key, sayEvery, now) {
+	if last.number > homeHas.saved && j.due(journeyCarries, key, sayEvery, now) {
 		b.Carries = last.number
 		step.say(key.village, journeyCarries, b)
 	}
@@ -138,7 +142,7 @@ func (w *World) hostHears(from, kind string, b JourneyBody, now time.Time, step 
 		if last, ok := j.leases[key]; !ok || asked.After(last) {
 			j.leases[key] = asked
 		}
-		j.numbers[key] = b.Carries
+		j.numbers[key] = homeNumbers{saved: b.Carries, newest: b.Newest}
 		if waits, ok := j.waiting[key]; ok && a == nil {
 			delete(j.waiting, key)
 			w.letIn(key, waits.body, now, step)
@@ -146,8 +150,9 @@ func (w *World) hostHears(from, kind string, b JourneyBody, now time.Time, step 
 			w.letGoOn(a, now)
 		}
 	case journeyCarried:
-		if j.numbers[key] < b.Carries && b.Carries <= j.carries[key].number {
-			j.numbers[key] = b.Carries
+		if has := j.numbers[key]; has.saved < b.Carries && b.Carries <= j.carries[key].number {
+			has.saved = b.Carries
+			j.numbers[key] = has
 		}
 	case journeyClosed:
 		delete(j.waiting, key)
@@ -204,15 +209,21 @@ func (w *World) hearGuest(a *Actor, key tripKey, b JourneyBody, now time.Time, s
 		w.refuseGuest(key, b, err, now, step)
 		return
 	}
-	if _, waits := j.waiting[key]; !waits && len(j.waiting) >= maxWaitingGuests {
+	wait := 0
+	for other := range j.waiting {
+		if other != key && other.village == key.village {
+			wait++
+		}
+	}
+	if wait >= maxWaitingGuests {
 		return // he is told of again
 	}
 	j.waiting[key] = waitingGuest{b, now}
 	w.askLease(key, now, step)
 }
 
-// maxWaitingGuests is how many can wait for a lease at once, of all villages together.
-const maxWaitingGuests = 100
+// maxWaitingGuests is how many of one village can wait for a lease at once.
+const maxWaitingGuests = 20
 
 // sayForWaiting asks again for the guests who wait, and forgets who has waited too long.
 func (w *World) sayForWaiting(now time.Time, open map[string]bool, step *JourneyStep) {
@@ -231,6 +242,10 @@ type refusal struct{ reason, message string }
 func (r refusal) Error() string { return r.message }
 
 func (w *World) refuseGuest(key tripKey, b JourneyBody, err error, now time.Time, step *JourneyStep) {
+	// He goes home when he hears this, without a wait. So an answer that is still on its way
+	// to an older ask may not let him in any more.
+	delete(w.journeys.waiting, key)
+	delete(w.journeys.asks, key)
 	reason := RefusedNoPerson
 	var why refusal
 	switch {
@@ -269,7 +284,8 @@ func (w *World) arrivalFrom(key tripKey, b JourneyBody, now time.Time) (GuestArr
 }
 
 // roomForGuest reports whether one more guest may come. Everybody who was here in the last
-// day has a row, so a restart does not begin a new day.
+// day has a row, so a restart does not begin a new day. A row has only his last visit, so one
+// person who comes again and again is counted by letIn.
 func (w *World) roomForGuest(id ActorID, now time.Time) error {
 	present, today := 0, 0
 	for other, a := range w.everybody() {
@@ -283,6 +299,9 @@ func (w *World) roomForGuest(id ActorID, now time.Time) error {
 			today++
 		}
 	}
+	j := w.journeysNow(now)
+	j.letIn = slices.DeleteFunc(j.letIn, func(at time.Time) bool { return now.Sub(at) >= 24*time.Hour })
+	today = max(today, len(j.letIn))
 	switch {
 	case present >= w.Settings.GuestsMaxPresent:
 		return refusal{RefusedFull, fmt.Sprintf("%d guests are here", present)}
@@ -313,6 +332,7 @@ func (w *World) letIn(key tripKey, b JourneyBody, now time.Time, step *JourneySt
 		return
 	}
 	needsFromTheRoad(w.Actors[id], b.Needs)
+	w.journeys.letIn = append(w.journeys.letIn, now)
 	w.journeys.save = true
 }
 
@@ -356,7 +376,7 @@ func (w *World) tendGuests(now time.Time) {
 	forget := func(key tripKey) bool { return !known[key] }
 	maps.DeleteFunc(j.asks, func(key tripKey, _ map[string]time.Time) bool { return forget(key) })
 	maps.DeleteFunc(j.leases, func(key tripKey, _ time.Time) bool { return forget(key) })
-	maps.DeleteFunc(j.numbers, func(key tripKey, _ int64) bool { return forget(key) })
+	maps.DeleteFunc(j.numbers, func(key tripKey, _ homeNumbers) bool { return forget(key) })
 	maps.DeleteFunc(j.carries, func(key tripKey, _ carried) bool { return forget(key) })
 	maps.DeleteFunc(j.leaving, func(key tripKey, _ time.Time) bool { return forget(key) })
 	maps.DeleteFunc(j.said, func(s saying, at time.Time) bool { return now.Sub(at) >= time.Hour })

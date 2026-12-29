@@ -68,7 +68,7 @@ const (
 // has some tens of coins, and an invented merchant up to 200.
 const (
 	DefaultGuestsMaxPresent   = 5
-	DefaultGuestsMaxNewPerDay = 10
+	DefaultGuestsMaxNewPerDay = 20
 	DefaultGuestMaxCoins      = 300
 	DefaultGuestMaxGoods      = 40
 	DefaultJourneyMaxCoins    = 500
@@ -117,9 +117,11 @@ type JourneyBody struct {
 	// Ask is a random value of one journey_lease. Its journey_leased has it too, so the host
 	// knows when it asked.
 	Ask string `json:"ask,omitempty"`
-	// Carries is the number of a journey_carries, of the last one that the home has
-	// (journey_leased), or of the last one that it has saved (journey_carried).
+	// Carries is the number of a journey_carries, or of the last one that the home has saved
+	// (journey_leased, journey_carried). Newest is that of the last one that it has heard, so
+	// that the host does not use a number twice (journey_leased).
 	Carries int64 `json:"carries,omitempty"`
+	Newest  int64 `json:"newest,omitempty"`
 	// Reason is why he is refused, one of the Refused words of journey_host.go.
 	Reason string `json:"reason,omitempty"`
 
@@ -169,7 +171,8 @@ type journeys struct {
 	asks    map[tripKey]map[string]time.Time // when each journey_lease was sent
 	leases  map[tripKey]time.Time            // the moment of the newest ask that was answered
 	waiting map[tripKey]waitingGuest
-	numbers map[tripKey]int64 // the last journey_carries that his home has
+	numbers map[tripKey]homeNumbers
+	letIn   []time.Time // when guests came in, of the last 24 hours
 	carries map[tripKey]carried
 	leaving map[tripKey]time.Time // when he goes, wherever he is then
 }
@@ -188,7 +191,7 @@ func (w *World) journeysNow(now time.Time) *journeys {
 		j.answered, j.unleased, j.there = map[string]time.Time{}, map[string]bool{}, map[string]bool{}
 		j.recalled, j.terms = map[string]bool{}, map[string]JourneyBody{}
 		j.asks, j.leases = map[tripKey]map[string]time.Time{}, map[tripKey]time.Time{}
-		j.waiting, j.numbers = map[tripKey]waitingGuest{}, map[tripKey]int64{}
+		j.waiting, j.numbers = map[tripKey]waitingGuest{}, map[tripKey]homeNumbers{}
 		j.carries, j.leaving = map[tripKey]carried{}, map[tripKey]time.Time{}
 	}
 	return j

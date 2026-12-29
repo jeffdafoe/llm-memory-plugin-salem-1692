@@ -28,6 +28,10 @@ type JourneyGoods struct {
 // maxKindsCarried is how many kinds of goods one person can have on the road.
 const maxKindsCarried = 60
 
+// maxWornCarried is of how many of one kind the wear is told. All else in a message has a
+// limit already, and one that is too big for the road could never bring him home.
+const maxWornCarried = 100
+
 // carriedBy is all that a person has with him: in the away record of somebody who is on a
 // journey or has left, else in his own row. a is not changed.
 func carriedBy(a *Actor) (coins int, pack []AwayGoods) {
@@ -56,7 +60,7 @@ func cloneInventory(a *Actor) map[ItemKind]int {
 func (w *World) goodsForTheRoad(pack []AwayGoods) []JourneyGoods {
 	out := make([]JourneyGoods, 0, len(pack))
 	for _, g := range pack {
-		out = append(out, JourneyGoods{Kind: g.Kind, Qty: g.Qty, Worn: g.Worn, Seller: w.nameForTheRoad(g.Bought.Seller), BoughtAt: g.Bought.At})
+		out = append(out, JourneyGoods{Kind: g.Kind, Qty: g.Qty, Worn: g.Worn[:min(len(g.Worn), maxWornCarried)], Seller: w.nameForTheRoad(g.Bought.Seller), BoughtAt: g.Bought.At})
 	}
 	return out
 }
@@ -66,18 +70,20 @@ func (w *World) goodsForTheRoad(pack []AwayGoods) []JourneyGoods {
 func (w *World) goodsFromTheRoad(goods []JourneyGoods, most int, now time.Time) (pack []AwayGoods, over []string) {
 	most = min(most, math.MaxInt16) // the column holds no more
 	seen := map[ItemKind]bool{}
-	for i, g := range goods {
+	no := func(qty int, kind ItemKind) {
+		if len(over) < 10 { // the list can be very long
+			over = append(over, overGoods(qty, kind))
+		}
+	}
+	for _, g := range goods {
 		def := w.ItemKinds[g.Kind]
-		if i >= maxKindsCarried || def == nil || g.Qty <= 0 || seen[g.Kind] {
-			over = append(over, overGoods(g.Qty, g.Kind))
-			if len(over) >= 10 {
-				break // a list without end
-			}
+		if len(pack) >= maxKindsCarried || def == nil || g.Qty <= 0 || seen[g.Kind] {
+			no(g.Qty, g.Kind)
 			continue
 		}
 		seen[g.Kind] = true
 		if g.Qty > most {
-			over = append(over, overGoods(g.Qty-most, g.Kind))
+			no(g.Qty-most, g.Kind)
 			if g.Qty = most; most <= 0 {
 				continue
 			}

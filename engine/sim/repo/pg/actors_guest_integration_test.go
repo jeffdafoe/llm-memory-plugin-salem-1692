@@ -247,6 +247,8 @@ func TestIntegration_Guest_DownMigration(t *testing.T) {
 	if v.start(); v.w.AwayActors[here] == nil || v.w.AwayActors[gone] == nil {
 		t.Fatal("the up, run again, lost a guest")
 	}
+	v.do(sim.GuestLeaves(here, v.now)) // or the first one of these stops
+	v.save("nobody is here as a guest")
 	run("LLM-1546b-journeys_down.sql")
 	run("LLM-1544-guest-names_down.sql")
 	run("LLM-1544-guest-names_up.sql")

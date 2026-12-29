@@ -42,15 +42,20 @@ func newJourneyKeeper(world *sim.World, link *villagelink.Link, saveNow func(con
 	return k
 }
 
+// atItsTurn gives a command the time of the moment in which the world works on it, and not of
+// that in which it was sent. A world that was busy for long would else take an answer that is
+// too old for a good one.
+func atItsTurn(cmd func(now time.Time) sim.Command) sim.Command {
+	return sim.Command{Fn: func(w *sim.World) (any, error) { return cmd(time.Now()).Fn(w) }}
+}
+
 func (k *journeyKeeper) hear(ctx context.Context, m wire.Message) {
-	// The time is taken before the world has its turn, which can be later. For a lease that is
-	// the safe side: it begins no later than the ask, and the home answers no earlier.
-	k.do(ctx, sim.HearJourney(m.From, m.Kind, m.Body, time.Now()))
+	k.do(ctx, atItsTurn(func(now time.Time) sim.Command { return sim.HearJourney(m.From, m.Kind, m.Body, now) }))
 }
 
 // saved must run after each good save.
 func (k *journeyKeeper) saved(ctx context.Context, cp *sim.CheckpointSnapshot) {
-	k.do(ctx, sim.JourneysSaved(cp, time.Now()))
+	k.do(ctx, atItsTurn(func(now time.Time) sim.Command { return sim.JourneysSaved(cp, now) }))
 }
 
 // do runs a command of the journeys and says what it wants to say. What does not go out is
@@ -81,35 +86,40 @@ func (k *journeyKeeper) do(ctx context.Context, cmd sim.Command) {
 	}
 }
 
-// run tends the journeys until ctx ends.
+// run tends the journeys until ctx ends. The saves have a goroutine of their own: one that
+// hangs may not keep a guest here whose lease is over.
 func (k *journeyKeeper) run(ctx context.Context) {
+	var saves sync.WaitGroup
+	saves.Go(func() { k.runSaves(ctx) })
+	defer saves.Wait()
 	ticker := time.NewTicker(sim.JourneyTick)
 	defer ticker.Stop()
-	var last time.Time
-	var again <-chan time.Time // nil, and so never ready, while no save waits for its time
-	save := func() {
-		again, last = nil, time.Now()
-		if err := k.saveNow(ctx); err != nil && ctx.Err() == nil {
-			log.Printf("engine: journeys: the save failed, the next one comes by itself: %v", err)
-		}
-	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 			k.world.BeatJourneys()
-			k.do(ctx, sim.TendJourneys(time.Now()))
+			k.do(ctx, atItsTurn(sim.TendJourneys))
+		}
+	}
+}
+
+// runSaves makes the saves that the journeys ask for.
+func (k *journeyKeeper) runSaves(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
 		case <-k.wake:
-			if wait := savesApart - time.Since(last); wait > 0 {
-				if again == nil {
-					again = time.After(wait)
-				}
-				continue
-			}
-			save()
-		case <-again:
-			save()
+		}
+		if err := k.saveNow(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("engine: journeys: the save failed, the next one comes by itself: %v", err)
+		}
+		select { // whoever wants one meanwhile leaves a value in wake
+		case <-ctx.Done():
+			return
+		case <-time.After(savesApart):
 		}
 	}
 }

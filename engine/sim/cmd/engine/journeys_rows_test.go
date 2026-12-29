@@ -531,6 +531,62 @@ var journeyRows = []struct {
 		j.is("home", "unknown")
 		j.has(50, journeyBought)
 	}},
+	{"X11b he is refused while an older ask is on its way", func(j *journeyTest) {
+		j.goes()
+		j.salem.save()
+		j.deliver() // Beverly asks for the lease
+		for j.waiting() != "journey_leased" {
+			j.deliver()
+		}
+		yes := j.letters
+		j.letters = nil
+		most := j.beverly.w.Settings.GuestsMaxPresent
+		j.beverly.w.Settings.GuestsMaxPresent = 0
+		j.now = j.now.Add(20 * time.Second)
+		j.salem.tick() // he is announced once more, and there is no room now
+		j.deliver()
+		j.beverly.w.Settings.GuestsMaxPresent = most // and now there is
+		no := j.letters
+		j.letters = yes // it was sent before Salem has heard the refusal
+		j.deliver()
+		j.letters = append(j.letters, no...)
+		j.settle()
+		j.is("home", "unknown")
+		j.has(60, journeyAll)
+	}},
+	{"X17 one man comes too often", func(j *journeyTest) {
+		j.beverly.w.Settings.GuestsMaxNewPerDay = 2
+		for range 2 {
+			j.comes()
+			j.leaves()
+			j.settle()
+		}
+		j.goes()
+		j.settle()
+		j.is("home", "left, settled")
+		if j.said["journey_refused"] == 0 {
+			j.t.Error("he is not refused")
+		}
+	}},
+	{"X18 home has heard what he has, and cannot save it", func(j *journeyTest) {
+		j.comes()
+		j.pass(time.Minute, 5*time.Second)
+		j.salem.diskFull = true
+		j.buys()
+		j.beverly.save()
+		j.settle()
+		j.pass(3*time.Minute, 5*time.Second) // with new leases
+		before := j.said["journey_carries"]
+		j.pass(time.Minute, 5*time.Second)
+		if j.said["journey_carries"] == before {
+			j.t.Error("Beverly does not say it again")
+		}
+		j.salem.crash()
+		j.has(60, journeyAll)
+		j.salem.diskFull = false
+		j.settle()
+		j.has(50, journeyBought)
+	}},
 	{"X12 he is called home and walks to the road", func(j *journeyTest) {
 		j.comes()
 		far := j.beverly.person(johnEllis).Pos

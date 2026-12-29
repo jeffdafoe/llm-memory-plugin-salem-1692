@@ -136,7 +136,7 @@ func (w *World) homeHears(from, kind string, b JourneyBody, now time.Time, step 
 		}
 		j.answered[t.ID] = now
 		delete(j.unleased, t.ID)
-		step.say(from, journeyLeased, JourneyBody{Trip: t.ID, Ask: b.Ask, Carries: t.Carries})
+		step.say(from, journeyLeased, JourneyBody{Trip: t.ID, Ask: b.Ask, Carries: saved.Away.Trip.Carries, Newest: t.Carries})
 	case journeyIn:
 		j.there[t.ID] = true
 	case journeyRefused:
