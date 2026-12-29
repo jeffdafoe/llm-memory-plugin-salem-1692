@@ -144,6 +144,8 @@ jobs:
                   persist-credentials: false
 
             - name: Open, update or close the issue
+              # The script is at the top of the repository, not in engine/.
+              working-directory: .
               env:
                   GH_TOKEN: ${{ github.token }}
                   GH_REPO: ${{ github.repository }}
