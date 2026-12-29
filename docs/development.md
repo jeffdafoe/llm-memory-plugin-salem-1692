@@ -39,7 +39,7 @@ go test ./...
 
 `go test -short ./...` leaves out the tests that start PostgreSQL.
 
-GitHub runs the same checks on each pull request, and `go tool govulncheck ./...`, which looks for known vulnerabilities (`.github/workflows/go-tests.yml`).
+GitHub runs the same checks on each pull request, and `go tool govulncheck ./...`, which looks for known vulnerabilities (`.github/workflows/go-tests.yml`). Each night it runs the tests once more with `go test -race`.
 
 ## Client
 

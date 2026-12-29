@@ -17,8 +17,16 @@ name: "Go engine tests"
 # semantics pgxmock cannot check (advisory locks, CHECK constraints, FK CASCADE,
 # ON CONFLICT inference) actually get exercised, so skipping it would leave the
 # most under-tested layer exactly as unverified as it was before this workflow.
+#
+# Pull requests and pushes run the suite plainly. Each night it runs once more on
+# main with Go's race detector, which takes much longer (LLM-1632). To run that on
+# a branch: gh workflow run go-tests.yml --ref <branch>
 
 on:
+    schedule:
+        # 08:23 UTC, 3 or 4 in the morning in the east of the US.
+        - cron: "23 8 * * *"
+    workflow_dispatch:
     push:
         branches: ["main"]
     pull_request:
@@ -102,15 +110,42 @@ jobs:
               # Postgres never actually started, so the tier would silently stop
               # gating while still reporting green.
               #
-              # -race turns on Go's race detector: a test fails when two
-              # goroutines touch the same data with no ordering between them.
-              # The world goroutine publishes snapshots that other goroutines
-              # read, so a slice or map still shared with the live world is a
-              # race (LLM-877, LLM-1046). It sees only what a test really runs.
+              # RACE is -race in the nightly run and in a run by hand. It turns on
+              # Go's race detector: a test fails when two goroutines touch the
+              # same data with no ordering between them. The world goroutine
+              # publishes snapshots that other goroutines read, so a slice or map
+              # still shared with the live world is a race (LLM-877, LLM-1046). It
+              # sees only what a test really runs.
               #
               # -timeout is Go's limit for one package. Its default of 10 minutes
-              # is too close: sim/villagegen has taken up to 525 s here. The job's
-              # own limit (timeout-minutes above) is 10 minutes longer. That gives
-              # Go time to print stack traces for a test that hangs, if its package
-              # starts within the first 10 minutes of the job.
-              run: go test -race -count=1 -timeout 20m ./...
+              # is too close with -race: sim/villagegen has taken up to 525 s here.
+              # The job's own limit (timeout-minutes above) is 10 minutes longer.
+              # That gives Go time to print stack traces for a test that hangs, if
+              # its package starts within the first 10 minutes of the job.
+              env:
+                  RACE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '-race' || '' }}
+              # Without quotes, so that an empty RACE adds no argument.
+              run: go test $RACE -count=1 -timeout 20m ./...
+
+    # Only for the nightly run: nobody watches it, so a red one opens an issue.
+    report-nightly:
+        name: Report the nightly run
+        needs: go-tests
+        if: always() && github.event_name == 'schedule'
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            issues: write
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Open, update or close the issue
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  GH_REPO: ${{ github.repository }}
+                  RESULT: ${{ needs.go-tests.result }}
+              run: bash .github/scripts/nightly-issue.sh "Go engine tests with the race detector" "$RESULT"
