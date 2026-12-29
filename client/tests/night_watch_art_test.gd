@@ -89,6 +89,8 @@ func _everybody_has_every_movement() -> void:
     _has("pot", "smoke", ["south"])
     _has("apple", "fly", ["south"])
     _has("cob", "falls", ["south"])
+    _has("stars", "two", ["south"])
+    _has("stars", "three", ["south"])
     for who in ["corn0", "corn1"]:
         for season in ["spring", "summer", "autumn"]:
             for state in ["", "_shakes", "_gone"]:

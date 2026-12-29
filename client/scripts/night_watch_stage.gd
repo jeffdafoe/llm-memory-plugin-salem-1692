@@ -34,6 +34,8 @@ const CROW_HEIGHT := 24.0
 ## How high over its place an animal takes an apple.
 const MOUTH := {"rabbit": 16.0, "crow": 22.0, "deer": 34.0}
 const THROW_HEIGHT := 14.0
+## The mark of a piece's level, by level.
+const STARS := ["", "two", "three"]
 const SHAKE_TIME := 0.6
 const COB_TIME := 0.8
 
@@ -434,6 +436,9 @@ func _add_pieces(out: Array[Picture]) -> void:
         taken[p.cell] = p.kind
     for p in watch.pieces:
         var foot := _ground(p.pos)
+        if p.level > 0:
+            # On the near edge of its cell. The first level has no mark.
+            _add(out, Art.look("stars", STARS[mini(p.level, STARS.size() - 1)], "south", 0.0), foot + Vector2(0, 7), foot.y + 7.0)
         match p.kind:
             "fence":
                 var ways := 0

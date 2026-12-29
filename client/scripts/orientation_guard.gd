@@ -20,6 +20,9 @@ extends CanvasLayer
 ##      screen" notice (LLM-1532). It then only asks for the lock.
 ##   2. While the screen is held sideways, a cover asks the user to turn it
 ##      upright and swallows every pointer event.
+##
+## A panel that can be used both ways calls let_turn(true) while it is open: no
+## cover, and the lock is for any way of holding it (LLM-1622).
 
 ## Below Toast (128) so an admin failure message still reads over the cover, and
 ## above everything else (login_layer is 10).
@@ -34,6 +37,8 @@ const COLOR_TEXT := Color(0.80, 0.74, 0.62)
 ## device). The flag on window keeps a second autoload instance (a scene reload)
 ## from redefining it. __salemLocked: the lock was given, or there is none to ask
 ## for; leaving full screen ends a lock, so entering it again clears the flag.
+## __salemMayTurn: ask for "any" and not for upright. Not unlock(): the installed app
+## would fall back to its manifest, which says upright.
 const UPRIGHT_SUPPORT_JS := """
 (function () {
     if (window.__salemGoUpright) return;
@@ -55,11 +60,23 @@ const UPRIGHT_SUPPORT_JS := """
             window.__salemLog(source + ': no lock API');
             return Promise.resolve();
         }
-        return screen.orientation.lock('portrait').then(function () {
+        var turn = !!window.__salemMayTurn;
+        return screen.orientation.lock(turn ? 'any' : 'portrait').then(function () {
+            // Changed meanwhile: the later request answers for itself.
+            if (turn !== !!window.__salemMayTurn) return;
             window.__salemLocked = true;
             window.__salemLog(source + ': lock ok');
         });
     }
+    // Outside full screen there is no lock to change; the next tap asks for both.
+    window.__salemLetTurn = function (on) {
+        window.__salemMayTurn = on;
+        window.__salemLocked = false;
+        if (!window.__salemIsFullscreen()) return;
+        lock(on ? 'may turn' : 'upright again').catch(function (e) {
+            window.__salemLog('turn: refused ' + (e && e.name ? e.name : String(e)));
+        });
+    };
     window.__salemGoUpright = function (source) {
         var root = document.documentElement;
         if (busy) return;
@@ -137,6 +154,7 @@ var _enabled := false
 var _phone := false
 var _upright := false
 var _covering := false
+var _may_turn := false
 var _cover: ColorRect = null
 var _touch_text := false
 ## SCREEN_HELD_JS's last answer.
@@ -192,6 +210,18 @@ func is_phone() -> bool:
 func is_upright() -> bool:
     return _upright
 
+## While on, the device may be held either way: for a panel that has a layout for both.
+## Off again, a device held sideways gets the cover, or turns upright by itself where the
+## browser can lock it.
+func let_turn(on: bool) -> void:
+    if on == _may_turn:
+        return
+    _may_turn = on
+    if not _enabled:
+        return
+    JavaScriptBridge.eval("window.__salemLetTurn(%s)" % on)
+    _refresh()
+
 ## The top bar's height as the screen is held now, for the bar itself and for
 ## whatever must stay clear of it. Taller on a touch screen, where text is bigger.
 func top_bar_height() -> float:
@@ -225,8 +255,8 @@ static func is_touch_device(user_agent: String, max_touch_points: int) -> bool:
     return not (user_agent.contains("Windows") or user_agent.contains("CrOS"))
 
 ## The whole decision, kept pure so the headless test can drive it.
-static func should_cover(touch_device: bool, window_size: Vector2i, screen_held: String = "") -> bool:
-    return touch_device and is_sideways(window_size, screen_held)
+static func should_cover(touch_device: bool, window_size: Vector2i, screen_held: String = "", may_turn: bool = false) -> bool:
+    return touch_device and not may_turn and is_sideways(window_size, screen_held)
 
 static func is_pointer_event(event: InputEvent) -> bool:
     return event is InputEventMouse \
@@ -261,7 +291,7 @@ func _apply_base() -> void:
 func _refresh() -> void:
     _probe_screen()
     _apply_base()
-    _apply(should_cover(_enabled, get_window().size, _screen_held))
+    _apply(should_cover(_enabled, get_window().size, _screen_held, _may_turn))
 
 func _apply(covering: bool) -> void:
     _covering = covering
