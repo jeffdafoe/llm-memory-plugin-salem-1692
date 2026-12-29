@@ -51,6 +51,9 @@ const APPLE_SPEED := 7.0
 const EAT_TIME := 0.35
 const EAT_AGAIN := 2.0
 const SCARE_TIME := 1.2
+## A chased animal runs this much faster than it walks. The pictures of it step as much
+## faster (deer.py, BEAT and FLEE), or its feet would slide.
+const FLEE_SPEED := 80.0 / 55.0
 const SCARE_AGAIN := 4.5
 
 const TOUCH := 0.6  # cells from an animal at which a dog or duck has reached it
@@ -703,6 +706,8 @@ func _walk(a: Animal) -> void:
     if a.eat_left > 0.0:
         return
     var speed: float = ANIMALS[a.kind]["speed"] * a.slow
+    if a.scare_left > 0.0:
+        speed *= FLEE_SPEED
     if a.jumping:
         speed = ANIMALS[a.kind]["speed"] * JUMP_SPEED
     var go := speed * STEP
