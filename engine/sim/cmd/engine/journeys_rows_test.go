@@ -50,6 +50,25 @@ var journeyRows = []struct {
 	{"H3 journey_in is lost", func(j *journeyTest) {
 		j.lose["journey_in"] = true
 		j.comes()
+		j.pass(20*time.Second, 5*time.Second)
+		before := j.said["journey_guest"]
+		j.pass(3*time.Minute, 5*time.Second)
+		if n := j.said["journey_guest"] - before; n != 0 {
+			j.t.Errorf("he is announced %d more times, and he is in Beverly's list", n)
+		}
+		j.is("away", "here")
+	}},
+	{"H3b journey_in is lost, and so are the lists", func(j *journeyTest) {
+		j.lose["journey_in"] = true
+		j.goes()
+		for j.atHost() != "here" {
+			if len(j.letters) == 0 {
+				j.salem.save()
+			}
+			j.deliver()
+		}
+		j.lose["journey_lease"] = true
+		j.settle()
 		before := j.said["journey_guest"]
 		j.pass(time.Minute, 5*time.Second)
 		if n := j.said["journey_guest"] - before; n < 3 || n > 5 {
@@ -141,6 +160,7 @@ var journeyRows = []struct {
 		j.buys()
 		j.beverly.save()
 		j.settle()
+		j.salem.save() // as it does each minute, and the restore takes longer
 		j.beverly.restore(backup, quarter)
 		j.is("away", "unknown")
 		j.settle()
@@ -203,13 +223,23 @@ var journeyRows = []struct {
 			{VillageID: j.beverly.id, Name: "Beverly", Open: true, Session: "1"}, {VillageID: lynn, Name: "Lynn", Open: true, Session: "2"},
 		}, true)
 		trip := j.salem.w.AwayActors[j.who].Away.Trip.ID
-		for _, kind := range []string{"journey_lease", "journey_back", "journey_carries", "journey_refused", "journey_in"} {
-			res, err := sim.HearJourney(lynn, kind, []byte(`{"trip":"`+trip+`","coins":999,"carries":999}`), j.now).Fn(j.salem.w)
+		for kind, want := range map[string]string{
+			"journey_back": "journey_closed ", "journey_refused": "journey_closed ", "journey_in": "journey_closed ",
+			"journey_lease": "journey_leased c", "journey_carries": "",
+		} {
+			body := `{"trip":"` + trip + `","coins":999,"ask":"a","here":true,"trips":["` + trip + `"],"goods":[{"trip":"` + trip + `","carries":999,"coins":999}]}`
+			res, err := sim.HearJourney(lynn, kind, []byte(body), j.now).Fn(j.salem.w)
 			if err != nil {
 				j.t.Fatal(err)
 			}
-			if say := res.(sim.JourneyStep).Say; len(say) != 1 || say[0].Kind != "journey_closed" || say[0].To != lynn {
-				j.t.Errorf("Lynn says %s and gets %+v", kind, say)
+			got := ""
+			for _, m := range res.(sim.JourneyStep).Say {
+				if got += m.Kind + " " + m.Body.May; m.To != lynn {
+					j.t.Errorf("%s goes to %s", m.Kind, m.To)
+				}
+			}
+			if got != want {
+				j.t.Errorf("Lynn says %s and gets %q", kind, got)
 			}
 		}
 		j.is("away", "here")
@@ -266,7 +296,7 @@ var journeyRows = []struct {
 		j.settle()
 		j.is("home", "unknown")
 		j.has(60, journeyAll)
-		if j.said["journey_lease"] == 0 || j.said["journey_leased"] != 0 {
+		if j.said["journey_lease"] == 0 || j.said["a yes"] != 0 {
 			j.t.Errorf("said: %v", j.said)
 		}
 	}},
@@ -468,13 +498,13 @@ var journeyRows = []struct {
 			j.t.Fatal("he cannot be taken home")
 		}
 		j.settle()
-		j.lose["journey_closed"] = true
+		j.lose["journey_closed"], j.lose["journey_leased"] = true, true
 		j.roads(true)
 		j.settle()
 		j.goes()
 		j.settle()
 		j.is("away", "held")
-		j.lose["journey_closed"] = false
+		j.lose["journey_closed"], j.lose["journey_leased"] = false, false
 		j.pass(time.Minute, 5*time.Second)
 		j.is("away", "here")
 		j.has(60, journeyAll)
@@ -555,11 +585,13 @@ var journeyRows = []struct {
 		j.settle()
 		newest := map[sim.ItemKind]int{journeyWare: 8, "ale": 9}
 		j.has(40, newest)
-		before := j.said["journey_carried"]
 		j.salem.do(sim.HearJourney(j.beverly.id, old.kind, old.body, j.now))
 		j.has(40, newest)
-		if j.said["journey_carried"] != before+1 {
-			j.t.Error("it gets no answer, so it would come for ever")
+		before := j.said["journey_carries"]
+		j.pass(3*time.Minute, 5*time.Second)
+		j.has(40, newest)
+		if j.said["journey_carries"] != before {
+			j.t.Error("Beverly says again what Salem knows")
 		}
 	}},
 	{"X8 a restored host counts on from the number of the home", func(j *journeyTest) {
@@ -635,6 +667,66 @@ var journeyRows = []struct {
 		j.is("home", "unknown")
 		j.has(60, journeyAll)
 	}},
+	{"X11c the same, and he is announced once more behind the refusal", func(j *journeyTest) {
+		take := func() letter { l := j.letters[0]; j.letters = j.letters[1:]; return l }
+		hear := func(l letter) { j.letters = append([]letter{l}, j.letters...); j.deliver() }
+		j.goes()
+		j.salem.save()
+		guests := []letter{take()}
+		for range 2 {
+			j.now = j.now.Add(20 * time.Second)
+			j.salem.tick()
+			guests = append(guests, take())
+		}
+		hear(guests[0]) // Beverly asks for the lease
+		hear(take())    // and Salem says yes. That is on its way behind the other two
+		yes := take()
+		most := j.beverly.w.Settings.GuestsMaxPresent
+		j.beverly.w.Settings.GuestsMaxPresent = 0
+		hear(guests[1]) // he is refused, and will be home as soon as Salem hears it
+		j.beverly.w.Settings.GuestsMaxPresent = most
+		hear(guests[2]) // now there is room, and he waits
+		hear(yes)
+		j.settle()
+		j.is("home", "unknown")
+		j.has(60, journeyAll)
+	}},
+	{"X23 home hears no goods that the host has not saved", func(j *journeyTest) {
+		j.comes()
+		j.beverly.diskFull = true
+		j.buys()
+		j.pass(3*time.Minute, 5*time.Second) // with lists and their answers
+		j.has(60, journeyAll)
+		j.beverly.crash()
+		j.beverly.diskFull = false
+		j.settle()
+		j.is("away", "here")
+		j.has(60, journeyAll)
+		j.nothingLost()
+	}},
+	{"X24 he was taken home, home dies before the save, and the host has started again", func(j *journeyTest) {
+		j.comes()
+		j.buys()
+		j.beverly.save()
+		j.settle()
+		j.salem.save() // it has a number for his goods
+		j.roads(false)
+		j.buys()
+		j.beverly.save()
+		j.pass(quarter, time.Minute)
+		j.salem.diskFull = true
+		if j.callsHome() {
+			j.t.Fatal("he cannot be taken home")
+		}
+		j.beverly.crash()                    // it has forgotten what it told, and the road opens
+		j.pass(2*time.Minute, 5*time.Second) // Salem says that he is not to be there now
+		j.salem.diskFull = false
+		j.salem.crash()
+		j.is("away", "held")
+		j.pass(3*time.Minute, 5*time.Second)
+		j.is("away", "here")
+		j.has(40, map[sim.ItemKind]int{journeyWare: 8, "ale": 9})
+	}},
 	{"X17 one man comes too often", func(j *journeyTest) {
 		j.beverly.w.Settings.GuestsMaxNewPerDay = 2
 		for range 2 {
@@ -667,11 +759,7 @@ var journeyRows = []struct {
 		j.beverly.save()
 		j.settle()
 		j.pass(3*time.Minute, 5*time.Second) // with new leases
-		before := j.said["journey_carries"]
-		j.pass(time.Minute, 5*time.Second)
-		if j.said["journey_carries"] == before {
-			j.t.Error("Beverly does not say it again")
-		}
+		j.has(50, journeyBought)
 		j.salem.crash()
 		j.has(60, journeyAll)
 		j.salem.diskFull = false
@@ -846,14 +934,24 @@ func (j *journeyTest) callsHome() bool {
 	return person.CalledHome
 }
 
-// nothingLost compares all the coins of the two who trade.
+// traveler is the row of who at home.
+func (j *journeyTest) traveler() *sim.Actor {
+	if a := j.salem.w.Actors[j.who]; a != nil {
+		return a
+	}
+	return j.salem.w.AwayActors[j.who]
+}
+
+// nothingLost compares all the coins of those who trade.
 func (j *journeyTest) nothingLost() {
 	j.t.Helper()
-	john := j.salem.person(johnEllis)
-	coins := john.Coins + j.beverly.person("Hannah Boggs").Coins
-	if john.Away != nil {
-		coins += john.Away.Coins
-	}
+	coins := j.beverly.person("Hannah Boggs").Coins
+	j.each(func() {
+		a := j.traveler()
+		if coins += a.Coins; a.Away != nil {
+			coins += a.Away.Coins
+		}
+	})
 	if coins != j.coins {
 		j.t.Errorf("there were %d coins, and now there are %d", j.coins, coins)
 	}
@@ -868,8 +966,8 @@ var journeySeeds = func() int {
 }()
 
 // randomJourneys lets engines die, saves fail and messages be late, doubled and lost, while
-// he goes and comes. After everything that happens, check looks if he is active twice. At the
-// end all is well again, he is home, and no coin is missing.
+// three people go and come. After everything that happens, check looks if one of them is active
+// twice. At the end all is well again, they are home, and no coin is missing.
 //
 // Messages of one side keep their order, as the coordinator promises.
 func randomJourneys(j *journeyTest, seed uint64) {
@@ -881,7 +979,10 @@ func randomJourneys(j *journeyTest, seed uint64) {
 			j.t.Logf("seed %d:\n%s", seed, strings.Join(history, "\n"))
 		}
 	}()
-	for range 400 {
+	j.brings("Tobias Reed", "Ann Pike")
+	for range 600 {
+		p := j.company[r.IntN(len(j.company))]
+		j.who, j.guest = p.who, p.guest
 		v := j.salem
 		if r.IntN(2) == 0 {
 			v = j.beverly
@@ -921,17 +1022,17 @@ func randomJourneys(j *journeyTest, seed uint64) {
 			v.diskFull = r.IntN(6) == 0
 			v.save()
 			v.diskFull = false
-		case n < 82:
+		case n < 77:
 			what = "time"
 			j.now = j.now.Add([]time.Duration{time.Second, 5 * time.Second, 20 * time.Second, time.Minute, 4 * time.Minute, 11 * time.Minute}[r.IntN(6)])
 			// The host first: it looks at its leases each JourneyTick, and before each command
 			// (afterEndedLeases). Here the time goes in one leap.
 			j.beverly.tick()
 			j.salem.tick()
-		case n < 85:
+		case n < 79:
 			what = "crash"
 			v.crash()
-		case n < 87:
+		case n < 81:
 			what = "the road shuts"
 			j.roads(false)
 		case n < 95 && j.atHome() == "home":
@@ -943,7 +1044,7 @@ func randomJourneys(j *journeyTest, seed uint64) {
 			if a := j.beverly.w.Actors[j.guest]; a.Coins >= 10 {
 				j.buys()
 			}
-		case n < 96 && j.atHost() == "here":
+		case n < 94 && j.atHost() == "here":
 			what = "leaves"
 			j.beverly.must(sim.GuestLeaves(j.guest, j.now))
 		case n == 99 && j.atHome() == "away":
@@ -956,8 +1057,8 @@ func randomJourneys(j *journeyTest, seed uint64) {
 		}
 		counts[what]++
 		if what != "nothing" {
-			john, guest := j.salem.person(johnEllis), j.beverly.w.Actors[j.guest]
-			line := fmt.Sprintf("%s %s: at home %q with %d coins", v.name, what, j.atHome(), john.Coins)
+			john, guest := j.traveler(), j.beverly.w.Actors[j.guest]
+			line := fmt.Sprintf("%s %s: %s is at home %q with %d coins", v.name, what, john.DisplayName, j.atHome(), john.Coins)
 			if john.Away != nil {
 				line += fmt.Sprintf(" and %d on the road", john.Away.Coins)
 			}
@@ -970,19 +1071,23 @@ func randomJourneys(j *journeyTest, seed uint64) {
 	}
 	j.roads(true)
 	for range 40 {
-		if differs := j.differs(); j.atHome() == "away" && !j.callsHome() && differs {
-			j.overdue = true
-		}
+		j.each(func() {
+			if differs := j.differs(); j.atHome() == "away" && !j.callsHome() && differs {
+				j.overdue = true
+			}
+		})
 		j.pass(time.Minute, 10*time.Second)
 		j.salem.save() // as each engine does in a minute
 		j.beverly.save()
 	}
 	j.settle()
-	if j.atHome() != "home" || j.atHost() != "left, settled" && j.atHost() != "unknown" {
-		j.t.Fatalf("seed %d: at the end he is %q at home and %q in Beverly. %v", seed, j.atHome(), j.atHost(), counts)
-	}
+	j.each(func() {
+		if j.atHome() != "home" || j.atHost() != "left, settled" && j.atHost() != "unknown" {
+			j.t.Fatalf("seed %d: at the end %s is %q at home and %q in Beverly. %v", seed, j.traveler().DisplayName, j.atHome(), j.atHost(), counts)
+		}
+	})
 	if !j.overdue {
 		j.nothingLost()
 	}
-	j.t.Logf("%v, nothing overdue: %v", counts, !j.overdue)
+	j.t.Logf("%v, answers for several: %d, nothing overdue: %v", counts, j.said["for several"], !j.overdue)
 }

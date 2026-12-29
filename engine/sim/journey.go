@@ -21,9 +21,8 @@ import (
 //	   <------------------- journey_lease    may he be here?
 //	   journey_leased ------------------>    he comes in, SAVE
 //	   <---------------------- journey_in
-//	   <------------------- journey_lease    each minute
-//	   <----------------- journey_carries    after each save in which he has something else
-//	   SAVE, journey_carried ----------->
+//	   <------------------- journey_lease    each minute, one list of all guests from there
+//	   <----------------- journey_carries    after each save in which somebody has something else
 //	   <-------------------- journey_back    he has left, SAVED
 //	   he is home, SAVE
 //	   journey_closed ------------------>
@@ -41,10 +40,10 @@ import (
 //     moment of the ask. When it is over he is taken out of the world and held still. The home
 //     takes him back by itself no sooner than HomeWait after its last answer.
 //
-// The home's part is in journey_home.go, the host's in journey_host.go, and what a person
-// carries over the road in journey_goods.go. Nothing here knows of a network: the engine
-// (cmd/engine/village_journeys.go) gives the messages to the link. The walk tables are on
-// LLM-1546.
+// The home's part is in journey_home.go, the host's in journey_host.go, what is said in lists
+// in journey_lists.go, and what a person carries over the road in journey_goods.go. Nothing here
+// knows of a network: the engine (cmd/engine/village_journeys.go) gives the messages to the link.
+// The walk tables are on LLM-1546 and LLM-1641.
 
 const (
 	// LeaseTime is how long an answer of his home is good for, from the moment of the ask.
@@ -59,7 +58,7 @@ const (
 	// JourneyTick is how often TendJourneys runs.
 	JourneyTick = 5 * time.Second
 
-	leaseEvery = time.Minute      // how often the host asks for a guest who is here
+	leaseEvery = time.Minute      // how often the host asks for the guests who are here
 	sayEvery   = 15 * time.Second // and how often anything else is said again
 	walkHome   = 5 * time.Minute  // how long a guest who is called home may walk to the road
 )
@@ -79,14 +78,13 @@ const (
 // The kinds of the messages. They must fit the coordinator's rule for a kind.
 const (
 	journeyGuest    = "journey_guest"     // home: he is on his way, with all that he has
-	journeyLeased   = "journey_leased"    // home: he may be there
-	journeyCarried  = "journey_carried"   // home: it is saved what he has
+	journeyLeased   = "journey_leased"    // home: who of a list may be there (journey_lists.go)
 	journeyClosed   = "journey_closed"    // home: he is not on this trip
 	journeyRecall   = "journey_recall"    // home: send him back
-	journeyLease    = "journey_lease"     // host: may he be here?
+	journeyLease    = "journey_lease"     // host: may these be here?
 	journeyIn       = "journey_in"        // host: he is here
 	journeyRefused  = "journey_refused"   // host: he cannot come in
-	journeyCarries  = "journey_carries"   // host: what he has now
+	journeyCarries  = "journey_carries"   // host: what some have now
 	journeyBack     = "journey_back"      // host: he has left, with all that he has
 	journeyAskTerms = "journey_ask_terms" // home: what may a guest bring?
 	journeyTerms    = "journey_terms"     // host: this
@@ -96,7 +94,7 @@ const (
 
 // JourneyKinds is every kind that HearJourney knows.
 var JourneyKinds = []string{
-	journeyGuest, journeyLeased, journeyCarried, journeyClosed, journeyRecall, journeyLease,
+	journeyGuest, journeyLeased, journeyClosed, journeyRecall, journeyLease,
 	journeyIn, journeyRefused, journeyCarries, journeyBack, journeyAskTerms, journeyTerms,
 	journeyDoor, journeyDoorOpen, VisitDayHad,
 }
@@ -116,19 +114,24 @@ type JourneyBody struct {
 	Login  string          `json:"login,omitempty"`
 	Layers json.RawMessage `json:"layers,omitempty"`
 
-	// What he has: journey_guest, journey_carries, journey_back. No needs in journey_carries.
+	// What he has: journey_guest, journey_back.
 	Coins int             `json:"coins,omitempty"`
 	Pack  []JourneyGoods  `json:"pack,omitempty"`
 	Needs map[NeedKey]int `json:"needs,omitempty"`
 
 	// Ask is a random value of one journey_lease. Its journey_leased has it too, so the host
-	// knows when it asked.
+	// knows which list it was, and when it asked.
 	Ask string `json:"ask,omitempty"`
-	// Carries is the number of a journey_carries, or of the last one that the home has saved
-	// (journey_leased, journey_carried). Newest is that of the last one that it has heard, so
-	// that the host does not use a number twice (journey_leased).
-	Carries int64 `json:"carries,omitempty"`
-	Newest  int64 `json:"newest,omitempty"`
+	// Trips is the list of a journey_lease. Here: they are guests whom the host has saved, and
+	// nobody who waits to come in.
+	Trips []string `json:"trips,omitempty"`
+	Here  bool     `json:"here,omitempty"`
+	// May and Heard have a letter and a number for each line of that list: journey_leased. The
+	// number is that of the last word about his goods that the home has heard.
+	May   string  `json:"may,omitempty"`
+	Heard []int64 `json:"heard,omitempty"`
+	// Goods is what some of the guests have now: journey_carries.
+	Goods []TripGoods `json:"goods,omitempty"`
 	// Reason is why he is refused, one of the Refused words of journey_host.go.
 	Reason string `json:"reason,omitempty"`
 	// Day is the day of a visit that is saved at home: visit_day_had (visit_days.go).
@@ -192,11 +195,13 @@ type journeys struct {
 	turns    map[ActorID]*travelerTurns // by person, see traveler_mind.go
 
 	// At the host:
-	asks    map[tripKey]map[string]time.Time // when each journey_lease was sent
-	leases  map[tripKey]time.Time            // the moment of the newest ask that was answered
+	asks    map[string]*leaseAsk  // each journey_lease that has no answer yet, by its Ask
+	listed  map[string]time.Time  // when the list for a village went out last
+	askNow  map[string]bool       // the road to it has opened again since
+	leases  map[tripKey]time.Time // the moment of the newest ask that was answered
 	waiting map[tripKey]waitingGuest
-	numbers map[tripKey]homeNumbers
-	letIn   []time.Time // when guests came in, of the last 24 hours
+	numbers map[tripKey]int64 // the number of the last goods that his home has heard
+	letIn   []time.Time       // when guests came in, of the last 24 hours
 	carries map[tripKey]carried
 	silent  map[tripKey]mindSilence // see traveler_mind.go
 	// today is the day of UTC as DaysToTell has last seen it, and todayFrom the number of the
@@ -206,11 +211,12 @@ type journeys struct {
 	leaving   map[tripKey]time.Time // when he goes, wherever he is then
 	doors     map[string]door       // by the hash of the code
 	answers   map[string]answers    // by village
+	lists     map[string]answers    // the same for lists, see listsPerMinute
 }
 
 // answersPerMinute is how many messages one village can make us say in a minute. All villages
 // share our end of the link, and one that floods us may not keep the leases of the others from
-// going out. What is not said now is asked again. Five guests need some twenty.
+// going out. What is not said now is asked again.
 const answersPerMinute = 300
 
 // answers is how many there were in the minute that began at since.
@@ -219,15 +225,16 @@ type answers struct {
 	n     int
 }
 
-// mayAnswer counts the messages that a village makes us say.
-func (j *journeys) mayAnswer(village string, n int, now time.Time) bool {
-	a := j.answers[village]
+// within counts n messages of a village, and reports whether it is still within its limit for
+// this minute.
+func within(limit int, counts map[string]answers, village string, n int, now time.Time) bool {
+	a := counts[village]
 	if a.since.IsZero() || longestSince(a.since, now) >= time.Minute {
 		a = answers{since: now}
 	}
 	a.n += n
-	j.answers[village] = a
-	return a.n <= answersPerMinute
+	counts[village] = a
+	return a.n <= limit
 }
 
 // saying is one thing that is said again and again.
@@ -243,8 +250,9 @@ func (w *World) journeysNow(now time.Time) *journeys {
 		j.sessions, j.said = map[string]string{}, map[saying]time.Time{}
 		j.answered, j.unleased, j.there = map[string]time.Time{}, map[string]bool{}, map[string]bool{}
 		j.recalled, j.terms = map[string]bool{}, map[string]JourneyBody{}
-		j.asks, j.leases = map[tripKey]map[string]time.Time{}, map[tripKey]time.Time{}
-		j.waiting, j.numbers = map[tripKey]waitingGuest{}, map[tripKey]homeNumbers{}
+		j.asks, j.leases = map[string]*leaseAsk{}, map[tripKey]time.Time{}
+		j.waiting, j.numbers = map[tripKey]waitingGuest{}, map[tripKey]int64{}
+		j.listed, j.askNow, j.lists = map[string]time.Time{}, map[string]bool{}, map[string]answers{}
 		j.carries, j.leaving = map[tripKey]carried{}, map[tripKey]time.Time{}
 		j.knocks, j.ends, j.doors = map[string]*knock{}, map[ActorID]JourneyEnd{}, map[string]door{}
 		j.began24, j.answers = map[ActorID][]time.Time{}, map[string]answers{}
@@ -317,19 +325,26 @@ func JourneysSaved(cp *CheckpointSnapshot, now time.Time) Command {
 				step.say(t.VillageID, journeyClosed, JourneyBody{Trip: t.ID}) // he is home
 			}
 		}
+		goods, names := map[string][]TripGoods{}, map[string]string{}
 		for _, id := range slices.Sorted(maps.Keys(saved)) {
 			is, was := saved[id], before[id]
-			if t, old := is.trip(), was.trip(); t != nil && t.Carries > 0 && (old == nil || old.Carries < t.Carries) {
-				step.say(t.VillageID, journeyCarried, JourneyBody{Trip: t.ID, Carries: t.Carries})
-			}
 			if is.Guest != nil && !is.isAway(AwayLeft) && (was == nil || was.Guest == nil || was.guestKey() != is.guestKey()) {
 				step.say(is.Guest.VillageID, journeyIn, JourneyBody{Trip: is.Guest.Trip})
+			}
+			// Only a save can change what may be told of his goods. They go before the list, so
+			// the answer to that says that they were heard.
+			if g := w.goodsToTell(w.anyActor(id), false, names); g != nil {
+				goods[is.Guest.VillageID] = append(goods[is.Guest.VillageID], *g)
 			}
 			for _, v := range is.Visits {
 				if i := was.visitOn(v.Trip); is.Guest == nil && v.Told != "" && (i < 0 || was.Visits[i].Told < v.Told) {
 					step.say(v.VillageID, VisitDayHad, JourneyBody{Trip: v.Trip, Day: v.Told})
 				}
 			}
+		}
+		said := 0
+		for _, village := range slices.Sorted(maps.Keys(goods)) {
+			said += sayGoods(village, goods[village], goodsAtOnce-said, &step)
 		}
 		w.sayWhatIsDue(now, &step)
 		return w.finishStep(step), nil
@@ -352,8 +367,22 @@ func TendJourneys(now time.Time) Command {
 // is for the log.
 func HearJourneyBody(from, kind string, body JourneyBody, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
+		j := w.journeysNow(now)
+		w.openRoads()
+		if kind == journeyLease || kind == journeyCarries {
+			// Counted before the work, because a list can be long. A village that brings many people
+			// has used up its answers, and the lists of those who are here may not wait for that.
+			limit, counts := answersPerMinute, j.answers
+			if isList(kind, body) {
+				limit, counts = listsPerMinute, j.lists
+			}
+			if !within(limit, counts, from, 1, now) {
+				return JourneyStep{}, nil
+			}
+			return w.hearJourney(from, kind, body, now)
+		}
 		step, err := w.hearJourney(from, kind, body, now)
-		if len(step.Say) > 0 && !w.journeys.mayAnswer(from, len(step.Say), now) {
+		if len(step.Say) > 0 && !within(answersPerMinute, j.answers, from, len(step.Say), now) {
 			step.Say = nil
 		}
 		return step, err
@@ -370,6 +399,15 @@ func (w *World) hearJourney(from, kind string, b JourneyBody, now time.Time) (Jo
 	case journeyTerms:
 		j.terms[from] = b
 		return w.finishStep(step), nil
+	case journeyLease:
+		err := w.homeHearsList(from, b, now, &step)
+		return w.finishStep(step), err
+	case journeyLeased:
+		w.hostHearsAnswer(from, b, now, &step)
+		return w.finishStep(step), nil
+	case journeyCarries:
+		w.homeHearsGoods(from, b.Goods, now)
+		return w.finishStep(step), nil
 	}
 	trip, err := ParseVillageID(b.Trip) // it has the rule for the shape of a UUID
 	if err != nil || trip == neverHere {
@@ -377,9 +415,9 @@ func (w *World) hearJourney(from, kind string, b JourneyBody, now time.Time) (Jo
 	}
 	b.Trip = trip
 	switch kind {
-	case journeyLease, journeyIn, journeyRefused, journeyCarries, journeyBack, journeyDoorOpen:
+	case journeyIn, journeyRefused, journeyBack, journeyDoorOpen:
 		w.homeHears(from, kind, b, now, &step)
-	case journeyGuest, journeyLeased, journeyCarried, journeyClosed, journeyRecall, journeyDoor:
+	case journeyGuest, journeyClosed, journeyRecall, journeyDoor:
 		w.hostHears(from, kind, b, now, &step)
 	case VisitDayHad:
 		w.hearDayHad(from, b, now)
@@ -411,8 +449,10 @@ func (j *journeys) due(kind string, key tripKey, every time.Duration, now time.T
 	return true
 }
 
-// sayWhatIsDue says all that waits for an answer, from what is saved.
-func (w *World) sayWhatIsDue(now time.Time, step *JourneyStep) {
+// openRoads returns the villages to which a road is open, and starts over with each whose road
+// has another session than before. Before a message is worked on too: else the next tick would
+// take away again what the first messages of the new session have said.
+func (w *World) openRoads() map[string]bool {
 	j := &w.journeys
 	open := map[string]bool{}
 	if roads := w.neighbors.now.Load(); roads != nil {
@@ -422,6 +462,9 @@ func (w *World) sayWhatIsDue(now time.Time, step *JourneyStep) {
 		maps.DeleteFunc(j.sessions, func(village, _ string) bool { return gone(village) })
 		maps.DeleteFunc(j.terms, func(village string, _ JourneyBody) bool { return gone(village) })
 		maps.DeleteFunc(j.answers, func(village string, _ answers) bool { return gone(village) })
+		maps.DeleteFunc(j.lists, func(village string, _ answers) bool { return gone(village) })
+		maps.DeleteFunc(j.listed, func(village string, _ time.Time) bool { return gone(village) })
+		maps.DeleteFunc(j.askNow, func(village string, _ bool) bool { return gone(village) })
 		for village, r := range roads.roads {
 			if !r.open {
 				continue
@@ -440,22 +483,33 @@ func (w *World) sayWhatIsDue(now time.Time, step *JourneyStep) {
 				}
 			}
 			delete(j.terms, village)
+			j.askNow[village] = true // it does not go before those who have waited longer
 		}
 	}
+	return open
+}
+
+// sayWhatIsDue says all that waits for an answer, from what is saved.
+func (w *World) sayWhatIsDue(now time.Time, step *JourneyStep) {
+	j, open := &w.journeys, w.openRoads()
+	guests := map[string]*hereFrom{}
+	var singles []single
 	for _, id := range slices.Sorted(maps.Keys(j.saved)) {
 		saved, live := j.saved[id], w.anyActor(id)
 		switch t := saved.trip(); {
 		case t != nil && open[t.VillageID]:
 			if on := live.trip(); on != nil && on.ID == t.ID { // or he is home, and waits for the save
-				w.sayAtHome(saved, now, step)
+				singles = w.sayAtHome(singles, saved, now, step)
 			}
 		case saved.Guest != nil && open[saved.Guest.VillageID]:
 			if live != nil && live.Guest != nil && live.guestKey() == saved.guestKey() {
-				w.sayAtHost(saved, live, now, step)
+				singles = w.sayAtHost(singles, guests, saved, live, step)
 			}
 		}
 	}
-	w.sayForWaiting(now, open, step)
+	singles = w.sayForWaiting(singles, now, open, step)
+	w.sayLists(guests, now, step)
+	w.saySingles(singles, now)
 	for _, sign := range w.roadSigns() {
 		for _, village := range sign.LeadsTo {
 			if _, has := j.terms[village]; !has && open[village] && j.due(journeyAskTerms, tripKey{village: village}, 2*sayEvery, now) {

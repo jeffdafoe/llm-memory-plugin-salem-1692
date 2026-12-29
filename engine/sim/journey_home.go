@@ -95,27 +95,28 @@ func traveler(people map[ActorID]*Actor, key tripKey) *Actor {
 	return nil
 }
 
-// sayAtHome says what the other village must know of one of our people who is there.
-func (w *World) sayAtHome(a *Actor, now time.Time, step *JourneyStep) {
+// sayAtHome adds what the other village must know of one of our people who is there.
+func (w *World) sayAtHome(singles []single, a *Actor, now time.Time, step *JourneyStep) []single {
 	j, t := &w.journeys, a.Away.Trip
 	key := tripKey{t.VillageID, t.ID}
 	switch {
 	case !j.there[t.ID]:
-		if j.due(journeyGuest, key, sayEvery, now) {
+		return append(singles, single{saying{journeyGuest, key}, func() {
 			coins, pack := carriedBy(a)
 			step.say(t.VillageID, journeyGuest, JourneyBody{
 				Trip: t.ID, Person: a.ID, Name: a.DisplayName, Look: a.SpriteID,
-				Coins: coins, Pack: w.goodsForTheRoad(pack), Needs: a.Needs, Carries: t.Carries,
+				Coins: coins, Pack: w.goodsForTheRoad(pack, map[string]string{}), Needs: a.Needs,
 				Nights: t.Nights, Shop: w.shopOf(a), Login: a.LoginUsername, Layers: w.lookForTheRoad(a),
 			})
-		}
+		}})
 	case j.recalled[t.ID]:
-		if j.due(journeyRecall, key, sayEvery, now) {
+		return append(singles, single{saying{journeyRecall, key}, func() {
 			step.say(t.VillageID, journeyRecall, JourneyBody{Trip: t.ID})
-		}
+		}})
 	case j.knocks[t.ID] != nil:
-		w.sayKnock(key, now, step)
+		w.sayKnock(key, now, step) // a player waits for it
 	}
+	return singles
 }
 
 // shopOf is the name of the place that he keeps, or "".
@@ -142,17 +143,6 @@ func (w *World) homeHears(from, kind string, b JourneyBody, now time.Time, step 
 	t := a.Away.Trip
 	t.HeardAt = now.UTC()
 	switch kind {
-	case journeyLease:
-		if saved == nil {
-			return // it cannot know of him yet
-		}
-		if j.recalled[t.ID] {
-			return // or a village that does not send him could keep him for ever
-		}
-		j.answered[t.ID] = now
-		delete(j.unleased, t.ID)
-		w.beginVisit(a, now)
-		step.say(from, journeyLeased, JourneyBody{Trip: t.ID, Ask: b.Ask, Carries: saved.Away.Trip.Carries, Newest: t.Carries})
 	case journeyIn:
 		j.there[t.ID] = true
 	case journeyDoorOpen:
@@ -171,16 +161,6 @@ func (w *World) homeHears(from, kind string, b JourneyBody, now time.Time, step 
 		w.comeHome(a, a.Away.Coins, a.Away.Pack, now)
 		if isAgentNPC(a) {
 			w.tellRefused(a, t.VillageName, knownRefusal(b.Reason), now)
-		}
-	case journeyCarries:
-		if b.Carries > t.Carries {
-			a.Away.Coins, a.Away.Pack, _ = w.whatComesHome(a, b, now)
-			t.Carries = b.Carries
-			j.save = true
-		}
-		// What is not saved yet is answered after the save.
-		if saved != nil && saved.Away.Trip.Carries >= b.Carries {
-			step.say(from, journeyCarried, JourneyBody{Trip: t.ID, Carries: saved.Away.Trip.Carries})
 		}
 	case journeyBack:
 		coins, pack, lost := w.whatComesHome(a, b, now)

@@ -1,7 +1,6 @@
 package sim
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -29,11 +28,7 @@ type waitingGuest struct {
 	since time.Time
 }
 
-// homeNumbers is the numbers of the journey_carries that his home has: of the last one that is
-// saved there, and of the last one that it has heard. The second one is only for counting on.
-type homeNumbers struct{ saved, newest int64 }
-
-// carried is a journey_carries.
+// carried is what his home was told last of the goods of a guest.
 type carried struct {
 	content string // what he had, to see if it is something else now
 	number  int64
@@ -55,17 +50,11 @@ func (w *World) guestOn(key tripKey) *Actor {
 	return nil
 }
 
-// askLease asks his home if he may be here. The time counts from now.
+// askLease asks the home of one person if he may be here. The guests who are here are in the
+// lists (sayLists).
 func (w *World) askLease(key tripKey, now time.Time, step *JourneyStep) {
-	j := &w.journeys
-	if j.asks[key] == nil {
-		j.asks[key] = map[string]time.Time{}
-	}
-	maps.DeleteFunc(j.asks[key], func(_ string, at time.Time) bool { return longestSince(at, now) >= LeaseTime })
-	ask := newUUIDv4()
-	j.asks[key][ask] = now
-	j.said[saying{journeyLease, key}] = now
-	step.say(key.village, journeyLease, JourneyBody{Trip: key.trip, Ask: ask})
+	w.journeys.said[saying{journeyLease, key}] = now
+	w.askLeases(key.village, []string{key.trip}, false, now, step)
 }
 
 // hasLease reports whether a guest may be active in this moment.
@@ -74,102 +63,42 @@ func (w *World) hasLease(key tripKey, now time.Time) bool {
 	return ok && longestSince(asked, now) < LeaseTime
 }
 
-// sayAtHost says what his home must know of a guest. saved is what the last save has of him,
-// and live how he is now.
-func (w *World) sayAtHost(saved, live *Actor, now time.Time, step *JourneyStep) {
-	j, key := &w.journeys, saved.guestKey()
-	if saved.isAway(AwayLeft) {
-		if !saved.Away.Settled && !live.Away.Settled && j.due(journeyBack, key, sayEvery, now) {
-			w.sayBack(saved, step)
+// sayAtHost adds what his home must know of a guest: a line in the list, or that he has left.
+// saved is what the last save has of him, and live how he is now.
+func (w *World) sayAtHost(singles []single, guests map[string]*hereFrom, saved, live *Actor, step *JourneyStep) []single {
+	key := saved.guestKey()
+	switch {
+	case saved.isAway(AwayLeft):
+		if !saved.Away.Settled && !live.Away.Settled {
+			return append(singles, single{saying{journeyBack, key}, func() { w.sayBack(saved, step) }})
 		}
-		return
+	case live.isAway(AwayLeft): // it is said after the save
+	default:
+		from := guests[key.village]
+		if from == nil {
+			from = &hereFrom{}
+			guests[key.village] = from
+		}
+		from.trips = append(from.trips, key.trip)
+		from.held = from.held || live.isAway(AwayHeld)
 	}
-	if live.isAway(AwayLeft) {
-		return // it is said after the save
-	}
-	every := leaseEvery
-	if live.isAway(AwayHeld) {
-		every = sayEvery
-	}
-	if j.due(journeyLease, key, every, now) {
-		w.askLease(key, now, step)
-	}
-	w.sayCarries(saved, now, step)
+	return singles
 }
 
 func (w *World) sayBack(saved *Actor, step *JourneyStep) {
 	coins, pack := carriedBy(saved)
-	step.say(saved.Guest.VillageID, journeyBack, JourneyBody{Trip: saved.Guest.Trip, Coins: coins, Pack: w.goodsForTheRoad(pack), Needs: saved.Needs})
-}
-
-// sayCarries tells his home what he has, if that is not what the home has saved. The number
-// goes on from the last one that the home has, which it says with each lease: then it is
-// right also when this village comes from a backup.
-func (w *World) sayCarries(saved *Actor, now time.Time, step *JourneyStep) {
-	j, key := &w.journeys, saved.guestKey()
-	homeHas, ok := j.numbers[key]
-	if !ok {
-		return // no lease in this process yet
-	}
-	coins, pack := carriedBy(saved)
-	b := JourneyBody{Trip: key.trip, Coins: coins, Pack: w.goodsForTheRoad(pack)}
-	content, err := json.Marshal(b)
-	if err != nil {
-		log.Printf("sim/journey: what %s has cannot be told: %v", saved.DisplayName, err)
-		return
-	}
-	last := j.carries[key]
-	if last.content != string(content) {
-		last = carried{content: string(content), number: max(last.number, homeHas.saved, homeHas.newest) + 1}
-		j.carries[key] = last
-		delete(j.said, saying{journeyCarries, key})
-	}
-	if last.number > homeHas.saved && j.due(journeyCarries, key, sayEvery, now) {
-		b.Carries = last.number
-		step.say(key.village, journeyCarries, b)
-	}
+	step.say(saved.Guest.VillageID, journeyBack, JourneyBody{Trip: saved.Guest.Trip, Coins: coins, Pack: w.goodsForTheRoad(pack, map[string]string{}), Needs: saved.Needs})
 }
 
 // hostHears works on what the home of a guest says.
 func (w *World) hostHears(from, kind string, b JourneyBody, now time.Time, step *JourneyStep) {
-	j, key := &w.journeys, tripKey{from, b.Trip}
+	key := tripKey{from, b.Trip}
 	a := w.guestOn(key)
 	switch kind {
 	case journeyGuest:
 		w.hearGuest(a, key, b, now, step)
-	case journeyLeased:
-		asked, ok := j.asks[key][b.Ask]
-		if !ok || longestSince(asked, now) >= LeaseTime {
-			return // an answer to a question that nobody asks any more
-		}
-		if last, ok := j.leases[key]; !ok || asked.After(last) {
-			j.leases[key] = asked
-		}
-		j.numbers[key] = homeNumbers{saved: b.Carries, newest: b.Newest}
-		if waits, ok := j.waiting[key]; ok && a == nil {
-			if step.Dress = w.dressFor(key, waits.body, now); step.Dress != nil {
-				return // GuestDressed lets him in
-			}
-			delete(j.waiting, key)
-			w.letIn(key, waits.body, nil, now, step)
-		} else if a.isAway(AwayHeld) {
-			w.letGoOn(a, now)
-		}
-	case journeyCarried:
-		if has := j.numbers[key]; has.saved < b.Carries && b.Carries <= j.carries[key].number {
-			has.saved = b.Carries
-			j.numbers[key] = has
-		}
 	case journeyClosed:
-		delete(j.waiting, key)
-		switch {
-		case a == nil:
-		case !a.isAway(AwayLeft):
-			w.sendGuestOff(a, true, now)
-		case !a.Away.Settled:
-			a.Away.Settled = true
-			j.save = true
-		}
+		w.guestIsClosed(a, key, now)
 	case journeyDoor:
 		w.hearDoor(a, key, b, now, step)
 	case journeyRecall:
@@ -180,6 +109,19 @@ func (w *World) hostHears(from, kind string, b JourneyBody, now time.Time, step 
 		default:
 			w.callHome(a, now)
 		}
+	}
+}
+
+// guestIsClosed is the word of his home that he is not on this trip. a is nil if he is not known.
+func (w *World) guestIsClosed(a *Actor, key tripKey, now time.Time) {
+	delete(w.journeys.waiting, key)
+	switch {
+	case a == nil:
+	case !a.isAway(AwayLeft):
+		w.sendGuestOff(a, true, now)
+	case !a.Away.Settled:
+		a.Away.Settled = true
+		w.journeys.save = true
 	}
 }
 
@@ -235,15 +177,16 @@ func (w *World) hearGuest(a *Actor, key tripKey, b JourneyBody, now time.Time, s
 // maxWaitingGuests is how many of one village can wait for a lease at once.
 const maxWaitingGuests = 20
 
-// sayForWaiting asks again for the guests who wait, and forgets who has waited too long.
-func (w *World) sayForWaiting(now time.Time, open map[string]bool, step *JourneyStep) {
+// sayForWaiting adds the guests who wait, and forgets who has waited too long.
+func (w *World) sayForWaiting(singles []single, now time.Time, open map[string]bool, step *JourneyStep) []single {
 	j := &w.journeys
 	maps.DeleteFunc(j.waiting, func(_ tripKey, g waitingGuest) bool { return now.Sub(g.since) >= LeaseTime })
 	for key := range j.waiting {
-		if open[key.village] && j.due(journeyLease, key, sayEvery, now) {
-			w.askLease(key, now, step)
+		if open[key.village] {
+			singles = append(singles, single{saying{journeyLease, key}, func() { w.askLease(key, now, step) }})
 		}
 	}
+	return singles
 }
 
 // refusal is a reason for a journey_refused.
@@ -255,7 +198,7 @@ func (w *World) refuseGuest(key tripKey, b JourneyBody, err error, now time.Time
 	// He goes home when he hears this, without a wait. So an answer that is still on its way
 	// to an older ask may not let him in any more.
 	delete(w.journeys.waiting, key)
-	delete(w.journeys.asks, key)
+	w.journeys.forgetAsks(key)
 	reason := RefusedNoPerson
 	var why refusal
 	switch {
@@ -425,9 +368,9 @@ func (w *World) tendGuests(now time.Time) {
 	}
 	maps.DeleteFunc(j.doors, func(_ string, d door) bool { return !known[d.trip] || longestSince(d.at, now) >= doorRemembered })
 	forget := func(key tripKey) bool { return !known[key] }
-	maps.DeleteFunc(j.asks, func(key tripKey, _ map[string]time.Time) bool { return forget(key) })
+	maps.DeleteFunc(j.asks, func(_ string, ask *leaseAsk) bool { return longestSince(ask.at, now) >= LeaseTime })
 	maps.DeleteFunc(j.leases, func(key tripKey, _ time.Time) bool { return forget(key) })
-	maps.DeleteFunc(j.numbers, func(key tripKey, _ homeNumbers) bool { return forget(key) })
+	maps.DeleteFunc(j.numbers, func(key tripKey, _ int64) bool { return forget(key) })
 	maps.DeleteFunc(j.carries, func(key tripKey, _ carried) bool { return forget(key) })
 	maps.DeleteFunc(j.leaving, func(key tripKey, _ time.Time) bool { return forget(key) })
 	maps.DeleteFunc(j.said, func(s saying, at time.Time) bool { return now.Sub(at) >= time.Hour })

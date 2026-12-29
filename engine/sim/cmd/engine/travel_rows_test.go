@@ -115,10 +115,10 @@ var travelRows = []struct {
 		if j.said["journey_recall"] == 0 {
 			j.t.Error("he is not called home")
 		}
-		leases := j.said["journey_leased"]
+		leases := j.said["a yes"]
 		j.pass(12*time.Minute, time.Minute)
-		if j.atHome() != "away" || j.said["journey_leased"] != leases {
-			j.t.Errorf("he is %q while the last lease may be good, and there were %d new ones", j.atHome(), j.said["journey_leased"]-leases)
+		if j.atHome() != "away" || j.said["a yes"] != leases {
+			j.t.Errorf("he is %q while the last lease may be good, and there were %d new ones", j.atHome(), j.said["a yes"]-leases)
 		}
 		j.pass(4*time.Minute, time.Minute)
 		j.is("home", "left, settled") // Beverly asks if he may still be there

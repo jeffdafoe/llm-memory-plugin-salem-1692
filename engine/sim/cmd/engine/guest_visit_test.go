@@ -69,8 +69,7 @@ func TestAGuestsVisit(t *testing.T) {
 				if m.Kind != "journey_lease" {
 					continue
 				}
-				yes, _ := json.Marshal(sim.JourneyBody{Trip: m.Body.Trip, Ask: m.Body.Ask})
-				if _, err := sim.HearJourney(m.To, "journey_leased", yes, long).Fn(w); err != nil {
+				if _, err := sim.HearJourney(m.To, "journey_leased", yesTo(t, m), long).Fn(w); err != nil {
 					return err
 				}
 			}
