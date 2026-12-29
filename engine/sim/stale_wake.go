@@ -135,6 +135,9 @@ func actorSituationFingerprint(w *World, a *Actor, now time.Time) uint64 {
 	write(string(a.State))
 	write(strconv.Itoa(a.Coins))
 	write(strconv.FormatBool(actorOnShift(w, a, localMinuteOfDay(w, now))))
+	if a.GuestIsVillager() {
+		write(guestPaceChanges(w, a, now))
+	}
 	items := make([]string, 0, len(a.Inventory))
 	for k, v := range a.Inventory {
 		items = append(items, string(k)+"="+strconv.Itoa(v))

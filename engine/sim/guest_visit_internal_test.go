@@ -442,3 +442,44 @@ func TestGuestLeaves_ClosesWhatIsOpen(t *testing.T) {
 		}
 	}
 }
+
+// He does not walk back to a door that he found shut within the hour, while it is shut.
+func TestGuestShutDoor(t *testing.T) {
+	for name, c := range map[string]struct {
+		ago    time.Duration // since he found it shut; 0 is never
+		change func(w *World, a *Actor, joanna *Actor)
+		walks  bool
+	}{
+		"never been there": {0, nil, true},
+		"half an hour ago": {30 * time.Minute, nil, false},
+		"an hour ago":      {time.Hour, nil, true},
+		"she is up again":  {30 * time.Minute, func(_ *World, _, joanna *Actor) { joanna.State = StateIdle }, true},
+		"he has a room there": {30 * time.Minute, func(w *World, a, _ *Actor) {
+			end := awayNow.AddDate(1, 0, 0)
+			w.Structures["tavern"].Rooms = []*Room{{ID: 2, StructureID: "tavern", Kind: RoomKindPrivate}}
+			a.RoomAccess = map[RoomAccessKey]*RoomAccess{{RoomID: 2, Source: AccessSourceLedger}: {RoomID: 2, Source: AccessSourceLedger, Active: true, ExpiresAt: &end}}
+		}, true},
+		"he has a job": {30 * time.Minute, func(w *World, a, _ *Actor) {
+			w.LaborLedger = map[LaborID]*LaborOffer{9: {ID: 9, WorkerID: a.ID, EmployerID: "joanna", State: LaborStateEnRoute}}
+		}, true},
+		"somebody who lives here": {30 * time.Minute, func(_ *World, a, _ *Actor) { a.Guest = nil }, true},
+	} {
+		w, a, now := visitTown(t, 2)
+		joanna := &Actor{ID: "joanna", Kind: KindNPCShared, DisplayName: "Joanna Emery", State: StateSleeping, WorkStructureID: "tavern"}
+		w.Actors["joanna"] = joanna
+		setActorInsideStructure(w, joanna, "tavern")
+		if c.ago > 0 {
+			a.Observed.Observe(ObservedStateKey{StructureID: "tavern", Condition: ObservedClosed}, now.Add(-c.ago))
+		}
+		if c.change != nil {
+			c.change(w, a, joanna)
+		}
+		_, err := MoveToShownDestination(a.ID, w.Structures["tavern"].DisplayName, "", nil, RememberedPlaces{}, now).Fn(w)
+		if walks := err == nil && a.MoveIntent != nil; walks != c.walks {
+			t.Errorf("%s: he walks: %v (%v)", name, walks, err)
+		}
+		if !c.walks && (err == nil || !strings.Contains(err.Error(), "found it so not an hour ago")) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

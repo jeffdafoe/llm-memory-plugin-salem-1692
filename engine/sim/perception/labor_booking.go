@@ -77,6 +77,11 @@ func laborStarts(snap *sim.Snapshot, employer *sim.ActorSnapshot, workerID sim.A
 	if _, opens := nextShopOpening(snap, employer); opens {
 		later = bookingOf(snap, workerID) == nil
 	}
+	if worker := snap.Actors[workerID]; worker != nil && worker.Guest != nil { // sim's guestLeavesBeforeJob
+		opens, _ := nextShopOpening(snap, employer)
+		now = now && worker.Guest.HasTimeForJob(snap.PublishedAt.Add(sim.LaborEnRouteWaitDefault), sim.MinLaborDurationMinutes)
+		later = later && worker.Guest.HasTimeForJob(opens, sim.MinLaborDurationMinutes)
+	}
 	return now, later
 }
 

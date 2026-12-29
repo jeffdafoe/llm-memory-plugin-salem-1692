@@ -311,7 +311,17 @@ func laborAcceptStart(w *World, offer *LaborOffer, worker, employer *Actor, at t
 // shop: the shortest job must fit before closing time. Never sooner than the ordinary
 // wait after the opening, for a shop with hours shorter than that, and never later than
 // its closing.
-func bookingLatestStart(w *World, employer *Actor, startsAt time.Time) time.Time {
+func bookingLatestStart(w *World, worker, employer *Actor, startsAt time.Time) time.Time {
+	latest := bookingLatestStartAt(w, employer, startsAt)
+	// The shortest job must also be done before a guest goes home (LLM-1637).
+	if g := worker.Guest; g != nil && !g.HasTimeForJob(latest, MinLaborDurationMinutes) {
+		return g.Visit.LeavesOn.Add(-MinLaborDurationMinutes * time.Minute)
+	}
+	return latest
+}
+
+// bookingLatestStartAt is bookingLatestStart by the hours of the shop alone.
+func bookingLatestStartAt(w *World, employer *Actor, startsAt time.Time) time.Time {
 	latest := startsAt.Add(LaborEnRouteWaitDefault)
 	_, end, ok := effectiveShiftWindow(w, employer)
 	if !ok {
@@ -357,7 +367,7 @@ func tendBookedOffer(w *World, offer *LaborOffer, now time.Time) {
 	if now.Before(offer.StartsAt) {
 		return
 	}
-	if now.After(bookingLatestStart(w, employer, offer.StartsAt)) {
+	if now.After(bookingLatestStart(w, worker, employer, offer.StartsAt)) {
 		lapseBooking(w, offer, unkeptBooking(w, offer), now)
 		return
 	}

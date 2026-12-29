@@ -185,7 +185,8 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// persona so Render can open the message with the self-identity preface. Read
 	// off the VisitorState the substrate mirrors onto the snapshot.
 	p.SelfTraveler = buildTravelerSelf(snap, actorID, actorSnap)
-	p.Guest = buildGuestScene(snap, actorSnap)
+	p.Guest = buildGuestScene(snap, actorID, actorSnap)
+	p.Warrants = guestPaceAsOfNow(p.Warrants, p.Guest)
 	p.WarrantPlaceNames = buildWarrantPlaceNames(snap, p.Warrants)
 	p.WarrantPlaceKeepers = buildWarrantPlaceKeepers(snap, p.Warrants)
 	p.EatHereKinds = buildEatHereKinds(snap)
@@ -241,8 +242,9 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// window alone would silence every homed worker regardless of whether he went out.
 	// A worker who has not taken the evening — broke, homeless, or simply still standing
 	// in the road at dusk — can still bid for work.
-	p.CanSolicitWork = sim.SubjectIsWorker(actorSnap) &&
-		!comfortableWorker &&
+	p.CanSolicitWork = sim.SubjectForHire(snap, actorSnap) &&
+		// LLM-1637: a guest works to fill a free day, not because his purse is thin.
+		(!comfortableWorker || actorSnap.Guest != nil) &&
 		!partyGuest(actorSnap) &&
 		!tookEveningLeisure(snap, actorSnap) &&
 		// LLM-210: a red need outranks job-hunting (see the SeekWorkPlaces gate below).
@@ -7057,7 +7059,7 @@ func awayFromShutPost(snap *sim.Snapshot, subject *sim.ActorSnapshot) bool {
 
 // isHireableWorker reports whether candidate is someone the subject could take on
 // for an odd job: present in the snapshot, known to the subject BY NAME, carrying
-// the AttrWorker marker, not the subject itself, sharing neither the subject's
+// the AttrWorker marker or a guest on a free day (sim.SubjectForHire), not the subject itself, sharing neither the subject's
 // household nor its workplace (LLM-145's gate, mirrored), no guest of the Tavern
 // party (LLM-1351), free of any live job or unanswered offer, and not on record as
 // having just refused this employer (the
@@ -7077,7 +7079,7 @@ func isHireableWorker(snap *sim.Snapshot, subjectID sim.ActorID, subject *sim.Ac
 		return false
 	}
 	other := snap.Actors[candidate]
-	if other == nil || !sim.SubjectIsWorker(other) {
+	if other == nil || !sim.SubjectForHire(snap, other) {
 		return false
 	}
 	if other.DisplayName == "" {

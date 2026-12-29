@@ -215,10 +215,39 @@ func noPlaceForGuest(w *World, a *Actor, target string, now time.Time) error {
 		target, here, places, a.Guest.VillageName, road)
 }
 
+// guestShutDoorMemory is how long a guest does not walk back to a door that he found shut.
+const guestShutDoorMemory = time.Hour
+
+// shutDoorForGuest is the answer to a guest who means to go back to a place that he found
+// shut less than an hour ago, and that is still shut (LLM-1637). His prompt says so already,
+// but in the trials he went all the same, to wait at the door. nil for everybody else, when
+// somebody tends it again, and when he has a room or a job there.
+func shutDoorForGuest(w *World, a *Actor, structureID StructureID, label string, now time.Time) error {
+	if !a.GuestIsVillager() || !structureHasWorker(w, structureID) || businessTendedAt(w, structureID) {
+		return nil
+	}
+	found, ok := a.Observed.At(ObservedStateKey{StructureID: structureID, Condition: ObservedClosed})
+	if !ok || now.Sub(found) >= guestShutDoorMemory {
+		return nil
+	}
+	if _, room := lodgerRoomAt(w, a, structureID, now); room || workerHasLiveJob(w, a.ID) {
+		return nil
+	}
+	hours := ShutHoursPhrase(keeperShiftWindows(w, structureID, now), localMinuteOfDay(w, now))
+	if hours == "" {
+		hours = "just now, with no one tending it"
+	}
+	return fmt.Errorf("%q is shut %s, and you found it so not an hour ago. Stay where you are, or choose something else to do", label, hours)
+}
+
 // GuestPaceWarrantReason wakes a guest who has stood still for a while, so that he thinks
 // about what to do with his day (paceGuests). Like VisitorRoundsWarrantReason it names no
 // place and has no source event.
-type GuestPaceWarrantReason struct{}
+type GuestPaceWarrantReason struct {
+	// GoingHome: his last morning has come. perception.Build sets it when the turn is built,
+	// because the wake can be some time older.
+	GoingHome bool
+}
 
 func (GuestPaceWarrantReason) isWarrantReason()           {}
 func (GuestPaceWarrantReason) Kind() WarrantKind          { return WarrantKindGuestPace }
@@ -228,6 +257,9 @@ func (GuestPaceWarrantReason) DedupDiscriminator() uint64 { return 0 }
 // for longer at night. Nothing else wakes him for certain: he has no shift and no work here,
 // and the idle and the work-seeking sweeps leave him to this one. Like the pacing of the
 // travelers it does not stop while nobody watches, or he would stand here for days.
+//
+// While nothing changes for him, the pace slows down to one turn in half an hour, by the
+// rule for every wake that brings nothing new (stale_wake.go).
 //
 // MUST run inside a Command.Fn on the world goroutine.
 func paceGuests(w *World, now time.Time) (paced int) {
@@ -245,12 +277,40 @@ func paceGuests(w *World, now time.Time) (paced int) {
 			a.WarrantedSince != nil, a.TickInFlight:
 			continue
 		}
-		if quietLongerThan(w, a, now, pace) &&
+		if quietLongerThan(w, a, now, pace) && !guestPaceIsStale(w, a, now) &&
 			tryStampWarrant(w, a, WarrantMeta{TriggerActorID: a.ID, Reason: GuestPaceWarrantReason{}}, now) {
 			paced++
 		}
 	}
 	return paced
+}
+
+// guestPaceIsStale reports whether the last turn of this pace was in the same situation, and
+// not long enough ago. In a trial about half of the calls of a free day were turns that said
+// again that the Tavern is shut until three.
+//
+// EvaluateReactors has the same check, but it lets the wake wait until its time has come,
+// whatever happens before. Here nothing is stamped, so he is woken as soon as the Tavern
+// opens.
+func guestPaceIsStale(w *World, a *Actor, now time.Time) bool {
+	last := a.StaleWake[WarrantKindGuestPace]
+	return w.Settings.staleWakeDecayEnabled() && last != nil &&
+		now.Before(last.LastEmitAt.Add(staleWakeBackoff(w.Settings, last.Streak))) &&
+		last.Fingerprint == actorSituationFingerprint(w, a, now)
+}
+
+// guestPaceChanges is what a guest who stands still could wait for: the morning on which he
+// goes home, and the keeper of an inn or a tavern. It is a part of his situation in
+// stale_wake.go.
+func guestPaceChanges(w *World, a *Actor, now time.Time) string {
+	var open []string
+	for id, o := range w.VillageObjects {
+		if o != nil && (o.HasTag(VisitorTagTavern) || structureIsLodging(w, StructureID(id))) && keeperPresentAt(w, StructureID(id)) {
+			open = append(open, string(id))
+		}
+	}
+	slices.Sort(open)
+	return fmt.Sprint(a.Guest.MeansToLeave(now), open)
 }
 
 // guestNight is from the hour at which lodgers go to bed until dawn.

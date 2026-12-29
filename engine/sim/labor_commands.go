@@ -201,7 +201,10 @@ func SolicitWorkStarting(workerID ActorID, employerName string, reward int, rewa
 			// solicit_work to AttrWorker carriers; re-checked here because
 			// SolicitWork is exported and tool/test/cascade callers reach the
 			// substrate directly.
-			if !actorIsWorker(worker) {
+			if !actorForHire(w, worker, at) {
+				if worker.GuestIsVillager() {
+					return nil, errors.New("you are only passing through, and take work for pay on a day that you spend here from morning to evening.")
+				}
 				return nil, errors.New(
 					"you aren't taken on as a worker — only villagers minded up as workers can offer their labor for pay.",
 				)
@@ -320,6 +323,9 @@ func SolicitWorkStarting(workerID ActorID, employerName string, reward int, rewa
 			// goods-line fault.
 			startsAt, err := resolveLaborStart(w, "solicit_work", worker, employer, true, start, durationMin, at)
 			if err != nil {
+				return nil, err
+			}
+			if err := guestLeavesBeforeJob(w, worker, workerID, startsAt, durationMin, at); err != nil {
 				return nil, err
 			}
 			resolvedRewardItems, err := resolvePayItems(w, workerID, "solicit_work", rewardItems)
@@ -543,7 +549,10 @@ func OfferWorkStarting(employerID ActorID, workerName string, reward int, reward
 			// marker is what makes a villager hireable for odd jobs; the tool-gating
 			// layer only names carriers as targets, and this re-checks the resolved
 			// actor for direct / stale-perception callers.
-			if !actorIsWorker(worker) {
+			if !actorForHire(w, worker, at) {
+				if worker.GuestIsVillager() {
+					return nil, fmt.Errorf("%s is only passing through, and takes work for pay on a day that they spend here from morning to evening.", worker.DisplayName)
+				}
 				return nil, fmt.Errorf(
 					"%s is not taken on as a worker — only villagers minded up as workers can be hired for odd jobs.",
 					worker.DisplayName,
@@ -612,6 +621,9 @@ func OfferWorkStarting(employerID ActorID, workerName string, reward int, reward
 			// that gate, not a goods-line fault.
 			startsAt, err := resolveLaborStart(w, "offer_work", worker, employer, false, start, durationMin, at)
 			if err != nil {
+				return nil, err
+			}
+			if err := guestLeavesBeforeJob(w, worker, employerID, startsAt, durationMin, at); err != nil {
 				return nil, err
 			}
 			resolvedRewardItems, err := resolvePayItems(w, employerID, "offer_work", rewardItems)
@@ -1575,6 +1587,7 @@ func startLaborWork(w *World, offer *LaborOffer, worker, employer *Actor, at tim
 	// announces the close-out when the clamped job completes off-shift
 	// (settleCompletedLabor).
 	workingUntil := clampWorkingUntilToEmployerClose(w, employer, at.Add(time.Duration(offer.DurationMin)*time.Minute), at)
+	workingUntil = worker.Guest.endJobBeforeLeaving(workingUntil, at)
 	offer.State = LaborStateWorking
 	offer.WorkStartedAt = timePtrLabor(at)
 	offer.WorkingUntil = timePtrLabor(workingUntil)
