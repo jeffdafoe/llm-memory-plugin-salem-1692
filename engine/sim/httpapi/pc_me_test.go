@@ -190,7 +190,11 @@ func TestHandlePCMe_NightWatch(t *testing.T) {
 				t.Errorf("%s, players %q: the answer names it", name, tc.players)
 			}
 			operator := NewServer(world, permAuth{map[string][]string{"plugins": {"administer"}}})
-			if strings.Contains(post(t, operator, "/api/village/pc/me", "").Body.String(), "night_watch") {
+			rec = post(t, operator, "/api/village/pc/me", "")
+			if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(body, `"login_username":"op"`) || !strings.Contains(body, `"can_edit":true`) {
+				t.Fatalf("the operator's answer: %d %s", rec.Code, body)
+			}
+			if strings.Contains(rec.Body.String(), "night_watch") {
 				t.Errorf("%s, players %q: an operator who is not named is told of it", name, tc.players)
 			}
 		}
