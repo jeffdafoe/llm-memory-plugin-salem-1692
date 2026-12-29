@@ -218,7 +218,9 @@ func noPlaceForGuest(w *World, a *Actor, target string, now time.Time) error {
 // GuestPaceWarrantReason wakes a guest who has stood still for a while, so that he thinks
 // about what to do with his day (paceGuests). Like VisitorRoundsWarrantReason it names no
 // place and has no source event.
-type GuestPaceWarrantReason struct{}
+type GuestPaceWarrantReason struct {
+	GoingHome bool // his last morning has come
+}
 
 func (GuestPaceWarrantReason) isWarrantReason()           {}
 func (GuestPaceWarrantReason) Kind() WarrantKind          { return WarrantKindGuestPace }
@@ -249,7 +251,7 @@ func paceGuests(w *World, now time.Time) (paced int) {
 			continue
 		}
 		if quietLongerThan(w, a, now, pace) && !guestPaceIsStale(w, a, now) &&
-			tryStampWarrant(w, a, WarrantMeta{TriggerActorID: a.ID, Reason: GuestPaceWarrantReason{}}, now) {
+			tryStampWarrant(w, a, WarrantMeta{TriggerActorID: a.ID, Reason: GuestPaceWarrantReason{GoingHome: a.Guest.MeansToLeave(now)}}, now) {
 			paced++
 		}
 	}

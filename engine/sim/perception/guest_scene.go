@@ -305,7 +305,10 @@ func renderGuestPlaces(b *strings.Builder, village string, places []GuestPlace) 
 		} else {
 			s += "shut, with no one tending it"
 		}
-		if p.Called > 0 {
+		switch {
+		case p.Talked:
+			s += " (you have been there " + guestTimes(p.Called) + " today, and had your talk)"
+		case p.Called > 0:
 			s += " (you have been there " + guestTimes(p.Called) + " today)"
 		}
 		shut = append(shut, s)
@@ -314,7 +317,7 @@ func renderGuestPlaces(b *strings.Builder, village string, places []GuestPlace) 
 		fmt.Fprintf(b, "Places you have heard named in %s: %s.\n", village, strings.Join(open, "; "))
 	}
 	if len(shut) > 0 {
-		fmt.Fprintf(b, "Not open now, so there is nothing for you there: %s.\n", strings.Join(shut, "; "))
+		fmt.Fprintf(b, "Not open now: %s.\n", strings.Join(shut, "; "))
 	}
 }
 

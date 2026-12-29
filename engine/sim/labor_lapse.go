@@ -207,7 +207,7 @@ func watchBooking(w *World, offer *LaborOffer, now time.Time) {
 	case offer.State == LaborStateBooked && now.Before(offer.StartsAt):
 		b.armed = true
 		return
-	case offer.State == LaborStateBooked && now.After(bookingLatestStart(w, employer, offer.StartsAt)):
+	case offer.State == LaborStateBooked && now.After(bookingLatestStart(w, worker, employer, offer.StartsAt)):
 		return
 	case offer.State == LaborStateEnRoute && !now.Before(offer.EnRouteDeadline):
 		return

@@ -126,6 +126,7 @@ func TestGuestForHire_IsNoWorker(t *testing.T) {
 // again as soon as something changes that he could wait for.
 func TestGuestPaceSlowsDown(t *testing.T) {
 	free := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	goingHome := 0  // turns that say that his last morning has come
 	silent := false // his mind at home does not answer
 	// run counts the turns of three hours.
 	run := func(change func(w *World, a *Actor, now time.Time)) (turns []time.Duration) {
@@ -139,6 +140,9 @@ func TestGuestPaceSlowsDown(t *testing.T) {
 		w.Subscribe(SubscriberFunc(func(_ *World, evt Event) {
 			if e, ok := evt.(*ReactorTickDue); ok && e.ActorID == a.ID {
 				turns = append(turns, e.EmittedAt.Sub(free))
+				if slices.ContainsFunc(e.Warrants, func(m WarrantMeta) bool { return m.Reason == GuestPaceWarrantReason{GoingHome: true} }) {
+					goingHome++
+				}
 			}
 		}))
 		for now := free; now.Before(free.Add(3 * time.Hour)); now = now.Add(15 * time.Second) {
@@ -154,7 +158,7 @@ func TestGuestPaceSlowsDown(t *testing.T) {
 	}
 	still := run(func(*World, *Actor, time.Time) {})
 	if len(still) < 6 || len(still) > 10 {
-		t.Errorf("three hours without a change have %d turns: %v", len(still), still)
+		t.Fatalf("three hours without a change have %d turns: %v", len(still), still)
 	}
 	if last := still[len(still)-1] - still[len(still)-2]; last < 30*time.Minute || last > 32*time.Minute {
 		t.Errorf("the last wait is %v", last)
@@ -173,6 +177,21 @@ func TestGuestPaceSlowsDown(t *testing.T) {
 		t.Errorf("the Tavern opens at %v, and his turns are at %v", opens, open)
 	}
 
+	if goingHome != 0 {
+		t.Errorf("%d turns on his free day say that he goes home", goingHome)
+	}
+
+	// He stands awake before dawn, and his pace is at its slowest when his last morning comes.
+	free = time.Date(2026, 12, 31, 4, 40, 0, 0, time.UTC)
+	morning := 2*time.Hour + 20*time.Minute
+	last := run(func(*World, *Actor, time.Time) {})
+	if !slices.ContainsFunc(last, func(at time.Duration) bool {
+		return at >= morning && at < morning+DefaultVisitorPaceInterval+time.Minute
+	}) || goingHome == 0 {
+		t.Errorf("dawn is at %v, and his turns are at %v, %d of them about the way home", morning, last, goingHome)
+	}
+	free = time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+
 	// A turn that he did not get to think about does not slow him down, or he would hear of it
 	// late when his mind is back.
 	silent = true
@@ -182,5 +201,54 @@ func TestGuestPaceSlowsDown(t *testing.T) {
 	}
 	if len(tries) < 10 {
 		t.Errorf("an hour of a silent mind has %d tries: %v", len(tries), tries)
+	}
+}
+
+// A job of his ends on his last morning at the latest, also when it was answered late or
+// began late.
+func TestGuestJobEndsBeforeHeLeaves(t *testing.T) {
+	at := func(day, hour, minute int) time.Time { return time.Date(2026, 12, day, hour, minute, 0, 0, time.UTC) }
+	for name, c := range map[string]struct {
+		starts  time.Time
+		minutes int
+		guest   bool
+		want    time.Time
+	}{
+		"done in time":         {at(30, 22, 0), 480, true, at(31, 6, 0)},
+		"done to the minute":   {at(30, 23, 0), 480, true, at(31, 7, 0)},
+		"it would be too long": {at(30, 23, 30), 480, true, at(31, 7, 0)},
+		"a villager":           {at(30, 23, 30), 480, false, at(31, 7, 30)},
+	} {
+		w, a := guestAndKeeper(t, 2)
+		if !c.guest {
+			a.Guest = nil
+		}
+		w.Actors["john"].ScheduleStartMin, w.Actors["john"].ScheduleEndMin = lrIntp(20*60), lrIntp(12*60)
+		o := &LaborOffer{ID: 1, WorkerID: a.ID, EmployerID: "john", Reward: 8, DurationMin: c.minutes, State: LaborStatePending}
+		startLaborWork(w, o, a, w.Actors["john"], c.starts)
+		if !o.WorkingUntil.Equal(c.want) || !a.LaboringUntil.Equal(c.want) {
+			t.Errorf("%s: he works until %v and %v, want %v", name, o.WorkingUntil, a.LaboringUntil, c.want)
+		}
+		if !c.guest {
+			continue
+		}
+		// It is settled at that time, and he is free to go.
+		w.LaborLedger[1] = o
+		awayDo(t, w, EvaluateLaborLedgerSweep(c.want))
+		if a.State != StateIdle || a.Coins != 48 || o.State != LaborStateCompleted {
+			t.Errorf("%s: at the end he is %q with %d coins, the job %q", name, a.State, a.Coins, o.State)
+		}
+	}
+
+	// The shop is open from 20 to 12, so a promised job could begin at 8 on his last morning.
+	w, a := guestAndKeeper(t, 2)
+	john := w.Actors["john"]
+	john.ScheduleStartMin, john.ScheduleEndMin = lrIntp(20*60), lrIntp(12*60)
+	if got := bookingLatestStart(w, a, john, at(30, 20, 0)); !got.Equal(at(31, 3, 0)) {
+		t.Errorf("a promised job may begin until %v", got)
+	}
+	a.Guest = nil
+	if got := bookingLatestStart(w, a, john, at(30, 20, 0)); !got.Equal(at(31, 8, 0)) {
+		t.Errorf("a villager's promised job may begin until %v", got)
 	}
 }

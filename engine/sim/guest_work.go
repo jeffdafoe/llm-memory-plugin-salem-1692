@@ -37,6 +37,16 @@ func (g *GuestMark) HasTimeForJob(starts time.Time, minutes int) bool {
 	return g == nil || g.Visit.LeavesOn.IsZero() || !starts.Add(time.Duration(minutes)*time.Minute).After(g.Visit.LeavesOn)
 }
 
+// endJobBeforeLeaving is the end of a job that begins now, and no later than the morning on
+// which he goes home. The offer was checked for that, but it can be answered some minutes
+// later, and a promised job can begin late. As when the shop shuts, he is paid in full.
+func (g *GuestMark) endJobBeforeLeaving(until, now time.Time) time.Time {
+	if g != nil && g.Visit.LeavesOn.After(now) && until.After(g.Visit.LeavesOn) {
+		return g.Visit.LeavesOn
+	}
+	return until
+}
+
 // actorForHire reports whether somebody can work for pay here: a villager who is minded up as
 // a worker, or a guest on a free day. A guest whom a player leads is not one.
 func actorForHire(w *World, a *Actor, now time.Time) bool {

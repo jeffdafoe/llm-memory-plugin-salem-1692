@@ -149,7 +149,9 @@ func init() {
 		perceptionScenarios = append(perceptionScenarios, perceptionScenario{
 			name: name, summary: "LLM-1547: " + c.summary,
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
-				return c.snap(), "guest", []sim.WarrantMeta{{TriggerActorID: "guest", Reason: sim.GuestPaceWarrantReason{}}}
+				snap := c.snap()
+				going := snap.Actors["guest"].Guest.MeansToLeave(snap.PublishedAt)
+				return snap, "guest", []sim.WarrantMeta{{TriggerActorID: "guest", Reason: sim.GuestPaceWarrantReason{GoingHome: going}}}
 			},
 		})
 	}
@@ -208,7 +210,7 @@ func TestGuestScene_Where(t *testing.T) {
 
 // What he reads of the places (LLM-1637). A shut one is never named as a place to go to.
 func TestGuestScene_Places(t *testing.T) {
-	const goTo, shut = "Places you have heard named in Beverly: ", "Not open now, so there is nothing for you there: "
+	const goTo, shut = "Places you have heard named in Beverly: ", "Not open now: "
 	awake := func(snap *sim.Snapshot, _ *sim.ActorSnapshot) { snap.Actors["joanna"].State = sim.StateIdle }
 	for name, c := range map[string]struct {
 		at           time.Time
@@ -226,7 +228,7 @@ func TestGuestScene_Places(t *testing.T) {
 			"Tavern, shut, with no one tending it (you have been there twice today)"},
 		"a shop that he went to has shut": {onDay(30, 9, 0), func(snap *sim.Snapshot, _ *sim.ActorSnapshot) { snap.Actors["keeper"].State = sim.StateSleeping },
 			"Inn (rooms and meals), off to the west",
-			"Tavern, shut until 3 in the afternoon (you have been there twice today); General Store, shut, with no one tending it (you have been there once today)"},
+			"Tavern, shut until 3 in the afternoon (you have been there twice today); General Store, shut, with no one tending it (you have been there once today, and had your talk)"},
 		"everything is shut": {onDay(30, 2, 0), func(snap *sim.Snapshot, _ *sim.ActorSnapshot) {
 			snap.ActionLog = nil
 			for _, id := range []sim.ActorID{"hannah", "keeper"} {

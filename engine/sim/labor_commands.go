@@ -1581,6 +1581,7 @@ func startLaborWork(w *World, offer *LaborOffer, worker, employer *Actor, at tim
 	// announces the close-out when the clamped job completes off-shift
 	// (settleCompletedLabor).
 	workingUntil := clampWorkingUntilToEmployerClose(w, employer, at.Add(time.Duration(offer.DurationMin)*time.Minute), at)
+	workingUntil = worker.Guest.endJobBeforeLeaving(workingUntil, at)
 	offer.State = LaborStateWorking
 	offer.WorkStartedAt = timePtrLabor(at)
 	offer.WorkingUntil = timePtrLabor(workingUntil)
