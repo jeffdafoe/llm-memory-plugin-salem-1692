@@ -42,7 +42,7 @@ const POPUPS := {
     # A popup of the Toast autoload is in the window, not the SubViewport: "window".
     "cold": ["_step_cold"],
     "credits": ["_step_credits", "_step_credits_end"],
-    "pack": ["_step_talk", "_step_pack", "_step_pack_open_row", "_step_pack_full"],
+    "pack": ["_step_talk", "_step_pack", "_step_pack_card", "_step_pack_key", "_step_pack_full"],
     "clothes": ["_step_clothes", "_step_clothes_new"],
     "mends": ["_step_mend_offer", "_step_mend_fence", "_step_mend_crate", "_step_mend_sign"],
     "mends2": ["_step_mend_post", "_step_mend_winch", "_step_mend_road", "_step_mend_shop"],
@@ -266,8 +266,8 @@ func _popup(node: Node) -> Node:
 const PACK_ITEMS := [
     {"item_kind": "bread", "display_label": "Bread", "quantity": 2, "category": "food", "actions": ["eat"]},
     {"item_kind": "duck_pendant", "display_label": "Duck pendant", "quantity": 1, "category": "charm", "actions": ["wear"]},
-    {"item_kind": "lantern", "display_label": "Horn lantern", "quantity": 1, "category": "tool", "actions": ["light"]},
-    {"item_kind": "tent", "display_label": "Tent — pitched by the Inn", "quantity": 0, "pitched": true, "actions": ["strike"]},
+    {"item_kind": "horn_lantern", "display_label": "Horn lantern", "quantity": 1, "category": "tool", "actions": ["light"]},
+    {"item_kind": "tent", "display_label": "Tent — pitched by the Inn", "quantity": 0, "pitched": true, "uncounted": true, "actions": ["strike"]},
     {"item_kind": "parchment", "display_label": "Parchment", "quantity": 3, "category": "writing"},
 ]
 var _pack_box: Control = null
@@ -280,24 +280,29 @@ func _step_talk() -> void:
 func _step_pack() -> void:
     _pack_box = _popup(load("res://scripts/inventory_panel.gd").new())
     _pack_box.set_inventory(PACK_ITEMS)
+    _pack_box.set_lodging("Inn", "for 3 more nights")
     _pack_box.show_at(_bar.pack_button.get_global_rect())
 
 
-func _step_pack_open_row() -> void:
+func _step_pack_card() -> void:
     var items := PACK_ITEMS.duplicate(true)
     for item in items:
         item["description"] = "Baked this morning, dark and heavy, with a crust that would turn a knife. It keeps for three days."
     _pack_box.set_inventory(items)
-    _pack_box._open_kind = "bread"
-    _pack_box._rebuild()
-    _pack_box._reposition()
+    _pack_box.toggle_card("bread")
 
 
+func _step_pack_key() -> void:
+    _pack_box.toggle_card("room_key")
+
+
+## One of everything that has an icon.
 func _step_pack_full() -> void:
-    var items := PACK_ITEMS.duplicate(true)
-    for i in 16:
-        items.append({"item_kind": "good%d" % i, "display_label": "Bundle of sage number %d" % (i + 1), "quantity": i + 1, "category": "food", "actions": ["eat"]})
-    _pack_box._open_kind = ""
+    var items := []
+    for file in DirAccess.get_files_at("res://assets/ui/pack"):
+        if file.ends_with(".png"):
+            items.append({"item_kind": file.get_basename(), "display_label": file, "quantity": items.size() % 15 + 1, "actions": ["eat"]})
+    _pack_box.toggle_card("room_key")
     _pack_box.set_inventory(items)
 
 
@@ -460,7 +465,6 @@ func _build_top_bar() -> void:
     bar.set_purse(14, [])
     bar.menu.set_character_name("Jefferey Dafoe")
     bar.menu.set_clothes_visible(true)
-    bar.menu.set_lodging("the Inn", "through 23 December")
     bar.menu.set_story({"standing": 10, "rank": {"id": "stranger", "name": "Stranger", "at": 0},
         "next_rank": {"id": "sojourner", "name": "Sojourner", "at": 50}, "prose": "No one here knows your name.",
         "mission": {"title": "A Fire of Your Own"}})

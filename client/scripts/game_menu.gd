@@ -1,8 +1,7 @@
 extends Control
 ## The game menu (LLM-1393): the panel that hangs from the top bar's Menu
 ## button. It holds the sound at the top, as players change it often (LLM-1643);
-## what a player reads now and then (the date, their name, where they lodge,
-## their Standing); and what they do seldom (clothes, credits, logout; Edit and
+## what a player reads now and then (the date, their name, their Standing); and what they do seldom (clothes, credits, logout; Edit and
 ## Config for an admin). The bar itself keeps only what is needed at a glance.
 ##
 ## top_bar.gd makes it, on a layer of its own; main.gd feeds it and listens to
@@ -27,7 +26,6 @@ const COLOR_HOVER := Color(0.25, 0.18, 0.10)
 const COLOR_TEXT := Color(0.85, 0.75, 0.55)
 const COLOR_DIM := Color(0.63, 0.56, 0.44)
 const COLOR_GOLD := Color(0.92, 0.78, 0.42)
-const COLOR_HOME := Color(0.72, 0.86, 0.74)
 const COLOR_TRACK := Color(0.25, 0.20, 0.14)
 
 # Lucide glyphs. See the codebase note icon-fonts.
@@ -67,7 +65,6 @@ var hour_label: Label = null
 var season_icon: Label = null
 var season_label: Label = null
 var name_label: Label = null
-var lodging_label: Label = null
 var standing_box: VBoxContainer = null
 var rank_label: Label = null
 var next_rank_label: Label = null
@@ -98,10 +95,6 @@ var _month_overridden := false
 var _hour := -1
 var _login_name := ""
 var _character_name := ""
-var _lodged_inn := ""
-var _lodged_until := ""
-var _camp_pitched := false
-var _camp_place := ""
 var _editing := false
 
 
@@ -169,7 +162,6 @@ func _ready() -> void:
     visible = false
     _refresh_date()
     _refresh_name()
-    _refresh_home()
     set_story({})
     get_tree().root.size_changed.connect(_fit)
     _fit()
@@ -278,9 +270,6 @@ func _build_head() -> Control:
     name_label = _label("", 21, COLOR_TEXT)
     name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     head.add_child(name_label)
-    lodging_label = _label("", 14, COLOR_HOME)
-    lodging_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    head.add_child(lodging_label)
 
     standing_box = VBoxContainer.new()
     standing_box.add_theme_constant_override("separation", OrientationGuard.text_size(2))
@@ -387,39 +376,6 @@ func set_character_name(character: String) -> void:
 func _refresh_name() -> void:
     if name_label != null:
         name_label.text = _character_name if _character_name != "" else _login_name
-
-
-## Where the player lodges, from /pc/me's lodging (LLM-38); "" for no room.
-func set_lodging(inn_name: String, until_label: String) -> void:
-    _lodged_inn = inn_name
-    _lodged_until = until_label
-    _refresh_home()
-
-
-## The player's pitched tent, from /pc/me's camp (LLM-798). place is where it
-## stands ("by the Inn").
-func set_camp(pitched: bool, place: String) -> void:
-    _camp_pitched = pitched
-    _camp_place = place
-    _refresh_home()
-
-
-## A paid room shows first; else a pitched tent; else nothing.
-func _refresh_home() -> void:
-    if lodging_label == null:
-        return
-    var home := ""
-    if _lodged_inn != "":
-        home = "Lodged at %s" % _lodged_inn
-        if _lodged_until != "":
-            home += ", paid %s" % _lodged_until
-    elif _camp_pitched:
-        home = "Home: your tent"
-        if _camp_place != "":
-            home += ", %s" % _camp_place
-    lodging_label.text = home
-    lodging_label.visible = home != ""
-    _shrink.call_deferred()
 
 
 ## The player's Standing, from the story object of /pc/me and of the

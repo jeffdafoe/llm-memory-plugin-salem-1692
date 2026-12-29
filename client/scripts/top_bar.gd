@@ -59,13 +59,17 @@ var needs_label: HBoxContainer = null
 ## The picture is several times larger than this (tools/landscape-art/coin_stack.py).
 const COIN_STACK := preload("res://assets/ui/coin-stack.png")
 const COIN_STACK_SIZE := 26
+## The same for the knapsack on Pack (tools/landscape-art/pack_icons.py).
+const KNAPSACK := preload("res://assets/ui/knapsack.png")
+const KNAPSACK_SIZE := 25
+const UPRIGHT_KNAPSACK_SIZE := 62
 
 ## The gaps in the row and between the needs, and on a phone held upright.
 const ROW_GAP := 14
 const NEEDS_GAP := 14
 const UPRIGHT_ROW_GAP := 11
 const UPRIGHT_NEEDS_GAP := 11
-## The name on two lines, and Pack's and Menu's glyphs, upright.
+## The name on two lines, and Menu's glyph, upright.
 const UPRIGHT_TITLE := 34
 const UPRIGHT_TITLE_LEADING := -12
 const UPRIGHT_GLYPH := 40
@@ -130,11 +134,6 @@ const COLOR_METER = Color(0.25, 0.20, 0.14, 1.0)
 var _font: Font = null
 var _icon_font: Font = null
 
-# Lucide glyph for "package" — a tied bundle that reads as period-
-# neutral well enough for a 1692 setting (vs. shopping-bag/backpack
-# which feel modern). See `notes/codebase/salem/icon-fonts` for the
-# loading + materialization pattern.
-const ICON_CODEPOINT_PACKAGE: int = 0xE129
 const ICON_CODEPOINT_MENU: int = 0xE115
 
 
@@ -195,13 +194,8 @@ func _ready() -> void:
     purse_chip.visible = false
     purse_chip.mouse_filter = Control.MOUSE_FILTER_PASS
     purse_chip.add_theme_constant_override("separation", OrientationGuard.text_size(5))
-    var stack := TextureRect.new()
-    stack.texture = COIN_STACK
-    stack.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-    stack.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-    stack.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    var stack := _picture(COIN_STACK)
     stack.custom_minimum_size = Vector2.ONE * OrientationGuard.text_size(COIN_STACK_SIZE)
-    stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
     purse_chip.add_child(stack)
     coins_label = _text_label("", 18, Color(0.92, 0.78, 0.42, 1.0))
     # The font's figures sit low on the line: room under them brings them up to
@@ -226,13 +220,13 @@ func _ready() -> void:
     right_box.add_child(sleep_chip)
 
     # Hidden until /pc/me reports a PC; visibility tracks the coin chip.
-    pack_button = _make_icon_button(ICON_CODEPOINT_PACKAGE, "Pack")
+    pack_button = _make_icon_button(_picture(KNAPSACK), "Pack")
     pack_button.tooltip_text = "Your pack"
     pack_button.visible = false
     pack_button.pressed.connect(func(): inventory_toggle_requested.emit(pack_button.get_global_rect()))
     right_box.add_child(pack_button)
 
-    menu_button = _make_icon_button(ICON_CODEPOINT_MENU, "Menu")
+    menu_button = _make_icon_button(_glyph(ICON_CODEPOINT_MENU), "Menu")
     right_box.add_child(menu_button)
 
     var menu_layer := CanvasLayer.new()
@@ -270,8 +264,11 @@ func _fit() -> void:
     wake_button.custom_minimum_size.y = button_height
     for button in [pack_button, menu_button]:
         var row: HBoxContainer = button.get_child(0)
-        row.get_child(0).add_theme_font_size_override("font_size",
-            UPRIGHT_GLYPH if upright else OrientationGuard.text_size(17))
+        if button == pack_button:
+            row.get_child(0).custom_minimum_size = Vector2.ONE * (UPRIGHT_KNAPSACK_SIZE if upright else OrientationGuard.text_size(KNAPSACK_SIZE))
+        else:
+            row.get_child(0).add_theme_font_size_override("font_size",
+                UPRIGHT_GLYPH if upright else OrientationGuard.text_size(17))
         row.get_child(1).visible = not upright
         # A Button does not grow round its children.
         button.custom_minimum_size = Vector2(button_height if upright \
@@ -311,8 +308,25 @@ func _make_button() -> Button:
     return btn
 
 
-## The glyph and the word are two labels, as each needs its own font.
-func _make_icon_button(icon: int, word: String) -> Button:
+func _glyph(icon: int) -> Label:
+    var glyph := _text_label(String.chr(icon), 17, COLOR_TEXT)
+    glyph.add_theme_font_override("font", _icon_font)
+    return glyph
+
+
+## A painted picture, larger than it is shown.
+func _picture(texture: Texture2D) -> TextureRect:
+    var picture := TextureRect.new()
+    picture.texture = texture
+    picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+    picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    return picture
+
+
+## The mark and the word stand side by side, as the word goes on a phone held upright.
+func _make_icon_button(mark: Control, word: String) -> Button:
     var btn := _make_button()
     btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
     var row := HBoxContainer.new()
@@ -320,9 +334,7 @@ func _make_icon_button(icon: int, word: String) -> Button:
     row.alignment = BoxContainer.ALIGNMENT_CENTER
     row.mouse_filter = Control.MOUSE_FILTER_IGNORE
     row.add_theme_constant_override("separation", OrientationGuard.text_size(7))
-    var glyph := _text_label(String.chr(icon), 17, COLOR_TEXT)
-    glyph.add_theme_font_override("font", _icon_font)
-    row.add_child(glyph)
+    row.add_child(mark)
     row.add_child(_text_label(word, 17, COLOR_TEXT))
     btn.add_child(row)
     return btn
