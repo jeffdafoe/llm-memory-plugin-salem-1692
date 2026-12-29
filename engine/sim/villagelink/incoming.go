@@ -3,6 +3,8 @@ package villagelink
 import (
 	"context"
 	"log"
+	"net"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -16,11 +18,14 @@ import (
 // incoming.go — what a coordinator can do to this village by what it sends (LLM-1638). Anybody
 // can run a coordinator, so ours may be somebody else's, and that one may be broken into.
 //
-//   - Bytes: over the limit the reader waits, and TCP slows the sender down.
+//   - Bytes: over the limit the reader waits, and TCP slows the sender down. They are counted
+//     where they come out of the network, so no kind of frame goes past it. A frame counts once
+//     more, because the work is for each frame and not for its bytes.
 //   - Messages: each one becomes a command of the world, and the world makes a new snapshot of
 //     itself after each command. So a flood of them could stop the village. Only so many go on
-//     in a second. What is over it waits in a queue, in which each sender has a part of his own:
-//     one village that floods us does not push the messages of the others out.
+//     in a second. What is over it waits in a queue, in which the villages take turns, and when
+//     it is full the one with the most messages loses one. So a village that floods us does not
+//     push the messages of the others out.
 //   - Questions: the answers take a fifth of one processor at the most.
 //   - Lists: so many entries, and none that could be mixed up with another one.
 //   - Its texts are cut, and only letters that can be printed go into a log or to a page. The log
@@ -32,7 +37,8 @@ const (
 	// maxText is the most letters of a text that the coordinator wrote, and maxWord that of a
 	// reason, which is one word.
 	maxText, maxWord = 200, 40
-	// linesPerMinute is how many lines the coordinator can make us write into the log.
+	// linesPerMinute is how many lines the coordinator can make us write into the log, and one
+	// more that says so.
 	linesPerMinute = 20
 	// answerShare: after an answer the next one waits so many times as long as the last one took.
 	answerShare = 4
@@ -80,16 +86,81 @@ func (l *lineLimit) printf(format string, args ...any) {
 	}
 }
 
-// slowDown is called by the reader for all that came in, and waits when it was too much. The
-// connection does not end by that: see ping.
-func (l *Link) slowDown(ctx context.Context, bytes int) {
-	wait := l.arrived.Spend(max(bytes, wire.MinCost), l.limits.inRate, l.limits.inBurst, time.Now())
-	if wait <= 0 {
-		return
+// budget is how much the coordinator may send. It belongs to the Link and not to a connection.
+type budget struct {
+	mu        sync.Mutex
+	allowance wire.Allowance
+	last      time.Time // when anything came in last: some bytes, or a frame out of them
+}
+
+// spend takes n bytes, and returns how long to wait.
+func (b *budget) spend(n int, l limits) time.Duration {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.last = time.Now()
+	return b.allowance.Spend(n, l.inRate, l.inBurst, b.last)
+}
+
+// since reports whether anything has come in after that moment.
+func (b *budget) since(then time.Time) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.last.After(then)
+}
+
+// oneFrame is called by the reader for each frame, and waits when there were too many.
+func (l *Link) oneFrame(ctx context.Context) {
+	if wait := l.arrived.spend(wire.MinCost, l.limits); wait > 0 {
+		select {
+		case <-ctx.Done():
+		case <-time.After(wait):
+		}
 	}
-	select {
-	case <-ctx.Done():
-	case <-time.After(wait):
+}
+
+// slowConn is a connection that is read only as fast as the budget allows. The library for the
+// WebSocket reads from it, below all that it does with the frames.
+type slowConn struct {
+	net.Conn
+	link   *Link
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (c *slowConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if n > 0 {
+		if wait := c.link.arrived.spend(n, c.link.limits); wait > 0 {
+			select {
+			case <-c.closed:
+			case <-time.After(wait):
+			}
+		}
+	}
+	return n, err
+}
+
+func (c *slowConn) Close() error {
+	c.once.Do(func() { close(c.closed) })
+	return c.Conn.Close()
+}
+
+// client is the HTTP client for the login, whose connection is then the link.
+func (l *Link) client() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DisableKeepAlives = true // it is for one login
+	dial := transport.DialContext
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		conn, err := dial(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+		return &slowConn{Conn: conn, link: l, closed: make(chan struct{})}, nil
+	}
+	return &http.Client{
+		Transport: transport,
+		// A redirect is not followed: the key would go to another server.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
 
@@ -170,53 +241,97 @@ func (l *Link) leftOut(what string, n int) {
 
 // arrivals is the messages that wait for the worker. All of it needs Link.mu.
 type arrivals struct {
-	waiting []message
-	bytes   int
-	from    map[string]int // how many messages wait, and how many bytes, by village
-	size    map[string]int
+	waiting  []message
+	bytes    int
+	villages map[string]*sender
+	turns    int
 }
 
-// sender is the village that a message is from, or "" for a word of the coordinator.
-func (m message) sender() string {
+// sender is a village of which something waits, or is worked on.
+type sender struct {
+	messages, bytes int
+	turn            int // when it had its last turn; 0 for one that comes new
+}
+
+// from is the village that a message is from, or "" for a word of the coordinator.
+func (m message) from() string {
 	if in, ok := m.in.(wire.Message); ok {
 		return in.From
 	}
 	return ""
 }
 
-// add takes a message, or says that there is no room for it.
-func (a *arrivals) add(m message, l limits) bool {
-	from := m.sender()
-	if len(a.waiting) >= l.inFrames || a.bytes+m.size > l.queueBytes ||
-		a.from[from] >= l.inFramesOfOne || a.size[from] > 0 && a.size[from]+m.size > l.queueBytes/2 {
-		return false
+// add takes a message. It returns how many messages are lost by that: this one when its village
+// has too much here already, or the last ones of the village with the most.
+func (a *arrivals) add(m message, l limits) (lost int) {
+	if a.villages == nil {
+		a.villages = map[string]*sender{}
 	}
-	if a.from == nil {
-		a.from, a.size = map[string]int{}, map[string]int{}
+	of := a.villages[m.from()]
+	if of == nil {
+		of = &sender{}
 	}
+	if of.messages >= l.inFramesOfOne || of.bytes+m.size > l.queueBytes/2 {
+		return 1
+	}
+	for len(a.waiting) >= l.inFrames || a.bytes+m.size > l.queueBytes {
+		most := a.mostOf()
+		if most < 0 || a.villages[a.waiting[most].from()].bytes <= of.bytes+m.size && a.villages[a.waiting[most].from()].messages <= of.messages+1 {
+			return lost + 1 // nobody has more than this one
+		}
+		gone := a.waiting[most]
+		a.waiting = slices.Delete(a.waiting, most, most+1)
+		a.done(gone)
+		lost++
+	}
+	a.villages[m.from()] = of
 	a.waiting = append(a.waiting, m)
 	a.bytes += m.size
-	a.from[from]++
-	a.size[from] += m.size
-	return true
+	of.messages++
+	of.bytes += m.size
+	return lost
 }
 
-// next is the oldest message. It stays counted until done, because it is still in memory.
+// mostOf is the last message of the village that has the most, or -1.
+func (a *arrivals) mostOf() int {
+	most := -1
+	for i, m := range a.waiting {
+		if most < 0 {
+			most = i
+			continue
+		}
+		this, that := a.villages[m.from()], a.villages[a.waiting[most].from()]
+		if this == that || this.messages > that.messages || this.messages == that.messages && this.bytes > that.bytes {
+			most = i
+		}
+	}
+	return most
+}
+
+// next is the oldest message of the village that has waited longest for its turn. The message
+// stays counted until done, because it is still in memory.
 func (a *arrivals) next() (message, bool) {
-	if len(a.waiting) == 0 {
+	at := -1
+	for i, m := range a.waiting {
+		if at < 0 || a.villages[m.from()].turn < a.villages[a.waiting[at].from()].turn {
+			at = i
+		}
+	}
+	if at < 0 {
 		return message{}, false
 	}
-	m := a.waiting[0]
-	a.waiting = slices.Delete(a.waiting, 0, 1)
+	m := a.waiting[at]
+	a.waiting = slices.Delete(a.waiting, at, at+1)
+	a.turns++
+	a.villages[m.from()].turn = a.turns
 	return m, true
 }
 
 func (a *arrivals) done(m message) {
-	from := m.sender()
+	of := a.villages[m.from()]
 	a.bytes -= m.size
-	a.size[from] -= m.size
-	if a.from[from]--; a.from[from] == 0 {
-		delete(a.from, from)
-		delete(a.size, from)
+	of.bytes -= m.size
+	if of.messages--; of.messages == 0 {
+		delete(a.villages, m.from())
 	}
 }

@@ -3,16 +3,16 @@ package villagelink
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
-
-	"encoding/json"
 
 	"github.com/coder/websocket"
 
@@ -176,17 +176,24 @@ func TestOneVillageDoesNotPushTheOthersOut(t *testing.T) {
 	}
 	began := time.Now()
 	close(hold)
-	handled := 0
-	for from := ""; from != lynn; handled++ {
+	all, turn := l.limits.inFramesOfOne+1, 0
+	for i := range all {
 		select {
-		case from = <-got:
+		case from := <-got:
+			if from == lynn {
+				turn = i + 1
+			}
 		case <-time.After(patience):
-			t.Fatal("no word of Lynn")
+			t.Fatalf("only %d messages", i)
 		}
 	}
+	// One of Beverly is in the handler when Lynn's comes, and the next turn is hers.
+	if turn == 0 || turn > 2 {
+		t.Errorf("Lynn was heard at place %d", turn)
+	}
 	// Five at once, and then 5 ms for each.
-	if took := time.Since(began); handled > l.limits.inFramesOfOne+1 || took < 200*time.Millisecond {
-		t.Errorf("Lynn was heard after %d messages and %s", handled, took)
+	if took := time.Since(began); took < time.Duration(all-10)*5*time.Millisecond {
+		t.Errorf("%d messages took %s", all, took)
 	}
 }
 
@@ -194,7 +201,9 @@ func TestOneVillageDoesNotPushTheOthersOut(t *testing.T) {
 // late: what comes in says that the coordinator is there.
 func TestTheReaderSlowsAFloodDown(t *testing.T) {
 	const frames = 60
+	var connections atomic.Int32
 	url := coordinator(t, func(ctx context.Context, conn *websocket.Conn) {
+		connections.Add(1)
 		say(t, conn, roads(roadTo("Beverly", beverly, "s")))
 		for range frames {
 			say(t, conn, map[string]string{"type": "from the future"})
@@ -208,8 +217,71 @@ func TestTheReaderSlowsAFloodDown(t *testing.T) {
 	began := time.Now()
 	start(t, l)
 	s := until(t, l, "the last list", func(s Status) bool { return len(s.Roads) == 1 && s.Roads[0].Name == "Lynn" })
-	if took := time.Since(began); took < time.Second || s.LastFailure != nil {
-		t.Errorf("it took %s, and the last failure is %+v", took, s.LastFailure)
+	if took := time.Since(began); took < time.Second || s.LastFailure != nil || connections.Load() != 1 {
+		t.Errorf("it took %s in %d connections, and the last failure is %+v", took, connections.Load(), s.LastFailure)
+	}
+}
+
+// The bytes are counted below the frames: here is one message in very many small pieces.
+func TestTheBytesAreCountedInTheNetwork(t *testing.T) {
+	url := coordinator(t, func(ctx context.Context, conn *websocket.Conn) {
+		w, err := conn.Writer(ctx, websocket.MessageText)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_, _ = w.Write([]byte(`{"type":"from the future","x":"` + strings.Repeat("x", 300<<10) + `"}`))
+		_ = w.Close()
+		say(t, conn, roads(roadTo("Lynn", lynn, "s")))
+		silent(ctx, conn)
+	})
+	l := New(config(url))
+	l.limits.inRate, l.limits.inBurst = 200<<10, 100<<10 // a second for what is over the burst
+	began := time.Now()
+	start(t, l)
+	until(t, l, "the list", func(s Status) bool { return s.Linked })
+	if took := time.Since(began); took < 900*time.Millisecond {
+		t.Errorf("300 KiB came in %s", took)
+	}
+}
+
+// Who gets a place in the queue, and in which order they have their turns.
+func TestTheVillagesTakeTurns(t *testing.T) {
+	from := func(village string, size int) message { return message{size: size, in: wire.Message{From: village}} }
+	small := limits{inFrames: 6, inFramesOfOne: 4, queueBytes: 1000}
+	var a arrivals
+	lost := 0
+	for _, village := range []string{"A", "A", "A", "A", "A", "B", "B", "C", "C", "D"} { // A has one too many
+		lost += a.add(from(village, 10), small)
+	}
+	if lost != 4 || len(a.waiting) != 6 {
+		t.Errorf("%d lost, %d wait", lost, len(a.waiting))
+	}
+	order := ""
+	for m, ok := a.next(); ok; m, ok = a.next() {
+		order += m.from()
+		a.done(m)
+	}
+	// One of each, although A came first.
+	if order != "ABCDAB" && order != "ABCDAC" && order != "ABCDBC" {
+		t.Errorf("the turns were %s", order)
+	}
+	if a.bytes != 0 || len(a.villages) != 0 {
+		t.Errorf("something is left: %+v", a)
+	}
+
+	// By bytes: one village has half of the room at the most, and a big one gives way.
+	a = arrivals{}
+	for _, tc := range []struct {
+		m    message
+		lost int
+	}{{from("A", 400), 0}, {from("A", 200), 1}, {from("B", 400), 0}, {from("C", 100), 0}, {from("D", 300), 1}, {from("E", 501), 1}} {
+		if lost := a.add(tc.m, small); lost != tc.lost {
+			t.Errorf("%s with %d: %d lost, want %d", tc.m.from(), tc.m.size, lost, tc.lost)
+		}
+	}
+	if a.bytes > small.queueBytes {
+		t.Errorf("%d bytes wait", a.bytes)
 	}
 }
 

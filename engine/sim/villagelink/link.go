@@ -27,7 +27,6 @@ import (
 	"net/url"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -122,10 +121,11 @@ type Link struct {
 
 	// These outlive a connection, or a new one would make each of them full again.
 	allowance  wire.Allowance // only the writer uses it
-	arrived    wire.Allowance // only the reader, in bytes
+	arrived    budget         // in bytes
 	handled    wire.Allowance // only the worker, in messages
 	lines      lineLimit
 	complained time.Time // see leftOut
+	nextAnswer time.Time // only the goroutine that answers questions uses it
 }
 
 // session is one connection.
@@ -134,7 +134,6 @@ type session struct {
 	outBytes  int           // under Link.mu
 	in        arrivals      // under Link.mu
 	came      chan struct{} // has room for one value: "there is something in in"
-	lastFrame atomic.Int64  // when the last frame came in, in nanoseconds
 	questions chan wire.Question
 	// takesWishes is closed when the first list of the villages has come.
 	takesWishes chan struct{}
@@ -386,7 +385,7 @@ func (l *Link) connect(ctx context.Context, report string) (linked bool, err err
 		running.Wait()
 	}()
 	running.Go(func() { end(l.write(ctx, conn, s)) })
-	running.Go(func() { end(l.ping(ctx, conn, s)) })
+	running.Go(func() { end(l.ping(ctx, conn)) })
 	running.Go(func() { end(l.keepReporting(ctx, conn, report)) })
 	running.Go(func() { end(l.keepWishing(ctx, conn, s)) })
 	running.Go(func() { l.work(ctx, s) })
@@ -405,8 +404,7 @@ func (l *Link) dial(ctx context.Context, report string) (*websocket.Conn, error)
 	ctx, cancel := context.WithTimeout(ctx, l.limits.dial)
 	defer cancel()
 	conn, resp, err := websocket.Dial(ctx, l.config.URL, &websocket.DialOptions{
-		// A redirect is not followed: the key would go to another server.
-		HTTPClient: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		HTTPClient: l.client(),
 		HTTPHeader: http.Header{
 			"Authorization":      {"Bearer " + l.config.Key},
 			wire.HeaderVillageID: {l.config.VillageID},
@@ -414,7 +412,7 @@ func (l *Link) dial(ctx context.Context, report string) (*websocket.Conn, error)
 			wire.HeaderProtocol:  {wire.Protocol},
 		},
 		// Each ping makes us write an answer, so it counts like a frame. The reader calls this.
-		OnPingReceived: func(ctx context.Context, _ []byte) bool { l.slowDown(ctx, 0); return true },
+		OnPingReceived: func(ctx context.Context, _ []byte) bool { l.oneFrame(ctx); return true },
 	})
 	if err == nil {
 		return conn, nil
@@ -438,8 +436,7 @@ func (l *Link) read(ctx context.Context, conn *websocket.Conn, s *session) error
 		if err != nil {
 			return err
 		}
-		s.lastFrame.Store(time.Now().UnixNano())
-		l.slowDown(ctx, len(frame))
+		l.oneFrame(ctx)
 		var kind struct {
 			Type string `json:"type"`
 		}
@@ -522,9 +519,11 @@ func (l *Link) take(s *session, m message, wanted bool) {
 		if _, is := m.in.(wire.Message); is {
 			l.status.Received++
 		}
-		if !wanted || !s.in.add(m, l.limits) {
+		if !wanted {
 			l.status.Dropped++
+			return
 		}
+		l.status.Dropped += s.in.add(m, l.limits)
 	})
 	select {
 	case s.came <- struct{}{}:
@@ -630,9 +629,9 @@ func (l *Link) keepReporting(ctx context.Context, conn *websocket.Conn, last str
 }
 
 // ping asks whether the coordinator is there. The answer waits behind all that was sent before,
-// and the reader may be slowing that down (slowDown). So any frame that came in since the
-// question is an answer too.
-func (l *Link) ping(ctx context.Context, conn *websocket.Conn, s *session) error {
+// and the reader may be slowing that down. So anything that came in since the question is an
+// answer too.
+func (l *Link) ping(ctx context.Context, conn *websocket.Conn) error {
 	ticker := time.NewTicker(l.limits.ping)
 	defer ticker.Stop()
 	for {
@@ -641,11 +640,11 @@ func (l *Link) ping(ctx context.Context, conn *websocket.Conn, s *session) error
 			return ctx.Err()
 		case <-ticker.C:
 		}
-		asked := time.Now().UnixNano()
+		asked := time.Now()
 		timeout, cancel := context.WithTimeout(ctx, l.limits.pong)
 		err := conn.Ping(timeout)
 		cancel()
-		if err != nil && s.lastFrame.Load() > asked && ctx.Err() == nil {
+		if errors.Is(err, context.DeadlineExceeded) && l.arrived.since(asked) && ctx.Err() == nil {
 			continue
 		}
 		if err != nil {

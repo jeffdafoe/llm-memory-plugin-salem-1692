@@ -53,12 +53,19 @@ func (l *Link) answer(ctx context.Context, conn *websocket.Conn, s *session) err
 			return ctx.Err()
 		case q = <-s.questions:
 		}
+		// The map is drawn for each question that asks for it, so the questions could keep a
+		// processor busy, also from one connection to the next.
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Until(l.nextAnswer)):
+		}
 		began := time.Now()
 		frame, err := wire.Encode(l.answerTo(q))
 		if err != nil {
 			return err
 		}
-		took := time.Since(began)
+		l.nextAnswer = time.Now().Add(answerShare * time.Since(began))
 		if len(frame) > wire.MaxFrame { // it would cost this village its connection
 			if frame, err = wire.Encode(wire.Answer{Type: wire.TypeAnswer, ID: q.ID, Problem: wire.AnswerTooBig}); err != nil {
 				return err
@@ -69,12 +76,6 @@ func (l *Link) answer(ctx context.Context, conn *websocket.Conn, s *session) err
 		cancel()
 		if err != nil {
 			return fmt.Errorf("the coordinator does not take an answer: %w", err)
-		}
-		// The map is drawn for each question that asks for it, so the questions could keep a
-		// processor busy.
-		select {
-		case <-ctx.Done():
-		case <-time.After(answerShare * took):
 		}
 	}
 }
