@@ -45,15 +45,18 @@ const eventsSubprotocol = "bearer"
 // game in a browser sends the session cookie. A client without one sends its
 // token as a subprotocol, because WebSocket clients cannot all set an
 // Authorization header. A token in the URL is ignored: URLs are written to logs.
-func eventsToken(r *http.Request) string {
+func (s *Server) eventsToken(r *http.Request) string {
 	// A list header can come as several lines; together they are one list.
 	names := strings.Split(strings.Join(r.Header.Values("Sec-WebSocket-Protocol"), ","), ",")
 	for i, name := range names {
 		if strings.TrimSpace(name) == eventsSubprotocol && i+1 < len(names) {
-			return strings.TrimSpace(names[i+1])
+			if token := strings.TrimSpace(names[i+1]); !strings.HasPrefix(token, guestToken) {
+				return token
+			}
+			return ""
 		}
 	}
-	return sessionToken(r)
+	return s.tokenOf(r)
 }
 
 // handleEvents authenticates, upgrades the connection to a WebSocket, and
@@ -63,7 +66,7 @@ func eventsToken(r *http.Request) string {
 // queued a hello frame (contract version), then receives the live event stream
 // until it disconnects.
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
-	token := eventsToken(r)
+	token := s.eventsToken(r)
 	res := s.auth.Verify(token)
 	if !res.Valid {
 		writeAuthError(w, res.Reason)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -35,6 +36,7 @@ type VillageRoad struct {
 	Name      string
 	Open      bool
 	Session   string // a new one each time the road opens
+	Address   string // where it is played, https://village.example.com
 }
 
 // KnownVillage is what this village knows of another one. It is saved, so that a sign has
@@ -59,6 +61,7 @@ type roadsNow struct {
 
 type roadNow struct {
 	name, session string
+	address       string // "" when it is not one that a browser may be sent to
 	open          bool
 	opened        bool      // it is open, or was since it is in the list: also for a moment between two ticks
 	since         time.Time // open, or impassable, without a break since then
@@ -106,7 +109,7 @@ func (w *World) SetVillageRoads(list []VillageRoad, linked bool) {
 			log.Printf("sim/roads: the road to %s is left out: %v", name, err)
 			continue
 		}
-		road := roadNow{name: name, session: r.Session, open: r.Open, since: now, listed: true}
+		road := roadNow{name: name, session: r.Session, address: villageAddress(r.Address), open: r.Open, since: now, listed: true}
 		// Another session means that the road was shut in between, also when nobody saw it.
 		if old, ok := last.roads[id]; ok && old.open == road.open && old.session == road.session {
 			road.since = old.since
@@ -118,7 +121,7 @@ func (w *World) SetVillageRoads(list []VillageRoad, linked bool) {
 		if _, ok := next.roads[id]; ok {
 			continue
 		}
-		gone := roadNow{name: old.name, since: old.since, listed: old.listed && !linked}
+		gone := roadNow{name: old.name, address: old.address, since: old.since, listed: old.listed && !linked}
 		if old.open {
 			gone.since = now
 		}
@@ -140,6 +143,25 @@ func (w *World) roadTo(now *roadsNow, villageID string) roadNow {
 		}
 	}
 	return roadNow{since: w.LoadedAt}
+}
+
+// villageAddress returns an address to which a player's browser may be sent, or "". It is
+// https and a host, as the coordinator has it, and nothing else: no path, no password.
+func villageAddress(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || raw != "https://"+u.Host {
+		return ""
+	}
+	return raw
+}
+
+// VillageAddress is where another village is played, or "" when it is not known. It is the
+// word of the coordinator, and never of that village. Any goroutine may ask.
+func (w *World) VillageAddress(villageID string) string {
+	if now := w.neighbors.now.Load(); now != nil {
+		return now.roads[villageID].address
+	}
+	return ""
 }
 
 // RoadsOpenNow is the villages to which the road is open in this moment, by id. Any goroutine

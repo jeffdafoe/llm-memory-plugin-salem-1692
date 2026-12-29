@@ -81,6 +81,12 @@ type Server struct {
 	routeForcer func(attrSlug string, start bool) sim.Command
 	// villageLink is the link to other villages (LLM-1543). Nil: none is configured.
 	villageLink *villagelink.Link
+	// hurry is set in a village whose players can travel (SetTravel, LLM-1552). Nil: the routes
+	// for that are not there.
+	hurry        func()
+	saveVillage  func(ctx context.Context) error
+	doorLimiter  *clientLogRateLimiter
+	doorPatience time.Duration
 	// court backs POST /umbilical/court/sit (LLM-695). Nil → 503.
 	court CourtSitter
 	// recipeWriter backs the operator-gated POST /umbilical/recipe/set control
@@ -180,6 +186,8 @@ func NewServer(w *sim.World, auth Authenticator) *Server {
 		pcActionLimiter:    newClientLogRateLimiter(pcActionRateMax, pcRateWindow),
 		pcSpeechLimiter:    newClientLogRateLimiter(pcSpeechRateMax, pcRateWindow),
 		pcConnectLimiter:   newClientLogRateLimiter(pcConnectRateMax, pcRateWindow),
+		doorLimiter:        newClientLogRateLimiter(pcDoorRateMax, pcRateWindow),
+		doorPatience:       doorPatience,
 		turnsClient:        &http.Client{Timeout: turnsUpstreamTimeout},
 	}
 }
@@ -498,7 +506,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/village/client-event", s.requireAuth(s.handleClientEvent))
 	// PC bootstrap read. POST to match the v1 verb + the client, but it's a
 	// pure snapshot read (no command channel) — see pc_me.go.
-	mux.HandleFunc("POST /api/village/pc/me", s.requireAuth(s.handlePCMe))
+	mux.HandleFunc("POST /api/village/pc/me", s.orHeld(s.requireAuth(s.handlePCMe)))
 	// Live take-able scene quotes for the Pay modal (ZBBS-HOME-426) — pure
 	// snapshot read over Snapshot.Quotes; see pc_quotes.go.
 	mux.HandleFunc("GET /api/village/pc/quotes", s.requireAuth(s.handlePCQuotes))
@@ -537,6 +545,17 @@ func (s *Server) Handler() http.Handler {
 	// LLM-892: the player closed a story popup.
 	mux.HandleFunc("GET /api/village/pc/look", s.playerAction(s.handlePCLook)) // LLM-1563
 	mux.HandleFunc("POST /api/village/pc/story/seen", s.playerAction(s.handlePCStorySeen))
+	// LLM-1552: players travel between villages. guest/enter is without a login, because the door
+	// code in it is one; guest/logout has the cookie that it ends.
+	if s.hurry != nil {
+		mux.HandleFunc("GET /api/village/pc/journey/plan", s.playerAction(s.handlePCJourneyPlan))
+		mux.HandleFunc("POST /api/village/pc/journey/start", s.playerAction(s.handlePCJourneyStart))
+		mux.HandleFunc("POST /api/village/pc/journey/door", s.requireAuth(limitPlayer(s.doorLimiter, s.handlePCJourneyDoor)))
+		mux.HandleFunc("POST /api/village/pc/journey/return", s.playerAction(s.handlePCJourneyReturn))
+		mux.HandleFunc("POST /api/village/pc/journey/home", s.playerAction(s.handlePCJourneyHome))
+		mux.HandleFunc("POST /api/village/guest/enter", s.handleGuestEnter)
+		mux.HandleFunc("POST /api/village/guest/logout", s.handleGuestLogout)
+	}
 	// Admin world-config read (ZBBS-WORK-363) — the config panel's populate
 	// fetch. Admin-only despite being a GET: requireAdmin + an in-command
 	// IsAdmin gate (adminCommand inside handleConfig), so it stays off the

@@ -60,6 +60,8 @@ type journeyTest struct {
 	guest    sim.ActorID     // and as a guest
 	coins    int             // all that he and Beverly's Hannah have together, at the start
 	restored bool            // goods may exist twice after a restore
+	address  string          // of both villages, or "" for the usual ones
+	noLooks  bool            // no look can be stored
 }
 
 var journeyCopies atomic.Int64
@@ -193,7 +195,10 @@ func (j *journeyTest) roads(open bool) {
 }
 
 func (v *roadside) hearsOfRoad() {
-	road := sim.VillageRoad{VillageID: v.other.id, Name: v.other.name, Open: v.j.open}
+	road := sim.VillageRoad{VillageID: v.other.id, Name: v.other.name, Open: v.j.open, Address: "https://" + strings.ToLower(v.other.name) + ".example.com"}
+	if v.j.address != "" {
+		road.Address = v.j.address
+	}
 	if v.j.open {
 		road.Session = fmt.Sprintf("%016x", v.j.session)
 	}
@@ -213,6 +218,13 @@ func (v *roadside) do(c sim.Command) {
 
 func (v *roadside) took(step sim.JourneyStep) {
 	v.wantsSave = v.wantsSave || step.Save
+	if step.Dress != nil { // as journeyKeeper does
+		err := pg.NewSpritesRepo(v.pool).UpsertRigSprite(v.j.t.Context(), step.Dress.Sprite)
+		if err != nil && !v.j.noLooks {
+			v.j.t.Fatal(err)
+		}
+		v.do(sim.GuestDressed(*step.Dress, err == nil && !v.j.noLooks, v.j.now))
+	}
 	for _, m := range step.Say {
 		body, err := json.Marshal(m.Body)
 		if err != nil || m.To != v.other.id {
@@ -491,6 +503,12 @@ func TestJourneys(t *testing.T) {
 	run("there and back", journeyThereAndBack)
 	for _, row := range journeyRows {
 		run(row.name, row.do)
+	}
+	for _, row := range playerRows {
+		run("player "+row.name, func(j *journeyTest) {
+			j.asPlayer()
+			row.do(j)
+		})
 	}
 	for seed := range uint64(journeySeeds) {
 		run(fmt.Sprintf("random %d", seed), func(j *journeyTest) { randomJourneys(j, seed) })

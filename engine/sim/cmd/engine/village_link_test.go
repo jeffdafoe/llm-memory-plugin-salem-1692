@@ -18,6 +18,7 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/httpapi"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/pgtest"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/mem"
@@ -41,6 +42,17 @@ type connected struct {
 	hold     chan struct{} // and waits for this
 	stop     func()
 	diskFull atomic.Bool // no save succeeds
+	url      string      // of its routes. A bearer token is the login of the same name
+}
+
+// anyLogin takes each token for the login of the same name.
+type anyLogin struct{}
+
+func (anyLogin) Verify(token string) httpapi.VerifyResult {
+	if token == "" {
+		return httpapi.VerifyResult{Reason: "missing"}
+	}
+	return httpapi.VerifyResult{Valid: true, User: &httpapi.AuthUser{Username: token, Realms: []string{"salem"}}}
 }
 
 func startVillage(t *testing.T, dsn, url, key string) *connected {
@@ -74,9 +86,15 @@ func startVillageWith(t *testing.T, dsn, url, key string, model llm.Client) *con
 		case <-ctx.Done():
 		}
 	})
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.url = "http://" + listener.Addr().String()
 	stop, done := make(chan struct{}, 1), make(chan error, 1)
 	go func() {
 		done <- run(runtime{
+			HTTPListener: listener, Auth: anyLogin{}, SpriteWriter: pg.NewSpritesRepo(pool),
 			World: world, LLMClient: model, VillageLink: e.link,
 			Save: func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
 				if e.diskFull.Load() {

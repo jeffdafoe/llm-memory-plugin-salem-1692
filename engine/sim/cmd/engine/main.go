@@ -477,7 +477,7 @@ func newVillageLink(world *sim.World, address, key string) *villagelink.Link {
 		OnRoads: func(roads []wire.Road, linked bool) {
 			list := make([]sim.VillageRoad, len(roads))
 			for i, r := range roads {
-				list[i] = sim.VillageRoad{VillageID: r.VillageID, Name: r.Name, Open: r.Open, Session: r.Session}
+				list[i] = sim.VillageRoad{VillageID: r.VillageID, Name: r.Name, Open: r.Open, Session: r.Session, Address: r.Address}
 			}
 			world.SetVillageRoads(list, linked)
 		},
@@ -886,6 +886,7 @@ func run(rt runtime, stop stopSignals) error {
 	linkCtx, cancelLink := context.WithCancel(worldCtx)
 	defer cancelLink()
 	linkDone := make(chan struct{})
+	var journeys *journeyKeeper // nil without the link
 	if rt.VillageLink != nil {
 		rt.VillageLink.SetHealth(villageHealth(rt.World, checkpointHealth))
 		rt.VillageLink.Answer(wire.AskTravelers, villageTravelers(rt.World))
@@ -897,6 +898,10 @@ func run(rt runtime, stop stopSignals) error {
 			}
 			return err
 		})
+		if rt.SpriteWriter != nil { // a nil pointer in an interface is not nil
+			keeper.looks = rt.SpriteWriter
+		}
+		journeys = keeper
 		// Whoever saves, the journeys hear of it: they say only what is saved.
 		rt.Save = func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
 			if err := save(ctx, cp); err != nil {
@@ -977,6 +982,9 @@ func run(rt runtime, stop stopSignals) error {
 			server.SetClientEventStore(rt.ClientEvents)
 		}
 		server.SetVillageLink(rt.VillageLink)
+		if journeys != nil {
+			server.SetTravel(journeys.Hurry, journeys.saveNow)
+		}
 		// Enables the operator-gated umbilical routes. Nil when UMBILICAL_ENABLED
 		// is unset → SetTelemetry not called → routes never registered.
 		if rt.Umbilical != nil {

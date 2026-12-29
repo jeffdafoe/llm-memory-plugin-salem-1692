@@ -150,7 +150,8 @@ SELECT
     guest_since,
     guest_leaves_on,
     guest_shop,
-    guest_visits
+    guest_visits,
+    guest_session
   FROM actor`
 
 // loadAllNeedsSQLA selects every actor_need row. Joined to actors in
@@ -209,7 +210,8 @@ INSERT INTO actor (
     production_inputs,
     presence, away_since, away_coins,
     guest_village_id, guest_village, guest_home_id, guest_trip,
-    guest_since, guest_leaves_on, guest_shop, guest_visits
+    guest_since, guest_leaves_on, guest_shop, guest_visits,
+    guest_session
 ) VALUES (
     $1, $2, $3, $4,
     $5, $6, $7,
@@ -235,7 +237,7 @@ INSERT INTO actor (
     $53,
     $54, $55, $56,
     $57, $58, $59, $60,
-    $61, $62, $63, $64
+    $61, $62, $63, $64, $65
 )
 ON CONFLICT (id) DO UPDATE SET
     display_name           = EXCLUDED.display_name,
@@ -300,7 +302,8 @@ ON CONFLICT (id) DO UPDATE SET
     guest_since            = EXCLUDED.guest_since,
     guest_leaves_on        = EXCLUDED.guest_leaves_on,
     guest_shop             = EXCLUDED.guest_shop,
-    guest_visits           = EXCLUDED.guest_visits`
+    guest_visits           = EXCLUDED.guest_visits,
+    guest_session          = EXCLUDED.guest_session`
 
 // upsertNeedSQLA writes one actor_need row. PK is (actor_id, key)
 // per the table definition — UPSERT inserts new (actor, need)
@@ -673,6 +676,7 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			awaySince            *time.Time
 			awayCoins            int
 			guest                guestColumns // actors_guest.go
+			guestSession         *string
 		)
 		if err := rows.Scan(
 			&id, &displayName, &currentX, &currentY,
@@ -702,6 +706,7 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			&presence, &awaySince, &awayCoins,
 			&guest.villageID, &guest.village, &guest.homeID, &guest.trip,
 			&guest.since, &guest.leavesOn, &guest.shop, &guest.visits,
+			&guestSession,
 		); err != nil {
 			return nil, fmt.Errorf("pg actors LoadAll scan: %w", err)
 		}
@@ -818,6 +823,7 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			RoomChore:      roomChore,
 			Away:           awayFromSQL(presence, awaySince, awayCoins),
 			Guest:          guest.mark(),
+			GuestSession:   deref(guestSession),
 		}
 		if a.Guest != nil && a.Kind == sim.KindDecorative {
 			// He has no agent here, because his mind is at home, and is no scenery.
@@ -1950,6 +1956,7 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 			awayCoinsArg(a.Away),                         // $56 away_coins (LLM-1542)
 			guest[0], guest[1], guest[2], guest[3],       // $57-$60 guest_* (LLM-1544)
 			guest[4], guest[5], guest[6], guest[7], // $61-$64 guest_* of this visit (LLM-1547)
+			nilOnEmpty(a.GuestSession), // $65 guest_session (LLM-1552)
 		); err != nil {
 			return fmt.Errorf("pg actors SaveSnapshot: upsert actor id=%s: %w", a.ID, err)
 		}

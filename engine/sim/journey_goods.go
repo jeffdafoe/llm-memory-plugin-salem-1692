@@ -45,8 +45,24 @@ func carriedBy(a *Actor) (coins int, pack []AwayGoods) {
 	return r.Coins, r.Pack
 }
 
-// overGoods is for the log. The kind may be any text.
-func overGoods(qty int, kind ItemKind) string { return fmt.Sprintf("%d of %.40q", qty, kind) }
+// maxGoodsNotTaken is how many kinds of goods that are not taken a player reads. One more is
+// remembered, so that he can be told that there were more.
+const maxGoodsNotTaken = 100
+
+// goodsInWords is for the log. The kinds may be any text, and there may be many.
+func goodsInWords(goods []ActorInventoryRow) (words []string) {
+	for _, g := range goods[:min(len(goods), 10)] {
+		words = append(words, fmt.Sprintf("%d of %.40q", g.Quantity, g.ItemKind))
+	}
+	return words
+}
+
+// staysAtHome reports whether a good never goes to another village: a tent, which would leave
+// a camp there, and the pendant that the duck follows (LLM-1552).
+func (w *World) staysAtHome(kind ItemKind) bool {
+	def := w.ItemKinds[kind]
+	return kind == DuckPendantKind || def != nil && slices.Contains(def.Capabilities, CapabilityShelter)
+}
 
 func cloneInventory(a *Actor) map[ItemKind]int {
 	out := make(map[ItemKind]int, len(a.Inventory))
@@ -68,18 +84,18 @@ func (w *World) goodsForTheRoad(pack []AwayGoods) []JourneyGoods {
 }
 
 // goodsFromTheRoad reads a pack that another village sent. At most most of each kind are
-// taken. over is what was not, in words for the log.
-func (w *World) goodsFromTheRoad(goods []JourneyGoods, most int, now time.Time) (pack []AwayGoods, over []string) {
+// taken. over is what was not.
+func (w *World) goodsFromTheRoad(goods []JourneyGoods, most int, now time.Time) (pack []AwayGoods, over []ActorInventoryRow) {
 	most = min(most, math.MaxInt16) // the column holds no more
 	seen := map[ItemKind]bool{}
 	no := func(qty int, kind ItemKind) {
-		if len(over) < 10 { // the list can be very long
-			over = append(over, overGoods(qty, kind))
+		if len(over) <= maxGoodsNotTaken { // the list can be very long
+			over = append(over, ActorInventoryRow{ItemKind: string(kind), Quantity: qty})
 		}
 	}
 	for _, g := range goods {
 		def := w.ItemKinds[g.Kind]
-		if len(pack) >= maxKindsCarried || def == nil || g.Qty <= 0 || seen[g.Kind] {
+		if len(pack) >= maxKindsCarried || def == nil || g.Qty <= 0 || seen[g.Kind] || w.staysAtHome(g.Kind) {
 			no(g.Qty, g.Kind)
 			continue
 		}

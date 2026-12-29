@@ -101,8 +101,10 @@ func RebookLodgersDue(now time.Time) Command {
 			checkOut := w.Settings.LodgingCheckOutHour
 
 			var result RebookLodgersResult
-			for lodgerID, lodger := range w.Actors {
-				if lodger == nil {
+			for lodgerID, lodger := range w.everybody() {
+				// A player who is in another village keeps his room as one who is offline
+				// (LLM-1552), and so does a guest who is held. One who has gone home does not.
+				if lodger == nil || lodger.isAway(AwayLeft) {
 					continue
 				}
 				if lodger.Kind != KindPC {
@@ -136,7 +138,7 @@ func RebookLodgersDue(now time.Time) Command {
 				// LLM-1542: the same hold while the keeper is on a journey: there is
 				// nobody to pay.
 				keeperAway := keeperIsAway(w, room.StructureID)
-				if keeperAway || PCPresenceStale(lodger.LastPCSeenAt, now, PCPresenceStaleAfter(w)) {
+				if keeperAway || lodger.Away != nil || PCPresenceStale(lodger.LastPCSeenAt, now, PCPresenceStaleAfter(w)) {
 					// LLM-450: an offline player's room is FROZEN, not billed.
 					// Extend the grant for free — no coin debit, no keeper credit,
 					// no audit row — so it never lapses while the player is away.

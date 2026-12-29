@@ -148,6 +148,12 @@ type pcMeResponse struct {
 	// like VacantRooms — the door the client marks with an arrow in the
 	// upstairs hall (LLM-847). Absent without a room there.
 	MyRoom string `json:"my_room,omitempty"`
+	// Away says that he is in another village (LLM-1552). Exists is false then, and he has a
+	// character all the same: the client must not make him a new one. Guest is for a player
+	// from another village, and JourneyEnd says how his last journey ended.
+	Away       *pcAwayDTO     `json:"away,omitempty"`
+	Guest      *pcGuestDTO    `json:"guest,omitempty"`
+	JourneyEnd *journeyEndDTO `json:"journey_end,omitempty"`
 }
 
 // pcCampDTO is a PC's pitched camp (LLM-798). Place is where it stands, for
@@ -269,6 +275,7 @@ func (s *Server) handlePCMe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	pcID, pc, ok := findPCSnapshotByLogin(snap, user.Username)
+	s.journeyOf(&resp, snap, user.Username, pcID)
 	if !ok {
 		// No PC for this session yet — exists=false, 200. Empty huddle/
 		// inventory/needs already set above so the shape is stable.
@@ -285,6 +292,9 @@ func (s *Server) handlePCMe(w http.ResponseWriter, r *http.Request) {
 	resp.ActorID = string(pcID)
 	resp.CharacterName = pc.DisplayName
 	resp.X, resp.Y = pc.Pos.X, pc.Pos.Y
+	if pc.Guest != nil {
+		resp.Guest = s.guestDTO(pc.Guest)
+	}
 	resp.Coins = pc.Coins
 
 	if pc.InsideStructureID != "" {

@@ -77,7 +77,7 @@ func TestGoodsFromTheRoad(t *testing.T) {
 		{Kind: "bread", Qty: 1}, {Kind: "gold", Qty: 1}, {Kind: "hammer", Qty: -1},
 	}, 10, now)
 	if len(over) != 4 { // two loaves, the second bread, the gold, and the hammer below zero
-		t.Errorf("not taken: %q", over)
+		t.Errorf("not taken: %v", over)
 	}
 	if len(pack) != 2 {
 		t.Fatalf("%+v", pack)
@@ -99,7 +99,7 @@ func TestGoodsFromTheRoad(t *testing.T) {
 		}
 	}
 	long := append(make([]JourneyGoods, 100_000), JourneyGoods{Kind: "bread", Qty: 2})
-	if pack, over := w.goodsFromTheRoad(long, 10, now); len(over) != 10 || len(pack) != 1 {
+	if pack, over := w.goodsFromTheRoad(long, 10, now); len(over) != maxGoodsNotTaken+1 || len(pack) != 1 || len(goodsInWords(over)) != 10 {
 		t.Errorf("of a very long list %+v is taken, with %d lines", pack, len(over))
 	}
 	if got := w.goodsForTheRoad([]AwayGoods{{Kind: "hammer", Qty: 5000, Worn: make([]int, 5000)}}); len(got[0].Worn) != maxWornCarried || got[0].Qty != 5000 {

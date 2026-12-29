@@ -505,6 +505,7 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	// LLM-372: returner comeback window (wall-clock days).
 	s.VisitorReturnMinDays = parseIntSetting(values, "visitor_return_min_days", sim.DefaultVisitorReturnMinDays)
 	s.GuestsMaxPresent = parseIntSetting(values, "guests_max_present", sim.DefaultGuestsMaxPresent)
+	s.PlayerJourneysPerDay = parseIntSetting(values, "player_journeys_per_day", sim.DefaultPlayerJourneysPerDay)
 	s.GuestsMaxNewPerDay = parseIntSetting(values, "guests_max_new_per_day", sim.DefaultGuestsMaxNewPerDay)
 	s.GuestMaxCoins = parseIntSetting(values, "guest_max_coins", sim.DefaultGuestMaxCoins)
 	s.GuestMaxGoods = parseIntSetting(values, "guest_max_goods", sim.DefaultGuestMaxGoods)

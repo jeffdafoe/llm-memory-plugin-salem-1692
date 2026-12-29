@@ -933,8 +933,11 @@ type Actor struct {
 	// visitor archetype state, businessowner attribute (engine-authored
 	// hospitality speech for shopkeepers / innkeepers / smiths — see
 	// engine/sim/businessowner.go).
-	LLMAgent           string
-	LoginUsername      string
+	LLMAgent      string
+	LoginUsername string
+	// GuestSession is the hash of the session of a guest who is a player (guest_door.go), "" for
+	// everybody else. Not on ActorSnapshot: nobody has to read it.
+	GuestSession       string
 	VisitorState       *VisitorState
 	BusinessownerState *BusinessownerState
 

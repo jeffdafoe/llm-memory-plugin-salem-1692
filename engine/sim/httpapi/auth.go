@@ -41,6 +41,8 @@ type AuthUser struct {
 //	missing → 401 (no token)   invalid → 401 (bad/expired)
 //	realm   → 403 (valid token, not a salem member)
 //	service → 503 (verify backend unreachable/erroring)
+//
+// guestAuth has two more, "guest_over" and "held" (guest_login.go).
 type VerifyResult struct {
 	Valid  bool
 	Reason string
@@ -313,7 +315,7 @@ func userFromContext(ctx context.Context) *AuthUser {
 // (see sessionToken).
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		res := s.auth.Verify(sessionToken(r))
+		res := s.auth.Verify(s.tokenOf(r))
 		if !res.Valid {
 			writeAuthError(w, res.Reason)
 			return
@@ -435,6 +437,13 @@ func writeAuthError(w http.ResponseWriter, reason string) {
 	status := http.StatusUnauthorized
 	msg := "invalid or expired session token"
 	switch reason {
+	case "guest_over": // guest_login.go
+		setGuestCookie(w, "")
+		writeCoded(w, status, map[string]any{"error": "your visit here is over", "code": reason})
+		return
+	case "held":
+		writeCoded(w, http.StatusForbidden, map[string]any{"error": "there is no word from your village, and you wait until there is", "code": reason})
+		return
 	case "missing":
 		msg = "missing session token"
 	case "realm":

@@ -703,6 +703,45 @@ func ValidateFarmerOutfit(raw json.RawMessage) (json.RawMessage, error) {
 	return out, nil
 }
 
+// OutfitAsKnownHere is a layer list from another village, as far as this one has it: a layer
+// that is not in our wardrobe is left out, and so is a piece of which a part is missing then.
+// nil when what is left is no person. The result has passed ValidateFarmerOutfit.
+func OutfitAsKnownHere(raw json.RawMessage) json.RawMessage {
+	var layers []outfitLayer
+	if err := json.Unmarshal(raw, &layers); err != nil {
+		return nil
+	}
+	known := layers[:0]
+	for _, l := range layers {
+		if len(wardrobeSheets[l.Sheet]) > 0 {
+			known = append(known, l)
+		}
+	}
+	data, err := json.Marshal(known)
+	if err != nil {
+		return nil
+	}
+	out, err := ValidateFarmerOutfit(VisibleOutfit(data, nil))
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
+// plainOutfit is the look of a player from another village whose own look is none that we know:
+// what everybody can wear here without a good.
+var plainOutfit = func() json.RawMessage {
+	raw, err := OutfitLayers(false, []OutfitPiece{
+		{Layer: "body", Ramps: map[string]int{"skin": 4}}, {Layer: "shoes", Ramps: map[string]int{"c4": farmerUndyed["c4"]}},
+		{Layer: "breeches", Ramps: map[string]int{"c3": farmerUndyed["c3"]}}, {Layer: "shirt", Ramps: map[string]int{"c4": farmerUndyed["c4"]}},
+		{Layer: "hair", Ramps: map[string]int{"hair": 1}},
+	})
+	if err != nil {
+		panic(err) // TestPlainOutfit
+	}
+	return raw
+}()
+
 func containsInt(list []int, v int) bool {
 	for _, x := range list {
 		if x == v {

@@ -20,6 +20,7 @@ const (
 	RefusedName     = "name_taken"
 	RefusedNoPlace  = "no_place" // no way into the village
 	RefusedNoPerson = "unfit"    // his village sent something that is no person
+	RefusedLogin    = "login_taken"
 )
 
 // waitingGuest is somebody who may come in as soon as his home says so.
@@ -40,7 +41,8 @@ type carried struct {
 
 // termsForGuests is what a guest may bring.
 func (w *World) termsForGuests() JourneyBody {
-	return JourneyBody{Kinds: slices.Sorted(maps.Keys(w.ItemKinds)), MaxCoins: w.Settings.GuestMaxCoins, MaxGoods: w.Settings.GuestMaxGoods}
+	kinds := slices.DeleteFunc(slices.Sorted(maps.Keys(w.ItemKinds)), w.staysAtHome)
+	return JourneyBody{Kinds: kinds, MaxCoins: w.Settings.GuestMaxCoins, MaxGoods: w.Settings.GuestMaxGoods, Players: true}
 }
 
 // guestOn finds the guest of a trip: here, held, or gone home from it. nil if there is none.
@@ -145,8 +147,11 @@ func (w *World) hostHears(from, kind string, b JourneyBody, now time.Time, step 
 		}
 		j.numbers[key] = homeNumbers{saved: b.Carries, newest: b.Newest}
 		if waits, ok := j.waiting[key]; ok && a == nil {
+			if step.Dress = w.dressFor(key, waits.body, now); step.Dress != nil {
+				return // GuestDressed lets him in
+			}
 			delete(j.waiting, key)
-			w.letIn(key, waits.body, now, step)
+			w.letIn(key, waits.body, nil, now, step)
 		} else if a.isAway(AwayHeld) {
 			w.letGoOn(a, now)
 		}
@@ -165,6 +170,8 @@ func (w *World) hostHears(from, kind string, b JourneyBody, now time.Time, step 
 			a.Away.Settled = true
 			j.save = true
 		}
+	case journeyDoor:
+		w.hearDoor(a, key, b, now, step)
 	case journeyRecall:
 		switch {
 		case a == nil || a.isAway(AwayLeft):
@@ -204,7 +211,9 @@ func (w *World) hearGuest(a *Actor, key tripKey, b JourneyBody, now time.Time, s
 			}
 			return
 		}
-		err = w.roomForGuest(id, now)
+		if err = w.roomForGuest(id, now); err == nil {
+			err = in.hasRoomForName(w, id)
+		}
 	}
 	if err != nil {
 		w.refuseGuest(key, b, err, now, step)
@@ -254,6 +263,8 @@ func (w *World) refuseGuest(key tripKey, b JourneyBody, err error, now time.Time
 		reason = why.reason
 	case errors.Is(err, ErrDisplayNameTaken):
 		reason = RefusedName
+	case errors.Is(err, ErrLoginTaken):
+		reason = RefusedLogin
 	}
 	// Another village can send any number of these.
 	if w.journeys.due("log", tripKey{village: key.village}, sayEvery, now) {
@@ -272,14 +283,18 @@ func (w *World) arrivalFrom(key tripKey, b JourneyBody, now time.Time) (GuestArr
 		Coins:  b.Coins,
 		Nights: min(max(b.Nights, 1), MaxGuestNights),
 		Shop:   b.Shop, // GuestArrives leaves out one that cannot stand in a prompt
+		Login:  b.Login,
 	}
 	if w.Sprites[in.Sprite] == nil || w.Sprites[in.Sprite].IsAnimal() {
 		in.Sprite = w.anySpriteOfAPerson()
 	}
-	var over []string
+	if b.Login != "" {
+		in.Sprite = "" // a player has a look of his own, made of layers (dressFor)
+	}
+	var over []ActorInventoryRow
 	in.Pack, over = w.goodsFromTheRoad(b.Pack, w.Settings.GuestMaxGoods, now)
 	if len(over) > 0 || b.Coins > w.Settings.GuestMaxCoins {
-		return in, refusal{RefusedTooMuch, fmt.Sprintf("they bring too much: %d coins, %q", b.Coins, over)}
+		return in, refusal{RefusedTooMuch, fmt.Sprintf("they bring too much: %d coins, %q", b.Coins, goodsInWords(over))}
 	}
 	return in.check(w)
 }
@@ -312,8 +327,9 @@ func (w *World) roomForGuest(id ActorID, now time.Time) error {
 	return nil
 }
 
-// letIn puts a guest into the village. All is checked once more: he has waited.
-func (w *World) letIn(key tripKey, b JourneyBody, now time.Time, step *JourneyStep) {
+// letIn puts a guest into the village. All is checked once more: he has waited. look is that
+// of a player, which is in the database, and nil for a villager.
+func (w *World) letIn(key tripKey, b JourneyBody, look *Sprite, now time.Time, step *JourneyStep) {
 	in, err := w.arrivalFrom(key, b, now)
 	var id ActorID
 	if err == nil {
@@ -325,6 +341,10 @@ func (w *World) letIn(key tripKey, b JourneyBody, now time.Time, step *JourneySt
 			err = refusal{RefusedNoPlace, "no way leads into the village"}
 		}
 	}
+	if err == nil && look != nil {
+		w.InstallSprite(look)
+		in.Sprite = look.ID
+	}
 	if err == nil {
 		_, err = GuestArrives(in, now.UTC()).Fn(w)
 	}
@@ -333,6 +353,9 @@ func (w *World) letIn(key tripKey, b JourneyBody, now time.Time, step *JourneySt
 		return
 	}
 	needsFromTheRoad(w.Actors[id], b.Needs)
+	if look != nil {
+		w.showWhatHeHolds(w.Actors[id], look, now)
+	}
 	w.journeys.letIn = append(w.journeys.letIn, now)
 	w.journeys.save = true
 }
@@ -399,6 +422,7 @@ func (w *World) tendGuests(now time.Time) {
 	for key := range j.waiting {
 		known[key] = true
 	}
+	maps.DeleteFunc(j.doors, func(_ string, d door) bool { return !known[d.trip] || longestSince(d.at, now) >= doorRemembered })
 	forget := func(key tripKey) bool { return !known[key] }
 	maps.DeleteFunc(j.asks, func(key tripKey, _ map[string]time.Time) bool { return forget(key) })
 	maps.DeleteFunc(j.leases, func(key tripKey, _ time.Time) bool { return forget(key) })
@@ -446,7 +470,9 @@ func (w *World) letGoOn(a *Actor, now time.Time) {
 			a.State, a.LaborID, a.LaboringUntil = StateLaboring, o.ID, clonePtr(o.WorkingUntil)
 		}
 	}
-	if slept != nil && a.LaborID == 0 { // nobody does both
+	// A player who is connected is awake, and one who is not is put to bed again by the sweep
+	// for players who are offline.
+	if slept != nil && a.LaborID == 0 && !a.GuestIsPlayer() { // nobody does both
 		w.goOnSleeping(a, *slept, now.UTC())
 	}
 	requestNoticeTurn(w, a, now.UTC())
@@ -497,6 +523,11 @@ func RegisterJourneys(w *World) {
 		if a == nil || a.Guest == nil {
 			return
 		}
+		// A player goes when he says so (GoHome): he can walk to the sign to read it. Unless he
+		// was called home.
+		if _, called := w.journeys.leaving[a.guestKey()]; a.GuestIsPlayer() && !called {
+			return
+		}
 		// He came in at this place too, and he can pass it. Only a walk that was to end here
 		// is his way home (walkRoadHome).
 		if _, sign := RoadHome(w.VillageObjects, a.Guest, e.FinalPosition); sign != nil {
@@ -520,6 +551,16 @@ func (w *World) sendGuestOff(a *Actor, settled bool, now time.Time) {
 	}
 	a.Away.Settled = settled
 	w.journeys.save = true
+}
+
+// knownRefusal is the reason of a journey_refused as one of our words. The other village can
+// send any text.
+func knownRefusal(reason string) string {
+	switch reason {
+	case RefusedFull, RefusedToday, RefusedTooMuch, RefusedName, RefusedNoPlace, RefusedLogin:
+		return reason
+	}
+	return RefusedNoPerson
 }
 
 // hereOrHeld finds somebody whose orders and jobs are still open: he is here, or he is a guest

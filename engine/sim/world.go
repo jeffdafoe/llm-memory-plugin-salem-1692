@@ -789,10 +789,12 @@ type WorldSettings struct {
 	// Guests from other villages (LLM-1546, journey_host.go): how many may be here at once,
 	// how many times somebody may come in 24 hours, and how many coins and goods of each kind one may bring.
 	// 0 is none.
-	GuestsMaxPresent   int
-	GuestsMaxNewPerDay int
-	GuestMaxCoins      int
-	GuestMaxGoods      int
+	GuestsMaxPresent int
+	// PlayerJourneysPerDay is how often one of our players can go to another village in 24 hours.
+	PlayerJourneysPerDay int
+	GuestsMaxNewPerDay   int
+	GuestMaxCoins        int
+	GuestMaxGoods        int
 	// JourneyMaxCoins and JourneyMaxGoods are what one of our own people may take on a
 	// journey, and what one journey may bring home (journey_home.go). What is over it is not
 	// taken: another village could send home a man with a million coins.
@@ -3091,6 +3093,8 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 	}
 	snap.Away = awayPeople(w)
 	snap.JourneysRefused, snap.JourneysOverdue = w.journeyCounts()
+	snap.JourneyEnds, snap.GuestSessions = maps.Clone(w.journeys.ends), w.guestSessions()
+	snap.GuestDoors = w.openDoors()
 	for id, h := range w.Huddles {
 		snap.Huddles[id] = CloneHuddle(h)
 	}

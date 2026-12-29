@@ -26,6 +26,9 @@ var ErrNights = fmt.Errorf("a journey is for 1 to %d nights", MaxGuestNights)
 // He means to stay for 1 to MaxGuestNights nights. The road must be open. It does not check that he stands at the sign (World.SignTo).
 func StartJourney(id ActorID, villageID string, nights, coins int, goods []ActorInventoryRow, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
+		if a := w.Actors[id]; a != nil && !mayBeSentAway(a) {
+			return nil, ErrNotAVillager // a player goes by himself (StartPlayerJourney)
+		}
 		if err := w.JourneyTo(villageID); err != nil {
 			return nil, err
 		}
@@ -62,12 +65,19 @@ func StartJourney(id ActorID, villageID string, nights, coins int, goods []Actor
 			return nil, err
 		}
 		a := w.AwayActors[id]
-		a.Away.Trip = &Trip{ID: newUUIDv4(), VillageID: villageID, VillageName: w.villageNamed(villageID), Nights: nights, HeardAt: now.UTC()}
-		j.unleased[a.Away.Trip.ID] = true
-		j.save = true
-		log.Printf("sim/journey: %s (%s) goes to %s, trip %s", a.DisplayName, id, a.Away.Trip.VillageName, a.Away.Trip.ID)
-		return awayPerson(a), nil
+		w.beginTrip(a, villageID, nights, now)
+		return w.awayPerson(a), nil
 	}}
+}
+
+// beginTrip gives somebody who has just gone away his journey.
+func (w *World) beginTrip(a *Actor, villageID string, nights int, now time.Time) {
+	j := w.journeysNow(now)
+	a.Away.Trip = &Trip{ID: newUUIDv4(), VillageID: villageID, VillageName: w.villageNamed(villageID), Nights: nights, HeardAt: now.UTC()}
+	j.unleased[a.Away.Trip.ID] = true
+	j.save = true
+	delete(j.ends, a.ID)
+	log.Printf("sim/journey: %s (%s) goes to %s, trip %s", a.DisplayName, a.ID, a.Away.Trip.VillageName, a.Away.Trip.ID)
 }
 
 // nameForAGuest reports whether another village takes a guest of this name.
@@ -96,13 +106,15 @@ func (w *World) sayAtHome(a *Actor, now time.Time, step *JourneyStep) {
 			step.say(t.VillageID, journeyGuest, JourneyBody{
 				Trip: t.ID, Person: a.ID, Name: a.DisplayName, Look: a.SpriteID,
 				Coins: coins, Pack: w.goodsForTheRoad(pack), Needs: a.Needs, Carries: t.Carries,
-				Nights: t.Nights, Shop: w.shopOf(a),
+				Nights: t.Nights, Shop: w.shopOf(a), Login: a.LoginUsername, Layers: w.lookForTheRoad(a),
 			})
 		}
 	case j.recalled[t.ID]:
 		if j.due(journeyRecall, key, sayEvery, now) {
 			step.say(t.VillageID, journeyRecall, JourneyBody{Trip: t.ID})
 		}
+	case j.knocks[t.ID] != nil:
+		w.sayKnock(key, now, step)
 	}
 }
 
@@ -142,14 +154,20 @@ func (w *World) homeHears(from, kind string, b JourneyBody, now time.Time, step 
 		step.say(from, journeyLeased, JourneyBody{Trip: t.ID, Ask: b.Ask, Carries: saved.Away.Trip.Carries, Newest: t.Carries})
 	case journeyIn:
 		j.there[t.ID] = true
+	case journeyDoorOpen:
+		w.hearDoorOpen(t, b)
 	case journeyRefused:
 		// He is not there, so he can be here at once.
 		j.refused++
 		log.Printf("sim/journey: %s does not let %s in: %.40q", t.VillageName, a.DisplayName, b.Reason)
+		w.journeyEnded(a, JourneyEnd{How: EndRefused, Reason: knownRefusal(b.Reason)}, now)
+		if days := j.began24[a.ID]; len(days) > 0 && t.Carries == 0 { // he has what he took, so this was no journey
+			j.began24[a.ID] = days[:len(days)-1]
+		}
 		w.comeHome(a, a.Away.Coins, a.Away.Pack, now)
 	case journeyCarries:
 		if b.Carries > t.Carries {
-			a.Away.Coins, a.Away.Pack = w.whatComesHome(a, b, now)
+			a.Away.Coins, a.Away.Pack, _ = w.whatComesHome(a, b, now)
 			t.Carries = b.Carries
 			j.save = true
 		}
@@ -158,7 +176,8 @@ func (w *World) homeHears(from, kind string, b JourneyBody, now time.Time, step 
 			step.say(from, journeyCarried, JourneyBody{Trip: t.ID, Carries: saved.Away.Trip.Carries})
 		}
 	case journeyBack:
-		coins, pack := w.whatComesHome(a, b, now)
+		coins, pack, lost := w.whatComesHome(a, b, now)
+		w.journeyEnded(a, JourneyEnd{How: EndBack, LostCoins: max(b.Coins, 0) - coins, Lost: lost}, now)
 		needsFromTheRoad(a, b.Needs)
 		w.comeHome(a, coins, pack, now)
 	}
@@ -167,9 +186,10 @@ func (w *World) homeHears(from, kind string, b JourneyBody, now time.Time, step 
 // whatComesHome is what the host says that he has, as far as we take it. What is over the
 // limit for one journey, or unknown here, is left out with a line in the log. It is never an
 // error: he must be able to come home.
-func (w *World) whatComesHome(a *Actor, b JourneyBody, now time.Time) (int, []AwayGoods) {
+func (w *World) whatComesHome(a *Actor, b JourneyBody, now time.Time) (int, []AwayGoods, []ActorInventoryRow) {
 	coins := min(max(b.Coins, 0), w.Settings.JourneyMaxCoins)
-	pack, over := w.goodsFromTheRoad(b.Pack, w.Settings.JourneyMaxGoods, now)
+	pack, lost := w.goodsFromTheRoad(b.Pack, w.Settings.JourneyMaxGoods, now)
+	over := goodsInWords(lost)
 	if coins != b.Coins {
 		over = append(over, fmt.Sprintf("%d coins", b.Coins-coins))
 	}
@@ -177,7 +197,7 @@ func (w *World) whatComesHome(a *Actor, b JourneyBody, now time.Time) (int, []Aw
 		log.Printf("sim/journey: not taken from %s, whom %s has on trip %s: %s",
 			a.DisplayName, a.Away.Trip.VillageName, b.Trip, strings.Join(over, ", "))
 	}
-	return coins, pack
+	return coins, pack, lost
 }
 
 // comeHome ends a journey. What the columns cannot hold is cut.
@@ -196,6 +216,7 @@ func (w *World) comeHome(a *Actor, coins int, pack []AwayGoods, now time.Time) {
 	delete(j.unleased, t.ID)
 	delete(j.there, t.ID)
 	delete(j.recalled, t.ID)
+	delete(j.knocks, t.ID)
 	j.save = true
 }
 
@@ -221,6 +242,7 @@ func (w *World) endOverdue(a *Actor, now time.Time) {
 		j.overdue++
 	}
 	log.Printf("sim/journey: %s comes home from %s without a word from there. The last one was at %s", a.DisplayName, t.VillageName, t.HeardAt.Format(time.DateTime))
+	w.journeyEnded(a, JourneyEnd{How: EndSilent}, now)
 	w.comeHome(a, a.Away.Coins, a.Away.Pack, now)
 }
 
@@ -228,6 +250,7 @@ func (w *World) endOverdue(a *Actor, now time.Time) {
 // was called home and whom the other village has not sent. The ticker of the roads calls it,
 // which runs in every village.
 func (w *World) tendTravelers(now time.Time) {
+	w.tendPlayersOnTheRoad(now)
 	var overdue []*Actor
 	for _, a := range w.AwayActors {
 		t := a.trip()
