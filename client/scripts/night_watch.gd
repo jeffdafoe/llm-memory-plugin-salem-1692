@@ -48,8 +48,8 @@ const HOME_SPEED := 5.0  # cells a second
 const APPLE_SPEED := 7.0
 ## An animal stops for an apple, but not for each one: else enough throwers would
 ## hold it in one place for good. The same goes for being chased.
-const EAT_TIME := 0.35
-const EAT_AGAIN := 2.0
+const EAT_TIME := 0.7
+const EAT_AGAIN := 4.0
 const SCARE_TIME := 1.2
 ## A chased animal runs this much faster than it walks. The pictures of it step as much
 ## faster (deer.py, BEAT and FLEE), or its feet would slide.

@@ -12,7 +12,7 @@ import sys
 
 from PIL import Image
 
-from cow import EYE, PINK, WHITE, ball, egg, eye_side, head_shadow, leg, mix
+from cow import EYE, HOOF, PINK, WHITE, ball, egg, eye_side, head_shadow, leg, mix
 from work import _edge
 
 # outline, dark, middle, light, highlight; cream dark, middle, light
@@ -61,10 +61,43 @@ def drops(f, x, y, beat):
             f[(a + q[0], b + q[1])] = tone
 
 
-def _belly(f, body, c, top):
+# An apple caught out of the air, chewed with both cheeks full, and a lick to end with:
+# (apple 2 whole 1 bitten, cheek, eye shut, jaw down, tongue out), milliseconds.
+BITES = (((2, 0, 0, 1, 0), 110), ((1, 2, 1, 0, 0), 110), ((0, 4, 1, 1, 0), 90), ((0, 4, 1, 0, 0), 90),
+         ((0, 4, 1, 1, 0), 90), ((0, 3, 1, 0, 0), 90), ((0, 0, 0, 0, 1), 120))
+PROUD = (0, 0, 1, 0, 0)        # nothing to eat, but as pleased
+APPLE = ("5a1414", "a82c24", "d0432f", "ec7a58")
+
+
+def apple(f, x, y, bitten=False, r=4.2):
+    """A windfall apple with its stalk, (x, y) its middle."""
+    mask = egg(x, y, r, r - 0.4)
+    ball(f, mask, APPLE[1:] + (APPLE[3],), x, y, r, r, APPLE[0])
+    f[(round(x), round(y - r))] = f[(round(x) + 1, round(y - r) - 1)] = "4a2e18"
+    f[(round(x) + 2, round(y - r) - 1)] = f[(round(x) + 3, round(y - r) - 1)] = "6f9434"
+    if bitten:                                               # the white of it, toward the mouth
+        for q in egg(x - r + 0.6, y - 0.6, 2.4, 2.6):
+            if q in mask:
+                f[q] = "fbf0cc" if q[0] < x - r + 2 else "e2cf98"
+
+
+def crumbs(f, x, y, beat):
+    for i, (dx, dy) in enumerate(((0, 0), (4, -2), (2, 3))):
+        a, b = x + dx + beat, y + dy + 2 * beat
+        f[(a, b)] = "fbf0cc" if i % 2 else APPLE[2]
+        f[(a + 1, b)] = "e2cf98" if i % 2 else APPLE[1]
+
+
+def bliss(f, x, y, line=EYE):
+    """An eye shut for joy, five wide."""
+    for i, dy in enumerate((2, 1, 0, 1, 2)):
+        f[(x + i, y + dy)] = f[(x + i, y + dy + 1)] = line
+
+
+def _belly(f, body, c, top, tilt=0.0):
     """The cream underside of the body."""
     for x, y in body:
-        line = top + round(((x - 30) / 11) ** 2) * 0.9 - (1 if x % 5 == 2 else 0)
+        line = top - round(tilt * (x - 29)) + round(((x - 30) / 11) ** 2) * 0.9 - (1 if x % 5 == 2 else 0)
         if y >= line and not _edge(body, (x, y)):
             f[(x, y)] = c[5] if y > top + 3 else c[6]
 
@@ -96,7 +129,7 @@ DEER = {
 STAND = ((0, 0, 0),) * 4
 
 
-def east(kind="doe", legs=STAND, bob=0, flick=0, scared=None):
+def east(kind="doe", legs=STAND, bob=0, flick=0, scared=None, eat=None):
     """legs: (hoof ahead, lifted, knee bent) for near fore, near hind, far fore, far
     hind. The body rides bob px up; the legs stay on the ground. scared: None, or the beat
     of the sweat, 0 to 3."""
@@ -105,7 +138,7 @@ def east(kind="doe", legs=STAND, bob=0, flick=0, scared=None):
     nf, nh, ff, fh = legs
     leg(f, c, 21, 47, 62 - fh[1], dark=True, w=5, reach=fh[0], bend=-fh[2] - 1)
     leg(f, c, 42, 46, 62 - ff[1], dark=True, w=5, reach=ff[0], bend=ff[2])
-    for (x, y), tone in _body(c, flick=flick, scared=scared, **has).items():
+    for (x, y), tone in _body(c, flick=flick, scared=scared, eat=eat, **has).items():
         f[(x, y - bob)] = tone
     leg(f, c, 13, 45, 63 - nh[1], w=6, reach=nh[0], bend=-nh[2] - 1)
     leg(f, c, 33, 46, 63 - nf[1], w=6, reach=nf[0], bend=nf[2])
@@ -134,9 +167,12 @@ def flee_east(kind="doe"):
             for i, (one, two) in enumerate((TROT[i], TROT[(i + 4) % 8]) for i in range(8))]
 
 
-def _body(c, spots=False, horns=False, tail_up=True, leaf=False, flick=0, scared=None):
-    """All but the legs."""
+def _body(c, spots=False, horns=False, tail_up=True, leaf=False, flick=0, scared=None, eat=None, pitch=0, nod=0):
+    """All but the legs. eat: a row of BITES. pitch: px that the chest is higher than the
+    rump. nod: px that the head hangs lower than that."""
     f = {}
+    if pitch or nod:
+        return _tilted(c, spots, horns, tail_up, leaf, flick, pitch, nod, eat)
     # The tail and the far ear: behind everything.
     if tail_up:
         t = egg(10, 32, 4, 6.5) | egg(8 - flick, 28, 3, 4)
@@ -178,6 +214,11 @@ def _body(c, spots=False, horns=False, tail_up=True, leaf=False, flick=0, scared
             for q in ((x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)):
                 f[q] = c[7]
 
+    _face(f, c, hx, hy, horns, leaf, scared, eat)
+    return f
+
+
+def _face(f, c, hx, hy, horns=False, leaf=False, scared=None, eat=None):
     # The head: nearly as big as the body is high.
     skull = egg(hx, hy, 12.5, 11) | egg(hx + 8, hy + 4, 8, 6)
     head_shadow(f, c, skull)
@@ -191,20 +232,32 @@ def _body(c, spots=False, horns=False, tail_up=True, leaf=False, flick=0, scared
     for x, y in egg(hx + 4.5, hy + 0.5, 6, 6.6):              # cream round the eye
         if (x, y) in skull and (x, y) not in muzzle and not _edge(skull, (x, y)):
             f[(x, y)] = c[6]
-    if scared is None:
+    if eat and eat[1]:                                       # his cheek, and what is in it
+        r = eat[1]
+        mid = hx + 5, hy + 7 + r * 0.4
+        cheek = egg(*mid, 3 + r * 0.95, 2.6 + r * 0.8)
+        ball(f, cheek, (c[5], c[6], c[7], c[7]), *mid, 3 + r, 3 + r, mix(c[0], c[2], 0.35))
+        for q in egg(mid[0] - 1, mid[1] + 0.5, 1.6 + r * 0.2, 1):
+            f[q] = PINK[2]
+    if eat and eat[2]:
+        bliss(f, hx + 3, hy - 1)
+    elif scared is None:
         eye_side(f, hx + 3, hy - 2, False)
     nose = egg(hx + 16, hy + 2.5, 3, 2.4)
     for q in nose:
         f[q] = NOSE[0] if _edge(nose, q) else NOSE[1]
     f[(hx + 15, hy + 1)] = f[(hx + 16, hy + 1)] = NOSE[2]
-    if scared is None:
+    if eat:
+        _mouth_side(f, c, hx, hy, eat)
+    elif scared is None:
         for i, dy in enumerate((0, 1, 1, 1, 0)):             # the smile
             f[(hx + 8 + i, hy + 7 + dy)] = mix(c[0], c[5], 0.25)
     else:                                                    # oh no
         for q in egg(hx + 11, hy + 8 + scared % 2 * 0.5, 2, 1.6):
             f[q] = "6e2a24"
-    for q in ((hx + 1, hy + 6), (hx + 2, hy + 6), (hx + 3, hy + 6), (hx + 2, hy + 7)):
-        f[q] = PINK[1]                                       # a blush
+    if not (eat and eat[1]):
+        for q in ((hx + 1, hy + 6), (hx + 2, hy + 6), (hx + 3, hy + 6), (hx + 2, hy + 7)):
+            f[q] = PINK[1]                                   # a blush
     if horns:
         _antlers(f, hx + 1, hy - 9)
     if scared is not None:
@@ -217,17 +270,190 @@ def _body(c, spots=False, horns=False, tail_up=True, leaf=False, flick=0, scared
     if horns:
         for i, dy in enumerate((0, 0, 1, 1, 2, 2)):          # he is sure the corn is his
             f[(hx + 2 + i, hy - 4 + dy)] = c[0]
-    else:
+    elif not (eat and eat[2]):
         for q in ((hx + 2, hy - 2), (hx + 1, hy - 3), (hx + 2, hy)):   # her lashes
             f[q] = EYE
     _ear(f, c, [(hx - 6, hy - 6, 2.6), (hx - 11, hy - 11, 4), (hx - 15, hy - 15, 1.6)])
-    if leaf:
+    if leaf and eat in (None, PROUD):
         for i in range(13):
             w = 1 + min(i, 12 - i) // 3
             x0 = hx + 12 + round(3.2 * (1 - ((i - 5) / 7) ** 2))
             for k in range(-1, w + 2):
                 f[(x0 + k, hy + 8 + i)] = "46601c" if k in (-1, w + 1) else "a8c04c" if k == 0 else "8aa83a"
     return f
+
+
+def _mouth_side(f, c, hx, hy, eat):
+    held, cheek, _, jaw, lick = eat
+    line = mix(c[0], c[5], 0.25)
+    if eat == PROUD:
+        for i, dy in enumerate((0, 1, 1, 1, 0)):
+            f[(hx + 8 + i, hy + 7 + dy)] = line
+        return
+    if held:
+        for q in egg(hx + 13, hy + 9, 3, 2.4):               # wide open for it
+            f[q] = "6e2a24"
+        apple(f, hx + 17, hy + 10, held == 1)
+        if held == 1:
+            crumbs(f, hx + 14, hy + 15, 0)
+        return
+    if lick:                                                 # round the mouth and up to the nose
+        for i, dy in enumerate((0, 1, 1, 1, 0)):
+            f[(hx + 8 + i, hy + 7 + dy)] = line
+        tongue = _limb([(hx + 13, hy + 8, 1), (hx + 17, hy + 7, 1), (hx + 18, hy + 4, 1)])
+        for x, y in {(x + i, y + j) for x, y in tongue for i in (-1, 0, 1) for j in (-1, 0, 1)}:
+            f[(x, y)] = "8a3440"
+        for q in tongue:
+            f[q] = "ec8e98"
+        return
+    for i in range(4):
+        f[(hx + 12 + i, hy + 8 + jaw + (i in (1, 2)))] = line
+    if jaw:
+        crumbs(f, hx + 17, hy + 10, 1)
+
+
+def eat_east(kind="doe"):
+    """It takes the apple out of the air and stands still for it."""
+    return [(east(kind, eat=b, flick=i % 2 if b[1] else 0, bob=1 if b[0] == 2 else 0), ms) for i, (b, ms) in enumerate(BITES)]
+
+
+def _tilted(c, spots, horns, tail_up, leaf, flick, pitch, nod, eat):
+    """The body on a slope, for the jump."""
+    f, up = {}, pitch / 24
+    lift = round(pitch / 2)
+
+    def at(x, y):
+        return x, y - round(up * (x - 29))
+
+    if tail_up:
+        x, y = at(10, 32)
+        t = egg(x, y, 4, 6.5) | egg(x - 2 - flick, y - 4, 3, 4)
+        ball(f, t, c[5:8], x - 1, y - 2, 4, 7, c[0])
+        for a, b in t:
+            if a > 10 and not _edge(t, (a, b)):
+                f[(a, b)] = c[2]
+    else:
+        x, y = at(9, 38)
+        t = egg(x - abs(flick), y, 4, 4)
+        ball(f, t, c[1:5], x, y, 3, 6, c[0])
+        for a, b in t:
+            if a < 9 and b > y - 2 and not _edge(t, (a, b)):
+                f[(a, b)] = c[6]
+    hx, hy = 51 - (2 if nod > 4 else 0), 20 - lift + nod
+    if horns:
+        _ear(f, c, [(hx + 8, hy - 6, 2), (hx + 13, hy - 8, 2.4), (hx + 16, hy - 9, 1.2)], back=True)
+    else:
+        _ear(f, c, [(hx + 4, hy - 7, 2.2), (hx + 7, hy - 13, 3.2), (hx + 9, hy - 18, 1.4)], back=True)
+    body = set()
+    for i in range(13):
+        x, y = 20.5 + 17 * i / 12, 40 - up * (20.5 + 17 * i / 12 - 29)
+        body |= egg(x, y, 10.6, 10.8)
+    ball(f, body, c[1:5], 29, 40, 19, 12 + abs(lift), c[0])
+    for x, y in body:                                        # lit along its back and not along the picture
+        if not _edge(body, (x, y)):
+            v = -((x - 29) / 19 * 0.34 + (y + up * (x - 29) - 40) / 12 * 0.94)
+            f[(x, y)] = c[1] if v < -0.62 else c[2] if v < 0.12 else c[3] if v < 0.62 else c[4]
+    _belly(f, body, c, 46, up)
+    neck, (sx, sy) = set(), at(40, 37)
+    for i in range(12):
+        t = i / 11
+        neck |= egg(sx + (hx - 3 - sx) * t, sy + (hy + 5 - sy) * t, 8.5 - 1.5 * t, 8 - t)
+    ball(f, neck, c[1:5], 43, (sy + hy) / 2 + 3, 10, 14, c[0], mix(c[0], c[1], 0.6))
+    for x, y in neck:
+        if (x, y) in body and x < 41 and y > sy - 4:
+            f[(x, y)] = c[3] if y < sy else c[2]
+    for x, y in neck:
+        if x - 0.55 * (sy - y) > 44 and not _edge(neck, (x, y)):
+            f[(x, y)] = c[6] if y > sy - 7 else c[5]
+    if spots:
+        for x, y in ((15, 34), (21, 32), (27, 32), (33, 33), (18, 38), (24, 36), (30, 37), (13, 39)):
+            a, b = at(x, y)
+            for q in ((a, b), (a + 1, b), (a, b + 1), (a + 1, b + 1)):
+                f[q] = c[7]
+    _face(f, c, hx, hy, horns, leaf, None, eat)
+    return f
+
+
+def _fold(f, c, hip, knee, hoof, far):
+    """A leg that bends anywhere, for the jump. hoof: the middle of its sole."""
+    mask = set()
+    for (ax, ay, ar), (bx, by, br) in (((*hip, 2.7), (*knee, 2.1)), ((*knee, 2.1), (hoof[0], hoof[1] - 3, 1.9))):
+        for i in range(13):
+            t = i / 12
+            mask |= egg(ax + (bx - ax) * t, ay + (by - ay) * t, ar + (br - ar) * t, ar + (br - ar) * t)
+    foot = {(round(hoof[0]) + i, round(hoof[1]) - k) for i in range(-3, 3) for k in range(4)}
+    for x, y in mask - foot:
+        if _edge(mask | foot, (x, y)):
+            if (x - hip[0]) ** 2 + (y - hip[1]) ** 2 > 16:   # it grows out of the body
+                f[(x, y)] = c[0]
+        else:
+            f[(x, y)] = c[1] if far else c[3] if x < (hip[0] + hoof[0]) / 2 else c[2]
+    for x, y in foot:
+        f[(x, y)] = HOOF[0] if _edge(foot, (x, y)) else HOOF[1] if far else HOOF[2]
+
+
+def leap(kind, legs, rise=0, down=0, pitch=0, nod=0, flick=0, proud=False):
+    """legs: (knee, hoof) for near fore, near hind, far fore, far hind, each (px ahead of the
+    hip, px under it); on the ground the second number of the hoof is px off the ground.
+    rise: px off the ground. down: px that the body hangs lower."""
+    coat, has = DEER[kind]
+    c, f = COATS[coat], {}
+    fore, hind = round(pitch / 2), -round(pitch / 2)
+
+    def one(x, y, up, spec, far):
+        (kx, ky), (px, py) = spec
+        y += down - up
+        _fold(f, c, (x, y), (x + kx, y + ky), (x + px, y + py if rise else 63 - far - py), far)
+
+    nf, nh, ff, fh = legs
+    one(23, 46, hind, fh, 1)
+    one(43, 45, fore, ff, 1)
+    for (x, y), tone in _body(c, flick=flick, pitch=pitch or 0.01, nod=nod, eat=PROUD if proud else None, **has).items():
+        f[(x, y + down)] = tone
+    one(16, 45, hind, nh, 0)
+    one(36, 46, fore, nf, 0)
+    return {(x, y - rise): tone for (x, y), tone in f.items()}
+
+
+# The jump over one piece of fence takes three cells of walking time (night_watch.gd, JUMP):
+# 2.31 s for two cells. Its nose is over the fence already, so it takes a step back,
+# wiggles its behind as a cat does, and goes.
+# Each: what leap() needs, ms, and how much of the two cells is behind it. The game moves
+# it evenly, so whoever draws it must take the place from here.
+_UP = (((0, 8), (0, 0)), ((-1, 8), (0, 0))) * 2
+_CROUCH = (((3, 3), (1, 0)), ((-4, 6), (0, 0)), ((4, 3), (3, 0)), ((-3, 6), (1, 0)))
+_PUSH = (((7, 3), (6, 12)), ((-4, 8), (-10, 18)), ((9, 1), (10, 10)), ((-5, 7), (-13, 15)))
+_TUCK = (((8, 4), (3, 11)), ((-6, 5), (-14, 11)), ((10, 2), (6, 9)), ((-8, 4), (-17, 8)))
+_OVER = (((8, 4), (8, 13)), ((-7, 3), (-14, 5)), ((10, 3), (12, 11)), ((-8, 2), (-16, 2)))
+_REACH = (((5, 7), (10, 16)), ((-7, 1), (-13, -2)), ((7, 6), (14, 14)), ((-8, 0), (-16, -4)))
+_LAND = (((4, 5), (2, 0)), ((-5, 5), (-4, 0)), ((5, 5), (5, 0)), ((-5, 5), (-6, 0)))
+LEAP = (
+    (dict(legs=_UP, pitch=2, nod=-2), 260, 0.0),
+    (dict(legs=_UP, down=2, pitch=-4, nod=1), 90, -0.1),
+    (dict(legs=_CROUCH, down=4, pitch=-9, flick=2), 110, -0.2),
+    (dict(legs=_CROUCH, down=5, pitch=-5, flick=-1), 110, -0.2),
+    (dict(legs=_CROUCH, down=4, pitch=-9, flick=2), 110, -0.2),
+    (dict(legs=_CROUCH, down=5, pitch=-5, flick=-1), 110, -0.2),
+    (dict(legs=_CROUCH, down=4, pitch=-9, flick=2), 110, -0.2),
+    (dict(legs=_CROUCH, down=7, pitch=-3), 170, -0.2),
+    (dict(legs=_PUSH, rise=8, pitch=14, nod=1), 80, 0.02),
+    (dict(legs=_PUSH, rise=19, pitch=12, nod=1), 80, 0.2),
+    (dict(legs=_TUCK, rise=27, pitch=7, flick=1, proud=True), 100, 0.38),
+    (dict(legs=_TUCK, rise=31, pitch=2, flick=1, proud=True), 130, 0.52),
+    (dict(legs=_OVER, rise=29, pitch=-5, nod=-2, flick=1, proud=True), 110, 0.65),
+    (dict(legs=_REACH, rise=20, pitch=-10, nod=-3), 90, 0.78),
+    (dict(legs=_REACH, rise=9, pitch=-12, nod=-3), 80, 0.9),
+    (dict(legs=_LAND, down=5, pitch=-6, nod=2), 110, 1.0),
+    (dict(legs=_UP, down=2, pitch=-2, nod=-1), 140, 1.0),
+    (dict(legs=_UP, pitch=2, nod=-2, flick=2), 160, 1.0),
+    (dict(legs=_UP, pitch=2, nod=-2), 160, 1.0),
+)
+
+
+def jump_east(kind="doe"):
+    """(picture, ms, how far over)."""
+    return [(leap(kind, **how), ms, far) for how, ms, far in LEAP]
+
 
 # ---- from the front and from behind ----------------------------------------------
 MID = 24                       # the middle of these views

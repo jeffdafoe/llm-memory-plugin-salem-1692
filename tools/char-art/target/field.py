@@ -13,7 +13,7 @@ import sys
 from PIL import Image
 
 from cow import EYE, PINK, WHITE, ball, egg, eye_side, head_shadow, mix
-from deer import drops, wide_eye
+from deer import apple, bliss, crumbs, drops, wide_eye
 from work import _edge
 
 
@@ -46,9 +46,9 @@ def _fill(f, mask, tones, out, soft=None):
 FUR = ("3c2c20", "7c6450", "9c8268", "b89e82", "d0b89c", "cdbfa8", "e6dac6", "f8f2e6")
 
 
-def rabbit(up=0, stretch=0.0, ears=0.0, scared=None):
+def rabbit(up=0, stretch=0.0, ears=0.0, scared=None, eat=None):
     """up: px off the ground. stretch 0 sits, 1 flies at full length. ears: how far they
-    lie back in the wind."""
+    lie back in the wind. eat: a row of NIBBLES."""
     c, f = FUR, {}
     k = stretch
     hx, hy = 26 + round(5 * k), 41 - up + round(3 * k)
@@ -63,7 +63,9 @@ def rabbit(up=0, stretch=0.0, ears=0.0, scared=None):
         far = _stroke([(*at(28, 34), 2.6), (*at(29 - 5 * ears, 24 + 5 * ears), 3.6), (*at(29 - 12 * ears, 13 + 13 * ears), 1.8)])
     _fill(f, far, (c[1], c[1], c[2], c[2]), c[0])
     _fill(f, egg(3 - round(k), 53 - up - round(3 * k), 4.4, 4.4), c[5:8], c[0])      # the puff
-    if k < 0.3:
+    if k < 0.3 and eat and eat[0]:
+        pass                                                                         # both paws hold the apple
+    elif k < 0.3:
         _fill(f, _stroke([(27, 52 - up, 2), (30, 60 - up, 2)]) | egg(31, 62 - up, 3, 1.4), c[1:4], c[0])
     else:                                                                            # paws ahead, foot behind
         _fill(f, _stroke([(29, 51 - up, 2.2), (35 + 4 * k, 55 - up, 2)]), c[1:4], c[0])
@@ -79,7 +81,8 @@ def rabbit(up=0, stretch=0.0, ears=0.0, scared=None):
         haunch = egg(11 - round(k), 52 - up, 8.6, 6.6)
     _fill(f, haunch, c[1:5], c[0], mix(c[0], c[1], 0.55))
     if k < 0.3:
-        _fill(f, _stroke([(22, 50 - up, 2.6), (24, 60 - up, 2)]) | egg(25, 62 - up, 3, 1.4), c[1:5], c[0], mix(c[0], c[1], 0.6))
+        if not (eat and eat[0]):
+            _fill(f, _stroke([(22, 50 - up, 2.6), (24, 60 - up, 2)]) | egg(25, 62 - up, 3, 1.4), c[1:5], c[0], mix(c[0], c[1], 0.6))
         foot = {(x, y) for x in range(5, 20) for y in range(59, 64)
                 if not (y == 59 and x > 15) and (x, y) not in ((5, 59), (5, 63), (19, 60), (19, 63))}
         _fill(f, {(x, y - up) for x, y in foot}, (c[2], c[3], c[4], c[4]), c[0])     # the long foot
@@ -94,7 +97,9 @@ def rabbit(up=0, stretch=0.0, ears=0.0, scared=None):
     for x, y in egg(hx + 6, hy + 4.5, 4.6, 3.8) | egg(hx + 2, hy, 4.4, 5):
         if (x, y) in skull and not _edge(skull, (x, y)):
             f[(x, y)] = c[6] if y < hy + 5 else c[5]
-    if scared is None:
+    if eat and eat[2]:
+        bliss(f, hx + 1, hy - 2)
+    elif scared is None:
         eye_side(f, hx + 1, hy - 3, False)
     else:
         wide_eye(f, hx - 1, hy - 5, c[0])
@@ -114,11 +119,45 @@ def rabbit(up=0, stretch=0.0, ears=0.0, scared=None):
         f[at(*q)] = c[0]
     for q in ((25, 45), (26, 45), (25, 46), (26, 46)):
         f[at(*q)] = PINK[1]
+    if eat:
+        _nibble(f, c, hx, hy, eat)
     near = _stroke([(*at(23, 34), 2.8), (*at(20 - 5 * ears, 25 + 5 * ears), 3.8), (*at(17 - 11 * ears, 15 + 14 * ears), 2)])
     _fill(f, near, c[1:5], c[0])
     for q in _inside(near, 2):
         f[q] = PINK[2]
     return f
+
+
+# An apple as big as his head goes in, and all of it stays in his cheeks for a while:
+# (apple's radius, cheek, eye shut, jaw down), milliseconds.
+NIBBLES = (((6, 0, 0, 0), 110), ((5.4, 2, 0, 1), 70), ((4.4, 3, 0, 0), 70), ((3, 5, 0, 1), 70),
+           ((0, 7, 0, 0), 170), ((0, 6, 1, 1), 70), ((0, 6, 1, 0), 70), ((0, 3, 1, 1), 70))
+
+
+def _nibble(f, c, hx, hy, eat):
+    r, cheek, _, jaw = eat
+    if cheek:
+        mid = hx + 4 + cheek * 0.1, hy + 5 + cheek * 0.35
+        _fill(f, egg(*mid, 2.6 + cheek * 0.85, 2.2 + cheek * 0.7), (c[5], c[6], c[7], c[7]), mix(c[0], c[2], 0.3))
+        for q in egg(mid[0] - 1.5, mid[1] + 0.5, 1 + cheek * 0.2, 1):
+            f[q] = PINK[2]
+        for x in (9, 10):                                                            # the teeth stay in front
+            f[(hx + x, hy + 6 + jaw)] = f[(hx + x, hy + 7 + jaw)] = WHITE
+            f[(hx + x, hy + 8 + jaw)] = c[0]
+        for x in (8, 11):
+            f[(hx + x, hy + 6 + jaw)] = f[(hx + x, hy + 7 + jaw)] = c[0]
+    if r:
+        x, y = hx + 12, hy + 11
+        apple(f, x, y, r < 6, r)
+        for dx, dy in ((-4, 4), (3, 4)):                                             # held in both paws
+            _fill(f, egg(x + dx, y + dy, 2.6, 2), c[2:5], c[0])
+        _fill(f, _stroke([(hx - 1, hy + 11, 2.2), (x - 5, y + 4, 1.8)]), c[1:5], c[0], mix(c[0], c[1], 0.6))
+    if jaw:
+        crumbs(f, hx + 14, hy + 13, jaw)
+
+
+def rabbit_eats():
+    return [(rabbit(eat=b, ears=0.12 * (i % 2)), ms) for i, (b, ms) in enumerate(NIBBLES)]
 
 
 def rabbit_hop(scared=False):
@@ -155,10 +194,28 @@ def crow(grain=True):
     return f
 
 
-def _crow_head(f, c, hx, hy, grain, scared=None):
-    """Drawn round (23, 38) and moved to (hx, hy)."""
+def _crow_head(f, c, hx, hy, grain, scared=None, eat=None):
+    """Drawn round (23, 38) and moved to (hx, hy). eat: stuck, toss, or what comes after."""
     own = {}
     _crow_face(own, c, grain and scared is None)
+    if eat == "stuck":                                                               # he looks at it with both eyes
+        skull = egg(23, 38, 9, 8.6)
+        for q in list(own):
+            if q in skull and not _edge(skull, q) and q[0] < 31 and q[1] < 42:
+                own[q] = c[2]
+        wide_eye(own, 22, 31, c[0], 1, 9, 9)
+        apple(own, 43, 41, False, 5.4)
+        for x in range(36, 40):                                                      # the beak goes in
+            own[(x, 40)], own[(x, 41)] = HORNY[2], HORNY[0]
+    elif eat == "toss":
+        skull = egg(23, 38, 9, 8.6)
+        for q in [q for q in own if q[0] > 31]:
+            del own[q]
+        for q in _stroke([(30, 35, 2.6), (34, 30, 2.8)]):
+            own[q] = "6e2a30"
+        _fill(own, _stroke([(31, 40, 2), (41, 34, 1.2)]), HORNY[1:], HORNY[0])
+        _fill(own, _stroke([(28, 33, 2.4), (31, 22, 1.2)]), HORNY[1:], HORNY[0])
+        apple(own, 41, 22, False, 5.4)
     if scared is not None:
         skull = egg(23, 38, 9, 8.6)
         for q in list(own):                                                          # off with the lid and the calm bill
@@ -209,7 +266,7 @@ def _crow_face(f, c, grain):
         f[(x, 35)] = c[0]
 
 
-def crow_flies(beat=0.0, grain=False, rise=0, scared=None):
+def crow_flies(beat=0.0, grain=False, rise=0, scared=None, eat=None):
     """beat: 1 with the wings up, -1 with them down."""
     c, f = INK, {}
 
@@ -234,7 +291,10 @@ def crow_flies(beat=0.0, grain=False, rise=0, scared=None):
         f[(x - 1, 51)] = f[(x + 4, 51)] = HORNY[0]
     body = egg(13, 44, 12, 7) | egg(20, 42, 7, 7)
     _fill(f, body, c[1:5], c[0])
-    _crow_head(f, c, 27, 37, grain, scared)
+    if eat in ("throat", "crop"):                                                    # one sees where it is
+        lump = egg(28, 46, 6, 5) if eat == "throat" else egg(22, 48, 7.4, 6)
+        _fill(f, lump, c[1:5], c[0], c[1])
+    _crow_head(f, c, 27, 37, grain, scared, eat)
     near = wing(16, c[2:5], c[0])
     for x, y in _inside(near):
         if (x * 2 + y) % 9 == 0:
@@ -244,6 +304,14 @@ def crow_flies(beat=0.0, grain=False, rise=0, scared=None):
 
 def crow_flight(grain=False, scared=False):
     return [(crow_flies(beat, grain, rise, i % 4 if scared else None), round(ms * 0.7) if scared else ms) for i, (beat, rise, ms) in enumerate(((1, 0, 70), (0.45, 1, 50), (-0.3, 3, 50), (-1, 4, 80), (-0.4, 3, 60), (0.4, 1, 60)))]
+
+
+def crow_eats():
+    """The apple is on his beak. He looks at it, throws it up, and swallows it whole."""
+    beats = ((1, 0), (-0.3, 3), (-1, 4), (0.4, 1), (1, 0), (-0.3, 3), (-1, 4), (0.4, 1))
+    did = ("stuck", "stuck", "stuck", "toss", "throat", "throat", "crop", "crop")
+    ms = (100, 90, 110, 90, 80, 70, 90, 70)
+    return [(crow_flies(b, False, r, eat=e), t) for (b, r), e, t in zip(beats, did, ms)]
 
 
 # ---- the dog -------------------------------------------------------------------
