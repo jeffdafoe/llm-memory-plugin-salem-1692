@@ -28,7 +28,7 @@ func TestVillageTravelers(t *testing.T) {
 	const beverly, trip = "22222222-2222-4222-8222-222222222222", "bbbbbbbb-0000-4000-8000-000000000001"
 	since := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
 	if _, err := world.Send(sim.Command{Fn: func(w *sim.World) (any, error) {
-		mark := &sim.GuestMark{VillageID: beverly, VillageName: "Beverly", HomeActorID: "john-at-home", Trip: trip}
+		mark := &sim.GuestMark{VillageID: beverly, VillageName: "Beverly", HomeActorID: "john-at-home", Trip: trip, Since: since}
 		w.Actors["here"] = &sim.Actor{ID: "here", DisplayName: "Hannah Boggs", Kind: sim.KindNPCShared}
 		w.Actors["guest"] = &sim.Actor{ID: "guest", DisplayName: "John Ellis of Beverly", Kind: sim.KindNPCShared, Guest: mark}
 		for id, status := range map[sim.ActorID]sim.AwayStatus{"josiah": sim.AwayTraveling, "gone": sim.AwayLeft, "jeff": sim.AwayTraveling} {
@@ -36,6 +36,10 @@ func TestVillageTravelers(t *testing.T) {
 		}
 		w.AwayActors["jeff"].Kind = sim.KindPC
 		w.AwayActors["gone"].Guest = mark
+		held := *mark
+		held.HomeActorID, held.Trip = "hannah-at-home", trip+"0"
+		w.AwayActors["held"] = &sim.Actor{ID: "held", DisplayName: "Hannah Boggs of Beverly", Kind: sim.KindNPCShared, Guest: &held, Away: &sim.AwayRecord{Status: sim.AwayHeld, Since: since}}
+		w.AwayActors["josiah"].Away.Trip = &sim.Trip{ID: trip, VillageID: beverly, VillageName: "Beverly"}
 		return nil, nil
 	}}); err != nil {
 		t.Fatal(err)
@@ -47,9 +51,12 @@ func TestVillageTravelers(t *testing.T) {
 	want := wire.Travelers{
 		Away: []wire.Traveler{
 			{Person: "jeff", Name: "jeff", Player: true, Since: since},
-			{Person: "josiah", Name: "josiah", Since: since},
+			{Trip: trip, Person: "josiah", Name: "josiah", Village: beverly, Since: since},
 		},
-		Guests: []wire.Traveler{{Trip: trip, Person: "john-at-home", Name: "John Ellis", Village: beverly}},
+		Guests: []wire.Traveler{
+			{Trip: trip + "0", Person: "hannah-at-home", Name: "Hannah Boggs", Village: beverly, Since: since, Held: true},
+			{Trip: trip, Person: "john-at-home", Name: "John Ellis", Village: beverly, Since: since},
+		},
 	}
 	if fmt.Sprintf("%+v", said) != fmt.Sprintf("%+v", want) {
 		t.Errorf("got  %+v\nwant %+v", said, want)
@@ -87,8 +94,8 @@ func lookAt(t *testing.T, server *coordinator.Server, url string) func(path stri
 }
 
 // whoTravels is a part of TestTwoVillages: what the coordinator sees of a villager of Salem
-// who is away, and of a guest in Beverly. Nobody can travel by himself yet, so the test
-// moves both. Salem does not know yet which journey its man is on (LLM-1546).
+// whom an operator took out of the village, and of a guest in Beverly of whom Salem knows
+// nothing. A real journey is in TestAJourneyOfTwoEngines.
 func whoTravels(t *testing.T, look func(path string, seen any), salem, beverly *connected) {
 	t.Helper()
 	var name string

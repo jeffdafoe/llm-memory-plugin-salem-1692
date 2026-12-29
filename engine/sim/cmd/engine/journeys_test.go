@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,6 +33,7 @@ type roadside struct {
 	other        *roadside
 	wantsSave    bool
 	diskFull     bool
+	dead         bool // its engine does not run
 }
 
 // letter is a message on its way.
@@ -43,20 +45,23 @@ type letter struct {
 }
 
 type journeyTest struct {
-	t             *testing.T
-	now           time.Time
-	salem         *roadside // the home of the traveler in all rows
-	beverly       *roadside
-	open          bool
-	session       int
-	letters       []letter
-	lose          map[string]bool // the kinds that get lost
-	who           sim.ActorID     // the traveler, at home
-	guest         sim.ActorID     // and as a guest
-	coins         int             // all that he and Beverly's Hannah have together, at the start
-	restored      bool            // goods may exist twice after a restore
-	bothActiveFor time.Duration
+	t        *testing.T
+	now      time.Time
+	salem    *roadside // the home of the traveler in all rows
+	beverly  *roadside
+	open     bool
+	session  int
+	letters  []letter
+	lose     map[string]bool // the kinds that get lost
+	twice    bool            // each message arrives twice
+	said     map[string]int  // how often each kind was said
+	who      sim.ActorID     // the traveler, at home
+	guest    sim.ActorID     // and as a guest
+	coins    int             // all that he and Beverly's Hannah have together, at the start
+	restored bool            // goods may exist twice after a restore
 }
+
+var journeyCopies atomic.Int64
 
 const (
 	johnEllis   = "John Ellis"
@@ -71,8 +76,13 @@ func journeyDatabases(t *testing.T) (salem, beverly string) {
 	for _, db := range []string{salem, beverly} { // a new install draws names of its own
 		pgtest.Exec(t, pgtest.Address(t, db), `UPDATE actor SET display_name = 'John Ellis' WHERE role = 'tavernkeeper'`)
 		pgtest.Exec(t, pgtest.Address(t, db), `UPDATE actor SET display_name = 'Hannah Boggs' WHERE role = 'innkeeper'`)
+		// Nobody else has a part in this, and nearly all the time of these tests goes into
+		// saving them.
+		pgtest.Exec(t, pgtest.Address(t, db), `DELETE FROM actor WHERE coalesce(role, '') NOT IN ('tavernkeeper', 'innkeeper', 'merchant')`)
+		pgtest.Exec(t, pgtest.Address(t, db), `DELETE FROM village_object o WHERE NOT EXISTS (SELECT 1 FROM structure s WHERE s.id = o.id::text)
+			AND NOT EXISTS (SELECT 1 FROM village_object p WHERE p.attached_to = o.id)`)
 	}
-	base := &journeyTest{t: t, now: time.Now().Round(0), lose: map[string]bool{}}
+	base := &journeyTest{t: t, now: time.Now().Round(0), lose: map[string]bool{}, said: map[string]int{}}
 	base.salem, base.beverly = base.village(salem), base.village(beverly)
 	base.salem.other, base.beverly.other = base.beverly, base.salem
 	base.roads(true)
@@ -97,7 +107,7 @@ func journeyDatabases(t *testing.T) (salem, beverly string) {
 // newJourney starts a row with copies of the two databases.
 func newJourney(t *testing.T, salem, beverly string) *journeyTest {
 	t.Helper()
-	j := &journeyTest{t: t, now: time.Now().Round(0), lose: map[string]bool{}}
+	j := &journeyTest{t: t, now: time.Now().Round(0), lose: map[string]bool{}, said: map[string]int{}}
 	j.salem, j.beverly = j.village(j.copyOf(salem)), j.village(j.copyOf(beverly))
 	j.salem.other, j.beverly.other = j.beverly, j.salem
 	john := j.salem.person(johnEllis)
@@ -118,7 +128,7 @@ func newJourney(t *testing.T, salem, beverly string) *journeyTest {
 
 func (j *journeyTest) copyOf(db string) string {
 	j.t.Helper()
-	copied := fmt.Sprintf("%s_%x", db, time.Now().UnixNano())
+	copied := fmt.Sprintf("%.20s_copy%d", db, journeyCopies.Add(1))
 	admin := pgtest.Address(j.t, "postgres")
 	pgtest.Exec(j.t, admin, "CREATE DATABASE "+copied+" TEMPLATE "+db)
 	j.t.Cleanup(func() { pgtest.Exec(j.t, admin, "DROP DATABASE IF EXISTS "+copied+" WITH (FORCE)") })
@@ -207,8 +217,14 @@ func (v *roadside) took(step sim.JourneyStep) {
 		if err != nil || m.To != v.other.id {
 			v.j.t.Fatalf("%s to %s: %v", v.name, m.To, err)
 		}
-		if v.j.open && !v.j.lose[m.Kind] {
-			v.j.letters = append(v.j.letters, letter{v, v.other, m.Kind, body, v.j.session})
+		v.j.said[m.Kind]++
+		if !v.j.open || v.j.lose[m.Kind] {
+			continue
+		}
+		l := letter{v, v.other, m.Kind, body, v.j.session}
+		v.j.letters = append(v.j.letters, l)
+		if v.j.twice {
+			v.j.letters = append(v.j.letters, l)
 		}
 	}
 }
@@ -225,6 +241,9 @@ func (j *journeyTest) deliver() {
 
 func (v *roadside) save() {
 	v.j.t.Helper()
+	if v.dead {
+		return
+	}
 	v.wantsSave = false
 	cp := v.w.BuildCheckpointSnapshot()
 	if v.diskFull {
@@ -239,6 +258,7 @@ func (v *roadside) save() {
 // crash is the death of the engine, and its start from the last save. The road shuts with it.
 func (v *roadside) crash() {
 	v.j.t.Helper()
+	v.dead = false
 	v.load()
 	v.j.roads(true)
 	v.j.check()
@@ -272,11 +292,24 @@ func (v *roadside) restore(backup string, wait time.Duration) {
 	v.j.roads(false)
 	for ; wait > 0; wait -= time.Minute { // the other village lives on
 		v.j.now = v.j.now.Add(time.Minute)
-		v.other.do(sim.TendJourneys(v.j.now))
+		v.other.tick()
 	}
 	v.load()
 	v.j.roads(true)
 	v.j.check()
+}
+
+func (v *roadside) tick() {
+	v.j.t.Helper()
+	if !v.dead {
+		v.do(sim.TendJourneys(v.j.now))
+	}
+}
+
+// dies stops the engine of a village for good, until crash starts it again.
+func (v *roadside) dies() {
+	v.dead = true
+	v.j.roads(false)
 }
 
 // settle lets everything happen that needs no time.
@@ -292,9 +325,8 @@ func (j *journeyTest) settle() {
 			j.beverly.save()
 		default:
 			before := j.session
-			for _, v := range []*roadside{j.salem, j.beverly} {
-				v.do(sim.TendJourneys(j.now))
-			}
+			j.salem.tick()
+			j.beverly.tick()
 			if len(j.letters) == 0 && !j.salem.wantsSave && !j.beverly.wantsSave && before == j.session {
 				return
 			}
@@ -378,7 +410,7 @@ func (j *journeyTest) check() {
 	if j.salem == nil || j.beverly == nil || j.who == "" {
 		return
 	}
-	if j.salem.w.Actors[j.who] != nil && j.beverly.w.Actors[j.guest] != nil {
+	if !j.salem.dead && !j.beverly.dead && j.salem.w.Actors[j.who] != nil && j.beverly.w.Actors[j.guest] != nil {
 		j.t.Fatal("he is active in both villages")
 	}
 }
@@ -420,21 +452,26 @@ func (j *journeyTest) waiting() string {
 	return strings.Join(slices.Compact(kinds), " ")
 }
 
-func TestJourneyThereAndBack(t *testing.T) {
+func TestJourneys(t *testing.T) {
 	t.Parallel()
-	start := time.Now()
 	salem, beverly := journeyDatabases(t)
-	t.Log("databases", time.Since(start))
-	start = time.Now()
-	j := newJourney(t, salem, beverly)
-	t.Log("copies and loads", time.Since(start))
-	start = time.Now()
-	j.beverly.save()
-	t.Log("save", time.Since(start))
-	start = time.Now()
-	j.beverly.crash()
-	t.Log("load", time.Since(start))
-	j.settle()
+	run := func(name string, f func(*journeyTest)) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f(newJourney(t, salem, beverly))
+		})
+	}
+	run("there and back", journeyThereAndBack)
+	for _, row := range journeyRows {
+		run(row.name, row.do)
+	}
+	for seed := range uint64(journeySeeds) {
+		run(fmt.Sprintf("random %d", seed), func(j *journeyTest) { randomJourneys(j, seed) })
+	}
+}
+
+func journeyThereAndBack(j *journeyTest) {
+	t := j.t
 	j.comes()
 	j.has(60, journeyAll)
 	john := j.beverly.w.Actors[j.guest]
