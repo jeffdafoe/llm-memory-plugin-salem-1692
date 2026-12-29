@@ -8,6 +8,7 @@ writes client/assets/night-watch/animals.png and client/scripts/night_watch_cell
 Then import in Godot, and commit both with the .import file. night_watch_art.gd reads
 the table. South, north and east are packed; west is east mirrored.
 """
+import functools
 import json
 import os
 import sys
@@ -16,13 +17,16 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "target"))
+sys.path.append(os.path.join(HERE, "..", "landscape-art"))
 import animals as A  # noqa: E402
 import boy as B      # noqa: E402
 import corn as N     # noqa: E402
 import crib as R     # noqa: E402
 import deer as D     # noqa: E402
 import duck as K     # noqa: E402
+import fences         # noqa: E402
 import field as F    # noqa: E402
+import plants        # noqa: E402
 import yard as Y     # noqa: E402
 
 CLIENT = os.path.normpath(os.path.join(HERE, "..", "..", "client"))
@@ -98,21 +102,51 @@ def crib(snow):
     return thing(**moves)
 
 
+@functools.lru_cache(None)
+def _fence_piece(ways):
+    """32 x 32, as the village's own (landscape-art/fences.py), and the joins that it lacks."""
+    plants.use_frame(fences.CELL, fences.CELL, density=fences.DENSITY)
+    known = {flags: 11 + i for i, (_, flags) in enumerate(fences.PIECES)}
+    flags = tuple(ways >> k & 1 for k in range(4))
+    return fences.shrink_shaded(*fences.paint_cell(flags, known.get(flags, 40 + ways)), fences.fence_palette())
+
+
+def fence(snow):
+    """Every way to join, as a maze needs: the movement is a number, 1 for a neighbor in the
+    north, 2 east, 4 south, 8 west."""
+    moves = {}
+    for ways in range(16):
+        px, f = _fence_piece(ways).load(), {}
+        for x in range(32):
+            for y in range(32):
+                if px[x, y][3]:
+                    f[(x, y + 38)] = "%02x%02x%02x%02x" % px[x, y]     # its posts end 26 px down in the cell
+        if snow:                                             # on whatever looks up
+            wood = {q for q, c in f.items() if c.endswith("ff")}
+            for x, y in wood:
+                if (x, y - 1) not in wood and y > 38:
+                    f[(x, y)] = R.SNOW[3]
+        moves[str(ways)] = still(f)
+    return thing(**moves)
+
+
 def things():
     apple = {}
     D.apple(apple, 8, GROUND - 5, False, 3.8)
     return {"kennel": thing(home=Y.kennel_home(), out=Y.kennel_empty()), "basket": thing(home=Y.basket_home(), out=Y.basket_empty()),
             "pot": thing(smoke=Y.pot_smokes()), "apple": thing(fly=still(apple)),
             "kennel_snow": thing(home=Y.kennel_home(True), out=Y.kennel_empty(True)), "corn0": corn(0), "corn1": corn(1),
-            "crib": crib(False), "crib_snow": crib(True), "cob": thing(falls=N.cob_falls())}
+            "crib": crib(False), "crib_snow": crib(True), "cob": thing(falls=N.cob_falls()), "apples": thing(full=still(Y.apples())), "bubble": thing(corn=still(Y.bubble())),
+            "fence": fence(False), "fence_snow": fence(True)}
 
 
 # The column of a drawing that stands on the animal's place, from the front (and behind)
 # and from the side. The duck's walk and his seat are drawn round columns of their own.
 MID = {"doe": (24, 29), "buck": (24, 29), "spotted": (24, 29), "rabbit": (20, 19), "crow": (20, 16), "dog": (24, 28), "duck": (20, 16), "boy": (B.MID, B.MID),
        "kennel": (Y.MID, Y.MID), "basket": (Y.MID, Y.MID), "pot": (Y.MID, Y.MID), "apple": (8, 8)}
-for _name in ("kennel_snow", "corn0", "corn1", "crib", "crib_snow", "cob"):
+for _name in ("kennel_snow", "corn0", "corn1", "crib", "crib_snow", "cob", "apples", "bubble"):
     MID[_name] = (Y.MID, Y.MID)
+MID["fence"] = MID["fence_snow"] = (16, 16)
 MID["boy_cold"] = MID["boy"]
 OWN_MID = {("duck", "back"): (12, 15), ("duck", "sit"): (14, 14)}
 
@@ -123,7 +157,7 @@ def cut(px, mid):
     x0, y0 = min(x for x, _ in px), min(y for _, y in px)
     im = Image.new("RGBA", (max(x for x, _ in px) - x0 + 1, max(y for _, y in px) - y0 + 1))
     for (x, y), c in px.items():
-        im.putpixel((x - x0, y - y0), tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) + (255,))
+        im.putpixel((x - x0, y - y0), tuple(int((c + "ff")[i:i + 2], 16) for i in (0, 2, 4, 6)))
     return im, x0 - mid, y0 - GROUND
 
 

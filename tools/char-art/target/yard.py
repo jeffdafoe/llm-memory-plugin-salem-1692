@@ -2,12 +2,18 @@
 dog's kennel, which was built when he was smaller, the duck's basket and the smoke pot.
 Seen from the front, the ground on row 63, the middle on column 20.
 """
-from cow import WHITE, ball, egg, mix
+import os
+
+from PIL import Image
+
+from corn import cob
+from cow import ball, egg, mix
 from duck import sits
 from field import _fill, _inside, _stroke, dog_south
 from work import _edge
 
 MID = 20
+CLIENT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "client"))
 # outline, dark, middle, light, highlight
 PLANK = ("2e1c10", "6a4a2c", "86623c", "a27a4c", "bc9462")
 SHINGLE = ("26201c", "4e4640", "6a6058", "867a6e", "a09484")
@@ -228,3 +234,29 @@ def pot(beat=0):
 
 def pot_smokes():
     return [(pot(b), 180) for b in range(4)]
+
+
+# ---- from other drawings ---------------------------------------------------------
+
+def _pixels(im, left, top):
+    """A picture as the other drawings are given, its corner at left, top."""
+    px = im.convert("RGBA").load()
+    return {(left + x, top + y): "%02x%02x%02x" % px[x, y][:3] for x in range(im.width) for y in range(im.height) if px[x, y][3] > 200}
+
+
+def apples():
+    """The basket beside the boy: the cider mill's, full."""
+    im = Image.open(os.path.join(CLIENT, "assets", "structures", "cider-basket.png")).convert("RGBA").crop((60, 0, 90, 30))
+    return _pixels(im, MID - 15, 64 - 24)
+
+
+def bubble():
+    """What they are all thinking of. Its tail points down to the left, to the head at row 63."""
+    f = {}
+    for x, y, rx, ry in ((MID + 1, 40, 16, 13), (MID - 11, 57, 3.2, 3), (MID - 15, 62, 1.6, 1.6)):
+        m = egg(x, y, rx, ry)
+        for q in m:
+            f[q] = "4a423a" if _edge(m, q) else "fcfaf2"
+    for (x, y), c in cob().items():
+        f[(x, y - 15)] = c
+    return f
