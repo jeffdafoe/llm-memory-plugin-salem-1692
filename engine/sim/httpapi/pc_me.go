@@ -70,7 +70,10 @@ type pcMeResponse struct {
 	// (auth.gd) to show/hide the edit UI; it is identity-level, so it's set
 	// whether or not the caller has a PC yet.
 	CanEdit bool `json:"can_edit"`
-	Exists  bool `json:"exists"`
+	// NightWatch lets the client show the way into the night watch (LLM-1622). Set by the
+	// login name, with or without a PC, and left out for everybody else.
+	NightWatch bool `json:"night_watch,omitempty"`
+	Exists     bool `json:"exists"`
 	// ActorID is the PC's actor id, surfaced so the client can recognize its
 	// own PC in WS broadcasts (npc_arrived etc., which carry actor id, not
 	// login). Empty when the PC hasn't been created yet.
@@ -259,6 +262,7 @@ func (s *Server) handlePCMe(w http.ResponseWriter, r *http.Request) {
 	resp := pcMeResponse{
 		LoginUsername: user.Username,
 		CanEdit:       hasPermission(user, permResourcePlugins, permActionAdminister),
+		NightWatch:    sim.MayPlayNightWatch(snap.NightWatchPlayers, user.Username),
 		HuddleMembers: []pcHuddleMember{},
 		Inventory:     []pcInventoryEntry{},
 		Needs:         map[string]int{},

@@ -29,6 +29,7 @@ const TESTS := [
     "_test_standing",
     "_test_standing_reaches_the_menu",
     "_test_editor_leaves_the_menu_alone",
+    "_test_the_night_watch_is_for_those_who_are_named",
 ]
 
 const STORY := {"standing": 10, "rank": {"id": "stranger", "name": "Stranger", "at": 0},
@@ -336,13 +337,14 @@ func _test_phone_sizes() -> void:
     _layer.free()
     _build_bar()
     _menu.set_clothes_visible(true)
+    _menu.set_night_watch_visible(true)
     _menu.set_character_name("Goodwife Temperance Whitcombe of the Marsh")
     _menu.set_lodging("the Hannah Boggs Inn", "through 23 December")
     _menu.set_story(STORY)
     _menu.toggle()
     for i in 3:
         await process_frame
-    for row in [_menu.clothes_row, _menu.sound_row, _menu.credits_row, _menu.logout_row]:
+    for row in [_menu.clothes_row, _menu.night_watch_row, _menu.sound_row, _menu.credits_row, _menu.logout_row]:
         _check("a row is a finger high", row.size.y, 88.0)
     var panel: Control = _menu.ui_panel()
     _check("under the bar", panel.get_global_rect().position.y, _guard.top_bar_height() + 6.0)
@@ -448,4 +450,26 @@ func _test_editor_leaves_the_menu_alone() -> void:
     _menu.close()
     _check("closed, it is", editor._is_over_ui(at), false)
     editor.free()
+    _done()
+
+
+## LLM-1622: no line in the menu unless the engine says so, and none on a phone.
+func _test_the_night_watch_is_for_those_who_are_named() -> void:
+    var opened := [0]
+    _menu.night_watch_pressed.connect(func() -> void: opened[0] += 1)
+    _menu.toggle()
+    await process_frame
+    _check("not there by itself", _menu.night_watch_row.is_visible_in_tree(), false)
+    var main: GDScript = load("res://scripts/main.gd")
+    _check("the engine does not say it", main.may_play_night_watch({"exists": true, "can_edit": true}), false)
+    _check("the engine says no", main.may_play_night_watch({"night_watch": false}), false)
+    _check("the engine says yes", main.may_play_night_watch({"night_watch": true}), true)
+    _guard._phone = true
+    _check("but not on a phone", main.may_play_night_watch({"night_watch": true}), false)
+    _guard._phone = false
+    _menu.set_night_watch_visible(true)
+    for i in 3:
+        await process_frame
+    await _click(_centre(_menu.night_watch_row))
+    _check("pressed: the menu closes and says so", [_menu.visible, opened[0]], [false, 1])
     _done()

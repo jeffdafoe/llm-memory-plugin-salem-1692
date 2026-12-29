@@ -287,6 +287,8 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	s.ZoomMinAdmin = parseFloatSetting(values, "world_zoom_min_admin", sim.DefaultZoomMinAdmin)
 	s.ZoomMinRegular = parseFloatSetting(values, "world_zoom_min_regular", sim.DefaultZoomMinRegular)
 	s.NightColor = parseNightColor(values)
+	// LLM-1622: nobody may open the night watch until an operator names a player.
+	s.NightWatchPlayers = parseStringSetting(values, "night_watch_players", "")
 	s.VillageName = parseVillageName(values)
 	s.VillageID = parseVillageID(values)
 

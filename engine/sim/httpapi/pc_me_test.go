@@ -165,6 +165,38 @@ func TestHandlePCMe_CanEdit(t *testing.T) {
 	}
 }
 
+// The way into the night watch (LLM-1622): only for a player whom the setting names. For
+// anybody else the word is not even in the answer, an operator too.
+func TestHandlePCMe_NightWatch(t *testing.T) {
+	for _, tc := range []struct {
+		players string
+		want    bool
+	}{{"", false}, {"other", false}, {"other, tester", true}} {
+		for name, world := range map[string]*sim.World{"with a PC": pcMeWorld(t, 2), "without one": seededWorld(t)} {
+			if _, err := world.Send(sim.Command{Fn: func(w *sim.World) (any, error) {
+				return sim.ApplySetting(&w.Settings, sim.NightWatchPlayersSettingKey, tc.players)
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			srv := NewServer(world, okAuth{})
+			rec := post(t, srv, "/api/village/pc/me", "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", rec.Code, rec.Body)
+			}
+			if got := strings.Contains(rec.Body.String(), `"night_watch":true`); got != tc.want {
+				t.Errorf("%s, players %q: night_watch %v, want %v", name, tc.players, got, tc.want)
+			}
+			if !tc.want && strings.Contains(rec.Body.String(), "night_watch") {
+				t.Errorf("%s, players %q: the answer names it", name, tc.players)
+			}
+			operator := NewServer(world, permAuth{map[string][]string{"plugins": {"administer"}}})
+			if strings.Contains(post(t, operator, "/api/village/pc/me", "").Body.String(), "night_watch") {
+				t.Errorf("%s, players %q: an operator who is not named is told of it", name, tc.players)
+			}
+		}
+	}
+}
+
 func TestHandlePCMe_FullIndoor(t *testing.T) {
 	srv := NewServer(pcMeWorld(t, 2), okAuth{})
 	resp := pcMe(t, srv)

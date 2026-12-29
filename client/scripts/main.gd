@@ -59,7 +59,8 @@ var inventory_panel_layer: CanvasLayer = null
 ## The town's repair work for the player (LLM-690): offer dialog + mini-game.
 ## See client/scripts/repair_panel.gd.
 var repair_panel_layer: CanvasLayer = null
-## The maze game (LLM-1622). See client/scripts/night_watch_panel.gd. Nothing opens it yet.
+## The maze game (LLM-1622). See client/scripts/night_watch_panel.gd. The menu opens it, for
+## a player whom the engine names in /pc/me (_on_pc_me_completed).
 var night_watch_layer: CanvasLayer = null
 ## The door popup (LLM-785): at the door of a house the player may not walk
 ## into, Knock or Leave.
@@ -792,6 +793,7 @@ func _build_ui() -> void:
     night_watch_layer.world = world
     night_watch_layer.opened.connect(func(): _set_modal_blocker("night_watch", true))
     night_watch_layer.closed.connect(func(): _set_modal_blocker("night_watch", false))
+    top_bar.menu.night_watch_pressed.connect(night_watch_layer.open)
 
     # Door popup (LLM-785) — at the door of a house the player may not walk
     # into: Knock or Leave. Modal tier, like the repair panel.
@@ -1188,6 +1190,7 @@ func _show_login_screen(message: String) -> void:
         look_panel_layer.close()
     if top_bar != null:
         top_bar.menu.set_admin(false)
+        top_bar.menu.set_night_watch_visible(false)
         top_bar.visible = false
     if editor_panel != null:
         editor_panel.visible = false
@@ -1451,11 +1454,16 @@ func _on_pc_me_completed(result: int, code: int, _headers: PackedStringArray, bo
     _pc_sprite = sprite if sprite is Dictionary else {}
     if top_bar != null:
         top_bar.menu.set_clothes_visible(_pc_exists)
+        top_bar.menu.set_night_watch_visible(may_play_night_watch(data))
     if str(data.get("sprite_id", "")) != "":
         # PC already has a sprite — nothing to bootstrap. The shirt icon
         # reopens the creator.
         return
     _open_character_creator()
+
+## The engine says who may play it, and says nothing to anybody else.
+static func may_play_night_watch(pc_me: Dictionary) -> bool:
+    return pc_me.get("night_watch") == true and NightWatchPanelScript.playable()
 
 ## Open the character creator (LLM-691) — on first login (no PC, or a PC
 ## with no sprite yet) and from the menu's Your clothes.
