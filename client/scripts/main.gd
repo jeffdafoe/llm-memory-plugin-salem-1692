@@ -694,13 +694,7 @@ func _build_ui() -> void:
     # falling back to the login when no PC exists (empty payload).
     if talk_panel_layer.has_signal("character_name_changed") and top_bar != null:
         talk_panel_layer.character_name_changed.connect(_on_pc_character_name_changed)
-    # Lodging → the menu's "Lodged at …" line (LLM-38). Talk panel emits the
-    # PC's active lodging from /pc/me; the menu shows/hides the line.
-    if talk_panel_layer.has_signal("lodging_changed") and top_bar != null:
-        talk_panel_layer.lodging_changed.connect(_on_pc_lodging_changed)
-    if talk_panel_layer.has_signal("camp_changed") and top_bar != null:
-        talk_panel_layer.camp_changed.connect(top_bar.menu.set_camp)
-        talk_panel_layer.story_changed.connect(_on_story)
+    talk_panel_layer.story_changed.connect(_on_story)
     # Pay modal blocks world input. Without this, a click on the
     # Confirm button propagates into the world's PC-walk handler and
     # the character starts walking under the open modal.
@@ -932,6 +926,7 @@ func _build_ui() -> void:
     if talk_panel_layer.has_signal("inventory_changed"):
         talk_panel_layer.inventory_changed.connect(func(items: Array): inventory_panel.set_inventory(items, talk_panel_layer.me_sent_seq))
         talk_panel_layer.inventory_changed.connect(func(items: Array): _pc_items = items)
+    talk_panel_layer.lodging_changed.connect(inventory_panel.set_lodging)
     inventory_panel.item_action_requested.connect(_on_item_action_requested.bind(inventory_panel))
 
     # Village ticker — thin marquee band below the top bar, scrolling the
@@ -1148,11 +1143,6 @@ func _on_pc_character_name_changed(name: String) -> void:
     if top_bar == null:
         return
     top_bar.menu.set_character_name(name)
-
-func _on_pc_lodging_changed(inn_name: String, until_label: String) -> void:
-    if top_bar == null:
-        return
-    top_bar.menu.set_lodging(inn_name, until_label)
 
 func _on_edit_toggled(active: bool) -> void:
     editor_panel.visible = active

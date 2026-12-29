@@ -415,7 +415,6 @@ func _test_phone_sizes() -> void:
     _menu.set_clothes_visible(true)
     _menu.set_night_watch_visible(true)
     _menu.set_character_name("Goodwife Temperance Whitcombe of the Marsh")
-    _menu.set_lodging("the Hannah Boggs Inn", "through 23 December")
     _menu.set_story(STORY)
     _menu.toggle()
     for i in 3:
@@ -451,7 +450,6 @@ func _test_as_tall_as_its_contents() -> void:
         await process_frame
     _menu.set_character_name("Jefferey")
     _menu.set_clothes_visible(true)
-    _menu.set_lodging("Tavern", "through tomorrow")
     _menu.set_story(STORY)
     for i in 3:
         await process_frame

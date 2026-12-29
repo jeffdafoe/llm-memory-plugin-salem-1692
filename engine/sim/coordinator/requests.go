@@ -113,6 +113,7 @@ type requesting struct {
 
 type decision struct {
 	approved bool
+	keyHash  []byte
 	at       time.Time
 }
 
@@ -142,6 +143,17 @@ func (h *hub) isKey(hash []byte) bool {
 		}
 	}
 	return false
+}
+
+// hasRefused also looks at the last decisions. A refusal makes no new stamp, so the service can
+// take the notice of an older change for it, and have the tables from before for a moment.
+func (h *hub) hasRefused(keyHash []byte) bool {
+	for _, d := range h.decided {
+		if !d.approved && bytes.Equal(d.keyHash, keyHash) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(h.declined, func(hash []byte) bool { return bytes.Equal(hash, keyHash) })
 }
 
 // standing is what is known of a village that comes with a key that is not valid, or why it
@@ -183,7 +195,7 @@ func (h *hub) standing(keyHash []byte, id, name, address string) (known string, 
 		return refuse(wire.AnotherName, "this village is known here as %s", its.Name)
 	case namesake != nil:
 		return refuse(wire.NameTaken, "this village is called %s, and another village has that name. Its owner must choose another one", name)
-	case slices.ContainsFunc(h.declined, func(hash []byte) bool { return bytes.Equal(hash, keyHash) }):
+	case h.hasRefused(keyHash):
 		return refuse(wire.Declined, "the owner of the coordinator has refused this village")
 	case its == nil || known == knownSameKey:
 	case its.KeyHash != nil:
@@ -439,7 +451,7 @@ func (s *Server) decide(ctx context.Context, rawCode string, approve bool, onlyK
 		}
 		if stored {
 			delete(h.requests, string(r.keyHash))
-			h.decided[code] = decision{approve, h.diary.now()}
+			h.decided[code] = decision{approve, r.keyHash, h.diary.now()}
 			h.tellOwn()
 		}
 	}()
