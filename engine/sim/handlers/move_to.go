@@ -189,5 +189,8 @@ func HandleMoveTo(in HandlerInput) (sim.Command, error) {
 		return sim.Command{}, modelSafef(
 			"move_to: destination contains a disallowed control character at byte offset %d", i)
 	}
+	if in.ReadByGuest != "" {
+		return sim.MoveToShownDestination(in.ActorID, dest, in.ReadByGuest, in.PerceivedObjectIDs, in.RememberedPlaces, time.Now().UTC()), nil
+	}
 	return sim.MoveToDestination(in.ActorID, dest, in.PerceivedObjectIDs, in.RememberedPlaces, time.Now().UTC()), nil
 }

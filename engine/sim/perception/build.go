@@ -185,6 +185,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// persona so Render can open the message with the self-identity preface. Read
 	// off the VisitorState the substrate mirrors onto the snapshot.
 	p.SelfTraveler = buildTravelerSelf(snap, actorID, actorSnap)
+	p.Guest = buildGuestScene(snap, actorSnap)
 	p.WarrantPlaceNames = buildWarrantPlaceNames(snap, p.Warrants)
 	p.WarrantPlaceKeepers = buildWarrantPlaceKeepers(snap, p.Warrants)
 	p.EatHereKinds = buildEatHereKinds(snap)
@@ -3339,7 +3340,7 @@ func buildEveningLeisure(snap *sim.Snapshot, a *sim.ActorSnapshot, anchors *Anch
 	// destination; it needs no home anchor, so it runs BEFORE the resident anchors
 	// guard (buildAnchors returns nil for a homeless, workless traveler). Residents
 	// (VisitorState nil) fall through to the standard path unchanged.
-	if a.VisitorState != nil {
+	if a.FromElsewhere() {
 		return buildVisitorEveningLeisure(snap, a)
 	}
 	// Residents past here need a resolved home/work anchor (the standard path reads

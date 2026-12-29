@@ -891,7 +891,7 @@ func TestGoldensRoundsCueOnlyForTraveler(t *testing.T) {
 }
 
 // TestGoldensSeekBedCueTravelerOnlyAndNamesTool — the "## A bed for the night"
-// section may render only for a traveler subject, and whenever it renders it must
+// section may render only for a traveler or a guest from another village, and whenever it renders it must
 // name the pay_with_item / nights_stay call (cue-tool lockstep): a booking cue with
 // no tool named is a dead end for the weak model.
 func TestGoldensSeekBedCueTravelerOnlyAndNamesTool(t *testing.T) {
@@ -904,8 +904,8 @@ func TestGoldensSeekBedCueTravelerOnlyAndNamesTool(t *testing.T) {
 				return
 			}
 			snap, actorID, _ := sc.build()
-			if a := snap.Actors[actorID]; a == nil || a.VisitorState == nil {
-				t.Errorf("scenario %q: %q rendered for a non-traveler subject — the seek-a-bed cue must be traveler-only (LLM-373)", sc.name, marker)
+			if a := snap.Actors[actorID]; a == nil || !a.FromElsewhere() {
+				t.Errorf("scenario %q: %q rendered for somebody who lives here — the seek-a-bed cue is for travelers and guests (LLM-373, LLM-1547)", sc.name, marker)
 			}
 			if !strings.Contains(out, "pay_with_item") || !strings.Contains(out, "nights_stay") {
 				t.Errorf("scenario %q: %q rendered without naming pay_with_item / nights_stay — the booking cue must name its tool (LLM-373)", sc.name, marker)

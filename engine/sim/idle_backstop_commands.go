@@ -183,7 +183,10 @@ func EvaluateIdleBackstop(now time.Time) Command {
 				// nothing scheduled to do would burn tokens for no
 				// observable behavior. See
 				// shared/notes/codebase/salem-engine-v2/visitor.
-				if a.VisitorState != nil {
+				//
+				// A guest from another village has a pace of his own, faster
+				// than this one and also when he stands in the open (paceGuests).
+				if a.FromElsewhere() {
 					t.SkippedScope++
 					continue
 				}

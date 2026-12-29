@@ -57,6 +57,10 @@ type GuestMark struct {
 	VillageName string  // and its name, as in his own DisplayName
 	HomeActorID ActorID // his id at home. Here he has another one, see GuestActorID
 	Trip        string  // the id that his village gave to this journey; after it the last one
+
+	// Visit is this stay: since when, until when (guest_visit.go). GuestArrives sets it, and
+	// does not read what is in the arrival.
+	Visit GuestVisit
 }
 
 // GuestActorID is the id that a person of another village has here. It cannot be his id at
@@ -137,6 +141,8 @@ type GuestArrival struct {
 	Sprite SpriteID
 	Coins  int
 	Pack   []AwayGoods
+	Nights int    // how many nights he means to stay, 1 to MaxGuestNights; 0 is one
+	Shop   string // the name of his shop at home, or "". A strange one is left out
 }
 
 // check returns the arrival in the usual spelling, or what is wrong with it. What another
@@ -176,6 +182,13 @@ func (in GuestArrival) check(w *World) (GuestArrival, error) {
 	if in.Coins < 0 || in.Coins > math.MaxInt32 {
 		return bad("%d coins", in.Coins)
 	}
+	if in.Nights == 0 {
+		in.Nights = 1
+	}
+	if in.Nights < 1 || in.Nights > MaxGuestNights {
+		return bad("%d nights", in.Nights)
+	}
+	in.Shop = guestShopName(in.Shop)
 	seen := map[ItemKind]bool{}
 	for _, g := range in.Pack {
 		if w.ItemKinds[g.Kind] == nil || g.Qty <= 0 || g.Qty > math.MaxInt16 || seen[g.Kind] {
@@ -218,6 +231,10 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 			}
 		}
 
+		in.Mark.Visit = GuestVisit{Since: now.UTC().Truncate(time.Microsecond), LeavesOn: guestLeavesOn(w, now, in.Nights), Shop: in.Shop, Count: 1}
+		if a != nil {
+			in.Mark.Visit.Count = max(a.Guest.Visit.Count, 1) + 1
+		}
 		if a == nil {
 			a = &Actor{ID: id, Kind: KindNPCShared, Facing: "south", Needs: seedVisitorNeeds()}
 		}
@@ -239,13 +256,15 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 
 // GuestLeaves takes a guest out of the village. His row stays (AwayLeft), so that people
 // remember him. Purse and pack are in the away record: they are his, and he has them
-// with him. What becomes of his open orders and jobs is LLM-1547.
+// with him. His open orders and jobs are closed first, so what they give back goes home
+// with him.
 func GuestLeaves(id ActorID, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		a := w.Actors[id]
 		if a == nil || a.Guest == nil {
 			return nil, ErrNotAGuest
 		}
+		closeGuestBusiness(w, a, now)
 		takeOutOfTheVillage(w, a, now)
 		a.Away = packUp(a, a.Coins, maps.Clone(a.Inventory), now)
 		a.Away.Status = AwayLeft

@@ -190,7 +190,10 @@ func FindConsolidationCandidates(at time.Time, limit int) Command {
 				// stray Relationship row exists on a visitor somehow, the
 				// consolidation cascade skips it. See
 				// shared/notes/codebase/salem-engine-v2/visitor.
-				if actor.VisitorState != nil {
+				//
+				// A guest from another village is skipped too: his memory is at
+				// home, and he has no agent here that a model call could name.
+				if actor.FromElsewhere() {
 					continue
 				}
 				for peerID, rel := range actor.Relationships {
@@ -335,8 +338,8 @@ func ApplyConsolidation(actorID, peerID ActorID, newSummary string, snapshotFact
 			if actor.Kind != KindNPCShared {
 				return nil, fmt.Errorf("ApplyConsolidation: actor %q is not KindNPCShared", actorID)
 			}
-			if actor.VisitorState != nil {
-				return nil, fmt.Errorf("ApplyConsolidation: actor %q is a transient visitor", actorID)
+			if actor.FromElsewhere() {
+				return nil, fmt.Errorf("ApplyConsolidation: actor %q does not live here", actorID)
 			}
 			if actor.Relationships == nil {
 				return nil, fmt.Errorf("ApplyConsolidation: actor %q has no Relationships", actorID)
@@ -402,8 +405,8 @@ func ClearConsolidation(actorID, peerID ActorID, snapshotFacts []SalientFact, at
 			if actor.Kind != KindNPCShared {
 				return nil, fmt.Errorf("ClearConsolidation: actor %q is not KindNPCShared", actorID)
 			}
-			if actor.VisitorState != nil {
-				return nil, fmt.Errorf("ClearConsolidation: actor %q is a transient visitor", actorID)
+			if actor.FromElsewhere() {
+				return nil, fmt.Errorf("ClearConsolidation: actor %q does not live here", actorID)
 			}
 			if actor.Relationships == nil {
 				return nil, fmt.Errorf("ClearConsolidation: actor %q has no Relationships", actorID)
