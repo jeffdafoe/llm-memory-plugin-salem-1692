@@ -561,6 +561,7 @@ func TestKeeperManyAtOnce(t *testing.T) {
 }
 
 func TestFromVillage(t *testing.T) {
+	const closedRoad = "16290000-0000-4000-8000-000000000321" // what lies on it is not on the map (LLM-1629)
 	zero, one, three := 0, 1, 3
 	assets := map[sim.AssetID]*sim.Asset{
 		"house":   {Name: "House South (Small)", Category: "structure", IsObstacle: true, FootprintLeft: 2, FootprintRight: 1, FootprintTop: 4, FootprintBottom: 1, DoorOffsetX: &one, DoorOffsetY: &zero},
@@ -582,10 +583,11 @@ func TestFromVillage(t *testing.T) {
 		sim.CampFireAssetID:     {Name: "Camp Fire", Category: "camp", IsObstacle: true},
 		sim.CampStoolAssetID:    {Name: "Camp Stool", Category: "camp", IsObstacle: true},
 		sim.CampWoodpileAssetID: {Name: "Camp Woodpile", Category: "camp", IsObstacle: true},
+		closedRoad:              {Name: "Road mire, west to east, 1 wide", Category: "road-blockage", IsObstacle: true},
 	}
 	// Each thing stands on a column of its own, at world tile (column, 0).
 	columns := []sim.AssetID{"house", "half", "bridge", "well", "sign", "stone", "stone", "oak", "bush", "wheat", "fence", "crate",
-		"fern", "rock", "nobody knows this", sim.TentAssetID, sim.CampFireAssetID, sim.CampStoolAssetID, sim.CampWoodpileAssetID}
+		"fern", "rock", "nobody knows this", sim.TentAssetID, sim.CampFireAssetID, sim.CampStoolAssetID, sim.CampWoodpileAssetID, closedRoad}
 	objects := map[sim.VillageObjectID]*sim.VillageObject{}
 	for i, id := range columns {
 		key := sim.VillageObjectID(fmt.Sprintf("%02d", i))

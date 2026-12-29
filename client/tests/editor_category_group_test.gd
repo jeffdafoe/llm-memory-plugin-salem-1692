@@ -26,6 +26,8 @@ const ASSETS := [
     {"id": "b2", "name": "Camp Stool", "category": "camp", "category_group": "scenes"},
     {"id": "h1", "name": "Headstone 1", "category": "burying-ground", "category_group": "scenes"},
     {"id": "p1", "name": "Crate", "category": "prop"},
+    # What lies on a closed road, which only the engine places (LLM-1629): in no list.
+    {"id": "r1", "name": "Road mire", "category": "road-blockage"},
 ]
 
 var _failures := 0

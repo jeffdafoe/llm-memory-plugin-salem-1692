@@ -271,6 +271,11 @@ var music_by: String = ""
 # each without walking the containers.
 const SnowCoverShader = preload("res://scripts/snow_cover.gdshader")
 const SNOW_GROUP := "snow_cover_sprites"
+# What lies on the closed roads to other villages (LLM-1629).
+const ROAD_BLOCKAGE_GROUP := "road_blockages"
+const ROAD_BLOCKAGE_CATEGORY := "road-blockage"
+const RoadFlowShader = preload("res://scripts/road_flow.gdshader")
+var _flow_materials: Dictionary = {}
 # Texel rows of snow on a top edge by tier — first guesses, tune by eye.
 const SNOW_DEPTH := {"dusting": 1, "light": 2, "deep": 3}
 var _snow_material: ShaderMaterial = null
@@ -3195,6 +3200,10 @@ func find_object_at(screen_pos: Vector2) -> Dictionary:
     var viewport: Viewport = get_viewport()
     var canvas_transform: Transform2D = viewport.get_canvas_transform()
     var world_pos: Vector2 = canvas_transform.affine_inverse() * screen_pos
+    # What lies on a closed road is no place to go to, and hides what is behind it: a press
+    # there is one on the ground, and the engine says why one cannot walk there (LLM-1629).
+    if village_edge != null and village_edge.lies_on_a_road(world_pos):
+        return {}
 
     var best_id: String = ""
     var best_asset_id: String = ""
@@ -3206,6 +3215,8 @@ func find_object_at(screen_pos: Vector2) -> Dictionary:
         if node == null or node.get_child_count() == 0:
             continue
         if roaming_fish.hides(node):
+            continue
+        if node.is_in_group(ROAD_BLOCKAGE_GROUP):
             continue
         var sprite_node: Node2D = null
         for child in node.get_children():
@@ -3338,6 +3349,7 @@ func _refresh_edge() -> void:
     village_edge.set_look(VillageEdgeScript.look_for(village_season, snowy_ground()))
     for npc_id in placed_npcs:
         _show_on_the_way(str(npc_id), placed_npcs[npc_id])
+    _refresh_closed_roads()
     edge_changed.emit()
 
 func _load_village() -> void:
@@ -3555,6 +3567,11 @@ func _place_object(data: Dictionary) -> void:
         sync_inside_smoke(container)
         building_doors.placed(container)
         roaming_fish.placed(container)
+        if str(asset.get("category", "")) == ROAD_BLOCKAGE_CATEGORY:
+            container.add_to_group(ROAD_BLOCKAGE_GROUP)
+            # However it goes: its road opens, or the village is loaded again.
+            container.tree_exited.connect(_refresh_closed_roads, CONNECT_DEFERRED)
+            _refresh_closed_roads()
 
     placed_objects[obj_id] = container
     # An unread door note (LLM-19) pins a paper to the door; live changes ride
@@ -3565,6 +3582,54 @@ func _place_object(data: Dictionary) -> void:
     # A business's debris overlay arriving moves its worker's aim onto it.
     if attached_to != null and str(attached_to) != "":
         _reaim_work_on(str(attached_to))
+
+## The woods at the edge make room for what lies on a closed road, and their dark falls on it.
+func _refresh_closed_roads() -> void:
+    if village_edge == null or not is_inside_tree():
+        return
+    var closed: Array[Dictionary] = []
+    for container: Node2D in get_tree().get_nodes_in_group(ROAD_BLOCKAGE_GROUP):
+        var asset: Dictionary = Catalog.assets.get(container.get_meta("asset_id", ""), {})
+        if str(asset.get("name", "")) == "Cut growth":
+            continue # the stumps beside an open road
+        var tile := (container.position / 32.0).floor()
+        var from := tile - Vector2(int(asset.get("footprint_left", 0)), int(asset.get("footprint_top", 0)))
+        var to := tile + Vector2(int(asset.get("footprint_right", 0)) + 1, int(asset.get("footprint_bottom", 0)) + 1)
+        # A tile more all round: one sees how the road breaks off.
+        closed.append({"picture": _closed_road_picture(container), "art": _closed_road_art(container),
+            # The engine's id of such a thing has the way of its road as the last digit but one.
+            "west_east": str(container.get_meta("asset_id", "")).right(2).left(1) == "2",
+            "road": Rect2(from * 32.0, (to - from) * 32.0).grow(32.0)})
+        container.modulate = village_edge.shade_at(container.position)
+    village_edge.set_closed_roads(closed)
+
+## Lets the water run on a washed-out road (LLM-1629): the shader reads where it runs from a
+## second sheet beside the picture's own. null for what stands still.
+func _flow_material(sheet: String) -> ShaderMaterial:
+    var flow := sheet.trim_suffix(".png") + "-flow.png"
+    if not _flow_materials.has(flow):
+        var material: ShaderMaterial = null
+        if ResourceLoader.exists(flow):
+            material = ShaderMaterial.new()
+            material.shader = RoadFlowShader
+            material.set_shader_parameter("flow", load(flow))
+        _flow_materials[flow] = material
+    return _flow_materials[flow]
+
+func _closed_road_sprite(container: Node2D) -> Sprite2D:
+    for child in container.get_children():
+        if child is Sprite2D:
+            return child
+    return null
+
+func _closed_road_picture(container: Node2D) -> Rect2:
+    var sprite := _closed_road_sprite(container)
+    return Rect2() if sprite == null else compute_object_hit_rect(container, sprite)
+
+func _closed_road_art(container: Node2D) -> Image:
+    var sprite := _closed_road_sprite(container)
+    var art: Image = null if sprite == null or sprite.texture == null else sprite.texture.get_image()
+    return null if art == null or art.is_empty() or art.is_compressed() else art
 
 ## Per-asset draw scale from the catalog entry (LLM-599) — the object-side
 ## counterpart of _sprite_render_scale. Guards absent / zero / non-finite (a
@@ -3582,6 +3647,9 @@ func _asset_render_scale(asset: Dictionary) -> float:
 ## given, decides whether the sprite takes the snow on its top edges (LLM-850).
 func _create_sprite_node(state_info: Dictionary, texture: AtlasTexture, anchor_x: float, anchor_y: float, render_scale: float = 2.0, asset: Dictionary = {}) -> Node2D:
     var node: Node2D = _build_sprite_node(state_info, texture, anchor_x, anchor_y, render_scale)
+    if str(asset.get("category", "")) == ROAD_BLOCKAGE_CATEGORY:
+        node.material = _flow_material(str(state_info.get("sheet", "")))
+        return node
     if not asset.is_empty() and not asset_has_season_art(asset):
         node.add_to_group(SNOW_GROUP)
         if node is AnimatedSprite2D:

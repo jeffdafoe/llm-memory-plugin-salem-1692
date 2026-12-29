@@ -142,6 +142,9 @@ type RoadSignRowDTO struct {
 	DisplayName string `json:"display_name"`
 	TileX       int    `json:"tile_x"`
 	TileY       int    `json:"tile_y"`
+	// CannotClose says to the owner why nothing lies on this road while it is closed. Left out
+	// when the road can be closed off.
+	CannotClose string `json:"cannot_close,omitempty"`
 	RoadSignDTO
 }
 
@@ -160,7 +163,7 @@ func (s *Server) handleRoads(w http.ResponseWriter, _ *http.Request) {
 	for _, o := range sim.RoadSigns(snap.VillageObjects) {
 		at := o.Pos.Tile()
 		out.Signs = append(out.Signs, RoadSignRowDTO{
-			ID: string(o.ID), DisplayName: o.DisplayName, TileX: at.X, TileY: at.Y, RoadSignDTO: *roadSignDTO(o, snap.KnownVillages),
+			ID: string(o.ID), DisplayName: o.DisplayName, TileX: at.X, TileY: at.Y, CannotClose: snap.RoadCannotClose(o), RoadSignDTO: *roadSignDTO(o, snap.KnownVillages),
 		})
 	}
 	writeJSON(w, out)
@@ -178,8 +181,27 @@ func (s *Server) writeBeyondTheEdge(w http.ResponseWriter, x, y int) bool {
 	if code == "" {
 		return false
 	}
+	writeRoadWords(w, code, words)
+	return true
+}
+
+// writeBehindClosedRoad answers a walk to a tile that lies behind a closed road, or on it, in
+// the same way. It returns false, and writes nothing, for any other tile.
+func (s *Server) writeBehindClosedRoad(w http.ResponseWriter, x, y int) bool {
+	snap := s.world.Published()
+	if snap == nil {
+		return false
+	}
+	words := snap.BehindClosedRoad(sim.TilePos{X: x, Y: y})
+	if words == "" {
+		return false
+	}
+	writeRoadWords(w, sim.EdgeRoad, words)
+	return true
+}
+
+func writeRoadWords(w http.ResponseWriter, code, words string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusUnprocessableEntity)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": words, "code": code})
-	return true
 }

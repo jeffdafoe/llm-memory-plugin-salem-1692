@@ -667,6 +667,9 @@ func SetVillageObjectState(id VillageObjectID, newState string) Command {
 			if obj.CurrentState == newState {
 				return SetStateResult{Applied: false, Reason: "already_at_target"}, nil
 			}
+			if err := w.notByHand(id); err != nil {
+				return nil, err
+			}
 			// A back layer (LLM-1118) is half a picture the client draws
 			// under the keeper of the state it belongs to, never a state an
 			// object shows on its own: refuse it, so an admin or operator
@@ -762,6 +765,9 @@ func MoveVillageObject(id VillageObjectID, x, y float64) Command {
 			if !ok {
 				return nil, ErrVillageObjectNotFound
 			}
+			if err := w.notByHand(id); err != nil {
+				return nil, err
+			}
 			obj.Pos = WorldPos{X: x, Y: y}
 			now := time.Now().UTC()
 			w.emit(&VillageObjectMoved{
@@ -821,6 +827,12 @@ func CreateVillageObject(assetID AssetID, x, y float64, attachedTo VillageObject
 			asset, ok := w.Assets[assetID]
 			if !ok || asset == nil {
 				return nil, ErrUnknownAsset
+			}
+			if _, onRoad := roadBlockLooks[assetID]; onRoad {
+				return nil, ErrRoadBlockage
+			}
+			if err := w.notByHand(attachedTo); err != nil {
+				return nil, err
 			}
 			if attachedTo != "" {
 				if _, ok := w.VillageObjects[attachedTo]; !ok {
@@ -913,6 +925,9 @@ func DeleteVillageObject(id VillageObjectID) Command {
 		Fn: func(w *World) (any, error) {
 			if _, ok := w.VillageObjects[id]; !ok {
 				return nil, ErrVillageObjectNotFound
+			}
+			if err := w.notByHand(id); err != nil {
+				return nil, err
 			}
 			if _, ok := w.Structures[StructureID(id)]; ok {
 				return nil, ErrVillageObjectIsStructure
@@ -1023,6 +1038,9 @@ func SetVillageObjectOwner(id VillageObjectID, ownerActorID ActorID) Command {
 			if !ok {
 				return nil, ErrVillageObjectNotFound
 			}
+			if err := w.notByHand(id); err != nil {
+				return nil, err
+			}
 			if ownerActorID != "" {
 				if _, ok := w.Actors[ownerActorID]; !ok {
 					return nil, ErrOwnerActorNotFound
@@ -1055,6 +1073,9 @@ func SetVillageObjectLoiterOffset(id VillageObjectID, x, y *int) Command {
 			obj, ok := w.VillageObjects[id]
 			if !ok {
 				return nil, ErrVillageObjectNotFound
+			}
+			if err := w.notByHand(id); err != nil {
+				return nil, err
 			}
 			obj.LoiterOffsetX = copyIntPtr(x)
 			obj.LoiterOffsetY = copyIntPtr(y)
@@ -1099,6 +1120,9 @@ func SetVillageObjectEntryPolicy(id VillageObjectID, policy EntryPolicy) Command
 			obj, ok := w.VillageObjects[id]
 			if !ok {
 				return nil, ErrVillageObjectNotFound
+			}
+			if err := w.notByHand(id); err != nil {
+				return nil, err
 			}
 			obj.EntryPolicy = policy
 			return SetEntryPolicyResult{ID: id, EntryPolicy: policy}, nil
@@ -1194,6 +1218,9 @@ func SetVillageObjectDisplayName(id VillageObjectID, name string) Command {
 			if !ok {
 				return nil, ErrVillageObjectNotFound
 			}
+			if err := w.notByHand(id); err != nil {
+				return nil, err
+			}
 
 			if obj.IsRoadSign() {
 				return nil, ErrSignNamesItself
@@ -1256,6 +1283,9 @@ func AddVillageObjectTag(id VillageObjectID, tag string) Command {
 			if !ok {
 				return nil, ErrVillageObjectNotFound
 			}
+			if err := w.notByHand(id); err != nil {
+				return nil, err
+			}
 			if obj.HasTag(trimmed) {
 				return SetTagsResult{ID: id, Tags: append([]string(nil), obj.Tags...)}, nil
 			}
@@ -1292,6 +1322,9 @@ func RemoveVillageObjectTag(id VillageObjectID, tag string) Command {
 			obj, ok := w.VillageObjects[id]
 			if !ok {
 				return nil, ErrVillageObjectNotFound
+			}
+			if err := w.notByHand(id); err != nil {
+				return nil, err
 			}
 			if !obj.HasTag(trimmed) {
 				return SetTagsResult{ID: id, Tags: append([]string(nil), obj.Tags...)}, nil
@@ -1349,6 +1382,9 @@ func SetVillageObjectRefreshes(id VillageObjectID, rows []*ObjectRefresh) Comman
 			obj, ok := w.VillageObjects[id]
 			if !ok {
 				return nil, ErrVillageObjectNotFound
+			}
+			if err := w.notByHand(id); err != nil {
+				return nil, err
 			}
 			// Index existing rows by attribute so an unchanged regen schedule
 			// (mode + period) carries its anchor forward instead of resetting.

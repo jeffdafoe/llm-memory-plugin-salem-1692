@@ -164,6 +164,9 @@ func SetObjectLook(id VillageObjectID, look *ObjectLook) Command {
 		if w.VillageObjects[id] == nil {
 			return nil, ErrVillageObjectNotFound
 		}
+		if err := w.notByHand(id); err != nil {
+			return nil, err
+		}
 		next := maps.Clone(w.Looks)
 		if next == nil {
 			next = make(map[VillageObjectID]ObjectLook)

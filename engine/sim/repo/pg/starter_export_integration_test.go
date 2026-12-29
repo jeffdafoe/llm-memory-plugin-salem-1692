@@ -99,6 +99,9 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		// What a storm left on a road.
 		`INSERT INTO village_object (asset_id, x, y, placed_by, display_name)
 		 SELECT id, ` + at(23, -12) + `, '', '' FROM asset WHERE name = 'Storm Stump'`,
+		// What lies on a closed road, in a village whose signs are not in the copy.
+		`INSERT INTO village_object (asset_id, x, y, placed_by, display_name, current_state)
+		 SELECT id, ` + at(24, -12) + `, '', '', 'default' FROM asset WHERE name = 'Road mire, north to south, 1 wide'`,
 		// Two lamps, one lit and one not, as an export at some hour finds them.
 		`INSERT INTO asset (id, name, category) VALUES ('{lamp}', 'Test Lamp', 'prop')`,
 		`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h) VALUES

@@ -44,6 +44,9 @@ type RoadView struct {
 	// question about the road, but never tells of it by itself.
 	News bool
 	When SightingWhen
+	// Block is what lies on the road at its sign, as far as he knows (LLM-1629). "" also when
+	// the road is impassable and nothing could be put there.
+	Block sim.RoadBlockKind
 }
 
 // buildRoads reads the recent conversation and the warrants of the payload, so Build must
@@ -64,6 +67,7 @@ func buildRoads(snap *sim.Snapshot, subject *sim.ActorSnapshot, p *Payload) []Ro
 			if !v.Open {
 				v.State = sim.RoadState(sign, snap.KnownVillages)
 			}
+			v.Block = snap.BlockedRoads[sign.ID]
 			out = append(out, v)
 			for _, id := range sign.LeadsTo {
 				done[id] = true
@@ -83,7 +87,11 @@ func buildRoads(snap *sim.Snapshot, subject *sim.ActorSnapshot, p *Payload) []Ro
 			named := slices.ContainsFunc(texts, func(text string) bool { return sim.NamesVillage(text, village.Name) })
 			if village.NoRoad {
 				if named {
-					out = append(out, RoadView{NoRoad: village.Name, Side: sim.RoadDirection(snap.Terrain, sign)})
+					v := RoadView{NoRoad: village.Name, Side: sim.RoadDirection(snap.Terrain, sign)}
+					if snap.BlockedRoads[sign.ID] == sim.RoadGrowth {
+						v.Block = sim.RoadGrowth // it has always been so, and everybody knows it
+					}
+					out = append(out, v)
 				}
 				continue
 			}
@@ -94,6 +102,7 @@ func buildRoads(snap *sim.Snapshot, subject *sim.ActorSnapshot, p *Payload) []Ro
 			if heard {
 				v.Open, v.Told, v.When = news.Open, news.Told, sightingWhen(snap, news.AsOf)
 				v.Again, v.News = news.Open && fresh, fresh
+				v.Block = news.Block
 			}
 			out = append(out, v)
 		}
@@ -111,7 +120,7 @@ func renderRoads(b *strings.Builder, roads []RoadView) {
 		return
 	}
 	b.WriteString("## The roads to other villages\n")
-	shut := false
+	shut, unseen := false, false // unseen: nobody can say what lies there
 	for _, v := range roads {
 		if v.Sign != "" {
 			fmt.Fprintf(b, "- You are at the signpost of the %s. It says: \"%s.\"", sanitizeInline(v.Road), sanitizeInline(v.Sign))
@@ -121,12 +130,20 @@ func renderRoads(b *strings.Builder, roads []RoadView) {
 			if v.NoRoad != "" {
 				fmt.Fprintf(b, " But there is no road to %s yet, and nobody can go there or come from there.", sanitizeInline(v.NoRoad))
 			}
+			if v.Block != "" {
+				b.WriteString(" " + v.Block.Scene())
+			}
 			b.WriteString("\n")
-			shut = shut || !v.Open
+			shut, unseen = shut || !v.Open || v.Block != "", unseen || !v.Open && v.Block == ""
 			continue
 		}
 		if v.NoRoad != "" {
-			fmt.Fprintf(b, "- There is no road to %s yet. A signpost for it stands in the %s, and nobody can go there or come from there.\n", sanitizeInline(v.NoRoad), v.Side)
+			fmt.Fprintf(b, "- There is no road to %s yet. A signpost for it stands in the %s, and nobody can go there or come from there.", sanitizeInline(v.NoRoad), v.Side)
+			if v.Block != "" {
+				b.WriteString(" " + v.Block.Short())
+				shut = true
+			}
+			b.WriteString("\n")
 			continue
 		}
 		fmt.Fprintf(b, "- The %s leaves the village to the %s. ", sanitizeInline(v.Road), v.Side)
@@ -145,13 +162,20 @@ func renderRoads(b *strings.Builder, roads []RoadView) {
 		default:
 			fmt.Fprintf(b, "You saw at its signpost %s that it is %s.", sightingWhenPhrase(v.When), state)
 		}
+		if v.Block != "" {
+			b.WriteString(" " + v.Block.Short())
+		}
 		if v.News {
 			b.WriteString(" That is news here: others may not have heard it.")
 		}
 		b.WriteString("\n")
-		shut = shut || v.Heard && !v.Open
+		shut, unseen = shut || v.Heard && !v.Open, unseen || v.Heard && !v.Open && v.Block == ""
 	}
-	if shut {
+	switch {
+	case shut && !unseen:
+		b.WriteString("Nobody can go to that village by this road or come from there, for it is as bad for miles further out. " +
+			"All the shovels of this village would make no mark on it, and nobody here is paid to try.\n")
+	case shut:
 		b.WriteString("While a road is impassable nobody can go to that village or come from there. What blocks it lies some miles out. " +
 			"Nobody here has seen it, and nobody here can clear it or is paid to.\n")
 	}
