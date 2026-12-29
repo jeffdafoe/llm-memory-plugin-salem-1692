@@ -19,15 +19,15 @@ OVER = 2.4                     # px that they stick out where they cross
 CX, CY = 16, 58                # the middle of the cell, on the ground
 
 
-def _rail(f, a, b, tone, snow):
+def _rail(f, a, b, tone, snow, wood=WOOD):
     m = _stroke([(*a, 1.35), (*b, 1.35)])
     for x, y in m:
         if (x, y + 1) not in m:
-            f[(x, y)] = WOOD[0]
+            f[(x, y)] = wood[0]
         elif (x, y - 1) not in m:
-            f[(x, y)] = SNOW if snow else WOOD[4]
+            f[(x, y)] = SNOW if snow else wood[4]
         else:
-            f[(x, y)] = WOOD[3 - (tone + (x + y) // 7) % 2]
+            f[(x, y)] = wood[3 - (tone + (x + y) // 7) % 2]
     for x, y in (a, b):
         f[(round(x), round(y))] = CUT
 

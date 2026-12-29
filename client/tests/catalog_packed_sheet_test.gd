@@ -24,6 +24,7 @@ const TESTS := [
     "_test_only_a_png_inside_assets_is_a_packed_sheet",
     "_test_the_tree_sheets_fit_the_migration_rects",
     "_test_a_leafy_look_slices_into_its_loop",
+    "_test_the_rail_fence_rows_are_what_the_catalog_says",
 ]
 
 const MAPLE := "res://assets/trees/maple-1.png"
@@ -212,6 +213,9 @@ const FENCES := {
     "res://assets/trees/ranch-fence.png": Vector2i(736, 32),
     "res://assets/trees/ranch-fence-gate.png": Vector2i(128, 96),
     "res://assets/trees/stone-gate.png": Vector2i(256, 128),
+    # migrations/LLM-1634-rail-fence_up.sql (tools/char-art/railfencepack.py): sixteen joins
+    # of 48x56, in rows for even and odd tiles, and both with snow.
+    "res://assets/trees/rail-fence.png": Vector2i(768, 224),
 }
 # migrations/LLM-968e-painted-lamps_up.sql (tools/landscape-art/lamps.py): the two
 # lamp posts unlit and lit (96x160 frames), the sign post's one frame, the
@@ -574,4 +578,26 @@ func _test_a_leafy_look_slices_into_its_loop() -> void:
         var last := frames.get_frame_texture("default", LOOP_FRAMES - 1) as AtlasTexture
         _check("the last frame is the row's 36th", last != null and last.region == Rect2((LOOP_FRAMES - 1) * FRAME_W, 2 * FRAME_H, FRAME_W, FRAME_H))
     catalog.free()
+    _done()
+
+
+## The rows of rail-fence.png are even tiles, odd ones, and both with snow. The straight piece
+## from north to south (column 5) shows it: its joint swings to the left on an even tile and to
+## the right on an odd one.
+func _test_the_rail_fence_rows_are_what_the_catalog_says() -> void:
+    var picture: Image = (load("res://assets/trees/rail-fence.png") as Texture2D).get_image()
+    for row in 4:
+        var wood := 0
+        var from_middle := 0
+        var snow := 0
+        for y in 56:
+            for x in 48:
+                var c := picture.get_pixel(5 * 48 + x, row * 56 + y)
+                if c.a == 1.0:
+                    wood += 1
+                    from_middle += x - 24
+                    if c.to_html(false) == "f8fbfd":
+                        snow += 1
+        _check("row %d swings %s" % [row, "right" if row % 2 else "left"], wood > 0 and (from_middle > 2 * wood if row % 2 else from_middle < -2 * wood))
+        _check("row %d %s snow" % [row, "has" if row >= 2 else "has no"], (snow > 0) == (row >= 2))
     _done()

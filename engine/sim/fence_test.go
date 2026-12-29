@@ -1,8 +1,11 @@
 package sim
 
 import (
+	"errors"
 	"reflect"
+	"slices"
 	"testing"
+	"time"
 )
 
 // fenceTestAssetID is the fence asset every fence test places.
@@ -47,7 +50,7 @@ func TestFencePieceFor(t *testing.T) {
 		{false, false, true, true, TagFenceCornerTR},
 		{true, true, false, false, TagFenceCornerBL},
 		{true, false, false, true, TagFenceCornerBR},
-		// No T / cross art: E+W wins as h, then N+S as v.
+		// Three and four: E+W wins as h, then N+S as v.
 		{true, true, false, true, TagFenceH},
 		{false, true, true, true, TagFenceH},
 		{true, true, true, true, TagFenceH},
@@ -104,7 +107,7 @@ func TestFenceRunShapesResolveAsDrawn(t *testing.T) {
 		}
 		var out []string
 		for _, tile := range tiles {
-			out = append(out, fencePieceAt(occupied, tile))
+			out = append(out, fencePieceAt(fenceTestAsset(), occupied, tile))
 		}
 		return out
 	}
@@ -161,5 +164,90 @@ func TestFenceRunIDOf(t *testing.T) {
 	}
 	if got := FenceRunIDOf(nil); got != "" {
 		t.Errorf("nil: got %q", got)
+	}
+}
+
+// TestFenceJoins: a tile with three or four neighbours has an optional tag of its own
+// (LLM-1634). An asset that carries it shows it, the ranch fence keeps the straight piece,
+// and with fewer neighbours there is no such tag. The client mirrors the table in editor.gd
+// _fence_join_for, pinned by tests/fence_run_test.gd.
+func TestFenceJoins(t *testing.T) {
+	want := map[[4]bool]string{
+		{true, true, false, true}: TagFenceTeeN,
+		{true, true, true, false}: TagFenceTeeE,
+		{false, true, true, true}: TagFenceTeeS,
+		{true, false, true, true}: TagFenceTeeW,
+		{true, true, true, true}:  TagFenceCross,
+	}
+	ranch, zigzag := fenceTestAsset(), fenceTestAsset()
+	for i, tag := range fenceJoinTags {
+		zigzag.States = append(zigzag.States, AssetState{ID: AssetStateID(20 + i), State: tag, Tags: []string{tag}})
+	}
+	// Art for a join in the snow alone is none: without snow there would be no picture.
+	snowOnly := fenceTestAsset()
+	for i, tag := range fenceJoinTags {
+		snowOnly.States = append(snowOnly.States, AssetState{ID: AssetStateID(20 + i), State: tag, Tags: []string{tag, "season-winter-snowy"}})
+	}
+	// And one with art for the odd tiles, of two pieces and a join only.
+	oddArt := fenceTestAsset()
+	oddTags := []string{TagFenceV, TagFenceCornerTL, TagFenceTeeN}
+	oddArt.States = append(oddArt.States, AssetState{ID: 30, State: "tee-n", Tags: []string{TagFenceTeeN}})
+	for i, tag := range oddTags {
+		oddArt.States = append(oddArt.States, AssetState{ID: AssetStateID(31 + i), State: tag + "-odd", Tags: []string{tag + TagFenceOddSuffix}})
+	}
+	for ways := range 32 {
+		at := TilePos{X: 5, Y: -5}
+		if ways >= 16 { // an odd tile, and north of the first row
+			at.X, ways = 4, ways-16
+		}
+		n, e, s, w := ways&1 != 0, ways&2 != 0, ways&4 != 0, ways&8 != 0
+		join := want[[4]bool{n, e, s, w}]
+		if got := fenceJoinFor(n, e, s, w); got != join {
+			t.Errorf("fenceJoinFor(n=%v e=%v s=%v w=%v) = %q, want %q", n, e, s, w, got, join)
+		}
+		occupied := map[TilePos]*VillageObject{at: nil}
+		for i, there := range []bool{n, e, s, w} {
+			if there {
+				occupied[fenceNeighbourTiles(at)[i]] = nil
+			}
+		}
+		piece := fencePieceFor(n, e, s, w)
+		if got := fencePieceAt(ranch, occupied, at); got != piece {
+			t.Errorf("ways %d: the ranch fence shows %q, want %q", ways, got, piece)
+		}
+		for _, tier := range []SnowTier{SnowTierNone, SnowTierDeep} {
+			got := fenceStateAt(snowOnly, occupied, at, seasonLookChain(time.January, tier))
+			if want := ranch.StateForTag(piece).State; got != want {
+				t.Errorf("ways %d, snow %d: a fence with joins for the snow alone shows %q, want %q", ways, tier, got, want)
+			}
+		}
+		want := piece
+		if join == TagFenceTeeN {
+			want = join
+		}
+		if at.X == 4 && slices.Contains(oddTags, want) {
+			want += "-odd"
+		}
+		if got := fencePieceAt(oddArt, occupied, at); got != want {
+			t.Errorf("ways %d at %v: a fence with art for odd tiles shows %q, want %q", ways, at, got, want)
+		}
+		if join != "" {
+			piece = join
+		}
+		if got := fencePieceAt(zigzag, occupied, at); got != piece {
+			t.Errorf("ways %d: a fence with join art shows %q, want %q", ways, got, piece)
+		}
+	}
+}
+
+// A piece that every fence needs must have a picture without a season too.
+func TestFenceAssetCheckWantsPlainPieces(t *testing.T) {
+	a := fenceTestAsset()
+	if err := fenceAssetCheck(a); err != nil {
+		t.Fatalf("the ranch fence: %v", err)
+	}
+	a.FindState("v").Tags = []string{TagFenceV, "season-winter-snowy"}
+	if err := fenceAssetCheck(a); !errors.Is(err, ErrFenceAssetUnsupported) {
+		t.Errorf("a fence whose middle piece is for the snow alone: err = %v, want ErrFenceAssetUnsupported", err)
 	}
 }
