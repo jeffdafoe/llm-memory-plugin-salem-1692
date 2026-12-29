@@ -302,6 +302,7 @@ func (v *roadside) restore(backup string, wait time.Duration) {
 func (v *roadside) tick() {
 	v.j.t.Helper()
 	if !v.dead {
+		v.must(sim.SettleRoads(v.j.now))
 		v.do(sim.TendJourneys(v.j.now))
 	}
 }

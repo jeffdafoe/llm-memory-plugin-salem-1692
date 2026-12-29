@@ -155,7 +155,7 @@ func (w *World) whatComesHome(a *Actor, b JourneyBody, now time.Time) (int, []Aw
 	if coins != b.Coins {
 		over = append(over, fmt.Sprintf("%d coins", b.Coins-coins))
 	}
-	if len(over) > 0 {
+	if len(over) > 0 && w.journeys.due("log", tripKey{a.Away.Trip.VillageID, b.Trip}, sayEvery, now) {
 		log.Printf("sim/journey: not taken from %s, whom %s has on trip %s: %s",
 			a.DisplayName, a.Away.Trip.VillageName, b.Trip, strings.Join(over, ", "))
 	}
@@ -206,7 +206,8 @@ func (w *World) endOverdue(a *Actor, now time.Time) {
 	w.comeHome(a, a.Away.Coins, a.Away.Pack, now)
 }
 
-// tendTravelers brings a villager home whom nobody has told of for two days.
+// tendTravelers brings a villager home whom nobody has told of for two days. The ticker of the
+// roads calls it, which runs in every village.
 func (w *World) tendTravelers(now time.Time) {
 	var overdue []*Actor
 	for _, a := range w.AwayActors {

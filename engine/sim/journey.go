@@ -275,7 +275,6 @@ func TendJourneys(now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		w.journeysNow(now)
 		w.tendGuests(now)
-		w.tendTravelers(now)
 		var step JourneyStep
 		w.sayWhatIsDue(now, &step)
 		return w.finishStep(step), nil

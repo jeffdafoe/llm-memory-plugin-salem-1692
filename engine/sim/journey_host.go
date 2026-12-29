@@ -201,7 +201,7 @@ func (w *World) hearGuest(a *Actor, key tripKey, b JourneyBody, now time.Time, s
 		err = w.roomForGuest(id, now)
 	}
 	if err != nil {
-		w.refuseGuest(key, b, err, step)
+		w.refuseGuest(key, b, err, now, step)
 		return
 	}
 	if _, waits := j.waiting[key]; !waits && len(j.waiting) >= maxWaitingGuests {
@@ -230,7 +230,7 @@ type refusal struct{ reason, message string }
 
 func (r refusal) Error() string { return r.message }
 
-func (w *World) refuseGuest(key tripKey, b JourneyBody, err error, step *JourneyStep) {
+func (w *World) refuseGuest(key tripKey, b JourneyBody, err error, now time.Time, step *JourneyStep) {
 	reason := RefusedNoPerson
 	var why refusal
 	switch {
@@ -239,7 +239,10 @@ func (w *World) refuseGuest(key tripKey, b JourneyBody, err error, step *Journey
 	case errors.Is(err, ErrDisplayNameTaken):
 		reason = RefusedName
 	}
-	log.Printf("sim/journey: %.60q from %s cannot come in: %v", b.Name, w.villageNamed(key.village), err)
+	// Another village can send any number of these.
+	if w.journeys.due("log", tripKey{village: key.village}, sayEvery, now) {
+		log.Printf("sim/journey: %.60q from %s cannot come in: %v", b.Name, w.villageNamed(key.village), err)
+	}
 	step.say(key.village, journeyRefused, JourneyBody{Trip: key.trip, Reason: reason})
 }
 
@@ -304,7 +307,7 @@ func (w *World) letIn(key tripKey, b JourneyBody, now time.Time, step *JourneySt
 		_, err = GuestArrives(in, now.UTC()).Fn(w)
 	}
 	if err != nil {
-		w.refuseGuest(key, b, err, step)
+		w.refuseGuest(key, b, err, now, step)
 		return
 	}
 	needsFromTheRoad(w.Actors[id], b.Needs)

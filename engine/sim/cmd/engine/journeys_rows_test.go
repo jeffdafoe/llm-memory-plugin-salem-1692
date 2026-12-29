@@ -119,7 +119,12 @@ var journeyRows = []struct {
 		for j.atHome() != "home" {
 			j.deliver()
 		}
-		if j.said["journey_closed"] != 0 {
+		j.now = j.now.Add(20 * time.Second)
+		j.beverly.tick() // it has no answer, and says it again
+		for len(j.letters) > 0 {
+			j.deliver()
+		}
+		if j.said["journey_back"] < 2 || j.said["journey_closed"] != 0 {
 			j.t.Error("Salem says that he is home before that is saved")
 		}
 		j.salem.crash()
@@ -407,6 +412,20 @@ var journeyRows = []struct {
 		j.is("away", "here")
 		j.has(60, journeyAll)
 	}},
+	{"O2d home restarts and wants him back at once", func(j *journeyTest) {
+		j.comes()
+		j.salem.crash()
+		if !j.callsHome() {
+			j.t.Fatal("the engine before this one can have given a lease a moment ago")
+		}
+	}},
+	{"O2e home wants him back while the leases go on", func(j *journeyTest) {
+		j.comes()
+		j.pass(quarter, time.Minute)
+		if !j.callsHome() {
+			j.t.Fatal("he is on a lease")
+		}
+	}},
 	{"X6 the machine of the host sleeps", func(j *journeyTest) {
 		j.comes()
 		j.now = j.now.Add(time.Hour)
@@ -423,6 +442,29 @@ var journeyRows = []struct {
 		j.settle()
 		j.is("home", "left, settled")
 		j.has(50, journeyBought)
+	}},
+	{"X7b an older journey_carries comes after a newer one", func(j *journeyTest) {
+		j.comes()
+		j.buys()
+		j.beverly.save()
+		var old letter
+		for _, l := range j.letters {
+			if l.kind == "journey_carries" {
+				old = l
+			}
+		}
+		j.settle()
+		j.buys()
+		j.beverly.save()
+		j.settle()
+		newest := map[sim.ItemKind]int{journeyWare: 8, "ale": 9}
+		j.has(40, newest)
+		before := j.said["journey_carried"]
+		j.salem.do(sim.HearJourney(j.beverly.id, old.kind, old.body, j.now))
+		j.has(40, newest)
+		if j.said["journey_carried"] != before+1 {
+			j.t.Error("it gets no answer, so it would come for ever")
+		}
 	}},
 	{"X8 a restored host counts on from the number of the home", func(j *journeyTest) {
 		j.comes()

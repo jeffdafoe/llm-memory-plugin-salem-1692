@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
@@ -27,6 +28,10 @@ type journeyKeeper struct {
 	saveNow func(context.Context) error
 	// wake has room for one value: "a save is wanted".
 	wake chan struct{}
+	// one lets one command through at a time, together with what it says: the other village
+	// must hear things in the order in which they happened here.
+	one        sync.Mutex
+	complained time.Time // under one
 }
 
 func newJourneyKeeper(world *sim.World, link *villagelink.Link, saveNow func(context.Context) error) *journeyKeeper {
@@ -51,9 +56,13 @@ func (k *journeyKeeper) saved(ctx context.Context, cp *sim.CheckpointSnapshot) {
 // do runs a command of the journeys and says what it wants to say. What does not go out is
 // said again later, so an error of the link is nothing.
 func (k *journeyKeeper) do(ctx context.Context, cmd sim.Command) {
+	k.one.Lock()
+	defer k.one.Unlock()
 	res, err := k.world.SendContext(ctx, cmd)
 	if err != nil {
-		if ctx.Err() == nil {
+		// A message that is no message: one line in a minute, for there can be many.
+		if ctx.Err() == nil && time.Since(k.complained) >= time.Minute {
+			k.complained = time.Now()
 			log.Printf("engine: journeys: %v", err)
 		}
 		return
