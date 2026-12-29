@@ -431,14 +431,15 @@ func _add_corn(out: Array[Picture]) -> void:
 func _add_pieces(out: Array[Picture]) -> void:
     var taken := {}
     for p in watch.pieces:
-        taken[p.cell] = true
+        taken[p.cell] = p.kind
     for p in watch.pieces:
         var foot := _ground(p.pos)
         match p.kind:
             "fence":
                 var ways := 0
                 var x := p.cell % watch.cols
-                if taken.has(p.cell - watch.cols):
+                # To the north only to another fence: its rails would lie over a boy's feet.
+                if taken.get(p.cell - watch.cols, "") == "fence":
                     ways += 1
                 if x < watch.cols - 1 and taken.has(p.cell + 1):
                     ways += 2
