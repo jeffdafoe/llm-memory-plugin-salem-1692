@@ -64,7 +64,13 @@ const (
 	TagFenceCross = "fence-cross"
 )
 
-// fenceJoinTags lists the optional tags.
+// TagFenceOddSuffix on a piece or join tag ("fence-h-odd") marks its picture for the odd
+// tiles, those whose x + y is odd. OPTIONAL as the joins are. The zigzag rail fence has them:
+// its rails run from the middle of one tile to the middle of the next, and its joints swing
+// to and fro, so two tiles beside each other never show the same picture.
+const TagFenceOddSuffix = "-odd"
+
+// fenceJoinTags lists the optional joins.
 var fenceJoinTags = []string{TagFenceTeeN, TagFenceTeeE, TagFenceTeeS, TagFenceTeeW, TagFenceCross}
 
 // fencePieceTags is the full vocabulary a fence asset must carry. With pieces
@@ -322,16 +328,22 @@ func hasPlainPiece(asset *Asset, tag string) bool {
 }
 
 // fencePieceAt resolves the piece tag for tile t against the occupied set: the
-// join's own tag where the asset has art for it, else the piece.
+// join's own tag where the asset has art for it, else the piece; and of that the
+// one for odd tiles, where t is odd and the asset has it. The client mirrors it
+// (editor.gd _fence_run_segments).
 func fencePieceAt(asset *Asset, occupied map[TilePos]*VillageObject, t TilePos) string {
 	_, n := occupied[TilePos{X: t.X, Y: t.Y - 1}]
 	_, e := occupied[TilePos{X: t.X + 1, Y: t.Y}]
 	_, s := occupied[TilePos{X: t.X, Y: t.Y + 1}]
 	_, w := occupied[TilePos{X: t.X - 1, Y: t.Y}]
+	tag := fencePieceFor(n, e, s, w)
 	if join := fenceJoinFor(n, e, s, w); join != "" && hasPlainPiece(asset, join) {
-		return join
+		tag = join
 	}
-	return fencePieceFor(n, e, s, w)
+	if odd := tag + TagFenceOddSuffix; (t.X+t.Y)&1 == 1 && hasPlainPiece(asset, odd) {
+		tag = odd
+	}
+	return tag
 }
 
 // fenceStateAt is the name of the state that the segment on tile t shows: its piece, in the
@@ -349,7 +361,8 @@ func fencePieceOfState(s *AssetState) string {
 		return ""
 	}
 	for _, tag := range s.Tags {
-		if slices.Contains(fencePieceTags, tag) || slices.Contains(fenceJoinTags, tag) {
+		piece := strings.TrimSuffix(tag, TagFenceOddSuffix)
+		if slices.Contains(fencePieceTags, piece) || slices.Contains(fenceJoinTags, piece) {
 			return tag
 		}
 	}

@@ -14,7 +14,8 @@ const railFence = "16340000-0000-4000-8000-000000000001"
 
 // LLM-1634: the engine lays the zigzag rail fence from the catalog of a new install, and each
 // segment shows the picture that joins to the neighbors it has, with snow and without. The
-// sheet has a column for each join: 1 for a neighbor in the north, 2 east, 4 south, 8 west.
+// sheet has a column for each join: 1 for a neighbor in the north, 2 east, 4 south, 8 west;
+// and a row each for even tiles, odd ones, and both with snow.
 func TestRailFenceMigration_Integration(t *testing.T) {
 	f := newInstall(t)
 	up, down := readMigrationsFile(t, "LLM-1634-rail-fence_up.sql"), readMigrationsFile(t, "LLM-1634-rail-fence_down.sql")
@@ -26,15 +27,22 @@ func TestRailFenceMigration_Integration(t *testing.T) {
 		   WHERE a.id = '`+railFence+`' GROUP BY a.name, a.is_obstacle, s.id ORDER BY s.src_y, s.src_x`)
 	}
 	var want []string
-	for i, prefix := range []string{"", "winter-snowy-"} {
+	for row := range 4 {
+		prefix, suffix := "", ""
+		if row >= 2 {
+			prefix = "winter-snowy-"
+		}
+		if row%2 == 1 {
+			suffix = "-odd"
+		}
 		for ways, piece := range []string{"post", "v-bottom", "end-left", "corner-bl", "v-top", "v", "corner-tl", "tee-e",
 			"end-right", "corner-br", "h", "tee-n", "corner-tr", "tee-w", "tee-s", "cross"} {
-			tags := "fence-" + piece
+			tags := "fence-" + piece + suffix
 			if prefix != "" {
 				tags += ",season-winter-snowy"
 			}
 			// Every tag is here, so none makes it breakable (minor-of-..., damage_minor.go).
-			want = append(want, fmt.Sprintf("Zigzag Rail Fence t %s%s %d %d {%s}", prefix, piece, ways*48, i*56, tags))
+			want = append(want, fmt.Sprintf("Zigzag Rail Fence t %s%s%s %d %d {%s}", prefix, piece, suffix, ways*48, row*56, tags))
 		}
 	}
 	if got := catalog(); !slices.Equal(got, want) {
@@ -66,15 +74,17 @@ func TestRailFenceMigration_Integration(t *testing.T) {
 		w.Settings.SnowTierDusting, w.Settings.SnowTierLight, w.Settings.SnowTierDeep = 1, 20, 60
 	})
 	asset := w.Assets[railFence]
-	if asset == nil || len(asset.States) != 32 {
+	if asset == nil || len(asset.States) != 64 {
 		t.Fatalf("the catalog has %+v", asset)
 	}
 
+	// The same runs at an even tile and at an odd one, so that every join comes on both.
+	seen := map[[2]int]bool{} // the pictures that were shown
 	for _, tc := range []struct {
-		cover, srcY, x int
-	}{{0, 0, 10}, {45, 56, 30}} {
+		cover, srcY, x, y int
+	}{{0, 0, 10, 10}, {0, 0, 31, 10}, {45, 112, 10, 20}, {45, 112, 31, 20}} {
 		do(func(w *sim.World) { w.Environment.SnowCoverX100 = tc.cover * 100 })
-		at := func(x, y int) sim.TilePos { return sim.TilePos{X: tc.x + x, Y: 10 + y} }
+		at := func(x, y int) sim.TilePos { return sim.TilePos{X: tc.x + x, Y: tc.y + y} }
 		// Two pens that share a corner in the middle, and one alone: all sixteen joins.
 		// The two lines through the first pen make its joins of three.
 		for _, run := range [][2]sim.TilePos{
@@ -89,11 +99,10 @@ func TestRailFenceMigration_Integration(t *testing.T) {
 		do(func(w *sim.World) {
 			segments := map[sim.TilePos]*sim.VillageObject{}
 			for _, o := range w.VillageObjects {
-				if tile := o.Pos.Tile(); tile.X >= tc.x && tile.X < tc.x+20 {
+				if tile := o.Pos.Tile(); tile.X >= tc.x && tile.X < tc.x+20 && tile.Y >= tc.y && tile.Y < tc.y+9 {
 					segments[tile] = o
 				}
 			}
-			seen := map[int]bool{}
 			for tile, o := range segments {
 				ways := 0
 				for i, d := range []sim.TileOffset{{DY: -1}, {DX: 1}, {DY: 1}, {DX: -1}} {
@@ -101,22 +110,23 @@ func TestRailFenceMigration_Integration(t *testing.T) {
 						ways |= 1 << i
 					}
 				}
-				seen[ways] = true
+				row := (tile.X + tile.Y) & 1
 				s := asset.FindState(o.CurrentState)
-				if s == nil || s.SrcX != ways*48 || s.SrcY != tc.srcY || s.SrcW != 48 || s.SrcH != 56 || s.Sheet != "res://assets/trees/rail-fence.png" {
+				if s == nil || s.SrcX != ways*48 || s.SrcY != tc.srcY+row*56 || s.SrcW != 48 || s.SrcH != 56 || s.Sheet != "res://assets/trees/rail-fence.png" {
 					t.Errorf("snow %d, neighbors %d: %q shows %+v", tc.cover, ways, o.CurrentState, s)
 					continue
 				}
+				seen[[2]int{s.SrcX, s.SrcY}] = true
 				// The cell reaches 8 px over the tile's left edge and 21 over its top.
 				left, top := o.Pos.X-asset.AnchorX*float64(s.SrcW), o.Pos.Y-asset.AnchorY*float64(s.SrcH)
 				if origin := tile.Origin(); left != origin.X-8 || top != origin.Y-21 {
 					t.Errorf("the cell of %v lies at %v, %v", tile, left, top)
 				}
 			}
-			if len(seen) != 16 {
-				t.Errorf("snow %d: only %d of the sixteen joins were laid: %v", tc.cover, len(seen), seen)
-			}
 		})
+	}
+	if len(seen) != 64 {
+		t.Errorf("only %d of the 64 pictures were laid: %v", len(seen), seen)
 	}
 
 	// The down refuses while one stands, and takes everything when none does.

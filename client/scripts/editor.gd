@@ -1783,7 +1783,6 @@ func _on_delete_confirmed() -> void:
 # Esc / right-click leaves it.
 
 const FENCE_RUN_TAG_PREFIX: String = "fence-run:"
-const FENCE_JOIN_TAGS: Array[String] = ["fence-tee-n", "fence-tee-e", "fence-tee-s", "fence-tee-w", "fence-cross"]  # sim.fenceJoinTags
 const FENCE_PREVIEW_ALPHA: float = 0.6
 const FENCE_MAX_SEGMENTS: int = 400  # sim.MaxFenceRunSegments; preview turns red past it
 
@@ -1876,9 +1875,10 @@ func _fence_existing_tiles(asset_id: String) -> Dictionary:
 ## the run (a tile that already holds a same-asset segment is shared by the
 ## engine and is not drawn), each piece resolved against new tiles ∪ existing
 ## same-asset tiles. Re-resolution of the existing neighbours is not previewed;
-## the engine's object_state_changed lands it after the POST. `joins` are the
-## join tags that the asset has art for.
-func _fence_run_segments(a: Vector2i, b: Vector2i, existing: Dictionary, joins: Array = []) -> Array:
+## the engine's object_state_changed lands it after the POST. `art` are the tags
+## that the asset has art for (Catalog.get_fence_tags): a join of three or four,
+## and a piece's own picture for the odd tiles, are optional (sim.fencePieceAt).
+func _fence_run_segments(a: Vector2i, b: Vector2i, existing: Dictionary, art: Array = []) -> Array:
     var tiles: Array = _fence_run_tiles(a, b)
     var occupied: Dictionary = existing.duplicate()
     for t in tiles:
@@ -1892,14 +1892,12 @@ func _fence_run_segments(a: Vector2i, b: Vector2i, existing: Dictionary, joins: 
         var s: bool = occupied.has(Vector2i(t.x, t.y + 1))
         var w: bool = occupied.has(Vector2i(t.x - 1, t.y))
         var tag: String = _fence_join_for(n, e, s, w)
-        if not joins.has(tag):
+        if not art.has(tag):
             tag = _fence_piece_for(n, e, s, w)
+        if (t.x + t.y) & 1 and art.has(tag + "-odd"):
+            tag += "-odd"
         out.append([t, tag])
     return out
-
-## The join tags that the asset has art for, and not for a season alone (sim.hasPlainPiece).
-func _fence_joins(asset_id: String, catalog: Node = Catalog) -> Array:
-    return FENCE_JOIN_TAGS.filter(func(tag): return catalog.get_fence_state(asset_id, tag, false) != null)
 
 func _begin_fence_drag(screen_pos: Vector2) -> void:
     if _fence_preview == null:
@@ -1945,7 +1943,7 @@ func _rebuild_fence_preview() -> void:
         child.queue_free()
     var asset = Catalog.assets.get(selected_asset_id, {})
     var existing: Dictionary = _fence_existing_tiles(selected_asset_id)
-    var segments: Array = _fence_run_segments(_fence_drag_start_tile, _fence_drag_end_tile, existing, _fence_joins(selected_asset_id))
+    var segments: Array = _fence_run_segments(_fence_drag_start_tile, _fence_drag_end_tile, existing, Catalog.get_fence_tags(selected_asset_id))
     var snowy: bool = world.snow_tier != "none"
     var scale_v: float = world._asset_render_scale(asset)
     var anchor_x: float = asset.get("anchorX", asset.get("anchor_x", 0.5))

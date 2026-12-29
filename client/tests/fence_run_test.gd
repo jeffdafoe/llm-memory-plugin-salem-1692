@@ -173,7 +173,6 @@ func _test_join_matrix() -> void:
     var want := {11: "fence-tee-n", 7: "fence-tee-e", 14: "fence-tee-s", 13: "fence-tee-w", 15: "fence-cross"}
     for ways in 16:
         _check("join of %d" % ways, _editor._fence_join_for(ways & 1 != 0, ways & 2 != 0, ways & 4 != 0, ways & 8 != 0), want.get(ways, ""))
-    _check("the list has each of them", _editor.FENCE_JOIN_TAGS.size() == want.size() and want.values().all(func(t): return _editor.FENCE_JOIN_TAGS.has(t)), true)
     _done()
 
 
@@ -182,8 +181,12 @@ func _test_joins_only_where_the_asset_has_them() -> void:
     var existing := {Vector2i(11, 9): true, Vector2i(11, 11): true, Vector2i(13, 9): true}
     var a := Vector2i(10, 10)
     var b := Vector2i(14, 10)
-    _check("with join art", _segments(a, b, existing, _editor.FENCE_JOIN_TAGS),
+    _check("with join art", _segments(a, b, existing, ["fence-h", "fence-cross", "fence-tee-n"]),
         [_seg(10, 10, "fence-end-left"), _seg(11, 10, "fence-cross"), _seg(12, 10, "fence-h"), _seg(13, 10, "fence-tee-n"), _seg(14, 10, "fence-end-right")])
+    _check("with art for the odd tiles, of a piece and a join", _segments(a, b, existing, ["fence-h", "fence-h-odd", "fence-cross", "fence-cross-odd", "fence-tee-n"]),
+        [_seg(10, 10, "fence-end-left"), _seg(11, 10, "fence-cross-odd"), _seg(12, 10, "fence-h"), _seg(13, 10, "fence-tee-n"), _seg(14, 10, "fence-end-right")])
+    _check("north of the first row", _segments(Vector2i(0, -3), Vector2i(2, -3), {}, ["fence-h-odd", "fence-end-left-odd"]),
+        [_seg(0, -3, "fence-end-left-odd"), _seg(1, -3, "fence-h"), _seg(2, -3, "fence-end-right")])
     _check("without", _segments(a, b, existing),
         [_seg(10, 10, "fence-end-left"), _seg(11, 10, "fence-h"), _seg(12, 10, "fence-h"), _seg(13, 10, "fence-h"), _seg(14, 10, "fence-end-right")])
     _done()
@@ -205,8 +208,8 @@ func _test_snowy_piece() -> void:
     _check("a fence without snow art, in snow", catalog.get_fence_state("ranch", "fence-h", true), plain)
     _check("no such piece", catalog.get_fence_state("ranch", "fence-cross", true), null)
     _check("no such asset", catalog.get_fence_state("gone", "fence-h", true), null)
-    _check("the joins it has", _editor._fence_joins("zigzag", catalog), ["fence-cross"])
-    _check("a join for the snow alone is none", _editor._fence_joins("snow only", catalog), [])
+    _check("the pieces it has", catalog.get_fence_tags("zigzag"), ["fence-h", "fence-cross"])
+    _check("a join for the snow alone is none", catalog.get_fence_tags("snow only"), ["fence-h"])
     catalog.free()
     _done()
 

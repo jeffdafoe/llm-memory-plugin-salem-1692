@@ -3,6 +3,7 @@ package sim
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -187,8 +188,18 @@ func TestFenceJoins(t *testing.T) {
 	for i, tag := range fenceJoinTags {
 		snowOnly.States = append(snowOnly.States, AssetState{ID: AssetStateID(20 + i), State: tag, Tags: []string{tag, "season-winter-snowy"}})
 	}
-	at := TilePos{X: 5, Y: 5}
-	for ways := range 16 {
+	// And one with art for the odd tiles, of two pieces and a join only.
+	oddArt := fenceTestAsset()
+	oddTags := []string{TagFenceV, TagFenceCornerTL, TagFenceTeeN}
+	oddArt.States = append(oddArt.States, AssetState{ID: 30, State: "tee-n", Tags: []string{TagFenceTeeN}})
+	for i, tag := range oddTags {
+		oddArt.States = append(oddArt.States, AssetState{ID: AssetStateID(31 + i), State: tag + "-odd", Tags: []string{tag + TagFenceOddSuffix}})
+	}
+	for ways := range 32 {
+		at := TilePos{X: 5, Y: -5}
+		if ways >= 16 { // an odd tile, and north of the first row
+			at.X, ways = 4, ways-16
+		}
 		n, e, s, w := ways&1 != 0, ways&2 != 0, ways&4 != 0, ways&8 != 0
 		join := want[[4]bool{n, e, s, w}]
 		if got := fenceJoinFor(n, e, s, w); got != join {
@@ -209,6 +220,16 @@ func TestFenceJoins(t *testing.T) {
 			if want := ranch.StateForTag(piece).State; got != want {
 				t.Errorf("ways %d, snow %d: a fence with joins for the snow alone shows %q, want %q", ways, tier, got, want)
 			}
+		}
+		want := piece
+		if join == TagFenceTeeN {
+			want = join
+		}
+		if at.X == 4 && slices.Contains(oddTags, want) {
+			want += "-odd"
+		}
+		if got := fencePieceAt(oddArt, occupied, at); got != want {
+			t.Errorf("ways %d at %v: a fence with art for odd tiles shows %q, want %q", ways, at, got, want)
 		}
 		if join != "" {
 			piece = join

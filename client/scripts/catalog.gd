@@ -488,6 +488,19 @@ func get_fence_state(asset_id: String, tag: String, snowy: bool) -> Variant:
             plain = s
     return plain
 
+## LLM-1634: the piece tags that a fence can be laid with, those that have a picture out of
+## every season (sim.hasPlainPiece).
+func get_fence_tags(asset_id: String) -> Array:
+    var out: Array = []
+    for s in assets.get(asset_id, {}).get("states", []):
+        var tags = s.get("tags", [])
+        if not tags is Array:
+            continue
+        for tag in tags:
+            if str(tag).begins_with("fence-") and not out.has(tag) and get_fence_state(asset_id, tag, false) != null:
+                out.append(tag)
+    return out
+
 ## LLM-637: a fence-run asset is one whose states carry the fence piece tags.
 ## The editor drags such an asset into a line or a pen (sim.PlaceFenceRun)
 ## instead of click-placing it; the `fence-h` mid piece is the marker because

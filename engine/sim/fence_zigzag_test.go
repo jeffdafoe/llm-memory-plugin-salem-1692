@@ -15,8 +15,8 @@ import (
 
 const zigzagAssetID sim.AssetID = "zigzag"
 
-// zigzagTestAsset has the states of migration LLM-1634: one for each piece and each join,
-// and each of them once more with snow.
+// zigzagTestAsset has the states of migration LLM-1634: two for each piece and each join, one
+// of them for the odd tiles, and each of them once more with snow.
 func zigzagTestAsset() *sim.Asset {
 	a := &sim.Asset{
 		ID: zigzagAssetID, Name: "Zigzag Rail Fence", Category: "fence", DefaultState: "h",
@@ -29,12 +29,15 @@ func zigzagTestAsset() *sim.Asset {
 		sim.TagFenceCornerTR, sim.TagFenceTeeW, sim.TagFenceTeeS, sim.TagFenceCross,
 	}
 	for _, snow := range []bool{false, true} {
-		for _, tag := range tags {
-			s := sim.AssetState{ID: sim.AssetStateID(300 + len(a.States)), State: strings.TrimPrefix(tag, "fence-"), Tags: []string{tag}}
-			if snow {
-				s.State, s.Tags = "winter-snowy-"+s.State, append(s.Tags, "season-winter-snowy")
+		for _, odd := range []string{"", sim.TagFenceOddSuffix} {
+			for _, tag := range tags {
+				tag += odd
+				s := sim.AssetState{ID: sim.AssetStateID(300 + len(a.States)), State: strings.TrimPrefix(tag, "fence-"), Tags: []string{tag}}
+				if snow {
+					s.State, s.Tags = "winter-snowy-"+s.State, append(s.Tags, "season-winter-snowy")
+				}
+				a.States = append(a.States, s)
 			}
-			a.States = append(a.States, s)
 		}
 	}
 	return a
@@ -111,7 +114,7 @@ func TestFenceShowsSnow(t *testing.T) {
 	layFence(t, w, zigzagAssetID, tp(10, 10), tp(13, 12))
 	layFence(t, w, fenceTestAssetID, tp(30, 10), tp(33, 12))
 	tiles := []sim.TilePos{tp(10, 10), tp(11, 10), tp(13, 10), tp(10, 11), tp(10, 12), tp(13, 12)}
-	bare := []string{"corner-tl", "h", "corner-tr", "v", "corner-bl", "corner-br"}
+	bare := []string{"corner-tl", "h-odd", "corner-tr-odd", "v-odd", "corner-bl", "corner-br-odd"}
 	var snow []string
 	for _, s := range bare {
 		snow = append(snow, "winter-snowy-"+s)
@@ -137,9 +140,9 @@ func TestFenceShowsSnow(t *testing.T) {
 	}
 	// Down from the pen's corner: the new ones and the corner, now a join, have snow at once.
 	layFence(t, w, zigzagAssetID, tp(13, 12), tp(13, 14))
-	check("laid in the snow", append(slices.Clone(snow[:5]), "winter-snowy-tee-w"), 12)
+	check("laid in the snow", append(slices.Clone(snow[:5]), "winter-snowy-tee-w-odd"), 12)
 	sweep(0)
-	check("melted", append(slices.Clone(bare[:5]), "tee-w"), 0)
+	check("melted", append(slices.Clone(bare[:5]), "tee-w-odd"), 0)
 	if got, _ := zigzagStates(t, w, fenceTestAssetID, []sim.TilePos{tp(30, 10), tp(31, 10), tp(30, 11)}); !slices.Equal(got, ranch) {
 		t.Errorf("the ranch fence changed from %v to %v", ranch, got)
 	}
@@ -187,7 +190,7 @@ func TestFenceWithoutABreakNeverBreaks(t *testing.T) {
 			for dx, state := range []string{"h", s.State, "h"} {
 				id := sim.VillageObjectID(s.State + "-" + string(rune('a'+dx)))
 				world.VillageObjects[id] = &sim.VillageObject{ID: id, AssetID: zigzagAssetID, CurrentState: state,
-					Pos: sim.TilePos{X: 30 + dx, Y: 5 + i}.Center()}
+					Pos: sim.TilePos{X: 30 + i/16*4 + dx, Y: 5 + i%16}.Center()}
 			}
 		}
 	})
