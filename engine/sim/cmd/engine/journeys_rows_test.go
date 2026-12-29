@@ -288,9 +288,14 @@ var journeyRows = []struct {
 	}},
 	{"O2b the link comes back before that", func(j *journeyTest) {
 		j.comes()
-		at := j.beverly.w.Actors[j.guest].Pos
 		j.roads(false)
-		j.pass(12*time.Minute, 5*time.Second)
+		// Where he stood last, and not where he came in: after five minutes something lies on
+		// the closed road, and whoever stands there is put beside it (LLM-1629).
+		var at sim.TilePos
+		for late := j.now.Add(12 * time.Minute); j.atHost() == "here" && j.now.Before(late); {
+			at = j.beverly.w.Actors[j.guest].Pos
+			j.pass(5*time.Second, 5*time.Second)
+		}
 		j.is("away", "held")
 		j.roads(true)
 		j.settle()
