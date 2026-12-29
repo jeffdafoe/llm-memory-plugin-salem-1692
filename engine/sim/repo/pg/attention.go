@@ -20,7 +20,7 @@ type AttentionRepo struct {
 const loadLettersSQL = `
 SELECT actor_id, id, kind, title, body, sent_at, read_at, kept
   FROM player_letter
- ORDER BY actor_id, sent_at, position`
+ ORDER BY actor_id, position`
 
 const loadAttentionSeenSQL = `
 SELECT actor_id, kind, item, seen_at

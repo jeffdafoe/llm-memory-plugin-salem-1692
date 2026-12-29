@@ -38,16 +38,16 @@ func (v *noticeVillage) letters() []sim.PlayerLetter {
 func TestIntegration_Letters_WaitOverARestart(t *testing.T) {
 	v := newLetterVillage(t)
 	at := v.now.Truncate(time.Microsecond)
-	write := func(title string) {
+	write := func(title string, at time.Time) {
 		v.do(func(w *sim.World) {
 			if !w.SendLetter(attentionPlayer, sim.Letter{Kind: sim.LetterRuling, Title: title, Body: "one\n\ntwo"}, at) {
 				t.Errorf("%s was not sent", title)
 			}
 		})
 	}
-	write("First") // three at one moment: the order must stay
-	write("Second")
-	write("Third")
+	write("First", at)
+	write("Second", at)
+	write("Third", at.Add(-time.Hour)) // of an earlier event: the order of the mailbox stays
 	sent := v.letters()
 	run := v.list().Run
 	v.restart()
@@ -73,7 +73,7 @@ func TestIntegration_Letters_WaitOverARestart(t *testing.T) {
 
 	// What was not saved is undone together.
 	v.send(sim.ReadLetters(attentionPlayer, []string{sent[0].ID}, at))
-	write("Fourth")
+	write("Fourth", at)
 	v.crash()
 	if got := v.letters(); len(got) != 3 || !got[0].ReadAt.IsZero() {
 		t.Errorf("after a crash: %+v", got)
@@ -122,6 +122,17 @@ func TestIntegration_Letters_OnlyChangesAreWritten(t *testing.T) {
 		t.Error("a checkpoint with nothing new wrote rows")
 	}
 
+	// A saved letter makes room for a new one, and its mark goes with it.
+	oldest := v.letters()[0].ID
+	v.do(func(w *sim.World) {
+		w.SendLetter(attentionPlayer, sim.Letter{Kind: sim.LetterRuling, Title: "T", Body: "B"}, v.now)
+	})
+	v.save()
+	var left int
+	if err := v.f.Pool.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM player_letter WHERE id = $1) + (SELECT count(*) FROM attention_seen WHERE item = $1)`, oldest).Scan(&left); err != nil || left != 0 {
+		t.Errorf("%d rows of the letter that went (%v)", left, err)
+	}
+
 	v.exec(`INSERT INTO player_letter (actor_id, id, position, kind, title, body, sent_at) VALUES ('nobody', 'x', 0, 'ruling', 'T', 'B', now()), ($1, 'x', 0, 'ruling', 'T', 'B', now())`, string(noticeAwake))
 	v.crash()
 	if n := len(v.w.Published().Attention.Players); n != 1 {
@@ -130,6 +141,15 @@ func TestIntegration_Letters_OnlyChangesAreWritten(t *testing.T) {
 	v.save()
 	if n, _, _ := versions(); n != sim.MaxLetters {
 		t.Errorf("%d rows, want the ones of nobody cleared away", n)
+	}
+	v.do(func(w *sim.World) { delete(w.Actors, attentionPlayer) })
+	v.crash() // his row is still there
+	v.exec(`DELETE FROM actor WHERE id = $1`, string(attentionPlayer))
+	v.crash()
+	v.save()
+	var n int
+	if err := v.f.Pool.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM player_letter) + (SELECT count(*) FROM attention_seen)`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d rows of a player who is gone (%v)", n, err)
 	}
 }
 

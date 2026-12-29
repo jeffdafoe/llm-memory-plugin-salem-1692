@@ -194,7 +194,7 @@ func (s *AttentionState) View(id ActorID, admin bool) AttentionView {
 func (s *AttentionState) seenBy(id ActorID) map[seenKey]bool {
 	p := s.Players[id]
 	if p == nil {
-		return nil
+		return map[seenKey]bool{}
 	}
 	out := make(map[seenKey]bool, len(p.Seen))
 	for _, i := range p.Seen {
@@ -216,13 +216,13 @@ func adminHere(a *Actor) bool { return a.IsAdmin && a.Guest == nil }
 func (w *World) SetAttention(l AttentionLine, now time.Time) {
 	l.Title = cleanLine(l.Title, maxAttentionTitle)
 	l.Text = cleanLine(l.Text, maxAttentionText)
-	l.Items = slices.Clone(l.Items)
+	l.Items = without(l.Items, nil)
 	if len(l.Items) > maxAttentionItems {
 		log.Printf("sim/attention: %q has %d things, only the first %d count", l.Kind, len(l.Items), maxAttentionItems)
 		l.Items = l.Items[:maxAttentionItems]
 	}
-	if l.Kind == "" || l.Kind == AttentionLetters || l.For == (AttentionFor{}) || l.Title == "" ||
-		slices.ContainsFunc(l.Items, func(i string) bool { return !attentionItemOK(i) }) {
+	if !attentionIDOK(string(l.Kind)) || l.Kind == AttentionLetters || l.For == (AttentionFor{}) || l.Title == "" ||
+		slices.ContainsFunc(l.Items, func(i string) bool { return !attentionIDOK(i) }) {
 		log.Printf("sim/attention: a line of kind %q cannot be used, left out", l.Kind)
 		return
 	}
@@ -252,16 +252,17 @@ func (w *World) ClearAttention(kind AttentionKind, to AttentionFor, now time.Tim
 	w.changeLines(slices.Delete(lines, at, at+1), kind, to, gone, now)
 }
 
-// attentionItemOK keeps out an id that the database could refuse, which would stop the
-// checkpoint of the whole village.
-func attentionItemOK(item string) bool {
-	return item != "" && len(item) <= maxAttentionItemLen && utf8.ValidString(item) && !strings.ContainsFunc(item, unicode.IsControl)
+// attentionIDOK keeps out the id of a thing, or the name of a kind, that the database could
+// refuse, which would stop the checkpoint of the whole village.
+func attentionIDOK(id string) bool {
+	return id != "" && len(id) <= maxAttentionItemLen && utf8.ValidString(id) && !strings.ContainsFunc(id, unicode.IsControl)
 }
 
+// without is a new list of the ids that are not among these, each once.
 func without(all, these []string) []string {
 	var out []string
 	for _, i := range all {
-		if !slices.Contains(these, i) {
+		if !slices.Contains(these, i) && !slices.Contains(out, i) {
 			out = append(out, i)
 		}
 	}
@@ -285,7 +286,13 @@ func (w *World) changeLines(lines []AttentionLine, kind AttentionKind, to Attent
 					seen[i].At = now
 				}
 			}
-			players[id] = &PlayerAttention{Letters: p.Letters, Seen: seen}
+			onLine := map[seenKey]bool{}
+			for _, l := range next.linesOf(id, adminHere(w.anyActor(id))) {
+				for _, item := range l.Items {
+					onLine[seenKey{l.Kind, item}] = true
+				}
+			}
+			players[id] = &PlayerAttention{Letters: p.Letters, Seen: pruneSeen(seen, onLine)}
 		}
 		next.Players = players
 	}
@@ -366,6 +373,7 @@ func MarkAttentionSeen(id ActorID, shown map[AttentionKind][]string, now time.Ti
 				onLine[key] = true
 				if told[item] && !seen[key] {
 					p.Seen = append(p.Seen, SeenItem{Kind: l.Kind, Item: item, At: now})
+					seen[key] = true // it can be on another line of his too
 					changed = true
 				}
 			}

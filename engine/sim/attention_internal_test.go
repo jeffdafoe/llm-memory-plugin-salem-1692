@@ -129,6 +129,42 @@ func TestAttention_SeenIsForEachPlayerAndThing(t *testing.T) {
 	}
 }
 
+// Two marks of one thing would stop every checkpoint: the database takes a row once.
+func TestAttention_AThingIsMarkedOnce(t *testing.T) {
+	w, _ := attentionWorld()
+	w.SetAttention(requests("A", "B", "A"), attentionNoon)
+	own := requests("A")
+	own.For = ToPlayer("jeff")
+	w.SetAttention(own, attentionNoon)
+	v := do(t, w, MarkAttentionSeen("jeff", map[AttentionKind][]string{AttentionJoinRequests: {"A", "B"}}, attentionNoon))
+	if len(v.Lines) != 2 || len(v.Lines[0].New)+len(v.Lines[1].New) != 0 {
+		t.Errorf("view %+v", v)
+	}
+	if got := w.attention.Players["jeff"].Seen; len(got) != 2 {
+		t.Errorf("marks %+v, want A and B once", got)
+	}
+}
+
+func TestAttention_ManyThingsLeaveTheirLine(t *testing.T) {
+	w, _ := attentionWorld()
+	batch := func(n int) (codes []string) {
+		for i := range maxAttentionItems {
+			codes = append(codes, fmt.Sprint(n, "-", i))
+		}
+		return
+	}
+	for n := range 3 {
+		at := attentionNoon.Add(time.Duration(n) * time.Hour)
+		w.SetAttention(requests(batch(n)...), at)
+		do(t, w, MarkAttentionSeen("jeff", map[AttentionKind][]string{AttentionJoinRequests: batch(n)}, at))
+	}
+	w.ClearAttention(AttentionJoinRequests, ToAdmins, attentionNoon.Add(4*time.Hour))
+	seen := w.attention.Players["jeff"].Seen
+	if len(seen) != maxSeenOffLine || seen[0].Item != "2-0" {
+		t.Errorf("%d remembered, the first is %v; want the last %d", len(seen), seen[0], maxSeenOffLine)
+	}
+}
+
 func TestAttention_WhatIsOnALineIsNeverForgotten(t *testing.T) {
 	seen := []SeenItem{{Kind: AttentionJoinRequests, Item: "old but there", At: attentionNoon.Add(-time.Hour)}}
 	for i := range maxSeenOffLine + 2 {
@@ -143,6 +179,7 @@ func TestAttention_WhatIsOnALineIsNeverForgotten(t *testing.T) {
 func TestAttention_BadLinesAreLeftOut(t *testing.T) {
 	w, told := attentionWorld()
 	bad := map[string]func(*AttentionLine){
+		"bad kind":      func(l *AttentionLine) { l.Kind = "a\x00" },
 		"no kind":       func(l *AttentionLine) { l.Kind = "" },
 		"the letters":   func(l *AttentionLine) { l.Kind = AttentionLetters },
 		"for nobody":    func(l *AttentionLine) { l.For = AttentionFor{} },
@@ -235,7 +272,7 @@ func TestLetters_WhoGetsThem(t *testing.T) {
 	if len(told["bob"]) != 1 || len(told["guest"]) != 1 || len(told["far"]) != 0 || len(w.attention.Players["far"].Letters) != 1 {
 		t.Errorf("told %+v", told)
 	}
-	for _, bad := range []Letter{{Title: "T", Body: "B"}, {Kind: "k", Body: "B"}, {Kind: "k", Title: "T", Body: "\n "}} {
+	for _, bad := range []Letter{{Kind: "a\x00", Title: "T", Body: "B"}, {Title: "T", Body: "B"}, {Kind: "k", Body: "B"}, {Kind: "k", Title: "T", Body: "\n "}} {
 		if w.SendLetter("bob", bad, attentionNoon) {
 			t.Errorf("sent %+v", bad)
 		}

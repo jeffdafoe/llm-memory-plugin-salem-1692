@@ -68,17 +68,18 @@ func (w *World) SendLetter(to ActorID, l Letter, now time.Time) bool {
 		return false
 	}
 	l.Title, l.Body = cleanLine(l.Title, maxLetterTitle), cleanLetterBody(l.Body)
-	if l.Kind == "" || l.Title == "" || l.Body == "" {
+	if !attentionIDOK(string(l.Kind)) || l.Title == "" || l.Body == "" {
 		log.Printf("sim/letters: a letter of kind %q to %s says nothing, not sent", l.Kind, to)
 		return false
 	}
 	p := w.playerAttention(to)
-	for len(p.Letters) >= MaxLetters {
-		p.dropLetter(letterToDrop(p.Letters))
-	}
+	// Before one is dropped: its row must not be taken for the row of the new letter.
 	id := ""
 	for id == "" || slices.ContainsFunc(p.Letters, func(o PlayerLetter) bool { return o.ID == id }) {
 		id = "letter-" + randomHex(4)
+	}
+	for len(p.Letters) >= MaxLetters {
+		p.dropLetter(letterToDrop(p.Letters))
 	}
 	p.Letters = append(p.Letters, PlayerLetter{ID: id, Kind: l.Kind, Title: l.Title, Body: l.Body, SentAt: now})
 	w.changePlayer(to, p)
