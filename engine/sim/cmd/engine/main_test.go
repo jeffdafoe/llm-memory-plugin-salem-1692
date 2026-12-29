@@ -569,7 +569,7 @@ func TestEveryToolIsKeptOrWithheldAtCourt(t *testing.T) {
 			t.Errorf("%s: not a tool for an answer to the court", name)
 		}
 	}
-	if withheld != 19 {
-		t.Errorf("%d registered tools are withheld at court, want 19: does the list name one that is gone?", withheld)
+	if withheld != 20 {
+		t.Errorf("%d registered tools are withheld at court, want 20: does the list name one that is gone?", withheld)
 	}
 }

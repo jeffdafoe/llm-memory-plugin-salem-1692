@@ -52,9 +52,10 @@ func buildTravel(snap *sim.Snapshot, a *sim.ActorSnapshot, p *Payload) *TravelVi
 		}
 		return v
 	}
-	// Somebody waits for an answer, or he is sent for: that first.
+	// Somebody waits for an answer, or he is sent for: that first. While the court calls him, the
+	// world offers him nothing (keptFromLeaving).
 	if len(a.Travel) == 0 || len(PendingPayOffers(*p)) > 0 || len(PendingLaborOffers(*p)) > 0 || len(PendingGiftsForMe(*p)) > 0 ||
-		p.CourtCall != nil || p.CourtQuestion != nil || p.AtCourt || p.SummonsForYou != nil || sim.DegeneracyThinned(a) {
+		p.CourtQuestion != nil || p.AtCourt || p.SummonsForYou != nil || sim.DegeneracyThinned(a) {
 		return nil
 	}
 	v := &TravelView{}
