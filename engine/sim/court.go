@@ -1240,7 +1240,14 @@ func wakeWithRuling(w *World, c *CourtCase, id ActorID, now time.Time) {
 		return
 	}
 	if a.Kind == KindPC { // a player has no turns
-		tellPlayerOfCourt(w, id, CourtRulingNarration(c, id, courtLive(w)), now)
+		text := CourtRulingNarration(c, id, courtLive(w))
+		tellPlayerOfCourt(w, id, text, now)
+		// The line above is lost when they are not in the game (LLM-1642).
+		title := "The magistrates have ruled in your case"
+		if courtLive(w) || c.InPerson {
+			title = "The Magistrate has ruled in your case"
+		}
+		w.SendLetter(id, Letter{Kind: LetterRuling, Title: title, Body: text}, now)
 		return
 	}
 	tryStampWarrant(w, a, WarrantMeta{

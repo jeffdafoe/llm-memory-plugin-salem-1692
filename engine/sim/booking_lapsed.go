@@ -144,6 +144,13 @@ func narrateLapsedBooking(w *World, o *Order, settled expirySettlement, at time.
 		}
 		narration := change.Line()
 		RecordChangeNotice(w, party, change, at)
+		if party.Kind == KindPC { // no turns, so no notice: a letter (LLM-1642)
+			title := "Your room booking has lapsed"
+			if role == BookingRoleKeeper {
+				title = "A room booking with you has lapsed"
+			}
+			w.SendLetter(party.ID, Letter{Kind: LetterBookingLapsed, Title: title, Body: narration}, at)
+		}
 		if _, err := AppendActionLogEntry(ActionLogEntry{
 			ActorID:          party.ID,
 			OccurredAt:       at,
