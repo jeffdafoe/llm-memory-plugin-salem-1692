@@ -288,9 +288,12 @@ var journeyRows = []struct {
 	}},
 	{"O2b the link comes back before that", func(j *journeyTest) {
 		j.comes()
-		at := j.beverly.w.Actors[j.guest].Pos
 		j.roads(false)
-		j.pass(12*time.Minute, 5*time.Second)
+		// After five minutes something lies on the closed road, and whoever stands there is
+		// brought to its near side (LLM-1629).
+		j.pass(6*time.Minute, 5*time.Second)
+		at := j.beverly.w.Actors[j.guest].Pos
+		j.pass(6*time.Minute, 5*time.Second)
 		j.is("away", "held")
 		j.roads(true)
 		j.settle()
