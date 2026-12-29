@@ -528,6 +528,9 @@ func (s *Server) approveKnown(ctx context.Context, by Actor) (names []string, er
 // approve gives the village of a request a row with its key, or its old row this key.
 func (s *Store) approve(ctx context.Context, r *request) (string, error) {
 	return s.change(ctx, "approve", func(tx pgx.Tx) (string, error) {
+		if err := s.by.stillOwn(ctx, tx); err != nil {
+			return "", err
+		}
 		about := r.name + ", " + r.address + ", " + r.code
 		var other string
 		err := tx.QueryRow(ctx, `SELECT name FROM village WHERE village_id IS DISTINCT FROM $1 AND (name_key = $2 OR address = $3 AND key_hash IS NOT NULL) LIMIT 1`,
@@ -569,6 +572,9 @@ func (s *Store) approve(ctx context.Context, r *request) (string, error) {
 func (s *Store) decline(ctx context.Context, r *request) (string, error) {
 	var stamp string
 	err := s.locked(ctx, func(tx pgx.Tx, now string) error {
+		if err := s.by.stillOwn(ctx, tx); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM declined WHERE at < now() - make_interval(secs => $1)`, declinedKept.Seconds()); err != nil {
 			return err
 		}

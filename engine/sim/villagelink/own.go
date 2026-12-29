@@ -47,7 +47,8 @@ type pending struct {
 
 // Requests is the villages that ask to join the coordinator, for the village on its server. told
 // is false while the coordinator has said nothing about them on this connection, and without a
-// connection. With told and a nil list, this village is not the coordinator's own any more.
+// connection. With told and a nil list, this village is not the coordinator's own any more. That
+// stays true when the connection ends, so that nobody who looks later can miss it.
 func (l *Link) Requests() (list []wire.Request, told bool) {
 	if l == nil {
 		return nil, false
@@ -102,7 +103,7 @@ func (l *Link) setRequests(list []wire.Request) {
 func (l *Link) decided(s *session, d wire.Decided) {
 	l.update(func() {
 		p := s.pending
-		if p == nil || p.id != d.ID {
+		if p == nil || p.id != d.ID || p.code != d.Code {
 			return
 		}
 		s.pending = nil
@@ -123,7 +124,7 @@ func (l *Link) decided(s *session, d wire.Decided) {
 }
 
 // Decide lets the village with this code in, or refuses it. by is the admin who says so. It waits
-// for the answer of the coordinator. When ctx ends first, it can be done all the same.
+// for the answer of the coordinator. When ctx ends before the decision is on its way, the error is that of ctx.
 func (l *Link) Decide(ctx context.Context, code string, approve bool, by string) error {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	if !requestCode.MatchString(code) {
@@ -155,7 +156,7 @@ func (l *Link) Decide(ctx context.Context, code string, approve bool, by string)
 	case err := <-d.done: // always comes, also when the connection ends
 		return err
 	case <-ctx.Done():
-		return ctx.Err()
+		return ErrNoAnswer // it is on its way, and may be done
 	}
 }
 
@@ -213,6 +214,12 @@ func (l *Link) decideOne(ctx context.Context, conn *websocket.Conn, s *session, 
 			return "", ErrNoAnswer
 		}
 	}
+	if problem == "" {
+		return "", nil
+	}
 	// Run waits for the end of this goroutine before it takes the target away.
-	return l.target.cleaned(wire.Refusal{Message: problem}).Message, nil
+	if problem = l.target.cleaned(wire.Refusal{Message: problem}).Message; problem == "" {
+		problem = "it gives no reason that can be read"
+	}
+	return problem, nil
 }

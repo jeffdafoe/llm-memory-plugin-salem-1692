@@ -414,7 +414,7 @@ func (l *Link) connect(ctx context.Context, t *target, report string) (linked bo
 				wasLinked = true
 			}
 			l.session, l.status.Linked, l.status.Roads, l.status.Insane = nil, false, []wire.Road{}, nil
-			l.requests, l.requestsTold = nil, false
+			l.requests, l.requestsTold = nil, l.requestsTold && l.requests == nil
 		})
 		if wasLinked && l.config.OnRoads != nil {
 			l.config.OnRoads(nil, false)

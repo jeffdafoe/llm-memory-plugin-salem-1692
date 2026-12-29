@@ -172,6 +172,7 @@ type fakeVillage struct {
 	list atomic.Pointer[wire.Villages]
 	// requests is the last list of the requests, and decided the answers to its decisions.
 	requests atomic.Pointer[wire.Requests]
+	lists    atomic.Int32 // how many of them came
 	decided  chan wire.Decided
 }
 
@@ -204,6 +205,7 @@ func (s *service) connect(name string) *fakeVillage {
 			case wire.TypeRequests:
 				list := decode[wire.Requests](s.t, frame)
 				v.requests.Store(&list)
+				v.lists.Add(1)
 			case wire.TypeDecided:
 				v.decided <- decode[wire.Decided](s.t, frame)
 			case wire.TypeQuestion:

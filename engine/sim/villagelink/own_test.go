@@ -122,8 +122,13 @@ func TestAnAdminDecides(t *testing.T) {
 	got := make(chan wire.Decide, 10)
 	l := judge(t, requests(asks("Beverly", code), asks("Lynn", "0000-0001")), func(conn *websocket.Conn, d wire.Decide) {
 		got <- d
-		// An answer that nobody waits for comes first.
+		// Answers that nobody waits for come first.
+		say(t, conn, wire.Decided{Type: wire.TypeDecided, ID: d.ID, Code: "0000-0009", Problem: "wrong"})
 		say(t, conn, wire.Decided{Type: wire.TypeDecided, ID: "another", Code: d.Code, Problem: "wrong"})
+		if d.Code == "0000-0002" {
+			say(t, conn, answers(d, "\u202e"))
+			return
+		}
 		if d.Code != code {
 			say(t, conn, answers(d, "no\nvillage asks with "+key))
 			return
@@ -154,6 +159,10 @@ func TestAnAdminDecides(t *testing.T) {
 		t.Errorf("%+v", d)
 	}
 	l.hears(t, 1)
+	if err := l.Decide(t.Context(), "0000-0002", false, "jeff"); !errors.As(err, &problem) || problem.Words == "" {
+		t.Errorf("a reason that cannot be read: %v", err)
+	}
+	<-got
 	for _, code := range []string{"", "K7QM2XRD", "K7QM-2XRD-1", "K7QM-2XR\n"} {
 		if err := l.Decide(t.Context(), code, true, "jeff"); !errors.Is(err, ErrNoCode) {
 			t.Errorf("%q: %v", code, err)
@@ -200,10 +209,10 @@ func TestOneDecisionAtATime(t *testing.T) {
 	start(t, l)
 	l.hears(t, 1)
 	done := make(chan error, 2)
-	for range 2 {
-		go func() { done <- l.Decide(context.Background(), code, true, "jeff") }()
-	}
+	waiting, leave := context.WithCancel(t.Context())
+	go func() { done <- l.Decide(waiting, code, true, "jeff") }()
 	get(t, "the first decision", came)
+	go func() { done <- l.Decide(context.Background(), code, true, "jeff") }()
 	// A third one, whose page is closed meanwhile, does not go out.
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
@@ -213,13 +222,16 @@ func TestOneDecisionAtATime(t *testing.T) {
 	if len(came) != 0 {
 		t.Error("two at once")
 	}
+	// Somebody goes away while the coordinator works on it: nobody knows if it will be done.
+	leave()
+	if err := get(t, "who has gone", done); !errors.Is(err, ErrNoAnswer) {
+		t.Errorf("who has gone reads %v", err)
+	}
 	answer <- ""
 	get(t, "the second decision", came)
 	answer <- ""
-	for range 2 {
-		if err := get(t, "an answer", done); err != nil {
-			t.Error(err)
-		}
+	if err := get(t, "an answer", done); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -246,7 +258,7 @@ func TestTheConnectionEndsDuringADecision(t *testing.T) {
 // us the connection.
 func TestNobodyDecidesForAnother(t *testing.T) {
 	t.Parallel()
-	next := make(chan wire.Requests)
+	next, end := make(chan wire.Requests), make(chan struct{})
 	l := newLink(config(coordinator(t, func(ctx context.Context, conn *websocket.Conn) {
 		say(t, conn, roads())
 		go func() {
@@ -254,11 +266,15 @@ func TestNobodyDecidesForAnother(t *testing.T) {
 				say(t, conn, list)
 			}
 		}()
-		if _, frame, err := conn.Read(ctx); err == nil {
-			t.Errorf("it got %s", frame)
-		}
+		go func() {
+			if _, frame, err := conn.Read(ctx); err == nil {
+				t.Errorf("it got %s", frame)
+			}
+		}()
+		<-end
 	})))
 	l.limits = fastLimits
+	l.limits.firstWait, l.limits.longestWait = time.Hour, time.Hour
 	start(t, l)
 	until(t, l, "linked", func(s Status) bool { return s.Linked })
 	if _, told := l.Requests(); told {
@@ -277,4 +293,10 @@ func TestNobodyDecidesForAnother(t *testing.T) {
 	l.hears(t, -1)
 	no("another village is its own now")
 	close(next)
+	// Who looks only after the end of the connection hears it too.
+	end <- struct{}{}
+	until(t, l, "the end", func(s Status) bool { return !s.Linked })
+	if list, told := l.Requests(); list != nil || !told {
+		t.Errorf("after the end: %+v, %v", list, told)
+	}
 }

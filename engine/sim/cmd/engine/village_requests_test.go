@@ -85,6 +85,14 @@ func TestAnAdminOfTheOwnVillageLetsAnotherIn(t *testing.T) {
 	}
 	jeff.until("nobody asks yet", func(me map[string]any) bool { return panel() != nil && len(panel()) == 0 && line(me) == "" })
 
+	// What came until now was about the connection of Salem.
+	for quiet := false; !quiet; {
+		select {
+		case <-frames:
+		case <-time.After(3 * time.Second):
+			quiet = true
+		}
+	}
 	if err := beverly.link.Join(t.Context(), two.url, villagelink.Key{}); err != nil {
 		t.Fatal(err)
 	}

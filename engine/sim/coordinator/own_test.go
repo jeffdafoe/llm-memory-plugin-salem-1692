@@ -230,6 +230,8 @@ func TestABadDecisionEndsTheConnection(t *testing.T) {
 		"a turned text":     `{"type":"decide","id":"a","code":"K7QM-2XRD","approve":true,"by":"je\u202eff"}`,
 		"a long name":       `{"type":"decide","id":"a","code":"K7QM-2XRD","approve":true,"by":"` + strings.Repeat("j", maxBy+1) + `"}`,
 		"a long code":       `{"type":"decide","id":"a","code":"` + strings.Repeat("0", 1000) + `","approve":true,"by":"jeff"}`,
+		"no approve":        `{"type":"decide","id":"a","code":"K7QM-2XRD","by":"jeff"}`,
+		"approve is null":   `{"type":"decide","id":"a","code":"K7QM-2XRD","approve":null,"by":"jeff"}`,
 		"approve is a word": `{"type":"decide","id":"a","code":"K7QM-2XRD","approve":"yes","by":"jeff"}`,
 	} {
 		salem := g.connect("Salem")
@@ -270,9 +272,24 @@ func TestDecisionsWithoutTheDatabase(t *testing.T) {
 	if m := beverly.getsMessage(); string(m.Body) != `"hello"` {
 		t.Errorf("Beverly got %s", m.Body)
 	}
+	answered := map[string]bool{}
+	next := func() wire.Decided {
+		t.Helper()
+		select {
+		case d := <-salem.decided:
+			if answered[d.ID] {
+				t.Errorf("%s was answered twice", d.ID)
+			}
+			answered[d.ID] = true
+			return d
+		case <-time.After(patience):
+			t.Fatalf("only %d answers", len(answered))
+			panic("not reached")
+		}
+	}
 	busy := 0
 	for ; ; busy++ {
-		d := <-salem.decided
+		d := next()
 		if d.Problem != tooMany {
 			if d.ID != "0" || d.Problem != unsure {
 				t.Errorf("the first decision: %+v", d)
@@ -286,7 +303,7 @@ func TestDecisionsWithoutTheDatabase(t *testing.T) {
 	free()
 	// The others get their turn, and the first of them lets Rowley in.
 	for range many - busy - 1 {
-		if d := <-salem.decided; d.Problem != "" {
+		if d := next(); d.Problem != "" {
 			t.Errorf("after it: %+v", d)
 		}
 	}
@@ -315,6 +332,76 @@ func TestADecisionThatWaited(t *testing.T) {
 	}
 }
 
+// The right is taken away in the database while the decision waits there, and the hub does not
+// know it yet.
+func TestTheRightEndsDuringADecision(t *testing.T) {
+	t.Parallel()
+	for what, change := range map[string]string{
+		"another village is the own one": `UPDATE village SET own = false`,
+		"its key has ended":              `UPDATE village SET key_hash = NULL WHERE own`,
+	} {
+		for _, approve := range []bool{true, false} {
+			g := startOwnGate(t, nil)
+			salem := g.connect("Salem")
+			code := g.waits(newTown("Rowley", rowleyID))
+			tx, err := g.store.pool.Begin(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			free := sync.OnceFunc(func() { _ = tx.Rollback(context.Background()) })
+			t.Cleanup(free)
+			if _, err := tx.Exec(t.Context(), `SELECT stamp FROM state FOR UPDATE`); err != nil {
+				t.Fatal(err)
+			}
+			if err := salem.write(decideFrame("a", code, approve)); err != nil {
+				t.Fatal(err)
+			}
+			g.eventually("the decision waits for the database", func() bool {
+				g.hub.mu.Lock()
+				defer g.hub.mu.Unlock()
+				for _, r := range g.hub.requests {
+					return r.deciding
+				}
+				return false
+			})
+			if _, err := tx.Exec(t.Context(), change); err != nil {
+				t.Fatal(err)
+			}
+			if err := tx.Commit(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if problem := salem.answered("a", code); problem != notOwn {
+				t.Errorf("%s, approve %v: %q", what, approve, problem)
+			}
+			if history, err := g.store.History(t.Context(), 1<<60); err != nil || history[0].Action == "approve" || history[0].Action == "refuse" {
+				t.Errorf("%s, approve %v: %v, %+v", what, approve, err, history[0])
+			}
+		}
+	}
+}
+
+// A village that does not read its answers loses the connection, also when nothing more comes
+// from it.
+func TestTheAnswersAreNotRead(t *testing.T) {
+	g := newGate(t) // it does not run
+	h := g.hub
+	h.ready, h.limits.refusals = true, 1
+	v := &village{VillageRow: VillageRow{Name: "Salem", Own: true}}
+	l := &link{village: v, conn: closedConn(t), wake: make(chan struct{}, 1), done: make(chan struct{}), owning: owning{decided: []wire.Decided{{}}}}
+	v.link = l
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); g.keepDeciding(ctx) }()
+	h.decisions <- ownDecision{l, wire.Decide{ID: "a", Code: "K7QM-2XRD", By: "jeff"}}
+	select {
+	case <-l.done:
+	case <-time.After(patience):
+		t.Error("it is still connected")
+	}
+	cancel()
+	<-done
+}
+
 // Requests that come and go do not keep the own village busy.
 func TestTheRequestsDoNotFlood(t *testing.T) {
 	t.Parallel()
@@ -331,8 +418,21 @@ func TestTheRequestsDoNotFlood(t *testing.T) {
 	}
 	g.waits(newTown("Ipswich", ipswichID))
 	salem.hears("Ipswich")
-	if took := time.Since(began); took < 400*time.Millisecond {
+	took := time.Since(began)
+	if took < 400*time.Millisecond {
 		t.Errorf("a new list after %s", took)
+	}
+	if n, most := int(salem.lists.Load()), 2+int(took/(500*time.Millisecond)); n > most {
+		t.Errorf("%d lists in %s", n, took)
+	}
+	// But that it is not our own any more is said at once.
+	g.waits(newTown("Rowley", rowleyID))
+	salem.hears("Ipswich, Rowley")
+	began = time.Now()
+	g.own("Beverly")
+	g.eventually("null", func() bool { return salem.requests.Load().Requests == nil })
+	if took := time.Since(began); took > 400*time.Millisecond {
+		t.Errorf("null after %s", took)
 	}
 }
 

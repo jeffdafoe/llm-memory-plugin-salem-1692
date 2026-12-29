@@ -9,6 +9,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/coder/websocket"
+	"github.com/jackc/pgx/v5"
+
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
 )
 
@@ -65,7 +68,8 @@ func (h *hub) tellOwn() {
 
 // requestsFor is the list for a village if it must be written now, or nil.
 func (h *hub) requestsFor(l *link) *wire.Requests {
-	if !l.newRequests || !h.mayGo(l, &l.requestPace, h.limits.ownRequests) {
+	// That it is not our own any more goes out at once.
+	if !l.newRequests || l.village.Own && !h.mayGo(l, &l.requestPace, h.limits.ownRequests) {
 		return nil
 	}
 	l.newRequests = false
@@ -74,7 +78,7 @@ func (h *hub) requestsFor(l *link) *wire.Requests {
 		list.Requests = []wire.Request{}
 		for _, r := range h.readyRequests() {
 			if len(list.Requests) == wire.MaxRequests {
-				break
+				break // the command and the dashboard have them all
 			}
 			// Not when it asked last: that is another time every half minute.
 			list.Requests = append(list.Requests, wire.Request{Code: r.code, Name: r.name, Address: r.address, Since: r.since.UTC().Truncate(time.Second), Known: r.known})
@@ -93,7 +97,10 @@ const maxBy = 100
 // parseDecide checks all but the code, which Server.decide looks for.
 func parseDecide(frame []byte) (wire.Decide, error) {
 	var d wire.Decide // unknown fields are fine: a newer engine has them
-	if json.Unmarshal(frame, &d) != nil || !idShape.MatchString(d.ID) || len(d.Code) > 20 || d.By == "" || utf8.RuneCountInString(d.By) > maxBy {
+	var must struct {
+		Approve *bool `json:"approve"` // a frame without it is no refusal
+	}
+	if json.Unmarshal(frame, &d) != nil || json.Unmarshal(frame, &must) != nil || must.Approve == nil || !idShape.MatchString(d.ID) || len(d.Code) > 20 || d.By == "" || utf8.RuneCountInString(d.By) > maxBy {
 		return d, errors.New("a decision is not what it should be")
 	}
 	for _, r := range d.By { // it goes into the history and the log
@@ -165,10 +172,30 @@ func (s *Server) keepDeciding(ctx context.Context) {
 				continue
 			}
 			h.mu.Lock()
-			_ = h.answerDecision(d.link, d.Decide, problem) // the reader ends a village that reads no answers
+			err := h.answerDecision(d.link, d.Decide, problem)
 			h.mu.Unlock()
+			if err != nil {
+				h.endLink(d.link, websocket.StatusPolicyViolation, err.Error())
+			}
 		}
 	}
+}
+
+// stillOwn refuses a change by an admin of a village that has just lost the right to it. The hub
+// can know that a moment later than the database. Whoever changes the mark or a key waits for the
+// same lock (Store.locked), so nothing comes in between.
+func (a Actor) stillOwn(ctx context.Context, tx pgx.Tx) error {
+	if a.own == nil {
+		return nil
+	}
+	var own bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM village WHERE id = $1 AND own AND key_hash = $2)`, a.own.Row, a.own.KeyHash).Scan(&own); err != nil {
+		return err
+	}
+	if !own {
+		return refused(notOwn)
+	}
+	return nil
 }
 
 // decideFor carries one decision out. done is false when nobody waits for an answer.
@@ -176,17 +203,17 @@ func (s *Server) decideFor(ctx context.Context, d ownDecision) (problem string, 
 	h := s.hub
 	h.mu.Lock()
 	// Looked at again, because it has waited: a village that has lost the right may not use it.
-	own, ended, name := d.link.village.Own, d.link.ended, d.link.village.Name
+	row, ended := d.link.village.VillageRow, d.link.ended
 	h.mu.Unlock()
 	switch {
 	case ended: // the admin has read that there was no answer
 		return "", false
-	case !own:
+	case !row.Own:
 		return notOwn, true
 	}
 	ctx, cancel := context.WithTimeout(ctx, h.limits.decide)
 	defer cancel()
-	_, err := s.decide(ctx, d.Code, d.Approve, "", Actor{Name: d.By + ", in the village " + name})
+	_, err := s.decide(ctx, d.Code, d.Approve, "", Actor{Name: d.By + ", in the village " + row.Name, own: &row})
 	var no *RefusedError
 	switch {
 	case err == nil:
