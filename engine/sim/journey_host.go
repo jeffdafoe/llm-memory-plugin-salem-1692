@@ -411,22 +411,43 @@ func (w *World) tendGuests(now time.Time) {
 // hold takes a guest out of the world, because his home does not say that he may be here. It
 // may have taken him back.
 func (w *World) hold(a *Actor, now time.Time) {
+	until := a.SavedRest().SleepingUntil
 	takeOutOfTheVillage(w, a, now.UTC())
+	if until != nil {
+		a.State, a.SleepingUntil = StateSleeping, until // as clearStateOfHeld
+	}
 	a.Away = &AwayRecord{Status: AwayHeld, Since: now.UTC()}
 	w.AwayActors[a.ID] = a
 	delete(w.journeys.leaving, a.guestKey())
 	log.Printf("sim/journey: %s is held still: no word from home for %s", a.DisplayName, LeaseTime)
 }
 
-// letGoOn puts a guest who was held back to where he stood, and to his work if he had some.
+// goOnSleeping puts a guest who was held asleep to bed again, in a room of this inn that is
+// paid for. If his time to wake has come, or he has no such room any more, he is awake.
+func (w *World) goOnSleeping(a *Actor, until, now time.Time) {
+	room, ok := npcSleepRoomAt(w, a, a.InsideStructureID, now)
+	if a.InsideStructureID == "" || !ok || !until.After(now) {
+		return
+	}
+	a.InsideRoomID, a.State, a.SleepingUntil, a.LastTirednessRecoveryAt = room, StateSleeping, &until, &now
+	bedRoomSquare(w, a)
+	refreshStructureOccupancyState(w, a.InsideStructureID)
+}
+
+// letGoOn puts a guest who was held back to where he stood, and to his work or his sleep.
 func (w *World) letGoOn(a *Actor, now time.Time) {
 	delete(w.AwayActors, a.ID)
 	a.Away = nil
+	slept := a.SleepingUntil
+	a.State, a.SleepingUntil = StateIdle, nil
 	comeInWhereHeStands(w, a, now.UTC())
 	for _, o := range w.LaborLedger {
 		if o != nil && o.State == LaborStateWorking && o.WorkerID == a.ID {
 			a.State, a.LaborID, a.LaboringUntil = StateLaboring, o.ID, clonePtr(o.WorkingUntil)
 		}
+	}
+	if slept != nil && a.LaborID == 0 { // nobody does both
+		w.goOnSleeping(a, *slept, now.UTC())
 	}
 	requestNoticeTurn(w, a, now.UTC())
 	log.Printf("sim/journey: %s goes on", a.DisplayName)
