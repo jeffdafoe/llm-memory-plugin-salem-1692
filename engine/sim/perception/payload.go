@@ -81,6 +81,10 @@ type Payload struct {
 	// traveler. Nil for every persistent NPC / PC (the steady-state case). LLM-370.
 	SelfTraveler *TravelerSelfView
 
+	// Guest is where a guest from another village is, since when and until when
+	// (guest_scene.go). nil for everybody else.
+	Guest *GuestSceneView
+
 	// TravelerRounds / TravelerSeekBed are the traveler's day-plan cues (LLM-373):
 	// the daytime "## On your rounds" circuit framing, and the evening "## A bed for
 	// the night" booking cue at the inn. Both non-nil only for a salem-visitor in the
@@ -2944,6 +2948,8 @@ type EveningLeisureView struct {
 
 	Party      bool // LLM-1214: with SettledIn, the room is a party the villagers were called to
 	PartyBound bool // LLM-1214: on the way to that party
+
+	Guest bool // LLM-1547: a guest from another village, who has been on no rounds
 }
 
 // Invitation reports whether the view is the movement invitation ("the tavern's

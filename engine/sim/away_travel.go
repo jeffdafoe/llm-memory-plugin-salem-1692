@@ -45,7 +45,10 @@ type AwayPerson struct {
 	RoomAccess      map[RoomAccessKey]*RoomAccess // the rooms that stay his
 	Coins           int                           // the purse he took
 	Pack            []AwayGoods                   // the goods he took
-	Guest           *GuestMark                    // where he is from, for a guest who has gone home
+	Guest           *GuestMark                    // where he is from, for a guest who has gone home or is held
+	Trip            *Trip                         // which journey of our own person, and where to. nil without another village
+	Settled         bool                          // the home of a guest who has gone knows it
+	CalledHome      bool                          // only as an answer of BringBack: he is not back yet
 }
 
 // keptFromLeaving is what keeps a villager in the village, in words for the operator, or
@@ -185,16 +188,34 @@ func packUp(a *Actor, coins int, take map[ItemKind]int, now time.Time) *AwayReco
 }
 
 // BringBack puts a villager who is away into the village again, with what is in his purse
-// and his pack. He comes in on the road at the edge of the map, as a traveler does. Nothing
-// is reckoned for the time he was gone: his needs and his batch are as he left them.
+// and his pack. He comes in on the road, as a traveler does. Nothing is reckoned for the time
+// he was gone: his needs and his batch are as he left them.
+//
+// Somebody who is in another village cannot be here as long as he may be there. Then that
+// village is asked to send him home, and the answer has CalledHome. If it does not, he comes
+// after HomeWait by himself (journey_home.go). A guest
+// from another village is sent to his home.
 func BringBack(id ActorID, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
+		if a := w.anyActor(id); a != nil && a.Guest != nil && !a.isAway(AwayLeft) {
+			return SendGuestHome(id, now).Fn(w)
+		}
 		a := w.AwayActors[id]
 		if a == nil || a.Away == nil || a.Away.Status != AwayTraveling {
 			return nil, ErrNotAway
 		}
 		if !isAgentNPC(a) {
 			return nil, ErrNotAVillager
+		}
+		person := awayPerson(a)
+		if t := a.Away.Trip; t != nil {
+			if !w.mayTakeBack(t, now) {
+				w.journeysNow(now).recalled[t.ID] = true
+				person.CalledHome = true
+				return person, nil
+			}
+			w.endOverdue(a, now)
+			return person, nil
 		}
 		// The columns hold no more. A save would fail on the coins, and cut the goods.
 		if a.Coins > math.MaxInt32-a.Away.Coins {
@@ -205,23 +226,28 @@ func BringBack(id ActorID, now time.Time) Command {
 				return nil, ErrHoldingsOverflow
 			}
 		}
-		person := awayPerson(a)
-		delete(w.AwayActors, id)
-		a.Coins += a.Away.Coins
-		for _, g := range a.Away.Pack {
-			a.putBack(g.Kind, g.Qty, g.Worn, g.Bought)
-		}
-		a.Away = nil
-
-		clearStateOfBeingHere(a) // a room that ended while he was gone has asked him for a turn
-		fillMissingNeeds(a)
-		w.dropLostHomes(a)
-		// The away record does not say from which village (LLM-1546), so on any road.
-		comeInByTheRoad(w, a, "", now)
-		requestNoticeTurn(w, a, now) // what he was not told before he left
-		log.Printf("sim/away: %s (%s) is back after %s", a.DisplayName, id, now.Sub(person.Since).Round(time.Minute))
+		w.putBackHome(a, a.Away.Coins, a.Away.Pack, "", now.UTC())
 		return person, nil
 	}}
+}
+
+// putBackHome puts one of our own people into the village, with this purse and pack on top of
+// what stayed at home. The caller has checked that the columns can hold it.
+func (w *World) putBackHome(a *Actor, coins int, pack []AwayGoods, villageID string, now time.Time) {
+	gone := now.Sub(a.Away.Since)
+	delete(w.AwayActors, a.ID)
+	a.Coins += coins
+	for _, g := range pack {
+		a.putBack(g.Kind, g.Qty, g.Worn, g.Bought)
+	}
+	a.Away = nil
+
+	clearStateOfBeingHere(a) // a room that ended while he was gone has asked him for a turn
+	fillMissingNeeds(a)
+	w.dropLostHomes(a)
+	comeInByTheRoad(w, a, villageID, now)
+	requestNoticeTurn(w, a, now) // what he was not told before he left
+	log.Printf("sim/away: %s (%s) is back after %s", a.DisplayName, a.ID, gone.Round(time.Minute))
 }
 
 // comeInByTheRoad puts somebody who is not in the village at the sign for the village that
@@ -230,6 +256,11 @@ func comeInByTheRoad(w *World, a *Actor, villageID string, now time.Time) {
 	if at, ok := arrivalPlace(w, a, villageID); ok {
 		a.Pos = at
 	}
+	comeInWhereHeStands(w, a, now)
+}
+
+// comeInWhereHeStands puts somebody who is not in the village at the tile that he has.
+func comeInWhereHeStands(w *World, a *Actor, now time.Time) {
 	w.Actors[a.ID] = a
 	w.outdoorActors[a.ID] = struct{}{}
 	// Without a road he stands where he left, and that can be inside a building.
@@ -269,7 +300,7 @@ func awayPerson(a *Actor) AwayPerson {
 	return AwayPerson{
 		ID: a.ID, DisplayName: a.DisplayName, Kind: a.Kind, Status: r.Status, Since: r.Since,
 		WorkStructureID: a.WorkStructureID, HomeStructureID: a.HomeStructureID, RoomAccess: cloneRoomAccess(a.RoomAccess),
-		Coins: r.Coins, Pack: r.Pack, Guest: a.Guest,
+		Coins: r.Coins, Pack: r.Pack, Guest: a.Guest, Trip: r.Trip, Settled: r.Settled,
 	}
 }
 

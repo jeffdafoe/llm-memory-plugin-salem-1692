@@ -6,6 +6,7 @@
 // HTTP status and a Refusal. After that both sides send JSON text frames: a village Send,
 // and Reported when its report changes; the coordinator Roads, Message and Refused. The
 // coordinator can also ask a village something: a Question, and an Answer to it (LLM-1604).
+// And they agree about which roads there are: Villages and Wishes (wishes.go).
 //
 // What the relay promises: a frame that it took is delivered at most once, to the village
 // it was for, with the true sender. Frames from one connection to another keep their
@@ -194,7 +195,7 @@ type Message struct {
 // Why the coordinator did not take a message.
 const (
 	// Impassable: no open road to this village in this session. It says the same for a
-	// village that does not exist, so nobody can find out which ones do.
+	// village that does not exist.
 	Impassable = "impassable"
 	// Busy: too much is waiting for the receiver already.
 	Busy = "busy"
@@ -239,6 +240,10 @@ const (
 type Travelers struct {
 	Away   []Traveler `json:"away"`   // its own people who are away
 	Guests []Traveler `json:"guests"` // people of other villages who are here
+	// Refused is how many journeys of its own people the other village refused, and Overdue
+	// how many ended without a word from it. Both since the engine started.
+	Refused int `json:"refused,omitempty"`
+	Overdue int `json:"overdue,omitempty"`
 }
 
 // Traveler is one person on a journey. Both villages tell of him with the same Trip, Person
@@ -252,6 +257,9 @@ type Traveler struct {
 	// if the village does not say.
 	Village string    `json:"village,omitempty"`
 	Since   time.Time `json:"since,omitzero"` // zero if the village does not say
+	// Held: this guest is held still, because his home has not said lately that he may be
+	// there (LLM-1546).
+	Held bool `json:"held,omitempty"`
 }
 
 // Encode is json.Marshal without its HTML escaping. That writes six bytes for each <, >

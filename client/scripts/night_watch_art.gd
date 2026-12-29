@@ -12,7 +12,14 @@ extends RefCounted
 ## back and sit for the duck. The boy has idle, ready (the sling goes round) and throw,
 ## which begins when the apple leaves the sling, at thrown_from(). The dog's kennel and the
 ## duck's basket have home (he is in) and out, the pot has smoke, the apple has fly. These
-## look the same from everywhere: ask for "south". All fit the speeds of the rules at 32 px a cell. Whoever is
+## look the same from everywhere: ask for "south". boy_cold and kennel_snow are for winter.
+##
+## The corn, also "south" only: corn0 and corn1 have spring, summer and autumn, and each of
+## these with _shakes (somebody is in it) and _gone. In winter there is one crib for all of
+## the corn, crib or crib_snow, with fill0 (empty) to fill4, and _shakes: crib_fill() says
+## which. cob falls when an animal goes home.
+##
+## All fit the speeds of the rules at 32 px a cell. Whoever is
 ## slower or faster than that must count the seconds as much slower or faster, or the feet
 ## slide.
 ##
@@ -31,6 +38,8 @@ const LOOKS := {
 
 class Look:
     extends RefCounted
+    var who := ""
+    var move := ""
     var region := Rect2()
     var at := Rect2()
     var mirrored := false
@@ -58,9 +67,14 @@ static func thrown_from(toward: String) -> Vector2:
 ## How long a movement takes, in seconds.
 static func length(who: String, move: String) -> float:
     var ms := 0
-    for f in Cells.FRAMES[who][move]["east"]:
+    for f in Cells.FRAMES[who][move]["south"]:
         ms += f[1]
     return ms / 1000.0
+
+
+## Which filling of the crib shows so many sheaves of all. Empty only when none is left.
+static func crib_fill(sheaves: int, all: int) -> String:
+    return "fill%d" % clampi(ceili(4.0 * sheaves / all), 0, 4)
 
 
 ## The picture after so many seconds of the movement. One that does not loop stays on its
@@ -70,7 +84,10 @@ static func look(who: String, move: String, toward: String, seconds: float, loop
     var frames: Array = Cells.FRAMES[who][move]["east" if mirrored else toward]
     var ms := maxf(0.0, seconds) * 1000.0
     if loops:
-        ms = fmod(ms, length(who, move) * 1000.0)
+        var whole := 0
+        for f in frames:
+            whole += f[1]
+        ms = fmod(ms, whole)
     var frame: Array = frames[-1]
     for f in frames:
         if ms < f[1]:
@@ -81,6 +98,8 @@ static func look(who: String, move: String, toward: String, seconds: float, loop
     var size := Vector2(Cells.CELLS[c + 2], Cells.CELLS[c + 3])
     var left: float = Cells.CELLS[c + 4]
     var p := Look.new()
+    p.who = who
+    p.move = move
     p.region = Rect2(Vector2(Cells.CELLS[c], Cells.CELLS[c + 1]), size)
     p.at = Rect2(Vector2(-left - size.x if mirrored else left, Cells.CELLS[c + 5]), size)
     p.mirrored = mirrored

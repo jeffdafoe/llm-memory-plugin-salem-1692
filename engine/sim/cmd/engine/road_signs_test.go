@@ -23,21 +23,28 @@ func ask[T any](e *connected, f func(*sim.World) (T, error)) T {
 	return res.(T)
 }
 
+// roadInTheWest is the last tile of the road that leaves the starter village in the west.
+func roadInTheWest(w *sim.World) (sim.TilePos, error) {
+	land := w.Terrain.Where()
+	for road := (sim.TilePos{X: land.X, Y: land.Y}); ; road.Y++ {
+		b, ok := w.Terrain.At(road.X, road.Y)
+		if !ok {
+			return road, errors.New("no road leaves the starter village in the west")
+		}
+		if b == sim.TerrainDirt || b == sim.TerrainCobblestone {
+			return road, nil
+		}
+	}
+}
+
 // putSign puts a signpost beside a road that leaves the map, and lets it lead to another
 // village. It returns the sign and the last tile of that road.
 func (e *connected) putSign(to string) (sign sim.VillageObjectID, road sim.TilePos) {
 	e.t.Helper()
 	sign = ask(e, func(w *sim.World) (sim.VillageObjectID, error) {
-		land := w.Terrain.Where()
-		road = sim.TilePos{X: land.X, Y: land.Y}
-		for ; ; road.Y++ {
-			b, ok := w.Terrain.At(road.X, road.Y)
-			if !ok {
-				return "", errors.New("no road leaves the starter village in the west")
-			}
-			if b == sim.TerrainDirt || b == sim.TerrainCobblestone {
-				break
-			}
+		var err error
+		if road, err = roadInTheWest(w); err != nil {
+			return "", err
 		}
 		at := sim.TilePos{X: road.X + 3, Y: road.Y}.Center()
 		made, err := sim.CreateVillageObject(signPostAsset, at.X, at.Y, "", "the test").Fn(w)

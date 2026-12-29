@@ -38,8 +38,8 @@ const usage = `usage:
   rekey NAME                give a village a new key; the old one ends at once
   revoke NAME               end the key of a village; its roads become impassable
   address NAME ADDRESS      change the address where a village is played
-  road join NAME NAME       join two villages by a road
-  road part NAME NAME       take the road away
+  road join NAME NAME       join two villages by a road, without signs
+  road part NAME NAME       take the road away; signs do not bring it back, only road join does
   history                   show the last 100 changes, and who made them
   events                    show the last 100 things that happened: connections, refusals, roads
   serve                     run the service
@@ -254,7 +254,18 @@ func list(ctx context.Context, store *coordinator.Store, address string, out io.
 	}
 	fmt.Fprintln(w, "\nROAD")
 	for _, r := range t.Roads {
-		fmt.Fprintf(w, "%s - %s\n", names[r.A], names[r.B])
+		by := "by command"
+		if r.BySigns {
+			by = "by signs"
+		}
+		fmt.Fprintf(w, "%s - %s\t%s\n", names[r.A], names[r.B], by)
+	}
+	for _, p := range t.Parted {
+		fmt.Fprintf(w, "%s - %s\ttaken away; signs do not bring it back\n", names[p.A], names[p.B])
+	}
+	fmt.Fprintln(w, "\nSIGN\tLEADS TO")
+	for _, s := range t.Wishes {
+		fmt.Fprintf(w, "%s\t%s\n", names[s.Village], names[s.LeadsTo])
 	}
 	return w.Flush()
 }

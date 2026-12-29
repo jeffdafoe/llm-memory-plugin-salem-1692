@@ -2,12 +2,18 @@
 dog's kennel, which was built when he was smaller, the duck's basket and the smoke pot.
 Seen from the front, the ground on row 63, the middle on column 20.
 """
-from cow import WHITE, ball, egg, mix
+import os
+
+from PIL import Image
+
+from corn import cob
+from cow import ball, egg, mix
 from duck import sits
 from field import _fill, _inside, _stroke, dog_south
 from work import _edge
 
 MID = 20
+CLIENT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "client"))
 # outline, dark, middle, light, highlight
 PLANK = ("2e1c10", "6a4a2c", "86623c", "a27a4c", "bc9462")
 SHINGLE = ("26201c", "4e4640", "6a6058", "867a6e", "a09484")
@@ -16,6 +22,7 @@ STRAW = ("8a6a20", "c89c38", "e4c05c", "f6de90")
 IRON = ("0e0e12", "26272e", "3a3c46", "565a68", "7a8092")
 EMBER = ("7a1c10", "d04a18", "f49030", "ffd878")
 BONE = ("8a7c66", "e8dfca", "fbf6ea")
+SNOW = ("8d9eae", "c9d4de", "e2e9ef", "f8fbfd")
 
 
 def _rect(x0, y0, x1, y1):
@@ -41,7 +48,18 @@ def _tail(f, wag):
             f[(x, y)] = "fbf8f1" if x < 45 + wag else "e8e1d4"
 
 
-def kennel(home=True, wag=0, shut=False, dip=0):
+def _snowed(f, xs, deep):
+    """Snow on whatever is highest in each column."""
+    for x in xs:
+        ys = [y for a, y in f if a == x]
+        if ys:
+            y0 = min(ys)
+            n = deep + (x * 5 % 7) // 3
+            for k in range(-1, n):
+                f[(x, y0 + k)] = SNOW[0] if k == -1 else SNOW[1] if k == n - 1 else SNOW[3]
+
+
+def kennel(home=True, wag=0, shut=False, dip=0, snow=False):
     """home: he is in. wag: -1, 0 or 1. dip: px that his head hangs."""
     f = {}
     if home:
@@ -101,19 +119,23 @@ def kennel(home=True, wag=0, shut=False, dip=0):
     ridge = _rect(MID - 3, 20, MID + 3, 23)
     for q in ridge:
         f[q] = PLANK[0] if _edge(ridge, q) else PLANK[3]
+    if snow:                                                 # the roof only, not his tail
+        cap = {q: f[q] for q in roof | ridge}
+        _snowed(cap, range(-2, 43), 4)
+        f.update(cap)
     _bone(f, 1, 60)
     return f
 
 
-def kennel_home():
+def kennel_home(snow=False):
     """He lies in wait. The tail gives him away."""
     wags = ((0, 90), (1, 110), (0, 90), (-1, 110))
-    awake = [(kennel(True, w), ms) for w, ms in wags] * 3
-    return awake + [(kennel(True, 0, dip=1), 200), (kennel(True, 0, True, 2), 900), (kennel(True, 0, True, 1), 700), (kennel(True, 0, dip=1), 160)]
+    awake = [(kennel(True, w, snow=snow), ms) for w, ms in wags] * 3
+    return awake + [(kennel(True, 0, s, d, snow), ms) for s, d, ms in ((False, 1, 200), (True, 2, 900), (True, 1, 700), (False, 1, 160))]
 
 
-def kennel_empty():
-    return [(kennel(False), 1000)]
+def kennel_empty(snow=False):
+    return [(kennel(False, snow=snow), 1000)]
 
 
 def _weave(f, m, top):
@@ -212,3 +234,29 @@ def pot(beat=0):
 
 def pot_smokes():
     return [(pot(b), 180) for b in range(4)]
+
+
+# ---- from other drawings ---------------------------------------------------------
+
+def _pixels(im, left, top):
+    """A picture as the other drawings are given, its corner at left, top."""
+    px = im.convert("RGBA").load()
+    return {(left + x, top + y): "%02x%02x%02x" % px[x, y][:3] for x in range(im.width) for y in range(im.height) if px[x, y][3] > 200}
+
+
+def apples():
+    """The basket beside the boy: the cider mill's, full."""
+    im = Image.open(os.path.join(CLIENT, "assets", "structures", "cider-basket.png")).convert("RGBA").crop((60, 0, 90, 30))
+    return _pixels(im, MID - 15, 64 - 24)
+
+
+def bubble():
+    """What they are all thinking of. Its tail points down to the left, to the head at row 63."""
+    f = {}
+    for x, y, rx, ry in ((MID + 1, 40, 16, 13), (MID - 11, 57, 3.2, 3), (MID - 15, 62, 1.6, 1.6)):
+        m = egg(x, y, rx, ry)
+        for q in m:
+            f[q] = "4a423a" if _edge(m, q) else "fcfaf2"
+    for (x, y), c in cob().items():
+        f[(x, y - 15)] = c
+    return f

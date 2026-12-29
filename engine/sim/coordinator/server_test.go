@@ -165,6 +165,8 @@ type fakeVillage struct {
 	// questions that it got are in asks, if a test wants to answer them itself.
 	says atomic.Pointer[string]
 	asks chan wire.Question
+	// list is the last list of the villages.
+	list atomic.Pointer[wire.Villages]
 }
 
 func (s *service) connect(name string) *fakeVillage {
@@ -190,6 +192,9 @@ func (s *service) connect(name string) *fakeVillage {
 				v.in <- decode[wire.Message](s.t, frame)
 			case wire.TypeRefused:
 				v.in <- decode[wire.Refused](s.t, frame)
+			case wire.TypeVillages:
+				list := decode[wire.Villages](s.t, frame)
+				v.list.Store(&list)
 			case wire.TypeQuestion:
 				q := decode[wire.Question](s.t, frame)
 				v.asks <- q // first, so that who has the answer finds the question here

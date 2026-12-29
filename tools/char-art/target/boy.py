@@ -21,6 +21,12 @@ VEST = ("22283a", "3c4c6a", "526a8c", "6e88a8")
 BREECH = ("24160f", "4a3424", "644a32", "7c6042")
 PATCH = ("8a6a3c", "b8955a")
 CORD = ("3a2414", "8a6238")
+# In winter: a coat that he will grow into, a cap and a muffler that his mother knitted,
+# and his father's old shoes.
+COAT = ("2a1a14", "5c3a2a", "7a5038", "986848", "b08058")
+CAP = ("1c2a22", "34584a", "4a7a64", "66987e", "8ab8a0")
+MUFFLER = ("4a1210", "a83028", "cc4a38", "e87058")
+SHOE = ("140e0a", "3a281c", "54402e", "705840")
 BLUSH = "dd8a7a"
 FRECKLE = "b8694c"
 MID = 16
@@ -37,9 +43,11 @@ def _limb(f, a, b, bend, tones, end, ra=2.6, rb=2.2, cuff=0.62, length=13.0):
     _fill(f, _stroke([(*a, ra), (*el, rb), (*wrist, rb)]), tones[1:], tones[0])
 
 
-def _leg(f, x, reach=0, lift=0, far=False, facing="east", drop=0):
+def _leg(f, x, reach=0, lift=0, far=False, facing="east", drop=0, cold=False):
     """Breeches to the knee, a bare shin and a bare foot."""
     skin = (SKIN[0], SKIN[1], SKIN[1], SKIN[2]) if far else SKIN
+    if cold:                                                 # woolen stockings
+        skin = ("3a342c", "7c7264", "94897a", "aca090")
     cloth = (BREECH[0], BREECH[1], BREECH[1], BREECH[2]) if far else BREECH
     foot = 63 - lift
     ankle = (x + reach, foot - 2.6)
@@ -51,6 +59,10 @@ def _leg(f, x, reach=0, lift=0, far=False, facing="east", drop=0):
         toes = {(round(x + reach) + i, foot - k) for i in range(-3, 4) for k in range(3) if not (k == 2 and abs(i) == 3)}
     else:
         toes = {(round(x + reach) + i, foot - k) for i in range(-2, 3) for k in range(3)}
+    if cold:
+        toes |= {(x_ + d, y_) for x_, y_ in toes for d in ((0, 1) if facing == "east" else (-1, 1))}
+        toes |= {(x_, y_ - 1) for x_, y_ in toes if abs(x_ - x - reach) < 3}
+        skin = (SHOE[0], SHOE[1], SHOE[1], SHOE[2]) if far else SHOE
     _fill(f, toes, skin[1:], skin[0])
     _fill(f, _stroke([(x, 49 + drop, 3.6), (*knee, 3.2)]), cloth[1:], cloth[0])
 
@@ -71,6 +83,37 @@ def _tufts(f, x, y, way=1):
     ys = [q[1] for q in lock]
     for q in lock:
         f[q] = HAIR[0] if _edge(lock, q) else HAIR[4] if q[1] - min(ys) < 2 else HAIR[3] if (q[0] + q[1]) % 4 else HAIR[2]
+
+
+def _cap(f, hx, hy, facing, way):
+    """Knitted, and pulled down over the ears. The lock has found the way out."""
+    skull = egg(hx, hy, 11.4, 10.4)
+    band = hy - 3
+    m = {(x, y) for x, y in skull if y <= band + 3 - (facing == "east" and x > hx + 4) * 2}
+    m |= egg(hx - way, hy - 9, 7, 3.4)
+    _tufts(f, hx, hy - 14, way)
+    for x, y in m:
+        if _edge(m, (x, y)):
+            f[(x, y)] = CAP[0]
+        elif y >= band - (facing == "east" and x > hx + 4) * 2:
+            f[(x, y)] = CAP[4] if x % 2 else CAP[3]          # the ribs of its edge
+        else:
+            v = (x - hx) * 0.5 + (y - hy + 8)
+            f[(x, y)] = CAP[3] if v < -3 else CAP[1] if (x + y * 2) % 5 == 0 or v > 7 else CAP[2]
+
+
+def _muffler(f, x, y, facing, drop):
+    """Twice round, and one end hangs down."""
+    m = egg(x, y, 8 if facing == "east" else 9, 3.2)
+    if facing == "south":
+        end = [(x + 5, y + 1, 2), (x + 6, y + 9, 2)]
+    elif facing == "north":
+        end = [(x - 4, y + 1, 2), (x - 5, y + 9, 2)]
+    else:
+        end = [(x - 6, y, 2), (x - 11, y + 4, 1.9), (x - 12, y + 9, 1.8)]
+    for part in (_stroke(end), m):
+        for a, b in part:
+            f[(a, b)] = MUFFLER[0] if _edge(part, (a, b)) else MUFFLER[3] if (a + b) % 5 == 0 else MUFFLER[2] if (a // 2 + b) % 3 else MUFFLER[1]
 
 
 def _hair(f, skull, keep):
@@ -186,8 +229,21 @@ def _head_north(f, hx, hy, eye, mouth):
         f[(hx + q[0], hy + q[1])] = HAIR[1]
 
 
-def _body(f, facing, cx, drop):
+def _body(f, facing, cx, drop, cold=False):
     y = 44 + drop
+    if cold:                                                 # the coat reaches to his knees
+        coat = egg(cx, y, 7.4 if facing == "east" else 8.8, 7.6)
+        for b in range(y, 56 + drop // 2):
+            half = (6.6 if facing == "east" else 8.2) + (b - y) * 0.22
+            coat |= {(a, b) for a in range(round(cx - half), round(cx + half) + 1)}
+        _fill(f, coat, COAT[1:], COAT[0])
+        if facing != "north":
+            x = cx if facing == "south" else cx + 5
+            for b in range(y - 4, 55 + drop // 2):
+                f[(x, b)] = COAT[0]
+            for b in (y, y + 5, y + 10):
+                f[(x + 2, b)] = "d8b45a"
+        return
     body = egg(cx, y, 6.6 if facing == "east" else 8, 7.4)
     _fill(f, body, SHIRT[1:], SHIRT[0])
     for q in _inside(body):
@@ -206,12 +262,14 @@ def _body(f, facing, cx, drop):
 SHOULDER = {"east": ((14, 41), (18, 41)), "south": ((8.5, 41), (23.5, 41)), "north": ((23.5, 41), (8.5, 41))}
 
 
-def boy(facing, hand, other, eye="open", mouth="grin", lean=0, drop=0, held=None, sling=None, step=0, lift=0, tip=0):
+def boy(facing, hand, other, eye="open", mouth="grin", lean=0, drop=0, held=None, sling=None, step=0, lift=0, tip=0, cold=False):
     """hand: where his throwing hand is; other: the other one. lean: px that chest and head
     go ahead (sideways from the front). drop: px that he bends his knees. held: an apple in the
     other hand, 2 whole or 1 bitten. sling: (x, y, loaded), the pouch at the end of the cords.
-    tip: px that the head goes further than the chest."""
+    tip: px that the head goes further than the chest. cold: dressed for winter."""
     f, cx = {}, MID
+    sleeve = (COAT[0],) + COAT[1:] if cold else SHIRT
+    palm = MUFFLER if cold else SKIN                         # mittens, of the same wool
     side = facing == "east"
     behind = {}
     a, b = SHOULDER[facing]
@@ -239,30 +297,37 @@ def boy(facing, hand, other, eye="open", mouth="grin", lean=0, drop=0, held=None
     if back:
         cords(f)
     if side:
-        _limb(f, b, other, -1, (SHIRT[0], SHIRT[1], SHIRT[1], SHIRT[2]), (SKIN[0], SKIN[1], SKIN[1], SKIN[2]))
+        _limb(f, b, other, -1, (sleeve[0], sleeve[1], sleeve[1], sleeve[2]), (palm[0], palm[1], palm[1], palm[2]))
         if held and other[1] > 41 + drop:
             apple(f, other[0] + 1, other[1] - 4, held == 1, 3.8)
-        _leg(f, cx + 2, step, 0, True, facing, drop)
-        _leg(f, cx - 2, -step, lift, False, facing, drop)
+        _leg(f, cx + 2, step, 0, True, facing, drop, cold)
+        _leg(f, cx - 2, -step, lift, False, facing, drop, cold)
         _patch(f, cx - 4 - round(step * 0.3), 51 + drop)
     else:
         if facing == "north":
-            _limb(f, b, other, 1, SHIRT, SKIN)
+            _limb(f, b, other, 1, sleeve, palm)
             if held:
                 apple(f, other[0], other[1] - 4, False, 3.8)
         for s in (-1, 1):
-            _leg(f, cx + s * 4, s * step / 2, lift if s > 0 else 0, False, facing, drop)
+            _leg(f, cx + s * 4, s * step / 2, lift if s > 0 else 0, False, facing, drop, cold)
         _patch(f, cx + (3 if facing == "south" else -6), 51 + drop)
-    _body(f, facing, cx + lean, drop)
+    _body(f, facing, cx + lean, drop, cold)
     {"east": _head_east, "south": _head_south, "north": _head_north}[facing](f, hx, hy, eye, mouth)
+    if cold:
+        for q in [q for q in f if q[1] < hy - 9 and abs(q[0] - hx) < 13 and f[q] in HAIR]:
+            del f[q]                                         # the lock comes out of the cap instead
+        if back:
+            cords(f)
+        _cap(f, hx, hy, facing, 1 if facing == "south" else -1)
+        _muffler(f, cx + lean, 40 + drop, facing, drop)
     if side and held and other[1] <= 41 + drop:              # at his mouth, in front of his face
         apple(f, other[0] + 3, other[1] - 1, held == 1, 3.8)
-        _fill(f, egg(other[0] + 2, other[1] + 3, 2, 1.8), SKIN[1:], SKIN[0])
+        _fill(f, egg(other[0] + 2, other[1] + 3, 2, 1.8), palm[1:], palm[0])
     if facing == "south":
-        _limb(f, b, other, -1, SHIRT, SKIN)
+        _limb(f, b, other, -1, sleeve, palm)
         if held:
             apple(f, other[0], other[1] - 4, held == 1, 3.8)
-    _limb(f, a, hand, {"east": 1, "south": 1, "north": -1}[facing], SHIRT, SKIN)
+    _limb(f, a, hand, {"east": 1, "south": 1, "north": -1}[facing], sleeve, palm)
     if not back:
         cords(f)
     return f
@@ -280,7 +345,7 @@ def _spin(facing, i):
     return round(x + 13 * math.cos(a)), round(y - 3 + 5 * math.sin(a))
 
 
-def ready(facing):
+def ready(facing, cold=False):
     """The sling goes round, and he looks for somebody who would like an apple."""
     x, y = TOP[facing]
     out = []
@@ -288,7 +353,7 @@ def ready(facing):
         a = 2 * math.pi * i / SPIN
         hand = (x + round(1.4 * math.cos(a)), y + round(0.8 * math.sin(a)))
         rest = {"east": (22, 47), "south": (25, 50), "north": (7, 50)}[facing]
-        out.append((boy(facing, hand, rest, "aim", "tongue", sling=(*_spin(facing, i), True), drop=1, step=2), 60))
+        out.append((boy(facing, hand, rest, "aim", "tongue", sling=(*_spin(facing, i), True), drop=1, step=2, cold=cold), 60))
     return out
 
 
@@ -296,7 +361,7 @@ def ready(facing):
 RELEASE = {"east": (39, 24), "south": (12, 58), "north": (20, 11)}
 
 
-def throw(facing):
+def throw(facing, cold=False):
     """From the moment that the apple leaves the sling: 0.69 s, less than the shortest wait
     between two throws (night_watch.gd, PIECES)."""
     if facing == "east":
@@ -315,11 +380,11 @@ def throw(facing):
                 (dict(hand=(x(9), 50), other=(x(24), 50), eye="open", mouth="grin", step=2, sling=(x(8), 60, False)), 90),
                 (dict(hand=(x(8), 53), other=(x(25), 56), eye="open", mouth="grin", lean=2 * m, drop=4, step=3, sling=(x(6), 62, False)), 90),
                 (dict(hand=(x(10), 47), other=(x(20), 47), eye="open", mouth="tongue", drop=1, step=2, held=2, sling=(x(11), 56, False)), 90)]
-    out = [(boy(facing, **how), ms) for how, ms in rows]
-    return out + ready(facing)[2:6]
+    out = [(boy(facing, cold=cold, **how), ms) for how, ms in rows]
+    return out + ready(facing, cold)[2:6]
 
 
-def idle(facing):
+def idle(facing, cold=False):
     """Nobody comes. He throws an apple up and catches it, and then he looks round and eats
     it, although it is not for him."""
     if facing == "east":
@@ -331,7 +396,7 @@ def idle(facing):
     hang = (hand[0], hand[1] + 9, False)
 
     def one(eye, mouth, other, held, fly=0, crumb=False, drop=0):
-        f = boy(facing, hand, other, eye, mouth, held=held, sling=hang, drop=drop)
+        f = boy(facing, hand, other, eye, mouth, held=held, sling=hang, drop=drop, cold=cold)
         if fly:
             apple(f, other[0] + (facing == "east"), other[1] - 4 - fly, False, 3.8)
         if crumb and facing != "north":

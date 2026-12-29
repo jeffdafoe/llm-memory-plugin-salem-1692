@@ -130,7 +130,7 @@ func EvaluateLaborLedgerSweep(now time.Time) Command {
 			}
 			var expired, booked, enRouteExpired, completed []LaborID
 			for id, o := range w.LaborLedger {
-				if o == nil {
+				if o == nil || w.isHeld(o.WorkerID, o.EmployerID) { // LLM-1546: it waits for the guest
 					continue
 				}
 				switch o.State {
@@ -645,6 +645,9 @@ func (w *World) rehydrateLaborContractsOnLoad(ctx context.Context) error {
 			continue
 		}
 		worker := w.Actors[offer.WorkerID]
+		if worker == nil {
+			continue // a guest who is held; he goes on with it when he may (letGoOn)
+		}
 		worker.LaborID = offer.ID
 		if offer.WorkingUntil != nil {
 			until := *offer.WorkingUntil
@@ -676,11 +679,11 @@ func (w *World) unusableLaborContract(id LaborID, o *LaborOffer) string {
 	if o.WorkerID == "" || o.EmployerID == "" {
 		return "empty worker/employer id"
 	}
-	worker := w.Actors[o.WorkerID]
+	worker := w.hereOrHeld(o.WorkerID)
 	if worker == nil {
 		return "worker missing from loaded actors"
 	}
-	if _, ok := w.Actors[o.EmployerID]; !ok {
+	if w.hereOrHeld(o.EmployerID) == nil {
 		return "employer missing from loaded actors"
 	}
 	if o.Reward < 0 {
@@ -698,7 +701,7 @@ func (w *World) unusableLaborContract(id LaborID, o *LaborOffer) string {
 	// contract checkpoint atomically in one Tx. A disagreement means the actor was
 	// edited out-of-band without cleaning the contract; drop the stale obligation
 	// rather than force the actor back to laboring.
-	if o.State == LaborStateWorking && worker.State != StateLaboring {
+	if o.State == LaborStateWorking && worker.State != StateLaboring && !w.isHeld(o.WorkerID) {
 		return fmt.Sprintf("working but worker loaded as %q not laboring (actor/contract disagreement)", worker.State)
 	}
 	return ""

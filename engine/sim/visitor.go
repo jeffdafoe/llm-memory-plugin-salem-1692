@@ -373,6 +373,7 @@ type VisitorCascadeTelemetry struct {
 	SpawnedCarter    int // 1 if the spawn was a carter (carter.go), counted within Spawned
 	SpawnedTrader    int // 1 if the spawn was the cider mill's trader (cider_trader.go), counted within Spawned
 	RoundsPaced      int // stationary travelers woken this tick to reconsider their rounds (LLM-379 pacing)
+	GuestsPaced      int // guests from other villages woken this tick (paceGuests)
 	CircuitToLodging int // visitors that turned to the lodging phase this tick (dusk)
 	SpawnSkipChance  int // 1 if spawn skipped — chance=0 OR unlucky roll; check SpawnSkipReason
 	SpawnSkipCap     int // 1 if spawn skipped because MaxConcurrent reached
@@ -433,6 +434,7 @@ func TickVisitorCascade(inputs VisitorTickInputs) Command {
 			// (still walking in from the road) isn't paced on its spawn tick.
 			tendVisitorCarts(w, inputs.Now)
 			dispatchVisitorPacing(w, inputs, &t)
+			t.GuestsPaced = paceGuests(w, inputs.Now)
 			dispatchVisitorSpawn(w, inputs, &t)
 			return t, nil
 		},
@@ -1505,6 +1507,11 @@ func dispatchVisitorPacing(w *World, inputs VisitorTickInputs, t *VisitorCascade
 // LoadedAt anchor (so a just-spawned or just-loaded visitor whose walk has ended paces
 // promptly). A zero/backward clock never reads as elapsed.
 func visitorPaceElapsed(w *World, a *Actor, now time.Time) bool {
+	return quietLongerThan(w, a, now, DefaultVisitorPaceInterval)
+}
+
+// quietLongerThan reports whether an actor has had no turn for longer than pace.
+func quietLongerThan(w *World, a *Actor, now time.Time, pace time.Duration) bool {
 	effective := w.LoadedAt
 	if lastTick, ok := lastReactorTickAt(a); ok && lastTick.After(effective) {
 		effective = lastTick
@@ -1512,7 +1519,7 @@ func visitorPaceElapsed(w *World, a *Actor, now time.Time) bool {
 	if effective.IsZero() {
 		return false
 	}
-	return now.Sub(effective) > DefaultVisitorPaceInterval
+	return now.Sub(effective) > pace
 }
 
 // RecordVisitorArrival marks a keeper-business as one the traveler has actually called

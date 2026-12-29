@@ -34,6 +34,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -466,7 +467,7 @@ func main() {
 // shows every setting. Call it before run: the world does not run yet, so its settings can
 // be read here.
 func newVillageLink(world *sim.World, address, key string) *villagelink.Link {
-	return villagelink.New(villagelink.Config{
+	link := villagelink.New(villagelink.Config{
 		URL: address, Key: key,
 		VillageID: world.Settings.VillageID, VillageName: sim.VillageNameOr(world.Settings.VillageName),
 		OnRoads: func(roads []wire.Road, linked bool) {
@@ -477,6 +478,22 @@ func newVillageLink(world *sim.World, address, key string) *villagelink.Link {
 			world.SetVillageRoads(list, linked)
 		},
 	})
+	if link == nil {
+		return nil
+	}
+	// The coordinator makes a road when two villages have a sign to each other (LLM-1626).
+	link.SetWishes(world.SignedVillages)
+	link.OnVillages(func(villages []wire.Village) {
+		var list []sim.ListedVillage // nil when the link has ended
+		if villages != nil {
+			list = make([]sim.ListedVillage, len(villages))
+		}
+		for i, v := range villages {
+			list[i] = sim.ListedVillage{VillageID: v.ID, Name: v.Name, Online: v.Online, Wants: v.Wants, Parted: v.Parted}
+		}
+		world.SetVillageList(list)
+	})
+	return link
 }
 
 // villageHealth is what the village tells the coordinator about itself (LLM-1543). It reads
@@ -727,6 +744,7 @@ func run(rt runtime, stop stopSignals) error {
 	sim.RegisterVisitorReturnerSubscriber(rt.World)       // LLM-372: promote a traveler who meets a player to a durable returner + record familiarity
 	sim.RegisterRoomWalkSubscriber(rt.World)              // LLM-768: walk a stoker to the hearth (keeper back after) and a diner to a seat, inside rooms
 	sim.RegisterSummonSubscriber(rt.World)                // ZBBS-HOME-311: advance summon errands on arrival + arrival-warrant suppression hook
+	sim.RegisterJourneys(rt.World)                        // LLM-1546: a guest who walks to the sign for his village goes home
 	sim.RegisterSleepSubscriber(rt.World)                 // ZBBS-HOME-284 #2: auto-sleep NPCs on arrival home
 	sim.RegisterClosedBusinessSubscriber(rt.World)        // ZBBS-HOME-353: remember a business found shut on arrival
 	sim.RegisterOutOfStockSubscriber(rt.World)            // ZBBS-HOME-363: remember a vendor-item found out of stock on a failed buy
@@ -857,9 +875,29 @@ func run(rt runtime, stop stopSignals) error {
 	if rt.VillageLink != nil {
 		rt.VillageLink.SetHealth(villageHealth(rt.World, checkpointHealth))
 		rt.VillageLink.Answer(wire.AskTravelers, villageTravelers(rt.World))
+		save := rt.Save
+		keeper := newJourneyKeeper(rt.World, rt.VillageLink, func(ctx context.Context) error {
+			clamps, err := sim.CheckpointNow(ctx, rt.World, rt.Save)
+			if err == nil {
+				checkpointHealth.RecordSuccess(time.Now(), clamps)
+			}
+			return err
+		})
+		// Whoever saves, the journeys hear of it: they say only what is saved.
+		rt.Save = func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
+			if err := save(ctx, cp); err != nil {
+				return err
+			}
+			keeper.saved(ctx, cp)
+			return nil
+		}
+		rt.World.RegisterTicker(sim.JourneyTicker, sim.JourneyTick)
+		var linkParts sync.WaitGroup
+		linkParts.Go(func() { rt.VillageLink.Run(linkCtx) })
+		linkParts.Go(func() { keeper.run(linkCtx) })
 		go func() {
 			defer close(linkDone)
-			rt.VillageLink.Run(linkCtx)
+			linkParts.Wait()
 		}()
 	} else {
 		close(linkDone)

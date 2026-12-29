@@ -82,7 +82,9 @@ func EvaluateSeekWorkBackstop(now time.Time) Command {
 					t.SkippedScope++
 					continue
 				}
-				if a.VisitorState != nil {
+				// A guest from another village has his work at home, and paceGuests
+				// wakes him.
+				if a.FromElsewhere() {
 					t.SkippedScope++
 					continue
 				}

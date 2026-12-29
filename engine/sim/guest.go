@@ -31,8 +31,7 @@ import (
 // reads. Only what a guest himself reads and says is translated, at the edge:
 // guest_names.go.
 //
-// Nobody can come by himself yet. GuestArrives and GuestLeaves are called by tests only;
-// the messages between two villages are LLM-1546.
+// Who calls GuestArrives and GuestLeaves, and when, is journey_host.go.
 
 // MaxGuestNameLen is the most characters that the name of a guest may have, without his
 // village. With " of " and the longest village name it fits the column display_name.
@@ -57,6 +56,10 @@ type GuestMark struct {
 	VillageName string  // and its name, as in his own DisplayName
 	HomeActorID ActorID // his id at home. Here he has another one, see GuestActorID
 	Trip        string  // the id that his village gave to this journey; after it the last one
+
+	// Visit is this stay: since when, until when (guest_visit.go). GuestArrives sets it, and
+	// does not read what is in the arrival.
+	Visit GuestVisit
 }
 
 // GuestActorID is the id that a person of another village has here. It cannot be his id at
@@ -109,6 +112,9 @@ func (a *Actor) BareName() string { return a.Guest.bareName(a.DisplayName) }
 // BareName is Actor.BareName on the snapshot.
 func (s *ActorSnapshot) BareName() string { return s.Guest.bareName(s.DisplayName) }
 
+// BareName is Actor.BareName for somebody who is not here.
+func (p AwayPerson) BareName() string { return p.Guest.bareName(p.DisplayName) }
+
 // bareName takes the village off a name. A nil mark is somebody who lives here (Go allows
 // a method call on a nil pointer).
 func (g *GuestMark) bareName(name string) string {
@@ -137,6 +143,8 @@ type GuestArrival struct {
 	Sprite SpriteID
 	Coins  int
 	Pack   []AwayGoods
+	Nights int    // how many nights he means to stay, 1 to MaxGuestNights; 0 is one
+	Shop   string // the name of his shop at home, or "". A strange one is left out
 }
 
 // check returns the arrival in the usual spelling, or what is wrong with it. What another
@@ -176,6 +184,13 @@ func (in GuestArrival) check(w *World) (GuestArrival, error) {
 	if in.Coins < 0 || in.Coins > math.MaxInt32 {
 		return bad("%d coins", in.Coins)
 	}
+	if in.Nights == 0 {
+		in.Nights = 1
+	}
+	if in.Nights < 1 || in.Nights > MaxGuestNights {
+		return bad("%d nights", in.Nights)
+	}
+	in.Shop = guestShopName(in.Shop)
 	seen := map[ItemKind]bool{}
 	for _, g := range in.Pack {
 		if w.ItemKinds[g.Kind] == nil || g.Qty <= 0 || g.Qty > math.MaxInt16 || seen[g.Kind] {
@@ -218,6 +233,10 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 			}
 		}
 
+		in.Mark.Visit = GuestVisit{Since: now.UTC().Truncate(time.Microsecond), LeavesOn: guestLeavesOn(w, now, in.Nights), Shop: in.Shop, Count: 1}
+		if a != nil {
+			in.Mark.Visit.Count = max(a.Guest.Visit.Count, 1) + 1
+		}
 		if a == nil {
 			a = &Actor{ID: id, Kind: KindNPCShared, Facing: "south", Needs: seedVisitorNeeds()}
 		}
@@ -237,15 +256,25 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 	}}
 }
 
-// GuestLeaves takes a guest out of the village. His row stays (AwayLeft), so that people
-// remember him. Purse and pack are in the away record: they are his, and he has them
-// with him. What becomes of his open orders and jobs is LLM-1547.
+// GuestLeaves takes a guest out of the village, also one who is held. His row stays
+// (AwayLeft), so that people remember him. Purse and pack are in the away record: they are his, and he has them
+// with him. His open orders and jobs are closed first, so what they give back goes home
+// with him.
 func GuestLeaves(id ActorID, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
-		a := w.Actors[id]
+		a := w.hereOrHeld(id)
 		if a == nil || a.Guest == nil {
 			return nil, ErrNotAGuest
 		}
+		if a.isAway(AwayHeld) {
+			// Into the village for this one command, so that he leaves as everybody does and
+			// whoever has an order or a job with him gets what is due.
+			delete(w.AwayActors, id)
+			a.Away = nil
+			w.Actors[id] = a
+			w.outdoorActors[id] = struct{}{}
+		}
+		closeGuestBusiness(w, a, now)
 		takeOutOfTheVillage(w, a, now)
 		a.Away = packUp(a, a.Coins, maps.Clone(a.Inventory), now)
 		a.Away.Status = AwayLeft

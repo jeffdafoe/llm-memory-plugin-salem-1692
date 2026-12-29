@@ -97,6 +97,9 @@ type Link struct {
 	handlers  map[string]Handler
 	answerers map[string]Answerer // questions.go
 	refused   func(context.Context, wire.Refused)
+	// wishes and onVillages: see wishes.go.
+	wishes     func() (villages []string, known bool)
+	onVillages func([]wire.Village)
 
 	mu      sync.Mutex
 	changed chan struct{} // closed at the next change of status
@@ -111,6 +114,9 @@ type session struct {
 	out, in           chan message
 	outBytes, inBytes int // under Link.mu
 	questions         chan wire.Question
+	// takesWishes is closed when the first list of the villages has come.
+	takesWishes chan struct{}
+	listed      sync.Once
 }
 
 type message struct {
@@ -334,7 +340,7 @@ func (l *Link) connect(ctx context.Context, report string) (linked bool, err err
 	ctx, end := context.WithCancelCause(ctx)
 	s := &session{
 		out: make(chan message, l.limits.queueFrames), in: make(chan message, l.limits.queueFrames),
-		questions: make(chan wire.Question, maxQuestions),
+		questions: make(chan wire.Question, maxQuestions), takesWishes: make(chan struct{}),
 	}
 	var running sync.WaitGroup
 	defer func() {
@@ -352,11 +358,15 @@ func (l *Link) connect(ctx context.Context, report string) (linked bool, err err
 		if wasLinked && l.config.OnRoads != nil {
 			l.config.OnRoads(nil, false)
 		}
+		if l.onVillages != nil {
+			l.onVillages(nil)
+		}
 		running.Wait()
 	}()
 	running.Go(func() { end(l.write(ctx, conn, s)) })
 	running.Go(func() { end(l.ping(ctx, conn)) })
 	running.Go(func() { end(l.keepReporting(ctx, conn, report)) })
+	running.Go(func() { end(l.keepWishing(ctx, conn, s)) })
 	running.Go(func() { l.work(ctx, s) })
 	running.Go(func() { end(l.answer(ctx, conn, s)) })
 	err = l.read(ctx, conn, s)
@@ -416,6 +426,12 @@ func (l *Link) read(ctx context.Context, conn *websocket.Conn, s *session) error
 				return errors.New("the coordinator sent a list of roads that cannot be read")
 			}
 			l.setRoads(s, list)
+		case wire.TypeVillages:
+			var list wire.Villages
+			if err := json.Unmarshal(frame, &list); err != nil {
+				return errors.New("the coordinator sent a list of villages that cannot be read")
+			}
+			l.setVillages(s, list.Villages)
 		case wire.TypeMessage:
 			var m wire.Message
 			if err := json.Unmarshal(frame, &m); err != nil {
