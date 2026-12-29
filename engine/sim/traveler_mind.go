@@ -149,6 +149,9 @@ func (w *World) noteGuestMind(a *Actor, result TickResult, now time.Time) {
 	case result.LLMErrorClass == "" || result.TerminalStatus == TickStatusShutdown:
 		return // nobody asked it
 	}
+	// He did not get to think about where he is, so this turn does not slow down his pace
+	// (guestPaceIsStale). The waits below are what holds him back.
+	delete(a.StaleWake, WarrantKindGuestPace)
 	maps.DeleteFunc(j.silent, func(_ tripKey, s mindSilence) bool { return now.Sub(s.last) >= silentGap })
 	if s, silent = j.silent[key]; !silent {
 		s = mindSilence{since: now, wait: firstMindWait}

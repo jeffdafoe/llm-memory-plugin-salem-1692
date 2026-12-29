@@ -126,7 +126,8 @@ func TestGuestForHire_IsNoWorker(t *testing.T) {
 // again as soon as something changes that he could wait for.
 func TestGuestPaceSlowsDown(t *testing.T) {
 	free := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
-	// run counts the turns of three hours. turn is what he does in each.
+	silent := false // his mind at home does not answer
+	// run counts the turns of three hours.
 	run := func(change func(w *World, a *Actor, now time.Time)) (turns []time.Duration) {
 		w, a, _ := visitTown(t, 2)
 		w.LoadedAt = free.Add(-time.Hour)
@@ -144,6 +145,9 @@ func TestGuestPaceSlowsDown(t *testing.T) {
 			change(w, a, now)
 			awayDo(t, w, TickVisitorCascade(VisitorTickInputs{Now: now}))
 			awayDo(t, w, EvaluateReactors(now))
+			if silent && a.TickInFlight {
+				w.noteGuestMind(a, TickResult{TerminalStatus: TickStatusFailedBeforeRender, LLMErrorClass: "transport"}, now)
+			}
 			a.TickInFlight = false
 		}
 		return turns
@@ -167,5 +171,16 @@ func TestGuestPaceSlowsDown(t *testing.T) {
 	})
 	if !slices.ContainsFunc(open, func(at time.Duration) bool { return at >= opens && at < opens+2*time.Minute }) {
 		t.Errorf("the Tavern opens at %v, and his turns are at %v", opens, open)
+	}
+
+	// A turn that he did not get to think about does not slow him down, or he would hear of it
+	// late when his mind is back.
+	silent = true
+	tries := run(func(*World, *Actor, time.Time) {})
+	if hour := slices.IndexFunc(tries, func(at time.Duration) bool { return at > time.Hour }); hour >= 0 {
+		tries = tries[:hour]
+	}
+	if len(tries) < 10 {
+		t.Errorf("an hour of a silent mind has %d tries: %v", len(tries), tries)
 	}
 }
