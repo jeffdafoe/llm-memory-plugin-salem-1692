@@ -502,11 +502,14 @@ var visitDayRows = []struct {
 		}
 	}},
 	{"E2 the day before the one on which he is let in", func(j *journeyTest) {
+		// Five minutes before midnight UTC: whoever is not asked for within a quarter of an hour
+		// is home again (W14 in travel_rows_test.go).
+		j.now = time.Date(j.now.Year(), j.now.Month(), j.now.Day(), 23, 55, 0, 0, time.UTC)
 		j.lose["journey_lease"] = true
 		j.goes()
 		left := j.now
 		j.settle()
-		j.now = j.now.Add(24 * time.Hour)
+		j.now = j.now.Add(10 * time.Minute)
 		j.lose["journey_lease"] = false
 		j.settle()
 		j.is("away", "here")

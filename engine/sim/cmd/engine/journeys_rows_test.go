@@ -494,6 +494,7 @@ var journeyRows = []struct {
 		}
 	}},
 	{"X16 the road is gone for good while he is in Beverly", func(j *journeyTest) {
+		j.nights = 3 // or he is called home before the two days are over (W18 in travel_rows_test.go)
 		j.comes()
 		j.buys()
 		j.roads(false)
