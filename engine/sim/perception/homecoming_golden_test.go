@@ -25,6 +25,7 @@ func homeAgain(change func(*sim.Snapshot, *sim.ActorSnapshot)) *sim.Snapshot {
 	for i, p := range []struct{ name, summary string }{
 		{"Hannah Boggs of Beverly", "Mistress Boggs keeps an orderly house. She named four coins for the bed and held to it."},
 		{"John Ellis of Beverly", "John Ellis keeps a straight count, and turned down my flour without a hard word."},
+		{"Moses James of Beverly", ""},
 		{"Josiah Thorne of Beverly", ""},
 	} {
 		id := sim.ActorID(p.name)
@@ -33,6 +34,13 @@ func homeAgain(change func(*sim.Snapshot, *sim.ActorSnapshot)) *sim.Snapshot {
 		snap.Away = append(snap.Away, sim.AwayPerson{ID: id, DisplayName: p.name, Kind: sim.KindNPCShared, Status: sim.AwayLeft,
 			Guest: &sim.GuestMark{VillageID: beverlyID, VillageName: "Beverly"}})
 	}
+	at := began.Add(3 * time.Hour)
+	moses.Relationships["Moses James of Beverly"].SalientFacts = []sim.SalientFact{
+		sim.NewSalientFact(began.Add(-time.Hour), sim.InteractionPaid, "Of an earlier visit."),
+		sim.NewSalientFact(at, sim.InteractionHeard, "You carry my name, sir."),
+		sim.NewSalientFact(at, sim.InteractionPaid, "I paid Moses James of Beverly 2 coins for 1 sack of flour."),
+	}
+	snap.Away = append(snap.Away, sim.AwayPerson{ID: "hannah", DisplayName: "Hannah Boggs", Status: sim.AwayTraveling, Since: began})
 	if change != nil {
 		change(snap, moses)
 	}
@@ -45,7 +53,8 @@ func init() {
 		change  func(*sim.Snapshot, *sim.ActorSnapshot)
 	}{
 		"home_again_from_another_village": {"LLM-1550: Moses James came home from Beverly this morning. He reads so first, " +
-			"with what he thinks of the two people he dealt with and the name of the third.", nil},
+			"with what he thinks of two people. Of a third there is only the deal, and of the last only that he met him. Beverly's " +
+			"Hannah Boggs and Moses James have the names of a neighbor and of himself.", nil},
 		"home_again_with_an_agent_of_his_own": {"LLM-1550: the same for a villager with an agent of his own, two days later. What he " +
 			"thinks of people is in his files, so he reads only the names.", func(snap *sim.Snapshot, a *sim.ActorSnapshot) {
 			a.Kind = sim.KindNPCStateful
@@ -81,7 +90,7 @@ func TestHomecoming_WhenAndWho(t *testing.T) {
 		change func(*sim.Snapshot, *sim.ActorSnapshot)
 		want   string // the beginning, or "" for nothing
 	}{
-		"on the day":    {nil, "You came home to Salem this morning, from your visit to Beverly.\nThe people you dealt with there:\n- Hannah Boggs of Beverly: "},
+		"on the day":    {nil, "You came home to Salem this morning, from your visit to Beverly.\nThe people you dealt with there:\n- Hannah Boggs of Beverly, who is not your neighbor Hannah Boggs: "},
 		"two days on":   {later(48 * time.Hour), "You came home to Salem two days ago, from your visit to Beverly.\n"},
 		"three days on": {later(72 * time.Hour), ""},
 		"still away":    {func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Visits[0].Ended = time.Time{} }, ""},

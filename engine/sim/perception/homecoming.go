@@ -2,6 +2,7 @@ package perception
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -12,9 +13,14 @@ import (
 // village.
 //
 // His dream and his notes know of the journey, but he does not look there when a neighbor asks
-// him where he was. In the trials three villagers who share an agent made up a journey in 15 of
-// 15 answers, and with the line that he came home alone the people in 15 of 15. With the line
-// and what he thinks of the people whom he met, 15 of 15 were true.
+// him where he was: in 90 trials he called recall not once. Without this text he made up a
+// journey (15 of 15). With the line that he came home he made up the people, and with their
+// names alone what they had dealt. So he reads what he thinks of each of them, or, where he has
+// no impression, the deals themselves.
+//
+// The people there have the names of his neighbors. When Hannah Boggs of Salem asked, 8 of 45
+// answers thanked HER for the porridge of Hannah Boggs of Beverly. With the words that this is
+// another woman, and her full name in the impression too, it was 0 of 60.
 //
 // Only for some days: an old matter that stays in the prompt comes back in every talk
 // (LLM-1403). After that he has it in his notes, and what he thinks of somebody when they meet
@@ -25,6 +31,8 @@ const (
 	homecomingDays = 3
 	// homecomingPeople is the most people in it, those with whom he had most to do.
 	homecomingPeople = 8
+	// homecomingDeals is the most deals with one of them, the last ones.
+	homecomingDeals = 3
 )
 
 // HomecomingView is the section. nil for everybody who was not away in the last days.
@@ -32,8 +40,18 @@ type HomecomingView struct {
 	Home    string // his own village
 	Village string // where he was
 	When    SightingWhen
-	Dealt   []RelationshipPeerView // those of whom he has an impression
-	Met     []string               // the others whom he met
+	Dealt   []HomecomingPeer
+	Met     []string // the others whom he met
+}
+
+// HomecomingPeer is somebody with whom he had to do there.
+type HomecomingPeer struct {
+	Name string // with the village
+	// Namesake is the neighbor at home who has the same name, or "" when nobody has it. Own:
+	// it is his own name.
+	Namesake string
+	Own      bool
+	Says     string // his impression, or what they dealt
 }
 
 // buildHomecoming is pure over the snapshot.
@@ -46,16 +64,48 @@ func buildHomecoming(snap *sim.Snapshot, a *sim.ActorSnapshot) *HomecomingView {
 	if when.DaysAgo >= homecomingDays {
 		return nil
 	}
+	neighbors := map[string]bool{}
+	for _, p := range snap.Actors {
+		if p != nil && p.Guest == nil {
+			neighbors[p.DisplayName] = true
+		}
+	}
+	for _, p := range snap.Away {
+		if p.Guest == nil {
+			neighbors[p.DisplayName] = true
+		}
+	}
 	out := &HomecomingView{Home: sim.VillageNameOr(snap.VillageName), Village: v.VillageName, When: when}
 	met := a.MetOn(v, snap)
 	for _, p := range met[:min(len(met), homecomingPeople)] {
-		if p.Impression != "" {
-			out.Dealt = append(out.Dealt, RelationshipPeerView{PeerID: p.ID, PeerName: p.Name, SummaryText: p.Impression})
-		} else {
-			out.Met = append(out.Met, sanitizeInline(p.Name))
+		peer := HomecomingPeer{Name: sanitizeInline(p.Name), Says: fullNameIn(sanitizeInline(p.Impression), p.Bare, p.Name)}
+		if p.Impression == "" {
+			peer.Says = sanitizeInline(strings.Join(p.Deals[max(0, len(p.Deals)-homecomingDeals):], " "))
 		}
+		if peer.Says == "" {
+			out.Met = append(out.Met, peer.Name)
+			continue
+		}
+		if peer.Own = p.Bare == a.DisplayName; !peer.Own && neighbors[p.Bare] {
+			peer.Namesake = sanitizeInline(p.Bare)
+		}
+		out.Dealt = append(out.Dealt, peer)
 	}
 	return out
+}
+
+// fullNameIn puts the village behind the name in an impression, which often leaves it out.
+func fullNameIn(text, bare, full string) string {
+	if text == "" || bare == "" || bare == full {
+		return text
+	}
+	name := regexp.MustCompile(`\b` + regexp.QuoteMeta(bare) + `\b( of \p{Lu})?`)
+	return name.ReplaceAllStringFunc(text, func(found string) string {
+		if found != bare {
+			return found // it has a village
+		}
+		return full
+	})
 }
 
 func renderHomecoming(b *strings.Builder, v *HomecomingView) {
@@ -70,7 +120,14 @@ func renderHomecoming(b *strings.Builder, v *HomecomingView) {
 	if len(v.Dealt) > 0 {
 		b.WriteString("The people you dealt with there:\n")
 		for _, p := range v.Dealt {
-			fmt.Fprintf(b, "- %s: %s\n", sanitizeInline(p.PeerName), sanitizeInline(p.SummaryText))
+			who := p.Name
+			switch {
+			case p.Own:
+				who += ", who only has your name"
+			case p.Namesake != "":
+				who += ", who is not your neighbor " + p.Namesake
+			}
+			fmt.Fprintf(b, "- %s: %s\n", who, p.Says)
 		}
 		if len(v.Met) > 0 {
 			fmt.Fprintf(b, "You also met %s there.\n", joinAnd(v.Met))

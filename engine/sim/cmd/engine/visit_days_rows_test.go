@@ -564,8 +564,11 @@ var visitDayRows = []struct {
 		j.talks("one")
 		j.leaves()
 		j.settle()
-		if got := j.knows(); got != "" { // he has met her, and that is all
+		if got := j.knows(); got != "" { // no words, only the deal, which knows looks at
 			j.t.Errorf("he knows %q", got)
+		}
+		if n := len(j.salem.person(johnEllis).Relationships[j.idElsewhere("Hannah Boggs")].SalientFacts); n != 1 {
+			j.t.Errorf("%d facts, want the deal alone", n)
 		}
 		if len(j.salem.days.got) != 1 || !strings.HasPrefix(j.salem.days.got[0], "zbbs-john-ellis||John Ellis|Beverly|"+first.Format("2006-01-02")) {
 			j.t.Errorf("llm-memory-api has %q", j.salem.days.got)

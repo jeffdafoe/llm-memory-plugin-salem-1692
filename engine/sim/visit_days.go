@@ -371,9 +371,9 @@ func (w *World) metElsewhere(a *Actor, v VillageVisit, p VisitPerson, start, now
 	}
 	last := start
 	for _, f := range p.facts(start) {
-		// The facts are for the impressions, and those of a villager with an agent of his own
-		// are written there, from the log.
-		if a.Kind == KindNPCShared {
+		// The impressions of a villager with an agent of his own are written there, from the
+		// log. Only the deals are kept for him: they stand in his prompt when he is home.
+		if a.Kind == KindNPCShared || f.Kind != InteractionSpoke && f.Kind != InteractionHeard {
 			rel.addFact(f)
 		}
 		rel.InteractionCount++
@@ -529,7 +529,13 @@ func (s *ActorSnapshot) MetOn(v *VillageVisit, snap *Snapshot) []MetElsewhere {
 		if g == nil || rel == nil || rel.LastInteractionAt == nil || rel.LastInteractionAt.Before(v.Began) || rel.LastInteractionAt.After(v.Ended.Add(5*time.Minute)) {
 			return
 		}
-		out = append(out, MetElsewhere{ID: id, Name: name, Impression: rel.SummaryText, times: rel.InteractionCount})
+		met := MetElsewhere{ID: id, Name: name, Bare: g.bareName(name), Impression: rel.SummaryText, times: rel.InteractionCount}
+		for _, f := range rel.SalientFacts {
+			if f.Kind != InteractionSpoke && f.Kind != InteractionHeard && !f.At.Before(v.Began) {
+				met.Deals = append(met.Deals, f.Text)
+			}
+		}
+		out = append(out, met)
 	}
 	for id, a := range snap.Actors {
 		if a != nil {
@@ -548,7 +554,8 @@ func (s *ActorSnapshot) MetOn(v *VillageVisit, snap *Snapshot) []MetElsewhere {
 // MetElsewhere is somebody whom he met in another village.
 type MetElsewhere struct {
 	ID         ActorID
-	Name       string
-	Impression string // or ""
+	Name, Bare string   // with his village, and without it
+	Impression string   // or ""
+	Deals      []string // of the visit, as he would tell them, for whom no impression is written yet
 	times      int
 }
