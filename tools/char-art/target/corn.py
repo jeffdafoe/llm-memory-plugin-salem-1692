@@ -24,6 +24,53 @@ GRAIN = ("7a4a08", "d8961c", "f4c030", "fce070")
 TASSEL = ("5a3c14", "a87c34", "d4aa58")
 
 
+def _ear(f, base, tip, r, tone=None, husk=0.0, leaves=(), stalk=False):
+    """An ear of corn from its base to its tip: slender, widest under the middle, the kernels in
+    rows. husk: how much of its length is still wrapped. leaves: husk leaves that have come
+    away, each (side, length, how far it bends back)."""
+    tone = tone or GRAIN
+    (bx, by), (tx, ty) = base, tip
+    long = math.hypot(tx - bx, ty - by)
+    ux, uy = (tx - bx) / long, (ty - by) / long              # along it
+    vx, vy = -uy, ux                                         # across it
+    if vy > 0:                                               # the side in the light has v < 0
+        vx, vy = -vx, -vy
+    vx, vy = -vx, -vy
+
+    def half(u):
+        t = max(0.0, min(1.0, u / long))
+        return r * (0.72 + 0.28 * math.sin(math.pi * min(1, t * 1.5))) * (1 - max(0, t - 0.55) ** 2 * 2.7)
+    ear = {}
+    for x in range(math.floor(min(bx, tx) - r - 2), math.ceil(max(bx, tx) + r + 3)):
+        for y in range(math.floor(min(by, ty) - r - 2), math.ceil(max(by, ty) + r + 3)):
+            u, v = (x - bx) * ux + (y - by) * uy, (x - bx) * vx + (y - by) * vy
+            if -0.5 <= u <= long + 0.3 and abs(v) <= half(u) + 0.3:
+                ear[(x, y)] = (u, v / max(0.6, half(u)))
+    for q, (u, v) in ear.items():
+        if _edge(ear, q):
+            f[q] = tone[0]
+            continue
+        lit = 3 if v < -0.35 else 2 if v < 0.45 else 1
+        row = round(v * r / 2)                               # a dark dot between the kernels, set off row by row
+        gap = round(u + row * 1.5) % 3 == 0
+        f[q] = tone[max(1, lit - 1)] if gap and r > 2.2 else tone[lit]
+        if u < long * husk:
+            f[q] = HUSK[3] if v < -0.3 else HUSK[2] if v < 0.4 else HUSK[1]
+    if stalk:
+        for q in _stroke([(bx - ux, by - uy, 1.2), (bx - ux * 3, by - uy * 3, 1)]):
+            f[q] = HUSK[0] if (q[0] + q[1]) % 2 else "c8b47c"
+    for side, reach, back in leaves:
+        pts = []
+        for i in range(8):
+            t = i / 7
+            u = reach * t * (1 - back * t)
+            w = side * (r * 0.75 + reach * 0.62 * t ** 1.4)
+            pts.append((bx + ux * u + vx * w, by + uy * u + vy * w, 1.35 * math.sin(math.pi * (0.4 + 0.58 * t)) + 0.2))
+        m = _stroke(pts)
+        for q in m:
+            f[q] = HUSK[0] if _edge(m, q) else HUSK[3] if side < 0 else HUSK[2]
+
+
 def _leaf(f, x, y, way, long, droop, tones, sway=0.0, rise=7):
     """It goes up out of the stalk and hangs over. way: -1 left, 1 right."""
     pts = []
@@ -61,16 +108,10 @@ def _stalk(f, x, top, sway, tones, leaves, cob=None, tassel=True):
     if cob:
         h, way = cob
         px, py = at(h)
-        px += way * 3.4
-        ear = _stroke([(px, py, 2.6), (px + way * 1.6, py - 7, 2.2), (px + way * 2, py - 10, 1)])
-        _fill(f, ear, GRAIN[1:], GRAIN[0])
-        for a, b in ear:
-            if not _edge(ear, (a, b)):
-                f[(a, b)] = GRAIN[3] if (a + b) % 3 == 0 else GRAIN[2]
-        husk = {q for q in ear if q[1] > py - 4 + (q[0] % 3)} | egg(px, py + 1.5, 2.8, 2.4)
-        _fill(f, husk, HUSK[1:], HUSK[0])
-        for i in range(4):                                   # its silk
-            f[(round(px + way * 2 + (i % 2) * way), round(py - 11 - i // 2))] = TASSEL[1]
+        px += way * 3.2
+        for a in range(4):                                   # its silk
+            f[(round(px + way * (3 + a * 0.5)), round(py - 13 - a // 2))] = TASSEL[1 + a % 2]
+        _ear(f, (px, py + 2), (px + way * 3, py - 12), 3, husk=0.3, leaves=((-1, 9, 0.2), (1, 9, 0.2)))
 
 
 PLANTS = (
@@ -136,17 +177,10 @@ def eaten(kind=0):
 def cob(turn=0):
     """turn 0 to 3: it falls, and turns over."""
     f = {}
-    a = math.pi / 4 + turn * math.pi / 2
+    a = math.radians(42) + turn * math.pi / 2
     dx, dy = math.cos(a), -math.sin(a)
-    x, y = MID, 56
-    ear = _stroke([(x - dx * 2, y - dy * 2, 3), (x + dx * 3, y + dy * 3, 2.7), (x + dx * 6, y + dy * 6, 1.2)])
-    _fill(f, ear, GRAIN[1:], GRAIN[0])
-    for q in ear:
-        if not _edge(ear, q):
-            f[q] = GRAIN[3] if (q[0] + q[1]) % 3 == 0 else GRAIN[2] if (q[0] - q[1]) % 3 else GRAIN[1]
-    for s in (-1, 1):                                        # the husk, folded back
-        h = _stroke([(x - dx * 3, y - dy * 3, 2), (x - dx * 5 + s * dy * 3.4, y - dy * 5 - s * dx * 3.4, 0.9)])
-        _fill(f, h, HUSK[1:], HUSK[0])
+    x, y = MID, 55
+    _ear(f, (x - dx * 7, y - dy * 7), (x + dx * 10, y + dy * 10), 4.7, leaves=((-1, 12, 0.5), (1, 12, 0.5)), stalk=True)
     return f
 
 
@@ -264,10 +298,7 @@ def shock(kind=0, sway=0.0):
             q = (x + round(sway * 0.7), waist - 1 + j + (abs(x - MID) < 4))
             f[q] = STRAW[0] if j == 2 or abs(x - MID) == 6 else STRAW[4] if (x + j) % 3 else STRAW[1]
     for x, y, way in ((MID - 6, 50, -1), (MID + 7, 53, 1)):  # cobs that nobody has husked yet
-        ear = _stroke([(x, y, 2.4), (x + way * 2, y - 7, 1.6)])
-        _fill(f, ear, GRAIN[1:], GRAIN[0])
-        for q in _stroke([(x - way, y + 1, 2.2), (x - way * 0.5, y - 2, 1)]):
-            f[q] = STRAW[4] if q[0] % 2 else STRAW[3]
+        _ear(f, (x, y + 2), (x + way * 3, y - 10), 2.8, husk=0.15, leaves=((-1, 8, 0.4), (1, 8, 0.4)))
     if kind == 1:
         _pumpkin(f, MID + 13, 58)
     return {q: c for q, c in f.items() if q[1] < 64}
@@ -302,14 +333,9 @@ CRIB = 47                      # half of its width
 
 
 def _big_cob(f, x, y, way, tone=GRAIN, clip=None):
-    """As large as the one that an animal drops, so that one knows it again."""
-    ear = _stroke([(x - 4 * way, y + 1.5, 2.8), (x + 2 * way, y, 2.7), (x + 6 * way, y - 1.4, 1.9), (x + 9 * way, y - 2.4, 0.7)])
-    husk = _stroke([(x - 5 * way, y + 1, 2), (x - 9 * way, y - 1.5, 0.7)]) | _stroke([(x - 5 * way, y + 2.5, 1.7), (x - 9 * way, y + 4, 0.6)])
+    """One of the heap."""
     own = {}
-    for q in ear:
-        own[q] = tone[0] if _edge(ear, q) else tone[3] if (q[0] + q[1]) % 3 == 0 else tone[2] if q[1] <= y + 1 else tone[1]
-    for q in husk:
-        own[q] = HUSK[0] if _edge(husk, q) else HUSK[2] if q[1] < y + 1 else HUSK[1]
+    _ear(own, (x - 7 * way, y + 1.5), (x + 9 * way, y - 1.5), 3.1, tone, leaves=((1, 7, 0.3),))
     for q, c in own.items():
         if clip is None or q in clip:
             f[q] = c
