@@ -29,8 +29,8 @@ func TestSanityChecks(t *testing.T) {
 		{`{"name":"Salem","saved":true,"failed_saves":3}`, wire.CannotSave},
 		{`{"name":"Salem","saved":true,"world_timeouts":2}`, wire.WorldStopped},
 		{`{"name":"Salem","saved":true,"stopped_tickers":1}`, wire.WorldStopped},
-		{`{"name":"Salem","saved":false,"run":"second","loaded_save":7,"save":7}`, wire.Restored},
 		{`{"name":"Salem","saved":true,"run":"second","loaded_save":8,"save":8}`, ""},
+		{`{"name":"Salem","saved":false,"run":"second","loaded_save":7,"save":7}`, wire.Restored},
 	} {
 		var r wire.Report
 		if err := json.Unmarshal([]byte(tc.report), &r); err != nil {
