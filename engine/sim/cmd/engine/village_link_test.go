@@ -264,6 +264,14 @@ type twoVillages struct {
 
 func newTwoVillages(t *testing.T) twoVillages {
 	t.Helper()
+	two := newTwoVillagesApart(t)
+	two.command(func() (string, error) { return two.store.JoinRoad(t.Context(), "Salem", "Beverly") })
+	return two
+}
+
+// newTwoVillagesApart is newTwoVillages without a road.
+func newTwoVillagesApart(t *testing.T) twoVillages {
+	t.Helper()
 	beverlyDSN := newBeverly(t) // skips in -short mode
 	from := beverlyDSN[strings.LastIndex(beverlyDSN, "/")+1:]
 	from, _, _ = strings.Cut(from, "?")
@@ -313,7 +321,6 @@ func newTwoVillages(t *testing.T) twoVillages {
 			return stamp, err
 		})
 	}
-	command(func() (string, error) { return store.JoinRoad(t.Context(), "Salem", "Beverly") })
 	return twoVillages{salemDSN: salemDSN, beverlyDSN: beverlyDSN, url: url, keys: keys, store: store, command: command, look: look}
 }
 

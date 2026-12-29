@@ -98,7 +98,7 @@ func (u *umbilical) routes() []route {
 	const key = " Answers coordinator_key, which nobody can read again, and coordinator_url: the two lines for the local-secrets.yml of its owner."
 	return append([]route{
 		{"GET", "/api", "This list.", u.list},
-		{"GET", "/api/overview", "The service (since when it runs, whether it has its database, what waits), each village (connected or not, since when, why it was refused or its roads are shut, its last report, what waits for it, whether it has a valid key) and each road (open, or why not).", u.overview},
+		{"GET", "/api/overview", "The service (since when it runs, whether it has its database, what waits), each village (connected or not, since when, why it was refused or its roads are shut, its last report, what waits for it, whether it has a valid key) each road (open, or why not, and by_signs: it ends when one of its two signs goes), the wishes (a sign leads there, and there is no road) and the parted pairs (signs do not bring a road back there).", u.overview},
 		{"GET", "/api/history", "What was done, by whom, when and from where, commands on the server too. What happened by itself is in /api/events. Up to 100 entries, the newest first. Query: before (optional, an id).", u.history},
 		{"POST", "/api/villages/invite", "Invite a village. Body: name, address (like https://village.example.com)." + key + live, u.action(func(ctx context.Context, s *Store, b body) (string, string, error) {
 			return s.Invite(ctx, b.Name, b.Address)
@@ -112,10 +112,10 @@ func (u *umbilical) routes() []route {
 		{"POST", "/api/villages/address", "Change the address where a village is played. Body: name, address." + live, u.action(func(ctx context.Context, s *Store, b body) (string, string, error) {
 			return withoutKey(s.SetAddress(ctx, b.Name, b.Address))
 		})},
-		{"POST", "/api/roads/join", "Join two villages by a road. Body: a, b (their names)." + live, u.action(func(ctx context.Context, s *Store, b body) (string, string, error) {
+		{"POST", "/api/roads/join", "Join two villages by a road, without signs. When both have a sign to each other, the road belongs to the signs and ends with them. Body: a, b (their names)." + live, u.action(func(ctx context.Context, s *Store, b body) (string, string, error) {
 			return withoutKey(s.JoinRoad(ctx, b.A, b.B))
 		})},
-		{"POST", "/api/roads/part", "Take the road between two villages away. Body: a, b." + live, u.action(func(ctx context.Context, s *Store, b body) (string, string, error) {
+		{"POST", "/api/roads/part", "Take the road between two villages away. Signs do not bring it back, only join does. Body: a, b." + live, u.action(func(ctx context.Context, s *Store, b body) (string, string, error) {
 			return withoutKey(s.PartRoad(ctx, b.A, b.B))
 		})},
 	}, u.watchRoutes()...)
@@ -362,6 +362,8 @@ type roadView struct {
 	B    string   `json:"b"`
 	Open bool     `json:"open"`
 	Why  []string `json:"why,omitempty"` // it is not open
+	// BySigns: the signs of the two villages made it, and it ends when one of them goes.
+	BySigns bool `json:"by_signs"`
 	// TextsUntil: the full text of its messages is kept until then.
 	TextsUntil time.Time `json:"texts_until,omitzero"`
 }
@@ -390,16 +392,17 @@ func (u *umbilical) overview(w http.ResponseWriter, r *http.Request, s *Store) {
 		villages = append(villages, view)
 	}
 	for _, r := range h.roads {
-		view := roadView{A: r.a.Name, B: r.b.Name, Open: r.session != "", Why: r.why()}
+		view := roadView{A: r.a.Name, B: r.b.Name, Open: r.session != "", Why: r.why(), BySigns: r.bySigns}
 		if h.texts.road == r {
 			view.TextsUntil = h.texts.until.UTC()
 		}
 		roads = append(roads, view)
 	}
+	wishes, parted := h.wishViews()
 	h.mu.Unlock()
 	slices.SortFunc(villages, func(a, b villageView) int { return strings.Compare(a.Name, b.Name) })
 	slices.SortFunc(roads, func(a, b roadView) int { return strings.Compare(a.A+"\n"+a.B, b.A+"\n"+b.B) })
-	answer(w, http.StatusOK, map[string]any{"who": s.by.Name, "service": service, "villages": villages, "roads": roads})
+	answer(w, http.StatusOK, map[string]any{"who": s.by.Name, "service": service, "villages": villages, "roads": roads, "wishes": wishes, "parted": parted})
 }
 
 func (u *umbilical) history(w http.ResponseWriter, r *http.Request, s *Store) {

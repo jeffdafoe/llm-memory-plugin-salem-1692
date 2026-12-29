@@ -36,7 +36,7 @@ type objectSignChangedWireDTO struct {
 
 type adminObjectLeadsToRequest struct {
 	ObjectID string `json:"object_id"`
-	// VillageIDs are the ids of /roads, in the order in which the sign names them. An empty
+	// VillageIDs are the ids of /connections, in the order in which the sign names them. An empty
 	// list makes it an ordinary signpost. Left out is an error, so that a slip in the name of
 	// the field empties no sign.
 	VillageIDs *[]string `json:"village_ids"`
@@ -55,7 +55,8 @@ type adminObjectLeadsToResponse struct {
 // handleAdminObjectSetLeadsTo sets the villages that a signpost leads to
 // (sim.SetRoadSign). 400 for a bad body, 403 not an admin, 404 no such object, 409 with
 // the other sign when one leads there already, 422 for something that is no signpost or no
-// list of villages.
+// list of villages, and with the code unknown_village for one that the coordinator does not
+// list.
 func (s *Server) handleAdminObjectSetLeadsTo(w http.ResponseWriter, r *http.Request) {
 	user := userFromContext(r.Context())
 	if user == nil {
@@ -80,14 +81,15 @@ func (s *Server) handleAdminObjectSetLeadsTo(w http.ResponseWriter, r *http.Requ
 	}))
 	if err != nil {
 		var elsewhere *sim.SignElsewhereError
+		var unknown *sim.UnknownVillageError
 		switch {
 		case errors.As(err, &elsewhere):
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			w.WriteHeader(http.StatusConflict)
-			_ = json.NewEncoder(w).Encode(map[string]any{
+			writeCoded(w, http.StatusConflict, map[string]any{
 				"error": err.Error(), "code": "other_sign", "village_id": elsewhere.VillageID, "sign_id": string(elsewhere.SignID),
 				"tile_x": elsewhere.At.X, "tile_y": elsewhere.At.Y,
 			})
+		case errors.As(err, &unknown):
+			writeUnknownVillage(w, unknown)
 		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		case errors.Is(err, errAdminForbidden):
 			writeError(w, http.StatusForbidden, err.Error())
@@ -109,11 +111,18 @@ func (s *Server) handleAdminObjectSetLeadsTo(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, dto)
 }
 
+// writeCoded is an error with a code, for a client that does more than show the text.
+func writeCoded(w http.ResponseWriter, status int, body map[string]any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
 // RoadsDTO is the answer of GET /api/village/roads and /umbilical/roads.
 type RoadsDTO struct {
 	ContractVersion int `json:"contract_version"`
-	// Villages are the ones that this village knows, by name. A sign can lead to any other
-	// one too, by its id.
+	// Villages are the ones that a road or a sign leads to, by name. All that a sign can lead
+	// to are in /connections.
 	Villages []RoadVillageDTO `json:"villages"`
 	Signs    []RoadSignRowDTO `json:"signs"`
 }

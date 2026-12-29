@@ -33,7 +33,10 @@ func testHub(l limits) (h *hub, a, b, c *link) {
 	}
 	for _, l := range links {
 		h.settle(l.village)
-		h.next(l) // its roads
+	}
+	for _, l := range links {
+		for h.next(l) != nil { // its roads, and the list of the villages
+		}
 	}
 	return h, links[0], links[1], links[2]
 }

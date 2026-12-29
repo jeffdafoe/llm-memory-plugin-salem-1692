@@ -466,7 +466,7 @@ func main() {
 // shows every setting. Call it before run: the world does not run yet, so its settings can
 // be read here.
 func newVillageLink(world *sim.World, address, key string) *villagelink.Link {
-	return villagelink.New(villagelink.Config{
+	link := villagelink.New(villagelink.Config{
 		URL: address, Key: key,
 		VillageID: world.Settings.VillageID, VillageName: sim.VillageNameOr(world.Settings.VillageName),
 		OnRoads: func(roads []wire.Road, linked bool) {
@@ -477,6 +477,22 @@ func newVillageLink(world *sim.World, address, key string) *villagelink.Link {
 			world.SetVillageRoads(list, linked)
 		},
 	})
+	if link == nil {
+		return nil
+	}
+	// The coordinator makes a road when two villages have a sign to each other (LLM-1626).
+	link.SetWishes(world.SignedVillages)
+	link.OnVillages(func(villages []wire.Village) {
+		var list []sim.ListedVillage // nil when the link has ended
+		if villages != nil {
+			list = make([]sim.ListedVillage, len(villages))
+		}
+		for i, v := range villages {
+			list[i] = sim.ListedVillage{VillageID: v.ID, Name: v.Name, Online: v.Online, Wants: v.Wants, Parted: v.Parted}
+		}
+		world.SetVillageList(list)
+	})
+	return link
 }
 
 // villageHealth is what the village tells the coordinator about itself (LLM-1543). It reads
