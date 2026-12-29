@@ -459,16 +459,19 @@ def jump_east(kind="doe"):
 MID = 24                       # the middle of these views
 
 
-def south(kind="doe", lift=(0, 0), bob=0, flick=0, scared=None):
-    """Coming toward us. lift: the fore hooves off the ground, left and right."""
+def south(kind="doe", lift=(0, 0), bob=0, flick=0, scared=None, eat=None, nod=0, sway=0):
+    """Coming toward us. lift: the fore hooves off the ground, left and right. nod: px that
+    the head hangs lower. sway: px that the rump is to the right."""
     coat, has = DEER[kind]
     c, f = COATS[coat], {}
     cx, b, horns = MID, -bob, has.get("horns")
     if not horns:                                                                    # the tail looks over her back
-        _white_tail(f, c, cx + 5 + flick, 27 + b, False)
-    leg(f, c, cx - 9, 46, 60 - lift[1], dark=True, w=5)
-    leg(f, c, cx + 5, 46, 60 - lift[0], dark=True, w=5)
+        _white_tail(f, c, cx + 5 + flick + sway, 27 + b, False)
+    leg(f, c, cx - 9 + sway, 46, 60 - lift[1], dark=True, w=5)
+    leg(f, c, cx + 5 + sway, 46, 60 - lift[0], dark=True, w=5)
     body = egg(cx, 41 + b, 11.4, 10.6)
+    if sway:                                                                         # the rump beside it
+        ball(f, egg(cx + sway * 2, 39 + b, 11, 10), c[1:5], cx + sway * 2, 39 + b, 12, 11, c[0])
     ball(f, body, c[1:5], cx, 41 + b, 12, 11, c[0])
     neck = egg(cx, 33 + b, 7.4, 8)
     ball(f, neck, c[1:5], cx, 33 + b, 9, 10, c[0], c[1])
@@ -477,7 +480,7 @@ def south(kind="doe", lift=(0, 0), bob=0, flick=0, scared=None):
             f[(x, y)] = c[6] if y < 45 + b else c[5]
     leg(f, c, cx - 9, 47, 63 - lift[0], w=6)
     leg(f, c, cx + 3, 47, 63 - lift[1], w=6)
-    hx, hy = cx, 20 + b
+    hx, hy = cx, 20 + b + nod
     for s in (-1, 1):
         if horns:
             twig = _limb([(hx + s * 4, hy - 8, 0.9), (hx + s * 7, hy - 15, 0.9), (hx + s * 5, hy - 20, 0.7)]) | _limb([(hx + s * 7, hy - 14, 0.8), (hx + s * 11, hy - 18, 0.7)])
@@ -496,8 +499,18 @@ def south(kind="doe", lift=(0, 0), bob=0, flick=0, scared=None):
             if (x, y) in skull and not _edge(skull, (x, y)):
                 f[(x, y)] = c[6]
     muzzle = egg(hx, hy + 7, 6.6, 5)
+    if eat and eat[1]:                                                               # from one cheek into the other
+        for s in (-1, 1):
+            r = eat[1] * (1 if s == (1 if eat[3] else -1) else 0.45)
+            mid = hx + s * (7 + r * 0.5), hy + 7
+            ball(f, egg(*mid, 2.4 + r * 0.8, 2.4 + r * 0.75), (c[5], c[6], c[7], c[7]), *mid, 3 + r, 3 + r, mix(c[0], c[2], 0.35))
+            for q in egg(mid[0] + s, mid[1], 1.4, 1):
+                f[q] = PINK[2]
     ball(f, muzzle, c[5:8], hx, hy + 7, 7, 5, mix(c[0], c[5], 0.55))
-    if scared is None:
+    if eat and eat[2]:
+        bliss(f, hx - 8, hy - 1)
+        bliss(f, hx + 4, hy - 1)
+    elif scared is None:
         eye_side(f, hx - 8, hy - 2, False)
         eye_side(f, hx + 4, hy - 2, False)
     else:
@@ -509,7 +522,9 @@ def south(kind="doe", lift=(0, 0), bob=0, flick=0, scared=None):
     for q in nose:
         f[q] = NOSE[0] if _edge(nose, q) else NOSE[1]
     f[(hx - 1, hy + 3)] = NOSE[2]
-    if scared is None:
+    if eat and eat != PROUD:
+        _mouth_front(f, c, hx, hy, eat)
+    elif scared is None:
         for x, dy in ((-3, 0), (-2, 1), (-1, 1), (0, 0), (1, 1), (2, 1), (3, 0)):
             f[(hx + x, hy + 9 + dy)] = mix(c[0], c[5], 0.25)
     else:
@@ -518,19 +533,43 @@ def south(kind="doe", lift=(0, 0), bob=0, flick=0, scared=None):
         drops(f, hx - 9, hy - 9, scared)
         return f
     for s in (-1, 1):
-        for q in ((hx + s * 9, hy + 5), (hx + s * 8, hy + 5)):
-            f[q] = PINK[1]
-        if not horns:                                                                # her lashes
+        if not (eat and eat[1]):
+            for q in ((hx + s * 9, hy + 5), (hx + s * 8, hy + 5)):
+                f[q] = PINK[1]
+        if not horns and not (eat and eat[2]):                                                                # her lashes
             for q in ((s * 9, -2), (s * 10, -3)):
                 f[(hx + q[0], hy + q[1])] = EYE
     if horns:                                                                        # one brow up, one down
         for i in range(6):
             f[(hx - 9 + i, hy - 5 + i // 2)] = f[(hx + 4 + i, hy - 5)] = c[0]
-    if has.get("leaf"):
+    if has.get("leaf") and eat in (None, PROUD):
         for i in range(9):
             for k in range(-1, 3):
                 f[(hx + 2 + k + i // 2, hy + 10 + i)] = "46601c" if k in (-1, 2) else "a8c04c" if k == 0 else "8aa83a"
     return f
+
+
+def _mouth_front(f, c, hx, hy, eat):
+    held, cheek, _, jaw, lick = eat
+    line = mix(c[0], c[5], 0.25)
+    if held:
+        for q in egg(hx, hy + 10, 3.6, 2.6):
+            f[q] = "6e2a24"
+        apple(f, hx, hy + 13, False)
+        if held == 1:                                                                # bitten from above
+            for q in egg(hx, hy + 9.6, 2.8, 2):
+                f[q] = "fbf0cc" if q[1] < hy + 10 else "e2cf98"
+            crumbs(f, hx - 7, hy + 15, 0)
+    elif lick:                                                                       # up to the nose, and over it
+        for y in range(4, 12):
+            for x in range(-2, 3):
+                if not (abs(x) == 2 and y in (4, 11)):
+                    f[(hx + x, hy + y)] = "8a3440" if abs(x) == 2 or y in (4, 11) else "f8aab0" if x == -1 else "ec8e98"
+    else:
+        for x in range(-2, 3):
+            f[(hx + x + (1 if jaw else -1), hy + 9 + jaw + (abs(x) < 2))] = line
+        if jaw:
+            crumbs(f, hx + 2, hy + 16, 0)
 
 
 def _limb(pts):
@@ -548,12 +587,12 @@ def _white_tail(f, c, x, y, whole=True):
     ball(f, t, c[5:8], x, y, 4, 7, c[0])
 
 
-def north(kind="doe", lift=(0, 0), bob=0, flick=0, scared=None):
-    """Going away from us, the white tail up."""
+def north(kind="doe", lift=(0, 0), bob=0, flick=0, scared=None, eat=None, nod=0, sway=0):
+    """Going away from us, the white tail up. nod and sway as from the front."""
     coat, has = DEER[kind]
     c, f = COATS[coat], {}
     cx, b, horns = MID, -bob, has.get("horns")
-    hx, hy = cx, 20 + b
+    hx, hy = cx, 20 + b + nod
     for s in (-1, 1):
         if horns:
             twig = _limb([(hx + s * 4, hy - 8, 0.9), (hx + s * 7, hy - 15, 0.9), (hx + s * 5, hy - 20, 0.7)]) | _limb([(hx + s * 7, hy - 14, 0.8), (hx + s * 11, hy - 18, 0.7)])
@@ -567,10 +606,18 @@ def north(kind="doe", lift=(0, 0), bob=0, flick=0, scared=None):
             _ear(f, c, [(hx + s * 9, hy - 3, 2.4), (hx + s * 15, hy + 1, 3.4), (hx + s * 18, hy + 6, 1.4)], back=True)
             if s > 0:
                 drops(f, hx - 10, hy - 9, scared)
+    if eat and eat[1]:                                                               # one sees it from behind too
+        for s in (-1, 1):
+            r = eat[1] * (1 if s == (1 if eat[3] else -1) else 0.45)
+            mid = hx + s * (8.5 + r * 0.6), hy + 6
+            ball(f, egg(*mid, 2.4 + r * 0.8, 2.4 + r * 0.75), (c[5], c[5], c[6], c[7]), *mid, 3 + r, 3 + r, c[0])
+        if eat[3]:
+            crumbs(f, hx + 17, hy + 10, 0)
     ball(f, egg(hx, hy, 11.4, 10.4), c[1:5], hx, hy, 12, 11, c[0])
     leg(f, c, cx - 8, 46, 60 - lift[1], dark=True, w=5)
     leg(f, c, cx + 4, 46, 60 - lift[0], dark=True, w=5)
     ball(f, egg(cx, 33 + b, 7.4, 8), c[1:5], cx, 33 + b, 9, 10, c[0], c[1])
+    cx += sway
     body = egg(cx, 42 + b, 12, 10.6)
     ball(f, body, c[1:5], cx, 42 + b, 13, 11, c[0], c[1])
     if has.get("spots"):
@@ -611,6 +658,40 @@ def flee_south(kind="doe"):
 
 def flee_north(kind="doe"):
     return _trot(north, kind, True)
+
+
+def eat_south(kind="doe"):
+    return [(south(kind, eat=b, bob=1 if b[0] == 2 else 0, flick=i % 2 if b[1] else 0), ms) for i, (b, ms) in enumerate(BITES)]
+
+
+def eat_north(kind="doe"):
+    return [(north(kind, eat=b, bob=1 if b[0] == 2 else 0, flick=(1, -1)[i % 2] if b[1] else 0), ms) for i, (b, ms) in enumerate(BITES)]
+
+
+# The same jump along its line, row for row with LEAP: (both hooves lifted, bob, nod, sway).
+# Less than nothing lifted is a leg at full stretch.
+_FROM_FRONT = ((0, 1, -1, 0), (0, -2, 1, 0), (0, -4, 3, 2), (0, -4, 3, -2), (0, -4, 3, 2), (0, -4, 3, -2), (0, -4, 3, 2), (0, -7, 3, 0),
+               (5, 0, -2, 0), (8, 0, -1, 0), (10, 0, 0, 0), (10, 0, 0, 0), (6, 0, 0, 0), (-1, 0, 1, 0), (-3, 0, 2, 0),
+               (0, -6, 3, 0), (0, -2, 0, 0), (0, 1, -1, 0), (0, 1, -1, 0))
+_FROM_BEHIND = ((0, 1, -1, 0), (0, -2, 3, 0), (0, -2, 7, 3), (0, -2, 7, -3), (0, -2, 7, 3), (0, -2, 7, -3), (0, -2, 7, 3), (0, -7, 3, 0),
+                (-4, 0, -4, 0), (-3, 0, -3, 0), (0, 0, -1, 0), (4, 0, 1, 0), (7, 0, 4, 0), (9, 0, 6, 0), (9, 0, 7, 0),
+                (0, -6, 4, 0), (0, -2, 1, 0), (0, 1, -1, 0), (0, 1, -1, 0))
+
+
+def _along(view, kind, poses):
+    out = []
+    for (how, ms, far), (lift, bob, nod, sway) in zip(LEAP, poses):
+        f = view(kind, (lift, lift), bob, how.get("flick", 0) + sway // 2, eat=PROUD if how.get("proud") else None, nod=nod, sway=sway)
+        out.append(({(x, y - how.get("rise", 0)): tone for (x, y), tone in f.items()}, ms, far))
+    return out
+
+
+def jump_south(kind="doe"):
+    return _along(south, kind, _FROM_FRONT)
+
+
+def jump_north(kind="doe"):
+    return _along(north, kind, _FROM_BEHIND)
 
 
 # ---- end of these views

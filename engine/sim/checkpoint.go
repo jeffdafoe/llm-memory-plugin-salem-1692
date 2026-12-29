@@ -6,6 +6,7 @@ import (
 	"log"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -185,6 +186,7 @@ type MutableWorldSettings struct {
 //
 // WorldEnvironment and Phase are value types — a plain assignment copies them.
 func (w *World) BuildCheckpointSnapshot() *CheckpointSnapshot {
+	w.Environment.SaveNumber++ // also for a save that fails: a number is never used twice
 	cp := &CheckpointSnapshot{
 		Actors:          make(map[ActorID]*Actor, len(w.Actors)),
 		AwayActors:      make(map[ActorID]*Actor, len(w.AwayActors)),
@@ -536,7 +538,26 @@ func CheckpointNow(ctx context.Context, w *World, save CheckpointFunc) (*ClampRe
 	cp.StampContactWindow(time.Now().UTC())
 	cp.StampSightingWindow(time.Now().UTC())
 	clamps := cp.ClampToPersistable()
-	return clamps, save(ctx, cp)
+	if err := save(ctx, cp); err != nil {
+		return clamps, err
+	}
+	w.saveNumbers.saved.Store(cp.Environment.SaveNumber)
+	return clamps, nil
+}
+
+// saveNumbers is what the village says of its saves to the coordinator, which finds out
+// from it that a village was restored from a backup (coordinator/sanity.go, LLM-1546).
+// Atomics, because the link asks also when the world stands still.
+type saveNumbers struct {
+	loaded atomic.Int64 // of the save that this process began with
+	saved  atomic.Int64 // of the last one that succeeded
+}
+
+// SaveNumbers returns the number of the save that this process began with, and of the last
+// save that is in the database. Any goroutine may ask.
+func (w *World) SaveNumbers() (loaded, saved int64) {
+	loaded = w.saveNumbers.loaded.Load()
+	return loaded, max(loaded, w.saveNumbers.saved.Load())
 }
 
 // readCheckpointInterval reads WorldSettings.CheckpointInterval via a

@@ -12,6 +12,7 @@ import (
 func TestSanityChecks(t *testing.T) {
 	h, a, _, _ := testHub(limits{})
 	h.villages[9] = &village{VillageRow: VillageRow{Row: 9, Name: "St Johns"}} // never connected
+	a.village.LastRun = LastRun{Run: "first", Save: 8, Seen: time.Now()}       // more of this in restored_test.go
 	tested := map[string]bool{}
 	for _, tc := range []struct{ report, want string }{
 		{`{"name":"Salem"}`, ""}, // an engine that says nothing else
@@ -28,6 +29,8 @@ func TestSanityChecks(t *testing.T) {
 		{`{"name":"Salem","saved":true,"failed_saves":3}`, wire.CannotSave},
 		{`{"name":"Salem","saved":true,"world_timeouts":2}`, wire.WorldStopped},
 		{`{"name":"Salem","saved":true,"stopped_tickers":1}`, wire.WorldStopped},
+		{`{"name":"Salem","saved":true,"run":"second","loaded_save":8,"save":8}`, ""},
+		{`{"name":"Salem","saved":false,"run":"second","loaded_save":7,"save":7}`, wire.Restored},
 	} {
 		var r wire.Report
 		if err := json.Unmarshal([]byte(tc.report), &r); err != nil {

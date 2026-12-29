@@ -228,7 +228,7 @@ func (v *runningVillage) savedPlaces() map[string]string {
 	v.save()
 	out := map[string]string{}
 	for _, table := range []string{"actor", "village_object", "structure", "scene", "visitor", "world_state"} {
-		rows, err := v.f.Pool.Query(v.t.Context(), `SELECT (to_jsonb(t) - '{snapshot_gen,room_square_structure_id,room_square_x,room_square_y}'::text[])::text FROM `+table+` t ORDER BY 1`)
+		rows, err := v.f.Pool.Query(v.t.Context(), `SELECT (to_jsonb(t) - '{snapshot_gen,save_number,room_square_structure_id,room_square_x,room_square_y}'::text[])::text FROM `+table+` t ORDER BY 1`)
 		if err != nil {
 			v.t.Fatal(err)
 		}

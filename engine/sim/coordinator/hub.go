@@ -159,6 +159,8 @@ func (h *hub) install(t Tables) {
 		if v == nil {
 			v = &village{}
 			h.villages[row.Row] = v
+		} else {
+			row.LastRun = v.LastRun // the database has it from up to a minute ago
 		}
 		if row.VillageID == "" && row.KeyHash != nil && bytes.Equal(row.KeyHash, v.KeyHash) {
 			// The tables may be from just before the first login stored the id. The next
@@ -227,6 +229,7 @@ func (h *hub) newReport(l *link, r wire.Report) {
 	defer h.mu.Unlock()
 	if !l.ended {
 		l.report = r
+		h.seen(l)
 		h.judge(l)
 	}
 }
@@ -327,6 +330,7 @@ func (h *hub) end(l *link, code websocket.StatusCode, reason string) {
 	}
 	h.pass()
 	h.diary.happened(eventDisconnected, l.village.Name, "", "", reason)
+	h.seen(l)
 	if h.ready { // or the coordinator itself stops
 		h.diary.count(l.village, numBreaks, 1)
 	}
