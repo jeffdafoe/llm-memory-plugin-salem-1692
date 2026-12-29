@@ -70,6 +70,9 @@ func runGiftTurn(t *testing.T, w *sim.World, actor sim.ActorID, wrap func(*llm.F
 	if err := RegisterGiveFamily(r); err != nil {
 		t.Fatal(err)
 	}
+	if err := RegisterMoveTo(r); err != nil {
+		t.Fatal(err)
+	}
 	if eat != nil {
 		if err := r.RegisterCommit("eat", json.RawMessage(`{"type":"object"}`), passthroughDecode, eat, false); err != nil {
 			t.Fatal(err)

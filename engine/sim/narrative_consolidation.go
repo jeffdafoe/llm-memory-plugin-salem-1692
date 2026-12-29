@@ -207,7 +207,10 @@ func FindNarrativeConsolidationCandidates(at time.Time, limit int) Command {
 				// VisitorState; reflection across days would be meaningless
 				// for an actor whose existence is bounded in hours. See
 				// shared/notes/codebase/salem-engine-v2/visitor.
-				if actor.VisitorState != nil {
+				//
+				// Nor for a guest from another village: his life story is written
+				// at home.
+				if actor.FromElsewhere() {
 					continue
 				}
 				var lastCons *time.Time
@@ -451,8 +454,8 @@ func ApplyNarrativeSoul(actorID ActorID, newAboutMe string, at time.Time) Comman
 			if actor.Kind != KindNPCShared {
 				return nil, fmt.Errorf("ApplyNarrativeSoul: actor %q is not KindNPCShared", actorID)
 			}
-			if actor.VisitorState != nil {
-				return nil, fmt.Errorf("ApplyNarrativeSoul: actor %q is a transient visitor", actorID)
+			if actor.FromElsewhere() {
+				return nil, fmt.Errorf("ApplyNarrativeSoul: actor %q does not live here", actorID)
 			}
 			if actor.Narrative == nil {
 				actor.Narrative = &NarrativeState{CreatedAt: at}
@@ -490,8 +493,8 @@ func StampNarrativeConsolidated(actorID ActorID, at time.Time) Command {
 			if actor.Kind != KindNPCShared {
 				return nil, fmt.Errorf("StampNarrativeConsolidated: actor %q is not KindNPCShared", actorID)
 			}
-			if actor.VisitorState != nil {
-				return nil, fmt.Errorf("StampNarrativeConsolidated: actor %q is a transient visitor", actorID)
+			if actor.FromElsewhere() {
+				return nil, fmt.Errorf("StampNarrativeConsolidated: actor %q does not live here", actorID)
 			}
 			if actor.Narrative == nil {
 				actor.Narrative = &NarrativeState{CreatedAt: at}

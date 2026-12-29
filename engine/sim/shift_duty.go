@@ -399,6 +399,9 @@ func shiftDutyTarget(w *World, a *Actor, nowMinute int, now time.Time) (target S
 	// Transient visitors run their own ExpiresAt lifecycle. Visitors are
 	// KindNPCShared today, so this is agent-only in practice, but the guard is
 	// unconditional for robustness if a decorative-visitor ever exists.
+	//
+	// Not FromElsewhere: a guest from another village has no work and no home here, but
+	// with a room at the inn he is a lodger, and is sent to his bed like one (LLM-1547).
 	if a.VisitorState != nil {
 		return "", false, false
 	}

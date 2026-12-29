@@ -135,7 +135,7 @@ func TestDispatch_ReadsThePurchasesAsTheyAreNow(t *testing.T) {
 	atTurnStart := perception.BuildRecallFacts(w.Published(), silenceID)
 	memorize := func() string {
 		out, _ := (&Harness{registry: r}).dispatch(ctx, w, tickJob{actorID: silenceID}, vc, "salem-vendor", "silence-ward/", true, "2026-12-18",
-			perception.PerceivedPlaces{}, sim.RememberedPlaces{}, atTurnStart, false)
+			perception.PerceivedPlaces{}, sim.RememberedPlaces{}, atTurnStart, false, "")
 		return out
 	}
 

@@ -209,6 +209,14 @@ func MoveToStructureByName(actorID ActorID, name string, shownObjects []VillageO
 			// it talks; it resolves to its own anchor (composing with the LLM-209
 			// already-there terminal no-op when it is already there). Homeless/workless
 			// — or a stale anchor — yields a plain retryable steer.
+			//
+			// For a guest from another village they are there and not here (LLM-1547).
+			if res, matched, err := answerFromAfar(w, a, target, now); matched {
+				if err != nil {
+					return MoveActorResult{}, err
+				}
+				return res, nil
+			}
 			if id, matched, err := anchorKeywordTarget(w, a, target); matched {
 				if err != nil {
 					return MoveActorResult{}, err
@@ -236,6 +244,9 @@ func MoveToStructureByName(actorID ActorID, name string, shownObjects []VillageO
 			// named "kitchen" (none ship today) would still win.
 			if isKitchenPhantom(target) {
 				return MoveActorResult{}, NonTerminalNoOpError{Msg: kitchenPhantomMessage}
+			}
+			if a.Guest != nil {
+				return MoveActorResult{}, noPlaceForGuest(w, a, target, now)
 			}
 			// Nothing matched — the model named a place that doesn't exist (a weak
 			// model's hallucinated destination, LLM-306). Hand it a bounded set of

@@ -975,7 +975,7 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 			// the single derivation point shared with the perception tool-gate.
 			memSlugPrefix, memHasPartition := actor.MemoryPartition()
 			memDateStamp := memoryDateStamp(snap.LocalDateUTC)
-			content, outcome := h.dispatch(ctx, w, job, vc, actor.LLMAgent, memSlugPrefix, memHasPartition, memDateStamp, perceivedPlaces, rememberedPlaces, recallFacts, len(result.ShownNotices) > 0)
+			content, outcome := h.dispatch(ctx, w, job, vc, actor.LLMAgent, memSlugPrefix, memHasPartition, memDateStamp, perceivedPlaces, rememberedPlaces, recallFacts, len(result.ShownNotices) > 0, readByGuest(payload, rendered, transcript))
 			// A guest from another village reads the names as he knows them, here as in
 			// his prompt (LLM-1544). For everybody else this changes nothing.
 			content = payload.Names.SeenText(content)
@@ -1239,7 +1239,23 @@ func memoryDateStamp(localDateUTC time.Time) string {
 	return localDateUTC.UTC().Format("2006-01-02")
 }
 
-func (h *Harness) dispatch(ctx context.Context, w *sim.World, job tickJob, vc *ValidatedCall, llmMemoryAgent, memSlugPrefix string, memHasPartition bool, memDateStamp string, perceivedPlaces perception.PerceivedPlaces, rememberedPlaces sim.RememberedPlaces, recallFacts perception.RecallFacts, noticesShown bool) (string, dispatchOutcome) {
+// readByGuest is the text that a guest from another village has before him in this turn:
+// the prompt and what his tools have answered. His own words are not in it, or an id that
+// he made up would count at the second try. "" for everybody who lives here.
+func readByGuest(p perception.Payload, rendered perception.RenderedPrompt, transcript []llm.Message) string {
+	if p.Guest == nil {
+		return ""
+	}
+	text := []string{rendered.Text, rendered.EphemeralText, rendered.StableText}
+	for _, m := range transcript {
+		if m.Role == llm.RoleTool && !strings.HasPrefix(m.Content, "[error") {
+			text = append(text, m.Content)
+		}
+	}
+	return strings.Join(text, "\n")
+}
+
+func (h *Harness) dispatch(ctx context.Context, w *sim.World, job tickJob, vc *ValidatedCall, llmMemoryAgent, memSlugPrefix string, memHasPartition bool, memDateStamp string, perceivedPlaces perception.PerceivedPlaces, rememberedPlaces sim.RememberedPlaces, recallFacts perception.RecallFacts, noticesShown bool, readByGuest string) (string, dispatchOutcome) {
 	// The goods in his pack can change inside one turn: he sells the salt and then
 	// saves a note about it. So the purchases are read again at each call, while the
 	// rest of the facts stay as the turn began (LLM-1462).
@@ -1259,6 +1275,8 @@ func (h *Harness) dispatch(ctx context.Context, w *sim.World, job tickJob, vc *V
 		// these (a well, a fruit tree). Structures resolve by village geography
 		// directly (LLM-142). Empty for non-move ticks.
 		PerceivedObjectIDs: perceivedPlaces.ObjectIDs,
+		// What a guest from another village has read this turn (LLM-1547), "" for others.
+		ReadByGuest: readByGuest,
 		// The actor's durable known places (LLM-78) — move_to's memory-backed
 		// OBJECT name-resolution fallback, tried after the perceived sources miss.
 		RememberedPlaces: rememberedPlaces,

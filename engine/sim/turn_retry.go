@@ -34,7 +34,7 @@ func askedAgain(m WarrantMeta) bool {
 		WarrantKindIdleBackstop, WarrantKindStranded, WarrantKindConstableRounds,
 		WarrantKindProductionChoice, WarrantKindStallRepairHired, WarrantKindReturnToPost,
 		WarrantKindSeekWork, WarrantKindTendNeed, WarrantKindAtEase, WarrantKindEnRouteCheck,
-		WarrantKindVisitorRounds, WarrantKindHearthLow,
+		WarrantKindVisitorRounds, WarrantKindGuestPace, WarrantKindHearthLow,
 		// The inbox keeps the notice until a turn has answered (requestNoticeTurn).
 		WarrantKindChangeNotice,
 		// The court counts the lost turn and gives it again itself (tendCourtTurn).

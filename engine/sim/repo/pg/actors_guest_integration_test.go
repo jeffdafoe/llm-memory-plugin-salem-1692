@@ -20,7 +20,7 @@ import (
 func guestArrival(name string, home sim.ActorID, trip string, coins int) sim.GuestArrival {
 	return sim.GuestArrival{
 		Mark: sim.GuestMark{VillageID: "11111111-1111-4111-8111-111111111111", VillageName: "Andover", HomeActorID: home, Trip: trip},
-		Name: name, Coins: coins, Pack: []sim.AwayGoods{{Kind: "coat", Qty: 2, Worn: []int{30}}, {Kind: "salt", Qty: 3, Bought: sim.Purchase{Seller: "John Ellis of Andover", At: time.Unix(1_790_000_000, 0).UTC()}}},
+		Name: name, Coins: coins, Nights: 2, Shop: "Ellis's Tavern", Pack: []sim.AwayGoods{{Kind: "coat", Qty: 2, Worn: []int{30}}, {Kind: "salt", Qty: 3, Bought: sim.Purchase{Seller: "John Ellis of Andover", At: time.Unix(1_790_000_000, 0).UTC()}}},
 	}
 }
 
@@ -45,13 +45,18 @@ func TestIntegration_Guest_ComesAgainAndIsKnown(t *testing.T) {
 	if id == awayJohn {
 		t.Fatal("the guest has the id of our own John Ellis")
 	}
+	came, leaves := v.w.Actors[id].Guest.Visit.Since, v.w.Actors[id].Guest.Visit.LeavesOn
+	if came.IsZero() || !leaves.After(came.Add(24*time.Hour)) {
+		t.Fatalf("he came at %v for two nights, until %v", came, leaves)
+	}
 	check := func(when string, a *sim.Actor, trip string) {
 		t.Helper()
 		if a == nil {
 			t.Fatalf("%s: he is not there", when)
 		}
 		if a.DisplayName != "John Ellis of Andover" || a.Kind != sim.KindNPCShared || a.LLMAgent != "" || a.Guest == nil ||
-			*a.Guest != (sim.GuestMark{VillageID: "11111111-1111-4111-8111-111111111111", VillageName: "Andover", HomeActorID: awayJohn, Trip: trip}) {
+			*a.Guest != (sim.GuestMark{VillageID: "11111111-1111-4111-8111-111111111111", VillageName: "Andover", HomeActorID: awayJohn, Trip: trip,
+				Visit: sim.GuestVisit{Since: came, LeavesOn: leaves, Shop: "Ellis's Tavern", Count: map[string]int{firstTrip: 1, secondTrip: 2}[trip]}}) {
 			t.Errorf("%s: %q, kind %v, agent %q, from %+v", when, a.DisplayName, a.Kind, a.LLMAgent, a.Guest)
 		}
 		if r := a.Relationships[awayHannah]; r == nil || len(r.SalientFacts) != 1 {
@@ -148,14 +153,19 @@ func TestIntegration_Guest_UniqueNames(t *testing.T) {
 	id := v.do(sim.GuestArrives(guestArrival("John Ellis", awayJohn, firstTrip, 0), v.now)).(sim.ActorID)
 	v.save("with the guest")
 	for who, sql := range map[string]string{ // each has another constraint to break
-		"a villager":    `UPDATE actor SET display_name = 'John Ellis of Andover' WHERE id = '` + string(awayHannah) + `'`,
-		"a player":      `UPDATE actor SET display_name = 'John Ellis of Andover' WHERE id = '` + string(awayWendy) + `'`,
-		"another guest": `INSERT INTO actor (id, display_name, current_x, current_y, guest_village_id, guest_village, guest_home_id, guest_trip) SELECT gen_random_uuid(), display_name, 0, 0, guest_village_id, guest_village, guest_home_id, guest_trip FROM actor WHERE id = '` + string(id) + `'`,
-		"half a mark":   `UPDATE actor SET guest_trip = NULL WHERE id = '` + string(id) + `'`,
+		"a villager":                         `UPDATE actor SET display_name = 'John Ellis of Andover' WHERE id = '` + string(awayHannah) + `'`,
+		"a player":                           `UPDATE actor SET display_name = 'John Ellis of Andover' WHERE id = '` + string(awayWendy) + `'`,
+		"another guest":                      `INSERT INTO actor (id, display_name, current_x, current_y, guest_village_id, guest_village, guest_home_id, guest_trip) SELECT gen_random_uuid(), display_name, 0, 0, guest_village_id, guest_village, guest_home_id, guest_trip FROM actor WHERE id = '` + string(id) + `'`,
+		"half a mark":                        `UPDATE actor SET guest_trip = NULL WHERE id = '` + string(id) + `'`,
+		"a visit of somebody who lives here": `UPDATE actor SET guest_since = now() WHERE id = '` + string(awayHannah) + `'`,
+		"no visit at all":                    `UPDATE actor SET guest_visits = 0 WHERE id = '` + string(id) + `'`,
 	} {
 		want := "actor_person_name_excl"
-		if who == "half a mark" {
+		switch who {
+		case "half a mark":
 			want = "actor_guest_whole"
+		case "a visit of somebody who lives here", "no visit at all":
+			want = "actor_guest_visit"
 		}
 		var refused *pgconn.PgError
 		if _, err := v.f.Pool.Exec(t.Context(), sql); !errors.As(err, &refused) || refused.ConstraintName != want {
@@ -262,5 +272,35 @@ func TestIntegration_Guest_StillKnownAfterARestart(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("visited %t: %v, want %q", visited, err, want)
 		}
+	}
+}
+
+// TestIntegration_GuestVisit_Migration: the down of LLM-1547 leaves the guests, without
+// what is known of their visit, and the up runs twice without harm. A guest without it loads.
+func TestIntegration_GuestVisit_Migration(t *testing.T) {
+	v := newAwayVillage(t)
+	id := v.do(sim.GuestArrives(guestArrival("John Ellis", awayJohn, firstTrip, 40), v.now)).(sim.ActorID)
+	v.save("with him")
+	dir, err := findMigrationsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"LLM-1547-guest-visit_down.sql", "LLM-1547-guest-visit_up.sql", "LLM-1547-guest-visit_up.sql"} {
+		sql, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.exec(string(sql))
+	}
+	v.start()
+	if a := v.w.Actors[id]; a == nil || a.Guest == nil || a.Guest.VillageName != "Andover" || a.Guest.Visit != (sim.GuestVisit{}) || a.Coins != 40 {
+		t.Errorf("he is %+v", a)
+	}
+	v.save("as he is")
+	v.do(sim.GuestLeaves(id, v.now))
+	v.do(sim.GuestArrives(guestArrival("John Ellis", awayJohn, secondTrip, 40), v.now))
+	v.restart("at the next visit")
+	if a := v.w.Actors[id]; a == nil || a.Guest.Visit.Count != 2 {
+		t.Errorf("at the next visit he is %+v", a)
 	}
 }

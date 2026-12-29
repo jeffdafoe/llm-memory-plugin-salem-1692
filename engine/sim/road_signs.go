@@ -98,7 +98,10 @@ func (w *World) signsTo(villageID string) []*VillageObject {
 
 // SignTo is the sign for a village that is nearest to from, or nil. World goroutine.
 func (w *World) SignTo(villageID string, from TilePos) *VillageObject {
-	signs := w.signsTo(villageID)
+	return nearestSign(w.signsTo(villageID), from)
+}
+
+func nearestSign(signs []*VillageObject, from TilePos) *VillageObject {
 	if len(signs) == 0 {
 		return nil
 	}
