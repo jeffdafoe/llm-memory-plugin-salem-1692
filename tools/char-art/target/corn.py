@@ -301,9 +301,40 @@ SNOW = ("8d9eae", "c9d4de", "e2e9ef", "f8fbfd")
 CRIB = 47                      # half of its width
 
 
+def _big_cob(f, x, y, way, tone=GRAIN, clip=None):
+    """As large as the one that an animal drops, so that one knows it again."""
+    ear = _stroke([(x - 4 * way, y + 1.5, 2.8), (x + 2 * way, y, 2.7), (x + 6 * way, y - 1.4, 1.9), (x + 9 * way, y - 2.4, 0.7)])
+    husk = _stroke([(x - 5 * way, y + 1, 2), (x - 9 * way, y - 1.5, 0.7)]) | _stroke([(x - 5 * way, y + 2.5, 1.7), (x - 9 * way, y + 4, 0.6)])
+    own = {}
+    for q in ear:
+        own[q] = tone[0] if _edge(ear, q) else tone[3] if (q[0] + q[1]) % 3 == 0 else tone[2] if q[1] <= y + 1 else tone[1]
+    for q in husk:
+        own[q] = HUSK[0] if _edge(husk, q) else HUSK[2] if q[1] < y + 1 else HUSK[1]
+    for q, c in own.items():
+        if clip is None or q in clip:
+            f[q] = c
+
+
+RED = ("4a1410", "8a2c20", "b04030", "d8745a")
+
+
+def _braid(f, x, y, n):
+    """Cobs plaited together by their husks and hung up to dry."""
+    for k in range(3):
+        f[(x, y - 1 + k)] = HUSK[0]
+    for k in range(n):
+        for way in (-1, 1):
+            ear = _stroke([(x + way, y + 3 + k * 5, 1.7), (x + way * 4, y + 7 + k * 5, 1.5)])
+            tone = RED if (k + x // 7) % 3 == 1 and way > 0 else GRAIN
+            for q in ear:
+                f[q] = tone[0] if _edge(ear, q) else tone[3] if (q[0] + q[1]) % 3 == 0 else tone[2]
+        f[(x, y + 3 + k * 5)] = f[(x, y + 4 + k * 5)] = HUSK[2]
+
+
 def crib(full=4, snow=True, jolt=0):
-    """Moses's crib from the front, on stones, so that no mouse gets in: that is the plan.
-    full: 0 empty to 4, up to the roof. jolt: px that it shakes."""
+    """Moses's crib, open in front, so that one sees at once what is in it. It stands on
+    stones, so that no mouse gets in: that is the plan. full: 0 empty to 4, heaped up; each
+    step also takes a braid from the eaves. jolt: px that it shakes."""
     f, c = {}, MID
     for x in (c - 36, c, c + 36):                            # a post, and a flat stone on it
         for a in range(-2, 3):
@@ -313,53 +344,59 @@ def crib(full=4, snow=True, jolt=0):
         for q in cap:
             f[q] = "34343a" if _edge(cap, q) else "8c8c92" if q[1] < 54 else "6c6c74"
     up = {}
-    inside = {(x, y) for y in range(14, 53) for x in range(c - 42 - (52 - y) // 9, c + 44 + (52 - y) // 9)}
-    for q in inside:
-        up[q] = "1c120c"
-    top = 52 - round(full * 8.6)
-    for row, y in enumerate(range(50, top, -5)):             # the cobs, lying as they were thrown
-        for i, x in enumerate(range(c - 42 + row % 2 * 5, c + 44, 9)):
-            way = 1 if (i * 7 + row * 3) % 3 else -1
-            ear = _stroke([(x - 3 * way, y + 1, 1.9), (x + 4 * way, y - 1, 1.6)])
-            tone = GRAIN if (i * 5 + row * 7) % 6 else ("4a1410", "8a2c20", "b04030", "d06a4c")       # some are red
-            for q in ear:
-                if q in inside:
-                    up[q] = tone[0] if _edge(ear, q) else tone[3] if (q[0] + q[1]) % 3 == 0 else tone[2] if q[1] <= y else tone[1]
-    for i, x in enumerate(range(c - 44, c + 46, 8)):         # upright slats, with air between them
-        lean = (x - c) / 44 * 4
-        for y in range(13, 54):
-            at = round(x + lean * (53 - y) / 40)
+    inside = {(x, y) for y in range(8, 53) for x in range(c - 43, c + 44)}
+    for x, y in inside:                                      # the back wall, in the dark
+        up[(x, y)] = "1c120c" if (x - c) % 9 else "2c1e14"
+    if full:                                                 # a heap, highest in the middle
+        top = 50 - full * 7
+        rows = [y for y in range(top, 54, 5)]
+        for r, y in enumerate(rows):
+            for i, x in enumerate(range(c - 46 + r % 2 * 7, c + 50, 14)):
+                fall = round(abs(x - c) / 44 * (3 + full * 2)) if r < 3 else 0
+                _big_cob(up, x, y + fall, 1 if (i + r) % 2 else -1, RED if (i * 3 + r * 5) % 8 == 0 else GRAIN, inside)
+    else:
+        for x in range(c - 40, c + 41, 11):                  # husks, and a mouse's worth of grain
+            for k in range(4):
+                up[(x + k, 48 + (x + k) % 2)] = HUSK[1 + k % 2]
+            up[(x + 6, 49)] = GRAIN[2]
+    for x in (c - 45, c + 42):                               # the corner posts
+        for y in range(6, 54):
             for a in range(4):
-                up[(at + a, y)] = BOARD[0] if a == 3 else BOARD[4] if a == 0 and (y + i) % 7 else BOARD[2 + (i * 3 + y // 11) % 2]
-    for y0 in (33, 50):                                      # and two rails
-        for x in range(c - 45, c + 48):
+                up[(x + a, y)] = BOARD[0] if a == 3 or a == 0 and x < c or a == 0 else BOARD[4] if a == 1 else BOARD[3]
+    for y0 in (43, 49):                                      # two boards hold the heap in
+        for x in range(c - 46, c + 47):
             for a in range(4):
-                up[(x, y0 + a)] = BOARD[0] if a == 3 or x in (c - 45, c + 47) else BOARD[3] if a == 0 else BOARD[2]
-        for x in range(c - 42, c + 46, 16):
+                up[(x, y0 + a)] = BOARD[0] if a == 3 or x in (c - 46, c + 46) else BOARD[4] if a == 0 and x % 13 else BOARD[2 + (x // 23 + y0) % 2]
+        for x in range(c - 43, c + 46, 43):
             up[(x, y0 + 1)] = BOARD[0]
     roof = set()
-    for y in range(-13, 18):
-        half = CRIB - 13 + (y + 13) * 0.62
+    for y in range(-19, 7):
+        half = CRIB - 13 + (y + 19) * 0.72
         roof |= {(x, y) for x in range(round(c - half), round(c + half) + 1)}
-    roof |= {(x, 18 + (x * 5 % 7) // 3) for x in range(c - 51, c + 52)} | {(x, 18) for x in range(c - 51, c + 52)}
+    roof |= {(x, 7 + (x * 5 % 7) // 3) for x in range(c - 52, c + 53)} | {(x, 7) for x in range(c - 52, c + 53)}
     for x, y in roof:
-        k = (x * 11 + (y + 13) // 5 * 7) % 9
-        tone = 1 if (y + 13) % 5 == 4 and k < 6 else 3 if k < 3 else 2
-        up[(x, y)] = THATCH[0] if _edge(roof, (x, y)) else THATCH[min(4, tone + (y < -9))]
+        k = (x * 11 + (y + 19) // 5 * 7) % 9
+        tone = 1 if (y + 19) % 5 == 4 and k < 6 else 3 if k < 3 else 2
+        up[(x, y)] = THATCH[0] if _edge(roof, (x, y)) else THATCH[min(4, tone + (y < -15))]
     if snow:
-        for x in range(c - 51, c + 52):
-            ys = [y for a, y in roof if a == x]
-            y0 = min(ys)
-            deep = 11 + round(3 * math.sin(x * 0.31) + 2 * math.sin(x * 0.83 + 1))
-            for y in range(y0 - 2, y0 + (deep if abs(x - c) < 35 else 5 + x % 3)):
-                last = y >= y0 + (deep if abs(x - c) < 35 else 5 + x % 3) - 2
-                up[(x, y)] = SNOW[0] if y == y0 - 2 else SNOW[1] if last else SNOW[3] if y < y0 + 5 else SNOW[2]
-        for x in range(c - 48, c + 49, 13):                  # icicles
-            for i in range(3 + x % 4):
-                up[(x, 20 + i)] = SNOW[2] if i % 2 else SNOW[1]
+        for x in range(c - 52, c + 53):
+            y0 = min(y for a, y in roof if a == x)
+            deep = 10 + round(3 * math.sin(x * 0.31) + 2 * math.sin(x * 0.83 + 1)) if abs(x - c) < 35 else 5 + x % 3
+            for y in range(y0 - 2, y0 + deep):
+                up[(x, y)] = SNOW[0] if y == y0 - 2 else SNOW[1] if y >= y0 + deep - 2 else SNOW[3] if y < y0 + 5 else SNOW[2]
         for x in (c - 36, c, c + 36):
             for a in range(-5, 6):
                 f[(x + a, 63)] = f[(x + a, 62 + (abs(a) > 3))] = SNOW[2]
+    for i, x in enumerate((c - 34, c + 34, c - 20, c + 20)):  # the braids; the outer ones go last
+        if i < full:
+            _braid(up, x, 9, 3)
+    board = {(x, y) for x in range(c - 13, c + 14) for y in range(-4, 13)}       # Moses painted it himself
+    for x, y in board:
+        up[(x, y)] = BOARD[0] if _edge(board, (x, y)) else "e8dcc0" if (x * 3 + y * 7) % 19 else "cdbd98"
+    for (x, y), tone in cob().items():                       # the one that the animals drop
+        up[(x - 2, y - 51)] = tone
+    for x in (c - 10, c + 10):
+        up[(x, -2)] = BOARD[0]
     for (x, y), tone in up.items():
         f[(x + jolt, y)] = tone
     if full < 2:                                             # what fell out on the way
