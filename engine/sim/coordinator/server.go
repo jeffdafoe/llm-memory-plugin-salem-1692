@@ -14,6 +14,7 @@
 //   - wishes.go: the list of the villages, and the roads that their signs make.
 //   - maps.go, umbilical_maps.go: the last map of each village.
 //   - requests.go, reach.go: villages that ask to join, and whether a village is at its address.
+//   - own.go: the village on the same server, whose admins decide about these in the game.
 //   - local.go: what the commands on the server ask of the running service.
 //
 // Its owner may read what goes through it, but it writes no message down, neither in the
@@ -115,6 +116,11 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 		defer close(reaching)
 		s.keepReaching(ctx)
 	}()
+	deciding := make(chan struct{})
+	go func() {
+		defer close(deciding)
+		s.keepDeciding(ctx)
+	}()
 	local := make(chan struct{})
 	go func() {
 		defer close(local)
@@ -154,6 +160,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	<-wishes
 	<-maps
 	<-reaching
+	<-deciding
 	<-local
 	// With the ends of the connections. It waits only as long as one write may take.
 	_ = s.hub.writeDiary(context.Background(), s.store.pool)
@@ -430,6 +437,7 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, in login) (*lin
 	h.seen(l)
 	h.judge(l) // the other villages may be others than at the check
 	h.wantMap(v)
+	h.tellOwn()
 	return l, nil
 }
 
@@ -481,6 +489,12 @@ func (s *Server) readLoop(l *link) (websocket.StatusCode, error) {
 			cost = max(cost, s.hub.limits.reportCost)
 			s.hub.wished(l, parsed)
 			continue
+		case wire.Decide:
+			cost = max(cost, s.hub.limits.reportCost)
+			if err := s.hub.decides(l, parsed); err != nil {
+				return websocket.StatusPolicyViolation, err
+			}
+			continue
 		case wire.Send:
 			m = parsed
 		}
@@ -515,8 +529,8 @@ var (
 	sessionShape = regexp.MustCompile(`^[0-9a-f]{16}$`)
 )
 
-// parseFrame reads a frame of a village: a wire.Reported, a wire.Answer, a wire.Wishes, or
-// else a wire.Send. The errors do not repeat what was sent.
+// parseFrame reads a frame of a village: a wire.Reported, a wire.Answer, a wire.Wishes, a
+// wire.Decide, or else a wire.Send. The errors do not repeat what was sent.
 func parseFrame(kind websocket.MessageType, frame []byte) (any, error) {
 	if kind != websocket.MessageText || !utf8.Valid(frame) {
 		return nil, errors.New("a frame must be text")
@@ -534,6 +548,9 @@ func parseFrame(kind websocket.MessageType, frame []byte) (any, error) {
 	isJSON := json.Unmarshal(frame, &is) == nil
 	if isJSON && is.Type == wire.TypeWishes {
 		return parseWishes(frame)
+	}
+	if isJSON && is.Type == wire.TypeDecide {
+		return parseDecide(frame)
 	}
 	if isJSON && is.Type == wire.TypeAnswer {
 		var a wire.Answer

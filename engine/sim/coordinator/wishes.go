@@ -170,8 +170,7 @@ type wishing struct {
 type told struct {
 	newVillages bool           // the list must be looked at again
 	villages    *wire.Villages // the one that was written last
-	villagesAt  time.Time
-	later       bool // a timer wakes the writer
+	villagePace pace
 }
 
 // installWishes is a part of install.
@@ -205,19 +204,7 @@ func (h *hub) tellVillages() {
 // next one waits for a while, so that a village that comes and goes all the time does not
 // keep the others busy.
 func (h *hub) villagesFor(l *link) *wire.Villages {
-	if !l.newVillages {
-		return nil
-	}
-	if wait := h.limits.villages - time.Since(l.villagesAt); l.villages != nil && wait > 0 {
-		if !l.later {
-			l.later = true
-			time.AfterFunc(wait, func() {
-				h.mu.Lock()
-				defer h.mu.Unlock()
-				l.later = false
-				l.poke()
-			})
-		}
+	if !l.newVillages || !h.mayGo(l, &l.villagePace, h.limits.villages) {
 		return nil
 	}
 	l.newVillages = false
@@ -235,7 +222,7 @@ func (h *hub) villagesFor(l *link) *wire.Villages {
 	if reflect.DeepEqual(l.villages, list) {
 		return nil
 	}
-	l.villages, l.villagesAt = list, time.Now()
+	l.villages, l.villagePace.last = list, time.Now()
 	return list
 }
 

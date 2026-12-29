@@ -203,6 +203,7 @@ func (s *Server) keepReaching(ctx context.Context) {
 		}
 		h.mu.Lock()
 		job.took(problem, h.diary.now())
+		h.tellOwn() // the owner may see one more request now
 		h.mu.Unlock()
 	}
 }

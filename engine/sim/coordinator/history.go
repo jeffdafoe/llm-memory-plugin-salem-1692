@@ -15,6 +15,9 @@ import (
 type Actor struct {
 	Name    string
 	Address string // where a request came from, "" for a command
+	// own is the village whose admin this is, or nil. It must still be the coordinator's own when
+	// the change is stored (stillOwn).
+	own *VillageRow
 }
 
 // As returns the same store, with changes made by somebody else.
