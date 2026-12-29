@@ -64,7 +64,7 @@ func (s *landStore) Save(_ context.Context, t *sim.Terrain, _ string) error {
 
 func (s *landStore) Grow(_ context.Context, before, grown *sim.Terrain, by string) error {
 	return s.write("grow", func() {
-		s.growths = append(s.growths, sim.LandGrowth{ID: int64(len(s.growths) + 1), At: time.Now().UTC(), By: by, Before: before})
+		s.growths = append(s.growths, sim.LandGrowth{ID: int64(len(s.growths) + 1), At: time.Now().In(time.FixedZone("", -5*3600)), By: by, Before: before})
 		s.land = grown
 	})
 }

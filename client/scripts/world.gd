@@ -3012,7 +3012,7 @@ func get_dusk_minute() -> int:
 ## camera. Used by the initial load and by the zoom_settings_changed WS
 ## event when an admin retunes the values.
 func apply_zoom_floor_from_config(cfg: Dictionary) -> void:
-    var key: String = "zoom_min_admin" if Auth.can_edit else "zoom_min_regular"
+    var key: String = "zoom_min_admin" if Auth.may_edit() else "zoom_min_regular"
     var value = cfg.get(key, null)
     if value == null:
         return

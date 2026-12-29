@@ -62,6 +62,7 @@ var _count_field: LineEdit = null
 var _grow_said: Label = null
 var _grow_sign: Label = null
 var _grow_go: Button = null
+var _grow_close: Button = null
 var _count_buttons: Array[Button] = []
 
 var _back_box: VBoxContainer = null
@@ -90,7 +91,7 @@ func _ready() -> void:
 
 ## Terrain mode is left: no form is open when it is entered again.
 func reset() -> void:
-    _size_said.text = ""
+    _say("")
     _show_form("")
 
 
@@ -145,6 +146,7 @@ func _build_size() -> void:
     _header(_size_box, "SIZE OF THE LAND")
     _size_label = _text(_size_box, panel.COLOR_TEXT)
     _size_said = _text(_size_box, COLOR_WARN)
+    _size_said.visible = false
     _grow_button = _button(_size_box, "Make it bigger…", _open.bind("grow"))
     _back_button = _button(_size_box, "Take back the last growth…", _open.bind("back"))
 
@@ -197,8 +199,9 @@ func _build_grow() -> void:
 
     _grow_said = _text(_grow_box, panel.COLOR_TEXT)
     _grow_sign = _text(_grow_box, COLOR_WARN)
+    _grow_sign.visible = false
     _grow_go = _main_button(_grow_box, _grow)
-    _button(_grow_box, "Back", _show_form.bind(""))
+    _grow_close = _button(_grow_box, "Back", _show_form.bind(""))
 
 func _side_button(box: Control, side: String) -> void:
     var button := _button(box, side.capitalize(), func() -> void:
@@ -237,6 +240,8 @@ func _show_form(form: String) -> void:
     _back_box.visible = form == "back"
     if (was == "") != (form == ""):
         form_opened.emit(form != "")
+    for button in [_grow_close, _back_close]:
+        button.disabled = false
     _show_size()
 
 func _show_size() -> void:
@@ -245,6 +250,10 @@ func _show_size() -> void:
     _size_label.text = _tiles(world.map_width, world.map_height) + " tiles"
     for button in [_grow_button, _back_button]:
         button.disabled = _busy or world.terrain_saver == null or not world.terrain_saver.loaded
+
+func _say(text: String) -> void:
+    _size_said.text = text
+    _size_said.visible = text != ""
 
 func _tiles(w: int, h: int) -> String:
     return "%d x %d" % [w, h]
@@ -264,7 +273,7 @@ func _on_land_here() -> void:
 func _open(form: String) -> void:
     if _busy:
         return
-    _size_said.text = ""
+    _say("")
     _base = null
     _show_form(form)
     if form == "grow":
@@ -329,6 +338,8 @@ func _change(form: String, timeout: float, done: String) -> void:
     for button in [_grow_go, _back_go]:
         button.disabled = true
         button.text = "One moment…"
+    for button in [_grow_close, _back_close]:
+        button.disabled = true
     _show_size()
     if not await world.terrain_saver.settle() or not world.terrain_saver.loaded:
         _busy = false
@@ -338,11 +349,13 @@ func _change(form: String, timeout: float, done: String) -> void:
     var answer: Dictionary = await _send(form, false, timeout)
     _busy = false
     if answer["ok"]:
-        # Nobody paints on the old land until the new one is here.
-        world.terrain_saver.loaded = false
-        world.reload_terrain()
+        # Nobody paints on the old land until the new one is here. The news of it can have
+        # come before this answer, and then it is here already.
+        if world.terrain_saver.version != str(answer["body"].get("version", "")):
+            world.terrain_saver.loaded = false
+            world.reload_terrain()
         _show_form("")
-        _size_said.text = done
+        _say(done)
         var land: Dictionary = answer["body"]["land"]
         _size_label.text = _tiles(int(land["w"]), int(land["h"])) + " tiles"
         return
@@ -354,14 +367,14 @@ func _change(form: String, timeout: float, done: String) -> void:
     world.reload_terrain()
     if answer["code"] == "changed":
         _show_form("")
-        _size_said.text = "The land was changed by somebody else in this moment, so nothing was done. Look again."
+        _say("The land was changed by somebody else in this moment, so nothing was done. Look again.")
         return
     _show_form("")
-    _size_said.text = _refusal(answer)
+    _say(_refusal(answer))
 
 func _not_saved() -> void:
     _show_form("")
-    _size_said.text = "Your painting is not saved yet, so the land stays as it is. Try again in a moment."
+    _say("Your painting is not saved yet, so the land stays as it is. Try again in a moment.")
 
 ## One request. "ok", the "code" of a refusal, and the "body".
 func _send(form: String, dry: bool, timeout: float) -> Dictionary:
@@ -405,9 +418,10 @@ func _lines(count: int, word := "") -> String:
         word = _lines_word()
     return "%d %s" % [count, word if count != 1 else word.trim_suffix("s")]
 
-func _say_grow(text: String) -> void:
+func _say_grow(text: String, sign := "") -> void:
     _grow_said.text = text
-    _grow_sign.text = ""
+    _grow_sign.text = sign
+    _grow_sign.visible = sign != ""
 
 func _show_grow(answer: Dictionary) -> void:
     if not answer["ok"]:
@@ -416,8 +430,8 @@ func _show_grow(answer: Dictionary) -> void:
     var body: Dictionary = answer["body"]
     var land: Dictionary = body["land"]
     var edge: Array = body.get("edge", [])
-    _say_grow("%s becomes %s tiles. %s" % [_tiles(world.map_width, world.map_height), _tiles(int(land["w"]), int(land["h"])), _goes_on(edge)])
-    _grow_sign.text = _signs(body.get("signs", []))
+    _say_grow("%s becomes %s tiles. %s" % [_tiles(world.map_width, world.map_height), _tiles(int(land["w"]), int(land["h"])), _goes_on(edge)],
+        _signs(body.get("signs", [])))
     _map.texture = ImageTexture.create_from_image(_grown_map(edge))
     _grow_go.text = "Add %s in the %s" % [_lines(_count()), _side]
     _grow_go.disabled = false
@@ -484,6 +498,7 @@ func _show_back(said: String, way: String, note: String, again: bool, go: String
     _back_go.text = go
     _back_go.disabled = false
     _back_close.text = "Back" if again else "Keep it"
+    _back_close.disabled = false
 
 func _in_the_way(one: Dictionary) -> String:
     var name := str(one.get("name", ""))

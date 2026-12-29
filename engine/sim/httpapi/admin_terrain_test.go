@@ -94,6 +94,10 @@ func TestAdminTerrain(t *testing.T) {
 		t.Errorf("in the way: %v", way)
 	}
 	stand(sim.TilePos{X: 9, Y: 3}, sim.TilePos{X: 3, Y: 3})
+	// The database gives the time in its own zone, and the client reads it as UTC.
+	if at := fmt.Sprint(post("/undo-grow", strings.Replace(undo, "}", `,"dry_run":true}`, 1), http.StatusOK)["grown_at"]); !strings.HasSuffix(at, "Z") {
+		t.Errorf("grown at %s", at)
+	}
 	if out := post("/undo-grow", undo, http.StatusOK); out["version"] != before.Version || out["grown_by"] != "op" || read().Version != before.Version {
 		t.Errorf("taken back: %v", out)
 	}

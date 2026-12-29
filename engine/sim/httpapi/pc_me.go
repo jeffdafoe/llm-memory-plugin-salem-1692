@@ -64,12 +64,16 @@ const (
 // VillageApi.tile_to_world), NOT v1's pixel floats.
 type pcMeResponse struct {
 	LoginUsername string `json:"login_username"`
-	// CanEdit gates the client's editor + config tools. It mirrors the
-	// operator capability (plugins/administer) — the same gate requireOperator
-	// uses for the umbilical. The Godot client reads this on token-verify
-	// (auth.gd) to show/hide the edit UI; it is identity-level, so it's set
-	// whether or not the caller has a PC yet.
+	// CanEdit gates the client's operator tools (the Village tab, the alarms). It
+	// mirrors the operator capability (plugins/administer) — the same gate
+	// requireOperator uses for the umbilical. The Godot client reads this on
+	// token-verify (auth.gd); it is identity-level, so it's set whether or not
+	// the caller has a PC yet.
 	CanEdit bool `json:"can_edit"`
+	// Admin: the caller is an admin of this village, whom requireAdmin lets change it
+	// (LLM-1618). The client shows the editor and the config to him too: the owner of a
+	// village need not be an operator.
+	Admin bool `json:"admin"`
 	// NightWatch lets the client show the way into the night watch (LLM-1622). Set by the
 	// login name, with or without a PC, and left out for everybody else.
 	NightWatch bool `json:"night_watch,omitempty"`
@@ -274,6 +278,7 @@ func (s *Server) handlePCMe(w http.ResponseWriter, r *http.Request) {
 	resp := pcMeResponse{
 		LoginUsername: user.Username,
 		CanEdit:       hasPermission(user, permResourcePlugins, permActionAdminister),
+		Admin:         publishedAdmin(snap, user.Username),
 		NightWatch:    sim.MayPlayNightWatch(snap.NightWatchPlayers, user.Username),
 		HuddleMembers: []pcHuddleMember{},
 		Inventory:     []pcInventoryEntry{},

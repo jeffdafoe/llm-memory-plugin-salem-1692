@@ -319,7 +319,7 @@ func (s *Server) handleLandUndoGrow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := landUndoGrowResponse{DryRun: req.DryRun, Version: now.Version(), Land: areaToWire(small.Area),
-		GrownAt: growth.At, GrownBy: growth.By, Painted: painted}
+		GrownAt: growth.At.UTC(), GrownBy: growth.By, Painted: painted}
 
 	step := sim.CheckTakeBack(small.Area)
 	if !req.DryRun {

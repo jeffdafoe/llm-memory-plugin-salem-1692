@@ -108,6 +108,7 @@ func _on_answer(result: int, code: int, body: PackedByteArray, sent: int) -> voi
             engine_version = answer["version"]
     if code == 200 and engine_version != null:
         version = engine_version
+        loaded = true # this very land is the engine's now
         _unanswered.clear()
         _saved_edits = sent
         if unsaved():

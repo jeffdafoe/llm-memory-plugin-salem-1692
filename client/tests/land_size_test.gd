@@ -23,6 +23,7 @@ const TESTS := [
     "_test_refusals",
     "_test_somebody_else_changes_the_land",
     "_test_left_while_it_grows",
+    "_test_the_news_comes_first",
     "_test_an_older_answer",
     "_test_what_was_growth",
 ]
@@ -211,7 +212,7 @@ func _test_look_grow_and_take_back() -> void:
     _asked = []
     _answers = [_land(-4, -12, 20, 16, {"version": "v2", "dry_run": false}), _load("v2", Vector2i(-4, -12), 20, 16)]
     _size._grow_go.pressed.emit()
-    _check("nobody presses twice", [_size._grow_go.disabled, _size._grow_button.disabled], [true, true])
+    _check("nobody presses twice", [_size._grow_go.disabled, _size._grow_button.disabled, _size._grow_close.disabled], [true, true, true])
     _size._grow()
     await _until("the new land", func(): return _saver.version == "v2")
     _check("the requests", _asked_for(), [LOOK, LOAD])
@@ -243,6 +244,7 @@ func _test_look_grow_and_take_back() -> void:
     await _until("the road", func(): return not _saver.unsaved())
     _asked = []
     await _look(_size._back_button, [_land(-4, -6, 20, 10, {"grown_at": "2026-12-29T20:20:00Z", "grown_by": "owner"})])
+    _check("one can go back", _size._back_close.disabled, false)
     _check("the look back", _asked, [[BACK, {"base": "v3", "dry_run": true}]])
     var said: String = _size._back_said.text
     _check("what goes: %s" % said, [said.begins_with("6 rows in the north were added by owner on "), said.ends_with(" 20 x 16 becomes 20 x 10 tiles again.")], [true, true])
@@ -400,6 +402,7 @@ func _test_take_back_refused() -> void:
     _size._back_go.pressed.emit()
     await _until("the refusal", func(): return _size._back_go.text == "Look again")
     _check("only looks and one try", _asked.map(func(a): return a[1]["dry_run"]), [true, true, false])
+    _check("one can go back", [_size._back_close.text, _size._back_close.disabled], ["Back", false])
     _check("the list is there", [_size._back_way.visible, _size._form, _saver.loaded], [true, "back", true])
     # A whole wood.
     var many: Array = []
@@ -477,6 +480,28 @@ func _test_left_while_it_grows() -> void:
     await _until("the new land", func(): return _saver.version == "v2")
     _check("the buttons work again", _size._grow_button.disabled, false)
     _completed["_test_left_while_it_grows"] = true
+
+
+## Taking back saves the whole village, and the news of the smaller land is faster. The owner
+## has left the form and paints on it already.
+func _test_the_news_comes_first() -> void:
+    await _look(_size._back_button, [_land(-4, -1, 20, 5)])
+    _size._back_go.pressed.emit()
+    await _until("it is sent", func(): return not _peers.is_empty())
+    _panel.exit_terrain_mode()
+    _panel._on_terrain_pressed()
+    _saver.version = "small" # what event_client.gd and the load do
+    _world.set_terrain_bytes(_ground(20, 5), 20, 5, Vector2i(-4, -1))
+    _world.paint_terrain(5, 0, 5)
+    _asked = []
+    _answers = [_land(-4, -1, 20, 5, {"version": "small", "dry_run": false})]
+    await _until("the answer", func(): return not _size._busy)
+    _check("no second load", [_asked_for(), _saver.loaded], [[BACK], true])
+    _answers = [[200, "{\"version\":\"v9\"}"]]
+    _saver.save()
+    await _until("the stroke", func(): return not _saver.unsaved())
+    _check("saved on the smaller land", _asked[1][1]["base"], "small")
+    _completed["_test_the_news_comes_first"] = true
 
 
 ## The admin chooses another side before the answer for the first one is here.
