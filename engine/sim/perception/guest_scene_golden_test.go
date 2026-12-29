@@ -128,7 +128,7 @@ func TestGuestScene_SinceWhenAndUntilWhen(t *testing.T) {
 		going bool
 	}{
 		{"one night", onDay(29, 16, 0), " today to see the place and hear its news, and you mean to go home tomorrow morning.", false},
-		{"one night", onDay(30, 2, 0), " today to see the place and hear its news, and you mean to go home tomorrow morning.", false},
+		{"one night", onDay(30, 2, 0), " yesterday to see the place and hear its news, and you mean to go home as soon as it is light.", false},
 		{"one night", onDay(30, 7, 0), " yesterday to see the place and hear its news, and this is the morning you mean to go home.", true},
 		{"one night", onDay(30, 11, 59), ", and this is the morning you mean to go home.", true},
 		{"one night", onDay(30, 12, 0), ", and you meant to be on your way home before now.", true},

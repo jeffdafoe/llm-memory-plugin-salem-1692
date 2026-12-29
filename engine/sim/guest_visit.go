@@ -53,7 +53,7 @@ func guestShopName(name string) string {
 	return name
 }
 
-// guestLeavesOn is daybreak after so many nights. The day begins at midnight here, so
+// guestLeavesOn is daybreak after so many nights, counted from the date on which he comes. So
 // somebody who comes in the small hours stays that day too.
 func guestLeavesOn(w *World, now time.Time, nights int) time.Time {
 	dawn, _, ok := worldDawnDuskMinutes(w)
@@ -94,12 +94,21 @@ func GuestAtRoadHome(w *World, a *Actor) bool {
 	if _, sign := RoadHome(w.VillageObjects, a.Guest, a.Pos); sign != nil {
 		return a.Pos.Chebyshev(sign.Pos.Tile()) <= guestSignReach
 	}
+	return isRoadOut(w, a.Pos)
+}
+
+// isRoadOut reports whether a tile is road at the edge of the map, as walkRoadHome picks one
+// (pickEdgeTileReaching).
+func isRoadOut(w *World, p TilePos) bool {
 	if !w.Terrain.Whole() {
 		return false
 	}
+	b, ok := w.Terrain.At(p.X, p.Y)
+	if !ok || b != TerrainDirt && b != TerrainCobblestone {
+		return false
+	}
 	land := w.Terrain.Area
-	fromEdge := min(a.Pos.X-land.X, a.Pos.Y-land.Y, land.X+land.W-1-a.Pos.X, land.Y+land.H-1-a.Pos.Y)
-	return fromEdge < VisitorEdgeScanMaxDepth
+	return min(p.X-land.X, p.Y-land.Y, land.X+land.W-1-p.X, land.Y+land.H-1-p.Y) < VisitorEdgeScanMaxDepth
 }
 
 // guestSignReach is how near to the sign he has to be. People stand on the 8 tiles around a
@@ -115,7 +124,7 @@ func walkRoadHome(w *World, a *Actor, spokenAs string, now time.Time) (any, erro
 		return MoveActorResult{}, TerminalNoOpError{Msg: fmt.Sprintf(
 			"you are already at %q — you're right where you meant to be; nothing more to do here.", spokenAs)}
 	}
-	if a.MoveIntent != nil && a.MoveIntent.Destination.Kind == MoveDestinationPosition {
+	if m := a.MoveIntent; m != nil && m.Destination.Kind == MoveDestinationPosition && m.Destination.Position != nil && isRoadOut(w, *m.Destination.Position) {
 		return MoveActorResult{}, TerminalNoOpError{Msg: fmt.Sprintf(
 			"you are already on your way to %q — keep walking; you'll arrive shortly.", spokenAs)}
 	}
@@ -164,20 +173,26 @@ func answerFromAfar(w *World, a *Actor, name string, now time.Time) (res any, ma
 }
 
 // MoveToShownDestination is MoveToDestination for a guest. shown is all that he has read in
-// this turn. An id that is not in it can only be from his memory of his own village, where
-// the General Store has the same id as ours: in a trial he went "to his store" that way. A
-// name is no such trap, because he reads the names of the places here.
+// this turn. An id that is not in it as a destination can only be from his memory of his own
+// village, where the General Store has the same id as ours: in a trial he went "to his store"
+// that way. A name is no such trap, because he reads the names of the places here.
 func MoveToShownDestination(actorID ActorID, destination, shown string, shownObjects []VillageObjectID, remembered RememberedPlaces, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		target := strings.TrimSpace(destination)
 		a := w.Actors[actorID]
 		_, structure := w.Structures[StructureID(target)]
 		_, object := w.VillageObjects[VillageObjectID(target)]
-		if a != nil && a.Guest != nil && (structure || object) && !strings.Contains(shown, target) {
+		if a != nil && a.Guest != nil && (structure || object) && !shownAsDestination(shown, target) {
 			return MoveActorResult{}, noPlaceForGuest(w, a, target, now)
 		}
 		return MoveToDestination(actorID, destination, shownObjects, remembered, now).Fn(w)
 	}}
+}
+
+// shownAsDestination reports whether a text offers this id as a place to walk to. Every cue of
+// the engine writes it as "(destination: ...)" or as "move_to with destination "..."".
+func shownAsDestination(text, id string) bool {
+	return strings.Contains(text, "destination: "+id) || strings.Contains(text, `destination "`+id+`"`)
 }
 
 // noPlaceForGuest is the answer to a guest who names a place that is not here.
@@ -300,7 +315,9 @@ func endJobOfGuest(w *World, a *Actor, o *LaborOffer, now time.Time) {
 		}
 		finalizeLaborTerminal(w, o, LaborTerminalStateFailedUnavailable, false, now)
 	case !o.StartsAt.IsZero():
-		// A promise for a later day: the other one is told that he has left.
+		// He had promised it for a later time, and may be on his way to it by now. The other
+		// one is told that he has left, as whenever a promised job is not begun
+		// (EvaluateLaborLedgerSweep).
 		role := LaborRoleWorker
 		if o.EmployerID == a.ID {
 			role = LaborRoleEmployer

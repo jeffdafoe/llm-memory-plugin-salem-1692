@@ -63,23 +63,14 @@ func buildGuestScene(snap *sim.Snapshot, a *sim.ActorSnapshot) *GuestSceneView {
 	return v
 }
 
-// guestDay numbers the days of the village. For people who are awake in the small hours it is
-// still the day before, so a day begins at dawn.
+// guestDay numbers the dates of the village, as guestLeavesOn counts them.
 func guestDay(snap *sim.Snapshot, at time.Time) int {
-	dawn := 6 * 60
-	if snap.DawnDuskMinuteOK {
-		dawn = snap.DawnMinute
-	}
 	loc := snap.VillageLocation
 	if loc == nil {
 		loc = time.UTC
 	}
 	local := at.In(loc)
-	day := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC).Unix() / (24 * 60 * 60)
-	if local.Hour()*60+local.Minute() < dawn {
-		day--
-	}
-	return int(day)
+	return int(time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC).Unix() / (24 * 60 * 60))
 }
 
 func guestCame(days int) string {
@@ -98,6 +89,8 @@ func guestLeaves(snap *sim.Snapshot, on time.Time) string {
 	switch {
 	case days < 0, days == 0 && noon:
 		return "and you meant to be on your way home before now"
+	case days == 0 && snap.PublishedAt.Before(on):
+		return "and you mean to go home as soon as it is light"
 	case days == 0:
 		return "and this is the morning you mean to go home"
 	case days == 1:

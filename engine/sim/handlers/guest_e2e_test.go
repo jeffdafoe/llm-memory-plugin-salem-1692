@@ -276,15 +276,21 @@ func TestGuest_WalksOnlyToAnIDThatHeWasShown(t *testing.T) {
 		"asked again, the refusal is no showing": {"josiah", []string{"the " + store, store}, false, "you know no place"},
 		"the name of the place here":             {"josiah", []string{"General Store"}, true, ""},
 		"somebody who lives here":                {"hannah", []string{store}, true, ""},
+		"an id that his prompt has":              {"josiah with a room to let", []string{store}, true, ""},
 	} {
 		w, _, josiah := bothJohns(t)
 		me := sim.ActorID("hannah")
-		if c.who == "josiah" {
+		if c.who != "hannah" {
 			me = josiah
 		}
 		if _, err := w.Send(sim.Command{Fn: func(w *sim.World) (any, error) {
 			w.Structures[store] = &sim.Structure{ID: store, DisplayName: "General Store"}
 			w.VillageObjects[store] = &sim.VillageObject{ID: store, AssetID: "bldg-asset", Pos: sim.WorldPos{X: 640, Y: 160}, Tags: []string{sim.TagBusiness}}
+			if c.who == "josiah with a room to let" { // then "## How you can rest" names it with its id
+				w.VillageObjects[store].Tags = append(w.VillageObjects[store].Tags, "lodging")
+				w.Actors["hannah"].WorkStructureID, w.Actors["hannah"].BusinessownerState = store, &sim.BusinessownerState{}
+				w.Structures[store].Rooms = []*sim.Room{{ID: 2, StructureID: store, Kind: sim.RoomKindPrivate, Name: "bedroom_1"}}
+			}
 			return nil, nil
 		}}); err != nil {
 			t.Fatal(err)

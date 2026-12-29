@@ -89,6 +89,7 @@ func TestGuestVisit_WhereHeWalks(t *testing.T) {
 	}{
 		"a place by its name":                    {says: "the General Store", goes: storeID},
 		"an id from home":                        {says: storeID, shown: "the Tavern, a short way off", reads: []string{`you know no place "store" in Beverly.`, `"Tavern"`, "is in Salem, and " + road}},
+		"an id that somebody only spoke of":      {says: storeID, shown: `John Ellis said: "the store"`, reads: []string{"you know no place"}},
 		"the id of a sign from home":             {says: "post1", reads: []string{"you know no place"}},
 		"an id that he was shown":                {says: storeID, shown: "General Store (destination: store)", goes: storeID},
 		"an id that is nowhere here":             {says: "019d79ef-aaaa", reads: []string{"you know no place", road}},
@@ -181,6 +182,30 @@ func TestGuestAtRoadHome(t *testing.T) {
 		t.Error("he only walks past the sign")
 	}
 	a.MoveIntent = nil
+	delete(w.VillageObjects, "post1")
+	land := w.Terrain.Area
+	edge := TilePos{X: land.X + 1, Y: 7}
+	for name, c := range map[string]struct {
+		at   TilePos
+		road bool
+		want bool
+	}{
+		"on a road at the edge":   {edge, true, true},
+		"on grass at the edge":    {edge, false, false},
+		"on a road in the middle": {TilePos{X: 5}, true, false},
+		"outside of the map":      {TilePos{X: land.X - 1, Y: 7}, false, false},
+	} {
+		if a.Pos = c.at; c.road {
+			w.Terrain.Data[(c.at.Y-land.Y)*land.W+c.at.X-land.X] = TerrainDirt
+		}
+		if GuestAtRoadHome(w, a) != c.want {
+			t.Errorf("without a sign, %s: %v", name, !c.want)
+		}
+		if c.road {
+			w.Terrain.Data[(c.at.Y-land.Y)*land.W+c.at.X-land.X] = TerrainLightGrass
+		}
+	}
+	a.Pos = TilePos{X: 21}
 	if GuestAtRoadHome(w, &Actor{Pos: a.Pos}) || GuestAtRoadHome(w, nil) {
 		t.Error("somebody who lives here is on his way home")
 	}
@@ -218,7 +243,8 @@ func TestPaceGuests(t *testing.T) {
 		if c.change != nil {
 			c.change(w, a)
 		}
-		if got := paceGuests(w, c.at); got != c.want {
+		// By the ticker's own command, so that nothing before it stops it.
+		if got := awayDo(t, w, TickVisitorCascade(VisitorTickInputs{Now: c.at})).(VisitorCascadeTelemetry).GuestsPaced; got != c.want {
 			t.Errorf("%s: he is woken %d times, want %d", name, got, c.want)
 		}
 		if c.want == 1 && (len(a.Warrants) != 1 || a.Warrants[0].Kind() != WarrantKindGuestPace) {
@@ -327,8 +353,13 @@ func TestGuestLeaves_ClosesWhatIsOpen(t *testing.T) {
 		"nothing":                      {func(*World, *Actor) {}, 40, 60, ""},
 		"flour that he paid for":       {func(w *World, me *Actor) { w.Orders[7] = order(me.ID, "john") }, 46, 54, ""},
 		"flour that John paid him for": {func(w *World, me *Actor) { w.Orders[7] = order("john", me.ID) }, 34, 66, ""},
-		"an order between others":      {func(w *World, _ *Actor) { w.Orders[7] = order("hannah", "john") }, 40, 60, ""},
-		"an offer of work":             {func(w *World, me *Actor) { w.LaborLedger[9] = job(LaborStatePending, "john", me.ID) }, 40, 60, LaborStateExpired},
+		"flour that Hannah buys for him": {func(w *World, me *Actor) {
+			o := order("hannah", "john")
+			o.ConsumerIDs = []ActorID{me.ID}
+			w.Orders[7] = o
+		}, 40, 54, ""},
+		"an order between others": {func(w *World, _ *Actor) { w.Orders[7] = order("hannah", "john") }, 40, 60, ""},
+		"an offer of work":        {func(w *World, me *Actor) { w.LaborLedger[9] = job(LaborStatePending, "john", me.ID) }, 40, 60, LaborStateExpired},
 		"John works for him, and is paid": {func(w *World, me *Actor) {
 			w.LaborLedger[9] = job(LaborStateWorking, "john", me.ID)
 			w.Actors["john"].State = StateLaboring
@@ -348,6 +379,11 @@ func TestGuestLeaves_ClosesWhatIsOpen(t *testing.T) {
 		"work that is promised for the morrow": {func(w *World, me *Actor) {
 			o := job(LaborStateBooked, me.ID, "john")
 			o.StartsAt = until
+			w.LaborLedger[9] = o
+		}, 40, 60, LaborStateFailedUnavailable},
+		"on his way to promised work": {func(w *World, me *Actor) {
+			o := job(LaborStateEnRoute, me.ID, "john")
+			o.StartsAt = awayNow
 			w.LaborLedger[9] = o
 		}, 40, 60, LaborStateFailedUnavailable},
 		"a job between others": {func(w *World, _ *Actor) { w.LaborLedger[9] = job(LaborStateBooked, "hannah", "john") }, 40, 60, LaborStateBooked},
@@ -384,7 +420,7 @@ func TestGuestLeaves_ClosesWhatIsOpen(t *testing.T) {
 		if o := w.LaborLedger[9]; o != nil && o.State != c.job {
 			t.Errorf("%s: the job is %s, want %s", name, o.State, c.job)
 		}
-		if o := w.Orders[7]; o != nil && (o.State == OrderStateReady) != (o.BuyerID == "hannah") {
+		if o := w.Orders[7]; o != nil && (o.State == OrderStateReady) != (name == "an order between others") {
 			t.Errorf("%s: the order is %s", name, o.State)
 		}
 		if john.LaborID != 0 || john.State == StateLaboring || me.LaborID != 0 {
@@ -394,7 +430,7 @@ func TestGuestLeaves_ClosesWhatIsOpen(t *testing.T) {
 			t.Errorf("%s: the debts are %v, want only Hannah's", name, w.WageDebts)
 		}
 		want := []string{"gone"}
-		if strings.Contains(name, "morrow") {
+		if strings.Contains(name, "promised") {
 			want = []string{"party_gone worker", "gone"}
 		}
 		if !slices.Equal(told, want) {
