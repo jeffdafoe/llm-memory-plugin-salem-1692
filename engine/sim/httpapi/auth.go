@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"golang.org/x/sync/singleflight"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
 
 // auth.go — authentication for the client read surface. Every read (REST + the
@@ -178,6 +180,12 @@ func (v *TokenVerifier) ask(token string) VerifyResult {
 		return VerifyResult{Reason: "service"}
 	}
 	if !out.Valid {
+		return VerifyResult{Reason: "invalid"}
+	}
+	// "jeff@salem" is a player of another village, who comes in by a door code and never with
+	// a session of llm-memory (LLM-1552). No account can have such a name; if one ever did, it
+	// would act as that guest.
+	if sim.IsGuestLogin(out.Agent) {
 		return VerifyResult{Reason: "invalid"}
 	}
 	if !containsRealm(out.Realms, authRealm) {

@@ -566,8 +566,9 @@ func storyPlayer(w *World, id ActorID) *Actor {
 	return nil
 }
 
+// hasStory: a player who is a guest has his story at home (LLM-1552).
 func hasStory(a *Actor) bool {
-	return a != nil && a.Kind == KindPC && a.LoginUsername != ""
+	return a != nil && a.Kind == KindPC && a.LoginUsername != "" && a.Guest == nil
 }
 
 // storyStateHolds reports whether the world already shows m done for actor.
@@ -782,7 +783,7 @@ func sortedStoryIDs(rows map[StoryMissionID]*StoryProgress) []StoryMissionID {
 // StartStoryForPC offers a newly created player the start beats. CreatePC
 // calls it; the load path calls startStory for every player instead.
 func (w *World) StartStoryForPC(actor *Actor, now time.Time) {
-	if actor == nil || actor.Kind != KindPC || actor.LoginUsername == "" {
+	if !hasStory(actor) {
 		return
 	}
 	if w.startStory(actor, now) {
