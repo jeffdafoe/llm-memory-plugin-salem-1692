@@ -6,6 +6,7 @@ extends RefCounted
 ## and in a client older than the engine, it shows the plain wax seal.
 ## tools/landscape-art/attention_icons.py makes them.
 
+## The scroll is for whatever passes between villages (Jeff, 2026-12-29).
 const PICTURES := {
     "letters": [preload("res://assets/ui/attention-letter.png"), preload("res://assets/ui/attention-letter-glow.png")],
     "join_requests": [preload("res://assets/ui/attention-scroll.png"), preload("res://assets/ui/attention-scroll-glow.png")],

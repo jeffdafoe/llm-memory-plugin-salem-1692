@@ -8,7 +8,7 @@ client/scripts/attention_art.gd.
 
 An image model painted the letter and the scroll (paintings/letter.webp and
 scroll.webp, the prompts in letter.json; attention-village.webp there is one more,
-kept for messages between villages). The seal is the one on the letter. All
+kept for what happens inside one village). The seal is the one on the letter. All
 pictures have the same canvas, so one lies on the other with no offset. Like the
 pointer this is not pixel art: it is several times larger than it is shown, and
 the client draws it smoothed.
