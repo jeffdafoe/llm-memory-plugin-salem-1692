@@ -52,7 +52,7 @@ BEGIN
     END IF;
     -- snapshot_gen is that of the last checkpoint, so the next one keeps the row.
     INSERT INTO village_object (id, x, y, placed_by, current_state, display_name, asset_id, owner_actor_id, entry_policy, tags, snapshot_gen)
-    VALUES (pile, 22 * 32 + 16, -42 * 32 + 16, 'work', 'empty', '', basket, NULL, 'closed', ARRAY['town-wood'], (SELECT last_value FROM village_object_snapshot_gen_seq))
+    VALUES (pile, 22 * 32 + 16, -42 * 32 + 16, 'home', 'empty', '', basket, NULL, 'closed', ARRAY['town-wood'], (SELECT last_value FROM village_object_snapshot_gen_seq))
     ON CONFLICT (id) DO NOTHING;
     GET DIAGNOSTICS came = ROW_COUNT;
     -- Whoever stands there steps out before it.
