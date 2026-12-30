@@ -145,9 +145,13 @@ func startVillageAt(t *testing.T, dsn string, way villagelink.Config, model llm.
 	return e
 }
 
+// until waits until is says yes. It looks at each change of the link, so that no short state is
+// missed, and also in between: is may ask the world, which changes without the link (LLM-1667).
 func (e *connected) until(what string, is func(villagelink.Status) bool) {
 	e.t.Helper()
 	late := time.After(linkPatience)
+	again := time.NewTicker(20 * time.Millisecond)
+	defer again.Stop()
 	for {
 		s, changed := e.link.Status()
 		if is(s) {
@@ -155,6 +159,7 @@ func (e *connected) until(what string, is func(villagelink.Status) bool) {
 		}
 		select {
 		case <-changed:
+		case <-again.C:
 		case <-late:
 			e.t.Fatalf("%s: it did not happen: %s; %+v", e.name, what, s)
 		}
