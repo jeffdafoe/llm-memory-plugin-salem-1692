@@ -136,15 +136,38 @@ func idle(world *sim.World, link *villagelink.Link) bool {
 	return !link.InUse() && !world.AnybodyBetweenVillages()
 }
 
+// lockOne is one.Lock that ends with ctx.
+func (k *journeyKeeper) lockOne(ctx context.Context) error {
+	for !k.one.TryLock() {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	return nil
+}
+
+// callEverybodyHome is one step of a village that leaves its coordinator. What it wants to say goes
+// out at once.
+func (k *journeyKeeper) callEverybodyHome(ctx context.Context, since time.Time) (done bool, err error) {
+	if err := k.lockOne(ctx); err != nil {
+		return false, err
+	}
+	defer k.one.Unlock()
+	res, err := k.world.SendContext(ctx, atItsTurn(func(now time.Time) sim.Command { return sim.CallEverybodyHome(since, now) }))
+	if err != nil {
+		return false, err
+	}
+	k.Hurry()
+	return res.(bool), nil
+}
+
 // between is who is between two villages, for a village that wants to leave its coordinator. It
 // waits for its turn: a player whose look is just being stored could come in after the answer.
 func (k *journeyKeeper) between(ctx context.Context) (villagelink.Between, error) {
-	for !k.one.TryLock() { // a Lock would not end with ctx
-		select {
-		case <-ctx.Done():
-			return villagelink.Between{}, ctx.Err()
-		case <-time.After(10 * time.Millisecond):
-		}
+	if err := k.lockOne(ctx); err != nil {
+		return villagelink.Between{}, err
 	}
 	defer k.one.Unlock()
 	b := villagelink.Between{Away: []villagelink.Traveler{}, Guests: []villagelink.Traveler{}}
@@ -174,6 +197,14 @@ func (k *journeyKeeper) Hurry() {
 // run tends the journeys until ctx ends. The saves have a goroutine of their own: one that
 // hangs may not keep a guest here whose lease is over.
 func (k *journeyKeeper) run(ctx context.Context) {
+	if k.link.InUse() {
+		// The coordinator opens no road before the first save after a start (wire.CannotSave), and the
+		// periodic one comes a minute later. After an upgrade the people wait for that.
+		select {
+		case k.wake <- struct{}{}:
+		default:
+		}
+	}
 	var saves sync.WaitGroup
 	saves.Go(func() { k.runSaves(ctx) })
 	defer saves.Wait()

@@ -85,6 +85,9 @@ type limits struct {
 	personWait, askWait time.Duration
 	// unanswered is how long a village asks, and look how often Run looks at the time.
 	unanswered, look time.Duration
+	// step is the time between two steps of a village that leaves, and goodbye how long it waits for
+	// the answer of the coordinator (leave.go).
+	step, goodbye time.Duration
 	// queueFrames and queueBytes are how much may wait to go out. queueBytes is also how much of
 	// what came in may wait, in at most inFrames messages, and inFramesOfOne from one village.
 	queueFrames, queueBytes int
@@ -107,6 +110,7 @@ var defaultLimits = limits{
 	firstWait: time.Second, longestWait: time.Minute, steady: time.Minute,
 	personWait: 5 * time.Minute, askWait: 30 * time.Second,
 	unanswered: 14 * 24 * time.Hour, look: time.Minute,
+	step: 5 * time.Second, goodbye: 30 * time.Second,
 	queueFrames: 64, queueBytes: 4 << 20, inFrames: 256, inFramesOfOne: 64,
 	rate: wire.Rate, burst: wire.Burst,
 	// Four villages that all send as fast as they may.
@@ -129,18 +133,22 @@ type Link struct {
 	// wishes and onVillages: see wishes.go.
 	wishes     func() (villages []string, known bool)
 	onVillages func([]wire.Village)
-	// onEnd, onAddress, between: see OnEnd, OnAddress and SetBetween.
-	onEnd     []func()
-	onAddress func(ctx context.Context, address string) error
-	between   func(ctx context.Context) (Between, error)
+	// onEnd, onChange, between, callHome and saveVillage: see OnEnd, OnChange, SetBetween and
+	// SetHomeward.
+	onEnd       []func()
+	onChange    func(ctx context.Context, address string, leaving bool) error
+	between     func(ctx context.Context) (Between, error)
+	callHome    func(ctx context.Context, since time.Time) (done bool, err error)
+	saveVillage func(ctx context.Context) error
 
-	// For join.go. Only Run uses unsaved and untold: what is now is not in the file yet, or not
-	// in the settings.
+	// For join.go and leave.go. Only Run uses unsaved, untold and goodbye. unsaved and untold: what
+	// is now is not in the file yet, or the world does not know it.
 	orders  chan order
 	heard   chan struct{} // has room for one value: "there is news"
 	over    chan struct{} // closed when Run has ended
 	unsaved bool
 	untold  bool
+	goodbye farewell
 	clock   func() time.Time
 	toDisk  func(dir string, m membership) error
 
@@ -248,8 +256,11 @@ func (l *Link) SetHealth(f func(*wire.Report)) { l.config.Health = f }
 // waits for it. Call it before Run.
 func (l *Link) OnEnd(f func()) { l.onEnd = append(l.onEnd, f) }
 
-// OnAddress sets who hears of another coordinator, or of none (""). Call it before Run.
-func (l *Link) OnAddress(f func(ctx context.Context, address string) error) { l.onAddress = f }
+// OnChange sets who hears of another coordinator, or of none (""), and that the village leaves it.
+// Nothing goes on before f has returned nil. Call it before Run.
+func (l *Link) OnChange(f func(ctx context.Context, address string, leaving bool) error) {
+	l.onChange = f
+}
 
 // SetBetween sets who says which people are between two villages now. The answer must have in it
 // what all earlier messages did. Call it before Run.
@@ -450,8 +461,10 @@ func (l *Link) dial(ctx context.Context, t *target, report string) (*websocket.C
 		wire.HeaderReport:    {report},
 		wire.HeaderProtocol:  {wire.Protocol},
 	}
-	if l.config.VillageAddress != "" {
-		header.Set(wire.HeaderAddress, l.config.VillageAddress) // with it an unknown key is a request
+	// With the address an unknown key is a request to join. A village that leaves may not make one
+	// by mistake, when the coordinator has ended the key already.
+	if l.config.VillageAddress != "" && l.Membership().State != Leaving {
+		header.Set(wire.HeaderAddress, l.config.VillageAddress)
 	}
 	conn, resp, err := websocket.Dial(ctx, t.address, &websocket.DialOptions{
 		HTTPClient: l.client(),
@@ -484,6 +497,12 @@ func (l *Link) read(ctx context.Context, conn *websocket.Conn, s *session) error
 	for {
 		_, frame, err := conn.Read(ctx)
 		if err != nil {
+			// Looked at here, because a writer can fail before the reader returns, and then his
+			// error is the one that counts for the connection.
+			var closed websocket.CloseError
+			if errors.As(err, &closed) && closed.Reason == wire.Left {
+				l.told(func(n *news) { n.left = true })
+			}
 			return err
 		}
 		l.oneFrame(ctx)

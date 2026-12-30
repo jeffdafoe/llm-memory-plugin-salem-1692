@@ -594,6 +594,13 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 	case *sim.CoordinatorChanged:
 		// LLM-1638: this admin's panel about the coordinator should ask again.
 		return onlyFor(e.ActorID, WireFrame{Type: "coordinator_changed", Target: e.Login}), true
+	case *sim.GuestCalled:
+		// LLM-1638: the fog comes for this player, who is a guest here. Nobody else sees it.
+		return onlyFor(e.ActorID, WireFrame{Type: "guest_called", Target: e.Login, Data: guestCalledWireDTO{
+			fogDTO(e.Fog), guestHomeWireDTO{e.Village, e.Address},
+		}}), true
+	case *sim.GuestWentHome:
+		return onlyFor(e.ActorID, WireFrame{Type: "guest_home", Target: e.Login, Data: guestHomeWireDTO{e.Village, e.Address}}), true
 	case *sim.PCIdlePromptShown:
 		// LLM-466: this PC's client has gone an hour without input, so it no
 		// longer counts as an audience. The client raises the candle overlay; a

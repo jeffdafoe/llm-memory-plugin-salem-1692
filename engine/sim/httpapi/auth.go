@@ -47,6 +47,8 @@ type VerifyResult struct {
 	Valid  bool
 	Reason string
 	User   *AuthUser
+	// Gone is with "guest_over": where this guest is now, or nil when nobody knows it any more.
+	Gone *sim.GuestGone
 }
 
 // Authenticator verifies a session token. The production impl
@@ -316,6 +318,10 @@ func userFromContext(ctx context.Context) *AuthUser {
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		res := s.auth.Verify(s.tokenOf(r))
+		if res.Gone != nil {
+			s.writeGuestGone(w, *res.Gone)
+			return
+		}
 		if !res.Valid {
 			writeAuthError(w, res.Reason)
 			return
@@ -442,7 +448,7 @@ func writeAuthError(w http.ResponseWriter, reason string) {
 		writeCoded(w, status, map[string]any{"error": "your visit here is over", "code": reason})
 		return
 	case "held":
-		writeCoded(w, http.StatusForbidden, map[string]any{"error": "there is no word from your village, and you wait until there is", "code": reason})
+		writeCoded(w, http.StatusForbidden, map[string]any{"error": "there is thick fog around you, and you can do nothing until it lifts", "code": reason})
 		return
 	case "missing":
 		msg = "missing session token"

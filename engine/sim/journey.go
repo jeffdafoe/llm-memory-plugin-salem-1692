@@ -60,7 +60,6 @@ const (
 
 	leaseEvery = time.Minute      // how often the host asks for the guests who are here
 	sayEvery   = 15 * time.Second // and how often anything else is said again
-	walkHome   = 5 * time.Minute  // how long a guest who is called home may walk to the road
 )
 
 // The limits, when the owner has set none (settings with the same names). One of our villagers
@@ -134,6 +133,8 @@ type JourneyBody struct {
 	Goods []TripGoods `json:"goods,omitempty"`
 	// Reason is why he is refused, one of the Refused words of journey_host.go.
 	Reason string `json:"reason,omitempty"`
+	// Fog: he has not walked, a fog has brought him home (guest_fog.go): journey_back.
+	Fog bool `json:"fog,omitempty"`
 	// Day is the day of a visit that is saved at home: visit_day_had (visit_days.go).
 	Day string `json:"day,omitempty"`
 
@@ -211,6 +212,9 @@ type journeys struct {
 	today     string
 	todayFrom int64
 	leaving   map[tripKey]time.Time // when he goes, wherever he is then
+	fogs      map[ActorID]GuestFog  // of those who are called home and are still here
+	inFog     map[tripKey]bool      // who has gone home in it, for journey_back
+	gone      map[string]GuestGone  // by the hash of his session, see GuestGone
 	doors     map[string]door       // by the hash of the code
 	answers   map[string]answers    // by village
 	lists     map[string]answers    // the same for lists, see listsPerMinute
@@ -257,6 +261,7 @@ func (w *World) journeysNow(now time.Time) *journeys {
 		j.waiting, j.numbers = map[tripKey]waitingGuest{}, map[tripKey]int64{}
 		j.listed, j.askNow, j.lists = map[string]time.Time{}, map[string]bool{}, map[string]answers{}
 		j.carries, j.leaving = map[tripKey]carried{}, map[tripKey]time.Time{}
+		j.fogs, j.inFog, j.gone = map[ActorID]GuestFog{}, map[tripKey]bool{}, map[string]GuestGone{}
 		j.knocks, j.ends, j.doors = map[string]*knock{}, map[ActorID]JourneyEnd{}, map[string]door{}
 		j.began24, j.answers = map[ActorID][]time.Time{}, map[string]answers{}
 		j.turns, j.silent = map[ActorID]*travelerTurns{}, map[tripKey]mindSilence{}

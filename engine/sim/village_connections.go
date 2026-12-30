@@ -2,8 +2,11 @@ package sim
 
 import (
 	"cmp"
+	"errors"
 	"log"
+	"maps"
 	"slices"
+	"time"
 )
 
 // village_connections.go — LLM-1626. The owners make the roads: when each of two villages has
@@ -16,6 +19,7 @@ import (
 // ListedVillage is one village of the coordinator's list (wire.Village).
 type ListedVillage struct {
 	VillageID, Name string
+	Address         string // where it is played, "" when that is not known
 	Online          bool
 	Wants           bool // it has a sign that leads here
 	Parted          bool // signs make no road to it: it was taken away at the coordinator
@@ -44,7 +48,7 @@ func (w *World) SetVillageList(list []ListedVillage) {
 			log.Printf("sim/roads: %s is left out of the list: %v", name, err)
 			continue
 		}
-		v.VillageID, v.Name = id, name
+		v.VillageID, v.Name, v.Address = id, name, villageAddress(v.Address)
 		next[id] = v
 	}
 	w.neighbors.list.Store(&next)
@@ -100,6 +104,9 @@ const (
 	ConnectionUnknown = "unknown"
 	// ConnectionNoLink: we have a sign, and no connection to the coordinator.
 	ConnectionNoLink = "no_link"
+	// ConnectionOldSign: our sign was set under another coordinator, and this one has a village with
+	// the same id. The road is impassable until the owner says that it is the same village.
+	ConnectionOldSign = "old_sign"
 )
 
 // VillageConnection is one other village to which a sign of ours leads, whose sign leads
@@ -111,6 +118,9 @@ type VillageConnection struct {
 	Online    bool           // false also when nobody can say it
 	TheirSign bool           // they have a sign to us, as far as we know
 	Sign      *VillageObject // ours, or nil
+	// Address is where it is played, as the coordinator has it, or "". ListedName is what the village
+	// of an old sign is called there; Name is the name on the sign.
+	Address, ListedName string
 }
 
 // VillageConnections says how all connections stand, by name. list is from VillageList, and
@@ -147,11 +157,15 @@ func (w *World) VillageConnections(s *Snapshot, list VillageList, linked bool) [
 		road := w.roadTo(now, id)
 		c := VillageConnection{
 			VillageID: id, Name: cmp.Or(s.KnownVillages[id].Name, village.Name, road.name),
-			Online: village.Online, TheirSign: village.Wants, Sign: signs[id],
+			Online: village.Online, TheirSign: village.Wants, Sign: signs[id], Address: cmp.Or(village.Address, road.address),
 		}
 		switch {
 		case !linked:
-			c.State, c.Online, c.TheirSign = ConnectionNoLink, false, false
+			c.State, c.Online, c.TheirSign, c.Address = ConnectionNoLink, false, false, ""
+		case c.Sign != nil && s.KnownVillages[id].IsOld(s.Coordinator):
+			if c.State = ConnectionUnknown; found {
+				c.State, c.ListedName = ConnectionOldSign, village.Name
+			}
 		case road.open:
 			c.State, c.Online = ConnectionConnected, true
 		case road.listed && found && !village.Online:
@@ -177,8 +191,55 @@ func (w *World) VillageConnections(s *Snapshot, list VillageList, linked bool) [
 	return out
 }
 
-// SignedVillages is the villages to which our signs lead, by id. false: the village is not
-// there yet. Any goroutine may ask.
+// ErrVillageChanged: the owner has looked at another address than the village has now.
+var ErrVillageChanged = errors.New("this village has another address now. Look at it again")
+
+// OpenOldRoad is the word of the owner that the village behind an old sign is the one that it was
+// set for. address is where the village is played, as the owner has seen it: the coordinator can say
+// something else a moment later. It returns nil also for a sign that is not old.
+func OpenOldRoad(villageID, address string, now time.Time) Command {
+	return Command{Fn: func(w *World) (any, error) {
+		id, err := ParseVillageID(villageID)
+		if err != nil {
+			return nil, &UnknownVillageError{villageID}
+		}
+		if len(w.signsTo(id)) == 0 {
+			return nil, ErrNoRoadSign
+		}
+		if !w.isOldSign(id) {
+			return nil, nil
+		}
+		village, listed := w.VillageList()[id]
+		switch {
+		case !listed:
+			return nil, &UnknownVillageError{id}
+		case village.Address != address:
+			return nil, ErrVillageChanged
+		}
+		known := w.KnownVillages[id]
+		log.Printf("sim/roads: the owner takes the village %s at %s for the one that the sign %q leads to", village.Name, address, known.Name)
+		known.Name, known.Coordinator = village.Name, w.Settings.CoordinatorAddress
+		w.setKnownVillage(id, known)
+		for _, sign := range w.signsTo(id) {
+			w.repaintSign(sign, now)
+		}
+		w.settleRoads(now)
+		return nil, nil
+	}}
+}
+
+// setKnownVillage changes one entry. The snapshots share the map, so this makes another one.
+func (w *World) setKnownVillage(id string, v KnownVillage) {
+	next := maps.Clone(w.KnownVillages)
+	if next == nil {
+		next = map[string]KnownVillage{}
+	}
+	next[id] = v
+	w.KnownVillages = next
+}
+
+// SignedVillages is the villages to which our signs lead, by id, but for old signs. false: the
+// village is not there yet. Any goroutine may ask.
 func (w *World) SignedVillages() ([]string, bool) {
 	s := w.Published()
 	if s == nil {
@@ -186,7 +247,11 @@ func (w *World) SignedVillages() ([]string, bool) {
 	}
 	var out []string
 	for _, sign := range RoadSigns(s.VillageObjects) {
-		out = append(out, sign.LeadsTo...)
+		for _, id := range sign.LeadsTo {
+			if !s.KnownVillages[id].IsOld(s.Coordinator) {
+				out = append(out, id)
+			}
+		}
 	}
 	slices.Sort(out)
 	return slices.Compact(out), true

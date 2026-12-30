@@ -34,6 +34,10 @@ type Snapshot struct {
 	GuestSessions map[string]GuestSession
 	// GuestDoors is the door codes that are open, by hash: a wrong one needs no command.
 	GuestDoors map[string]bool
+	// GuestFogs is the guests who were called home and are still here, and GuestsGone the players
+	// whose visit has ended in the last hour, by the hash of their session (guest_fog.go).
+	GuestFogs  map[ActorID]GuestFog
+	GuestsGone map[string]GuestGone
 	// OrderMessenger is the display name of the messenger who could go to the buyer of a
 	// finished order right now (LLM-1362), "" when he is out or there is none. The
 	// maker's prompt offers send_messenger only while it is set.
@@ -140,6 +144,9 @@ type Snapshot struct {
 	// KnownVillages are the other villages by id, and what the signs say of the roads to
 	// them (LLM-1545). Shared with the world, which never changes the map in place.
 	KnownVillages map[string]KnownVillage
+	// Coordinator is the address of the coordinator, or "". A known village with another one is
+	// behind an old sign (KnownVillage.IsOld).
+	Coordinator string
 
 	// BlockedRoads is what lies on the road of a sign (LLM-1629), by the sign. Shared like
 	// KnownVillages.

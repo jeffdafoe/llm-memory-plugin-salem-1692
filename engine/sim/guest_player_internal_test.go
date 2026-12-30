@@ -56,12 +56,12 @@ func TestAGuestWhoIsAPlayer(t *testing.T) {
 }
 
 // A walk to the sign takes a villager home. A player can walk there to read it, and goes only
-// when he says so, or when his home has called him.
+// when he says so, also when his home has called him: then he goes in the fog.
 func TestAPlayerAtTheSignStays(t *testing.T) {
 	for what, c := range map[string]struct{ player, called, goes bool }{
 		"a villager":                   {false, false, true},
 		"a player":                     {true, false, false},
-		"a player who was called home": {true, true, true},
+		"a player who was called home": {true, true, false},
 	} {
 		w := guestTown(t)
 		w.Terrain = nil
@@ -76,7 +76,7 @@ func TestAPlayerAtTheSignStays(t *testing.T) {
 		a.Pos = w.VillageObjects["sign"].Pos.Tile()
 		w.journeysNow(awayNow)
 		if c.called {
-			w.journeys.leaving[a.guestKey()] = awayNow.Add(walkHome)
+			w.callHome(a, awayNow)
 		}
 		w.emit(&ActorArrived{ActorID: a.ID, FinalPosition: a.Pos, DestObjectID: "sign", At: awayNow})
 		if at, going := w.journeys.leaving[a.guestKey()]; (going && at.Equal(awayNow)) != c.goes {

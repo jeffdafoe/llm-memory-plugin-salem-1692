@@ -463,10 +463,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/village/admin/terrain/paint", s.requireAdmin(s.handleLandPaint))
 	mux.HandleFunc("POST /api/village/admin/terrain/grow", s.requireAdmin(s.handleLandGrow))
 	mux.HandleFunc("POST /api/village/admin/terrain/undo-grow", s.requireAdmin(s.handleLandUndoGrow))
-	mux.HandleFunc("GET /api/village/roads", s.requireAdmin(s.handleRoads))             // LLM-1545
-	mux.HandleFunc("GET /api/village/connections", s.requireAdmin(s.handleConnections)) // LLM-1626
-	mux.HandleFunc("GET /api/village/map", s.requireAdmin(s.handleVillageMap))          // LLM-1613
-	mux.HandleFunc("GET /api/village/coordinator", s.requireAdmin(s.handleCoordinator)) // LLM-1638
+	mux.HandleFunc("GET /api/village/roads", s.requireAdmin(s.handleRoads))                               // LLM-1545
+	mux.HandleFunc("GET /api/village/connections", s.requireAdmin(s.handleConnections))                   // LLM-1626
+	mux.HandleFunc("POST /api/village/admin/connections/open-again", s.requireAdmin(s.handleOpenOldRoad)) // LLM-1638
+	mux.HandleFunc("GET /api/village/map", s.requireAdmin(s.handleVillageMap))                            // LLM-1613
+	mux.HandleFunc("GET /api/village/coordinator", s.requireAdmin(s.handleCoordinator))                   // LLM-1638
 	for name, handler := range s.coordinatorActions(false) {
 		mux.HandleFunc("POST /api/village/admin/coordinator/"+name, s.requireAdmin(handler))
 	}

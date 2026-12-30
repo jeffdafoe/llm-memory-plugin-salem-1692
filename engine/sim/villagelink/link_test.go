@@ -45,7 +45,7 @@ func newLink(c Config) *Link {
 	if err != nil {
 		panic(err)
 	}
-	l.member = membership{State: Joined, Address: url, Key: k, SignsOf: url}
+	l.member = membership{State: Joined, Address: url, Key: k}
 	l.status.Address = url
 	return l
 }
@@ -54,6 +54,7 @@ func newLink(c Config) *Link {
 var fastLimits = func() limits {
 	l := defaultLimits
 	l.firstWait, l.longestWait, l.personWait = 10*time.Millisecond, 20*time.Millisecond, 20*time.Millisecond
+	l.step = 10 * time.Millisecond
 	return l
 }()
 

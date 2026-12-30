@@ -94,7 +94,7 @@ func (s *Server) handleUmbilicalSettingSet(w http.ResponseWriter, r *http.Reques
 	auditUmbilical(user.Username, "settings.set", fmt.Sprintf("key=%q", req.Key))
 	// The coordinator knows this village by its name, and the people of other villages
 	// remember ours by it. With another name it would refuse the link (LLM-1543).
-	if req.Key == sim.VillageNameSettingKey && s.villageLink.Membership().State == villagelink.Joined {
+	if state := s.villageLink.Membership().State; req.Key == sim.VillageNameSettingKey && (state == villagelink.Joined || state == villagelink.Leaving) {
 		writeError(w, http.StatusConflict, "this village has joined a coordinator under its name, so the name cannot change. Leave the coordinator first")
 		return
 	}

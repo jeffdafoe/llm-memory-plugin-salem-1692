@@ -61,6 +61,7 @@ type JourneyEnd struct {
 	At                     time.Time
 	VillageID, VillageName string
 	How, Reason            string
+	Fog                    bool // he was called, and has come in a fog (guest_fog.go)
 	// What he had and could not bring home: over the limits, or a good that is unknown here.
 	LostCoins int
 	Lost      []ActorInventoryRow
@@ -172,8 +173,8 @@ func StartPlayerJourney(login, villageID string, now time.Time) Command {
 	}}
 }
 
-// CallPlayerHome brings a player home who is in another village. He walks to the road there,
-// for some minutes at most. Or he is here at once, when he cannot be active there any more.
+// CallPlayerHome brings a player home who is in another village, in the fog, which takes some
+// minutes. Or he is here at once, when he cannot be active there any more.
 func CallPlayerHome(login string, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		a := w.playerOf(login)
@@ -346,8 +347,7 @@ func GoHome(login string, now time.Time) Command {
 			return nil, ErrRoadImpassable
 		}
 		home := a.Guest
-		w.journeysNow(now)
-		w.sendGuestOff(a, false, now)
+		w.endVisitOf(a, false, now)
 		log.Printf("sim/journey: %s has gone home by the road", a.DisplayName)
 		return home, nil
 	}}

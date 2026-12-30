@@ -36,6 +36,7 @@ type roadside struct {
 	diskFull     bool
 	dead         bool // its engine does not run
 	days         *visitDays
+	leaving      leavingRows // see leaving_rows_test.go
 }
 
 // letter is a message on its way.
@@ -202,6 +203,7 @@ func (v *roadside) load() {
 	}
 	v.wantsSave = false
 	sim.RegisterJourneys(v.w)
+	v.leaving.load(v)
 }
 
 func (v *roadside) must(c sim.Command) any {
@@ -385,6 +387,7 @@ func (v *roadside) tick() {
 				v.j.overdue = true
 			}
 		})
+		v.leaving.step(v)
 		v.do(sim.TendJourneys(v.j.now))
 		if v.days != nil {
 			v.days.keeper(v).tell(v.j.t.Context())
@@ -585,6 +588,9 @@ func TestJourneys(t *testing.T) {
 			j.withDays()
 			row.do(j)
 		})
+	}
+	for _, row := range rowsOfLeaving {
+		run("leaving "+row.name, row.do)
 	}
 	for _, row := range travelRows {
 		run("travel "+row.name, row.do)

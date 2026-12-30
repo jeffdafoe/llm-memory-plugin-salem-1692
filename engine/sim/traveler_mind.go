@@ -79,8 +79,10 @@ func TravelerThinks(village, trip, turn string, look bool, now time.Time) Comman
 		if a == nil || !isAgentNPC(a) || a.LLMAgent == "" {
 			return nil, MindNotHere
 		}
-		// The village that has him asks for his lease each minute. After a recall it gets none.
-		if at, ok := j.answered[trip]; !ok || longestSince(at, now) >= LeaseTime || j.recalled[trip] {
+		// The village that has him asks for his lease each minute. After a recall it gets none, so
+		// this goes on for the rest of the last one. By then the fog has closed (guest_fog.go), and
+		// before that he can say farewell.
+		if at, ok := j.answered[trip]; !ok || longestSince(at, now) >= LeaseTime {
 			return nil, MindNotHere
 		}
 		if !look {

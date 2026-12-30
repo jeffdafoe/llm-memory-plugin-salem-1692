@@ -46,6 +46,7 @@ type coordinatorView struct {
 	requests         []wire.Request
 	told             bool
 	line             []sim.JoinRequest
+	travelers        []sim.BetweenVillages // only while the village leaves
 }
 
 // look returns the view without the line, and a channel that is closed at the next change.
@@ -56,6 +57,9 @@ func (n *coordinatorNews) look() (coordinatorView, <-chan struct{}) {
 	v.requests, v.told = n.link.Requests()
 	if f := status.LastFailure; f != nil {
 		v.refused, v.message = f.Refused, f.Message
+	}
+	if v.membership.State == villagelink.Leaving {
+		v.travelers = n.world.BetweenVillagesNow()
 	}
 	return v, changed
 }
@@ -109,10 +113,15 @@ func (n *coordinatorNews) run(ctx context.Context) {
 			}
 			last = view
 		}
+		var look <-chan time.Time
+		if view.membership.State == villagelink.Leaving { // the link does not tell who has got home
+			look = time.After(sim.JourneyTick)
+		}
 		select {
 		case <-ctx.Done():
 		case <-changed:
 		case <-forget:
+		case <-look:
 		}
 		select {
 		case <-ctx.Done():

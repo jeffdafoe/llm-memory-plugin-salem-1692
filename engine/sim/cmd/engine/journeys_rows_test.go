@@ -766,7 +766,7 @@ var journeyRows = []struct {
 		j.settle()
 		j.has(50, journeyBought)
 	}},
-	{"X12 he is called home and walks to the road", func(j *journeyTest) {
+	{"X12 he is called home and goes by the sign", func(j *journeyTest) {
 		j.comes()
 		far := j.beverly.person(johnEllis).Pos
 		j.beverly.must(sim.SetActorPosition(j.guest, far, j.now.UTC()))
@@ -775,6 +775,8 @@ var journeyRows = []struct {
 		}
 		j.settle()
 		j.is("away", "here")
+		began := j.now
+		j.beverly.must(sim.MoveToDestination(j.guest, "the road home", nil, sim.RememberedPlaces{}, j.now.UTC()))
 		for range 3000 {
 			j.now = j.now.Add(sim.LocomotionTickInterval)
 			j.beverly.must(sim.EvaluateLocomotion(j.now.UTC()))
@@ -784,13 +786,16 @@ var journeyRows = []struct {
 			}
 		}
 		sign := j.beverly.w.SignTo(j.salem.id, far).Pos.Tile()
-		if a := j.beverly.w.AwayActors[j.guest]; a == nil || a.Pos.Chebyshev(sign) > 2 {
-			j.t.Errorf("he did not go to the sign: %q", j.atHost())
+		if a := j.beverly.w.AwayActors[j.guest]; a == nil || a.Pos.Chebyshev(sign) > 2 || j.now.Sub(began) >= 5*time.Minute {
+			j.t.Errorf("he did not go by the sign before the fog closed: %q after %s", j.atHost(), j.now.Sub(began))
 		}
 		j.settle()
 		j.is("home", "left, settled")
+		if n := j.salem.person(johnEllis).Notices; len(n) != 0 {
+			j.t.Errorf("he reads of a fog: %+v", n)
+		}
 	}},
-	{"X12b he is called home and cannot walk", func(j *journeyTest) {
+	{"X12b he is called home and stays where he is", func(j *journeyTest) {
 		j.comes()
 		j.beverly.must(sim.SetActorPosition(j.guest, j.beverly.person(johnEllis).Pos, j.now.UTC()))
 		j.callsHome()

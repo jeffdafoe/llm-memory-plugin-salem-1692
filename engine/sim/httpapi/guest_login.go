@@ -55,13 +55,24 @@ func (g guestAuth) Verify(token string) VerifyResult {
 	}
 	session, ok := g.session(secret)
 	if !ok {
-		return VerifyResult{Reason: "guest_over"}
+		res := VerifyResult{Reason: "guest_over"}
+		if gone, ok := g.world.Published().GuestsGone[sim.SecretHash(secret)]; ok {
+			res.Gone = &gone
+		}
+		return res
 	}
 	user := &AuthUser{Username: session.Login, Realms: []string{authRealm}, SessionKind: "guest"} // no permissions
 	if session.Held {
 		return VerifyResult{Reason: "held", User: user}
 	}
 	return VerifyResult{Valid: true, User: user}
+}
+
+// writeGuestGone is the answer to a player whose visit is over, and whose page may have missed that:
+// where he is now.
+func (s *Server) writeGuestGone(w http.ResponseWriter, g sim.GuestGone) {
+	setGuestCookie(w, "")
+	writeCoded(w, http.StatusUnauthorized, map[string]any{"error": "your visit here is over", "code": "guest_over", "village": g.Village, "address": s.world.VillageAddress(g.VillageID)})
 }
 
 func (g guestAuth) session(secret string) (sim.GuestSession, bool) {
@@ -198,6 +209,28 @@ type pcGuestDTO struct {
 	Held      bool       `json:"held,omitempty"`
 	HeldSince *time.Time `json:"held_since,omitempty"`
 	Message   string     `json:"message,omitempty"`
+	// Called: he is called home, and a fog comes for him (sim/guest_fog.go).
+	Called *guestFogDTO `json:"called,omitempty"`
+}
+
+// guestFogDTO is from when to when the fog gets thicker. It can take longer to lift, when there is no
+// word from his village.
+type guestFogDTO struct {
+	BeganAt  time.Time `json:"began_at"`
+	ClosesAt time.Time `json:"closes_at"`
+}
+
+func fogDTO(f sim.GuestFog) guestFogDTO { return guestFogDTO{BeganAt: f.Began, ClosesAt: f.Closes} }
+
+// guestCalledWireDTO is the frame guest_called, and guestHomeWireDTO the frame guest_home.
+type guestCalledWireDTO struct {
+	guestFogDTO
+	guestHomeWireDTO
+}
+
+type guestHomeWireDTO struct {
+	Village string `json:"village"` // where he lives
+	Address string `json:"address"` // where that is played, or "" when it is not known
 }
 
 func (s *Server) guestDTO(g *sim.GuestMark) *pcGuestDTO {
@@ -221,7 +254,7 @@ func (s *Server) orHeld(next http.HandlerFunc) http.HandlerFunc {
 		guest := s.guestDTO(session.Guest)
 		since := session.Since.UTC()
 		guest.Held, guest.HeldSince = true, &since
-		guest.Message = "There is no word from " + guest.Village + ". You wait at the road until there is."
+		guest.Message = "There is thick fog around you, and you can see nothing. Wait until it lifts."
 		writeJSON(w, pcMeResponse{LoginUsername: session.Login, HuddleMembers: []pcHuddleMember{}, Inventory: []pcInventoryEntry{}, Needs: map[string]int{}, Guest: guest})
 	}
 }

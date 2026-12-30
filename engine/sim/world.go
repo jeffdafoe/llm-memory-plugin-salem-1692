@@ -1744,7 +1744,8 @@ type World struct {
 
 	saveNumbers saveNumbers // checkpoint.go
 
-	journeys journeys // journey.go
+	journeys journeys           // journey.go
+	leaving  leavingCoordinator // journey_leave.go
 
 	// Terrain — reference state, the village's land: its size and the type of each tile.
 	// Loaded at startup; only SetTerrain replaces it.
@@ -3131,6 +3132,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 	snap.JourneysRefused, snap.JourneysOverdue = w.journeyCounts()
 	snap.JourneysEnded = w.journeys.ended
 	snap.JourneyEnds, snap.GuestSessions = maps.Clone(w.journeys.ends), w.guestSessions()
+	snap.GuestFogs, snap.GuestsGone = maps.Clone(w.journeys.fogs), maps.Clone(w.journeys.gone)
 	snap.GuestDoors = w.openDoors()
 	for id, h := range w.Huddles {
 		snap.Huddles[id] = CloneHuddle(h)
@@ -3164,6 +3166,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 	snap.WageDebts = cloneWageDebts(w.WageDebts)
 	snap.Attention = w.attention // never changed in place
 	snap.KnownVillages, snap.BlockedRoads = w.KnownVillages, w.BlockedRoads
+	snap.Coordinator = w.Settings.CoordinatorAddress
 	for id, n := range w.NoticeboardContent {
 		if n == nil {
 			continue

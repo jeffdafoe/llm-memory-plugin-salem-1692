@@ -20,6 +20,7 @@ const (
 	RefusedNoPlace  = "no_place" // no way into the village
 	RefusedNoPerson = "unfit"    // his village sent something that is no person
 	RefusedLogin    = "login_taken"
+	RefusedLeaving  = "leaving" // this village leaves its coordinator
 )
 
 // waitingGuest is somebody who may come in as soon as his home says so.
@@ -87,7 +88,8 @@ func (w *World) sayAtHost(singles []single, guests map[string]*hereFrom, saved, 
 
 func (w *World) sayBack(saved *Actor, step *JourneyStep) {
 	coins, pack := carriedBy(saved)
-	step.say(saved.Guest.VillageID, journeyBack, JourneyBody{Trip: saved.Guest.Trip, Coins: coins, Pack: w.goodsForTheRoad(pack, map[string]string{}), Needs: saved.Needs})
+	step.say(saved.Guest.VillageID, journeyBack, JourneyBody{Trip: saved.Guest.Trip, Coins: coins, Pack: w.goodsForTheRoad(pack, map[string]string{}), Needs: saved.Needs,
+		Fog: w.journeys.inFog[saved.guestKey()]})
 }
 
 // hostHears works on what the home of a guest says.
@@ -262,6 +264,8 @@ func (w *World) roomForGuest(id ActorID, now time.Time) error {
 	j.letIn = slices.DeleteFunc(j.letIn, func(at time.Time) bool { return now.Sub(at) >= 24*time.Hour })
 	today = max(today, len(j.letIn))
 	switch {
+	case w.leaving.on:
+		return refusal{RefusedLeaving, "this village leaves its coordinator"}
 	case present >= w.Settings.GuestsMaxPresent:
 		return refusal{RefusedFull, fmt.Sprintf("%d guests are here", present)}
 	case today >= w.Settings.GuestsMaxNewPerDay:
@@ -337,6 +341,7 @@ func afterEndedLeases(fn func(*World) (any, error)) func(*World) (any, error) {
 // may be gone for good. By now his home has him back, or he can go back with what he has as
 // soon as there is a road. The ticker of the roads calls it, which runs in every village.
 func (w *World) tendHeldGuests(now time.Time) {
+	w.forgetGone(now)
 	for _, a := range w.sortedGuests() {
 		if a.isAway(AwayHeld) && now.Sub(a.Away.Since) >= SilentHost {
 			w.sendGuestOff(a, false, now)
@@ -373,6 +378,7 @@ func (w *World) tendGuests(now time.Time) {
 	maps.DeleteFunc(j.numbers, func(key tripKey, _ int64) bool { return forget(key) })
 	maps.DeleteFunc(j.carries, func(key tripKey, _ carried) bool { return forget(key) })
 	maps.DeleteFunc(j.leaving, func(key tripKey, _ time.Time) bool { return forget(key) })
+	maps.DeleteFunc(j.fogs, func(id ActorID, _ GuestFog) bool { return w.Actors[id] == nil })
 	maps.DeleteFunc(j.said, func(s saying, at time.Time) bool { return now.Sub(at) >= time.Hour })
 }
 
@@ -387,6 +393,7 @@ func (w *World) hold(a *Actor, now time.Time) {
 	a.Away = &AwayRecord{Status: AwayHeld, Since: now.UTC()}
 	w.AwayActors[a.ID] = a
 	delete(w.journeys.leaving, a.guestKey())
+	delete(w.journeys.fogs, a.ID)
 	log.Printf("sim/journey: %s is held still: no word from home for %s", a.DisplayName, LeaseTime)
 }
 
@@ -423,21 +430,6 @@ func (w *World) letGoOn(a *Actor, now time.Time) {
 	log.Printf("sim/journey: %s goes on", a.DisplayName)
 }
 
-// callHome lets a guest walk to the road. He goes when he is there, and after walkHome from
-// wherever he is.
-func (w *World) callHome(a *Actor, now time.Time) {
-	j, key := &w.journeys, a.guestKey()
-	if _, going := j.leaving[key]; going {
-		return
-	}
-	j.leaving[key] = now.Add(walkHome)
-	if GuestAtRoadHome(w, a) {
-		j.leaving[key] = now
-	} else if _, err := walkRoadHome(w, a, roadHomeUnsigned, now.UTC()); err != nil {
-		log.Printf("sim/journey: %s cannot walk to the road: %v", a.DisplayName, err)
-	}
-}
-
 // SendGuestHome is the operator's way to end a visit. He is on his way then, not gone.
 func SendGuestHome(id ActorID, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
@@ -467,9 +459,8 @@ func RegisterJourneys(w *World) {
 		if a == nil || a.Guest == nil {
 			return
 		}
-		// A player goes when he says so (GoHome): he can walk to the sign to read it. Unless he
-		// was called home.
-		if _, called := w.journeys.leaving[a.guestKey()]; a.GuestIsPlayer() && !called {
+		// A player goes when he says so (GoHome): he can walk to the sign to read it.
+		if a.GuestIsPlayer() {
 			return
 		}
 		// He came in at this place too, and he can pass it. Only a walk that was to end here
@@ -481,27 +472,46 @@ func RegisterJourneys(w *World) {
 		} else if e.DestObjectID != "" || e.DestStructureID != "" || !isRoadOut(w, e.FinalPosition) {
 			return
 		}
-		// Not here, because whoever moves him still has him in hand. TendJourneys does it.
+		// Not here, because whoever moves him still has him in hand. TendJourneys does it. One for
+		// whom the fog came has been faster than that.
 		w.journeysNow(e.At).leaving[a.guestKey()] = e.At
+		delete(w.journeys.fogs, a.ID)
 	}))
 }
 
 // sendGuestOff ends the visit of a guest who is here or held. settled: his home knows it, and
 // has him already.
 func (w *World) sendGuestOff(a *Actor, settled bool, now time.Time) {
+	if a.GuestIsPlayer() {
+		w.emit(&GuestWentHome{ActorID: a.ID, Login: a.LoginUsername, Village: a.Guest.VillageName, Address: w.VillageAddress(a.Guest.VillageID)})
+	}
+	w.endVisitOf(a, settled, now)
+}
+
+// endVisitOf is sendGuestOff without a word to a player.
+func (w *World) endVisitOf(a *Actor, settled bool, now time.Time) {
+	j := w.journeysNow(now)
+	fog, session := w.inTheFog(a, now), a.GuestSession
 	if _, err := GuestLeaves(a.ID, now.UTC()).Fn(w); err != nil {
 		log.Printf("sim/journey: %s does not leave: %v", a.DisplayName, err) // he is a guest and here
 		return
 	}
+	if fog {
+		j.inFog[a.guestKey()] = true
+	}
+	if session != "" {
+		j.gone[session] = GuestGone{VillageID: a.Guest.VillageID, Village: a.Guest.VillageName, At: now}
+	}
+	delete(j.fogs, a.ID)
 	a.Away.Settled = settled
-	w.journeys.save = true
+	j.save = true
 }
 
 // knownRefusal is the reason of a journey_refused as one of our words. The other village can
 // send any text.
 func knownRefusal(reason string) string {
 	switch reason {
-	case RefusedFull, RefusedToday, RefusedTooMuch, RefusedName, RefusedNoPlace, RefusedLogin:
+	case RefusedFull, RefusedToday, RefusedTooMuch, RefusedName, RefusedNoPlace, RefusedLogin, RefusedLeaving:
 		return reason
 	}
 	return RefusedNoPerson

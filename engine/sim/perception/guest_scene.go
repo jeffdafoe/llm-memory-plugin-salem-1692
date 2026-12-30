@@ -42,6 +42,31 @@ type GuestSceneView struct {
 	Places []GuestPlace // where he can go here
 
 	FreeDay *GuestFreeDay // nil but for a whole day between the one he came and the one he goes
+
+	Fog GuestFogTier // he is called home (sim/guest_fog.go)
+}
+
+// GuestFogTier is how thick the fog is that comes for him. fogNone is no fog.
+type GuestFogTier int
+
+const (
+	fogNone GuestFogTier = iota
+	fogThin
+	fogThick
+	fogClosing
+)
+
+// guestFogTier divides the time of the fog into three parts. Each of his turns should find another
+// one: he has a turn when it begins, and perhaps two more.
+func guestFogTier(f sim.GuestFog, now time.Time) GuestFogTier {
+	third := f.Closes.Sub(f.Began) / 3
+	switch at := now.Sub(f.Began); {
+	case at < third:
+		return fogThin
+	case at < 2*third:
+		return fogThick
+	}
+	return fogClosing
 }
 
 // buildGuestScene is pure over the snapshot.
@@ -62,19 +87,24 @@ func buildGuestScene(snap *sim.Snapshot, id sim.ActorID, a *sim.ActorSnapshot) *
 		v.Came = guestCame(guestDay(snap, snap.PublishedAt) - guestDay(snap, visit.Since))
 		v.Leaves = guestLeaves(snap, visit.LeavesOn)
 	}
+	if fog, called := snap.GuestFogs[id]; called {
+		v.Fog = guestFogTier(fog, snap.PublishedAt)
+		// What he could do here in the next days is nothing to think of now.
+		v.Leaves, v.FreeDay, v.Places = "and now you are called home", nil, nil
+	}
 	return v
 }
 
 // guestPaceAsOfNow makes the line of his wake agree with the scene below it. The caller's
 // list is not changed.
 func guestPaceAsOfNow(warrants []sim.WarrantMeta, v *GuestSceneView) []sim.WarrantMeta {
-	if v == nil || !v.Going {
+	if v == nil || !v.Going && v.Fog == fogNone {
 		return warrants
 	}
 	out := slices.Clone(warrants)
 	for i := range out {
 		if _, ok := out[i].Reason.(sim.GuestPaceWarrantReason); ok {
-			out[i].Reason = sim.GuestPaceWarrantReason{GoingHome: true}
+			out[i].Reason = sim.GuestPaceWarrantReason{GoingHome: v.Going, Called: v.Fog != fogNone}
 		}
 	}
 	return out
@@ -254,9 +284,12 @@ func renderGuestScene(b *strings.Builder, v *GuestSceneView) {
 	if v.RoadSign {
 		road = sanitizeInline(v.Road)
 	}
-	if v.Known {
+	switch {
+	case v.Known:
 		fmt.Fprintf(b, " You came in by %s %s to see the place and hear its news, %s.", road, v.Came, v.Leaves)
-	} else {
+	case v.Fog != fogNone:
+		fmt.Fprintf(b, " You came in by %s to see the place and hear its news, and now you are called home.", road)
+	default:
 		fmt.Fprintf(b, " You came in by %s to see the place and hear its news, and you mean to go home when you have done so.", road)
 	}
 	if v.Again {
@@ -270,6 +303,7 @@ func renderGuestScene(b *strings.Builder, v *GuestSceneView) {
 	} else {
 		fmt.Fprintf(b, " Your work in %s waits until you are back, and here you have only what you carry.\n", home)
 	}
+	renderGuestFog(b, v)
 	renderGuestFreeDay(b, v)
 	renderGuestPlaces(b, village, v.Places)
 	if v.Going {
@@ -281,6 +315,20 @@ func renderGuestScene(b *strings.Builder, v *GuestSceneView) {
 		}
 	}
 	b.WriteString("\n")
+}
+
+// renderGuestFog is the fog in which he is called home. Only he sees it, and he has to know that: else
+// he speaks of it, and in this century people know what to call it.
+func renderGuestFog(b *strings.Builder, v *GuestSceneView) {
+	home := sanitizeInline(v.Home)
+	switch v.Fog {
+	case fogThin:
+		b.WriteString("A strange fog is coming in from the road, thin yet, and somebody in it calls your name, in a voice that you know from home. Nobody else here looks up. They do not see it and do not hear it: it has come for you alone, and in these times that is nothing to speak of aloud. There is time enough to take leave of whoever is with you.\n")
+	case fogThick:
+		fmt.Fprintf(b, "The fog stands thick around you now, though the people here walk through it as through clear air and see nothing of it. The voice from home calls your name again, nearer than before. Not much longer, and it closes, and then you are on your way to %s. A word of farewell still finds its way out of it.\n", home)
+	case fogClosing:
+		fmt.Fprintf(b, "The fog is white and close about you, and you can hardly make out your own hand, or who stands before you. They see you as plainly as ever, and nothing else. The voice from home is at your ear. Any moment now it closes, and when it lifts you will stand at the road in %s.\n", home)
+	}
 }
 
 // renderGuestFreeDay says what the day is. In the trials he took it for the day on which he

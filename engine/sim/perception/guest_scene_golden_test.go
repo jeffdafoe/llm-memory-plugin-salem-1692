@@ -79,6 +79,15 @@ func atTheInn(snap *sim.Snapshot, guest *sim.ActorSnapshot) {
 	snap.Huddles = map[sim.HuddleID]*sim.Huddle{sightHuddle: {ID: sightHuddle, Members: map[sim.ActorID]struct{}{"guest": {}, "hannah": {}}}}
 }
 
+// inTheFog is he at the Inn on his free day, when the fog has come for him so long ago.
+func inTheFog(ago time.Duration) *sim.Snapshot {
+	return freeDay(onDay(30, 9, 0), func(snap *sim.Snapshot, guest *sim.ActorSnapshot) {
+		atTheInn(snap, guest)
+		began := snap.PublishedAt.Add(-ago)
+		snap.GuestFogs = map[sim.ActorID]sim.GuestFog{"guest": {Began: began, Closes: began.Add(5 * time.Minute)}}
+	})
+}
+
 // freeDay is the Wednesday of a visit of two nights: he came on Tuesday at four and goes home
 // on Thursday. The Tavern is shut until three, its keeper asleep in it, and a shade tree
 // stands by the road. He has walked to the Tavern twice this morning, and once to the General
@@ -144,6 +153,18 @@ func init() {
 			"LLM-1637. The same day, at the Inn with Hannah Boggs. He can ask her for some hours of work, with 40 coins in his purse.",
 			func() *sim.Snapshot { return freeDay(onDay(30, 9, 0), atTheInn) },
 		},
+		"guest_is_called_home_in_a_fog": {
+			"LLM-1638. The village at home calls him, and the fog begins. He is with Hannah Boggs at the Inn, and she sees nothing of it.",
+			func() *sim.Snapshot { return inTheFog(10 * time.Second) },
+		},
+		"guest_in_the_thick_fog": {
+			"LLM-1638. Two minutes later. He can still take leave of her.",
+			func() *sim.Snapshot { return inTheFog(130 * time.Second) },
+		},
+		"guest_as_the_fog_closes": {
+			"LLM-1638. The last moments before he is home.",
+			func() *sim.Snapshot { return inTheFog(280 * time.Second) },
+		},
 		"guest_without_a_shop_or_a_sign_here_again": {
 			"Two nights, no shop at home, a village without a sign for his, and not his first visit.",
 			func() *sim.Snapshot {
@@ -193,6 +214,31 @@ func TestGuestScene_SinceWhenAndUntilWhen(t *testing.T) {
 		if got := strings.Contains(text, "The Topsfield road takes you home (destination: the Topsfield road)."); got != c.going {
 			t.Errorf("%s, %s: the way home is named: %v", c.stay, c.at.In(bostonTime).Format("Mon 15:04"), got)
 		}
+	}
+}
+
+// What he reads of the fog, and that nobody else reads anything of it (LLM-1638).
+func TestGuestScene_TheFogIsHisAlone(t *testing.T) {
+	seen := map[string]bool{}
+	for _, ago := range []time.Duration{0, 99 * time.Second, 101 * time.Second, 199 * time.Second, 201 * time.Second, 9 * time.Minute} {
+		snap := inTheFog(ago)
+		text := Render(Build(snap, "guest", []sim.WarrantMeta{{TriggerActorID: "guest", Reason: sim.GuestPaceWarrantReason{}}}), DefaultRenderConfig()).EphemeralText
+		_, fog, found := strings.Cut(text, "you have only what you carry.\n")
+		fog, _, _ = strings.Cut(fog, "\n")
+		if seen[fog] = true; !found || !strings.Contains(fog, "fog") || !strings.Contains(fog, "voice") {
+			t.Errorf("after %s: %q", ago, fog)
+		}
+		for _, no := range []string{"you mean to go home", "Places you have heard named", "Today is not the day for the road", "nothing presses"} {
+			if strings.Contains(text, no) {
+				t.Errorf("after %s he still reads %q", ago, no)
+			}
+		}
+		if other := combinedPrompt(Render(Build(snap, "hannah", nil), DefaultRenderConfig())); strings.Contains(other, "fog") {
+			t.Errorf("Hannah reads of it:\n%s", other)
+		}
+	}
+	if len(seen) != 3 {
+		t.Errorf("%d kinds of fog", len(seen))
 	}
 }
 

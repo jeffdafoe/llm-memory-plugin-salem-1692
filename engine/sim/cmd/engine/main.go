@@ -487,10 +487,12 @@ func newVillageLink(world *sim.World, c villagelink.Config) *villagelink.Link {
 	}
 	link := villagelink.New(c)
 	// The file counts, and the setting follows it: the database may be an older one, or the last
-	// engine may have stopped between the two.
-	world.Settings.CoordinatorAddress = link.Membership().Address
-	link.OnAddress(func(ctx context.Context, address string) error {
-		_, err := world.SendContext(ctx, sim.SetCoordinatorAddress(address))
+	// engine may have stopped between the two. It may also have stopped while the village was
+	// leaving, and then no guest may go on.
+	m := link.Membership()
+	_, _ = sim.SetCoordinator(m.Address, m.State == villagelink.Leaving, time.Now()).Fn(world) // it never fails
+	link.OnChange(func(ctx context.Context, address string, leaving bool) error {
+		_, err := world.SendContext(ctx, sim.SetCoordinator(address, leaving, time.Now()))
 		return err
 	})
 	// The coordinator makes a road when two villages have a sign to each other (LLM-1626).
@@ -501,7 +503,7 @@ func newVillageLink(world *sim.World, c villagelink.Config) *villagelink.Link {
 			list = make([]sim.ListedVillage, len(villages))
 		}
 		for i, v := range villages {
-			list[i] = sim.ListedVillage{VillageID: v.ID, Name: v.Name, Online: v.Online, Wants: v.Wants, Parted: v.Parted}
+			list[i] = sim.ListedVillage{VillageID: v.ID, Name: v.Name, Address: v.Address, Online: v.Online, Wants: v.Wants, Parted: v.Parted}
 		}
 		world.SetVillageList(list)
 	})
@@ -924,6 +926,7 @@ func run(rt runtime, stop stopSignals) error {
 		journeys.looks = rt.SpriteWriter
 	}
 	rt.VillageLink.SetBetween(journeys.between)
+	rt.VillageLink.SetHomeward(journeys.callEverybodyHome, journeys.saveNow)
 	// Whoever saves, the journeys hear of it: they say only what is saved.
 	rt.Save = func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
 		if err := save(ctx, cp); err != nil {

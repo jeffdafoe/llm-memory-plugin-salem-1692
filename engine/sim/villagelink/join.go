@@ -12,8 +12,8 @@ import (
 )
 
 // join.go — how this village stands with a coordinator, and how that changes while the engine
-// runs (LLM-1638). What the coordinator does with a request is in package coordinator
-// (requests.go).
+// runs (LLM-1638). How it leaves one is in leave.go, and what the coordinator does with a request in
+// package coordinator (requests.go).
 //
 //   - To ask is to log in. The village makes a key and logs in with it, again and again, and the
 //     login succeeds when the owner of the coordinator has approved it.
@@ -22,8 +22,9 @@ import (
 //     says goes to it too. It is never the goroutine of the world: a handler of the link may be
 //     waiting for the world, and Run waits for that handler before it goes on. The two would wait
 //     for each other for ever.
-//   - First the file and then the connection. So a crash in between leaves something that can be
-//     gone on with.
+//   - First the file, then the world, and then the connection. So a crash in between leaves something
+//     that can be gone on with, and no sign of ours becomes a wish at a coordinator under which it
+//     was not set (World.oldSign).
 
 const (
 	// askAgainAfter is how long an admin waits after a refusal. It is a rule of this engine
@@ -52,41 +53,11 @@ func (e ErrLeaveFirst) Error() string {
 	return fmt.Sprintf("this village belongs to %s. Leave it first, or ask it again", e.Host)
 }
 
-// ErrOldSigns: the road signs were set under another coordinator, where the ids that they lead to
-// belonged to villages that the owner had chosen.
-type ErrOldSigns struct{ Host string }
-
-func (e ErrOldSigns) Error() string {
-	if e.Host == "" { // the file is gone, and nobody knows it any more
-		return "this village has road signs that lead to other villages, and nobody knows at which coordinator these are. Take them away first"
-	}
-	return fmt.Sprintf("the road signs of this village still lead to villages at %s. Take them away first, or join %s again", e.Host, e.Host)
-}
-
 // ErrTooEarly: the owner of the coordinator has refused the village a short time ago.
 type ErrTooEarly struct{ At time.Time }
 
 func (e ErrTooEarly) Error() string {
 	return "the owner has refused this village. You can ask again a day after that"
-}
-
-// Between is who is between two villages: our own people who are away, and guests.
-type Between struct {
-	Away   []Traveler `json:"away"`
-	Guests []Traveler `json:"guests"`
-}
-
-// Traveler is one of them. Village is the other one of the two.
-type Traveler struct {
-	Name    string `json:"name"`
-	Village string `json:"village"`
-}
-
-// ErrTravelers: nobody can leave a coordinator while somebody is between two villages.
-type ErrTravelers struct{ Between }
-
-func (ErrTravelers) Error() string {
-	return "somebody is between two villages. This village can leave when all of its people are home and no guest is here"
 }
 
 // Membership is what an admin can read of all this. The key is not in it.
@@ -100,6 +71,8 @@ type Membership struct {
 	AnswerRead bool
 	// AskAgainAt is when a refused village may ask again, or zero.
 	AskAgainAt time.Time
+	// Unconfirmed is the coordinator that the village has left without an answer, or "".
+	Unconfirmed string
 }
 
 // Membership is the state now.
@@ -109,7 +82,7 @@ func (l *Link) Membership() Membership {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	m := Membership{State: l.member.State, Address: l.member.Address, Since: l.member.Since, Code: l.code, AnswerRead: l.member.AnswerRead}
+	m := Membership{State: l.member.State, Address: l.member.Address, Since: l.member.Since, Code: l.code, AnswerRead: l.member.AnswerRead, Unconfirmed: l.member.Unconfirmed}
 	if m.State == Declined {
 		m.AskAgainAt = m.Since.Add(askAgainAfter)
 	}
@@ -117,7 +90,14 @@ func (l *Link) Membership() Membership {
 }
 
 // InUse reports whether there is a coordinator that the village is connected to, or tries to be.
-func (l *Link) InUse() bool { return l.Membership().State.tries() }
+func (l *Link) InUse() bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.member.connects()
+}
 
 // Proof answers the coordinator's question whether this engine is really at its address. It is
 // good at our own coordinator and at no other one. false: none is in use, so nobody asks that.
@@ -150,6 +130,7 @@ type target struct {
 type news struct {
 	linked  bool   // it took the village
 	refused string // and after that it refused it, with this reason
+	left    bool   // it ended the connection because the village has left
 }
 
 type order struct {
@@ -197,6 +178,8 @@ func (l *Link) join(ctx context.Context, address string, key Key) error {
 		return ErrNoPlace
 	case l.noID():
 		return ErrNoID
+	case m.State == Leaving:
+		return ErrLeaving
 	case m.State.tries() && (!invited || address != m.Address):
 		return ErrNotNow
 	case m.Address != "" && address != m.Address:
@@ -205,8 +188,6 @@ func (l *Link) join(ctx context.Context, address string, key Key) error {
 		return ErrNoAddress
 	case !invited && m.State == Declined && l.now().Before(m.Since.Add(askAgainAfter)):
 		return ErrTooEarly{m.Since.Add(askAgainAfter)}
-	case m.SignsOf != address && l.hasSigns():
-		return ErrOldSigns{HostOf(m.SignsOf)}
 	}
 	if !invited {
 		// A key that was refused is burnt. After a time without an answer it is still good, and
@@ -218,15 +199,7 @@ func (l *Link) join(ctx context.Context, address string, key Key) error {
 			}
 		}
 	}
-	return l.become(ctx, membership{State: Asking, Address: address, Key: key, Since: l.now(), AnswerRead: true, SignsOf: m.SignsOf})
-}
-
-func (l *Link) hasSigns() bool {
-	if l.wishes == nil {
-		return false
-	}
-	villages, known := l.wishes()
-	return !known || len(villages) > 0
+	return l.become(ctx, membership{State: Asking, Address: address, Key: key, Since: l.now(), AnswerRead: true})
 }
 
 func (l *Link) noID() bool {
@@ -262,61 +235,22 @@ func (l *Link) Seen(ctx context.Context) error {
 	})
 }
 
-// Leave forgets the coordinator. Nobody is called home by it, so it is refused while somebody is
-// between two villages.
-func (l *Link) Leave(ctx context.Context) error {
-	return l.order(ctx, func(ctx context.Context) error {
-		m := l.member
-		if m.State == None {
-			return nil
-		}
-		// First without touching anything, because the usual answer to an owner who comes too
-		// early must not shut the roads.
-		if err := l.nobodyBetween(ctx); err != nil {
-			return err
-		}
-		l.halt()
-		// All roads are shut now, so nobody can begin a journey or come in any more, and what the
-		// last messages did has been done.
-		if err := l.nobodyBetween(ctx); err != nil {
-			l.resume(ctx)
-			return err
-		}
-		return l.become(ctx, membership{State: None, Since: l.now(), AnswerRead: true, SignsOf: l.member.SignsOf})
-	})
-}
-
-func (l *Link) nobodyBetween(ctx context.Context) error {
-	if l.between == nil {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, worldPatience)
-	defer cancel()
-	b, err := l.between(ctx)
-	if err != nil {
-		return err // nobody knows it, so the village stays
-	}
-	if len(b.Away)+len(b.Guests) > 0 {
-		return ErrTravelers{b}
-	}
-	return nil
-}
-
-// become makes another membership out of this one: the old connection ends, the file is written,
-// and the new connection begins. When the file cannot be written, all is as it was.
+// become makes another membership out of this one: the old connection ends, the file is written, the
+// world is told, and the new connection begins. When the file cannot be written, all is as it was.
 func (l *Link) become(ctx context.Context, m membership) error {
 	l.halt()
 	if !l.store(m) {
 		l.resume(ctx)
 		return ErrNotStored
 	}
-	moved := l.member.Address != m.Address
+	l.untold = l.untold || l.member.Address != m.Address || l.member.State == Leaving
+	l.goodbye = farewell{}
 	l.set(m)
 	log.Printf("village link: the coordinator is %q now, and the state %s", m.Address, m.State)
-	l.resume(ctx)
-	if moved {
-		l.tellSetting(ctx)
+	if l.untold {
+		l.tellWorld(ctx)
 	}
+	l.resume(ctx)
 	return nil
 }
 
@@ -335,7 +269,7 @@ func (l *Link) store(m membership) bool {
 	log.Printf("village link: the file of the coordinator cannot be written: %v", err)
 	there, err := readFile(l.config.StateDir)
 	return err == nil && there.State == m.State && there.Address == m.Address && there.Key.text() == m.Key.text() &&
-		there.Since.Equal(m.Since) && there.AnswerRead == m.AnswerRead && there.SignsOf == m.SignsOf
+		there.Since.Equal(m.Since) && there.AnswerRead == m.AnswerRead && there.Unconfirmed == m.Unconfirmed
 }
 
 func (l *Link) set(m membership) {
@@ -345,17 +279,19 @@ func (l *Link) set(m membership) {
 	})
 }
 
-// tellSetting gives the address to the settings of the village, where everybody may read it. If
-// the world does not take it now, Run tries again, and the next start does it too: see New.
-func (l *Link) tellSetting(ctx context.Context) {
-	if l.onAddress == nil {
+// tellWorld tells the world which coordinator it is now, and whether the village leaves it. If the
+// world does not take it, Run tries again, and nothing goes on before that. The next start does it
+// too: see New.
+func (l *Link) tellWorld(ctx context.Context) {
+	if l.onChange == nil {
+		l.untold = false
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, worldPatience)
 	defer cancel()
-	err := l.onAddress(ctx, l.member.Address)
+	err := l.onChange(ctx, l.member.Address, l.member.State == Leaving)
 	if l.untold = err != nil; l.untold {
-		log.Printf("village link: the setting coordinator_address is not written now: %v", err)
+		l.lines.printf("village link: the world does not hear about the coordinator now, it is told again: %v", err)
 	}
 }
 
@@ -371,18 +307,15 @@ func (l *Link) halt() {
 		end()
 	}
 	l.update(func() {
-		// It was let in, and Run has not looked since then: signs could be set there already.
-		if l.news.linked {
-			l.member.SignsOf = l.member.Address
-		}
 		l.target, l.code, l.news = nil, "", news{}
 		l.requests, l.requestsTold = nil, false
 	})
 }
 
-// resume connects, when the state is one in which the village has a coordinator.
+// resume connects, when the state is one in which the village has a coordinator, and the world
+// knows which one it is.
 func (l *Link) resume(ctx context.Context) {
-	if l.target != nil || !l.member.State.tries() {
+	if l.target != nil || l.untold || l.goodbye.left || !l.member.connects() {
 		return
 	}
 	if l.noID() {
@@ -406,8 +339,15 @@ func (l *Link) Run(ctx context.Context) {
 	defer l.halt()
 	ticker := time.NewTicker(l.limits.look)
 	defer ticker.Stop()
+	steps := time.NewTicker(l.limits.step)
+	defer steps.Stop()
 	l.resume(ctx)
 	for ctx.Err() == nil { // with more than one ready, select takes one at random
+		l.goOnLeaving(ctx)
+		step := steps.C
+		if l.member.State != Leaving {
+			step = nil // a nil channel is never ready
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -416,6 +356,7 @@ func (l *Link) Run(ctx context.Context) {
 			o.done <- o.do(ctx)
 		case <-l.heard:
 			l.hear()
+		case <-step:
 		case <-ticker.C:
 			l.hear()
 			if m := l.member; m.State == Asking && l.now().Sub(m.Since) >= l.limits.unanswered {
@@ -425,7 +366,8 @@ func (l *Link) Run(ctx context.Context) {
 				l.unsaved = false
 			}
 			if l.untold {
-				l.tellSetting(ctx)
+				l.tellWorld(ctx)
+				l.resume(ctx)
 			}
 		}
 	}
@@ -437,6 +379,10 @@ func (l *Link) hear() {
 	l.mu.Lock()
 	said, l.news = l.news, news{}
 	l.mu.Unlock()
+	if l.member.State == Leaving {
+		l.hearWhileLeaving(said)
+		return
+	}
 	if said.linked && l.member.State == Asking {
 		l.turn(Joined)
 	}
@@ -457,10 +403,7 @@ func (l *Link) hear() {
 func (l *Link) turn(to State) {
 	m := l.member
 	m.State, m.Since, m.AnswerRead = to, l.now(), false
-	switch to {
-	case Joined:
-		m.SignsOf = m.Address
-	case Declined, Ended:
+	if to == Declined || to == Ended {
 		m.Key = Key{} // it is burnt
 	}
 	if !to.tries() {
