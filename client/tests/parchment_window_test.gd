@@ -263,6 +263,12 @@ func _test_the_keyboard_comes_back() -> void:
         windows[name][1].call()
         window.reset()
         _check("%s: nor after a logout" % name, field.has_focus(), false)
+    # The note opens under "For your attention", which then closes over it.
+    field.grab_focus()
+    windows["attention"][1].call()
+    windows["note"][1].call()
+    windows["attention"][0].close()
+    _check("not while another window is still open", field.has_focus(), false)
     field.free()
     _free(windows)
     _done()
