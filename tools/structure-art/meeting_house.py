@@ -830,8 +830,10 @@ def check(out_dir):
             print("building_doors.gd: no %s" % const)
             ok = False
     flue = '"%s": Vector2(%d, %d),' % ((ASSET_ID,) + flue_offset())
-    if flue not in open(SMOKE_ART, encoding="utf-8").read():
-        print("chimney_smoke.gd: no %s" % flue)
+    smoke = open(SMOKE_ART, encoding="utf-8").read()
+    smoke = smoke[smoke.index("const HEARTH_FLUES := {"):]
+    if not any(line.strip().startswith(flue) for line in smoke[:smoke.index("}")].splitlines()):
+        print("chimney_smoke.gd: HEARTH_FLUES has no %s" % flue)
         ok = False
     return ok
 

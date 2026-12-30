@@ -4534,6 +4534,13 @@ func _test_meeting_house_fire_goes_out() -> void:
     _world._engine_clock_unix = NOW_HEARTH + 4001.0
     _panel._tend_hearths(0.016)
     _check("burned down by the clock: out", fire.is_out(), true)
+    building.set_meta("hearth_lit_until", NOW_HEARTH + 9000.0)
+    _panel._tend_hearths(0.016)
+    _check("fed again: it catches", fire.is_out(), false)
+    _world.placed_objects.erase(MEETING)
+    _world._engine_clock_unix = NOW_HEARTH + 9001.0
+    _panel._tend_hearths(0.016)
+    _check("burned down while the building is off the map: out", fire.is_out(), true)
     _world._engine_clock_unix = clock
     _world.placed_objects.erase(MEETING)
     building.free()

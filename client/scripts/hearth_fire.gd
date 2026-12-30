@@ -223,9 +223,9 @@ func put_out(out: bool) -> void:
         stoke()
 
 
-## Whether it was ever said if the fire is out (put_out).
-func told() -> bool:
-    return _told
+## `lit_until` as tick takes it, and for -1 the last one seen (-1 when there is none).
+func last_known(lit_until: float) -> float:
+    return lit_until if lit_until >= 0.0 else _seen_until
 
 
 ## Whether the fire is out (put_out).

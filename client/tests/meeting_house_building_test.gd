@@ -178,11 +178,22 @@ func _test_hearth_chimney() -> void:
             _check(case[0] + ": smoke", smoke.lit, case[2])
             if case[2]:
                 # It burns down with nobody telling the client.
-                smoke.clock = func(): return until + 1.0
+                var world = parts[0]
                 smoke._process(STEP)
-                _check("burned down since: no smoke", smoke.lit, false)
-                smoke.wood_fire(true)
-                _check("fed again: smoke", smoke.lit, true)
+                _check("a puff is up", smoke._puffs.size() > 0, true)
+                world._engine_clock_unix = until + 1.0
+                world._engine_clock_read_ms = Time.get_ticks_msec()
+                smoke._process(STEP)
+                _check("burned down since: no more smoke", smoke.lit, false)
+                for i in int(smoke.life / STEP) + 30:
+                    smoke._process(STEP)
+                _check("the last puffs drift off, and it rests", [smoke._puffs.size(), smoke.is_processing()], [0, false])
+                # Fed again, as object_hearth_changed does it.
+                parts[1].set_meta("hearth_lit_until", until + 3600.0)
+                world.sync_hearth_smoke(parts[1])
+                _check("fed again: the same chimney smokes", [parts[1].get_node_or_null("HearthSmoke") == smoke, smoke.lit, smoke.is_processing()], [true, true, true])
+                smoke._process(STEP)
+                _check("fed again: a fresh puff, and it goes on", [smoke._puffs.size(), smoke.lit], [1, true])
         _free(parts[0])
     _check("the Inn keeps its wisp", "cc041321-f924-4204-ad41-0e6688cafb0e" in ChimneySmoke.GOES_OUT, false)
     _done()
