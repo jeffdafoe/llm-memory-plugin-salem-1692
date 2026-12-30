@@ -29,6 +29,7 @@ const TESTS := [
     "_test_door_note_art_ships_with_the_client",
     "_test_an_old_answer_is_not_this_windows",
     "_test_a_late_answer_cannot_touch_a_newer_note",
+    "_test_the_login_screen_closes_it",
 ]
 
 var _failures := 0
@@ -317,5 +318,37 @@ func _test_a_late_answer_cannot_touch_a_newer_note() -> void:
     _check("B's refusal: shown on B", [p.error_label.visible, p.error_label.text], [true, "Someone is in — knock at the door."])
     p.take_answer(b, 200, '{"ok": true}')
     _check("B's success: closes B", p.is_open(), false)
+    p.free()
+    _done()
+
+
+## The session can end while the player writes, also by the answer to the note itself.
+func _test_the_login_screen_closes_it() -> void:
+    var log: Array = []
+    var p := _panel(log)
+    var field := LineEdit.new()
+    root.add_child(field)
+    field.grab_focus()
+    var main: Node2D = load("res://scripts/main.gd").new()
+    main.camera = load("res://scripts/camera.gd").new()
+    main.editor = load("res://scripts/editor.gd").new()
+    main.world = load(WORLD_PATH).new()
+    main.world.village_edge = load("res://scripts/village_edge.gd").new()
+    main.note_panel_layer = p
+    p.open("ward-home", "Ward Residence", [{"id": "prudence", "name": "Prudence Ward"}])
+    _type(p, "hello")
+    p.pin_button.pressed.emit()
+    var sent: int = p.session
+    main._show_login_screen("Session expired")
+    _check("the note is away", [p.is_open(), log.back()], [false, "closed"])
+    _check("and the talk box does not take the keyboard from the login", field.has_focus(), false)
+    p.take_answer(sent, 401, "")
+    _check("its answer opens nothing", p.is_open(), false)
+    main.world.village_edge.free()
+    main.world.free()
+    main.editor.free()
+    main.camera.free()
+    main.free()
+    field.free()
     p.free()
     _done()

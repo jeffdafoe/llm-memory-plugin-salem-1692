@@ -1222,6 +1222,8 @@ func _show_login_screen(message: String) -> void:
         credits_scroll_layer.close()
     if village_map_layer != null:
         village_map_layer.forget()
+    if note_panel_layer != null:
+        note_panel_layer.reset()
     if story_panel_layer != null:
         story_panel_layer.reset()
     if attention != null:
