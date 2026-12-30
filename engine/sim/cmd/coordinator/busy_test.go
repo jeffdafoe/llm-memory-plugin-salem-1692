@@ -21,9 +21,9 @@ import (
 //
 // It is not parallel, because it reads the log, which is one for the whole program.
 func TestCommandsBesideABusyService(t *testing.T) {
+	before := log.Writer()
 	var logged bytes.Buffer // package log writes one line after the other
 	log.SetOutput(io.MultiWriter(os.Stderr, &logged))
-	defer log.SetOutput(os.Stderr)
 	env := map[string]string{
 		"DATABASE_URL":           pgtest.Database(t),
 		"STATE_DIRECTORY":        t.TempDir(),
@@ -48,6 +48,7 @@ func TestCommandsBesideABusyService(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Error(err)
 		}
+		log.SetOutput(before)
 		if strings.Contains(logged.String(), "reading the villages again") {
 			t.Error("the service could not read its villages, see the log")
 		}
@@ -57,11 +58,14 @@ func TestCommandsBesideABusyService(t *testing.T) {
 		if ctx.Err() != nil {
 			t.Fatal("the service does not start")
 		}
-		ready, _ = do("coins warn 1")
+		var err error
+		if ready, err = do("coins warn 1"); err != nil && !strings.Contains(err.Error(), "tables are not there yet") {
+			t.Fatal(err)
+		}
 	}
 	for _, name := range []string{"Salem", "Beverly"} {
-		if _, err := do("invite " + name + " https://first.example.com"); err != nil {
-			t.Fatal(err)
+		if confirmed, err := do("invite " + name + " https://first.example.com"); err != nil || !confirmed {
+			t.Fatalf("invite %s: confirmed %v, %v", name, confirmed, err)
 		}
 	}
 	var wg sync.WaitGroup

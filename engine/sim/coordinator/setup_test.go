@@ -3,6 +3,7 @@ package coordinator
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -167,8 +168,7 @@ func TestASetupThatIsCutOff(t *testing.T) {
 		_, err := SetUp(ctx, s.pool, s.stateDir)
 		done <- err
 	}()
-	waitForLock(t, s.pool, "village")
-	if has := lockedBySetup(t, s.pool); !strings.Contains(has, "road") || !strings.Contains(has, "state") {
+	if has := lockedBy(t, s.pool, waitForLock(t, s.pool, "village")); !slices.Contains(has, "road") || !slices.Contains(has, "state") {
 		t.Errorf("it is not in its middle: it has locked only %q", has)
 	}
 	kill()
@@ -191,29 +191,30 @@ func TestASetupThatIsCutOff(t *testing.T) {
 }
 
 // waitForLock waits until somebody waits for this table, or with "" for the lock of a setup.
-func waitForLock(t *testing.T, pool *pgxpool.Pool, table string) {
+// It returns the process of PostgreSQL that waits.
+func waitForLock(t *testing.T, pool *pgxpool.Pool, table string) (pid int) {
 	t.Helper()
 	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
-		var waits bool
-		if err := pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+		if err := pool.QueryRow(t.Context(), `SELECT coalesce(max(l.pid), 0) FROM pg_locks l JOIN pg_database d ON d.oid = l.database
 			WHERE d.datname = current_database() AND NOT l.granted
-			AND CASE $1 WHEN '' THEN l.locktype = 'advisory' ELSE l.relation = to_regclass($1) END)`, table).Scan(&waits); err != nil {
+			AND CASE $1 WHEN '' THEN l.locktype = 'advisory' ELSE l.relation = to_regclass($1) END`, table).Scan(&pid); err != nil {
 			t.Fatal(err)
 		}
-		if waits {
-			return
+		if pid != 0 {
+			return pid
 		}
 	}
 	t.Fatalf("nobody waits for %q", table)
+	return 0
 }
 
-// lockedBySetup is the tables that somebody has locked in a way that only a setup does.
-func lockedBySetup(t *testing.T, pool *pgxpool.Pool) (tables string) {
+// lockedBy is the tables that this process has locked in the way of a setup.
+func lockedBy(t *testing.T, pool *pgxpool.Pool, pid int) (tables []string) {
 	t.Helper()
-	if err := pool.QueryRow(t.Context(), `SELECT coalesce(string_agg(DISTINCT c.relname, ' ' ORDER BY c.relname), '')
+	if err := pool.QueryRow(t.Context(), `SELECT coalesce(array_agg(DISTINCT c.relname::text), '{}')
 		FROM pg_locks l JOIN pg_database d ON d.oid = l.database JOIN pg_class c ON c.oid = l.relation
 		WHERE d.datname = current_database() AND c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace
-		AND l.granted AND l.mode IN ('ShareLock', 'AccessExclusiveLock')`).Scan(&tables); err != nil {
+		AND l.pid = $1 AND l.granted AND l.mode IN ('ShareLock', 'AccessExclusiveLock')`, pid).Scan(&tables); err != nil {
 		t.Fatal(err)
 	}
 	return tables
@@ -237,8 +238,7 @@ func TestASetupLocksStateFirst(t *testing.T) {
 		_, err := SetUp(t.Context(), s.pool, s.stateDir)
 		done <- err
 	}()
-	waitForLock(t, s.pool, "state")
-	if has := lockedBySetup(t, s.pool); has != "" {
+	if has := lockedBy(t, s.pool, waitForLock(t, s.pool, "state")); len(has) != 0 {
 		t.Errorf("it waits for state, and has locked %s", has)
 	}
 	if err := change.Commit(t.Context()); err != nil {
