@@ -38,7 +38,7 @@ sql() { (cd / && sudo -u postgres psql -X -d "$DATABASE" -qtA -v ON_ERROR_STOP=1
 
 CHARACTER="$(sql "$1" <<< "SELECT display_name FROM actor WHERE login_username = :'login'")"
 if [ -z "$CHARACTER" ]; then
-    echo "No player logs in as $1. Nothing is changed." >&2
+    echo "No player logs in as $1. A new player is here after a minute. Nothing is changed." >&2
     exit 1
 fi
 echo "$1 plays $CHARACTER. This deletes the character and all that the village knows of him, for ever."
@@ -48,6 +48,10 @@ if [ "$AGAIN" != "$1" ]; then
     exit 1
 fi
 
+# From here to the end neither Ctrl-C nor a lost connection stops the script, or the village would
+# stay without its engine.
+trap '' INT TERM HUP
+
 # The engine has the player in memory and would write him back.
 WAS="$(engine_state)"
 if ! engine_stop; then
@@ -56,8 +60,10 @@ if ! engine_stop; then
 fi
 DELETED=yes
 sql "$1" < "$HERE/delete-player.sql" || DELETED=no
-if [ "$WAS" = active ]; then
-    engine_start || echo "$ENGINE_FAULT Look at: journalctl -u salem-engine -n 100" >&2
+STARTED=yes
+if [ "$WAS" = active ] && ! engine_start; then
+    STARTED=no
+    echo "$ENGINE_FAULT Look at: journalctl -u salem-engine -n 100" >&2
 fi
 if [ "$DELETED" = no ]; then
     echo "Nothing is deleted. The message above says why." >&2
@@ -72,5 +78,10 @@ $1 is deleted in the village. Two things are left, in the dashboard of llm-memor
    context/people/ with that name, and delete the note.
 2. The account $1 itself, if he wants that too: under Agents, delete it.
 
-What he said to villagers also leaves llm-memory-api by itself, within two weeks.
+What he said to villagers also leaves llm-memory-api by itself, after the days that its
+Configuration page has for conversations and for calls of the models.
 TEXT
+if [ "$STARTED" = no ]; then
+    echo "The village does not run. The message at the top says why." >&2
+    exit 1
+fi

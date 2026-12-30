@@ -1,5 +1,5 @@
 # Stops and starts the engine of the village, for the scripts that source this file
-# (make-admin.sh and coordinator.sh). They hold the lock of deploy.sh, so no deploy does the
+# (make-admin.sh, coordinator.sh and delete-player.sh). They hold the lock of deploy.sh, so no deploy does the
 # same meanwhile. When something fails, ENGINE_FAULT says what, and the function returns 1.
 
 # As in group_vars/all.yml (engine_port).

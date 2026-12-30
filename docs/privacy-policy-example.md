@@ -92,7 +92,7 @@ The companies above keep what they get for as long as their own rules say.
 
 You can ask us for a copy of your data, to correct it, to delete it, or to stop or limit how we use it. Write to [your email address] from the email address of your account. If it has none, tell us your account name, and we will agree on a way to be sure that it is yours. We answer within one month.
 
-When we delete you, your character goes at once, with all that you said and did, and what the villagers think of you. Copies and logs follow within the times above. Villagers may still mention your character's name in something that they said or remember. What went to the companies above, or to another village, we cannot call back.
+When we delete you, your character goes at once, with all that you said and did, and what the villagers think of you. Copies and logs follow within the times above. Villagers may still mention your character, or something that you told them, in what they said or remember. What went to the companies above, or to another village, we cannot call back.
 
 You can also complain to the data protection authority of the EU or UK country where you live or work.
 

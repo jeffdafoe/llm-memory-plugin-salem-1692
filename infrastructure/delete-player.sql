@@ -4,11 +4,12 @@
 -- psql variable: login, the account that the player logs in with. It is all or nothing: the last
 -- part searches the whole database for him, and when it finds something, nothing is deleted.
 --
--- What stays: his character's name where a villager has said it or remembers it.
+-- What stays: what a villager has said of him, and what is in a villager's memory of his days.
 
 BEGIN;
 
 CREATE TEMP TABLE gone ON COMMIT DROP AS
+    -- No two people have the same name (actor_person_name_excl), so where a row has only that, it is he.
     SELECT id, id::text AS tid, display_name AS name, login_username AS login, presence, guest_village_id
       FROM public.actor WHERE login_username = :'login';
 
@@ -26,7 +27,7 @@ END $$;
 -- What he and somebody else have in common goes as a whole.
 CREATE TEMP TABLE gone_case ON COMMIT DROP AS
     SELECT c.id FROM public.court_case c, gone g
-     WHERE position(g.tid IN to_jsonb(c)::text) > 0 OR c.filed_by_name = g.name;
+     WHERE position(g.tid IN to_jsonb(c)::text) > 0 OR (c.filed_by_actor_id IS NULL AND c.filed_by_name = g.name);
 DELETE FROM public.court_visibility_request WHERE case_id IN (SELECT id FROM gone_case);
 DELETE FROM public.court_case WHERE id IN (SELECT id FROM gone_case);
 
@@ -46,9 +47,7 @@ DELETE FROM public.actor_contact USING gone g WHERE g.tid IN (actor_id, peer_id)
 DELETE FROM public.actor_sighting USING gone g WHERE g.tid IN (actor_id, seen_id);
 DELETE FROM public.recurring_visitor_acquaintance USING gone g WHERE pc_actor_id = g.tid;
 UPDATE public.actor_visit SET met = array_remove(met, g.id) FROM gone g WHERE g.id = ANY (met);
--- By name only. Somebody else can have the same one.
-DELETE FROM public.npc_acquaintance USING gone g
- WHERE other_name = g.name AND NOT EXISTS (SELECT FROM public.actor a WHERE a.display_name = g.name AND a.id <> g.id);
+DELETE FROM public.npc_acquaintance USING gone g WHERE other_name = g.name;
 
 -- His own.
 DELETE FROM public.player_letter USING gone g WHERE actor_id = g.tid;

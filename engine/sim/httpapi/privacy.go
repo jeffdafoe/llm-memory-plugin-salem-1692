@@ -5,7 +5,6 @@ import (
 	"html/template"
 	"log"
 	"net/http"
-	"strings"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
@@ -49,7 +48,7 @@ th, td { border: 1px solid var(--line); padding: .45rem .6rem; text-align: left;
 
 func (s *Server) handlePrivacy(w http.ResponseWriter, _ *http.Request) {
 	var body, page bytes.Buffer
-	err := privacyMarkdown.Convert([]byte(strings.TrimSpace(s.world.PrivacyPolicy())), &body)
+	err := privacyMarkdown.Convert([]byte(s.world.PrivacyPolicy()), &body)
 	if err == nil {
 		// goldmark has escaped the text and left HTML out.
 		err = privacyPage.Execute(&page, template.HTML(body.String()))
