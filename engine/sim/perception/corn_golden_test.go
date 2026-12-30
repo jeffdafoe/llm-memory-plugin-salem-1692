@@ -3,6 +3,7 @@ package perception
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
@@ -145,5 +146,60 @@ func TestGoldensCornGoesFromTheCribToThePot(t *testing.T) {
 				t.Errorf("%s reads %q:\n%s", c.name, no, c.prompt)
 			}
 		}
+	}
+}
+
+// ofTheYear puts a field that follows the year, the crib's own asset and a date into
+// cornSnapshot. The tags are those of the migrations LLM-1623a and c.
+func ofTheYear(stock int, month time.Month) *sim.Snapshot {
+	snap := cornSnapshot(stock)
+	snap.LocalDateUTC = time.Date(2027, month, 12, 0, 0, 0, 0, time.UTC)
+	snap.Assets = map[sim.AssetID]*sim.Asset{
+		"corn": {ID: "corn", States: []sim.AssetState{{ID: 1, State: "tall", Tags: []string{"month-7"}}}},
+		"crib": {ID: "crib", States: []sim.AssetState{{ID: 2, State: "fill0", Tags: []string{"fill-0"}}}},
+	}
+	snap.VillageObjects[cornCribID].AssetID = "crib"
+	snap.VillageObjects["corn-1"] = &sim.VillageObject{ID: "corn-1", AssetID: "corn", OwnerActorID: cornFarmerID, Pos: sim.TilePos{X: 21, Y: 24}.Center()}
+	return snap
+}
+
+func init() {
+	for _, s := range []struct {
+		name, summary string
+		stock         int
+		month         time.Month
+		who           sim.ActorID
+	}{
+		{"farmer_corn_in_january", "LLM-1623: Moses James at his farm in January: a bare field and a full crib that has to last.", 400, time.January, cornFarmerID},
+		{"farmer_corn_in_july", "LLM-1623: the same in July: tall corn, and a crib that is close to empty.", 60, time.July, cornFarmerID},
+		{"farmer_corn_in_october", "LLM-1623: the same in October: the shocks stand in the field, and nothing says that corn must last.", 200, time.October, cornFarmerID},
+		{"miller_reads_nothing_of_the_field", "LLM-1623: the miller has no field, so he reads nothing of the corn's year.", 400, time.January, "joseph"},
+	} {
+		perceptionScenarios = append(perceptionScenarios, perceptionScenario{name: s.name, summary: s.summary,
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return ofTheYear(s.stock, s.month), s.who, nil }})
+	}
+}
+
+// TestOwnCornThroughTheYear: a sentence for each month and each filling, only for the farmer
+// at his post.
+func TestOwnCornThroughTheYear(t *testing.T) {
+	for month, want := range []string{"bare", "bare", "bare", "first shoots", "first shoots", "knee-high", "taller than a man", "taller than a man", "in shocks", "in shocks", "in shocks", "bare"} {
+		var b strings.Builder
+		renderOwnCorn(&b, buildOwnCorn(ofTheYear(400, time.Month(month+1)), cornFarmerID))
+		if got := b.String(); !strings.Contains(got, want) || !strings.HasPrefix(got, "## Your corn\n") || !strings.HasSuffix(got, ".\n\n") {
+			t.Errorf("month %d: %q, want %q in it", month+1, got, want)
+		}
+	}
+	for stock, want := range map[int]string{0: "is empty, and there is no more", 1: "close to empty, and it has to last", 120: "close to empty", 121: "less than half", 240: "less than half", 241: "over half", 361: "full of corn", 480: "full of corn"} {
+		var b strings.Builder
+		renderOwnCorn(&b, buildOwnCorn(ofTheYear(stock, time.March), cornFarmerID))
+		if got := b.String(); !strings.Contains(got, want) {
+			t.Errorf("%d in the crib: %q, want %q in it", stock, got, want)
+		}
+	}
+	away := ofTheYear(400, time.March)
+	away.Actors[cornFarmerID].InsideStructureID = "tavern"
+	if Build(away, cornFarmerID, nil).OwnCorn != nil {
+		t.Error("he reads it at the Tavern too")
 	}
 }

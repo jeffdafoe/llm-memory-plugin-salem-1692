@@ -166,7 +166,7 @@ func TestOtherThingsKeepTheirWay(t *testing.T) {
 	if wheat.CurrentState != "ripe" {
 		t.Errorf("ripe wheat in July: %q", wheat.CurrentState)
 	}
-	if monthTagged(heapAsset()) || fillTag(heapAsset(), nil) != "" {
+	if FollowsTheYear(heapAsset()) || fillTag(heapAsset(), nil) != "" {
 		t.Error("the apple heap is taken for a plant with a year or a store")
 	}
 	row := crib(3, 4).Refreshes[0]

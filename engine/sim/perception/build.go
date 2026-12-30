@@ -512,6 +512,9 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		len(p.StandingQuotesFromMe) > 0 ||
 		(p.AtOwnBusiness && hasCustomAtPost(p.Surroundings.HuddleMembers))
 	p.Forage = buildForage(snap, actorID, actorSnap, customerEngaged)
+	if p.AtOwnBusiness {
+		p.OwnCorn = buildOwnCorn(snap, actorID)
+	}
 	// DutySteer is built AFTER Restocking + Forage (ZBBS-HOME-400 Option B /
 	// LLM-90): the return-to-post cue is suppressed while a restock OR forage
 	// errand is active, and the at-post stabilizer flips to a step-out line under a

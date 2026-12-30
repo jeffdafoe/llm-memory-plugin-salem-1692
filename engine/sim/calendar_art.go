@@ -40,8 +40,8 @@ func tagNumber(tag, prefix string) (int, bool) {
 	return n, true
 }
 
-// monthTagged says if asset is a plant with a year: any state with a tag for a month.
-func monthTagged(asset *Asset) bool {
+// FollowsTheYear says if asset is a plant with a year: any state with a tag for a month.
+func FollowsTheYear(asset *Asset) bool {
 	for i := range asset.States {
 		for _, tag := range asset.States[i].Tags {
 			if n, ok := tagNumber(tag, TagMonthPrefix); ok && n >= 1 && n <= 12 {
@@ -51,6 +51,9 @@ func monthTagged(asset *Asset) bool {
 	}
 	return false
 }
+
+// ShowsItsStore says if asset is a store that shows how full it is, such as the crib.
+func ShowsItsStore(asset *Asset) bool { return fillTag(asset, nil) != "" }
 
 // monthState is the state asset shows in month m, in the first look of looks that it has
 // art for. "" when no state is for that month: the plant then stays as it is.
