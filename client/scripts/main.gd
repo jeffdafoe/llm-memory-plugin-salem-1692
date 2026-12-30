@@ -1057,7 +1057,7 @@ func _build_ui() -> void:
     editor.field_tool = editor_panel.field_tool
     editor_panel.field_tool.opened.connect(_on_field_tool_opened)
     for asks in [editor, editor_panel, editor_panel.field_tool]:
-        asks.asking.connect(_on_editor_asking)
+        asks.asking.connect(_on_editor_asking.bind(asks))
     editor_panel.field_tool.deselect_wanted.connect(func(): editor._deselect())
     editor_panel.terrain_mode_toggled.connect(_on_terrain_mode_toggled)
     editor_panel.terrain_type_selected.connect(_on_terrain_type_selected)
@@ -1291,10 +1291,18 @@ func _on_panel_asset_selected(asset_id: String) -> void:
 func _on_panel_npc_sprite_selected(sprite: Dictionary, npc_name: String) -> void:
     editor.select_npc_sprite_for_placement(sprite, npc_name)
 
-## A question or a small form of the editor holds the input to the map back while it is open.
-func _on_editor_asking(open: bool) -> void:
-    _set_modal_blocker("editor_question", open)
-    editor.popup_open = open
+## The parts of the editor that have a question or a small form open. There can be two: the
+## question about a field comes only when the server has counted what would go.
+var _editor_asks := {}
+
+## They hold the input to the map back until the last one is closed.
+func _on_editor_asking(open: bool, who: Node) -> void:
+    if open:
+        _editor_asks[who] = true
+    else:
+        _editor_asks.erase(who)
+    _set_modal_blocker("editor_question", not _editor_asks.is_empty())
+    editor.popup_open = not _editor_asks.is_empty()
 
 func _on_panel_delete() -> void:
     editor.delete_selection()

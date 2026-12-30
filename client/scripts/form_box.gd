@@ -45,5 +45,5 @@ func _on_save() -> void:
     # A number that is typed and not yet entered counts too.
     for number in content.find_children("*", "SpinBox", true, false):
         number.apply()
-    close()
     saved.emit()
+    close()

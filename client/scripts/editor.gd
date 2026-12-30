@@ -1724,7 +1724,7 @@ func _delete_selected() -> void:
     var node: Node2D = selected_object
     _confirm.ask(_delete_words(node, "this object"), "Delete it", func():
         # Somebody else may have deleted it meanwhile.
-        if not is_instance_valid(node):
+        if not is_instance_valid(node) or node.is_queued_for_deletion():
             return
         if selected_object == node:
             _deselect()

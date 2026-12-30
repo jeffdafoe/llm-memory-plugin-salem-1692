@@ -112,10 +112,17 @@ func _test_it_went_meanwhile() -> void:
     var well := _object("w1", "Village Well")
     _editor.selected_object = well
     _editor.delete_selection()
+    # As event_client.gd does it: the node is there until the end of the frame.
     _world.placed_objects.erase("w1")
+    well.queue_free()
+    _press("Delete it")
+    _check("nothing more is deleted in that frame", [_editor._confirm.is_open(), _world.deleted], [false, []])
+    well = _object("w2", "Village Well")
+    _editor.selected_object = well
+    _editor.delete_selection()
     well.free()
     _press("Delete it")
-    _check("nothing more is deleted", [_editor._confirm.is_open(), _world.deleted], [false, []])
+    _check("nor later", [_editor._confirm.is_open(), _world.deleted], [false, []])
     _completed["_test_it_went_meanwhile"] = true
 
 
@@ -165,10 +172,14 @@ func _test_the_map_waits() -> void:
     _editor.asking.connect(func(open: bool): log.append(open))
     var main: Node = load("res://scripts/main.gd").new()
     main.editor = _editor
-    _editor.asking.connect(main._on_editor_asking)
+    _editor.asking.connect(main._on_editor_asking.bind(_editor))
     _editor.selected_object = _object("w1", "Village Well")
     _editor.delete_selection()
     _check("asking", [log, _editor.popup_open], [[true], true])
+    # The question about a field comes over it, and is answered first.
+    main._on_editor_asking(true, _world)
+    main._on_editor_asking(false, _world)
+    _check("one is still open", _editor.popup_open, true)
     _press("Keep it")
     _check("answered", [log, _editor.popup_open], [[true, false], false])
     main.free()
