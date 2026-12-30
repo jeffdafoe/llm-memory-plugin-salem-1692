@@ -133,19 +133,21 @@ func countObjects(t *testing.T, w *sim.World) int {
 
 // TestPlaceFenceRun_RingPlacesTaggedSegmentsAndSealsThePen: a 4x3 drag mints
 // ten segments with the right state per tile and one shared run tag, announces
-// each with created + tags-updated, and the interior is unreachable from
+// them together with their tags, and the interior is unreachable from
 // outside afterwards — the pen is sealed with no mechanism beyond the obstacle
 // stamp.
 func TestPlaceFenceRun_RingPlacesTaggedSegmentsAndSealsThePen(t *testing.T) {
 	w := buildFenceWorld(t)
-	var created, tagged int
+	var events, tagged int
 	w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.Subscribe(sim.SubscriberFunc(func(_ *sim.World, evt sim.Event) {
-			switch evt.(type) {
-			case *sim.VillageObjectCreated:
-				created++
-			case *sim.VillageObjectTagsUpdated:
-				tagged++
+			events++
+			if laid, ok := evt.(*sim.VillageObjectsLaid); ok {
+				for _, o := range laid.Objects {
+					if len(sim.FenceRunIDsOf(o)) == 1 {
+						tagged++
+					}
+				}
 			}
 		}))
 		return nil, nil
@@ -163,8 +165,8 @@ func TestPlaceFenceRun_RingPlacesTaggedSegmentsAndSealsThePen(t *testing.T) {
 	if out.RunID == "" || len(out.Objects) != 10 {
 		t.Fatalf("result = run %q, %d objects; want a run id and 10 segments", out.RunID, len(out.Objects))
 	}
-	if created != 10 || tagged != 10 {
-		t.Errorf("events: created=%d tagged=%d, want 10 and 10", created, tagged)
+	if events != 1 || tagged != 10 {
+		t.Errorf("%d events tell of %d tagged segments, want 1 and 10", events, tagged)
 	}
 
 	got := snapFenceRun(t, w, objectIDs(out.Objects))
@@ -342,9 +344,9 @@ func TestPlaceFenceRun_Guards(t *testing.T) {
 }
 
 // TestDeleteFenceRun_RemovesExactlyTheRun: two runs side by side; deleting one
-// removes all of its segments and none of the other's, emits one deleted event
-// per segment, and the tiles are walkable again. A second delete of the same
-// run is sim.ErrFenceRunNotFound.
+// removes all of its segments and none of the other's, tells of each of them,
+// and the tiles are walkable again. A second delete of the same run is
+// sim.ErrFenceRunNotFound.
 func TestDeleteFenceRun_RemovesExactlyTheRun(t *testing.T) {
 	w := buildFenceWorld(t)
 	ax, ay := tilePx(sim.TilePos{X: 10, Y: 10})
@@ -365,8 +367,8 @@ func TestDeleteFenceRun_RemovesExactlyTheRun(t *testing.T) {
 	var deleted int
 	w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.Subscribe(sim.SubscriberFunc(func(_ *sim.World, evt sim.Event) {
-			if _, ok := evt.(*sim.VillageObjectDeleted); ok {
-				deleted++
+			if gone, ok := evt.(*sim.VillageObjectsRemoved); ok {
+				deleted += len(gone.ObjectIDs)
 			}
 		}))
 		return nil, nil
@@ -377,7 +379,7 @@ func TestDeleteFenceRun_RemovesExactlyTheRun(t *testing.T) {
 		t.Fatalf("sim.DeleteFenceRun: %v", err)
 	}
 	if got := len(res.(sim.DeleteFenceRunResult).DeletedIDs); got != 10 || deleted != 10 {
-		t.Errorf("deleted %d ids / %d events, want 10 and 10", got, deleted)
+		t.Errorf("deleted %d ids, told of %d, want 10 and 10", got, deleted)
 	}
 	left, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		var gone, kept int

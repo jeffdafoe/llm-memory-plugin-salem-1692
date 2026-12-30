@@ -375,50 +375,12 @@ func fenceNeighbourTiles(t TilePos) [4]TilePos {
 	}
 }
 
-// fenceNews collects what a change does to segments that stand already, so that the command
-// tells of it as suits: one by one (each), or of many at once (together). A field that shares
-// two long sides with its neighbors changes eighty of them, and a page is given up when 64
-// frames wait for it (LLM-1635).
-type fenceNews struct {
-	tagged  []*VillageObject
-	flipped []*VillageObjectStateChanged
-}
-
-func (n *fenceNews) each(w *World, now time.Time) {
-	for _, obj := range n.tagged {
-		w.emit(&VillageObjectTagsUpdated{ObjectID: obj.ID, Tags: append([]string(nil), obj.Tags...), At: now})
-	}
-	for _, evt := range n.flipped {
-		w.emit(evt)
-	}
-}
-
-func (n *fenceNews) together(w *World, now time.Time) {
-	var changed []ChangedObject
-	seen := map[VillageObjectID]bool{}
-	add := func(obj *VillageObject) {
-		if obj != nil && !seen[obj.ID] {
-			seen[obj.ID] = true
-			changed = append(changed, ChangedObject{ID: obj.ID, State: obj.CurrentState, Tags: append([]string{}, obj.Tags...)})
-		}
-	}
-	for _, obj := range n.tagged {
-		add(obj)
-	}
-	for _, evt := range n.flipped {
-		add(w.VillageObjects[evt.ObjectID])
-	}
-	for some := range slices.Chunk(changed, objectsPerEvent) {
-		w.emit(&VillageObjectsChanged{Objects: some, At: now})
-	}
-}
-
 // refenceTiles re-resolves the piece of every placed segment on the given
 // tiles against the occupied set, flipping state only where it changed, and puts
-// each flip into news for the caller to tell of. A tag with no state on the
+// each flip into news for the caller to tell the pages of. A tag with no state on the
 // asset leaves the segment as it is (cannot happen for an asset that passed
 // fenceAssetCheck). Tiles with no segment are skipped. Returns the ids flipped.
-func refenceTiles(w *World, news *fenceNews, asset *Asset, occupied map[TilePos]*VillageObject, tiles []TilePos) []VillageObjectID {
+func refenceTiles(w *World, news *objectNews, asset *Asset, occupied map[TilePos]*VillageObject, tiles []TilePos) []VillageObjectID {
 	var flipped []VillageObjectID
 	now := time.Now().UTC()
 	looks := seasonLooksNow(w, now)
@@ -436,8 +398,10 @@ func refenceTiles(w *World, news *fenceNews, asset *Asset, occupied map[TilePos]
 		if state == "" || obj.CurrentState == state {
 			continue
 		}
-		news.flipped = append(news.flipped, &VillageObjectStateChanged{ObjectID: obj.ID, FromState: obj.CurrentState, ToState: state, At: now})
+		prev := obj.CurrentState
 		obj.CurrentState = state
+		news.add(obj)
+		w.emit(&VillageObjectStateChanged{ObjectID: obj.ID, FromState: prev, ToState: state, Grouped: true, At: now})
 		flipped = append(flipped, obj.ID)
 	}
 	return flipped
@@ -447,7 +411,7 @@ func refenceTiles(w *World, news *fenceNews, asset *Asset, occupied map[TilePos]
 // whose segments were just removed — a detached line gets its end cap back, a
 // broken ring its corners. Called by DeleteFenceRun and DeleteVillageObject
 // after the removal.
-func refenceAroundRemoved(w *World, news *fenceNews, asset *Asset, removed []TilePos) {
+func refenceAroundRemoved(w *World, news *objectNews, asset *Asset, removed []TilePos) {
 	if asset == nil || !isFenceAsset(asset) {
 		return
 	}
@@ -489,7 +453,7 @@ func fenceRemovalSnapshot(w *World) map[VillageObjectID]fenceRemovalInfo {
 // refenceAfterCascade re-resolves around every removed fence segment in
 // `removed`, looked up in the pre-delete snapshot, grouped by asset so each
 // asset's neighbour index is built once. Non-fence objects are ignored.
-func refenceAfterCascade(w *World, news *fenceNews, snap map[VillageObjectID]fenceRemovalInfo, removed []VillageObjectID) {
+func refenceAfterCascade(w *World, news *objectNews, snap map[VillageObjectID]fenceRemovalInfo, removed []VillageObjectID) {
 	byAsset := make(map[AssetID][]TilePos)
 	for _, id := range removed {
 		info, ok := snap[id]
@@ -521,7 +485,7 @@ func fencePiecesFor(w *World, asset *Asset, occupied map[TilePos]*VillageObject,
 // joinFenceRun ties a run that has just been laid to the fence that stood there: the shared
 // segments get the run's tags, and they and every other neighbor of a new tile choose their
 // piece again. occupied must hold the new segments.
-func joinFenceRun(w *World, news *fenceNews, asset *Asset, occupied map[TilePos]*VillageObject, fresh []TilePos, shared []*VillageObject, tags []string) (sharedIDs, restated []VillageObjectID) {
+func joinFenceRun(w *World, news *objectNews, asset *Asset, occupied map[TilePos]*VillageObject, fresh []TilePos, shared []*VillageObject, tags []string) (sharedIDs, restated []VillageObjectID) {
 	sharedIDs = make([]VillageObjectID, 0, len(shared))
 	var touched []TilePos
 	for _, seg := range shared {
@@ -533,7 +497,7 @@ func joinFenceRun(w *World, news *fenceNews, asset *Asset, occupied map[TilePos]
 			}
 		}
 		if added {
-			news.tagged = append(news.tagged, seg)
+			news.add(seg)
 		}
 		sharedIDs = append(sharedIDs, seg.ID)
 		touched = append(touched, seg.Pos.Tile())
@@ -580,12 +544,12 @@ type PlaceFenceRunResult struct {
 // blocked: the run reuses it as a junction, adds its run tag to it, and the
 // segment's piece is re-resolved with the new neighbours (the end cap of a line
 // becomes a corner when a second line is drawn onto it). Every new segment is
-// minted through the shared placement path (placeVillageObject) with the piece
-// its neighbourhood — new tiles plus existing same-asset segments — dictates,
-// tagged FenceRunTagPrefix+RunID, and announced with VillageObjectCreated then
-// VillageObjectTagsUpdated so a live client holds the tag without a reload.
-// Existing neighbours of the new tiles are re-resolved too, each change
-// announced with VillageObjectStateChanged.
+// built as any placement is (newVillageObject) with the piece its neighbourhood
+// — new tiles plus existing same-asset segments — dictates, and tagged
+// FenceRunTagPrefix+RunID. Existing neighbours of the new tiles are re-resolved
+// too. The pages hear of all of it in groups: VillageObjectsLaid, then
+// VillageObjectsChanged for the segments that stood there. For 400 segments with
+// fences all along both sides that is 24 frames (LLM-1662).
 func PlaceFenceRun(assetID AssetID, x1, y1, x2, y2 float64, placedBy string) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
@@ -651,20 +615,18 @@ func PlaceFenceRun(assetID AssetID, x1, y1, x2, y2 float64, placedBy string) Com
 			pieces := fencePiecesFor(w, asset, occupied, fresh, now)
 			objects := make([]*VillageObject, 0, len(fresh))
 			for _, t := range fresh {
-				obj := placeVillageObject(w, assetID, asset, fenceSegmentPos(t, asset), "", placedBy, pieces[t])
+				obj := newVillageObject(assetID, asset, fenceSegmentPos(t, asset), "", placedBy, pieces[t])
 				obj.Tags = append(obj.Tags, runTag)
-				w.emit(&VillageObjectTagsUpdated{
-					ObjectID: obj.ID,
-					Tags:     append([]string(nil), obj.Tags...),
-					At:       now,
-				})
+				nameSourceFromAsset(nil, obj, asset) // without an event: announceLaid has the name
+				w.VillageObjects[obj.ID] = obj
 				occupied[t] = obj
 				objects = append(objects, obj)
 			}
+			announceLaid(w, objects, now)
 
-			var news fenceNews
+			var news objectNews
 			sharedIDs, restated := joinFenceRun(w, &news, asset, occupied, fresh, shared, []string{runTag})
-			news.each(w, now)
+			news.tell(w, now)
 
 			return PlaceFenceRunResult{RunID: runID, Objects: objects, Shared: sharedIDs, Restated: restated}, nil
 		},
@@ -706,10 +668,10 @@ type DeleteFenceRunResult struct {
 
 // DeleteFenceRun returns a Command that removes a run: every object tagged
 // FenceRunTagPrefix+runID, plus anything attached to those segments (the same
-// cascade DeleteVillageObject performs), emitting one VillageObjectDeleted per
-// removed object. A segment that also carries ANOTHER run's tag is a junction
-// post shared with that run: it is released (this run's tag removed,
-// VillageObjectTagsUpdated emitted) rather than deleted, and survives until the
+// cascade DeleteVillageObject performs), and tells of them with
+// VillageObjectsRemoved. A segment that also carries ANOTHER run's tag is a
+// junction post shared with that run: it is released (this run's tag removed,
+// told of with VillageObjectsChanged) rather than deleted, and survives until the
 // last run using it goes. Afterwards the surviving neighbours of every removed
 // tile are re-resolved so a detached line gets its end cap back. A segment that
 // was promoted to a structure is refused as in DeleteVillageObject
@@ -719,15 +681,13 @@ func DeleteFenceRun(runID string) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
 			now := time.Now().UTC()
-			var news fenceNews
+			var news objectNews
 			removed, released, err := removeFenceRun(w, &news, runID)
 			if err != nil {
 				return nil, err
 			}
-			for _, id := range removed {
-				w.emit(&VillageObjectDeleted{ObjectID: id, At: now})
-			}
-			news.each(w, now)
+			announceRemoved(w, removed, now)
+			news.tell(w, now)
 			return DeleteFenceRunResult{DeletedIDs: removed, ReleasedIDs: released}, nil
 		},
 	}
@@ -735,7 +695,7 @@ func DeleteFenceRun(runID string) Command {
 
 // removeFenceRun is the work of DeleteFenceRun. The caller tells of what was removed, and of
 // the news.
-func removeFenceRun(w *World, news *fenceNews, runID string) (removed, released []VillageObjectID, err error) {
+func removeFenceRun(w *World, news *objectNews, runID string) (removed, released []VillageObjectID, err error) {
 	runID = strings.TrimSpace(runID)
 	ids := objectsTagged(w, FenceRunTagPrefix+runID)
 	if runID == "" || len(ids) == 0 {
@@ -757,7 +717,7 @@ func removeFenceRun(w *World, news *fenceNews, runID string) (removed, released 
 		}
 		if len(FenceRunIDsOf(obj)) > 1 {
 			releaseFromRun(obj, runID)
-			news.tagged = append(news.tagged, obj)
+			news.add(obj)
 			released = append(released, obj.ID)
 			continue
 		}

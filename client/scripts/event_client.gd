@@ -671,8 +671,8 @@ func _on_object_deleted(data: Dictionary) -> void:
         world.object_sign_changed.emit(str(obj_id))
     node.queue_free()
 
-## Many at once: the parts of a field (LLM-1635). Each is as in GET /objects, and nobody has
-## drawn it beforehand.
+## Many at once: the parts of a field (LLM-1635), the pieces of a fence (LLM-1662). Each is as
+## in GET /objects, and nobody has drawn it beforehand.
 func _on_objects_created(data: Dictionary) -> void:
     if world == null:
         return
@@ -680,7 +680,8 @@ func _on_objects_created(data: Dictionary) -> void:
         if not world.placed_objects.has(one.get("id", "")):
             world._place_object(one)
 
-## New states and tags of many: the pieces of a fence that a new field shares.
+## New states and tags of many: the trees when the season or the snow changes, the pieces of a
+## fence that a new one joins.
 func _on_objects_changed(data: Dictionary) -> void:
     if world == null:
         return

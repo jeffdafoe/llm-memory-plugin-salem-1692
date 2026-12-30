@@ -204,6 +204,9 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			At:      e.At,
 		}}, true
 	case *sim.VillageObjectStateChanged:
+		if e.Grouped { // the pages hear of it in an objects_changed
+			return WireFrame{}, false
+		}
 		return WireFrame{Type: "object_state_changed", Data: objectStateChangedWireDTO{
 			ID:    string(e.ObjectID),
 			State: e.ToState,

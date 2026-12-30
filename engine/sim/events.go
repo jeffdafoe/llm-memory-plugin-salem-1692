@@ -340,11 +340,16 @@ func (PhaseApplied) isSimEvent() {}
 // post-mutation flip generations are NOT included here — subscribers
 // that need to gate against generation drift consult
 // World.PhaseFlipGen / World.RotationFlipGen themselves.
+//
+// Every change of state emits one, also when hundreds of objects change in one
+// step. Grouped then says that a VillageObjectsChanged tells the pages of it,
+// and this event makes no frame of its own (object_news.go).
 type VillageObjectStateChanged struct {
 	EventBase
 	ObjectID  VillageObjectID
 	FromState string
 	ToState   string
+	Grouped   bool
 	At        time.Time
 }
 
@@ -420,8 +425,8 @@ type VillageObjectCreated struct {
 func (VillageObjectCreated) isSimEvent() {}
 
 // VillageObjectsLaid tells of many new objects at once, up to objectsPerEvent: the parts of a
-// field (field.go). The objects are copies and carry their name and tags already, so no
-// further event follows for those (objects_created).
+// field (field.go), the pieces of a fence (fence.go). The objects are copies and carry their
+// name and tags already, so no further event follows for those (objects_created).
 type VillageObjectsLaid struct {
 	EventBase
 	Objects []*VillageObject
@@ -437,8 +442,10 @@ type ChangedObject struct {
 	Tags  []string
 }
 
-// VillageObjectsChanged tells of new states and tags of many objects at once: the pieces of a
-// fence that a new field shares with its neighbor (objects_changed).
+// VillageObjectsChanged tells of new states and tags of many objects at once: the trees when
+// the season or the snow changes, the pieces of a fence that a new one joins (objects_changed).
+// It is for the pages. Code of the engine that waits for a state reads
+// VillageObjectStateChanged, which comes for each of these objects too.
 type VillageObjectsChanged struct {
 	EventBase
 	Objects []ChangedObject
