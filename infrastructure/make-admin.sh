@@ -13,9 +13,11 @@ set -euo pipefail
 # There is no such command in the game. Only someone with root on the server can
 # make an admin.
 
-# As in inventory/production.yml (database_name) and group_vars/all.yml (engine_port).
+# As in inventory/production.yml (database_name).
 DATABASE=salem
-ENGINE=http://127.0.0.1:8090
+
+# shellcheck source=engine.sh
+. "$(dirname "$0")/engine.sh"
 
 if [ "$EUID" -ne 0 ]; then
     echo "Please run as root (sudo)" >&2
@@ -52,29 +54,8 @@ not_yet() {
     echo "Look at: journalctl -u salem-engine -n 100" >&2
     exit 1
 }
-state() { systemctl is-active salem-engine || true; }
 
-if [ "$(state)" = active ]; then
-    # On this signal the engine saves the village and stops. It goes on running if
-    # it cannot save.
-    systemctl kill -s WINCH salem-engine || not_yet "$1" "the engine could not be told to stop."
-    for _ in $(seq 60); do
-        case "$(state)" in inactive|failed) break ;; esac
-        sleep 2
-    done
-    case "$(state)" in
-        inactive) ;;
-        failed) not_yet "$1" "the engine did not stop as it should. It is not running now." ;;
-        *) not_yet "$1" "the engine did not stop. It may be unable to save the village." ;;
-    esac
-fi
-systemctl start salem-engine || not_yet "$1" "the engine did not start."
-# It answers when it has loaded the village. 401: this call has no login.
-for _ in $(seq 60); do
-    if [ "$(curl -s -o /dev/null -w '%{http_code}' "$ENGINE/api/village/world" || true)" = 401 ]; then
-        echo "$1 is an admin now. Load the game again in the browser."
-        exit 0
-    fi
-    sleep 1
-done
-not_yet "$1" "the engine does not answer."
+# When the village does not run, this only starts it.
+engine_stop || not_yet "$1" "$ENGINE_FAULT"
+engine_start || not_yet "$1" "$ENGINE_FAULT"
+echo "$1 is an admin now. Load the game again in the browser."

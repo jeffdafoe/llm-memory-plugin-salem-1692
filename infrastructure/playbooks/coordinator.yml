@@ -1,0 +1,17 @@
+---
+# Set up the coordinator between villages, or take it away, and nothing else: the village is not
+# deployed. coordinator.sh runs this with its answers as extra vars, which go before those in
+# local-secrets.yml. It is built from the source that the last deploy of the village left.
+- name: Set up or take away the coordinator
+  hosts: all
+  become: yes
+  vars_files:
+    - ../group_vars/all.yml
+
+  pre_tasks:
+    - name: Load secrets
+      include_tasks: ../tasks/load-secrets.yml
+
+  tasks:
+    - name: Set up the coordinator between villages, or take it away
+      include_tasks: ../tasks/coordinator.yml

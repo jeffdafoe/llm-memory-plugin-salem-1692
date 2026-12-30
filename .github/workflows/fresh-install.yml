@@ -248,7 +248,7 @@ jobs:
                       echo "$path $code"
                       test "$code" = 200
                   done
-                  # Only our own server has the coordinator between villages (LLM-1543).
+                  # A village alone has no coordinator (LLM-1543).
                   test ! -e /etc/systemd/system/salem-coordinator.service
                   test ! -e /usr/local/bin/salem-coordinator
                   if sudo grep -r coordinator /etc/nginx; then exit 1; fi
@@ -292,9 +292,9 @@ jobs:
             - name: Check that the same people live in it
               run: *people
 
-            # What our own server gets: the service, and our village as the first one that
-            # joins it, through nginx and TLS. Its owner asks and the owner of the
-            # coordinator approves the code, while both run.
+            # coordinator.sh sets up the service, and the village on this server joins it. Then
+            # the village leaves, and joins as one of another owner does, through nginx and TLS:
+            # its owner asks and the owner of the coordinator approves the code.
             - name: Check a server with the coordinator between villages
               run: |
                   set -euo pipefail
@@ -330,7 +330,7 @@ jobs:
                   # so the village gets one, which leads to this machine. Both programs read the
                   # certificates once, so this comes before the deploy that starts them.
                   public=11.0.0.1
-                  printf '%s\n' "127.0.0.1 $WORLD" "$public $HOST" | sudo tee -a /etc/hosts > /dev/null
+                  printf '%s\n' "127.0.0.1 $WORLD" "$public $HOST" "198.51.100.7 elsewhere.test" | sudo tee -a /etc/hosts > /dev/null
                   sudo iptables -t nat -A OUTPUT -p tcp -d "$public" --dport 443 -j REDIRECT --to-ports 443
                   for host in "$HOST" "$WORLD"; do
                       sudo cp "/etc/letsencrypt/live/$host/fullchain.pem" "/usr/local/share/ca-certificates/$host.crt"
@@ -338,22 +338,90 @@ jobs:
                   sudo update-ca-certificates > /dev/null
                   curl -sS -o /dev/null "https://$HOST/index.html"
 
-                  echo "coordinator_server_name: $WORLD" | sudo tee -a "$settings" > /dev/null
+                  # installer ANSWERS...: runs coordinator.sh. An empty answer is Enter.
+                  installer() { printf '%s\n' "$@" | sudo bash "$REPO/coordinator.sh"; }
+                  engine() { systemctl show salem-engine -p MainPID --value; }
+                  # refuses TEXT ANSWERS...: it stops with this text, and all is as it was.
+                  refuses() {
+                      local text="$1" was; shift
+                      was="$(engine)"
+                      if installer "$@" > "$RUNNER_TEMP/refused-installer.log" 2>&1; then
+                          echo "it went on with: $*"; exit 1
+                      fi
+                      if ! grep -F "$text" "$RUNNER_TEMP/refused-installer.log"; then
+                          cat "$RUNNER_TEMP/refused-installer.log"; exit 1
+                      fi
+                      sudo cmp "$settings" "$settings.before"
+                      test "$(engine)" = "$was"
+                      sudo test ! -e /etc/nginx/sites-enabled/salem-coordinator.conf
+                      sudo test ! -e /var/lib/salem-engine/coordinator.json
+                  }
+                  refuses 'There is no DNS record for world.invalid' world.invalid n
+                  refuses 'elsewhere.test points to 198.51.100.7 in DNS, and that is not this server' elsewhere.test n
+                  refuses 'That is the host name of the village' "$HOST" n
+                  refuses 'That is not a host name' "https://$WORLD" n
+                  refuses 'Answer y or n' "$WORLD" perhaps
+                  refuses 'There was no answer' "$WORLD"
+                  test ! -e /etc/systemd/system/salem-coordinator.service
 
                   # A site that nginx refuses does not stay, and the village is still there.
                   # The second definition of a zone is such a fault.
                   echo 'limit_req_zone $binary_remote_addr zone=coordinator_login:10m rate=1r/s;' | sudo tee /etc/nginx/conf.d/ci-fault.conf > /dev/null
-                  if sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/bad-site.log" 2>&1; then
-                      echo "the deploy went on with a site that nginx refuses"
-                      exit 1
-                  fi
-                  sudo test ! -e /etc/nginx/sites-enabled/salem-coordinator.conf
+                  refuses 'The coordinator is not set up' "$WORLD" n
                   sudo rm /etc/nginx/conf.d/ci-fault.conf
                   sudo nginx -t
                   test "$(curl -sk --resolve "$HOST:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$HOST/index.html")" = 200
 
-                  sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/coordinator.log"
+                  file=/var/lib/salem-engine/coordinator.json
+                  is_connected() { sudo salem-coordinator list | tee /dev/stderr | grep -E '^Beverly +valid .* connected for ' > /dev/null; }
+                  installer "$WORLD" n | tee "$RUNNER_TEMP/coordinator.log"
+                  grep -q 'Beverly is connected' "$RUNNER_TEMP/coordinator.log"
                   systemctl is-active salem-coordinator
+                  sudo grep -qx "coordinator_server_name: \"$WORLD\"" "$settings"
+                  test "$(sudo stat -c '%a %U' "$settings")" = "$(sudo stat -c '%a %U' "$settings.before")"
+                  is_connected
+                  test "$(of state)" = joined
+                  test "$(sudo -u postgres psql -d salem_coordinator -tAc 'SELECT name FROM village WHERE own')" = Beverly
+                  test "$(sudo stat -c '%a %U' "$file")" = "600 $(systemctl show salem-engine -p User --value)"
+                  sudo python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["key"])' "$file" > "$RUNNER_TEMP/first-key"
+                  test "$(wc -c < "$RUNNER_TEMP/first-key")" = 65
+
+                  # Once more with the same answers: nothing changes and nothing starts again.
+                  everything() { sudo sha256sum "$settings" "$file" /etc/salem-coordinator/env; engine; pid; sudo salem-coordinator history; }
+                  everything > "$RUNNER_TEMP/first"
+                  installer "" ""
+                  everything | diff "$RUNNER_TEMP/first" -
+
+                  # The other answer about the web. The village stays connected or comes back by
+                  # itself, and its engine is not touched.
+                  running="$(engine)"
+                  web() { curl -sk --resolve "$WORLD:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$WORLD/api/overview"; }
+                  installer "" y > "$RUNNER_TEMP/web.log"
+                  test "$(web)" = 401
+                  sudo grep -qx 'coordinator_admin: true' "$settings"
+
+                  # Another name is refused while a village of another owner has this one, also
+                  # when the coordinator is off.
+                  sudo salem-coordinator invite Lynn https://lynn.example.com > /dev/null
+                  no_other_name() {
+                      if installer elsewhere.test n > "$RUNNER_TEMP/rename.log" 2>&1; then exit 1; fi
+                      grep -q 'so it cannot get another name' "$RUNNER_TEMP/rename.log"
+                  }
+                  no_other_name
+
+                  # Off, which must be meant, and on again: the village is still a member.
+                  if echo n | sudo bash "$REPO/coordinator.sh" off; then exit 1; fi
+                  systemctl is-active salem-coordinator
+                  echo y | sudo bash "$REPO/coordinator.sh" off
+                  test "$(systemctl is-active salem-coordinator)" = inactive
+                  if sudo grep -r coordinator /etc/nginx; then exit 1; fi
+                  sudo cmp "$settings" "$settings.before"
+                  no_other_name
+                  installer "" n | tee "$RUNNER_TEMP/again.log"
+                  grep -q 'Beverly belongs to it already' "$RUNNER_TEMP/again.log"
+                  test "$(engine)" = "$running"
+                  is_connected
+                  sudo salem-coordinator revoke Lynn
                   before="$(pid)"
                   # It listens for nginx only, and has no key to give away.
                   sudo ss -ltnH 'sport = :8091' | grep -F '127.0.0.1:8091'
@@ -373,13 +441,15 @@ jobs:
                   }
                   no_umbilical
 
-                  # The village asks. It is refused until its first save, a minute after the start,
-                  # and then the coordinator looks whether it is at its address.
+                  # The village leaves, and asks. The coordinator looks whether it is at its address.
+                  test "$(village /leave --data '{}')" = 200
+                  test "$(of state)" = none
                   test "$(village /join --data "{\"address\":\"$WORLD\"}")" = 200
                   test "$(of state)" = asking
                   wait_for 180 has_code
                   sudo salem-coordinator requests | tee /dev/stderr | grep -F "$(of code)" | grep -F "https://$HOST"
                   test "$(sudo stat -c '%a %U' /var/lib/salem-coordinator/sock)" = '600 salem-coordinator'
+                  mark # it was connected before
                   sudo salem-coordinator approve "$(of code)"
                   wait_for 60 says salem-engine 'village link: connected to the coordinator, 0 roads'
                   test "$(of state)" = joined
@@ -387,7 +457,6 @@ jobs:
                   sudo salem-coordinator list | tee /dev/stderr | grep -E "^Beverly +valid +$id .* connected for "
 
                   # The key is in one file, which only the engine can read.
-                  file=/var/lib/salem-engine/coordinator.json
                   test "$(sudo stat -c '%a %U' "$file")" = "600 $(systemctl show salem-engine -p User --value)"
                   sudo python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["key"])' "$file" > "$RUNNER_TEMP/link-key"
                   test "$(wc -c < "$RUNNER_TEMP/link-key")" = 65
@@ -421,7 +490,8 @@ jobs:
                   test "$(of state)" = ended
                   systemctl is-active salem-engine
 
-                  # The old key is in no file any more, and never was in a log.
+                  # The old keys are in no file any more, and never were in a log.
+                  cat "$RUNNER_TEMP/first-key" >> "$RUNNER_TEMP/link-key"
                   sudo journalctl --no-pager > "$RUNNER_TEMP/journal2.log"
                   if sudo grep -rlFf "$RUNNER_TEMP/link-key" /var/log /var/lib/salem-engine /etc/salem-1692 /etc/salem-coordinator /etc/nginx "$RUNNER_TEMP"/*.log; then
                       echo "the key is in these files"
@@ -533,12 +603,21 @@ jobs:
                   no_umbilical
 
                   # Switched off again. The steps below go on with a server without one.
-                  sudo mv "$settings.before" "$settings"
-                  sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/off.log"
+                  # An "off" that ended right after it took the site away: nginx still has it.
+                  sudo salem-coordinator rekey Lynn > /dev/null
+                  sudo rm /etc/nginx/sites-enabled/salem-coordinator.conf /etc/nginx/sites-available/salem-coordinator.conf
+                  echo y | sudo bash "$REPO/coordinator.sh" off
+                  without_site() { local code; code="$(ask /link)"; test "$code" != 401 && test "$code" != 502; }
+                  wait_for 10 without_site
+                  echo y | sudo bash "$REPO/coordinator.sh" off | grep 'No coordinator is switched on here'
+                  # The village has left, and the name still belongs to Lynn.
+                  no_other_name
+                  sudo cmp "$settings" "$settings.before"
+                  sudo rm "$settings.before"
                   test "$(systemctl is-active salem-coordinator)" = inactive
                   if sudo grep -r coordinator /etc/nginx; then exit 1; fi
                   sudo iptables -t nat -D OUTPUT -p tcp -d "$public" --dport 443 -j REDIRECT --to-ports 443
-                  sudo sed -i "/ $HOST\$/d" /etc/hosts
+                  sudo sed -i "/ $HOST\$/d; / elsewhere.test\$/d" /etc/hosts
 
             # Nobody can log in here without llm-memory-api, so the player is put in
             # the database, while the engine is down: it saves only whom it knows. The
