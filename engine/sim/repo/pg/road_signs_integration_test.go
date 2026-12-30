@@ -160,4 +160,11 @@ func TestIntegration_TheCoordinatorOfASign(t *testing.T) {
 			t.Errorf("a sign from before the column: %+v", got)
 		}
 	}
+	// The migration a second time is no yes to an old sign.
+	v.exec(`UPDATE setting SET value = $1 WHERE key = 'coordinator_address'`, world)
+	v.exec(readMigrationsFile(t, "LLM-1638-sign-coordinator_up.sql"))
+	v.start()
+	if got := v.w.KnownVillages[signBeverly]; got.Coordinator != "" {
+		t.Errorf("after the migration ran again: %+v", got)
+	}
 }

@@ -41,9 +41,10 @@ type Traveler struct {
 
 // farewell is what Run remembers of step 3 to 5. After a new start it begins again.
 type farewell struct {
-	saved bool      // step 4 is done
-	began time.Time // when step 5 began, by the steady clock
-	on    *session  // the connection on which the coordinator was told last
+	saved  bool      // step 4 is done
+	synced bool      // and the state Leaving is on the disk for certain
+	began  time.Time // when step 5 began, by the steady clock
+	on     *session  // the connection on which the coordinator was told last
 	// left: the key is not good any more, so nobody need be told, and nobody can be.
 	left bool
 }
@@ -135,10 +136,15 @@ func (l *Link) goOnLeaving(ctx context.Context) {
 		}
 		g.saved = true
 	}
-	// Only the sync of the file may have failed, and after a loss of power the old one could be back.
-	// With the state joined and a key that has ended the village would ask to join again.
-	if l.unsynced && (!l.store(l.member) || l.unsynced) {
-		return
+	// The file is written once more before the coordinator hears it, and also after a new start: the
+	// engine before may have died when only the sync had failed. After a loss of power the old file
+	// could be back then. With the state joined and a key that has ended the village would ask to join
+	// again.
+	if !g.synced {
+		if !l.store(l.member) || l.unsynced {
+			return
+		}
+		g.synced = true
 	}
 	over, confirmed := l.sayGoodbye(ctx)
 	if !over || ctx.Err() != nil {

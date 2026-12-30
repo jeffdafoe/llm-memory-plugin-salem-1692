@@ -294,6 +294,38 @@ func TestLeavingWithoutAKey(t *testing.T) {
 	}
 }
 
+// The engine died when only the sync of the file had failed. The next one does not know that, so it
+// writes the file before it says goodbye.
+func TestTheFileIsWrittenBeforeTheGoodbye(t *testing.T) {
+	logged(t)
+	o, frames := newOwner(t, wire.Refusal{}), make(chan string, 100)
+	o.letsGo(frames, saysLeft)
+	dir := t.TempDir()
+	k, _ := NewKey(key)
+	must(t, writeFile(dir, membership{State: Leaving, Address: o.url, Key: k, Since: time.Now().UTC(), AnswerRead: true}))
+	l, _ := quick(salemIn(dir))
+	var mu sync.Mutex
+	fails := true
+	l.toDisk = func(dir string, m membership) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if err := writeFile(dir, m); err != nil || !fails {
+			return err
+		}
+		return errors.New("the sync failed")
+	}
+	start(t, l)
+	until(t, l, "linked", func(s Status) bool { return s.Linked })
+	time.Sleep(50 * time.Millisecond)
+	if len(frames) != 0 {
+		t.Error("it says goodbye")
+	}
+	mu.Lock()
+	fails = false
+	mu.Unlock()
+	l.hasLeft(t, o, dir)
+}
+
 // Whoever leaves without the long way is saved too: the last one can have come home a moment ago.
 func TestLeavingAtOnceSavesFirst(t *testing.T) {
 	logged(t)
