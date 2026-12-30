@@ -244,6 +244,33 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			EntryPolicy:  string(e.EntryPolicy),
 			AttachedTo:   string(e.AttachedTo),
 		}}, true
+	case *sim.VillageObjectsLaid:
+		dto := objectsCreatedWireDTO{Objects: make([]ObjectDTO, 0, len(e.Objects))}
+		for _, o := range e.Objects {
+			one := ObjectDTO{ID: string(o.ID), AssetID: string(o.AssetID), X: o.Pos.X, Y: o.Pos.Y, CurrentState: o.CurrentState,
+				DisplayName: o.DisplayName, Tags: o.Tags, Owner: string(o.OwnerActorID), PlacedBy: o.PlacedBy, EntryPolicy: string(o.EntryPolicy),
+				LoiterOffsetX: o.LoiterOffsetX, LoiterOffsetY: o.LoiterOffsetY}
+			if o.LoiterOffsetX != nil && o.LoiterOffsetY != nil {
+				one.EffectiveLoiterOffsetX, one.EffectiveLoiterOffsetY = *o.LoiterOffsetX, *o.LoiterOffsetY
+			}
+			if len(o.Refreshes) > 0 {
+				one.Refreshes = refreshRowsToWire(o.Refreshes)
+			}
+			dto.Objects = append(dto.Objects, one)
+		}
+		return WireFrame{Type: "objects_created", Data: dto}, true
+	case *sim.VillageObjectsChanged:
+		dto := objectsChangedWireDTO{Objects: make([]changedObjectWireDTO, len(e.Objects))}
+		for i, o := range e.Objects {
+			dto.Objects[i] = changedObjectWireDTO{ID: string(o.ID), State: o.State, Tags: append([]string{}, o.Tags...)}
+		}
+		return WireFrame{Type: "objects_changed", Data: dto}, true
+	case *sim.VillageObjectsRemoved:
+		dto := objectsDeletedWireDTO{IDs: make([]string, len(e.ObjectIDs))}
+		for i, id := range e.ObjectIDs {
+			dto.IDs[i] = string(id)
+		}
+		return WireFrame{Type: "objects_deleted", Data: dto}, true
 	case *sim.VillageObjectPromotedToStructure:
 		return WireFrame{Type: "object_promoted_to_structure", Data: objectPromotedToStructureWireDTO{
 			ID: string(e.ObjectID),
@@ -594,6 +621,13 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 	case *sim.CoordinatorChanged:
 		// LLM-1638: this admin's panel about the coordinator should ask again.
 		return onlyFor(e.ActorID, WireFrame{Type: "coordinator_changed", Target: e.Login}), true
+	case *sim.GuestCalled:
+		// LLM-1638: the fog comes for this player, who is a guest here. Nobody else sees it.
+		return onlyFor(e.ActorID, WireFrame{Type: "guest_called", Target: e.Login, Data: guestCalledWireDTO{
+			fogDTO(e.Fog), guestHomeWireDTO{e.Village, e.Address},
+		}}), true
+	case *sim.GuestWentHome:
+		return onlyFor(e.ActorID, WireFrame{Type: "guest_home", Target: e.Login, Data: guestHomeWireDTO{e.Village, e.Address}}), true
 	case *sim.PCIdlePromptShown:
 		// LLM-466: this PC's client has gone an hour without input, so it no
 		// longer counts as an audience. The client raises the candle overlay; a
@@ -1186,6 +1220,29 @@ type objectCreatedWireDTO struct {
 	PlacedBy     string  `json:"placed_by,omitempty"`
 	EntryPolicy  string  `json:"entry_policy,omitempty"`
 	AttachedTo   string  `json:"attached_to,omitempty"`
+}
+
+// objectsCreatedWireDTO is the objects_created payload: many new objects in one frame, each as
+// in GET /objects (LLM-1635).
+type objectsCreatedWireDTO struct {
+	Objects []ObjectDTO `json:"objects"`
+}
+
+// objectsChangedWireDTO is the objects_changed payload: object_state_changed and
+// village_object_tags_updated of many objects in one frame.
+type objectsChangedWireDTO struct {
+	Objects []changedObjectWireDTO `json:"objects"`
+}
+
+type changedObjectWireDTO struct {
+	ID    string   `json:"id"`
+	State string   `json:"state"`
+	Tags  []string `json:"tags"`
+}
+
+// objectsDeletedWireDTO is the objects_deleted payload.
+type objectsDeletedWireDTO struct {
+	IDs []string `json:"ids"`
 }
 
 // objectPromotedToStructureWireDTO is the object_promoted_to_structure payload —

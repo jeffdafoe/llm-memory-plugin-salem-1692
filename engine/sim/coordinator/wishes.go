@@ -214,7 +214,7 @@ func (h *hub) villagesFor(l *link) *wire.Villages {
 			continue
 		}
 		list.Villages = append(list.Villages, wire.Village{
-			ID: v.VillageID, Name: v.Name, Online: v.link != nil,
+			ID: v.VillageID, Name: v.Name, Address: v.Address, Online: v.link != nil,
 			Wants: v.wishes[l.village.Row], Parted: h.parted[pairOf(v.Row, l.village.Row)],
 		})
 	}

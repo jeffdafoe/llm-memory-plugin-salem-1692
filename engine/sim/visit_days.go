@@ -202,7 +202,7 @@ func DaysToTell(now time.Time) Command {
 			// All days before this one are over with this save or a later one.
 			j.today, j.todayFrom = today, w.Environment.SaveNumber
 		}
-		open := w.RoadsOpenNow()
+		open := w.roadsPassable()
 		var out []DayToTell
 		for _, id := range slices.Sorted(maps.Keys(j.saved)) {
 			saved, live := j.saved[id], w.anyActor(id)

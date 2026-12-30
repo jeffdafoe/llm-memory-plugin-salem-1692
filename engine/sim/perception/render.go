@@ -5767,6 +5767,9 @@ func renderWarrantLine(n int, w sim.WarrantMeta, nameOf func(sim.ActorID) string
 		// seek-work / at-ease impulse lines.
 		return fmt.Sprintf("%d. You pause a moment on your rounds — thinking where to carry your pack and your news next, or whether the light is going and it's time to see about a bed.\n", n), false
 	case sim.GuestPaceWarrantReason:
+		if r.Called {
+			return fmt.Sprintf("%d. You look up: somebody has called your name, from out of a fog that was not there before.\n", n), false
+		}
 		if r.GoingHome {
 			return fmt.Sprintf("%d. The morning on which you meant to go home has come, and the road is waiting.\n", n), false
 		}

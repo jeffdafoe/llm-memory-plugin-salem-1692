@@ -1,7 +1,10 @@
 package httpapi
 
 import (
+	"context"
+	"errors"
 	"net/http"
+	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagelink"
@@ -40,6 +43,8 @@ type ListedVillageDTO struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Online bool   `json:"online"`
+	// Address is where the village is played, "" when that is not known.
+	Address string `json:"address"`
 }
 
 type ConnectionDTO struct {
@@ -49,12 +54,57 @@ type ConnectionDTO struct {
 	Online    bool               `json:"online"`
 	TheirSign bool               `json:"their_sign"`
 	Sign      *ConnectionSignDTO `json:"sign"` // ours, or null
+	Address   string             `json:"address"`
+	// ListedName is what the village of an old sign is called now. Name is what the sign says.
+	ListedName string `json:"listed_name,omitempty"`
 }
 
 type ConnectionSignDTO struct {
 	ID    string `json:"id"`
 	TileX int    `json:"tile_x"`
 	TileY int    `json:"tile_y"`
+}
+
+type openOldRoadRequest struct {
+	VillageID string `json:"village_id"`
+	// Address is the one that the owner has seen.
+	Address *string `json:"address"`
+}
+
+// handleOpenOldRoad is the owner's yes to a village behind an old sign (sim.OpenOldRoad).
+func (s *Server) handleOpenOldRoad(w http.ResponseWriter, r *http.Request) {
+	user := userFromContext(r.Context())
+	if user == nil {
+		writeAuthError(w, "invalid")
+		return
+	}
+	var req openOldRoadRequest
+	if !decodeAdminBody(w, r, &req) {
+		return
+	}
+	if req.VillageID == "" || req.Address == nil {
+		writeError(w, http.StatusBadRequest, "village_id and address are required")
+		return
+	}
+	_, err := s.world.SendContext(r.Context(), bridgeAdminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
+		return sim.OpenOldRoad(req.VillageID, *req.Address, time.Now().UTC()).Fn(world)
+	}))
+	var unknown *sim.UnknownVillageError
+	switch {
+	case err == nil:
+		s.handleConnections(w, r)
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, errAdminForbidden):
+		writeError(w, http.StatusForbidden, err.Error())
+	case errors.As(err, &unknown):
+		writeUnknownVillage(w, unknown)
+	case errors.Is(err, sim.ErrVillageChanged):
+		writeCoded(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "changed"})
+	case errors.Is(err, sim.ErrNoRoadSign):
+		writeCoded(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "no_sign"})
+	default:
+		writeError(w, http.StatusInternalServerError, "the road cannot be opened again")
+	}
 }
 
 func (s *Server) handleConnections(w http.ResponseWriter, _ *http.Request) {
@@ -70,6 +120,9 @@ func (s *Server) handleConnections(w http.ResponseWriter, _ *http.Request) {
 		out.Message = "This village has no coordinator, so it cannot be connected with other villages."
 	default: // it asks, or its coordinator does not let it in
 		out.Message = s.coordinatorDTO().Message
+	case villagelink.Leaving:
+		out.Message = s.coordinatorDTO().Message
+		out.Link = linkDown
 	case villagelink.Joined:
 		status, _ := s.villageLink.Status()
 		linked = status.Linked
@@ -94,7 +147,7 @@ func (s *Server) handleConnections(w http.ResponseWriter, _ *http.Request) {
 		if list != nil {
 			out.Villages = []ListedVillageDTO{}
 			for _, v := range list.Sorted() {
-				out.Villages = append(out.Villages, ListedVillageDTO{ID: v.VillageID, Name: v.Name, Online: v.Online})
+				out.Villages = append(out.Villages, ListedVillageDTO{ID: v.VillageID, Name: v.Name, Online: v.Online, Address: v.Address})
 			}
 		} else {
 			out.Link = linkNoList
@@ -104,7 +157,7 @@ func (s *Server) handleConnections(w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 	for _, c := range s.world.VillageConnections(snap, list, linked) {
-		dto := ConnectionDTO{ID: c.VillageID, Name: c.Name, State: c.State, Online: c.Online, TheirSign: c.TheirSign}
+		dto := ConnectionDTO{ID: c.VillageID, Name: c.Name, State: c.State, Online: c.Online, TheirSign: c.TheirSign, Address: c.Address, ListedName: c.ListedName}
 		if c.Sign != nil {
 			at := c.Sign.Pos.Tile()
 			dto.Sign = &ConnectionSignDTO{ID: string(c.Sign.ID), TileX: at.X, TileY: at.Y}

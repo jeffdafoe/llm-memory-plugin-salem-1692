@@ -73,6 +73,9 @@ var frameResync = map[string]string{
 	"object_hearth_changed":             "objects.hearth_lit_until",
 	"object_created":                    "objects.id",
 	"object_deleted":                    "objects.id",
+	"objects_created":                   "objects.id",
+	"objects_deleted":                   "objects.id",
+	"objects_changed":                   "objects.tags",
 	"object_display_name_changed":       "objects.display_name",
 	"object_loiter_offset_changed":      "objects.loiter_offset_x",
 	"object_sign_changed":               "objects.sign",
@@ -85,6 +88,7 @@ var frameResync = map[string]string{
 	"pc_sleep_ended":                    "pc_me.sleeping_until",
 	"pc_sleep_started":                  "pc_me.sleeping_until",
 	"attention_changed":                 "pc_me.attention",
+	"guest_called":                      "pc_me.guest",
 	"cart_changed":                      "world.carts",
 	"snow_tier_changed":                 "world.snow_tier",
 	"story_changed":                     "pc_me.story",
@@ -98,11 +102,13 @@ var frameResync = map[string]string{
 	// It has no content. An open panel reads GET /api/village/coordinator, and the line about
 	// requests is in pc_me.attention.
 	"coordinator_changed": "-",
-	"livestock_fed":       "-",
-	"outhouse_used":       "-",
-	"pay_offer":           "-",
-	"pay_resolved":        "-",
-	"room_event":          "-",
+	// Whoever misses it gets 401 guest_over, with the same address (LLM-1638).
+	"guest_home":    "-",
+	"livestock_fed": "-",
+	"outhouse_used": "-",
+	"pay_offer":     "-",
+	"pay_resolved":  "-",
+	"room_event":    "-",
 	// Connecting answers the candle, so there is never one to restore; the
 	// client lowers its own (main.gd _on_ws_reconnected).
 	"pc_idle_prompt":         "-",

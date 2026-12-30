@@ -472,23 +472,30 @@ func (s *Server) storeLand(r *http.Request, user string, land *sim.Terrain, writ
 // storeAndShow stores new land and then puts it under the village. When it returns false it
 // has written the answer.
 func (s *Server) storeAndShow(w http.ResponseWriter, r *http.Request, user string, land *sim.Terrain, write func(ctx context.Context) error) bool {
+	ok, problem := s.putLand(r, user, land, write)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, problem)
+	}
+	return ok
+}
+
+// putLand stores new land and then puts it under the village. problem says what went wrong.
+// The caller holds terrainEditMu.
+func (s *Server) putLand(r *http.Request, user string, land *sim.Terrain, write func(ctx context.Context) error) (ok bool, problem string) {
 	stored, known := s.storeLand(r, user, land, write)
 	if !known {
 		s.terrainBehind = true
-		writeError(w, http.StatusInternalServerError, "the database does not say if the land is stored; look again after the next start of the engine")
-		return false
+		return false, "the database does not say if the land is stored; look again after the next start of the engine"
 	}
 	if !stored {
-		writeError(w, http.StatusInternalServerError, "the land could not be saved, and nothing has changed")
-		return false
+		return false, "the land could not be saved, and nothing has changed"
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), s.terrainSaveTimeout)
 	defer cancel()
 	if _, err := s.world.SendContext(ctx, sim.SetTerrain(land)); err != nil {
 		s.terrainBehind = true
 		log.Printf("terrain change by %s: stored, but not live before the next start: %v", user, err)
-		writeError(w, http.StatusInternalServerError, "the land is saved and shows after the next start of the engine")
-		return false
+		return false, "the land is saved and shows after the next start of the engine"
 	}
-	return true
+	return true, ""
 }

@@ -218,7 +218,7 @@ func _test_close_paths() -> void:
     var esc := InputEventKey.new()
     esc.keycode = KEY_ESCAPE
     esc.pressed = true
-    p._unhandled_input(esc)
+    root.push_input(esc)
     _check("esc: closes", p.is_open(), false)
     p.open("ward-home", "Ward Residence", [{"id": "prudence", "name": "Prudence Ward"}])
     var click := InputEventMouseButton.new()

@@ -247,6 +247,8 @@ type GuestPaceWarrantReason struct {
 	// GoingHome: his last morning has come. perception.Build sets it when the turn is built,
 	// because the wake can be some time older.
 	GoingHome bool
+	// Called: he is called home, and the fog comes for him (guest_fog.go). Set in the same way.
+	Called bool
 }
 
 func (GuestPaceWarrantReason) isWarrantReason()           {}

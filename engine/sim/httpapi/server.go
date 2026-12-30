@@ -463,10 +463,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/village/admin/terrain/paint", s.requireAdmin(s.handleLandPaint))
 	mux.HandleFunc("POST /api/village/admin/terrain/grow", s.requireAdmin(s.handleLandGrow))
 	mux.HandleFunc("POST /api/village/admin/terrain/undo-grow", s.requireAdmin(s.handleLandUndoGrow))
-	mux.HandleFunc("GET /api/village/roads", s.requireAdmin(s.handleRoads))             // LLM-1545
-	mux.HandleFunc("GET /api/village/connections", s.requireAdmin(s.handleConnections)) // LLM-1626
-	mux.HandleFunc("GET /api/village/map", s.requireAdmin(s.handleVillageMap))          // LLM-1613
-	mux.HandleFunc("GET /api/village/coordinator", s.requireAdmin(s.handleCoordinator)) // LLM-1638
+	mux.HandleFunc("GET /api/village/roads", s.requireAdmin(s.handleRoads))                               // LLM-1545
+	mux.HandleFunc("GET /api/village/connections", s.requireAdmin(s.handleConnections))                   // LLM-1626
+	mux.HandleFunc("POST /api/village/admin/connections/open-again", s.requireAdmin(s.handleOpenOldRoad)) // LLM-1638
+	mux.HandleFunc("GET /api/village/map", s.requireAdmin(s.handleVillageMap))                            // LLM-1613
+	mux.HandleFunc("GET /api/village/coordinator", s.requireAdmin(s.handleCoordinator))                   // LLM-1638
 	for name, handler := range s.coordinatorActions(false) {
 		mux.HandleFunc("POST /api/village/admin/coordinator/"+name, s.requireAdmin(handler))
 	}
@@ -602,6 +603,11 @@ func (s *Server) Handler() http.Handler {
 	// LLM-637: fence runs — drag-to-fence lines and pens (fence_handlers.go).
 	mux.HandleFunc("POST /api/village/admin/fence/place", s.requireAdmin(s.handleAdminFencePlace))
 	mux.HandleFunc("POST /api/village/admin/fence/delete", s.requireAdmin(s.handleAdminFenceDelete))
+	// LLM-1635: whole fields (field_handlers.go).
+	mux.HandleFunc("GET /api/village/admin/field/options", s.requireAdmin(s.handleFieldOptions))
+	mux.HandleFunc("POST /api/village/admin/field/lay", s.requireAdmin(s.handleFieldLay))
+	mux.HandleFunc("POST /api/village/admin/field/fence", s.requireAdmin(s.handleFieldFence))
+	mux.HandleFunc("POST /api/village/admin/field/delete", s.requireAdmin(s.handleFieldDelete))
 	mux.HandleFunc("POST /api/village/admin/object/set-state", s.requireAdmin(s.handleAdminObjectSetState))
 	mux.HandleFunc("POST /api/village/admin/object/set-owner", s.requireAdmin(s.handleAdminObjectSetOwner))
 	mux.HandleFunc("POST /api/village/admin/object/set-loiter-offset", s.requireAdmin(s.handleAdminObjectSetLoiterOffset))

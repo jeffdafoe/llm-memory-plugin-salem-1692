@@ -16,6 +16,7 @@
 //   - maps.go, umbilical_maps.go: the last map of each village.
 //   - requests.go, reach.go: villages that ask to join, and whether a village is at its address.
 //   - own.go: the village on the same server, whose admins decide about these in the game.
+//   - leave.go: a village leaves by its own will.
 //   - local.go: what the commands on the server ask of the running service.
 //
 // Its owner may read what goes through it, but it writes no message down, neither in the
@@ -500,6 +501,9 @@ func (s *Server) readLoop(l *link) (websocket.StatusCode, error) {
 				return websocket.StatusPolicyViolation, err
 			}
 			continue
+		case wire.Leave:
+			s.leaves(l) // it ends the connection, and the next read says so
+			continue
 		case wire.Send:
 			m = parsed
 		}
@@ -535,7 +539,7 @@ var (
 )
 
 // parseFrame reads a frame of a village: a wire.Reported, a wire.Answer, a wire.Wishes, a
-// wire.Decide, or else a wire.Send. The errors do not repeat what was sent.
+// wire.Decide, a wire.Leave, or else a wire.Send. The errors do not repeat what was sent.
 func parseFrame(kind websocket.MessageType, frame []byte) (any, error) {
 	if kind != websocket.MessageText || !utf8.Valid(frame) {
 		return nil, errors.New("a frame must be text")
@@ -556,6 +560,9 @@ func parseFrame(kind websocket.MessageType, frame []byte) (any, error) {
 	}
 	if isJSON && is.Type == wire.TypeDecide {
 		return parseDecide(frame)
+	}
+	if isJSON && is.Type == wire.TypeLeave {
+		return parseLeave(frame)
 	}
 	if isJSON && is.Type == wire.TypeAnswer {
 		var a wire.Answer

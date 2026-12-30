@@ -83,24 +83,24 @@ def points_here(name, village):
 
 def member(path):
     """Prints how the engine stands with its coordinator (engine/sim/villagelink/file.go): the state,
-    the address, the coordinator under which its road signs were set, and the hash of its key, with |
-    between them. The state is "missing" without a file, and "bad" for one that the engine cannot use."""
+    the address and the hash of its key, with | between them. The state is "missing" without a file, and
+    "bad" for one that the engine cannot use."""
     try:
         with open(path, encoding="utf-8") as f:
             m = json.load(f)
-        fields = [m["state"], m.get("address", ""), m.get("signs_of", ""), m.get("key", "")]
+        fields = [m["state"], m.get("address", ""), m.get("key", "")]
         if any(not isinstance(x, str) or "|" in x or "\n" in x for x in fields):
             raise ValueError
     except FileNotFoundError:
-        fields = ["missing", "", "", ""]
+        fields = ["missing", "", ""]
     except (ValueError, KeyError, TypeError, AttributeError):
-        fields = ["bad", "", "", ""]
-    if fields[3]:
-        fields[3] = hashlib.sha256(fields[3].encode()).hexdigest()
+        fields = ["bad", "", ""]
+    if fields[2]:
+        fields[2] = hashlib.sha256(fields[2].encode()).hexdigest()
     print("|".join(fields))
 
 
-def join(path, address, signs_of):
+def join(path, address):
     """Writes that file, so that the engine joins when it starts. stdin is what `salem-coordinator
     invite` or `rekey` says; one line of it is the invitation. Run it as the engine's user, while the
     engine is stopped."""
@@ -116,8 +116,6 @@ def join(path, address, signs_of):
         sys.exit("The coordinator gave no invitation.")  # and not a word of what it said
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     m = {"state": "asking", "address": address, "key": invitations[0]["key"], "since": now, "answer_read": True}
-    if signs_of:
-        m["signs_of"] = signs_of
     replace_file(path, json.dumps(m) + "\n")
 
 

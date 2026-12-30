@@ -63,32 +63,37 @@ const (
 	Ended      State = "ended"      // the owner has ended the connection
 	Unanswered State = "unanswered" // the owner has not answered for long
 	Lost       State = "lost"       // it has a coordinator, and the file with the key is gone
+	Leaving    State = "leaving"    // it leaves it, and calls everybody home first (leave.go)
 )
 
-// tries reports whether the village connects, or tries to.
+// tries reports whether the village wants a connection to its coordinator.
 func (s State) tries() bool { return s == Asking || s == Joined }
 
 // membership is what the file has. It is a value: a change makes another one.
 type membership struct {
 	State      State
 	Address    string // like wss://world.example.com/link, and "" in None
-	Key        Key    // none in None, Declined, Ended and Lost
+	Key        Key    // none in None, Declined, Ended and Lost, and perhaps in Leaving
 	Since      time.Time
 	AnswerRead bool // an admin has read the last answer of the coordinator
-	// SignsOf is the coordinator that this village joined last. The road signs were set there.
-	// They lead to the ids of villages, and behind another coordinator somebody else could claim
-	// such an id.
-	SignsOf string
+	// Unconfirmed is the coordinator that the village has left without an answer, only in None.
+	Unconfirmed string
+}
+
+// connects reports whether there is a coordinator to connect to. One that is left is still
+// needed: the people come home through it.
+func (m membership) connects() bool {
+	return m.State.tries() || m.State == Leaving && !m.Key.none()
 }
 
 // stored is the file. Only this file has the key as a text.
 type stored struct {
-	State      State     `json:"state"`
-	Address    string    `json:"address,omitempty"`
-	Key        string    `json:"key,omitempty"`
-	Since      time.Time `json:"since"`
-	AnswerRead bool      `json:"answer_read"`
-	SignsOf    string    `json:"signs_of,omitempty"`
+	State       State     `json:"state"`
+	Address     string    `json:"address,omitempty"`
+	Key         string    `json:"key,omitempty"`
+	Since       time.Time `json:"since"`
+	AnswerRead  bool      `json:"answer_read"`
+	Unconfirmed string    `json:"unconfirmed,omitempty"`
 }
 
 // errNoFile: there is none, which is not a fault.
@@ -110,8 +115,8 @@ func readFile(dir string) (membership, error) {
 	if json.Unmarshal(data, &f) != nil {
 		return membership{}, errors.New("it is not the JSON that it should be")
 	}
-	m := membership{State: f.State, Address: f.Address, Since: f.Since, AnswerRead: f.AnswerRead, SignsOf: f.SignsOf}
-	for _, address := range []string{f.Address, f.SignsOf} {
+	m := membership{State: f.State, Address: f.Address, Since: f.Since, AnswerRead: f.AnswerRead, Unconfirmed: f.Unconfirmed}
+	for _, address := range []string{f.Address, f.Unconfirmed} {
 		if address == "" {
 			continue
 		}
@@ -120,14 +125,14 @@ func readFile(dir string) (membership, error) {
 		}
 	}
 	switch f.State {
-	case None, Asking, Joined, Declined, Ended, Unanswered, Lost:
+	case None, Asking, Joined, Declined, Ended, Unanswered, Lost, Leaving:
 	default:
 		return membership{}, errors.New("the state in it is not known")
 	}
 	if (f.State == None) != (f.Address == "") {
 		return membership{}, errors.New("the state in it does not fit the address")
 	}
-	if f.State.tries() || f.State == Unanswered {
+	if f.State.tries() || f.State == Unanswered || f.State == Leaving && f.Key != "" {
 		if m.Key, err = NewKey(f.Key); err != nil {
 			return membership{}, errors.New("the key in it is not good")
 		}
@@ -141,7 +146,7 @@ func writeFile(dir string, m membership) error {
 	if dir == "" { // CreateTemp would take the directory for temporary files
 		return ErrNoPlace
 	}
-	data, err := json.Marshal(stored{State: m.State, Address: m.Address, Key: m.Key.text(), Since: m.Since, AnswerRead: m.AnswerRead, SignsOf: m.SignsOf})
+	data, err := json.Marshal(stored{State: m.State, Address: m.Address, Key: m.Key.text(), Since: m.Since, AnswerRead: m.AnswerRead, Unconfirmed: m.Unconfirmed})
 	if err != nil {
 		return err
 	}
@@ -214,7 +219,7 @@ func loadMembership(dir, setting string) membership {
 		return membership{State: None, AnswerRead: true}
 	}
 	log.Printf("village link: NO KEY for %s: %s is not there. An admin has to join again, or leave it", address, fileName)
-	return membership{State: Lost, Address: address, Since: time.Now().UTC(), SignsOf: address}
+	return membership{State: Lost, Address: address, Since: time.Now().UTC()}
 }
 
 // hostShape is a host name with a dot in it, and never an IP address with a port or a path.

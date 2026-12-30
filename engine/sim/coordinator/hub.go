@@ -173,6 +173,7 @@ type link struct {
 
 	// The rest is under hub.mu.
 	ended  bool
+	leaves bool // the village has said that it leaves (leave.go)
 	since  time.Time
 	report wire.Report
 	insane *wire.Refusal // why its roads are impassable, or nil
@@ -236,7 +237,11 @@ func (h *hub) install(t Tables) {
 		}
 		v.VillageRow = row
 		if l := v.link; l != nil && (!bytes.Equal(l.keyHash, row.KeyHash) || row.VillageID != l.id) {
-			h.end(l, websocket.StatusPolicyViolation, wire.WrongKey)
+			if l.leaves {
+				h.end(l, websocket.StatusNormalClosure, wire.Left)
+			} else {
+				h.end(l, websocket.StatusPolicyViolation, wire.WrongKey)
+			}
 		}
 	}
 	for id, v := range h.villages {

@@ -611,12 +611,6 @@ func _thing(title: String, text: String, when: String, act: Callable) -> Control
     return line
 
 
-func _centred(words: String, size: int) -> Label:
-    var label := _wrapped(_label(words, size, COLOR_INK))
-    label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    return label
-
-
 ## In the plain font: in the village's font a 1 looks like an I.
 func _code() -> Label:
     var spaced := FontVariation.new()

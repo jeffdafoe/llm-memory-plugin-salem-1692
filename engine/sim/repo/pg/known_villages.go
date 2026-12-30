@@ -19,7 +19,7 @@ type KnownVillagesRepo struct {
 
 // LoadAll loads every village that this one knows, by id.
 func (r *KnownVillagesRepo) LoadAll(ctx context.Context) (map[string]sim.KnownVillage, error) {
-	rows, err := r.pool.Query(ctx, `SELECT village_id::text, name, road_open, no_road, road_changed_at FROM known_village`)
+	rows, err := r.pool.Query(ctx, `SELECT village_id::text, name, road_open, no_road, road_changed_at, coordinator FROM known_village`)
 	if err != nil {
 		return nil, fmt.Errorf("pg known_villages LoadAll query: %w", err)
 	}
@@ -29,7 +29,7 @@ func (r *KnownVillagesRepo) LoadAll(ctx context.Context) (map[string]sim.KnownVi
 		var id string
 		var v sim.KnownVillage
 		var changedAt *time.Time // NULL: the signs never said anything else
-		if err := rows.Scan(&id, &v.Name, &v.Open, &v.NoRoad, &changedAt); err != nil {
+		if err := rows.Scan(&id, &v.Name, &v.Open, &v.NoRoad, &changedAt, &v.Coordinator); err != nil {
 			return nil, fmt.Errorf("pg known_villages LoadAll scan: %w", err)
 		}
 		v.ChangedAt = timeOrZero(changedAt)
@@ -58,8 +58,8 @@ func (r *KnownVillagesRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, village
 		if !v.ChangedAt.IsZero() {
 			changedAt = v.ChangedAt
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO known_village (village_id, name, road_open, no_road, road_changed_at) VALUES ($1::uuid, $2, $3, $4, $5)`,
-			id, v.Name, v.Open, v.NoRoad, changedAt); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO known_village (village_id, name, road_open, no_road, road_changed_at, coordinator) VALUES ($1::uuid, $2, $3, $4, $5, $6)`,
+			id, v.Name, v.Open, v.NoRoad, changedAt, v.Coordinator); err != nil {
 			return fmt.Errorf("pg known_villages SaveSnapshot: insert %s: %w", id, err)
 		}
 	}

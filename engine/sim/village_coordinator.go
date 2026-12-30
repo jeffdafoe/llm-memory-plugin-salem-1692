@@ -1,9 +1,11 @@
 package sim
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -22,14 +24,6 @@ func coordinatorAddressSetting() SettingSpec {
 }
 
 var errCoordinatorAddress = errors.New(CoordinatorAddressSettingKey + " is only read here. To join a coordinator or to leave it, use /coordinator/join and /coordinator/leave")
-
-// SetCoordinatorAddress is the command with which the link says that the address is another one.
-func SetCoordinatorAddress(address string) Command {
-	return Command{Fn: func(w *World) (any, error) {
-		w.Settings.CoordinatorAddress = address
-		return nil, nil
-	}}
-}
 
 // BetweenVillages is somebody who is on a journey between this village and another one.
 type BetweenVillages struct {
@@ -59,25 +53,38 @@ func (w *World) WhoIsBetweenVillages(ctx context.Context) ([]BetweenVillages, er
 	return res.([]BetweenVillages), nil
 }
 
-// AnybodyBetweenVillages is the same question for somebody who may not wait for the world: it is
-// about the last snapshot.
-func (w *World) AnybodyBetweenVillages() bool {
+// BetweenVillagesNow is the same list for somebody who may not wait for the world: it is that of the
+// last snapshot, by name.
+func (w *World) BetweenVillagesNow() []BetweenVillages {
 	s := w.Published()
 	if s == nil {
-		return false
+		return nil
+	}
+	var out []BetweenVillages
+	guest := func(g *GuestMark, name string) {
+		out = append(out, BetweenVillages{Name: g.bareName(name), Village: g.VillageName, Guest: true})
 	}
 	for _, p := range s.Away {
-		if p.Status == AwayTraveling && p.Trip != nil || p.Status == AwayHeld {
-			return true
+		switch {
+		case p.Status == AwayTraveling && p.Trip != nil:
+			out = append(out, BetweenVillages{Name: p.DisplayName, Village: p.Trip.VillageName})
+		case p.Status == AwayHeld:
+			guest(p.Guest, p.DisplayName)
 		}
 	}
 	for _, a := range s.Actors {
 		if a.Guest != nil {
-			return true
+			guest(a.Guest, a.DisplayName)
 		}
 	}
-	return false
+	slices.SortFunc(out, func(a, b BetweenVillages) int {
+		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Village, b.Village))
+	})
+	return out
 }
+
+// AnybodyBetweenVillages is whether that list has anybody in it.
+func (w *World) AnybodyBetweenVillages() bool { return len(w.BetweenVillagesNow()) > 0 }
 
 // JoinRequest is a village that asks to join the coordinator on this village's own server.
 type JoinRequest struct {

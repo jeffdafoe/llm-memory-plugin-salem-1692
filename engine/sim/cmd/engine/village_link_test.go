@@ -348,8 +348,14 @@ func newTwoVillagesApart(t *testing.T) twoVillages {
 func newTwoVillagesWith(t *testing.T, outside *http.Client, invited ...string) twoVillages {
 	t.Helper()
 	salem, beverly := twoDatabases(t)
-	salemDSN, beverlyDSN := pgtest.Address(t, salem), pgtest.Address(t, beverly)
+	two := newCoordinator(t, outside, invited...)
+	two.salemDSN, two.beverlyDSN = pgtest.Address(t, salem), pgtest.Address(t, beverly)
+	return two
+}
 
+// newCoordinator is the coordinator of newTwoVillagesWith, without the databases of the villages.
+func newCoordinator(t *testing.T, outside *http.Client, invited ...string) twoVillages {
+	t.Helper()
 	coordinatorDSN := pgtest.Database(t)
 	pool, err := pgxpool.New(t.Context(), coordinatorDSN)
 	if err != nil {
@@ -395,7 +401,7 @@ func newTwoVillagesWith(t *testing.T, outside *http.Client, invited ...string) t
 			return stamp, err
 		})
 	}
-	return twoVillages{salemDSN: salemDSN, beverlyDSN: beverlyDSN, url: url, coordinatorDSN: coordinatorDSN, keys: keys, store: store, command: command, look: look}
+	return twoVillages{url: url, coordinatorDSN: coordinatorDSN, keys: keys, store: store, command: command, look: look}
 }
 
 // Two real engines with a village each, and the real coordinator between them, over real

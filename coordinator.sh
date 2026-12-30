@@ -125,22 +125,22 @@ switch_off() {
     echo "brings it back with all its villages."
 }
 
-# enroll VILLAGE ITS_ADDRESS ADDRESS SIGNS_OF ROW: gives the village a key, and writes it into the
+# enroll VILLAGE ITS_ADDRESS ADDRESS ROW: gives the village a key, and writes it into the
 # file of its engine, which is stopped. ROW is empty when the coordinator does not know it yet.
 enroll() {
     local invitation
     set +x # the key must be in no log
-    if [ -z "$5" ]; then
+    if [ -z "$4" ]; then
         invitation="$(salem-coordinator invite "$1" "$2")" || return 1
     else
         salem-coordinator address "$1" "$2" > /dev/null || return 1
         invitation="$(salem-coordinator rekey "$1")" || return 1
     fi
-    engine_helper join "$MEMBER" "$3" "$4" <<< "$invitation"
+    engine_helper join "$MEMBER" "$3" <<< "$invitation"
 }
 
 set_up() {
-    local village_host village used_name old_name name old_admin admin email state address signs_of key_hash problem
+    local village_host village used_name old_name name old_admin admin email state address key_hash problem
     local member_was id said answers fault connected=no
 
     # --- Look, ask and check. Nothing is changed before all of it is right.
@@ -184,19 +184,17 @@ set_up() {
     [ -z "$problem" ] || stop "$problem Nothing is changed."
 
     member_was="$(engine_helper member "$MEMBER")" || stop "Nobody can read how $village stands with a coordinator: $MEMBER. Nothing is changed."
-    IFS='|' read -r state address signs_of key_hash <<< "$member_was"
+    IFS='|' read -r state address key_hash <<< "$member_was"
     # Without a good file, the setting still knows that there was one.
     if [ "$state" = missing ] || [ "$state" = bad ]; then
         address="$(village_sql "SELECT value FROM setting WHERE key = 'coordinator_address'")"
-        signs_of="$address"
+    fi
+    # Its people are on their way home then, and a new key would call it back in the middle of that.
+    if [ "$state" = leaving ]; then
+        stop "$village is just leaving its coordinator ($address), and calls everybody home first. That can take about 20 minutes. Run this again when it is done: the village has no coordinator any more then. Nothing is changed."
     fi
     if [ -n "$address" ] && [ "$address" != "wss://$name/link" ]; then
         stop "$village belongs to another coordinator: $address. It has to leave that one first. Nothing is changed."
-    fi
-    # The same rule as in the engine (Link.join), also when nobody knows any more where they were set.
-    if [ "$signs_of" != "wss://$name/link" ] &&
-        [ "$(village_sql "SELECT count(*) FROM village_object WHERE leads_to <> '{}'")" != 0 ]; then
-        stop "The road signs of $village still lead to villages at ${signs_of:-a coordinator that nobody knows any more}. Take them away first. Nothing is changed."
     fi
     # One that was switched off has its villages still.
     if has_database; then
@@ -230,7 +228,7 @@ set_up() {
         said=
         if [ "$(engine_helper member "$MEMBER")" != "$member_was" ]; then
             said="somebody has changed its coordinator meanwhile. Nothing of that is lost."
-        elif ! enroll "$village" "https://${village_host,,}" "wss://$name/link" "$signs_of" "$ROW"; then
+        elif ! enroll "$village" "https://${village_host,,}" "wss://$name/link" "$ROW"; then
             said="the message above says why."
         fi
         engine_start || stop "$ENGINE_FAULT Look at: journalctl -u salem-engine -n 100"

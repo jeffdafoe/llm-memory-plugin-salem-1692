@@ -68,6 +68,8 @@ func (w *World) tellRefused(a *Actor, village, reason string, now time.Time) {
 		why = "they had no room for one more guest"
 	case RefusedTooMuch:
 		why = "you brought more than a guest may bring there"
+	case RefusedLeaving:
+		why = "they were taking in nobody from the road any more"
 	}
 	w.turnBack(a, fmt.Sprintf("You set out for %s, but %s, and you came home again.", village, why), now)
 }

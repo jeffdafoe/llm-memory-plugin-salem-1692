@@ -109,7 +109,7 @@ func TestConnections(t *testing.T) {
 	hello := wire.Roads{Type: wire.TypeRoads}
 	linked := connectionsServer(t, w, hello)
 	w.SetVillageList([]sim.ListedVillage{
-		{VillageID: beverlyID, Name: "Beverly", Wants: true}, {VillageID: ipswichID, Name: "Ipswich", Online: true, Wants: true}, {VillageID: lynnID, Name: "Lynn", Online: true},
+		{VillageID: beverlyID, Name: "Beverly", Address: "https://beverly.example.com", Wants: true}, {VillageID: ipswichID, Name: "Ipswich", Online: true, Wants: true}, {VillageID: lynnID, Name: "Lynn", Online: true},
 	})
 	w.SetVillageRoads([]sim.VillageRoad{{VillageID: beverlyID, Name: "Beverly"}}, true)
 	if code, body := set(linked, `{"object_id":"sign","village_ids":["`+beverlyID+`","`+lynnID+`"]}`); code != http.StatusOK || !strings.Contains(body, `"display_name":"Beverly and Lynn road"`) {
@@ -123,7 +123,7 @@ func TestConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := json.Marshal(got.Villages)
-	if want := `[{"id":"` + ipswichID + `","name":"Ipswich","online":true},{"id":"` + lynnID + `","name":"Lynn","online":true},{"id":"` + beverlyID + `","name":"Beverly","online":false}]`; got.Link != "linked" || got.Message != "" || string(data) != want {
+	if want := `[{"id":"` + ipswichID + `","name":"Ipswich","online":true,"address":""},{"id":"` + lynnID + `","name":"Lynn","online":true,"address":""},{"id":"` + beverlyID + `","name":"Beverly","online":false,"address":"https://beverly.example.com"}]`; got.Link != "linked" || got.Message != "" || string(data) != want {
 		t.Errorf("the list: %q %q %s", got.Link, got.Message, data)
 	}
 	var states []string
@@ -139,6 +139,45 @@ func TestConnections(t *testing.T) {
 	}
 	if want := "Beverly offline signed, Ipswich wanted, Lynn waiting signed"; strings.Join(states, ", ") != want {
 		t.Errorf("the connections: %q", states)
+	}
+
+	// L11 and L12: another coordinator, with a village that has the id of Beverly. The road stays
+	// impassable until the owner says yes to what he has seen.
+	inWorld(t, w, func(w *sim.World) { w.Settings.CoordinatorAddress = "wss://other.example.com/link" })
+	w.SetVillageRoads(nil, true)
+	w.SetVillageList([]sim.ListedVillage{{VillageID: beverlyID, Name: "Danvers", Address: "https://danvers.example.com", Online: true, Wants: true}})
+	old := `"id":"` + beverlyID + `","name":"Beverly","state":"old_sign","online":true,"their_sign":true`
+	if got := read(linked); !strings.Contains(got, old) || !strings.Contains(got, `"address":"https://danvers.example.com","listed_name":"Danvers"`) || !strings.Contains(got, `"name":"Lynn","state":"unknown"`) {
+		t.Errorf("another coordinator: %s", got)
+	}
+	if wishes, _ := w.SignedVillages(); len(wishes) != 0 {
+		t.Errorf("old signs are wishes: %v", wishes)
+	}
+	const again = "/api/village/admin/connections/open-again"
+	for body, want := range map[string]struct {
+		status int
+		code   string
+	}{
+		`{"village_id":"` + beverlyID + `"}`:                                         {http.StatusBadRequest, ""},
+		`{"village_id":"` + beverlyID + `","address":"https://beverly.example.com"}`: {http.StatusConflict, "changed"},
+		`{"village_id":"` + lynnID + `","address":""}`:                               {http.StatusUnprocessableEntity, "unknown_village"},
+		`{"village_id":"` + ipswichID + `","address":""}`:                            {http.StatusConflict, "no_sign"},
+		`{"village_id":"x","address":""}`:                                            {http.StatusUnprocessableEntity, "unknown_village"},
+	} {
+		if rec := postReq(t, linked, again, "tok", body); rec.Code != want.status || want.code != "" && !strings.Contains(rec.Body.String(), `"code":"`+want.code+`"`) {
+			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	// To set the same sign once more is no yes.
+	if code, body := set(linked, `{"object_id":"sign","village_ids":["`+beverlyID+`","`+lynnID+`"]}`); code != http.StatusOK || !strings.Contains(read(linked), old) {
+		t.Errorf("the same sign again: %d %s", code, body)
+	}
+	rec := postReq(t, linked, again, "tok", `{"village_id":"`+beverlyID+`","address":"https://danvers.example.com"}`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"Danvers","state":"opening"`) || strings.Contains(rec.Body.String(), "listed_name") {
+		t.Errorf("the owner says yes: %d %s", rec.Code, rec.Body)
+	}
+	if wishes, _ := w.SignedVillages(); len(wishes) != 1 || wishes[0] != beverlyID {
+		t.Errorf("after that the wishes are %v", wishes)
 	}
 
 	// The coordinator holds our roads shut; an old one; none now; and a refusal.

@@ -159,7 +159,7 @@ func TestAGuestWhoIsHeldReadsWhy(t *testing.T) {
 	rec := guestRequest(h, "POST", "/api/village/pc/me", "", nil, cookie)
 	var got pcMeResponse
 	_ = json.Unmarshal(rec.Body.Bytes(), &got)
-	if rec.Code != 200 || got.Exists || got.Guest == nil || !got.Guest.Held || got.Guest.HeldSince == nil || !strings.Contains(got.Guest.Message, "Salem") || got.LoginUsername != "jeff@salem" || got.Guest.Address == "" {
+	if rec.Code != 200 || got.Exists || got.Guest == nil || !got.Guest.Held || got.Guest.HeldSince == nil || got.Guest.Village != "Salem" || !strings.Contains(got.Guest.Message, "thick fog") || got.LoginUsername != "jeff@salem" || got.Guest.Address == "" {
 		t.Errorf("he reads %d %s", rec.Code, rec.Body)
 	}
 	for _, path := range []string{"GET /api/village/agents", "GET /api/village/world", "GET /api/village/terrain", "POST /api/village/pc/speak", "POST /api/village/pc/journey/home"} {
@@ -301,7 +301,7 @@ func TestTheWordsOfRefusals(t *testing.T) {
 			t.Errorf("%v: %d %s", r.err, rec.Code, rec.Body)
 		}
 	}
-	reasons := []string{sim.RefusedFull, sim.RefusedToday, sim.RefusedTooMuch, sim.RefusedName, sim.RefusedLogin, sim.RefusedNoPlace, sim.RefusedNoPerson}
+	reasons := []string{sim.RefusedFull, sim.RefusedToday, sim.RefusedTooMuch, sim.RefusedName, sim.RefusedLogin, sim.RefusedNoPlace, sim.RefusedNoPerson, sim.RefusedLeaving}
 	for _, reason := range reasons {
 		if refusedInWords[reason] == "" {
 			t.Errorf("no words for %q", reason)
