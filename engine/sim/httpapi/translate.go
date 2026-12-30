@@ -259,6 +259,12 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			dto.Objects = append(dto.Objects, one)
 		}
 		return WireFrame{Type: "objects_created", Data: dto}, true
+	case *sim.VillageObjectsChanged:
+		dto := objectsChangedWireDTO{Objects: make([]changedObjectWireDTO, len(e.Objects))}
+		for i, o := range e.Objects {
+			dto.Objects[i] = changedObjectWireDTO{ID: string(o.ID), State: o.State, Tags: append([]string{}, o.Tags...)}
+		}
+		return WireFrame{Type: "objects_changed", Data: dto}, true
 	case *sim.VillageObjectsRemoved:
 		dto := objectsDeletedWireDTO{IDs: make([]string, len(e.ObjectIDs))}
 		for i, id := range e.ObjectIDs {
@@ -1213,6 +1219,18 @@ type objectCreatedWireDTO struct {
 // in GET /objects (LLM-1635).
 type objectsCreatedWireDTO struct {
 	Objects []ObjectDTO `json:"objects"`
+}
+
+// objectsChangedWireDTO is the objects_changed payload: object_state_changed and
+// village_object_tags_updated of many objects in one frame.
+type objectsChangedWireDTO struct {
+	Objects []changedObjectWireDTO `json:"objects"`
+}
+
+type changedObjectWireDTO struct {
+	ID    string   `json:"id"`
+	State string   `json:"state"`
+	Tags  []string `json:"tags"`
 }
 
 // objectsDeletedWireDTO is the objects_deleted payload.

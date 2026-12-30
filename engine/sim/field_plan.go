@@ -124,6 +124,7 @@ const (
 	fieldNoGate    = "no_gate"   // no room for the gate
 	fieldNoCrib    = "no_crib"   // no room for the crib
 	fieldCutsOff   = "cuts_off"  // a door or a well that nobody could get to any more
+	fieldNoWay     = "no_way"    // the farmer cannot walk there
 	fieldHasFence  = "has_fence" // the field has a fence already
 )
 
@@ -336,7 +337,15 @@ func (s *fieldSite) planFence(p *FieldPlan, work *TilePos, placedBy string, now 
 		closed.shut(t)
 	}
 	village := s.village()
-	outside := village.mainPart(closed, village.main)
+	parts := partsOf(closed)
+	left := map[int32]int32{}
+	outside := func(t TilePos) bool {
+		was := village.parts.at(t)
+		if _, known := left[was]; !known {
+			left[was] = village.left(parts, was, false)
+		}
+		return was != 0 && parts.at(t) == left[was]
+	}
 	gate, tiles := s.gateSpot(p, line, blocked, outside, work)
 	if gate == nil {
 		p.problem(fieldNoGate, "There is no room for the gate, at the top or at the bottom.")
@@ -360,10 +369,26 @@ func (s *fieldSite) planFence(p *FieldPlan, work *TilePos, placedBy string, now 
 	s.checkWays(p, village)
 }
 
+// checkFarmer refuses a field that the farmer cannot walk to from his work: he would be sent
+// there again and again. Without a place of work there is nothing to ask.
+func (s *fieldSite) checkFarmer(p *FieldPlan, inside Area, farmer *Actor) {
+	village := s.village()
+	from := village.partOf(VillageObjectID(farmer.WorkStructureID))
+	if from == 0 {
+		return
+	}
+	for i := range inside.Size() {
+		if village.parts.at(inside.Tile(i)) == from {
+			return
+		}
+	}
+	p.problem(fieldNoWay, "There is no way for "+farmer.DisplayName+" to walk here.")
+}
+
 // checkWays looks if everything that could be reached can still be, with the new fence and
 // the crib standing.
 func (s *fieldSite) checkWays(p *FieldPlan, village villagePlaces) {
-	for _, name := range village.lost(village.mainPart(s.gridWith(p), village.main)) {
+	for _, name := range village.lost(partsOf(s.gridWith(p))) {
 		p.problem(fieldCutsOff, "Nobody could get to "+name+" any more.")
 	}
 }
@@ -392,7 +417,7 @@ func (g *WalkGrid) shut(t TilePos) {
 // gateSpot finds the place of the gate: at the top or the bottom, because its picture shows
 // it from the front, first on the side that is nearer to the farmer's work, and as near to
 // the middle of that side as there is room. It gives the anchor's tile and all of its tiles.
-func (s *fieldSite) gateSpot(p *FieldPlan, line []TilePos, blocked map[TilePos]bool, outside landPart, work *TilePos) (*TilePos, []TilePos) {
+func (s *fieldSite) gateSpot(p *FieldPlan, line []TilePos, blocked map[TilePos]bool, outside func(TilePos) bool, work *TilePos) (*TilePos, []TilePos) {
 	asset := s.w.Assets[AssetFenceGate]
 	if !isFenceGateAsset(asset) {
 		return nil, nil
@@ -428,7 +453,7 @@ func (s *fieldSite) gateSpot(p *FieldPlan, line []TilePos, blocked map[TilePos]b
 			tiles := footprintTiles(spot, asset)
 			if !slices.ContainsFunc(tiles, func(t TilePos) bool {
 				before, behind := TilePos{X: t.X, Y: t.Y + out}, TilePos{X: t.X, Y: t.Y - out}
-				return !free[t] || !outside.has(before) || !s.grid.CanWalk(behind.X, behind.Y)
+				return !free[t] || !outside(before) || !s.grid.CanWalk(behind.X, behind.Y)
 			}) {
 				return &spot, tiles
 			}
@@ -440,16 +465,18 @@ func (s *fieldSite) gateSpot(p *FieldPlan, line []TilePos, blocked map[TilePos]b
 // villagePlaces is where people go: each door, and each named thing. It is made of the
 // village as it stands, and says what a change would cut off.
 type villagePlaces struct {
+	parts landParts // of the land as it is
+	ids   []VillageObjectID
 	names []string
 	tiles [][]TilePos // by place: getting to one of them is enough
 	plant []bool      // by place: it is a plant of a field or an orchard
-	main  []bool      // by place: it belongs to the part of the village where most places are
+	part  []int32     // by place: the part of the land that it is in, 0 for one that nobody can get to
 }
 
 // village collects the places. Named things that people stand beside count by the tiles
 // around the spot where they stand, because any of those will do.
 func (s *fieldSite) village() villagePlaces {
-	var v villagePlaces
+	v := villagePlaces{parts: partsOf(s.grid)}
 	for _, id := range slices.Sorted(maps.Keys(s.w.VillageObjects)) {
 		obj := s.w.VillageObjects[id]
 		if obj == nil || obj.AttachedTo != "" || s.w.Assets[obj.AssetID] == nil {
@@ -470,92 +497,131 @@ func (s *fieldSite) village() villagePlaces {
 		default:
 			continue
 		}
+		part := int32(0) // around a spot by a fence there can be two: the larger one counts
+		for _, n := range v.parts.of(tiles) {
+			if part == 0 || v.parts.size[n] > v.parts.size[part] {
+				part = n
+			}
+		}
+		v.ids = append(v.ids, id)
 		v.names = append(v.names, s.nameOf(obj))
 		v.tiles = append(v.tiles, tiles)
 		v.plant = append(v.plant, isCropAsset(asset))
-	}
-	part := v.mainPart(s.grid, nil)
-	for _, tiles := range v.tiles {
-		v.main = append(v.main, part.touches(tiles))
+		v.part = append(v.part, part)
 	}
 	return v
 }
 
-// landPart is the tiles that belong together because people can walk from one to the other.
-type landPart struct {
+// partOf is the part of the land that a place is in, 0 when it is no place or out of reach.
+func (v villagePlaces) partOf(id VillageObjectID) int32 {
+	if i := slices.Index(v.ids, id); i >= 0 {
+		return v.part[i]
+	}
+	return 0
+}
+
+// landParts numbers the parts of the land between which nobody can walk.
+type landParts struct {
 	land   Area
-	number []int32 // by tile: the part it is in, 0 where nobody can walk
-	which  int32   // the part that is meant
+	number []int32   // by tile, from 1 on; 0 where nobody can walk
+	size   []int     // by number, in tiles
+	first  []TilePos // by number, one of its tiles
 }
 
-func (p landPart) has(t TilePos) bool {
-	return p.which != 0 && p.land.Has(t.X, t.Y) && p.number[p.land.Index(t.X, t.Y)] == p.which
-}
-
-func (p landPart) touches(tiles []TilePos) bool { return slices.ContainsFunc(tiles, p.has) }
-
-// mainPart is the part of grid with the most places. With of, only places count for which it
-// is true. Plants do not count: a hundred of them behind a fence are more than the houses of
-// the village, and would make the field the village. Without a place it is the largest part.
-//
-// The world waits while this looks at the whole land, so the numbers are in one slice and
-// not in a map: about a millisecond for the start's land.
-func (v villagePlaces) mainPart(grid *WalkGrid, of []bool) landPart {
-	part := landPart{land: grid.Area, number: make([]int32, len(grid.cost))}
-	size := []int{0}
+// partsOf numbers the parts of a grid. The world waits while it looks at the whole land, so
+// the numbers are in one slice and not in a map: about a millisecond for the start's land.
+func partsOf(grid *WalkGrid) landParts {
+	p := landParts{land: grid.Area, number: make([]int32, len(grid.cost)), size: []int{0}, first: make([]TilePos, 1)}
 	var next []TilePos
 	for i, cost := range grid.cost {
-		if cost == 0 || part.number[i] != 0 {
+		if cost == 0 || p.number[i] != 0 {
 			continue
 		}
-		mine := int32(len(size))
-		size = append(size, 0)
-		part.number[i] = mine
+		mine := int32(len(p.size))
+		p.size, p.first = append(p.size, 0), append(p.first, grid.Tile(i))
+		p.number[i] = mine
 		for next = append(next, grid.Tile(i)); len(next) > 0; {
 			t := next[len(next)-1]
 			next = next[:len(next)-1]
-			size[mine]++
+			p.size[mine]++
 			for _, n := range fenceNeighbourTiles(t) {
 				if !grid.CanWalk(n.X, n.Y) {
 					continue
 				}
-				if j := grid.Index(n.X, n.Y); part.number[j] == 0 {
-					part.number[j] = mine
+				if j := grid.Index(n.X, n.Y); p.number[j] == 0 {
+					p.number[j] = mine
 					next = append(next, n)
 				}
 			}
 		}
 	}
-	places := make([]int, len(size))
-	for i, tiles := range v.tiles {
-		if v.plant[i] || of != nil && !of[i] {
-			continue
+	return p
+}
+
+func (p landParts) at(t TilePos) int32 {
+	if !p.land.Has(t.X, t.Y) {
+		return 0
+	}
+	return p.number[p.land.Index(t.X, t.Y)]
+}
+
+// of lists the parts that tiles are in, each once.
+func (p landParts) of(tiles []TilePos) []int32 {
+	var in []int32
+	for _, t := range tiles {
+		if n := p.at(t); n != 0 && !slices.Contains(in, n) {
+			in = append(in, n)
 		}
-		counted := map[int32]bool{} // a place with tiles in two parts counts for both, once
-		for _, t := range tiles {
-			if !grid.CanWalk(t.X, t.Y) {
-				continue
-			}
-			if n := part.number[grid.Index(t.X, t.Y)]; !counted[n] {
-				counted[n] = true
+	}
+	return in
+}
+
+// left is what is left of the part was of the old land: the piece of it with the most places,
+// and of pieces with as many the largest. 0 is nothing. Plants count only with plants: a
+// hundred of them behind a fence are more than the houses of the village, and would make the
+// field the village.
+func (v villagePlaces) left(now landParts, was int32, plants bool) int32 {
+	places := make([]int, len(now.size))
+	for i, tiles := range v.tiles {
+		if v.part[i] == was && (plants || !v.plant[i]) {
+			for _, n := range now.of(tiles) {
 				places[n]++
 			}
 		}
 	}
-	for n := 1; n < len(size); n++ {
-		best := int(part.which)
-		if best == 0 || places[n] > places[best] || places[n] == places[best] && size[n] > size[best] {
-			part.which = int32(n)
+	best := 0
+	for n := 1; n < len(now.size); n++ {
+		// Nothing new can be walked on, so a piece is all of one old part.
+		if v.parts.at(now.first[n]) != was {
+			continue
+		}
+		if best == 0 || places[n] > places[best] || places[n] == places[best] && now.size[n] > now.size[best] {
+			best = n
 		}
 	}
-	return part
+	return int32(best)
 }
 
-// lost names the places that could be reached before and cannot in part.
-func (v villagePlaces) lost(part landPart) []string {
+// lost names the places that nobody can get to any more from where they could before. Each
+// part of the old land counts for itself: houses behind a river without a bridge have ways
+// among them too.
+func (v villagePlaces) lost(now landParts) []string {
 	var names []string
+	rest := map[int32]int32{}
 	for i, tiles := range v.tiles {
-		if v.main[i] && !part.touches(tiles) && !slices.Contains(names, v.names[i]) {
+		was := v.part[i]
+		if was == 0 {
+			continue
+		}
+		if _, known := rest[was]; !known {
+			// In a part with plants alone, as a pen with a few of them, the plants count.
+			alone := true
+			for j := range v.tiles {
+				alone = alone && (v.part[j] != was || v.plant[j])
+			}
+			rest[was] = v.left(now, was, alone)
+		}
+		if !slices.Contains(now.of(tiles), rest[was]) && !slices.Contains(names, v.names[i]) {
 			names = append(names, v.names[i])
 		}
 	}
@@ -634,6 +700,7 @@ func planField(w *World, spec FieldSpec, placedBy string, now time.Time) (*Field
 		return p, nil
 	}
 	site.checkInside(p, inside, "")
+	site.checkFarmer(p, inside, farmer)
 	work := workTile(w, farmer)
 	if p.fenceAsset != nil {
 		site.planFence(p, work, placedBy, now)
@@ -898,9 +965,11 @@ func (s *fieldSite) cribSpot(p *FieldPlan, asset *Asset, work *TilePos) *TilePos
 	village := s.village()
 	for _, spot := range spots[:min(len(spots), 12)] { // each look walks over the whole land
 		p.Crib = &VillageObject{Pos: spot.Center()}
-		part := village.mainPart(s.gridWith(p), village.main)
+		now := partsOf(s.gridWith(p))
 		p.Crib = nil
-		if len(village.lost(part)) == 0 && part.has(TilePos{X: spot.X, Y: spot.Y + asset.FootprintBottom + 1}) {
+		// The farmer stands before it.
+		before := TilePos{X: spot.X, Y: spot.Y + asset.FootprintBottom + 1}
+		if len(village.lost(now)) == 0 && now.at(before) == village.left(now, village.parts.at(before), false) {
 			return &spot
 		}
 	}
@@ -952,7 +1021,7 @@ func planFieldFence(w *World, fieldID string, fence AssetID, placedBy string, no
 		p.problem(fieldHasFence, "This field has a fence already.")
 		return p, nil
 	}
-	if closest.W+2*fieldFenceReach > MaxFieldSide || closest.H+2*fieldFenceReach > MaxFieldSide {
+	if closest.W > MaxFieldSide || closest.H > MaxFieldSide {
 		p := plan(Area{X: closest.X, Y: closest.Y})
 		p.problem(fieldTooLarge, "The plants stand too far from each other for a fence.")
 		return p, nil
@@ -968,7 +1037,9 @@ func planFieldFence(w *World, fieldID string, fence AssetID, placedBy string, no
 	var lines []Area
 	for i := range ways * ways * ways * ways {
 		west, north, east, south := i%ways, i/ways%ways, i/ways/ways%ways, i/ways/ways/ways
-		lines = append(lines, Area{X: closest.X - west, Y: closest.Y - north, W: closest.W + west + east, H: closest.H + north + south})
+		if line := (Area{X: closest.X - west, Y: closest.Y - north, W: closest.W + west + east, H: closest.H + north + south}); line.W <= MaxFieldSide && line.H <= MaxFieldSide {
+			lines = append(lines, line)
+		}
 	}
 	slices.SortStableFunc(lines, func(a, b Area) int { return cmp.Compare(a.W+a.H, b.W+b.H) })
 	own := fenceAssetTiles(w, asset.ID)

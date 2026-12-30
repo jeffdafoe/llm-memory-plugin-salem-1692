@@ -228,13 +228,14 @@ func (s *Server) handleFieldDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	step := sim.CheckRemoveField(req.FieldID)
+	check, remove := sim.CheckRemoveField, sim.RemoveField
+	if req.OnlyFence {
+		check, remove = sim.CheckRemoveFieldFence, sim.RemoveFieldFence
+	}
+	step := check(req.FieldID)
 	if !req.DryRun {
 		log.Printf("admin AUDIT: admin=%q action=\"field.delete\" field=%q only_fence=%v", user, req.FieldID, req.OnlyFence)
-		step = sim.RemoveField(req.FieldID)
-		if req.OnlyFence {
-			step = sim.RemoveFieldFence(req.FieldID)
-		}
+		step = remove(req.FieldID)
 	}
 	if res, ok := s.fieldStep(w, r, user, step); ok {
 		gone := res.(sim.RemovedField)

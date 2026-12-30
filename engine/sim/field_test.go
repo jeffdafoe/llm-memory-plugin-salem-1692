@@ -455,6 +455,141 @@ func TestFieldProblemsAreOnePerThing(t *testing.T) {
 	}
 }
 
+// Houses that were apart from the village before, behind a river, have a way between them too.
+func TestFieldThatCutsOffADoorBehindTheRiver(t *testing.T) {
+	f := buildFieldWorld(t)
+	f.do(func(w *sim.World) {
+		for x := w.Terrain.X; x < w.Terrain.X+w.Terrain.W; x++ {
+			w.Terrain.Data[w.Terrain.Index(x, 8)] = sim.TerrainDeepWater
+			if x < 20 || x > 29 {
+				w.Terrain.Data[w.Terrain.Index(x, 30)] = sim.TerrainDeepWater
+			}
+		}
+	})
+	f.place("house", 25, 45)
+	f.place("house", 25, 14)
+	f.do(func(w *sim.World) { w.Actors[moses].WorkStructureID = "" }) // or he could not get there
+	if got := codes(f.plan(wheatAt(20, 25, 29, 33))); !slices.Contains(got, "cuts_off") {
+		t.Errorf("between the two houses the plan says %v", got)
+	}
+	// Plants in a pen that has no gate were never within reach, and are not cut off by a field
+	// somewhere else.
+	id := f.place("019e5f00-c401-7a10-9e00-000000000576", 60, 40)
+	layFence(t, f.w, fenceTestAssetID, sim.TilePos{X: 57, Y: 36}, sim.TilePos{X: 63, Y: 46})
+	f.do(func(w *sim.World) { w.Actors[moses].WorkStructureID = "farm" })
+	if got := codes(f.plan(wheatAt(40, 15, 51, 25))); !slices.Equal(got, []string{"no_way"}) {
+		t.Errorf("a field over the river: %v", got)
+	}
+	if got := f.plan(wheatAt(22, -10, 31, 0)); len(got.Problems) > 0 {
+		t.Errorf("with the plant %s in a pen: %+v", id, got.Problems)
+	}
+}
+
+// Both long sides are shared with fields that stand. The pages hear of it in a few events, and
+// what the command gives back is not what stands in the village.
+func TestFieldBetweenTwoOthers(t *testing.T) {
+	f := buildFieldWorld(t)
+	f.lay(wheatAt(20, 0, 30, 39))
+	f.lay(wheatAt(37, 0, 47, 39))
+	events := func(what string, do func()) {
+		t.Helper()
+		f.do(func(*sim.World) { f.events = nil })
+		do()
+		f.do(func(*sim.World) {
+			if n := len(f.events); n == 0 || n > 10 {
+				t.Errorf("%s: %d events", what, n)
+			}
+		})
+	}
+	before := f.all()
+	var p *sim.FieldPlan
+	events("laid", func() { p = f.lay(wheatAt(30, 0, 37, 39)) })
+	f.do(func(w *sim.World) {
+		for _, o := range p.Parts() {
+			if w.VillageObjects[o.ID] == o {
+				t.Fatal("the plan has the village's own object in it")
+			}
+		}
+		changed := 0
+		for _, evt := range f.events {
+			if e, ok := evt.(*sim.VillageObjectsChanged); ok {
+				for _, o := range e.Objects {
+					changed++
+					if at := w.VillageObjects[o.ID]; at.CurrentState != o.State || !slices.Equal(at.Tags, o.Tags) || !at.HasTag("field:"+p.FieldID) {
+						t.Errorf("told %+v, there is %+v", o, at)
+					}
+				}
+			}
+		}
+		if changed != 80 {
+			t.Errorf("told of %d shared pieces, want 80", changed)
+		}
+	})
+	events("without its fence", func() {
+		asked, _ := f.w.Send(sim.CheckRemoveFieldFence(p.FieldID))
+		done, err := f.w.Send(sim.RemoveFieldFence(p.FieldID))
+		if err != nil || asked != done || done.(sim.RemovedField).Kept != 80 {
+			t.Errorf("asked %+v, done %+v, %v", asked, done, err)
+		}
+	})
+	if _, err := f.w.Send(sim.CheckRemoveFieldFence(p.FieldID)); !errors.Is(err, sim.ErrFenceRunNotFound) {
+		t.Errorf("asked for a fence that is gone: %v", err)
+	}
+	events("removed", func() { _, _ = f.w.Send(sim.RemoveField(p.FieldID)) })
+	if got := f.all(); !slices.Equal(got, before) {
+		t.Error("the two others are not as before")
+	}
+}
+
+// The crib goes to a field and not to a plant that stands alone, and beside such a plant only
+// it is in no field.
+func TestCribAndCornPlacedByHand(t *testing.T) {
+	f := buildFieldWorld(t)
+	spec := wheatAt(20, 10, 33, 26)
+	spec.Crop = "corn"
+	p := f.lay(spec)
+	loose := func(id string) {
+		f.do(func(w *sim.World) {
+			w.VillageObjects[sim.VillageObjectID(id)] = &sim.VillageObject{ID: sim.VillageObjectID(id), AssetID: "16230000-0000-4000-8000-000000000001",
+				CurrentState: "stubble", OwnerActorID: moses, Pos: sim.TilePos{X: -40, Y: 20}.Center(), Tags: []string{}}
+		})
+	}
+	loose("0-comes-first")
+	spec.From.X, spec.To.X = 40, 53
+	q := f.lay(spec)
+	tags := func() (out []string) {
+		f.do(func(w *sim.World) {
+			if w.VillageObjects[p.Crib.ID] == nil {
+				t.Fatal("the crib is gone")
+			}
+			out = slices.Clone(w.VillageObjects[p.Crib.ID].Tags)
+		})
+		return out
+	}
+	for _, step := range []struct {
+		field string
+		want  []string
+	}{{p.FieldID, []string{"field:" + q.FieldID}}, {q.FieldID, []string{}}} {
+		if _, err := f.w.Send(sim.RemoveField(step.field)); err != nil {
+			t.Fatal(err)
+		}
+		if got := tags(); !slices.Equal(got, step.want) {
+			t.Errorf("the crib has %v, want %v", got, step.want)
+		}
+	}
+}
+
+// A standing field that nearly has the longest side: its closest fence fits.
+func TestFenceALongField(t *testing.T) {
+	f := buildFieldWorld(t)
+	spec := wheatAt(20, 0, 26, 43)
+	spec.Fence = ""
+	p := f.lay(spec)
+	if _, err := f.w.Send(sim.FenceField(p.FieldID, sim.AssetZigzagFence, "tester")); err != nil {
+		t.Errorf("a field of 44 rows: %v", err)
+	}
+}
+
 // Two fields share a side. The first goes, and the fence of the second stays whole.
 func TestFieldsThatShareAFence(t *testing.T) {
 	f := buildFieldWorld(t)

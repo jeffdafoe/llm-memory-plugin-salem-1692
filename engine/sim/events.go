@@ -430,6 +430,23 @@ type VillageObjectsLaid struct {
 
 func (VillageObjectsLaid) isSimEvent() {}
 
+// ChangedObject is the state and all the tags of an object that stands already.
+type ChangedObject struct {
+	ID    VillageObjectID
+	State string
+	Tags  []string
+}
+
+// VillageObjectsChanged tells of new states and tags of many objects at once: the pieces of a
+// fence that a new field shares with its neighbor (objects_changed).
+type VillageObjectsChanged struct {
+	EventBase
+	Objects []ChangedObject
+	At      time.Time
+}
+
+func (VillageObjectsChanged) isSimEvent() {}
+
 // VillageObjectsRemoved tells of many objects that are gone, children before the parent they
 // were attached to (objects_deleted).
 type VillageObjectsRemoved struct {

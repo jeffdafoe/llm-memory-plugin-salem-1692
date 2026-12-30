@@ -94,9 +94,13 @@ func TestAdminField(t *testing.T) {
 	if out := post("/fence", id+`,"fence":"fence","dry_run":true}`, http.StatusOK); fmt.Sprint(out["problems"]) == "[]" {
 		t.Error("a second fence is no problem")
 	}
+	if out := post("/delete", id+`,"only_fence":true,"dry_run":true}`, http.StatusOK); out["fence"] != 40.0 || out["plants"] != 0.0 {
+		t.Errorf("asked for only the fence: %v", out)
+	}
 	if out := post("/delete", id+`,"only_fence":true}`, http.StatusOK); out["fence"] != 40.0 || out["gate"] != true || out["plants"] != 0.0 {
 		t.Errorf("only the fence: %v", out)
 	}
+	post("/delete", id+`,"only_fence":true,"dry_run":true}`, http.StatusNotFound)
 	if out := post("/fence", id+`,"fence":"fence"}`, http.StatusOK); out["plants"] != 0.0 || len(out["parts"].([]any)) < 40 {
 		t.Errorf("the fence again: %v", out)
 	}
@@ -195,6 +199,10 @@ func TestFieldFrames(t *testing.T) {
 		if !ok || !strings.Contains(string(data), want) {
 			t.Errorf("%s has no %s", data, want)
 		}
+	}
+	frame, _ = TranslateEvent(&sim.VillageObjectsChanged{Objects: []sim.ChangedObject{{ID: "a", State: "h"}}})
+	if data, _ := json.Marshal(frame); !strings.Contains(string(data), `{"objects":[{"id":"a","state":"h","tags":[]}]}`) {
+		t.Errorf("changed: %s", data)
 	}
 	frame, _ = TranslateEvent(&sim.VillageObjectsRemoved{ObjectIDs: []sim.VillageObjectID{"a", "b"}})
 	if data, _ := json.Marshal(frame); !strings.Contains(string(data), `{"ids":["a","b"]}`) {

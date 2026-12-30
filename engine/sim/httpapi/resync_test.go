@@ -75,6 +75,7 @@ var frameResync = map[string]string{
 	"object_deleted":                    "objects.id",
 	"objects_created":                   "objects.id",
 	"objects_deleted":                   "objects.id",
+	"objects_changed":                   "objects.tags",
 	"object_display_name_changed":       "objects.display_name",
 	"object_loiter_offset_changed":      "objects.loiter_offset_x",
 	"object_sign_changed":               "objects.sign",

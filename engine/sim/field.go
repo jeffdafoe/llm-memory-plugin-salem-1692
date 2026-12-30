@@ -144,9 +144,26 @@ func lay(w *World, p *FieldPlan, now time.Time) (*FieldPlan, error) {
 	}
 	announceLaid(w, laid, now)
 	if p.fenceAsset != nil {
-		joinFenceRun(w, p.fenceAsset, p.occupied, p.fresh, p.shared, []string{FieldTagPrefix + p.FieldID, FenceRunTagPrefix + p.FieldID}, now)
+		var news fenceNews
+		joinFenceRun(w, &news, p.fenceAsset, p.occupied, p.fresh, p.shared, []string{FieldTagPrefix + p.FieldID, FenceRunTagPrefix + p.FieldID})
+		news.together(w, now)
 	}
-	return p, nil
+	return p.detached(), nil
+}
+
+// detached is the plan with copies of its objects. The objects themselves belong to the
+// village now and change with it, while the caller reads the plan outside of the world's
+// goroutine.
+func (p *FieldPlan) detached() *FieldPlan {
+	clones := func(objects []*VillageObject) []*VillageObject {
+		var out []*VillageObject
+		for _, obj := range objects {
+			out = append(out, CloneVillageObject(obj))
+		}
+		return out
+	}
+	return &FieldPlan{FieldID: p.FieldID, Crop: p.Crop, Outline: p.Outline, Plants: clones(p.Plants), Fence: clones(p.Fence),
+		Gate: CloneVillageObject(p.Gate), Crib: CloneVillageObject(p.Crib), Earth: p.Earth, Problems: p.Problems, Warnings: p.Warnings}
 }
 
 // Parts is everything that the plan lays.
@@ -213,7 +230,7 @@ func fieldRemoval(w *World, fieldID string) (out RemovedField, parts []VillageOb
 			out.Gate = true
 			parts = append(parts, id)
 		case asset != nil && ShowsItsStore(asset) && holdsCorn(obj):
-			if otherCornField(w, obj.OwnerActorID, fieldID) != nil {
+			if _, other := otherCornField(w, obj.OwnerActorID, fieldID); other {
 				out.CribStays, crib = true, obj
 				continue
 			}
@@ -231,17 +248,27 @@ func fieldRemoval(w *World, fieldID string) (out RemovedField, parts []VillageOb
 	return out, parts, crib, nil
 }
 
-// otherCornField is a plant with a harvest that belongs to owner and not to the field, nil
-// when there is none.
-func otherCornField(w *World, owner ActorID, fieldID string) *VillageObject {
+// otherCornField says if owner has corn with a harvest that is not part of the field, and
+// gives the tag of the field that it is in. tag is "" when all of that corn was placed by hand
+// and is in no field.
+func otherCornField(w *World, owner ActorID, fieldID string) (tag string, ok bool) {
+	if owner == "" {
+		return "", false
+	}
 	for _, id := range slices.Sorted(maps.Keys(w.VillageObjects)) {
 		obj := w.VillageObjects[id]
-		if obj != nil && owner != "" && obj.OwnerActorID == owner && !obj.HasTag(FieldTagPrefix+fieldID) &&
-			w.Assets[obj.AssetID] != nil && givesHarvest(w.Assets[obj.AssetID]) {
-			return obj
+		if obj == nil || obj.OwnerActorID != owner || obj.HasTag(FieldTagPrefix+fieldID) ||
+			w.Assets[obj.AssetID] == nil || !givesHarvest(w.Assets[obj.AssetID]) {
+			continue
+		}
+		ok = true
+		for _, t := range obj.Tags {
+			if strings.HasPrefix(t, FieldTagPrefix) {
+				return t, true
+			}
 		}
 	}
-	return nil
+	return "", ok
 }
 
 // CheckRemoveField says what RemoveField would take away, for the question before it.
@@ -264,9 +291,15 @@ func RemoveField(fieldID string) Command {
 			return nil, err
 		}
 		if crib != nil {
-			moveToField(w, crib, fieldID, otherCornField(w, crib.OwnerActorID, fieldID), now)
+			// Beside corn that is in no field the crib is in none either.
+			crib.Tags = slices.DeleteFunc(crib.Tags, func(t string) bool { return t == FieldTagPrefix+fieldID })
+			if tag, _ := otherCornField(w, crib.OwnerActorID, fieldID); tag != "" && !crib.HasTag(tag) {
+				crib.Tags = append(crib.Tags, tag)
+			}
+			w.emit(&VillageObjectTagsUpdated{ObjectID: crib.ID, Tags: append([]string{}, crib.Tags...), At: now})
 		}
-		removed, _, err := removeFenceRun(w, fieldID, now) // takes the gate too
+		var news fenceNews
+		removed, _, err := removeFenceRun(w, &news, fieldID) // takes the gate too
 		if err != nil && !errors.Is(err, ErrFenceRunNotFound) {
 			return nil, err
 		}
@@ -277,19 +310,34 @@ func RemoveField(fieldID string) Command {
 		}
 		forgetPlaces(w, removed)
 		announceRemoved(w, removed, now)
+		news.together(w, now)
 		return out, nil
 	}}
 }
 
-// moveToField gives a part of a field that goes away to the field of plant.
-func moveToField(w *World, part *VillageObject, from string, plant *VillageObject, now time.Time) {
-	part.Tags = slices.DeleteFunc(part.Tags, func(t string) bool { return t == FieldTagPrefix+from })
-	for _, t := range plant.Tags {
-		if strings.HasPrefix(t, FieldTagPrefix) && !part.HasTag(t) {
-			part.Tags = append(part.Tags, t)
+// fieldFence counts the fence of a field for its removal.
+func fieldFence(w *World, fieldID string) (out RemovedField, err error) {
+	ids := objectsTagged(w, FenceRunTagPrefix+fieldID)
+	if fieldID == "" || len(ids) == 0 {
+		return out, ErrFenceRunNotFound
+	}
+	for _, id := range ids {
+		obj := w.VillageObjects[id]
+		switch {
+		case isFenceGateAsset(w.Assets[obj.AssetID]):
+			out.Gate = true
+		case len(FenceRunIDsOf(obj)) > 1:
+			out.Kept++
+		default:
+			out.Fence++
 		}
 	}
-	w.emit(&VillageObjectTagsUpdated{ObjectID: part.ID, Tags: append([]string{}, part.Tags...), At: now})
+	return out, nil
+}
+
+// CheckRemoveFieldFence says what RemoveFieldFence would take away.
+func CheckRemoveFieldFence(fieldID string) Command {
+	return Command{Fn: func(w *World) (any, error) { return fieldFence(w, fieldID) }}
 }
 
 // RemoveFieldFence takes the fence and the gate of a field away and leaves the plants. The
@@ -297,19 +345,17 @@ func moveToField(w *World, part *VillageObject, from string, plant *VillageObjec
 func RemoveFieldFence(fieldID string) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		now := time.Now().UTC()
-		var out RemovedField
-		for _, id := range objectsTagged(w, FenceRunTagPrefix+fieldID) {
-			out.Gate = out.Gate || isFenceGateAsset(w.Assets[w.VillageObjects[id].AssetID])
+		out, err := fieldFence(w, fieldID)
+		if err != nil {
+			return nil, err
 		}
-		removed, released, err := removeFenceRun(w, fieldID, now)
+		var news fenceNews
+		removed, _, err := removeFenceRun(w, &news, fieldID)
 		if err != nil {
 			return nil, err
 		}
 		announceRemoved(w, removed, now)
-		out.Fence, out.Kept = len(removed), len(released)
-		if out.Gate {
-			out.Fence--
-		}
+		news.together(w, now)
 		return out, nil
 	}}
 }

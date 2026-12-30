@@ -948,7 +948,9 @@ func DeleteVillageObject(id VillageObjectID) Command {
 			for _, rid := range removed {
 				w.emit(&VillageObjectDeleted{ObjectID: rid, At: now})
 			}
-			refenceAfterCascade(w, snap, removed)
+			var news fenceNews
+			refenceAfterCascade(w, &news, snap, removed)
+			news.each(w, now)
 			forgetPlaces(w, removed)
 			return DeleteObjectResult{DeletedIDs: removed}, nil
 		},
