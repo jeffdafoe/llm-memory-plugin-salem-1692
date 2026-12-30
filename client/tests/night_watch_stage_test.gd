@@ -52,6 +52,7 @@ func _run_once() -> void:
         if n.begins_with("_test_"):
             _check("harness — %s ran to completion" % n, _completed.has(n), true)
     await _draws_in_the_tree()
+    await _the_ground_follows()
     print("\n[night_watch_stage_test] %d checks, %d failure(s)" % [_checks, _failures])
     if _failures == 0:
         print("[night_watch_stage_test] ALL PASS")
@@ -540,4 +541,32 @@ func _draws_in_the_tree() -> void:
     await process_frame
     await process_frame
     _check("a sale in a pause is drawn", drawn[0], before + 1)
+    s.free()
+
+
+## The ground is drawn only when it has to be: for another season on the same stage, and for
+## another size.
+func _the_ground_follows() -> void:
+    var s := _stage("summer", false)
+    var drawn := [0]
+    s._floor.draw.connect(func() -> void: drawn[0] += 1)
+    root.add_child(s)
+    await process_frame
+    await process_frame
+    _check("the ground is drawn", drawn[0] > 0, true)
+    drawn[0] = 0
+    s.refresh()
+    await process_frame
+    await process_frame
+    _check("not again with each picture", drawn[0], 0)
+    s.open(s.watch, "winter", true)
+    await process_frame
+    await process_frame
+    _check("again in the snow, at the same size", drawn[0], 1)
+    s.size *= 0.5
+    await process_frame
+    await process_frame
+    _check("again at another size", drawn[0], 2)
+    _check("it fills the stage", s._floor.get_global_rect(), s.get_global_rect())
+    _check("a press goes through it", s._floor.mouse_filter, Control.MOUSE_FILTER_IGNORE)
     s.free()

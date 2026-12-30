@@ -14,7 +14,8 @@ the sheet has DENSITY times as many pixels as the drawings, while the table and 
 stay in px of the drawings. The animals and the boy are painted (paintings/night-watch: one
 picture for each drawing, found by the drawing itself); everything else is doubled by
 twice(). A drawing of theirs that has no painting is doubled too, and named at the end:
-paint it, or it looks coarser than the pictures before and after it.
+paint it, or it looks coarser than the pictures before and after it. That ends in an
+error, so that it is not committed by mistake; --draft lets it pass while you draw.
 
 The trees round the field are the village's (client/assets/trees/edge-woods-*.png), doubled,
 in woods-<look>.webp.
@@ -167,6 +168,8 @@ def place(pictures):
     at, x, y, row = {}, 0, 0, 0
     for key in sorted(pictures, key=lambda k: (-k[1][1], -k[1][0], k[0])):
         w, h = key[1]
+        if w > WIDTH:
+            sys.exit("a picture of %d x %d px is wider than the sheet" % (w, h))
         if x + w > WIDTH:
             x, y, row = 0, y + row + GAP, 0
         at[key] = (x, y)
@@ -223,7 +226,10 @@ def finer(pictures):
         path, (x, y) = found
         if path not in files:
             files[path] = Image.open(path).convert("RGBA")
-        out[key] = files[path].crop((x, y, x + im.width * DENSITY, y + im.height * DENSITY))
+        at = (x, y, x + im.width * DENSITY, y + im.height * DENSITY)
+        if x < 0 or y < 0 or at[2] > files[path].width or at[3] > files[path].height:
+            sys.exit("the painting of drawing %s is not on %s: %s" % (print_of(im), path, at))
+        out[key] = files[path].crop(at)
         done.add(key)
     return out, done
 
@@ -271,7 +277,7 @@ HEADER = '''class_name NightWatchCells
 '''
 
 
-def pack():
+def pack(draft=False):
     rabbit, crow, dog = small()
     cast = {"doe": deer("doe"), "buck": deer("buck"), "spotted": deer("spotted"), "rabbit": rabbit, "crow": crow, "dog": dog, "duck": duck(), "boy": boy(), "boy_cold": boy(True), **things()}
     pictures, cells, index, frames, whose = {}, [], {}, {}, {}
@@ -318,10 +324,12 @@ def pack():
             fh.write('    "%s": Rect2(%d, %d, %d, %d),\n' % (name, *at_))
         fh.write("}\n")
     print(len(cells), "cells,", len(pictures), "pictures,", len(painted), "of them painted, sheet", size)
-    for key, (name, move, facing) in whose.items():
-        if name in PAINTED and key not in painted:
-            print("NOT PAINTED, only doubled:", name, move, facing)
+    missing = [whose[key] for key in whose if whose[key][0] in PAINTED and key not in painted]
+    for name, move, facing in missing:
+        print("NOT PAINTED, only doubled:", name, move, facing)
+    if missing and not draft:
+        sys.exit("%d drawings have no painting" % len(missing))
 
 
 if __name__ == "__main__":
-    pack()
+    pack("--draft" in sys.argv[1:])
