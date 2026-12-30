@@ -33,12 +33,32 @@ sql() { (cd / && sudo -u postgres psql -X -qtA -F ' ' -v ON_ERROR_STOP=1 -d "$1"
 village_sql() { sql salem "$@"; }
 coordinator_sql() { sql salem_coordinator "$@"; }
 
+has_database() { [ "$(village_sql "SELECT count(*) FROM pg_database WHERE datname = 'salem_coordinator'")" != 0 ]; }
+
 # others: how many villages of other owners have the address of this coordinator.
 others() {
-    if [ "$(village_sql "SELECT count(*) FROM pg_database WHERE datname = 'salem_coordinator'")" = 0 ]; then
-        echo 0
-    else
+    if has_database; then
         coordinator_sql "SELECT count(*) FROM village WHERE key_hash IS NOT NULL AND NOT own"
+    else
+        echo 0
+    fi
+}
+
+# look_up VILLAGE ID ITS_ADDRESS: what the coordinator knows of the village on this server: ROW,
+# which is empty when it does not know it, KEY_THERE and OWN. It stops when the village cannot join.
+look_up() {
+    local id address name
+    # villagename.Key compares names by their letters.
+    ROW="$(coordinator_sql "SELECT coalesce(village_id::text, '-'), coalesce(encode(key_hash, 'hex'), '-'), own, address, name FROM village
+        WHERE village_id = :'id' OR name_key = lower(regexp_replace(:'name', '[^A-Za-z]', '', 'g')) ORDER BY village_id = :'id' DESC NULLS LAST LIMIT 1" -v "id=$2" -v "name=$1")"
+    read -r id KEY_THERE OWN address name <<< "$ROW" || true
+    [ -n "$ROW" ] || return 0
+    # One that was invited and never came has no id. Then its address says whose it is.
+    if [ "$id" != "$2" ] && { [ "$id" != - ] || [ "$address" != "$3" ]; }; then
+        stop "A village of another owner is called $name at this coordinator, so $1 cannot join it. See: salem-coordinator list"
+    fi
+    if [ "$name" != "$1" ]; then
+        stop "This coordinator knows the village on this server as $name, and it is called $1 now. A village cannot change its name at a coordinator."
     fi
 }
 
@@ -69,6 +89,11 @@ play() {
 # ask NAME PATH: the status that nginx on this server gives for a path of the coordinator.
 ask() {
     curl -sSk --noproxy '*' --max-time 5 -o /dev/null -w '%{http_code}' --resolve "$1:443:127.0.0.1" "https://$1$2" || true
+}
+
+# certificate_fault NAME: why a village would not trust the coordinator's certificate, or nothing.
+certificate_fault() {
+    curl -sS --noproxy '*' --max-time 5 -o /dev/null --resolve "$1:443:127.0.0.1" "https://$1/link" 2>&1 || true
 }
 
 is_active() { [ "$(systemctl is-active "$1" || true)" = active ]; }
@@ -116,7 +141,7 @@ enroll() {
 
 set_up() {
     local village_host village used_name old_name name old_admin admin email state address signs_of key_hash problem
-    local member_was id row its_name its_id its_hash its_address own said answers connected=no
+    local member_was id said answers fault connected=no
 
     # --- Look, ask and check. Nothing is changed before all of it is right.
     [ "$(engine_state)" = active ] || stop "The village does not run, and it has to join. Start it first: systemctl start salem-engine"
@@ -168,9 +193,14 @@ set_up() {
     if [ -n "$address" ] && [ "$address" != "wss://$name/link" ]; then
         stop "$village belongs to another coordinator: $address. It has to leave that one first. Nothing is changed."
     fi
-    if [ "${signs_of:-wss://$name/link}" != "wss://$name/link" ] &&
+    # The same rule as in the engine (Link.join), also when nobody knows any more where they were set.
+    if [ "$signs_of" != "wss://$name/link" ] &&
         [ "$(village_sql "SELECT count(*) FROM village_object WHERE leads_to <> '{}'")" != 0 ]; then
-        stop "The road signs of $village still lead to villages at another coordinator: $signs_of. Take them away first. Nothing is changed."
+        stop "The road signs of $village still lead to villages at ${signs_of:-a coordinator that nobody knows any more}. Take them away first. Nothing is changed."
+    fi
+    # One that was switched off has its villages still.
+    if has_database; then
+        look_up "$village" "$id" "https://${village_host,,}"
     fi
 
     # --- The service.
@@ -181,23 +211,16 @@ set_up() {
         step "[1/3] Setting up the coordinator..."
         play "{$answers, \"coordinator_admin\": $admin}" \
             || stop "The coordinator is not set up. The village runs as before, and no setting is stored. Correct what the message above says, and run this again."
+        fault="$(certificate_fault "$name")"
+        [ -z "$fault" ] || stop "The coordinator runs, but no village would trust its certificate: $fault. No setting is stored. Look at: certbot certificates"
         # Only now, so that a try that failed does not stop the next deploy of the village.
         helper store "$SETTINGS" <<< "{$answers, \"coordinator_admin\": $([ "$admin" = true ] && echo true || echo null)}"
     fi
 
-    # --- The village. villagename.Key compares names by their letters.
-    row="$(coordinator_sql "SELECT coalesce(village_id::text, '-'), coalesce(encode(key_hash, 'hex'), '-'), own, address, name FROM village
-        WHERE village_id = :'id' OR name_key = lower(regexp_replace(:'name', '[^A-Za-z]', '', 'g')) ORDER BY village_id = :'id' DESC NULLS LAST LIMIT 1" -v "id=$id" -v "name=$village")"
-    read -r its_id its_hash own its_address its_name <<< "$row" || true
-    # One that was invited and never came has no id. Then its address says whose it is.
-    if [ -n "$row" ] && [ "$its_id" != "$id" ] && { [ "$its_id" != - ] || [ "$its_address" != "https://${village_host,,}" ]; }; then
-        stop "The coordinator runs, but a village of another owner is called $its_name there, so $village cannot join. See: salem-coordinator list"
-    fi
-    if [ -n "$row" ] && [ "$its_name" != "$village" ]; then
-        stop "The coordinator runs, but it knows this village as $its_name, and it is called $village now. A village cannot change its name at a coordinator."
-    fi
+    # --- The village. The coordinator can have changed since the look above.
+    look_up "$village" "$id" "https://${village_host,,}"
     # In every other state the engine does not try to connect.
-    if [[ "$state" =~ ^(asking|joined)$ ]] && [ "$key_hash" = "${its_hash:-}" ]; then
+    if [[ "$state" =~ ^(asking|joined)$ ]] && [ "$key_hash" = "${KEY_THERE:-}" ]; then
         step "[2/3] $village belongs to it already."
     else
         step "[2/3] $village joins it. The village stands still for some seconds..."
@@ -207,14 +230,14 @@ set_up() {
         said=
         if [ "$(engine_helper member "$MEMBER")" != "$member_was" ]; then
             said="somebody has changed its coordinator meanwhile. Nothing of that is lost."
-        elif ! enroll "$village" "https://${village_host,,}" "wss://$name/link" "$signs_of" "$row"; then
+        elif ! enroll "$village" "https://${village_host,,}" "wss://$name/link" "$signs_of" "$ROW"; then
             said="the message above says why."
         fi
         engine_start || stop "$ENGINE_FAULT Look at: journalctl -u salem-engine -n 100"
         [ -z "$said" ] || stop "The coordinator runs, and so does $village, which has not joined it: $said Run this again."
     fi
     # Its admins may let other villages in.
-    if [ "${own:-f}" != t ]; then
+    if [ "${OWN:-f}" != t ]; then
         salem-coordinator own "$village" > /dev/null
     fi
 

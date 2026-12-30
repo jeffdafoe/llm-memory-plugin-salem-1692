@@ -602,7 +602,15 @@ jobs:
                   no_umbilical
 
                   # Switched off again. The steps below go on with a server without one.
+                  # An "off" that ended right after it took the site away: nginx still has it.
+                  sudo salem-coordinator invite Lynn https://lynn.example.com > /dev/null
+                  sudo rm /etc/nginx/sites-enabled/salem-coordinator.conf /etc/nginx/sites-available/salem-coordinator.conf
                   echo y | sudo bash "$REPO/coordinator.sh" off
+                  without_site() { local code; code="$(ask /link)"; test "$code" != 401 && test "$code" != 502; }
+                  wait_for 10 without_site
+                  echo y | sudo bash "$REPO/coordinator.sh" off | grep 'No coordinator is switched on here'
+                  # The village has left, and the name still belongs to Lynn.
+                  no_other_name
                   sudo cmp "$settings" "$settings.before"
                   sudo rm "$settings.before"
                   test "$(systemctl is-active salem-coordinator)" = inactive
