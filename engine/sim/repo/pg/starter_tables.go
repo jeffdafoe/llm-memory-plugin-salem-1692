@@ -225,7 +225,7 @@ var starterTables = []starterTable{
 			"tags": "array_remove(t.tags, 'minor-work')",
 		},
 		leave: "owner created_at content_generation snapshot_gen wear hearth_lit_until equipment_use damaged_at " +
-			"use_since_repair expires_at leads_to",
+			"use_since_repair expires_at leads_to store",
 		where: "t.id IN {objects}",
 		order: "t.id",
 	},

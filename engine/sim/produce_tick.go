@@ -285,7 +285,7 @@ func craftableNow(w *World, a *Actor, entry RestockEntry) bool {
 //
 // MUST run on the world goroutine (reads w.Orders).
 func productionCapStock(w *World, a *Actor, item ItemKind) int {
-	return UnreservedStock(w.Orders, a.ID, item, a.Inventory[item])
+	return UnreservedStock(w.Orders, a.ID, item, OwnedQty(w, a, item))
 }
 
 // batchFitsCap reports whether a whole batch of batchQty lands at or under

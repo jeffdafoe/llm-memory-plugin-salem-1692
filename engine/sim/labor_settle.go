@@ -291,6 +291,7 @@ func settleCompletedLabor(w *World, offer *LaborOffer, now time.Time) {
 	// buyerCanAfford, which already compared against it).
 	drawVisitorSpend(employer, offer.Reward, CoinForGoods)
 	for _, ri := range offer.RewardItems {
+		drawStored(w, employer, ri.Kind, ri.Qty) // he may be out, and the goods on his shelf (LLM-1656)
 		worker.putStock(ri.Kind, ri.Qty, employer.takeStock(ri.Kind, ri.Qty))
 	}
 	// finalizeLaborTerminal emits LaborResolved(Completed); its

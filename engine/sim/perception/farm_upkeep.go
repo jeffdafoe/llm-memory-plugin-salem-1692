@@ -96,7 +96,7 @@ func buildFarmUpkeep(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		return nil
 	}
 	owed := sim.FarmUpkeepObligation(actorSnap.Coins, snap.FarmUpkeepFloor, snap.FarmUpkeepCoinsPerShovel)
-	held := actorSnap.Inventory[sim.ShovelItemKind]
+	held := actorSnap.Owned()[sim.ShovelItemKind]
 	worn := farmToolsWornQty(snap, actorSnap)
 	// DYNAMIC target, not a fixed daily debt: `owed` is re-derived from CURRENT coins
 	// every build, so as the owner buys shovels (coins fall, held rises) the shortfall

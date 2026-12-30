@@ -48,6 +48,7 @@ func StallWares(snap *Snapshot, structureID StructureID) []StallWare {
 		if a == nil || a.Kind == KindPC || a.WorkStructureID != structureID {
 			continue
 		}
+		a = a.WithShelf()
 		spokenFor := SpokenFor(snap.ItemKinds, snap.Recipes, SnapshotBarterHolder(snap, id, a))
 		floors := ReorderFloors(snap.Recipes, a.RestockPolicy)
 		for kind, held := range a.Inventory {

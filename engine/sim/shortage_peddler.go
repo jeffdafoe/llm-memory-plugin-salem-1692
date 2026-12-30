@@ -105,7 +105,7 @@ func villageSupplierHolds(w *World, item ItemKind) bool {
 		if v == nil || v.FromElsewhere() || v.Kind == KindPC || v.Kind == KindDecorative {
 			continue
 		}
-		if v.Inventory[item] <= 0 {
+		if OwnedQty(w, v, item) <= 0 {
 			continue
 		}
 		// An ordinary resident with no policy at all can still carry the item
@@ -172,7 +172,7 @@ func inputShortagesNow(w *World) []shortageKey {
 				continue // full shelves — the shortage costs him nothing today
 			}
 			for _, in := range recipe.Inputs {
-				if in.Qty <= 0 || a.Inventory[in.Item] >= in.Qty {
+				if in.Qty <= 0 || OwnedQty(w, a, in.Item) >= in.Qty {
 					continue
 				}
 				short(in.Item)
@@ -182,7 +182,7 @@ func inputShortagesNow(w *World) []shortageKey {
 			continue
 		}
 		for _, e := range a.RestockPolicy.BuyEntries() {
-			if e.Item == "" || a.Inventory[e.Item] > 0 {
+			if e.Item == "" || OwnedQty(w, a, e.Item) > 0 {
 				continue // "short" of a bought good is holding none of it
 			}
 			short(e.Item)
@@ -375,7 +375,7 @@ func peddlerShipmentQty(w *World, keeper *Actor, item ItemKind, batches int) int
 			if e.Item != item || e.Cap() <= 0 {
 				continue
 			}
-			if room := e.Cap() - keeper.Inventory[item]; room < qty {
+			if room := e.Cap() - OwnedQty(w, keeper, item); room < qty {
 				qty = max(room, 1)
 			}
 		}

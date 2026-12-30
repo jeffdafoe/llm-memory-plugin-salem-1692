@@ -184,7 +184,7 @@ func buildProductionInputs(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *s
 			if !isBuy {
 				continue
 			}
-			current := actorSnap.Inventory[bi.Item]
+			current := actorSnap.Owned()[bi.Item]
 			if current < 0 {
 				current = 0
 			}
@@ -214,7 +214,7 @@ func buildProductionInputs(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *s
 			if !isBuy {
 				continue
 			}
-			current := actorSnap.Inventory[si.Item]
+			current := actorSnap.Owned()[si.Item]
 			if current < 0 {
 				current = 0
 			}
@@ -240,7 +240,7 @@ func buildProductionInputs(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *s
 			if !isBuy {
 				continue // self-produced/foraged input — not a buy-restock concern
 			}
-			current := actorSnap.Inventory[in.Item]
+			current := actorSnap.Owned()[in.Item]
 			if current < 0 {
 				current = 0 // a corrupt negative on-hand reads as "out", not a negative runway
 			}

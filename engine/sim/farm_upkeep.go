@@ -158,6 +158,7 @@ func assessFarmUpkeep(w *World, now time.Time) {
 		// rather than a one-time coins→shovels swap. Same inventory-decrement as a
 		// consumed recipe input (produce_tick.go); shovels have no other use, so
 		// clearing the item is the whole upkeep stock.
+		drawStored(w, owner, ShovelItemKind, OwnedQty(w, owner, ShovelItemKind))
 		worn := owner.Inventory[ShovelItemKind]
 		owner.removeStock(ShovelItemKind)
 		recordFarmToolsWorn(w, owner, worn, now)
@@ -273,7 +274,7 @@ func liveFarmUpkeepReserve(w *World, a *Actor) int {
 	if w == nil || a == nil {
 		return 0
 	}
-	return FarmUpkeepReserve(w.VillageObjects, a.ID, a.Coins, a.Inventory[ShovelItemKind],
+	return FarmUpkeepReserve(w.VillageObjects, a.ID, a.Coins, OwnedQty(w, a, ShovelItemKind),
 		w.Settings.FarmUpkeepFloor, w.Settings.FarmUpkeepCoinsPerShovel)
 }
 

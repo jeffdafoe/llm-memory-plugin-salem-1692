@@ -100,6 +100,9 @@ func quoteStillCoverable(w *World, q *SceneQuote) bool {
 	if q.MakeToOrder && quoteCommissionable(w, seller, q.Lines, q.ConsumeNow) {
 		return true
 	}
+	// His goods on the shelf count: he has only stepped out, and the lot stands for when he
+	// is back (LLM-1656).
+	seller = withShelf(w, seller)
 	for _, ln := range q.Lines {
 		if itemHasCapability(w, ln.ItemKind, "service") {
 			continue

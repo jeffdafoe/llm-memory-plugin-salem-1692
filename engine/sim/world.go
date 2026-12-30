@@ -1336,6 +1336,10 @@ type World struct {
 	// maps. In every save, like Actors.
 	AwayActors map[ActorID]*Actor
 
+	// atStore is who stood at his own store after the last command, and at which (store.go).
+	// In memory: Run fills it before the first command.
+	atStore map[ActorID]VillageObjectID
+
 	// HomeBakes holds the single shared evening bake in progress at each home
 	// structure (LLM-454), keyed by home StructureID. TRANSIENT — deliberately NOT
 	// checkpointed: a restart drops it (and the participants' SourceActivity), which
@@ -2678,6 +2682,7 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 // returns immediately instead of parking forever on the cmds channel.
 func (w *World) Run(ctx context.Context) {
 	w.runCtx.Store(&ctx)
+	w.reconcileStores() // who is at his shop now, before the first command can move him (LLM-1656)
 	for {
 		select {
 		case <-ctx.Done():
@@ -2706,6 +2711,7 @@ func (w *World) Run(ctx context.Context) {
 			// whichever inventory-drain path this command took. Sampled here (not
 			// republish's later time.Now()) so a lot's ResolvedAt is <= the
 			// snapshot's PublishedAt the beat window compares against.
+			w.reconcileStores() // LLM-1656: before the offers are checked, and before anybody reads
 			w.reconcileQuoteCoverage(time.Now())
 			w.republish()
 			w.emitPostCommandDeltas(prevSnap)
@@ -3514,6 +3520,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 func (w *World) publishedActorSnapshot(a *Actor, now time.Time, ledgerLoopHuddles, commerceHuddles map[HuddleID]struct{}) *ActorSnapshot {
 	sa := snapshotActor(a, w.TickCounter, w.Settings.degeneracyEnabled())
 	sa.Room = actorPlanRoom(w, a)
+	sa.Shelved = shelved(w, a) // LLM-1656
 	// LLM-1005: the upkeep shovels' claim on the pack — the same number
 	// LiveBarterHolder computes live. Cheap for everyone who holds no shovel
 	// (FarmUpkeepReserve returns before the object scan).

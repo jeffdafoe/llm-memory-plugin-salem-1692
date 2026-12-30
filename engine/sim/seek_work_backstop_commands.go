@@ -626,6 +626,7 @@ func affordableConsumableVendorExists(w *World, a *Actor, need NeedKey) bool {
 		if !actorHasResolvableWorkplace(w, vendor) {
 			continue
 		}
+		vendor = withShelf(w, vendor)
 		for kind, qty := range vendor.Inventory {
 			if qty <= 0 || !itemEasesNeed(w.ItemKinds[kind], need) {
 				continue

@@ -513,7 +513,7 @@ func buildRestocking(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			continue // LLM-608: while worn, only what his own work consumes — not the shelves
 		}
 		cap := e.Cap()
-		current := actorSnap.Inventory[e.Item]
+		current := actorSnap.Owned()[e.Item]
 		// What the ox cart is still to bring counts as here (LLM-1578): it is paid for.
 		coming := loads.OnOrder(actorID, e.Item)
 		if !sim.RestockReorderThresholdMet(current+coming, cap, pct, floors[e.Item]) {

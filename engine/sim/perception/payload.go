@@ -2004,6 +2004,10 @@ type ActorView struct {
 	// build time; empty (render omits the line) when carrying nothing.
 	Inventory []InventoryItem
 
+	// AtShop is what he left on the shelf of his own shop, "At the Tavern you have ..."
+	// (LLM-1656). Empty while he is there: then all of it is in Inventory.
+	AtShop string
+
 	// PackBoundHome marks the carried goods as a settled buy-errand traveler's own
 	// provisions rather than stock (LLM-574) — rendered as a coda on the inventory
 	// line itself, because that line is where the temptation to sell them lives. See

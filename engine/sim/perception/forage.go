@@ -234,7 +234,7 @@ func buildForage(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSn
 	var herd []HerdItemView
 	for _, e := range actorSnap.RestockPolicy.ForageEntries() {
 		cap := e.Cap()
-		current := actorSnap.Inventory[e.Item]
+		current := actorSnap.Owned()[e.Item]
 		if !sim.RestockReorderThresholdMet(current, cap, pct, 0) { // forage stock is not a recipe input — cap fraction only
 			continue
 		}

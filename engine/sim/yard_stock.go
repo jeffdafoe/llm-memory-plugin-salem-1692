@@ -62,7 +62,7 @@ func refreshObjectStockState(w *World, obj *VillageObject) {
 	}
 	var held map[ItemKind]int
 	if owner := w.Actors[obj.OwnerActorID]; owner != nil {
-		held = owner.Inventory
+		held = Owned(w, owner)
 	}
 	if state := stockState(asset, held); state != "" && state != obj.CurrentState {
 		setVillageObjectStateInline(w, obj, state)
@@ -82,7 +82,7 @@ func KegsKept(snap *Snapshot, structureID StructureID) int {
 	kegs := 0
 	for _, a := range snap.Actors {
 		if a != nil && a.Kind != KindPC && a.WorkStructureID == structureID {
-			kegs += max(a.Inventory[CiderKeg], 0)
+			kegs += max(a.Owned()[CiderKeg], 0)
 		}
 	}
 	return kegs

@@ -458,7 +458,7 @@ func StartHarvest(actorID ActorID, qty int) Command {
 			if row.IsFinite() && *row.AvailableQuantity <= 0 {
 				return nil, fmt.Errorf("StartHarvest: %w", ErrGatherableDepleted)
 			}
-			requested := HarvestQty(row, actor.RestockPolicy, actor.Inventory)
+			requested := HarvestQty(row, actor.RestockPolicy, Owned(w, actor))
 			if requested <= 0 {
 				return nil, fmt.Errorf("StartHarvest: %w", ErrNoRoomForMore)
 			}

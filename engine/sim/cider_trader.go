@@ -106,7 +106,7 @@ func ciderTraderApples(w *World, keeper *Actor, now time.Time) int {
 	}
 	for _, e := range keeper.RestockPolicy.BuyEntries() {
 		if e.Item == ciderApples {
-			room = e.Cap() - keeper.Inventory[ciderApples]
+			room = e.Cap() - OwnedQty(w, keeper, ciderApples)
 		}
 	}
 	if batch < 1 || room < batch {

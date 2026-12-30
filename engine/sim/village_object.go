@@ -85,6 +85,10 @@ type VillageObject struct {
 	// Zero is the safe default for objects without a stock concept.
 	AvailableQuantity int
 
+	// Store is what lies on this business's shelf while its keeper is out (store.go,
+	// LLM-1656), nil when nothing does. Durable (checkpointed).
+	Store *ObjectStore
+
 	// Wear is the accumulated maintenance demand on an owned business (LLM-118,
 	// generalized in LLM-247), accrued in proportion to the coin the owner turns
 	// over at it (commitPayTransfer). Crossing the repair threshold warrants a
@@ -394,6 +398,7 @@ func CloneVillageObject(v *VillageObject) *VillageObject {
 	// checkpoint. make([]string, 0, len) keeps the clone non-nil for an
 	// empty source, matching the repo's "tags is always non-nil" invariant.
 	cp.Tags = append(make([]string, 0, len(v.Tags)), v.Tags...)
+	cp.Store = v.Store.clone()
 	if v.Refreshes != nil {
 		cp.Refreshes = make([]*ObjectRefresh, len(v.Refreshes))
 		for i, r := range v.Refreshes {

@@ -2475,6 +2475,10 @@ type ActorSnapshot struct {
 	// no items.
 	Inventory map[ItemKind]int
 
+	// Shelved is what lies on the shelf of his shop while he is out (store.go, LLM-1656).
+	// It is not in Inventory. Owned adds the two.
+	Shelved map[ItemKind]int
+
 	// ToolWear mirrors the live Actor's durable-tool wear map (LLM-330) —
 	// uses remaining on the in-use unit per tool kind — so the "## Keeping up
 	// production" cue can render a tool input's true runway

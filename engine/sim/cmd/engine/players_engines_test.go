@@ -165,12 +165,13 @@ func TestAPlayerInAnotherVillage(t *testing.T) {
 	here := sim.ActorID(me["actor_id"].(string))
 	x, y := int(me["x"].(float64)), int(me["y"].(float64))
 	walked := false
-	for dx := range 4 { // the sign or a fence can be in the way
-		step, _ := json.Marshal(map[string]any{"destination": map[string]any{"kind": "position", "position": map[string]int{"x": x + 4 - dx, "y": y}}})
-		if status, _ := guest.calls("POST", "pc/move", string(step)); status == 200 {
-			walked = true
-			break
+	for i := range 25 { // up to two tiles away on any side: the sign, a fence or the edge can be in the way
+		if walked || i == 12 { // 12 is where she stands
+			continue
 		}
+		step, _ := json.Marshal(map[string]any{"destination": map[string]any{"kind": "position", "position": map[string]int{"x": x + i%5 - 2, "y": y + i/5 - 2}}})
+		status, _ := guest.calls("POST", "pc/move", string(step))
+		walked = status == 200
 	}
 	if !walked {
 		t.Error("she cannot walk")
