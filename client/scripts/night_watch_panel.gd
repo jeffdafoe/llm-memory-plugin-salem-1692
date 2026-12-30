@@ -473,9 +473,16 @@ func _ask() -> void:
     aim.queue_redraw()
 
 
-## Not over a piece that stands: there a tap selects.
+## Not over a piece that stands: there a tap selects. And not with a piece that costs too
+## much: red all over the field would say that no place is right.
 func _aiming() -> bool:
-    return aim_cell >= 0 and chosen != "" and selected == null and watch() != null and watch().piece_at(aim_cell) == null
+    if aim_cell < 0 or chosen == "" or selected != null or watch() == null:
+        return false
+    return _can_pay(chosen) and watch().piece_at(aim_cell) == null
+
+
+func _can_pay(kind: String) -> bool:
+    return watch().cobs >= _cost(kind)
 
 
 func _words(why: Watch.Why, kind: String) -> String:
@@ -528,8 +535,11 @@ func _sync() -> void:
             _show_look(corn_icon, "crib_snow" if stage.snowy else "crib", fill, 38.0)
     for kind: String in cards:
         var card: Button = cards[kind]
-        card.get_child(0).modulate.a = 1.0 if w.cobs >= _cost(kind) else 0.4
-        _box(card, kind == chosen)
+        # Too dear: the card is dead until there are cobs for it. A chosen kind stays
+        # chosen, so building goes on as soon as there are.
+        card.disabled = not _can_pay(kind)
+        card.get_child(0).modulate.a = 0.4 if card.disabled else 1.0
+        _box(card, kind == chosen and not card.disabled)
     _sync_send()
     _sync_popup()
     _sync_say()
