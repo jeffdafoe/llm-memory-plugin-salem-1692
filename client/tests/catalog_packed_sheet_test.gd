@@ -25,6 +25,7 @@ const TESTS := [
     "_test_the_tree_sheets_fit_the_migration_rects",
     "_test_a_leafy_look_slices_into_its_loop",
     "_test_the_rail_fence_rows_are_what_the_catalog_says",
+    "_test_the_corn_grows_and_the_crib_fills_from_cell_to_cell",
 ]
 
 const MAPLE := "res://assets/trees/maple-1.png"
@@ -600,4 +601,30 @@ func _test_the_rail_fence_rows_are_what_the_catalog_says() -> void:
                         snow += 1
         _check("row %d swings %s" % [row, "right" if row % 2 else "left"], wood > 0 and (from_middle > 2 * wood if row % 2 else from_middle < -2 * wood))
         _check("row %d %s snow" % [row, "has" if row >= 2 else "has no"], (snow > 0) == (row >= 2))
+    _done()
+
+
+## migrations/LLM-1623a-corn-catalog_up.sql: what each cell of the two sheets is.
+func _test_the_corn_grows_and_the_crib_fills_from_cell_to_cell() -> void:
+    var corn: Image = (load("res://assets/trees/corn.png") as Texture2D).get_image()
+    _check("the corn has five looks of two plants", corn.get_size() == Vector2i(5 * 64, 2 * 76))
+    for line in 2:
+        var high: Array[int] = []
+        for col in 5:
+            high.append(corn.get_region(Rect2i(col * 64, line * 76, 64, 76)).get_used_rect().size.y)
+        _check("plant %d: shoots, half grown, tall, a shock, stubble: %s" % [line, high],
+            high[0] < high[1] and high[1] < high[2] and high[3] > high[1] and high[4] < high[1])
+    var crib: Image = (load("res://assets/structures/corn-crib.png") as Texture2D).get_image()
+    _check("the crib has five fillings, without and with snow", crib.get_size() == Vector2i(5 * 148, 2 * 108))
+    for line in 2:
+        var before := -1
+        for col in 5:
+            var yellow := 0
+            for y in 108:
+                for x in 148:
+                    var c := crib.get_pixel(col * 148 + x, line * 108 + y)
+                    if c.a == 1.0 and c.r > 0.8 and c.g > 0.5 and c.b < 0.35:
+                        yellow += 1
+            _check("filling %d in line %d has more corn than the one before: %d" % [col, line, yellow], yellow > before)
+            before = yellow
     _done()
