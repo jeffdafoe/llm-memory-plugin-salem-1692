@@ -93,8 +93,6 @@ It asks for the host name, and if the coordinator can also be worked over the we
 
 Give the host name to the other owners. In the game, an admin of a village opens the menu, then "Connect villages", and enters it. The window then shows a code, and the owner tells it to you. In your own village, "For your attention" says who asks to join, and you approve or refuse there. The commands do the same:
 
-To leave a coordinator, an operator uses `POST /api/village/umbilical/coordinator/leave` with `{}`. Everybody who is in another village is called home first, and guests go home too. That takes some seconds, or about 20 minutes when another village does not answer. The road signs stay, and their roads are closed. At the same coordinator they open again. At another one the owner has to say of each sign that it is the same village.
-
 | To | Do this |
 |---|---|
 | See who asks to join | `sudo salem-coordinator requests`. Compare the code with the one that the owner reads. Anybody can ask, and can give any name. |
@@ -108,6 +106,8 @@ To leave a coordinator, an operator uses `POST /api/village/umbilical/coordinato
 | Switch the coordinator off | `sudo bash /opt/llm-memory-salem-1692/coordinator.sh off`. All roads are closed. With the same host name, `coordinator.sh` brings it back with its villages. Its certificate is still renewed: `sudo certbot delete --cert-name world.example.com` ends that. |
 
 Let in only owners whom you trust. **You see much of the other villages:** their names and addresses, their maps, who travels where, and the coins and goods that they carry. All that villages say to each other goes through your server, also what players and villagers say on a visit, and over the web you can have it kept for an hour at a time. Tell the other owners so.
+
+A village leaves in the same window. Everybody who is in another village is called home first, and guests go home too. That takes some seconds, or about 20 minutes when another village does not answer. The road signs stay, and their roads are closed. At the same coordinator they open again. At another one the owner has to say of each sign that it leads to the same village.
 
 The nightly copies of the databases do not have the one of the coordinator (`salem_coordinator`). If you restore an old copy of it, all keys are invalid for your safety: `sudo salem-coordinator approve --all-known` shows the villages that come back, and lets them in with `--yes`. If you lose it, run `coordinator.sh` again. The other owners then have to ask once more, and you approve each one.
 
