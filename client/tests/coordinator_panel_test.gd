@@ -601,6 +601,10 @@ func _test_the_only_request_is_another_one_now() -> void:
     _panel.close()
     _told(_own([BEVERLY]))
     _panel.open_requests()
+    _c._again = 0.02
+    _answer(502)
+    _check("a read that failed says nothing about it", _panel.title_label.text, "Beverly would like to join your coordinator")
+    await create_timer(0.1).timeout
     _answer(200, _own([]))
     _check("nobody", [_panel.page, _words(_panel.request_rows)], [_panel.Page.REQUESTS, ["No village asks to join now."]])
     _done()
@@ -677,6 +681,7 @@ func _test_he_goes_on_while_it_is_decided() -> void:
         _panel.back()
         _panel.show_request("B4TN-90HS")
         _answer(code, _own([IPSWICH]) if code == 200 else {"code": "refused", "error": "about Beverly"})
+        _check("%d: what is for the banner" % code, [_panel.shows_problem(), _c.whole_problem()], [false, "" if code == 200 else "Beverly: About Beverly."])
         _check("%d: the other village stays open, and reads nothing about Beverly" % code, [_panel.page, _panel.title_label.text, _foot(), _buttons()],
             [_panel.Page.REQUEST, "Ipswich would like to join your coordinator", "", ["Approve", "Refuse"]])
         _panel.close()
@@ -690,10 +695,16 @@ func _test_he_goes_on_while_it_is_decided() -> void:
     await _ready_now()
     _panel._go()
     var told: Array = []
-    _c.refused.connect(func(sentence: String): told.append(sentence))
+    _c.refused.connect(func(): told.append([_panel.shows_problem(), _c.whole_problem()]))
     _panel.close()
+    _panel.open()
     _answer(409, {"code": "refused", "error": "No"})
-    _check("the window is closed: told all the same", told, ["No."])
+    _check("not on the page about this village itself", [told, _foot()], [[[false, "Ipswich: No."]], ""])
+    _panel._turn_to(_panel.Page.REQUESTS)
+    _c.decide("Ipswich", "B4TN-90HS", true, "")
+    _out.pop_back()["answer"].call(409, JSON.stringify({"code": "refused", "error": "No"}))
+    _check("on the list, with the name", [told.size(), _foot()], [2, "Ipswich: No."])
+    _panel.close()
     _done()
 
 

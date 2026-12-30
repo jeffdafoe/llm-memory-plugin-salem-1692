@@ -12,7 +12,7 @@ signal changed
 ## A village that asked to join has its answer. village is its name as the admin read it.
 signal decided(with_code: String, village: String, approved: bool)
 ## The last order was refused, or nobody knows (problem).
-signal refused(sentence: String)
+signal refused
 ## The owner of the coordinator has answered while this admin was here.
 signal answered(message: String)
 
@@ -47,8 +47,12 @@ var failed := false
 var busy := ""
 ## Why the last order was refused, as a sentence, or "".
 var problem := ""
-## The code of the village that the last order was about, or "" for this village itself.
+## The village that asks to join and that this was about: its code and its name, both ""
+## for this village itself.
 var about := ""
+var about_name := ""
+## How many times the engine has told the state.
+var told := 0
 ## Who keeps the village from leaving: {name, village, guest}.
 var travelers: Array = []
 
@@ -87,10 +91,6 @@ func forget() -> void:
     _told_of = ""
     _again = AGAIN_FIRST
     changed.emit()
-
-
-func reading() -> bool:
-    return _asking
 
 
 ## Reads the state again: a window opened, or the engine says that something changed.
@@ -136,6 +136,7 @@ func _is_good(status: int, answer: Dictionary) -> bool:
 
 func _take(answer: Dictionary) -> void:
     var first := not known
+    told += 1
     known = true
     failed = false
     state = answer
@@ -232,12 +233,18 @@ func leave() -> void:
 ## the coordinator says no, and he looks again.
 func decide(village: String, with_code: String, approve: bool, known_as: String) -> void:
     _order(DECIDE, {"code": with_code, "approve": approve, "known": known_as}, func() -> void:
-        decided.emit(with_code, village, approve))
+        decided.emit(with_code, village, approve), village)
+
+
+## The last refusal, with the village that it is about.
+func whole_problem() -> String:
+    return problem if about_name == "" else "%s: %s" % [about_name, problem]
 
 
 func forget_problem() -> void:
     problem = ""
     about = ""
+    about_name = ""
     travelers = []
 
 
@@ -256,12 +263,11 @@ func seen() -> void:
             changed.emit())
 
 
-func _order(name: String, body: Dictionary, done := Callable()) -> void:
+func _order(name: String, body: Dictionary, done := Callable(), village := "") -> void:
     if busy != "" or not admin:
         return
     busy = name
     forget_problem()
-    about = str(body.get("code", ""))
     # A GET on its way can be from before this order.
     if _asking:
         _asking = false
@@ -279,9 +285,12 @@ func _order(name: String, body: Dictionary, done := Callable()) -> void:
         else:
             problem = Attention.sentence(str(answer.get("error", "")))
             travelers = _people(answer)
+        if not good:
+            about = str(body.get("code", ""))
+            about_name = village
         changed.emit()
         if not good:
-            refused.emit(problem)
+            refused.emit()
         if not good or _once_more:
             refresh())
 

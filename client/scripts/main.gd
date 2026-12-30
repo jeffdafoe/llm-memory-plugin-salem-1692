@@ -2349,11 +2349,13 @@ func _build_coordinator() -> void:
         coordinator_panel_layer.open_requests())
     coordinator.changed.connect(func():
         top_bar.menu.set_coordinator(coordinator.admin, coordinator.unread()))
-    # The window says it itself while it is open.
-    for told in [coordinator.answered, coordinator.refused]:
-        told.connect(func(message: String):
-            if not coordinator_panel_layer.is_open():
-                Toast.notice(message))
+    coordinator.answered.connect(func(message: String):
+        if not coordinator_panel_layer.is_open():
+            Toast.notice(message))
+    # He can have closed the window meanwhile, or gone on to another village in it.
+    coordinator.refused.connect(func():
+        if not coordinator_panel_layer.shows_problem():
+            Toast.notice(coordinator.whole_problem()))
     top_bar.menu.coordinator_pressed.connect(func():
         if not _another_window_than("coordinator"):
             coordinator_panel_layer.open())

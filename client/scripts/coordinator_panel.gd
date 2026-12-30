@@ -62,8 +62,8 @@ var _from_attention := false
 var _in_place_of_list := false
 ## The list waits for the first answer, and then for the only request in it.
 var _only_one := false
-## The state was read since the window opened.
-var _fresh := false
+## coordinator.told when the window opened; -1 once it has told more.
+var _told_before := -1
 ## What was decided last, for the page with the list.
 var _decided := ""
 var _changed_now := false
@@ -175,7 +175,7 @@ func open_requests() -> void:
 func _open_fresh(which: Page) -> void:
     coordinator.forget_problem()
     _decided = ""
-    _fresh = false
+    _told_before = coordinator.told
     _open_on(which)
     coordinator.refresh()
 
@@ -306,8 +306,8 @@ func _on_changed() -> void:
     if not coordinator.admin:
         close()
         return
-    if not _fresh and not coordinator.reading():
-        _fresh = true
+    if _told_before >= 0 and coordinator.told > _told_before:
+        _told_before = -1
         # What was shown at once was from before: begin again with who asks now.
         if page == Page.REQUEST and _in_place_of_list and coordinator.request(str(one.get("code", ""))).is_empty():
             _only_one = true
@@ -507,8 +507,8 @@ func _fill_foot() -> void:
     var color := COLOR_FADED
     if coordinator.busy != "":
         words = "One moment. This can take some seconds."
-    elif coordinator.problem != "" and coordinator.about == _subject():
-        words = coordinator.problem
+    elif shows_problem():
+        words = coordinator.whole_problem() if page == Page.REQUESTS else coordinator.problem
         color = COLOR_RUBRIC
     elif page == Page.REQUESTS:
         words = _decided
@@ -525,14 +525,16 @@ func _fill_foot() -> void:
     foot_label.add_theme_color_override("font_color", color)
 
 
-## Whom the page is about, as in coordinator.about.
-func _subject() -> String:
+## The last refusal is for this page: not that of another village that asks to join.
+func shows_problem() -> bool:
+    if not visible or coordinator.problem == "":
+        return false
     match page:
-        Page.REQUEST:
-            return str(one.get("code", ""))
         Page.REQUESTS:
-            return coordinator.about
-    return ""
+            return true
+        Page.REQUEST:
+            return coordinator.about == str(one.get("code", ""))
+    return coordinator.about == ""
 
 
 ## Which buttons a page has, and whether they work now.
