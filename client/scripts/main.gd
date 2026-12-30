@@ -980,7 +980,9 @@ func _build_ui() -> void:
     feed_prompt = CanvasLayer.new()
     feed_prompt.set_script(FeedPromptScript)
     add_child(feed_prompt)
-    feed_prompt.answered.connect(_on_feed_answered)
+    feed_prompt.opened.connect(func(): _set_modal_blocker("feed_prompt", true))
+    feed_prompt.closed.connect(func(): _set_modal_blocker("feed_prompt", false))
+    feed_prompt.accepted.connect(_on_feed_accepted)
 
     # Activity heartbeat (LLM-470). A plain Node, not a CanvasLayer — it renders
     # nothing and only listens. Added as a sibling so its ungated _input sees
@@ -1214,7 +1216,9 @@ func _on_session_expired() -> void:
     _show_login_screen("Session expired — please log in again.")
 
 func _show_login_screen(message: String) -> void:
-    for popup in [repair_panel_layer, door_panel_layer, fire_panel_layer]:
+    if repair_panel_layer != null:
+        repair_panel_layer.reset()
+    for popup in [door_panel_layer, notice_panel_layer, feed_prompt]:
         if popup != null:
             popup.reset()
     if night_watch_layer != null:
@@ -1645,7 +1649,6 @@ func _on_actor_clicked(node: Node2D) -> void:
     if feed == "" or label == "":
         return
     feed_prompt.open(str(node.get_meta("npc_id", "")), str(node.get_meta("display_name", "")), label)
-    _set_modal_blocker("feed_prompt", true)
 
 ## The pack's label for item_kind in lower case ("sage"), or "" when the player
 ## holds none of it.
@@ -1655,11 +1658,10 @@ func _pc_item_label(item_kind: String) -> String:
             return str(entry.get("display_label", item_kind)).to_lower()
     return ""
 
-## The feed prompt's answer. Yes beside her feeds now; from further off the
+## The player said yes to feeding her. Beside her that feeds now; from further off the
 ## player walks over to her tile and feeds on arrival.
-func _on_feed_answered(animal_id: String, feed: bool) -> void:
-    _set_modal_blocker("feed_prompt", false)
-    if not feed or animal_id == "" or world == null:
+func _on_feed_accepted(animal_id: String) -> void:
+    if animal_id == "" or world == null:
         return
     var animal: Node2D = world.placed_npcs.get(animal_id, null)
     var me: Node2D = world.placed_npcs.get(_pc_actor_id, null)

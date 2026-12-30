@@ -17,9 +17,8 @@ const UPRIGHT_TAP := 80.0
 ## Can the player see this window now? For one that another window may lie over.
 var on_screen: Callable = func() -> bool: return true
 
-## What a window can set before super() in its _ready: the dark behind it, and the room
-## between the things on its sheet, in design px.
-var shade := 0.45
+## The room between the things on the sheet, in px. A window can set it before super() in
+## its _ready.
 var gap := 6
 
 var sheet: PanelContainer = null
@@ -75,7 +74,7 @@ func _build_ui() -> void:
     _root.mouse_filter = Control.MOUSE_FILTER_STOP
     add_child(_root)
     var dim := ColorRect.new()
-    dim.color = Color(0, 0, 0, shade)
+    dim.color = Color(0, 0, 0, 0.45)
     dim.set_anchors_preset(Control.PRESET_FULL_RECT)
     dim.gui_input.connect(_on_backdrop_input)
     _root.add_child(dim)
@@ -95,6 +94,14 @@ func _build_ui() -> void:
 func _on_backdrop_input(event: InputEvent) -> void:
     if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
         _pressed_beside()
+
+
+## Greek and Cyrillic names, which the village's fonts do not have.
+static func _with_fallback(font: Font) -> Font:
+    var out := FontVariation.new()
+    out.base_font = font
+    out.fallbacks = [ThemeDB.fallback_font]
+    return out
 
 
 # --- open and close ---
@@ -165,15 +172,10 @@ func _on_resized() -> void:
         _fit()
 
 
-## The height that the window leaves free at the top.
-func _room_top() -> float:
-    return OrientationGuard.top_bar_height()
-
-
-## In the middle of the room that is left.
+## In the middle of the room under the top bar.
 func _fit() -> void:
     var center: Control = _root.get_node("Center")
-    center.offset_top = _room_top()
+    center.offset_top = OrientationGuard.top_bar_height()
     center.anchor_bottom = 1.0 - _keys_share
     _fit_height.call_deferred()
 
@@ -191,7 +193,7 @@ func _fit_height() -> void:
     var part := _low_part()
     if part != null:
         var others := sheet.get_combined_minimum_size().y - part.get_combined_minimum_size().y
-        var room := get_viewport().get_visible_rect().size.y * (1.0 - _keys_share) - _room_top() - 2.0 * SCREEN_MARGIN - others
+        var room := get_viewport().get_visible_rect().size.y * (1.0 - _keys_share) - OrientationGuard.top_bar_height() - 2.0 * SCREEN_MARGIN - others
         part.custom_minimum_size.y = maxf(minf(_low_part_height(), room), _px(40))
     # Wrapped words that have just come are very high until they are laid out. The sheet and
     # the container round it grow with them, and do not get smaller again by themselves. An

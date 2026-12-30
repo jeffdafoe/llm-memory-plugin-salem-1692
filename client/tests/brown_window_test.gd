@@ -8,9 +8,6 @@ extends SceneTree
 ##   godot --headless --path client --script res://tests/brown_window_test.gd
 ## Exits 0 when every check passes, 1 if any check fails.
 
-const OFFER := {"object_id": "x", "site_kind": "road", "form": "fence", "steps": 3, "steps_done": 0, "bounty": 6,
-    "chest_can_pay": true, "yours": false, "fact": "three rails of the fence by the common are down after the storm"}
-
 const TESTS := [
     "_test_one_frame",
     "_test_one_look_of_the_buttons",
@@ -19,7 +16,7 @@ const TESTS := [
     "_test_the_keyboard_comes_back",
     "_test_on_every_screen",
     "_test_the_sheet_gets_smaller_again",
-    "_test_mending_is_not_thrown_away",
+    "_test_feeding_is_told_on_a_yes_only",
 ]
 
 var _failures := 0
@@ -71,11 +68,10 @@ func _windows() -> Dictionary:
     var out := {}
     var door: CanvasLayer = load("res://scripts/door_panel.gd").new()
     out["door"] = [door, func(): door.open("walker", "Walker Residence")]
-    var fire: CanvasLayer = load("res://scripts/fire_panel.gd").new()
-    out["fire"] = [fire, func(): fire.open("fire-1")]
-    var repair: CanvasLayer = load("res://scripts/repair_panel.gd").new()
-    repair.send_hook = func(_route): pass
-    out["mending"] = [repair, func(): repair.show_offer(OFFER)]
+    var feed: CanvasLayer = load("res://scripts/feed_prompt.gd").new()
+    out["feeding"] = [feed, func(): feed.open("cow", "Cow 2", "sage")]
+    var board: CanvasLayer = load("res://scripts/notice_panel.gd").new()
+    out["notices"] = [board, func(): board.show_for_object("board", "Notice Board", "The well is mended.\nA cow has strayed.", null)]
     for name in out:
         root.add_child(out[name][0])
     return out
@@ -121,18 +117,23 @@ func _test_one_frame() -> void:
     _done()
 
 
-## A button that a popup makes for itself is found here: it has another look.
+## A button that a popup makes for itself is found here: it has another look. The main
+## button has its own, and the cross its size.
 func _test_one_look_of_the_buttons() -> void:
     var windows := _windows()
     var looks := {}
     for name in windows:
-        for button in windows[name][0].sheet.find_children("*", "Button", true, false):
-            var look := [button.get_theme_font_size("font_size"), button.get_theme_color("font_color"), button.get_theme_color("font_hover_color"),
-                button.custom_minimum_size, button.focus_mode]
+        var window: CanvasLayer = windows[name][0]
+        for button in window.sheet.find_children("*", "Button", true, false):
+            var look := [button.get_theme_color("font_color"), button.get_theme_color("font_hover_color"), button.focus_mode, button.custom_minimum_size.y]
+            if button != window.close_button:
+                look.append_array([button.get_theme_font_size("font_size"), button.custom_minimum_size.x])
             for state in ["normal", "hover", "pressed", "disabled"]:
                 look.append_array(_look_of(button.get_theme_stylebox(state)))
-            looks[str(look)] = "%s, %s" % [name, button.text]
-    _check("one look for all the buttons: %s" % str(looks.values()), looks.size(), 1)
+            var kind := "cross" if button == window.close_button else ("main" if button.has_theme_stylebox_override("normal") else "plain")
+            looks.get_or_add(kind, {})[str(look)] = "%s, %s" % [name, button.text]
+    for kind in ["plain", "main", "cross"]:
+        _check("one look for every %s button: %s" % [kind, str(looks.get(kind, {}).values())], looks.get(kind, {}).size(), 1)
     _free(windows)
     _done()
 
@@ -226,7 +227,8 @@ func _test_on_every_screen() -> void:
                 await process_frame
             var what := "%s, %s" % [screen[0], name]
             var sheet: Rect2 = window.sheet.get_global_rect()
-            _check("%s: on the screen" % what, Rect2(Vector2.ZERO, screen[3]).encloses(sheet), true)
+            var bar: float = guard.top_bar_height()
+            _check("%s: on the screen, under the bar" % what, Rect2(Vector2(0, bar), Vector2(screen[3]) - Vector2(0, bar)).encloses(sheet), true)
             for button in window.sheet.find_children("*", "Button", true, false):
                 if button.is_visible_in_tree():
                     _check("%s, %s: on the sheet, and as high as a finger" % [what, button.text],
@@ -253,31 +255,28 @@ func _test_the_sheet_gets_smaller_again() -> void:
         tall[house] = door.sheet.size.y
         _check("%s: no bare frame" % house, door.sheet.size.y, door.sheet.get_combined_minimum_size().y)
         var middle: float = door.sheet.get_global_rect().get_center().y
-        _check("%s: in the middle" % house, absf(middle - 360.0) <= 2.0, true)
+        _check("%s: in the middle" % house, absf(middle - (720.0 + root.get_node("OrientationGuard").top_bar_height()) / 2.0) <= 2.0, true)
     _check("a short name takes less room than a long one", tall["Cole"] < tall.values()[0], true)
     _free(windows)
     root.size = was
     _done()
 
 
-## In a game a stray press beside it does nothing, and while the pay flies nor does Escape.
-func _test_mending_is_not_thrown_away() -> void:
+func _test_feeding_is_told_on_a_yes_only() -> void:
     var windows := _windows()
-    var repair: CanvasLayer = windows["mending"][0]
-    var mine := OFFER.duplicate()
-    mine["yours"] = true
-    repair.show_offer(mine)
-    repair._on_repair_pressed()
-    _check("the game is on", repair.phase, repair.Phase.PLAYING)
-    _press_beside(repair)
-    _check("a press beside it does nothing", repair.is_open(), true)
-    repair.phase = repair.Phase.FINISHING
-    _escape()
-    _check("the pay is flying: Escape does nothing, and goes no further", [repair.is_open(), root.is_input_handled()], [true, true])
-    _escape(false)
-    repair.phase = repair.Phase.PLAYING
-    _escape()
-    _check("in the game Escape puts the work down", repair.is_open(), false)
-    _escape(false)
+    var feed: CanvasLayer = windows["feeding"][0]
+    var log := []
+    feed.closed.connect(func(): log.append("closed"))
+    feed.accepted.connect(func(id: String): log.append(id))
+    var buttons: Array = feed.sheet.find_children("*", "Button", true, false)
+    feed.open("cow", "Cow 2", "sage")
+    _check("the question", feed._label.text, "Feed Cow 2 some sage?")
+    buttons[1].pressed.emit()
+    _check("not now: only closes", log, ["closed"])
+    feed.open("cow", "Cow 2", "sage")
+    buttons[0].pressed.emit()
+    _check("feed her: closes, then tells whom", log, ["closed", "closed", "cow"])
+    buttons[0].pressed.emit()
+    _check("closed: a stray press feeds nobody", log.size(), 3)
     _free(windows)
     _done()

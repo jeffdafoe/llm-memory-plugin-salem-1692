@@ -32,7 +32,6 @@ signal note_requested(structure_id: String, title: String, recipients: Array)
 
 var structure_id := ""
 
-var title_label: Label = null
 var prompt_label: Label = null
 var knock_button: Button = null
 var note_button: Button = null
@@ -47,7 +46,6 @@ var _note_lack := ""
 
 
 func _ready() -> void:
-    shade = 0.4
     gap = 10
     super()
 
@@ -60,8 +58,8 @@ func _build_contents() -> void:
 
     var buttons := _button_row()
     _column.add_child(buttons)
-    knock_button = _button(_on_knock_pressed, "Knock")
-    note_button = _button(_on_note_pressed, "Leave a note")
+    knock_button = _button(_on_knock_pressed, "Knock", true)
+    note_button = _button(_on_note_pressed, "Leave a note", true)
     note_button.visible = false
     leave_button = _button(close, "Leave")
     buttons.add_child(knock_button)

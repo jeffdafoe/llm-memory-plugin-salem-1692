@@ -1,4 +1,4 @@
-extends "res://scripts/brown_window.gd"
+extends CanvasLayer
 
 ## The repair panel (LLM-690) — a player takes the town's repair work.
 ##
@@ -20,8 +20,8 @@ extends "res://scripts/brown_window.gd"
 ## Walking away (pc/move) or going to bed gives the repair up server-side;
 ## closing the panel without walking leaves the engine's idle timeout to do it.
 ##
-## Its frame is brown_window.gd; main.gd blocks world input while it is open
-## (opened / closed).
+## Layer 4, the modal tier, like the notice panel; main.gd blocks world input
+## while it is open (opened / closed).
 
 const Games = preload("res://scripts/repair_games.gd")
 const StageScript = preload("res://scripts/repair_stage.gd")
@@ -30,7 +30,12 @@ const STEP_MARGIN_MS := 250
 const RETRY_429_MS := 400
 ## The pause before a different game (LLM-1173): the two beats its step plays.
 const GAME_CHANGE_MS := 1400
+const HINT_COLOR := Color(0.95, 0.82, 0.58)
+const FONT_PATH := "res://assets/fonts/IMFellEnglish-Regular.ttf"
+const TAP_SIZE := Vector2(132, 44)
 
+signal opened()
+signal closed()
 ## Coins the town paid for a finished repair — main.gd refreshes the purse.
 signal earned(amount: int)
 
@@ -42,6 +47,9 @@ var world: Node2D = null
 ## The top-bar coin chip the pay flies to; set by main.gd. May be null.
 var coin_target: Control = null
 
+var root: Control = null
+var backdrop: ColorRect = null
+var sheet: PanelContainer = null
 var stage: Control = null
 var fact_label: Label = null
 var pay_label: Label = null
@@ -50,6 +58,7 @@ var status_label: Label = null
 var repair_button: Button = null
 var close_button: Button = null
 
+var _font: Font = null
 var _http_offer: HTTPRequest = null
 var _http_start: HTTPRequest = null
 var _http_step: HTTPRequest = null
@@ -75,34 +84,91 @@ var send_hook: Callable = Callable()
 
 
 func _ready() -> void:
-    shade = 0.4
-    gap = 8
-    pads = Vector4(16, 14, 16, 14)
-    super()
+    layer = 4
+    _font = load(FONT_PATH) if ResourceLoader.exists(FONT_PATH) else ThemeDB.fallback_font
+    _build_ui()
+    visible = false
     set_process(false)
 
 
-func _build_contents() -> void:
+func _build_ui() -> void:
+    root = Control.new()
+    root.set_anchors_preset(Control.PRESET_FULL_RECT)
+    root.mouse_filter = Control.MOUSE_FILTER_STOP
+    add_child(root)
+
+    # The village stays visible around the panel, dimmed.
+    backdrop = ColorRect.new()
+    backdrop.color = Color(0, 0, 0, 0.4)
+    backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+    backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+    backdrop.gui_input.connect(_on_backdrop_input)
+    root.add_child(backdrop)
+
+    var center := CenterContainer.new()
+    center.set_anchors_preset(Control.PRESET_FULL_RECT)
+    center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    root.add_child(center)
+
+    sheet = PanelContainer.new()
+    sheet.mouse_filter = Control.MOUSE_FILTER_STOP
+    center.add_child(sheet)
+
+    var pad := MarginContainer.new()
+    for side in ["margin_left", "margin_right"]:
+        pad.add_theme_constant_override(side, 14)
+    pad.add_theme_constant_override("margin_top", 12)
+    pad.add_theme_constant_override("margin_bottom", 12)
+    sheet.add_child(pad)
+
+    var vb := VBoxContainer.new()
+    vb.add_theme_constant_override("separation", 8)
+    pad.add_child(vb)
+
     stage = Control.new()
     stage.set_script(StageScript)
     stage.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-    _column.add_child(stage)
+    vb.add_child(stage)
     stage.round_won.connect(_on_round_won)
     stage.finish_shown.connect(_on_finish_shown)
 
-    fact_label = _words("", 16)
-    pay_label = _words("", 16, COLOR_TITLE)
-    hint_label = _words("", 18, COLOR_TITLE)
-    status_label = _words("", 14, COLOR_REFUSED)
+    fact_label = _label(16, Color(0.92, 0.84, 0.70))
+    pay_label = _label(16, Color(0.95, 0.82, 0.58))
+    hint_label = _label(18, HINT_COLOR)
+    status_label = _label(14, Color(0.93, 0.62, 0.48))
     for l in [fact_label, pay_label, hint_label, status_label]:
-        _column.add_child(l)
+        vb.add_child(l)
 
-    var buttons := _button_row()
-    _column.add_child(buttons)
-    repair_button = _button(_on_repair_pressed, "Repair it")
-    close_button = _button(close, "Not now")
+    var buttons := HBoxContainer.new()
+    buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+    buttons.add_theme_constant_override("separation", 12)
+    vb.add_child(buttons)
+    repair_button = _button("Repair it", _on_repair_pressed)
+    close_button = _button("Not now", close)
     buttons.add_child(repair_button)
     buttons.add_child(close_button)
+    _apply_theme()
+
+
+func _label(size: int, color: Color) -> Label:
+    var l := Label.new()
+    l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    l.add_theme_font_override("font", _font)
+    l.add_theme_font_size_override("font_size", OrientationGuard.text_size(size))
+    l.add_theme_color_override("font_color", color)
+    l.custom_minimum_size = Vector2(260, 0)
+    return l
+
+
+func _button(text: String, cb: Callable) -> Button:
+    var b := Button.new()
+    b.text = text
+    b.custom_minimum_size = TAP_SIZE
+    b.add_theme_font_override("font", _font)
+    b.add_theme_font_size_override("font_size", OrientationGuard.text_size(17))
+    b.pressed.connect(cb)
+    return b
 
 
 # --- opening ---------------------------------------------------------------
@@ -177,8 +243,9 @@ func show_offer(o: Dictionary) -> void:
     close_button.text = "Not now"
     _sync_labels()
     _apply_sheet_width()
+    visible = true
     set_process(true)
-    _come_up()
+    opened.emit()
 
 
 ## Whether a placement is the roofed well: told by its art, as both wells are
@@ -253,7 +320,7 @@ func _finish_probe(opened_panel: bool) -> void:
 ## neither opens the panel nor walks.
 func reset() -> void:
     _drop_probe()
-    super()
+    close()
 
 
 ## Whether the panel is up — main.gd checks it before walking on a probe's
@@ -590,7 +657,7 @@ func _fly_coins(amount: int) -> void:
     chip.add_theme_color_override("font_color", Color(0.95, 0.82, 0.42))
     chip.add_theme_color_override("font_outline_color", Color(0.12, 0.08, 0.04))
     chip.add_theme_constant_override("outline_size", 4)
-    _root.add_child(chip)
+    root.add_child(chip)
     _coin_chip = chip
     chip.global_position = stage.get_global_rect().get_center() - Vector2(12, 12)
     var to := coin_target.get_global_rect().get_center() - Vector2(12, 12)
@@ -646,20 +713,17 @@ func close() -> void:
     stage.playing = false
     stage.set_process(false)
     close_button.visible = true
+    visible = false
     set_process(false)
-    super()
+    closed.emit()
 
 
-## Mid-game a stray press must not throw the work away.
-func _pressed_beside() -> void:
-    if phase == Phase.OFFER:
-        close()
-
-
-## The pay is on its way.
-func back() -> void:
-    if phase != Phase.FINISHING:
-        close()
+func _on_backdrop_input(event: InputEvent) -> void:
+    if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+        # Mid-game a stray click on the backdrop must not throw the work away.
+        if phase == Phase.OFFER:
+            close()
+        get_viewport().set_input_as_handled()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -668,7 +732,11 @@ func _unhandled_input(event: InputEvent) -> void:
     if event is InputEventKey and not event.pressed and (event.keycode == KEY_SPACE or event.keycode == KEY_ENTER):
         stage.lift(str(event.keycode))
     if event is InputEventKey and event.pressed and not event.echo:
-        if phase == Phase.PLAYING and (event.keycode == KEY_SPACE or event.keycode == KEY_ENTER):
+        if event.keycode == KEY_ESCAPE:
+            if phase != Phase.FINISHING:
+                close()
+            get_viewport().set_input_as_handled()
+        elif phase == Phase.PLAYING and (event.keycode == KEY_SPACE or event.keycode == KEY_ENTER):
             stage.press_key(null, str(event.keycode))
             get_viewport().set_input_as_handled()
         elif phase == Phase.PLAYING and stage.game_kind == "crosswise" and event.keycode >= KEY_1 and event.keycode <= KEY_9:
@@ -723,3 +791,41 @@ static func _sentence(s: String) -> String:
 
 static func _coins(n: int) -> String:
     return "1 coin" if n == 1 else "%d coins" % n
+
+
+# Brown period theme — the notice panel's, so the modals match.
+func _apply_theme() -> void:
+    var st := StyleBoxFlat.new()
+    st.bg_color = Color(0.115, 0.085, 0.055, 0.95)
+    st.border_color = Color(0.55, 0.42, 0.24, 0.95)
+    st.border_width_left = 2
+    st.border_width_right = 2
+    st.border_width_top = 2
+    st.border_width_bottom = 2
+    st.corner_radius_top_left = 10
+    st.corner_radius_top_right = 10
+    st.corner_radius_bottom_left = 10
+    st.corner_radius_bottom_right = 10
+    st.shadow_color = Color(0, 0, 0, 0.45)
+    st.shadow_size = 18
+    st.shadow_offset = Vector2(0, 6)
+    sheet.add_theme_stylebox_override("panel", st)
+    for b in [repair_button, close_button]:
+        var bs := StyleBoxFlat.new()
+        bs.bg_color = Color(0.30, 0.20, 0.11, 1.0)
+        bs.border_color = Color(0.62, 0.47, 0.26, 1.0)
+        bs.border_width_left = 1
+        bs.border_width_right = 1
+        bs.border_width_top = 1
+        bs.border_width_bottom = 1
+        bs.corner_radius_top_left = 6
+        bs.corner_radius_top_right = 6
+        bs.corner_radius_bottom_left = 6
+        bs.corner_radius_bottom_right = 6
+        var hover := bs.duplicate()
+        hover.bg_color = Color(0.40, 0.27, 0.14, 1.0)
+        b.add_theme_stylebox_override("normal", bs)
+        b.add_theme_stylebox_override("hover", hover)
+        b.add_theme_stylebox_override("pressed", hover)
+        b.add_theme_stylebox_override("focus", bs)
+        b.add_theme_color_override("font_color", Color(0.95, 0.86, 0.66))
