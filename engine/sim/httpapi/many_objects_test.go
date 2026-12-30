@@ -121,10 +121,16 @@ func (p *openPage) read(data []byte) {
 	switch f.Type {
 	case "objects_created":
 		for _, o := range f.Data.Objects {
+			if p.objects[o.ID] != "" {
+				p.t.Errorf("%s is created twice", o.ID)
+			}
 			p.objects[o.ID] = look(o.Created, o.Tags)
 		}
 	case "objects_changed":
 		for _, o := range f.Data.Objects {
+			if p.objects[o.ID] == "" { // the page would leave it out
+				p.t.Errorf("%s changes before the page knows of it", o.ID)
+			}
 			p.objects[o.ID] = look(o.State, o.Tags)
 		}
 	case "objects_deleted":

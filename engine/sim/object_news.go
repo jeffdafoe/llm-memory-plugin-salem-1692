@@ -51,16 +51,17 @@ func (n *objectNews) add(obj *VillageObject) {
 }
 
 // tell tells the pages how the collected objects are now. One that is gone since it was
-// collected is left out.
+// collected is left out. Each group is read only when its turn comes: a subscriber to the
+// group before may have changed one of its objects again, and the older state must not go out
+// after the newer one.
 func (n *objectNews) tell(w *World, now time.Time) {
-	var changed []ChangedObject
-	for _, obj := range n.changed {
-		if w.VillageObjects[obj.ID] == obj {
-			changed = append(changed, ChangedObject{ID: obj.ID, State: obj.CurrentState, Tags: append([]string{}, obj.Tags...)})
+	standing := slices.DeleteFunc(n.changed, func(obj *VillageObject) bool { return w.VillageObjects[obj.ID] != obj })
+	for some := range slices.Chunk(standing, objectsPerEvent) {
+		evt := &VillageObjectsChanged{At: now}
+		for _, obj := range some {
+			evt.Objects = append(evt.Objects, ChangedObject{ID: obj.ID, State: obj.CurrentState, Tags: append([]string{}, obj.Tags...)})
 		}
-	}
-	for some := range slices.Chunk(changed, objectsPerEvent) {
-		w.emit(&VillageObjectsChanged{Objects: some, At: now})
+		w.emit(evt)
 	}
 }
 
