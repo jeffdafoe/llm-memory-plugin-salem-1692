@@ -4,7 +4,8 @@ extends RefCounted
 ##
 ##   const Art = preload("res://scripts/night_watch_art.gd")
 ##   var p := Art.look("buck", "jump", Art.facing(way), seconds, false)
-##   # p.region is on the sheet NightWatchCells.SHEET. Draw it at p.at, which is measured
+##   # p.region is on the sheet NightWatchCells.SHEET, in px of that sheet, which is
+##   # DENSITY times as fine as p.at. Draw it at p.at, which is measured
 ##   # from the animal's place on the ground, mirrored if p.mirrored.
 ##
 ## The movements: walk, flee (chased), eat, home (sent home) for every animal, fed for a
@@ -100,7 +101,7 @@ static func look(who: String, move: String, toward: String, seconds: float, loop
     var p := Look.new()
     p.who = who
     p.move = move
-    p.region = Rect2(Vector2(Cells.CELLS[c], Cells.CELLS[c + 1]), size)
+    p.region = Rect2(Vector2(Cells.CELLS[c], Cells.CELLS[c + 1]) * Cells.DENSITY, size * Cells.DENSITY)
     p.at = Rect2(Vector2(-left - size.x if mirrored else left, Cells.CELLS[c + 5]), size)
     p.mirrored = mirrored
     if frame.size() > 2:

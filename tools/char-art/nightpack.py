@@ -4,14 +4,28 @@ that says where they are:
 
     python tools/char-art/nightpack.py
 
-writes client/assets/night-watch/animals.png and client/scripts/night_watch_cells.gd.
-Then import in Godot, and commit both with the .import file. night_watch_art.gd reads
+writes client/assets/night-watch/ and client/scripts/night_watch_cells.gd.
+Then import in Godot, and commit all of it with the .import files (they ask for mipmaps,
+and for the smaller, lossy form in the game). night_watch_art.gd reads
 the table. South, north and east are packed; west is east mirrored.
+
+The game shows a cell of the field much larger than the 32 px that all this is drawn for, so
+the sheet has DENSITY times as many pixels as the drawings, while the table and all places
+stay in px of the drawings. The animals and the boy are painted (paintings/night-watch: one
+picture for each drawing, found by the drawing itself); everything else is doubled by
+twice(). A drawing of theirs that has no painting is doubled too, and named at the end:
+paint it, or it looks coarser than the pictures before and after it.
+
+The trees round the field are the village's (client/assets/trees/edge-woods-*.png), doubled,
+in woods-<look>.webp.
 """
+import hashlib
 import json
 import os
+import re
 import sys
 
+import numpy as np
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,9 +41,20 @@ import field as F    # noqa: E402
 import yard as Y     # noqa: E402
 
 CLIENT = os.path.normpath(os.path.join(HERE, "..", "..", "client"))
-SHEET = "assets/night-watch/animals.png"
+SHEET = "assets/night-watch/animals.webp"
 TABLE = "scripts/night_watch_cells.gd"
-WIDTH = 1024
+WIDTH = 1024                    # in px of the drawings, as GAP
+GAP = 2                        # between two pictures, or the smaller mipmaps would mix them
+DENSITY = 2
+LARGEST = 4096                 # px a side: the largest texture that some tablets take
+PAINTINGS = os.path.join(HERE, "paintings", "night-watch")
+PAINTED = ("doe", "buck", "spotted", "rabbit", "crow", "dog", "duck", "boy", "boy_cold", "kennel", "kennel_snow", "basket")
+# The trees that night_watch_stage.gd puts round the field, and the looks of the woods.
+WOODS = ("hemlock-1@s", "hemlock-2@s", "hemlock-3@s", "white-pine-1@s", "white-pine-2@s", "white-pine-3@s", "red-oak-1@s", "red-oak-3@s",
+         "paper-birch-1@s", "paper-birch-3@s", "sugar-maple-1@s", "sapling-hemlock-1", "sapling-white-pine-1")
+LOOKS = ("summer", "autumn", "winter", "snowy")
+TREES = "assets/trees/edge-woods-%s.png"
+WOODS_SHEET = "assets/night-watch/woods-%s.webp"
 GROUND = 64                    # the line under the feet, which are on row 63
 
 
@@ -143,10 +168,88 @@ def place(pictures):
     for key in sorted(pictures, key=lambda k: (-k[1][1], -k[1][0], k[0])):
         w, h = key[1]
         if x + w > WIDTH:
-            x, y, row = 0, y + row + 1, 0
+            x, y, row = 0, y + row + GAP, 0
         at[key] = (x, y)
-        x, row = x + w + 1, max(row, h)                      # a pixel between, so none bleeds
+        x, row = x + w + GAP, max(row, h)
     return at, y + row
+
+
+def _corners(a):
+    """Twice as large: a corner takes the colour of its two neighbors where those agree, so
+    a slanting edge gets half the steps (the Scale2x rule)."""
+    p = np.pad(a, 1, mode="edge")
+    up, down, left, right = p[:-2, 1:-1], p[2:, 1:-1], p[1:-1, :-2], p[1:-1, 2:]
+    out = np.empty((a.shape[0] * 2, a.shape[1] * 2), a.dtype)
+    edge = (up != down) & (left != right)
+    out[::2, ::2] = np.where(edge & (left == up), up, a)
+    out[::2, 1::2] = np.where(edge & (up == right), right, a)
+    out[1::2, ::2] = np.where(edge & (down == left), left, a)
+    out[1::2, 1::2] = np.where(edge & (right == down), down, a)
+    return out
+
+
+def twice(im):
+    """A drawing at DENSITY 2: four times as large by its corners, then averaged down to twice."""
+    a = np.array(im.convert("RGBA"))
+    a[a[..., 3] == 0] = 0                                    # what cannot be seen has one colour
+    large = _corners(_corners(a.view(np.uint32)[..., 0].copy()))
+    px = np.ascontiguousarray(large)[..., None].view(np.uint8)
+    return Image.fromarray(px, "RGBA").convert("RGBa").resize((im.width * 2, im.height * 2), Image.BOX).convert("RGBA")
+
+
+def print_of(im):
+    """What a drawing is known by in paintings/night-watch/index.json."""
+    return hashlib.sha1(b"%d,%d," % im.size + im.tobytes()).hexdigest()[:16]
+
+
+def paintings():
+    """The painted pictures, by the drawing that each was made from."""
+    out = {}
+    with open(os.path.join(PAINTINGS, "index.json"), encoding="utf-8") as fh:
+        index = json.load(fh)
+    for name, places in index.items():
+        out.update({key: (os.path.join(PAINTINGS, name + ".webp"), tuple(at)) for key, at in places.items()})
+    return out
+
+
+def finer(pictures):
+    """Each picture at DENSITY, and which of them are painted."""
+    painted, files, out, done = paintings(), {}, {}, set()
+    for key, im in pictures.items():
+        found = painted.get(print_of(im))
+        if found is None:
+            out[key] = twice(im)
+            continue
+        path, (x, y) = found
+        if path not in files:
+            files[path] = Image.open(path).convert("RGBA")
+        out[key] = files[path].crop((x, y, x + im.width * DENSITY, y + im.height * DENSITY))
+        done.add(key)
+    return out, done
+
+
+def save(pictures, at, high, path):
+    size = (WIDTH * DENSITY, high * DENSITY)
+    if max(size) > LARGEST:
+        sys.exit("%s would be %d x %d px, more than %d" % (path, *size, LARGEST))
+    sheet = Image.new("RGBA", size)
+    for key, im in pictures.items():
+        sheet.paste(im, (at[key][0] * DENSITY, at[key][1] * DENSITY))
+    sheet.save(os.path.join(CLIENT, path), lossless=True, quality=60, method=3)
+    return size
+
+
+def woods():
+    """The trees round the field in every look. Gives where each is, the same on all sheets."""
+    with open(os.path.join(CLIENT, "scripts", "village_edge_sheet.gd"), encoding="utf-8") as fh:
+        frames = {name: tuple(map(int, at)) for name, *at in re.findall(r'"([^"]+)": Rect2i?\((\d+), *(\d+), *(\d+), *(\d+)\)', fh.read())}
+    keys = {name: (name, frames[name][2:]) for name in WOODS}
+    at, high = place(list(keys.values()))
+    for look in LOOKS:
+        whole = Image.open(os.path.join(CLIENT, TREES % look)).convert("RGBA")
+        cuts = {keys[name]: twice(whole.crop((x, y, x + w, y + h))) for name, (x, y, w, h) in frames.items() if name in keys}
+        save(cuts, at, high, WOODS_SHEET % look)
+    return {name: (*at[key], *key[1]) for name, key in keys.items()}
 
 
 HEADER = '''class_name NightWatchCells
@@ -155,11 +258,15 @@ HEADER = '''class_name NightWatchCells
 ## GENERATED by tools/char-art/nightpack.py: draw, pack again, and do not edit it.
 ## Read it through night_watch_art.gd.
 ##
+## All places and sizes are in px of the drawings. The sheets have DENSITY times as many
+## pixels: multiply a place on a sheet by it.
+##
 ## CELLS: six numbers a picture: x, y, width and height on the sheet, then left and top
 ## of the picture from the animal's place on the ground.
 ## FRAMES[animal][movement][facing]: a list of [picture, milliseconds]. In a jump there is
 ## a third number: how much of the way over is behind it.
 ## THROWN_FROM: where an apple leaves the boy's sling, from his place on the ground.
+## WOODS: where each tree round the field is on WOODS_SHEET, the same for every look.
 
 '''
 
@@ -167,7 +274,7 @@ HEADER = '''class_name NightWatchCells
 def pack():
     rabbit, crow, dog = small()
     cast = {"doe": deer("doe"), "buck": deer("buck"), "spotted": deer("spotted"), "rabbit": rabbit, "crow": crow, "dog": dog, "duck": duck(), "boy": boy(), "boy_cold": boy(True), **things()}
-    pictures, cells, index, frames = {}, [], {}, {}
+    pictures, cells, index, frames, whose = {}, [], {}, {}, {}
     for name, facings in cast.items():
         for facing, moves in facings.items():
             for move, got in moves.items():
@@ -177,6 +284,7 @@ def pack():
                     im, left, top = cut(f[0], mid)
                     key = (im.tobytes(), im.size)
                     pictures[key] = im
+                    whose.setdefault(key, (name, move, facing))
                     cell = (key, left, top)
                     if cell not in index:
                         index[cell] = len(cells)
@@ -184,16 +292,16 @@ def pack():
                     row.append([index[cell], f[1]] + [round(v, 3) for v in f[2:]])
                 frames.setdefault(name, {}).setdefault(move, {})[facing] = row
     at, high = place(pictures)
-    sheet = Image.new("RGBA", (WIDTH, high))
-    for key, im in pictures.items():
-        sheet.paste(im, at[key])
+    fine, painted = finer(pictures)
     os.makedirs(os.path.dirname(os.path.join(CLIENT, SHEET)), exist_ok=True)
-    sheet.save(os.path.join(CLIENT, SHEET), optimize=True)
+    size = save(fine, at, high, SHEET)
+    trees = woods()
     flat = [n for key, left, top in cells for n in (*at[key], *key[1], left, top)]
     lines = [", ".join(map(str, flat[i:i + 24])) for i in range(0, len(flat), 24)]
     with open(os.path.join(CLIENT, TABLE), "w", encoding="utf-8", newline="\n") as fh:
         fh.write(HEADER)
         fh.write('const SHEET := "res://%s"\n' % SHEET)
+        fh.write("const DENSITY := %d\n" % DENSITY)
         fh.write("const CELLS: Array = [\n    " + ",\n    ".join(lines) + ",\n]\n")
         fh.write("const FRAMES := {\n")
         for name, moves in frames.items():
@@ -204,7 +312,15 @@ def pack():
         fh.write("}\n")
         out = {facing: [x - B.MID, y - GROUND] for facing, (x, y) in B.RELEASE.items()}
         fh.write("const THROWN_FROM := %s\n" % json.dumps(out))
-    print(len(cells), "cells,", len(pictures), "pictures, sheet", sheet.size)
+        fh.write('const WOODS_SHEET := "res://%s"\n' % WOODS_SHEET)
+        fh.write("const WOODS := {\n")
+        for name, at_ in trees.items():
+            fh.write('    "%s": Rect2(%d, %d, %d, %d),\n' % (name, *at_))
+        fh.write("}\n")
+    print(len(cells), "cells,", len(pictures), "pictures,", len(painted), "of them painted, sheet", size)
+    for key, (name, move, facing) in whose.items():
+        if name in PAINTED and key not in painted:
+            print("NOT PAINTED, only doubled:", name, move, facing)
 
 
 if __name__ == "__main__":

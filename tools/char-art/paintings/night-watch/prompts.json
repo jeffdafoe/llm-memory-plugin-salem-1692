@@ -1,0 +1,19 @@
+{
+ "model": "google/gemini-nano-banana-3",
+ "painted": "2026-12-29",
+ "chosen": "the light touch (Jeff)",
+ "about": "index.json: for each character, the print of a drawing (nightpack.py, print_of) and where its painting is in <character>.webp. The answers as they came back, 343 MB, with the scripts that cut them: Jeff's packs, salem-night-watch.",
+ "the model picture of a character": "The first picture is a small sprite from our own game, enlarged so that you can see it: a running farm dog seen from the side, facing right, black, white and tan, floppy ear, tongue out, red collar. The second picture is the same sprite with its edges smoothed by a script. The problem: it was drawn with very few pixels, and the game now shows it larger than it was drawn for. So it looks blocky: the outline runs in stair-steps, and the body is a few big flat patches of one colour with nothing in them. Please fix that. Paint the very same character again at a much higher resolution: same design, same pose, same direction, same proportions, same colours, same expression, the same cute caricature with its big head and big eye. Change as little as possible: only a slight refinement, with smooth curves and a little more shading inside the flat patches. Smooth clean dark outline, light from the upper left. Large clear clusters of light and shade that still read when the picture is shrunk to 124 pixels wide. A smooth hand-painted game illustration: not pixel art, no blocky pixels, not realistic, not a photograph. One subject only, whole, centred, with a small margin. No ground, no grass, no cast shadow, no other objects, no text, no border, transparent background.",
+ "a sheet of poses": {
+  "resolution": "2K",
+  "aspect_ratio": "1:1 for three rows, 3:2 for two",
+  "at most": 9,
+  "prompt": "The first picture is a sheet of {n} small sprites from our own game, enlarged: {what}, {view}, in {rows} rows of 3. The poses are steps of these movements: {moves}. The second picture is the finished painting of this same character, in exactly the look we want. [from the second sheet of a facing on: The third picture is another sheet of the same character that is already finished: match it exactly.] The problem: the small sprites were drawn with very few pixels and now look blocky, with stair-step outlines. Paint the whole first sheet again in the look of the second picture. Keep every one of the {n} poses exactly: the same limbs, head, expression and direction, at the same place in its own square and at the same size, so that the pictures lie on top of the small ones. Whatever a small sprite holds or drops (an apple, a corn cob, a sling, drops of sweat, crumbs) belongs to it and stays where it is; add nothing else. They are played one after another as an animation, so it must be the very same character in every square: the same markings, outline thickness, colours and light from the upper left. Change nothing from square to square but the pose. Smooth clean dark outline, a little soft shading, large clear shapes, cute caricature. Not pixel art, no fur texture, not realistic. [The last {empty} squares stay empty.] No lines between the squares, no ground, no shadow on the ground, no numbers, no text, transparent background."
+ },
+ "what our script did after it": {
+  "buck": "His coat came back as light as the doe's each time, so it is set to the mean colour of our drawing.",
+  "spotted": "Eight poses of the jump from behind are the doe's paintings with the spots of our drawing.",
+  "kennel and kennel_snow": "Where our drawing does not change from one picture to the next, the first painting is used, or the roof would shimmer.",
+  "boy_cold": "The sheet with the bitten apple is joined from two answers."
+ }
+}

@@ -2,29 +2,29 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d1r30ael27unn"
-path="res://.godot/imported/animals.png-43646377ff78ff42a85bfa7b54f7c196.ctex"
+uid="uid://m44ppuiojq5h"
+path="res://.godot/imported/woods-winter.webp-c56e5636ba48ce7742bd08afe66b661e.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/night-watch/animals.png"
-dest_files=["res://.godot/imported/animals.png-43646377ff78ff42a85bfa7b54f7c196.ctex"]
+source_file="res://assets/night-watch/woods-winter.webp"
+dest_files=["res://.godot/imported/woods-winter.webp-c56e5636ba48ce7742bd08afe66b661e.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/high_quality_mode=0
-compress/lossy_quality=0.7
+compress/lossy_quality=0.9
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 mipmaps/preserve_alpha_test_coverage=false
 mipmaps/alpha_test_threshold=0.5

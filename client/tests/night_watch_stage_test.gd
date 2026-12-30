@@ -10,6 +10,7 @@ extends SceneTree
 const Watch = preload("res://scripts/night_watch.gd")
 const Stage = preload("res://scripts/night_watch_stage.gd")
 const Art = preload("res://scripts/night_watch_art.gd")
+const Cells = preload("res://scripts/night_watch_cells.gd")
 const Run = Watch.Run
 
 const TESTS := [
@@ -113,6 +114,7 @@ func _test_whole_watches_in_every_season() -> void:
         _build(s)
         var wrong := 0
         var unsorted := 0
+        var coarse := 0
         s.watch.send_next()
         for i in 1100:
             s.advance(1.0 / 30.0)
@@ -127,12 +129,16 @@ func _test_whole_watches_in_every_season() -> void:
                     sheets[p.sheet] = Rect2(Vector2.ZERO, t.get_size())
                 if not sheets[p.sheet].encloses(p.region) or not p.region.has_area() or not p.at.is_finite() or not p.at.has_area():
                     wrong += 1
+                # The smoke is the village's.
+                if p.who != "puff" and p.region.size != p.at.size * Cells.DENSITY:
+                    coarse += 1
                 if p.depth > 0.0:
                     if p.depth < last:
                         unsorted += 1
                     last = p.depth
                 seen["%s/%s" % [p.who, p.move]] = true
         _check("%s: every picture is on its sheet" % [look], wrong, 0)
+        _check("%s: every picture is as fine as its sheet" % [look], coarse, 0)
         _check("%s: the nearest is drawn last" % [look], unsorted, 0)
         _check("%s: something came" % [look], s.watch.wave > 3, true)
         s.free()
