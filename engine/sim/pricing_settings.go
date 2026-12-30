@@ -324,8 +324,9 @@ func pricingSettingSpecs() []SettingSpec {
 		// 0 turns the not-selling rule off (the farm-upkeep off-switch convention).
 		boundedIntSetting("pricing_stale_days", 0, PricingMaxWindowDays, SettingEffectImmediate, func(s *WorldSettings) *int { return &p(s).StaleDays }),
 		intSetting("pricing_unmet_demand_weight_pct", SettingEffectImmediate, func(s *WorldSettings) *int { return &p(s).UnmetDemandWeightPct }),
-		// Read once a game-day, so a change shows at the next one; 0 for the high
-		// line turns the rule off at the next recompute.
+		// The lift is worked out once a game-day, so a moved line shows at the next
+		// one. Turning the rule off (0 for the high line) or on again shows at the
+		// next recompute.
 		boundedIntSetting("pricing_meal_purse_high", 0, PricingMaxPurseMultiple, SettingEffectImmediate, func(s *WorldSettings) *int { return &p(s).MealPurseHigh }),
 		boundedIntSetting("pricing_meal_purse_low", 0, PricingMaxPurseMultiple, SettingEffectImmediate, func(s *WorldSettings) *int { return &p(s).MealPurseLow }),
 		pricingAssistSetting(),

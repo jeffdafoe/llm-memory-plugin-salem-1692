@@ -171,6 +171,7 @@ func TestLiftedMealPriceMovesBothWays(t *testing.T) {
 		{"lifted to 5, going for 3", 2, 3, "folk have lately paid you less than that", "ask 5 coins each", "~5 coins", 5},
 		{"lifted to 4, still going for 5", 1, 5, "folk have lately paid you more than that", "ask 4 coins each", "~4 coins", 4},
 		{"arrived", 1, 4, "of late you have sold for about 4 coins each", "", "~4 coins", 4},
+		{"the lift is gone, still going for 4", 0, 4, "folk have lately paid you more than that", "ask 3 coins each", "~3 coins", 3},
 		{"no lift: a cheap meal is left alone", 0, 2, "of late you have sold for about 2 coins each", "", "~2 coins", 2},
 	}
 	for _, c := range cases {
