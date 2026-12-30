@@ -240,6 +240,12 @@ func TestGuestScene_TheFogIsHisAlone(t *testing.T) {
 	if len(seen) != 3 {
 		t.Errorf("%d kinds of fog", len(seen))
 	}
+	// On his last morning the road is no place to walk to any more.
+	snap := inTheFog(time.Minute)
+	snap.Actors["guest"].Guest.Visit.LeavesOn = onDay(30, 7, 0)
+	if text := Render(Build(snap, "guest", nil), DefaultRenderConfig()).EphemeralText; strings.Contains(text, "takes you home") {
+		t.Errorf("he is sent to the road:\n%s", text)
+	}
 }
 
 // The section is for guests only, stands before everything else, and is not in what his home

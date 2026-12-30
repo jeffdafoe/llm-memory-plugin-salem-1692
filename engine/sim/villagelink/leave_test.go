@@ -294,6 +294,25 @@ func TestLeavingWithoutAKey(t *testing.T) {
 	}
 }
 
+// Whoever leaves without the long way is saved too: the last one can have come home a moment ago.
+func TestLeavingAtOnceSavesFirst(t *testing.T) {
+	logged(t)
+	o, dir := newOwner(t, wire.Refusal{}), t.TempDir()
+	must(t, writeFile(dir, membership{State: Ended, Address: o.url, Since: time.Now().UTC(), AnswerRead: true}))
+	l, _ := quick(salemIn(dir))
+	world := &steps{noSave: true}
+	world.of(l)
+	start(t, l)
+	if err := l.Leave(t.Context()); !errors.Is(err, ErrNotStored) || l.state() != Ended {
+		t.Errorf("without a save: %v, and it is %s", err, l.state())
+	}
+	world.set(func() { world.noSave = false })
+	must(t, l.Leave(t.Context()))
+	if did := world.all(); l.state() != None || len(did) != 3 || did[1] != "saved" || did[2] != "at " {
+		t.Errorf("it is %s, and did %q", l.state(), did)
+	}
+}
+
 // S3: at the end the file cannot be written. The village stays as it is, and tries again.
 func TestTheEndCannotBeStored(t *testing.T) {
 	logged(t)
@@ -311,8 +330,28 @@ func TestTheEndCannotBeStored(t *testing.T) {
 		return writeFile(dir, m)
 	}
 	full = true
+	// The file is there at the beginning, but only its sync fails: nobody says goodbye before that is
+	// good too, or the old file could be back after a loss of power.
+	synced := false
+	write := l.toDisk
+	l.toDisk = func(dir string, m membership) error {
+		mu.Lock()
+		good := synced
+		mu.Unlock()
+		if err := write(dir, m); err != nil || good {
+			return err
+		}
+		return errors.New("the sync failed")
+	}
 	start(t, l)
 	must(t, l.Leave(t.Context()))
+	time.Sleep(50 * time.Millisecond)
+	if l.state() != Leaving || len(frames) != 0 {
+		t.Errorf("it is %s, and has sent %d frames", l.state(), len(frames))
+	}
+	mu.Lock()
+	synced = true
+	mu.Unlock()
 	if first := <-frames; first != wire.TypeLeave {
 		t.Errorf("it sent %q", first)
 	}

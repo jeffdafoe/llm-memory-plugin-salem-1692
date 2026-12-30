@@ -30,8 +30,9 @@ import (
 // fogTime is how long the fog takes to close.
 const fogTime = 5 * time.Minute
 
-// GuestFog is the fog that comes for a guest. In memory only: after a new start his home calls him
-// again, and it begins anew.
+// GuestFog is the fog that comes for a guest. In memory only. After a new start of the host whoever
+// called him calls again: his home, or the host that leaves its coordinator or whose rule it was. Only
+// an operator of the host has to do it himself.
 type GuestFog struct{ Began, Closes time.Time }
 
 // GuestGone is a player whose visit is over: where his page must go.

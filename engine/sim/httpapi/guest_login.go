@@ -56,8 +56,11 @@ func (g guestAuth) Verify(token string) VerifyResult {
 	session, ok := g.session(secret)
 	if !ok {
 		res := VerifyResult{Reason: "guest_over"}
-		if gone, ok := g.world.Published().GuestsGone[sim.SecretHash(secret)]; ok {
-			res.Gone = &gone
+		// He may have gone since the look above. The other way round is not possible.
+		if snap := g.world.Published(); snap != nil && sim.IsSecret(secret) {
+			if gone, ok := snap.GuestsGone[sim.SecretHash(secret)]; ok {
+				res.Gone = &gone
+			}
 		}
 		return res
 	}

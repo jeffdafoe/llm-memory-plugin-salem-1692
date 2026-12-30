@@ -482,19 +482,18 @@ func RegisterJourneys(w *World) {
 // sendGuestOff ends the visit of a guest who is here or held. settled: his home knows it, and
 // has him already.
 func (w *World) sendGuestOff(a *Actor, settled bool, now time.Time) {
-	if a.GuestIsPlayer() {
+	if w.endVisitOf(a, settled, now) && a.GuestIsPlayer() {
 		w.emit(&GuestWentHome{ActorID: a.ID, Login: a.LoginUsername, Village: a.Guest.VillageName, Address: w.VillageAddress(a.Guest.VillageID)})
 	}
-	w.endVisitOf(a, settled, now)
 }
 
-// endVisitOf is sendGuestOff without a word to a player.
-func (w *World) endVisitOf(a *Actor, settled bool, now time.Time) {
+// endVisitOf is sendGuestOff without a word to a player. false: he is still here.
+func (w *World) endVisitOf(a *Actor, settled bool, now time.Time) bool {
 	j := w.journeysNow(now)
 	fog, session := w.inTheFog(a, now), a.GuestSession
 	if _, err := GuestLeaves(a.ID, now.UTC()).Fn(w); err != nil {
 		log.Printf("sim/journey: %s does not leave: %v", a.DisplayName, err) // he is a guest and here
-		return
+		return false
 	}
 	if fog {
 		j.inFog[a.guestKey()] = true
@@ -505,6 +504,7 @@ func (w *World) endVisitOf(a *Actor, settled bool, now time.Time) {
 	delete(j.fogs, a.ID)
 	a.Away.Settled = settled
 	j.save = true
+	return true
 }
 
 // knownRefusal is the reason of a journey_refused as one of our words. The other village can

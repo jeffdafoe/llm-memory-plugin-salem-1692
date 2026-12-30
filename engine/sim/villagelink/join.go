@@ -259,7 +259,7 @@ func (l *Link) become(ctx context.Context, m membership) error {
 // the village goes on from there.
 func (l *Link) store(m membership) bool {
 	err := l.toDisk(l.config.StateDir, m)
-	if err == nil {
+	if l.unsynced = err != nil; !l.unsynced {
 		l.unsaved = false
 		if m.State != Lost { // it is on the disk for certain, so what was kept is of no use any more
 			tidy(l.config.StateDir)

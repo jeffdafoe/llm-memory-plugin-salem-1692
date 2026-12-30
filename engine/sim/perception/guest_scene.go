@@ -90,7 +90,7 @@ func buildGuestScene(snap *sim.Snapshot, id sim.ActorID, a *sim.ActorSnapshot) *
 	if fog, called := snap.GuestFogs[id]; called {
 		v.Fog = guestFogTier(fog, snap.PublishedAt)
 		// What he could do here in the next days is nothing to think of now.
-		v.Leaves, v.FreeDay, v.Places = "and now you are called home", nil, nil
+		v.Leaves, v.FreeDay, v.Places, v.Going = "and now you are called home", nil, nil, false
 	}
 	return v
 }

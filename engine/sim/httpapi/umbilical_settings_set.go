@@ -28,6 +28,9 @@ import (
 // zoom route requires a finite positive floor), and they remain the right way to
 // move several coupled knobs in one command.
 
+// errNameIsFixed: the coordinator and the people of other villages know this village by its name.
+var errNameIsFixed = errors.New("this village has joined a coordinator under its name, so the name cannot change. Leave the coordinator first")
+
 // umbilicalSettingSetRequest is the body of POST /api/village/umbilical/settings/set.
 //
 // value is a STRING in the setting table's own encoding, whatever the key's
@@ -94,12 +97,19 @@ func (s *Server) handleUmbilicalSettingSet(w http.ResponseWriter, r *http.Reques
 	auditUmbilical(user.Username, "settings.set", fmt.Sprintf("key=%q", req.Key))
 	// The coordinator knows this village by its name, and the people of other villages
 	// remember ours by it. With another name it would refuse the link (LLM-1543).
-	if state := s.villageLink.Membership().State; req.Key == sim.VillageNameSettingKey && (state == villagelink.Joined || state == villagelink.Leaving) {
-		writeError(w, http.StatusConflict, "this village has joined a coordinator under its name, so the name cannot change. Leave the coordinator first")
+	nameIsFixed := func() bool {
+		state := s.villageLink.Membership().State
+		return req.Key == sim.VillageNameSettingKey && (state == villagelink.Joined || state == villagelink.Leaving)
+	}
+	if nameIsFixed() {
+		writeError(w, http.StatusConflict, errNameIsFixed.Error())
 		return
 	}
 
 	res, err := s.world.SendContext(r.Context(), sim.Command{Fn: func(world *sim.World) (any, error) {
+		if nameIsFixed() { // it can have been let in while this waited for the world
+			return nil, errNameIsFixed
+		}
 		// Checks that need the world beyond the setting's own value (a good named
 		// in pricing_overrides must be in the catalog, LLM-1379) run first, so a
 		// refused write changes nothing.
@@ -126,6 +136,10 @@ func (s *Server) handleUmbilicalSettingSet(w http.ResponseWriter, r *http.Reques
 	}})
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return
+		}
+		if errors.Is(err, errNameIsFixed) {
+			writeError(w, http.StatusConflict, err.Error())
 			return
 		}
 		// Both an unknown key and a malformed value are caller errors, and the

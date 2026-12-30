@@ -73,6 +73,13 @@ func (l *Link) leave(ctx context.Context) error {
 		l.halt()
 		nobody, err := l.nobodyBetween(ctx)
 		if err == nil && nobody {
+			// The last one may have come home a moment ago. After a crash before the next save he would
+			// be away again, and nobody would call him any more.
+			if err := l.saveForGood(ctx); err != nil {
+				log.Printf("village link: the village cannot be saved, so it does not leave now: %v", err)
+				l.resume(ctx)
+				return ErrNotStored
+			}
 			return l.become(ctx, membership{State: None, Since: l.now(), AnswerRead: true})
 		}
 		l.resume(ctx)
@@ -86,9 +93,10 @@ func (l *Link) leave(ctx context.Context) error {
 		return ErrNotStored
 	}
 	l.set(m)
-	l.goodbye, l.untold = farewell{}, true
+	l.goodbye = farewell{}
 	log.Printf("village link: this village leaves the coordinator %s", HostOf(m.Address))
-	return nil // Run goes on with it
+	l.tellWorld(ctx) // if it does not take it now, it hears it in the next step, before anything else
+	return nil       // Run goes on with it
 }
 
 func (l *Link) nobodyBetween(ctx context.Context) (bool, error) {
@@ -126,6 +134,11 @@ func (l *Link) goOnLeaving(ctx context.Context) {
 			return
 		}
 		g.saved = true
+	}
+	// Only the sync of the file may have failed, and after a loss of power the old one could be back.
+	// With the state joined and a key that has ended the village would ask to join again.
+	if l.unsynced && (!l.store(l.member) || l.unsynced) {
+		return
 	}
 	over, confirmed := l.sayGoodbye(ctx)
 	if !over || ctx.Err() != nil {

@@ -141,16 +141,18 @@ type Link struct {
 	callHome    func(ctx context.Context, since time.Time) (done bool, err error)
 	saveVillage func(ctx context.Context) error
 
-	// For join.go and leave.go. Only Run uses unsaved, untold and goodbye. unsaved and untold: what
-	// is now is not in the file yet, or the world does not know it.
-	orders  chan order
-	heard   chan struct{} // has room for one value: "there is news"
-	over    chan struct{} // closed when Run has ended
-	unsaved bool
-	untold  bool
-	goodbye farewell
-	clock   func() time.Time
-	toDisk  func(dir string, m membership) error
+	// For join.go and leave.go. Only Run uses unsaved, unsynced, untold and goodbye. unsaved and
+	// untold: what is now is not in the file yet, or the world does not know it. unsynced: the last
+	// write of the file had an error, also when the new one is there.
+	orders   chan order
+	heard    chan struct{} // has room for one value: "there is news"
+	over     chan struct{} // closed when Run has ended
+	unsaved  bool
+	unsynced bool
+	untold   bool
+	goodbye  farewell
+	clock    func() time.Time
+	toDisk   func(dir string, m membership) error
 
 	mu      sync.Mutex
 	changed chan struct{} // closed at the next change of status
