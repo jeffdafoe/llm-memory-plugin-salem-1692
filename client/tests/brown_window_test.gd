@@ -13,6 +13,7 @@ const TESTS := [
     "_test_one_look_of_the_buttons",
     "_test_a_press_beside_it",
     "_test_escape_stays_in_the_window",
+    "_test_under_another_window",
     "_test_the_keyboard_comes_back",
     "_test_on_every_screen",
     "_test_the_sheet_gets_smaller_again",
@@ -89,11 +90,14 @@ func _escape(pressed := true) -> void:
     root.push_input(key)
 
 
-func _press_beside(window: CanvasLayer) -> void:
-    var press := InputEventMouseButton.new()
-    press.button_index = MOUSE_BUTTON_LEFT
-    press.pressed = true
-    window._on_backdrop_input(press)
+func _click(at: Vector2) -> void:
+    for down in [true, false]:
+        var press := InputEventMouseButton.new()
+        press.button_index = MOUSE_BUTTON_LEFT
+        press.pressed = down
+        press.position = at
+        press.global_position = at
+        root.push_input(press)
 
 
 # --- the tests ---
@@ -139,6 +143,9 @@ func _test_one_look_of_the_buttons() -> void:
 
 
 func _test_a_press_beside_it() -> void:
+    var was: Vector2i = root.size
+    root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+    root.size = Vector2i(1280, 720)
     var windows := _windows()
     for name in windows:
         var window: CanvasLayer = windows[name][0]
@@ -146,11 +153,16 @@ func _test_a_press_beside_it() -> void:
         window.opened.connect(func(): log.append("opened"))
         window.closed.connect(func(): log.append("closed"))
         windows[name][1].call()
-        _press_beside(window)
+        for i in 6:
+            await process_frame
+        _click(window.sheet.get_global_rect().position + Vector2(4, 40))
+        _check("%s: a press on it does not" % name, window.is_open(), true)
+        _click(window.sheet.get_global_rect().position - Vector2(10, 10))
         _check("%s: a press beside it closes it" % name, [window.is_open(), log], [false, ["opened", "closed"]])
         window.close()
         _check("%s: closed once" % name, log.size(), 2)
     _free(windows)
+    root.size = was
     _done()
 
 
@@ -167,12 +179,42 @@ func _test_escape_stays_in_the_window() -> void:
         _escape()
         _check("%s: the next press is for the others" % name, root.is_input_handled(), false)
         _escape(false)
-        window.on_screen = func() -> bool: return false
+    _free(windows)
+    _done()
+
+
+## The Pay box is of a higher layer, the mending of the same one and later in the tree. Both
+## take Escape only after _input, so a popup under them has to leave it.
+func _test_under_another_window() -> void:
+    var windows := _windows()
+    var pay: CanvasLayer = load("res://scripts/pay_panel.gd").new()
+    pay.send_hook = func(_route, _body): pass
+    var mending: CanvasLayer = load("res://scripts/repair_panel.gd").new()
+    var over := {"the Pay box": [pay, pay.open],
+        "mending": [mending, func(): mending.show_offer({"object_id": "x", "site_kind": "road", "form": "fence", "steps": 3, "chest_can_pay": true})]}
+    for other in over:
+        root.add_child(over[other][0])
+        over[other][0].add_to_group("modal_windows")
+    for name in windows:
+        var window: CanvasLayer = windows[name][0]
+        for other in over:
+            windows[name][1].call()
+            over[other][1].call()
+            _escape()
+            _check("%s under %s: Escape closes the upper one" % [name, other], [window.is_open(), over[other][0].is_open()], [true, false])
+            _escape(false)
+            _escape()
+            _check("%s: then this one" % name, window.is_open(), false)
+            _escape(false)
+        pay.open()
+        pay._show_page(pay.Page.GIVE)
+        pay.give_for_field.grab_focus()
         windows[name][1].call()
-        _escape()
-        _check("%s: under another window it leaves the key alone" % name, [window.is_open(), root.is_input_handled()], [true, false])
-        _escape(false)
+        _check("%s: it leaves the keyboard to the window above it" % name, pay.give_for_field.has_focus(), true)
         window.close()
+        pay.close()
+    for other in over:
+        over[other][0].free()
     _free(windows)
     _done()
 
@@ -233,6 +275,13 @@ func _test_on_every_screen() -> void:
                 if button.is_visible_in_tree():
                     _check("%s, %s: on the sheet, and as high as a finger" % [what, button.text],
                         [sheet.encloses(button.get_global_rect()), button.size.y >= PeriodTheme.TAP_H], [true, true])
+            # Turned while it is open.
+            var turned := Vector2(screen[3].y, screen[3].x)
+            root.size = turned
+            for i in 6:
+                await process_frame
+            _check("%s, turned: on the screen" % what, [window.is_open(), Rect2(Vector2.ZERO, turned).encloses(window.sheet.get_global_rect())], [true, true])
+            root.size = screen[3]
             window.close()
         _free(windows)
     guard._touch_text = false
@@ -278,5 +327,10 @@ func _test_feeding_is_told_on_a_yes_only() -> void:
     _check("feed her: closes, then tells whom", log, ["closed", "closed", "cow"])
     buttons[0].pressed.emit()
     _check("closed: a stray press feeds nobody", log.size(), 3)
+    # Asked about another one in the moment it closes.
+    feed.closed.connect(func(): feed.open("goat", "Goat 1", "sage"), CONNECT_ONE_SHOT)
+    feed.open("cow", "Cow 2", "sage")
+    buttons[0].pressed.emit()
+    _check("the yes is for the one it was asked about", log.back(), "cow")
     _free(windows)
     _done()

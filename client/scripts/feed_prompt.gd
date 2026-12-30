@@ -42,5 +42,6 @@ static func prompt_text(animal_name: String, feed_label: String) -> String:
 func _on_yes() -> void:
     if not visible:
         return
+    var id := _animal_id
     close()
-    accepted.emit(_animal_id)
+    accepted.emit(id)

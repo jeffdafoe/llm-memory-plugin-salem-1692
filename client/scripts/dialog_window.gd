@@ -10,12 +10,13 @@ extends CanvasLayer
 signal opened
 signal closed
 
+## Every window over the village, also those that are not built on this file: main.gd puts
+## them in. Two can be open at a time, as the Pay box and a door can open by themselves.
+const MODALS := "modal_windows"
+
 const SCREEN_MARGIN := 12.0
 ## A finger's height upright, where a design px is smaller.
 const UPRIGHT_TAP := 80.0
-
-## Can the player see this window now? For one that another window may lie over.
-var on_screen: Callable = func() -> bool: return true
 
 ## The room between the things on the sheet, in px. A window can set it before super() in
 ## its _ready.
@@ -34,6 +35,7 @@ var _escape_held := false
 
 func _ready() -> void:
     layer = 4
+    add_to_group(MODALS)
     _build_ui()
     visible = false
     get_viewport().size_changed.connect(_on_resized)
@@ -111,9 +113,10 @@ func _come_up() -> void:
         return
     visible = true
     # Else what the player types goes, unseen, into the talk box under the window.
-    _typing_in = get_viewport().gui_get_focus_owner()
-    if _typing_in != null:
-        _typing_in.release_focus()
+    if not _covered():
+        _typing_in = get_viewport().gui_get_focus_owner()
+        if _typing_in != null:
+            _typing_in.release_focus()
     opened.emit()
 
 
@@ -138,14 +141,19 @@ func is_open() -> bool:
     return visible
 
 
+## Another window lies over this one: the keys are for that.
+func _covered() -> bool:
+    return get_tree().get_nodes_in_group(MODALS).any(func(other: CanvasLayer) -> bool:
+        return other != self and other.visible and (other.layer > layer or (other.layer == layer and other.is_greater_than(self))))
+
+
 ## _input, not _unhandled_input: a stall's window under this one closes on Escape
 ## too, and would be asked first.
 func _input(event: InputEvent) -> void:
     if not event is InputEventKey or event.keycode != KEY_ESCAPE:
         return
     if event.pressed and not event.echo:
-        # Not when another window lies over this one: then it is meant for that.
-        _escape_held = visible and on_screen.call()
+        _escape_held = visible and not _covered()
     # The rest of a press that began here stays here, though it closed the window.
     if not _escape_held:
         return
