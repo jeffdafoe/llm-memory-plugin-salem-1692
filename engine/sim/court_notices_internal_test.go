@@ -2,6 +2,7 @@ package sim
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -124,6 +125,45 @@ func TestCourtNoticeLines_RulingStandsThreeDays(t *testing.T) {
 	}
 	if got := CourtNoticeLines(w, ruled.AddDate(0, 0, CourtRulingNoticeDays)); len(got) != 0 {
 		t.Fatalf("at the window's end: %q, want nothing", got)
+	}
+}
+
+// TestCourtTickerLines_RulingRunsOneDay — LLM-1671: the ticker drops a ruling after a
+// day, while the boards and the snapshot (which the prompts read) still have it. A
+// hearing that waits stays on the ticker.
+func TestCourtTickerLines_RulingRunsOneDay(t *testing.T) {
+	w, _ := courtWorld()
+	c := fileCase(t, w, "gideon", []string{"Josiah Thorne"}, courtMorning, false)
+	ruled := courtMorning.Add(3 * time.Hour)
+	ruleCase(t, w, c.ID, CourtRuling{Result: CourtResultNoCase, Words: "w"}, ruled)
+	waiting := fileCase(t, w, "gideon", []string{"Lewis Walker"}, ruled.Add(time.Hour), false)
+
+	for _, tc := range []struct {
+		name string
+		at   time.Time
+		want []CourtCaseID
+	}{
+		{"just inside the day", ruled.Add(24*time.Hour - time.Second), []CourtCaseID{waiting.ID, c.ID}},
+		{"at the end of the day", ruled.Add(24 * time.Hour), []CourtCaseID{waiting.ID}},
+		{"just after the day", ruled.Add(24*time.Hour + time.Second), []CourtCaseID{waiting.ID}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := &Snapshot{PublishedAt: tc.at, CourtSittingTime: "12:00"}
+			snap.CourtDocket, _, snap.CourtRecentRulings = courtDocketForSnapshot(w, tc.at)
+			var got []CourtCaseID
+			for _, line := range CourtTickerLines(snap) {
+				got = append(got, line.CaseID)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("ticker cases = %v, want %v", got, tc.want)
+			}
+			if len(snap.CourtRecentRulings) != 1 || snap.CourtRecentRulings[0].Case.ID != c.ID {
+				t.Errorf("recent rulings = %+v, want the ruling", snap.CourtRecentRulings)
+			}
+			if board := strings.Join(CourtNoticeLines(w, tc.at), "\n"); !strings.Contains(board, "ruled on the matter concerning Josiah Thorne") {
+				t.Errorf("the boards lost the ruling: %q", board)
+			}
+		})
 	}
 }
 

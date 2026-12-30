@@ -11,8 +11,9 @@ import (
 // A pending case posts a neutral hearing notice — the parties and the sitting,
 // never the complaint, which can name a suspect before the court has read
 // anything. A ruling posts a short form of the outcome in the engine's words for
-// CourtRulingNoticeDays; the magistrate's own words stay with the parties (they
-// address them directly and run past a board line).
+// CourtRulingNoticeDays (on the ticker for CourtRulingTickerTime); the
+// magistrate's own words stay with the parties (they address them directly and run
+// past a board line).
 //
 // Like the public-works lines, these are DERIVED from World.CourtCases, so they
 // come back after a restart. Filing and ruling resync at once; the court runner
@@ -63,7 +64,8 @@ func CourtNoticeLines(w *World, now time.Time) []string {
 }
 
 // courtRulingStands reports whether a ruled case is still inside the notice
-// window — on the boards, the ticker, and the parties' standing line.
+// window — on the boards and in the parties' standing line. The ticker's is
+// shorter (CourtRulingTickerTime).
 func courtRulingStands(c *CourtCase, now time.Time) bool {
 	return c != nil && c.Status == CourtCaseStatusRuled && c.RuledAt.After(now.AddDate(0, 0, -CourtRulingNoticeDays))
 }
@@ -129,9 +131,18 @@ type CourtTickerLine struct {
 // bring a grievance would have them look for one.
 const courtFloorTickerText = " When he has ruled, he hears what anyone would bring him."
 
+// CourtRulingTickerTime is how long a ruling runs on the ticker (LLM-1671). It is
+// shorter than CourtRulingNoticeDays: the ticker shows every notice in one scroll, so
+// the rulings of three days crowd it.
+const CourtRulingTickerTime = 24 * time.Hour
+
 // CourtTickerLines lists the court notices as one ticker line each: the hearing
-// notice's first line, or the whole ruling. Pure over the snapshot, whose docket
-// and recent rulings are already ordered and windowed (courtDocketForSnapshot).
+// notice's first line, or the whole ruling while its CourtRulingTickerTime lasts.
+// Pure over the snapshot: its docket and recent rulings are already ordered
+// (courtDocketForSnapshot), and PublishedAt is the clock.
+//
+// Nothing tells the client that a ruling's time here is over, because the boards do not
+// change then. The line goes at the client's next read of the world.
 func CourtTickerLines(s *Snapshot) []CourtTickerLine {
 	var out []CourtTickerLine
 	var told time.Time // the court whose floor was told of last; the docket is in order of time
@@ -144,6 +155,9 @@ func CourtTickerLines(s *Snapshot) []CourtTickerLine {
 		out = append(out, line)
 	}
 	for _, r := range s.CourtRecentRulings {
+		if !r.Case.RuledAt.After(s.PublishedAt.Add(-CourtRulingTickerTime)) {
+			continue
+		}
 		lines := courtRulingNoticeLines(r.Case, s.CourtLive)
 		out = append(out, CourtTickerLine{CaseID: r.Case.ID, Text: lines[0] + " " + lines[1]})
 	}
