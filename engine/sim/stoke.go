@@ -48,7 +48,7 @@ func StartStoke(actorID ActorID) Command {
 			// Resolve the hearth the actor may stoke — the same resolver and
 			// order the perception cue advertises from, so tool and command
 			// can't diverge on who may stoke or which fire.
-			hearth, _ := HearthToStoke(w.VillageObjects, w.LaborLedger, actorID)
+			hearth, tie := HearthToTend(w.VillageObjects, w.LaborLedger, townHearthID(w), actorID, actor.WorkStructureID, ActorIsConstable(actor))
 			if hearth == nil {
 				return nil, errors.New("there's no hearth of yours to tend here.")
 			}
@@ -64,16 +64,24 @@ func StartStoke(actorID ActorID) Command {
 			if wood <= 0 {
 				wood = DefaultStokeWoodPerStoke
 			}
-			if actor.Inventory[FirewoodItemKind] < wood {
+			if tie == HearthTown {
+				// The town's wood (town_wood.go). It leaves the pile when the feeding ends:
+				// the window is not saved, and four bundles are too many to lose to a restart.
+				if wood = townFireBundlesNow(w, actor, hearth, now); wood <= 0 {
+					return nil, errors.New("the town's woodpile by the door is bare. The fire must wait until wood is brought.")
+				}
+			} else if actor.Inventory[FirewoodItemKind] < wood {
 				return nil, fmt.Errorf(
 					"feeding the fire takes %d firewood but you have %d — you'll need more first.",
 					wood, actor.Inventory[FirewoodItemKind],
 				)
 			}
 			// Consume the firewood up front (delete-on-zero inventory invariant).
-			actor.Inventory[FirewoodItemKind] -= wood
-			if actor.Inventory[FirewoodItemKind] == 0 {
-				actor.removeStock(FirewoodItemKind)
+			if tie != HearthTown {
+				actor.Inventory[FirewoodItemKind] -= wood
+				if actor.Inventory[FirewoodItemKind] == 0 {
+					actor.removeStock(FirewoodItemKind)
+				}
 			}
 			duration := time.Duration(w.Settings.StokeDurationSeconds) * time.Second
 			if duration <= 0 {
@@ -85,6 +93,7 @@ func StartStoke(actorID ActorID) Command {
 				StartedAt: now,
 				Until:     now.Add(duration),
 				Qty:       wood, // sticks consumed — completion extends the fire by this many
+				TownWood:  tie == HearthTown,
 			}
 			w.emit(&SourceActivityStarted{
 				ActorID:  actorID,

@@ -1,0 +1,23 @@
+# Your turn
+
+## Since your last turn
+1. You are put in mind of the town's fire in the Meeting House — it is burning low, if it burns at all.
+
+
+## You
+Coins in your purse: 15.
+
+## Around you
+You are inside the Meeting House, your workplace, with no one else here to hear you speak.
+It is morning in the village.
+It is about 8 in the morning.
+
+You're at your workplace.
+
+It is your working hours and you are at your post — stay and look after your work; you close at 6 in the evening.
+
+## The town's fire
+The fire in the Meeting House has burned down to embers. Folk come in here on the town's business, and the fire is yours to keep in. The town's own firewood is stacked by the door — use the stoke tool now to build the fire up (it takes a moment, and none of your own wood).
+## The magistrates
+Matters you cannot settle yourself — a theft, a debt in dispute, a wrong one villager lays at another's door — go before the magistrates in Salem Town. They sit each day at noon, read what passed in the village, and send word of their ruling to everyone the matter concerns; their ruling ends it. You may bring up to 2 new matters a day with bring_before_magistrates, naming the villagers concerned and saying what the matter is.
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

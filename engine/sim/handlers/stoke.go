@@ -36,6 +36,10 @@ const stokeDescription = "Feed the hearth fire here with firewood from your pack
 	"you tend the fire for a moment (stay put until it's done) and it uses firewood you carry. " +
 	"A burning fire warms the room and everyone in it."
 
+// townStokeDescription takes its place for the constable at the town's fire (LLM-1580).
+const townStokeDescription = "Feed the hearth fire here with the town's firewood from the pile by the door. This is a short job: " +
+	"you tend the fire for a moment (stay put until it's done). A burning fire warms the room and everyone in it."
+
 // DecodeStokeArgs parses the raw tool-call arguments. stoke takes no args, so
 // this accepts an empty payload or a bare "{}" and rejects anything else.
 func DecodeStokeArgs(raw json.RawMessage) (any, error) {

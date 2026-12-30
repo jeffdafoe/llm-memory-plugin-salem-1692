@@ -8659,7 +8659,8 @@ func TestGoldensHearthCookingLineOnlyForHearthCooks(t *testing.T) {
 // the calm-sky gate on the stoke cue (which also gates the stoke tool): a scenario
 // that builds it has a storm overhead, someone cold in the room, or a boosted
 // batch on at the hearth. Cold builds only under a storm, so outside those three
-// a low fire costs nothing and asking for wood is pure spend.
+// a low fire costs nothing and asking for wood is pure spend. The town's own fire is
+// the exception (LLM-1580): on a winter day its constable keeps it in for whoever comes.
 func TestGoldensStokeCueOnlyWhenTheFireHasWork(t *testing.T) {
 	checked := 0
 	for _, sc := range perceptionScenarios {
@@ -8676,6 +8677,9 @@ func TestGoldensStokeCueOnlyWhenTheFireHasWork(t *testing.T) {
 			continue
 		}
 		if hearth, _ := sim.HearthToStoke(snap.VillageObjects, snap.LaborLedger, actorID); hearth != nil && hearthBatchOn(snap, hearth) {
+			continue
+		}
+		if subject != nil && subject.WorkStructureID != "" && sim.VillageObjectID(subject.WorkStructureID) == snap.TownHearth && isConstableSnapshot(subject) && townFireWanted(snap, subject, snap.VillageObjects[snap.TownHearth]) {
 			continue
 		}
 		t.Errorf("scenario %q builds the stoke cue under a calm sky with nobody cold and no boosted batch on", sc.name)

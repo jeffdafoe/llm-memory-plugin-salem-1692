@@ -303,6 +303,7 @@ func AdjustCold(elapsedMinutes int) Command {
 						}, now)
 					}
 				}
+				wakeForTownFire(w, a, storm, now) // LLM-1580
 			}
 			for a, text := range told {
 				tellPlayerCold(w, a, text, now)

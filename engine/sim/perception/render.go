@@ -1683,6 +1683,9 @@ func renderInFlightSourceActivity(v InFlightSourceActivityView) string {
 		tail = "if you walk off now the work is unfinished and must be started again"
 	case sim.SourceActivityStoke:
 		tail = "if you walk off now the wood is wasted and the fire stays low"
+		if v.TownFire {
+			tail = "if you walk off now the fire stays low"
+		}
 	case sim.SourceActivityBake:
 		// LLM-454: the evening bake is a SHARED, sociable occupation, so its standing
 		// line invites the one housemate reply the reactor deliberately ticks a baker
@@ -5873,6 +5876,14 @@ func renderWarrantLine(n int, w sim.WarrantMeta, nameOf func(sim.ActorID) string
 		// this is the wake-from-anywhere nudge to go see to the fire. Diegetic, not
 		// imperative past the pointing — the scene is the argument.
 		place := placeNameOf(string(r.HearthID))
+		if r.Town {
+			// LLM-1580. He sat beside it when he was woken, and may have gone out since: beside
+			// it "## The town's fire" has the rest.
+			if place == "" {
+				place = "Meeting House"
+			}
+			return fmt.Sprintf("%d. You are put in mind of the town's fire in %s — it is burning low, if it burns at all.\n", n, sim.WithDefiniteArticle(place)), false
+		}
 		if place == "" {
 			place = "place"
 		}

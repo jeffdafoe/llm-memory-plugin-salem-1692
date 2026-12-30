@@ -353,7 +353,8 @@ const craftToolName = "produce"
 const repairToolName = "repair"
 
 // stokeToolName — the hearth keeper's "feed the fire" tool (LLM-412).
-// Advertised ONLY when the hearth cue is present (payload.Hearth non-nil),
+// Advertised ONLY when the hearth cue is present (payload.Hearth non-nil; for the
+// town's fire also only while the town has wood, HearthView.OffersStoke),
 // which itself fires only when the actor is responsible for the hearth
 // (owner, or Working a hired job for its owner), stands inside its structure,
 // and the fire is out or low. Deliberately NOT in laborAbandonTools: a hired
@@ -559,7 +560,7 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 	// service_equipment (LLM-1092): the wright inside a business whose owner paid
 	// him for the equipment work, stone in hand — the rounds cue's start line.
 	offerServiceEquipment := payload.WrightRounds.StartsEquipment()
-	offerStoke := payload.Hearth != nil
+	offerStoke := payload.Hearth.OffersStoke()
 	offerBake := payload.BakeChoice != nil
 	offerPlaceWard := payload.WardPlace != nil
 	offerTurnIn := payload.TurnInChoice != nil
@@ -749,8 +750,13 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 		// fire out/low) — the same signal the cue renders from, so tool and cue
 		// can't drift. Like repair, NOT gated on carrying enough firewood: the cue
 		// steers buy-then-stoke when short, and sim.StartStoke errors helpfully.
-		if spec.Name == stokeToolName && !offerStoke {
-			continue
+		if spec.Name == stokeToolName {
+			if !offerStoke {
+				continue
+			}
+			if payload.Hearth.Town {
+				spec.Description = townStokeDescription // spec is a copy
+			}
 		}
 		// bake consumer (LLM-454): advertise only in the evening-at-home bake
 		// situation (payload.BakeChoice non-nil), the same signal the bake cue renders

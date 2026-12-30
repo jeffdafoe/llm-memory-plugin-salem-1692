@@ -36,6 +36,7 @@ type WorldEnvironment struct {
 	LastRotationAt          time.Time       // last daily asset rotation (UTC). Durable — persisted in world_state.last_rotation_at.
 	LastNeedsTickAt         time.Time       // last hourly needs increment (UTC, hour-truncated). Durable — persisted in world_state.last_needs_tick_at.
 	TownChest               int             // coin the estate rate (LLM-652) has taken out of purses and not yet spent back. Durable — persisted in world_state.town_chest_coins: the coin has left the purses, so losing it on restart would destroy it.
+	TownWood                int             // bundles of firewood on the town's pile by the Meeting House (LLM-1580, town_wood.go). Durable — persisted in world_state.town_wood: the chest has paid for them.
 	InputShortages          []InputShortage // standing input shortages the daily sweep found (LLM-656), sorted by (keeper, item). Durable — persisted in world_state.input_shortages: the peddler threshold is counted in game-days and the village restarts several times a day, so an in-memory count would rarely reach it.
 	LastWellRepairAt        time.Time       // when a broken well was last mended (damage.go), the min-gap anchor for the next well break; zero = none yet. Transient — restart-lossy by design: losing it only lets the next break come a little sooner.
 	LastBusinessRepairAt    time.Time       // the same anchor for business damage (LLM-675), kept apart so a well repair never holds off a shop break or the reverse. Transient.
@@ -291,6 +292,10 @@ type WorldSettings struct {
 	HearthLowMinutes         int
 	StokeWoodPerStoke        int
 	StokeDurationSeconds     int
+	// The town's firewood (LLM-1580; town_wood.go): with TownWoodLow bundles left or fewer
+	// the town buys up to TownWoodFull. 0 for the second: it buys none.
+	TownWoodLow  int
+	TownWoodFull int
 
 	// LanternCandleMinutes is how long one tallow candle burns in a lit horn
 	// lantern (LLM-846; lantern.go). 0 or less keeps the default.
@@ -1598,6 +1603,10 @@ type World struct {
 	// nil-readable as empty (lazy-allocated on first stamp). World-goroutine-only;
 	// restart-loss is desirable — same boot-catch-up posture as RouteBoundaryStamps.
 	ConstableRoundsStamps map[ActorID]time.Time
+
+	// townHearthWokeAt is when the constable was last woken for the town's low fire
+	// (wakeForTownFire). In memory: after a restart he is woken once more.
+	townHearthWokeAt time.Time
 
 	// NoticeboardContent stores per-board authored prose — what the
 	// town crier reads on arrival, what NPCs loitering at the board
@@ -3033,6 +3042,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		StallDegradedProducePct:       w.Settings.StallDegradedProducePct,
 		HearthLowMinutes:              w.Settings.HearthLowMinutes,
 		StokeWoodPerStoke:             w.Settings.StokeWoodPerStoke,
+		TownHearth:                    townHearthID(w),
 		GarmentThreadbareFractionX100: w.Settings.GarmentThreadbareFractionX100,
 		ColdFrostPerMinuteX100:        w.Settings.ColdFrostPerMinuteX100,
 		ColdStormIndoorsPerMinuteX100: w.Settings.ColdStormIndoorsPerMinuteX100,

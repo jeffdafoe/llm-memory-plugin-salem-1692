@@ -31,6 +31,7 @@ const (
 	NoticeKindOrderErrandFailed   NoticeKind = "order_errand_failed"   // the maker's messenger came back with nothing done (LLM-1362)
 	NoticeKindOrderBrought        NoticeKind = "order_brought"         // a messenger handed a paid order over (LLM-1362)
 	NoticeKindCartLoadBrought     NoticeKind = "cart_load_brought"     // the ox cart brought a load that was paid for (LLM-1578)
+	NoticeKindTownBoughtWood      NoticeKind = "town_bought_wood"      // the town bought firewood off the yard (LLM-1580)
 	NoticeKindSignGone            NoticeKind = "sign_gone"             // the sign that he was walking to was taken away (LLM-1545)
 	NoticeKindJourneyOff          NoticeKind = "journey_off"           // his journey to another village did not come about (LLM-1551)
 	NoticeKindOperatorNews        NoticeKind = "operator_news"         // an operator told the villager a fact (umbilical /nudge, LLM-1398)
@@ -50,6 +51,7 @@ var noticeKinds = []NoticeData{
 	OrderErrandFailedChange{},
 	OrderBroughtChange{},
 	CartLoadBroughtChange{},
+	TownBoughtWoodChange{},
 	SignGoneChange{},
 	JourneyOffChange{},
 	OperatorNewsChange{},

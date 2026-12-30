@@ -373,6 +373,7 @@ func renderCoatSellers(b *strings.Builder, v *ColdSelfView) {
 // hearth where you're working" framing, mirroring StallRepairView.Hired.
 type HearthView struct {
 	Hired         bool
+	Town          bool   // the town's fire, and he is its constable; WoodHeld is the town's pile (LLM-1580)
 	Out           bool   // the fire is fully out (vs down to embers)
 	Storm         bool   // a storm is overhead — the wording presses harder
 	OccupantsCold bool   // someone co-present in the structure is feeling the cold — the red escalation
@@ -393,7 +394,8 @@ func buildHearth(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSn
 	if actorMidSourceActivity(actorSnap) {
 		return nil // mid a source-activity window — a fresh stoke bounces "already busy ... before tending the fire"
 	}
-	hearth, hired := sim.HearthToStoke(snap.VillageObjects, snap.LaborLedger, actorID)
+	hearth, tie := sim.HearthToTend(snap.VillageObjects, snap.LaborLedger, snap.TownHearth, actorID, actorSnap.WorkStructureID, isConstableSnapshot(actorSnap))
+	hired, town := tie == sim.HearthHired, tie == sim.HearthTown
 	if hearth == nil {
 		return nil
 	}
@@ -411,7 +413,8 @@ func buildHearth(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSn
 	// Tavern burned some thirty sticks a week for a bread bonus it rarely used.
 	storm := snap.Environment.Weather == sim.WeatherStorm
 	occupantsCold := structureOccupantsCold(snap, actorID, actorSnap.InsideStructureID)
-	if !storm && !occupantsCold && !actorFeelsCold(snap, actorSnap) && !hearthBatchOn(snap, hearth) {
+	// The town's fire is for whoever comes in, so on a winter day it is kept in anyway.
+	if !storm && !occupantsCold && !actorFeelsCold(snap, actorSnap) && !hearthBatchOn(snap, hearth) && !(town && townFireWanted(snap, actorSnap, hearth)) {
 		return nil
 	}
 	needed := snap.StokeWoodPerStoke
@@ -419,8 +422,12 @@ func buildHearth(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSn
 		needed = sim.DefaultStokeWoodPerStoke
 	}
 	held := actorSnap.Inventory[sim.FirewoodItemKind]
+	if town {
+		needed, held = 1, snap.Environment.TownWood
+	}
 	view := &HearthView{
 		Hired:         hired,
+		Town:          town,
 		Out:           !sim.HearthLit(hearth, now),
 		Storm:         storm,
 		OccupantsCold: occupantsCold,
@@ -432,11 +439,28 @@ func buildHearth(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSn
 	// Short of wood: resolve the firewood supplier(s) so the cue names a concrete
 	// destination (the LLM-274 lesson), owner only — a hired hand can't leave the
 	// job to shop, same carve-out as the repair cue's NailVendors.
-	if !view.HasEnoughWood && !hired {
+	if !view.HasEnoughWood && !hired && !town {
 		view.WoodVendors, _ = findItemVendors(snap, actorID, actorSnap, sim.FirewoodItemKind)
 		view.Conserve = merchantConserve(snap, actorID, actorSnap).Active
 	}
 	return view
+}
+
+// townFireWanted is sim.TownFireWanted for the constable of a snapshot.
+func townFireWanted(snap *sim.Snapshot, a *sim.ActorSnapshot, hearth *sim.VillageObject) bool {
+	start, end, ok := sim.ShiftWindowBounds(snap, a)
+	if !ok || snap.LocalMinuteOfDay == nil {
+		return false
+	}
+	month, _ := snap.VillageMonthDay()
+	return sim.TownFireWanted(month, start, end, *snap.LocalMinuteOfDay, sim.HearthRemaining(hearth, snap.PublishedAt))
+}
+
+// OffersStoke reports whether the fire can be fed now, which is when the tool is offered.
+// Somebody short of wood of his own is told by the tool what is missing; the constable has
+// nothing to fetch when the town's pile is bare.
+func (v *HearthView) OffersStoke() bool {
+	return v != nil && (!v.Town || v.HasEnoughWood)
 }
 
 // structureOccupantsCold reports whether any OTHER actor standing inside the
@@ -511,7 +535,7 @@ func boostedBatchOn(snap *sim.Snapshot, a *sim.ActorSnapshot, structureID sim.St
 // progression — a hired hand never gets the buy steer, wood in hand stokes now,
 // and conserve holds off buying.
 func (v *HearthView) HasWalkToSupplier() bool {
-	if v == nil || v.Hired || v.HasEnoughWood || v.Conserve {
+	if v == nil || v.Hired || v.Town || v.HasEnoughWood || v.Conserve {
 		return false
 	}
 	return len(v.WoodVendors) > 0
@@ -527,6 +551,10 @@ func renderHearth(b *strings.Builder, v *HearthView) {
 	}
 	if v.Hired {
 		renderHiredHearth(b, v, name)
+		return
+	}
+	if v.Town {
+		renderTownHearth(b, v, sim.WithDefiniteArticle(name))
 		return
 	}
 	b.WriteString("## Your hearth\n")
@@ -545,6 +573,31 @@ func renderHiredHearth(b *strings.Builder, v *HearthView, name string) {
 	} else {
 		fmt.Fprintf(b, "Feeding it takes %d firewood and you have %d — you'd need more first.\n", v.WoodNeeded, v.WoodHeld)
 	}
+}
+
+// renderTownHearth is the fire in the Meeting House as its constable reads it: whose wood it
+// is, where it lies, and that feeding it is his to do. With a bare pile it says that there
+// is nothing to do, so that he does not go and buy wood out of his own purse.
+func renderTownHearth(b *strings.Builder, v *HearthView, place string) {
+	b.WriteString("## The town's fire\n")
+	switch {
+	case v.Out && v.Storm:
+		fmt.Fprintf(b, "The hearth in %s is cold and dark, and the storm outside is pressing its chill into the room. ", place)
+	case v.Out:
+		fmt.Fprintf(b, "The hearth in %s is cold. ", place)
+	case v.Storm:
+		fmt.Fprintf(b, "The fire in %s has burned down to embers, and the wind is finding its way under the door. ", place)
+	default:
+		fmt.Fprintf(b, "The fire in %s has burned down to embers. ", place)
+	}
+	if v.OccupantsCold {
+		b.WriteString("Folk in the room are feeling the cold. ")
+	}
+	if !v.HasEnoughWood {
+		b.WriteString("The town's woodpile by the door is bare, and the hearth must wait until wood is brought. The town sees to that; it is not yours to buy.\n")
+		return
+	}
+	b.WriteString("Folk come in here on the town's business, and the fire is yours to keep in. The town's own firewood is stacked by the door — use the stoke tool now to build the fire up (it takes a moment, and none of your own wood).\n")
 }
 
 // writeHearthScene writes the fire-state sentence for the place phrase

@@ -203,6 +203,9 @@ func StokeFireOn(obj *VillageObject, wood int, now time.Time, burnMinutesPerWood
 // event — matching StallRepairWarrantReason.
 type HearthLowWarrantReason struct {
 	HearthID VillageObjectID
+	// Town: it is the town's fire and he is the constable, on a winter day or in a storm
+	// (wakeForTownFire, LLM-1580).
+	Town bool
 }
 
 func (HearthLowWarrantReason) isWarrantReason()           {}
