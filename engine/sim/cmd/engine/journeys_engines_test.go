@@ -92,13 +92,7 @@ func TestAJourneyOfTwoEngines(t *testing.T) {
 	if !called.CalledHome || called.Trip == nil {
 		t.Errorf("%+v", called)
 	}
-	ask(beverly, func(w *sim.World) (bool, error) { // he is at the sign, unless his day had something else for him
-		if a, sign := w.Actors[guest], w.SignTo(salem.id, sim.TilePos{}); a != nil && sign != nil {
-			_, err := sim.SetActorPosition(guest, sim.TilePos{X: sign.Pos.Tile().X, Y: sign.Pos.Tile().Y + 1}, time.Now()).Fn(w)
-			return true, err
-		}
-		return true, nil
-	})
+	beverly.goesByTheSign(guest, salem.id)
 	salem.eventually("he is home", func(w *sim.World) bool { return w.Actors[who] != nil && w.AwayActors[who] == nil })
 	beverly.eventually("Beverly knows that he is home", func(w *sim.World) bool {
 		a := w.AwayActors[guest]

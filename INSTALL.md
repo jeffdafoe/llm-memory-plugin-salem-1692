@@ -93,6 +93,8 @@ It asks for the host name, and if the coordinator can also be worked over the we
 
 Give the host name to the other owners. An operator of a village gives it to the village: `POST /api/village/umbilical/coordinator/join` with `{"address": "world.example.com"}`. `GET /api/village/umbilical/coordinator` then shows a code, and the owner tells it to you.
 
+To leave a coordinator, an operator uses `POST /api/village/umbilical/coordinator/leave` with `{}`. Everybody who is in another village is called home first, and guests go home too. That takes some seconds, or about 20 minutes when another village does not answer. The road signs stay, and their roads are closed. At the same coordinator they open again. At another one the owner has to say of each sign that it is the same village.
+
 | To | Do this |
 |---|---|
 | See who asks to join | `sudo salem-coordinator requests`. Compare the code with the one that the owner reads. Anybody can ask, and can give any name. |

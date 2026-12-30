@@ -94,7 +94,7 @@ const (
 	// ConnectionOffline: there is a road, and the other village is not connected.
 	ConnectionOffline = "offline"
 	// ConnectionShut: there is a road, but one of the two villages is in no state for
-	// travelers. If it is ours, the link says why.
+	// travelers. If it is ours, the link says why. Also when the other one has left the coordinator.
 	ConnectionShut = "shut"
 	// ConnectionParted: the road was taken away at the coordinator, and signs do not bring
 	// it back.

@@ -174,7 +174,7 @@ var rowsOfLeaving = []struct {
 	{"L4b a player waits for his look when it begins", func(j *journeyTest) {
 		j.asPlayer()
 		j.noLooks = true
-		j.goes()
+		j.salem.must(sim.StartPlayerJourney(wendy, j.beverly.id, j.now))
 		j.settle()
 		j.is("away", "unknown")
 		j.beverly.leavesItsCoordinator()
@@ -182,6 +182,16 @@ var rowsOfLeaving = []struct {
 		j.pass(20*time.Second, 5*time.Second)
 		j.is("home", "unknown")
 		if end := j.ended(sim.EndRefused); end.Reason != sim.RefusedLeaving {
+			j.t.Errorf("%+v", end)
+		}
+	}},
+	{"L2 a player is a guest, and the host leaves", func(j *journeyTest) {
+		j.asPlayer()
+		j.arrives()
+		j.beverly.leavesItsCoordinator()
+		j.pass(6*time.Minute, 10*time.Second)
+		j.is("home", "left, settled")
+		if end := j.ended(sim.EndBack); !end.Fog {
 			j.t.Errorf("%+v", end)
 		}
 	}},

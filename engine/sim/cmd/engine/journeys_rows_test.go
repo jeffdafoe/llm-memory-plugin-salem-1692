@@ -1075,8 +1075,16 @@ func randomJourneys(j *journeyTest, seed uint64) {
 		j.check()
 	}
 	j.roads(true)
+	leaves := []*roadside{nil, j.salem, j.beverly}[seed%3] // it calls everybody home by itself (LLM-1638)
+	if leaves != nil {
+		j.each(func() { j.overdue = j.overdue || j.differs() }) // one who has no lease is home at once
+		leaves.leavesItsCoordinator()
+	}
 	for range 40 {
 		j.each(func() {
+			if leaves == j.salem {
+				return
+			}
 			if differs := j.differs(); j.atHome() == "away" && !j.callsHome() && differs {
 				j.overdue = true
 			}
@@ -1091,6 +1099,9 @@ func randomJourneys(j *journeyTest, seed uint64) {
 			j.t.Fatalf("seed %d: at the end %s is %q at home and %q in Beverly. %v", seed, j.traveler().DisplayName, j.atHome(), j.atHost(), counts)
 		}
 	})
+	if leaves != nil && !leaves.leaving.done {
+		j.t.Errorf("seed %d: %s does not know that everybody is home", seed, leaves.name)
+	}
 	if !j.overdue {
 		j.nothingLost()
 	}

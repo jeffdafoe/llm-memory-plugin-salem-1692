@@ -91,7 +91,8 @@ func (n *coordinatorNews) run(ctx context.Context) {
 		switch {
 		case view.told:
 			line, from, gone = waiting(view.requests), view.membership.Address, time.Time{}
-		case !n.link.InUse() || view.membership.Address != from: // it has left, or its connection was ended
+		case !n.link.InUse() || view.membership.State == villagelink.Leaving || view.membership.Address != from:
+			// It has left, or is about to, or its connection was ended.
 			line = nil
 		case len(line) > 0:
 			if gone.IsZero() {
