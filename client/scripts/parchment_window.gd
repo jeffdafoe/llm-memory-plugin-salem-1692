@@ -26,12 +26,12 @@ signal closed
 
 const Art := preload("res://scripts/attention_art.gd")
 const GameMenu := preload("res://scripts/game_menu.gd")
+const StampBox := preload("res://scripts/stamp_box.gd")
 const FONT := preload("res://assets/fonts/IMFellEnglish-Regular.ttf")
 const ITALIC := preload("res://assets/fonts/IMFellEnglish-Italic.ttf")
 const CAPS := preload("res://assets/fonts/IMFellGreatPrimerSC-Regular.ttf")
 
 const SHEET_ART := "/tilesets/parchment-ui/story-sheet.png"
-const BUTTON_ART := "/tilesets/parchment-ui/story-button.png"
 ## The roll at the top left and the torn edges of the sheet, in art px. They keep their
 ## size when it is stretched.
 const SHEET_MARGIN_LEFT := 78
@@ -62,7 +62,11 @@ const COLOR_RULE := Color(0.52, 0.38, 0.23)
 ## Where the art is not there yet.
 const COLOR_PAPER := Color(0.83, 0.72, 0.58)
 const COLOR_PAPER_EDGE := Color(0.45, 0.31, 0.17)
-const COLOR_BUTTON := Color(0.82, 0.67, 0.44)
+## The inks of the stamp that prints the buttons, for each state, and the words in it: the
+## paper that shows through.
+const INKS := {"normal": Color(0.20, 0.14, 0.07), "hover": Color(0.43, 0.10, 0.07),
+    "pressed": Color(0.09, 0.06, 0.03), "disabled": Color(0.20, 0.14, 0.07, 0.4)}
+const COLOR_IN_INK := Color(0.95, 0.88, 0.74)
 
 ## Can the player see this window now? main.gd says no for a hidden browser tab, or
 ## another window over this one.
@@ -94,7 +98,7 @@ var _root: Control = null
 var _column: VBoxContainer = null
 ## As wide as the cross, so that the title is in the middle.
 var _beside: Control = null
-## Every button made by _button, for the art and the size.
+## Every button made by _button, for the size.
 var _paper_buttons: Array[Button] = []
 var _font: Font = null
 var _italic: Font = null
@@ -255,7 +259,7 @@ func _head() -> void:
     head.add_child(close_button)
 
 
-## Every button on parchment is made here, and gets its look in _apply_art.
+## Every button on parchment is made here: a print of our carved stamp (stamp_box.gd).
 func _button(act: Callable, words := "") -> Button:
     var button := Button.new()
     button.text = words
@@ -264,8 +268,17 @@ func _button(act: Callable, words := "") -> Button:
     button.add_theme_font_override("font", _font)
     button.add_theme_font_size_override("font_size", _px(18))
     for state in ["font_color", "font_hover_color", "font_pressed_color"]:
-        button.add_theme_color_override(state, COLOR_INK)
-    button.add_theme_color_override("font_disabled_color", Color(COLOR_INK, 0.45))
+        button.add_theme_color_override(state, COLOR_IN_INK)
+    button.add_theme_color_override("font_disabled_color", Color(COLOR_IN_INK, 0.85))
+    # The stamp is much finer than the screen.
+    button.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+    for state in INKS:
+        var stamp := StampBox.new()
+        stamp.ink = INKS[state]
+        stamp.size = _px(100) / 100.0
+        stamp.content_margin_left = _px(17)
+        stamp.content_margin_right = _px(17)
+        button.add_theme_stylebox_override(state, stamp)
     button.pressed.connect(act)
     _paper_buttons.append(button)
     return button
@@ -616,7 +629,7 @@ func _fit_height() -> void:
 
 # --- the parchment ---
 
-## The parchment and the buttons, or plain stand-ins for a picture not here yet.
+## The parchment, or plain paper until it is here.
 func _apply_art() -> void:
     var paper := _texture(SHEET_ART)
     var box: StyleBox = null
@@ -639,31 +652,6 @@ func _apply_art() -> void:
     box.content_margin_right = pads.z
     box.content_margin_bottom = pads.w
     sheet.add_theme_stylebox_override("panel", box)
-
-    var tab := _texture(BUTTON_ART)
-    var lights := {"normal": 1.0, "hover": 1.1, "pressed": 0.88, "disabled": 1.0}
-    for state in lights:
-        var light: float = lights[state]
-        var face: StyleBox = null
-        if tab != null:
-            var art := StyleBoxTexture.new()
-            art.texture = tab
-            art.texture_margin_left = 24
-            art.texture_margin_right = 24
-            art.texture_margin_top = 10
-            art.texture_margin_bottom = 10
-            art.modulate_color = Color(light, light, light, 0.5 if state == "disabled" else 1.0)
-            face = art
-        else:
-            var flat := StyleBoxFlat.new()
-            var fill: Color = COLOR_BUTTON
-            flat.bg_color = Color(fill.r * light, fill.g * light, fill.b * light, 0.5 if state == "disabled" else 1.0)
-            flat.border_color = COLOR_PAPER_EDGE
-            flat.set_border_width_all(1)
-            flat.set_corner_radius_all(4)
-            face = flat
-        for button in _paper_buttons:
-            button.add_theme_stylebox_override(state, face)
 
 
 ## A picture by its served path, null until it lands. All the windows share the pictures. The

@@ -245,7 +245,7 @@ func _test_art_and_stand_in() -> void:
     _check("art: the parchment sheet", st is StyleBoxTexture and st.texture == tex, true)
     _check("art: torn edges kept whole", st.texture_margin_left if st is StyleBoxTexture else -1.0, float(dressed.SHEET_MARGIN_LEFT))
     _check("art: the quill on Pin", dressed.pin_button.icon, tex)
-    _check("art: parchment buttons", dressed.pin_button.get_theme_stylebox("normal") is StyleBoxTexture, true)
+    _check("art: the buttons of the frame", dressed.pin_button.get_theme_stylebox("normal").get_script(), dressed.StampBox)
     dressed.free()
     _done()
 
