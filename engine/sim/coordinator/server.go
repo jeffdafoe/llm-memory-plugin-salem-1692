@@ -10,7 +10,8 @@
 //   - diary.go: what happened, and the numbers of each day.
 //   - messages.go: the last messages of each road.
 //   - questions.go, travelers.go: what it asks a village, and who is traveling.
-//   - umbilical_watch.go: the routes for the last three.
+//   - balance.go: what travelers carry in and out, and whether a village makes coins.
+//   - umbilical_watch.go: the routes for the last four.
 //   - wishes.go: the list of the villages, and the roads that their signs make.
 //   - maps.go, umbilical_maps.go: the last map of each village.
 //   - requests.go, reach.go: villages that ask to join, and whether a village is at its address.
@@ -189,6 +190,7 @@ func (s *Server) minute(ctx context.Context) {
 	h.askAll(ctx, askTravelers)
 	h.mu.Lock()
 	h.journeys() // or a difference would begin only when somebody looks
+	h.weigh()
 	h.endTexts(false)
 	h.forgetRequests(h.diary.now())
 	h.mu.Unlock()
@@ -204,6 +206,9 @@ func (s *Server) refresh(ctx context.Context) (string, error) {
 		if errors.As(err, &bad) {
 			s.hub.fence(websocket.StatusTryAgainLater, wire.Unavailable)
 		}
+		return "", err
+	}
+	if err := s.readBalances(ctx); err != nil {
 		return "", err
 	}
 	s.hub.install(t)

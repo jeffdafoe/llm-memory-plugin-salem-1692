@@ -88,6 +88,7 @@ const (
 	CannotSave   = "cannot_save"   // no save since its start, or the last ones failed
 	WorldStopped = "world_stopped" // its world does not run
 	Restored     = "restored"      // it went back in time, and somebody could be in two villages
+	MakesCoins   = "makes_coins"   // far more coins came out of it than went in, as its neighbors say
 )
 
 // Report is what a village says about itself: facts, which the coordinator judges. So a

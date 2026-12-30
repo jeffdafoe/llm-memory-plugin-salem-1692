@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -49,6 +50,9 @@ const usage = `usage:
   road part NAME NAME       take the road away; signs do not bring it back, only road join does
   history                   show the last 100 changes, and who made them
   events                    show the last 100 things that happened: connections, refusals, roads
+  balance                   show what travelers carried into each village and out of it
+  coins warn NUMBER         warn when so many more coins came out of a village than went in
+  coins shut NUMBER         shut its roads then; 0 is never, for both
   serve                     run the service
 `
 
@@ -71,7 +75,7 @@ func main() {
 
 func run(ctx context.Context, args []string, env func(string) string, out io.Writer) error {
 	// The number of words of each command, with its own name.
-	words := map[string]int{"requests": 1, "approve": 2, "refuse": 2, "own": 2, "list": 1, "serve": 1, "history": 1, "events": 1, "invite": 3, "rekey": 2, "revoke": 2, "address": 3, "road": 4}
+	words := map[string]int{"requests": 1, "approve": 2, "refuse": 2, "own": 2, "list": 1, "serve": 1, "history": 1, "events": 1, "invite": 3, "rekey": 2, "revoke": 2, "address": 3, "road": 4, "balance": 1, "coins": 3}
 	all := len(args) == 3 && args[0] == "approve" && args[1] == allKnown && args[2] == "--yes"
 	if !all && (len(args) == 0 || words[args[0]] != len(args)) {
 		fmt.Fprint(out, usage)
@@ -101,6 +105,8 @@ func run(ctx context.Context, args []string, env func(string) string, out io.Wri
 		return events(ctx, store, out)
 	case "requests":
 		return requests(ctx, store, "", out)
+	case "balance":
+		return balance(ctx, store, out)
 	}
 
 	// All others change something. sudo says who called it.
@@ -138,6 +144,19 @@ func run(ctx context.Context, args []string, env func(string) string, out io.Wri
 			stamp, err = store.SetOwn(ctx, args[1])
 		case "address":
 			stamp, err = store.SetAddress(ctx, args[1], args[2])
+		case "coins":
+			var n int64
+			if n, err = strconv.ParseInt(args[2], 10, 64); err != nil {
+				return "", fmt.Errorf("%q is not a number", args[2])
+			}
+			switch args[1] {
+			case "warn":
+				stamp, err = store.SetCoinLimits(ctx, &n, nil)
+			case "shut":
+				stamp, err = store.SetCoinLimits(ctx, nil, &n)
+			default:
+				err = fmt.Errorf("coins warn or coins shut, not %q", args[1])
+			}
 		case "road":
 			switch args[1] {
 			case "join":
@@ -251,6 +270,31 @@ func events(ctx context.Context, store *coordinator.Store, out io.Writer) error 
 		}, why)
 		fmt.Fprintf(w, "%s\t%s\t%d\t%s\t%s\t%s\n", e.At.Format(time.DateTime), e.LastAt.Format(time.DateTime), e.Times, e.What, who, why)
 	}
+	return w.Flush()
+}
+
+// balance prints what the neighbors of each village say. The service writes it once a minute.
+func balance(ctx context.Context, store *coordinator.Store, out io.Writer) error {
+	list, limits, err := store.Balances(ctx)
+	if err != nil {
+		return err
+	}
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "VILLAGE\tTOLD BY\tJOURNEYS\tCOINS IN\tCOINS OUT\tGOODS IN\tGOODS OUT\tNOTE")
+	line := func(name, by string, f coordinator.Flow, note string) {
+		fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%d\t%d\t%d\t%s\n", name, by, f.Trips, f.CoinsIn, f.CoinsOut, f.GoodsIn, f.GoodsOut, note)
+	}
+	for _, b := range list {
+		note := ""
+		if b.Warning != "" {
+			note = "many more coins came out than went in"
+		}
+		line(b.Name, "all", b.Flow, note)
+		for _, t := range b.By {
+			line("", t.Name, t.Flow, "")
+		}
+	}
+	fmt.Fprintf(w, "\nThe last 30 days. Limits, 0 is never: warn at %d coins, shut the roads at %d.\n", limits.Warn, limits.Shut)
 	return w.Flush()
 }
 

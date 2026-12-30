@@ -49,6 +49,9 @@ type limits struct {
 	// the last answer is still there while the next one comes. The service has 192 MB.
 	pieces, piecesBytes int
 	piecesTime          time.Duration
+	// trips is how many journeys of one village are remembered, so that each is counted once
+	// (balance.go). Its new ones are not counted when there are more.
+	trips int
 	// fault is how long two villages may not agree about a journey.
 	fault time.Duration
 	// villages is the time between two lists of the villages for one village.
@@ -85,7 +88,7 @@ var defaultLimits = limits{
 	write: 20 * time.Second, read: 30 * time.Second,
 	ping: 20 * time.Second, pong: 20 * time.Second, probe: 10 * time.Second,
 	every: time.Minute, answer: 5 * time.Second, diary: 5 * time.Second, fault: 5 * time.Minute,
-	pieces: 100, piecesBytes: 2 << 20, piecesTime: 30 * time.Second,
+	pieces: 100, piecesBytes: 2 << 20, piecesTime: 30 * time.Second, trips: 5000,
 	villages: 5 * time.Second, ownRequests: 5 * time.Second, decide: 15 * time.Second,
 	wishCost: 60, wishBurst: 600, wishWrite: 10 * time.Second, wishRetry: 10 * time.Second,
 	mapOld: 24 * time.Hour, mapOpen: 8 * time.Second, mapPause: 10 * time.Second, mapRetry: 10 * time.Minute, mapStore: 10 * time.Second,
@@ -114,6 +117,7 @@ type hub struct {
 	wishWake chan struct{}
 	mapping
 	requesting // see requests.go
+	balancing  // see balance.go
 }
 
 type village struct {
@@ -134,6 +138,7 @@ type village struct {
 	reach reach
 	wishing
 	mapped
+	weighing
 }
 
 type road struct {
@@ -197,7 +202,7 @@ type waitingMessage struct {
 }
 
 func newHub(l limits) *hub {
-	return &hub{limits: l, villages: map[int64]*village{}, roads: map[int64]*road{}, diary: newDiary(), wishWake: make(chan struct{}, 1), mapping: newMapping(), requesting: newRequesting()}
+	return &hub{limits: l, villages: map[int64]*village{}, roads: map[int64]*road{}, diary: newDiary(), wishWake: make(chan struct{}, 1), mapping: newMapping(), requesting: newRequesting(), balancing: newBalancing()}
 }
 
 // install brings the hub in line with the database.
@@ -261,10 +266,12 @@ func (h *hub) install(t Tables) {
 	h.roads = roads
 	h.installWishes(t)
 	h.installRequests(t)
+	h.coinLimits = t.CoinLimits
 	for _, v := range h.villages {
 		h.judge(v.link) // the other villages may be others now
 		h.settle(v)
 	}
+	h.weigh()
 }
 
 // judge asks again whether a connected village is sane, after a new report or when the

@@ -104,4 +104,31 @@ func TestAJourneyOfTwoEngines(t *testing.T) {
 		a := w.AwayActors[guest]
 		return a != nil && a.Away.Status == sim.AwayLeft && a.Away.Settled
 	})
+
+	// The coordinator has added up his journey, for each village by what the other one says
+	// (LLM-1640). He took 3 coins, and nobody knows what he did with them.
+	var seen struct{ Villages []coordinator.VillageBalance }
+	carried := func(village, by string) coordinator.Flow {
+		for _, v := range seen.Villages {
+			for _, told := range v.By {
+				if v.Name == village && told.Name == by {
+					return told.Flow
+				}
+			}
+		}
+		return coordinator.Flow{}
+	}
+	for late := time.Now().Add(linkPatience); ; time.Sleep(50 * time.Millisecond) {
+		two.look("/api/travelers", &struct{}{}) // it asks both villages
+		two.look("/api/balance", &seen)
+		if carried("Beverly", "Salem").Trips > 0 && carried("Salem", "Beverly").Trips > 0 {
+			break
+		}
+		if time.Now().After(late) {
+			t.Fatalf("the journey is not counted: %+v", seen)
+		}
+	}
+	if in, out := carried("Beverly", "Salem"), carried("Salem", "Beverly"); in.Trips != 1 || in.CoinsIn != 3 || out.Trips != 1 || out.CoinsOut != 3 {
+		t.Errorf("Beverly %+v, Salem %+v", in, out)
+	}
 }

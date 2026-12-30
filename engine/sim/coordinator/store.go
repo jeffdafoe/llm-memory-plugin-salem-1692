@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS history ( -- what was done, by whom
 	action  text NOT NULL,
 	about   text NOT NULL
 );
-CREATE INDEX IF NOT EXISTS history_at ON history (at);` + diarySchema + wishSchema + mapSchema + joinSchema
+CREATE INDEX IF NOT EXISTS history_at ON history (at);` + diarySchema + wishSchema + mapSchema + joinSchema + balanceSchema
 
 // The channels of PostgreSQL's NOTIFY. A command says "changed", and the service answers
 // "applied" when it works with the change. Both carry the stamp of the change.
@@ -109,6 +109,7 @@ type Tables struct {
 	Declined [][]byte // the hashes of the keys that were refused
 	// CodeSecret is what the codes of the requests are made with.
 	CodeSecret string
+	CoinLimits CoinLimits // see balance.go
 }
 
 // RefusedError is a change that the rules do not allow. Its text is for the person who
@@ -280,7 +281,7 @@ func (s *Store) Load(ctx context.Context) (Tables, error) {
 	var t Tables
 	err := s.locked(ctx, func(tx pgx.Tx, stamp string) error {
 		t = Tables{Stamp: stamp}
-		if err := tx.QueryRow(ctx, `SELECT code_secret FROM state`).Scan(&t.CodeSecret); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT code_secret, coins_warn, coins_shut FROM state`).Scan(&t.CodeSecret, &t.CoinLimits.Warn, &t.CoinLimits.Shut); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT id, name, address, key_hash, coalesce(village_id::text, ''), key_before, revoked_at, own,

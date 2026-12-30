@@ -131,7 +131,7 @@ func TestCommands(t *testing.T) {
 	}
 
 	// Nobody asks to join here. What the requests do is in requests_test.go of the package.
-	for line, want := range map[string]string{"requests": "CODE", "approve --all-known": "--yes", "approve --all-known --yes": "Approved: 0", "own Salem": "Done"} {
+	for line, want := range map[string]string{"requests": "CODE", "approve --all-known": "--yes", "approve --all-known --yes": "Approved: 0", "own Salem": "Done", "coins warn 500": "Done", "coins shut 900": "Done", "balance": "warn at 500 coins, shut the roads at 900"} {
 		if out, err := do(line); err != nil || !strings.Contains(out, want) {
 			t.Errorf("%s: %v, %s", line, err, out)
 		}
@@ -139,6 +139,12 @@ func TestCommands(t *testing.T) {
 	for _, line := range []string{"approve 0000-0000", "refuse 0000-0000"} {
 		if _, err := do(line); err == nil || !strings.Contains(err.Error(), "no village asks with this code") {
 			t.Errorf("%s: %v", line, err)
+		}
+	}
+
+	for _, line := range []string{"coins shut many", "coins melt 5", "coins shut -1"} {
+		if out, err := do(line); err == nil {
+			t.Errorf("%s: %s", line, out)
 		}
 	}
 

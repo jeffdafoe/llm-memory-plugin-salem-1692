@@ -100,7 +100,7 @@ func (u *umbilical) routes() []route {
 	const code = " Body: code (as in /api/requests)." + live
 	return append([]route{
 		{"GET", "/api", "This list.", u.list},
-		{"GET", "/api/overview", "The service (since when it runs, whether it has its database, what waits), each village (connected or not, since when, why it was refused or its roads are shut, its last report, what waits for it, whether it has a valid key) each road (open, or why not, and by_signs: it ends when one of its two signs goes), the wishes (a sign leads there, and there is no road) and the parted pairs (signs do not bring a road back there).", u.overview},
+		{"GET", "/api/overview", "The service (since when it runs, whether it has its database, what waits), each village (connected or not, since when, why it was refused or its roads are shut, its last report, what waits for it, whether it has a valid key, its balance and a warning as in /api/balance), each road (open, or why not, and by_signs: it ends when one of its two signs goes), the wishes (a sign leads there, and there is no road) and the parted pairs (signs do not bring a road back there).", u.overview},
 		{"GET", "/api/history", "What was done, by whom, when and from where, commands on the server too. What happened by itself is in /api/events. Up to 100 entries, the newest first. Query: before (optional, an id).", u.history},
 		{"GET", "/api/requests", "The villages that ask to join, the oldest first: code (their owner sees the same one, compare it with him), name, address, since, last_seen, known (empty: never seen before; member, back, same_key, revoked) and warning, a sentence to show. A village whose address or state is not good is not in it yet: not_ready is how many of these there are.", u.requests},
 		{"POST", "/api/requests/approve", "Let a village in. It connects by itself within a minute." + code, u.decide(true)},
@@ -122,6 +122,9 @@ func (u *umbilical) routes() []route {
 		})},
 		{"POST", "/api/roads/part", "Take the road between two villages away. Signs do not bring it back, only join does. Body: a, b." + live, u.action(func(ctx context.Context, s *Store, b body) (string, string, error) {
 			return withoutKey(s.PartRoad(ctx, b.A, b.B))
+		})},
+		{"POST", "/api/balance/limits", "How many more coins may come out of a village than went in, in 30 days (/api/balance), before there is a warning, and before its roads are shut. 0 is never. Body: warn, shut (numbers; one that is missing stays as it is)." + live, u.action(func(ctx context.Context, s *Store, b body) (string, string, error) {
+			return withoutKey(s.SetCoinLimits(ctx, b.Warn, b.Shut))
 		})},
 	}, slices.Concat(u.watchRoutes(), u.mapRoutes())...)
 }
@@ -289,6 +292,8 @@ type body struct {
 	Address string `json:"address"`
 	A       string `json:"a"`
 	B       string `json:"b"`
+	Warn    *int64 `json:"warn"`
+	Shut    *int64 `json:"shut"`
 }
 
 // readBody reads the JSON of a request. T is the shape that it must have.
@@ -388,6 +393,9 @@ type villageView struct {
 	// SaysAddress is where the village says that it is played, if that is not Address.
 	SaysAddress string `json:"says_address,omitempty"`
 	State
+	// Balance is what travelers carried in and out in 30 days, and Warning says that it is bad.
+	Balance Flow   `json:"balance"`
+	Warning string `json:"warning,omitempty"`
 	// Report is what a connected village said about itself last.
 	Report          *wire.Report `json:"report,omitempty"`
 	WaitingMessages int          `json:"waiting_messages"`
@@ -416,8 +424,9 @@ func (u *umbilical) overview(w http.ResponseWriter, r *http.Request, s *Store) {
 	h.mu.Lock()
 	h.endTexts(false)
 	service.Ready, service.WaitingBytes, service.Written, service.EventsLost = h.ready, h.waiting, h.diary.written.UTC(), h.diary.lost
+	balances := h.balances()
 	for _, v := range h.villages {
-		view := villageView{Name: v.Name, Address: v.Address, ID: v.VillageID, HasKey: v.KeyHash != nil, RevokedAt: v.RevokedAt, Own: v.Own, State: v.state()}
+		view := villageView{Balance: balances[v.Row].Flow, Warning: balances[v.Row].Warning, Name: v.Name, Address: v.Address, ID: v.VillageID, HasKey: v.KeyHash != nil, RevokedAt: v.RevokedAt, Own: v.Own, State: v.state()}
 		if says, err := parseAddress(v.says); err == nil && says != v.Address {
 			view.SaysAddress = says
 		}

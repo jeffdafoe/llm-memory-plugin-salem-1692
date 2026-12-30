@@ -202,7 +202,7 @@ func TestCoordinatorSiteWithUmbilical(t *testing.T) {
 	})
 	for _, path := range []string{
 		"/api", "/api/overview", "/api/history", "/api/history?before=7",
-		"/api/travelers", "/api/messages?a=Salem&b=Beverly", "/api/messages/texts", "/api/events?village=Old%20Town&before=7-1", "/api/daily?days=7",
+		"/api/travelers", "/api/messages?a=Salem&b=Beverly", "/api/messages/texts", "/api/events?village=Old%20Town&before=7-1", "/api/daily?days=7", "/api/balance", "/api/balance/limits",
 		"/api/maps", "/api/map?village=Old%20Town", "/api/map.png?village=Old%20Town&version=7f",
 		"/api/villages/invite", "/api/villages/rekey", "/api/villages/address", "/api/villages/revoke", "/api/roads/join", "/api/roads/part",
 		"/api/requests", "/api/requests/approve", "/api/requests/refuse",
