@@ -602,6 +602,11 @@ func (s *Server) Handler() http.Handler {
 	// LLM-637: fence runs — drag-to-fence lines and pens (fence_handlers.go).
 	mux.HandleFunc("POST /api/village/admin/fence/place", s.requireAdmin(s.handleAdminFencePlace))
 	mux.HandleFunc("POST /api/village/admin/fence/delete", s.requireAdmin(s.handleAdminFenceDelete))
+	// LLM-1635: whole fields (field_handlers.go).
+	mux.HandleFunc("GET /api/village/admin/field/options", s.requireAdmin(s.handleFieldOptions))
+	mux.HandleFunc("POST /api/village/admin/field/lay", s.requireAdmin(s.handleFieldLay))
+	mux.HandleFunc("POST /api/village/admin/field/fence", s.requireAdmin(s.handleFieldFence))
+	mux.HandleFunc("POST /api/village/admin/field/delete", s.requireAdmin(s.handleFieldDelete))
 	mux.HandleFunc("POST /api/village/admin/object/set-state", s.requireAdmin(s.handleAdminObjectSetState))
 	mux.HandleFunc("POST /api/village/admin/object/set-owner", s.requireAdmin(s.handleAdminObjectSetOwner))
 	mux.HandleFunc("POST /api/village/admin/object/set-loiter-offset", s.requireAdmin(s.handleAdminObjectSetLoiterOffset))
