@@ -2291,7 +2291,7 @@ func findGatherableSourceCue(snap *sim.Snapshot, subjectID sim.ActorID, a *sim.A
 		return "", "", false, false
 	}
 	// A store he has no room for (LLM-1654): gather would refuse.
-	if sim.HarvestQty(row, a.RestockPolicy, a.Owned(), snap.ItemKinds) == 0 {
+	if sim.HarvestQty(row, a.RestockPolicy, a.Owned(), sim.LoadsOfSnapshot(snap).GatherLoad(subjectID, row)) == 0 {
 		return "", "", false, false
 	}
 	return sim.ItemKind(strings.TrimSpace(string(row.GatherItem))), obj.DisplayName, false, true

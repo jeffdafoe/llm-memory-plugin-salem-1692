@@ -135,6 +135,24 @@ func TestGoldensCartLoad(t *testing.T) {
 	}
 }
 
+// Who has enough at the shop is not told to bring more, however much is in the pack.
+func TestHandsFullOnlyWhenShort(t *testing.T) {
+	for _, tc := range []struct {
+		pack, shelf int
+		want        bool
+	}{{5, 0, true}, {4, 0, false}, {5, 25, false}} {
+		s := yardSnapshot()
+		s.VillageObjects["inn"] = &sim.VillageObject{ID: "inn", DisplayName: "Inn", OwnerActorID: "hannah", Tags: []string{sim.TagStore}}
+		h := s.Actors["hannah"]
+		h.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "firewood", Source: sim.RestockSourceBuy, Max: 30}}}
+		h.Inventory, h.Shelved = map[sim.ItemKind]int{"firewood": tc.pack}, map[sim.ItemKind]int{"firewood": tc.shelf}
+		page := renderScenario(perceptionScenario{name: "hands", build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return s, "hannah", nil }})
+		if got := strings.Contains(page, "You carry all the "); got != tc.want {
+			t.Errorf("%d on her and %d at the Inn: told to take it there: %v, want %v", tc.pack, tc.shelf, got, tc.want)
+		}
+	}
+}
+
 // What she may ask for, and in how many ways, for each limit.
 func TestLoadLimitLines(t *testing.T) {
 	const load, carry, only = "To have a load brought", "Or, to carry it off yourself: the same call with a qty up to", "You can carry only"

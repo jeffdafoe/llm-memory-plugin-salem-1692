@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 )
 
@@ -171,6 +172,15 @@ func (l Loads) ArmsLeft(id ActorID, kind ItemKind) (units int, ok bool) {
 	return max(units-l.carries(id)[kind], 0), true
 }
 
+// GatherLoad is how much more of what a store gives somebody can carry off: MaxGatherPerTrip
+// when nothing else limits him.
+func (l Loads) GatherLoad(id ActorID, row *ObjectRefresh) int {
+	if left, limited := l.ArmsLeft(id, ItemKind(strings.TrimSpace(string(row.GatherItem)))); limited {
+		return left
+	}
+	return MaxGatherPerTrip
+}
+
 // HandsFull reports whether somebody carries all of kind that he can.
 func (l Loads) HandsFull(id ActorID, kind ItemKind) bool {
 	left, limited := l.ArmsLeft(id, kind)
@@ -210,6 +220,25 @@ func (l Loads) Judge(buyer, seller ActorID, kind ItemKind, units int) LoadVerdic
 	return LoadCarried
 }
 
+// JudgeParty is Judge for a purchase of each units for everybody who gets some, the buyer
+// alone when consumers is empty. Everybody carries their own (LLM-1658). The first who cannot
+// decides, and who says which one. The ox cart comes to the buyer only.
+func (l Loads) JudgeParty(buyer, seller ActorID, kind ItemKind, each int, consumers []ActorID) (verdict LoadVerdict, who ActorID) {
+	if len(consumers) == 0 {
+		consumers = []ActorID{buyer}
+	}
+	for _, id := range consumers {
+		verdict := l.Judge(id, seller, kind, each)
+		if id != buyer && (verdict == LoadByCart || verdict == LoadOnOrder) {
+			verdict = LoadTooMuch
+		}
+		if verdict != LoadCarried {
+			return verdict, id
+		}
+	}
+	return LoadCarried, buyer
+}
+
 // tenderFits reports whether the one who is paid can carry off the goods that the buyer
 // pays with. No cart brings those. short is the first good that is too much.
 func (l Loads) tenderFits(buyer, seller ActorID, payItems []ItemKindQty) (short ItemKind, ok bool) {
@@ -243,7 +272,7 @@ func (l Loads) JudgeLot(buyer ActorID, q *SceneQuote) LoadVerdict {
 		return LoadCarried
 	}
 	for _, line := range q.Lines {
-		verdict := l.Judge(buyer, q.SellerID, line.ItemKind, line.Qty*effectivePayConsumerCount(q.ConsumerIDs))
+		verdict, _ := l.JudgeParty(buyer, q.SellerID, line.ItemKind, line.Qty, q.ConsumerIDs)
 		if verdict == LoadByCart && cartOrderRefusal(len(q.Lines), buyer, q.ConsumerIDs, q.Amount) != "" {
 			return LoadTooMuch
 		}
@@ -271,16 +300,18 @@ func saleCartFee(w *World, buyer, seller *Actor, goods []QuoteLine, consumeNow b
 	if consumeNow {
 		return 0, nil // it is eaten or drunk here
 	}
-	people := effectivePayConsumerCount(consumerIDs)
 	for _, good := range goods {
 		armful, limited := loads.Armful(good.ItemKind)
 		if !limited {
 			continue
 		}
 		most := countGood(w.ItemKinds, good.ItemKind, armful)
-		// Many hands do not make it lighter: the buyer's party has one armful together.
-		// The caller has guarded the product against overflow.
-		switch loads.Judge(buyer.ID, seller.ID, good.ItemKind, good.Qty*people) {
+		verdict, who := loads.JudgeParty(buyer.ID, seller.ID, good.ItemKind, good.Qty, consumerIDs)
+		if other := w.Actors[who]; verdict != LoadCarried && other != nil && who != buyer.ID {
+			left, _ := loads.ArmsLeft(who, good.ItemKind)
+			return 0, fmt.Errorf("that is more than %s can carry: %s is the most for them just now.", other.DisplayName, countGood(w.ItemKinds, good.ItemKind, left))
+		}
+		switch verdict {
 		case LoadTooMuch:
 			return 0, fmt.Errorf("that is more than you can carry: %s at a time is the most. Ask for that or less.", most)
 		case LoadArmsFull:
@@ -320,21 +351,18 @@ func acceptLoadRefusal(w *World, entry *PayLedgerEntry) error {
 	if entry.ConsumeNow {
 		return nil
 	}
-	want := LoadCarried
-	if entry.CartFee > 0 {
-		want = LoadByCart
-	}
 	for _, good := range entry.SaleLines() {
-		if _, limited := loads.Armful(good.ItemKind); !limited && entry.CartFee == 0 {
+		if entry.CartFee > 0 {
+			// The cart brings it, so it does not matter what they could carry by now, or that
+			// they are at home.
+			if !loads.Reaches(entry.BuyerID, entry.SellerID, good.ItemKind) || loads.OnOrder(entry.BuyerID, good.ItemKind) > 0 {
+				return errors.New("the ox cart cannot take this load to them now — decline_pay it.")
+			}
 			continue
 		}
-		if loads.Judge(entry.BuyerID, entry.SellerID, good.ItemKind, good.Qty*effectivePayConsumerCount(entry.ConsumerIDs)) == want {
-			continue
+		if verdict, _ := loads.JudgeParty(entry.BuyerID, entry.SellerID, good.ItemKind, good.Qty, entry.ConsumerIDs); verdict != LoadCarried {
+			return errors.New("with what they carry already, that is more than they can take — decline_pay it.")
 		}
-		if want == LoadByCart {
-			return errors.New("the ox cart cannot take this load to them now — decline_pay it.")
-		}
-		return errors.New("with what they carry already, that is more than they can take — decline_pay it.")
 	}
 	return nil
 }
@@ -365,10 +393,9 @@ func quoteLoadRefusal(w *World, sellerID, target ActorID, lines []QuoteLine, con
 		return nil
 	}
 	loads := loadsOfWorld(w)
-	people := effectivePayConsumerCount(consumerIDs)
 	for _, line := range lines {
 		armful, limited := loads.Armful(line.ItemKind)
-		if !limited || line.Qty*people <= armful || loads.somebodyTakes(w, sellerID, target, line.ItemKind) {
+		if !limited || line.Qty <= armful || loads.somebodyTakes(w, sellerID, target, line.ItemKind) {
 			continue
 		}
 		most := countGood(w.ItemKinds, line.ItemKind, armful)

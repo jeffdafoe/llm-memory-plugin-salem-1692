@@ -174,7 +174,9 @@ func TestCartLoad_WhoCanHaveHowMuch(t *testing.T) {
 		{name: "paid in goods", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 6, goods: bread, refusal: "paid in coins"},
 		{name: "a deposit", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 6, amount: 9, opts: []sim.PayWithItemOpts{{Deposit: 4}}, refusal: "no deposit"},
 		{name: "no more than the fee", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 6, amount: 2, refusal: "2 coins of the price are for the cart"},
-		{name: "for two people", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 3, amount: 9, consumer: []string{"Hannah", "Wendy"}, refusal: "for the buyer alone"},
+		{name: "for two people, each their own", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 5, amount: 9, consumer: []string{"Hannah", "Wendy"}},
+		{name: "a load for two people", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 6, amount: 9, consumer: []string{"Hannah", "Wendy"}, refusal: "for the buyer alone"},
+		{name: "a load for somebody else", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 6, amount: 9, consumer: []string{"Wendy"}, refusal: "more than Wendy can carry"},
 		{name: "with other goods", buyer: "hannah", seller: "Jotham", qty: 0, amount: 12,
 			opts: []sim.PayWithItemOpts{{Lines: []sim.QuoteLineInput{{ItemName: "firewood", Qty: 8}, {ItemName: "board", Qty: 1}}}}, refusal: "one good at a time"},
 	} {
@@ -260,15 +262,34 @@ func TestCarryMax_WhomNothingLimits(t *testing.T) {
 			defer stop()
 			mustSend(t, w, func(w *sim.World) { w.Actors["hannah"].RestockPolicy = nil; tc.change(w) }) // no cart comes to her
 			_, err := w.Send(sim.PayWithItem("hannah", "Joseph", tc.item, 12, 12, tc.here, nil, nil, 0, 0, "", at))
-			if refused := err != nil && strings.Contains(err.Error(), "more than you can carry"); refused == tc.ok {
+			if refused := err != nil && strings.Contains(err.Error(), "more than you can carry"); refused == tc.ok || tc.ok && err != nil {
 				t.Errorf("got %v, want allowed: %v", err, tc.ok)
 			}
 			// A trader's lot of the same: he may offer it to the room when somebody there can take it.
 			_, err = w.Send(sim.SceneQuoteCreate("joseph", []sim.QuoteLineInput{{ItemName: tc.item, Qty: 12}}, 12, tc.here, "", nil, at))
-			if refused := err != nil && strings.Contains(err.Error(), "nobody can carry off more"); refused == tc.ok {
+			if refused := err != nil && strings.Contains(err.Error(), "nobody can carry off more"); refused == tc.ok || tc.ok && err != nil {
 				t.Errorf("his lot: got %v, want allowed: %v", err, tc.ok)
 			}
 		})
+	}
+}
+
+// She orders a load for the cart while she is out, and is home when he accepts it: it goes to
+// her all the same.
+func TestCartLoad_AcceptedWhenSheIsHome(t *testing.T) {
+	w, stop := buildYard(t, true)
+	defer stop()
+	at := time.Now().UTC()
+	res, err := buyWood(w, "hannah", "Jotham", "firewood", 10, 12, at)
+	if err != nil || res.CartFee == 0 {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	mustSend(t, w, func(w *sim.World) { atHerInn(w, sim.TagStore) })
+	if state, err := w.Send(sim.AcceptPay("jotham", res.LedgerID, at)); err != nil || state != sim.PayLedgerStateAccepted {
+		t.Errorf("he cannot accept: %v, %v", state, err)
+	}
+	if n := len(openOrders(t, w)); n != 1 {
+		t.Errorf("%d loads on order, want 1", n)
 	}
 }
 

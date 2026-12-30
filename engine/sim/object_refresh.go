@@ -175,8 +175,8 @@ func (r *ObjectRefresh) IsStore() bool {
 	return r != nil && r.IsFinite() && r.IsYieldOnly() && r.RefreshPeriodHours == nil
 }
 
-// HarvestQty is how much one harvest takes from row, for somebody with this restock policy
-// and these goods. StartHarvest and the cue at the source both ask it, so nobody is offered a
+// HarvestQty is how much one harvest takes from row, for somebody with this restock policy who
+// owns these goods in all, and can carry load more of what row gives (GatherLoad). StartHarvest and the cue at the source both ask it, so nobody is offered a
 // store that he has no room for.
 //
 //   - A source that grows back is picked clean (LLM-87).
@@ -184,7 +184,7 @@ func (r *ObjectRefresh) IsStore() bool {
 //     village lives on it for a year. 0 when he has no room. Without a line, or with one that
 //     has no cap, a trip is the limit.
 //   - A source without a count gives one.
-func HarvestQty(row *ObjectRefresh, policy *RestockPolicy, inventory map[ItemKind]int, kinds map[ItemKind]*ItemKindDef) int {
+func HarvestQty(row *ObjectRefresh, policy *RestockPolicy, owned map[ItemKind]int, load int) int {
 	switch {
 	case row == nil || !row.HasStock():
 		return 0
@@ -193,14 +193,10 @@ func HarvestQty(row *ObjectRefresh, policy *RestockPolicy, inventory map[ItemKin
 	case !row.IsStore():
 		return *row.AvailableQuantity
 	}
-	room, load := MaxGatherPerTrip, MaxGatherPerTrip
-	good := ItemKind(strings.TrimSpace(string(row.GatherItem)))
-	if def := kinds[good]; def != nil && def.CarryMax > 0 {
-		load = def.CarryMax // LLM-1658
-	}
+	room, good := load, ItemKind(strings.TrimSpace(string(row.GatherItem)))
 	for _, line := range policy.ForageEntries() {
 		if ItemKind(strings.TrimSpace(string(line.Item))) == good && line.Cap() > 0 {
-			room = line.Cap() - inventory[good]
+			room = line.Cap() - owned[good]
 			break
 		}
 	}

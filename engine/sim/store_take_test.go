@@ -78,6 +78,9 @@ func TestAStoreGivesNoMoreThanSheCanCarry(t *testing.T) {
 	if got, left := inventoryOf(t, w, "hannah", "berries"), availOf(t, w, "sell_bush"); got != 20 || left != 380 {
 		t.Errorf("she carries %d and the store has %d, want 20 and 380", got, left)
 	}
+	if _, err := w.Send(sim.StartHarvest("hannah", 0)); !errors.Is(err, sim.ErrNoRoomForMore) {
+		t.Errorf("a second time, with 20 on her: %v, want ErrNoRoomForMore", err)
+	}
 }
 
 // With no room he is refused, and nothing leaves the store.
