@@ -5259,6 +5259,11 @@ func _tend_hearths(delta: float) -> void:
     var home := _is_home()
     var out: bool = home and world != null and world.has_method("villager_home") and not world.villager_home(structure_id)
     for fire in _hearths():
+        # The Meeting House's fire is out while it has no wood (LLM-1580). When its hearth
+        # is not known just now, the time last seen counts.
+        if room.get("fire_goes_out", false):
+            var until: float = fire.last_known(lit_until)
+            out = until <= 0.0 or (now > 0.0 and now >= until)
         fire.fed = not home
         fire.put_out(out)
         fire.tick(delta, daylight, lit_until, now)

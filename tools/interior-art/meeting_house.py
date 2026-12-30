@@ -9,6 +9,7 @@ Writes to client/assets/interiors/:
   meeting_house_common.png, meeting_house_pieces.png, meeting_house_daylight.png
                                           the meetinghouse (its own structure
                                           id in interior_rooms.gd)
+  meeting_house_fire.png                  the fire's layers (common.fire_strip)
   court_door.png, court_papers.png,
   court_stair_rail.png                    the Magistrate's (LLM-1326): his
                                           door shut, half open and open; the
@@ -28,10 +29,12 @@ in by (LLM-1326). Overhead the frame of the roof, a heavy tie beam on curved
 braces like a ship's hull turned over. Galleries on posts down both sides,
 their benches above. On the floor plain benches in rows, the men's side on
 the left and the women's on the right, the aisle up the middle from the
-door to the pulpit. By the door on the right the constable's table: the
-town chest, the watch staff, a lantern, his papers. Limewashed plaster
-between oak timbers; bare, cold, plain. No hearth: meetinghouses were not
-heated.
+door to the pulpit. Under the right gallery a brick fireplace (LLM-1580), its
+stack straight up behind the gallery to the roof. By the door on the right the
+constable's table: the town chest, the watch staff, a lantern, his papers.
+Limewashed plaster
+between oak timbers; bare and plain. Most meetinghouses had no fire; the town
+has put one in here, for those who sit in court in winter.
 
 The pieces stand exactly where interior_rooms.gd's entry says (rects, sort
 lines), and --check holds the two together; the engine's floor plan
@@ -47,8 +50,11 @@ import random
 import re
 import sys
 
+from PIL import Image, ImageDraw
+
 import common as C
 from common import ramp
+import homes_kit as K    # the brick hearth
 import inn as INN       # its check, its sheet builder: the same shapes, this room's ROOMS
 
 C.set_density(2)
@@ -109,12 +115,13 @@ def roof_frame(room, rnd):
         room.ellipse(px + side * 2.2 - 0.5, 8.2 + r * 0.55, px + side * 2.2 + 0.5, 8.2 + r * 0.55 + 1.0, ramp(C.TIMBER, 0.08))
 
 
-def gallery(room, x0, x1, posts, rnd, things=("hat", "cloak")):
+def gallery(room, x0, x1, posts, rnd, things=("hat", "cloak"), under=None):
     """A gallery where it meets the back wall, seen head-on: its deck GH over
     the floor on a girt carried by posts down to the floor, the turned
     balustrade along its front, its rails sagging a little, no two balusters
     quite alike; what people left on its rail (things: "hat", "cloak",
-    "book"); its shadow on the wall under it."""
+    "book"); its shadow on the wall under it. under() paints what stands against
+    the wall under it, behind its posts."""
     deck = WALL - GH
     sag = rnd.uniform(0.7, 1.2)
 
@@ -123,6 +130,8 @@ def gallery(room, x0, x1, posts, rnd, things=("hat", "cloak")):
     # The shadow under the deck on the wall.
     room.rect(x0, deck + 2, x1, deck + 6, ramp(C.PLASTER, 0.3))
     room.rect(x0, deck + 6, x1, deck + 9, ramp(C.PLASTER, 0.45))
+    if under is not None:
+        under()
     # The girt across the posts, the deck's edge on it, sagging between
     # them.
     C.timber(room, x0, deck - 1, x1, deck + 2.6, 0.38, rnd)
@@ -480,6 +489,48 @@ def court_door(room, rnd):
         room.rect(px, y1 - rnd.uniform(1.6, 4.2), px + rnd.uniform(0.8, 2.2), y1 - rnd.uniform(0.6, 1.4), ramp(C.OAK, rnd.uniform(0.54, 0.64)))
 
 
+# The fireplace under the right gallery, between its posts (LLM-1580): the breast,
+# and the mouth the fire burns in. The stack goes on up over the gallery at the
+# breast's full width, so the two read as one chimney (Jeff, 2026-12-30).
+BREAST = (134, 160)              # x, x
+FIRE_BOX = (139, 56, 16, 16)
+
+
+def fireplace(room, rnd):
+    """The brick breast and hearth, in the shade of the gallery's deck."""
+    deck = WALL - GH
+    K.brick_hearth(room, *BREAST, deck + 2, WALL, FIRE_BOX, rnd)
+    shade = Image.new("L", room.lay.size, 0)
+    d = ImageDraw.Draw(shade)
+    for y0, y1, a in ((deck + 2, deck + 6, 150), (deck + 6, deck + 9, 80)):
+        d.rectangle((BREAST[0] * C.S, y0 * C.S, BREAST[1] * C.S - 1, y1 * C.S - 1), fill=a)
+    room.lay.paste(Image.new("RGBA", room.lay.size, C.B.rgb(C.SOOT[1])), (0, 0), shade)
+
+
+def stack(room, rnd):
+    """The flue's stack up the wall over the gallery to the roof: the same
+    brick, lit down its left edge, its shadow on the limewash to its right."""
+    x0, x1 = BREAST
+    y1 = WALL - GH
+    room.rect(x1, 8, x1 + 1.6, y1, ramp(C.PLASTER, 0.35))
+    room.rect(x0, 8, x1, y1, ramp(K.LIME, 0.4))
+    y = y1
+    while y > 8.2:
+        t0 = max(8.0, y - rnd.uniform(1.8, 2.3))
+        x = x0 - rnd.uniform(0.5, 3.5)
+        while x < x1:
+            bw = rnd.uniform(3.8, 5.0)
+            a, b = max(x0, x + 0.25), min(x1, x + bw - 0.25)
+            if b - a > 0.5 and y - t0 > 0.6:
+                t = 0.5 + rnd.uniform(-0.1, 0.1) - (0.22 if rnd.random() < 0.08 else 0.0)
+                room.rect(a, t0 + 0.3, b, y - 0.2, ramp(K.BRICK, t))
+                room.rect(a, t0 + 0.3, b, t0 + 0.6, ramp(K.BRICK, t + 0.1))
+            x += bw
+        y = t0
+    room.rect(x0, 8, x0 + 0.6, y1, ramp(K.BRICK, 0.8))
+    room.rect(x1 - 0.8, 8, x1, y1, ramp(K.BRICK, 0.2))
+
+
 def worn_lime(room, rnd):
     """Where the limewash has gone thin on the open wall either side of the
     pulpit: a few large uneven patches a shade off it, no two alike, with no
@@ -530,20 +581,19 @@ def meeting_room(seed=1304):
         C.timber(room, px, 0, px + 4, WALL - 2, 0.4, rnd)
     worn_lime(room, random.Random(seed + 5))
     roof_frame(room, rnd)
-    # Two tiers of windows each side of the pulpit: the gallery's over its
-    # rail, the floor's under its deck.
-    for x0 in (18, W - 34):
-        C.casement(room, x0, 11, x0 + 16, 26)
-        if x0 > W / 2:                      # under the left gallery is the Magistrate's door
-            C.casement(room, x0, WALL - GH + 11, x0 + 16, WALL - 10)
-            C.light_pool(room, x0, WALL + 1, x0 + 16, WALL + 22, 56)
+    # The left gallery's window over its rail; on the right the chimney stands in
+    # its place. Under the decks are the Magistrate's door and the fireplace.
+    stack(room, random.Random(seed + 6))
+    C.casement(room, 18, 11, 34, 26)
     gallery(room, 4, GALLERY_W, (12, GALLERY_W - 8), rnd)
-    gallery(room, W - GALLERY_W, W - 4, (W - GALLERY_W + 8, W - 12), rnd, ("book", "hat"))
+    gallery(room, W - GALLERY_W, W - 4, (W - GALLERY_W + 8, W - 12), rnd, ("book", "hat"),
+            under=lambda: fireplace(room, random.Random(seed + 7)))
     court_door(room, random.Random(seed + 3))
     notices(room, 110, 46)
     pulpit(room, rnd)
     C.wall_foot(room, 0, COURT_DOOR[0], WALL)
-    C.wall_foot(room, COURT_DOOR[2], W, WALL)
+    C.wall_foot(room, COURT_DOOR[2], BREAST[0], WALL)
+    C.wall_foot(room, BREAST[1], W, WALL)
     room.rect(COURT_DOOR[0], WALL - 1.4, COURT_DOOR[2], WALL + 0.6, ramp(C.STONE, 0.62))
     room.rect(COURT_DOOR[0], WALL - 1.4, COURT_DOOR[2], WALL - 0.9, ramp(C.STONE, 0.9))
     # Cast shadows on the floor: the deacons' pew and the table, the
@@ -555,7 +605,13 @@ def meeting_room(seed=1304):
             room.shadow(x + 2, y + h - 4, x + w + 4, y + h + 1.5, 170)
     room.shadow(122, 149, 160, 157, 200)
     C.near_wall(room, MEETING_HOUSE_KEY, W, H, rnd, 0.42)
-    return C.shrink(room, ROOM_PALETTE)
+    # Only the brick is cut to the brick's colours: elsewhere they would take the
+    # place of the oak's and the limewash's.
+    out, brick = C.shrink(room, ROOM_PALETTE), C.shrink(room, ROOM_PALETTE + K.BRICK + K.LIME)
+    for box in ((BREAST[0], 8, BREAST[1], WALL - GH), (BREAST[0] - 1, WALL - GH, BREAST[1] + 1, WALL + 7)):
+        box = tuple(v * C.DENSITY for v in box)
+        out.paste(brick.crop(box), box[:2])
+    return out
 
 
 # ---------------------------------------------------------------- the pieces
@@ -771,6 +827,7 @@ SHEETS = {
     "meeting_house_common": lambda: C.split_daylight(meeting_room)[0],
     "meeting_house_daylight": lambda: C.split_daylight(meeting_room)[1],
     "meeting_house_pieces": pieces_sheet,
+    "meeting_house_fire": lambda: C.fire_strip(*FIRE_BOX[2:], seed=1580, over=None),
     "court_door": court_door_strip,
     "court_papers": court_papers_piece,
     "court_stair_rail": stair_rail_piece,
@@ -813,10 +870,11 @@ ROOMS = {
             ((120, 130, 36, 24, 146), constables_table),
         ],
         "covers": {},
-        "anims": [],
+        "anims": [("res://assets/interiors/meeting_house_fire.png", 3, 8.0, *FIRE_BOX[:2], None, "fire")],
     },
 }
 SIZES = {name: (W * 2, H * 2) for name in SHEETS}
+SIZES["meeting_house_fire"] = (FIRE_BOX[2] * 2 * C.FIRE_LAYERS, FIRE_BOX[3] * 2)
 SIZES["court_door"] = ((COURT_DOOR[2] - COURT_DOOR[0]) * 2 * 3, (WALL - COURT_DOOR[1]) * 2)
 SIZES["court_papers"] = (PULPIT_FRONT[2] * 2, PULPIT_FRONT[3] * 2)
 SIZES["court_stair_rail"] = (STAIR_RAIL[2] * 2, STAIR_RAIL[3] * 2)
@@ -930,7 +988,7 @@ def check(out_dir):
     interior_rooms.gd, no stroke outside a rect; and the seats (check_seats),
     after a self-test that a renamed seat on either side is caught."""
     saved = INN.SHEETS, INN.ROOMS, INN.SIZES, INN.FRAMES
-    INN.SHEETS, INN.ROOMS, INN.SIZES, INN.FRAMES = SHEETS, ROOMS, SIZES, {}
+    INN.SHEETS, INN.ROOMS, INN.SIZES, INN.FRAMES = SHEETS, ROOMS, SIZES, {"meeting_house_fire": FIRE_BOX[2:]}
     try:
         ok = INN.check(out_dir)
     finally:

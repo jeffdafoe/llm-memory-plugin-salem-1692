@@ -19,6 +19,7 @@ const SMITHY := "res://assets/structures/smithy.png"
 const HEARTH_FLUES := {
     "c0931ece-b4ae-4e51-9ba8-a095b7687300": Vector2(-69, -306),    # the Tavern (LLM-1584)
     "cc041321-f924-4204-ad41-0e6688cafb0e": Vector2(44, -258),     # the Inn (LLM-1586)
+    "ff72e4d7-9e03-4405-81ab-1304fbd4549e": Vector2(118, -336),     # the Meeting House (LLM-1580)
 }
 ## The painted homes (LLM-1277): asset id -> the flue from the anchor, world px
 ## (tools/structure-art/house.py flue_offset, and ironmaster_cottage.py's). A
@@ -293,6 +294,11 @@ static func hearth_flue(asset_id: String):
     return HEARTH_FLUES.get(asset_id, null)
 
 
+## The hearth chimneys whose fire goes out when it has no wood on it (LLM-1580), and
+## with it the smoke. Every other one keeps a banked fire's wisp: somebody lives there.
+const GOES_OUT := ["ff72e4d7-9e03-4405-81ab-1304fbd4549e"]     # the Meeting House
+
+
 ## The flue of a home whose chimney smokes (HOME_FLUES), or null.
 static func home_flue(asset_id: String):
     return HOME_FLUES.get(asset_id, null)
@@ -308,7 +314,7 @@ static func has_flue(asset_id: String) -> bool:
 ## while a villager is home, LLM-1277; the Tavern's and the Inn's while their
 ## hearth has wood on it, LLM-1631), else the banked fire's wisp. Each puff
 ## keeps the look it left with, so a change shows in the new puffs and the old
-## ones rise away.
+## ones rise away. A fire that is not `banked` leaves no wisp: it is out.
 func wood_fire(burning: bool) -> void:
     if burning:
         every = EVERY
@@ -325,8 +331,11 @@ func wood_fire(burning: bool) -> void:
     if burning != _burning:
         _next = 0.0         # the first puff of the new look leaves at once
     _burning = burning
-    light(true)
+    light(burning or banked)
 
+
+## Whether a wood fire with no wood on it is kept banked (GOES_OUT).
+var banked := true
 
 ## Whether a wood fire's chimney is burning (wood_fire); a new one's is.
 var _burning := true

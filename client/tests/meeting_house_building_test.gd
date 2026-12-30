@@ -15,8 +15,8 @@ extends SceneTree
 ##     path from the south opens it as they come, it stays open as they go in
 ##     and shuts; coming out and walking off south opens it and it shuts
 ##     behind them;
-##   - no chimney smoke: the Meeting House has no hearth, so no entry in
-##     chimney_smoke.gd's HEARTH_FLUES.
+##   - the chimney of its fireplace (LLM-1580) smokes while the fire burns, and not
+##     when it has no wood; it stops by itself when the fire has burned down.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/meeting_house_building_test.gd
@@ -26,7 +26,7 @@ const TESTS := [
     "_test_box_lines_up_with_the_picture",
     "_test_walk_in_opens_it",
     "_test_walk_in_and_out_through_the_handlers",
-    "_test_no_hearth_chimney",
+    "_test_hearth_chimney",
 ]
 
 const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
@@ -164,13 +164,38 @@ func _test_walk_in_opens_it() -> void:
     _done()
 
 
-## The Meeting House has no hearth to smoke: no hearth flue for it, and none
-## drawn even if a fire time came with it.
-func _test_no_hearth_chimney() -> void:
-    _check("the Meeting House has no hearth chimney", ChimneySmoke.hearth_flue(HOUSE), null)
-    var parts := _setup("default", Time.get_datetime_string_from_unix_time(int(NOW + 3600.0)) + "Z")
-    _check("a fire time: no smoke", parts[1].get_node_or_null("HearthSmoke"), null)
-    _free(parts[0])
+## The chimney of the fireplace (LLM-1580): its smoke leaves at the flue the painter
+## gives, while the fire burns. With no wood on it there is none, and none in a village
+## whose Meeting House is no hearth.
+func _test_hearth_chimney() -> void:
+    for case in [["burning", NOW + 3600.0, true], ["burned down", NOW - 3600.0, false], ["no hearth", 0.0, false]]:
+        var until: float = case[1]
+        var parts := _setup("default", Time.get_datetime_string_from_unix_time(int(until)) + "Z" if until > 0.0 else "")
+        var smoke = parts[1].get_node_or_null("HearthSmoke")
+        _check(case[0] + ": the chimney is there", smoke != null, true)
+        if smoke != null:
+            _check(case[0] + ": the flue", smoke.flue, ChimneySmoke.hearth_flue(HOUSE))
+            _check(case[0] + ": smoke", smoke.lit, case[2])
+            if case[2]:
+                # It burns down with nobody telling the client.
+                var world = parts[0]
+                smoke._process(STEP)
+                _check("a puff is up", smoke._puffs.size() > 0, true)
+                world._engine_clock_unix = until + 1.0
+                world._engine_clock_read_ms = Time.get_ticks_msec()
+                smoke._process(STEP)
+                _check("burned down since: no more smoke", smoke.lit, false)
+                for i in int(smoke.life / STEP) + 30:
+                    smoke._process(STEP)
+                _check("the last puffs drift off, and it rests", [smoke._puffs.size(), smoke.is_processing()], [0, false])
+                # Fed again, as object_hearth_changed does it.
+                parts[1].set_meta("hearth_lit_until", until + 3600.0)
+                world.sync_hearth_smoke(parts[1])
+                _check("fed again: the same chimney smokes", [parts[1].get_node_or_null("HearthSmoke") == smoke, smoke.lit, smoke.is_processing()], [true, true, true])
+                smoke._process(STEP)
+                _check("fed again: a fresh puff, and it goes on", [smoke._puffs.size(), smoke.lit], [1, true])
+        _free(parts[0])
+    _check("the Inn keeps its wisp", "cc041321-f924-4204-ad41-0e6688cafb0e" in ChimneySmoke.GOES_OUT, false)
     _done()
 
 

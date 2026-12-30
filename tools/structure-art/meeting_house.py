@@ -51,6 +51,7 @@ import build as B       # noqa: E402  (the kit is on the path above)
 import plants as P      # noqa: E402
 import fences as F      # noqa: E402
 import house_kit as I   # noqa: E402
+import house as H       # noqa: E402  (its brick courses)
 
 OUT_DIR = os.path.join(B.ROOT, "client", "assets", "structures")
 DENSITY = 2
@@ -607,6 +608,39 @@ def lantern(d, lit=False):
     d.rectangle(((x - 1.3) * P.S, (y + 2.6) * P.S, (x + 1.3) * P.S, (y + 3.2) * P.S), fill=B.ramp(I.IRON, 0.3))
 
 
+# The stack of the fireplace inside (LLM-1580), up the back wall and out through the
+# north slope east of the pulpit, where the room has it: its two u, its two v, its top.
+STACK = (101.0, 113.0, VD - 11.0, VD - 2.0, E + RH + 15.0)
+
+
+def chimney(d, rnd):
+    """The brick stack behind the roof: painted before the slopes, which hide its
+    foot. Its long face looks front, in the light; its east side is in shade."""
+    u0, u1, v0, v1, top = STACK
+    lean = 0.6
+
+    def lift(p, h):
+        return (p[0] + lean * max(0.0, (h - E) / (top - E)), p[1])
+    H.brick_courses(d, lambda s, h: lift(gp(u1, s, h), h), v0, v1, E, top, 0.38, random.Random(rnd.random()))
+    H.brick_courses(d, lambda s, h: lift(gp(s, v0, h), h), u0, u1, E, top, 0.64, random.Random(rnd.random()))
+    # Two courses stepped out at the top, and the flue.
+    for c, h0, h1 in ((0.6, top - 1.6, top), (1.2, top, top + 1.8)):
+        for a, b, tone in (((u1 + c, v0 - c), (u1 + c, v1 + c), 0.36), ((u0 - c, v0 - c), (u1 + c, v0 - c), 0.62)):
+            d.polygon(sc([lift(gp(*a, h0), top), lift(gp(*b, h0), top), lift(gp(*b, h1), top), lift(gp(*a, h1), top)]), fill=B.ramp(I.BRICK, tone))
+    c = 1.2
+    rim = [lift(gp(u, v, top + 1.8), top) for u, v in ((u0 - c, v0 - c), (u1 + c, v0 - c), (u1 + c, v1 + c), (u0 - c, v1 + c))]
+    d.polygon(sc(rim), fill=B.ramp(I.BRICK, 0.8))
+    mid = (sum(x for x, _ in rim) / 4, sum(y for _, y in rim) / 4)
+    d.polygon(sc([I.lerp(mid, p, 0.62) for p in rim]), fill=B.rgb(I.IRON[0]))
+
+
+def flue_offset():
+    """The flue's middle from the anchor, world px: chimney_smoke.gd's HEARTH_FLUES."""
+    u0, u1, v0, v1, top = STACK
+    x, y = gp((u0 + u1) / 2, (v0 + v1) / 2, top + 1.8)
+    return (round((x + 0.6) * DENSITY - ANCHOR_PX[0]), round(y * DENSITY - ANCHOR_PX[1]))
+
+
 # ---------------------------------------------------------------- frames
 
 def canvas():
@@ -624,6 +658,7 @@ def paint_house(lit=False, angle=0):
     shadow(sd)
     east_end(d, random.Random(SEED + 1), lit)
     front_wall(d, random.Random(SEED + 2), lit, angle)
+    chimney(d, random.Random(SEED + 13))
     east_slope(d, random.Random(SEED + 3))
     front_slope(d, random.Random(SEED + 4))
     hips(d, random.Random(SEED + 5))
@@ -722,6 +757,7 @@ def build_door_sheet(frames=None):
 ANCHOR_PX = (197, 407)
 MIGRATION = os.path.join(B.ROOT, "migrations", "LLM-1303-meeting-house-building_up.sql")
 DOOR_ART = os.path.join(B.ROOT, "client", "scripts", "building_doors.gd")
+SMOKE_ART = os.path.join(B.ROOT, "client", "scripts", "chimney_smoke.gd")
 ASSET_ID = "ff72e4d7-9e03-4405-81ab-1304fbd4549e"
 
 
@@ -793,6 +829,12 @@ def check(out_dir):
         if const not in client:
             print("building_doors.gd: no %s" % const)
             ok = False
+    flue = '"%s": Vector2(%d, %d),' % ((ASSET_ID,) + flue_offset())
+    smoke = open(SMOKE_ART, encoding="utf-8").read()
+    smoke = smoke[smoke.index("const HEARTH_FLUES := {"):]
+    if not any(line.strip().startswith(flue) for line in smoke[:smoke.index("}")].splitlines()):
+        print("chimney_smoke.gd: HEARTH_FLUES has no %s" % flue)
+        ok = False
     return ok
 
 
