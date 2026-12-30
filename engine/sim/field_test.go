@@ -643,7 +643,7 @@ func TestCornInTheWayIsCorn(t *testing.T) {
 	spec.Crop, spec.Fence = "corn", ""
 	f.lay(spec)
 	p := f.plan(wheatAt(24, 14, 33, 24))
-	if len(p.Problems) < 2 || p.Problems[0].Text != "Another crop grows here: Corn." || p.Problems[1].Text != "Corn stands on the line of the fence." {
+	if len(p.Problems) < 2 || p.Problems[0].Text != "Another crop grows here: Corn." || p.Problems[1].Text != "On the line of the fence: Corn." {
 		t.Errorf("the plan says %+v", p.Problems)
 	}
 }

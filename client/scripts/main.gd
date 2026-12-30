@@ -1049,7 +1049,7 @@ func _build_ui() -> void:
     editor_panel.delete_requested.connect(_on_panel_delete)
     editor_panel.delete_fence_run_requested.connect(func(): editor.delete_selected_fence_run())
     editor.field_tool = editor_panel.field_tool
-    editor_panel.field_tool.opened.connect(func(open: bool): editor.set_mode(editor.Mode.FIELD if open else editor.Mode.SELECT))
+    editor_panel.field_tool.opened.connect(_on_field_tool_opened)
     editor_panel.field_tool.deselect_wanted.connect(func(): editor._deselect())
     editor_panel.terrain_mode_toggled.connect(_on_terrain_mode_toggled)
     editor_panel.terrain_type_selected.connect(_on_terrain_type_selected)
@@ -2799,6 +2799,14 @@ func _on_terrain_mode_toggled(active: bool) -> void:
 
 func _on_terrain_type_selected(terrain_type: int) -> void:
     editor.set_terrain_type(terrain_type)
+
+## Closed with its own button the field tool leads back to Select. Closed because another tool
+## was taken, that one stays.
+func _on_field_tool_opened(open: bool) -> void:
+    if open:
+        editor.set_mode(editor.Mode.FIELD)
+    elif editor.current_mode == editor.Mode.FIELD:
+        editor.set_mode(editor.Mode.SELECT)
 
 func _on_editor_mode_changed(mode) -> void:
     if editor_panel == null:

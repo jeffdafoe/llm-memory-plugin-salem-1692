@@ -23,6 +23,10 @@ const TESTS := [
     "_test_a_fence_around_a_field",
     "_test_words_of_a_removal",
     "_test_left_in_the_middle",
+    "_test_left_while_the_painting_is_saved",
+    "_test_drawn_before_the_choices_are_here",
+    "_test_a_piece_between_two_fields",
+    "_test_something_else_is_selected",
     "_test_many_things_in_one_frame",
     "_test_the_button_is_under_scenes",
 ]
@@ -218,6 +222,7 @@ func _test_look_lay_and_take_back() -> void:
     _answers = [_plan({"dry_run": false})]
     _tool._go.pressed.emit()
     _check("nobody presses twice", [_tool._go.disabled, _tool._close.disabled], [true, true])
+    _check("nor chooses", [_tool._crop_row.get_child(1).disabled, _tool._fence_row.get_child(1).disabled, _tool._farmer_box.disabled], [true, true, true])
     _tool._go.pressed.emit()
     _tool._change()
     _check("nor draws", _tool.press(_at(1, 1)), false)
@@ -322,10 +327,10 @@ func _test_an_older_answer() -> void:
 func _test_refused_after_the_look() -> void:
     await _open()
     await _draw()
-    _answers = [[409, JSON.stringify({"code": "refused", "error": "the field cannot be laid: Oak.", "problems": [{"code": "on_line", "text": "Oak stands on the line of the fence.", "tiles": [{"x": 2, "y": 5}]}]})]]
+    _answers = [[409, JSON.stringify({"code": "refused", "error": "the field cannot be laid: Oak.", "problems": [{"code": "on_line", "text": "On the line of the fence: Oak.", "tiles": [{"x": 2, "y": 5}]}]})]]
     _tool._go.pressed.emit()
     await _until("the refusal", func(): return _tool._warned.visible)
-    _check("said, and shown", [_tool._warned.text, _tool.ground._bad, _tool._laid_id, _tool.ground.has_outline()], ["Oak stands on the line of the fence.", [Vector2i(2, 5)], "", true])
+    _check("said, and shown", [_tool._warned.text, _tool.ground._bad, _tool._laid_id, _tool.ground.has_outline()], ["On the line of the fence: Oak.", [Vector2i(2, 5)], "", true])
     for c in [[409, {"code": "farmer", "error": "x"}, "The farmer does not harvest that any more. Open the form again."], [403, {}, "Only an admin of this village can do that."],
             [500, {"error": "the village did not answer"}, "The village did not answer."]]:
         await _draw(Vector2i(20, 3), Vector2i(25, 12), [c[0], JSON.stringify(c[1])])
@@ -440,6 +445,74 @@ func _test_left_in_the_middle() -> void:
     await _open()
     _check("a clean form", [_tool.ground.has_outline(), _tool._go.disabled], [false, true])
     _completed["_test_left_in_the_middle"] = true
+
+
+## The form of the fence is left while the strokes before it are saved. The fence goes up all
+## the same, and nothing else is laid.
+func _test_left_while_the_painting_is_saved() -> void:
+    _tool.show_selected(["field:" + FIELD])
+    _answers = [_options(), _plan({"plants": 0})]
+    _tool._add_fence.pressed.emit()
+    await _until("the line", func(): return not _tool._go.disabled)
+    _world.paint_terrain(30, 20, 5)
+    _asked = []
+    _tool._go.pressed.emit() # no answer yet, so the save is under way
+    await create_timer(0.05).timeout
+    _tool.close()
+    _answers = [[200, "{\"version\":\"v2\"}"], _plan({"dry_run": false, "plants": 0})]
+    await _until("done", func(): return not _tool._busy)
+    _check("the fence, as it was asked for", _asked.map(func(a): return a[0]), ["PUT terrain", FENCE])
+    _check("this one", _asked[1][1], {"field_id": FIELD, "fence": "zigzag", "dry_run": false})
+    _check("it stays closed", [_tool.is_open(), _tool.ground.visible, _saver.held], [false, false, false])
+    _completed["_test_left_while_the_painting_is_saved"] = true
+
+
+func _test_drawn_before_the_choices_are_here() -> void:
+    await _open()
+    _tool.close()
+    _answers = []
+    _tool.open_lay() # the second time, and the engine is slow
+    _check("no choices of the last time", [_tool._crop_row.get_child_count(), _tool._farmer_box.visible], [0, false])
+    _check("nobody draws", [_tool.press(_at(2, 3)), _tool.dragging(), _tool.ground.has_outline()], [false, false, false])
+    _answers = [_options()]
+    await _until("the choices", func(): return _tool._crop_row.get_child_count() == 3)
+    await _draw()
+    _check("now he does", _tool._go.disabled, false)
+    _completed["_test_drawn_before_the_choices_are_here"] = true
+
+
+## It has the tags of both, in the one order or the other. Which one is meant is not clear.
+func _test_a_piece_between_two_fields() -> void:
+    for tags in [["field:a", "field:b"], ["fence-run:b", "field:b", "field:a"]]:
+        _tool.show_selected(tags)
+        _check("%s" % [tags], [_tool.parts_box.visible, _tool._shared_note.visible, _tool._add_fence.visible, _tool._drop_fence.visible, _tool._drop_field.visible], [true, true, false, false, false])
+    _tool.show_selected(["field:a"])
+    _check("a plant of one", [_tool._shared_note.visible, _tool._drop_field.visible], [false, true])
+    _tool.show_selected([])
+    _check("nothing", _tool.parts_box.visible, false)
+    _completed["_test_a_piece_between_two_fields"] = true
+
+
+## What would go is asked, and meanwhile he selects something else: no question comes up. And
+## one that is up goes away.
+func _test_something_else_is_selected() -> void:
+    var gone := [200, JSON.stringify({"plants": 5})]
+    _tool.show_selected(["field:a"])
+    _tool._drop_field.pressed.emit()
+    _tool.show_selected(["field:b"])
+    _answers = [gone]
+    await _until("the late answer", func(): return _answers.is_empty())
+    await create_timer(0.1).timeout
+    _check("no question", [_tool._confirm.visible, _tool._remove_id], [false, ""])
+    _answers = [gone]
+    _tool._drop_field.pressed.emit()
+    await _until("the question", func(): return _tool._confirm.visible)
+    _tool.show_selected([])
+    _check("it is away", [_tool._confirm.visible, _tool._remove_id], [false, ""])
+    _asked = []
+    _tool._remove()
+    _check("nothing is removed", [_asked, _tool._busy], [[], false])
+    _completed["_test_something_else_is_selected"] = true
 
 
 ## The frames of a field: many new things, new tags and states, and many gone.

@@ -2215,7 +2215,7 @@ func _hide_browse_surfaces() -> void:
 
 ## The form of the field tool takes the catalog's place, and gives it back.
 func _on_field_tool_opened(open: bool) -> void:
-    _set_tool_active(_select_button, not open)
+    _set_tool_active(_select_button, not open and not _terrain_active)
     if not _selection_info_scroll.visible:
         _show_browse_surfaces()
 
@@ -2648,6 +2648,7 @@ func show_selection(info: Dictionary) -> void:
         _selection_info_scroll.visible = false
         _delete_button.disabled = true
         _delete_run_button.disabled = true
+        field_tool.show_selected([])
         _placed_by_label.visible = false
         _owner_label.visible = false
         _attachments_section.visible = false

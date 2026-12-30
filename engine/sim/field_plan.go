@@ -326,7 +326,7 @@ func (s *fieldSite) planFence(p *FieldPlan, farmer *Actor, placedBy string, now 
 			blocked[t] = true
 			if !seen[obj.ID] {
 				seen[obj.ID] = true
-				p.problem(fieldOnLine, s.nameOf(obj)+" stands on the line of the fence.", t)
+				p.problem(fieldOnLine, "On the line of the fence: "+s.nameOf(obj)+".", t)
 			}
 		}
 		if !blocked[t] && !s.grid.CanWalk(t.X, t.Y) {

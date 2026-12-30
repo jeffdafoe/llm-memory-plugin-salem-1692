@@ -43,6 +43,7 @@ var _laid_id := ""          # of the field that was laid last, to take it back
 var _selected_id := ""      # of the field that the selected thing belongs to
 var _remove_fence_only := false
 var _remove_id := ""
+var _questions := 0         # counts the questions about a removal, as _asked does the looks
 
 var ground: FieldOutline = null
 var _pull := Vector2i.ZERO  # the handle that is dragged
@@ -68,6 +69,8 @@ var _confirm: ConfirmationDialog = null
 var parts_box: VBoxContainer = null
 var _add_fence: Button = null
 var _drop_fence: Button = null
+var _drop_field: Button = null
+var _shared_note: Label = null
 
 
 func _ready() -> void:
@@ -115,7 +118,9 @@ func _ready() -> void:
     _header(parts_box, "PART OF A FIELD")
     _add_fence = _button(parts_box, "Put a fence around it…", func() -> void: open_fence(_selected_id))
     _drop_fence = _button(parts_box, "Remove only its fence…", func() -> void: ask_to_remove(_selected_id, true))
-    _button(parts_box, "Remove the whole field…", func() -> void: ask_to_remove(_selected_id, false))
+    _drop_field = _button(parts_box, "Remove the whole field…", func() -> void: ask_to_remove(_selected_id, false))
+    _shared_note = _text(parts_box, panel.COLOR_TEXT)
+    _shared_note.text = "This piece belongs to more than one field. Select a plant of the field that you mean."
     parts_box.visible = false
 
 
@@ -200,6 +205,8 @@ func _open(form: String, field_id: String) -> void:
     _choices.visible = form == "lay"
     if was == "":
         opened.emit(true)
+    _options = {} # nothing can be chosen or drawn before the engine's are here
+    _clear_choices()
     _show_buttons()
     _say("One moment…")
     var mine := _new_question()
@@ -221,6 +228,7 @@ func close() -> void:
         return
     _form = ""
     _new_question()
+    _forget_removal()
     _timer.stop()
     _drag = ""
     if ground != null:
@@ -235,11 +243,16 @@ func _new_question() -> int:
 func _invite() -> void:
     _say("Draw the outline on the ground: press, pull and let go.")
 
-func _show_choices() -> void:
+func _clear_choices() -> void:
     for row in [_crop_row, _fence_row]:
         for child in row.get_children():
             row.remove_child(child)
             child.queue_free()
+    _farmer_box.visible = false
+    _farmer_note.visible = false
+
+func _show_choices() -> void:
+    _clear_choices()
     var crops: Array = _options.get("crops", [])
     if _crop == "" and not crops.is_empty():
         _crop = str(crops[0]["crop"])
@@ -294,13 +307,17 @@ func _show_buttons(ready := false) -> void:
     _close.disabled = _busy
     _undo.visible = _laid_id != ""
     _undo.disabled = _busy
+    _farmer_box.disabled = _busy
+    for row in [_crop_row, _fence_row]:
+        for choice in row.get_children():
+            choice.disabled = _busy
 
 
 # --- Drawing on the ground (editor.gd hands the mouse on) ---
 
 ## The left button goes down on the ground. False leaves the press to the camera.
 func press(at: Vector2) -> bool:
-    if _form != "lay" or _busy or ground == null:
+    if _form != "lay" or _busy or _options.is_empty():
         return false
     var tile := VillageApi.world_to_tile(at)
     _before = ground.outline
@@ -386,7 +403,8 @@ func _look() -> void:
     if _form == "" or _busy or _form == "lay" and _farmer == "":
         return
     var mine := _new_question()
-    var answer := await _ask(true)
+    var question := _question(true)
+    var answer := await _send(HTTPClient.METHOD_POST, question[0], question[1])
     if mine != _asked:
         return
     if not answer["ok"]:
@@ -394,13 +412,14 @@ func _look() -> void:
         return
     _show_plan(answer["body"])
 
-func _ask(dry: bool) -> Dictionary:
+## The route and the body for what is chosen now.
+func _question(dry: bool) -> Array:
     if _form == "fence":
-        return await _send(HTTPClient.METHOD_POST, "fence", {"field_id": _field_id, "fence": _fence, "dry_run": dry})
+        return ["fence", {"field_id": _field_id, "fence": _fence, "dry_run": dry}]
     var a := ground.outline.position
     var b := ground.outline.end - Vector2i.ONE
-    return await _send(HTTPClient.METHOD_POST, "lay", {"crop": _crop, "farmer": _farmer, "fence": _fence,
-        "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y, "dry_run": dry})
+    return ["lay", {"crop": _crop, "farmer": _farmer, "fence": _fence,
+        "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y, "dry_run": dry}]
 
 func _show_plan(plan: Dictionary) -> void:
     var problems: Array = plan.get("problems", [])
@@ -447,10 +466,12 @@ func _problem_words(problems: Array) -> String:
         words.append("And %d more." % (problems.size() - MOST_PROBLEMS))
     return "\n".join(words)
 
-## Lay the field, or put up the fence.
+## Lay the field, or put up the fence. What is asked for is what is on the ground at the press.
+## The form can be left meanwhile (Escape, another tool): it is done all the same.
 func _change() -> void:
     if _busy or _form == "" or _go.disabled:
         return
+    var question := _question(false)
     _set_busy(true)
     _go.text = "One moment…"
     # The engine paints the earth. Strokes that are not saved yet go first, or their save
@@ -462,12 +483,16 @@ func _change() -> void:
             saver.held = false
             _set_busy(false)
             _show_buttons(true)
-            _say(_said.text, "Your painting is not saved yet, so nothing was laid. Try again in a moment.")
+            _tell(_said.text, "Your painting is not saved yet, so nothing was laid. Try again in a moment.")
             return
-    var answer := await _ask(false)
+    var answer := await _send(HTTPClient.METHOD_POST, question[0], question[1])
     if saver != null:
         saver.held = false
     _set_busy(false)
+    if _form == "":
+        if not answer["ok"]:
+            Toast.warning(_refusal(answer))
+        return
     if not answer["ok"]:
         _show_buttons()
         var problems: Array = answer["body"].get("problems", [])
@@ -489,6 +514,13 @@ func _change() -> void:
     _say("The field is laid, with %d plants. Draw the next one, or close." % int(plan["plants"]), "\n".join(warnings))
     _show_buttons()
 
+## Said in the form, or over the village when the form has been left.
+func _tell(text: String, warning: String) -> void:
+    if _form == "":
+        Toast.warning(warning)
+    else:
+        _say(text, warning)
+
 func _set_busy(busy: bool) -> void:
     _busy = busy
     _new_question()
@@ -498,23 +530,36 @@ func _set_busy(busy: bool) -> void:
 
 # --- A field that stands ---
 
-## The field of a thing with these tags, "" for none.
-static func field_of(tags) -> String:
+## The fields of a thing with these tags. A piece of fence between two fields has both.
+static func fields_of(tags) -> Array:
+    var ids: Array = []
     if tags is Array:
         for tag in tags:
             if str(tag).begins_with(TAG):
-                return str(tag).substr(TAG.length())
-    return ""
+                ids.append(str(tag).substr(TAG.length()))
+    return ids
 
-## The panel has something else selected.
+## The panel has something else selected, or nothing.
 func show_selected(tags) -> void:
-    _selected_id = field_of(tags)
-    parts_box.visible = _selected_id != ""
-    if _selected_id == "":
-        return
-    var fenced := has_fence(_selected_id)
-    _add_fence.visible = not fenced
+    var ids := fields_of(tags)
+    var id: String = ids[0] if ids.size() == 1 else ""
+    if id != _selected_id:
+        _forget_removal()
+    _selected_id = id
+    parts_box.visible = not ids.is_empty()
+    # Between two fields it is not clear which one is meant.
+    var fenced := id != "" and has_fence(id)
+    _add_fence.visible = id != "" and not fenced
     _drop_fence.visible = fenced
+    _drop_field.visible = id != ""
+    _shared_note.visible = ids.size() > 1
+
+## Nobody is asked any more if the field shall go: something else is selected, or the form is
+## closed.
+func _forget_removal() -> void:
+    _questions += 1
+    _remove_id = ""
+    _confirm.hide()
 
 ## The fence of a field is a fence run with the field's id (engine/sim/field.go).
 func has_fence(field_id: String) -> bool:
@@ -529,6 +574,8 @@ func has_fence(field_id: String) -> bool:
 func ask_to_remove(field_id: String, fence_only: bool) -> void:
     if field_id == "" or _busy:
         return
+    _forget_removal()
+    var mine := _questions
     _remove_id = field_id
     _remove_fence_only = fence_only
     if fence_only:
@@ -537,8 +584,8 @@ func ask_to_remove(field_id: String, fence_only: bool) -> void:
         _confirm.popup_centered()
         return
     var answer := await _send(HTTPClient.METHOD_POST, "delete", {"field_id": field_id, "dry_run": true})
-    if field_id != _remove_id or fence_only != _remove_fence_only:
-        return # asked for something else meanwhile
+    if mine != _questions:
+        return
     if not answer["ok"]:
         Toast.warning(_refusal(answer))
         return
@@ -567,10 +614,11 @@ func _remove() -> void:
     if _busy or _remove_id == "":
         return
     var id := _remove_id
-    _remove_id = ""
+    var fence_only := _remove_fence_only
     _set_busy(true)
     deselect_wanted.emit()
-    var answer := await _send(HTTPClient.METHOD_POST, "delete", {"field_id": id, "only_fence": _remove_fence_only})
+    _forget_removal()
+    var answer := await _send(HTTPClient.METHOD_POST, "delete", {"field_id": id, "only_fence": fence_only})
     _set_busy(false)
     if not answer["ok"]:
         Toast.warning(_refusal(answer))

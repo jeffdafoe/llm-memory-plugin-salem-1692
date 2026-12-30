@@ -277,6 +277,9 @@ func _input(event: InputEvent) -> void:
             get_viewport().set_input_as_handled()
         if event is InputEventMouseButton:
             if event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+                # Let go over the panel, the last place on the ground counts.
+                if not _is_over_ui(event.position):
+                    field_tool.drag_to(_screen_to_world(event.position))
                 field_tool.release()
                 get_viewport().set_input_as_handled()
             if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
