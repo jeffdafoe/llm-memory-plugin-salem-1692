@@ -263,7 +263,7 @@ func prodWellSnapshot(actorTile sim.TilePos, policy *sim.RestockPolicy) *sim.Sna
 				LoiterOffsetY: &zero,
 				Refreshes: []*sim.ObjectRefresh{
 					{Attribute: "thirst", Amount: -8},
-					{Amount: 0, GatherItem: "water", AvailableQuantity: q(20), MaxQuantity: q(20)},
+					{Amount: 0, GatherItem: "water", AvailableQuantity: q(20), MaxQuantity: q(20), RefreshMode: sim.RefreshModePeriodic, RefreshPeriodHours: q(2)},
 				},
 			},
 		},

@@ -24,8 +24,8 @@ import (
 const MaxGatherQty = math.MaxInt32
 
 // MaxGatherPerTrip is how many units one Gather may ask for (LLM-1148). The
-// fullest source in the village holds 20. An NPC's gather takes what the source
-// holds and names no amount (StartHarvest).
+// fullest source that grows back holds 20. An NPC's gather names no amount: it
+// takes what HarvestQty says.
 const MaxGatherPerTrip = 50
 
 var (
@@ -45,6 +45,11 @@ var (
 	// reject for this actor — LLM-facing signal: it belongs to someone else,
 	// look for a wild source instead.
 	ErrNotYourSource = errors.New("that source belongs to someone else — find a wild one")
+
+	// ErrNoRoomForMore — the source is a store (ObjectRefresh.IsStore), and the actor already
+	// has as much of its good as his restock line allows (LLM-1654). The cue does not offer
+	// the store then, so this answers a call made without it.
+	ErrNoRoomForMore = errors.New("you already have as much of this as you have room for — leave the rest where it is stored")
 
 	// ErrSourceDamaged — the source is out of use after a damage event
 	// (LLM-654): a well with its windlass down gives no water until it is

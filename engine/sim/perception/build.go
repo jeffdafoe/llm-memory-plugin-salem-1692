@@ -2288,6 +2288,10 @@ func findGatherableSourceCue(snap *sim.Snapshot, subjectID sim.ActorID, a *sim.A
 	if !row.HasStock() || obj.Damaged() {
 		return "", "", false, false
 	}
+	// A store he has no room for (LLM-1654): gather would refuse.
+	if sim.HarvestQty(row, a.RestockPolicy, a.Inventory) == 0 {
+		return "", "", false, false
+	}
 	return sim.ItemKind(strings.TrimSpace(string(row.GatherItem))), obj.DisplayName, false, true
 }
 
