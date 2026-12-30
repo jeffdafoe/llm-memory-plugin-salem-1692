@@ -55,7 +55,13 @@ func TestFailedFirstCall(t *testing.T) {
 				}
 				return res
 			}
+			turns := 0 // started so far; only the world goroutine touches it
 			send(sim.Command{Fn: func(world *sim.World) (any, error) {
+				world.Subscribe(sim.SubscriberFunc(func(_ *sim.World, e sim.Event) {
+					if _, ok := e.(*sim.ReactorTickDue); ok {
+						turns++
+					}
+				}))
 				for _, id := range []sim.ActorID{"alice", "bob"} {
 					world.Actors[id].Kind = sim.KindNPCStateful
 					world.Actors[id].CurrentHuddleID = "h1"
@@ -71,20 +77,25 @@ func TestFailedFirstCall(t *testing.T) {
 				}
 				return recs
 			}
-			idle := func() bool { return !actorTickInFlight(t, w) }
+			// A scan emits ReactorTickDue before its Send returns, so started is exact
+			// after each scan, also when the scan started no turn. The record of a turn
+			// is written last, after the actor is idle again (runJob), so an idle actor
+			// does not mean that the record is there (LLM-1652).
+			started := func() int {
+				return send(sim.Command{Fn: func(*sim.World) (any, error) { return turns, nil }}).(int)
+			}
+			allEnded := func() bool { return len(ended()) == started() }
 
 			send(sim.StampWarrant("alice", tc.warrant, time.Now()))
-			eventually(t, "the first turn", func() bool {
+			eventually(t, "the first turn to start", func() bool {
 				send(sim.EvaluateReactors(time.Now()))
-				return len(ended()) == 1 && idle()
+				return started() == 1
 			})
+			eventually(t, "the first turn to end", allEnded)
 			// Three more scans, each past the wait of the one before.
 			for i := 1; i <= 3; i++ {
-				before := len(ended())
 				send(sim.EvaluateReactors(time.Now().Add(time.Duration(i) * time.Minute)))
-				if !idle() || len(ended()) > before {
-					eventually(t, "the turn to end", func() bool { return idle() && len(ended()) > before })
-				}
+				eventually(t, "every turn to end", allEnded)
 			}
 
 			if got := client.CallCount(); got != tc.calls {
