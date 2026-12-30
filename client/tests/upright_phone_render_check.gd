@@ -42,7 +42,7 @@ const POPUPS := {
     "attention": ["_step_attention_icon", "_step_attention", "_step_letters", "_step_letter", "_step_letter_long"],
     # A popup of the Toast autoload is in the window, not the SubViewport: "window".
     "cold": ["_step_cold"],
-    "coordinator": ["_step_coordinator_none", "_step_coordinator_code", "_step_coordinator_declined", "_step_coordinator_own", "_step_coordinator_leave", "_step_coordinator_travelers"],
+    "coordinator": ["_step_coordinator_none", "_step_coordinator_code", "_step_coordinator_declined", "_step_coordinator_own", "_step_coordinator_leave", "_step_coordinator_leaving"],
     "requests": ["_step_request", "_step_request_same_key", "_step_requests", "_step_request_done"],
     "credits": ["_step_credits", "_step_credits_end"],
     "pack": ["_step_talk", "_step_pack", "_step_pack_card", "_step_pack_key", "_step_pack_full"],
@@ -54,6 +54,7 @@ const POPUPS := {
     "grave": ["_step_look", "_step_look_long"],
     "sign": ["_step_sign", "_step_sign_two", "_step_sign_long"],
     "woods": ["_step_woods"],     # a Toast too
+    "note": ["_step_note", "_step_note_ready"],
     "pay": ["_step_typing", "_step_pay_opens", "_step_pay_deal", "_step_pay_give_note"],
     "story": ["_step_story_catch_up", "_step_story_omen", "_step_story_finish", "_step_story_rank", "_step_story_rank_down", "_step_story_offer"],
 }
@@ -179,7 +180,7 @@ func _build_phone_keys() -> void:
 
 ## The keyboard is drawn while some field has the phone's focus, as on a phone.
 func _follow_keys() -> void:
-    if _steps.is_empty():
+    if _steps.is_empty() or _words.has("desktop"):
         return
     var field: Control = _vp.gui_get_focus_owner()
     var up := field is LineEdit or field is TextEdit
@@ -369,7 +370,17 @@ func _step_door_unanswered() -> void:
 const PEOPLE := [{"id": "a", "name": "Nathaniel Cole"}, {"id": "b", "name": "Prudence Ward"}]
 
 func _step_note() -> void:
-    _popup(load("res://scripts/note_panel.gd").new()).open("cole", "Cole Residence", PEOPLE)
+    var note: CanvasLayer = load("res://scripts/note_panel.gd").new()
+    note.texture_hook = _story_art
+    _popup(note)
+    note.open("cole", "Cole Residence", PEOPLE)
+
+## One name, a long note and a refusal: the tallest that it gets.
+func _step_note_ready() -> void:
+    _shown.open("cole", "Cole Residence", [PEOPLE[0]])
+    _shown.note_edit.text = "Mr. Cole, I came by about the fence at the common and found nobody in. ".repeat(2)
+    _shown.note_edit.text_changed.emit()
+    _shown.show_error("You are not at that door.")
 
 func _step_feed() -> void:
     _popup(load("res://scripts/feed_prompt.gd").new()).open("cow", "Cow 2", "sage")
@@ -511,19 +522,17 @@ func _step_coordinator_declined() -> void:
     _coordinator_panel.open()
 
 func _step_coordinator_own() -> void:
-    _coordinator_on({"requests": _village_requests()})
+    _coordinator_on({"requests": _village_requests(), "travelers": {"away": [{"name": "Josiah Thorne", "village": "Beverly"}], "guests": [{"name": "John Ellis", "village": "Ipswich"}]}})
     _coordinator_panel.open()
 
 func _step_coordinator_leave() -> void:
     _coordinator_panel._turn_to(_coordinator_panel.Page.LEAVE)
 
 
-func _step_coordinator_travelers() -> void:
-    _coordinator_on({})
+func _step_coordinator_leaving() -> void:
+    _coordinator_on({"state": "leaving", "message": "This village is leaving world.example.com. Whoever travels is called home first.",
+        "leaving": {"until": _letter_at(-0.3), "away": [{"name": "Josiah Thorne", "village": "Beverly"}], "guests": [{"name": "John Ellis", "village": "Ipswich"}]}})
     _coordinator_panel.open()
-    _coordinator.problem = "Somebody is between two villages. This village can leave when all of its people are home and no guest is here."
-    _coordinator.travelers = [{"name": "Josiah Thorne", "village": "Beverly", "guest": false}, {"name": "John Ellis", "village": "Ipswich", "guest": true}]
-    _coordinator.changed.emit()
 
 
 func _village_requests() -> Array:

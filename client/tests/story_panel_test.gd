@@ -91,7 +91,7 @@ func _open_panel() -> void:
     _sent = []
     _panel = load("res://scripts/story_panel.gd").new()
     _panel.texture_hook = func(_path): return null
-    _panel.clock = func() -> int: return _now
+    _panel.ticks = func() -> int: return _now
     _panel.seen.connect(func(key): _sent.append(key))
     root.add_child(_panel)
 
@@ -113,7 +113,7 @@ func _shown() -> String:
 ## Every word on the sheet but the button's.
 func _words() -> Array:
     var out: Array = []
-    for c in _panel.page.find_children("*", "", true, false):
+    for c in _panel.sheet.find_children("*", "", true, false):
         if c is Label:
             out.append(c.text)
         elif c is RichTextLabel:
@@ -122,7 +122,8 @@ func _words() -> Array:
 
 
 func _has_seal() -> bool:
-    return not _panel.page.find_children("*", "TextureRect", true, false).is_empty()
+    return _panel.sheet.find_children("*", "TextureRect", true, false).any(
+        func(picture): return picture.texture == load("res://assets/ui/wax-seal.png"))
 
 
 func _test_items_in_order() -> void:
@@ -370,7 +371,7 @@ func _test_a_long_page_keeps_its_button() -> void:
         var button: Rect2 = _panel.turn_button.get_global_rect()
         _check("%s: the button is on the screen" % case[0], button.end.y <= screen.y and button.position.y >= 0.0, true)
         _check("%s: the sheet too" % case[0], _panel.sheet.size.y <= screen.y, true)
-        _check("%s: the words scroll" % case[0], _panel._words.scroll_active, case[2])
+        _check("%s: the words scroll" % case[0], _panel._text.size.y > _panel._text_scroll.size.y + 0.5, case[2])
     # The screen turns twice before the first fit is done: the last one counts.
     _panel._show({"key": "k", "kind": "offer", "title": "T", "text": "You carry a tent. ".repeat(150)})
     var was: Vector2i = root.size

@@ -141,7 +141,7 @@ func _take(answer: Dictionary) -> void:
     failed = false
     state = answer
     # Once for each answer: one that was read a moment ago can come unread once more.
-    var which := _which()
+    var which := which_answer()
     if unread() and which != _told_of:
         _told_of = which
         if not first:
@@ -149,7 +149,7 @@ func _take(answer: Dictionary) -> void:
 
 
 ## The coordinator's last answer, as against an earlier or a later one.
-func _which() -> String:
+func which_answer() -> String:
     return stands() + str(state.get("since"))
 
 
@@ -198,10 +198,23 @@ func request(with_code: String) -> Dictionary:
     return {}
 
 
+## Who is between two villages now, and is called home when the village leaves.
+func between() -> Array:
+    var people = state.get("travelers")
+    return _people(people) if people is Dictionary else []
+
+
+## When the village has left at the latest, in Unix time; 0 when it does not leave.
+func leaves_until() -> int:
+    var going = state.get("leaving")
+    var at = going.get("until") if going is Dictionary else null
+    return Time.get_unix_time_from_datetime_string(at) if at is String and at != "" else 0
+
+
 ## Who is still on the way home, while the village leaves.
 func leaving() -> Array:
-    var told = state.get("leaving")
-    return _people(told) if told is Dictionary else []
+    var going = state.get("leaving")
+    return _people(going) if going is Dictionary else []
 
 
 func _people(told: Dictionary) -> Array:
@@ -248,17 +261,18 @@ func forget_problem() -> void:
     travelers = []
 
 
-## An admin has the answer on his screen.
+## An admin has had the answer on his screen, and closes the window. Not sooner: the
+## engine can have another sentence from then on.
 func seen() -> void:
     if not unread() or _seen_on_way:
         return
     _seen_on_way = true
-    var which := _which()
+    var which := which_answer()
     _ask(HTTPClient.METHOD_POST, ORDERS + SEEN, "{}", func(status: int, _answer: Dictionary) -> void:
         _seen_on_way = false
         # Nothing else of the answer: it can be older than what is here. If this failed,
         # it goes out again when the window is opened again.
-        if status == 200 and which == _which():
+        if status == 200 and which == which_answer():
             state["answer_read"] = true
             changed.emit())
 
