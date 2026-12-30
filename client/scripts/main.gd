@@ -1050,6 +1050,7 @@ func _build_ui() -> void:
     editor_panel.delete_fence_run_requested.connect(func(): editor.delete_selected_fence_run())
     editor.field_tool = editor_panel.field_tool
     editor_panel.field_tool.opened.connect(_on_field_tool_opened)
+    editor_panel.field_tool.asking.connect(func(open: bool): editor.popup_open = open)
     editor_panel.field_tool.deselect_wanted.connect(func(): editor._deselect())
     editor_panel.terrain_mode_toggled.connect(_on_terrain_mode_toggled)
     editor_panel.terrain_type_selected.connect(_on_terrain_type_selected)

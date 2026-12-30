@@ -14,6 +14,9 @@ extends VBoxContainer
 signal opened(open: bool)
 ## The selected thing is about to go.
 signal deselect_wanted
+## The question about a removal is open, or away again. The editor leaves the mouse alone
+## meanwhile.
+signal asking(open: bool)
 
 const ROUTE := "/api/village/admin/field/"
 const TAG := "field:"
@@ -63,7 +66,7 @@ var _go: Button = null
 var _undo: Button = null
 var _close: Button = null
 var _timer: Timer = null
-var _confirm: ConfirmationDialog = null
+var _confirm: ConfirmBox = null
 
 ## Shown by the panel with a selected thing.
 var parts_box: VBoxContainer = null
@@ -80,9 +83,10 @@ func _ready() -> void:
     _timer.one_shot = true
     _timer.timeout.connect(_look)
     add_child(_timer)
-    _confirm = ConfirmationDialog.new()
+    _confirm = ConfirmBox.new()
     _confirm.confirmed.connect(_remove)
     add_child(_confirm)
+    _confirm.visibility_changed.connect(func() -> void: asking.emit(_confirm.visible))
 
     _title = _header(self, "")
     _choices = _box(self)
@@ -581,9 +585,7 @@ func ask_to_remove(field_id: String, fence_only: bool) -> void:
     _remove_id = field_id
     _remove_fence_only = fence_only
     if fence_only:
-        _confirm.title = "Remove the fence"
-        _confirm.dialog_text = "Remove the fence and the gate of this field? The plants stay."
-        _confirm.popup_centered()
+        _confirm.ask("Remove the fence and the gate of this field? The plants stay.", "Remove the fence")
         return
     var answer := await _send(HTTPClient.METHOD_POST, "delete", {"field_id": field_id, "dry_run": true})
     if mine != _questions:
@@ -591,9 +593,7 @@ func ask_to_remove(field_id: String, fence_only: bool) -> void:
     if not answer["ok"]:
         Toast.warning(_refusal(answer))
         return
-    _confirm.title = "Remove the field"
-    _confirm.dialog_text = remove_words(answer["body"])
-    _confirm.popup_centered()
+    _confirm.ask(remove_words(answer["body"]), "Remove the field")
 
 func remove_words(gone: Dictionary) -> String:
     var parts := PackedStringArray(["%d plants" % int(gone.get("plants", 0))])

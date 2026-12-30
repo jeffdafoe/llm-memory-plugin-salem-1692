@@ -234,13 +234,23 @@ func _test_look_lay_and_take_back() -> void:
     _asked = []
     _answers = [[200, JSON.stringify({"plants": 45, "fence": 36, "gate": true})]]
     _tool._undo.pressed.emit()
+    var open: Array = []
+    _tool.asking.connect(func(is_open: bool) -> void: open.append(is_open))
     await _until("the question", func(): return _tool._confirm.visible)
     _check("it only asks", _asked, [[DELETE, {"field_id": FIELD, "dry_run": true}]])
+    _check("the button says what it does", _tool._confirm._yes.text, "Remove the field")
+    var escape := InputEventKey.new()
+    escape.keycode = KEY_ESCAPE
+    escape.pressed = true
+    _tool._confirm._input(escape)
+    _check("Escape is a no", [_tool._confirm.visible, _asked.size(), open], [false, 1, [true, false]])
+    _answers = [[200, JSON.stringify({"plants": 45, "fence": 36, "gate": true})]]
+    _tool._undo.pressed.emit()
+    await _until("the question again", func(): return _tool._confirm.visible)
     _answers = [[200, JSON.stringify({"plants": 45})]]
-    _tool._confirm.hide()
-    _tool._confirm.confirmed.emit()
+    _tool._confirm._yes.pressed.emit()
     await _until("it is gone", func(): return _tool._laid_id == "")
-    _check("the removal", _asked[1], [DELETE, {"field_id": FIELD, "only_fence": false}])
+    _check("the removal", _asked[2], [DELETE, {"field_id": FIELD, "only_fence": false}])
     _tool.close()
     _check("closed again", [_opened, _panel._catalog_scroll.visible, _tool.ground.visible], [[true, false], true, false])
     _completed["_test_look_lay_and_take_back"] = true
@@ -415,8 +425,7 @@ func _test_a_fence_around_a_field() -> void:
     _tool._drop_fence.pressed.emit()
     _check("asked at once", [_tool._confirm.visible, _asked], [true, []])
     _answers = [[200, JSON.stringify({"fence": 36})]]
-    _tool._confirm.hide()
-    _tool._confirm.confirmed.emit()
+    _tool._confirm._yes.pressed.emit()
     await _until("the removal", func(): return _asked.size() == 1 and not _tool._busy)
     _check("only the fence", _asked[0], [DELETE, {"field_id": FIELD, "only_fence": true}])
     _completed["_test_a_fence_around_a_field"] = true
