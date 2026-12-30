@@ -177,6 +177,18 @@ func _ready() -> void:
     _card_layer.add_child(_card_place)
 
     visible = false
+    get_viewport().size_changed.connect(_on_screen_changed)
+
+
+## A phone was turned: an upright card is too tall for a sideways screen.
+func _on_screen_changed() -> void:
+    if not visible:
+        return
+    # OrientationGuard hears of it too, and may be the second to.
+    await get_tree().process_frame
+    if visible:
+        _rebuild()
+        _reposition()
 
 
 ## The visible popover, for the camera's UI registry (main.gd), so a press on

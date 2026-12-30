@@ -42,6 +42,7 @@ const TESTS := [
     "_test_arrows",
     "_test_press_beside_the_card",
     "_test_card_keys",
+    "_test_phone_turned_with_a_card_open",
     "_test_grid",
     "_test_room_key",
     "_test_full_pack_scrolls",
@@ -933,6 +934,31 @@ func _test_press_beside_the_card() -> void:
     _check("the press is the card's", state.call(), [true, ["Bread"]])
     p.free()
     root.size = window
+    _done()
+
+
+## An upright phone is turned sideways: the open card is made again for that screen.
+func _test_phone_turned_with_a_card_open() -> void:
+    var guard: Node = root.get_node("OrientationGuard")
+    var window: Vector2i = root.size
+    guard._touch_text = true
+    guard._upright = true
+    root.size = Vector2i(720, 1280)
+    var p := _panel([])
+    p.toggle_card("duck_pendant")
+    for i in 4:
+        await process_frame
+    guard._upright = false
+    root.size = Vector2i(1560, 720)
+    for i in 5:
+        await process_frame
+    var card: Rect2 = _card(p).get_global_rect()
+    _check("turned: the same card, sideways, all on the screen",
+        [_card_words(p)[0], card.size.x, p.get_viewport_rect().encloses(card)], ["Duck pendant", p.TOUCH_CARD_SIZE[0], true])
+    p.free()
+    root.size = window
+    guard._touch_text = false
+    guard._upright = false
     _done()
 
 
