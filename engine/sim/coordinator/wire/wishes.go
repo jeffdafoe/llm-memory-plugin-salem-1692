@@ -26,9 +26,12 @@ type Villages struct {
 // Village is one other village. A village that never connected is not in the list, because
 // it has no id, and neither is one whose key was revoked.
 type Village struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Online bool   `json:"online"` // it is connected now
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Address is where its players play, like https://village.example.com. An owner reads it
+	// before he takes a village for the one that he knows. An older coordinator does not send it.
+	Address string `json:"address,omitempty"`
+	Online  bool   `json:"online"` // it is connected now
 	// Wants: it has a sign that leads to the village that gets this list.
 	Wants bool `json:"wants,omitempty"`
 	// Parted: whoever runs the coordinator has taken the road between the two away. Signs

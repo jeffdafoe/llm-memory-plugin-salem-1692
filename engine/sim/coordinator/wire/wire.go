@@ -7,7 +7,8 @@
 // and Reported when its report changes; the coordinator Roads, Message and Refused. The
 // coordinator can also ask a village something: a Question, and an Answer to it (LLM-1604).
 // And they agree about which roads there are: Villages and Wishes (wishes.go). How a village
-// asks to join is in join.go, and what its own village hears of that in own.go.
+// asks to join is in join.go, how it leaves in leave.go, and what the coordinator's own village
+// hears of the requests in own.go.
 //
 // What the relay promises: a frame that it took is delivered at most once, to the village
 // it was for, with the true sender. Frames from one connection to another keep their
