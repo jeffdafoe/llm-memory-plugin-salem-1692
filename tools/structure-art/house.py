@@ -668,6 +668,28 @@ def chimney(d, rnd):
     I.rough_line(d, [gp(u0 - 0.5, v0 - 0.5, base0 + 0.6), gp(u1 + 0.5, v0 - 0.5, base0 + 0.6)], B.ramp(CLAY, 0.5), 1.0, rnd)
 
 
+def brick_courses(d, f, s0, s1, h0, h1, tone, r):
+    """Bricks laid in courses over a face, sooty in the top six px."""
+    # Bricks large enough to read at play zoom, each its own length and
+    # shade, in a mortar only a little darker than the brick.
+    quad(d, f, s0, s1, h0, h1, B.ramp(I.BRICK, tone - 0.14))
+    h = h0
+    row = 0
+    while h < h1 - 0.3:
+        bh = r.uniform(1.25, 1.7)
+        s_ = s0 - r.uniform(0.4, 2.0) * (row % 2 + 0.5)
+        while s_ < s1:
+            ln = r.uniform(2.6, 4.2)
+            a, b = max(s0, s_ + 0.14), min(s1, s_ + ln)
+            if b - a > 0.3:
+                soot = max(0.0, (h - (h1 - 6.0)) / 6.0) * 0.3
+                t = tone + r.uniform(-0.16, 0.14) - soot - (0.2 if r.random() < 0.07 else 0.0)
+                d.polygon(sc([f(a, h + 0.14), f(b, h + 0.14), f(b, min(h1, h + bh)), f(a, min(h1, h + bh))]), fill=B.ramp(I.BRICK, t))
+            s_ += ln + 0.16
+        h += bh + 0.16
+        row += 1
+
+
 def brick_chimney(d, rnd):
     """The stack at CHIMNEY laid in brick, not fieldstone: straight-sided, a
     little out of plumb, bricks of their own lengths in courses with a few
@@ -686,29 +708,10 @@ def brick_chimney(d, rnd):
     def south(s, h):         # the face toward the front
         return lift(gp(s, v0, h), h)
 
-    def courses(f, s0, s1, h0, h1, tone, r):
-        # Bricks large enough to read at play zoom, each its own length and
-        # shade, in a mortar only a little darker than the brick.
-        quad(d, f, s0, s1, h0, h1, B.ramp(I.BRICK, tone - 0.14))
-        h = h0
-        row = 0
-        while h < h1 - 0.3:
-            bh = r.uniform(1.25, 1.7)
-            s_ = s0 - r.uniform(0.4, 2.0) * (row % 2 + 0.5)
-            while s_ < s1:
-                ln = r.uniform(2.6, 4.2)
-                a, b = max(s0, s_ + 0.14), min(s1, s_ + ln)
-                if b - a > 0.3:
-                    soot = max(0.0, (h - (h1 - 6.0)) / 6.0) * 0.3
-                    t = tone + r.uniform(-0.16, 0.14) - soot - (0.2 if r.random() < 0.07 else 0.0)
-                    d.polygon(sc([f(a, h + 0.14), f(b, h + 0.14), f(b, min(h1, h + bh)), f(a, min(h1, h + bh))]), fill=B.ramp(I.BRICK, t))
-                s_ += ln + 0.16
-            h += bh + 0.16
-            row += 1
     # Facing east, the face toward u0 looks east, into the shade.
     side_t, front_t = (0.4, 0.62) if FACING == "east" else (0.66, 0.42)
-    courses(west, v0, v1, base0, top - 0.3, side_t, random.Random(rnd.random()))
-    courses(south, u0, u1, base0, top - 0.3, front_t, random.Random(rnd.random()))
+    brick_courses(d, west, v0, v1, base0, top - 0.3, side_t, random.Random(rnd.random()))
+    brick_courses(d, south, u0, u1, base0, top - 0.3, front_t, random.Random(rnd.random()))
     # The corbelled course: one course stepped out all round, its top the
     # stack's rim, the flue dark in the middle.
     c = 0.7

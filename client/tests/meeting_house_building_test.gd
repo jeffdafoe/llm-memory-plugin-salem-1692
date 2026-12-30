@@ -15,8 +15,8 @@ extends SceneTree
 ##     path from the south opens it as they come, it stays open as they go in
 ##     and shuts; coming out and walking off south opens it and it shuts
 ##     behind them;
-##   - no chimney smoke: the Meeting House has no hearth, so no entry in
-##     chimney_smoke.gd's HEARTH_FLUES.
+##   - the chimney of its fireplace (LLM-1580) smokes: wood smoke while the fire
+##     burns, the banked fire's wisp when it has no wood.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/meeting_house_building_test.gd
@@ -26,7 +26,7 @@ const TESTS := [
     "_test_box_lines_up_with_the_picture",
     "_test_walk_in_opens_it",
     "_test_walk_in_and_out_through_the_handlers",
-    "_test_no_hearth_chimney",
+    "_test_hearth_chimney",
 ]
 
 const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
@@ -164,13 +164,19 @@ func _test_walk_in_opens_it() -> void:
     _done()
 
 
-## The Meeting House has no hearth to smoke: no hearth flue for it, and none
-## drawn even if a fire time came with it.
-func _test_no_hearth_chimney() -> void:
-    _check("the Meeting House has no hearth chimney", ChimneySmoke.hearth_flue(HOUSE), null)
-    var parts := _setup("default", Time.get_datetime_string_from_unix_time(int(NOW + 3600.0)) + "Z")
-    _check("a fire time: no smoke", parts[1].get_node_or_null("HearthSmoke"), null)
-    _free(parts[0])
+## The chimney of the fireplace (LLM-1580): its smoke leaves at the flue the painter
+## gives, and a fire that burns smokes more than one with no wood on it.
+func _test_hearth_chimney() -> void:
+    var every := []
+    for lit_until in [NOW + 3600.0, NOW - 3600.0]:
+        var parts := _setup("default", Time.get_datetime_string_from_unix_time(int(lit_until)) + "Z")
+        var smoke = parts[1].get_node_or_null("HearthSmoke")
+        _check("the chimney smokes", smoke != null, true)
+        if smoke != null:
+            _check("the smoke leaves at the flue", smoke.flue, ChimneySmoke.hearth_flue(HOUSE))
+            every.append(smoke.every)
+        _free(parts[0])
+    _check("wood smoke while the fire burns, a wisp when it is out", every.size() == 2 and every[0] < every[1], true)
     _done()
 
 

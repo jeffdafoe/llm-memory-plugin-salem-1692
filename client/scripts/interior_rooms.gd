@@ -317,7 +317,10 @@ const ROOMS := {
             # the watch staff; Gideon stands behind it.
             {"x": 120, "y": 130, "w": 36, "h": 24, "sort_y": 146, "piece": "constable_table"},
         ],
-        "anims": [],
+        "anims": [
+            # The fire under the right gallery (LLM-1580), fed from the town's wood.
+            {"sheet": "res://assets/interiors/meeting_house_fire.png", "frames": 3, "fps": 8.0, "x": 139, "y": 56, "kind": "fire"},
+        ],
         # The Magistrate's (LLM-1326): his door in the back wall, COURT_DOOR_FRAMES
         # pictures of it side by side from shut to open, its top left at door_at;
         # `opening` its doorway in room px, and `leaf` how far right the door
