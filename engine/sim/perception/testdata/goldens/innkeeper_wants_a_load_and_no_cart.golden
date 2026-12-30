@@ -27,6 +27,6 @@ What your wares fetch in coin — use it to set a fair price or weigh a trade:
 ## Restocking
 Your shop stock of these bought-in goods is running low. You choose how much to buy.
 - You have 2 Firewood on hand and room for 10 more at the most. It is generally worth about 1 coin each — pay much above that and you're overpaying.
-  - You can carry only 5 for now, so buy no more than that. Jotham Garrick is here with you and sells Firewood. Buy it now — call pay_with_item with seller "Jotham Garrick", item "firewood", a qty up to 5, a payment: coins (amount), goods you carry (pay_items), or both, with consume_now false, and your handoff line in say. Do not speak first: speaking ends your turn, and the offer would never be made. They will accept or counter your offer.
+  - You can carry only 3 for now, so buy no more than that. Jotham Garrick is here with you and sells Firewood. Buy it now — call pay_with_item with seller "Jotham Garrick", item "firewood", a qty up to 3, a payment: coins (amount), goods you carry (pay_items), or both, with consume_now false, and your handoff line in say. Do not speak first: speaking ends your turn, and the offer would never be made. They will accept or counter your offer.
 
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

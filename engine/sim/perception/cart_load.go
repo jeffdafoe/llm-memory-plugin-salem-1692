@@ -15,7 +15,7 @@ import (
 // LoadLimitView is what a buyer can carry off of one good from the seller beside them.
 type LoadLimitView struct {
 	Armful int  // the most at once
-	Left   int  // what is left of it within the hour
+	Left   int  // what is left of it with what they carry already
 	Cart   bool // more than an armful comes by that seller's ox cart
 }
 
@@ -24,7 +24,7 @@ func buildLoadLimit(loads sim.Loads, buyer, seller sim.ActorID, kind sim.ItemKin
 	if seller == "" {
 		return nil
 	}
-	left, limited := loads.ArmsLeft(buyer, seller, kind)
+	left, limited := loads.ArmsLeft(buyer, kind)
 	if !limited {
 		return nil
 	}
@@ -58,15 +58,14 @@ func renderCoPresentBuyLoad(b *strings.Builder, seller, itemLabel string, kind s
 	if l.Left > 0 {
 		fmt.Fprintf(b, "Or, to carry it off yourself: the same call with a qty up to %d, and coins (amount), goods you carry (pay_items), or both. ", l.Left)
 	} else {
-		b.WriteString("You have carried off all you can yourself for now. ")
+		b.WriteString("You carry all you can yourself already. ")
 	}
 	b.WriteString("Call it with consume_now false, and your handoff line in say. Do not speak first: speaking ends your turn, and the offer would never be made. They will accept or counter your offer.\n")
 }
 
-// renderArmsFull writes the line for a buyer who has had an armful from this seller
-// within the hour.
+// renderArmsFull writes the line for a buyer who carries all of the good that he can.
 func renderArmsFull(b *strings.Builder, seller, itemLabel string) {
-	fmt.Fprintf(b, "%s is here with you, but you have carried off all the %s you can for now — come back for more in an hour.\n", sanitizeInline(seller), sanitizeInline(itemLabel))
+	fmt.Fprintf(b, "%s is here with you, but you carry all the %s you can already — put it down at your own place, use it or sell it before you get more.\n", sanitizeInline(seller), sanitizeInline(itemLabel))
 }
 
 // withLoad adds to a lot's line how it would get to the buyer: by the ox cart, or not at

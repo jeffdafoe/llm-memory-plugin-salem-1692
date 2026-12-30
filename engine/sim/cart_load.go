@@ -20,16 +20,19 @@ import (
 //	                             without the cart, all of them go back.
 //	                       ──▶ from or by anybody else: refused, with what they can carry
 //
-// The armful holds for every seller, and a buyer gets one from each in an hour, or they
-// would just buy twice. It holds for wood that somebody pays with too: then the one who
-// is paid carries it off. A gift is not limited.
+// An armful is ItemKindDef.CarryMax (LLM-1658), and every good can have one: the most of it
+// that a person carries. It counts what is in his pack already, while he is away from his
+// own shop. There nothing is limited: his goods are on the shelf (store.go). So a trip ends
+// when he is back at his own place. It holds for goods that somebody pays with too: then the
+// one who is paid carries them off. It does not hold for what is had on the spot, for a gift,
+// or for a traveler with a cart.
 //
 // The fee is part of what the buyer offers: nobody is charged more than they said. It
 // is left out wherever the engine learns what the goods themselves cost
 // (PayLedgerEntry.GoodsAmount).
 //
-// All of this holds only while the village has an ox cart with an owner. A village
-// without a lumberyard sells wood as it always did.
+// Only what the ox cart brings needs an ox cart. In a village without one, more than an
+// armful is refused, and a keeper goes twice.
 
 const (
 	// CartLoadFee is the part of the price that is for the cart, whatever the load.
@@ -37,12 +40,7 @@ const (
 	// cartLoadWaits is how long a load may wait for the cart before the buyer gets
 	// everything back.
 	cartLoadWaits = 48 * time.Hour
-	// armfulEvery is how soon a buyer may carry off another armful from one seller.
-	armfulEvery = time.Hour
 )
-
-// armfuls is the goods with a limit, and how many of each a person carries off at once.
-var armfuls = map[ItemKind]int{FirewoodItemKind: 5, BoardItemKind: 2}
 
 // LoadVerdict is how a number of units would get from the seller to the buyer.
 type LoadVerdict int
@@ -51,7 +49,7 @@ const (
 	LoadCarried  LoadVerdict = iota // the buyer carries it off
 	LoadByCart                      // the seller's ox cart brings it to the buyer's business
 	LoadTooMuch                     // more than an armful, and no cart brings it to this buyer
-	LoadArmsFull                    // with what they had from this seller in the last hour, more than an armful
+	LoadArmsFull                    // with what they carry already, more than an armful
 	LoadOnOrder                     // a cart load of the good is already on order for this buyer
 )
 
@@ -59,17 +57,28 @@ const (
 // behind it cannot disagree.
 type Loads struct {
 	carts   map[CartID]*Cart
-	ledger  map[LedgerID]*PayLedgerEntry
+	kinds   map[ItemKind]*ItemKindDef
 	orders  map[OrderID]*Order
 	recipes map[ItemKind]*ItemRecipe
-	now     time.Time
 	worksAt func(ActorID) StructureID
 	policy  func(ActorID) *RestockPolicy
+	// carries is what somebody has on him, nil for a keeper whose shop is no store: his pack is
+	// his whole stock, and says nothing of what he carries. atHome reports whether he is at the
+	// business that is his.
+	carries func(ActorID) map[ItemKind]int
+	atHome  func(ActorID) bool
 }
 
-func loadsOfWorld(w *World, now time.Time) Loads {
+func loadsOfWorld(w *World) Loads {
 	return Loads{
-		carts: w.Environment.Carts, ledger: w.PayLedger, orders: w.Orders, recipes: w.Recipes, now: now,
+		carts: w.Environment.Carts, kinds: w.ItemKinds, orders: w.Orders, recipes: w.Recipes,
+		atHome: func(id ActorID) bool { return atOwnShop(w, w.Actors[id]) },
+		carries: func(id ActorID) map[ItemKind]int {
+			if a := w.Actors[id]; a != nil && (ownShop(w, a) == nil || storeOf(w, a) != nil) {
+				return a.Inventory
+			}
+			return nil
+		},
 		worksAt: func(id ActorID) StructureID {
 			if a := w.Actors[id]; a != nil {
 				return a.WorkStructureID
@@ -88,7 +97,18 @@ func loadsOfWorld(w *World, now time.Time) Loads {
 // LoadsOfSnapshot is the same for perception.
 func LoadsOfSnapshot(snap *Snapshot) Loads {
 	return Loads{
-		carts: snap.Environment.Carts, ledger: snap.PayLedger, orders: snap.Orders, recipes: snap.Recipes, now: snap.PublishedAt,
+		carts: snap.Environment.Carts, kinds: snap.ItemKinds, orders: snap.Orders, recipes: snap.Recipes,
+		atHome: func(id ActorID) bool { a := snap.Actors[id]; return a != nil && a.AtOwnShop },
+		carries: func(id ActorID) map[ItemKind]int {
+			a := snap.Actors[id]
+			if a == nil {
+				return nil
+			}
+			if shop := snap.VillageObjects[VillageObjectID(a.WorkStructureID)]; shop != nil && shop.OwnerActorID == id && a.Kind != KindPC && !shop.HasTag(TagStore) {
+				return nil
+			}
+			return a.Inventory
+		},
 		worksAt: func(id ActorID) StructureID {
 			if a := snap.Actors[id]; a != nil {
 				return a.WorkStructureID
@@ -104,17 +124,11 @@ func LoadsOfSnapshot(snap *Snapshot) Loads {
 	}
 }
 
-// Armful is how many units of kind a person carries off at once; ok is false for a good
-// without a limit, and for every good in a village without an ox cart.
+// Armful is the most units of kind that a person carries; ok is false for a good without a
+// limit.
 func (l Loads) Armful(kind ItemKind) (units int, ok bool) {
-	units, ok = armfuls[kind]
-	if !ok {
-		return 0, false
-	}
-	for _, c := range l.carts {
-		if c.Kind == CartKindOx && c.Owner != "" {
-			return units, true
-		}
+	if def := l.kinds[kind]; def != nil && def.CarryMax > 0 {
+		return def.CarryMax, true
 	}
 	return 0, false
 }
@@ -146,35 +160,21 @@ func (l Loads) Reaches(buyer, seller ActorID, kind ItemKind) bool {
 	return false
 }
 
-// ArmsLeft is how many units of kind the buyer can still carry off from the seller
-// within the hour; ok as for Armful.
-func (l Loads) ArmsLeft(buyer, seller ActorID, kind ItemKind) (units int, ok bool) {
+// ArmsLeft is how many more units of kind somebody can carry with what is in his pack; ok is
+// false when nothing limits him: a good without a limit, his own shop, or a cart of his own
+// that he came with. For a keeper whose shop is no store each deal counts by itself.
+func (l Loads) ArmsLeft(id ActorID, kind ItemKind) (units int, ok bool) {
 	units, ok = l.Armful(kind)
-	if !ok {
+	if !ok || l.atHome(id) || l.carts[visitorCartID(id)] != nil {
 		return 0, false
 	}
-	// Settled entries stay in the ledger for an hour at least
-	// (effectivePayLedgerTerminalRetention).
-	for _, e := range l.ledger {
-		if e == nil || e.State != PayLedgerStateAccepted || e.IsGift || e.CartFee > 0 || !e.ResolvedAt.After(l.now.Add(-armfulEvery)) {
-			continue
-		}
-		switch {
-		case e.BuyerID == buyer && e.SellerID == seller:
-			for _, line := range e.SaleLines() {
-				if line.ItemKind == kind {
-					units -= line.Qty * effectivePayConsumerCount(e.ConsumerIDs)
-				}
-			}
-		case e.BuyerID == seller && e.SellerID == buyer: // paid with it
-			for _, paid := range e.PayItems {
-				if paid.Kind == kind {
-					units -= paid.Qty
-				}
-			}
-		}
-	}
-	return max(units, 0), true
+	return max(units-l.carries(id)[kind], 0), true
+}
+
+// HandsFull reports whether somebody carries all of kind that he can.
+func (l Loads) HandsFull(id ActorID, kind ItemKind) bool {
+	left, limited := l.ArmsLeft(id, kind)
+	return limited && left == 0
 }
 
 // OnOrder is how many units of kind the ox cart is still to bring this buyer, from any
@@ -191,11 +191,11 @@ func (l Loads) OnOrder(buyer ActorID, kind ItemKind) int {
 
 // Judge says how units of kind would get from the seller to the buyer.
 func (l Loads) Judge(buyer, seller ActorID, kind ItemKind, units int) LoadVerdict {
-	armful, limited := l.Armful(kind)
+	left, limited := l.ArmsLeft(buyer, kind)
 	if !limited {
 		return LoadCarried
 	}
-	if units > armful {
+	if armful, _ := l.Armful(kind); units > armful {
 		switch {
 		case !l.Reaches(buyer, seller, kind):
 			return LoadTooMuch
@@ -204,7 +204,7 @@ func (l Loads) Judge(buyer, seller ActorID, kind ItemKind, units int) LoadVerdic
 		}
 		return LoadByCart
 	}
-	if left, _ := l.ArmsLeft(buyer, seller, kind); units > left {
+	if units > left {
 		return LoadArmsFull
 	}
 	return LoadCarried
@@ -239,6 +239,9 @@ func cartOrderRefusal(goods int, buyer ActorID, consumerIDs []ActorID, amount in
 // JudgeLot is Judge for a whole lot that a seller has offered this buyer: the first good
 // that they could not simply carry off decides.
 func (l Loads) JudgeLot(buyer ActorID, q *SceneQuote) LoadVerdict {
+	if q.ConsumeNow {
+		return LoadCarried
+	}
 	for _, line := range q.Lines {
 		verdict := l.Judge(buyer, q.SellerID, line.ItemKind, line.Qty*effectivePayConsumerCount(q.ConsumerIDs))
 		if verdict == LoadByCart && cartOrderRefusal(len(q.Lines), buyer, q.ConsumerIDs, q.Amount) != "" {
@@ -256,14 +259,17 @@ func (l Loads) JudgeLot(buyer ActorID, q *SceneQuote) LoadVerdict {
 // much. The words name no tool, so a player can read them too.
 //
 // MUST run inside a Command.Fn.
-func saleCartFee(w *World, buyer, seller *Actor, goods []QuoteLine, consumerIDs []ActorID, amount int, payItems []ItemKindQty, deposit int, at time.Time) (int, error) {
-	loads := loadsOfWorld(w, at)
+func saleCartFee(w *World, buyer, seller *Actor, goods []QuoteLine, consumeNow bool, consumerIDs []ActorID, amount int, payItems []ItemKindQty, deposit int) (int, error) {
+	loads := loadsOfWorld(w)
 	if kind, ok := loads.tenderFits(buyer.ID, seller.ID, payItems); !ok {
-		left, _ := loads.ArmsLeft(seller.ID, buyer.ID, kind)
+		left, _ := loads.ArmsLeft(seller.ID, kind)
 		if left == 0 {
-			return 0, fmt.Errorf("%s can carry off no more %s from you within the hour. Pay with something else.", seller.DisplayName, goodNoun(w.ItemKinds, kind, 2))
+			return 0, fmt.Errorf("%s carries all the %s they can. Pay with something else.", seller.DisplayName, goodNoun(w.ItemKinds, kind, 2))
 		}
-		return 0, fmt.Errorf("%s can carry off only %s from you for now. Pay with that or less of it.", seller.DisplayName, countGood(w.ItemKinds, kind, left))
+		return 0, fmt.Errorf("%s can carry off only %s for now. Pay with that or less of it.", seller.DisplayName, countGood(w.ItemKinds, kind, left))
+	}
+	if consumeNow {
+		return 0, nil // it is eaten or drunk here
 	}
 	people := effectivePayConsumerCount(consumerIDs)
 	for _, good := range goods {
@@ -278,11 +284,11 @@ func saleCartFee(w *World, buyer, seller *Actor, goods []QuoteLine, consumerIDs 
 		case LoadTooMuch:
 			return 0, fmt.Errorf("that is more than you can carry: %s at a time is the most. Ask for that or less.", most)
 		case LoadArmsFull:
-			left, _ := loads.ArmsLeft(buyer.ID, seller.ID, good.ItemKind)
+			left, _ := loads.ArmsLeft(buyer.ID, good.ItemKind)
 			if left == 0 {
-				return 0, fmt.Errorf("you have only just carried off %s from %s, and that is all you can manage for now. Come back in an hour for more.", most, seller.DisplayName)
+				return 0, fmt.Errorf("you carry %s already, and that is all you can manage. Use them, sell them or take them to your own shop before you get more.", countGood(w.ItemKinds, good.ItemKind, buyer.Inventory[good.ItemKind]))
 			}
-			return 0, fmt.Errorf("with what you had from %s within the hour, you can carry only %s more for now.", seller.DisplayName, countGood(w.ItemKinds, good.ItemKind, left))
+			return 0, fmt.Errorf("with the %s that you carry already, you can take only %s more.", countGood(w.ItemKinds, good.ItemKind, buyer.Inventory[good.ItemKind]), countGood(w.ItemKinds, good.ItemKind, left))
 		case LoadOnOrder:
 			onOrder := loads.OnOrder(buyer.ID, good.ItemKind)
 			return 0, fmt.Errorf("%s you have already paid for will come to you by the ox cart. Wait for that load before you order another.", countGood(w.ItemKinds, good.ItemKind, onOrder))
@@ -303,13 +309,16 @@ func saleCartFee(w *World, buyer, seller *Actor, goods []QuoteLine, consumerIDs 
 // through when it was made: another sale has been settled since. nil when they can.
 //
 // MUST run inside a Command.Fn.
-func acceptLoadRefusal(w *World, entry *PayLedgerEntry, at time.Time) error {
+func acceptLoadRefusal(w *World, entry *PayLedgerEntry) error {
 	if entry.IsGift {
 		return nil
 	}
-	loads := loadsOfWorld(w, at)
+	loads := loadsOfWorld(w)
 	if kind, ok := loads.tenderFits(entry.BuyerID, entry.SellerID, entry.PayItems); !ok {
-		return fmt.Errorf("you have carried off all the %s you can from them for now — decline_pay it.", goodNoun(w.ItemKinds, kind, 2))
+		return fmt.Errorf("with what you carry already, that is more %s than you can take — decline_pay it.", goodNoun(w.ItemKinds, kind, 2))
+	}
+	if entry.ConsumeNow {
+		return nil
 	}
 	want := LoadCarried
 	if entry.CartFee > 0 {
@@ -325,7 +334,7 @@ func acceptLoadRefusal(w *World, entry *PayLedgerEntry, at time.Time) error {
 		if want == LoadByCart {
 			return errors.New("the ox cart cannot take this load to them now — decline_pay it.")
 		}
-		return errors.New("they have carried off all they can from you for now — decline_pay it; in an hour they can have more.")
+		return errors.New("with what they carry already, that is more than they can take — decline_pay it.")
 	}
 	return nil
 }
@@ -351,12 +360,15 @@ func preflightCartLoadEntry(w *World, entry *PayLedgerEntry) error {
 // ox cart takes a load only to somebody who has a business for it. nil when they can.
 //
 // MUST run inside a Command.Fn.
-func quoteLoadRefusal(w *World, sellerID, target ActorID, lines []QuoteLine, consumerIDs []ActorID, amount int, at time.Time) error {
-	loads := loadsOfWorld(w, at)
+func quoteLoadRefusal(w *World, sellerID, target ActorID, lines []QuoteLine, consumeNow bool, consumerIDs []ActorID, amount int) error {
+	if consumeNow {
+		return nil
+	}
+	loads := loadsOfWorld(w)
 	people := effectivePayConsumerCount(consumerIDs)
 	for _, line := range lines {
 		armful, limited := loads.Armful(line.ItemKind)
-		if !limited || line.Qty*people <= armful {
+		if !limited || line.Qty*people <= armful || loads.somebodyTakes(w, sellerID, target, line.ItemKind) {
 			continue
 		}
 		most := countGood(w.ItemKinds, line.ItemKind, armful)
@@ -375,6 +387,26 @@ func quoteLoadRefusal(w *World, sellerID, target ActorID, lines []QuoteLine, con
 		}
 	}
 	return nil
+}
+
+// somebodyTakes reports whether nothing limits how much of kind the one a lot is for can take:
+// the target, or anybody that the seller is talking with. A keeper in his own shop buys all
+// that a trader has.
+func (l Loads) somebodyTakes(w *World, sellerID, target ActorID, kind ItemKind) bool {
+	if target != "" {
+		_, limited := l.ArmsLeft(target, kind)
+		return !limited
+	}
+	seller := w.Actors[sellerID]
+	if seller == nil || w.Huddles[seller.CurrentHuddleID] == nil {
+		return false
+	}
+	for id := range w.Huddles[seller.CurrentHuddleID].Members {
+		if _, limited := l.ArmsLeft(id, kind); id != sellerID && !limited {
+			return true
+		}
+	}
+	return false
 }
 
 // CartLoadTaken is what a seller has committed to when an accept left a load for the ox

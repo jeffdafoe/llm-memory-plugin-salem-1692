@@ -184,7 +184,7 @@ func (r *ObjectRefresh) IsStore() bool {
 //     village lives on it for a year. 0 when he has no room. Without a line, or with one that
 //     has no cap, a trip is the limit.
 //   - A source without a count gives one.
-func HarvestQty(row *ObjectRefresh, policy *RestockPolicy, inventory map[ItemKind]int) int {
+func HarvestQty(row *ObjectRefresh, policy *RestockPolicy, inventory map[ItemKind]int, kinds map[ItemKind]*ItemKindDef) int {
 	switch {
 	case row == nil || !row.HasStock():
 		return 0
@@ -193,15 +193,18 @@ func HarvestQty(row *ObjectRefresh, policy *RestockPolicy, inventory map[ItemKin
 	case !row.IsStore():
 		return *row.AvailableQuantity
 	}
-	room := MaxGatherPerTrip
+	room, load := MaxGatherPerTrip, MaxGatherPerTrip
 	good := ItemKind(strings.TrimSpace(string(row.GatherItem)))
+	if def := kinds[good]; def != nil && def.CarryMax > 0 {
+		load = def.CarryMax // LLM-1658
+	}
 	for _, line := range policy.ForageEntries() {
 		if ItemKind(strings.TrimSpace(string(line.Item))) == good && line.Cap() > 0 {
 			room = line.Cap() - inventory[good]
 			break
 		}
 	}
-	return max(0, min(room, *row.AvailableQuantity))
+	return max(0, min(room, load, *row.AvailableQuantity))
 }
 
 // MaxRefreshAttributeLen caps a refresh row's attribute name, matching the

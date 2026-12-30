@@ -91,6 +91,12 @@ type ItemKindDef struct {
 	// umbilical item/set route.
 	WearMinutes int
 
+	// CarryMax is the most of this good that one person carries (LLM-1658), 0 for no limit.
+	// It counts his pack while he is away from his own shop: there his goods are on the shelf
+	// (store.go). cart_load.go has the rule. From item_kind.carry_max; tunable per kind via
+	// the umbilical item/set route.
+	CarryMax int
+
 	// Satisfies is the per-need effect of consuming one unit of this item.
 	// Port of v1's item_satisfies table (PK (item_kind, attribute), one row
 	// per attribute), embedded here because the v2 single-goroutine substrate

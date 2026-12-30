@@ -22,13 +22,19 @@ func init() {
 				return snap, who, nil
 			}})
 	}
-	scene("innkeeper_wants_a_load_of_firewood", "LLM-1578: she may order 6 to 10 for coins alone, or carry off 5; the two ways are apart, because 5 and 6 are bought on other terms.", "hannah", nil)
-	scene("innkeeper_wants_a_load_and_no_cart", "LLM-1578: the yard has no ox cart. She may ask for the 5 that she can carry.", "hannah", func(s *sim.Snapshot) {
+	scene("innkeeper_wants_a_load_of_firewood", "LLM-1578: she may order 6 to 10 for coins alone, or carry off 3 with the 2 that she has on her (LLM-1658); the two ways are apart, because they are bought on other terms.", "hannah", nil)
+	scene("innkeeper_wants_a_load_and_no_cart", "LLM-1578: the yard has no ox cart. She may ask for the 3 that she can still carry.", "hannah", func(s *sim.Snapshot) {
 		s.Environment.Carts["ox-cart"].Owner = "somebody else"
 	})
-	scene("innkeeper_has_her_arms_full", "LLM-1578: she had 5 from him ten minutes ago and burned them, and he has no cart. She is told to come back, and nothing names a call to buy.", "hannah", func(s *sim.Snapshot) {
+	armsFull := func(s *sim.Snapshot) {
 		s.Environment.Carts["ox-cart"].Owner = "somebody else"
-		s.PayLedger[40] = &sim.PayLedgerEntry{ID: 40, State: sim.PayLedgerStateAccepted, BuyerID: "hannah", SellerID: sawyerID, ItemKind: "firewood", Qty: 5, Amount: 5, ResolvedAt: s.PublishedAt.Add(-10 * time.Minute)}
+		s.Actors["hannah"].Inventory = map[sim.ItemKind]int{"firewood": 5}
+		s.Actors["hannah"].RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "firewood", Source: sim.RestockSourceBuy, Max: 30}}} // 5 is still few
+	}
+	scene("innkeeper_has_her_arms_full", "LLM-1658: she carries 5 already, he has no cart, and the Inn is not hers. She is told to put them down or use them, and nothing names a call to buy.", "hannah", armsFull)
+	scene("innkeeper_has_her_hands_full_and_a_store", "LLM-1658: the same, but the Inn is hers and her goods stay there when she is out. She is told to take the wood there, and is not sent to buy more.", "hannah", func(s *sim.Snapshot) {
+		armsFull(s)
+		s.VillageObjects["inn"] = &sim.VillageObject{ID: "inn", DisplayName: "Inn", OwnerActorID: "hannah", Tags: []string{sim.TagStore}}
 	})
 	scene("innkeeper_firewood_comes_by_cart", "LLM-1578: 10 bundles are paid for and wait for the cart. She reads where they go, just after the sale, and is not told to buy firewood again.", "hannah", loadForTheInn)
 	scene("innkeeper_offered_a_load", "LLM-1578: he offers her 10 for 8 coins. The offer says that the cart brings them.", "hannah", func(s *sim.Snapshot) {
@@ -93,16 +99,17 @@ func yardSnapshot() *sim.Snapshot {
 // What each of those pages must and must not say.
 func TestGoldensCartLoad(t *testing.T) {
 	for name, tc := range map[string]struct{ says, never []string }{
-		"innkeeper_wants_a_load_of_firewood":    {[]string{"a qty from 6 to 10, and coins alone (amount), 2 of them for the cart", "a qty up to 5"}, []string{"up to 10"}},
-		"innkeeper_wants_a_load_and_no_cart":    {[]string{"a qty up to 5", "You can carry only 5"}, []string{"ox cart", "up to 10"}},
-		"innkeeper_has_her_arms_full":           {[]string{"come back for more in an hour"}, []string{"pay_with_item with seller", "ox cart"}},
-		"innkeeper_firewood_comes_by_cart":      {[]string{"the ox cart brings it to the Inn when it goes out, at 4 in the afternoon", "don't offer for it again"}, []string{"## Restocking", "expires in", "will hand it over"}},
-		"innkeeper_offered_a_load":              {[]string{"which the ox cart brings to your business", "quote_id 7"}, nil},
-		"sawyer_offered_coins_for_a_load":       {[]string{"so your ox cart would bring it to them, and 2 of the coins", "Nobody carries off more than 2 boards or 5 bundles of firewood"}, nil},
-		"woodcutter_called_to_the_ox_cart":      {[]string{"The wood on it is for the Inn and the Tavern. You are on your way to the cart now."}, []string{"make your way", "oak_far", "whenever you wish"}},
-		"woodcutter_at_a_door_with_the_ox_cart": {[]string{"You have just set down 10 bundles of firewood at the Inn. The rest is for the Tavern, and then you bring the cart home.", "you have time for a word"}, []string{"make your way", "oak_far", "whenever you wish"}},
-		"sawyer_has_a_load_waiting_and_no_cart": {[]string{"10 bundles of firewood for Hannah Boggs, paid for"}, []string{"Nobody carries off"}},
-		"sawyer_has_a_load_waiting":             {[]string{"10 bundles of firewood for Hannah Boggs, paid for: the cart takes it to the Inn"}, []string{"## Orders to deliver", "deliver_order", "still to make"}},
+		"innkeeper_wants_a_load_of_firewood":       {[]string{"a qty from 6 to 10, and coins alone (amount), 2 of them for the cart", "a qty up to 3"}, []string{"up to 10"}},
+		"innkeeper_wants_a_load_and_no_cart":       {[]string{"a qty up to 3", "You can carry only 3"}, []string{"ox cart", "up to 10"}},
+		"innkeeper_has_her_arms_full":              {[]string{"you carry all the Firewood you can already"}, []string{"pay_with_item with seller", "ox cart", "in an hour"}},
+		"innkeeper_has_her_hands_full_and_a_store": {[]string{"You carry all the bundles of firewood that you can. Take them to the Inn before you get more."}, []string{"## Restocking", "pay_with_item with seller"}},
+		"innkeeper_firewood_comes_by_cart":         {[]string{"the ox cart brings it to the Inn when it goes out, at 4 in the afternoon", "don't offer for it again"}, []string{"## Restocking", "expires in", "will hand it over"}},
+		"innkeeper_offered_a_load":                 {[]string{"which the ox cart brings to your business", "quote_id 7"}, nil},
+		"sawyer_offered_coins_for_a_load":          {[]string{"so your ox cart would bring it to them, and 2 of the coins", "Nobody carries off more than 2 boards or 5 bundles of firewood"}, nil},
+		"woodcutter_called_to_the_ox_cart":         {[]string{"The wood on it is for the Inn and the Tavern. You are on your way to the cart now."}, []string{"make your way", "oak_far", "whenever you wish"}},
+		"woodcutter_at_a_door_with_the_ox_cart":    {[]string{"You have just set down 10 bundles of firewood at the Inn. The rest is for the Tavern, and then you bring the cart home.", "you have time for a word"}, []string{"make your way", "oak_far", "whenever you wish"}},
+		"sawyer_has_a_load_waiting_and_no_cart":    {[]string{"10 bundles of firewood for Hannah Boggs, paid for"}, []string{"Nobody carries off"}},
+		"sawyer_has_a_load_waiting":                {[]string{"10 bundles of firewood for Hannah Boggs, paid for: the cart takes it to the Inn"}, []string{"## Orders to deliver", "deliver_order", "still to make"}},
 	} {
 		found := false
 		for _, sc := range perceptionScenarios {
@@ -141,9 +148,9 @@ func TestLoadLimitLines(t *testing.T) {
 		{"no limit", nil, 30, []string{"a qty up to 10"}, []string{load, only}},
 		{"an armful, no cart", &LoadLimitView{Armful: 5, Left: 5}, 30, []string{"a qty up to 5", only + " 5"}, []string{load}},
 		{"what is left of it", &LoadLimitView{Armful: 5, Left: 2}, 30, []string{"a qty up to 2", only + " 2"}, []string{load}},
-		{"arms full", &LoadLimitView{Armful: 5}, 30, []string{"in an hour"}, []string{"pay_with_item"}},
+		{"arms full", &LoadLimitView{Armful: 5}, 30, []string{"you carry all the"}, []string{"pay_with_item"}},
 		{"a cart", &LoadLimitView{Armful: 5, Left: 2, Cart: true}, 30, []string{load, "a qty from 6 to 10", "coins alone", carry + " 2"}, []string{"up to 10"}},
-		{"a cart, arms full", &LoadLimitView{Armful: 5, Cart: true}, 30, []string{load, "a qty from 6 to 10", "all you can yourself"}, []string{carry}},
+		{"a cart, arms full", &LoadLimitView{Armful: 5, Cart: true}, 30, []string{load, "a qty from 6 to 10", "You carry all you can yourself already"}, []string{carry}},
 		{"a cart, and he has 6", &LoadLimitView{Armful: 5, Left: 5, Cart: true}, 6, []string{load, "a qty of 6"}, []string{"to 10"}},
 		{"a cart, and he has 4", &LoadLimitView{Armful: 5, Left: 5, Cart: true}, 4, []string{"a qty up to 4", "can spare only 4"}, []string{load}},
 	} {

@@ -1017,7 +1017,7 @@ func PayWithItem(
 			}
 
 			// LLM-1578: what the buyer can carry off, and what comes by the ox cart.
-			cartFee, err := saleCartFee(w, buyer, seller, goods, consumerIDs, amount, resolvedPayItems, depositForEntry, at)
+			cartFee, err := saleCartFee(w, buyer, seller, goods, consumeNow, consumerIDs, amount, resolvedPayItems, depositForEntry)
 			if err != nil {
 				return nil, err
 			}
@@ -1779,7 +1779,7 @@ func runPayWithItemFastPath(
 	}
 
 	// LLM-1578: a lot is no lighter for having been offered.
-	cartFee, err := saleCartFee(w, buyer, seller, deliverLines, entryConsumerIDs, amount, nil, deposit, at)
+	cartFee, err := saleCartFee(w, buyer, seller, deliverLines, consumeNow, entryConsumerIDs, amount, nil, deposit)
 	if err != nil {
 		return nil, err
 	}
@@ -2235,7 +2235,7 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 
 	// Gate 9b: what the buyer can still carry off (LLM-1578). Another sale may have
 	// been settled since this offer was made. Like the stock gate, it tells the seller.
-	if err := acceptLoadRefusal(w, entry, at); err != nil {
+	if err := acceptLoadRefusal(w, entry); err != nil {
 		if viaAcceptTool {
 			return entry.State, ModelFacingError{Msg: err.Error()}
 		}

@@ -31,7 +31,7 @@ var starterTables = []starterTable{
 	{
 		name: "item_kind",
 		copy: "name display_label category sort_order capabilities hours_per_unit consume_dwell_narration " +
-			"display_label_singular display_label_plural durability_uses description wear_minutes",
+			"display_label_singular display_label_plural durability_uses description wear_minutes carry_max",
 		order: "t.name",
 	},
 	{

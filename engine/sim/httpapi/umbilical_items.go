@@ -51,8 +51,10 @@ type umbilicalItemDTO struct {
 	DurabilityUses int `json:"durability_uses,omitempty"`
 	// WearMinutes > 0 marks a wearable garment: worked minutes one unit lasts
 	// (LLM-422). The read side of item/set's wear_minutes knob.
-	WearMinutes int                        `json:"wear_minutes,omitempty"`
-	Satisfies   []umbilicalSatisfactionDTO `json:"satisfies"`
+	WearMinutes int `json:"wear_minutes,omitempty"`
+	// CarryMax > 0 is the most of it that one person carries (LLM-1658).
+	CarryMax  int                        `json:"carry_max,omitempty"`
+	Satisfies []umbilicalSatisfactionDTO `json:"satisfies"`
 }
 
 // UmbilicalItemsDTO is the GET /api/village/umbilical/items response: the live
@@ -80,6 +82,7 @@ func itemRowDTO(def *sim.ItemKindDef) umbilicalItemDTO {
 		EatHereOnly:    def.EatHereOnly(),
 		DurabilityUses: def.DurabilityUses,
 		WearMinutes:    def.WearMinutes,
+		CarryMax:       def.CarryMax,
 		Satisfies:      make([]umbilicalSatisfactionDTO, 0, len(def.Satisfies)),
 	}
 	for _, s := range def.Satisfies {
@@ -170,6 +173,10 @@ type umbilicalItemSetRequest struct {
 	// worked minutes (LLM-422) — the live tuning knob for garment lifetimes.
 	// 0 (or omitted) keeps the good durable-forever.
 	WearMinutes int `json:"wear_minutes"`
+	// CarryMax is the most of it that one person carries, 0 for no limit (LLM-1658). Left
+	// out, it stays what it is: a kind that loses its limit by an edit of its label would
+	// not be noticed.
+	CarryMax *int `json:"carry_max"`
 }
 
 // handleUmbilicalItemSet upserts one item_kind definition — the create/edit leg
@@ -256,6 +263,10 @@ func (s *Server) handleUmbilicalItemSet(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "wear_minutes must be 0 or greater")
 		return
 	}
+	if req.CarryMax != nil && *req.CarryMax < 0 {
+		writeError(w, http.StatusBadRequest, "carry_max must be 0 or greater")
+		return
+	}
 	// capabilities is a soft token set; trim each and reject a blank token so a
 	// stray "" can't pollute the array.
 	capabilities := make([]string, 0, len(req.Capabilities))
@@ -288,6 +299,21 @@ func (s *Server) handleUmbilicalItemSet(w http.ResponseWriter, r *http.Request) 
 		Description:           description,
 		DurabilityUses:        req.DurabilityUses,
 		WearMinutes:           req.WearMinutes,
+	}
+	if req.CarryMax != nil {
+		def.CarryMax = *req.CarryMax
+	} else {
+		was, err := s.world.SendContext(r.Context(), sim.Command{Fn: func(world *sim.World) (any, error) {
+			if k := world.ItemKinds[def.Name]; k != nil {
+				return k.CarryMax, nil
+			}
+			return 0, nil
+		}})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		def.CarryMax = was.(int)
 	}
 
 	// 1) Durable write FIRST — item_kind is the source of truth (the catalog
