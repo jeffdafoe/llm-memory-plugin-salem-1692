@@ -130,8 +130,15 @@ func TestTheOperatorsMonthMakesNoCorn(t *testing.T) {
 	if *row.AvailableQuantity != 50 || w.VillageObjects["corn-00"].CurrentState != "bare" {
 		t.Errorf("January: the crib went from 50 to %d, the field shows %q", *row.AvailableQuantity, w.VillageObjects["corn-00"].CurrentState)
 	}
-	live(w, date(2027, 7, 1), date(2027, 7, 1), nil)
-	live(w, date(2027, 9, 1), date(2027, 10, 20), nil)
+	// The look at December stays on until August, and the autumn comes all the same.
+	w.Settings.VillageMonthOverride = 12
+	live(w, date(2027, 1, 10), date(2027, 8, 31), nil)
+	w.Settings.VillageMonthOverride = 0
+	live(w, date(2027, 9, 1), date(2027, 9, 1), nil)
+	if shocksLeft(w) != 20 || *row.AvailableQuantity != 50 {
+		t.Fatalf("September: %d shocks stand, the crib has %d", shocksLeft(w), *row.AvailableQuantity)
+	}
+	live(w, date(2027, 9, 2), date(2027, 10, 20), nil)
 	left := shocksLeft(w)
 	husked := 20 - left
 	look(date(2027, 10, 20), 7, 1, 12, 0)
@@ -174,7 +181,11 @@ func TestTheLastShockAtMidnight(t *testing.T) {
 func TestTheHarvestWithoutACrib(t *testing.T) {
 	w, _, _ := harvestWorld(0)
 	delete(w.VillageObjects, "crib")
-	live(w, date(2027, 9, 1), date(2027, 12, 1), nil)
+	live(w, date(2027, 9, 1), date(2027, 11, 30), nil)
+	if shocksLeft(w) != 20 {
+		t.Errorf("%d shocks stand on the last of November, want all 20", shocksLeft(w))
+	}
+	live(w, date(2027, 12, 1), date(2027, 12, 1), nil)
 	if shocksLeft(w) != 0 || w.VillageObjects["corn-00"].CurrentState != "bare" {
 		t.Errorf("%d shocks stand in December", shocksLeft(w))
 	}

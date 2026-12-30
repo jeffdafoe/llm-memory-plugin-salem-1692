@@ -792,7 +792,8 @@ func regenRefreshRow(r *ObjectRefresh, now time.Time, pct int) bool {
 const ObjectRefreshRegenInterval = time.Minute
 
 // RegrowObjects is one pass of the regen at now, over every object: regrowth, the harvest and
-// the looks of plants, bushes and stores. It answers how many rows changed.
+// the looks of plants, bushes and stores. It answers how many rows grew back; what the
+// harvest puts into a crib does not count.
 func RegrowObjects(now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) { return regenObjectRefresh(w, now), nil }}
 }

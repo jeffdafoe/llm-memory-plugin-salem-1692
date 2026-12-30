@@ -16,8 +16,7 @@ import (
 //
 // NOTHING NEW IS STORED. A shock that is husked shows the winter's stubble already, and that
 // is how the engine knows it: the state of the plant and the stock of the crib are saved
-// with each other in one checkpoint. So a field that was stubble when the autumn began (one
-// laid out in October) gives none.
+// with each other in one checkpoint. So a field that is laid out in October gives none.
 //
 // THE REAL CALENDAR COUNTS. An operator's month (village_month_override) is for looking at a
 // season. From September to December a plant with a harvest does not follow it (cornMonth),
@@ -43,10 +42,14 @@ func harvestOf(asset *Asset, state string) int {
 	return 0
 }
 
-// inStubble says if a plant of asset in state looks as it does in December.
-func inStubble(asset *Asset, state string) bool {
+// isHusked says if a plant of asset, which should show the shock target, was husked this
+// autumn: it looks as it does in December already. That means something in October and
+// November only. In September nobody husks, so stubble is last year's (an operator's month
+// or a standing engine has kept it), and the shock is put up.
+func isHusked(w *World, asset *Asset, state, target string, now time.Time) bool {
+	month, _ := realMonthDay(w, now)
 	s := asset.FindState(state)
-	return s != nil && s.HasTag(TagMonthPrefix+"12")
+	return month >= time.October && harvestOf(asset, target) > 0 && s != nil && s.HasTag(TagMonthPrefix+"12")
 }
 
 // Shocks counts, among the plants of owner, those that stand in the field with corn on them,
