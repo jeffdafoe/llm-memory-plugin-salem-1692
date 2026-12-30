@@ -489,8 +489,10 @@ func _change() -> void:
     if saver != null:
         saver.held = false
     _set_busy(false)
-    if _form == "":
-        if not answer["ok"]:
+    if _form == "": # to take a field back now, one of its plants is selected
+        if answer["ok"]:
+            Toast.notice("The fence stands." if question[0] == "fence" else "The field is laid.")
+        else:
             Toast.warning(_refusal(answer))
         return
     if not answer["ok"]:

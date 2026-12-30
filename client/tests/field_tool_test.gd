@@ -456,8 +456,8 @@ func _test_left_while_the_painting_is_saved() -> void:
     await _until("the line", func(): return not _tool._go.disabled)
     _world.paint_terrain(30, 20, 5)
     _asked = []
-    _tool._go.pressed.emit() # no answer yet, so the save is under way
-    await create_timer(0.05).timeout
+    _tool._go.pressed.emit() # no answer yet, so the save stays under way
+    await _until("the save", func(): return _saver._saving)
     _tool.close()
     _answers = [[200, "{\"version\":\"v2\"}"], _plan({"dry_run": false, "plants": 0})]
     await _until("done", func(): return not _tool._busy)
