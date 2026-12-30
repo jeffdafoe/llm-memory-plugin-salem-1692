@@ -30,8 +30,9 @@ braces like a ship's hull turned over. Galleries on posts down both sides,
 their benches above. On the floor plain benches in rows, the men's side on
 the left and the women's on the right, the aisle up the middle from the
 door to the pulpit. Under the right gallery a brick fireplace (LLM-1580), its
-flue gathered over to a stack beside the gallery's window. By the door on the right the constable's table: the
-town chest, the watch staff, a lantern, his papers. Limewashed plaster
+stack straight up behind the gallery to the roof. By the door on the right the
+constable's table: the town chest, the watch staff, a lantern, his papers.
+Limewashed plaster
 between oak timbers; bare and plain. Most meetinghouses had no fire; the town
 has put one in here, for those who sit in court in winter.
 
@@ -489,10 +490,10 @@ def court_door(room, rnd):
 
 
 # The fireplace under the right gallery, between its posts (LLM-1580): the breast,
-# the mouth the fire burns in, and the stack over the gallery, beside its window.
+# and the mouth the fire burns in. The stack goes on up over the gallery at the
+# breast's full width, so the two read as one chimney (Jeff, 2026-12-30).
 BREAST = (134, 160)              # x, x
 FIRE_BOX = (139, 56, 16, 16)
-STACK = (128, 143)               # x, x
 
 
 def fireplace(room, rnd):
@@ -509,7 +510,7 @@ def fireplace(room, rnd):
 def stack(room, rnd):
     """The flue's stack up the wall over the gallery to the roof: the same
     brick, lit down its left edge, its shadow on the limewash to its right."""
-    x0, x1 = STACK
+    x0, x1 = BREAST
     y1 = WALL - GH
     room.rect(x1, 8, x1 + 1.6, y1, ramp(C.PLASTER, 0.35))
     room.rect(x0, 8, x1, y1, ramp(K.LIME, 0.4))
@@ -580,12 +581,10 @@ def meeting_room(seed=1304):
         C.timber(room, px, 0, px + 4, WALL - 2, 0.4, rnd)
     worn_lime(room, random.Random(seed + 5))
     roof_frame(room, rnd)
-    # A window each side of the pulpit in the gallery, over its
-    # rail. Under its deck are the Magistrate's door on the left and the
-    # fireplace on the right.
+    # The left gallery's window over its rail; on the right the chimney stands in
+    # its place. Under the decks are the Magistrate's door and the fireplace.
     stack(room, random.Random(seed + 6))
-    for x0 in (18, STACK[1] + 3):
-        C.casement(room, x0, 11, x0 + 16, 26)
+    C.casement(room, 18, 11, 34, 26)
     gallery(room, 4, GALLERY_W, (12, GALLERY_W - 8), rnd)
     gallery(room, W - GALLERY_W, W - 4, (W - GALLERY_W + 8, W - 12), rnd, ("book", "hat"),
             under=lambda: fireplace(room, random.Random(seed + 7)))
@@ -609,7 +608,7 @@ def meeting_room(seed=1304):
     # Only the brick is cut to the brick's colours: elsewhere they would take the
     # place of the oak's and the limewash's.
     out, brick = C.shrink(room, ROOM_PALETTE), C.shrink(room, ROOM_PALETTE + K.BRICK + K.LIME)
-    for box in ((STACK[0], 8, STACK[1], WALL - GH), (BREAST[0] - 1, WALL - GH, BREAST[1] + 1, WALL + 7)):
+    for box in ((BREAST[0], 8, BREAST[1], WALL - GH), (BREAST[0] - 1, WALL - GH, BREAST[1] + 1, WALL + 7)):
         box = tuple(v * C.DENSITY for v in box)
         out.paste(brick.crop(box), box[:2])
     return out

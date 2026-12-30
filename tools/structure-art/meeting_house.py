@@ -610,7 +610,7 @@ def lantern(d, lit=False):
 
 # The stack of the fireplace inside (LLM-1580), up the back wall and out through the
 # north slope east of the pulpit, where the room has it: its two u, its two v, its top.
-STACK = (90.0, 100.0, VD - 11.0, VD - 2.0, E + RH + 15.0)
+STACK = (101.0, 113.0, VD - 11.0, VD - 2.0, E + RH + 15.0)
 
 
 def chimney(d, rnd):
@@ -757,6 +757,7 @@ def build_door_sheet(frames=None):
 ANCHOR_PX = (197, 407)
 MIGRATION = os.path.join(B.ROOT, "migrations", "LLM-1303-meeting-house-building_up.sql")
 DOOR_ART = os.path.join(B.ROOT, "client", "scripts", "building_doors.gd")
+SMOKE_ART = os.path.join(B.ROOT, "client", "scripts", "chimney_smoke.gd")
 ASSET_ID = "ff72e4d7-9e03-4405-81ab-1304fbd4549e"
 
 
@@ -828,6 +829,10 @@ def check(out_dir):
         if const not in client:
             print("building_doors.gd: no %s" % const)
             ok = False
+    flue = '"%s": Vector2(%d, %d),' % ((ASSET_ID,) + flue_offset())
+    if flue not in open(SMOKE_ART, encoding="utf-8").read():
+        print("chimney_smoke.gd: no %s" % flue)
+        ok = False
     return ok
 
 

@@ -19,7 +19,7 @@ const SMITHY := "res://assets/structures/smithy.png"
 const HEARTH_FLUES := {
     "c0931ece-b4ae-4e51-9ba8-a095b7687300": Vector2(-69, -306),    # the Tavern (LLM-1584)
     "cc041321-f924-4204-ad41-0e6688cafb0e": Vector2(44, -258),     # the Inn (LLM-1586)
-    "ff72e4d7-9e03-4405-81ab-1304fbd4549e": Vector2(90, -338),     # the Meeting House (LLM-1580)
+    "ff72e4d7-9e03-4405-81ab-1304fbd4549e": Vector2(118, -336),     # the Meeting House (LLM-1580)
 }
 ## The painted homes (LLM-1277): asset id -> the flue from the anchor, world px
 ## (tools/structure-art/house.py flue_offset, and ironmaster_cottage.py's). A
