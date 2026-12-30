@@ -3,6 +3,7 @@ package coordinator
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
 )
@@ -168,6 +170,8 @@ type balancing struct {
 	trips       map[tripKey]*countedTrip
 	flows       map[flowKey]*dayFlow // of the last balanceDays days
 	coinLimits  CoinLimits
+	// coinsShut has why the roads of a village are shut, by VillageRow.Row. findCoins makes it.
+	coinsShut map[int64]string
 }
 
 func newBalancing() balancing {
@@ -325,7 +329,7 @@ func (h *hub) balances() map[int64]VillageBalance {
 // weigh looks at all villages again: once a minute, and when the tables are new. So a road
 // that was shut opens again when the day with those coins is too long ago.
 func (h *hub) weigh() {
-	all := h.balances()
+	all := h.findCoins()
 	for row, v := range h.villages {
 		b := all[row]
 		over := b.Warning != ""
@@ -335,7 +339,7 @@ func (h *hub) weigh() {
 		}
 		v.weighed, v.warned = true, over
 		if l := v.link; l != nil {
-			shut := h.tooManyCoins(b) != ""
+			shut := h.madeCoins(v) != ""
 			if was := l.insane != nil && l.insane.Refused == wire.MakesCoins; was != shut && (was || l.insane == nil) {
 				h.judge(l)
 			}
@@ -344,19 +348,24 @@ func (h *hub) weigh() {
 }
 
 // madeCoins is a sanityCheck.
-func (h *hub) madeCoins(v *village) string {
-	if h.coinLimits.Shut == 0 { // most of the time, and this runs at each report of a village
-		return ""
+func (h *hub) madeCoins(v *village) string { return h.coinsShut[v.Row] }
+
+// findCoins adds everything up, once for all villages, and says whose roads must be shut.
+func (h *hub) findCoins() map[int64]VillageBalance {
+	all := h.balances()
+	h.coinsShut = map[int64]string{}
+	for row, b := range all {
+		if h.coinLimits.Shut > 0 && b.CoinsMissing >= h.coinLimits.Shut {
+			h.coinsShut[row] = b.toItsOwner(h.coinLimits.Shut)
+		}
 	}
-	return h.tooManyCoins(h.balances()[v.Row])
+	return all
 }
 
-func (h *hub) tooManyCoins(b VillageBalance) string {
-	if h.coinLimits.Shut == 0 || b.CoinsMissing < h.coinLimits.Shut {
-		return ""
-	}
+// toItsOwner is what the owner of the village reads.
+func (b VillageBalance) toItsOwner(limit int64) string {
 	// Its engine shows 200 letters of this (villagelink).
-	return fmt.Sprintf("in %d days %d more coins came out of this village than went in, say its neighbors (%s). The limit here is %d", balanceDays, b.CoinsMissing, b.tellers(), h.coinLimits.Shut)
+	return fmt.Sprintf("in %d days %d more coins came out of this village than went in, say its neighbors (%s). The limit here is %d", balanceDays, b.CoinsMissing, b.tellers(), limit)
 }
 
 // VillageBalance is what went into a village and came out of it in the last balanceDays days.
@@ -411,6 +420,9 @@ type FlowRow struct {
 func balancesOf(rows []FlowRow, names map[int64]string, limits CoinLimits) map[int64]VillageBalance {
 	told := map[[2]int64]*Flow{}
 	for _, r := range rows {
+		if names[r.Village] == "" || names[r.ToldBy] == "" {
+			continue // nobody who is not there any more is heard
+		}
 		key := [2]int64{r.Village, r.ToldBy}
 		if told[key] == nil {
 			told[key] = &Flow{}
@@ -422,10 +434,7 @@ func balancesOf(rows []FlowRow, names map[int64]string, limits CoinLimits) map[i
 		all[row] = VillageBalance{Name: name, By: []ToldBalance{}}
 	}
 	for key, f := range told {
-		b, known := all[key[0]]
-		if !known {
-			continue
-		}
+		b := all[key[0]]
 		b.Flow.add(*f)
 		b.CoinsMissing += max(0, f.net())
 		b.By = append(b.By, ToldBalance{names[key[1]], *f})
@@ -457,11 +466,18 @@ func inOrder(all map[int64]VillageBalance) []VillageBalance {
 // PostgreSQL can still finish a write that was given up here, after the next one, or after a new
 // start of the service has read the tables. The two tables would not fit together then. So each
 // write first takes the one row of balance_writer, which makes others wait, and all of it does
-// nothing when that row belongs to a later write or to another start.
+// fails when that row belongs to a later write or to another start.
 func (h *hub) queueBalances(batch *pgx.Batch) (written func()) {
+	if !h.balanceRead { // and so there is nothing to write
+		return func() {}
+	}
 	run, version := h.diary.run, h.diary.version
-	batch.Queue(`UPDATE balance_writer SET version = $2 WHERE run = $1 AND version < $2`, run, version)
-	const may = `EXISTS (SELECT FROM balance_writer WHERE run = $1 AND version = $2)`
+	batch.Queue(`UPDATE balance_writer SET version = $2 WHERE run = $1 AND version < $2`, run, version).Exec(func(done pgconn.CommandTag) error {
+		if done.RowsAffected() == 0 {
+			return errors.New("a later write was done already, or another coordinator uses this database")
+		}
+		return nil
+	})
 
 	h.forgetTrips(h.diary.now())
 	trips, flows := map[tripKey]countedTrip{}, map[flowKey]dayFlow{}
@@ -471,11 +487,11 @@ func (h *hub) queueBalances(batch *pgx.Batch) (written func()) {
 		}
 		trips[key] = *t
 		batch.Queue(`INSERT INTO trip (home, host, trip, first_coins, first_goods, last_coins, last_goods, seen, gone, told, first_by, at)
-			SELECT $3::bigint, $4::bigint, $5::text, $6::bigint, $7::bigint, $8::bigint, $9::bigint, $10::boolean, $11::boolean, $12::boolean, $13::bigint, $14::timestamptz WHERE `+may+`
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 			ON CONFLICT (home, host, trip) DO UPDATE SET first_coins = EXCLUDED.first_coins, first_goods = EXCLUDED.first_goods,
 				last_coins = EXCLUDED.last_coins, last_goods = EXCLUDED.last_goods, seen = EXCLUDED.seen, gone = EXCLUDED.gone,
 				told = EXCLUDED.told, first_by = EXCLUDED.first_by, at = EXCLUDED.at`,
-			run, version, key.home, key.host, key.trip, t.first.coins, t.first.goods, t.last.coins, t.last.goods, t.seen, t.gone, t.told, t.by, t.at)
+			key.home, key.host, key.trip, t.first.coins, t.first.goods, t.last.coins, t.last.goods, t.seen, t.gone, t.told, t.by, t.at)
 	}
 	for key, f := range h.flows {
 		if !f.unwritten {
@@ -483,14 +499,14 @@ func (h *hub) queueBalances(batch *pgx.Batch) (written func()) {
 		}
 		flows[key] = *f
 		batch.Queue(`INSERT INTO balance (day, village, told_by, trips, coins_in, coins_out, goods_in, goods_out)
-			SELECT $3::text::date, $4::bigint, $5::bigint, $6::bigint, $7::bigint, $8::bigint, $9::bigint, $10::bigint WHERE `+may+`
+			VALUES ($1::text::date, $2, $3, $4, $5, $6, $7, $8)
 			ON CONFLICT (day, village, told_by) DO UPDATE SET trips = EXCLUDED.trips, coins_in = EXCLUDED.coins_in,
 				coins_out = EXCLUDED.coins_out, goods_in = EXCLUDED.goods_in, goods_out = EXCLUDED.goods_out`,
-			run, version, key.day, key.village, key.toldBy, f.Trips, f.CoinsIn, f.CoinsOut, f.GoodsIn, f.GoodsOut)
+			key.day, key.village, key.toldBy, f.Trips, f.CoinsIn, f.CoinsOut, f.GoodsIn, f.GoodsOut)
 	}
 	now := h.diary.now().UTC()
-	batch.Queue(`DELETE FROM trip WHERE (at < $3 OR (gone OR NOT seen) AND at < $4) AND `+may, run, version, now.Add(-openTripKept), now.Add(-tripKept))
-	batch.Queue(`DELETE FROM balance WHERE day < $3::text::date AND `+may, run, version, dayOf(now.AddDate(0, 0, -dailyDays)))
+	batch.Queue(`DELETE FROM trip WHERE at < $1 OR (gone OR NOT seen) AND at < $2`, now.Add(-openTripKept), now.Add(-tripKept))
+	batch.Queue(`DELETE FROM balance WHERE day < $1::text::date`, dayOf(now.AddDate(0, 0, -dailyDays)))
 	return func() {
 		for key, was := range trips {
 			if t := h.trips[key]; t != nil && *t == was { // or it has changed again since

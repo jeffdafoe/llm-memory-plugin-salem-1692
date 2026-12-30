@@ -267,6 +267,7 @@ func (h *hub) install(t Tables) {
 	h.installWishes(t)
 	h.installRequests(t)
 	h.coinLimits = t.CoinLimits
+	h.findCoins()
 	for _, v := range h.villages {
 		h.judge(v.link) // the other villages may be others now
 		h.settle(v)

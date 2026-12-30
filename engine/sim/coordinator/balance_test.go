@@ -439,6 +439,7 @@ func TestAFriendCannotHideIt(t *testing.T) {
 	h.coinLimits = CoinLimits{Warn: 1000}
 	h.tells(t, salem, saidEnded(ended("t1", lynnID, "back", 0, 1200)))
 	h.tells(t, beverly, saidEnded(ended("t1", lynnID, "back", 1500, 0)))
+	h.flows[flowKey{dayOf(h.diary.now()), 2, 77}] = &dayFlow{Flow: Flow{Trips: 1, CoinsOut: 9000}} // of a village that is not there
 	b := h.balances()[2]
 	if b.Name != "Lynn" || b.CoinsMissing != 1200 || !strings.Contains(b.Warning, "(Salem: 1200)") || !strings.Contains(b.Warning, "Other neighbors say that 1500 more coins went in") {
 		t.Errorf("%+v", b)
@@ -458,9 +459,9 @@ func TestAnOldBalanceIsNotWritten(t *testing.T) {
 	t.Parallel()
 	s, c := newService(t), noon()
 	h, links := s.begin(t, c)
-	send := func(batch *pgx.Batch) {
+	send := func(batch *pgx.Batch, works bool) {
 		t.Helper()
-		if err := pgx.BeginFunc(t.Context(), s.store.pool, func(tx pgx.Tx) error { return tx.SendBatch(t.Context(), batch).Close() }); err != nil {
+		if err := pgx.BeginFunc(t.Context(), s.store.pool, func(tx pgx.Tx) error { return tx.SendBatch(t.Context(), batch).Close() }); (err == nil) != works {
 			t.Fatal(err)
 		}
 	}
@@ -475,16 +476,22 @@ func TestAnOldBalanceIsNotWritten(t *testing.T) {
 	older := h.batchOf()
 	h.tells(t, links["Salem"], saidEnded(ended("t1", lynnID, "back", 5, 5)))
 	newer := h.batchOf()
-	send(newer)
+	send(newer, true)
 	is("the newer one", "1 0 1")
-	send(older)
+	send(older, false)
 	is("then the older one", "1 0 1")
 
 	h.tells(t, links["Salem"], saidEnded(ended("t2", lynnID, "back", 5, 5)))
 	last := h.batchOf()
 	s.begin(t, c)
-	send(last)
+	send(last, false)
 	is("of a service that has ended", "1 0 1")
+	if err := h.writeDiary(t.Context(), s.store.pool); err == nil || !strings.Contains(err.Error(), "another coordinator") {
+		t.Errorf("a second service: %v", err)
+	}
+	if trip := h.trips[tripKey{links["Salem"].village.Row, links["Lynn"].village.Row, "t2"}]; trip == nil || !trip.unwritten {
+		t.Errorf("it takes for written what is not: %+v", trip)
+	}
 }
 
 // The service starts while the last write of the one before it is not finished: it waits, and
