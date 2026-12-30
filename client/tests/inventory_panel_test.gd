@@ -4,8 +4,8 @@ extends SceneTree
 ## client/scripts/inventory_panel.gd) and the player's own duck quacking
 ## (client/scripts/familiar_quack.gd).
 ##
-## Covers: a tap on a good's icon opens its card (LLM-1645), and a poll keeps it
-## open; the card of a good with actions has one button per action with its label and
+## Covers: a tap on a good's icon opens its card (LLM-1645) in the middle of the screen,
+## with arrows to the other goods (LLM-1651), and a poll keeps it open; the card of a good with actions has one button per action with its label and
 ## one without has none; the room key; a press emits item_action_requested and disables the
 ## buttons until action_finished; a refusal draws nothing in the pack (main.gd
 ## pops it up as a notice, LLM-798); the duck quacks once on coming to rest beside its owner,
@@ -38,6 +38,10 @@ const TESTS := [
     "_test_close_button_closes",
     "_test_ward_rows",
     "_test_card",
+    "_test_card_in_the_middle",
+    "_test_arrows",
+    "_test_press_beside_the_card",
+    "_test_card_keys",
     "_test_grid",
     "_test_room_key",
     "_test_full_pack_scrolls",
@@ -142,7 +146,9 @@ func _tile(p: Control, kind: String) -> Control:
 
 
 func _card(p: Control) -> PanelContainer:
-    for child in p._content.get_children():
+    if not p._card_layer.is_visible_in_tree():
+        return null
+    for child in p._card_place.get_children():
         if child is PanelContainer and not child.is_queued_for_deletion():
             return child
     return null
@@ -152,14 +158,21 @@ func _card(p: Control) -> PanelContainer:
 func _card_words(p: Control) -> Array:
     var out: Array = []
     if _card(p) != null:
-        for child in _card(p).get_child(0).get_children():
+        for child in _card(p).find_child("Words", true, false).get_children():
             if child is Label:
                 out.append(child.text)
     return out
 
 
+## The actions, without the arrows.
 func _card_buttons(p: Control) -> Array:
-    return [] if _card(p) == null else _card(p).find_children("*", "Button", true, false)
+    if _card(p) == null:
+        return []
+    return _card(p).find_children("*", "Button", true, false).filter(func(b): return not b.name in ["Back", "Forward"])
+
+
+func _arrow(p: Control, called: String) -> Button:
+    return null if _card(p) == null else _card(p).find_child(called, true, false)
 
 
 ## label text -> [button texts] for every good: each card is opened in turn.
@@ -278,7 +291,9 @@ func _test_ui_panel_covers_the_popover() -> void:
         await process_frame
     var b: Button = _card_buttons(p)[0]
     _check("open: visible to the camera", ui.is_visible_in_tree(), true)
-    _check("open: covers a card's button", ui.get_global_rect().has_point(b.get_global_rect().get_center()), true)
+    _check("open: the card's layer covers its button", [p.card_layer().is_visible_in_tree(), p.card_layer().get_global_rect().has_point(b.get_global_rect().get_center())], [true, true])
+    p.toggle_card("duck_pendant")
+    _check("card closed: only the pack", [ui.is_visible_in_tree(), p.card_layer().is_visible_in_tree()], [true, false])
     p.close()
     _check("closed: out of the camera's way", ui.is_visible_in_tree(), false)
     p.free()
@@ -686,11 +701,17 @@ func _test_full_pack_scrolls() -> void:
     p.toggle_card("good99")
     for i in 5:
         await process_frame
-    var card: Rect2 = _card(p).get_global_rect()
-    _check("full: the last good's card comes into view", p._scroll.get_global_rect().grow(1.0).encloses(card), true)
+    _check("full: the last good comes into view", p._scroll.get_global_rect().grow(1.0).encloses(_tile_at(p, 99).get_global_rect()), true)
+    p.step_card(1)
+    for i in 5:
+        await process_frame
+    _check("full: round to the first, which comes into view",
+        [_card_words(p)[0], p._scroll.get_global_rect().grow(1.0).encloses(_tile_at(p, 0).get_global_rect())], ["Good 0", true])
+    p.toggle_card("good0")
     p.toggle_card("good99")
-    # A long card in the last row, on a phone held upright: its last button too, and
-    # still after a poll.
+    p.toggle_card("good99")
+    # A long card on a phone held upright: all of it is on the screen, and its last button
+    # takes a press, still after a poll.
     var guard: Node = root.get_node("OrientationGuard")
     guard._touch_text = true
     guard._upright = true
@@ -706,7 +727,7 @@ func _test_full_pack_scrolls() -> void:
     for i in 2:
         await process_frame
     var last: Button = _card_buttons(p)[-1]
-    _check("full, upright: the card's last button is in view", p._scroll.get_global_rect().grow(1.0).encloses(last.get_global_rect()), true)
+    _check("full, upright: all of the card is on the screen", p.get_viewport_rect().encloses(_card(p).get_global_rect()), true)
     var asked: Array = []
     p.item_action_requested.connect(func(_kind: String, action: String): asked.append(action))
     _click(last.get_global_rect().get_center())
@@ -731,8 +752,8 @@ func _test_full_pack_scrolls() -> void:
     _done()
 
 
-## LLM-1645, LLM-894: a tap on an icon opens the good's card under its row; a second
-## tap closes it, a tap on another opens that one instead, and a poll keeps it open.
+## LLM-1645, LLM-894: a tap on an icon opens the good's card; a second tap closes it, a
+## tap on another opens that one instead, and a poll keeps it open.
 func _test_card() -> void:
     var p: Control = load(PANEL_PATH).new()
     root.add_child(p)
@@ -775,9 +796,170 @@ func _test_card() -> void:
     _done()
 
 
+## The good at this place of the grid.
+func _tile_at(p: Control, at: int) -> Control:
+    var rows: Array = p._content.get_children().filter(func(n): return n is HBoxContainer and not n.is_queued_for_deletion())
+    return rows[at / 5].get_child(at % 5)
+
+
+func _key(code: Key, echo := false) -> void:
+    var ev := InputEventKey.new()
+    ev.keycode = code
+    ev.pressed = true
+    ev.echo = echo
+    root.push_input(ev, true)
+
+
+## The longest description of the live catalog, on each kind of screen: the card is in the
+## middle, all of it on the screen, its words and its foot inside it. The arrows are a
+## finger's size and stay where they are from a long card to a short one.
+func _test_card_in_the_middle() -> void:
+    var guard: Node = root.get_node("OrientationGuard")
+    var window: Vector2i = root.size
+    var items := [
+        {"item_kind": "ale", "display_label": "Ale", "quantity": 1, "category": "a"},
+        {"item_kind": "salt", "display_label": "Salt", "quantity": 12, "category": "b", "actions": ["eat"], "description": "Coarse bay salt in a canvas sack, up from the Boston docks — a pinch turns a plain pot into a good one."},
+        {"item_kind": "witch_bottle", "display_label": "Witch bottle", "quantity": 2, "category": "c", "actions": ["bury"],
+            "description": "A brown stoneware jug with a bearded face on its neck, come over from the Rhineland by way of London. Country people bury one by the hearth to turn ill-wishing away."},
+    ]
+    for layout in [["desktop", false, false, Vector2i(1280, 720)], ["sideways", true, false, Vector2i(1560, 720)], ["upright", true, true, Vector2i(720, 1280)]]:
+        guard._touch_text = layout[1]
+        guard._upright = layout[2]
+        root.size = layout[3]
+        var p: Control = load(PANEL_PATH).new()
+        root.add_child(p)
+        p.set_inventory(items)
+        p.show_at(Rect2(600, 0, 32, 32))
+        var arrows: Array = []
+        for kind in ["ale", "salt", "witch_bottle"]:
+            p.toggle_card(kind)
+            for i in 4:
+                await process_frame
+            var on := "%s, %s" % [layout[0], kind]
+            var card: Rect2 = _card(p).get_global_rect()
+            var screen: Rect2 = p.get_viewport_rect()
+            _check("%s: in the middle" % on, card.get_center().distance_to(screen.get_center()) < 1.5, true)
+            _check("%s: on the screen" % on, screen.encloses(card), true)
+            for part in _card(p).find_child("Words", true, false).get_children() + _card(p).find_child("Foot", true, false).get_children():
+                _check("%s: %s is inside it" % [on, part], card.encloses(part.get_global_rect()), true)
+            arrows.append(_arrow(p, "Forward").get_global_rect())
+        _check("%s: the arrow is for a finger" % layout[0], arrows[0].size.x >= 44.0 and arrows[0].size.y >= 44.0, true)
+        _check("%s: and stays from none to three lines" % layout[0], arrows[0], arrows[1])
+        p.free()
+    root.size = window
+    guard._touch_text = false
+    guard._upright = false
+    _done()
+
+
+## The arrows go through the pack in its order, and round. With one good there are none.
+func _test_arrows() -> void:
+    var p := _panel([])
+    p.set_lodging("Inn", "for 3 more nights")
+    p.toggle_card("lodging:room_key")
+    var seen: Array = []
+    for i in 6:
+        seen.append(_card_words(p)[0])
+        _arrow(p, "Forward").pressed.emit()
+    _check("forward: the pack's order, and round", seen, ["Room key, Inn", "Duck pendant", "Silver locket", "Bread", "Parchment", "Room key, Inn"])
+    _arrow(p, "Back").pressed.emit()
+    _arrow(p, "Back").pressed.emit()
+    _check("back, round to the last", _card_words(p)[0], "Parchment")
+    _check("the pack shows which one is open", _tile(p, "parchment").get_theme_stylebox("panel").border_color, p.COLOR_QTY)
+    p.set_lodging("", "")
+    p.set_inventory([ITEMS[1]])
+    p.toggle_card("duck_pendant")
+    _check("one good: no arrows, and its action", [_arrow(p, "Back") == null, _arrow(p, "Forward") == null, _card_buttons(p).size()], [true, true, 1])
+    p.step_card(1)
+    _check("and nowhere to go", _card_words(p), ["Duck pendant"])
+    p.set_inventory([ITEMS[0]])
+    p.toggle_card("bread")
+    _check("one good, no action: no foot", _card(p).find_child("Foot", true, false), null)
+    p.free()
+    _done()
+
+
+## Real presses. Beside the card: back to the pack, and only the next one closes that. An
+## icon and the × of the pack behind still take theirs, but not where the card lies on them.
+func _test_press_beside_the_card() -> void:
+    var window: Vector2i = root.size
+    root.size = Vector2i(1280, 720)
+    var p := _panel([])
+    p.show_at(Rect2(1200, 0, 32, 32))
+    var state := func() -> Array: return [p.visible, _card_words(p).slice(0, 1)]
+    var settle := func() -> void:
+        for i in 3:
+            await process_frame
+    p.toggle_card("bread")
+    await settle.call()
+    _check("the camera is told of the whole screen", [p.card_layer().is_visible_in_tree(), p.card_layer().get_global_rect()], [true, p.get_viewport_rect()])
+    _click(_card(p).find_child("Words", true, false).get_global_rect().get_center())
+    await settle.call()
+    _check("on the card: nothing", state.call(), [true, ["Bread"]])
+    _click(_arrow(p, "Forward").get_global_rect().get_center())
+    await settle.call()
+    _check("on an arrow", state.call(), [true, ["Parchment"]])
+    _click(_tile(p, "duck_pendant").get_global_rect().get_center())
+    await settle.call()
+    _check("on an icon behind: that card", state.call(), [true, ["Duck pendant"]])
+    _click(p._panel.get_global_rect().position + Vector2(5, 5))
+    await settle.call()
+    _check("on the pack's own ground: back to the pack", state.call(), [true, []])
+    p.toggle_card("bread")
+    await settle.call()
+    _click(Vector2(100, 500))
+    await settle.call()
+    _check("beside it: back to the pack", [state.call(), p.card_layer().visible], [[true, []], false])
+    _click(Vector2(100, 500))
+    _check("the next one closes the pack", p.visible, false)
+    p.show_at(Rect2(1200, 0, 32, 32))
+    p.toggle_card("bread")
+    await settle.call()
+    _click(p._close_button.get_global_rect().get_center())
+    _check("the pack's × closes both", [p.visible, p.card_layer().visible], [false, false])
+    p.show_at(Rect2(1200, 0, 32, 32))
+    p.toggle_card("bread")
+    await settle.call()
+    _click(Vector2(100, 10))
+    _check("a press on the top bar closes both", p.visible, false)
+    # The pack under the card.
+    p.show_at(Rect2(780, 200, 32, 32))
+    p.toggle_card("bread")
+    await settle.call()
+    var under: Vector2 = _tile(p, "duck_pendant").get_global_rect().get_center()
+    _check("the card lies on the icon", _card(p).get_global_rect().has_point(under), true)
+    _click(under)
+    await settle.call()
+    _check("the press is the card's", state.call(), [true, ["Bread"]])
+    p.free()
+    root.size = window
+    _done()
+
+
+## Left and right go through the goods while a card is open; Esc goes back to the pack,
+## and then closes it, but not both when it is held down.
+func _test_card_keys() -> void:
+    var p := _panel([])
+    _key(KEY_RIGHT)
+    _check("no card: the keys do nothing", _card(p), null)
+    p.toggle_card("bread")
+    _key(KEY_RIGHT)
+    _check("right", _card_words(p)[0], "Parchment")
+    _key(KEY_LEFT)
+    _key(KEY_LEFT)
+    _check("left", _card_words(p)[0], "Silver locket")
+    _key(KEY_ESCAPE)
+    _check("Esc: back to the pack", [_card(p), p.visible], [null, true])
+    _key(KEY_ESCAPE, true)
+    _check("held down: the pack stays", p.visible, true)
+    _key(KEY_ESCAPE)
+    _check("the next Esc closes it", p.visible, false)
+    p.free()
+    _done()
+
+
 ## The squares on each kind of screen: a finger's size, five to a row, with the number
-## from two on. The card lies under the row of its good, as wide as the row, and all of
-## its words are inside it.
+## from two on. An open card moves nothing in the grid.
 func _test_grid() -> void:
     var guard: Node = root.get_node("OrientationGuard")
     var items: Array = []
@@ -803,12 +985,8 @@ func _test_grid() -> void:
         _check("%s: the size" % on, tile.size, Vector2(layout[2], layout[2]))
         _check("%s: a number from two on" % on, [tile.get_child(1).text, _tile(p, "axe").get_child_count()], ["12", 1])
         var rows: Array = p._content.get_children().filter(func(n): return not n.is_queued_for_deletion())
-        _check("%s: five, the card, the rest" % on, rows.map(func(n): return n.get_child_count() if n is HBoxContainer else 0), [5, 0, 3])
-        var card := _card(p)
-        _check("%s: as wide as the row" % on, card.size.x, layout[2] * 5 + 24.0)
-        for part in card.get_child(0).get_children():
-            _check("%s: all of the card is inside it" % on, card.get_global_rect().encloses(part.get_global_rect()), true)
-        _check("%s: the card is no taller than it must be" % on, card.size.y, card.get_combined_minimum_size().y)
+        _check("%s: five and the rest, with a card open" % on, [rows.map(func(n): return n.get_child_count()), _card(p) != null], [[5, 3], true])
+        _check("%s: no wider than five" % on, p._panel.size.x, layout[2] * 5 + 24.0 + 32.0)
         p.free()
     guard._touch_text = false
     guard._upright = false
@@ -831,7 +1009,10 @@ func _test_room_key() -> void:
     _check("the card follows the time", _card_words(p)[1], "Paid until 11am today")
     # An operator can make a good of any name, also this one.
     p.set_inventory(ITEMS + [{"item_kind": "room_key", "display_label": "Another key", "quantity": 1, "actions": ["eat"]}])
-    _check("a good of the same kind has a card of its own", [p._content.get_children().filter(func(n): return n is PanelContainer and not n.is_queued_for_deletion()).size(), _card_words(p)[0]], [1, "Room key, Inn"])
+    _check("a good of the same kind has a card of its own", [p._card_place.get_children().filter(func(n): return not n.is_queued_for_deletion()).size(), _card_words(p)[0]], [1, "Room key, Inn"])
+    p.step_card(1)
+    p.step_card(-1)
+    _check("and the arrows know them apart", _card_words(p)[0], "Room key, Inn")
     p.set_inventory(ITEMS)
     p.set_lodging("", "")
     _check("the stay is over: gone, and its card", [_kinds(p).has("room_key"), _card(p)], [false, null])

@@ -12,9 +12,11 @@ extends Control
 ## a press emits item_action_requested and main.gd posts /pc/item/use.
 ##
 ## The goods are a grid of painted icons (LLM-1645), sorted by category then
-## label. A tap on an icon opens its card under that row: the name, the
-## description and the action buttons. A second tap, or a tap on another icon,
-## closes it. The icons come from tools/landscape-art/pack_icons.py.
+## label. A tap on an icon opens its card in the middle of the screen (LLM-1651):
+## the icon large, the name, the description, and along the foot the actions
+## between an arrow to the good before and one to the good after. A press beside the
+## card, or Esc, goes back to the pack. The icons come from
+## tools/landscape-art/pack_icons.py.
 ##
 ## A room the player pays for is a key in the grid. It is no item: the panel makes
 ## it from the lodging (set_lodging), so no list of goods ever holds it.
@@ -29,9 +31,21 @@ const COLOR_BORDER = Color(0.45, 0.35, 0.22, 1.0)
 const COLOR_TEXT = Color(0.85, 0.75, 0.55, 1.0)
 const COLOR_TEXT_DIM = Color(0.63, 0.56, 0.44, 1.0)
 const COLOR_QTY = Color(0.92, 0.78, 0.42, 1.0)  # gold, matches coin chip
-## The description box (LLM-894): the shop's name-tag colours.
-const COLOR_CARD_BG = Color(0.10, 0.08, 0.06, 0.92)
-const COLOR_CARD_BORDER = Color(0.45, 0.35, 0.22, 0.8)
+
+## The card: nearly black, with a bone-coloured line cut by hand a little inside its edge.
+const COLOR_DIM := Color(0, 0, 0, 0.5)
+const COLOR_CARD_BG := Color(0.115, 0.095, 0.078)
+const COLOR_CARD_EDGE := Color(0.165, 0.12, 0.085)
+const COLOR_BONE := Color(0.70, 0.63, 0.49)
+const COLOR_CARD_TITLE := Color(0.93, 0.86, 0.70)
+const COLOR_CARD_TEXT := Color(0.76, 0.69, 0.56)
+## Design px: [card's width, icon, height of the foot].
+const CARD_SIZE := [420.0, 208.0, 64.0]
+## A phone held sideways has little height, and larger words.
+const TOUCH_CARD_SIZE := [580.0, 208.0, 66.0]
+const UPRIGHT_CARD_SIZE := [620.0, 320.0, 104.0]
+## From the card's edge to its line.
+const CARD_RIM := 12
 
 const PANEL_PAD: float = 16.0
 const ROW_SEPARATION: int = 6
@@ -61,6 +75,7 @@ var _font: Font = null
 var _panel: PanelContainer = null
 ## The title and the close button, which stay as the rows scroll.
 var _head: VBoxContainer = null
+var _close_button: Button = null
 var _scroll: ScrollContainer = null
 var _content: VBoxContainer = null
 var _items: Array = []
@@ -77,6 +92,11 @@ var _beside_bar: MarginContainer = null
 var _open_id := ""
 ## The rented room, as a row of the pack; {} for none.
 var _room_key := {}
+## What the grid shows, in its order, which the card's arrows follow.
+var _shown: Array = []
+## Over the whole screen while a card is open: the dim, and the card in its middle.
+var _card_layer: Control = null
+var _card_place: CenterContainer = null
 
 func _ready() -> void:
     _font = load("res://assets/fonts/IMFellEnglish-Regular.ttf")
@@ -139,6 +159,23 @@ func _ready() -> void:
     _beside_bar.add_child(_content)
     _build_head()
 
+    _card_layer = Control.new()
+    _card_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+    # A press beside the card is _input's; the pack behind takes one on its icons.
+    _card_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    _card_layer.theme = _panel.theme
+    _card_layer.visible = false
+    add_child(_card_layer)
+    var dim := ColorRect.new()
+    dim.color = COLOR_DIM
+    dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+    dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    _card_layer.add_child(dim)
+    _card_place = CenterContainer.new()
+    _card_place.set_anchors_preset(Control.PRESET_FULL_RECT)
+    _card_place.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    _card_layer.add_child(_card_place)
+
     visible = false
 
 
@@ -146,6 +183,12 @@ func _ready() -> void:
 ## it is never taken as a walk.
 func ui_panel() -> Control:
     return _panel
+
+
+## The same for an open card: it holds the whole screen, so neither a press nor the
+## wheel reaches the village.
+func card_layer() -> Control:
+    return _card_layer
 
 
 ## Show the panel anchored under the given screen-space rect (the
@@ -201,6 +244,7 @@ func close() -> void:
         return
     visible = false
     _open_id = ""
+    _card_layer.visible = false
     closed.emit()
 
 
@@ -229,9 +273,9 @@ func _build_head() -> void:
     # on a tablet there is no Esc). A spacer as wide as the button keeps the
     # title centred on the panel.
     var header_row := HBoxContainer.new()
-    var close_button := PeriodTheme.button("×", OrientationGuard.text_size(14))
-    close_button.custom_minimum_size = Vector2(PeriodTheme.TAP_H, PeriodTheme.TAP_H)
-    close_button.pressed.connect(close)
+    _close_button = PeriodTheme.button("×", OrientationGuard.text_size(14))
+    _close_button.custom_minimum_size = Vector2(PeriodTheme.TAP_H, PeriodTheme.TAP_H)
+    _close_button.pressed.connect(close)
     var spacer := Control.new()
     spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
     spacer.custom_minimum_size = Vector2(PeriodTheme.TAP_H, 0)
@@ -244,7 +288,7 @@ func _build_head() -> void:
     header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     header_row.add_child(header)
-    header_row.add_child(close_button)
+    header_row.add_child(_close_button)
     _head.add_child(header_row)
 
     # Hairline divider under the header. ColorRect with custom min height
@@ -264,34 +308,49 @@ func _rebuild() -> void:
     for child in _content.get_children():
         child.queue_free()
 
-    var shown: Array = []
+    _shown = []
     if not _room_key.is_empty():
-        shown.append(_room_key)
+        _shown.append(_room_key)
     for entry in _items:
         # What is no counted good, such as a pitched tent (LLM-798) or an admin's map
         # (LLM-1615), shows without a count.
         if _name_of(entry) != "" and (int(entry.get("quantity", 0)) > 0 or bool(entry.get("uncounted", false))):
-            shown.append(entry)
-    if shown.is_empty():
+            _shown.append(entry)
+    if _shown.is_empty():
         _content.add_child(_line("Your pack is empty.", 14, COLOR_TEXT_DIM))
         _content.get_child(-1).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     var tile := _tile_size()
-    # As wide as a full row, so the panel keeps its width and a card has room.
+    # As wide as a full row, so the panel keeps its width.
     _content.custom_minimum_size.x = COLUMNS * tile + (COLUMNS - 1) * TILE_GAP
 
-    var open: Dictionary = {}
-    for first in range(0, shown.size(), COLUMNS):
+    for first in range(0, _shown.size(), COLUMNS):
         var row := HBoxContainer.new()
         row.add_theme_constant_override("separation", TILE_GAP)
         _content.add_child(row)
-        for entry in shown.slice(first, first + COLUMNS):
+        for entry in _shown.slice(first, first + COLUMNS):
             row.add_child(_build_tile(entry, tile))
-            if _open_id != "" and _id_of(entry) == _open_id:
-                open = entry
-                _content.add_child(_build_card(entry, tile))
-    if open.is_empty():
+    _rebuild_card()
+
+
+func _rebuild_card() -> void:
+    for child in _card_place.get_children():
+        child.queue_free()
+        # The box gives each child its middle; the old card must not show for a frame.
+        child.visible = false
+    var at := _open_at()
+    if at < 0:
         # Its good is gone; it must not open by itself when the good comes back.
         _open_id = ""
+    else:
+        _card_place.add_child(_build_card(_shown[at]))
+    _card_layer.visible = at >= 0
+
+
+## Where the good with the open card lies in the grid, -1 for no open card.
+func _open_at() -> int:
+    if _open_id == "":
+        return -1
+    return _shown.find_custom(func(entry): return _id_of(entry) == _open_id)
 
 
 func _id_of(entry: Dictionary) -> String:
@@ -313,6 +372,16 @@ static func icon_of(item_kind: String) -> Texture2D:
     return load(path if ResourceLoader.exists(path) else ICON_PATH % ICON_UNKNOWN)
 
 
+func _icon(entry: Dictionary) -> TextureRect:
+    var icon := TextureRect.new()
+    icon.texture = icon_of(str(entry.get("item_kind", "")))
+    icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+    icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    return icon
+
+
 ## A square with the good's icon, and how many there are when more than one.
 func _build_tile(entry: Dictionary, size: float) -> Panel:
     var id := _id_of(entry)
@@ -325,12 +394,7 @@ func _build_tile(entry: Dictionary, size: float) -> Panel:
     if id != "":
         PeriodTheme.on_tap(tile, toggle_card.bind(id))
 
-    var icon := TextureRect.new()
-    icon.texture = icon_of(str(entry.get("item_kind", "")))
-    icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-    icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-    icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-    icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var icon := _icon(entry)
     icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, roundi(size * 0.09))
     tile.add_child(icon)
 
@@ -347,53 +411,173 @@ func _build_tile(entry: Dictionary, size: float) -> Panel:
     return tile
 
 
-## What the open good is, and one button per item action (LLM-800).
-func _build_card(entry: Dictionary, tile: float) -> PanelContainer:
+## The open good's card. One button per item action (LLM-800) at its foot, between
+## the arrows.
+func _build_card(entry: Dictionary) -> PanelContainer:
+    var sizes: Array = CARD_SIZE
+    if OrientationGuard.is_touch():
+        sizes = UPRIGHT_CARD_SIZE if OrientationGuard.is_upright() else TOUCH_CARD_SIZE
     var card := PanelContainer.new()
-    card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    var style := _box(COLOR_CARD_BG, COLOR_QTY)
-    style.set_content_margin_all(OrientationGuard.text_size(10))
+    card.mouse_filter = Control.MOUSE_FILTER_STOP
+    card.custom_minimum_size.x = sizes[0]
+    var style := _box(COLOR_CARD_BG, COLOR_CARD_EDGE)
+    style.set_border_width_all(CARD_RIM - 3)
+    style.set_corner_radius_all(12)
+    style.set_content_margin_all(CARD_RIM)
+    style.shadow_color = Color(0, 0, 0, 0.6)
+    style.shadow_size = 24
     card.add_theme_stylebox_override("panel", style)
     var column := VBoxContainer.new()
     column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    column.add_theme_constant_override("separation", 2)
+    column.add_theme_constant_override("separation", 0)
     card.add_child(column)
 
-    column.add_child(_wrapped(_name_of(entry), 18, COLOR_TEXT))
+    var face := MarginContainer.new()
+    face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    for side in ["left", "right", "top", "bottom"]:
+        face.add_theme_constant_override("margin_" + side, OrientationGuard.text_size(20))
+    column.add_child(face)
+    var words := VBoxContainer.new()
+    words.name = "Words"
+    words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var gap := OrientationGuard.text_size(6)
+    words.add_theme_constant_override("separation", gap)
+    # Room for the note and three lines on every card, so that the arrows stay where they
+    # are from one good to the next.
+    var line := _font.get_height(OrientationGuard.text_size(17))
+    words.custom_minimum_size.y = ceilf(sizes[1] + _font.get_height(OrientationGuard.text_size(26)) + line * 4 + gap * 3) \
+        + 2 * _card_layer.get_theme_constant("line_spacing", "Label")
+    face.add_child(words)
+
+    var picture := _icon(entry)
+    picture.custom_minimum_size.y = sizes[1]
+    words.add_child(picture)
+    words.add_child(_wrapped(_name_of(entry), 26, COLOR_CARD_TITLE))
     var note := str(entry.get("note", ""))
     if note == "" and int(entry.get("quantity", 0)) > 1:
         note = "You have %d." % int(entry["quantity"])
     if note != "":
-        column.add_child(_wrapped(note, 14, COLOR_QTY))
+        words.add_child(_wrapped(note, 17, COLOR_QTY))
     var description := str(entry.get("description", "")).strip_edges()
     if description != "":
-        column.add_child(_wrapped(description, 14, COLOR_TEXT_DIM))
+        words.add_child(_wrapped(description, 17, COLOR_CARD_TEXT))
+    for part in words.get_children():
+        if part is Label:
+            part.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
+    var foot := _build_foot(entry, sizes[2])
+    if foot.get_child_count() > 0:
+        column.add_child(foot)
+    else:
+        foot.free()
+        foot = null
+
+    var lines := Control.new()
+    lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    lines.draw.connect(_draw_card_lines.bind(lines, foot))
+    card.add_child(lines)
+    return card
+
+
+## The row along the foot of a card: back, the actions, forward. The arrows need another
+## good to go to. Empty when there is nothing to press.
+func _build_foot(entry: Dictionary, height: float) -> HBoxContainer:
+    var foot := HBoxContainer.new()
+    foot.name = "Foot"
+    foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    foot.add_theme_constant_override("separation", 0)
+    var arrows := _shown.size() > 1
+    if arrows:
+        foot.add_child(_arrow("Back", -1, height))
+    var item_kind := str(entry.get("item_kind", ""))
     var actions = entry.get("actions", [])
-    if typeof(actions) != TYPE_ARRAY or actions.is_empty():
-        return card
-    var gap := Control.new()
-    gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    gap.custom_minimum_size.y = 4
-    column.add_child(gap)
-    var buttons := HFlowContainer.new()
-    buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    buttons.add_theme_constant_override("h_separation", 8)
-    buttons.add_theme_constant_override("v_separation", 8)
-    column.add_child(buttons)
-    var item_kind := str(entry["item_kind"])
+    if typeof(actions) != TYPE_ARRAY:
+        actions = []
     for action in actions:
         var slug := str(action)
         var text := str(ACTION_LABELS.get(slug, slug.capitalize()))
         if slug == "light" and int(entry.get("candle_left_minutes", 0)) > 0:
             text = LIGHT_PART_BURNED_LABEL
-        var b := PeriodTheme.button(text, OrientationGuard.text_size(16))
-        b.custom_minimum_size = Vector2(tile * 1.3, maxf(PeriodTheme.TAP_H, tile * 0.75))
+        var b := _foot_button(text, height)
         b.disabled = _busy
         b.pressed.connect(_on_action_pressed.bind(item_kind, slug))
-        b.mouse_filter = Control.MOUSE_FILTER_PASS     # a drag on it scrolls the pack
-        buttons.add_child(b)
-    return card
+        foot.add_child(b)
+    if arrows:
+        if actions.is_empty():
+            var nothing := Control.new()
+            nothing.mouse_filter = Control.MOUSE_FILTER_IGNORE
+            nothing.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+            foot.add_child(nothing)
+        foot.add_child(_arrow("Forward", 1, height))
+    return foot
+
+
+## A part of the foot: no box of its own, as the card's lines go round it.
+func _foot_button(text: String, height: float) -> Button:
+    var b := PeriodTheme.button(text, OrientationGuard.text_size(22))
+    b.custom_minimum_size.y = height
+    b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    # Two long ones share the row.
+    b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    for state in ["normal", "disabled"]:
+        b.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+    for state in ["hover", "pressed"]:
+        var lit := StyleBoxFlat.new()
+        lit.bg_color = Color(COLOR_BONE, 0.08 if state == "hover" else 0.16)
+        b.add_theme_stylebox_override(state, lit)
+    for state in ["font_color", "font_hover_color", "font_pressed_color"]:
+        b.add_theme_color_override(state, COLOR_CARD_TITLE)
+    return b
+
+
+func _arrow(called: String, way: int, height: float) -> Button:
+    var b := _foot_button("", height)
+    b.name = called
+    b.custom_minimum_size.x = height * 1.15
+    b.size_flags_horizontal = Control.SIZE_FILL
+    b.pressed.connect(step_card.bind(way))
+    b.draw.connect(func() -> void:
+        var middle := b.size / 2.0
+        var reach := Vector2(way * height * 0.075, height * 0.15)
+        var tip := middle + Vector2(reach.x, 0)
+        for up in [-1.0, 1.0]:
+            b.draw_line(middle + Vector2(-reach.x, reach.y * up), tip, COLOR_CARD_TITLE, height * 0.04, true)
+        b.draw_circle(tip, height * 0.02, COLOR_CARD_TITLE, true, -1.0, true))
+    return b
+
+
+## The line round the card, over the foot, and between the foot's parts.
+func _draw_card_lines(lines: Control, foot: HBoxContainer) -> void:
+    var all := Rect2(Vector2.ZERO, lines.size)
+    var corners := [all.position, Vector2(all.end.x, 0), all.end, Vector2(0, all.end.y)]
+    for i in 4:
+        _draw_cut_line(lines, corners[i], corners[(i + 1) % 4])
+    if foot == null:
+        return
+    # The foot ends where the card's line does.
+    var top := all.end.y - foot.size.y
+    _draw_cut_line(lines, Vector2(0, top), Vector2(all.end.x, top))
+    # Round each button; what lies between the arrows of a good with no action is empty.
+    var parts := foot.get_children()
+    for i in range(1, parts.size()):
+        if parts[i - 1] is Button and parts[i] is Button:
+            _draw_cut_line(lines, Vector2(parts[i].position.x, top), Vector2(parts[i].position.x, all.end.y))
+
+
+## A line as a hand cuts it: never quite straight. The same line comes out the same each
+## time.
+func _draw_cut_line(on: Control, from: Vector2, to: Vector2) -> void:
+    var far := from.distance_to(to)
+    var aside := (to - from).normalized().orthogonal()
+    var steps := maxi(2, roundi(far / 6.0))
+    var points := PackedVector2Array()
+    for i in steps + 1:
+        var along := far * i / steps
+        # Both ends stay where the lines meet.
+        var free := minf(1.0, minf(along, far - along) / 12.0)
+        var turn := along * 0.045 + from.x * 0.13 + from.y * 0.31
+        points.append(from.lerp(to, float(i) / steps) + aside * (sin(turn) + sin(turn * 2.3 + 1.0)) * 0.55 * free)
+    on.draw_polyline(points, COLOR_BONE, 1.6, true)
 
 
 ## Open the card of the good with this id, or close it when it is the one open.
@@ -402,14 +586,31 @@ func toggle_card(id: String) -> void:
     _rebuild()
     await _reposition()
     if visible and _open_id == id:
-        _show_open_card()
+        _show_open_tile()
 
 
-## In a pack that scrolls, the card may have opened below the edge.
-func _show_open_card() -> void:
-    for child in _content.get_children():
-        if child is PanelContainer and not child.is_queued_for_deletion():
-            _scroll.ensure_control_visible(child)
+## The card of the good after the open one (way 1) or before it (-1), round from the
+## last to the first.
+func step_card(way: int) -> void:
+    var at := _open_at()
+    if at < 0 or _shown.size() < 2:
+        return
+    toggle_card(_id_of(_shown[posmod(at + way, _shown.size())]))
+
+
+## In a pack that scrolls, the arrows may have gone to a good below the edge.
+func _show_open_tile() -> void:
+    var tile := _tile_node(_open_at())
+    if tile != null:
+        _scroll.ensure_control_visible(tile)
+
+
+## The square at this place of the grid.
+func _tile_node(at: int) -> Control:
+    if at < 0:
+        return null
+    var rows := _content.get_children().filter(func(row): return row is HBoxContainer and not row.is_queued_for_deletion())
+    return rows[at / COLUMNS].get_child(at % COLUMNS) if at / COLUMNS < rows.size() else null
 
 
 func _box(fill: Color, border: Color) -> StyleBoxFlat:
@@ -468,10 +669,14 @@ func _reposition() -> void:
     var vp: Vector2 = get_viewport_rect().size
     # The rows take the room left under the icon, and scroll when it is short.
     _scroll.custom_minimum_size.y = 0.0
+    _scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
     var room: float = vp.y - (_icon_rect.end.y + 4) - 4 - _panel.get_combined_minimum_size().y
     var want: float = _content.get_combined_minimum_size().y
     _scroll.custom_minimum_size.y = clampf(room, 0.0, want)
     _beside_bar.add_theme_constant_override("margin_right", 14 if want > room else 0)
+    # Or the bar that is about to go still counts in the panel's width.
+    if want <= room:
+        _scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     var sz: Vector2 = _panel.get_combined_minimum_size()
     _panel.size = sz
     # Right-align with the icon's right edge; hang 4 px below.
@@ -484,26 +689,59 @@ func _reposition() -> void:
     _panel.position = Vector2(x, y)
 
 
+## Whether the pack behind the card has something to press here: an icon, or its ×.
+func _pack_takes(at: Vector2) -> bool:
+    if _head.get_global_rect().has_point(at):
+        return _close_button.get_global_rect().has_point(at)
+    if not _scroll.get_global_rect().has_point(at):
+        return false
+    for i in _shown.size():
+        var tile := _tile_node(i)
+        if tile != null and tile.get_global_rect().has_point(at):
+            return true
+    return false
+
+
 func _input(event: InputEvent) -> void:
     if not visible:
         return
-    if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-        close()
-        get_viewport().set_input_as_handled()
+    var card_open := _card_layer.visible
+    if event is InputEventKey and event.pressed:
+        match event.keycode:
+            KEY_ESCAPE:
+                # One that is held down does not go on to close the pack too.
+                if event.echo:
+                    pass
+                elif card_open:
+                    toggle_card(_open_id)
+                else:
+                    close()
+                get_viewport().set_input_as_handled()
+            KEY_LEFT, KEY_RIGHT:
+                if card_open:
+                    step_card(-1 if event.keycode == KEY_LEFT else 1)
+                    get_viewport().set_input_as_handled()
         return
     if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-        var panel_rect: Rect2 = _panel.get_global_rect()
+        # Click on the card: its own buttons take it. It may lie over the pack.
+        if card_open and _card_place.get_child(-1).get_global_rect().has_point(event.position):
+            return
         # Click inside the panel: let the panel's own children handle it.
-        if panel_rect.has_point(event.position):
+        if _panel.get_global_rect().has_point(event.position) and (not card_open or _pack_takes(event.position)):
             return
         # Click on the icon: let the icon's toggle handler run. Without
         # this, _input would close here AND the icon's gui_input would
         # then re-open — net no-op, looks like the click did nothing.
         if _icon_rect.has_point(event.position):
             return
-        # Click anywhere else: close and consume so the click doesn't
-        # also register as a /pc/move on the world below. The top bar is
-        # never a walk, and its Menu button must open on this press.
-        close()
-        if event.position.y >= OrientationGuard.top_bar_height():
-            get_viewport().set_input_as_handled()
+        # The top bar is never a walk, and its Menu button must open on this press.
+        if event.position.y < OrientationGuard.top_bar_height():
+            close()
+            return
+        # Click anywhere else: back from the card to the pack, or close the pack.
+        # Consumed, so it doesn't also register as a /pc/move on the world below.
+        if card_open:
+            toggle_card(_open_id)
+        else:
+            close()
+        get_viewport().set_input_as_handled()
