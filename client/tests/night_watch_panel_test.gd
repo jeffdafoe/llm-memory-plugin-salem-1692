@@ -27,6 +27,8 @@ const TESTS := [
     "_test_the_window_changes",
     "_test_a_tablet_may_be_turned",
     "_test_refused",
+    "_test_too_dear",
+    "_test_cobs_come_and_go_under_a_resting_mouse",
     "_test_the_finger_shows_its_cell",
     "_test_a_piece_that_stands",
     "_test_sending",
@@ -565,6 +567,64 @@ func _test_refused() -> void:
         a.pos = w.middle(a.cell)
         _tap(_at(4, 4))
         _check("somebody is there", _panel.say_label.text, PanelScript.WHY[Why.ANIMAL])
+    _done()
+
+
+## A card that cannot be paid for is dead, and the field does not turn red for it.
+func _test_too_dear() -> void:
+    for touch in [false, true]:
+        await _start(Vector2i(1280, 720), touch)
+        var w: Watch = _panel.watch()
+        w.cobs = 29
+        _panel._process(0.0)
+        _check("only the duck is too dear", _panel.cards.keys().filter(func(k: String) -> bool: return _panel.cards[k].disabled), ["duck"])
+        _tap_on(_panel.cards["duck"])
+        _check("it cannot be taken", _panel.chosen, "fence")
+        w.cobs = 30
+        _panel._process(0.0)
+        _tap_on(_panel.cards["duck"])
+        _check("with the last cob it can", _panel.chosen, "duck")
+        _press(_at(5, 5), true)
+        _check("it shows where it would stand", _panel._aiming(), true)
+        _press(_at(5, 5), false)
+        _check("bought, and the card is dead", [_kind_at(5, 5), w.cobs, _panel.cards["duck"].disabled], ["duck", 0, true])
+        _press(_at(12, 5), true)
+        _check("nothing is shown in red", _panel._aiming(), false)
+        _press(_at(12, 5), false)
+        _check("the tap says why", [w.pieces.size(), _panel.say_label.text], [1, "Not enough cobs: a duck costs 30."])
+        w.cobs = 30
+        _panel._process(0.0)
+        _check("still chosen when there are cobs", [_panel.chosen, _panel.cards["duck"].disabled], ["duck", false])
+        _tap(_at(12, 5))
+        _check("and it can be built", _kind_at(12, 5), "duck")
+    _done()
+
+
+## The mouse does not move, so nothing but the cobs can bring the aim back.
+func _test_cobs_come_and_go_under_a_resting_mouse() -> void:
+    await _start()
+    var w: Watch = _panel.watch()
+    w.cobs = 30
+    _panel._process(0.0)
+    _take("duck")
+    w.cobs = 29
+    _move(_at(12, 5), false)
+    _run(1.0)
+    await _settle()
+    _check("too dear, so nothing is shown", _panel._aiming(), false)
+    var drawn := [0]
+    _panel.aim.draw.connect(func() -> void: drawn[0] += 1)
+    w.cobs = 30
+    _run(0.4)
+    await _settle()
+    _check("paid for, it is drawn again", [_panel._aiming(), _panel.aim_why, drawn[0] > 0], [true, Why.OK, true])
+    # And with the cobs spent it goes, the mouse still in its place.
+    _press(_at(12, 5), true)
+    await _settle()
+    drawn[0] = 0
+    _press(_at(12, 5), false)
+    await _settle()
+    _check("spent, it is wiped away", [w.cobs, _panel._aiming(), drawn[0] > 0], [0, false, true])
     _done()
 
 
