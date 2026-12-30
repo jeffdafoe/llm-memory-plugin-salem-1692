@@ -56,6 +56,10 @@ AMBER = ["4a2a08", "7a4810", "a86c1a", "cc922c", "e8b850"]
 GLASSG = ["1e2e24", "2e4636", "48644e", "6e8c72", "a0bca0"]
 BRASS = ["4a3a14", "74602a", "9a8440", "c4ac5c", "e4d08a"]
 STONEWARE = ["3a3a38", "5a5a56", "7c7c76", "a0a098", "c4c4ba"]
+# Corn, of colours that are here already: a new one would change the other goods, which
+# are snapped to the same palette.
+MAIZE = AMBER[1:] + CHEESE[4:]
+MAIZE_RED = APPLE[:5]
 # Cloth dyed at home, muted: brick (madder), olive (weld over indigo).
 BRICK = ["3c1e16", "5a2c20", "763c2c", "8e4e3a", "a2624c"]
 OLIVE = ["262818", "3a3c24", "505232", "686a44", "828258"]
@@ -1232,6 +1236,83 @@ def g_ale_empty(r, rnd):
     shadow(r, 3, 13)
 
 
+def ear(r, x, y, ang, ln, cols, rnd):
+    """A dried ear of corn from its foot at (x, y) along ang, the husk pulled
+    back behind it."""
+    dx, dy = math.cos(ang), math.sin(ang)
+    px, py = -dy, dx
+    for side, back in ((-1, 2.6), (1, 2.8), (-0.35, 3.4), (0.4, 3.2)):
+        tip = (x - dx * back + px * side * 1.9, y - dy * back + py * side * 1.9)
+        r.poly([(x + px * 0.9, y + py * 0.9), tip, (x - px * 0.9, y - py * 0.9)], ramp(C.STRAW, 0.72 + 0.12 * side))
+    w = 1.45
+    r.poly([(x + px * w * 0.8, y + py * w * 0.8), (x + dx * ln * 0.35 + px * w, y + dy * ln * 0.35 + py * w),
+            (x + dx * ln * 0.8 + px * w * 0.7, y + dy * ln * 0.8 + py * w * 0.7), (x + dx * ln, y + dy * ln),
+            (x + dx * ln * 0.8 - px * w * 0.7, y + dy * ln * 0.8 - py * w * 0.7),
+            (x + dx * ln * 0.35 - px * w, y + dy * ln * 0.35 - py * w), (x - px * w * 0.8, y - py * w * 0.8)], ramp(cols, 0.55))
+    r.line([(x + dx * ln * 0.1 - px * 0.6, y + dy * ln * 0.1 - py * 0.6), (x + dx * ln * 0.8 - px * 0.4, y + dy * ln * 0.8 - py * 0.4)],
+           ramp(cols, 0.9), 0.7)
+    for k in range(5):                                       # the rows of kernels
+        t = 0.14 + 0.16 * k
+        r.line([(x + dx * ln * t + px * w * 0.8, y + dy * ln * t + py * w * 0.8), (x + dx * ln * t - px * w * 0.7, y + dy * ln * t - py * w * 0.7)],
+               ramp(cols, 0.28), 0.22)
+
+
+def g_corn(r, rnd):
+    for x, y, a, cols in ((4.8, 25.4, 0.12, MAIZE), (4.4, 27.6, 0.02, MAIZE_RED), (5.2, 29.6, -0.06, MAIZE)):
+        ear(r, x, y, a, 8.6, cols, rnd)
+    shadow(r, 2, 14)
+
+
+def p_corn(r, rnd):
+    basket_back(r, 1, 15, 21)
+    for x, a, cols in ((4.0, -1.8, MAIZE), (7.6, -1.62, MAIZE_RED), (11.2, -1.4, MAIZE), (5.8, -1.72, MAIZE), (9.6, -1.5, MAIZE)):
+        ear(r, x, 22.6, a, 7.4, cols, rnd)
+    basket_front(r, 1, 15, 21)
+
+
+def meal(r, x0, x1, top, base, rnd):
+    """A heap of coarse meal: golden, with grits in it, or it is more flour."""
+    r.ellipse(x0, top + (base - top) * 0.35, x1, base, ramp(MAIZE, 0.45))
+    r.ellipse(x0 + (x1 - x0) * 0.14, top, x1 - (x1 - x0) * 0.2, base - (base - top) * 0.2, ramp(MAIZE, 0.62))
+    r.ellipse(x0 + (x1 - x0) * 0.22, top + 0.3, x0 + (x1 - x0) * 0.6, top + (base - top) * 0.4, ramp(MAIZE, 0.8))
+    r.speckle(x0 + 1.4, top + 0.9, x1 - 1.4, base - 0.7, 12, MAIZE, (0.0, 0.15, 1.0), rnd, (0.4, 0.6))
+
+
+def g_cornmeal(r, rnd):
+    """A small bag of brown tow, its mouth rolled down: flour's is white linen, and tied."""
+    r.poly([(4, 31.8), (12, 31.8), (12.8, 26), (12.2, 23.4), (3.8, 23.4), (3.2, 26)], ramp(WOOL, 0.85))
+    r.poly([(9.0, 31.8), (12, 31.8), (12.8, 26), (12.2, 23.4), (9.4, 23.4)], ramp(WOOL, 0.62))
+    r.ellipse(3.0, 21.6, 13.0, 25.4, ramp(C.LINEN, 0.42))
+    meal(r, 4.0, 12.0, 20.0, 24.6, rnd)
+    shadow(r, 3, 13)
+
+
+def p_cornmeal(r, rnd):
+    sack(r, 1, 15, 15, WOOL[1:] + [C.LINEN[len(C.LINEN) // 2]])
+    meal(r, 2.8, 13.2, 12.6, 18.6, rnd)
+    r.line([(10.5, 15.0), (14.5, 11.0)], ramp(C.OAK, 0.6), 0.6)
+    r.ellipse(9.4, 14.6, 11.6, 16.2, ramp(C.OAK, 0.5))
+
+
+def pudding_fill(r, cx, top, w, rnd):
+    """Golden mush, milk in the hollow in its middle."""
+    r.ellipse(cx - w / 2 + 0.7, top - 0.9, cx + w / 2 - 0.7, top + 1.8, ramp(MAIZE, 0.4))
+    r.ellipse(cx - w / 2 + 1.6, top - 2.6, cx + w / 2 - 1.8, top + 1.2, ramp(MAIZE, 0.6))
+    r.ellipse(cx - w / 2 + 2.4, top - 2.4, cx + 0.2, top - 0.6, ramp(MAIZE, 0.8))
+    r.ellipse(cx - w * 0.09, top - 1.9, cx + w * 0.13, top - 0.8, ramp(CREAM, 0.96))
+
+
+def g_hasty_pudding(r, rnd):
+    top = bowl(r, 8, 31.0, 11, C.PEWTER, MAIZE, 0.6)
+    pudding_fill(r, 8, top, 11, rnd)
+    r.line([(11.8, top + 0.4), (14.6, top - 3.2)], ramp(C.PEWTER, 0.8), 0.5)
+
+
+def p_hasty_pudding(r, rnd):
+    pot(r, rnd, lambda r_, cx, top, w, rnd_: (r_.ellipse(cx - 5, top - 1.0, cx + 5, top + 1.8, ramp(MAIZE, 0.5)),
+                                              r_.ellipse(cx - 3.8, top - 0.8, cx + 1.4, top + 0.7, ramp(MAIZE, 0.78))), MAIZE)
+
+
 def pot(r, rnd, fill, fill_cols):
     """An iron pot on its three legs, bail handle up, full."""
     r.ellipse(2, 18, 14, 31, ramp(C.IRON, 0.3))
@@ -1359,6 +1440,9 @@ GOODS = [
     (["stew_empty", "plate_empty"], g_plate_empty, stack(g_plate_empty, 4, 1.2)),
     (["journeycake"], g_journeycake, in_basket(g_journeycake)),
     (["ale_empty"], g_ale_empty, p_ale),
+    (["corn"], g_corn, p_corn),
+    (["cornmeal"], g_cornmeal, p_cornmeal),
+    (["hasty_pudding"], g_hasty_pudding, p_hasty_pudding),
 ]
 
 

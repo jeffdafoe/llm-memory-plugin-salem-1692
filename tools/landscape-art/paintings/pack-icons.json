@@ -117,6 +117,28 @@
         "suspenders"
       ],
       "prompt": "A sheet of nine separate small icons, in three rows of three, evenly spaced on an exact 3 by 3 grid, each centred in its own square with a clear empty margin all round and none touching another. All nine are the same size and painted by the same hand. Row by row, from the upper left: 1) a long dark grey wool cloak with a clasp at the neck, hanging; 2) a long dark brown wool cloak with a second short cape over its shoulders, hanging; 3) a short russet wool shoulder cape, hanging, only as long as it is wide; 4) a long loose cream linen shirt with full sleeves, laid flat; 5) a sleeveless brown wool waistcoat with a row of buttons, laid flat; 6) a laced dark green bodice joined to a skirt, laid flat; 7) a full blue-grey dress with white frills at the hem and the sleeves, laid flat; 8) a full russet skirt with one frill at the hem, laid flat, no top; 9) a coiled brown leather belt with an iron buckle. They are the things in a player's pack in a game set in a New England village in 1692, shown on very dark brown squares, and each will be shrunk to 44 pixels, so each must still read at that size: one bold simple silhouette, very few parts, a strong dark brown outline, three or four broad flat tones, smooth clean edges, no realism. Warm muted colours of worn leather, linen, wood, iron and old brass, lit softly from the upper left, darker at the lower right. A smooth hand-painted illustration in the manner of the example picture (gold coins from the same game): not pixel art, no blocky pixels, not a photograph, not glossy, not a mobile game icon. Transparent background. No letters, no numbers, no text, no border, no frame, no ground, no cast shadow, no sparkles."
+    },
+    "pack-goods-9": {
+      "kinds": [
+        "corn_tied",
+        "corn_crossed",
+        "corn",
+        "cornmeal",
+        "cornmeal_bowl",
+        "cornmeal_spilled",
+        "hasty_pudding",
+        "hasty_pudding_spoon",
+        "hasty_pudding_dish"
+      ],
+      "prompt": "A sheet of nine separate small icons, in three rows of three, evenly spaced on an exact 3 by 3 grid, each centred in its own square with a clear empty margin all round and none touching another. All nine are the same size and painted by the same hand. Each row shows one thing in three different designs. Row by row, from the upper left: first row, ears of dried corn, two or three golden ears with rows of kernels, their pale dry husks pulled back: 1) three ears tied together by their husks; 2) two ears lying crosswise; 3) three ears fanned out, one of them dark red; second row, coarse yellow cornmeal: 4) an open linen sack full of yellow meal, its top rolled down; 5) a wooden bowl heaped with yellow meal and a small wooden scoop in it; 6) a small open sack that leans, some yellow meal spilled before it; third row, hasty pudding, a thick smooth golden-yellow cornmeal mush: 7) a pewter bowl of golden pudding with a pool of milk in a hollow in the middle; 8) a brown earthenware bowl heaped high with golden pudding, a pewter spoon standing in it; 9) a shallow round wooden dish of golden pudding with a pool of white milk round it. They are the things in a player's pack in a game set in a New England village in 1692, shown on very dark brown squares, and each will be shrunk to 44 pixels, so each must still read at that size: one bold simple silhouette, very few parts, a strong dark brown outline, three or four broad flat tones, smooth clean edges, no realism. Warm muted colours of worn leather, linen, wood, iron and old brass, lit softly from the upper left, darker at the lower right. A smooth hand-painted illustration in the manner of the example picture (gold coins from the same game): not pixel art, no blocky pixels, not a photograph, not glossy, not a mobile game icon. Transparent background. No letters, no numbers, no text, no border, no frame, no ground, no cast shadow, no sparkles.",
+      "not_used": [
+        "corn_tied",
+        "corn_crossed",
+        "cornmeal_bowl",
+        "cornmeal_spilled",
+        "hasty_pudding_spoon",
+        "hasty_pudding_dish"
+      ]
     }
   }
 }

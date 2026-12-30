@@ -365,7 +365,7 @@ const BAR_DRINKS := ["ale", "small_ale", "mulled_ale", "cider"]
 const DRINKS := BAR_DRINKS + ["water", "water_from_the_well", "water_from_well", "well_water", "milk", "coca_tea", "calming_draught"]
 ## A finished meal's dish shows its empty picture (the goods sheet's kinds)
 ## until it is cleared.
-const EMPTY_DISH := {"porridge": "porridge_empty", "stew": "stew_empty",
+const EMPTY_DISH := {"porridge": "porridge_empty", "hasty_pudding": "porridge_empty", "stew": "stew_empty",
     "ale": "ale_empty", "small_ale": "ale_empty", "mulled_ale": "ale_empty", "cider": "ale_empty",
     "fried_meat": "plate_empty", "journeycake": "plate_empty"}
 
