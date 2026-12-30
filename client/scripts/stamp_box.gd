@@ -41,7 +41,8 @@ func _print(canvas: RID, corner: Vector2, px: float, x: Array, y: Array) -> void
 ## One side of a button that is so long, in art px, from its parts: each [from, to, from in
 ## the art, to in the art]. The runs of leaves are repeated until they fill it.
 static func parts(length: float, cuts: Array) -> Array:
-    var corner: float = cuts[1]
+    # Lower than its two corners no button is, but a box can be drawn while it is laid out.
+    var corner := minf(cuts[1], length / 2.0)
     var fan: float = cuts[3] - cuts[2]
     var run := (length - 2.0 * corner - fan) / 2.0
     var out := [[0.0, corner, cuts[0], cuts[1]]]

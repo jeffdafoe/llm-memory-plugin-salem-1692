@@ -159,12 +159,12 @@ func _test_the_stamp_fits_every_button() -> void:
     for cuts in [StampBox.CUTS_X, StampBox.CUTS_Y]:
         var art: float = StampBox.ART.get_width() if cuts == StampBox.CUTS_X else StampBox.ART.get_height()
         _check("the cuts end with the picture", float(cuts[-1]), art)
-        for length in [90.0, 150.0, 184.0, 300.0, 420.0, 600.0, 748.0, 1500.0]:
+        for length in [0.0, 60.0, 78.0, 79.0, 90.0, 150.0, 184.0, 300.0, 420.0, 600.0, 748.0, 1500.0]:
             var what := "%s art px long, of %s" % [length, cuts[-1]]
             var at := 0.0
             var joined := true
             for part in StampBox.parts(length, cuts):
-                joined = joined and is_equal_approx(part[0], at) and part[1] > part[0] and part[3] > part[2]
+                joined = joined and is_equal_approx(part[0], at) and part[1] >= part[0] and part[3] > part[2]
                 at = part[1]
             _check("%s: no gap" % what, [joined, is_equal_approx(at, length)], [true, true])
         var of_full: Array = StampBox.parts(float(cuts[-1]), cuts)

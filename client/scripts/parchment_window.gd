@@ -276,8 +276,11 @@ func _button(act: Callable, words := "") -> Button:
         var stamp := StampBox.new()
         stamp.ink = INKS[state]
         stamp.size = _px(100) / 100.0
-        stamp.content_margin_left = _px(17)
-        stamp.content_margin_right = _px(17)
+        # Clear of the border.
+        for side in ["left", "right"]:
+            stamp.set("content_margin_" + side, _px(17))
+        for side in ["top", "bottom"]:
+            stamp.set("content_margin_" + side, _px(10))
         button.add_theme_stylebox_override(state, stamp)
     button.pressed.connect(act)
     _paper_buttons.append(button)
