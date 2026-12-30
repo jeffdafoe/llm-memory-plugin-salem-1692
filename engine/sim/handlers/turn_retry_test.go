@@ -57,6 +57,8 @@ func TestFailedFirstCall(t *testing.T) {
 			}
 			turns := 0 // started so far; only the world goroutine touches it
 			send(sim.Command{Fn: func(world *sim.World) (any, error) {
+				// A scan arms the next one on a timer: keep that one out of the test.
+				world.Settings.ReactorEvaluatorCadence = time.Hour
 				world.Subscribe(sim.SubscriberFunc(func(_ *sim.World, e sim.Event) {
 					if _, ok := e.(*sim.ReactorTickDue); ok {
 						turns++
@@ -89,7 +91,7 @@ func TestFailedFirstCall(t *testing.T) {
 			send(sim.StampWarrant("alice", tc.warrant, time.Now()))
 			eventually(t, "the first turn to start", func() bool {
 				send(sim.EvaluateReactors(time.Now()))
-				return started() == 1
+				return started() > 0
 			})
 			eventually(t, "the first turn to end", allEnded)
 			// Three more scans, each past the wait of the one before.
@@ -98,6 +100,10 @@ func TestFailedFirstCall(t *testing.T) {
 				eventually(t, "every turn to end", allEnded)
 			}
 
+			// One call to the model in each turn.
+			if got := started(); got != tc.calls {
+				t.Errorf("%d turns, want %d", got, tc.calls)
+			}
 			if got := client.CallCount(); got != tc.calls {
 				t.Errorf("%d model calls, want %d", got, tc.calls)
 			}
