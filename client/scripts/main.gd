@@ -1056,7 +1056,8 @@ func _build_ui() -> void:
     editor_panel.delete_fence_run_requested.connect(func(): editor.delete_selected_fence_run())
     editor.field_tool = editor_panel.field_tool
     editor_panel.field_tool.opened.connect(_on_field_tool_opened)
-    editor_panel.field_tool.asking.connect(func(open: bool): editor.popup_open = open)
+    for asks in [editor, editor_panel, editor_panel.field_tool]:
+        asks.asking.connect(_on_editor_asking)
     editor_panel.field_tool.deselect_wanted.connect(func(): editor._deselect())
     editor_panel.terrain_mode_toggled.connect(_on_terrain_mode_toggled)
     editor_panel.terrain_type_selected.connect(_on_terrain_type_selected)
@@ -1226,9 +1227,9 @@ func _on_session_expired() -> void:
 func _show_login_screen(message: String) -> void:
     if repair_panel_layer != null:
         repair_panel_layer.reset()
-    for popup in [door_panel_layer, notice_panel_layer, feed_prompt]:
-        if popup != null:
-            popup.reset()
+    # Every window on dialog_window.gd, the questions of the editor too.
+    if is_inside_tree():
+        get_tree().call_group("dialog_windows", "reset")
     if night_watch_layer != null:
         night_watch_layer.reset()
     if credits_scroll_layer != null:
@@ -1289,6 +1290,11 @@ func _on_panel_asset_selected(asset_id: String) -> void:
 
 func _on_panel_npc_sprite_selected(sprite: Dictionary, npc_name: String) -> void:
     editor.select_npc_sprite_for_placement(sprite, npc_name)
+
+## A question or a small form of the editor holds the input to the map back while it is open.
+func _on_editor_asking(open: bool) -> void:
+    _set_modal_blocker("editor_question", open)
+    editor.popup_open = open
 
 func _on_panel_delete() -> void:
     editor.delete_selection()

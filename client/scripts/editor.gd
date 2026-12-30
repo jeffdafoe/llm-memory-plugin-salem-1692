@@ -102,11 +102,12 @@ var _terrain_painting: bool = false
 var _terrain_save_timer: float = 0.0
 const TERRAIN_SAVE_DELAY: float = 2.0
 
-# Confirmation dialog reused for object / NPC deletes. Wired in _ready().
-# Action to run on confirm is staged in _pending_delete; "" means no pending
-# action so a stray confirmed signal can't trigger anything.
-var _delete_dialog: ConfirmationDialog = null
-var _pending_delete: String = ""
+## The question before an object, an NPC or a fence run is deleted, or before anything
+## else that the editor cannot undo.
+var _confirm: ConfirmBox = null
+## A question of the editor is open, or is closed again. main.gd then holds back the input
+## to the map (popup_open).
+signal asking(open: bool)
 
 # Drag-to-move state
 var _dragging: bool = false
@@ -162,15 +163,10 @@ func _ready() -> void:
     _fence_preview.visible = false
     world.add_child(_fence_preview)
 
-    # Single confirmation dialog reused for both object and NPC deletes.
-    # Title and body text are set per-call; on confirmed we dispatch on
-    # _pending_delete. Adding to self (CanvasLayer) is fine in Godot 4 —
-    # Window-derived dialogs render at viewport scale regardless of parent.
-    _delete_dialog = ConfirmationDialog.new()
-    _delete_dialog.dialog_hide_on_ok = true
-    add_child(_delete_dialog)
-    _delete_dialog.confirmed.connect(_on_delete_confirmed)
-    _delete_dialog.canceled.connect(func(): _pending_delete = "")
+    _confirm = ConfirmBox.new()
+    add_child(_confirm)
+    _confirm.opened.connect(func(): asking.emit(true))
+    _confirm.closed.connect(func(): asking.emit(false))
 
 ## Returns true if the screen position is over the editor UI panel area.
 func _is_over_ui(pos: Vector2) -> bool:
@@ -1720,19 +1716,25 @@ func _cancel_loiter_drag() -> void:
     refresh_loiter_marker()
     _loiter_dragging = false
 
-## Object deletion — confirmation lives at world.remove_object(), so every
-## caller (KEY_DELETE here, the panel Delete button, anything else) gets
-## gated automatically without per-call dialog wiring.
+## Asks, and then deletes. Every way to delete an object comes here (KEY_DELETE, the
+## panel's Delete button).
 func _delete_selected() -> void:
     if selected_object == null:
         return
-    _remove_selection_border()
-    _remove_door_marker()
-    _remove_stand_marker()
-    _remove_loiter_marker()
-    world.remove_object(selected_object)
-    selected_object = null
-    object_deselected.emit()
+    var node: Node2D = selected_object
+    _confirm.ask(_delete_words(node, "this object"), "Delete it", func():
+        # Somebody else may have deleted it meanwhile.
+        if not is_instance_valid(node):
+            return
+        if selected_object == node:
+            _deselect()
+        world.remove_object(node))
+
+func _delete_words(node: Node2D, nameless: String) -> String:
+    var label := str(node.get_meta("display_name", ""))
+    if label == "":
+        return "Delete %s? This cannot be undone." % nameless
+    return "Delete \"%s\"? This cannot be undone." % label
 
 func delete_selection() -> void:
     # An NPC takes precedence over an object selection — matches the
@@ -1743,32 +1745,19 @@ func delete_selection() -> void:
     else:
         _delete_selected()
 
-## NPC delete entry point: shows the confirmation dialog. On confirm,
-## _on_delete_confirmed dispatches to _do_delete_selected_npc.
 func _delete_selected_npc() -> void:
     if selected_npc == null:
         return
     var npc_id: String = selected_npc.get_meta("npc_id", "")
     if npc_id == "":
         return
-    var label: String = selected_npc.get_meta("display_name", "")
-    if label == "":
-        label = "this NPC"
-    _delete_dialog.title = "Delete NPC"
-    _delete_dialog.dialog_text = "Delete \"" + label + "\"? This cannot be undone."
-    _pending_delete = "npc"
-    _delete_dialog.popup_centered()
+    _confirm.ask(_delete_words(selected_npc, "this NPC"), "Delete the NPC", _do_delete_npc.bind(npc_id))
 
 ## POST /api/village/admin/npc/delete {npc_id}. The npc_deleted WS event handles
 ## the actual removal from placed_npcs + node cleanup on every client including
 ## this one, so we just fire the request and clear our local selection.
 ## (ZBBS-HOME-309 rewired this off the dead v1 DELETE /api/village/npcs/{id}.)
-func _do_delete_selected_npc() -> void:
-    if selected_npc == null:
-        return
-    var npc_id: String = selected_npc.get_meta("npc_id", "")
-    if npc_id == "":
-        return
+func _do_delete_npc(npc_id: String) -> void:
     var http = HTTPRequest.new()
     http.accept_gzip = false
     add_child(http)
@@ -1781,17 +1770,6 @@ func _do_delete_selected_npc() -> void:
     http.request(Auth.api_base + "/api/village/admin/npc/delete",
         headers, HTTPClient.METHOD_POST, body)
     _deselect_npc()
-
-## Dispatch the staged NPC delete after the confirmation dialog is OK'd.
-## _pending_delete is cleared whether we dispatch or fall through, so a
-## stray signal can't fire a second delete.
-func _on_delete_confirmed() -> void:
-    var pending: String = _pending_delete
-    _pending_delete = ""
-    if pending == "npc":
-        _do_delete_selected_npc()
-    elif pending == "fence-run":
-        _do_delete_fence_run()
 
 # --- Fence runs (LLM-637) ---
 #
@@ -2074,23 +2052,17 @@ func delete_selected_fence_run() -> void:
         return
     var n: int = _fence_run_segment_count(run_id)
     var shared_by: int = _selected_fence_run_ids().size()
-    _delete_dialog.title = "Delete fence run"
+    var question := "Delete this fence run (%d segments)? This cannot be undone." % n
     if shared_by > 1:
         # A junction post belongs to several runs; say which one goes. A
         # shared post itself survives until its last run is deleted.
-        _delete_dialog.dialog_text = "This post is shared by " + str(shared_by) + " fence runs. Delete the oldest one (" + str(n) + " segments)? Shared posts stay for the other runs. This cannot be undone."
-    else:
-        _delete_dialog.dialog_text = "Delete this fence run (" + str(n) + " segments)? This cannot be undone."
-    _pending_delete = "fence-run"
-    _delete_dialog.popup_centered()
+        question = "This post is shared by %d fence runs. Delete the oldest one (%d segments)? Shared posts stay for the other runs. This cannot be undone." % [shared_by, n]
+    _confirm.ask(question, "Delete the fence", _do_delete_fence_run.bind(run_id))
 
 ## POST /api/village/admin/fence/delete {run_id}. Every segment reaches all
 ## clients as its own object_deleted broadcast, which removes the nodes; we
 ## just drop the local selection.
-func _do_delete_fence_run() -> void:
-    var run_id: String = _selected_fence_run_id()
-    if run_id == "":
-        return
+func _do_delete_fence_run(run_id: String) -> void:
     var http = HTTPRequest.new()
     http.accept_gzip = false
     add_child(http)

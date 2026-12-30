@@ -73,6 +73,10 @@ func _windows() -> Dictionary:
     out["feeding"] = [feed, func(): feed.open("cow", "Cow 2", "sage")]
     var board: CanvasLayer = load("res://scripts/notice_panel.gd").new()
     out["notices"] = [board, func(): board.show_for_object("board", "Notice Board", "The well is mended.\nA cow has strayed.", null)]
+    var question: CanvasLayer = load("res://scripts/confirm_box.gd").new()
+    out["a question"] = [question, func(): question.ask("Remove the whole field?", "Remove the field", func(): pass)]
+    var form: CanvasLayer = load("res://scripts/form_box.gd").new()
+    out["a form"] = [form, func(): form.open("Edit refresh")]
     for name in out:
         root.add_child(out[name][0])
     return out
@@ -116,7 +120,8 @@ func _test_one_frame() -> void:
         _check("%s: hidden until it is opened" % name, window.is_open(), false)
         windows[name][1].call()
         _check("%s: the brown frame" % name, _look_of(window.sheet.get_theme_stylebox("panel")), want)
-        _check("%s: the tier of the windows" % name, window.layer, 4)
+        # Those of the editor lie over its panel and the top bar.
+        _check("%s: the tier of the windows" % name, window.layer, 5 if name in ["a question", "a form"] else 4)
         window.close()
     _free(windows)
     _done()
@@ -159,7 +164,10 @@ func _test_a_press_beside_it() -> void:
         _click(window.sheet.get_global_rect().position + Vector2(4, 40))
         _check("%s: a press on it does not" % name, window.is_open(), true)
         _click(window.sheet.get_global_rect().position - Vector2(10, 10))
-        _check("%s: a press beside it closes it" % name, [window.is_open(), log], [false, ["opened", "closed"]])
+        if name == "a form":
+            _check("a form: nor does a press beside it, as something may be typed", [window.is_open(), log], [true, ["opened"]])
+        else:
+            _check("%s: a press beside it closes it" % name, [window.is_open(), log], [false, ["opened", "closed"]])
         window.close()
         _check("%s: closed once" % name, log.size(), 2)
     _free(windows)
@@ -201,6 +209,9 @@ func _test_under_another_window() -> void:
     for name in windows:
         var window: CanvasLayer = windows[name][0]
         for other in over:
+            # Those of the editor are of a higher layer than the mending.
+            if over[other][0].layer < window.layer:
+                continue
             windows[name][1].call()
             over[other][1].call()
             _escape()
