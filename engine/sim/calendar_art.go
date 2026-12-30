@@ -1,7 +1,6 @@
 package sim
 
 import (
-	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -65,8 +64,8 @@ func monthState(asset *Asset, m time.Month, looks []string) string {
 func fillTag(asset *Asset, row *ObjectRefresh) string {
 	full := 0
 	if row != nil && row.AvailableQuantity != nil && row.MaxQuantity != nil && *row.AvailableQuantity > 0 && *row.MaxQuantity > 0 {
-		// Rounded up. In floats, because the stock times 100 may be too large for an int.
-		full = int(math.Ceil(min(100, 100*float64(*row.AvailableQuantity)/float64(*row.MaxQuantity))))
+		// Rounded up. Both are Postgres integers of 32 bits, so times 100 fits an int.
+		full = (min(*row.AvailableQuantity, *row.MaxQuantity)*100 + *row.MaxQuantity - 1) / *row.MaxQuantity
 	}
 	best, found := -1, ""
 	for i := range asset.States {

@@ -89,15 +89,14 @@ func refreshObjectBerryState(w *World, obj *VillageObject, now time.Time) {
 	looks := seasonLooksNow(w, now)
 
 	target := ""
-	fill := fillTag(asset, row)
 	switch {
 	case len(growthStates(asset)) > 0:
 		target = cropStageState(asset, row, hasStock, now, regrowPct(w, row, now), looks)
 	case monthTagged(asset):
 		month, _ := VillageMonthDay(w, now)
 		target = monthState(asset, month, looks)
-	case fill != "":
-		target = seasonState(asset, fill, looks)
+	case fillTag(asset, row) != "":
+		target = seasonState(asset, fillTag(asset, row), looks)
 	case asset.StateForTag(TagFenceH) != nil:
 		// A fence keeps the piece its neighbours gave it (fence.go) and takes only that
 		// piece's look. One with no season art, or on a break, stays as it is.

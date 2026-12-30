@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"math"
 	"testing"
 	"time"
 )
@@ -55,10 +56,16 @@ func TestTheSweepShowsTheCornOfTheMonth(t *testing.T) {
 			t.Errorf("month %d: %q, want %q", i+1, corn.CurrentState, state)
 		}
 	}
-	// 02:00 UTC on April 1 is still March in the village.
-	regenObjectRefresh(w, time.Date(2027, time.April, 1, 2, 0, 0, 0, time.UTC))
-	if corn.CurrentState != "bare" {
-		t.Errorf("the last evening of March: %q, want bare", corn.CurrentState)
+	// The night to April 1, by the clock of the village: midnight there is 04:00 UTC.
+	corn.CurrentState = "shoots"
+	for _, c := range []struct {
+		hour int
+		want string
+	}{{2, "bare"}, {4, "shoots"}} {
+		regenObjectRefresh(w, time.Date(2027, time.April, 1, c.hour, 0, 0, 0, time.UTC))
+		if corn.CurrentState != c.want {
+			t.Errorf("April 1, %d:00 UTC: %q, want %q", c.hour, corn.CurrentState, c.want)
+		}
 	}
 	// The operator's month counts, as for the trees.
 	w.Settings.VillageMonthOverride = 10
@@ -96,7 +103,7 @@ func TestTheCribShowsHowFullItIs(t *testing.T) {
 	}{
 		{0, 480, "fill0"}, {1, 480, "fill1"}, {120, 480, "fill1"}, {121, 480, "fill2"}, {240, 480, "fill2"},
 		{241, 480, "fill3"}, {360, 480, "fill3"}, {361, 480, "fill4"}, {400, 480, "fill4"}, {480, 480, "fill4"},
-		{int(^uint(0) >> 1), int(^uint(0) >> 1), "fill4"},
+		{math.MaxInt32, math.MaxInt32, "fill4"}, {math.MaxInt32/2 + 1, math.MaxInt32, "fill3"},
 	} {
 		w := NewWorld(Repository{})
 		w.Assets = map[AssetID]*Asset{"crib": cribAsset()}
@@ -126,8 +133,39 @@ func TestTheCribInSnowKeepsItsFill(t *testing.T) {
 	}
 }
 
-// A wheat field keeps to its regrow clock, and a thing with neither tag to its state.
+// Taking corn out shows at once, not only at the next sweep.
+func TestTakingFromTheCribShowsAtOnce(t *testing.T) {
+	w := NewWorld(Repository{})
+	w.Assets = map[AssetID]*Asset{"crib": cribAsset()}
+	obj := crib(130, 480)
+	obj.CurrentState = "fill2"
+	w.VillageObjects = map[VillageObjectID]*VillageObject{"crib": obj}
+	moses := &Actor{ID: "moses", Inventory: map[ItemKind]int{}}
+	w.Actors = map[ActorID]*Actor{"moses": moses}
+	at := time.Date(2027, time.July, 15, 12, 0, 0, 0, time.UTC)
+	if _, err := applyGatherMint(w, moses, "crib", obj, obj.Refreshes[0], "corn", 30, at); err != nil {
+		t.Fatal(err)
+	}
+	if obj.CurrentState != "fill1" || *obj.Refreshes[0].AvailableQuantity != 100 || moses.Inventory["corn"] != 30 {
+		t.Errorf("%q with %d in the crib and %d taken", obj.CurrentState, *obj.Refreshes[0].AvailableQuantity, moses.Inventory["corn"])
+	}
+}
+
+// Growth stages win over both new kinds of tag, and a thing with neither keeps its way.
 func TestOtherThingsKeepTheirWay(t *testing.T) {
+	w := NewWorld(Repository{})
+	w.Assets = map[AssetID]*Asset{"wheat": {ID: "wheat", DefaultState: "ripe", States: []AssetState{
+		{ID: 1, State: "cut", Tags: []string{"growth-1"}},
+		{ID: 2, State: "ripe", Tags: []string{"growth-2"}},
+		{ID: 3, State: "odd", Tags: []string{"month-7", "fill-0"}},
+	}}}
+	wheat := crib(2, 2)
+	wheat.AssetID = "wheat"
+	w.VillageObjects = map[VillageObjectID]*VillageObject{"wheat": wheat}
+	regenObjectRefresh(w, time.Date(2027, time.July, 15, 12, 0, 0, 0, time.UTC))
+	if wheat.CurrentState != "ripe" {
+		t.Errorf("ripe wheat in July: %q", wheat.CurrentState)
+	}
 	if monthTagged(heapAsset()) || fillTag(heapAsset(), nil) != "" {
 		t.Error("the apple heap is taken for a plant with a year or a store")
 	}
