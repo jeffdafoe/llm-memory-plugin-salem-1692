@@ -167,7 +167,10 @@ func TestASetupThatIsCutOff(t *testing.T) {
 		_, err := SetUp(ctx, s.pool, s.stateDir)
 		done <- err
 	}()
-	waitForLock(t, s.pool, "relation")
+	waitForLock(t, s.pool, "village")
+	if has := lockedBySetup(t, s.pool); !strings.Contains(has, "road") || !strings.Contains(has, "state") {
+		t.Errorf("it is not in its middle: it has locked only %q", has)
+	}
 	kill()
 	if err := <-done; err == nil {
 		t.Fatal("it was not cut off")
@@ -187,19 +190,63 @@ func TestASetupThatIsCutOff(t *testing.T) {
 	}
 }
 
-// waitForLock waits until somebody waits for a lock of this kind in the database of pool.
-func waitForLock(t *testing.T, pool *pgxpool.Pool, kind string) {
+// waitForLock waits until somebody waits for this table, or with "" for the lock of a setup.
+func waitForLock(t *testing.T, pool *pgxpool.Pool, table string) {
 	t.Helper()
 	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		var waits bool
-		if err := pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = $1)`, kind).Scan(&waits); err != nil {
+		if err := pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+			WHERE d.datname = current_database() AND NOT l.granted
+			AND CASE $1 WHEN '' THEN l.locktype = 'advisory' ELSE l.relation = to_regclass($1) END)`, table).Scan(&waits); err != nil {
 			t.Fatal(err)
 		}
 		if waits {
 			return
 		}
 	}
-	t.Fatal("nobody waits for a lock")
+	t.Fatalf("nobody waits for %q", table)
+}
+
+// lockedBySetup is the tables that somebody has locked in a way that only a setup does.
+func lockedBySetup(t *testing.T, pool *pgxpool.Pool) (tables string) {
+	t.Helper()
+	if err := pool.QueryRow(t.Context(), `SELECT coalesce(string_agg(DISTINCT c.relname, ' ' ORDER BY c.relname), '')
+		FROM pg_locks l JOIN pg_database d ON d.oid = l.database JOIN pg_class c ON c.oid = l.relation
+		WHERE d.datname = current_database() AND c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace
+		AND l.granted AND l.mode IN ('ShareLock', 'AccessExclusiveLock')`).Scan(&tables); err != nil {
+		t.Fatal(err)
+	}
+	return tables
+}
+
+// A setup waits for a change that is on its way, and has nothing yet that the change can need.
+func TestASetupLocksStateFirst(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	execAll(t, s.pool, `UPDATE state SET tables = 'old'`)
+	change, err := s.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer change.Rollback(context.Background())
+	if _, err := change.Exec(t.Context(), `SELECT stamp FROM state FOR UPDATE`); err != nil { // as Store.locked
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := SetUp(t.Context(), s.pool, s.stateDir)
+		done <- err
+	}()
+	waitForLock(t, s.pool, "state")
+	if has := lockedBySetup(t, s.pool); has != "" {
+		t.Errorf("it waits for state, and has locked %s", has)
+	}
+	if err := change.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
 }
 
 // A command that comes in the middle of a setup waits for its end.
@@ -226,7 +273,7 @@ func TestACommandDuringASetup(t *testing.T) {
 		_, err := OpenStore(t.Context(), pool, dir)
 		done <- err
 	}()
-	waitForLock(t, other, "advisory")
+	waitForLock(t, other, "")
 	if err := setup.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -269,14 +316,17 @@ func TestASetupBesideChanges(t *testing.T) {
 	invite(t, s, "Salem")
 	invite(t, s, "Beverly")
 	stop := make(chan struct{})
-	var wg sync.WaitGroup
+	var wg, begun sync.WaitGroup
 	for _, work := range []func() error{
 		func() error { _, err := s.SetAddress(t.Context(), "Salem", "https://a.example.com"); return err },
 		func() error { _, err := s.SetAddress(t.Context(), "Beverly", "https://b.example.com"); return err },
 		func() error { _, err := s.Load(t.Context()); return err },
 		func() error { _, err := s.History(t.Context(), 1<<40); return err },
 	} {
+		begun.Add(1)
 		wg.Go(func() {
+			begin := sync.OnceFunc(begun.Done)
+			defer begin()
 			for {
 				select {
 				case <-stop:
@@ -287,9 +337,11 @@ func TestASetupBesideChanges(t *testing.T) {
 					t.Error(err)
 					return
 				}
+				begin()
 			}
 		})
 	}
+	begun.Wait()
 	pool := newPool(t, s.pool.Config().ConnString())
 	for range 60 {
 		if err := pgx.BeginFunc(t.Context(), pool, func(tx pgx.Tx) error {

@@ -169,7 +169,8 @@ func SetUp(ctx context.Context, pool *pgxpool.Pool, stateDir string) (*Store, er
 }
 
 // OpenStore opens the store on the tables that SetUp has made. It is for the commands, which
-// run beside the service: it only reads, and is refused when the tables are not right.
+// run beside the service: it only reads, and is refused when the tables are not right. A setup
+// that comes later does not disturb a command that is on its way, because it only adds.
 func OpenStore(ctx context.Context, pool *pgxpool.Pool, stateDir string) (*Store, error) {
 	return openWith(ctx, pool, stateDir, func(tx pgx.Tx) error {
 		// "shared": commands do not wait for each other here, only for a setup.
