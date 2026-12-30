@@ -145,8 +145,17 @@ func TestWhoHasNoStore(t *testing.T) {
 func TestDrawStored(t *testing.T) {
 	w, john, tavern := storeVillage(100, map[ItemKind]int{"ale": 20})
 	out(w, john)
+	if n := drawStored(w, john, "ale", 5); n != 5 {
+		t.Errorf("it brought %d, want 5", n)
+	}
+	shelve(john, tavern, "ale", 5) // and back, as when a journey is refused
+	if len(john.Inventory) != 0 || Stored(w, john, "ale") != 20 {
+		t.Errorf("put back he carries %v, the shelf has %d", john.Inventory, Stored(w, john, "ale"))
+	}
 	drawStored(w, john, "ale", 5)
-	drawStored(w, john, "ale", 5) // he has them
+	if n := drawStored(w, john, "ale", 5); n != 0 { // he has them
+		t.Errorf("a second time it brought %d", n)
+	}
 	if john.Inventory["ale"] != 5 || Stored(w, john, "ale") != 15 {
 		t.Errorf("%d and %d, want 5 and 15", john.Inventory["ale"], Stored(w, john, "ale"))
 	}

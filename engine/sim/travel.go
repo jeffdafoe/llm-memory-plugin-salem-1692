@@ -426,11 +426,18 @@ func (w *World) beginPlannedJourneys(now time.Time) {
 		}
 		if why == "" {
 			// A keeper's bread is on the shelf of his shop (LLM-1656), and he took some.
-			pack := travelPack(w, withShelf(w, a), p.Nights)
+			pack, drawn := travelPack(w, withShelf(w, a), p.Nights), map[ItemKind]int{}
 			for _, row := range pack {
-				drawStored(w, a, ItemKind(row.ItemKind), row.Quantity)
+				drawn[ItemKind(row.ItemKind)] = drawStored(w, a, ItemKind(row.ItemKind), row.Quantity)
 			}
 			_, err := StartJourney(a.ID, p.VillageID, p.Nights, travelPurse(a, p.Nights), pack, now).Fn(w)
+			if err != nil { // he does not go after all
+				for kind, n := range drawn {
+					if n > 0 {
+						shelve(a, storeOf(w, a), kind, n)
+					}
+				}
+			}
 			switch {
 			case err == nil:
 				a.TravelPlan = nil

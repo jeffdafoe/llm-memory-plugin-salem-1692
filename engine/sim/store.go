@@ -342,22 +342,24 @@ func takeBack(a *Actor, obj *VillageObject) {
 }
 
 // drawStored brings goods from a's shelf into his pack until he has need of kind there, for
-// what the engine settles while he is out, such as the wage of a hand whose work is done.
-func drawStored(w *World, a *Actor, kind ItemKind, need int) {
+// what the engine settles while he is out, such as the wage of a hand whose work is done. It
+// returns how many it brought.
+func drawStored(w *World, a *Actor, kind ItemKind, need int) int {
 	s := shelfOf(w, a)
 	if s == nil {
-		return
+		return 0
 	}
 	g := s.Goods[kind]
 	n := min(need-a.Inventory[kind], g.Qty)
 	if n <= 0 {
-		return
+		return 0
 	}
 	if g = unshelve(a, g, kind, n); g.Qty > 0 {
 		s.Goods[kind] = g
 	} else {
 		delete(s.Goods, kind)
 	}
+	return n
 }
 
 // unshelve moves n units of g into a's pack and returns what stays on the shelf. Fresh units
