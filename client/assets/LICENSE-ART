@@ -1,24 +1,12 @@
-The art in these folders was made by the pipeline scripts in tools/ and is
-dedicated to the public domain under CC0 1.0 Universal (legal code below):
-
-  client/assets/animals/
-  client/assets/characters/
-  client/assets/house-lots/
-  client/assets/interiors/
-  client/assets/looks/
-  client/assets/repair/
-  client/assets/roads/
-  client/assets/structures/
-  client/assets/terrain/
-  client/assets/trees/
-  client/assets/ui/
-  client/assets/weather/
+All the art in client/assets/ is our own, made with the scripts in tools/, and
+is dedicated to the public domain under CC0 1.0 Universal (legal code below).
 
 Use it in anything, commercial or not, changed or not. No credit is needed.
 
 Not covered: client/assets/fonts/ (each font has its own OFL or license file)
-and client/assets/sound/ (see sound/CREDITS.txt). The scripts in tools/ are
-code, under the MIT License in the repository root.
+and client/assets/sound/ (see sound/CREDITS.txt). Purchased art that a server
+may have in client/assets/tilesets/ is not ours and not in this repository. The
+scripts in tools/ are code, under the MIT License in the repository root.
 
 ------------------------------------------------------------------------------
 

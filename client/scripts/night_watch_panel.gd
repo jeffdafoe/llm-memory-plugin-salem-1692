@@ -128,6 +128,7 @@ var _ask_left := 0.0
 var _sheaves_seen := 0
 var _eaten_in := {}  # wave -> sheaves
 var _fill := ""
+var _cobs := {}  # the pictures of a cob on the bars -> how high they are
 var _popup_room := Rect2()  # upright: the popup lies over the cards and not on the field
 
 
@@ -707,16 +708,20 @@ static func _show_picture(on: TextureRect, look: Art.Look, most: float, by := 1.
     var part := AtlasTexture.new()
     part.atlas = _sheet_texture()
     part.region = look.region
+    part.filter_clip = true  # nothing of the picture beside it on the sheet
     on.texture = part
-    on.custom_minimum_size = (look.region.size * minf(by, most / look.region.size.y)).round()
+    on.custom_minimum_size = (look.at.size * minf(by, most / look.at.size.y)).round()
 
 
 static func _show_look(on: TextureRect, who: String, move: String, most: float) -> void:
     _show_picture(on, Art.look(who, move, "south", 0.0), most)
 
 
-## Everything that looks different in another season.
+## Everything that looks different in another season. And the cobs, which do not: the sheet is
+## large, so it is loaded when somebody opens the night watch, and not with the village.
 func _dress() -> void:
+    for cob: TextureRect in _cobs:
+        _show_look(cob, "cob", "falls", _cobs[cob])
     for kind: String in cards:
         _show_picture(cards[kind].get_meta("picture"), _look(kind), 56.0, 1.5 if kind == "fence" else 1.0)
     if not stage.cold():
@@ -760,7 +765,7 @@ func _build_ui() -> void:
     corn_label = _counter()
     _space()
     var cob := _picture()
-    _show_look(cob, "cob", "falls", 28.0)
+    _cobs[cob] = 28.0
     counters.add_child(cob)
     cobs_label = _counter()
     cobs_label.add_theme_color_override("font_color", GOLD)
@@ -776,7 +781,7 @@ func _build_ui() -> void:
     root.add_child(stage)
     aim = Control.new()
     aim.clip_contents = true
-    aim.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+    aim.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
     aim.gui_input.connect(_on_field_input)
     aim.mouse_exited.connect(func() -> void:
         if not _pressed:
@@ -818,7 +823,7 @@ func _picture() -> TextureRect:
     var t := TextureRect.new()
     t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
     t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-    t.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+    t.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
     t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
     t.mouse_filter = Control.MOUSE_FILTER_IGNORE
     return t
@@ -852,7 +857,7 @@ func _build_card(kind: String) -> void:
     row.add_child(picture)
     card.set_meta("picture", picture)
     var cob := _picture()
-    _show_look(cob, "cob", "falls", 20.0)
+    _cobs[cob] = 20.0
     row.add_child(cob)
     var price := _label(str(_cost(kind)), 20)
     price.add_theme_color_override("font_color", GOLD)

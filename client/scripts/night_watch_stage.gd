@@ -12,13 +12,13 @@ extends Control
 ## all that would be drawn, without a window.
 ##
 ## Places in the watch are in cells; here a cell is CELL px, and the whole is stretched to
-## the size of this control. To the right of the watch's field are MARGIN more columns, where
-## the corn stands: nobody walks there and nothing is built there.
+## the size of this control. The sheets have more pixels than that (Cells.DENSITY), so that
+## the pictures are still fine when the field is large. To the right of the watch's field are
+## MARGIN more columns, where the corn stands: nobody walks there and nothing is built there.
 
 const Watch = preload("res://scripts/night_watch.gd")
 const Art = preload("res://scripts/night_watch_art.gd")
 const Cells = preload("res://scripts/night_watch_cells.gd")
-const Woods = preload("res://scripts/village_edge_sheet.gd")
 const VillageEdge = preload("res://scripts/village_edge.gd")
 const Terrain = preload("res://scripts/terrain_renderer.gd")
 const Smoke = preload("res://scripts/chimney_smoke.gd")
@@ -114,10 +114,20 @@ var _thinker := -1
 var _thought_at := -100.0
 var _came := {}  # animal id -> when it came
 var _textures := {}
+## The ground, behind all the rest. It is the village's and not finer, so it keeps its hard
+## pixels, while the pictures on it are smoothed.
+var _floor: Control = null
 
 
 func _init() -> void:
-    texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+    texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+    _floor = Control.new()
+    _floor.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+    _floor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    _floor.show_behind_parent = true
+    _floor.set_anchors_preset(Control.PRESET_FULL_RECT)
+    _floor.draw.connect(_draw_floor)
+    add_child(_floor)
 
 
 func open(new_watch: Watch, new_season: String, snow_lies: bool) -> void:
@@ -143,6 +153,7 @@ func open(new_watch: Watch, new_season: String, snow_lies: bool) -> void:
         _lose_sheaf(Vector2(watch.cols, watch.rows / 2.0), -100.0)
     _follow_apples()
     refresh()
+    _floor.queue_redraw()
 
 
 ## Draw it again. Whoever changes the watch while it does not play must ask for it.
@@ -390,10 +401,11 @@ func _add(out: Array[Picture], p: Art.Look, foot: Vector2, depth: float, tint :=
 func _add_tree(out: Array[Picture], tree: String, x: float, y: float) -> void:
     var pic := Picture.new()
     pic.who = "tree"
-    pic.sheet = VillageEdge.SHEET % VillageEdge.look_for(season, snowy)
-    pic.region = Woods.FRAMES[tree]
+    pic.sheet = Cells.WOODS_SHEET % VillageEdge.look_for(season, snowy)
+    var on_sheet: Rect2 = Cells.WOODS[tree]
+    pic.region = Rect2(on_sheet.position * Cells.DENSITY, on_sheet.size * Cells.DENSITY)
     var foot := Vector2(x, y) * CELL
-    pic.at = Rect2((foot - pic.region.size * VillageEdge.ANCHOR).round(), pic.region.size)
+    pic.at = Rect2((foot - on_sheet.size * VillageEdge.ANCHOR).round(), on_sheet.size)
     pic.depth = foot.y
     out.append(pic)
 
@@ -642,18 +654,25 @@ func _texture(path: String) -> Texture2D:
     return _textures[path]
 
 
-func _draw() -> void:
+## Only when the field opens or changes its size: the ground does not move.
+func _draw_floor() -> void:
     if watch == null:
         return
     var by := stretch()
-    draw_set_transform(Vector2.ZERO, 0.0, Vector2(by, by))
+    _floor.draw_set_transform(Vector2.ZERO, 0.0, Vector2(by, by))
     var ground := _texture(Terrain.ground_sheet_path(season, snowy))
     var whole := field_size()
     var x := 0.0
     while x < whole.x:
         var part := Vector2(minf(GRASS.size.x, whole.x - x), whole.y)
-        draw_texture_rect_region(ground, Rect2(Vector2(x, 0), part), Rect2(GRASS.position, part))
+        _floor.draw_texture_rect_region(ground, Rect2(Vector2(x, 0), part), Rect2(GRASS.position, part))
         x += GRASS.size.x
+
+
+func _draw() -> void:
+    if watch == null:
+        return
+    var by := stretch()
     for s in shadows():
         draw_set_transform(s[0] * by, 0.0, Vector2(by, by * 0.27))
         draw_circle(Vector2.ZERO, s[1], SHADOW)

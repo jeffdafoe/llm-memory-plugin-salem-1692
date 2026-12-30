@@ -47,7 +47,8 @@ func _every_picture_is_on_the_sheet() -> void:
     _check("the sheet loads", sheet != null, true)
     if sheet == null:
         return
-    var all := Rect2(Vector2.ZERO, sheet.get_size())
+    # The table is in px of the drawings, and the sheet is finer.
+    var all := Rect2(Vector2.ZERO, sheet.get_size() / Cells.DENSITY)
     var count: int = Cells.CELLS.size() / 6
     var used := {}
     var outside := 0
@@ -65,6 +66,11 @@ func _every_picture_is_on_the_sheet() -> void:
                         outside += 1
     _check("none is outside of it", outside, 0)
     _check("each one is used", used.size(), count)
+    _check("no larger than a tablet takes", maxf(sheet.get_width(), sheet.get_height()) <= 4096.0, true)
+    # Shown small, on a tablet and on the bars, it would shimmer without them.
+    _check("it has mipmaps", sheet.get_image().has_mipmaps(), true)
+    var look := Art.look("buck", "walk", "west", 0.0)
+    _check("a picture is finer than its place", look.region.size, look.at.size * Cells.DENSITY)
 
 
 func _everybody_has_every_movement() -> void:

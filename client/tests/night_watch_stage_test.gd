@@ -10,6 +10,7 @@ extends SceneTree
 const Watch = preload("res://scripts/night_watch.gd")
 const Stage = preload("res://scripts/night_watch_stage.gd")
 const Art = preload("res://scripts/night_watch_art.gd")
+const Cells = preload("res://scripts/night_watch_cells.gd")
 const Run = Watch.Run
 
 const TESTS := [
@@ -51,6 +52,7 @@ func _run_once() -> void:
         if n.begins_with("_test_"):
             _check("harness — %s ran to completion" % n, _completed.has(n), true)
     await _draws_in_the_tree()
+    await _the_ground_follows()
     print("\n[night_watch_stage_test] %d checks, %d failure(s)" % [_checks, _failures])
     if _failures == 0:
         print("[night_watch_stage_test] ALL PASS")
@@ -113,6 +115,7 @@ func _test_whole_watches_in_every_season() -> void:
         _build(s)
         var wrong := 0
         var unsorted := 0
+        var coarse := 0
         s.watch.send_next()
         for i in 1100:
             s.advance(1.0 / 30.0)
@@ -127,12 +130,16 @@ func _test_whole_watches_in_every_season() -> void:
                     sheets[p.sheet] = Rect2(Vector2.ZERO, t.get_size())
                 if not sheets[p.sheet].encloses(p.region) or not p.region.has_area() or not p.at.is_finite() or not p.at.has_area():
                     wrong += 1
+                # The smoke is the village's.
+                if p.who != "puff" and p.region.size != p.at.size * Cells.DENSITY:
+                    coarse += 1
                 if p.depth > 0.0:
                     if p.depth < last:
                         unsorted += 1
                     last = p.depth
                 seen["%s/%s" % [p.who, p.move]] = true
         _check("%s: every picture is on its sheet" % [look], wrong, 0)
+        _check("%s: every picture is as fine as its sheet" % [look], coarse, 0)
         _check("%s: the nearest is drawn last" % [look], unsorted, 0)
         _check("%s: something came" % [look], s.watch.wave > 3, true)
         s.free()
@@ -534,4 +541,32 @@ func _draws_in_the_tree() -> void:
     await process_frame
     await process_frame
     _check("a sale in a pause is drawn", drawn[0], before + 1)
+    s.free()
+
+
+## The ground is drawn only when it has to be: for another season on the same stage, and for
+## another size.
+func _the_ground_follows() -> void:
+    var s := _stage("summer", false)
+    var drawn := [0]
+    s._floor.draw.connect(func() -> void: drawn[0] += 1)
+    root.add_child(s)
+    await process_frame
+    await process_frame
+    _check("the ground is drawn", drawn[0] > 0, true)
+    drawn[0] = 0
+    s.refresh()
+    await process_frame
+    await process_frame
+    _check("not again with each picture", drawn[0], 0)
+    s.open(s.watch, "winter", true)
+    await process_frame
+    await process_frame
+    _check("again in the snow, at the same size", drawn[0], 1)
+    s.size *= 0.5
+    await process_frame
+    await process_frame
+    _check("again at another size", drawn[0], 2)
+    _check("it fills the stage", s._floor.get_global_rect(), s.get_global_rect())
+    _check("a press goes through it", s._floor.mouse_filter, Control.MOUSE_FILTER_IGNORE)
     s.free()
