@@ -31,10 +31,12 @@ const TESTS := [
     "_test_requests_in_the_window",
     "_test_requests_from_the_list",
     "_test_the_only_request",
+    "_test_the_only_request_is_another_one_now",
     "_test_a_request",
     "_test_same_key",
     "_test_warnings",
     "_test_approve_and_refuse",
+    "_test_he_goes_on_while_it_is_decided",
     "_test_a_refused_decision",
     "_test_answered_by_somebody_else",
     "_test_a_request_changes_while_it_is_read",
@@ -479,6 +481,16 @@ func _test_seen() -> void:
     _answer(503, {})
     await _settle()
     _check("it failed: not again and again", _out, [])
+    _panel.close()
+    _panel.open()
+    _answer(200, dto)
+    await _settle()
+    _check("but when it is opened again", _what(), ["POST admin/coordinator/seen"])
+    var late: Dictionary = _out.pop_front()
+    _c.refresh()
+    _answer(200, _dto({"state": "ended", "since": "2026-12-30T17:00:00Z", "answer_read": false}))
+    late["answer"].call(200, "{}")
+    _check("a later answer is not taken for read by it", _c.unread(), true)
     _done()
 
 
@@ -575,6 +587,25 @@ func _test_the_only_request() -> void:
     _done()
 
 
+## What was known at the login is old when the window opens.
+func _test_the_only_request_is_another_one_now() -> void:
+    _told(_own([BEVERLY]))
+    _panel.open_requests()
+    _check("at once", _panel.title_label.text, "Beverly would like to join your coordinator")
+    _answer(200, _own([IPSWICH]))
+    _check("the one that asks now", [_panel.page, _panel.title_label.text, _foot()], [_panel.Page.REQUEST, "Ipswich would like to join your coordinator", ""])
+    _panel.close()
+    _panel.open_requests()
+    _answer(200, _own([IPSWICH, BEVERLY]))
+    _check("one that still asks stays", _panel.title_label.text, "Ipswich would like to join your coordinator")
+    _panel.close()
+    _told(_own([BEVERLY]))
+    _panel.open_requests()
+    _answer(200, _own([]))
+    _check("nobody", [_panel.page, _words(_panel.request_rows)], [_panel.Page.REQUESTS, ["No village asks to join now."]])
+    _done()
+
+
 func _open_request(request: Dictionary, others := []) -> void:
     _told(_own([request] + others))
     _panel.open_requests()
@@ -591,6 +622,9 @@ func _test_a_request() -> void:
     _check("the buttons", [_buttons(), _panel.back_button.text], [["Approve", "Refuse"], "Back"])
     _panel.close()
     _check("the cross decides nothing", _out, [])
+    var long := "https://" + "a".repeat(200) + ".example.com"
+    await _open_request(BEVERLY.merged({"address": long}, true))
+    _check("a long address: whole", _words(_panel.one_rows)[3], long)
     _done()
 
 
@@ -633,6 +667,33 @@ func _test_approve_and_refuse() -> void:
     _check("refused, and nobody is left", [_foot(), _words(_panel.request_rows), _panel.title_label.text], ["Ipswich is refused. It can ask again in a day.", ["No village asks to join now."], "Your coordinator"])
     _panel.back()
     _check("back to where he came from", _panel.visible, false)
+    _done()
+
+
+func _test_he_goes_on_while_it_is_decided() -> void:
+    for code in [200, 409]:
+        await _open_request(BEVERLY, [IPSWICH])
+        _panel._go()
+        _panel.back()
+        _panel.show_request("B4TN-90HS")
+        _answer(code, _own([IPSWICH]) if code == 200 else {"code": "refused", "error": "about Beverly"})
+        _check("%d: the other village stays open, and reads nothing about Beverly" % code, [_panel.page, _panel.title_label.text, _foot(), _buttons()],
+            [_panel.Page.REQUEST, "Ipswich would like to join your coordinator", "", ["Approve", "Refuse"]])
+        _panel.close()
+        _out = []
+    await _open_request(BEVERLY, [IPSWICH])
+    _panel._go()
+    _panel.back()
+    _answer(200, _own([IPSWICH]))
+    _check("on the list he reads it", _foot(), "Beverly is approved. It connects by itself in a moment.")
+    _panel.show_request("B4TN-90HS")
+    await _ready_now()
+    _panel._go()
+    var told: Array = []
+    _c.refused.connect(func(sentence: String): told.append(sentence))
+    _panel.close()
+    _answer(409, {"code": "refused", "error": "No"})
+    _check("the window is closed: told all the same", told, ["No."])
     _done()
 
 

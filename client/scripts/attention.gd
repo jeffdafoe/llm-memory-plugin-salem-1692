@@ -314,7 +314,7 @@ func keep_letter(id: String, keep: bool) -> void:
 static func sentence(words: String) -> String:
     if words == "":
         return NOT_KEPT
-    return words.left(1).to_upper() + words.substr(1).trim_suffix(".") + "."
+    return words.left(1).to_upper() + words.substr(1) + ("" if words.right(1) in [".", "!", "?"] else ".")
 
 
 ## The letters are older than the list.

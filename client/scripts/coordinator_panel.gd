@@ -23,7 +23,9 @@ const EXAMPLE := "world.example.com"
 const COMPARE := "Compare this code before you approve"
 const HOW_TO_COMPARE := "The owner of the village sees a code too. Ask them which one it is. Approve only if both codes are the same. If they differ, refuse: somebody else may be using the name."
 const NAME_MOST := 40
+## In the list. On its own page an address is whole, because the admin judges by it.
 const ADDRESS_MOST := 120
+const ADDRESS_WHOLE := 2000
 const WARNING_MOST := 400
 const CODE_SIZE := 32
 ## The title of a page about a village can be long.
@@ -60,6 +62,8 @@ var _from_attention := false
 var _in_place_of_list := false
 ## The list waits for the first answer, and then for the only request in it.
 var _only_one := false
+## The state was read since the window opened.
+var _fresh := false
 ## What was decided last, for the page with the list.
 var _decided := ""
 var _changed_now := false
@@ -171,6 +175,7 @@ func open_requests() -> void:
 func _open_fresh(which: Page) -> void:
     coordinator.forget_problem()
     _decided = ""
+    _fresh = false
     _open_on(which)
     coordinator.refresh()
 
@@ -301,6 +306,14 @@ func _on_changed() -> void:
     if not coordinator.admin:
         close()
         return
+    if not _fresh and not coordinator.reading():
+        _fresh = true
+        # What was shown at once was from before: begin again with who asks now.
+        if page == Page.REQUEST and _in_place_of_list and coordinator.request(str(one.get("code", ""))).is_empty():
+            _only_one = true
+            _show_page(Page.REQUESTS)
+            _show_the_only_one()
+            return
     if page == Page.REQUEST:
         _follow_request()
     elif page == Page.LEAVE and coordinator.stands() != "joined":
@@ -328,10 +341,13 @@ func _follow_request() -> void:
     one = now
 
 
-func _on_decided(village: String, approved: bool) -> void:
-    if not visible or page != Page.REQUEST:
+func _on_decided(with_code: String, village: String, approved: bool) -> void:
+    # He can have gone on to another village meanwhile.
+    var here := page == Page.REQUEST and str(one.get("code", "")) == with_code
+    if not visible or not here and page != Page.REQUESTS:
         return
-    _show_page(Page.REQUESTS)
+    if here:
+        _show_page(Page.REQUESTS)
     if approved:
         _decided = "%s is approved. It connects by itself in a moment." % village
     else:
@@ -454,7 +470,7 @@ func _fill_one() -> void:
     var village := _name_of(one)
     title_label.text = "%s would like to join your coordinator" % village
     var since := str(one.get("since", ""))
-    var facts := [["Village", village], ["Address", _address_of(one)], ["Waiting since", _at_and_ago(since)]]
+    var facts := [["Village", village], ["Address", _address_of(one, ADDRESS_WHOLE)], ["Waiting since", _at_and_ago(since)]]
     var warning := plain(str(one.get("warning", "")), WARNING_MOST)
     # The two have the same key, so there is nothing to compare.
     var code := "" if str(one.get("known", "")) == "same_key" else str(one.get("code", ""))
@@ -491,7 +507,7 @@ func _fill_foot() -> void:
     var color := COLOR_FADED
     if coordinator.busy != "":
         words = "One moment. This can take some seconds."
-    elif coordinator.problem != "":
+    elif coordinator.problem != "" and coordinator.about == _subject():
         words = coordinator.problem
         color = COLOR_RUBRIC
     elif page == Page.REQUESTS:
@@ -507,6 +523,16 @@ func _fill_foot() -> void:
     foot_label.text = words
     foot_label.visible = words != ""
     foot_label.add_theme_color_override("font_color", color)
+
+
+## Whom the page is about, as in coordinator.about.
+func _subject() -> String:
+    match page:
+        Page.REQUEST:
+            return str(one.get("code", ""))
+        Page.REQUESTS:
+            return coordinator.about
+    return ""
 
 
 ## Which buttons a page has, and whether they work now.
@@ -616,8 +642,8 @@ func _name_of(request: Dictionary) -> String:
     return plain(str(request.get("name", "")), NAME_MOST)
 
 
-func _address_of(request: Dictionary) -> String:
-    return plain(str(request.get("address", "")), ADDRESS_MOST)
+func _address_of(request: Dictionary, most := ADDRESS_MOST) -> String:
+    return plain(str(request.get("address", "")), most)
 
 
 ## A stranger's words on one line: without control letters and those that turn the

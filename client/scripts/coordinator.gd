@@ -9,8 +9,10 @@ extends Node
 
 ## The state, an order on its way, or a refusal changed.
 signal changed
-## A village that asked to join has its answer. name is as it was in the request.
-signal decided(village: String, approved: bool)
+## A village that asked to join has its answer. village is its name as the admin read it.
+signal decided(with_code: String, village: String, approved: bool)
+## The last order was refused, or nobody knows (problem).
+signal refused(sentence: String)
 ## The owner of the coordinator has answered while this admin was here.
 signal answered(message: String)
 
@@ -45,6 +47,8 @@ var failed := false
 var busy := ""
 ## Why the last order was refused, as a sentence, or "".
 var problem := ""
+## The code of the village that the last order was about, or "" for this village itself.
+var about := ""
 ## Who keeps the village from leaving: {name, village, guest}.
 var travelers: Array = []
 
@@ -76,14 +80,17 @@ func forget() -> void:
     state = {}
     failed = false
     busy = ""
-    problem = ""
-    travelers = []
+    forget_problem()
     _asking = false
     _once_more = false
     _seen_on_way = false
     _told_of = ""
     _again = AGAIN_FIRST
     changed.emit()
+
+
+func reading() -> bool:
+    return _asking
 
 
 ## Reads the state again: a window opened, or the engine says that something changed.
@@ -133,11 +140,16 @@ func _take(answer: Dictionary) -> void:
     failed = false
     state = answer
     # Once for each answer: one that was read a moment ago can come unread once more.
-    var which := stands() + str(state.get("since"))
+    var which := _which()
     if unread() and which != _told_of:
         _told_of = which
         if not first:
             answered.emit(message())
+
+
+## The coordinator's last answer, as against an earlier or a later one.
+func _which() -> String:
+    return stands() + str(state.get("since"))
 
 
 # --- what the engine told ---
@@ -220,11 +232,12 @@ func leave() -> void:
 ## the coordinator says no, and he looks again.
 func decide(village: String, with_code: String, approve: bool, known_as: String) -> void:
     _order(DECIDE, {"code": with_code, "approve": approve, "known": known_as}, func() -> void:
-        decided.emit(village, approve))
+        decided.emit(with_code, village, approve))
 
 
 func forget_problem() -> void:
     problem = ""
+    about = ""
     travelers = []
 
 
@@ -233,10 +246,12 @@ func seen() -> void:
     if not unread() or _seen_on_way:
         return
     _seen_on_way = true
+    var which := _which()
     _ask(HTTPClient.METHOD_POST, ORDERS + SEEN, "{}", func(status: int, _answer: Dictionary) -> void:
         _seen_on_way = false
-        # Nothing else of the answer: it can be older than what is here.
-        if status == 200:
+        # Nothing else of the answer: it can be older than what is here. If this failed,
+        # it goes out again when the window is opened again.
+        if status == 200 and which == _which():
             state["answer_read"] = true
             changed.emit())
 
@@ -246,6 +261,7 @@ func _order(name: String, body: Dictionary, done := Callable()) -> void:
         return
     busy = name
     forget_problem()
+    about = str(body.get("code", ""))
     # A GET on its way can be from before this order.
     if _asking:
         _asking = false
@@ -264,6 +280,8 @@ func _order(name: String, body: Dictionary, done := Callable()) -> void:
             problem = Attention.sentence(str(answer.get("error", "")))
             travelers = _people(answer)
         changed.emit()
+        if not good:
+            refused.emit(problem)
         if not good or _once_more:
             refresh())
 
