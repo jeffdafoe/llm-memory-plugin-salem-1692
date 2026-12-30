@@ -136,7 +136,7 @@ func _test_leave_esc_and_backdrop_close_without_knocking() -> void:
     var esc := InputEventKey.new()
     esc.keycode = KEY_ESCAPE
     esc.pressed = true
-    p._unhandled_input(esc)
+    p._input(esc)
     _check("esc: closes, no knock", log, ["opened", "closed", "opened", "closed"])
 
     p.open("walker-home", "Walker Residence")

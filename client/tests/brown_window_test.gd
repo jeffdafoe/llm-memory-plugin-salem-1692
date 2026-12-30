@@ -1,0 +1,283 @@
+extends SceneTree
+
+## Headless harness for the frame of the brown popups (client/scripts/brown_window.gd, on
+## dialog_window.gd): what is the same for every one of them, asked of each. What a popup
+## has of its own is in the suite of that popup. A new one gets a line in _windows.
+##
+## Run headless (CI and local):
+##   godot --headless --path client --script res://tests/brown_window_test.gd
+## Exits 0 when every check passes, 1 if any check fails.
+
+const OFFER := {"object_id": "x", "site_kind": "road", "form": "fence", "steps": 3, "steps_done": 0, "bounty": 6,
+    "chest_can_pay": true, "yours": false, "fact": "three rails of the fence by the common are down after the storm"}
+
+const TESTS := [
+    "_test_one_frame",
+    "_test_one_look_of_the_buttons",
+    "_test_a_press_beside_it",
+    "_test_escape_stays_in_the_window",
+    "_test_the_keyboard_comes_back",
+    "_test_on_every_screen",
+    "_test_the_sheet_gets_smaller_again",
+    "_test_mending_is_not_thrown_away",
+]
+
+var _failures := 0
+var _checks := 0
+var _completed := {}
+var _current := ""
+
+
+func _initialize() -> void:
+    process_frame.connect(_run_once, CONNECT_ONE_SHOT)
+
+
+func _run_once() -> void:
+    var listed := {}
+    for t in TESTS:
+        _check("harness — %s listed only once" % t, not listed.has(t), true)
+        _check("harness — %s exists" % t, has_method(t), true)
+        listed[t] = true
+    for m in get_method_list():
+        if m["name"].begins_with("_test_"):
+            _check("harness — %s is registered in TESTS" % m["name"], listed.has(m["name"]), true)
+    for t in TESTS:
+        _current = t
+        await call(t)
+    for t in TESTS:
+        _check("harness — %s ran to completion" % t, _completed.has(t), true)
+    print("\n[brown_window_test] %d checks, %d failure(s)" % [_checks, _failures])
+    if _failures == 0:
+        print("[brown_window_test] ALL PASS")
+    quit(1 if _failures > 0 else 0)
+
+
+func _check(label: String, got, want) -> void:
+    _checks += 1
+    if got == want:
+        return
+    _failures += 1
+    printerr("[FAIL] %s: got %s, want %s" % [label, got, want])
+
+
+func _done() -> void:
+    _completed[_current] = true
+
+
+# --- the popups ---
+
+## Name -> [the popup in the tree, how it is opened].
+func _windows() -> Dictionary:
+    var out := {}
+    var door: CanvasLayer = load("res://scripts/door_panel.gd").new()
+    out["door"] = [door, func(): door.open("walker", "Walker Residence")]
+    var fire: CanvasLayer = load("res://scripts/fire_panel.gd").new()
+    out["fire"] = [fire, func(): fire.open("fire-1")]
+    var repair: CanvasLayer = load("res://scripts/repair_panel.gd").new()
+    repair.send_hook = func(_route): pass
+    out["mending"] = [repair, func(): repair.show_offer(OFFER)]
+    for name in out:
+        root.add_child(out[name][0])
+    return out
+
+
+func _free(windows: Dictionary) -> void:
+    for name in windows:
+        windows[name][0].free()
+
+
+func _escape(pressed := true) -> void:
+    var key := InputEventKey.new()
+    key.keycode = KEY_ESCAPE
+    key.pressed = pressed
+    root.push_input(key)
+
+
+func _press_beside(window: CanvasLayer) -> void:
+    var press := InputEventMouseButton.new()
+    press.button_index = MOUSE_BUTTON_LEFT
+    press.pressed = true
+    window._on_backdrop_input(press)
+
+
+# --- the tests ---
+
+func _look_of(box: StyleBox) -> Array:
+    return ["bg_color", "border_color", "border_width_left", "border_width_bottom", "corner_radius_top_left", "corner_radius_bottom_right",
+        "shadow_size", "shadow_color"].map(func(property): return box.get(property))
+
+
+func _test_one_frame() -> void:
+    var windows := _windows()
+    var want := _look_of(PeriodTheme.build(ThemeDB.fallback_font, 16).get_stylebox("panel", "PanelContainer"))
+    for name in windows:
+        var window: CanvasLayer = windows[name][0]
+        _check("%s: hidden until it is opened" % name, window.is_open(), false)
+        windows[name][1].call()
+        _check("%s: the brown frame" % name, _look_of(window.sheet.get_theme_stylebox("panel")), want)
+        _check("%s: the tier of the windows" % name, window.layer, 4)
+        window.close()
+    _free(windows)
+    _done()
+
+
+## A button that a popup makes for itself is found here: it has another look.
+func _test_one_look_of_the_buttons() -> void:
+    var windows := _windows()
+    var looks := {}
+    for name in windows:
+        for button in windows[name][0].sheet.find_children("*", "Button", true, false):
+            var look := [button.get_theme_font_size("font_size"), button.get_theme_color("font_color"), button.get_theme_color("font_hover_color"),
+                button.custom_minimum_size, button.focus_mode]
+            for state in ["normal", "hover", "pressed", "disabled"]:
+                look.append_array(_look_of(button.get_theme_stylebox(state)))
+            looks[str(look)] = "%s, %s" % [name, button.text]
+    _check("one look for all the buttons: %s" % str(looks.values()), looks.size(), 1)
+    _free(windows)
+    _done()
+
+
+func _test_a_press_beside_it() -> void:
+    var windows := _windows()
+    for name in windows:
+        var window: CanvasLayer = windows[name][0]
+        var log := []
+        window.opened.connect(func(): log.append("opened"))
+        window.closed.connect(func(): log.append("closed"))
+        windows[name][1].call()
+        _press_beside(window)
+        _check("%s: a press beside it closes it" % name, [window.is_open(), log], [false, ["opened", "closed"]])
+        window.close()
+        _check("%s: closed once" % name, log.size(), 2)
+    _free(windows)
+    _done()
+
+
+## A stall's window under these closes on Escape too, and is not to get any part of the press.
+func _test_escape_stays_in_the_window() -> void:
+    var windows := _windows()
+    for name in windows:
+        var window: CanvasLayer = windows[name][0]
+        windows[name][1].call()
+        _escape()
+        _check("%s: Escape closes it, and goes no further" % name, [window.is_open(), root.is_input_handled()], [false, true])
+        _escape(false)
+        _check("%s: nor does the release" % name, root.is_input_handled(), true)
+        _escape()
+        _check("%s: the next press is for the others" % name, root.is_input_handled(), false)
+        _escape(false)
+        window.on_screen = func() -> bool: return false
+        windows[name][1].call()
+        _escape()
+        _check("%s: under another window it leaves the key alone" % name, [window.is_open(), root.is_input_handled()], [true, false])
+        _escape(false)
+        window.close()
+    _free(windows)
+    _done()
+
+
+func _test_the_keyboard_comes_back() -> void:
+    var guard: Node = root.get_node("OrientationGuard")
+    var windows := _windows()
+    var field := LineEdit.new()
+    root.add_child(field)
+    for name in windows:
+        var window: CanvasLayer = windows[name][0]
+        field.grab_focus()
+        windows[name][1].call()
+        _check("%s: the talk box does not have the keyboard" % name, field.has_focus(), false)
+        await process_frame
+        window.close()
+        _check("%s: and has it again" % name, field.has_focus(), true)
+        guard._touch_text = true
+        windows[name][1].call()
+        window.close()
+        _check("%s: not on a touch screen, where it would come up" % name, field.has_focus(), false)
+        guard._touch_text = false
+        field.grab_focus()
+        windows[name][1].call()
+        window.reset()
+        _check("%s: nor after a logout" % name, [field.has_focus(), window.is_open()], [false, false])
+    field.free()
+    _free(windows)
+    _done()
+
+
+## Name, touch, held upright, pixels.
+const SCREENS := [
+    ["a desktop", false, false, Vector2i(1280, 720)],
+    ["a phone held sideways", true, false, Vector2i(1558, 720)],
+    ["a phone held upright", true, true, Vector2i(720, 1558)],
+]
+
+func _test_on_every_screen() -> void:
+    var guard: Node = root.get_node("OrientationGuard")
+    var was: Vector2i = root.size
+    root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+    for screen in SCREENS:
+        guard._touch_text = screen[1]
+        guard._upright = screen[2]
+        root.size = screen[3]
+        var windows := _windows()
+        for name in windows:
+            var window: CanvasLayer = windows[name][0]
+            windows[name][1].call()
+            for i in 6:
+                await process_frame
+            var what := "%s, %s" % [screen[0], name]
+            var sheet: Rect2 = window.sheet.get_global_rect()
+            _check("%s: on the screen" % what, Rect2(Vector2.ZERO, screen[3]).encloses(sheet), true)
+            for button in window.sheet.find_children("*", "Button", true, false):
+                if button.is_visible_in_tree():
+                    _check("%s, %s: on the sheet, and as high as a finger" % [what, button.text],
+                        [sheet.encloses(button.get_global_rect()), button.size.y >= PeriodTheme.TAP_H], [true, true])
+            window.close()
+        _free(windows)
+    guard._touch_text = false
+    guard._upright = false
+    root.size = was
+    _done()
+
+
+## Words that come and go on an open popup: the sheet is as high as what is on it, no more.
+func _test_the_sheet_gets_smaller_again() -> void:
+    var was: Vector2i = root.size
+    root.size = Vector2i(1280, 720)
+    var windows := _windows()
+    var door: CanvasLayer = windows["door"][0]
+    var tall := {}
+    for house in ["The Residence of the Widow Walker and of her Sons and Daughters, by the Common", "Cole"]:
+        door.open("a", house)
+        for i in 6:
+            await process_frame
+        tall[house] = door.sheet.size.y
+        _check("%s: no bare frame" % house, door.sheet.size.y, door.sheet.get_combined_minimum_size().y)
+        var middle: float = door.sheet.get_global_rect().get_center().y
+        _check("%s: in the middle" % house, absf(middle - 360.0) <= 2.0, true)
+    _check("a short name takes less room than a long one", tall["Cole"] < tall.values()[0], true)
+    _free(windows)
+    root.size = was
+    _done()
+
+
+## In a game a stray press beside it does nothing, and while the pay flies nor does Escape.
+func _test_mending_is_not_thrown_away() -> void:
+    var windows := _windows()
+    var repair: CanvasLayer = windows["mending"][0]
+    var mine := OFFER.duplicate()
+    mine["yours"] = true
+    repair.show_offer(mine)
+    repair._on_repair_pressed()
+    _check("the game is on", repair.phase, repair.Phase.PLAYING)
+    _press_beside(repair)
+    _check("a press beside it does nothing", repair.is_open(), true)
+    repair.phase = repair.Phase.FINISHING
+    _escape()
+    _check("the pay is flying: Escape does nothing, and goes no further", [repair.is_open(), root.is_input_handled()], [true, true])
+    _escape(false)
+    repair.phase = repair.Phase.PLAYING
+    _escape()
+    _check("in the game Escape puts the work down", repair.is_open(), false)
+    _escape(false)
+    _free(windows)
+    _done()

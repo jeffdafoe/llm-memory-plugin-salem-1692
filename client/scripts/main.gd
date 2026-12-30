@@ -1214,8 +1214,9 @@ func _on_session_expired() -> void:
     _show_login_screen("Session expired — please log in again.")
 
 func _show_login_screen(message: String) -> void:
-    if repair_panel_layer != null:
-        repair_panel_layer.reset()
+    for popup in [repair_panel_layer, door_panel_layer, fire_panel_layer]:
+        if popup != null:
+            popup.reset()
     if night_watch_layer != null:
         night_watch_layer.reset()
     if credits_scroll_layer != null:
