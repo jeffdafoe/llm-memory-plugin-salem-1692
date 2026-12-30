@@ -10,7 +10,7 @@ extends "res://tests/rooms_render_check.gd"
 ## The words after "--": "upright" (else sideways); "typing", upright with the
 ## phone's keyboard open, a grey block here; "draft", upright with words not
 ## sent; "tablet", a tablet (800x1280 CSS px) in place of a phone;
-## "asleep", the top bar of a sleeper; "menu", the game menu open; "desktop", a
+## "asleep", the top bar of a sleeper; "menu", the game menu open (with "admin", as an admin has it); "desktop", a
 ## desktop in place of a phone, in the window (--resolution 1280x720); "outside", no room open; "inn", the Inn
 ## for the Tavern; "dpr3", three
 ## device px to a CSS px, else two; "window", drawn in the window itself.
@@ -42,6 +42,8 @@ const POPUPS := {
     "attention": ["_step_attention_icon", "_step_attention", "_step_letters", "_step_letter", "_step_letter_long"],
     # A popup of the Toast autoload is in the window, not the SubViewport: "window".
     "cold": ["_step_cold"],
+    "coordinator": ["_step_coordinator_none", "_step_coordinator_code", "_step_coordinator_declined", "_step_coordinator_own", "_step_coordinator_leave", "_step_coordinator_travelers"],
+    "requests": ["_step_request", "_step_request_same_key", "_step_requests", "_step_request_done"],
     "credits": ["_step_credits", "_step_credits_end"],
     "pack": ["_step_talk", "_step_pack", "_step_pack_card", "_step_pack_key", "_step_pack_full"],
     "clothes": ["_step_clothes", "_step_clothes_new"],
@@ -469,6 +471,88 @@ func _step_letter_long() -> void:
     _attention_panel.show_letter("l4")
 
 
+# --- the village's coordinator (LLM-1638) ---
+
+var _coordinator: Node = null
+var _coordinator_panel: CanvasLayer = null
+var _coordinator_says := {}
+
+## The window on what the engine would say.
+func _coordinator_on(says: Dictionary) -> void:
+    _coordinator_says = {"state": "joined", "coordinator": "world.example.com", "code": "", "since": _letter_at(4), "linked": true,
+        "message": "This village is connected to world.example.com.", "answer_read": true, "ask_again_at": null, "leaving": null, "requests": null}
+    _coordinator_says.merge(says, true)
+    if _coordinator == null:
+        _coordinator = load("res://scripts/coordinator.gd").new()
+        _coordinator.send = func(_method: int, _route: String, _body: String, answer: Callable) -> void:
+            answer.call(200, JSON.stringify(_coordinator_says))
+        _vp.add_child(_coordinator)
+        _coordinator_panel = load("res://scripts/coordinator_panel.gd").new()
+        _coordinator_panel.coordinator = _coordinator
+        _coordinator_panel.texture_hook = _story_art
+        _vp.add_child(_coordinator_panel)
+    _coordinator_panel.close()
+    _coordinator.begin(true)
+
+
+func _step_coordinator_none() -> void:
+    _coordinator_on({"state": "none", "coordinator": "", "linked": false,
+        "message": "This village has no coordinator. Enter the address of one, and it can be connected with other villages."})
+    _coordinator_panel.open()
+    if _words.has("upright"):
+        _coordinator_panel.address_field.grab_focus()
+
+func _step_coordinator_code() -> void:
+    _coordinator_on({"state": "asking", "code": "K7QM-2XRD", "linked": false, "message": "Waiting for the owner of world.example.com. Send them this code."})
+    _coordinator_panel.open()
+
+func _step_coordinator_declined() -> void:
+    _coordinator_on({"state": "declined", "linked": false, "ask_again_at": _letter_at(-14), "message": "The owner of world.example.com has refused this village. You can ask again a day after that."})
+    _coordinator_panel.open()
+
+func _step_coordinator_own() -> void:
+    _coordinator_on({"requests": _village_requests()})
+    _coordinator_panel.open()
+
+func _step_coordinator_leave() -> void:
+    _coordinator_panel._turn_to(_coordinator_panel.Page.LEAVE)
+
+
+func _step_coordinator_travelers() -> void:
+    _coordinator_on({})
+    _coordinator_panel.open()
+    _coordinator.problem = "Somebody is between two villages. This village can leave when all of its people are home and no guest is here."
+    _coordinator.travelers = [{"name": "Josiah Thorne", "village": "Beverly", "guest": false}, {"name": "John Ellis", "village": "Ipswich", "guest": true}]
+    _coordinator.changed.emit()
+
+
+func _village_requests() -> Array:
+    return [
+        {"code": "B4TN-90HS", "name": "Ipswich", "address": "https://ipswich.example.net", "since": _letter_at(19), "known": "same_key",
+            "warning": "Ipswich has the key from before the coordinator's database was restored, so you need not compare the code. Have you ended its connection or given it a new key since that backup?"},
+        {"code": "K7QM-2XRD", "name": "Beverly", "address": "https://beverly.example.com", "since": _letter_at(4), "known": "", "warning": ""},
+        {"code": "5GDY-C8KV", "name": "[b]Gloucester[/b] Harbour and all the villages of Cape Ann", "address": "https://a-very-long-name-of-a-server.villages.example.com",
+            "since": _letter_at(2), "known": "back", "warning": "Gloucester was here before, and comes with another key."},
+    ]
+
+func _step_request() -> void:
+    _coordinator_on({"requests": [_village_requests()[1]]})
+    _coordinator_panel.open_requests()
+
+func _step_request_same_key() -> void:
+    _coordinator_on({"requests": [_village_requests()[0]]})
+    _coordinator_panel.open_requests()
+
+func _step_requests() -> void:
+    _coordinator_on({"requests": _village_requests()})
+    _coordinator_panel.open_requests()
+
+func _step_request_done() -> void:
+    _coordinator_panel.show_request("K7QM-2XRD")
+    _coordinator_says["requests"].pop_at(1)
+    _coordinator.decide("Beverly", "K7QM-2XRD", true, "")
+
+
 # --- the story popup (LLM-893) ---
 
 const STORY_ART := "C:/dev/llm-memory-village-tiles"     # the private art, not in this repo
@@ -535,6 +619,7 @@ func _build_top_bar() -> void:
         "mission": {"title": "A Fire of Your Own"}})
     if _words.has("menu"):
         bar.menu.set_admin(_words.has("desktop"))
+        bar.menu.set_coordinator(_words.has("admin"), false)
         bar.menu.toggle()
     if _words.has("asleep"):
         bar.set_sleep_state(true, "the Hannah Boggs Inn", "2026-12-22T12:00:00Z")
