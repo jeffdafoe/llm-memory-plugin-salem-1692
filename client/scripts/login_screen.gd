@@ -7,6 +7,7 @@ extends Control
 @onready var login_button: Button = $Panel/VBox/LoginButton
 @onready var error_label: Label = $Panel/VBox/ErrorLabel
 @onready var loading_label: Label = $Panel/VBox/LoadingLabel
+@onready var privacy_link: LinkButton = $Panel/VBox/PrivacyLink
 @onready var separator: HSeparator = $Panel/VBox/Separator
 @onready var background: ColorRect = $Background
 @onready var panel: PanelContainer = $Panel
@@ -36,6 +37,8 @@ func _ready() -> void:
     password_field.text_submitted.connect(func(_text): _on_login_pressed())
     username_field.text_submitted.connect(func(_text): password_field.grab_focus())
     error_label.text = ""
+    # The privacy policy, a page of the village's own site, in another tab.
+    privacy_link.pressed.connect(func(): OS.shell_open(Auth.api_base + "/privacy"))
 
     if OrientationGuard.is_touch():
         _build_touch_row()
@@ -64,6 +67,7 @@ func hide_form() -> void:
     password_field.visible = false
     login_button.visible = false
     error_label.visible = false
+    privacy_link.visible = false
     separator.visible = false
     if _form_row != null:
         _form_row.visible = false
@@ -74,6 +78,7 @@ func show_form() -> void:
     password_field.visible = true
     login_button.visible = true
     error_label.visible = true
+    privacy_link.visible = true
     separator.visible = true
     if _form_row != null:
         _form_row.visible = true
@@ -119,6 +124,7 @@ func _fit_touch_layout() -> void:
     title.add_theme_font_size_override("font_size", maxi(roundi(TOUCH_TITLE_CSS * per_css), OrientationGuard.text_size(28)))
     var small := maxi(roundi(TOUCH_SMALL_CSS * per_css), OrientationGuard.text_size(13))
     error_label.add_theme_font_size_override("font_size", small)
+    privacy_link.add_theme_font_size_override("font_size", small)
     loading_label.add_theme_font_size_override("font_size", maxi(roundi(TOUCH_TEXT_CSS * per_css), OrientationGuard.text_size(18)))
 
     var width := minf(visible_size.x * TOUCH_PANEL_WIDTH_SHARE, TOUCH_PANEL_MAX_CSS * per_css)

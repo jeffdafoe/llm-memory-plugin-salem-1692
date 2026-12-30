@@ -77,6 +77,8 @@ The installer does not check the OpenRouter key. If the villagers stay silent, o
 
 The village has no sign-up page. In the llm-memory-api dashboard, open Configuration, then "Add Actor". Give a name, tick "UI Access" and set a password. That person logs in to the village with that name and password. They can log in to the dashboard too, so give accounts only to people you trust.
 
+Before other people play, publish a privacy policy. The villagers are AI models, and what a player says near them goes to the companies that run these. [The example](docs/privacy-policy-example.md) has a text to start from, and says how to set it and how to delete a player who asks for it.
+
 ## Connect villages
 
 Villages of different owners can have roads to each other, on which villagers travel. A **coordinator** introduces them. It is a small program on the server of one of the owners. Your village can join the coordinator of somebody else, or you can run one.

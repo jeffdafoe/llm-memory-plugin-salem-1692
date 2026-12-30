@@ -116,6 +116,8 @@ type Snapshot struct {
 	// VillageName is WorldSettings.VillageName at publish (LLM-1541). "" on a
 	// hand-built snapshot; read it through VillageNameOr.
 	VillageName string
+	// PrivacyPolicy is WorldSettings.PrivacyPolicy at publish.
+	PrivacyPolicy string
 
 	// CoinRecord is the published snapshot of World.CoinRecord — the per-pair
 	// coin tally (LLM-572), deep-cloned via CloneCoinRecord. Perception reads it

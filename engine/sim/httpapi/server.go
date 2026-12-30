@@ -471,6 +471,7 @@ func (s *Server) Handler() http.Handler {
 	for name, handler := range s.coordinatorActions(false) {
 		mux.HandleFunc("POST /api/village/admin/coordinator/"+name, s.requireAdmin(handler))
 	}
+	mux.HandleFunc("GET /privacy", s.handlePrivacy)                        // without a login (LLM-1036)
 	mux.HandleFunc("GET "+wire.AddressCheckPath, s.handleCoordinatorCheck) // without a login
 	mux.HandleFunc("GET /api/village/map.png", s.requireAdmin(s.handleVillageMapPicture))
 	mux.HandleFunc("GET /api/village/assets", s.requireAuth(s.handleAssets))

@@ -78,6 +78,8 @@ type WorldSettings struct {
 	// CoordinatorAddress is through whom the village reaches others, or "" (LLM-1638,
 	// village_coordinator.go).
 	CoordinatorAddress string
+	// PrivacyPolicy is the page /privacy in markdown, or "" (village_privacy.go).
+	PrivacyPolicy string
 
 	// Phase boundary times in HH:MM, interpreted in Timezone.
 	DawnTime     string
@@ -3005,6 +3007,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		SightingsSince:                w.Environment.SightingsSince,
 		VillageLocation:               w.Settings.Location,
 		VillageName:                   w.Settings.VillageName,
+		PrivacyPolicy:                 w.Settings.PrivacyPolicy,
 		CoinRecord:                    CloneCoinRecord(w.CoinRecord),
 		CoinRecordWindow:              w.CoinRecordWindow(),
 		NoticeboardContent:            make(map[VillageObjectID]*NoticeboardContent, len(w.NoticeboardContent)),
