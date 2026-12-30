@@ -1,7 +1,7 @@
 -- LLM-1623 down: no corn in the village. Fails while somebody holds one of the three goods or
 -- an old sale names one (the foreign keys of item_kind). The goods go, so every trade line for
--- them goes too. A price pin or a journeycake that was changed since stays as it is, and with
--- cornmeal still in the journeycake the down fails.
+-- them goes too. A price pin or a journeycake that was changed since stays as it is, and while
+-- something else is still made of corn the down fails.
 
 BEGIN;
 
@@ -13,8 +13,9 @@ UPDATE item_recipe SET inputs = '[{"item": "flour", "qty": 2}, {"item": "water",
  WHERE output_item = 'journeycake' AND inputs = '[{"item": "cornmeal", "qty": 2}, {"item": "water", "qty": 2}]';
 DO $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM item_recipe WHERE inputs @> '[{"item": "cornmeal"}]' AND output_item <> 'hasty_pudding') THEN
-        RAISE EXCEPTION 'LLM-1623: something is still made of cornmeal';
+    IF EXISTS (SELECT 1 FROM item_recipe r, jsonb_array_elements(r.inputs) i
+                WHERE i->>'item' IN ('corn', 'cornmeal', 'hasty_pudding') AND r.output_item NOT IN ('corn', 'cornmeal', 'hasty_pudding')) THEN
+        RAISE EXCEPTION 'LLM-1623: something is still made of corn';
     END IF;
 END $$;
 UPDATE actor_attribute t

@@ -75,6 +75,13 @@ func TestCornGoodsMigration_Integration(t *testing.T) {
 	want[2] = "merchant corn buy 25"
 	check("after an operator's change", "370")
 
+	const cakeOf = `UPDATE item_recipe SET inputs = '[{"item": "cornmeal", "qty": %s}, {"item": "water", "qty": 2}]' WHERE output_item = 'journeycake'`
+	execAll(t, f, strings.Replace(cakeOf, "%s", "3", 1))
+	if _, err := f.Pool.Exec(t.Context(), down); err == nil || !strings.Contains(err.Error(), "still made of corn") {
+		t.Errorf("the down while a cake with other makings needs cornmeal: %v", err)
+	}
+	execAll(t, f, `ROLLBACK`, strings.Replace(cakeOf, "%s", "2", 1))
+	check("after the refused down", "370")
 	execAll(t, f, down)
 	if n := buryingCount(t, f, `SELECT (SELECT count(*) FROM village_object WHERE id = '`+cornCrib+`') + (SELECT count(*) FROM object_refresh WHERE gather_item = 'corn')`); n != 0 {
 		t.Error("the crib stands after the down")
