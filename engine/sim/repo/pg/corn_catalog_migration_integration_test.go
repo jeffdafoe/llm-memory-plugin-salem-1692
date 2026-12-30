@@ -45,6 +45,7 @@ func TestCornCatalogMigration_Integration(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	execAll(t, f, readMigrationsFile(t, "LLM-1623b-corn-goods_down.sql")) // the crib of the install
 	execAll(t, f, `INSERT INTO village_object (id, x, y, asset_id, display_name, snapshot_gen, placed_by)
 	    VALUES ('16230000-0000-4000-8000-0000000000ff', 0, 0, '16230000-0000-4000-8000-000000000001', '', 7, 'home')`)
 	if _, err := f.Pool.Exec(t.Context(), down); err == nil || !strings.Contains(err.Error(), "still stands in the village") {

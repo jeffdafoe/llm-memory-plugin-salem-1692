@@ -158,7 +158,14 @@ func npcAutoAppliesRefreshRow(r *ObjectRefresh) bool {
 // harvestable own-bush (a forage warrant must not fire against a section that
 // won't render — code_review LLM-90). Nil-safe.
 func (r *ObjectRefresh) IsForageToSellFor(item ItemKind) bool {
-	return r != nil && r.IsFinite() && r.IsYieldOnly() && r.GatherItem == item
+	return r != nil && r.IsFinite() && r.IsYieldOnly() && r.GatherItem == item && !r.spentStore()
+}
+
+// spentStore reports an empty store: a finite row with no regrow period, such as the corn
+// crib between its last ear and the next harvest (LLM-1623). Nothing comes back by itself,
+// so its owner is neither woken for it nor told to check back later, as he is for a bush.
+func (r *ObjectRefresh) spentStore() bool {
+	return r.RefreshPeriodHours == nil && !r.HasStock()
 }
 
 // MaxRefreshAttributeLen caps a refresh row's attribute name, matching the

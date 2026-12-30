@@ -10563,7 +10563,7 @@ func growerAtStrippedBush() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 				LoiterOffsetX: &zero,
 				LoiterOffsetY: &zero,
 				Refreshes: []*sim.ObjectRefresh{
-					{Attribute: "hunger", Amount: 0, GatherItem: "raspberries", AvailableQuantity: intp(0)},
+					{Attribute: "hunger", Amount: 0, GatherItem: "raspberries", AvailableQuantity: intp(0), RefreshPeriodHours: intp(168)},
 				},
 			},
 		},
@@ -22497,7 +22497,7 @@ func growerHomeMidShift(ripe bool) (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 				LoiterOffsetX: &zero,
 				LoiterOffsetY: &zero,
 				Refreshes: []*sim.ObjectRefresh{
-					{Amount: 0, GatherItem: "wheat", AvailableQuantity: intp(stock), MaxQuantity: intp(9)},
+					{Amount: 0, GatherItem: "wheat", AvailableQuantity: intp(stock), MaxQuantity: intp(9), RefreshPeriodHours: intp(168)},
 				},
 			},
 			"south_field": {
@@ -22508,7 +22508,7 @@ func growerHomeMidShift(ripe bool) (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 				LoiterOffsetX: &zero,
 				LoiterOffsetY: &zero,
 				Refreshes: []*sim.ObjectRefresh{
-					{Amount: 0, GatherItem: "wheat", AvailableQuantity: intp(0), MaxQuantity: intp(9)},
+					{Amount: 0, GatherItem: "wheat", AvailableQuantity: intp(0), MaxQuantity: intp(9), RefreshPeriodHours: intp(168)},
 				},
 			},
 		},
