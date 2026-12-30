@@ -45,8 +45,8 @@ BEGIN
         RETURN;
     END IF;
     SELECT * INTO land FROM village_terrain WHERE id = 1;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'LLM-1623: the village has no land';
+    IF NOT FOUND OR land.corner_x > -68 OR land.corner_y > -41 OR land.corner_x + land.width <= -61 OR land.corner_y + land.height <= -25 THEN
+        RAISE EXCEPTION 'LLM-1623: the village has no land where the field goes';
     END IF;
     CREATE TABLE llm1623_ground (x integer NOT NULL, y integer NOT NULL, was integer NOT NULL, PRIMARY KEY (x, y));
     -- The earth, with a ragged edge as the old field has.
@@ -79,8 +79,7 @@ BEGIN
         (43, 1, -1905, -937), (44, 2, -2132, -875), (45, 6, -2102, -877), (46, 3, -2072, -873), (47, 1, -2042, -872), (48, 3, -1999, -874),
         (49, 6, -1969, -870), (50, 1, -1939, -878), (51, 6, -1909, -871), (52, 6, -2119, -809), (53, 6, -2089, -811), (54, 2, -2059, -807),
         (55, 6, -2029, -806), (56, 6, -1986, -808), (57, 1, -1956, -813), (58, 6, -1926, -812), (59, 6, -1896, -814)
-           ) v (n, kind, x, y)
-    ON CONFLICT (id) DO NOTHING;
+           ) v (n, kind, x, y);
 END $$;
 
 COMMIT;

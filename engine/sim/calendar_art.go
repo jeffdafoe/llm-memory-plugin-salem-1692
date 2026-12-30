@@ -26,6 +26,9 @@ const (
 	TagFillPrefix = "fill-"
 )
 
+// CornItem is what the crib holds.
+const CornItem ItemKind = "corn"
+
 // tagNumber is the number behind prefix in tag. Anything else than plain digits is no
 // number, so a mistyped tag drops its one state and cannot stand for another.
 func tagNumber(tag, prefix string) (int, bool) {
