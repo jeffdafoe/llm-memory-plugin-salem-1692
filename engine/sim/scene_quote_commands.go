@@ -352,7 +352,7 @@ func SceneQuoteCreate(
 			}
 
 			// LLM-1578: a lot that nobody could carry off, and no cart would bring.
-			if err := quoteLoadRefusal(w, sellerID, targetBuyerID, resolvedLines, consumerIDs, amount, at); err != nil {
+			if err := quoteLoadRefusal(w, sellerID, targetBuyerID, resolvedLines, consumeNow, consumerIDs, amount); err != nil {
 				return nil, err
 			}
 

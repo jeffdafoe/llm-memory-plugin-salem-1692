@@ -25,7 +25,7 @@ func buildYard(t *testing.T, withCart bool) (*sim.World, func()) {
 	if _, err := w.Send(sim.Command{Fn: func(w *sim.World) (any, error) {
 		for kind, label := range map[sim.ItemKind][2]string{"firewood": {"bundle of firewood", "bundles of firewood"}, "board": {"board", "boards"}} {
 			w.ItemKinds[kind] = &sim.ItemKindDef{Name: kind, DisplayLabel: string(kind), DisplayLabelSingular: label[0],
-				DisplayLabelPlural: label[1], Category: "material", Capabilities: []string{"portable"}}
+				DisplayLabelPlural: label[1], Category: "material", Capabilities: []string{"portable"}, CarryMax: map[sim.ItemKind]int{"firewood": 5, "board": 2}[kind]}
 		}
 		w.Structures["mill"] = &sim.Structure{ID: "mill", DisplayName: "Sawmill"}
 		w.Structures["inn"] = &sim.Structure{ID: "inn", DisplayName: "Inn"}
@@ -164,7 +164,7 @@ func TestCartLoad_WhoCanHaveHowMuch(t *testing.T) {
 	}{
 		{name: "an armful", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 5, amount: 5},
 		{name: "one more goes by cart", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 6, amount: 5, fee: 2},
-		{name: "no cart in the village", noCart: true, buyer: "hannah", seller: "Jotham", item: "firewood", qty: 12, amount: 6},
+		{name: "no cart in the village", noCart: true, buyer: "hannah", seller: "Jotham", item: "firewood", qty: 12, amount: 6, refusal: "more than you can carry"},
 		{name: "a player carries an armful", buyer: "wendy", seller: "Jotham", item: "firewood", qty: 5, amount: 5},
 		{name: "a player has no cart coming", buyer: "wendy", seller: "Jotham", item: "firewood", qty: 6, amount: 9, refusal: "more than you can carry: 5 bundles of firewood"},
 		{name: "a seller without a cart", buyer: "hannah", seller: "Joseph", item: "firewood", qty: 6, amount: 9, refusal: "more than you can carry"},
@@ -174,7 +174,9 @@ func TestCartLoad_WhoCanHaveHowMuch(t *testing.T) {
 		{name: "paid in goods", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 6, goods: bread, refusal: "paid in coins"},
 		{name: "a deposit", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 6, amount: 9, opts: []sim.PayWithItemOpts{{Deposit: 4}}, refusal: "no deposit"},
 		{name: "no more than the fee", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 6, amount: 2, refusal: "2 coins of the price are for the cart"},
-		{name: "for two people", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 3, amount: 9, consumer: []string{"Hannah", "Wendy"}, refusal: "for the buyer alone"},
+		{name: "for two people, each their own", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 5, amount: 9, consumer: []string{"Hannah", "Wendy"}},
+		{name: "a load for two people", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 6, amount: 9, consumer: []string{"Hannah", "Wendy"}, refusal: "for the buyer alone"},
+		{name: "a load for somebody else", buyer: "hannah", seller: "Jotham", item: "firewood", qty: 6, amount: 9, consumer: []string{"Wendy"}, refusal: "more than Wendy can carry"},
 		{name: "with other goods", buyer: "hannah", seller: "Jotham", qty: 0, amount: 12,
 			opts: []sim.PayWithItemOpts{{Lines: []sim.QuoteLineInput{{ItemName: "firewood", Qty: 8}, {ItemName: "board", Qty: 1}}}}, refusal: "one good at a time"},
 	} {
@@ -201,12 +203,12 @@ func TestCartLoad_WhoCanHaveHowMuch(t *testing.T) {
 	}
 }
 
-// One armful an hour from each seller, whether it is taken at once or in parts.
-func TestCartLoad_OneArmfulAnHourFromEach(t *testing.T) {
+// LLM-1658: what he has in his pack counts, from whomever he had it and whenever.
+func TestCarryMax_CountsWhatIsCarried(t *testing.T) {
 	w, stop := buildYard(t, true)
 	defer stop()
 	at := time.Now().UTC()
-	buy := func(seller string, sellerID sim.ActorID, qty int, at time.Time) error {
+	buy := func(seller string, sellerID sim.ActorID, qty int) error {
 		t.Helper()
 		res, err := buyWood(w, "wendy", seller, "firewood", qty, 5, at)
 		if err != nil {
@@ -217,24 +219,146 @@ func TestCartLoad_OneArmfulAnHourFromEach(t *testing.T) {
 		}
 		return nil
 	}
-	if err := buy("Jotham", "jotham", 3, at); err != nil {
+	if err := buy("Jotham", "jotham", 3); err != nil {
 		t.Fatal(err)
 	}
-	if err := buy("Jotham", "jotham", 3, at.Add(time.Minute)); err == nil || !strings.Contains(err.Error(), "only 2 bundles of firewood more") {
-		t.Errorf("three and three: %v", err)
+	if err := buy("Joseph", "joseph", 3); err == nil || !strings.Contains(err.Error(), "with the 3 bundles of firewood that you carry already, you can take only 2 bundles of firewood more") {
+		t.Errorf("three and three, of two sellers: %v", err)
 	}
-	if err := buy("Jotham", "jotham", 2, at.Add(time.Minute)); err != nil {
+	if err := buy("Joseph", "joseph", 2); err != nil {
 		t.Errorf("three and two: %v", err)
 	}
-	if err := buy("Jotham", "jotham", 1, at.Add(2*time.Minute)); err == nil || !strings.Contains(err.Error(), "Come back in an hour") {
+	if err := buy("Jotham", "jotham", 1); err == nil || !strings.Contains(err.Error(), "you carry 5 bundles of firewood already") {
 		t.Errorf("one more after an armful: %v", err)
 	}
-	if err := buy("Joseph", "joseph", 5, at.Add(2*time.Minute)); err != nil {
-		t.Errorf("an armful from the other seller: %v", err)
+	mustSend(t, w, func(w *sim.World) { w.Actors["wendy"].Inventory["firewood"] = 1 }) // she has burned four
+	if err := buy("Jotham", "jotham", 4); err != nil {
+		t.Errorf("four more after four are gone: %v", err)
 	}
-	if err := buy("Jotham", "jotham", 3, at.Add(time.Hour)); err != nil {
-		t.Errorf("three more an hour after the first three: %v", err)
+}
+
+// LLM-1658: whom nothing limits: a keeper in his own store, a traveler with a cart, who eats
+// on the spot, and for a good without a limit.
+func TestCarryMax_WhomNothingLimits(t *testing.T) {
+	at := time.Now().UTC()
+	for name, tc := range map[string]struct {
+		change func(w *sim.World)
+		here   bool
+		item   string
+		ok     bool
+	}{
+		"away from her shop":     {func(w *sim.World) {}, false, "firewood", false},
+		"to be had on the spot":  {func(w *sim.World) { w.ItemKinds["ale"].CarryMax = 5; w.Actors["joseph"].Inventory["ale"] = 30 }, true, "ale", true},
+		"ale to take home":       {func(w *sim.World) { w.ItemKinds["ale"].CarryMax = 5; w.Actors["joseph"].Inventory["ale"] = 30 }, false, "ale", false},
+		"a good without a limit": {func(w *sim.World) { w.ItemKinds["firewood"].CarryMax = 0 }, false, "firewood", true},
+		"a traveler with a cart": {func(w *sim.World) {
+			w.Environment.Carts["cart-hannah"] = &sim.Cart{ID: "cart-hannah", Kind: sim.CartKindHorse, Owner: "hannah"}
+		}, false, "firewood", true},
+		"in her shop, without the tag":  {func(w *sim.World) { atHerInn(w) }, false, "firewood", true},
+		"in her shop, which is a store": {func(w *sim.World) { atHerInn(w, sim.TagStore) }, false, "firewood", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, stop := buildYard(t, true)
+			defer stop()
+			mustSend(t, w, func(w *sim.World) { w.Actors["hannah"].RestockPolicy = nil; tc.change(w) }) // no cart comes to her
+			_, err := w.Send(sim.PayWithItem("hannah", "Joseph", tc.item, 12, 12, tc.here, nil, nil, 0, 0, "", at))
+			if refused := err != nil && strings.Contains(err.Error(), "more than you can carry"); refused == tc.ok || tc.ok && err != nil {
+				t.Errorf("got %v, want allowed: %v", err, tc.ok)
+			}
+			// A trader's lot of the same: he may offer it to the room when somebody there can take it.
+			_, err = w.Send(sim.SceneQuoteCreate("joseph", []sim.QuoteLineInput{{ItemName: tc.item, Qty: 12}}, 12, tc.here, "", nil, at))
+			if refused := err != nil && strings.Contains(err.Error(), "nobody can carry off more"); refused == tc.ok || tc.ok && err != nil {
+				t.Errorf("his lot: got %v, want allowed: %v", err, tc.ok)
+			}
+		})
 	}
+}
+
+// She orders a load for the cart while she is out, and is home when he accepts it: it goes to
+// her all the same.
+func TestCartLoad_AcceptedWhenSheIsHome(t *testing.T) {
+	w, stop := buildYard(t, true)
+	defer stop()
+	at := time.Now().UTC()
+	res, err := buyWood(w, "hannah", "Jotham", "firewood", 10, 12, at)
+	if err != nil || res.CartFee == 0 {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	mustSend(t, w, func(w *sim.World) { atHerInn(w, sim.TagStore) })
+	if state, err := w.Send(sim.AcceptPay("jotham", res.LedgerID, at)); err != nil || state != sim.PayLedgerStateAccepted {
+		t.Errorf("he cannot accept: %v, %v", state, err)
+	}
+	if n := len(openOrders(t, w)); n != 1 {
+		t.Errorf("%d loads on order, want 1", n)
+	}
+}
+
+// A lot for two: what counts is who gets the goods, and not who pays.
+func TestCarryMax_ALotForTwo(t *testing.T) {
+	at := time.Now().UTC()
+	for _, tc := range []struct {
+		names []string
+		ok    bool
+	}{{[]string{"Hannah"}, true}, {[]string{"Hannah", "Wendy"}, false}, {[]string{"Wendy"}, false}} {
+		w, stop := buildYard(t, true)
+		mustSend(t, w, func(w *sim.World) { atHerInn(w, sim.TagStore) }) // nothing limits Hannah there
+		_, err := w.Send(sim.SceneQuoteCreate("joseph", []sim.QuoteLineInput{{ItemName: "firewood", Qty: 8}}, 12, false, "Hannah", tc.names, at))
+		if (err == nil) != tc.ok {
+			t.Errorf("8 each for %v: %v, want allowed: %v", tc.names, err, tc.ok)
+		}
+		stop()
+	}
+}
+
+// Hannah pays for wood for herself and Wendy, and Wendy's arms are full by the time that he
+// answers. Nothing moves.
+func TestCarryMax_AGuestWhoseArmsAreFull(t *testing.T) {
+	w, stop := buildYard(t, true)
+	defer stop()
+	at := time.Now().UTC()
+	res, err := w.Send(sim.PayWithItem("hannah", "Joseph", "firewood", 3, 6, false, []string{"Hannah", "Wendy"}, nil, 0, 0, "", at))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustSend(t, w, func(w *sim.World) { w.Actors["wendy"].Inventory = map[sim.ItemKind]int{"firewood": 4} })
+	if _, err := w.Send(sim.AcceptPay("joseph", res.(sim.PayWithItemResult).LedgerID, at)); err == nil || !strings.Contains(err.Error(), "more than they can take") {
+		t.Errorf("he accepts: %v", err)
+	}
+	for id, want := range map[sim.ActorID][2]int{"hannah": {100, 0}, "wendy": {100, 4}, "joseph": {0, 30}} {
+		if got := readBundleActorState(t, w, id); got.coins != want[0] || got.inv["firewood"] != want[1] {
+			t.Errorf("%s has %d coins and %d firewood, want %v", id, got.coins, got.inv["firewood"], want)
+		}
+	}
+}
+
+// The pack of a keeper whose shop is no store is all that she has, on her shelves too. So only
+// the deal counts, or she could never buy what she has much of.
+func TestCarryMax_AKeeperWithoutAStore(t *testing.T) {
+	for _, store := range []bool{false, true} {
+		w, stop := buildYard(t, true)
+		mustSend(t, w, func(w *sim.World) {
+			atHerInn(w)
+			if store {
+				atHerInn(w, sim.TagStore)
+			}
+			a := w.Actors["hannah"]
+			a.InsideStructureID, a.RestockPolicy = "", nil // out, and it is no trade good of hers
+			a.Pos = sim.TilePos{X: 90, Y: 90}
+			a.Inventory["firewood"] = 9
+		})
+		_, err := buyWood(w, "hannah", "Joseph", "firewood", 5, 5, time.Now().UTC())
+		if (err == nil) == store {
+			t.Errorf("her Inn is a store: %v; with 9 on her she buys 5 more: %v", store, err)
+		}
+		stop()
+	}
+}
+
+func atHerInn(w *sim.World, tags ...string) {
+	zero := 0
+	w.Assets["inn"] = &sim.Asset{ID: "inn"}
+	w.VillageObjects["inn"] = &sim.VillageObject{ID: "inn", AssetID: "inn", DisplayName: "Inn", OwnerActorID: "hannah", Tags: tags, LoiterOffsetX: &zero, LoiterOffsetY: &zero}
+	w.Actors["hannah"].InsideStructureID = "inn"
 }
 
 // An offer that was good when it was made, and is too much when the seller answers.
@@ -245,14 +369,12 @@ func TestCartLoad_AcceptedTooLate(t *testing.T) {
 	carried, load := pending, pending
 	carried.Qty = 4
 	load.Qty, load.CartFee = 8, 2
-	settled := pending
-	settled.ID, settled.Qty, settled.State, settled.ResolvedAt = 80, 5, sim.PayLedgerStateAccepted, at
 	for name, tc := range map[string]struct {
 		entry sim.PayLedgerEntry
 		done  func(*sim.World)
 		want  string
 	}{
-		"her arms are full": {carried, func(w *sim.World) { w.PayLedger[80] = &settled }, "carried off all they can"},
+		"her arms are full": {carried, func(w *sim.World) { w.Actors["hannah"].Inventory["firewood"] = 3 }, "more than they can take"},
 		"a load is on order": {load, func(w *sim.World) {
 			w.Orders[80] = &sim.Order{ID: 80, State: sim.OrderStateReady, BuyerID: "hannah", SellerID: "jotham", Item: "firewood", Qty: 6, Amount: 8, CartFee: 2, ConsumerIDs: []sim.ActorID{"hannah"}, ExpiresAt: at.Add(time.Hour)}
 		}, "cannot take this load"},
@@ -415,8 +537,8 @@ func TestCartLoad_WoodAsPayment(t *testing.T) {
 	if _, err := buyWood(w, "hannah", "Jotham", "firewood", 2, 2, at); err == nil || !strings.Contains(err.Error(), "only 1 bundle of firewood more") {
 		t.Errorf("2 more for coins after 4 for a loaf: %v", err)
 	}
-	if err := swap(4, 1, at.Add(time.Hour)); err != nil {
-		t.Errorf("an hour later: %v", err)
+	if err := swap(4, 1, at.Add(time.Hour)); err == nil || !strings.Contains(err.Error(), "only 1 bundle of firewood for now") {
+		t.Errorf("an hour changes nothing: %v", err)
 	}
 }
 

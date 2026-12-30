@@ -2479,6 +2479,10 @@ type ActorSnapshot struct {
 	// It is not in Inventory. Owned adds the two.
 	Shelved map[ItemKind]int
 
+	// AtOwnShop is true while he is at the business that is his: then nothing limits what he
+	// can take in (LLM-1658).
+	AtOwnShop bool
+
 	// ToolWear mirrors the live Actor's durable-tool wear map (LLM-330) —
 	// uses remaining on the in-use unit per tool kind — so the "## Keeping up
 	// production" cue can render a tool input's true runway

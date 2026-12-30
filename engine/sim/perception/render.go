@@ -1376,6 +1376,9 @@ func renderActor(b *strings.Builder, a ActorView) {
 	if a.AtShop != "" {
 		b.WriteString(a.AtShop + "\n")
 	}
+	if a.HandsFull != "" {
+		b.WriteString(a.HandsFull + "\n")
+	}
 	// Standing in-progress batch (LLM-319): the producer's current work,
 	// surfaced on EVERY tick — including a social one when someone approaches —
 	// so it can always say what it is making (a PC can ask), and a tick firing

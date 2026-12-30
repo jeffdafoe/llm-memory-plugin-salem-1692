@@ -66,6 +66,23 @@ func TestAStoreGivesWhatHeHasRoomFor(t *testing.T) {
 	}
 }
 
+// LLM-1658: nor more than she can carry, whatever her line has room for.
+func TestAStoreGivesNoMoreThanSheCanCarry(t *testing.T) {
+	w, cancel := storeWorld(t, 400, 200, 0)
+	defer cancel()
+	mustSend(t, w, func(world *sim.World) { world.ItemKinds["berries"].CarryMax = 20 })
+	if _, err := w.Send(sim.StartHarvest("hannah", 0)); err != nil {
+		t.Fatalf("StartHarvest: %v", err)
+	}
+	forceComplete(t, w)
+	if got, left := inventoryOf(t, w, "hannah", "berries"), availOf(t, w, "sell_bush"); got != 20 || left != 380 {
+		t.Errorf("she carries %d and the store has %d, want 20 and 380", got, left)
+	}
+	if _, err := w.Send(sim.StartHarvest("hannah", 0)); !errors.Is(err, sim.ErrNoRoomForMore) {
+		t.Errorf("a second time, with 20 on her: %v, want ErrNoRoomForMore", err)
+	}
+}
+
 // With no room he is refused, and nothing leaves the store.
 func TestAStoreRefusesWhoHasNoRoom(t *testing.T) {
 	for _, carried := range []int{10, 380} {

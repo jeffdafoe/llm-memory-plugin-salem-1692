@@ -3531,6 +3531,7 @@ func (w *World) publishedActorSnapshot(a *Actor, now time.Time, ledgerLoopHuddle
 	sa := snapshotActor(a, w.TickCounter, w.Settings.degeneracyEnabled())
 	sa.Room = actorPlanRoom(w, a)
 	sa.Shelved = shelved(w, a) // LLM-1656
+	sa.AtOwnShop = atOwnShop(w, a)
 	// LLM-1005: the upkeep shovels' claim on the pack — the same number
 	// LiveBarterHolder computes live. Cheap for everyone who holds no shovel
 	// (FarmUpkeepReserve returns before the object scan).

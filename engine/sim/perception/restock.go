@@ -506,7 +506,7 @@ func buildRestocking(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 	// recipe input surfaces here on the same batch-coverage line the warrant wakes
 	// on. 0 for pure-resale goods, which stay on the cap fraction.
 	floors := sim.ReorderFloors(snap.Recipes, actorSnap.RestockPolicy)
-	loads := sim.LoadsOfSnapshot(snap)
+	loads, hasStore := sim.LoadsOfSnapshot(snap), sim.HasStore(snap, actorID)
 	var items []RestockItemView
 	for _, e := range buyEntries {
 		if degraded && !productionInputs[e.Item] {
@@ -514,6 +514,9 @@ func buildRestocking(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		}
 		cap := e.Cap()
 		current := actorSnap.Owned()[e.Item]
+		if hasStore && loads.HandsFull(actorID, e.Item) {
+			continue // he is told to take it to his shop (buildHandsFull, LLM-1658)
+		}
 		// What the ox cart is still to bring counts as here (LLM-1578): it is paid for.
 		coming := loads.OnOrder(actorID, e.Item)
 		if !sim.RestockReorderThresholdMet(current+coming, cap, pct, floors[e.Item]) {
