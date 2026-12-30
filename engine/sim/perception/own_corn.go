@@ -21,7 +21,7 @@ type OwnCornView struct {
 }
 
 // buildOwnCorn is nil without both a field of the farmer's own that follows the year and a
-// store of his own that shows how full it is.
+// store of corn of his own that shows how full it is.
 func buildOwnCorn(snap *sim.Snapshot, actorID sim.ActorID) *OwnCornView {
 	month, _ := snap.VillageMonthDay()
 	if month == 0 || actorID == "" {
@@ -39,7 +39,7 @@ func buildOwnCorn(snap *sim.Snapshot, actorID sim.ActorID) *OwnCornView {
 			field = true
 		case sim.ShowsItsStore(asset):
 			for _, r := range obj.Refreshes {
-				if r != nil && r.IsFinite() && r.IsGatherable() && r.MaxQuantity != nil {
+				if r != nil && r.IsFinite() && r.GatherItem == sim.CornItem && r.MaxQuantity != nil {
 					have += max(0, *r.AvailableQuantity)
 					room += *r.MaxQuantity
 				}

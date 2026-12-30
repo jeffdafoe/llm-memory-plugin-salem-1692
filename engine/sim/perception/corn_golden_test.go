@@ -190,12 +190,19 @@ func TestOwnCornThroughTheYear(t *testing.T) {
 			t.Errorf("month %d: %q, want %q in it", month+1, got, want)
 		}
 	}
-	for stock, want := range map[int]string{0: "is empty, and there is no more", 1: "close to empty, and it has to last", 120: "close to empty", 121: "less than half", 240: "less than half", 241: "over half", 361: "full of corn", 480: "full of corn"} {
+	for stock, want := range map[int]string{0: "is empty, and there is no more", 1: "close to empty, and it has to last", 120: "close to empty", 121: "less than half", 240: "less than half", 241: "over half", 360: "over half", 361: "full of corn", 480: "full of corn"} {
 		var b strings.Builder
 		renderOwnCorn(&b, buildOwnCorn(ofTheYear(stock, time.March), cornFarmerID))
 		if got := b.String(); !strings.Contains(got, want) {
 			t.Errorf("%d in the crib: %q, want %q in it", stock, got, want)
 		}
+	}
+	// Another store of his does not count.
+	other := ofTheYear(100, time.March)
+	other.VillageObjects["barn"] = &sim.VillageObject{ID: "barn", AssetID: "crib", OwnerActorID: cornFarmerID,
+		Refreshes: []*sim.ObjectRefresh{{GatherItem: "wheat", AvailableQuantity: intp(900), MaxQuantity: intp(900)}}}
+	if v := buildOwnCorn(other, cornFarmerID); v == nil || v.Full != 1 {
+		t.Errorf("with a full barn of wheat beside it the crib reads %+v", v)
 	}
 	away := ofTheYear(400, time.March)
 	away.Actors[cornFarmerID].InsideStructureID = "tavern"
