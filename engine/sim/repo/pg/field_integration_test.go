@@ -78,10 +78,13 @@ func TestFields_Integration(t *testing.T) {
 	if len(laid) != 3 || len(laid[2].Warnings) != 1 || laid[2].Crib != nil {
 		t.Fatalf("laid %d fields; the corn warns %v", len(laid), laid[len(laid)-1].Warnings)
 	}
+	was := w.Published()
 	restart()
 	snap := w.Published()
 	for _, p := range append(laid, fence) {
-		for _, o := range p.Parts() {
+		for _, part := range p.Parts() {
+			// As it stood last: a later field can have changed a piece that it shares.
+			o := was.VillageObjects[part.ID]
 			now := snap.VillageObjects[o.ID]
 			if now == nil || !now.HasTag("field:"+p.FieldID) || now.CurrentState != o.CurrentState || now.Pos != o.Pos || now.OwnerActorID != o.OwnerActorID || len(now.Refreshes) != len(o.Refreshes) {
 				t.Fatalf("after a restart a part of the %s is %+v, was %+v", p.Crop, now, o)
