@@ -2,6 +2,7 @@ package coordinator
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log"
@@ -21,8 +22,14 @@ import (
 // The service and the commands on the server are two programs that both use it.
 
 // schema makes the tables. It is here and not in migrations/, because the deploy runs
-// those files on the village's database.
+// those files on the village's database. Only SetUp runs it, and only when this text is not
+// the one that made the tables. So it may be run again on tables of any older or newer version.
+//
+// The first statement is also a lock, which has to be the first one: each change of the
+// coordinator locks state before all else (Store.locked). In any other order a change and this
+// can wait for each other for ever, and PostgreSQL then ends one of them.
 const schema = `
+ALTER TABLE IF EXISTS state ADD COLUMN IF NOT EXISTS tables text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS village (
 	id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 	name       text NOT NULL,
@@ -41,7 +48,8 @@ CREATE TABLE IF NOT EXISTS road (
 );
 CREATE TABLE IF NOT EXISTS state (
 	only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
-	stamp    text NOT NULL
+	stamp    text NOT NULL,
+	tables   text NOT NULL DEFAULT '' -- schemaMark of the schema that made the tables
 );
 CREATE TABLE IF NOT EXISTS last_run ( -- of the engine of a village, see restored.go
 	village bigint PRIMARY KEY REFERENCES village (id),
@@ -60,6 +68,13 @@ CREATE TABLE IF NOT EXISTS history ( -- what was done, by whom
 	about   text NOT NULL
 );
 CREATE INDEX IF NOT EXISTS history_at ON history (at);` + diarySchema + wishSchema + mapSchema + joinSchema + balanceSchema
+
+// schemaMark says which schema this program has. It is in the database when the tables are
+// made, in the same transaction, so a setup that was cut off leaves no mark.
+var schemaMark = fmt.Sprintf("%x", sha256.Sum256([]byte(schema)))
+
+// setupLock is the number of the lock in PostgreSQL that a setup has. Any fixed number does.
+const setupLock = 1543
 
 // The channels of PostgreSQL's NOTIFY. A command says "changed", and the service answers
 // "applied" when it works with the change. Both carry the stamp of the change.
@@ -132,27 +147,62 @@ func (t Tables) Village(name string) (VillageRow, bool) {
 	return VillageRow{}, false
 }
 
-// OpenStore makes the tables if they are not there.
-func OpenStore(ctx context.Context, pool *pgxpool.Pool, stateDir string) (*Store, error) {
-	if err := checkStateDir(stateDir); err != nil {
-		return nil, err
-	}
-	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		// Two programs that start at once must not both make the tables. PostgreSQL
-		// gives this lock (any fixed number) back at the end of the transaction.
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1543)`); err != nil {
+// SetUp makes the tables, or brings them to the version of this program, and opens the store.
+// Only the service does this. A statement that makes an index or a column locks its table also
+// when there is nothing to make, so on tables that are right already it runs none.
+func SetUp(ctx context.Context, pool *pgxpool.Pool, stateDir string) (*Store, error) {
+	return openWith(ctx, pool, stateDir, func(tx pgx.Tx) error {
+		// Two programs that start at once must not both make the tables. PostgreSQL gives
+		// this lock back at the end of the transaction.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, setupLock); err != nil {
+			return err
+		}
+		if right, err := tablesAreRight(ctx, tx); err != nil || right {
 			return err
 		}
 		if _, err := tx.Exec(ctx, schema); err != nil {
-			return err
+			return fmt.Errorf("make the coordinator's tables: %w", err)
 		}
-		_, err := tx.Exec(ctx, `UPDATE state SET code_secret = $1 WHERE code_secret = ''`, wire.Random(32))
+		_, err := tx.Exec(ctx, `UPDATE state SET tables = $1, code_secret = CASE code_secret WHEN '' THEN $2 ELSE code_secret END`, schemaMark, wire.Random(32))
 		return err
 	})
-	if err != nil {
-		return nil, fmt.Errorf("make the coordinator's tables: %w", err)
+}
+
+// OpenStore opens the store on the tables that SetUp has made. It is for the commands, which
+// run beside the service: it only reads, and is refused when the tables are not right.
+func OpenStore(ctx context.Context, pool *pgxpool.Pool, stateDir string) (*Store, error) {
+	return openWith(ctx, pool, stateDir, func(tx pgx.Tx) error {
+		// "shared": commands do not wait for each other here, only for a setup.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared($1)`, setupLock); err != nil {
+			return err
+		}
+		right, err := tablesAreRight(ctx, tx)
+		if err == nil && !right {
+			err = refused("the coordinator's tables are not there yet, or are from another version of this program. The service makes them when it starts: systemctl restart salem-coordinator")
+		}
+		return err
+	})
+}
+
+func openWith(ctx context.Context, pool *pgxpool.Pool, stateDir string, prepare func(pgx.Tx) error) (*Store, error) {
+	if err := checkStateDir(stateDir); err != nil {
+		return nil, err
+	}
+	if err := pgx.BeginFunc(ctx, pool, prepare); err != nil {
+		return nil, fmt.Errorf("open the coordinator's database: %w", err)
 	}
 	return &Store{pool: pool, stateDir: stateDir, by: Actor{Name: "the server"}}, nil
+}
+
+// tablesAreRight reports whether the schema of this program made the tables.
+func tablesAreRight(ctx context.Context, tx pgx.Tx) (right bool, err error) {
+	if err := tx.QueryRow(ctx, `SELECT to_regclass('state') IS NOT NULL`).Scan(&right); err != nil || !right {
+		return false, err
+	}
+	// As JSON, because the column is not there in an older version. A statement that names it
+	// would fail then.
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM state WHERE to_jsonb(state) ->> 'tables' = $1)`, schemaMark).Scan(&right)
+	return right, err
 }
 
 // locked runs fn in a transaction that has the lock on the stamp, so that nobody sees the

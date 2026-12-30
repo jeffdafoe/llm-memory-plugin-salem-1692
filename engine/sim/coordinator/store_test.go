@@ -33,7 +33,7 @@ func openStore(t *testing.T, dsn, dir string) *Store {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	s, err := OpenStore(t.Context(), pool, dir)
+	s, err := SetUp(t.Context(), pool, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,8 +264,10 @@ func TestATroubledStateDirectoryChangesNothing(t *testing.T) {
 	s := newStore(t)
 	invite(t, s, "Salem")
 	for _, dir := range []string{"", filepath.Join(s.stateDir, "missing"), filepath.Join(s.stateDir, stampFileName)} {
-		if _, err := OpenStore(t.Context(), s.pool, dir); err == nil {
-			t.Errorf("opened with the state directory %q", dir)
+		for _, open := range []func(context.Context, *pgxpool.Pool, string) (*Store, error){OpenStore, SetUp} {
+			if _, err := open(t.Context(), s.pool, dir); err == nil {
+				t.Errorf("opened with the state directory %q", dir)
+			}
 		}
 	}
 	right := s.stateDir

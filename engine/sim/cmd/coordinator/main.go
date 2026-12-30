@@ -90,7 +90,11 @@ func run(ctx context.Context, args []string, env func(string) string, out io.Wri
 		return err
 	}
 	defer pool.Close()
-	store, err := coordinator.OpenStore(ctx, pool, env("STATE_DIRECTORY"))
+	open := coordinator.OpenStore
+	if args[0] == "serve" {
+		open = coordinator.SetUp // the only one that makes and changes the tables
+	}
+	store, err := open(ctx, pool, env("STATE_DIRECTORY"))
 	if err != nil {
 		return err
 	}

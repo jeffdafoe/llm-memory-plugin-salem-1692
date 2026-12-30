@@ -1,0 +1,307 @@
+package coordinator
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/pgtest"
+)
+
+// setup_test.go — who makes the tables, and when (LLM-1665). The service makes them (SetUp),
+// and a command only looks (OpenStore).
+
+func newPool(t *testing.T, dsn string) *pgxpool.Pool {
+	t.Helper()
+	pool, err := pgxpool.New(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+// isRefused fails the test unless a command says that the service has to make the tables.
+func isRefused(t *testing.T, pool *pgxpool.Pool, dir string) {
+	t.Helper()
+	_, err := OpenStore(t.Context(), pool, dir)
+	var no *RefusedError
+	if !errors.As(err, &no) || !strings.Contains(err.Error(), "systemctl restart salem-coordinator") {
+		t.Errorf("a command: %v", err)
+	}
+}
+
+// columns is all that the database has, as text.
+func columns(t *testing.T, pool *pgxpool.Pool) (all string) {
+	t.Helper()
+	if err := pool.QueryRow(t.Context(), `SELECT coalesce(string_agg(table_name || '.' || column_name, ' ' ORDER BY table_name, column_name), '')
+		FROM information_schema.columns WHERE table_schema = 'public'`).Scan(&all); err != nil {
+		t.Fatal(err)
+	}
+	return all
+}
+
+func execAll(t *testing.T, pool *pgxpool.Pool, sql string) {
+	t.Helper()
+	if _, err := pool.Exec(t.Context(), sql); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+}
+
+func TestACommandMakesNoTables(t *testing.T) {
+	t.Parallel()
+	pool, dir := newPool(t, pgtest.Database(t)), t.TempDir()
+	isRefused(t, pool, dir)
+	if all := columns(t, pool); all != "" {
+		t.Errorf("it made %s", all)
+	}
+	if _, err := SetUp(t.Context(), pool, dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenStore(t.Context(), pool, dir); err != nil {
+		t.Errorf("after the setup: %v", err)
+	}
+}
+
+// The tables of another version: the service changes them and keeps what is in them.
+func TestTheTablesOfAnotherVersion(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ other, more string }{
+		"from before the mark": {other: `ALTER TABLE state DROP COLUMN tables; ALTER TABLE road DROP COLUMN by_signs; DROP TABLE balance, declined`},
+		"older":                {other: `UPDATE state SET tables = 'old'; ALTER TABLE road DROP COLUMN by_signs; DROP TABLE balance, declined`},
+		"newer":                {other: `UPDATE state SET tables = 'new'; ALTER TABLE road ADD COLUMN paved boolean NOT NULL DEFAULT true; CREATE TABLE inn (id bigint)`, more: "inn.id road.paved"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newStore(t)
+			invite(t, s, "Salem")
+			invite(t, s, "Beverly")
+			if _, err := s.JoinRoad(t.Context(), "Salem", "Beverly"); err != nil {
+				t.Fatal(err)
+			}
+			before, right := load(t, s), columns(t, s.pool)
+			execAll(t, s.pool, tc.other)
+			other := columns(t, s.pool)
+			isRefused(t, s.pool, s.stateDir)
+			if got := columns(t, s.pool); got != other {
+				t.Errorf("the command changed the tables from %s to %s", other, got)
+			}
+			if _, err := SetUp(t.Context(), s.pool, s.stateDir); err != nil {
+				t.Fatal(err)
+			}
+			got := columns(t, s.pool)
+			for more := range strings.FieldsSeq(tc.more) { // what a newer version has made stays
+				if !strings.Contains(got, more) {
+					t.Errorf("%s is gone", more)
+				}
+				got = strings.Replace(got, more+" ", "", 1)
+			}
+			if got != right {
+				t.Errorf("the tables are %s, want %s", got, right)
+			}
+			after, err := OpenStore(t.Context(), s.pool, s.stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a := load(t, after); a.Stamp != before.Stamp || a.CodeSecret != before.CodeSecret || len(a.Roads) != 1 || validKeys(t, after) != "Beverly Salem" {
+				t.Errorf("after the setup %+v, before it %+v", a, before)
+			}
+		})
+	}
+}
+
+func TestTwoStartsAtOnce(t *testing.T) {
+	t.Parallel()
+	dsn, dir := pgtest.Database(t), t.TempDir()
+	var wg sync.WaitGroup
+	secrets := make([]string, 6)
+	for i := range secrets {
+		pool := newPool(t, dsn)
+		wg.Go(func() {
+			s, err := SetUp(t.Context(), pool, dir)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			tables, err := s.Load(t.Context())
+			if err != nil {
+				t.Error(err)
+			}
+			secrets[i] = tables.CodeSecret
+		})
+	}
+	wg.Wait()
+	for _, secret := range secrets {
+		if secret == "" || secret != secrets[0] {
+			t.Errorf("the secrets of the codes differ: %d", len(secrets))
+		}
+	}
+}
+
+// A start is killed in the middle of the setup. Nothing of it stays, and the next one does it.
+func TestASetupThatIsCutOff(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	invite(t, s, "Salem")
+	execAll(t, s.pool, `UPDATE state SET tables = 'old'; ALTER TABLE road DROP COLUMN by_signs; DROP TABLE declined`)
+	old := columns(t, s.pool)
+
+	// Somebody reads the villages, so the setup stops in its middle: road is done, village waits.
+	reader, err := s.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Rollback(context.Background())
+	if _, err := reader.Exec(t.Context(), `LOCK TABLE village IN ACCESS SHARE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, kill := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, err := SetUp(ctx, s.pool, s.stateDir)
+		done <- err
+	}()
+	waitForLock(t, s.pool, "relation")
+	kill()
+	if err := <-done; err == nil {
+		t.Fatal("it was not cut off")
+	}
+	if err := reader.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := columns(t, s.pool); got != old {
+		t.Errorf("half a setup: %s, before it %s", got, old)
+	}
+	isRefused(t, s.pool, s.stateDir)
+	if _, err := SetUp(t.Context(), s.pool, s.stateDir); err != nil {
+		t.Fatal(err)
+	}
+	if got := validKeys(t, s); got != "Salem" {
+		t.Errorf("valid keys: %q", got)
+	}
+}
+
+// waitForLock waits until somebody waits for a lock of this kind in the database of pool.
+func waitForLock(t *testing.T, pool *pgxpool.Pool, kind string) {
+	t.Helper()
+	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		var waits bool
+		if err := pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = $1)`, kind).Scan(&waits); err != nil {
+			t.Fatal(err)
+		}
+		if waits {
+			return
+		}
+	}
+	t.Fatal("nobody waits for a lock")
+}
+
+// A command that comes in the middle of a setup waits for its end.
+func TestACommandDuringASetup(t *testing.T) {
+	t.Parallel()
+	dsn, dir := pgtest.Database(t), t.TempDir()
+	pool, other := newPool(t, dsn), newPool(t, dsn)
+	setup, err := other.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer setup.Rollback(context.Background())
+	if _, err := setup.Exec(t.Context(), `SELECT pg_advisory_xact_lock($1)`, setupLock); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := setup.Exec(t.Context(), schema); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := setup.Exec(t.Context(), `UPDATE state SET tables = $1`, schemaMark); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := OpenStore(t.Context(), pool, dir)
+		done <- err
+	}()
+	waitForLock(t, other, "advisory")
+	if err := setup.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+}
+
+// Neither a command nor a second start waits for what a busy service does with its tables.
+func TestTablesThatAreRightAreNotLocked(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	invite(t, s, "Salem")
+	busy, err := s.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Rollback(context.Background())
+	// The locks of a transaction that has written into every table.
+	if _, err := busy.Exec(t.Context(), `DO $$ DECLARE t text; BEGIN
+		FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
+			EXECUTE format('LOCK TABLE %I IN ROW EXCLUSIVE MODE', t);
+		END LOOP; END $$; SELECT FROM state FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), patience)
+	defer cancel()
+	for name, open := range map[string]func(context.Context, *pgxpool.Pool, string) (*Store, error){"a command": OpenStore, "a start": SetUp} {
+		if _, err := open(ctx, s.pool, s.stateDir); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// A setup has to change the tables while commands work with them, as at the first start of a
+// new version. One waits for the other, and never both.
+func TestASetupBesideChanges(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	invite(t, s, "Salem")
+	invite(t, s, "Beverly")
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for _, work := range []func() error{
+		func() error { _, err := s.SetAddress(t.Context(), "Salem", "https://a.example.com"); return err },
+		func() error { _, err := s.SetAddress(t.Context(), "Beverly", "https://b.example.com"); return err },
+		func() error { _, err := s.Load(t.Context()); return err },
+		func() error { _, err := s.History(t.Context(), 1<<40); return err },
+	} {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				if err := work(); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		})
+	}
+	pool := newPool(t, s.pool.Config().ConnString())
+	for range 60 {
+		if err := pgx.BeginFunc(t.Context(), pool, func(tx pgx.Tx) error {
+			_, err := tx.Exec(t.Context(), `UPDATE state SET tables = 'old'`)
+			return err
+		}); err != nil {
+			t.Error(err)
+		}
+		if _, err := SetUp(t.Context(), pool, s.stateDir); err != nil {
+			t.Error(err)
+		}
+	}
+	close(stop)
+	wg.Wait()
+}
