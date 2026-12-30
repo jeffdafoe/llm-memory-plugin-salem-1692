@@ -18,6 +18,8 @@ type OwnCornView struct {
 	// Full is how full the crib is, in quarters, by the same edges as its pictures: 0 is
 	// empty, 1 holds anything at all, 4 is more than three quarters.
 	Full int
+	// Standing is how many of all his Shocks still wait to be husked (sim.Shocks).
+	Standing, Shocks int
 }
 
 // buildOwnCorn is nil without both a field of the farmer's own that follows the year and a
@@ -49,7 +51,9 @@ func buildOwnCorn(snap *sim.Snapshot, actorID sim.ActorID) *OwnCornView {
 	if !field || room <= 0 {
 		return nil
 	}
-	return &OwnCornView{Month: month, Full: (min(have, room)*4 + room - 1) / room}
+	v := &OwnCornView{Month: month, Full: (min(have, room)*4 + room - 1) / room}
+	v.Standing, v.Shocks = sim.Shocks(snap.VillageObjects, snap.Assets, actorID)
+	return v
 }
 
 func renderOwnCorn(b *strings.Builder, v *OwnCornView) {
@@ -67,7 +71,16 @@ func renderOwnCorn(b *strings.Builder, v *OwnCornView) {
 		b.WriteString("The corn stands taller than a man, and the ears are filling.")
 	case time.September, time.October, time.November:
 		harvest = true
-		b.WriteString("The corn is cut and stands in the field in shocks, drying.")
+		switch {
+		case v.Shocks > 0 && v.Standing == 0:
+			b.WriteString("The last shock is husked, and the harvest is in.")
+		case v.Standing*2 < v.Shocks:
+			b.WriteString("Most of the shocks are husked, and only a few still stand in the field.")
+		case v.Standing < v.Shocks:
+			b.WriteString("You have begun to husk the shocks, and many of them still stand in the field.")
+		default:
+			b.WriteString("The corn is cut and stands in the field in shocks, drying.")
+		}
 	default:
 		b.WriteString("The cornfield lies bare, nothing on it but stubble.")
 	}

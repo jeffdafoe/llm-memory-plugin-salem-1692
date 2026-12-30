@@ -180,6 +180,39 @@ func init() {
 	}
 }
 
+// husking is October with four shocks, of which so many still stand.
+func husking(standing int) *sim.Snapshot {
+	snap := ofTheYear(200, time.October)
+	snap.Assets["shock"] = &sim.Asset{ID: "shock", States: []sim.AssetState{
+		{ID: 3, State: "autumn", Tags: []string{"month-10", "harvest-24"}}, {ID: 4, State: "stubble", Tags: []string{"month-12"}}}}
+	for i := range 4 {
+		id, state := sim.VillageObjectID([]string{"s1", "s2", "s3", "s4"}[i]), "stubble"
+		if i < standing {
+			state = "autumn"
+		}
+		snap.VillageObjects[id] = &sim.VillageObject{ID: id, AssetID: "shock", CurrentState: state, OwnerActorID: cornFarmerID, Pos: sim.TilePos{X: 22 + i, Y: 26}.Center()}
+	}
+	return snap
+}
+
+func init() {
+	perceptionScenarios = append(perceptionScenarios, perceptionScenario{
+		name:    "farmer_husking_his_shocks",
+		summary: "LLM-1623: Moses James in October with one of four shocks still standing. He reads that most are husked.",
+		build:   func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return husking(1), cornFarmerID, nil },
+	})
+}
+
+func TestOwnCornInTheHarvest(t *testing.T) {
+	for standing, want := range map[int]string{4: "stands in the field in shocks", 3: "begun to husk", 2: "begun to husk", 1: "Most of the shocks are husked", 0: "the harvest is in"} {
+		var b strings.Builder
+		renderOwnCorn(&b, buildOwnCorn(husking(standing), cornFarmerID))
+		if got := b.String(); !strings.Contains(got, want) {
+			t.Errorf("%d of 4 stand: %q, want %q in it", standing, got, want)
+		}
+	}
+}
+
 // TestOwnCornThroughTheYear: a sentence for each month and each filling, only for the farmer
 // at his post.
 func TestOwnCornThroughTheYear(t *testing.T) {

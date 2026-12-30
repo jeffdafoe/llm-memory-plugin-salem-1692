@@ -95,6 +95,9 @@ func refreshObjectBerryState(w *World, obj *VillageObject, now time.Time) {
 	case FollowsTheYear(asset):
 		month, _ := VillageMonthDay(w, now)
 		target = monthState(asset, month, looks)
+		if inStubble(asset, obj.CurrentState) && harvestOf(asset, target) > 0 {
+			return // this shock is husked already (corn_harvest.go)
+		}
 	case fillTag(asset, row) != "":
 		target = seasonState(asset, fillTag(asset, row), looks)
 	case asset.StateForTag(TagFenceH) != nil:
