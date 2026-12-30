@@ -263,6 +263,8 @@ func buildSettingRegistry() []SettingSpec {
 		intSetting("cold_produce_sap_pct", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.ColdProduceSapPct }),
 		intSetting("hearth_burn_minutes_per_wood", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.HearthBurnMinutesPerWood }),
 		intSetting("hearth_max_bank_minutes", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.HearthMaxBankMinutes }),
+		intSetting("town_wood_low", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.TownWoodLow }),
+		intSetting("town_wood_full", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.TownWoodFull }),
 		intSetting("hearth_low_minutes", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.HearthLowMinutes }),
 		intSetting("stoke_wood_per_stoke", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.StokeWoodPerStoke }),
 		intSetting("stoke_duration_seconds", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.StokeDurationSeconds }),

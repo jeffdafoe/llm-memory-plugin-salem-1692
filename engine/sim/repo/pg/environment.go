@@ -60,7 +60,7 @@ func NewEnvironmentRepo(pool Pool) *EnvironmentRepo {
 const loadWorldStateSQL = `
 SELECT phase, last_transition_at, last_rotation_at, weather, atmosphere, last_needs_tick_at,
        town_chest_coins, input_shortages, last_carter_at, omens, snow_cover_x100, sightings_since,
-       durable_log_seq, market_prices, carts, last_cider_trader_at, save_number
+       durable_log_seq, market_prices, carts, last_cider_trader_at, save_number, town_wood
   FROM world_state
  WHERE id = 1`
 
@@ -82,9 +82,9 @@ const upsertWorldStateSQL = `
 INSERT INTO world_state (
     id, phase, last_transition_at, last_rotation_at,
     weather, atmosphere, last_needs_tick_at, town_chest_coins, input_shortages, last_carter_at, omens,
-    snow_cover_x100, sightings_since, durable_log_seq, market_prices, carts, last_cider_trader_at, save_number
+    snow_cover_x100, sightings_since, durable_log_seq, market_prices, carts, last_cider_trader_at, save_number, town_wood
 ) VALUES (
-    1, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, $13, $14::jsonb, $15::jsonb, $16, $17
+    1, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, $13, $14::jsonb, $15::jsonb, $16, $17, $18
 )
 ON CONFLICT (id) DO UPDATE SET
     phase              = EXCLUDED.phase,
@@ -103,7 +103,8 @@ ON CONFLICT (id) DO UPDATE SET
     market_prices      = EXCLUDED.market_prices,
     carts              = EXCLUDED.carts,
     last_cider_trader_at = EXCLUDED.last_cider_trader_at,
-    save_number        = EXCLUDED.save_number`
+    save_number        = EXCLUDED.save_number,
+    town_wood          = EXCLUDED.town_wood`
 
 // Load reads the world_state singleton + every setting row, returning
 // a fully populated (env, phase, settings) triple. Missing setting rows
@@ -148,12 +149,13 @@ func (r *EnvironmentRepo) loadWorldState(ctx context.Context) (sim.WorldEnvironm
 		carts               []byte
 		lastCiderTraderAt   *time.Time
 		saveNumber          int64
+		townWood            int
 	)
 	err := r.pool.QueryRow(ctx, loadWorldStateSQL).Scan(
 		&phase, &lastTransitionAt, &lastRotationAt,
 		&weather, &atmosphere, &lastNeedsTickAt,
 		&townChest, &inputShortages, &lastCarterAt, &omens, &snowCoverX100, &sightingsSince,
-		&durableLogSeq, &marketPrices, &carts, &lastCiderTraderAt, &saveNumber,
+		&durableLogSeq, &marketPrices, &carts, &lastCiderTraderAt, &saveNumber, &townWood,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -169,6 +171,7 @@ func (r *EnvironmentRepo) loadWorldState(ctx context.Context) (sim.WorldEnvironm
 		Weather:          weather,
 		Atmosphere:       atmosphere,
 		TownChest:        townChest,
+		TownWood:         townWood,
 		// The snow cover (LLM-850), clamped so an out-of-band edit cannot put more
 		// snow on the village than the sweep can ever melt off in a season.
 		SnowCoverX100: min(max(snowCoverX100, 0), sim.SnowCoverMax*100),
@@ -422,6 +425,8 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	s.HearthBurnMinutesPerWood = parseIntSetting(values, "hearth_burn_minutes_per_wood", sim.DefaultHearthBurnMinutesPerWood)
 	s.HearthMaxBankMinutes = parseIntSetting(values, "hearth_max_bank_minutes", sim.DefaultHearthMaxBankMinutes)
 	s.HearthLowMinutes = parseIntSetting(values, "hearth_low_minutes", sim.DefaultHearthLowMinutes)
+	s.TownWoodLow = parseIntSetting(values, "town_wood_low", sim.DefaultTownWoodLow)
+	s.TownWoodFull = parseIntSetting(values, "town_wood_full", sim.DefaultTownWoodFull)
 	s.StokeWoodPerStoke = parseIntSetting(values, "stoke_wood_per_stoke", sim.DefaultStokeWoodPerStoke)
 	s.StokeDurationSeconds = parseIntSetting(values, "stoke_duration_seconds", sim.DefaultStokeDurationSeconds)
 	s.LanternCandleMinutes = parseIntSetting(values, "lantern_candle_minutes", sim.DefaultLanternCandleMinutes)
@@ -1046,6 +1051,7 @@ func (r *EnvironmentRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, env sim.W
 		cartsArg,              // $15 carts (LLM-1582, nullable)
 		lastCiderTraderArg,    // $16 last_cider_trader_at (LLM-1561, nullable)
 		env.SaveNumber,        // $17 save_number (LLM-1546)
+		env.TownWood,          // $18 town_wood (LLM-1580)
 	); err != nil {
 		return fmt.Errorf("pg environment SaveSnapshot: upsert: %w", err)
 	}

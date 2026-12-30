@@ -57,3 +57,31 @@ func TestGateTools_StokeAdvertisedToLaboringHiredWorker(t *testing.T) {
 		t.Errorf("stoke not advertised to a laboring hired worker at the employer's low hearth (count %d)", got["stoke"])
 	}
 }
+
+// LLM-1580: at the town's fire the tool speaks of the town's wood, and is not there while
+// the town has none.
+func TestGateTools_StokeAtTheTownsFire(t *testing.T) {
+	r := NewRegistry()
+	if err := RegisterStoke(r); err != nil {
+		t.Fatalf("RegisterStoke: %v", err)
+	}
+	for _, tc := range []struct {
+		name string
+		view perception.HearthView
+		want string // its description, "" for no tool
+	}{
+		{"the town has wood", perception.HearthView{Town: true, WoodNeeded: 1, WoodHeld: 9, HasEnoughWood: true}, townStokeDescription},
+		{"a bare pile", perception.HearthView{Town: true, WoodNeeded: 1}, ""},
+		{"a keeper's own", perception.HearthView{WoodNeeded: 1, WoodHeld: 9, HasEnoughWood: true}, stokeDescription},
+	} {
+		got := ""
+		for _, spec := range gateTools(r, perception.Payload{ActorID: "gideon", Hearth: &tc.view}, nil) {
+			if spec.Name == stokeToolName {
+				got = spec.Description
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%s: the tool says %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

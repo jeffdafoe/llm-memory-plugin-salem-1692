@@ -57,6 +57,12 @@ type UmbilicalTelemetryDTO struct {
 	Records         []TelemetryRecordDTO `json:"records"`
 }
 
+// TownWoodDTO is the town's firewood (LLM-1580): bundles on its pile, and on carts.
+type TownWoodDTO struct {
+	Pile    int `json:"pile"`
+	OnCarts int `json:"on_carts"`
+}
+
 // UmbilicalStateDTO is the GET /api/village/umbilical/state response: a coarse
 // introspection of the running engine off the published snapshot. World embeds
 // the same coarse world DTO the client /world route serves; the rest is
@@ -73,8 +79,11 @@ type UmbilicalStateDTO struct {
 	// Surfaced here because /state is the daily check-in and the import/export
 	// tier is about to start changing the money supply — this makes the inflow
 	// observable before it moves. Computed off the snapshot, decoratives excluded.
-	CoinSupply sim.CoinSupply    `json:"coin_supply"`
-	Telemetry  TelemetryStatsDTO `json:"telemetry"`
+	CoinSupply sim.CoinSupply `json:"coin_supply"`
+	// TownWood is the town's firewood (LLM-1580): bundles on the pile by the Meeting House,
+	// and bought ones that a cart has yet to bring.
+	TownWood  TownWoodDTO       `json:"town_wood"`
+	Telemetry TelemetryStatsDTO `json:"telemetry"`
 	// Checkpoint is the durable-checkpoint health summary — surfaced here too
 	// (not just on /checkpoint-health) because /state is the daily check-in
 	// route, and consecutive_failures is the at-a-glance durability signal.
@@ -181,6 +190,10 @@ func umbilicalStateFromSnapshot(s *sim.Snapshot, st telemetry.Stats) UmbilicalSt
 		PriceBook:      len(s.PriceBook),
 	}
 	out.CoinSupply = sim.ComputeCoinSupply(s)
+	out.TownWood.Pile = s.Environment.TownWood
+	for _, c := range s.Environment.Carts {
+		out.TownWood.OnCarts += c.TownWood
+	}
 	out.ConfigWarnings = sim.ConfigWarnings(s.VillageObjects)
 	out.Notices = noticesFromSnapshot(s)
 	return out

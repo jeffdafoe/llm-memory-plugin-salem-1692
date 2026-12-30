@@ -1462,6 +1462,7 @@ func buildInFlightSourceActivity(snap *sim.Snapshot, actorID sim.ActorID, a *sim
 		Attribute:       a.SourceActivityAttribute,
 		PublicWorks:     publicWorks,
 		PublicWorksKind: kind,
+		TownFire:        a.SourceActivityObjectID != "" && a.SourceActivityObjectID == snap.TownHearth,
 	}
 }
 

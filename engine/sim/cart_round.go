@@ -71,14 +71,14 @@ func (c *Cart) atHome() bool { return c.Home != nil && c.At == c.Home.At }
 // cartRound is a round under way. In memory only (see above).
 type cartRound struct {
 	driver  ActorID
-	loaded  bool      // he has loaded up, or took over a cart that was out
-	looked  bool      // he has looked whether a load belongs where he took it over
-	driving bool      // he was leading it when we last looked
-	bound   ActorID   // the buyer whose door he makes for, empty for home
-	until   time.Time // he stands till then
-	tries   int       // trips to where he is bound that were cut short
-	left    []ActorID // buyers whose door he could not get to on this round
-	brought string    // what he has just set down, for his page: "12 bundles of firewood at the Inn"
+	loaded  bool              // he has loaded up, or took over a cart that was out
+	looked  bool              // he has looked whether a load belongs where he took it over
+	driving bool              // he was leading it when we last looked
+	bound   VillageObjectID   // the place he makes for, empty for home
+	until   time.Time         // he stands till then
+	tries   int               // trips to where he is bound that were cut short
+	left    []VillageObjectID // places that he could not get to on this round
+	brought string            // what he has just set down, for his page: "12 bundles of firewood at the Inn"
 }
 
 // onCartRound reports whether somebody is out with a yard's cart, on the road, at a door
@@ -199,9 +199,32 @@ func yardCarts(w *World) []*Cart {
 	return out
 }
 
-// loadShown is what is seen on the cart with these loads.
-func loadShown(loads []*Order) CartLoad {
-	wood, boards := 0, 0
+// cartHasWork reports whether a cart that stands in the yard has something to bring: a
+// load that is ready, wood of the town's from an earlier round, or wood that the town would
+// buy now.
+func cartHasWork(w *World, c *Cart, now time.Time) bool {
+	return len(cartLoads(w, c, false)) > 0 || c.TownWood > 0 && townHearth(w) != nil || townWoodWanted(w, c, now).qty > 0
+}
+
+// cartStops lists the places that the cart still has something for on this round, each
+// once: where the buyers of its loads work, and the Meeting House for the town's wood. The
+// loads themselves stay bound to their orders.
+func cartStops(w *World, c *Cart, onRound bool) []VillageObjectID {
+	var out []VillageObjectID
+	for _, o := range cartLoads(w, c, onRound) {
+		if place := VillageObjectID(w.Actors[o.BuyerID].WorkStructureID); !slices.Contains(out, place) {
+			out = append(out, place)
+		}
+	}
+	if hearth := townHearth(w); hearth != nil && c.TownWood > 0 && !slices.Contains(out, hearth.ID) {
+		out = append(out, hearth.ID)
+	}
+	return out
+}
+
+// loadShown is what is seen on the cart with these loads and this much of the town's wood.
+func loadShown(loads []*Order, townWood int) CartLoad {
+	wood, boards := townWood, 0
 	for _, o := range loads {
 		if o.Item == BoardItemKind {
 			boards += o.Qty
@@ -241,7 +264,7 @@ func SendCartRound(id CartID, now time.Time) Command {
 			return nil, ErrCartOut
 		}
 		markFinishedOrders(w, "", now)
-		if len(cartLoads(w, c, false)) == 0 {
+		if !cartHasWork(w, c, now) {
 			return nil, ErrCartNoLoads
 		}
 		w.cartRoundAsked = id
@@ -360,18 +383,19 @@ func tendCartRound(w *World, id CartID, now time.Time) {
 	}
 	if !r.loaded {
 		loads := cartLoads(w, c, false)
-		if len(loads) == 0 {
+		laden := *c
+		laden.TownWood += buyTownWood(w, c, a, now)
+		if len(loads) == 0 && (laden.TownWood == 0 || townHearth(w) == nil) {
 			endCartRound(w, id, now)
 			return
 		}
 		r.loaded, r.looked, r.until = true, true, now.Add(cartRoundLoads)
-		laden := *c
-		laden.SetOut, laden.Out, laden.Load = now, true, loadShown(loads)
+		laden.SetOut, laden.Out, laden.Load = now, true, loadShown(loads, laden.TownWood)
 		setCart(w, id, &laden, now)
 		if w.cartRoundAsked == id {
 			w.cartRoundAsked = ""
 		}
-		log.Printf("sim/cart_round: %s sets out with %s and %d load(s)", a.ID, id, len(loads))
+		log.Printf("sim/cart_round: %s sets out with %s, %d load(s) and %d bundles of the town's", a.ID, id, len(loads), laden.TownWood)
 		return
 	}
 	driveOnRound(w, c, a, r, now)
@@ -392,7 +416,7 @@ func beginCartRound(w *World, c *Cart, now time.Time) *cartRound {
 	}
 	if idle {
 		markFinishedOrders(w, "", now)
-		if len(cartLoads(w, c, false)) == 0 {
+		if !cartHasWork(w, c, now) {
 			return nil
 		}
 	}
@@ -405,11 +429,15 @@ func beginCartRound(w *World, c *Cart, now time.Time) *cartRound {
 	return r
 }
 
-// endCartRound turns the cart as it belongs, empties it and lets the man go.
+// endCartRound turns the cart as it belongs, empties it and lets the man go. Wood of the
+// town's that he could not bring stays on it for the next round.
 func endCartRound(w *World, id CartID, now time.Time) {
 	delete(w.cartRounds, id)
 	c := *w.Environment.Carts[id]
 	c.Load, c.Out = nil, false
+	if c.TownWood > 0 {
+		c.Load = loadShown(nil, c.TownWood)
+	}
 	setCart(w, id, &c, now)
 	turned := newCartRig(cartBuilds[c.Kind], c.At, (&Cart{Facing: c.Home.Facing}).heading())
 	if ground, err := newCartGround(w, id, movingCarts(w, id, c.At)); err == nil {
@@ -446,19 +474,16 @@ func driveOnRound(w *World, c *Cart, a *Actor, r *cartRound, now time.Time) {
 			w.restCartRound(c.ID, now)
 			return
 		}
-		log.Printf("sim/cart_round: %s cannot get %s to %s; their load waits for the next round", a.ID, c.ID, r.bound)
+		log.Printf("sim/cart_round: %s cannot get %s to %s; what is for there waits for the next round", a.ID, c.ID, r.bound)
 		r.left, r.tries = append(r.left, r.bound), 0
 	}
-	next := ActorID("")
-	var door VillageObjectID
-	near := 0
-	for _, o := range cartLoads(w, c, true) {
-		if slices.Contains(r.left, o.BuyerID) {
+	next, near := VillageObjectID(""), 0
+	for _, place := range cartStops(w, c, true) {
+		if slices.Contains(r.left, place) {
 			continue
 		}
-		place := VillageObjectID(w.Actors[o.BuyerID].WorkStructureID)
 		if d := w.VillageObjects[place].Pos.Tile().Chebyshev(c.At); next == "" || d < near {
-			next, door, near = o.BuyerID, place, d
+			next, near = place, d
 		}
 	}
 	if next != r.bound {
@@ -472,7 +497,7 @@ func driveOnRound(w *World, c *Cart, a *Actor, r *cartRound, now time.Time) {
 	defer func() { w.cartRoundMoves = false }()
 	var err error
 	if next != "" {
-		_, err = DriveCartToObject(a.ID, c.ID, door, now).Fn(w)
+		_, err = DriveCartToObject(a.ID, c.ID, next, now).Fn(w)
 	} else {
 		_, err = driveCartToBlock(w, a.ID, c.ID, c.Home.At, "", now)
 	}
@@ -485,9 +510,9 @@ func driveOnRound(w *World, c *Cart, a *Actor, r *cartRound, now time.Time) {
 	r.driving = true
 }
 
-// bringLoads hands over the load of the buyer he was bound for, if the cart stands where it
-// can serve that door, and every other load whose door is right here: after a restart
-// nobody knows where he was bound.
+// bringLoads hands over what is for the place he was bound for, if the cart stands where it
+// can serve that door, and what is for any other door right here: after a restart nobody
+// knows where he was bound.
 func bringLoads(w *World, c *Cart, a *Actor, r *cartRound, now time.Time) bool {
 	grid, err := buildWalkGrid(w)
 	if err != nil {
@@ -497,15 +522,18 @@ func bringLoads(w *World, c *Cart, a *Actor, r *cartRound, now time.Time) bool {
 	if err != nil {
 		return false
 	}
-	var brought []string
-	for _, o := range cartLoads(w, c, true) {
-		buyer := w.Actors[o.BuyerID]
-		place := VillageObjectID(buyer.WorkStructureID)
+	isHere := func(place VillageObjectID) bool {
 		at, ok := effectiveObjectLoiterTile(w, place)
 		if !ok {
 			at = w.VillageObjects[place].Pos.Tile()
 		}
-		if _, serves := ground.stopsNear(grid, at)[c.At]; !serves || o.BuyerID != r.bound && c.At.Chebyshev(at) > cartDoorNear {
+		_, serves := ground.stopsNear(grid, at)[c.At]
+		return serves && (place == r.bound || c.At.Chebyshev(at) <= cartDoorNear)
+	}
+	var brought []string
+	for _, o := range cartLoads(w, c, true) {
+		buyer := w.Actors[o.BuyerID]
+		if !isHere(VillageObjectID(buyer.WorkStructureID)) {
 			continue
 		}
 		if err := handOverCartLoad(w, o, buyer, a, now); err != nil {
@@ -514,12 +542,17 @@ func bringLoads(w *World, c *Cart, a *Actor, r *cartRound, now time.Time) bool {
 		}
 		brought = append(brought, countGood(w.ItemKinds, o.Item, o.Qty)+" at "+WithDefiniteArticle(structureLabel(w, buyer.WorkStructureID)))
 	}
+	lighter := *w.Environment.Carts[c.ID]
+	if hearth := townHearth(w); hearth != nil && lighter.TownWood > 0 && isHere(hearth.ID) {
+		brought = append(brought, countGood(w.ItemKinds, FirewoodItemKind, lighter.TownWood)+" at "+WithDefiniteArticle(damageObjectName(w, hearth)))
+		addTownWood(w, lighter.TownWood)
+		lighter.TownWood = 0
+	}
 	if len(brought) == 0 {
 		return false
 	}
 	r.brought = strings.Join(brought, " and ")
-	lighter := *w.Environment.Carts[c.ID]
-	lighter.Load = loadShown(cartLoads(w, c, true))
+	lighter.Load = loadShown(cartLoads(w, c, true), lighter.TownWood)
 	setCart(w, c.ID, &lighter, now)
 	return true
 }
@@ -604,9 +637,9 @@ func cartRoundViewOf(w *World, id ActorID) *CartRoundView {
 			continue
 		}
 		v := &CartRoundView{ToCart: !r.loaded, Brought: r.brought}
-		for _, o := range cartLoads(w, c, r.loaded) {
-			place := WithDefiniteArticle(structureLabel(w, w.Actors[o.BuyerID].WorkStructureID))
-			if !slices.Contains(v.Next, place) && !slices.Contains(r.left, o.BuyerID) {
+		for _, stop := range cartStops(w, c, r.loaded) {
+			place := WithDefiniteArticle(structureLabel(w, StructureID(stop)))
+			if !slices.Contains(v.Next, place) && !slices.Contains(r.left, stop) {
 				v.Next = append(v.Next, place)
 			}
 		}

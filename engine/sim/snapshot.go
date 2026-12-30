@@ -356,6 +356,10 @@ type Snapshot struct {
 	HearthLowMinutes  int
 	StokeWoodPerStoke int
 
+	// TownHearth is the hearth that the town keeps in and its constable feeds, "" for none
+	// (town_wood.go, LLM-1580). What wood it has is Environment.TownWood.
+	TownHearth VillageObjectID
+
 	// GarmentThreadbareFractionX100 mirrors the WorldSettings knob (LLM-422) so the
 	// cold self-line grades a warms garment's wear (ResolveWarmGarmentTier) on the
 	// SAME threadbare boundary the cold sweep enforces, pure over the snapshot. A

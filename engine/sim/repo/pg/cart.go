@@ -31,6 +31,8 @@ type cartJSON struct {
 	SetOut    *time.Time     `json:"set_out,omitempty"`
 	Out       bool           `json:"out,omitempty"`
 	Unhitched bool           `json:"unhitched,omitempty"`
+	// TownWood is the bundles of the town's that lie on it (LLM-1580).
+	TownWood int `json:"town_wood,omitempty"`
 }
 
 type cartStandJSON struct {
@@ -48,7 +50,7 @@ func encodeCarts(carts map[sim.CartID]*sim.Cart) (any, error) {
 	for _, id := range slices.Sorted(maps.Keys(carts)) {
 		c := carts[id]
 		at := c.At
-		out := cartJSON{ID: string(c.ID), Kind: string(c.Kind), Owner: string(c.Owner), X: at.X, Y: at.Y, Facing: c.Facing, Load: c.Load, Post: string(c.Post), Out: c.Out, Unhitched: c.Unhitched}
+		out := cartJSON{ID: string(c.ID), Kind: string(c.Kind), Owner: string(c.Owner), X: at.X, Y: at.Y, Facing: c.Facing, Load: c.Load, Post: string(c.Post), Out: c.Out, Unhitched: c.Unhitched, TownWood: c.TownWood}
 		if c.Home != nil {
 			at := c.Home.At
 			out.Home = &cartStandJSON{X: at.X, Y: at.Y, Facing: c.Home.Facing}
@@ -80,7 +82,7 @@ func decodeCarts(blob []byte) (map[sim.CartID]*sim.Cart, error) {
 	var bad error
 	for _, in := range list {
 		c := &sim.Cart{ID: sim.CartID(in.ID), Kind: sim.CartKind(in.Kind), Owner: sim.ActorID(in.Owner), At: sim.TilePos{X: in.X, Y: in.Y},
-			Facing: in.Facing, Load: in.Load, Post: sim.VillageObjectID(in.Post), Out: in.Out, Unhitched: in.Unhitched}
+			Facing: in.Facing, Load: in.Load, Post: sim.VillageObjectID(in.Post), Out: in.Out, Unhitched: in.Unhitched, TownWood: in.TownWood}
 		if in.Home != nil {
 			c.Home = &sim.CartStand{At: sim.TilePos{X: in.Home.X, Y: in.Home.Y}, Facing: in.Home.Facing}
 		}

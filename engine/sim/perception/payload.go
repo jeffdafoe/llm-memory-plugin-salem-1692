@@ -2136,6 +2136,10 @@ type InFlightSourceActivityView struct {
 	PublicWorks     bool
 	PublicWorksKind string
 
+	// TownFire: a stoke of the town's fire. Its wood leaves the pile only when it is done,
+	// so walking off wastes none (LLM-1580).
+	TownFire bool
+
 	// The two facts the bake scene turns on (LLM-983); both false for every
 	// other kind.
 	//

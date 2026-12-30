@@ -119,6 +119,9 @@ type SourceActivity struct {
 	// against this order (landWrightJob), and the checkpoint saves a window that
 	// carries it, so a restart pauses the job rather than losing it.
 	OrderID OrderID
+	// TownWood: this stoke feeds the town's fire off the town's pile, which gives the wood
+	// when the window ends (town_wood.go, LLM-1580).
+	TownWood bool
 }
 
 // SourceActivityStartResult is the Command reply for the START commands — what
@@ -867,6 +870,12 @@ func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *
 		hearth := w.VillageObjects[act.ObjectID]
 		if hearth == nil || !IsHearth(hearth) {
 			return false
+		}
+		if act.TownWood {
+			if act.Qty = min(act.Qty, w.Environment.TownWood); act.Qty <= 0 {
+				return false
+			}
+			addTownWood(w, -act.Qty)
 		}
 		StokeFireOn(hearth, act.Qty, now, w.Settings.HearthBurnMinutesPerWood, w.Settings.HearthMaxBankMinutes)
 		// LLM-843: the cold-hearth omen is set against the hearth's OWNER, whoever
