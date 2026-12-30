@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 )
@@ -395,7 +396,7 @@ func quoteLoadRefusal(w *World, sellerID, target ActorID, lines []QuoteLine, con
 	loads := loadsOfWorld(w)
 	for _, line := range lines {
 		armful, limited := loads.Armful(line.ItemKind)
-		if !limited || line.Qty <= armful || loads.somebodyTakes(w, sellerID, target, line.ItemKind) {
+		if !limited || line.Qty <= armful || loads.somebodyTakes(w, sellerID, target, consumerIDs, line.ItemKind) {
 			continue
 		}
 		most := countGood(w.ItemKinds, line.ItemKind, armful)
@@ -417,9 +418,12 @@ func quoteLoadRefusal(w *World, sellerID, target ActorID, lines []QuoteLine, con
 }
 
 // somebodyTakes reports whether nothing limits how much of kind the one a lot is for can take:
-// the target, or anybody that the seller is talking with. A keeper in his own shop buys all
-// that a trader has.
-func (l Loads) somebodyTakes(w *World, sellerID, target ActorID, kind ItemKind) bool {
+// everybody named to get some, else the target, else anybody that the seller is talking with.
+// A keeper in his own shop buys all that a trader has.
+func (l Loads) somebodyTakes(w *World, sellerID, target ActorID, consumers []ActorID, kind ItemKind) bool {
+	if len(consumers) > 0 {
+		return !slices.ContainsFunc(consumers, func(id ActorID) bool { _, limited := l.ArmsLeft(id, kind); return limited })
+	}
 	if target != "" {
 		_, limited := l.ArmsLeft(target, kind)
 		return !limited

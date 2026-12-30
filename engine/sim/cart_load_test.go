@@ -293,6 +293,44 @@ func TestCartLoad_AcceptedWhenSheIsHome(t *testing.T) {
 	}
 }
 
+// A lot for two: what counts is who gets the goods, and not who pays.
+func TestCarryMax_ALotForTwo(t *testing.T) {
+	at := time.Now().UTC()
+	for _, tc := range []struct {
+		names []string
+		ok    bool
+	}{{[]string{"Hannah"}, true}, {[]string{"Hannah", "Wendy"}, false}, {[]string{"Wendy"}, false}} {
+		w, stop := buildYard(t, true)
+		mustSend(t, w, func(w *sim.World) { atHerInn(w, sim.TagStore) }) // nothing limits Hannah there
+		_, err := w.Send(sim.SceneQuoteCreate("joseph", []sim.QuoteLineInput{{ItemName: "firewood", Qty: 8}}, 12, false, "Hannah", tc.names, at))
+		if (err == nil) != tc.ok {
+			t.Errorf("8 each for %v: %v, want allowed: %v", tc.names, err, tc.ok)
+		}
+		stop()
+	}
+}
+
+// Hannah pays for wood for herself and Wendy, and Wendy's arms are full by the time that he
+// answers. Nothing moves.
+func TestCarryMax_AGuestWhoseArmsAreFull(t *testing.T) {
+	w, stop := buildYard(t, true)
+	defer stop()
+	at := time.Now().UTC()
+	res, err := w.Send(sim.PayWithItem("hannah", "Joseph", "firewood", 3, 6, false, []string{"Hannah", "Wendy"}, nil, 0, 0, "", at))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustSend(t, w, func(w *sim.World) { w.Actors["wendy"].Inventory["firewood"] = 4 })
+	if _, err := w.Send(sim.AcceptPay("joseph", res.(sim.PayWithItemResult).LedgerID, at)); err == nil || !strings.Contains(err.Error(), "more than they can take") {
+		t.Errorf("he accepts: %v", err)
+	}
+	for id, want := range map[sim.ActorID][2]int{"hannah": {100, 0}, "wendy": {100, 4}, "joseph": {0, 30}} {
+		if got := readBundleActorState(t, w, id); got.coins != want[0] || got.inv["firewood"] != want[1] {
+			t.Errorf("%s has %d coins and %d firewood, want %v", id, got.coins, got.inv["firewood"], want)
+		}
+	}
+}
+
 // The pack of a keeper whose shop is no store is all that she has, on her shelves too. So only
 // the deal counts, or she could never buy what she has much of.
 func TestCarryMax_AKeeperWithoutAStore(t *testing.T) {
