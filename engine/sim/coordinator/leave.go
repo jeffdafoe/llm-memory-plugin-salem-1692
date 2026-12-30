@@ -43,7 +43,10 @@ func (s *Server) leaves(l *link) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), h.limits.decide)
 	defer cancel()
-	_, err := s.store.As(Actor{Name: "the village " + row.Name}).leave(ctx, row.Row, l.keyHash)
+	store := s.store.As(Actor{Name: "the village " + row.Name})
+	// Confirm waits until this service works with the change, too. Before that it would still let the
+	// old key in.
+	_, err := store.Confirm(ctx, confirmWait, func() (string, error) { return store.leave(ctx, row.Row, l.keyHash) })
 	switch {
 	case err == nil:
 		h.endLink(l, websocket.StatusNormalClosure, wire.Left)
