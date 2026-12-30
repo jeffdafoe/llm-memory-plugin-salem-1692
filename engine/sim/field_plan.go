@@ -301,8 +301,8 @@ func (s *fieldSite) checkGround(p *FieldPlan, t TilePos) bool {
 }
 
 // planFence puts the fence on the outline: its pieces, those that it shares with a fence that
-// stands, and the gate. work is where the farmer works, nil when he has no such place.
-func (s *fieldSite) planFence(p *FieldPlan, work *TilePos, placedBy string, now time.Time) {
+// stands, and the gate. farmer is nil for a field that is nobody's.
+func (s *fieldSite) planFence(p *FieldPlan, farmer *Actor, placedBy string, now time.Time) {
 	p.occupied = fenceAssetTiles(s.w, p.fenceAsset.ID)
 	corner := TilePos{X: p.Outline.X + p.Outline.W - 1, Y: p.Outline.Y + p.Outline.H - 1}
 	blocked := map[TilePos]bool{}
@@ -336,17 +336,8 @@ func (s *fieldSite) planFence(p *FieldPlan, work *TilePos, placedBy string, now 
 	for _, t := range line {
 		closed.shut(t)
 	}
-	village := s.village()
-	parts := partsOf(closed)
-	left := map[int32]int32{}
-	outside := func(t TilePos) bool {
-		was := village.parts.at(t)
-		if _, known := left[was]; !known {
-			left[was] = village.left(parts, was, false)
-		}
-		return was != 0 && parts.at(t) == left[was]
-	}
-	gate, tiles := s.gateSpot(p, line, blocked, outside, work)
+	village := s.village(p)
+	gate, tiles := s.gateSpot(p, line, blocked, village.ways(partsOf(closed), farmer), workTile(s.w, farmer))
 	if gate == nil {
 		p.problem(fieldNoGate, "There is no room for the gate, at the top or at the bottom.")
 	} else {
@@ -366,31 +357,26 @@ func (s *fieldSite) planFence(p *FieldPlan, work *TilePos, placedBy string, now 
 		p.occupied[t] = seg
 		p.Fence = append(p.Fence, seg)
 	}
-	s.checkWays(p, village)
-}
-
-// checkFarmer refuses a field that the farmer cannot walk to from his work: he would be sent
-// there again and again. Without a place of work there is nothing to ask.
-func (s *fieldSite) checkFarmer(p *FieldPlan, inside Area, farmer *Actor) {
-	village := s.village()
-	from := village.partOf(VillageObjectID(farmer.WorkStructureID))
-	if from == 0 {
-		return
-	}
-	for i := range inside.Size() {
-		if village.parts.at(inside.Tile(i)) == from {
-			return
-		}
-	}
-	p.problem(fieldNoWay, "There is no way for "+farmer.DisplayName+" to walk here.")
-}
-
-// checkWays looks if everything that could be reached can still be, with the new fence and
-// the crib standing.
-func (s *fieldSite) checkWays(p *FieldPlan, village villagePlaces) {
 	for _, name := range village.lost(partsOf(s.gridWith(p))) {
 		p.problem(fieldCutsOff, "Nobody could get to "+name+" any more.")
 	}
+}
+
+// checkFarmer refuses a field that the farmer cannot walk to from his work: he would be sent
+// there again and again. It is asked of the land as it is, for a field behind a river, and
+// again with all of the field laid. Without a place of work there is nothing to ask.
+func (s *fieldSite) checkFarmer(p *FieldPlan, grid *WalkGrid, tiles []TilePos, farmer *Actor) bool {
+	village := s.village(p)
+	if len(village.from(village.parts, farmer)) == 0 || len(tiles) == 0 {
+		return true
+	}
+	now := partsOf(grid)
+	from := village.from(now, farmer)
+	if slices.ContainsFunc(tiles, func(t TilePos) bool { return slices.Contains(from, now.at(t)) }) {
+		return true
+	}
+	p.problem(fieldNoWay, "There is no way for "+farmer.DisplayName+" to walk here.")
+	return false
 }
 
 // gridWith is the walk grid with what the plan lays.
@@ -470,12 +456,13 @@ type villagePlaces struct {
 	names []string
 	tiles [][]TilePos // by place: getting to one of them is enough
 	plant []bool      // by place: it is a plant of a field or an orchard
-	part  []int32     // by place: the part of the land that it is in, 0 for one that nobody can get to
+	in    [][]int32   // by place: the parts of the land from which it can be reached
 }
 
 // village collects the places. Named things that people stand beside count by the tiles
-// around the spot where they stand, because any of those will do.
-func (s *fieldSite) village() villagePlaces {
+// around the spot where they stand, because any of those will do. The plants of the field p are
+// left out: they are to be behind its fence.
+func (s *fieldSite) village(p *FieldPlan) villagePlaces {
 	v := villagePlaces{parts: partsOf(s.grid)}
 	for _, id := range slices.Sorted(maps.Keys(s.w.VillageObjects)) {
 		obj := s.w.VillageObjects[id]
@@ -483,6 +470,9 @@ func (s *fieldSite) village() villagePlaces {
 			continue
 		}
 		asset := s.w.Assets[obj.AssetID]
+		if isCropAsset(asset) && obj.HasTag(FieldTagPrefix+p.FieldID) {
+			continue
+		}
 		var tiles []TilePos
 		switch {
 		case assetHasDoor(asset):
@@ -497,27 +487,13 @@ func (s *fieldSite) village() villagePlaces {
 		default:
 			continue
 		}
-		part := int32(0) // around a spot by a fence there can be two: the larger one counts
-		for _, n := range v.parts.of(tiles) {
-			if part == 0 || v.parts.size[n] > v.parts.size[part] {
-				part = n
-			}
-		}
 		v.ids = append(v.ids, id)
 		v.names = append(v.names, s.nameOf(obj))
 		v.tiles = append(v.tiles, tiles)
 		v.plant = append(v.plant, isCropAsset(asset))
-		v.part = append(v.part, part)
+		v.in = append(v.in, v.parts.of(tiles))
 	}
 	return v
-}
-
-// partOf is the part of the land that a place is in, 0 when it is no place or out of reach.
-func (v villagePlaces) partOf(id VillageObjectID) int32 {
-	if i := slices.Index(v.ids, id); i >= 0 {
-		return v.part[i]
-	}
-	return 0
 }
 
 // landParts numbers the parts of the land between which nobody can walk.
@@ -577,17 +553,27 @@ func (p landParts) of(tiles []TilePos) []int32 {
 }
 
 // left is what is left of the part was of the old land: the piece of it with the most places,
-// and of pieces with as many the largest. 0 is nothing. Plants count only with plants: a
-// hundred of them behind a fence are more than the houses of the village, and would make the
-// field the village.
-func (v villagePlaces) left(now landParts, was int32, plants bool) int32 {
-	places := make([]int, len(now.size))
+// and of pieces with as many the largest. 0 is nothing. Plants count only in a part that has
+// nothing else: a hundred of them behind a fence are more than the houses of the village, and
+// would make the field the village.
+func (v villagePlaces) left(now landParts, was int32) int32 {
+	places, plants := make([]int, len(now.size)), make([]int, len(now.size))
+	others := false
 	for i, tiles := range v.tiles {
-		if v.part[i] == was && (plants || !v.plant[i]) {
-			for _, n := range now.of(tiles) {
+		if !slices.Contains(v.in[i], was) {
+			continue
+		}
+		others = others || !v.plant[i]
+		for _, n := range now.of(tiles) {
+			if v.plant[i] {
+				plants[n]++
+			} else {
 				places[n]++
 			}
 		}
+	}
+	if !others {
+		places = plants
 	}
 	best := 0
 	for n := 1; n < len(now.size); n++ {
@@ -604,28 +590,51 @@ func (v villagePlaces) left(now landParts, was int32, plants bool) int32 {
 
 // lost names the places that nobody can get to any more from where they could before. Each
 // part of the old land counts for itself: houses behind a river without a bridge have ways
-// among them too.
+// among them too. A well with a fence beside it can be in two parts, and must stay within
+// reach from both.
 func (v villagePlaces) lost(now landParts) []string {
 	var names []string
-	rest := map[int32]int32{}
+	left := map[int32]int32{}
 	for i, tiles := range v.tiles {
-		was := v.part[i]
-		if was == 0 {
-			continue
-		}
-		if _, known := rest[was]; !known {
-			// In a part with plants alone, as a pen with a few of them, the plants count.
-			alone := true
-			for j := range v.tiles {
-				alone = alone && (v.part[j] != was || v.plant[j])
+		for _, was := range v.in[i] {
+			if _, known := left[was]; !known {
+				left[was] = v.left(now, was)
 			}
-			rest[was] = v.left(now, was, alone)
-		}
-		if !slices.Contains(now.of(tiles), rest[was]) && !slices.Contains(names, v.names[i]) {
-			names = append(names, v.names[i])
+			if !slices.Contains(now.of(tiles), left[was]) && !slices.Contains(names, v.names[i]) {
+				names = append(names, v.names[i])
+			}
 		}
 	}
 	return names
+}
+
+// ways says from which tiles of a changed land the field can be used: those that the farmer
+// can walk to from his work. When that is not known, it is what is left of the part that the
+// tile is in.
+func (v villagePlaces) ways(now landParts, farmer *Actor) func(t TilePos) bool {
+	if from := v.from(now, farmer); len(from) > 0 {
+		return func(t TilePos) bool { return slices.Contains(from, now.at(t)) }
+	}
+	left := map[int32]int32{}
+	return func(t TilePos) bool {
+		was := v.parts.at(t)
+		if _, known := left[was]; !known {
+			left[was] = v.left(now, was)
+		}
+		return now.at(t) != 0 && now.at(t) == left[was]
+	}
+}
+
+// from is the parts of a land in which the farmer's place of work can be reached, nil without
+// one.
+func (v villagePlaces) from(now landParts, farmer *Actor) []int32 {
+	if farmer == nil {
+		return nil
+	}
+	if i := slices.Index(v.ids, VillageObjectID(farmer.WorkStructureID)); i >= 0 {
+		return now.of(v.tiles[i])
+	}
+	return nil
 }
 
 // workTile is where a works, or lives when he works nowhere.
@@ -700,10 +709,17 @@ func planField(w *World, spec FieldSpec, placedBy string, now time.Time) (*Field
 		return p, nil
 	}
 	site.checkInside(p, inside, "")
-	site.checkFarmer(p, inside, farmer)
-	work := workTile(w, farmer)
+	var tiles []TilePos
+	for i := range inside.Size() {
+		tiles = append(tiles, inside.Tile(i))
+	}
+	canCome := site.checkFarmer(p, site.grid, tiles, farmer)
 	if p.fenceAsset != nil {
-		site.planFence(p, work, placedBy, now)
+		opensTo := farmer
+		if !canCome {
+			opensTo = nil // said already; the preview shows a gate all the same
+		}
+		site.planFence(p, opensTo, placedBy, now)
 	}
 	site.sow(p, crop, inside, farmer, placedBy, now)
 	switch n := len(p.Plants); {
@@ -713,7 +729,14 @@ func planField(w *World, spec FieldSpec, placedBy string, now time.Time) (*Field
 		p.problem(fieldTooLarge, fmt.Sprintf("Too large: %d plants, and a field has at most %d.", n, MaxFieldPlants))
 	}
 	if crop.Item == CornItem {
-		site.planCrib(p, farmer, work, placedBy, now)
+		site.planCrib(p, farmer, placedBy, now)
+	}
+	if canCome && (p.fenceAsset == nil || p.Gate != nil) {
+		var planted []TilePos
+		for _, o := range p.Plants {
+			planted = append(planted, o.Pos.Tile())
+		}
+		site.checkFarmer(p, site.gridWith(p), planted, farmer)
 	}
 	return p, nil
 }
@@ -876,7 +899,7 @@ func (s *fieldSite) age(plant *VillageObject, asset *Asset, lot, age float64, pe
 
 // planCrib puts a crib beside the gate when the farmer has none, and says when the corn is
 // more than his crib holds.
-func (s *fieldSite) planCrib(p *FieldPlan, farmer *Actor, work *TilePos, placedBy string, now time.Time) {
+func (s *fieldSite) planCrib(p *FieldPlan, farmer *Actor, placedBy string, now time.Time) {
 	room, baskets := cribSize, 0
 	row := cribOf(s.w, farmer.ID)
 	if row != nil {
@@ -899,7 +922,7 @@ func (s *fieldSite) planCrib(p *FieldPlan, farmer *Actor, work *TilePos, placedB
 		p.problem(fieldNoCrib, "The catalog has no crib.")
 		return
 	}
-	spot := s.cribSpot(p, asset, work)
+	spot := s.cribSpot(p, asset, farmer)
 	if spot == nil {
 		p.problem(fieldNoCrib, "There is no room for the crib near the field.")
 		return
@@ -929,8 +952,8 @@ func mostHarvest(asset *Asset) int {
 // cribSpot finds the free place for the crib that is nearest to the gate, outside of the
 // outline and out of the way through the gate. Without a gate it is the one nearest to the
 // side of the field where the farmer works.
-func (s *fieldSite) cribSpot(p *FieldPlan, asset *Asset, work *TilePos) *TilePos {
-	o := p.Outline
+func (s *fieldSite) cribSpot(p *FieldPlan, asset *Asset, farmer *Actor) *TilePos {
+	o, work := p.Outline, workTile(s.w, farmer)
 	door := TilePos{X: o.X + o.W/2, Y: o.Y + o.H - 1}
 	if top := (TilePos{X: door.X, Y: o.Y}); work != nil && top.Manhattan(*work) < door.Manhattan(*work) {
 		door = top
@@ -962,14 +985,13 @@ func (s *fieldSite) cribSpot(p *FieldPlan, asset *Asset, work *TilePos) *TilePos
 		}
 	}
 	slices.SortStableFunc(spots, func(a, b TilePos) int { return cmp.Compare(a.Manhattan(door), b.Manhattan(door)) })
-	village := s.village()
+	village := s.village(p)
 	for _, spot := range spots[:min(len(spots), 12)] { // each look walks over the whole land
 		p.Crib = &VillageObject{Pos: spot.Center()}
 		now := partsOf(s.gridWith(p))
 		p.Crib = nil
 		// The farmer stands before it.
-		before := TilePos{X: spot.X, Y: spot.Y + asset.FootprintBottom + 1}
-		if len(village.lost(now)) == 0 && now.at(before) == village.left(now, village.parts.at(before), false) {
+		if len(village.lost(now)) == 0 && village.ways(now, farmer)(TilePos{X: spot.X, Y: spot.Y + asset.FootprintBottom + 1}) {
 			return &spot
 		}
 	}
@@ -1069,6 +1091,6 @@ func planFieldFence(w *World, fieldID string, fence AssetID, placedBy string, no
 func (s *fieldSite) fenceStanding(p *FieldPlan, farmer *Actor, placedBy string, now time.Time) bool {
 	o := p.Outline
 	s.checkInside(p, Area{X: o.X + 1, Y: o.Y + 1, W: o.W - 2, H: o.H - 2}, p.FieldID)
-	s.planFence(p, workTile(s.w, farmer), placedBy, now)
+	s.planFence(p, farmer, placedBy, now)
 	return len(p.Problems) == 0
 }

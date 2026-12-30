@@ -231,7 +231,8 @@ func TestLayField(t *testing.T) {
 		for _, part := range p.Parts() {
 			o := w.VillageObjects[part.ID]
 			if o == nil || !o.HasTag("field:"+p.FieldID) {
-				t.Fatalf("%s of %s is not in the village with the tag of the field", part.ID, part.AssetID)
+				t.Errorf("%s of %s is not in the village with the tag of the field", part.ID, part.AssetID)
+				return
 			}
 		}
 		stages := map[string]bool{}
@@ -485,6 +486,49 @@ func TestFieldThatCutsOffADoorBehindTheRiver(t *testing.T) {
 	}
 }
 
+// A well stands in the gap between two lands, and is used from both. A field that takes the
+// way to it from one of them is refused, also when the other one is the larger.
+func TestFieldThatCutsOffAWellFromOneSide(t *testing.T) {
+	f := buildFieldWorld(t)
+	f.do(func(w *sim.World) {
+		for x := w.Terrain.X; x < w.Terrain.X+w.Terrain.W; x++ {
+			w.Terrain.Data[w.Terrain.Index(x, 30)] = sim.TerrainDeepWater
+		}
+		well := &sim.VillageObject{ID: "well", AssetID: "lamp", DisplayName: "Well", CurrentState: "default", Tags: []string{},
+			Pos: sim.TilePos{X: 25, Y: 30}.Center(), LoiterOffsetX: intOf(0), LoiterOffsetY: intOf(0)}
+		w.VillageObjects[well.ID] = well
+	})
+	f.place("house", 60, 45)
+	// The bank in the south is behind the fence: rows 31 and further.
+	spec := wheatAt(20, 31, 31, 42)
+	f.do(func(w *sim.World) { w.Actors[moses].WorkStructureID = "" })
+	if p := f.plan(spec); !slices.Contains(codes(p), "cuts_off") || !strings.Contains(fmt.Sprint(p.Problems), "Well") {
+		t.Errorf("the plan says %+v", p.Problems)
+	}
+}
+
+// The gate opens to the farmer. Behind the bottom side is a pocket between water and field.
+func TestTheGateOpensToTheFarmer(t *testing.T) {
+	f := buildFieldWorld(t)
+	f.do(func(w *sim.World) {
+		w.VillageObjects["farm"].Pos = sim.TilePos{X: 26, Y: 45}.Center() // nearer to the bottom, but over the water
+		for x := 19; x <= 32; x++ {
+			for y := 10; y <= 25; y++ {
+				if x == 19 || x == 32 || y == 25 {
+					w.Terrain.Data[w.Terrain.Index(x, y)] = sim.TerrainDeepWater
+				}
+			}
+		}
+	})
+	p := f.lay(wheatAt(20, 10, 31, 22))
+	if got := p.Gate.Pos.Tile(); got.Y != 10 {
+		t.Errorf("the gate is at %v", got)
+	}
+	if person, _ := f.ways(sim.TilePos{X: 26, Y: 47}, sim.TilePos{X: 26, Y: 17}); !person {
+		t.Error("the farmer does not get in")
+	}
+}
+
 // Both long sides are shared with fields that stand. The pages hear of it in a few events, and
 // what the command gives back is not what stands in the village.
 func TestFieldBetweenTwoOthers(t *testing.T) {
@@ -507,7 +551,8 @@ func TestFieldBetweenTwoOthers(t *testing.T) {
 	f.do(func(w *sim.World) {
 		for _, o := range p.Parts() {
 			if w.VillageObjects[o.ID] == o {
-				t.Fatal("the plan has the village's own object in it")
+				t.Error("the plan has the village's own object in it")
+				return
 			}
 		}
 		changed := 0
@@ -560,7 +605,8 @@ func TestCribAndCornPlacedByHand(t *testing.T) {
 	tags := func() (out []string) {
 		f.do(func(w *sim.World) {
 			if w.VillageObjects[p.Crib.ID] == nil {
-				t.Fatal("the crib is gone")
+				t.Error("the crib is gone")
+				return
 			}
 			out = slices.Clone(w.VillageObjects[p.Crib.ID].Tags)
 		})
