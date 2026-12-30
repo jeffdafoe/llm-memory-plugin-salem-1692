@@ -945,6 +945,11 @@ type Payload struct {
 	// independent (unlike the wild-bush proximity cue, findGatherableCue). LLM-59.
 	Forage *ForageView
 
+	// OwnCorn is a farmer's corn at this time of the year: how the field stands and how
+	// full his crib is (own_corn.go, LLM-1623). Only at his own post; nil for everybody
+	// without a field that follows the year and a store for it.
+	OwnCorn *OwnCornView
+
 	// Lodging surfaces the subject's own active lodging — the inn their room
 	// is at and when the grant expires — so a lodger NPC can renew before it
 	// lapses. nil when the actor holds no active ledger RoomAccess (not a

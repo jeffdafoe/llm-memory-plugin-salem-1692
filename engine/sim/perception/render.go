@@ -437,6 +437,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	renderCourtMatters(&ephemeral, p.CourtMatters)
 	renderCourtRulings(&ephemeral, p.CourtRulings)
 	renderRestocking(&ephemeral, p.Restocking)
+	renderOwnCorn(&ephemeral, p.OwnCorn)
 	renderForage(&ephemeral, p.Forage)
 	renderLodging(&ephemeral, p.Lodging)
 	renderLodgingEnded(&ephemeral, p.LodgingEnded)
