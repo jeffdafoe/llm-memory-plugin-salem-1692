@@ -28,6 +28,7 @@ const TESTS := [
     "_test_a_piece_between_two_fields",
     "_test_something_else_is_selected",
     "_test_many_things_in_one_frame",
+    "_test_a_season_at_once",
     "_test_the_button_is_under_scenes",
 ]
 
@@ -550,6 +551,55 @@ func _test_many_things_in_one_frame() -> void:
     events.free()
     catalog.assets = kept
     _completed["_test_many_things_in_one_frame"] = true
+
+
+## The season turns every tree of a village as large as the live one (LLM-1662). All its frames
+## can be read in one frame of the game.
+func _test_a_season_at_once() -> void:
+    const SHEET := "res://assets/trees/wheat.png"
+    var catalog := root.get_node("Catalog")
+    var kept: Dictionary = catalog.assets
+    catalog.assets = {"tree": {"id": "tree", "name": "Tree", "category": "tree", "default_state": "default",
+        "states": [{"state": "default", "sheet": SHEET, "src_x": 0, "src_y": 0, "src_w": 32, "src_h": 64},
+            {"state": "winter-snowy", "tags": ["season-winter-snowy"], "sheet": SHEET, "src_x": 32, "src_y": 0, "src_w": 32, "src_h": 64}]}}
+    catalog.sheet_cache[SHEET] = load(SHEET)
+    var events: Node = load("res://scripts/event_client.gd").new()
+    root.add_child(events)
+    events.set_process(false)
+    events.world = _world
+    var told: Array = []
+    events.object_state_changed.connect(func(id: String) -> void: told.append(id))
+    var before: Array = _world.placed_objects.keys()
+    for i in 760:
+        _world._place_object({"id": "t%d" % i, "asset_id": "tree", "x": 32.0 * (i % 80), "y": 64.0 * (i / 80), "current_state": "default", "tags": ["shade"]})
+    var frames: Array = []
+    for from in range(0, 760, 50):
+        var some: Array = []
+        for i in range(from, mini(from + 50, 760)):
+            some.append({"id": "t%d" % i, "state": "winter-snowy", "tags": ["shade"]})
+        frames.append(JSON.stringify({"type": "objects_changed", "data": {"objects": some}}))
+    var bytes := 0
+    for frame in frames:
+        bytes += frame.to_utf8_buffer().size()
+    _check("they fit into one frame of the game", [frames.size() <= events.MAX_PACKETS_PER_FRAME, bytes < events.INBOUND_BUFFER_BYTES], [true, true])
+    for frame in frames:
+        events._handle_message(frame)
+    await process_frame
+    await process_frame
+    var wrong := 0
+    for i in 760:
+        var node: Node2D = _world.placed_objects["t%d" % i]
+        var sprites := node.get_children().filter(func(child): return child is Sprite2D)
+        if node.get_meta("current_state") != "winter-snowy" or node.get_meta("tags") != ["shade"] or sprites.size() != 1 \
+                or sprites[0].texture.region.position.x != 32.0:
+            wrong += 1
+    _check("every tree is in snow", [wrong, told.size()], [0, 760])
+    for i in 760:
+        events._on_object_deleted({"id": "t%d" % i})
+    _check("nothing is left", _world.placed_objects.keys(), before)
+    events.free()
+    catalog.assets = kept
+    _completed["_test_a_season_at_once"] = true
 
 
 func _test_the_button_is_under_scenes() -> void:

@@ -700,6 +700,8 @@ func drawDownStock(r *ObjectRefresh, n int, now time.Time) {
 //
 // Unexported by design (see buildWalkGrid).
 func regenObjectRefresh(w *World, now time.Time) int {
+	// A new month or another tier of the snow changes hundreds of looks in this one step.
+	defer tellStatesTogether(w, now)()
 	touched := 0
 	// Before the plants take the look of the month: on December 1 what still stands in the
 	// field must be in the crib before it turns to stubble (corn_harvest.go).
