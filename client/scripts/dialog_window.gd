@@ -124,8 +124,9 @@ func close() -> void:
     if not visible:
         return
     visible = false
-    # Not on a touch screen: there the focus would raise the keyboard.
-    if is_instance_valid(_typing_in) and _typing_in.is_visible_in_tree() and not OrientationGuard.is_touch():
+    # Not on a touch screen: there the focus would raise the keyboard. Nor from under
+    # another window, which may have it now.
+    if not _covered() and is_instance_valid(_typing_in) and _typing_in.is_visible_in_tree() and not OrientationGuard.is_touch():
         _typing_in.grab_focus()
     _typing_in = null
     closed.emit()
@@ -141,7 +142,8 @@ func is_open() -> bool:
     return visible
 
 
-## Another window lies over this one: the keys are for that.
+## Another window lies over this one: the keys are for that. Of two on the same layer the
+## later one in the tree is drawn on top.
 func _covered() -> bool:
     return get_tree().get_nodes_in_group(MODALS).any(func(other: CanvasLayer) -> bool:
         return other != self and other.visible and (other.layer > layer or (other.layer == layer and other.is_greater_than(self))))

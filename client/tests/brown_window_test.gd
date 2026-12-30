@@ -83,10 +83,11 @@ func _free(windows: Dictionary) -> void:
         windows[name][0].free()
 
 
-func _escape(pressed := true) -> void:
+func _escape(pressed := true, held := false) -> void:
     var key := InputEventKey.new()
     key.keycode = KEY_ESCAPE
     key.pressed = pressed
+    key.echo = held
     root.push_input(key)
 
 
@@ -192,6 +193,8 @@ func _test_under_another_window() -> void:
     var mending: CanvasLayer = load("res://scripts/repair_panel.gd").new()
     var over := {"the Pay box": [pay, pay.open],
         "mending": [mending, func(): mending.show_offer({"object_id": "x", "site_kind": "road", "form": "fence", "steps": 3, "chest_can_pay": true})]}
+    var talk := LineEdit.new()
+    root.add_child(talk)
     for other in over:
         root.add_child(over[other][0])
         over[other][0].add_to_group("modal_windows")
@@ -202,6 +205,8 @@ func _test_under_another_window() -> void:
             over[other][1].call()
             _escape()
             _check("%s under %s: Escape closes the upper one" % [name, other], [window.is_open(), over[other][0].is_open()], [true, false])
+            _escape(true, true)
+            _check("%s: not by a key that is held down" % name, window.is_open(), true)
             _escape(false)
             _escape()
             _check("%s: then this one" % name, window.is_open(), false)
@@ -213,6 +218,15 @@ func _test_under_another_window() -> void:
         _check("%s: it leaves the keyboard to the window above it" % name, pay.give_for_field.has_focus(), true)
         window.close()
         pay.close()
+        talk.grab_focus()
+        windows[name][1].call()
+        pay.open()
+        pay._show_page(pay.Page.GIVE)
+        pay.give_for_field.grab_focus()
+        window.close()
+        _check("%s: closed under it, it does not take the keyboard for the talk box" % name, pay.give_for_field.has_focus(), true)
+        pay.close()
+    talk.free()
     for other in over:
         over[other][0].free()
     _free(windows)
