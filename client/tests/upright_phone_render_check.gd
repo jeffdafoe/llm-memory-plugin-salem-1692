@@ -180,7 +180,7 @@ func _build_phone_keys() -> void:
 
 ## The keyboard is drawn while some field has the phone's focus, as on a phone.
 func _follow_keys() -> void:
-    if _steps.is_empty():
+    if _steps.is_empty() or _words.has("desktop"):
         return
     var field: Control = _vp.gui_get_focus_owner()
     var up := field is LineEdit or field is TextEdit
