@@ -666,6 +666,9 @@ func drawDownStock(r *ObjectRefresh, n int, now time.Time) {
 // Unexported by design (see buildWalkGrid).
 func regenObjectRefresh(w *World, now time.Time) int {
 	touched := 0
+	// Before the plants take the look of the month: on December 1 what still stands in the
+	// field must be in the crib before it turns to stubble (corn_harvest.go).
+	bringInTheHarvest(w, now)
 	for _, obj := range w.VillageObjects {
 		for _, r := range obj.Refreshes {
 			// An item with none in winter (factor 0, winter_regrow.go) is held
@@ -788,6 +791,13 @@ func regenRefreshRow(r *ObjectRefresh, now time.Time, pct int) bool {
 // continuous-mode regen lands close to the unit boundary in most cases.
 const ObjectRefreshRegenInterval = time.Minute
 
+// RegrowObjects is one pass of the regen at now, over every object: regrowth, the harvest and
+// the looks of plants, bushes and stores. It answers how many rows grew back; what the
+// harvest puts into a crib does not count.
+func RegrowObjects(now time.Time) Command {
+	return Command{Fn: func(w *World) (any, error) { return regenObjectRefresh(w, now), nil }}
+}
+
 // RunObjectRefreshRegen owns the regen ticker goroutine. Wakes every
 // ObjectRefreshRegenInterval, submits a regen command that scans every
 // refresh row and applies regen per mode.
@@ -800,11 +810,7 @@ func RunObjectRefreshRegen(ctx context.Context, w *World) {
 			return
 		case <-t.C:
 			w.beatTicker("object_refresh_regen")
-			_, err := w.SendContext(ctx, Command{
-				Fn: func(world *World) (any, error) {
-					return regenObjectRefresh(world, time.Now().UTC()), nil
-				},
-			})
+			_, err := w.SendContext(ctx, RegrowObjects(time.Now().UTC()))
 			if err != nil && ctx.Err() == nil {
 				log.Printf("sim/object_refresh_regen: tick failed: %v", err)
 			}

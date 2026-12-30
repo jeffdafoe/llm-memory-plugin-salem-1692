@@ -92,9 +92,11 @@ func refreshObjectBerryState(w *World, obj *VillageObject, now time.Time) {
 	switch {
 	case len(growthStates(asset)) > 0:
 		target = cropStageState(asset, row, hasStock, now, regrowPct(w, row, now), looks)
-	case monthTagged(asset):
-		month, _ := VillageMonthDay(w, now)
-		target = monthState(asset, month, looks)
+	case FollowsTheYear(asset):
+		target = monthState(asset, cornMonth(w, asset, now), looks)
+		if isHusked(w, asset, obj.CurrentState, target, now) {
+			return
+		}
 	case fillTag(asset, row) != "":
 		target = seasonState(asset, fillTag(asset, row), looks)
 	case asset.StateForTag(TagFenceH) != nil:
