@@ -1,8 +1,9 @@
-extends CanvasLayer
+extends "res://scripts/dialog_window.gd"
 
 ## The frame of the dialogs on worn parchment, those with buttons at the bottom. What is the
 ## same for all of them is here and nowhere else: the sheet and its art, the buttons, the
-## cross, the dark behind it, Escape, who has the keyboard, and the sizes on a phone.
+## cross and the sizes on a phone. What a window does whatever it looks like is in
+## dialog_window.gd: the dark behind it, Escape, who has the keyboard, and its place.
 ##
 ## What is on the sheet is the window's own. It builds that in _build_contents, from the
 ## parts here that fit (_head, _ornament, _scroll, _label, _button, _choice) and from its
@@ -20,9 +21,6 @@ extends CanvasLayer
 ## lands.
 ##
 ## Texts can hold names from strangers. They go into a Label, never into a RichTextLabel.
-
-signal opened
-signal closed
 
 const Art := preload("res://scripts/attention_art.gd")
 const GameMenu := preload("res://scripts/game_menu.gd")
@@ -45,12 +43,9 @@ const UPRIGHT_WIDTH := 690.0
 const PAD_SIDE := 40
 const PAD_TOP := 14
 const PAD_BOTTOM := 26
-const SCREEN_MARGIN := 12.0
 const TITLE := 24
 const PICTURE_SIDE := 44
 const LINE_HEIGHT := 64.0
-## A finger's height upright, where a design px is smaller.
-const UPRIGHT_TAP := 80.0
 ## Frames that a page has to be up before it counts as shown.
 const SHOWN_FRAMES := 2
 
@@ -81,7 +76,6 @@ var page := 0
 var wide := WIDTH
 var pads := Vector4(PAD_SIDE, PAD_TOP, PAD_SIDE, PAD_BOTTOM)
 
-var sheet: PanelContainer = null
 var back_button: Button = null
 var title_label: Label = null
 var close_button: Button = null
@@ -90,8 +84,6 @@ var foot_label: Label = null
 ## Page -> its ScrollContainer. Each keeps its own place while another is shown.
 var scrolls: Dictionary = {}
 
-var _root: Control = null
-var _column: VBoxContainer = null
 ## As wide as the cross, so that the title is in the middle.
 var _beside: Control = null
 ## Every button made by _button, for the art and the size.
@@ -106,24 +98,16 @@ static var _fetching: Dictionary = {}
 var _drawn: Dictionary = {}
 ## Frames until what is on the page counts as shown; -1 when it was told.
 var _to_tell := -1
-## The share of the screen's height at the bottom that the window leaves free.
-var _keys_share := 0.0
-## The field that had the keyboard when the window came, on a desktop.
-var _typing_in: Control = null
-## Escape went down on the window and is not up yet.
-var _escape_held := false
 
 
 func _ready() -> void:
-    layer = 4
     add_to_group("parchment_windows")
+    gap = _px(6)
     _font = _with_fallback(FONT)
     _italic = _with_fallback(ITALIC)
     _caps = _with_fallback(CAPS)
-    _build_ui()
-    visible = false
+    super()
     set_process(false)
-    get_viewport().size_changed.connect(_on_resized)
 
 
 # --- what each window has of its own ---
@@ -165,18 +149,6 @@ func _page_shown() -> void:
     pass
 
 
-## Escape: to the page before this one, or away.
-func back() -> void:
-    close()
-
-
-## A press beside the sheet.
-func _pressed_beside() -> void:
-    close()
-
-
-## The part that gets lower, and scrolls, when the screen is too low for the whole window,
-## and its height when there is room.
 func _low_part() -> Control:
     return scrolls.get(page)
 
@@ -187,41 +159,9 @@ func _low_part_height() -> float:
 
 # --- the frame ---
 
-## Greek and Cyrillic names, which the village's fonts do not have.
-func _with_fallback(font: Font) -> Font:
-    var out := FontVariation.new()
-    out.base_font = font
-    out.fallbacks = [ThemeDB.fallback_font]
-    return out
-
-
 func _build_ui() -> void:
-    _root = Control.new()
-    _root.set_anchors_preset(Control.PRESET_FULL_RECT)
-    _root.mouse_filter = Control.MOUSE_FILTER_STOP
-    add_child(_root)
-    var dim := ColorRect.new()
-    dim.color = Color(0, 0, 0, 0.45)
-    dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-    dim.gui_input.connect(_on_backdrop_input)
-    _root.add_child(dim)
-    var center := CenterContainer.new()
-    center.name = "Center"
-    center.set_anchors_preset(Control.PRESET_FULL_RECT)
-    center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    _root.add_child(center)
-    sheet = PanelContainer.new()
-    center.add_child(sheet)
-    _column = VBoxContainer.new()
-    _column.add_theme_constant_override("separation", _px(6))
-    sheet.add_child(_column)
-    _build_contents()
+    super()
     _apply_art()
-
-
-func _on_backdrop_input(event: InputEvent) -> void:
-    if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-        _pressed_beside()
 
 
 # --- parts for the sheet ---
@@ -342,12 +282,6 @@ func _scroll(of_page: int, inner: Control) -> ScrollContainer:
     return scroll
 
 
-## The height of wrapped words is known only once they are laid out: the window fits itself
-## to the screen again then.
-func _fit_with(part: Control) -> void:
-    part.minimum_size_changed.connect(func() -> void: _fit_height.call_deferred())
-
-
 func _bar_box(color: Color) -> StyleBoxFlat:
     var box := StyleBoxFlat.new()
     box.bg_color = color
@@ -368,55 +302,22 @@ func _open_on(which: int) -> void:
 func _come_up() -> void:
     if visible:
         return
-    visible = true
     set_process(true)
-    # Else what the player types goes, unseen, into the talk box under the window.
-    _typing_in = get_viewport().gui_get_focus_owner()
-    if _typing_in != null:
-        _typing_in.release_focus()
-    opened.emit()
+    super()
     _apply_art()
 
 
 func close() -> void:
     if not visible:
         return
-    visible = false
     set_process(false)
     _to_tell = -1
-    # Not on a touch screen: there the focus would raise the keyboard.
-    if is_instance_valid(_typing_in) and _typing_in.is_visible_in_tree() and not OrientationGuard.is_touch():
-        _typing_in.grab_focus()
-    _typing_in = null
-    closed.emit()
+    super()
 
 
-## Logout: the login form has the keyboard now.
-func reset() -> void:
-    _typing_in = null
-    close()
-
-
-func is_open() -> bool:
-    return visible
-
-
-## _input, not _unhandled_input: a stall's window under this one closes on Escape
-## too, and would be asked first.
-func _input(event: InputEvent) -> void:
-    if not event is InputEventKey or event.keycode != KEY_ESCAPE:
-        return
-    if event.pressed and not event.echo:
-        # Not when another window lies over this one: then it is meant for that.
-        _escape_held = visible and on_screen.call()
-    # The rest of a press that began here stays here, though it closed the window.
-    if not _escape_held:
-        return
-    get_viewport().set_input_as_handled()
-    if not event.pressed:
-        _escape_held = false
-    elif not event.echo:
-        back()
+## Nor in a hidden browser tab, or behind the cover that asks to turn the device.
+func _takes_keys() -> bool:
+    return on_screen.call() and super()
 
 
 # --- the pages ---
@@ -561,14 +462,6 @@ func _label(words: String, font_size: int, color: Color, font: Font = null) -> L
 
 # --- sizes ---
 
-func _px(design: int) -> int:
-    return OrientationGuard.text_size(design)
-
-
-func _tap() -> float:
-    return UPRIGHT_TAP if OrientationGuard.is_upright() else PeriodTheme.TAP_H
-
-
 func _line_height(design: float) -> float:
     return maxf(_px(int(design)), _tap())
 
@@ -576,16 +469,12 @@ func _line_height(design: float) -> float:
 ## The screen was turned or resized: the lines have other heights.
 func _on_resized() -> void:
     _drawn = {}
+    super()
     if visible:
-        _fit()
         _refill()
 
 
 func _fit() -> void:
-    var bar: float = OrientationGuard.top_bar_height()
-    var center: Control = _root.get_node("Center")
-    center.offset_top = bar
-    center.anchor_bottom = 1.0 - _keys_share
     var most: float = UPRIGHT_WIDTH if OrientationGuard.is_upright() else float(_px(wide))
     sheet.custom_minimum_size.x = minf(most, get_viewport().get_visible_rect().size.x - 2.0 * SCREEN_MARGIN)
     var tap := _tap()
@@ -594,24 +483,7 @@ func _fit() -> void:
         _beside.custom_minimum_size.x = tap
     for button in _paper_buttons:
         button.custom_minimum_size = Vector2(_px(150), maxf(tap, _px(46)))
-    _fit_height.call_deferred()
-
-
-## The window is as tall as what is on it, until the screen is full. Then one part gives way.
-func _fit_height() -> void:
-    if not visible:
-        return
-    var part := _low_part()
-    var others := sheet.get_combined_minimum_size().y - part.get_combined_minimum_size().y
-    var room := get_viewport().get_visible_rect().size.y * (1.0 - _keys_share) - OrientationGuard.top_bar_height() - 2.0 * SCREEN_MARGIN - others
-    part.custom_minimum_size.y = maxf(minf(_low_part_height(), room), _px(40))
-    # Wrapped words that have just come are very high until they are laid out. The sheet and
-    # the container round it grow with them, and do not get smaller again by themselves. An
-    # offset that is set makes the container take its size from its anchors again.
-    var center: Container = sheet.get_parent()
-    center.offset_bottom = 1.0
-    center.offset_bottom = 0.0
-    center.queue_sort()
+    super()
 
 
 # --- the parchment ---

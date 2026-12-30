@@ -2,7 +2,8 @@ extends CanvasLayer
 
 ## What every window over the village does, whatever it looks like: the dark behind it, a
 ## press beside it, Escape, who has the keyboard, and its place on the screen. It draws
-## nothing itself. brown_window.gd is the frame of the brown popups.
+## nothing itself. brown_window.gd is the frame of the brown popups, parchment_window.gd
+## that of the dialogs on parchment.
 ##
 ## A window builds what is on its sheet in _build_contents, opens with _come_up, and tells
 ## main.gd with opened and closed, which holds the village back meanwhile.
@@ -124,9 +125,9 @@ func close() -> void:
     if not visible:
         return
     visible = false
-    # Not on a touch screen: there the focus would raise the keyboard. Nor from under
-    # another window, which may have it now.
-    if not _covered() and is_instance_valid(_typing_in) and _typing_in.is_visible_in_tree() and not OrientationGuard.is_touch():
+    # Not on a touch screen: there the focus would raise the keyboard. Nor while another
+    # window is open: it may have the keyboard, or lie over the field.
+    if _others().is_empty() and is_instance_valid(_typing_in) and _typing_in.is_visible_in_tree() and not OrientationGuard.is_touch():
         _typing_in.grab_focus()
     _typing_in = null
     closed.emit()
@@ -142,11 +143,21 @@ func is_open() -> bool:
     return visible
 
 
+## Is a key that is pressed now meant for this window?
+func _takes_keys() -> bool:
+    return not _covered()
+
+
 ## Another window lies over this one: the keys are for that. Of two on the same layer the
 ## later one in the tree is drawn on top.
 func _covered() -> bool:
-    return get_tree().get_nodes_in_group(MODALS).any(func(other: CanvasLayer) -> bool:
-        return other != self and other.visible and (other.layer > layer or (other.layer == layer and other.is_greater_than(self))))
+    return _others().any(func(other: CanvasLayer) -> bool:
+        return other.layer > layer or (other.layer == layer and other.is_greater_than(self)))
+
+
+## The other windows that are open.
+func _others() -> Array:
+    return get_tree().get_nodes_in_group(MODALS).filter(func(other: CanvasLayer) -> bool: return other != self and other.visible)
 
 
 ## _input, not _unhandled_input: a stall's window under this one closes on Escape
@@ -155,7 +166,7 @@ func _input(event: InputEvent) -> void:
     if not event is InputEventKey or event.keycode != KEY_ESCAPE:
         return
     if event.pressed and not event.echo:
-        _escape_held = visible and not _covered()
+        _escape_held = visible and _takes_keys()
     # The rest of a press that began here stays here, though it closed the window.
     if not _escape_held:
         return
