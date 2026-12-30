@@ -63,7 +63,7 @@ ON CONFLICT (asset_id, state) DO UPDATE
    SET sheet = EXCLUDED.sheet, src_x = EXCLUDED.src_x, src_y = EXCLUDED.src_y, src_w = EXCLUDED.src_w, src_h = EXCLUDED.src_h,
        frame_count = EXCLUDED.frame_count, frame_rate = EXCLUDED.frame_rate;
 
-DELETE FROM asset_state_tag t USING asset_state s, llm1623_state v WHERE s.id = t.state_id AND s.asset_id = v.asset_id;
+DELETE FROM asset_state_tag t USING asset_state s, llm1623_state v WHERE s.id = t.state_id AND s.asset_id = v.asset_id AND s.state = v.state;
 INSERT INTO asset_state_tag (state_id, tag)
 SELECT s.id, unnest(v.tags) FROM llm1623_state v JOIN asset_state s ON s.asset_id = v.asset_id AND s.state = v.state;
 
