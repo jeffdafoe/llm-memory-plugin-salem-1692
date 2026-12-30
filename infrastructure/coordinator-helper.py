@@ -50,7 +50,7 @@ def store(path):
     changes = json.load(sys.stdin)
     with open(path, encoding="utf-8") as f:
         lines = f.read().splitlines()
-    lines = [line for line in lines if line.split(":", 1)[0] not in changes]
+    lines = [line for line in lines if line.split(":", 1)[0].strip("'\" ") not in changes]
     # YAML reads JSON.
     lines += [f"{key}: {json.dumps(value)}" for key, value in changes.items() if value is not None]
     replace_file(path, "\n".join(lines) + "\n", like=path)
@@ -82,35 +82,51 @@ def points_here(name, village):
 
 
 def member(path):
-    """Prints how the engine stands with its coordinator (engine/sim/villagelink/file.go), four lines:
-    the state, the address, the coordinator under which its road signs were set, and the hash of its key."""
+    """Prints how the engine stands with its coordinator (engine/sim/villagelink/file.go): the state,
+    the address, the coordinator under which its road signs were set, and the hash of its key, with |
+    between them. The state is "missing" without a file, and "bad" for one that the engine cannot use."""
     try:
         with open(path, encoding="utf-8") as f:
             m = json.load(f)
+        fields = [m["state"], m.get("address", ""), m.get("signs_of", ""), m.get("key", "")]
+        if any(not isinstance(x, str) or "|" in x or "\n" in x for x in fields):
+            raise ValueError
     except FileNotFoundError:
-        m = {}
-    except ValueError:  # the engine takes it for none, too
-        m = {"state": "unreadable"}
-    key = m.get("key", "")
-    print(m.get("state", "none"), m.get("address", ""), m.get("signs_of", ""), hashlib.sha256(key.encode()).hexdigest() if key else "", sep="\n")
+        fields = ["missing", "", "", ""]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        fields = ["bad", "", "", ""]
+    if fields[3]:
+        fields[3] = hashlib.sha256(fields[3].encode()).hexdigest()
+    print("|".join(fields))
 
 
-def join(path):
-    """Writes that file, so that the engine joins when it starts. stdin is the line that
-    `salem-coordinator invite` and `rekey` print. Run it as the engine's user, while the engine is stopped."""
-    invitation = json.load(sys.stdin)
-    if not re.fullmatch("[0-9a-f]{64}", invitation["key"]):
-        sys.exit("this is no invitation")  # and not a word of it
+def join(path, address, signs_of):
+    """Writes that file, so that the engine joins when it starts. stdin is what `salem-coordinator
+    invite` or `rekey` says; one line of it is the invitation. Run it as the engine's user, while the
+    engine is stopped."""
+    invitations = []
+    for line in sys.stdin:
+        try:
+            found = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(found, dict) and found.get("address") == address and re.fullmatch("[0-9a-f]{64}", str(found.get("key"))):
+            invitations.append(found)
+    if len(invitations) != 1:
+        sys.exit("The coordinator gave no invitation.")  # and not a word of what it said
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    m = {"state": "asking", "address": invitation["address"], "key": invitation["key"], "since": now, "answer_read": True}
+    m = {"state": "asking", "address": address, "key": invitations[0]["key"], "since": now, "answer_read": True}
+    if signs_of:
+        m["signs_of"] = signs_of
     replace_file(path, json.dumps(m) + "\n")
 
 
 def linked(name):
-    """stdin is GET /states of the coordinator. Prints "yes" when a village is connected, or why not."""
+    """stdin is GET /states of the coordinator. Succeeds when a village is connected, or prints why not."""
     state = json.load(sys.stdin).get(name, {})
-    reason = state.get("reason") or {}
-    print("yes" if state.get("connected") else reason.get("message", "it has not come yet"))
+    if not state.get("connected"):
+        print((state.get("reason") or {}).get("message", "it has not come yet"))
+        sys.exit(1)
 
 
 if __name__ == "__main__":

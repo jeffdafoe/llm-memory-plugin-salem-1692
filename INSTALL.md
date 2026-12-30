@@ -89,7 +89,7 @@ It needs a server with a village, and a host name of its own that points to the 
 sudo bash /opt/llm-memory-salem-1692/coordinator.sh
 ```
 
-It asks for the host name, and if the coordinator can also be worked over the web, by the admins of your llm-memory-api. You do not need that: the commands below do the same. It checks the DNS record before it changes anything. Your own village joins by itself, and stands still for some seconds. If it stops with an error, correct what the message says and run it again.
+It asks for the host name, and if the coordinator can also be worked over the web, by the admins of your llm-memory-api. You do not need that: the commands below do the same. It looks up the name from your server before it changes anything; Let's Encrypt then checks it from outside. Your own village joins by itself, and stands still for some seconds. If the script stops with an error, correct what the message says and run it again. It goes on where it stopped. If it says that the village does not run, start that first: `sudo systemctl start salem-engine`.
 
 Give the host name to the other owners. An operator of a village gives it to the village: `POST /api/village/umbilical/coordinator/join` with `{"address": "world.example.com"}`. `GET /api/village/umbilical/coordinator` then shows a code, and the owner tells it to you.
 
@@ -107,7 +107,7 @@ Give the host name to the other owners. An operator of a village gives it to the
 
 Let in only owners whom you trust. **You see much of the other villages:** their names and addresses, their maps, who travels where, and the coins and goods that they carry. All that villages say to each other goes through your server, also what players and villagers say on a visit, and over the web you can have it kept for an hour at a time. Tell the other owners so.
 
-The nightly copies of the databases do not have the one of the coordinator (`salem_coordinator`). If you lose it, run `coordinator.sh` again. The other owners then have to ask once more, and you approve each one.
+The nightly copies of the databases do not have the one of the coordinator (`salem_coordinator`). If you restore an old copy of it, all keys are invalid for your safety: `sudo salem-coordinator approve --all-known` shows the villages that come back, and lets them in with `--yes`. If you lose it, run `coordinator.sh` again. The other owners then have to ask once more, and you approve each one.
 
 ## Later
 

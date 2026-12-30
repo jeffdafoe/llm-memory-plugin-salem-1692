@@ -36,7 +36,7 @@ engine_start() {
     fi
     # It answers when it has loaded the village. 401: this call has no login.
     for _ in $(seq 60); do
-        if [ "$(curl -s -o /dev/null -w '%{http_code}' "$ENGINE/api/village/world" || true)" = 401 ]; then
+        if [ "$(curl -s --noproxy '*' --max-time 10 -o /dev/null -w '%{http_code}' "$ENGINE/api/village/world" || true)" = 401 ]; then
             return 0
         fi
         sleep 1

@@ -21,16 +21,17 @@
         - sites-available
       register: coordinator_site
 
-    - name: Reload nginx without it
-      service:
-        name: nginx
-        state: reloaded
-      when: coordinator_site.changed
-
     - name: Look for its service
       stat:
         path: /etc/systemd/system/salem-coordinator.service
       register: coordinator_service
+
+    # Also when the site was gone already: a run that stopped right after that left nginx with it.
+    - name: Reload nginx without it
+      service:
+        name: nginx
+        state: reloaded
+      when: coordinator_site.changed or coordinator_service.stat.exists
 
     - name: Stop it
       systemd:

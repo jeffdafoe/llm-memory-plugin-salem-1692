@@ -24,11 +24,33 @@ COORDINATOR=http://127.0.0.1:8091
 stop() { echo -e "\n\033[1;31m$1\033[0m" >&2; exit 1; }
 step() { echo -e "\033[1m$1\033[0m"; }
 helper() { /usr/bin/python3 "$HELPER" "$@"; }
+# As the engine's user, because the directory is his. He may not be able to read this checkout, so
+# the program goes along as a text.
+engine_helper() { (cd / && runuser -u "$ENGINE_USER" -- /usr/bin/python3 -c "$(cat "$HELPER")" "$@"); }
 # village_sql and coordinator_sql QUERY [PSQL OPTIONS]: psql does the quoting of :'name' for a
 # script on stdin, not for -c.
 sql() { (cd / && sudo -u postgres psql -X -qtA -F ' ' -v ON_ERROR_STOP=1 -d "$1" "${@:3}" <<< "$2"); }
 village_sql() { sql salem "$@"; }
 coordinator_sql() { sql salem_coordinator "$@"; }
+
+# others: how many villages of other owners have the address of this coordinator.
+others() {
+    if [ "$(village_sql "SELECT count(*) FROM pg_database WHERE datname = 'salem_coordinator'")" = 0 ]; then
+        echo 0
+    else
+        coordinator_sql "SELECT count(*) FROM village WHERE key_hash IS NOT NULL AND NOT own"
+    fi
+}
+
+# kept_name: the host name that the coordinator has, or had until it was switched off.
+kept_name() {
+    local name
+    name="$(helper setting "$SETTINGS" coordinator_server_name)"
+    if [ -z "$name" ] && [ -e /etc/salem-coordinator/env ]; then
+        name="$(sed -n 's|^COORDINATOR_PUBLIC_URL="wss://\(.*\)/link"$|\1|p' /etc/salem-coordinator/env)"
+    fi
+    echo "${name,,}"
+}
 
 # answer QUESTION DEFAULT: the answer is in ANSWER.
 answer() {
@@ -44,25 +66,30 @@ play() {
         ansible-playbook -i inventory/production.yml playbooks/coordinator.yml -e "$1")
 }
 
-# works NAME ADMIN: it is set up like this already, and answers through nginx.
+# ask NAME PATH: the status that nginx on this server gives for a path of the coordinator.
+ask() {
+    curl -sSk --noproxy '*' --max-time 5 -o /dev/null -w '%{http_code}' --resolve "$1:443:127.0.0.1" "https://$1$2" || true
+}
+
+is_active() { [ "$(systemctl is-active "$1" || true)" = active ]; }
+
+# works NAME ADMIN: it is set up like this already, and answers through nginx. Only the coordinator
+# answers 401 at /link.
 works() {
-    local status
-    [ "$(systemctl is-active salem-coordinator || true)" = active ] || return 1
-    [ -e /etc/nginx/sites-enabled/salem-coordinator.conf ] || return 1
-    status="$(curl -sSk --noproxy '*' --max-time 5 -o /dev/null -w '%{http_code}' \
-        --resolve "$1:443:127.0.0.1" "https://$1/api/overview" || true)"
-    [ "$status" = "$([ "$2" = true ] && echo 401 || echo 404)" ]
+    is_active salem-coordinator && [ -e /etc/nginx/sites-enabled/salem-coordinator.conf ] &&
+        [ "$(ask "$1" /link)" = 401 ] &&
+        [ "$(ask "$1" /api/overview)" = "$([ "$2" = true ] && echo 401 || echo 404)" ]
 }
 
 switch_off() {
-    local name others
+    local name count
     name="$(helper setting "$SETTINGS" coordinator_server_name)"
-    if [ -z "$name" ] && [ ! -e /etc/nginx/sites-enabled/salem-coordinator.conf ]; then
+    if [ -z "$name" ] && [ ! -e /etc/nginx/sites-enabled/salem-coordinator.conf ] && ! is_active salem-coordinator; then
         echo "No coordinator is switched on here."
         return
     fi
-    others="$(coordinator_sql "SELECT count(*) FROM village WHERE key_hash IS NOT NULL AND NOT own" 2> /dev/null || echo unknown)"
-    echo "This closes all roads between the villages at ${name:-this coordinator}. Villages of other owners: $others."
+    count="$(others)"
+    echo "This closes all roads between the villages at $(kept_name). Villages of other owners: $count."
     echo "Whoever is on a journey cannot come home until it is on again, or until his own village takes him back after some time."
     answer "Switch it off? (y/n)" n
     case "$ANSWER" in y|Y|yes) ;; *) stop "Nothing is changed." ;; esac
@@ -73,9 +100,23 @@ switch_off() {
     echo "brings it back with all its villages."
 }
 
+# enroll VILLAGE ITS_ADDRESS ADDRESS SIGNS_OF ROW: gives the village a key, and writes it into the
+# file of its engine, which is stopped. ROW is empty when the coordinator does not know it yet.
+enroll() {
+    local invitation
+    set +x # the key must be in no log
+    if [ -z "$5" ]; then
+        invitation="$(salem-coordinator invite "$1" "$2")" || return 1
+    else
+        salem-coordinator address "$1" "$2" > /dev/null || return 1
+        invitation="$(salem-coordinator rekey "$1")" || return 1
+    fi
+    engine_helper join "$MEMBER" "$3" "$4" <<< "$invitation"
+}
+
 set_up() {
-    local village_host village old_name name old_admin admin email state address signs_of key_hash problem
-    local id row its_name its_id its_hash its_address own invitation said answers
+    local village_host village used_name old_name name old_admin admin email state address signs_of key_hash problem
+    local member_was id row its_name its_id its_hash its_address own said answers connected=no
 
     # --- Look, ask and check. Nothing is changed before all of it is right.
     [ "$(engine_state)" = active ] || stop "The village does not run, and it has to join. Start it first: systemctl start salem-engine"
@@ -87,17 +128,19 @@ set_up() {
     [ -n "$id" ] || stop "The village has no id yet. Run deploy.sh first."
 
     old_name="$(helper setting "$SETTINGS" coordinator_server_name)"
+    used_name="$(kept_name)"
     old_admin="$(helper setting "$SETTINGS" coordinator_admin)"
     email="$(helper setting "$SETTINGS" certbot_email)"
 
     echo "The coordinator needs a host name of its own, which points to this server in DNS."
-    answer "Host name of the coordinator (e.g. world.example.com)" "${old_name,,}"
+    answer "Host name of the coordinator (e.g. world.example.com)" "$used_name"
     name="${ANSWER,,}"
     [[ "$name" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]([a-z0-9-]*[a-z0-9])?$ ]] \
         || stop "That is not a host name like world.example.com. Nothing is changed."
     [ "$name" != "${village_host,,}" ] || stop "That is the host name of the village. The coordinator needs another one. Nothing is changed."
-    [ -z "$old_name" ] || [ "$name" = "${old_name,,}" ] \
-        || stop "This coordinator is ${old_name,,}, and every village has that address. It cannot get another name while villages use it. Nothing is changed."
+    if [ -n "$used_name" ] && [ "$name" != "$used_name" ] && [ "$(others)" != 0 ]; then
+        stop "The villages of $(others) other owners have $used_name as the address of this coordinator, so it cannot get another name. Nothing is changed."
+    fi
 
     echo "It can also be worked over the web, at https://$name/api, by the admins of llm-memory-api on this server."
     answer "Switch that on? (y/n)" "$([ "$old_admin" = true ] && echo y || echo n)"
@@ -115,9 +158,10 @@ set_up() {
     problem="$(ip -json address | helper points-here "$name" "$village_host")"
     [ -z "$problem" ] || stop "$problem Nothing is changed."
 
-    { read -r state; read -r address; read -r signs_of; read -r key_hash; } < <(helper member "$MEMBER") || true
-    # Without the file, the setting still knows that there was one.
-    if [ "$state" = none ] && [ ! -e "$MEMBER" ]; then
+    member_was="$(engine_helper member "$MEMBER")" || stop "Nobody can read how $village stands with a coordinator: $MEMBER. Nothing is changed."
+    IFS='|' read -r state address signs_of key_hash <<< "$member_was"
+    # Without a good file, the setting still knows that there was one.
+    if [ "$state" = missing ] || [ "$state" = bad ]; then
         address="$(village_sql "SELECT value FROM setting WHERE key = 'coordinator_address'")"
         signs_of="$address"
     fi
@@ -152,24 +196,22 @@ set_up() {
     if [ -n "$row" ] && [ "$its_name" != "$village" ]; then
         stop "The coordinator runs, but it knows this village as $its_name, and it is called $village now. A village cannot change its name at a coordinator."
     fi
-    if [ -n "$key_hash" ] && [ "$key_hash" = "${its_hash:-}" ] && [ -n "$address" ]; then
+    # In every other state the engine does not try to connect.
+    if [[ "$state" =~ ^(asking|joined)$ ]] && [ "$key_hash" = "${its_hash:-}" ]; then
         step "[2/3] $village belongs to it already."
     else
         step "[2/3] $village joins it. The village stands still for some seconds..."
-        # The invitation has the key: it stays in this variable and goes on over stdin.
-        if [ -z "$row" ]; then
-            invitation="$(salem-coordinator invite "$village" "https://${village_host,,}" | grep '^{"address":')"
-        else
-            salem-coordinator address "$village" "https://${village_host,,}" > /dev/null
-            invitation="$(salem-coordinator rekey "$village" | grep '^{"address":')"
-        fi
         engine_stop || stop "$village has not joined: $ENGINE_FAULT Look at: journalctl -u salem-engine -n 100"
-        # As the engine's user, who cannot read this checkout on every server: so the program
-        # goes along as a text.
-        said=0
-        (cd / && runuser -u "$ENGINE_USER" -- /usr/bin/python3 -c "$(cat "$HELPER")" join "$MEMBER" <<< "$invitation") || said=$?
+        # Until it has stopped, an admin could change this in the game. And a new key ends the old
+        # one, so there is none before all is ready for it.
+        said=
+        if [ "$(engine_helper member "$MEMBER")" != "$member_was" ]; then
+            said="somebody has changed its coordinator meanwhile. Nothing of that is lost."
+        elif ! enroll "$village" "https://${village_host,,}" "wss://$name/link" "$signs_of" "$row"; then
+            said="the message above says why."
+        fi
         engine_start || stop "$ENGINE_FAULT Look at: journalctl -u salem-engine -n 100"
-        [ "$said" = 0 ] || stop "$village has not joined: its file could not be written. It runs as before. Run this again."
+        [ -z "$said" ] || stop "The coordinator runs, and so does $village, which has not joined it: $said Run this again."
     fi
     # Its admins may let other villages in.
     if [ "${own:-f}" != t ]; then
@@ -178,11 +220,13 @@ set_up() {
 
     step "[3/3] Waiting until $village is connected. It saves first, which takes about a minute..."
     for _ in $(seq 100); do
-        said="$(curl -s --max-time 5 "$COORDINATOR/states" | helper linked "$village" 2> /dev/null || echo 'the coordinator does not answer')"
-        [ "$said" != yes ] || break
+        if said="$(curl -s --noproxy '*' --max-time 5 "$COORDINATOR/states" | helper linked "$village" 2> /dev/null)"; then
+            connected=yes
+            break
+        fi
         sleep 2
     done
-    [ "$said" = yes ] || stop "The coordinator runs, and $village is not connected: $said. It goes on trying. See: salem-coordinator list"
+    [ "$connected" = yes ] || stop "The coordinator runs, and $village is not connected: ${said:-the coordinator does not answer}. It goes on trying. See: salem-coordinator list"
 
     echo -e "\n\033[1;32mThe coordinator runs, and $village is connected.\033[0m"
     echo

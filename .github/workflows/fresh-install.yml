@@ -400,9 +400,14 @@ jobs:
                   test "$(web)" = 401
                   sudo grep -qx 'coordinator_admin: true' "$settings"
 
-                  # Another name is refused while villages use this one.
-                  if installer elsewhere.test y > "$RUNNER_TEMP/rename.log" 2>&1; then exit 1; fi
-                  grep -q 'It cannot get another name' "$RUNNER_TEMP/rename.log"
+                  # Another name is refused while a village of another owner has this one, also
+                  # when the coordinator is off.
+                  sudo salem-coordinator invite Lynn https://lynn.example.com > /dev/null
+                  no_other_name() {
+                      if installer elsewhere.test n > "$RUNNER_TEMP/rename.log" 2>&1; then exit 1; fi
+                      grep -q 'so it cannot get another name' "$RUNNER_TEMP/rename.log"
+                  }
+                  no_other_name
 
                   # Off, which must be meant, and on again: the village is still a member.
                   if echo n | sudo bash "$REPO/coordinator.sh" off; then exit 1; fi
@@ -411,10 +416,12 @@ jobs:
                   test "$(systemctl is-active salem-coordinator)" = inactive
                   if sudo grep -r coordinator /etc/nginx; then exit 1; fi
                   sudo cmp "$settings" "$settings.before"
-                  installer "$WORLD" n | tee "$RUNNER_TEMP/again.log"
+                  no_other_name
+                  installer "" n | tee "$RUNNER_TEMP/again.log"
                   grep -q 'Beverly belongs to it already' "$RUNNER_TEMP/again.log"
                   test "$(engine)" = "$running"
                   is_connected
+                  sudo salem-coordinator revoke Lynn
                   before="$(pid)"
                   # It listens for nginx only, and has no key to give away.
                   sudo ss -ltnH 'sport = :8091' | grep -F '127.0.0.1:8091'
