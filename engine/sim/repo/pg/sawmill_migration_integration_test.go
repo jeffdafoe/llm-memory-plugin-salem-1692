@@ -33,6 +33,9 @@ func sawSQL(t *testing.T, way string) string {
 	if goods, isGoods := strings.CutPrefix(way, "goods "); isGoods {
 		file, way = "LLM-1528b-lumber-goods_", goods
 	}
+	if half, isHalf := strings.CutPrefix(way, "half "); isHalf {
+		file, way = "LLM-1669-sawmill-half-piles_", half
+	}
 	b, err := os.ReadFile(filepath.Join(dir, file+way+".sql"))
 	if err != nil {
 		t.Fatal(err)
@@ -42,6 +45,9 @@ func sawSQL(t *testing.T, way string) string {
 
 func mustSaw(t *testing.T, f *integrationFixture, way string) {
 	t.Helper()
+	if way == "goods up" {
+		mustSaw(t, f, "half down") // a fresh database has the stacks' later look (LLM-1669) already
+	}
 	if _, err := f.Pool.Exec(t.Context(), sawSQL(t, way)); err != nil {
 		t.Fatalf("%s: %v", way, err)
 	}
@@ -264,6 +270,7 @@ func TestSawmillGoodsMigration_Integration(t *testing.T) {
 		looks    = `asset_state_tag t JOIN asset_state s ON s.id = t.state_id JOIN asset a ON a.id = s.asset_id WHERE a.category = 'sawmill' AND t.tag LIKE 'stock-%'`
 		logPrice = `item_recipe WHERE output_item = 'log' AND wholesale_price = 2 AND retail_price = 3`
 	)
+	mustSaw(t, f, "half down") // back to the stacks as this file left them
 	check("no sawmill", map[string]int{boards: 0, dear: 0, cheap: 1, sawn: 2, looks: 9, logPrice: 1})
 	// The live village's firewood: made of nothing, and by nobody.
 	if _, err := f.Pool.Exec(t.Context(), `UPDATE item_recipe SET output_qty = 1, rate_qty = 2, inputs = '[]', retail_price = 4 WHERE output_item = 'firewood'`); err != nil {
@@ -308,4 +315,72 @@ func TestSawmillGoodsMigration_Integration(t *testing.T) {
 	mustSaw(t, f, "up")
 	mustSaw(t, f, "goods up")
 	check("up again", map[string]int{boards: 1, dear: 1, looks: 9})
+}
+
+// The stacks' fourth look and their tags by tier (LLM-1669). The migration has run on the
+// fresh database already.
+func TestSawmillHalfPilesMigration_Integration(t *testing.T) {
+	f := newFixture(t)
+	looks := func() string {
+		t.Helper()
+		var s string
+		if err := f.Pool.QueryRow(t.Context(), `SELECT string_agg(a.name || ' ' || s.state || ' ' || s.src_x / s.src_w || ' ' || COALESCE(t.tag, '-'), E'\n' ORDER BY a.name, s.src_x, s.state, t.tag)
+		  FROM asset a JOIN asset_state s ON s.asset_id = a.id LEFT JOIN asset_state_tag t ON t.state_id = s.id WHERE a.category = 'sawmill'`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	want := func(full, low, empty, half string) string {
+		var lines []string
+		for _, k := range [][3]string{{"Board Stack", "board", "8"}, {"Firewood Rick", "firewood", "12"}, {"Log Stack", "log", "6"}} {
+			most := full
+			if most == "" {
+				most = k[2]
+			}
+			for i, look := range [][2]string{{"default", most}, {"low", low}, {"empty", empty}, {"half", half}} {
+				if look[1] != "" {
+					lines = append(lines, fmt.Sprintf("%s %s %d stock-%s-%s", k[0], look[0], i, k[1], look[1]))
+				}
+			}
+		}
+		return strings.Join(lines, "\n")
+	}
+	tiers, numbers := want("full", "low", "empty", "half"), want("", "1", "0", "")
+	if got := looks(); got != tiers {
+		t.Fatalf("fresh:\n%s\nwant:\n%s", got, tiers)
+	}
+	mustSaw(t, f, "half up")
+	if got := looks(); got != tiers {
+		t.Errorf("a second run:\n%s", got)
+	}
+	// A stack that stands half sold when the look goes.
+	if _, err := f.Pool.Exec(t.Context(), `INSERT INTO village_object (id, x, y, placed_by, current_state, display_name, asset_id, entry_policy)
+		SELECT $1, 0, 0, 'test', 'half', '', id, 'open' FROM asset WHERE name = 'Log Stack'`, sawLogs); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		mustSaw(t, f, "half down")
+		if got := looks(); got != numbers {
+			t.Errorf("down:\n%s\nwant:\n%s", got, numbers)
+		}
+	}
+	if n := buryingCount(t, f, `SELECT count(*) FROM village_object WHERE current_state = 'default' AND id = '`+sawLogs+`'`); n != 1 {
+		t.Error("the stack that showed half is not full after the down")
+	}
+	mustSaw(t, f, "half up")
+	if got := looks(); got != tiers {
+		t.Errorf("up again:\n%s", got)
+	}
+	// Without the stacks it does nothing.
+	if _, err := f.Pool.Exec(t.Context(), `DELETE FROM village_object WHERE id = $1`, sawLogs); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Pool.Exec(t.Context(), `DELETE FROM asset WHERE category = 'sawmill'`); err != nil {
+		t.Fatal(err)
+	}
+	mustSaw(t, f, "half up")
+	mustSaw(t, f, "half down")
+	if n := buryingCount(t, f, `SELECT count(*) FROM asset_state WHERE state = 'half' AND sheet LIKE '%sawmill%'`); n != 0 {
+		t.Errorf("%d looks without a sawmill", n)
+	}
 }

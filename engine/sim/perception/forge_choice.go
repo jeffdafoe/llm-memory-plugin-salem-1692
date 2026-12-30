@@ -41,17 +41,6 @@ type ForgeChoiceView struct {
 	Items []ForgeChoiceItem
 }
 
-// StockTier is the engine-computed judgment of how much of a good the producer
-// holds against its carry cap — the fullness axis of the trade scene.
-type StockTier int
-
-const (
-	StockEmpty StockTier = iota // none on hand
-	StockLow                    // at or below a third of cap
-	StockAmple                  // below cap with room for a whole batch
-	StockFull                   // a whole batch wouldn't fit — a start would be rejected
-)
-
 // MovementTier is the engine-computed judgment of the good's recent
 // sell-through (units over restockSalesWindow, measured against the batch
 // size) — the demand axis of the trade scene.
@@ -73,9 +62,9 @@ type ForgeChoiceItem struct {
 	Noun        string
 	itemKind    sim.ItemKind // unexported sort tiebreak
 	BatchQty    int
-	WorkPhrase  string    // humanized cycle work ("an hour and a quarter")
-	Stock       StockTier // measured on UNRESERVED stock (LLM-1252)
-	AllOwed     bool      // some in hand, every one held for a buyer's order: Stock reads Empty
+	WorkPhrase  string        // humanized cycle work ("an hour and a quarter")
+	Stock       sim.StockTier // measured on UNRESERVED stock (LLM-1252)
+	AllOwed     bool          // some in hand, every one held for a buyer's order: Stock reads Empty
 	Movement    MovementTier
 	HasInputs   bool           // the recipe requires inputs at all
 	InputsReady bool           // one batch's inputs are on hand (LLM-257); always true for a listed good — LLM-324 drops input-short ones
@@ -184,7 +173,7 @@ func buildForgeChoice(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 			itemKind:    e.Item,
 			BatchQty:    batchQty,
 			WorkPhrase:  sim.HumanizeWorkDuration(sim.CycleDurationSeconds(recipe)),
-			Stock:       stockTier(sim.UnreservedStock(snap.Orders, actorID, e.Item, actorSnap.Inventory[e.Item]), e.Cap(), batchQty),
+			Stock:       sim.StockTierOf(sim.UnreservedStock(snap.Orders, actorID, e.Item, actorSnap.Inventory[e.Item]), e.Cap(), batchQty),
 			AllOwed:     actorSnap.Inventory[e.Item] > 0 && sim.UnreservedStock(snap.Orders, actorID, e.Item, actorSnap.Inventory[e.Item]) == 0,
 			Movement:    movementTier(soldUnits, batchQty),
 			HasInputs:   len(recipe.Inputs) > 0,
@@ -232,7 +221,7 @@ func buildForgeChoice(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 // under the carry cap AND the inputs must be on hand (the same HasProduceInputs
 // the tool consumes on). makeableRecipe, its third axis, is the caller's
 // recipe-validity check. The cap headroom is computed DIRECTLY (batchFitsCap:
-// uncapped, else onHand+batch <= cap), NOT read off stockTier — stockTier
+// uncapped, else onHand+batch <= cap), NOT read off sim.StockTierOf: that
 // short-circuits to StockEmpty at zero on hand, which would hide a batch larger
 // than the whole cap (batchQty > cap) and wrongly list a good the tool rejects
 // (code_review).
@@ -376,29 +365,6 @@ func missingInputsPhrase(labels []string) string {
 	return strings.Join(clean, " or ")
 }
 
-// stockTier reduces on-hand vs cap to the scene's fullness judgment, used for
-// NARRATION only. Full means a whole batch wouldn't fit from a POSITIVE on-hand;
-// the cue does NOT gate on it — buildForgeChoice computes batchFitsCap directly,
-// because stockTier short-circuits to Empty at zero on hand and would miss a batch
-// larger than the whole cap. A listed good is therefore never Full (the upstream
-// filter dropped it), so the rendered tiers are Empty/Low/Ample. An uncapped good
-// (cap 0) never reads Full — there is no shelf to fill.
-func stockTier(onHand, cap, batchQty int) StockTier {
-	if onHand <= 0 {
-		return StockEmpty
-	}
-	if cap <= 0 {
-		return StockAmple
-	}
-	if onHand+batchQty > cap {
-		return StockFull
-	}
-	if onHand*3 <= cap {
-		return StockLow
-	}
-	return StockAmple
-}
-
 // movementTier reduces window sell-through to the scene's demand judgment,
 // measured in batches — the natural unit of the decision being made.
 func movementTier(soldUnits, batchQty int) MovementTier {
@@ -448,7 +414,7 @@ func tradeGoodScene(it ForgeChoiceItem) string {
 	// the scene (buildForgeChoice drops Full stores, LLM-324), so there is no
 	// "no room for another batch" tier here — a good with no headroom isn't offered.
 	switch it.Stock {
-	case StockEmpty:
+	case sim.StockEmpty:
 		if it.AllOwed {
 			// LLM-1252: the stock in hand is all held for buyers' orders, so the
 			// shelf is bare even though the pack is not.
@@ -456,14 +422,14 @@ func tradeGoodScene(it ForgeChoiceItem) string {
 		} else {
 			s.WriteString("You have no " + noun + " on hand")
 		}
-	case StockLow:
+	case sim.StockLow:
 		if it.Glut {
 			// LLM-1379: the same stock, stated as a fact, not as a want.
 			s.WriteString("You have some " + noun + " on hand")
 		} else {
 			s.WriteString("Your stock of " + noun + " is running low")
 		}
-	case StockAmple:
+	case sim.StockAmple:
 		s.WriteString("You have a fair stock of " + noun)
 	}
 	// The demand beat. A standing village shortage takes the slot (LLM-658): the

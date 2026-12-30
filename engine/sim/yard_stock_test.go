@@ -15,11 +15,11 @@ func heapAsset() *Asset {
 // states come.
 func TestStockStateFollowsWhatTheOwnerHolds(t *testing.T) {
 	for held, want := range map[int]string{0: "empty", 1: "low", 14: "low", 15: "half", 29: "half", 30: "full", 400: "full"} {
-		if got := stockState(heapAsset(), map[ItemKind]int{"apples": held, "cider": 99}); got != want {
+		if got := stockState(heapAsset(), map[ItemKind]int{"apples": held, "cider": 99}, nil); got != want {
 			t.Errorf("%d apples: %q, want %q", held, got, want)
 		}
 	}
-	if got := stockState(&Asset{States: []AssetState{{State: "a", Tags: []string{"stock-", "stock-3", "stock-apples-x", "stock-apples--2", "berries"}}}}, map[ItemKind]int{"apples": 5}); got != "" {
+	if got := stockState(&Asset{States: []AssetState{{State: "a", Tags: []string{"stock-", "stock-3", "stock-apples-x", "stock-apples--2", "berries"}}}}, map[ItemKind]int{"apples": 5}, nil); got != "" {
 		t.Errorf("malformed tags gave the state %q", got)
 	}
 }
@@ -28,6 +28,52 @@ func TestStockTagOfAGoodWithAHyphen(t *testing.T) {
 	got, ok := parseStockTag("stock-red-apples-4", "s")
 	if !ok || got.item != "red-apples" || got.least != 4 {
 		t.Errorf("got %+v %v", got, ok)
+	}
+}
+
+// A stack at the sawmill shows how its owner stands by his own limit: full when no batch
+// fits any more, and for what he buys from two thirds on.
+func TestAStackShowsItsOwnersOwnTier(t *testing.T) {
+	w := NewWorld(Repository{})
+	w.Recipes = map[ItemKind]*ItemRecipe{"board": {OutputQty: 4}, "log": {OutputQty: 1}}
+	w.Assets = map[AssetID]*Asset{}
+	for _, good := range []string{"board", "log"} {
+		w.Assets[AssetID(good)] = &Asset{ID: AssetID(good), States: []AssetState{
+			{State: "default", Tags: []string{"stock-" + good + "-full"}}, {State: "low", Tags: []string{"stock-" + good + "-low"}},
+			{State: "empty", Tags: []string{"stock-" + good + "-empty"}}, {State: "half", Tags: []string{"stock-" + good + "-half"}}}}
+	}
+	sawyer := &Actor{ID: "jotham"}
+	w.Actors = map[ActorID]*Actor{"jotham": sawyer}
+	entry := func(item ItemKind, from RestockSource, most int) RestockEntry {
+		return RestockEntry{Item: item, Source: from, Max: most}
+	}
+	for _, c := range []struct {
+		name  string
+		entry RestockEntry
+		want  map[int]string
+	}{
+		{"made", entry("board", RestockSourceProduce, 20), map[int]string{0: "empty", 1: "low", 6: "low", 7: "half", 16: "half", 17: "default", 30: "default"}},
+		{"a smaller limit", entry("board", RestockSourceProduce, 12), map[int]string{4: "low", 5: "half", 8: "half", 9: "default"}},
+		{"bought", entry("log", RestockSourceBuy, 24), map[int]string{0: "empty", 1: "low", 8: "low", 9: "half", 15: "half", 16: "default", 28: "default"}},
+		{"no limit", entry("log", RestockSourceBuy, 0), map[int]string{0: "empty", 1: "half", 500: "half"}},
+	} {
+		sawyer.RestockPolicy = &RestockPolicy{Restock: []RestockEntry{c.entry}}
+		for held, want := range c.want {
+			sawyer.Inventory = map[ItemKind]int{c.entry.Item: held}
+			stack := &VillageObject{ID: "s", AssetID: AssetID(c.entry.Item), CurrentState: "none", OwnerActorID: "jotham"}
+			if refreshObjectStockState(w, stack); stack.CurrentState != want {
+				t.Errorf("%s, %d held: %q, want %q", c.name, held, stack.CurrentState, want)
+			}
+		}
+	}
+	// Somebody without a trade in it, and nobody at all.
+	sawyer.RestockPolicy, sawyer.Inventory = nil, map[ItemKind]int{"log": 3}
+	kept := &VillageObject{ID: "k", AssetID: "log", CurrentState: "none", OwnerActorID: "jotham"}
+	orphan := &VillageObject{ID: "o", AssetID: "log", CurrentState: "default"}
+	refreshObjectStockState(w, kept)
+	refreshObjectStockState(w, orphan)
+	if kept.CurrentState != "half" || orphan.CurrentState != "empty" {
+		t.Errorf("without a trade %q, without an owner %q", kept.CurrentState, orphan.CurrentState)
 	}
 }
 
