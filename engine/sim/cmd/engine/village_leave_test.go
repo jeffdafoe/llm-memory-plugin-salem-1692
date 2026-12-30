@@ -68,13 +68,14 @@ func (e *connected) goesByTheSign(guest sim.ActorID, home string) {
 	})
 }
 
-// purses is all the coins of the villagers of a village, at home and on the road.
+// purses is all the coins of the villagers of a village, at home and on the road. A traveler from out
+// of town does not count: one can come in the middle of a test, from 15:00 on, with coins of his own.
 func (e *connected) purses() int {
 	return ask(e, func(w *sim.World) (int, error) {
 		n := 0
 		for _, people := range []map[sim.ActorID]*sim.Actor{w.Actors, w.AwayActors} {
 			for _, a := range people {
-				if a.Guest == nil {
+				if a.Guest == nil && a.VisitorState == nil {
 					if n += a.Coins; a.Away != nil {
 						n += a.Away.Coins
 					}
