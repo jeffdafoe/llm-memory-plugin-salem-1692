@@ -97,6 +97,7 @@ const TESTS := [
     "_test_inn_animations",
     "_test_hearth_fire_in_the_room",
     "_test_home_fire_follows_who_is_home",
+    "_test_meeting_house_fire_goes_out",
     "_test_inn_serves_porridge_to_the_bench",
     "_test_room_open_fetches_the_goods_sheet",
     "_test_inn_sale_waits_for_the_goods_sheet",
@@ -4492,6 +4493,49 @@ func _test_hearth_fire_in_the_room() -> void:
     _check("a stir across the room does not", fire._flare, 0.0)
     stirrer.free()
     _world.placed_objects.erase(_sid)
+    building.free()
+    _panel.close()
+    _done()
+
+
+## The Meeting House's fire (LLM-1580) is out while its hearth has no wood, and in a
+## village where it is no hearth: not low as the Tavern's. It is caught when it is fed,
+## and goes out by the clock with nobody telling the client.
+func _test_meeting_house_fire_goes_out() -> void:
+    _clear_people()
+    _panel.close()
+    _panel.open(MEETING)
+    var hearths: Array = _panel._hearths()
+    _check("the Meeting House has one hearth fire", hearths.size(), 1)
+    if hearths.size() != 1:
+        _panel.close()
+        _done()
+        return
+    var fire: HearthFire = hearths[0]
+    _panel._tend_hearths(0.016)
+    _check("nothing known of its hearth: out", [fire.is_out(), fire._alight], [true, 0.0])
+    var building := Node2D.new()
+    _world.placed_objects[MEETING] = building
+    building.set_meta("hearth_lit_until", 0.0)
+    _panel._tend_hearths(0.016)
+    _check("no wood on it: out", fire.is_out(), true)
+    building.set_meta("hearth_lit_until", NOW_HEARTH + 4000.0)
+    _panel._tend_hearths(0.016)
+    _check("fed: it catches", [fire.is_out(), fire._flare > 0.9], [false, true])
+    _world.placed_objects.erase(MEETING)
+    _panel._tend_hearths(0.016)
+    _check("the building off the map a while: as it was", fire.is_out(), false)
+    _world.placed_objects[MEETING] = building
+    var clock: float = _world._engine_clock_unix
+    _world._engine_clock_unix = NOW_HEARTH
+    _world._engine_clock_read_ms = Time.get_ticks_msec()
+    _panel._tend_hearths(0.016)
+    _check("the clock known, wood on it still: burning", fire.is_out(), false)
+    _world._engine_clock_unix = NOW_HEARTH + 4001.0
+    _panel._tend_hearths(0.016)
+    _check("burned down by the clock: out", fire.is_out(), true)
+    _world._engine_clock_unix = clock
+    _world.placed_objects.erase(MEETING)
     building.free()
     _panel.close()
     _done()

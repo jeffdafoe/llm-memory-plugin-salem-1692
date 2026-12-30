@@ -32,7 +32,8 @@ class_name InteriorRooms
 ## `sort_y` they sort like a piece, without one they are part of the wall. One
 ## with `"kind": "fire"` is a hearth fire (HearthFire, LLM-1262): its `frames`
 ## are the fire's layers (back, embers, front), its flames drawn between them
-## by hearth_fire.gdshader and its light on the room; `fps` is not used.
+## by hearth_fire.gdshader and its light on the room; `fps` is not used. In a room
+## with `fire_goes_out` it is out while its hearth has no wood, and not only low.
 ## A room with a window has a `daylight` sheet (LLM-1212): the light in its
 ## panes and on its floor, alone. Its `sheet` is the room at night, and the
 ## window draws the daylight over it as bright as the day outside.
@@ -321,6 +322,7 @@ const ROOMS := {
             # The fire under the right gallery (LLM-1580), fed from the town's wood.
             {"sheet": "res://assets/interiors/meeting_house_fire.png", "frames": 3, "fps": 8.0, "x": 139, "y": 56, "kind": "fire"},
         ],
+        "fire_goes_out": true,
         # The Magistrate's (LLM-1326): his door in the back wall, COURT_DOOR_FRAMES
         # pictures of it side by side from shut to open, its top left at door_at;
         # `opening` its doorway in room px, and `leaf` how far right the door

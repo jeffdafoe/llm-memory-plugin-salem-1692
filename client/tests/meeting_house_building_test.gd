@@ -15,8 +15,8 @@ extends SceneTree
 ##     path from the south opens it as they come, it stays open as they go in
 ##     and shuts; coming out and walking off south opens it and it shuts
 ##     behind them;
-##   - the chimney of its fireplace (LLM-1580) smokes: wood smoke while the fire
-##     burns, the banked fire's wisp when it has no wood.
+##   - the chimney of its fireplace (LLM-1580) smokes while the fire burns, and not
+##     when it has no wood; it stops by itself when the fire has burned down.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/meeting_house_building_test.gd
@@ -165,18 +165,26 @@ func _test_walk_in_opens_it() -> void:
 
 
 ## The chimney of the fireplace (LLM-1580): its smoke leaves at the flue the painter
-## gives, and a fire that burns smokes more than one with no wood on it.
+## gives, while the fire burns. With no wood on it there is none, and none in a village
+## whose Meeting House is no hearth.
 func _test_hearth_chimney() -> void:
-    var every := []
-    for lit_until in [NOW + 3600.0, NOW - 3600.0]:
-        var parts := _setup("default", Time.get_datetime_string_from_unix_time(int(lit_until)) + "Z")
+    for case in [["burning", NOW + 3600.0, true], ["burned down", NOW - 3600.0, false], ["no hearth", 0.0, false]]:
+        var until: float = case[1]
+        var parts := _setup("default", Time.get_datetime_string_from_unix_time(int(until)) + "Z" if until > 0.0 else "")
         var smoke = parts[1].get_node_or_null("HearthSmoke")
-        _check("the chimney smokes", smoke != null, true)
+        _check(case[0] + ": the chimney is there", smoke != null, true)
         if smoke != null:
-            _check("the smoke leaves at the flue", smoke.flue, ChimneySmoke.hearth_flue(HOUSE))
-            every.append(smoke.every)
+            _check(case[0] + ": the flue", smoke.flue, ChimneySmoke.hearth_flue(HOUSE))
+            _check(case[0] + ": smoke", smoke.lit, case[2])
+            if case[2]:
+                # It burns down with nobody telling the client.
+                smoke.clock = func(): return until + 1.0
+                smoke._process(STEP)
+                _check("burned down since: no smoke", smoke.lit, false)
+                smoke.wood_fire(true)
+                _check("fed again: smoke", smoke.lit, true)
         _free(parts[0])
-    _check("wood smoke while the fire burns, a wisp when it is out", every.size() == 2 and every[0] < every[1], true)
+    _check("the Inn keeps its wisp", "cc041321-f924-4204-ad41-0e6688cafb0e" in ChimneySmoke.GOES_OUT, false)
     _done()
 
 

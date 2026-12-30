@@ -3800,7 +3800,8 @@ const CHIMNEY_SMOKE := "ChimneySmoke"
 ## A building with a hearth chimney (ChimneySmoke.HEARTH_FLUES: the Tavern and
 ## the Inn) always smokes (LLM-1631), as its room always shows a fire: wood
 ## smoke while its hearth burns (LLM-1224: until the hearth_lit_until meta on
-## the engine clock), a wisp while it has no wood on it. Before the first world
+## the engine clock), a wisp while it has no wood on it. The Meeting House's fire
+## goes out, and its chimney is bare (ChimneySmoke.GOES_OUT). Before the first world
 ## read gives the clock, a fire with a burn-out time counts as burning.
 func sync_hearth_smoke(container: Node2D) -> void:
     var flue = ChimneySmoke.hearth_flue(str(container.get_meta("asset_id", "")))
@@ -3815,6 +3816,7 @@ func sync_hearth_smoke(container: Node2D) -> void:
         smoke.name = HEARTH_SMOKE
         smoke.z_index = 1       # over whoever walks behind the building
         smoke.flue = flue
+        smoke.banked = not str(container.get_meta("asset_id", "")) in ChimneySmoke.GOES_OUT
         smoke.clock = engine_now_unix
         container.add_child(smoke)
     smoke.out_at = until

@@ -223,6 +223,11 @@ func put_out(out: bool) -> void:
         stoke()
 
 
+## Whether it was ever said if the fire is out (put_out).
+func told() -> bool:
+    return _told
+
+
 ## Whether the fire is out (put_out).
 func is_out() -> bool:
     return _out

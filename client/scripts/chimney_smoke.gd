@@ -294,6 +294,11 @@ static func hearth_flue(asset_id: String):
     return HEARTH_FLUES.get(asset_id, null)
 
 
+## The hearth chimneys whose fire goes out when it has no wood on it (LLM-1580), and
+## with it the smoke. Every other one keeps a banked fire's wisp: somebody lives there.
+const GOES_OUT := ["ff72e4d7-9e03-4405-81ab-1304fbd4549e"]     # the Meeting House
+
+
 ## The flue of a home whose chimney smokes (HOME_FLUES), or null.
 static func home_flue(asset_id: String):
     return HOME_FLUES.get(asset_id, null)
@@ -309,7 +314,7 @@ static func has_flue(asset_id: String) -> bool:
 ## while a villager is home, LLM-1277; the Tavern's and the Inn's while their
 ## hearth has wood on it, LLM-1631), else the banked fire's wisp. Each puff
 ## keeps the look it left with, so a change shows in the new puffs and the old
-## ones rise away.
+## ones rise away. A fire that is not `banked` leaves no wisp: it is out.
 func wood_fire(burning: bool) -> void:
     if burning:
         every = EVERY
@@ -326,8 +331,11 @@ func wood_fire(burning: bool) -> void:
     if burning != _burning:
         _next = 0.0         # the first puff of the new look leaves at once
     _burning = burning
-    light(true)
+    light(burning or banked)
 
+
+## Whether a wood fire with no wood on it is kept banked (GOES_OUT).
+var banked := true
 
 ## Whether a wood fire's chimney is burning (wood_fire); a new one's is.
 var _burning := true
