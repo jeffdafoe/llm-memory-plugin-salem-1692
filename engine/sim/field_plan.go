@@ -107,8 +107,8 @@ type FieldSpec struct {
 type FieldProblem struct {
 	Code string
 	Text string // a sentence for the owner of the village
-	// Tile is where it is, nil when it is no one place.
-	Tile *TilePos
+	// Tiles is where it is, empty when it is no one place.
+	Tiles []TilePos
 }
 
 // Codes of a FieldProblem.
@@ -153,12 +153,15 @@ var (
 	ErrFieldFarmer = errors.New("this villager does not harvest that crop")
 )
 
+// problem adds one. Twenty berry bushes are one problem with twenty tiles.
 func (p *FieldPlan) problem(code, text string, at ...TilePos) {
-	one := FieldProblem{Code: code, Text: text}
-	if len(at) > 0 {
-		one.Tile = &at[0]
+	for i := range p.Problems {
+		if p.Problems[i].Text == text {
+			p.Problems[i].Tiles = append(p.Problems[i].Tiles, at...)
+			return
+		}
 	}
-	p.Problems = append(p.Problems, one)
+	p.Problems = append(p.Problems, FieldProblem{Code: code, Text: text, Tiles: at})
 }
 
 // harvests says if a, who lives in the village, takes item from his fields to sell it.
@@ -277,7 +280,7 @@ func (s *fieldSite) checkInside(p *FieldPlan, inside Area, mine string) {
 	}
 }
 
-// checkGround refuses ground on which nothing is sown. It names each kind once.
+// checkGround refuses ground on which nothing is sown.
 func (s *fieldSite) checkGround(p *FieldPlan, t TilePos) bool {
 	text := ""
 	switch ground, on := s.w.Terrain.At(t.X, t.Y); {
@@ -292,9 +295,7 @@ func (s *fieldSite) checkGround(p *FieldPlan, t TilePos) bool {
 	default:
 		return true
 	}
-	if !slices.ContainsFunc(p.Problems, func(q FieldProblem) bool { return q.Text == text }) {
-		p.problem(fieldGround, text, t)
-	}
+	p.problem(fieldGround, text, t)
 	return false
 }
 
@@ -441,6 +442,7 @@ func (s *fieldSite) gateSpot(p *FieldPlan, line []TilePos, blocked map[TilePos]b
 type villagePlaces struct {
 	names []string
 	tiles [][]TilePos // by place: getting to one of them is enough
+	plant []bool      // by place: it is a plant of a field or an orchard
 	main  []bool      // by place: it belongs to the part of the village where most places are
 }
 
@@ -470,6 +472,7 @@ func (s *fieldSite) village() villagePlaces {
 		}
 		v.names = append(v.names, s.nameOf(obj))
 		v.tiles = append(v.tiles, tiles)
+		v.plant = append(v.plant, isCropAsset(asset))
 	}
 	part := v.mainPart(s.grid, nil)
 	for _, tiles := range v.tiles {
@@ -492,7 +495,8 @@ func (p landPart) has(t TilePos) bool {
 func (p landPart) touches(tiles []TilePos) bool { return slices.ContainsFunc(tiles, p.has) }
 
 // mainPart is the part of grid with the most places. With of, only places count for which it
-// is true. In a village without a place it is the largest part.
+// is true. Plants do not count: a hundred of them behind a fence are more than the houses of
+// the village, and would make the field the village. Without a place it is the largest part.
 //
 // The world waits while this looks at the whole land, so the numbers are in one slice and
 // not in a map: about a millisecond for the start's land.
@@ -524,7 +528,7 @@ func (v villagePlaces) mainPart(grid *WalkGrid, of []bool) landPart {
 	}
 	places := make([]int, len(size))
 	for i, tiles := range v.tiles {
-		if of != nil && !of[i] {
+		if v.plant[i] || of != nil && !of[i] {
 			continue
 		}
 		counted := map[int32]bool{} // a place with tiles in two parts counts for both, once
@@ -864,11 +868,11 @@ func (s *fieldSite) cribSpot(p *FieldPlan, asset *Asset, work *TilePos) *TilePos
 	if top := (TilePos{X: door.X, Y: o.Y}); work != nil && top.Manhattan(*work) < door.Manhattan(*work) {
 		door = top
 	}
-	var way []TilePos // through the gate
+	var way []TilePos // through the gate: the crib stands beside it, and not before it
 	if p.Gate != nil {
 		door = p.Gate.Pos.Tile()
 		for _, t := range footprintTiles(door, s.w.Assets[AssetFenceGate]) {
-			for y := t.Y - 3; y <= t.Y+3; y++ {
+			for y := t.Y - cribReach - 1; y <= t.Y+cribReach+1; y++ {
 				way = append(way, TilePos{X: t.X, Y: y})
 			}
 		}

@@ -121,6 +121,23 @@ func (t *Terrain) Paint(x, y int, rows []string) (*Terrain, int, error) {
 	return painted, changed, nil
 }
 
+// Bare gives the land with bare earth on the given tiles, and says how many were something
+// else. A tile off the land is an error.
+func (t *Terrain) Bare(tiles []TilePos) (*Terrain, int, error) {
+	bare := &Terrain{Area: t.Area, Data: slices.Clone(t.Data)}
+	changed := 0
+	for _, tile := range tiles {
+		if !t.Has(tile.X, tile.Y) {
+			return nil, 0, fmt.Errorf("%w: tile (%d, %d) is not on the land", ErrInvalidPart, tile.X, tile.Y)
+		}
+		if i := t.Index(tile.X, tile.Y); bare.Data[i] != TerrainDirt {
+			bare.Data[i] = TerrainDirt
+			changed++
+		}
+	}
+	return bare, changed, nil
+}
+
 // draw puts written land on a part, which lies on the land. Only for land that nobody has
 // seen yet.
 func (t *Terrain) draw(part Area, rows []string) (changed int, err error) {

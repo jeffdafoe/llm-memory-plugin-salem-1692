@@ -244,6 +244,27 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			EntryPolicy:  string(e.EntryPolicy),
 			AttachedTo:   string(e.AttachedTo),
 		}}, true
+	case *sim.VillageObjectsLaid:
+		dto := objectsCreatedWireDTO{Objects: make([]ObjectDTO, 0, len(e.Objects))}
+		for _, o := range e.Objects {
+			one := ObjectDTO{ID: string(o.ID), AssetID: string(o.AssetID), X: o.Pos.X, Y: o.Pos.Y, CurrentState: o.CurrentState,
+				DisplayName: o.DisplayName, Tags: o.Tags, Owner: string(o.OwnerActorID), PlacedBy: o.PlacedBy, EntryPolicy: string(o.EntryPolicy),
+				LoiterOffsetX: o.LoiterOffsetX, LoiterOffsetY: o.LoiterOffsetY}
+			if o.LoiterOffsetX != nil && o.LoiterOffsetY != nil {
+				one.EffectiveLoiterOffsetX, one.EffectiveLoiterOffsetY = *o.LoiterOffsetX, *o.LoiterOffsetY
+			}
+			if len(o.Refreshes) > 0 {
+				one.Refreshes = refreshRowsToWire(o.Refreshes)
+			}
+			dto.Objects = append(dto.Objects, one)
+		}
+		return WireFrame{Type: "objects_created", Data: dto}, true
+	case *sim.VillageObjectsRemoved:
+		dto := objectsDeletedWireDTO{IDs: make([]string, len(e.ObjectIDs))}
+		for i, id := range e.ObjectIDs {
+			dto.IDs[i] = string(id)
+		}
+		return WireFrame{Type: "objects_deleted", Data: dto}, true
 	case *sim.VillageObjectPromotedToStructure:
 		return WireFrame{Type: "object_promoted_to_structure", Data: objectPromotedToStructureWireDTO{
 			ID: string(e.ObjectID),
@@ -1186,6 +1207,17 @@ type objectCreatedWireDTO struct {
 	PlacedBy     string  `json:"placed_by,omitempty"`
 	EntryPolicy  string  `json:"entry_policy,omitempty"`
 	AttachedTo   string  `json:"attached_to,omitempty"`
+}
+
+// objectsCreatedWireDTO is the objects_created payload: many new objects in one frame, each as
+// in GET /objects (LLM-1635).
+type objectsCreatedWireDTO struct {
+	Objects []ObjectDTO `json:"objects"`
+}
+
+// objectsDeletedWireDTO is the objects_deleted payload.
+type objectsDeletedWireDTO struct {
+	IDs []string `json:"ids"`
 }
 
 // objectPromotedToStructureWireDTO is the object_promoted_to_structure payload —

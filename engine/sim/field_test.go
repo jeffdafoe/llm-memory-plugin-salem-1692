@@ -444,6 +444,17 @@ func TestFieldThatCutsOffADoor(t *testing.T) {
 	}
 }
 
+// The same thing on many tiles is one problem, and names them all.
+func TestFieldProblemsAreOnePerThing(t *testing.T) {
+	f := buildFieldWorld(t)
+	for x := 24; x < 28; x++ {
+		f.place("apple", x, 16)
+	}
+	if p := f.plan(wheatAt(20, 10, 31, 22)); len(p.Problems) != 1 || len(p.Problems[0].Tiles) != 4 {
+		t.Errorf("four apple trees are %+v", p.Problems)
+	}
+}
+
 // Two fields share a side. The first goes, and the fence of the second stays whole.
 func TestFieldsThatShareAFence(t *testing.T) {
 	f := buildFieldWorld(t)
@@ -532,6 +543,18 @@ func TestFenceAFieldThatStands(t *testing.T) {
 	}
 	if got := f.all(); !slices.Equal(got, before) {
 		t.Errorf("after the removal of the fence run\n%s", strings.Join(got, "\n"))
+	}
+	// Many named plants inside do not make the field the village. James Farm is all that is
+	// outside.
+	wheat := f.lay(wheatAt(40, 10, 51, 22))
+	if _, err := f.w.Send(sim.RemoveFieldFence(wheat.FieldID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.w.Send(sim.FenceField(wheat.FieldID, sim.AssetZigzagFence, "tester")); err != nil {
+		t.Errorf("a fence around %d named plants: %v", len(wheat.Plants), err)
+	}
+	if _, err := f.w.Send(sim.RemoveField(wheat.FieldID)); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := f.w.Send(sim.FenceField("nothing", sim.AssetZigzagFence, "tester")); !errors.Is(err, sim.ErrFieldNotFound) {
 		t.Errorf("around nothing: %v", err)

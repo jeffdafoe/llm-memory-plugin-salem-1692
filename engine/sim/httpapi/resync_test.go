@@ -73,6 +73,8 @@ var frameResync = map[string]string{
 	"object_hearth_changed":             "objects.hearth_lit_until",
 	"object_created":                    "objects.id",
 	"object_deleted":                    "objects.id",
+	"objects_created":                   "objects.id",
+	"objects_deleted":                   "objects.id",
 	"object_display_name_changed":       "objects.display_name",
 	"object_loiter_offset_changed":      "objects.loiter_offset_x",
 	"object_sign_changed":               "objects.sign",
