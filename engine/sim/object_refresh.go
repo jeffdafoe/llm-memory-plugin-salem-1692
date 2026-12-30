@@ -168,6 +168,42 @@ func (r *ObjectRefresh) spentStore() bool {
 	return r.RefreshPeriodHours == nil && !r.HasStock()
 }
 
+// IsStore reports a source of goods that never refills by itself, such as the corn crib. What
+// is taken from it is gone until somebody fills it, so it is not picked clean like a bush
+// (HarvestQty). A tree or a crop has a regrow period and is none. Nil-safe.
+func (r *ObjectRefresh) IsStore() bool {
+	return r != nil && r.IsFinite() && r.IsYieldOnly() && r.RefreshPeriodHours == nil
+}
+
+// HarvestQty is how much one harvest takes from row, for somebody with this restock policy
+// and these goods. StartHarvest and the cue at the source both ask it, so nobody is offered a
+// store that he has no room for.
+//
+//   - A source that grows back is picked clean (LLM-87).
+//   - From a store he takes what he still has room for under his forage line (LLM-1654): the
+//     village lives on it for a year. 0 when he has no room. Without a line, or with one that
+//     has no cap, a trip is the limit.
+//   - A source without a count gives one.
+func HarvestQty(row *ObjectRefresh, policy *RestockPolicy, inventory map[ItemKind]int) int {
+	switch {
+	case row == nil || !row.HasStock():
+		return 0
+	case !row.IsFinite():
+		return 1
+	case !row.IsStore():
+		return *row.AvailableQuantity
+	}
+	room := MaxGatherPerTrip
+	good := ItemKind(strings.TrimSpace(string(row.GatherItem)))
+	for _, line := range policy.ForageEntries() {
+		if ItemKind(strings.TrimSpace(string(line.Item))) == good && line.Cap() > 0 {
+			room = line.Cap() - inventory[good]
+			break
+		}
+	}
+	return max(0, min(room, *row.AvailableQuantity))
+}
+
 // MaxRefreshAttributeLen caps a refresh row's attribute name, matching the
 // object_refresh.attribute varchar(32) column in the prod baseline.
 const MaxRefreshAttributeLen = 32

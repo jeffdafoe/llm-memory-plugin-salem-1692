@@ -32,6 +32,18 @@ func init() {
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return cornSnapshot(0), cornFarmerID, nil },
 		},
 		perceptionScenario{
+			name: "farmer_at_his_crib_with_room",
+			summary: "LLM-1654: Moses James stands at his crib with one basket of corn and room for nine more. He is told " +
+				"that he can gather here.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return atTheCrib(1), cornFarmerID, nil },
+		},
+		perceptionScenario{
+			name: "farmer_at_his_crib_with_no_room",
+			summary: "LLM-1654: the same with ten baskets, all he has room for. The crib is not offered to him: gather " +
+				"would refuse, and the corn has to last the year.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return atTheCrib(10), cornFarmerID, nil },
+		},
+		perceptionScenario{
 			name: "miller_out_of_corn",
 			summary: "LLM-1623: Joseph Scott at the Mill has no corn left for cornmeal. The restocking directory sends " +
 				"him to James Farm, where the farmer has some; he may buy it there because he grinds it.",
@@ -44,6 +56,27 @@ func init() {
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return cornSnapshot(400), "john", nil },
 		},
 	)
+}
+
+// atTheCrib is cornSnapshot with the farmer outdoors at his full crib, carrying some corn.
+func atTheCrib(carried int) *sim.Snapshot {
+	snap := cornSnapshot(400)
+	moses := snap.Actors[cornFarmerID]
+	moses.InsideStructureID, moses.Pos = "", sim.TilePos{X: 20, Y: 21}
+	moses.Inventory["corn"] = carried
+	snap.VillageObjects[cornCribID].AssetID = "crib"
+	snap.Assets = map[sim.AssetID]*sim.Asset{"crib": {ID: "crib", Name: "Corn Crib"}}
+	return snap
+}
+
+// The cue at the crib, and with it the gather tool, goes away when he has no room (LLM-1654).
+func TestTheCribIsOfferedOnlyToHimWhoHasRoom(t *testing.T) {
+	for carried, want := range map[int]bool{0: true, 9: true, 10: false, 380: false} {
+		snap := atTheCrib(carried)
+		if _, _, ok := findGatherableCue(snap, cornFarmerID, snap.Actors[cornFarmerID]); ok != want {
+			t.Errorf("with %d baskets the crib is offered: %v, want %v", carried, ok, want)
+		}
+	}
 }
 
 // cornSnapshot is the farm, the crib with stock in it, the Mill, the store and the Tavern at

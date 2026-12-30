@@ -233,6 +233,7 @@ type SourceActivityCompleted struct {
 	Qty            int      // harvest only: units actually gathered
 	Flour          int      // bake only: the flour used up, by the one who began the batch (LLM-1538)
 	SourceDepleted bool     // harvest only: the finite source was emptied (bush picked clean) — drives the "it's bare now" beat (LLM-175)
+	FromStore      bool     // harvest only: taken from a store, which does not grow back (LLM-1654); picks StoreTakeNarration
 	Attribute      NeedKey  // refresh only: the primary need eased
 	SourceName     string   // resolved object display name (both kinds)
 	Continues      bool     // true when a refresh auto-repeat re-arms after this emit
@@ -413,7 +414,8 @@ func startRefreshHere(w *World, actorID ActorID, actor *Actor, only VillageObjec
 //
 // Picks the source CLEAN (LLM-87): the harvest takes ALL ripe units in one go,
 // so the qty argument is ignored. This makes an NPC's eat loop move_to -> gather
-// -> consume rather than a per-berry chain.
+// -> consume rather than a per-berry chain. A store, such as the corn crib, does
+// not grow back, and gives only what the actor has room for (HarvestQty).
 func StartHarvest(actorID ActorID, qty int) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
@@ -456,14 +458,9 @@ func StartHarvest(actorID ActorID, qty int) Command {
 			if row.IsFinite() && *row.AvailableQuantity <= 0 {
 				return nil, fmt.Errorf("StartHarvest: %w", ErrGatherableDepleted)
 			}
-			// LLM-87: gather picks the source CLEAN — one gather takes ALL ripe
-			// units, so an NPC's eat loop is move_to -> gather -> consume rather than
-			// a per-berry chain, and the bush flips to its bare sprite in one go. The
-			// qty argument is ignored. An infinite gatherable source (none today) has
-			// no "all" to take, so it falls back to a single unit.
-			requested := 1
-			if row.IsFinite() {
-				requested = *row.AvailableQuantity
+			requested := HarvestQty(row, actor.RestockPolicy, actor.Inventory)
+			if requested <= 0 {
+				return nil, fmt.Errorf("StartHarvest: %w", ErrNoRoomForMore)
 			}
 			catalogName := ""
 			if a := w.Assets[obj.AssetID]; a != nil {
@@ -805,8 +802,8 @@ func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *
 		// LLM-843: the withered-bush omen. A bush with fruit on it is found withered
 		// on the stem: nothing is picked, and the bush is stripped to regrow as it
 		// would after any picking. Wells and other unlimited sources are never bushes.
-		// Nor is a tree that is being felled.
-		if row.IsFinite() && *row.AvailableQuantity > 0 && !obj.HasTag(TagWell) && kind != LogItemKind &&
+		// Nor is a tree that is being felled, or a store, which would lose a year's corn.
+		if !row.IsStore() && row.IsFinite() && *row.AvailableQuantity > 0 && !obj.HasTag(TagWell) && kind != LogItemKind &&
 			takeArmedOmen(w, OmenWitheredBush, actorID, now) {
 			drawDownStock(row, *row.AvailableQuantity, now)
 			refreshObjectBerryState(w, obj, now)
@@ -846,6 +843,7 @@ func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *
 			Item:           res.Item,
 			Qty:            res.Qty,
 			SourceDepleted: res.SourceDepleted,
+			FromStore:      row.IsStore(),
 			SourceName:     res.SourceName,
 			Continues:      false, // harvest never auto-repeats
 			Omen:           omen,
@@ -1175,6 +1173,24 @@ type SourceActivityCompletedWarrantReason struct {
 func (SourceActivityCompletedWarrantReason) isWarrantReason()           {}
 func (SourceActivityCompletedWarrantReason) Kind() WarrantKind          { return WarrantKindSourceActivityDone }
 func (SourceActivityCompletedWarrantReason) DedupDiscriminator() uint64 { return 0 }
+
+// StoreTakeNarration is the line for goods taken from a store, such as the corn crib
+// (LLM-1654): how much he took, and whether that was the last. It does not say that the store
+// is bare and grows back, as for a bush.
+func StoreTakeNarration(kinds map[ItemKind]*ItemKindDef, item ItemKind, qty int, storeName string, emptied bool) string {
+	if qty <= 0 || item == "" {
+		return ""
+	}
+	from := ""
+	if storeName != "" {
+		from = " from " + WithDefiniteArticle(storeName)
+	}
+	line := fmt.Sprintf("You take %s%s", countGood(kinds, item, qty), from)
+	if emptied {
+		return line + ", and nothing is left in it."
+	}
+	return line + "."
+}
 
 // SourceActivityCompletionNarration returns the felt-language self-perception
 // line for a finished source activity (LLM-69), the SourceActivity sibling of
