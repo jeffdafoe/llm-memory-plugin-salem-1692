@@ -1298,8 +1298,7 @@ type nightColorChangedWireDTO struct {
 }
 
 // agentTicksPausedChangedWireDTO is the agent_ticks_paused_changed payload — the
-// new global LLM-agent pause state (ZBBS-WORK-363), so the config panel's
-// checkbox reflects an admin toggle without waiting for its next poll.
+// new global LLM-agent pause state (ZBBS-WORK-363).
 type agentTicksPausedChangedWireDTO struct {
 	AgentTicksPaused bool `json:"agent_ticks_paused"`
 }

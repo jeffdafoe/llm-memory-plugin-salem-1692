@@ -13,7 +13,7 @@ import (
 // The engine does nothing with the colour itself. It validates and stores it,
 // carries it on the public /world DTO (via the snapshot), and emits
 // NightColorChanged when it is written so connected clients re-tint without a
-// reload — the same shape as the zoom floors (SetZoomSettings).
+// reload.
 
 // NightColorSettingKey is the setting-table key for the night tint.
 const NightColorSettingKey = "world_night_color"

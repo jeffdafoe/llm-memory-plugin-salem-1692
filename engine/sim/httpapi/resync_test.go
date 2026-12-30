@@ -18,21 +18,21 @@ import (
 
 // resyncReads are the reads a connecting client makes.
 var resyncReads = map[string]any{
-	"agents":  AgentDTO{},
-	"objects": ObjectDTO{},
-	"world":   WorldStateDTO{},
-	"assets":  AssetDTO{},
-	"config":  WorldConfigDTO{},
-	"pc_me":   pcMeResponse{},
-	"quotes":  pcQuotesResponse{},
-	"terrain": TerrainDTO{},
+	"agents":   AgentDTO{},
+	"objects":  ObjectDTO{},
+	"world":    WorldStateDTO{},
+	"assets":   AssetDTO{},
+	"settings": SettingsDTO{},
+	"pc_me":    pcMeResponse{},
+	"quotes":   pcQuotesResponse{},
+	"terrain":  TerrainDTO{},
 }
 
 // frameResync says, for every frame the engine sends, which field of which read
 // carries the same state ("read.field"), or "-" for a frame that carries none:
 // something that happened, over as soon as it is shown.
 var frameResync = map[string]string{
-	"agent_ticks_paused_changed":        "config.agent_ticks_paused",
+	"agent_ticks_paused_changed":        "settings.settings",
 	"asset_door_updated":                "assets.door_offset_x",
 	"asset_footprint_updated":           "assets.footprint",
 	"asset_stand_updated":               "assets.stand_offset_x",

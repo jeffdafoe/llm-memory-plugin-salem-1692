@@ -47,9 +47,6 @@ import (
 //     resetSleptTiredness). Tracked as part of the broader NPC sleep
 //     work, not part of the rotation substrate proper.
 //   - WS broadcast on rotation. Hub/WS layer hasn't ported.
-//   - HTTP admin force-rotate endpoint. HTTP layer hasn't ported. The
-//     ApplyDailyRotation command is admin-invokable from any in-process
-//     caller today.
 //
 // Lamplighter / washerwoman / town_crier are NPC-route behaviors that
 // live in the npc_behaviors slice (next slice). This file provides the
@@ -99,20 +96,6 @@ func MostRecentRotationBoundary(now time.Time, h, m int) time.Time {
 		return time.Date(y, mo, d-1, h, m, 0, 0, loc)
 	}
 	return today
-}
-
-// NextRotationBoundary returns the next daily-rotation boundary after now —
-// today's rotation time if it's still ahead, else tomorrow's. The countdown
-// counterpart to MostRecentRotationBoundary, used by the admin config read
-// (GET /api/village/config) for the "next rotation" readout.
-func NextRotationBoundary(now time.Time, h, m int) time.Time {
-	loc := now.Location()
-	y, mo, d := now.Date()
-	today := time.Date(y, mo, d, h, m, 0, 0, loc)
-	if today.After(now) {
-		return today
-	}
-	return time.Date(y, mo, d+1, h, m, 0, 0, loc)
 }
 
 // RotationScope narrows the candidate set for a rotation pass. Tag

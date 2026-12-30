@@ -124,8 +124,8 @@ type WorldStateDTO struct {
 	// re-reads the world at the earlier of the two. Omitted on every other day.
 	VillageUTCOffsetUntil *time.Time `json:"village_utc_offset_until,omitempty"`
 	// Camera zoom floors (min zoom-out) — different for admins vs regular
-	// users. Every client reads its floor from here; the admin config panel
-	// reads+writes them via GET/POST /api/village/config + /admin/zoom-settings.
+	// users. Every client reads its floor from here; the settings window changes
+	// them (admin_settings.go).
 	ZoomMinAdmin   float64 `json:"zoom_min_admin"`
 	ZoomMinRegular float64 `json:"zoom_min_regular"`
 	// NightColor is the night pole of the client's day/night tint, "#RRGGBB"
@@ -146,37 +146,6 @@ type WorldStateDTO struct {
 	MusicAt string `json:"music_at,omitempty"`
 	// MusicBy is who plays it (absent in silence).
 	MusicBy string `json:"music_by,omitempty"`
-}
-
-// WorldConfigDTO is the GET /api/village/config response — the admin-only
-// world-config read surface the config panel renders. Distinct from
-// WorldStateDTO (the public, hot-path world poll) so admin/operator config
-// stays off every client's per-frame fetch. The read is admin-gated
-// (Actor.IsAdmin, resolved on the world goroutine) and runs through the command
-// channel so it reads live w.Settings / w.Environment with no snapshot lag.
-//
-// The "World clock" readout comes from WorldStateDTO.Now on the public /world
-// poll (not duplicated here). Last/NextTransitionAt bracket the day↔night cycle;
-// Last/NextRotationAt bracket the daily asset rotation. DawnTime/DuskTime/
-// RotationTime are the configured HH:MM boundaries (in Timezone). ZoomMin* are
-// echoed so the panel's edit fields prepopulate without a second fetch.
-type WorldConfigDTO struct {
-	Timezone            string    `json:"timezone"`
-	LastTransitionAt    time.Time `json:"last_transition_at"`
-	NextTransitionAt    time.Time `json:"next_transition_at"`
-	NextTransitionPhase string    `json:"next_transition_phase"`
-	DawnTime            string    `json:"dawn_time"`
-	DuskTime            string    `json:"dusk_time"`
-	RotationTime        string    `json:"rotation_time"`
-	LastRotationAt      time.Time `json:"last_rotation_at"`
-	NextRotationAt      time.Time `json:"next_rotation_at"`
-	AgentTicksPaused    bool      `json:"agent_ticks_paused"`
-	ZoomMinAdmin        float64   `json:"zoom_min_admin"`
-	ZoomMinRegular      float64   `json:"zoom_min_regular"`
-	// TownChestCoins is the estate rate's chest (LLM-652): coin the daily
-	// assessment has taken out of resident purses and not yet spent back. Read
-	// side only — the coin sweep needs it to check Σ purses + chest.
-	TownChestCoins int `json:"town_chest_coins"`
 }
 
 // AgentDTO is one actor in the GET /api/village/agents response.

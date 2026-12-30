@@ -32,7 +32,7 @@ type SettingSectionDTO struct {
 	Keys  []string `json:"keys"`
 }
 
-// SettingDTO is one setting. Name, About, Unit, Per, Opposite and Long are as in
+// SettingDTO is one setting. Name, About, Unit, Per, Opposite, Long and Heading are as in
 // sim.SettingAbout, and only the settings of the sections have them.
 type SettingDTO struct {
 	Key      string `json:"key"`
@@ -45,6 +45,7 @@ type SettingDTO struct {
 	Per      int    `json:"per,omitempty"`
 	Opposite bool   `json:"opposite,omitempty"`
 	Long     bool   `json:"long,omitempty"`
+	Heading  string `json:"heading,omitempty"`
 	// Fixed: the window cannot change it.
 	Fixed bool `json:"fixed,omitempty"`
 	// TakesEffect is sim.SettingEffect: "immediately", "on_restart", "never", or "unaudited" when
@@ -70,7 +71,7 @@ func (s *Server) settingDTO(ws *sim.WorldSettings, spec sim.SettingSpec) Setting
 	about := settingAbouts[spec.Key]
 	return SettingDTO{
 		Key: spec.Key, Kind: string(spec.Kind), Value: spec.Read(ws), Default: s.settingDefaults[spec.Key],
-		Name: about.Name, About: about.About, Unit: about.Unit, Per: about.Per, Opposite: about.Opposite, Long: about.Long,
+		Name: about.Name, About: about.About, Unit: about.Unit, Per: about.Per, Opposite: about.Opposite, Long: about.Long, Heading: about.Heading,
 		Fixed: about.Fixed || spec.Effect == sim.SettingEffectNever, TakesEffect: string(spec.Effect),
 	}
 }

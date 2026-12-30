@@ -126,7 +126,7 @@ func buildSettingRegistry() []SettingSpec {
 
 		durationSetting("checkpoint_interval_seconds", SettingEffectOnRestart, func(s *WorldSettings) *time.Duration { return &s.CheckpointInterval }),
 
-		// --- client / operator toggles (live via the admin config panel) ----
+		// --- client / operator toggles (live) ----
 		floatSetting("world_zoom_min_admin", SettingEffectImmediate, func(s *WorldSettings) *float64 { return &s.ZoomMinAdmin }),
 		floatSetting("world_zoom_min_regular", SettingEffectImmediate, func(s *WorldSettings) *float64 { return &s.ZoomMinRegular }),
 		nightColorSetting(),

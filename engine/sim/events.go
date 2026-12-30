@@ -320,8 +320,8 @@ type PhaseApplied struct {
 	ObjectsAffected int
 	// Forced marks an operator-initiated transition (admin force-phase /
 	// umbilical) as opposed to the scheduled dawn/dusk ticker. The client
-	// renders forced transitions with a short tween so the config-panel
-	// buttons visibly respond, while scheduled ones keep the slow
+	// renders forced transitions with a short tween so the buttons of the
+	// settings window visibly respond, while scheduled ones keep the slow
 	// sunset/sunrise pace (LLM-578).
 	Forced bool
 }
@@ -487,8 +487,8 @@ type VillageObjectPromotedToStructure struct {
 
 func (VillageObjectPromotedToStructure) isSimEvent() {}
 
-// ZoomSettingsChanged is emitted by SetZoomSettings when an admin saves new
-// camera zoom floors via the config panel. The hub translates it to the
+// ZoomSettingsChanged is emitted by SettingWritten when a camera zoom floor is
+// written. The hub translates it to the
 // zoom_settings_changed frame so connected clients reload their floor without a
 // restart (client handler: event_client.gd). Only the fields that changed are
 // meaningful, but both are always carried (the post-change values) — the client
@@ -544,10 +544,9 @@ type SnowTierChanged struct {
 
 func (SnowTierChanged) isSimEvent() {}
 
-// AgentTicksPausedChanged is emitted by SetAgentTicksPaused when an admin
-// toggles the global LLM-agent-activity pause from the config panel. The hub
-// translates it to the agent_ticks_paused_changed frame so the config panel's
-// checkbox reflects the new state across connected admins.
+// AgentTicksPausedChanged is emitted by SettingWritten when the global
+// LLM-agent-activity pause is written. The hub translates it to the
+// agent_ticks_paused_changed frame.
 type AgentTicksPausedChanged struct {
 	EventBase
 	Paused bool

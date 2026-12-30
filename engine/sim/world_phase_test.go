@@ -75,35 +75,6 @@ func TestMostRecentBoundary(t *testing.T) {
 	}
 }
 
-// TestNextBoundary covers the inverse — what's coming up.
-func TestNextBoundary(t *testing.T) {
-	loc, _ := time.LoadLocation("America/New_York")
-	dawn := struct{ H, M int }{7, 0}
-	dusk := struct{ H, M int }{19, 0}
-
-	// 10am → next boundary is today's dusk → night.
-	now := time.Date(2026, 5, 12, 10, 0, 0, 0, loc)
-	gotPhase, gotAt := sim.NextBoundary(now, dawn.H, dawn.M, dusk.H, dusk.M)
-	if gotPhase != sim.PhaseNight {
-		t.Errorf("10am next phase: %q, want night", gotPhase)
-	}
-	wantAt := time.Date(2026, 5, 12, 19, 0, 0, 0, loc)
-	if !gotAt.Equal(wantAt) {
-		t.Errorf("10am next at: %v, want %v", gotAt, wantAt)
-	}
-
-	// 9pm → next boundary is tomorrow's dawn → day.
-	now = time.Date(2026, 5, 12, 21, 0, 0, 0, loc)
-	gotPhase, gotAt = sim.NextBoundary(now, dawn.H, dawn.M, dusk.H, dusk.M)
-	if gotPhase != sim.PhaseDay {
-		t.Errorf("9pm next phase: %q, want day", gotPhase)
-	}
-	wantAt = time.Date(2026, 5, 13, 7, 0, 0, 0, loc)
-	if !gotAt.Equal(wantAt) {
-		t.Errorf("9pm next at: %v, want %v", gotAt, wantAt)
-	}
-}
-
 // TestApplyPhaseTransition exercises the command — submit, assert Phase
 // changed, assert LastTransitionAt stamped, assert published snapshot
 // reflects the new phase.

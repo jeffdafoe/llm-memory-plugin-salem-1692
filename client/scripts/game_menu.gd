@@ -14,10 +14,10 @@ signal night_watch_pressed
 signal credits_pressed
 signal coordinator_pressed
 signal edit_toggled(active: bool)
-signal config_pressed
+signal settings_pressed
 signal logout_pressed
 
-## Above the talk panel and the pack (4) and the config panel (5), below the
+## Above the talk panel and the pack (4) and the settings (5), below the
 ## Pay box (30).
 const LAYER := 6
 
@@ -40,7 +40,7 @@ const ICON_VOLUME_X := 0xE1AC
 const ICON_CREDITS := 0xE45F   # scroll-text
 const ICON_SIGNPOST := 0xE540
 const ICON_EDIT := 0xE1F9      # pencil
-const ICON_CONFIG := 0xE154    # settings
+const ICON_SETTINGS := 0xE154    # settings
 const ICON_LOGOUT := 0xE10E    # log-out
 const SEASON_ICONS := {
     "winter": 0xE165,  # snowflake
@@ -86,7 +86,7 @@ var credits_row: Button = null
 var coordinator_row: Button = null
 var coordinator_news: Label = null
 var edit_row: Button = null
-var config_row: Button = null
+var settings_row: Button = null
 var logout_row: Button = null
 
 var _panel: PanelContainer = null
@@ -167,9 +167,9 @@ func _ready() -> void:
     edit_row.visible = false
     _edit_text = edit_row.get_child(0).get_child(1)
     column.add_child(edit_row)
-    config_row = _row(ICON_CONFIG, "Config", config_pressed.emit)
-    config_row.visible = false
-    column.add_child(config_row)
+    settings_row = _row(ICON_SETTINGS, "Village settings", settings_pressed.emit)
+    settings_row.visible = false
+    column.add_child(settings_row)
     # Set apart, so that a tap meant for the row above does not log out.
     var apart := Control.new()
     apart.custom_minimum_size.y = OrientationGuard.text_size(10)
@@ -234,7 +234,7 @@ func _fit() -> void:
     var row_height := ROW_HEIGHT
     if OrientationGuard.is_touch():
         row_height = UPRIGHT_ROW_HEIGHT if upright else TOUCH_ROW_HEIGHT
-    for row in [story_row, attention_row, clothes_row, night_watch_row, sound_row, credits_row, coordinator_row, edit_row, config_row, logout_row]:
+    for row in [story_row, attention_row, clothes_row, night_watch_row, sound_row, credits_row, coordinator_row, edit_row, settings_row, logout_row]:
         row.custom_minimum_size.y = row_height
     mute_button.custom_minimum_size.y = row_height * 0.72
     sound_slider.custom_minimum_size.y = row_height * 0.9
@@ -453,12 +453,17 @@ func set_coordinator(show: bool, news: bool) -> void:
     _shrink.call_deferred()
 
 
-## The editor is desktop-only, so Edit and Config never show on a touch screen.
+## The editor is desktop-only, so Edit never shows on a touch screen.
 func set_admin(admin: bool) -> void:
     edit_row.visible = admin and not OrientationGuard.is_touch()
-    config_row.visible = edit_row.visible
     if not admin:
         _set_editing(false)
+    _shrink.call_deferred()
+
+
+## The settings are for an admin of the village, on a phone too.
+func set_settings_visible(show: bool) -> void:
+    settings_row.visible = show
     _shrink.call_deferred()
 
 

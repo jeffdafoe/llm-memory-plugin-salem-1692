@@ -11,7 +11,8 @@ import (
 // an owner is likely to change. Every other setting is in the window too, by its key alone. To put
 // one more here, add a line to its section. A test checks each line.
 
-// SettingSection is a page of the window.
+// SettingSection is a page of the window. Keep them few and broad: what is new gets a Heading on
+// one of them, and not a page.
 type SettingSection struct {
 	Name     string
 	About    string
@@ -33,6 +34,8 @@ type SettingAbout struct {
 	Long bool
 	// Fixed: the window shows it and does not change it.
 	Fixed bool
+	// Heading stands over this setting and those after it, on a page with several subjects.
+	Heading string
 }
 
 // SettingSections are the pages, in the order of the window.
@@ -45,42 +48,34 @@ var SettingSections = []SettingSection{
 		{Key: "lodging_bedtime_hour", Name: "Bedtime", About: "The hour when NPCs who rent a room go to bed.", Unit: "o'clock (0 to 23)"},
 		{Key: "world_timezone", Name: "Time zone", About: "For example America/New_York."},
 	}},
-	{"The village", "Its name and its pages", []SettingAbout{
-		{Key: VillageNameSettingKey, Name: "Name", About: "It cannot change here: the NPCs' memories have the old one.", Fixed: true},
-		{Key: PrivacyPolicySettingKey, Name: "Privacy policy", About: "Your page /privacy, in markdown. The login screen has a link to it.", Long: true},
-	}},
-	{"NPCs and cost", "How often the NPCs think. More is livelier, and costs more", []SettingAbout{
-		{Key: "huddle_loop_max_turns", Name: "Longest conversation", About: "After so many lines, NPCs who talk with each other come to an end.", Unit: "lines"},
+	{"People", "Those who live here, who visit and who play", []SettingAbout{
+		{Key: "huddle_loop_max_turns", Name: "Longest conversation", About: "After so many lines, NPCs who talk with each other come to an end.", Unit: "lines", Heading: "NPCs, and what they cost"},
 		{Key: "eco_social_gap_seconds", Name: "Pause in small talk, when nobody plays", About: "The least time between two thoughts of an NPC who only talks.", Unit: "seconds"},
 		{Key: "eco_economy_gap_seconds", Name: "Pause in trade, when nobody plays", About: "The same for an NPC who buys, sells or works.", Unit: "seconds"},
 		{Key: "eco_audience_idle_seconds", Name: "A player counts as gone after", About: "So long without a click or a key.", Unit: "minutes", Per: 60},
-	}},
-	{"Visitors", "Who comes to the village from elsewhere", []SettingAbout{
-		{Key: "visitor_max_concurrent", Name: "Passing NPCs at once", About: "Peddlers and other strangers that the engine makes up.", Unit: "NPCs"},
+		{Key: "visitor_max_concurrent", Name: "Passing NPCs at once", About: "Peddlers and other strangers that the engine makes up.", Unit: "NPCs", Heading: "Visitors"},
 		{Key: "guests_max_present", Name: "Guests at once", About: "Players and NPCs from other villages, over the roads.", Unit: "guests"},
 		{Key: "player_journeys_per_day", Name: "Journeys of a player", About: "How often one player can leave for another village in a day.", Unit: "a day"},
+		{Key: "world_zoom_min_regular", Name: "Farthest view of a player", About: "A smaller number shows more of the village.", Heading: "Players"},
+		{Key: "world_zoom_min_admin", Name: "Farthest view of an admin"},
+		{Key: NightWatchPlayersSettingKey, Name: "Who can play the night watch", About: "Account names, with commas between them."},
+		{Key: PrivacyPolicySettingKey, Name: "Privacy policy", About: "Your page /privacy, in markdown. The login screen has a link to it.", Long: true},
 	}},
-	{"Money", "Wages, the rate and rewards", []SettingAbout{
-		{Key: "constable_wage_per_day", Name: "The constable's wage", About: "From the town chest. 0 pays none.", Unit: "coins a day"},
+	{"The village", "Its name, its money and its court", []SettingAbout{
+		{Key: VillageNameSettingKey, Name: "Name", About: "It cannot change here: the NPCs' memories have the old one.", Fixed: true},
+		{Key: "constable_wage_per_day", Name: "The constable's wage", About: "From the town chest. 0 pays none.", Unit: "coins a day", Heading: "Money"},
 		{Key: "estate_rate_pct_per_day", Name: "The rate", About: "What the constable collects from the rich, of the coins above a sum that he leaves them.", Unit: "% a day"},
 		{Key: "public_works_bounty", Name: "Reward for a mended well", About: "The town pays it to the NPC or the player who mends it.", Unit: "coins"},
 		{Key: "lodging_default_weekly_rate", Name: "A room at the inn", About: "The usual price.", Unit: "coins a week"},
+		{Key: "court_live", Name: "A court with people in the room", About: "Off: the Magistrate rules on paper.", Heading: "The court"},
+		{Key: "court_sitting_time", Name: "The court sits at"},
+		{Key: "court_daily_case_limit", Name: "Cases in one day", Unit: "cases"},
 	}},
 	{"Weather and trouble", "Storms, damage and omens", []SettingAbout{
 		{Key: "storm_interval_minutes", Name: "Time between two storms", About: "About so long, while a player is there. A new value counts from the next storm.", Unit: "minutes"},
 		{Key: "storm_duration_minutes", Name: "Length of a storm", Unit: "minutes"},
 		{Key: "well_damage_chance_permille", Name: "A well breaks", About: "The chance in a day, for a well that is much used.", Unit: "%", Per: 10},
 		{Key: "omen_chance_permille", Name: "An omen", About: "The chance in a day that somebody sees one.", Unit: "%", Per: 10},
-	}},
-	{"The court", "The Magistrate and his cases", []SettingAbout{
-		{Key: "court_live", Name: "A court with people in the room", About: "Off: the Magistrate rules on paper."},
-		{Key: "court_sitting_time", Name: "The court sits at"},
-		{Key: "court_daily_case_limit", Name: "Cases in one day", Unit: "cases"},
-	}},
-	{"Players", "What the players can see and do", []SettingAbout{
-		{Key: "world_zoom_min_regular", Name: "Farthest view of a player", About: "A smaller number shows more of the village."},
-		{Key: "world_zoom_min_admin", Name: "Farthest view of an admin"},
-		{Key: NightWatchPlayersSettingKey, Name: "Who can play the night watch", About: "Account names, with commas between them."},
 	}},
 }
 
