@@ -115,9 +115,9 @@ func buildSettingRegistry() []SettingSpec {
 			get: func(s *WorldSettings) string { return s.PrivacyPolicy },
 			set: setPrivacyPolicy,
 		},
-		stringSetting("world_dawn_time", SettingEffectImmediate, func(s *WorldSettings) *string { return &s.DawnTime }),
-		stringSetting("world_dusk_time", SettingEffectImmediate, func(s *WorldSettings) *string { return &s.DuskTime }),
-		stringSetting("world_rotation_time", SettingEffectUnaudited, func(s *WorldSettings) *string { return &s.RotationTime }),
+		timeSetting("world_dawn_time", SettingEffectImmediate, func(s *WorldSettings) *string { return &s.DawnTime }),
+		timeSetting("world_dusk_time", SettingEffectImmediate, func(s *WorldSettings) *string { return &s.DuskTime }),
+		timeSetting("world_rotation_time", SettingEffectUnaudited, func(s *WorldSettings) *string { return &s.RotationTime }),
 		timezoneSetting(),
 		// Every reader goes through VillageMonthDay (World or Snapshot) at the
 		// point of use: the snow and art sweeps on their next pass, the world
@@ -145,8 +145,8 @@ func buildSettingRegistry() []SettingSpec {
 
 		// --- lodging -------------------------------------------------------
 		intSetting("lodging_check_out_hour", SettingEffectUnaudited, func(s *WorldSettings) *int { return &s.LodgingCheckOutHour }),
-		intSetting("lodging_bedtime_hour", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.LodgingBedtimeHour }),
-		intSetting("lodging_default_weekly_rate", SettingEffectUnaudited, func(s *WorldSettings) *int { return &s.LodgingDefaultWeeklyRate }),
+		atMost(23, intSetting("lodging_bedtime_hour", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.LodgingBedtimeHour })),
+		intSetting("lodging_default_weekly_rate", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.LodgingDefaultWeeklyRate }),
 
 		// --- shifts + sleep ------------------------------------------------
 		intSetting("shift_lateness_window_minutes", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.ShiftLatenessWindowMinutes }),
@@ -162,7 +162,6 @@ func buildSettingRegistry() []SettingSpec {
 
 		// --- needs ---------------------------------------------------------
 		intSetting("attribute_tick_amount", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.NeedsTickAmount }),
-		intSetting("tiredness_critical_threshold", SettingEffectUnaudited, func(s *WorldSettings) *int { return &s.TirednessCriticalThreshold }),
 		intSetting("movement_fatigue_per_tile_x100", SettingEffectUnaudited, func(s *WorldSettings) *int { return &s.MovementFatiguePerTileX100 }),
 		intSetting("tiredness_recovery_per_minute_x100", SettingEffectUnaudited, func(s *WorldSettings) *int { return &s.TirednessRecoveryPerMinuteX100 }),
 		intSetting("restock_reorder_pct", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.RestockReorderPct }),
@@ -189,7 +188,7 @@ func buildSettingRegistry() []SettingSpec {
 		intSetting("constable_wage_per_day", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.ConstableWagePerDay }),
 
 		// --- damage events + public works (LLM-654) ---------------------------
-		intSetting("well_damage_chance_permille", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.WellDamageChancePermille }),
+		atMost(1000, intSetting("well_damage_chance_permille", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.WellDamageChancePermille })),
 		intSetting("well_damage_storm_chance_permille", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.WellDamageStormChancePermille }),
 		intSetting("well_damage_use_reference", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.WellDamageUseReference }),
 		intSetting("well_damage_min_gap_hours", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.WellDamageMinGapHours }),
@@ -230,7 +229,7 @@ func buildSettingRegistry() []SettingSpec {
 		intSetting("pc_repair_minor_step_gap_ms", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.PCRepairMinorStepGapMs }),
 
 		// --- omens (LLM-843) -----------------------------------------------
-		intSetting("omen_chance_permille", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.OmenChancePermille }),
+		atMost(1000, intSetting("omen_chance_permille", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.OmenChancePermille })),
 		intSetting("omen_cooldown_days", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.OmenCooldownDays }),
 		intSetting("omen_lapse_hours", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.OmenLapseHours }),
 		intSetting("omen_pc_chance_permille", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.OmenPCChancePermille }),
@@ -317,8 +316,8 @@ func buildSettingRegistry() []SettingSpec {
 
 		// --- atmosphere / weather cascades ---------------------------------
 		durationSetting("atmosphere_refresh_interval_hours", SettingEffectUnaudited, func(s *WorldSettings) *time.Duration { return &s.AtmosphereRefreshInterval }),
-		durationSetting("storm_interval_minutes", SettingEffectUnaudited, func(s *WorldSettings) *time.Duration { return &s.StormInterval }),
-		durationSetting("storm_duration_minutes", SettingEffectUnaudited, func(s *WorldSettings) *time.Duration { return &s.StormDuration }),
+		durationSetting("storm_interval_minutes", SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.StormInterval }),
+		durationSetting("storm_duration_minutes", SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.StormDuration }),
 
 		// --- action log substrate ------------------------------------------
 		durationSetting("action_log_retention_hours", SettingEffectUnaudited, func(s *WorldSettings) *time.Duration { return &s.ActionLogRetention }),
@@ -332,8 +331,6 @@ func buildSettingRegistry() []SettingSpec {
 		intSetting("visitor_merchant_correction_chance_permille", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorMerchantCorrectionChancePermille }),
 		intSetting("visitor_passer_spawn_chance_permille", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorPasserSpawnChancePermille }),
 		intSetting("visitor_max_concurrent", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorMaxConcurrent }),
-		intSetting("visitor_min_stay_minutes", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorMinStayMinutes }),
-		intSetting("visitor_max_stay_minutes", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorMaxStayMinutes }),
 		durationSetting("visitor_tick_interval_seconds", SettingEffectUnaudited, func(s *WorldSettings) *time.Duration { return &s.VisitorTickInterval }),
 		intSetting("visitor_return_min_days", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorReturnMinDays }),
 		intSetting("visitor_return_max_days", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorReturnMaxDays }),
@@ -361,7 +358,7 @@ func buildSettingRegistry() []SettingSpec {
 		intSetting("carter_purse_max", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CarterPurseMax }),
 		intSetting("cider_trader_days", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CiderTraderDays }),
 		// --- the magistrates (LLM-695) -------------------------------------
-		stringSetting("court_sitting_time", SettingEffectImmediate, func(s *WorldSettings) *string { return &s.CourtSittingTime }),
+		timeSetting("court_sitting_time", SettingEffectImmediate, func(s *WorldSettings) *string { return &s.CourtSittingTime }),
 		intSetting("court_daily_case_limit", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CourtDailyCaseLimit }),
 		// LLM-1321: read by courtLive and courtSpans at each use. A court that is
 		// under way keeps the times it started with.

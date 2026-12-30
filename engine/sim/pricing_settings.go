@@ -273,6 +273,10 @@ func ValidateSettingForWorld(w *World, key, raw string) error {
 	switch strings.TrimSpace(key) {
 	case CoordinatorAddressSettingKey:
 		return errCoordinatorAddress
+	case "world_dawn_time", "world_dusk_time":
+		return validateHours(&w.Settings, strings.TrimSpace(key), raw)
+	case "eco_social_gap_seconds", "eco_economy_gap_seconds":
+		return validateEcoGap(&w.Settings, strings.TrimSpace(key), raw)
 	case pricingOverridesSettingKey:
 	default:
 		return nil

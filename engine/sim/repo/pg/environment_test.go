@@ -169,7 +169,6 @@ func TestEnvironmentRepo_Load_HappyPath(t *testing.T) {
 		"hunger_red_threshold":              "18",
 		"thirst_red_threshold":              "12",
 		"tiredness_red_threshold":           "20",
-		"tiredness_critical_threshold":      "22",
 		"movement_fatigue_per_tile_x100":    "12",
 		"reactor_jitter_min_ms":             "1000",
 		"reactor_jitter_max_ms":             "4000",
@@ -227,9 +226,6 @@ func TestEnvironmentRepo_Load_HappyPath(t *testing.T) {
 	if settings.AtmosphereRefreshInterval != 4*time.Hour {
 		t.Errorf("AtmosphereRefreshInterval = %v", settings.AtmosphereRefreshInterval)
 	}
-	if settings.TirednessCriticalThreshold != 22 {
-		t.Errorf("TirednessCriticalThreshold = %d", settings.TirednessCriticalThreshold)
-	}
 	if settings.NeedThresholds.Get("hunger") != 18 {
 		t.Errorf("NeedThresholds[hunger] = %d", settings.NeedThresholds.Get("hunger"))
 	}
@@ -271,10 +267,6 @@ func TestEnvironmentRepo_Load_AllDefaults_WhenSettingsEmpty(t *testing.T) {
 	}
 	if settings.NeedThresholds.Get("hunger") != sim.DefaultHungerRedThreshold {
 		t.Errorf("NeedThresholds[hunger] = %d", settings.NeedThresholds.Get("hunger"))
-	}
-	wantCrit := (sim.NeedMax*sim.DefaultTirednessCriticalThresholdPct + 99) / 100
-	if settings.TirednessCriticalThreshold != wantCrit {
-		t.Errorf("TirednessCriticalThreshold = %d, want %d", settings.TirednessCriticalThreshold, wantCrit)
 	}
 	if settings.ReactorJitterMin != 1*time.Second {
 		t.Errorf("ReactorJitterMin default = %v", settings.ReactorJitterMin)

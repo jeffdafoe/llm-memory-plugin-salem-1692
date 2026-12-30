@@ -27,6 +27,8 @@ import (
 // Every route requires a valid salem-realm session token (auth); an optional
 // event hub (SetEventsHub) adds the authenticated WS /events push channel.
 type Server struct {
+	settingDefaults map[string]string // admin_settings.go
+
 	world            *sim.World
 	auth             Authenticator
 	hub              *Hub
@@ -595,6 +597,8 @@ func (s *Server) Handler() http.Handler {
 	// World-config write routes (ZBBS-WORK-363) — the config panel's saves.
 	// Mutate the runtime-tunable WorldSettings subset; durability rides the
 	// checkpoint, live updates ride the WS hub. See config_handlers.go.
+	mux.HandleFunc("GET /api/village/admin/settings", s.requireAdmin(s.handleAdminSettings)) // LLM-1666
+	mux.HandleFunc("POST /api/village/admin/settings", s.requireAdmin(s.handleAdminSettingSet))
 	mux.HandleFunc("POST /api/village/admin/zoom-settings", s.requireAdmin(s.handleAdminZoomSettings))
 	mux.HandleFunc("POST /api/village/admin/agent-ticks", s.requireAdmin(s.handleAdminAgentTicks))
 	mux.HandleFunc("POST /api/village/admin/force-rotate", s.requireAdmin(s.handleAdminForceRotate))

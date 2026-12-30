@@ -1007,6 +1007,7 @@ func run(rt runtime, stop stopSignals) error {
 			server.SetClientEventStore(rt.ClientEvents)
 		}
 		server.SetVillageLink(rt.VillageLink)
+		server.SetSettingDefaults(pg.DefaultSettings())
 		server.SetTravel(journeys.Hurry, journeys.saveNow)
 		// Enables the operator-gated umbilical routes. Nil when UMBILICAL_ENABLED
 		// is unset → SetTelemetry not called → routes never registered.

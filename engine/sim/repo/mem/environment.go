@@ -37,7 +37,6 @@ func NewEnvironmentRepo() *EnvironmentRepo {
 			ZoomMinRegular:             sim.DefaultZoomMinRegular,
 			NeedsTickAmount:            sim.DefaultNeedsTickAmount,
 			NeedThresholds:             sim.DefaultNeedThresholds(),
-			TirednessCriticalThreshold: (sim.NeedMax*sim.DefaultTirednessCriticalThresholdPct + 99) / 100,
 			MovementFatiguePerTileX100: sim.DefaultMovementFatiguePerTileX100,
 			RestockReorderPct:          sim.DefaultRestockReorderPct,
 			LodgingCheckOutHour:        11,

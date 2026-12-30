@@ -262,6 +262,12 @@ func (r *EnvironmentRepo) loadSettings(ctx context.Context) (map[string]string, 
 	return values, nil
 }
 
+// DefaultSettings is each setting with the value that it has when the table has no row for it.
+func DefaultSettings() map[string]string {
+	s := buildSettings(map[string]string{})
+	return sim.ReadAllSettings(&s)
+}
+
 // buildSettings populates a sim.WorldSettings from the raw kv map.
 // Every field has a default fallback; missing or malformed rows log
 // a warning (via the helper) and use the default.
@@ -313,8 +319,6 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 
 	s.NeedsTickAmount = parseIntSetting(values, "attribute_tick_amount", sim.DefaultNeedsTickAmount)
 	s.NeedThresholds = loadNeedThresholds(values)
-	s.TirednessCriticalThreshold = parseIntSetting(values, "tiredness_critical_threshold",
-		(sim.NeedMax*sim.DefaultTirednessCriticalThresholdPct+99)/100)
 	s.MovementFatiguePerTileX100 = parseIntSetting(values, "movement_fatigue_per_tile_x100", sim.DefaultMovementFatiguePerTileX100)
 	s.TirednessRecoveryPerMinuteX100 = parseIntSetting(values, "tiredness_recovery_per_minute_x100", sim.DefaultTirednessRecoveryPerMinuteX100)
 	s.RestockReorderPct = parseIntSetting(values, "restock_reorder_pct", sim.DefaultRestockReorderPct)
@@ -506,8 +510,6 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	s.VisitorMerchantCorrectionChancePermille = parseIntSetting(values, "visitor_merchant_correction_chance_permille", sim.DefaultVisitorMerchantCorrectionChancePermille)
 	s.VisitorPasserSpawnChancePermille = parseIntSetting(values, "visitor_passer_spawn_chance_permille", sim.DefaultVisitorPasserSpawnChancePermille)
 	s.VisitorMaxConcurrent = parseIntSetting(values, "visitor_max_concurrent", 2)
-	s.VisitorMinStayMinutes = parseIntSetting(values, "visitor_min_stay_minutes", 240)
-	s.VisitorMaxStayMinutes = parseIntSetting(values, "visitor_max_stay_minutes", 1440)
 	s.VisitorTickInterval = parseDurationSetting(values, "visitor_tick_interval_seconds", 60*time.Second)
 	// LLM-372: returner comeback window (wall-clock days).
 	s.VisitorReturnMinDays = parseIntSetting(values, "visitor_return_min_days", sim.DefaultVisitorReturnMinDays)

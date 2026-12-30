@@ -32,11 +32,6 @@ const (
 	DefaultThirstRedThreshold    = 12
 	DefaultTirednessRedThreshold = 16
 
-	// DefaultTirednessCriticalThresholdPct is the % of NeedMax at which
-	// recovery-options perception lifts the on-shift gate that hides
-	// home/inn/tavern from tired NPCs. Percent so it tracks NeedMax.
-	DefaultTirednessCriticalThresholdPct = 90
-
 	// DefaultNeedsTickAmount is the per-hour increment magnitude.
 	DefaultNeedsTickAmount = 1
 
