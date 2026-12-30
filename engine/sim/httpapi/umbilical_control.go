@@ -57,7 +57,12 @@ func auditUmbilical(operator, action, detail string) {
 // the body-size cap + strict trailing-content check the admin routes use. Writes
 // a 400 and returns false on any malformed input.
 func decodeUmbilicalBody(w http.ResponseWriter, r *http.Request, dst any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, maxUmbilicalBodyBytes)
+	return decodeUmbilicalBodyOf(w, r, dst, maxUmbilicalBodyBytes)
+}
+
+// decodeUmbilicalBodyOf is decodeUmbilicalBody for a body that may be larger.
+func decodeUmbilicalBodyOf(w http.ResponseWriter, r *http.Request, dst any, most int64) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, most)
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(dst); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")

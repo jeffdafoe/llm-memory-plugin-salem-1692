@@ -87,7 +87,8 @@ func (s *Server) handleUmbilicalSettingSet(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var req umbilicalSettingSetRequest
-	if !decodeUmbilicalBody(w, r, &req) {
+	// The privacy policy is a whole page. In JSON each byte of it can become six.
+	if !decodeUmbilicalBodyOf(w, r, &req, 6*sim.MaxPrivacyPolicyBytes+1024) {
 		return
 	}
 	if req.Key == "" {

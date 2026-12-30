@@ -295,6 +295,7 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	s.VillageName = parseVillageName(values)
 	s.VillageID = parseVillageID(values)
 	s.CoordinatorAddress = parseStringSetting(values, "coordinator_address", "")
+	s.PrivacyPolicy = parseStringSetting(values, "privacy_policy", "")
 
 	s.AgentTicksPaused = parseBoolSetting(values, "agent_ticks_paused", false)
 

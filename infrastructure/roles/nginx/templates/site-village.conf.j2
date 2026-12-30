@@ -118,6 +118,15 @@ server {
         proxy_set_header Authorization $http_authorization;
     }
 
+    # The privacy policy (LLM-1036). The engine makes the page, for everybody.
+    location = /privacy {
+        limit_req zone=village_api burst=200 nodelay;
+
+        proxy_pass http://127.0.0.1:{{ engine_port }};
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
     # Tilesets — persistent directory for all sprite sheets (purchased and free).
     # Revalidated on every load like the build files (ETag → 304): with no
     # Cache-Control a browser keeps a sheet by heuristic for hours, so art

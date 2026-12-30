@@ -110,6 +110,11 @@ func buildSettingRegistry() []SettingSpec {
 		// visitor.go's worldDawnDuskMinutes, npc_sleep.go's lodger window), so
 		// a change lands on the next read. These two were previously reachable
 		// only by hand-editing the setting table over SSH.
+		{ // LLM-1036: the page /privacy reads it from the snapshot at each request
+			Key: PrivacyPolicySettingKey, Kind: SettingKindString, Effect: SettingEffectImmediate, Persist: true,
+			get: func(s *WorldSettings) string { return s.PrivacyPolicy },
+			set: setPrivacyPolicy,
+		},
 		stringSetting("world_dawn_time", SettingEffectImmediate, func(s *WorldSettings) *string { return &s.DawnTime }),
 		stringSetting("world_dusk_time", SettingEffectImmediate, func(s *WorldSettings) *string { return &s.DuskTime }),
 		stringSetting("world_rotation_time", SettingEffectUnaudited, func(s *WorldSettings) *string { return &s.RotationTime }),

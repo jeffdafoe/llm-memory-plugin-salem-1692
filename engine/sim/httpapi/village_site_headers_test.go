@@ -28,6 +28,7 @@ func TestVillageSiteSecurityHeaders(t *testing.T) {
 		"/index.js":                  false,
 		"/index.wasm":                false,
 		"/tilesets/none.png":         false,
+		"/privacy":                   false, // the engine adds its own
 		"/llm/none":                  false,
 		"/llm/admin/login":           false,
 		"/api/village/world":         false,
