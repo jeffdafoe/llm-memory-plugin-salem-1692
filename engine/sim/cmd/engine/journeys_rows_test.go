@@ -766,7 +766,7 @@ var journeyRows = []struct {
 		j.settle()
 		j.has(50, journeyBought)
 	}},
-	{"X12 he is called home and walks to the road", func(j *journeyTest) {
+	{"X12 he is called home and goes by the sign", func(j *journeyTest) {
 		j.comes()
 		far := j.beverly.person(johnEllis).Pos
 		j.beverly.must(sim.SetActorPosition(j.guest, far, j.now.UTC()))
@@ -775,6 +775,8 @@ var journeyRows = []struct {
 		}
 		j.settle()
 		j.is("away", "here")
+		began := j.now
+		j.beverly.must(sim.MoveToDestination(j.guest, "the road home", nil, sim.RememberedPlaces{}, j.now.UTC()))
 		for range 3000 {
 			j.now = j.now.Add(sim.LocomotionTickInterval)
 			j.beverly.must(sim.EvaluateLocomotion(j.now.UTC()))
@@ -784,13 +786,16 @@ var journeyRows = []struct {
 			}
 		}
 		sign := j.beverly.w.SignTo(j.salem.id, far).Pos.Tile()
-		if a := j.beverly.w.AwayActors[j.guest]; a == nil || a.Pos.Chebyshev(sign) > 2 {
-			j.t.Errorf("he did not go to the sign: %q", j.atHost())
+		if a := j.beverly.w.AwayActors[j.guest]; a == nil || a.Pos.Chebyshev(sign) > 2 || j.now.Sub(began) >= 5*time.Minute {
+			j.t.Errorf("he did not go by the sign before the fog closed: %q after %s", j.atHost(), j.now.Sub(began))
 		}
 		j.settle()
 		j.is("home", "left, settled")
+		if n := j.salem.person(johnEllis).Notices; len(n) != 0 {
+			j.t.Errorf("he reads of a fog: %+v", n)
+		}
 	}},
-	{"X12b he is called home and cannot walk", func(j *journeyTest) {
+	{"X12b he is called home and stays where he is", func(j *journeyTest) {
 		j.comes()
 		j.beverly.must(sim.SetActorPosition(j.guest, j.beverly.person(johnEllis).Pos, j.now.UTC()))
 		j.callsHome()
@@ -1070,8 +1075,16 @@ func randomJourneys(j *journeyTest, seed uint64) {
 		j.check()
 	}
 	j.roads(true)
+	leaves := []*roadside{nil, j.salem, j.beverly}[seed%3] // it calls everybody home by itself (LLM-1638)
+	if leaves != nil {
+		j.each(func() { j.overdue = j.overdue || j.differs() }) // one who has no lease is home at once
+		leaves.leavesItsCoordinator()
+	}
 	for range 40 {
 		j.each(func() {
+			if leaves == j.salem {
+				return
+			}
 			if differs := j.differs(); j.atHome() == "away" && !j.callsHome() && differs {
 				j.overdue = true
 			}
@@ -1086,6 +1099,9 @@ func randomJourneys(j *journeyTest, seed uint64) {
 			j.t.Fatalf("seed %d: at the end %s is %q at home and %q in Beverly. %v", seed, j.traveler().DisplayName, j.atHome(), j.atHost(), counts)
 		}
 	})
+	if leaves != nil && !leaves.leaving.done {
+		j.t.Errorf("seed %d: %s does not know that everybody is home", seed, leaves.name)
+	}
 	if !j.overdue {
 		j.nothingLost()
 	}

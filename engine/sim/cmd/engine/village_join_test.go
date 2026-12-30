@@ -186,7 +186,7 @@ func TestAVillageJoinsByItsAddress(t *testing.T) {
 	if err := beverly.link.Leave(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if m := beverly.link.Membership(); m.State != villagelink.None || setting() != "" {
+	if m := state(villagelink.None); m.Unconfirmed != "" || setting() != "" {
 		t.Errorf("after it left: %+v, and the setting is %q", m, setting())
 	}
 	if why := ask(beverly, func(w *sim.World) (error, error) { return w.JourneyTo(salem.id), nil }); why == nil {
@@ -195,7 +195,7 @@ func TestAVillageJoinsByItsAddress(t *testing.T) {
 	if leads := ask(beverly, func(w *sim.World) (int, error) { return len(w.VillageObjects[signOfBeverly].LeadsTo), nil }); leads != 1 {
 		t.Error("the sign is gone")
 	}
-	salem.untilState(beverly.id, sim.ConnectionOffline)
+	salem.untilState(beverly.id, sim.ConnectionShut) // it is in the list no more
 	beverly.answers()
 }
 

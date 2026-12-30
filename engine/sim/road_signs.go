@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -91,6 +90,8 @@ func (w *World) JourneyTo(villageID string) error {
 		return ErrNoRoadSign
 	}
 	switch {
+	case w.leaving.on, w.isOldSign(villageID):
+		return ErrRoadImpassable
 	case w.roadTo(w.neighbors.now.Load(), villageID).open:
 		return nil
 	case w.KnownVillages[villageID].NoRoad:
@@ -324,14 +325,18 @@ func SetRoadSign(id VillageObjectID, villageIDs []string, move bool, now time.Ti
 		}
 		// All is checked, and from here on nothing is refused.
 		for _, village := range leads {
-			if _, known := w.KnownVillages[village]; !known {
-				next := maps.Clone(w.KnownVillages) // the snapshots share the map
-				if next == nil {
-					next = map[string]KnownVillage{}
-				}
-				next[village] = KnownVillage{Name: list[village].Name, NoRoad: true}
-				w.KnownVillages = next
+			known, ok := w.KnownVillages[village]
+			switch {
+			case !ok:
+				known = KnownVillage{Name: list[village].Name, NoRoad: true}
+			case w.isOldSign(village) && len(w.signsTo(village)) == 0:
+				// The owner chooses it anew, out of the list of the coordinator that there is now.
+				known.Name = cmp.Or(list[village].Name, known.Name)
+			default: // an old sign that is set once more, or moved, is still an old one
+				continue
 			}
+			known.Coordinator = w.Settings.CoordinatorAddress
+			w.setKnownVillage(village, known)
 		}
 		out := SetRoadSignResult{ID: id, LeadsTo: slices.Clone(leads)}
 		for _, other := range others {

@@ -442,8 +442,18 @@ jobs:
                   no_umbilical
 
                   # The village leaves, and asks. The coordinator looks whether it is at its address.
+                  has_left() { test "$(of state)" = none; }
                   test "$(village /leave --data '{}')" = 200
-                  test "$(of state)" = none
+                  wait_for 60 has_left
+                  sudo salem-coordinator list | tee /dev/stderr | grep -E '^Beverly +none '
+                  sudo salem-coordinator history | grep -E 'the village Beverly .*left'
+                  # While it leaves, the installer keeps its hands off it. Nobody travels here, so
+                  # that state is over at once, and the file is put there by hand.
+                  sudo cp -p "$file" "$RUNNER_TEMP/left.json"
+                  echo "{\"state\":\"leaving\",\"address\":\"wss://$WORLD/link\",\"since\":\"2026-12-30T12:00:00Z\",\"answer_read\":true}" | sudo tee "$file" > /dev/null
+                  if installer "" n > "$RUNNER_TEMP/leaving.log" 2>&1; then exit 1; fi
+                  grep -F 'Beverly is just leaving its coordinator' "$RUNNER_TEMP/leaving.log"
+                  sudo cp -p "$RUNNER_TEMP/left.json" "$file"
                   test "$(village /join --data "{\"address\":\"$WORLD\"}")" = 200
                   test "$(of state)" = asking
                   wait_for 180 has_code
@@ -590,9 +600,11 @@ jobs:
                   # All roads are held shut for 15 minutes then, which it reads.
                   wait_for 60 says salem-engine 'restored: '
 
-                  # It leaves, and nothing of the key stays.
+                  # It leaves, and nothing of the key stays. The coordinator does not let it in now, so
+                  # nobody confirms it.
                   test "$(village /leave --data '{}')" = 200
-                  test "$(of state)" = none
+                  wait_for 90 has_left
+                  of message | grep -F 'has not confirmed that this village has left'
                   sudo cat "$file" | tee /dev/stderr | grep -v '"key"' | grep -F '"state":"none"'
 
                   # Without its switch, a deploy takes the umbilical away.

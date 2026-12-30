@@ -44,39 +44,56 @@ func TestTheInstallersFile(t *testing.T) {
 	const address = "wss://world.example.com/link"
 	dir, key := t.TempDir(), wire.NewKey()
 	path := filepath.Join(dir, fileName)
-	if got := installer(t, "", "member", path); got != "missing|||\n" {
+	if got := installer(t, "", "member", path); got != "missing||\n" {
 		t.Errorf("without a file: %q", got)
 	}
 	if err := os.WriteFile(path, []byte(`{"state":`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := installer(t, "", "member", path); got != "bad|||\n" {
+	if got := installer(t, "", "member", path); got != "bad||\n" {
 		t.Errorf("a bad file: %q", got)
 	}
 	// As the command prints it, with an invitation of somebody else that is no invitation here.
 	said := "The village joins with this key.\n\n{\"address\":\"wss://other.example.com/link\",\"key\":\"" + wire.NewKey() + "\"}\n" +
 		"{\"address\":\"" + address + "\",\"key\":\"" + key + "\"}\n\nDone. The coordinator works with it now.\n"
-	installer(t, said, "join", path, address, address)
+	installer(t, said, "join", path, address)
 	m, err := readFile(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.State != Asking || m.Address != address || m.Key.text() != key || m.Since.IsZero() || !m.AnswerRead || m.SignsOf != address {
+	if m.State != Asking || m.Address != address || m.Key.text() != key || m.Since.IsZero() || !m.AnswerRead {
 		t.Errorf("%+v", m)
 	}
 	if left, _ := filepath.Glob(path + "-*"); len(left) != 0 {
 		t.Errorf("it leaves %v", left)
 	}
 
-	// And what the engine writes, the script reads.
-	m.State = Joined
-	if err := writeFile(dir, m); err != nil {
+	// And what the engine writes, the script reads. In the state leaving it stops, also when the key
+	// is gone already.
+	hash, _ := wire.HashKey(key)
+	withKey := address + "|" + hex.EncodeToString(hash) + "\n"
+	for _, c := range []struct {
+		state State
+		key   Key
+		want  string
+	}{{Joined, m.Key, "joined|" + withKey}, {Leaving, m.Key, "leaving|" + withKey}, {Leaving, Key{}, "leaving|" + address + "|\n"}} {
+		m.State, m.Key = c.state, c.key
+		if err := writeFile(dir, m); err != nil {
+			t.Fatal(err)
+		}
+		if got := installer(t, "", "member", path); got != c.want {
+			t.Errorf("got  %q\nwant %q", got, c.want)
+		}
+	}
+	if err := writeFile(dir, membership{State: None, Unconfirmed: address}); err != nil {
 		t.Fatal(err)
 	}
-	hash, _ := wire.HashKey(key)
-	want := "joined|" + address + "|" + address + "|" + hex.EncodeToString(hash) + "\n"
-	if got := installer(t, "", "member", path); got != want {
-		t.Errorf("got  %q\nwant %q", got, want)
+	if got := installer(t, "", "member", path); got != "none||\n" {
+		t.Errorf("after it has left: %q", got)
+	}
+	script, err := os.ReadFile(filepath.Join("..", "..", "..", "coordinator.sh"))
+	if err != nil || !strings.Contains(string(script), `[ "$state" = `+string(Leaving)+` ]`) {
+		t.Errorf("coordinator.sh does not know the state %q: %v", Leaving, err)
 	}
 }
 

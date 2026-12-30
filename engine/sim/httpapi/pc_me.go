@@ -304,6 +304,10 @@ func (s *Server) handlePCMe(w http.ResponseWriter, r *http.Request) {
 	resp.X, resp.Y = pc.Pos.X, pc.Pos.Y
 	if pc.Guest != nil {
 		resp.Guest = s.guestDTO(pc.Guest)
+		if fog, called := snap.GuestFogs[pcID]; called {
+			called := fogDTO(fog)
+			resp.Guest.Called = &called
+		}
 	}
 	resp.Coins = pc.Coins
 

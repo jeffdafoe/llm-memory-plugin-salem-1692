@@ -202,16 +202,18 @@ func TestTheFile(t *testing.T) {
 	must(t, err)
 	since := time.Date(2026, 12, 30, 14, 2, 11, 0, time.UTC)
 	for _, m := range []membership{
-		{State: None, Since: since, AnswerRead: true, SignsOf: address},
+		{State: None, Since: since, Unconfirmed: address},
 		{State: Asking, Address: address, Key: k, Since: since, AnswerRead: true},
-		{State: Joined, Address: address, Key: k, Since: since, SignsOf: address},
+		{State: Joined, Address: address, Key: k, Since: since},
+		{State: Leaving, Address: address, Key: k, Since: since, AnswerRead: true},
+		{State: Leaving, Address: address, Since: since, AnswerRead: true}, // its key had been ended
 		{State: Declined, Address: address, Since: since},
 		{State: Unanswered, Address: address, Key: k, Since: since},
 	} {
 		dir := t.TempDir()
 		must(t, writeFile(dir, m))
 		got, err := readFile(dir)
-		if err != nil || got.State != m.State || got.Address != m.Address || got.Key.text() != m.Key.text() || !got.Since.Equal(m.Since) || got.AnswerRead != m.AnswerRead || got.SignsOf != m.SignsOf {
+		if err != nil || got.State != m.State || got.Address != m.Address || got.Key.text() != m.Key.text() || !got.Since.Equal(m.Since) || got.AnswerRead != m.AnswerRead || got.Unconfirmed != m.Unconfirmed {
 			t.Errorf("%s: %+v, %v", m.State, got, err)
 		}
 		files, _ := os.ReadDir(dir)
@@ -224,7 +226,7 @@ func TestTheFile(t *testing.T) {
 	// C4: a file that cannot be used is kept, and the log has nothing of it.
 	for what, text := range map[string]string{
 		"no JSON": key, "half": `{"state":"joined","address":"` + address + `","key":"` + key, "nothing": "", "another state": `{"state":"x","key":"` + key + `"}`,
-		"a bad key": `{"state":"joined","address":"` + address + `","key":"` + key[:60] + `"}`, "no key": `{"state":"asking","address":"` + address + `"}`,
+		"a bad key": `{"state":"joined","address":"` + address + `","key":"` + key[:60] + `"}`, "leaving with a bad key": `{"state":"leaving","address":"` + address + `","key":"` + key[:60] + `"}`, "no key": `{"state":"asking","address":"` + address + `"}`,
 		"a bad address": `{"state":"joined","address":"ws://world.example.com/link","key":"` + key + `"}`, "an address without a state": `{"state":"none","address":"` + address + `"}`,
 	} {
 		for setting, want := range map[string]State{"": None, address: Lost, "no address": None} {
@@ -316,7 +318,10 @@ func TestTheSettingIsToldAgain(t *testing.T) {
 	l, _ := quick(salemIn(t.TempDir()))
 	told := make(chan string, 10)
 	fails := true
-	l.OnAddress(func(_ context.Context, address string) error {
+	l.OnChange(func(_ context.Context, address string, _ bool) error {
+		if n, _ := o.came(); n > 0 { // S4: or an old sign could become a wish there
+			t.Error("it asks before the world knows the coordinator")
+		}
 		if fails {
 			fails = false
 			return context.DeadlineExceeded
@@ -344,7 +349,10 @@ func TestAVillageAsksAndIsApproved(t *testing.T) {
 	var settings []string
 	begin := func() (*Link, func()) {
 		l, _ := quick(salemIn(dir))
-		l.OnAddress(func(_ context.Context, address string) error { settings = append(settings, address); return nil })
+		l.OnChange(func(_ context.Context, address string, _ bool) error {
+			settings = append(settings, address)
+			return nil
+		})
 		return l, start(t, l)
 	}
 	l, stop := begin()
@@ -381,7 +389,7 @@ func TestAVillageAsksAndIsApproved(t *testing.T) {
 	if m = l.Membership(); m.Code != "" || m.AnswerRead {
 		t.Errorf("approved: %+v", m)
 	}
-	if f := onDisk(t, dir); f.State != Joined || f.SignsOf != o.url || f.AnswerRead {
+	if f := onDisk(t, dir); f.State != Joined || f.AnswerRead {
 		t.Errorf("the file: %+v", f)
 	}
 	must(t, l.Seen(t.Context()))
@@ -518,32 +526,28 @@ func TestWhoCannotJoin(t *testing.T) {
 	logged(t)
 	const here, there = "wss://world.example.com/link", "wss://other.example.com/link"
 	k, _ := NewKey(key)
-	signs := func() ([]string, bool) { return []string{beverly}, true }
 	for what, tc := range map[string]struct {
 		file    *membership
 		change  func(*Config)
-		signs   func() ([]string, bool)
 		address string
 		key     Key
 		want    error
 	}{
-		"nothing stands against it":        {address: here},
-		"no place":                         {change: func(c *Config) { c.StateDir = "" }, address: here, want: ErrNoPlace},
-		"no id":                            {change: func(c *Config) { c.VillageID = "" }, address: here, want: ErrNoID},
-		"no address of its own":            {change: func(c *Config) { c.VillageAddress = "" }, address: here, want: ErrNoAddress},
-		"no address, but an invitation":    {change: func(c *Config) { c.VillageAddress = "" }, address: here, key: k},
-		"joined":                           {file: &membership{State: Joined, Address: here, Key: k}, address: here, want: ErrNotNow},
-		"joined elsewhere, invited":        {file: &membership{State: Joined, Address: here, Key: k}, address: there, key: k, want: ErrNotNow},
-		"joined, with a new key":           {file: &membership{State: Joined, Address: here, Key: k}, address: here, key: k},
-		"refused, another one":             {file: &membership{State: Declined, Address: here}, address: there, want: ErrLeaveFirst{"world.example.com"}},
-		"refused, now invited":             {file: &membership{State: Declined, Address: here, Since: time.Now()}, address: here, key: k},
-		"lost, the same one":               {change: func(c *Config) { c.Setting = here }, signs: signs, address: here},
-		"lost, another one":                {change: func(c *Config) { c.Setting = here }, address: there, want: ErrLeaveFirst{"world.example.com"}},
-		"left, with signs, another one":    {file: &membership{State: None, SignsOf: here}, signs: signs, address: there, want: ErrOldSigns{"world.example.com"}},
-		"left, with signs, the same one":   {file: &membership{State: None, SignsOf: here}, signs: signs, address: here},
-		"left, without signs, another one": {file: &membership{State: None, SignsOf: here}, address: there},
-		"signs of nobody knows where":      {signs: signs, address: here, want: ErrOldSigns{}},
-		"nobody knows if there are signs":  {signs: func() ([]string, bool) { return nil, false }, address: here, want: ErrOldSigns{}},
+		"nothing stands against it":     {address: here},
+		"no place":                      {change: func(c *Config) { c.StateDir = "" }, address: here, want: ErrNoPlace},
+		"no id":                         {change: func(c *Config) { c.VillageID = "" }, address: here, want: ErrNoID},
+		"no address of its own":         {change: func(c *Config) { c.VillageAddress = "" }, address: here, want: ErrNoAddress},
+		"no address, but an invitation": {change: func(c *Config) { c.VillageAddress = "" }, address: here, key: k},
+		"joined":                        {file: &membership{State: Joined, Address: here, Key: k}, address: here, want: ErrNotNow},
+		"joined elsewhere, invited":     {file: &membership{State: Joined, Address: here, Key: k}, address: there, key: k, want: ErrNotNow},
+		"joined, with a new key":        {file: &membership{State: Joined, Address: here, Key: k}, address: here, key: k},
+		"refused, another one":          {file: &membership{State: Declined, Address: here}, address: there, want: ErrLeaveFirst{"world.example.com"}},
+		"refused, now invited":          {file: &membership{State: Declined, Address: here, Since: time.Now()}, address: here, key: k},
+		"lost, the same one":            {change: func(c *Config) { c.Setting = here }, address: here},
+		"lost, another one":             {change: func(c *Config) { c.Setting = here }, address: there, want: ErrLeaveFirst{"world.example.com"}},
+		"left, another one":             {file: &membership{State: None, Unconfirmed: here}, address: there},
+		"it leaves":                     {file: &membership{State: Leaving, Address: here, Key: k}, address: here, key: k, want: ErrLeaving},
+		"it leaves, another one":        {file: &membership{State: Leaving, Address: here}, address: there, want: ErrLeaving},
 	} {
 		dir := t.TempDir()
 		if tc.file != nil {
@@ -554,7 +558,6 @@ func TestWhoCannotJoin(t *testing.T) {
 			tc.change(&c)
 		}
 		l, _ := quick(c)
-		l.SetWishes(tc.signs)
 		before := l.Membership()
 		ctx, end := context.WithCancel(t.Context())
 		l.clock = time.Now
@@ -570,73 +573,26 @@ func TestWhoCannotJoin(t *testing.T) {
 	}
 }
 
-// Leaving, and R16: a request that is called off. Nothing of the key stays.
-func TestLeave(t *testing.T) {
+// R16: a request that is called off. Nothing of the key stays. How a village leaves that has joined is
+// in leave_test.go.
+func TestARequestIsCalledOff(t *testing.T) {
 	logged(t)
 	o, dir := newOwner(t, waits), t.TempDir()
 	l, _ := quick(salemIn(dir))
-	var between Between
-	asked := 0
-	var second *Between // what the second question of one order hears
-	l.SetBetween(func(context.Context) (Between, error) {
-		if asked++; second != nil && asked%2 == 0 {
-			return *second, nil
-		}
-		return between, nil
-	})
+	var err error
+	l.SetBetween(func(context.Context) (Between, error) { return Between{}, err })
 	start(t, l)
-	gone := func(what, signsOf string) {
-		t.Helper()
-		if m := l.Membership(); m.State != None || m.Address != "" || m.Code != "" {
-			t.Errorf("%s: %+v", what, m)
-		}
-		if f := onDisk(t, dir); f.State != None || f.Key != "" || f.Address != "" || f.SignsOf != signsOf {
-			t.Errorf("%s: the file %+v", what, f)
-		}
-		if !o.quiet() {
-			t.Errorf("%s: it goes on asking", what)
-		}
-	}
 	must(t, l.Leave(t.Context())) // nothing to leave
 	must(t, l.Join(t.Context(), o.url, Key{}))
 	until(t, l, "the code", func(Status) bool { return l.Membership().Code != "" })
+	err = context.DeadlineExceeded
+	if got := l.Leave(t.Context()); !errors.Is(got, err) || l.state() != Asking {
+		t.Errorf("the world does not answer: %v, and it is %s", got, l.state())
+	}
+	until(t, l, "the code again", func(Status) bool { return l.Membership().Code != "" })
+	err = nil
 	must(t, l.Leave(t.Context()))
-	gone("called off", "")
-
-	o.says(wire.Refusal{})
-	must(t, l.Join(t.Context(), o.url, Key{}))
-	until(t, l, "linked", func(s Status) bool { return s.Linked })
-	l.is(t, Joined)
-	josiah := Between{Away: []Traveler{{"Josiah Thorne", "Beverly"}}}
-	between = josiah
-	came, _ := o.came()
-	var travelers ErrTravelers
-	if err := l.Leave(t.Context()); !errors.As(err, &travelers) || len(travelers.Away) != 1 || travelers.Away[0].Name != "Josiah Thorne" {
-		t.Errorf("with somebody away: %v", err)
-	}
-	if n, _ := o.came(); n != came {
-		t.Error("the connection was cut for a no")
-	}
-	// Somebody went in the last moment, when the roads were not shut yet.
-	between, second, asked = Between{}, &josiah, 0
-	if err := l.Leave(t.Context()); !errors.As(err, &travelers) {
-		t.Errorf("in the last moment: %v", err)
-	}
-	until(t, l, "linked again", func(s Status) bool { return s.Linked })
-	if l.state() != Joined {
-		t.Errorf("it is %s", l.state())
-	}
-	second = nil
-	l.between = func(context.Context) (Between, error) { return Between{}, context.DeadlineExceeded }
-	if err := l.Leave(t.Context()); err == nil || l.state() != Joined {
-		t.Errorf("the world does not answer: %v, and it is %s", err, l.state())
-	}
-	l.between = func(context.Context) (Between, error) { return Between{}, nil }
-	must(t, l.Leave(t.Context()))
-	gone("left", o.url)
-	if _, err := l.Send(beverly, "talk", 1); err != ErrImpassable {
-		t.Errorf("a message after that: %v", err)
-	}
+	l.hasLeft(t, o, dir)
 }
 
 // C1 and C1b: the coordinator changes while a handler works, or waits for the world, and while
@@ -670,7 +626,12 @@ func TestNothingRunsAfterAChange(t *testing.T) {
 	start(t, l)
 	must(t, l.Join(t.Context(), o.url, Key{}))
 	<-began
-	must(t, l.Leave(t.Context()))
+	o.mu.Lock()
+	o.talk = silent
+	o.mu.Unlock()
+	l.is(t, Joined)
+	k, _ := NewKey(key)
+	must(t, l.Join(t.Context(), o.url, k)) // a new connection takes the place of this one
 	mu.Lock()
 	n, ended := handled, beside
 	mu.Unlock()
@@ -692,7 +653,11 @@ func TestTheEngineStopsMeanwhile(t *testing.T) {
 	l, _ := quick(salemIn(t.TempDir()))
 	hold, held := make(chan struct{}), make(chan struct{})
 	var once sync.Once
-	l.OnAddress(func(ctx context.Context, _ string) error { once.Do(func() { close(held) }); <-hold; return ctx.Err() })
+	l.OnChange(func(ctx context.Context, _ string, _ bool) error {
+		once.Do(func() { close(held) })
+		<-hold
+		return ctx.Err()
+	})
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); l.Run(ctx) }()
@@ -741,16 +706,18 @@ func TestTheFileCannotBeWritten(t *testing.T) {
 	until(t, l, "linked", func(s Status) bool { return s.Linked })
 
 	is(full)
-	if err := l.Leave(t.Context()); !errors.Is(err, ErrNotStored) || l.state() != Joined {
+	if err := l.Leave(t.Context()); !errors.Is(err, ErrNotStored) || l.state() != Joined { // S2
 		t.Errorf("leave with a full disk: %v, and it is %s", err, l.state())
 	}
-	until(t, l, "linked again", func(s Status) bool { return s.Linked })
+	if s, _ := l.Status(); !s.Linked {
+		t.Error("the connection was cut for a no")
+	}
 
 	// What the coordinator says has happened, whatever the disk does. It is written later.
 	o.says(wire.Refusal{Refused: wire.Revoked})
 	is(writeFile)
-	must(t, l.Leave(t.Context()))
-	must(t, l.Join(t.Context(), o.url, Key{}))
+	k, _ := NewKey(key)
+	must(t, l.Join(t.Context(), o.url, k))
 	is(full)
 	l.is(t, Ended)
 	is(writeFile)

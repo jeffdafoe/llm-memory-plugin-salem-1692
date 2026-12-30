@@ -278,7 +278,7 @@ func (w *World) hostHearsAnswer(from string, b JourneyBody, now time.Time, step 
 				}
 				continue
 			}
-			if a.isAway(AwayHeld) {
+			if a.isAway(AwayHeld) && !w.leaving.on { // or he is sent off (CallEverybodyHome)
 				w.letGoOn(a, now)
 			}
 		}

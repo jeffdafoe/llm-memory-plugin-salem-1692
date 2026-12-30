@@ -57,6 +57,12 @@ func init() {
 				snap.Away = append(snap.Away, sim.AwayPerson{ID: "elizabeth", DisplayName: "Elizabeth Ellis", Status: sim.AwayTraveling,
 					Since: roadAgo(3 * time.Hour), Trip: &sim.Trip{ID: "t", VillageID: ipswichID, VillageName: "Ipswich", Nights: 2}})
 			}},
+		"travel_home_again_in_a_fog": {"LLM-1638. Moses was in Ipswich, was called home, and stands at the sign since a moment. He reads how he came.",
+			func(snap *sim.Snapshot, m *sim.ActorSnapshot) {
+				travelAlone(snap, m, sim.TilePos{X: 1, Y: 0})
+				m.Travel = nil
+				m.Notices = []sim.ChangeNotice{{ID: 1, OccurredAt: snap.PublishedAt, Data: sim.JourneyFogChange{Village: "Ipswich", There: true}}}
+			}},
 		"travel_on_the_way_to_the_sign": {"Moses has chosen to go for two nights, and walks to the sign.",
 			func(snap *sim.Snapshot, m *sim.ActorSnapshot) {
 				travelAlone(snap, m, sim.TilePos{X: 10, Y: 0})

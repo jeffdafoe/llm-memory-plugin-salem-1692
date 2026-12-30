@@ -161,6 +161,7 @@ type fakeVillage struct {
 	t      *testing.T
 	name   string
 	in     chan any // wire.Roads, wire.Message, wire.Refused; closed at the end
+	over   error    // why the connection has ended. To be read after in is closed
 	roads  map[string]wire.Road
 	insane *wire.Refusal
 	n      int
@@ -188,6 +189,7 @@ func (s *service) connect(name string) *fakeVillage {
 		for {
 			_, frame, err := conn.Read(context.Background())
 			if err != nil {
+				v.over = err
 				return
 			}
 			var kind struct{ Type string }

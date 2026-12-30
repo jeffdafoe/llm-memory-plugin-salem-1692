@@ -209,6 +209,7 @@ type journeyEndDTO struct {
 	Village string    `json:"village"`
 	How     string    `json:"how"` // sim.EndBack, EndRefused, EndSilent
 	Reason  string    `json:"reason,omitempty"`
+	Fog     bool      `json:"fog,omitempty"` // he was called, and a fog has brought him
 	Message string    `json:"message"`
 	// What he had and could not bring home.
 	LostCoins int        `json:"lost_coins,omitempty"`
@@ -225,6 +226,7 @@ var refusedInWords = map[string]string{
 	sim.RefusedLogin:    "A guest with your login is there already.",
 	sim.RefusedNoPlace:  "There is no way into the village.",
 	sim.RefusedNoPerson: "It did not understand who you are.",
+	sim.RefusedLeaving:  "Its roads are being closed, and it takes in nobody any more.",
 }
 
 // journeyOf puts on pc/me where a player is who is not here, and how his last journey ended.
@@ -248,7 +250,7 @@ func (s *Server) journeyOf(resp *pcMeResponse, snap *sim.Snapshot, login string,
 	if !ok || pcID == "" {
 		return
 	}
-	dto := &journeyEndDTO{At: end.At, Village: end.VillageName, How: end.How, Reason: end.Reason, LostCoins: end.LostCoins, Lost: goodsToWire(snap, end.Lost), MoreLost: end.MoreLost}
+	dto := &journeyEndDTO{At: end.At, Village: end.VillageName, How: end.How, Reason: end.Reason, Fog: end.Fog, LostCoins: end.LostCoins, Lost: goodsToWire(snap, end.Lost), MoreLost: end.MoreLost}
 	switch end.How {
 	case sim.EndRefused:
 		dto.Message = end.VillageName + " did not let you in. " + refusedInWords[end.Reason]
@@ -256,6 +258,9 @@ func (s *Server) journeyOf(resp *pcMeResponse, snap *sim.Snapshot, login string,
 		dto.Message = "There was no word from " + end.VillageName + ", and you are home with what it last told of you."
 	default:
 		dto.Message = "You are home from " + end.VillageName + "."
+	}
+	if end.Fog {
+		dto.Message = "The fog lifts, and you stand at the road at home. " + dto.Message
 	}
 	if end.LostCoins > 0 || len(end.Lost) > 0 || end.MoreLost {
 		dto.Message += " Not all that you had with you could come home."

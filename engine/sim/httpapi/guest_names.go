@@ -148,6 +148,9 @@ func (g *guestReader) frame(data []byte) (out []byte, ok bool) {
 		return nil, false
 	}
 	kind, _ := frame["type"].(string)
+	if kind == "guest_home" {
+		return data, true // the last one. He has left the village by now, and nobody's name is in it
+	}
 	snap := g.world.Published()
 	if body, _ := frame["data"].(map[string]any); kind == "npc_created" || kind == "npc_display_name_changed" {
 		// It leaves the world a moment before the snapshot that has this name.

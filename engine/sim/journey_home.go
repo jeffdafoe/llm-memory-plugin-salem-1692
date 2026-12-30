@@ -166,9 +166,12 @@ func (w *World) homeHears(from, kind string, b JourneyBody, now time.Time, step 
 		}
 	case journeyBack:
 		coins, pack, lost := w.whatComesHome(a, b, now)
-		w.journeyEnded(a, JourneyEnd{How: EndBack, LostCoins: max(b.Coins, 0) - coins, Lost: lost}, now)
+		w.journeyEnded(a, JourneyEnd{How: EndBack, Fog: b.Fog, LostCoins: max(b.Coins, 0) - coins, Lost: lost}, now)
 		needsFromTheRoad(a, b.Needs)
 		w.comeHome(a, EndBack, coins, pack, now)
+		if b.Fog {
+			w.tellOfFog(a, t.VillageName, true, now)
+		}
 	}
 }
 
@@ -214,27 +217,37 @@ func (w *World) comeHome(a *Actor, how string, coins int, pack []AwayGoods, now 
 // mayTakeBack reports whether he can be here again without a word from the host, because he
 // cannot be active there any more. Rule 4 in journey.go.
 func (w *World) mayTakeBack(t *Trip, now time.Time) bool {
-	j := w.journeysNow(now)
-	if j.unleased[t.ID] {
+	if w.journeysNow(now).unleased[t.ID] {
 		return true // nobody lets him in without a lease, and there was none
 	}
-	last, ok := j.answered[t.ID]
-	if !ok {
-		last = j.began // the answers of the engine that ran before this one are not known
+	return shortestSince(w.lastYes(t), now) >= HomeWait
+}
+
+// lastYes is when his home last said that he may be there, or may have said it: the answers of the
+// engine that ran before this one are not known.
+func (w *World) lastYes(t *Trip) time.Time {
+	if last, ok := w.journeys.answered[t.ID]; ok {
+		return last
 	}
-	return shortestSince(last, now) >= HomeWait
+	return w.journeys.began
 }
 
 // endOverdue brings him home without a word from the host, with what it said last that he
-// has.
+// has. In the fog, but for a villager who was never let in: he turned back on the road.
 func (w *World) endOverdue(a *Actor, now time.Time) {
-	t := a.Away.Trip
-	if j := w.journeysNow(now); !j.unleased[t.ID] {
-		j.overdue++
+	t, never := a.Away.Trip, w.neverLetIn(a, now)
+	there := !w.journeysNow(now).unleased[t.ID]
+	if there {
+		w.journeys.overdue++
 	}
 	log.Printf("sim/journey: %s comes home from %s without a word from there. The last one was at %s", a.DisplayName, t.VillageName, t.HeardAt.Format(time.DateTime))
-	w.journeyEnded(a, JourneyEnd{How: EndSilent}, now)
+	w.journeyEnded(a, JourneyEnd{How: EndSilent, Fog: there}, now)
 	w.comeHome(a, EndSilent, a.Away.Coins, a.Away.Pack, now)
+	if never {
+		w.turnBack(a, fmt.Sprintf("You set out for %s, but the road could not be passed, and you came home again.", t.VillageName), now)
+	} else {
+		w.tellOfFog(a, t.VillageName, there, now)
+	}
 }
 
 // tendTravelers brings a villager home whom nobody has told of for two days, and everybody who
@@ -256,10 +269,6 @@ func (w *World) tendTravelers(now time.Time) {
 		}
 	}
 	for _, a := range overdue {
-		village, never := a.Away.Trip.VillageName, w.neverLetIn(a, now)
 		w.endOverdue(a, now)
-		if never {
-			w.turnBack(a, fmt.Sprintf("You set out for %s, but the road could not be passed, and you came home again.", village), now)
-		}
 	}
 }

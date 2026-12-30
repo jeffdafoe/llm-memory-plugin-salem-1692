@@ -46,11 +46,38 @@ type CoordinatorDTO struct {
 	AnswerRead bool `json:"answer_read"`
 	// AskAgainAt is when a village that was refused may ask again.
 	AskAgainAt *time.Time `json:"ask_again_at"`
-	// Leaving is null until the village can call its people home.
-	Leaving *struct{} `json:"leaving"`
+	// Travelers is who is between two villages now. They are called home when the village leaves.
+	Travelers TravelersDTO `json:"travelers"`
+	// Leaving is null but in the state leaving.
+	Leaving *LeavingDTO `json:"leaving"`
 	// Requests is the villages that ask to join, the oldest first, in the village on the
 	// coordinator's own server. Null in every other one, and while there is no list.
 	Requests []CoordinatorRequestDTO `json:"requests"`
+}
+
+// TravelersDTO is our own people who are in another village, and guests who are here or held.
+type TravelersDTO struct {
+	Away   []villagelink.Traveler `json:"away"`
+	Guests []villagelink.Traveler `json:"guests"`
+}
+
+// LeavingDTO is on whom a village waits that leaves, and until when at the latest. That can become
+// later when the engine starts again.
+type LeavingDTO struct {
+	Until time.Time `json:"until"`
+	TravelersDTO
+}
+
+func (s *Server) travelersDTO() TravelersDTO {
+	out := TravelersDTO{Away: []villagelink.Traveler{}, Guests: []villagelink.Traveler{}}
+	for _, p := range s.world.BetweenVillagesNow() {
+		if who := (villagelink.Traveler{Name: p.Name, Village: p.Village}); p.Guest {
+			out.Guests = append(out.Guests, who)
+		} else {
+			out.Away = append(out.Away, who)
+		}
+	}
+	return out
 }
 
 // CoordinatorRequestDTO is a village that asks. Its owner chose name and address, so a page shows
@@ -87,6 +114,10 @@ func (s *Server) coordinatorDTO() CoordinatorDTO {
 	m := s.villageLink.Membership()
 	out := CoordinatorDTO{
 		ContractVersion: ContractVersion, State: string(m.State), Coordinator: villagelink.HostOf(m.Address), Code: m.Code, AnswerRead: m.AnswerRead,
+		Travelers: s.travelersDTO(),
+	}
+	if m.State == villagelink.Leaving {
+		out.Leaving = &LeavingDTO{Until: s.world.LeavingUntil(m.Since), TravelersDTO: out.Travelers}
 	}
 	if !m.Since.IsZero() {
 		out.Since = &m.Since
@@ -114,6 +145,9 @@ func coordinatorWords(m villagelink.Membership, status villagelink.Status, villa
 	host := villagelink.HostOf(m.Address)
 	switch m.State {
 	case villagelink.None:
+		if m.Unconfirmed != "" && !m.AnswerRead {
+			return villagelink.HostOf(m.Unconfirmed) + " has not confirmed that this village has left. The key may still be valid there, but nobody has it any more."
+		}
 		return "This village has no coordinator. Enter the address of one, and it can be connected with other villages."
 	case villagelink.Declined:
 		if now.Before(m.AskAgainAt) {
@@ -124,6 +158,8 @@ func coordinatorWords(m villagelink.Membership, status villagelink.Status, villa
 		return "The owner of " + host + " has ended the connection of this village. You can ask to join again."
 	case villagelink.Unanswered:
 		return "The owner of " + host + " has not answered for two weeks, so this village does not ask any more. You can ask again."
+	case villagelink.Leaving:
+		return "This village is leaving " + host + ". Whoever is between two villages is called home first."
 	case villagelink.Lost:
 		return "This server has lost its key for " + host + ". Join " + host + " again, or leave it."
 	}
@@ -308,7 +344,7 @@ func (s *Server) umbilicalCoordinatorRoutes() []umbilicalRoute {
 	return []umbilicalRoute{
 		route("join", "Join a coordinator, through which this village reaches others (LLM-1638). Body: {address, key?}. address is like world.example.com. Without a key the village makes one and asks: the owner of the coordinator approves it by the code that GET /umbilical/coordinator shows. key is from `salem-coordinator invite` or `rekey`, where the owner has said yes already."),
 		route("ask-again", "Ask the same coordinator once more, after it said no (a day later), ended the connection, or did not answer. Body: {}."),
-		route("leave", "Leave the coordinator, or call a request off. Body: {}. 409 travelers with away and guests while somebody is between two villages. The road signs stay, and their roads are impassable."),
+		route("leave", "Leave the coordinator, or call a request off. Body: {}. The state is leaving until everybody who is between two villages is home: some seconds, or about 20 minutes when others do not answer. leaving says on whom it waits. Nobody can call it off. The road signs stay, and their roads are impassable."),
 		route("seen", "Say that the last answer of the coordinator was read. Body: {}."),
 		route("decide", "Approve or refuse a village that asks to join the coordinator, in the village on the coordinator's own server. Body: {code, approve, known?}. known is that of the request that you have looked at: when it has changed since, the answer is 409 refused. The code is in requests of GET /umbilical/coordinator: compare it with the one that the owner of the other village reads, but not for known same_key. 409 not_own when this village has no list of requests, 409 refused with the reason of the coordinator, 503 no_answer when nobody knows whether it was done."),
 	}
@@ -318,11 +354,9 @@ func writeCoordinatorError(w http.ResponseWriter, err error) {
 	status, body := http.StatusInternalServerError, map[string]any{"error": err.Error(), "code": "failed"}
 	is := func(s int, code string) { status, body["code"] = s, code }
 	var (
-		first     villagelink.ErrLeaveFirst
-		signs     villagelink.ErrOldSigns
-		early     villagelink.ErrTooEarly
-		travelers villagelink.ErrTravelers
-		problem   villagelink.ErrProblem
+		first   villagelink.ErrLeaveFirst
+		early   villagelink.ErrTooEarly
+		problem villagelink.ErrProblem
 	)
 	switch {
 	case errors.Is(err, context.Canceled):
@@ -330,18 +364,13 @@ func writeCoordinatorError(w http.ResponseWriter, err error) {
 	case errors.Is(err, context.DeadlineExceeded):
 		is(http.StatusServiceUnavailable, "try_again")
 		body["error"] = "This takes longer than usual. Look again in a moment."
-	case errors.Is(err, villagelink.ErrNotNow), errors.Is(err, villagelink.ErrNothing):
+	case errors.Is(err, villagelink.ErrNotNow), errors.Is(err, villagelink.ErrNothing), errors.Is(err, villagelink.ErrLeaving):
 		is(http.StatusConflict, "not_now")
 	case errors.As(err, &first):
 		is(http.StatusConflict, "leave_first")
-	case errors.As(err, &signs):
-		is(http.StatusConflict, "old_signs")
 	case errors.As(err, &early):
 		is(http.StatusConflict, "too_early")
 		body["ask_again_at"] = early.At
-	case errors.As(err, &travelers):
-		is(http.StatusConflict, "travelers")
-		body["away"], body["guests"] = travelers.Away, travelers.Guests
 	case errors.Is(err, villagelink.ErrNoCode):
 		is(http.StatusUnprocessableEntity, "code")
 	case errors.Is(err, villagelink.ErrNoKnown):

@@ -53,6 +53,7 @@ type AwayPerson struct {
 	There           bool                          // the other village has said that he is there
 	Took            *Purse                        // what he had when he left; nil when this engine did not see that
 	Own             *Purse                        // what a guest who is held has: it is in his own row, and not with him
+	BackBy          time.Time                     // when his home can have him back without a word from there, as long as it allows him nothing more
 }
 
 // keptFromLeaving is what keeps a villager in the village, in words for the operator, or
@@ -210,7 +211,7 @@ func packUp(a *Actor, coins int, take map[ItemKind]int, now time.Time) *AwayReco
 // Somebody who is in another village cannot be here as long as he may be there. Then that
 // village is asked to send him home, and the answer has CalledHome. If it does not, he comes
 // after HomeWait by himself (journey_home.go). A guest
-// from another village is sent to his home.
+// from another village is called to his home (guest_fog.go).
 func BringBack(id ActorID, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		if a := w.anyActor(id); a != nil && a.Guest != nil && !a.isAway(AwayLeft) {
@@ -318,15 +319,19 @@ func (w *World) awayPerson(a *Actor) AwayPerson {
 	r := a.Away.Clone()
 	there, called := false, false
 	var took, own *Purse
+	var backBy time.Time
 	if r.Trip != nil {
 		there, called = w.journeys.there[r.Trip.ID], w.journeys.recalled[r.Trip.ID]
 		took = w.journeys.took[r.Trip.ID]
+		if !w.journeys.began.IsZero() && !w.journeys.unleased[r.Trip.ID] {
+			backBy = w.lastYes(r.Trip).Add(HomeWait)
+		}
 	}
 	if r.Status == AwayHeld {
 		own = &Purse{Coins: a.Coins, Goods: cloneInventory(a)}
 	}
 	return AwayPerson{
-		Took: took, Own: own,
+		Took: took, Own: own, BackBy: backBy,
 		Login: a.LoginUsername, There: there, CalledHome: called,
 		ID: a.ID, DisplayName: a.DisplayName, Kind: a.Kind, Status: r.Status, Since: r.Since,
 		WorkStructureID: a.WorkStructureID, HomeStructureID: a.HomeStructureID, RoomAccess: cloneRoomAccess(a.RoomAccess),

@@ -107,6 +107,8 @@ Give the host name to the other owners. In the game, an admin of a village opens
 
 Let in only owners whom you trust. **You see much of the other villages:** their names and addresses, their maps, who travels where, and the coins and goods that they carry. All that villages say to each other goes through your server, also what players and villagers say on a visit, and over the web you can have it kept for an hour at a time. Tell the other owners so.
 
+A village leaves in the same window. Everybody who is in another village is called home first, and guests go home too. That takes some seconds, or about 20 minutes when another village does not answer. The road signs stay, and their roads are closed. At the same coordinator they open again. At another one the owner has to say of each sign that it leads to the same village.
+
 The nightly copies of the databases do not have the one of the coordinator (`salem_coordinator`). If you restore an old copy of it, all keys are invalid for your safety: `sudo salem-coordinator approve --all-known` shows the villages that come back, and lets them in with `--yes`. If you lose it, run `coordinator.sh` again. The other owners then have to ask once more, and you approve each one.
 
 ## Later

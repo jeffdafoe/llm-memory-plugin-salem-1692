@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/telemetry"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagelink"
@@ -30,6 +32,10 @@ func TestTheOwnerJoinsACoordinator(t *testing.T) {
 	coordinator := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		keys <- strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		w.WriteHeader(http.StatusForbidden)
+		if r.Header.Get(wire.HeaderAddress) == "" { // the village leaves, and nobody knows this key
+			_ = json.NewEncoder(w).Encode(wire.Refusal{Refused: wire.WrongKey, Message: "the key is not valid"})
+			return
+		}
 		_ = json.NewEncoder(w).Encode(refusal)
 	}))
 	defer coordinator.Close()
@@ -40,13 +46,11 @@ func TestTheOwnerJoinsACoordinator(t *testing.T) {
 		StateDir: t.TempDir(), VillageID: "00000000-0000-4000-8000-000000000001", VillageName: func() string { return "Salem" },
 		VillageAddress: "https://salem.example.com", AskEvery: 20 * time.Millisecond,
 	})
-	away := false
+	var home atomic.Bool
 	link.SetBetween(func(context.Context) (villagelink.Between, error) {
-		if away {
-			return villagelink.Between{Away: []villagelink.Traveler{{Name: "Josiah Thorne", Village: "Beverly"}}, Guests: []villagelink.Traveler{}}, nil
-		}
-		return villagelink.Between{}, nil
+		return villagelink.Between{Away: []villagelink.Traveler{{Name: "Josiah Thorne", Village: "Beverly"}}}, nil
 	})
+	link.SetHomeward(func(context.Context, time.Time) (bool, error) { return home.Load(), nil }, nil)
 	runLink(t, link)
 	w := seededWorld(t)
 	seedAdmin(t, w, "the-admin", "op")
@@ -81,7 +85,7 @@ func TestTheOwnerJoinsACoordinator(t *testing.T) {
 	}
 	check := func(query string) *httptest.ResponseRecorder { return req(t, h, wire.AddressCheckPath+query, "") }
 
-	if got := strings.TrimSpace(req(t, h, "/api/village/coordinator", "tok").Body.String()); got != `{"contract_version":2,"state":"none","coordinator":"","code":"","since":null,"linked":false,"message":"This village has no coordinator. Enter the address of one, and it can be connected with other villages.","answer_read":true,"ask_again_at":null,"leaving":null,"requests":null}` {
+	if got := strings.TrimSpace(req(t, h, "/api/village/coordinator", "tok").Body.String()); got != `{"contract_version":2,"state":"none","coordinator":"","code":"","since":null,"linked":false,"message":"This village has no coordinator. Enter the address of one, and it can be connected with other villages.","answer_read":true,"ask_again_at":null,"travelers":{"away":[],"guests":[]},"leaving":null,"requests":null}` {
 		t.Errorf("without a coordinator: %s", got)
 	}
 	if rec := check("?nonce=abc"); rec.Code != http.StatusNotFound {
@@ -134,14 +138,29 @@ func TestTheOwnerJoinsACoordinator(t *testing.T) {
 		}
 	}
 
-	away = true
-	if body := post(editor+"leave", `{}`, http.StatusConflict, "travelers"); !strings.Contains(body, `"away":[{"name":"Josiah Thorne","village":"Beverly"}],"code":"travelers"`) || !strings.Contains(body, `"guests":[]`) {
-		t.Errorf("who is away: %s", body)
-	}
-	away = false
 	post(editor+"seen", `{}`, http.StatusOK, "")
-	post(editor+"leave", `{}`, http.StatusOK, "")
-	if out := read(); out.State != "none" || out.Coordinator != "" || out.Code != "" {
+	inWorld(t, w, func(w *sim.World) {
+		w.AwayActors = map[sim.ActorID]*sim.Actor{"josiah": {ID: "josiah", DisplayName: "Josiah Thorne", Kind: sim.KindNPCShared,
+			Away: &sim.AwayRecord{Status: sim.AwayTraveling, Since: time.Now(), Trip: &sim.Trip{ID: "44444444-4444-4444-8444-444444444444", VillageID: "00000000-0000-4000-8000-000000000002", VillageName: "Beverly"}}}}
+	})
+	const josiah = `{"away":[{"name":"Josiah Thorne","village":"Beverly"}],"guests":[]}`
+	if body := req(t, h, "/api/village/coordinator", "tok").Body.String(); !strings.Contains(body, `"travelers":`+josiah) || !strings.Contains(body, `"leaving":null`) {
+		t.Errorf("before it leaves: %s", body)
+	}
+	if body := post(editor+"leave", `{}`, http.StatusOK, ""); !strings.Contains(body, `"state":"leaving"`) || !strings.Contains(body, josiah[1:]) || !strings.Contains(body, `"leaving":{"until":"20`) {
+		t.Errorf("it leaves: %s", body)
+	}
+	post(umbilical+"join", `{"address":"world.example.com"}`, http.StatusConflict, "not_now")
+	if rec := postReq(t, h, "/api/village/umbilical/settings/set", "tok", `{"key":"village_name","value":"Lynn"}`); rec.Code != http.StatusConflict {
+		t.Errorf("another name while it leaves: %d %s", rec.Code, rec.Body)
+	}
+	home.Store(true)
+	for late := time.Now().Add(60 * time.Second); link.Membership().State != villagelink.None; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(late) {
+			t.Fatal("it never leaves")
+		}
+	}
+	if out := read(); out.State != "none" || out.Coordinator != "" || out.Code != "" || out.Leaving != nil {
 		t.Errorf("after it left: %+v", out)
 	}
 	all += req(t, h, "/api/village/umbilical/settings", "tok").Body.String() + req(t, h, "/api/village/umbilical/village-link", "tok").Body.String()
@@ -228,6 +247,22 @@ func TestTheTravelRoutesAreAlwaysThere(t *testing.T) {
 	for _, path := range []string{"journey/return", "journey/home", "journey/door"} {
 		if rec := postReq(t, h, "/api/village/pc/"+path, "tok", `{}`); rec.Code == http.StatusNotFound && !strings.Contains(rec.Body.String(), `"code"`) {
 			t.Errorf("%s: %d %s", path, rec.Code, rec.Body)
+		}
+	}
+}
+
+// What the owner reads of a village that leaves, or has left.
+func TestTheWordsOfLeaving(t *testing.T) {
+	const address = "wss://world.example.com/link"
+	for want, m := range map[string]villagelink.Membership{
+		"This village is leaving world.example.com. Whoever is between two villages is called home first.": {State: villagelink.Leaving, Address: address, AnswerRead: true},
+		"world.example.com has not confirmed that this village has left. The key may still be valid there, but nobody has it any more.": {
+			State: villagelink.None, Unconfirmed: address},
+		"This village has no coordinator. Enter the address of one, and it can be connected with other villages.": {
+			State: villagelink.None, Unconfirmed: address, AnswerRead: true},
+	} {
+		if got := coordinatorWords(m, villagelink.Status{}, "Salem", time.Now()); got != want {
+			t.Errorf("%s: %q", m.State, got)
 		}
 	}
 }

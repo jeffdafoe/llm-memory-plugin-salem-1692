@@ -50,6 +50,39 @@ type KnownVillage struct {
 	// ChangedAt is when the signs began to say so. Zero: they never said anything else of
 	// this road. So an open road with a time was impassable before.
 	ChangedAt time.Time
+	// Coordinator is the address of the coordinator under which our sign to this village was set, ""
+	// when there was none (LLM-1638). A sign leads to the id of a village, and every member of a
+	// coordinator knows the ids of the others. So behind another coordinator somebody else could
+	// come with it, and the road would open by itself.
+	Coordinator string
+}
+
+// IsOld reports whether our sign to this village was set under another coordinator than this one.
+// Such a sign is no wish for a road, nobody can set out there, and the road stays impassable, until
+// the owner says that it is the same village (OpenOldRoad).
+func (v KnownVillage) IsOld(coordinator string) bool { return v.Coordinator != coordinator }
+
+func (w *World) isOldSign(villageID string) bool {
+	return w.KnownVillages[villageID].IsOld(w.Settings.CoordinatorAddress)
+}
+
+// roadsPassable is the villages with which the journeys may have to do now, by id: those to which the
+// road is open, but for one that comes with the id behind an old sign. Its coordinator can open a
+// road without our wish. World goroutine.
+func (w *World) roadsPassable() map[string]bool {
+	open := w.RoadsOpenNow()
+	for id := range open {
+		if w.isStranger(id) {
+			delete(open, id)
+		}
+	}
+	return open
+}
+
+// isStranger reports whether a sign of ours leads to this id, and nobody has said yet that it is the
+// same village at this coordinator.
+func (w *World) isStranger(villageID string) bool {
+	return w.isOldSign(villageID) && len(w.signsTo(villageID)) > 0
 }
 
 // roadsNow is the last word of the coordinator. It is never changed: a new list makes a new
@@ -156,6 +189,16 @@ func (w *World) roadTo(now *roadsNow, villageID string) roadNow {
 	return roadNow{since: w.LoadedAt}
 }
 
+// behindOldSign is this road as a sign has it that was set under another coordinator: it is
+// impassable, whatever this one says of a village with the same id.
+func (r roadNow) behindOldSign() roadNow {
+	if r.open {
+		r.open, r.since = false, time.Time{}
+	}
+	r.opened, r.listed = false, true
+	return r
+}
+
 // villageAddress returns an address to which a player's browser may be sent, or "". It is
 // https and a host, as the coordinator has it, and nothing else: no path, no password.
 func villageAddress(raw string) string {
@@ -175,7 +218,7 @@ func (w *World) VillageAddress(villageID string) string {
 }
 
 // RoadsOpenNow is the villages to which the road is open in this moment, by id. Any goroutine
-// may ask. To start a journey, ask JourneyTo.
+// may ask. To start a journey, ask JourneyTo, and to say something about one, roadsPassable.
 func (w *World) RoadsOpenNow() map[string]bool {
 	open := map[string]bool{}
 	if now := w.neighbors.now.Load(); now != nil {
@@ -243,22 +286,6 @@ func (w *World) settleRoads(now time.Time) {
 			log.Printf("sim/roads: %s", strings.Join(news, "; "))
 		}
 	}()
-	last := w.neighbors.now.Load()
-	if last != nil {
-		for id, r := range last.roads {
-			known, ok := next[id]
-			switch {
-			case !r.listed:
-			case !ok:
-				next[id] = KnownVillage{Name: r.name, NoRoad: true} // until it opens, see below
-			case known.Name != r.name:
-				news = append(news, fmt.Sprintf("the village %q is called %s now", known.Name, r.name))
-				known.Name = r.name
-				next[id] = known
-			}
-		}
-	}
-	list := w.VillageList()
 	ledTo := map[string]bool{}
 	for _, o := range w.VillageObjects {
 		if o.IsRoadSign() {
@@ -267,8 +294,32 @@ func (w *World) settleRoads(now time.Time) {
 			}
 		}
 	}
+	coordinator := w.Settings.CoordinatorAddress
+	last := w.neighbors.now.Load()
+	if last != nil {
+		for id, r := range last.roads {
+			known, ok := next[id]
+			switch {
+			case !r.listed:
+			case !ok:
+				next[id] = KnownVillage{Name: r.name, NoRoad: true, Coordinator: coordinator} // until it opens, see below
+			case known.IsOld(coordinator) && ledTo[id]:
+				// Perhaps it is not the village that the sign means. So its name says nothing here.
+			case known.Name != r.name || known.IsOld(coordinator):
+				if known.Name != r.name {
+					news = append(news, fmt.Sprintf("the village %q is called %s now", known.Name, r.name))
+				}
+				known.Name, known.Coordinator = r.name, coordinator
+				next[id] = known
+			}
+		}
+	}
+	list := w.VillageList()
 	for id, known := range next {
 		r := w.roadTo(last, id) // of the same list for all of them
+		if known.IsOld(coordinator) && ledTo[id] {
+			r = r.behindOldSign()
+		}
 		if (last != nil && !r.listed || known.Name == "") && !ledTo[id] {
 			delete(next, id) // no road any more, and no sign that needs it
 			continue

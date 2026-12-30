@@ -40,7 +40,7 @@ func TestTravelerThinks_WhoMayAsk(t *testing.T) {
 		"no lease yet (M3)":            {change: func(w *World, _ *Actor) { delete(w.journeys.answered, mindTrip) }, want: MindNotHere},
 		"just before the lease ends":   {later: LeaseTime - time.Second, want: nil},
 		"the lease is over":            {later: LeaseTime, want: MindNotHere},
-		"called home (M9)":             {change: func(w *World, _ *Actor) { w.journeys.recalled[mindTrip] = true }, want: MindNotHere},
+		"called home (M9)":             {change: func(w *World, _ *Actor) { w.journeys.recalled[mindTrip] = true }}, // the fog takes 5 minutes, and he can say farewell
 		"he is home (M8)":              {change: func(w *World, a *Actor) { delete(w.AwayActors, a.ID); a.Away = nil; w.Actors[a.ID] = a }, want: MindNotHere},
 		"a player (M25)":               {change: func(_ *World, a *Actor) { a.Kind, a.LLMAgent, a.LoginUsername = KindPC, "", "jeff" }, want: MindNotHere},
 		"a player with an agent (M25)": {change: func(_ *World, a *Actor) { a.Kind = KindPC }, want: MindNotHere},
@@ -178,8 +178,8 @@ func TestSilentMind(t *testing.T) {
 			}
 		}
 		w.noteGuestMind(a, failed, now)
-		if !calledHome(w, a) || a.MoveIntent == nil {
-			t.Errorf("after %s he is not on his way home", now.Sub(began))
+		if fog := w.journeys.fogs[a.ID]; !calledHome(w, a) || !fog.Closes.Equal(now.Add(fogTime)) {
+			t.Errorf("after %s the fog has not come for him: %+v", now.Sub(began), fog)
 		}
 	})
 	t.Run("one answer, and it begins again", func(t *testing.T) {

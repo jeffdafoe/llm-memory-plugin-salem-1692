@@ -120,7 +120,8 @@ func TestIntegration_RoadSignsMigration(t *testing.T) {
 	v.save("with a sign")
 	up, down := readMigrationsFile(t, "LLM-1545-road-signs_up.sql"), readMigrationsFile(t, "LLM-1545-road-signs_down.sql")
 	upB, downB := readMigrationsFile(t, "LLM-1545b-no-road-yet_up.sql"), readMigrationsFile(t, "LLM-1545b-no-road-yet_down.sql")
-	for _, sql := range []string{up, upB, downB, downB, down, down, downB} {
+	upC, downC := readMigrationsFile(t, "LLM-1638-sign-coordinator_up.sql"), readMigrationsFile(t, "LLM-1638-sign-coordinator_down.sql")
+	for _, sql := range []string{up, upB, upC, downC, downC, downB, downB, down, down, downB, downC} {
 		v.exec(sql)
 	}
 	if n := v.count(`SELECT count(*) FROM village_object WHERE id = '` + string(signPost) + `' AND display_name = ''`); n != 1 {
@@ -129,7 +130,41 @@ func TestIntegration_RoadSignsMigration(t *testing.T) {
 	v.exec(up)
 	v.exec(up)
 	v.exec(upB)
+	v.exec(upC)
+	v.exec(upC)
 	v.start()
 	v.sign("", map[string]sim.KnownVillage{})
 	v.save("after it")
+}
+
+// LLM-1638: under which coordinator a sign was set is saved. In a village from before that it is the one
+// that the village has, or "".
+func TestIntegration_TheCoordinatorOfASign(t *testing.T) {
+	t.Parallel()
+	v := signVillage(t)
+	const world = "wss://world.example.com/link"
+	v.do(sim.SetCoordinator(world, false, time.Now()))
+	v.w.SetVillageRoads([]sim.VillageRoad{{VillageID: signBeverly, Name: "Beverly"}}, true)
+	v.do(sim.SetRoadSign(signPost, []string{signBeverly}, false, time.Now()))
+	v.save("with a sign")
+	v.start()
+	if got := v.w.KnownVillages[signBeverly]; got.Coordinator != world || got.IsOld(v.w.Settings.CoordinatorAddress) {
+		t.Errorf("after a new start: %+v, and the coordinator is %q", got, v.w.Settings.CoordinatorAddress)
+	}
+	for _, want := range []string{world, ""} {
+		v.exec(`UPDATE setting SET value = $1 WHERE key = 'coordinator_address'`, want)
+		v.exec(readMigrationsFile(t, "LLM-1638-sign-coordinator_down.sql"))
+		v.exec(readMigrationsFile(t, "LLM-1638-sign-coordinator_up.sql"))
+		v.start()
+		if got := v.w.KnownVillages[signBeverly]; got.Coordinator != want || got.IsOld(world) != (want == "") {
+			t.Errorf("a sign from before the column: %+v", got)
+		}
+	}
+	// The migration a second time is no yes to an old sign.
+	v.exec(`UPDATE setting SET value = $1 WHERE key = 'coordinator_address'`, world)
+	v.exec(readMigrationsFile(t, "LLM-1638-sign-coordinator_up.sql"))
+	v.start()
+	if got := v.w.KnownVillages[signBeverly]; got.Coordinator != "" {
+		t.Errorf("after the migration ran again: %+v", got)
+	}
 }
