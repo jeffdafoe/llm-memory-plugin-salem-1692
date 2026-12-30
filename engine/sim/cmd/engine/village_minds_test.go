@@ -441,8 +441,9 @@ func TestAMindOnTheWay(t *testing.T) {
 			}
 			close(home.slow)
 			beverly.eventually("his turn ends", func(w *sim.World) bool { return !thinks(w) })
-			if ask(beverly, func(w *sim.World) (bool, error) { return saidBy(w, guest, noteSaid), nil }) {
-				t.Error("the answer was heard")
+			// Whoever is called home still speaks while the fog closes (LLM-1638).
+			if heard := ask(beverly, func(w *sim.World) (bool, error) { return saidBy(w, guest, noteSaid), nil }); heard == c.ends {
+				t.Errorf("the answer was heard: %v", heard)
 			}
 		})
 	}

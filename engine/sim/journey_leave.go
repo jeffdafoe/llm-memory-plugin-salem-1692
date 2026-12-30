@@ -40,6 +40,9 @@ type leavingCoordinator struct {
 // and whether the village leaves it. The engine also runs it before the world runs.
 func SetCoordinator(address string, leaving bool, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
+		if w.Settings.CoordinatorAddress != address {
+			w.closeVisitsForGood()
+		}
 		w.Settings.CoordinatorAddress = address
 		switch {
 		case !leaving:
@@ -49,6 +52,21 @@ func SetCoordinator(address string, leaving bool, now time.Time) Command {
 		}
 		return nil, nil
 	}}
+}
+
+// closeVisitsForGood ends what the homes of the guests who have left have not heard: what they had with
+// them, and the days of their visits. Those villages were at another coordinator. Whoever comes with
+// their ids at the next one would get all of it, and they themselves will not hear it any more.
+func (w *World) closeVisitsForGood() {
+	for _, a := range w.AwayActors {
+		if a.Guest == nil || !a.isAway(AwayLeft) {
+			continue
+		}
+		a.Away.Settled = true
+		if len(a.Visits) > 0 {
+			a.Visits = nil
+		}
+	}
 }
 
 // CallEverybodyHome calls home whoever is between two villages, and returns true when nobody is any
@@ -81,7 +99,7 @@ func CallEverybodyHome(since, now time.Time) Command {
 			}
 		}
 		done := len(w.sortedGuests()) == 0
-		open := w.RoadsOpenNow()
+		open := w.roadsPassable()
 		for _, a := range w.AwayActors {
 			switch {
 			case a.trip() != nil:

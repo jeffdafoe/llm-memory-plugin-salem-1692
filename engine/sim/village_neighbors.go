@@ -66,6 +66,25 @@ func (w *World) isOldSign(villageID string) bool {
 	return w.KnownVillages[villageID].IsOld(w.Settings.CoordinatorAddress)
 }
 
+// roadsPassable is the villages with which the journeys may have to do now, by id: those to which the
+// road is open, but for one that comes with the id behind an old sign. Its coordinator can open a
+// road without our wish. World goroutine.
+func (w *World) roadsPassable() map[string]bool {
+	open := w.RoadsOpenNow()
+	for id := range open {
+		if w.isStranger(id) {
+			delete(open, id)
+		}
+	}
+	return open
+}
+
+// isStranger reports whether a sign of ours leads to this id, and nobody has said yet that it is the
+// same village at this coordinator.
+func (w *World) isStranger(villageID string) bool {
+	return w.isOldSign(villageID) && len(w.signsTo(villageID)) > 0
+}
+
 // roadsNow is the last word of the coordinator. It is never changed: a new list makes a new
 // one, so the world's goroutine can read the old one meanwhile.
 type roadsNow struct {
@@ -199,7 +218,7 @@ func (w *World) VillageAddress(villageID string) string {
 }
 
 // RoadsOpenNow is the villages to which the road is open in this moment, by id. Any goroutine
-// may ask. To start a journey, ask JourneyTo.
+// may ask. To start a journey, ask JourneyTo, and to say something about one, roadsPassable.
 func (w *World) RoadsOpenNow() map[string]bool {
 	open := map[string]bool{}
 	if now := w.neighbors.now.Load(); now != nil {

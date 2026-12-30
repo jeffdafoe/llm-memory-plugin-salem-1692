@@ -75,7 +75,7 @@ func (g guestAuth) Verify(token string) VerifyResult {
 // where he is now.
 func (s *Server) writeGuestGone(w http.ResponseWriter, g sim.GuestGone) {
 	setGuestCookie(w, "")
-	writeCoded(w, http.StatusUnauthorized, map[string]any{"error": "your visit here is over", "code": "guest_over", "village": g.Village, "address": s.world.VillageAddress(g.VillageID)})
+	writeCoded(w, http.StatusUnauthorized, map[string]any{"error": "your visit here is over", "code": "guest_over", "village": g.Village, "address": g.Address})
 }
 
 func (g guestAuth) session(secret string) (sim.GuestSession, bool) {

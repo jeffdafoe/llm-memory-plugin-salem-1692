@@ -146,3 +146,43 @@ func TestASignOfAnotherCoordinator(t *testing.T) {
 		})
 	}
 }
+
+// What was between this village and the villages of the old coordinator is over: nobody who comes with
+// one of their ids at the next one hears of it, and none of his messages counts before the owner's yes.
+func TestNobodyInheritsTheVisitsOfAnotherVillage(t *testing.T) {
+	w := guestTown(t)
+	w.Settings.VillageID = beverlyID
+	now := time.Now()
+	awayDo(t, w, SetCoordinator(oneCoordinator, false, now))
+	id := awayDo(t, w, GuestArrives(arrival("Salem", "Jeff Cole", homeJohn, 1), awayNow)).(ActorID)
+	awayDo(t, w, GuestLeaves(id, awayNow))
+	if a := w.AwayActors[id]; a.Away.Settled || len(a.Visits) != 1 {
+		t.Fatalf("at first: %+v, %+v", a.Away, a.Visits)
+	}
+	awayDo(t, w, SetCoordinator(oneCoordinator, true, now)) // it leaves, and has still a link
+	if w.AwayActors[id].Away.Settled {
+		t.Error("his home can still hear it")
+	}
+	awayDo(t, w, SetCoordinator("", false, now))
+	if a := w.AwayActors[id]; !a.Away.Settled || len(a.Visits) != 0 || a.Guest == nil {
+		t.Errorf("after it left: %+v, %+v", a.Away, a.Visits)
+	}
+
+	// Behind an old sign.
+	w.Assets["post"] = &Asset{ID: "post", Category: AssetCategorySign}
+	w.VillageObjects["sign"] = &VillageObject{ID: "sign", AssetID: "post", DisplayName: "Salem road", LeadsTo: []string{testSalemID}}
+	w.KnownVillages = map[string]KnownVillage{testSalemID: {Name: "Salem", Coordinator: oneCoordinator}}
+	awayDo(t, w, SetCoordinator(anotherCoordinator, false, now))
+	w.SetVillageRoads([]VillageRoad{road(testSalemID, "Salem", true, "x")}, true)
+	guest := []byte(`{"trip":"44444444-4444-4444-8444-444444444444","person":"66666666-6666-4666-8666-666666666666","name":"Ann Pike"}`)
+	if _, err := HearJourney(testSalemID, journeyGuest, guest, now).Fn(w); err == nil || len(w.journeys.waiting) != 0 {
+		t.Errorf("a guest from there: %v, %d wait", err, len(w.journeys.waiting))
+	}
+	if open := w.roadsPassable(); len(open) != 0 || !w.RoadsOpenNow()[testSalemID] {
+		t.Errorf("the roads for a journey: %v", open)
+	}
+	w.setKnownVillage(testSalemID, KnownVillage{Name: "Salem", Coordinator: anotherCoordinator})
+	if step := awayDo(t, w, HearJourney(testSalemID, journeyGuest, guest, now)).(JourneyStep); len(step.Say) != 1 {
+		t.Errorf("after the yes: %+v", step)
+	}
+}

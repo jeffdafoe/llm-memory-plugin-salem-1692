@@ -376,6 +376,9 @@ func TendJourneys(now time.Time) Command {
 func HearJourneyBody(from, kind string, body JourneyBody, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		j := w.journeysNow(now)
+		if w.isStranger(from) {
+			return JourneyStep{}, fmt.Errorf("a %s from a village behind an old sign", kind)
+		}
 		w.openRoads()
 		if kind == journeyLease || kind == journeyCarries {
 			// Counted before the work, because a list can be long. A village that brings many people
@@ -441,7 +444,7 @@ func (s *JourneyStep) say(to, kind string, b JourneyBody) {
 
 // finishStep leaves out what cannot go over the road now, and takes the wish for a save.
 func (w *World) finishStep(step JourneyStep) JourneyStep {
-	open := w.RoadsOpenNow()
+	open := w.roadsPassable()
 	step.Say = slices.DeleteFunc(step.Say, func(m JourneyMessage) bool { return !open[m.To] })
 	step.Save, w.journeys.save = w.journeys.save, false
 	return step
@@ -474,7 +477,7 @@ func (w *World) openRoads() map[string]bool {
 		maps.DeleteFunc(j.listed, func(village string, _ time.Time) bool { return gone(village) })
 		maps.DeleteFunc(j.askNow, func(village string, _ bool) bool { return gone(village) })
 		for village, r := range roads.roads {
-			if !r.open {
+			if !r.open || w.isStranger(village) {
 				continue
 			}
 			open[village] = true

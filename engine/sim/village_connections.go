@@ -213,7 +213,7 @@ func OpenOldRoad(villageID, address string, now time.Time) Command {
 		switch {
 		case !listed:
 			return nil, &UnknownVillageError{id}
-		case village.Address != address:
+		case cmp.Or(village.Address, w.VillageAddress(id)) != address: // as VillageConnections shows it
 			return nil, ErrVillageChanged
 		}
 		known := w.KnownVillages[id]

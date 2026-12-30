@@ -211,7 +211,7 @@ func AskDoor(login, hash string, now time.Time) Command {
 		switch {
 		case j.recalled[t.ID]:
 			return nil, ErrCalledHome
-		case !w.RoadsOpenNow()[t.VillageID]:
+		case !w.roadsPassable()[t.VillageID]:
 			return nil, ErrRoadImpassable
 		case !j.there[t.ID]:
 			return nil, ErrNotThereYet
@@ -343,7 +343,7 @@ func GoHome(login string, now time.Time) Command {
 			return nil, ErrNotAGuest
 		case !GuestAtRoadHome(w, a):
 			return nil, ErrNotAtSign
-		case !w.RoadsOpenNow()[a.Guest.VillageID]:
+		case !w.roadsPassable()[a.Guest.VillageID]:
 			return nil, ErrRoadImpassable
 		}
 		home := a.Guest

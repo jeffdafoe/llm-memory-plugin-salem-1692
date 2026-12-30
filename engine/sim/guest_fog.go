@@ -37,8 +37,11 @@ type GuestFog struct{ Began, Closes time.Time }
 
 // GuestGone is a player whose visit is over: where his page must go.
 type GuestGone struct {
-	VillageID, Village string
-	At                 time.Time
+	Village string
+	// Address is where that is played, as it was at the end of the visit, or "". Another coordinator
+	// could say something else of it later.
+	Address string
+	At      time.Time
 }
 
 // goneRemembered is how long a page that has missed the end of a visit is told where he is.

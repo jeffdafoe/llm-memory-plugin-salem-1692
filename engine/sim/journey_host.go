@@ -360,7 +360,7 @@ func (w *World) tendGuests(now time.Time) {
 		case a.isAway(AwayHeld):
 		case !w.hasLease(key, now):
 			w.hold(a, now)
-		case going && !now.Before(goes) && w.RoadsOpenNow()[key.village]:
+		case going && !now.Before(goes) && w.roadsPassable()[key.village]:
 			w.sendGuestOff(a, false, now)
 		}
 	}
@@ -499,7 +499,7 @@ func (w *World) endVisitOf(a *Actor, settled bool, now time.Time) bool {
 		j.inFog[a.guestKey()] = true
 	}
 	if session != "" {
-		j.gone[session] = GuestGone{VillageID: a.Guest.VillageID, Village: a.Guest.VillageName, At: now}
+		j.gone[session] = GuestGone{Village: a.Guest.VillageName, Address: w.VillageAddress(a.Guest.VillageID), At: now}
 	}
 	delete(j.fogs, a.ID)
 	a.Away.Settled = settled
