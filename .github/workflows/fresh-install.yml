@@ -449,6 +449,7 @@ jobs:
                   wait_for 180 has_code
                   sudo salem-coordinator requests | tee /dev/stderr | grep -F "$(of code)" | grep -F "https://$HOST"
                   test "$(sudo stat -c '%a %U' /var/lib/salem-coordinator/sock)" = '600 salem-coordinator'
+                  mark # it was connected before
                   sudo salem-coordinator approve "$(of code)"
                   wait_for 60 says salem-engine 'village link: connected to the coordinator, 0 roads'
                   test "$(of state)" = joined
@@ -603,7 +604,7 @@ jobs:
 
                   # Switched off again. The steps below go on with a server without one.
                   # An "off" that ended right after it took the site away: nginx still has it.
-                  sudo salem-coordinator invite Lynn https://lynn.example.com > /dev/null
+                  sudo salem-coordinator rekey Lynn > /dev/null
                   sudo rm /etc/nginx/sites-enabled/salem-coordinator.conf /etc/nginx/sites-available/salem-coordinator.conf
                   echo y | sudo bash "$REPO/coordinator.sh" off
                   without_site() { local code; code="$(ask /link)"; test "$code" != 401 && test "$code" != 502; }
