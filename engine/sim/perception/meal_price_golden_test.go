@@ -32,6 +32,19 @@ func init() {
 				"he last paid. He holds 3 coins, so porridge is within his purse.",
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return dearPorridge(3), "malcolm", nil },
 		},
+		perceptionScenario{
+			name: "innkeeper_porridge_purse_lift",
+			summary: "LLM-1650: the brake. Hannah's purse has come down to 110 and porridge carries a coin for it, so the " +
+				"village price reads 4 while she has been selling at 3. The line says folk have lately paid less than that " +
+				"and ends with 'ask 4 coins each at your counter'.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				snap := dearPorridge(20)
+				snap.Actors["hannah"].Coins = 110
+				soldPorridgeAt(snap, 3)
+				liftPorridge(snap, 1)
+				return snap, "hannah", nil
+			},
+		},
 	)
 }
 
@@ -71,6 +84,14 @@ func dearPorridge(coins int) *sim.Snapshot {
 func boughtFlourAt(snap *sim.Snapshot, coins int) {
 	snap.PriceBook[sim.PriceBookKey{SellerID: "josiah", Item: "flour"}] =
 		paidOnce("hannah", coins*4, 4, snap.PublishedAt.Add(-30*time.Hour))
+}
+
+// liftPorridge adds coins to the price of porridge for its cook's purse, as the
+// engine does (sim/pricing_purse.go).
+func liftPorridge(snap *sim.Snapshot, coins int) {
+	mp := snap.Environment.MarketPrices["porridge"]
+	mp.PurseLift = coins
+	snap.Environment.MarketPrices["porridge"] = mp
 }
 
 // soldPorridgeAt sets the one porridge sale both sides remember.
@@ -131,6 +152,51 @@ func TestMealAskOnTheCooksLine(t *testing.T) {
 		if strings.Contains(line, usual) {
 			t.Errorf("%s: the dear price is still on the line:\n%s", c.name, line)
 		}
+	}
+}
+
+// TestLiftedMealPriceMovesBothWays: a price lifted for the cook's purse also
+// raises a cheaper habit, on her line, on the buyer's and in a barter offer. The
+// lift is the brake that keeps her from going broke, and it would do nothing if
+// everyone went on at the old price.
+func TestLiftedMealPriceMovesBothWays(t *testing.T) {
+	cases := []struct {
+		name       string
+		lift, sold int
+		says, ask  string // on her line; ask "" = none, her own price shows
+		buyer      string
+		worth      int
+	}{
+		{"lifted to 4, going for 3", 1, 3, "folk have lately paid you less than that", "ask 4 coins each", "~4 coins", 4},
+		{"lifted to 5, going for 3", 2, 3, "folk have lately paid you less than that", "ask 5 coins each", "~5 coins", 5},
+		{"lifted to 4, still going for 5", 1, 5, "folk have lately paid you more than that", "ask 4 coins each", "~4 coins", 4},
+		{"arrived", 1, 4, "of late you have sold for about 4 coins each", "", "~4 coins", 4},
+		{"no lift: a cheap meal is left alone", 0, 2, "of late you have sold for about 2 coins each", "", "~2 coins", 2},
+	}
+	for _, c := range cases {
+		snap := dearPorridge(20)
+		// Makings under a coin a bowl, so that a sale at 2 is no loss.
+		boughtFlourAt(snap, 1)
+		snap.Recipes["water"].WholesalePrice, snap.Recipes["water"].RetailPrice = 0, 0
+		soldPorridgeAt(snap, c.sold)
+		liftPorridge(snap, c.lift)
+		line := waresLine(t, snap, "Porridge")
+		if !strings.Contains(line, c.says) || c.ask != "" && !strings.Contains(line, c.ask) || c.ask == "" && strings.Contains(line, " — ask ") {
+			t.Errorf("%s: want %q and %q:\n%s", c.name, c.says, c.ask, line)
+		}
+		if text, _ := buyerPriceHint(snap, "malcolm", "hannah", "porridge", "ask the seller"); text != c.buyer {
+			t.Errorf("%s: buyer reads %q, want %q", c.name, text, c.buyer)
+		}
+		if got := offerItemUnitWorth(snap, "hannah", "porridge"); got != c.worth {
+			t.Errorf("%s: barter worth %d, want %d", c.name, got, c.worth)
+		}
+	}
+	// Still nothing for a buyer who has no price on record.
+	snap := dearPorridge(20)
+	liftPorridge(snap, 2)
+	delete(snap.PriceBook, sim.PriceBookKey{SellerID: "hannah", Item: "porridge"})
+	if text, coins := buyerPriceHint(snap, "malcolm", "hannah", "porridge", "ask the seller"); text != "ask the seller" || coins != 0 {
+		t.Errorf("a buyer who never bought there reads %q, %d", text, coins)
 	}
 }
 

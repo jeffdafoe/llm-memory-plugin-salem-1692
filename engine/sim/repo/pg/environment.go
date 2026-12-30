@@ -691,6 +691,8 @@ func loadPricingSettings(values map[string]string) sim.PricingSettings {
 	p.MinSales = parseIntSetting(values, "pricing_min_sales", sim.DefaultPricingMinSales)
 	p.StaleDays = parseIntSetting(values, "pricing_stale_days", sim.DefaultPricingStaleDays)
 	p.UnmetDemandWeightPct = parseIntSetting(values, "pricing_unmet_demand_weight_pct", sim.DefaultPricingUnmetDemandWeightPct)
+	p.MealPurseHigh = parseIntSetting(values, "pricing_meal_purse_high", sim.DefaultPricingMealPurseHigh)
+	p.MealPurseLow = parseIntSetting(values, "pricing_meal_purse_low", sim.DefaultPricingMealPurseLow)
 
 	assist := parseStringSetting(values, "pricing_engine_assist", string(sim.DefaultPricingEngineAssist))
 	if v, err := sim.ParsePricingAssist(assist); err == nil {
@@ -735,6 +737,8 @@ func loadPricingSettings(values map[string]string) sim.PricingSettings {
 	clampPricing("pricing_window_days", &p.WindowDays, p.WindowDays >= 1 && p.WindowDays <= sim.PricingMaxWindowDays, sim.DefaultPricingWindowDays)
 	clampPricing("pricing_target_cover_days", &p.TargetCoverDays, p.TargetCoverDays >= 1, sim.DefaultPricingTargetCoverDays)
 	clampPricing("pricing_stale_days", &p.StaleDays, p.StaleDays >= 0 && p.StaleDays <= sim.PricingMaxWindowDays, sim.DefaultPricingStaleDays)
+	clampPricing("pricing_meal_purse_high", &p.MealPurseHigh, p.MealPurseHigh >= 0 && p.MealPurseHigh <= sim.PricingMaxPurseMultiple, sim.DefaultPricingMealPurseHigh)
+	clampPricing("pricing_meal_purse_low", &p.MealPurseLow, p.MealPurseLow >= 0 && p.MealPurseLow <= sim.PricingMaxPurseMultiple, sim.DefaultPricingMealPurseLow)
 	if p.RecomputeInterval < sim.PricingMinRecomputeInterval || p.RecomputeInterval > sim.PricingMaxRecomputeInterval {
 		log.Printf("repo/pg: setting pricing_recompute_interval_seconds=%d is outside %d..%d; using default %d",
 			int64(p.RecomputeInterval/time.Second), int64(sim.PricingMinRecomputeInterval/time.Second),

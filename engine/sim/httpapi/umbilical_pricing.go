@@ -63,6 +63,13 @@ type PricingRowDTO struct {
 	// Movement is the tier villagers are told in words when pricing is live:
 	// snapped_up, steady, slow, unsold, or empty (nothing to say).
 	Movement string `json:"movement,omitempty"`
+	// PurseLift is the coins a meal carries on top of price because its cook is not
+	// much richer than the ordinary villager; prompts show price + purse_lift.
+	// CookPurse and MedianPurse are the two purses as they stand now, while the lift
+	// is worked out once a game-day. Only on a meal eaten on the spot.
+	PurseLift   int `json:"purse_lift,omitempty"`
+	CookPurse   int `json:"cook_purse,omitempty"`
+	MedianPurse int `json:"median_purse,omitempty"`
 }
 
 // UmbilicalPricingDTO is the GET /pricing response.
@@ -139,6 +146,9 @@ func umbilicalPricingFromReport(report sim.PricingReportData) UmbilicalPricingDT
 			CostFloorNote: r.CostFloorNote,
 			Override:      r.Override,
 			Movement:      string(r.Movement),
+			PurseLift:     r.PurseLift,
+			CookPurse:     r.CookPurse,
+			MedianPurse:   r.MedianPurse,
 		}
 		if r.CoverKnown {
 			c := round2(r.Cover)

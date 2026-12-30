@@ -181,11 +181,12 @@ type TradeValueItem struct {
 	// RecentUnit.
 	MakingsAskUnit int
 
-	// MealAskUnit is the ask that brings a dear meal DOWN (LLM-1650), the one ask
-	// here that lowers a price: set for a meal the actor cooks when his usual sale
-	// is above mealPriceUnit (market_price.go), and 0 otherwise. Render then leaves
-	// RecentUnit out, because the model holds to its own last price when it is shown
-	// one. Never set together with MakingsAskUnit: mealPriceUnit is 0 on a real loss.
+	// MealAskUnit is the ask that takes a meal to its price (LLM-1650), the one ask
+	// here that can lower one: set for a meal the actor cooks when his usual sale is
+	// not at mealPriceAt (market_price.go; mealPrice.moves says when), and 0
+	// otherwise. Render then leaves RecentUnit's figure out, because the model holds
+	// to its own last price when it is shown one. Never set together with
+	// MakingsAskUnit: there is no mealPrice on a real loss.
 	MealAskUnit int
 
 	// MakingsMargin is the produce-side sibling of AtOrBelowCost (LLM-475): the
@@ -558,11 +559,11 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 				makingsAskUnit = recentUnit
 			}
 		}
-		// LLM-1650: the ask that brings a dear meal down (see the MealAskUnit field
+		// LLM-1650: the ask that takes a meal to its price (see the MealAskUnit field
 		// comment). recentUnit is already cleared for a wholesale good.
 		mealAskUnit := 0
-		if unit := mealPriceUnit(snap, actorID, item); unit > 0 && recentUnit > unit {
-			mealAskUnit = unit
+		if meal := mealPriceAt(snap, actorID, item); meal.moves(recentUnit) {
+			mealAskUnit = meal.Unit
 		}
 		// The verdict and the price on the line can disagree (see the MakingsMargin
 		// field comment). After the ask above, which acts on the real loss. The price
@@ -1003,10 +1004,15 @@ func renderTradeValue(b *strings.Builder, v *TradeValueView) {
 		if it.PaidUnit > 0 {
 			clauses += fmt.Sprintf("; you have lately paid about %s each for it", coinsPhrase(it.PaidUnit))
 		}
-		// LLM-1650: a meal sold above the village price does not repeat the dear
-		// price; the ask at the end of the line names the one to go to.
+		// LLM-1650: a meal on its way to a new price does not repeat the old one; the
+		// ask at the end of the line names where to go. "That" is the village price.
 		if it.MealAskUnit > 0 {
-			clauses += "; folk have lately paid you more than that"
+			switch {
+			case it.RecentUnit > it.VillageUnit:
+				clauses += "; folk have lately paid you more than that"
+			case it.RecentUnit < it.VillageUnit:
+				clauses += "; folk have lately paid you less than that"
+			}
 		} else if it.RecentUnit > 0 {
 			clauses += fmt.Sprintf("; of late you have sold for about %s each", coinsPhrase(it.RecentUnit))
 		}
