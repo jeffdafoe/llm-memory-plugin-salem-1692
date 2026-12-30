@@ -204,7 +204,7 @@ func init() {
 }
 
 func TestOwnCornInTheHarvest(t *testing.T) {
-	for standing, want := range map[int]string{4: "stands in the field in shocks", 3: "begun to husk", 2: "begun to husk", 1: "Most of the shocks are husked", 0: "the harvest is in"} {
+	for standing, want := range map[int]string{4: "stands in the field in shocks", 3: "begun to husk", 2: "begun to husk", 1: "Most of the shocks are husked", 0: "No shocks stand in the field"} {
 		var b strings.Builder
 		renderOwnCorn(&b, buildOwnCorn(husking(standing), cornFarmerID))
 		if got := b.String(); !strings.Contains(got, want) {

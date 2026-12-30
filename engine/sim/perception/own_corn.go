@@ -73,7 +73,7 @@ func renderOwnCorn(b *strings.Builder, v *OwnCornView) {
 		harvest = true
 		switch {
 		case v.Shocks > 0 && v.Standing == 0:
-			b.WriteString("The last shock is husked, and the harvest is in.")
+			b.WriteString("No shocks stand in the field any more, only stubble.")
 		case v.Standing*2 < v.Shocks:
 			b.WriteString("Most of the shocks are husked, and only a few still stand in the field.")
 		case v.Standing < v.Shocks:

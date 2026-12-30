@@ -116,16 +116,57 @@ func TestTheHarvestAndAFullCrib(t *testing.T) {
 	}
 }
 
-// A field that was stubble when the autumn began gives no corn, and stays stubble.
-func TestStubbleGivesNoHarvest(t *testing.T) {
+// An operator looks at other months. In the winter that makes no corn, and in the middle of
+// the harvest no shock is husked twice, none early, and none is lost.
+func TestTheOperatorsMonthMakesNoCorn(t *testing.T) {
 	w, _, row := harvestWorld(50)
-	live(w, date(2027, 1, 5), date(2027, 1, 5), nil)
-	w.Settings.VillageMonthOverride = 10 // an operator looks at the autumn in January
-	live(w, date(2027, 1, 6), date(2027, 1, 20), nil)
-	w.Settings.VillageMonthOverride = 0
-	live(w, date(2027, 1, 21), date(2027, 1, 25), nil)
-	if *row.AvailableQuantity != 50 {
-		t.Errorf("the crib went from 50 to %d", *row.AvailableQuantity)
+	look := func(from time.Time, months ...int) {
+		for i, month := range months {
+			w.Settings.VillageMonthOverride = month
+			live(w, from.AddDate(0, 0, i), from.AddDate(0, 0, i), nil)
+		}
+	}
+	look(date(2027, 1, 5), 0, 7, 10, 12, 0)
+	if *row.AvailableQuantity != 50 || w.VillageObjects["corn-00"].CurrentState != "bare" {
+		t.Errorf("January: the crib went from 50 to %d, the field shows %q", *row.AvailableQuantity, w.VillageObjects["corn-00"].CurrentState)
+	}
+	live(w, date(2027, 7, 1), date(2027, 7, 1), nil)
+	live(w, date(2027, 9, 1), date(2027, 10, 20), nil)
+	left := shocksLeft(w)
+	husked := 20 - left
+	look(date(2027, 10, 20), 7, 1, 12, 0)
+	if shocksLeft(w) != left-1 || *row.AvailableQuantity != 50+24*(husked+1) { // three days on, one more is due
+		t.Errorf("October: %d of %d shocks stand, the crib has %d", shocksLeft(w), left, *row.AvailableQuantity)
+	}
+	if w.VillageObjects["corn-25"].CurrentState != "shock" { // one without a harvest follows the override again
+		t.Errorf("a plant without a harvest shows %q", w.VillageObjects["corn-25"].CurrentState)
+	}
+	live(w, date(2027, 10, 24), date(2027, 12, 1), nil)
+	if *row.AvailableQuantity != 480 || shocksLeft(w) != 0 {
+		t.Errorf("December: the crib has %d, %d shocks stand", *row.AvailableQuantity, shocksLeft(w))
+	}
+}
+
+// December begins at midnight in the village, not in Greenwich, and what still stood goes in
+// once.
+func TestTheLastShockAtMidnight(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Skipf("no time zones: %v", err)
+	}
+	w, _, row := harvestWorld(0)
+	w.Settings.Location = loc
+	w.Actors["moses"].InsideStructureID = "tavern"
+	live(w, date(2027, 9, 1), date(2027, 11, 29), nil)
+	midnight := time.Date(2027, time.December, 1, 0, 0, 0, 0, loc)
+	for _, c := range []struct {
+		at               time.Duration
+		standing, inside int
+	}{{-time.Minute, 20, 0}, {0, 0, 480}, {time.Minute, 0, 480}} {
+		regenObjectRefresh(w, midnight.Add(c.at).UTC())
+		if shocksLeft(w) != c.standing || *row.AvailableQuantity != c.inside {
+			t.Errorf("%s from midnight: %d shocks stand, the crib has %d", c.at, shocksLeft(w), *row.AvailableQuantity)
+		}
 	}
 }
 

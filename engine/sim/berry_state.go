@@ -93,8 +93,7 @@ func refreshObjectBerryState(w *World, obj *VillageObject, now time.Time) {
 	case len(growthStates(asset)) > 0:
 		target = cropStageState(asset, row, hasStock, now, regrowPct(w, row, now), looks)
 	case FollowsTheYear(asset):
-		month, _ := VillageMonthDay(w, now)
-		target = monthState(asset, month, looks)
+		target = monthState(asset, cornMonth(w, asset, now), looks)
 		if inStubble(asset, obj.CurrentState) && harvestOf(asset, target) > 0 {
 			return // this shock is husked already (corn_harvest.go)
 		}

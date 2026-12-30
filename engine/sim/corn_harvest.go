@@ -16,8 +16,16 @@ import (
 //
 // NOTHING NEW IS STORED. A shock that is husked shows the winter's stubble already, and that
 // is how the engine knows it: the state of the plant and the stock of the crib are saved
-// with each other in one checkpoint. So corn that was never seen standing (a field laid out
-// in winter, an operator's month that jumps from January to October) gives none.
+// with each other in one checkpoint. So a field that was stubble when the autumn began (one
+// laid out in October) gives none.
+//
+// THE REAL CALENDAR COUNTS. An operator's month (village_month_override) is for looking at a
+// season. From September to December a plant with a harvest does not follow it (cornMonth),
+// or a look at July would grow a husked shock again, and a look at January would lose one.
+//
+// WHAT DOES NOT FIT IS LOST. While the crib is too full a shock waits for room. In December
+// it goes in all the same, and the log says how much was too much. Without a crib nothing is
+// husked, and the winter takes the field.
 
 // TagHarvestPrefix starts the tag of a state that holds corn: 'harvest-24' on a shock is
 // twenty-four baskets.
@@ -49,7 +57,7 @@ func Shocks(objects map[VillageObjectID]*VillageObject, assets map[AssetID]*Asse
 			continue
 		}
 		asset := assets[obj.AssetID]
-		if slices.ContainsFunc(asset.States, func(s AssetState) bool { return harvestOf(asset, s.State) > 0 }) {
+		if givesHarvest(asset) {
 			all++
 			if harvestOf(asset, obj.CurrentState) > 0 {
 				standing++
@@ -76,19 +84,44 @@ func mayStand(all int, month time.Month, day int) int {
 	return 0
 }
 
-// bringInTheHarvest husks what is due, one shock for each farmer and minute, and from
-// December on all that still stands.
+// realMonthDay is the date in the village without the operator's month.
+func realMonthDay(w *World, at time.Time) (time.Month, int) {
+	if w.Settings.Location != nil {
+		at = at.In(w.Settings.Location)
+	}
+	return at.Month(), at.Day()
+}
+
+// cornMonth is the month that a plant of asset shows.
+func cornMonth(w *World, asset *Asset, now time.Time) time.Month {
+	if real, _ := realMonthDay(w, now); real >= time.September && givesHarvest(asset) {
+		return real
+	}
+	month, _ := VillageMonthDay(w, now)
+	return month
+}
+
+// givesHarvest says if any state of asset holds corn.
+func givesHarvest(asset *Asset) bool {
+	return slices.ContainsFunc(asset.States, func(s AssetState) bool { return harvestOf(asset, s.State) > 0 })
+}
+
+// bringInTheHarvest husks what is due, one shock for each farmer and minute, and in December
+// all that still stands.
 //
 // MUST be called from inside a Command.Fn (reads and writes world maps, emits).
 func bringInTheHarvest(w *World, now time.Time) {
+	month, day := realMonthDay(w, now)
+	if month < time.October {
+		return
+	}
 	ripe := map[ActorID][]VillageObjectID{}
 	for id, obj := range w.VillageObjects {
 		if obj != nil && obj.OwnerActorID != "" && w.Assets[obj.AssetID] != nil && harvestOf(w.Assets[obj.AssetID], obj.CurrentState) > 0 {
 			ripe[obj.OwnerActorID] = append(ripe[obj.OwnerActorID], id)
 		}
 	}
-	month, day := VillageMonthDay(w, now)
-	inSeason := SeasonOf(month) == SeasonAutumn
+	inSeason := month != time.December
 	for owner, shocks := range ripe {
 		row := cribOf(w, owner)
 		if row == nil {
@@ -115,10 +148,11 @@ func bringInTheHarvest(w *World, now time.Time) {
 			if inSeason && room < corn {
 				break // the crib is too full just now
 			}
-			have := *row.AvailableQuantity + max(0, min(corn, room))
+			kept := max(0, min(corn, room))
+			have := *row.AvailableQuantity + kept
 			row.AvailableQuantity = &have
 			setVillageObjectStateInline(w, obj, husked)
-			log.Printf("sim/corn: %s husked a shock of %d, the crib has %d of %d", owner, corn, have, *row.MaxQuantity)
+			log.Printf("sim/corn: %s husked a shock of %d, %d of it did not fit, the crib has %d of %d", owner, corn, corn-kept, have, *row.MaxQuantity)
 		}
 	}
 }
