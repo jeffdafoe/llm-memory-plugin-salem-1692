@@ -320,7 +320,7 @@ func TestCarryMax_AGuestWhoseArmsAreFull(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustSend(t, w, func(w *sim.World) { w.Actors["wendy"].Inventory["firewood"] = 4 })
+	mustSend(t, w, func(w *sim.World) { w.Actors["wendy"].Inventory = map[sim.ItemKind]int{"firewood": 4} })
 	if _, err := w.Send(sim.AcceptPay("joseph", res.(sim.PayWithItemResult).LedgerID, at)); err == nil || !strings.Contains(err.Error(), "more than they can take") {
 		t.Errorf("he accepts: %v", err)
 	}
