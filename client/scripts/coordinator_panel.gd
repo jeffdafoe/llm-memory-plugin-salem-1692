@@ -67,6 +67,8 @@ var _told_before := -1
 ## What was decided last, for the page with the list.
 var _decided := ""
 var _changed_now := false
+## The coordinator's answer that was on the screen, for when the window closes.
+var _shown_answer := ""
 ## Before these times (in ms) no press counts, and the buttons are off.
 var _held_until := 0
 var _off_until := 0
@@ -183,10 +185,19 @@ func _open_fresh(which: Page) -> void:
 func close() -> void:
     if not visible:
         return
+    if _shown_answer == coordinator.which_answer():
+        coordinator.seen()
+    _shown_answer = ""
     one = {}
     _only_one = false
     _in_place_of_list = false
     address_field.text = ""
+    super()
+
+
+## Logout: nothing is sent for this login any more.
+func reset() -> void:
+    _shown_answer = ""
     super()
 
 
@@ -294,8 +305,8 @@ func _process(delta: float) -> void:
 
 
 func _page_shown() -> void:
-    if page == Page.STANDS:
-        coordinator.seen()
+    if page == Page.STANDS and coordinator.known:
+        _shown_answer = coordinator.which_answer()
 
 
 # --- the pages ---
@@ -432,7 +443,12 @@ func _where_is(person: Dictionary) -> String:
 
 
 func _what_leaving_does() -> String:
-    var words := "All roads to other villages are impassable then. To come back, this village has to ask again, and the owner of %s has to approve it." % coordinator.host()
+    var words := ""
+    var people: Array = coordinator.between()
+    if not people.is_empty():
+        words = " ".join(people.map(_where_is)) + "\n"
+        words += "Whoever travels is called home first.\n\n"
+    words += "All roads to other villages are impassable then. To come back, this village has to ask again, and the owner of %s has to approve it." % coordinator.host()
     if coordinator.lets_others_in():
         words += "\n\nThis is also the village where you approve others for %s. Nobody can do that in the game then." % coordinator.host()
     return words
@@ -520,6 +536,8 @@ func _fill_foot() -> void:
         color = COLOR_RUBRIC
     elif page == Page.STANDS and coordinator.stands() == "declined" and not _may_ask:
         words = "This village can ask again in %s." % how_long(coordinator.ask_again_at() - clock.call())
+    elif page == Page.STANDS and coordinator.leaves_until() > clock.call():
+        words = "It is done in %s at the latest." % how_long(coordinator.leaves_until() - clock.call())
     foot_label.text = words
     foot_label.visible = words != ""
     foot_label.add_theme_color_override("font_color", color)
