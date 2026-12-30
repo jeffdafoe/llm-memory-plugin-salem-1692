@@ -1,12 +1,11 @@
 ---
-# The coordinator, which connects villages (LLM-1543, engine/sim/coordinator). There is one
-# for all villages, on our server. deploy.yml runs this role only with
+# The coordinator, which connects villages (LLM-1543, engine/sim/coordinator). It runs on a server
+# whose local-secrets.yml has
 #
 #     coordinator_server_name: world.example.com
 #
-# in local-secrets.yml, so another owner's server has none. The name must point to this
-# server in DNS before the first deploy with it, or there is no certificate. The owner of a
-# village joins with this name, while the village runs, and that goes for ours too.
+# coordinator.sh asks for that name, checks it and stores it, and lets the village on this server
+# join. The name must point to this server in DNS, or there is no certificate.
 #
 # To see who asks to join:  sudo salem-coordinator requests
 # To let one in:            sudo salem-coordinator approve CODE

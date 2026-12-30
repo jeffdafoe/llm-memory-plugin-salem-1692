@@ -77,6 +77,38 @@ The installer does not check the OpenRouter key. If the villagers stay silent, o
 
 The village has no sign-up page. In the llm-memory-api dashboard, open Configuration, then "Add Actor". Give a name, tick "UI Access" and set a password. That person logs in to the village with that name and password. They can log in to the dashboard too, so give accounts only to people you trust.
 
+## Connect villages
+
+Villages of different owners can have roads to each other, on which villagers travel. A **coordinator** introduces them. It is a small program on the server of one of the owners. Your village can join the coordinator of somebody else, or you can run one.
+
+### Run a coordinator
+
+It needs a server with a village, and a host name of its own that points to the server in DNS, for example `world.example.com`. Choose the name well: every village that joins has it, so it cannot change later. Then:
+
+```bash
+sudo bash /opt/llm-memory-salem-1692/coordinator.sh
+```
+
+It asks for the host name, and if the coordinator can also be worked over the web, by the admins of your llm-memory-api. You do not need that: the commands below do the same. It looks up the name from your server before it changes anything; Let's Encrypt then checks it from outside. Your own village joins by itself, and stands still for some seconds. If the script stops with an error, correct what the message says and run it again. It goes on where it stopped. If it says that the village does not run, start that first: `sudo systemctl start salem-engine`.
+
+Give the host name to the other owners. An operator of a village gives it to the village: `POST /api/village/umbilical/coordinator/join` with `{"address": "world.example.com"}`. `GET /api/village/umbilical/coordinator` then shows a code, and the owner tells it to you.
+
+| To | Do this |
+|---|---|
+| See who asks to join | `sudo salem-coordinator requests`. Compare the code with the one that the owner reads. Anybody can ask, and can give any name. |
+| Let a village in | `sudo salem-coordinator approve CODE` |
+| Refuse one | `sudo salem-coordinator refuse CODE` |
+| End the connection of a village | `sudo salem-coordinator revoke NAME`. Its roads are closed at once. |
+| See the villages and the roads | `sudo salem-coordinator list` |
+| See what travelers carry | `sudo salem-coordinator balance`. It warns when many more coins come out of a village than went in. |
+| See all commands | `sudo salem-coordinator` |
+| Change your answer about the web | Run `coordinator.sh` again. |
+| Switch the coordinator off | `sudo bash /opt/llm-memory-salem-1692/coordinator.sh off`. All roads are closed. With the same host name, `coordinator.sh` brings it back with its villages. Its certificate is still renewed: `sudo certbot delete --cert-name world.example.com` ends that. |
+
+Let in only owners whom you trust. **You see much of the other villages:** their names and addresses, their maps, who travels where, and the coins and goods that they carry. All that villages say to each other goes through your server, also what players and villagers say on a visit, and over the web you can have it kept for an hour at a time. Tell the other owners so.
+
+The nightly copies of the databases do not have the one of the coordinator (`salem_coordinator`). If you restore an old copy of it, all keys are invalid for your safety: `sudo salem-coordinator approve --all-known` shows the villages that come back, and lets them in with `--yes`. If you lose it, run `coordinator.sh` again. The other owners then have to ask once more, and you approve each one.
+
 ## Later
 
 | To | Do this |
