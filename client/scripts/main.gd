@@ -910,7 +910,7 @@ func _build_ui() -> void:
     # icon is clicked. Layer = 4 so it floats above the talk panel
     # (3) and below the modal config screen (5); a player can open
     # their pack mid-conversation without dismissing the chat. Not a
-    # modal — outside-clicks close but don't dim the world.
+    # modal — outside-clicks close, and only an open card dims the world.
     inventory_panel_layer = CanvasLayer.new()
     inventory_panel_layer.name = "InventoryPanelLayer"
     inventory_panel_layer.layer = 4
@@ -922,6 +922,7 @@ func _build_ui() -> void:
     # this a press on a Wear / Remove button would also walk the player. The
     # panel is hidden while closed, which is_visible_in_tree() already covers.
     camera.register_ui_panel(inventory_panel.ui_panel())
+    camera.register_ui_panel(inventory_panel.card_layer())
     # Same gap for a toast banner (LLM-803): the click that dismisses it, such
     # as a refused pack action's notice, must not also walk the player.
     camera.register_ui_panel(Toast.ui_panel())

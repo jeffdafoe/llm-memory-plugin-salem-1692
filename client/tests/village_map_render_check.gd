@@ -62,7 +62,7 @@ func _start() -> void:
             {"item_kind": "bread", "display_label": "Bread", "quantity": 2, "category": "food", "actions": ["eat"]},
             {"item_kind": "lantern", "display_label": "Horn lantern", "quantity": 1, "category": "tool", "actions": ["light"]}])
         pack.show_at(Rect2(design.x - 180.0, 4, 70, 32))
-        pack.toggle_description("village_map")
+        pack.toggle_card("village_map")
         return
     _panel = load("res://scripts/village_map_panel.gd").new()
     var list := FileAccess.get_file_as_bytes(_args[0])

@@ -28,18 +28,19 @@ from PIL import Image
 from pointer import HERE, OUT_DIR, shrink
 
 PAINTINGS = os.path.join(HERE, "paintings")
-SIZE = 128
-FIT = 122          # the long side of the subject in it
+SIZE = 256         # a good's card shows its icon this large (LLM-1651)
+KNAPSACK_SIZE = 128
+FIT = 122 / 128    # the long side of the subject, as a share of it
 SOLID = 24         # alpha above this belongs to the subject
 
 
-def icon(square):
+def icon(square, size=SIZE):
     ys, xs = np.nonzero(np.asarray(square)[..., 3] > SOLID)
     subject = square.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
-    scale = FIT / max(subject.size)
+    scale = size * FIT / max(subject.size)
     subject = shrink(subject, (max(1, round(subject.width * scale)), max(1, round(subject.height * scale))))
-    out = Image.new("RGBA", (SIZE, SIZE))
-    out.paste(subject, ((SIZE - subject.width) // 2, (SIZE - subject.height) // 2))
+    out = Image.new("RGBA", (size, size))
+    out.paste(subject, ((size - subject.width) // 2, (size - subject.height) // 2))
     return out
 
 
@@ -52,7 +53,7 @@ def paint():
     """File name under client/assets/ui -> picture."""
     with open(os.path.join(PAINTINGS, "pack-icons.json"), encoding="utf-8") as f:
         sheets = json.load(f)["sheets"]
-    out = {"knapsack.png": icon(Image.open(os.path.join(PAINTINGS, "knapsack.webp")).convert("RGBA"))}
+    out = {"knapsack.png": icon(Image.open(os.path.join(PAINTINGS, "knapsack.webp")).convert("RGBA"), KNAPSACK_SIZE)}
     for name, sheet in sheets.items():
         picture = Image.open(os.path.join(PAINTINGS, name + ".webp")).convert("RGBA")
         cuts = [round(i * picture.width / 3) for i in range(4)]

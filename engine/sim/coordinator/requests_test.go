@@ -419,7 +419,7 @@ func TestARevokedVillageAsksAgain(t *testing.T) {
 func TestAfterARestoredDatabase(t *testing.T) {
 	t.Parallel()
 	g := newGate(t)
-	c := noon()
+	c := &clock{t: time.Now().UTC()} // not noon: the hold is by the clock of the database, and before noon it would be over at once
 	g.hub.diary.now = c.now
 	g.serve("127.0.0.1:0")
 	rowley, ipswich := newTown("Rowley", rowleyID), newTown("Ipswich", ipswichID)
