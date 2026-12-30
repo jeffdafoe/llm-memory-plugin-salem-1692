@@ -1,13 +1,23 @@
 extends CanvasLayer
 
-## A window on the worn parchment of the story popup (story_panel.gd), with a title,
-## a cross, pages that scroll, a sentence at the foot and buttons. "For your attention"
-## (attention_panel.gd) and the village's coordinator (coordinator_panel.gd) are such
-## windows: each builds its pages in _build_pages and _build_buttons, and fills them in
-## _refill and _show_page.
+## The frame of the dialogs on worn parchment, those with buttons at the bottom. What is the
+## same for all of them is here and nowhere else: the sheet and its art, the buttons, the
+## cross, the dark behind it, Escape, who has the keyboard, and the sizes on a phone.
 ##
-## The parchment is operator-managed art served from /tilesets/parchment-ui/, with plain
-## paper until it lands.
+## What is on the sheet is the window's own. It builds that in _build_contents, from the
+## parts here that fit (_head, _ornament, _scroll, _label, _button, _choice) and from its
+## own. The story popup (story_panel.gd) and the note for a door (note_panel.gd) do so. Left
+## alone, _build_contents makes a window with a title, a cross, pages that scroll, a sentence
+## at the foot and buttons: "For your attention"
+## (attention_panel.gd) and the village's coordinator (coordinator_panel.gd). Those build
+## their pages in _build_pages and _build_buttons, and fill them in _refill and _show_page.
+##
+## The village's map (village_map_panel.gd) and the credits scroll are no dialogs, and have
+## their own paper.
+##
+## The parchment is operator-managed art served from /tilesets/parchment-ui/ ("Pixel
+## Parchment UI Kit" by The Bee's Knees, see the credits scroll), with plain paper until it
+## lands.
 ##
 ## Texts can hold names from strangers. They go into a Label, never into a RichTextLabel.
 
@@ -16,10 +26,18 @@ signal closed
 
 const Art := preload("res://scripts/attention_art.gd")
 const GameMenu := preload("res://scripts/game_menu.gd")
-const StoryPanel := preload("res://scripts/story_panel.gd")
 const FONT := preload("res://assets/fonts/IMFellEnglish-Regular.ttf")
 const ITALIC := preload("res://assets/fonts/IMFellEnglish-Italic.ttf")
 const CAPS := preload("res://assets/fonts/IMFellGreatPrimerSC-Regular.ttf")
+
+const SHEET_ART := "/tilesets/parchment-ui/story-sheet.png"
+const BUTTON_ART := "/tilesets/parchment-ui/story-button.png"
+## The roll at the top left and the torn edges of the sheet, in art px. They keep their
+## size when it is stretched.
+const SHEET_MARGIN_LEFT := 78
+const SHEET_MARGIN_TOP := 52
+const SHEET_MARGIN_RIGHT := 30
+const SHEET_MARGIN_BOTTOM := 30
 
 ## Of the whole sheet, in design px.
 const WIDTH := 540
@@ -41,6 +59,10 @@ const COLOR_INK := Color(0.20, 0.14, 0.07)
 const COLOR_FADED := Color(0.43, 0.32, 0.20)
 const COLOR_RUBRIC := Color(0.52, 0.13, 0.09)
 const COLOR_RULE := Color(0.52, 0.38, 0.23)
+## Where the art is not there yet.
+const COLOR_PAPER := Color(0.83, 0.72, 0.58)
+const COLOR_PAPER_EDGE := Color(0.45, 0.31, 0.17)
+const COLOR_BUTTON := Color(0.82, 0.67, 0.44)
 
 ## Can the player see this window now? main.gd says no for a hidden browser tab, or
 ## another window over this one.
@@ -53,6 +75,11 @@ var texture_hook: Callable = Callable()
 
 ## A number of the window's own enum of pages.
 var page := 0
+
+## What a window can set before super() in its _ready: the width of its sheet, in design
+## px, and the room from the edge of the sheet to what is on it (left, top, right, bottom).
+var wide := WIDTH
+var pads := Vector4(PAD_SIDE, PAD_TOP, PAD_SIDE, PAD_BOTTOM)
 
 var sheet: PanelContainer = null
 var back_button: Button = null
@@ -72,7 +99,9 @@ var _paper_buttons: Array[Button] = []
 var _font: Font = null
 var _italic: Font = null
 var _caps: Font = null
-var _fetching: Dictionary = {}
+## The pictures by their served path, for all these windows, and the ones on their way.
+static var _textures: Dictionary = {}
+static var _fetching: Dictionary = {}
 ## Page -> the rows as they are drawn, to leave them be when nothing changed.
 var _drawn: Dictionary = {}
 ## Frames until what is on the page counts as shown; -1 when it was told.
@@ -87,6 +116,7 @@ var _escape_held := false
 
 func _ready() -> void:
     layer = 4
+    add_to_group("parchment_windows")
     _font = _with_fallback(FONT)
     _italic = _with_fallback(ITALIC)
     _caps = _with_fallback(CAPS)
@@ -97,6 +127,23 @@ func _ready() -> void:
 
 
 # --- what each window has of its own ---
+
+## Adds everything that is on the sheet to _column.
+func _build_contents() -> void:
+    _head()
+    when_label = _label("", 16, COLOR_FADED, _italic)
+    when_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    _column.add_child(when_label)
+    _column.add_child(_ornament())
+    _build_pages()
+    foot_label = _label("", 15, COLOR_FADED, _italic)
+    foot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    foot_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    _column.add_child(foot_label)
+    _build_buttons()
+    for words in [title_label, foot_label]:
+        _fit_with(words)
+
 
 ## Adds the pages to _column, each in a _scroll.
 func _build_pages() -> void:
@@ -118,9 +165,24 @@ func _page_shown() -> void:
     pass
 
 
-## To the page before this one, or away.
+## Escape: to the page before this one, or away.
 func back() -> void:
     close()
+
+
+## A press beside the sheet.
+func _pressed_beside() -> void:
+    close()
+
+
+## The part that gets lower, and scrolls, when the screen is too low for the whole window,
+## and its height when there is room.
+func _low_part() -> Control:
+    return scrolls.get(page)
+
+
+func _low_part_height() -> float:
+    return scrolls[page].get_child(0).get_combined_minimum_size().y
 
 
 # --- the frame ---
@@ -141,9 +203,7 @@ func _build_ui() -> void:
     var dim := ColorRect.new()
     dim.color = Color(0, 0, 0, 0.45)
     dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-    dim.gui_input.connect(func(event: InputEvent) -> void:
-        if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-            close())
+    dim.gui_input.connect(_on_backdrop_input)
     _root.add_child(dim)
     var center := CenterContainer.new()
     center.name = "Center"
@@ -155,8 +215,20 @@ func _build_ui() -> void:
     _column = VBoxContainer.new()
     _column.add_theme_constant_override("separation", _px(6))
     sheet.add_child(_column)
+    _build_contents()
+    _apply_art()
 
-    # The title is in the middle: at the left is the roll of the parchment.
+
+func _on_backdrop_input(event: InputEvent) -> void:
+    if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+        _pressed_beside()
+
+
+# --- parts for the sheet ---
+
+## The title and the cross. The title is in the middle: at the left is the roll of the
+## parchment.
+func _head() -> void:
     var head := HBoxContainer.new()
     head.add_theme_constant_override("separation", 0)
     _column.add_child(head)
@@ -181,24 +253,12 @@ func _build_ui() -> void:
         close_button.add_theme_color_override(state, COLOR_RUBRIC)
     close_button.pressed.connect(close)
     head.add_child(close_button)
-    when_label = _label("", 16, COLOR_FADED, _italic)
-    when_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    _column.add_child(when_label)
-    _column.add_child(_ornament())
-
-    _build_pages()
-    foot_label = _label("", 15, COLOR_FADED, _italic)
-    foot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    foot_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    _column.add_child(foot_label)
-    _build_buttons()
-    for words in [title_label, foot_label]:
-        words.minimum_size_changed.connect(func() -> void: _fit_height.call_deferred())
-    _apply_art()
 
 
-func _button(act: Callable) -> Button:
+## Every button on parchment is made here, and gets its look in _apply_art.
+func _button(act: Callable, words := "") -> Button:
     var button := Button.new()
+    button.text = words
     button.focus_mode = Control.FOCUS_NONE
     button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
     button.add_theme_font_override("font", _font)
@@ -211,16 +271,50 @@ func _button(act: Callable) -> Button:
     return button
 
 
-## A printer's rule: two lines and a diamond, as in the story popup.
-func _ornament() -> Control:
+## One of several words of which one can be chosen: written on the paper, with a line under
+## it, and shaded when it is the one. The group sees to it that it is only one.
+func _choice(words: String, group: ButtonGroup) -> Button:
+    var choice := Button.new()
+    choice.text = words
+    choice.toggle_mode = true
+    choice.button_group = group
+    choice.focus_mode = Control.FOCUS_NONE
+    choice.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+    choice.custom_minimum_size.y = _tap() - 6.0
+    choice.add_theme_font_override("font", _font)
+    choice.add_theme_font_size_override("font_size", _px(16))
+    choice.add_theme_color_override("font_color", COLOR_FADED)
+    for state in ["font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+        choice.add_theme_color_override(state, COLOR_INK)
+    var plain := StyleBoxFlat.new()
+    plain.bg_color = Color(COLOR_RULE, 0.0)
+    plain.border_color = Color(COLOR_FADED, 0.45)
+    plain.border_width_bottom = 1
+    plain.content_margin_left = 8
+    plain.content_margin_right = 8
+    var chosen := plain.duplicate()
+    chosen.bg_color = Color(COLOR_RULE, 0.25)
+    chosen.border_color = COLOR_INK
+    chosen.border_width_bottom = 2
+    chosen.corner_radius_top_left = 4
+    chosen.corner_radius_top_right = 4
+    for state in ["normal", "hover"]:
+        choice.add_theme_stylebox_override(state, plain)
+    for state in ["pressed", "hover_pressed"]:
+        choice.add_theme_stylebox_override(state, chosen)
+    return choice
+
+
+## A printer's rule: two lines and a diamond. reach is from the middle to an end.
+func _ornament(reach := 110, height := 16) -> Control:
     var rule := Control.new()
-    rule.custom_minimum_size.y = _px(16)
+    rule.custom_minimum_size.y = _px(height)
     rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
     rule.draw.connect(func() -> void:
         var k := _px(10) / 10.0
         var c := rule.size / 2.0
-        rule.draw_line(c - Vector2(110, 0) * k, c - Vector2(10, 0) * k, COLOR_RULE, k)
-        rule.draw_line(c + Vector2(10, 0) * k, c + Vector2(110, 0) * k, COLOR_RULE, k)
+        rule.draw_line(c - Vector2(reach, 0) * k, c - Vector2(10, 0) * k, COLOR_RULE, k)
+        rule.draw_line(c + Vector2(10, 0) * k, c + Vector2(reach, 0) * k, COLOR_RULE, k)
         rule.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -4) * k, c + Vector2(5, 0) * k,
             c + Vector2(0, 4) * k, c + Vector2(-5, 0) * k]), COLOR_RULE))
     return rule
@@ -243,10 +337,15 @@ func _scroll(of_page: int, inner: Control) -> ScrollContainer:
     bar.add_theme_stylebox_override("scroll", _bar_box(Color(COLOR_RULE, 0.25)))
     for part in ["grabber", "grabber_highlight", "grabber_pressed"]:
         bar.add_theme_stylebox_override(part, _bar_box(COLOR_RULE))
-    # The height of wrapped words is known once they are laid out.
-    inner.minimum_size_changed.connect(func() -> void: _fit_height.call_deferred())
+    _fit_with(inner)
     scrolls[of_page] = scroll
     return scroll
+
+
+## The height of wrapped words is known only once they are laid out: the window fits itself
+## to the screen again then.
+func _fit_with(part: Control) -> void:
+    part.minimum_size_changed.connect(func() -> void: _fit_height.call_deferred())
 
 
 func _bar_box(color: Color) -> StyleBoxFlat:
@@ -262,6 +361,13 @@ func _bar_box(color: Color) -> StyleBoxFlat:
 
 ## Shows the window on a page.
 func _open_on(which: int) -> void:
+    _come_up()
+    _show_page(which)
+
+
+func _come_up() -> void:
+    if visible:
+        return
     visible = true
     set_process(true)
     # Else what the player types goes, unseen, into the talk box under the window.
@@ -270,7 +376,6 @@ func _open_on(which: int) -> void:
         _typing_in.release_focus()
     opened.emit()
     _apply_art()
-    _show_page(which)
 
 
 func close() -> void:
@@ -437,6 +542,12 @@ func _wrapped(label: Label) -> Label:
     return label
 
 
+func _centred(words: String, size: int, color := COLOR_INK, font: Font = null) -> Label:
+    var label := _wrapped(_label(words, size, color, font))
+    label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    return label
+
+
 func _label(words: String, font_size: int, color: Color, font: Font = null) -> Label:
     var label := Label.new()
     label.text = words
@@ -475,55 +586,61 @@ func _fit() -> void:
     var center: Control = _root.get_node("Center")
     center.offset_top = bar
     center.anchor_bottom = 1.0 - _keys_share
-    var wide: float = UPRIGHT_WIDTH if OrientationGuard.is_upright() else float(_px(WIDTH))
-    sheet.custom_minimum_size.x = minf(wide, get_viewport().get_visible_rect().size.x - 2.0 * SCREEN_MARGIN)
+    var most: float = UPRIGHT_WIDTH if OrientationGuard.is_upright() else float(_px(wide))
+    sheet.custom_minimum_size.x = minf(most, get_viewport().get_visible_rect().size.x - 2.0 * SCREEN_MARGIN)
     var tap := _tap()
-    close_button.custom_minimum_size = Vector2.ONE * tap
-    _beside.custom_minimum_size.x = tap
+    if close_button != null:
+        close_button.custom_minimum_size = Vector2.ONE * tap
+        _beside.custom_minimum_size.x = tap
     for button in _paper_buttons:
         button.custom_minimum_size = Vector2(_px(150), maxf(tap, _px(46)))
     _fit_height.call_deferred()
 
 
-## The page is as tall as what is on it, until the screen is full. Then it scrolls.
+## The window is as tall as what is on it, until the screen is full. Then one part gives way.
 func _fit_height() -> void:
     if not visible:
         return
-    var scroll: ScrollContainer = scrolls[page]
-    var others := sheet.get_combined_minimum_size().y - scroll.get_combined_minimum_size().y
+    var part := _low_part()
+    var others := sheet.get_combined_minimum_size().y - part.get_combined_minimum_size().y
     var room := get_viewport().get_visible_rect().size.y * (1.0 - _keys_share) - OrientationGuard.top_bar_height() - 2.0 * SCREEN_MARGIN - others
-    var inner: Control = scroll.get_child(0)
-    scroll.custom_minimum_size.y = maxf(minf(inner.get_combined_minimum_size().y, room), _px(40))
+    part.custom_minimum_size.y = maxf(minf(_low_part_height(), room), _px(40))
+    # Wrapped words that have just come are very high until they are laid out. The sheet and
+    # the container round it grow with them, and do not get smaller again by themselves. An
+    # offset that is set makes the container take its size from its anchors again.
+    var center: Container = sheet.get_parent()
+    center.offset_bottom = 1.0
+    center.offset_bottom = 0.0
+    center.queue_sort()
 
 
 # --- the parchment ---
 
 ## The parchment and the buttons, or plain stand-ins for a picture not here yet.
 func _apply_art() -> void:
-    var paper := _texture(StoryPanel.SHEET_ART)
+    var paper := _texture(SHEET_ART)
     var box: StyleBox = null
     if paper != null:
-        # The roll at the top left and the torn edges keep their size.
         var art := StyleBoxTexture.new()
         art.texture = paper
-        art.texture_margin_left = 78
-        art.texture_margin_top = 52
-        art.texture_margin_right = 30
-        art.texture_margin_bottom = 30
+        art.texture_margin_left = SHEET_MARGIN_LEFT
+        art.texture_margin_top = SHEET_MARGIN_TOP
+        art.texture_margin_right = SHEET_MARGIN_RIGHT
+        art.texture_margin_bottom = SHEET_MARGIN_BOTTOM
         box = art
     else:
         var flat := StyleBoxFlat.new()
-        flat.bg_color = StoryPanel.COLOR_PAPER
-        flat.border_color = StoryPanel.COLOR_PAPER_EDGE
+        flat.bg_color = COLOR_PAPER
+        flat.border_color = COLOR_PAPER_EDGE
         flat.set_border_width_all(2)
         box = flat
-    box.content_margin_left = PAD_SIDE
-    box.content_margin_right = PAD_SIDE
-    box.content_margin_top = PAD_TOP
-    box.content_margin_bottom = PAD_BOTTOM
+    box.content_margin_left = pads.x
+    box.content_margin_top = pads.y
+    box.content_margin_right = pads.z
+    box.content_margin_bottom = pads.w
     sheet.add_theme_stylebox_override("panel", box)
 
-    var tab := _texture(StoryPanel.BUTTON_ART)
+    var tab := _texture(BUTTON_ART)
     var lights := {"normal": 1.0, "hover": 1.1, "pressed": 0.88, "disabled": 1.0}
     for state in lights:
         var light: float = lights[state]
@@ -539,9 +656,9 @@ func _apply_art() -> void:
             face = art
         else:
             var flat := StyleBoxFlat.new()
-            var fill: Color = StoryPanel.COLOR_BUTTON
+            var fill: Color = COLOR_BUTTON
             flat.bg_color = Color(fill.r * light, fill.g * light, fill.b * light, 0.5 if state == "disabled" else 1.0)
-            flat.border_color = StoryPanel.COLOR_PAPER_EDGE
+            flat.border_color = COLOR_PAPER_EDGE
             flat.set_border_width_all(1)
             flat.set_corner_radius_all(4)
             face = flat
@@ -549,36 +666,41 @@ func _apply_art() -> void:
             button.add_theme_stylebox_override(state, face)
 
 
-## A picture by its served path, null until it lands (_apply_art runs then). The
-## story popup has the same ones, and one that it has fetched is not fetched again.
+## A picture by its served path, null until it lands. All the windows share the pictures. The
+## first window that is built asks for them, so they are there when one is opened. One that
+## failed is asked for again when a window opens.
 func _texture(path: String) -> Texture2D:
     if texture_hook.is_valid():
         return texture_hook.call(path)
-    if not StoryPanel._textures.has(path):
-        _fetch(path)
-    return StoryPanel._textures.get(path)
+    if not _textures.has(path):
+        _fetch_art(path)
+    return _textures.get(path)
 
 
-func _fetch(path: String) -> void:
-    if _fetching.has(path) or not is_inside_tree() or not visible:
+func _fetch_art(path: String) -> void:
+    if _fetching.has(path) or not is_inside_tree():
         return
     var http := HTTPRequest.new()
     http.accept_gzip = false
     http.timeout = 15.0
     add_child(http)
     _fetching[path] = true
+    # Also when this window is freed before the answer: else nobody asks again.
+    http.tree_exited.connect(func() -> void: _fetching.erase(path))
     http.request_completed.connect(func(result: int, code: int, _headers, body: PackedByteArray) -> void:
         http.queue_free()
-        _fetching.erase(path)
-        var img := Image.new()
-        if result != HTTPRequest.RESULT_SUCCESS or code != 200 or img.load_png_from_buffer(body) != OK:
-            push_warning("Parchment download failed: %s code=%d" % [path, code])
-            return
-        StoryPanel._textures[path] = ImageTexture.create_from_image(img)
-        _apply_art())
+        _art_landed(path, code if result == HTTPRequest.RESULT_SUCCESS else 0, body))
     if http.request(Auth.api_base + path) != OK:
-        _fetching.erase(path)
         http.queue_free()
+
+
+func _art_landed(path: String, code: int, png: PackedByteArray) -> void:
+    var img := Image.new()
+    if code != 200 or img.load_png_from_buffer(png) != OK:
+        push_warning("Parchment download failed: %s code=%d" % [path, code])
+        return
+    _textures[path] = ImageTexture.create_from_image(img)
+    get_tree().call_group("parchment_windows", "_apply_art")
 
 
 # --- the time ---

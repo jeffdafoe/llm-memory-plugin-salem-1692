@@ -54,6 +54,7 @@ const POPUPS := {
     "grave": ["_step_look", "_step_look_long"],
     "sign": ["_step_sign", "_step_sign_two", "_step_sign_long"],
     "woods": ["_step_woods"],     # a Toast too
+    "note": ["_step_note", "_step_note_ready"],
     "pay": ["_step_typing", "_step_pay_opens", "_step_pay_deal", "_step_pay_give_note"],
     "story": ["_step_story_catch_up", "_step_story_omen", "_step_story_finish", "_step_story_rank", "_step_story_rank_down", "_step_story_offer"],
 }
@@ -369,7 +370,17 @@ func _step_door_unanswered() -> void:
 const PEOPLE := [{"id": "a", "name": "Nathaniel Cole"}, {"id": "b", "name": "Prudence Ward"}]
 
 func _step_note() -> void:
-    _popup(load("res://scripts/note_panel.gd").new()).open("cole", "Cole Residence", PEOPLE)
+    var note: CanvasLayer = load("res://scripts/note_panel.gd").new()
+    note.texture_hook = _story_art
+    _popup(note)
+    note.open("cole", "Cole Residence", PEOPLE)
+
+## One name, a long note and a refusal: the tallest that it gets.
+func _step_note_ready() -> void:
+    _shown.open("cole", "Cole Residence", [PEOPLE[0]])
+    _shown.note_edit.text = "Mr. Cole, I came by about the fence at the common and found nobody in. ".repeat(2)
+    _shown.note_edit.text_changed.emit()
+    _shown.show_error("You are not at that door.")
 
 func _step_feed() -> void:
     _popup(load("res://scripts/feed_prompt.gd").new()).open("cow", "Cow 2", "sage")
