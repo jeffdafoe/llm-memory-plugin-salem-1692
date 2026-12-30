@@ -76,6 +76,13 @@ func TestSettingsWindow(t *testing.T) {
 		}
 	}
 
+	if rec := post(t, srv, settingsRoute, `{"key":"privacy_policy"}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("without a value: %d", rec.Code)
+	}
+	if _, all := read(); all[sim.PrivacyPolicySettingKey].Value == "" {
+		t.Error("the policy is gone")
+	}
+
 	stranger := seededWorld(t)
 	seedPC(t, stranger, "pc-tester", "tester", 1, 1)
 	srv = NewServer(stranger, okAuth{})

@@ -104,8 +104,16 @@ func (s *Server) handleAdminSettingSet(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, "invalid")
 		return
 	}
-	var req umbilicalSettingSetRequest
+	// Without a value it is not a change to an empty one: that would take the privacy policy away.
+	var req struct {
+		Key   string  `json:"key"`
+		Value *string `json:"value"`
+	}
 	if !decodeUmbilicalBodyOf(w, r, &req, 6*sim.MaxPrivacyPolicyBytes+1024) {
+		return
+	}
+	if req.Value == nil {
+		writeError(w, http.StatusBadRequest, "value is required")
 		return
 	}
 	req.Key = strings.TrimSpace(req.Key)
@@ -117,7 +125,7 @@ func (s *Server) handleAdminSettingSet(w http.ResponseWriter, r *http.Request) {
 		if spec, ok := sim.SettingSpecByKey(req.Key); ok {
 			before = spec.Read(&world.Settings)
 		}
-		spec, err := s.writeSetting(world, req.Key, req.Value)
+		spec, err := s.writeSetting(world, req.Key, *req.Value)
 		if err != nil {
 			return nil, err
 		}

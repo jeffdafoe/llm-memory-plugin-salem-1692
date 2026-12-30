@@ -128,16 +128,10 @@ func timeSetting(key string, effect SettingEffect, field func(*WorldSettings) *s
 func atMost(limit int, spec SettingSpec) SettingSpec {
 	set := spec.set
 	spec.set = func(ws *WorldSettings, raw string) error {
-		before := spec.get(ws)
-		if err := set(ws, raw); err != nil {
-			return err
-		}
-		var n int
-		if _, err := fmt.Sscan(spec.get(ws), &n); err != nil || n > limit {
-			_ = set(ws, before)
+		if n, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && n > limit {
 			return fmt.Errorf("%s must be between 0 and %d, got %q", spec.Key, limit, raw)
 		}
-		return nil
+		return set(ws, raw)
 	}
 	return spec
 }
