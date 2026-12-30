@@ -23,7 +23,7 @@ func forageBush(owner sim.ActorID, item sim.ItemKind, avail int) *sim.VillageObj
 		DisplayName:  "Raspberry Bush", // unnamed sources are unreachable (LLM-682)
 		OwnerActorID: owner,
 		Refreshes: []*sim.ObjectRefresh{
-			{Attribute: "hunger", Amount: 0, GatherItem: item, AvailableQuantity: &a, MaxQuantity: &m},
+			{Attribute: "hunger", Amount: 0, GatherItem: item, AvailableQuantity: &a, MaxQuantity: &m, RefreshPeriodHours: intp(168)},
 		},
 	}
 }

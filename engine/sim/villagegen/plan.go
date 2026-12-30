@@ -2,6 +2,7 @@ package villagegen
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
@@ -119,7 +120,8 @@ func (b *builder) makePlan() plan {
 			}
 		case a.Category == catFence:
 			fences = append(fences, id)
-		case a.Category == catCrops || a.Category == catBush && o.OwnerActorID != "":
+		case a.Category == catCrops || a.Category == catBush && o.OwnerActorID != "" || showsItsStore(a):
+			// The crib stands at the head of its field and goes with it.
 			crops = append(crops, id)
 		}
 	}
@@ -237,6 +239,16 @@ func (b *builder) planMembers(p *plan, buildings []sim.VillageObjectID) {
 		}
 	}
 	delete(p.member, p.well)
+}
+
+// showsItsStore reports a thing that shows how full it is (sim/calendar_art.go): a crib.
+func showsItsStore(a *sim.Asset) bool {
+	for _, s := range a.States {
+		if slices.ContainsFunc(s.Tags, func(tag string) bool { return strings.HasPrefix(tag, sim.TagFillPrefix) }) {
+			return true
+		}
+	}
+	return false
 }
 
 // isWell reports a public source of drink that does not run dry.

@@ -23,7 +23,9 @@ func ask[T any](e *connected, f func(*sim.World) (T, error)) T {
 	return res.(T)
 }
 
-// roadInTheWest is the last tile of the road that leaves the starter village in the west.
+// roadInTheWest is the last tile of the road that leaves the starter village in the west, at
+// a place where somebody can stand before a sign beside it (putSign, one tile down). The road
+// may slant, and then the woods begin right below its upper edge.
 func roadInTheWest(w *sim.World) (sim.TilePos, error) {
 	land := w.Terrain.Where()
 	for road := (sim.TilePos{X: land.X, Y: land.Y}); ; road.Y++ {
@@ -31,7 +33,9 @@ func roadInTheWest(w *sim.World) (sim.TilePos, error) {
 		if !ok {
 			return road, errors.New("no road leaves the starter village in the west")
 		}
-		if b == sim.TerrainDirt || b == sim.TerrainCobblestone {
+		before, _ := w.Terrain.At(road.X+3, road.Y+1)
+		paved := func(tile byte) bool { return tile == sim.TerrainDirt || tile == sim.TerrainCobblestone }
+		if paved(b) && paved(before) {
 			return road, nil
 		}
 	}

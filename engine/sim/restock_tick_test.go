@@ -66,12 +66,12 @@ func addSupplier(w *World, id ActorID, item ItemKind) *Actor {
 // forageBushObj builds an owned forage-to-sell bush: a finite, yield-only
 // (Amount 0) gather row for item with `avail` ripe units.
 func forageBushObj(owner ActorID, item ItemKind, avail int) *VillageObject {
-	q := avail
+	q, period := avail, 168
 	return &VillageObject{
 		DisplayName:  "Raspberry Bush", // unnamed sources are unreachable (LLM-682)
 		OwnerActorID: owner,
 		Refreshes: []*ObjectRefresh{
-			{Attribute: "hunger", Amount: 0, GatherItem: item, AvailableQuantity: &q},
+			{Attribute: "hunger", Amount: 0, GatherItem: item, AvailableQuantity: &q, RefreshPeriodHours: &period},
 		},
 	}
 }
