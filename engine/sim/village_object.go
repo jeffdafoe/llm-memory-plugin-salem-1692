@@ -695,16 +695,21 @@ func SetVillageObjectState(id VillageObjectID, newState string) Command {
 // object_state_changed client frame). The single mutate+emit path shared by
 // SetVillageObjectState and the occupancy reactor (occupancy.go) — callers are
 // responsible for the no-op short-circuit (newState == current) so this never
-// emits a spurious same-state change.
+// emits a spurious same-state change. Inside of tellStatesTogether the pages get
+// one frame for many objects instead.
 //
 // MUST be called from inside a Command.Fn (mutates world state + emits).
 func setVillageObjectStateInline(w *World, obj *VillageObject, newState string) {
 	prev := obj.CurrentState
 	obj.CurrentState = newState
+	if w.stateNews != nil {
+		w.stateNews.add(obj)
+	}
 	w.emit(&VillageObjectStateChanged{
 		ObjectID:  obj.ID,
 		FromState: prev,
 		ToState:   newState,
+		Grouped:   w.stateNews != nil,
 		At:        time.Now().UTC(),
 	})
 }
@@ -850,13 +855,13 @@ func CreateVillageObject(assetID AssetID, x, y float64, attachedTo VillageObject
 	}
 }
 
-// placeVillageObject is the shared body of every authoring path that mints a
-// village object: CreateVillageObject (one placement, default state) and
-// PlaceFenceRun (many placements, one state per tile — fence.go). The caller
-// has already validated asset, position and attachedTo. entry_policy defaults
-// to open when the asset has a configured doorway (the placement is enterable)
-// else closed. Emits VillageObjectCreated → object_created so every client
-// renders the new object.
+// placeVillageObject is the shared body of every path that mints one village
+// object, as CreateVillageObject does. The caller has already validated asset,
+// position and attachedTo. entry_policy defaults to open when the asset has a
+// configured doorway (the placement is enterable) else closed. Emits
+// VillageObjectCreated → object_created so every client renders the new object.
+// What lays many at once (fence.go, field.go) builds them with newVillageObject
+// and tells of them with announceLaid.
 func placeVillageObject(w *World, assetID AssetID, asset *Asset, pos WorldPos, attachedTo VillageObjectID, placedBy, state string) *VillageObject {
 	obj := newVillageObject(assetID, asset, pos, attachedTo, placedBy, state)
 	registerVillageObject(w, obj, asset)
@@ -948,9 +953,9 @@ func DeleteVillageObject(id VillageObjectID) Command {
 			for _, rid := range removed {
 				w.emit(&VillageObjectDeleted{ObjectID: rid, At: now})
 			}
-			var news fenceNews
+			var news objectNews
 			refenceAfterCascade(w, &news, snap, removed)
-			news.each(w, now)
+			news.tell(w, now)
 			forgetPlaces(w, removed)
 			return DeleteObjectResult{DeletedIDs: removed}, nil
 		},

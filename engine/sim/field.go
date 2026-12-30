@@ -144,9 +144,9 @@ func lay(w *World, p *FieldPlan, now time.Time) (*FieldPlan, error) {
 	}
 	announceLaid(w, laid, now)
 	if p.fenceAsset != nil {
-		var news fenceNews
+		var news objectNews
 		joinFenceRun(w, &news, p.fenceAsset, p.occupied, p.fresh, p.shared, []string{FieldTagPrefix + p.FieldID, FenceRunTagPrefix + p.FieldID})
-		news.together(w, now)
+		news.tell(w, now)
 	}
 	return p.detached(), nil
 }
@@ -175,27 +175,6 @@ func (p *FieldPlan) Parts() []*VillageObject {
 		}
 	}
 	return parts
-}
-
-// objectsPerEvent is how many objects one event tells of. An event for each would be
-// hundreds in one step of the world, and a page that is open in a browser is given up when 64
-// wait for it (clientSendBuffer in httpapi/hub.go).
-const objectsPerEvent = 50
-
-func announceLaid(w *World, laid []*VillageObject, now time.Time) {
-	for some := range slices.Chunk(laid, objectsPerEvent) {
-		evt := &VillageObjectsLaid{At: now}
-		for _, obj := range some {
-			evt.Objects = append(evt.Objects, CloneVillageObject(obj))
-		}
-		w.emit(evt)
-	}
-}
-
-func announceRemoved(w *World, removed []VillageObjectID, now time.Time) {
-	for some := range slices.Chunk(removed, objectsPerEvent) {
-		w.emit(&VillageObjectsRemoved{ObjectIDs: slices.Clone(some), At: now})
-	}
 }
 
 // RemovedField is what RemoveField took away, or would take.
@@ -298,7 +277,7 @@ func RemoveField(fieldID string) Command {
 			}
 			w.emit(&VillageObjectTagsUpdated{ObjectID: crib.ID, Tags: append([]string{}, crib.Tags...), At: now})
 		}
-		var news fenceNews
+		var news objectNews
 		removed, _, err := removeFenceRun(w, &news, fieldID) // takes the gate too
 		if err != nil && !errors.Is(err, ErrFenceRunNotFound) {
 			return nil, err
@@ -310,7 +289,7 @@ func RemoveField(fieldID string) Command {
 		}
 		forgetPlaces(w, removed)
 		announceRemoved(w, removed, now)
-		news.together(w, now)
+		news.tell(w, now)
 		return out, nil
 	}}
 }
@@ -349,13 +328,13 @@ func RemoveFieldFence(fieldID string) Command {
 		if err != nil {
 			return nil, err
 		}
-		var news fenceNews
+		var news objectNews
 		removed, _, err := removeFenceRun(w, &news, fieldID)
 		if err != nil {
 			return nil, err
 		}
 		announceRemoved(w, removed, now)
-		news.together(w, now)
+		news.tell(w, now)
 		return out, nil
 	}}
 }

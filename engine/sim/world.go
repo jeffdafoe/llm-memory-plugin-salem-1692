@@ -2021,6 +2021,11 @@ type World struct {
 	// scoped, panic-safe). World-goroutine-only.
 	currentRootEventID EventID
 
+	// stateNews collects the objects whose state changes while a step runs that can
+	// change many (tellStatesTogether, object_news.go). nil outside of such a step.
+	// World-goroutine-only.
+	stateNews *objectNews
+
 	// tickAdmission gates the reactor evaluator — consulted before an
 	// actor's warrants are consumed (Option A — admit before consume).
 	// Never nil: NewWorld sets alwaysAdmit, and PR 3's worker pool installs
