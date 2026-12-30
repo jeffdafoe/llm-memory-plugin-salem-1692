@@ -216,9 +216,13 @@ func firstActionableLowEntry(a *Actor, w *World, pct int, now time.Time, conserv
 	// buy entries entirely while conserving. Forage entries still wake below: harvesting
 	// one's own bushes costs no coin, so the coin gate does not apply to them.
 	if !conserving {
-		loads := loadsOfWorld(w, now)
+		loads, hasStore := loadsOfWorld(w), storeOf(w, a) != nil
 		for _, e := range EffectiveBuyEntries(w.Recipes, policy) {
 			if degraded && !productionInputs[e.Item] {
+				continue
+			}
+			// He carries all of it that he can, and has to put it down first (LLM-1658).
+			if hasStore && loads.HandsFull(a.ID, e.Item) {
 				continue
 			}
 			// What the ox cart is still to bring counts as here, as in the cue (LLM-1578).

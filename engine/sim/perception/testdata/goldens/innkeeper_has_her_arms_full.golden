@@ -6,7 +6,7 @@
 
 ## You
 Coins in your purse: 60.
-You are carrying: bundles of firewood (x2, kept to work with — not for trade).
+You are carrying: bundles of firewood (x5, kept to work with — not for trade).
 
 ## Around you
 You are inside the Sawmill, with Jotham Garrick.
@@ -22,11 +22,11 @@ It is your working hours and you are away from your post at the Inn (you close a
 
 ## What your wares fetch
 What your wares fetch in coin — use it to set a fair price or weigh a trade:
-- Firewood: the 2 you carry you keep to work with — makings, not wares. Selling them leaves you nothing to work with.
+- Firewood: the 5 you carry you keep to work with — makings, not wares. Selling them leaves you nothing to work with.
 
 ## Restocking
 Your shop stock of these bought-in goods is running low. You choose how much to buy.
-- You have 2 Firewood on hand and room for 10 more at the most. It is generally worth about 1 coin each — pay much above that and you're overpaying.
-  - Jotham Garrick is here with you, but you have carried off all the Firewood you can for now — come back for more in an hour.
+- You have 5 Firewood on hand and room for 25 more at the most. It is generally worth about 1 coin each — pay much above that and you're overpaying.
+  - Jotham Garrick is here with you, but you carry all the Firewood you can already — put it down at your own place, use it or sell it before you get more.
 
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

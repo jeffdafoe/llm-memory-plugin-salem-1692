@@ -106,7 +106,8 @@ func garrickSnapshot(logs, sonsLogs int, sonIn bool) *sim.Snapshot {
 	jotham.Pos, enos.Pos = sim.WorldPos{X: -848, Y: -496}.Tile(), sim.WorldPos{X: -848, Y: -496}.Tile()
 
 	kind := func(name sim.ItemKind, label, one, many string) *sim.ItemKindDef {
-		return &sim.ItemKindDef{Name: name, DisplayLabel: label, DisplayLabelSingular: one, DisplayLabelPlural: many, Category: sim.ItemCategoryMaterial, Capabilities: []string{"portable"}}
+		return &sim.ItemKindDef{Name: name, DisplayLabel: label, DisplayLabelSingular: one, DisplayLabelPlural: many, Category: sim.ItemCategoryMaterial, Capabilities: []string{"portable"},
+			CarryMax: map[sim.ItemKind]int{"firewood": 5, "board": 2, "log": 12}[name]}
 	}
 	ofLogs := []sim.RecipeInput{{Item: "log", Qty: 2}}
 	return &sim.Snapshot{

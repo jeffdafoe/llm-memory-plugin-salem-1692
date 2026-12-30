@@ -2008,6 +2008,10 @@ type ActorView struct {
 	// (LLM-1656). Empty while he is there: then all of it is in Inventory.
 	AtShop string
 
+	// HandsFull says of which goods he carries all that he can, and where to put them
+	// (LLM-1658).
+	HandsFull string
+
 	// PackBoundHome marks the carried goods as a settled buy-errand traveler's own
 	// provisions rather than stock (LLM-574) — rendered as a coda on the inventory
 	// line itself, because that line is where the temptation to sell them lives. See

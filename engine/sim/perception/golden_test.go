@@ -1591,6 +1591,14 @@ func TestGoldensRoleNeedNeverRendersSilent(t *testing.T) {
 			}
 			floors := sim.ReorderFloors(snap.Recipes, subj.RestockPolicy)
 			for _, e := range sim.EffectiveBuyEntries(snap.Recipes, subj.RestockPolicy) {
+				// Who carries all that he can is told to take it to his shop, in place of the
+				// section (LLM-1658).
+				if sim.HasStore(snap, actorID) && sim.LoadsOfSnapshot(snap).HandsFull(actorID, e.Item) {
+					if !strings.Contains(renderScenario(sc), "You carry all the ") {
+						t.Errorf("scenario %q: subject has his hands full of %q, and nothing says so", sc.name, e.Item)
+					}
+					continue
+				}
 				// A load that the ox cart is to bring is no silence either: "## Orders
 				// you're waiting on" names it (LLM-1578).
 				if !sim.RestockReorderThresholdMet(subj.Owned()[e.Item]+sim.LoadsOfSnapshot(snap).OnOrder(actorID, e.Item), e.Cap(), snap.RestockReorderPct, floors[e.Item]) {
@@ -8858,7 +8866,7 @@ func TestWaresWorthCueOnlyInCompanyWithOwnTrade(t *testing.T) {
 			sc.name == "cider_keeper_with_a_customer" || // LLM-1561: the cider maker with a customer
 			sc.name == "cider_keeper_views_the_trader" || // LLM-1561: the same with the out-of-town trader
 			sc.name == "ironmaster_offered_old_rate_iron_short" || // LLM-1486: the ironmaster weighing the shop's offer
-			strings.HasPrefix(sc.name, "innkeeper_wants_a_load") || sc.name == "innkeeper_has_her_arms_full" || // LLM-1578: the innkeeper at the sawmill, firewood on her own policy
+			strings.HasPrefix(sc.name, "innkeeper_wants_a_load") || sc.name == "innkeeper_has_her_arms_full" || sc.name == "innkeeper_has_her_hands_full_and_a_store" || // LLM-1578: the innkeeper at the sawmill, firewood on her own policy
 			sc.name == "innkeeper_firewood_comes_by_cart" || sc.name == "innkeeper_offered_a_load" || // LLM-1578: the same
 			sc.name == "sawyer_offered_coins_for_a_load" || strings.HasPrefix(sc.name, "sawyer_has_a_load_waiting") || // LLM-1578: the sawyer with her, priced own boards and firewood
 			strings.HasPrefix(sc.name, "miller_") && strings.Contains(sc.name, "_hand_") // idle-hand: the miller in company with a hand, priced own flour (incidental to the hire line they test)
@@ -9220,6 +9228,9 @@ func TestRestockBuyAnchorRendersWhenRateKnown(t *testing.T) {
 					}
 					if rate <= 0 {
 						continue
+					}
+					if sim.HasStore(snap, actorID) && sim.LoadsOfSnapshot(snap).HandsFull(actorID, e.Item) {
+						continue // he is told to take it to his shop first (LLM-1658)
 					}
 					if !itemHasActionableBuyPath(snap, actorID, subj, e.Item) {
 						continue // omitted line (LLM-216) carries no anchor

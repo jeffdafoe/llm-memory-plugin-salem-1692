@@ -60,14 +60,41 @@ func (s *ObjectStore) clone() *ObjectStore {
 
 // storeOf is the business where a's goods stay when he leaves, nil when he has none.
 func storeOf(w *World, a *Actor) *VillageObject {
+	if obj := ownShop(w, a); obj != nil && obj.HasTag(TagStore) {
+		return obj
+	}
+	return nil
+}
+
+// ownShop is the business that a keeps and that is his, a store or not; nil without one.
+func ownShop(w *World, a *Actor) *VillageObject {
 	if a == nil || a.Kind == KindPC || a.WorkStructureID == "" {
 		return nil
 	}
-	obj := w.VillageObjects[VillageObjectID(a.WorkStructureID)]
-	if obj == nil || obj.OwnerActorID != a.ID || !obj.HasTag(TagStore) {
-		return nil
+	if obj := w.VillageObjects[VillageObjectID(a.WorkStructureID)]; obj != nil && obj.OwnerActorID == a.ID {
+		return obj
 	}
-	return obj
+	return nil
+}
+
+// atOwnShop reports whether a is at the business that is his.
+func atOwnShop(w *World, a *Actor) bool {
+	obj := ownShop(w, a)
+	if obj == nil {
+		return false
+	}
+	pin, ok := effectiveObjectLoiterTile(w, obj.ID)
+	return AtBusiness(a.Pos, a.InsideStructureID, obj.ID, pin, ok)
+}
+
+// HasStore is storeOf for a snapshot.
+func HasStore(snap *Snapshot, id ActorID) bool {
+	a := snap.Actors[id]
+	if a == nil || a.Kind == KindPC || a.WorkStructureID == "" {
+		return false
+	}
+	obj := snap.VillageObjects[VillageObjectID(a.WorkStructureID)]
+	return obj != nil && obj.OwnerActorID == id && obj.HasTag(TagStore)
 }
 
 // shelfOf is the shelf with a's goods on it, nil when nothing of his is on one. It is nil

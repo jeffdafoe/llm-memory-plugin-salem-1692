@@ -20,9 +20,35 @@ func buildAtShop(snap *sim.Snapshot, a *sim.ActorSnapshot) string {
 		goods = append(goods, fmt.Sprintf("%s (x%d)", sanitizeInline(orderCountNoun(snap, kind, n)), n))
 	}
 	sort.Strings(goods)
-	shop := "your shop"
+	return "At " + ownShop(snap, a) + " you have " + strings.Join(goods, ", ") + ". It stays there while you are out: to sell it or use it, go back."
+}
+
+// ownShop is what a keeper's shop is called in a sentence: "the Tavern".
+func ownShop(snap *sim.Snapshot, a *sim.ActorSnapshot) string {
 	if st := snap.Structures[a.WorkStructureID]; st != nil && st.DisplayName != "" {
-		shop = sim.WithDefiniteArticle(sanitizeInline(st.DisplayName))
+		return sim.WithDefiniteArticle(sanitizeInline(st.DisplayName))
 	}
-	return "At " + shop + " you have " + strings.Join(goods, ", ") + ". It stays there while you are out: to sell it or use it, go back."
+	return "your shop"
+}
+
+// buildHandsFull is the line for a keeper who is out and carries all that he can of a good he
+// buys in (LLM-1658). He is not sent to buy more of it, so this says what is next. "" else.
+func buildHandsFull(snap *sim.Snapshot, id sim.ActorID, a *sim.ActorSnapshot) string {
+	if a.RestockPolicy == nil || !sim.HasStore(snap, id) {
+		return ""
+	}
+	loads, floors, owned := sim.LoadsOfSnapshot(snap), sim.ReorderFloors(snap.Recipes, a.RestockPolicy), a.Owned()
+	var goods []string
+	for _, e := range sim.EffectiveBuyEntries(snap.Recipes, a.RestockPolicy) {
+		// Short of it, or he would not be sent for more anyway: the test of buildRestocking.
+		short := sim.RestockReorderThresholdMet(owned[e.Item]+loads.OnOrder(id, e.Item), e.Cap(), snap.RestockReorderPct, floors[e.Item])
+		if short && loads.HandsFull(id, e.Item) {
+			goods = append(goods, sanitizeInline(orderCountNoun(snap, e.Item, 2)))
+		}
+	}
+	if len(goods) == 0 {
+		return ""
+	}
+	sort.Strings(goods)
+	return "You carry all the " + joinPhrases(goods) + " that you can. Take them to " + ownShop(snap, a) + " before you get more."
 }
