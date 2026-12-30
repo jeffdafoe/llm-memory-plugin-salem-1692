@@ -322,3 +322,45 @@ def fallen(kind=0):
         for q in egg(MID + 11, 57, 2, 1.8):                  # tried, all the same
             f[q] = PUMPKIN[4]
     return f
+
+
+# ---- only in the village (LLM-1623) -----------------------------------------------
+
+def half_grown(kind=0):
+    """June: knee-high and all leaf, without a tassel or a cob."""
+    f = {}
+    tones = tuple(mix(a, b, 0.45) for a, b in zip(LEAF, YOUNG))
+    for i, (x, top, leaves, _, _) in enumerate(PLANTS[kind]):
+        _hill(f, *HILLS[i])
+    for i, (x, top, leaves, _, _) in enumerate(PLANTS[kind]):
+        low = round(top * 0.4)
+        near = tones if i == 2 else tuple(mix(t, LEAF[0], 0.12) for t in tones)
+        g = {}
+        _stalk(g, x, low, 0.0, near, [(h * 0.42 + 2, way, long * 0.72, droop * 0.6) for h, way, long, droop in leaves[1:]], tassel=False)
+        for way in (-1, 1):                                  # the youngest leaves still stand up in the middle
+            _leaf(g, x, 63 - low + 2, way, 4, -2, near, rise=6)
+        up = 63 - HILLS[i][1]
+        f.update({(a, b - up): c for (a, b), c in g.items()})
+    return f
+
+
+def stubble(kind=0):
+    """Winter: cut off with a knife, slanting, a hand above the ground. Some dry leaves lie about."""
+    f = {}
+    dry = tuple(mix(a, "5a3c1c", 0.35) for a in STRAW)       # weathered, or it is lost on the snow
+    for i, (x, y) in enumerate(HILLS):
+        _hill(f, x, y)
+        for j, dx in enumerate((-4, 0, 4)):
+            top = 5 + (i * 2 + j * 3 + kind) % 4
+            for k in range(top + 1):
+                f[(x + dx - 1, y - k)] = dry[0]
+                f[(x + dx, y - k)] = dry[3]
+                f[(x + dx + 1, y - k)] = dry[1]
+                f[(x + dx + 2, y - k)] = dry[0]
+            for a in range(-1, 3):                           # the cut
+                f[(x + dx + a, y - top - (a < 1))] = STRAW[4] if a in (0, 1) else dry[0]
+    for x, y, way in ((2, 58, 1), (38, 61, -1)) if kind == 0 else ((14, 57, 1), (34, 57, -1)):
+        m = _stroke([(x, y, 0.8), (x + way * 5, y + 1, 1.2), (x + way * 10, y, 0.5)])
+        for q in m:
+            f[q] = dry[0] if _edge(m, q) and q[1] > y else dry[3]
+    return {q: c for q, c in f.items() if q[1] < 64}

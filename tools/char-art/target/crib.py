@@ -70,12 +70,12 @@ def _filled(full):
 
 
 @functools.lru_cache(None)
-def _small(full, snow):
+def _small(full, snow, wide=WIDE):
     im = _filled(full)
-    high = round(im.height * WIDE / im.width)
-    p = im.convert("RGBa").resize((WIDE, high), Image.BOX).convert("RGBA").load()
+    high = round(im.height * wide / im.width)
+    p = im.convert("RGBa").resize((wide, high), Image.BOX).convert("RGBA").load()
     f = {}
-    for x in range(WIDE):
+    for x in range(wide):
         for y in range(high):
             r, g, b, alpha = p[x, y]
             if alpha > 120:                                  # the shrink greys it a little: colour and contrast back
@@ -86,19 +86,20 @@ def _small(full, snow):
         f[q] = tuple(v // 3 for v in f[q])
     f = {q: "%02x%02x%02x" % c for q, c in f.items()}
     if snow:
-        for x in range(WIDE):
+        for x in range(wide):
             top = min((y for a, y in f if a == x), default=99)
             if top > 32:
                 continue
             deep = 9 + round(2.5 * math.sin(x * 0.31) + 2 * math.sin(x * 0.83 + 1)) if top < 6 else 4 + x % 3
             for y in range(top, top + deep):
                 f[(x, y)] = SNOW[0] if y == top else SNOW[1] if y >= top + deep - 2 else SNOW[3] if y < top + 5 else SNOW[2]
-    return {(x - WIDE // 2 + MID, y - high + 64): c for (x, y), c in f.items()}
+    return {(x - wide // 2 + MID, y - high + 64): c for (x, y), c in f.items()}
 
 
-def crib(full=4, snow=True, jolt=0):
-    """full: 0 empty to 4. jolt: px that it shakes, because somebody is at it."""
-    return {(x + jolt, y): c for (x, y), c in _small(full, snow).items()}
+def crib(full=4, snow=True, jolt=0, wide=WIDE):
+    """full: 0 empty to 4. jolt: px that it shakes, because somebody is at it. wide: the
+    village has it larger than the game."""
+    return {(x + jolt, y): c for (x, y), c in _small(full, snow, wide).items()}
 
 
 def crib_shakes(full=4, snow=True):
