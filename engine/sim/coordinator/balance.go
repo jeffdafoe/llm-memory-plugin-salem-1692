@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -32,9 +33,14 @@ import (
 // fair price, so coins and goods added up would hide just that. The goods are shown, because
 // a person who looks at a warning wants to know if goods went in for the coins.
 //
-// Each account counts once. The table trip remembers that, and is written in one transaction
-// with the numbers, so after a crash both are from the same moment. It has no names. As with
-// the rest of the diary, nothing here writes a stamp.
+// Nobody can take away what another one says: a liar could have a second village that says how
+// many coins went in. So the coins that came out are added up over those neighbors who say that
+// more came out than went in.
+//
+// Each account counts once. The table trip remembers that for an hour, and is written in one
+// transaction with the numbers, so after a crash both are from the same moment. A village that
+// tells of a journey again after that is a liar, and could as well invent a new one. The table
+// has no names. As with the rest of the diary, nothing here writes a stamp.
 
 const balanceSchema = `
 CREATE TABLE IF NOT EXISTS trip ( -- a journey, so that it is counted once. Without his name
@@ -48,9 +54,16 @@ CREATE TABLE IF NOT EXISTS trip ( -- a journey, so that it is counted once. With
 	seen        boolean NOT NULL, -- the host has said something
 	gone        boolean NOT NULL, -- he has left the host, and its account is counted
 	told        boolean NOT NULL, -- the account of the home is counted
+	first_by    bigint NOT NULL, -- the village that told of it first
 	at          timestamptz NOT NULL, -- the last change
 	PRIMARY KEY (home, host, trip)
 );
+CREATE TABLE IF NOT EXISTS balance_writer ( -- which start of the service may write the two tables
+	only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
+	run      text NOT NULL,
+	version  bigint NOT NULL -- of its last write
+);
+INSERT INTO balance_writer (run, version) VALUES ('', 0) ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS balance ( -- what went into a village and came out of it
 	day       date NOT NULL, -- in UTC
 	village   bigint NOT NULL REFERENCES village (id),
@@ -76,6 +89,8 @@ const (
 	openTripKept = 60 * 24 * time.Hour
 
 	maxCoinLimit = 1_000_000_000
+	// maxGoods is for one person. So the sums of a month cannot grow over an int64.
+	maxGoods = 1 << 31
 )
 
 // burden is what somebody carries. The goods are pieces of any kind: the kinds are words of
@@ -87,8 +102,12 @@ func burdenOf(p *wire.Purse) burden {
 	for _, n := range p.Goods {
 		b.goods += int64(n) // goodPurse has looked at each number
 	}
+	b.goods = min(b.goods, maxGoods)
 	return b
 }
+
+// samePurse is for the kinds, too.
+func samePurse(a, b *wire.Purse) bool { return a.Coins == b.Coins && maps.Equal(a.Goods, b.Goods) }
 
 // tripKey has the numbers of the two villages (VillageRow.Row).
 type tripKey struct {
@@ -237,14 +256,13 @@ func (h *hub) countPurses(v *village, said *allTravelers) {
 		if !known || e.Took == nil || e.Brought == nil {
 			continue
 		}
-		took, brought := burdenOf(e.Took), burdenOf(e.Brought)
-		if e.How == "refused" && took == brought {
+		if e.How == "refused" && samePurse(e.Took, e.Brought) {
 			continue // he never was there
 		}
 		if t := find(tripKey{v.Row, host, e.Trip}, host); t != nil && !t.told {
 			t.told = true
 			t.changed(now)
-			h.carried(now, host, v.Row, took, brought)
+			h.carried(now, host, v.Row, burdenOf(e.Took), burdenOf(e.Brought))
 		}
 	}
 	if uncounted > 0 {
@@ -271,13 +289,13 @@ func (h *hub) forgetTrips(now time.Time) {
 		if t.open() {
 			kept = openTripKept
 		}
-		if now.Sub(t.at) > kept && !t.unwritten {
+		if now.Sub(t.at) > kept && !t.unwritten || h.villages[key.home] == nil || h.villages[key.host] == nil { // a restored database can have fewer villages
 			delete(h.trips, key)
 		}
 	}
 	first := firstBalanceDay(now)
 	for key, f := range h.flows {
-		if key.day < first && !f.unwritten {
+		if key.day < first && !f.unwritten || h.villages[key.village] == nil || h.villages[key.toldBy] == nil {
 			delete(h.flows, key)
 		}
 	}
@@ -317,7 +335,7 @@ func (h *hub) weigh() {
 		}
 		v.weighed, v.warned = true, over
 		if l := v.link; l != nil {
-			shut := h.madeCoins(v) != ""
+			shut := h.tooManyCoins(b) != ""
 			if was := l.insane != nil && l.insane.Refused == wire.MakesCoins; was != shut && (was || l.insane == nil) {
 				h.judge(l)
 			}
@@ -327,21 +345,27 @@ func (h *hub) weigh() {
 
 // madeCoins is a sanityCheck.
 func (h *hub) madeCoins(v *village) string {
-	if h.coinLimits.Shut == 0 {
+	if h.coinLimits.Shut == 0 { // most of the time, and this runs at each report of a village
 		return ""
 	}
-	b := h.balances()[v.Row]
-	if b.net() < h.coinLimits.Shut {
+	return h.tooManyCoins(h.balances()[v.Row])
+}
+
+func (h *hub) tooManyCoins(b VillageBalance) string {
+	if h.coinLimits.Shut == 0 || b.CoinsMissing < h.coinLimits.Shut {
 		return ""
 	}
 	// Its engine shows 200 letters of this (villagelink).
-	return fmt.Sprintf("in %d days %d more coins came out of this village than went in, say its neighbors (%s). The limit here is %d", balanceDays, b.net(), b.tellers(), h.coinLimits.Shut)
+	return fmt.Sprintf("in %d days %d more coins came out of this village than went in, say its neighbors (%s). The limit here is %d", balanceDays, b.CoinsMissing, b.tellers(), h.coinLimits.Shut)
 }
 
 // VillageBalance is what went into a village and came out of it in the last balanceDays days.
 type VillageBalance struct {
 	Name string `json:"name"`
 	Flow
+	// CoinsMissing is how many more coins came out than went in, by those neighbors who say that.
+	// The limits are for this number.
+	CoinsMissing int64 `json:"coins_missing"`
 	// Warning is a sentence for the owner of the coordinator, or "".
 	Warning string `json:"warning,omitempty"`
 	// By is the same by who said it. It is never what the village says of itself.
@@ -369,8 +393,12 @@ func (b VillageBalance) tellers() string {
 }
 
 func (b VillageBalance) inWords() string {
-	return fmt.Sprintf("in %d days %d more coins came out of %s with travelers than went in, while %d goods went in and %d came out. Its neighbors say so (%s), and nobody can prove it",
-		balanceDays, b.net(), b.Name, b.GoodsIn, b.GoodsOut, b.tellers())
+	words := fmt.Sprintf("in %d days %d more coins came out of %s with travelers than went in. Its neighbors say so (%s), and nobody can prove it. In all, %d goods went in and %d came out",
+		balanceDays, b.CoinsMissing, b.Name, b.tellers(), b.GoodsIn, b.GoodsOut)
+	if in := b.CoinsMissing - b.net(); in > 0 {
+		words += fmt.Sprintf(". Other neighbors say that %d more coins went in", in)
+	}
+	return words
 }
 
 // FlowRow is one day of one balance.
@@ -399,12 +427,13 @@ func balancesOf(rows []FlowRow, names map[int64]string, limits CoinLimits) map[i
 			continue
 		}
 		b.Flow.add(*f)
+		b.CoinsMissing += max(0, f.net())
 		b.By = append(b.By, ToldBalance{names[key[1]], *f})
 		all[key[0]] = b
 	}
 	for row, b := range all {
 		slices.SortFunc(b.By, func(x, y ToldBalance) int { return cmp.Compare(x.Name, y.Name) })
-		if limits.Warn > 0 && b.net() >= limits.Warn {
+		if limits.Warn > 0 && b.CoinsMissing >= limits.Warn {
 			b.Warning = b.inWords()
 		}
 		all[row] = b
@@ -425,37 +454,43 @@ func inOrder(all map[int64]VillageBalance) []VillageBalance {
 // queueBalances adds what has changed to what the diary writes. The caller calls written after
 // the commit, with the lock again. It needs the hub's lock.
 //
-// As in the rest of the diary each row has its whole value, and never replaces a newer one.
+// PostgreSQL can still finish a write that was given up here, after the next one, or after a new
+// start of the service has read the tables. The two tables would not fit together then. So each
+// write first takes the one row of balance_writer, which makes others wait, and all of it does
+// nothing when that row belongs to a later write or to another start.
 func (h *hub) queueBalances(batch *pgx.Batch) (written func()) {
+	run, version := h.diary.run, h.diary.version
+	batch.Queue(`UPDATE balance_writer SET version = $2 WHERE run = $1 AND version < $2`, run, version)
+	const may = `EXISTS (SELECT FROM balance_writer WHERE run = $1 AND version = $2)`
+
+	h.forgetTrips(h.diary.now())
 	trips, flows := map[tripKey]countedTrip{}, map[flowKey]dayFlow{}
 	for key, t := range h.trips {
-		if !t.unwritten || h.villages[key.home] == nil || h.villages[key.host] == nil {
-			continue // a restored database can have fewer villages
+		if !t.unwritten {
+			continue
 		}
 		trips[key] = *t
-		batch.Queue(`INSERT INTO trip (home, host, trip, first_coins, first_goods, last_coins, last_goods, seen, gone, told, at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		batch.Queue(`INSERT INTO trip (home, host, trip, first_coins, first_goods, last_coins, last_goods, seen, gone, told, first_by, at)
+			SELECT $3::bigint, $4::bigint, $5::text, $6::bigint, $7::bigint, $8::bigint, $9::bigint, $10::boolean, $11::boolean, $12::boolean, $13::bigint, $14::timestamptz WHERE `+may+`
 			ON CONFLICT (home, host, trip) DO UPDATE SET first_coins = EXCLUDED.first_coins, first_goods = EXCLUDED.first_goods,
-				last_coins = EXCLUDED.last_coins, last_goods = EXCLUDED.last_goods,
-				seen = EXCLUDED.seen, gone = EXCLUDED.gone, told = EXCLUDED.told, at = EXCLUDED.at
-			WHERE trip.at <= EXCLUDED.at`,
-			key.home, key.host, key.trip, t.first.coins, t.first.goods, t.last.coins, t.last.goods, t.seen, t.gone, t.told, t.at)
+				last_coins = EXCLUDED.last_coins, last_goods = EXCLUDED.last_goods, seen = EXCLUDED.seen, gone = EXCLUDED.gone,
+				told = EXCLUDED.told, first_by = EXCLUDED.first_by, at = EXCLUDED.at`,
+			run, version, key.home, key.host, key.trip, t.first.coins, t.first.goods, t.last.coins, t.last.goods, t.seen, t.gone, t.told, t.by, t.at)
 	}
 	for key, f := range h.flows {
-		if !f.unwritten || h.villages[key.village] == nil || h.villages[key.toldBy] == nil {
+		if !f.unwritten {
 			continue
 		}
 		flows[key] = *f
 		batch.Queue(`INSERT INTO balance (day, village, told_by, trips, coins_in, coins_out, goods_in, goods_out)
-			VALUES ($1::text::date, $2, $3, $4, $5, $6, $7, $8)
+			SELECT $3::text::date, $4::bigint, $5::bigint, $6::bigint, $7::bigint, $8::bigint, $9::bigint, $10::bigint WHERE `+may+`
 			ON CONFLICT (day, village, told_by) DO UPDATE SET trips = EXCLUDED.trips, coins_in = EXCLUDED.coins_in,
-				coins_out = EXCLUDED.coins_out, goods_in = EXCLUDED.goods_in, goods_out = EXCLUDED.goods_out
-			WHERE balance.trips <= EXCLUDED.trips`, // each account adds one
-			key.day, key.village, key.toldBy, f.Trips, f.CoinsIn, f.CoinsOut, f.GoodsIn, f.GoodsOut)
+				coins_out = EXCLUDED.coins_out, goods_in = EXCLUDED.goods_in, goods_out = EXCLUDED.goods_out`,
+			run, version, key.day, key.village, key.toldBy, f.Trips, f.CoinsIn, f.CoinsOut, f.GoodsIn, f.GoodsOut)
 	}
 	now := h.diary.now().UTC()
-	batch.Queue(`DELETE FROM trip WHERE at < $1 OR (gone OR NOT seen) AND at < $2`, now.Add(-openTripKept), now.Add(-tripKept))
-	batch.Queue(`DELETE FROM balance WHERE day < $1::text::date`, dayOf(now.AddDate(0, 0, -dailyDays)))
+	batch.Queue(`DELETE FROM trip WHERE (at < $3 OR (gone OR NOT seen) AND at < $4) AND `+may, run, version, now.Add(-openTripKept), now.Add(-tripKept))
+	batch.Queue(`DELETE FROM balance WHERE day < $3::text::date AND `+may, run, version, dayOf(now.AddDate(0, 0, -dailyDays)))
 	return func() {
 		for key, was := range trips {
 			if t := h.trips[key]; t != nil && *t == was { // or it has changed again since
@@ -470,43 +505,54 @@ func (h *hub) queueBalances(batch *pgx.Batch) (written func()) {
 	}
 }
 
-// readBalances reads the two tables into the hub, once, before anybody is connected.
+// readBalancesWait is how long a start waits for the last write of the one before it. Then it
+// tries again (Store.watch).
+const readBalancesWait = 30 * time.Second
+
+// readBalances reads the two tables into the hub, once, before anybody is connected. Only
+// Store.watch calls it, so never two at a time.
 func (s *Server) readBalances(ctx context.Context) error {
 	h := s.hub
 	h.mu.Lock()
-	read, first := h.balanceRead, firstBalanceDay(h.diary.now())
+	read, first, run := h.balanceRead, firstBalanceDay(h.diary.now()), h.diary.run
 	h.mu.Unlock()
 	if read {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, readBalancesWait)
+	defer cancel()
 	fresh := newBalancing()
-	rows, err := s.store.pool.Query(ctx, `SELECT home, host, trip, first_coins, first_goods, last_coins, last_goods, seen, gone, told, at FROM trip`)
-	if err != nil {
-		return err
-	}
-	var key tripKey
-	var t countedTrip
-	if _, err := pgx.ForEachRow(rows, []any{&key.home, &key.host, &key.trip, &t.first.coins, &t.first.goods, &t.last.coins, &t.last.goods, &t.seen, &t.gone, &t.told, &t.at}, func() error {
-		one := t
-		one.at = t.at.UTC()
-		one.by = key.home
-		if t.seen {
-			one.by = key.host
+	err := pgx.BeginFunc(ctx, s.store.pool, func(tx pgx.Tx) error {
+		// It waits for a write that is still on its way, and none of that start can follow.
+		if _, err := tx.Exec(ctx, `UPDATE balance_writer SET run = $1, version = 0`, run); err != nil {
+			return err
 		}
-		fresh.trips[key] = &one
-		return nil
-	}); err != nil {
+		rows, err := tx.Query(ctx, `SELECT home, host, trip, first_coins, first_goods, last_coins, last_goods, seen, gone, told, first_by, at FROM trip`)
+		if err != nil {
+			return err
+		}
+		var key tripKey
+		var t countedTrip
+		if _, err := pgx.ForEachRow(rows, []any{&key.home, &key.host, &key.trip, &t.first.coins, &t.first.goods, &t.last.coins, &t.last.goods, &t.seen, &t.gone, &t.told, &t.by, &t.at}, func() error {
+			one := t
+			one.at = t.at.UTC()
+			fresh.trips[key] = &one
+			return nil
+		}); err != nil {
+			return err
+		}
+		if rows, err = tx.Query(ctx, `SELECT day::text, village, told_by, trips, coins_in, coins_out, goods_in, goods_out FROM balance WHERE day >= $1::text::date`, first); err != nil {
+			return err
+		}
+		var day flowKey
+		var f Flow
+		_, err = pgx.ForEachRow(rows, []any{&day.day, &day.village, &day.toldBy, &f.Trips, &f.CoinsIn, &f.CoinsOut, &f.GoodsIn, &f.GoodsOut}, func() error {
+			fresh.flows[day] = &dayFlow{Flow: f}
+			return nil
+		})
 		return err
-	}
-	if rows, err = s.store.pool.Query(ctx, `SELECT day::text, village, told_by, trips, coins_in, coins_out, goods_in, goods_out FROM balance WHERE day >= $1::text::date`, first); err != nil {
-		return err
-	}
-	var day flowKey
-	var f Flow
-	if _, err := pgx.ForEachRow(rows, []any{&day.day, &day.village, &day.toldBy, &f.Trips, &f.CoinsIn, &f.CoinsOut, &f.GoodsIn, &f.GoodsOut}, func() error {
-		fresh.flows[day] = &dayFlow{Flow: f}
-		return nil
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
 	h.mu.Lock()

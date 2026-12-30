@@ -1,11 +1,14 @@
 package coordinator
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
 )
@@ -86,6 +89,7 @@ func TestWhatIsNotCounted(t *testing.T) {
 		"no word from there any more":       {[]string{saidEnded(ended("t1", beverlyID, "silent", 5, 9))}, "{1 5 9 0 0}"},
 		"refused":                           {[]string{saidEnded(ended("t1", beverlyID, "refused", 5, 5))}, "none"},
 		"refused, and he has more":          {[]string{saidEnded(ended("t1", beverlyID, "refused", 5, 9))}, "{1 5 9 0 0}"},
+		"refused, with other goods":         {[]string{saidEnded(`{"trip":"t1","village":"` + beverlyID + `","how":"refused","took":{"coins":5,"goods":{"ale":1}},"brought":{"coins":5,"goods":{"iron":1}}}`)}, "{1 5 5 1 1}"},
 		"nobody saw him leave":              {[]string{saidEnded(`{"trip":"t1","village":"` + beverlyID + `","how":"back","brought":{"coins":9}}`)}, "none"},
 		"Salem's guest from Salem":          {[]string{saidGuests(has("t1", salemID, 5, 0)), nobody}, "none"},
 		"a journey from Salem to Salem":     {[]string{saidEnded(ended("t1", salemID, "back", 5, 9))}, "none"},
@@ -196,7 +200,7 @@ func TestAnHonestWeek(t *testing.T) {
 		t.Errorf("one warning for Beverly, not: %s", eventsOf(h))
 	}
 	if beverly.insane == nil || beverly.insane.Refused != wire.MakesCoins || salem.insane != nil {
-		t.Errorf("only Beverly's roads are shut, not: %+v, %+v", beverly.insane, salem.insane)
+		t.Fatalf("only Beverly's roads are shut, not: %+v, %+v", beverly.insane, salem.insane)
 	}
 	if words := beverly.insane.Message; len(words) > 200 || !strings.Contains(words, "Salem: ") {
 		t.Errorf("%d letters: %s", len(words), words)
@@ -309,6 +313,7 @@ func TestHeLeavesWhileTheCoordinatorIsDown(t *testing.T) {
 	if err := h.writeDiary(t.Context(), s.store.pool); err != nil {
 		t.Fatal(err)
 	}
+	h.tells(t, links["Lynn"], saidGuests(has("t1", salemID, 5, 0))) // which is lost in a crash
 	c.pass(3 * time.Hour)
 	h, links = s.begin(t, c)
 	h.tells(t, links["Lynn"], nobody)
@@ -388,7 +393,7 @@ func TestAVillageThatMakesCoins(t *testing.T) {
 		t.Error(got)
 	}
 	overview := p.get("/api/overview", keeper).text
-	if !strings.Contains(overview, `"balance":{"trips":4,"coins_in":200,"coins_out":1200,"goods_in":0,"goods_out":0},"warning":"in 30 days`) {
+	if !strings.Contains(overview, `"balance":{"trips":4,"coins_in":200,"coins_out":1200,"goods_in":0,"goods_out":0},"warning":"in 30 days 1000 more`) {
 		t.Error(overview)
 	}
 	if of("Salem").Warning != "" || lynn.insane != nil {
@@ -417,12 +422,102 @@ func TestAVillageThatMakesCoins(t *testing.T) {
 	if lynn.insane.Refused != wire.MakesCoins || !strings.Contains(lynn.insane.Message, "(Salem: 1000)") {
 		t.Errorf("%+v", lynn.insane)
 	}
-	if !salem.roads["Beverly"].Open && p.get("/api/overview", keeper).status != http.StatusOK {
-		t.Error("the others go on")
+	if salem.insane != nil {
+		t.Errorf("Salem is shut, too: %+v", salem.insane)
 	}
 	limits(`{"shut":0}`)
 	salem.untilOpen("Lynn")
 	if got := p.get("/api/history", keeper).text; !strings.Contains(got, "warn at 1000, shut at 1000") || !strings.Contains(got, "warn at 1000, shut at 0") {
 		t.Error(got)
+	}
+}
+
+// Lynn makes coins, and has a friend who says that as many went in.
+func TestAFriendCannotHideIt(t *testing.T) {
+	h, salem, beverly, _ := testHub(defaultLimits)
+	noon().use(h)
+	h.coinLimits = CoinLimits{Warn: 1000}
+	h.tells(t, salem, saidEnded(ended("t1", lynnID, "back", 0, 1200)))
+	h.tells(t, beverly, saidEnded(ended("t1", lynnID, "back", 1500, 0)))
+	b := h.balances()[2]
+	if b.Name != "Lynn" || b.CoinsMissing != 1200 || !strings.Contains(b.Warning, "(Salem: 1200)") || !strings.Contains(b.Warning, "Other neighbors say that 1500 more coins went in") {
+		t.Errorf("%+v", b)
+	}
+}
+
+// batchOf is what one write of the diary would do to the two tables.
+func (h *hub) batchOf() *pgx.Batch {
+	h.diary.version++
+	batch := &pgx.Batch{}
+	h.queueBalances(batch)
+	return batch
+}
+
+// PostgreSQL finishes an older write after a newer one, of this start or of the one before.
+func TestAnOldBalanceIsNotWritten(t *testing.T) {
+	t.Parallel()
+	s, c := newService(t), noon()
+	h, links := s.begin(t, c)
+	send := func(batch *pgx.Batch) {
+		t.Helper()
+		if err := pgx.BeginFunc(t.Context(), s.store.pool, func(tx pgx.Tx) error { return tx.SendBatch(t.Context(), batch).Close() }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is := func(what, want string) {
+		t.Helper()
+		var got string
+		if err := s.store.pool.QueryRow(t.Context(), `SELECT concat_ws(' ', (SELECT count(*) FROM trip WHERE told), (SELECT count(*) FROM trip WHERE NOT told), (SELECT sum(trips) FROM balance))`).Scan(&got); err != nil || got != want {
+			t.Errorf("%s: %q, %v, want %q", what, got, err, want)
+		}
+	}
+	h.tells(t, links["Lynn"], saidGuests(has("t1", salemID, 5, 0)))
+	older := h.batchOf()
+	h.tells(t, links["Salem"], saidEnded(ended("t1", lynnID, "back", 5, 5)))
+	newer := h.batchOf()
+	send(newer)
+	is("the newer one", "1 0 1")
+	send(older)
+	is("then the older one", "1 0 1")
+
+	h.tells(t, links["Salem"], saidEnded(ended("t2", lynnID, "back", 5, 5)))
+	last := h.batchOf()
+	s.begin(t, c)
+	send(last)
+	is("of a service that has ended", "1 0 1")
+}
+
+// The service starts while the last write of the one before it is not finished: it waits, and
+// has all of that write.
+func TestAStartWaitsForTheLastWrite(t *testing.T) {
+	t.Parallel()
+	s, c := newService(t), noon()
+	h, links := s.begin(t, c)
+	h.tells(t, links["Salem"], saidEnded(ended("t1", lynnID, "back", 5, 9)))
+	tx, err := s.store.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	if err := tx.SendBatch(t.Context(), h.batchOf()).Close(); err != nil {
+		t.Fatal(err)
+	}
+	next := NewServer(s.store)
+	next.hub.diary.now = c.now
+	done := make(chan error, 1)
+	go func() { done <- next.readBalances(t.Context()) }()
+	s.eventually("it waits", func() bool {
+		var waiting bool
+		err := s.store.pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')`).Scan(&waiting)
+		return err == nil && waiting
+	})
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if len(next.hub.trips) != 1 || len(next.hub.flows) != 1 {
+		t.Errorf("%d trips, %d days", len(next.hub.trips), len(next.hub.flows))
 	}
 }

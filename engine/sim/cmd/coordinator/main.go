@@ -285,11 +285,7 @@ func balance(ctx context.Context, store *coordinator.Store, out io.Writer) error
 		fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%d\t%d\t%d\t%s\n", name, by, f.Trips, f.CoinsIn, f.CoinsOut, f.GoodsIn, f.GoodsOut, note)
 	}
 	for _, b := range list {
-		note := ""
-		if b.Warning != "" {
-			note = "many more coins came out than went in"
-		}
-		line(b.Name, "all", b.Flow, note)
+		line(b.Name, "all", b.Flow, b.Warning)
 		for _, t := range b.By {
 			line("", t.Name, t.Flow, "")
 		}
