@@ -321,6 +321,9 @@ func _drop_mended_ahead() -> void:
         return
     _active_parts = parts
     _active_line = line
+    # Nothing left of this pass: end it, so _show starts the next one at once
+    # instead of an empty band scrolling by.
+    _scrolling = line != ""
     _fit_label()
 
 

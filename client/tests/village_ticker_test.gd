@@ -22,6 +22,8 @@ const TESTS := [
     "_test_stale_build_leads_the_band",
     "_test_mended_ahead_of_the_screen_is_cut",
     "_test_mended_last_entry_keeps_its_visible_separator",
+    "_test_empty_pass_ends_at_once",
+    "_test_the_measured_edge_is_the_drawn_edge",
     "_test_changed_text_ahead_of_the_screen",
     "_test_new_lines_wait_for_the_next_pass",
     "_test_outdated_pending_line_is_dropped",
@@ -44,7 +46,7 @@ func _initialize() -> void:
 
 
 func _run_once() -> void:
-    _run_all()
+    await _run_all()
     _check_all_tests_ran()
     print("\n[village_ticker_test] %d checks, %d failure(s)" % [_checks, _failures])
     if _failures == 0:
@@ -63,7 +65,7 @@ func _check(label: String, got, want) -> void:
 func _run_all() -> void:
     for t in TESTS:
         _current = t
-        call(t)
+        await call(t)
 
 
 func _done() -> void:
@@ -206,7 +208,7 @@ func _test_stale_build_leads_the_band() -> void:
 
 
 ## A ticker in the tree (its label measures text), with a pass running over
-## the world read `dict`. The tests never await, so _process moves nothing.
+## the world read `dict`. Without an await, _process moves nothing.
 func _running(dict: Dictionary):
     var t = _ticker()
     root.add_child(t)
@@ -273,6 +275,35 @@ func _test_mended_last_entry_keeps_its_visible_separator() -> void:
     _scroll_past(t, "", 5.0)
     _read(t, {"damaged": [well]})
     _check("a separator ahead of the screen goes too", t._label.text, WELL)
+    t.free()
+    _done()
+
+
+## The only line is mended before it comes on, while another thing broke: the
+## new line must not wait behind an empty pass.
+func _test_empty_pass_ends_at_once() -> void:
+    var t = _running({"damaged": [{"object_id": "w1", "text": WELL}]})
+    _read(t, {"damaged": [{"object_id": "r1", "text": RAILS}]})
+    _check("the new line runs now", [t._scrolling, t._label.text, t._pending_line], [true, RAILS, ""])
+    _check("from the right edge", t._label_x, t.size.x + t.SIDE_PADDING)
+    t.free()
+    _done()
+
+
+## _is_on_screen measures with the font and the band's width; the player sees
+## the label's own glyphs, clipped by _clip. After layout the two agree.
+func _test_the_measured_edge_is_the_drawn_edge() -> void:
+    var t = _running({"atmosphere": MIST, "damaged": [{"object_id": "w1", "text": WELL}, {"object_id": "r1", "text": RAILS}]})
+    await process_frame
+    await process_frame
+    var clip: Rect2 = t._clip.get_global_rect()
+    _check("the band is laid out", clip.size.x > 100.0, true)
+    var before := WELL + SEP
+    for step in [[-1.5, false], [1.5, true]]:
+        _scroll_past(t, before, step[0])
+        var drawn: float = t._label.get_global_rect().position.x + t._label.get_character_bounds(before.length()).position.x
+        _check("%s px: the first letter is drawn inside the clip" % step[0], drawn < clip.end.x, step[1])
+        _check("%s px: measured the same" % step[0], t._is_on_screen(before), step[1])
     t.free()
     _done()
 
