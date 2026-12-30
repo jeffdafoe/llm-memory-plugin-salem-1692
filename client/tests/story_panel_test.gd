@@ -314,9 +314,7 @@ func _test_art_and_stand_in() -> void:
         return picture
     _panel._apply_art()
     _check("the sheet", _panel.sheet.get_theme_stylebox("panel") is StyleBoxTexture, true)
-    _check("the button", _panel.turn_button.get_theme_stylebox("normal") is StyleBoxTexture, true)
-    _check("the served files", asked.keys(),
-        ["/tilesets/parchment-ui/story-sheet.png", "/tilesets/parchment-ui/story-button.png"])
+    _check("the served files: the button is our own", asked.keys(), ["/tilesets/parchment-ui/story-sheet.png"])
     _done()
 
 

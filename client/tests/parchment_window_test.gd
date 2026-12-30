@@ -11,9 +11,12 @@ extends SceneTree
 const PEOPLE := [{"id": "a", "name": "Anne Walker"}, {"id": "b", "name": "Lewis Walker"}]
 const OFFER := {"key": "offer:1", "kind": "offer", "chapter": "Arrival", "title": "Make Camp", "text": "You carry a tent."}
 
+const StampBox := preload("res://scripts/stamp_box.gd")
+
 const TESTS := [
     "_test_one_frame",
     "_test_one_look_of_the_buttons",
+    "_test_the_stamp_fits_every_button",
     "_test_the_art_is_asked_for_once",
     "_test_the_art_reaches_every_window",
     "_test_escape_stays_in_the_window",
@@ -142,11 +145,35 @@ func _look(button: Button) -> String:
     var out := [button.get_theme_font_size("font_size"), button.get_theme_font("font").base_font.resource_path]
     for state in ["normal", "hover", "pressed", "disabled"]:
         var box := button.get_theme_stylebox(state)
-        for property in ["texture", "modulate_color", "bg_color", "border_color", "content_margin_left", "content_margin_top"]:
+        _check("%s, %s: a print of the stamp" % [button.text, state], box is StampBox, true)
+        for property in ["ink", "size", "content_margin_left", "content_margin_top"]:
             out.append(str(box.get(property)))
     for color in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color"]:
         out.append(button.get_theme_color(color))
     return str(out)
+
+
+## The border is made of parts: they follow each other without a gap from end to end, each
+## with its own piece of the picture, and a leaf keeps nearly its shape.
+func _test_the_stamp_fits_every_button() -> void:
+    for cuts in [StampBox.CUTS_X, StampBox.CUTS_Y]:
+        var art: float = StampBox.ART.get_width() if cuts == StampBox.CUTS_X else StampBox.ART.get_height()
+        _check("the cuts end with the picture", float(cuts[-1]), art)
+        for length in [0.0, 60.0, 78.0, 79.0, 90.0, 150.0, 184.0, 300.0, 420.0, 600.0, 748.0, 1500.0]:
+            var what := "%s art px long, of %s" % [length, cuts[-1]]
+            var at := 0.0
+            var joined := true
+            for part in StampBox.parts(length, cuts):
+                joined = joined and is_equal_approx(part[0], at) and part[1] >= part[0] and part[3] > part[2]
+                at = part[1]
+            _check("%s: no gap" % what, [joined, is_equal_approx(at, length)], [true, true])
+        var of_full: Array = StampBox.parts(float(cuts[-1]), cuts)
+        _check("as large as the picture: the picture", of_full.map(func(part): return [part[0], part[1]]), of_full.map(func(part): return [float(part[2]), float(part[3])]))
+        var more: Array = StampBox.parts(float(cuts[-1]) + 4.0 * (cuts[2] - cuts[1]), cuts)
+        _check("longer: more leaves", more.size(), of_full.size() + 4)
+        for part in more:
+            _check("and not longer ones", is_equal_approx(part[1] - part[0], float(part[3] - part[2])), true)
+    _done()
 
 
 func _test_the_art_is_asked_for_once() -> void:
@@ -159,7 +186,7 @@ func _test_the_art_is_asked_for_once() -> void:
     var asked := 0
     for name in windows:
         asked += _requests(windows[name][0])
-    _check("the sheet, the button and the quill, once for all the windows", asked, 3)
+    _check("the sheet and the quill, once for all the windows", asked, 2)
     # The window that asked is gone before the answer: another one asks again.
     var paths: Array = script._fetching.keys()
     _free(windows)

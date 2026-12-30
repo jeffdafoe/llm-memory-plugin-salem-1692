@@ -186,9 +186,11 @@ func TestAVillageJoinsByItsAddress(t *testing.T) {
 	if err := beverly.link.Leave(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if m := state(villagelink.None); m.Unconfirmed != "" || setting() != "" {
-		t.Errorf("after it left: %+v, and the setting is %q", m, setting())
+	if m := state(villagelink.None); m.Unconfirmed != "" {
+		t.Errorf("after it left: %+v", m)
 	}
+	// The engine empties the setting just after the state.
+	beverly.until("the empty setting", func(villagelink.Status) bool { return setting() == "" })
 	if why := ask(beverly, func(w *sim.World) (error, error) { return w.JourneyTo(salem.id), nil }); why == nil {
 		t.Error("somebody can go there after that")
 	}
