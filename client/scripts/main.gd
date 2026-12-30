@@ -982,6 +982,11 @@ func _build_ui() -> void:
     add_child(feed_prompt)
     feed_prompt.answered.connect(_on_feed_answered)
 
+    # So that a window of dialog_window.gd under one of these leaves it the keys.
+    for window in [talk_panel_layer.pay_panel, notice_panel_layer, repair_panel_layer, fire_panel_layer, door_panel_layer, feed_prompt,
+            night_watch_layer, credits_scroll_layer, village_map_layer, look_panel_layer]:
+        window.add_to_group("modal_windows")
+
     # Activity heartbeat (LLM-470). A plain Node, not a CanvasLayer — it renders
     # nothing and only listens. Added as a sibling so its ungated _input sees
     # every event, including while the candle prompt holds the modal blocker.
