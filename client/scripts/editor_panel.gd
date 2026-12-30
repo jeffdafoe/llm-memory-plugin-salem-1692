@@ -193,12 +193,12 @@ var _refresh_attributes_loaded: bool = false
 # encodes them as null.
 var _refresh_rows_state: Array = []
 
-# Per-row edit dialog (modal). One reusable ConfirmationDialog (OK = Save,
-# Cancel = discard) following editor.gd's _delete_dialog convention. The row
+# Per-row edit dialog (modal). One reusable FormBox (Cancel = discard). The row
 # being edited is _refresh_dialog_idx; its live form controls are held in _rd
-# so _on_refresh_dialog_confirmed can read them back on OK.
-var _refresh_dialog: ConfirmationDialog = null
-var _refresh_dialog_content: VBoxContainer = null
+# so _on_refresh_dialog_saved can read them back on Save.
+var _refresh_dialog: FormBox = null
+## The refresh dialog is open, or is closed again; as editor.gd's asking.
+signal asking(open: bool)
 var _refresh_dialog_idx: int = -1
 var _rd: Dictionary = {}
 
@@ -3252,8 +3252,8 @@ func _clear_refreshes_panel() -> void:
 ## replaced out from under an open dialog (deselect, save-echo reload) so a
 ## later confirm can't write stale cached controls onto a fresh row.
 func _reset_refresh_dialog() -> void:
-    if _refresh_dialog != null and _refresh_dialog.visible:
-        _refresh_dialog.hide()
+    if _refresh_dialog != null:
+        _refresh_dialog.close()
     _refresh_dialog_idx = -1
     _rd = {}
 
@@ -3372,7 +3372,7 @@ func _make_refresh_label(text: String) -> Label:
     var l := Label.new()
     l.text = text
     l.add_theme_color_override("font_color", COLOR_TEXT_DIM)
-    l.add_theme_font_size_override("font_size", 12)
+    l.add_theme_font_size_override("font_size", 14)
     return l
 
 func _make_refresh_spinbox(value: int, min_val: int, max_val: int) -> SpinBox:
@@ -3388,23 +3388,19 @@ func _make_refresh_spinbox(value: int, min_val: int, max_val: int) -> SpinBox:
 
 # --- per-row edit dialog ---
 
-## Lazily create the single reusable edit dialog (mirrors editor.gd's
-## _delete_dialog). The form controls are rebuilt per-open inside _content.
+## Lazily create the single reusable edit dialog. The form controls are rebuilt
+## per-open inside its content.
 func _ensure_refresh_dialog() -> void:
     if _refresh_dialog != null:
         return
-    _refresh_dialog = ConfirmationDialog.new()
-    _refresh_dialog.title = "Edit refresh"
-    _refresh_dialog.ok_button_text = "Save"
-    _refresh_dialog.min_size = Vector2i(360, 0)
-    _refresh_dialog_content = VBoxContainer.new()
-    _refresh_dialog_content.add_theme_constant_override("separation", 6)
-    _refresh_dialog.add_child(_refresh_dialog_content)
-    _refresh_dialog.confirmed.connect(_on_refresh_dialog_confirmed)
+    _refresh_dialog = FormBox.new()
     add_child(_refresh_dialog)
+    _refresh_dialog.saved.connect(_on_refresh_dialog_saved)
+    _refresh_dialog.opened.connect(func(): asking.emit(true))
+    _refresh_dialog.closed.connect(func(): asking.emit(false))
 
 ## Open the edit dialog for one refresh row, building its controls from the
-## row's current state. Reads are committed to _refresh_rows_state only on OK
+## row's current state. Reads are committed to _refresh_rows_state only on Save
 ## (Cancel discards), so the spinboxes can hold transient values freely.
 func _open_refresh_dialog(idx: int) -> void:
     if idx < 0 or idx >= _refresh_rows_state.size():
@@ -3420,8 +3416,8 @@ func _open_refresh_dialog(idx: int) -> void:
     _refresh_dialog_idx = idx
     var row: Dictionary = _refresh_rows_state[idx]
 
-    for c in _refresh_dialog_content.get_children():
-        _refresh_dialog_content.remove_child(c)
+    for c in _refresh_dialog.content.get_children():
+        _refresh_dialog.content.remove_child(c)
         c.queue_free()
     _rd = {}
 
@@ -3456,7 +3452,7 @@ func _open_refresh_dialog(idx: int) -> void:
         attr_dropdown.selected = 0
     attr_dropdown.item_selected.connect(_on_refresh_dialog_attr_changed)
     attr_row.add_child(attr_dropdown)
-    _refresh_dialog_content.add_child(attr_row)
+    _refresh_dialog.content.add_child(attr_row)
     _rd["attr"] = attr_dropdown
 
     # Gather item dropdown — the harvestable item this source yields. "(none)"
@@ -3491,7 +3487,7 @@ func _open_refresh_dialog(idx: int) -> void:
         selected_gather_idx = custom_gather_idx
     gather_dropdown.selected = selected_gather_idx
     gather_row.add_child(gather_dropdown)
-    _refresh_dialog_content.add_child(gather_row)
+    _refresh_dialog.content.add_child(gather_row)
     _rd["gather"] = gather_dropdown
 
     # Restores-per-use — only meaningful for a need row; hidden for a yield-only
@@ -3502,7 +3498,7 @@ func _open_refresh_dialog(idx: int) -> void:
     var amt_spin := _make_refresh_spinbox(max(1, int(row.get("amount", 1))), 1, 24)
     amt_row.add_child(amt_spin)
     amt_row.visible = not attr_is_none
-    _refresh_dialog_content.add_child(amt_row)
+    _refresh_dialog.content.add_child(amt_row)
     _rd["amount"] = amt_spin
     _rd["amount_row"] = amt_row
 
@@ -3511,13 +3507,13 @@ func _open_refresh_dialog(idx: int) -> void:
     inf_check.text = "Infinite supply"
     inf_check.button_pressed = bool(row.get("infinite", false))
     inf_check.toggled.connect(_on_refresh_dialog_infinite_toggled)
-    _refresh_dialog_content.add_child(inf_check)
+    _refresh_dialog.content.add_child(inf_check)
     _rd["infinite"] = inf_check
 
     var supply_block := VBoxContainer.new()
     supply_block.add_theme_constant_override("separation", 4)
     supply_block.visible = not bool(row.get("infinite", false))
-    _refresh_dialog_content.add_child(supply_block)
+    _refresh_dialog.content.add_child(supply_block)
     _rd["supply_block"] = supply_block
 
     var avail_row := HBoxContainer.new()
@@ -3564,13 +3560,13 @@ func _open_refresh_dialog(idx: int) -> void:
     # toggle is disabled while the row has no attribute.
     dwell_check.disabled = attr_is_none
     dwell_check.toggled.connect(_on_refresh_dialog_dwell_toggled)
-    _refresh_dialog_content.add_child(dwell_check)
+    _refresh_dialog.content.add_child(dwell_check)
     _rd["dwell_check"] = dwell_check
 
     var dwell_block := VBoxContainer.new()
     dwell_block.add_theme_constant_override("separation", 4)
     dwell_block.visible = bool(row.get("has_dwell", false))
-    _refresh_dialog_content.add_child(dwell_block)
+    _refresh_dialog.content.add_child(dwell_block)
     _rd["dwell_block"] = dwell_block
 
     var dwell_amt_row := HBoxContainer.new()
@@ -3589,18 +3585,15 @@ func _open_refresh_dialog(idx: int) -> void:
     dwell_block.add_child(dwell_period_row)
     _rd["dwell_period"] = dwell_period_spin
 
-    _refresh_dialog.reset_size()
-    _refresh_dialog.popup_centered()
+    _refresh_dialog.open("Edit refresh")
 
 func _on_refresh_dialog_infinite_toggled(pressed: bool) -> void:
     if _rd.has("supply_block") and is_instance_valid(_rd["supply_block"]):
         _rd["supply_block"].visible = not pressed
-        _refresh_dialog.reset_size()
 
 func _on_refresh_dialog_dwell_toggled(pressed: bool) -> void:
     if _rd.has("dwell_block") and is_instance_valid(_rd["dwell_block"]):
         _rd["dwell_block"].visible = pressed
-        _refresh_dialog.reset_size()
 
 ## When the attribute dropdown changes, reflect the row type. Selecting "(none)"
 ## makes the row a yield-only gather source: no per-use restore amount and no
@@ -3621,11 +3614,10 @@ func _on_refresh_dialog_attr_changed(_selected: int) -> void:
             dwell_check.button_pressed = false
             if _rd.has("dwell_block") and is_instance_valid(_rd["dwell_block"]):
                 _rd["dwell_block"].visible = false
-    _refresh_dialog.reset_size()
 
-## Commit the dialog's controls back to the row state on Save (OK), then
+## Commit the dialog's controls back to the row state on Save, then
 ## re-render the summary list.
-func _on_refresh_dialog_confirmed() -> void:
+func _on_refresh_dialog_saved() -> void:
     var idx := _refresh_dialog_idx
     if idx < 0 or idx >= _refresh_rows_state.size():
         return

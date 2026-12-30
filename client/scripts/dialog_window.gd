@@ -37,6 +37,7 @@ var _escape_held := false
 func _ready() -> void:
     layer = 4
     add_to_group(MODALS)
+    add_to_group("dialog_windows") # for a logout: main.gd calls reset on them all
     _build_ui()
     visible = false
     get_viewport().size_changed.connect(_on_resized)

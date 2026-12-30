@@ -84,9 +84,9 @@ func _ready() -> void:
     _timer.timeout.connect(_look)
     add_child(_timer)
     _confirm = ConfirmBox.new()
-    _confirm.confirmed.connect(_remove)
     add_child(_confirm)
-    _confirm.visibility_changed.connect(func() -> void: asking.emit(_confirm.visible))
+    _confirm.opened.connect(func() -> void: asking.emit(true))
+    _confirm.closed.connect(func() -> void: asking.emit(false))
 
     _title = _header(self, "")
     _choices = _box(self)
@@ -565,7 +565,7 @@ func show_selected(tags) -> void:
 func _forget_removal() -> void:
     _questions += 1
     _remove_id = ""
-    _confirm.hide()
+    _confirm.close()
 
 ## The fence of a field is a fence run with the field's id (engine/sim/field.go).
 func has_fence(field_id: String) -> bool:
@@ -585,7 +585,7 @@ func ask_to_remove(field_id: String, fence_only: bool) -> void:
     _remove_id = field_id
     _remove_fence_only = fence_only
     if fence_only:
-        _confirm.ask("Remove the fence and the gate of this field? The plants stay.", "Remove the fence")
+        _confirm.ask("Remove the fence and the gate of this field? The plants stay.", "Remove the fence", _remove)
         return
     var answer := await _send(HTTPClient.METHOD_POST, "delete", {"field_id": field_id, "dry_run": true})
     if mine != _questions:
@@ -593,7 +593,7 @@ func ask_to_remove(field_id: String, fence_only: bool) -> void:
     if not answer["ok"]:
         Toast.warning(_refusal(answer))
         return
-    _confirm.ask(remove_words(answer["body"]), "Remove the field")
+    _confirm.ask(remove_words(answer["body"]), "Remove the field", _remove)
 
 func remove_words(gone: Dictionary) -> String:
     var parts := PackedStringArray(["%d plants" % int(gone.get("plants", 0))])

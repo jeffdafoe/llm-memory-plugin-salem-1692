@@ -47,7 +47,33 @@ static func build(font: Font, font_size: int) -> Theme:
     theme.set_color("caret_color", "LineEdit", COLOR_TEXT)
     theme.set_color("selection_color", "LineEdit", Color(0.55, 0.42, 0.25, 0.55))
     theme.set_color("font_color", "Label", COLOR_TEXT)
+
+    # A check box is a Button to the engine, and would get its frame.
+    for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+        theme.set_stylebox(state, "CheckBox", StyleBoxEmpty.new())
+    theme.set_color("font_hover_pressed_color", "CheckBox", COLOR_TEXT)
+    theme.set_icon("unchecked", "CheckBox", _check_icon(false, false))
+    theme.set_icon("checked", "CheckBox", _check_icon(true, false))
+    theme.set_icon("unchecked_disabled", "CheckBox", _check_icon(false, true))
+    theme.set_icon("checked_disabled", "CheckBox", _check_icon(true, true))
+    # The list of a dropdown.
+    theme.set_stylebox("panel", "PopupMenu", box(Color(0.115, 0.085, 0.055), COLOR_BORDER))
+    theme.set_stylebox("hover", "PopupMenu", box(Color(0.33, 0.23, 0.11), Color(0.42, 0.32, 0.19)))
+    theme.set_color("font_color", "PopupMenu", COLOR_TEXT)
+    theme.set_color("font_hover_color", "PopupMenu", COLOR_TEXT)
     return theme
+
+## The engine's own empty box is dark, and not to be seen on the brown.
+static func _check_icon(checked: bool, off: bool) -> ImageTexture:
+    var icon := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+    var fade := 1.0
+    if off:
+        fade = 0.4
+    icon.fill(Color(COLOR_BORDER, fade))
+    icon.fill_rect(Rect2i(1, 1, 14, 14), Color(0.20, 0.14, 0.08))
+    if checked:
+        icon.fill_rect(Rect2i(4, 4, 8, 8), Color(COLOR_TEXT, fade))
+    return ImageTexture.create_from_image(icon)
 
 ## A button at the tap height every period panel uses. Sizes come in already
 ## scaled (OrientationGuard.text_size): a static func cannot reach an autoload.
