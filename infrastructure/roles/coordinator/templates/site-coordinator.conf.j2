@@ -68,7 +68,7 @@ server {
     # The umbilical (engine/sim/coordinator, umbilical*.go). Each path is named here, and the
     # address for the service is put together from the names. So no spelling of a path
     # reaches /states, which has no login. nginx overwrites the X-Real-IP of the caller.
-    location ~ ^/api(?<coordinator_call>|/overview|/history|/travelers|/messages|/messages/texts|/events|/daily|/maps|/map|/map\.png|/requests|/requests/(?:approve|refuse)|/villages/(?:invite|rekey|address|revoke)|/roads/(?:join|part))$ {
+    location ~ ^/api(?<coordinator_call>|/overview|/history|/travelers|/messages|/messages/texts|/events|/daily|/balance|/balance/limits|/maps|/map|/map\.png|/requests|/requests/(?:approve|refuse)|/villages/(?:invite|rekey|address|revoke)|/roads/(?:join|part))$ {
         limit_req zone=coordinator_admin burst=50 nodelay;
         limit_req_status 429;
         limit_conn coordinator_conn 20;

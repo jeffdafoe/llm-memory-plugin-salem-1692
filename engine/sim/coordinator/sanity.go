@@ -73,7 +73,8 @@ var sanityChecks = []sanityCheck{
 		}
 		return ""
 	}},
-	{name: wire.Unreachable, linked: true, why: func(_ *hub, v *village, _ wire.Report) string { return v.reach.shut }}, // reach.go
+	{name: wire.Unreachable, linked: true, why: func(_ *hub, v *village, _ wire.Report) string { return v.reach.shut }},  // reach.go
+	{name: wire.MakesCoins, linked: true, why: func(h *hub, v *village, _ wire.Report) string { return h.madeCoins(v) }}, // balance.go
 }
 
 // insaneAsker is insane for a village that asks to join.

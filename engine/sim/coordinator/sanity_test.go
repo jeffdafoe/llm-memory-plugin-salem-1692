@@ -46,6 +46,7 @@ func TestSanityChecks(t *testing.T) {
 		tested[tc.want] = true
 	}
 	tested[wire.Unreachable] = true // TestAMemberIsLookedFor
+	tested[wire.MakesCoins] = true  // TestAnHonestWeek
 	for _, check := range sanityChecks {
 		if !tested[check.name] {
 			t.Errorf("the check %s has no row here", check.name)

@@ -80,7 +80,8 @@ const (
 	eventSane         = "sane"
 	eventRoadOpen     = "road_open"
 	eventRoadShut     = "road_shut"
-	eventAsked        = "asked" // villages ask to join. Without their names, or strangers could fill the table
+	eventMakesCoins   = "makes_coins" // more came out of a village than the limit (balance.go)
+	eventAsked        = "asked"       // villages ask to join. Without their names, or strangers could fill the table
 )
 
 // The numbers of a day. A new one is one more name here. Those that begin with "most_" are
@@ -103,6 +104,9 @@ const (
 	// A village cannot tell these two for villagers and players apart.
 	numJourneysRefused = "journeys_refused"
 	numJourneysOverdue = "journeys_overdue" // over without a word from the other village
+	// numMostUncounted is how many journeys were not counted at once, because the village told
+	// of too many (balance.go).
+	numMostUncounted = "most_trips_uncounted"
 	// of the home village, whose villager thinks at home while he is away (minds.go)
 	numMindCalls   = "mind_calls"
 	numMindAnswers = "mind_answers"
@@ -306,6 +310,7 @@ func (h *hub) writeDiary(ctx context.Context, pool *pgxpool.Pool) error {
 			WHERE daily.version < EXCLUDED.version`, key.day, d.run, key.a, key.b, maps.Clone(n), d.version)
 	}
 	h.queueLastRuns(batch)
+	balancesWritten := h.queueBalances(batch)
 	today := d.now()
 	h.mu.Unlock()
 	batch.Queue(`DELETE FROM event WHERE last_at < now() - make_interval(days => $1)`, eventDays)
@@ -326,6 +331,7 @@ func (h *hub) writeDiary(ctx context.Context, pool *pgxpool.Pool) error {
 		log.Printf("coordinator: the events and the daily numbers are written again")
 	}
 	d.written, d.losing = today, false
+	balancesWritten()
 	d.unwritten = slices.DeleteFunc(d.unwritten, func(e *Event) bool {
 		times, was := seen[e]
 		return was && times == e.Times // or it has happened again since

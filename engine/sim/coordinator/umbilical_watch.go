@@ -19,8 +19,9 @@ func (u *umbilical) watchRoutes() []route {
 		{"GET", "/api/travelers", "Who is traveling now. It asks all connected villages, so it can take 5 seconds. For each journey: state (there: both villages know of it; on_the_way: only the home; only_host: only the other one; conflict: they name two different people; unknown: one of the two cannot be asked), fault (they have not agreed for 5 minutes), message, name, player, from, to, since. At most 1000 of them, the faults first; all is how many there are, and faults how many of these are faults. villages has what each said last and when, or the problem.", u.travelers},
 		{"GET", "/api/messages", "The last messages of a road, at most 300, the newest first, since the last start of the service: at, from, to, kind, bytes, id and became (waiting, delivered to the connection of the receiver, impassable, busy, dropped). Query: a, b (the villages), limit (optional, 100), text=true (optional, with the texts that were kept).", u.messages},
 		{"POST", "/api/messages/texts", "Keep the full text of the messages of one road from now on, in memory only, for an hour or until on is false. This is what other people's villagers and players say: only to find a fault. The history says who did it. Body: a, b, on.", u.keepTexts},
-		{"GET", "/api/events", "What happened in the last 30 days, the newest first: when a village was connected, disconnected, refused, insane (its roads are impassable) or sane again, a road_open or road_shut, and the service started. The same thing again within 10 minutes is one entry, with times and last_at. Up to 100 entries. Query: village (optional), before (optional, the next of the answer before).", u.events},
+		{"GET", "/api/events", "What happened in the last 30 days, the newest first: when a village was connected, disconnected, refused, insane (its roads are impassable) or sane again, a road_open or road_shut, a village that makes_coins (/api/balance), and the service started. The same thing again within 10 minutes is one entry, with times and last_at. Up to 100 entries. Query: village (optional), before (optional, the next of the answer before).", u.events},
 		{"GET", "/api/daily", "The numbers of each day (in UTC) for each village and road, today first. Query: days (optional, 30, at most 400).", u.daily},
+		{"GET", "/api/balance", "What travelers carried into each village and out of it in the last 30 days: trips, coins_in, coins_out, goods_in, goods_out (pieces of any kind). coins_missing is how many more coins came out than went in, added up over those neighbors who say that, and warning, a sentence to show, is there when that is too many. All of it is what the neighbors say, never the village itself: by has each of them. A neighbor can lie, and honest trade also moves coins. limits: warn and shut, 0 is never.", u.balance},
 	}
 }
 
@@ -198,6 +199,15 @@ func (u *umbilical) events(w http.ResponseWriter, r *http.Request, s *Store) {
 		events, next, err := s.Events(ctx, query.Get("village"), query.Get("before"))
 		return map[string]any{"events": events, "next": next}, err
 	})
+}
+
+// balance is made from memory, as the overview.
+func (u *umbilical) balance(w http.ResponseWriter, _ *http.Request, _ *Store) {
+	h := u.hub
+	h.mu.Lock()
+	villages, limits := inOrder(h.balances()), h.coinLimits
+	h.mu.Unlock()
+	answer(w, http.StatusOK, map[string]any{"days": balanceDays, "limits": limits, "villages": villages})
 }
 
 func (u *umbilical) daily(w http.ResponseWriter, r *http.Request, s *Store) {

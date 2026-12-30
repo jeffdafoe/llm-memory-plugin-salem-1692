@@ -17,7 +17,8 @@ import (
 //
 // It is for somebody who looks, and nothing is decided by it. The villages repair what is
 // wrong between themselves, and the home is the authority on its people (LLM-1546). Who
-// travels is in memory only: in no table and no log. The daily numbers have no names.
+// travels is in memory only: in no table and no log. The daily numbers have no names, and what
+// balance.go keeps of a journey has none either.
 
 var askTravelers = &question{name: wire.AskTravelers, most: 256 << 10, read: readTravelers, join: joinTravelers, keep: keepTravelers}
 
@@ -73,9 +74,6 @@ func joinTravelers(before, piece any) (any, string, bool) {
 type travels struct {
 	at           time.Time // zero: it never said anything
 	away, guests []wire.Traveler
-	// ended is the journeys of its people that ended in the last minutes. A village says each of
-	// them for some minutes, so it comes in many answers. LLM-1640 reads it.
-	ended []wire.Ended
 	// journeys are those of its own people, for the numbers: key → a player. It is nil until
 	// the first answer after a start of the service. That one only shows who is away already.
 	journeys map[string]bool
@@ -119,7 +117,7 @@ func keepTravelers(h *hub, l *link, answer any, problem string) {
 	}
 	h.countJourneys(v, now)
 	v.travels.at, v.travels.away, v.travels.guests, v.travels.journeys = h.diary.now().UTC(), said.Away, said.Guests, now
-	v.travels.ended = said.Ended
+	h.countPurses(v, said)
 }
 
 // countJourneys compares who is away now with who was away at the answer before.

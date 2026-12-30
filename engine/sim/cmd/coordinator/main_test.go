@@ -142,6 +142,17 @@ func TestCommands(t *testing.T) {
 		}
 	}
 
+	for _, step := range [][2]string{{"coins warn 500", "Done"}, {"coins shut 900", "Done"}, {"balance", "warn at 500 coins, shut the roads at 900"}} {
+		if out, err := do(step[0]); err != nil || !strings.Contains(out, step[1]) {
+			t.Errorf("%s: %v, %s", step[0], err, out)
+		}
+	}
+	for _, line := range []string{"coins shut many", "coins melt 5", "coins shut -1"} {
+		if out, err := do(line); err == nil {
+			t.Errorf("%s: %s", line, out)
+		}
+	}
+
 	env["SUDO_USER"] = "goody"
 	if _, err := do("road part Beverly Salem"); err != nil {
 		t.Error(err)
