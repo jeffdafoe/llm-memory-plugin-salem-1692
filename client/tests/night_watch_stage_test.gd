@@ -23,7 +23,7 @@ const TESTS := [
     "_test_the_boy",
     "_test_nobody_is_at_home_and_out",
     "_test_one_thought_at_a_time",
-    "_test_a_cob_for_each_one_sent_home",
+    "_test_an_acorn_for_each_one_sent_home",
     "_test_cells_under_the_finger",
     "_test_an_apple_keeps_its_way",
     "_test_opening_counts_nothing_twice",
@@ -75,7 +75,7 @@ func _done() -> void:
 
 func _stage(season := "summer", snowy := false, rich := 100000) -> Stage:
     var w := Watch.start("corn", "short", 7)
-    w.cobs = rich
+    w.acorns = rich
     var s := Stage.new()
     s.size = Vector2(1056, 484)
     s.open(w, season, snowy)
@@ -144,7 +144,7 @@ func _test_whole_watches_in_every_season() -> void:
         _check("%s: something came" % [look], s.watch.wave > 3, true)
         s.free()
     for what in ["rabbit/walk", "rabbit/eat", "rabbit/home", "buck/flee", "crow/walk", "buck/jump", "doe/walk", "dog/run", "duck/run", "duck/back",
-            "boy/throw", "boy/ready", "boy/idle", "boy_cold/throw", "kennel/out", "kennel_snow/home", "pot/smoke", "apple/fly", "cob/falls", "bubble/corn", "puff/", "tree/"]:
+            "boy/throw", "boy/ready", "boy/idle", "boy_cold/throw", "kennel/out", "kennel_snow/home", "pot/smoke", "apple/fly", "acorn/falls", "bubble/corn", "puff/", "tree/"]:
         _check("%s has been drawn" % what, seen.has(what), true)
     _done()
 
@@ -338,17 +338,17 @@ func _test_one_thought_at_a_time() -> void:
     _done()
 
 
-func _test_a_cob_for_each_one_sent_home() -> void:
+func _test_an_acorn_for_each_one_sent_home() -> void:
     var s := _stage()
     var w := s.watch
     var a: Watch.Animal = w._come_out("deer")
     s.advance(1.0 / 30.0)
     w._change_mind(a, 1000.0)
     s.advance(1.0 / 30.0)
-    _check("it drops one", _all(s, "cob").size(), 1)
+    _check("it drops one", _all(s, "acorn").size(), 1)
     _check("and goes home", _all(s, s._look_of(a), "home").size(), 1)
-    _play(s, Stage.COB_TIME + 0.1)
-    _check("which is picked up", _all(s, "cob").size(), 0)
+    _play(s, Stage.ACORN_TIME + 0.1)
+    _check("which is picked up", _all(s, "acorn").size(), 0)
     s.free()
     _done()
 

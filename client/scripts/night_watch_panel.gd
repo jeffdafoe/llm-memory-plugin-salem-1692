@@ -22,6 +22,7 @@ const Watch = preload("res://scripts/night_watch.gd")
 const StageScript = preload("res://scripts/night_watch_stage.gd")
 const Art = preload("res://scripts/night_watch_art.gd")
 const Cells = preload("res://scripts/night_watch_cells.gd")
+const PageScript = preload("res://scripts/night_watch_page.gd")
 
 const FONT: Font = preload("res://assets/fonts/IMFellEnglish-Regular.ttf")
 const TITLE_FONT: Font = preload("res://assets/fonts/IMFellGreatPrimerSC-Regular.ttf")
@@ -47,7 +48,7 @@ const WHY := {
     Watch.Why.UNKNOWN: "That is not possible.",
     Watch.Why.GROUND: "Pieces stand on the open field only.",
     Watch.Why.TAKEN: "Something stands there already.",
-    Watch.Why.COBS: "Not enough cobs.",
+    Watch.Why.ACORNS: "Not enough acorns.",
     Watch.Why.ANIMAL: "An animal is in the way.",
     Watch.Why.CLOSES: "That would close the last way to the corn. Leave one open.",
     Watch.Why.BEST: "It cannot get any better.",
@@ -90,7 +91,7 @@ var counters: HBoxContainer = null
 var wave_label: Label = null
 var corn_icon: TextureRect = null
 var corn_label: Label = null
-var cobs_label: Label = null
+var acorns_label: Label = null
 var points_label: Label = null
 var pause_button: Button = null
 var close_button: Button = null
@@ -128,13 +129,20 @@ var _ask_left := 0.0
 var _sheaves_seen := 0
 var _eaten_in := {}  # wave -> sheaves
 var _fill := ""
-var _cobs := {}  # the pictures of a cob on the bars -> how high they are
+## What the game is about, on parchment, and whether this player has had it since the page
+## was loaded.
+var page: CanvasLayer = null
+var _told := false
+var _acorns := {}  # the pictures of an acorn on the bars -> how high they are
 var _popup_room := Rect2()  # upright: the popup lies over the cards and not on the field
 
 
 func _ready() -> void:
     layer = 4
     _build_ui()
+    page = CanvasLayer.new()
+    page.set_script(PageScript)
+    add_child(page)
     visible = false
     set_process(false)
     root.resized.connect(_on_resized)
@@ -181,6 +189,10 @@ func open() -> void:
         _lay_out()
         stage.playing = not paused
         _sync()
+    if not _told:
+        _told = true
+        page.open({"fence": cards["fence"].get_meta("picture").texture, "apples": cards["apples"].get_meta("picture").texture,
+            "acorn": _acorns.keys()[0].texture, "corn": corn_icon.texture})
     opened.emit()
 
 
@@ -211,6 +223,7 @@ func new_watch(rng_seed := randi()) -> void:
 func close() -> void:
     if not _open:
         return
+    page.close()
     pause()
     select(null)
     if watch().state != Watch.State.ON:
@@ -227,6 +240,7 @@ func close() -> void:
 func reset() -> void:
     close()
     stage.watch = null
+    _told = false
 
 
 ## Also for whatever interrupts the player: another window, another tab. The letting go of a
@@ -314,7 +328,7 @@ func _on_sell_pressed() -> void:
     _changed()
 
 
-## The pieces or the cobs are not what they were.
+## The pieces or the acorns are not what they were.
 func _changed() -> void:
     stage.refresh()
     _ask()
@@ -482,12 +496,12 @@ func _aiming() -> bool:
 
 
 func _can_pay(kind: String) -> bool:
-    return watch().cobs >= _cost(kind)
+    return watch().acorns >= _cost(kind)
 
 
 func _words(why: Watch.Why, kind: String) -> String:
-    if why == Watch.Why.COBS and kind != "":
-        return "Not enough cobs: %s costs %d." % [CARDS[kind]["a"], _cost(kind)]
+    if why == Watch.Why.ACORNS and kind != "":
+        return "Not enough acorns: %s costs %d." % [CARDS[kind]["a"], _cost(kind)]
     return WHY[why]
 
 
@@ -526,7 +540,7 @@ func _sync() -> void:
         return
     wave_label.text = "Wave %d of %d" % [w.wave, w.waves_total()] if w.wave > 0 else "%d waves" % w.waves_total()
     corn_label.text = "Moses's corn: %d of %d" % [w.sheaves, Watch.SHEAVES]
-    cobs_label.text = str(w.cobs)
+    acorns_label.text = str(w.acorns)
     points_label.text = _count(w.points, "point")
     if stage.cold():
         var fill := Art.crib_fill(w.sheaves, Watch.SHEAVES)
@@ -535,7 +549,7 @@ func _sync() -> void:
             _show_look(corn_icon, "crib_snow" if stage.snowy else "crib", fill, 38.0)
     for kind: String in cards:
         var card: Button = cards[kind]
-        # Too dear: the card is dead until there are cobs for it. A chosen kind stays
+        # Too dear: the card is dead until there are acorns for it. A chosen kind stays
         # chosen, so building goes on as soon as there are.
         card.disabled = not _can_pay(kind)
         card.get_child(0).modulate.a = 0.4 if card.disabled else 1.0
@@ -727,11 +741,11 @@ static func _show_look(on: TextureRect, who: String, move: String, most: float) 
     _show_picture(on, Art.look(who, move, "south", 0.0), most)
 
 
-## Everything that looks different in another season. And the cobs, which do not: the sheet is
+## Everything that looks different in another season. And the acorns, which do not: the sheet is
 ## large, so it is loaded when somebody opens the night watch, and not with the village.
 func _dress() -> void:
-    for cob: TextureRect in _cobs:
-        _show_look(cob, "cob", "falls", _cobs[cob])
+    for acorn: TextureRect in _acorns:
+        _show_look(acorn, "acorn", "falls", _acorns[acorn])
     for kind: String in cards:
         _show_picture(cards[kind].get_meta("picture"), _look(kind), 56.0, 1.5 if kind == "fence" else 1.0)
     if not stage.cold():
@@ -774,11 +788,11 @@ func _build_ui() -> void:
     counters.add_child(corn_icon)
     corn_label = _counter()
     _space()
-    var cob := _picture()
-    _cobs[cob] = 28.0
-    counters.add_child(cob)
-    cobs_label = _counter()
-    cobs_label.add_theme_color_override("font_color", GOLD)
+    var acorn := _picture()
+    _acorns[acorn] = 28.0
+    counters.add_child(acorn)
+    acorns_label = _counter()
+    acorns_label.add_theme_color_override("font_color", GOLD)
     _space()
     points_label = _counter()
     pause_button = _button("Pause", _on_pause_pressed)
@@ -866,9 +880,9 @@ func _build_card(kind: String) -> void:
     var picture := _picture()
     row.add_child(picture)
     card.set_meta("picture", picture)
-    var cob := _picture()
-    _cobs[cob] = 20.0
-    row.add_child(cob)
+    var acorn := _picture()
+    _acorns[acorn] = 20.0
+    row.add_child(acorn)
     var price := _label(str(_cost(kind)), 20)
     price.add_theme_color_override("font_color", GOLD)
     row.add_child(price)

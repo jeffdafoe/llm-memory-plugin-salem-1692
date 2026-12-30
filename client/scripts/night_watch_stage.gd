@@ -37,7 +37,7 @@ const THROW_HEIGHT := 14.0
 ## The mark of a piece's level, by level.
 const STARS := ["", "two", "three"]
 const SHAKE_TIME := 0.6
-const COB_TIME := 0.8
+const ACORN_TIME := 0.8
 
 ## One animal of a group thinks of corn, once it has been here for a bit (Jeff, 2026-12-29).
 const THINKS_AFTER := 1.3
@@ -108,7 +108,7 @@ var _flights := {}  # Watch.Apple -> Flight
 var _woods: Array[Picture] = []  # they do not change while a watch is open
 var _boys := {}  # piece id -> {"at": when he threw, "facing": where to}
 var _eaten := {}  # which of the sheaves are gone: index -> when
-var _cobs: Array[Dictionary] = []
+var _acorns: Array[Dictionary] = []
 var _shaken := -100.0  # when somebody was last at the crib
 var _thinker := -1
 var _thought_at := -100.0
@@ -143,7 +143,7 @@ func open(new_watch: Watch, new_season: String, snow_lies: bool) -> void:
     _add_woods(_woods)
     _boys.clear()
     _eaten.clear()
-    _cobs.clear()
+    _acorns.clear()
     _came.clear()
     _shaken = -100.0
     _thinker = -1
@@ -196,7 +196,7 @@ func advance(delta: float) -> void:
     _move_on(delta)
     _follow_apples()
     _think()
-    _cobs = _cobs.filter(func(c: Dictionary) -> bool: return clock - c["since"] < COB_TIME)
+    _acorns = _acorns.filter(func(c: Dictionary) -> bool: return clock - c["since"] < ACORN_TIME)
     refresh()
     if before == Watch.State.ON and watch.state != Watch.State.ON:
         over.emit(watch.state == Watch.State.WON)
@@ -209,7 +209,7 @@ func _on_event(e: Dictionary) -> void:
             if p != null:
                 _boys[p.id] = {"at": clock, "facing": Art.facing(e["to"] - p.pos)}
         "home":
-            _cobs.append({"pos": e["pos"], "since": clock})
+            _acorns.append({"pos": e["pos"], "since": clock})
         "ate":
             _shaken = clock
             _lose_sheaf(e["pos"], clock)
@@ -355,7 +355,7 @@ func pictures() -> Array[Picture]:
     # What is in the air is in front of everything.
     _add_smoke(out)
     _add_apples(out)
-    _add_cobs(out)
+    _add_acorns(out)
     _add_thought(out)
     return out
 
@@ -621,12 +621,12 @@ func _add_apples(out: Array[Picture]) -> void:
 
 
 ## What an animal drops when it goes home: it hops up and is gone, into the player's pocket.
-func _add_cobs(out: Array[Picture]) -> void:
-    for c in _cobs:
-        var t: float = (clock - c["since"]) / COB_TIME
+func _add_acorns(out: Array[Picture]) -> void:
+    for c in _acorns:
+        var t: float = (clock - c["since"]) / ACORN_TIME
         var up := 26.0 * sin(t * PI * 0.6)
         var tint := Color(1, 1, 1, minf(1.0, (1.0 - t) * 3.0))
-        _add(out, Art.look("cob", "falls", "south", clock - c["since"], false), _ground(c["pos"]) - Vector2(0, up), 0.0, tint)
+        _add(out, Art.look("acorn", "falls", "south", clock - c["since"], false), _ground(c["pos"]) - Vector2(0, up), 0.0, tint)
 
 
 func _add_thought(out: Array[Picture]) -> void:

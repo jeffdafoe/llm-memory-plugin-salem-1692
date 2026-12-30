@@ -2,6 +2,7 @@
 dog's kennel, which was built when he was smaller, the duck's basket and the smoke pot.
 Seen from the front, the ground on row 63, the middle on column 20.
 """
+import math
 import os
 
 from PIL import Image
@@ -234,6 +235,44 @@ def pot(beat=0):
 
 def pot_smokes():
     return [(pot(b), 180) for b in range(4)]
+
+
+# ---- the money --------------------------------------------------------------------
+
+NUT = ("3a1e0c", "8e4e1c", "bc7428", "dc9c44", "f6d692")
+CAP = ("30261a", "5c4a30", "80694a", "a48c64")
+
+
+def acorn(turn=0):
+    """What an animal drops when it goes home: the money of the game, and no corn, which is what
+    the player looks after. turn 0 to 3: it falls, and turns over."""
+    a = math.radians(-68) + turn * math.pi / 2
+    ux, uy = math.cos(a), -math.sin(a)                       # from the stalk to the point
+    vx, vy = -uy, ux                                         # across it, below 0 is in the light
+    if vx + vy < 0:
+        vx, vy = -vx, -vy
+    nut, cap, stalk = {}, {}, {}
+    for x in range(-14, 15):
+        for y in range(-14, 15):
+            u, v = x * ux + y * uy, x * vx + y * vy
+            if -1 <= u <= 11 and abs(v) <= (6.4 * math.sqrt(max(0, 1 - (max(0, u - 1) / 9) ** 2.4)) if u < 9.4 else 0.9):
+                nut[(x, y)] = v
+            if -6.6 <= u <= 0.6 and abs(v) <= 7.9 * math.sqrt(max(0, 1 - (min(0, u + 1) / 6.2) ** 2)):
+                cap[(x, y)] = (u, v)
+            if -9.6 <= u < -6 and abs(v - 0.12 * (u + 6) ** 2) <= 1.6:
+                stalk[(x, y)] = v
+    f = {q: CAP[0] if _edge(stalk, q) else CAP[2] for q in stalk}
+    for q, v in nut.items():
+        f[q] = NUT[0] if _edge(nut, q) else NUT[4] if -4.4 < v < -2.6 and 2 < q[0] * ux + q[1] * uy < 6.5 else NUT[3] if v < -1 else NUT[2] if v < 2.8 else NUT[1]
+    for q, (u, v) in cap.items():
+        scale = (round(u + v) % 3 == 0) or (round(u - v) % 3 == 0)      # its scales, crossed
+        tone = 3 if v < -2 else 2 if v < 3.5 else 1
+        f[q] = CAP[0] if _edge(cap, q) else CAP[max(1, tone - 1)] if scale else CAP[tone]
+    return {(MID + x, 53 + y): c for (x, y), c in f.items()}
+
+
+def acorn_falls():
+    return [(acorn(i), 90) for i in range(4)]
 
 
 # ---- from other drawings ---------------------------------------------------------

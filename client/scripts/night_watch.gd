@@ -6,7 +6,7 @@ extends RefCounted
 ## Animals come out of the woods and walk the shortest open way to the corn. The
 ## pieces the player puts down are the walls of the maze, and they change the
 ## animals' minds: each animal has a WISH for corn, the pieces make it smaller,
-## and when it is gone the animal drops its cob and runs home. Nobody is hurt.
+## and when it is gone the animal drops an acorn and runs home. Nobody is hurt.
 ## An animal that reaches the corn eats a sheaf; at none left the watch is lost.
 ##
 ## No nodes and no drawing, like repair_games.gd, so that tests can play whole
@@ -25,7 +25,7 @@ const STEP := 1.0 / 30.0
 const MAX_CATCH_UP := 0.25
 
 const SHEAVES := 20
-const START_COBS := 80
+const START_ACORNS := 80
 const SELL_SHARE := 0.75
 ## Seconds from the last animal of a wave out of the woods to the next wave.
 const WAVE_GAP := 20.0
@@ -60,13 +60,13 @@ const TOUCH := 0.6  # cells from an animal at which a dog or duck has reached it
 const DUCK_SITS := 0.25  # how often the duck sits down on the way instead
 const SIT_TIME := 3.0
 
-const VERSION := 1
+const VERSION := 2
 const MOST := 1e9  # no number of a saved watch is larger; far larger ones do not fit an int
 
 enum Ground { OPEN, WILD, PIECE, DUCK }
 enum State { ON, WON, LOST }
 ## Why a piece cannot go somewhere, or be made better.
-enum Why { OK, OVER, UNKNOWN, GROUND, TAKEN, COBS, ANIMAL, CLOSES, BEST }
+enum Why { OK, OVER, UNKNOWN, GROUND, TAKEN, ACORNS, ANIMAL, CLOSES, BEST }
 enum Run { REST, OUT, GO_SIT, SIT, BACK }
 
 ## The grounds. "#" is woods, corn or a tree: nobody walks or builds there.
@@ -87,7 +87,7 @@ const FIELDS := {
     ],
 }
 
-## speed is cells a second, pays is cobs, size is what the duck goes by.
+## speed is cells a second, pays is acorns, size is what the duck goes by.
 const ANIMALS := {
     "rabbit": {"wish": 10.0, "speed": 2.0, "size": 1, "pays": 1, "flies": false, "jumps": false},
     "crow": {"wish": 9.0, "speed": 1.7, "size": 1, "pays": 2, "flies": true, "jumps": false},
@@ -223,7 +223,7 @@ var corn: Array[int] = []  # the cells where they reach the corn
 
 var state := State.ON
 var sheaves := SHEAVES
-var cobs := START_COBS
+var acorns := START_ACORNS
 var points := 0
 var wave := 0  # waves that have started
 var to_next := 0.0  # seconds to the next wave, once this one is out of the woods
@@ -337,8 +337,8 @@ func may_place(kind: String, cell: int) -> Why:
     var why := _may_stand(cell, Ground.PIECE)
     if why != Why.OK:
         return why
-    if cobs < int(PIECES[kind][0]["cost"]):
-        return Why.COBS
+    if acorns < int(PIECES[kind][0]["cost"]):
+        return Why.ACORNS
     return Why.OK
 
 
@@ -346,7 +346,7 @@ func place(kind: String, cell: int) -> Why:
     var why := may_place(kind, cell)
     if why != Why.OK:
         return why
-    cobs -= int(PIECES[kind][0]["cost"])
+    acorns -= int(PIECES[kind][0]["cost"])
     _put(kind, cell, 0)
     _forget_maps()
     return Why.OK
@@ -359,8 +359,8 @@ func may_improve(p: Piece) -> Why:
         return Why.UNKNOWN
     if p.level + 1 >= PIECES[p.kind].size():
         return Why.BEST
-    if cobs < int(PIECES[p.kind][p.level + 1]["cost"]):
-        return Why.COBS
+    if acorns < int(PIECES[p.kind][p.level + 1]["cost"]):
+        return Why.ACORNS
     return Why.OK
 
 
@@ -369,7 +369,7 @@ func improve(p: Piece) -> Why:
     if why != Why.OK:
         return why
     p.level += 1
-    cobs -= int(stats(p)["cost"])
+    acorns -= int(stats(p)["cost"])
     _house_runners(p)
     return Why.OK
 
@@ -386,7 +386,7 @@ func worth(p: Piece) -> int:
 func sell(p: Piece) -> bool:
     if state != State.ON or not pieces.has(p):
         return false
-    cobs += worth(p)
+    acorns += worth(p)
     for r in p.runners:
         _stand_up(r)
     pieces.erase(p)
@@ -774,9 +774,9 @@ func _change_mind(a: Animal, takes: float) -> bool:
     a.wish = 0.0
     a.gone = true
     var pays := int(ANIMALS[a.kind]["pays"])
-    cobs += pays
+    acorns += pays
     points += pays * 10
-    _tell("home", a.pos, {"id": a.id, "kind": a.kind, "cobs": pays})
+    _tell("home", a.pos, {"id": a.id, "kind": a.kind, "acorns": pays})
     return true
 
 
@@ -1022,7 +1022,7 @@ func save() -> Dictionary:
         "to_next": to_next,
         "clock": clock,
         "sheaves": sheaves,
-        "cobs": cobs,
+        "acorns": acorns,
         "points": points,
         "pieces": list,
     }
@@ -1030,7 +1030,7 @@ func save() -> Dictionary:
 
 ## The watch that save() put away, or null when the data does not make one: another
 ## version, an unknown name, a number out of range, or a maze that could not be built.
-## It does not prove that the watch was played: cobs, points and corn can be made up.
+## It does not prove that the watch was played: acorns, points and corn can be made up.
 static func carry_on(data: Dictionary) -> RefCounted:
     if _number(data, "version") != VERSION:
         return null
@@ -1044,7 +1044,7 @@ static func carry_on(data: Dictionary) -> RefCounted:
     var w := start(data["field"], data["watch"], 0)
     if w == null:
         return null
-    for key: String in ["wave", "sheaves", "cobs", "points"]:
+    for key: String in ["wave", "sheaves", "acorns", "points"]:
         if _whole(data, key) < 0:
             return null
     if _number(data, "clock") < 0.0 or data["clock"] > MOST:
@@ -1055,7 +1055,7 @@ static func carry_on(data: Dictionary) -> RefCounted:
     w.to_next = float(data["to_next"])
     w.clock = float(data["clock"])
     w.sheaves = int(data["sheaves"])
-    w.cobs = int(data["cobs"])
+    w.acorns = int(data["acorns"])
     w.points = int(data["points"])
     if w.wave >= w.waves_total() or w.sheaves < 1 or w.sheaves > SHEAVES:
         return null
