@@ -3,6 +3,7 @@ package sim
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 // night_color.go — LLM-842. The night pole of the client's day/night tint as a
@@ -55,11 +56,17 @@ func nightColorSetting() SettingSpec {
 }
 
 // SettingWritten tells connected clients about a setting they render directly,
-// after a generic settings write (umbilical /settings/set) has applied it. A
+// after a generic settings write (umbilical /settings/set, or the settings window) has applied it. A
 // no-op for every key the client does not read live.
 func SettingWritten(w *World, key string) {
 	if key == NightColorSettingKey {
 		w.emit(&NightColorChanged{NightColor: w.Settings.NightColor})
+	}
+	switch key {
+	case "world_zoom_min_admin", "world_zoom_min_regular":
+		w.emit(&ZoomSettingsChanged{ZoomMinAdmin: w.Settings.ZoomMinAdmin, ZoomMinRegular: w.Settings.ZoomMinRegular, At: time.Now().UTC()})
+	case "agent_ticks_paused":
+		w.emit(&AgentTicksPausedChanged{Paused: w.Settings.AgentTicksPaused, At: time.Now().UTC()})
 	}
 	// LLM-1379: a new recompute interval re-arms the price engine's timer.
 	if key == pricingRecomputeIntervalSettingKey {

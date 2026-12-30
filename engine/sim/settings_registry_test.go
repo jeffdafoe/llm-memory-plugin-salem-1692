@@ -46,7 +46,7 @@ func seedRoundTripSettings(t *testing.T, spec SettingSpec) WorldSettings {
 	switch spec.Kind {
 	case SettingKindInt:
 		seed = "37"
-		if spec.Key == "village_month_override" {
+		if spec.Key == "village_month_override" || spec.Key == "lodging_bedtime_hour" {
 			seed = "7"
 		}
 		if spec.Key == "pricing_ceiling_pct" {
@@ -131,7 +131,12 @@ func TestSettingRegistryRejectsBadValues(t *testing.T) {
 		{"world_zoom_min_admin", "NaN", "finite number"},
 		{"world_zoom_min_admin", "Inf", "finite number"},
 		{"world_zoom_min_admin", "-Inf", "finite number"},
-		{"world_zoom_min_regular", "-0.5", "0 or greater"},
+		{"world_zoom_min_regular", "-0.5", "greater than 0"},
+		{"world_zoom_min_regular", "0", "greater than 0"},
+		{"world_dawn_time", "banana", "a time such as 07:00"},
+		{"world_dusk_time", "24:00", "a time such as 07:00"},
+		{"lodging_bedtime_hour", "24", "between 0 and 23"},
+		{"omen_chance_permille", "1001", "between 0 and 1000"},
 		// The clamp class: the loader reads these through clampNonNegSetting, so
 		// a negative accepted live would read back as written and resolve to 0
 		// on the next restart.
@@ -147,7 +152,7 @@ func TestSettingRegistryRejectsBadValues(t *testing.T) {
 		{"village_month_override", "13", "month 1–12"},
 		{"village_month_override", "-1", "0 or greater"},
 		{"village_month_override", "jan", "whole number"},
-		{"world_dusk_time", "   ", "cannot be empty"},
+		{"world_dusk_time", "   ", "a time such as 07:00"},
 		{"world_timezone", "Mars/Olympus_Mons", "not a known timezone"},
 		// The client parses the night tint straight into a Color (LLM-842).
 		{"world_night_color", "202A35", "colour like #202A35"},

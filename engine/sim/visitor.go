@@ -88,11 +88,6 @@ const (
 	// cadence, no longer a share carved out of the merchant pipeline.
 	DefaultVisitorPasserSpawnChancePermille = 0
 
-	// Default stay-window bounds in minutes. Per-visitor stay is a
-	// uniform random pull from [min, max] at spawn time.
-	DefaultVisitorMinStayMinutes = 240
-	DefaultVisitorMaxStayMinutes = 1440
-
 	// DefaultVisitorMaxConcurrent caps simultaneous visitors. Zero on the
 	// settings field falls back to this default — the documented halt-spawn
 	// dial is the three spawn-roll chances at 0, not a sentinel here.

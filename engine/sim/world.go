@@ -182,12 +182,10 @@ type WorldSettings struct {
 
 	// Needs tunables. NeedsTickAmount is the per-hour increment magnitude
 	// applied to every eligible actor. NeedThresholds carries the per-need
-	// "red" boundary; TirednessCriticalThreshold is the absolute (not pct)
-	// threshold at which on-shift recovery gates lift.
+	// "red" boundary.
 	// MovementFatiguePerTileX100 is fatigue per tile of movement, stored ×100.
 	NeedsTickAmount            int
 	NeedThresholds             NeedThresholds
-	TirednessCriticalThreshold int
 	MovementFatiguePerTileX100 int
 
 	// TirednessRecoveryPerMinuteX100 is how fast tiredness drops per
@@ -771,10 +769,6 @@ type WorldSettings struct {
 	// VisitorMaxConcurrent: cap on simultaneous visitors. Zero or unset
 	// falls back to DefaultVisitorMaxConcurrent (2).
 	//
-	// VisitorMinStayMinutes / VisitorMaxStayMinutes: stay-window bounds.
-	// Concrete stay is a uniform random pull from [min, max] at spawn.
-	// Defaults 240 / 1440 (4h floor, 24h ceiling).
-	//
 	// VisitorTickInterval: how often the cascade slice runs its
 	// dispatchers (despawn → cleanup → pacing → spawn). Default 60s —
 	// matches v1's runServerTickOnce cadence.
@@ -782,8 +776,6 @@ type WorldSettings struct {
 	VisitorMerchantCorrectionChancePermille int
 	VisitorPasserSpawnChancePermille        int
 	VisitorMaxConcurrent                    int
-	VisitorMinStayMinutes                   int
-	VisitorMaxStayMinutes                   int
 	VisitorTickInterval                     time.Duration
 
 	// VisitorReturnMinDays / VisitorReturnMaxDays: when a promoted returner

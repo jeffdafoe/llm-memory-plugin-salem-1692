@@ -263,14 +263,14 @@ func boolSetting(key string, effect SettingEffect, field func(*WorldSettings) *b
 	}
 }
 
-// floatSetting is a decimal setting that must be finite and non-negative.
+// floatSetting is a decimal setting that must be finite and greater than 0.
 //
 // strconv.ParseFloat accepts "NaN", "Inf" and "-Inf" by design, and FormatFloat
 // round-trips them straight back into the setting table. A NaN is the worst of
 // the three: every comparison against it is false, so a zoom floor of NaN would
 // silently disable the clamp it exists to enforce rather than failing visibly,
 // and the poisoned value would then persist. Both float settings today are zoom
-// floors, for which negative is equally meaningless.
+// floors, and a floor of 0 or less is none (validZoomFloor).
 func floatSetting(key string, effect SettingEffect, field func(*WorldSettings) *float64) SettingSpec {
 	return SettingSpec{
 		Key: key, Kind: SettingKindFloat, Effect: effect, Persist: true,
@@ -283,8 +283,8 @@ func floatSetting(key string, effect SettingEffect, field func(*WorldSettings) *
 			if math.IsNaN(f) || math.IsInf(f, 0) {
 				return fmt.Errorf("%s must be a finite number, got %q", key, raw)
 			}
-			if f < 0 {
-				return fmt.Errorf("%s must be 0 or greater, got %q", key, raw)
+			if f <= 0 {
+				return fmt.Errorf("%s must be greater than 0, got %q", key, raw)
 			}
 			*field(ws) = f
 			return nil

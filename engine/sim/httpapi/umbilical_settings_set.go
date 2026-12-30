@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
@@ -74,6 +75,37 @@ type umbilicalSettingSetResponse struct {
 	Persisted bool `json:"persisted"`
 }
 
+// nameIsFixed says whether key is the name of a village that others know by it.
+func (s *Server) nameIsFixed(key string) bool {
+	state := s.villageLink.Membership().State
+	return strings.TrimSpace(key) == sim.VillageNameSettingKey && (state == villagelink.Joined || state == villagelink.Leaving)
+}
+
+// writeSetting changes one setting, for this route and for the settings window
+// (admin_settings.go). It runs on the world goroutine.
+func (s *Server) writeSetting(world *sim.World, key, value string) (sim.SettingSpec, error) {
+	if s.nameIsFixed(key) { // it can have been let in while this waited for the world
+		return sim.SettingSpec{}, errNameIsFixed
+	}
+	// Checks that need the world beyond the setting's own value (a good named
+	// in pricing_overrides must be in the catalog, LLM-1379) run first, so a
+	// refused write changes nothing.
+	if err := sim.ValidateSettingForWorld(world, key, value); err != nil {
+		return sim.SettingSpec{}, err
+	}
+	spec, err := sim.ApplySetting(&world.Settings, key, value)
+	if err != nil {
+		return sim.SettingSpec{}, err
+	}
+	// A bounty or reserve change can alter the posted public-works notices
+	// (LLM-654); a no-op for every other key.
+	sim.SyncPublicWorksNews(world, time.Now().UTC())
+	// A setting the client renders live (the night tint, LLM-842) is
+	// pushed to connected clients; a no-op for every other key.
+	sim.SettingWritten(world, spec.Key)
+	return spec, nil
+}
+
 // handleUmbilicalSettingSet applies one world setting by key. Operator-gated +
 // audited like the rest of the umbilical control surface.
 //
@@ -98,35 +130,16 @@ func (s *Server) handleUmbilicalSettingSet(w http.ResponseWriter, r *http.Reques
 	auditUmbilical(user.Username, "settings.set", fmt.Sprintf("key=%q", req.Key))
 	// The coordinator knows this village by its name, and the people of other villages
 	// remember ours by it. With another name it would refuse the link (LLM-1543).
-	nameIsFixed := func() bool {
-		state := s.villageLink.Membership().State
-		return req.Key == sim.VillageNameSettingKey && (state == villagelink.Joined || state == villagelink.Leaving)
-	}
-	if nameIsFixed() {
+	if s.nameIsFixed(req.Key) {
 		writeError(w, http.StatusConflict, errNameIsFixed.Error())
 		return
 	}
 
 	res, err := s.world.SendContext(r.Context(), sim.Command{Fn: func(world *sim.World) (any, error) {
-		if nameIsFixed() { // it can have been let in while this waited for the world
-			return nil, errNameIsFixed
-		}
-		// Checks that need the world beyond the setting's own value (a good named
-		// in pricing_overrides must be in the catalog, LLM-1379) run first, so a
-		// refused write changes nothing.
-		if err := sim.ValidateSettingForWorld(world, req.Key, req.Value); err != nil {
-			return nil, err
-		}
-		spec, err := sim.ApplySetting(&world.Settings, req.Key, req.Value)
+		spec, err := s.writeSetting(world, req.Key, req.Value)
 		if err != nil {
 			return nil, err
 		}
-		// A bounty or reserve change can alter the posted public-works notices
-		// (LLM-654); a no-op for every other key.
-		sim.SyncPublicWorksNews(world, time.Now().UTC())
-		// A setting the client renders live (the night tint, LLM-842) is
-		// pushed to connected clients; a no-op for every other key.
-		sim.SettingWritten(world, spec.Key)
 		return umbilicalSettingSetResponse{
 			Key:         spec.Key,
 			Kind:        string(spec.Kind),
