@@ -37,6 +37,10 @@ import (
 // cap: a raised floor, or a jump in an input's price, moves the final price as
 // far as the limit says at once. The cost floor is applied last and wins over
 // the ceiling: a good is never priced under what it costs to make.
+//
+// A meal eaten on the spot carries one thing more, on top of all that: a coin or
+// two when its cook is not much richer than the ordinary villager
+// (pricing_purse.go).
 
 // MarketPrice is one good's price state, persisted at checkpoint in
 // world_state.market_prices (JSON, keyed by good).
@@ -55,7 +59,16 @@ type MarketPrice struct {
 	// the tier the prompt turns into words. Saved with the price only because it
 	// rides the same struct; the first recompute after a boot works it out again.
 	Movement MarketMovement `json:"movement,omitempty"`
+	// PurseLift is the coins a meal's price carries on top of Price because its
+	// cook's purse is no longer far above the ordinary one (pricing_purse.go), and
+	// PurseLiftAt when that was last worked out. Zero for every other good.
+	PurseLift   int       `json:"purse_lift,omitempty"`
+	PurseLiftAt time.Time `json:"purse_lift_at,omitzero"`
 }
+
+// CounterPrice is the price a buyer meets: the market price and the purse lift.
+// Prompts read this; the market rules read Price.
+func (m MarketPrice) CounterPrice() float64 { return m.Price + float64(m.PurseLift) }
 
 // The rule that set a price, as /pricing and the shadow log report it.
 const (

@@ -148,8 +148,8 @@ type vendorConsumable struct {
 	ItemLabel      string          // the consumable's display label
 	Magnitude      int             // immediate need eased per unit (positive)
 	WholeMeal      int             // immediate + slow part per unit (itemWholeMealMagnitude, LLM-1317)
-	CostText       string          // per-buyer last-paid (per unit when multi-unit, LLM-620), or the caller's fallback
-	costCoins      int             // per-buyer last-paid for ONE unit, 0 when unknown (LLM-176 affordability)
+	CostText       string          // per-buyer last-paid (per unit when multi-unit, LLM-620), or the caller's fallback; a dear meal shows its fair price (buyerPriceHint)
+	costCoins      int             // the price in CostText for ONE unit, 0 when unknown (LLM-176 affordability)
 	VendorID       sim.ActorID     // for the caller's deterministic sourceKey
 	ItemKind       sim.ItemKind
 }
@@ -189,14 +189,15 @@ func findVendorConsumables(snap *sim.Snapshot, buyerID sim.ActorID, need sim.Nee
 		if mag <= 0 {
 			return
 		}
+		costText, costCoins := buyerPriceHint(snap, buyerID, o.VendorID, o.Kind, costFallback)
 		out = append(out, vendorConsumable{
 			StructureLabel: vendorStructureLabel(o.Structure),
 			StructureID:    o.StructureID,
 			ItemLabel:      itemDisplayLabel(snap, o.Kind),
 			Magnitude:      mag,
 			WholeMeal:      itemWholeMealMagnitude(snap, o.Kind, need),
-			CostText:       buyerLastPaidText(snap, buyerID, o.VendorID, o.Kind, costFallback),
-			costCoins:      buyerLastPaidUnitCoins(snap, buyerID, o.VendorID, o.Kind),
+			CostText:       costText,
+			costCoins:      costCoins,
 			VendorID:       o.VendorID,
 			ItemKind:       o.Kind,
 		})

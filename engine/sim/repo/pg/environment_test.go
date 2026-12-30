@@ -1191,7 +1191,7 @@ func TestEnvironmentRepo_MarketPricesRoundTrip(t *testing.T) {
 	at := time.Date(2026, 12, 17, 23, 0, 0, 0, time.UTC)
 	prices := map[sim.ItemKind]sim.MarketPrice{
 		"iron":      {Price: 6.6, Rule: "market_up", Limit: "step_cap", UpdatedAt: at},
-		"whetstone": {Price: 8.76, Rule: "market_up", Limit: "cost_floor", UpdatedAt: at},
+		"whetstone": {Price: 8.76, Rule: "market_up", Limit: "cost_floor", UpdatedAt: at, PurseLift: 1, PurseLiftAt: at.Add(-time.Hour)},
 	}
 	doc, err := json.Marshal(prices)
 	if err != nil {

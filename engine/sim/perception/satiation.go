@@ -141,7 +141,8 @@ type SatiationPeerOffer struct {
 	WholeMeal int    // immediate + slow part per unit; orders the list (LLM-1317)
 
 	// CostText is the price this buyer last paid this peer for the item ("~5
-	// coins"), "" when they never bought it from them. The shop line below names
+	// coins"), or a dear meal's fair price (buyerPriceHint); "" when they never
+	// bought it from them. The shop line below names
 	// prices, so without one here the same dish read as unpriced (LLM-1317).
 	CostText string
 	// OverCoins is true when that known price is more than the buyer's spendable
@@ -177,7 +178,7 @@ type SatiationDish struct {
 	WholeMeal int    // immediate + slow part per unit (itemWholeMealMagnitude)
 	CostText  string // "~3 coins" | "about 2 coins each" (multi-unit, LLM-620) | "ask the seller"
 
-	// costCoins is the per-buyer last-paid price of one unit as a number, 0 when
+	// costCoins is the price in CostText for one unit as a number, 0 when
 	// the actor has never bought this item here (CostText is then the "ask the
 	// seller" fallback). Unexported — never rendered; the LLM-176 need-redirect
 	// reads it to skip a dish whose remembered price the looping actor can't meet,
@@ -1016,14 +1017,14 @@ func gatherCoPresentPeerOffers(snap *sim.Snapshot, actorID sim.ActorID, actorSna
 			if hasPendingOfferTo(snap, actorID, peerID, kind) {
 				continue
 			}
-			lastPaid := buyerLastPaidUnitCoins(snap, actorID, peerID, kind)
+			costText, costCoins := buyerPriceHint(snap, actorID, peerID, kind, "")
 			out = append(out, SatiationPeerOffer{
 				PeerLabel: label,
 				ItemLabel: itemDisplayLabel(snap, kind),
 				Magnitude: mag,
 				WholeMeal: itemWholeMealMagnitude(snap, kind, need),
-				CostText:  buyerLastPaidText(snap, actorID, peerID, kind, ""),
-				OverCoins: lastPaid > coins,
+				CostText:  costText,
+				OverCoins: costCoins > coins,
 				HasGoods:  hasGoods,
 				peerID:    peerID,
 				itemKind:  kind,

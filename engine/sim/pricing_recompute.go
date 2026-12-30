@@ -83,6 +83,10 @@ type PricingRow struct {
 	Override      string
 	// Movement is the tier the prompt turns into words (market_movement.go).
 	Movement MarketMovement
+	// PurseLift is the coins a meal carries on top of Price, CookPurse and
+	// MedianPurse the two purses behind it as they stand now (the lift itself is
+	// worked out once a game-day). All zero for any other good.
+	PurseLift, CookPurse, MedianPurse int
 }
 
 // PricingReportData is the /pricing payload as the world holds it.
@@ -240,6 +244,8 @@ func recomputeMarketPrices(w *World, now time.Time) {
 	// lifts the floor of whetstones at once). A good on a recipe cycle gets no
 	// cost floor at all (recipeCycleGoods): its makings would include itself,
 	// and a floor of "itself plus a margin" would compound every recompute.
+	median := medianPurse(w)
+	today := gameDayStart(w, now)
 	var price func(item ItemKind)
 	price = func(item ItemKind) {
 		if _, done := rows[item]; done {
@@ -317,8 +323,9 @@ func recomputeMarketPrices(w *World, now time.Time) {
 		row.Price, row.Rule, row.Limit = step.Price, step.Rule, step.Limit
 		row.Cover, row.CoverKnown = step.Cover, step.CoverKnown
 		row.Floor, row.Ceiling = step.Floor, step.Ceiling
-		rows[item] = row
-		next[item] = MarketPrice{Price: step.Price, Rule: step.Rule, Limit: step.Limit, UpdatedAt: now, Movement: row.Movement}
+		mp := MarketPrice{Price: step.Price, Rule: step.Rule, Limit: step.Limit, UpdatedAt: now, Movement: row.Movement}
+		applyPurseLift(w, &mp, &row, prev, median, today, now)
+		rows[item], next[item] = row, mp
 	}
 	order := sortedItemKinds(goods)
 	for _, item := range order {

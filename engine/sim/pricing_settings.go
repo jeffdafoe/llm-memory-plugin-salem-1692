@@ -38,6 +38,8 @@ const (
 	DefaultPricingMinSales             = 3
 	DefaultPricingStaleDays            = 5
 	DefaultPricingUnmetDemandWeightPct = 100
+	DefaultPricingMealPurseHigh        = 5
+	DefaultPricingMealPurseLow         = 3
 	DefaultPricingEngineAssist         = PricingAssistShadow
 	DefaultPricingOverrides            = "{}"
 	PricingMinRecomputeInterval        = time.Minute
@@ -109,7 +111,11 @@ type PricingSettings struct {
 	MinSales             int
 	StaleDays            int
 	UnmetDemandWeightPct int
-	EngineAssist         PricingAssist
+	// MealPurseHigh / MealPurseLow are the two lines of the purse rule, in times
+	// the median purse (pricing_purse.go). MealPurseHigh 0 turns the rule off.
+	MealPurseHigh int
+	MealPurseLow  int
+	EngineAssist  PricingAssist
 	// Overrides is REPLACED on every write, never edited in place: snapshots
 	// copy WorldSettings by value, which copies only the map header, so an
 	// in-place edit would reach into a published snapshot.
@@ -134,6 +140,8 @@ func DefaultPricingSettings() PricingSettings {
 		MinSales:             DefaultPricingMinSales,
 		StaleDays:            DefaultPricingStaleDays,
 		UnmetDemandWeightPct: DefaultPricingUnmetDemandWeightPct,
+		MealPurseHigh:        DefaultPricingMealPurseHigh,
+		MealPurseLow:         DefaultPricingMealPurseLow,
 		EngineAssist:         DefaultPricingEngineAssist,
 		Overrides:            map[ItemKind]PricingOverride{},
 	}
@@ -316,6 +324,11 @@ func pricingSettingSpecs() []SettingSpec {
 		// 0 turns the not-selling rule off (the farm-upkeep off-switch convention).
 		boundedIntSetting("pricing_stale_days", 0, PricingMaxWindowDays, SettingEffectImmediate, func(s *WorldSettings) *int { return &p(s).StaleDays }),
 		intSetting("pricing_unmet_demand_weight_pct", SettingEffectImmediate, func(s *WorldSettings) *int { return &p(s).UnmetDemandWeightPct }),
+		// The lift is worked out once a game-day, so a moved line shows at the next
+		// one. Turning the rule off (0 for the high line) or on again shows at the
+		// next recompute.
+		boundedIntSetting("pricing_meal_purse_high", 0, PricingMaxPurseMultiple, SettingEffectImmediate, func(s *WorldSettings) *int { return &p(s).MealPurseHigh }),
+		boundedIntSetting("pricing_meal_purse_low", 0, PricingMaxPurseMultiple, SettingEffectImmediate, func(s *WorldSettings) *int { return &p(s).MealPurseLow }),
 		pricingAssistSetting(),
 		pricingOverridesSetting(),
 	}
