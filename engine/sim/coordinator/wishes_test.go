@@ -578,7 +578,7 @@ func TestOldRoadsStay(t *testing.T) {
 	if _, err := s.JoinRoad(t.Context(), "Salem", "Beverly"); err != nil {
 		t.Fatal(err)
 	}
-	pgtest.Exec(t, dsn, `ALTER TABLE road DROP COLUMN by_signs`)
+	pgtest.Exec(t, dsn, `ALTER TABLE road DROP COLUMN by_signs; ALTER TABLE state DROP COLUMN tables`)
 	pgtest.Exec(t, dsn, `DROP TABLE wish, parted`)
 	for range 2 { // and once more, as at each start
 		after := load(t, openStore(t, dsn, dir))

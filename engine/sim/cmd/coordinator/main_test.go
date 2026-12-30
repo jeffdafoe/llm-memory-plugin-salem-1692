@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/coordinator/wire"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/pgtest"
@@ -66,6 +68,18 @@ func TestCommands(t *testing.T) {
 		var out strings.Builder
 		err := run(t.Context(), strings.Fields(line), func(k string) string { return env[k] }, &out)
 		return out.String(), err
+	}
+	if _, err := do("list"); err == nil || !strings.Contains(err.Error(), "systemctl restart salem-coordinator") {
+		t.Errorf("before the service has ever run: %v", err)
+	}
+	pool, err := pgxpool.New(t.Context(), env["DATABASE_URL"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = coordinator.SetUp(t.Context(), pool, env["STATE_DIRECTORY"]) // a service that has run and stopped
+	pool.Close()
+	if err != nil {
+		t.Fatal(err)
 	}
 	if out, err := do("invite Salem https://salem.example.com"); err == nil || !strings.Contains(out, "has not confirmed") {
 		t.Errorf("without a running service: %v, %s", err, out)

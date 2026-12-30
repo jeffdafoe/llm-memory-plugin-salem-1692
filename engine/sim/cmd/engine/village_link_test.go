@@ -362,7 +362,7 @@ func newCoordinator(t *testing.T, outside *http.Client, invited ...string) twoVi
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	store, err := coordinator.OpenStore(t.Context(), pool, t.TempDir())
+	store, err := coordinator.SetUp(t.Context(), pool, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
