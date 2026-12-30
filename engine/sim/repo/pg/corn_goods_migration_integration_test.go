@@ -69,15 +69,31 @@ func TestCornGoodsMigration_Integration(t *testing.T) {
 	execAll(t, f, up)
 	check("after a save and a rerun", "370")
 
+	// What an operator tuned stays, and what is missing comes back.
+	execAll(t, f, `UPDATE actor_attribute SET params = replace(replace(params::text, '{"max": 20, "item": "corn", "source": "buy"}', '{"max": 25, "item": "corn", "source": "buy"}'),
+	    ', {"max": 6, "item": "cornmeal", "source": "buy"}', '')::jsonb WHERE params ? 'restock'`, up)
+	want[2] = "merchant corn buy 25"
+	check("after an operator's change", "370")
+
 	execAll(t, f, down)
+	if n := buryingCount(t, f, `SELECT (SELECT count(*) FROM village_object WHERE id = '`+cornCrib+`') + (SELECT count(*) FROM object_refresh WHERE gather_item = 'corn')`); n != 0 {
+		t.Error("the crib stands after the down")
+	}
 	if got := lines(); len(got) > 0 || cakes() != "flour,water" {
 		t.Errorf("after the down the trades have %v, and a journeycake is made of %s", got, cakes())
 	}
 	if n := buryingCount(t, f, `SELECT count(*) FROM item_kind WHERE name IN ('corn', 'cornmeal', 'hasty_pudding')`); n != 0 {
 		t.Errorf("%d goods are left after the down", n)
 	}
+	want[2] = "merchant corn buy 20"
 	execAll(t, f, up)
 	check("put back", "400")
+
+	// Without the farmer there are the goods and nothing else.
+	execAll(t, f, down, `DELETE FROM village_object WHERE owner_actor_id = '019da6ae-3376-73fc-8872-1cbb3ada1c78'`, `DELETE FROM actor WHERE id = '019da6ae-3376-73fc-8872-1cbb3ada1c78'`, up)
+	if got := lines(); len(got) > 0 || cakes() != "flour,water" || buryingCount(t, f, `SELECT count(*) FROM item_kind WHERE name IN ('corn', 'cornmeal', 'hasty_pudding')`) != 3 {
+		t.Errorf("without the farmer the trades have %v, and a journeycake is made of %s", got, cakes())
+	}
 }
 
 // The crib stands at the head of its field in every new village.

@@ -117,14 +117,23 @@ func TestGoldensCornGoesFromTheCribToThePot(t *testing.T) {
 	read := func(stock int, who sim.ActorID) string {
 		return renderScenario(perceptionScenario{name: "corn", build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return cornSnapshot(stock), who, nil }})
 	}
+	// The crib is empty and the farmer has sold his last basket.
+	soldOut := renderScenario(perceptionScenario{name: "corn", build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+		snap := cornSnapshot(0)
+		delete(snap.Actors[cornFarmerID].Inventory, "corn")
+		return snap, "joseph", nil
+	}})
+	const toTheFarm, toTheStore = "- buy from James Farm (destination: james_farm)", "- buy from The General Store (destination: general_store)"
 	for _, c := range []struct {
 		name, prompt string
 		has, hasNot  []string
 	}{
 		{"the farmer", read(400, cornFarmerID), []string{"You own one source of it (Corn Crib), 400 ready to take now.", `"corn_crib"`}, []string{"bush", "none ready"}},
 		{"the farmer with an empty crib", read(0, cornFarmerID), nil, []string{"## " + ownForageSection, "corn_crib", "check back later"}},
-		{"the miller", read(400, "joseph"), []string{"## Restocking", "James Farm"}, nil},
-		{"the tavernkeeper", read(400, "john"), []string{"## Restocking", "General Store"}, []string{"James Farm", "Mill"}},
+		{"the miller", read(400, "joseph"), []string{toTheFarm}, []string{toTheStore}},
+		{"the miller, while the farmer has a basket left", read(0, "joseph"), []string{toTheFarm}, nil},
+		{"the miller with no corn anywhere", soldOut, nil, []string{"james_farm"}},
+		{"the tavernkeeper", read(400, "john"), []string{toTheStore}, []string{"James Farm", "Mill", "Start a batch"}},
 	} {
 		for _, want := range c.has {
 			if !strings.Contains(c.prompt, want) {

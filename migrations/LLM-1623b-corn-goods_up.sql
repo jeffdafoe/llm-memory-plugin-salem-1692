@@ -18,7 +18,9 @@
 -- of its field, so that the field can be handled as one thing later (LLM-1635).
 --
 -- A village without Moses gets the goods, and keeps its journeycakes as they are. A rerun
--- writes the goods back as authored and leaves the crib and the trades alone.
+-- writes the goods back as authored, adds a line or a crib that is missing, and leaves those
+-- that are there as they are, with their stock. Whoever stands where the crib goes steps
+-- before it, and a down does not move him back.
 --
 -- ENGINE-OWNED data, read at boot; deploy.sh runs stop -> migrate -> start.
 
@@ -61,9 +63,8 @@ DECLARE
     line record;
     n integer;
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM actor_attribute WHERE actor_id = moses AND slug = 'farmer' AND jsonb_typeof(params->'restock') = 'array')
-       OR EXISTS (SELECT 1 FROM actor_attribute WHERE actor_id = moses AND slug = 'farmer' AND params->'restock' @> '[{"item": "corn"}]') THEN
-        RETURN;     -- a village without the farmer, or a rerun
+    IF NOT EXISTS (SELECT 1 FROM actor WHERE id = moses) THEN
+        RETURN;
     END IF;
 
     FOR line IN SELECT * FROM (VALUES
@@ -75,20 +76,22 @@ BEGIN
         ('019da6b2-7074-7b19-ab19-89b6fc3a29a1', 'tavernkeeper', '{"max": 12, "item": "hasty_pudding", "source": "produce"}'),     -- John Ellis, the Tavern
         ('019da6b2-7074-7b19-ab19-89b6fc3a29a1', 'tavernkeeper', '{"max": 6, "item": "cornmeal", "source": "buy"}')
     ) v (actor, slug, entry) LOOP
-        UPDATE actor_attribute SET params = jsonb_set(params, '{restock}', params->'restock' || jsonb_build_array(line.entry))
-         WHERE actor_id = line.actor AND slug = line.slug AND jsonb_typeof(params->'restock') = 'array'
-           AND NOT params->'restock' @> jsonb_build_array(jsonb_build_object('item', line.entry->'item'));
-        IF NOT FOUND THEN
+        IF NOT EXISTS (SELECT 1 FROM actor_attribute WHERE actor_id = line.actor AND slug = line.slug AND jsonb_typeof(params->'restock') = 'array') THEN
             RAISE EXCEPTION 'LLM-1623: % has no % trade that could take %', line.actor, line.slug, line.entry;
         END IF;
+        UPDATE actor_attribute SET params = jsonb_set(params, '{restock}', params->'restock' || jsonb_build_array(line.entry))
+         WHERE actor_id = line.actor AND slug = line.slug AND NOT params->'restock' @> jsonb_build_array(jsonb_build_object('item', line.entry->'item'));
     END LOOP;
 
     UPDATE item_recipe SET inputs = '[{"item": "cornmeal", "qty": 2}, {"item": "water", "qty": 2}]', updated_at = now()
      WHERE output_item = 'journeycake' AND inputs @> '[{"item": "flour", "qty": 2}, {"item": "water", "qty": 2}]' AND jsonb_array_length(inputs) = 2;
-    IF NOT FOUND THEN
+    IF NOT FOUND AND NOT EXISTS (SELECT 1 FROM item_recipe WHERE output_item = 'journeycake' AND inputs @> '[{"item": "cornmeal"}]') THEN
         RAISE EXCEPTION 'LLM-1623: a journeycake is not made of 2 flour and 2 water any more';
     END IF;
 
+    IF EXISTS (SELECT 1 FROM village_object WHERE id = crib) THEN
+        RETURN;
+    END IF;
     -- The crib covers the tiles (-60, -47) to (-57, -46); he takes from it standing before it.
     SELECT count(*) INTO n FROM village_object o JOIN asset a ON a.id = o.asset_id
      WHERE o.attached_to IS NULL
