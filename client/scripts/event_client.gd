@@ -254,6 +254,12 @@ func _handle_message(data: String) -> void:
             _on_object_created(event_data)
         "object_deleted":
             _on_object_deleted(event_data)
+        "objects_created":
+            _on_objects_created(event_data)
+        "objects_changed":
+            _on_objects_changed(event_data)
+        "objects_deleted":
+            _on_objects_deleted(event_data)
         "object_moved":
             _on_object_moved(event_data)
         "object_owner_changed":
@@ -664,6 +670,27 @@ func _on_object_deleted(data: Dictionary) -> void:
     if LookSpots.is_sign(node):
         world.object_sign_changed.emit(str(obj_id))
     node.queue_free()
+
+## Many at once: the parts of a field (LLM-1635). Each is as in GET /objects, and nobody has
+## drawn it beforehand.
+func _on_objects_created(data: Dictionary) -> void:
+    if world == null:
+        return
+    for one in data.get("objects", []):
+        if not world.placed_objects.has(one.get("id", "")):
+            world._place_object(one)
+
+## New states and tags of many: the pieces of a fence that a new field shares.
+func _on_objects_changed(data: Dictionary) -> void:
+    if world == null:
+        return
+    for one in data.get("objects", []):
+        world.apply_object_tags_updated(one)
+        _on_object_state_changed(one)
+
+func _on_objects_deleted(data: Dictionary) -> void:
+    for id in data.get("ids", []):
+        _on_object_deleted({"id": id})
 
 func _on_object_moved(data: Dictionary) -> void:
     if world == null:

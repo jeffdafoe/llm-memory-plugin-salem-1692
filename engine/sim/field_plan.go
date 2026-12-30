@@ -211,9 +211,13 @@ func footprintTiles(at TilePos, asset *Asset) []TilePos {
 	return out
 }
 
-// nameOf is what the owner of the village calls a thing.
+// nameOf is what the owner of the village calls a thing. The four plants of a corn field are
+// all corn.
 func (s *fieldSite) nameOf(obj *VillageObject) string {
 	if asset := s.w.Assets[obj.AssetID]; asset != nil {
+		if givesHarvest(asset) || slices.Contains([]AssetID{assetCorn3, assetCorn4}, asset.ID) {
+			return "Corn"
+		}
 		return obj.EffectiveDisplayName(asset.Name)
 	}
 	return cmp.Or(obj.OwnName(), "Something")
@@ -322,7 +326,7 @@ func (s *fieldSite) planFence(p *FieldPlan, farmer *Actor, placedBy string, now 
 			blocked[t] = true
 			if !seen[obj.ID] {
 				seen[obj.ID] = true
-				p.problem(fieldOnLine, s.nameOf(obj)+" stands on the line of the fence.", t)
+				p.problem(fieldOnLine, "On the line of the fence: "+s.nameOf(obj)+".", t)
 			}
 		}
 		if !blocked[t] && !s.grid.CanWalk(t.X, t.Y) {

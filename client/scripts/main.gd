@@ -1054,6 +1054,10 @@ func _build_ui() -> void:
     editor_panel.asset_inspect_requested.connect(_on_asset_inspect_requested)
     editor_panel.delete_requested.connect(_on_panel_delete)
     editor_panel.delete_fence_run_requested.connect(func(): editor.delete_selected_fence_run())
+    editor.field_tool = editor_panel.field_tool
+    editor_panel.field_tool.opened.connect(_on_field_tool_opened)
+    editor_panel.field_tool.asking.connect(func(open: bool): editor.popup_open = open)
+    editor_panel.field_tool.deselect_wanted.connect(func(): editor._deselect())
     editor_panel.terrain_mode_toggled.connect(_on_terrain_mode_toggled)
     editor_panel.terrain_type_selected.connect(_on_terrain_type_selected)
     editor_panel.owner_changed.connect(_on_owner_changed)
@@ -1231,6 +1235,8 @@ func _show_login_screen(message: String) -> void:
         credits_scroll_layer.close()
     if village_map_layer != null:
         village_map_layer.forget()
+    if note_panel_layer != null:
+        note_panel_layer.reset()
     if story_panel_layer != null:
         story_panel_layer.reset()
     if attention != null:
@@ -2804,9 +2810,19 @@ func _on_terrain_mode_toggled(active: bool) -> void:
 func _on_terrain_type_selected(terrain_type: int) -> void:
     editor.set_terrain_type(terrain_type)
 
+## Closed with its own button the field tool leads back to Select. Closed because another tool
+## was taken, that one stays.
+func _on_field_tool_opened(open: bool) -> void:
+    if open:
+        editor.set_mode(editor.Mode.FIELD)
+    elif editor.current_mode == editor.Mode.FIELD:
+        editor.set_mode(editor.Mode.SELECT)
+
 func _on_editor_mode_changed(mode) -> void:
     if editor_panel == null:
         return
+    if mode != editor.Mode.FIELD:
+        editor_panel.field_tool.close()
     # When editor exits place mode (escape, right-click), clear catalog selection
     if mode == editor.Mode.SELECT:
         editor_panel.clear_catalog_selection()

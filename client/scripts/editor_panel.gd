@@ -59,6 +59,7 @@ const CELL_SIZE: int = 52  # Grid cell size — sprites render proportionally wi
 const GROUPED_HEADER_INDENT: int = 12  # A category's heading under its group's
 
 const LandSizeScript = preload("res://scripts/land_size.gd")
+const FieldToolScript = preload("res://scripts/field_tool.gd")
 const TerrainPack = preload("res://scripts/terrain_pack.gd")
 
 var _font: Font = null
@@ -101,6 +102,8 @@ var _catalog_container: VBoxContainer = null
 var _terrain_picker: ScrollContainer = null
 var _terrain_list: VBoxContainer = null  # the brushes
 var _land_size: VBoxContainer = null     # the size of the land, below them (land_size.gd)
+var field_tool: VBoxContainer = null     # lay a whole field, under Scenes (field_tool.gd)
+var _field_scroll: ScrollContainer = null
 var _catalog_scroll: ScrollContainer = null
 # View tabs — "Catalog" (placement palette) and "Villagers" (browser of
 # placed NPCs). Sit between the tool buttons and the scrollable content
@@ -300,6 +303,8 @@ var world: Node2D = null:
         world = value
         if _land_size != null:
             _land_size.world = value
+        if field_tool != null:
+            field_tool.world = value
 
 # Terrain type names and colors for the picker
 const TERRAIN_TYPES = [
@@ -439,6 +444,21 @@ func _ready() -> void:
     _selection_label.add_theme_font_size_override("font_size", 14)
     _selection_label.autowrap_mode = TextServer.AUTOWRAP_WORD
     _selection_info.add_child(_selection_label)
+
+    # The field tool: its form takes the place of the catalog while it is open, and its
+    # buttons for a field that stands show here, with one of its parts selected.
+    _field_scroll = ScrollContainer.new()
+    _field_scroll.visible = false
+    _field_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    _field_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _field_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    vbox.add_child(_field_scroll)
+    field_tool = FieldToolScript.new()
+    field_tool.panel = self
+    field_tool.world = world
+    field_tool.opened.connect(_on_field_tool_opened)
+    _field_scroll.add_child(field_tool)
+    _selection_info.add_child(field_tool.parts_box)
 
     # Asset-only block — hidden when an NPC is selected so the panel doesn't
     # show inapplicable fields (owner, attachments, etc.)
@@ -1198,6 +1218,11 @@ func _add_category_group(group_name: String, by_category: Dictionary) -> void:
     body.visible = false
     section.add_child(body)
     header.pressed.connect(func(): body.visible = not body.visible)
+
+    if group_name == "scenes":
+        var field_button := _make_tool_button("Field…")
+        field_button.pressed.connect(func(): field_tool.open_lay())
+        body.add_child(field_button)
 
     var cat_names: Array = by_category.keys()
     cat_names.sort()
@@ -2157,6 +2182,13 @@ func _on_villagers_tab_pressed() -> void:
 ## picked by _terrain_active and _active_view. No-op while the selection
 ## inspector is visible — _hide_browse_surfaces owns that case.
 func _show_browse_surfaces() -> void:
+    _field_scroll.visible = field_tool.is_open()
+    if field_tool.is_open():
+        _view_tabs_row.visible = false
+        _terrain_picker.visible = false
+        _catalog_scroll.visible = false
+        _villagers_scroll.visible = false
+        return
     _view_tabs_row.visible = not _terrain_active
     if _terrain_active:
         _terrain_picker.visible = true
@@ -2179,6 +2211,13 @@ func _hide_browse_surfaces() -> void:
     _catalog_scroll.visible = false
     _villagers_scroll.visible = false
     _terrain_picker.visible = false
+    _field_scroll.visible = false
+
+## The form of the field tool takes the catalog's place, and gives it back.
+func _on_field_tool_opened(open: bool) -> void:
+    _set_tool_active(_select_button, not open and not _terrain_active)
+    if not _selection_info_scroll.visible:
+        _show_browse_surfaces()
 
 func _on_villagers_filter_changed(_text: String) -> void:
     rebuild_villagers_list()
@@ -2609,6 +2648,7 @@ func show_selection(info: Dictionary) -> void:
         _selection_info_scroll.visible = false
         _delete_button.disabled = true
         _delete_run_button.disabled = true
+        field_tool.show_selected([])
         _placed_by_label.visible = false
         _owner_label.visible = false
         _attachments_section.visible = false
@@ -2710,6 +2750,7 @@ func show_selection(info: Dictionary) -> void:
     _obj_tags_current_list = tags_raw if tags_raw is Array else []
     _refresh_obj_tags_ui()
     _delete_run_button.disabled = not _has_fence_run_tag(_obj_tags_current_list)
+    field_tool.show_selected(_obj_tags_current_list)
 
     # Per-instance refresh rows (ZBBS-090). v2 has no standalone GET — the
     # rows ride the ObjectDTO (set on the object node's "refreshes" meta), so
@@ -2731,6 +2772,7 @@ func show_npc_selection(info: Dictionary) -> void:
         _show_browse_surfaces()
         return
     _selection_info_scroll.visible = true
+    field_tool.show_selected([])
     _asset_fields_section.visible = false
     _clear_refreshes_panel()
     _npc_fields_section.visible = true
