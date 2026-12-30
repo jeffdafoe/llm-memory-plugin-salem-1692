@@ -419,6 +419,27 @@ type VillageObjectCreated struct {
 
 func (VillageObjectCreated) isSimEvent() {}
 
+// VillageObjectsLaid tells of many new objects at once, up to objectsPerEvent: the parts of a
+// field (field.go). The objects are copies and carry their name and tags already, so no
+// further event follows for those (objects_created).
+type VillageObjectsLaid struct {
+	EventBase
+	Objects []*VillageObject
+	At      time.Time
+}
+
+func (VillageObjectsLaid) isSimEvent() {}
+
+// VillageObjectsRemoved tells of many objects that are gone, children before the parent they
+// were attached to (objects_deleted).
+type VillageObjectsRemoved struct {
+	EventBase
+	ObjectIDs []VillageObjectID
+	At        time.Time
+}
+
+func (VillageObjectsRemoved) isSimEvent() {}
+
 // VillageObjectPromotedToStructure is emitted by PromoteObjectToStructure when a
 // placed object becomes a first-class Structure sharing its id (the
 // shared-identity bridge). has_interior IS in ObjectDTO and flips false → true on

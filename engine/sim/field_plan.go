@@ -1,0 +1,999 @@
+package sim
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"maps"
+	"math"
+	"math/rand/v2"
+	"slices"
+	"time"
+)
+
+// field_plan.go — LLM-1635. A field is laid as one thing: the owner of the village draws a
+// rectangle in the editor and chooses the crop, the farmer and the fence. This file works out
+// what that gives, and changes nothing. field.go lays it.
+//
+// ONE PLAN FOR BOTH. The preview in the editor and the command that lays the field ask the
+// same planField, so the preview shows what will be laid, plant by plant. The client draws
+// the parts that it is told and knows none of the rules here. The disorder of the plants is
+// drawn by lot, but from the outline and the crop (fieldLots), so the same outline gives the
+// same field each time it is asked for.
+//
+// THE OUTLINE is the line of the fence, and the plants stand inside of it. Without a fence
+// the plants fill all of it.
+//
+// WHAT IS IN THE WAY is a list of FieldProblem, and not an error, because the owner wants to
+// see all of it at once. A plan with a problem is never laid. Trees, bushes, rocks and the
+// like stay where they are, and the plants go around them.
+
+// The assets of a field. Their ids are fixed in the migrations.
+const (
+	AssetZigzagFence AssetID = "16340000-0000-4000-8000-000000000001"
+	AssetFenceGate   AssetID = "e2c34e96-14ef-487c-a6af-d2526d4c4526"
+	AssetCornCrib    AssetID = "16230000-0000-4000-8000-000000000004"
+
+	assetWheat   AssetID = "019e5f00-c401-7a10-9e00-000000000576"
+	assetCarrots AssetID = "019e5f00-c401-7a10-9e00-000000000603"
+	assetCorn    AssetID = "16230000-0000-4000-8000-000000000001"
+	assetCorn2   AssetID = "16230000-0000-4000-8000-000000000002"
+	assetCorn3   AssetID = "16230000-0000-4000-8000-000000000003"
+	assetCorn4   AssetID = "16230000-0000-4000-8000-000000000006"
+)
+
+const (
+	// MaxFieldSide is the longest side of an outline in tiles, and MaxFieldPlants the most
+	// plants in one field. The fields of the village have 52 to 82.
+	MaxFieldSide   = 48
+	MaxFieldPlants = 250
+	// minFieldPlants is what is still a field.
+	minFieldPlants = 4
+	// fieldFenceReach is how far from its plants the fence around a standing field may go on
+	// each side, to get around a tree.
+	fieldFenceReach = 4
+	// cribReach is how far from the gate the crib may stand, in tiles.
+	cribReach = 7
+	// cribSize is how many baskets a crib holds, as Moses James's does.
+	cribSize = 480
+	// gateDrop is how far below the upper edge of its tile the gate's anchor lies, in pixels,
+	// so that its posts stand on the line of the fence.
+	gateDrop = 13
+)
+
+// fieldCrop is how one crop is laid out. The spacing and the disorder are those of the fields
+// that stand in the village (LLM-576, LLM-603, LLM-1623c).
+type fieldCrop struct {
+	Item  ItemKind
+	Name  string
+	Grows string // for a sentence: "Wheat grows here"
+	// Rows says that the plants stand in rows from west to east (corn). Otherwise they stand
+	// in columns, each begun at another height.
+	Rows bool
+	// Between is the distance of the rows or columns, and Along that of the plants in one.
+	Between, Along float64
+	// Off is how far a plant may stand from its place, across and along.
+	OffBetween, OffAlong float64
+}
+
+// fieldCrops is all that can be laid, in the order of the editor's list.
+var fieldCrops = []fieldCrop{
+	{Item: "wheat", Name: "Wheat", Grows: "Wheat grows", Between: 49, Along: 46, OffBetween: 3, OffAlong: 6},
+	{Item: "carrots", Name: "Carrots", Grows: "Carrots grow", Between: 22, Along: 39, OffBetween: 5, OffAlong: 8},
+	{Item: CornItem, Name: "Corn", Grows: "Corn grows", Rows: true, Between: 64, Along: 30, OffBetween: 4, OffAlong: 0},
+}
+
+// cornGap is the wider step that some plants of a corn row have after them.
+const cornGap = 43
+
+func fieldCropOf(item ItemKind) (fieldCrop, bool) {
+	i := slices.IndexFunc(fieldCrops, func(c fieldCrop) bool { return c.Item == item })
+	if i < 0 {
+		return fieldCrop{}, false
+	}
+	return fieldCrops[i], true
+}
+
+// FieldSpec is what the owner of the village chose. From and To are two opposite corners.
+type FieldSpec struct {
+	Crop     ItemKind
+	Farmer   ActorID
+	Fence    AssetID // "" for a field without a fence
+	From, To TilePos
+}
+
+// FieldProblem is one thing for which the field cannot be laid.
+type FieldProblem struct {
+	Code string
+	Text string // a sentence for the owner of the village
+	// Tile is where it is, nil when it is no one place.
+	Tile *TilePos
+}
+
+// Codes of a FieldProblem.
+const (
+	fieldTooSmall  = "too_small"
+	fieldTooLarge  = "too_large"
+	fieldOffLand   = "off_land"
+	fieldGround    = "ground"    // water, woods, a cobbled road
+	fieldBuilding  = "building"  // a house
+	fieldCropThere = "crop"      // another crop
+	fieldThing     = "thing"     // anything else that was made or stands there for a while
+	fieldOnLine    = "on_line"   // on the line of the fence
+	fieldNoGate    = "no_gate"   // no room for the gate
+	fieldNoCrib    = "no_crib"   // no room for the crib
+	fieldCutsOff   = "cuts_off"  // a door or a well that nobody could get to any more
+	fieldHasFence  = "has_fence" // the field has a fence already
+)
+
+// FieldPlan is a field as it would be laid. The objects are ready to be put into the village,
+// and are not in it.
+type FieldPlan struct {
+	FieldID  string
+	Crop     string // its name
+	Outline  Area
+	Plants   []*VillageObject
+	Fence    []*VillageObject // the new pieces only
+	Gate     *VillageObject   // nil without a fence
+	Crib     *VillageObject   // nil when none is laid
+	Earth    []TilePos        // the ground under the plants
+	Problems []FieldProblem
+	Warnings []string
+
+	fenceAsset *Asset
+	occupied   map[TilePos]*VillageObject // the tiles of the fence, new and old
+	fresh      []TilePos
+	shared     []*VillageObject
+}
+
+// Errors of a spec that no other place would make good.
+var (
+	ErrFieldCrop   = errors.New("no such crop")
+	ErrFieldFarmer = errors.New("this villager does not harvest that crop")
+)
+
+func (p *FieldPlan) problem(code, text string, at ...TilePos) {
+	one := FieldProblem{Code: code, Text: text}
+	if len(at) > 0 {
+		one.Tile = &at[0]
+	}
+	p.Problems = append(p.Problems, one)
+}
+
+// harvests says if a, who lives in the village, takes item from his fields to sell it.
+func harvests(a *Actor, item ItemKind) bool {
+	return a != nil && isAgentNPC(a) && slices.ContainsFunc(a.RestockPolicy.ForageEntries(), func(e RestockEntry) bool {
+		return e.Item == item && e.Cap() > 0
+	})
+}
+
+// fieldSite is the village as a plan sees it.
+type fieldSite struct {
+	w    *World
+	grid *WalkGrid
+	on   map[TilePos][]*VillageObject // what stands on a tile, by its footprint
+}
+
+func newFieldSite(w *World) (*fieldSite, error) {
+	grid, err := buildWalkGrid(w)
+	if err != nil {
+		return nil, err
+	}
+	s := &fieldSite{w: w, grid: grid, on: map[TilePos][]*VillageObject{}}
+	for _, id := range slices.Sorted(maps.Keys(w.VillageObjects)) {
+		obj := w.VillageObjects[id]
+		if obj == nil || obj.AttachedTo != "" {
+			continue // an attached thing hangs on another one, which counts
+		}
+		for _, t := range footprintTiles(obj.Pos.Tile(), w.Assets[obj.AssetID]) {
+			s.on[t] = append(s.on[t], obj)
+		}
+	}
+	return s, nil
+}
+
+// footprintTiles is the tiles that a thing of asset covers when its anchor is on at.
+func footprintTiles(at TilePos, asset *Asset) []TilePos {
+	if asset == nil {
+		return []TilePos{at}
+	}
+	var out []TilePos
+	for y := at.Y - asset.FootprintTop; y <= at.Y+asset.FootprintBottom; y++ {
+		for x := at.X - asset.FootprintLeft; x <= at.X+asset.FootprintRight; x++ {
+			out = append(out, TilePos{X: x, Y: y})
+		}
+	}
+	return out
+}
+
+// nameOf is what the owner of the village calls a thing.
+func (s *fieldSite) nameOf(obj *VillageObject) string {
+	if asset := s.w.Assets[obj.AssetID]; asset != nil {
+		return obj.EffectiveDisplayName(asset.Name)
+	}
+	return cmp.Or(obj.OwnName(), "Something")
+}
+
+// isCropAsset says if asset is a plant of a field or an orchard.
+func isCropAsset(asset *Asset) bool { return asset != nil && asset.Category == "crops" }
+
+// staysInField says if obj may stand between the plants: what grows or lies there by itself.
+func staysInField(obj *VillageObject, asset *Asset) bool {
+	if asset == nil {
+		return false
+	}
+	switch asset.Category {
+	case "tree", "nature", "rock", "stumps-and-logs", "debris":
+		return true
+	case "bush":
+		return obj.OwnerActorID == "" // somebody's berries are his crop
+	}
+	return false
+}
+
+// checkInside looks for what is in the way inside of the outline. mine is the field that
+// stands there already, "" for a new one.
+func (s *fieldSite) checkInside(p *FieldPlan, inside Area, mine string) {
+	seen := map[VillageObjectID]bool{}
+	for i := range inside.Size() {
+		t := inside.Tile(i)
+		if mine == "" {
+			s.checkGround(p, t)
+		}
+		for _, obj := range s.on[t] {
+			asset := s.w.Assets[obj.AssetID]
+			if seen[obj.ID] || mine != "" && obj.HasTag(FieldTagPrefix+mine) || staysInField(obj, asset) {
+				continue
+			}
+			seen[obj.ID] = true
+			_, isStructure := s.w.Structures[StructureID(obj.ID)]
+			switch {
+			case isStructure || assetHasDoor(asset) || asset != nil && asset.Category == "structure":
+				p.problem(fieldBuilding, s.nameOf(obj)+" is in the way.", t)
+			case isCropAsset(asset) || asset != nil && asset.Category == "bush":
+				p.problem(fieldCropThere, "Another crop grows here: "+s.nameOf(obj)+".", t)
+			default:
+				p.problem(fieldThing, s.nameOf(obj)+" is in the way.", t)
+			}
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(s.w.Environment.Carts)) {
+		for t := range cartStandsOn(s.w, s.w.Environment.Carts[id]) {
+			if p.Outline.Has(t.X, t.Y) {
+				p.problem(fieldThing, "A cart stands here now.", s.w.Environment.Carts[id].At)
+				break
+			}
+		}
+	}
+	animals := 0
+	for _, a := range s.w.Actors {
+		if a != nil && inside.Has(a.Pos.X, a.Pos.Y) && actorIsGrazer(s.w, a) {
+			animals++
+		}
+	}
+	if animals > 0 && p.fenceAsset != nil {
+		p.Warnings = append(p.Warnings, fmt.Sprintf("Grazing animals inside, which the fence would shut in: %d.", animals))
+	}
+}
+
+// checkGround refuses ground on which nothing is sown. It names each kind once.
+func (s *fieldSite) checkGround(p *FieldPlan, t TilePos) bool {
+	text := ""
+	switch ground, on := s.w.Terrain.At(t.X, t.Y); {
+	case !on:
+		text = "The land of the village ends here."
+	case ground == TerrainShallowWater || ground == TerrainDeepWater:
+		text = "Water is in the way."
+	case ground == TerrainThickWoods:
+		text = "The thick woods are in the way."
+	case ground == TerrainCobblestone:
+		text = "A cobbled road is in the way."
+	default:
+		return true
+	}
+	if !slices.ContainsFunc(p.Problems, func(q FieldProblem) bool { return q.Text == text }) {
+		p.problem(fieldGround, text, t)
+	}
+	return false
+}
+
+// planFence puts the fence on the outline: its pieces, those that it shares with a fence that
+// stands, and the gate. work is where the farmer works, nil when he has no such place.
+func (s *fieldSite) planFence(p *FieldPlan, work *TilePos, placedBy string, now time.Time) {
+	p.occupied = fenceAssetTiles(s.w, p.fenceAsset.ID)
+	corner := TilePos{X: p.Outline.X + p.Outline.W - 1, Y: p.Outline.Y + p.Outline.H - 1}
+	blocked := map[TilePos]bool{}
+	var line []TilePos
+	seen := map[VillageObjectID]bool{}
+	for _, t := range fenceRunTiles(TilePos{X: p.Outline.X, Y: p.Outline.Y}, corner) {
+		if seg := p.occupied[t]; seg != nil {
+			p.shared = append(p.shared, seg)
+			continue
+		}
+		line = append(line, t)
+		if !s.checkGround(p, t) {
+			blocked[t] = true
+			continue
+		}
+		for _, obj := range s.on[t] {
+			blocked[t] = true
+			if !seen[obj.ID] {
+				seen[obj.ID] = true
+				p.problem(fieldOnLine, s.nameOf(obj)+" stands on the line of the fence.", t)
+			}
+		}
+		if !blocked[t] && !s.grid.CanWalk(t.X, t.Y) {
+			blocked[t] = true
+			p.problem(fieldOnLine, "Something stands on the line of the fence.", t)
+		}
+	}
+
+	// With the ring closed: where can people still get to? The gate has to open on that side.
+	closed := &WalkGrid{Area: s.grid.Area, cost: slices.Clone(s.grid.cost)}
+	for _, t := range line {
+		closed.shut(t)
+	}
+	village := s.village()
+	outside := village.mainPart(closed, village.main)
+	gate, tiles := s.gateSpot(p, line, blocked, outside, work)
+	if gate == nil {
+		p.problem(fieldNoGate, "There is no room for the gate, at the top or at the bottom.")
+	} else {
+		asset := s.w.Assets[AssetFenceGate]
+		at := gate.Origin()
+		at.Y += gateDrop
+		p.Gate = newVillageObject(AssetFenceGate, asset, at, "", placedBy, asset.DefaultState)
+		p.Gate.Tags = []string{FieldTagPrefix + p.FieldID, FenceRunTagPrefix + p.FieldID}
+		line = slices.DeleteFunc(line, func(t TilePos) bool { return slices.Contains(tiles, t) })
+	}
+
+	p.fresh = line
+	pieces := fencePiecesFor(s.w, p.fenceAsset, p.occupied, p.fresh, now)
+	for _, t := range p.fresh {
+		seg := newVillageObject(p.fenceAsset.ID, p.fenceAsset, fenceSegmentPos(t, p.fenceAsset), "", placedBy, pieces[t])
+		seg.Tags = []string{FieldTagPrefix + p.FieldID, FenceRunTagPrefix + p.FieldID}
+		p.occupied[t] = seg
+		p.Fence = append(p.Fence, seg)
+	}
+	s.checkWays(p, village)
+}
+
+// checkWays looks if everything that could be reached can still be, with the new fence and
+// the crib standing.
+func (s *fieldSite) checkWays(p *FieldPlan, village villagePlaces) {
+	for _, name := range village.lost(village.mainPart(s.gridWith(p), village.main)) {
+		p.problem(fieldCutsOff, "Nobody could get to "+name+" any more.")
+	}
+}
+
+// gridWith is the walk grid with what the plan lays.
+func (s *fieldSite) gridWith(p *FieldPlan) *WalkGrid {
+	g := &WalkGrid{Area: s.grid.Area, cost: slices.Clone(s.grid.cost)}
+	for _, t := range p.fresh {
+		g.shut(t)
+	}
+	if p.Crib != nil {
+		for _, t := range footprintTiles(p.Crib.Pos.Tile(), s.w.Assets[AssetCornCrib]) {
+			g.shut(t)
+		}
+	}
+	return g
+}
+
+// shut makes a tile one that nobody can walk on.
+func (g *WalkGrid) shut(t TilePos) {
+	if g.Has(t.X, t.Y) {
+		g.cost[g.Index(t.X, t.Y)] = 0
+	}
+}
+
+// gateSpot finds the place of the gate: at the top or the bottom, because its picture shows
+// it from the front, first on the side that is nearer to the farmer's work, and as near to
+// the middle of that side as there is room. It gives the anchor's tile and all of its tiles.
+func (s *fieldSite) gateSpot(p *FieldPlan, line []TilePos, blocked map[TilePos]bool, outside landPart, work *TilePos) (*TilePos, []TilePos) {
+	asset := s.w.Assets[AssetFenceGate]
+	if !isFenceGateAsset(asset) {
+		return nil, nil
+	}
+	free := map[TilePos]bool{}
+	for _, t := range line {
+		free[t] = !blocked[t]
+	}
+	o := p.Outline
+	top, bottom := o.Y, o.Y+o.H-1
+	sides := []int{bottom, top}
+	if work != nil {
+		middle := func(y int) TilePos { return TilePos{X: o.X + o.W/2, Y: y} }
+		if middle(top).Manhattan(*work) < middle(bottom).Manhattan(*work) {
+			sides = []int{top, bottom}
+		}
+	}
+	for _, y := range sides {
+		out := 1 // the way out of the gate
+		if y == top {
+			out = -1
+		}
+		var spots []TilePos
+		for x := o.X + 1 + asset.FootprintLeft; x+asset.FootprintRight <= o.X+o.W-2; x++ {
+			spots = append(spots, TilePos{X: x, Y: y})
+		}
+		// The gate covers more tiles on the left of its anchor than on the right.
+		off := func(t TilePos) int {
+			return absInt(2*t.X + asset.FootprintRight - asset.FootprintLeft - (2*o.X + o.W - 1))
+		}
+		slices.SortStableFunc(spots, func(a, b TilePos) int { return cmp.Compare(off(a), off(b)) })
+		for _, spot := range spots {
+			tiles := footprintTiles(spot, asset)
+			if !slices.ContainsFunc(tiles, func(t TilePos) bool {
+				before, behind := TilePos{X: t.X, Y: t.Y + out}, TilePos{X: t.X, Y: t.Y - out}
+				return !free[t] || !outside.has(before) || !s.grid.CanWalk(behind.X, behind.Y)
+			}) {
+				return &spot, tiles
+			}
+		}
+	}
+	return nil, nil
+}
+
+// villagePlaces is where people go: each door, and each named thing. It is made of the
+// village as it stands, and says what a change would cut off.
+type villagePlaces struct {
+	names []string
+	tiles [][]TilePos // by place: getting to one of them is enough
+	main  []bool      // by place: it belongs to the part of the village where most places are
+}
+
+// village collects the places. Named things that people stand beside count by the tiles
+// around the spot where they stand, because any of those will do.
+func (s *fieldSite) village() villagePlaces {
+	var v villagePlaces
+	for _, id := range slices.Sorted(maps.Keys(s.w.VillageObjects)) {
+		obj := s.w.VillageObjects[id]
+		if obj == nil || obj.AttachedTo != "" || s.w.Assets[obj.AssetID] == nil {
+			continue
+		}
+		asset := s.w.Assets[obj.AssetID]
+		var tiles []TilePos
+		switch {
+		case assetHasDoor(asset):
+			tiles = []TilePos{obj.Pos.Tile().Add(TileOffset{DX: *asset.DoorOffsetX, DY: *asset.DoorOffsetY})}
+		case obj.Attributable():
+			pin := computeLoiterTile(obj, asset)
+			for y := pin.Y - LoiterAttributionTiles; y <= pin.Y+LoiterAttributionTiles; y++ {
+				for x := pin.X - LoiterAttributionTiles; x <= pin.X+LoiterAttributionTiles; x++ {
+					tiles = append(tiles, TilePos{X: x, Y: y})
+				}
+			}
+		default:
+			continue
+		}
+		v.names = append(v.names, s.nameOf(obj))
+		v.tiles = append(v.tiles, tiles)
+	}
+	part := v.mainPart(s.grid, nil)
+	for _, tiles := range v.tiles {
+		v.main = append(v.main, part.touches(tiles))
+	}
+	return v
+}
+
+// landPart is the tiles that belong together because people can walk from one to the other.
+type landPart struct {
+	land   Area
+	number []int32 // by tile: the part it is in, 0 where nobody can walk
+	which  int32   // the part that is meant
+}
+
+func (p landPart) has(t TilePos) bool {
+	return p.which != 0 && p.land.Has(t.X, t.Y) && p.number[p.land.Index(t.X, t.Y)] == p.which
+}
+
+func (p landPart) touches(tiles []TilePos) bool { return slices.ContainsFunc(tiles, p.has) }
+
+// mainPart is the part of grid with the most places. With of, only places count for which it
+// is true. In a village without a place it is the largest part.
+//
+// The world waits while this looks at the whole land, so the numbers are in one slice and
+// not in a map: about a millisecond for the start's land.
+func (v villagePlaces) mainPart(grid *WalkGrid, of []bool) landPart {
+	part := landPart{land: grid.Area, number: make([]int32, len(grid.cost))}
+	size := []int{0}
+	var next []TilePos
+	for i, cost := range grid.cost {
+		if cost == 0 || part.number[i] != 0 {
+			continue
+		}
+		mine := int32(len(size))
+		size = append(size, 0)
+		part.number[i] = mine
+		for next = append(next, grid.Tile(i)); len(next) > 0; {
+			t := next[len(next)-1]
+			next = next[:len(next)-1]
+			size[mine]++
+			for _, n := range fenceNeighbourTiles(t) {
+				if !grid.CanWalk(n.X, n.Y) {
+					continue
+				}
+				if j := grid.Index(n.X, n.Y); part.number[j] == 0 {
+					part.number[j] = mine
+					next = append(next, n)
+				}
+			}
+		}
+	}
+	places := make([]int, len(size))
+	for i, tiles := range v.tiles {
+		if of != nil && !of[i] {
+			continue
+		}
+		counted := map[int32]bool{} // a place with tiles in two parts counts for both, once
+		for _, t := range tiles {
+			if !grid.CanWalk(t.X, t.Y) {
+				continue
+			}
+			if n := part.number[grid.Index(t.X, t.Y)]; !counted[n] {
+				counted[n] = true
+				places[n]++
+			}
+		}
+	}
+	for n := 1; n < len(size); n++ {
+		best := int(part.which)
+		if best == 0 || places[n] > places[best] || places[n] == places[best] && size[n] > size[best] {
+			part.which = int32(n)
+		}
+	}
+	return part
+}
+
+// lost names the places that could be reached before and cannot in part.
+func (v villagePlaces) lost(part landPart) []string {
+	var names []string
+	for i, tiles := range v.tiles {
+		if v.main[i] && !part.touches(tiles) && !slices.Contains(names, v.names[i]) {
+			names = append(names, v.names[i])
+		}
+	}
+	return names
+}
+
+// workTile is where a works, or lives when he works nowhere.
+func workTile(w *World, a *Actor) *TilePos {
+	if a == nil {
+		return nil
+	}
+	for _, id := range []StructureID{a.WorkStructureID, a.HomeStructureID} {
+		if obj := w.VillageObjects[VillageObjectID(id)]; obj != nil {
+			at := obj.Pos.Tile()
+			return &at
+		}
+	}
+	return nil
+}
+
+// fieldArea is the rectangle with two opposite corners, and false for one with a side that is
+// longer than a field may be. It is asked before anything is laid out over it.
+func fieldArea(a, b TilePos) (Area, bool) {
+	west, east, north, south := min(a.X, b.X), max(a.X, b.X), min(a.Y, b.Y), max(a.Y, b.Y)
+	// The first corner is checked against the longest side and not the difference taken, which
+	// could be too large for an int.
+	if east > west+MaxFieldSide-1 || south > north+MaxFieldSide-1 {
+		return Area{X: west, Y: north}, false
+	}
+	return Area{X: west, Y: north, W: east - west + 1, H: south - north + 1}, true
+}
+
+// planField works out a new field. An error is a choice that no other outline would make
+// good; everything that is in the way is in the plan's Problems.
+//
+// MUST be called from inside a Command.Fn (reads world maps).
+func planField(w *World, spec FieldSpec, placedBy string, now time.Time) (*FieldPlan, error) {
+	crop, ok := fieldCropOf(spec.Crop)
+	if !ok {
+		return nil, ErrFieldCrop
+	}
+	farmer := w.Actors[spec.Farmer]
+	if !harvests(farmer, crop.Item) {
+		return nil, ErrFieldFarmer
+	}
+	p := &FieldPlan{FieldID: newUUIDv4(), Crop: crop.Name}
+	if spec.Fence != "" {
+		asset := w.Assets[spec.Fence]
+		if asset == nil {
+			return nil, ErrUnknownAsset
+		}
+		if err := fenceAssetCheck(asset); err != nil {
+			return nil, err
+		}
+		p.fenceAsset = asset
+	}
+	land := w.Terrain.Where()
+	if !land.Has(spec.From.X, spec.From.Y) || !land.Has(spec.To.X, spec.To.Y) {
+		p.problem(fieldOffLand, "The outline goes over the edge of the land.")
+		return p, nil
+	}
+	if p.Outline, ok = fieldArea(spec.From, spec.To); !ok {
+		p.problem(fieldTooLarge, fmt.Sprintf("Too large: a side has at most %d tiles.", MaxFieldSide))
+		return p, nil
+	}
+	site, err := newFieldSite(w)
+	if err != nil {
+		return nil, err
+	}
+	inside := p.Outline
+	if p.fenceAsset != nil {
+		inside = Area{X: inside.X + 1, Y: inside.Y + 1, W: inside.W - 2, H: inside.H - 2}
+	}
+	if inside.W < 2 || inside.H < 2 {
+		p.problem(fieldTooSmall, "Too small for a field.")
+		return p, nil
+	}
+	site.checkInside(p, inside, "")
+	work := workTile(w, farmer)
+	if p.fenceAsset != nil {
+		site.planFence(p, work, placedBy, now)
+	}
+	site.sow(p, crop, inside, farmer, placedBy, now)
+	switch n := len(p.Plants); {
+	case n < minFieldPlants:
+		p.problem(fieldTooSmall, "Too small for a field.")
+	case n > MaxFieldPlants:
+		p.problem(fieldTooLarge, fmt.Sprintf("Too large: %d plants, and a field has at most %d.", n, MaxFieldPlants))
+	}
+	if crop.Item == CornItem {
+		site.planCrib(p, farmer, work, placedBy, now)
+	}
+	return p, nil
+}
+
+// fieldLots draws the disorder of a field. The same outline and crop give the same lots.
+func fieldLots(o Area, crop ItemKind) *rand.Rand {
+	h := fnv.New64a()
+	fmt.Fprint(h, o.X, o.Y, o.W, o.H, crop)
+	return rand.New(rand.NewPCG(h.Sum64(), 1635))
+}
+
+// sow puts the plants inside, and the earth under them.
+func (s *fieldSite) sow(p *FieldPlan, crop fieldCrop, inside Area, farmer *Actor, placedBy string, now time.Time) {
+	lots := fieldLots(p.Outline, crop.Item)
+	planted := map[TilePos]bool{}
+	for _, at := range fieldSpots(crop, inside, lots) {
+		// The lots of a plant are drawn before it is asked if there is room, so that a tree
+		// more or less does not change all the others.
+		kind, age := lots.Float64(), lots.Float64()
+		period, isShock := lots.IntN(5), lots.IntN(3) == 0
+		if !s.roomForPlant(p, at) {
+			continue
+		}
+		planted[at.Tile()] = true
+		id := assetWheat
+		switch crop.Item {
+		case "carrots":
+			id = assetCarrots
+		case CornItem:
+			id = cornKind(isShock, kind)
+		}
+		asset := s.w.Assets[id]
+		if asset == nil {
+			continue
+		}
+		plant := newVillageObject(id, asset, at, "", placedBy, asset.DefaultState)
+		plant.OwnerActorID = farmer.ID
+		plant.Tags = []string{FieldTagPrefix + p.FieldID}
+		if len(plant.Refreshes) > 0 {
+			// Who harvests stands at the plant. Two tiles south of it, where people stand by
+			// default, is outside of the fence for the last rows.
+			x, y := 0, 1
+			plant.LoiterOffsetX, plant.LoiterOffsetY = &x, &y
+		}
+		nameSourceFromAsset(nil, plant, asset)
+		s.age(plant, asset, kind, age, period, now)
+		p.Plants = append(p.Plants, plant)
+	}
+	// The earth has a ragged edge, as that of the old fields has.
+	for i := range inside.Size() {
+		t := inside.Tile(i)
+		edge := t.X == inside.X || t.Y == inside.Y || t.X == inside.X+inside.W-1 || t.Y == inside.Y+inside.H-1
+		corner := (t.X == inside.X || t.X == inside.X+inside.W-1) && (t.Y == inside.Y || t.Y == inside.Y+inside.H-1)
+		bare := lots.IntN(5) > 0
+		if !edge || planted[t] || bare && !corner {
+			p.Earth = append(p.Earth, t)
+		}
+	}
+}
+
+// cornKind is which of the four plants stands in one place. In autumn "Corn" and "Corn 2" are
+// the shocks. One shock holds the stalks of many plants, so that is about every third.
+func cornKind(isShock bool, lot float64) AssetID {
+	switch {
+	case isShock && lot < 0.7:
+		return assetCorn
+	case isShock:
+		return assetCorn2
+	case lot < 0.2:
+		return assetCorn3
+	}
+	return assetCorn4
+}
+
+// fieldSpots is where the plants would stand if nothing were in the way, in world pixels.
+func fieldSpots(crop fieldCrop, inside Area, lots *rand.Rand) []WorldPos {
+	from, to := inside.Pixels()
+	// A plant's anchor stays this far inside, so that it stands on the field's own tiles.
+	from.X, to.X, from.Y, to.Y = from.X+10, to.X-10, from.Y+12, to.Y-4
+	between, along := to.X-from.X, to.Y-from.Y
+	if crop.Rows {
+		between, along = along, between
+	}
+	lines := int(between/crop.Between) + 1
+	first := (between - float64(lines-1)*crop.Between) / 2 // what is left over goes to both sides
+	either := func(most float64) float64 { return math.Round((2*lots.Float64() - 1) * most) }
+	var spots []WorldPos
+	for i := range lines {
+		for a := lots.Float64() * crop.Along; a <= along; a += crop.Along {
+			b, c := first+float64(i)*crop.Between+either(crop.OffBetween), a+either(crop.OffAlong)
+			b, c = min(max(b, 0), between), min(max(c, 0), along)
+			at := WorldPos{X: math.Round(from.X + b), Y: math.Round(from.Y + c)}
+			if crop.Rows {
+				at = WorldPos{X: math.Round(from.X + c), Y: math.Round(from.Y + b)}
+				if lots.IntN(4) == 0 {
+					a += cornGap - crop.Along
+				}
+			}
+			spots = append(spots, at)
+		}
+	}
+	return spots
+}
+
+// roomForPlant says if a plant can stand at at: not on or close to a tree or a rock, and not
+// right behind the gate.
+func (s *fieldSite) roomForPlant(p *FieldPlan, at WorldPos) bool {
+	tile := at.Tile()
+	if p.Gate != nil {
+		gate := p.Gate.Pos.Tile()
+		asset := s.w.Assets[AssetFenceGate]
+		if tile.X >= gate.X-asset.FootprintLeft && tile.X <= gate.X+asset.FootprintRight && absInt(tile.Y-gate.Y) == 1 {
+			return false
+		}
+	}
+	if len(s.on[tile]) > 0 {
+		return false
+	}
+	for y := tile.Y - 1; y <= tile.Y+1; y++ {
+		for x := tile.X - 1; x <= tile.X+1; x++ {
+			for _, obj := range s.on[TilePos{X: x, Y: y}] {
+				if math.Abs(obj.Pos.X-at.X) < 24 && math.Abs(obj.Pos.Y-at.Y) < 20 {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
+// age makes a new plant one of a field that has stood for a while. A plant from the catalog
+// is ripe (seedRefreshesFromDefaults), and a field of those would be a gift that then ripens
+// on one day for ever. So one in eight is ripe, and the others were cut at some time in the
+// last period. The periods differ as those of the old wheat do, from 120 to 216 hours of 168.
+//
+// Corn has no stock and follows the year. After the harvest has begun it is laid out as
+// stubble, which is how the engine knows a plant that was husked (corn_harvest.go): a field
+// that is laid in October gives nothing that autumn.
+func (s *fieldSite) age(plant *VillageObject, asset *Asset, lot, age float64, period int, now time.Time) {
+	for _, r := range plant.Refreshes {
+		if !r.IsFinite() || r.RefreshPeriodHours == nil {
+			continue
+		}
+		hours := max(1, *r.RefreshPeriodHours*(5+period)/7)
+		r.RefreshPeriodHours = &hours
+		if lot < 1.0/8 {
+			continue
+		}
+		none := 0
+		cut := now.Add(-time.Duration(age * 0.95 * float64(hours) * float64(time.Hour)))
+		r.AvailableQuantity, r.LastRefreshAt = &none, &cut
+	}
+	if month, _ := realMonthDay(s.w, now); month >= time.October && givesHarvest(asset) {
+		if husked := monthState(asset, time.December, seasonLooksNow(s.w, now)); husked != "" {
+			plant.CurrentState = husked
+		}
+	}
+	plant.CurrentState = cmp.Or(lookNow(s.w, plant, now), plant.CurrentState)
+}
+
+// planCrib puts a crib beside the gate when the farmer has none, and says when the corn is
+// more than his crib holds.
+func (s *fieldSite) planCrib(p *FieldPlan, farmer *Actor, work *TilePos, placedBy string, now time.Time) {
+	room, baskets := cribSize, 0
+	row := cribOf(s.w, farmer.ID)
+	if row != nil {
+		room = *row.MaxQuantity
+	}
+	for _, obj := range slices.Concat(slices.Collect(maps.Values(s.w.VillageObjects)), p.Plants) {
+		if obj != nil && obj.OwnerActorID == farmer.ID && s.w.Assets[obj.AssetID] != nil {
+			baskets += mostHarvest(s.w.Assets[obj.AssetID])
+		}
+	}
+	if baskets > room {
+		p.Warnings = append(p.Warnings, fmt.Sprintf(
+			"%s's crib holds %d baskets, and all of the corn is %d. What does not fit by December 1 is lost.", farmer.DisplayName, room, baskets))
+	}
+	if row != nil {
+		return
+	}
+	asset := s.w.Assets[AssetCornCrib]
+	if asset == nil {
+		p.problem(fieldNoCrib, "The catalog has no crib.")
+		return
+	}
+	spot := s.cribSpot(p, asset, work)
+	if spot == nil {
+		p.problem(fieldNoCrib, "There is no room for the crib near the field.")
+		return
+	}
+	crib := newVillageObject(AssetCornCrib, asset, spot.Center(), "", placedBy, asset.DefaultState)
+	crib.OwnerActorID = farmer.ID
+	crib.DisplayName = asset.Name
+	crib.Tags = []string{FieldTagPrefix + p.FieldID}
+	x, y := 0, 1
+	crib.LoiterOffsetX, crib.LoiterOffsetY = &x, &y
+	// Empty until the first harvest, and with no period: it never fills by itself.
+	none, most := 0, cribSize
+	crib.Refreshes = []*ObjectRefresh{{AvailableQuantity: &none, MaxQuantity: &most, RefreshMode: RefreshModePeriodic, GatherItem: CornItem}}
+	crib.CurrentState = cmp.Or(lookNow(s.w, crib, now), crib.CurrentState)
+	p.Crib = crib
+}
+
+// mostHarvest is what one plant of asset gives in an autumn.
+func mostHarvest(asset *Asset) int {
+	most := 0
+	for i := range asset.States {
+		most = max(most, harvestOf(asset, asset.States[i].State))
+	}
+	return most
+}
+
+// cribSpot finds the free place for the crib that is nearest to the gate, outside of the
+// outline and out of the way through the gate. Without a gate it is the one nearest to the
+// side of the field where the farmer works.
+func (s *fieldSite) cribSpot(p *FieldPlan, asset *Asset, work *TilePos) *TilePos {
+	o := p.Outline
+	door := TilePos{X: o.X + o.W/2, Y: o.Y + o.H - 1}
+	if top := (TilePos{X: door.X, Y: o.Y}); work != nil && top.Manhattan(*work) < door.Manhattan(*work) {
+		door = top
+	}
+	var way []TilePos // through the gate
+	if p.Gate != nil {
+		door = p.Gate.Pos.Tile()
+		for _, t := range footprintTiles(door, s.w.Assets[AssetFenceGate]) {
+			for y := t.Y - 3; y <= t.Y+3; y++ {
+				way = append(way, TilePos{X: t.X, Y: y})
+			}
+		}
+	}
+	reach := max(cribReach, o.W/2+asset.FootprintLeft+asset.FootprintRight+1)
+	var spots []TilePos
+	for y := door.Y - cribReach; y <= door.Y+cribReach; y++ {
+		for x := door.X - reach; x <= door.X+reach; x++ {
+			at := TilePos{X: x, Y: y}
+			// The tiles it covers and the row before it, where the farmer stands.
+			tiles := footprintTiles(at, asset)
+			for dx := -asset.FootprintLeft; dx <= asset.FootprintRight; dx++ {
+				tiles = append(tiles, TilePos{X: x + dx, Y: y + asset.FootprintBottom + 1})
+			}
+			if !slices.ContainsFunc(tiles, func(t TilePos) bool {
+				return o.Has(t.X, t.Y) || !s.grid.CanWalk(t.X, t.Y) || len(s.on[t]) > 0 || slices.Contains(way, t)
+			}) {
+				spots = append(spots, at)
+			}
+		}
+	}
+	slices.SortStableFunc(spots, func(a, b TilePos) int { return cmp.Compare(a.Manhattan(door), b.Manhattan(door)) })
+	village := s.village()
+	for _, spot := range spots[:min(len(spots), 12)] { // each look walks over the whole land
+		p.Crib = &VillageObject{Pos: spot.Center()}
+		part := village.mainPart(s.gridWith(p), village.main)
+		p.Crib = nil
+		if len(village.lost(part)) == 0 && part.has(TilePos{X: spot.X, Y: spot.Y + asset.FootprintBottom + 1}) {
+			return &spot
+		}
+	}
+	return nil
+}
+
+// planFieldFence works out a fence with a gate around a field that stands already. The line
+// is the shortest that nothing stands on: next to the plants, and further out on a side where
+// a tree is in the way. Only the plants count for it. The crib carries the field's tag too,
+// and stands outside.
+//
+// MUST be called from inside a Command.Fn (reads world maps).
+func planFieldFence(w *World, fieldID string, fence AssetID, placedBy string, now time.Time) (*FieldPlan, error) {
+	asset := w.Assets[fence]
+	if asset == nil {
+		return nil, ErrUnknownAsset
+	}
+	if err := fenceAssetCheck(asset); err != nil {
+		return nil, err
+	}
+	var plants []TilePos
+	var farmer *Actor
+	fenced := false
+	for _, id := range objectsTagged(w, FieldTagPrefix+fieldID) {
+		obj := w.VillageObjects[id]
+		a := w.Assets[obj.AssetID]
+		switch {
+		case isCropAsset(a):
+			plants = append(plants, obj.Pos.Tile())
+			farmer = w.Actors[obj.OwnerActorID]
+		case isFenceAsset(a) || isFenceGateAsset(a):
+			fenced = true
+		}
+	}
+	if fieldID == "" || len(plants) == 0 {
+		return nil, ErrFieldNotFound
+	}
+	first, last := plants[0], plants[0]
+	for _, t := range plants {
+		first = TilePos{X: min(first.X, t.X), Y: min(first.Y, t.Y)}
+		last = TilePos{X: max(last.X, t.X), Y: max(last.Y, t.Y)}
+	}
+	plan := func(o Area) *FieldPlan {
+		return &FieldPlan{FieldID: fieldID, Outline: o, fenceAsset: asset}
+	}
+	closest := Area{X: first.X - 1, Y: first.Y - 1, W: last.X - first.X + 3, H: last.Y - first.Y + 3}
+	if fenced {
+		p := plan(closest)
+		p.problem(fieldHasFence, "This field has a fence already.")
+		return p, nil
+	}
+	if closest.W+2*fieldFenceReach > MaxFieldSide || closest.H+2*fieldFenceReach > MaxFieldSide {
+		p := plan(Area{X: closest.X, Y: closest.Y})
+		p.problem(fieldTooLarge, "The plants stand too far from each other for a fence.")
+		return p, nil
+	}
+	site, err := newFieldSite(w)
+	if err != nil {
+		return nil, err
+	}
+
+	// Every line that goes out by 0 to fieldFenceReach tiles on each of the four sides, from the
+	// shortest on. Most have something on them, which is seen at once.
+	const ways = fieldFenceReach + 1
+	var lines []Area
+	for i := range ways * ways * ways * ways {
+		west, north, east, south := i%ways, i/ways%ways, i/ways/ways%ways, i/ways/ways/ways
+		lines = append(lines, Area{X: closest.X - west, Y: closest.Y - north, W: closest.W + west + east, H: closest.H + north + south})
+	}
+	slices.SortStableFunc(lines, func(a, b Area) int { return cmp.Compare(a.W+a.H, b.W+b.H) })
+	own := fenceAssetTiles(w, asset.ID)
+	tries := 0
+	for _, o := range lines {
+		ring := fenceRunTiles(TilePos{X: o.X, Y: o.Y}, TilePos{X: o.X + o.W - 1, Y: o.Y + o.H - 1})
+		if slices.ContainsFunc(ring, func(t TilePos) bool {
+			return own[t] == nil && (len(site.on[t]) > 0 || !site.grid.CanWalk(t.X, t.Y))
+		}) {
+			continue
+		}
+		if tries++; tries > 12 { // each look walks over the whole land
+			break
+		}
+		if p := plan(o); site.fenceStanding(p, farmer, placedBy, now) {
+			return p, nil
+		}
+	}
+	// None is free: say what stands on the closest one.
+	p := plan(closest)
+	site.fenceStanding(p, farmer, placedBy, now)
+	return p, nil
+}
+
+// fenceStanding plans the fence of a field that stands, on the outline of p, and says if
+// there is no problem with it.
+func (s *fieldSite) fenceStanding(p *FieldPlan, farmer *Actor, placedBy string, now time.Time) bool {
+	o := p.Outline
+	s.checkInside(p, Area{X: o.X + 1, Y: o.Y + 1, W: o.W - 2, H: o.H - 2}, p.FieldID)
+	s.planFence(p, workTile(s.w, farmer), placedBy, now)
+	return len(p.Problems) == 0
+}

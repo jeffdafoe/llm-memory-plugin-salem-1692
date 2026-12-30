@@ -1,0 +1,112 @@
+package pg
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+)
+
+// LLM-1635: with the catalog and the land of a new install, a fence goes around the corn field
+// that stands there, a field of each crop is laid, all of it lives through a restart, and
+// after the removals nothing is left in the database.
+func TestFields_Integration(t *testing.T) {
+	const moses, corn = sim.ActorID("019da6ae-3376-73fc-8872-1cbb3ada1c78"), "16230000-0000-4000-8000-0000000000f1"
+	f := newInstall(t)
+	var w *sim.World
+	var stop context.CancelFunc
+	start := func() {
+		t.Helper()
+		var err error
+		if w, err = LoadWorld(t.Context(), NewRepository(f.Pool), false); err != nil {
+			t.Fatal(err)
+		}
+		var ctx context.Context
+		ctx, stop = context.WithCancel(t.Context())
+		go w.Run(ctx)
+	}
+	send := func(c sim.Command) any {
+		t.Helper()
+		r, err := w.Send(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	restart := func() {
+		t.Helper()
+		saved := send(sim.Command{Fn: func(w *sim.World) (any, error) { return w.BuildCheckpointSnapshot(), nil }}).(*sim.CheckpointSnapshot)
+		stop()
+		if err := SaveWorld(t.Context(), NewRepository(f.Pool), saved); err != nil {
+			t.Fatal(err)
+		}
+		start()
+	}
+	start()
+	defer func() { stop() }()
+	restart() // what the first save changes by itself is not this test's
+	before := column(t, f, `SELECT id::text FROM village_object ORDER BY id`)
+	known := buryingCount(t, f, `SELECT count(*) FROM actor_known_place`)
+
+	begun := time.Now()
+	fence := send(sim.FenceField(corn, sim.AssetZigzagFence, "tester")).(*sim.FieldPlan)
+	t.Logf("fence around the corn: %+v, gate at %v, %d pieces, %v", fence.Outline, fence.Gate.Pos.Tile(), len(fence.Fence), time.Since(begun))
+	if !fence.Outline.Has(-68, -41) || !fence.Outline.Has(-60, -26) || fence.Outline.Has(-58, -46) {
+		t.Errorf("the fence around the corn is %+v", fence.Outline)
+	}
+
+	// Open ground for a field of 12 x 12 with each crop.
+	var laid []*sim.FieldPlan
+	for _, crop := range []sim.ItemKind{"wheat", "carrots", "corn"} {
+		spec := sim.FieldSpec{Crop: crop, Farmer: moses, Fence: sim.AssetZigzagFence}
+		land := w.Published().Terrain.Where()
+	search:
+		for y := land.Y; y < land.Y+land.H-12; y += 6 {
+			for x := land.X; x < land.X+land.W-12; x += 6 {
+				spec.From, spec.To = sim.TilePos{X: x, Y: y}, sim.TilePos{X: x + 11, Y: y + 11}
+				begun := time.Now()
+				p := send(sim.PlanField(spec, "tester")).(*sim.FieldPlan)
+				if len(p.Problems) == 0 {
+					laid = append(laid, send(sim.LayField(spec, "tester")).(*sim.FieldPlan))
+					t.Logf("%s at %+v: %d plants, gate %v, warnings %q, planned in %v", crop, p.Outline, len(p.Plants), p.Gate.Pos.Tile(), p.Warnings, time.Since(begun))
+					break search
+				}
+			}
+		}
+	}
+	if len(laid) != 3 || len(laid[2].Warnings) != 1 || laid[2].Crib != nil {
+		t.Fatalf("laid %d fields; the corn warns %v", len(laid), laid[len(laid)-1].Warnings)
+	}
+	restart()
+	snap := w.Published()
+	for _, p := range append(laid, fence) {
+		for _, o := range p.Parts() {
+			now := snap.VillageObjects[o.ID]
+			if now == nil || !now.HasTag("field:"+p.FieldID) || now.CurrentState != o.CurrentState || now.Pos != o.Pos || now.OwnerActorID != o.OwnerActorID || len(now.Refreshes) != len(o.Refreshes) {
+				t.Fatalf("after a restart a part of the %s is %+v, was %+v", p.Crop, now, o)
+			}
+			if len(o.Refreshes) > 0 && (*now.Refreshes[0].AvailableQuantity != *o.Refreshes[0].AvailableQuantity || *now.Refreshes[0].RefreshPeriodHours != *o.Refreshes[0].RefreshPeriodHours) {
+				t.Errorf("after a restart a plant has the stock %+v, had %+v", now.Refreshes[0], o.Refreshes[0])
+			}
+			if name := map[sim.AssetID]string{laid[0].Plants[0].AssetID: "Wheat", laid[1].Plants[0].AssetID: "Carrots"}[o.AssetID]; now.DisplayName != name {
+				t.Errorf("a part of the field is called %q, want %q", now.DisplayName, name)
+			}
+		}
+	}
+	if warnings := sim.ConfigWarnings(snap.VillageObjects); len(warnings) > 0 {
+		t.Errorf("the engine warns of %q", warnings)
+	}
+
+	for _, p := range laid {
+		send(sim.RemoveField(p.FieldID))
+	}
+	send(sim.RemoveFieldFence(corn))
+	restart()
+	if after := column(t, f, `SELECT id::text FROM village_object ORDER BY id`); len(after) != len(before) {
+		t.Errorf("%d objects are left, there were %d", len(after), len(before))
+	}
+	if n := buryingCount(t, f, `SELECT count(*) FROM actor_known_place`); n != known {
+		t.Errorf("%d known places are left, there were %d", n, known)
+	}
+}

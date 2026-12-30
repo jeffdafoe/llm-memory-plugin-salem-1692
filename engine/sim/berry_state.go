@@ -78,9 +78,19 @@ func refreshObjectBerryState(w *World, obj *VillageObject, now time.Time) {
 	if w == nil || obj == nil {
 		return
 	}
+	if target := lookNow(w, obj, now); target != "" && target != obj.CurrentState {
+		setVillageObjectStateInline(w, obj, target)
+	}
+}
+
+// lookNow is the state that obj shows at now, and "" when it stays as it is. It changes
+// nothing, so it also serves a plant that is not in the village yet (field_plan.go).
+//
+// MUST be called from inside a Command.Fn (reads world maps).
+func lookNow(w *World, obj *VillageObject, now time.Time) string {
 	asset, ok := w.Assets[obj.AssetID]
 	if !ok || asset == nil {
-		return
+		return ""
 	}
 
 	row, hasStock := gatherableSupply(obj)
@@ -95,7 +105,7 @@ func refreshObjectBerryState(w *World, obj *VillageObject, now time.Time) {
 	case FollowsTheYear(asset):
 		target = monthState(asset, cornMonth(w, asset, now), looks)
 		if isHusked(w, asset, obj.CurrentState, target, now) {
-			return
+			return ""
 		}
 	case fillTag(asset, row) != "":
 		target = seasonState(asset, fillTag(asset, row), looks)
@@ -104,7 +114,7 @@ func refreshObjectBerryState(w *World, obj *VillageObject, now time.Time) {
 		// piece's look. One with no season art, or on a break, stays as it is.
 		piece := fencePieceOfState(asset.FindState(obj.CurrentState))
 		if piece == "" || !hasSeasonArt(asset) {
-			return
+			return ""
 		}
 		target = seasonState(asset, piece, looks)
 	default:
@@ -125,13 +135,10 @@ func refreshObjectBerryState(w *World, obj *VillageObject, now time.Time) {
 		case stockTag != "":
 			target = asset.StateForTag(stockTag).State
 		default:
-			return // not state-tracked
+			return "" // not state-tracked
 		}
 	}
-	if target == "" || obj.CurrentState == target {
-		return
-	}
-	setVillageObjectStateInline(w, obj, target)
+	return target
 }
 
 // gatherableSupply reports whether obj has pickable stock, and returns the row

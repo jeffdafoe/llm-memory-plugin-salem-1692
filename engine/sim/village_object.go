@@ -949,6 +949,7 @@ func DeleteVillageObject(id VillageObjectID) Command {
 				w.emit(&VillageObjectDeleted{ObjectID: rid, At: now})
 			}
 			refenceAfterCascade(w, snap, removed)
+			forgetPlaces(w, removed)
 			return DeleteObjectResult{DeletedIDs: removed}, nil
 		},
 	}
@@ -1052,6 +1053,7 @@ func SetVillageObjectOwner(id VillageObjectID, ownerActorID ActorID) Command {
 				}
 			}
 			obj.OwnerActorID = ownerActorID
+			seedOwnedSource(w.Actors[ownerActorID], id, obj, time.Now().UTC())
 			return SetOwnerResult{ID: id, OwnerActorID: ownerActorID}, nil
 		},
 	}

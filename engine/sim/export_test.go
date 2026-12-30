@@ -810,3 +810,19 @@ func OpenCourtAtForTest(w *World, at StructureID) { w.courtRoom = &courtRoom{At:
 func FinalizeOrderTerminalForTest(w *World, o *Order, terminal OrderState, at time.Time) {
 	finalizeOrderTerminal(w, o, terminal, at)
 }
+
+// PlanFieldAt is PlanField at a time of the test's own.
+func PlanFieldAt(spec FieldSpec, now time.Time) Command {
+	return Command{Fn: func(w *World) (any, error) { return planField(w, spec, "tester", now) }}
+}
+
+// LayFieldAt is LayField at a time of the test's own.
+func LayFieldAt(spec FieldSpec, now time.Time) Command {
+	return Command{Fn: func(w *World) (any, error) {
+		p, err := planField(w, spec, "tester", now)
+		if err != nil {
+			return nil, err
+		}
+		return lay(w, p, now)
+	}}
+}
