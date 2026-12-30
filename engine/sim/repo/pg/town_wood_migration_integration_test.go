@@ -68,6 +68,16 @@ func TestTownWoodMigration_Integration(t *testing.T) {
 		t.Errorf("13 bundles and 6 on the cart come back as %d and %+v, %v", env.TownWood, env.Carts["ox-cart"], err)
 	}
 
+	// Nobody to give the wood to: nothing is taken away.
+	execAll(t, f, `UPDATE world_state SET carts = NULL`)
+	if _, err := f.Pool.Exec(t.Context(), down); err == nil || !strings.Contains(err.Error(), "no owner of an ox cart") {
+		t.Errorf("the down with nobody to give 13 bundles to: %v", err)
+	}
+	if n := buryingCount(t, f, `SELECT town_wood FROM world_state`); n != 13 {
+		t.Errorf("%d bundles after a down that failed", n)
+	}
+	execAll(t, f, `UPDATE world_state SET carts = '[{"id": "ox-cart", "kind": "ox", "owner": "`+sawyer+`", "x": -30, "y": -11, "facing": "west", "town_wood": 6}]'`)
+
 	execAll(t, f, down)
 	if got := state(); got != strings.Replace(before, "22,-43", "22,-41", 1) {
 		t.Errorf("after the down\n%s\nbefore it all\n%s", got, before)

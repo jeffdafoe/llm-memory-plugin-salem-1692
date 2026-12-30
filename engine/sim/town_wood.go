@@ -213,8 +213,9 @@ func HearthToTend(objects map[VillageObjectID]*VillageObject, ledger map[LaborID
 
 // TownFireWanted reports whether the town's fire wants wood though nobody is cold: on a
 // winter day, in the constable's hours, when what is left of it does not last to their end.
+// The minute is a whole one, so a fire that goes out in the last minute counts as lasting.
 func TownFireWanted(month time.Month, shiftStart, shiftEnd, minute int, left time.Duration) bool {
-	return SeasonOf(month) == SeasonWinter && minuteInShiftWindow(shiftStart, shiftEnd, minute) && left < untilMinute(minute, shiftEnd)
+	return SeasonOf(month) == SeasonWinter && minuteInShiftWindow(shiftStart, shiftEnd, minute) && left+time.Minute < untilMinute(minute, shiftEnd)
 }
 
 // untilMinute is how long it is from one minute of the day to the next time it is another.

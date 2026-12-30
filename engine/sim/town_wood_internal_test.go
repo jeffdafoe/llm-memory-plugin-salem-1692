@@ -386,6 +386,9 @@ func TestWakeForTownFire(t *testing.T) {
 		{"embers that last till he goes", false, noon.Add(5*time.Hour + 10*time.Minute), func(w *World, _ *Actor) {
 			w.VillageObjects["hall"].HearthLitUntil = noon.Add(6*time.Hour + 5*time.Minute)
 		}, false},
+		{"embers that last till he goes, to the second", false, noon.Add(5*time.Hour + 10*time.Minute + 40*time.Second), func(w *World, _ *Actor) {
+			w.VillageObjects["hall"].HearthLitUntil = noon.Add(6*time.Hour + 10*time.Second)
+		}, false},
 		{"the same in a storm", true, noon.Add(5*time.Hour + 10*time.Minute), func(w *World, _ *Actor) {
 			w.VillageObjects["hall"].HearthLitUntil = noon.Add(6*time.Hour + 5*time.Minute)
 		}, true},

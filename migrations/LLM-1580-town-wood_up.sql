@@ -42,7 +42,9 @@ BEGIN
       FROM village_object o JOIN asset a ON a.id = o.asset_id
      WHERE o.id <> pile AND o.attached_to IS NULL AND NOT EXISTS (SELECT 1 FROM village_object WHERE id = pile)
        AND ((a.is_obstacle AND floor(o.x / 32) - a.footprint_left <= 23 AND floor(o.x / 32) + a.footprint_right >= 21
-                           AND floor(o.y / 32) - a.footprint_top <= -41 AND floor(o.y / 32) + a.footprint_bottom >= -43)
+                           AND floor(o.y / 32) - a.footprint_top <= -42 AND floor(o.y / 32) + a.footprint_bottom >= -43)
+            OR (a.is_obstacle AND 22 BETWEEN floor(o.x / 32) - a.footprint_left AND floor(o.x / 32) + a.footprint_right
+                              AND -41 BETWEEN floor(o.y / 32) - a.footprint_top AND floor(o.y / 32) + a.footprint_bottom)
             OR (o.loiter_offset_x IS NOT NULL AND floor(o.x / 32) + o.loiter_offset_x BETWEEN 21 AND 23
                            AND floor(o.y / 32) + o.loiter_offset_y BETWEEN -43 AND -42));
     IF bad > 0 THEN
