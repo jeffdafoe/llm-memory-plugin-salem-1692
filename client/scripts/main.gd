@@ -1048,6 +1048,9 @@ func _build_ui() -> void:
     editor_panel.asset_inspect_requested.connect(_on_asset_inspect_requested)
     editor_panel.delete_requested.connect(_on_panel_delete)
     editor_panel.delete_fence_run_requested.connect(func(): editor.delete_selected_fence_run())
+    editor.field_tool = editor_panel.field_tool
+    editor_panel.field_tool.opened.connect(func(open: bool): editor.set_mode(editor.Mode.FIELD if open else editor.Mode.SELECT))
+    editor_panel.field_tool.deselect_wanted.connect(func(): editor._deselect())
     editor_panel.terrain_mode_toggled.connect(_on_terrain_mode_toggled)
     editor_panel.terrain_type_selected.connect(_on_terrain_type_selected)
     editor_panel.owner_changed.connect(_on_owner_changed)
@@ -2800,6 +2803,8 @@ func _on_terrain_type_selected(terrain_type: int) -> void:
 func _on_editor_mode_changed(mode) -> void:
     if editor_panel == null:
         return
+    if mode != editor.Mode.FIELD:
+        editor_panel.field_tool.close()
     # When editor exits place mode (escape, right-click), clear catalog selection
     if mode == editor.Mode.SELECT:
         editor_panel.clear_catalog_selection()

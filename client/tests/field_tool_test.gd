@@ -1,0 +1,481 @@
+extends SceneTree
+
+## Headless harness for client/scripts/field_tool.gd (LLM-1635): an admin lays a whole field in
+## the editor, puts a fence around one that stands, and removes them.
+##
+## Run headless (CI and local):
+##   godot --headless --path client --script res://tests/field_tool_test.gd
+## Exits 0 when every check passes, 1 if any check fails.
+##
+## The real editor panel and world.gd, against a small server in this process that gives the
+## answers a test lines up. The engine's own half, with the same requests, is
+## engine/sim/httpapi/field_handlers_test.go.
+
+const TESTS := [
+    "_test_look_lay_and_take_back",
+    "_test_the_outline",
+    "_test_problems",
+    "_test_an_older_answer",
+    "_test_refused_after_the_look",
+    "_test_nobody_harvests_it",
+    "_test_unsaved_strokes_are_saved_first",
+    "_test_the_ground_could_not_be_painted",
+    "_test_a_fence_around_a_field",
+    "_test_words_of_a_removal",
+    "_test_left_in_the_middle",
+    "_test_many_things_in_one_frame",
+    "_test_the_button_is_under_scenes",
+]
+
+const QUIET_WORLD := """extends "res://scripts/world.gd"
+func _ready() -> void:
+    pass
+func _process(_delta: float) -> void:
+    pass
+"""
+const SAVER := """extends "res://scripts/terrain_saver.gd"
+var kept := ""
+func _write_cache(text: String) -> void:
+    kept = text
+func _read_cache() -> String:
+    return kept
+"""
+const OPTIONS := "GET admin/field/options"
+const LAY := "POST admin/field/lay"
+const FENCE := "POST admin/field/fence"
+const DELETE := "POST admin/field/delete"
+const FIELD := "f1"
+
+var _auth: Node = null
+var _world: Node2D = null
+var _saver: Node = null
+var _panel: PanelContainer = null
+var _tool: VBoxContainer = null
+var _opened: Array = []
+var _server := TCPServer.new()
+var _peers: Array = []     # [peer, the bytes it sent so far]
+var _answers: Array = []   # [status, body] for the next requests, in their order
+var _asked: Array = []     # ["METHOD path", body as a Dictionary or null]
+var _failures := 0
+var _checks := 0
+var _completed := {}
+
+
+func _initialize() -> void:
+    process_frame.connect(_run, CONNECT_ONE_SHOT)
+
+
+func _run() -> void:
+    _check("server listens", _server.listen(0, "127.0.0.1"), OK)
+    process_frame.connect(_serve)
+    _auth = root.get_node("Auth")
+    root.size = Vector2i(1280, 720) # the handles are measured on the screen
+    for t in TESTS:
+        _start()
+        await call(t)
+        _check("%s: answers left" % t, _answers.size(), 0)
+        _panel.free()
+        _world.free()
+    for t in TESTS:
+        _check("%s ran to its end" % t, _completed.get(t, false), true)
+    print("\n[field_tool_test] %d checks, %d failure(s)" % [_checks, _failures])
+    if _failures == 0:
+        print("[field_tool_test] ALL PASS")
+    quit(1 if _failures > 0 else 0)
+
+
+func _check(label: String, got, want) -> void:
+    _checks += 1
+    if got == want:
+        return
+    _failures += 1
+    printerr("[FAIL] %s: got %s, want %s" % [label, got, want])
+
+
+func _made(source: String) -> GDScript:
+    var script := GDScript.new()
+    script.source_code = source
+    script.reload()
+    return script
+
+
+func _start() -> void:
+    _answers = []
+    _asked = []
+    _opened = []
+    _auth.authenticated = true
+    _auth.username = "owner"
+    _world = _made(QUIET_WORLD).new()
+    var objects := Node2D.new()
+    objects.name = "Objects"
+    _world.add_child(objects)
+    root.add_child(_world)
+    _world.api_base = "http://127.0.0.1:%d" % _server.get_local_port()
+    _saver = _made(SAVER).new()
+    _saver.world = _world
+    _world.add_child(_saver)
+    _world.terrain_saver = _saver
+    _world.terrain_renderer = load("res://scripts/terrain_renderer.gd").new()
+    _world.add_child(_world.terrain_renderer)
+    _world.village_edge = load("res://scripts/village_edge.gd").new()
+    _world.add_child(_world.village_edge)
+    _world.objects_node = objects
+    var grass := PackedByteArray()
+    grass.resize(40 * 30)
+    grass.fill(2)
+    _world.set_terrain_bytes(grass, 40, 30, Vector2i.ZERO)
+    _saver.version = "v1"
+    _saver.loaded = true
+    _panel = load("res://scripts/editor_panel.gd").new()
+    root.add_child(_panel)
+    _panel.world = _world
+    _tool = _panel.field_tool
+    _tool.opened.connect(func(open: bool) -> void: _opened.append(open))
+
+
+func _serve() -> void:
+    while _server.is_connection_available():
+        _peers.append([_server.take_connection(), PackedByteArray()])
+    for entry in _peers.duplicate():
+        var peer: StreamPeerTCP = entry[0]
+        peer.poll()
+        if peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+            _peers.erase(entry)
+            continue
+        if peer.get_available_bytes() > 0:
+            entry[1].append_array(peer.get_data(peer.get_available_bytes())[1])
+        var text: String = entry[1].get_string_from_utf8()
+        var head := text.find("\r\n\r\n")
+        if head < 0 or _answers.is_empty():
+            continue
+        var wanted := 0
+        for line in text.left(head).split("\r\n"):
+            if line.to_lower().begins_with("content-length:"):
+                wanted = int(line.get_slice(":", 1))
+        if text.length() - head - 4 < wanted:
+            continue
+        _asked.append([text.get_slice(" ", 0) + " " + text.get_slice(" ", 1).trim_prefix("/api/village/"), JSON.parse_string(text.substr(head + 4)) if wanted > 0 else null])
+        var answer: Array = _answers.pop_front()
+        entry[1] = PackedByteArray()
+        peer.put_data(("HTTP/1.1 %d X\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s" % [answer[0], answer[1].to_utf8_buffer().size(), answer[1]]).to_utf8_buffer())
+
+
+func _until(label: String, cond: Callable) -> void:
+    var deadline := Time.get_ticks_msec() + 5000
+    while not cond.call():
+        if Time.get_ticks_msec() > deadline:
+            _check(label, "timed out", "done")
+            return
+        await process_frame
+
+
+func _options(corn_farmers := []) -> Array:
+    var moses := [{"id": "moses", "name": "Moses James"}]
+    return [200, JSON.stringify({"crops": [{"crop": "wheat", "name": "Wheat", "farmers": moses + [{"id": "ann", "name": "Ann"}]},
+        {"crop": "carrots", "name": "Carrots", "farmers": moses}, {"crop": "corn", "name": "Corn", "farmers": corn_farmers}],
+        "fences": [{"id": "zigzag", "name": "Zigzag Rail Fence"}, {"id": "ranch", "name": "Ranch Fence"}]})]
+
+
+## A plan of the engine for the outline (2, 3) to (13, 12).
+func _plan(more := {}) -> Array:
+    var body := {"dry_run": true, "field_id": FIELD, "outline": {"x": 2, "y": 3, "w": 12, "h": 10}, "plants": 45, "problems": [], "warnings": [],
+        "parts": [{"kind": "gate", "asset_id": "gate", "state": "default", "x": 200.0, "y": 109.0}], "earth": [{"x": 4, "y": 5}]}
+    body.merge(more, true)
+    return [200, JSON.stringify(body)]
+
+
+func _at(x: int, y: int) -> Vector2:
+    return Vector2(x, y) * 32 + Vector2(16, 16)
+
+
+func _open() -> void:
+    _answers = [_options()]
+    _tool.open_lay()
+    await _until("the choices", func(): return _tool._said.text.begins_with("Draw the outline"))
+    _asked = []
+
+
+## Draws an outline and waits for the plan of it.
+func _draw(a := Vector2i(2, 3), b := Vector2i(13, 12), answer := _plan()) -> void:
+    _answers = [answer]
+    _tool.press(_at(a.x, a.y))
+    _tool.drag_to(_at(b.x, b.y))
+    _tool.release()
+    await _until("the plan", func(): return _answers.is_empty() and (not _tool._go.disabled or _tool._warned.visible))
+
+
+func _test_look_lay_and_take_back() -> void:
+    _check("closed", [_tool.is_open(), _panel._field_scroll.visible, _panel._catalog_scroll.visible], [false, false, true])
+    await _open()
+    _check("open", [_opened, _panel._field_scroll.visible, _panel._catalog_scroll.visible, _tool._go.disabled, _tool._undo.visible], [[true], true, false, true, false])
+    _check("the engine's first fence", _tool._fence, "zigzag")
+    await _draw()
+    _check("the look", _asked, [[LAY, {"crop": "wheat", "farmer": "moses", "fence": "zigzag", "x1": 2.0, "y1": 3.0, "x2": 13.0, "y2": 12.0, "dry_run": true}]])
+    _check("in words", [_tool._said.text, _tool._warned.visible], ["12 x 10 tiles, 45 plants. The gate is at the top.", false])
+    _check("the earth", _tool.ground._earth, [Vector2i(4, 5)])
+
+    _asked = []
+    _answers = [_plan({"dry_run": false})]
+    _tool._go.pressed.emit()
+    _check("nobody presses twice", [_tool._go.disabled, _tool._close.disabled], [true, true])
+    _tool._go.pressed.emit()
+    _tool._change()
+    _check("nor draws", _tool.press(_at(1, 1)), false)
+    await _until("it is laid", func(): return _tool._laid_id == FIELD)
+    _check("one field", [_asked.size(), _asked[0][1]["dry_run"]], [1, false])
+    _check("ready for the next one", [_tool.ground.has_outline(), _tool._go.disabled, _tool._undo.visible, _saver.held], [false, true, true, false])
+    _check("what the owner reads", _tool._said.text, "The field is laid, with 45 plants. Draw the next one, or close.")
+
+    _asked = []
+    _answers = [[200, JSON.stringify({"plants": 45, "fence": 36, "gate": true})]]
+    _tool._undo.pressed.emit()
+    await _until("the question", func(): return _tool._confirm.visible)
+    _check("it only asks", _asked, [[DELETE, {"field_id": FIELD, "dry_run": true}]])
+    _answers = [[200, JSON.stringify({"plants": 45})]]
+    _tool._confirm.hide()
+    _tool._confirm.confirmed.emit()
+    await _until("it is gone", func(): return _tool._laid_id == "")
+    _check("the removal", _asked[1], [DELETE, {"field_id": FIELD, "only_fence": false}])
+    _tool.close()
+    _check("closed again", [_opened, _panel._catalog_scroll.visible, _tool.ground.visible], [[true, false], true, false])
+    _completed["_test_look_lay_and_take_back"] = true
+
+
+## Drawn from any corner, pulled at each handle, moved, and put back.
+func _test_the_outline() -> void:
+    await _open()
+    var draw := func(a: Vector2i, b: Vector2i) -> Rect2i:
+        _tool.press(_at(a.x, a.y))
+        _tool.drag_to(_at(b.x, b.y))
+        _tool._drag = ""
+        return _tool.ground.outline
+    var whole := Rect2i(5, 6, 10, 8)
+    _check("from the north-west", draw.call(Vector2i(5, 6), Vector2i(14, 13)), whole)
+    _tool.ground.outline = Rect2i()
+    _check("from the south-east", draw.call(Vector2i(14, 13), Vector2i(5, 6)), whole)
+    var places: Dictionary = _tool.ground.handle_places()
+    _check("handles", [places.size(), places[Vector2i(-1, -1)], places[Vector2i(1, 0)]], [8, Vector2(5, 6) * 32, Vector2(15 * 32, 10 * 32)])
+    for c in [[Vector2i(1, 0), Vector2i(18, 0), Rect2i(5, 6, 14, 8)], [Vector2i(-1, 0), Vector2i(3, 0), Rect2i(3, 6, 12, 8)],
+            [Vector2i(0, 1), Vector2i(0, 9), Rect2i(5, 6, 10, 4)], [Vector2i(-1, -1), Vector2i(7, 7), Rect2i(7, 7, 8, 7)],
+            [Vector2i(1, 0), Vector2i(2, 0), Rect2i(2, 6, 4, 8)]]: # over the other side
+        _tool.ground.outline = whole
+        _tool.press(_tool.ground.handle_places()[c[0]])
+        _tool.drag_to(_at(c[1].x, c[1].y))
+        _check("handle %s to %s" % [c[0], c[1]], _tool.ground.outline, c[2])
+        _tool.cancel_drag()
+        _check("put back", [_tool.ground.outline, _tool.dragging()], [whole, false])
+    _check("moved", draw.call(Vector2i(8, 9), Vector2i(10, 8)), Rect2i(7, 5, 10, 8))
+    _tool.ground.outline = whole
+    _check("a press beside it draws another one", draw.call(Vector2i(25, 20), Vector2i(27, 21)), Rect2i(25, 20, 3, 2))
+    _tool.press(_at(2, 2))
+    _tool.ground.outline = Rect2i()
+    _tool._before = Rect2i()
+    _tool.cancel_drag()
+    _check("nothing to ask", [_tool._go.disabled, _asked], [true, []])
+    _tool._timer.stop()
+    _completed["_test_the_outline"] = true
+
+
+func _test_problems() -> void:
+    await _open()
+    var problems: Array = []
+    for i in 7:
+        problems.append({"code": "thing", "text": "Thing %d is in the way." % i, "tiles": [{"x": i, "y": 4}]})
+    await _draw(Vector2i(2, 3), Vector2i(13, 12), _plan({"problems": problems}))
+    _check("nothing to press", _tool._go.disabled, true)
+    _check("the first five", _tool._warned.text.split("\n").size(), 6)
+    _check("and how many more", _tool._warned.text.ends_with("And 2 more."), true)
+    _check("where", _tool.ground._bad.size(), 7)
+    # Another crop: asked again, and the red is gone meanwhile.
+    _answers = [_plan({"warnings": ["What does not fit is lost."], "parts": [{"kind": "crib", "asset_id": "crib", "state": "", "x": 0.0, "y": 0.0}]})]
+    _tool._crop_row.get_child(1).pressed.emit()
+    _check("asked again", [_tool.ground._bad, _tool._go.disabled], [[], true])
+    await _until("the plan", func(): return not _tool._go.disabled)
+    _check("asked for", _asked[1][1]["crop"], "carrots")
+    _check("a warning stops nothing", [_tool._said.text, _tool._warned.text], ["12 x 10 tiles, 45 plants. A crib comes with it.", "What does not fit is lost."])
+    # And no fence.
+    _answers = [_plan()]
+    _tool._fence_row.get_child(2).pressed.emit()
+    await _until("the plan", func(): return not _tool._go.disabled)
+    _check("asked for", _asked[2][1]["fence"], "")
+    _completed["_test_problems"] = true
+
+
+## The outline has changed since the engine was asked: its answer is not shown.
+func _test_an_older_answer() -> void:
+    await _open()
+    _tool.press(_at(2, 3))
+    _tool.drag_to(_at(5, 6))
+    _tool._look()
+    _tool.drag_to(_at(13, 12))
+    _tool._timer.stop()
+    _answers = [_plan({"plants": 4})]
+    await _until("the old answer", func(): return _answers.is_empty())
+    await create_timer(0.1).timeout
+    _check("not shown", [_tool._go.disabled, _tool._said.text], [true, "12 x 10 tiles"])
+    _answers = [_plan()]
+    _tool.release()
+    await _until("the new one", func(): return not _tool._go.disabled)
+    _completed["_test_an_older_answer"] = true
+
+
+func _test_refused_after_the_look() -> void:
+    await _open()
+    await _draw()
+    _answers = [[409, JSON.stringify({"code": "refused", "error": "the field cannot be laid: Oak.", "problems": [{"code": "on_line", "text": "Oak stands on the line of the fence.", "tiles": [{"x": 2, "y": 5}]}]})]]
+    _tool._go.pressed.emit()
+    await _until("the refusal", func(): return _tool._warned.visible)
+    _check("said, and shown", [_tool._warned.text, _tool.ground._bad, _tool._laid_id, _tool.ground.has_outline()], ["Oak stands on the line of the fence.", [Vector2i(2, 5)], "", true])
+    for c in [[409, {"code": "farmer", "error": "x"}, "The farmer does not harvest that any more. Open the form again."], [403, {}, "Only an admin of this village can do that."],
+            [500, {"error": "the village did not answer"}, "The village did not answer."]]:
+        await _draw(Vector2i(20, 3), Vector2i(25, 12), [c[0], JSON.stringify(c[1])])
+        _check("%d" % c[0], [_tool._warned.text, _tool._go.disabled], [c[2], true])
+        _tool.ground.outline = Rect2i()
+    _completed["_test_refused_after_the_look"] = true
+
+
+func _test_nobody_harvests_it() -> void:
+    await _open()
+    _tool._crop_row.get_child(2).pressed.emit()
+    _check("said", [_tool._farmer_note.visible, _tool._farmer_note.text, _tool._farmer_box.visible], [true, "Nobody in the village harvests corn.", false])
+    _tool.press(_at(2, 3))
+    _tool.drag_to(_at(13, 12))
+    _tool.release()
+    await create_timer(0.1).timeout
+    _check("nobody is asked", [_asked, _tool._go.disabled], [[], true])
+    # Back to wheat, for the second farmer.
+    _answers = [_plan()]
+    _tool._crop_row.get_child(0).pressed.emit()
+    _tool._farmer_box.item_selected.emit(1)
+    await _until("the plan", func(): return not _tool._go.disabled)
+    _check("Ann", _asked[0][1]["farmer"], "ann")
+    _completed["_test_nobody_harvests_it"] = true
+
+
+func _test_unsaved_strokes_are_saved_first() -> void:
+    await _open()
+    await _draw()
+    _world.paint_terrain(30, 20, 5)
+    _asked = []
+    _answers = [[200, "{\"version\":\"v2\"}"], _plan({"dry_run": false})]
+    _tool._go.pressed.emit()
+    await _until("it is laid", func(): return _tool._laid_id != "")
+    _check("first the painting", _asked.map(func(a): return a[0]), ["PUT terrain", LAY])
+    # A painting that cannot be saved: nothing is laid.
+    await _draw(Vector2i(20, 3), Vector2i(31, 12))
+    _world.paint_terrain(31, 21, 5)
+    _asked = []
+    _answers = [[500, "{}"]]
+    _tool._go.pressed.emit()
+    await _until("the words", func(): return _tool._warned.visible)
+    _check("not laid", [_asked.size(), _tool._laid_id, _saver.held], [1, "", false])
+    _check("he can try again", _tool._go.disabled, false)
+    _completed["_test_unsaved_strokes_are_saved_first"] = true
+
+
+func _test_the_ground_could_not_be_painted() -> void:
+    await _open()
+    await _draw()
+    _answers = [_plan({"dry_run": false, "ground": "the earth is not painted"})]
+    _tool._go.pressed.emit()
+    await _until("it is laid", func(): return _tool._laid_id != "")
+    _check("said", [_tool._warned.visible, _tool._warned.text.contains("Dirt brush")], [true, true])
+    _completed["_test_the_ground_could_not_be_painted"] = true
+
+
+## A thing of a field is selected: what can be done with the field depends on its fence.
+func _test_a_fence_around_a_field() -> void:
+    _tool.show_selected(["business"])
+    _check("no field", _tool.parts_box.visible, false)
+    _tool.show_selected(["field:" + FIELD])
+    _check("without a fence", [_tool.parts_box.visible, _tool._add_fence.visible, _tool._drop_fence.visible], [true, true, false])
+    _answers = [_options(), _plan({"plants": 0})]
+    _tool._add_fence.pressed.emit()
+    await _until("the line", func(): return not _tool._go.disabled)
+    _check("asked", _asked[1], [FENCE, {"field_id": FIELD, "fence": "zigzag", "dry_run": true}])
+    _check("the outline is the engine's", [_tool.ground.outline, _tool.ground.handles, _tool._said.text], [Rect2i(2, 3, 12, 10), false, "12 x 10 tiles. The gate is at the top."])
+    _check("no choice of a crop, and none of no fence", [_tool._choices.visible, _tool._fence_row.get_child_count(), _tool.press(_at(5, 5))], [false, 2, false])
+    _answers = [_plan({"dry_run": false, "plants": 0})]
+    _tool._go.pressed.emit()
+    await _until("it stands", func(): return _tool._said.text == "The fence stands.")
+    _tool.close()
+
+    var post := Node2D.new()
+    post.set_meta("tags", ["field:" + FIELD, "fence-run:" + FIELD])
+    _world.add_child(post)
+    _world.placed_objects["p"] = post
+    _tool.show_selected(["field:" + FIELD])
+    _check("with a fence", [_tool._add_fence.visible, _tool._drop_fence.visible], [false, true])
+    _asked = []
+    _tool._drop_fence.pressed.emit()
+    _check("asked at once", [_tool._confirm.visible, _asked], [true, []])
+    _answers = [[200, JSON.stringify({"fence": 36})]]
+    _tool._confirm.hide()
+    _tool._confirm.confirmed.emit()
+    await _until("the removal", func(): return _asked.size() == 1 and not _tool._busy)
+    _check("only the fence", _asked[0], [DELETE, {"field_id": FIELD, "only_fence": true}])
+    _completed["_test_a_fence_around_a_field"] = true
+
+
+func _test_words_of_a_removal() -> void:
+    for c in [[{"plants": 59, "fence": 52, "gate": true, "crib": true, "baskets": 400}, "Remove the whole field: 59 plants, the fence, the gate and the crib with 400 baskets of corn?"],
+            [{"plants": 20}, "Remove the whole field: 20 plants?"], [{"plants": 20, "crib": true, "baskets": 0}, "Remove the whole field: 20 plants and the empty crib?"],
+            [{"plants": 20, "crib_stays": true}, "Remove the whole field: 20 plants?\nThe crib stays, for the farmer's other corn."]]:
+        _check("%s" % c[0], _tool.remove_words(c[0]), c[1] + "\nThe earth stays bare. This cannot be undone.")
+    _completed["_test_words_of_a_removal"] = true
+
+
+## Closed while the engine is asked, and opened again.
+func _test_left_in_the_middle() -> void:
+    await _open()
+    _tool.press(_at(2, 3))
+    _tool.drag_to(_at(13, 12))
+    _tool.release()
+    _tool._look()
+    _tool.close()
+    _answers = [_plan()]
+    await _until("the late answer", func(): return _answers.is_empty())
+    await create_timer(0.1).timeout
+    _check("nothing is shown", [_tool.ground.visible, _tool.ground._earth, _tool.dragging()], [false, [], false])
+    await _open()
+    _check("a clean form", [_tool.ground.has_outline(), _tool._go.disabled], [false, true])
+    _completed["_test_left_in_the_middle"] = true
+
+
+## The frames of a field: many new things, new tags and states, and many gone.
+func _test_many_things_in_one_frame() -> void:
+    var catalog := root.get_node("Catalog")
+    var kept: Dictionary = catalog.assets
+    catalog.assets = {"wheat": {"id": "wheat", "name": "Wheat", "category": "crops", "default_state": "a",
+        "states": [{"state": "a", "sheet": "res://assets/trees/wheat.png", "src_x": 0, "src_y": 0, "src_w": 32, "src_h": 64},
+            {"state": "b", "sheet": "res://assets/trees/wheat.png", "src_x": 32, "src_y": 0, "src_w": 32, "src_h": 64}]}}
+    catalog.sheet_cache["res://assets/trees/wheat.png"] = load("res://assets/trees/wheat.png")
+    var events: Node = load("res://scripts/event_client.gd").new()
+    root.add_child(events)
+    events.set_process(false)
+    events.world = _world
+    var things: Array = []
+    for i in 3:
+        things.append({"id": "w%d" % i, "asset_id": "wheat", "x": 32.0 * i, "y": 64.0, "current_state": "a", "display_name": "Wheat", "tags": ["field:f1"]})
+    var tell := func(type: String, data: Dictionary) -> void: events._handle_message(JSON.stringify({"type": type, "data": data}))
+    tell.call("objects_created", {"objects": things})
+    tell.call("objects_created", {"objects": things}) # told twice
+    _check("they stand", [_world.placed_objects.size(), _world.placed_objects["w1"].get_meta("display_name")], [3, "Wheat"])
+    tell.call("objects_changed", {"objects": [{"id": "w1", "state": "b", "tags": ["field:f1", "field:f2"]}, {"id": "gone", "state": "b", "tags": []}]})
+    _check("changed", [_world.placed_objects["w1"].get_meta("tags"), _world.placed_objects["w1"].get_meta("current_state")], [["field:f1", "field:f2"], "b"])
+    tell.call("objects_deleted", {"ids": ["w0", "w1", "gone"]})
+    _check("one is left", _world.placed_objects.keys(), ["w2"])
+    events.free()
+    catalog.assets = kept
+    _completed["_test_many_things_in_one_frame"] = true
+
+
+func _test_the_button_is_under_scenes() -> void:
+    _panel._add_catalog_sections({"tree": []}, {"scenes": {"camp": []}})
+    var scenes: Node = _panel._catalog_container.get_child(0)
+    var button: Button = scenes.get_child(1).get_child(0)
+    _check("the button", button.text, "Field…")
+    _answers = [_options()]
+    button.pressed.emit()
+    await _until("the form", func(): return _tool._crop_row.get_child_count() == 3)
+    _completed["_test_the_button_is_under_scenes"] = true

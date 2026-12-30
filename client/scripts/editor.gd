@@ -18,7 +18,7 @@ signal mode_changed(mode: Mode)
 ## Wired by main.gd to update the top-bar cursor-tile readout.
 signal cursor_tile_changed(tile_x: int, tile_y: int)
 
-enum Mode { SELECT, PLACE, MOVE, TERRAIN, ASSIGN_HOME, ASSIGN_WORK }
+enum Mode { SELECT, PLACE, MOVE, TERRAIN, ASSIGN_HOME, ASSIGN_WORK, FIELD }
 
 var current_mode: Mode = Mode.SELECT
 var selected_asset_id: String = ""
@@ -129,6 +129,10 @@ const TOP_BAR_HEIGHT: float = 40.0
 # References
 @onready var world: Node2D = get_node("/root/Main/World")
 @onready var camera: Camera2D = get_node("/root/Main/Camera")
+
+# The field tool in the panel (field_tool.gd) — set by main.gd. In FIELD mode
+# the mouse on the ground is its own.
+var field_tool: Control = null
 
 # Editor side panel — set by main.gd. Used by _is_over_ui and _edge_pan to
 # compute the live UI/map boundary instead of trusting PANEL_WIDTH_FALLBACK.
@@ -263,6 +267,23 @@ func _input(event: InputEvent) -> void:
                 get_viewport().set_input_as_handled()
         if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
             _cancel_fence_drag()
+            get_viewport().set_input_as_handled()
+        return
+
+    # An outline of the field tool is drawn, pulled or moved (LLM-1635).
+    if field_tool != null and field_tool.dragging():
+        if event is InputEventMouseMotion:
+            field_tool.drag_to(_screen_to_world(event.position))
+            get_viewport().set_input_as_handled()
+        if event is InputEventMouseButton:
+            if event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+                field_tool.release()
+                get_viewport().set_input_as_handled()
+            if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+                field_tool.cancel_drag()
+                get_viewport().set_input_as_handled()
+        if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+            field_tool.cancel_drag()
             get_viewport().set_input_as_handled()
         return
 
@@ -481,6 +502,10 @@ func _on_left_press(screen_pos: Vector2) -> void:
             if _terrain_type > 0:
                 _terrain_painting = true
                 _paint_terrain_at(screen_pos)
+                left_click_used = true
+                get_viewport().set_input_as_handled()
+        Mode.FIELD:
+            if field_tool != null and field_tool.press(_screen_to_world(screen_pos)):
                 left_click_used = true
                 get_viewport().set_input_as_handled()
         Mode.ASSIGN_HOME:

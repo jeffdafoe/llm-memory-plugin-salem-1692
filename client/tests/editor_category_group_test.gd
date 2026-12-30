@@ -79,8 +79,13 @@ func _heading(section: Node) -> Button:
     return first if first is Button else first.get_child(0)
 
 
+## The sections of a list. The field tool's button in SCENES is none (LLM-1635).
+func _sections(list: Node) -> Array:
+    return list.get_children().filter(func(child): return not child is Button)
+
+
 func _headings(list: Node) -> Array:
-    return list.get_children().map(func(section): return _heading(section).text)
+    return _sections(list).map(func(section): return _heading(section).text)
 
 
 func _things(section: Node) -> Array:
@@ -110,11 +115,11 @@ func _test_a_group_opens_to_its_categories_and_they_to_their_things() -> void:
     _heading(scenes).pressed.emit()
     _check(body.visible, "a click opens SCENES")
     _check(_headings(body) == ["BURYING-GROUND", "CAMP"], "its categories, by name (got %s)" % str(_headings(body)))
-    var camp := body.get_child(1)
+    var camp: Node = _sections(body)[1]
     _check(not camp.get_child(1).visible, "CAMP is still closed")
     _heading(camp).pressed.emit()
     _check(camp.get_child(1).visible, "a click opens CAMP")
-    _check(not body.get_child(0).get_child(1).visible, "BURYING-GROUND stays closed")
+    _check(not _sections(body)[0].get_child(1).visible, "BURYING-GROUND stays closed")
     _check(_things(camp) == ["Bedroll", "Camp Stool"], "the camp's things (got %s)" % str(_things(camp)))
     _heading(scenes).pressed.emit()
     _check(not body.visible, "a second click closes SCENES")

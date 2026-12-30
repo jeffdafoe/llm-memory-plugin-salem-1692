@@ -636,6 +636,18 @@ func TestFenceALongField(t *testing.T) {
 	}
 }
 
+// The four plants of a corn field are one thing for the owner of the village.
+func TestCornInTheWayIsCorn(t *testing.T) {
+	f := buildFieldWorld(t)
+	spec := wheatAt(20, 10, 33, 26)
+	spec.Crop, spec.Fence = "corn", ""
+	f.lay(spec)
+	p := f.plan(wheatAt(24, 14, 33, 24))
+	if len(p.Problems) < 2 || p.Problems[0].Text != "Another crop grows here: Corn." || p.Problems[1].Text != "Corn stands on the line of the fence." {
+		t.Errorf("the plan says %+v", p.Problems)
+	}
+}
+
 // Two fields share a side. The first goes, and the fence of the second stays whole.
 func TestFieldsThatShareAFence(t *testing.T) {
 	f := buildFieldWorld(t)
