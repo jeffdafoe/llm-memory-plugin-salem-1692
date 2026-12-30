@@ -58,6 +58,10 @@ signal story_changed(story: Dictionary)
 ## /pc/me's attention.
 signal attention_changed(attention: Dictionary)
 
+## Something about the village's coordinator changed, or a village asks to join it
+## (LLM-1638). To admins only, and without content: coordinator.gd reads the route again.
+signal coordinator_changed
+
 ## LLM-654: the town's broken-things news changed (a well broke or was mended,
 ## or the chest crossed the line where it can pay the bounty). The sprite and
 ## the boards ride their own frames; main.gd uses this to refresh the ticker's
@@ -439,6 +443,8 @@ func _handle_message(data: String) -> void:
             story_changed.emit(event_data)
         "attention_changed":
             attention_changed.emit(event_data)
+        "coordinator_changed":
+            coordinator_changed.emit()
         "pay_offer":
             # pay-with-item lifecycle (ZBBS-WORK-296). Routed through world
             # like npc_spoke: world resolves buyer/seller ids -> display

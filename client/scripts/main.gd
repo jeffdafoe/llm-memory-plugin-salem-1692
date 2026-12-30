@@ -24,6 +24,8 @@ const NotePanelScript = preload("res://scripts/note_panel.gd")
 const StoryPanelScript = preload("res://scripts/story_panel.gd")
 const AttentionScript = preload("res://scripts/attention.gd")
 const AttentionPanelScript = preload("res://scripts/attention_panel.gd")
+const CoordinatorScript = preload("res://scripts/coordinator.gd")
+const CoordinatorPanelScript = preload("res://scripts/coordinator_panel.gd")
 const LookPanelScript = preload("res://scripts/look_panel.gd")
 ## No tile to walk to (_walk_out_tile).
 const NO_TILE := Vector2i(-1000000, -1000000)
@@ -80,6 +82,8 @@ var story_panel_layer: CanvasLayer = null
 ## window that shows it.
 var attention: Node = null
 var attention_panel_layer: CanvasLayer = null
+var coordinator: Node = null
+var coordinator_panel_layer: CanvasLayer = null
 ## The room of the building the player's character is in (LLM-750).
 ## See client/scripts/interior_panel.gd.
 var interior_panel_layer: CanvasLayer = null
@@ -435,6 +439,7 @@ func _on_authenticated() -> void:
     # Update username display
     top_bar.menu.set_username(Auth.username)
     top_bar.menu.set_admin(Auth.may_edit())
+    coordinator.begin(Auth.village_admin)
     top_bar.visible = true
 
     # Connect WebSocket event stream for real-time sync
@@ -454,6 +459,7 @@ func _on_authenticated() -> void:
         event_client.pc_needs_changed.connect(_on_event_pc_needs_changed)
         event_client.story_changed.connect(_on_story)
         event_client.attention_changed.connect(attention.frame)
+        event_client.coordinator_changed.connect(coordinator.refresh)
         event_client.pc_idle_prompt.connect(_on_pc_idle_prompt)
         event_client.pc_idle_prompt_cleared.connect(_on_pc_idle_prompt_cleared)
         event_client.damage_news_changed.connect(_on_damage_news_changed)
@@ -504,6 +510,9 @@ func _on_authenticated() -> void:
 ## world_phase_changed at dawn/dusk — are gone. Tear down the rendered world
 ## and refetch everything from REST to match server truth.
 func _on_ws_reconnected() -> void:
+    # A frame can have been missed.
+    if coordinator != null:
+        coordinator.refresh()
     if editor != null:
         editor._deselect()
         editor._deselect_npc()
@@ -858,6 +867,7 @@ func _build_ui() -> void:
     top_bar.menu.story_pressed.connect(story_panel_layer.open_mission)
 
     _build_attention()
+    _build_coordinator()
 
     # A thing looked at closely (LLM-1563): a gravestone, large, with its words.
     look_panel_layer = CanvasLayer.new()
@@ -1217,6 +1227,9 @@ func _show_login_screen(message: String) -> void:
     if attention != null:
         attention_panel_layer.reset()
         attention.forget()
+    if coordinator != null:
+        coordinator_panel_layer.reset()
+        coordinator.forget()
     if look_panel_layer != null:
         _forget_look()
         look_panel_layer.close()
@@ -2289,7 +2302,7 @@ func _build_attention() -> void:
     attention_panel_layer.name = "AttentionPanelLayer"
     attention_panel_layer.set_script(AttentionPanelScript)
     attention_panel_layer.attention = attention
-    attention_panel_layer.on_screen = _attention_on_screen
+    attention_panel_layer.on_screen = _window_on_screen.bind("attention")
     add_child(attention_panel_layer)
     attention_panel_layer.opened.connect(func():
         _set_modal_blocker("attention", true)
@@ -2307,18 +2320,51 @@ func _build_attention() -> void:
 
 
 func _open_attention() -> void:
-    if not _another_window_than_attention():
+    if not _another_window_than("attention"):
         attention_panel_layer.open()
 
 
-func _another_window_than_attention() -> bool:
-    return _modal_blockers.keys().any(func(b): return not (b in ["interior", "attention"]))
+## The village's coordinator (LLM-1638), for the admins of the village. The line about
+## villages that ask to join, in "For your attention", opens it too.
+func _build_coordinator() -> void:
+    coordinator = Node.new()
+    coordinator.name = "Coordinator"
+    coordinator.set_script(CoordinatorScript)
+    add_child(coordinator)
+    coordinator_panel_layer = CanvasLayer.new()
+    coordinator_panel_layer.name = "CoordinatorPanelLayer"
+    coordinator_panel_layer.set_script(CoordinatorPanelScript)
+    coordinator_panel_layer.coordinator = coordinator
+    coordinator_panel_layer.on_screen = _window_on_screen.bind("coordinator")
+    add_child(coordinator_panel_layer)
+    coordinator_panel_layer.opened.connect(func():
+        _set_modal_blocker("coordinator", true)
+        editor.popup_open = true)
+    coordinator_panel_layer.closed.connect(func():
+        _set_modal_blocker("coordinator", false)
+        editor.popup_open = false)
+    coordinator_panel_layer.back_to_attention.connect(_open_attention)
+    attention_panel_layer.requests_pressed.connect(func():
+        attention_panel_layer.close()
+        coordinator_panel_layer.open_requests())
+    coordinator.changed.connect(func():
+        top_bar.menu.set_coordinator(coordinator.admin, coordinator.unread()))
+    coordinator.answered.connect(func(message: String):
+        if not coordinator_panel_layer.is_open():
+            Toast.notice(message))
+    top_bar.menu.coordinator_pressed.connect(func():
+        if not _another_window_than("coordinator"):
+            coordinator_panel_layer.open())
 
 
-## Whether the player can see that window: not in a hidden browser tab, under another
-## window, or behind the cover that asks to turn the device.
-func _attention_on_screen() -> bool:
-    if _another_window_than_attention():
+func _another_window_than(blocker_name: String) -> bool:
+    return _modal_blockers.keys().any(func(b): return not (b in ["interior", blocker_name]))
+
+
+## Whether the player can see this window of ours: not in a hidden browser tab, under
+## another window, or behind the cover that asks to turn the device.
+func _window_on_screen(blocker_name: String) -> bool:
+    if _another_window_than(blocker_name):
         return false
     if OrientationGuard._covering:
         return false
