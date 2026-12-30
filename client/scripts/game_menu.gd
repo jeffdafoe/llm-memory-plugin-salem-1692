@@ -12,6 +12,7 @@ signal attention_pressed
 signal clothes_pressed
 signal night_watch_pressed
 signal credits_pressed
+signal coordinator_pressed
 signal edit_toggled(active: bool)
 signal config_pressed
 signal logout_pressed
@@ -37,6 +38,7 @@ const ICON_MOON := 0xE11E
 const ICON_VOLUME := 0xE1AB
 const ICON_VOLUME_X := 0xE1AC
 const ICON_CREDITS := 0xE45F   # scroll-text
+const ICON_SIGNPOST := 0xE540
 const ICON_EDIT := 0xE1F9      # pencil
 const ICON_CONFIG := 0xE154    # settings
 const ICON_LOGOUT := 0xE10E    # log-out
@@ -81,6 +83,8 @@ var sound_row: PanelContainer = null
 var mute_button: Button = null
 var sound_slider: HSlider = null
 var credits_row: Button = null
+var coordinator_row: Button = null
+var coordinator_news: Label = null
 var edit_row: Button = null
 var config_row: Button = null
 var logout_row: Button = null
@@ -143,11 +147,7 @@ func _ready() -> void:
     # What needs the player (LLM-1642), with the number of things that wait.
     attention_row = _row(ICON_BELL, "For your attention", attention_pressed.emit)
     attention_row.visible = false
-    var attention_box: HBoxContainer = attention_row.get_child(0)
-    attention_box.offset_right = -attention_box.offset_left
-    attention_box.add_child(_spacer())
-    attention_count = _label("", 17, COLOR_GOLD)
-    attention_box.add_child(attention_count)
+    attention_count = _mark_at_the_end(attention_row)
     column.add_child(attention_row)
     clothes_row = _row(ICON_SHIRT, "Your clothes", clothes_pressed.emit)
     clothes_row.visible = false
@@ -158,6 +158,11 @@ func _ready() -> void:
     column.add_child(night_watch_row)
     credits_row = _row(ICON_CREDITS, "Credits", credits_pressed.emit)
     column.add_child(credits_row)
+    # The village's coordinator (LLM-1638), for its admins, on a phone too.
+    coordinator_row = _row(ICON_SIGNPOST, "Connect villages", coordinator_pressed.emit)
+    coordinator_row.visible = false
+    coordinator_news = _mark_at_the_end(coordinator_row)
+    column.add_child(coordinator_row)
     edit_row = _row(ICON_EDIT, "Edit the village", _toggle_edit)
     edit_row.visible = false
     _edit_text = edit_row.get_child(0).get_child(1)
@@ -229,7 +234,7 @@ func _fit() -> void:
     var row_height := ROW_HEIGHT
     if OrientationGuard.is_touch():
         row_height = UPRIGHT_ROW_HEIGHT if upright else TOUCH_ROW_HEIGHT
-    for row in [story_row, attention_row, clothes_row, night_watch_row, sound_row, credits_row, edit_row, config_row, logout_row]:
+    for row in [story_row, attention_row, clothes_row, night_watch_row, sound_row, credits_row, coordinator_row, edit_row, config_row, logout_row]:
         row.custom_minimum_size.y = row_height
     mute_button.custom_minimum_size.y = row_height * 0.72
     sound_slider.custom_minimum_size.y = row_height * 0.9
@@ -441,6 +446,13 @@ func set_night_watch_visible(show: bool) -> void:
     _shrink.call_deferred()
 
 
+## news: the coordinator has given an answer that no admin has read.
+func set_coordinator(show: bool, news: bool) -> void:
+    coordinator_row.visible = show
+    coordinator_news.text = "new" if news else ""
+    _shrink.call_deferred()
+
+
 ## The editor is desktop-only, so Edit and Config never show on a touch screen.
 func set_admin(admin: bool) -> void:
     edit_row.visible = admin and not OrientationGuard.is_touch()
@@ -556,6 +568,16 @@ func _row(icon: int, text: String, chosen: Callable) -> Button:
         close()
         chosen.call())
     return row
+
+
+## A word or a number in gold at the right end of a row.
+func _mark_at_the_end(row: Button) -> Label:
+    var box: HBoxContainer = row.get_child(0)
+    box.offset_right = -box.offset_left
+    box.add_child(_spacer())
+    var mark := _label("", 17, COLOR_GOLD)
+    box.add_child(mark)
+    return mark
 
 
 ## A row's box: a thin line along its top, set off from the row above.

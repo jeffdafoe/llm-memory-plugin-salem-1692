@@ -419,6 +419,44 @@ type VillageObjectCreated struct {
 
 func (VillageObjectCreated) isSimEvent() {}
 
+// VillageObjectsLaid tells of many new objects at once, up to objectsPerEvent: the parts of a
+// field (field.go). The objects are copies and carry their name and tags already, so no
+// further event follows for those (objects_created).
+type VillageObjectsLaid struct {
+	EventBase
+	Objects []*VillageObject
+	At      time.Time
+}
+
+func (VillageObjectsLaid) isSimEvent() {}
+
+// ChangedObject is the state and all the tags of an object that stands already.
+type ChangedObject struct {
+	ID    VillageObjectID
+	State string
+	Tags  []string
+}
+
+// VillageObjectsChanged tells of new states and tags of many objects at once: the pieces of a
+// fence that a new field shares with its neighbor (objects_changed).
+type VillageObjectsChanged struct {
+	EventBase
+	Objects []ChangedObject
+	At      time.Time
+}
+
+func (VillageObjectsChanged) isSimEvent() {}
+
+// VillageObjectsRemoved tells of many objects that are gone, children before the parent they
+// were attached to (objects_deleted).
+type VillageObjectsRemoved struct {
+	EventBase
+	ObjectIDs []VillageObjectID
+	At        time.Time
+}
+
+func (VillageObjectsRemoved) isSimEvent() {}
+
 // VillageObjectPromotedToStructure is emitted by PromoteObjectToStructure when a
 // placed object becomes a first-class Structure sharing its id (the
 // shared-identity bridge). has_interior IS in ObjectDTO and flips false → true on

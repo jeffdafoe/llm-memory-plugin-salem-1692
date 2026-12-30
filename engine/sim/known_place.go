@@ -227,17 +227,8 @@ func recordFreeSourceExperience(a *Actor, objID VillageObjectID, hits []RefreshH
 // run on the world goroutine / before snapshot publish.
 func SeedOwnedKnownPlaces(actors map[ActorID]*Actor, objects map[VillageObjectID]*VillageObject, at time.Time) {
 	for id, obj := range objects {
-		if !obj.Attributable() || obj.OwnerActorID == "" {
-			continue
-		}
-		owner := actors[obj.OwnerActorID]
-		if owner == nil || !isAgentNPC(owner) {
-			continue
-		}
-		for _, r := range obj.Refreshes {
-			if r.IsGatherable() {
-				seedKnownPlace(owner, PlaceRef(id), PlaceKindObject, "gather:"+string(r.GatherItem), at)
-			}
+		if obj != nil {
+			seedOwnedSource(actors[obj.OwnerActorID], id, obj, at)
 		}
 	}
 	for _, a := range actors {
@@ -249,6 +240,37 @@ func SeedOwnedKnownPlaces(actors map[ActorID]*Actor, objects map[VillageObjectID
 		}
 		if a.WorkStructureID != "" {
 			seedKnownPlace(a, PlaceRef(a.WorkStructureID), PlaceKindStructure, "own_anchor:work", at)
+		}
+	}
+}
+
+// seedOwnedSource lets the owner of obj know what he can gather from it. SeedOwnedKnownPlaces
+// does it for every object at load. While the village runs, whoever gives an object an owner
+// does it (SetVillageObjectOwner, LayField), or the owner would not see his new plant before
+// the next restart (LLM-1635). owner may be nil: nobody then learns anything.
+func seedOwnedSource(owner *Actor, id VillageObjectID, obj *VillageObject, at time.Time) {
+	if owner == nil || !isAgentNPC(owner) || !obj.Attributable() {
+		return
+	}
+	for _, r := range obj.Refreshes {
+		if r.IsGatherable() {
+			seedKnownPlace(owner, PlaceRef(id), PlaceKindObject, "gather:"+string(r.GatherItem), at)
+		}
+	}
+}
+
+// forgetPlaces takes removed objects out of what everybody knows, also those who are away. A
+// place that is gone is skipped wherever known places are read, but its row would be saved
+// with the villager for good, and a field is a hundred of them.
+func forgetPlaces(w *World, removed []VillageObjectID) {
+	for _, people := range []map[ActorID]*Actor{w.Actors, w.AwayActors} {
+		for _, a := range people {
+			if a == nil {
+				continue
+			}
+			for _, id := range removed {
+				delete(a.KnownPlaces, PlaceRef(id)) // on a nil map this does nothing
+			}
 		}
 	}
 }

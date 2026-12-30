@@ -301,7 +301,7 @@ func keep_letter(id: String, keep: bool) -> void:
                 one["kept"] = keep
             _take_answer(answer)
         elif why == "full":
-            keep_refused.emit(id, _sentence(str(answer.get("error", ""))))
+            keep_refused.emit(id, sentence(str(answer.get("error", ""))))
         elif why == "gone":
             _letters_run = ""
             _ask_letters()
@@ -311,10 +311,10 @@ func keep_letter(id: String, keep: bool) -> void:
 
 
 ## The engine's words begin small and have no stop.
-static func _sentence(words: String) -> String:
+static func sentence(words: String) -> String:
     if words == "":
         return NOT_KEPT
-    return words.left(1).to_upper() + words.substr(1).trim_suffix(".") + "."
+    return words.left(1).to_upper() + words.substr(1) + ("" if words.right(1) in [".", "!", "?"] else ".")
 
 
 ## The letters are older than the list.
