@@ -72,7 +72,7 @@ var noticeKindSamples = map[sim.NoticeKind]struct {
 	},
 	sim.NoticeKindTownBoughtWood: {
 		data:   sim.TownBoughtWoodChange{Goods: "12 bundles of firewood", Place: "the Meeting House", Coins: 24, DriverName: "Enos Garrick"},
-		stored: `{"goods": "12 bundles of firewood", "place": "the Meeting House", "coins": 24, "driver_name": "Enos Garrick"}`,
+		stored: `{"goods":"12 bundles of firewood","place":"the Meeting House","coins":24,"driver_name":"Enos Garrick"}`,
 	},
 	sim.NoticeKindCartLoadBrought: {
 		data:   sim.CartLoadBroughtChange{Role: sim.OrderRoleBuyer, DriverName: "Enos Garrick", SellerName: "Jotham Garrick", BuyerName: "Hannah Boggs", Goods: "12 bundles of firewood", Place: "the Inn", Coins: 6},
