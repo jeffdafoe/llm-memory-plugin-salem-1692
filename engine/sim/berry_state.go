@@ -32,7 +32,10 @@ import (
 // A fence with season art (the zigzag rail fence, LLM-1634) picks here too: the piece it
 // has, in the season's look.
 //
-// Both derive RIPENESS from the same predicate (any finite gatherable row with
+// Two more kinds of thing pick here, in calendar_art.go (LLM-1623): a plant whose look
+// follows the month (corn), and a store that shows how full it is (the crib).
+//
+// Crop and bush derive RIPENESS from the same predicate (any finite gatherable row with
 // units left), which is what keeps "looks ready" and "can be gathered"
 // identical: an unripe crop has no stock, so ResolveGatherSource, the at-source
 // cue and the forage move handle all refuse it for the same reason the art shows
@@ -89,6 +92,11 @@ func refreshObjectBerryState(w *World, obj *VillageObject, now time.Time) {
 	switch {
 	case len(growthStates(asset)) > 0:
 		target = cropStageState(asset, row, hasStock, now, regrowPct(w, row, now), looks)
+	case monthTagged(asset):
+		month, _ := VillageMonthDay(w, now)
+		target = monthState(asset, month, looks)
+	case fillTag(asset, row) != "":
+		target = seasonState(asset, fillTag(asset, row), looks)
 	case asset.StateForTag(TagFenceH) != nil:
 		// A fence keeps the piece its neighbours gave it (fence.go) and takes only that
 		// piece's look. One with no season art, or on a break, stays as it is.
