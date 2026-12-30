@@ -162,8 +162,8 @@ func TestTooManyJourneys(t *testing.T) {
 	}
 }
 
-// Two villages trade for a week, with as many guests as a village takes in a day (20), and
-// Beverly buys more than it sells. It loses 315 coins. In our village the people who trade had
+// Two villages trade for a week, with 10 journeys a day in each direction, and Beverly buys more
+// than it sells. It loses 315 coins. In our village the people who trade had
 // about 1500 together on 2026-12-30, so an honest village can hardly lose 1000 in a month.
 //
 // Then Beverly makes coins, with journeys that are each within the limits.
