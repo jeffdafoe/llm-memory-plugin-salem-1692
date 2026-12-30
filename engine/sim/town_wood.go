@@ -29,7 +29,8 @@ const (
 	DefaultTownWoodLow = 8
 	// DefaultTownWoodFull is up to how many it buys. 0: it buys none.
 	DefaultTownWoodFull = 20
-	// townWoodLeast is the smallest purchase that the cart goes out for.
+	// townWoodLeast is the smallest purchase that the cart goes out for. On a round that it
+	// makes anyway it brings less, too.
 	townWoodLeast = 4
 	// townHearthWakes is how soon the constable is woken again for the same low fire.
 	townHearthWakes = 30 * time.Minute
@@ -95,7 +96,7 @@ func townWoodWanted(w *World, c *Cart, now time.Time) townWoodPurchase {
 	// The reserve of the chest is for the town's repairs.
 	pays := (w.Environment.TownChest - max(w.Settings.PublicWorksChestReserve, 0) - CartLoadFee) / unit
 	qty := min(w.Settings.TownWoodFull-have, spare, pays)
-	if qty < townWoodLeast {
+	if qty <= 0 {
 		return townWoodPurchase{}
 	}
 	return townWoodPurchase{seller: seller, qty: qty, unit: unit}
@@ -210,10 +211,15 @@ func HearthToTend(objects map[VillageObjectID]*VillageObject, ledger map[LaborID
 	return nil, HearthNone
 }
 
-// TownFireDay reports whether the town's fire is to burn now though nobody is cold: on a
-// winter day, in the constable's hours.
-func TownFireDay(month time.Month, shiftStart, shiftEnd, minute int) bool {
-	return SeasonOf(month) == SeasonWinter && minuteInShiftWindow(shiftStart, shiftEnd, minute)
+// TownFireWanted reports whether the town's fire wants wood though nobody is cold: on a
+// winter day, in the constable's hours, when what is left of it does not last to their end.
+func TownFireWanted(month time.Month, shiftStart, shiftEnd, minute int, left time.Duration) bool {
+	return SeasonOf(month) == SeasonWinter && minuteInShiftWindow(shiftStart, shiftEnd, minute) && left < untilMinute(minute, shiftEnd)
+}
+
+// untilMinute is how long it is from one minute of the day to the next time it is another.
+func untilMinute(from, to int) time.Duration {
+	return time.Duration((to-from+24*60)%(24*60)) * time.Minute
 }
 
 // townFireBundles is how many bundles the constable puts on: enough to last to the end of
@@ -237,7 +243,7 @@ func townFireBundlesNow(w *World, a *Actor, hearth *VillageObject, now time.Time
 	minute := localMinuteOfDay(w, now)
 	var toEnd time.Duration // outside his hours: one bundle, against a storm
 	if start, end, ok := effectiveShiftWindow(w, a); ok && minuteInShiftWindow(start, end, minute) {
-		toEnd = time.Duration((end-minute+24*60)%(24*60)) * time.Minute
+		toEnd = untilMinute(minute, end)
 	}
 	return townFireBundles(HearthRemaining(hearth, now), toEnd,
 		time.Duration(w.Settings.HearthBurnMinutesPerWood)*time.Minute, time.Duration(w.Settings.HearthMaxBankMinutes)*time.Minute, w.Environment.TownWood)
@@ -252,15 +258,14 @@ func wakeForTownFire(w *World, a *Actor, storm bool, now time.Time) {
 		w.Environment.TownWood <= 0 || now.Before(w.townHearthWokeAt.Add(townHearthWakes)) || actorAsleepAt(a, now) || atCourt(w, a) {
 		return
 	}
-	hearth := townHearth(w)
-	if hearth == nil || a.WorkStructureID != StructureID(hearth.ID) || a.InsideStructureID != a.WorkStructureID ||
-		!HearthNeedsStoking(hearth, now, w.Settings.HearthLowMinutes) {
+	hearth, tie := HearthToTend(w.VillageObjects, w.LaborLedger, townHearthID(w), a.ID, a.WorkStructureID, true)
+	if tie != HearthTown || a.InsideStructureID != StructureID(hearth.ID) || !HearthNeedsStoking(hearth, now, w.Settings.HearthLowMinutes) {
 		return
 	}
 	if !storm {
 		month, _ := VillageMonthDay(w, now)
 		start, end, ok := effectiveShiftWindow(w, a)
-		if !ok || !TownFireDay(month, start, end, localMinuteOfDay(w, now)) {
+		if !ok || !TownFireWanted(month, start, end, localMinuteOfDay(w, now), HearthRemaining(hearth, now)) {
 			return
 		}
 	}

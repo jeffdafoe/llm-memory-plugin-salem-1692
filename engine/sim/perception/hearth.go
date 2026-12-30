@@ -414,7 +414,7 @@ func buildHearth(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSn
 	storm := snap.Environment.Weather == sim.WeatherStorm
 	occupantsCold := structureOccupantsCold(snap, actorID, actorSnap.InsideStructureID)
 	// The town's fire is for whoever comes in, so on a winter day it is kept in anyway.
-	if !storm && !occupantsCold && !actorFeelsCold(snap, actorSnap) && !hearthBatchOn(snap, hearth) && !(town && townFireDay(snap, actorSnap)) {
+	if !storm && !occupantsCold && !actorFeelsCold(snap, actorSnap) && !hearthBatchOn(snap, hearth) && !(town && townFireWanted(snap, actorSnap, hearth)) {
 		return nil
 	}
 	needed := snap.StokeWoodPerStoke
@@ -446,14 +446,14 @@ func buildHearth(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSn
 	return view
 }
 
-// townFireDay is sim.TownFireDay for the constable of a snapshot.
-func townFireDay(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
+// townFireWanted is sim.TownFireWanted for the constable of a snapshot.
+func townFireWanted(snap *sim.Snapshot, a *sim.ActorSnapshot, hearth *sim.VillageObject) bool {
 	start, end, ok := sim.ShiftWindowBounds(snap, a)
 	if !ok || snap.LocalMinuteOfDay == nil {
 		return false
 	}
 	month, _ := snap.VillageMonthDay()
-	return sim.TownFireDay(month, start, end, *snap.LocalMinuteOfDay)
+	return sim.TownFireWanted(month, start, end, *snap.LocalMinuteOfDay, sim.HearthRemaining(hearth, snap.PublishedAt))
 }
 
 // OffersStoke reports whether the fire can be fed now, which is when the tool is offered.

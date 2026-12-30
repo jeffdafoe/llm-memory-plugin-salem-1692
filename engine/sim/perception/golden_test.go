@@ -8671,7 +8671,7 @@ func TestGoldensStokeCueOnlyWhenTheFireHasWork(t *testing.T) {
 		if hearth, _ := sim.HearthToStoke(snap.VillageObjects, snap.LaborLedger, actorID); hearth != nil && hearthBatchOn(snap, hearth) {
 			continue
 		}
-		if subject != nil && subject.WorkStructureID != "" && sim.VillageObjectID(subject.WorkStructureID) == snap.TownHearth && isConstableSnapshot(subject) && townFireDay(snap, subject) {
+		if subject != nil && subject.WorkStructureID != "" && sim.VillageObjectID(subject.WorkStructureID) == snap.TownHearth && isConstableSnapshot(subject) && townFireWanted(snap, subject, snap.VillageObjects[snap.TownHearth]) {
 			continue
 		}
 		t.Errorf("scenario %q builds the stoke cue under a calm sky with nobody cold and no boosted batch on", sc.name)

@@ -76,6 +76,14 @@ func TestTownHearth_WhenItIsSaid(t *testing.T) {
 		{"it burns well", 4, func(s *sim.Snapshot, _ *sim.ActorSnapshot) {
 			s.VillageObjects["meeting_house"].HearthLitUntil = hearthClock.Add(2 * time.Hour)
 		}, false, false},
+		{"embers that last till he goes", 4, func(s *sim.Snapshot, _ *sim.ActorSnapshot) {
+			ten := 17*60 + 10
+			s.LocalMinuteOfDay, s.VillageObjects["meeting_house"].HearthLitUntil = &ten, hearthClock.Add(55*time.Minute)
+		}, false, false},
+		{"embers that do not", 4, func(s *sim.Snapshot, _ *sim.ActorSnapshot) {
+			ten := 17*60 + 10
+			s.LocalMinuteOfDay, s.VillageObjects["meeting_house"].HearthLitUntil = &ten, hearthClock.Add(45*time.Minute)
+		}, true, true},
 		{"after his hours", 4, func(s *sim.Snapshot, _ *sim.ActorSnapshot) { late := 19 * 60; s.LocalMinuteOfDay = &late }, false, false},
 		{"he is out of doors", 4, func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.InsideStructureID = "" }, false, false},
 		{"he is feeding it", 4, func(_ *sim.Snapshot, a *sim.ActorSnapshot) {

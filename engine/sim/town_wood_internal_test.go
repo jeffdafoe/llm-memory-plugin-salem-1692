@@ -117,11 +117,12 @@ func TestTownWoodWanted(t *testing.T) {
 		{"no fireplace", func(w *World) { w.VillageObjects["hall"].Tags = []string{TagMeetingHouse} }, 0},
 		{"somebody's own house", func(w *World) { w.VillageObjects["hall"].OwnerActorID = "john" }, 0},
 		{"the yard has little", func(w *World) { w.Actors["jotham"].Inventory["firewood"] = 7 }, 7},
-		{"the yard has too little for a trip", func(w *World) { w.Actors["jotham"].Inventory["firewood"] = 3 }, 0},
+		{"the yard has little enough", func(w *World) { w.Actors["jotham"].Inventory["firewood"] = 3 }, 3},
+		{"the yard has none", func(w *World) { w.Actors["jotham"].Inventory["firewood"] = 0 }, 0},
 		{"most is owed to somebody", func(w *World) { orderLoad(w, 1, "john", "firewood", 34, fourOClock) }, 6},
 		{"the sawyer is in another village", func(w *World) { delete(w.Actors, "jotham") }, 0},
 		{"a poor chest: the fee and the reserve count", func(w *World) { w.Environment.TownChest = 50 + 2 + 2*5 + 1 }, 5},
-		{"one coin short of four", func(w *World) { w.Environment.TownChest = 50 + 2 + 2*4 - 1 }, 0},
+		{"one coin short of one", func(w *World) { w.Environment.TownChest = 50 + 2 + 2 - 1 }, 0},
 		{"a chest under the reserve", func(w *World) { w.Environment.TownChest = 10 }, 0},
 		{"no price at all", func(w *World) { w.Environment.MarketPrices = nil }, 0},
 		{"no price but the retail price", func(w *World) {
@@ -140,6 +141,24 @@ func TestTownWoodWanted(t *testing.T) {
 		}
 		if tc.want > 0 && (w.Environment.TownChest != chest-2*tc.want-2 || w.Environment.TownChest < 50) {
 			t.Errorf("%s: the chest went from %d to %d", tc.name, chest, w.Environment.TownChest)
+		}
+	}
+}
+
+// For three bundles alone the cart stays at home; on a round that it makes anyway it
+// brings them.
+func TestTownWood_ALittle(t *testing.T) {
+	for _, load := range []bool{false, true} {
+		w := townVillage(t)
+		w.Actors["jotham"].Inventory["firewood"] = 13
+		if load {
+			orderLoad(w, 1, "hannah", "firewood", 10, fourOClock.Add(-time.Hour))
+		} else {
+			w.Actors["jotham"].Inventory["firewood"] = 3
+		}
+		liveOn(t, w, fourOClock, 10*time.Minute, nil)
+		if want := map[bool]int{false: 0, true: 3}[load]; w.Environment.TownWood != want {
+			t.Errorf("with a load for the Inn %v: %d bundles on the pile, want %d", load, w.Environment.TownWood, want)
 		}
 	}
 }
@@ -279,7 +298,11 @@ func TestTownFire_Feeding(t *testing.T) {
 	if w.Environment.TownWood != 10 || gideon.SourceActivity.Qty != 4 {
 		t.Errorf("begun: %d on the pile, he puts on %d", w.Environment.TownWood, gideon.SourceActivity.Qty)
 	}
-	gideon.SourceActivity = nil // he walks off, or the engine stops
+	mustRun(t, w, MoveActor("gideon", NewPositionDestination(cartTile(30, 6)), false, time.Now().UTC()))
+	if gideon.SourceActivity != nil {
+		t.Error("he walks off and feeds it all the same")
+	}
+	gideon.MoveIntent = nil
 	if w.Environment.TownWood != 10 || HearthLit(hearth, time.Now().UTC()) {
 		t.Error("a feeding that did not end changed something")
 	}
@@ -360,6 +383,15 @@ func TestWakeForTownFire(t *testing.T) {
 		{"on the last day of March", false, time.Date(2027, 3, 31, 12, 0, 0, 0, time.UTC), func(*World, *Actor) {}, true},
 		{"it burns well", false, noon, func(w *World, _ *Actor) { w.VillageObjects["hall"].HearthLitUntil = noon.Add(2 * time.Hour) }, false},
 		{"it burns low", false, noon, func(w *World, _ *Actor) { w.VillageObjects["hall"].HearthLitUntil = noon.Add(50 * time.Minute) }, true},
+		{"embers that last till he goes", false, noon.Add(5*time.Hour + 10*time.Minute), func(w *World, _ *Actor) {
+			w.VillageObjects["hall"].HearthLitUntil = noon.Add(6*time.Hour + 5*time.Minute)
+		}, false},
+		{"the same in a storm", true, noon.Add(5*time.Hour + 10*time.Minute), func(w *World, _ *Actor) {
+			w.VillageObjects["hall"].HearthLitUntil = noon.Add(6*time.Hour + 5*time.Minute)
+		}, true},
+		{"he has a hearth of his own", false, noon, func(w *World, _ *Actor) {
+			w.VillageObjects["inn"].Tags, w.VillageObjects["inn"].OwnerActorID = []string{TagHearth}, "gideon"
+		}, false},
 		{"a bare pile", false, noon, func(w *World, _ *Actor) { w.Environment.TownWood = 0 }, false},
 		{"he is out", false, noon, func(_ *World, a *Actor) { a.InsideStructureID = "" }, false},
 		{"he is feeding it", false, noon, func(_ *World, a *Actor) { a.SourceActivity = &SourceActivity{Kind: SourceActivityStoke} }, false},

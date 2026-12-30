@@ -29,18 +29,20 @@ DECLARE
     pile   CONSTANT uuid := '15800000-0000-4000-8000-0000000000a1';
     basket CONSTANT uuid := '428e05f7-6b48-5930-907c-16a688a4b55c';
     bad integer;
+    came integer;
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM village_object WHERE id = house AND asset_id = built) OR NOT EXISTS (SELECT 1 FROM asset WHERE id = basket) THEN
         RETURN;
     END IF;
     UPDATE village_object SET tags = array_append(tags, 'hearth') WHERE id = house AND NOT 'hearth' = ANY (tags);
 
-    -- Not in the way of anything solid, and not where people wait or come out.
+    -- Not in the way of anything solid, the tile before it included, and not where people
+    -- wait.
     SELECT count(*) INTO bad
       FROM village_object o JOIN asset a ON a.id = o.asset_id
-     WHERE o.id <> pile AND o.attached_to IS NULL
+     WHERE o.id <> pile AND o.attached_to IS NULL AND NOT EXISTS (SELECT 1 FROM village_object WHERE id = pile)
        AND ((a.is_obstacle AND floor(o.x / 32) - a.footprint_left <= 23 AND floor(o.x / 32) + a.footprint_right >= 21
-                           AND floor(o.y / 32) - a.footprint_top <= -42 AND floor(o.y / 32) + a.footprint_bottom >= -43)
+                           AND floor(o.y / 32) - a.footprint_top <= -41 AND floor(o.y / 32) + a.footprint_bottom >= -43)
             OR (o.loiter_offset_x IS NOT NULL AND floor(o.x / 32) + o.loiter_offset_x BETWEEN 21 AND 23
                            AND floor(o.y / 32) + o.loiter_offset_y BETWEEN -43 AND -42));
     IF bad > 0 THEN
@@ -50,9 +52,10 @@ BEGIN
     INSERT INTO village_object (id, x, y, placed_by, current_state, display_name, asset_id, owner_actor_id, entry_policy, tags, snapshot_gen)
     VALUES (pile, 22 * 32 + 16, -42 * 32 + 16, 'work', 'empty', '', basket, NULL, 'closed', ARRAY['town-wood'], (SELECT last_value FROM village_object_snapshot_gen_seq))
     ON CONFLICT (id) DO NOTHING;
+    GET DIAGNOSTICS came = ROW_COUNT;
     -- Whoever stands there steps out before it.
     UPDATE actor SET current_x = 22, current_y = -41
-     WHERE inside_structure_id IS NULL AND floor(current_x) BETWEEN 21 AND 23 AND floor(current_y) BETWEEN -43 AND -42;
+     WHERE came > 0 AND inside_structure_id IS NULL AND floor(current_x) BETWEEN 21 AND 23 AND floor(current_y) BETWEEN -43 AND -42;
 END $$;
 
 COMMIT;

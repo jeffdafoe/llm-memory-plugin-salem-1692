@@ -200,10 +200,10 @@ func yardCarts(w *World) []*Cart {
 }
 
 // cartHasWork reports whether a cart that stands in the yard has something to bring: a
-// load that is ready, wood of the town's from an earlier round, or wood that the town would
+// load that is ready, wood of the town's from an earlier round, or enough that the town would
 // buy now.
 func cartHasWork(w *World, c *Cart, now time.Time) bool {
-	return len(cartLoads(w, c, false)) > 0 || c.TownWood > 0 && townHearth(w) != nil || townWoodWanted(w, c, now).qty > 0
+	return len(cartLoads(w, c, false)) > 0 || c.TownWood > 0 && townHearth(w) != nil || townWoodWanted(w, c, now).qty >= townWoodLeast
 }
 
 // cartStops lists the places that the cart still has something for on this round, each

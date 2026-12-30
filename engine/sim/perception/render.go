@@ -5874,8 +5874,12 @@ func renderWarrantLine(n int, w sim.WarrantMeta, nameOf func(sim.ActorID) string
 		// imperative past the pointing — the scene is the argument.
 		place := placeNameOf(string(r.HearthID))
 		if r.Town {
-			// LLM-1580: he sits beside it, and "## The town's fire" has the rest.
-			return fmt.Sprintf("%d. Your eye falls on the hearth here: the town's fire is burning low, if it burns at all.\n", n), false
+			// LLM-1580. He sat beside it when he was woken, and may have gone out since: beside
+			// it "## The town's fire" has the rest.
+			if place == "" {
+				place = "Meeting House"
+			}
+			return fmt.Sprintf("%d. You are put in mind of the town's fire in %s — it is burning low, if it burns at all.\n", n, sim.WithDefiniteArticle(place)), false
 		}
 		if place == "" {
 			place = "place"
