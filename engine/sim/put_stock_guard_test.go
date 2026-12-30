@@ -28,6 +28,8 @@ func TestPackEntriesArriveThroughPutStock(t *testing.T) {
 		"encodeVisitorPlan":    "fills a JSON row",
 		"handlePCMe":           "fills a wire struct",
 		"handleUmbilicalAgent": "fills a wire struct",
+		"withShelf":            "a view of a person to read, with the goods of his shelf in it",
+		"WithShelf":            "the same of a snapshot",
 	}
 	inPutStock := 0
 	fset := token.NewFileSet()

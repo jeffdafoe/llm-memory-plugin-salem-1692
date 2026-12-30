@@ -218,15 +218,16 @@ func CourtPurse(name string) Command {
 			return nil, err
 		}
 		var goods []string
-		kinds := make([]ItemKind, 0, len(a.Inventory))
-		for k, q := range a.Inventory {
+		owned := Owned(w, a)
+		kinds := make([]ItemKind, 0, len(owned))
+		for k, q := range owned {
 			if q > 0 {
 				kinds = append(kinds, k)
 			}
 		}
 		sort.Slice(kinds, func(i, j int) bool { return kinds[i] < kinds[j] })
 		for _, k := range kinds {
-			goods = append(goods, inputCountPhrase(w, k, a.Inventory[k]))
+			goods = append(goods, inputCountPhrase(w, k, owned[k]))
 		}
 		var b strings.Builder
 		fmt.Fprintf(&b, "%s holds %s right now", a.DisplayName, coinCount(a.Coins))
@@ -268,7 +269,7 @@ func CourtGoodsLookup(name string) Command {
 			if a == nil || !courtCanHear(a) {
 				continue
 			}
-			if q := a.Inventory[kind]; q > 0 {
+			if q := OwnedQty(w, a, kind); q > 0 {
 				holders = append(holders, holder{a.DisplayName, q})
 			}
 		}

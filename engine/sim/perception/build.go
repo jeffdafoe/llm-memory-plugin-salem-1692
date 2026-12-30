@@ -1300,6 +1300,7 @@ func buildActorView(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 		InFlightSourceActivity: buildInFlightSourceActivity(snap, actorID, a),
 		Rounds:                 buildRounds(snap, a),
 		Inventory:              buildInventoryView(snap, actorID, a),
+		AtShop:                 buildAtShop(snap, a),
 		PackBoundHome:          travelerPackBoundHome(snap, a),
 		HoursAwake:             computeHoursAwake(snap.LocalMinuteOfDay, a.ScheduleStartMin, a.ScheduleEndMin),
 		InFlightProduction:     buildInFlightProduction(snap, actorID, a),
@@ -2263,7 +2264,7 @@ func findGatherableSourceCue(snap *sim.Snapshot, subjectID sim.ActorID, a *sim.A
 	if actorMidSourceActivity(a) {
 		return "", "", false, false // mid a source-activity window — a fresh gather bounces "already busy at the source"
 	}
-	low := sim.LowForageItems(a.RestockPolicy, a.Inventory, snap.RestockReorderPct)
+	low := sim.LowForageItems(a.RestockPolicy, a.Owned(), snap.RestockReorderPct)
 	_, obj, row := sim.ResolveGatherSource(snap.VillageObjects, snap.Assets, a.Pos, subjectID, a.GatherTargetObjectID, low, sim.ForageItems(a.RestockPolicy))
 	if row == nil {
 		// No bush or well in reach — a cow beside her she may milk is a source
@@ -2289,7 +2290,7 @@ func findGatherableSourceCue(snap *sim.Snapshot, subjectID sim.ActorID, a *sim.A
 		return "", "", false, false
 	}
 	// A store he has no room for (LLM-1654): gather would refuse.
-	if sim.HarvestQty(row, a.RestockPolicy, a.Inventory) == 0 {
+	if sim.HarvestQty(row, a.RestockPolicy, a.Owned()) == 0 {
 		return "", "", false, false
 	}
 	return sim.ItemKind(strings.TrimSpace(string(row.GatherItem))), obj.DisplayName, false, true

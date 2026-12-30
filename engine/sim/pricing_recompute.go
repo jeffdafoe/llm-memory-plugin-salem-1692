@@ -486,7 +486,7 @@ func sellerStock(w *World, lines marketLines) map[ItemKind]int {
 			continue
 		}
 		for item := range lines.sells[id] {
-			if n := a.Inventory[item]; n > 0 {
+			if n := OwnedQty(w, a, item); n > 0 {
 				out[item] += n
 			}
 		}
@@ -534,7 +534,7 @@ func shortfall(w *World, a *Actor, item ItemKind) int {
 		}
 		for _, in := range recipe.Inputs {
 			if in.Item == item {
-				most = max(most, in.Qty-a.Inventory[item])
+				most = max(most, in.Qty-OwnedQty(w, a, item))
 			}
 		}
 	}

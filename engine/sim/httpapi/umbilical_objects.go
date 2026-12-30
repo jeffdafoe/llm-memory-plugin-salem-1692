@@ -106,6 +106,9 @@ type UmbilicalObjectDTO struct {
 	// serviced, or not a wearable business).
 	EquipmentUse int `json:"equipment_use,omitempty"`
 
+	// Store is the goods on this business's shelf while its keeper is out (LLM-1656).
+	Store map[sim.ItemKind]int `json:"store,omitempty"`
+
 	// DamagedAt is when a damage event put the object out of use (LLM-654);
 	// absent while sound. UseSinceRepair is the draws since its last repair —
 	// the hazard's use factor. Omitted at 0.
@@ -217,6 +220,7 @@ func umbilicalObjectsFromSnapshot(snap *sim.Snapshot, filter objectsFilter) Umbi
 			StructureBacked: backed,
 			Wear:            o.Wear,
 			EquipmentUse:    o.EquipmentUse,
+			Store:           o.Store.Counts(),
 			DamagedAt:       ptrTimeIfSet(o.DamagedAt),
 			UseSinceRepair:  o.UseSinceRepair,
 			HearthLitUntil:  ptrTimeIfSet(o.HearthLitUntil),

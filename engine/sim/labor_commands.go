@@ -1473,6 +1473,7 @@ func laborCloseoutLine(payment string) string {
 // false stays per-site (auto-decline / tool reject / terminal flip / unpaid
 // settle), mirroring the buyerCanAfford posture.
 func employerCanCoverLaborReward(w *World, employer *Actor, offer *LaborOffer) bool {
+	employer = withShelf(w, employer) // the settle draws a wage in goods from his shelf (LLM-1656)
 	return buyerCanAfford(employer, offer.Reward, CoinForGoods) && buyerCanSparePayItems(w, employer, offer.RewardItems)
 }
 

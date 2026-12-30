@@ -425,7 +425,12 @@ func (w *World) beginPlannedJourneys(now time.Time) {
 			why = "you have not enough coins left for it"
 		}
 		if why == "" {
-			_, err := StartJourney(a.ID, p.VillageID, p.Nights, travelPurse(a, p.Nights), travelPack(w, a, p.Nights), now).Fn(w)
+			// A keeper's bread is on the shelf of his shop (LLM-1656), and he took some.
+			pack := travelPack(w, withShelf(w, a), p.Nights)
+			for _, row := range pack {
+				drawStored(w, a, ItemKind(row.ItemKind), row.Quantity)
+			}
+			_, err := StartJourney(a.ID, p.VillageID, p.Nights, travelPurse(a, p.Nights), pack, now).Fn(w)
 			switch {
 			case err == nil:
 				a.TravelPlan = nil

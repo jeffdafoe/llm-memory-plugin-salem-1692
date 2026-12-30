@@ -59,6 +59,7 @@ func (o vendorOffer) canSupply() bool {
 // cues that can send a buyer to order.
 func eachVendorOffer(snap *sim.Snapshot, buyerID sim.ActorID, fn func(vendorOffer)) {
 	eachVendor(snap, buyerID, func(vendorID sim.ActorID, vendor *sim.ActorSnapshot, st *sim.Structure, sellsTo func(sim.ItemKind) bool) {
+		vendor = vendor.WithShelf() // the shop has it, also while he is out
 		spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, vendorID, vendor))
 		for kind, qty := range vendor.Inventory {
 			if qty <= 0 || !sellsTo(kind) {
@@ -83,7 +84,7 @@ func eachVendorOffer(snap *sim.Snapshot, buyerID sim.ActorID, fn func(vendorOffe
 // no order either.
 func eachMakerOffer(snap *sim.Snapshot, buyerID sim.ActorID, kind sim.ItemKind, fn func(vendorOffer)) {
 	eachVendor(snap, buyerID, func(vendorID sim.ActorID, vendor *sim.ActorSnapshot, st *sim.Structure, sellsTo func(sim.ItemKind) bool) {
-		if vendor.Inventory[kind] > 0 || !sellsTo(kind) ||
+		if vendor.Owned()[kind] > 0 || !sellsTo(kind) ||
 			!sim.CommissionableKind(snap.Recipes, snap.ItemKinds, vendor.RestockPolicy, kind) {
 			return
 		}

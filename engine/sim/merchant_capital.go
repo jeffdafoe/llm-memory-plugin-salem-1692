@@ -154,7 +154,7 @@ func actorConserving(w *World, a *Actor, now time.Time) bool {
 		if floors[item] > 0 {
 			return false // raw material for its own production, not unsold stock
 		}
-		onHand := a.Inventory[item]
+		onHand := OwnedQty(w, a, item)
 		if onHand <= 0 {
 			return false
 		}

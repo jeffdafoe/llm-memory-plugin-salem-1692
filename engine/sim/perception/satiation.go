@@ -743,7 +743,7 @@ func gatherFreeSatiationSources(snap *sim.Snapshot, subjectID sim.ActorID, actor
 	// eases this need (gatherRowEases).
 	gatherID, gatherObj, gatherRow := sim.ResolveGatherSource(snap.VillageObjects, snap.Assets, actorSnap.Pos, subjectID,
 		actorSnap.GatherTargetObjectID,
-		sim.LowForageItems(actorSnap.RestockPolicy, actorSnap.Inventory, snap.RestockReorderPct),
+		sim.LowForageItems(actorSnap.RestockPolicy, actorSnap.Owned(), snap.RestockReorderPct),
 		sim.ForageItems(actorSnap.RestockPolicy))
 	gatherEats := gatherRowEases(gatherObj, gatherRow, need)
 	consider := func(id sim.VillageObjectID, obj *sim.VillageObject) {

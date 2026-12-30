@@ -119,7 +119,10 @@ type UmbilicalAgentDTO struct {
 
 	Needs     map[string]int `json:"needs,omitempty"`
 	Inventory map[string]int `json:"inventory,omitempty"`
-	Coins     int            `json:"coins"`
+	// Shelved is what lies on the shelf of his shop while he is out (LLM-1656); it is not
+	// in inventory.
+	Shelved map[string]int `json:"shelved,omitempty"`
+	Coins   int            `json:"coins"`
 
 	// SpendBudget is a visitor's remaining trip spend budget (LLM-644) —
 	// what of the coins above he may still put into purchases; the rest is
@@ -283,6 +286,14 @@ func (s *Server) handleUmbilicalAgent(w http.ResponseWriter, r *http.Request) {
 			dto.Inventory = make(map[string]int, len(a.Inventory))
 			for k, v := range a.Inventory {
 				dto.Inventory[string(k)] = v
+			}
+		}
+		for k, v := range sim.Owned(world, a) {
+			if n := v - a.Inventory[k]; n > 0 {
+				if dto.Shelved == nil {
+					dto.Shelved = map[string]int{}
+				}
+				dto.Shelved[string(k)] = n
 			}
 		}
 		if a.RestockPolicy != nil && len(a.RestockPolicy.Restock) > 0 {

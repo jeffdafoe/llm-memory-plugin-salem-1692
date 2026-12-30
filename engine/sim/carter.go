@@ -249,6 +249,7 @@ func residueSpare(w *World, holder *Actor, item ItemKind) int {
 	if !KindBarterable(def) {
 		return 0
 	}
+	holder = withShelf(w, holder)
 	spare := SpareQty(holder.Inventory, SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, holder)), item)
 	if kindFoodOrDrink(def) {
 		spare -= carterLarderKeep // the makings claim's own food test: raw meat is category food with no Satisfies

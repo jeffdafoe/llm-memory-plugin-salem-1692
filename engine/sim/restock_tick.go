@@ -222,7 +222,7 @@ func firstActionableLowEntry(a *Actor, w *World, pct int, now time.Time, conserv
 				continue
 			}
 			// What the ox cart is still to bring counts as here, as in the cue (LLM-1578).
-			if RestockReorderThresholdMet(a.Inventory[e.Item]+loads.OnOrder(a.ID, e.Item), e.Cap(), pct, floors[e.Item]) && actorHasBuyPath(w, a, e.Item, now) {
+			if RestockReorderThresholdMet(OwnedQty(w, a, e.Item)+loads.OnOrder(a.ID, e.Item), e.Cap(), pct, floors[e.Item]) && actorHasBuyPath(w, a, e.Item, now) {
 				return e, RestockSourceBuy, true
 			}
 		}
@@ -237,7 +237,7 @@ func firstActionableLowEntry(a *Actor, w *World, pct int, now time.Time, conserv
 	// yield is often the repair chain's own upstream. buildForage (perception/
 	// forage.go) never had a degrade gate, so this only closes a warrant⊂cue gap.
 	for _, e := range policy.ForageEntries() {
-		if RestockReorderThresholdMet(a.Inventory[e.Item], e.Cap(), pct, 0) && forageGroundFor(a, w, e.Item) != "" {
+		if RestockReorderThresholdMet(OwnedQty(w, a, e.Item), e.Cap(), pct, 0) && forageGroundFor(a, w, e.Item) != "" {
 			return e, RestockSourceForage, true
 		}
 	}
@@ -327,7 +327,7 @@ func actorHasBuyPath(w *World, a *Actor, item ItemKind, now time.Time) bool {
 		if vendor.WorkStructureID == "" || w.Structures[vendor.WorkStructureID] == nil {
 			continue
 		}
-		if vendor.Inventory[item] <= 0 {
+		if OwnedQty(w, vendor, item) <= 0 {
 			continue
 		}
 		if !mayBuyWholesale && SellerAtWholesaler(w.VillageObjects, vendor.WorkStructureID) {
@@ -390,7 +390,7 @@ func vendorCanSupply(w *World, vendor *Actor, item ItemKind) bool {
 	if CommissionableKind(w.Recipes, w.ItemKinds, vendor.RestockPolicy, item) {
 		return true
 	}
-	spare, _ := sellerSpareStock(w, vendor, item)
+	spare, _ := sellerSpareStock(w, withShelf(w, vendor), item)
 	return spare > 0
 }
 

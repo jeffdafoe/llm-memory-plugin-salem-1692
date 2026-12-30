@@ -298,6 +298,10 @@ func SceneQuoteCreate(
 				// (previously create gated on raw Inventory and could mint a
 				// born-dead lot).
 				if coverable, reserved := sellerCoverableStock(w, seller, ln.ItemKind); coverable < needed {
+					// LLM-1656: he has it, but not with him. No order either: he need not make it.
+					if Stored(w, seller, ln.ItemKind) > 0 {
+						return nil, fmt.Errorf("your %s are at your shop — you can sell them only there.", w.ItemKinds[ln.ItemKind].CountNoun(2))
+					}
 					if commission {
 						makeToOrder = true
 						continue
