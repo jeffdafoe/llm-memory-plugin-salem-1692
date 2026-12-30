@@ -66,6 +66,15 @@ func TestAStackShowsItsOwnersOwnTier(t *testing.T) {
 			}
 		}
 	}
+	// A board that is sold and waits to be fetched still lies in the yard.
+	sawyer.RestockPolicy = &RestockPolicy{Restock: []RestockEntry{entry("board", RestockSourceProduce, 20)}}
+	sawyer.Inventory = map[ItemKind]int{"board": 17}
+	w.Orders = map[OrderID]*Order{1: {ID: 1, State: OrderStateReady, SellerID: "jotham", Item: "board", Qty: 1, ConsumerIDs: []ActorID{"lewis"}}}
+	sold := &VillageObject{ID: "b", AssetID: "board", CurrentState: "none", OwnerActorID: "jotham"}
+	refreshObjectStockState(w, sold)
+	if free := productionCapStock(w, sawyer, "board"); free != 16 || sold.CurrentState != "default" {
+		t.Errorf("17 boards, one of them sold: %d free and the stack %q, want 16 and full", free, sold.CurrentState)
+	}
 	// Somebody without a trade in it, and nobody at all.
 	sawyer.RestockPolicy, sawyer.Inventory = nil, map[ItemKind]int{"log": 3}
 	kept := &VillageObject{ID: "k", AssetID: "log", CurrentState: "none", OwnerActorID: "jotham"}
