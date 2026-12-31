@@ -5707,11 +5707,13 @@ func _test_asked_to_dance() -> void:
     _panel._signature = ""
     _panel.refresh()
     _panel._dance()
+    _panel._floor_asked = Vector2i(8, 7)
     _panel.ask_dance_at(Vector2i(8, 7))
     _panel._ask_to_dance(0.1)
     _check("not there yet: not asked", log, [])
     _panel._ask_to_dance(100.0)
     _check("the walk never came: given up", [log, _panel._dance_ask], [[], {}])
+    _panel._floor_asked = Vector2i(6, 7)
     _panel.ask_dance_at(Vector2i(6, 7))
     _panel._ask_to_dance(0.1)
     _panel._ask_to_dance(0.1)
@@ -5719,13 +5721,27 @@ func _test_asked_to_dance() -> void:
     _panel.ask_dance_at(Vector2i(6, 7))
     _panel._tap(Vector2(-500, -500))
     _panel._ask_to_dance(0.1)
-    _check("a newer tap: not asked", log, ["ask"])
+    _panel.ask_dance_at(Vector2i(6, 7))
+    _panel._ask_to_dance(0.1)
+    _check("a newer tap: not asked, nor by the late answer to the older walk", log, ["ask"])
+    _panel._floor_asked = Vector2i(6, 7)
+    _panel.ask_dance_at(Vector2i(6, 7))
+    _world.music_at = ""
+    _panel._ask_to_dance(0.1)
+    _world.music_at = _sid
+    _panel._ask_to_dance(0.1)
+    _check("the music stopped on the way: not asked", log, ["ask"])
     _world.music_at = ""
     _panel._dance()
     _panel._dance()
     _check("the music stops: over, once", log, ["ask", "over"])
     _panel.close()
     _check("the window closes: over", log, ["ask", "over", "over"])
+    _world.music_at = _sid
+    _panel.open(_sid)
+    _panel.ask_dance_at(Vector2i(6, 7))
+    _check("opened again: the answer from before asks nothing", _panel._dance_ask, {})
+    _panel._floor_asked = Vector2i(6, 7)
     _panel.dance_offered.disconnect(asked)
     _panel.dance_over.disconnect(over)
     _panel.pc_actor_id = pc

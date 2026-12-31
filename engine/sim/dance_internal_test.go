@@ -169,11 +169,13 @@ func TestWhatEndsAPlayersDance(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
-		"the player eats":            func(_ *World, player, _ *Actor) { player.DwellCredits = meal },
-		"the partner sits to a meal": func(w *World, _, partner *Actor) { partner.DwellCredits = meal; walkToSeat(w, partner) },
-		"the partner sets off":       func(_ *World, _, partner *Actor) { partner.MoveIntent = &MoveIntent{} },
-		"the partner leaves":         func(w *World, _, partner *Actor) { setActorInsideStructure(w, partner, "") },
-		"the music stops":            func(w *World, _, _ *Actor) { w.Phase = PhaseDay; reconcileMusic(w, now) },
+		"the player eats":                 func(_ *World, player, _ *Actor) { player.DwellCredits = meal },
+		"the partner sits to a meal":      func(w *World, _, partner *Actor) { partner.DwellCredits = meal; walkToSeat(w, partner) },
+		"the partner takes up a task":     func(_ *World, _, partner *Actor) { partner.SourceActivity = &SourceActivity{} },
+		"the partner eats where they are": func(_ *World, _, partner *Actor) { partner.DwellCredits = meal },
+		"the partner sets off":            func(_ *World, _, partner *Actor) { partner.MoveIntent = &MoveIntent{} },
+		"the partner leaves":              func(w *World, _, partner *Actor) { setActorInsideStructure(w, partner, "") },
+		"the music stops":                 func(w *World, _, _ *Actor) { w.Phase = PhaseDay; reconcileMusic(w, now) },
 	} {
 		w, player := danceWithPlayer(t, 1, roomlayout.Square{X: 6, Y: 7}, now)
 		if _, err := DanceWithPlayer(player.ID, now).Fn(w); err != nil {
@@ -181,7 +183,11 @@ func TestWhatEndsAPlayersDance(t *testing.T) {
 		}
 		partner := couple(t, w, player)
 		end(w, player, partner)
+		busy, at, intent := !roomFree(partner, squareTavern), copyRoomSquare(partner.RoomSquare), partner.MoveIntent
 		reconcileDance(w, now.Add(time.Second))
+		if busy && (!sameRoomSquare(partner.RoomSquare, at) || partner.MoveIntent != intent) {
+			t.Errorf("%s: the end of the dance moved the partner from %v to %v", name, at, partner.RoomSquare)
+		}
 		if isDanceChore(player.RoomChore) || isDanceChore(partner.RoomChore) || len(w.playerDances) != 0 {
 			t.Errorf("%s: still dancing: %q, %q", name, player.RoomChore, partner.RoomChore)
 		}
@@ -253,6 +259,47 @@ func TestAPartnerComesFromTheDanceFloor(t *testing.T) {
 	// The next set on the floor leaves the player's partner alone.
 	reconcileDance(w, now.Add(danceLength-time.Second))
 	couple(t, w, player)
+}
+
+// The player walks out of a dance and says yes again before the next pass: the first
+// partner is not left dancing.
+func TestAnotherYesRightAfterADance(t *testing.T) {
+	now := time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC)
+	w, player := danceWithPlayer(t, 4, roomlayout.Square{X: 6, Y: 7}, now)
+	for i := range 10 {
+		if _, err := DanceWithPlayer(player.ID, now).Fn(w); err != nil {
+			t.Fatal(err)
+		}
+		couple(t, w, player)
+		marked := 0
+		for _, a := range w.Actors {
+			if isDanceChore(a.RoomChore) {
+				marked++
+			}
+		}
+		if marked != 2 || len(w.playerDances) != 1 {
+			t.Fatalf("yes %d: %d dance in %d dances, want one couple", i+1, marked, len(w.playerDances))
+		}
+		if _, err := MovePCInRoom(player.ID, roomlayout.Square{X: 10, Y: 5}).Fn(w); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A villager who stands beside the player already stays there, and neither walks.
+func TestAPartnerBesideThePlayerStays(t *testing.T) {
+	now := time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC)
+	at, beside := roomlayout.Square{X: 0, Y: 7}, roomlayout.Square{X: 1, Y: 7}
+	w, player := danceWithPlayer(t, 1, at, now)
+	partner := w.Actors["guest0"]
+	partner.RoomSquare = &beside
+	if _, err := DanceWithPlayer(player.ID, now).Fn(w); err != nil {
+		t.Fatal(err)
+	}
+	couple(t, w, player)
+	if *player.RoomSquare != at || *partner.RoomSquare != beside {
+		t.Errorf("they went to %v and %v", *player.RoomSquare, *partner.RoomSquare)
+	}
 }
 
 // Boxed in, the two go to the nearest floor with room for both.

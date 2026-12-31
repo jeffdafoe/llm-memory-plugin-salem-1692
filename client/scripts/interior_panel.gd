@@ -503,6 +503,9 @@ var _after_walk: Dictionary = {}
 ## Where the player is to be asked to dance once their walk has brought them there,
 ## and the seconds that is waited for (LLM-1355); {} for nowhere. A newer tap drops it.
 var _dance_ask: Dictionary = {}
+## The open floor that the last tap asked for, or (-1, -1): the answer to an older walk
+## asks nothing.
+var _floor_asked := Vector2i(-1, -1)
 ## The music was heard here in the last frame.
 var _music_here := false
 ## The player's character is asleep (set_asleep): a tap on their bed wakes
@@ -1480,6 +1483,7 @@ func close() -> void:
     _shutting = false
     _after_walk = {}
     _dance_ask = {}
+    _floor_asked = Vector2i(-1, -1)
     _music_here = false
     dance_over.emit()
     _press = {}
@@ -4197,6 +4201,7 @@ func _on_stage_input(event: InputEvent) -> void:
 ## a tap on the floor or a free seat walks them there (floor_tapped).
 func _tap(local: Vector2) -> void:
     _dance_ask = {}
+    _floor_asked = Vector2i(-1, -1)
     var thing := _other_than_me(thing_at(local))
     _show_tag(_hover_thing(local), TAG_SECONDS)
     if str(thing.get("kind", "")) == "person":
@@ -4222,6 +4227,7 @@ func _tap(local: Vector2) -> void:
         var square := InteriorRooms.square_at(room, art, _held_squares())
         if square != Vector2i(-1, -1):
             _after_walk = {}
+            _floor_asked = square
             floor_tapped.emit(square)
 
 
@@ -4279,10 +4285,13 @@ func _walk_then(delta: float) -> void:
 
 ## The engine says the player may dance on `square`, which they walk to now.
 func ask_dance_at(square: Vector2i) -> void:
-    _dance_ask = {"square": square, "left": AFTER_WALK_SECONDS}
+    if square == _floor_asked and _music_on():
+        _dance_ask = {"square": square, "left": AFTER_WALK_SECONDS}
 
 
 func _ask_to_dance(delta: float) -> void:
+    if not _music_on():
+        _dance_ask = {}
     if _dance_ask.is_empty():
         return
     _dance_ask["left"] = float(_dance_ask["left"]) - delta
@@ -6064,7 +6073,7 @@ func _meal_motion(holder: Node2D, spr: AnimatedSprite2D, id: String, dish: Node2
 ## one of the couple is beside them (LLM-1217, LLM-1355); anyone else who was dancing
 ## stands still. The two face each other, so the couple's middle is ahead of them.
 func _dance() -> void:
-    var music := world != null and str(world.music_at) == structure_id and structure_id != ""
+    var music := _music_on()
     if _music_here and not music:
         dance_over.emit()
     _music_here = music
@@ -6088,6 +6097,11 @@ func _dance() -> void:
         var anim := str(step["facing"]) + "_walk"
         if spr.sprite_frames.has_animation(anim) and (spr.animation != anim or not spr.is_playing()):
             spr.play(anim, Dance.WALK_SPEED)
+
+
+## The fiddle plays in this room.
+func _music_on() -> bool:
+    return world != null and structure_id != "" and str(world.music_at) == structure_id
 
 
 func _dance_busy(holder: Node2D) -> bool:

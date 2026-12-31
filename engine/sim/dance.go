@@ -74,19 +74,27 @@ func clearDanceFloor(w *World, at StructureID) map[ActorID]bool {
 	danced := map[ActorID]bool{}
 	for id := range w.actorsByStructure[at] {
 		a := w.Actors[id]
-		if a == nil || !onDanceFloor(w, a) || dancesWithPlayer(w, id) || !danceFree(a, at) {
+		if a == nil || !onDanceFloor(w, a) || dancesWithPlayer(w, id) {
 			continue
 		}
-		danced[id] = true
+		if danceFree(a, at) {
+			danced[id] = true
+		}
 		leaveDance(w, a)
 	}
 	return danced
 }
 
-// leaveDance: a villager goes back among the guests, or stops where they stand
-// when there is no place to go.
+// leaveDance: a villager dances no more, and goes back among the guests. One who is
+// at something else by now (a meal, a task, on the way out, asleep) is left to it,
+// and one with no place to go stays where they stand.
 func leaveDance(w *World, a *Actor) {
-	if sq := pickRoomSquare(w, a, false); sq == nil || walkInRoom(w, a, *sq) == nil {
+	if danceFree(a, a.InsideStructureID) {
+		if sq := pickRoomSquare(w, a, false); sq != nil && walkInRoom(w, a, *sq) != nil {
+			return
+		}
+	}
+	if isDanceChore(a.RoomChore) {
 		clearRoomChore(w, a)
 	}
 }
@@ -129,7 +137,7 @@ func fillDanceFloor(w *World, at StructureID, danced map[ActorID]bool, now time.
 		couples = 2
 	}
 	floor := roomPlan(w, at).Places(roomlayout.UseDance)
-	for i := 0; i+1 < len(floor) && couples > 0; i += 2 {
+	for i := 0; i+1 < len(floor) && couples > 0 && len(idle) >= 2; i += 2 {
 		west, east := floor[i], floor[i+1]
 		if danceFloorHeld(w, at, west) != nil || danceFloorHeld(w, at, east) != nil {
 			continue
@@ -199,30 +207,40 @@ func DanceWithPlayer(actorID ActorID, now time.Time) Command {
 			if a == nil || !mayDance(w, a, now) {
 				return nil, ErrDanceRefused
 			}
-			for _, partner := range dancePartners(w, a, now) {
-				at, beside, side, ok := danceSpot(w, a, partner)
-				if !ok {
-					continue
+			// They may have walked out of a dance a moment ago.
+			endPlayerDance(w, a.ID)
+			partners := dancePartners(w, a, now)
+			// First somebody who can dance where the player stands, else anybody.
+			for _, stay := range []bool{true, false} {
+				for _, partner := range partners {
+					at, beside, side, ok := danceSpot(w, a, partner)
+					if !ok || stay && at != *a.RoomSquare {
+						continue
+					}
+					startPlayerDance(w, a, partner, at, beside, side, now)
+					return PlayerDanceResult{Partner: partner.ID}, nil
 				}
-				left := leftAlone(w, partner)
-				other := danceEast
-				if side == danceEast {
-					other = danceWest
-				}
-				walkToWork(w, a, at, side)
-				walkToWork(w, partner, beside, other)
-				if left != nil {
-					leaveDance(w, left)
-				}
-				if w.playerDances == nil {
-					w.playerDances = map[ActorID]playerDance{}
-				}
-				w.playerDances[a.ID] = playerDance{With: partner.ID, Until: now.Add(danceLength)}
-				return PlayerDanceResult{Partner: partner.ID}, nil
 			}
 			return nil, ErrNoDancePartner
 		},
 	}
+}
+
+func startPlayerDance(w *World, player, partner *Actor, at, beside roomlayout.Square, side string, now time.Time) {
+	left := leftAlone(w, partner)
+	other := danceEast
+	if side == danceEast {
+		other = danceWest
+	}
+	walkToWork(w, player, at, side)
+	walkToWork(w, partner, beside, other)
+	if left != nil {
+		leaveDance(w, left)
+	}
+	if w.playerDances == nil {
+		w.playerDances = map[ActorID]playerDance{}
+	}
+	w.playerDances[player.ID] = playerDance{With: partner.ID, Until: now.Add(danceLength)}
 }
 
 // AskToDance reports whether a player who has just walked to the square they hold
@@ -306,7 +324,9 @@ func danceSpot(w *World, player, partner *Actor) (at, beside roomlayout.Square, 
 		return at, beside, "", false
 	}
 	taken := takenRoomSquares(w, player.InsideStructureID, "", player.ID)
-	free := func(sq roomlayout.Square) bool { return !taken[sq] && openFloor(layout, sq) }
+	// The partner's own square is free for them, and not for the player.
+	theirOwn := *partner.RoomSquare
+	free := func(sq roomlayout.Square) bool { return (!taken[sq] || sq == theirOwn) && openFloor(layout, sq) }
 	best := 0
 	for y := range layout.Height() {
 		for x := range layout.Width() - 1 {
@@ -320,7 +340,7 @@ func danceSpot(w *World, player, partner *Actor) (at, beside roomlayout.Square, 
 					mine, theirs = east, west
 				}
 				// Nobody walks onto a square the other one still stands on.
-				if theirs == *player.RoomSquare {
+				if theirs == *player.RoomSquare || mine == theirOwn {
 					continue
 				}
 				way, their := layout.Path(*player.RoomSquare, mine), layout.Path(*partner.RoomSquare, theirs)
@@ -351,19 +371,27 @@ func openFloor(layout *roomlayout.Layout, sq roomlayout.Square) bool {
 // stopped, or one of the two sets off, takes up a task or a meal, or falls asleep.
 func endPlayerDances(w *World, now time.Time) {
 	for id, d := range w.playerDances {
-		player, partner := w.Actors[id], w.Actors[d.With]
 		on := func(a *Actor) bool {
 			return a != nil && dancing(w, a) && a.State != StateSleeping && a.MoveIntent == nil && a.SourceActivity == nil && !eatingOrDrinking(a)
 		}
-		if on(player) && on(partner) && now.Before(d.Until) {
-			continue
+		if !on(w.Actors[id]) || !on(w.Actors[d.With]) || !now.Before(d.Until) {
+			endPlayerDance(w, id)
 		}
-		delete(w.playerDances, id)
-		if player != nil && isDanceChore(player.RoomChore) {
-			clearRoomChore(w, player)
-		}
-		if partner != nil && isDanceChore(partner.RoomChore) {
-			leaveDance(w, partner)
-		}
+	}
+}
+
+// endPlayerDance: neither the player nor their partner dances any more. Nothing for a
+// player who is in no dance.
+func endPlayerDance(w *World, id ActorID) {
+	d, ok := w.playerDances[id]
+	if !ok {
+		return
+	}
+	delete(w.playerDances, id)
+	if player := w.Actors[id]; player != nil && isDanceChore(player.RoomChore) {
+		clearRoomChore(w, player)
+	}
+	if partner := w.Actors[d.With]; partner != nil && isDanceChore(partner.RoomChore) {
+		leaveDance(w, partner)
 	}
 }
