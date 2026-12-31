@@ -801,3 +801,33 @@ func TestGoods_AJourneyKeepsTheSellers(t *testing.T) {
 		t.Errorf("the last two are of %q, %v", of.Seller, g.run("salt"))
 	}
 }
+
+// Worn coats that are mended are like new, and count for the limit too.
+func TestGoods_MendedCoatsKeepTheLimit(t *testing.T) {
+	var g Goods
+	for i := range 11 {
+		lot := Lot{Kind: testCoat, Qty: 1}
+		if i%2 == 0 {
+			lot.Worn = []int{7}
+		}
+		g.PutBought(lot, fmt.Sprintf("Tailor %d", i), time.Unix(1, 0))
+	}
+	g.Mend(testCoat)
+	if run := g.run(testCoat); g.Count(testCoat) != 11 || len(run) != maxSellers || run[len(run)-1].Bought.Seller != "Tailor 10" {
+		t.Errorf("%d coats: %v", g.Count(testCoat), run)
+	}
+}
+
+// A coat that is worn through in the last minute does not move the next one behind the others.
+func TestGoods_TheNextCoatKeepsItsPlace(t *testing.T) {
+	var g Goods
+	g.PutBought(Lot{Kind: testCoat, Qty: 2}, "Prudence Ward", time.Unix(1, 0))
+	g.PutBought(Lot{Kind: testCoat, Qty: 1}, "Josiah Thorne", time.Unix(1, 0))
+	if left, spent := g.WearGarment(testCoat, testCoatMinutes, testCoatMinutes); left != 0 || spent != 1 {
+		t.Fatalf("%d left and %d gone", left, spent)
+	}
+	g.Spend(testCoat, 1)
+	if of, _ := g.BoughtOf(testCoat); of.Seller != "Josiah Thorne" {
+		t.Errorf("the last coat is of %q, want of Josiah Thorne: %v", of.Seller, g.run(testCoat))
+	}
+}

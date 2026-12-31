@@ -125,7 +125,7 @@ func (g *Goods) setRun(kind ItemKind, run []Thing) {
 const maxSellers = 8
 
 // arrive puts things of one kind behind those that are there. Goods of one seller from two days
-// forget the day, also the worn ones among them. With more than maxSellers the oldest is forgotten.
+// forget the day, also the worn ones among them.
 func (g *Goods) arrive(kind ItemKind, things []Thing) {
 	run := slices.Concat(g.run(kind), things)
 	for i := len(run) - len(things); i < len(run); i++ {
@@ -146,6 +146,12 @@ func (g *Goods) arrive(kind ItemKind, things []Thing) {
 			run[i].Bought.At = day
 		}
 	}
+	g.setFewSellers(kind, run)
+}
+
+// setFewSellers is setRun for whatever can bring in more things that are like new. With more than
+// maxSellers of them the oldest seller is forgotten, until there are few enough.
+func (g *Goods) setFewSellers(kind ItemKind, run []Thing) {
 	g.setRun(kind, run)
 	for g.freshThings(kind) > maxSellers {
 		run = slices.Clone(g.run(kind))
@@ -166,7 +172,8 @@ func (g Goods) freshThings(kind ItemKind) int {
 
 // remove takes n units of kind off the list and returns them: the worn spares first or the fresh
 // ones first, and the one in use last. Of the spares the last one goes first, and of the fresh
-// ones the oldest. There must be n units.
+// ones the oldest thing: what came later and is like it has become part of it. There must be n
+// units.
 func (g *Goods) remove(kind ItemKind, n int, sparesFirst bool) []Thing {
 	stay := slices.Clone(g.run(kind))
 	var fresh, spares, inUse []Thing
@@ -534,6 +541,10 @@ func (g *Goods) WearGarment(kind ItemKind, budget, minutes int) (left, spent int
 		minutes -= run[i].Left
 		run[i].Qty = 0
 		spent++
+		if minutes == 0 && slices.ContainsFunc(run, func(t Thing) bool { return t.fresh() && t.Qty > 0 }) {
+			i = -1 // the next one is not worn yet, and keeps its place
+			break
+		}
 		run, i = takeUp(run, budget)
 	}
 	if i >= 0 {
@@ -541,7 +552,7 @@ func (g *Goods) WearGarment(kind ItemKind, budget, minutes int) (left, spent int
 			run[i].Left, run[i].InUse, left = 0, false, 0 // like new
 		}
 	}
-	g.setRun(kind, run)
+	g.setFewSellers(kind, run)
 	return left, spent
 }
 
@@ -572,7 +583,7 @@ func (g *Goods) Mend(kind ItemKind) {
 	for i := range run {
 		run[i].Left, run[i].InUse = 0, false
 	}
-	g.setRun(kind, run)
+	g.setFewSellers(kind, run)
 }
 
 // --- Loading, saving, and packs made by hand ---
