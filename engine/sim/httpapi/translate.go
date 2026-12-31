@@ -268,7 +268,7 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 		for i, o := range e.Objects {
 			dto.Objects[i] = changedObjectWireDTO{ID: string(o.ID), State: o.State, Tags: append([]string{}, o.Tags...)}
 			if at := o.Place; at != nil {
-				dto.Objects[i].changedPlaceWireDTO = &changedPlaceWireDTO{at.Pos.X, at.Pos.Y, at.LoiterOffsetX, at.LoiterOffsetY, at.EffectiveX, at.EffectiveY}
+				dto.Objects[i].changedPlaceWireDTO = &changedPlaceWireDTO{string(at.Owner), at.Pos.X, at.Pos.Y, at.LoiterOffsetX, at.LoiterOffsetY, at.EffectiveX, at.EffectiveY}
 			}
 		}
 		return WireFrame{Type: "objects_changed", Data: dto}, true
@@ -1257,9 +1257,10 @@ type changedObjectWireDTO struct {
 	*changedPlaceWireDTO
 }
 
-// changedPlaceWireDTO has the fields of object_moved and of object_loiter_offset_changed. An
-// object that has only a new state or tags comes without them (a nil embedded pointer is left out).
+// changedPlaceWireDTO has the fields of object_moved and of object_loiter_offset_changed, and the
+// owner as in GET /objects. An object that has only a new state or tags comes without them (a nil embedded pointer is left out).
 type changedPlaceWireDTO struct {
+	Owner                  string  `json:"owner"`
 	X                      float64 `json:"x"`
 	Y                      float64 `json:"y"`
 	LoiterOffsetX          *int    `json:"loiter_offset_x"`

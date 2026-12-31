@@ -19,6 +19,7 @@ const VillageMapPanelScript = preload("res://scripts/village_map_panel.gd")
 const InventoryPanelScript = preload("res://scripts/inventory_panel.gd")
 const RepairPanelScript = preload("res://scripts/repair_panel.gd")
 const NightWatchPanelScript = preload("res://scripts/night_watch_panel.gd")
+const SubgameWindowScript = preload("res://scripts/subgame_window.gd")
 const DoorPanelScript = preload("res://scripts/door_panel.gd")
 const FirePanelScript = preload("res://scripts/fire_panel.gd")
 const NotePanelScript = preload("res://scripts/note_panel.gd")
@@ -71,6 +72,7 @@ var repair_panel_layer: CanvasLayer = null
 ## The maze game (LLM-1622). See client/scripts/night_watch_panel.gd. The menu opens it, for
 ## a player whom the engine names in /pc/me (_on_pc_me_completed).
 var night_watch_layer: CanvasLayer = null
+var subgame_window: CanvasLayer = null
 ## The door popup (LLM-785): at the door of a house the player may not walk
 ## into, Knock or Leave.
 var door_panel_layer: CanvasLayer = null
@@ -820,7 +822,15 @@ func _build_ui() -> void:
     night_watch_layer.world = world
     night_watch_layer.opened.connect(func(): _set_modal_blocker("night_watch", true))
     night_watch_layer.closed.connect(func(): _set_modal_blocker("night_watch", false))
-    top_bar.menu.night_watch_pressed.connect(night_watch_layer.open)
+
+    # Fetches the art of a big subgame before it opens (LLM-1674).
+    subgame_window = CanvasLayer.new()
+    subgame_window.name = "SubgameWindow"
+    subgame_window.set_script(SubgameWindowScript)
+    add_child(subgame_window)
+    subgame_window.opened.connect(func(): _set_modal_blocker("subgame", true))
+    subgame_window.closed.connect(func(): _set_modal_blocker("subgame", false))
+    top_bar.menu.night_watch_pressed.connect(func(): subgame_window.bring("night-watch", "The Night Watch", night_watch_layer.open))
 
     # Door popup (LLM-785) — at the door of a house the player may not walk
     # into: Knock or Leave. Modal tier, like the repair panel.

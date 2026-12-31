@@ -181,25 +181,9 @@ func RemoveRestockEntry(id ActorID, itemName string) Command {
 			if !ok {
 				return nil, ErrUnknownItemKind
 			}
-			removed := false
-			for _, slug := range sortedAttributeSlugs(a) {
-				m, entries, err := slugRestock(a.Attributes[slug])
-				if err != nil {
-					continue
-				}
-				kept := make([]restockEntryParams, 0, len(entries))
-				for _, e := range entries {
-					if ItemKind(e.Item) == kind {
-						removed = true
-						continue
-					}
-					kept = append(kept, e)
-				}
-				if len(kept) != len(entries) {
-					if err := writeSlugRestock(a, slug, m, kept); err != nil {
-						return nil, err
-					}
-				}
+			removed, err := dropRestockEntry(a, kind)
+			if err != nil {
+				return nil, err
 			}
 			if !removed {
 				return nil, ErrRestockEntryNotFound
@@ -208,6 +192,31 @@ func RemoveRestockEntry(id ActorID, itemName string) Command {
 			return restockResult(id, a), nil
 		},
 	}
+}
+
+// dropRestockEntry takes the line for kind out of every attribute of a, and says if there was
+// one. The caller calls RebuildRestockPolicy.
+func dropRestockEntry(a *Actor, kind ItemKind) (removed bool, err error) {
+	for _, slug := range sortedAttributeSlugs(a) {
+		m, entries, err := slugRestock(a.Attributes[slug])
+		if err != nil {
+			continue
+		}
+		kept := make([]restockEntryParams, 0, len(entries))
+		for _, e := range entries {
+			if ItemKind(e.Item) == kind {
+				removed = true
+				continue
+			}
+			kept = append(kept, e)
+		}
+		if len(kept) != len(entries) {
+			if err := writeSlugRestock(a, slug, m, kept); err != nil {
+				return false, err
+			}
+		}
+	}
+	return removed, nil
 }
 
 // upsertRestockEntry writes the (kind, source, capacity) entry into the right

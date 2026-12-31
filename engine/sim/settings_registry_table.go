@@ -439,6 +439,8 @@ func buildSettingRegistry() []SettingSpec {
 		// --- seek work / labor / merchant ----------------------------------
 		intSetting("seek_work_coin_ceiling", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.SeekWorkCoinCeiling }),
 		intSetting("seek_work_need_yield_margin", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.SeekWorkNeedYieldMargin }),
+		// LLM-1673: false spends a held speed input (the smith's bar iron) on every batch.
+		boolSetting("speed_inputs_by_workload", SettingEffectImmediate, func(s *WorldSettings) *bool { return &s.SpeedInputsByWorkload }),
 		intSetting("labor_produce_boost_pct", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.LaborProduceBoostPct }),
 		intSetting("merchant_coin_floor", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.MerchantCoinFloor }),
 

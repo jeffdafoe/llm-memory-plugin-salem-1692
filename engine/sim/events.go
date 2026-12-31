@@ -446,8 +446,10 @@ type ChangedObject struct {
 	Place *ChangedPlace
 }
 
-// ChangedPlace is where an object stands, and where people stand at it (EffectiveLoiterOffset).
+// ChangedPlace is where an object stands, where people stand at it (EffectiveLoiterOffset), and
+// whose it is.
 type ChangedPlace struct {
+	Owner                        ActorID
 	Pos                          WorldPos
 	LoiterOffsetX, LoiterOffsetY *int // its own, nil for the default
 	EffectiveX, EffectiveY       int

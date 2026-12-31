@@ -427,6 +427,10 @@ type Snapshot struct {
 	// the setting's own off-switch: a hand then speeds nothing.
 	LaborProduceBoostPct int
 
+	// SpeedInputsByWorkload mirrors the WorldSettings field (LLM-1673), so a prompt says
+	// of a speed input what StartProductionCycle does with it.
+	SpeedInputsByWorkload bool
+
 	// The coin band's per-villager settings (LLM-1595), mirrored so the operator's
 	// coin_supply can show the same limits the spawn valve uses, pure over the
 	// snapshot.

@@ -152,8 +152,7 @@ func open(new_watch: Watch, new_season: String, snow_lies: bool) -> void:
     for i in Watch.SHEAVES - watch.sheaves:
         _lose_sheaf(Vector2(watch.cols, watch.rows / 2.0), -100.0)
     _follow_apples()
-    refresh()
-    _floor.queue_redraw()
+    show_again()
 
 
 ## Draw it again. Whoever changes the watch while it does not play must ask for it.
@@ -646,6 +645,17 @@ func _add_thought(out: Array[Picture]) -> void:
 
 
 # --- Drawing -----------------------------------------------------------------
+
+
+## They take about 40 MB. show_again() brings them back.
+func forget_pictures() -> void:
+    _textures.clear()
+
+
+## Everything, the ground too: what was drawn before forget_pictures() is gone.
+func show_again() -> void:
+    refresh()
+    _floor.queue_redraw()
 
 
 func _texture(path: String) -> Texture2D:

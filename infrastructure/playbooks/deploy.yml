@@ -808,9 +808,7 @@
         mode: "0644"
 
     - name: Export Godot client for web
-      command: >
-        {{ godot_bin }} --headless --path {{ project_root }}/client
-        --export-release "Web" dist/index.html
+      command: bash {{ repo_root }}/infrastructure/export-client.sh {{ godot_bin }} {{ project_root }}/client
       environment:
         GODOT_SILENCE_ROOT_WARNING: "1"
 

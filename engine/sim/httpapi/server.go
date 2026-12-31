@@ -599,6 +599,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/village/admin/field/make", s.requireAdmin(s.handleFieldMake))
 	mux.HandleFunc("POST /api/village/admin/field/look", s.requireAdmin(s.handleFieldLook))
 	mux.HandleFunc("POST /api/village/admin/field/change", s.requireAdmin(s.handleFieldChange))
+	mux.HandleFunc("POST /api/village/admin/field/give", s.requireAdmin(s.handleFieldGive))
 	mux.HandleFunc("POST /api/village/admin/field/undo", s.requireAdmin(s.handleFieldUndo))
 	mux.HandleFunc("POST /api/village/admin/field/fence", s.requireAdmin(s.handleFieldFence))
 	mux.HandleFunc("POST /api/village/admin/field/delete", s.requireAdmin(s.handleFieldDelete))
