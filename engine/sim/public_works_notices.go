@@ -182,15 +182,14 @@ func PostNoticeboardWithPinned(w *World, objectID VillageObjectID, pinned, autho
 		ClearNoticeboardContent(objectID, state, at).Fn(w)
 		return nil
 	}
-	res, err := SaveNoticeboardContent(objectID, strings.Join(all, "\n"), state, at).Fn(w)
-	if r, ok := res.(SaveNoticeboardContentResult); err != nil || !ok || !r.Applied {
-		return nil
-	}
 	n := len(pinned)
 	if n > len(all) {
 		n = len(all)
 	}
-	w.NoticeboardContent[objectID].Pinned = n
+	res, err := savePinnedNoticeboardContent(objectID, strings.Join(all, "\n"), state, n, at).Fn(w)
+	if r, ok := res.(SaveNoticeboardContentResult); err != nil || !ok || !r.Applied {
+		return nil
+	}
 	return all
 }
 

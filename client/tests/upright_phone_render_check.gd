@@ -21,9 +21,9 @@ extends "res://tests/rooms_render_check.gd"
 ## A name from POPUPS plays that popup's steps, one picture each, joined left to
 ## right. Works with "upright", "outside" and "inn" too:
 ##   godot_console --path client --resolution 640x360 --script res://tests/upright_phone_render_check.gd -- upright pay
-## Saves PHONE_OUT_DIR/tavern-<words>.png.
+## Saves PHONE_OUT_DIR/tavern-<words>.png. The environment can set PHONE_OUT_DIR, for a run in WSL.
 
-const PHONE_OUT_DIR := "C:/tmp/llm/upright/"
+var PHONE_OUT_DIR := OS.get_environment("PHONE_OUT_DIR") if OS.has_environment("PHONE_OUT_DIR") else "C:/tmp/llm/upright/"
 const PHONE_KEYS := 0.39     # the share of the screen, from a screenshot of an Android phone
 const TABLET_KEYS := 0.3     # a guess
 const TALK := [
@@ -51,6 +51,7 @@ const POPUPS := {
     "mends2": ["_step_mend_post", "_step_mend_winch", "_step_mend_road", "_step_mend_shop"],
     "door": ["_step_door", "_step_door_unanswered", "_step_note", "_step_feed"],
     "fire": ["_step_fire", "_step_fire_game", "_step_candle", "_step_notice"],
+    "notice": ["_step_notice", "_step_notice_last", "_step_notice_one", "_step_notice_bare"],
     "grave": ["_step_look", "_step_look_long"],
     "settings": ["_step_settings", "_step_settings_page", "_step_settings_typing"],
     "sign": ["_step_sign", "_step_sign_two", "_step_sign_long"],
@@ -397,8 +398,27 @@ func _step_candle() -> void:
     _popup(load("res://scripts/candle_prompt.gd").new()).show_prompt()
 
 func _step_notice() -> void:
-    _popup(load("res://scripts/notice_panel.gd").new()).show_for_object("board", "Notice Board",
-        "A cow has strayed from the Ellis farm. Whoever finds her shall have a cheese.\nThe Tavern has fresh stew tonight.\nThe fence by the common is down.", "2026-12-24T22:00:00Z")
+    _notice_board("The Magistrate has ruled on the matter concerning Josiah Thorne and Ezekiel Crane.\nHe found for Ezekiel Crane. The matter is closed.\nThe Magistrate has ruled on the matter concerning Reuben Winslade and Jotham Garrick.\nHe found no case. The matter is closed.")
+
+## A full board: a pair of the town's lines, then a notice as long as the engine lets one be.
+func _step_notice_last() -> void:
+    _notice_board("The well by the common is broken — no water can be drawn there until it is mended.\nThe town pays 6 coins to the hand who mends it.\nGoodwife Ellis at the farm has cheese and meat for sale, four pence the piece.\nJohn Ellis at the tavern hath ale, bread, and stew for such as would warm themselves, at the common prices.\n" + "Take heed upon the road by the mill, for the snow makes it slippery and travel is hard for horse and foot. ".repeat(3).left(240), 2)
+    _shown.turn(1)
+    _shown.turn(1)
+    _shown.turn(1)
+
+func _step_notice_one() -> void:
+    _notice_board("Goodwife Ellis at the farm has cheese and meat for sale, four pence the piece.", 0)
+
+func _step_notice_bare() -> void:
+    _notice_board("", 0)
+
+func _notice_board(text: String, pinned := 4) -> void:
+    var board: CanvasLayer = load("res://scripts/notice_panel.gd").new()
+    board.texture_hook = _story_art
+    board.clock = func() -> float: return Time.get_unix_time_from_datetime_string("2026-12-30T23:27:00")
+    _popup(board)
+    board.show_for_object("board", "Notice Board", text, "2026-12-30T21:25:13Z", pinned)
 
 
 func _step_look() -> void:

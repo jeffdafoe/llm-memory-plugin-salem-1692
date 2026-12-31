@@ -233,11 +233,23 @@ func TestPublicWorksRefusedWhenTheChestIsLow(t *testing.T) {
 func TestPublicWorksNoticesPinToTheBoard(t *testing.T) {
 	w, cancel := buildDamageWorld(t)
 	defer cancel()
+	// An open notice window follows the board by the event, so that carries the count too.
+	told := -1
+	mustSend(t, w, func(world *sim.World) {
+		world.Subscribe(sim.SubscriberFunc(func(_ *sim.World, evt sim.Event) {
+			if e, ok := evt.(*sim.NoticeboardContentChanged); ok {
+				told = e.Pinned
+			}
+		}))
+	})
 	breakWell(t, w, "well-a")
 	mustSend(t, w, func(world *sim.World) {
 		c := world.NoticeboardContent["board"]
 		if c == nil || c.Pinned != 2 {
 			t.Fatalf("board content = %+v, want 2 pinned lines", c)
+		}
+		if told != 2 {
+			t.Errorf("the event told of %d pinned lines, want 2", told)
 		}
 		if world.VillageObjects["board"].CurrentState != "two" {
 			t.Errorf("board state = %q, want the 2-slip frame", world.VillageObjects["board"].CurrentState)

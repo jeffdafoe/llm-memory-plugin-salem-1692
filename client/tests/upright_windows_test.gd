@@ -3,7 +3,7 @@ extends SceneTree
 ## Headless harness for the windows a player opens on a phone or tablet held
 ## upright (LLM-1410): the character window keeps every button on the screen, with
 ## goods to buy too, and turns back to its desktop layout; the notice board
-## shows all its notices, and scrolls when they are too long for the screen.
+## shows all of each notice, with its buttons on the screen.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/upright_windows_test.gd
@@ -118,15 +118,19 @@ func _test_notice_board(screen: Vector2i) -> void:
         "The Tavern has fresh stew tonight, and Lewis Walker plays after dark.",
         "The fence by the common is down."]), null)
     await _settle()
-    _check("%s, notices: all of them show" % screen, board.body_label.size.y <= board.body_scroll.size.y + 0.5, true)
-    _check("%s, notices: the board on the screen" % screen, root.get_visible_rect().encloses(board.sheet.get_global_rect()), true)
-    _check("%s, notices: a finger's close button" % screen, board.close_button.size.x >= 44.0 and board.close_button.size.y >= 44.0, true)
-    board.update_for_object("board", "\n".join(range(60).map(func(i: int) -> String: return "Notice number %d." % i)), null)
+    for i in 3:
+        _check("%s, notice %d: all of it shows" % [screen, i], board.scrolls[i].get_child(0).size.y <= board.scrolls[i].size.y + 0.5, true)
+    _check("%s, notices: the window on the screen" % screen, root.get_visible_rect().encloses(board.sheet.get_global_rect()), true)
+    _check("%s, notices: every button on the screen" % screen, _buttons_off_screen(board), [])
+    for button in [board.close_button, board.before_button, board.next_button]:
+        _check("%s, notices: a finger's %s" % [screen, button.text], button.size.x >= 44.0 and button.size.y >= 44.0, true)
+    var tall: float = board.sheet.size.y
+    # As long as the engine lets them be, both lines.
+    board.update_for_object("board", "\n".join(["The road is out. ".repeat(15).left(240), "The town pays. ".repeat(16).left(240)]), null, 2)
     await _settle()
-    _check("%s, a full board: scrolls" % screen, board.body_label.size.y > board.body_scroll.size.y, true)
-    var tall: float = root.get_visible_rect().size.y
-    _check("%s, a full board: three quarters of the screen" % screen, absf(board.sheet.size.y - tall * 0.75) < 2.0, true)
+    _check("%s, the longest notice: on the screen" % screen, root.get_visible_rect().encloses(board.sheet.get_global_rect()), true)
+    _check("%s, the longest notice: a higher sheet" % screen, board.sheet.size.y > tall, true)
     board.update_for_object("board", "The well is mended.", null)
     await _settle()
-    _check("%s, one notice again: small again" % screen, board.sheet.size.y <= board.PANEL_MIN_HEIGHT + 1.0, true)
+    _check("%s, one short notice: small again" % screen, board.sheet.size.y < tall, true)
     board.free()

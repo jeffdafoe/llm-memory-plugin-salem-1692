@@ -19,7 +19,9 @@ const TESTS := [
     "_test_the_stamp_fits_every_button",
     "_test_the_art_is_asked_for_once",
     "_test_the_art_reaches_every_window",
+    "_test_a_press_beside_it",
     "_test_escape_stays_in_the_window",
+    "_test_under_another_window",
     "_test_the_keyboard_comes_back",
     "_test_on_every_screen",
     "_test_the_sheet_gets_smaller_again",
@@ -82,6 +84,8 @@ func _windows(art := func(_path: String) -> Texture2D: return null) -> Dictionar
     attention.attention.known = true
     attention.add_child(attention.attention)
     out["attention"] = [attention, attention.open]
+    var board: CanvasLayer = load("res://scripts/notice_panel.gd").new()
+    out["notices"] = [board, func(): board.show_for_object("board", "Notice Board", "The well is mended.\nA cow has strayed.", null)]
     for name in out:
         out[name][0].texture_hook = art
         root.add_child(out[name][0])
@@ -97,11 +101,22 @@ func _picture() -> ImageTexture:
     return ImageTexture.create_from_image(Image.create(120, 100, false, Image.FORMAT_RGBA8))
 
 
-func _escape(pressed := true) -> void:
+func _escape(pressed := true, held := false) -> void:
     var key := InputEventKey.new()
     key.keycode = KEY_ESCAPE
     key.pressed = pressed
+    key.echo = held
     root.push_input(key)
+
+
+func _click(at: Vector2) -> void:
+    for down in [true, false]:
+        var press := InputEventMouseButton.new()
+        press.button_index = MOUSE_BUTTON_LEFT
+        press.pressed = down
+        press.position = at
+        press.global_position = at
+        root.push_input(press)
 
 
 # --- the tests ---
@@ -224,6 +239,82 @@ func _test_the_art_reaches_every_window() -> void:
     _done()
 
 
+## The story stays: a finish or an omen cannot be read again.
+func _test_a_press_beside_it() -> void:
+    var was: Vector2i = root.size
+    root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+    root.size = Vector2i(1280, 720)
+    var windows := _windows()
+    for name in windows:
+        var window: CanvasLayer = windows[name][0]
+        var log := []
+        window.opened.connect(func(): log.append("opened"))
+        window.closed.connect(func(): log.append("closed"))
+        windows[name][1].call()
+        for i in 6:
+            await process_frame
+        _click(window.sheet.get_global_rect().position + Vector2(4, 40))
+        _check("%s: a press on it does not" % name, window.is_open(), true)
+        _click(window.sheet.get_global_rect().position - Vector2(10, 10))
+        if name == "story":
+            _check("%s: a press beside it does not close it" % name, [window.is_open(), log], [true, ["opened"]])
+        else:
+            _check("%s: a press beside it closes it" % name, [window.is_open(), log], [false, ["opened", "closed"]])
+        window.close()
+        _check("%s: closed once" % name, log.size(), 2)
+    _free(windows)
+    root.size = was
+    _done()
+
+
+## The Pay box is of a higher layer, the mending of the same one and later in the tree. Both
+## take Escape only after _input, so the notices under them have to leave it.
+func _test_under_another_window() -> void:
+    var windows := _windows()
+    var pay: CanvasLayer = load("res://scripts/pay_panel.gd").new()
+    pay.send_hook = func(_route, _body): pass
+    var mending: CanvasLayer = load("res://scripts/repair_panel.gd").new()
+    var over := {"the Pay box": [pay, pay.open],
+        "mending": [mending, func(): mending.show_offer({"object_id": "x", "site_kind": "road", "form": "fence", "steps": 3, "chest_can_pay": true})]}
+    var talk := LineEdit.new()
+    root.add_child(talk)
+    for other in over:
+        root.add_child(over[other][0])
+        over[other][0].add_to_group("modal_windows")
+    var board: CanvasLayer = windows["notices"][0]
+    for other in over:
+        windows["notices"][1].call()
+        over[other][1].call()
+        _escape()
+        _check("notices under %s: Escape closes the upper one" % other, [board.is_open(), over[other][0].is_open()], [true, false])
+        _escape(true, true)
+        _check("notices under %s: not by a key that is held down" % other, board.is_open(), true)
+        _escape(false)
+        _escape()
+        _check("notices under %s: then this one" % other, board.is_open(), false)
+        _escape(false)
+    pay.open()
+    pay._show_page(pay.Page.GIVE)
+    pay.give_for_field.grab_focus()
+    windows["notices"][1].call()
+    _check("notices: they leave the keyboard to the window above", pay.give_for_field.has_focus(), true)
+    board.close()
+    pay.close()
+    talk.grab_focus()
+    windows["notices"][1].call()
+    pay.open()
+    pay._show_page(pay.Page.GIVE)
+    pay.give_for_field.grab_focus()
+    board.close()
+    _check("notices closed under it: they do not take the keyboard for the talk box", pay.give_for_field.has_focus(), true)
+    pay.close()
+    talk.free()
+    for other in over:
+        over[other][0].free()
+    _free(windows)
+    _done()
+
+
 ## A stall's window under these closes on Escape too, and is not to get any part of the press.
 func _test_escape_stays_in_the_window() -> void:
     var windows := _windows()
@@ -262,7 +353,7 @@ func _test_the_keyboard_comes_back() -> void:
         field.grab_focus()
         windows[name][1].call()
         window.reset()
-        _check("%s: nor after a logout" % name, field.has_focus(), false)
+        _check("%s: nor after a logout" % name, [field.has_focus(), window.is_open()], [false, false])
     # The note opens under "For your attention", which then closes over it.
     field.grab_focus()
     windows["attention"][1].call()
@@ -303,6 +394,13 @@ func _test_on_every_screen() -> void:
                 if button.is_visible_in_tree() and not button.toggle_mode:
                     _check("%s, %s: on the sheet, and as high as a finger" % [what, button.text],
                         [window.sheet.get_global_rect().encloses(button.get_global_rect()), button.size.y >= finger], [true, true])
+            # Turned while it is open.
+            var turned := Vector2(screen[3].y, screen[3].x)
+            root.size = turned
+            for i in 6:
+                await process_frame
+            _check("%s, turned: on the screen" % what, [window.is_open(), Rect2(Vector2.ZERO, turned).encloses(window.sheet.get_global_rect())], [true, true])
+            root.size = screen[3]
             window.close()
         _free(windows)
     guard._touch_text = false

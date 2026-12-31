@@ -69,7 +69,7 @@ func seededWorld(t *testing.T) *sim.World {
 		// Noticeboard content for obj1 (ZBBS-HOME-291). AtState is engine-internal
 		// (stale-guard) and must NOT reach the wire.
 		world.NoticeboardContent = map[sim.VillageObjectID]*sim.NoticeboardContent{
-			"obj1": {Text: "Town meeting at dusk.", PostedAt: time.Date(2026, 5, 22, 18, 0, 0, 0, time.UTC), AtState: "lit"},
+			"obj1": {Text: "Town meeting at dusk.", PostedAt: time.Date(2026, 5, 22, 18, 0, 0, 0, time.UTC), Pinned: 2, AtState: "lit"},
 		}
 		// Reference state — read by the terrain/assets handlers directly off
 		// *sim.World (not the published snapshot). Set here so the post-Send
@@ -471,6 +471,9 @@ func TestHandleObjects(t *testing.T) {
 	}
 	if o.ContentPostedAt == nil || !o.ContentPostedAt.Equal(time.Date(2026, 5, 22, 18, 0, 0, 0, time.UTC)) {
 		t.Errorf("content_posted_at = %v, want 2026-05-22T18:00:00Z", o.ContentPostedAt)
+	}
+	if o.ContentPinned != 2 {
+		t.Errorf("content_pinned = %d, want 2", o.ContentPinned)
 	}
 	// seededWorld does not seed any Structure rows, so obj1 is a bare
 	// placement and has_interior=false. The matching "shared-identity"

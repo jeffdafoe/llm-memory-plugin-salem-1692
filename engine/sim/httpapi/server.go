@@ -1045,6 +1045,7 @@ func objectsFromSnapshot(s *sim.Snapshot, assets map[sim.AssetID]*sim.Asset) []O
 			dto.ContentText = nc.Text
 			postedAt := nc.PostedAt
 			dto.ContentPostedAt = &postedAt
+			dto.ContentPinned = nc.Pinned
 		}
 		dto.HasNote = sim.StructureHasUnreadNote(s.DoorNotes, sim.StructureID(id))
 		dto.Look = s.CanLook(id)

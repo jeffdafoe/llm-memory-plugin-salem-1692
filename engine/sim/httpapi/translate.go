@@ -225,6 +225,7 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			ID:              string(e.ObjectID),
 			ContentText:     e.Text,
 			ContentPostedAt: e.PostedAt,
+			ContentPinned:   e.Pinned,
 		}}, true
 	case *sim.VillageObjectMoved:
 		return WireFrame{Type: "object_moved", Data: objectMovedWireDTO{
@@ -1175,12 +1176,13 @@ type damageNewsChangedWireDTO struct {
 // content_text is the new line; content_posted_at is when it landed (RFC3339).
 // The client patches the object's content meta and refreshes an open content
 // modal in place instead of waiting for the next full objects fetch. The fields
-// mirror ObjectDTO.content_text / content_posted_at so the client reuses one
-// apply path. Additive — no contract_version bump.
+// mirror ObjectDTO.content_text / content_posted_at / content_pinned so the client
+// reuses one apply path. Additive — no contract_version bump.
 type noticeboardContentChangedWireDTO struct {
 	ID              string    `json:"id"`
 	ContentText     string    `json:"content_text"`
 	ContentPostedAt time.Time `json:"content_posted_at"`
+	ContentPinned   int       `json:"content_pinned"`
 }
 
 // doorNoteChangedWireDTO is the door_note_changed payload (LLM-19): whether

@@ -1,44 +1,40 @@
-extends "res://scripts/brown_window.gd"
+extends "res://scripts/parchment_window.gd"
 
-## Notice panel (ZBBS-112) — modal for reading the prose posted on a
-## village noticeboard. Shown after the PC walks up to a placement
-## tagged `noticeboard_content` whose `content_text` is populated.
+## The notices of a village board, to read (ZBBS-112, on parchment since LLM-1672). Comes up
+## after the player walked to a placement tagged `noticeboard_content` that has text on it.
 ##
-## Mounted as a CanvasLayer from main.gd. Opens via `show_for_object()`
-## with the noticeboard's display name and the cached content fields;
-## subscribes to world.object_content_changed so the rendered text
-## stays current if the crier rotates the board mid-read.
-##
-## Its frame is brown_window.gd. main.gd flips camera.modal_open while it's
-## visible so a click on the dim backdrop doesn't bleed into the click-to-walk
-## handler, and closes it on a subsequent /pc/move.
-##
-## Runtime dependencies:
-##   - parent main.gd that listens to opened/closed for camera modal coord
-##   - World node that emits object_content_changed so live edits propagate
+## The frame is parchment_window.gd. One notice is on the sheet at a time, with buttons to the
+## one before and the next (the arrow keys too). The sheet is as high as the longest one
+## needs, so that the buttons stay where they are. A ruling of the Magistrate ends with his
+## wax seal. The text stays current when the board changes while somebody reads
+## (world.object_content_changed).
 
-const PANEL_WIDTH := 420.0
-const PANEL_MIN_HEIGHT := 220.0
-const PANEL_MAX_HEIGHT_FRAC := 0.75 # cap at 75% of viewport so very long
-                                    # notices stay scrollable without
-                                    # filling the screen edge to edge
+const SEAL_PATH := "res://assets/ui/wax-seal.png"
+const BARE := "The board is bare."
+const RULING := " ruled on the matter concerning "
 
-# Public so main.gd / camera can ask "is the panel up right now?".
 var open_for_object_id: String = ""
-
-var posted_label: Label = null
-var body_scroll: ScrollContainer = null
-var body_label: RichTextLabel = null
-
-# Optional reference so the panel can keep itself in sync as the engine
-# broadcasts content edits while the player is reading. Wired by main.gd
-# at init via attach_world().
 var world: Node2D = null
+## The notices in the order of the board, one over the other, each in a scroll of its own
+## (scrolls, by its place). Only the one that is read shows.
+var notices: MarginContainer = null
+## The place of the one that is read.
+var at := 0
+var before_button: Button = null
+var next_button: Button = null
+var count_label: Label = null
+
+var _turn_row: HBoxContainer = null
+var _found: Array = []
+var _text := ""
+var _pinned := 0
+var _posted_at := ""
 
 
 func _ready() -> void:
-    gap = 8
-    pads = Vector4(16, 10, 16, 14)
+    wide = 520
+    var side := _px(44)
+    pads = Vector4(side, _px(16), side, _px(30))
     super()
 
 
@@ -48,58 +44,56 @@ func attach_world(world_ref: Node2D) -> void:
     if world == world_ref:
         return
     if world != null and world.has_signal("object_content_changed"):
-        if world.object_content_changed.is_connected(_on_world_content_changed):
-            world.object_content_changed.disconnect(_on_world_content_changed)
+        if world.object_content_changed.is_connected(update_for_object):
+            world.object_content_changed.disconnect(update_for_object)
     world = world_ref
     if world != null and world.has_signal("object_content_changed"):
-        world.object_content_changed.connect(_on_world_content_changed)
+        world.object_content_changed.connect(update_for_object)
 
 
 func _build_contents() -> void:
     _head()
-    posted_label = Label.new()
-    posted_label.add_theme_font_size_override("font_size", _px(13))
-    posted_label.add_theme_color_override("font_color", COLOR_DIM)
-    _column.add_child(posted_label)
-
-    body_scroll = ScrollContainer.new()
-    body_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-    _column.add_child(body_scroll)
-
-    body_label = RichTextLabel.new()
-    body_label.bbcode_enabled = false
-    body_label.fit_content = true
-    body_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    body_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    body_label.add_theme_font_size_override("normal_font_size", _px(17))
-    body_label.add_theme_color_override("default_color", COLOR_TEXT)
-    # A drag on the words scrolls them.
-    body_label.mouse_filter = Control.MOUSE_FILTER_PASS
-    body_scroll.add_child(body_label)
-    _fit_with(body_label)
+    when_label = _centred("", 16, COLOR_FADED, _italic)
+    _column.add_child(when_label)
+    _column.add_child(_ornament())
+    notices = MarginContainer.new()
+    notices.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    for side in ["top", "bottom"]:
+        notices.add_theme_constant_override("margin_" + side, _px(8))
+    _column.add_child(notices)
+    _turn_row = HBoxContainer.new()
+    before_button = _button(turn.bind(-1), "Previous")
+    _turn_row.add_child(before_button)
+    count_label = _centred("", 16, COLOR_FADED, _italic)
+    count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    count_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+    _turn_row.add_child(count_label)
+    next_button = _button(turn.bind(1), "Next")
+    _turn_row.add_child(next_button)
+    _column.add_child(_turn_row)
+    _fit_with(title_label)
 
 
-## Open the panel for a placement. content_text and content_posted_at
-## may be null when the board has been cleared between hand-off and
-## render — render the empty state instead of refusing to open, so the
-## walk-up doesn't feel like nothing happened.
-func show_for_object(object_id: String, display_name: String, content_text, content_posted_at) -> void:
+## Opens for a board. content_text and content_posted_at may be null: a board that was
+## cleared while the player walked to it is shown bare.
+func show_for_object(object_id: String, display_name: String, content_text, content_posted_at, pinned := 0) -> void:
     if object_id == "":
         return
     open_for_object_id = object_id
-    _set_title(display_name)
-    _set_content(content_text, content_posted_at)
+    title_label.text = display_name if display_name != "" else "Notice Board"
+    _found = []
+    at = 0
+    _set_content(content_text, content_posted_at, pinned)
+    scrolls[at].scroll_vertical = 0
     _come_up()
+    _fit()
 
 
-## Replace title + body in place. Called from the world subscription so
-## a crier flip during reading swaps the text live without forcing the
-## reader to dismiss + re-open.
-func update_for_object(object_id: String, content_text, content_posted_at) -> void:
+## The board changed. Only the one that is read matters.
+func update_for_object(object_id: String, content_text, content_posted_at, pinned := 0) -> void:
     if open_for_object_id == "" or object_id != open_for_object_id:
         return
-    _set_content(content_text, content_posted_at)
+    _set_content(content_text, content_posted_at, pinned)
 
 
 func close() -> void:
@@ -107,91 +101,126 @@ func close() -> void:
     super()
 
 
-func _set_title(display_name: String) -> void:
-    var t := display_name
-    if t == "":
-        t = "Noticeboard"
-    title_label.text = t
+func _set_content(content_text, content_posted_at, pinned: int) -> void:
+    _text = "" if content_text == null else str(content_text)
+    _posted_at = "" if content_posted_at == null else str(content_posted_at)
+    _pinned = pinned
+    var read = _found[at] if at < _found.size() else null
+    _found = notices_of(_text, _pinned)
+    # The reader stays on the same notice, where it is still up.
+    if at >= _found.size() or _found[at] != read:
+        at = _found.find(read) if read in _found else clampi(at, 0, maxi(_found.size() - 1, 0))
+    _refill()
 
 
-func _set_content(content_text, content_posted_at) -> void:
-    var rendered := "" if content_text == null else _render_notices(str(content_text))
-    if rendered == "":
-        body_label.text = "(The board is bare.)"
-        posted_label.text = ""
+func _refill() -> void:
+    var when := ago(_posted_at, clock.call(), bias.call()) if not _found.is_empty() else ""
+    when_label.text = "Posted " + when if when != "" else ""
+    when_label.visible = when != ""
+    if _redraw_notices():
+        for notice in _found if not _found.is_empty() else [[]]:
+            notices.add_child(_scroll(scrolls.size(), _notice(notice)))
+    _show_notice()
+
+
+func _redraw_notices() -> bool:
+    if _drawn.get(page) == _found:
+        return false
+    _drawn[page] = _found.duplicate(true)
+    scrolls = {}
+    for child in notices.get_children():
+        notices.remove_child(child)
+        child.queue_free()
+    return true
+
+
+func _notice(lines: Array) -> VBoxContainer:
+    var box := _rows()
+    box.alignment = BoxContainer.ALIGNMENT_CENTER
+    box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    box.add_theme_constant_override("separation", _px(8))
+    if lines.is_empty():
+        box.add_child(_sentence(BARE))
+        return box
+    box.add_child(_centred(lines[0], 22))
+    if lines.size() > 1:
+        box.add_child(_centred(lines[1], 19, COLOR_INK, _italic))
+    if RULING in lines[0]:
+        box.add_child(_sealed_rule())
+    return box
+
+
+## To the next notice (1) or the one before (-1).
+func turn(way: int) -> void:
+    if at + way < 0 or at + way >= _found.size():
         return
-    body_label.text = rendered
-    if content_posted_at != null and str(content_posted_at) != "":
-        posted_label.text = "Posted " + _format_posted_at(str(content_posted_at))
-    else:
-        posted_label.text = ""
+    at += way
+    scrolls[at].scroll_vertical = 0
+    _show_notice()
 
 
-## Render the board's stored content for display. Content arrives as N
-## newline-separated notice lines (ZBBS-HOME-456: one line per slip the board
-## sprite depicts). A single notice renders as plain text; multiple notices
-## render as bulleted postings separated by a blank line, so the board reads as
-## several pinned slips rather than one run-on paragraph.
-func _render_notices(content_text: String) -> String:
-    var notices: Array[String] = []
-    for ln in content_text.split("\n", false):
-        var t: String = ln.strip_edges()
-        if t != "":
-            notices.append(t)
-    if notices.is_empty():
-        return ""
-    if notices.size() == 1:
-        return notices[0]
-    var bulleted: Array[String] = []
-    for n in notices:
-        bulleted.append("• " + n)
-    return "\n\n".join(bulleted)
+func _show_notice() -> void:
+    # The others are clear and not hidden: hidden words are not laid out, and the sheet is
+    # as high as the longest notice. Nor may they take the touches or show a bar.
+    for i in scrolls:
+        var read: bool = i == at
+        scrolls[i].modulate.a = 1.0 if read else 0.0
+        scrolls[i].mouse_filter = Control.MOUSE_FILTER_STOP if read else Control.MOUSE_FILTER_IGNORE
+        scrolls[i].vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if read else ScrollContainer.SCROLL_MODE_SHOW_NEVER
+    _turn_row.visible = _found.size() > 1
+    before_button.disabled = at == 0
+    next_button.disabled = at >= _found.size() - 1
+    count_label.text = "%d of %d" % [at + 1, _found.size()]
 
 
-## Light-touch formatter — content_posted_at arrives as RFC3339 from the
-## server. Render the date + clock time portion in the player's locale,
-## falling back to the raw string on parse failure.
-func _format_posted_at(iso: String) -> String:
-    # RFC3339 looks like 2026-05-03T17:42:11Z. Drop the fractional second
-    # / timezone suffix, then split on T.
-    var s := iso
-    var z_idx := s.find("Z")
-    if z_idx > -1:
-        s = s.substr(0, z_idx)
-    var plus_idx := s.find("+")
-    if plus_idx > -1:
-        s = s.substr(0, plus_idx)
-    # Trim sub-second precision if present.
-    var dot_idx := s.find(".")
-    if dot_idx > -1:
-        s = s.substr(0, dot_idx)
-    var t_idx := s.find("T")
-    if t_idx == -1:
-        return iso
-    var date_part := s.substr(0, t_idx)
-    var time_part := s.substr(t_idx + 1, 5) # hh:mm
-    if date_part == "" or time_part == "":
-        return iso
-    return date_part + " " + time_part + " UTC"
+func _input(event: InputEvent) -> void:
+    super(event)
+    if visible and _takes_keys() and event is InputEventKey and event.pressed and event.keycode in [KEY_LEFT, KEY_RIGHT]:
+        get_viewport().set_input_as_handled()
+        turn(-1 if event.keycode == KEY_LEFT else 1)
 
 
-func _fit() -> void:
-    var room: float = get_viewport().get_visible_rect().size.x - 2.0 * SCREEN_MARGIN
-    sheet.custom_minimum_size = Vector2(minf(_px(int(PANEL_WIDTH)), room), PANEL_MIN_HEIGHT)
-    super()
+## The board's text as notices, each an Array of its one or two lines. The board has one line
+## for each slip in its picture. The first `pinned` lines are the town's own, and those go in
+## pairs: the matter, and what comes of it (TownNoticeLines in the engine).
+static func notices_of(text: String, pinned: int) -> Array:
+    var lines := []
+    for raw in text.split("\n", false):
+        if raw.strip_edges() != "":
+            lines.append(raw.strip_edges())
+    var found := []
+    var i := 0
+    while i < lines.size():
+        var take := 2 if i + 1 < mini(pinned, lines.size()) else 1
+        found.append(lines.slice(i, i + take))
+        i += take
+    return found
 
 
-## All the notices show, so a short one looks like a small placard; with the sheet
-## at PANEL_MAX_HEIGHT_FRAC of the screen they scroll.
+## The printer's rule with a wax seal for its diamond.
+func _sealed_rule() -> Control:
+    var seal: Texture2D = load(SEAL_PATH)
+    var rule := Control.new()
+    var k := _px(10) / 10.0
+    var side := seal.get_size() * k
+    rule.custom_minimum_size.y = side.y + 4.0 * k
+    rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    rule.draw.connect(func() -> void:
+        var c := rule.size / 2.0
+        for way in [-1.0, 1.0]:
+            rule.draw_line(c + Vector2(way * (side.x / 2.0 + 6.0 * k), 0), c + Vector2(way * 110.0 * k, 0), COLOR_RULE, k)
+        rule.draw_texture_rect(seal, Rect2((c - side / 2.0).round(), side), false))
+    return rule
+
+
 func _low_part() -> Control:
-    return body_scroll
+    return notices
 
 
+## As the longest notice needs, whichever one is read.
 func _low_part_height() -> float:
-    var rest: float = sheet.get_minimum_size().y - body_scroll.get_combined_minimum_size().y
-    var most: float = get_viewport().get_visible_rect().size.y * PANEL_MAX_HEIGHT_FRAC - rest
-    return minf(body_label.get_combined_minimum_size().y, most)
-
-
-func _on_world_content_changed(object_id: String, content_text, content_posted_at) -> void:
-    update_for_object(object_id, content_text, content_posted_at)
+    var most := 0.0
+    for i in scrolls:
+        most = maxf(most, scrolls[i].get_child(0).get_combined_minimum_size().y)
+    return most + 2.0 * _px(8)

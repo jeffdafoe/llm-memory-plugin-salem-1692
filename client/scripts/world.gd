@@ -3511,6 +3511,7 @@ func _place_object(data: Dictionary) -> void:
     # WS broadcasts update both fields in place.
     container.set_meta("content_text", data.get("content_text", null))
     container.set_meta("content_posted_at", data.get("content_posted_at", null))
+    container.set_meta("content_pinned", int(data.get("content_pinned", 0)))
     # Per-instance entry policy (ZBBS-101). 'none' / 'owner' / 'anyone'.
     # Drives the editor's structure detail dropdown and the PC click
     # handler's enter-vs-knock decision (server-side, this duplicates).
@@ -4867,9 +4868,10 @@ func spawn_structure_bubble(structure_id: String, text: String) -> void:
 ## `content_posted_at` (RFC3339) — all populated: the engine emits only on a
 ## successful post (empty-after-trim / stale / not-found emit nothing), so this
 ## path has no clear/null case. This signal re-emits those values as
-## (object_id, content_text, content_posted_at) for the notice panel, which
+## (object_id, content_text, content_posted_at, pinned) for the notice panel, which
 ## subscribes to keep an open panel live as the crier rotates the board mid-read.
-signal object_content_changed(object_id: String, content_text, content_posted_at)
+## `content_pinned` is how many leading lines are the town's own notices, two lines each.
+signal object_content_changed(object_id: String, content_text, content_posted_at, pinned: int)
 
 func apply_object_content_changed(data: Dictionary) -> void:
     var object_id: String = str(data.get("id", ""))
@@ -4880,7 +4882,9 @@ func apply_object_content_changed(data: Dictionary) -> void:
     var node: Node2D = placed_objects[object_id]
     node.set_meta("content_text", content_text)
     node.set_meta("content_posted_at", content_posted_at)
-    object_content_changed.emit(object_id, content_text, content_posted_at)
+    var pinned := int(data.get("content_pinned", 0))
+    node.set_meta("content_pinned", pinned)
+    object_content_changed.emit(object_id, content_text, content_posted_at, pinned)
 
 ## --- Road signs (LLM-1628) ---------------------------------------------------
 ## A signpost that leads to other villages carries what it says in its `sign` meta:
