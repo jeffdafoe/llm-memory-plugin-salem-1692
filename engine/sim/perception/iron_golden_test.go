@@ -77,7 +77,7 @@ func ironSmith(ironOnHand int) *sim.ActorSnapshot {
 		ScheduleStartMin:  &start,
 		ScheduleEndMin:    &end,
 		Coins:             20,
-		Inventory:         inv,
+		Goods:             sim.GoodsOf(inv),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "nail", Source: sim.RestockSourceProduce, Max: 20},
 			{Item: "iron", Source: sim.RestockSourceBuy, Max: 6},
@@ -98,7 +98,7 @@ func ironScenarioSnapshot(smith *sim.ActorSnapshot, vendorIron int) (*sim.Snapsh
 	now := 600 // 10:00 — on shift
 	josiah := distributorKeeper(sim.TilePos{X: -59, Y: -96}, "")
 	if vendorIron > 0 {
-		josiah.Inventory = map[sim.ItemKind]int{"iron": vendorIron}
+		josiah.Goods = sim.GoodsOf(map[sim.ItemKind]int{"iron": vendorIron})
 	}
 	vobjs, structs := distributorObjects()
 	vobjs[sim.VillageObjectID(forge)] = &sim.VillageObject{ID: sim.VillageObjectID(forge), Pos: sim.WorldPos{X: 640, Y: 640}}

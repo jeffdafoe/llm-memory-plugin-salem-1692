@@ -94,8 +94,8 @@ func TestTakeTownWood_TheShareAndMore(t *testing.T) {
 			if err != nil || second.ByRight || second.Bundles != 10 {
 				t.Fatalf("the second load: %+v, %v", second, err)
 			}
-			if got := woodOf(w, "ellis"); got != 21*aBundle || a.Inventory["firewood"] != 0 {
-				t.Errorf("at home %d bundles, in the pack %d", got/aBundle, a.Inventory["firewood"])
+			if got := woodOf(w, "ellis"); got != 21*aBundle || a.Goods.Count("firewood") != 0 {
+				t.Errorf("at home %d bundles, in the pack %d", got/aBundle, a.Goods.Count("firewood"))
 			}
 			if w.Environment.TownShare.SetAside != 5 || w.Environment.TownWood != 6 {
 				t.Errorf("%d and %d are left", w.Environment.TownShare.SetAside, w.Environment.TownWood)

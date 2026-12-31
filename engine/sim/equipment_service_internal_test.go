@@ -23,14 +23,12 @@ func equipmentCatalog() map[ItemKind]*ItemKindDef {
 func equipmentWorld(stones, use int) (*World, *Actor, *Actor) {
 	seller := &Actor{
 		ID: "lewis", DisplayName: "Lewis Walker", WorkStructureID: "workshop",
-		Inventory: map[ItemKind]int{},
 	}
 	if stones > 0 {
-		seller.Inventory[WhetstoneKind] = stones
+		seller.Goods.Set(WhetstoneKind, stones)
 	}
 	buyer := &Actor{
 		ID: "joseph", DisplayName: "Joseph Scott",
-		Inventory: map[ItemKind]int{},
 	}
 	w := &World{
 		ItemKinds: equipmentCatalog(),
@@ -138,7 +136,7 @@ func TestTransferOrderGoods_WrightServiceNeverHandsOver(t *testing.T) {
 	if got := w.VillageObjects["mill"].EquipmentUse; got != 150 {
 		t.Errorf("EquipmentUse = %d, want the untouched 150", got)
 	}
-	if got := seller.Inventory[WhetstoneKind]; got != 2 {
+	if got := seller.Goods.Count(WhetstoneKind); got != 2 {
 		t.Errorf("whetstones = %d, want the untouched 2", got)
 	}
 }
@@ -210,7 +208,7 @@ func TestPreflightWrightServiceEntry(t *testing.T) {
 	t.Run("a hired non-keeper at the workshop rejects", func(t *testing.T) {
 		// The keeper-authority half of ActorIsWright (code_review, LLM-648): a hand
 		// assigned to the workshop must not sell the wright's work.
-		hand := &Actor{ID: "hand", DisplayName: "Hired Hand", WorkStructureID: "workshop", Inventory: map[ItemKind]int{}}
+		hand := &Actor{ID: "hand", DisplayName: "Hired Hand", WorkStructureID: "workshop"}
 		w.Actors[hand.ID] = hand
 		entry := &PayLedgerEntry{ID: 7, ItemKind: "equipment_service", Qty: 1, BuyerID: buyer.ID}
 		if err := preflightWrightServiceEntry(w, buyer, hand, entry); err == nil || !strings.Contains(err.Error(), "wright") {

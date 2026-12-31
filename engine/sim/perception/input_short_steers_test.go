@@ -26,7 +26,7 @@ func TestMissingProduceInputs(t *testing.T) {
 	if got := missingProduceInputs(snap, smith, "no-such-good"); got != nil {
 		t.Errorf("unknown recipe: got %v, want nil", got)
 	}
-	smith.Inventory["water"] = 1
+	smith.Goods.Set("water", 1)
 	if got := missingProduceInputs(snap, smith, "nail"); got != nil {
 		t.Errorf("one batch of water on hand: got %v, want nil", got)
 	}
@@ -61,7 +61,7 @@ func TestBuildStallRepair_NailInputShortArms(t *testing.T) {
 				sim.RestockEntry{Item: "water", Source: sim.RestockSourceForage, Max: 12})
 		}
 		snap, smithID := wornForgeSnapshot(smith, 91)
-		snap.Actors["josiah"].Inventory["water"] = sellerWater
+		snap.Actors["josiah"].Goods.Set("water", sellerWater)
 		if forage == forageSpring {
 			addOwnedSpring(snap, smith, smithID)
 		}
@@ -205,7 +205,7 @@ func TestBuildPendingOrderViews_AwaitingMake_MissingInputs(t *testing.T) {
 		t.Errorf("MissingInputs = %v, want [Water]", got)
 	}
 	// Once he holds the water the make is possible: nothing to name.
-	snap.Actors[smithID].Inventory["water"] = 5
+	snap.Actors[smithID].Goods.Set("water", 5)
 	fromMe, _ = buildPendingOrderViews(snap, smithID)
 	if got := fromMe[0].MissingInputs; len(got) != 0 {
 		t.Errorf("water on hand: MissingInputs = %v, want none", got)

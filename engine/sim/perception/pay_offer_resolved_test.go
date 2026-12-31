@@ -333,7 +333,7 @@ func TestBuildRecentlyResolvedOffersFromMe_SellerStockOnClose(t *testing.T) {
 	snap := resolvedSnap(now, map[sim.LedgerID]*sim.PayLedgerEntry{
 		880: resolvedEntry(880, "prudence", "elizabeth", "nail", 5, 1, sim.PayLedgerStateDeclined, false, resolved),
 	})
-	snap.Actors["elizabeth"].Inventory = map[sim.ItemKind]int{"nail": 1}
+	snap.Actors["elizabeth"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 1})
 	v := buildRecentlyResolvedOffersFromMe(snap, "prudence", snap.Actors["prudence"])
 	if len(v) != 1 || v[0].Accepted {
 		t.Fatalf("views = %+v, want one closed view", v)
@@ -346,7 +346,7 @@ func TestBuildRecentlyResolvedOffersFromMe_SellerStockOnClose(t *testing.T) {
 	snap = resolvedSnap(now, map[sim.LedgerID]*sim.PayLedgerEntry{
 		881: resolvedEntry(881, "prudence", "elizabeth", "nail", 5, 10, sim.PayLedgerStateAccepted, false, resolved),
 	})
-	snap.Actors["elizabeth"].Inventory = map[sim.ItemKind]int{"nail": 1}
+	snap.Actors["elizabeth"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 1})
 	v = buildRecentlyResolvedOffersFromMe(snap, "prudence", snap.Actors["prudence"])
 	if len(v) != 1 || !v[0].Accepted {
 		t.Fatalf("views = %+v, want one accepted view", v)
@@ -364,7 +364,7 @@ func TestBuildRecentlyResolvedOffersFromMe_SellerStockOnClose(t *testing.T) {
 	snap.ItemKinds = map[sim.ItemKind]*sim.ItemKindDef{
 		"nail": {Name: "nail", DisplayLabelSingular: "nail", DisplayLabelPlural: "nails"},
 	}
-	snap.Actors["elizabeth"].Inventory = map[sim.ItemKind]int{"milk": 3}
+	snap.Actors["elizabeth"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"milk": 3})
 	v = buildRecentlyResolvedOffersFromMe(snap, "prudence", snap.Actors["prudence"])
 	if len(v) != 1 || !v[0].SellerStocks || v[0].SellerStock != 0 || v[0].SellerStockNoun != "nails" {
 		t.Errorf("real good held at zero must name the shortfall (SellerStocks true, stock 0, noun 'nails'); got %+v", v)

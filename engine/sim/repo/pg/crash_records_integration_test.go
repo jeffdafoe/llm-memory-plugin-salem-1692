@@ -54,11 +54,11 @@ func newCrashVillage(t *testing.T) *crashVillage {
 	w.Structures = map[sim.StructureID]*sim.Structure{crashTavern: {ID: crashTavern, DisplayName: "Tavern"}}
 	w.Actors = map[sim.ActorID]*sim.Actor{
 		crashPlayer: {ID: crashPlayer, DisplayName: "Jefferey", LoginUsername: "jeff", Kind: sim.KindPC, State: sim.StateIdle,
-			Coins: 20, Inventory: map[sim.ItemKind]int{}, InsideStructureID: crashTavern},
+			Coins: 20, InsideStructureID: crashTavern},
 		crashKeeper: {ID: crashKeeper, DisplayName: "Hannah Boggs", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle,
-			Coins: 20, Inventory: map[sim.ItemKind]int{"stew": 5}, InsideStructureID: crashTavern},
+			Coins: 20, Goods: sim.GoodsOf(map[sim.ItemKind]int{"stew": 5}), InsideStructureID: crashTavern},
 		crashGuest: {ID: crashGuest, DisplayName: "Lewis Walker", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateLaboring,
-			Coins: 20, Inventory: map[sim.ItemKind]int{}, InsideStructureID: crashTavern},
+			Coins: 20, InsideStructureID: crashTavern},
 	}
 	// A job that ends, and a paid order that runs out, in one hour.
 	started, ends := v.now.Add(-time.Hour), v.now.Add(time.Hour)

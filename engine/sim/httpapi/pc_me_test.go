@@ -38,9 +38,9 @@ func pcMeWorld(t *testing.T, insideRoomID sim.RoomID) *sim.World {
 			Pos: sim.TilePos{X: 10, Y: 10}, Coins: 42,
 			InsideStructureID: "inn", InsideRoomID: insideRoomID,
 			HomeStructureID: "cottage", CurrentHuddleID: "h1",
-			SpriteID:  "sprite-1",
-			Needs:     map[sim.NeedKey]int{"hunger": 5, "thirst": 3},
-			Inventory: map[sim.ItemKind]int{"bread": 2, "ale": 1, "mystery": 1},
+			SpriteID: "sprite-1",
+			Needs:    map[sim.NeedKey]int{"hunger": 5, "thirst": 3},
+			Goods:    sim.GoodsOf(map[sim.ItemKind]int{"bread": 2, "ale": 1, "mystery": 1}),
 			DwellCredits: map[sim.DwellCreditKey]*sim.DwellCredit{
 				{ObjectID: "inn", Attribute: "hunger", Source: sim.DwellSourceObject}: {
 					ObjectID: "inn", Attribute: "hunger", Source: sim.DwellSourceObject,
@@ -945,7 +945,7 @@ func TestPCPackEntries_PitchedTent(t *testing.T) {
 	}
 	structures := map[sim.StructureID]*sim.Structure{"inn": {ID: "inn", DisplayName: "Inn"}, "tent": {ID: "tent", DisplayName: "Jefferey's Tent"}}
 
-	rows := pcPackEntries(sim.PackState{Inventory: map[sim.ItemKind]int{"bread": 2}}, "", nil, catalog, objects, structures, "pc", time.Now())
+	rows := pcPackEntries(sim.PackState{Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 2})}, "", nil, catalog, objects, structures, "pc", time.Now())
 	if len(rows) != 2 {
 		t.Fatalf("rows = %+v, want bread and the pitched tent", rows)
 	}
@@ -956,7 +956,7 @@ func TestPCPackEntries_PitchedTent(t *testing.T) {
 	if tent.Description != "A canvas tent." {
 		t.Errorf("pitched row description = %q, want the tent's catalog description (LLM-894)", tent.Description)
 	}
-	if rows := pcPackEntries(sim.PackState{Inventory: map[sim.ItemKind]int{sim.TentItemKind: 1}}, "", nil, catalog, map[sim.VillageObjectID]*sim.VillageObject{}, structures, "pc", time.Now()); len(rows) != 1 || rows[0].Actions[0] != sim.ItemActionPitch {
+	if rows := pcPackEntries(sim.PackState{Goods: sim.GoodsOf(map[sim.ItemKind]int{sim.TentItemKind: 1})}, "", nil, catalog, map[sim.VillageObjectID]*sim.VillageObject{}, structures, "pc", time.Now()); len(rows) != 1 || rows[0].Actions[0] != sim.ItemActionPitch {
 		t.Errorf("carried tent rows = %+v, want one row offering Pitch", rows)
 	}
 }

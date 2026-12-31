@@ -19,11 +19,11 @@ func TestBuildSatiation_DegenerateBuy_SuppressedWhenSubjectHoldsItem(t *testing.
 		Needs:           map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold},
 		CurrentHuddleID: hid,
 		Acquaintances:   map[string]sim.Acquaintance{"Lewis Walker": {}},
-		Inventory:       map[sim.ItemKind]int{"stew": 1}, // subject already holds stew
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"stew": 1}), // subject already holds stew
 	}
 	peer := &sim.ActorSnapshot{
 		DisplayName: "Lewis Walker", Role: "farmer",
-		Inventory: map[sim.ItemKind]int{"stew": 2},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"stew": 2}),
 	}
 	snap := &sim.Snapshot{
 		Actors:    map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj, "lewis": peer},
@@ -49,7 +49,7 @@ func TestBuildSatiation_DegenerateBuy_SuppressedWhenSubjectHoldsItem(t *testing.
 	// LLM-242 means-to-pay gate passes — a 0-coin, goods-less buyer is correctly
 	// suppressed for lack of any way to pay, but that is a DIFFERENT gate than the
 	// item-specific degenerate one under test here.
-	subj.Inventory = nil
+	subj.Goods = sim.Goods{}
 	subj.Coins = 5
 	v = buildSatiation(snap, "ezekiel", subj)
 	if v == nil || len(v.Needs) != 1 {

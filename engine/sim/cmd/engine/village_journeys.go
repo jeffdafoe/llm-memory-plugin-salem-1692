@@ -27,6 +27,10 @@ type journeyKeeper struct {
 	link  *villagelink.Link
 	// looks stores the look of a player who comes in. Nil without a database.
 	looks httpapi.SpriteWriter
+	// goods stores the goods of other villages in the catalog. Nil without a database.
+	goods interface {
+		LearnItemKinds(context.Context, []sim.ItemKindDef) error
+	}
 	// saveNow makes a checkpoint, like the periodic one.
 	saveNow func(context.Context) error
 	// wake has room for one value: "a save is wanted".
@@ -89,7 +93,7 @@ func (k *journeyKeeper) do(ctx context.Context, cmd sim.Command) {
 	}
 }
 
-// lookPatience is how long the database has to store a look. The leases wait for it.
+// lookPatience is how long the database has to store a look, or goods of another village. The leases wait for it.
 const lookPatience = 5 * time.Second
 
 // step runs one command, and returns the one that must follow it, or nil.
@@ -113,6 +117,19 @@ func (k *journeyKeeper) step(ctx context.Context, cmd sim.Command) *sim.Command 
 		default:
 		}
 	}
+	if learn := step.Learn; learn != nil {
+		stored := false
+		if k.goods != nil {
+			storing, cancel := context.WithTimeout(ctx, lookPatience)
+			err := k.goods.LearnItemKinds(storing, learn.Goods)
+			cancel()
+			if stored = err == nil; !stored {
+				log.Printf("engine: journeys: goods of another village are not stored: %v", err)
+			}
+		}
+		then := atItsTurn(func(now time.Time) sim.Command { return sim.GoodsLearned(*learn, stored, now) })
+		return &then
+	}
 	if step.Dress == nil {
 		return nil
 	}
@@ -129,11 +146,11 @@ func (k *journeyKeeper) step(ctx context.Context, cmd sim.Command) *sim.Command 
 	return &then
 }
 
-// idle reports whether the journeys have nothing to do: the village has no coordinator, and
-// nobody is between two villages. Then the world need not be asked every few seconds, in all the
+// idle reports whether the journeys have nothing to do: the village has no coordinator, nobody is
+// between two villages, and nothing from another one is kept for anybody. Then the world need not be asked every few seconds, in all the
 // villages that are alone.
 func idle(world *sim.World, link *villagelink.Link) bool {
-	return !link.InUse() && !world.AnybodyBetweenVillages()
+	return !link.InUse() && !world.AnybodyBetweenVillages() && !world.GoodsKept()
 }
 
 // lockOne is one.Lock that ends with ctx.

@@ -77,8 +77,8 @@ func placeFromJSON(t *testing.T, w *sim.World, raw string) (sim.PayWithItemResul
 // both are before the seller, with no warning about words the offer carries.
 func TestPayWithItem_LinesEndToEnd(t *testing.T) {
 	w := buildPayResponseWorld(t)
-	w.Actors["bob"].Inventory["ale"] = 3
-	w.Actors["bob"].Inventory["bread"] = 3
+	w.Actors["bob"].Goods.Set("ale", 3)
+	w.Actors["bob"].Goods.Set("bread", 3)
 	placed, text := placeFromJSON(t, w,
 		`{"seller":"Bob","lines":[{"item":"bread","qty":2},{"item":"ale","qty":1}],"amount":4,"consume_now":false,"say":"Two loaves and an ale for four."}`)
 	want := []sim.QuoteLine{{ItemKind: "bread", Qty: 2}, {ItemKind: "ale", Qty: 1}}
@@ -99,7 +99,7 @@ func TestPayWithItem_LinesEndToEnd(t *testing.T) {
 // TestPayWithItem_OneLineReadsAsOneGood: a list of one good is an ordinary offer.
 func TestPayWithItem_OneLineReadsAsOneGood(t *testing.T) {
 	w := buildPayResponseWorld(t)
-	w.Actors["bob"].Inventory["bread"] = 3
+	w.Actors["bob"].Goods.Set("bread", 3)
 	placed, text := placeFromJSON(t, w, `{"seller":"Bob","lines":[{"item":"bread","qty":1},{"item":"bread","qty":1}],"amount":4,"consume_now":false}`)
 	if e := w.PayLedger[placed.LedgerID]; e.ItemKind != "bread" || e.Qty != 2 || len(e.Lines) != 0 {
 		t.Errorf("entry = %+v, want 2 bread in the one-good fields", e)
@@ -155,7 +155,8 @@ func TestPayWithItem_ResultNamesGoodsInWords(t *testing.T) {
 func payWorldWithWords(t *testing.T) *sim.World {
 	t.Helper()
 	w := buildPayResponseWorld(t)
-	w.Actors["bob"].Inventory["bread"], w.Actors["bob"].Inventory["ale"] = 3, 3
+	w.Actors["bob"].Goods.Set("bread", 3)
+	w.Actors["bob"].Goods.Set("ale", 3)
 	kinds := maps.Clone(w.ItemKinds)
 	for kind, words := range map[sim.ItemKind][2]string{"bread": {"loaf of bread", "loaves of bread"}, "ale": {"tankard of ale", "tankards of ale"}} {
 		def := *kinds[kind]
@@ -189,8 +190,8 @@ func TestPayOfferKey_Lines(t *testing.T) {
 func TestPayOfferWarrants_CarryLines(t *testing.T) {
 	w := buildPayResponseWorld(t)
 	RegisterPayWithItemHandlers(w)
-	w.Actors["bob"].Inventory["ale"] = 3
-	w.Actors["bob"].Inventory["bread"] = 3
+	w.Actors["bob"].Goods.Set("ale", 3)
+	w.Actors["bob"].Goods.Set("bread", 3)
 	placed, _ := placeFromJSON(t, w, `{"seller":"Bob","lines":[{"item":"bread","qty":2},{"item":"ale","qty":1}],"amount":4,"consume_now":false}`)
 	want := w.PayLedger[placed.LedgerID].Lines
 	var offered, countered bool

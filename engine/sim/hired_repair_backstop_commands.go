@@ -224,7 +224,7 @@ func hiredRepairBackstopEligible(w *World, a *Actor, now time.Time) (*VillageObj
 	// A hired hand can't leave the job to shop, so only re-wake her when she can
 	// actually mend right now — enough nails in hand. (The one-shot stamp fires even
 	// nail-less, as the initial awareness nudge; the re-nag is stricter.)
-	if a.Inventory[NailItemKind] < w.Settings.StallNailsPerRepair {
+	if a.Goods.Count(NailItemKind) < w.Settings.StallNailsPerRepair {
 		return nil, false
 	}
 	return stall, true

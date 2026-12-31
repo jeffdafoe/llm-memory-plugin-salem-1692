@@ -20,6 +20,7 @@ const TESTS := [
     "_test_one_recipient_is_chosen",
     "_test_several_recipients_wait_for_a_pick",
     "_test_cap_and_counter",
+    "_test_the_keyboard_of_a_phone",
     "_test_pin_sends_and_waits",
     "_test_refusal_shows_and_allows_retry",
     "_test_refusal_line",
@@ -163,6 +164,25 @@ func _test_cap_and_counter() -> void:
     _check("full counter", p.counter_label.text, "200 / 200")
     _type(p, "   ")
     _check("only spaces: cannot pin", p.can_pin(), false)
+    p.free()
+    _done()
+
+
+## The phone's keyboard sets the whole text at once (text_set), and text_changed never
+## comes (LLM-1675).
+func _test_the_keyboard_of_a_phone() -> void:
+    var log: Array = []
+    var p := _panel(log)
+    p.open("ward-home", "Ward Residence", [{"id": "prudence", "name": "Prudence Ward"}])
+    p.note_edit.text = "Good morrow."
+    _check("counted", p.counter_label.text, "12 / 200")
+    _check("can pin", p.can_pin(), true)
+    p.show_error("Not now.")
+    p.note_edit.text = "y".repeat(p.MAX_CHARS + 25)
+    _check("cut to the cap", [p.note_edit.text.length(), p.counter_label.text], [p.MAX_CHARS, "200 / 200"])
+    _check("the last refusal is gone", p.error_label.visible, false)
+    p.note_edit.text = ""
+    _check("emptied: cannot pin", [p.counter_label.text, p.can_pin()], ["0 / 200", false])
     p.free()
     _done()
 

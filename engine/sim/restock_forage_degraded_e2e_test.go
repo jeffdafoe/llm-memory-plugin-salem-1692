@@ -63,8 +63,8 @@ func buildDegradedForagerWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"joseph": {
 			ID: "joseph", DisplayName: "Joseph Scott", Kind: sim.KindNPCStateful, LLMAgent: "joseph-agent",
-			Pos:       sim.TilePos{X: 0, Y: 0},
-			Inventory: map[sim.ItemKind]int{"berries": 0},
+			Pos:   sim.TilePos{X: 0, Y: 0},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"berries": 0}),
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 				{Item: "berries", Source: sim.RestockSourceForage, Max: 20},
 			}},

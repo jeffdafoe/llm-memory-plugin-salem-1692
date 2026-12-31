@@ -270,7 +270,7 @@ func buildPayResponseWorld(t *testing.T) *sim.World {
 		"bob": {
 			ID: "bob", DisplayName: "Bob", Kind: sim.KindNPCStateful,
 			State: sim.StateIdle, InsideStructureID: "tavern",
-			Inventory:     map[sim.ItemKind]int{"bread": 5},
+			Goods:         sim.GoodsOf(map[sim.ItemKind]int{"bread": 5}),
 			Acquaintances: map[string]sim.Acquaintance{"Alice": {}},
 			RecentActions: sim.NewRingBuffer[sim.Action](4),
 		},

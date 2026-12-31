@@ -73,7 +73,7 @@ func TestAGuestWithALongNameMakesAShortLine(t *testing.T) {
 	for what, in := range map[string]GuestArrival{
 		"name":    {Name: long, Mark: mark},
 		"login":   {Name: "John Ellis", Login: long, Mark: mark},
-		"good":    {Name: "John Ellis", Pack: []AwayGoods{{Kind: ItemKind(long), Qty: 1}}, Mark: mark},
+		"good":    {Name: "John Ellis", Pack: PackOf(Lot{Kind: ItemKind(long), Qty: 1}), Mark: mark},
 		"village": {Name: "John Ellis", Mark: GuestMark{VillageName: long}},
 	} {
 		if _, err := in.check(NewWorld(Repository{})); !errors.Is(err, ErrBadGuest) || len(err.Error()) > 500 {

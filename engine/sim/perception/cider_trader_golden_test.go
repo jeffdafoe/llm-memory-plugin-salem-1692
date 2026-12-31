@@ -51,7 +51,7 @@ func ciderTraderSnapshot(hasKeg bool, apples int) *sim.Snapshot {
 	now := 930
 	snap.LocalMinuteOfDay = &now
 	snap.PublishedAt = time.Date(2027, 1, 14, 20, 30, 0, 0, time.UTC)
-	snap.Actors["prudence"].Inventory["apples"] = 0
+	snap.Actors["prudence"].Goods.Set("apples", 0)
 	then := &sim.TradeErrand{Direction: sim.TradeDirectionSell, Good: "apples", Counterparty: ciderMillID, Keeper: ciderKeeperID, Peddler: true, ShipmentQty: apples}
 	if apples == 0 {
 		then = nil
@@ -59,20 +59,20 @@ func ciderTraderSnapshot(hasKeg bool, apples int) *sim.Snapshot {
 	trader := &sim.ActorSnapshot{
 		Kind: sim.KindNPCShared, DisplayName: "Asa Larkin the cider-buyer", State: sim.StateIdle,
 		Pos: farCorner, InsideStructureID: ciderMillID, CurrentHuddleID: "h1", Coins: 70,
-		Inventory: map[sim.ItemKind]int{"apples": apples}, Needs: map[sim.NeedKey]int{},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"apples": apples}), Needs: map[sim.NeedKey]int{},
 		VisitorState: &sim.VisitorState{
 			SpendBudget: 70, Archetype: "cider-buyer", Origin: "Ipswich", Disposition: "plainspoken", Phase: sim.VisitorPhaseMakingRounds,
 			Trade: &sim.TradeErrand{Direction: sim.TradeDirectionBuy, Good: sim.CiderKeg, Counterparty: ciderMillID, Keeper: ciderKeeperID, Then: then},
 		},
 	}
 	if apples == 0 {
-		delete(trader.Inventory, "apples")
+		trader.Goods.Set("apples", 0)
 	}
 	if hasKeg {
-		trader.Inventory[sim.CiderKeg] = 1
+		trader.Goods.Set(sim.CiderKeg, 1)
 		trader.Coins, trader.VisitorState.SpendBudget = 30, 30
 		trader.VisitorState.Trade = then
-		snap.Actors[ciderKeeperID].Inventory[sim.CiderKeg]--
+		snap.Actors[ciderKeeperID].Goods.Spend(sim.CiderKeg, 1)
 		snap.Actors[ciderKeeperID].Coins += 40
 	}
 	snap.Actors[ciderTraderID] = trader

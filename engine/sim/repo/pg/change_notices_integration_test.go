@@ -87,8 +87,8 @@ var noticeKindSamples = map[sim.NoticeKind]struct {
 		stored: `{"role":"buyer","driver_name":"Enos Garrick","seller_name":"Jotham Garrick","buyer_name":"Hannah Boggs","goods":"12 bundles of firewood","place":"the Inn","coins":6,"to_house":true}`,
 	},
 	sim.NoticeKindOrderBrought: {
-		data:   sim.OrderBroughtChange{Role: sim.OrderRoleSeller, MessengerName: "Lewis Walker", SellerName: "Ezekiel Crane", BuyerName: "John Ellis", Goods: "5 shovels"},
-		stored: `{"role":"seller","messenger_name":"Lewis Walker","seller_name":"Ezekiel Crane","buyer_name":"John Ellis","goods":"5 shovels"}`,
+		data:   sim.OrderBroughtChange{Role: sim.OrderRoleSeller, MessengerName: "Lewis Walker", SellerName: "Ezekiel Crane", BuyerName: "John Ellis", Goods: "5 shovels", Plural: true},
+		stored: `{"role":"seller","messenger_name":"Lewis Walker","seller_name":"Ezekiel Crane","buyer_name":"John Ellis","goods":"5 shovels","plural":true}`,
 	},
 	sim.NoticeKindSignGone: {
 		data:   sim.SignGoneChange{Road: "Beverly road"},
@@ -101,6 +101,10 @@ var noticeKindSamples = map[sim.NoticeKind]struct {
 	sim.NoticeKindJourneyFog: {
 		data:   sim.JourneyFogChange{Village: "Beverly", There: true},
 		stored: `{"village":"Beverly","there":true}`,
+	},
+	sim.NoticeKindGoodsKept: {
+		data:   sim.GoodsKeptChange{Village: "Beverly"},
+		stored: `{"village":"Beverly"}`,
 	},
 	sim.NoticeKindOperatorNews: {
 		data:   sim.NewOperatorNewsChange("Word has come from the selectmen: the town has raised your wage as constable."),
@@ -135,11 +139,11 @@ func newNoticeVillage(t *testing.T) *noticeVillage {
 	wake := v.now.Add(8 * time.Hour)
 	w.Actors = map[sim.ActorID]*sim.Actor{
 		noticeSleeper: {ID: noticeSleeper, DisplayName: "Prudence Ward", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName,
-			State: sim.StateSleeping, SleepingUntil: &wake, Inventory: map[sim.ItemKind]int{}},
+			State: sim.StateSleeping, SleepingUntil: &wake},
 		noticeAwake: {ID: noticeAwake, DisplayName: "John Ellis", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName,
-			State: sim.StateIdle, Coins: 30, Inventory: map[sim.ItemKind]int{}},
+			State: sim.StateIdle, Coins: 30},
 		noticeTraveler: {ID: noticeTraveler, DisplayName: "Silas Thorne", Kind: sim.KindNPCShared, LLMAgent: sim.VisitorAgentName,
-			State: sim.StateIdle, Inventory: map[sim.ItemKind]int{},
+			State: sim.StateIdle,
 			VisitorState: &sim.VisitorState{Archetype: "peddler", Origin: "Boston", Disposition: "weary",
 				ExpiresAt: v.now.Add(24 * time.Hour), Phase: sim.VisitorPhasePresent}},
 	}

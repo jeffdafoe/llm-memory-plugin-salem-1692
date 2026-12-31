@@ -28,7 +28,7 @@ func altitudeCatalog() map[sim.ItemKind]*sim.ItemKindDef {
 func TestGatherSatiation_DedupByStructure(t *testing.T) {
 	// Coins clear the LLM-222 means-to-pay gate; this test's focus is dedup-by-structure.
 	subj := &sim.ActorSnapshot{Coins: 10, Needs: map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold}}
-	keeper := &sim.ActorSnapshot{WorkStructureID: "tavern", Inventory: map[sim.ItemKind]int{"bread": 9, "stew": 4}}
+	keeper := &sim.ActorSnapshot{WorkStructureID: "tavern", Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 9, "stew": 4})}
 	snap := &sim.Snapshot{
 		Actors:     map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj, "john": keeper},
 		Structures: map[sim.StructureID]*sim.Structure{"tavern": {ID: "tavern", DisplayName: "The Tavern"}},
@@ -63,7 +63,7 @@ func TestGatherSatiation_NearestFirstAndCap(t *testing.T) {
 		sid := sim.StructureID(fmt.Sprintf("s%02d", i)) // s00 nearest … ascending distance
 		structures[sid] = &sim.Structure{ID: sid, DisplayName: fmt.Sprintf("Shop %02d", i)}
 		objects[sim.VillageObjectID(sid)] = &sim.VillageObject{Pos: sim.WorldPos{X: float64((i + 1) * 64), Y: 0}}
-		actors[sim.ActorID(fmt.Sprintf("k%02d", i))] = &sim.ActorSnapshot{WorkStructureID: sid, Inventory: map[sim.ItemKind]int{"bread": 5}}
+		actors[sim.ActorID(fmt.Sprintf("k%02d", i))] = &sim.ActorSnapshot{WorkStructureID: sid, Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 5})}
 	}
 	snap := &sim.Snapshot{Actors: actors, Structures: structures, VillageObjects: objects, ItemKinds: altitudeCatalog()}
 
@@ -93,7 +93,7 @@ func TestGatherSatiation_ExcludesOwnWorkplace(t *testing.T) {
 		WorkStructureID: "general_store",
 	}
 	// A co-worker selling food at the buyer's own store.
-	coworker := &sim.ActorSnapshot{WorkStructureID: "general_store", Inventory: map[sim.ItemKind]int{"bread": 9}}
+	coworker := &sim.ActorSnapshot{WorkStructureID: "general_store", Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 9})}
 	snap := &sim.Snapshot{
 		Actors:     map[sim.ActorID]*sim.ActorSnapshot{"josiah": subj, "clerk": coworker},
 		Structures: map[sim.StructureID]*sim.Structure{"general_store": {ID: "general_store", DisplayName: "General Store"}},
@@ -124,7 +124,7 @@ func TestGatherSatiation_OutOfStockPrefersInStockRepresentative(t *testing.T) {
 			{StructureID: "tavern", ItemKind: "stew", Condition: sim.ObservedOutOfStock}: now.Add(-time.Hour),
 		}),
 	}
-	keeper := &sim.ActorSnapshot{WorkStructureID: "tavern", Inventory: map[sim.ItemKind]int{"bread": 9, "stew": 4}}
+	keeper := &sim.ActorSnapshot{WorkStructureID: "tavern", Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 9, "stew": 4})}
 	snap := &sim.Snapshot{
 		PublishedAt: now,
 		Actors:      map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj, "john": keeper},
@@ -153,7 +153,7 @@ func TestRenderSatiation_OutOfStockAnnotation(t *testing.T) {
 			{StructureID: "farm", ItemKind: "bread", Condition: sim.ObservedOutOfStock}: now.Add(-time.Hour),
 		}),
 	}
-	keeper := &sim.ActorSnapshot{WorkStructureID: "farm", Inventory: map[sim.ItemKind]int{"bread": 9}}
+	keeper := &sim.ActorSnapshot{WorkStructureID: "farm", Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 9})}
 	snap := &sim.Snapshot{
 		PublishedAt: now,
 		Actors:      map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj, "moses": keeper},
@@ -315,11 +315,11 @@ func TestBuildSatiation_FreeSourceStandingOnFarm(t *testing.T) {
 func TestBuildSatiation_MildWithOwnFoodSuppressesDirectory(t *testing.T) {
 	build := func(hunger int) SatiationNeedView {
 		subj := &sim.ActorSnapshot{
-			Pos:       sim.WorldToTile(0, 0),
-			Needs:     map[sim.NeedKey]int{"hunger": hunger},
-			Inventory: map[sim.ItemKind]int{"bread": 2}, // personal (no RestockPolicy)
+			Pos:   sim.WorldToTile(0, 0),
+			Needs: map[sim.NeedKey]int{"hunger": hunger},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 2}), // personal (no RestockPolicy)
 		}
-		keeper := &sim.ActorSnapshot{WorkStructureID: "tavern", Inventory: map[sim.ItemKind]int{"stew": 9}}
+		keeper := &sim.ActorSnapshot{WorkStructureID: "tavern", Goods: sim.GoodsOf(map[sim.ItemKind]int{"stew": 9})}
 		snap := &sim.Snapshot{
 			Actors:     map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj, "john": keeper},
 			Structures: map[sim.StructureID]*sim.Structure{"tavern": {ID: "tavern", DisplayName: "The Tavern"}},

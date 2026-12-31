@@ -41,8 +41,8 @@ func stewRecipe(input sim.ItemKind, perBatch int) map[sim.ItemKind]*sim.ItemReci
 // exercising what they mean to.
 func makesStewBuying(input sim.ItemKind, cap, onHand int) *sim.ActorSnapshot {
 	return &sim.ActorSnapshot{
-		Coins:     50,
-		Inventory: map[sim.ItemKind]int{input: onHand},
+		Coins: 50,
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{input: onHand}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "stew", Source: sim.RestockSourceProduce, Max: 60},
 			{Item: input, Source: sim.RestockSourceBuy, Max: cap},
@@ -76,7 +76,7 @@ func addSnapSupplier(snap *sim.Snapshot, item sim.ItemKind) {
 		DisplayName:     "Supplier of " + string(item),
 		State:           sim.StateIdle,
 		WorkStructureID: sid,
-		Inventory:       map[sim.ItemKind]int{item: 20},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{item: 20}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: item, Source: sim.RestockSourceProduce, Max: 40},
 		}},
@@ -179,7 +179,7 @@ func durableToolSnap(subj *sim.ActorSnapshot) *sim.Snapshot {
 // it backs 5 executions × 30 stew, and the line phrases wear, not stock burn.
 func TestBuildProductionInputs_DurableToolWearRunway(t *testing.T) {
 	subj := makesStewBuying("skillet", 2, 1)
-	subj.ToolWear = map[sim.ItemKind]int{"skillet": 5}
+	subj.Goods = subj.Goods.WithWear(map[sim.ItemKind]int{"skillet": 5})
 	snap := durableToolSnap(subj)
 
 	v := buildProductionInputs(snap, "john", subj)
@@ -261,7 +261,7 @@ func TestBuildProductionInputs_FullStockNil(t *testing.T) {
 // buy-restock concern, so the producer cue stays silent on it.
 func TestBuildProductionInputs_SelfProducedInputIgnored(t *testing.T) {
 	subj := &sim.ActorSnapshot{
-		Inventory: map[sim.ItemKind]int{"skillet": 0},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"skillet": 0}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "stew", Source: sim.RestockSourceProduce, Max: 60},
 			{Item: "skillet", Source: sim.RestockSourceProduce, Max: 5}, // makes its own — not bought
@@ -279,8 +279,8 @@ func TestBuildProductionInputs_SelfProducedInputIgnored(t *testing.T) {
 // derived-demand path (LLM-260) gives the unsourced input its buy cap.
 func TestBuildProductionInputs_BoughtButNotConsumedIgnored(t *testing.T) {
 	subj := &sim.ActorSnapshot{
-		Coins:     50, // means to pay — see makesStewBuying
-		Inventory: map[sim.ItemKind]int{"skillet": 0},
+		Coins: 50, // means to pay — see makesStewBuying
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"skillet": 0}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "stew", Source: sim.RestockSourceProduce, Max: 60},
 			{Item: "skillet", Source: sim.RestockSourceBuy, Max: 2},
@@ -355,8 +355,8 @@ func milkRecipeBoostedBySage() map[sim.ItemKind]*sim.ItemRecipe {
 // `onHand` sage.
 func makesMilkBuyingSage(cap, onHand int) *sim.ActorSnapshot {
 	return &sim.ActorSnapshot{
-		Coins:     50, // means to pay — see makesStewBuying
-		Inventory: map[sim.ItemKind]int{"sage": onHand},
+		Coins: 50, // means to pay — see makesStewBuying
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"sage": onHand}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "milk", Source: sim.RestockSourceProduce, Max: 30},
 			{Item: "sage", Source: sim.RestockSourceBuy, Max: cap},
@@ -423,7 +423,7 @@ func TestBuildProductionInputs_StockedBoosterNil(t *testing.T) {
 // surfaces — same self-supplied exclusion as required inputs.
 func TestBuildProductionInputs_SelfForagedBoosterIgnored(t *testing.T) {
 	subj := &sim.ActorSnapshot{
-		Inventory: map[sim.ItemKind]int{"sage": 0},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"sage": 0}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "milk", Source: sim.RestockSourceProduce, Max: 30},
 			{Item: "sage", Source: sim.RestockSourceForage, Max: 5}, // forages her own — not bought

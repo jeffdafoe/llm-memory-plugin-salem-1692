@@ -29,7 +29,7 @@ func TestConsume_FailureMessages(t *testing.T) {
 			},
 		},
 		Actors: map[ActorID]*Actor{
-			"ezekiel": {ID: "ezekiel", Inventory: map[ItemKind]int{"skillet": 1}},
+			"ezekiel": {ID: "ezekiel", Goods: GoodsOf(map[ItemKind]int{"skillet": 1})},
 		},
 	}
 	at := time.Now().UTC()
@@ -77,7 +77,7 @@ func TestConsume_InedibleNamesRecipeUse(t *testing.T) {
 			"stew": {OutputItem: "stew", Inputs: []RecipeInput{{Item: "meat", Qty: 10}}},
 		},
 		Actors: map[ActorID]*Actor{
-			"josiah": {ID: "josiah", Inventory: map[ItemKind]int{"meat": 7, "horseshoe": 2}},
+			"josiah": {ID: "josiah", Goods: GoodsOf(map[ItemKind]int{"meat": 7, "horseshoe": 2})},
 		},
 	}
 	at := time.Now().UTC()

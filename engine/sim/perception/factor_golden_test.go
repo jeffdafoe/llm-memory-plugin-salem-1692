@@ -74,7 +74,7 @@ func customerViewsFactorAtTheStoreScenario() (*sim.Snapshot, sim.ActorID, []sim.
 		InsideStructureID: "general_store",
 		CurrentHuddleID:   "h1",
 		Coins:             14,
-		Inventory:         map[sim.ItemKind]int{"thread": 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"thread": 2}),
 		Needs:             map[sim.NeedKey]int{},
 	}
 	snap.Huddles["h1"].Members[anneID] = struct{}{}
@@ -87,8 +87,8 @@ func customerViewsFactorAtTheStoreScenario() (*sim.Snapshot, sim.ActorID, []sim.
 func distributorViewsFactorHoldingHisOwnGoodsScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, josiahID, warrants := distributorViewsFactorScenario()
 	factor := snap.Actors["vstr-0000fac0"]
-	factor.Inventory["wheat"] = 5
-	factor.Inventory["cheese"] = 2
+	factor.Goods.Set("wheat", 5)
+	factor.Goods.Set("cheese", 2)
 	factor.VisitorState.ReceivedFrom = map[sim.ActorID]map[sim.ItemKind]int{
 		josiahID: {"wheat": 5, "cheese": 2},
 	}
@@ -105,7 +105,7 @@ func factorActor(pos sim.TilePos, inside sim.StructureID, huddle sim.HuddleID) *
 		InsideStructureID: inside,
 		CurrentHuddleID:   huddle,
 		Coins:             180,
-		Inventory:         map[sim.ItemKind]int{"coat": 3, "cloak": 3, "silver_locket": 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"coat": 3, "cloak": 3, "silver_locket": 2}),
 		Needs:             map[sim.NeedKey]int{},
 		VisitorState: &sim.VisitorState{
 			// LLM-644: budget = purse, as at spawn.

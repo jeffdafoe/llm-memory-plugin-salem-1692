@@ -28,11 +28,11 @@ func constableCarriesSaltHeBought() (*sim.Snapshot, sim.ActorID, []sim.WarrantMe
 		"waistcoat": {Name: "waistcoat", DisplayLabel: "Waistcoat", DisplayLabelSingular: "waistcoat", DisplayLabelPlural: "waistcoats", WearMinutes: 600},
 	}
 	a := snap.Actors[gideon]
-	a.Inventory = map[sim.ItemKind]int{"salt": 1, "waistcoat": 1}
-	a.BoughtFrom = map[sim.ItemKind]sim.Purchase{
+	a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"salt": 1, "waistcoat": 1})
+	a.Goods = a.Goods.WithBought(map[sim.ItemKind]sim.Purchase{
 		"salt":      {Seller: "Prudence Ward", At: snap.PublishedAt.Add(-4*24*time.Hour - 6*time.Hour)},
 		"waistcoat": {Seller: "Josiah Thorne", At: snap.PublishedAt.Add(-20 * 24 * time.Hour)},
-	}
+	})
 	return snap, gideon, warrants
 }
 
@@ -53,12 +53,17 @@ func TestPackLine_NamesTheSellerOnlyWhenItMay(t *testing.T) {
 		want   string
 	}{
 		"bought": {func(*sim.ActorSnapshot, *sim.Snapshot) {}, "sack of salt (x1" + named + ")"},
-		"several, of one seller": {func(a *sim.ActorSnapshot, _ *sim.Snapshot) { a.Inventory["salt"] = 3 },
+		"several, of one seller": {func(a *sim.ActorSnapshot, _ *sim.Snapshot) {
+			a.Goods = a.Goods.With(sim.GoodsOf(map[sim.ItemKind]int{"salt": 2}))
+		},
 			"sacks of salt (x3" + named + ")"},
 		"bought at two times": {func(a *sim.ActorSnapshot, _ *sim.Snapshot) {
-			a.Inventory["salt"], a.BoughtFrom["salt"] = 2, sim.Purchase{Seller: "Prudence Ward"}
+			a.Goods.Set("salt", 2)
+			a.Goods = a.Goods.WithBought(map[sim.ItemKind]sim.Purchase{"salt": {Seller: "Prudence Ward"}})
 		}, "sacks of salt (x2, bought of Prudence Ward)"},
-		"no record: made, given, or of two sellers": {func(a *sim.ActorSnapshot, _ *sim.Snapshot) { delete(a.BoughtFrom, "salt") },
+		"no record: made, given, or of two sellers": {func(a *sim.ActorSnapshot, _ *sim.Snapshot) {
+			a.Goods = a.Goods.WithBought(map[sim.ItemKind]sim.Purchase{"salt": {}})
+		},
 			"sack of salt (x1)"},
 		"shop stock": {func(a *sim.ActorSnapshot, _ *sim.Snapshot) {
 			a.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "salt", Source: sim.RestockSourceBuy, Max: 6}}}
@@ -67,7 +72,7 @@ func TestPackLine_NamesTheSellerOnlyWhenItMay(t *testing.T) {
 		"the seller has left the village": {func(_ *sim.ActorSnapshot, snap *sim.Snapshot) { delete(snap.Actors, "prudence") },
 			"sack of salt (x1" + named + ")"},
 		"a seller's name cannot open a section": {func(a *sim.ActorSnapshot, _ *sim.Snapshot) {
-			a.BoughtFrom["salt"] = sim.Purchase{Seller: "Asa\n## You", At: a.BoughtFrom["salt"].At}
+			a.Goods = a.Goods.WithBought(map[sim.ItemKind]sim.Purchase{"salt": {Seller: "Asa\n## You", At: a.Goods.Row("salt").Bought.At}})
 		}, "sack of salt (x1, bought of Asa ## You on Thursday)"},
 	} {
 		t.Run(name, func(t *testing.T) {

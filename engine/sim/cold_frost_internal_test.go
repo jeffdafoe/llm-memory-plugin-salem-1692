@@ -38,13 +38,13 @@ func frostTestWorld() (*World, *Actor, *VillageObject) {
 }
 
 func wearSoundCoat(a *Actor) {
-	a.Inventory = map[ItemKind]int{"coat": 1}
-	a.GarmentWear = nil
+	a.Goods = GoodsOf(map[ItemKind]int{"coat": 1})
+	a.Goods = GoodsOf(a.Goods.Counts())
 }
 
 func wearThreadbareCoat(a *Actor) {
-	a.Inventory = map[ItemKind]int{"coat": 1}
-	a.GarmentWear = map[ItemKind]int{"coat": 60} // 60 of 600, under the 20% line
+	a.Goods = GoodsOf(map[ItemKind]int{"coat": 1})
+	a.Goods = a.Goods.WithWear(map[ItemKind]int{"coat": 60}) // 60 of 600, under the 20% line
 }
 
 func TestColdRatePerMinuteX100_Frost(t *testing.T) {

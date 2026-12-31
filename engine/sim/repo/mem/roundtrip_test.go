@@ -30,7 +30,7 @@ func TestRoundTrip_ActorClonesBreakAliasing(t *testing.T) {
 			Kind:          sim.KindNPCStateful,
 			State:         sim.StateWalking,
 			Needs:         map[sim.NeedKey]int{"hunger": 5, "tiredness": 3},
-			Inventory:     map[sim.ItemKind]int{"bread": 2},
+			Goods:         sim.GoodsOf(map[sim.ItemKind]int{"bread": 2}),
 			Coins:         42,
 			LastTickedAt:  &now,
 			RecentActions: sim.NewRingBuffer[sim.Action](4),
@@ -84,7 +84,7 @@ func TestRoundTrip_ActorClonesBreakAliasing(t *testing.T) {
 
 	// Mutate the loaded entity, save, reload — value should be preserved.
 	loaded1["elizabeth"].Needs["hunger"] = 7
-	loaded1["elizabeth"].Inventory["ale"] = 1
+	loaded1["elizabeth"].Goods.Set("ale", 1)
 	loaded1["elizabeth"].Coins = 50
 	loaded1["elizabeth"].DwellCredits[sim.DwellCreditKey{ObjectID: "oak-1", Attribute: "tiredness", Source: sim.DwellSourceObject}].DwellDelta = -5
 
@@ -104,7 +104,7 @@ func TestRoundTrip_ActorClonesBreakAliasing(t *testing.T) {
 	if got := loaded2["elizabeth"].Needs["hunger"]; got != 7 {
 		t.Errorf("Needs.hunger after save+reload = %d, want 7", got)
 	}
-	if got := loaded2["elizabeth"].Inventory["ale"]; got != 1 {
+	if got := loaded2["elizabeth"].Goods.Count("ale"); got != 1 {
 		t.Errorf("Inventory.ale after save+reload = %d, want 1", got)
 	}
 	if got := loaded2["elizabeth"].Coins; got != 50 {

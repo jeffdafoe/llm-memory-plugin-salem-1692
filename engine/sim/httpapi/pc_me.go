@@ -1076,8 +1076,8 @@ func formatCoins(n int) string {
 // Sorted by item kind for a deterministic response; always non-nil so it's []
 // not null.
 func pcInventoryEntries(st sim.PackState, tradeable map[sim.ItemKind]int, catalog map[sim.ItemKind]*sim.ItemKindDef, now time.Time) []pcInventoryEntry {
-	out := make([]pcInventoryEntry, 0, len(st.Inventory))
-	for kind, qty := range st.Inventory {
+	out := make([]pcInventoryEntry, 0, st.Goods.Len())
+	for kind, qty := range st.Goods.Kinds() {
 		e := pcInventoryEntry{ItemKind: string(kind), Quantity: qty, Tradeable: tradeable[kind], Actions: []string{}}
 		if def := catalog[kind]; def != nil {
 			e.DisplayLabel = def.DisplayLabel
@@ -1085,6 +1085,10 @@ func pcInventoryEntries(st sim.PackState, tradeable map[sim.ItemKind]int, catalo
 			e.Capabilities = def.Capabilities
 			e.Actions = sim.ItemActions(def, st, now)
 			e.Description = def.Description
+			if def.Learned() && def.HasCapability(sim.CapabilityMap) {
+				// No button, so the card says why (LLM-1646).
+				e.Description = "The whole of " + def.Origin.VillageName + " on one sheet. You can open it when you are there."
+			}
 		}
 		if kind == sim.HornLanternKind && st.LanternCandleLeft > 0 {
 			e.CandleLeftMinutes = int((st.LanternCandleLeft + time.Minute - 1) / time.Minute)
@@ -1121,14 +1125,10 @@ func pcDwellingAttributes(pc *sim.ActorSnapshot, now time.Time) []string {
 	return attrs
 }
 
-// The map of the village in the pack (LLM-1615). It is no good of the catalog: an admin
-// has it without carrying anything, so it cannot be sold, lost or taken on a journey. The
-// client opens it by itself and asks the routes of village_map.go, so sim.UseItem does not
-// know the action.
-const (
-	villageMapKind = "village_map"
-	itemActionOpen = "open"
-)
+// adminsMapKind is the row of an admin's map of the village (LLM-1615). It is no good of the
+// catalog: he has it without carrying anything, so it cannot be sold, lost or taken on a
+// journey. The map that players buy is the good sim.VillageMapKind.
+const adminsMapKind = "village_map"
 
 // adminsMapOf is the village's name for one of its admins, who always has a map of it, and
 // "" for anybody else. The same rule as publishedAdmin: a guest is no admin here.
@@ -1145,15 +1145,16 @@ func adminsMapOf(admin, guest bool, village string) string {
 // the Inn"), its one action Strike.
 //
 // mapOf is the village of which the PC has a map without carrying one, "" for no map
-// (adminsMapOf).
+// (adminsMapOf). An admin who has also bought one sees that one only: two rows with one name
+// would leave him to guess which of them he can sell. When it is sold, his own is there again.
 func pcPackEntries(st sim.PackState, mapOf string, tradeable map[sim.ItemKind]int, catalog map[sim.ItemKind]*sim.ItemKindDef,
 	objects map[sim.VillageObjectID]*sim.VillageObject, structures map[sim.StructureID]*sim.Structure, pcID sim.ActorID, now time.Time) []pcInventoryEntry {
 	out := pcInventoryEntries(st.WithCamp(objects, pcID), tradeable, catalog, now)
-	if mapOf != "" {
+	if mapOf != "" && !sim.CarriesOurMap(st.Goods, catalog) {
 		out = append(out, pcInventoryEntry{
-			ItemKind:     villageMapKind,
+			ItemKind:     adminsMapKind,
 			DisplayLabel: "Map of " + mapOf,
-			Actions:      []string{itemActionOpen},
+			Actions:      []string{sim.ItemActionOpen},
 			Uncounted:    true,
 			Description:  "The whole village on one sheet: the houses, the roads and the water. Press a place on it to look there.",
 		})

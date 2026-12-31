@@ -59,7 +59,7 @@ func keeperRestockDropsSupplierSheSoldTo() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		ScheduleEndMin:    &end,
 		Coins:             30,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"firewood": 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"firewood": 2}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "firewood", Source: sim.RestockSourceBuy, Max: 12},
 		}},
@@ -76,7 +76,7 @@ func keeperRestockDropsSupplierSheSoldTo() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: store,
-		Inventory:       map[sim.ItemKind]int{"firewood": 30},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"firewood": 30}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "firewood", Source: sim.RestockSourceBuy, Max: 40},
 		}},
@@ -87,7 +87,7 @@ func keeperRestockDropsSupplierSheSoldTo() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: 320, Y: 284},
 		WorkStructureID: copse,
-		Inventory:       map[sim.ItemKind]int{"firewood": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"firewood": 40}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "firewood", Source: sim.RestockSourceForage, Max: 40},
 		}},
@@ -164,7 +164,7 @@ func TestGoldensRestockNeverTargetsSupplierSoldTo(t *testing.T) {
 						if peer == nil || peer.WorkStructureID != v.StructureID {
 							continue
 						}
-						if peerRememberedSoldTo(snap, actorSnap, peerID, e.Item) {
+						if soldToBarsBuyBack(snap, actorSnap, peerID, e.Item) {
 							t.Errorf("scenario %q: restock names %s as a %s destination for %s, but they remember selling %s to its keeper %s",
 								sc.name, v.StructureLabel, e.Item, actorSnap.DisplayName, e.Item, peer.DisplayName)
 						}
@@ -280,7 +280,7 @@ func TestSoldToDropPrefersAKeeperSheNeverSoldTo(t *testing.T) {
 			State:           sim.StateIdle,
 			Pos:             sim.TilePos{X: 301, Y: 264},
 			WorkStructureID: store,
-			Inventory:       map[sim.ItemKind]int{"firewood": 30},
+			Goods:           sim.GoodsOf(map[sim.ItemKind]int{"firewood": 30}),
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 				{Item: "firewood", Source: sim.RestockSourceBuy, Max: 40},
 			}},

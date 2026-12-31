@@ -30,7 +30,7 @@ func carterWorld() *World {
 					{Item: "milk", Source: RestockSourceProduce, Max: 30},
 					{Item: "sage", Source: RestockSourceBuy, Max: 3},
 				}},
-				Inventory: map[ItemKind]int{"wheat": 25, "iron": 8, "milk": 2, "coat": 1, "firewood": 30, "sage": 3, "meat": 2},
+				Goods: GoodsOf(map[ItemKind]int{"wheat": 25, "iron": 8, "milk": 2, "coat": 1, "firewood": 30, "sage": 3, "meat": 2}),
 			},
 			"joseph": {
 				ID: "joseph", DisplayName: "Joseph Scott", Kind: KindNPCShared, State: StateIdle,
@@ -40,7 +40,7 @@ func carterWorld() *World {
 					{Item: "flour", Source: RestockSourceProduce, Max: 20},
 					{Item: "wheat", Source: RestockSourceBuy, Max: 50},
 				}},
-				Inventory: map[ItemKind]int{"wheat": 3, "flour": 10},
+				Goods: GoodsOf(map[ItemKind]int{"wheat": 3, "flour": 10}),
 			},
 			"ezekiel": {
 				ID: "ezekiel", DisplayName: "Ezekiel Crane", Kind: KindNPCStateful, State: StateIdle,
@@ -50,7 +50,7 @@ func carterWorld() *World {
 					{Item: "nail", Source: RestockSourceProduce, Max: 20},
 					{Item: "iron", Source: RestockSourceBuy, Max: 6},
 				}},
-				Inventory: map[ItemKind]int{"nail": 7},
+				Goods: GoodsOf(map[ItemKind]int{"nail": 7}),
 			},
 			"john": {
 				ID: "john", DisplayName: "John Ellis", Kind: KindNPCStateful, State: StateIdle,
@@ -60,7 +60,7 @@ func carterWorld() *World {
 					{Item: "stew", Source: RestockSourceProduce, Max: 30},
 					{Item: "meat", Source: RestockSourceBuy, Max: 12},
 				}},
-				Inventory: map[ItemKind]int{"water": 10, "ale": 40},
+				Goods: GoodsOf(map[ItemKind]int{"water": 10, "ale": 40}),
 			},
 			"josiah": {
 				ID: "josiah", DisplayName: "Josiah Thorne", Kind: KindNPCStateful, State: StateIdle,
@@ -69,7 +69,7 @@ func carterWorld() *World {
 				RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 					{Item: "cheese", Source: RestockSourceBuy, Max: 6},
 				}},
-				Inventory: map[ItemKind]int{"salt": 40},
+				Goods: GoodsOf(map[ItemKind]int{"salt": 40}),
 			},
 		},
 		VillageObjects: map[VillageObjectID]*VillageObject{
@@ -342,12 +342,12 @@ func TestSettleCarterBuyLegRejectsBadLeg(t *testing.T) {
 		w := carterWorld()
 		tr := &TradeErrand{Direction: TradeDirectionSell, Carter: true, Legs: []CarterLeg{bad}}
 		carter := &Actor{ID: "vstr-cart", DisplayName: "Asa Larkin the carter", Kind: KindNPCShared, State: StateIdle,
-			InsideStructureID: "farm", Coins: 63, Inventory: map[ItemKind]int{}, VisitorState: &VisitorState{Trade: tr, SpendBudget: 63}}
-		projectCarterLeg(tr, carter.Inventory)
+			InsideStructureID: "farm", Coins: 63, VisitorState: &VisitorState{Trade: tr, SpendBudget: 63}}
+		projectCarterLeg(tr, carter.Goods)
 		w.Actors[carter.ID] = carter
 		advanceCarter(w, carter, carterNow)
-		if carter.Inventory["wheat"] != 0 || w.Actors["liz"].Inventory["wheat"] != 25 || carter.Coins != 63 || w.Actors["liz"].Coins != 1 || len(w.ActionLog) != 0 {
-			t.Errorf("leg %+v moved something: carter %v/%d coin, liz %v/%d coin, log %d", bad, carter.Inventory, carter.Coins, w.Actors["liz"].Inventory, w.Actors["liz"].Coins, len(w.ActionLog))
+		if carter.Goods.Count("wheat") != 0 || w.Actors["liz"].Goods.Count("wheat") != 25 || carter.Coins != 63 || w.Actors["liz"].Coins != 1 || len(w.ActionLog) != 0 {
+			t.Errorf("leg %+v moved something: carter %v/%d coin, liz %v/%d coin, log %d", bad, carter.Goods.Counts(), carter.Coins, w.Actors["liz"].Goods.Counts(), w.Actors["liz"].Coins, len(w.ActionLog))
 		}
 	}
 }
@@ -361,14 +361,14 @@ func TestProjectCarterLegSkipsBadLegs(t *testing.T) {
 		{Good: "wheat", Qty: 25, Counterparty: "mill", Keeper: "joseph", Unit: 0},
 		{Buy: true, Good: "iron", Qty: 6, Counterparty: "farm", Keeper: "liz", Unit: 3},
 	}}
-	projectCarterLeg(tr, map[ItemKind]int{"wheat": 25})
+	projectCarterLeg(tr, GoodsOf(map[ItemKind]int{"wheat": 25}))
 	if !tr.Legs[0].Done || tr.Good != "iron" || tr.ShipmentQty != 0 || tr.Settled {
 		t.Errorf("after projection: legs=%+v good=%s shipment=%d settled=%v, want the zero-unit sell skipped and the iron buy current", tr.Legs, tr.Good, tr.ShipmentQty, tr.Settled)
 	}
 	tr = &TradeErrand{Direction: TradeDirectionSell, Carter: true, Legs: []CarterLeg{
 		{Good: "wheat", Qty: 0, Counterparty: "mill", Keeper: "joseph", Unit: 1},
 	}}
-	projectCarterLeg(tr, map[ItemKind]int{"wheat": 25})
+	projectCarterLeg(tr, GoodsOf(map[ItemKind]int{"wheat": 25}))
 	if !tr.Settled || tr.CarterLeg() != nil {
 		t.Errorf("a route of one bad leg: settled=%v leg=%+v, want settled with no leg", tr.Settled, tr.CarterLeg())
 	}
@@ -396,8 +396,8 @@ func TestCarterPartialSaleHoldsTheLeg(t *testing.T) {
 		t.Fatal(err)
 	}
 	advanceCarter(w, carter, carterNow)
-	if !tr.Legs[1].Done || carter.Inventory["wheat"] != 6 {
-		t.Errorf("after 19 of 25 taken: leg done=%v carter wheat=%d, want done (three quarters landed) with 6 left in the pack", tr.Legs[1].Done, carter.Inventory["wheat"])
+	if !tr.Legs[1].Done || carter.Goods.Count("wheat") != 6 {
+		t.Errorf("after 19 of 25 taken: leg done=%v carter wheat=%d, want done (three quarters landed) with 6 left in the pack", tr.Legs[1].Done, carter.Goods.Count("wheat"))
 	}
 }
 
@@ -406,8 +406,8 @@ func carterOnRoute(w *World) (*Actor, *TradeErrand) {
 	legs := planCarterRoute(w, 100, 4, false, carterNow)
 	tr := &TradeErrand{Direction: TradeDirectionSell, Carter: true, Legs: legs}
 	carter := &Actor{ID: "vstr-cart", DisplayName: "Asa Larkin the carter", Kind: KindNPCShared, State: StateIdle,
-		Coins: 63, Inventory: map[ItemKind]int{}, VisitorState: &VisitorState{Trade: tr, SpendBudget: 63}}
-	projectCarterLeg(tr, carter.Inventory)
+		Coins: 63, VisitorState: &VisitorState{Trade: tr, SpendBudget: 63}}
+	projectCarterLeg(tr, carter.Goods)
 	w.Actors[carter.ID] = carter
 	return carter, tr
 }
@@ -420,15 +420,15 @@ func TestAdvanceCarter(t *testing.T) {
 	}
 	// On the road: nothing settles.
 	advanceCarter(w, carter, carterNow)
-	if tr.Legs[0].Done || len(carter.Inventory) != 0 {
+	if tr.Legs[0].Done || carter.Goods.Len() != 0 {
 		t.Fatal("a buy leg settled before he arrived")
 	}
 	// At the farm with Elizabeth: the buy settles mechanically, at 1 a sheaf.
 	carter.InsideStructureID = "farm"
 	advanceCarter(w, carter, carterNow)
 	liz := w.Actors["liz"]
-	if !tr.Legs[0].Done || carter.Inventory["wheat"] != 25 || liz.Inventory["wheat"] != 0 {
-		t.Fatalf("buy leg: done=%v carter wheat=%d liz wheat=%d, want done/25/0", tr.Legs[0].Done, carter.Inventory["wheat"], liz.Inventory["wheat"])
+	if !tr.Legs[0].Done || carter.Goods.Count("wheat") != 25 || liz.Goods.Count("wheat") != 0 {
+		t.Fatalf("buy leg: done=%v carter wheat=%d liz wheat=%d, want done/25/0", tr.Legs[0].Done, carter.Goods.Count("wheat"), liz.Goods.Count("wheat"))
 	}
 	if carter.Coins != 38 || liz.Coins != 26 {
 		t.Errorf("coin: carter %d liz %d, want 38 / 26", carter.Coins, liz.Coins)
@@ -462,8 +462,8 @@ func TestAdvanceCarter(t *testing.T) {
 	// most of it and the route is done — the errand settles itself.
 	carter.InsideStructureID = "farm"
 	advanceCarter(w, carter, carterNow)
-	if carter.Inventory["iron"] != 6 || carter.Coins != 38-18 {
-		t.Fatalf("iron buy: carter iron=%d coin=%d, want 6 / 20", carter.Inventory["iron"], carter.Coins)
+	if carter.Goods.Count("iron") != 6 || carter.Coins != 38-18 {
+		t.Fatalf("iron buy: carter iron=%d coin=%d, want 6 / 20", carter.Goods.Count("iron"), carter.Coins)
 	}
 	carter.InsideStructureID = "smithy"
 	if err := transferItem(w, carter, w.Actors["ezekiel"], "iron", 5); err != nil {
@@ -473,8 +473,8 @@ func TestAdvanceCarter(t *testing.T) {
 	if !tr.Settled || tr.CarterLeg() != nil {
 		t.Errorf("route done: settled=%v leg=%+v, want settled with no leg", tr.Settled, tr.CarterLeg())
 	}
-	if carter.Inventory["iron"] != 1 {
-		t.Errorf("the unsold bar = %d, want 1 — it leaves with him", carter.Inventory["iron"])
+	if carter.Goods.Count("iron") != 1 {
+		t.Errorf("the unsold bar = %d, want 1 — it leaves with him", carter.Goods.Count("iron"))
 	}
 }
 
@@ -483,10 +483,10 @@ func TestSettleCarterBuyLegReadsTheShelfLive(t *testing.T) {
 	carter, tr := carterOnRoute(w)
 	carter.InsideStructureID = "farm"
 	// The residue moved since the route was planned: he buys what is there.
-	w.Actors["liz"].Inventory["wheat"] = 10
+	w.Actors["liz"].Goods.Set("wheat", 10)
 	advanceCarter(w, carter, carterNow)
-	if carter.Inventory["wheat"] != 10 || carter.Coins != 53 || tr.Legs[0].Qty != 10 {
-		t.Errorf("after a shrunken lot: wheat=%d coin=%d leg qty=%d, want 10 / 53 / 10", carter.Inventory["wheat"], carter.Coins, tr.Legs[0].Qty)
+	if carter.Goods.Count("wheat") != 10 || carter.Coins != 53 || tr.Legs[0].Qty != 10 {
+		t.Errorf("after a shrunken lot: wheat=%d coin=%d leg qty=%d, want 10 / 53 / 10", carter.Goods.Count("wheat"), carter.Coins, tr.Legs[0].Qty)
 	}
 	if tr.ShipmentQty != 10 {
 		t.Errorf("the sell leg's shipment = %d, want 10 — sized to what he holds", tr.ShipmentQty)
@@ -496,7 +496,7 @@ func TestSettleCarterBuyLegReadsTheShelfLive(t *testing.T) {
 	w = carterWorld()
 	carter, tr = carterOnRoute(w)
 	carter.InsideStructureID = "farm"
-	delete(w.Actors["liz"].Inventory, "wheat")
+	w.Actors["liz"].Goods.Set("wheat", 0)
 	advanceCarter(w, carter, carterNow)
 	if !tr.Legs[0].Done || !tr.Legs[1].Done || tr.Good != "iron" || len(w.ActionLog) != 0 {
 		t.Errorf("empty shelf: legs=%+v good=%s log=%d, want both wheat legs done, iron projected, nothing logged", tr.Legs, tr.Good, len(w.ActionLog))
@@ -508,7 +508,7 @@ func TestSettleCarterBuyLegReadsTheShelfLive(t *testing.T) {
 	w.Actors["liz"].InsideStructureID = ""
 	w.Actors["liz"].Pos = GridPoint{X: 500, Y: 500}
 	advanceCarter(w, carter, carterNow)
-	if tr.Legs[0].Done || carter.Inventory["wheat"] != 0 {
+	if tr.Legs[0].Done || carter.Goods.Count("wheat") != 0 {
 		t.Error("the holder away: the buy settled anyway")
 	}
 }
@@ -621,8 +621,8 @@ func TestSettleCarterBuyLegTellsTheHolder(t *testing.T) {
 		{Buy: true, Good: "iron", Qty: 6, Counterparty: "farm", Keeper: "liz", Unit: 3},
 	}}
 	carter = &Actor{ID: "vstr-cart", DisplayName: "Asa Larkin the carter", Kind: KindNPCShared, State: StateIdle,
-		InsideStructureID: "farm", Coins: 63, Inventory: map[ItemKind]int{}, VisitorState: &VisitorState{Trade: tr, SpendBudget: 63}}
-	projectCarterLeg(tr, carter.Inventory)
+		InsideStructureID: "farm", Coins: 63, VisitorState: &VisitorState{Trade: tr, SpendBudget: 63}}
+	projectCarterLeg(tr, carter.Goods)
 	w.Actors[carter.ID] = carter
 	advanceCarter(w, carter, carterNow)
 	advanceCarter(w, carter, carterNow)
@@ -640,7 +640,7 @@ func TestSettleCarterBuyLegTellsTheHolder(t *testing.T) {
 	w = carterWorld()
 	carter, _ = carterOnRoute(w)
 	carter.InsideStructureID = "farm"
-	delete(w.Actors["liz"].Inventory, "wheat")
+	w.Actors["liz"].Goods.Set("wheat", 0)
 	advanceCarter(w, carter, carterNow)
 	if len(w.Actors["liz"].Warrants) != 0 {
 		t.Errorf("an empty shelf stamped the holder: %+v", w.Actors["liz"].Warrants)
@@ -678,7 +678,7 @@ func TestSettleCarterBuyLegAndHerOtherOffers(t *testing.T) {
 			carter, tr := carterOnRoute(w)
 			carter.InsideStructureID = "farm"
 			liz := w.Actors["liz"]
-			liz.Inventory["wheat"] = tc.held
+			liz.Goods.Set("wheat", tc.held)
 			w.Scenes = map[SceneID]*Scene{"s1": {ID: "s1", QuoteIDs: []QuoteID{1}}}
 			w.Quotes = map[QuoteID]*SceneQuote{1: {ID: 1, SceneID: "s1", SellerID: "liz", TargetBuyer: tc.to, Lines: tc.lines, Amount: 40,
 				State: SceneQuoteStateActive, ExpiresAt: carterNow.Add(10 * time.Minute)}}
@@ -686,8 +686,8 @@ func TestSettleCarterBuyLegAndHerOtherOffers(t *testing.T) {
 			advanceCarter(w, carter, carterNow)
 			w.reconcileQuoteCoverage(carterNow)
 
-			if !tr.Legs[0].Done || carter.Inventory["wheat"] != 25 {
-				t.Fatalf("the carter holds %d wheat, want the 25 he came for", carter.Inventory["wheat"])
+			if !tr.Legs[0].Done || carter.Goods.Count("wheat") != 25 {
+				t.Fatalf("the carter holds %d wheat, want the 25 he came for", carter.Goods.Count("wheat"))
 			}
 			if got := w.Quotes[1].State; got != tc.want {
 				t.Errorf("her offer is %q, want %q", got, tc.want)
@@ -715,14 +715,14 @@ func TestSettleCarterBuyLegAndHerOtherOffers(t *testing.T) {
 // settled with him. Her public offer went with the first purchase.
 func TestTwoCartersInOnePass(t *testing.T) {
 	w := carterWorld()
-	w.Actors["liz"].Inventory["wheat"] = 10
+	w.Actors["liz"].Goods.Set("wheat", 10)
 	caller := func(id ActorID, qty int) *Actor {
 		tr := &TradeErrand{Direction: TradeDirectionSell, Carter: true, Legs: []CarterLeg{
 			{Buy: true, Good: "wheat", Qty: qty, Counterparty: "farm", Keeper: "liz", Unit: 1},
 		}}
 		a := &Actor{ID: id, DisplayName: string(id), Kind: KindNPCShared, State: StateIdle, InsideStructureID: "farm",
-			Coins: 50, Inventory: map[ItemKind]int{}, VisitorState: &VisitorState{Trade: tr, SpendBudget: 50}}
-		projectCarterLeg(tr, a.Inventory)
+			Coins: 50, VisitorState: &VisitorState{Trade: tr, SpendBudget: 50}}
+		projectCarterLeg(tr, a.Goods)
 		w.Actors[id] = a
 		return a
 	}
@@ -735,16 +735,16 @@ func TestTwoCartersInOnePass(t *testing.T) {
 	w.Quotes = map[QuoteID]*SceneQuote{1: offer(1, second.ID), 2: offer(2, "")}
 
 	advanceCarter(w, first, carterNow)
-	if q := w.Quotes[1]; first.Inventory["wheat"] != 4 || q.State != SceneQuoteStateActive || quoteStillCoverable(w, q) {
-		t.Fatalf("after the first purchase (%d wheat) her offer to the second is %q, want active and short", first.Inventory["wheat"], q.State)
+	if q := w.Quotes[1]; first.Goods.Count("wheat") != 4 || q.State != SceneQuoteStateActive || quoteStillCoverable(w, q) {
+		t.Fatalf("after the first purchase (%d wheat) her offer to the second is %q, want active and short", first.Goods.Count("wheat"), q.State)
 	}
 	if got := w.Quotes[2].State; got != SceneQuoteStateSoldOut {
 		t.Errorf("after the first purchase her public offer is %q, want sold_out", got)
 	}
 
 	advanceCarter(w, second, carterNow)
-	if second.Inventory["wheat"] != 3 {
-		t.Fatalf("the second carter holds %d wheat, want 3", second.Inventory["wheat"])
+	if second.Goods.Count("wheat") != 3 {
+		t.Fatalf("the second carter holds %d wheat, want 3", second.Goods.Count("wheat"))
 	}
 	if got := w.Quotes[1].State; got != SceneQuoteStateCarterSettled {
 		t.Errorf("after his own purchase her offer to him is %q, want carter_settled", got)
@@ -757,7 +757,7 @@ func TestCarterWhoBuysNothingClosesNoOffer(t *testing.T) {
 	w := carterWorld()
 	carter, _ := carterOnRoute(w)
 	carter.InsideStructureID = "farm"
-	delete(w.Actors["liz"].Inventory, "wheat")
+	w.Actors["liz"].Goods.Set("wheat", 0)
 	w.Scenes = map[SceneID]*Scene{"s1": {ID: "s1", QuoteIDs: []QuoteID{1}}}
 	w.Quotes = map[QuoteID]*SceneQuote{1: {ID: 1, SceneID: "s1", SellerID: "liz", Lines: []QuoteLine{{ItemKind: "wheat", Qty: 5}}, Amount: 40,
 		State: SceneQuoteStateActive, ExpiresAt: carterNow.Add(10 * time.Minute)}}
@@ -804,9 +804,9 @@ func TestCarterPersonaAndRoute(t *testing.T) {
 func TestPlanCarterRouteCallsOnEachBuyerOnce(t *testing.T) {
 	w := carterWorld()
 	// The iron sits on two shelves; the smith also lacks water for his nails.
-	w.Actors["liz"].Inventory["iron"] = 2
-	w.Actors["joseph"].Inventory["iron"] = 4
-	w.Actors["joseph"].Inventory["water"] = 30
+	w.Actors["liz"].Goods.Set("iron", 2)
+	w.Actors["joseph"].Goods.Set("iron", 4)
+	w.Actors["joseph"].Goods.Set("water", 30)
 	w.Recipes["water"] = &ItemRecipe{OutputItem: "water", OutputQty: 1, RateQty: 1, RatePerHours: 1, WholesalePrice: 1, RetailPrice: 1}
 	ez := w.Actors["ezekiel"]
 	ez.RestockPolicy.Restock = append(ez.RestockPolicy.Restock, RestockEntry{Item: "water", Source: RestockSourceBuy, Max: 10})
@@ -924,10 +924,10 @@ func TestAdvanceCarterThroughTwoSellsAtOneKeeper(t *testing.T) {
 		{Good: "wheat", Qty: 8, Counterparty: "smithy", Keeper: "ezekiel", Unit: 1},
 	}}
 	carter := &Actor{ID: "vstr-cart", DisplayName: "Asa Larkin the carter", Kind: KindNPCShared, State: StateIdle,
-		InsideStructureID: "smithy", Coins: 20, Inventory: map[ItemKind]int{"iron": 6, "wheat": 8},
+		InsideStructureID: "smithy", Coins: 20, Goods: GoodsOf(map[ItemKind]int{"iron": 6, "wheat": 8}),
 		VisitorState: &VisitorState{Trade: tr, SpendBudget: 20}}
 	w.Actors[carter.ID] = carter
-	projectCarterLeg(tr, carter.Inventory)
+	projectCarterLeg(tr, carter.Goods)
 	if tr.Good != "iron" || tr.ShipmentQty != 6 {
 		t.Fatalf("projection = %+v, want the iron sell", tr)
 	}
@@ -964,9 +964,9 @@ func TestSettleCarterBuyLeg_LeavesHisBedAndBoard(t *testing.T) {
 		carter.VisitorState.SpendBudget, carter.VisitorState.KeptForBoard = tc.purse, visitorBoardCoins
 		carter.InsideStructureID = "farm"
 		advanceCarter(w, carter, carterNow)
-		if !tr.Legs[0].Done || carter.Inventory["wheat"] != tc.wheat || carter.Coins != tc.purse-tc.wheat || carter.VisitorState.KeptForBoard != 20 {
+		if !tr.Legs[0].Done || carter.Goods.Count("wheat") != tc.wheat || carter.Coins != tc.purse-tc.wheat || carter.VisitorState.KeptForBoard != 20 {
 			t.Errorf("purse %d: done=%v, %d wheat, %d coins, %d kept; want the leg done with %d wheat and 20 kept",
-				tc.purse, tr.Legs[0].Done, carter.Inventory["wheat"], carter.Coins, carter.VisitorState.KeptForBoard, tc.wheat)
+				tc.purse, tr.Legs[0].Done, carter.Goods.Count("wheat"), carter.Coins, carter.VisitorState.KeptForBoard, tc.wheat)
 		}
 	}
 }

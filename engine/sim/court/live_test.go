@@ -378,7 +378,7 @@ func newCourtDayWith(t *testing.T, guest *sim.Actor, script ...answer) *courtDay
 	seeds.Structures.Seed(structures)
 	person := func(id sim.ActorID, name string, in sim.StructureID) *sim.Actor {
 		return &sim.Actor{ID: id, DisplayName: name, Kind: sim.KindNPCStateful, LLMAgent: string(id), State: sim.StateIdle, InsideStructureID: in, Coins: 20,
-			Inventory: map[sim.ItemKind]int{}, Attributes: map[string][]byte{}}
+			Attributes: map[string][]byte{}}
 	}
 	gideon := person("gideon", "Constable Gideon Marsh", meetingHouse)
 	gideon.Attributes[sim.AttrConstable] = nil

@@ -129,7 +129,7 @@ func replayOrder18215(t *testing.T, deposit int) {
 	}
 	if deposit == 0 {
 		snap := w.Published()
-		if her, his := snap.Actors[shovelBuyer].Inventory["shovel"], snap.Actors[shovelMaker].Inventory["shovel"]; her != 1 || his != 0 {
+		if her, his := snap.Actors[shovelBuyer].Goods.Count("shovel"), snap.Actors[shovelMaker].Goods.Count("shovel"); her != 1 || his != 0 {
 			t.Errorf("she has %d shovels and he %d, want 1 and 0", her, his)
 		}
 		got := prompt(shovelBuyer, made.Add(3*time.Minute))
@@ -170,7 +170,7 @@ func TestSendMessengerIsNamedOnlyWhenItCanBeSent(t *testing.T) {
 	}{
 		{"finished, she is away", nil, true},
 		{"not finished", func(s *sim.Snapshot) { s.Orders[shovelOrderID].GoodsReadyAt = nil }, false},
-		{"he used the shovel", func(s *sim.Snapshot) { s.Actors[shovelMaker].Inventory = nil }, false},
+		{"he used the shovel", func(s *sim.Snapshot) { s.Actors[shovelMaker].Goods = sim.Goods{} }, false},
 		{"money is due and she has had word", func(s *sim.Snapshot) { balanceDue(s); wordGiven(s) }, false},
 		{"it is paid, and she has had word", wordGiven, true}, // he can still have it taken to her
 		{"the messenger is out with it", func(s *sim.Snapshot) { s.Orders[shovelOrderID].ErrandOut = true }, false},
@@ -239,7 +239,7 @@ func TestSendMessengerInstructionFollowsTheRule(t *testing.T) {
 		o := *s.Orders[shovelOrderID]
 		o.ID, o.ConsumerIDs = 18216, []sim.ActorID{shovelBuyer}
 		s.Orders[o.ID] = &o
-		s.Actors[shovelMaker].Inventory["shovel"] = 2
+		s.Actors[shovelMaker].Goods.Set("shovel", 2)
 	}
 	for _, tc := range []struct {
 		name    string
@@ -249,7 +249,7 @@ func TestSendMessengerInstructionFollowsTheRule(t *testing.T) {
 		{"paid", nil, carries + "."},
 		{"money due", []func(*sim.Snapshot){balanceDue}, tells},
 		{"paid, for somebody else", []func(*sim.Snapshot){forOthers}, tells},
-		{"one of each", []func(*sim.Snapshot){forOthers, second}, carries + " if the order is paid for and for the buyer alone, and otherwise only brings word that it is ready."},
+		{"one of each", []func(*sim.Snapshot){forOthers, second}, carries + " if the order is paid for, for the buyer alone and no more than he can carry, and otherwise only brings word that it is ready."},
 	} {
 		if got := promptAt(finishedShovelSnap(tc.changes...), shovelMaker); !strings.Contains(got, tc.want) {
 			t.Errorf("%s: %q is missing:\n%s", tc.name, tc.want, got)

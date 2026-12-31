@@ -48,7 +48,7 @@ func buildCycleTestWorld(t *testing.T, restock []sim.RestockEntry, inv map[sim.I
 			Kind:              sim.KindNPCStateful,
 			InsideStructureID: "inn",
 			WorkStructureID:   "inn",
-			Inventory:         inv,
+			Goods:             sim.GoodsOf(inv),
 			RestockPolicy:     &sim.RestockPolicy{Restock: restock},
 		},
 	})

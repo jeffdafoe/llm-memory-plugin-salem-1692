@@ -86,7 +86,7 @@ const copresentStandoffDeclineThreshold = sim.SaleStandoffDeclineThreshold
 func classifyCoPresentBuy(snap *sim.Snapshot, buyer sim.ActorID, buyerSnap *sim.ActorSnapshot, seller sim.ActorID, kind sim.ItemKind) (int, copresentBuyBlock) {
 	stock, makes := 0, false
 	if s := snap.Actors[seller]; s != nil {
-		stock = sim.SpareQty(s.Inventory, sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, seller, s)), kind)
+		stock = sim.SpareQty(s.Goods, sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, seller, s)), kind)
 		makes = sim.CommissionableKind(snap.Recipes, snap.ItemKinds, s.RestockPolicy, kind)
 	}
 	switch {

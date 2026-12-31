@@ -43,7 +43,7 @@ func winsladeRows(t *testing.T, f *integrationFixture) (s string) {
 // They come in, a rerun changes nothing, two saves keep them, and the engine sees a
 // keeper with an agent of his own, his trade, his goods and a way to his work.
 func TestTheWinsladesMoveIn_Integration(t *testing.T) {
-	f := newFixture(t)
+	f := beforeThings(t, newFixture(t))
 	ctx := t.Context()
 	if n := buryingCount(t, f, `SELECT count(*) FROM actor`); n != 0 {
 		t.Fatalf("a village without the mill got %d people", n)
@@ -62,6 +62,7 @@ func TestTheWinsladesMoveIn_Integration(t *testing.T) {
 		t.Error("the rerun changed the village")
 	}
 
+	afterThings(t, f)
 	for range 2 {
 		w := loadBuryingWorld(ctx, t, f)
 		if err := SaveWorld(ctx, NewRepository(f.Pool), w.BuildCheckpointSnapshot()); err != nil {
@@ -97,8 +98,8 @@ func TestTheWinsladesMoveIn_Integration(t *testing.T) {
 	if p := reuben.RestockPolicy; p == nil || !p.ProducesOrForages("cider") || !p.ProducesOrForages(sim.CiderKeg) || len(p.BuyEntries()) != 1 {
 		t.Errorf("his trade is %+v", p)
 	}
-	if reuben.Inventory[sim.CiderKeg] != 30 || reuben.Inventory["apples"] != 40 {
-		t.Errorf("he has %v", reuben.Inventory)
+	if reuben.Goods.Count(sim.CiderKeg) != 30 || reuben.Goods.Count("apples") != 40 {
+		t.Errorf("he has %v", reuben.Goods.Counts())
 	}
 	mill := w.VillageObjects[ciderMansion]
 	if mill.OwnerActorID != reubenID || strings.Join(mill.Tags, " ") != "business cider-mill" {
@@ -131,7 +132,7 @@ func TestTheWinsladesRefuse_Integration(t *testing.T) {
 		{"a lodger", "down", `UPDATE actor SET home_structure_id = '` + winsladeCottage + `' WHERE id = '` + ciderWalker + `'`, "somebody else lives"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f := newFixture(t)
+			f := beforeThings(t, newFixture(t))
 			seedCiderVillage(t, f)
 			script := readMigrationsFile(t, winsladesUp)
 			if c.way == "down" {
@@ -157,7 +158,7 @@ func TestTheWinsladesRefuse_Integration(t *testing.T) {
 // A building's door is on its own ground. Somebody is inside while they stand on that
 // ground, so with a door outside it nobody ever gets in.
 func TestEveryDoorIsOnItsBuildingsGround_Integration(t *testing.T) {
-	f := newFixture(t)
+	f := beforeThings(t, newFixture(t))
 	// IS NOT TRUE: a door with only one of its two numbers is a fault as well.
 	rows, err := f.Pool.Query(t.Context(), `SELECT name, COALESCE(door_offset_x::text, 'none'), COALESCE(door_offset_y::text, 'none') FROM asset
 		WHERE (door_offset_x IS NOT NULL OR door_offset_y IS NOT NULL)

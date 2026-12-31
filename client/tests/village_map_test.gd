@@ -440,7 +440,7 @@ func _test_no_map_to_be_had() -> void:
     for code in [0, 403, 503]:
         _answers["code"] = code
         _open(_list(LAND))
-        _check("%d: words" % code, _panel.word.text, _panel.FAILED)
+        _check("%d: words" % code, _panel.word.text, _panel.NONE if code == 403 else _panel.FAILED)
         _click(Vector2(50, 50))
         _check("%d: no place to press" % code, _pressed, [])
         _panel.close()
@@ -457,15 +457,21 @@ func _test_no_map_to_be_had() -> void:
     _done()
 
 
-## He was an admin when he opened it the last time.
+## He was an admin when he opened it the last time, or he has sold his map since.
 func _test_nobody_who_may_not_have_it() -> void:
     _open(_list(LAND, "one", [_house("Tavern", Rect2i(2, -4, 5, 3))]))
     _panel.close()
     _answers["code"] = 403
     _open(_list(LAND))
-    _check("the old map is gone", [_panel.view._picture, _panel.view._names, _panel.word.text], [null, [], _panel.FAILED])
+    _check("the old map is gone", [_panel.view._picture, _panel.view._names, _panel.word.text], [null, [], _panel.NONE])
     _click(Vector2(50, 50))
     _check("and no place to press", _pressed, [])
+    _panel.close()
+    _answers["code"] = 200
+    _open(_list(LAND, "one", [_house("Tavern", Rect2i(2, -4, 5, 3))]))
+    _answers["code"] = 403
+    _panel.refresh()
+    _check("it goes while it is open too", [_panel.is_open(), _panel.view._picture, _panel.word.text], [true, null, _panel.NONE])
     _done()
 
 
@@ -727,18 +733,23 @@ func _test_names_go_along_with_the_hand() -> void:
 func _test_the_pack_opens_it() -> void:
     var main: Node2D = load("res://scripts/main.gd").new()
     main.village_map_layer = _panel
-    var pack: Control = load("res://scripts/inventory_panel.gd").new()
-    root.add_child(pack)
-    pack.item_action_requested.connect(main._on_item_action_requested.bind(pack))
-    pack.set_inventory([{"item_kind": "village_map", "display_label": "Map of Salem", "quantity": 0, "uncounted": true, "actions": ["open"]}])
-    pack.show_at(Rect2(600, 0, 32, 32))
-    pack.toggle_card("village_map")
-    var buttons := pack.find_children("*", "Button", true, false).filter(func(b): return b.text == "Open")
-    _check("a button to open it", buttons.size(), 1)
-    buttons[0].pressed.emit()
-    _check("the map is open, the pack closed and not waiting", [_panel.is_open(), pack.visible, pack._busy], [true, false, false])
-    _check("no other request", main.get_child_count(), 0)
-    pack.free()
+    # That of an admin, and one that a player has bought (LLM-1646).
+    for row in [{"item_kind": "village_map", "display_label": "Map of Salem", "quantity": 0, "uncounted": true, "actions": ["open"]},
+            {"item_kind": "map", "display_label": "Map of Salem", "quantity": 1, "category": "gear", "capabilities": ["portable", "map"], "actions": ["open"]}]:
+        var kind: String = row["item_kind"]
+        var pack: Control = load("res://scripts/inventory_panel.gd").new()
+        root.add_child(pack)
+        pack.item_action_requested.connect(main._on_item_action_requested.bind(pack))
+        pack.set_inventory([row])
+        pack.show_at(Rect2(600, 0, 32, 32))
+        pack.toggle_card(kind)
+        var buttons := pack.find_children("*", "Button", true, false).filter(func(b): return b.text == "Open")
+        _check("%s: a button to open it" % kind, buttons.size(), 1)
+        buttons[0].pressed.emit()
+        _check("%s: the map is open, the pack closed and not waiting" % kind, [_panel.is_open(), pack.visible, pack._busy], [true, false, false])
+        _check("%s: no other request" % kind, main.get_child_count(), 0)
+        _panel.close()
+        pack.free()
     main.free()
     _done()
 

@@ -166,7 +166,7 @@ func buildParityWorld(t *testing.T, nailsHeld int) (*sim.World, func()) {
 		"bob": {
 			ID: "bob", DisplayName: "Bob", Kind: sim.KindNPCStateful,
 			State: sim.StateIdle, InsideStructureID: "forge", WorkStructureID: "forge",
-			Inventory:     inv,
+			Goods:         sim.GoodsOf(inv),
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "nail", Source: sim.RestockSourceProduce, Max: 20}}},
 			Acquaintances: map[string]sim.Acquaintance{"Alice": {}},
 			RecentActions: sim.NewRingBuffer[sim.Action](4),

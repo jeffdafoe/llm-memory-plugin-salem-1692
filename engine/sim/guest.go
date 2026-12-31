@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -163,7 +162,7 @@ type GuestArrival struct {
 	Name   string // as at home, without the village
 	Sprite SpriteID
 	Coins  int
-	Pack   []AwayGoods
+	Pack   Goods
 	Nights int    // how many nights he means to stay, 1 to MaxGuestNights; 0 is one
 	Shop   string // the name of his shop at home, or "". A strange one is left out
 	Login  string // his login at home, for a player. "" is a villager
@@ -230,12 +229,10 @@ func (in GuestArrival) check(w *World) (GuestArrival, error) {
 	if in.Login != "" && !loginShape.MatchString(in.Login) {
 		return bad("his login %.60q", in.Login)
 	}
-	seen := map[ItemKind]bool{}
-	for _, g := range in.Pack {
-		if w.ItemKinds[g.Kind] == nil || g.Qty <= 0 || g.Qty > math.MaxInt16 || seen[g.Kind] {
-			return bad("%d of %.60q in his pack", g.Qty, g.Kind)
+	for kind, qty := range in.Pack.Kinds() {
+		if w.ItemKinds[kind] == nil || qty <= 0 || qty > maxOfKind {
+			return bad("%d of %.60q in his pack", qty, kind)
 		}
-		seen[g.Kind] = true
 	}
 	return in, nil
 }
@@ -328,13 +325,10 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 		}
 		clearStateOfBeingHere(a)
 		fillMissingNeeds(a)
-		a.Coins, a.Inventory = in.Coins, map[ItemKind]int{}
-		a.ToolWear, a.GarmentWear, a.WornSpares, a.BoughtFrom = nil, nil, nil, nil
-		for _, g := range in.Pack {
-			a.putBack(g.Kind, g.Qty, g.Worn, g.Bought)
-		}
+		a.Coins, a.Goods = in.Coins, Goods{}
+		a.Goods.PutAllBack(in.Pack)
 		comeInByTheRoad(w, a, in.Mark.VillageID, now)
-		log.Printf("sim/guest: %s (%s) comes in with %d coins and %d kinds of goods", name, id, in.Coins, len(in.Pack))
+		log.Printf("sim/guest: %s (%s) comes in with %d coins and %d kinds of goods", name, id, in.Coins, in.Pack.Len())
 		return id, nil
 	}}
 }
@@ -361,7 +355,7 @@ func GuestLeaves(id ActorID, now time.Time) Command {
 		}
 		closeGuestBusiness(w, a, now)
 		takeOutOfTheVillage(w, a, now)
-		a.Away = packUp(a, a.Coins, maps.Clone(a.Inventory), now)
+		a.Away = packUp(a, a.Coins, a.Goods.Counts(), now)
 		a.Away.Status = AwayLeft
 		a.GuestSession = ""
 		a.endVisit(a.Guest.Trip, ended)

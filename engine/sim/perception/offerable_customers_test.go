@@ -321,7 +321,7 @@ func TestBuild_OfferableCustomers_WiredForBusinessownerInHuddle(t *testing.T) {
 		Kind:               sim.KindNPCShared,
 		CurrentHuddleID:    "h1",
 		BusinessownerState: &sim.BusinessownerState{},
-		Inventory:          map[sim.ItemKind]int{"stew": 5},
+		Goods:              sim.GoodsOf(map[sim.ItemKind]int{"stew": 5}),
 		Acquaintances:      map[string]sim.Acquaintance{"Goodwife Mary": {}},
 		// At her own post — the vendor cues gate on AtOwnBusiness (ZBBS-WORK-385).
 		WorkStructureID:   "tavern",
@@ -358,7 +358,7 @@ func TestBuild_OfferableCustomers_NilForBusinessownerNotInHuddle(t *testing.T) {
 		DisplayName:        "Goodwife Ellis",
 		Kind:               sim.KindNPCShared,
 		BusinessownerState: &sim.BusinessownerState{},
-		Inventory:          map[sim.ItemKind]int{"stew": 5},
+		Goods:              sim.GoodsOf(map[sim.ItemKind]int{"stew": 5}),
 	}
 	snap := &sim.Snapshot{
 		Actors:  map[sim.ActorID]*sim.ActorSnapshot{"ellis": seller},
@@ -376,7 +376,7 @@ func TestBuild_OfferableCustomers_NilForBusinessownerNotInHuddle(t *testing.T) {
 func llm619Snap(water int) (*sim.Snapshot, []InventoryItem) {
 	smith := &sim.ActorSnapshot{
 		DisplayName: "Ezekiel Crane", Role: "blacksmith", Kind: sim.KindNPCStateful,
-		Inventory: map[sim.ItemKind]int{"water": water, "nail": 3},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"water": water, "nail": 3}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "shovel", Source: sim.RestockSourceProduce, Max: 3},
 			{Item: "nail", Source: sim.RestockSourceProduce, Max: 20},

@@ -170,7 +170,7 @@ func TestBeatWakeDecaysForAStationaryCarrier(t *testing.T) {
 	now := time.Date(2026, 6, 12, 12, 0, 0, 0, time.UTC)
 	a := constableAtPost("gideon")
 	a.Coins = 5
-	a.Inventory = map[ItemKind]int{"bread": 1}
+	a.Goods = GoodsOf(map[ItemKind]int{"bread": 1})
 	w := constableWorld(a)
 	w.Huddles = map[HuddleID]*Huddle{}
 
@@ -192,14 +192,14 @@ func TestBeatWakeDecaysForAStationaryCarrier(t *testing.T) {
 		{"he walked somewhere", func(a *Actor) { a.Pos.X += 3 }},
 		{"he stepped inside somewhere else", func(a *Actor) { a.InsideStructureID = "tavern" }},
 		{"he was paid", func(a *Actor) { a.Coins = 9 }},
-		{"his pack changed", func(a *Actor) { a.Inventory["bread"] = 2 }},
+		{"his pack changed", func(a *Actor) { a.Goods.Set("bread", 2) }},
 		{"he changed what he was doing", func(a *Actor) { a.State = StateResting }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			clone := *a
-			clone.Inventory = map[ItemKind]int{}
-			for k, v := range a.Inventory {
-				clone.Inventory[k] = v
+			clone.Goods = Goods{}
+			for k, v := range a.Goods.Kinds() {
+				clone.Goods.Set(k, v)
 			}
 			tc.mutate(&clone)
 			w2 := constableWorld(&clone)

@@ -12,7 +12,7 @@ import (
 func TestBringsGoodsTo(t *testing.T) {
 	seller := func(mut func(*sim.ActorSnapshot)) *sim.ActorSnapshot {
 		a := &sim.ActorSnapshot{
-			Inventory: map[sim.ItemKind]int{"iron": 4},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"iron": 4}),
 			VisitorState: &sim.VisitorState{Trade: &sim.TradeErrand{
 				Direction: sim.TradeDirectionSell, Carter: true, Good: "iron", Keeper: "ezekiel",
 				Legs: []sim.CarterLeg{{Good: "iron", Qty: 4, Counterparty: "smithy", Keeper: "ezekiel", Unit: 2}},
@@ -31,7 +31,7 @@ func TestBringsGoodsTo(t *testing.T) {
 	}{
 		{"the keeper the goods are for", seller(nil), "ezekiel", true},
 		{"a bystander at the same shop", seller(nil), "josiah", false},
-		{"the pack is empty — sold already", seller(func(a *sim.ActorSnapshot) { a.Inventory["iron"] = 0 }), "ezekiel", false},
+		{"the pack is empty — sold already", seller(func(a *sim.ActorSnapshot) { a.Goods.Set("iron", 0) }), "ezekiel", false},
 		{"the errand is settled", seller(func(a *sim.ActorSnapshot) { a.VisitorState.Trade.Settled = true }), "ezekiel", false},
 		{"a carter on a buy leg has nothing to offer", seller(func(a *sim.ActorSnapshot) { a.VisitorState.Trade.Legs[0].Buy = true }), "ezekiel", false},
 		{"a buyer's errand", seller(func(a *sim.ActorSnapshot) { a.VisitorState.Trade.Direction = sim.TradeDirectionBuy }), "ezekiel", false},

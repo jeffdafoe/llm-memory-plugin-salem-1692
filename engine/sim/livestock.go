@@ -327,7 +327,7 @@ func completeMilking(w *World, actorID ActorID, actor *Actor, act *SourceActivit
 	if takeArmedOmen(w, OmenSourMilk, actorID, now) {
 		drawDownStock(row, qty, now)
 		fed := false
-		if actor.Kind != KindPC && actor.Inventory[LivestockFeedItem] > 0 && !animal.Yield.Fed() {
+		if actor.Kind != KindPC && actor.Goods.Count(LivestockFeedItem) > 0 && !animal.Yield.Fed() {
 			fed = feedLivestock(w, actor, animal, now) == nil
 		}
 		w.emit(&SourceActivityCompleted{
@@ -343,12 +343,12 @@ func completeMilking(w *World, actorID ActorID, actor *Actor, act *SourceActivit
 		noticeOmen(w, OmenSourMilk, actor, actorID, now)
 		return true
 	}
-	cur := actor.Inventory[kind]
+	cur := actor.Goods.Count(kind)
 	if cur > math.MaxInt-qty {
 		return false
 	}
 	drawDownStock(row, qty, now)
-	actor.putStock(kind, qty, nil)
+	actor.Goods.Add(kind, qty)
 	w.emit(&ItemGathered{
 		ActorID:  actorID,
 		AnimalID: animal.ID,
@@ -359,7 +359,7 @@ func completeMilking(w *World, actorID ActorID, actor *Actor, act *SourceActivit
 	// Feeding at the pail is a body habit, not a decision (brain/body model): an
 	// NPC holding the feed gives it to an unfed animal without a tool or a turn.
 	fed := false
-	if actor.Kind != KindPC && actor.Inventory[LivestockFeedItem] > 0 && !animal.Yield.Fed() {
+	if actor.Kind != KindPC && actor.Goods.Count(LivestockFeedItem) > 0 && !animal.Yield.Fed() {
 		fed = feedLivestock(w, actor, animal, now) == nil
 	}
 	w.emit(&SourceActivityCompleted{
@@ -431,16 +431,13 @@ func feedLivestock(w *World, feeder, animal *Actor, now time.Time) error {
 	if animal.Yield.Fed() {
 		return fmt.Errorf("%s %w", animal.DisplayName, ErrAlreadyFed)
 	}
-	if feeder.Inventory[LivestockFeedItem] <= 0 {
+	if feeder.Goods.Count(LivestockFeedItem) <= 0 {
 		return ErrNoFeed
 	}
 	if feeder.Pos.Chebyshev(animal.Pos) > MilkingReach {
 		return ErrLivestockOutOfReach
 	}
-	feeder.Inventory[LivestockFeedItem]--
-	if feeder.Inventory[LivestockFeedItem] <= 0 {
-		feeder.removeStock(LivestockFeedItem)
-	}
+	feeder.Goods.Spend(LivestockFeedItem, 1)
 	animal.Yield.FedBonus = LivestockFeedBonus
 	w.emit(&LivestockFed{AnimalID: animal.ID, FeederID: feeder.ID, At: now})
 	return nil

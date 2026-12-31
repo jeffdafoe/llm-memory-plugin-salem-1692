@@ -17,7 +17,7 @@ import (
 func millWorkInHandFixture(flour, wheat int) (*sim.Snapshot, *sim.ActorSnapshot) {
 	joseph := &sim.ActorSnapshot{
 		DisplayName: "Joseph Scott",
-		Inventory:   map[sim.ItemKind]int{"flour": flour, "wheat": wheat},
+		Goods:       sim.GoodsOf(map[sim.ItemKind]int{"flour": flour, "wheat": wheat}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "flour", Source: sim.RestockSourceProduce, Max: 20},
 			{Item: "wheat", Source: sim.RestockSourceBuy, Max: 50},
@@ -125,7 +125,7 @@ func TestWorkInHand_SharedInputGivesTheMostItCanBe(t *testing.T) {
 		t.Fatalf("line:\n got %q\nwant %q", got, want)
 	}
 	// Iron for all of them: the sum is exact again, and the line says so.
-	smith.Inventory["iron"] = 5
+	smith.Goods.Set("iron", 5)
 	smith.RestockPolicy.Restock[0].Max, smith.RestockPolicy.Restock[1].Max = 30, 2
 	v := buildIdleHand(snap, "ezekiel", smith)
 	if v == nil || v.InHand == nil || v.InHand.AtMost || v.InHand.AloneMinutes != 300 {
@@ -153,8 +153,8 @@ func TestWorkInHand_IndependentGoodsAddUp(t *testing.T) {
 	if v.InHand.AloneMinutes != 360 || v.InHand.WithHandMinutes != 240 {
 		t.Fatalf("minutes: got alone %d, with hand %d", v.InHand.AloneMinutes, v.InHand.WithHandMinutes)
 	}
-	if smith.Inventory["iron"] != 2 || smith.Inventory["oak"] != 4 {
-		t.Fatalf("the projection changed the snapshot's inventory: %+v", smith.Inventory)
+	if smith.Goods.Count("iron") != 2 || smith.Goods.Count("oak") != 4 {
+		t.Fatalf("the projection changed the snapshot's inventory: %+v", smith.Goods.Counts())
 	}
 }
 
@@ -205,7 +205,7 @@ func TestWorkInHand_DurableToolIsNotUsedUp(t *testing.T) {
 	snap, _ := millWorkInHandFixture(0, 0)
 	cook := &sim.ActorSnapshot{
 		DisplayName: "John Ellis",
-		Inventory:   map[sim.ItemKind]int{"skillet": 1, "meat": 4},
+		Goods:       sim.GoodsOf(map[sim.ItemKind]int{"skillet": 1, "meat": 4}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "fried_meat", Source: sim.RestockSourceProduce, Max: 20},
 		}},
@@ -326,8 +326,7 @@ func TestWorkInHand_ToolWithOneUseLeft(t *testing.T) {
 	snap, _ := millWorkInHandFixture(0, 0)
 	cook := &sim.ActorSnapshot{
 		DisplayName: "John Ellis",
-		Inventory:   map[sim.ItemKind]int{"skillet": 1, "meat": 6},
-		ToolWear:    map[sim.ItemKind]int{"skillet": 1},
+		Goods:       sim.GoodsOf(map[sim.ItemKind]int{"skillet": 1, "meat": 6}).WithWear(map[sim.ItemKind]int{"skillet": 1}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "fried_meat", Source: sim.RestockSourceProduce, Max: 20},
 		}},
@@ -343,7 +342,7 @@ func TestWorkInHand_ToolWithOneUseLeft(t *testing.T) {
 		t.Fatalf("want 1 batch (the skillet breaks on it), got %+v", v)
 	}
 	// A second, fresh skillet carries the rest: 1 + 10 uses, meat for 3 batches.
-	cook.Inventory["skillet"] = 2
+	cook.Goods.Set("skillet", 2)
 	v = buildIdleHand(snap, "john", cook)
 	if v == nil || v.InHand == nil || v.InHand.More[0].Batches != 3 {
 		t.Fatalf("want 3 batches (meat runs out first), got %+v", v)
@@ -376,7 +375,7 @@ func TestWorkInHand_ExactlyTheLongestHireGivesNoLine(t *testing.T) {
 	if v := buildIdleHand(snap, "joseph", joseph); v != nil {
 		t.Fatalf("480 minutes with a hand: want nil, got %+v", v.InHand)
 	}
-	joseph.Inventory["wheat"] = 11
+	joseph.Goods.Set("wheat", 11)
 	if v := buildIdleHand(snap, "joseph", joseph); v == nil || v.InHand == nil || v.InHand.WithHandMinutes != 440 {
 		t.Fatalf("440 minutes with a hand: want the line, got %+v", v)
 	}
@@ -393,7 +392,7 @@ func TestWorkInHand_BackstopGivesNoLine(t *testing.T) {
 		t.Fatalf("backstop hit: want nil, got %+v", v.InHand)
 	}
 	// 500 wheat: 500 seconds of work, under the backstop — the line.
-	joseph.Inventory["wheat"] = 500
+	joseph.Goods.Set("wheat", 500)
 	if v := buildIdleHand(snap, "joseph", joseph); v == nil || v.InHand == nil {
 		t.Fatalf("500 one-second batches: want the line, got %+v", v)
 	}
@@ -408,7 +407,7 @@ func TestWorkInHand_WorkOutlastingTheLongestHireGivesNoLine(t *testing.T) {
 		t.Fatalf("work outlasts any hire: want nil, got %+v", v.InHand)
 	}
 	// 40 wheat: 8 batches, 600 alone, 400 with a hand — a line for a 480 hire.
-	joseph.Inventory["wheat"] = 40
+	joseph.Goods.Set("wheat", 40)
 	v := buildIdleHand(snap, "joseph", joseph)
 	if v == nil || v.InHand == nil || v.InHand.WithHandMinutes != 400 {
 		t.Fatalf("want 400 minutes with a hand, got %+v", v)

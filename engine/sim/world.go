@@ -303,6 +303,7 @@ type WorldSettings struct {
 	HomeWoodEnabled          bool
 	HomeWoodMinutesPerBundle int
 	HomeFireHoursPerDay      int
+	HomeFireHoursEmptyDays   int
 	HomeFireWinterPercent    int
 	HomeFireSpringPercent    int
 	HomeFireSummerPercent    int
@@ -811,14 +812,22 @@ type WorldSettings struct {
 	GuestsMaxPresent int
 	// PlayerJourneysPerDay is how often one of our players can go to another village in 24 hours.
 	PlayerJourneysPerDay int
-	GuestsMaxNewPerDay   int
-	GuestMaxCoins        int
-	GuestMaxGoods        int
+	// PlayerSightTiles is how far a player sees (LLM-1693). Read it through PlayerSight.
+	PlayerSightTiles   int
+	GuestsMaxNewPerDay int
+	GuestMaxCoins      int
+	GuestMaxGoods      int
 	// JourneyMaxCoins and JourneyMaxGoods are what one of our own people may take on a
 	// journey, and what one journey may bring home (journey_home.go). What is over it is not
 	// taken: another village could send home a man with a million coins.
 	JourneyMaxCoins int
 	JourneyMaxGoods int
+	// ForeignGoods: guests may bring goods that belong to a village other than this one
+	// (LLM-1683). Our own people always may. ForeignGoodsPerVillage and ForeignGoodsMax are how
+	// many different ones this village learns, from one village and in all.
+	ForeignGoods           bool
+	ForeignGoodsPerVillage int
+	ForeignGoodsMax        int
 	// TravelerTurnsPerDay is how often one of our villagers may think on a day while he is in
 	// another village (traveler_mind.go). We pay for it, and that village decides how often it
 	// asks. 0 is never.
@@ -1357,6 +1366,9 @@ type World struct {
 	// (LLM-1542, away.go): on a journey, or a guest who has gone home. Nobody is in both
 	// maps. In every save, like Actors.
 	AwayActors map[ActorID]*Actor
+
+	// lastThing is the highest number that a thing has got (things.go).
+	lastThing ThingID
 
 	// atStore is who stood at his own store after the last command, and at which (store.go).
 	// In memory: Run fills it before the first command.
@@ -2378,6 +2390,10 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	// the sequence so every pass below sees the real index.
 	w.recipeUses = buildRecipeUses(w.Recipes)
 
+	// LLM-1646: the catalog has "Map", and here it is "Map of Salem". Before every pass that
+	// writes the name of a good.
+	w.nameOurMaps()
+
 	// Boot-init the non-persisted real-flip stamp from the durable apply
 	// stamp (LLM-578) — see the LastPhaseFlipAt field doc for why they
 	// differ. Lives HERE, not in either LoadWorld, because sim.LoadWorld
@@ -2702,6 +2718,7 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 		w.SeedMarketLog(events, seedSince)
 	}
 
+	w.playersLookRound() // LLM-1693: a page can read the first snapshot
 	w.republish()
 	w.loadJourneys() // LLM-1546: last, so that it is the village as it begins
 	return nil
@@ -2752,6 +2769,7 @@ func (w *World) Run(ctx context.Context) {
 			// snapshot's PublishedAt the beat window compares against.
 			w.reconcileStores() // LLM-1656: before the offers are checked, and before anybody reads
 			w.reconcileQuoteCoverage(time.Now())
+			w.playersLookRound() // LLM-1693
 			w.republish()
 			w.emitPostCommandDeltas(prevSnap)
 			if cmd.Reply != nil {
@@ -3034,6 +3052,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		SightingsSince:                w.Environment.SightingsSince,
 		VillageLocation:               w.Settings.Location,
 		VillageName:                   w.Settings.VillageName,
+		PlayerSight:                   w.Settings.PlayerSight(),
 		PrivacyPolicy:                 w.Settings.PrivacyPolicy,
 		CoinRecord:                    CloneCoinRecord(w.CoinRecord),
 		CoinRecordWindow:              w.CoinRecordWindow(),
@@ -3161,6 +3180,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 	}
 	for id, a := range w.Actors {
 		snap.Actors[id] = w.publishedActorSnapshot(a, now, ledgerLoopHuddles, commerceHuddles)
+		snap.GoodsKept = snap.GoodsKept || a != nil && len(a.Kept) > 0
 	}
 	snap.Away = awayPeople(w)
 	snap.JourneysRefused, snap.JourneysOverdue = w.journeyCounts()
@@ -3384,29 +3404,6 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 	if !degeneracyEnabled {
 		degenStage = DegeneracyNone
 	}
-	var hash uint64
-	var inventoryCopy map[ItemKind]int
-	if len(a.Inventory) > 0 {
-		inventoryCopy = make(map[ItemKind]int, len(a.Inventory))
-	}
-	for k, q := range a.Inventory {
-		hash += uint64(q)
-		inventoryCopy[k] = q
-	}
-	var toolWearCopy map[ItemKind]int
-	if len(a.ToolWear) > 0 {
-		toolWearCopy = make(map[ItemKind]int, len(a.ToolWear))
-		for k, v := range a.ToolWear {
-			toolWearCopy[k] = v
-		}
-	}
-	var garmentWearCopy map[ItemKind]int
-	if len(a.GarmentWear) > 0 {
-		garmentWearCopy = make(map[ItemKind]int, len(a.GarmentWear))
-		for k, v := range a.GarmentWear {
-			garmentWearCopy[k] = v
-		}
-	}
 	needsCopy := make(map[NeedKey]int, len(a.Needs))
 	for k, v := range a.Needs {
 		needsCopy[k] = v
@@ -3509,12 +3506,8 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		ScheduleEndMin:             copyIntPtr(a.ScheduleEndMin),
 		Needs:                      needsCopy,
 		SleptCold:                  a.SleptCold,
-		InventoryHash:              hash,
-		Inventory:                  inventoryCopy,
-		ToolWear:                   toolWearCopy,
-		GarmentWear:                garmentWearCopy,
-		WornSpares:                 cloneWornSpares(a.WornSpares),
-		BoughtFrom:                 maps.Clone(a.BoughtFrom),
+		InventoryHash:              uint64(a.Goods.Total()),
+		Goods:                      a.Goods.Clone(),
 		Wearing:                    append([]ItemKind(nil), a.Wearing...),
 		FamiliarOf:                 a.FamiliarOf,
 		LanternLitUntil:            a.LanternLitUntil,
@@ -3523,6 +3516,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		Acquaintances:              cloneAcquaintances(a.Acquaintances),
 		Relationships:              cloneRelationships(a.Relationships),
 		Visits:                     a.Visits,
+		Seen:                       a.Seen,
 		Narrative:                  cloneNarrativeState(a.Narrative),
 		RoadNews:                   cloneRoadNews(a.RoadNews),
 		Rumors:                     append([]KnownRumor(nil), a.Rumors...), // pure-value deep copy (LLM-387); see ActorSnapshot.Rumors
@@ -3568,7 +3562,9 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 func (w *World) publishedActorSnapshot(a *Actor, now time.Time, ledgerLoopHuddles, commerceHuddles map[HuddleID]struct{}) *ActorSnapshot {
 	sa := snapshotActor(a, w.TickCounter, w.Settings.degeneracyEnabled())
 	sa.Room = actorPlanRoom(w, a)
-	sa.Shelved = shelved(w, a) // LLM-1656
+	if s := shelfOf(w, a); s != nil {
+		sa.Shelved = GoodsOf(s.Goods.Counts()) // LLM-1656
+	}
 	sa.AtOwnShop = atOwnShop(w, a)
 	// LLM-1005: the upkeep shovels' claim on the pack — the same number
 	// LiveBarterHolder computes live. Cheap for everyone who holds no shovel

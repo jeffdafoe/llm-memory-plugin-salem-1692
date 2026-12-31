@@ -106,10 +106,10 @@ func TestFelling_WholeTreeAndOneManOnly(t *testing.T) {
 		t.Fatalf("Gather: %v", err)
 	}
 	mustSend(t, w, func(world *sim.World) {
-		if n := world.Actors["woodsman"].Inventory["log"]; n != 6 {
+		if n := world.Actors["woodsman"].Goods.Count("log"); n != 6 {
 			t.Errorf("one log asked for, %d taken; want the whole tree, 6", n)
 		}
-		world.Actors["woodsman"].Inventory["log"] = 0
+		world.Actors["woodsman"].Goods.Set("log", 0)
 		world.Actors["smith"].RestockPolicy = world.Actors["woodsman"].RestockPolicy
 	})
 	placeAtObjectPin(t, w, "woodsman", "oak")
@@ -121,7 +121,7 @@ func TestFelling_WholeTreeAndOneManOnly(t *testing.T) {
 	}
 	mustSend(t, w, func(world *sim.World) {
 		sim.CompleteDueSourceActivities(world, time.Now().UTC().Add(2*sim.FellingDuration))
-		a, b := world.Actors["woodsman"].Inventory["log"], world.Actors["smith"].Inventory["log"]
+		a, b := world.Actors["woodsman"].Goods.Count("log"), world.Actors["smith"].Goods.Count("log")
 		if a+b != 6 || a*b != 0 {
 			t.Errorf("two men at one tree got %d and %d logs, want 6 for one of them", a, b)
 		}
@@ -162,7 +162,7 @@ func TestFelling_TreeFallsAndGrowsBack(t *testing.T) {
 	mustSend(t, w, func(world *sim.World) {
 		sim.CompleteDueSourceActivities(world, cut)
 		state = world.VillageObjects["oak"].CurrentState
-		logs = world.Actors["woodsman"].Inventory["log"]
+		logs = world.Actors["woodsman"].Goods.Count("log")
 	})
 	if logs != 6 || state != "growth-1" {
 		t.Fatalf("after felling: %d logs, oak = %q; want 6 and the stump", logs, state)

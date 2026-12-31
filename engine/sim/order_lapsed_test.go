@@ -234,7 +234,7 @@ func TestOrderLapsed_ForfeitTellsBothTheDepositStays(t *testing.T) {
 	if _, err := w.Send(sim.AcceptPay("smith", 1, at)); err != nil {
 		t.Fatalf("AcceptPay: %v", err)
 	}
-	mustSend(t, w, func(world *sim.World) { world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 1} })
+	mustSend(t, w, func(world *sim.World) { world.Actors["smith"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 1}) })
 	if _, err := w.Send(sim.EvaluateOrderSweep(commissionExpiry(at))); err != nil {
 		t.Fatalf("EvaluateOrderSweep: %v", err)
 	}
@@ -253,7 +253,7 @@ func TestOrderLapsed_DeliveredOrderSaysNothing(t *testing.T) {
 	if _, err := w.Send(sim.AcceptPay("smith", 1, at)); err != nil {
 		t.Fatalf("AcceptPay: %v", err)
 	}
-	mustSend(t, w, func(world *sim.World) { world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 1} })
+	mustSend(t, w, func(world *sim.World) { world.Actors["smith"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 1}) })
 	if _, err := w.Send(sim.DeliverOrder("smith", 1, at.Add(time.Minute))); err != nil {
 		t.Fatalf("DeliverOrder: %v", err)
 	}
@@ -332,7 +332,7 @@ func TestOrderLapsed_BuyerGoneForfeitTellsTheSeller(t *testing.T) {
 		t.Fatalf("AcceptPay: %v", err)
 	}
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 1}
+		world.Actors["smith"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 1})
 		delete(world.Actors, "alice")
 	})
 	if _, err := w.Send(sim.EvaluateOrderSweep(commissionExpiry(at))); err != nil {

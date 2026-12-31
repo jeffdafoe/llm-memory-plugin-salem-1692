@@ -61,8 +61,8 @@ func smithAndElizabethShovels(withOffer, withOrder bool) (*sim.Snapshot, sim.Act
 	now := 900 // 15:00, on shift
 	published := time.Date(2026, 11, 24, 20, 3, 0, 0, time.UTC)
 	smith := shovelSmith(0)
-	delete(smith.Inventory, "shovel")
-	smith.Inventory["water"] = 6
+	smith.Goods.Set("shovel", 0)
+	smith.Goods.Set("water", 6)
 	smith.CurrentHuddleID = huddle
 	smith.Acquaintances = map[string]sim.Acquaintance{"Elizabeth Ellis": {}}
 	elizabeth := &sim.ActorSnapshot{
@@ -303,7 +303,7 @@ func TestRenderPayOffers_CommissionTermsAndRecipients(t *testing.T) {
 func TestRenderOrders_AwaitingMakePartlyOnHand(t *testing.T) {
 	render := func(held int, otherOwes int) string {
 		snap, smithID, _ := smithAndElizabethShovels(false, true)
-		snap.Actors[smithID].Inventory["shovel"] = held
+		snap.Actors[smithID].Goods.Set("shovel", held)
 		if otherOwes > 0 {
 			snap.Orders[500] = &sim.Order{
 				ID: 500, State: sim.OrderStateReady, SellerID: smithID, BuyerID: "x",

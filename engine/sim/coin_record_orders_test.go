@@ -67,7 +67,7 @@ func TestCoinRecord_CommissionDepositThenBalance(t *testing.T) {
 	}
 
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 1}
+		world.Actors["smith"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 1})
 	})
 	if _, err := w.Send(sim.DeliverOrder("smith", 1, at.Add(time.Hour))); err != nil {
 		t.Fatalf("DeliverOrder: %v", err)
@@ -185,7 +185,7 @@ func TestCoinRecord_ForfeitRecordsNoRefund(t *testing.T) {
 		t.Fatalf("AcceptPay: %v", err)
 	}
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 1} // forged; alice never comes
+		world.Actors["smith"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 1}) // forged; alice never comes
 	})
 	expiry := commissionExpiry(at)
 	if _, err := w.Send(sim.EvaluateOrderSweep(expiry)); err != nil {
@@ -238,7 +238,7 @@ func TestCoinRecord_BouncedDeliveryThenRetryRecordsTheBalanceOnce(t *testing.T) 
 		t.Fatalf("AcceptPay: %v", err)
 	}
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 1}
+		world.Actors["smith"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 1})
 	})
 	if _, err := w.Send(sim.DeliverOrder("smith", 1, at.Add(time.Hour))); err == nil {
 		t.Fatal("DeliverOrder with an unaffordable balance succeeded")

@@ -573,7 +573,7 @@ func handOverCartLoad(w *World, o *Order, buyer, driver *Actor, now time.Time) e
 		return err
 	}
 	if toHouse {
-		buyer.takeStock(o.Item, o.Qty)
+		buyer.Goods.Spend(o.Item, o.Qty)
 		addHomeWood(w, VillageObjectID(place), o.Qty, now)
 	}
 	// Closed before anything is said about it, as in handOverOrder.

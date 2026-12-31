@@ -119,7 +119,6 @@ func CreateNPC(name, spriteID string, pos WorldPos, now time.Time) Command {
 				Facing:      "south",
 				Pos:         tile,
 				Needs:       seedVisitorNeeds(),
-				Inventory:   map[ItemKind]int{},
 				Attributes:  map[string][]byte{},
 				State:       StateIdle,
 			}

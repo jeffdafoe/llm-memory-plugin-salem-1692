@@ -35,7 +35,7 @@ func shovelsAndStockingsOffer() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 	person := func(name, role string, coins int, inv map[sim.ItemKind]int, knows string) *sim.ActorSnapshot {
 		return &sim.ActorSnapshot{
 			Kind: sim.KindNPCStateful, DisplayName: name, Role: role, State: sim.StateIdle, Pos: sim.TilePos{X: -90, Y: -126},
-			InsideStructureID: tavern, CurrentHuddleID: huddleID, Coins: coins, Needs: map[sim.NeedKey]int{}, Inventory: inv,
+			InsideStructureID: tavern, CurrentHuddleID: huddleID, Coins: coins, Needs: map[sim.NeedKey]int{}, Goods: sim.GoodsOf(inv),
 			Acquaintances: map[string]sim.Acquaintance{knows: {}},
 		}
 	}

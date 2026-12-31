@@ -19,8 +19,8 @@ func hireHandAtStall(t *testing.T, w *sim.World) {
 	mustSend(t, w, func(world *sim.World) {
 		world.Actors["lewis"] = &sim.Actor{
 			ID: "lewis", DisplayName: "Lewis Walker", Kind: sim.KindNPCShared,
-			Pos:       world.Actors["ezekiel"].Pos,
-			Inventory: map[sim.ItemKind]int{sim.NailItemKind: 5},
+			Pos:   world.Actors["ezekiel"].Pos,
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{sim.NailItemKind: 5}),
 		}
 		if world.LaborLedger == nil {
 			world.LaborLedger = map[sim.LaborID]*sim.LaborOffer{}
@@ -75,7 +75,7 @@ func TestStartRepair_OneMenderAtATime_OwnerDuringPaidRepair(t *testing.T) {
 	}
 	mustSend(t, w, func(world *sim.World) {
 		world.VillageObjects["stall"].Wear = 300
-		world.Actors["ezekiel"].Inventory[sim.NailItemKind] = 5
+		world.Actors["ezekiel"].Goods.Set(sim.NailItemKind, 5)
 		world.Actors["ezekiel"].Pos = sim.WorldPos{X: 100, Y: 100}.Tile()
 	})
 	_, err := w.Send(sim.StartRepair("ezekiel"))
@@ -101,7 +101,7 @@ func TestStartRepair_OneMenderAtATime_WrightDuringOwnersRepair(t *testing.T) {
 	standOutside(t, w)
 	mustSend(t, w, func(world *sim.World) {
 		world.VillageObjects["stall"].Wear = 300
-		world.Actors["ezekiel"].Inventory[sim.NailItemKind] = 5
+		world.Actors["ezekiel"].Goods.Set(sim.NailItemKind, 5)
 		world.Actors["ezekiel"].Pos = sim.WorldPos{X: 100, Y: 100}.Tile()
 	})
 	if _, err := w.Send(sim.StartRepair("ezekiel")); err != nil {

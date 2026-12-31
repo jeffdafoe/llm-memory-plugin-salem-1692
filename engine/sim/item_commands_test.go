@@ -61,7 +61,7 @@ func buildConsumeTestWorldItems(t *testing.T, actors []consumeActorSpec, objects
 			DisplayName:   s.displayName,
 			Kind:          sim.KindNPCShared,
 			State:         sim.StateIdle,
-			Inventory:     s.inventory,
+			Goods:         sim.GoodsOf(s.inventory),
 			Needs:         s.needs,
 			Pos:           sim.TilePos{X: s.x, Y: s.y},
 			RecentActions: sim.NewRingBuffer[sim.Action](4),
@@ -150,7 +150,7 @@ func readLiveActor(t *testing.T, w *sim.World, actorID sim.ActorID) liveActorVie
 		if actor == nil {
 			return view, nil
 		}
-		for k, v := range actor.Inventory {
+		for k, v := range actor.Goods.Kinds() {
 			view.Inventory[k] = v
 		}
 		for k, v := range actor.Needs {
@@ -696,19 +696,19 @@ func TestConsume_RestackDwellCredit(t *testing.T) {
 // TestTransferItem_HappyPath: 3 ales from Hannah to Ezekiel. Seller decrements,
 // buyer's map lazy-inits, buyer credits.
 func TestTransferItem_HappyPath(t *testing.T) {
-	from := &sim.Actor{ID: "hannah", Inventory: map[sim.ItemKind]int{"ale": 5}}
+	from := &sim.Actor{ID: "hannah", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 5})}
 	to := &sim.Actor{ID: "ezekiel"} // Inventory nil — must lazy-init
 
 	if err := sim.TransferItem(nil, from, to, "ale", 3); err != nil {
 		t.Fatalf("transferItem: %v", err)
 	}
-	if got, want := from.Inventory["ale"], 2; got != want {
+	if got, want := from.Goods.Count("ale"), 2; got != want {
 		t.Errorf("from[ale] = %d, want %d", got, want)
 	}
-	if to.Inventory == nil {
-		t.Fatal("to.Inventory still nil after transfer")
+	if to.Goods.Len() == 0 {
+		t.Fatal("the pack is still empty after the transfer")
 	}
-	if got, want := to.Inventory["ale"], 3; got != want {
+	if got, want := to.Goods.Count("ale"), 3; got != want {
 		t.Errorf("to[ale] = %d, want %d", got, want)
 	}
 }
@@ -716,29 +716,29 @@ func TestTransferItem_HappyPath(t *testing.T) {
 // TestTransferItem_DeleteOnZero: seller's remaining count hits zero → entry
 // deleted, not left at 0.
 func TestTransferItem_DeleteOnZero(t *testing.T) {
-	from := &sim.Actor{ID: "hannah", Inventory: map[sim.ItemKind]int{"ale": 3}}
-	to := &sim.Actor{ID: "ezekiel", Inventory: map[sim.ItemKind]int{}}
+	from := &sim.Actor{ID: "hannah", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 3})}
+	to := &sim.Actor{ID: "ezekiel"}
 
 	if err := sim.TransferItem(nil, from, to, "ale", 3); err != nil {
 		t.Fatalf("transferItem: %v", err)
 	}
-	if v, present := from.Inventory["ale"]; present {
+	if v := from.Goods.Count("ale"); v != 0 || from.Goods.Len() != 0 {
 		t.Errorf("from[ale] present with value %d; want deleted", v)
 	}
-	if got, want := to.Inventory["ale"], 3; got != want {
+	if got, want := to.Goods.Count("ale"), 3; got != want {
 		t.Errorf("to[ale] = %d, want %d", got, want)
 	}
 }
 
 // TestTransferItem_QtyZeroRejects: invalid qty rejected before any mutation.
 func TestTransferItem_QtyZeroRejects(t *testing.T) {
-	from := &sim.Actor{ID: "hannah", Inventory: map[sim.ItemKind]int{"ale": 5}}
+	from := &sim.Actor{ID: "hannah", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 5})}
 	to := &sim.Actor{ID: "ezekiel"}
 
 	if err := sim.TransferItem(nil, from, to, "ale", 0); err == nil {
 		t.Fatal("transferItem: want error for qty=0, got nil")
 	}
-	if got, want := from.Inventory["ale"], 5; got != want {
+	if got, want := from.Goods.Count("ale"), 5; got != want {
 		t.Errorf("from[ale] mutated on rejected transfer: %d, want %d", got, want)
 	}
 }
@@ -746,13 +746,13 @@ func TestTransferItem_QtyZeroRejects(t *testing.T) {
 // TestTransferItem_QtyNegativeRejects: same — negative qty rejects before
 // any mutation.
 func TestTransferItem_QtyNegativeRejects(t *testing.T) {
-	from := &sim.Actor{ID: "hannah", Inventory: map[sim.ItemKind]int{"ale": 5}}
+	from := &sim.Actor{ID: "hannah", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 5})}
 	to := &sim.Actor{ID: "ezekiel"}
 
 	if err := sim.TransferItem(nil, from, to, "ale", -1); err == nil {
 		t.Fatal("transferItem: want error for qty=-1, got nil")
 	}
-	if got, want := from.Inventory["ale"], 5; got != want {
+	if got, want := from.Goods.Count("ale"), 5; got != want {
 		t.Errorf("from[ale] mutated on rejected transfer: %d, want %d", got, want)
 	}
 }
@@ -760,8 +760,8 @@ func TestTransferItem_QtyNegativeRejects(t *testing.T) {
 // TestTransferItem_Insufficient: seller has 1, qty=2. Returns sentinel; no
 // mutation on either side.
 func TestTransferItem_Insufficient(t *testing.T) {
-	from := &sim.Actor{ID: "hannah", Inventory: map[sim.ItemKind]int{"ale": 1}}
-	to := &sim.Actor{ID: "ezekiel", Inventory: map[sim.ItemKind]int{"bread": 4}}
+	from := &sim.Actor{ID: "hannah", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 1})}
+	to := &sim.Actor{ID: "ezekiel", Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 4})}
 
 	err := sim.TransferItem(nil, from, to, "ale", 2)
 	if err == nil {
@@ -770,10 +770,10 @@ func TestTransferItem_Insufficient(t *testing.T) {
 	if !errors.Is(err, sim.ErrInsufficientInventory) {
 		t.Errorf("want ErrInsufficientInventory; got %v", err)
 	}
-	if got, want := from.Inventory["ale"], 1; got != want {
+	if got, want := from.Goods.Count("ale"), 1; got != want {
 		t.Errorf("from[ale] mutated on rejected transfer: %d, want %d", got, want)
 	}
-	if got, want := to.Inventory["bread"], 4; got != want {
+	if got, want := to.Goods.Count("bread"), 4; got != want {
 		t.Errorf("to[bread] mutated on rejected transfer: %d, want %d", got, want)
 	}
 }
@@ -782,7 +782,7 @@ func TestTransferItem_Insufficient(t *testing.T) {
 // sentinel as "has some but not enough" (the LLM-facing signal is the same:
 // you don't have that to give).
 func TestTransferItem_MissingKind(t *testing.T) {
-	from := &sim.Actor{ID: "hannah", Inventory: map[sim.ItemKind]int{"bread": 4}}
+	from := &sim.Actor{ID: "hannah", Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 4})}
 	to := &sim.Actor{ID: "ezekiel"}
 
 	err := sim.TransferItem(nil, from, to, "ale", 1)
@@ -797,13 +797,13 @@ func TestTransferItem_MissingKind(t *testing.T) {
 // TestTransferItem_AccumulatesOnExistingEntry: buyer already has 2 ales,
 // transfer adds 3 → 5. No overwrite.
 func TestTransferItem_AccumulatesOnExistingEntry(t *testing.T) {
-	from := &sim.Actor{ID: "hannah", Inventory: map[sim.ItemKind]int{"ale": 5}}
-	to := &sim.Actor{ID: "ezekiel", Inventory: map[sim.ItemKind]int{"ale": 2}}
+	from := &sim.Actor{ID: "hannah", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 5})}
+	to := &sim.Actor{ID: "ezekiel", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 2})}
 
 	if err := sim.TransferItem(nil, from, to, "ale", 3); err != nil {
 		t.Fatalf("transferItem: %v", err)
 	}
-	if got, want := to.Inventory["ale"], 5; got != want {
+	if got, want := to.Goods.Count("ale"), 5; got != want {
 		t.Errorf("to[ale] = %d, want %d (accumulate, not overwrite)", got, want)
 	}
 }

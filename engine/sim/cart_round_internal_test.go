@@ -51,10 +51,10 @@ func roundVillage(t *testing.T) *World {
 		a.RecentActions = NewRingBuffer[Action](4)
 	}
 	jotham.WorkStructureID, enos.WorkStructureID, hannah.WorkStructureID, john.WorkStructureID = "mill", "mill", "inn", "tavern"
-	jotham.Inventory = map[ItemKind]int{"firewood": 40, "board": 10}
+	jotham.Goods = GoodsOf(map[ItemKind]int{"firewood": 40, "board": 10})
 	jotham.Coins, enos.Coins = 5, 1
 	for _, a := range []*Actor{enos, hannah, john} {
-		a.Inventory = map[ItemKind]int{}
+		a.Goods = Goods{}
 	}
 	hannah.InsideStructureID, john.InsideStructureID = "inn", "tavern"
 	mustRun(t, w, PlaceCart(Cart{ID: ox, Kind: CartKindOx, Owner: "jotham", At: cartTile(8, 5), Facing: "east",
@@ -134,8 +134,8 @@ func TestCartRound_BringsTheLoadsAndComesHome(t *testing.T) {
 		t.Errorf("he stood %v at the doors, want a minute at two", stood)
 	}
 	hannah, john, jotham, enos := w.Actors["hannah"], w.Actors["john"], w.Actors["jotham"], w.Actors["enos"]
-	if hannah.Inventory["firewood"] != 10 || john.Inventory["firewood"] != 12 || jotham.Inventory["firewood"] != 18 {
-		t.Errorf("firewood: the Inn %d, the Tavern %d, the yard %d", hannah.Inventory["firewood"], john.Inventory["firewood"], jotham.Inventory["firewood"])
+	if hannah.Goods.Count("firewood") != 10 || john.Goods.Count("firewood") != 12 || jotham.Goods.Count("firewood") != 18 {
+		t.Errorf("firewood: the Inn %d, the Tavern %d, the yard %d", hannah.Goods.Count("firewood"), john.Goods.Count("firewood"), jotham.Goods.Count("firewood"))
 	}
 	if jotham.Coins != 5+12 || enos.Coins != 1+4 {
 		t.Errorf("coins: Jotham %d, Enos %d, want 17 and 5", jotham.Coins, enos.Coins)
@@ -178,7 +178,7 @@ func TestCartRound_WhenItGoes(t *testing.T) {
 		{"in a storm, but asked", fourOClock, func(w *World) { storm(w); w.cartRoundAsked = ox }, true},
 		{"nothing to bring", fourOClock, func(w *World) { delete(w.Orders, 1) }, false},
 		{"a load that is still to be made", fourOClock, func(w *World) {
-			w.Actors["jotham"].Inventory["firewood"] = 3
+			w.Actors["jotham"].Goods.Set("firewood", 3)
 			markFinishedOrders(w, "", fourOClock)
 		}, false},
 		{"it was out today", fourOClock.Add(time.Hour), func(w *World) {
@@ -316,8 +316,8 @@ func TestCartRound_GoesOnAfterARestart(t *testing.T) {
 				}
 			}))
 			liveOn(t, w, now, 9*time.Minute, nil)
-			if w.Orders[1].State != OrderStateDelivered || w.Orders[2].State != OrderStateDelivered || w.Actors["hannah"].Inventory["firewood"] != 10 || w.Actors["john"].Inventory["firewood"] != 12 {
-				t.Errorf("orders %s and %s, the Inn has %d and the Tavern %d", w.Orders[1].State, w.Orders[2].State, w.Actors["hannah"].Inventory["firewood"], w.Actors["john"].Inventory["firewood"])
+			if w.Orders[1].State != OrderStateDelivered || w.Orders[2].State != OrderStateDelivered || w.Actors["hannah"].Goods.Count("firewood") != 10 || w.Actors["john"].Goods.Count("firewood") != 12 {
+				t.Errorf("orders %s and %s, the Inn has %d and the Tavern %d", w.Orders[1].State, w.Orders[2].State, w.Actors["hannah"].Goods.Count("firewood"), w.Actors["john"].Goods.Count("firewood"))
 			}
 			if w.Actors["hannah"].Coins != 0 || w.Actors["enos"].Coins != 5 || w.Actors["jotham"].Coins != 17 {
 				t.Errorf("coins: Hannah %d, Enos %d, Jotham %d", w.Actors["hannah"].Coins, w.Actors["enos"].Coins, w.Actors["jotham"].Coins)
@@ -339,17 +339,17 @@ func TestCartRound_AHandoverThatFails(t *testing.T) {
 	w := roundVillage(t)
 	o := orderLoad(w, 1, "hannah", "firewood", 10, fourOClock.Add(-time.Hour))
 	jotham, hannah, enos := w.Actors["jotham"], w.Actors["hannah"], w.Actors["enos"]
-	jotham.Inventory["firewood"] = 4 // and nobody has looked at the orders since
+	jotham.Goods.Set("firewood", 4) // and nobody has looked at the orders since
 	if err := handOverCartLoad(w, o, hannah, enos, fourOClock); err == nil {
 		t.Fatal("ten handed over out of four")
 	}
-	if o.State != OrderStateReady || o.broughtBy != "" || jotham.Inventory["firewood"] != 4 || hannah.Inventory["firewood"] != 0 || jotham.Coins != 5 || enos.Coins != 1 {
-		t.Errorf("order %s, wood %d and %d, coins %d and %d", o.State, jotham.Inventory["firewood"], hannah.Inventory["firewood"], jotham.Coins, enos.Coins)
+	if o.State != OrderStateReady || o.broughtBy != "" || jotham.Goods.Count("firewood") != 4 || hannah.Goods.Count("firewood") != 0 || jotham.Coins != 5 || enos.Coins != 1 {
+		t.Errorf("order %s, wood %d and %d, coins %d and %d", o.State, jotham.Goods.Count("firewood"), hannah.Goods.Count("firewood"), jotham.Coins, enos.Coins)
 	}
 	// A court that closes it hands nothing over, and he has no fee.
 	finalizeOrderTerminal(w, o, OrderStateClosedByCourt, fourOClock)
-	if hannah.Inventory["firewood"] != 0 || jotham.Coins != 13 || enos.Coins != 1 {
-		t.Errorf("after the court: wood %d, coins %d and %d", hannah.Inventory["firewood"], jotham.Coins, enos.Coins)
+	if hannah.Goods.Count("firewood") != 0 || jotham.Coins != 13 || enos.Coins != 1 {
+		t.Errorf("after the court: wood %d, coins %d and %d", hannah.Goods.Count("firewood"), jotham.Coins, enos.Coins)
 	}
 }
 
@@ -371,8 +371,8 @@ func TestCartRound_OneCartForAYard(t *testing.T) {
 					t.Fatal("both are out")
 				}
 			})
-			if w.Actors["hannah"].Inventory["firewood"] != 10 || w.Actors["enos"].Coins != 3 || onCartRound(w, "enos") {
-				t.Errorf("the Inn has %d, Enos %d coins, still on the round: %v", w.Actors["hannah"].Inventory["firewood"], w.Actors["enos"].Coins, onCartRound(w, "enos"))
+			if w.Actors["hannah"].Goods.Count("firewood") != 10 || w.Actors["enos"].Coins != 3 || onCartRound(w, "enos") {
+				t.Errorf("the Inn has %d, Enos %d coins, still on the round: %v", w.Actors["hannah"].Goods.Count("firewood"), w.Actors["enos"].Coins, onCartRound(w, "enos"))
 			}
 			for _, c := range w.Environment.Carts {
 				if !c.atHome() || c.Out {
@@ -422,7 +422,8 @@ func TestCartRound_EachAtItsOwnDoor(t *testing.T) {
 	w.Structures["shop"] = &Structure{ID: "shop", DisplayName: "Workshop"}
 	w.VillageObjects["shop"] = &VillageObject{ID: "shop", AssetID: "door", DisplayName: "Workshop", Pos: near.Center(), LoiterOffsetX: &dx, LoiterOffsetY: &dy}
 	lewis := carter("lewis", 32, 2)
-	lewis.WorkStructureID, lewis.InsideStructureID, lewis.Inventory, lewis.RecentActions = "shop", "shop", map[ItemKind]int{}, NewRingBuffer[Action](4)
+	lewis.WorkStructureID, lewis.InsideStructureID, lewis.RecentActions = "shop", "shop", NewRingBuffer[Action](4)
+	lewis.Goods = Goods{}
 	w.Actors["lewis"] = lewis
 	orderLoad(w, 1, "hannah", "firewood", 10, fourOClock.Add(-time.Hour))
 	orderLoad(w, 2, "lewis", "board", 6, fourOClock.Add(-time.Hour))

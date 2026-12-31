@@ -22,8 +22,8 @@ func saltVillage() *sim.Snapshot {
 	snap.ItemKinds["salt"] = &sim.ItemKindDef{Name: "salt", DisplayLabel: "Salt", DisplayLabelSingular: "sack of salt", DisplayLabelPlural: "sacks of salt"}
 	snap.Structures["salt-road"] = &sim.Structure{ID: "salt-road", DisplayName: "Salt Road House"}
 	s := snap.Actors[silenceID]
-	s.Inventory = map[sim.ItemKind]int{"salt": 1, "bread": 2}
-	s.BoughtFrom = map[sim.ItemKind]sim.Purchase{"salt": {Seller: "Prudence Ward", At: recallNow.Add(-48 * time.Hour)}}
+	s.Goods = sim.GoodsOf(map[sim.ItemKind]int{"salt": 1, "bread": 2})
+	s.Goods = s.Goods.WithBought(map[sim.ItemKind]sim.Purchase{"salt": {Seller: "Prudence Ward", At: recallNow.Add(-48 * time.Hour)}})
 	return snap
 }
 
@@ -47,7 +47,8 @@ func TestRecallKnows_WhoAGoodWasBoughtOf(t *testing.T) {
 
 func TestRecallKnows_SeveralUnitsBought(t *testing.T) {
 	snap := saltVillage()
-	snap.Actors[silenceID].Inventory["salt"] = 2
+	him := snap.Actors[silenceID]
+	him.Goods = him.Goods.With(sim.GoodsOf(map[sim.ItemKind]int{"salt": 1}))
 	want := "You know:\nThe 2 sacks of salt you carry: you bought them of Prudence Ward on Wednesday."
 	if out := recallOut(t, snap, silenceID, "salt", nil); out != want {
 		t.Errorf("got\n%s\nwant\n%s", out, want)
@@ -62,8 +63,8 @@ func memorizeIn(snap *sim.Snapshot, topic, body string) HandlerInput {
 
 func TestMemorize_RemindsHimWhoHeBoughtItOf(t *testing.T) {
 	two := saltVillage()
-	two.Actors[silenceID].Inventory["bread"] = 2
-	two.Actors[silenceID].BoughtFrom["bread"] = sim.Purchase{Seller: "Hannah Boggs", At: recallNow}
+	two.Actors[silenceID].Goods.Set("bread", 2)
+	two.Actors[silenceID].Goods = two.Actors[silenceID].Goods.WithBought(map[sim.ItemKind]sim.Purchase{"bread": {Seller: "Hannah Boggs", At: recallNow}})
 	const salt = "the sack of salt you carry, you bought of Prudence Ward on Wednesday"
 
 	for name, c := range map[string]struct {
@@ -112,8 +113,7 @@ func TestDispatch_ReadsThePurchasesAsTheyAreNow(t *testing.T) {
 	})
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{silenceID: {
 		ID: silenceID, DisplayName: "Silence Ward", Kind: sim.KindNPCShared,
-		Inventory:  map[sim.ItemKind]int{"salt": 1},
-		BoughtFrom: map[sim.ItemKind]sim.Purchase{"salt": {Seller: "Prudence Ward"}},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"salt": 1}).WithBought(map[sim.ItemKind]sim.Purchase{"salt": {Seller: "Prudence Ward"}}),
 	}})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {

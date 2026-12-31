@@ -251,7 +251,7 @@ func TestIntegration_SaveWorld_WornSparesRoundTrip(t *testing.T) {
 	f := newFixture(t)
 	repo := NewRepository(f.Pool)
 	const id = sim.ActorID("dddddddd-0000-0000-0000-000000001192")
-	// actor_inventory.item_kind FKs to item_kind(name).
+	// thing.kind FKs to item_kind(name).
 	if _, err := f.Pool.Exec(t.Context(),
 		`INSERT INTO item_kind (name, display_label, category) VALUES ('coat', 'Coat', 'clothing'), ('bread', 'Bread', 'food')`,
 	); err != nil {
@@ -260,8 +260,7 @@ func TestIntegration_SaveWorld_WornSparesRoundTrip(t *testing.T) {
 	w := checkpointableWorld(repo)
 	w.Actors = map[sim.ActorID]*sim.Actor{
 		id: {ID: id, DisplayName: "John", State: sim.StateIdle,
-			Inventory:  map[sim.ItemKind]int{"coat": 3, "bread": 1},
-			WornSpares: map[sim.ItemKind][]int{"coat": {5, 90}}},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"coat": 3, "bread": 1}).WithSpares(map[sim.ItemKind][]int{"coat": {5, 90}})},
 	}
 	if err := SaveWorld(t.Context(), repo, w.BuildCheckpointSnapshot()); err != nil {
 		t.Fatalf("SaveWorld: %v", err)
@@ -270,7 +269,7 @@ func TestIntegration_SaveWorld_WornSparesRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
-	if got := loaded.Actors[id].WornSpares; len(got) != 1 || !slices.Equal(got["coat"], []int{5, 90}) {
+	if got := loaded.Actors[id].Goods.Rows(); !slices.Equal(got["coat"].Spares, []int{5, 90}) {
 		t.Errorf("WornSpares = %v after reload, want coat:[5 90]", got)
 	}
 }
@@ -290,8 +289,7 @@ func TestIntegration_SaveWorld_BoughtFromRoundTrip(t *testing.T) {
 	w := checkpointableWorld(repo)
 	w.Actors = map[sim.ActorID]*sim.Actor{
 		id: {ID: id, DisplayName: "Gideon", State: sim.StateIdle,
-			Inventory:  map[sim.ItemKind]int{"coat": 1, "bread": 1, "hood": 2},
-			BoughtFrom: map[sim.ItemKind]sim.Purchase{"coat": bought, "hood": {Seller: "Josiah Thorne"}}},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"coat": 1, "bread": 1, "hood": 2}).WithBought(map[sim.ItemKind]sim.Purchase{"coat": bought, "hood": {Seller: "Josiah Thorne"}})},
 	}
 	if err := SaveWorld(t.Context(), repo, w.BuildCheckpointSnapshot()); err != nil {
 		t.Fatalf("SaveWorld: %v", err)
@@ -300,17 +298,17 @@ func TestIntegration_SaveWorld_BoughtFromRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
-	got := loaded.Actors[id].BoughtFrom
-	if len(got) != 2 || got["coat"].Seller != bought.Seller || !got["coat"].At.Equal(bought.At) {
+	got := loaded.Actors[id].Goods.Rows()
+	if from := got["coat"].Bought; from.Seller != bought.Seller || !from.At.Equal(bought.At) || got["bread"].Bought.Seller != "" {
 		t.Errorf("BoughtFrom = %v after reload, want coat:%v and the hood", got, bought)
 	}
-	if want := (sim.Purchase{Seller: "Josiah Thorne"}); got["hood"] != want {
-		t.Errorf("hood = %v after reload, want %v: bought at more than one time", got["hood"], want)
+	if want := (sim.Purchase{Seller: "Josiah Thorne"}); got["hood"].Bought != want {
+		t.Errorf("hood = %v after reload, want %v: bought at more than one time", got["hood"].Bought, want)
 	}
 	// NULL and not a stored year 1, which would load as the same zero time.
 	var noTime bool
 	if err := f.Pool.QueryRow(t.Context(),
-		`SELECT bought_at IS NULL FROM actor_inventory WHERE actor_id = $1 AND item_kind = 'hood'`, string(id),
+		`SELECT bought_at IS NULL FROM thing WHERE actor_id = $1 AND kind = 'hood'`, string(id),
 	).Scan(&noTime); err != nil || !noTime {
 		t.Errorf("hood: bought_at IS NULL = %v (%v), want true", noTime, err)
 	}

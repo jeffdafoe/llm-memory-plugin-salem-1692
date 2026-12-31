@@ -37,6 +37,8 @@ type roadside struct {
 	dead         bool // its engine does not run
 	days         *visitDays
 	leaving      leavingRows // see leaving_rows_test.go
+	noCatalog    bool        // no good of another village can be stored
+	diesLearning bool        // the engine dies when it has stored the next one
 }
 
 // letter is a message on its way.
@@ -142,8 +144,9 @@ func journeyDatabases(t *testing.T) (salem, beverly string) {
 		made := v.must(sim.CreateVillageObject(signPostAsset, at.X, at.Y, "", "the test")).(sim.CreateObjectResult)
 		v.must(sim.SetRoadSign(made.Object.ID, []string{v.other.id}, false, base.now))
 		john := v.person(johnEllis)
-		john.Coins, john.Inventory = 60, map[sim.ItemKind]int{journeyWare: 8, "ale": 5}
-		john.BoughtFrom = map[sim.ItemKind]sim.Purchase{journeyWare: {Seller: "Hannah Boggs", At: base.now.Add(-time.Hour).UTC().Truncate(time.Second)}}
+		john.Coins = 60
+		john.Goods = sim.GoodsOf(map[sim.ItemKind]int{journeyWare: 8, "ale": 5})
+		john.Goods = john.Goods.WithBought(map[sim.ItemKind]sim.Purchase{journeyWare: {Seller: "Hannah Boggs", At: base.now.Add(-time.Hour).UTC().Truncate(time.Second)}})
 		v.save()
 		v.pool.Close()
 	}
@@ -268,6 +271,20 @@ func (v *roadside) took(step sim.JourneyStep) {
 			v.j.t.Fatal(err)
 		}
 		v.do(sim.GuestDressed(*step.Dress, err == nil && !v.j.noLooks, v.j.now))
+	}
+	if step.Learn != nil {
+		stored := !v.noCatalog
+		if stored {
+			if err := pg.NewItemKindsRepo(v.pool).LearnItemKinds(v.j.t.Context(), step.Learn.Goods); err != nil {
+				v.j.t.Fatal(err)
+			}
+		}
+		if v.diesLearning {
+			v.diesLearning = false
+			v.crash()
+			return
+		}
+		v.do(sim.GoodsLearned(*step.Learn, stored, v.j.now))
 	}
 	for _, m := range step.Say {
 		body, err := json.Marshal(m.Body)
@@ -483,8 +500,8 @@ func (j *journeyTest) buys() {
 	john, hannah := j.beverly.w.Actors[j.guest], j.beverly.person("Hannah Boggs")
 	john.Coins -= 10
 	hannah.Coins += 10
-	john.Inventory["ale"] += 2
-	john.BoughtFrom = map[sim.ItemKind]sim.Purchase{"ale": {Seller: "Hannah Boggs", At: j.now.UTC().Truncate(time.Second)}}
+	john.Goods.Add("ale", 2)
+	john.Goods = john.Goods.WithBought(map[sim.ItemKind]sim.Purchase{"ale": {Seller: "Hannah Boggs", At: j.now.UTC().Truncate(time.Second)}})
 }
 
 func (j *journeyTest) atHome() string {
@@ -538,11 +555,11 @@ func (j *journeyTest) is(home, host string) {
 func (j *journeyTest) has(coins int, goods map[sim.ItemKind]int) {
 	j.t.Helper()
 	a := j.salem.person(johnEllis)
-	got, gotGoods := a.Coins, maps.Clone(a.Inventory)
+	got, gotGoods := a.Coins, maps.Clone(a.Goods.Counts())
 	if a.Away != nil {
 		got += a.Away.Coins
-		for _, g := range a.Away.Pack {
-			gotGoods[g.Kind] += g.Qty
+		for kind, qty := range a.Away.Pack.Kinds() {
+			gotGoods[kind] += qty
 		}
 	}
 	if got != coins || !maps.Equal(gotGoods, goods) {
@@ -605,8 +622,8 @@ func journeyThereAndBack(j *journeyTest) {
 	j.comes()
 	j.has(60, journeyAll)
 	john := j.beverly.w.Actors[j.guest]
-	if john.DisplayName != "John Ellis of Salem" || john.Coins != 40 || john.BoughtFrom[journeyWare].Seller != "Hannah Boggs of Salem" {
-		t.Errorf("in Beverly he is %q with %d coins and bread of %+v", john.DisplayName, john.Coins, john.BoughtFrom[journeyWare])
+	if john.DisplayName != "John Ellis of Salem" || john.Coins != 40 || john.Goods.Row(journeyWare).Bought.Seller != "Hannah Boggs of Salem" {
+		t.Errorf("in Beverly he is %q with %d coins and bread of %+v", john.DisplayName, john.Coins, john.Goods.Row(journeyWare).Bought)
 	}
 	j.buys()
 	j.beverly.save()
@@ -617,8 +634,8 @@ func journeyThereAndBack(j *journeyTest) {
 	j.is("home", "left, settled")
 	j.has(50, journeyBought)
 	john = j.salem.w.Actors[j.who]
-	if john.BoughtFrom["ale"].Seller != "" { // some of the ale is his own
-		t.Errorf("the ale is of %+v", john.BoughtFrom["ale"])
+	if john.Goods.Row("ale").Bought.Seller != "" { // some of the ale is his own
+		t.Errorf("the ale is of %+v", john.Goods.Row("ale").Bought)
 	}
 	if d := john.Pos.Chebyshev(j.salem.w.SignTo(j.beverly.id, john.Pos).Pos.Tile()); d > 2 {
 		t.Errorf("he comes in %d tiles from the sign for Beverly", d)

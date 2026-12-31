@@ -74,7 +74,7 @@ func TestLoads_AHouse(t *testing.T) {
 		if tc.name == "boards" {
 			kind = "board"
 		}
-		if got := loadsOfWorld(w).Judge(tc.buyer, "jotham", kind, tc.units); got != tc.want {
+		if got := loadsOfWorld(w).Judge(tc.buyer, "jotham", kind, tc.units, false); got != tc.want {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
 	}
@@ -93,8 +93,8 @@ func TestCartRound_ToTheHouses(t *testing.T) {
 			t.Fatalf("there were %d bundles, now %d", all, got)
 		}
 	})
-	if o.State != OrderStateDelivered || woodOf(w, "ellis") != 13*aBundle || w.Actors["elizabeth"].Inventory["firewood"] != 0 {
-		t.Errorf("her load is %s; her house has %d bundles, her pack %d", o.State, woodOf(w, "ellis")/aBundle, w.Actors["elizabeth"].Inventory["firewood"])
+	if o.State != OrderStateDelivered || woodOf(w, "ellis") != 13*aBundle || w.Actors["elizabeth"].Goods.Count("firewood") != 0 {
+		t.Errorf("her load is %s; her house has %d bundles, her pack %d", o.State, woodOf(w, "ellis")/aBundle, w.Actors["elizabeth"].Goods.Count("firewood"))
 	}
 	if got := woodOf(w, "colby"); got != 50*aBundle {
 		t.Errorf("the Colbys' house has %d bundles, want 50", got/aBundle)
@@ -197,7 +197,7 @@ func TestCartRound_AHouseNoMore(t *testing.T) {
 
 func TestTownLaysIn(t *testing.T) {
 	july := time.Date(2027, time.July, 15, 16, 0, 0, 0, time.UTC)
-	half := homeWoodByNow(&WorldSettings{HomeFireHoursPerDay: 9, HomeFireWinterPercent: 100}, time.July, 15) / 2 / aBundle
+	half := homeWoodByNow(&WorldSettings{HomeFireWinterPercent: 100}, DefaultHomeFireHoursPerDay, time.July, 15) / 2 / aBundle
 	for _, tc := range []struct {
 		name         string
 		at           time.Time
@@ -214,8 +214,8 @@ func TestTownLaysIn(t *testing.T) {
 		{"January, the Colbys ten behind", wolfMoon, func(w *World) { putWood(w, "colby", 78*aDay-10*aBundle) }, 0, 10},
 		{"the Scotts are behind: they can buy", wolfMoon, func(w *World) { putWood(w, "scott", 0) }, 0, 0},
 		{"July, the Colbys come first", july, func(w *World) { putWood(w, "colby", 0) }, 10, 10},
-		{"the yard has little: the others need it", july, func(w *World) { w.Actors["jotham"].Inventory["firewood"] = 12 }, 0, 0},
-		{"the yard has a little more", july, func(w *World) { w.Actors["jotham"].Inventory["firewood"] = 16 }, 4, 0},
+		{"the yard has little: the others need it", july, func(w *World) { w.Actors["jotham"].Goods.Set("firewood", 12) }, 0, 0},
+		{"the yard has a little more", july, func(w *World) { w.Actors["jotham"].Goods.Set("firewood", 16) }, 4, 0},
 		{"the chest is low", july, func(w *World) { w.Environment.TownChest = 50 + 250 + 2 + 2*3 }, 3, 0},
 		{"off", july, func(w *World) { w.Settings.HomeWoodEnabled = false }, 0, 0},
 	} {
@@ -244,7 +244,8 @@ func TestRemoveCart_LeavesTheTownsWood(t *testing.T) {
 }
 
 // A YEAR, from April 1, by the numbers of the design: 14 houses, 8 that buy, 4 poor ones that
-// never do, 2 in which nobody can. The yard makes at most 24 bundles a day, as it did in its first
+// never do, 2 in which nobody can. Seven stand empty while they all work, 11 hours a day, and in
+// the others the fire never goes out, as counted on 2026-12-31 (home_fire_meter.go). The yard makes at most 24 bundles a day, as it did in its first
 // week, and stops at its limit of 42; the smith takes 8 a day and the keepers' fires 2. A house
 // buys when it is told that it is behind. The chest takes in 120 coins a week.
 func TestAYearOfLayingIn(t *testing.T) {
@@ -253,11 +254,11 @@ func TestAYearOfLayingIn(t *testing.T) {
 	delete(w.Actors, "constance")
 	delete(w.VillageObjects, "scott")
 	var buyers, poor []VillageObjectID
+	var workers []*Actor
 	for i := range 14 {
 		id := VillageObjectID(fmt.Sprintf("house-%02d", i))
 		a := carter(ActorID("of-"+id), 1, 1)
 		a.Kind, a.Coins, a.HomeStructureID, a.InsideStructureID = KindNPCShared, 100, StructureID(id), StructureID(id)
-		a.Inventory = map[ItemKind]int{}
 		switch {
 		case i < 8:
 			buyers = append(buyers, id)
@@ -265,6 +266,9 @@ func TestAYearOfLayingIn(t *testing.T) {
 			a.Coins, poor = 10, append(poor, id)
 		default:
 			a.Kind = KindDecorative
+		}
+		if i < 4 || i >= 9 && i < 12 {
+			a.WorkStructureID, workers = "inn", append(workers, a)
 		}
 		w.Actors[a.ID], w.VillageObjects[id] = a, &VillageObject{ID: id, AssetID: "door", Pos: cartTile(60, 20).Center()}
 		putWood(w, id, 0)
@@ -274,8 +278,9 @@ func TestAYearOfLayingIn(t *testing.T) {
 	}
 	w.Environment.TownChest, w.Environment.TownWood = 1000, 0
 	jotham := w.Actors["jotham"]
-	jotham.Inventory["firewood"] = 0
+	jotham.Goods.Set("firewood", 0)
 	dark := map[VillageObjectID]int{}
+	house := func(id VillageObjectID) House { return HouseOf(w.VillageObjects, StructureID(id), w.household()) }
 	made, bought, lowest, turnedAway := 0, 0, w.Environment.TownChest, 0
 	report := func(day time.Time) {
 		var with []int
@@ -284,7 +289,7 @@ func TestAYearOfLayingIn(t *testing.T) {
 				with = append(with, *h/aBundle)
 			}
 		}
-		t.Logf("%s: houses %v, the town's pile %d, the chest %d, the yard %d", day.Format("Jan 2"), with, w.Environment.TownShare.SetAside, w.Environment.TownChest, jotham.Inventory["firewood"])
+		t.Logf("%s: houses %v, the town's pile %d, the chest %d, the yard %d", day.Format("Jan 2"), with, w.Environment.TownShare.SetAside, w.Environment.TownChest, jotham.Goods.Count("firewood"))
 	}
 	for d := range 365 {
 		at := time.Date(2027, time.April, 1, 16, 0, 0, 0, time.UTC).AddDate(0, 0, d)
@@ -292,22 +297,24 @@ func TestAYearOfLayingIn(t *testing.T) {
 			report(at)
 		}
 		for range 4 { // batches of six
-			if jotham.Inventory["firewood"] <= 36 {
-				jotham.Inventory["firewood"], made = jotham.Inventory["firewood"]+6, made+6
+			if jotham.Goods.Count("firewood") <= 36 {
+				jotham.Goods.Add("firewood", 6)
+				made += 6
 			}
 		}
-		jotham.Inventory["firewood"] -= min(jotham.Inventory["firewood"], 10) // the smith and the keepers
+		jotham.Goods.Spend("firewood", min(jotham.Goods.Count("firewood"), 10)) // the smith and the keepers
 		if at.Weekday() == time.Monday {
 			w.Environment.TownChest += 120
 		}
 		rules := homeWoodRules(w, at)
 		for _, id := range buyers {
-			if n := min(rules.HouseBehind(woodOf(w, id)), houseLoadLeast); n > 0 {
-				if jotham.Inventory["firewood"] < n {
+			if n := min(rules.For(house(id)).HouseBehind(woodOf(w, id)), houseLoadLeast); n > 0 {
+				if jotham.Goods.Count("firewood") < n {
 					turnedAway++
 					continue
 				}
-				jotham.Inventory["firewood"], bought = jotham.Inventory["firewood"]-n, bought+n
+				jotham.Goods.Spend("firewood", n)
+				bought += n
 				addHomeWood(w, id, n, at)
 			}
 		}
@@ -322,7 +329,7 @@ func TestAYearOfLayingIn(t *testing.T) {
 		lowest = min(lowest, w.Environment.TownChest)
 		for _, id := range poor { // each week the load that is theirs by right
 			home := w.VillageObjects[id]
-			if h := HouseOf(w.VillageObjects, StructureID(id), w.household()); ShareOf(w.Environment.TownShare, rules, home, h, at) == ShareYes {
+			if h := house(id); ShareOf(w.Environment.TownShare, rules, home, h, at) == ShareYes {
 				n := min(rules.ShareLoad, w.Environment.TownShare.SetAside)
 				w.Environment.TownShare.SetAside -= n
 				if w.Environment.TownShare.Loads == nil {
@@ -332,7 +339,14 @@ func TestAYearOfLayingIn(t *testing.T) {
 				addHomeWood(w, id, n, at)
 			}
 		}
-		tendHomeWood(w, 9*60, at)
+		tendHomeWood(w, 13*60, at)
+		for _, a := range workers {
+			a.InsideStructureID = ""
+		}
+		tendHomeWood(w, 11*60, at)
+		for _, a := range workers {
+			a.InsideStructureID = a.HomeStructureID
+		}
 		for id, o := range w.VillageObjects {
 			if o.HomeWood != nil && *o.HomeWood == 0 && SeasonOf(at.Month()) == SeasonWinter {
 				dark[id]++
@@ -340,11 +354,13 @@ func TestAYearOfLayingIn(t *testing.T) {
 		}
 		if at.Month() == time.November && at.Day() == 30 {
 			for _, id := range buyers {
-				if got := woodOf(w, id); got < rules.Line*9/10 {
-					t.Errorf("at the end of November %s has %d bundles of %d", id, got/aBundle, rules.Line/aBundle)
+				if got, line := woodOf(w, id), rules.For(house(id)).Line; got < line*9/10 {
+					t.Errorf("at the end of November %s has %d bundles of %d", id, got/aBundle, line/aBundle)
 				}
 			}
-			if want := 4 * (121 * aDay / 2 / aBundle); w.Environment.TownShare.SetAside < want*7/10 {
+			// Two thirds of it: the yard is short of wood for all of them, the town buys last, and
+			// the poor houses have had some of it for the autumn already.
+			if want := 121 * (aDay + 3*anEmptyDay) / 2 / aBundle; w.Environment.TownShare.SetAside < want*2/3 {
 				t.Errorf("at the end of November the town has %d bundles for the poor, of %d", w.Environment.TownShare.SetAside, want)
 			}
 		}

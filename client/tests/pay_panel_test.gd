@@ -12,6 +12,8 @@ extends SceneTree
 ## and Auth autoloads, which exist only once the tree is up.
 var PanelScript: GDScript = null
 
+const Literals := preload("res://tests/fixtures/string_literals.gd")
+
 const TESTS := [
     "_test_quote_card_names_the_price",
     "_test_haggle_starts_at_the_quote",
@@ -50,6 +52,7 @@ const TESTS := [
     "_test_opens_for_a_counter",
     "_test_closed_offer_stays_quiet",
     "_test_a_held_button_counts_on",
+    "_test_a_good_of_another_village",
 ]
 
 var _checks := 0
@@ -794,9 +797,9 @@ func _test_every_glyph_is_in_the_font() -> void:
     # The scanner itself: a glyph written plainly or as an escape is the glyph;
     # a comment is not text.
     var sample := "var a := _button(\"\u2212\")\nvar b := _button(\"\\u2212\") # \"not text\"\nvar c := \"\\U002212 \\\"q\\\"\""
-    _check("scanner decodes escapes", _string_literals(sample), ["\u2212", "\u2212", "\u2212 \"q\""])
+    _check("scanner decodes escapes", Literals.of(sample), ["\u2212", "\u2212", "\u2212 \"q\""])
     var missing := {}
-    for s in _string_literals(FileAccess.get_file_as_string("res://scripts/pay_panel.gd")):
+    for s in Literals.of(FileAccess.get_file_as_string("res://scripts/pay_panel.gd")):
         _missing_glyphs(font, s, missing)
     var p := _panel([])
     p.host.vendor_mentions = {"John Ellis": ["ale"], "Hannah Boggs": ["bread"]}
@@ -847,42 +850,6 @@ func _missing_glyphs(font: Font, s: String, missing: Dictionary) -> void:
         var c := s.unicode_at(i)
         if c >= 32 and not font.has_char(c):
             missing["U+%04X %s" % [c, s]] = true
-
-
-## The double-quoted literals on the code part of each line (comments cut).
-static func _string_literals(src: String) -> Array:
-    var out: Array = []
-    for line in src.split("\n"):
-        var in_str := false
-        var cur := ""
-        var i := 0
-        while i < line.length():
-            var ch := line[i]
-            if in_str:
-                if ch == "\\" and i + 1 < line.length():
-                    # Decode \uXXXX and \UXXXXXX as GDScript does, so an escaped
-                    # glyph is checked as the glyph, not as its hex digits.
-                    var esc := line[i + 1]
-                    var width := 4 if esc == "u" else (6 if esc == "U" else 0)
-                    if width > 0 and i + 2 + width <= line.length() and line.substr(i + 2, width).is_valid_hex_number():
-                        cur += char(line.substr(i + 2, width).hex_to_int())
-                        i += 2 + width
-                        continue
-                    cur += esc
-                    i += 2
-                    continue
-                if ch == "\"":
-                    out.append(cur)
-                    cur = ""
-                    in_str = false
-                else:
-                    cur += ch
-            elif ch == "\"":
-                in_str = true
-            elif ch == "#":
-                break
-            i += 1
-    return out
 
 
 ## LLM-1041: a lot the seller has yet to make says so before the player pays,
@@ -1149,5 +1116,29 @@ func _test_a_held_button_counts_on() -> void:
     minus.get_child(0).timeout.emit()
     _check("the line is gone", p.goods_box.get_child_count(), 0)
     _check("and counts no more", minus.get_child(0).is_stopped(), true)
+    _free(p)
+    _done()
+
+
+## LLM-1683: Hannah has come home with a pie that only Beverly has. The box has the
+## catalog from before, asks for it again, once, and then has the words.
+func _test_a_good_of_another_village() -> void:
+    var sent: Array = []
+    var p := _panel(sent)
+    p.host.pc_inventory = [{"item_kind": "eel_pie~beverly", "quantity": 2, "tradeable": 2, "actions": ["eat"]}]
+    var asked := func(): return _routes(sent).count("items")
+    for i in 3:
+        p.goods_count("eel_pie~beverly", 2)
+        p.item_label("eel_pie~beverly")
+    _check("asked for once", asked.call(), 1)
+    p.set_catalog(CATALOG + [{"name": "eel_pie~beverly", "display_label": "Eel pie of Beverly", "disposition": "choice",
+        "one": "slice of eel pie of Beverly", "many": "slices of eel pie of Beverly"}])
+    _check("the name", p.item_label("eel_pie~beverly"), "Eel pie of Beverly")
+    _check("two of them", p.goods_count("eel_pie~beverly", 2), "2 slices of eel pie of Beverly")
+    p.goods_count("eel_pie~lynn", 1)
+    p.goods_count("eel_pie~lynn", 1)
+    p.set_catalog(CATALOG) # it has no such good either
+    p.goods_count("eel_pie~lynn", 1)
+    _check("one that the catalog does not have is asked for once too", asked.call(), 2)
     _free(p)
     _done()

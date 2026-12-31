@@ -24,7 +24,7 @@ func carryLine(prompt string) string {
 // A pack that holds a lantern too (Josiah's stock) is not told it has none.
 func TestCarryLine_CandleWithLantern(t *testing.T) {
 	snap, actorID, warrants := keeperAtHomeWithCandlesNoLantern()
-	snap.Actors[actorID].Inventory[sim.HornLanternKind] = 1
+	snap.Actors[actorID].Goods.Set(sim.HornLanternKind, 1)
 	snap.ItemKinds[sim.HornLanternKind] = &sim.ItemKindDef{
 		Name: sim.HornLanternKind, Capabilities: []string{"portable", sim.CapabilityLight}, DisplayLabel: "Horn Lantern",
 		DisplayLabelSingular: "horn lantern", DisplayLabelPlural: "horn lanterns",

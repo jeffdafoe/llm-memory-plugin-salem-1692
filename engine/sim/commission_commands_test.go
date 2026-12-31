@@ -63,7 +63,7 @@ func buildCommissionWorld(t *testing.T, smithRestock []sim.RestockEntry, smithIn
 			State:           sim.StateIdle,
 			CurrentHuddleID: "h1",
 			WorkStructureID: "forge",
-			Inventory:       smithInv,
+			Goods:           sim.GoodsOf(smithInv),
 			RestockPolicy:   &sim.RestockPolicy{Restock: smithRestock},
 			RecentActions:   sim.NewRingBuffer[sim.Action](4),
 		},
@@ -74,7 +74,7 @@ func buildCommissionWorld(t *testing.T, smithRestock []sim.RestockEntry, smithIn
 			State:           sim.StateIdle,
 			CurrentHuddleID: "h1",
 			Coins:           aliceCoins,
-			Inventory:       aliceInv,
+			Goods:           sim.GoodsOf(aliceInv),
 			RecentActions:   sim.NewRingBuffer[sim.Action](4),
 		},
 	})
@@ -309,7 +309,7 @@ func TestCommission_ForgeThenDeliver(t *testing.T) {
 
 	// The forged batch lands: smith now holds the nail.
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 1}
+		world.Actors["smith"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 1})
 	})
 
 	if _, err := w.Send(sim.DeliverOrder("smith", 1, at.Add(time.Hour))); err != nil {
@@ -461,7 +461,7 @@ func TestCommission_PartialPayment_DeliverCollectsBalance(t *testing.T) {
 	}
 	// The forged nail lands.
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 1}
+		world.Actors["smith"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 1})
 	})
 	res, err := w.Send(sim.DeliverOrder("smith", 1, at.Add(time.Hour)))
 	if err != nil {
@@ -500,7 +500,7 @@ func TestCommission_PartialPayment_ShortBalanceBouncesDelivery(t *testing.T) {
 		t.Fatalf("AcceptPay: %v", err)
 	}
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 1}
+		world.Actors["smith"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 1})
 	})
 	_, err := w.Send(sim.DeliverOrder("smith", 1, at.Add(time.Hour)))
 	if err == nil || !strings.Contains(err.Error(), "balance") {
@@ -567,7 +567,7 @@ func TestCommission_PartialPayment_BuyerFaultForfeitsDeposit(t *testing.T) {
 	// other way — buyer-fault is a current-stock / "was deliverable" test, not
 	// "forged for this order") but the buyer never returns to collect.
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 1}
+		world.Actors["smith"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 1})
 	})
 	if _, err := w.Send(sim.EvaluateOrderSweep(commissionExpiry(at))); err != nil {
 		t.Fatalf("EvaluateOrderSweep: %v", err)
@@ -641,7 +641,7 @@ func TestCommission_PartialPayment_ExpiryNarratesBothSides_Forfeit(t *testing.T)
 		t.Fatalf("AcceptPay: %v", err)
 	}
 	// smith forges it but the buyer never collects → buyer-fault forfeit.
-	mustSend(t, w, func(world *sim.World) { world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 1} })
+	mustSend(t, w, func(world *sim.World) { world.Actors["smith"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 1}) })
 	if _, err := w.Send(sim.EvaluateOrderSweep(commissionExpiry(at))); err != nil {
 		t.Fatalf("EvaluateOrderSweep: %v", err)
 	}

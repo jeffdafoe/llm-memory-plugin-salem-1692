@@ -84,6 +84,10 @@ func (s *Server) handleItems(w http.ResponseWriter, _ *http.Request) {
 		if def == nil {
 			continue
 		}
+		// A good of another village is offered while somebody here has one (LLM-1683).
+		if def.Learned() && !snap.SomebodyHas(def.Name) {
+			continue
+		}
 		items = append(items, itemKindDTO{
 			Name:         string(def.Name),
 			DisplayLabel: def.DisplayLabel,

@@ -30,6 +30,7 @@ type Repository struct {
 	DoorNotes            DoorNotesRepo
 	ChangeNotices        ChangeNoticesRepo
 	WageDebts            WageDebtsRepo
+	Things               ThingsRepo
 	Attention            AttentionRepo
 	KnownVillages        KnownVillagesRepo
 	Story                StoryRepo
@@ -290,6 +291,15 @@ type KnownVillagesRepo interface {
 type WageDebtsRepo interface {
 	LoadAll(ctx context.Context) ([]*WageDebt, error)
 	SaveSnapshot(ctx context.Context, tx Tx, debts map[LaborID]*WageDebt) error
+}
+
+// ThingsRepo loads and checkpoints the goods of everybody, in packs, on shelves and on journeys
+// (LLM-1682, things.go). SaveSnapshot makes the table equal to things, in the SaveWorld Tx, so
+// goods and the coins paid for them are saved together. LoadAll gives them ordered by number.
+// The mem repo has none: its actors and objects keep their goods.
+type ThingsRepo interface {
+	LoadAll(ctx context.Context) ([]PlacedThing, error)
+	SaveSnapshot(ctx context.Context, tx Tx, things []PlacedThing) error
 }
 
 // AttentionRepo loads and checkpoints the letters of each player and what he has seen on

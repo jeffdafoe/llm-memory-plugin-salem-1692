@@ -583,7 +583,7 @@ func storyStateHolds(w *World, actor *Actor, m *StoryMission, now time.Time) boo
 	case StoryTriggerItemAcquired:
 		// A ward already hung counts as the good acquired.
 		item := m.TriggerArgs.Item
-		return item != "" && (actor.Inventory[item] > 0 || storyTentWard(w, actor, item))
+		return item != "" && (actor.Goods.Count(item) > 0 || storyTentWard(w, actor, item))
 	case StoryTriggerWardPlaced:
 		return storyTentWard(w, actor, m.TriggerArgs.Item)
 	}
@@ -893,7 +893,7 @@ func (w *World) finishStoryItemAcquired(id ActorID, now time.Time) {
 		return
 	}
 	w.finishStoryBeatsByTrigger(actor, StoryTriggerItemAcquired, func(m *StoryMission) bool {
-		return m.TriggerArgs.Item != "" && actor.Inventory[m.TriggerArgs.Item] > 0
+		return m.TriggerArgs.Item != "" && actor.Goods.Count(m.TriggerArgs.Item) > 0
 	}, now)
 }
 

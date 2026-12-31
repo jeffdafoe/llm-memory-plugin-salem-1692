@@ -79,7 +79,7 @@ func SnapshotAppearance(snap *Snapshot, id ActorID, a *ActorSnapshot) Appearance
 	}
 	seller := (a.VisitorState != nil && a.VisitorState.Trade != nil) || ActorIsDistributor(snap.VillageObjects, a.WorkStructureID)
 	if !seller {
-		out.Clothes = clothesWear(snap.ItemKinds, a.Inventory, a.GarmentWear, a.WornSpares, snap.GarmentThreadbareFractionX100, a.WorkStructureID != "")
+		out.Clothes = clothesWear(snap.ItemKinds, a.Goods, snap.GarmentThreadbareFractionX100, a.WorkStructureID != "")
 	}
 	return out
 }
@@ -88,16 +88,17 @@ func SnapshotAppearance(snap *Snapshot, id ActorID, a *ActorSnapshot) Appearance
 // one that shows. The unit in use counts, not the spares. Someone with a post and
 // nothing left to wear to it has worn the last one out, and looks it; for anyone
 // else no garment means only that their clothes are not kept track of.
-func clothesWear(kinds map[ItemKind]*ItemKindDef, inventory, garmentWear map[ItemKind]int, wornSpares map[ItemKind][]int, threadbareX100 int, hasPost bool) ClothesWear {
+func clothesWear(kinds map[ItemKind]*ItemKindDef, goods Goods, threadbareX100 int, hasPost bool) ClothesWear {
 	worst, held := ClothesSound, false
-	for kind, qty := range inventory {
+	for kind, qty := range goods.Kinds() {
 		if qty <= 0 || !IsWorkGarment(kinds, kind) {
 			continue
 		}
 		held = true
-		budget, left := kinds[kind].WearMinutes, garmentWear[kind]
-		if spares := wornSpares[kind]; left == 0 && len(spares) >= qty {
-			left = spares[len(spares)-1] // no fresh one: the next he takes up (takeUpUnit)
+		budget := kinds[kind].WearMinutes
+		left, spares := goods.Worn(kind)
+		if left == 0 && len(spares) >= qty {
+			left = spares[len(spares)-1] // no fresh one: the next he takes up (Goods.takeUp)
 		}
 		switch {
 		case garmentUnitThreadbare(budget, left, threadbareX100):

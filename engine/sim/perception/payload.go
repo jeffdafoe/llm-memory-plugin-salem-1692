@@ -838,6 +838,10 @@ type Payload struct {
 	// no priced own-trade goods. LLM-125.
 	TradeValue *TradeValueView
 
+	// UnsoldForeignGoods names the goods of other villages that he has or that are offered to him,
+	// and that nobody here has sold yet (LLM-1683, foreign_goods.go). nil out of company.
+	UnsoldForeignGoods []string
+
 	// StallRepair surfaces, to a market-stall owner standing at their own worn
 	// stall, that it needs mending and how (nail count + buy-from-the-smith
 	// steer). nil when not at the stall or it hasn't worn to the repair

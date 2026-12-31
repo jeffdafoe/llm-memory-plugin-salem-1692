@@ -73,7 +73,7 @@ func orderReadyWorld(t *testing.T, shovels int, orders ...*sim.Order) (*sim.Worl
 			ID: ezekiel, DisplayName: "Ezekiel Crane", Kind: sim.KindNPCShared, LLMAgent: "va", State: sim.StateIdle,
 			WorkStructureID: smithy, InsideStructureID: smithy, Pos: objects["smithy"].Pos.Tile(),
 			ScheduleStartMin: &opens, ScheduleEndMin: &closes,
-			Coins: 9, Inventory: map[sim.ItemKind]int{"shovel": shovels},
+			Coins: 9, Goods: sim.GoodsOf(map[sim.ItemKind]int{"shovel": shovels}),
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "shovel", Source: sim.RestockSourceProduce, Max: 3}}},
 		},
 		elizabeth: {
@@ -220,7 +220,7 @@ func TestMarkFinishedOrders_DealsOutTheStock(t *testing.T) {
 		return out
 	}
 	stock := func(t *testing.T, w *sim.World, n int, at time.Time) {
-		mustSend(t, w, func(world *sim.World) { world.Actors[ezekiel].Inventory["shovel"] = n })
+		mustSend(t, w, func(world *sim.World) { world.Actors[ezekiel].Goods.Set("shovel", n) })
 		sweepOrders(t, w, at)
 	}
 	w, stop := orderReadyWorld(t, 0, elizabethsOrder(1, 2), elizabethsOrder(2, 1), elizabethsOrder(3, 1))
@@ -283,7 +283,7 @@ func TestDeliverOrder_StaleMarkDoesNotTakeTheLastShovel(t *testing.T) {
 	mustSend(t, w, func(world *sim.World) {
 		world.Actors["james"] = &sim.Actor{ID: "james", DisplayName: "Moses James", Kind: sim.KindNPCShared, CurrentHuddleID: "h"}
 		world.Actors[ezekiel].CurrentHuddleID = "h"
-		world.Actors[ezekiel].Inventory["shovel"] = 1
+		world.Actors[ezekiel].Goods.Set("shovel", 1)
 		world.Huddles["h"] = &sim.Huddle{ID: "h", StartedAt: madeAt, Members: map[sim.ActorID]struct{}{"james": {}, ezekiel: {}}}
 	})
 	if _, err := w.Send(sim.DeliverOrder(ezekiel, 2, madeAt)); err == nil || !strings.Contains(err.Error(), "set by") {
@@ -303,7 +303,7 @@ func TestOneShovelKeepsOneDeposit(t *testing.T) {
 	w, stop := orderReadyWorld(t, 2, first, second)
 	defer stop()
 	sweepOrders(t, w, madeAt)
-	mustSend(t, w, func(world *sim.World) { world.Actors[ezekiel].Inventory["shovel"] = 1 })
+	mustSend(t, w, func(world *sim.World) { world.Actors[ezekiel].Goods.Set("shovel", 1) })
 	sweepOrders(t, w, nextClose)
 	for id, o := range readOrders(t, w) {
 		if o.State != sim.OrderStateExpired {
@@ -339,7 +339,7 @@ func TestWordIsTakenBackWhenSheFindsNoGoods(t *testing.T) {
 	defer stop()
 	mustSend(t, w, func(world *sim.World) {
 		world.Orders[1].WordGivenAt = &madeAt
-		delete(world.Actors[ezekiel].Inventory, "shovel")
+		world.Actors[ezekiel].Goods.Set("shovel", 0)
 	})
 	sweepOrders(t, w, madeAt.Add(time.Hour))
 	if o := readOrders(t, w)[1]; o.GoodsReadyAt != nil || o.WordGivenAt == nil {
@@ -354,7 +354,7 @@ func TestWordIsTakenBackWhenSheFindsNoGoods(t *testing.T) {
 	}
 	mustSend(t, w, func(world *sim.World) {
 		world.Actors[elizabeth].InsideStructureID = farm
-		world.Actors[ezekiel].Inventory["shovel"] = 1
+		world.Actors[ezekiel].Goods.Set("shovel", 1)
 	})
 	if _, err := w.Send(sim.SendOrderMessenger(ezekiel, 1, "", madeAt.Add(5*time.Hour))); err != nil {
 		t.Errorf("SendOrderMessenger for the new shovel: %v", err)
@@ -545,7 +545,7 @@ func TestSendOrderMessenger_ComesBackWithoutGivingWord(t *testing.T) {
 		{"at court", func(world *sim.World) { sim.OpenCourtAtForTest(world, farm) }, sim.OrderErrandAtCourt, "before the court"},
 		{"gone from the village", func(world *sim.World) { delete(world.Actors, elizabeth) }, sim.OrderErrandNotFound, "without finding"},
 		{"a player who is not in the game", func(world *sim.World) { world.Actors[elizabeth].Kind = sim.KindPC }, sim.OrderErrandNotFound, "without finding"},
-		{"the goods are gone", func(world *sim.World) { delete(world.Actors[ezekiel].Inventory, "shovel") }, sim.OrderErrandGoodsGone, "with nothing done for Elizabeth Ellis. You no longer hold the shovel you had set by for them."},
+		{"the goods are gone", func(world *sim.World) { world.Actors[ezekiel].Goods.Set("shovel", 0) }, sim.OrderErrandGoodsGone, "with nothing done for Elizabeth Ellis. You no longer hold the shovel you had set by for them."},
 	} {
 		for kind, world := range map[string]func(*testing.T) (*sim.World, func()){"word": wordWorld, "goods": goodsWorld} {
 			t.Run(tc.name+", "+kind, func(t *testing.T) {
@@ -716,7 +716,7 @@ func TestSendOrderMessenger_OrderDoesNotLapseUnderTheMessenger(t *testing.T) {
 func TestSendOrderMessenger_Refusals(t *testing.T) {
 	second := func(world *sim.World) {
 		world.Orders[2] = elizabethsOrder(2, 1)
-		world.Actors[ezekiel].Inventory["shovel"] = 2
+		world.Actors[ezekiel].Goods.Set("shovel", 2)
 	}
 	for _, tc := range []struct {
 		name   string
@@ -727,7 +727,7 @@ func TestSendOrderMessenger_Refusals(t *testing.T) {
 		{"no such order", func(*sim.World) {}, 9, "not an open order of yours"},
 		{"another maker's", func(world *sim.World) { world.Orders[1].SellerID = "other" }, 1, "not an open order of yours"},
 		{"closed", func(world *sim.World) { world.Orders[1].State = sim.OrderStateExpired }, 1, "not an open order of yours"},
-		{"he used the shovel since the last sweep", func(world *sim.World) { delete(world.Actors[ezekiel].Inventory, "shovel") }, 1, "not finished yet"},
+		{"he used the shovel since the last sweep", func(world *sim.World) { world.Actors[ezekiel].Goods.Set("shovel", 0) }, 1, "not finished yet"},
 		{"past its deadline, not swept yet", func(world *sim.World) { world.Orders[1].ExpiresAt = madeAt }, 1, "run out of time"},
 		{"an errand failed half an hour ago", func(world *sim.World) {
 			world.Orders[1].ErrandFailed, world.Orders[1].ErrandFailedAt = sim.OrderErrandAsleep, madeAt.Add(-30*time.Minute)
@@ -763,7 +763,7 @@ func TestSendOrderMessenger_TakesTheMessenger(t *testing.T) {
 		o := elizabethsOrder(2, 1)
 		o.SellerID, o.GoodsReadyAt = "joseph", &madeAt
 		world.Orders[2] = o
-		world.Actors["joseph"] = &sim.Actor{ID: "joseph", DisplayName: "Joseph Scott", Kind: sim.KindNPCShared, WorkStructureID: alehouse, InsideStructureID: alehouse, Inventory: map[sim.ItemKind]int{"shovel": 1}}
+		world.Actors["joseph"] = &sim.Actor{ID: "joseph", DisplayName: "Joseph Scott", Kind: sim.KindNPCShared, WorkStructureID: alehouse, InsideStructureID: alehouse, Goods: sim.GoodsOf(map[sim.ItemKind]int{"shovel": 1})}
 	})
 	if got := w.Published().OrderMessenger; got != "Zechariah Fox" {
 		t.Errorf("free messenger in the snapshot = %q, want Zechariah Fox", got)
@@ -795,9 +795,9 @@ func TestMessengerHandsOverAPaidOrder(t *testing.T) {
 				delivered = append(delivered, *e)
 			}
 			// Whoever hears of it finds it done: the order closed and both packs right.
-			if his := w.Actors[ezekiel].Inventory["shovel"]; his == 0 {
-				if o := w.Orders[1]; o.State != sim.OrderStateDelivered || w.Actors[elizabeth].Inventory["shovel"] != 1 {
-					t.Errorf("%T: the shovel has left him, and the order is %s with %d shovels in her pack", evt, o.State, w.Actors[elizabeth].Inventory["shovel"])
+			if his := w.Actors[ezekiel].Goods.Count("shovel"); his == 0 {
+				if o := w.Orders[1]; o.State != sim.OrderStateDelivered || w.Actors[elizabeth].Goods.Count("shovel") != 1 {
+					t.Errorf("%T: the shovel has left him, and the order is %s with %d shovels in her pack", evt, o.State, w.Actors[elizabeth].Goods.Count("shovel"))
 				}
 			}
 		}))
@@ -847,7 +847,7 @@ func TestMessengerHandsOverAPaidOrder(t *testing.T) {
 		t.Errorf("her memory of him = %q", facts)
 	}
 	// It moves once. The maker cannot hand it over again, and nothing lapses later.
-	mustSend(t, w, func(world *sim.World) { world.Actors[ezekiel].Inventory["shovel"] = 1 })
+	mustSend(t, w, func(world *sim.World) { world.Actors[ezekiel].Goods.Set("shovel", 1) })
 	if _, err := w.Send(sim.DeliverOrder(ezekiel, 1, madeAt.Add(time.Hour))); err == nil || !strings.Contains(err.Error(), "already delivered") {
 		t.Errorf("DeliverOrder after it = %v, want a refusal", err)
 	}
@@ -867,7 +867,7 @@ func TestMessengerHandoverIsSavedInOneStep(t *testing.T) {
 			t.Fatal(err)
 		}
 		cp := res.(*sim.CheckpointSnapshot)
-		return cp.Orders[1].State, cp.Actors[ezekiel].Inventory["shovel"], cp.Actors[elizabeth].Inventory["shovel"]
+		return cp.Orders[1].State, cp.Actors[ezekiel].Goods.Count("shovel"), cp.Actors[elizabeth].Goods.Count("shovel")
 	}
 	id := sendMessenger(t, w)
 	toBuyer(t, w, id)
@@ -891,7 +891,7 @@ func TestMessengerFindsTheOrderHandedOver(t *testing.T) {
 		for _, who := range []sim.ActorID{ezekiel, elizabeth} {
 			world.Actors[who].CurrentHuddleID = "h"
 		}
-		world.Actors[ezekiel].Inventory["shovel"] = 2 // and one for the shelf
+		world.Actors[ezekiel].Goods.Set("shovel", 2) // and one for the shelf
 		world.Huddles["h"] = &sim.Huddle{ID: "h", StartedAt: madeAt, Members: map[sim.ActorID]struct{}{elizabeth: {}, ezekiel: {}}}
 	})
 	if _, err := w.Send(sim.DeliverOrder(ezekiel, 1, madeAt)); err != nil {
@@ -962,7 +962,7 @@ func TestFailedErrandSaysOnlyWhatIsTrue(t *testing.T) {
 	}{
 		{"she knows nothing", func(*sim.World) {}, " The shovel is still yours to keep by for them, and they do not know yet that the order is made."},
 		{"she had word before", func(world *sim.World) { world.Orders[1].WordGivenAt = &madeAt }, " The shovel is still yours to keep by for them."},
-		{"he used the shovel meanwhile", func(world *sim.World) { delete(world.Actors[ezekiel].Inventory, "shovel") }, " You no longer hold the shovel you had set by for them."},
+		{"he used the shovel meanwhile", func(world *sim.World) { world.Actors[ezekiel].Goods.Set("shovel", 0) }, " You no longer hold the shovel you had set by for them."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, stop := goodsWorld(t)
@@ -988,7 +988,7 @@ func TestMessengerHandsOverNothingOfAShortOrder(t *testing.T) {
 	sweepOrders(t, w, madeAt)
 	id := sendMessenger(t, w)
 	toBuyer(t, w, id)
-	mustSend(t, w, func(world *sim.World) { world.Actors[ezekiel].Inventory["shovel"] = 2 })
+	mustSend(t, w, func(world *sim.World) { world.Actors[ezekiel].Goods.Set("shovel", 2) })
 	runDeliver(t, w, id)
 	putMessengerAt(t, w, id, smithy)
 	if his, hers := readHoldings(t, w, ezekiel).inv["shovel"], readHoldings(t, w, elizabeth).inv["shovel"]; his != 2 || hers != 0 {
@@ -1032,12 +1032,175 @@ func TestOrderIsCarried(t *testing.T) {
 		{"paid in full", func(*sim.Order) {}, true},
 		{"money due", func(o *sim.Order) { o.Deposit = 4 }, false},
 		{"for somebody else", func(o *sim.Order) { o.ConsumerIDs = []sim.ActorID{"james"} }, false},
+		{"as many as he can carry", func(o *sim.Order) { o.Qty = 5 }, true},
+		{"more than he can carry", func(o *sim.Order) { o.Qty = 6 }, false},
 		{"for her and somebody else", func(o *sim.Order) { o.ConsumerIDs = []sim.ActorID{elizabeth, "james"} }, false},
 	} {
 		o := elizabethsOrder(1, 1)
 		tc.change(o)
-		if got := sim.OrderIsCarried(o); got != tc.want {
+		if got := sim.OrderIsCarried(map[sim.ItemKind]*sim.ItemKindDef{"shovel": {CarryMax: 5}}, o); got != tc.want {
 			t.Errorf("%s: carried = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// --- in to the buyer, or to the door (LLM-1686) -------------------------------
+
+// withDoors gives the houses walls and a door, so that one can be inside or outside them.
+// Everybody at home stands at the door tile, which is the inside as the engine sees it.
+func withDoors(world *sim.World) {
+	zero, one, three := 0, 1, 3
+	a := world.Assets["house"]
+	a.FootprintLeft, a.FootprintRight, a.FootprintTop, a.FootprintBottom = 1, 1, 1, 1
+	a.DoorOffsetX, a.DoorOffsetY = &zero, &one
+	for id, o := range world.VillageObjects {
+		o.LoiterOffsetX, o.LoiterOffsetY = &zero, &three
+		for _, who := range world.Actors {
+			if who.InsideStructureID == sim.StructureID(id) {
+				who.Pos.Y++
+			}
+		}
+	}
+}
+
+// walkMessenger lets him walk until he stands, and says where he is then: the building he is
+// inside, or "" outdoors.
+func walkMessenger(t *testing.T, w *sim.World) (inside sim.StructureID) {
+	t.Helper()
+	driveToArrival(t, w, zechariah, madeAt, 400)
+	mustSend(t, w, func(world *sim.World) { inside = world.Actors[zechariah].InsideStructureID })
+	return inside
+}
+
+// setOut takes the errand to where he leaves the smithy for the buyer.
+func setOut(t *testing.T, w *sim.World) sim.ErrandID {
+	t.Helper()
+	id := sendMessenger(t, w)
+	walkMessenger(t, w)
+	runCommission(t, w, id)
+	wantErrandState(t, w, id, "messenger_to_target")
+	return id
+}
+
+func TestMessengerGoesInToTheBuyer(t *testing.T) {
+	for name, tc := range map[string]struct {
+		policy sim.EntryPolicy
+		tags   []string
+		inside sim.StructureID
+	}{
+		"a house that is open":             {sim.EntryPolicyOpen, nil, farm},
+		"a private house":                  {sim.EntryPolicyOwner, nil, ""},
+		"her shop, with her in it":         {sim.EntryPolicyOpen, []string{sim.TagBusiness}, farm},
+		"her stall, where buyers stay out": {sim.EntryPolicyOwner, []string{sim.TagBusiness, sim.TagMarketStall}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, stop := goodsWorld(t)
+			defer stop()
+			mustSend(t, w, func(world *sim.World) {
+				withDoors(world)
+				o := world.VillageObjects[sim.VillageObjectID(farm)]
+				o.EntryPolicy, o.Tags = tc.policy, tc.tags
+			})
+			id := setOut(t, w)
+			if got := walkMessenger(t, w); got != tc.inside {
+				t.Fatalf("he stands inside %q, want %q", got, tc.inside)
+			}
+			wantErrandState(t, w, id, "messenger_at_target")
+			runDeliver(t, w, id)
+			if o := readOrders(t, w)[1]; o.State != sim.OrderStateDelivered {
+				t.Errorf("order = %+v, want it handed over", o)
+			}
+			if got := walkMessenger(t, w); got != "" {
+				t.Errorf("afterwards he is still inside %q", got)
+			}
+		})
+	}
+}
+
+// Her shop locks when she goes out, while he is on his way in. He goes after her, and is not
+// left standing until the time limit. If she is still there (somebody else kept it), he calls
+// her from the door.
+func TestMessengerFindsTheDoorShut(t *testing.T) {
+	for name, tc := range map[string]struct {
+		leaves    func(*sim.World)
+		followUps int
+	}{
+		"she went out": {func(world *sim.World) {
+			a := world.Actors[elizabeth]
+			a.InsideStructureID, a.Pos = "", world.VillageObjects[sim.VillageObjectID(farm)].Pos.Tile()
+			a.Pos.Y += 6
+		}, 1},
+		"the house was closed, and she is in it": {func(world *sim.World) {
+			world.VillageObjects[sim.VillageObjectID(farm)].EntryPolicy = sim.EntryPolicyOwner
+		}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, stop := goodsWorld(t)
+			defer stop()
+			mustSend(t, w, func(world *sim.World) {
+				withDoors(world)
+				o := world.VillageObjects[sim.VillageObjectID(farm)]
+				o.EntryPolicy, o.Tags = sim.EntryPolicyOpen, []string{sim.TagBusiness}
+			})
+			id := setOut(t, w)
+			tickLoco(t, w, madeAt)
+			mustSend(t, w, tc.leaves)
+			if got := walkMessenger(t, w); got != "" {
+				t.Fatalf("he stands inside %q, want him outdoors", got)
+			}
+			mustSend(t, w, func(world *sim.World) {
+				if got := sim.ErrandFollowUps(world, id); got != tc.followUps {
+					t.Errorf("he went after her %d times, want %d", got, tc.followUps)
+				}
+			})
+			wantErrandState(t, w, id, "messenger_at_target")
+			runDeliver(t, w, id)
+			if o := readOrders(t, w)[1]; o.State != sim.OrderStateDelivered {
+				t.Errorf("order = %+v, want it handed over", o)
+			}
+		})
+	}
+}
+
+// More than an armful is not carried: he brings word, and she comes for it.
+func TestMessengerDoesNotCarryMoreThanAnArmful(t *testing.T) {
+	w, stop := orderReadyWorld(t, 8, elizabethsOrder(1, 8))
+	defer stop()
+	mustSend(t, w, func(world *sim.World) { world.ItemKinds["shovel"].CarryMax = 5 })
+	sweepOrders(t, w, madeAt)
+	id := sendMessenger(t, w)
+	toBuyer(t, w, id)
+	runDeliver(t, w, id)
+	if o := readOrders(t, w)[1]; o.State != sim.OrderStateReady || o.WordGivenAt == nil {
+		t.Errorf("order = %+v, want it open and her told", o)
+	}
+	if got := readHoldings(t, w, ezekiel).inv["shovel"]; got != 8 {
+		t.Errorf("he holds %d shovels, want all 8 still", got)
+	}
+}
+
+// One and several, in the words of each.
+func TestOrderBroughtChangeCounts(t *testing.T) {
+	c := sim.OrderBroughtChange{Role: sim.OrderRoleBuyer, MessengerName: "Zechariah Fox", SellerName: "Jotham Garrick", BuyerName: "Hannah Boggs", Goods: "4 bundles of firewood", Plural: true}
+	if got, want := c.Spoken(), "Hannah Boggs, from Jotham Garrick: here are the 4 bundles of firewood you ordered."; got != want {
+		t.Errorf("said %q, want %q", got, want)
+	}
+	if got, want := c.Line(), "Zechariah Fox brought you the 4 bundles of firewood you ordered from Jotham Garrick, and you have them now. They were paid for when you ordered them, so you owe nothing more."; got != want {
+		t.Errorf("she reads %q, want %q", got, want)
+	}
+	c.Role = sim.OrderRoleSeller
+	if got, want := c.Line(), "Zechariah Fox handed the 4 bundles of firewood to Hannah Boggs for you. They were paid for when they were ordered, so the deal is settled and nothing more is owed on it."; got != want {
+		t.Errorf("he reads %q, want %q", got, want)
+	}
+}
+
+// A notice that was saved before Plural existed is still read.
+func TestOrderBroughtChangeSavedBeforePlural(t *testing.T) {
+	got, err := sim.ReadNoticeForTest(sim.NoticeKindOrderBrought, `{"role":"buyer","messenger_name":"Zechariah Fox","seller_name":"Ezekiel Crane","buyer_name":"Elizabeth Ellis","goods":"shovel"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := got.(sim.OrderBroughtChange); !ok || c.Goods != "shovel" || c.Plural {
+		t.Errorf("got %+v", got)
 	}
 }

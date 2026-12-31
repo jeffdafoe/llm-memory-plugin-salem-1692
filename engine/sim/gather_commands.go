@@ -96,7 +96,7 @@ func findGatherableObjectNear(w *World, actor *Actor) (VillageObjectID, *Village
 //   - finite source: AvailableQuantity decrements by qty, clamped so qty never
 //     exceeds remaining stock (a request for 5 from a bush with 3 yields 3)
 //   - infinite source (well, AvailableQuantity nil): no decrement, qty as asked
-//   - actor.Inventory[kind] += qty (lazy-inits the map)
+//   - actor.Goods gets qty of kind
 //   - emits ItemGathered
 func Gather(actorID ActorID, qty int, at time.Time) Command {
 	return Command{
@@ -174,7 +174,7 @@ func applyGatherMint(w *World, actor *Actor, objID VillageObjectID, obj *Village
 			actual = avail // a tree is felled whole (LLM-1527)
 		}
 	}
-	cur := actor.Inventory[kind]
+	cur := actor.Goods.Count(kind)
 	if cur > math.MaxInt-actual {
 		// Pathological accumulated stock — refuse rather than wrap negative.
 		return GatherResult{}, fmt.Errorf("Gather: inventory quantity overflow for %q (have %d, +%d)", kind, cur, actual)
@@ -187,7 +187,7 @@ func applyGatherMint(w *World, actor *Actor, objID VillageObjectID, obj *Village
 		// berries/bare visual so it goes bare.
 		refreshObjectBerryState(w, obj, at)
 	}
-	actor.putStock(kind, actual, nil)
+	actor.Goods.Add(kind, actual)
 
 	// Equipment service (LLM-648): harvesting your OWN source (the wheat field,
 	// the berry rows) is worked output like a minted batch, so it accrues

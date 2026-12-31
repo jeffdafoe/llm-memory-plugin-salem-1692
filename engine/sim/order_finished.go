@@ -64,7 +64,7 @@ func markFinished(w *World, sellerID ActorID, now time.Time, pastDeadline bool) 
 			continue
 		}
 		sort.Slice(orders, func(i, j int) bool { return orders[i].ID < orders[j].ID })
-		stock := seller.Inventory[k.item]
+		stock := seller.Goods.Count(k.item)
 		for _, o := range orders {
 			if o.GoodsReadyAt == nil {
 				continue

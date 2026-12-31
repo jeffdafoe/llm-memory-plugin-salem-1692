@@ -178,10 +178,10 @@ func StartOrJoinBake(actorID ActorID, say string, hasNewNews bool, now time.Time
 				if countRedNeeds(w.Settings, actor) > 0 {
 					return nil, ModelFacingError{Msg: "see to what's pressing first — the baking can wait for a quiet hour."}
 				}
-				if actor.Inventory[BakeFlourItem] < BakeFlourCost {
+				if actor.Goods.Count(BakeFlourItem) < BakeFlourCost {
 					return nil, ModelFacingError{Msg: fmt.Sprintf(
 						"baking a batch takes %d bags of flour and you have %d — buy more from the store first.",
-						BakeFlourCost, actor.Inventory[BakeFlourItem])}
+						BakeFlourCost, actor.Goods.Count(BakeFlourItem))}
 				}
 				session = &HomeBake{
 					StructureID: home,
@@ -253,17 +253,11 @@ func completeHomeBake(w *World, actorID ActorID, actor *Actor, home StructureID)
 	if actor.InsideStructureID != home {
 		return 0, 0
 	}
-	if actor.Inventory == nil {
-		actor.Inventory = map[ItemKind]int{}
-	}
-	if actor.Inventory[BakeFlourItem] < session.FlourCost {
+	if actor.Goods.Count(BakeFlourItem) < session.FlourCost {
 		return 0, 0 // flour gone — nothing to show for it, and the session is already cleared
 	}
-	actor.Inventory[BakeFlourItem] -= session.FlourCost
-	if actor.Inventory[BakeFlourItem] == 0 {
-		actor.removeStock(BakeFlourItem)
-	}
-	actor.putStock(BakeBreadItem, session.BatchQty, nil)
+	actor.Goods.Spend(BakeFlourItem, session.FlourCost)
+	actor.Goods.Add(BakeBreadItem, session.BatchQty)
 	return session.BatchQty, session.FlourCost
 }
 

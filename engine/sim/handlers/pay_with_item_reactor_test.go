@@ -51,7 +51,7 @@ func buildReactorWorld(t *testing.T, actors []reactorActor) (*sim.World, func())
 			Kind:            a.kind,
 			State:           sim.StateIdle,
 			Coins:           a.coins,
-			Inventory:       a.inventory,
+			Goods:           sim.GoodsOf(a.inventory),
 			CurrentHuddleID: a.huddleID,
 			RecentActions:   sim.NewRingBuffer[sim.Action](4),
 		}

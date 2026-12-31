@@ -140,7 +140,7 @@ func coldOutdoorsInStormCoated() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)
 		HomeStructureID: "walker_house",
 		Coins:           3,
 		Needs:           map[sim.NeedKey]int{sim.ColdNeedKey: 17}, // past the default red 16
-		Inventory:       map[sim.ItemKind]int{"coat": 1},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"coat": 1}),
 	}
 	snap := &sim.Snapshot{
 		PublishedAt:      hearthClock,
@@ -187,7 +187,7 @@ func coldOutdoorsInStormCoatForSale() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		WorkStructureID:  "general_store",
 		Coins:            40,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{"coat": 2, "cloak": 1},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{"coat": 2, "cloak": 1}),
 	}
 	snap := &sim.Snapshot{
 		PublishedAt:      hearthClock,
@@ -224,8 +224,8 @@ func coldOutdoorsInStormThreadbareCoat() (*sim.Snapshot, sim.ActorID, []sim.Warr
 		HomeStructureID: "walker_house",
 		Coins:           20,
 		Needs:           map[sim.NeedKey]int{sim.ColdNeedKey: 17}, // past the default red 16
-		Inventory:       map[sim.ItemKind]int{"coat": 1},
-		GarmentWear:     map[sim.ItemKind]int{"coat": 60}, // 60 of 600 → threadbare (< 20%)
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"coat": 1}).WithWear(map[sim.ItemKind]int{"coat": 60}),
+		// 60 of 600 → threadbare (< 20%)
 	}
 	// A coat seller of record, not co-present — the cue names the WORKPLACE.
 	josiah := &sim.ActorSnapshot{
@@ -239,7 +239,7 @@ func coldOutdoorsInStormThreadbareCoat() (*sim.Snapshot, sim.ActorID, []sim.Warr
 		WorkStructureID:  "general_store",
 		Coins:            40,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{"coat": 2},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{"coat": 2}),
 	}
 	snap := &sim.Snapshot{
 		PublishedAt:                   hearthClock,
@@ -306,7 +306,7 @@ func keeperAtDeadHearthStorm() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		ScheduleEndMin:    &end,
 		Coins:             25,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{sim.FirewoodItemKind: 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{sim.FirewoodItemKind: 2}),
 	}
 	lewis := &sim.ActorSnapshot{
 		Kind:              sim.KindNPCStateful,
@@ -383,7 +383,7 @@ func keeperMidStokeNoRestoke() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		ScheduleEndMin:         &end,
 		Coins:                  25,
 		Needs:                  map[sim.NeedKey]int{},
-		Inventory:              map[sim.ItemKind]int{sim.FirewoodItemKind: 2},
+		Goods:                  sim.GoodsOf(map[sim.ItemKind]int{sim.FirewoodItemKind: 2}),
 		SourceActivityKind:     sim.SourceActivityStoke,
 		SourceActivityObjectID: "tavern",
 	}
@@ -431,7 +431,6 @@ func keeperLowHearthShortWoodWithSupplier() (*sim.Snapshot, sim.ActorID, []sim.W
 		ScheduleEndMin:    &end,
 		Coins:             25,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{},
 		RestockPolicy:     producePolicy("porridge", 20),
 		// A porridge batch on the fire: under a calm sky with nobody cold, a
 		// boosted batch is what makes a low fire worth wood.
@@ -450,7 +449,7 @@ func keeperLowHearthShortWoodWithSupplier() (*sim.Snapshot, sim.ActorID, []sim.W
 		WorkStructureID:  "blacksmith",
 		Coins:            0,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{sim.FirewoodItemKind: 8},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{sim.FirewoodItemKind: 8}),
 		RestockPolicy:    producePolicy(sim.FirewoodItemKind, 10),
 	}
 	snap := &sim.Snapshot{
@@ -493,7 +492,7 @@ func hiredWorkerAtEmployerLowHearth() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		InsideStructureID: "tavern",
 		Coins:             4,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{sim.FirewoodItemKind: 1},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{sim.FirewoodItemKind: 1}),
 	}
 	hannah := &sim.ActorSnapshot{
 		Kind:              sim.KindNPCStateful,
@@ -590,8 +589,7 @@ func batchAfterTick(t *testing.T, snap *sim.Snapshot, a *sim.ActorSnapshot, cold
 	now := time.Now().UTC()
 	actor := &sim.Actor{
 		ID: "hannah", Kind: a.Kind, WorkStructureID: a.WorkStructureID, InsideStructureID: a.InsideStructureID,
-		Needs:     map[sim.NeedKey]int{sim.ColdNeedKey: cold},
-		Inventory: map[sim.ItemKind]int{},
+		Needs: map[sim.NeedKey]int{sim.ColdNeedKey: cold},
 	}
 	if a.ProductionItem != "" {
 		actor.ProductionActivity = &sim.ProductionActivity{
@@ -736,8 +734,7 @@ func coldAfterSweep(t *testing.T, snap *sim.Snapshot, a *sim.ActorSnapshot) int 
 		Needs:             map[sim.NeedKey]int{sim.ColdNeedKey: start},
 		HomeStructureID:   a.HomeStructureID,
 		InsideStructureID: a.InsideStructureID,
-		Inventory:         a.Inventory,
-		GarmentWear:       a.GarmentWear,
+		Goods:             a.Goods.Clone(),
 	}
 	// The others count too: whose home it is, and who is in (sim.HomeFireBurns).
 	actors := map[sim.ActorID]*sim.Actor{actor.ID: actor}

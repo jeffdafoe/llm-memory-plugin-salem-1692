@@ -22,11 +22,11 @@ func readInventoryMap(t *testing.T, w *sim.World, id sim.ActorID) map[sim.ItemKi
 	t.Helper()
 	res, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		a, ok := world.Actors[id]
-		if !ok || a.Inventory == nil {
+		if !ok {
 			return map[sim.ItemKind]int{}, nil
 		}
-		out := make(map[sim.ItemKind]int, len(a.Inventory))
-		for k, v := range a.Inventory {
+		out := make(map[sim.ItemKind]int, a.Goods.Len())
+		for k, v := range a.Goods.Kinds() {
 			out[k] = v
 		}
 		return out, nil

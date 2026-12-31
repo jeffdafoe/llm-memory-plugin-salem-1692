@@ -24,7 +24,7 @@ func homeBaker(inside sim.StructureID, flour int) *sim.ActorSnapshot {
 		Needs:             map[sim.NeedKey]int{},
 	}
 	if flour > 0 {
-		a.Inventory = map[sim.ItemKind]int{sim.BakeFlourItem: flour}
+		a.Goods = sim.GoodsOf(map[sim.ItemKind]int{sim.BakeFlourItem: flour})
 	}
 	return a
 }
@@ -49,7 +49,7 @@ func TestBuildBakeChoice(t *testing.T) {
 	}
 	// A SCHEDULED actor on its shift belongs at its post, not the hearth — even at home.
 	sched := eveningWorker("cottage") // scheduled 07:00–19:00, on shift at 16:00
-	sched.Inventory = map[sim.ItemKind]int{sim.BakeFlourItem: 2}
+	sched.Goods = sim.GoodsOf(map[sim.ItemKind]int{sim.BakeFlourItem: 2})
 	if v := buildBakeChoice(eveningSnap(daytime), sched); v != nil {
 		t.Errorf("scheduled worker on its shift: got %+v, want nil (belongs at post)", v)
 	}

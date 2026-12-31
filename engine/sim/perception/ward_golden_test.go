@@ -68,7 +68,6 @@ func outdoorsNearAWardedHouse() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 		Pos:             sim.TilePos{X: 0, Y: -6},
 		HomeStructureID: "walker_house",
 		Needs:           map[sim.NeedKey]int{},
-		Inventory:       map[sim.ItemKind]int{},
 	}
 	snap := &sim.Snapshot{
 		PublishedAt:      time.Date(2026, 10, 20, 16, 0, 0, 0, time.UTC),
@@ -193,7 +192,6 @@ func wardHouseholdSnapshot(pos sim.WorldPos, inside sim.StructureID, huddle sim.
 		CurrentHuddleID:   huddle,
 		Coins:             20,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{},
 		Acquaintances:     map[string]sim.Acquaintance{"Ezekiel Crane": {}, "John Ellis": {}},
 	}
 	john := &sim.ActorSnapshot{
@@ -204,7 +202,6 @@ func wardHouseholdSnapshot(pos sim.WorldPos, inside sim.StructureID, huddle sim.
 		Pos:             sim.TilePos{X: -95, Y: -131},
 		HomeStructureID: wardHouse,
 		Needs:           map[sim.NeedKey]int{},
-		Inventory:       map[sim.ItemKind]int{},
 	}
 	ezekiel := &sim.ActorSnapshot{
 		Kind:              sim.KindNPCStateful,
@@ -216,7 +213,7 @@ func wardHouseholdSnapshot(pos sim.WorldPos, inside sim.StructureID, huddle sim.
 		WorkStructureID:   "blacksmith",
 		CurrentHuddleID:   huddle,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{sim.HorseshoeKind: 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{sim.HorseshoeKind: 2}),
 		RestockPolicy:     producePolicy(sim.HorseshoeKind, 2),
 		Acquaintances:     map[string]sim.Acquaintance{"Elizabeth Ellis": {}},
 	}
@@ -257,7 +254,7 @@ func householdWantsAWardAtTheSmith() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 
 func householdWardPlaceAtHome() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap := wardHouseholdSnapshot(sim.WorldPos{X: 100, Y: 100}, wardHouse, "")
-	snap.Actors[wardElizabethID].Inventory[sim.HorseshoeKind] = 1
+	snap.Actors[wardElizabethID].Goods.Set(sim.HorseshoeKind, 1)
 	return snap, wardElizabethID, nil
 }
 
@@ -316,7 +313,7 @@ func TestGoldensNoWardCueOnceWardedOrHeld(t *testing.T) {
 		if p.WardWant != nil {
 			sawWant = true
 			for id, m := range snap.Actors {
-				if m.HomeStructureID == a.HomeStructureID && m.Inventory[sim.HorseshoeKind] > 0 {
+				if m.HomeStructureID == a.HomeStructureID && m.Goods.Count(sim.HorseshoeKind) > 0 {
 					t.Errorf("scenario %q: the buy errand renders though %s holds a horseshoe", sc.name, id)
 				}
 			}
@@ -382,7 +379,7 @@ func TestBuildWardWant_ClearsForTheHousehold(t *testing.T) {
 	}{
 		{name: "the baseline wants one", edit: func(*sim.Snapshot) {}},
 		{name: "John holds a horseshoe", empty: true,
-			edit: func(s *sim.Snapshot) { s.Actors[wardJohnID].Inventory[sim.HorseshoeKind] = 1 }},
+			edit: func(s *sim.Snapshot) { s.Actors[wardJohnID].Goods.Set(sim.HorseshoeKind, 1) }},
 		{name: "John has an offer standing for one", empty: true,
 			edit: func(s *sim.Snapshot) {
 				s.PayLedger = map[sim.LedgerID]*sim.PayLedgerEntry{1: {

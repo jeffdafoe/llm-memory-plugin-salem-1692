@@ -49,7 +49,7 @@ func TestDepositFact_AcceptedOffer(t *testing.T) {
 	requireSaleFacts(t, w, "alice", "smith", buyerPaid, sellerPaid)
 
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 1}
+		world.Actors["smith"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 1})
 	})
 	if _, err := w.Send(sim.DeliverOrder("smith", 1, at.Add(time.Hour))); err != nil {
 		t.Fatalf("DeliverOrder: %v", err)

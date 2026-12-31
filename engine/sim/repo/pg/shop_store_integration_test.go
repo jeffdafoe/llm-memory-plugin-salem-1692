@@ -36,8 +36,8 @@ func TestShopStore_Integration(t *testing.T) {
 		}
 		w.VillageObjects[tavern].Tags = append(w.VillageObjects[tavern].Tags, sim.TagStore)
 		a.InsideStructureID, a.Coins = sim.StructureID(tavern), 100
-		a.Inventory = map[sim.ItemKind]int{"stew": 27, "skillet": 2, "whalebone_charm": 1}
-		a.ToolWear = map[sim.ItemKind]int{"skillet": 7}
+		a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"stew": 27, "skillet": 2, "whalebone_charm": 1})
+		a.Goods = a.Goods.WithWear(map[sim.ItemKind]int{"skillet": 7})
 	})
 	if !found {
 		t.Fatal("the new village has no John Ellis with a Tavern")
@@ -55,14 +55,15 @@ func TestShopStore_Integration(t *testing.T) {
 	do, stop = start()
 	do(func(w *sim.World) {
 		a, shelf := w.Actors[john], w.VillageObjects[tavern].Store
-		if shelf == nil || shelf.Owner != john || shelf.Goods["stew"].Qty != 27 || shelf.Goods["skillet"].Qty != 2 || shelf.Goods["skillet"].ToolLeft != 7 {
+		if shelf == nil || shelf.Owner != john || shelf.Goods.Count("stew") != 27 || shelf.Goods.Count("skillet") != 2 || shelf.Goods.Row("skillet").Left != 7 {
 			t.Errorf("after the start the shelf is %+v", shelf)
 		}
-		if a.Inventory["stew"] != 0 || a.Inventory["whalebone_charm"] != 1 {
-			t.Errorf("after the start he carries %v", a.Inventory)
+		if a.Goods.Count("stew") != 0 || a.Goods.Count("whalebone_charm") != 1 {
+			t.Errorf("after the start he carries %v", a.Goods.Counts())
 		}
 	})
 	stop()
+	beforeThings(t, f)
 	execAll(t, f, readMigrationsFile(t, "LLM-1656-shop-store_down.sql"))
 	if got := column(t, f, `SELECT item_kind || ' ' || quantity FROM actor_inventory WHERE actor_id = '`+string(john)+`' ORDER BY item_kind`); len(got) != 3 || got[1] != "stew 27" {
 		t.Errorf("after the down he has %v", got)

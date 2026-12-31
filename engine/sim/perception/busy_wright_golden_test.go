@@ -333,7 +333,7 @@ func hungryBesideTwoWithFood() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, malcolm, warrants := hungryAtInn(innBuyer{coins: 20, inside: true})
 	joinTheReader(snap, malcolm, &sim.ActorSnapshot{
 		Kind: sim.KindNPCShared, DisplayName: "Ezekiel Crane", Role: "blacksmith", State: sim.StateIdle,
-		Inventory: map[sim.ItemKind]int{"porridge": 2},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"porridge": 2}),
 	})
 	return snap, malcolm, warrants
 }

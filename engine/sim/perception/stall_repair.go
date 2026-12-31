@@ -144,7 +144,7 @@ func buildStallRepair(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 		return nil
 	}
 	needed := snap.StallNailsPerRepair
-	held := actorSnap.Inventory[sim.NailItemKind]
+	held := actorSnap.Goods.Count(sim.NailItemKind)
 	degraded := sim.StallDegraded(stall, snap.StallWearDegradeThreshold)
 	view := &StallRepairView{
 		Hired:          hired,
@@ -184,7 +184,7 @@ func buildStallRepair(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 		view.NailInputsShort = missingProduceInputs(snap, actorSnap, sim.NailItemKind)
 		if len(view.NailInputsShort) > 0 {
 			for _, in := range snap.Recipes[sim.NailItemKind].Inputs {
-				if in.Qty <= 0 || actorSnap.Inventory[in.Item] >= in.Qty {
+				if in.Qty <= 0 || actorSnap.Goods.Count(in.Item) >= in.Qty {
 					continue
 				}
 				if itemHasActionableBuyPath(snap, actorID, actorSnap, in.Item) || itemHasActionableForagePath(snap, actorID, actorSnap, in.Item) {
@@ -563,7 +563,7 @@ func buildStallRepairBuy(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim
 	if needed <= 0 {
 		return nil // a repair costs no nails (feature off / misconfig) — nothing to buy
 	}
-	held := actorSnap.Inventory[sim.NailItemKind]
+	held := actorSnap.Goods.Count(sim.NailItemKind)
 	if held >= needed {
 		return nil // already carrying enough to mend — no buy errand
 	}

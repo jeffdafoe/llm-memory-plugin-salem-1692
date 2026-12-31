@@ -8,7 +8,7 @@ import "fmt"
 // an effect) applied to garment wear (garment_wear.go / LLM-422).
 //
 // Why a service and not a recipe: wear is not a property of the garment — it
-// is a per-actor counter on the wearer's IN-USE unit (Actor.GarmentWear), and
+// is a per-actor counter on the wearer's IN-USE unit (goods.go), and
 // nothing in commerce moves that counter, so a garment on a shelf is pristine
 // by definition. The loss the village feels is the in-use unit being DESTROYED
 // at 0 worked minutes on the wearer's back. Repair therefore has to touch the
@@ -24,8 +24,8 @@ import "fmt"
 //     from selling garment bales to selling material.
 //   - One mend restores EVERY worn garment unit the buyer carries, work and
 //     warms kinds alike (Jeff, 2026-08-12): the buyer brings their mending to
-//     the shop, not one sleeve at a time. Restoring = deleting the GarmentWear
-//     entry — the canonical "no entry = fresh" posture of applyGarmentWear.
+//     the shop, not one sleeve at a time. Restoring = deleting the wear
+//     entry — the canonical "no entry = fresh" posture of goods.go.
 //   - Mending conserves garments; it cannot create them. An actor holding no
 //     garment at all has nothing to mend and is rejected at the accept gate.
 
@@ -65,13 +65,13 @@ func ValidateMendingDelivery(w *World, seller, buyer *Actor, kind ItemKind) erro
 	if !ActorIsMender(w.VillageObjects, StructureID(seller.WorkStructureID)) {
 		return fmt.Errorf("%s does not work at a mending shop", seller.DisplayName)
 	}
-	if seller.Inventory[MendThreadKind] < MendThreadPerMend {
+	if seller.Goods.Count(MendThreadKind) < MendThreadPerMend {
 		return fmt.Errorf("%s has no thread to mend with", seller.DisplayName)
 	}
 	if buyer == nil {
 		return fmt.Errorf("mending: no buyer")
 	}
-	if len(WornGarmentKinds(w.ItemKinds, buyer.Inventory, buyer.GarmentWear, buyer.WornSpares)) == 0 {
+	if len(WornGarmentKinds(w.ItemKinds, buyer.Goods)) == 0 {
 		return fmt.Errorf("%s has nothing worn to mend", buyer.DisplayName)
 	}
 	return nil
@@ -95,18 +95,18 @@ func ActorIsMender(objects map[VillageObjectID]*VillageObject, workStructureID S
 }
 
 // WornGarmentKinds lists the wearable kinds of which the actor holds a worn unit:
-// the one in use (a GarmentWear entry inside (0, budget)) or a worn spare. These
+// the one in use, with less than its budget left, or a worn spare. These
 // are exactly the units a mend restores. Sorted-stable is
 // not needed: callers either test emptiness (the accept gate) or delete every
 // listed entry (delivery).
-func WornGarmentKinds(kinds map[ItemKind]*ItemKindDef, inventory, garmentWear map[ItemKind]int, wornSpares map[ItemKind][]int) []ItemKind {
+func WornGarmentKinds(kinds map[ItemKind]*ItemKindDef, goods Goods) []ItemKind {
 	var worn []ItemKind
-	for kind, held := range inventory {
+	for kind, held := range goods.Kinds() {
 		budget := GarmentWearMinutes(kinds, kind)
 		if budget <= 0 || held <= 0 {
 			continue
 		}
-		if left := garmentWear[kind]; (left > 0 && left < budget) || len(wornSpares[kind]) > 0 {
+		if left, spares := goods.Worn(kind); (left > 0 && left < budget) || len(spares) > 0 {
 			worn = append(worn, kind)
 		}
 	}
@@ -122,10 +122,9 @@ func MendGarments(kinds map[ItemKind]*ItemKindDef, a *Actor) []ItemKind {
 	if a == nil {
 		return nil
 	}
-	worn := WornGarmentKinds(kinds, a.Inventory, a.GarmentWear, a.WornSpares)
+	worn := WornGarmentKinds(kinds, a.Goods)
 	for _, kind := range worn {
-		delete(a.GarmentWear, kind)
-		delete(a.WornSpares, kind)
+		a.Goods.Mend(kind)
 	}
 	return worn
 }

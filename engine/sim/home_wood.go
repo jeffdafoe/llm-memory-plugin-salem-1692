@@ -18,7 +18,7 @@ import (
 //	a load to the house   ──▶ ordered at the yard, brought by the ox cart (cart_load.go)
 //	the town's pile       ──▶ town_share.go, and what the town buys for it: town_lays_in.go
 //
-// Wood is counted in hundredths of a minute of full fire: a bundle is 360 minutes, and in
+// Wood is counted in hundredths of a minute of full fire: a bundle is 720 minutes, and in
 // spring a minute of fire takes a quarter of a minute's wood.
 //
 // All of it is off while HomeWoodEnabled is false: every home has its fire for nothing. The
@@ -27,11 +27,16 @@ import (
 // that somebody moves into later gets the same.
 
 const (
-	// DefaultHomeWoodMinutesPerBundle: twice as long as a bundle lasts at the Inn.
-	DefaultHomeWoodMinutesPerBundle = 360
-	// DefaultHomeFireHoursPerDay is how long a home's fire burns in a day, for what a house
-	// needs to the end of the winter. What it burns is counted and not taken from here.
-	DefaultHomeFireHoursPerDay = 9
+	// DefaultHomeWoodMinutesPerBundle: four times as long as a bundle lasts at the Inn. With it
+	// the 14 homes of Salem burn about 150 bundles in a winter week, what the yard can make.
+	DefaultHomeWoodMinutesPerBundle = 720
+	// DefaultHomeFireHoursPerDay and DefaultHomeFireHoursEmptyDays are how long a home's fire
+	// burns in a day, for what a house needs to the end of the winter: one where somebody is
+	// always in, and one that stands empty while they all work (House.EmptyDays). What it burns
+	// is counted and not taken from here. The counter of home_fire_meter.go on 2026-12-31: 24
+	// hours, and 11 to 15.
+	DefaultHomeFireHoursPerDay    = 24
+	DefaultHomeFireHoursEmptyDays = 13
 	// How fast the fire takes wood in each season, in percent.
 	DefaultHomeFireWinterPercent = 100
 	DefaultHomeFireSpringPercent = 25
@@ -55,6 +60,9 @@ const (
 // HomeWoodRules is what the wood of the homes goes by at one moment. The world makes it from
 // the settings and the date (homeWoodRules) and a snapshot carries it, so the sweep and the
 // prompt read the same. The zero value is "off".
+//
+// DayNeed and Line are for a house where somebody is always in. For makes it that of one house, and
+// everything that looks at one house's wood goes through it.
 type HomeWoodRules struct {
 	// On: the homes burn wood.
 	On bool
@@ -62,6 +70,9 @@ type HomeWoodRules struct {
 	Percent int
 	// DayNeed is what a house burns on a day like today, in hundredths of a minute.
 	DayNeed int
+	// Hours is the hours of fire a day that DayNeed and Line go by, and HoursEmptyDays those of a house
+	// that stands empty while they all work.
+	Hours, HoursEmptyDays int
 	// DaysToSpring is how many days of winter are left, today too; 0 outside the winter.
 	DaysToSpring int
 	// Line is what a house should have by today: what it would have if it had laid in for the
@@ -74,6 +85,25 @@ type HomeWoodRules struct {
 	SharePurse, ShareLoad int
 }
 
+// For returns the rules for one house. Rules that are for that house already stay as they are.
+func (r HomeWoodRules) For(h House) HomeWoodRules {
+	if !h.EmptyDays || r.Hours <= 0 {
+		return r
+	}
+	r.DayNeed = r.DayNeed * r.HoursEmptyDays / r.Hours
+	r.Line = r.Line * r.HoursEmptyDays / r.Hours
+	r.Hours = r.HoursEmptyDays
+	return r
+}
+
+// homeFireHours is how long the fire of such a house burns in a day.
+func homeFireHours(s *WorldSettings, h House) int {
+	if h.EmptyDays {
+		return s.HomeFireHoursEmptyDays
+	}
+	return s.HomeFireHoursPerDay
+}
+
 // homeWoodRules reads the settings and the date.
 func homeWoodRules(w *World, now time.Time) HomeWoodRules {
 	s := &w.Settings
@@ -82,19 +112,21 @@ func homeWoodRules(w *World, now time.Time) HomeWoodRules {
 	}
 	month, day := VillageMonthDay(w, now)
 	percent := homeFirePercent(s, month)
-	line := homeWoodByNow(s, month, day)
+	line := homeWoodByNow(s, s.HomeFireHoursPerDay, month, day)
 	if daysToSpring(month, day) == 0 {
-		line = max(line, 14*homeFireDay(s, percent))
+		line = max(line, 14*homeFireDay(s.HomeFireHoursPerDay, percent))
 	}
 	return HomeWoodRules{
-		On:           true,
-		Line:         line,
-		Percent:      percent,
-		DayNeed:      homeFireDay(s, percent),
-		DaysToSpring: daysToSpring(month, day),
-		Bundle:       max(s.HomeWoodMinutesPerBundle, 1) * 100,
-		SharePurse:   s.TownSharePurse,
-		ShareLoad:    max(s.TownShareLoad, 1),
+		On:             true,
+		Line:           line,
+		Percent:        percent,
+		DayNeed:        homeFireDay(s.HomeFireHoursPerDay, percent),
+		Hours:          min(max(s.HomeFireHoursPerDay, 0), 24),
+		HoursEmptyDays: min(max(s.HomeFireHoursEmptyDays, 0), 24),
+		DaysToSpring:   daysToSpring(month, day),
+		Bundle:         max(s.HomeWoodMinutesPerBundle, 1) * 100,
+		SharePurse:     s.TownSharePurse,
+		ShareLoad:      max(s.TownShareLoad, 1),
 	}
 }
 
@@ -113,9 +145,9 @@ func homeFirePercent(s *WorldSettings, month time.Month) int {
 	return max(percent, 0)
 }
 
-// homeFireDay is what a day of fire takes at percent.
-func homeFireDay(s *WorldSettings, percent int) int {
-	return min(max(s.HomeFireHoursPerDay, 0), 24) * 60 * percent
+// homeFireDay is what a day with so many hours of fire takes at percent.
+func homeFireDay(hours, percent int) int {
+	return min(max(hours, 0), 24) * 60 * percent
 }
 
 // daysToSpring counts the days to the end of March, the given one too. 0 outside the winter.
@@ -133,10 +165,11 @@ func daysToSpring(month time.Month, day int) int {
 	return 0
 }
 
-// homeWoodByNow is what a house would have today if it had laid in for the winter all year:
+// homeWoodByNow is what a house with so many hours of fire a day would have today if it had
+// laid in for the winter all year:
 // from nothing on April 1 to a whole winter on December 1, then down to nothing again.
-func homeWoodByNow(s *WorldSettings, month time.Month, day int) int {
-	winterDay := homeFireDay(s, max(s.HomeFireWinterPercent, 0))
+func homeWoodByNow(s *WorldSettings, hours int, month time.Month, day int) int {
+	winterDay := homeFireDay(hours, max(s.HomeFireWinterPercent, 0))
 	if left := daysToSpring(month, day); left > 0 {
 		return left * winterDay
 	}
@@ -164,7 +197,7 @@ func (r HomeWoodRules) fireOut(home *VillageObject, h House) bool {
 	if r.Percent <= 0 || home == nil || home.HomeWood == nil {
 		return false
 	}
-	return *home.HomeWood <= 0 || h.Asleep && r.Saves(*home.HomeWood)
+	return *home.HomeWood <= 0 || h.Asleep && r.For(h).Saves(*home.HomeWood)
 }
 
 // HomeFireChanged is emitted when a home's fire goes out for want of wood or to save it, and
@@ -208,7 +241,7 @@ func tendHomeWood(w *World, elapsedMinutes int, now time.Time) {
 				// Nobody there can buy or ask, and in a village without a yard's ox cart the
 				// town cannot have it brought either (town_lays_in.go). So their wood is never
 				// less than a house should have.
-				*home.HomeWood = max(*home.HomeWood, rules.Line)
+				*home.HomeWood = max(*home.HomeWood, rules.For(h).Line)
 			}
 		}
 		tellHomeFire(w, home, rules, now)
@@ -237,8 +270,8 @@ func villagerHomes(w *World) []StructureID {
 // which nobody has turns of their own can neither buy nor ask, so it is not counted as poor.
 func seedHomeWood(w *World, home *VillageObject, rules HomeWoodRules, now time.Time) {
 	month, day := VillageMonthDay(w, now)
-	wood := homeWoodByNow(&w.Settings, month, day)
 	h := HouseOf(w.VillageObjects, StructureID(home.ID), w.household())
+	wood := homeWoodByNow(&w.Settings, homeFireHours(&w.Settings, h), month, day)
 	if h.Thinks && h.Coins < rules.SharePurse {
 		if townPile(w) != nil { // in whole bundles, so that none of it is lost
 			missing := wood / 2 / rules.Bundle
@@ -259,11 +292,11 @@ func layPackWood(w *World, home *VillageObject, rules HomeWoodRules) {
 			a.RestockPolicy.Manages(FirewoodItemKind) {
 			continue
 		}
-		n := a.Inventory[FirewoodItemKind]
+		n := a.Goods.Count(FirewoodItemKind)
 		if n <= 0 {
 			continue
 		}
-		a.takeStock(FirewoodItemKind, n)
+		a.Goods.Spend(FirewoodItemKind, n)
 		*home.HomeWood += n * rules.Bundle
 		log.Printf("sim/home_wood: %s lays %d bundles on the pile of %s", a.ID, n, structureLabel(w, StructureID(home.ID)))
 	}
@@ -299,7 +332,8 @@ func homePileShows(w *World, home *VillageObject) int {
 	if home == nil || home.HomeWood == nil || !w.Settings.HomeWoodEnabled {
 		return 3
 	}
-	winter := winterDays * homeFireDay(&w.Settings, max(w.Settings.HomeFireWinterPercent, 0))
+	h := HouseOf(w.VillageObjects, StructureID(home.ID), w.household())
+	winter := winterDays * homeFireDay(homeFireHours(&w.Settings, h), max(w.Settings.HomeFireWinterPercent, 0))
 	switch {
 	case *home.HomeWood <= 0:
 		return 0

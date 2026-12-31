@@ -753,7 +753,7 @@ func PayWithItem(
 				// paying to mend a wardrobe with nothing worn buys nothing, and
 				// wear only accrues, so this can't self-resolve within the
 				// offer's TTL.
-				if len(WornGarmentKinds(w.ItemKinds, buyer.Inventory, buyer.GarmentWear, buyer.WornSpares)) == 0 {
+				if len(WornGarmentKinds(w.ItemKinds, buyer.Goods)) == 0 {
 					return nil, errors.New(
 						"your clothes have no wear worth paying to mend yet.",
 					)
@@ -1223,7 +1223,11 @@ func offeredGoodRefusal(w *World, buyer, seller *Actor, kind ItemKind, sceneID S
 	// Josiah Thorne 3 flour at 18:54, he posted her a 4-flour quote at
 	// 19:11, and her ~20 exactly-matching pay_with_item calls were all
 	// refused until she gave up and went home.
-	if callerSellsItemTo(w, buyer.ID, seller.ID, kind, sceneID, buyer.CurrentHuddleID, at) &&
+	//
+	// It stands aside as well for a purchase from the MAKER of the good
+	// (freshPurchaseFromMaker), and so does the gate below.
+	fromMaker := freshPurchaseFromMaker(w, buyer, seller, kind, sceneID, at)
+	if !fromMaker && callerSellsItemTo(w, buyer.ID, seller.ID, kind, sceneID, buyer.CurrentHuddleID, at) &&
 		!activeTargetedQuoteOffers(w, seller.ID, buyer.ID, kind, sceneID, at) {
 		return fmt.Errorf(
 			"you're the one selling %s to %s here — you don't buy it back. %s",
@@ -1257,7 +1261,7 @@ func offeredGoodRefusal(w *World, buyer, seller *Actor, kind ItemKind, sceneID S
 	// for this kind is settling direction in the caller's favour — that is
 	// the counterparty saying "I do mean to sell you this", which is
 	// exactly what the steer tells the caller to go and ask for.
-	if ActorRecentlySoldTo(buyer, seller.ID, kind, at) &&
+	if !fromMaker && ActorRecentlySoldTo(buyer, seller.ID, kind, at) &&
 		!activeTargetedQuoteOffers(w, seller.ID, buyer.ID, kind, sceneID, at) {
 		return fmt.Errorf(
 			"you sold %s to %s a short while ago — you don't buy your own goods straight back. If they mean to sell it on to you, they must post the offer first.",
@@ -1676,7 +1680,7 @@ func runPayWithItemFastPath(
 				noteOutOfStock(w, buyer.ID, seller.ID, ln.ItemKind, at)
 				return nil, fmt.Errorf(
 					"%s doesn't have enough %s (have %d, reserved %d, need %d)",
-					seller.DisplayName, ln.ItemKind, seller.Inventory[ln.ItemKind], reserved, need,
+					seller.DisplayName, ln.ItemKind, seller.Goods.Count(ln.ItemKind), reserved, need,
 				)
 			}
 			// LLM-1255: the take re-checks what the seller keeps for use, as
@@ -1703,7 +1707,7 @@ func runPayWithItemFastPath(
 			noteOutOfStock(w, buyer.ID, seller.ID, kind, at)
 			return nil, fmt.Errorf(
 				"%s doesn't have enough %s (have %d, reserved %d, need %d)",
-				seller.DisplayName, kind, seller.Inventory[kind], reserved, needed,
+				seller.DisplayName, kind, seller.Goods.Count(kind), reserved, needed,
 			)
 		}
 		// LLM-1255: as the bundle arm above.
@@ -1735,13 +1739,13 @@ func runPayWithItemFastPath(
 				seller.DisplayName,
 			)
 		}
-		if seller.Inventory[MendThreadKind] < MendThreadPerMend {
+		if seller.Goods.Count(MendThreadKind) < MendThreadPerMend {
 			return nil, fmt.Errorf(
 				"%s has no thread to mend with right now — try again once they've restocked.",
 				seller.DisplayName,
 			)
 		}
-		if len(WornGarmentKinds(w.ItemKinds, buyer.Inventory, buyer.GarmentWear, buyer.WornSpares)) == 0 {
+		if len(WornGarmentKinds(w.ItemKinds, buyer.Goods)) == 0 {
 			return nil, errors.New(
 				"your clothes have no wear worth paying to mend yet.",
 			)
@@ -2026,7 +2030,7 @@ func consumerNames(w *World, ids []ActorID) string {
 //     departure — flip to failed_unavailable). Skipped when no
 //     consumers were specified (buyer-as-implicit-consumer covered by
 //     the co-presence gate).
-//  10. seller.Inventory[ItemKind] >= Qty * effectiveConsumerCount
+//  10. seller.Goods.Count(ItemKind) >= Qty * effectiveConsumerCount
 //     (stock — reject the accept_pay call with a retryable
 //     ModelFacingError naming the shortfall + legal alternatives,
 //     LLM-302; NO transition). The failed_insufficient_stock terminal
@@ -2276,7 +2280,7 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 		// subtract Ready-Order obligations on this seller+item so
 		// two pending offers against the same physical stock cannot
 		// both accept. See outstandingReadyOrderQty in order.go.
-		have := seller.Inventory[entry.ItemKind]
+		have := seller.Goods.Count(entry.ItemKind)
 		reserved := outstandingReadyOrderQty(w, seller.ID, entry.ItemKind)
 		// LLM-338: a stock shortfall on a good the seller MAKES is a commission,
 		// not a dead-end — accept it and let commitPayTransfer mint a deferred
@@ -2323,14 +2327,14 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 		if !ActorIsMender(w.VillageObjects, StructureID(seller.WorkStructureID)) {
 			return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedUnavailable, "", at), nil
 		}
-		if seller.Inventory[MendThreadKind] < MendThreadPerMend {
+		if seller.Goods.Count(MendThreadKind) < MendThreadPerMend {
 			if viaAcceptTool {
 				return entry.State, ModelFacingError{Msg: fmt.Sprintf(
 					"You have no %s to mend with — buy some before taking mending work.", MendThreadKind)}
 			}
 			return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedInsufficientStock, "", at), nil
 		}
-		if len(WornGarmentKinds(w.ItemKinds, buyer.Inventory, buyer.GarmentWear, buyer.WornSpares)) == 0 {
+		if len(WornGarmentKinds(w.ItemKinds, buyer.Goods)) == 0 {
 			return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedUnavailable, "", at), nil
 		}
 	}
@@ -2634,10 +2638,10 @@ func CounterPay(callerID ActorID, ledgerID LedgerID, counterAmount int, counterP
 			if buyer := w.Actors[entry.BuyerID]; buyer != nil {
 				for _, short := range spokenForShortfall(w, buyer, resolvedCounterItems) {
 					spokenFor := SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, buyer))
-					if held := buyer.Inventory[short.Kind]; held >= short.Qty {
+					if held := buyer.Goods.Count(short.Kind); held >= short.Qty {
 						return nil, fmt.Errorf(
 							"%s can spare only %d of their %s — %s. Counter for goods they can spare, or coins.",
-							buyer.DisplayName, SpareQty(buyer.Inventory, spokenFor, short.Kind), countGood(w.ItemKinds, short.Kind, held),
+							buyer.DisplayName, SpareQty(buyer.Goods, spokenFor, short.Kind), countGood(w.ItemKinds, short.Kind, held),
 							theirSpokenForClause(spokenFor[short.Kind]),
 						)
 					}
@@ -2870,6 +2874,23 @@ func activeTargetedQuoteOffers(
 	return false
 }
 
+// freshPurchaseFromMaker reports whether buyer's offer is an ordinary purchase from
+// the person who makes the good (BuysFromMaker), off his shelf or to order, with no
+// sale of buyer's own to that person still open. Then a sale that is over says
+// nothing about the direction of this one. Live: the cider maker drank one mug at the tavern, the tavernkeeper's
+// page told him to order more cider from the maker, and 15 orders were refused
+// because of that mug (LLM-1689).
+//
+// Two things still open take this exception away and leave the two gates to judge as
+// for anybody else, because then the buyer verb is most likely the seller's mistake
+// that LLM-189 is about: buyer's own quote to the maker, and an offer of the maker
+// that waits for buyer's answer.
+func freshPurchaseFromMaker(w *World, buyer, seller *Actor, kind ItemKind, sceneID SceneID, at time.Time) bool {
+	return BuysFromMaker(buyer.RestockPolicy, seller.RestockPolicy, kind) &&
+		!activeTargetedQuoteOffers(w, buyer.ID, seller.ID, kind, sceneID, at) &&
+		pendingOfferFor(w, buyer.ID, seller.ID, kind, buyer.CurrentHuddleID, sceneID, at) == nil
+}
+
 // reversePaySettleSteer builds the second sentence of the reverse-pay
 // rejection: what the caller should do INSTEAD of the buyer verb. It names
 // accept_pay only when there is genuinely an offer to accept — a pending
@@ -2885,14 +2906,6 @@ func activeTargetedQuoteOffers(
 // posted a quote yet — so the fallback states the situation and names the move
 // that opens the buy path (get the offer posted) rather than misdirecting her
 // to a tool she cannot use.
-// The entry must be one accept_pay could actually settle: pending, not past its
-// own ExpiresAt (the aging sweep flips a lapsed offer to expired, so between the
-// deadline and the sweep the map still reads pending), and raised in THIS
-// conversation — both the huddle and the scene it is anchored to. Huddle alone
-// is not quite enough: a scene can conclude while its huddle lives on, so an
-// entry from a prior scene could otherwise match on huddle id. Naming a stale or
-// far-off offer id would hand the model an accept_pay that rejects — the same
-// cue-versus-gate mismatch this gate's own steer exists to avoid.
 func reversePaySettleSteer(
 	w *World,
 	caller, counterparty ActorID,
@@ -2901,6 +2914,31 @@ func reversePaySettleSteer(
 	sceneID SceneID,
 	at time.Time,
 ) string {
+	if e := pendingOfferFor(w, caller, counterparty, kind, huddleID, sceneID, at); e != nil {
+		return fmt.Sprintf("Their offer is waiting on you — settle it with accept_pay, offer id %d.", e.ID)
+	}
+	return "Wait for them to pay you. If you mean to buy this from them instead, they must post the offer first — ask them for it, then take it with pay_with_item."
+}
+
+// pendingOfferFor returns an offer of counterparty to buy kind from caller that
+// waits for caller's answer, or nil.
+//
+// The entry must be one accept_pay could actually settle: pending, not past its
+// own ExpiresAt (the aging sweep flips a lapsed offer to expired, so between the
+// deadline and the sweep the map still reads pending), and raised in THIS
+// conversation — both the huddle and the scene it is anchored to. Huddle alone
+// is not quite enough: a scene can conclude while its huddle lives on, so an
+// entry from a prior scene could otherwise match on huddle id. Naming a stale or
+// far-off offer id would hand the model an accept_pay that rejects — the same
+// cue-versus-gate mismatch this gate's own steer exists to avoid.
+func pendingOfferFor(
+	w *World,
+	caller, counterparty ActorID,
+	kind ItemKind,
+	huddleID HuddleID,
+	sceneID SceneID,
+	at time.Time,
+) *PayLedgerEntry {
 	for _, e := range w.PayLedger {
 		if e == nil || e.State != PayLedgerStatePending {
 			continue
@@ -2914,9 +2952,9 @@ func reversePaySettleSteer(
 		if !e.ExpiresAt.IsZero() && !at.Before(e.ExpiresAt) {
 			continue
 		}
-		return fmt.Sprintf("Their offer is waiting on you — settle it with accept_pay, offer id %d.", e.ID)
+		return e
 	}
-	return "Wait for them to pay you. If you mean to buy this from them instead, they must post the offer first — ask them for it, then take it with pay_with_item."
+	return nil
 }
 
 // traderHasNone reports whether seller is a visiting trader who deals in kind and
@@ -2933,7 +2971,7 @@ func reversePaySettleSteer(
 // another keeper on the route, and she is a seller, not a buyer.
 func traderHasNone(buyer, seller *Actor, kind ItemKind) (none, soldOut bool) {
 	tr := ActorTradeErrand(seller)
-	if tr == nil || buyer == nil || seller.Inventory[kind] > 0 {
+	if tr == nil || buyer == nil || seller.Goods.Count(kind) > 0 {
 		return false, false
 	}
 	if tr.Carter {
@@ -2975,7 +3013,7 @@ func counterpartyCanSupply(w *World, seller *Actor, kind ItemKind) bool {
 	if ActorIsDistributor(w.VillageObjects, seller.WorkStructureID) {
 		return true
 	}
-	return seller.Inventory[kind] > 0
+	return seller.Goods.Count(kind) > 0
 }
 
 // findAutoMatchQuote returns the id of an open quote a bare (quote_id-less)
@@ -3204,7 +3242,7 @@ func spokenForShortfall(w *World, holder *Actor, payItems []ItemKindQty) []ItemK
 	spokenFor := SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, holder))
 	var short []ItemKindQty
 	for _, pi := range payItems {
-		if SpareQty(holder.Inventory, spokenFor, pi.Kind) < pi.Qty {
+		if SpareQty(holder.Goods, spokenFor, pi.Kind) < pi.Qty {
 			short = append(short, pi)
 		}
 	}
@@ -3244,7 +3282,7 @@ func payOfferShortfall(w *World, buyer, seller *Actor, entry *PayLedgerEntry) er
 	}
 	spokenFor := SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, buyer))
 	for _, pi := range entry.PayItems {
-		held := buyer.Inventory[pi.Kind]
+		held := buyer.Goods.Count(pi.Kind)
 		if held < pi.Qty {
 			player := fmt.Sprintf("you carry no %s.", goodNoun(w.ItemKinds, pi.Kind, 2))
 			if held > 0 {
@@ -3255,7 +3293,7 @@ func payOfferShortfall(w *World, buyer, seller *Actor, entry *PayLedgerEntry) er
 				countGood(w.ItemKinds, pi.Kind, pi.Qty), held,
 			), player)
 		}
-		if spare := SpareQty(buyer.Inventory, spokenFor, pi.Kind); spare < pi.Qty {
+		if spare := SpareQty(buyer.Goods, spokenFor, pi.Kind); spare < pi.Qty {
 			return forPlayer(fmt.Errorf(
 				"you can spare only %d of your %s — %s. Offer goods you can spare.",
 				spare, countGood(w.ItemKinds, pi.Kind, held), spokenForClause(spokenFor[pi.Kind]),
@@ -3855,18 +3893,18 @@ func preflightBundleEntry(w *World, buyer, seller *Actor, entry *PayLedgerEntry)
 	}
 	for _, ln := range entry.Lines {
 		need := ln.Qty * len(recipients)
-		if have := seller.Inventory[ln.ItemKind]; have < need {
+		if have := seller.Goods.Count(ln.ItemKind); have < need {
 			return fmt.Errorf("commitPayTransfer: ledger %d bundle needs %d %s, seller %q has %d", entry.ID, need, ln.ItemKind, seller.ID, have)
 		}
 		if entry.ConsumeNow {
 			// The buyer gets what the others cannot eat, at most all of it.
-			if _, err := addChecked(buyer.Inventory[ln.ItemKind], need); err != nil {
+			if _, err := addChecked(buyer.Goods.Count(ln.ItemKind), need); err != nil {
 				return fmt.Errorf("commitPayTransfer: ledger %d bundle would overflow buyer %q %s", entry.ID, buyer.ID, ln.ItemKind)
 			}
 			continue
 		}
 		for _, r := range recipients {
-			if _, err := addChecked(r.Inventory[ln.ItemKind], ln.Qty); err != nil {
+			if _, err := addChecked(r.Goods.Count(ln.ItemKind), ln.Qty); err != nil {
 				return fmt.Errorf("commitPayTransfer: ledger %d bundle would overflow %q %s", entry.ID, r.ID, ln.ItemKind)
 			}
 		}
@@ -4206,11 +4244,11 @@ func commitPayTransfer(
 		totals[pi.Kind] = next
 	}
 	for kind, qty := range totals {
-		have := buyer.Inventory[kind]
+		have := buyer.Goods.Count(kind)
 		if have < qty {
 			return payTransferOutcome{}, fmt.Errorf("commitPayTransfer: buyer %q lacks %d %s mid-commit (have %d)", buyer.ID, qty, kind, have)
 		}
-		if _, err := addChecked(seller.Inventory[kind], qty); err != nil {
+		if _, err := addChecked(seller.Goods.Count(kind), qty); err != nil {
 			return payTransferOutcome{}, fmt.Errorf("commitPayTransfer: seller %q %s balance would overflow", seller.ID, kind)
 		}
 	}
@@ -4241,12 +4279,17 @@ func commitPayTransfer(
 		Charge:    charge - entry.CartFee,
 	}, at)
 	for kind, qty := range totals {
-		worn := buyer.takeStock(kind, qty)
+		lot, _ := buyer.Goods.Take(kind, qty)
 		// The seller gets the payment when this function returns, after the bought
 		// goods have left his pack. Otherwise a worn coat paid toward a coat would be
-		// the first one he hands back (LLM-1192).
-		defer seller.putStock(kind, qty, worn)
-		recordVisitorProvenance(buyer, seller, kind, qty)
+		// the first one he hands back (LLM-1192). The record of what a trader got waits
+		// with it, because it reads his pack; the record of what a trader gave does not,
+		// because the bought goods may be of the same kind (LLM-1687).
+		defer func() {
+			seller.Goods.Put(lot)
+			recordVisitorGot(buyer, seller, kind, qty)
+		}()
+		recordVisitorGave(buyer, seller, kind, qty)
 		creditSellErrand(buyer, seller, kind, qty)
 	}
 
@@ -4360,7 +4403,7 @@ func commitPayTransfer(
 			totalKept += entry.Qty - eat
 		}
 		if totalKept > 0 {
-			if _, err := addChecked(buyer.Inventory[entry.ItemKind], totalKept); err != nil {
+			if _, err := addChecked(buyer.Goods.Count(entry.ItemKind), totalKept); err != nil {
 				return payTransferOutcome{}, fmt.Errorf("commitPayTransfer: buyer %q %s balance would overflow pocketing surplus", buyer.ID, entry.ItemKind)
 			}
 		}
@@ -4374,20 +4417,21 @@ func commitPayTransfer(
 			// nights_stay is the sole service kind today and is excluded from
 			// this branch by the lodging guard above (LLM-391), so this handles
 			// a hypothetical future non-lodging service kind.
-			var worn []int
+			lot := Lot{Kind: entry.ItemKind}
 			if !itemHasCapability(w, entry.ItemKind, "service") {
-				if seller.Inventory[entry.ItemKind] < entry.Qty {
-					// Defensive — gate 10 ensured `seller.Inventory[kind]
+				var ok bool
+				if lot, ok = seller.Goods.Take(entry.ItemKind, entry.Qty); !ok {
+					// Defensive — gate 10 ensured `seller.Goods.Count(kind)
 					// >= Qty * effectiveConsumers`. If a subscriber fired
 					// mid-loop somehow drained inventory, abort transfer.
 					return payTransferOutcome{}, fmt.Errorf("commitPayTransfer: seller %q inventory drained mid-commit", seller.ID)
 				}
-				worn = seller.takeStock(entry.ItemKind, entry.Qty)
 			}
 			if kept > 0 {
 				// Preflighted above against totalKept; per-split adds can't
 				// overflow if the total didn't.
-				buyer.putBought(entry.ItemKind, kept, worn, seller.DisplayName, at)
+				lot.Qty = kept
+				buyer.Goods.PutBought(lot, seller.DisplayName, at)
 			}
 			recordConsumeNowProvenance(seller, buyer, consumer, entry.ItemKind, eat, kept)
 			applied := applyConsumeSatisfactions(consumer, def, eat)
@@ -4640,18 +4684,19 @@ func deliverBundleLines(w *World, buyer, seller *Actor, entry *PayLedgerEntry, c
 				totalKept += ln.Qty - eat
 			}
 			if totalKept > 0 {
-				if _, err := addChecked(buyer.Inventory[ln.ItemKind], totalKept); err != nil {
+				if _, err := addChecked(buyer.Goods.Count(ln.ItemKind), totalKept); err != nil {
 					return payTransferOutcome{}, fmt.Errorf("deliverBundleLines: buyer %q %s balance would overflow pocketing surplus", buyer.ID, ln.ItemKind)
 				}
 			}
 			out.keptToInventory += totalKept
 			for _, sp := range splits {
-				if seller.Inventory[ln.ItemKind] < ln.Qty {
+				lot, ok := seller.Goods.Take(ln.ItemKind, ln.Qty)
+				if !ok {
 					return payTransferOutcome{}, fmt.Errorf("deliverBundleLines: seller %q %s drained mid-commit", seller.ID, ln.ItemKind)
 				}
-				worn := seller.takeStock(ln.ItemKind, ln.Qty)
 				if sp.kept > 0 {
-					buyer.putBought(ln.ItemKind, sp.kept, worn, seller.DisplayName, at)
+					lot.Qty = sp.kept
+					buyer.Goods.PutBought(lot, seller.DisplayName, at)
 				}
 				recordConsumeNowProvenance(seller, buyer, sp.consumer, ln.ItemKind, sp.eat, sp.kept)
 				applied := applyConsumeSatisfactions(sp.consumer, def, sp.eat)
@@ -4711,7 +4756,7 @@ func deliverBundleLines(w *World, buyer, seller *Actor, entry *PayLedgerEntry, c
 			if !ok {
 				return payTransferOutcome{}, fmt.Errorf("deliverBundleLines: consumer %q vanished mid-commit", cid)
 			}
-			if err := transferUnits(seller, consumer, ln.ItemKind, ln.Qty, (*Actor).takeStock, purchaseTime(consumer, buyer.ID, at)); err != nil {
+			if err := transferUnits(seller, consumer, ln.ItemKind, ln.Qty, (*Goods).Take, purchaseTime(consumer, buyer.ID, at)); err != nil {
 				return payTransferOutcome{}, fmt.Errorf("deliverBundleLines: transfer %s to %q: %w", ln.ItemKind, cid, err)
 			}
 		}

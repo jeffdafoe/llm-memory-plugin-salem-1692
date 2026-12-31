@@ -127,8 +127,8 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 				// inferring "not at cap ⇒ input-short": name the missing inputs only
 				// when inputs are truly the problem; otherwise makeableRecipe passed
 				// and the inputs are in hand, so the block is the carry cap.
-				if !HasProduceInputs(recipe, a.Inventory) {
-					return nil, ModelFacingError{Msg: fmt.Sprintf("you can't make %s right now — you're %s.%s", kind, describeMissingInputs(recipe, a.Inventory), steer)}
+				if !HasProduceInputs(recipe, a.Goods) {
+					return nil, ModelFacingError{Msg: fmt.Sprintf("you can't make %s right now — you're %s.%s", kind, describeMissingInputs(recipe, a.Goods), steer)}
 				}
 				// Inputs are in hand, so the block is headroom: a whole batch must
 				// fit under the carry cap (craftableNow's batchFitsCap).
@@ -166,10 +166,7 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 					wornTools = append(wornTools, toolWearPhrase(w, applyToolWear(a, in.Item, durability, in.Qty)))
 					continue
 				}
-				a.Inventory[in.Item] -= in.Qty
-				if a.Inventory[in.Item] <= 0 {
-					a.removeStock(in.Item)
-				}
+				a.Goods.Spend(in.Item, in.Qty)
 				used = append(used, inputCountPhrase(w, in.Item, in.Qty))
 				taken = append(taken, ItemKindQty{Kind: in.Item, Qty: in.Qty})
 			}
@@ -191,17 +188,14 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 					continue
 				}
 				// Checked again here: the required inputs have come out since.
-				if a.Inventory[si.Item] < si.Qty {
+				if a.Goods.Count(si.Item) < si.Qty {
 					continue
 				}
 				if !spends[i] {
 					spared = append(spared, sparedInputNoun(w, si.Item))
 					continue
 				}
-				a.Inventory[si.Item] -= si.Qty
-				if a.Inventory[si.Item] <= 0 {
-					a.removeStock(si.Item)
-				}
+				a.Goods.Spend(si.Item, si.Qty)
 				used = append(used, inputCountPhrase(w, si.Item, si.Qty))
 				taken = append(taken, ItemKindQty{Kind: si.Item, Qty: si.Qty})
 				duration = SpeededCycleSeconds(duration, si.RatePct)
@@ -322,7 +316,7 @@ func ProduceCountNoun(w *World, kind ItemKind, qty int) string {
 // have 0), meat (need 10, have 4)". Only shortfalls are listed; an input held in
 // full is omitted. The caller gates on !HasProduceInputs, so there is normally at
 // least one shortfall.
-func describeMissingInputs(recipe *ItemRecipe, inventory map[ItemKind]int) string {
+func describeMissingInputs(recipe *ItemRecipe, goods Goods) string {
 	if recipe == nil {
 		return "missing inputs"
 	}
@@ -331,7 +325,7 @@ func describeMissingInputs(recipe *ItemRecipe, inventory map[ItemKind]int) strin
 		if in.Qty <= 0 {
 			continue
 		}
-		if have := inventory[in.Item]; have < in.Qty {
+		if have := goods.Count(in.Item); have < in.Qty {
 			parts = append(parts, fmt.Sprintf("%s (need %d, have %d)", in.Item, in.Qty, have))
 		}
 	}

@@ -112,7 +112,7 @@ func TestPayWage_InTwoParts(t *testing.T) {
 func TestPayWage_GoodsAndCoins(t *testing.T) {
 	w := wageDebtWorld()
 	finishJob(w, 145, 6, ItemKindQty{Kind: "milk", Qty: 2})
-	w.Actors["malcolm"].Inventory = map[ItemKind]int{"milk": 1, "wheat": 4}
+	w.Actors["malcolm"].Goods = GoodsOf(map[ItemKind]int{"milk": 1, "wheat": 4})
 	for name, goods := range map[string]PayItemInput{
 		"a good that is not owed": {Item: "wheat", Qty: 1},
 		"more than is owed":       {Item: "milk", Qty: 3},
@@ -122,19 +122,20 @@ func TestPayWage_GoodsAndCoins(t *testing.T) {
 			t.Errorf("%s was taken", name)
 		}
 	}
-	if w.Actors["malcolm"].Inventory["milk"] != 1 || w.WageDebts[145].owedQty("milk") != 2 {
+	if w.Actors["malcolm"].Goods.Count("milk") != 1 || w.WageDebts[145].owedQty("milk") != 2 {
 		t.Fatal("a refused payment moved something")
 	}
 	res, err := payWage(w, "malcolm", 145, 0, PayItemInput{Item: "milk", Qty: 1})
 	if err != nil || res.Payment != "1 jug of milk" || res.Left != "1 jug of milk and 6 coins" {
 		t.Fatalf("goods alone: %+v, %v", res, err)
 	}
-	w.Actors["malcolm"].Inventory["milk"], w.Actors["malcolm"].Coins = 1, 6
+	w.Actors["malcolm"].Coins = 6
+	w.Actors["malcolm"].Goods.Set("milk", 1)
 	if res, err = payWage(w, "malcolm", 145, 6, PayItemInput{Item: "milk", Qty: 1}); err != nil || res.Left != "" {
 		t.Fatalf("the rest: %+v, %v", res, err)
 	}
-	if s := w.Actors["silence"]; s.Inventory["milk"] != 2 || s.Coins != 7 || len(w.WageDebts) != 0 {
-		t.Errorf("Silence has %d milk and %d coins, debts %v", s.Inventory["milk"], s.Coins, w.WageDebts)
+	if s := w.Actors["silence"]; s.Goods.Count("milk") != 2 || s.Coins != 7 || len(w.WageDebts) != 0 {
+		t.Errorf("Silence has %d milk and %d coins, debts %v", s.Goods.Count("milk"), s.Coins, w.WageDebts)
 	}
 }
 

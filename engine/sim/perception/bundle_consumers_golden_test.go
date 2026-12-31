@@ -63,6 +63,6 @@ func bundleForPatienceAndJohn(johnHuddle sim.HuddleID) (*sim.Snapshot, sim.Actor
 	quote := snap.Quotes[5]
 	quote.Lines = []sim.QuoteLine{{ItemKind: "flour", Qty: 2}, {ItemKind: "bread", Qty: 1}}
 	quote.ConsumerIDs = []sim.ActorID{patienceID, johnID}
-	snap.Actors[quote.SellerID].Inventory["bread"] = 4
+	snap.Actors[quote.SellerID].Goods.Set("bread", 4)
 	return snap, patienceID, warrants
 }

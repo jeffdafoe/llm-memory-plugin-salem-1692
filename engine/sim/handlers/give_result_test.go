@@ -31,7 +31,7 @@ func giveToPlayerWorld(t *testing.T) (*sim.World, func()) {
 
 func breadOf(t *testing.T, w *sim.World, id sim.ActorID) int {
 	t.Helper()
-	v, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) { return world.Actors[id].Inventory["bread"], nil }})
+	v, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) { return world.Actors[id].Goods.Count("bread"), nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestGiveToPlayer_ToldInTheResultAndNotRepeated(t *testing.T) {
 	w, stop := giveToPlayerWorld(t)
 	defer stop()
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		world.Actors["bob"].Inventory = map[sim.ItemKind]int{"bread": 9, "stew": 9}
+		world.Actors["bob"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"bread": 9, "stew": 9})
 		return nil, nil
 	}}); err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestGiveToPlayer_RefusedThenMade(t *testing.T) {
 	defer stop()
 	getLoaf := func(HandlerInput) (sim.Command, error) {
 		return sim.Command{Fn: func(world *sim.World) (any, error) {
-			world.Actors["bob"].Inventory["bread"]++
+			world.Actors["bob"].Goods.Add("bread", 1)
 			return nil, nil
 		}}, nil
 	}

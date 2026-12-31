@@ -26,11 +26,12 @@ import (
 // must stay as it is, is listed below. So a new field that nobody thought of is translated.
 
 // noNamesIn is the reference data of the village, which has no people in it. A player can be
-// called "Ale", and the ale must stay what it is. Much of it is also very large.
+// called "Ale", and the ale must stay what it is. Much of it is also very large. The picture of the
+// map (LLM-1646) is no JSON, and has no words in it.
 var noNamesIn = map[string]bool{
 	"/api/village/terrain": true, "/api/village/assets": true, "/api/village/sprites": true, "/api/village/items": true,
 	"/api/village/npc-behaviors": true, "/api/village/refresh-attributes": true, "/api/village/object-tags": true,
-	"/api/assets/state-tags": true,
+	"/api/assets/state-tags": true, villageMapRoute + ".png": true, pcSeenPath: true,
 }
 
 // keepsWords reports whether a field has the words of a person, or a text that is painted on

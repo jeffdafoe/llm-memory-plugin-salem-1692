@@ -34,8 +34,8 @@ func (vw *visitorWorld) seedWright(t *testing.T) (sim.StructureID, sim.ActorID) 
 		keeperID: {
 			ID: keeperID, DisplayName: "Lewis Walker", Kind: sim.KindNPCShared, State: sim.StateIdle,
 			WorkStructureID: shop, InsideStructureID: shop, Pos: sim.WorldPos{X: 640, Y: 640}.Tile(),
-			Needs:     map[sim.NeedKey]int{},
-			Inventory: map[sim.ItemKind]int{"nail": 6},
+			Needs: map[sim.NeedKey]int{},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"nail": 6}),
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 				{Item: sim.WhetstoneKind, Source: sim.RestockSourceBuy, Max: 4},
 			}},
@@ -97,8 +97,8 @@ func TestTickVisitorCascade_WhetstonePeddlerForTheWright(t *testing.T) {
 		if tr != nil && tr.ShipmentQty != 2 {
 			t.Errorf("ShipmentQty = %d, want 2 (2 batches × one a batch, under the line's cap of 4)", tr.ShipmentQty)
 		}
-		if len(peddler.Inventory) != 1 || peddler.Inventory[sim.WhetstoneKind] != 2 {
-			t.Errorf("pack = %v, want exactly 2 whetstone", peddler.Inventory)
+		if peddler.Goods.Len() != 1 || peddler.Goods.Count(sim.WhetstoneKind) != 2 {
+			t.Errorf("pack = %v, want exactly 2 whetstone", peddler.Goods.Counts())
 		}
 		if peddler.VisitorState.Archetype != "whetstone-peddler" {
 			t.Errorf("archetype = %q, want whetstone-peddler", peddler.VisitorState.Archetype)

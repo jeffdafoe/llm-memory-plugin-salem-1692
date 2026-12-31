@@ -126,7 +126,7 @@ func buildHomeWood(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot
 	if home == nil || home.HomeWood == nil || !house.Home {
 		return nil
 	}
-	rules, wood, minute := snap.HomeWood, *home.HomeWood, *snap.LocalMinuteOfDay
+	rules, wood, minute := snap.HomeWood.For(house), *home.HomeWood, *snap.LocalMinuteOfDay
 	month, _ := snap.VillageMonthDay()
 	loads := sim.LoadsOfSnapshot(snap)
 	paidFor, behind := loadComing(snap, loads, a.HomeStructureID), rules.HouseBehind(wood) > 0
@@ -368,7 +368,7 @@ func buildTownPile(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot
 	}
 	home := snap.VillageObjects[sim.VillageObjectID(a.HomeStructureID)]
 	house := sim.HouseOf(snap.VillageObjects, a.HomeStructureID, snap.Household())
-	if !house.Home || home == nil || home.HomeWood == nil || !snap.HomeWood.InWant(*home.HomeWood) {
+	if !house.Home || home == nil || home.HomeWood == nil || !snap.HomeWood.For(house).InWant(*home.HomeWood) {
 		return nil
 	}
 	town := snap.Environment.TownShare

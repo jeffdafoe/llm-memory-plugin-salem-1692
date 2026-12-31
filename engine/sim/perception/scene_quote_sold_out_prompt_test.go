@@ -32,7 +32,7 @@ func TestTakenQuote_SellerReadsNoBrokenOffer(t *testing.T) {
 			handles.ItemKinds.Seed(bargainSalt())
 			person := func(id sim.ActorID, name string, salt int) *sim.Actor {
 				return &sim.Actor{ID: id, DisplayName: name, Kind: sim.KindNPCShared, State: sim.StateIdle, Coins: 30,
-					Inventory: map[sim.ItemKind]int{"salt": salt}, CurrentHuddleID: "h1",
+					Goods: sim.GoodsOf(map[sim.ItemKind]int{"salt": salt}), CurrentHuddleID: "h1",
 					RecentActions: sim.NewRingBuffer[sim.Action](4)}
 			}
 			handles.Actors.Seed(map[sim.ActorID]*sim.Actor{

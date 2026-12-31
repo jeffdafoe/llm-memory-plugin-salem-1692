@@ -14,7 +14,7 @@ func smithFixture(inv map[sim.ItemKind]int) (*sim.Snapshot, *sim.ActorSnapshot) 
 	in := func(kind sim.ItemKind) sim.RecipeInput { return sim.RecipeInput{Item: kind, Qty: 1} }
 	smith := &sim.ActorSnapshot{
 		DisplayName: "Ezekiel Crane",
-		Inventory:   inv,
+		Goods:       sim.GoodsOf(inv),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "skillet", Source: sim.RestockSourceProduce, Max: 5},
 			{Item: "nail", Source: sim.RestockSourceProduce, Max: 20},
@@ -212,9 +212,10 @@ func TestSmithWorkInHand_SharedTool(t *testing.T) {
 		}
 	}
 	check("a fresh hammer", false)
-	smith.ToolWear = map[sim.ItemKind]int{"hammer": 1} // uses left
+	smith.Goods = smith.Goods.WithWear(map[sim.ItemKind]int{"hammer": 1}) // uses left
 	check("one use left", true)
-	smith.Inventory["hammer"], smith.ToolWear = 2, nil
+	smith.Goods.Set("hammer", 0)
+	smith.Goods.Set("hammer", 2)
 	snap.Recipes["shovel"].Inputs[1].Qty = 2
 	check("a batch that needs two hammers", true)
 }

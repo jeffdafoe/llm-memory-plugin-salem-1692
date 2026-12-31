@@ -3,9 +3,11 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -297,10 +299,10 @@ func TestVillageMapWithoutLand(t *testing.T) {
 // name, also in the pack that an item action answers with. A player and a guest have none.
 func TestVillageMapInThePack(t *testing.T) {
 	catalog := map[sim.ItemKind]*sim.ItemKindDef{"bread": {Name: "bread", DisplayLabel: "Bread"}}
-	st := sim.PackState{Inventory: map[sim.ItemKind]int{"bread": 2}}
+	st := sim.PackState{Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 2})}
 	maps := func(mapOf string) (rows []pcInventoryEntry) {
 		for _, e := range pcPackEntries(st, mapOf, nil, catalog, nil, nil, "pc", time.Now()) {
-			if e.ItemKind == villageMapKind {
+			if e.ItemKind == adminsMapKind {
 				rows = append(rows, e)
 			}
 		}
@@ -328,7 +330,7 @@ func TestVillageMapInThePack(t *testing.T) {
 			t.Fatalf("%s: %d maps in the pack", c.who, len(rows))
 		}
 		m := rows[0]
-		if m.DisplayLabel != c.want || !m.Uncounted || m.Quantity != 0 || m.Tradeable != 0 || m.Description == "" || len(m.Actions) != 1 || m.Actions[0] != itemActionOpen {
+		if m.DisplayLabel != c.want || !m.Uncounted || m.Quantity != 0 || m.Tradeable != 0 || m.Description == "" || len(m.Actions) != 1 || m.Actions[0] != sim.ItemActionOpen {
 			t.Errorf("%s: %+v", c.who, m)
 		}
 	}
@@ -349,7 +351,7 @@ func TestVillageMapOnMe(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, e := range me.Inventory {
-			if e.ItemKind == villageMapKind {
+			if e.ItemKind == adminsMapKind {
 				n++
 			}
 		}
@@ -379,5 +381,103 @@ func TestVillageMapOnMe(t *testing.T) {
 				t.Errorf("%s: GET %s = %d", now.who, adminMap+end, code)
 			}
 		}
+	}
+}
+
+var (
+	ourMapGood     = sim.ItemKindDef{Name: sim.VillageMapKind, DisplayLabel: "Map", DisplayLabelSingular: "map", DisplayLabelPlural: "maps", Category: "gear", Capabilities: []string{"portable", sim.CapabilityMap}, OfVillage: true, Description: "On one sheet."}
+	mapOfSalemGood = sim.ItemKindDef{Name: "map~salem", Capabilities: []string{"portable", sim.CapabilityMap},
+		Origin: &sim.GoodOrigin{Village: "11111111-1111-4111-8111-111111111111", Key: sim.VillageMapKind, VillageName: "Salem", Label: "Map", One: "map", Many: "maps"}}.NamedAfterVillage()
+)
+
+// LLM-1646: who may open which map. In Beverly: a player who lives there, a guest from Salem and an
+// admin, with no map, with Beverly's own, with one of Salem, and after it is sold.
+func TestWhoMayOpenAMap(t *testing.T) {
+	const villager, guest, admin = "npc", "jeff@salem", "the-admin"
+	w := guestWorld(t)
+	seedAdmin(t, w, "admin", admin)
+	inWorld(t, w, func(w *sim.World) {
+		if _, err := sim.SetItemKind(ourMapGood).Fn(w); err != nil {
+			t.Fatal(err)
+		}
+		salems := mapOfSalemGood
+		if _, err := sim.SetItemKind(salems).Fn(w); err != nil {
+			t.Fatal(err)
+		}
+	})
+	srv := NewServer(w, tokenAuth{})
+	carries := func(login string, goods map[sim.ItemKind]int) {
+		t.Helper()
+		inWorld(t, w, func(w *sim.World) {
+			for _, a := range w.Actors {
+				if a.LoginUsername == login {
+					a.Goods = sim.GoodsOf(goods)
+				}
+			}
+		})
+	}
+	own, salems := map[sim.ItemKind]int{sim.VillageMapKind: 1}, map[sim.ItemKind]int{"map~salem": 1}
+	for _, c := range []struct {
+		who   string
+		goods map[sim.ItemKind]int
+		want  int
+		rows  string // the maps in his pack, with what he can do with them
+	}{
+		{villager, nil, http.StatusForbidden, ""},
+		{villager, own, http.StatusOK, "map 1 Map of Beverly [open]"},
+		{villager, salems, http.StatusForbidden, "map~salem 1 Map of Salem []"},
+		{villager, map[sim.ItemKind]int{sim.VillageMapKind: 2, "map~salem": 1}, http.StatusOK, "map 2 Map of Beverly [open], map~salem 1 Map of Salem []"},
+		{villager, nil, http.StatusForbidden, ""}, // he has sold it
+		{guest, nil, http.StatusForbidden, ""},
+		{guest, own, http.StatusOK, "map 1 Map of Beverly [open]"},
+		{guest, salems, http.StatusForbidden, "map~salem 1 Map of Salem []"}, // that of his own village
+		{guest, nil, http.StatusForbidden, ""},
+		{admin, nil, http.StatusOK, "village_map 0 Map of Beverly [open]"},
+		{admin, own, http.StatusOK, "map 1 Map of Beverly [open]"},
+		{admin, salems, http.StatusOK, "map~salem 1 Map of Salem [], village_map 0 Map of Beverly [open]"},
+		{admin, nil, http.StatusOK, "village_map 0 Map of Beverly [open]"},
+	} {
+		carries(c.who, c.goods)
+		code, list := asPlayer(t, srv, http.MethodGet, villageMapRoute, c.who, "")
+		png, picture := asPlayer(t, srv, http.MethodGet, villageMapRoute+".png?scale=2", c.who, "")
+		if code != c.want || png != c.want {
+			t.Errorf("%s with %v: the list is %d and the picture %d, want %d", c.who, c.goods, code, png, c.want)
+		}
+		if c.want == http.StatusOK && (!strings.Contains(list, `"village":"Beverly"`) || !strings.HasPrefix(picture, "\x89PNG")) {
+			t.Errorf("%s with %v reads %.200s and %.20q", c.who, c.goods, list, picture)
+		}
+		// Where everybody is, is for the admin only.
+		people := c.want
+		if c.who != admin {
+			people = http.StatusForbidden
+		}
+		for _, end := range []string{"?people=1", ".png?people=true"} {
+			if code, _ := asPlayer(t, srv, http.MethodGet, villageMapRoute+end, c.who, ""); code != people {
+				t.Errorf("%s with %v: %s is %d, want %d", c.who, c.goods, end, code, people)
+			}
+		}
+
+		_, body := asPlayer(t, srv, http.MethodPost, "/api/village/pc/me", c.who, "")
+		var me pcMeResponse
+		if err := json.Unmarshal([]byte(body), &me); err != nil {
+			t.Fatal(err, body)
+		}
+		var rows []string
+		for _, e := range me.Inventory {
+			rows = append(rows, fmt.Sprintf("%s %d %s %v", e.ItemKind, e.Quantity, e.DisplayLabel, e.Actions))
+			if e.ItemKind == "map~salem" && e.Description != "The whole of Salem on one sheet. You can open it when you are there." || e.Description == "" {
+				t.Errorf("%s: the card says %q", c.who, e.Description)
+			}
+		}
+		if got := strings.Join(rows, ", "); got != c.rows {
+			t.Errorf("%s with %v has in the pack: %s\nwant: %s", c.who, c.goods, got, c.rows)
+		}
+	}
+	if code, _ := asPlayer(t, srv, http.MethodGet, villageMapRoute+"?scale=0", villager, ""); code != http.StatusForbidden {
+		t.Errorf("a bad choice without a map: %d", code)
+	}
+	carries(villager, own)
+	if code, _ := asPlayer(t, srv, http.MethodGet, villageMapRoute+"?people=maybe", villager, ""); code != http.StatusBadRequest {
+		t.Errorf("a bad choice with a map: %d", code)
 	}
 }

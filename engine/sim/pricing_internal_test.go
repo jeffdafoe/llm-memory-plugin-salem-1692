@@ -196,7 +196,7 @@ func TestStepMarketPrice_Overrides(t *testing.T) {
 func ironWorld(now time.Time) *World {
 	npc := func(id ActorID, lines []RestockEntry, inv map[ItemKind]int) *Actor {
 		return &Actor{ID: id, DisplayName: string(id), Kind: KindNPCStateful, State: StateIdle,
-			RestockPolicy: &RestockPolicy{Restock: lines}, Inventory: inv}
+			RestockPolicy: &RestockPolicy{Restock: lines}, Goods: GoodsOf(inv)}
 	}
 	w := &World{
 		Actors: map[ActorID]*Actor{
@@ -205,7 +205,7 @@ func ironWorld(now time.Time) *World {
 			"ezekiel": npc("ezekiel", []RestockEntry{{Item: "iron", Source: RestockSourceBuy, Max: 6}, {Item: "whetstone", Source: RestockSourceProduce, Max: 4}}, map[ItemKind]int{"whetstone": 1, "iron": 4}),
 			"lewis":   npc("lewis", []RestockEntry{{Item: "whetstone", Source: RestockSourceBuy, Max: 4}}, map[ItemKind]int{}),
 			// A player's pack is never market stock.
-			"pc": {ID: "pc", Kind: KindPC, Inventory: map[ItemKind]int{"iron": 50}},
+			"pc": {ID: "pc", Kind: KindPC, Goods: GoodsOf(map[ItemKind]int{"iron": 50})},
 		},
 		Recipes: map[ItemKind]*ItemRecipe{
 			"iron":      {OutputItem: "iron", OutputQty: 1, RateQty: 1, RatePerHours: 1, WholesalePrice: 5, RetailPrice: 7},

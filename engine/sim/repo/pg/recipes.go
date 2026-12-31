@@ -194,11 +194,14 @@ func (r *RecipesRepo) UpsertRecipe(ctx context.Context, rec sim.ItemRecipe) erro
 	return nil
 }
 
-// validateRecipeInputs enforces whole-positive-qty, non-empty-item
-// inputs — belt-and-suspenders against a hand-edited JSONB row sneaking
-// in a 0/fractional qty or empty item before the engine touches it.
+// validateRecipeInputs enforces whole-positive-qty, non-empty-item inputs with
+// no item named twice (each line is checked against the whole pack by itself, so
+// two lines of one item would take too little of it, LLM-1688) —
+// belt-and-suspenders against a hand-edited JSONB row sneaking in a
+// 0/fractional qty or empty item before the engine touches it.
 // Port of v1's validateRecipeInputs (engine/recipes.go).
 func validateRecipeInputs(output sim.ItemKind, inputs []sim.RecipeInput) error {
+	seen := make(map[sim.ItemKind]bool, len(inputs))
 	for i, in := range inputs {
 		if in.Item == "" {
 			return fmt.Errorf("recipe %q input[%d] item is empty", output, i)
@@ -206,13 +209,17 @@ func validateRecipeInputs(output sim.ItemKind, inputs []sim.RecipeInput) error {
 		if in.Qty <= 0 {
 			return fmt.Errorf("recipe %q input[%d] qty must be positive (got %d)", output, i, in.Qty)
 		}
+		if seen[in.Item] {
+			return fmt.Errorf("recipe %q input[%d] %q listed more than once", output, i, in.Item)
+		}
+		seen[in.Item] = true
 	}
 	return nil
 }
 
 // validateRecipeBoostInputs is the boost_inputs mirror of validateRecipeInputs
-// (LLM-248): non-empty item, positive qty AND bonus_qty, plus the overlap guard
-// — a booster may not also be a required input (the produce tick would
+// (LLM-248): non-empty item, positive qty AND bonus_qty, no duplicate item, plus
+// the overlap guard — a booster may not also be a required input (the produce tick would
 // double-consume it with ambiguous semantics). Same belt-and-suspenders posture
 // against hand-edited JSONB.
 func validateRecipeBoostInputs(output sim.ItemKind, inputs []sim.RecipeInput, boosts []sim.BoostInput) error {
@@ -220,6 +227,7 @@ func validateRecipeBoostInputs(output sim.ItemKind, inputs []sim.RecipeInput, bo
 	for _, in := range inputs {
 		required[in.Item] = true
 	}
+	seen := make(map[sim.ItemKind]bool, len(boosts))
 	for i, bi := range boosts {
 		if bi.Item == "" {
 			return fmt.Errorf("recipe %q boost_input[%d] item is empty", output, i)
@@ -233,6 +241,10 @@ func validateRecipeBoostInputs(output sim.ItemKind, inputs []sim.RecipeInput, bo
 		if required[bi.Item] {
 			return fmt.Errorf("recipe %q boost_input[%d] %q is already a required input", output, i, bi.Item)
 		}
+		if seen[bi.Item] {
+			return fmt.Errorf("recipe %q boost_input[%d] %q listed more than once", output, i, bi.Item)
+		}
+		seen[bi.Item] = true
 	}
 	return nil
 }

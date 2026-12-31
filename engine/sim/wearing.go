@@ -31,6 +31,9 @@ const (
 	// offers the one its ConsumeVerb names.
 	ItemActionEat   = "eat"
 	ItemActionDrink = "drink"
+	// The map of the village (LLM-1646). The client opens it by itself and asks the routes of
+	// httpapi/village_map.go, which look into his pack each time. There is nothing to do here.
+	ItemActionOpen = "open"
 )
 
 // ErrItemAction is the base of every refused item action. The wrapped message
@@ -50,7 +53,7 @@ func refuseItemAction(msg string) error { return &itemActionError{msg: msg} }
 // are the player's camp, filled by WithCamp where the objects are at hand;
 // without it no ward action is offered.
 type PackState struct {
-	Inventory         map[ItemKind]int
+	Goods             Goods
 	Wearing           []ItemKind
 	LanternLitUntil   time.Time
 	LanternCandleLeft time.Duration
@@ -60,12 +63,12 @@ type PackState struct {
 
 // PackState returns the actor's pack state.
 func (a *Actor) PackState() PackState {
-	return PackState{Inventory: a.Inventory, Wearing: a.Wearing, LanternLitUntil: a.LanternLitUntil, LanternCandleLeft: a.LanternCandleLeft}
+	return PackState{Goods: a.Goods, Wearing: a.Wearing, LanternLitUntil: a.LanternLitUntil, LanternCandleLeft: a.LanternCandleLeft}
 }
 
 // PackState returns the snapshot's pack state.
 func (s *ActorSnapshot) PackState() PackState {
-	return PackState{Inventory: s.Inventory, Wearing: s.Wearing, LanternLitUntil: s.LanternLitUntil, LanternCandleLeft: s.LanternCandleLeft}
+	return PackState{Goods: s.Goods, Wearing: s.Wearing, LanternLitUntil: s.LanternLitUntil, LanternCandleLeft: s.LanternCandleLeft}
 }
 
 // ItemActions lists the actions open on one pack row: the good's catalog
@@ -94,9 +97,12 @@ func ItemActions(def *ItemKindDef, st PackState, now time.Time) []string {
 	if isLantern(def) {
 		if st.LanternLitUntil.After(now) {
 			actions = append(actions, ItemActionPutOut)
-		} else if st.LanternCandleLeft > 0 || st.Inventory[TallowCandleKind] > 0 {
+		} else if st.LanternCandleLeft > 0 || st.Goods.Count(TallowCandleKind) > 0 {
 			actions = append(actions, ItemActionLight)
 		}
+	}
+	if def.IsOurMap() { // that of another village cannot be opened here
+		actions = append(actions, ItemActionOpen)
 	}
 	if act := wardAction(def, st); act != "" {
 		actions = append(actions, act)
@@ -175,13 +181,15 @@ func UseItem(actorID ActorID, kind ItemKind, action string, now time.Time) Comma
 				return nil, err
 			}
 			def := w.ItemKinds[kind]
-			if a.Inventory[kind] <= 0 || def == nil {
+			if a.Goods.Count(kind) <= 0 || def == nil {
 				return nil, refuseItemAction("You are not carrying that.")
 			}
 			if !slices.Contains(ItemActions(def, a.PackState().WithCamp(w.VillageObjects, a.ID), now), action) {
 				return nil, refuseItemAction("You cannot do that with it.")
 			}
 			switch action {
+			case ItemActionOpen:
+				return nil, nil
 			case ItemActionHang, ItemActionBury:
 				return nil, placeWard(w, a, kind, now)
 			case ItemActionEat, ItemActionDrink:
@@ -212,7 +220,7 @@ func dropUnheldWearing(a *Actor) {
 	if len(a.Wearing) == 0 {
 		return
 	}
-	a.Wearing = slices.DeleteFunc(a.Wearing, func(k ItemKind) bool { return a.Inventory[k] <= 0 })
+	a.Wearing = slices.DeleteFunc(a.Wearing, func(k ItemKind) bool { return a.Goods.Count(k) <= 0 })
 	if len(a.Wearing) == 0 {
 		a.Wearing = nil
 	}

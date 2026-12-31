@@ -46,7 +46,7 @@ var spareStockNow = time.Date(2026, 12, 18, 15, 44, 0, 0, time.UTC)
 func farmOwnerAtSmith(shovels int) (*sim.Snapshot, sim.ActorID) {
 	snap, elizabeth, _ := farmOwnerOwesUpkeepSellerLowStock()
 	snap.PublishedAt = spareStockNow
-	snap.Actors["ezekiel"].Inventory[sim.ShovelItemKind] = shovels
+	snap.Actors["ezekiel"].Goods.Set(sim.ShovelItemKind, shovels)
 	snap.Huddles = map[sim.HuddleID]*sim.Huddle{"smith_huddle": {ID: "smith_huddle", Members: map[sim.ActorID]struct{}{elizabeth: {}, "ezekiel": {}}}}
 	snap.ItemKinds = map[sim.ItemKind]*sim.ItemKindDef{
 		"shovel": {Name: "shovel", DisplayLabel: "Shovel", DisplayLabelSingular: "shovel", DisplayLabelPlural: "shovels", Category: sim.ItemCategory("tool")},
@@ -84,14 +84,14 @@ func shopkeeperAtIronmaster(held, owed int) (*sim.Snapshot, sim.ActorID, []sim.W
 			josiah: {
 				Kind: sim.KindNPCStateful, DisplayName: "Josiah Thorne", Role: "shopkeeper", State: sim.StateIdle, Coins: 120,
 				WorkStructureID: "general_store", InsideStructureID: "bloomery", CurrentHuddleID: "h",
-				Needs: map[sim.NeedKey]int{}, Inventory: map[sim.ItemKind]int{},
+				Needs:         map[sim.NeedKey]int{},
 				RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "iron", Source: sim.RestockSourceBuy, Max: 20}}},
 				Acquaintances: map[string]sim.Acquaintance{"Malcolm Reid": {}},
 			},
 			malcolm: {
 				Kind: sim.KindNPCStateful, DisplayName: "Malcolm Reid", Role: "ironmaster", State: sim.StateIdle,
 				WorkStructureID: "bloomery", InsideStructureID: "bloomery", CurrentHuddleID: "h",
-				Needs: map[sim.NeedKey]int{}, Inventory: map[sim.ItemKind]int{"iron": held},
+				Needs: map[sim.NeedKey]int{}, Goods: sim.GoodsOf(map[sim.ItemKind]int{"iron": held}),
 				RestockPolicy: producePolicy("iron", 10),
 				Acquaintances: map[string]sim.Acquaintance{"Josiah Thorne": {}},
 			},
@@ -194,7 +194,7 @@ func TestCoPresentBuy_NoneToSpareHoldsOff(t *testing.T) {
 		oweShovels(snap, "moses", 1)
 		buyer := snap.Actors[elizabeth]
 		buyer.Coins = 0
-		buyer.Inventory["shovel"] = 0
+		buyer.Goods.Set("shovel", 0)
 		if _, block := classifyCoPresentBuy(snap, elizabeth, buyer, "ezekiel", "shovel"); block != copresentBuyBlockedCoin {
 			t.Errorf("block = %v, want the coin hold-off: an order is paid in coin", block)
 		}
@@ -203,7 +203,7 @@ func TestCoPresentBuy_NoneToSpareHoldsOff(t *testing.T) {
 		snap, elizabeth, _ := farmOwnerStandoffDeclinedShovels()
 		withRecipe, _ := farmOwnerAtSmith(1)
 		snap.Recipes, snap.ItemKinds = withRecipe.Recipes, withRecipe.ItemKinds
-		snap.Actors["ezekiel"].Inventory["shovel"] = 1
+		snap.Actors["ezekiel"].Goods.Set("shovel", 1)
 		oweShovels(snap, "moses", 1)
 		if _, block := classifyCoPresentBuy(snap, elizabeth, snap.Actors[elizabeth], "ezekiel", "shovel"); block != copresentBuyBlockedTerms {
 			t.Errorf("block = %v, want the terms hold-off", block)
@@ -282,8 +282,8 @@ func TestHungerLines_SpareStock(t *testing.T) {
 			snap := &sim.Snapshot{
 				PublishedAt: spareStockNow,
 				Actors: map[sim.ActorID]*sim.ActorSnapshot{
-					"john":  {Kind: sim.KindNPCStateful, DisplayName: "John Ellis", WorkStructureID: "tavern", CurrentHuddleID: "h", Inventory: map[sim.ItemKind]int{"carrots": tc.held}},
-					"lewis": {Kind: sim.KindNPCStateful, DisplayName: "Lewis Walker", CurrentHuddleID: "h", Coins: 20, Inventory: map[sim.ItemKind]int{}},
+					"john":  {Kind: sim.KindNPCStateful, DisplayName: "John Ellis", WorkStructureID: "tavern", CurrentHuddleID: "h", Goods: sim.GoodsOf(map[sim.ItemKind]int{"carrots": tc.held})},
+					"lewis": {Kind: sim.KindNPCStateful, DisplayName: "Lewis Walker", CurrentHuddleID: "h", Coins: 20},
 				},
 				Huddles:    map[sim.HuddleID]*sim.Huddle{"h": {ID: "h", Members: map[sim.ActorID]struct{}{"john": {}, "lewis": {}}}},
 				Structures: map[sim.StructureID]*sim.Structure{"tavern": plainStructure("tavern", "Tavern")},
@@ -334,7 +334,7 @@ func TestWarmGarmentVendors_SpareStock(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			catalog := warmVendorCatalog()
 			catalog["coat"].WearMinutes = 600
-			keeper := &sim.ActorSnapshot{Kind: sim.KindNPCStateful, WorkStructureID: "shop", Inventory: map[sim.ItemKind]int{"coat": tc.held}}
+			keeper := &sim.ActorSnapshot{Kind: sim.KindNPCStateful, WorkStructureID: "shop", Goods: sim.GoodsOf(map[sim.ItemKind]int{"coat": tc.held})}
 			if tc.stock {
 				keeper.VisitorState = &sim.VisitorState{Trade: &sim.TradeErrand{}}
 			}

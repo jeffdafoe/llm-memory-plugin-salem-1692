@@ -24,7 +24,7 @@ func init() {
 func smithOwesShovelsHandAsksForOne() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, smithID, warrants := smithAndElizabethShovels(false, true)
 	smith := snap.Actors[smithID]
-	smith.Inventory["shovel"] = 3
+	smith.Goods.Set("shovel", 3)
 	const lewisID = sim.ActorID("lewis")
 	snap.Actors[lewisID] = &sim.ActorSnapshot{
 		Kind:              sim.KindNPCShared,

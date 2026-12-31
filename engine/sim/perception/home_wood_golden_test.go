@@ -12,8 +12,8 @@ import (
 // town's woodpile.
 
 const (
-	woodDay    = 9 * 60 * 100 // a day of winter fire
-	woodBundle = 360 * 100
+	woodDay    = sim.DefaultHomeFireHoursPerDay * 60 * 100 // a day of winter fire
+	woodBundle = sim.DefaultHomeWoodMinutesPerBundle * 100
 )
 
 // scottsWithWood is the Scotts' house on January 13, 78 days before the spring, with so many
@@ -24,11 +24,11 @@ func scottsWithWood(reads sim.ActorID, minute, days int, change func(*sim.Snapsh
 	at := func(x, y int) sim.WorldPos { return sim.WorldPos{X: float64(x*32 + 16), Y: float64(y*32 + 16)} }
 	person := func(name string, coins int) *sim.ActorSnapshot {
 		return &sim.ActorSnapshot{Kind: sim.KindNPCShared, DisplayName: name, State: sim.StateIdle, Pos: at(30, -69).Tile(), HomeStructureID: "scott_house",
-			InsideStructureID: "scott_house", Coins: coins, Needs: map[sim.NeedKey]int{}, Inventory: map[sim.ItemKind]int{}}
+			InsideStructureID: "scott_house", Coins: coins, Needs: map[sim.NeedKey]int{}}
 	}
 	jotham := person("Jotham Garrick", 40)
 	jotham.HomeStructureID, jotham.InsideStructureID, jotham.WorkStructureID, jotham.Pos = "garrick_house", "sawmill", "sawmill", at(-27, -16).Tile()
-	jotham.ScheduleStartMin, jotham.ScheduleEndMin, jotham.Inventory = &millStart, &millEnd, map[sim.ItemKind]int{"firewood": 40}
+	jotham.ScheduleStartMin, jotham.ScheduleEndMin, jotham.Goods = &millStart, &millEnd, sim.GoodsOf(map[sim.ItemKind]int{"firewood": 40})
 	jotham.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "firewood", Source: sim.RestockSourceProduce, Max: 42}}}
 	phase := sim.PhaseDay
 	if minute >= 19*60 || minute < 7*60 {
@@ -163,8 +163,8 @@ func TestHomeWood_LayingIn(t *testing.T) {
 		change      func(*sim.Snapshot, *sim.ActorSnapshot)
 		says, never []string
 	}{
-		{"nine bundles behind", "joseph", 84, layingIn(time.October, 90, nil), nil, []string{"## The wood at home"}},
-		{"ten", "joseph", 83, layingIn(time.October, 90, nil), []string{"The nights are drawing in", "(destination: sawmill)", "comes to your house by the ox cart"}, nil},
+		{"eight bundles behind", "joseph", 86, layingIn(time.October, 90, nil), nil, []string{"## The wood at home"}},
+		{"ten", "joseph", 85, layingIn(time.October, 90, nil), []string{"The nights are drawing in", "(destination: sawmill)", "comes to your house by the ox cart"}, nil},
 		{"his wife", "constance", 30, layingIn(time.October, 90, nil), nil, []string{"## The wood at home"}},
 		{"one is on its way", "joseph", 83, layingIn(time.October, 90, loadForTheHouse), nil, []string{"buy from", "ox cart; less"}},
 		{"he has paid for one, and now she has the most coin", "constance", 30, layingIn(time.October, 90, func(s *sim.Snapshot, a *sim.ActorSnapshot) {

@@ -26,7 +26,7 @@ import (
 //   - the down twice, an operator's unlink, then the up again, restore the
 //     trade and the link with no second purse or kit.
 func TestSmeltingMigration_Integration(t *testing.T) {
-	f := newFixture(t)
+	f := beforeThings(t, newFixture(t))
 	ctx := context.Background()
 	dir, err := findMigrationsDir()
 	if err != nil {

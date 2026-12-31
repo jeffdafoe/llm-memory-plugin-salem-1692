@@ -171,7 +171,7 @@ func TestLotSetsAsideCoveredOffer_FullSequence(t *testing.T) {
 	}
 	state, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		return []int{world.Actors["john"].Coins, world.Actors["hannah"].Coins,
-			world.Actors["hannah"].Inventory["fried_meat"], world.Actors["hannah"].Inventory["water"]}, nil
+			world.Actors["hannah"].Goods.Count("fried_meat"), world.Actors["hannah"].Goods.Count("water")}, nil
 	}})
 	if err != nil {
 		t.Fatalf("read: %v", err)

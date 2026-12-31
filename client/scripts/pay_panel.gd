@@ -102,6 +102,7 @@ var catalog_dispo: Dictionary = {}   # lowercase item name -> choice | eat_here 
 var catalog_one: Dictionary = {}     # lowercase item name -> "bag of flour"
 var catalog_many: Dictionary = {}    # lowercase item name -> "bags of flour"
 var _catalog_requested := false
+var _asked_names: Dictionary = {}    # goods for which the catalog was asked for again
 
 ## Have it here (true) or take it home. One choice for both pages; kept for
 ## the session. Have-it-here is the default (LLM-415).
@@ -217,6 +218,7 @@ func _show_box() -> void:
     _open_gen += 1
     _keyboard_covers = 0.0
     _layout()
+    _asked_names.clear()
     _ensure_catalog()
     _set_status("")
     _show_page(Page.OFFERS)
@@ -351,6 +353,7 @@ func _sync_counters(listed: Variant) -> void:
 
 ## The catalog label for an item name, else the name itself.
 func item_label(item_name: String) -> String:
+    _ask_for_name_of(item_name)
     return str(catalog_labels.get(item_name.to_lower(), item_name))
 
 
@@ -1333,6 +1336,17 @@ func _ensure_catalog() -> void:
     _catalog_requested = _send("items")
 
 
+## A good that is not in the catalog has come since: somebody has brought it from another
+## village (LLM-1683). So the catalog is asked for again, once for each such good while the box
+## is open.
+func _ask_for_name_of(item: String) -> void:
+    var n := item.to_lower()
+    if n == "" or catalog_labels.is_empty() or catalog_labels.has(n) or _asked_names.has(n):
+        return
+    if _send("items"): # not while another answer is on its way
+        _asked_names[n] = true
+
+
 ## The body as JSON, or null. A JSON instance parses quietly; the static
 ## JSON.parse_string logs an engine error for an empty or broken body.
 static func _parse(body: PackedByteArray) -> Variant:
@@ -1984,6 +1998,7 @@ static func _coins(n: int) -> String:
 ## "1 bag of flour", "2 bags of flour", with the catalog's own words. Without them
 ## (an older server) "2× Flour".
 func goods_count(item: String, n: int) -> String:
+    _ask_for_name_of(item)
     var noun := str((catalog_one if n == 1 else catalog_many).get(item.to_lower(), ""))
     return "%d %s" % [n, noun] if noun != "" else _qty_phrase(item_label(item), n)
 

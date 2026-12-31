@@ -286,7 +286,7 @@ type DeliverOrderResult struct {
 //     Delivered/Expired).
 //  4. Live TTL: if at >= Order.ExpiresAt, flip Ready→Expired in-band
 //     and reject. Mirrors PayLedger's accept_pay TTL gate (PR S4).
-//  5. Seller stock: seller.Inventory[Item] >= Qty * len(ConsumerIDs).
+//  5. Seller stock: seller.Goods.Count(Item) >= Qty * len(ConsumerIDs).
 //     Units set by for another finished order do not count (LLM-1362).
 //     Should otherwise hold since accept reserved goods by NOT moving
 //     them; defensive against the seller having consumed/transferred
@@ -415,16 +415,16 @@ func DeliverOrder(sellerID ActorID, orderID OrderID, at time.Time) Command {
 			}
 			if !itemHasCapability(w, o.Item, "service") {
 				requiredQty := o.Qty * len(o.ConsumerIDs)
-				if seller.Inventory[o.Item] < requiredQty {
+				if seller.Goods.Count(o.Item) < requiredQty {
 					return nil, fmt.Errorf("deliver_order: seller %q has %s, need %d for order %d",
-						sellerID, countGood(w.ItemKinds, o.Item, seller.Inventory[o.Item]), requiredQty, orderID)
+						sellerID, countGood(w.ItemKinds, o.Item, seller.Goods.Count(o.Item)), requiredQty, orderID)
 				}
 				// LLM-1362: goods set by for another buyer's finished order are not
 				// this one's to take; that buyer may be on the way for them.
-				if free := StockFreeForOrder(w.Orders, o, seller.Inventory[o.Item]); free < requiredQty {
+				if free := StockFreeForOrder(w.Orders, o, seller.Goods.Count(o.Item)); free < requiredQty {
 					return nil, ModelFacingError{Msg: fmt.Sprintf(
 						"deliver_order: the %s you hold are set by for orders that are already finished — order %d still has to be made.",
-						w.ItemKinds[o.Item].CountNoun(seller.Inventory[o.Item]), orderID)}
+						w.ItemKinds[o.Item].CountNoun(seller.Goods.Count(o.Item)), orderID)}
 				}
 			}
 
@@ -675,10 +675,7 @@ func transferOrderGoods(w *World, o *Order, seller *Actor, consumers []*Actor, a
 			// touched nothing can never charge thread.
 			return fmt.Errorf("order %d: %s has nothing worn to mend", o.ID, buyerActor.DisplayName)
 		}
-		seller.Inventory[MendThreadKind] -= MendThreadPerMend
-		if seller.Inventory[MendThreadKind] <= 0 {
-			seller.removeStock(MendThreadKind)
-		}
+		seller.Goods.Spend(MendThreadKind, MendThreadPerMend)
 		return nil
 	}
 	// The wright's services (LLM-1092) are never handed over here: they are
@@ -714,14 +711,14 @@ func transferOrderGoods(w *World, o *Order, seller *Actor, consumers []*Actor, a
 		if o.Qty > math.MaxInt/n {
 			return fmt.Errorf("order %d: aggregate quantity overflows int (qty=%d consumers=%d)", o.ID, o.Qty, n)
 		}
-		if required := o.Qty * n; seller.Inventory[o.Item] < required {
+		if required := o.Qty * n; seller.Goods.Count(o.Item) < required {
 			return fmt.Errorf("order %d: insufficient stock for %d consumers (have %d, need %d)",
-				o.ID, n, seller.Inventory[o.Item], required)
+				o.ID, n, seller.Goods.Count(o.Item), required)
 		}
 	}
-	take := (*Actor).takeStock
+	take := (*Goods).Take
 	if o.CreatedAt.Before(at) {
-		take = (*Actor).takeNewStock // handed over later than it was bought: made to order
+		take = (*Goods).TakeNew // handed over later than it was bought: made to order
 	}
 	for _, consumer := range consumers {
 		if err := transferUnits(seller, consumer, o.Item, o.Qty, take, purchaseTime(consumer, o.BuyerID, o.CreatedAt)); err != nil {

@@ -62,11 +62,11 @@ func TestWageDebt_LineAndToolAgree(t *testing.T) {
 		{"no coins", func(snap *sim.Snapshot) { owe(snap, 6, 0) }, false},
 		{"owes goods that he has", func(snap *sim.Snapshot) {
 			owe(snap, 0, 0, sim.ItemKindQty{Kind: "cheese", Qty: 2})
-			snap.Actors[leftShopJosiah].Inventory = map[sim.ItemKind]int{"cheese": 1}
+			snap.Actors[leftShopJosiah].Goods = sim.GoodsOf(map[sim.ItemKind]int{"cheese": 1})
 		}, true},
 		{"owes goods, has coins only", func(snap *sim.Snapshot) {
 			owe(snap, 0, 30, sim.ItemKindQty{Kind: "cheese", Qty: 2})
-			snap.Actors[leftShopJosiah].Inventory = nil
+			snap.Actors[leftShopJosiah].Goods = sim.Goods{}
 		}, false},
 		{"worker in another conversation", func(snap *sim.Snapshot) { owe(snap, 6, 30); snap.Actors[leftShopLewis].CurrentHuddleID = "h9" }, false},
 		{"walking", func(snap *sim.Snapshot) { owe(snap, 6, 30); snap.Actors[leftShopJosiah].MoveDestKind = "structure" }, false},

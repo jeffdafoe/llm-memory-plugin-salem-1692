@@ -69,7 +69,7 @@ func buildIntegrationWorld(t *testing.T) (*sim.World, func()) {
 		"bob": {
 			ID: "bob", DisplayName: "Bob", Kind: sim.KindNPCShared,
 			State:           sim.StateIdle,
-			Inventory:       map[sim.ItemKind]int{"bread": 5},
+			Goods:           sim.GoodsOf(map[sim.ItemKind]int{"bread": 5}),
 			CurrentHuddleID: "h1",
 			RecentActions:   sim.NewRingBuffer[sim.Action](4),
 		},
@@ -160,8 +160,8 @@ func TestIntegration_SlowPathAcceptedHappyPath(t *testing.T) {
 	// bob's bread drops 5→4 and alice receives 1.
 	var aliceStew, bobStew int
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		aliceStew = world.Actors["alice"].Inventory["bread"]
-		bobStew = world.Actors["bob"].Inventory["bread"]
+		aliceStew = world.Actors["alice"].Goods.Count("bread")
+		bobStew = world.Actors["bob"].Goods.Count("bread")
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("read inventory: %v", err)

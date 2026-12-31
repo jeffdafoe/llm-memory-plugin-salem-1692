@@ -154,8 +154,8 @@ func balanceDue(snap *sim.Snapshot) { snap.Orders[shovelOrderID].Deposit = 4 }
 // handedOver is the state after the messenger has put the shovel in her hands.
 func handedOver(snap *sim.Snapshot) {
 	snap.Orders[shovelOrderID].State = sim.OrderStateDelivered
-	snap.Actors[shovelMaker].Inventory = map[sim.ItemKind]int{}
-	snap.Actors[shovelBuyer].Inventory = map[sim.ItemKind]int{"shovel": 1}
+	snap.Actors[shovelMaker].Goods = sim.Goods{}
+	snap.Actors[shovelBuyer].Goods = sim.GoodsOf(map[sim.ItemKind]int{"shovel": 1})
 }
 
 func broughtNotice(role string, at time.Time) []sim.ChangeNotice {
@@ -213,7 +213,7 @@ func finishedShovelSnap(changes ...func(*sim.Snapshot)) *sim.Snapshot {
 				Kind: sim.KindNPCShared, DisplayName: "Ezekiel Crane", Role: "blacksmith", State: sim.StateIdle,
 				Pos: smithyPos.Tile(), WorkStructureID: shovelSmithy, InsideStructureID: shovelSmithy,
 				ScheduleStartMin: &smithOpens, ScheduleEndMin: &smithShuts,
-				Coins: 9, Needs: map[sim.NeedKey]int{}, Inventory: map[sim.ItemKind]int{"shovel": 1},
+				Coins: 9, Needs: map[sim.NeedKey]int{}, Goods: sim.GoodsOf(map[sim.ItemKind]int{"shovel": 1}),
 				RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "shovel", Source: sim.RestockSourceProduce, Max: 3}}},
 				Acquaintances: map[string]sim.Acquaintance{"Elizabeth Ellis": {}},
 			},
@@ -221,7 +221,7 @@ func finishedShovelSnap(changes ...func(*sim.Snapshot)) *sim.Snapshot {
 				Kind: sim.KindNPCShared, DisplayName: "Elizabeth Ellis", Role: "dairykeeper", State: sim.StateIdle,
 				Pos: farmPos.Tile(), WorkStructureID: shovelFarm, InsideStructureID: shovelFarm,
 				ScheduleStartMin: &farmOpens, ScheduleEndMin: &farmShuts,
-				Coins: 20, Needs: map[sim.NeedKey]int{}, Inventory: map[sim.ItemKind]int{},
+				Coins: 20, Needs: map[sim.NeedKey]int{},
 				Acquaintances: map[string]sim.Acquaintance{"Ezekiel Crane": {}},
 			},
 		},

@@ -11,7 +11,7 @@ import (
 // carry `ward` and have their recipes; the up reruns as a no-op, and the down
 // then the up come back to the same catalog.
 func TestWardsMigration_Integration(t *testing.T) {
-	f := newFixture(t)
+	f := beforeThings(t, newFixture(t))
 	ctx := context.Background()
 	dir, err := findMigrationsDir()
 	if err != nil {
@@ -70,7 +70,7 @@ func TestWardsMigration_Integration(t *testing.T) {
 // distributor gets the witch bottle line and two bottles; a rerun after the
 // bottles sold out (their row gone) adds no line and no bottles.
 func TestWardsMigration_ShelfOnlyWithTheLine(t *testing.T) {
-	f := newFixture(t)
+	f := beforeThings(t, newFixture(t))
 	ctx := context.Background()
 	dir, err := findMigrationsDir()
 	if err != nil {

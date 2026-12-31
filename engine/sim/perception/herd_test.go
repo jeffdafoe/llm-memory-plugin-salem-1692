@@ -57,7 +57,7 @@ func TestHerdCue(t *testing.T) {
 	})
 	t.Run("plenty of milk on hand is silence", func(t *testing.T) {
 		snap, id, w := dairyScenario(false)
-		snap.Actors[id].Inventory["milk"] = 20
+		snap.Actors[id].Goods.Set("milk", 20)
 		out := combinedPrompt(Render(Build(snap, id, w), DefaultRenderConfig()))
 		if strings.Contains(out, "## Your cows") {
 			t.Fatal("herd cue rendered with milk well stocked")

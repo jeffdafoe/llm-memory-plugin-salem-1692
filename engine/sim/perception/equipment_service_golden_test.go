@@ -170,10 +170,9 @@ func equipmentScenarioBase(millUse, lewisStones int, huddle sim.HuddleID) (*sim.
 		CurrentHuddleID: huddle,
 		Coins:           24,
 		Needs:           map[sim.NeedKey]int{},
-		Inventory:       map[sim.ItemKind]int{},
 	}
 	if lewisStones > 0 {
-		lewis.Inventory[sim.WhetstoneKind] = lewisStones
+		lewis.Goods.Set(sim.WhetstoneKind, lewisStones)
 	}
 	actors := map[sim.ActorID]*sim.ActorSnapshot{"joseph": joseph, "lewis": lewis}
 	snap := &sim.Snapshot{
@@ -278,7 +277,7 @@ func addStoneSmith(snap *sim.Snapshot, stones int) {
 		InsideStructureID: "smithy",
 		Coins:             40,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{sim.WhetstoneKind: stones},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{sim.WhetstoneKind: stones}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: sim.WhetstoneKind, Source: sim.RestockSourceProduce, Max: 4},
 		}},
@@ -314,7 +313,7 @@ func wrightNoStoneWornWorkshopScenario() (*sim.Snapshot, sim.ActorID, []sim.Warr
 	snap.StallDegradedProducePct = 50
 	snap.StallNailsPerRepair = 5
 	snap.VillageObjects["workshop"].Wear = 300
-	snap.Actors[actorID].Inventory["nail"] = 6
+	snap.Actors[actorID].Goods.Set("nail", 6)
 	return snap, actorID, warrants
 }
 
@@ -393,7 +392,7 @@ func wrightNoStoneSmithCopresentWornScenario() (*sim.Snapshot, sim.ActorID, []si
 	snap.StallDegradedProducePct = 50
 	snap.StallNailsPerRepair = 5
 	snap.VillageObjects["workshop"].Wear = 300
-	snap.Actors[actorID].Inventory["nail"] = 6
+	snap.Actors[actorID].Goods.Set("nail", 6)
 	return snap, actorID, warrants
 }
 

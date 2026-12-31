@@ -241,7 +241,7 @@ func makeableProduceCount(w *World, entries []RestockEntry) int {
 // start-time consumption uses, keeping the cue and the tool in lockstep on
 // "can this be made right now" — the inputs axis makeableRecipe deliberately
 // omits (LLM-257).
-func HasProduceInputs(recipe *ItemRecipe, inventory map[ItemKind]int) bool {
+func HasProduceInputs(recipe *ItemRecipe, stock Stock) bool {
 	if recipe == nil {
 		return false
 	}
@@ -249,7 +249,7 @@ func HasProduceInputs(recipe *ItemRecipe, inventory map[ItemKind]int) bool {
 		if in.Qty <= 0 {
 			continue
 		}
-		if inventory[in.Item] < in.Qty {
+		if stock.Count(in.Item) < in.Qty {
 			return false
 		}
 	}
@@ -274,7 +274,7 @@ func craftableNow(w *World, a *Actor, entry RestockEntry) bool {
 	if !batchFitsCap(productionCapStock(w, a, entry.Item), entry.Cap(), recipeBatchQty(w.Recipes[entry.Item])) {
 		return false
 	}
-	return HasProduceInputs(w.Recipes[entry.Item], a.Inventory)
+	return HasProduceInputs(w.Recipes[entry.Item], a.Goods)
 }
 
 // productionCapStock is the stock of item that counts against a's carry cap
@@ -523,7 +523,7 @@ func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *Productio
 			if bi.Qty <= 0 || bi.BonusQty <= 0 {
 				continue
 			}
-			if actor.Inventory[bi.Item] < bi.Qty {
+			if actor.Goods.Count(bi.Item) < bi.Qty {
 				continue
 			}
 			bonus := bi.BonusQty
@@ -535,10 +535,7 @@ func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *Productio
 			if bonus <= 0 {
 				continue
 			}
-			actor.Inventory[bi.Item] -= bi.Qty
-			if actor.Inventory[bi.Item] <= 0 {
-				actor.removeStock(bi.Item)
-			}
+			actor.Goods.Spend(bi.Item, bi.Qty)
 			total += bonus
 			boosters = append(boosters, ItemKindQty{Kind: bi.Item, Qty: bi.Qty})
 			bonuses = append(bonuses, BatchBonus{Item: bi.Item, Qty: bonus})
@@ -565,7 +562,7 @@ func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *Productio
 			bonuses = append(bonuses, BatchBonus{State: bs.State, Qty: bonus})
 		}
 	}
-	actor.putStock(act.Item, total, nil)
+	actor.Goods.Add(act.Item, total)
 	actor.ProductionActivity = nil
 	actor.ProductionNagAt = now
 	recordRecentProduce(actor, act.Item, total, now)
@@ -588,7 +585,7 @@ func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *Productio
 	return produceChange{
 		Item:   act.Item,
 		Added:  total,
-		NewQty: actor.Inventory[act.Item],
+		NewQty: actor.Goods.Count(act.Item),
 	}
 }
 

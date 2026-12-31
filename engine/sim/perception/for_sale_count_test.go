@@ -33,7 +33,7 @@ func init() {
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 				snap, smith := readySmith()
 				smith.BusinessownerState = &sim.BusinessownerState{}
-				smith.Inventory["shovel"] = 1
+				smith.Goods.Set("shovel", 1)
 				readyOrder(snap, 11, "shovel", 2)
 				return snap, "ezekiel", nil
 			},
@@ -46,7 +46,7 @@ func init() {
 func keeperWithBread(held, owed int) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, john, warrants := keeperWithPotOn(0)
 	snap.Actors[john].ProductionItem = ""
-	snap.Actors[john].Inventory["bread"] = held
+	snap.Actors[john].Goods.Set("bread", held)
 	snap.ItemKinds["bread"] = &sim.ItemKindDef{
 		Name: "bread", DisplayLabel: "Bread", DisplayLabelSingular: "loaf of bread", DisplayLabelPlural: "loaves of bread",
 		Category: sim.ItemCategoryFood, Capabilities: []string{"portable"},
@@ -94,7 +94,7 @@ func TestForSaleCount_Rows(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			snap, john, warrants := keeperWithBread(0, 0)
-			snap.Actors[john].Inventory[tc.item] = tc.held
+			snap.Actors[john].Goods.Set(tc.item, tc.held)
 			oweHannah(snap, tc.item, tc.owed)
 			out := combinedPrompt(Render(Build(snap, john, warrants), DefaultRenderConfig()))
 			want := "Ale (19 on hand)" // always there, so the list always renders
@@ -151,7 +151,8 @@ func TestForSaleCount_MadeToOrder(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			snap, smith := readySmith()
 			smith.BusinessownerState = &sim.BusinessownerState{}
-			smith.Inventory["shovel"], smith.Inventory["water"] = tc.held, tc.water
+			smith.Goods.Set("shovel", tc.held)
+			smith.Goods.Set("water", tc.water)
 			if tc.owed > 0 {
 				readyOrder(snap, 11, "shovel", tc.owed)
 			}
@@ -188,13 +189,13 @@ func TestGoldensForSaleWithinWhatSellAccepts(t *testing.T) {
 			lists++
 			a := snap.Actors[id]
 			claims := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, id, a))
-			for kind, held := range a.Inventory {
+			for kind, held := range a.Goods.Kinds() {
 				if held <= 0 {
 					continue
 				}
 				label := itemDisplayLabel(snap, kind)
 				_, after, listed := strings.Cut(", "+m[1], ", "+label+" (")
-				spare := sim.SpareQty(a.Inventory, claims, kind)
+				spare := sim.SpareQty(a.Goods, claims, kind)
 				n := 0
 				if c := counted.FindStringSubmatch(after); listed && c != nil {
 					n, _ = strconv.Atoi(c[1])
@@ -227,7 +228,7 @@ func TestStayOpenReason_CustomerWithNothingToSpare(t *testing.T) {
 		snap.LocalMinuteOfDay = intPtr(4 * 60) // he closed at 3
 		snap.ItemKinds["bread"].WearMinutes = 600
 		a := snap.Actors[john]
-		a.Inventory = map[sim.ItemKind]int{"bread": bread}
+		a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"bread": bread})
 		a.RestockPolicy, a.HomeStructureID = nil, "home"
 		p := Build(snap, john, warrants)
 		if (p.OfferableCustomers == nil) != (bread == 1) {

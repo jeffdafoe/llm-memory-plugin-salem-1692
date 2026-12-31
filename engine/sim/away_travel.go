@@ -44,7 +44,7 @@ type AwayPerson struct {
 	HomeStructureID StructureID
 	RoomAccess      map[RoomAccessKey]*RoomAccess // the rooms that stay his
 	Coins           int                           // the purse he took
-	Pack            []AwayGoods                   // the goods he took
+	Pack            Goods                         // the goods he took
 	Guest           *GuestMark                    // where he is from, for a guest who has gone home or is held
 	Trip            *Trip                         // which journey of our own person, and where to. nil without another village
 	Settled         bool                          // the home of a guest who has gone knows it
@@ -138,8 +138,8 @@ func SendAway(id ActorID, coins int, goods []ActorInventoryRow, now time.Time) C
 			if take[kind] != 0 || row.Quantity <= 0 {
 				return nil, ErrInvalidInventory
 			}
-			if row.Quantity > a.Inventory[kind] {
-				return nil, fmt.Errorf("%w: %d %s of %d", ErrHoldingsUnderflow, row.Quantity, kind, a.Inventory[kind])
+			if row.Quantity > a.Goods.Count(kind) {
+				return nil, fmt.Errorf("%w: %d %s of %d", ErrHoldingsUnderflow, row.Quantity, kind, a.Goods.Count(kind))
 			}
 			take[kind] = row.Quantity
 		}
@@ -196,11 +196,8 @@ func packUp(a *Actor, coins int, take map[ItemKind]int, now time.Time) *AwayReco
 	r := &AwayRecord{Status: AwayTraveling, Since: now, Coins: coins}
 	a.Coins -= coins
 	for kind, qty := range take {
-		bought := a.BoughtFrom[kind] // before takeStock, which forgets it with the last one
-		r.Pack = append(r.Pack, AwayGoods{Kind: kind, Qty: qty, Worn: a.takeStock(kind, qty), Bought: bought})
+		a.Goods.PackInto(&r.Pack, kind, qty)
 	}
-	// The order of a Go map is random. By kind, as the database gives them back.
-	slices.SortFunc(r.Pack, func(x, y AwayGoods) int { return cmp.Compare(x.Kind, y.Kind) })
 	return r
 }
 
@@ -238,8 +235,8 @@ func BringBack(id ActorID, now time.Time) Command {
 		if a.Coins > math.MaxInt32-a.Away.Coins {
 			return nil, ErrHoldingsOverflow
 		}
-		for _, g := range a.Away.Pack {
-			if a.Inventory[g.Kind] > math.MaxInt16-g.Qty {
+		for kind, qty := range a.Away.Pack.Kinds() {
+			if a.Goods.Count(kind) > maxOfKind-qty {
 				return nil, ErrHoldingsOverflow
 			}
 		}
@@ -250,13 +247,11 @@ func BringBack(id ActorID, now time.Time) Command {
 
 // putBackHome puts one of our own people into the village, with this purse and pack on top of
 // what stayed at home. The caller has checked that the columns can hold it.
-func (w *World) putBackHome(a *Actor, coins int, pack []AwayGoods, villageID string, now time.Time) {
+func (w *World) putBackHome(a *Actor, coins int, pack Goods, villageID string, now time.Time) {
 	gone := now.Sub(a.Away.Since)
 	delete(w.AwayActors, a.ID)
 	a.Coins += coins
-	for _, g := range pack {
-		a.putBack(g.Kind, g.Qty, g.Worn, g.Bought)
-	}
+	a.Goods.PutAllBack(pack)
 	a.Away = nil
 
 	clearStateOfBeingHere(a) // a room that ended while he was gone has asked him for a turn
@@ -328,7 +323,7 @@ func (w *World) awayPerson(a *Actor) AwayPerson {
 		}
 	}
 	if r.Status == AwayHeld {
-		own = &Purse{Coins: a.Coins, Goods: cloneInventory(a)}
+		own = &Purse{Coins: a.Coins, Goods: a.Goods.Counts()}
 	}
 	return AwayPerson{
 		Took: took, Own: own, BackBy: backBy,

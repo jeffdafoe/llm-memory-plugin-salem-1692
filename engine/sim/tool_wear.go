@@ -17,7 +17,7 @@ package sim
 //
 // Each tool keeps its own wear. ToolWear is the one the keeper cooks on; a worn
 // spare keeps its wear in WornSpares, and the rest are fresh. The wear goes with
-// the tool when it changes hands (takeStock, putStock).
+// the tool when it changes hands (Goods.Take, Goods.Put).
 // A wear entry above the kind's current durability (an operator retuned N
 // down live) clamps at next use. Retuning durability to 0 returns the kind to
 // plain consumed-input semantics on the next execution; an existing wear
@@ -46,65 +46,34 @@ type toolWearResult struct {
 	OnHand   int  // units still in inventory after any spend (includes the in-use one)
 }
 
-// applyToolWear wears the actor's in-use unit of a durable tool kind by `uses`
-// (the recipe input's Qty — a recipe listing 2 of a tool draws 2 uses per
-// execution, so wear and the on-hand requirement stay in the same currency).
-// A missing/zero wear entry means a fresh unit is taken up at full durability
-// first (an entry above durability clamps — the live-retune case). Each time
-// wear reaches 0 the unit is spent and the next use takes up a fresh one;
-// spent units decrement inventory with the delete-on-zero invariant. The
-// caller (StartProductionCycle) has already verified inventory >= uses via
-// HasProduceInputs, which bounds the spends; durability must be > 0 (the
-// caller gates on DurableToolUses).
+// applyToolWear wears the tool of a kind that the actor has in use by `uses`: the recipe
+// input's Qty, so a recipe that lists 2 of a tool draws 2 uses per execution, and wear and the
+// on-hand requirement stay in the same currency. The caller (StartProductionCycle) has checked
+// inventory >= uses via HasProduceInputs, and that durability is above 0 (DurableToolUses).
 func applyToolWear(a *Actor, kind ItemKind, durability, uses int) toolWearResult {
-	if a.ToolWear == nil {
-		a.ToolWear = make(map[ItemKind]int)
-	}
-	wear := a.ToolWear[kind]
-	if wear < 0 || wear > durability {
-		wear = durability
-	}
-	spent := 0
-	for i := 0; i < uses; i++ {
-		if wear <= 0 {
-			wear = a.takeUpUnit(kind, a.Inventory[kind]-spent, durability)
-		}
-		wear--
-		if wear == 0 {
-			spent++
-		}
-	}
-	if spent > 0 {
-		a.Inventory[kind] -= spent
-		if a.Inventory[kind] <= 0 {
-			a.removeStock(kind)
-		}
-	}
-	if wear > 0 {
-		a.ToolWear[kind] = wear
-	} else {
-		delete(a.ToolWear, kind)
-	}
-	return toolWearResult{Item: kind, UsesLeft: wear, Spent: spent > 0, OnHand: a.Inventory[kind]}
+	left, spent := a.Goods.UseTool(kind, durability, uses)
+	return toolWearResult{Item: kind, UsesLeft: left, Spent: spent > 0, OnHand: a.Goods.Count(kind)}
 }
 
 // ToolRunwayUses is how many more USES the actor's stock of a durable tool
 // kind can back: the wear remaining on the in-use unit and on each worn spare,
 // and full durability for every other one (an entry above durability clamps,
-// matching applyToolWear). 0 when nothing is on hand. int64 so a corrupt/imported
+// matching applyToolWear). onHand is what he has of it, which can be more than what is in
+// goods: the goods on his shelf, or a sum over batches to come. 0 when it is none. int64 so a corrupt/imported
 // catalog with huge on-hand or durability values can't overflow before the
 // caller's clamp — the same posture the perception runway math takes. Shared
 // by the "## Keeping up production" cue's tool runway so perception and the
 // wear mechanics can't drift on what the stock is worth.
-func ToolRunwayUses(onHand, wearRemaining int, wornSpares []int, durability int) int64 {
+func ToolRunwayUses(goods Goods, kind ItemKind, onHand, durability int) int64 {
 	if onHand <= 0 || durability <= 0 {
 		return 0
 	}
+	inUse, spares := goods.Worn(kind)
 	uses := int64(onHand) * int64(durability)
-	if wearRemaining > 0 {
-		uses -= int64(max(durability-wearRemaining, 0))
+	if inUse > 0 {
+		uses -= int64(max(durability-inUse, 0))
 	}
-	for _, left := range wornSpares {
+	for _, left := range spares {
 		uses -= int64(max(durability-left, 0))
 	}
 	return uses

@@ -56,7 +56,6 @@ func townLaysIn(w *World, rules HomeWoodRules, most int, now time.Time) (houses 
 		return nil, 0
 	}
 	month, day := VillageMonthDay(w, now)
-	ahead := homeWoodByNow(&w.Settings, month, day) / 2 // of a poor house, that it can have from the town
 	wanted := 0
 	for _, id := range villagerHomes(w) {
 		home := w.VillageObjects[VillageObjectID(id)]
@@ -66,11 +65,12 @@ func townLaysIn(w *World, rules HomeWoodRules, most int, now time.Time) (houses 
 		}
 		if h.Thinks {
 			if h.Coins < rules.SharePurse && !h.SellsWood {
-				wanted += ahead / rules.Bundle
+				// Half of what it should have, as with the first wood (seedHomeWood).
+				wanted += homeWoodByNow(&w.Settings, homeFireHours(&w.Settings, h), month, day) / 2 / rules.Bundle
 			}
 			continue
 		}
-		n := min(rules.HouseBehind(*home.HomeWood+houseWoodOnCarts(w, id)*rules.Bundle), rules.ShareLoad, most)
+		n := min(rules.For(h).HouseBehind(*home.HomeWood+houseWoodOnCarts(w, id)*rules.Bundle), rules.ShareLoad, most)
 		if n > 0 {
 			if houses == nil {
 				houses = map[StructureID]int{}

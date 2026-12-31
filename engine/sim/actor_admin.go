@@ -536,8 +536,8 @@ func GetActorInventory(id ActorID) Command {
 			if err != nil {
 				return nil, err
 			}
-			rows := make([]ActorInventoryRow, 0, len(a.Inventory))
-			for kind, qty := range a.Inventory {
+			rows := make([]ActorInventoryRow, 0, a.Goods.Len())
+			for kind, qty := range a.Goods.Kinds() {
 				rows = append(rows, ActorInventoryRow{ItemKind: string(kind), Quantity: qty})
 			}
 			sortInventoryRows(w, rows)
@@ -580,15 +580,13 @@ func SetActorInventory(id ActorID, rows []ActorInventoryRow) Command {
 				cleaned[ItemKind(row.ItemKind)] = row.Quantity
 			}
 			// Units the new set leaves out take their wear with them (LLM-1190).
-			for kind, held := range a.Inventory {
-				if less := held - cleaned[kind]; less > 0 {
-					a.takeStock(kind, less)
+			for kind := range a.Goods.Kinds() {
+				if cleaned[kind] == 0 {
+					a.Goods.Set(kind, 0)
 				}
 			}
 			for kind, qty := range cleaned {
-				if more := qty - a.Inventory[kind]; more > 0 {
-					a.putStock(kind, more, nil)
-				}
+				a.Goods.Set(kind, qty)
 			}
 			out := make([]ActorInventoryRow, 0, len(cleaned))
 			for kind, qty := range cleaned {

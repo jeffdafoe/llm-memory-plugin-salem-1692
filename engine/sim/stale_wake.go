@@ -138,8 +138,8 @@ func actorSituationFingerprint(w *World, a *Actor, now time.Time) uint64 {
 	if a.GuestIsVillager() {
 		write(guestPaceChanges(w, a, now))
 	}
-	items := make([]string, 0, len(a.Inventory))
-	for k, v := range a.Inventory {
+	items := make([]string, 0, a.Goods.Len())
+	for k, v := range a.Goods.Kinds() {
 		items = append(items, string(k)+"="+strconv.Itoa(v))
 	}
 	sort.Strings(items)

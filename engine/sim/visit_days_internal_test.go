@@ -217,7 +217,7 @@ func TestTakeVisitDay_NamesOfOthers(t *testing.T) {
 	}
 	is, _ := GuestActorID(beverlyID, personID(3))
 	in := arrival("Beverly", "Ann Reed", personID(3), 1) // she has married again, and comes here
-	in.Mark.VillageID, in.Sprite, in.Pack = beverlyID, "man", nil
+	in.Mark.VillageID, in.Sprite, in.Pack = beverlyID, "man", Goods{}
 	if _, err := GuestArrives(in, visitNoon.Add(2*time.Hour)).Fn(w); err != nil {
 		t.Fatal(err)
 	}

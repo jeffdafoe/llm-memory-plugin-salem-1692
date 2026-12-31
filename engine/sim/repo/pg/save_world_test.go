@@ -88,6 +88,15 @@ func (s spyOrders) SaveSnapshot(_ context.Context, _ sim.Tx, _ map[sim.OrderID]*
 	return s.rec.record("Orders")
 }
 
+type spyThings struct {
+	fakeThings
+	rec *saveRecorder
+}
+
+func (s spyThings) SaveSnapshot(context.Context, sim.Tx, []sim.PlacedThing) error {
+	return s.rec.record("Things")
+}
+
 type spyEnv struct {
 	fakeEnvironment
 	rec *saveRecorder
@@ -140,6 +149,7 @@ func saveSpyRepo(rec *saveRecorder, tx *spyTx, beginErr error) sim.Repository {
 		orders:         spyOrders{rec: rec},
 		environment:    spyEnv{rec: rec},
 	}.build()
+	r.Things = spyThings{rec: rec}
 	r.Begin = func(context.Context) (sim.Tx, error) {
 		if beginErr != nil {
 			return nil, beginErr
@@ -152,9 +162,10 @@ func saveSpyRepo(rec *saveRecorder, tx *spyTx, beginErr error) sim.Repository {
 // expectedSaveOrder is the dependency order SaveWorld drives. Roots first,
 // mirroring LoadWorld's narrative — and Orders strictly before Actors,
 // which IS FK-load-bearing (room_access.granted_via_ledger_id ->
-// pay_ledger, ZBBS-HOME-451; see save_world.go).
+// pay_ledger, ZBBS-HOME-451; see save_world.go), and Things after the objects
+// and the actors, for the same reason (thing.object_id, thing.actor_id).
 var expectedSaveOrder = []string{
-	"VillageObjects", "Structures", "Huddles", "Scenes", "Orders", "Actors", "Environment",
+	"VillageObjects", "Structures", "Huddles", "Scenes", "Orders", "Actors", "Things", "Environment",
 }
 
 func sameOrder(a, b []string) bool {
@@ -171,7 +182,7 @@ func sameOrder(a, b []string) bool {
 
 // --- tests -----------------------------------------------------------------
 
-// TestSaveWorld_HappyPath — all seven aggregates checkpoint in order, the
+// TestSaveWorld_HappyPath — every aggregate checkpoints in order, the
 // Tx commits, and no rollback fires.
 func TestSaveWorld_HappyPath(t *testing.T) {
 	rec := &saveRecorder{}

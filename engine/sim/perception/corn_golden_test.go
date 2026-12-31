@@ -63,7 +63,7 @@ func atTheCrib(carried int) *sim.Snapshot {
 	snap := cornSnapshot(400)
 	moses := snap.Actors[cornFarmerID]
 	moses.InsideStructureID, moses.Pos = "", sim.TilePos{X: 20, Y: 21}
-	moses.Inventory["corn"] = carried
+	moses.Goods.Set("corn", carried)
 	snap.VillageObjects[cornCribID].AssetID = "crib"
 	snap.Assets = map[sim.AssetID]*sim.Asset{"crib": {ID: "crib", Name: "Corn Crib"}}
 	return snap
@@ -86,7 +86,7 @@ func cornSnapshot(stock int) *sim.Snapshot {
 	keeper := func(name string, x int, at sim.StructureID, flavor string, coins int, inv map[sim.ItemKind]int, lines ...sim.RestockEntry) *sim.ActorSnapshot {
 		return &sim.ActorSnapshot{
 			Kind: sim.KindNPCShared, DisplayName: name, State: sim.StateIdle, Pos: sim.TilePos{X: x, Y: 10},
-			WorkStructureID: at, InsideStructureID: at, Coins: coins, Inventory: inv, Needs: map[sim.NeedKey]int{},
+			WorkStructureID: at, InsideStructureID: at, Coins: coins, Goods: sim.GoodsOf(inv), Needs: map[sim.NeedKey]int{},
 			BusinessownerState: &sim.BusinessownerState{Flavor: flavor}, RestockPolicy: &sim.RestockPolicy{Restock: lines},
 		}
 	}
@@ -98,7 +98,7 @@ func cornSnapshot(stock int) *sim.Snapshot {
 		sim.PlaceRef(cornCribID): {Ref: sim.PlaceRef(cornCribID), Kind: sim.PlaceKindObject, Affordances: []string{"gather:corn"}},
 	}
 	josiah := distributorKeeper(sim.TilePos{X: 10, Y: 10}, "")
-	josiah.Inventory = map[sim.ItemKind]int{"cornmeal": 8}
+	josiah.Goods = sim.GoodsOf(map[sim.ItemKind]int{"cornmeal": 8})
 	josiah.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{line("cornmeal", sim.RestockSourceBuy, 10)}}
 	objects, structures := distributorObjects()
 	place := func(id sim.StructureID, name string, x int, owner sim.ActorID, tags ...string) {
@@ -154,7 +154,7 @@ func TestGoldensCornGoesFromTheCribToThePot(t *testing.T) {
 	// The crib is empty and the farmer has sold his last basket.
 	soldOut := renderScenario(perceptionScenario{name: "corn", build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		snap := cornSnapshot(0)
-		delete(snap.Actors[cornFarmerID].Inventory, "corn")
+		snap.Actors[cornFarmerID].Goods.Set("corn", 0)
 		return snap, "joseph", nil
 	}})
 	const toTheFarm, toTheStore = "- buy from James Farm (destination: james_farm)", "- buy from The General Store (destination: general_store)"

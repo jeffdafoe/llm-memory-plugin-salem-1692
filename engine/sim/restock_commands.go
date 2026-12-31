@@ -148,7 +148,7 @@ func SetRestockEntry(id ActorID, itemName string, source RestockSource, capacity
 				source != RestockSourceForage {
 				return nil, ErrInvalidRestockSource
 			}
-			kind, ok := resolveItemKind(w, itemName)
+			kind, ok := resolveOwnItemKind(w, itemName)
 			if !ok {
 				return nil, ErrUnknownItemKind
 			}
@@ -177,7 +177,7 @@ func RemoveRestockEntry(id ActorID, itemName string) Command {
 			if err != nil {
 				return nil, err
 			}
-			kind, ok := resolveItemKind(w, itemName)
+			kind, ok := resolveOwnItemKind(w, itemName)
 			if !ok {
 				return nil, ErrUnknownItemKind
 			}

@@ -69,7 +69,7 @@ func TestCanPayWithItemMatchesGate(t *testing.T) {
 func smithAtHerBusiness() perception.Payload {
 	person := func(name string, work sim.StructureID, coins int) *sim.ActorSnapshot {
 		return &sim.ActorSnapshot{Kind: sim.KindNPCStateful, DisplayName: name, State: sim.StateIdle, Coins: coins,
-			WorkStructureID: work, InsideStructureID: "farm", Needs: map[sim.NeedKey]int{}, Inventory: map[sim.ItemKind]int{}}
+			WorkStructureID: work, InsideStructureID: "farm", Needs: map[sim.NeedKey]int{}}
 	}
 	smith := person("Ezekiel Crane", "smithy", 0)
 	smith.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "nail", Source: sim.RestockSourceProduce, Max: 9}}}

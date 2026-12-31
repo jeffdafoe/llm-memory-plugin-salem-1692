@@ -91,6 +91,9 @@ func _build_contents() -> void:
     writing_focus.border_color = COLOR_FADED
     note_edit.add_theme_stylebox_override("focus", writing_focus)
     note_edit.text_changed.connect(_on_text_changed)
+    # The phone's keyboard sets the whole text, which is text_set, not
+    # text_changed (LLM-1675).
+    note_edit.text_set.connect(_on_text_changed)
     _column.add_child(note_edit)
 
     counter_label = _label("", 13, COLOR_FADED, _italic)

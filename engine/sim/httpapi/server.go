@@ -468,14 +468,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/village/roads", s.requireAdmin(s.handleRoads))                               // LLM-1545
 	mux.HandleFunc("GET /api/village/connections", s.requireAdmin(s.handleConnections))                   // LLM-1626
 	mux.HandleFunc("POST /api/village/admin/connections/open-again", s.requireAdmin(s.handleOpenOldRoad)) // LLM-1638
-	mux.HandleFunc("GET /api/village/map", s.requireAdmin(s.handleVillageMap))                            // LLM-1613
+	mux.HandleFunc("GET "+villageMapRoute, s.requireMap(s.handleVillageMap))                              // LLM-1613, LLM-1646
 	mux.HandleFunc("GET /api/village/coordinator", s.requireAdmin(s.handleCoordinator))                   // LLM-1638
 	for name, handler := range s.coordinatorActions(false) {
 		mux.HandleFunc("POST /api/village/admin/coordinator/"+name, s.requireAdmin(handler))
 	}
 	mux.HandleFunc("GET /privacy", s.handlePrivacy)                        // without a login (LLM-1036)
 	mux.HandleFunc("GET "+wire.AddressCheckPath, s.handleCoordinatorCheck) // without a login
-	mux.HandleFunc("GET /api/village/map.png", s.requireAdmin(s.handleVillageMapPicture))
+	mux.HandleFunc("GET "+villageMapRoute+".png", s.requireMap(s.handleVillageMapPicture))
 	mux.HandleFunc("GET /api/village/assets", s.requireAuth(s.handleAssets))
 	mux.HandleFunc("GET /api/village/sprites", s.requireAuth(s.handleSprites))
 	mux.HandleFunc("GET /api/village/rooms", s.requireAuth(s.handleRooms))
@@ -524,6 +524,7 @@ func (s *Server) Handler() http.Handler {
 	// The goods on a stall's shelf for the stall window (LLM-753) — pure
 	// snapshot read; see pc_stall.go.
 	mux.HandleFunc("GET /api/village/pc/stall", s.requireAuth(s.handlePCStall))
+	mux.HandleFunc("GET "+pcSeenPath, s.requireAuth(s.handlePCSeen)) // LLM-1693
 	// Write routes — the same requireAuth gate plus a per-player rate limit
 	// (pc_limits.go); the mutation runs through the world command channel (see
 	// write_handlers.go).

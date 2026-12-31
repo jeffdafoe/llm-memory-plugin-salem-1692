@@ -45,7 +45,7 @@ func remembersGather(item sim.ItemKind, ids ...sim.VillageObjectID) map[sim.Plac
 }
 
 func TestBuildForage_NoPolicy_Nil(t *testing.T) {
-	subj := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"raspberries": 0}}
+	subj := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"raspberries": 0})}
 	snap := &sim.Snapshot{
 		Actors:            map[sim.ActorID]*sim.ActorSnapshot{"prudence": subj},
 		RestockReorderPct: 25,
@@ -56,7 +56,7 @@ func TestBuildForage_NoPolicy_Nil(t *testing.T) {
 }
 
 func TestBuildForage_DisabledPct_Nil(t *testing.T) {
-	subj := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"raspberries": 0}, RestockPolicy: foragePolicy("raspberries", 10)}
+	subj := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"raspberries": 0}), RestockPolicy: foragePolicy("raspberries", 10)}
 	snap := &sim.Snapshot{
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{"prudence": subj},
 		VillageObjects: map[sim.VillageObjectID]*sim.VillageObject{
@@ -71,7 +71,7 @@ func TestBuildForage_DisabledPct_Nil(t *testing.T) {
 
 func TestBuildForage_AboveThreshold_Nil(t *testing.T) {
 	// 5 of 10 = 50%, above the 25% reorder threshold → no cue.
-	subj := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"raspberries": 5}, RestockPolicy: foragePolicy("raspberries", 10)}
+	subj := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"raspberries": 5}), RestockPolicy: foragePolicy("raspberries", 10)}
 	snap := &sim.Snapshot{
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{"prudence": subj},
 		VillageObjects: map[sim.VillageObjectID]*sim.VillageObject{
@@ -90,7 +90,7 @@ func TestBuildForage_LowStock_SurfacesOwnedBushes(t *testing.T) {
 	// REMEMBERS all three (incl. the other's, e.g. gathered there once), so the
 	// exclusion is the ownership liveness gate inside the remembered scan, not
 	// just an absence-from-memory.
-	subj := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"raspberries": 2}, RestockPolicy: foragePolicy("raspberries", 10),
+	subj := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"raspberries": 2}), RestockPolicy: foragePolicy("raspberries", 10),
 		KnownPlaces: remembersGather("raspberries", "bushA", "bushB", "bushC")}
 	snap := &sim.Snapshot{
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{"prudence": subj},
@@ -127,7 +127,7 @@ func TestBuildForage_LowStock_SurfacesOwnedBushes(t *testing.T) {
 // section defers — she finishes the deal before stepping out. Same low-stock,
 // ripe-bush setup as the surfacing test; only customerEngaged flips the result.
 func TestBuildForage_CustomerEngaged_Defers(t *testing.T) {
-	subj := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"raspberries": 2}, RestockPolicy: foragePolicy("raspberries", 10),
+	subj := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"raspberries": 2}), RestockPolicy: foragePolicy("raspberries", 10),
 		KnownPlaces: remembersGather("raspberries", "bushA")}
 	snap := &sim.Snapshot{
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{"prudence": subj},
@@ -148,7 +148,7 @@ func TestBuildForage_CustomerEngaged_Defers(t *testing.T) {
 func TestBuildForage_LowStock_NoOwnedBushes_Nil(t *testing.T) {
 	// Low on raspberries but owns no raspberry bushes (only a blueberry one) →
 	// nothing to point at, so no cue for raspberries.
-	subj := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"raspberries": 1}, RestockPolicy: foragePolicy("raspberries", 10)}
+	subj := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"raspberries": 1}), RestockPolicy: foragePolicy("raspberries", 10)}
 	snap := &sim.Snapshot{
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{"prudence": subj},
 		VillageObjects: map[sim.VillageObjectID]*sim.VillageObject{
@@ -164,7 +164,7 @@ func TestBuildForage_LowStock_NoOwnedBushes_Nil(t *testing.T) {
 func TestBuildForage_NoneRipe_NoMoveHandle(t *testing.T) {
 	// Owns bushes but all picked clean (0 ripe): still surface the section (she
 	// knows it's low + she has a farm) but with no move handle.
-	subj := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"raspberries": 0}, RestockPolicy: foragePolicy("raspberries", 10),
+	subj := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"raspberries": 0}), RestockPolicy: foragePolicy("raspberries", 10),
 		KnownPlaces: remembersGather("raspberries", "bushA")}
 	snap := &sim.Snapshot{
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{"prudence": subj},
@@ -318,9 +318,9 @@ func TestBuild_ForageErrandWiring(t *testing.T) {
 			BusinessownerState: &sim.BusinessownerState{},
 			WorkStructureID:    "apothecary",
 			InsideStructureID:  "apothecary",
-			ScheduleStartMin:   dutyMinPtr(480),                        // 08:00
-			ScheduleEndMin:     dutyMinPtr(1080),                       // 18:00
-			Inventory:          map[sim.ItemKind]int{"raspberries": 1}, // 10% of 10 < 25%
+			ScheduleStartMin:   dutyMinPtr(480),                                     // 08:00
+			ScheduleEndMin:     dutyMinPtr(1080),                                    // 18:00
+			Goods:              sim.GoodsOf(map[sim.ItemKind]int{"raspberries": 1}), // 10% of 10 < 25%
 			RestockPolicy:      &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "raspberries", Source: sim.RestockSourceForage, Max: 10}}},
 			KnownPlaces: map[sim.PlaceRef]*sim.KnownPlace{
 				"bushA": {Ref: "bushA", Kind: sim.PlaceKindObject, Affordances: []string{"gather:raspberries"}},
@@ -560,7 +560,7 @@ func TestRenderForage_Nil_NoOutput(t *testing.T) {
 func TestBuildForage_MoveHandleTieLowestID(t *testing.T) {
 	// Two owned bushes with equal positive stock: the move handle must be the
 	// lower object id deterministically, regardless of map iteration order.
-	subj := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"raspberries": 0}, RestockPolicy: foragePolicy("raspberries", 10),
+	subj := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"raspberries": 0}), RestockPolicy: foragePolicy("raspberries", 10),
 		KnownPlaces: remembersGather("raspberries", "bushA", "bushB")}
 	snap := &sim.Snapshot{
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{"prudence": subj},
@@ -584,7 +584,7 @@ func TestBuildForage_MoveHandleTieLowestID(t *testing.T) {
 // scan. An owner who owns a low-stock-triggering bush but has no memory of it
 // (empty known-places) gets no section — the engine no longer injects the farm.
 func TestBuildForage_OwnedButNotRemembered_Nil(t *testing.T) {
-	subj := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"raspberries": 2}, RestockPolicy: foragePolicy("raspberries", 10)}
+	subj := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"raspberries": 2}), RestockPolicy: foragePolicy("raspberries", 10)}
 	// No KnownPlaces — she owns the bush but doesn't "remember" it.
 	snap := &sim.Snapshot{
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{"prudence": subj},
@@ -658,7 +658,7 @@ func TestBuildForage_SkipsBushTheGrowerAlreadyStandsAt(t *testing.T) {
 	anchorA := sim.TilePos{X: -90, Y: -49}
 	subj := &sim.ActorSnapshot{
 		Pos:           bushPin(anchorA), // standing exactly where move_to parks him at bushA
-		Inventory:     map[sim.ItemKind]int{"wheat": 0},
+		Goods:         sim.GoodsOf(map[sim.ItemKind]int{"wheat": 0}),
 		RestockPolicy: foragePolicy("wheat", 30),
 		KnownPlaces:   remembersGather("wheat", "bushA", "bushB"),
 	}
@@ -698,7 +698,7 @@ func TestBuildForage_AllRipeBushesUnderfoot_FlagsInsteadOfSteering(t *testing.T)
 	anchor := sim.TilePos{X: -90, Y: -49}
 	subj := &sim.ActorSnapshot{
 		Pos:           bushPin(anchor),
-		Inventory:     map[sim.ItemKind]int{"wheat": 0},
+		Goods:         sim.GoodsOf(map[sim.ItemKind]int{"wheat": 0}),
 		RestockPolicy: foragePolicy("wheat", 30),
 		KnownPlaces:   remembersGather("wheat", "bushA"),
 	}
@@ -733,7 +733,7 @@ func TestBuildForage_AllRipeBushesUnderfoot_FlagsInsteadOfSteering(t *testing.T)
 func TestBuildForage_BushWithNoAsset_StillSteers(t *testing.T) {
 	subj := &sim.ActorSnapshot{
 		Pos:           bushPin(sim.TilePos{X: -90, Y: -49}),
-		Inventory:     map[sim.ItemKind]int{"wheat": 0},
+		Goods:         sim.GoodsOf(map[sim.ItemKind]int{"wheat": 0}),
 		RestockPolicy: foragePolicy("wheat", 30),
 		KnownPlaces:   remembersGather("wheat", "bushA"),
 	}
@@ -799,7 +799,7 @@ func TestBuildForage_ExplicitOffsetsButNoAsset_StillSteers(t *testing.T) {
 	anchor := sim.TilePos{X: -90, Y: -49}
 	subj := &sim.ActorSnapshot{
 		Pos:           anchor, // standing ON the explicit (0,0) override pin
-		Inventory:     map[sim.ItemKind]int{"wheat": 0},
+		Goods:         sim.GoodsOf(map[sim.ItemKind]int{"wheat": 0}),
 		RestockPolicy: foragePolicy("wheat", 30),
 		KnownPlaces:   remembersGather("wheat", "bushA"),
 	}

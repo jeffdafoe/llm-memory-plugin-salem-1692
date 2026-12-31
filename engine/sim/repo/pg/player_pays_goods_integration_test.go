@@ -32,9 +32,9 @@ func TestIntegration_PlayerPaysInGoods_Restart(t *testing.T) {
 	}
 	w.Actors = map[sim.ActorID]*sim.Actor{
 		seller: {ID: seller, DisplayName: "Hannah", Kind: sim.KindNPCShared, LLMAgent: "salem-villager", State: sim.StateIdle,
-			Coins: 20, Inventory: map[sim.ItemKind]int{"bread": 3}},
+			Coins: 20, Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 3})},
 		player: {ID: player, DisplayName: "Jefferey", Kind: sim.KindPC, LoginUsername: "jeff", State: sim.StateIdle,
-			Coins: 10, Inventory: map[sim.ItemKind]int{"iron": 3}, LastPCSeenAt: &now},
+			Coins: 10, Goods: sim.GoodsOf(map[sim.ItemKind]int{"iron": 3}), LastPCSeenAt: &now},
 	}
 	save := func() {
 		t.Helper()
@@ -51,7 +51,7 @@ func TestIntegration_PlayerPaysInGoods_Restart(t *testing.T) {
 		}
 		of := func(id sim.ActorID) side {
 			a := loaded.Actors[id]
-			return side{a.Coins, a.Inventory["iron"], a.Inventory["bread"]}
+			return side{a.Coins, a.Goods.Count("iron"), a.Goods.Count("bread")}
 		}
 		if s, p := of(seller), of(player); s != wantSeller || p != wantPlayer {
 			t.Errorf("%s: seller %+v, player %+v; want %+v and %+v", when, s, p, wantSeller, wantPlayer)

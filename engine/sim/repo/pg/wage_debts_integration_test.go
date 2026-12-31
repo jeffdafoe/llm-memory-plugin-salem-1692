@@ -54,7 +54,7 @@ func TestIntegration_WageDebt_SurvivesAndIsPaidAcrossARestart(t *testing.T) {
 	debt("after a restart that kept it", 2, 26)
 
 	pay(2)
-	v.do(func(w *sim.World) { w.Actors[owes].Inventory["milk"] = 3 })
+	v.do(func(w *sim.World) { w.Actors[owes].Goods.Set("milk", 3) })
 	v.do(func(w *sim.World) {
 		w.Actors[owes].CurrentHuddleID, w.Actors[owed].CurrentHuddleID = "h1", "h1"
 	})
@@ -62,7 +62,7 @@ func TestIntegration_WageDebt_SurvivesAndIsPaidAcrossARestart(t *testing.T) {
 	v.do(func(w *sim.World) { w.Actors[owes].CurrentHuddleID, w.Actors[owed].CurrentHuddleID = "", "" })
 	v.restart()
 	v.do(func(w *sim.World) {
-		if a, b := w.Actors[owes].Inventory["milk"], w.Actors[owed].Inventory["milk"]; a != 1 || b != 2 || len(w.WageDebts) != 0 {
+		if a, b := w.Actors[owes].Goods.Count("milk"), w.Actors[owed].Goods.Count("milk"); a != 1 || b != 2 || len(w.WageDebts) != 0 {
 			t.Errorf("after the goods: %d and %d milk, debts %+v; want 1, 2 and none", a, b, w.WageDebts)
 		}
 	})
@@ -135,7 +135,7 @@ func TestIntegration_WageDebt_CrashAfterThePayment(t *testing.T) {
 func TestIntegration_WageDebt_CrashAfterThePaymentInGoods(t *testing.T) {
 	v := newCrashVillage(t)
 	v.w.WageDebts = map[sim.LaborID]*sim.WageDebt{145: {LaborID: 145, EmployerID: crashKeeper, WorkerID: crashGuest, Goods: []sim.ItemKindQty{{Kind: "nail", Qty: 2}}, Since: v.now}}
-	v.w.Actors[crashKeeper].Inventory["nail"] = 5
+	v.w.Actors[crashKeeper].Goods.Set("nail", 5)
 	v.save()
 	v.crash()
 	check := func(when string, keeper, guest, owed, inCourt int) {
@@ -154,7 +154,7 @@ func TestIntegration_WageDebt_CrashAfterThePaymentInGoods(t *testing.T) {
 				n++
 			}
 		}
-		if a, b := v.w.Actors[crashKeeper].Inventory["nail"], v.w.Actors[crashGuest].Inventory["nail"]; a != keeper || b != guest || left != owed || n != inCourt {
+		if a, b := v.w.Actors[crashKeeper].Goods.Count("nail"), v.w.Actors[crashGuest].Goods.Count("nail"); a != keeper || b != guest || left != owed || n != inCourt {
 			t.Errorf("%s: %d and %d nails, %d owed, %d payments in court; want %d, %d, %d, %d", when, a, b, left, n, keeper, guest, owed, inCourt)
 		}
 	}

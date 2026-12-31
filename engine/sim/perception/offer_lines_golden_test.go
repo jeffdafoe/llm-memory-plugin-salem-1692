@@ -29,7 +29,7 @@ func init() {
 				"golden pins that the line names each good he is short of and that he cannot hand over all of it.",
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 				return flourAndMeatOffer("josiah", func(s *sim.Snapshot, _ *sim.PayLedgerEntry) {
-					s.Actors["josiah"].Inventory = map[sim.ItemKind]int{"flour": 3, "nail": 9}
+					s.Actors["josiah"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"flour": 3, "nail": 9})
 				})
 			},
 		},
@@ -59,7 +59,7 @@ func init() {
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 				snap, id, _ := flourAndMeatOffer("hannah", func(s *sim.Snapshot, e *sim.PayLedgerEntry) {
 					e.State, e.ResolvedAt = sim.PayLedgerStateAccepted, s.PublishedAt.Add(-30*time.Second)
-					s.Actors["hannah"].Inventory = map[sim.ItemKind]int{"flour": 5, "meat": 2}
+					s.Actors["hannah"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"flour": 5, "meat": 2})
 					s.Actors["hannah"].Coins = 28
 				})
 				e := snap.PayLedger[18416]
@@ -83,7 +83,7 @@ func flourAndMeatOffer(subject sim.ActorID, change func(*sim.Snapshot, *sim.PayL
 	person := func(name, role string, coins int, inv map[sim.ItemKind]int, knows string) *sim.ActorSnapshot {
 		return &sim.ActorSnapshot{
 			Kind: sim.KindNPCStateful, DisplayName: name, Role: role, State: sim.StateIdle, Pos: sim.TilePos{X: -90, Y: -126},
-			InsideStructureID: inn, CurrentHuddleID: huddleID, Coins: coins, Needs: map[sim.NeedKey]int{}, Inventory: inv,
+			InsideStructureID: inn, CurrentHuddleID: huddleID, Coins: coins, Needs: map[sim.NeedKey]int{}, Goods: sim.GoodsOf(inv),
 			Acquaintances: map[string]sim.Acquaintance{knows: {}},
 		}
 	}

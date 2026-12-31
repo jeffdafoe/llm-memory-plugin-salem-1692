@@ -196,6 +196,38 @@ func TestResolveRecipe_SpeedInputs(t *testing.T) {
 	}
 }
 
+// An item named twice in one list is refused in every list, also when the two
+// names differ only in case (LLM-1688).
+func TestResolveRecipe_ItemListedTwice(t *testing.T) {
+	w, stop := buildRecipeTestWorld(t)
+	defer stop()
+
+	cases := []struct {
+		name   string
+		recipe sim.ItemRecipe
+		want   string
+	}{
+		{"inputs", sim.ItemRecipe{Inputs: []sim.RecipeInput{{Item: "milk", Qty: 2}, {Item: "Milk", Qty: 2}}},
+			`input "milk" listed more than once`},
+		{"boost_inputs", sim.ItemRecipe{BoostInputs: []sim.BoostInput{{Item: "milk", Qty: 1, BonusQty: 1}, {Item: "Milk", Qty: 1, BonusQty: 1}}},
+			`boost input "milk" listed more than once`},
+		{"speed_inputs", sim.ItemRecipe{SpeedInputs: []sim.SpeedInput{{Item: "milk", Qty: 1, RatePct: 200}, {Item: "Milk", Qty: 1, RatePct: 200}}},
+			`speed input "milk" listed more than once`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := tc.recipe
+			r.OutputItem, r.OutputQty, r.RateQty, r.RatePerHours = "cheese", 1, 1, 1
+			_, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+				return sim.ResolveRecipe(world, r)
+			}})
+			if err == nil || err.Error() != tc.want {
+				t.Errorf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestSetRecipe_InstallsIntoCatalog(t *testing.T) {
 	w, stop := buildRecipeTestWorld(t)
 	defer stop()

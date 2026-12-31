@@ -134,7 +134,10 @@ func quoteTakeLinesRefusal(w *World, buyer *Actor, quoteID QuoteID, lines []Quot
 	}
 	named := make([]QuoteLine, 0, len(lines))
 	for _, ln := range lines {
-		kind, _ := resolveItemKind(w, ln.ItemName)
+		// Of the goods of other villages only those of the quote can be meant.
+		kind, _ := resolveItemKindOf(w, ln.ItemName, func(learned ItemKind) bool {
+			return slices.ContainsFunc(quote.Lines, func(l QuoteLine) bool { return l.ItemKind == learned })
+		})
 		named = append(named, QuoteLine{ItemKind: kind, Qty: ln.Qty})
 	}
 	if quoteLinesEqual(named, quote.Lines) {
@@ -270,7 +273,7 @@ func offerStockShortfalls(w *World, seller *Actor, lines []QuoteLine, consumerID
 		}
 		g := goodShortfall{
 			kind:     ln.ItemKind,
-			have:     seller.Inventory[ln.ItemKind],
+			have:     seller.Goods.Count(ln.ItemKind),
 			reserved: outstandingReadyOrderQty(w, seller.ID, ln.ItemKind),
 			needed:   ln.Qty * consumers,
 		}

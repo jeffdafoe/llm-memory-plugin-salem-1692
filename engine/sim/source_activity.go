@@ -591,17 +591,14 @@ func StartRepair(actorID ActorID) Command {
 				return nil, ModelFacingError{Msg: "this mending is the wright's trade — pay the wright to do it."}
 			}
 			need := w.Settings.StallNailsPerRepair
-			if actor.Inventory[NailItemKind] < need {
+			if actor.Goods.Count(NailItemKind) < need {
 				return nil, fmt.Errorf(
 					"mending the stall takes %d nails but you have %d — buy more nails first.",
-					need, actor.Inventory[NailItemKind],
+					need, actor.Goods.Count(NailItemKind),
 				)
 			}
 			// Consume the nails up front (delete-on-zero inventory invariant).
-			actor.Inventory[NailItemKind] -= need
-			if actor.Inventory[NailItemKind] == 0 {
-				actor.removeStock(NailItemKind)
-			}
+			actor.Goods.Spend(NailItemKind, need)
 			actor.SourceActivity = &SourceActivity{
 				Kind:      SourceActivityRepair,
 				ObjectID:  objID,
@@ -917,10 +914,7 @@ func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *
 		var omen OmenKind
 		if minted > 0 && takeArmedOmen(w, OmenFlatBread, actorID, now) {
 			omen = OmenFlatBread
-			actor.Inventory[BakeBreadItem] -= minted
-			if actor.Inventory[BakeBreadItem] <= 0 {
-				actor.removeStock(BakeBreadItem)
-			}
+			actor.Goods.Spend(BakeBreadItem, minted)
 			minted = 0
 		}
 		w.emit(&SourceActivityCompleted{
