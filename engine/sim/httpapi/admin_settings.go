@@ -83,10 +83,10 @@ func (s *Server) handleAdminSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.world.SendContext(r.Context(), adminCommand(user.Username, func(world *sim.World) (any, error) {
-		// Only those whom the setting names hear of it, as in pc/me: another admin is a player too,
-		// and is not to read of a game that is not open to them yet.
+		// The setting names the games in test, so only an admin who may open each of them hears of
+		// it: another one is a player too, and is not to read of a game before it is open to them.
 		hidden := func(key string) bool {
-			return key == sim.NightWatchPlayersSettingKey && !sim.MayPlayNightWatch(world.Settings.NightWatchPlayers, user.Username)
+			return key == sim.TestGamesSettingKey && !sim.MayOpenEachTestGame(world.Settings.TestGames, user.Username)
 		}
 		out := SettingsDTO{}
 		for _, section := range sim.SettingSections {

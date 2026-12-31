@@ -573,17 +573,17 @@ func _test_the_night_watch_is_for_those_who_are_named() -> void:
     _check("not there by itself", _menu.night_watch_row.is_visible_in_tree(), false)
     var main: GDScript = load("res://scripts/main.gd")
     _check("the engine does not say it", main.may_play_night_watch({"exists": true, "can_edit": true}), false)
-    _check("the engine says no", main.may_play_night_watch({"night_watch": false}), false)
-    _check("the engine says yes", main.may_play_night_watch({"night_watch": true}), true)
+    _check("the engine names another game", main.may_play_night_watch({"test_games": ["another"]}), false)
+    _check("the engine says yes", main.may_play_night_watch({"test_games": ["another", "night-watch"]}), true)
     _guard._phone = true
-    _check("but not on a phone", main.may_play_night_watch({"night_watch": true}), false)
+    _check("but not on a phone", main.may_play_night_watch({"test_games": ["another", "night-watch"]}), false)
     _guard._phone = false
     # What main.gd does with the answer at a login: a named player, then another one.
     var game: Node = main.new()
     game.top_bar = _bar
     game._camera_to_pc = false
     var there := []
-    for answer in ['{"exists": true, "sprite_id": "s", "night_watch": true}', '{"exists": true, "sprite_id": "s"}', '{"exists": true, "sprite_id": "s", "night_watch": true}']:
+    for answer in ['{"exists": true, "sprite_id": "s", "test_games": ["night-watch"]}', '{"exists": true, "sprite_id": "s"}', '{"exists": true, "sprite_id": "s", "test_games": ["night-watch"]}']:
         game._on_pc_me_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), answer.to_utf8_buffer())
         there.append(_menu.night_watch_row.visible)
     _check("the line follows the answer", there, [true, false, true])

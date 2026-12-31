@@ -25,7 +25,7 @@
     "player_journeys_per_day",
     "world_zoom_min_regular",
     "world_zoom_min_admin",
-    "night_watch_players",
+    "test_games",
     "privacy_policy"
    ]
   },
@@ -125,12 +125,12 @@
    "takes_effect": "immediately"
   },
   {
-   "key": "night_watch_players",
+   "key": "test_games",
    "kind": "string",
    "value": "",
    "default": "",
-   "name": "Who can play the night watch",
-   "about": "Account names, with commas between them.",
+   "name": "Who can open a game in test",
+   "about": "Entries like night-watch:ann, with commas between them. night-watch:* opens it to all. A game without an entry is closed.",
    "takes_effect": "immediately"
   },
   {

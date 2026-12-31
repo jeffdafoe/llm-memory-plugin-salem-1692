@@ -132,7 +132,7 @@ func buildSettingRegistry() []SettingSpec {
 		nightColorSetting(),
 		// LLM-1622: pc/me reads it from the snapshot. The client asks at login, so a player
 		// who is named while he plays sees it when he loads the page again.
-		optionalStringSetting(NightWatchPlayersSettingKey, SettingEffectImmediate, func(s *WorldSettings) *string { return &s.NightWatchPlayers }),
+		testGamesSetting(),
 
 		// --- which village this is (LLM-1541) ------------------------------
 		// The prompts read the name off the snapshot of the moment. A villager's

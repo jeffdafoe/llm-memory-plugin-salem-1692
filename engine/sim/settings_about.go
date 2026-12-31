@@ -60,7 +60,7 @@ var SettingSections = []SettingSection{
 		{Key: "world_zoom_min_regular", Name: "Farthest view of a player", About: "A smaller number shows more of the village.", Heading: "Players"},
 		{Key: "player_sight_tiles", Name: "How far a player sees", About: "What lies further off stays dark until he has been near it.", Unit: "tiles (1 to 64)"},
 		{Key: "world_zoom_min_admin", Name: "Farthest view of an admin"},
-		{Key: NightWatchPlayersSettingKey, Name: "Who can play the night watch", About: "Account names, with commas between them."},
+		{Key: TestGamesSettingKey, Name: "Who can open a game in test", About: "Entries like night-watch:ann, with commas between them. night-watch:* opens it to all. A game without an entry is closed."},
 		{Key: PrivacyPolicySettingKey, Name: "Privacy policy", About: "Your page /privacy, in markdown. The login screen has a link to it.", Long: true},
 	}},
 	{"The village", "Its name, its money and its court", []SettingAbout{

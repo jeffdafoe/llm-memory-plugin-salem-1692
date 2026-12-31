@@ -1596,9 +1596,9 @@ func _on_pc_me_completed(result: int, code: int, _headers: PackedStringArray, bo
         return
     _open_character_creator()
 
-## The engine says who may play it, and says nothing to anybody else.
+## A game in test: the engine names those that this player may open, and no others.
 static func may_play_night_watch(pc_me: Dictionary) -> bool:
-    return pc_me.get("night_watch") == true and NightWatchPanelScript.playable()
+    return "night-watch" in pc_me.get("test_games", []) and NightWatchPanelScript.playable()
 
 ## Open the character creator (LLM-691) — on first login (no PC, or a PC
 ## with no sprite yet) and from the menu's Your clothes.

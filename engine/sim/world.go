@@ -104,9 +104,9 @@ type WorldSettings struct {
 	// Pure UI config like the zoom floors.
 	NightColor string
 
-	// NightWatchPlayers are the players who may open the night watch, by login name
-	// (LLM-1622, night_watch.go). Empty, the default: nobody.
-	NightWatchPlayers string
+	// TestGames says which players may open which game that is still in test (LLM-1699,
+	// test_games.go). Empty, the default: nobody any.
+	TestGames string
 
 	// AgentTicksPaused, when true, suppresses LLM agent activity globally —
 	// reactive NPC ticks and chronicler fires both gated. Worker schedulers,
@@ -3121,7 +3121,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		ZoomMinAdmin:                  w.Settings.ZoomMinAdmin,
 		ZoomMinRegular:                w.Settings.ZoomMinRegular,
 		NightColor:                    w.Settings.NightColor,
-		NightWatchPlayers:             w.Settings.NightWatchPlayers,
+		TestGames:                     w.Settings.TestGames,
 		SnowTier:                      SnowTierNow(w),
 		Music:                         w.music,
 

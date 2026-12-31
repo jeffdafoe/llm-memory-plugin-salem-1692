@@ -90,13 +90,13 @@ func TestSaveMutableSettings_LeavesUnregisteredRowsAlone(t *testing.T) {
 
 // A name in a setting that may be empty can be taken away again: the empty value is written
 // over the name, so the next boot does not find the old one. The recipient of the court's
-// requests (LLM-1509), and the players of the night watch (LLM-1622).
+// requests (LLM-1509), and the players of the games in test (LLM-1699).
 func TestSaveMutableSettings_ClearsAName(t *testing.T) {
-	for _, key := range []string{"court_request_mail_to", sim.NightWatchPlayersSettingKey} {
+	for key, first := range map[string]string{"court_request_mail_to": "clerk", sim.TestGamesSettingKey: "night-watch:clerk"} {
 		repo := NewEnvironmentRepo(nil)
 		table := &recordingTx{upserts: map[string]string{}} // keeps its rows from one save to the next
 		settings := buildSettings(table.upserts)
-		for _, name := range []string{"clerk", ""} {
+		for _, name := range []string{first, ""} {
 			if _, err := sim.ApplySetting(&settings, key, name); err != nil {
 				t.Fatalf("%s: set %q: %v", key, name, err)
 			}

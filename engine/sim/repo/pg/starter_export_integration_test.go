@@ -111,7 +111,7 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, current_state) VALUES
 		 ('{lamp}', '{lamp}', ` + at(21, -12) + `, '', '', 'lit'), ('{unlitlamp}', '{lamp}', ` + at(22, -12) + `, '', '', 'unlit')`,
 		// Settings: one of the engine's, one of this server's, and one nobody knows.
-		`INSERT INTO setting (key, value) VALUES ('road_stump_days', '4'), ('agent_ticks_paused', 'true'), ('court_request_mail_to', 'clerk'), ('night_watch_players', '` + starterSecret + `'), ('secret_token', '` + starterSecret + `')`,
+		`INSERT INTO setting (key, value) VALUES ('road_stump_days', '4'), ('agent_ticks_paused', 'true'), ('court_request_mail_to', 'clerk'), ('test_games', '` + starterSecret + `'), ('secret_token', '` + starterSecret + `')`,
 		`UPDATE world_state SET town_chest_coins = 123`,
 		`DELETE FROM actor_need`, `DELETE FROM thing`, `DELETE FROM object_refresh`,
 		`INSERT INTO actor_need (actor_id, key, value) SELECT id, 'hunger', 9 FROM actor`,

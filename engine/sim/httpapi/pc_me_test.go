@@ -188,16 +188,21 @@ func TestHandlePCMe_Admin(t *testing.T) {
 	}
 }
 
-// The way into the night watch (LLM-1622): only for a player whom the setting names. For
+// The way into a game in test (LLM-1699): only for a player to whom the setting opens it. For
 // anybody else the word is not even in the answer, an operator too.
-func TestHandlePCMe_NightWatch(t *testing.T) {
+func TestHandlePCMe_TestGames(t *testing.T) {
 	for _, tc := range []struct {
-		players string
-		want    bool
-	}{{"", false}, {"other", false}, {"other, tester", true}} {
+		value          string
+		want, operator bool
+	}{
+		{"", false, false},
+		{"night-watch:other", false, false},
+		{"night-watch:other, night-watch:tester", true, false},
+		{"night-watch:*", true, true},
+	} {
 		for name, world := range map[string]*sim.World{"with a PC": pcMeWorld(t, 2), "without one": seededWorld(t)} {
 			if _, err := world.Send(sim.Command{Fn: func(w *sim.World) (any, error) {
-				return sim.ApplySetting(&w.Settings, sim.NightWatchPlayersSettingKey, tc.players)
+				return sim.ApplySetting(&w.Settings, sim.TestGamesSettingKey, tc.value)
 			}}); err != nil {
 				t.Fatal(err)
 			}
@@ -206,19 +211,19 @@ func TestHandlePCMe_NightWatch(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status %d: %s", rec.Code, rec.Body)
 			}
-			if got := strings.Contains(rec.Body.String(), `"night_watch":true`); got != tc.want {
-				t.Errorf("%s, players %q: night_watch %v, want %v", name, tc.players, got, tc.want)
+			if got := strings.Contains(rec.Body.String(), `"test_games":["night-watch"]`); got != tc.want {
+				t.Errorf("%s, value %q: the game is there %v, want %v", name, tc.value, got, tc.want)
 			}
-			if !tc.want && strings.Contains(rec.Body.String(), "night_watch") {
-				t.Errorf("%s, players %q: the answer names it", name, tc.players)
+			if !tc.want && strings.Contains(rec.Body.String(), "test_games") {
+				t.Errorf("%s, value %q: the answer names it", name, tc.value)
 			}
 			operator := NewServer(world, permAuth{map[string][]string{"plugins": {"administer"}}})
 			rec = post(t, operator, "/api/village/pc/me", "")
 			if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(body, `"login_username":"op"`) || !strings.Contains(body, `"can_edit":true`) {
 				t.Fatalf("the operator's answer: %d %s", rec.Code, body)
 			}
-			if strings.Contains(rec.Body.String(), "night_watch") {
-				t.Errorf("%s, players %q: an operator who is not named is told of it", name, tc.players)
+			if got := strings.Contains(rec.Body.String(), "test_games"); got != tc.operator {
+				t.Errorf("%s, value %q: an operator is told of it: %v, want %v", name, tc.value, got, tc.operator)
 			}
 		}
 	}
