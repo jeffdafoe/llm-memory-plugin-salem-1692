@@ -1,7 +1,8 @@
 class_name ConfirmBox
 extends "res://scripts/brown_window.gd"
-## A question with two buttons, for something that cannot be undone: "Remove the whole
-## field…?". Only the first button does it: Escape and a press beside the box are a no.
+## A question with two buttons: "Remove the whole field…?" before something that cannot
+## be undone, or one that the village puts to the player, "Would you like to join?".
+## Only the first button does it: Escape and a press beside the box are a no.
 
 const TEXT_WIDTH := 400.0
 

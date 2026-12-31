@@ -311,6 +311,15 @@ var look_panel_layer: CanvasLayer = null
 var _pc_items: Array = []
 var _pc_http_feed: HTTPRequest = null
 var feed_prompt: CanvasLayer = null
+## The box for a question that the village puts to the player, on the brown frame. The
+## first is "Would you like to join?" (_on_dance_offered); one at a time.
+var question_box: ConfirmBox = null
+## After a no to a dance, and after walking out of one, this long without the question.
+const DANCE_QUIET_MSEC := 10 * 60 * 1000
+## Until when (Time.get_ticks_msec()) the player is not asked to dance.
+var _dance_quiet_until := 0
+## /pc/dance POST helper, made on the first yes.
+var _pc_dance_http: HTTPRequest = null
 var _pc_http_move: HTTPRequest = null
 
 func _ready() -> void:
@@ -903,6 +912,12 @@ func _build_ui() -> void:
     interior_panel_layer.room_tapped.connect(_on_interior_room_tapped)
     interior_panel_layer.bed_tapped.connect(_on_interior_bed_tapped)
     interior_panel_layer.wake_tapped.connect(_on_wake_pressed)
+    interior_panel_layer.dance_offered.connect(_on_dance_offered)
+    interior_panel_layer.dance_over.connect(func():
+        # The player did not say no: they can be asked again.
+        if question_box != null and question_box.visible:
+            question_box.close()
+            _dance_quiet_until = 0)
     if talk_panel_layer != null and talk_panel_layer.has_signal("vacant_rooms_changed"):
         talk_panel_layer.vacant_rooms_changed.connect(interior_panel_layer.set_vacant_rooms)
     if talk_panel_layer != null and talk_panel_layer.has_signal("my_room_changed"):
@@ -994,6 +1009,12 @@ func _build_ui() -> void:
     feed_prompt.opened.connect(func(): _set_modal_blocker("feed_prompt", true))
     feed_prompt.closed.connect(func(): _set_modal_blocker("feed_prompt", false))
     feed_prompt.accepted.connect(_on_feed_accepted)
+
+    # A question that the village puts to the player (LLM-1355).
+    question_box = ConfirmBox.new()
+    add_child(question_box)
+    question_box.opened.connect(func(): _set_modal_blocker("question", true))
+    question_box.closed.connect(func(): _set_modal_blocker("question", false))
 
     # So that a window of dialog_window.gd under one of these leaves it the keys.
     for window in [talk_panel_layer.pay_panel, repair_panel_layer, fire_panel_layer, night_watch_layer, credits_scroll_layer, village_map_layer, look_panel_layer]:
@@ -2624,18 +2645,55 @@ func _on_interior_floor_tapped(square: Vector2i) -> void:
     if _pc_move_inside_http == null:
         _pc_move_inside_http = HTTPRequest.new()
         add_child(_pc_move_inside_http)
-        _pc_move_inside_http.request_completed.connect(func(_r, code, _h, _b):
+        _pc_move_inside_http.request_completed.connect(func(_r, code, _h, body: PackedByteArray):
+            if code >= 200 and code < 300:
+                _on_walked_inside(JSON.parse_string(body.get_string_from_utf8()))
             if Auth.check_response(code) and (code < 200 or code >= 300):
                 push_warning("/pc/move_inside non-2xx: code=%s" % code)
                 # A walk to a door, the stairs or the bed that cannot happen:
                 # they go through from where they are (LLM-1226).
                 if interior_panel_layer != null:
                     interior_panel_layer.walk_refused())
+    if _pc_dances():
+        _dance_quiet_until = Time.get_ticks_msec() + DANCE_QUIET_MSEC
     _pc_move_inside_http.cancel_request()
     var err := _pc_move_inside_http.request(Auth.api_base + "/api/village/pc/move_inside",
         Auth.auth_headers(), HTTPClient.METHOD_POST, JSON.stringify({"square": [square.x, square.y]}))
     if err != OK:
         push_warning("/pc/move_inside request failed: %s" % err)
+
+## The engine's answer to a walk: may_dance says that a villager could dance with the
+## player where they are going (LLM-1355). The room window tells when they are there.
+func _on_walked_inside(answer: Variant) -> void:
+    if not answer is Dictionary or not bool(answer.get("may_dance", false)) or interior_panel_layer == null:
+        return
+    if Time.get_ticks_msec() >= _dance_quiet_until:
+        interior_panel_layer.ask_dance_at(InteriorRooms.square_of(answer.get("square", null)))
+
+func _pc_dances() -> bool:
+    var me: Node2D = world.placed_npcs.get(_pc_actor_id, null)
+    return me != null and InteriorRooms.DANCE_FACING.has(str(me.get_meta("room_chore", "")))
+
+## Asked now, unless another window is open. No answer counts as a no.
+func _on_dance_offered() -> void:
+    if get_tree().get_nodes_in_group("modal_windows").any(func(window: CanvasLayer) -> bool: return window.visible):
+        return
+    _dance_quiet_until = Time.get_ticks_msec() + DANCE_QUIET_MSEC
+    question_box.ask("Music is playing and people are dancing. Would you like to join?", "Dance", _on_dance_yes, "Not now")
+
+func _on_dance_yes() -> void:
+    _dance_quiet_until = 0
+    if _pc_dance_http == null:
+        _pc_dance_http = HTTPRequest.new()
+        add_child(_pc_dance_http)
+        _pc_dance_http.request_completed.connect(func(_r, code, _h, body: PackedByteArray):
+            if Auth.check_response(code) and (code < 200 or code >= 300):
+                var answer = JSON.parse_string(body.get_string_from_utf8())
+                var said := str(answer.get("error", "")) if answer is Dictionary else ""
+                Toast.warning(said.left(1).to_upper() + said.substr(1) + "." if said != "" else "You cannot dance just now."))
+    _pc_dance_http.cancel_request()
+    if _pc_dance_http.request(Auth.api_base + "/api/village/pc/dance", Auth.auth_headers(), HTTPClient.METHOD_POST, "{}") != OK:
+        Toast.warning("You cannot dance just now.")
 
 ## A tap on a door or the stairs (LLM-801): ask the engine to take the
 ## character through. The window follows them from the
