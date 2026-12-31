@@ -67,6 +67,9 @@ var _problem := ""          # why the last order was refused, or ""
 var _busy := false          # an order is on its way
 var _asked := 0             # counts the readings; an order makes one on its way old
 var _reading := false
+var _roads_asked := 0       # the same for the readings of cannot_close
+var _reading_roads := false
+var _sign_told := {}        # by the id of a sign: how often it was told to have changed
 var _session := 0           # grows at a logout
 var _wants_to_place := false # the button was pressed, and the list is read first
 var _told_no_place := false # and there was none: the reason stays below the button until there is
@@ -110,7 +113,9 @@ func _ready() -> void:
     # The editor opens, or its catalog comes back.
     catalog_box.visibility_changed.connect(func() -> void:
         if catalog_box.is_visible_in_tree():
-            refresh())
+            refresh()
+        else:
+            _wants_to_place = false)
 
 
 func _exit_tree() -> void:
@@ -123,7 +128,7 @@ func _exit_tree() -> void:
 ## With each selected object. id is "" for one that was placed a moment ago. asset_id is ""
 ## when nothing is selected.
 func show_selected(asset_id: String, object_id := "") -> void:
-    var yes := asset_id != "" and (asset_id == ROAD_SIGN or not _leads(object_id).is_empty())
+    var yes := is_for(asset_id, object_id)
     if object_id != _sign_id or not yes:
         _question += 1
         _problem = ""
@@ -137,8 +142,14 @@ func show_selected(asset_id: String, object_id := "") -> void:
         refresh()
 
 
+## Every Road Sign, and any other signpost that leads somewhere already.
+func is_for(asset_id: String, object_id: String) -> bool:
+    return asset_id != "" and (asset_id == ROAD_SIGN or not _leads(object_id).is_empty())
+
+
 ## The sign was changed, here or by somebody else (world.gd object_sign_changed).
 func on_sign_changed(object_id: String) -> void:
+    _sign_told[object_id] = int(_sign_told.get(object_id, 0)) + 1
     if _selected and object_id == _sign_id:
         _build()
         refresh()
@@ -156,8 +167,7 @@ func _leads(object_id: String) -> Array:
 ## Logout: nothing of it stays.
 func forget() -> void:
     _session += 1
-    _asked += 1
-    _reading = false
+    _forget_readings()
     _busy = false
     _state = {}
     _cannot_close = {}
@@ -181,11 +191,11 @@ func _on_place_pressed() -> void:
     refresh()
 
 
-## The editor has the Road Sign on the pointer, or has put it down.
+## With each change of the editor's tool: whether it has the Road Sign on the pointer. Who
+## has taken another tool does not want to place a sign any more.
 func set_placing(yes: bool) -> void:
     _placing = yes
-    if yes:
-        _wants_to_place = false
+    _wants_to_place = false
     _show_catalog_box()
 
 
@@ -199,8 +209,8 @@ func _show_catalog_box() -> void:
         said = "Press the ground beside a road, near where it leaves the map. The sign goes there, and then you choose the village."
     elif _wants_to_place:
         said = "One moment…"
-    elif _failed != "":
-        said = _failed if _told_no_place else ""
+    elif _failed != "" and _told_no_place:
+        said = _failed
     elif _told_no_place and not _has_list():
         said = _message()
         _to_coordinator.visible = _state.get("link", "") == "none"
@@ -210,15 +220,18 @@ func _show_catalog_box() -> void:
     _place_said.visible = said != ""
 
 
+## After each reading. An older list is not enough to place a sign.
 func _answer_the_button() -> void:
-    if _wants_to_place:
-        _wants_to_place = false
-        _told_no_place = not _has_list()
-        if _has_list():
-            place_wanted.emit(true)
-    elif _has_list():
+    var there := _failed == "" and _has_list()
+    var place := _wants_to_place and there
+    if there:
         _told_no_place = false
+    elif _wants_to_place:
+        _told_no_place = true
+    _wants_to_place = false
     _show_catalog_box()
+    if place:
+        place_wanted.emit(true)
 
 
 ## Who has placed a sign to us and has none from us.
@@ -269,7 +282,15 @@ func refresh() -> void:
 
 
 func _read_roads() -> void:
+    if _reading_roads:
+        return
+    _reading_roads = true
+    _roads_asked += 1
+    var mine := _roads_asked
     _ask(HTTPClient.METHOD_GET, ROADS, null, func(status: int, answer: Dictionary) -> void:
+        if mine != _roads_asked:
+            return
+        _reading_roads = false
         if status != 200 or not answer.get("signs") is Array:
             return
         _cannot_close = {}
@@ -277,6 +298,14 @@ func _read_roads() -> void:
             if one is Dictionary and str(one.get("cannot_close", "")) != "":
                 _cannot_close[str(one.get("id", ""))] = str(one["cannot_close"])
         _build())
+
+
+## What is on its way now counts for nothing any more.
+func _forget_readings() -> void:
+    _asked += 1
+    _reading = false
+    _roads_asked += 1
+    _reading_roads = false
 
 
 func _has_list() -> bool:
@@ -297,41 +326,47 @@ func _message() -> String:
 
 # --- What the owner does ---
 
+## An order has the whole list of the sign. So each one is made from the list as it is when it
+## goes out: somebody else can have changed the sign while a question was open.
+
 ## A press on a village in the list: the sign leads there too.
-func _add(id: String, town: String) -> void:
-    _point(_ids() + [id], town)
+func _add(id: String, town: String, move := false) -> void:
+    var ids := _ids().filter(func(one: String) -> bool: return one != id)
+    _point(ids + [id], town, move, _add.bind(id, town, true))
 
 
 func _remove(id: String, town: String, state: String) -> void:
-    var rest := _ids().filter(func(one: String) -> bool: return one != id)
+    var go := func() -> void: _point(_ids().filter(func(one: String) -> bool: return one != id), town)
     if state in NO_ROAD:
-        _point(rest, town)
+        go.call()
         return
-    _ask_first("Remove the connection with %s? The road closes for both villages." % town, "Remove it", "Keep it", func() -> void:
-        # As the sign is by now: somebody else can have changed it.
-        _point(_ids().filter(func(one: String) -> bool: return one != id), town))
+    _ask_first("Remove the connection with %s? The road closes for both villages." % town, "Remove it", "Keep it", go)
 
 
 func _ids() -> Array:
     return _leads(_sign_id).map(func(one) -> String: return str(one.get("id", "")))
 
 
-## Sets the whole list of the sign. town is the village that this is about.
-func _point(ids: Array, town: String, move := false) -> void:
+## Sets the whole list of the sign. town is the village that this is about, and move_it does
+## the same once more when another sign leads there and the owner wants to move that.
+func _point(ids: Array, town: String, move := false, move_it := Callable()) -> void:
     var sign_id := _sign_id
     if sign_id == "" or _busy:
         return
     var body := {"object_id": sign_id, "village_ids": ids}
     if move:
         body["move"] = true
+    var told := int(_sign_told.get(sign_id, 0))
     _order(SET, body, func(status: int, answer: Dictionary) -> void:
-        if status == 200:
+        if status == 200 and told != int(_sign_told.get(sign_id, 0)):
+            pass # a frame has told of the sign meanwhile: it is as new as this answer, or newer, or that one still comes
+        elif status == 200:
             world.apply_object_sign_changed({"id": sign_id, "sign": answer.get("sign")})
         elif sign_id != _sign_id:
             return
-        elif status == 409 and answer.get("code") == "other_sign":
+        elif status == 409 and answer.get("code") == "other_sign" and move_it.is_valid():
             _ask_first("The sign at tile (%d, %d) leads to %s already. Move the connection to this sign?" % [int(answer.get("tile_x", 0)), int(answer.get("tile_y", 0)), town],
-                "Move it", "Leave it there", func() -> void: _point(ids, town, true))
+                "Move it", "Leave it there", move_it)
         elif status == 422 and answer.get("code") == "unknown_village":
             _problem = "%s is not in the list any more." % town
         else:
@@ -370,8 +405,7 @@ func _ask_first(question: String, yes: String, no: String, act: Callable) -> voi
 func _order(route: String, body: Dictionary, done: Callable) -> void:
     _busy = true
     _problem = ""
-    _asked += 1 # a reading on its way can be from before this order
-    _reading = false
+    _forget_readings() # they can be from before this order
     _build()
     _ask(HTTPClient.METHOD_POST, route, body, func(status: int, answer: Dictionary) -> void:
         _busy = false

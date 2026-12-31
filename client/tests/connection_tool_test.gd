@@ -23,15 +23,20 @@ const TESTS := [
     "_test_add_and_remove",
     "_test_a_road_asks_first",
     "_test_move_from_another_sign",
+    "_test_the_sign_changes_during_a_question",
+    "_test_an_answer_after_a_newer_frame",
+    "_test_he_has_gone_on_meanwhile",
     "_test_refusals",
     "_test_open_an_old_road_again",
     "_test_cannot_close",
+    "_test_late_readings_of_the_roads",
     "_test_words_of_strangers",
     "_test_it_asks_again",
     "_test_it_stands_still",
     "_test_late_answers",
     "_test_another_sign_is_selected",
     "_test_which_objects",
+    "_test_a_post_becomes_a_sign",
     "_test_logout",
     "_test_wiring",
 ]
@@ -120,7 +125,7 @@ func _start() -> void:
         _tool.set_placing(yes))
     _tool.coordinator_wanted.connect(func() -> void: _heard.append("coordinator"))
     _tool.asking.connect(func(open: bool) -> void: _heard.append("asks" if open else "asked"))
-    _world.object_sign_changed.connect(_tool.on_sign_changed)
+    _world.object_sign_changed.connect(_panel.on_sign_changed)
     _panel.visible = true
 
 
@@ -390,6 +395,46 @@ func _test_move_from_another_sign() -> void:
     _check("moved", _tool._ids(), ["i", "b"])
 
 
+func _test_the_sign_changes_during_a_question() -> void:
+    _select([["i", "Ipswich"], ["l", "Lynn"]])
+    _answer(GET_ALL, 200, _all())
+    _press("Beverly")
+    _answer(SET, 409, {"error": "x", "code": "other_sign", "village_id": "b", "sign_id": "s2", "tile_x": 1, "tile_y": 2})
+    # Another admin takes Lynn off and adds Wenham.
+    _world.apply_object_sign_changed({"id": SIGN, "sign": _says([["i", "Ipswich"], ["w", "Wenham"]])})
+    _tool._confirm._yes.pressed.emit()
+    _check("only Beverly is added to what is there now", _body(SET), {"object_id": SIGN, "village_ids": ["i", "w", "b"], "move": true})
+
+
+func _test_an_answer_after_a_newer_frame() -> void:
+    _select()
+    _answer(GET_ALL, 200, _all())
+    _press("Beverly")
+    _world.apply_object_sign_changed({"id": SIGN, "sign": _says([["b", "Beverly"]])})
+    _world.apply_object_sign_changed({"id": SIGN, "sign": _says([["b", "Beverly"], ["l", "Lynn"]])})
+    _answer(SET, 200, {"id": SIGN, "sign": _says([["b", "Beverly"]])})
+    _check("the newer one stays", _tool._ids(), ["b", "l"])
+
+
+func _test_he_has_gone_on_meanwhile() -> void:
+    _answer(GET_ALL, 200, _all())
+    _tool._place.pressed.emit()
+    _panel.visible = false
+    _answer(GET_ALL, 200, _all())
+    _check("the editor was closed", _heard, [])
+    _panel.visible = true
+    _answer(GET_ALL, 200, _all())
+    _check("and nothing comes later", _heard, [])
+    _tool._place.pressed.emit()
+    _tool.set_placing(false) # main.gd, when another tool is taken
+    _answer(GET_ALL, 200, _all())
+    _check("another tool was taken", _heard, [])
+    for one in [[0, "", _tool.NOT_READ], [403, {}, "Only an admin of this village can do that."]]:
+        _tool._place.pressed.emit()
+        _answer(GET_ALL, one[0], one[1])
+        _check("an older list is not enough", [_heard, _shows(_tool.catalog_box)], [[], [one[2]]])
+
+
 func _test_refusals() -> void:
     _select()
     _answer(GET_ALL, 200, _all())
@@ -439,6 +484,21 @@ func _test_cannot_close() -> void:
     _tool.refresh()
     _answer(GET_ROADS, 200, {"signs": [{"id": SIGN}]})
     _check("and no more", _words()[-1], "Connected")
+
+
+func _test_late_readings_of_the_roads() -> void:
+    _select([["b", "Beverly"]])
+    _answer(GET_ALL, 200, _all([_row("b", "Beverly", "connected")]))
+    _tool.refresh()
+    _check("one at a time", _routes().count(GET_ROADS), 1)
+    _press("Ipswich")
+    _answer(SET, 200, {"id": SIGN, "sign": _says([["b", "Beverly"], ["i", "Ipswich"]])})
+    _check("a new one after an order", _routes().count(GET_ROADS), 2)
+    var old: Callable = _asked.filter(func(one) -> bool: return one[0] == GET_ROADS)[0][2]
+    _asked = _asked.filter(func(one) -> bool: return one[2] != old)
+    _answer(GET_ROADS, 200, {"signs": [{"id": SIGN}]})
+    old.call(200, JSON.stringify({"signs": [{"id": SIGN, "cannot_close": "People could walk around it."}]}))
+    _check("the one from before it says nothing", _words().has("People could walk around it."), false)
 
 
 func _test_words_of_strangers() -> void:
@@ -521,6 +581,17 @@ func _test_which_objects() -> void:
     _check("a villager", _tool.visible, false)
 
 
+func _test_a_post_becomes_a_sign() -> void:
+    _select([], "p1", POST)
+    _world.apply_object_sign_changed({"id": "p1", "sign": _says([["b", "Beverly"]])})
+    _check("an operator points it", [_tool.visible, _panel._name_input.visible, _words()[1]], [true, false, "Beverly"])
+    _world.apply_object_sign_changed({"id": "p1", "sign": null})
+    _check("and no more", [_tool.visible, _panel._name_input.visible], [false, true])
+    _panel.show_selection({})
+    _world.apply_object_sign_changed({"id": "p1", "sign": _says([["b", "Beverly"]])})
+    _check("not when it is no longer selected", _tool.visible, false)
+
+
 func _test_logout() -> void:
     _select([["b", "Beverly"]])
     _answer(GET_ALL, 200, _all([_row("b", "Beverly", "connected")]))
@@ -535,7 +606,7 @@ func _test_logout() -> void:
 ## The rest of the way: what main.gd ties together, and what editor.gd says of a sign.
 func _test_wiring() -> void:
     var source := FileAccess.get_file_as_string("res://scripts/main.gd")
-    for line in ["world.object_saved.connect(editor.on_object_saved)", "world.object_sign_changed.connect(connects.on_sign_changed)", "editor_panel.connection_tool.set_placing(", "editor_panel.connection_tool.forget()"]:
+    for line in ["world.object_saved.connect(editor.on_object_saved)", "world.object_sign_changed.connect(editor_panel.on_sign_changed)", "editor_panel.connection_tool.set_placing(", "editor_panel.connection_tool.forget()"]:
         _check("main.gd has " + line, source.contains(line), true)
 
     var main := Node.new()

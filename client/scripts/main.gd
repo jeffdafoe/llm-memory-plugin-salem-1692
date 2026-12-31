@@ -1075,7 +1075,7 @@ func _build_ui() -> void:
         if not _another_window_than("coordinator"):
             coordinator_panel_layer.open())
     world.object_saved.connect(editor.on_object_saved)
-    world.object_sign_changed.connect(connects.on_sign_changed)
+    world.object_sign_changed.connect(editor_panel.on_sign_changed)
     editor_panel.terrain_mode_toggled.connect(_on_terrain_mode_toggled)
     editor_panel.terrain_type_selected.connect(_on_terrain_type_selected)
     editor_panel.owner_changed.connect(_on_owner_changed)

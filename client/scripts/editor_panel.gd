@@ -2684,10 +2684,7 @@ func show_selection(info: Dictionary) -> void:
     var name: String = asset.get("name", asset_id)
     _selection_label.text = name
 
-    # A road sign has its name from the villages that it leads to.
-    connection_tool.show_selected(asset_id, info.get("object_id", ""))
-    _name_header.visible = not connection_tool.visible
-    _name_input.visible = _name_header.visible
+    _show_sign_or_name(asset_id, info.get("object_id", ""))
 
     # Show attachments if this asset has slots
     _build_attachments(asset_id)
@@ -2780,6 +2777,23 @@ func show_selection(info: Dictionary) -> void:
     # read them straight off the selection info rather than fetching.
     var refreshes_raw = info.get("refreshes", [])
     _show_refreshes_for_object(info.get("object_id", ""), asset_id, refreshes_raw if refreshes_raw is Array else [])
+
+## A road sign has its name from the villages that it leads to, and shows those.
+func _show_sign_or_name(asset_id: String, object_id: String) -> void:
+    connection_tool.show_selected(asset_id, object_id)
+    _name_header.visible = not connection_tool.visible
+    _name_input.visible = _name_header.visible
+
+## From world.gd. An ordinary signpost can become a road sign while it is selected, and an
+## ordinary one again.
+func on_sign_changed(object_id: String) -> void:
+    connection_tool.on_sign_changed(object_id)
+    var node = world.placed_objects.get(object_id)
+    if not _selection_info_scroll.visible or not _asset_fields_section.visible or object_id != _name_input_object_id or not is_instance_valid(node):
+        return
+    var asset_id := str(node.get_meta("asset_id", ""))
+    if connection_tool.is_for(asset_id, object_id) != connection_tool.visible:
+        _show_sign_or_name(asset_id, object_id)
 
 ## Called by editor when an NPC is selected/deselected. Reuses the selection
 ## panel but swaps to NPC-only fields (no owner, no attachments, no delete
