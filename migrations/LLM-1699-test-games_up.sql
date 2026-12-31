@@ -5,6 +5,9 @@
 -- The old key left the settings registry: nothing reads or writes its row any more, so it
 -- is deleted.
 --
+-- The names are trimmed as the engine trimmed them (strings.TrimSpace), so that an entry of
+-- white space alone does not become one that the engine cannot read.
+--
 -- setting is checkpoint-written: deploy.sh runs stop -> migrate -> start. The old engine
 -- writes the old key for the last time at the stop, before this runs.
 --
@@ -14,10 +17,10 @@
 BEGIN;
 
 INSERT INTO setting (key, value)
-SELECT 'test_games', coalesce(string_agg('night-watch:' || btrim(name), ', ' ORDER BY place), '')
+SELECT 'test_games', coalesce(string_agg('night-watch:' || btrim(name, E' \t\n\r\f\x0b'), ', ' ORDER BY place), '')
   FROM setting s
  CROSS JOIN LATERAL unnest(string_to_array(coalesce(s.value, ''), ',')) WITH ORDINALITY AS names (name, place)
- WHERE s.key = 'night_watch_players' AND btrim(name) <> ''
+ WHERE s.key = 'night_watch_players' AND btrim(name, E' \t\n\r\f\x0b') <> ''
 HAVING count(*) > 0
 ON CONFLICT (key) DO NOTHING;
 

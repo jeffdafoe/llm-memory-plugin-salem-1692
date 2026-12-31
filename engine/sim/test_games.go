@@ -44,7 +44,7 @@ func parseTestGames(setting string) ([]testGameEntry, error) {
 		}
 		game, player, _ := strings.Cut(text, ":")
 		e := testGameEntry{strings.TrimSpace(game), strings.TrimSpace(player)}
-		if e.game == "" || e.player == "" {
+		if e.game == "" || e.player == "" || strings.Contains(e.player, ":") {
 			return nil, fmt.Errorf("%q is not a game and a player, like %s:ann", text, testGames[0])
 		}
 		if !slices.Contains(testGames, e.game) {

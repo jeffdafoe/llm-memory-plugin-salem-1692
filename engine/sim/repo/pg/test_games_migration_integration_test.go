@@ -47,6 +47,7 @@ func TestTestGamesMigration_Integration(t *testing.T) {
 	for _, tc := range []struct{ name, seed, want string }{
 		{"two names", `('night_watch_players', 'ann,ben')`, "night-watch:ann, night-watch:ben"},
 		{"spaces and empty places", `('night_watch_players', ' ben , ,ann,')`, "night-watch:ben, night-watch:ann"},
+		{"a tab and a line's end", `('night_watch_players', E'\tann\r\n,\t,\n')`, "night-watch:ann"},
 		{"nobody", `('night_watch_players', '')`, ""},
 		{"no value", `('night_watch_players', NULL)`, ""},
 		{"changed since", `('night_watch_players', 'ann'), ('test_games', 'night-watch:*')`, "night-watch:*"},
@@ -65,6 +66,9 @@ func TestTestGamesMigration_Integration(t *testing.T) {
 		}
 		if _, err := sim.ApplySetting(&sim.WorldSettings{}, sim.TestGamesSettingKey, tc.want); err != nil {
 			t.Errorf("%s: the engine refuses it: %v", tc.name, err)
+		}
+		if got := sim.TestGamesOf(tc.want, "ann"); (len(got) == 1) != (tc.want != "") {
+			t.Errorf("%s: ann may open %v", tc.name, got)
 		}
 	}
 

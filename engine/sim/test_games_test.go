@@ -35,6 +35,7 @@ func TestTestGamesOf(t *testing.T) {
 		{"ann", "ann", ""},
 		{"*", "ann", ""},
 		{"night-watch:*,trey:ann", "ann", ""},
+		{"night-watch:ann:ben", "ann:ben", ""},
 	} {
 		if got := strings.Join(TestGamesOf(tc.setting, tc.login), " "); got != tc.want {
 			t.Errorf("%q for %q: %q, want %q", tc.setting, tc.login, got, tc.want)
@@ -72,6 +73,7 @@ func TestTestGamesSetting(t *testing.T) {
 		{" night-watch:ann, night-watch:* ", "night-watch:ann, night-watch:*", ""},
 		{"ann", "night-watch:ann, night-watch:*", "is not a game and a player"},
 		{"night-watch:", "night-watch:ann, night-watch:*", "is not a game and a player"},
+		{"night-watch:ann:ben", "night-watch:ann, night-watch:*", "is not a game and a player"},
 		{"nightwatch:ann", "night-watch:ann, night-watch:*", `no game in test called "nightwatch"`},
 		{"", "", ""},
 	} {
