@@ -28,7 +28,7 @@ func TestIntegration_GiftToPlayer_Restart(t *testing.T) {
 	w.ItemKinds = map[sim.ItemKind]*sim.ItemKindDef{"bread": {Name: "bread", DisplayLabel: "Bread"}}
 	w.Actors = map[sim.ActorID]*sim.Actor{
 		giver: {ID: giver, DisplayName: "Lewis Walker", Kind: sim.KindNPCShared, LLMAgent: "salem-villager", State: sim.StateIdle,
-			Inventory: map[sim.ItemKind]int{"bread": 3}},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 3})},
 		player: {ID: player, DisplayName: "Jefferey", Kind: sim.KindPC, LoginUsername: "jeff", State: sim.StateIdle, LastPCSeenAt: &now},
 	}
 	save := func() {
@@ -43,7 +43,7 @@ func TestIntegration_GiftToPlayer_Restart(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadWorld: %v", err)
 		}
-		if g, p := loaded.Actors[giver].Inventory["bread"], loaded.Actors[player].Inventory["bread"]; g != wantGiver || p != wantPlayer {
+		if g, p := loaded.Actors[giver].Goods.Count("bread"), loaded.Actors[player].Goods.Count("bread"); g != wantGiver || p != wantPlayer {
 			t.Errorf("%s: bread giver %d, player %d, want %d and %d", when, g, p, wantGiver, wantPlayer)
 		}
 		if len(loaded.PayLedger) != 0 {

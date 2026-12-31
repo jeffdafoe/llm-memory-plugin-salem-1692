@@ -123,9 +123,9 @@ func TestOrderFacts_LongNounIsNotCut(t *testing.T) {
 func TestRefusals_CountGoodsInCatalogWords(t *testing.T) {
 	w := wordsWorld()
 	hannah := w.Actors["hannah"]
-	hannah.Inventory = map[ItemKind]int{"flour": 3}
+	hannah.Goods = GoodsOf(map[ItemKind]int{"flour": 3})
 	w.Orders = map[OrderID]*Order{1: {ID: 1, State: OrderStateReady, SellerID: "hannah", BuyerID: "lewis", ConsumerIDs: []ActorID{"lewis"}, Item: "flour", Qty: 2}}
-	_, short := DeliverOrder("hannah", 1, time.Now()).Fn(&World{ItemKinds: w.ItemKinds, Actors: map[ActorID]*Actor{"hannah": {ID: "hannah", Inventory: map[ItemKind]int{"flour": 1}},
+	_, short := DeliverOrder("hannah", 1, time.Now()).Fn(&World{ItemKinds: w.ItemKinds, Actors: map[ActorID]*Actor{"hannah": {ID: "hannah", Goods: GoodsOf(map[ItemKind]int{"flour": 1})},
 		"lewis": {ID: "lewis"}}, Orders: w.Orders})
 	for _, tc := range []struct {
 		got  error

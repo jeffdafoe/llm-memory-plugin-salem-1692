@@ -257,7 +257,7 @@ func TestConsumableDeadEndHere(t *testing.T) {
 		}}
 	}
 	mkActor := func(inside sim.StructureID, needs map[sim.NeedKey]int, inv map[sim.ItemKind]int) *sim.ActorSnapshot {
-		return &sim.ActorSnapshot{InsideStructureID: inside, Pos: sim.WorldPos{X: 10, Y: 10}.Tile(), Needs: needs, Inventory: inv}
+		return &sim.ActorSnapshot{InsideStructureID: inside, Pos: sim.WorldPos{X: 10, Y: 10}.Tile(), Needs: needs, Goods: sim.GoodsOf(inv)}
 	}
 	mkSnap := func(objs map[sim.VillageObjectID]*sim.VillageObject, a *sim.ActorSnapshot) *sim.Snapshot {
 		return &sim.Snapshot{

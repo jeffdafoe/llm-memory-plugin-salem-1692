@@ -16,8 +16,8 @@ func wornUnits(t *testing.T, w *sim.World, id sim.ActorID, kind sim.ItemKind) []
 	t.Helper()
 	res, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		a := world.Actors[id]
-		units := slices.Clone(a.WornSpares[kind])
-		if left := a.GarmentWear[kind] + a.ToolWear[kind]; left > 0 {
+		units := slices.Clone(a.Goods.Row(kind).Spares)
+		if left := a.Goods.Row(kind).GarmentLeft + a.Goods.Row(kind).ToolLeft; left > 0 {
 			units = append(units, left)
 		}
 		slices.Sort(units)
@@ -41,17 +41,14 @@ func setPack(t *testing.T, w *sim.World, id sim.ActorID, kind sim.ItemKind, qty,
 	t.Helper()
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		a := world.Actors[id]
-		a.Inventory[kind] = qty
-		wear := &a.GarmentWear
-		if kind == "skillet" {
-			wear = &a.ToolWear
+		row := a.Goods.Row(kind)
+		row.Qty = qty
+		if left > 0 && kind == "skillet" {
+			row.ToolLeft = left
+		} else if left > 0 {
+			row.GarmentLeft = left
 		}
-		if *wear == nil {
-			*wear = map[sim.ItemKind]int{}
-		}
-		if left > 0 {
-			(*wear)[kind] = left
-		}
+		a.Goods.Restore(kind, row)
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("setPack: %v", err)
@@ -172,8 +169,8 @@ func TestMadeToOrder_IsNew(t *testing.T) {
 			at := time.Now().UTC()
 			if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 				a := world.Actors["alice"]
-				a.Inventory["skillet"] = c.held // 2 uses left on her own, and a worn spare
-				a.WornSpares = map[sim.ItemKind][]int{"skillet": {5}}
+				a.Goods.Set("skillet", c.held) // 2 uses left on her own, and a worn spare
+				a.Goods = a.Goods.WithSpares(map[sim.ItemKind][]int{"skillet": {5}})
 				world.Orders[9] = &sim.Order{
 					ID: 9, State: sim.OrderStateReady, Item: "skillet", Qty: 1, SellerID: "alice", BuyerID: "bob",
 					ConsumerIDs: []sim.ActorID{"bob"}, CreatedAt: at, ExpiresAt: at.Add(time.Hour),

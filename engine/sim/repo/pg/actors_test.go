@@ -3,6 +3,7 @@ package pg
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -552,25 +553,19 @@ func TestActorsRepo_LoadAll_HappyPath(t *testing.T) {
 	if len(a.Needs) != 2 || a.Needs["hunger"] != 4 || a.Needs["tiredness"] != 18 {
 		t.Errorf("Needs = %v", a.Needs)
 	}
-	if len(a.Inventory) != 4 || a.Inventory["ale"] != 3 || a.Inventory["skillet"] != 2 || a.Inventory["coat"] != 2 {
-		t.Errorf("Inventory = %v", a.Inventory)
+	if a.Goods.Len() != 4 || a.Goods.Count("ale") != 3 || a.Goods.Count("skillet") != 2 || a.Goods.Count("coat") != 2 {
+		t.Errorf("Inventory = %v", a.Goods.Counts())
 	}
-	// LLM-330: a non-NULL uses_left restores the in-use tool's wear; NULL rows
-	// leave no entry.
-	if len(a.ToolWear) != 1 || a.ToolWear["skillet"] != 5 {
-		t.Errorf("ToolWear = %v, want skillet:5", a.ToolWear)
+	// uses_left is the tool in use (LLM-330), worn_minutes_left the garment in use (LLM-422),
+	// worn_spares the others (LLM-1192), and bought_from the seller (LLM-1462). NULL leaves
+	// nothing.
+	want := map[sim.ItemKind]sim.StoredGood{
+		"ale": {Qty: 3}, "coin_purse": {Qty: 1},
+		"skillet": {Qty: 2, ToolLeft: 5},
+		"coat":    {Qty: 2, GarmentLeft: 240, Spares: []int{90}, Bought: sim.Purchase{Seller: boughtFrom, At: boughtAt}},
 	}
-	// LLM-422: a non-NULL worn_minutes_left restores the in-use garment's wear;
-	// NULL rows leave no entry. The coat's worn_minutes_left (240) lands, the
-	// skillet's tool wear does not bleed into GarmentWear.
-	if len(a.GarmentWear) != 1 || a.GarmentWear["coat"] != 240 {
-		t.Errorf("GarmentWear = %v, want coat:240", a.GarmentWear)
-	}
-	if len(a.WornSpares) != 1 || !slices.Equal(a.WornSpares["coat"], []int{90}) {
-		t.Errorf("WornSpares = %v, want coat:[90] (LLM-1192)", a.WornSpares)
-	}
-	if want := (sim.Purchase{Seller: boughtFrom, At: boughtAt}); len(a.BoughtFrom) != 1 || a.BoughtFrom["coat"] != want {
-		t.Errorf("BoughtFrom = %v, want coat:%v only (LLM-1462)", a.BoughtFrom, want)
+	if got := a.Goods.Rows(); !reflect.DeepEqual(got, want) {
+		t.Errorf("goods = %+v, want %+v", got, want)
 	}
 
 	// Bare actor with all-NULL nullable fields.
@@ -624,8 +619,8 @@ func TestActorsRepo_LoadAll_HappyPath(t *testing.T) {
 	if b.SourceActivity != nil {
 		t.Errorf("actB SourceActivity = %+v, want nil (idle town-repair sentinel — LLM-737)", b.SourceActivity)
 	}
-	if len(b.Needs) != 0 || len(b.Inventory) != 0 {
-		t.Errorf("actB Needs=%v Inventory=%v", b.Needs, b.Inventory)
+	if len(b.Needs) != 0 || b.Goods.Len() != 0 {
+		t.Errorf("actB Needs=%v Inventory=%v", b.Needs, b.Goods.Counts())
 	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -800,7 +795,7 @@ func TestActorsRepo_SaveSnapshot_FullActor(t *testing.T) {
 			SpriteID:           "00000000-0000-0000-0000-5555eeeeeeee",
 			Facing:             "east",
 			Needs:              map[sim.NeedKey]int{"hunger": 4},
-			Inventory:          map[sim.ItemKind]int{"ale": 3},
+			Goods:              sim.GoodsOf(map[sim.ItemKind]int{"ale": 3}),
 			RoomSquare:         &roomlayout.Square{X: 2, Y: 5},
 			RoomChore:          "wipe_bar",
 		},
@@ -1111,10 +1106,10 @@ func TestActorsRepo_SaveSnapshot_ZeroQtyInventoryDropped(t *testing.T) {
 			DisplayName: "Mira",
 			Coins:       20,
 			State:       "idle",
-			Inventory: map[sim.ItemKind]int{
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{
 				"ale":   3,
 				"bread": 0, // zero qty → skip UPSERT, swept by DELETE
-			},
+			}),
 		},
 	}
 	if err := repo.SaveSnapshot(context.Background(), fakeTx{mock: mock}, actors); err != nil {
@@ -1194,13 +1189,11 @@ func TestActorsRepo_SaveSnapshot_ToolWearUsesLeft(t *testing.T) {
 			DisplayName: "Mira",
 			Coins:       20,
 			State:       "idle",
-			Inventory:   map[sim.ItemKind]int{"skillet": 2},
-			// LLM-1462: who it was bought of rides the same row.
-			BoughtFrom: map[sim.ItemKind]sim.Purchase{"skillet": {Seller: "Ezekiel Crane", At: boughtAt}},
-			ToolWear: map[sim.ItemKind]int{
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"skillet": 2}).WithToolWear(map[sim.ItemKind]int{
 				"skillet": 5,
 				"mallet":  2, // no mallet inventory row — wear rides nothing, dropped
-			},
+			}).WithBought(map[sim.ItemKind]sim.Purchase{"skillet": {Seller: "Ezekiel Crane", At: boughtAt}}),
+			// LLM-1462: who it was bought of rides the same row.
 		},
 	}
 	if err := repo.SaveSnapshot(context.Background(), fakeTx{mock: mock}, actors); err != nil {
@@ -1366,7 +1359,7 @@ func TestActorsRepo_SaveSnapshot_NegativeInventoryQuantity(t *testing.T) {
 	actors := map[sim.ActorID]*sim.Actor{
 		actA: {
 			ID: actA, DisplayName: "X", State: "idle",
-			Inventory: map[sim.ItemKind]int{"ale": -1},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": -1}),
 		},
 	}
 	err := repo.SaveSnapshot(context.Background(), fakeTx{mock: mock}, actors)
@@ -1381,12 +1374,11 @@ func TestActorsRepo_SaveSnapshot_NonPositiveToolWear(t *testing.T) {
 	actors := map[sim.ActorID]*sim.Actor{
 		actA: {
 			ID: actA, DisplayName: "X", State: "idle",
-			Inventory: map[sim.ItemKind]int{"skillet": 1},
-			ToolWear:  map[sim.ItemKind]int{"skillet": 0},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"skillet": 1}).WithToolWear(map[sim.ItemKind]int{"skillet": -1}),
 		},
 	}
 	err := repo.SaveSnapshot(context.Background(), fakeTx{mock: mock}, actors)
-	assertValidationOnly(t, mock, err, "uses_left=0")
+	assertValidationOnly(t, mock, err, "uses_left=-1")
 }
 
 // TestActorsRepo_SaveSnapshot_EmptyInventoryKind — guards whitespace /
@@ -1396,7 +1388,7 @@ func TestActorsRepo_SaveSnapshot_EmptyInventoryKind(t *testing.T) {
 	actors := map[sim.ActorID]*sim.Actor{
 		actA: {
 			ID: actA, DisplayName: "X", State: "idle",
-			Inventory: map[sim.ItemKind]int{"   ": 3},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"   ": 3}),
 		},
 	}
 	err := repo.SaveSnapshot(context.Background(), fakeTx{mock: mock}, actors)

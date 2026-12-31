@@ -52,7 +52,7 @@ func buildArrivalWorld(t *testing.T) (*sim.World, func()) {
 		"seller": {
 			ID: "seller", DisplayName: "Elizabeth", Kind: sim.KindNPCShared,
 			State:             sim.StateIdle,
-			Inventory:         map[sim.ItemKind]int{"stew": 5},
+			Goods:             sim.GoodsOf(map[sim.ItemKind]int{"stew": 5}),
 			InsideStructureID: "farm",
 			RecentActions:     sim.NewRingBuffer[sim.Action](4),
 		},

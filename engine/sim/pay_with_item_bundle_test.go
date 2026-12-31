@@ -25,7 +25,7 @@ func readBundleActorState(t *testing.T, w *sim.World, id sim.ActorID) pwiBundleS
 		st := pwiBundleState{inv: map[sim.ItemKind]int{}}
 		if a := world.Actors[id]; a != nil {
 			st.coins = a.Coins
-			for k, v := range a.Inventory {
+			for k, v := range a.Goods.Kinds() {
 				st.inv[k] = v
 			}
 		}

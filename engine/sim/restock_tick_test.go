@@ -20,11 +20,11 @@ import (
 // it (TestActorHasBuyPath_Gates) set Coins themselves.
 func reseller(id ActorID, kind ActorKind, item ItemKind, cap, onHand int) *Actor {
 	return &Actor{
-		ID:        id,
-		Kind:      kind,
-		LLMAgent:  string(id) + "-agent",
-		Coins:     50,
-		Inventory: map[ItemKind]int{item: onHand},
+		ID:       id,
+		Kind:     kind,
+		LLMAgent: string(id) + "-agent",
+		Coins:    50,
+		Goods:    GoodsOf(map[ItemKind]int{item: onHand}),
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: item, Source: RestockSourceBuy, Max: cap},
 		}},
@@ -50,7 +50,7 @@ func addSupplier(w *World, id ActorID, item ItemKind) *Actor {
 		Kind:            KindNPCStateful,
 		DisplayName:     string(id),
 		WorkStructureID: sid,
-		Inventory:       map[ItemKind]int{item: 10},
+		Goods:           GoodsOf(map[ItemKind]int{item: 10}),
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: item, Source: RestockSourceProduce, Max: 20},
 		}},
@@ -339,10 +339,10 @@ func TestEvaluateRestock_AtPostNoBatchStamps(t *testing.T) {
 // forage source for the item — so here she remembers her own raspberry bush.
 func TestEvaluateRestock_LowForageStockStamps(t *testing.T) {
 	a := &Actor{
-		ID:        "prudence",
-		Kind:      KindNPCStateful,
-		LLMAgent:  "prudence-agent",
-		Inventory: map[ItemKind]int{"raspberries": 1}, // 10% of cap 10 < 25%
+		ID:       "prudence",
+		Kind:     KindNPCStateful,
+		LLMAgent: "prudence-agent",
+		Goods:    GoodsOf(map[ItemKind]int{"raspberries": 1}), // 10% of cap 10 < 25%
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: "raspberries", Source: RestockSourceForage, Max: 10},
 		}},
@@ -376,11 +376,11 @@ func TestEvaluateRestock_LowForageStockStamps(t *testing.T) {
 // nag). The floor-off control proves the conserve gate is what suppresses it.
 func TestEvaluateRestock_ConservingKeeperNoBuyWarrant(t *testing.T) {
 	keeper := &Actor{
-		ID:        "john",
-		Kind:      KindNPCStateful,
-		LLMAgent:  "john-agent",
-		Coins:     8,                                         // below the floor
-		Inventory: map[ItemKind]int{"ale": 20, "carrots": 1}, // ale overstocked (produce ware), carrots low (buy)
+		ID:       "john",
+		Kind:     KindNPCStateful,
+		LLMAgent: "john-agent",
+		Coins:    8,                                                  // below the floor
+		Goods:    GoodsOf(map[ItemKind]int{"ale": 20, "carrots": 1}), // ale overstocked (produce ware), carrots low (buy)
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: "ale", Source: RestockSourceProduce, Max: 24},
 			{Item: "carrots", Source: RestockSourceBuy, Max: 6},
@@ -410,11 +410,11 @@ func TestEvaluateRestock_ConservingKeeperNoBuyWarrant(t *testing.T) {
 // warrant stands (the empty-shelf exception, mirroring merchantConserve).
 func TestEvaluateRestock_CoinPoorEmptyShelfStillWarrants(t *testing.T) {
 	keeper := &Actor{
-		ID:        "john",
-		Kind:      KindNPCStateful,
-		LLMAgent:  "john-agent",
-		Coins:     8, // below the floor, but nothing overstocked
-		Inventory: map[ItemKind]int{"carrots": 1},
+		ID:       "john",
+		Kind:     KindNPCStateful,
+		LLMAgent: "john-agent",
+		Coins:    8, // below the floor, but nothing overstocked
+		Goods:    GoodsOf(map[ItemKind]int{"carrots": 1}),
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: "carrots", Source: RestockSourceBuy, Max: 6},
 		}},
@@ -440,11 +440,11 @@ func TestEvaluateRestock_CoinPoorEmptyShelfStillWarrants(t *testing.T) {
 // the same water pile a NON-input and she is conserving again, buy warrant suppressed.
 func TestEvaluateRestock_ProductionInputPileIsNotOverstock(t *testing.T) {
 	keeper := &Actor{
-		ID:        "hannah",
-		Kind:      KindNPCStateful,
-		LLMAgent:  "hannah-agent",
-		Coins:     2,                                                        // below the floor
-		Inventory: map[ItemKind]int{"water": 19, "flour": 1, "porridge": 0}, // wares bare, raw material piled
+		ID:       "hannah",
+		Kind:     KindNPCStateful,
+		LLMAgent: "hannah-agent",
+		Coins:    2,                                                                 // below the floor
+		Goods:    GoodsOf(map[ItemKind]int{"water": 19, "flour": 1, "porridge": 0}), // wares bare, raw material piled
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: "porridge", Source: RestockSourceProduce, Max: 30},
 			{Item: "water", Source: RestockSourceBuy, Max: 10},
@@ -496,11 +496,11 @@ func TestEvaluateRestock_ProductionInputPileIsNotOverstock(t *testing.T) {
 // keep flowing — a worse deadlock than the one LLM-462 fixed.
 func TestEvaluateRestock_ExcludedInputStillReordersItself(t *testing.T) {
 	keeper := &Actor{
-		ID:        "hannah",
-		Kind:      KindNPCStateful,
-		LLMAgent:  "hannah-agent",
-		Coins:     2,
-		Inventory: map[ItemKind]int{"water": 0, "porridge": 0}, // the excluded input is the one that ran out
+		ID:       "hannah",
+		Kind:     KindNPCStateful,
+		LLMAgent: "hannah-agent",
+		Coins:    2,
+		Goods:    GoodsOf(map[ItemKind]int{"water": 0, "porridge": 0}), // the excluded input is the one that ran out
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: "porridge", Source: RestockSourceProduce, Max: 30},
 			{Item: "water", Source: RestockSourceBuy, Max: 10},
@@ -537,11 +537,11 @@ func TestEvaluateRestock_ExcludedInputStillReordersItself(t *testing.T) {
 // suppressed.
 func TestEvaluateRestock_ConservingKeeperForageStillWarrants(t *testing.T) {
 	keeper := &Actor{
-		ID:        "prudence",
-		Kind:      KindNPCStateful,
-		LLMAgent:  "prudence-agent",
-		Coins:     8,                                                  // below the floor
-		Inventory: map[ItemKind]int{"porridge": 20, "raspberries": 1}, // porridge overstocked (produce), raspberries low (forage)
+		ID:       "prudence",
+		Kind:     KindNPCStateful,
+		LLMAgent: "prudence-agent",
+		Coins:    8,                                                           // below the floor
+		Goods:    GoodsOf(map[ItemKind]int{"porridge": 20, "raspberries": 1}), // porridge overstocked (produce), raspberries low (forage)
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: "porridge", Source: RestockSourceProduce, Max: 30},
 			{Item: "raspberries", Source: RestockSourceForage, Max: 10},
@@ -571,10 +571,10 @@ func TestEvaluateRestock_ConservingKeeperForageStillWarrants(t *testing.T) {
 // forgotten / sold / deleted / never-seeded bushes).
 func TestEvaluateRestock_ForageNoRememberedBush_NoStamp(t *testing.T) {
 	a := &Actor{
-		ID:        "prudence",
-		Kind:      KindNPCStateful,
-		LLMAgent:  "prudence-agent",
-		Inventory: map[ItemKind]int{"raspberries": 0}, // empty, below threshold
+		ID:       "prudence",
+		Kind:     KindNPCStateful,
+		LLMAgent: "prudence-agent",
+		Goods:    GoodsOf(map[ItemKind]int{"raspberries": 0}), // empty, below threshold
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: "raspberries", Source: RestockSourceForage, Max: 10},
 		}},
@@ -631,10 +631,10 @@ func TestEvaluateRestock_CapZeroSkipped(t *testing.T) {
 // restock — that's the produce tick's job, not this producer's.
 func TestEvaluateRestock_ProduceEntriesIgnored(t *testing.T) {
 	a := &Actor{
-		ID:        "baker",
-		Kind:      KindNPCStateful,
-		LLMAgent:  "baker-agent",
-		Inventory: map[ItemKind]int{"bread": 0},
+		ID:       "baker",
+		Kind:     KindNPCStateful,
+		LLMAgent: "baker-agent",
+		Goods:    GoodsOf(map[ItemKind]int{"bread": 0}),
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: "bread", Source: RestockSourceProduce, Max: 20},
 		}},
@@ -752,8 +752,8 @@ func TestEvaluateRestock_WalkingSkipped(t *testing.T) {
 // above threshold are passed over, and the buy source is reported.
 func TestFirstActionableLowEntry_BuyDeterministicOrder(t *testing.T) {
 	a := &Actor{
-		ID:        "merchant",
-		Inventory: map[ItemKind]int{"flour": 9, "salt": 1, "ale": 0},
+		ID:    "merchant",
+		Goods: GoodsOf(map[ItemKind]int{"flour": 9, "salt": 1, "ale": 0}),
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: "flour", Source: RestockSourceBuy, Max: 10}, // stocked, above threshold
 			{Item: "salt", Source: RestockSourceBuy, Max: 10},  // low
@@ -785,9 +785,9 @@ func TestFirstActionableLowEntry_BuyBeforeForageAndActionability(t *testing.T) {
 
 	// Both a low buy and a low (actionable) forage entry → buy wins.
 	both := &Actor{
-		ID:        "prudence",
-		Coins:     20, // means to pay: without it the low BUY entry has no path (LLM-406) and forage would win by default
-		Inventory: map[ItemKind]int{"raspberries": 0, "milk": 1},
+		ID:    "prudence",
+		Coins: 20, // means to pay: without it the low BUY entry has no path (LLM-406) and forage would win by default
+		Goods: GoodsOf(map[ItemKind]int{"raspberries": 0, "milk": 1}),
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: "raspberries", Source: RestockSourceForage, Max: 10},
 			{Item: "milk", Source: RestockSourceBuy, Max: 10},
@@ -803,8 +803,8 @@ func TestFirstActionableLowEntry_BuyBeforeForageAndActionability(t *testing.T) {
 
 	// Forage-only low WITH an actionable remembered bush → forage source returned.
 	forageOnly := &Actor{
-		ID:        "prudence",
-		Inventory: map[ItemKind]int{"milk": 9, "raspberries": 1},
+		ID:    "prudence",
+		Goods: GoodsOf(map[ItemKind]int{"milk": 9, "raspberries": 1}),
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: "milk", Source: RestockSourceBuy, Max: 10},           // stocked
 			{Item: "raspberries", Source: RestockSourceForage, Max: 10}, // low
@@ -819,8 +819,8 @@ func TestFirstActionableLowEntry_BuyBeforeForageAndActionability(t *testing.T) {
 
 	// Forage-only low WITHOUT a remembered bush → not actionable, no entry.
 	noBush := &Actor{
-		ID:        "prudence",
-		Inventory: map[ItemKind]int{"raspberries": 1},
+		ID:    "prudence",
+		Goods: GoodsOf(map[ItemKind]int{"raspberries": 1}),
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: "raspberries", Source: RestockSourceForage, Max: 10},
 		}},
@@ -849,10 +849,10 @@ func commonsWell(avail int) *VillageObject {
 // entry and no bush of her own — the 2026-09-30 Hannah Boggs shape.
 func rangedWaterKeeper(tagged bool) *Actor {
 	a := &Actor{
-		ID:        "hannah",
-		Kind:      KindNPCShared,
-		Pos:       TilePos{X: 8, Y: 5},
-		Inventory: map[ItemKind]int{"water": 5},
+		ID:    "hannah",
+		Kind:  KindNPCShared,
+		Pos:   TilePos{X: 8, Y: 5},
+		Goods: GoodsOf(map[ItemKind]int{"water": 5}),
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: "water", Source: RestockSourceForage, Max: 40},
 		}},
@@ -985,10 +985,10 @@ func TestEvaluateRestock_BuyNoVendorNoStamp(t *testing.T) {
 // `buy` entry required.
 func TestEvaluateRestock_DerivedInputStamps(t *testing.T) {
 	a := &Actor{
-		ID:        "hannah",
-		Kind:      KindNPCStateful,
-		LLMAgent:  "hannah-agent",
-		Inventory: map[ItemKind]int{"porridge": 11}, // output stocked; inputs at zero
+		ID:       "hannah",
+		Kind:     KindNPCStateful,
+		LLMAgent: "hannah-agent",
+		Goods:    GoodsOf(map[ItemKind]int{"porridge": 11}), // output stocked; inputs at zero
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: "porridge", Source: RestockSourceProduce, Max: 12},
 		}},
@@ -1027,10 +1027,10 @@ func TestEvaluateRestock_DerivedInputStamps(t *testing.T) {
 // fix: without the floor the producer never gets woken at all.
 func TestEvaluateRestock_InputBatchFloorStamps(t *testing.T) {
 	a := &Actor{
-		ID:        "hannah",
-		Kind:      KindNPCStateful,
-		LLMAgent:  "hannah-agent",
-		Inventory: map[ItemKind]int{"porridge": 11, "milk": 4, "water": 20},
+		ID:       "hannah",
+		Kind:     KindNPCStateful,
+		LLMAgent: "hannah-agent",
+		Goods:    GoodsOf(map[ItemKind]int{"porridge": 11, "milk": 4, "water": 20}),
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: "porridge", Source: RestockSourceProduce, Max: 12},
 		}},
@@ -1055,10 +1055,10 @@ func TestEvaluateRestock_InputBatchFloorStamps(t *testing.T) {
 // no buy demand, even with a vendor selling it and the input at zero.
 func TestEvaluateRestock_SelfSourcedInputNoDerivedDemand(t *testing.T) {
 	a := &Actor{
-		ID:        "john",
-		Kind:      KindNPCStateful,
-		LLMAgent:  "john-agent",
-		Inventory: map[ItemKind]int{"stew": 5, "water": 0},
+		ID:       "john",
+		Kind:     KindNPCStateful,
+		LLMAgent: "john-agent",
+		Goods:    GoodsOf(map[ItemKind]int{"stew": 5, "water": 0}),
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: "stew", Source: RestockSourceProduce, Max: 10},
 			{Item: "water", Source: RestockSourceProduce, Max: 20},
@@ -1094,7 +1094,7 @@ func TestActorHasBuyPath_WholesaleTier(t *testing.T) {
 	setup := func(buyer *Actor, buyerWork StructureID, buyerWholesaler bool) *World {
 		w := restockWorld(buyer)
 		v := addSupplier(w, "moses", "wheat")
-		v.Inventory["carrots"] = 10
+		v.Goods.Set("carrots", 10)
 		v.RestockPolicy = &RestockPolicy{Restock: []RestockEntry{
 			{Item: "wheat", Source: RestockSourceProduce, Max: 20},
 			{Item: "carrots", Source: RestockSourceProduce, Max: 20},
@@ -1198,7 +1198,7 @@ func TestActorHasBuyPath_Gates(t *testing.T) {
 	// is dropped: nothing it carries could settle a pay_with_item, so the trip is
 	// wasted (LLM-216's drop, now asked as "can you pay at all", LLM-406).
 	buyer.Coins = 2
-	buyer.Inventory = map[ItemKind]int{"ale": 0} // an empty pack: nothing to put up in trade
+	buyer.Goods = GoodsOf(map[ItemKind]int{"ale": 0}) // an empty pack: nothing to put up in trade
 	w.PriceBook = map[PriceBookKey]*RingBuffer[PriceObservation]{}
 	buf := NewRingBuffer[PriceObservation](4)
 	buf.Push(PriceObservation{BuyerID: buyer.ID, Amount: 5, Qty: 1, At: now})
@@ -1216,7 +1216,7 @@ func TestActorHasBuyPath_Gates(t *testing.T) {
 	// real path — and the coins-only test that used to drop it is exactly what turned
 	// an illiquid distributor into an absorbing state.
 	buyer.Coins = 2
-	buyer.Inventory = map[ItemKind]int{"ale": 0, "skillet": 1}
+	buyer.Goods = GoodsOf(map[ItemKind]int{"ale": 0, "skillet": 1})
 	if !actorHasBuyPath(w, buyer, "ale", now) {
 		t.Error("a coin-poor buyer holding goods to barter should still have a buy path (LLM-406)")
 	}
@@ -1232,7 +1232,7 @@ func TestActorHasBuyPath_Gates(t *testing.T) {
 	// Neither coin nor goods, at any price: the genuine payment dead-end. This is the
 	// one buyer LLM-406 still drops — and the one the blocked-supplier cue now names
 	// rather than leaving in silence (perception/restock.go).
-	buyer.Inventory = map[ItemKind]int{"ale": 0}
+	buyer.Goods = GoodsOf(map[ItemKind]int{"ale": 0})
 	if actorHasBuyPath(w, buyer, "ale", now) {
 		t.Error("a buyer with neither coin nor goods must not have a buy path — nothing could settle the payment")
 	}

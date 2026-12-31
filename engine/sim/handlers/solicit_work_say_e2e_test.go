@@ -105,7 +105,7 @@ func TestSolicitWork_AutoDeclineSpeaksNothing(t *testing.T) {
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		p := world.Actors["prudence"]
 		p.Coins = 0
-		p.Inventory = nil
+		p.Goods = sim.Goods{}
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("strip prudence: %v", err)
@@ -164,7 +164,7 @@ func TestSolicitWork_BarterBranchSpeaksNothing(t *testing.T) {
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		p := world.Actors["prudence"]
 		p.Coins = 0
-		p.Inventory = map[sim.ItemKind]int{"coca_tea": 5}
+		p.Goods = sim.GoodsOf(map[sim.ItemKind]int{"coca_tea": 5})
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("reshape prudence: %v", err)

@@ -28,7 +28,7 @@ func init() {
 	})
 	armsFull := func(s *sim.Snapshot) {
 		s.Environment.Carts["ox-cart"].Owner = "somebody else"
-		s.Actors["hannah"].Inventory = map[sim.ItemKind]int{"firewood": 5}
+		s.Actors["hannah"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"firewood": 5})
 		s.Actors["hannah"].RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "firewood", Source: sim.RestockSourceBuy, Max: 30}}} // 5 is still few
 	}
 	scene("innkeeper_has_her_arms_full", "LLM-1658: she carries 5 already, he has no cart, and the Inn is not hers. She is told to put them down or use them, and nothing names a call to buy.", "hannah", armsFull)
@@ -54,7 +54,7 @@ func init() {
 			enos := s.Actors[woodcutterID]
 			enos.CartRound = &v
 			enos.Pos.X += x
-			enos.Inventory["log"] = 4 // few enough that the wood would call him
+			enos.Goods.Set("log", 4) // few enough that the wood would call him
 			hour := 16*60 + 3
 			s.LocalMinuteOfDay = &hour
 		}
@@ -81,14 +81,14 @@ func yardSnapshot() *sim.Snapshot {
 	s.PayLedger = map[sim.LedgerID]*sim.PayLedgerEntry{}
 	s.Environment.Carts = map[sim.CartID]*sim.Cart{"ox-cart": {ID: "ox-cart", Kind: sim.CartKindOx, Owner: sawyerID, Facing: "east"}}
 	jotham := s.Actors[sawyerID]
-	jotham.Inventory["firewood"] = 30
+	jotham.Goods.Set("firewood", 30)
 	jotham.CurrentHuddleID = "h1"
 	jotham.Acquaintances["Hannah Boggs"] = sim.Acquaintance{}
 	open, shut := 360, 1320
 	s.Actors["hannah"] = &sim.ActorSnapshot{
 		Kind: sim.KindNPCStateful, DisplayName: "Hannah Boggs", Role: "innkeeper", State: sim.StateIdle,
 		WorkStructureID: "inn", InsideStructureID: sawmillID, CurrentHuddleID: "h1", Pos: jotham.Pos, ScheduleStartMin: &open, ScheduleEndMin: &shut,
-		Coins: 60, Inventory: map[sim.ItemKind]int{"firewood": 2}, Needs: map[sim.NeedKey]int{},
+		Coins: 60, Goods: sim.GoodsOf(map[sim.ItemKind]int{"firewood": 2}), Needs: map[sim.NeedKey]int{},
 		Acquaintances: map[string]sim.Acquaintance{"Jotham Garrick": {}},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "firewood", Source: sim.RestockSourceBuy, Max: 12}}},
 	}
@@ -145,7 +145,8 @@ func TestHandsFullOnlyWhenShort(t *testing.T) {
 		s.VillageObjects["inn"] = &sim.VillageObject{ID: "inn", DisplayName: "Inn", OwnerActorID: "hannah", Tags: []string{sim.TagStore}}
 		h := s.Actors["hannah"]
 		h.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "firewood", Source: sim.RestockSourceBuy, Max: 30}}}
-		h.Inventory, h.Shelved = map[sim.ItemKind]int{"firewood": tc.pack}, map[sim.ItemKind]int{"firewood": tc.shelf}
+		h.Shelved = map[sim.ItemKind]int{"firewood": tc.shelf}
+		h.Goods = sim.GoodsOf(map[sim.ItemKind]int{"firewood": tc.pack})
 		page := renderScenario(perceptionScenario{name: "hands", build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return s, "hannah", nil }})
 		if got := strings.Contains(page, "You carry all the "); got != tc.want {
 			t.Errorf("%d on her and %d at the Inn: told to take it there: %v, want %v", tc.pack, tc.shelf, got, tc.want)

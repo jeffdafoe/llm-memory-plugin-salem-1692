@@ -44,7 +44,7 @@ func buildBoosterTestWorld(t *testing.T, milkCap int, inv map[sim.ItemKind]int) 
 			Kind:              sim.KindNPCStateful,
 			InsideStructureID: "farm",
 			WorkStructureID:   "farm",
-			Inventory:         inv,
+			Goods:             sim.GoodsOf(inv),
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 				{Item: "milk", Source: sim.RestockSourceProduce, Max: milkCap},
 			}},
@@ -82,7 +82,7 @@ func landMilkCycle(t *testing.T, w *sim.World) {
 func boosterInv(t *testing.T, w *sim.World) (milk, sage int) {
 	t.Helper()
 	res, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		inv := world.Actors["elizabeth"].Inventory
+		inv := world.Actors["elizabeth"].Goods.Counts()
 		return [2]int{inv["milk"], inv["sage"]}, nil
 	}})
 	if err != nil {

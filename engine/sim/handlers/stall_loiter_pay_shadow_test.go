@@ -62,7 +62,7 @@ func buildStallLoiterWorld(t *testing.T) (w *sim.World, pin sim.TilePos, stop fu
 		"keeper": {
 			ID: "keeper", DisplayName: "Ezekiel", Kind: sim.KindNPCStateful,
 			State:             sim.StateIdle,
-			Inventory:         map[sim.ItemKind]int{"bread": 5},
+			Goods:             sim.GoodsOf(map[sim.ItemKind]int{"bread": 5}),
 			InsideStructureID: "smithy",
 			WorkStructureID:   "smithy",
 			RecentActions:     sim.NewRingBuffer[sim.Action](4),

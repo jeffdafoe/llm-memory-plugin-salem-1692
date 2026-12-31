@@ -163,9 +163,9 @@ func TestSpeedInputWorkload_WorldAndSnapshotAgree(t *testing.T) {
 	want := smithWorkloadFixture(map[ItemKind]int{"iron": 2}, map[ItemKind]int{"nail": 55}).owe("shovel", 1)
 	w := &World{Recipes: want.Recipes, Orders: want.Orders, PriceBook: want.PriceBook}
 	w.Settings.SpeedInputsByWorkload = true
-	live := speedInputWorkload(w, &Actor{ID: want.SellerID, RestockPolicy: want.Policy, Inventory: want.Inventory}, want.Now)
+	live := speedInputWorkload(w, &Actor{ID: want.SellerID, RestockPolicy: want.Policy, Goods: GoodsOf(want.Inventory)}, want.Now)
 	snap := &Snapshot{SpeedInputsByWorkload: true, Recipes: want.Recipes, Orders: want.Orders, PriceBook: want.PriceBook, PublishedAt: want.Now}
-	published := snap.SpeedInputWorkload(want.SellerID, &ActorSnapshot{RestockPolicy: want.Policy, Inventory: want.Inventory})
+	published := snap.SpeedInputWorkload(want.SellerID, &ActorSnapshot{RestockPolicy: want.Policy, Goods: GoodsOf(want.Inventory)})
 	if !reflect.DeepEqual(live, want) {
 		t.Errorf("off the world: %+v\nwant %+v", live, want)
 	}

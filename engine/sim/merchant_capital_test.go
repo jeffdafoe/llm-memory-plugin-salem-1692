@@ -115,7 +115,7 @@ func TestActorConserving_WareScopingCases(t *testing.T) {
 				Kind:          KindNPCStateful,
 				LLMAgent:      "keeper-agent",
 				Coins:         2, // below the floor in every case — the coin half is not what's under test
-				Inventory:     c.inventory,
+				Goods:         GoodsOf(c.inventory),
 				RestockPolicy: c.policy,
 			}
 			w := restockWorld(a)
@@ -136,7 +136,7 @@ func TestActorConserving_HealthyPurseNeverConserves(t *testing.T) {
 		ID:            "keeper",
 		Kind:          KindNPCStateful,
 		LLMAgent:      "keeper-agent",
-		Inventory:     map[ItemKind]int{"ale": 20}, // plainly overstocked
+		Goods:         GoodsOf(map[ItemKind]int{"ale": 20}), // plainly overstocked
 		RestockPolicy: conservePolicy(RestockEntry{Item: "ale", Source: RestockSourceBuy, Max: 24}),
 	}
 	w := restockWorld(a)

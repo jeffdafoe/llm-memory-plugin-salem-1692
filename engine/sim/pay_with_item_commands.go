@@ -753,7 +753,7 @@ func PayWithItem(
 				// paying to mend a wardrobe with nothing worn buys nothing, and
 				// wear only accrues, so this can't self-resolve within the
 				// offer's TTL.
-				if len(WornGarmentKinds(w.ItemKinds, buyer.Inventory, buyer.GarmentWear, buyer.WornSpares)) == 0 {
+				if len(WornGarmentKinds(w.ItemKinds, buyer.Goods)) == 0 {
 					return nil, errors.New(
 						"your clothes have no wear worth paying to mend yet.",
 					)
@@ -1741,7 +1741,7 @@ func runPayWithItemFastPath(
 				seller.DisplayName,
 			)
 		}
-		if len(WornGarmentKinds(w.ItemKinds, buyer.Inventory, buyer.GarmentWear, buyer.WornSpares)) == 0 {
+		if len(WornGarmentKinds(w.ItemKinds, buyer.Goods)) == 0 {
 			return nil, errors.New(
 				"your clothes have no wear worth paying to mend yet.",
 			)
@@ -2330,7 +2330,7 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 			}
 			return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedInsufficientStock, "", at), nil
 		}
-		if len(WornGarmentKinds(w.ItemKinds, buyer.Inventory, buyer.GarmentWear, buyer.WornSpares)) == 0 {
+		if len(WornGarmentKinds(w.ItemKinds, buyer.Goods)) == 0 {
 			return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedUnavailable, "", at), nil
 		}
 	}

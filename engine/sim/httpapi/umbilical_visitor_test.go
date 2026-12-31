@@ -19,7 +19,6 @@ func seedVisitor(t *testing.T, srv *Server) {
 			DisplayName: "Roger Standish the messenger",
 			Kind:        sim.KindNPCShared,
 			LLMAgent:    sim.VisitorAgentName,
-			Inventory:   map[sim.ItemKind]int{},
 			VisitorState: &sim.VisitorState{
 				Archetype: "messenger",
 				ExpiresAt: time.Now().Add(12 * time.Hour),

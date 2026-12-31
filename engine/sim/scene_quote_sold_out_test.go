@@ -160,7 +160,9 @@ func TestTakenQuote_ClosesEveryShortOffer(t *testing.T) {
 func TestTakenQuote_LeavesOtherSellersAlone(t *testing.T) {
 	w, stop, at := buildBargainWorld(t, sim.KindNPCShared, map[sim.ItemKind]int{"blueberries": 3})
 	defer stop()
-	mustSend(t, w, func(world *sim.World) { world.Actors["carol"].Inventory = map[sim.ItemKind]int{"blueberries": 2} })
+	mustSend(t, w, func(world *sim.World) {
+		world.Actors["carol"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"blueberries": 2})
+	})
 	berries := func(qty int) sim.QuoteLine { return sim.QuoteLine{ItemKind: "blueberries", Qty: qty} }
 	seedQuote(t, w, standing(7, "bob", "alice", at, berries(3)))
 	seedQuote(t, w, standing(8, "carol", "alice", at, berries(2)))

@@ -24,7 +24,7 @@ func seedMentionCatalog(t *testing.T, w *sim.World) {
 			Capabilities: []string{"service", "lodging"},
 		}
 		john := world.Actors["john"]
-		john.Inventory = map[sim.ItemKind]int{"stew": 2, "bread": 1} // ale deliberately zero-stock
+		john.Goods = sim.GoodsOf(map[sim.ItemKind]int{"stew": 2, "bread": 1}) // ale deliberately zero-stock
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("seed catalog: %v", err)

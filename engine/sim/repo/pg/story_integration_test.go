@@ -97,7 +97,7 @@ func TestIntegration_Story_ProgressRoundTripAndSweep(t *testing.T) {
 	w := checkpointableWorld(repo)
 	w.Actors = map[sim.ActorID]*sim.Actor{
 		pcID: {ID: pcID, DisplayName: "Jefferey", Kind: sim.KindPC, LoginUsername: "jeff", State: sim.StateIdle,
-			Inventory: map[sim.ItemKind]int{}, Standing: 10, StandingRankSeen: "stranger"},
+			Standing: 10, StandingRankSeen: "stranger"},
 	}
 	w.StoryProgress = map[sim.ActorID]map[sim.StoryMissionID]*sim.StoryProgress{
 		pcID: {

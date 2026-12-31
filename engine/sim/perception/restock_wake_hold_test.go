@@ -73,7 +73,7 @@ func resellerLowSageEvening(inside sim.StructureID) (*sim.Snapshot, sim.ActorID,
 		ScheduleEndMin:    &end,
 		Coins:             40,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"sage": 0},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"sage": 0}),
 		RestockPolicy:     buyPolicy("sage", 4),
 	}
 	prudence := &sim.ActorSnapshot{
@@ -84,7 +84,7 @@ func resellerLowSageEvening(inside sim.StructureID) (*sim.Snapshot, sim.ActorID,
 		WorkStructureID:   sageApoth,
 		InsideStructureID: sageApoth,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"sage": 6},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"sage": 6}),
 		RestockPolicy:     foragePolicy("sage", 12),
 	}
 	snap := &sim.Snapshot{
@@ -226,7 +226,7 @@ func growerLowRaspberriesEvening(inside sim.StructureID) (*sim.Snapshot, sim.Act
 	snap, id, _ := resellerLowSageEvening(inside)
 	a := snap.Actors[id]
 	a.RestockPolicy = foragePolicy("raspberries", 10)
-	a.Inventory = map[sim.ItemKind]int{"raspberries": 0}
+	a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"raspberries": 0})
 	a.KnownPlaces = remembersGather("raspberries", "bush1")
 	snap.VillageObjects["bush1"] = forageBush(id, "raspberries", 6)
 	wake := sim.WarrantMeta{
@@ -278,9 +278,9 @@ func TestRestockWakeForItemNotInSectionIsBare(t *testing.T) {
 		{Item: "sage", Source: sim.RestockSourceBuy, Max: 4},
 		{Item: "milk", Source: sim.RestockSourceBuy, Max: 4},
 	}}
-	a.Inventory = map[sim.ItemKind]int{"sage": 4, "milk": 0}
+	a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"sage": 4, "milk": 0})
 	prudence := snap.Actors["prudence"]
-	prudence.Inventory["milk"] = 6
+	prudence.Goods.Set("milk", 6)
 	prudence.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{
 		{Item: "sage", Source: sim.RestockSourceForage, Max: 12},
 		{Item: "milk", Source: sim.RestockSourceProduce, Max: 12},

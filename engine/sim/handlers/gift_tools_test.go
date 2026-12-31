@@ -122,7 +122,7 @@ func TestGiftTools_WhatTheVillagerReads(t *testing.T) {
 	}
 	takeGift := run(func(id sim.LedgerID, now time.Time) sim.Command { return sim.AcceptGift("alice", id, now) })
 	loseGoods := func(world *sim.World, _ sim.LedgerID) error {
-		world.Actors["bob"].Inventory["bread"] = 1
+		world.Actors["bob"].Goods.Set("bread", 1)
 		return nil
 	}
 	part := func(world *sim.World, _ sim.LedgerID) error {
@@ -237,7 +237,7 @@ func TestGiftTools_WhatTheVillagerReads(t *testing.T) {
 func breadHeld(t *testing.T, w *sim.World) [2]int {
 	t.Helper()
 	v, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		return [2]int{world.Actors["alice"].Inventory["bread"], world.Actors["bob"].Inventory["bread"]}, nil
+		return [2]int{world.Actors["alice"].Goods.Count("bread"), world.Actors["bob"].Goods.Count("bread")}, nil
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -308,7 +308,7 @@ func TestAnsweredGift_IsNotOfferedAgainInTheSameTurn(t *testing.T) {
 	}{
 		{"taken", "accept_gift", func(*sim.World) {}, sim.PayLedgerStateAccepted},
 		{"turned down", "decline_gift", func(*sim.World) {}, sim.PayLedgerStateDeclined},
-		{"could not be taken", "accept_gift", func(w *sim.World) { w.Actors["bob"].Inventory["bread"] = 0 }, sim.PayLedgerStateFailedInsufficientGoods},
+		{"could not be taken", "accept_gift", func(w *sim.World) { w.Actors["bob"].Goods.Set("bread", 0) }, sim.PayLedgerStateFailedInsufficientGoods},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, id, stop := giftWorldWithOffer(t)
@@ -362,14 +362,14 @@ func TestGiftWithdrawnWhileTheRecipientDecides(t *testing.T) {
 	w, id, stop := giftWorldWithOffer(t)
 	defer stop()
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		world.Actors["alice"].Inventory = map[sim.ItemKind]int{"stew": 2}
+		world.Actors["alice"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"stew": 2})
 		return nil, nil
 	}}); err != nil {
 		t.Fatal(err)
 	}
 	eat := func(in HandlerInput) (sim.Command, error) {
 		return sim.Command{Fn: func(world *sim.World) (any, error) {
-			world.Actors[in.ActorID].Inventory["stew"]--
+			world.Actors[in.ActorID].Goods.Spend("stew", 1)
 			return nil, nil
 		}}, nil
 	}

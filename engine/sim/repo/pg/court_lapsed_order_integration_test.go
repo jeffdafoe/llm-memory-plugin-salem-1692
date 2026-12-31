@@ -87,12 +87,12 @@ func pairedReadOfLapsedOrder(t *testing.T, amount, deposit, sellerCoins, sellerH
 	w := checkpointableWorld(NewRepository(f.Pool))
 	w.Settings.Location = time.UTC
 	w.Actors[gideon] = &sim.Actor{ID: gideon, DisplayName: "Constable Gideon Marsh", Kind: sim.KindNPCStateful, Role: "constable",
-		Attributes: map[string][]byte{sim.AttrConstable: nil}, Inventory: map[sim.ItemKind]int{}}
-	w.Actors[mary] = &sim.Actor{ID: mary, DisplayName: "Mary Ellis", Kind: sim.KindNPCStateful, Coins: 30, Inventory: map[sim.ItemKind]int{}}
+		Attributes: map[string][]byte{sim.AttrConstable: nil}}
+	w.Actors[mary] = &sim.Actor{ID: mary, DisplayName: "Mary Ellis", Kind: sim.KindNPCStateful, Coins: 30}
 	// A seller who holds no shovel is at fault and refunds a deposit; one who
 	// holds it keeps the deposit (settleExpiredOrder).
 	w.Actors[ezekiel] = &sim.Actor{ID: ezekiel, DisplayName: "Ezekiel Crane", Kind: sim.KindNPCStateful, Coins: sellerCoins,
-		Inventory: map[sim.ItemKind]int{"shovel": sellerHolds}}
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"shovel": sellerHolds})}
 	w.Orders[1] = &sim.Order{
 		ID: 1, State: sim.OrderStateReady, BuyerID: mary, SellerID: ezekiel,
 		Item: "shovel", Qty: 1, Amount: amount, Deposit: deposit,

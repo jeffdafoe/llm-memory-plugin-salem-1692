@@ -109,8 +109,8 @@ func TestCreatePC_FullLodged(t *testing.T) {
 	if len(a.RoomAccess) != 0 {
 		t.Errorf("RoomAccess = %+v, want none (no starter bedroom)", a.RoomAccess)
 	}
-	if a.Inventory[sim.TentItemKind] != 1 {
-		t.Errorf("tents in pack = %d, want 1", a.Inventory[sim.TentItemKind])
+	if a.Goods.Count(sim.TentItemKind) != 1 {
+		t.Errorf("tents in pack = %d, want 1", a.Goods.Count(sim.TentItemKind))
 	}
 }
 

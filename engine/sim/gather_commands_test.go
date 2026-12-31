@@ -207,7 +207,7 @@ func inventoryOf(t *testing.T, w *sim.World, actorID sim.ActorID, kind sim.ItemK
 		if actor == nil {
 			return 0, fmt.Errorf("inventoryOf: no actor %q", actorID)
 		}
-		return actor.Inventory[kind], nil
+		return actor.Goods.Count(kind), nil
 	}})
 	if err != nil {
 		t.Fatalf("inventoryOf: %v", err)

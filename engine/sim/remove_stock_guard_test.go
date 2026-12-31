@@ -11,11 +11,11 @@ import (
 )
 
 // TestPackEntriesLeaveThroughRemoveStock reads the engine source and fails on a
-// delete(x.Inventory, …) outside Actor.removeStock. Such a delete leaves the
+// delete(x.Inventory, …) outside of goods.go. Such a delete leaves the
 // wear of a garment or tool behind for the next one of its kind (LLM-1190).
 func TestPackEntriesLeaveThroughRemoveStock(t *testing.T) {
 	fset := token.NewFileSet()
-	inRemoveStock := 0
+	inGoods := 0
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
@@ -25,16 +25,14 @@ func TestPackEntriesLeaveThroughRemoveStock(t *testing.T) {
 			return err
 		}
 		for _, decl := range file.Decls {
-			fn, isFunc := decl.(*ast.FuncDecl)
-			allowed := isFunc && fn.Name.Name == "removeStock"
 			ast.Inspect(decl, func(n ast.Node) bool {
 				if !deletesPackEntry(n) {
 					return true
 				}
-				if allowed {
-					inRemoveStock++
+				if path == "goods.go" {
+					inGoods++
 				} else {
-					t.Errorf("%s: delete from Inventory — use removeStock, which also drops the wear", fset.Position(n.Pos()))
+					t.Errorf("%s: delete from Inventory — use a function of goods.go, which also drops the wear", fset.Position(n.Pos()))
 				}
 				return true
 			})
@@ -45,8 +43,8 @@ func TestPackEntriesLeaveThroughRemoveStock(t *testing.T) {
 		t.Fatalf("walk the engine source: %v", err)
 	}
 	// Proves the scan still recognises the call it looks for.
-	if inRemoveStock != 1 {
-		t.Errorf("found %d deletes from Inventory in removeStock, want 1", inRemoveStock)
+	if inGoods == 0 {
+		t.Error("found no delete from Inventory in goods.go")
 	}
 }
 

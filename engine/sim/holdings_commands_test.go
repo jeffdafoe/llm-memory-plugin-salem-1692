@@ -34,7 +34,7 @@ func buildHoldingsTestWorld(t *testing.T, actors []holdingsActorSpec) (*sim.Worl
 			Kind:        s.kind,
 			State:       sim.StateIdle,
 			Coins:       s.coins,
-			Inventory:   s.inventory,
+			Goods:       sim.GoodsOf(s.inventory),
 		}
 	}
 	handles.Actors.Seed(seed)
@@ -253,8 +253,8 @@ func readHoldings(t *testing.T, w *sim.World, id sim.ActorID) holdingsState {
 		if a == nil {
 			return holdingsState{inv: map[sim.ItemKind]int{}}, nil
 		}
-		inv := make(map[sim.ItemKind]int, len(a.Inventory))
-		for k, v := range a.Inventory {
+		inv := make(map[sim.ItemKind]int, a.Goods.Len())
+		for k, v := range a.Goods.Kinds() {
 			inv[k] = v
 		}
 		return holdingsState{Coins: a.Coins, inv: inv}, nil

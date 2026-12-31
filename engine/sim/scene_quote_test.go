@@ -64,7 +64,7 @@ func buildQuoteTestWorld(
 			DisplayName:     s.displayName,
 			Kind:            s.kind,
 			State:           sim.StateIdle,
-			Inventory:       s.inventory,
+			Goods:           sim.GoodsOf(s.inventory),
 			CurrentHuddleID: s.huddleID,
 			BreakUntil:      s.breakUntil,
 			LastPCSeenAt:    s.lastPCSeenAt,

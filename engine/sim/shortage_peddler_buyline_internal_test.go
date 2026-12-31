@@ -22,14 +22,14 @@ func wrightWorld() *World {
 		ID: "lewis", DisplayName: "Lewis Walker", Kind: KindNPCShared, State: StateIdle,
 		WorkStructureID: "workshop", InsideStructureID: "workshop", Pos: GridPoint{X: 20, Y: 20},
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{{Item: WhetstoneKind, Source: RestockSourceBuy, Max: 4}}},
-		Inventory:     map[ItemKind]int{"nail": 6},
+		Goods:         GoodsOf(map[ItemKind]int{"nail": 6}),
 	}
 	w.Actors["ezekiel"] = &Actor{
 		ID: "ezekiel", DisplayName: "Ezekiel Cheever", Kind: KindNPCStateful, State: StateIdle,
 		WorkStructureID: "forge", InsideStructureID: "forge",
 		BusinessownerState: &BusinessownerState{Flavor: "blacksmith"},
 		RestockPolicy:      &RestockPolicy{Restock: []RestockEntry{{Item: WhetstoneKind, Source: RestockSourceProduce, Max: 4}}},
-		Inventory:          map[ItemKind]int{"iron": 2},
+		Goods:              GoodsOf(map[ItemKind]int{"iron": 2}),
 	}
 	w.VillageObjects["workshop"] = &VillageObject{ID: "workshop", Pos: WorldPos{X: 640, Y: 640}, Tags: []string{TagBusiness, TagWright}, OwnerActorID: "lewis"}
 	w.VillageObjects["forge"] = &VillageObject{ID: "forge", Pos: WorldPos{X: 500, Y: 500}, Tags: []string{TagBusiness}}
@@ -64,11 +64,11 @@ func TestInputShortagesNowBuyLines(t *testing.T) {
 	check("live shape: the wright's empty whetstone line, the maker holding none", wrightWorld(), both)
 
 	w := wrightWorld()
-	w.Actors["ezekiel"].Inventory[WhetstoneKind] = 1
+	w.Actors["ezekiel"].Goods.Set(WhetstoneKind, 1)
 	check("the maker holds one", w, johnOnly)
 
 	w = wrightWorld()
-	w.Actors["lewis"].Inventory[WhetstoneKind] = 1
+	w.Actors["lewis"].Goods.Set(WhetstoneKind, 1)
 	check("the wright holds one — not short, whatever his cap", w, johnOnly)
 
 	// Keeper-ness: businessowner OR owner of the business he works at. Neither,
@@ -108,12 +108,12 @@ func TestInputShortagesNowBuyLines(t *testing.T) {
 	w = wrightWorld()
 	w.Actors["reseller"] = &Actor{ID: "reseller", Kind: KindNPCShared, WorkStructureID: "farm",
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{{Item: WhetstoneKind, Source: RestockSourceBuy, Max: 4}}},
-		Inventory:     map[ItemKind]int{WhetstoneKind: 2}}
+		Goods:         GoodsOf(map[ItemKind]int{WhetstoneKind: 2})}
 	check("a reseller holding some", w, both)
 
 	// John's meat buy line and his stew's meat input are one shortage.
 	w = wrightWorld()
-	w.Actors["john"].Inventory["meat"] = 0
+	w.Actors["john"].Goods.Set("meat", 0)
 	check("a buy line that is also a recipe input", w, both)
 }
 
@@ -131,7 +131,7 @@ func TestDueShortagePeddlerBindsTheWright(t *testing.T) {
 		t.Errorf("errand = %+v, want a peddler sell of whetstone bound to the workshop, for lewis", errand)
 	}
 	// Ezekiel forged one this morning: resolved since the sweep, dropped on the spot.
-	w.Actors["ezekiel"].Inventory[WhetstoneKind] = 1
+	w.Actors["ezekiel"].Goods.Set(WhetstoneKind, 1)
 	if _, _, ok := dueShortagePeddler(w, now); ok {
 		t.Error("the maker holds one: due, want dropped")
 	}
@@ -147,10 +147,10 @@ func TestDueShortagePeddlerBindsTheWright(t *testing.T) {
 func TestWrightPeddlerShipmentIsBoundToLewis(t *testing.T) {
 	w := wrightWorld()
 	w.Actors["hand"] = &Actor{ID: "hand", DisplayName: "Thomas Putnam", Kind: KindNPCShared,
-		WorkStructureID: "workshop", InsideStructureID: "workshop", Inventory: map[ItemKind]int{}}
+		WorkStructureID: "workshop", InsideStructureID: "workshop"}
 	newPeddler := func() (*Actor, *TradeErrand) {
 		errand := &TradeErrand{Direction: TradeDirectionSell, Good: WhetstoneKind, Counterparty: "workshop", Keeper: "lewis", Peddler: true, ShipmentQty: 2}
-		return &Actor{ID: "vstr-wped", Kind: KindNPCShared, Inventory: map[ItemKind]int{WhetstoneKind: 2},
+		return &Actor{ID: "vstr-wped", Kind: KindNPCShared, Goods: GoodsOf(map[ItemKind]int{WhetstoneKind: 2}),
 			VisitorState: &VisitorState{Trade: errand}}, errand
 	}
 	stone := w.ItemKinds[WhetstoneKind]
@@ -196,7 +196,7 @@ func TestPeddlerShipmentQtyCappedByBuyLine(t *testing.T) {
 		{"holding three of four: the one he has room for", 3, 2, 1},
 		{"holding four of four (never short, but never zero)", 4, 2, 1},
 	} {
-		lewis.Inventory[WhetstoneKind] = tc.held
+		lewis.Goods.Set(WhetstoneKind, tc.held)
 		if got := peddlerShipmentQty(w, lewis, WhetstoneKind, tc.batches); got != tc.want {
 			t.Errorf("%s: qty = %d, want %d", tc.name, got, tc.want)
 		}

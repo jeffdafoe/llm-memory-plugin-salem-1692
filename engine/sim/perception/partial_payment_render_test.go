@@ -80,7 +80,7 @@ func TestRenderOrders_PartialPaymentBalanceClauses(t *testing.T) {
 func TestOfferIsCommissionShaped(t *testing.T) {
 	producer := func(inv int) *sim.ActorSnapshot {
 		return &sim.ActorSnapshot{
-			Inventory:     map[sim.ItemKind]int{"shovel": inv},
+			Goods:         sim.GoodsOf(map[sim.ItemKind]int{"shovel": inv}),
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "shovel", Source: sim.RestockSourceProduce, Max: 20}}},
 		}
 	}
@@ -95,7 +95,7 @@ func TestOfferIsCommissionShaped(t *testing.T) {
 	}{
 		{"producer_short", producer(0), nil, true},
 		{"producer_in_stock", producer(3), nil, false},
-		{"non_producer", &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{}, RestockPolicy: &sim.RestockPolicy{}}, nil, false},
+		{"non_producer", &sim.ActorSnapshot{RestockPolicy: &sim.RestockPolicy{}}, nil, false},
 		{"barter", producer(0), func(e *sim.PayLedgerEntry) { e.PayItems = []sim.ItemKindQty{{Kind: "pebble", Qty: 1}} }, false},
 		{"consume_now", producer(0), func(e *sim.PayLedgerEntry) { e.ConsumeNow = true }, false},
 	}

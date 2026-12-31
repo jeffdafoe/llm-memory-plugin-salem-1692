@@ -95,16 +95,16 @@ func TestQuoteKeptForUse_TakeRechecksSpare(t *testing.T) {
 	// One command, so the reconcile between commands cannot withdraw the lot
 	// first: this pins the take's own gate.
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["lewis"].Inventory["nail"] = 10
+		world.Actors["lewis"].Goods.Set("nail", 10)
 		_, err := sim.PayWithItem("hannah", "Lewis", "nail", 2, 4, false, nil, nil, qid, 0, "", at).Fn(world)
 		if err == nil || !strings.Contains(err.Error(), "can no longer spare") {
 			t.Errorf("take err = %v, want a refusal that he can no longer spare them", err)
 		}
-		if n := world.Actors["lewis"].Inventory["nail"]; n != 10 {
+		if n := world.Actors["lewis"].Goods.Count("nail"); n != 10 {
 			t.Errorf("Lewis nails = %d, want 10 (nothing moved)", n)
 		}
-		if h := world.Actors["hannah"]; h.Coins != 50 || h.Inventory["nail"] != 0 {
-			t.Errorf("Hannah = %d coins, %d nails; want 50 and 0 (nothing moved)", h.Coins, h.Inventory["nail"])
+		if h := world.Actors["hannah"]; h.Coins != 50 || h.Goods.Count("nail") != 0 {
+			t.Errorf("Hannah = %d coins, %d nails; want 50 and 0 (nothing moved)", h.Coins, h.Goods.Count("nail"))
 		}
 	})
 }

@@ -317,7 +317,7 @@ func TestTickVisitorCascade_SpawnCarriesNoVillageWord(t *testing.T) {
 		world.Settings.VisitorMerchantTrickleChancePermille = 1000
 		world.Settings.VisitorMaxConcurrent = 2
 		world.Actors["josiah"] = &sim.Actor{ID: "josiah", DisplayName: "Josiah Thorne", Kind: sim.KindNPCStateful,
-			Pos: sim.TilePos{X: 3, Y: 3}, Inventory: map[sim.ItemKind]int{}, State: sim.StateIdle}
+			Pos: sim.TilePos{X: 3, Y: 3}, State: sim.StateIdle}
 		world.ActionLog = append(world.ActionLog, sim.ActionLogEntry{
 			Seq: 1, ActorID: "josiah", OccurredAt: visitorSpawnDaytime.Add(-time.Hour),
 			ActionType: sim.ActionTypeDelivered, Text: "4x carrots", CounterpartyName: "John Ellis",
@@ -428,7 +428,6 @@ func TestTickVisitorCascade_DespawnDispatches(t *testing.T) {
 			LLMAgent:    sim.VisitorAgentName,
 			Pos:         sim.TilePos{X: 10, Y: 10},
 			Needs:       sim.SeedVisitorNeedsForTest(),
-			Inventory:   map[sim.ItemKind]int{},
 			VisitorState: &sim.VisitorState{
 				Archetype:   "peddler",
 				Origin:      "Boston",

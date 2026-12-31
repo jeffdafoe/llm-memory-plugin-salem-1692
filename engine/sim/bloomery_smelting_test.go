@@ -62,7 +62,7 @@ func buildBloomeryWorld(t *testing.T, inv map[sim.ItemKind]int) (*sim.World, con
 			Kind:              sim.KindNPCStateful,
 			InsideStructureID: "bloomery",
 			WorkStructureID:   "bloomery",
-			Inventory:         inv,
+			Goods:             sim.GoodsOf(inv),
 			RestockPolicy:     smeltingRestock(),
 		},
 	})
@@ -79,7 +79,7 @@ func malcolmInventory(t *testing.T, w *sim.World) map[sim.ItemKind]int {
 	t.Helper()
 	got, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		out := map[sim.ItemKind]int{}
-		for k, v := range world.Actors["malcolm"].Inventory {
+		for k, v := range world.Actors["malcolm"].Goods.Kinds() {
 			out[k] = v
 		}
 		return out, nil

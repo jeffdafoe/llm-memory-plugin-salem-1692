@@ -144,9 +144,9 @@ func TestStartProductionCycle_RefusedSayLeavesTheCycleOpen(t *testing.T) {
 		if world.Actors["cook"].ProductionActivity == nil {
 			t.Errorf("the production cycle must remain open after a refused say")
 		}
-		if world.Actors["cook"].Inventory["sage"] != 1 {
+		if world.Actors["cook"].Goods.Count("sage") != 1 {
 			t.Errorf("sage = %d, want 1 — the inputs stay spent, the batch is real",
-				world.Actors["cook"].Inventory["sage"])
+				world.Actors["cook"].Goods.Count("sage"))
 		}
 		return nil, nil
 	}}); err != nil {

@@ -32,11 +32,11 @@ func TestIntegration_WokenKeeper_LoadsAsleep(t *testing.T) {
 	}}}
 	w.Actors = map[sim.ActorID]*sim.Actor{
 		keeperID: {ID: keeperID, DisplayName: "John Ellis", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle,
-			Inventory: map[sim.ItemKind]int{}, HomeStructureID: tavern, WorkStructureID: tavern, InsideStructureID: tavern,
+			HomeStructureID: tavern, WorkStructureID: tavern, InsideStructureID: tavern,
 			CurrentHuddleID: door, RoomSquare: &roomlayout.Square{X: 11, Y: 6}, RoomChore: "wipe_bar", BreakUntil: &pause,
 			KnockWake: &sim.KnockWake{Structure: tavern, Room: quarters, Guest: guestID, At: now, Until: until}},
 		guestID: {ID: guestID, DisplayName: "Jefferey", Kind: sim.KindPC, LoginUsername: "jeff", State: sim.StateIdle,
-			Inventory: map[sim.ItemKind]int{}, CurrentHuddleID: door},
+			CurrentHuddleID: door},
 	}
 	w.Huddles = map[sim.HuddleID]*sim.Huddle{door: {ID: door, StructureID: tavern, StartedAt: now,
 		Members: map[sim.ActorID]struct{}{keeperID: {}, guestID: {}}}}

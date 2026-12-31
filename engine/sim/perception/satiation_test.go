@@ -29,8 +29,8 @@ func foodDrinkCatalog() map[sim.ItemKind]*sim.ItemKindDef {
 
 func TestBuildSatiation_NotPressing_Nil(t *testing.T) {
 	subj := &sim.ActorSnapshot{
-		Needs:     map[sim.NeedKey]int{"hunger": 1, "thirst": 1},
-		Inventory: map[sim.ItemKind]int{"bread": 3},
+		Needs: map[sim.NeedKey]int{"hunger": 1, "thirst": 1},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 3}),
 	}
 	snap := &sim.Snapshot{
 		Actors:    map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj},
@@ -58,8 +58,8 @@ func TestBuildSatiation_FeltSurfacesResolution(t *testing.T) {
 
 	newSnap := func(minute *int, need int) (*sim.Snapshot, *sim.ActorSnapshot) {
 		subj := &sim.ActorSnapshot{
-			Needs:     map[sim.NeedKey]int{"hunger": need, "thirst": need},
-			Inventory: map[sim.ItemKind]int{"bread": 3, "water": 2},
+			Needs: map[sim.NeedKey]int{"hunger": need, "thirst": need},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 3, "water": 2}),
 		}
 		return &sim.Snapshot{
 			Actors:           map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj},
@@ -87,8 +87,8 @@ func TestBuildSatiation_FeltSurfacesResolution(t *testing.T) {
 
 func TestBuildSatiation_OwnStockHunger(t *testing.T) {
 	subj := &sim.ActorSnapshot{
-		Needs:     map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold},
-		Inventory: map[sim.ItemKind]int{"bread": 3, "stew": 1, "coca_tea": 5}, // coca_tea is tiredness — must not appear
+		Needs: map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 3, "stew": 1, "coca_tea": 5}), // coca_tea is tiredness — must not appear
 	}
 	snap := &sim.Snapshot{
 		Actors:    map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj},
@@ -120,8 +120,8 @@ func TestBuildSatiation_DrinkNotOfferedAsFood(t *testing.T) {
 	// Hungry-only actor holding bread + ale: the hunger own-stock line shows
 	// bread alone — ale, a drink, is dropped and never rendered here.
 	hungry := &sim.ActorSnapshot{
-		Needs:     map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold},
-		Inventory: map[sim.ItemKind]int{"bread": 2, "ale": 3},
+		Needs: map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 2, "ale": 3}),
 	}
 	snap := &sim.Snapshot{
 		Actors:    map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": hungry},
@@ -142,8 +142,8 @@ func TestBuildSatiation_DrinkNotOfferedAsFood(t *testing.T) {
 
 	// Thirsty-only actor holding ale: ale surfaces under thirst, reading "drink".
 	thirsty := &sim.ActorSnapshot{
-		Needs:     map[sim.NeedKey]int{"thirst": sim.DefaultThirstRedThreshold},
-		Inventory: map[sim.ItemKind]int{"ale": 3},
+		Needs: map[sim.NeedKey]int{"thirst": sim.DefaultThirstRedThreshold},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 3}),
 	}
 	snap2 := &sim.Snapshot{
 		Actors:    map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": thirsty},
@@ -196,9 +196,9 @@ func TestBuildSatiation_SnackLoopReopensMealDirectory(t *testing.T) {
 	}
 	build := func(carry sim.ItemKind, hunger, sourceMag int) SatiationNeedView {
 		subj := &sim.ActorSnapshot{
-			Pos:       sim.WorldPos{X: 100, Y: 100}.Tile(),
-			Needs:     map[sim.NeedKey]int{"hunger": hunger},
-			Inventory: map[sim.ItemKind]int{carry: 3},
+			Pos:   sim.WorldPos{X: 100, Y: 100}.Tile(),
+			Needs: map[sim.NeedKey]int{"hunger": hunger},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{carry: 3}),
 		}
 		snap := &sim.Snapshot{
 			Actors:         map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj},
@@ -235,8 +235,8 @@ func TestBuildSatiation_SnackLoopReopensMealDirectory(t *testing.T) {
 // (code_review)
 func TestBuildSatiation_OwnStockDeterministicTieBreak(t *testing.T) {
 	subj := &sim.ActorSnapshot{
-		Needs:     map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold},
-		Inventory: map[sim.ItemKind]int{"ration_a": 2, "ration_b": 2},
+		Needs: map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"ration_a": 2, "ration_b": 2}),
 	}
 	// Both kinds: same label "ration", same hunger magnitude 5 — only ItemKind differs.
 	cat := map[sim.ItemKind]*sim.ItemKindDef{
@@ -272,7 +272,7 @@ func TestBuildSatiation_VendorCueThirst(t *testing.T) {
 	// Coins so the vendor clears the LLM-222 means-to-pay gate; this test's focus
 	// is the vendor cue shape (label/magnitude/id), not affordability.
 	subj := &sim.ActorSnapshot{Coins: 10, Needs: map[sim.NeedKey]int{"thirst": sim.DefaultThirstRedThreshold}}
-	vendor := &sim.ActorSnapshot{WorkStructureID: "well_house", Inventory: map[sim.ItemKind]int{"water": 9}}
+	vendor := &sim.ActorSnapshot{WorkStructureID: "well_house", Goods: sim.GoodsOf(map[sim.ItemKind]int{"water": 9})}
 	snap := &sim.Snapshot{
 		Actors:     map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj, "wally": vendor},
 		Structures: map[sim.StructureID]*sim.Structure{"well_house": {ID: "well_house", DisplayName: "Well House"}},
@@ -309,8 +309,8 @@ func TestBuildSatiation_VendorEatHereFact(t *testing.T) {
 	// Coins so both vendors clear the LLM-222 means-to-pay gate; this test's focus
 	// is the eat-here disposition fact, not affordability.
 	subj := &sim.ActorSnapshot{Coins: 10, Needs: map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold}}
-	cook := &sim.ActorSnapshot{WorkStructureID: "tavern", Inventory: map[sim.ItemKind]int{"stew": 5}}
-	baker := &sim.ActorSnapshot{WorkStructureID: "bakery", Inventory: map[sim.ItemKind]int{"bread": 5}}
+	cook := &sim.ActorSnapshot{WorkStructureID: "tavern", Goods: sim.GoodsOf(map[sim.ItemKind]int{"stew": 5})}
+	baker := &sim.ActorSnapshot{WorkStructureID: "bakery", Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 5})}
 	snap := &sim.Snapshot{
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj, "cook": cook, "baker": baker},
 		Structures: map[sim.StructureID]*sim.Structure{
@@ -365,8 +365,8 @@ func TestBuildSatiation_RememberedShutVendorDropped(t *testing.T) {
 		}),
 	}
 	// Both keepers awake — the drop is driven by the buyer's memory, not their state.
-	tavernCook := &sim.ActorSnapshot{State: sim.StateIdle, WorkStructureID: "tavern", Inventory: map[sim.ItemKind]int{"stew": 5}}
-	innCook := &sim.ActorSnapshot{State: sim.StateIdle, WorkStructureID: "inn", Inventory: map[sim.ItemKind]int{"stew": 5}}
+	tavernCook := &sim.ActorSnapshot{State: sim.StateIdle, WorkStructureID: "tavern", Goods: sim.GoodsOf(map[sim.ItemKind]int{"stew": 5})}
+	innCook := &sim.ActorSnapshot{State: sim.StateIdle, WorkStructureID: "inn", Goods: sim.GoodsOf(map[sim.ItemKind]int{"stew": 5})}
 	snap := &sim.Snapshot{
 		PublishedAt: now,
 		Actors:      map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj, "john": tavernCook, "hannah": innCook},
@@ -403,7 +403,7 @@ func TestBuildSatiation_VendorPriceFromPriceBook(t *testing.T) {
 	// LLM-222 means-to-pay gate; this test's focus is the CostText from the price
 	// book, not affordability.
 	subj := &sim.ActorSnapshot{Coins: 10, Needs: map[sim.NeedKey]int{"thirst": sim.DefaultThirstRedThreshold}}
-	vendor := &sim.ActorSnapshot{WorkStructureID: "well_house", Inventory: map[sim.ItemKind]int{"water": 9}}
+	vendor := &sim.ActorSnapshot{WorkStructureID: "well_house", Goods: sim.GoodsOf(map[sim.ItemKind]int{"water": 9})}
 	pb := sim.NewRingBuffer[sim.PriceObservation](4)
 	pb.Push(sim.PriceObservation{BuyerID: "ezekiel", Amount: 1, Qty: 1, Consumers: 1, At: time.Now().UTC()})
 	snap := &sim.Snapshot{
@@ -425,8 +425,8 @@ func TestBuildSatiation_VendorPriceFromPriceBook(t *testing.T) {
 
 func TestBuildSatiation_BothNeeds_HungerFirst(t *testing.T) {
 	subj := &sim.ActorSnapshot{
-		Needs:     map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold, "thirst": sim.DefaultThirstRedThreshold},
-		Inventory: map[sim.ItemKind]int{"bread": 2, "water": 2},
+		Needs: map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold, "thirst": sim.DefaultThirstRedThreshold},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 2, "water": 2}),
 	}
 	snap := &sim.Snapshot{
 		Actors:    map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj},
@@ -465,7 +465,7 @@ func TestBuildSatiation_CoPresentPeer_Acquainted(t *testing.T) {
 	}
 	peer := &sim.ActorSnapshot{
 		DisplayName: "Hannah", Role: "baker",
-		Inventory: map[sim.ItemKind]int{"stew": 2, "coca_tea": 1}, // coca_tea is tiredness — must not appear
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"stew": 2, "coca_tea": 1}), // coca_tea is tiredness — must not appear
 	}
 	snap := &sim.Snapshot{
 		Actors:    map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj, "hannah": peer},
@@ -513,8 +513,8 @@ func TestBuildSatiation_CoPresentPeer_PendingOfferSuppressed(t *testing.T) {
 		CurrentHuddleID: hid,
 		Acquaintances:   map[string]sim.Acquaintance{"John Ellis": {}, "Ezekiel Crane": {}},
 	}
-	john := &sim.ActorSnapshot{DisplayName: "John Ellis", Role: "tavernkeeper", Inventory: map[sim.ItemKind]int{"water": 9}}
-	ezekiel := &sim.ActorSnapshot{DisplayName: "Ezekiel Crane", Role: "blacksmith", Inventory: map[sim.ItemKind]int{"water": 1}}
+	john := &sim.ActorSnapshot{DisplayName: "John Ellis", Role: "tavernkeeper", Goods: sim.GoodsOf(map[sim.ItemKind]int{"water": 9})}
+	ezekiel := &sim.ActorSnapshot{DisplayName: "Ezekiel Crane", Role: "blacksmith", Goods: sim.GoodsOf(map[sim.ItemKind]int{"water": 1})}
 	now := time.Now().UTC()
 	snap := &sim.Snapshot{
 		PublishedAt: now,
@@ -556,7 +556,7 @@ func TestBuildSatiation_CoPresentPeer_Unacquainted(t *testing.T) {
 	}
 	peer := &sim.ActorSnapshot{
 		DisplayName: "Goodwife Mercy", Role: "herbalist",
-		Inventory: map[sim.ItemKind]int{"water": 4},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"water": 4}),
 	}
 	snap := &sim.Snapshot{
 		Actors:    map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj, "stranger": peer},
@@ -587,10 +587,10 @@ func TestBuildSatiation_CoPresentPeer_NoOfferWhenNoSatisfierOrNotPressing(t *tes
 	subj := &sim.ActorSnapshot{
 		Needs:           map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold},
 		CurrentHuddleID: hid,
-		Inventory:       map[sim.ItemKind]int{"bread": 1},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"bread": 1}),
 		Acquaintances:   map[string]sim.Acquaintance{"Hannah": {}},
 	}
-	peer := &sim.ActorSnapshot{DisplayName: "Hannah", Inventory: map[sim.ItemKind]int{"coca_tea": 3}} // tiredness only
+	peer := &sim.ActorSnapshot{DisplayName: "Hannah", Goods: sim.GoodsOf(map[sim.ItemKind]int{"coca_tea": 3})} // tiredness only
 	snap := &sim.Snapshot{
 		Actors:    map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj, "hannah": peer},
 		Huddles:   map[sim.HuddleID]*sim.Huddle{hid: h},
@@ -611,7 +611,7 @@ func TestBuildSatiation_CoPresentPeer_NoOfferWhenNoSatisfierOrNotPressing(t *tes
 		CurrentHuddleID: hid,
 		Acquaintances:   map[string]sim.Acquaintance{"Hannah": {}},
 	}
-	peer2 := &sim.ActorSnapshot{DisplayName: "Hannah", Inventory: map[sim.ItemKind]int{"stew": 5}}
+	peer2 := &sim.ActorSnapshot{DisplayName: "Hannah", Goods: sim.GoodsOf(map[sim.ItemKind]int{"stew": 5})}
 	snap2 := &sim.Snapshot{
 		Actors:    map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj2, "hannah": peer2},
 		Huddles:   map[sim.HuddleID]*sim.Huddle{hid: h},
@@ -638,7 +638,7 @@ func TestBuildSatiation_PeerAlsoVendor_BothAffordances(t *testing.T) {
 	// holding water — both a peer and a structural vendor.
 	wally := &sim.ActorSnapshot{
 		DisplayName: "Wally", WorkStructureID: "well_house",
-		Inventory: map[sim.ItemKind]int{"water": 9},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"water": 9}),
 	}
 	snap := &sim.Snapshot{
 		Actors:     map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj, "wally": wally},
@@ -952,8 +952,8 @@ func TestFeltAmountWithSufficiency(t *testing.T) {
 // level so render can compute sufficiency without re-reading the snapshot.
 func TestBuildSatiation_LevelCarried(t *testing.T) {
 	subj := &sim.ActorSnapshot{
-		Needs:     map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold},
-		Inventory: map[sim.ItemKind]int{"bread": 1},
+		Needs: map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 1}),
 	}
 	snap := &sim.Snapshot{
 		Actors:    map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj},
@@ -1018,7 +1018,7 @@ func TestBuildSatiation_OwnTradeStockDemotedBelowRed(t *testing.T) {
 	subj := &sim.ActorSnapshot{
 		// Mild hunger: felt (>= needSilentFloor) but below the red threshold (18).
 		Needs:         map[sim.NeedKey]int{"hunger": 14},
-		Inventory:     map[sim.ItemKind]int{"stew": 5, "bread": 2},
+		Goods:         sim.GoodsOf(map[sim.ItemKind]int{"stew": 5, "bread": 2}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "stew", Source: sim.RestockSourceProduce, Max: 30}}},
 	}
 	snap := &sim.Snapshot{
@@ -1040,7 +1040,7 @@ func TestBuildSatiation_OwnTradeStockDemotedBelowRed(t *testing.T) {
 func TestBuildSatiation_OwnTradeStockReturnsAtRed(t *testing.T) {
 	subj := &sim.ActorSnapshot{
 		Needs:         map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold}, // 18 — red
-		Inventory:     map[sim.ItemKind]int{"stew": 5, "bread": 2},
+		Goods:         sim.GoodsOf(map[sim.ItemKind]int{"stew": 5, "bread": 2}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "stew", Source: sim.RestockSourceProduce, Max: 30}}},
 	}
 	snap := &sim.Snapshot{
@@ -1067,8 +1067,8 @@ func TestBuildSatiation_OwnTradeStockReturnsAtRed(t *testing.T) {
 // (code_review follow-up: cover a buy/input item, not just a produced output.)
 func TestBuildSatiation_BuyInputAlsoDemotedBelowRed(t *testing.T) {
 	subj := &sim.ActorSnapshot{
-		Needs:     map[sim.NeedKey]int{"hunger": 14}, // mild
-		Inventory: map[sim.ItemKind]int{"stew": 5, "carrots": 8, "bread": 2},
+		Needs: map[sim.NeedKey]int{"hunger": 14}, // mild
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"stew": 5, "carrots": 8, "bread": 2}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "stew", Source: sim.RestockSourceProduce, Max: 30}, // output he makes
 			{Item: "carrots", Source: sim.RestockSourceBuy, Max: 12},  // input he buys
@@ -1099,8 +1099,8 @@ func TestBuildSatiation_BuyInputAlsoDemotedBelowRed(t *testing.T) {
 // the demotion only touches a producer's own trade goods.
 func TestBuildSatiation_NonProducerStockNotDemoted(t *testing.T) {
 	subj := &sim.ActorSnapshot{
-		Needs:     map[sim.NeedKey]int{"hunger": 14}, // mild
-		Inventory: map[sim.ItemKind]int{"stew": 5, "bread": 2},
+		Needs: map[sim.NeedKey]int{"hunger": 14}, // mild
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"stew": 5, "bread": 2}),
 		// No RestockPolicy — a customer carrying provisions, not a vendor.
 	}
 	snap := &sim.Snapshot{

@@ -49,7 +49,7 @@ func buyerAwaitingUndeliveredOrder() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 		InsideStructureID: home,
 		Coins:             73,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"shovel": 3},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"shovel": 3}),
 		// Acquainted with the smith so the settled-offers line names him rather
 		// than falling back to a role descriptor.
 		Acquaintances: map[string]sim.Acquaintance{"Ezekiel Crane": {}},

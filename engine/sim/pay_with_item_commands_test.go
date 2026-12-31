@@ -56,7 +56,7 @@ func buildPayWithItemWorld(t *testing.T, huddleID sim.HuddleID, sceneID sim.Scen
 			Kind:            s.kind,
 			State:           sim.StateIdle,
 			Coins:           s.coins,
-			Inventory:       s.inventory,
+			Goods:           sim.GoodsOf(s.inventory),
 			CurrentHuddleID: s.huddleID,
 			BreakUntil:      s.breakUntil,
 			RecentActions:   sim.NewRingBuffer[sim.Action](4),
@@ -869,7 +869,7 @@ func TestPayWithItem_SellerDrainedUnderStandingQuote_ReconcileFrontsAcceptGate(t
 	// Seller spends his last stew out from under the quote he posted; the reconcile
 	// runs on this command and flips the lot to shortfall.
 	mustSend(t, w, func(world *sim.World) {
-		delete(world.Actors["bob"].Inventory, "stew")
+		world.Actors["bob"].Goods.Set("stew", 0)
 	})
 
 	var state sim.SceneQuoteState
@@ -895,7 +895,7 @@ func TestPayWithItem_FastPath_HappyPath_Takeaway(t *testing.T) {
 	// takeaway test needs the portable kind — bread, mirroring the live data
 	// split (bread carries, stew doesn't).
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["bob"].Inventory["bread"] = 5
+		world.Actors["bob"].Goods.Set("bread", 5)
 	})
 	seedQuote(t, w, sim.SceneQuote{
 		ID: 8, SceneID: "sc1", SellerID: "bob",
@@ -1035,7 +1035,7 @@ func TestPayWithItem_FastPath_ConsumeNow_RecordsKeptUnits(t *testing.T) {
 		world.Quotes[7].ConsumeNow = true
 		world.Quotes[7].Lines = []sim.QuoteLine{{ItemKind: "stew", Qty: 5}}
 		world.Quotes[7].Amount = 10
-		world.Actors["bob"].Inventory["stew"] = 5
+		world.Actors["bob"].Goods.Set("stew", 5)
 		// hunger 2 vs stew Immediate 4 → ceil(2/4)=1 eaten, 4 pocketed.
 		world.Actors["alice"].Needs = map[sim.NeedKey]int{"hunger": 2}
 	})
@@ -1139,7 +1139,7 @@ func TestPayWithItem_FastPath_StrictRejectPredicates(t *testing.T) {
 					// Back the retargeted good so the LLM-409 coverage reconcile
 					// leaves the lot Active and the take reaches the item-mismatch
 					// gate (rather than the reconcile pulling an uncoverable lot).
-					world.Actors["bob"].Inventory["ale"] = 5
+					world.Actors["bob"].Goods.Set("ale", 5)
 				})
 			},
 			want: "the item is the good the quote sells",
@@ -1168,7 +1168,7 @@ func TestPayWithItem_FastPath_StrictRejectPredicates(t *testing.T) {
 			name: "insufficient_stock",
 			tweak: func(t *testing.T, w *sim.World, _ time.Time) {
 				mustSend(t, w, func(world *sim.World) {
-					delete(world.Actors["bob"].Inventory, "stew")
+					world.Actors["bob"].Goods.Set("stew", 0)
 				})
 			},
 			// LLM-409: draining the seller's stock makes his standing lot
@@ -2336,7 +2336,7 @@ func TestAcceptPay_ConsumeNow_ClampsToNeed_PocketsSurplus(t *testing.T) {
 	res, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		alice := world.Actors["alice"]
 		bob := world.Actors["bob"]
-		return []int{alice.Inventory["stew"], alice.Needs["hunger"], alice.Coins, bob.Inventory["stew"], bob.Coins}, nil
+		return []int{alice.Goods.Count("stew"), alice.Needs["hunger"], alice.Coins, bob.Goods.Count("stew"), bob.Coins}, nil
 	}})
 	if err != nil {
 		t.Fatalf("read state: %v", err)
@@ -2402,7 +2402,7 @@ func TestPayWithItem_AutoMatch_BareOfferTakesOpenQuote(t *testing.T) {
 	// would flip the bare offer's take-home disposition and the auto-match
 	// term predicates require disposition equality with the quote.
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["bob"].Inventory["bread"] = 5
+		world.Actors["bob"].Goods.Set("bread", 5)
 	})
 	seedQuote(t, w, sim.SceneQuote{
 		ID: 8, SceneID: "sc1", SellerID: "bob",
@@ -2437,7 +2437,7 @@ func TestPayWithItem_AutoMatch_WithdrawsCrossingOffer(t *testing.T) {
 	// bread throughout, for the same WORK-405 reason as the auto-match test
 	// above — this test pins crossing-offer hygiene, not the clamp.
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["bob"].Inventory["bread"] = 5
+		world.Actors["bob"].Goods.Set("bread", 5)
 	})
 	seedQuote(t, w, sim.SceneQuote{
 		ID: 8, SceneID: "sc1", SellerID: "bob",
@@ -2527,7 +2527,7 @@ func TestPayWithItem_AutoMatch_BarterExempt(t *testing.T) {
 	w, stop, at := buildFastPathFixture(t, 7)
 	defer stop()
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["alice"].Inventory = map[sim.ItemKind]int{"bread": 2}
+		world.Actors["alice"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"bread": 2})
 	})
 
 	res, err := w.Send(sim.PayWithItem("alice", "Bob", "stew", 1, 4, false, nil,
@@ -2556,7 +2556,7 @@ func TestPayWithItem_PayItems_ServiceRejected(t *testing.T) {
 			Name: "nights_stay", DisplayLabel: "a night's stay",
 			Capabilities: []string{"service", "lodging"},
 		}
-		world.Actors["alice"].Inventory = map[sim.ItemKind]int{"nights_stay": 1}
+		world.Actors["alice"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nights_stay": 1})
 	})
 
 	_, err := w.Send(sim.PayWithItem("alice", "Bob", "stew", 1, 0, false, nil,
@@ -2576,7 +2576,7 @@ func TestPayWithItem_PayItems_EatHereOnlyRejected(t *testing.T) {
 	w, stop, at := buildFastPathFixture(t, 7)
 	defer stop()
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["alice"].Inventory = map[sim.ItemKind]int{"stew": 2, "bread": 2}
+		world.Actors["alice"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"stew": 2, "bread": 2})
 	})
 
 	// stew in pay_items: rejected at resolve, before any settle path.
@@ -2855,7 +2855,7 @@ func TestPayWithItem_HeldWorkerBuysAndStaysOnTheJob(t *testing.T) {
 				// Takeaway needs a portable kind (ZBBS-WORK-405): bread.
 				item, quoteID = "bread", 8
 				mustSend(t, w, func(world *sim.World) {
-					world.Actors["bob"].Inventory["bread"] = 5
+					world.Actors["bob"].Goods.Set("bread", 5)
 				})
 				seedQuote(t, w, sim.SceneQuote{
 					ID: 8, SceneID: "sc1", SellerID: "bob",
@@ -2883,7 +2883,7 @@ func TestPayWithItem_HeldWorkerBuysAndStaysOnTheJob(t *testing.T) {
 		defer stop()
 		before := holdAliceAtBobsPost(t, w, at)
 		mustSend(t, w, func(world *sim.World) {
-			world.Actors["bob"].Inventory["bread"] = 5
+			world.Actors["bob"].Goods.Set("bread", 5)
 		})
 
 		// No quote_id: she posts her own offer; the seller answers on his turn.

@@ -53,7 +53,7 @@ func buildLaborWorld(t *testing.T, huddleID sim.HuddleID, sceneID sim.SceneID, a
 			Kind:              sim.KindNPCShared,
 			State:             sim.StateIdle,
 			Coins:             s.coins,
-			Inventory:         s.inventory,
+			Goods:             sim.GoodsOf(s.inventory),
 			CurrentHuddleID:   s.huddleID,
 			LaboringUntil:     s.laboringUntil,
 			HomeStructureID:   s.homeStruct,

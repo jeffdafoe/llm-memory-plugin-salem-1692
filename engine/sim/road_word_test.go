@@ -21,7 +21,6 @@ func TestSnapshotActorCarriesRoadWordPayload(t *testing.T) {
 		DisplayName: "Elias Drum the peddler",
 		Kind:        KindNPCShared,
 		Needs:       seedVisitorNeeds(),
-		Inventory:   map[ItemKind]int{},
 		VisitorState: &VisitorState{
 			Archetype: "peddler", Origin: "Boston", Disposition: "weary",
 			Phase: VisitorPhasePresent, Payload: roadWord,
@@ -54,7 +53,6 @@ func TestSnapshotActorCarriesPayloadSharedWith(t *testing.T) {
 		DisplayName: "Elias Drum the peddler",
 		Kind:        KindNPCShared,
 		Needs:       seedVisitorNeeds(),
-		Inventory:   map[ItemKind]int{},
 		VisitorState: &VisitorState{
 			Archetype: "peddler", Phase: VisitorPhasePresent,
 			Payload:           "Ezekiel Crane turned out a plow for the Hale farm",

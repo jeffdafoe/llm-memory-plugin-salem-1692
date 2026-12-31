@@ -165,8 +165,8 @@ var journeyRows = []struct {
 		j.is("away", "unknown")
 		j.settle()
 		j.is("away", "here")
-		if a := j.beverly.w.Actors[j.guest]; a.Coins != 30 || a.Inventory["ale"] != 2 {
-			j.t.Errorf("he comes with %d coins and %v", a.Coins, a.Inventory)
+		if a := j.beverly.w.Actors[j.guest]; a.Coins != 30 || a.Goods.Count("ale") != 2 {
+			j.t.Errorf("he comes with %d coins and %v", a.Coins, a.Goods.Counts())
 		}
 		j.has(50, journeyBought)
 	}},
@@ -330,8 +330,8 @@ var journeyRows = []struct {
 		j.roads(true)
 		j.settle()
 		j.is("away", "here")
-		if a := j.beverly.w.Actors[j.guest]; a.Pos != at || a.Coins != 40 || a.Inventory[journeyWare] != 6 {
-			j.t.Errorf("he goes on at %v with %d coins and %v; he stood at %v", a.Pos, a.Coins, a.Inventory, at)
+		if a := j.beverly.w.Actors[j.guest]; a.Pos != at || a.Coins != 40 || a.Goods.Count(journeyWare) != 6 {
+			j.t.Errorf("he goes on at %v with %d coins and %v; he stood at %v", a.Pos, a.Coins, a.Goods.Counts(), at)
 		}
 	}},
 	{"O2c a late answer gives no longer lease", func(j *journeyTest) {
@@ -627,8 +627,8 @@ var journeyRows = []struct {
 		j.is("home", "here")
 		j.has(20+sim.DefaultJourneyMaxCoins, map[sim.ItemKind]int{journeyWare: 2 + sim.DefaultJourneyMaxGoods, "ale": 5})
 		a := j.salem.w.Actors[j.who]
-		if _, gold := a.Needs["gold"]; gold || a.Needs["hunger"] != sim.NeedMax || a.BoughtFrom[journeyWare].Seller != "" || len(a.WornSpares) != 0 {
-			j.t.Errorf("he has the needs %v, bread of %+v, worn %v", a.Needs, a.BoughtFrom[journeyWare], a.WornSpares)
+		if _, gold := a.Needs["gold"]; gold || a.Needs["hunger"] != sim.NeedMax || a.Goods.Row(journeyWare).Bought.Seller != "" || len(a.Goods.Row(journeyWare).Spares) != 0 {
+			j.t.Errorf("he has the needs %v, bread of %+v, worn %v", a.Needs, a.Goods.Row(journeyWare).Bought, a.Goods.Row(journeyWare).Spares)
 		}
 		j.salem.save() // the database takes it
 	}},
@@ -830,15 +830,16 @@ var journeyRows = []struct {
 	}},
 	{"he takes only what the host lets in", func(j *journeyTest) {
 		john := j.salem.w.Actors[j.who]
-		john.Coins, john.Inventory[journeyWare] = 5000, 300
+		john.Coins = 5000
+		john.Goods.Set(journeyWare, 300)
 		j.salem.w.ItemKinds["salem_pie"] = &sim.ItemKindDef{Name: "salem_pie"}
-		john.Inventory["salem_pie"] = 2
+		john.Goods.Set("salem_pie", 2)
 		j.salem.must(sim.StartJourney(j.who, j.beverly.id, 1, 5000, []sim.ActorInventoryRow{{ItemKind: string(journeyWare), Quantity: 300}, {ItemKind: "salem_pie", Quantity: 2}}, j.now))
-		delete(john.Inventory, "salem_pie") // it was only for this
+		john.Goods.Set("salem_pie", 0) // it was only for this
 		j.settle()
 		j.is("away", "here")
-		if a := j.beverly.w.Actors[j.guest]; a.Coins != sim.DefaultGuestMaxCoins || a.Inventory[journeyWare] != sim.DefaultGuestMaxGoods || len(a.Inventory) != 1 {
-			j.t.Errorf("he comes with %d coins and %v", a.Coins, a.Inventory)
+		if a := j.beverly.w.Actors[j.guest]; a.Coins != sim.DefaultGuestMaxCoins || a.Goods.Count(journeyWare) != sim.DefaultGuestMaxGoods || a.Goods.Len() != 1 {
+			j.t.Errorf("he comes with %d coins and %v", a.Coins, a.Goods.Counts())
 		}
 	}},
 	{"what the host does not let in", func(j *journeyTest) {

@@ -18,7 +18,7 @@ func newLetterVillage(t *testing.T) *noticeVillage {
 	v := newNoticeVillage(t)
 	v.do(func(w *sim.World) {
 		w.Actors[attentionPlayer] = &sim.Actor{ID: attentionPlayer, DisplayName: "Jefferey", Kind: sim.KindPC, LoginUsername: "jeff",
-			State: sim.StateIdle, IsAdmin: true, Inventory: map[sim.ItemKind]int{}}
+			State: sim.StateIdle, IsAdmin: true}
 	})
 	v.save()
 	return v

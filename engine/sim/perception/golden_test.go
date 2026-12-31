@@ -1012,7 +1012,7 @@ func TestGoldensStandingOfferWithinOnHand(t *testing.T) {
 					exercised = true
 					onHand := 0
 					if subject != nil {
-						onHand = subject.Inventory[ln.ItemKind]
+						onHand = subject.Goods.Count(ln.ItemKind)
 					}
 					if ln.Qty > onHand {
 						t.Errorf("scenario %q renders a standing offer of %d %s but the seller holds only %d (LLM-409: no lot may exceed on-hand)",
@@ -1905,7 +1905,7 @@ func TestGoldensUnobtainableInputSurfacesNoDemand(t *testing.T) {
 					if id == actorID || a == nil || a.WorkStructureID == "" {
 						continue
 					}
-					if a.Inventory[e.Item] > 0 {
+					if a.Goods.Count(e.Item) > 0 {
 						held = true
 						break
 					}
@@ -5533,7 +5533,6 @@ func estateRateSnapshot(constablePresent bool) (*sim.Snapshot, sim.ActorID, sim.
 		ScheduleEndMin:    &end,
 		Coins:             21,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{},
 		Acquaintances:     map[string]sim.Acquaintance{"Constable Gideon Marsh": {}},
 	}
 	gideon := &sim.ActorSnapshot{
@@ -5547,7 +5546,6 @@ func estateRateSnapshot(constablePresent bool) (*sim.Snapshot, sim.ActorID, sim.
 		ScheduleEndMin:   &end,
 		Coins:            0,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{},
 		AttributeSlugs:   []string{sim.AttrConstable},
 		Acquaintances:    map[string]sim.Acquaintance{"Josiah Thorne": {}},
 	}
@@ -5620,7 +5618,7 @@ func producerDerivedInputDemand() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta
 		ScheduleStartMin:  &start,
 		ScheduleEndMin:    &end,
 		Coins:             20,
-		Inventory:         map[sim.ItemKind]int{"porridge": 11},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"porridge": 11}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "porridge", Source: sim.RestockSourceProduce, Max: 12},
 		}},
@@ -5630,7 +5628,7 @@ func producerDerivedInputDemand() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta
 		DisplayName:     "Elizabeth Ellis",
 		State:           sim.StateIdle,
 		WorkStructureID: farm,
-		Inventory:       map[sim.ItemKind]int{"milk": 30},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"milk": 30}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "milk", Source: sim.RestockSourceProduce, Max: 30},
 		}},
@@ -5686,7 +5684,7 @@ func producerSelfSourcedInputNoDemand() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		ScheduleStartMin:  &start,
 		ScheduleEndMin:    &end,
 		Coins:             25,
-		Inventory:         map[sim.ItemKind]int{"stew": 4},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"stew": 4}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "stew", Source: sim.RestockSourceProduce, Max: 10},
 			{Item: "water", Source: sim.RestockSourceProduce, Max: 20},
@@ -5697,7 +5695,7 @@ func producerSelfSourcedInputNoDemand() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		DisplayName:     "Amos Reed",
 		State:           sim.StateIdle,
 		WorkStructureID: butchery,
-		Inventory:       map[sim.ItemKind]int{"meat": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"meat": 40}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "meat", Source: sim.RestockSourceProduce, Max: 40},
 		}},
@@ -5709,7 +5707,7 @@ func producerSelfSourcedInputNoDemand() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		DisplayName:     "Josiah Thorne",
 		State:           sim.StateIdle,
 		WorkStructureID: wellHut,
-		Inventory:       map[sim.ItemKind]int{"water": 30},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"water": 30}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "water", Source: sim.RestockSourceProduce, Max: 30},
 		}},
@@ -5770,7 +5768,7 @@ func dairyKeeperOutOfBoosterAtPost() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 		ScheduleStartMin:  &start,
 		ScheduleEndMin:    &end,
 		Coins:             26,
-		Inventory:         map[sim.ItemKind]int{"milk": 10},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"milk": 10}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "milk", Source: sim.RestockSourceProduce, Max: 30},
 			{Item: "sage", Source: sim.RestockSourceBuy, Max: 3},
@@ -5784,7 +5782,7 @@ func dairyKeeperOutOfBoosterAtPost() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 		DisplayName:     "Prudence Ward",
 		State:           sim.StateIdle,
 		WorkStructureID: herbGarden,
-		Inventory:       map[sim.ItemKind]int{"sage": 5},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"sage": 5}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "sage", Source: sim.RestockSourceForage, Max: 5},
 		}},
@@ -5839,8 +5837,7 @@ func keeperWornSkilletWearRunway() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		ScheduleStartMin:  &start,
 		ScheduleEndMin:    &end,
 		Coins:             30,
-		Inventory:         map[sim.ItemKind]int{"stew": 6, "skillet": 1},
-		ToolWear:          map[sim.ItemKind]int{"skillet": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"stew": 6, "skillet": 1}).WithToolWear(map[sim.ItemKind]int{"skillet": 5}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "stew", Source: sim.RestockSourceProduce, Max: 30},
 			{Item: "skillet", Source: sim.RestockSourceBuy, Target: 2},
@@ -5854,7 +5851,7 @@ func keeperWornSkilletWearRunway() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		Role:            "blacksmith",
 		State:           sim.StateIdle,
 		WorkStructureID: forge,
-		Inventory:       map[sim.ItemKind]int{"skillet": 4},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"skillet": 4}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "skillet", Source: sim.RestockSourceProduce, Max: 5},
 		}},
@@ -5927,7 +5924,7 @@ func destituteKeeperBlockedSuppliersNamedWithReasons() (*sim.Snapshot, sim.Actor
 		ScheduleEndMin:    &end,
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"carrots": 0, "milk": 0},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"carrots": 0, "milk": 0}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "carrots", Source: sim.RestockSourceBuy, Max: 12},
 			{Item: "milk", Source: sim.RestockSourceBuy, Max: 12},
@@ -5946,7 +5943,7 @@ func destituteKeeperBlockedSuppliersNamedWithReasons() (*sim.Snapshot, sim.Actor
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: jamesFarm,
-		Inventory:       map[sim.ItemKind]int{"carrots": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"carrots": 40}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "carrots", Source: sim.RestockSourceProduce, Max: 40},
 		}},
@@ -5957,7 +5954,7 @@ func destituteKeeperBlockedSuppliersNamedWithReasons() (*sim.Snapshot, sim.Actor
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: 320, Y: 284},
 		WorkStructureID: ellisFarm,
-		Inventory:       map[sim.ItemKind]int{"milk": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"milk": 40}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "milk", Source: sim.RestockSourceProduce, Max: 40},
 		}},
@@ -6041,10 +6038,10 @@ func illiquidDistributorBartersForStock() (*sim.Snapshot, sim.ActorID, []sim.War
 		Needs:             map[sim.NeedKey]int{},
 		// Bare shelves, but NOT an empty pack: the horseshoe, the skillet and the water
 		// are means to pay, and the whole bug was never asking.
-		Inventory: map[sim.ItemKind]int{
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{
 			"carrots": 0, "milk": 0,
 			"horseshoe": 1, "skillet": 1, "water": 18,
-		},
+		}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "carrots", Source: sim.RestockSourceBuy, Max: 12},
 			{Item: "milk", Source: sim.RestockSourceBuy, Max: 12},
@@ -6056,7 +6053,7 @@ func illiquidDistributorBartersForStock() (*sim.Snapshot, sim.ActorID, []sim.War
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: jamesFarm,
-		Inventory:       map[sim.ItemKind]int{"carrots": 30},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"carrots": 30}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "carrots", Source: sim.RestockSourceProduce, Max: 40},
 		}},
@@ -6067,7 +6064,7 @@ func illiquidDistributorBartersForStock() (*sim.Snapshot, sim.ActorID, []sim.War
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: 320, Y: 284},
 		WorkStructureID: ellisFarm,
-		Inventory:       map[sim.ItemKind]int{"milk": 29},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"milk": 29}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "milk", Source: sim.RestockSourceProduce, Max: 40},
 		}},
@@ -6150,7 +6147,7 @@ func brokeMakerFixture(extraPack map[sim.ItemKind]int, atStore bool) (*sim.Snaps
 		ScheduleEndMin:    &end,
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         pack,
+		Goods:             sim.GoodsOf(pack),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "porridge", Source: sim.RestockSourceProduce, Max: 30},
 			{Item: "journeycake", Source: sim.RestockSourceProduce, Max: 12},
@@ -6172,7 +6169,7 @@ func brokeMakerFixture(extraPack map[sim.ItemKind]int, atStore bool) (*sim.Snaps
 		ScheduleEndMin:    &end,
 		Coins:             194,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"salt": 10, "flour": 20, "thread": 8, "water": 20},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"salt": 10, "flour": 20, "thread": 8, "water": 20}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "salt", Source: sim.RestockSourceBuy, Max: 12},
 			{Item: "flour", Source: sim.RestockSourceBuy, Max: 20},
@@ -6284,7 +6281,7 @@ func keeperRestockDropsShutKeepsOpenSupplier() (*sim.Snapshot, sim.ActorID, []si
 		ScheduleEndMin:    &end,
 		Coins:             30,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"carrots": 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"carrots": 2}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "carrots", Source: sim.RestockSourceBuy, Max: 12},
 		}},
@@ -6299,7 +6296,7 @@ func keeperRestockDropsShutKeepsOpenSupplier() (*sim.Snapshot, sim.ActorID, []si
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: bellFarm,
-		Inventory:       map[sim.ItemKind]int{"carrots": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"carrots": 40}),
 		// Produces carrots, so it's a first-hand supplier (LLM-252). Untagged (not
 		// wholesaler), so this fixture isolates the shut-drop, not the wholesale gate.
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -6312,7 +6309,7 @@ func keeperRestockDropsShutKeepsOpenSupplier() (*sim.Snapshot, sim.ActorID, []si
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: 320, Y: 284},
 		WorkStructureID: jamesFarm,
-		Inventory:       map[sim.ItemKind]int{"carrots": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"carrots": 40}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "carrots", Source: sim.RestockSourceProduce, Max: 40},
 		}},
@@ -6382,7 +6379,7 @@ func resellerRestockRoutedToDistributorNotFarm() (*sim.Snapshot, sim.ActorID, []
 		ScheduleEndMin:    &end,
 		Coins:             30,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"milk": 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"milk": 2}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "milk", Source: sim.RestockSourceBuy, Max: 12},
 		}},
@@ -6393,7 +6390,7 @@ func resellerRestockRoutedToDistributorNotFarm() (*sim.Snapshot, sim.ActorID, []
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: 100, Y: 64},
 		WorkStructureID: store,
-		Inventory:       map[sim.ItemKind]int{"milk": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"milk": 40}),
 	}
 	ellis := &sim.ActorSnapshot{
 		Kind:            sim.KindNPCStateful,
@@ -6401,7 +6398,7 @@ func resellerRestockRoutedToDistributorNotFarm() (*sim.Snapshot, sim.ActorID, []
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: farm,
-		Inventory:       map[sim.ItemKind]int{"milk": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"milk": 40}),
 		// Produces milk, so the LLM-252 supplier gate would KEEP him — isolating the
 		// wholesale gate as the sole reason he's dropped from Hannah's cues below.
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -6464,7 +6461,7 @@ func coinPoorOverstockedKeeperConserves() (*sim.Snapshot, sim.ActorID, []sim.War
 		CurrentHuddleID:   huddleID,
 		Coins:             1,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"porridge": 20, "milk": 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"porridge": 20, "milk": 2}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "porridge", Source: sim.RestockSourceProduce, Max: 30},
 			{Item: "milk", Source: sim.RestockSourceBuy, Max: 12},
@@ -6480,7 +6477,7 @@ func coinPoorOverstockedKeeperConserves() (*sim.Snapshot, sim.ActorID, []sim.War
 		CurrentHuddleID:   huddleID,
 		Coins:             40,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"milk": 40},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"milk": 40}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "milk", Source: sim.RestockSourceProduce, Max: 40},
 		}},
@@ -6547,7 +6544,7 @@ func coinPoorKeeperAloneConserveLowStock() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		ScheduleEndMin:    &end,
 		Coins:             8,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"ale": 20, "bread": 14, "stew": 13, "carrots": 1},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"ale": 20, "bread": 14, "stew": 13, "carrots": 1}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "ale", Source: sim.RestockSourceProduce, Max: 24},
 			{Item: "bread", Source: sim.RestockSourceProduce, Max: 20},
@@ -6569,7 +6566,7 @@ func coinPoorKeeperAloneConserveLowStock() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: store,
-		Inventory:       map[sim.ItemKind]int{"carrots": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"carrots": 40}),
 	}
 	snap := &sim.Snapshot{
 		LocalMinuteOfDay:  &now,
@@ -6647,7 +6644,7 @@ func distributorRestockSkipsCoPresentReseller() (*sim.Snapshot, sim.ActorID, []s
 		ScheduleEndMin:    &end,
 		Coins:             30,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"carrots": 1}, // 1 of cap 6 → below the 25% reorder line
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"carrots": 1}), // 1 of cap 6 → below the 25% reorder line
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "carrots", Source: sim.RestockSourceBuy, Max: 6},
 		}},
@@ -6663,7 +6660,7 @@ func distributorRestockSkipsCoPresentReseller() (*sim.Snapshot, sim.ActorID, []s
 		WorkStructureID:   tavern,
 		InsideStructureID: store, // visiting the distributor's store, carrots in hand — the buy-back specimen
 		CurrentHuddleID:   "h1",
-		Inventory:         map[sim.ItemKind]int{"carrots": 12},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"carrots": 12}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "carrots", Source: sim.RestockSourceBuy, Max: 12},
 		}},
@@ -6675,7 +6672,7 @@ func distributorRestockSkipsCoPresentReseller() (*sim.Snapshot, sim.ActorID, []s
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: jamesFarm,
-		Inventory:       map[sim.ItemKind]int{"carrots": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"carrots": 40}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "carrots", Source: sim.RestockSourceProduce, Max: 40},
 		}},
@@ -6730,7 +6727,7 @@ func distributorRestockingMilkBulkRateAnchor() (*sim.Snapshot, sim.ActorID, []si
 		ScheduleEndMin:    &end,
 		Coins:             30,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"milk": 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"milk": 2}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "milk", Source: sim.RestockSourceBuy, Max: 12},
 		}},
@@ -6741,7 +6738,7 @@ func distributorRestockingMilkBulkRateAnchor() (*sim.Snapshot, sim.ActorID, []si
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: farm,
-		Inventory:       map[sim.ItemKind]int{"milk": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"milk": 40}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "milk", Source: sim.RestockSourceProduce, Max: 40},
 		}},
@@ -6799,7 +6796,7 @@ func distributorRestockObservedSupplierRate() (*sim.Snapshot, sim.ActorID, []sim
 		ScheduleEndMin:    &end,
 		Coins:             30,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"milk": 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"milk": 2}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "milk", Source: sim.RestockSourceBuy, Max: 12},
 		}},
@@ -6810,7 +6807,7 @@ func distributorRestockObservedSupplierRate() (*sim.Snapshot, sim.ActorID, []sim
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: farm,
-		Inventory:       map[sim.ItemKind]int{"milk": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"milk": 40}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "milk", Source: sim.RestockSourceProduce, Max: 40},
 		}},
@@ -6877,7 +6874,7 @@ func wholesalerProducerObservedRates() (*sim.Snapshot, sim.ActorID, []sim.Warran
 		WorkStructureID:   farm,
 		Coins:             38,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"carrots": 30},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"carrots": 30}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "carrots", Source: sim.RestockSourceProduce, Max: 30},
 		}},
@@ -6975,7 +6972,7 @@ func millerWheatRestockFlatBandAnchor() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		ScheduleEndMin:    &end,
 		Coins:             30,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"wheat": 2, "sack": 1},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"wheat": 2, "sack": 1}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "flour", Source: sim.RestockSourceProduce, Max: 10},
 			{Item: "sack", Source: sim.RestockSourceBuy, Max: 8},
@@ -6987,7 +6984,7 @@ func millerWheatRestockFlatBandAnchor() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: 100, Y: 64},
 		WorkStructureID: store,
-		Inventory:       map[sim.ItemKind]int{"wheat": 40, "sack": 20},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"wheat": 40, "sack": 20}),
 	}
 	snap := &sim.Snapshot{
 		LocalMinuteOfDay: &now,
@@ -7040,7 +7037,7 @@ func millerBuysWheatDirectFromWholesaleFarm() (*sim.Snapshot, sim.ActorID, []sim
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: 50, Y: 14},
 		WorkStructureID: farm,
-		Inventory:       map[sim.ItemKind]int{"wheat": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"wheat": 40}),
 		// He GROWS the wheat, so he passes the LLM-252 first-hand supplier gate and
 		// the LLM-477 tier is the only thing that decides whether Joseph sees him.
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -7080,7 +7077,7 @@ func ownerHoldingRepairNailsInCompany() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		CurrentHuddleID: huddle,
 		Coins:           20,
 		Needs:           map[sim.NeedKey]int{},
-		Inventory:       map[sim.ItemKind]int{"nail": 3, "milk": 6},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"nail": 3, "milk": 6}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "milk", Source: sim.RestockSourceBuy, Max: 12},
 		}},
@@ -7162,7 +7159,7 @@ func smithHoldingForgeWaterInCompany() (*sim.Snapshot, sim.ActorID, []sim.Warran
 		CurrentHuddleID: huddle,
 		Coins:           514,
 		Needs:           map[sim.NeedKey]int{},
-		Inventory:       map[sim.ItemKind]int{"water": 2, "nail": 6},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"water": 2, "nail": 6}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "nail", Source: sim.RestockSourceProduce, Max: 20},
 			{Item: "shovel", Source: sim.RestockSourceProduce, Max: 3},
@@ -7246,7 +7243,7 @@ func buyerKeptConsumeRemainderReconciled() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		InsideStructureID: apothecary,
 		Coins:             20,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"blueberries": 4},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"blueberries": 4}),
 		Acquaintances:     map[string]sim.Acquaintance{"Prudence Ward": {}},
 	}
 	prudence := &sim.ActorSnapshot{
@@ -7304,7 +7301,7 @@ func buyerOfferDeclinedSellerShortStock() (*sim.Snapshot, sim.ActorID, []sim.War
 		InsideStructureID: forge,
 		Coins:             1,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"carrots": 6},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"carrots": 6}),
 		Acquaintances:     map[string]sim.Acquaintance{"Ezekiel Crane": {}},
 	}
 	ezekiel := &sim.ActorSnapshot{
@@ -7316,7 +7313,7 @@ func buyerOfferDeclinedSellerShortStock() (*sim.Snapshot, sim.ActorID, []sim.War
 		WorkStructureID:   forge,
 		Coins:             40,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"nail": 1},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"nail": 1}),
 	}
 	declined := &sim.PayLedgerEntry{
 		ID: 866, BuyerID: josiahID, SellerID: ezekielID,
@@ -7363,7 +7360,7 @@ func offereeShortOfAskedGoodPending() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		InsideStructureID: store,
 		Coins:             8,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"sage": 2}, // holds no nails
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"sage": 2}), // holds no nails
 		Acquaintances:     map[string]sim.Acquaintance{"Josiah Thorne": {}},
 	}
 	josiah := &sim.ActorSnapshot{
@@ -7374,7 +7371,7 @@ func offereeShortOfAskedGoodPending() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		InsideStructureID: store,
 		Coins:             1,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"sage": 3},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"sage": 3}),
 	}
 	pending := &sim.PayLedgerEntry{
 		ID: 871, BuyerID: josiahID, SellerID: elizabethID,
@@ -7427,7 +7424,7 @@ func keeperWeighsOneGoodOfferInCompany() (*sim.Snapshot, sim.ActorID, []sim.Warr
 		CurrentHuddleID:   huddleID,
 		Coins:             30,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"fried_meat": 4, "water": 6},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"fried_meat": 4, "water": 6}),
 		Acquaintances:     map[string]sim.Acquaintance{"John Ellis": {}},
 	}
 	john := &sim.ActorSnapshot{
@@ -7440,7 +7437,6 @@ func keeperWeighsOneGoodOfferInCompany() (*sim.Snapshot, sim.ActorID, []sim.Warr
 		CurrentHuddleID:   huddleID,
 		Coins:             247,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{},
 	}
 	pending := &sim.PayLedgerEntry{
 		ID: 13294, BuyerID: johnID, SellerID: hannahID,
@@ -7523,7 +7519,7 @@ func sellerWhosePostedOfferWasTaken() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		CurrentHuddleID:   "h1",
 		Coins:             253,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"horn_lantern": 2, "tallow_candle": 14},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"horn_lantern": 2, "tallow_candle": 14}),
 		Acquaintances:     map[string]sim.Acquaintance{"Jefferey": {}},
 	}
 	jefferey := &sim.ActorSnapshot{
@@ -7643,7 +7639,7 @@ func sellerWhoseBuyerSpokeAfterOffer(variant spokeAfterOfferVariant) (*sim.Snaps
 		Needs:             map[sim.NeedKey]int{},
 		// Covers every active lot (the LLM-409 within-on-hand invariant): he still
 		// held 3 cheese live, so stock was not the problem.
-		Inventory:     map[sim.ItemKind]int{"carrots": 6, "cheese": 3, "flour": 9},
+		Goods:         sim.GoodsOf(map[sim.ItemKind]int{"carrots": 6, "cheese": 3, "flour": 9}),
 		Acquaintances: map[string]sim.Acquaintance{"Jefferey": {}, "Patience Walker": {}, "Silence Walker": {}},
 	}
 	jefferey := &sim.ActorSnapshot{
@@ -7713,7 +7709,7 @@ func sellerWithTakenQuoteAtPost() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta
 		// Holds the raspberries the active lot advertises (0 blueberries — those
 		// were sold on the taken lot), so the fixture satisfies the LLM-409
 		// within-on-hand invariant.
-		Inventory:     map[sim.ItemKind]int{"raspberries": 5},
+		Goods:         sim.GoodsOf(map[sim.ItemKind]int{"raspberries": 5}),
 		Acquaintances: map[string]sim.Acquaintance{"Anne": {}},
 	}
 	anne := &sim.ActorSnapshot{
@@ -7767,7 +7763,6 @@ func buyerSeesStandingQuoteAfterWarrantSpent() (*sim.Snapshot, sim.ActorID, []si
 		CurrentHuddleID:   huddle,
 		Coins:             28,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{},
 		Acquaintances:     map[string]sim.Acquaintance{"Josiah Thorne": {}},
 	}
 	josiah := &sim.ActorSnapshot{
@@ -7779,7 +7774,7 @@ func buyerSeesStandingQuoteAfterWarrantSpent() (*sim.Snapshot, sim.ActorID, []si
 		WorkStructureID:   generalStore,
 		CurrentHuddleID:   huddle,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"flour": 9},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"flour": 9}),
 	}
 	snap := &sim.Snapshot{
 		LocalMinuteOfDay: &now,
@@ -7837,7 +7832,7 @@ func sellerWithShortfallLotAtPost() (*sim.Snapshot, sim.ActorID, []sim.WarrantMe
 		WorkStructureID:   farm,
 		Coins:             12,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"turnip": 3},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"turnip": 3}),
 		Acquaintances:     map[string]sim.Acquaintance{"John Ellis": {}},
 	}
 	john := &sim.ActorSnapshot{
@@ -8077,7 +8072,7 @@ func buyerRemembersVendorShut() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 		WorkStructureID:   store,
 		InsideStructureID: store,
 		Coins:             20,
-		Inventory:         map[sim.ItemKind]int{"cheese": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"cheese": 5}),
 		Needs:             map[sim.NeedKey]int{},
 	}
 	snap := &sim.Snapshot{
@@ -8150,7 +8145,7 @@ func buyerDropsShutKeepsOpenVendor() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 		WorkStructureID:   store,
 		InsideStructureID: store,
 		Coins:             20,
-		Inventory:         map[sim.ItemKind]int{"cheese": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"cheese": 5}),
 		Needs:             map[sim.NeedKey]int{},
 	}
 	john := &sim.ActorSnapshot{
@@ -8161,7 +8156,7 @@ func buyerDropsShutKeepsOpenVendor() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 		WorkStructureID:   tavern,
 		InsideStructureID: tavern,
 		Coins:             20,
-		Inventory:         map[sim.ItemKind]int{"cheese": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"cheese": 5}),
 		Needs:             map[sim.NeedKey]int{},
 	}
 	snap := &sim.Snapshot{
@@ -8200,8 +8195,8 @@ func brokeBuyerWithGoodsBartersForFood() (*sim.Snapshot, sim.ActorID, []sim.Warr
 		Coins:       0,
 		// A non-food trade good he can put up in barter, but no coins. Non-food so it
 		// doesn't add an own-stock "consume to eat" cue.
-		Inventory: map[sim.ItemKind]int{"pelt": 1},
-		Needs:     map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"pelt": 1}),
+		Needs: map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold},
 	}
 	mabel := &sim.ActorSnapshot{
 		Kind:              sim.KindNPCShared,
@@ -8211,7 +8206,7 @@ func brokeBuyerWithGoodsBartersForFood() (*sim.Snapshot, sim.ActorID, []sim.Warr
 		WorkStructureID:   store,
 		InsideStructureID: store,
 		Coins:             20,
-		Inventory:         map[sim.ItemKind]int{"cheese": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"cheese": 5}),
 		Needs:             map[sim.NeedKey]int{},
 	}
 	snap := &sim.Snapshot{
@@ -8260,7 +8255,7 @@ func brokeBuyerNoGoodsNoBuyCue() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)
 		WorkStructureID:   store,
 		InsideStructureID: store,
 		Coins:             20,
-		Inventory:         map[sim.ItemKind]int{"cheese": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"cheese": 5}),
 		Needs:             map[sim.NeedKey]int{},
 	}
 	snap := &sim.Snapshot{
@@ -8314,7 +8309,7 @@ func brokeBuyerNoGoodsNoPeerBuy() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta
 		InsideStructureID: commons,
 		CurrentHuddleID:   huddle,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"bread": 1},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"bread": 1}),
 		Acquaintances:     map[string]sim.Acquaintance{"Ezekiel Crane": {}},
 	}
 	snap := &sim.Snapshot{
@@ -8364,8 +8359,8 @@ func TestTradeCueOnlyForIdleProducerAtPost(t *testing.T) {
 						batchQty = 1
 					}
 					// Units held for Ready orders take no room under the cap (LLM-1252).
-					fitsCap := e.Cap() <= 0 || sim.UnreservedStock(snap.Orders, actorID, e.Item, a.Inventory[e.Item])+batchQty <= e.Cap()
-					if fitsCap && sim.HasProduceInputs(r, a.Inventory) {
+					fitsCap := e.Cap() <= 0 || sim.UnreservedStock(snap.Orders, actorID, e.Item, a.Goods.Count(e.Item))+batchQty <= e.Cap()
+					if fitsCap && sim.HasProduceInputs(r, a.Goods.Counts()) {
 						want = true // ≥1 craftable good — a producer with a real decision to grant (LLM-324)
 						break
 					}
@@ -8469,10 +8464,10 @@ func TestGoldensTradeCueOnlyCraftableGoods(t *testing.T) {
 					continue
 				}
 				// Measured on unreserved stock, as craftableNow is (LLM-1252).
-				if fitsCap := cap <= 0 || sim.UnreservedStock(snap.Orders, actorID, it.itemKind, as.Inventory[it.itemKind])+batchQty <= cap; !fitsCap {
+				if fitsCap := cap <= 0 || sim.UnreservedStock(snap.Orders, actorID, it.itemKind, as.Goods.Count(it.itemKind))+batchQty <= cap; !fitsCap {
 					t.Errorf("scenario %q: trade cue lists %q but a whole batch overshoots the carry cap — the produce tool would reject it (LLM-324)", sc.name, it.itemKind)
 				}
-				if !sim.HasProduceInputs(r, as.Inventory) {
+				if !sim.HasProduceInputs(r, as.Goods.Counts()) {
 					t.Errorf("scenario %q: trade cue lists %q with inputs short — the produce tool would reject it (LLM-324)", sc.name, it.itemKind)
 				}
 			}
@@ -8496,7 +8491,7 @@ func TestForgeChoiceDropsBatchLargerThanCap(t *testing.T) {
 		as := &sim.ActorSnapshot{
 			WorkStructureID:   bakery,
 			InsideStructureID: bakery,
-			Inventory:         map[sim.ItemKind]int{}, // zero on hand
+			// zero on hand
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 				{Item: "loaf", Source: sim.RestockSourceProduce, Max: cap},
 			}},
@@ -9003,7 +8998,7 @@ func TestGoldensNeverPriceAGoodTheBenchHasReserved(t *testing.T) {
 			}
 			section := promptSection(combinedPrompt(Render(payload, DefaultRenderConfig())), "## What your wares fetch")
 			for item, floor := range sim.ReorderFloors(snap.Recipes, a.RestockPolicy) {
-				held := a.Inventory[item]
+				held := a.Goods.Count(item)
 				// Above the floor the good keeps its price by design (the surplus IS
 				// merchandise), and at zero on hand there is nothing to reserve.
 				if floor <= 0 || held <= 0 || held > floor {
@@ -10333,7 +10328,7 @@ func TestGoldensNoBarterSteerWithoutSpareGoods(t *testing.T) {
 			// Only a subject that HOLDS something is interesting: an empty pack is
 			// LLM-222's dead-end, already guarded. This is the pack that looks full.
 			holdsAnything := false
-			for _, qty := range a.Inventory {
+			for _, qty := range a.Goods.Kinds() {
 				if qty > 0 {
 					holdsAnything = true
 				}
@@ -10621,7 +10616,7 @@ func wildSageScenario(tagged bool) (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		ScheduleEndMin:   &end,
 		Coins:            12,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{"sage": 0},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{"sage": 0}),
 		AttributeSlugs:   slugs,
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "sage", Source: sim.RestockSourceForage, Max: 5},
@@ -10678,7 +10673,7 @@ func generalStoreWaterForageAtWell() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 		ScheduleEndMin:   &end,
 		Coins:            20,
 		Needs:            map[sim.NeedKey]int{"thirst": sim.DefaultThirstRedThreshold},
-		Inventory:        map[sim.ItemKind]int{"water": 0},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{"water": 0}),
 		AttributeSlugs:   []string{sim.AttrForageRange},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "water", Source: sim.RestockSourceForage, Max: 20},
@@ -10726,7 +10721,7 @@ func rangedForagerWokenForTheWell() (*sim.Snapshot, sim.ActorID, []sim.WarrantMe
 	a.DisplayName = "Hannah Boggs"
 	a.Role = "innkeeper"
 	a.Needs = map[sim.NeedKey]int{}
-	a.Inventory = map[sim.ItemKind]int{"water": 5}
+	a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"water": 5})
 	a.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{
 		{Item: "water", Source: sim.RestockSourceForage, Max: 40},
 	}}
@@ -10797,7 +10792,7 @@ func millerWithHiredHauler(ownsBush bool) (*sim.Snapshot, sim.ActorID, []sim.War
 		// A hauler he has hired before — the live pairing. Acquaintance only
 		// changes how the worker is NAMED; the arm under test reads m.Laboring.
 		Acquaintances:  map[string]sim.Acquaintance{"Lewis Walker": {FirstInteractedAt: published.Add(-30 * 24 * time.Hour)}},
-		Inventory:      map[sim.ItemKind]int{"water": 0},
+		Goods:          sim.GoodsOf(map[sim.ItemKind]int{"water": 0}),
 		AttributeSlugs: []string{sim.AttrForageRange},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "water", Source: sim.RestockSourceForage, Max: 20},
@@ -10909,7 +10904,7 @@ func millerAtDegradedMillOutOfWater() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		ScheduleStartMin:   &start,
 		ScheduleEndMin:     &end,
 		Coins:              55,
-		Inventory:          map[sim.ItemKind]int{"water": 0, "nail": 0},
+		Goods:              sim.GoodsOf(map[sim.ItemKind]int{"water": 0, "nail": 0}),
 		AttributeSlugs:     []string{sim.AttrForageRange},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "water", Source: sim.RestockSourceForage, Max: 20},
@@ -11192,7 +11187,7 @@ func stallWearSnapshot(actorID, ownerID sim.ActorID, displayName, role string, w
 		ScheduleEndMin:   &end,
 		Coins:            8,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{"nail": nails},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{"nail": nails}),
 	}
 	snap := &sim.Snapshot{
 		LocalMinuteOfDay:          &now,
@@ -11303,7 +11298,7 @@ func ownerAtDegradedStoreConserving() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		ScheduleEndMin:   &end,
 		Coins:            1,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{"nail": 0, "flour": 17},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{"nail": 0, "flour": 17}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "flour", Source: sim.RestockSourceBuy, Max: 20},
 		}},
@@ -11347,7 +11342,7 @@ func ownerConservingWithNailSupplier() (*sim.Snapshot, sim.ActorID, []sim.Warran
 	snap, actorID, warrants := ownerAtWornStallWithNailSupplier()
 	owner := snap.Actors[actorID]
 	owner.Coins = 6
-	owner.Inventory["flour"] = 17
+	owner.Goods.Set("flour", 17)
 	owner.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{
 		{Item: "flour", Source: sim.RestockSourceBuy, Max: 20},
 	}}
@@ -11382,7 +11377,7 @@ func ownerAtWornStallWithNailSupplier() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		ScheduleEndMin:   &end,
 		Coins:            39,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{"nail": 0},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{"nail": 0}),
 	}
 	ezekiel := &sim.ActorSnapshot{
 		Kind:             sim.KindNPCStateful,
@@ -11395,7 +11390,7 @@ func ownerAtWornStallWithNailSupplier() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		WorkStructureID:  "blacksmith",
 		Coins:            0,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{"nail": 21},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{"nail": 21}),
 		// The smith PRODUCES nails — the LLM-252 supplier-of-record gate
 		// (isRestockSupplierOf) only names producers/foragers (or the distributor), so a
 		// vendor merely holding nails from a past buy would NOT resolve here.
@@ -11456,7 +11451,7 @@ func ownerAtWornStallNailKeeperCoPresent() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		ScheduleEndMin:    &end,
 		Coins:             30,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"nail": 4}, // one short of the 5 a repair takes (the live shortfall)
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"nail": 4}), // one short of the 5 a repair takes (the live shortfall)
 		// Ezekiel is within earshot (the world-side audience set) and acquainted, so
 		// "## Around you" names him — the premise the walk-to name links against.
 		ColocatedAudienceIDs: []sim.ActorID{"ezekiel"},
@@ -11472,7 +11467,7 @@ func ownerAtWornStallNailKeeperCoPresent() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		WorkStructureID:   "blacksmith",
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"nail": 21},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"nail": 21}),
 		// The smith PRODUCES nails — the LLM-252 supplier-of-record gate names only
 		// producers/foragers (or the distributor), not a holder of past-bought stock.
 		RestockPolicy: producePolicy("nail", 40),
@@ -11553,7 +11548,7 @@ func ellisFarmWorn(elizabethPos sim.WorldPos, insideStructure sim.StructureID, h
 		ScheduleEndMin:    &end,
 		Coins:             39,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"nail": nails},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"nail": nails}),
 		Acquaintances:     map[string]sim.Acquaintance{"Ezekiel Crane": {}},
 	}
 	ezekiel := &sim.ActorSnapshot{
@@ -11567,7 +11562,7 @@ func ellisFarmWorn(elizabethPos sim.WorldPos, insideStructure sim.StructureID, h
 		CurrentHuddleID:   huddle, // "" when the caller wants him a supplier-of-record, not co-present
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"nail": 21},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"nail": 21}),
 		// The smith PRODUCES nails — the LLM-252 supplier-of-record gate names only
 		// producers/foragers (or the distributor), not a holder of past-bought stock.
 		RestockPolicy: producePolicy("nail", 40),
@@ -11675,7 +11670,7 @@ func keeperConservingOwesNailRepair() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		Needs:             map[sim.NeedKey]int{},
 		// Overstocked cloth is the conserve trigger; low coal is the surviving Restocking
 		// item (Ezekiel supplies it co-present); 0 nails is the repair shortfall.
-		Inventory: map[sim.ItemKind]int{"cloth": 20, "coal": 1, "nail": 0},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"cloth": 20, "coal": 1, "nail": 0}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "cloth", Source: sim.RestockSourceBuy, Max: 24},
 			{Item: "coal", Source: sim.RestockSourceBuy, Max: 12},
@@ -11693,7 +11688,7 @@ func keeperConservingOwesNailRepair() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		CurrentHuddleID:   huddleID,
 		Coins:             12,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"nail": 10, "coal": 15},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"nail": 10, "coal": 15}),
 		// Produces nails AND coal, so the LLM-252 supplier-of-record gate names him for
 		// each — the nail repair-buy and Josiah's coal restock both resolve to him.
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -11780,7 +11775,7 @@ func innkeeperInputPileNotOverstock() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		Coins:             2,
 		Needs:             map[sim.NeedKey]int{},
 		// The live inventory: wares bare, raw material piled, the binding input at 1.
-		Inventory: map[sim.ItemKind]int{"water": 19, "flour": 1, "porridge": 0},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"water": 19, "flour": 1, "porridge": 0}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "porridge", Source: sim.RestockSourceProduce, Max: 30},
 			{Item: "water", Source: sim.RestockSourceBuy, Max: 10},
@@ -11798,7 +11793,7 @@ func innkeeperInputPileNotOverstock() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		WorkStructureID:   mill,
 		Coins:             30,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"flour": 20},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"flour": 20}),
 		// Produces flour, so he passes the LLM-252 supplier-of-record gate as her walk-to
 		// destination. The Mill is deliberately NOT wholesaler-tagged here — a wholesale
 		// tag would drop him from her vendor scan and make the fixture vacuous.
@@ -11891,7 +11886,7 @@ func ownerStandoffAgedDeclinesNails() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 // goading the full shortfall (the live case: the smith held only 1 nail).
 func ownerShortNailsSellerLowStock() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, actorID, warrants := ellisFarmWorn(sim.WorldPos{X: 2000, Y: 2000}, "blacksmith", "smith_huddle", 0)
-	snap.Actors["ezekiel"].Inventory[sim.NailItemKind] = 2
+	snap.Actors["ezekiel"].Goods.Set(sim.NailItemKind, 2)
 	return snap, actorID, warrants
 }
 
@@ -11921,7 +11916,6 @@ func farmOwnerOwesUpkeepSellerPresent() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		ScheduleEndMin:    &end,
 		Coins:             95,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{},
 		Acquaintances:     map[string]sim.Acquaintance{"Ezekiel Crane": {}},
 	}
 	ezekiel := &sim.ActorSnapshot{
@@ -11935,7 +11929,7 @@ func farmOwnerOwesUpkeepSellerPresent() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		CurrentHuddleID:   huddle,
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"shovel": 12},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"shovel": 12}),
 		RestockPolicy:     producePolicy("shovel", 40),
 		Acquaintances:     map[string]sim.Acquaintance{"Elizabeth Ellis": {}},
 	}
@@ -11972,7 +11966,7 @@ func farmOwnerOwesUpkeepSellerPresent() (*sim.Snapshot, sim.ActorID, []sim.Warra
 // smith-held-only-1-nail case).
 func farmOwnerOwesUpkeepSellerLowStock() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, actorID, warrants := farmOwnerOwesUpkeepSellerPresent()
-	snap.Actors["ezekiel"].Inventory[sim.ShovelItemKind] = 1
+	snap.Actors["ezekiel"].Goods.Set(sim.ShovelItemKind, 1)
 	return snap, actorID, warrants
 }
 
@@ -12038,7 +12032,7 @@ func farmOwnerConservingOwesUpkeep() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 		Needs:             map[sim.NeedKey]int{},
 		// Overstocked cloth is the conserve trigger; low coal is the surviving Restocking
 		// item (Ezekiel supplies it co-present); 0 shovels is the upkeep shortfall.
-		Inventory: map[sim.ItemKind]int{"cloth": 20, "coal": 1, "shovel": 0},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"cloth": 20, "coal": 1, "shovel": 0}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "cloth", Source: sim.RestockSourceBuy, Max: 24},
 			{Item: "coal", Source: sim.RestockSourceBuy, Max: 12},
@@ -12056,7 +12050,7 @@ func farmOwnerConservingOwesUpkeep() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 		CurrentHuddleID:   huddleID,
 		Coins:             12,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"shovel": 12, "coal": 15},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"shovel": 12, "coal": 15}),
 		// Produces shovels AND coal, so the LLM-252 supplier-of-record gate names him for
 		// each — the farm-upkeep shovel buy and Marta's coal restock both resolve to him.
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -12127,7 +12121,6 @@ func farmOwnerOffPostOwesUpkeepNoSupplier() (*sim.Snapshot, sim.ActorID, []sim.W
 		ScheduleEndMin:   &end,
 		Coins:            95,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{},
 	}
 	snap := &sim.Snapshot{
 		LocalMinuteOfDay:         &now,
@@ -12216,7 +12209,7 @@ func hiredWorkerAtEmployerWornBusiness() (*sim.Snapshot, sim.ActorID, []sim.Warr
 		CurrentHuddleID:   huddle,
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"nail": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"nail": 5}),
 		Acquaintances:     map[string]sim.Acquaintance{"Prudence Ward": {}},
 	}
 	snap := &sim.Snapshot{
@@ -12284,7 +12277,7 @@ func ownerAtWornTavern() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		ScheduleEndMin:   &end,
 		Coins:            8,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{"nail": 2},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{"nail": 2}),
 	}
 	snap := &sim.Snapshot{
 		LocalMinuteOfDay:          &now,
@@ -12338,7 +12331,7 @@ func ownerInsideWornBusiness() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		ScheduleEndMin:    &end,
 		Coins:             8,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"nail": 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"nail": 2}),
 	}
 	snap := &sim.Snapshot{
 		LocalMinuteOfDay:          &now,
@@ -12388,7 +12381,6 @@ func passerbyInsideWornBusiness() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta
 		ScheduleEndMin:    &end,
 		Coins:             8,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{},
 	}
 	snap := &sim.Snapshot{
 		LocalMinuteOfDay:          &now,
@@ -12442,7 +12434,7 @@ func farmUpkeepSnapshot(coins, shovels, floor, coinsPerShovel int) (*sim.Snapsho
 		ScheduleEndMin:   &end,
 		Coins:            coins,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        inv,
+		Goods:            sim.GoodsOf(inv),
 	}
 	snap := &sim.Snapshot{
 		LocalMinuteOfDay:         &now,
@@ -12526,7 +12518,7 @@ func farmOwnerOwesUpkeepWithShovelSupplier() (*sim.Snapshot, sim.ActorID, []sim.
 		WorkStructureID:  "blacksmith",
 		Coins:            0,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{"shovel": 12},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{"shovel": 12}),
 		RestockPolicy:    producePolicy("shovel", 40), // the smith PRODUCES shovels — the LLM-252 supplier-of-record gate
 	}
 	// Add the smith's workplace without clobbering any structures farmUpkeepSnapshot
@@ -12575,7 +12567,7 @@ func hungryForagerAtStockedBush() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta
 		WorkStructureID:   store,
 		InsideStructureID: store,
 		Coins:             20,
-		Inventory:         map[sim.ItemKind]int{"cheese": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"cheese": 5}),
 		Needs:             map[sim.NeedKey]int{},
 	}
 	snap := &sim.Snapshot{
@@ -12657,7 +12649,7 @@ func snackLoopScenario(carry sim.ItemKind) (*sim.Snapshot, sim.ActorID, []sim.Wa
 		ScheduleStartMin: &start,
 		ScheduleEndMin:   &end,
 		Coins:            59,
-		Inventory:        map[sim.ItemKind]int{carry: 3},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{carry: 3}),
 		Needs:            map[sim.NeedKey]int{"hunger": 14},
 	}
 	mabel := &sim.ActorSnapshot{
@@ -12668,7 +12660,7 @@ func snackLoopScenario(carry sim.ItemKind) (*sim.Snapshot, sim.ActorID, []sim.Wa
 		WorkStructureID:   store,
 		InsideStructureID: store,
 		Coins:             20,
-		Inventory:         map[sim.ItemKind]int{"cheese": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"cheese": 5}),
 		Needs:             map[sim.NeedKey]int{},
 	}
 	snap := &sim.Snapshot{
@@ -12733,7 +12725,7 @@ func snackLooperRedirectedToMeal() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		Pos:                 sim.TilePos{X: -90, Y: -126},
 		CurrentHuddleID:     huddleID,
 		Coins:               59,
-		Inventory:           map[sim.ItemKind]int{"raspberries": 3},
+		Goods:               sim.GoodsOf(map[sim.ItemKind]int{"raspberries": 3}),
 		Needs:               map[sim.NeedKey]int{"hunger": 14}, // mild: felt, below red 18
 		ConversationLooping: true,
 	}
@@ -12756,7 +12748,7 @@ func snackLooperRedirectedToMeal() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		WorkStructureID:   store,
 		InsideStructureID: store,
 		Coins:             20,
-		Inventory:         map[sim.ItemKind]int{"cheese": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"cheese": 5}),
 		Needs:             map[sim.NeedKey]int{},
 	}
 	snap := &sim.Snapshot{
@@ -12827,7 +12819,7 @@ func grazingProducerScenario(hunger int) (*sim.Snapshot, sim.ActorID, []sim.Warr
 		ScheduleStartMin:  &start,
 		ScheduleEndMin:    &end,
 		Coins:             4,
-		Inventory:         map[sim.ItemKind]int{"carrots": 20},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"carrots": 20}),
 		Needs:             map[sim.NeedKey]int{"hunger": hunger},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "carrots", Source: sim.RestockSourceProduce, Max: 30},
@@ -12882,7 +12874,7 @@ func hungryActorHoldingRawMeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)
 		ScheduleStartMin:  &start,
 		ScheduleEndMin:    &end,
 		Coins:             6,
-		Inventory:         map[sim.ItemKind]int{"meat": 7, "cheese": 15},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"meat": 7, "cheese": 15}),
 		Needs:             map[sim.NeedKey]int{"hunger": 14}, // felt, below red
 	}
 	snap := &sim.Snapshot{
@@ -12945,7 +12937,7 @@ func farmerHoldingOwnMeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		ScheduleStartMin:  &start,
 		ScheduleEndMin:    &end,
 		Coins:             40,
-		Inventory:         map[sim.ItemKind]int{"meat": 8, "skillet": 4},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"meat": 8, "skillet": 4}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "meat", Source: sim.RestockSourceProduce, Max: 20},
 		}},
@@ -13031,7 +13023,7 @@ func wholesalerGrazingScenario(hunger int) (*sim.Snapshot, sim.ActorID, []sim.Wa
 		ScheduleStartMin:  &start,
 		ScheduleEndMin:    &end,
 		Coins:             4,
-		Inventory:         map[sim.ItemKind]int{"carrots": 20},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"carrots": 20}),
 		Needs:             map[sim.NeedKey]int{"hunger": hunger},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "carrots", Source: sim.RestockSourceProduce, Max: 30},
@@ -13074,7 +13066,7 @@ func wholesalerStarvingOwnProduceAtPost() (*sim.Snapshot, sim.ActorID, []sim.War
 // not a blanket "wholesalers never eat".
 func wholesalerCarryingBoughtFoodAtPost() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, id, warr := wholesalerGrazingScenario(14) // mild: felt (>= silent floor 10), below red (18)
-	snap.Actors[id].Inventory["bread"] = 2
+	snap.Actors[id].Goods.Set("bread", 2)
 	snap.ItemKinds["bread"] = &sim.ItemKindDef{
 		Name: "bread", DisplayLabel: "Bread",
 		DisplayLabelSingular: "loaf of bread", DisplayLabelPlural: "loaves of bread",
@@ -13117,7 +13109,7 @@ func wholesalerProducerBarteringWithCustomer() (*sim.Snapshot, sim.ActorID, []si
 		WorkStructureID:   farm,
 		Coins:             38,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"carrots": 30, "wheat": 30},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"carrots": 30, "wheat": 30}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "carrots", Source: sim.RestockSourceProduce, Max: 30},
 			{Item: "wheat", Source: sim.RestockSourceProduce, Max: 30},
@@ -13513,7 +13505,7 @@ func TestIngredientUseAnnotationOnlyForInedibleRecipeInputs(t *testing.T) {
 		actor := snap.Actors[actorID]
 		want := false
 		if actor != nil {
-			for kind, qty := range actor.Inventory {
+			for kind, qty := range actor.Goods.Kinds() {
 				if qty <= 0 {
 					continue
 				}
@@ -13623,7 +13615,7 @@ func smithChoosingAtForge() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		ScheduleEndMin:    &end,
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"skillet": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"skillet": 5}),
 		// ProductionItem empty — nothing in the works, the idle state the
 		// production-choice warrant grants a decision in (LLM-319).
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -13681,7 +13673,7 @@ func smithNoInputReadinessBeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)
 		Needs:             map[sim.NeedKey]int{},
 		// One batch of iron on hand covers the skillet input, so both goods are
 		// craftable and both list (LLM-324 drops an input-short good before render).
-		Inventory: map[sim.ItemKind]int{"skillet": 2, "iron": 1},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"skillet": 2, "iron": 1}),
 		// ProductionItem empty — nothing in the works, the idle production-choice state (LLM-319).
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "shovel", Source: sim.RestockSourceProduce, Max: 5},
@@ -13735,7 +13727,7 @@ func smithReservedShovelsAtCapCanForge() (*sim.Snapshot, sim.ActorID, []sim.Warr
 		Coins:             144,
 		Needs:             map[sim.NeedKey]int{},
 		// Three shovels at a cap of three, all owed on order 1; water covers a batch.
-		Inventory: map[sim.ItemKind]int{"shovel": 3, "water": 4},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"shovel": 3, "water": 4}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "shovel", Source: sim.RestockSourceProduce, Max: 3},
 		}},
@@ -13815,7 +13807,7 @@ func dairyChoosingAtFarm() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		ScheduleEndMin:    &end,
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"milk": 4, "cheese": 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"milk": 4, "cheese": 2}),
 		// ProductionItem empty — idle at the post, the production-choice state (LLM-319).
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "milk", Source: sim.RestockSourceProduce, Max: 10},
@@ -13872,7 +13864,7 @@ func smithBatchInFlight() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		ScheduleEndMin:    &end,
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"skillet": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"skillet": 5}),
 		// A produce call opened this cycle: inputs (none — nail is an origin
 		// good) consumed, one batch of work owed (LLM-319).
 		ProductionItem:             "nail",
@@ -13934,7 +13926,7 @@ func tavernkeeperMissingInputAtPost() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		ScheduleEndMin:    &end,
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"meat": 10}, // has meat, NO sage → a stew batch can't start
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"meat": 10}), // has meat, NO sage → a stew batch can't start
 		// ProductionItem empty — idle; a batch missing its inputs can never be in flight (LLM-319).
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "stew", Source: sim.RestockSourceProduce, Max: 30},
@@ -13996,7 +13988,7 @@ func smithBatchInFlightOffPost() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)
 		ScheduleEndMin:    &end,
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"skillet": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"skillet": 5}),
 		// The batch travels with him: opened at the forge, paused while he is
 		// here at the Tavern (LLM-319). No ItemKinds map, so the line names the
 		// raw kind — the catalog-less fallback.
@@ -14056,7 +14048,7 @@ func smithBarteringAtTavern() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		CurrentHuddleID:   huddle,
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"skillet": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"skillet": 5}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "skillet", Source: sim.RestockSourceProduce, Max: 5},
 			{Item: "nail", Source: sim.RestockSourceProduce, Max: 20},
@@ -14127,7 +14119,7 @@ func keeperResellingInCompany() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 		CurrentHuddleID:   huddle,
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"cheese": 4, "milk": 6},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"cheese": 4, "milk": 6}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "cheese", Source: sim.RestockSourceBuy, Max: 10},
 			{Item: "milk", Source: sim.RestockSourceBuy, Max: 12},
@@ -14335,7 +14327,7 @@ func distributorUnderwaterResale() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		CurrentHuddleID:   huddle,
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"cheese": 4, "milk": 6},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"cheese": 4, "milk": 6}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "cheese", Source: sim.RestockSourceBuy, Max: 10},
 			{Item: "milk", Source: sim.RestockSourceBuy, Max: 12},
@@ -14425,7 +14417,7 @@ func innkeeperPricingWithMakingsCost() (*sim.Snapshot, sim.ActorID, []sim.Warran
 		CurrentHuddleID:   huddle,
 		Coins:             10,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"porridge": 30},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"porridge": 30}),
 		// A porridge batch in flight (LLM-319): inputs already in the pot, so the
 		// trade cue yields to the standing in-progress line for this golden.
 		ProductionItem:             "porridge",
@@ -14500,7 +14492,7 @@ func innkeeperFriedMeatBelowMakingsCost() (*sim.Snapshot, sim.ActorID, []sim.War
 		CurrentHuddleID:   huddle,
 		Coins:             10,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"fried_meat": 12, "meat": 6, "skillet": 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"fried_meat": 12, "meat": 6, "skillet": 2}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "fried_meat", Source: sim.RestockSourceProduce, Max: 20},
 		}},
@@ -14590,7 +14582,7 @@ func millerFlourWholesaleEarnsNothing() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		WorkStructureID:   mill,
 		Coins:             16,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"flour": 18, "wheat": 6},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"flour": 18, "wheat": 6}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "flour", Source: sim.RestockSourceProduce, Max: 30},
 		}},
@@ -14691,7 +14683,7 @@ func producerInputBelowBatchFloorReorders() (*sim.Snapshot, sim.ActorID, []sim.W
 		ScheduleEndMin:    &end,
 		Coins:             20,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"porridge": 30, "milk": 9, "water": 4},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"porridge": 30, "milk": 9, "water": 4}),
 		// Mid-batch (LLM-319): the input-runway question is live exactly while
 		// she is producing, and the in-flight state gates the trade cue off.
 		ProductionItem:             "porridge",
@@ -14707,7 +14699,7 @@ func producerInputBelowBatchFloorReorders() (*sim.Snapshot, sim.ActorID, []sim.W
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: 300, Y: 264},
 		WorkStructureID: well,
-		Inventory:       map[sim.ItemKind]int{"water": 30},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"water": 30}),
 		// Produces water, so she's a first-hand supplier (LLM-252), not a reseller.
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "water", Source: sim.RestockSourceProduce, Max: 40},
@@ -14765,7 +14757,7 @@ func innkeeperTradeSceneBase() (*sim.Snapshot, sim.ActorID) {
 		ScheduleEndMin:    &end,
 		Coins:             12,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"milk": 3, "water": 5}, // exactly one batch's makings, no porridge
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"milk": 3, "water": 5}), // exactly one batch's makings, no porridge
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "porridge", Source: sim.RestockSourceProduce, Max: 30},
 		}},
@@ -14818,7 +14810,7 @@ func innkeeperIdleAtPostTradeScene() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 func innkeeperBatchInFlight() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, hannahID := innkeeperTradeSceneBase()
 	hannah := snap.Actors[hannahID]
-	hannah.Inventory = map[sim.ItemKind]int{} // the makings were consumed at produce time
+	hannah.Goods = sim.Goods{} // the makings were consumed at produce time
 	hannah.ProductionItem = "porridge"
 	hannah.ProductionBatchQty = 10
 	hannah.ProductionRemainingSeconds = 2400 // about 40 minutes of the ~75-minute cycle left
@@ -14841,7 +14833,7 @@ func innkeeperBatchInFlight() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 func innkeeperBatchDoneBeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, hannahID := innkeeperTradeSceneBase()
 	hannah := snap.Actors[hannahID]
-	hannah.Inventory = map[sim.ItemKind]int{"porridge": 10, "milk": 3, "water": 5} // the landed batch, plus one more batch's makings on hand
+	hannah.Goods = sim.GoodsOf(map[sim.ItemKind]int{"porridge": 10, "milk": 3, "water": 5}) // the landed batch, plus one more batch's makings on hand
 	hannah.RecentProduce = []sim.ProduceEvent{
 		{Item: "porridge", Qty: 10, At: snap.PublishedAt.Add(-time.Minute)},
 	}
@@ -14890,7 +14882,7 @@ func producerAllGoodsAtCap() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		ScheduleEndMin:    &end,
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"carrot": 30, "wheat": 30}, // both at cap — nothing craftable
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"carrot": 30, "wheat": 30}), // both at cap — nothing craftable
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "carrot", Source: sim.RestockSourceProduce, Max: 30},
 			{Item: "wheat", Source: sim.RestockSourceProduce, Max: 30},
@@ -14943,7 +14935,7 @@ func resellerArrivesAtSupplierBuyHereNoHuddle() (*sim.Snapshot, sim.ActorID, []s
 		ScheduleEndMin:    &end,
 		Coins:             40,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"ale": 1}, // below the reorder threshold (cap 20)
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"ale": 1}), // below the reorder threshold (cap 20)
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "ale", Source: sim.RestockSourceBuy, Max: 20},
 		}},
@@ -14963,7 +14955,7 @@ func resellerArrivesAtSupplierBuyHereNoHuddle() (*sim.Snapshot, sim.ActorID, []s
 		InsideStructureID: brewery, // working inside, co-present with John — no huddle yet
 		Coins:             10,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"ale": 40},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}),
 		// Produces ale, so he is a first-hand supplier (LLM-252), not a reseller.
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "ale", Source: sim.RestockSourceProduce, Max: 40},
@@ -15021,7 +15013,7 @@ func resellerCoPresentSageSellerPresent() (*sim.Snapshot, sim.ActorID, []sim.War
 		ScheduleEndMin:    &end,
 		Coins:             61,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"sage": 0}, // below the reorder threshold (cap 4)
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"sage": 0}), // below the reorder threshold (cap 4)
 		RestockPolicy:     buyPolicy("sage", 4),
 		Acquaintances:     map[string]sim.Acquaintance{"Josiah Thorne": {}},
 	}
@@ -15035,7 +15027,7 @@ func resellerCoPresentSageSellerPresent() (*sim.Snapshot, sim.ActorID, []sim.War
 		CurrentHuddleID:   huddle,
 		Coins:             10,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"sage": 12},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"sage": 12}),
 		// Forages sage, so he is a first-hand supplier (LLM-252), not a reseller of it.
 		RestockPolicy: foragePolicy("sage", 40),
 		Acquaintances: map[string]sim.Acquaintance{"Elizabeth Ellis": {}},
@@ -15067,7 +15059,7 @@ func resellerCoPresentSageSellerPresent() (*sim.Snapshot, sim.ActorID, []sim.War
 // of the live smith-held-only-1-nail case).
 func resellerCoPresentSageSellerLowStock() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, actorID, warrants := resellerCoPresentSageSellerPresent()
-	snap.Actors["josiah"].Inventory["sage"] = 1
+	snap.Actors["josiah"].Goods.Set("sage", 1)
 	return snap, actorID, warrants
 }
 
@@ -15118,7 +15110,7 @@ func distributorOverbuyingBelowResale() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		ScheduleEndMin:    &end,
 		Coins:             50, // ≥ the ~40 last-paid bundle, so Ellis Farm survives the LLM-216 affordability drop
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"milk": 4}, // below the reorder threshold (cap 20)
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"milk": 4}), // below the reorder threshold (cap 20)
 		RestockPolicy:     buyPolicy("milk", 20),
 	}
 	elizabeth := &sim.ActorSnapshot{
@@ -15132,7 +15124,7 @@ func distributorOverbuyingBelowResale() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		ScheduleEndMin:    &end,
 		Coins:             30,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"milk": 40},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"milk": 40}),
 		RestockPolicy:     producePolicy("milk", 40), // first-hand producer (LLM-252)
 	}
 	// Josiah as SELLER of milk: 9 units for 12 coins → resale rate 1.3 → 1.
@@ -15197,7 +15189,7 @@ func keeperSelfConsumesZeroStock() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		ScheduleEndMin:    &end,
 		Coins:             50, // ≥ the ~25 last-paid bundle, so Ellis Farm survives the affordability drop
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"cheese": 0}, // sold out — 0 of a 6 cap
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"cheese": 0}), // sold out — 0 of a 6 cap
 		RestockPolicy:     buyPolicy("cheese", 6),
 	}
 	elizabeth := &sim.ActorSnapshot{
@@ -15211,7 +15203,7 @@ func keeperSelfConsumesZeroStock() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		ScheduleEndMin:    &end,
 		Coins:             30,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"cheese": 40},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"cheese": 40}),
 		RestockPolicy:     producePolicy("cheese", 40), // first-hand producer (LLM-252)
 	}
 	// Josiah as SELLER of cheese: 5 units for 10 coins → sold ~5 this window.
@@ -15280,7 +15272,7 @@ func keeperNotPitchingMakersOwnWare() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		BusinessownerState: &sim.BusinessownerState{},
 		// Skillet + nail here came FROM Ezekiel — the reseller stock the cue would
 		// otherwise pitch straight back at its maker.
-		Inventory:     map[sim.ItemKind]int{"skillet": 4, "nail": 38},
+		Goods:         sim.GoodsOf(map[sim.ItemKind]int{"skillet": 4, "nail": 38}),
 		Acquaintances: map[string]sim.Acquaintance{"Ezekiel Crane": {}},
 	}
 	ezekiel := &sim.ActorSnapshot{
@@ -15295,7 +15287,7 @@ func keeperNotPitchingMakersOwnWare() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		CurrentHuddleID:   huddle,
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"skillet": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"skillet": 5}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "skillet", Source: sim.RestockSourceProduce, Max: 5},
 			{Item: "nail", Source: sim.RestockSourceProduce, Max: 20},
@@ -15350,7 +15342,7 @@ func sellerHuddledWithLaboringPeer() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 		Coins:              267,
 		Needs:              map[sim.NeedKey]int{},
 		BusinessownerState: &sim.BusinessownerState{},
-		Inventory:          map[sim.ItemKind]int{"stew": 4},
+		Goods:              sim.GoodsOf(map[sim.ItemKind]int{"stew": 4}),
 		Acquaintances: map[string]sim.Acquaintance{
 			"Patience Walker": {}, "Grace Bishop": {}, "Josiah Thorne": {},
 		},
@@ -15433,7 +15425,7 @@ func sellerEmployingOwnLaboringWorker() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		Coins:              267,
 		Needs:              map[sim.NeedKey]int{},
 		BusinessownerState: &sim.BusinessownerState{},
-		Inventory:          map[sim.ItemKind]int{"stew": 4},
+		Goods:              sim.GoodsOf(map[sim.ItemKind]int{"stew": 4}),
 		Acquaintances: map[string]sim.Acquaintance{
 			"Silence Walker": {}, "Grace Bishop": {},
 		},
@@ -15507,7 +15499,7 @@ func makerOfferedOwnWareBuyQuote() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		CurrentHuddleID:   huddle,
 		Coins:             40,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"skillet": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"skillet": 5}),
 		Acquaintances:     map[string]sim.Acquaintance{"John Ellis": {}},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "skillet", Source: sim.RestockSourceProduce, Max: 5},
@@ -15589,7 +15581,7 @@ func buyerOfferedQuoteTakeNamesTerms() (*sim.Snapshot, sim.ActorID, []sim.Warran
 		CurrentHuddleID:   huddle,
 		Coins:             25,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"nail": 20},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"nail": 20}),
 		Acquaintances:     map[string]sim.Acquaintance{"John Ellis": {}},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "skillet", Source: sim.RestockSourceProduce, Max: 5},
@@ -15665,7 +15657,7 @@ func buyerOfferedMakeToOrderQuote() (*sim.Snapshot, sim.ActorID, []sim.WarrantMe
 		CurrentHuddleID:   huddle,
 		Coins:             40,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"milk": 4},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"milk": 4}),
 		Acquaintances:     map[string]sim.Acquaintance{"Ezekiel Crane": {}},
 	}
 	ezekiel := &sim.ActorSnapshot{
@@ -15742,7 +15734,7 @@ func buyerOfferedBundleQuoteCounterPath() (*sim.Snapshot, sim.ActorID, []sim.War
 		CurrentHuddleID:   huddle,
 		Coins:             79,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"iron": 10},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"iron": 10}),
 		Acquaintances:     map[string]sim.Acquaintance{"John Ellis": {}},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "skillet", Source: sim.RestockSourceProduce, Max: 5},
@@ -15821,7 +15813,7 @@ func peersHoldingSameFood() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		InsideStructureID: commons,
 		CurrentHuddleID:   huddle,
 		Needs:             map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold},
-		Inventory:         map[sim.ItemKind]int{"stew": 3},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"stew": 3}),
 		Acquaintances:     map[string]sim.Acquaintance{"Lewis Walker": {}},
 	}
 	lewis := &sim.ActorSnapshot{
@@ -15832,7 +15824,7 @@ func peersHoldingSameFood() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		InsideStructureID: commons,
 		CurrentHuddleID:   huddle,
 		Needs:             map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold},
-		Inventory:         map[sim.ItemKind]int{"stew": 1},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"stew": 1}),
 		Acquaintances:     map[string]sim.Acquaintance{"Ezekiel Crane": {}},
 	}
 	snap := &sim.Snapshot{
@@ -15886,7 +15878,7 @@ func hungryBuyerWithWholesalerPeer() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 		InsideStructureID: commons,
 		CurrentHuddleID:   huddle,
 		WorkStructureID:   farm,
-		Inventory:         map[sim.ItemKind]int{"stew": 3},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"stew": 3}),
 		Acquaintances:     map[string]sim.Acquaintance{"Silence Walker": {}},
 	}
 	snap := &sim.Snapshot{
@@ -16108,7 +16100,7 @@ func inKindLaborOfferSnapshot(employerHoldsGoods bool) (*sim.Snapshot, sim.Actor
 		Acquaintances:     map[string]sim.Acquaintance{"Anne Walker": {}},
 	}
 	if employerHoldsGoods {
-		hannah.Inventory = map[sim.ItemKind]int{"porridge": 3}
+		hannah.Goods = sim.GoodsOf(map[sim.ItemKind]int{"porridge": 3})
 	}
 	anne := &sim.ActorSnapshot{
 		Kind:              sim.KindNPCShared,
@@ -16258,7 +16250,7 @@ func millHireSnapshot(flour, wheat int, solicited bool) (*sim.Snapshot, sim.Acto
 		Coins:             19,
 		Needs:             map[sim.NeedKey]int{},
 		Acquaintances:     map[string]sim.Acquaintance{"Silence Walker": {}},
-		Inventory:         map[sim.ItemKind]int{"flour": flour, "wheat": wheat},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"flour": flour, "wheat": wheat}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "flour", Source: sim.RestockSourceProduce, Max: 20},
 		}},
@@ -16345,7 +16337,7 @@ func millerBatchRunningHandOffersWork() (*sim.Snapshot, sim.ActorID, []sim.Warra
 func millerBatchRunningHandOffersWorkAnotherHandPresent() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, josephID, warrants := millerFullBinsHandOffersWorkAnotherHandPresent()
 	joseph := snap.Actors[josephID]
-	joseph.Inventory = map[sim.ItemKind]int{"flour": 15, "wheat": 13}
+	joseph.Goods = sim.GoodsOf(map[sim.ItemKind]int{"flour": 15, "wheat": 13})
 	joseph.ProductionItem = "flour"
 	joseph.ProductionBatchQty = 5
 	joseph.ProductionRemainingSeconds = 3675
@@ -16493,7 +16485,7 @@ func laborSettledBeatSnapshot(subjectIsWorker bool) (*sim.Snapshot, sim.ActorID,
 		InsideStructureID: farm,
 		CurrentHuddleID:   huddle,
 		Coins:             12,
-		Inventory:         map[sim.ItemKind]int{"milk": 1},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"milk": 1}),
 		Needs:             map[sim.NeedKey]int{},
 		Acquaintances:     map[string]sim.Acquaintance{"Elizabeth Ellis": {}},
 	}
@@ -16586,7 +16578,7 @@ func laborUnpaidBeatSnapshot(subjectIsWorker bool) (*sim.Snapshot, sim.ActorID, 
 		InsideStructureID: farm,
 		CurrentHuddleID:   huddle,
 		Coins:             7,
-		Inventory:         map[sim.ItemKind]int{"milk": 1},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"milk": 1}),
 		Needs:             map[sim.NeedKey]int{},
 		Acquaintances:     map[string]sim.Acquaintance{"Abraham Warren": {}},
 	}
@@ -16674,7 +16666,7 @@ func holderCarterBoughtBeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		InsideStructureID: mill,
 		CurrentHuddleID:   huddle,
 		Coins:             738,
-		Inventory:         map[sim.ItemKind]int{"coat": 8},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"coat": 8}),
 		Needs:             map[sim.NeedKey]int{},
 		Acquaintances:     map[string]sim.Acquaintance{"Tobias Hewes the carter": {}},
 	}
@@ -16686,7 +16678,7 @@ func holderCarterBoughtBeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		InsideStructureID: mill,
 		CurrentHuddleID:   huddle,
 		Coins:             16,
-		Inventory:         map[sim.ItemKind]int{"coat": 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"coat": 2}),
 		Needs:             map[sim.NeedKey]int{},
 		VisitorState: &sim.VisitorState{
 			SpendBudget: 16,
@@ -17198,7 +17190,7 @@ func keeperOffersRoomToCoinlessGuest() (*sim.Snapshot, sim.ActorID, []sim.Warran
 		CurrentHuddleID:   huddle,
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"skillet": 4, "nail": 27},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"skillet": 4, "nail": 27}),
 	}
 	snap := &sim.Snapshot{
 		PublishedAt:              published,
@@ -19138,14 +19130,14 @@ func courtRoomScene(subject sim.ActorID) (*sim.Snapshot, sim.ActorID, []sim.Warr
 		"elizabeth": {
 			Kind: sim.KindNPCStateful, DisplayName: "Elizabeth Ellis", Role: "farmer", State: sim.StateIdle,
 			WorkStructureID: farm, HomeStructureID: farm, ScheduleStartMin: farmFrom, ScheduleEndMin: farmTo,
-			Coins: 14, Inventory: map[sim.ItemKind]int{"cheese": 4}, Needs: map[sim.NeedKey]int{"thirst": 12},
+			Coins: 14, Goods: sim.GoodsOf(map[sim.ItemKind]int{"cheese": 4}), Needs: map[sim.NeedKey]int{"thirst": 12},
 			Acquaintances: knows("John Ellis", "Gideon Marsh"),
 		},
 		"john": {
 			Kind: sim.KindNPCStateful, DisplayName: "John Ellis", Role: "tavernkeeper", State: sim.StateIdle,
 			WorkStructureID: tavern, HomeStructureID: tavern, ScheduleStartMin: tavernFrom, ScheduleEndMin: tavernTo,
 			BusinessownerState: &sim.BusinessownerState{},
-			Coins:              40, Inventory: map[sim.ItemKind]int{"ale": 12}, Needs: map[sim.NeedKey]int{},
+			Coins:              40, Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 12}), Needs: map[sim.NeedKey]int{},
 			Acquaintances: knows("Elizabeth Ellis", "Gideon Marsh"),
 		},
 		"gideon": {
@@ -19450,7 +19442,7 @@ func homedWorkerEveningBrokeStillInvited() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		State:             sim.StateIdle,
 		WorkStructureID:   tavern,
 		InsideStructureID: tavern,
-		Inventory:         map[sim.ItemKind]int{"ale": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"ale": 5}),
 		Needs:             map[sim.NeedKey]int{},
 	}
 	snap := &sim.Snapshot{
@@ -19508,7 +19500,7 @@ func hungryWorkerWithMeansRedirectedToEat() (*sim.Snapshot, sim.ActorID, []sim.W
 		State:             sim.StateIdle,
 		WorkStructureID:   store,
 		InsideStructureID: store,
-		Inventory:         map[sim.ItemKind]int{"porridge": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"porridge": 5}),
 		Needs:             map[sim.NeedKey]int{},
 	}
 	snap := &sim.Snapshot{
@@ -19600,7 +19592,7 @@ func homedWorkersEveningCommonsStillSolicits() (*sim.Snapshot, sim.ActorID, []si
 		State:             sim.StateIdle,
 		WorkStructureID:   tavern,
 		InsideStructureID: tavern,
-		Inventory:         map[sim.ItemKind]int{"ale": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"ale": 5}),
 		Needs:             map[sim.NeedKey]int{},
 	}
 	snap := &sim.Snapshot{
@@ -19917,7 +19909,7 @@ func resellerAtPostBriskTrade() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 		DisplayName: "Josiah Thorne",
 		Role:        "shopkeeper",
 		Coins:       14,
-		Inventory:   map[sim.ItemKind]int{"cheese": 10},
+		Goods:       sim.GoodsOf(map[sim.ItemKind]int{"cheese": 10}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "cheese", Source: sim.RestockSourceBuy, Max: 10},
 		}},
@@ -19950,7 +19942,7 @@ func resellerAtPostSlowTrade() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		DisplayName: "Josiah Thorne",
 		Role:        "shopkeeper",
 		Coins:       14,
-		Inventory:   map[sim.ItemKind]int{"cheese": 10},
+		Goods:       sim.GoodsOf(map[sim.ItemKind]int{"cheese": 10}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "cheese", Source: sim.RestockSourceBuy, Max: 10},
 		}},
@@ -19985,7 +19977,7 @@ func producerAtPostSubBatchSales() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		DisplayName: "Ezekiel Crane",
 		Role:        "blacksmith",
 		Coins:       9,
-		Inventory:   map[sim.ItemKind]int{"nail": 12},
+		Goods:       sim.GoodsOf(map[sim.ItemKind]int{"nail": 12}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "nail", Source: sim.RestockSourceProduce, Max: 30},
 		}},
@@ -20158,7 +20150,7 @@ func seekingWorkerAtHomeGetsNoBakeCue() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		Coins:             8, // below the default seek-work ceiling (25) → still seeking
 		AttributeSlugs:    []string{sim.AttrWorker},
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{sim.BakeFlourItem: 4},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{sim.BakeFlourItem: 4}),
 	}
 	snap := &sim.Snapshot{
 		LocalMinuteOfDay: &now,
@@ -20289,7 +20281,7 @@ func hungryHomebodyJoinsBake() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	subject.Needs = map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold}
 	// He carries no flour: the join arm is the whole point, and flour would prove
 	// nothing about it (a resident with flour joins an existing batch either way).
-	subject.Inventory = map[sim.ItemKind]int{}
+	subject.Goods = sim.Goods{}
 	return snap, actorID, warrants
 }
 
@@ -20513,7 +20505,7 @@ func workerSolicitsGoodsRichCoinPoorEmployer() (*sim.Snapshot, sim.ActorID, []si
 		WorkStructureID:   apothecary,
 		CurrentHuddleID:   huddle,
 		Coins:             0,
-		Inventory:         map[sim.ItemKind]int{"blueberry": 4, "coca_tea": 9, "raspberry": 14},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"blueberry": 4, "coca_tea": 9, "raspberry": 14}),
 		Needs:             map[sim.NeedKey]int{},
 		Acquaintances:     map[string]sim.Acquaintance{"Silence Walker": {}},
 	}
@@ -21633,8 +21625,7 @@ func workingClothesSnapshot(inv, wear map[sim.ItemKind]int) (*sim.Snapshot, sim.
 		ScheduleEndMin:    &end,
 		Coins:             40,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         inv,
-		GarmentWear:       wear,
+		Goods:             sim.GoodsOf(inv).WithGarmentWear(wear),
 	}
 	// No RestockPolicy on Josiah — he PRODUCES nothing, exactly as in the live
 	// world. His standing as a supplier comes entirely from the distributor tag on
@@ -21652,7 +21643,7 @@ func workingClothesSnapshot(inv, wear map[sim.ItemKind]int) (*sim.Snapshot, sim.
 		ScheduleEndMin:    &end,
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"linens": 3, "woolens": 2, "coat": 1},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"linens": 3, "woolens": 2, "coat": 1}),
 	}
 	snap := &sim.Snapshot{
 		LocalMinuteOfDay:              &now,
@@ -21759,7 +21750,7 @@ func smithWornClothesSellerPresent() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 // posture, no stock.
 func villageHasNoClothToSell() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, actorID, warrants := smithWorkingClothesWornThin()
-	snap.Actors["josiah"].Inventory = map[sim.ItemKind]int{}
+	snap.Actors["josiah"].Goods = sim.Goods{}
 	return snap, actorID, warrants
 }
 
@@ -21819,7 +21810,7 @@ func withMenderAtInn(snap *sim.Snapshot, thread int) *sim.Snapshot {
 		ScheduleEndMin:    &end,
 		Coins:             30,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         inventory,
+		Goods:             sim.GoodsOf(inventory),
 	}
 	snap.Structures[inn] = plainStructure(inn, "The Ordinary")
 	snap.VillageObjects[sim.VillageObjectID(inn)] = &sim.VillageObject{
@@ -21920,7 +21911,7 @@ func keeperOffPostBuying(withCompany bool) (*sim.Snapshot, sim.ActorID, []sim.Wa
 		BusinessownerState: &sim.BusinessownerState{},
 		Coins:              1,
 		Needs:              map[sim.NeedKey]int{},
-		Inventory:          map[sim.ItemKind]int{"flour": 12, "carrots": 4, "firewood": 2, "milk": 2},
+		Goods:              sim.GoodsOf(map[sim.ItemKind]int{"flour": 12, "carrots": 4, "firewood": 2, "milk": 2}),
 	}
 	elizabeth := &sim.ActorSnapshot{
 		Kind:              sim.KindNPCStateful,
@@ -21933,7 +21924,7 @@ func keeperOffPostBuying(withCompany bool) (*sim.Snapshot, sim.ActorID, []sim.Wa
 		ScheduleEndMin:    &end,
 		Coins:             40,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"cheese": 1},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"cheese": 1}),
 	}
 	snap := &sim.Snapshot{
 		PublishedAt:      published,
@@ -22067,7 +22058,7 @@ func TestGoldensNeverOfferAGatherWithoutTheTrade(t *testing.T) {
 			}
 			_, obj, row := sim.ResolveGatherSource(
 				snap.VillageObjects, snap.Assets, a.Pos, actorID, a.GatherTargetObjectID,
-				sim.LowForageItems(a.RestockPolicy, a.Inventory, snap.RestockReorderPct),
+				sim.LowForageItems(a.RestockPolicy, a.Goods.Counts(), snap.RestockReorderPct),
 				sim.ForageItems(a.RestockPolicy))
 			if row == nil {
 				// No object source: the only other gather is a milking animal
@@ -22126,7 +22117,7 @@ func growerAtOwnRipeBush(spare bool) (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 		ScheduleEndMin:   &end,
 		Coins:            46,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{"wheat": 0},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{"wheat": 0}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "wheat", Source: sim.RestockSourceForage, Max: 30},
 		}},
@@ -22218,7 +22209,7 @@ func growerUnderfootWithNoGatherCue() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		ScheduleEndMin:   &end,
 		Coins:            46,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{"wheat": 0},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{"wheat": 0}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "wheat", Source: sim.RestockSourceForage, Max: 30},
 		}},
@@ -22304,7 +22295,7 @@ func growerAtForeignPinRingSlot(walkedTo bool) (*sim.Snapshot, sim.ActorID, []si
 		ScheduleEndMin:   &end,
 		Coins:            46,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{"wheat": 0},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{"wheat": 0}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "wheat", Source: sim.RestockSourceForage, Max: 30},
 		}},
@@ -22395,7 +22386,7 @@ func smithWithEmptyShelfTakesCommissions() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		ScheduleStartMin:   &start, ScheduleEndMin: &end,
 		Coins: 511, Needs: map[sim.NeedKey]int{},
 		// No shovel on hand — the whole point. Water is the shovel's input.
-		Inventory: map[sim.ItemKind]int{"water": 3, "nail": 3},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"water": 3, "nail": 3}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "shovel", Source: sim.RestockSourceProduce, Max: 3},
 			{Item: "nail", Source: sim.RestockSourceProduce, Max: 20},
@@ -22476,7 +22467,7 @@ func growerHomeMidShift(ripe bool) (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		ScheduleEndMin:    &end,
 		Coins:             44,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"wheat": 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"wheat": 2}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "wheat", Source: sim.RestockSourceForage, Max: 30},
 		}},
@@ -22578,7 +22569,7 @@ func keeperHomeMidShiftActionableRestock() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		ScheduleEndMin:    &end,
 		Coins:             114,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"wheat": 0},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"wheat": 0}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "wheat", Source: sim.RestockSourceBuy, Max: 20},
 		}},
@@ -22589,7 +22580,7 @@ func keeperHomeMidShiftActionableRestock() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: -80, Y: -36},
 		WorkStructureID: farm,
-		Inventory:       map[sim.ItemKind]int{"wheat": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"wheat": 40}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "wheat", Source: sim.RestockSourceProduce, Max: 40},
 		}},
@@ -22657,7 +22648,7 @@ func keeperClosedEarlyAtHome() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 // keeper at home in the evening, carrying two tallow candles and no lantern.
 func keeperAtHomeWithCandlesNoLantern() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, actorID, warrants := keeperClosedEarlyAtHome()
-	snap.Actors[actorID].Inventory = map[sim.ItemKind]int{sim.TallowCandleKind: 2}
+	snap.Actors[actorID].Goods = sim.GoodsOf(map[sim.ItemKind]int{sim.TallowCandleKind: 2})
 	snap.ItemKinds[sim.TallowCandleKind] = tallowCandleDef()
 	return snap, actorID, warrants
 }
@@ -22766,7 +22757,7 @@ func customerHuddledWithKeeperMidRepair() (*sim.Snapshot, sim.ActorID, []sim.War
 		CurrentHuddleID:   huddleID,
 		Coins:             12,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"thread": 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"thread": 2}),
 		Acquaintances:     map[string]sim.Acquaintance{"John Ellis": {}},
 	}
 	john := &sim.ActorSnapshot{
@@ -22782,7 +22773,7 @@ func customerHuddledWithKeeperMidRepair() (*sim.Snapshot, sim.ActorID, []sim.War
 		CurrentHuddleID:   huddleID,
 		Coins:             20,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"ale": 12},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"ale": 12}),
 		// Mid a timed repair of his own Tavern (a structure-backed object shares its id).
 		SourceActivityKind:     sim.SourceActivityRepair,
 		SourceActivityObjectID: sim.VillageObjectID(tavern),
@@ -22846,7 +22837,7 @@ func dairyScenario(beside bool) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 		ScheduleEndMin:   &end,
 		Coins:            81,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{"milk": 2, "sage": 1},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{"milk": 2, "sage": 1}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "milk", Source: sim.RestockSourceForage, Max: 30},
 		}},
@@ -23099,7 +23090,6 @@ func heldWorkerSeesEmployerWaterQuote() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		CurrentHuddleID:   huddle,
 		Coins:             22,
 		Needs:             map[sim.NeedKey]int{"hunger": 3, "thirst": 12, "tiredness": 4},
-		Inventory:         map[sim.ItemKind]int{},
 		Acquaintances:     map[string]sim.Acquaintance{"Ezekiel Crane": {}},
 	}
 	ezekiel := &sim.ActorSnapshot{
@@ -23111,7 +23101,7 @@ func heldWorkerSeesEmployerWaterQuote() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		WorkStructureID:   blacksmith,
 		CurrentHuddleID:   huddle,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"water": 8},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"water": 8}),
 	}
 	snap := &sim.Snapshot{
 		PublishedAt:      published,
@@ -23204,7 +23194,7 @@ func orderLapsedBeatSnapshot(subjectIsSeller, forfeited bool, refunded int) (*si
 		State:             sim.StateIdle,
 		InsideStructureID: forge,
 		Coins:             sellerCoins,
-		Inventory:         sellerInv,
+		Goods:             sim.GoodsOf(sellerInv),
 		Needs:             map[sim.NeedKey]int{},
 		Acquaintances:     map[string]sim.Acquaintance{"Elizabeth Ellis": {}},
 	}
@@ -23440,7 +23430,7 @@ func mealUnderwayAtTavern(extraStewInPack bool) (*sim.Snapshot, sim.ActorID, []s
 		CurrentHuddleID:      huddleID,
 		Coins:                219,
 		Needs:                map[sim.NeedKey]int{"hunger": 6},
-		Inventory:            inventory,
+		Goods:                sim.GoodsOf(inventory),
 		Acquaintances:        map[string]sim.Acquaintance{"John Ellis": {}},
 		DwellCredits: map[sim.DwellCreditKey]*sim.DwellCredit{
 			{ObjectID: tavernPin, Attribute: "hunger", Source: sim.DwellSourceItem}: {
@@ -23468,7 +23458,7 @@ func mealUnderwayAtTavern(extraStewInPack bool) (*sim.Snapshot, sim.ActorID, []s
 		CurrentHuddleID:   huddleID,
 		Coins:             40,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"stew": 6},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"stew": 6}),
 		Acquaintances:     map[string]sim.Acquaintance{"Elizabeth Ellis": {}},
 	}
 	snap := &sim.Snapshot{

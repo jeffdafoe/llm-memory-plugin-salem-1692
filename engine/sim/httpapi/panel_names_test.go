@@ -33,7 +33,7 @@ func panelWorld(t *testing.T) *sim.World {
 	seeds.Structures.Seed(map[sim.StructureID]*sim.Structure{meetingHouse: {ID: meetingHouse, DisplayName: "Meeting House"}})
 	person := func(id sim.ActorID, name string, in sim.StructureID) *sim.Actor {
 		return &sim.Actor{ID: id, DisplayName: name, Kind: sim.KindNPCStateful, LLMAgent: string(id), State: sim.StateIdle, InsideStructureID: in, Coins: 20,
-			Inventory: map[sim.ItemKind]int{}, Attributes: map[string][]byte{}}
+			Attributes: map[string][]byte{}}
 	}
 	gideon := person("gideon", "Constable Gideon Marsh", "")
 	gideon.Attributes[sim.AttrConstable] = nil

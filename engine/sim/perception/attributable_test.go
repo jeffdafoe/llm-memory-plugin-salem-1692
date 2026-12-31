@@ -17,7 +17,7 @@ func TestUnattributableSourceNeverSteers(t *testing.T) {
 	}
 
 	// "## Your bushes to harvest": her only bush has no name.
-	subj := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"raspberries": 2}, RestockPolicy: foragePolicy("raspberries", 10),
+	subj := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"raspberries": 2}), RestockPolicy: foragePolicy("raspberries", 10),
 		KnownPlaces: remembersGather("raspberries", "bushA")}
 	snap := &sim.Snapshot{
 		Actors:            map[sim.ActorID]*sim.ActorSnapshot{"prudence": subj},

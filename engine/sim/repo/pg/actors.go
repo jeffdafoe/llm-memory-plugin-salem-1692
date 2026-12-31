@@ -809,7 +809,6 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			EstateRatePaid:       estateRatePaidFromSQL(estateRatePaidCoins, estateRatePaidBy, estateRatePaidAt),
 			ResumeDestination:    resumeDest,
 			Needs:                make(map[sim.NeedKey]int),
-			Inventory:            make(map[sim.ItemKind]int),
 			Relationships:        make(map[sim.ActorID]*sim.Relationship),
 			Acquaintances:        make(map[string]sim.Acquaintance),
 			DwellCredits:         make(map[sim.DwellCreditKey]*sim.DwellCredit),
@@ -933,41 +932,15 @@ func (r *ActorsRepo) loadAllInventory(ctx context.Context, actors map[sim.ActorI
 			return fmt.Errorf("pg actors LoadAll: orphan inventory row actor_id=%s item_kind=%s (parent missing — schema drift or out-of-band write)",
 				actorID, itemKind)
 		}
-		parent.Inventory[sim.ItemKind(itemKind)] = quantity
-		// Durable-tool wear (LLM-330): a positive uses_left restores the
-		// in-use unit's remaining uses. NULL / non-positive means fresh —
-		// applyToolWear treats a missing entry as full durability.
-		if usesLeft != nil && *usesLeft > 0 {
-			if parent.ToolWear == nil {
-				parent.ToolWear = make(map[sim.ItemKind]int)
-			}
-			parent.ToolWear[sim.ItemKind(itemKind)] = *usesLeft
+		row := sim.StoredGood{Qty: quantity, Spares: spares, Bought: sim.Purchase{Seller: deref(seller), At: derefTime(boughtAt)}}
+		// NULL or a non-positive value means that the unit in use is like new.
+		if usesLeft != nil {
+			row.ToolLeft = max(*usesLeft, 0)
 		}
-		// Garment wear (LLM-422): a positive worn_minutes_left restores the
-		// in-use garment unit's remaining worked minutes. NULL / non-positive
-		// means fresh — applyGarmentWear treats a missing entry as full budget.
-		if wornLeft != nil && *wornLeft > 0 {
-			if parent.GarmentWear == nil {
-				parent.GarmentWear = make(map[sim.ItemKind]int)
-			}
-			parent.GarmentWear[sim.ItemKind(itemKind)] = *wornLeft
+		if wornLeft != nil {
+			row.GarmentLeft = max(*wornLeft, 0)
 		}
-		if len(spares) > 0 {
-			if parent.WornSpares == nil {
-				parent.WornSpares = make(map[sim.ItemKind][]int)
-			}
-			parent.WornSpares[sim.ItemKind(itemKind)] = spares
-		}
-		if seller != nil {
-			if parent.BoughtFrom == nil {
-				parent.BoughtFrom = make(map[sim.ItemKind]sim.Purchase)
-			}
-			p := sim.Purchase{Seller: *seller}
-			if boughtAt != nil {
-				p.At = *boughtAt
-			}
-			parent.BoughtFrom[sim.ItemKind(itemKind)] = p
-		}
+		parent.Goods.Restore(sim.ItemKind(itemKind), row)
 	}
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("pg actors LoadAll inventory iter: %w", err)

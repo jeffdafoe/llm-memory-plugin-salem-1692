@@ -98,7 +98,7 @@ func TestItemUseErrorResponse(t *testing.T) {
 
 	repo, _ := mem.NewRepository()
 	w := sim.NewWorld(repo)
-	w.Actors = map[sim.ActorID]*sim.Actor{"p1": {ID: "p1", Inventory: map[sim.ItemKind]int{}}}
+	w.Actors = map[sim.ActorID]*sim.Actor{"p1": {ID: "p1"}}
 	_, refusal := sim.UseItem("p1", "duck_pendant", sim.ItemActionWear, time.Now()).Fn(w)
 	status, msg = itemUseErrorResponse(refusal)
 	if status != http.StatusUnprocessableEntity || msg != "You are not carrying that." {

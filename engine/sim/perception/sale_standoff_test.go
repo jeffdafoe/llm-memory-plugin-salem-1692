@@ -112,7 +112,7 @@ func TestSaleStandoff_MemoryIsPerItem(t *testing.T) {
 	elizabeth := snap.Actors[actorID]
 	ezekiel := snap.Actors["ezekiel"]
 	// Give the smith a second good to sell, and the buyer a reason to want it.
-	ezekiel.Inventory["shovel"] = 4
+	ezekiel.Goods.Set("shovel", 4)
 	ezekiel.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{
 		{Item: "nail", Source: sim.RestockSourceProduce, Max: 40},
 		{Item: "shovel", Source: sim.RestockSourceProduce, Max: 40},
@@ -355,7 +355,7 @@ func sortedItemKinds(snap *sim.Snapshot) []sim.ItemKind {
 		seen[kind] = struct{}{}
 	}
 	for _, a := range snap.Actors {
-		for kind := range a.Inventory {
+		for kind := range a.Goods.Kinds() {
 			seen[kind] = struct{}{}
 		}
 	}

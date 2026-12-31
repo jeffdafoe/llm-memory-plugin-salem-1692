@@ -88,8 +88,8 @@ func TestIntegration_Guest_ComesAgainAndIsKnown(t *testing.T) {
 	// After a restart nobody knows yet if his home still has him on this journey (LLM-1546).
 	a := v.w.AwayActors[id]
 	check("after a restart", a, firstTrip)
-	if a.Coins != 40 || a.Inventory["salt"] != 3 || a.Inventory["coat"] != 2 || a.BoughtFrom["salt"].Seller != "John Ellis of Andover" || a.Away.Status != sim.AwayHeld || a.Away.Coins != 0 || len(a.Away.Pack) != 0 {
-		t.Errorf("after a restart he has %d coins and %v", a.Coins, a.Inventory)
+	if a.Coins != 40 || a.Goods.Count("salt") != 3 || a.Goods.Count("coat") != 2 || a.Goods.Row("salt").Bought.Seller != "John Ellis of Andover" || a.Away.Status != sim.AwayHeld || a.Away.Coins != 0 || len(a.Away.Pack) != 0 {
+		t.Errorf("after a restart he has %d coins and %v", a.Coins, a.Goods.Counts())
 	}
 	if our := v.w.Actors[awayJohn]; our == nil || our.Guest != nil || our.DisplayName != "John Ellis" || our.Coins != 60 {
 		t.Errorf("our own John Ellis is %+v", our)
@@ -102,8 +102,8 @@ func TestIntegration_Guest_ComesAgainAndIsKnown(t *testing.T) {
 	}
 	gone := v.w.AwayActors[id]
 	check("gone home, after a restart", gone, firstTrip)
-	if gone.Away.Status != sim.AwayLeft || gone.Away.Coins != 40 || len(gone.Away.Pack) != 2 || gone.Coins != 0 || len(gone.Inventory) != 0 {
-		t.Errorf("he left with %+v, and %d coins and %v are still here", gone.Away, gone.Coins, gone.Inventory)
+	if gone.Away.Status != sim.AwayLeft || gone.Away.Coins != 40 || len(gone.Away.Pack) != 2 || gone.Coins != 0 || gone.Goods.Len() != 0 {
+		t.Errorf("he left with %+v, and %d coins and %v are still here", gone.Away, gone.Coins, gone.Goods.Counts())
 	}
 	v.restart("once more")
 
@@ -112,8 +112,8 @@ func TestIntegration_Guest_ComesAgainAndIsKnown(t *testing.T) {
 	}
 	v.restart("at his second visit")
 	check("at his second visit", v.w.AwayActors[id], secondTrip)
-	if a := v.w.AwayActors[id]; a.Coins != 7 || a.Inventory["salt"] != 3 || a.Away.Status != sim.AwayHeld || len(v.w.AwayActors) != 1 {
-		t.Errorf("at his second visit he has %d coins and %v, %d people are away", a.Coins, a.Inventory, len(v.w.AwayActors))
+	if a := v.w.AwayActors[id]; a.Coins != 7 || a.Goods.Count("salt") != 3 || a.Away.Status != sim.AwayHeld || len(v.w.AwayActors) != 1 {
+		t.Errorf("at his second visit he has %d coins and %v, %d people are away", a.Coins, a.Goods.Counts(), len(v.w.AwayActors))
 	}
 }
 
@@ -271,7 +271,7 @@ func TestIntegration_Guest_StillKnownAfterARestart(t *testing.T) {
 			v.do(sim.GuestLeaves(id, v.now))
 		}
 		v.restart("before they talk")
-		v.w.Actors[awayHannah].Inventory["salt"] = 2
+		v.w.Actors[awayHannah].Goods.Set("salt", 2)
 		scene := v.do(sim.CreateScene("test", sim.NewStructureBound(awayStore), v.now)).(sim.SceneID)
 		for _, id := range []sim.ActorID{awayHannah, awayJohn} {
 			v.do(sim.JoinHuddle(id, awayStore, scene, v.now))

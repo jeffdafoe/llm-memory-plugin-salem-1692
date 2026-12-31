@@ -383,9 +383,9 @@ func crashAndRecover(t *testing.T, keep int, fromFloor bool) {
 
 	w := checkpointableWorld(repo)
 	w.Actors = map[sim.ActorID]*sim.Actor{
-		gideon: {ID: gideon, DisplayName: "Constable Gideon Marsh", Kind: sim.KindNPCStateful, State: sim.StateIdle, Inventory: map[sim.ItemKind]int{}},
-		josiah: {ID: josiah, DisplayName: "Josiah Thorne", Kind: sim.KindNPCStateful, State: sim.StateIdle, Coins: 17, Inventory: map[sim.ItemKind]int{}},
-		lewis:  {ID: lewis, DisplayName: "Lewis Walker", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 44, Inventory: map[sim.ItemKind]int{}},
+		gideon: {ID: gideon, DisplayName: "Constable Gideon Marsh", Kind: sim.KindNPCStateful, State: sim.StateIdle},
+		josiah: {ID: josiah, DisplayName: "Josiah Thorne", Kind: sim.KindNPCStateful, State: sim.StateIdle, Coins: 17},
+		lewis:  {ID: lewis, DisplayName: "Lewis Walker", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 44},
 	}
 	w.CourtCases = map[sim.CourtCaseID]*sim.CourtCase{caseID: {
 		ID: caseID, FiledAt: filed, FiledByID: gideon, FiledByName: "Constable Gideon Marsh",
@@ -517,9 +517,9 @@ func crashAndRecoverOrders(t *testing.T, ends []sim.OrderID, keep int, want901 s
 
 	w := checkpointableWorld(repo)
 	w.Actors = map[sim.ActorID]*sim.Actor{
-		gideon: {ID: gideon, DisplayName: "Constable Gideon Marsh", Kind: sim.KindNPCStateful, State: sim.StateIdle, Inventory: map[sim.ItemKind]int{}},
-		josiah: {ID: josiah, DisplayName: "Josiah Thorne", Kind: sim.KindNPCStateful, State: sim.StateIdle, Coins: 100, Inventory: map[sim.ItemKind]int{}},
-		lewis:  {ID: lewis, DisplayName: "Lewis Walker", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 44, Inventory: map[sim.ItemKind]int{}},
+		gideon: {ID: gideon, DisplayName: "Constable Gideon Marsh", Kind: sim.KindNPCStateful, State: sim.StateIdle},
+		josiah: {ID: josiah, DisplayName: "Josiah Thorne", Kind: sim.KindNPCStateful, State: sim.StateIdle, Coins: 100},
+		lewis:  {ID: lewis, DisplayName: "Lewis Walker", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 44},
 	}
 	// 901 is the order the ruling names; 902 is owed between the same two and
 	// is never named, so it must stay open whatever happens.
@@ -629,9 +629,9 @@ func TestIntegration_Court_CrashThenTheNamedOrderLapsesAtLoad(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	w := checkpointableWorld(repo)
 	w.Actors = map[sim.ActorID]*sim.Actor{
-		gideon: {ID: gideon, DisplayName: "Constable Gideon Marsh", Kind: sim.KindNPCStateful, State: sim.StateIdle, Inventory: map[sim.ItemKind]int{}},
-		josiah: {ID: josiah, DisplayName: "Josiah Thorne", Kind: sim.KindNPCStateful, State: sim.StateIdle, Coins: 100, Inventory: map[sim.ItemKind]int{}},
-		lewis:  {ID: lewis, DisplayName: "Lewis Walker", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 44, Inventory: map[sim.ItemKind]int{}},
+		gideon: {ID: gideon, DisplayName: "Constable Gideon Marsh", Kind: sim.KindNPCStateful, State: sim.StateIdle},
+		josiah: {ID: josiah, DisplayName: "Josiah Thorne", Kind: sim.KindNPCStateful, State: sim.StateIdle, Coins: 100},
+		lewis:  {ID: lewis, DisplayName: "Lewis Walker", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 44},
 	}
 	// Past its time but not yet swept: the sweep runs once a minute.
 	w.Orders[901] = &sim.Order{ID: 901, LedgerID: 901, State: sim.OrderStateReady, SellerID: josiah, BuyerID: lewis,

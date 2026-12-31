@@ -166,10 +166,7 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 					wornTools = append(wornTools, toolWearPhrase(w, applyToolWear(a, in.Item, durability, in.Qty)))
 					continue
 				}
-				a.Inventory[in.Item] -= in.Qty
-				if a.Inventory[in.Item] <= 0 {
-					a.removeStock(in.Item)
-				}
+				a.Goods.Spend(in.Item, in.Qty)
 				used = append(used, inputCountPhrase(w, in.Item, in.Qty))
 				taken = append(taken, ItemKindQty{Kind: in.Item, Qty: in.Qty})
 			}
@@ -191,17 +188,14 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 					continue
 				}
 				// Checked again here: the required inputs have come out since.
-				if a.Inventory[si.Item] < si.Qty {
+				if a.Goods.Count(si.Item) < si.Qty {
 					continue
 				}
 				if !spends[i] {
 					spared = append(spared, sparedInputNoun(w, si.Item))
 					continue
 				}
-				a.Inventory[si.Item] -= si.Qty
-				if a.Inventory[si.Item] <= 0 {
-					a.removeStock(si.Item)
-				}
+				a.Goods.Spend(si.Item, si.Qty)
 				used = append(used, inputCountPhrase(w, si.Item, si.Qty))
 				taken = append(taken, ItemKindQty{Kind: si.Item, Qty: si.Qty})
 				duration = SpeededCycleSeconds(duration, si.RatePct)

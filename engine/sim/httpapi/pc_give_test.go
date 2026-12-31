@@ -35,7 +35,7 @@ func giveWorld(t *testing.T) *sim.World {
 			ID: "hannah", DisplayName: "Hannah Boggs", Kind: sim.KindNPCShared,
 			State: sim.StateIdle, Role: "innkeeper", LLMAgent: "hannah-va",
 			Pos: sim.TilePos{X: 3, Y: 4}, CurrentHuddleID: "h1", Coins: 5,
-			Inventory: map[sim.ItemKind]int{"stew": 5},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"stew": 5}),
 		},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)

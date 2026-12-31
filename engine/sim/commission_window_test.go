@@ -159,7 +159,7 @@ func TestCommissionOrderExpiresAt_BatchesAndCap(t *testing.T) {
 // from the clamped total (that would read as "1 unit to forge"); the count
 // stays at MaxInt so the window goes to the cap (code_review).
 func TestCommissionUnitsToForge_SaturatedReservations(t *testing.T) {
-	seller := &sim.Actor{ID: "smith", Inventory: map[sim.ItemKind]int{"nail": math.MaxInt}}
+	seller := &sim.Actor{ID: "smith", Goods: sim.GoodsOf(map[sim.ItemKind]int{"nail": math.MaxInt})}
 	w := &sim.World{Orders: map[sim.OrderID]*sim.Order{
 		1: {ID: 1, State: sim.OrderStateReady, SellerID: "smith", Item: "nail", Qty: math.MaxInt, ConsumerIDs: []sim.ActorID{"a"}},
 		2: {ID: 2, State: sim.OrderStateReady, SellerID: "smith", Item: "nail", Qty: math.MaxInt, ConsumerIDs: []sim.ActorID{"b"}},
@@ -172,7 +172,7 @@ func TestCommissionUnitsToForge_SaturatedReservations(t *testing.T) {
 	w.Orders = map[sim.OrderID]*sim.Order{
 		1: {ID: 1, State: sim.OrderStateReady, SellerID: "smith", Item: "nail", Qty: 7, ConsumerIDs: []sim.ActorID{"a"}},
 	}
-	seller.Inventory["nail"] = 2
+	seller.Goods.Set("nail", 2)
 	if got := sim.CommissionUnitsToForge(w, seller, "nail"); got != 5 {
 		t.Errorf("units = %d, want 5", got)
 	}

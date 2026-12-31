@@ -38,7 +38,7 @@ func buildDensePlotWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		// On the tile of the bushes, which stand at WorldPos{0,0}.
 		"prue": {ID: "prue", LLMAgent: "prue", Kind: sim.KindNPCStateful,
-			Pos: sim.TilePos{X: 0, Y: 0}, Inventory: map[sim.ItemKind]int{"berries": 0},
+			Pos: sim.TilePos{X: 0, Y: 0}, Goods: sim.GoodsOf(map[sim.ItemKind]int{"berries": 0}),
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "berries", Source: sim.RestockSourceForage, Max: 10}}}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
@@ -109,7 +109,7 @@ func buildForeignPinPlotWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	})
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"moses": {ID: "moses", LLMAgent: "moses", Kind: sim.KindNPCStateful,
-			Pos: sim.TilePos{X: 0, Y: 0}, Inventory: map[sim.ItemKind]int{"wheat": 0},
+			Pos: sim.TilePos{X: 0, Y: 0}, Goods: sim.GoodsOf(map[sim.ItemKind]int{"wheat": 0}),
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "wheat", Source: sim.RestockSourceForage, Max: 30}}}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)

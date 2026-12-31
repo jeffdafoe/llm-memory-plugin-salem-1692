@@ -26,13 +26,13 @@ func wholesaleGateSnap(buyerID sim.ActorID, buyerWork sim.StructureID, distribut
 		DisplayName:     "Buyer",
 		Coins:           100,
 		WorkStructureID: buyerWork,
-		Inventory:       map[sim.ItemKind]int{"milk": 0},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"milk": 0}),
 		RestockPolicy:   buyPolicy("milk", 12),
 	}
 	ellis := &sim.ActorSnapshot{
 		DisplayName:     "Ellis Ward",
 		WorkStructureID: "ellis_farm",
-		Inventory:       map[sim.ItemKind]int{"milk": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"milk": 40}),
 		RestockPolicy:   producePolicy("milk", 40),
 	}
 	objects := map[sim.VillageObjectID]*sim.VillageObject{
@@ -166,7 +166,7 @@ func TestWholesaleGate_Transformer(t *testing.T) {
 		}
 		// Ellis produces BOTH goods, so the LLM-252 supplier gate keeps her for each
 		// and the wholesale tier is the only thing that can differentiate them.
-		snap.Actors["ellis"].Inventory["water"] = 20
+		snap.Actors["ellis"].Goods.Set("water", 20)
 		snap.Actors["ellis"].RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "milk", Source: sim.RestockSourceProduce, Max: 40},
 			{Item: "water", Source: sim.RestockSourceProduce, Max: 20},
@@ -216,7 +216,7 @@ func TestWholesaleGate_Transformer(t *testing.T) {
 		buyer.CurrentHuddleID = hid
 		buyer.Needs = map[sim.NeedKey]int{"thirst": sim.DefaultThirstRedThreshold}
 		buyer.Acquaintances = map[string]sim.Acquaintance{"Ellis Ward": {}}
-		buyer.Inventory = map[sim.ItemKind]int{}
+		buyer.Goods = sim.Goods{}
 
 		offers := gatherCoPresentPeerOffers(snap, "joseph", buyer, "thirst")
 		var sawMilk, sawWater bool

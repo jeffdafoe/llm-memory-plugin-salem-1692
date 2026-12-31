@@ -42,8 +42,10 @@ func TestVillageTravelers(t *testing.T) {
 		w.AwayActors["held"] = &sim.Actor{ID: "held", DisplayName: "Hannah Boggs of Beverly", Kind: sim.KindNPCShared, Guest: &held, Away: &sim.AwayRecord{Status: sim.AwayHeld, Since: since}}
 		w.AwayActors["josiah"].Away.Trip = &sim.Trip{ID: trip, VillageID: beverly, VillageName: "Beverly"}
 		w.AwayActors["josiah"].Away.Coins, w.AwayActors["josiah"].Away.Pack = 7, []sim.AwayGoods{{Kind: "ale", Qty: 2}, {Kind: "nail", Qty: 60, Worn: []int{1}}}
-		w.Actors["guest"].Coins, w.Actors["guest"].Inventory = 12, map[sim.ItemKind]int{"ale": 3, "bread": 0}
-		w.AwayActors["held"].Coins, w.AwayActors["held"].Inventory = 5, map[sim.ItemKind]int{"axe": 1}
+		w.Actors["guest"].Coins = 12
+		w.Actors["guest"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"ale": 3, "bread": 0})
+		w.AwayActors["held"].Coins = 5
+		w.AwayActors["held"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"axe": 1})
 		return nil, nil
 	}}); err != nil {
 		t.Fatal(err)
@@ -82,7 +84,7 @@ func crowdOf(t *testing.T, salem, beverly *sim.World, n int) {
 						Trip: &sim.Trip{ID: trip, VillageID: crowdBeverly, VillageName: "Beverly"}}}
 					continue
 				}
-				w.Actors["guest "+id] = &sim.Actor{ID: "guest " + id, DisplayName: "Tobias Reed of Salem", Kind: sim.KindNPCShared, Coins: k, Inventory: map[sim.ItemKind]int{"ale": 2},
+				w.Actors["guest "+id] = &sim.Actor{ID: "guest " + id, DisplayName: "Tobias Reed of Salem", Kind: sim.KindNPCShared, Coins: k, Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 2}),
 					Guest: &sim.GuestMark{VillageID: crowdSalem, VillageName: "Salem", HomeActorID: id, Trip: trip, Visit: sim.GuestVisit{Since: since}}}
 			}
 			return nil, nil

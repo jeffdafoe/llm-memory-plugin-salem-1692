@@ -79,7 +79,7 @@ func TestHandlePCFeed(t *testing.T) {
 		t.Fatalf("feed with no sage: status = %d, want 422", rec.Code)
 	}
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		world.Actors["pc-tester"].Inventory = map[sim.ItemKind]int{"sage": 1}
+		world.Actors["pc-tester"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"sage": 1})
 		return nil, nil
 	}}); err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func TestHandlePCFeed(t *testing.T) {
 	}
 	// A second feed: the player is told, in the scene's words, that she is fed.
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		world.Actors["pc-tester"].Inventory = map[sim.ItemKind]int{"sage": 1}
+		world.Actors["pc-tester"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"sage": 1})
 		return nil, nil
 	}}); err != nil {
 		t.Fatal(err)

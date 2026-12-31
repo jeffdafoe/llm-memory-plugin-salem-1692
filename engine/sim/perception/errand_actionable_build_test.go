@@ -47,7 +47,7 @@ func conserveKeeperAwayFromPost(inside sim.StructureID, coins int) (*sim.Snapsho
 		Needs:             map[sim.NeedKey]int{},
 		// wheat low (the restock want), firewood heavily overstocked (the unsold
 		// sellable stock conserve needs to name in its sell nudge).
-		Inventory: map[sim.ItemKind]int{"wheat": 0, "firewood": 30},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"wheat": 0, "firewood": 30}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "wheat", Source: sim.RestockSourceBuy, Max: 20},
 			{Item: "firewood", Source: sim.RestockSourceBuy, Max: 8},
@@ -59,7 +59,7 @@ func conserveKeeperAwayFromPost(inside sim.StructureID, coins int) (*sim.Snapsho
 		State:           sim.StateIdle,
 		Pos:             sim.TilePos{X: -80, Y: -36},
 		WorkStructureID: farm,
-		Inventory:       map[sim.ItemKind]int{"wheat": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"wheat": 40}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "wheat", Source: sim.RestockSourceProduce, Max: 40},
 		}},
@@ -155,7 +155,7 @@ func TestBuild_AllBlockedRestockIsNotAnErrand(t *testing.T) {
 	snap, id := conserveKeeperAwayFromPost(home, 114)
 	// Drop the overstocked ware so firewood cannot supply a second, unblocked item.
 	keeper := snap.Actors[id]
-	keeper.Inventory = map[sim.ItemKind]int{"wheat": 0}
+	keeper.Goods = sim.GoodsOf(map[sim.ItemKind]int{"wheat": 0})
 	keeper.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{
 		{Item: "wheat", Source: sim.RestockSourceBuy, Max: 20},
 	}}
@@ -205,7 +205,7 @@ func TestBuild_GrowerOnHisOnlyRipeBushKeepsTheSuppression(t *testing.T) {
 		ScheduleStartMin:  &start,
 		ScheduleEndMin:    &end,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"wheat": 0},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"wheat": 0}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "wheat", Source: sim.RestockSourceForage, Max: 30},
 		}},

@@ -152,8 +152,7 @@ func courtTestWorld(t *testing.T) (*sim.World, context.Context, sim.CourtCaseID)
 		world.Actors["gideon"] = &sim.Actor{ID: "gideon", DisplayName: "Constable Gideon Marsh", Kind: sim.KindNPCStateful,
 			Role: "constable", Attributes: map[string][]byte{sim.AttrConstable: nil}}
 		world.Actors["lewis"] = &sim.Actor{ID: "lewis", DisplayName: "Lewis Walker", Kind: sim.KindNPCShared, Coins: 44}
-		world.Actors["josiah"] = &sim.Actor{ID: "josiah", DisplayName: "Josiah Thorne", Kind: sim.KindNPCStateful, Coins: 17,
-			Inventory: map[sim.ItemKind]int{}}
+		world.Actors["josiah"] = &sim.Actor{ID: "josiah", DisplayName: "Josiah Thorne", Kind: sim.KindNPCStateful, Coins: 17}
 		return nil, nil
 	}})
 	_ = res

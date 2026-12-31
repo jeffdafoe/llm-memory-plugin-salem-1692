@@ -57,13 +57,13 @@ func buildSellerSaleWorld(t *testing.T, smithNails int) (*sim.World, *recordingA
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"smith": {
 			ID: "smith", DisplayName: "Smith", Kind: sim.KindNPCShared, State: sim.StateIdle,
-			CurrentHuddleID: "h1", WorkStructureID: "forge", Inventory: smithInv,
+			CurrentHuddleID: "h1", WorkStructureID: "forge", Goods: sim.GoodsOf(smithInv),
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "nail", Source: sim.RestockSourceProduce, Max: 20}}},
 			RecentActions: sim.NewRingBuffer[sim.Action](4),
 		},
 		"alice": {
 			ID: "alice", DisplayName: "Alice", Kind: sim.KindNPCShared, State: sim.StateIdle,
-			CurrentHuddleID: "h1", Coins: 50, Inventory: map[sim.ItemKind]int{"pebble": 3},
+			CurrentHuddleID: "h1", Coins: 50, Goods: sim.GoodsOf(map[sim.ItemKind]int{"pebble": 3}),
 			RecentActions: sim.NewRingBuffer[sim.Action](4),
 		},
 		"jeff": {

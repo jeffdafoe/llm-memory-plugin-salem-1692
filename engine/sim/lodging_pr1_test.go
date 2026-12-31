@@ -93,14 +93,12 @@ func buildLodgingDeliverWorld(t *testing.T, innRooms []*sim.Room) (*sim.World, f
 			State:           sim.StateIdle,
 			WorkStructureID: "inn",
 			CurrentHuddleID: "h1",
-			Inventory:       map[sim.ItemKind]int{},
 			RecentActions:   sim.NewRingBuffer[sim.Action](4),
 		},
 		"jefferey": {
 			ID: "jefferey", DisplayName: "Jefferey", Kind: sim.KindNPCStateful,
 			State:           sim.StateIdle,
 			CurrentHuddleID: "h1",
-			Inventory:       map[sim.ItemKind]int{},
 			RecentActions:   sim.NewRingBuffer[sim.Action](4),
 		},
 		// A second co-present actor, for the multi-consumer guard test.
@@ -108,7 +106,6 @@ func buildLodgingDeliverWorld(t *testing.T, innRooms []*sim.Room) (*sim.World, f
 			ID: "mary", DisplayName: "Mary", Kind: sim.KindNPCStateful,
 			State:           sim.StateIdle,
 			CurrentHuddleID: "h1",
-			Inventory:       map[sim.ItemKind]int{},
 			RecentActions:   sim.NewRingBuffer[sim.Action](4),
 		},
 	})
@@ -273,7 +270,7 @@ func TestDeliverOrder_LodgingWithoutService_Rejected(t *testing.T) {
 		world.ItemKinds["nights_stay"].Capabilities = []string{"lodging"} // drop "service"
 		// Give the keeper stock so gate 5 passes and execution reaches the
 		// lodging-implies-service guard (the point of the test).
-		world.Actors["hannah"].Inventory["nights_stay"] = 7
+		world.Actors["hannah"].Goods.Set("nights_stay", 7)
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("reconfigure item: %v", err)

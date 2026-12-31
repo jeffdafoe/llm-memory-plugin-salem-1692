@@ -58,7 +58,7 @@ func flourAfterOddSale() *sim.Snapshot {
 		CurrentHuddleID:   huddle,
 		Coins:             60,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"flour": 12},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"flour": 12}),
 		RestockPolicy:     buyPolicy("flour", 20),
 	}
 	hannah := &sim.ActorSnapshot{
@@ -73,7 +73,6 @@ func flourAfterOddSale() *sim.Snapshot {
 		CurrentHuddleID:   huddle,
 		Coins:             80,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{},
 		RestockPolicy:     buyPolicy("flour", 6),
 	}
 	sale := func(buyer sim.ActorID, coins, qty, month, day, hour, minute int) sim.PriceObservation {

@@ -261,7 +261,7 @@ func TestKnockWakesOnceInOneSleep(t *testing.T) {
 		}
 	}
 	mutate(t, w, func(world *sim.World) {
-		world.Actors[kwOther].Inventory = map[sim.ItemKind]int{sim.NoteQuillKind: 1, sim.NoteParchmentKind: 1}
+		world.Actors[kwOther].Goods = sim.GoodsOf(map[sim.ItemKind]int{sim.NoteQuillKind: 1, sim.NoteParchmentKind: 1})
 	})
 	if _, err := w.Send(sim.LeaveDoorNote(kwOther, kwInn, kwKeeper, "I came for a room.", now.Add(12*time.Minute))); err != nil {
 		t.Errorf("nobody answered, and the note is refused: %v", err)
@@ -284,7 +284,7 @@ func TestNoNoteAtADoorThatAKnockWouldOpen(t *testing.T) {
 	now := kwAt(2, 10)
 	kwPutAtDoor(t, w, kwGuest, now)
 	mutate(t, w, func(world *sim.World) {
-		world.Actors[kwGuest].Inventory = map[sim.ItemKind]int{sim.NoteQuillKind: 1, sim.NoteParchmentKind: 1}
+		world.Actors[kwGuest].Goods = sim.GoodsOf(map[sim.ItemKind]int{sim.NoteQuillKind: 1, sim.NoteParchmentKind: 1})
 	})
 	if _, err := w.Send(sim.LeaveDoorNote(kwGuest, kwInn, kwKeeper, "I came for a room.", now)); !errors.Is(err, sim.ErrDoorNoteRefused) {
 		t.Errorf("note before the knock: %v, want ErrDoorNoteRefused", err)

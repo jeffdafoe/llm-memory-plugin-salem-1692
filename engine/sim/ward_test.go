@@ -23,8 +23,8 @@ func wardCampWorld(t *testing.T) *sim.World {
 		world.ItemKinds[sim.WitchBottleKind] = &sim.ItemKindDef{Name: sim.WitchBottleKind, DisplayLabel: "Witch bottle",
 			Capabilities: []string{"portable", sim.CapabilityWard}}
 		pc := world.Actors["pc"]
-		pc.Inventory[sim.HorseshoeKind] = 1
-		pc.Inventory[sim.WitchBottleKind] = 1
+		pc.Goods.Set(sim.HorseshoeKind, 1)
+		pc.Goods.Set(sim.WitchBottleKind, 1)
 	})
 	return w
 }
@@ -107,8 +107,8 @@ func TestWard_HangAndBury(t *testing.T) {
 	}
 	mustSend(t, w, func(world *sim.World) {
 		pc := world.Actors["pc"]
-		if pc.Inventory[sim.HorseshoeKind] != 0 || pc.Inventory[sim.WitchBottleKind] != 0 {
-			t.Errorf("pack after placing = %v, want both gone", pc.Inventory)
+		if pc.Goods.Count(sim.HorseshoeKind) != 0 || pc.Goods.Count(sim.WitchBottleKind) != 0 {
+			t.Errorf("pack after placing = %v, want both gone", pc.Goods.Counts())
 		}
 	})
 	var placed, tagFrames int
@@ -128,7 +128,7 @@ func TestWard_HangAndBury(t *testing.T) {
 	}
 
 	// A second horseshoe is not offered while one hangs.
-	mustSend(t, w, func(world *sim.World) { world.Actors["pc"].Inventory[sim.HorseshoeKind] = 1 })
+	mustSend(t, w, func(world *sim.World) { world.Actors["pc"].Goods.Set(sim.HorseshoeKind, 1) })
 	if got := wardActions(t, w, sim.HorseshoeKind); len(got) != 0 {
 		t.Errorf("one already hangs: horseshoe offers %v", got)
 	}
@@ -156,7 +156,7 @@ func TestWard_Refusals(t *testing.T) {
 		t.Errorf("walking: err %v", err)
 	}
 	mustSend(t, w, func(world *sim.World) {
-		if world.Actors["pc"].Inventory[sim.HorseshoeKind] != 1 {
+		if world.Actors["pc"].Goods.Count(sim.HorseshoeKind) != 1 {
 			t.Error("a refused hang took the horseshoe")
 		}
 	})
@@ -180,8 +180,8 @@ func TestWard_StrikeReturnsWards(t *testing.T) {
 	landBeats(t, w, now, 4)
 	mustSend(t, w, func(world *sim.World) {
 		pc := world.Actors["pc"]
-		if pc.Inventory[sim.HorseshoeKind] != 1 || pc.Inventory[sim.WitchBottleKind] != 1 || pc.Inventory[sim.TentItemKind] != 1 {
-			t.Errorf("pack after the strike = %v, want the tent and both wards back", pc.Inventory)
+		if pc.Goods.Count(sim.HorseshoeKind) != 1 || pc.Goods.Count(sim.WitchBottleKind) != 1 || pc.Goods.Count(sim.TentItemKind) != 1 {
+			t.Errorf("pack after the strike = %v, want the tent and both wards back", pc.Goods.Counts())
 		}
 	})
 	if got := wardActions(t, w, sim.HorseshoeKind); len(got) != 0 {
@@ -200,7 +200,7 @@ func wardHoldings(t *testing.T, w *sim.World, kind sim.ItemKind, tag string) int
 	t.Helper()
 	n := 0
 	mustSend(t, w, func(world *sim.World) {
-		n = world.Actors["pc"].Inventory[kind]
+		n = world.Actors["pc"].Goods.Count(kind)
 		for _, o := range world.VillageObjects {
 			if sim.IsTent(o) && o.OwnerActorID == "pc" && o.HasTag(tag) {
 				n++
@@ -217,7 +217,7 @@ func TestWard_SecondHangRefused(t *testing.T) {
 	if _, err := w.Send(sim.UseItem("pc", sim.HorseshoeKind, sim.ItemActionHang, now)); err != nil {
 		t.Fatalf("hang: %v", err)
 	}
-	mustSend(t, w, func(world *sim.World) { world.Actors["pc"].Inventory[sim.HorseshoeKind] = 1 })
+	mustSend(t, w, func(world *sim.World) { world.Actors["pc"].Goods.Set(sim.HorseshoeKind, 1) })
 	rec := &wardEventRecorder{}
 	mustSend(t, w, func(world *sim.World) { world.Subscribe(sim.SubscriberFunc(rec.handle)) })
 	if _, err := w.Send(sim.UseItem("pc", sim.HorseshoeKind, sim.ItemActionHang, now)); !errors.Is(err, sim.ErrItemAction) {
@@ -248,7 +248,7 @@ func TestWard_RefusedWhileBusy(t *testing.T) {
 	if _, err := w.Send(sim.UseItem("pc", sim.HorseshoeKind, sim.ItemActionHang, now)); err != nil {
 		t.Fatalf("hang after the pitch: %v", err)
 	}
-	mustSend(t, w, func(world *sim.World) { world.Actors["pc"].Inventory[sim.HorseshoeKind] = 1 })
+	mustSend(t, w, func(world *sim.World) { world.Actors["pc"].Goods.Set(sim.HorseshoeKind, 1) })
 	if _, err := w.Send(sim.StrikeTent("pc", now)); err != nil {
 		t.Fatalf("StrikeTent: %v", err)
 	}
@@ -297,7 +297,7 @@ func TestWard_StrikeUndoneKeepsWards(t *testing.T) {
 	}
 	landBeats(t, w, now, 4)
 	mustSend(t, w, func(world *sim.World) {
-		if n := world.Actors["pc"].Inventory[sim.HorseshoeKind]; n != 1 {
+		if n := world.Actors["pc"].Goods.Count(sim.HorseshoeKind); n != 1 {
 			t.Errorf("horseshoes in the pack = %d, want 1", n)
 		}
 	})

@@ -42,7 +42,6 @@ func buildBoostTestWorld(t *testing.T, breadCap int, lewisInside, anneInside sim
 			Kind:              sim.KindNPCStateful,
 			InsideStructureID: "inn",
 			WorkStructureID:   "inn",
-			Inventory:         map[sim.ItemKind]int{},
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 				{Item: "bread", Source: sim.RestockSourceProduce, Max: breadCap},
 			}},
@@ -79,7 +78,7 @@ func workingOffer(id sim.LaborID, worker, employer sim.ActorID) sim.LaborOffer {
 func breadCount(t *testing.T, w *sim.World) int {
 	t.Helper()
 	inv, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		return world.Actors["hannah"].Inventory["bread"], nil
+		return world.Actors["hannah"].Goods.Count("bread"), nil
 	}})
 	if err != nil {
 		t.Fatalf("read inventory: %v", err)

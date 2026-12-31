@@ -460,7 +460,7 @@ func TestVisibleOutfit(t *testing.T) {
 func TestPCForOutfit_RefusesWhatIsNotHeld(t *testing.T) {
 	w := NewWorld(Repository{})
 	w.ItemKinds["straw_hat"] = &ItemKindDef{Name: "straw_hat", DisplayLabel: "Straw hat"}
-	pc := &Actor{ID: "pc-1", Kind: KindPC, LoginUsername: "tester", DisplayName: "Tess", Inventory: map[ItemKind]int{}}
+	pc := &Actor{ID: "pc-1", Kind: KindPC, LoginUsername: "tester", DisplayName: "Tess"}
 	w.Actors["pc-1"] = pc
 	raw := outfitJSON(layerJSON(testBody, `{"skin":0}`), layerJSON(testHat, `{"c4":5,"c3":32}`))
 
@@ -469,8 +469,8 @@ func TestPCForOutfit_RefusesWhatIsNotHeld(t *testing.T) {
 	if !errors.As(err, &notHeld) || !slices.Contains(notHeld.Missing, "Straw hat") || !slices.Contains(notHeld.Missing, "indigo") {
 		t.Fatalf("err = %v, want straw hat and indigo missing", err)
 	}
-	pc.Inventory["straw_hat"] = 1
-	pc.Inventory["indigo"] = 1
+	pc.Goods.Set("straw_hat", 1)
+	pc.Goods.Set("indigo", 1)
 	if _, err := PCForOutfit("tester", raw).Fn(w); err != nil {
 		t.Fatalf("holding both: err = %v", err)
 	}
@@ -482,7 +482,7 @@ func TestReconcilePCOutfits(t *testing.T) {
 	w := NewWorld(Repository{})
 	w.Sprites = map[SpriteID]*Sprite{}
 	pc := &Actor{ID: "pc-1", Kind: KindPC, LoginUsername: "tester", DisplayName: "Tess",
-		Inventory: map[ItemKind]int{"straw_hat": 1}}
+		Goods: GoodsOf(map[ItemKind]int{"straw_hat": 1})}
 	w.Actors["pc-1"] = pc
 	chosen, err := ValidateFarmerOutfit(outfitJSON(layerJSON(testBody, `{"skin":0}`), layerJSON(testHat, `{"c4":27,"c3":32}`)))
 	if err != nil {
@@ -498,7 +498,7 @@ func TestReconcilePCOutfits(t *testing.T) {
 	if n, _ := ReconcilePCOutfits().Fn(w); n != 0 || len(events) != 0 {
 		t.Fatalf("nothing lost: changed %v, events %d", n, len(events))
 	}
-	pc.Inventory["straw_hat"] = 0
+	pc.Goods.Set("straw_hat", 0)
 	if n, _ := ReconcilePCOutfits().Fn(w); n != 1 || len(events) != 1 {
 		t.Fatalf("hat sold: changed %v, events %d", n, len(events))
 	}
@@ -509,7 +509,7 @@ func TestReconcilePCOutfits(t *testing.T) {
 	if got := w.chosenOutfit("pc-1"); string(got) != string(chosen) {
 		t.Fatalf("chosenOutfit = %s", got)
 	}
-	pc.Inventory["straw_hat"] = 1
+	pc.Goods.Set("straw_hat", 1)
 	if n, _ := ReconcilePCOutfits().Fn(w); n != 1 || !strings.Contains(string(w.Sprites[sprite.ID].Layers), testHat) {
 		t.Fatalf("hat bought back: changed %v, layers %s", n, w.Sprites[sprite.ID].Layers)
 	}
@@ -522,20 +522,20 @@ func TestReconcilePCOutfits(t *testing.T) {
 func TestPCWardrobe_Sellers(t *testing.T) {
 	w := NewWorld(Repository{})
 	w.Actors["pc-1"] = &Actor{ID: "pc-1", Kind: KindPC, LoginUsername: "tester", DisplayName: "Tess",
-		CurrentHuddleID: "h1", Coins: 12, Inventory: map[ItemKind]int{"vest": 1}}
+		CurrentHuddleID: "h1", Coins: 12, Goods: GoodsOf(map[ItemKind]int{"vest": 1})}
 	w.Actors["josiah"] = &Actor{ID: "josiah", Kind: KindNPCStateful, DisplayName: "Josiah Thorne",
-		CurrentHuddleID: "h1", Inventory: map[ItemKind]int{"straw_hat": 2},
+		CurrentHuddleID: "h1", Goods: GoodsOf(map[ItemKind]int{"straw_hat": 2}),
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{{Item: "straw_hat", Source: RestockSourceBuy, Max: 2}, {Item: "felt_hat", Source: RestockSourceBuy, Max: 2}}}}
 	w.Actors["hannah"] = &Actor{ID: "hannah", Kind: KindNPCStateful, DisplayName: "Hannah Boggs",
-		CurrentHuddleID: "h1", Inventory: map[ItemKind]int{"vest": 1}}
+		CurrentHuddleID: "h1", Goods: GoodsOf(map[ItemKind]int{"vest": 1})}
 	w.Actors["other-pc"] = &Actor{ID: "other-pc", Kind: KindPC, DisplayName: "Pat",
-		CurrentHuddleID: "h1", Inventory: map[ItemKind]int{"boots": 1}}
+		CurrentHuddleID: "h1", Goods: GoodsOf(map[ItemKind]int{"boots": 1})}
 	w.Actors["twin-a"] = &Actor{ID: "twin-a", Kind: KindNPCShared, DisplayName: "A Peddler",
-		CurrentHuddleID: "h1", Inventory: map[ItemKind]int{"gloves": 1}}
+		CurrentHuddleID: "h1", Goods: GoodsOf(map[ItemKind]int{"gloves": 1})}
 	w.Actors["twin-b"] = &Actor{ID: "twin-b", Kind: KindNPCShared, DisplayName: "a peddler",
-		CurrentHuddleID: "h1", Inventory: map[ItemKind]int{}}
+		CurrentHuddleID: "h1"}
 	w.Actors["away"] = &Actor{ID: "away", Kind: KindNPCStateful, DisplayName: "Ezekiel Crane",
-		CurrentHuddleID: "h2", Inventory: map[ItemKind]int{"cloak": 1}}
+		CurrentHuddleID: "h2", Goods: GoodsOf(map[ItemKind]int{"cloak": 1})}
 	w.actorsByHuddle["h1"] = map[ActorID]struct{}{"pc-1": {}, "josiah": {}, "hannah": {}, "other-pc": {}, "twin-a": {}, "twin-b": {}}
 	w.actorsByHuddle["h2"] = map[ActorID]struct{}{"away": {}}
 

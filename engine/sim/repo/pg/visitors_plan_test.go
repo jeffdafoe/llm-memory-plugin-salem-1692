@@ -21,12 +21,10 @@ func TestVisitorPlanRoundTrip(t *testing.T) {
 	roomExpiry := time.Now().UTC().Add(8 * time.Hour)
 	created := time.Now().UTC().Add(-time.Hour)
 	a := &sim.Actor{
-		ID:        "vstr-00001234",
-		Inventory: map[sim.ItemKind]int{"cheese": 3, "ale": 2},
-		Coins:     42,
+		ID:    "vstr-00001234",
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"cheese": 3, "ale": 2}).WithGarmentWear(map[sim.ItemKind]int{"coat": 240}).WithSpares(map[sim.ItemKind][]int{"skillet": {3}}),
+		Coins: 42,
 		// LLM-1192: a restart does not make worn goods new.
-		GarmentWear: map[sim.ItemKind]int{"coat": 240},
-		WornSpares:  map[sim.ItemKind][]int{"skillet": {3}},
 		RoomAccess: map[sim.RoomAccessKey]*sim.RoomAccess{
 			{RoomID: 5, Source: sim.AccessSourceLedger}: {
 				RoomID: 5, Source: sim.AccessSourceLedger, LedgerID: 12,
@@ -98,9 +96,9 @@ func TestVisitorPlanRoundTrip(t *testing.T) {
 // bound to a building.
 func TestVisitorPlanPeddlerErrandRoundTrip(t *testing.T) {
 	a := &sim.Actor{
-		ID:        "vstr-ped",
-		Coins:     38,
-		Inventory: map[sim.ItemKind]int{"meat": 4},
+		ID:    "vstr-ped",
+		Coins: 38,
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"meat": 4}),
 		VisitorState: &sim.VisitorState{
 			Trade: &sim.TradeErrand{Direction: sim.TradeDirectionSell, Good: "meat", Counterparty: "tavern",
 				Keeper: "john", Peddler: true, ShipmentQty: 4, Delivered: 1},
@@ -332,7 +330,7 @@ func TestVisitorPlanSpendBudgetDecode(t *testing.T) {
 // mid-visit redeploy resumes him on the same leg with the same stops ahead.
 func TestVisitorPlanCarterRouteRoundTrip(t *testing.T) {
 	a := &sim.Actor{
-		ID: "vstr-0000cart", Inventory: map[sim.ItemKind]int{"wheat": 25}, Coins: 20,
+		ID: "vstr-0000cart", Goods: sim.GoodsOf(map[sim.ItemKind]int{"wheat": 25}), Coins: 20,
 		VisitorState: &sim.VisitorState{
 			SpendBudget: 45,
 			Trade: &sim.TradeErrand{Direction: sim.TradeDirectionSell, Carter: true,
@@ -362,7 +360,7 @@ func TestVisitorPlanCarterRouteRoundTrip(t *testing.T) {
 		t.Errorf("current leg after the round-trip = %+v; want the sell at the mill", leg)
 	}
 	// A peddler's document carries no legs and decodes as it did.
-	p := &sim.Actor{ID: "vstr-0000ped0", Inventory: map[sim.ItemKind]int{}, VisitorState: &sim.VisitorState{
+	p := &sim.Actor{ID: "vstr-0000ped0", VisitorState: &sim.VisitorState{
 		Trade: &sim.TradeErrand{Direction: sim.TradeDirectionSell, Good: "meat", Counterparty: "tavern", Keeper: "john", Peddler: true}}}
 	js, err = encodeVisitorPlan(p)
 	if err != nil {

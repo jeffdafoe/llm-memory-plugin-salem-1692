@@ -54,12 +54,12 @@ func newGoodsWorld(t *testing.T) *goodsWorld {
 	handles.ItemKinds.Seed(kinds)
 	seller := func(id sim.ActorID, name string, inventory map[sim.ItemKind]int) *sim.Actor {
 		return &sim.Actor{ID: id, DisplayName: name, Kind: sim.KindNPCShared, State: sim.StateIdle, LLMAgent: "va-" + string(id),
-			Pos: sim.TilePos{X: 3, Y: 4}, CurrentHuddleID: "h1", Coins: 20, Inventory: inventory}
+			Pos: sim.TilePos{X: 3, Y: 4}, CurrentHuddleID: "h1", Coins: 20, Goods: sim.GoodsOf(inventory)}
 	}
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"pc": {ID: "pc", DisplayName: "Jefferey", Kind: sim.KindPC, State: sim.StateIdle, LoginUsername: "tester",
 			Pos: sim.TilePos{X: 3, Y: 4}, CurrentHuddleID: "h1", Coins: 10,
-			Inventory: map[sim.ItemKind]int{"iron": 3, "nail": 12, "stew": 1, "wool_coat": 1, "tent": 1, "nights_stay": 1}},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"iron": 3, "nail": 12, "stew": 1, "wool_coat": 1, "tent": 1, "nights_stay": 1})},
 		"hannah": seller("hannah", "Hannah", map[sim.ItemKind]int{"bread": 5, "stew": 5}),
 		"john":   seller("john", "John", map[sim.ItemKind]int{"bread": 5}),
 	})
@@ -127,7 +127,7 @@ func (g *goodsWorld) holdings(t *testing.T) holdings {
 	out := holdings{}
 	g.do(t, func(w *sim.World) error {
 		for id, a := range w.Actors {
-			out[id] = held(a.Coins, a.Inventory)
+			out[id] = held(a.Coins, a.Goods.Counts())
 		}
 		return nil
 	})
@@ -421,8 +421,8 @@ func TestPCPayGoods_OwedUnitsAndTradeable(t *testing.T) {
 	g.do(t, func(w *sim.World) error {
 		w.Orders[900] = &sim.Order{ID: 900, State: sim.OrderStateReady, SellerID: "pc", BuyerID: "john", ConsumerIDs: []sim.ActorID{"john"}, Item: "nail", Qty: 10}
 		w.Orders[901] = &sim.Order{ID: 901, State: sim.OrderStateReady, SellerID: "pc", BuyerID: "john", ConsumerIDs: []sim.ActorID{"john"}, Item: "iron", Qty: 3}
-		w.Actors["pc"].Inventory["mystery"] = 2 // no longer in the catalog
-		w.Actors["pc"].Inventory["wool_coat"] = 2
+		w.Actors["pc"].Goods.Set("mystery", 2) // no longer in the catalog
+		w.Actors["pc"].Goods.Set("wool_coat", 2)
 		return nil
 	})
 	want := map[string]int{"iron": 0, "mystery": 0, "nail": 2, "nights_stay": 0, "stew": 0, "tent": 0, "wool_coat": 1}
@@ -475,7 +475,7 @@ func TestPCItemUse_CarriesTradeable(t *testing.T) {
 	g := newGoodsWorld(t)
 	g.do(t, func(w *sim.World) error {
 		a := w.Actors["pc"]
-		a.Inventory = map[sim.ItemKind]int{"bread": 3, "wool_coat": 1}
+		a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"bread": 3, "wool_coat": 1})
 		a.Needs = map[sim.NeedKey]int{"hunger": 20}
 		return nil
 	})
@@ -607,7 +607,7 @@ func TestPCPayGoods_CounterAnswered(t *testing.T) {
 				if status, _, refusal := g.pay(t, answer+c.wrong+`}`); status != 422 || refusal != c.wrongRefusal {
 					t.Errorf("= %d %q, want 422 %q", status, refusal, c.wrongRefusal)
 				}
-				g.do(t, func(w *sim.World) error { w.Actors["pc"].Inventory["shovel"] = 1; return nil })
+				g.do(t, func(w *sim.World) error { w.Actors["pc"].Goods.Set("shovel", 1); return nil })
 			}
 			second := g.offer(t, answer+c.answer+`}`)
 			g.accept(t, "hannah", second)
@@ -651,7 +651,7 @@ func TestPCPayGoods_EndsWithoutADeal(t *testing.T) {
 		{"declined", nil, func(_ *goodsWorld, id sim.LedgerID) sim.Command { return sim.DeclinePay("hannah", id, "", now) }, sim.PayLedgerStateDeclined},
 		{"ran out, by the sweep", nil, func(*goodsWorld, sim.LedgerID) sim.Command { return sim.EvaluatePayLedgerSweep(now.Add(time.Hour)) }, sim.PayLedgerStateExpired},
 		{"ran out, at the accept", nil, accept(now.Add(time.Hour)), sim.PayLedgerStateExpired},
-		{"his goods are gone", func(w *sim.World) { w.Actors["pc"].Inventory["iron"] = 1 }, accept(now), sim.PayLedgerStateFailedInsufficientGoods},
+		{"his goods are gone", func(w *sim.World) { w.Actors["pc"].Goods.Set("iron", 1) }, accept(now), sim.PayLedgerStateFailedInsufficientGoods},
 		{"his coins are gone", func(w *sim.World) { w.Actors["pc"].Coins = 3 }, accept(now), sim.PayLedgerStateFailedInsufficientFunds},
 		{"he left the conversation", func(w *sim.World) { w.Actors["pc"].CurrentHuddleID = "" }, accept(now), sim.PayLedgerStateFailedUnavailable},
 	}
@@ -676,7 +676,7 @@ func TestPCPayGoods_EndsWithoutADeal(t *testing.T) {
 	t.Run("the seller's stock is gone", func(t *testing.T) {
 		g := newGoodsWorld(t)
 		id := g.offer(t, `{"seller":"Hannah","item":"bread","qty":1,"amount":4,"pay_items":[{"item":"iron","qty":2}]}`)
-		g.do(t, func(w *sim.World) error { delete(w.Actors["hannah"].Inventory, "bread"); return nil })
+		g.do(t, func(w *sim.World) error { w.Actors["hannah"].Goods.Set("bread", 0); return nil })
 		if _, err := g.Send(sim.AcceptPay("hannah", id, now)); err == nil {
 			t.Error("she sold bread she does not have")
 		}
@@ -719,7 +719,10 @@ func TestPCPayGoods_SameGoodsToTwoSellers(t *testing.T) {
 // He pays with the good he buys: the seller hands over her own and then takes his.
 func TestPCPayGoods_PaysWithTheGoodHeBuys(t *testing.T) {
 	g := newGoodsWorld(t)
-	g.do(t, func(w *sim.World) error { w.Actors["pc"].Inventory = map[sim.ItemKind]int{"bread": 2}; return nil })
+	g.do(t, func(w *sim.World) error {
+		w.Actors["pc"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"bread": 2})
+		return nil
+	})
 	id := g.offer(t, `{"seller":"Hannah","item":"bread","qty":5,"amount":4,"pay_items":[{"item":"bread","qty":2}]}`)
 	g.accept(t, "hannah", id)
 	g.wantHoldings(t, "after the deal", holdings{"pc": "6 coins, bread 5", "hannah": "24 coins, bread 2, stew 5"})
