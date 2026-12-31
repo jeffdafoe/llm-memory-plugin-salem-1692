@@ -150,7 +150,7 @@ const WORLD_INDOOR_DB := -8.0
 ## So a desktop build has no music.
 const MUSIC_SCRIPT := "music/tavern-band.js"
 ## The music's level in the game, before the player's volume.
-const MUSIC_DB := -9.0
+const MUSIC_DB := -10.5
 ## Least time between two messages to the page: on a walk past the Tavern the level
 ## changes with every frame, and the page glides from one to the next.
 const MUSIC_SEND_SECONDS := 0.1

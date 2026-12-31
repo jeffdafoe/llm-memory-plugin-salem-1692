@@ -233,8 +233,9 @@
         let drum = "none";
         if (here.drum) drum = e < 0.36 && s.pass > 0 ? "none" : e < 0.5 ? "light" : e > 0.85 ? "busy" : "steady";
         // A fiddle on its own always has a low string under the tune: most often one note on
-        // the beat, now and then a long one that goes with the chords.
-        const low = lead !== "fiddle" || under !== "none" || lute !== "none" ? "none" : beat < 0.7 ? "beat" : "chords";
+        // the beat, now and then a long one that goes with the chords (not when the tune is
+        // to be played as written).
+        const low = lead !== "fiddle" || under !== "none" || lute !== "none" ? "none" : beat < 1 - 0.3 * Math.min(1, plan.changes) ? "beat" : "chords";
         return {lead, other, under, lute, drum, low, orn: plan.ornaments * (0.05 + 0.25 * e + (s.second ? 0.08 : 0))};
     }
 
@@ -256,16 +257,16 @@
     function arrange(plan, j, here) {
         const {tune, eighth} = plan, g = tune.group, out = [];
         const loose = chance(plan.seed, "loose" + j);
-        // A jig leans on the first of each three.
-        const lean = g === 3 ? [0, 1.09, 2.02, 3] : [0, 1.04, 2, 3.04, 4];
+        // Strictly in time, as the rendered tunes were: the beat comes from the accents.
+        const lean = g === 3 ? [0, 1, 2, 3] : [0, 1, 2, 3, 4];
         const when = e => {
             const beat = Math.floor(e / g) * g, x = e - beat, i = Math.floor(x);
             return LEAD_IN + (beat + lean[i] + (x - i) * ((lean[i + 1] ?? g) - lean[i])) * eighth;
         };
         const put = (part, e, n, k, v, o = {}) => {
-            const t = when(e) + (o.late || 0) + loose.near(o.loose ?? 0.012);
+            const t = when(e) + (o.late || 0) + loose.near(o.loose ?? 0.006);
             out.push({part, inst: o.inst || part, t: Math.max(0, t), len: Math.max(0.05, (when(e + n) - when(e)) * (o.hold ?? 0.92)),
-                k: o.fixed ? k : fit(part, k + plan.key), v: Math.max(20, Math.min(120, Math.round(v + loose.near(7)))), db: o.db || 0});
+                k: o.fixed ? k : fit(part, k + plan.key), v: Math.max(20, Math.min(120, Math.round(v + loose.near(4)))), db: o.db || 0});
         };
         const hit = (e, low, v) => {
             put("drum", e, 1.6, low ? 46 : 53, v, {inst: "tom", fixed: true, hold: 1, loose: 0.007});
@@ -314,7 +315,7 @@
         const s = plan.strains[j], strain = tune.strains[s.part], role = roles(plan, j, here);
         const r = chance(plan.seed, "tune" + j), size = strain.bars * 2 * g;
         const chord = e => strain.harmony[Math.max(0, Math.min(strain.harmony.length - 1, Math.floor(e / g)))];
-        const loud = 78 + 13 * s.energy;
+        const loud = 80 + 10 * s.energy;
         let notes = strain.notes;
         // At the very end the last note is held by everyone.
         const close = s.last ? notes[notes.length - 1] : null;
@@ -347,7 +348,9 @@
             let last = -1;
             for (const x of notes) {
                 const beat = ((x.e % (2 * g)) + 2 * g) % (2 * g), k = x.k + oct;
-                const v = loud + (beat === 0 ? 9 : beat === g ? 5 : -5);
+                // Strong on the beat, in a reel on each half of it too, and light between: 18
+                // steps of the 127, about 3.5 dB. It is what makes the feet move.
+                const v = loud + (beat % (g === 3 ? 3 : 2) === 0 ? 12 : -6);
                 if (x.n >= 3 && !plucked && r.is(role.orn * 2)) {
                     // A held note becomes a roll: the note, above, the note, below, the note. It
                     // is over within the first beat, so that no neighbour falls on the next.
@@ -355,8 +358,8 @@
                     [[0, x.k, 1], [1, up(x.k), 0.28], [1.28, x.k, 0.72], [2, down(x.k), 0.28], [2.28, x.k, x.n / m - 2.28]]
                         .forEach(([d, key, n]) => put(part, x.e + s.at + d * m, n * m, key + oct, v - (key === x.k ? 0 : 6), {hold: 0.97, loose: 0.003}));
                 } else {
-                    put(part, x.e + s.at, x.n, k, v, {hold: plucked ? 1 : x.n === 1 && beat % g !== g - 1 ? 0.96 : 0.84, db});
-                    if (beat % g === 0 && (last === x.k ? r.is(0.7) : r.is(role.orn)))
+                    put(part, x.e + s.at, x.n, k, v, {hold: plucked ? 1 : 0.96, db});
+                    if (beat % g === 0 && r.is(last === x.k ? Math.min(0.7, 0.7 * plan.ornaments) : role.orn))
                         out.push({part, inst: part, t: Math.max(0, when(x.e + s.at) - 0.045), len: 0.04, k: fit(part, up(x.k) + oct + plan.key), v: Math.round(v - 14), db});
                 }
                 if (plucked && beat % g === 0 && x.e >= 0) put(part, x.e + s.at, 2, strings(chord(x.e)).bass, loud - 4, {hold: 1});
