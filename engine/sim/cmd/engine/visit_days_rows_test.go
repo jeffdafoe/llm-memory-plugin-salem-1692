@@ -53,8 +53,9 @@ func (d *visitDays) PostVisitDay(_ context.Context, agent, prefix, name, day, vi
 
 func (d *visitDays) keeper(v *roadside) *dayKeeper {
 	return &dayKeeper{
-		idle: func() bool { return false },
-		do:   func(_ context.Context, cmd func(time.Time) sim.Command) (any, error) { return cmd(v.j.now).Fn(v.w) },
+		idle:    func() bool { return false },
+		written: func(context.Context) error { return nil },
+		do:      func(_ context.Context, cmd func(time.Time) sim.Command) (any, error) { return cmd(v.j.now).Fn(v.w) },
 		send: func(to, kind string, body any) error {
 			raw, err := json.Marshal(body)
 			if err != nil {
