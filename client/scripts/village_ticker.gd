@@ -14,7 +14,9 @@ extends PanelContainer
 ## Always-latest model: at most one active line. A fetched atmosphere that
 ## differs from the active line replaces it (politely — the current scroll, if
 ## any, finishes first so the player isn't yanked mid-read); an identical line
-## is a no-op and the existing re-scroll schedule continues. After each scroll
+## is a no-op and the existing re-scroll schedule continues. The one exception:
+## a thing mended while its line has not come onto the screen yet is cut from
+## the running scroll (_drop_mended_ahead). After each scroll
 ## the line re-scrolls on a schedule: a 5-scroll burst at 3-minute intervals,
 ## then a 15-minute heartbeat. A new line resets the burst counter.
 
@@ -46,6 +48,7 @@ const ALARM_REPEAT_SEC: float = 30.0
 ## from this client's — the tab predates a deploy.
 const STALE_TEXT: String = "A new version of Salem is out. Reload the page to get it."
 const BuildInfo := preload("res://scripts/build_info.gd")
+const SEPARATOR: String = "   ~   "
 const COLOR_ATMOSPHERE: Color = Color(0.85, 0.78, 0.55, 1.0)
 const COLOR_ALARM: Color = Color(1.0, 0.35, 0.30, 1.0)
 
@@ -53,6 +56,8 @@ var _label: Label = null
 var _clip: Control = null
 var _active_line: String = ""
 var _pending_line: String = ""
+## The running pass as entries, [{id, text}]; empty while an alarm scrolls.
+var _active_parts: Array[Dictionary] = []
 var _scrolling: bool = false
 var _burst_done: int = 0
 var _label_width: float = 0.0
@@ -68,8 +73,8 @@ var _alarm_line: String = ""
 ## LLM-654: broken things in the village (WorldStateDTO `damaged`), then the
 ## magistrates' notices (`court`, LLM-706), one line each joined — shown AHEAD
 ## of the atmosphere in the same band, because they are news and the prose is
-## mood. "" when there is none.
-var _damage_line: String = ""
+## mood. [{id, text}]; the id is the damaged object's, "" for a court line.
+var _news: Array[Dictionary] = []
 var _alarm_http: HTTPRequest = null
 var _alarm_timer: Timer = null
 ## This client's build, set in begin(); "" until then, which never reads stale.
@@ -206,9 +211,8 @@ func _on_world_state_completed(_result: int, code: int, _headers: PackedStringAr
     # (LLM-706) — [{case_id, text}]; each omitted when empty. Read before the
     # atmosphere so a mended well or an expired ruling clears its line even when
     # the atmosphere is still empty.
-    var news_parts := _news_texts(json.get("damaged", []))
-    news_parts.append_array(_news_texts(json.get("court", [])))
-    _damage_line = "   ~   ".join(news_parts)
+    _news = _news_entries(json.get("damaged", []), "object_id")
+    _news.append_array(_news_entries(json.get("court", []), ""))
     # WorldStateDTO.atmosphere — a single world-level string, or "" before the
     # cascade's first sweep populates it. Type-check defends the contract path
     # (a JSON null would make str() scroll "<null>"); _show() dedupes an
@@ -219,10 +223,10 @@ func _on_world_state_completed(_result: int, code: int, _headers: PackedStringAr
     _refresh_band()
 
 
-## The trimmed `text` of each entry in a world-read news list; malformed
-## entries are skipped.
-func _news_texts(raw) -> PackedStringArray:
-    var out := PackedStringArray()
+## The trimmed `text` of each entry in a world-read news list, with its id from
+## `id_key` ("" = no id); malformed entries are skipped.
+func _news_entries(raw, id_key: String) -> Array[Dictionary]:
+    var out: Array[Dictionary] = []
     if typeof(raw) != TYPE_ARRAY:
         return out
     for entry in raw:
@@ -230,7 +234,7 @@ func _news_texts(raw) -> PackedStringArray:
             continue
         var raw_text = entry.get("text", "")
         if typeof(raw_text) == TYPE_STRING and raw_text.strip_edges() != "":
-            out.append(raw_text.strip_edges())
+            out.append({"id": str(entry.get(id_key, "")), "text": raw_text.strip_edges()})
     return out
 
 
@@ -245,11 +249,22 @@ func push(text: String) -> void:
 
 # The non-alarm band: a stale-tab notice, broken things, then the atmosphere.
 func _band_line() -> String:
-    var parts := PackedStringArray()
-    for part in [_stale_line, _damage_line, _atmosphere_line]:
-        if part != "":
-            parts.append(part)
-    return "   ~   ".join(parts)
+    return _join(_band_parts())
+
+
+# The same as entries, [{id, text}]: only a broken thing has an id.
+func _band_parts() -> Array[Dictionary]:
+    var parts: Array[Dictionary] = []
+    if _stale_line != "":
+        parts.append({"id": "", "text": _stale_line})
+    parts.append_array(_news)
+    if _atmosphere_line != "":
+        parts.append({"id": "", "text": _atmosphere_line})
+    return parts
+
+
+func _join(parts: Array[Dictionary]) -> String:
+    return SEPARATOR.join(parts.map(func(part): return part.text))
 
 
 # Show the composed band, unless a firing alarm owns it — the band is
@@ -268,7 +283,56 @@ func _refresh_band() -> void:
             _repeat_timer.stop()
             _label.text = ""
         return
+    _drop_mended_ahead()
     _show(line, false)
+
+
+# LLM-1670: bring the damage lines of the running pass up to date where the
+# player cannot see it. A line that has not come onto the screen is cut, with
+# its separator, when its object is no longer in the news, and takes the new
+# text when that changed (one of several sites mended, another bounty). What is
+# on the screen or past it keeps its text, and so its place. Everything new
+# waits for the next pass.
+func _drop_mended_ahead() -> void:
+    if not _scrolling or _active_parts.is_empty():
+        return
+    var news := {}
+    for entry in _news:
+        news[entry.id] = entry.text
+    var parts: Array[Dictionary] = []
+    var shown := 0
+    var ahead := false
+    for part in _active_parts:
+        if not ahead:
+            ahead = not _is_on_screen(_join(parts) + SEPARATOR if shown > 0 else "")
+        if not ahead:
+            parts.append(part)
+            shown += 1
+        elif part.id == "":
+            parts.append(part)
+        elif news.has(part.id):
+            parts.append({"id": part.id, "text": news[part.id]})
+    # Everything after the last shown line was cut, but the separator behind
+    # that line is on the screen: it stays, with nothing after it.
+    if ahead and parts.size() == shown and _is_on_screen(_join(parts)):
+        parts.append({"id": "", "text": ""})
+    var line := _join(parts)
+    if line == _active_line:
+        return
+    _active_parts = parts
+    _active_line = line
+    # Nothing left of this pass: end it, so _show starts the next one at once
+    # instead of an empty band scrolling by.
+    _scrolling = line != ""
+    _fit_label()
+
+
+# Whether text that follows `before` in the running line has reached the band's
+# right edge.
+func _is_on_screen(before: String) -> bool:
+    var font := _label.get_theme_font("font")
+    var font_size := _label.get_theme_font_size("font_size")
+    return _label_x + font.get_string_size(before, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x < size.x
 
 
 # Take over the band with a line.
@@ -289,6 +353,8 @@ func _refresh_band() -> void:
 # (not lost) when the alarm clears.
 func _show(text: String, immediate: bool) -> void:
     if text == _active_line:
+        # A line queued before this one is outdated.
+        _pending_line = ""
         return
     if _scrolling and not immediate:
         _pending_line = text
@@ -302,6 +368,15 @@ func _show(text: String, immediate: bool) -> void:
 
 func _start_scroll() -> void:
     _scrolling = true
+    # An alarm is not the band: nothing in it is ever cut.
+    _active_parts.assign(_band_parts() if _active_line == _band_line() else [])
+    _fit_label()
+    _label_x = size.x + SIDE_PADDING
+    _label.position = Vector2(_label_x, 0)
+
+
+# Put _active_line on the label and measure it; the label keeps its place.
+func _fit_label() -> void:
     # Reset size and re-snap to the label's intrinsic size before
     # measuring — without this, custom_minimum_size from a previous
     # text or stale layout state can leave _label_width wrong on the
@@ -311,8 +386,6 @@ func _start_scroll() -> void:
     _label.reset_size()
     _label.size = _label.get_minimum_size()
     _label_width = _label.size.x
-    _label_x = size.x + SIDE_PADDING
-    _label.position = Vector2(_label_x, 0)
 
 
 func _process(delta: float) -> void:
