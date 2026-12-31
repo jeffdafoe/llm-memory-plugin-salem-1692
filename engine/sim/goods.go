@@ -88,7 +88,13 @@ func (g Goods) Total() int {
 // read as the loop comes to them, and a kind that is gone by then is left out.
 func (g Goods) Kinds() iter.Seq2[ItemKind, int] {
 	return func(yield func(ItemKind, int) bool) {
-		for _, kind := range slices.Sorted(maps.Keys(g.packCount)) {
+		var room [32]ItemKind // more than most people carry, so that no loop needs memory for it
+		kinds := room[:0]
+		for kind := range g.packCount {
+			kinds = append(kinds, kind)
+		}
+		slices.Sort(kinds)
+		for _, kind := range kinds {
 			if qty, held := g.packCount[kind]; held && !yield(kind, qty) {
 				return
 			}
