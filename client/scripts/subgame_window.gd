@@ -38,6 +38,7 @@ func _ready() -> void:
     super()
     from = Auth.api_base
     _http = HTTPRequest.new()
+    _http.accept_gzip = false  # a browser has unpacked it already
     _http.download_chunk_size = PIECE
     _http.request_completed.connect(_on_fetched)
     add_child(_http)
