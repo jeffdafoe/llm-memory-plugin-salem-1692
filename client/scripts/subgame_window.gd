@@ -20,6 +20,8 @@ const TOO_OLD := "A new version of Salem is out. Reload the page to play."
 var folders: Dictionary = Files.FOLDERS
 var made: Dictionary = Files.made()
 var from: String = ""
+## Seconds without a single byte, after which the line counts as dead.
+var patience := 30.0
 
 var words: Label = null
 var bar: ProgressBar = null
@@ -31,6 +33,8 @@ var _act := Callable()
 ## Frames until the game opens, so that the full bar is seen while its pictures load; -1
 ## while there is nothing to open.
 var _opens_in := -1
+var _bytes := 0
+var _waited := 0.0
 
 
 func _ready() -> void:
@@ -98,6 +102,9 @@ func _fetch() -> void:
     _opens_in = -1
     # Not in user://: a browser stores that for good, and it keeps the file by itself.
     _http.download_file = _kept_at()
+    _http.body_size_limit = int(made[_game]["size"])
+    _bytes = 0
+    _waited = 0.0
     if _http.request("%s/subgames/%s" % [from, made[_game]["file"]]) != OK:
         _fail(FAILED)
         return
@@ -136,9 +143,16 @@ static func _size_of(path: String) -> int:
     return file.get_length() if file != null else -1
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
     if _opens_in < 0:
-        bar.value = _http.get_downloaded_bytes() / float(made[_game]["size"])
+        var bytes := _http.get_downloaded_bytes()
+        bar.value = bytes / float(made[_game]["size"])
+        # The first frame of a tab that was in the background is very long.
+        _waited = _waited + minf(delta, 1.0) if bytes == _bytes else 0.0
+        _bytes = bytes
+        if _waited > patience:
+            _http.cancel_request()
+            _fail(FAILED)
         return
     # Something came over this window meanwhile, such as a knock at the door: it goes first.
     if _covered():

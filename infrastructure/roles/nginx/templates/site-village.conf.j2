@@ -26,6 +26,13 @@ limit_req_zone $binary_remote_addr zone=village_login:10m rate=1r/s;
 limit_req_zone $village_api_key zone=village_api:10m rate=30r/s;
 limit_req_zone $village_umbilical_key zone=village_umbilical:10m rate=20r/s;
 
+# How long a browser keeps the file of a big subgame (LLM-1674): for good, but never the
+# answer that there is no such file, which a deploy gives while it builds.
+map $status $village_subgame_cache {
+    default         "no-store";
+    "~^(200|206|304)$"  "public, max-age=31536000, immutable";
+}
+
 # Connections with a request in progress, per address (LLM-1453). A live
 # connection of the game counts for as long as it is open.
 limit_conn_zone $binary_remote_addr zone=village_conn:10m;
@@ -146,10 +153,9 @@ server {
     }
 
     # The files of the big subgames (LLM-1674). The hash of what is in a file is in its
-    # name, so the browser keeps it for good, across deploys too. The Cache-Control has no
-    # "always": a 404 must not be kept.
+    # name, so the browser keeps it for good, across deploys too.
     location ~ "^/subgames/[a-z-]+\.[0-9a-f]{16}\.pck$" {
-        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header Cache-Control $village_subgame_cache always;
         add_header X-Frame-Options "SAMEORIGIN" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-XSS-Protection "1; mode=block" always;

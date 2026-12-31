@@ -16,6 +16,7 @@ func _init() -> void:
         if DirAccess.dir_exists_absolute(folder):
             printerr("check_subgames: %s is in the main file. Is it in the exclude_filter of the Web preset?" % folder)
             return
+        var pictures := DirAccess.get_files_at("res://.godot/imported")
         if not made.has(game):
             printerr("check_subgames: %s has no line for %s" % [Files.LIST, game])
             return
@@ -27,6 +28,11 @@ func _init() -> void:
             printerr("check_subgames: nothing in %s" % made[game]["file"])
             return
         for n: String in names:
+            var import := ConfigFile.new()
+            import.load(folder.path_join(n))
+            if pictures.has(import.get_value("remap", "path", "").get_file()):
+                printerr("check_subgames: the picture of %s is in the main file too" % n)
+                return
             if load(folder.path_join(n.trim_suffix(".import"))) == null:
                 printerr("check_subgames: %s of %s does not load" % [n, game])
                 return

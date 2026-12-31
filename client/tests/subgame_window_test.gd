@@ -16,7 +16,10 @@ const TESTS := [
     "_test_not_in_the_build",
     "_test_a_newer_version",
     "_test_a_broken_file",
+    "_test_too_large",
+    "_test_a_dead_line",
     "_test_closed_meanwhile",
+    "_test_a_logout_meanwhile",
     "_test_no_server_and_then_one",
     "_test_under_another_window",
 ]
@@ -182,6 +185,42 @@ func _test_a_broken_file() -> void:
     await _wait(func() -> bool: return not _window.bar.visible)
     _check("half of the file is a failure", [_says(), _opened], [[_window.FAILED, false, true], 0])
     _check("and nothing of it is loaded", DirAccess.dir_exists_absolute(_window.folders["test"]), false)
+    _done()
+
+
+func _test_too_large() -> void:
+    await _start()
+    _body.append_array(PackedByteArray([1, 2, 3]))
+    _bring()
+    await _wait(func() -> bool: return not _window.bar.visible)
+    _check("a longer file is a failure", [_says(), _opened], [[_window.FAILED, false, true], 0])
+    _done()
+
+
+func _test_a_dead_line() -> void:
+    await _start()
+    _holds = true
+    _window.patience = 0.2
+    _bring()
+    await _wait(func() -> bool: return not _window.bar.visible)
+    _check("it does not wait for ever", [_says(), _opened], [[_window.FAILED, false, true], 0])
+    _holds = false
+    _callers.clear()
+    _window.patience = 5.0
+    _window.again.pressed.emit()
+    await _wait(func() -> bool: return _opened > 0)
+    _done()
+
+
+func _test_a_logout_meanwhile() -> void:
+    await _start()
+    var told := []
+    _window.closed.connect(func() -> void: told.append("closed"))
+    _bring()
+    await _wait(func() -> bool: return _window._opens_in >= 0)
+    call_group("dialog_windows", "reset")  # as main.gd does
+    await _some_frames()
+    _check("nothing opens, and the village is free again", [_opened, _window.is_open(), told], [0, false, ["closed"]])
     _done()
 
 

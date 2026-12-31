@@ -81,7 +81,7 @@ func TestVillageSiteSubgameCaching(t *testing.T) {
 		cache  string
 	}{
 		"/subgames/night-watch.0123456789abcdef.pck": {http.StatusOK, "public, max-age=31536000, immutable"},
-		"/subgames/night-watch.fedcba9876543210.pck": {http.StatusNotFound, ""},
+		"/subgames/night-watch.fedcba9876543210.pck": {http.StatusNotFound, "no-store"},
 		"/index.pck": {http.StatusNotFound, "no-cache, must-revalidate"},
 	} {
 		resp, err := http.Get(site + path)

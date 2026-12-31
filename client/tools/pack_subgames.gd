@@ -35,8 +35,15 @@ func _pack(game: String, folder: String, out: String) -> Dictionary:
         printerr("pack_subgames: cannot write %s" % draft)
         return {}
     # In order, so that the same art gives the same file.
-    var names := Array(DirAccess.get_files_at(folder)).filter(func(n: String) -> bool: return n.ends_with(".import"))
+    var all := Array(DirAccess.get_files_at(folder))
+    var names := all.filter(func(n: String) -> bool: return n.ends_with(".import"))
     names.sort()
+    # The main file has nothing of this folder, so what is not packed here is lost.
+    var left := all.filter(func(n: String) -> bool: return not n.ends_with(".import") and not all.has(n + ".import"))
+    left.append_array(DirAccess.get_directories_at(folder))
+    if not left.is_empty():
+        printerr("pack_subgames: only imported files, and no folders, can be in %s: %s" % [folder, left])
+        return {}
     if names.is_empty():
         printerr("pack_subgames: nothing imported in %s" % folder)
         return {}
