@@ -202,11 +202,18 @@ settle_sidecars() {
         if [ -e "$ROOT/$path" ]; then
             cp -p "$ROOT/$path" "$tree/$path" || return
         elif [ -e "$ROOT/${path%.*}" ]; then
-            { cp "$tree/$path" "$ROOT/$path" && touch -r "$ROOT/$path" "$tree/$path"; } || return
+            # An editor may have made it in the meantime: then that one counts.
+            cp --update=none "$tree/$path" "$ROOT/$path" || return
+            cp -p "$ROOT/$path" "$tree/$path" || return
             echo "godot-wsl: new sidecar ${path}"
         fi
     done <"$run/sidecars"
     touch "$STAMP"
+}
+
+# The name of a checkout's copy.
+copy_name() {
+    printf '%s-%s' "$(basename "$1")" "$(printf '%s' "$1" | sha256sum | cut -c1-12)"
 }
 
 # Deletes the copies of checkouts that no longer exist (a removed worktree).
@@ -219,21 +226,21 @@ delete_old_copies() {
             # -n: a copy that is in use stays.
             flock -n 8 || exit 0
             source="$(cat "$folder/checkout" 2>/dev/null)" || exit 0
-            [ -n "$source" ] && [ ! -e "$source" ] || exit 0
+            # Another program's folder does not have the name of its checkout.
+            [ "$(copy_name "$source")" = "${folder##*/}" ] && [ ! -e "$source" ] || exit 0
             rm -rf -- "${folder:?}/tree"
             rm -f -- "${folder:?}/checkout"
             rmdir "$folder"
-        ) 8>"$folder.lock"
+        ) 8>>"$folder.lock"
     done
 }
 
 # Moves a tests run of a checkout on a Windows drive to its copy.
 enter_copy() {
     [[ "$ROOT" == /mnt/[a-z]/* ]] || return 0
-    local copies id
+    local copies
     copies="$(realpath -m -- "${GODOT_WSL_COPIES:-$HOME/.cache/godot-wsl}")" || return
-    id="$(basename "$ROOT")-$(printf '%s' "$ROOT" | sha256sum | cut -c1-12)" || return
-    COPY="$copies/$id"
+    COPY="$copies/$(copy_name "$ROOT")"
     mkdir -p "$COPY" || return
     # One run at a time in a copy: a second one would change the files under
     # the first one's suites. Descriptor 9 holds the lock until this script and
@@ -255,10 +262,15 @@ run=""
 
 cleanup() {
     # timeout passes the signal on to its Godot, and kills it after 10 seconds.
-    if [ "${#suite_name[@]}" -gt 0 ]; then
-        trap '' INT TERM HUP
-        kill "${!suite_name[@]}" 2>/dev/null
-        wait "${!suite_name[@]}" 2>/dev/null
+    # jobs, not suite_name: a signal can arrive between the start of a suite and
+    # its entry there.
+    trap '' INT TERM HUP
+    local running
+    running="$(jobs -p)"
+    if [ -n "$running" ]; then
+        # shellcheck disable=SC2086 # one word for each process id
+        kill $running 2>/dev/null
+        wait
     fi
     [ -z "$run" ] || rm -rf -- "${run:?}"
 }
@@ -334,8 +346,8 @@ case "$mode" in
             jobs=$(($(nproc) / 2))
             [ "$jobs" -ge 1 ] || jobs=1
             [ "$jobs" -le 8 ] || jobs=8
-        elif ! [[ "$jobs" =~ ^[1-9][0-9]*$ ]]; then
-            echo "godot-wsl: GODOT_WSL_JOBS must be a whole number above 0, not '${jobs}'" >&2
+        elif ! [[ "$jobs" =~ ^[1-9][0-9]?$ ]]; then
+            echo "godot-wsl: GODOT_WSL_JOBS must be a whole number from 1 to 99, not '${jobs}'" >&2
             exit 2
         fi
         trap cleanup EXIT
