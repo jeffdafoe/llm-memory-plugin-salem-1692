@@ -8,9 +8,12 @@ extends Node2D
 ## drawn. The server sends the whole village to every page, so this only covers it: with
 ## the bare land, very dark and without colour, and none of what stands on it.
 ##
+## The village opens in big patches (LLM-1698): one of which he has seen a tile opens whole.
+## So the middle of a lake opens too, and the ground up to the woods at the end.
+##
 ## Three things are kept for each tile. _seen is the ground that he has seen, as in the
-## engine's record. _lit is that ground, and the whole picture of each building of which
-## he has seen a part, with some ground round it, so that no house is cut in two. _open is
+## engine's record. _lit is the patches of that ground, and the whole picture of each building
+## of which a part is in them, with some ground round it, so that no house is cut in two. _open is
 ## where there is no dark: _lit, and the narrow gaps in it. Whoever wants to know if the
 ## player sees a place asks is_dark.
 
@@ -49,19 +52,29 @@ const ROUND_A_BUILDING := 4
 ## A strip of dark ground as narrow as this, with open ground on both sides, is open too.
 ## Else it would stand there like a dark finger, between the light round two houses.
 const GAP := 4
+## About how many tiles a patch is wide and high.
+const PATCH := 20
+## The land in the dark is lightest beside the open ground, and gets darker over so many tiles.
+const GLIMPSE_TILES := 45
 const NOWHERE := Vector2i(1 << 30, 0)
 
 var world: Node2D = null
 ## How far he sees, in tiles. The engine says it with the record.
-var sight := 11
+var sight := 18
+## PATCH. A test makes it 1, to look at single tiles.
+var patch_size := PATCH
 
 var _first := Vector2i.ZERO
 var _w := 0
 var _h := 0
 var _seen := PackedByteArray()
+## The patch of each tile, the tiles of each patch, and the patches that are open.
+var _patch_of := PackedInt32Array()
+var _patches := {}
+var _open_patches := {}
 var _lit := PackedByteArray()
 var _open := PackedByteArray()
-## What the shader reads, 0 to 255: _open, and between the two while a tile opens.
+## From 0 to 255: _open, and between the two while a tile opens. The wide picture has its sums.
 var _shown := PackedByteArray()
 var _opening := {}
 ## The tiles round which there can be new gaps.
@@ -70,6 +83,11 @@ var _new_lit := Rect2i()
 var _light_in_cell := PackedInt32Array()
 var _woods_in_cell := PackedInt32Array()
 var _tiles_in_cell := PackedInt32Array()
+## For each texel how far it is to the nearest one with open ground, in tenths of a tile, and
+## the light that it has from there. Then the texels that have to tell it to their neighbours.
+var _away := PackedInt32Array()
+var _glimpse := PackedByteArray()
+var _nearer: Array[int] = []
 var _cells_w := 0
 var _wide: Image = null
 var _wide_texture: ImageTexture = null
@@ -96,8 +114,6 @@ var _hidden: Image = null
 var _hidden_texture: ImageTexture = null
 var _editing := false
 var _on := false
-var _image: Image = null
-var _texture: ImageTexture = null
 
 func _init() -> void:
     z_index = DARK_Z
@@ -161,6 +177,7 @@ func set_land(first: Vector2i, w: int, h: int, land: Array = []) -> void:
     for i in _w * _h:
         _tiles_in_cell[_cell_of(i)] += 1
     _count_woods(land)
+    _make_patches()
     _begin_again()
 
 ## The thick woods are only dark: there is no land to be seen in them.
@@ -173,22 +190,72 @@ func _count_woods(land: Array) -> void:
             if row[x] == Terrain.THICK_WOODS:
                 _woods_in_cell[_cell_of(y * _w + x)] += 1
 
+## Cut the land into patches: the bricks of a wall with bent joints, for straight ones could be
+## seen. They have their places by the numbers of the tiles, so they stay when the land grows.
+func _make_patches() -> void:
+    _patches.clear()
+    _patch_of.resize(_w * _h)
+    var bend := func(at: int) -> int:
+        return roundi(patch_size * (0.16 * sin(at * 4.1 / patch_size) + 0.09 * sin(at * 9.7 / patch_size)))
+    var down := PackedInt32Array()
+    for x in _w:
+        down.append(bend.call(_first.x + x))
+    for y in _h:
+        var right: int = bend.call(_first.y + y + 1000)
+        for x in _w:
+            var row := floori(float(_first.y + y + down[x]) / patch_size)
+            @warning_ignore("integer_division")
+            var column := floori(float(_first.x + x + right + (row & 1) * (patch_size / 2)) / patch_size)
+            var patch := row * 65536 + column
+            _patch_of[y * _w + x] = patch
+            if not _patches.has(patch):
+                _patches[patch] = []
+            _patches[patch].append(y * _w + x)
+
 func _cell_of(i: int) -> int:
     @warning_ignore("integer_division")
     return (i / _w) / CELL * _cells_w + (i % _w) / CELL
 
+func _set_away(cell: int, away: int) -> void:
+    _away[cell] = away
+    var near := 1.0 - away / (GLIMPSE_TILES * 10.0)
+    _glimpse[cell] = roundi(255.0 * near * near)
+    _nearer.append(cell)
+
+## Tell the neighbours how near the open ground is now, and they theirs.
+func _spread_nearness() -> void:
+    if _nearer.is_empty():
+        return
+    @warning_ignore("integer_division")
+    var cells_h := _away.size() / _cells_w
+    var n := 0
+    while n < _nearer.size():
+        var cell := _nearer[n]
+        n += 1
+        var cx := cell % _cells_w
+        @warning_ignore("integer_division")
+        var cy := cell / _cells_w
+        for y in range(maxi(cy - 1, 0), mini(cy + 2, cells_h)):
+            for x in range(maxi(cx - 1, 0), mini(cx + 2, _cells_w)):
+                var away := _away[cell] + CELL * (10 if x == cx or y == cy else 14)
+                if away < _away[y * _cells_w + x]:
+                    _set_away(y * _cells_w + x, away)
+    _nearer.clear()
+
 ## Give the shader the wide picture anew. It is small, a ninth of the village.
 func _show_wide() -> void:
+    _spread_nearness()
     var bytes := PackedByteArray()
-    bytes.resize(_tiles_in_cell.size() * 2)
+    bytes.resize(_tiles_in_cell.size() * 3)
     for cell in _tiles_in_cell.size():
         @warning_ignore("integer_division")
-        bytes[cell * 2] = _light_in_cell[cell] / _tiles_in_cell[cell]
+        bytes[cell * 3] = _light_in_cell[cell] / _tiles_in_cell[cell]
         @warning_ignore("integer_division")
-        bytes[cell * 2 + 1] = 255 * _woods_in_cell[cell] / _tiles_in_cell[cell]
+        bytes[cell * 3 + 1] = 255 * _woods_in_cell[cell] / _tiles_in_cell[cell]
+        bytes[cell * 3 + 2] = _glimpse[cell]
     @warning_ignore("integer_division")
     var size := Vector2i(_cells_w, _tiles_in_cell.size() / _cells_w)
-    _wide = Image.create_from_data(size.x, size.y, false, Image.FORMAT_RG8, bytes)
+    _wide = Image.create_from_data(size.x, size.y, false, Image.FORMAT_RGB8, bytes)
     if _wide_texture == null or Vector2i(_wide_texture.get_size()) != size:
         _wide_texture = ImageTexture.create_from_image(_wide)
         material.set_shader_parameter("wide", _wide_texture)
@@ -253,8 +320,15 @@ func _begin_again() -> void:
     _buildings_known = false
     _opening.clear()
     _redraw_after = false
-    _lit = _seen.duplicate()
-    _open = _seen.duplicate()
+    _open_patches.clear()
+    _lit = PackedByteArray()
+    _lit.resize(_seen.size())
+    for i in _seen.size():
+        if _seen[i] != 0 and not _open_patches.has(_patch_of[i]):
+            _open_patches[_patch_of[i]] = true
+            for other: int in _patches[_patch_of[i]]:
+                _lit[other] = 1
+    _open = _lit.duplicate()
     _new_lit = Rect2i(_first, Vector2i(_w, _h))
     queue_redraw()
     if _open.is_empty():
@@ -267,16 +341,20 @@ func _begin_again() -> void:
     _dark_in_block.fill(0)
     _light_in_cell.resize(_tiles_in_cell.size())
     _light_in_cell.fill(0)
+    _away.resize(_tiles_in_cell.size())
+    _away.fill(GLIMPSE_TILES * 10)
+    _glimpse.resize(_tiles_in_cell.size())
+    _glimpse.fill(0)
+    _nearer.clear()
     for i in _open.size():
         if _open[i] != 0:
+            if _away[_cell_of(i)] != 0:
+                _set_away(_cell_of(i), 0)
             _shown[i] = 255
             _light_in_cell[_cell_of(i)] += 255
         else:
             _shown[i] = 0
             _dark_in_block[_block_of(i)] += 1
-    _image = Image.create_from_data(_w, _h, false, Image.FORMAT_R8, _shown)
-    _texture = ImageTexture.create_from_image(_image)
-    material.set_shader_parameter("open", _texture)
     material.set_shader_parameter("grid", Vector2(_w, _h))
     material.set_shader_parameter("first", Vector2(_first))
     _show_wide()
@@ -321,8 +399,11 @@ func look_from(tile: Vector2i) -> void:
             if _seen[i] == 0 and in_sight(tile, Vector2i(x, y), sight):
                 _seen[i] = 1
                 _since_asked.append(Vector2i(x, y))
-                _light_tile(Vector2i(x, y))
-                something_new = true
+                if not _open_patches.has(_patch_of[i]):
+                    _open_patches[_patch_of[i]] = true
+                    something_new = true
+                    for other: int in _patches[_patch_of[i]]:
+                        _light_tile(_first + Vector2i(other % _w, floori(float(other) / _w)))
     if something_new:
         _open_seen_buildings()
 
@@ -364,6 +445,8 @@ func _open_tile(i: int, at_once := false) -> void:
     if _open[i] != 0:
         return
     _open[i] = 1
+    if _away[_cell_of(i)] != 0:
+        _set_away(_cell_of(i), 0)
     if at_once:
         _show(i, 254) # and the rest in the next frame, with the others
     _opening[i] = true
@@ -387,8 +470,6 @@ func _open_further(delta: float) -> void:
             _opening.erase(i)
         _show(i, light)
     _show_wide()
-    _image.set_data(_w, _h, false, Image.FORMAT_R8, _shown)
-    _texture.update(_image)
     if _opening.is_empty() and _redraw_after:
         _redraw_after = false
         queue_redraw()
@@ -419,7 +500,7 @@ static func _tiles_of(picture: Rect2) -> Dictionary:
 ## its part can be off it.
 func _is_seen(building: Dictionary, land: Rect2i) -> bool:
     var part: Rect2i = building["part"].intersection(land)
-    return _any_seen(part if part.has_area() else building["whole"].intersection(land))
+    return _any_in_open_patch(part if part.has_area() else building["whole"].intersection(land))
 
 func _open_seen_buildings(at_once := false) -> void:
     var land := Rect2i(_first, Vector2i(_w, _h))
@@ -467,10 +548,10 @@ func _hide_dark_buildings() -> void:
     else:
         _hidden_texture.update(_hidden)
 
-func _any_seen(tiles: Rect2i) -> bool:
+func _any_in_open_patch(tiles: Rect2i) -> bool:
     for y in range(tiles.position.y, tiles.end.y):
         for x in range(tiles.position.x, tiles.end.x):
-            if _seen[(y - _first.y) * _w + x - _first.x] != 0:
+            if _open_patches.has(_patch_of[(y - _first.y) * _w + x - _first.x]):
                 return true
     return false
 

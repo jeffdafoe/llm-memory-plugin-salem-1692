@@ -10,13 +10,12 @@ extends SceneTree
 ## real terrain_renderer.gd, village_edge.gd and seen_ground.gd. He has walked along
 ## the road from the west. Writes into DIR:
 ##   day, night, snow, autumn   the edge of the dark across open ground, and the bare
-##                              land in the dark, without colour
+##                              land in the dark: dim beside the open ground, and darker
+##                              and without colour further off
 ##   woods                      where the dark meets the dark end of the woods
 ##   houses                     the near house whole; the far one not there at all;
 ##                              at night no light of the far one's lamp may show
 ##   far                        the whole village from far off
-##   holes                      two dark places in open ground, and no sign of a dark
-##                              strip that is one tile wide (at the right)
 ##   hidden                     two small houses in the light that he has not seen: dark
 ##                              spots, and no sign of their pink (this one is checked)
 ##   opening-0 to opening-4     five moments of one step into the dark
@@ -64,7 +63,7 @@ func _run() -> void:
     _dir = args[0] if args.size() > 0 else "user://"
     _build()
     # Along the road from the west, to the near house.
-    for x in range(28, 57):
+    for x in range(28, 39):
         _dark.look_from(Vector2i(x, 32))
     _dark.tick(1.0)
     var edge := Vector2(68, 32)
@@ -84,13 +83,6 @@ func _run() -> void:
     for i in 5:
         _dark.tick(SeenGround.OPENING_SECONDS / 5.0)
         await _shot("opening-%d" % i, edge, 1.5, "summer", Color.WHITE)
-    var dark_tiles := []
-    for y in range(35, 43):
-        for x in range(60, 80):
-            if x < 65 and y < 40 or x > 69 and x < 77 or x == 79:
-                dark_tiles.append(Vector2i(x, y))
-    _all_but(dark_tiles)
-    await _shot("holes", edge, 1.0, "summer", Color.WHITE)
     await _hidden_house()
     _world.free()
     print("seen_ground_render_check: %s" % ("FAILED" if _failed else "done, %s" % _dir))
@@ -120,6 +112,8 @@ func _hidden_house() -> void:
         for y in range(tiles.position.y, tiles.end.y):
             for x in range(tiles.position.x, tiles.end.x):
                 gap.append(Vector2i(x, y))
+    _dark.patch_size = 1 # with the patches of the game the houses would be open
+    _dark._make_patches()
     _all_but(gap)
     await _shot("hidden", Vector2(68, 32), 1.0, "summer", Color.WHITE)
     if DisplayServer.get_name() == "headless":

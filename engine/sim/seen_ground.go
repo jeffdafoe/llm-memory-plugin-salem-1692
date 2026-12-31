@@ -12,7 +12,7 @@ import (
 const (
 	// DefaultPlayerSight is how many tiles a player sees round him, and MaxPlayerSight the most
 	// that the setting player_sight_tiles can make of it.
-	DefaultPlayerSight = 11
+	DefaultPlayerSight = 18
 	MaxPlayerSight     = 64
 )
 
