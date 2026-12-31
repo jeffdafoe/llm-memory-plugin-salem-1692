@@ -32,11 +32,12 @@ func announceRemoved(w *World, removed []VillageObjectID, now time.Time) {
 	}
 }
 
-// objectNews collects the objects that stand already and get another state or other tags in
-// one step, for the pages to hear of together. The zero value is ready to use.
+// objectNews collects the objects that stand already and get another state, other tags or
+// another place to stand at them in one step, for the pages to hear of together. The zero value is ready to use.
 type objectNews struct {
 	changed []*VillageObject
 	has     map[VillageObjectID]bool
+	places  bool // the place where people stand at them is news too
 }
 
 func (n *objectNews) add(obj *VillageObject) {
@@ -60,6 +61,10 @@ func (n *objectNews) tell(w *World, now time.Time) {
 		evt := &VillageObjectsChanged{At: now}
 		for _, obj := range some {
 			evt.Objects = append(evt.Objects, ChangedObject{ID: obj.ID, State: obj.CurrentState, Tags: append([]string{}, obj.Tags...)})
+			if n.places {
+				one := &evt.Objects[len(evt.Objects)-1]
+				one.LoiterOffsetX, one.LoiterOffsetY = copyIntPtr(obj.LoiterOffsetX), copyIntPtr(obj.LoiterOffsetY)
+			}
 		}
 		w.emit(evt)
 	}

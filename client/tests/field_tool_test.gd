@@ -14,6 +14,8 @@ extends SceneTree
 const TESTS := [
     "_test_look_lay_and_take_back",
     "_test_the_outline",
+    "_test_a_part_with_another_crop",
+    "_test_plants_in_no_field",
     "_test_problems",
     "_test_an_older_answer",
     "_test_refused_after_the_look",
@@ -49,6 +51,7 @@ const OPTIONS := "GET admin/field/options"
 const LAY := "POST admin/field/lay"
 const FENCE := "POST admin/field/fence"
 const DELETE := "POST admin/field/delete"
+const MAKE := "POST admin/field/make"
 const FIELD := "f1"
 
 var _auth: Node = null
@@ -290,6 +293,109 @@ func _test_the_outline() -> void:
     _check("nothing to ask", [_tool._go.disabled, _asked], [true, []])
     _tool._timer.stop()
     _completed["_test_the_outline"] = true
+
+
+## Carrots in a field of wheat: a rectangle that is drawn inside. It goes with the outline, and
+## is asked for with it.
+func _test_a_part_with_another_crop() -> void:
+    await _open()
+    var parts := func() -> Array: return _tool._bed_list.get_children().map(func(button): return button.text)
+    _check("no part before there is a field", [_tool._bed_row.get_child_count(), _tool._bed_row.get_child(0).text, _tool._bed_row.get_child(0).disabled], [2, "+ Carrots", true])
+    _tool._farmer_box.item_selected.emit(1)
+    await _draw()
+    _check("Ann", _asked[0][1]["farmer"], "ann")
+    _answers = [_plan()]
+    _tool._bed_row.get_child(0).pressed.emit()
+    await _until("asked", func(): return _answers.is_empty() and not _tool._go.disabled)
+    _check("what to do", _tool._said.text, "12 x 10 tiles, 45 plants. The gate is at the top. Now draw the part for carrots inside of it.")
+
+    _tool.press(_at(30, 20))
+    _tool.drag_to(_at(33, 22))
+    _answers = [_plan()]
+    _tool.release()
+    await _until("asked", func(): return _answers.is_empty() and not _tool._go.disabled)
+    _check("beside the field is no part, and he can try again", [_tool._beds, _tool._bed_crop, _tool.ground.outline], [[], "carrots", Rect2i(2, 3, 12, 10)])
+
+    _asked = []
+    _tool.press(_at(5, 12))
+    _tool.drag_to(_at(1, 6))
+    _check("drawn as far as the fence", _tool.ground.beds, [Rect2i(3, 6, 3, 6)] as Array[Rect2i])
+    _answers = [_plan({"crops": [{"crop": "wheat", "name": "Wheat", "plants": 30}, {"crop": "carrots", "name": "Carrots", "plants": 15}]})]
+    _tool.release()
+    await _until("asked", func(): return _answers.is_empty() and not _tool._go.disabled)
+    var bed := {"crop": "carrots", "x1": 1.0, "y1": 6.0, "x2": 5.0, "y2": 12.0}
+    _check("asked with it, for the one who harvests both", [_asked[-1][1].get("beds"), _asked[-1][1]["crop"], _asked[-1][1]["farmer"]], [[bed], "wheat", "moses"])
+    _check("in words", [_tool._said.text, parts.call()], ["12 x 10 tiles, 45 plants: 30 wheat and 15 carrots. The gate is at the top.", ["Take out: carrots, 3 x 6"]])
+
+    # Moved, and put back.
+    _tool.press(_at(8, 8))
+    _tool.drag_to(_at(10, 9))
+    _check("it goes with the field", [_tool.ground.outline, _tool.ground.beds], [Rect2i(4, 4, 12, 10), [Rect2i(5, 7, 3, 6)] as Array[Rect2i]])
+    _tool.cancel_drag()
+    _check("put back", [_tool.ground.outline, _tool._beds[0]["rect"]], [Rect2i(2, 3, 12, 10), Rect2i(1, 6, 5, 7)])
+    # A side pulled over it: nothing of it is left.
+    _tool.press(_tool.ground.handle_places()[Vector2i(-1, 0)])
+    _tool.drag_to(_at(6, 6))
+    _check("nothing of it is inside", _tool.ground.beds.size(), 0)
+    _tool.cancel_drag()
+    _check("it is there again", parts.call(), ["Take out: carrots, 3 x 6"])
+    # A second one is begun, and given up.
+    _tool._bed_row.get_child(1).pressed.emit()
+    _tool.press(_at(8, 8))
+    _tool.drag_to(_at(10, 10))
+    _check("two", _tool.ground.beds.size(), 2)
+    _tool.cancel_drag()
+    _check("one again", [_tool.ground.beds.size(), _tool._bed_crop], [1, ""])
+    _tool._bed_list.get_child(0).pressed.emit()
+    _check("taken out", [_tool._beds, parts.call(), _tool.ground.beds.size()], [[], [], 0])
+
+    # All of it in the crop of a part, and corn, which nobody harvests with it.
+    _tool._beds = [{"crop": "carrots", "rect": Rect2i(3, 4, 4, 4)}, {"crop": "corn", "rect": Rect2i(8, 4, 3, 3)}]
+    _tool._beds_changed()
+    _check("nobody for all three", _tool._farmer_note.text, "Nobody in the village harvests wheat, carrots and corn.")
+    _tool._crop_row.get_child(1).pressed.emit()
+    _check("carrots are no part of carrots", _tool._beds.map(func(one): return one["crop"]), ["corn"])
+    _tool._timer.stop()
+    _tool.close()
+    _answers = [_options()]
+    _tool.open_lay()
+    await _until("a clean form", func(): return _tool._said.text.begins_with("Draw the outline"))
+    _check("without parts", [_tool._beds, _tool.ground.beds.size()], [[], 0])
+    _completed["_test_a_part_with_another_crop"] = true
+
+
+## Wheat that stands in no field is made one, with its neighbors.
+func _test_plants_in_no_field() -> void:
+    var catalog := root.get_node("Catalog")
+    var kept: Dictionary = catalog.assets
+    catalog.assets = {"wheat": {"id": "wheat", "category": "crops", "field_crop": "wheat"}, "apple": {"id": "apple", "category": "crops"}}
+    _tool.show_selected([], "a1", "apple")
+    _check("an apple tree", _tool.parts_box.visible, false)
+    _tool.show_selected([], "w1", "wheat")
+    _check("wheat", [_tool.parts_box.visible, _tool._make.visible, _tool._add_fence.visible, _tool._drop_field.visible, _tool._shared_note.visible], [true, true, false, false, false])
+    _answers = [[200, JSON.stringify({"plants": 134, "crops": [{"crop": "wheat", "name": "Wheat", "plants": 52}, {"crop": "carrots", "name": "Carrots", "plants": 82}]})]]
+    _tool._make.pressed.emit()
+    await _until("the question", func(): return _tool._confirm.visible)
+    _check("which plants", [_tool._confirm._label.text.get_slice("\n", 0), _tool._confirm._no.text], ["Make one field of all that stands here together: 52 wheat and 82 carrots?", "Not now"])
+    _check("it only asks", _asked, [[MAKE, {"object_id": "w1", "dry_run": true}]])
+    _answers = [[200, JSON.stringify({"plants": 134, "field_id": "f9"})]]
+    _tool._confirm._yes.pressed.emit()
+    await _until("it is one", func(): return _asked.size() == 2 and not _tool._busy)
+    _check("made", _asked[1], [MAKE, {"object_id": "w1", "dry_run": false}])
+    # The page hears of the tag while the plant is still selected.
+    _panel._obj_tags_current_id = "w1"
+    _panel.apply_object_tags_external("w1", ["field:f9"])
+    _check("now it is part of a field", [_tool._make.visible, _tool._add_fence.visible, _tool._selected_id], [false, true, "f9"])
+    # Something else is selected while the engine is asked.
+    _tool.show_selected([], "w2", "wheat")
+    _tool._make.pressed.emit()
+    _tool.show_selected([], "w3", "wheat")
+    _answers = [[200, JSON.stringify({"plants": 5, "crops": []})]]
+    await _until("the late answer", func(): return _answers.is_empty())
+    await create_timer(0.1).timeout
+    _check("no question", _tool._confirm.visible, false)
+    catalog.assets = kept
+    _completed["_test_plants_in_no_field"] = true
 
 
 func _test_problems() -> void:
@@ -544,7 +650,10 @@ func _test_many_things_in_one_frame() -> void:
     tell.call("objects_created", {"objects": things})
     tell.call("objects_created", {"objects": things}) # told twice
     _check("they stand", [_world.placed_objects.size(), _world.placed_objects["w1"].get_meta("display_name")], [3, "Wheat"])
-    tell.call("objects_changed", {"objects": [{"id": "w1", "state": "b", "tags": ["field:f1", "field:f2"]}, {"id": "gone", "state": "b", "tags": []}]})
+    tell.call("objects_changed", {"objects": [{"id": "w1", "state": "b", "tags": ["field:f1", "field:f2"]}, {"id": "gone", "state": "b", "tags": []},
+        {"id": "w2", "state": "a", "tags": [], "loiter_offset_x": 0, "loiter_offset_y": 1, "effective_loiter_offset_x": 0, "effective_loiter_offset_y": 1}]})
+    _check("where people stand at it", [_world.placed_objects["w1"].has_meta("loiter_offset_y"), _world.placed_objects["w2"].get_meta("loiter_offset_y"),
+        _world.placed_objects["w2"].get_meta("effective_loiter_offset_y")], [false, 1.0, 1.0])
     _check("changed", [_world.placed_objects["w1"].get_meta("tags"), _world.placed_objects["w1"].get_meta("current_state")], [["field:f1", "field:f2"], "b"])
     tell.call("objects_deleted", {"ids": ["w0", "w1", "gone"]})
     _check("one is left", _world.placed_objects.keys(), ["w2"])

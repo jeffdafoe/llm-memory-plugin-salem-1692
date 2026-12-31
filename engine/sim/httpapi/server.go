@@ -611,6 +611,7 @@ func (s *Server) Handler() http.Handler {
 	// LLM-1635: whole fields (field_handlers.go).
 	mux.HandleFunc("GET /api/village/admin/field/options", s.requireAdmin(s.handleFieldOptions))
 	mux.HandleFunc("POST /api/village/admin/field/lay", s.requireAdmin(s.handleFieldLay))
+	mux.HandleFunc("POST /api/village/admin/field/make", s.requireAdmin(s.handleFieldMake))
 	mux.HandleFunc("POST /api/village/admin/field/fence", s.requireAdmin(s.handleFieldFence))
 	mux.HandleFunc("POST /api/village/admin/field/delete", s.requireAdmin(s.handleFieldDelete))
 	mux.HandleFunc("POST /api/village/admin/object/set-state", s.requireAdmin(s.handleAdminObjectSetState))
@@ -1122,6 +1123,7 @@ func assetDTO(id sim.AssetID, a *sim.Asset) AssetDTO {
 		Name:              a.Name,
 		Category:          a.Category,
 		CategoryGroup:     a.CategoryGroup,
+		FieldCrop:         string(sim.FieldCropOf(id)),
 		DefaultState:      a.DefaultState,
 		AnchorX:           a.AnchorX,
 		AnchorY:           a.AnchorY,

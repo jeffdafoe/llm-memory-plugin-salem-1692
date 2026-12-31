@@ -1831,6 +1831,8 @@ func apply_object_tags_external(object_id: String, tags: Array) -> void:
         return
     _obj_tags_current_list = tags
     _refresh_obj_tags_ui()
+    var node = world.placed_objects.get(object_id) if world != null else null
+    field_tool.show_selected(tags, object_id, str(node.get_meta("asset_id", "")) if is_instance_valid(node) else "")
 
 ## The explicit Save button commits the displayed window as a concrete
 ## schedule even when the admin never touched a spinner (the fields were
@@ -2750,7 +2752,7 @@ func show_selection(info: Dictionary) -> void:
     _obj_tags_current_list = tags_raw if tags_raw is Array else []
     _refresh_obj_tags_ui()
     _delete_run_button.disabled = not _has_fence_run_tag(_obj_tags_current_list)
-    field_tool.show_selected(_obj_tags_current_list)
+    field_tool.show_selected(_obj_tags_current_list, _obj_tags_current_id, asset_id)
 
     # Per-instance refresh rows (ZBBS-090). v2 has no standalone GET — the
     # rows ride the ObjectDTO (set on the object node's "refreshes" meta), so

@@ -9,6 +9,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -24,6 +25,10 @@ import (
 //
 // THE OUTLINE is the line of the fence, and the plants stand inside of it. Without a fence
 // the plants fill all of it.
+//
+// SEVERAL CROPS can stand in one field, behind one fence (LLM-1668). The first one fills the
+// outline, and each FieldBed is a rectangle in it with another one. That is only for laying:
+// it is not kept, because each plant is of its crop by its asset (cropOfPlant).
 //
 // WHAT IS IN THE WAY is a list of FieldProblem, and not an error, because the owner wants to
 // see all of it at once. A plan with a problem is never laid. Trees, bushes, rocks and the
@@ -57,6 +62,8 @@ const (
 	cribReach = 7
 	// cribSize is how many baskets a crib holds, as Moses James's does.
 	cribSize = 480
+	// bedGap is how close plants of two beds may stand, in pixels each way.
+	bedGap = 20
 	// gateDrop is how far below the upper edge of its tile the gate's anchor lies, in pixels,
 	// so that its posts stand on the line of the fence.
 	gateDrop = 13
@@ -84,6 +91,27 @@ var fieldCrops = []fieldCrop{
 	{Item: CornItem, Name: "Corn", Grows: "Corn grows", Rows: true, Between: 64, Along: 30, OffBetween: 4, OffAlong: 0},
 }
 
+// cropOfPlant is the crop that a plant of asset is one of, false for anything else. Apple trees
+// are in the category of the crops too, and are no field.
+func cropOfPlant(asset AssetID) (fieldCrop, bool) {
+	switch asset {
+	case assetWheat:
+		return fieldCropOf("wheat")
+	case assetCarrots:
+		return fieldCropOf("carrots")
+	case assetCorn, assetCorn2, assetCorn3, assetCorn4:
+		return fieldCropOf(CornItem)
+	}
+	return fieldCrop{}, false
+}
+
+// FieldCropOf is the crop that an asset is a plant of, "" for anything that a field is not made
+// of.
+func FieldCropOf(asset AssetID) ItemKind {
+	crop, _ := cropOfPlant(asset)
+	return crop.Item
+}
+
 // cornGap is the wider step that some plants of a corn row have after them.
 const cornGap = 43
 
@@ -98,9 +126,27 @@ func fieldCropOf(item ItemKind) (fieldCrop, bool) {
 // FieldSpec is what the owner of the village chose. From and To are two opposite corners.
 type FieldSpec struct {
 	Crop     ItemKind
-	Farmer   ActorID
-	Fence    AssetID // "" for a field without a fence
+	Beds     []FieldBed // the parts with another crop; a later one lies over an earlier one
+	Farmer   ActorID    // of all of it
+	Fence    AssetID    // "" for a field without a fence
 	From, To TilePos
+}
+
+// FieldBed is a part of a field with a crop of its own: a rectangle, again by two opposite
+// corners. What of it is outside of the field does not count.
+type FieldBed struct {
+	Crop     ItemKind
+	From, To TilePos
+}
+
+// MaxFieldBeds is the most of them in one field.
+const MaxFieldBeds = 12
+
+// PlantedCrop is how many plants of a crop there are.
+type PlantedCrop struct {
+	Crop   ItemKind
+	Name   string
+	Plants int
 }
 
 // FieldProblem is one thing for which the field cannot be laid.
@@ -132,7 +178,7 @@ const (
 // and are not in it.
 type FieldPlan struct {
 	FieldID  string
-	Crop     string // its name
+	Crops    []PlantedCrop // each that has ground of its own, in the order of the spec
 	Outline  Area
 	Plants   []*VillageObject
 	Fence    []*VillageObject // the new pieces only
@@ -152,6 +198,7 @@ type FieldPlan struct {
 var (
 	ErrFieldCrop   = errors.New("no such crop")
 	ErrFieldFarmer = errors.New("this villager does not harvest that crop")
+	ErrFieldBeds   = fmt.Errorf("a field has at most %d parts with another crop", MaxFieldBeds)
 )
 
 // problem adds one. Twenty berry bushes are one problem with twenty tiles.
@@ -680,7 +727,21 @@ func planField(w *World, spec FieldSpec, placedBy string, now time.Time) (*Field
 	if !harvests(farmer, crop.Item) {
 		return nil, ErrFieldFarmer
 	}
-	p := &FieldPlan{FieldID: newUUIDv4(), Crop: crop.Name}
+	if len(spec.Beds) > MaxFieldBeds {
+		return nil, ErrFieldBeds
+	}
+	beds := []sownBed{{crop: crop}}
+	for _, bed := range spec.Beds {
+		other, ok := fieldCropOf(bed.Crop)
+		if !ok {
+			return nil, ErrFieldCrop
+		}
+		if !harvests(farmer, other.Item) {
+			return nil, ErrFieldFarmer
+		}
+		beds = append(beds, sownBed{crop: other})
+	}
+	p := &FieldPlan{FieldID: newUUIDv4()}
 	if spec.Fence != "" {
 		asset := w.Assets[spec.Fence]
 		if asset == nil {
@@ -712,6 +773,10 @@ func planField(w *World, spec FieldSpec, placedBy string, now time.Time) (*Field
 		p.problem(fieldTooSmall, "Too small for a field.")
 		return p, nil
 	}
+	beds[0].area = inside
+	for i, bed := range spec.Beds {
+		beds[i+1].area = partOf(inside, bed.From, bed.To)
+	}
 	site.checkInside(p, inside, "")
 	var tiles []TilePos
 	for i := range inside.Size() {
@@ -725,14 +790,14 @@ func planField(w *World, spec FieldSpec, placedBy string, now time.Time) (*Field
 		}
 		site.planFence(p, opensTo, placedBy, now)
 	}
-	site.sow(p, crop, inside, farmer, placedBy, now)
+	site.sow(p, beds, inside, farmer, placedBy, now)
 	switch n := len(p.Plants); {
 	case n < minFieldPlants:
 		p.problem(fieldTooSmall, "Too small for a field.")
 	case n > MaxFieldPlants:
 		p.problem(fieldTooLarge, fmt.Sprintf("Too large: %d plants, and a field has at most %d.", n, MaxFieldPlants))
 	}
-	if crop.Item == CornItem {
+	if slices.ContainsFunc(p.Crops, func(c PlantedCrop) bool { return c.Crop == CornItem }) {
 		site.planCrib(p, farmer, placedBy, now)
 	}
 	if canCome && (p.fenceAsset == nil || p.Gate != nil) {
@@ -745,26 +810,96 @@ func planField(w *World, spec FieldSpec, placedBy string, now time.Time) (*Field
 	return p, nil
 }
 
-// fieldLots draws the disorder of a field. The same outline and crop give the same lots.
-func fieldLots(o Area, crop ItemKind) *rand.Rand {
+// sownBed is a crop and its rectangle, which is empty when none of it is inside of the field.
+type sownBed struct {
+	crop fieldCrop
+	area Area
+}
+
+// bedAt is the bed that a tile belongs to: the last one that covers it. The first bed is all of
+// the field.
+func bedAt(beds []sownBed, t TilePos) int {
+	for i := len(beds) - 1; i > 0; i-- {
+		if beds[i].area.Has(t.X, t.Y) {
+			return i
+		}
+	}
+	return 0
+}
+
+// partOf is what of the rectangle with the corners a and b lies in area.
+func partOf(area Area, a, b TilePos) Area {
+	west, east := max(min(a.X, b.X), area.X), min(max(a.X, b.X), area.X+area.W-1)
+	north, south := max(min(a.Y, b.Y), area.Y), min(max(a.Y, b.Y), area.Y+area.H-1)
+	if east < west || south < north {
+		return Area{}
+	}
+	return Area{X: west, Y: north, W: east - west + 1, H: south - north + 1}
+}
+
+// fieldLots draws the disorder of a field. The same outline and crops give the same lots.
+func fieldLots(o Area, beds []sownBed) *rand.Rand {
 	h := fnv.New64a()
-	fmt.Fprint(h, o.X, o.Y, o.W, o.H, crop)
+	fmt.Fprint(h, o.X, o.Y, o.W, o.H, beds[0].crop.Item)
+	for _, bed := range beds[1:] {
+		fmt.Fprint(h, bed.area.X, bed.area.Y, bed.area.W, bed.area.H, bed.crop.Item)
+	}
 	return rand.New(rand.NewPCG(h.Sum64(), 1635))
 }
 
-// sow puts the plants inside, and the earth under them.
-func (s *fieldSite) sow(p *FieldPlan, crop fieldCrop, inside Area, farmer *Actor, placedBy string, now time.Time) {
-	lots := fieldLots(p.Outline, crop.Item)
+// sow puts the plants inside, bed by bed, and the earth under them.
+func (s *fieldSite) sow(p *FieldPlan, beds []sownBed, inside Area, farmer *Actor, placedBy string, now time.Time) {
+	lots := fieldLots(p.Outline, beds)
 	planted := map[TilePos]bool{}
-	for _, at := range fieldSpots(crop, inside, lots) {
+	ground := make([][]TilePos, len(beds)) // the tiles of each bed that no later one covers
+	for i := range inside.Size() {
+		bed := bedAt(beds, inside.Tile(i))
+		ground[bed] = append(ground[bed], inside.Tile(i))
+	}
+	for i, bed := range beds {
+		if len(ground[i]) == 0 {
+			continue
+		}
+		before := len(p.Plants)
+		s.sowBed(p, beds, i, lots, farmer, placedBy, now)
+		sown := p.Plants[before:]
+		for _, plant := range sown {
+			planted[plant.Pos.Tile()] = true
+		}
+		if i > 0 && len(sown) == 0 {
+			p.problem(fieldTooSmall, "There is no room for "+strings.ToLower(bed.crop.Name)+" in the part that you drew.", ground[i]...)
+		}
+		if n := slices.IndexFunc(p.Crops, func(c PlantedCrop) bool { return c.Crop == bed.crop.Item }); n >= 0 {
+			p.Crops[n].Plants += len(sown)
+		} else {
+			p.Crops = append(p.Crops, PlantedCrop{Crop: bed.crop.Item, Name: bed.crop.Name, Plants: len(sown)})
+		}
+	}
+	// The earth has a ragged edge, as that of the old fields has.
+	for i := range inside.Size() {
+		t := inside.Tile(i)
+		edge := t.X == inside.X || t.Y == inside.Y || t.X == inside.X+inside.W-1 || t.Y == inside.Y+inside.H-1
+		corner := (t.X == inside.X || t.X == inside.X+inside.W-1) && (t.Y == inside.Y || t.Y == inside.Y+inside.H-1)
+		bare := lots.IntN(5) > 0
+		if !edge || planted[t] || bare && !corner {
+			p.Earth = append(p.Earth, t)
+		}
+	}
+}
+
+// sowBed puts the plants of one bed inside, where no later bed lies over it.
+func (s *fieldSite) sowBed(p *FieldPlan, beds []sownBed, mine int, lots *rand.Rand, farmer *Actor, placedBy string, now time.Time) {
+	crop, others := beds[mine].crop, p.Plants
+	for _, at := range fieldSpots(crop, beds[mine].area, lots) {
 		// The lots of a plant are drawn before it is asked if there is room, so that a tree
 		// more or less does not change all the others.
 		kind, age := lots.Float64(), lots.Float64()
 		period, isShock := lots.IntN(5), lots.IntN(3) == 0
-		if !s.roomForPlant(p, at) {
+		if bedAt(beds, at.Tile()) != mine || !s.roomForPlant(p, at) || slices.ContainsFunc(others, func(o *VillageObject) bool {
+			return math.Abs(o.Pos.X-at.X) < bedGap && math.Abs(o.Pos.Y-at.Y) < bedGap
+		}) {
 			continue
 		}
-		planted[at.Tile()] = true
 		id := assetWheat
 		switch crop.Item {
 		case "carrots":
@@ -779,25 +914,10 @@ func (s *fieldSite) sow(p *FieldPlan, crop fieldCrop, inside Area, farmer *Actor
 		plant := newVillageObject(id, asset, at, "", placedBy, asset.DefaultState)
 		plant.OwnerActorID = farmer.ID
 		plant.Tags = []string{FieldTagPrefix + p.FieldID}
-		if len(plant.Refreshes) > 0 {
-			// Who harvests stands at the plant. Two tiles south of it, where people stand by
-			// default, is outside of the fence for the last rows.
-			x, y := 0, 1
-			plant.LoiterOffsetX, plant.LoiterOffsetY = &x, &y
-		}
+		standAtPlant(plant)
 		nameSourceFromAsset(nil, plant, asset)
 		s.age(plant, asset, kind, age, period, now)
 		p.Plants = append(p.Plants, plant)
-	}
-	// The earth has a ragged edge, as that of the old fields has.
-	for i := range inside.Size() {
-		t := inside.Tile(i)
-		edge := t.X == inside.X || t.Y == inside.Y || t.X == inside.X+inside.W-1 || t.Y == inside.Y+inside.H-1
-		corner := (t.X == inside.X || t.X == inside.X+inside.W-1) && (t.Y == inside.Y || t.Y == inside.Y+inside.H-1)
-		bare := lots.IntN(5) > 0
-		if !edge || planted[t] || bare && !corner {
-			p.Earth = append(p.Earth, t)
-		}
 	}
 }
 

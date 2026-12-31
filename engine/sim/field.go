@@ -3,14 +3,16 @@ package sim
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
 )
 
-// field.go — LLM-1635. Laying a field, putting a fence around one that stands, and removing
-// either. What a field looks like is worked out in field_plan.go.
+// field.go — LLM-1635. Laying a field, making one of plants that stand already (LLM-1668),
+// putting a fence around one that stands, and removing either. What a field looks like is worked out in field_plan.go.
 //
 // A FIELD IS A TAG. Every part of it, the plants, the pieces of the fence, the gate and the
 // crib, carries field:<id>. There is no list of fields anywhere else, so a part that is moved
@@ -162,7 +164,7 @@ func (p *FieldPlan) detached() *FieldPlan {
 		}
 		return out
 	}
-	return &FieldPlan{FieldID: p.FieldID, Crop: p.Crop, Outline: p.Outline, Plants: clones(p.Plants), Fence: clones(p.Fence),
+	return &FieldPlan{FieldID: p.FieldID, Crops: p.Crops, Outline: p.Outline, Plants: clones(p.Plants), Fence: clones(p.Fence),
 		Gate: CloneVillageObject(p.Gate), Crib: CloneVillageObject(p.Crib), Earth: p.Earth, Problems: p.Problems, Warnings: p.Warnings}
 }
 
@@ -175,6 +177,126 @@ func (p *FieldPlan) Parts() []*VillageObject {
 		}
 	}
 	return parts
+}
+
+// plantReach is how far a plant may stand from the next one of the same field, in pixels each
+// way: three tiles. In the old fields of the village it is two at most.
+const plantReach = 96
+
+// ErrNoLoosePlant is a thing that MakeField cannot begin with: it is no plant of a field crop, or
+// it is part of a field already.
+var ErrNoLoosePlant = errors.New("this is no plant that a field can be made of")
+
+// MadeField is what MakeField made one field of, or would make.
+type MadeField struct {
+	FieldID string // "" when nothing was done
+	Crops   []PlantedCrop
+	Plants  []VillageObjectID
+}
+
+// loosePlants is the plant with this id and all that stand with it: plants of a field crop with
+// the same owner, each within plantReach of another one, and in no field yet. They may be of
+// several crops, as Moses James's wheat and carrots are.
+func loosePlants(w *World, id VillageObjectID) ([]*VillageObject, error) {
+	loose := map[VillageObjectID]*VillageObject{}
+	for _, obj := range w.VillageObjects {
+		if obj == nil || obj.AttachedTo != "" || slices.ContainsFunc(obj.Tags, func(t string) bool { return strings.HasPrefix(t, FieldTagPrefix) }) {
+			continue
+		}
+		if _, ok := cropOfPlant(obj.AssetID); ok {
+			loose[obj.ID] = obj
+		}
+	}
+	first := loose[id]
+	if first == nil {
+		return nil, ErrNoLoosePlant
+	}
+	delete(loose, id)
+	found := []*VillageObject{first}
+	for i := 0; i < len(found); i++ { // found grows meanwhile
+		for other, obj := range loose {
+			if obj.OwnerActorID == first.OwnerActorID && math.Abs(obj.Pos.X-found[i].Pos.X) <= plantReach && math.Abs(obj.Pos.Y-found[i].Pos.Y) <= plantReach {
+				found = append(found, obj)
+				delete(loose, other)
+			}
+		}
+	}
+	slices.SortFunc(found, func(a, b *VillageObject) int { return cmp.Compare(a.ID, b.ID) })
+	return found, nil
+}
+
+// planMakeField says what MakeField would take in. With too many or too few it is
+// ErrFieldRefused, as for a new field.
+func planMakeField(w *World, id VillageObjectID) (MadeField, []*VillageObject, error) {
+	var out MadeField
+	plants, err := loosePlants(w, id)
+	if err != nil {
+		return out, nil, err
+	}
+	refused := &FieldPlan{}
+	switch n := len(plants); {
+	case n < minFieldPlants:
+		refused.problem(fieldTooSmall, fmt.Sprintf("Too few plants for a field: %d.", n))
+	case n > MaxFieldPlants:
+		refused.problem(fieldTooLarge, fmt.Sprintf("%d plants stand here together, and a field has at most %d.", n, MaxFieldPlants))
+	}
+	if len(refused.Problems) > 0 {
+		return out, nil, ErrFieldRefused{Plan: refused}
+	}
+	for _, crop := range fieldCrops {
+		planted := PlantedCrop{Crop: crop.Item, Name: crop.Name}
+		for _, obj := range plants {
+			if its, _ := cropOfPlant(obj.AssetID); its.Item == crop.Item {
+				planted.Plants++
+			}
+		}
+		if planted.Plants > 0 {
+			out.Crops = append(out.Crops, planted)
+		}
+	}
+	for _, obj := range plants {
+		out.Plants = append(out.Plants, obj.ID)
+	}
+	return out, plants, nil
+}
+
+// PlanMakeField says what MakeField would make one field of. The result is a MadeField.
+func PlanMakeField(id VillageObjectID) Command {
+	return Command{Fn: func(w *World) (any, error) {
+		out, _, err := planMakeField(w, id)
+		return out, err
+	}}
+}
+
+// MakeField makes one field of plants that stand together and are in none: the plant with this
+// id and its neighbors (loosePlants). They get the tag, and people stand right below each plant
+// as in a new field (sowBed), or the last rows could not be harvested once a fence is around
+// them. Everything else about them stays.
+func MakeField(id VillageObjectID) Command {
+	return Command{Fn: func(w *World) (any, error) {
+		out, plants, err := planMakeField(w, id)
+		if err != nil {
+			return nil, err
+		}
+		out.FieldID = newUUIDv4()
+		news := objectNews{places: true}
+		for _, obj := range plants {
+			obj.Tags = append(obj.Tags, FieldTagPrefix+out.FieldID)
+			standAtPlant(obj)
+			news.add(obj)
+		}
+		news.tell(w, time.Now().UTC())
+		return out, nil
+	}}
+}
+
+// standAtPlant lets who harvests a plant stand at it. Two tiles south of it, where people stand
+// by default, is outside of the fence for the last rows.
+func standAtPlant(plant *VillageObject) {
+	if len(plant.Refreshes) > 0 {
+		x, y := 0, 1
+		plant.LoiterOffsetX, plant.LoiterOffsetY = &x, &y
+	}
 }
 
 // RemovedField is what RemoveField took away, or would take.
