@@ -83,7 +83,9 @@ func show_for_object(object_id: String, display_name: String, content_text, cont
         return
     open_for_object_id = object_id
     title_label.text = display_name if display_name != "" else "Notice Board"
+    # Opened again, the same board is read from its top too.
     _found = []
+    _drawn = {}
     at = 0
     _set_content(content_text, content_posted_at, pinned)
     _come_up()

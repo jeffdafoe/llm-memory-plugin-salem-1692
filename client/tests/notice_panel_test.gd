@@ -296,6 +296,12 @@ func _test_a_long_notice_on_a_low_screen() -> void:
     board.update_for_object("board", STEW + "\n" + "Another. ".repeat(60), null)
     await _settle()
     _check("his was replaced: from the top", [board.at, board.scrolls[1].scroll_vertical], [1, 0])
+    for i in 2:
+        board.show_for_object("board", "Notice Board", LONG.repeat(6), null)
+        await _settle()
+        _check("opened again: from the top", board.scrolls[0].scroll_vertical, 0)
+        board.scrolls[0].scroll_vertical = 30
+        board.close()
     board.free()
     root.size = Vector2i(1280, 720)
     _done()
