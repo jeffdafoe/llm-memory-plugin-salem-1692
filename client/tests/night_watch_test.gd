@@ -1039,17 +1039,20 @@ func _play(rng_seed: int, dt: float, seconds: float) -> Array:
     # Whole steps are counted, so that both hand over the same time.
     var steps := roundi(seconds / Watch.STEP)
     var per := roundi(dt / Watch.STEP)
+    var trace := []
     for i in range(0, steps, per):
         w.update(per * Watch.STEP + 0.000001)
-    return _digest(w)
+        # Every ten seconds: at a single moment the field may be empty in every watch.
+        if (i + per) % 300 == 0:
+            trace.append(_digest(w))
+    return trace
 
 
 func _test_same_seed_same_watch() -> void:
-    # In the middle of a wave: between two of them the field is empty in every watch.
-    var one := _play(7, Watch.STEP, 110.0)
-    _check("the same again", _play(7, Watch.STEP, 110.0), one)
-    _check("the same with a slow picture", _play(7, Watch.STEP * 3.0, 110.0), one)
-    _check("another seed is another watch", _play(8, Watch.STEP, 110.0) == one, false)
+    var one := _play(7, Watch.STEP, 100.0)
+    _check("the same again", _play(7, Watch.STEP, 100.0), one)
+    _check("the same with a slow picture", _play(7, Watch.STEP * 3.0, 100.0), one)
+    _check("another seed is another watch", _play(8, Watch.STEP, 100.0) == one, false)
     _done()
 
 
@@ -1235,15 +1238,15 @@ func _build(w: Watch, plan: Array) -> void:
 
 
 ## How many of 20 rabbits, with the wish of wave `level`, get to the corn past what 300
-## acorns build.
-func _get_past(plan: Array, level: int, rng_seed: int) -> int:
+## acorns build. They come `apart` seconds after each other.
+func _get_past(plan: Array, level: int, rng_seed: int, apart := 0.25) -> int:
     var w := _watch(rng_seed)
     w.acorns = 300
     _build(w, plan)
     w.wave = level
     w.to_next = INF  # only these 20
     for i in 20:
-        w._queue.append(["rabbit", 0.25])
+        w._queue.append(["rabbit", apart])
     for i in roundi(180.0 / Watch.STEP):
         w.sheaves = Watch.SHEAVES
         w.step()
@@ -1259,6 +1262,13 @@ func _test_a_maze_holds_more_than_a_row() -> void:
     var row := _get_past(_row_plan(), 18, 3)
     print("[night_watch_test] past the maze %d of 20, past the row %d" % [maze, row])
     _check("for the same acorns a maze holds more than a row", maze + 3 <= row, true)
+    # Also as far apart as the rabbits of the last wave of only rabbits really come. Both hold
+    # that wave itself; stronger rabbits show which of the two has more in reserve.
+    var apart: float = Watch.WATCHES["short"][12][0][2]
+    maze = _get_past(_maze_plan(), 24, 3, apart)
+    row = _get_past(_row_plan(), 24, 3, apart)
+    print("[night_watch_test] %.2f s apart: past the maze %d of 20, past the row %d" % [apart, maze, row])
+    _check("and at the pace of the watch", maze + 3 <= row, true)
     _done()
 
 

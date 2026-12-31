@@ -141,8 +141,8 @@ const PIECES := {
 ## The watches: a list of waves, each a list of [animal, how many, seconds between two].
 ## The first come well apart and each wave comes quicker than the one before, because it is
 ## the pace that makes a watch hard, more than the acorns at its start (Jeff, 2026-12-31).
-## Not slower than this at the end: a maze is worth building against animals that come close
-## together, and a stream of single ones is held just as well by a plain row of throwers.
+## They should still come close together at the end, for that is what makes a maze worth
+## building: a plain row of throwers holds a stream of single animals just as well.
 const WATCHES := {
     "short": [
         [["rabbit", 5, 1.2]],
