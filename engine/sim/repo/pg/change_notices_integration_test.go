@@ -79,8 +79,8 @@ var noticeKindSamples = map[sim.NoticeKind]struct {
 		stored: `{"role":"buyer","driver_name":"Enos Garrick","seller_name":"Jotham Garrick","buyer_name":"Hannah Boggs","goods":"12 bundles of firewood","place":"the Inn","coins":6}`,
 	},
 	sim.NoticeKindOrderBrought: {
-		data:   sim.OrderBroughtChange{Role: sim.OrderRoleSeller, MessengerName: "Lewis Walker", SellerName: "Ezekiel Crane", BuyerName: "John Ellis", Goods: "5 shovels"},
-		stored: `{"role":"seller","messenger_name":"Lewis Walker","seller_name":"Ezekiel Crane","buyer_name":"John Ellis","goods":"5 shovels"}`,
+		data:   sim.OrderBroughtChange{Role: sim.OrderRoleSeller, MessengerName: "Lewis Walker", SellerName: "Ezekiel Crane", BuyerName: "John Ellis", Goods: "5 shovels", Plural: true},
+		stored: `{"role":"seller","messenger_name":"Lewis Walker","seller_name":"Ezekiel Crane","buyer_name":"John Ellis","goods":"5 shovels","plural":true}`,
 	},
 	sim.NoticeKindSignGone: {
 		data:   sim.SignGoneChange{Road: "Beverly road"},

@@ -621,7 +621,8 @@ type OrderBroughtChange struct {
 	SellerName    string `json:"seller_name"`
 	BuyerName     string `json:"buyer_name"`
 	Goods         string `json:"goods"`
-	Plural        bool   `json:"plural"`
+	// Plural came later (LLM-1686): without omitempty, the notices saved before it are dropped.
+	Plural bool `json:"plural,omitempty"`
 }
 
 func (OrderBroughtChange) isNoticeData()    {}

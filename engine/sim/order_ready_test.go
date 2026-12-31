@@ -1193,3 +1193,14 @@ func TestOrderBroughtChangeCounts(t *testing.T) {
 		t.Errorf("he reads %q, want %q", got, want)
 	}
 }
+
+// A notice that was saved before Plural existed is still read.
+func TestOrderBroughtChangeSavedBeforePlural(t *testing.T) {
+	got, err := sim.ReadNoticeForTest(sim.NoticeKindOrderBrought, `{"role":"buyer","messenger_name":"Zechariah Fox","seller_name":"Ezekiel Crane","buyer_name":"Elizabeth Ellis","goods":"shovel"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := got.(sim.OrderBroughtChange); !ok || c.Goods != "shovel" || c.Plural {
+		t.Errorf("got %+v", got)
+	}
+}
