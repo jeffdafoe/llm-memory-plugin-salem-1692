@@ -124,6 +124,34 @@ func TestIntegration_ThingsMigration_DownForgetsTwoSellers(t *testing.T) {
 	}
 }
 
+// A shelf with goods of two owners has no old form: the way back says so and changes nothing.
+func TestIntegration_ThingsMigration_DownRefusesTwoOwners(t *testing.T) {
+	f := newInstall(t)
+	execAll(t, f, `DELETE FROM thing`,
+		`INSERT INTO thing (id, kind, qty, actor_id, place, object_id)
+		 SELECT row_number() OVER (ORDER BY id), (SELECT min(name) FROM item_kind), 1, id, 'shelf', (SELECT id FROM village_object ORDER BY id LIMIT 1) FROM (SELECT id FROM actor ORDER BY id LIMIT 2) a`)
+	if _, err := f.Pool.Exec(t.Context(), readMigrationsFile(t, "LLM-1682-things_down.sql")); err == nil || !strings.Contains(err.Error(), "goods of two owners") {
+		t.Fatalf("the down: %v", err)
+	}
+	f.Pool.Reset()
+	if n := column(t, f, `SELECT count(*)::text FROM thing`); n[0] != "2" {
+		t.Errorf("%s things are left, want 2", n[0])
+	}
+}
+
+// Goods of nobody and wear of nothing: the migration goes on, as the engine did, and says so.
+func TestIntegration_ThingsMigration_OddRows(t *testing.T) {
+	f := beforeThings(t, newInstall(t))
+	him, kind := column(t, f, `SELECT min(id::text) FROM actor`)[0], column(t, f, `SELECT min(name) FROM item_kind`)[0]
+	execAll(t, f, `DELETE FROM actor_inventory`,
+		`INSERT INTO actor_inventory (actor_id, item_kind, quantity, uses_left, worn_spares) VALUES ('`+him+`', '`+kind+`', 2, 7, '{4,0,5}')`,
+		`UPDATE village_object SET store = '{"owner": "019d0000-0000-7000-8000-00000000dead", "goods": {"`+kind+`": {"qty": 3}}}' WHERE id = (SELECT id FROM village_object ORDER BY id LIMIT 1)`)
+	afterThings(t, f)
+	if got := column(t, f, `SELECT concat_ws(' ', place, qty, wear_left, in_use) FROM thing ORDER BY id`); !slices.Equal(got, []string{"pack 1 4 f", "pack 1 7 t"}) {
+		t.Errorf("the goods are %q", got)
+	}
+}
+
 // The migration stops when somebody would lose something, and changes nothing.
 func TestIntegration_ThingsMigration_StopsAtALoss(t *testing.T) {
 	f := beforeThings(t, newInstall(t))

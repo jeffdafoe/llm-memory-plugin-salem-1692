@@ -114,7 +114,7 @@ func (cp *CheckpointSnapshot) Things(everybody map[ActorID]*Actor) ([]PlacedThin
 func (w *World) PlaceLoadedThings(things []PlacedThing) error {
 	for _, t := range things {
 		owner := w.anyActor(t.Owner)
-		if owner == nil {
+		if owner == nil || !owner.HasActorRow() {
 			return fmt.Errorf("thing %d (%d %s): its owner %s is not there", t.ID, t.Qty, t.Kind, t.Owner)
 		}
 		switch t.Place {

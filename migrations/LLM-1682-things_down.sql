@@ -3,8 +3,9 @@
 --
 -- What gets lost: who the units of a kind were bought of, where they were bought of more than
 -- one or some of them were not bought. The old form knows one seller for all units of a kind.
--- Bought of one seller at more than one time, the time goes. The tool that a traveler uses is
--- like new again. Every count and all other wear come back.
+-- Bought of one seller at more than one time, the time goes. A traveler forgets all sellers, and
+-- the tool that he uses is like new again: his old plan had no place for either. Every count and
+-- all other wear come back.
 --
 -- Whether wear is uses or minutes is in item_kind: a kind with wear_minutes is a garment.
 --
@@ -61,6 +62,11 @@ BEGIN
     SELECT string_agg(actor_id || ' ' || kind, ', ') INTO too_many FROM goods WHERE place = 'pack' AND qty > 32767;
     IF too_many IS NOT NULL THEN
         RAISE EXCEPTION 'LLM-1682 down: more than actor_inventory can hold: %', too_many;
+    END IF;
+
+    -- The old form has one owner for a shelf. The engine never puts goods of two on one.
+    IF EXISTS (SELECT 1 FROM goods WHERE place = 'shelf' GROUP BY object_id HAVING count(DISTINCT actor_id) > 1) THEN
+        RAISE EXCEPTION 'LLM-1682 down: a shelf has goods of two owners';
     END IF;
 
     INSERT INTO public.actor_inventory (actor_id, item_kind, quantity, uses_left, worn_minutes_left, worn_spares, bought_from, bought_at)

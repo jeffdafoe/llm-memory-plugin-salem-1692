@@ -98,13 +98,22 @@ func TestThings_OnlyOfPeopleWithARow(t *testing.T) {
 func TestThings_ACopiedPackGetsNewNumbers(t *testing.T) {
 	w := thingsVillage()
 	saveThings(t, w)
+	// Of the two worn coats only the first has its number twice: the pack is John's without the
+	// second coat, and a third one came later.
 	w.Actors["josiah"] = &Actor{ID: "josiah", Goods: w.AwayActors["john"].Goods}
+	w.Actors["josiah"].Goods.Load(Thing{ID: 90, Kind: "coat", Qty: 1, Left: 8})
+	w.lastThing = 90
+	before := w.Actors["josiah"].Goods.Row("coat")
 	seen := map[ThingID]bool{}
 	for _, thing := range saveThings(t, w) {
 		if seen[thing.ID] {
 			t.Errorf("two things have the number %d", thing.ID)
 		}
 		seen[thing.ID] = true
+	}
+	var last ThingID
+	if after := savedAndLoaded(w.Actors["josiah"].Goods, &last).Row("coat"); fmt.Sprint(after) != fmt.Sprint(before) {
+		t.Errorf("after a restart his coats are %+v, and they were %+v", after, before)
 	}
 }
 

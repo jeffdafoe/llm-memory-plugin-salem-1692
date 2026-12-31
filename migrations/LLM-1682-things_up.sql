@@ -30,7 +30,7 @@
 BEGIN;
 
 CREATE TABLE IF NOT EXISTS public.thing (
-    id          bigint      PRIMARY KEY,
+    id          bigint      PRIMARY KEY CHECK (id > 0),
     kind        varchar(32) NOT NULL REFERENCES public.item_kind(name) ON UPDATE CASCADE,
     qty         integer     NOT NULL CHECK (qty > 0),
     wear_left   integer     CHECK (wear_left > 0),
@@ -68,6 +68,23 @@ DECLARE
 BEGIN
     IF to_regclass('public.actor_inventory') IS NULL THEN
         RETURN; -- it has run already
+    END IF;
+
+    -- What cannot be, and what the engine of before makes of it at its next start: goods on the
+    -- shelf of somebody who is not there are gone, and wear for more units than there are is no
+    -- wear. The same happens here, and is said.
+    SELECT string_agg(what, E'\n') INTO problem FROM (
+        SELECT 'the shelf of ' || o.id || ' has goods of ' || COALESCE(o.store->>'owner', 'nobody') || ', who is not there: ' || (o.store->'goods') AS what
+          FROM public.village_object o
+         WHERE o.store->'goods' <> '{}' AND NOT EXISTS (SELECT 1 FROM public.actor a WHERE a.id::text = o.store->>'owner')
+        UNION ALL
+        SELECT actor_id || ' has ' || quantity || ' ' || item_kind || ' with the wear ' || concat_ws(' ', uses_left, worn_minutes_left, worn_spares)
+          FROM public.actor_inventory
+         WHERE uses_left > 0 AND worn_minutes_left > 0 OR 0 >= ANY (worn_spares)
+            OR quantity < COALESCE(cardinality(worn_spares), 0) + (COALESCE(uses_left, worn_minutes_left, 0) > 0)::integer
+    ) odd;
+    IF problem IS NOT NULL THEN
+        RAISE WARNING E'LLM-1682: rows that are not kept as they are:\n%', problem;
     END IF;
 
     CREATE TEMP TABLE goods_before ON COMMIT DROP AS
@@ -112,19 +129,34 @@ BEGIN
         RAISE EXCEPTION E'LLM-1682: the goods are not the same after the move:\n%', problem;
     END IF;
 
+    CREATE TEMP TABLE travelers_before ON COMMIT DROP AS
+    SELECT actor_id, kind, qty, wear, pg_temp.spares_that_fit(qty, wear, spares) AS spares
+      FROM (SELECT v.actor_id::text AS actor_id, i.key AS kind, i.value::integer AS qty,
+                   GREATEST((v.plan->'garment_wear'->>i.key)::integer, 0) AS wear,
+                   ARRAY(SELECT s.w::integer FROM jsonb_array_elements_text(COALESCE(v.plan->'worn_spares'->i.key, '[]')) WITH ORDINALITY s(w, n) ORDER BY s.n) AS spares
+              FROM public.visitor v, jsonb_each_text(v.plan->'inventory') i) y
+     WHERE qty > 0;
+
     UPDATE public.visitor v
        SET plan = (v.plan - '{inventory,garment_wear,worn_spares}'::text[]) || COALESCE((
             SELECT jsonb_build_object('goods', jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
                        'kind', g.kind, 'qty', t.units, 'wear_left', t.wear_left, 'in_use', NULLIF(t.in_use, false))) ORDER BY g.kind, t.n))
-              FROM (SELECT kind, qty, wear, pg_temp.spares_that_fit(qty, wear, spares) AS spares
-                      FROM (SELECT i.key AS kind, i.value::integer AS qty,
-                                   GREATEST((v.plan->'garment_wear'->>i.key)::integer, 0) AS wear,
-                                   ARRAY(SELECT s.w::integer FROM jsonb_array_elements_text(COALESCE(v.plan->'worn_spares'->i.key, '[]')) WITH ORDINALITY s(w, n) ORDER BY s.n) AS spares
-                              FROM jsonb_each_text(v.plan->'inventory') i) y
-                     WHERE qty > 0) g,
-                   pg_temp.things_of(g.qty, g.wear, g.spares) t
+              FROM travelers_before g, pg_temp.things_of(g.qty, g.wear, g.spares) t
+             WHERE g.actor_id = v.actor_id
             HAVING count(*) > 0), '{}')
      WHERE v.plan ?| '{inventory,garment_wear,worn_spares}'::text[];
+
+    CREATE TEMP TABLE travelers_after ON COMMIT DROP AS
+    SELECT v.actor_id::text, g->>'kind' AS kind, sum((g->>'qty')::integer)::integer AS qty,
+           COALESCE(max((g->>'wear_left')::integer) FILTER (WHERE g ? 'in_use'), 0) AS wear,
+           COALESCE(array_agg((g->>'wear_left')::integer ORDER BY n) FILTER (WHERE g ? 'wear_left' AND NOT g ? 'in_use'), '{}') AS spares
+      FROM public.visitor v, jsonb_array_elements(v.plan->'goods') WITH ORDINALITY x(g, n)
+     GROUP BY 1, 2;
+    SELECT string_agg(d::text, E'\n') INTO problem FROM (
+        (TABLE travelers_before EXCEPT TABLE travelers_after) UNION ALL (TABLE travelers_after EXCEPT TABLE travelers_before)) d;
+    IF problem IS NOT NULL THEN
+        RAISE EXCEPTION E'LLM-1682: the goods of the travelers are not the same after the move:\n%', problem;
+    END IF;
 
     DROP TABLE public.actor_inventory;
     DROP TABLE public.actor_away_item;

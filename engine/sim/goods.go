@@ -605,15 +605,18 @@ func (g *Goods) Load(t Thing) { g.setRun(t.Kind, append(slices.Clone(g.run(t.Kin
 // number gives a number to each thing without one, after last and in the order of the list, and
 // returns the last number that is given out now. So the numbers of a kind go up in the order in
 // which its things came, and the next start finds that order again. given has all numbers of
-// this save: a thing with one that is in it already gets a new one too, and again says how many.
+// this save: a thing with one that is in it already gets a new one too, and so do those of its
+// kind that came after it. again says how many had the number of another thing.
 func (g *Goods) number(last ThingID, given map[ThingID]bool) (now ThingID, again int) {
 	list, own := g.packThings, false
 	for i := range list {
-		if id := list[i].ID; id == 0 || given[id] {
+		id := list[i].ID
+		behindNew := i > 0 && list[i-1].Kind == list[i].Kind && list[i-1].ID > id
+		if id == 0 || given[id] || behindNew {
 			if !own {
 				list, own = slices.Clone(list), true
 			}
-			if id != 0 {
+			if id != 0 && given[id] {
 				again++
 			}
 			last++
