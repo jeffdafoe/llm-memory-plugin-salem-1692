@@ -56,7 +56,27 @@ func TestFields_Integration(t *testing.T) {
 		t.Errorf("the fence around the corn is %+v", fence.Outline)
 	}
 
-	// Open ground for a field of 12 x 12 with each crop.
+	// Moses's wheat and carrots stand side by side and are in no field: they become one, behind
+	// one fence (LLM-1668).
+	old := sim.VillageObjectID(column(t, f, `SELECT o.id::text FROM village_object o JOIN asset a ON a.id = o.asset_id WHERE a.name = 'Wheat' ORDER BY o.id LIMIT 1`)[0])
+	made := send(sim.MakeField(old, send(sim.PlanMakeField(old)).(sim.MadeField).Key)).(sim.MadeField)
+	if len(made.Crops) != 2 || made.Crops[0].Plants != 52 || made.Crops[1].Plants != 82 {
+		t.Errorf("Moses's field has %+v", made.Crops)
+	}
+	// His crib stands with one corner on the line of that fence. The plan says so, and with the
+	// crib one tile to the west there is room.
+	look := send(sim.PlanFieldFence(made.FieldID, sim.AssetZigzagFence, "tester")).(*sim.FieldPlan)
+	if len(look.Problems) != 1 || look.Problems[0].Text != "On the line of the fence: Corn Crib." {
+		t.Errorf("around the wheat and the carrots: %+v", look.Problems)
+	}
+	crib := column(t, f, `SELECT o.id::text FROM village_object o JOIN asset a ON a.id = o.asset_id WHERE a.name = 'Corn Crib'`)[0]
+	at := w.Published().VillageObjects[sim.VillageObjectID(crib)].Pos
+	send(sim.MoveVillageObject(sim.VillageObjectID(crib), at.X-32, at.Y))
+	begun = time.Now()
+	around := send(sim.FenceField(made.FieldID, sim.AssetZigzagFence, "tester")).(*sim.FieldPlan)
+	t.Logf("fence around the wheat and the carrots: %+v, gate at %v, %d pieces, %v", around.Outline, around.Gate.Pos.Tile(), len(around.Fence), time.Since(begun))
+
+	// Open ground for a field of 12 x 12 with each crop, the first with a part of carrots in it.
 	var laid []*sim.FieldPlan
 	for _, crop := range []sim.ItemKind{"wheat", "carrots", "corn"} {
 		spec := sim.FieldSpec{Crop: crop, Farmer: moses, Fence: sim.AssetZigzagFence}
@@ -65,6 +85,9 @@ func TestFields_Integration(t *testing.T) {
 		for y := land.Y; y < land.Y+land.H-12; y += 6 {
 			for x := land.X; x < land.X+land.W-12; x += 6 {
 				spec.From, spec.To = sim.TilePos{X: x, Y: y}, sim.TilePos{X: x + 11, Y: y + 11}
+				if crop == "wheat" {
+					spec.Beds = []sim.FieldBed{{Crop: "carrots", From: sim.TilePos{X: x + 6, Y: y}, To: spec.To}}
+				}
 				begun := time.Now()
 				p := send(sim.PlanField(spec, "tester")).(*sim.FieldPlan)
 				if len(p.Problems) == 0 {
@@ -81,13 +104,13 @@ func TestFields_Integration(t *testing.T) {
 	was := w.Published()
 	restart()
 	snap := w.Published()
-	for _, p := range append(laid, fence) {
+	for _, p := range append(laid, fence, around) {
 		for _, part := range p.Parts() {
 			// As it stood last: a later field can have changed a piece that it shares.
 			o := was.VillageObjects[part.ID]
 			now := snap.VillageObjects[o.ID]
 			if now == nil || !now.HasTag("field:"+p.FieldID) || now.CurrentState != o.CurrentState || now.Pos != o.Pos || now.OwnerActorID != o.OwnerActorID || len(now.Refreshes) != len(o.Refreshes) {
-				t.Fatalf("after a restart a part of the %s is %+v, was %+v", p.Crop, now, o)
+				t.Fatalf("after a restart a part of the %v is %+v, was %+v", p.Crops, now, o)
 			}
 			if len(o.Refreshes) > 0 && (*now.Refreshes[0].AvailableQuantity != *o.Refreshes[0].AvailableQuantity || *now.Refreshes[0].RefreshPeriodHours != *o.Refreshes[0].RefreshPeriodHours) {
 				t.Errorf("after a restart a plant has the stock %+v, had %+v", now.Refreshes[0], o.Refreshes[0])
@@ -95,6 +118,11 @@ func TestFields_Integration(t *testing.T) {
 			if name := map[sim.AssetID]string{laid[0].Plants[0].AssetID: "Wheat", laid[1].Plants[0].AssetID: "Carrots"}[o.AssetID]; now.DisplayName != name {
 				t.Errorf("a part of the field is called %q, want %q", now.DisplayName, name)
 			}
+		}
+	}
+	for _, id := range made.Plants {
+		if o := snap.VillageObjects[id]; !o.HasTag("field:"+made.FieldID) || o.LoiterOffsetY == nil || *o.LoiterOffsetY != 1 || o.OwnerActorID != moses {
+			t.Fatalf("after a restart an old plant is %+v", o)
 		}
 	}
 	if warnings := sim.ConfigWarnings(snap.VillageObjects); len(warnings) > 0 {
@@ -105,6 +133,7 @@ func TestFields_Integration(t *testing.T) {
 		send(sim.RemoveField(p.FieldID))
 	}
 	send(sim.RemoveFieldFence(corn))
+	send(sim.RemoveFieldFence(made.FieldID))
 	restart()
 	if after := column(t, f, `SELECT id::text FROM village_object ORDER BY id`); len(after) != len(before) {
 		t.Errorf("%d objects are left, there were %d", len(after), len(before))

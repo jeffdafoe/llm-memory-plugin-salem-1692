@@ -14,11 +14,12 @@ import (
 // village's admins:
 //
 //	GET  .../field/options — the crops, who harvests each, and the fences.
-//	POST .../field/lay     — a new field on a rectangle of tiles.
+//	POST .../field/lay     — a new field on a rectangle of tiles, with one crop or several.
+//	POST .../field/make    — one field of plants that stand together and are in none.
 //	POST .../field/fence   — a fence with a gate around a field that stands.
 //	POST .../field/delete  — remove a field, or only its fence.
 //
-// With dry_run the three change nothing and answer what would happen. The preview in the
+// With dry_run the four change nothing and answer what would happen. The preview in the
 // editor draws that answer, and knows none of the rules itself.
 //
 // THE GROUND COMES SECOND. The earth under the plants is land, and land is stored apart from
@@ -52,12 +53,27 @@ type fieldProblemDTO struct {
 	Tiles []tileDTO `json:"tiles"` // where it is; empty when it is no one place
 }
 
+type plantedCropDTO struct {
+	Crop   string `json:"crop"`
+	Name   string `json:"name"`
+	Plants int    `json:"plants"`
+}
+
+func plantedCropsToWire(crops []sim.PlantedCrop) []plantedCropDTO {
+	out := []plantedCropDTO{}
+	for _, c := range crops {
+		out = append(out, plantedCropDTO{Crop: string(c.Crop), Name: c.Name, Plants: c.Plants})
+	}
+	return out
+}
+
 // fieldPlanDTO is the answer of lay and fence.
 type fieldPlanDTO struct {
 	DryRun   bool              `json:"dry_run"`
 	FieldID  string            `json:"field_id"` // in a dry run of lay it is nobody's yet
 	Outline  areaDTO           `json:"outline"`
 	Plants   int               `json:"plants"`
+	Crops    []plantedCropDTO  `json:"crops"` // how many of those are of which crop
 	Parts    []fieldPartDTO    `json:"parts"`
 	Earth    []tileDTO         `json:"earth"`
 	Problems []fieldProblemDTO `json:"problems"` // with one of them it is not laid
@@ -67,7 +83,7 @@ type fieldPlanDTO struct {
 }
 
 func fieldPlanToWire(p *sim.FieldPlan, dryRun bool) fieldPlanDTO {
-	out := fieldPlanDTO{DryRun: dryRun, FieldID: p.FieldID, Outline: areaToWire(p.Outline), Plants: len(p.Plants),
+	out := fieldPlanDTO{DryRun: dryRun, FieldID: p.FieldID, Outline: areaToWire(p.Outline), Plants: len(p.Plants), Crops: plantedCropsToWire(p.Crops),
 		Parts: []fieldPartDTO{}, Earth: []tileDTO{}, Problems: fieldProblemsToWire(p), Warnings: append([]string{}, p.Warnings...)}
 	add := func(kind string, objects ...*sim.VillageObject) {
 		for _, o := range objects {
@@ -143,11 +159,28 @@ type fieldLayRequest struct {
 	Crop   string `json:"crop"`
 	Farmer string `json:"farmer"`
 	Fence  string `json:"fence"` // the asset; "" for no fence
-	X1     *int   `json:"x1"`
-	Y1     *int   `json:"y1"`
-	X2     *int   `json:"x2"`
-	Y2     *int   `json:"y2"`
-	DryRun bool   `json:"dry_run"`
+	fieldCornersRequest
+	Beds   []fieldBedRequest `json:"beds"` // the parts with another crop; may be missing
+	DryRun bool              `json:"dry_run"`
+}
+
+type fieldCornersRequest struct {
+	X1 *int `json:"x1"`
+	Y1 *int `json:"y1"`
+	X2 *int `json:"x2"`
+	Y2 *int `json:"y2"`
+}
+
+type fieldBedRequest struct {
+	Crop string `json:"crop"`
+	fieldCornersRequest
+}
+
+func (c fieldCornersRequest) tiles() (from, to sim.TilePos, ok bool) {
+	if c.X1 == nil || c.Y1 == nil || c.X2 == nil || c.Y2 == nil {
+		return from, to, false
+	}
+	return sim.TilePos{X: *c.X1, Y: *c.Y1}, sim.TilePos{X: *c.X2, Y: *c.Y2}, true
 }
 
 func (s *Server) handleFieldLay(w http.ResponseWriter, r *http.Request) {
@@ -156,19 +189,26 @@ func (s *Server) handleFieldLay(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if req.X1 == nil || req.Y1 == nil || req.X2 == nil || req.Y2 == nil {
+	spec := sim.FieldSpec{Crop: sim.ItemKind(req.Crop), Farmer: sim.ActorID(req.Farmer), Fence: sim.AssetID(req.Fence)}
+	spec.From, spec.To, ok = req.tiles()
+	for _, one := range req.Beds {
+		bed := sim.FieldBed{Crop: sim.ItemKind(one.Crop)}
+		var all bool
+		bed.From, bed.To, all = one.tiles()
+		ok = ok && all
+		spec.Beds = append(spec.Beds, bed)
+	}
+	if !ok {
 		writeError(w, http.StatusBadRequest, "x1, y1, x2 and y2 are required: two corners, in tiles")
 		return
 	}
-	spec := sim.FieldSpec{Crop: sim.ItemKind(req.Crop), Farmer: sim.ActorID(req.Farmer), Fence: sim.AssetID(req.Fence),
-		From: sim.TilePos{X: *req.X1, Y: *req.Y1}, To: sim.TilePos{X: *req.X2, Y: *req.Y2}}
 	if req.DryRun {
 		if p, ok := s.fieldStep(w, r, user, sim.PlanField(spec, user)); ok {
 			writeJSON(w, fieldPlanToWire(p.(*sim.FieldPlan), true))
 		}
 		return
 	}
-	log.Printf("admin AUDIT: admin=%q action=\"field.lay\" crop=%q farmer=%q fence=%q from=%v to=%v", user, req.Crop, req.Farmer, req.Fence, spec.From, spec.To)
+	log.Printf("admin AUDIT: admin=%q action=\"field.lay\" crop=%q farmer=%q fence=%q from=%v to=%v beds=%v", user, req.Crop, req.Farmer, req.Fence, spec.From, spec.To, spec.Beds)
 	// From here to the end nobody else changes the land.
 	s.terrainEditMu.Lock()
 	defer s.terrainEditMu.Unlock()
@@ -180,6 +220,37 @@ func (s *Server) handleFieldLay(w http.ResponseWriter, r *http.Request) {
 	out := fieldPlanToWire(p, false)
 	out.Ground = s.paintEarth(r, user, p.Earth)
 	writeJSON(w, out)
+}
+
+type fieldMakeRequest struct {
+	ObjectID string `json:"object_id"` // one of the plants
+	Key      string `json:"key"`       // of the answer to the dry run; needed without dry_run
+	DryRun   bool   `json:"dry_run"`
+}
+
+type fieldMakeResponse struct {
+	DryRun  bool             `json:"dry_run"`
+	FieldID string           `json:"field_id"` // "" in a dry run
+	Plants  int              `json:"plants"`
+	Crops   []plantedCropDTO `json:"crops"`
+	Key     string           `json:"key"` // stands for exactly these plants
+}
+
+func (s *Server) handleFieldMake(w http.ResponseWriter, r *http.Request) {
+	var req fieldMakeRequest
+	user, ok := s.adminNPCRequest(w, r, &req)
+	if !ok {
+		return
+	}
+	step := sim.PlanMakeField(sim.VillageObjectID(req.ObjectID))
+	if !req.DryRun {
+		log.Printf("admin AUDIT: admin=%q action=\"field.make\" object=%q", user, req.ObjectID)
+		step = sim.MakeField(sim.VillageObjectID(req.ObjectID), req.Key)
+	}
+	if res, ok := s.fieldStep(w, r, user, step); ok {
+		made := res.(sim.MadeField)
+		writeJSON(w, fieldMakeResponse{DryRun: req.DryRun, FieldID: made.FieldID, Plants: len(made.Plants), Crops: plantedCropsToWire(made.Crops), Key: made.Key})
+	}
 }
 
 type fieldFenceRequest struct {
@@ -263,9 +334,13 @@ func (s *Server) fieldStep(w http.ResponseWriter, r *http.Request, user string, 
 		writeCoded(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "refused", "problems": fieldProblemsToWire(refused.Plan)})
 	case errors.Is(err, sim.ErrFieldFarmer):
 		writeCoded(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "farmer"})
+	case errors.Is(err, sim.ErrFieldChanged):
+		writeCoded(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "changed"})
+	case errors.Is(err, sim.ErrNoLoosePlant):
+		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, sim.ErrFieldNotFound), errors.Is(err, sim.ErrFenceRunNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, sim.ErrFieldCrop), errors.Is(err, sim.ErrUnknownAsset), errors.Is(err, sim.ErrFenceAssetUnsupported):
+	case errors.Is(err, sim.ErrFieldCrop), errors.Is(err, sim.ErrFieldBeds), errors.Is(err, sim.ErrUnknownAsset), errors.Is(err, sim.ErrFenceAssetUnsupported):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, sim.ErrVillageObjectIsStructure):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())

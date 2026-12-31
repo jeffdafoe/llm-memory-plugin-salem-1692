@@ -7,8 +7,12 @@ extends VBoxContainer
 ## with dry_run, and the answer is drawn on the ground (field_outline.gd). Nothing here knows
 ## how a field is laid.
 ##
+## A field can have several crops. The first one fills the outline. A part with another one (a
+## bed, LLM-1668) is a smaller rectangle: press "+ Carrots" and draw it inside.
+##
 ## Every part of a field has the tag field:<id>. With one of them selected the panel shows
-## parts_box: remove the field, put a fence around it, or remove only the fence.
+## parts_box: remove the field, put a fence around it, or remove only the fence. With a plant
+## that is in no field it offers to make one of it and of those that stand with it.
 
 ## A form is open, or closed again. The editor is in its FIELD mode meanwhile.
 signal opened(open: bool)
@@ -38,25 +42,31 @@ var _busy := false          # the engine is changing something
 var _asked := 0             # counts the looks; the answer to an older one is no longer wanted
 var _options := {}          # the engine's, from the last time the form was opened
 var _crop := ""
+var _beds: Array = []       # the parts with another crop: {"crop", "rect"} in tiles, as they were drawn
+var _bed_crop := ""         # of the part that is drawn next, "" for none
 var _farmer := ""
 var _fence := NO_FENCE
 var _fence_chosen := false  # until then the engine's first fence is taken
 var _field_id := ""         # of the field that gets a fence
 var _laid_id := ""          # of the field that was laid last, to take it back
 var _selected_id := ""      # of the field that the selected thing belongs to
+var _selected_plant := ""   # the selected thing, when it is a plant in no field
 var _remove_fence_only := false
 var _remove_id := ""
 var _questions := 0         # counts the questions about a removal, as _asked does the looks
 
 var ground: FieldOutline = null
 var _pull := Vector2i.ZERO  # the handle that is dragged
-var _drag := ""             # "", "draw", "pull" or "move"
+var _drag := ""             # "", "draw", "pull", "move" or "bed"
 var _from := Vector2i.ZERO  # where the drag began
 var _before := Rect2i()     # the outline from before the drag
+var _beds_before: Array = []
 
 var _title: Label = null
 var _choices: VBoxContainer = null   # crop and farmer
 var _crop_row: HBoxContainer = null
+var _bed_row: HBoxContainer = null   # a button for each other crop
+var _bed_list: VBoxContainer = null  # and one for each part that is drawn, to take it out
 var _farmer_box: OptionButton = null
 var _farmer_note: Label = null
 var _fence_row: VBoxContainer = null
@@ -70,6 +80,8 @@ var _confirm: ConfirmBox = null
 
 ## Shown by the panel with a selected thing.
 var parts_box: VBoxContainer = null
+var _parts_title: Label = null
+var _make: Button = null
 var _add_fence: Button = null
 var _drop_fence: Button = null
 var _drop_field: Button = null
@@ -94,6 +106,12 @@ func _ready() -> void:
     _crop_row = HBoxContainer.new()
     _crop_row.add_theme_constant_override("separation", 4)
     _choices.add_child(_crop_row)
+    _header(_choices, "A PART WITH ANOTHER CROP")
+    _bed_row = HBoxContainer.new()
+    _bed_row.add_theme_constant_override("separation", 4)
+    _choices.add_child(_bed_row)
+    _bed_list = _box(_choices)
+    _bed_list.add_theme_constant_override("separation", 4)
     _header(_choices, "FARMER")
     _farmer_box = OptionButton.new()
     _farmer_box.add_theme_font_override("font", panel._font)
@@ -119,7 +137,8 @@ func _ready() -> void:
     _close = _button(self, "Close", close)
 
     parts_box = _box(null)
-    _header(parts_box, "PART OF A FIELD")
+    _parts_title = _header(parts_box, "")
+    _make = _button(parts_box, "Make a field of these plants…", ask_to_make)
     _add_fence = _button(parts_box, "Put a fence around it…", func() -> void: open_fence(_selected_id))
     _drop_fence = _button(parts_box, "Remove only its fence…", func() -> void: ask_to_remove(_selected_id, true))
     _drop_field = _button(parts_box, "Remove the whole field…", func() -> void: ask_to_remove(_selected_id, false))
@@ -198,11 +217,14 @@ func _open(form: String, field_id: String) -> void:
     _field_id = field_id
     _laid_id = ""
     _drag = ""
+    _beds = []
+    _bed_crop = ""
     if ground == null:
         ground = FieldOutline.new()
         world.add_child(ground)
     ground.visible = true
     ground.outline = Rect2i()
+    _show_beds()
     ground.handles = form == "lay"
     ground.clear_plan()
     _title.text = "LAY A FIELD" if form == "lay" else "A FENCE AROUND THE FIELD"
@@ -235,6 +257,7 @@ func close() -> void:
     _forget_removal()
     _timer.stop()
     _drag = ""
+    _bed_crop = ""
     if ground != null:
         ground.visible = false
         ground.clear_plan()
@@ -248,7 +271,7 @@ func _invite() -> void:
     _say("Draw the outline on the ground: press, pull and let go.")
 
 func _clear_choices() -> void:
-    for row in [_crop_row, _fence_row]:
+    for row in [_crop_row, _bed_row, _bed_list, _fence_row]:
         for child in row.get_children():
             row.remove_child(child)
             child.queue_free()
@@ -264,9 +287,13 @@ func _show_choices() -> void:
         var crop := str(one["crop"])
         var button := _button(_crop_row, str(one["name"]), func() -> void:
             _crop = crop
+            _drop_beds_of(crop)
+            _bed_crop = ""
+            _show_beds()
             _show_choices()
             _look_soon())
         panel._set_tool_active(button, crop == _crop)
+    _show_bed_choices(crops)
     _show_farmers(crops)
     var fences: Array = _options.get("fences", []).duplicate()
     if not _fence_chosen or _form == "fence" and _fence == NO_FENCE:
@@ -278,20 +305,100 @@ func _show_choices() -> void:
         var button := _button(_fence_row, str(one["name"]), func() -> void:
             _fence = fence
             _fence_chosen = true
+            _show_beds() # without a fence they go up to the outline
             _show_choices()
             _look_soon())
         panel._set_tool_active(button, fence == _fence)
     _show_buttons()
 
-## Only who harvests the crop already can have a field of it.
+## The buttons for the parts with another crop, and for each part that is drawn one to take it
+## out again.
+func _show_bed_choices(crops: Array) -> void:
+    for one in crops:
+        var crop := str(one["crop"])
+        if crop == _crop:
+            continue
+        var button := _button(_bed_row, "+ " + str(one["name"]), func() -> void: _begin_bed("" if _bed_crop == crop else crop))
+        panel._set_tool_active(button, crop == _bed_crop)
+    for i in _beds.size():
+        var size := _inside(_beds[i]["rect"]).size
+        var button := _button(_bed_list, "Take out: %s, %d x %d" % [_crop_name(_beds[i]["crop"]).to_lower(), size.x, size.y], func() -> void:
+            _beds.remove_at(i)
+            _beds_changed())
+        button.disabled = _busy
+
+func _crop_name(crop: String) -> String:
+    for one in _options.get("crops", []):
+        if str(one["crop"]) == crop:
+            return str(one["name"])
+    return crop
+
+## A part with the crop of all the field is none any more. One that lies over an earlier part
+## stays, or that one would come out from under it.
+func _drop_beds_of(crop: String) -> void:
+    var kept: Array = []
+    for bed in _beds:
+        if bed["crop"] != crop or kept.any(func(one): return one["rect"].intersects(bed["rect"])):
+            kept.append(bed)
+    _beds = kept
+
+## The next press on the ground begins a part with this crop. "" is none after all.
+func _begin_bed(crop: String) -> void:
+    if _busy or crop != "" and not ground.has_outline():
+        return
+    _bed_crop = crop
+    _show_choices()
+    _look_soon(0.01)
+
+func _beds_changed() -> void:
+    _show_beds()
+    _show_choices()
+    _look_soon()
+
+## What of a part lies on the ground that is planted: inside of the fence. No size is nothing.
+func _inside(rect: Rect2i) -> Rect2i:
+    var planted := ground.outline.grow(-1) if _fence != NO_FENCE else ground.outline
+    if planted.size.x <= 0 or planted.size.y <= 0:
+        return Rect2i()
+    return planted.intersection(rect)
+
+func _show_beds() -> void:
+    var shown: Array[Rect2i] = []
+    if _form == "lay":
+        for bed in _beds:
+            var rect := _inside(bed["rect"])
+            if rect.has_area():
+                shown.append(rect)
+    ground.beds = shown
+
+## The crops of the field: its own, and that of each part that has a tile left. The engine does not
+## count a part that is outside or that later ones cover.
+func _crops_here() -> Array:
+    var crops: Array = [_crop]
+    for i in _beds.size():
+        var rect := _inside(_beds[i]["rect"])
+        var later := _beds.slice(i + 1).map(func(bed): return bed["rect"])
+        for n in rect.get_area():
+            var tile := rect.position + Vector2i(n % rect.size.x, n / rect.size.x)
+            if not later.any(func(other: Rect2i): return other.has_point(tile)):
+                crops.append(_beds[i]["crop"])
+                break
+    return crops
+
+## Only who harvests all of the crops already can have the field.
 func _show_farmers(crops: Array) -> void:
     _farmer_box.clear()
     var farmers: Array = []
-    var crop_name := ""
+    var names := PackedStringArray()
+    var first := true
+    var here := _crops_here()
     for one in crops:
-        if str(one["crop"]) == _crop:
-            farmers = one["farmers"]
-            crop_name = str(one["name"]).to_lower()
+        if str(one["crop"]) not in here:
+            continue
+        names.append(str(one["name"]).to_lower())
+        var ids: Array = one["farmers"].map(func(farmer): return farmer["id"])
+        farmers = one["farmers"] if first else farmers.filter(func(farmer): return farmer["id"] in ids)
+        first = false
     var chosen := 0
     for i in farmers.size():
         _farmer_box.add_item(str(farmers[i]["name"]))
@@ -303,7 +410,7 @@ func _show_farmers(crops: Array) -> void:
         _farmer_box.selected = chosen
     _farmer_box.visible = not farmers.is_empty()
     _farmer_note.visible = farmers.is_empty()
-    _farmer_note.text = "Nobody in the village harvests %s." % crop_name
+    _farmer_note.text = "Nobody in the village harvests %s." % _and(names)
 
 func _show_buttons(ready := false) -> void:
     _go.text = "Lay the field" if _form == "lay" else "Put up the fence"
@@ -312,7 +419,9 @@ func _show_buttons(ready := false) -> void:
     _undo.visible = _laid_id != ""
     _undo.disabled = _busy
     _farmer_box.disabled = _busy
-    for row in [_crop_row, _fence_row]:
+    for button in _bed_row.get_children():
+        button.disabled = _busy or ground == null or not ground.has_outline()
+    for row in [_crop_row, _bed_list, _fence_row]:
         for choice in row.get_children():
             choice.disabled = _busy
 
@@ -325,7 +434,12 @@ func press(at: Vector2) -> bool:
         return false
     var tile := VillageApi.world_to_tile(at)
     _before = ground.outline
+    _beds_before = _beds.duplicate()
     _from = tile
+    if _bed_crop != "" and ground.has_outline():
+        _drag = "bed"
+        _draw_bed(tile)
+        return true
     _pull = ground.handle_at(at)
     if _pull != Vector2i.ZERO:
         _drag = "pull"
@@ -333,6 +447,7 @@ func press(at: Vector2) -> bool:
         _drag = "move"
     else:
         _drag = "draw"
+        _beds = []
         _set_outline(Rect2i(tile, Vector2i.ONE))
     return true
 
@@ -345,7 +460,10 @@ func drag_to(at: Vector2) -> void:
         "draw":
             _set_outline(_between(_from, tile))
         "move":
+            _beds = _beds_before.map(func(bed): return {"crop": bed["crop"], "rect": Rect2i(bed["rect"].position + tile - _from, bed["rect"].size)})
             _set_outline(Rect2i(_before.position + tile - _from, _before.size))
+        "bed":
+            _draw_bed(tile)
         "pull":
             # The side under the hand follows it. Pulled past the other side it turns over.
             var a := _before.position
@@ -361,13 +479,30 @@ func drag_to(at: Vector2) -> void:
             _set_outline(_between(a, b))
 
 func release() -> void:
+    # What was drawn beside the field is no part, and what a smaller outline leaves out is none
+    # any more. After a miss the next press can still draw it.
+    _beds = _beds.filter(func(bed): return _inside(bed["rect"]).has_area())
+    if _drag == "bed" and _beds.size() > _beds_before.size():
+        _bed_crop = ""
     _drag = ""
+    _show_beds()
+    if _form == "lay" and not _options.is_empty():
+        _show_choices()
     _look_soon(0.01)
+
+func _draw_bed(tile: Vector2i) -> void:
+    _beds = _beds_before + [{"crop": _bed_crop, "rect": _between(_from, tile)}]
+    _show_beds()
+    _look_soon()
 
 ## Escape or the right button during a drag: as it was before.
 func cancel_drag() -> void:
+    if _drag == "bed":
+        _bed_crop = ""
     _drag = ""
+    _beds = _beds_before
     _set_outline(_before)
+    _beds_changed()
 
 func _between(a: Vector2i, b: Vector2i) -> Rect2i:
     var first := Vector2i(mini(a.x, b.x), mini(a.y, b.y))
@@ -377,6 +512,7 @@ func _set_outline(outline: Rect2i) -> void:
     if outline == ground.outline:
         return
     ground.outline = outline
+    _show_beds()
     _laid_id = ""
     if outline.size.x <= 0:
         _new_question()
@@ -399,8 +535,12 @@ func _look_soon(delay := LOOK_DELAY) -> void:
     if _form == "lay" and not ground.has_outline():
         return
     if _form == "lay":
-        _say("%d x %d tiles" % [ground.outline.size.x, ground.outline.size.y])
+        _say(_drawn())
     _timer.start(delay)
+
+func _drawn() -> String:
+    var words := "%d x %d tiles" % [ground.outline.size.x, ground.outline.size.y]
+    return words if _bed_crop == "" else words + ". Now draw the part for %s inside of it." % _crop_name(_bed_crop).to_lower()
 
 ## What would be laid. It changes nothing.
 func _look() -> void:
@@ -422,8 +562,13 @@ func _question(dry: bool) -> Array:
         return ["fence", {"field_id": _field_id, "fence": _fence, "dry_run": dry}]
     var a := ground.outline.position
     var b := ground.outline.end - Vector2i.ONE
-    return ["lay", {"crop": _crop, "farmer": _farmer, "fence": _fence,
-        "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y, "dry_run": dry}]
+    var question := {"crop": _crop, "farmer": _farmer, "fence": _fence,
+        "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y, "dry_run": dry}
+    if not _beds.is_empty():
+        question["beds"] = _beds.map(func(bed):
+            var rect: Rect2i = bed["rect"]
+            return {"crop": bed["crop"], "x1": rect.position.x, "y1": rect.position.y, "x2": rect.end.x - 1, "y2": rect.end.y - 1})
+    return ["lay", question]
 
 func _show_plan(plan: Dictionary) -> void:
     var problems: Array = plan.get("problems", [])
@@ -447,12 +592,14 @@ func _bad_tiles(problems: Array) -> Array:
         bad.append_array(_tiles(one.get("tiles", [])))
     return bad
 
-## "14 x 12 tiles, 45 plants. The gate is at the top. A crib comes with it."
+## "14 x 12 tiles, 45 plants: 30 wheat and 15 carrots. The gate is at the top. A crib comes with it."
 func _in_words(plan: Dictionary) -> String:
     var o: Dictionary = plan["outline"]
     var words := "%d x %d tiles" % [int(o["w"]), int(o["h"])]
     if _form == "lay":
         words += ", %d plants" % int(plan.get("plants", 0))
+        if plan.get("crops", []).size() > 1:
+            words += ": " + _crops_in_words(plan["crops"])
     words += "."
     for part in plan.get("parts", []):
         if part["kind"] == "gate":
@@ -460,7 +607,21 @@ func _in_words(plan: Dictionary) -> String:
             words += " The gate is at the %s." % ("top" if float(part["y"]) < middle else "bottom")
         elif part["kind"] == "crib":
             words += " A crib comes with it."
+    if _bed_crop != "":
+        words += " Now draw the part for %s inside of it." % _crop_name(_bed_crop).to_lower()
     return words
+
+## "30 wheat, 15 carrots and 9 corn"
+func _crops_in_words(crops: Array) -> String:
+    var words := PackedStringArray()
+    for one in crops:
+        words.append("%d %s" % [int(one["plants"]), str(one["name"]).to_lower()])
+    return _and(words)
+
+func _and(words: PackedStringArray) -> String:
+    if words.size() < 2:
+        return "".join(words)
+    return ", ".join(words.slice(0, -1)) + " and " + words[-1]
 
 func _problem_words(problems: Array) -> String:
     var words := PackedStringArray()
@@ -509,6 +670,9 @@ func _change() -> void:
     var plan: Dictionary = answer["body"]
     ground.clear_plan()
     ground.outline = Rect2i()
+    _beds = []
+    _bed_crop = ""
+    _show_beds()
     if _form == "fence":
         _say("The fence stands.")
         _show_buttons()
@@ -518,7 +682,7 @@ func _change() -> void:
     if str(plan.get("ground", "")) != "":
         warnings.append("The ground under it is as it was (%s). Paint it with the Dirt brush." % plan["ground"])
     _say("The field is laid, with %d plants. Draw the next one, or close." % int(plan["plants"]), "\n".join(warnings))
-    _show_buttons()
+    _show_choices()
 
 ## Said in the form, or over the village when the form has been left.
 func _tell(text: String, warning: String) -> void:
@@ -546,19 +710,62 @@ static func fields_of(tags) -> Array:
     return ids
 
 ## The panel has something else selected, or nothing.
-func show_selected(tags) -> void:
+func show_selected(tags, object_id := "", asset_id := "") -> void:
     var ids := fields_of(tags)
     var id: String = ids[0] if ids.size() == 1 else ""
-    if id != _selected_id:
+    var plant := object_id if ids.is_empty() and _may_be_in_a_field(asset_id) else ""
+    if id != _selected_id or plant != _selected_plant:
         _forget_removal()
     _selected_id = id
-    parts_box.visible = not ids.is_empty()
+    _selected_plant = plant
+    parts_box.visible = not ids.is_empty() or plant != ""
+    _parts_title.text = "PART OF A FIELD" if plant == "" else "A PLANT IN NO FIELD"
+    _make.visible = plant != ""
     # Between two fields it is not clear which one is meant.
     var fenced := id != "" and has_fence(id)
     _add_fence.visible = id != "" and not fenced
     _drop_fence.visible = fenced
     _drop_field.visible = id != ""
     _shared_note.visible = ids.size() > 1
+
+## Wheat, carrots and corn, and not the trees of the orchard: the engine says so in the catalog.
+func _may_be_in_a_field(asset_id: String) -> bool:
+    return str(Catalog.assets.get(asset_id, {}).get("field_crop", "")) != ""
+
+## Say which plants would be one field with the selected one, and ask.
+func ask_to_make() -> void:
+    if _selected_plant == "" or _busy:
+        return
+    _forget_removal()
+    var mine := _questions
+    var plant := _selected_plant
+    var answer := await _send(HTTPClient.METHOD_POST, "make", {"object_id": plant, "dry_run": true})
+    if mine != _questions:
+        return
+    if not answer["ok"]:
+        _refuse_to_make(answer)
+        return
+    var body: Dictionary = answer["body"]
+    _confirm.ask("Make one field of all that stands here together: %s?\nThe plants stay as they are. The field can then get a fence." % _crops_in_words(body.get("crops", [])),
+        "Make a field", _make_field.bind(plant, str(body.get("key", ""))), "Not now")
+
+func _make_field(plant: String, key: String) -> void:
+    if _busy:
+        return
+    _set_busy(true)
+    var answer := await _send(HTTPClient.METHOD_POST, "make", {"object_id": plant, "key": key, "dry_run": false})
+    _set_busy(false)
+    if answer["body"].get("code", "") == "changed" and plant == _selected_plant:
+        ask_to_make() # a plant has come or gone since the question
+        return
+    if not answer["ok"]:
+        _refuse_to_make(answer)
+        return
+    Toast.notice("It is a field now, with %d plants." % int(answer["body"].get("plants", 0)))
+
+func _refuse_to_make(answer: Dictionary) -> void:
+    var problems: Array = answer["body"].get("problems", [])
+    Toast.warning(_problem_words(problems) if not problems.is_empty() else _refusal(answer))
 
 ## Nobody is asked any more if the field shall go: something else is selected, or the form is
 ## closed.

@@ -8,6 +8,7 @@ const TILE := 32
 const PARTS_ALPHA := 0.8
 const COLOR_LINE := Color(0.96, 0.88, 0.62)
 const COLOR_BAD := Color(0.93, 0.35, 0.27)
+const COLOR_BED := Color(0.62, 0.86, 0.95)
 const COLOR_EARTH := Color(0.45, 0.31, 0.18, 0.45)
 ## Sizes on the screen, whatever the zoom is.
 const LINE := 2.0
@@ -18,6 +19,11 @@ const HIT := 14.0
 var outline := Rect2i():
     set(value):
         outline = value
+        queue_redraw()
+## The parts with another crop, as far as they are inside (LLM-1668).
+var beds: Array[Rect2i] = []:
+    set(value):
+        beds = value
         queue_redraw()
 ## With handles to drag. The fence around a field that stands has none.
 var handles := true
@@ -132,6 +138,8 @@ func _draw() -> void:
     var px := 1.0 / maxf(_scale(), 0.01)
     var color := COLOR_BAD if not _bad.is_empty() else COLOR_LINE
     draw_rect(area(), color, false, LINE * px)
+    for bed in beds:
+        draw_rect(Rect2(bed.position * TILE, bed.size * TILE), COLOR_BED, false, LINE * px)
     if not handles:
         return
     var places := handle_places()

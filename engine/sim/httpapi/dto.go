@@ -435,6 +435,7 @@ type AssetDTO struct {
 	Name              string          `json:"name"`
 	Category          string          `json:"category"`                 // tree | nature | structure | prop
 	CategoryGroup     string          `json:"category_group,omitempty"` // the editor's heading over category, such as scenes; absent for none
+	FieldCrop         string          `json:"field_crop,omitempty"`     // of which crop it is a plant that a field can be made of (LLM-1668); absent for none
 	DefaultState      string          `json:"default_state"`
 	AnchorX           float64         `json:"anchor_x"`
 	AnchorY           float64         `json:"anchor_y"`

@@ -7,6 +7,7 @@ const TEXT_WIDTH := 400.0
 
 var _label: Label = null
 var _yes: Button = null
+var _no: Button = null
 ## What the first button does.
 var _act := Callable()
 
@@ -23,14 +24,17 @@ func _build_contents() -> void:
     var row := _button_row()
     _yes = _button(_on_yes, "", true)
     row.add_child(_yes)
-    row.add_child(_button(close, "Keep it"))
+    _no = _button(close)
+    row.add_child(_no)
     _column.add_child(row)
 
 
 ## act is called when the player presses the button with these words.
-func ask(question: String, yes: String, act: Callable) -> void:
+## no is what the other one says, when nothing is to be kept.
+func ask(question: String, yes: String, act: Callable, no := "Keep it") -> void:
     _label.text = question
     _yes.text = yes
+    _no.text = no
     _act = act
     _come_up()
 

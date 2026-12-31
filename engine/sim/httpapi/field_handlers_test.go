@@ -135,17 +135,71 @@ func TestAdminField_Refused(t *testing.T) {
 	}
 
 	inWorld(t, srv.world, func(w *sim.World) { w.Actors["the-owner"].IsAdmin = false })
-	for _, path := range []string{"/lay", "/fence", "/delete"} {
+	for _, path := range []string{"/lay", "/make", "/fence", "/delete"} {
 		post(path, layBody(30, false), http.StatusForbidden)
 	}
 	if rec := req(t, srv.Handler(), fieldRoute+"/options", "tok"); rec.Code != http.StatusForbidden {
 		t.Errorf("the options for no admin: %d", rec.Code)
 	}
-	for _, path := range []string{"/lay", "/fence", "/delete"} {
+	for _, path := range []string{"/lay", "/make", "/fence", "/delete"} {
 		if rec := postReq(t, srv.Handler(), fieldRoute+path, "", layBody(30, false)); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s without a login: %d", path, rec.Code)
 		}
 	}
+}
+
+// Several crops in one field, and one field made of plants that stand already (LLM-1668).
+func TestAdminField_SeveralCrops(t *testing.T) {
+	srv, _, post := fieldServer(t)
+	inWorld(t, srv.world, func(w *sim.World) {
+		carrots := *w.Assets[wheatAsset]
+		carrots.ID, carrots.Name = "019e5f00-c401-7a10-9e00-000000000603", "Carrots"
+		stock, hours := 3, 168
+		carrots.RefreshDefaults = []*sim.ObjectRefresh{{GatherItem: "carrots", AvailableQuantity: &stock, MaxQuantity: &stock, RefreshMode: sim.RefreshModePeriodic, RefreshPeriodHours: &hours}}
+		w.Assets[carrots.ID] = &carrots
+	})
+	beds := func(x2 string) string {
+		return strings.Replace(layBody(10, false), `"dry_run"`, `"beds":[{"crop":"carrots","x1":11,"y1":11`+x2+`,"y2":20}],"dry_run"`, 1)
+	}
+	if out := post("/lay", beds(`,"x2":14`), http.StatusConflict); out["code"] != "farmer" {
+		t.Errorf("Hannah harvests no carrots: %v", out)
+	}
+	inWorld(t, srv.world, func(w *sim.World) {
+		policy := w.Actors["hannah"].RestockPolicy
+		policy.Restock = append(policy.Restock, sim.RestockEntry{Item: "carrots", Source: sim.RestockSourceForage, Max: 30})
+	})
+	post("/lay", beds(``), http.StatusBadRequest) // a corner is missing
+	out := post("/lay", beds(`,"x2":14`), http.StatusOK)
+	crops, _ := out["crops"].([]any)
+	if len(crops) != 2 || crops[0].(map[string]any)["crop"] != "wheat" || crops[1].(map[string]any)["name"] != "Carrots" ||
+		crops[0].(map[string]any)["plants"].(float64)+crops[1].(map[string]any)["plants"].(float64) != out["plants"] {
+		t.Errorf("the crops are %v of %v plants", crops, out["plants"])
+	}
+
+	// The same plants again, as if somebody had placed them by hand.
+	post("/delete", fmt.Sprintf(`{"field_id":%q,"only_fence":true}`, out["field_id"]), http.StatusOK)
+	var plant sim.VillageObjectID
+	inWorld(t, srv.world, func(w *sim.World) {
+		for id, o := range w.VillageObjects {
+			o.Tags, plant = nil, id
+		}
+	})
+	body := fmt.Sprintf(`{"object_id":%q,"dry_run":`, plant)
+	look := post("/make", body+`true}`, http.StatusOK)
+	if look["plants"] != out["plants"] || look["field_id"] != "" || fmt.Sprint(look["crops"]) != fmt.Sprint(out["crops"]) {
+		t.Errorf("it would be %v", look)
+	}
+	if out := post("/make", body+`false,"key":"another"}`, http.StatusConflict); out["code"] != "changed" {
+		t.Errorf("other plants than he was asked about: %v", out)
+	}
+	made := post("/make", body+fmt.Sprintf(`false,"key":%q}`, look["key"]), http.StatusOK)
+	if made["plants"] != out["plants"] || made["field_id"] == "" {
+		t.Errorf("it is %v", made)
+	}
+	if out := post("/make", body+`false}`, http.StatusConflict); out["error"] != sim.ErrNoLoosePlant.Error() {
+		t.Errorf("a second time: %v", out)
+	}
+	post("/fence", fmt.Sprintf(`{"field_id":%q,"fence":"fence"}`, made["field_id"]), http.StatusOK)
 }
 
 // Two editors, or two presses on the button, at one moment: one field.
@@ -203,6 +257,10 @@ func TestFieldFrames(t *testing.T) {
 	frame, _ = TranslateEvent(&sim.VillageObjectsChanged{Objects: []sim.ChangedObject{{ID: "a", State: "h"}}})
 	if data, _ := json.Marshal(frame); !strings.Contains(string(data), `{"objects":[{"id":"a","state":"h","tags":[]}]}`) {
 		t.Errorf("changed: %s", data)
+	}
+	frame, _ = TranslateEvent(&sim.VillageObjectsChanged{Objects: []sim.ChangedObject{{ID: "a", State: "h", LoiterOffsetX: &x, LoiterOffsetY: &y}}})
+	if data, _ := json.Marshal(frame); !strings.Contains(string(data), `"tags":[],"loiter_offset_x":0,"loiter_offset_y":1,"effective_loiter_offset_x":0,"effective_loiter_offset_y":1}`) {
+		t.Errorf("another place to stand: %s", data)
 	}
 	frame, _ = TranslateEvent(&sim.VillageObjectsRemoved{ObjectIDs: []sim.VillageObjectID{"a", "b"}})
 	if data, _ := json.Marshal(frame); !strings.Contains(string(data), `{"ids":["a","b"]}`) {
