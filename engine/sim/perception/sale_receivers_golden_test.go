@@ -67,13 +67,13 @@ func waterForJefferey() *sim.Snapshot {
 			"john": {
 				Kind: sim.KindNPCStateful, DisplayName: "John Ellis", Role: "tavernkeeper", State: sim.StateIdle,
 				InsideStructureID: tavern, WorkStructureID: tavern, CurrentHuddleID: "h1", Coins: 236,
-				Needs: map[sim.NeedKey]int{}, Inventory: map[sim.ItemKind]int{"water": 19},
+				Needs: map[sim.NeedKey]int{}, Goods: sim.GoodsOf(map[sim.ItemKind]int{"water": 19}),
 				Acquaintances: knows("Master Whitcombe", "Jefferey"),
 			},
 			"whitcombe": {
 				Kind: sim.KindNPCShared, DisplayName: "Master Whitcombe", Role: "carter", State: sim.StateIdle,
 				InsideStructureID: tavern, CurrentHuddleID: "h1", Coins: 4,
-				Needs: map[sim.NeedKey]int{}, Inventory: map[sim.ItemKind]int{"journeycake": 1},
+				Needs: map[sim.NeedKey]int{}, Goods: sim.GoodsOf(map[sim.ItemKind]int{"journeycake": 1}),
 				Acquaintances: knows("John Ellis", "Jefferey"),
 			},
 			"jefferey": {

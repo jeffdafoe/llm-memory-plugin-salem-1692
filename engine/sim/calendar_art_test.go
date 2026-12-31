@@ -140,14 +140,14 @@ func TestTakingFromTheCribShowsAtOnce(t *testing.T) {
 	obj := crib(130, 480)
 	obj.CurrentState = "fill2"
 	w.VillageObjects = map[VillageObjectID]*VillageObject{"crib": obj}
-	moses := &Actor{ID: "moses", Inventory: map[ItemKind]int{}}
+	moses := &Actor{ID: "moses"}
 	w.Actors = map[ActorID]*Actor{"moses": moses}
 	at := time.Date(2027, time.July, 15, 12, 0, 0, 0, time.UTC)
 	if _, err := applyGatherMint(w, moses, "crib", obj, obj.Refreshes[0], "corn", 30, at); err != nil {
 		t.Fatal(err)
 	}
-	if obj.CurrentState != "fill1" || *obj.Refreshes[0].AvailableQuantity != 100 || moses.Inventory["corn"] != 30 {
-		t.Errorf("%q with %d in the crib and %d taken", obj.CurrentState, *obj.Refreshes[0].AvailableQuantity, moses.Inventory["corn"])
+	if obj.CurrentState != "fill1" || *obj.Refreshes[0].AvailableQuantity != 100 || moses.Goods.Count("corn") != 30 {
+		t.Errorf("%q with %d in the crib and %d taken", obj.CurrentState, *obj.Refreshes[0].AvailableQuantity, moses.Goods.Count("corn"))
 	}
 }
 

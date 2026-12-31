@@ -86,6 +86,12 @@ func (w *World) BetweenVillagesNow() []BetweenVillages {
 // AnybodyBetweenVillages is whether that list has anybody in it.
 func (w *World) AnybodyBetweenVillages() bool { return len(w.BetweenVillagesNow()) > 0 }
 
+// GoodsKept is whether something is kept for somebody here (KeptGood).
+func (w *World) GoodsKept() bool {
+	s := w.Published()
+	return s != nil && s.GoodsKept
+}
+
 // JoinRequest is a village that asks to join the coordinator on this village's own server.
 type JoinRequest struct {
 	Code  string // what the two owners compare

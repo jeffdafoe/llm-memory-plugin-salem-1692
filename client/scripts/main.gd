@@ -592,7 +592,6 @@ func _build_ui() -> void:
     top_bar.menu.logout_pressed.connect(_on_logout)
     top_bar.menu.clothes_pressed.connect(_open_character_creator)
     camera.register_ui_panel(top_bar.menu.ui_panel())
-    editor.menu_panel = top_bar.menu.ui_panel()
     # The village date and hour in the title (LLM-840, LLM-854). Seeded from the
     # world's cache in case its first /api/village/world read landed before this
     # connect.
@@ -1616,11 +1615,7 @@ func _input(event: InputEvent) -> void:
     if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
         if event.pressed:
             # Skip clicks over UI (sidebar, top bar, talk panel sheet).
-            # Camera's _is_over_ui maintains the panel registry; we
-            # piggyback on it rather than duplicating the rect math.
-            if camera != null and camera._is_over_ui(event.position):
-                return
-            if gui_stops_press(get_viewport()):
+            if camera != null and camera.ui_takes_press(event.position):
                 return
             if _release_text_focus_on_touch():
                 return
@@ -1653,20 +1648,6 @@ func _input(event: InputEvent) -> void:
             if event.position.distance_to(_pc_walk_press_screen) > _PC_CLICK_DRAG_THRESHOLD:
                 _pc_walk_pending = false
                 _pc_actor_press = null
-
-## Whether the press that _input reads now lands on a control that stops the
-## mouse, also one that nobody registered with the camera (LLM-828). Godot sets
-## the hovered control from each mouse event before _input, one made from a touch
-## too. A box that passes the mouse on (the default of a container) does not stop
-## the press by itself, but a control around it may. The way up is the one Godot
-## takes: through 2D nodes between the controls, and never past a top-level item.
-static func gui_stops_press(viewport: Viewport) -> bool:
-    var item: CanvasItem = viewport.gui_get_hovered_control() if viewport != null else null
-    while item != null:
-        if item is Control and item.get_mouse_filter_with_override() == Control.MOUSE_FILTER_STOP:
-            return true
-        item = null if item.top_level else item.get_parent() as CanvasItem
-    return false
 
 ## On a touch device, a tap on the village while a text field has focus only
 ## takes the focus away, which puts the on-screen keyboard down; it does not
@@ -2494,8 +2475,9 @@ func _on_story_seen(key: String) -> void:
 ## as it now stands and the panel redraws from it; /pc/me is refreshed too so the
 ## talk panel's copy catches up. A refusal's line goes under the list.
 func _on_item_action_requested(item_kind: String, action: String, panel: Control) -> void:
-    if item_kind == "village_map" and action == "open":
-        # Nothing for the engine to do. It gives the map itself only to who may have it.
+    if action == "open":
+        # A map of this village (LLM-1646), the only good with this button. Nothing for the
+        # engine to do. It gives the map itself only to who has one now.
         panel.action_finished()
         panel.close()
         village_map_layer.open()

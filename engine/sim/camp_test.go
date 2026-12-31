@@ -73,8 +73,8 @@ func buildCampWorld(t *testing.T, extra map[sim.VillageObjectID]*sim.VillageObje
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"pc": {ID: "pc", DisplayName: "Jefferey", Kind: sim.KindPC, LoginUsername: "jeff",
 			State: sim.StateIdle, Pos: campStand,
-			Inventory: map[sim.ItemKind]int{sim.TentItemKind: 1},
-			Needs:     map[sim.NeedKey]int{"hunger": 0, "thirst": 0, "tiredness": 0}},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{sim.TentItemKind: 1}),
+			Needs: map[sim.NeedKey]int{"hunger": 0, "thirst": 0, "tiredness": 0}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {
@@ -113,7 +113,7 @@ func readCamp(t *testing.T, w *sim.World) campState {
 	var s campState
 	mustSend(t, w, func(world *sim.World) {
 		pc := world.Actors["pc"]
-		s.Tents = pc.Inventory[sim.TentItemKind]
+		s.Tents = pc.Goods.Count(sim.TentItemKind)
 		s.Home = pc.HomeStructureID
 		if pc.SourceActivity != nil {
 			s.Working = pc.SourceActivity.Kind
@@ -210,7 +210,7 @@ func TestPitchTent_RefusesBadGround(t *testing.T) {
 	}{
 		{
 			name:  "no tent in the pack",
-			setup: func(world *sim.World) { delete(world.Actors["pc"].Inventory, sim.TentItemKind) },
+			setup: func(world *sim.World) { world.Actors["pc"].Goods.Set(sim.TentItemKind, 0) },
 			want:  sim.ErrCampNoTent,
 		},
 		{

@@ -65,7 +65,7 @@ func TestSellAcceptsTheListedCount(t *testing.T) {
 				seller := world.Actors["seller"]
 				seller.WorkStructureID = "farm"
 				seller.BusinessownerState = &sim.BusinessownerState{}
-				seller.Inventory = map[sim.ItemKind]int{item: tc.held}
+				seller.Goods = sim.GoodsOf(map[sim.ItemKind]int{item: tc.held})
 				if tc.garment {
 					world.ItemKinds[item].WearMinutes = 600
 				}

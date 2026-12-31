@@ -80,13 +80,13 @@ func vendorAtPostRestockSupplierOffscene() (*sim.Snapshot, sim.ActorID, []sim.Wa
 		ScheduleEndMin:    &end,
 		Coins:             30,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"ale": 0},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"ale": 0}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "ale", Source: sim.RestockSourceBuy, Max: 6},
 		}},
 	}
 	josiah := distributorKeeper(sim.TilePos{X: -59, Y: -96}, "")
-	josiah.Inventory = map[sim.ItemKind]int{"ale": 6}
+	josiah.Goods = sim.GoodsOf(map[sim.ItemKind]int{"ale": 6})
 	vobjs, structs := distributorObjects()
 	vobjs[sim.VillageObjectID(tavern)] = &sim.VillageObject{ID: sim.VillageObjectID(tavern), Pos: sim.WorldPos{X: 640, Y: 640}}
 	structs[tavern] = plainStructure(tavern, "Ellis Tavern")
@@ -412,7 +412,7 @@ func TestBuildStallRepairBuyNilAtPost(t *testing.T) {
 		ScheduleEndMin:    &end,
 		Coins:             39,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"nail": 0},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"nail": 0}),
 	}
 	smith := &sim.ActorSnapshot{
 		Kind:            sim.KindNPCStateful,
@@ -420,7 +420,7 @@ func TestBuildStallRepairBuyNilAtPost(t *testing.T) {
 		State:           sim.StateIdle,
 		Pos:             sim.WorldPos{X: 2000, Y: 2000}.Tile(),
 		WorkStructureID: "blacksmith",
-		Inventory:       map[sim.ItemKind]int{"nail": 21},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"nail": 21}),
 		RestockPolicy:   producePolicy("nail", 40),
 	}
 	snap := &sim.Snapshot{

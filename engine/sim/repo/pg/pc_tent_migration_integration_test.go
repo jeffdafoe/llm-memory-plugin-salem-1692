@@ -13,7 +13,7 @@ import (
 // exists, so without this the tent grant and the down's camp teardown would
 // ship untested.
 func TestPCTentMigration_Integration(t *testing.T) {
-	f := newFixture(t)
+	f := beforeThings(t, newFixture(t))
 	ctx := context.Background()
 	dir, err := findMigrationsDir()
 	if err != nil {

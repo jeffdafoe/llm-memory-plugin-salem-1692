@@ -18,11 +18,11 @@ import (
 // StallDegradedProducePct 50, not the legacy 0 full block).
 func degradedMaker(onHand int) (*Actor, *World) {
 	a := &Actor{
-		ID:        "smith",
-		Kind:      KindNPCStateful,
-		LLMAgent:  "smith-agent",
-		Coins:     50,
-		Inventory: map[ItemKind]int{"skillet": onHand, "ale": onHand},
+		ID:       "smith",
+		Kind:     KindNPCStateful,
+		LLMAgent: "smith-agent",
+		Coins:    50,
+		Goods:    GoodsOf(map[ItemKind]int{"skillet": onHand, "ale": onHand}),
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 			{Item: "stew", Source: RestockSourceProduce, Max: 60},
 			{Item: "skillet", Source: RestockSourceBuy, Max: 20},
@@ -137,7 +137,7 @@ func TestEvaluateRestock_DegradedWarrantsProductionInput(t *testing.T) {
 // cannot refill.
 func TestEvaluateRestock_DegradedNoWarrantForResaleAlone(t *testing.T) {
 	a, w := degradedMaker(3)
-	a.Inventory["skillet"] = 20 // at cap — only `ale` is low now
+	a.Goods.Set("skillet", 20) // at cap — only `ale` is low now
 	now := time.Now().UTC()
 
 	res, err := EvaluateRestock(now).Fn(w)
@@ -192,10 +192,10 @@ func TestEvaluateRestock_DegradedForageStillWarrants(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			a, w := degradedMaker(3)
 			w.Settings.StallDegradedProducePct = tc.producePct
-			a.Inventory["skillet"] = 20 // input at cap, so only the forage entry could fire
+			a.Goods.Set("skillet", 20) // input at cap, so only the forage entry could fire
 			a.RestockPolicy.Restock = append(a.RestockPolicy.Restock,
 				RestockEntry{Item: "berries", Source: RestockSourceForage, Max: 20})
-			a.Inventory["berries"] = 1
+			a.Goods.Set("berries", 1)
 			if w.VillageObjects == nil {
 				w.VillageObjects = map[VillageObjectID]*VillageObject{}
 			}

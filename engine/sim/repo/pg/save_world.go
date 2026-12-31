@@ -30,6 +30,9 @@ import (
 // are swept by that delete-stale step, so the checkpoint is a true mirror
 // of the World, not an append.
 //
+// Things (LLM-1682) are the goods of the people and the shelves in those aggregates, in one table
+// of their own. Its rows are compared and not marked: things.go in this package.
+//
 // # Not checkpointed (deliberately)
 //
 //   - Assets / Recipes / Terrain — reference data, loaded at startup and
@@ -137,6 +140,15 @@ func SaveWorld(ctx context.Context, repo sim.Repository, cp *sim.CheckpointSnaps
 	}
 	if err := repo.Actors.SaveSnapshot(ctx, tx, everybody); err != nil {
 		return fmt.Errorf("pg SaveWorld: Actors.SaveSnapshot: %w", err)
+	}
+	// LLM-1682: the goods of everybody, after their owners and the shops that they lie in: each
+	// row has foreign keys to them. A repo without this tier cannot save: the packs would be lost.
+	things, err := cp.Things(everybody)
+	if err != nil {
+		return fmt.Errorf("pg SaveWorld: %w", err)
+	}
+	if err := repo.Things.SaveSnapshot(ctx, tx, things); err != nil {
+		return fmt.Errorf("pg SaveWorld: Things.SaveSnapshot: %w", err)
 	}
 	// LLM-369: the in-flight visitor mirror — the COMPLEMENT of Actors.SaveSnapshot
 	// (which skips VisitorState != nil). Handed the same cp.Actors map, it persists

@@ -2,7 +2,6 @@ package pg
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"time"
@@ -57,7 +56,7 @@ SELECT
     id, asset_id, current_state, x, y, placed_by, display_name,
     entry_policy, owner_actor_id, attached_to,
     loiter_offset_x, loiter_offset_y, available_quantity, tags, wear,
-    hearth_lit_until, equipment_use, damaged_at, use_since_repair, expires_at, leads_to::text[], store, home_wood
+    hearth_lit_until, equipment_use, damaged_at, use_since_repair, expires_at, leads_to::text[], home_wood
 FROM village_object`
 
 // upsertSQLVO writes one VillageObject row. snapshot_gen is included
@@ -80,13 +79,13 @@ INSERT INTO village_object (
     entry_policy, owner_actor_id, attached_to,
     loiter_offset_x, loiter_offset_y, available_quantity, tags,
     wear, hearth_lit_until, snapshot_gen, equipment_use,
-    damaged_at, use_since_repair, expires_at, leads_to, store, home_wood
+    damaged_at, use_since_repair, expires_at, leads_to, home_wood
 ) VALUES (
     $1::uuid, $2::uuid, $3, $4, $5, $6, $7,
     $8, $9, $10::uuid,
     $11, $12, $13, $14,
     $15, $16, $17, $18,
-    $19, $20, $21, $22::text[]::uuid[], $23::jsonb, $24
+    $19, $20, $21, $22::text[]::uuid[], $23
 )
 ON CONFLICT (id) DO UPDATE SET
     asset_id           = EXCLUDED.asset_id,
@@ -109,7 +108,6 @@ ON CONFLICT (id) DO UPDATE SET
     use_since_repair   = EXCLUDED.use_since_repair,
     expires_at         = EXCLUDED.expires_at,
     leads_to           = EXCLUDED.leads_to,
-    store              = EXCLUDED.store,
     home_wood          = EXCLUDED.home_wood,
     snapshot_gen       = EXCLUDED.snapshot_gen`
 
@@ -381,14 +379,13 @@ func (r *VillageObjectsRepo) LoadAll(ctx context.Context) (map[sim.VillageObject
 			useSinceRepair int
 			expiresAt      *time.Time // NULL for a permanent placement (LLM-678)
 			leadsTo        []string   // the villages of a road sign (LLM-1545)
-			store          []byte     // NULL when nothing is on the shelf (LLM-1656)
 			homeWood       *int       // NULL for all but a villager's home (LLM-1581)
 		)
 		if err := rows.Scan(
 			&id, &assetID, &currentState, &x, &y, &placedBy, &displayName,
 			&entryPolicy, &ownerActorID, &attachedTo,
 			&loiterX, &loiterY, &availableQty, &tags, &wear,
-			&hearthLitUntil, &equipmentUse, &damagedAt, &useSinceRepair, &expiresAt, &leadsTo, &store, &homeWood,
+			&hearthLitUntil, &equipmentUse, &damagedAt, &useSinceRepair, &expiresAt, &leadsTo, &homeWood,
 		); err != nil {
 			return nil, fmt.Errorf("pg village_objects LoadAll scan: %w", err)
 		}
@@ -430,15 +427,7 @@ func (r *VillageObjectsRepo) LoadAll(ctx context.Context) (map[sim.VillageObject
 		if tags == nil {
 			tags = []string{}
 		}
-		var shelf *sim.ObjectStore
-		if store != nil {
-			// Goods that cannot be read are not to be lost by the next save: refuse to start.
-			if err := json.Unmarshal(store, &shelf); err != nil {
-				return nil, fmt.Errorf("pg village_objects LoadAll: the store of %s: %w", id, err)
-			}
-		}
 		out[sim.VillageObjectID(id)] = &sim.VillageObject{
-			Store:             shelf,
 			ID:                sim.VillageObjectID(id),
 			AssetID:           sim.AssetID(*assetID),
 			CurrentState:      currentState,
@@ -662,14 +651,6 @@ func (r *VillageObjectsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, object
 		if leadsTo == nil {
 			leadsTo = []string{} // nil would be NULL, and the column refuses that
 		}
-		var storeArg any
-		if obj.Store != nil {
-			b, err := json.Marshal(obj.Store)
-			if err != nil {
-				return fmt.Errorf("pg village_objects SaveSnapshot: the store of %s: %w", obj.ID, err)
-			}
-			storeArg = string(b)
-		}
 		if _, err := tx.Exec(ctx, upsertSQLVO,
 			string(obj.ID),          // $1 id (UUID)
 			string(obj.AssetID),     // $2 asset_id (UUID)
@@ -693,8 +674,7 @@ func (r *VillageObjectsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, object
 			obj.UseSinceRepair,      // $20 use_since_repair (LLM-654 damage hazard)
 			expiresArg,              // $21 expires_at (LLM-678; NULL for a permanent placement)
 			leadsTo,                 // $22 leads_to (uuid[]; empty but for a road sign, LLM-1545)
-			storeArg,                // $23 store (LLM-1656; NULL when nothing is on the shelf)
-			obj.HomeWood,            // $24 home_wood (LLM-1581; NULL for all but a villager's home)
+			obj.HomeWood,            // $23 home_wood (LLM-1581; NULL for all but a villager's home)
 		); err != nil {
 			return fmt.Errorf("pg village_objects SaveSnapshot: upsert id=%s: %w", obj.ID, err)
 		}

@@ -15,7 +15,7 @@ func TestTownWoodMigration_Integration(t *testing.T) {
 		pile   = "15800000-0000-4000-8000-0000000000a1"
 		sawyer = "019d0000-0000-7000-8000-000000001582"
 	)
-	f := newFixture(t)
+	f := beforeThings(t, newFixture(t))
 	up, down := readMigrationsFile(t, "LLM-1580-town-wood_up.sql"), readMigrationsFile(t, "LLM-1580-town-wood_down.sql")
 	state := func() string {
 		t.Helper()

@@ -1,0 +1,25 @@
+## Who you are
+You are Moses James.
+
+# Your turn
+
+## Since your last turn
+1. Gideon Marsh offers you 1 harbor chart of Beverly for 9 coins. To take this coin quote, call pay_with_item with quote_id 1, item "chart~beverly", qty 1, and amount 9 — it settles at once. Say your piece in the same breath — pass it in the call's say; don't speak first, because speaking ends your turn and the quote goes unpaid. Don't put goods on a quote_id; if you lack coins but have goods to offer, propose a separate trade instead — call offer_trade with the goods you'll give and want_item "chart~beverly"; they can accept or counter.
+
+
+## You
+Coins in your purse: 12.
+You are carrying: loaf of bread (x1), slices of eel pie of Beverly (x2).
+
+## Around you
+You are inside the Inn, with Gideon Marsh.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Gideon Marsh.
+
+## Recent conversation here
+- Gideon Marsh said (20s ago): A cold day.
+
+Nobody has sold a harbor chart of Beverly or a slice of eel pie of Beverly here yet, so there is no usual price for it: judge for yourself what it is worth to you.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

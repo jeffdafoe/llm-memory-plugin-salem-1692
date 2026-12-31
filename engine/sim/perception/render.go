@@ -398,6 +398,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	renderSeekWorkPlaces(&ephemeral, p.SeekWorkPlaces)
 	renderOfferableCustomers(&ephemeral, p.OfferableCustomers)
 	renderTradeValue(&ephemeral, p.TradeValue)
+	renderUnsoldForeignGoods(&ephemeral, p.UnsoldForeignGoods)
 	renderStandingQuotesFromMe(&ephemeral, p.StandingQuotesFromMe, p.ItemNouns)
 	// LLM-409: the resolution twin of the standing-offers cue — a lot the seller
 	// spent the goods out from under, just flipped to shortfall. Sits right after

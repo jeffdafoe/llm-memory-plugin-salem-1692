@@ -216,7 +216,6 @@ func TestSnapshotActorCarriesRumors(t *testing.T) {
 		DisplayName: "Hannah Boggs",
 		Kind:        KindNPCShared,
 		Needs:       map[NeedKey]int{},
-		Inventory:   map[ItemKind]int{},
 	}
 	a.learnRumor(newShortOnCoinRumor("subj", "Ezekiel Crane", now), now)
 

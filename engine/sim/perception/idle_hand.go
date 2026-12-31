@@ -242,10 +242,8 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 	// Past this the hand has work for the whole of any hire, so no line can show.
 	longestHire := int64(sim.MaxLaborDurationMinutes) * 60
 
-	// Copy, because the running batch goes into the stores, and the snapshot's map
-	// is shared with every other reader.
-	stores := make(map[sim.ItemKind]int, len(actorSnap.Inventory))
-	maps.Copy(stores, actorSnap.Inventory)
+	// The running batch goes into the stores, so they are reckoned beside the pack.
+	stores := actorSnap.Goods.Counts()
 
 	var seconds int64
 	inHand := &WorkInHand{}
@@ -322,7 +320,7 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			// A tool is worn, not used up, so its uses are the measure. They settle it
 			// only when a batch needs one tool: a batch that needs two at once can be
 			// stopped by the break of one, and which batch breaks it depends on the order.
-			runway := sim.ToolRunwayUses(stores[item], actorSnap.ToolWear[item], actorSnap.WornSpares[item], durability)
+			runway := sim.ToolRunwayUses(actorSnap.Goods, item, stores[item], durability)
 			short = users[item] > 1 && (mostAtOnce[item] > 1 || int64(qty) > runway)
 		}
 		inHand.MakingsShort = inHand.MakingsShort || short
@@ -343,7 +341,7 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 // nothing else is made from them: while a batch fits under the cap and the
 // makings are held. A batch takes its inputs out as StartProductionCycle does
 // (spendInputs). It stops at maxProjectedBatches.
-func batchesAlone(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, stores map[sim.ItemKind]int, e sim.RestockEntry) int {
+func batchesAlone(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, stores sim.Counts, e sim.RestockEntry) int {
 	recipe := snap.Recipes[e.Item]
 	if sim.CycleDurationSeconds(recipe) <= 0 {
 		return 0 // not makeable
@@ -431,7 +429,7 @@ func spendInputs(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, inv map[sim.I
 		if durability := sim.DurableToolUses(snap.ItemKinds, in.Item); durability > 0 {
 			uses, seen := toolUses[in.Item]
 			if !seen {
-				uses = sim.ToolRunwayUses(inv[in.Item], actorSnap.ToolWear[in.Item], actorSnap.WornSpares[in.Item], durability)
+				uses = sim.ToolRunwayUses(actorSnap.Goods, in.Item, inv[in.Item], durability)
 			}
 			uses = max(uses-int64(in.Qty), 0)
 			toolUses[in.Item] = uses

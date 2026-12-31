@@ -206,6 +206,37 @@ func TestUmbilicalRecipeSet_UnknownItems(t *testing.T) {
 	}
 }
 
+// An ingredient named twice in one list comes back 422 from ResolveRecipe, with
+// its words, and nothing is written (LLM-1688).
+func TestUmbilicalRecipeSet_ItemListedTwice(t *testing.T) {
+	fake := &fakeRecipeWriter{}
+	_, h := recipeServer(t, fake)
+	cases := []struct{ name, list, want string }{
+		{"inputs", `"inputs":[{"item":"milk","qty":2},{"item":"Milk","qty":2}]`, "input \"milk\" listed more than once"},
+		{"boost_inputs", `"boost_inputs":[{"item":"milk","qty":1,"bonus_qty":1},{"item":"Milk","qty":1,"bonus_qty":1}]`, "boost input \"milk\" listed more than once"},
+		{"speed_inputs", `"speed_inputs":[{"item":"milk","qty":1,"rate_pct":200},{"item":"Milk","qty":1,"rate_pct":200}]`, "speed input \"milk\" listed more than once"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := postReq(t, h, "/api/village/umbilical/recipe/set", "tok",
+				`{"output_item":"cheese","output_qty":1,"rate_qty":1,"rate_per_hours":1,`+tc.list+`}`)
+			if rec.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("status = %d, want 422; body=%s", rec.Code, rec.Body.String())
+			}
+			var body map[string]string
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if body["error"] != tc.want {
+				t.Errorf("error = %q, want %q", body["error"], tc.want)
+			}
+		})
+	}
+	if fake.calls != 0 {
+		t.Errorf("writer called %d times, want 0", fake.calls)
+	}
+}
+
 func TestUmbilicalRecipeSet_Unwired(t *testing.T) {
 	_, h := recipeServer(t, nil) // writer not wired
 	rec := postReq(t, h, "/api/village/umbilical/recipe/set", "tok",

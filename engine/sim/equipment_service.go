@@ -11,7 +11,7 @@ package sim
 // OWNER mends it with nails (stall_wear.go — the smith's protected demand,
 // LLM-442/511). EquipmentUse is the millstones dulling, the bellows cracking,
 // the pruning knives going blunt — work only a travelling specialist does, for
-// coin. (Actor.ToolWear, LLM-330, is a third and unrelated layer: durability
+// coin. (The wear of a tool in Goods, LLM-330, is a third and unrelated layer: durability
 // of a CARRIED tool's in-use unit, answered by rebuying the tool. Business
 // equipment is not an inventory item, which is why it needs a counter on the
 // object instead.) That split is also the economic point: high-PRODUCTION actors are the

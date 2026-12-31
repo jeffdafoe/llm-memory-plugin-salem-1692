@@ -13,7 +13,7 @@ import (
 // (iron-only for the up; duck-only after the up for the down), refuse while
 // anyone holds the good being renamed, and are no-ops on a rerun.
 func TestDuckPendantMigration_Integration(t *testing.T) {
-	f := newFixture(t)
+	f := beforeThings(t, newFixture(t))
 	ctx := context.Background()
 	dir, err := findMigrationsDir()
 	if err != nil {

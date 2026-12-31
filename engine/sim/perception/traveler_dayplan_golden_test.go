@@ -130,8 +130,8 @@ func travelerSettledPackScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		Coins:       75,
 		// nights_stay rides here deliberately: a booked room is a grant, not a carried
 		// good (see travelerPackBoundHome).
-		Inventory: map[sim.ItemKind]int{"journeycake": 4, "cheese": 1, "flour": 1, "nights_stay": 1},
-		Needs:     map[sim.NeedKey]int{},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"journeycake": 4, "cheese": 1, "flour": 1, "nights_stay": 1}),
+		Needs: map[sim.NeedKey]int{},
 		VisitorState: &sim.VisitorState{
 			// LLM-644: budget = purse, as at spawn.
 			SpendBudget:       75,
@@ -188,7 +188,7 @@ func travelerSettledErrandGoodScenario() (*sim.Snapshot, sim.ActorID, []sim.Warr
 		State:       sim.StateIdle,
 		Pos:         sim.TilePos{X: 36, Y: 8},
 		Coins:       54,
-		Inventory:   map[sim.ItemKind]int{"nail": 9},
+		Goods:       sim.GoodsOf(map[sim.ItemKind]int{"nail": 9}),
 		Needs:       map[sim.NeedKey]int{},
 		VisitorState: &sim.VisitorState{
 			SpendBudget: 54,
@@ -256,7 +256,7 @@ func travelerErrandSettledScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 		State:       sim.StateIdle,
 		Pos:         sim.TilePos{X: 20, Y: 8},
 		Coins:       78,
-		Inventory:   map[sim.ItemKind]int{"nail": 6},
+		Goods:       sim.GoodsOf(map[sim.ItemKind]int{"nail": 6}),
 		Needs:       map[sim.NeedKey]int{},
 		VisitorState: &sim.VisitorState{
 			SpendBudget:       78,
@@ -321,7 +321,7 @@ func travelerRoundsMeetingHouseScenario() (*sim.Snapshot, sim.ActorID, []sim.War
 		State:       sim.StateIdle,
 		Pos:         sim.TilePos{X: 20, Y: 8}, // out in the open, no shop, no huddle
 		Coins:       203,
-		Inventory:   map[sim.ItemKind]int{"iron": 1},
+		Goods:       sim.GoodsOf(map[sim.ItemKind]int{"iron": 1}),
 		Needs:       map[sim.NeedKey]int{},
 		VisitorState: &sim.VisitorState{
 			SpendBudget: 203,
@@ -528,7 +528,7 @@ func travelerSeekingBedScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta
 		InsideStructureID: inn,
 		CurrentHuddleID:   "h1",
 		Coins:             40,
-		Inventory:         map[sim.ItemKind]int{"cheese": 4, "iron": 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"cheese": 4, "iron": 2}),
 		Needs:             map[sim.NeedKey]int{},
 		VisitorState: &sim.VisitorState{
 			SpendBudget: 40,
@@ -820,7 +820,7 @@ func TestPackBoundHomeNonTraveler(t *testing.T) {
 func TestPackBoundHomeUncataloguedKind(t *testing.T) {
 	snap, actorID, _ := travelerSettledPackScenario()
 	a := snap.Actors[actorID]
-	a.Inventory = map[sim.ItemKind]int{"dried_fish": 2} // deliberately absent from snap.ItemKinds
+	a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"dried_fish": 2}) // deliberately absent from snap.ItemKinds
 	if !travelerPackBoundHome(snap, a) {
 		t.Error("an uncatalogued carried kind must still read as a good bound home (LLM-574)")
 	}
@@ -836,7 +836,7 @@ func TestPackBoundHomeServicesOnly(t *testing.T) {
 	if !travelerPackBoundHome(snap, a) {
 		t.Fatal("the scenario pack (goods plus a nights_stay) must read as bound home (LLM-574)")
 	}
-	a.Inventory = map[sim.ItemKind]int{"nights_stay": 1}
+	a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"nights_stay": 1})
 	if travelerPackBoundHome(snap, a) {
 		t.Error("a pack holding only a booked room must carry no bound-home coda (LLM-574)")
 	}
@@ -858,7 +858,7 @@ func TestSettledBuyLeadAgreesWithPackCount(t *testing.T) {
 	for _, tc := range cases {
 		snap, actorID, _ := travelerErrandSettledScenario()
 		a := snap.Actors[actorID]
-		a.Inventory = map[sim.ItemKind]int{"nail": tc.qty}
+		a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": tc.qty})
 		snap.ItemKinds = map[sim.ItemKind]*sim.ItemKindDef{
 			"nail": {Name: "nail", DisplayLabel: "Nail", DisplayLabelSingular: "nail", DisplayLabelPlural: "nails"},
 		}
@@ -973,9 +973,9 @@ func travelerFactorShipmentDeliveredScenario() (*sim.Snapshot, sim.ActorID, []si
 		Coins:             180,
 		// The bale as the live factor carried it once his iron and salt had gone: the
 		// clothing line largely unmoved, one bar of iron left of the ten he brought.
-		Inventory: map[sim.ItemKind]int{
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{
 			"iron": 1, "salt": 1, "woolens": 2, "homespun": 3, "silver_locket": 2, "whalebone_charm": 3,
-		},
+		}),
 		Needs: map[sim.NeedKey]int{},
 		VisitorState: &sim.VisitorState{
 			SpendBudget:       180,
@@ -1080,8 +1080,8 @@ func travelerFactorPurseScenario(wallet, budget int) func() (*sim.Snapshot, sim.
 			CurrentHuddleID:   "h1",
 			Coins:             wallet,
 			// Half the bale sold already — the wallet above is mostly its proceeds.
-			Inventory: map[sim.ItemKind]int{"iron": 5, "salt": 6, "woolens": 2},
-			Needs:     map[sim.NeedKey]int{},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"iron": 5, "salt": 6, "woolens": 2}),
+			Needs: map[sim.NeedKey]int{},
 			VisitorState: &sim.VisitorState{
 				SpendBudget:       budget,
 				Archetype:         "factor",

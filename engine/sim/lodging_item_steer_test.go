@@ -127,7 +127,7 @@ func TestPayWithItem_RealGoodNamedLikeLodging_NoSteer(t *testing.T) {
 	defer stop()
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.ItemKinds["bed"] = &sim.ItemKindDef{Name: "bed", DisplayLabel: "Bed", Capabilities: []string{"portable"}}
-		world.Actors["bob"].Inventory = map[sim.ItemKind]int{"bed": 1}
+		world.Actors["bob"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"bed": 1})
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("seed bed: %v", err)

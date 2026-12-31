@@ -70,7 +70,6 @@ func buildHearthCookWorld(t *testing.T, porridgeCap int, hearthTagged bool, litF
 			Kind:              sim.KindNPCStateful,
 			InsideStructureID: "inn",
 			WorkStructureID:   "inn",
-			Inventory:         map[sim.ItemKind]int{},
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 				{Item: "porridge", Source: sim.RestockSourceProduce, Max: porridgeCap},
 			}},
@@ -107,7 +106,7 @@ func landPorridgeCycle(t *testing.T, w *sim.World) {
 func hannahPorridge(t *testing.T, w *sim.World) int {
 	t.Helper()
 	got, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		return world.Actors["hannah"].Inventory["porridge"], nil
+		return world.Actors["hannah"].Goods.Count("porridge"), nil
 	}})
 	if err != nil {
 		t.Fatalf("read inventory: %v", err)
@@ -155,7 +154,7 @@ func TestBoostStateHearthLitAddsBonus(t *testing.T) {
 	}
 	// Nothing was spent for it — the distinguishing property against BoostInputs.
 	got, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		return world.Actors["hannah"].Inventory[sim.FirewoodItemKind], nil
+		return world.Actors["hannah"].Goods.Count(sim.FirewoodItemKind), nil
 	}})
 	if err != nil {
 		t.Fatalf("read firewood: %v", err)
@@ -255,7 +254,7 @@ func TestBoostStateAndItemBoostShareCapHeadroom(t *testing.T) {
 		"hannah": {
 			ID: "hannah", LLMAgent: "hannah-inn", Kind: sim.KindNPCStateful,
 			InsideStructureID: "inn", WorkStructureID: "inn",
-			Inventory: map[sim.ItemKind]int{"salt": 1},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"salt": 1}),
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 				{Item: "porridge", Source: sim.RestockSourceProduce, Max: porridgeBaseQty + 3},
 			}},
@@ -276,7 +275,7 @@ func TestBoostStateAndItemBoostShareCapHeadroom(t *testing.T) {
 	// The item booster was consumed even though the combined bonus was clamped:
 	// the clamp trims carry, not cost (the LLM-248 semantic).
 	got, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		return world.Actors["hannah"].Inventory["salt"], nil
+		return world.Actors["hannah"].Goods.Count("salt"), nil
 	}})
 	if err != nil {
 		t.Fatalf("read salt: %v", err)

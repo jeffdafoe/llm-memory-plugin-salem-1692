@@ -99,7 +99,7 @@ func merchantConserve(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 		if floors[item] > 0 {
 			return
 		}
-		onHand := actorSnap.Owned()[item]
+		onHand := actorSnap.Owned().Count(item)
 		if onHand <= 0 {
 			return
 		}

@@ -83,7 +83,7 @@ func saltCook(saltOnHand int) *sim.ActorSnapshot {
 		ScheduleStartMin:  &start,
 		ScheduleEndMin:    &end,
 		Coins:             30,
-		Inventory:         inv,
+		Goods:             sim.GoodsOf(inv),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "stew", Source: sim.RestockSourceProduce, Max: 30},
 			{Item: "salt", Source: sim.RestockSourceBuy, Max: 6},
@@ -107,7 +107,7 @@ func saltScenarioSnapshot(cook *sim.ActorSnapshot, vendorSalt int) (*sim.Snapsho
 	now := 600 // 10:00 — on shift
 	josiah := distributorKeeper(sim.TilePos{X: -59, Y: -96}, "")
 	if vendorSalt > 0 {
-		josiah.Inventory = map[sim.ItemKind]int{"salt": vendorSalt}
+		josiah.Goods = sim.GoodsOf(map[sim.ItemKind]int{"salt": vendorSalt})
 	}
 	vobjs, structs := distributorObjects()
 	vobjs[sim.VillageObjectID(tavern)] = &sim.VillageObject{ID: sim.VillageObjectID(tavern), Pos: sim.WorldPos{X: 640, Y: 640}}

@@ -116,7 +116,7 @@ func TestIntegration_Terrain_LengthMismatchErrors(t *testing.T) {
 // porridge: one item_kind, one item_recipe, one item_satisfies). Without this
 // reset the exact-count assertions below drift each time a new catalog seed
 // migration lands. CASCADE covers anything else FK'd to item_kind (e.g.
-// actor_inventory), which is empty in the fresh template.
+// thing), which is empty in the fresh template.
 func clearCatalog(t *testing.T, f *integrationFixture) {
 	t.Helper()
 	if _, err := f.Pool.Exec(t.Context(),

@@ -19,12 +19,13 @@ type LoadLimitView struct {
 	Cart   bool // more than an armful comes by that seller's ox cart
 }
 
-// buildLoadLimit returns nil for a good without a limit, or with no seller here.
+// buildLoadLimit returns nil for a good without a limit, or with no seller here. A buyer in
+// their own shop has one only for goods that the seller does not have with him (LLM-1686).
 func buildLoadLimit(loads sim.Loads, buyer, seller sim.ActorID, kind sim.ItemKind) *LoadLimitView {
 	if seller == "" {
 		return nil
 	}
-	left, limited := loads.ArmsLeft(buyer, kind)
+	left, limited := loads.ArmsLeftFor(buyer, seller, kind)
 	if !limited {
 		return nil
 	}
@@ -59,6 +60,23 @@ func renderCoPresentBuyLoad(b *strings.Builder, seller, itemLabel string, kind s
 		fmt.Fprintf(b, "Or, to carry it off yourself: the same call with a qty up to %d, and coins (amount), goods you carry (pay_items), or both. ", l.Left)
 	} else {
 		b.WriteString("You carry all you can yourself already. ")
+	}
+	b.WriteString("Call it with consume_now false, and your handoff line in say. Do not speak first: speaking ends your turn, and the offer would never be made. They will accept or counter your offer.\n")
+}
+
+// renderCoPresentLoadToOrder is renderCoPresentBuyLoad for a yard that has none to spare and
+// makes more to order. Both ways are coins alone then, as every order is.
+func renderCoPresentLoadToOrder(b *strings.Builder, seller, itemLabel string, kind sim.ItemKind, l *LoadLimitView, wanted int) {
+	s := sanitizeInline(seller)
+	load := fmt.Sprintf("a qty from %d to %d", l.Armful+1, wanted)
+	if wanted == l.Armful+1 {
+		load = fmt.Sprintf("a qty of %d", wanted)
+	}
+	fmt.Fprintf(b, "%s is here with you and has no %s to spare just now, but makes more to order. ", s, sanitizeInline(itemLabel))
+	fmt.Fprintf(b, "To have a load brought to your business by the ox cart once it is made: call pay_with_item with seller \"%s\", item \"%s\", %s, and coins alone (amount), %d of them for the cart. ",
+		s, sanitizeInline(string(kind)), load, sim.CartLoadFee)
+	if l.Left > 0 {
+		fmt.Fprintf(b, "Or order less, without the cart: the same call with a qty up to %d, and coins alone; they hand it over once it is made. ", l.Left)
 	}
 	b.WriteString("Call it with consume_now false, and your handoff line in say. Do not speak first: speaking ends your turn, and the offer would never be made. They will accept or counter your offer.\n")
 }
@@ -150,7 +168,7 @@ func buildCartLoads(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.Ac
 		}
 		v.Loads = append(v.Loads, CartLoadView{
 			Goods: fmt.Sprintf("%d %s", o.Qty, orderCountNoun(snap, o.Item, o.Qty)), Buyer: buyer, To: workplaceLabel(snap, snap.Actors[o.BuyerID]),
-			Short: max(o.Qty-sim.StockFreeForOrder(snap.Orders, o, subjectSnap.Inventory[o.Item]), 0),
+			Short: max(o.Qty-sim.StockFreeForOrder(snap.Orders, o, subjectSnap.Goods.Count(o.Item)), 0),
 		})
 	}
 	if len(v.Explain) == 0 && len(v.Loads) == 0 {

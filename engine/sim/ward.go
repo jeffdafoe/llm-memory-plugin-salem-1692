@@ -140,10 +140,7 @@ func placeWard(w *World, a *Actor, kind ItemKind, now time.Time) error {
 	if _, err := AddVillageObjectTag(camp.Tent.ID, wk.Tag).Fn(w); err != nil {
 		return err
 	}
-	a.Inventory[kind]--
-	if a.Inventory[kind] <= 0 {
-		a.removeStock(kind)
-	}
+	a.Goods.Spend(kind, 1)
 	log.Printf("sim/ward: %s placed %s at tent %s", a.ID, kind, camp.Tent.ID)
 	w.emit(&WardPlaced{ActorID: a.ID, Item: kind, ObjectID: camp.Tent.ID, Text: wk.Placed, At: now})
 	return nil
@@ -165,6 +162,6 @@ func returnTentWards(w *World, ownerID ActorID, tent *VillageObject) {
 			log.Printf("sim/ward: tent %s carries %s but its owner %s is gone; the ward is lost", tent.ID, wk.Item, ownerID)
 			continue
 		}
-		owner.putStock(wk.Item, 1, nil)
+		owner.Goods.Add(wk.Item, 1)
 	}
 }

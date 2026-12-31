@@ -6,17 +6,16 @@ import "time"
 //
 // A villager's prompt names what he carries. Without the seller beside it, the model
 // made up where a good came from, said it aloud and saved it in his notes. A wrong
-// seller from the engine would be worse than none, so the record is kept only while it
-// must be true, and every doubt ends in silence:
+// seller from the engine would be worse than none, so every doubt ends in silence:
 //
-//   - units are not told apart, so an entry stands for every held unit of the kind;
-//   - putStock, which every arrival goes through, forgets the entry. A good that is
-//     made, picked, given, earned or taken as payment therefore clears it;
-//   - only putBought, the arrival of a purchase, sets it again, and only when the pack
-//     held none of the kind, or held units that were all bought of the same seller.
-//     Bought of one seller at two times, it keeps the seller and drops the time: when
-//     one unit is gone, nobody can say which day the other is from;
-//   - removeStock forgets it with the last unit.
+//   - each thing in a pack has its seller (goods.go). Only PutBought, the arrival of a
+//     purchase, sets one. A good that is made, picked, given, earned or taken as payment
+//     has none;
+//   - BoughtOf names a seller only when all units of the kind that somebody has are his.
+//     So with some of his own among them, or some of a second seller, it is silent, and
+//     when those are gone it names him again;
+//   - bought of one seller at two times, it keeps the seller and drops the time: when
+//     one unit is gone, nobody can say which day the other is from.
 //
 // So a new way to get goods that nobody thought of here gives no seller, not a wrong
 // one.
@@ -29,38 +28,6 @@ import "time"
 type Purchase struct {
 	Seller string
 	At     time.Time
-}
-
-// putBought is putStock for goods the actor bought himself of seller at the time at.
-// With no seller or a zero time it is putStock.
-func (a *Actor) putBought(kind ItemKind, qty int, worn []int, seller string, at time.Time) {
-	if at.IsZero() {
-		seller = ""
-	}
-	a.putBack(kind, qty, worn, Purchase{Seller: seller, At: at})
-}
-
-// putBack is putStock for goods that come with a record of who they were bought of: a
-// purchase, or what a man took on a journey and brings home (LLM-1542). The record holds
-// only if it is true of every unit he then has.
-func (a *Actor) putBack(kind ItemKind, qty int, worn []int, bought Purchase) {
-	// Read before putStock, which forgets the entry.
-	before, known := a.BoughtFrom[kind]
-	hadNone := a.Inventory[kind] <= 0
-	a.putStock(kind, qty, worn)
-	if bought.Seller == "" {
-		return
-	}
-	if !hadNone && (!known || before.Seller != bought.Seller) {
-		return // some of what he holds came from elsewhere
-	}
-	if !hadNone && !before.At.Equal(bought.At) {
-		bought.At = time.Time{}
-	}
-	if a.BoughtFrom == nil {
-		a.BoughtFrom = make(map[ItemKind]Purchase)
-	}
-	a.BoughtFrom[kind] = bought
 }
 
 // purchaseTime is at when receiver is the buyer, and the zero time when somebody else

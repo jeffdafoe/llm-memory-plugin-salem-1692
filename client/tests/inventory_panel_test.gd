@@ -593,6 +593,17 @@ func _test_tent_rows() -> void:
     # An admin's map (LLM-1615).
     p.action_finished([{"item_kind": "village_map", "display_label": "Map of Salem", "quantity": 0, "uncounted": true, "actions": ["open"]}])
     _check("the map: its own icon, and Open", [_kinds(p), _rows(p)], [["village_map"], {"Map of Salem": ["Open"]}])
+    # Maps as goods (LLM-1646): each has the map's icon, and only that of this village opens.
+    var there := "The whole of Beverly on one sheet. You can open it when you are there."
+    p.set_inventory([
+        {"item_kind": "map", "display_label": "Map of Salem", "quantity": 1, "category": "gear", "capabilities": ["portable", "map"], "actions": ["open"]},
+        {"item_kind": "map~beverly", "display_label": "Map of Beverly", "quantity": 1, "category": "material", "capabilities": ["portable", "map"], "actions": [], "description": there},
+        {"item_kind": "eel_pie~beverly", "display_label": "Eel pie of Beverly", "quantity": 1, "category": "material", "capabilities": ["portable"], "actions": []},
+    ])
+    _check("maps of two villages", [_kinds(p), _rows(p)],
+        [["village_map", "unknown", "village_map"], {"Map of Salem": ["Open"], "Eel pie of Beverly": [], "Map of Beverly": []}])
+    p.toggle_card("map~beverly")
+    _check("the card of the other one says why it has no button", _card_words(p), ["Map of Beverly", there])
     p.set_inventory([{"item_kind": "bread", "display_label": "Bread", "quantity": 0, "actions": []}])
     _check("an empty row that is not a tent stays hidden", _rows(p).has("Bread"), false)
     p.free()

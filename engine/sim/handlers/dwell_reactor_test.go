@@ -46,7 +46,7 @@ func buildDwellReactorWorld(t *testing.T) (*sim.World, func()) {
 			State:         sim.StateIdle,
 			Pos:           sim.TilePos{X: 105, Y: 100},
 			Needs:         map[sim.NeedKey]int{"hunger": 20},
-			Inventory:     map[sim.ItemKind]int{"stew": 2},
+			Goods:         sim.GoodsOf(map[sim.ItemKind]int{"stew": 2}),
 			RecentActions: sim.NewRingBuffer[sim.Action](4),
 		},
 	})

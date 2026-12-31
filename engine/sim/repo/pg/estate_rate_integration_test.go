@@ -67,8 +67,8 @@ func TestIntegration_EstateRate_AssessedAtStampSurvivesCheckpoint(t *testing.T) 
 	stamp := time.Date(2026, 9, 9, 14, 30, 0, 0, time.UTC)
 	w := checkpointableWorld(repo)
 	w.Actors = map[sim.ActorID]*sim.Actor{
-		payerID: {ID: payerID, DisplayName: "Joseph Scott", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 826, Inventory: map[sim.ItemKind]int{}, EstateRateAssessedAt: &stamp},
-		otherID: {ID: otherID, DisplayName: "Moses James", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 47, Inventory: map[sim.ItemKind]int{}},
+		payerID: {ID: payerID, DisplayName: "Joseph Scott", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 826, EstateRateAssessedAt: &stamp},
+		otherID: {ID: otherID, DisplayName: "Moses James", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 47},
 	}
 	if err := SaveWorld(ctx, repo, w.BuildCheckpointSnapshot()); err != nil {
 		t.Fatalf("SaveWorld: %v", err)
@@ -115,8 +115,8 @@ func TestIntegration_EstateRate_ReloadedWorldRefusesASecondCollectionToday(t *te
 	w.Settings.EstateRatePctPerDay = 5
 	w.Settings.Location = time.UTC
 	w.Actors = map[sim.ActorID]*sim.Actor{
-		payerID:     {ID: payerID, DisplayName: "Joseph Scott", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 864, Inventory: map[sim.ItemKind]int{}, InsideStructureID: millID},
-		constableID: {ID: constableID, DisplayName: "Constable Gideon Marsh", Kind: sim.KindNPCStateful, LLMAgent: "zbbs-gideon-marsh", State: sim.StateIdle, Coins: 7, Inventory: map[sim.ItemKind]int{}, Attributes: map[string][]byte{sim.AttrConstable: nil}},
+		payerID:     {ID: payerID, DisplayName: "Joseph Scott", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 864, InsideStructureID: millID},
+		constableID: {ID: constableID, DisplayName: "Constable Gideon Marsh", Kind: sim.KindNPCStateful, LLMAgent: "zbbs-gideon-marsh", State: sim.StateIdle, Coins: 7, Attributes: map[string][]byte{sim.AttrConstable: nil}},
 	}
 	if err := SaveWorld(ctx, repo, w.BuildCheckpointSnapshot()); err != nil {
 		t.Fatalf("SaveWorld (fixture): %v", err)
@@ -258,9 +258,9 @@ func TestIntegration_EstateRate_DurableRowsThroughTheSinkAreExcludedFromTheSeed(
 	w.Settings.EstateRatePctPerDay = 5
 	w.Settings.Location = time.UTC
 	w.Actors = map[sim.ActorID]*sim.Actor{
-		payerID:     {ID: payerID, DisplayName: "Joseph Scott", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 864, Inventory: map[sim.ItemKind]int{}, InsideStructureID: millID},
-		otherID:     {ID: otherID, DisplayName: "Moses James", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 47, Inventory: map[sim.ItemKind]int{}},
-		constableID: {ID: constableID, DisplayName: "Constable Gideon Marsh", Kind: sim.KindNPCStateful, LLMAgent: "zbbs-gideon-marsh", State: sim.StateIdle, Coins: 7, Inventory: map[sim.ItemKind]int{}, Attributes: map[string][]byte{sim.AttrConstable: nil}},
+		payerID:     {ID: payerID, DisplayName: "Joseph Scott", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 864, InsideStructureID: millID},
+		otherID:     {ID: otherID, DisplayName: "Moses James", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 47},
+		constableID: {ID: constableID, DisplayName: "Constable Gideon Marsh", Kind: sim.KindNPCStateful, LLMAgent: "zbbs-gideon-marsh", State: sim.StateIdle, Coins: 7, Attributes: map[string][]byte{sim.AttrConstable: nil}},
 	}
 	// Persist the actors first: agent_action_log.actor_id is a FK to actor(id).
 	if err := SaveWorld(ctx, repo, w.BuildCheckpointSnapshot()); err != nil {

@@ -12,9 +12,9 @@ import (
 // stall_wear_internal_test.go.
 
 func farmTestWorld(floor, perShovel, coins, shovels int) (*World, *Actor, *VillageObject) {
-	owner := &Actor{ID: "elizabeth", Kind: KindNPCShared, LLMAgent: "elizabeth", Coins: coins, Inventory: map[ItemKind]int{}}
+	owner := &Actor{ID: "elizabeth", Kind: KindNPCShared, LLMAgent: "elizabeth", Coins: coins}
 	if shovels > 0 {
-		owner.Inventory[ShovelItemKind] = shovels
+		owner.Goods.Set(ShovelItemKind, shovels)
 	}
 	farm := &VillageObject{ID: "ellis-farm", OwnerActorID: owner.ID, Tags: []string{TagFarm}}
 	w := &World{
@@ -63,8 +63,8 @@ func TestAssessFarmUpkeep_ConsumesAndWarrants(t *testing.T) {
 	// Elizabeth: 95 coins, floor 30, band 20 → owes 3. Holds 2 worn shovels.
 	w, owner, _ := farmTestWorld(30, 20, 95, 2)
 	assessFarmUpkeep(w, now)
-	if owner.Inventory[ShovelItemKind] != 0 {
-		t.Errorf("upkeep shovels should wear out (be consumed), have %d", owner.Inventory[ShovelItemKind])
+	if owner.Goods.Count(ShovelItemKind) != 0 {
+		t.Errorf("upkeep shovels should wear out (be consumed), have %d", owner.Goods.Count(ShovelItemKind))
 	}
 	if owner.Coins != 95 {
 		t.Errorf("assessment must not touch coins (only the purchase does), have %d", owner.Coins)
@@ -80,8 +80,8 @@ func TestAssessFarmUpkeep_OffSwitchAndBelowFloor(t *testing.T) {
 	// perShovel == 0 disables the whole feature: no consume, no warrant.
 	w, owner, _ := farmTestWorld(30, 0, 95, 2)
 	assessFarmUpkeep(w, now)
-	if owner.Inventory[ShovelItemKind] != 2 {
-		t.Errorf("off-switch must not consume shovels, have %d", owner.Inventory[ShovelItemKind])
+	if owner.Goods.Count(ShovelItemKind) != 2 {
+		t.Errorf("off-switch must not consume shovels, have %d", owner.Goods.Count(ShovelItemKind))
 	}
 	if hasFarmUpkeepWarrant(owner) {
 		t.Error("off-switch must not warrant")
@@ -90,8 +90,8 @@ func TestAssessFarmUpkeep_OffSwitchAndBelowFloor(t *testing.T) {
 	// At/below the floor: shovels still wear out, but nothing is owed → no warrant.
 	w2, owner2, _ := farmTestWorld(30, 20, 25, 1)
 	assessFarmUpkeep(w2, now)
-	if owner2.Inventory[ShovelItemKind] != 0 {
-		t.Errorf("a below-floor farm's shovels still wear out, have %d", owner2.Inventory[ShovelItemKind])
+	if owner2.Goods.Count(ShovelItemKind) != 0 {
+		t.Errorf("a below-floor farm's shovels still wear out, have %d", owner2.Goods.Count(ShovelItemKind))
 	}
 	if hasFarmUpkeepWarrant(owner2) {
 		t.Error("a below-floor farm owes nothing → no warrant")
@@ -103,8 +103,8 @@ func TestAssessFarmUpkeep_NonAgentOwnerNoWarrant(t *testing.T) {
 	w, owner, _ := farmTestWorld(30, 20, 95, 1)
 	owner.Kind = KindPC // not an agent-backed NPC
 	assessFarmUpkeep(w, now)
-	if owner.Inventory[ShovelItemKind] != 0 {
-		t.Errorf("shovels wear out regardless of who owns the farm, have %d", owner.Inventory[ShovelItemKind])
+	if owner.Goods.Count(ShovelItemKind) != 0 {
+		t.Errorf("shovels wear out regardless of who owns the farm, have %d", owner.Goods.Count(ShovelItemKind))
 	}
 	if hasFarmUpkeepWarrant(owner) {
 		t.Error("a non-agent-backed owner is never warranted")
@@ -118,8 +118,8 @@ func TestAssessFarmUpkeep_DuplicateFarmAssessedOnce(t *testing.T) {
 	// data convention): the pass must assess the owner once, not once per object.
 	w.VillageObjects["james-farm"] = &VillageObject{ID: "james-farm", OwnerActorID: owner.ID, Tags: []string{TagFarm}}
 	assessFarmUpkeep(w, now)
-	if owner.Inventory[ShovelItemKind] != 0 {
-		t.Errorf("shovels should be consumed once, have %d", owner.Inventory[ShovelItemKind])
+	if owner.Goods.Count(ShovelItemKind) != 0 {
+		t.Errorf("shovels should be consumed once, have %d", owner.Goods.Count(ShovelItemKind))
 	}
 	count := 0
 	for _, wm := range owner.Warrants {

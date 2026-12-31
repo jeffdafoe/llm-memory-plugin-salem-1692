@@ -82,7 +82,7 @@ func TestPayWithItem_TraderSoldOut(t *testing.T) {
 			world.Actors["hannah"].RestockPolicy = nil
 		}, "hannah", "salt", noSalt},
 		{"a sack still in the pack", func(world *sim.World) {
-			world.Actors["asa"].Inventory["salt"] = 1
+			world.Actors["asa"].Goods.Set("salt", 1)
 		}, "hannah", "salt", ""},
 		{"another keeper is sent to the one who has it", nil, "john", "salt",
 			"that trader deals only with Hannah Boggs — the goods he carries go to Hannah Boggs, who supplies the village; buy them from Hannah Boggs instead."},
@@ -129,7 +129,7 @@ func TestTraderSoldOut_FromTheSaleToTheNextPrompt(t *testing.T) {
 	defer stop()
 	mustSend(t, w, func(world *sim.World) {
 		asa := world.Actors["asa"]
-		asa.Inventory["salt"] = 2
+		asa.Goods.Set("salt", 2)
 		asa.VisitorState.Trade.Delivered = 0
 		asa.VisitorState.Trade.Settled = false
 	})
@@ -151,9 +151,9 @@ func TestTraderSoldOut_FromTheSaleToTheNextPrompt(t *testing.T) {
 	}
 	mustSend(t, w, func(world *sim.World) {
 		asa := world.Actors["asa"]
-		if asa.Inventory["salt"] != 0 || asa.VisitorState.Trade.Settled {
+		if asa.Goods.Count("salt") != 0 || asa.VisitorState.Trade.Settled {
 			t.Errorf("fixture: want his pack empty and the errand not yet settled, got salt=%d settled=%v",
-				asa.Inventory["salt"], asa.VisitorState.Trade.Settled)
+				asa.Goods.Count("salt"), asa.VisitorState.Trade.Settled)
 		}
 	})
 	if next := prompt(); strings.Contains(next, heading) || strings.Contains(next, buyFromHim) {

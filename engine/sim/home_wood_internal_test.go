@@ -22,6 +22,7 @@ func woodVillage(t *testing.T) *World {
 	w := townVillage(t)
 	s := &w.Settings
 	s.HomeWoodEnabled, s.HomeWoodMinutesPerBundle, s.HomeFireHoursPerDay = true, DefaultHomeWoodMinutesPerBundle, DefaultHomeFireHoursPerDay
+	s.HomeFireHoursEmptyDays = DefaultHomeFireHoursEmptyDays
 	s.HomeFireWinterPercent, s.HomeFireSpringPercent, s.HomeFireSummerPercent, s.HomeFireAutumnPercent = 100, 25, 0, 25
 	s.ColdHomePerMinuteX100, s.TownSharePurse, s.TownShareLoad = DefaultColdHomePerMinuteX100, DefaultTownSharePurse, DefaultTownShareLoad
 	s.ColdFrostPerMinuteX100, s.ColdClearRecoveryPerMinuteX100, s.ColdWarmRecoveryPerMinuteX100 = DefaultColdFrostPerMinuteX100, DefaultColdClearRecoveryPerMinuteX100, DefaultColdWarmRecoveryPerMinuteX100
@@ -35,7 +36,7 @@ func woodVillage(t *testing.T) *World {
 			a.LLMAgent = "zbbs"
 		}
 		a.Kind, a.HomeStructureID, a.InsideStructureID, a.Coins = kind, home, home, coins
-		a.Needs, a.Inventory, a.RecentActions = map[NeedKey]int{}, map[ItemKind]int{}, NewRingBuffer[Action](4)
+		a.Needs, a.RecentActions = map[NeedKey]int{}, NewRingBuffer[Action](4)
 		w.Actors[id] = a
 	}
 	lives("elizabeth", "ellis", 14, KindNPCShared)
@@ -63,8 +64,8 @@ func TestDaysToSpring(t *testing.T) {
 // A year of laying in: it only grows from April to December, only falls to the spring, and
 // has no jump where the one meets the other.
 func TestHomeWoodByNow_AYear(t *testing.T) {
-	s := &WorldSettings{HomeFireHoursPerDay: 9, HomeFireWinterPercent: 100}
-	at := func(d time.Time) int { return homeWoodByNow(s, d.Month(), d.Day()) }
+	s := &WorldSettings{HomeFireWinterPercent: 100}
+	at := func(d time.Time) int { return homeWoodByNow(s, DefaultHomeFireHoursPerDay, d.Month(), d.Day()) }
 	if got := at(time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC)); got != 0 {
 		t.Errorf("April 1: %d", got)
 	}
@@ -201,6 +202,71 @@ func TestSeedHomeWood(t *testing.T) {
 	}
 }
 
+// A house that stands empty while they all work burns less, so it has to lay in less and it
+// saves later. With somebody in it who has no workplace the fire never goes out.
+func TestHomeWood_WhoIsInByDay(t *testing.T) {
+	w := woodVillage(t)
+	w.VillageObjects["inn"] = &VillageObject{ID: "inn", AssetID: "door"}
+	house := func() House { return HouseOf(w.VillageObjects, "scott", w.household()) }
+	works := func(at StructureID, ids ...ActorID) {
+		for _, id := range ids {
+			w.Actors[id].WorkStructureID = at
+		}
+	}
+	outDay := DefaultHomeFireHoursEmptyDays * 60 * 100
+	for _, tc := range []struct {
+		name              string
+		joseph, constance StructureID // where they work
+		day               int
+	}{
+		{"nobody has a workplace", "", "", aDay},
+		{"one of the two has", "inn", "", aDay},
+		{"the other has", "", "inn", aDay},
+		{"both have", "inn", "hall", outDay},
+		{"one works at home", "inn", "scott", aDay},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			works(tc.joseph, "joseph")
+			works(tc.constance, "constance")
+			rules := homeWoodRules(w, wolfMoon).For(house())
+			if rules.DayNeed != tc.day || rules.For(house()) != rules {
+				t.Errorf("a day takes %d, want %d; asked twice %d", rules.DayNeed, tc.day, rules.For(house()).DayNeed)
+			}
+			w.VillageObjects["scott"].HomeWood = nil
+			tendHomeWood(w, 0, wolfMoon)
+			if got := woodOf(w, "scott"); got != 78*tc.day {
+				t.Errorf("they begin with %d, want %d", got, 78*tc.day)
+			}
+			for _, id := range []ActorID{"joseph", "constance"} {
+				w.Actors[id].State = StateSleeping
+			}
+			for _, half := range []int{78 * tc.day / 2, 78*tc.day/2 - 1} {
+				putWood(w, "scott", half)
+				tendHomeWood(w, 0, wolfMoon)
+				if got, want := w.VillageObjects["scott"].HomeFireOut, half < 78*tc.day/2; got != want {
+					t.Errorf("asleep with %d: the fire is out: %v, want %v", half, got, want)
+				}
+			}
+		})
+	}
+
+	// The share goes by the same week: with eleven days for a house that is empty by day it is no house in want.
+	works("inn", "joseph", "constance")
+	putWood(w, "scott", 6*aDay)
+	w.Actors["joseph"].Coins, w.Actors["constance"].Coins = 1, 1
+	w.Environment.TownShare.SetAside = 10
+	share := func() ShareRight {
+		return ShareOf(w.Environment.TownShare, homeWoodRules(w, wolfMoon), w.VillageObjects["scott"], house(), wolfMoon)
+	}
+	if got := share(); got != ShareNoWant {
+		t.Errorf("both work, eleven days of wood: %s", got)
+	}
+	works("", "constance")
+	if got := share(); got != ShareYes {
+		t.Errorf("Constance is in all day, six days of wood: %s", got)
+	}
+}
+
 // Nobody in the Colbys' house can buy or ask: their pile goes down with the winter, and
 // never faster, however long the fire burns.
 func TestTendHomeWood_AHouseOfScenery(t *testing.T) {
@@ -225,18 +291,19 @@ func TestLayPackWood(t *testing.T) {
 	w := woodVillage(t)
 	putWood(w, "ellis", 0)
 	putWood(w, "scott", 0)
-	w.Actors["elizabeth"].Inventory["firewood"] = 3
-	w.Actors["joseph"].Inventory["firewood"] = 4
+	w.Actors["elizabeth"].Goods.Set("firewood", 3)
+	w.Actors["joseph"].Goods.Set("firewood", 4)
 	w.Actors["joseph"].RestockPolicy = &RestockPolicy{Restock: []RestockEntry{{Item: "firewood", Source: RestockSourceForage}}}
 	tendHomeWood(w, 0, wolfMoon)
-	if got := woodOf(w, "ellis"); got != 3*aBundle || w.Actors["elizabeth"].Inventory["firewood"] != 0 {
-		t.Errorf("Elizabeth's pile has %d, her pack %d", got, w.Actors["elizabeth"].Inventory["firewood"])
+	if got := woodOf(w, "ellis"); got != 3*aBundle || w.Actors["elizabeth"].Goods.Count("firewood") != 0 {
+		t.Errorf("Elizabeth's pile has %d, her pack %d", got, w.Actors["elizabeth"].Goods.Count("firewood"))
 	}
-	if got := woodOf(w, "scott"); got != 0 || w.Actors["joseph"].Inventory["firewood"] != 4 {
-		t.Errorf("Joseph sells wood: his pile has %d, his pack %d", got, w.Actors["joseph"].Inventory["firewood"])
+	if got := woodOf(w, "scott"); got != 0 || w.Actors["joseph"].Goods.Count("firewood") != 4 {
+		t.Errorf("Joseph sells wood: his pile has %d, his pack %d", got, w.Actors["joseph"].Goods.Count("firewood"))
 	}
 	// On the way home it is still in the pack.
-	w.Actors["elizabeth"].Inventory["firewood"], w.Actors["elizabeth"].InsideStructureID = 2, ""
+	w.Actors["elizabeth"].Goods.Set("firewood", 2)
+	w.Actors["elizabeth"].InsideStructureID = ""
 	tendHomeWood(w, 0, wolfMoon)
 	if got := woodOf(w, "ellis"); got != 3*aBundle {
 		t.Errorf("outdoors her pile has %d", got)

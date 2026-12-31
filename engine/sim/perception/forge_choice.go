@@ -173,15 +173,15 @@ func buildForgeChoice(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 			itemKind:    e.Item,
 			BatchQty:    batchQty,
 			WorkPhrase:  sim.HumanizeWorkDuration(sim.CycleDurationSeconds(recipe)),
-			Stock:       sim.StockTierOf(sim.UnreservedStock(snap.Orders, actorID, e.Item, actorSnap.Inventory[e.Item]), e.Cap(), batchQty),
-			AllOwed:     actorSnap.Inventory[e.Item] > 0 && sim.UnreservedStock(snap.Orders, actorID, e.Item, actorSnap.Inventory[e.Item]) == 0,
+			Stock:       sim.StockTierOf(sim.UnreservedStock(snap.Orders, actorID, e.Item, actorSnap.Goods.Count(e.Item)), e.Cap(), batchQty),
+			AllOwed:     actorSnap.Goods.Count(e.Item) > 0 && sim.UnreservedStock(snap.Orders, actorID, e.Item, actorSnap.Goods.Count(e.Item)) == 0,
 			Movement:    movementTier(soldUnits, batchQty),
 			HasInputs:   len(recipe.Inputs) > 0,
 			InputsReady: inputsReady,
 			SoldUnits:   soldUnits,
 			Shortage:    standingShortage(snap, actorSnap, e.Item),
 
-			MissingSpeeds: missingSpeedInputs(snap, recipe, actorSnap.Inventory),
+			MissingSpeeds: missingSpeedInputs(snap, recipe, actorSnap.Goods),
 
 			Glut:            glut,
 			GlutVillageUnit: glutPrice.Unit,
@@ -234,9 +234,9 @@ func produceBatchReady(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.A
 	if batchQty < 1 {
 		batchQty = 1
 	}
-	free := sim.UnreservedStock(snap.Orders, actorID, e.Item, actorSnap.Inventory[e.Item])
+	free := sim.UnreservedStock(snap.Orders, actorID, e.Item, actorSnap.Goods.Count(e.Item))
 	fitsCap = e.Cap() <= 0 || free+batchQty <= e.Cap()
-	inputsReady = sim.HasProduceInputs(recipe, actorSnap.Inventory)
+	inputsReady = sim.HasProduceInputs(recipe, actorSnap.Goods)
 	return batchQty, fitsCap, inputsReady
 }
 
@@ -256,7 +256,7 @@ func produceBatchReady(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.A
 // shortage, so the entry is ignored here rather than let "none is to be had"
 // stand beside her stock line.
 func standingShortage(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, item sim.ItemKind) *ForgeShortage {
-	if actorSnap.Inventory[item] > 0 {
+	if actorSnap.Goods.Count(item) > 0 {
 		return nil
 	}
 	var best *ForgeShortage
@@ -319,12 +319,12 @@ func missingProduceInputs(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, item
 	if snap == nil || actorSnap == nil || snap.Recipes == nil {
 		return nil
 	}
-	return inputsShort(snap, actorSnap.Inventory, snap.Recipes[item])
+	return inputsShort(snap, actorSnap.Goods, snap.Recipes[item])
 }
 
 // inputsShort is missingProduceInputs over any stock, not only what the actor holds now:
 // the ready-time sum asks it of the stock he would have by then (LLM-688).
-func inputsShort(snap *sim.Snapshot, stock map[sim.ItemKind]int, recipe *sim.ItemRecipe) []string {
+func inputsShort(snap *sim.Snapshot, stock sim.Stock, recipe *sim.ItemRecipe) []string {
 	if recipe == nil {
 		return nil
 	}
@@ -334,7 +334,7 @@ func inputsShort(snap *sim.Snapshot, stock map[sim.ItemKind]int, recipe *sim.Ite
 	}
 	var shorts []short
 	for _, in := range recipe.Inputs {
-		if in.Qty <= 0 || stock[in.Item] >= in.Qty {
+		if in.Qty <= 0 || stock.Count(in.Item) >= in.Qty {
 			continue
 		}
 		shorts = append(shorts, short{label: itemDisplayLabel(snap, in.Item), kind: in.Item})
@@ -490,13 +490,13 @@ func tradeGoodScene(it ForgeChoiceItem) string {
 // the required inputs and each other — the recipe/set authoring path
 // (sim.ResolveRecipe) rejects an item listed as both, or twice — so the snapshot
 // inventory is the inventory the sim checks.
-func missingSpeedInputs(snap *sim.Snapshot, recipe *sim.ItemRecipe, inventory map[sim.ItemKind]int) []string {
+func missingSpeedInputs(snap *sim.Snapshot, recipe *sim.ItemRecipe, goods sim.Goods) []string {
 	var out []string
 	for _, si := range recipe.SpeedInputs {
 		if si.Qty <= 0 || si.RatePct <= 100 {
 			continue
 		}
-		if inventory[si.Item] >= si.Qty {
+		if goods.Count(si.Item) >= si.Qty {
 			return nil // this one applies, so the batch is not at base rate
 		}
 		out = append(out, itemDisplayLabel(snap, si.Item))

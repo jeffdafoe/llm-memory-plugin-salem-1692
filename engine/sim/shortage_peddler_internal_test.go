@@ -25,7 +25,7 @@ func shortageWorld() *World {
 					{Item: "stew", Source: RestockSourceProduce, Max: 30},
 					{Item: "meat", Source: RestockSourceBuy, Max: 12},
 				}},
-				Inventory: map[ItemKind]int{"meat": 1, "water": 10},
+				Goods: GoodsOf(map[ItemKind]int{"meat": 1, "water": 10}),
 			},
 			"liz": {
 				ID: "liz", DisplayName: "Elizabeth Ellis", Kind: KindNPCShared, State: StateIdle,
@@ -34,7 +34,7 @@ func shortageWorld() *World {
 				RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 					{Item: "meat", Source: RestockSourceProduce, Max: 20},
 				}},
-				Inventory: map[ItemKind]int{"milk": 7},
+				Goods: GoodsOf(map[ItemKind]int{"milk": 7}),
 			},
 			"josiah": {
 				ID: "josiah", DisplayName: "Josiah Thorne", Kind: KindNPCStateful, State: StateIdle,
@@ -43,7 +43,6 @@ func shortageWorld() *World {
 				RestockPolicy: &RestockPolicy{Restock: []RestockEntry{
 					{Item: "meat", Source: RestockSourceBuy, Max: 6},
 				}},
-				Inventory: map[ItemKind]int{},
 			},
 		},
 		VillageObjects: map[VillageObjectID]*VillageObject{
@@ -89,19 +88,19 @@ func TestInputShortagesNow(t *testing.T) {
 	check("live shape: one meat short, no supplier holds any", shortageWorld(), want)
 
 	w := shortageWorld()
-	w.Actors["liz"].Inventory["meat"] = 1
+	w.Actors["liz"].Goods.Set("meat", 1)
 	check("the producer holds one", w, nil)
 
 	w = shortageWorld()
-	w.Actors["josiah"].Inventory["meat"] = 1
+	w.Actors["josiah"].Goods.Set("meat", 1)
 	check("the distributor holds one", w, nil)
 
 	w = shortageWorld()
-	w.Actors["john"].Inventory["meat"] = 2
+	w.Actors["john"].Goods.Set("meat", 2)
 	check("the keeper has a batch's worth", w, nil)
 
 	w = shortageWorld()
-	w.Actors["john"].Inventory["stew"] = 30
+	w.Actors["john"].Goods.Set("stew", 30)
 	check("the shelves are full — no batch to make", w, nil)
 
 	w = shortageWorld()
@@ -114,7 +113,7 @@ func TestInputShortagesNow(t *testing.T) {
 	check("a service is not a good a peddler can carry", w, nil)
 
 	w = shortageWorld()
-	w.Actors["john"].Inventory["water"] = 0
+	w.Actors["john"].Goods.Set("water", 0)
 	check("water short too, but the keeper's own source gate is the supplier test: nobody produces water here", w,
 		[]shortageKey{{keeper: "john", item: "meat"}, {keeper: "john", item: "water"}})
 
@@ -124,18 +123,18 @@ func TestInputShortagesNow(t *testing.T) {
 	w = shortageWorld()
 	w.Actors["reseller"] = &Actor{ID: "reseller", Kind: KindNPCShared, WorkStructureID: "farm",
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{{Item: "meat", Source: RestockSourceBuy, Max: 4}}},
-		Inventory:     map[ItemKind]int{"meat": 3}}
+		Goods:         GoodsOf(map[ItemKind]int{"meat": 3})}
 	check("a reseller holding some", w, want)
 	w = shortageWorld()
 	w.Actors["vstr-1"] = &Actor{ID: "vstr-1", Kind: KindNPCShared, VisitorState: &VisitorState{},
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{{Item: "meat", Source: RestockSourceProduce}}},
-		Inventory:     map[ItemKind]int{"meat": 4}}
+		Goods:         GoodsOf(map[ItemKind]int{"meat": 4})}
 	check("a visitor holding some", w, want)
 
 	// A resident with no policy at all carrying the item (code_review): neither a
 	// supplier nor a crash.
 	w = shortageWorld()
-	w.Actors["anne"] = &Actor{ID: "anne", Kind: KindNPCShared, Inventory: map[ItemKind]int{"meat": 2}}
+	w.Actors["anne"] = &Actor{ID: "anne", Kind: KindNPCShared, Goods: GoodsOf(map[ItemKind]int{"meat": 2})}
 	check("a policy-less resident holding some", w, want)
 
 	w = shortageWorld()
@@ -167,11 +166,11 @@ func TestSweepInputShortages(t *testing.T) {
 	}
 	// Resolved (the producer made some): the entry is forgotten, and a recurrence
 	// starts the count over.
-	w.Actors["liz"].Inventory["meat"] = 2
+	w.Actors["liz"].Goods.Set("meat", 2)
 	if got = sweepInputShortages(w, day3.Add(24*time.Hour)); len(got) != 0 {
 		t.Errorf("resolved sweep = %+v, want none", got)
 	}
-	w.Actors["liz"].Inventory["meat"] = 0
+	w.Actors["liz"].Goods.Set("meat", 0)
 	if got = sweepInputShortages(w, day3.Add(48*time.Hour)); len(got) != 1 || got[0].Days != 1 || !got[0].LastPeddlerAt.IsZero() {
 		t.Errorf("recurrence sweep = %+v, want a fresh day-1 entry", got)
 	}
@@ -194,14 +193,14 @@ func TestDueShortagePeddler(t *testing.T) {
 	}
 	// Resolved since the sweep (code_review): the keeper bought a batch's worth
 	// this morning. The stale entry is dropped on the spot, not sent for.
-	w.Actors["john"].Inventory["meat"] = 2
+	w.Actors["john"].Goods.Set("meat", 2)
 	if _, _, ok := dueShortagePeddler(w, now); ok {
 		t.Error("shortage resolved since the sweep: due, want dropped")
 	}
 	if len(w.Environment.InputShortages) != 0 {
 		t.Errorf("resolved entry still stored: %+v, want dropped", w.Environment.InputShortages)
 	}
-	w.Actors["john"].Inventory["meat"] = 1
+	w.Actors["john"].Goods.Set("meat", 1)
 	w.Environment.InputShortages = []InputShortage{{KeeperID: "john", Item: "meat", Days: 3, LastSeenAt: now}}
 	// Cooldown: a peddler sent an hour ago blocks; one sent four days ago does not.
 	w.Environment.InputShortages[0].LastPeddlerAt = now.Add(-time.Hour)
@@ -255,8 +254,7 @@ func TestSeedPeddlerPack(t *testing.T) {
 	// second keeper at the tavern whose recipe takes five meat a batch changes nothing.
 	w.Actors["mate"] = &Actor{ID: "mate", Kind: KindNPCShared, WorkStructureID: "tavern", InsideStructureID: "tavern",
 		BusinessownerState: &BusinessownerState{Flavor: "cook"},
-		RestockPolicy:      &RestockPolicy{Restock: []RestockEntry{{Item: "roast", Source: RestockSourceProduce, Max: 5}}},
-		Inventory:          map[ItemKind]int{}}
+		RestockPolicy:      &RestockPolicy{Restock: []RestockEntry{{Item: "roast", Source: RestockSourceProduce, Max: 5}}}}
 	w.Recipes["roast"] = &ItemRecipe{OutputItem: "roast", OutputQty: 1, RateQty: 1, RatePerHours: 1, Inputs: []RecipeInput{{Item: "meat", Qty: 5}}}
 	if pack, _ = seedPeddlerPack(r, w, errand, 2); pack["meat"] != 4 {
 		t.Errorf("shop-mate present: pack = %v, want 4 (john's 2 a batch, not the mate's 5)", pack)
@@ -271,10 +269,10 @@ func TestPeddlerShipmentIsBoundToTheKeeper(t *testing.T) {
 	w := shortageWorld()
 	w.Actors["mate"] = &Actor{ID: "mate", DisplayName: "Hannah Boggs", Kind: KindNPCShared,
 		WorkStructureID: "tavern", InsideStructureID: "tavern",
-		BusinessownerState: &BusinessownerState{Flavor: "cook"}, Inventory: map[ItemKind]int{}}
+		BusinessownerState: &BusinessownerState{Flavor: "cook"}}
 	newPeddler := func() (*Actor, *TradeErrand) {
 		errand := &TradeErrand{Direction: TradeDirectionSell, Good: "meat", Counterparty: "tavern", Keeper: "john", Peddler: true, ShipmentQty: 4}
-		return &Actor{ID: "vstr-ped", Kind: KindNPCShared, Inventory: map[ItemKind]int{"meat": 4},
+		return &Actor{ID: "vstr-ped", Kind: KindNPCShared, Goods: GoodsOf(map[ItemKind]int{"meat": 4}),
 			VisitorState: &VisitorState{Trade: errand}}, errand
 	}
 	meat := w.ItemKinds["meat"]
@@ -311,7 +309,7 @@ func TestPeddlerShipmentIsBoundToTheKeeper(t *testing.T) {
 		t.Errorf("Delivered = %d after the keeper took the shipment, want 4 and settled", errand.Delivered)
 	}
 	// The factor's structure-wide rule is unchanged: no Keeper, any hand at the counter credits.
-	factor := &Actor{ID: "vstr-fac", Kind: KindNPCShared, Inventory: map[ItemKind]int{"meat": 4},
+	factor := &Actor{ID: "vstr-fac", Kind: KindNPCShared, Goods: GoodsOf(map[ItemKind]int{"meat": 4}),
 		VisitorState: &VisitorState{Trade: &TradeErrand{Direction: TradeDirectionSell, Good: "meat", Counterparty: "tavern", ShipmentQty: 4}}}
 	if err := transferItem(nil, factor, w.Actors["mate"], "meat", 4); err != nil {
 		t.Fatalf("factor transfer: %v", err)
@@ -352,7 +350,7 @@ func TestPruneResolvedShortagesRunsOutsideTheSpawnWindow(t *testing.T) {
 	w := shortageWorld()
 	w.Settings.DawnTime, w.Settings.DuskTime = "06:00", "18:00"
 	w.Environment.InputShortages = []InputShortage{{KeeperID: "john", Item: "meat", Days: 3, LastSeenAt: morning}}
-	w.Actors["john"].Inventory["meat"] = 2 // the keeper bought some this morning
+	w.Actors["john"].Goods.Set("meat", 2) // the keeper bought some this morning
 	var tel VisitorCascadeTelemetry
 	dispatchVisitorSpawn(w, VisitorTickInputs{Now: morning}, &tel)
 	if tel.SpawnSkipReason != "outside afternoon spawn window" {

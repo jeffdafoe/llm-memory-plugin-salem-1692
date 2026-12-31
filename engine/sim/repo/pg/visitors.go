@@ -110,13 +110,11 @@ type visitorPlanJSON struct {
 	// column) so a mid-visit redeploy resumes the traveler on the same errand rather than as
 	// a plain peddler.
 	Trade *tradeErrandJSON `json:"trade,omitempty"`
-	// Pack + purse — Actor.Inventory / Actor.Coins. The barter wares and coins the
-	// traveler pays for its room and trades on its circuit with.
-	Inventory map[string]int `json:"inventory,omitempty"`
-	Coins     int            `json:"coins,omitempty"`
-	// The wear on the garments and tools in the pack (LLM-1192).
-	GarmentWear map[sim.ItemKind]int   `json:"garment_wear,omitempty"`
-	WornSpares  map[sim.ItemKind][]int `json:"worn_spares,omitempty"`
+	// Pack + purse — Actor.Goods / Actor.Coins. The barter wares and coins the
+	// traveler pays for its room and trades on its circuit with. The pack is the
+	// list of its things (sim/goods.go), in their order.
+	Goods []visitorThingJSON `json:"goods,omitempty"`
+	Coins int                `json:"coins,omitempty"`
 	// Remaining trip spend budget — VisitorState.SpendBudget (LLM-644). A
 	// pointer so an exhausted budget (0) still round-trips as an explicit
 	// value: absent means the row predates the field, and applyVisitorPlan
@@ -138,6 +136,17 @@ type visitorPlanJSON struct {
 	// writes in — so a crash before the checkpoint loses the grant AND the sale
 	// together (the traveler simply wasn't booked yet), never one without the other.
 	RoomAccess []visitorGrantJSON `json:"room_access,omitempty"`
+}
+
+// visitorThingJSON is a sim.Thing without its number: a visitor's goods have none, because they
+// have no row of their own.
+type visitorThingJSON struct {
+	Kind     string    `json:"kind"`
+	Qty      int       `json:"qty"`
+	Left     int       `json:"wear_left,omitempty"`
+	InUse    bool      `json:"in_use,omitempty"`
+	Seller   string    `json:"bought_from,omitempty"`
+	BoughtAt time.Time `json:"bought_at,omitzero"`
 }
 
 // tradeErrandJSON is the on-disk shape of a merchant visitor's TradeErrand (LLM-455) inside
@@ -242,8 +251,6 @@ func encodeVisitorPlan(a *sim.Actor) (string, error) {
 		SpendBudget:  &spendBudget,
 		KeptForBoard: vs.KeptForBoard,
 		WagesHeld:    vs.WagesHeld,
-		GarmentWear:  a.GarmentWear,
-		WornSpares:   a.WornSpares,
 	}
 	if vs.Trade != nil {
 		plan.Trade = encodeTradeErrand(vs.Trade)
@@ -267,11 +274,10 @@ func encodeVisitorPlan(a *sim.Actor) (string, error) {
 		}
 		plan.ReceivedFrom[string(aid)] = row
 	}
-	if len(a.Inventory) > 0 {
-		plan.Inventory = make(map[string]int, len(a.Inventory))
-		for kind, qty := range a.Inventory {
-			plan.Inventory[string(kind)] = qty
-		}
+	for _, t := range a.Goods.Things() {
+		plan.Goods = append(plan.Goods, visitorThingJSON{
+			Kind: string(t.Kind), Qty: t.Qty, Left: t.Left, InUse: t.InUse, Seller: t.Bought.Seller, BoughtAt: t.Bought.At,
+		})
 	}
 	for _, ra := range a.RoomAccess {
 		if ra == nil {
@@ -381,14 +387,11 @@ func applyVisitorPlan(raw []byte, lv *sim.LoadedVisitor) error {
 		}
 		lv.VisitorState.WagesHeld[id] = held
 	}
-	if len(plan.Inventory) > 0 {
-		lv.Inventory = make(map[sim.ItemKind]int, len(plan.Inventory))
-		for kind, qty := range plan.Inventory {
-			lv.Inventory[sim.ItemKind(kind)] = qty
-		}
+	for _, t := range plan.Goods {
+		lv.Goods.Load(sim.Thing{
+			Kind: sim.ItemKind(t.Kind), Qty: t.Qty, Left: t.Left, InUse: t.InUse, Bought: sim.Purchase{Seller: t.Seller, At: t.BoughtAt},
+		})
 	}
-	lv.GarmentWear = plan.GarmentWear
-	lv.WornSpares = plan.WornSpares
 	for _, g := range plan.RoomAccess {
 		if lv.RoomAccess == nil {
 			lv.RoomAccess = make(map[sim.RoomAccessKey]*sim.RoomAccess)

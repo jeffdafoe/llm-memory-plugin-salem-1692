@@ -139,9 +139,14 @@ type JourneyBody struct {
 	Day string `json:"day,omitempty"`
 
 	// journey_terms: what a guest may bring.
-	Kinds    []ItemKind `json:"kinds,omitempty"`
-	MaxCoins int        `json:"max_coins,omitempty"`
-	MaxGoods int        `json:"max_goods,omitempty"` // of each kind
+	Kinds []ItemKind `json:"kinds,omitempty"` // shared goods, the same in every village
+	// OwnKinds are the goods of the village that says this: somebody can bring one of them back.
+	// VillageGoods is how many kinds he may bring that belong to any other village (LLM-1683).
+	// An engine from before that says neither, and does not know such goods.
+	OwnKinds     []ItemKind `json:"own_kinds,omitempty"`
+	VillageGoods int        `json:"village_goods,omitempty"`
+	MaxCoins     int        `json:"max_coins,omitempty"`
+	MaxGoods     int        `json:"max_goods,omitempty"` // of each kind
 	// Players: this village takes players too. One from before LLM-1552 does not say it, and
 	// would let him in as a villager.
 	Players bool `json:"players,omitempty"`
@@ -164,6 +169,10 @@ type JourneyStep struct {
 	// Dress is the look of a player who may come in. Its row must be in the database before
 	// the world has somebody who wears it. Then GuestDressed lets him in.
 	Dress *GuestDress
+	// Learn are goods of other villages that this one does not know yet. They must be in the
+	// database before the world has one of them. Then GoodsLearned goes on with the message that
+	// brought them (journey_village_goods.go).
+	Learn *GoodsToLearn
 }
 
 // tripKey names a trip. The village belongs to it: another village could use the same id.
@@ -366,6 +375,7 @@ func TendJourneys(now time.Time) Command {
 		w.journeysNow(now)
 		w.tendGuests(now)
 		var step JourneyStep
+		w.tendVillageGoods(now, &step)
 		w.sayWhatIsDue(now, &step)
 		return w.finishStep(step), nil
 	}}
@@ -401,11 +411,19 @@ func HearJourneyBody(from, kind string, body JourneyBody, now time.Time) Command
 }
 
 func (w *World) hearJourney(from, kind string, b JourneyBody, now time.Time) (JourneyStep, error) {
+	if learn := w.toLearn(from, kind, b, now); learn != nil {
+		return w.finishStep(JourneyStep{Learn: learn}), nil
+	}
+	return w.workOnJourney(from, kind, b, now)
+}
+
+// workOnJourney is hearJourney when all goods in the message are known that can be.
+func (w *World) workOnJourney(from, kind string, b JourneyBody, now time.Time) (JourneyStep, error) {
 	j := w.journeysNow(now)
 	var step JourneyStep
 	switch kind {
 	case journeyAskTerms:
-		step.say(from, journeyTerms, w.termsForGuests())
+		step.say(from, journeyTerms, w.termsForGuests(from))
 		return w.finishStep(step), nil
 	case journeyTerms:
 		j.terms[from] = b

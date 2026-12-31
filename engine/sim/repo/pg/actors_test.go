@@ -130,10 +130,6 @@ func emptyNeedRows() *pgxmock.Rows {
 	return pgxmock.NewRows([]string{"actor_id", "key", "value"})
 }
 
-func emptyInvRows() *pgxmock.Rows {
-	return pgxmock.NewRows([]string{"actor_id", "item_kind", "quantity", "uses_left", "worn_minutes_left", "worn_spares", "bought_from", "bought_at"})
-}
-
 // --- Slice 2 continuity-tier column lists + empty-row builders -----------
 
 func relationshipColumns() []string {
@@ -233,21 +229,15 @@ func expectActorSaveSnapshotPrelude(mock pgxmock.PgxPoolIface, actorGen int64) {
 		WillReturnRows(pgxmock.NewRows([]string{"nextval"}).AddRow(actorGen))
 }
 
-// expectActorSaveSnapshotChildTails programs the need + inventory
+// expectActorSaveSnapshotChildTails programs the need
 // nextval/delete tails (the standard suffix once parent UPSERTs are
-// declared). Need + inventory UPSERTs are programmed per-test.
-func expectActorSaveSnapshotChildTails(mock pgxmock.PgxPoolIface, needGen, invGen int64) {
+// declared). Need UPSERTs are programmed per-test.
+func expectActorSaveSnapshotChildTails(mock pgxmock.PgxPoolIface, needGen int64) {
 	mock.ExpectQuery(`SELECT nextval\('actor_need_snapshot_gen_seq`).
 		WillReturnRows(pgxmock.NewRows([]string{"nextval"}).AddRow(needGen))
 	// Need UPSERTs (if any) are programmed by the test before this.
 	mock.ExpectExec(`DELETE FROM actor_need .*WHERE snapshot_gen < \$1`).
 		WithArgs(needGen).
-		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
-	mock.ExpectQuery(`SELECT nextval\('actor_inventory_snapshot_gen_seq`).
-		WillReturnRows(pgxmock.NewRows([]string{"nextval"}).AddRow(invGen))
-	// Inventory UPSERTs (if any) are programmed by the test before this.
-	mock.ExpectExec(`DELETE FROM actor_inventory .*WHERE snapshot_gen < \$1`).
-		WithArgs(invGen).
 		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
 }
 
@@ -290,13 +280,10 @@ func expectLoadAllSlice3Empty(mock pgxmock.PgxPoolIface) {
 	mock.ExpectQuery(`FROM room_access\b`).WillReturnRows(emptyRoomAccessRows())
 	mock.ExpectQuery(`FROM actor_attribute\b`).WillReturnRows(emptyAttrRows())
 	mock.ExpectQuery(`FROM actor_known_place\b`).WillReturnRows(emptyKnownPlaceRows())
-	mock.ExpectQuery(`FROM actor_away_item\b`).WillReturnRows(emptyAwayItemRows())
 	mock.ExpectQuery(`FROM actor_visit\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "trip", "village_id", "village", "began_at", "ended_at", "told", "met", "let_in_at"}))
 	mock.ExpectQuery(`FROM actor_journey\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "trip", "village_id", "village", "nights", "carries", "heard_at"}))
-}
-
-func emptyAwayItemRows() *pgxmock.Rows {
-	return pgxmock.NewRows([]string{"actor_id", "item_kind", "quantity", "worn", "bought_from", "bought_at"})
+	mock.ExpectQuery(`FROM kept_good\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "on_journey", "good"}))
+	mock.ExpectQuery(`FROM actor_seen_ground\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "corner_x", "corner_y", "width", "height", "seen"}))
 }
 
 // expectActorSlice3TailsEmpty programs the dwell-credit + room-access +
@@ -327,8 +314,8 @@ func expectActorSlice3TailsEmpty(mock pgxmock.PgxPoolIface, dwellGen, roomGen, a
 	mock.ExpectExec(`DELETE FROM actor_known_place .*WHERE snapshot_gen < \$1`).
 		WithArgs(knownPlaceGen).
 		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
-	mock.ExpectExec(`DELETE FROM actor_away_item`).WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
 	mock.ExpectExec(`DELETE FROM actor_journey`).WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
+	mock.ExpectExec(`DELETE FROM kept_good`).WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
 	mock.ExpectExec(`DELETE FROM actor_visit`).WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
 }
 
@@ -416,17 +403,6 @@ func TestActorsRepo_LoadAll_HappyPath(t *testing.T) {
 		WillReturnRows(pgxmock.NewRows([]string{"actor_id", "key", "value"}).
 			AddRow(actA, "hunger", 4).
 			AddRow(actA, "tiredness", 18))
-
-	usesLeft := 5
-	wornLeft := 240
-	boughtFrom := "Josiah Thorne"
-	boughtAt := time.Date(2026, 12, 18, 13, 16, 0, 0, time.UTC)
-	mock.ExpectQuery(`FROM actor_inventory\b`).
-		WillReturnRows(pgxmock.NewRows([]string{"actor_id", "item_kind", "quantity", "uses_left", "worn_minutes_left", "worn_spares", "bought_from", "bought_at"}).
-			AddRow(actA, "ale", 3, (*int)(nil), (*int)(nil), []int(nil), (*string)(nil), (*time.Time)(nil)).
-			AddRow(actA, "coin_purse", 1, (*int)(nil), (*int)(nil), []int(nil), (*string)(nil), (*time.Time)(nil)).
-			AddRow(actA, "skillet", 2, &usesLeft, (*int)(nil), []int(nil), (*string)(nil), (*time.Time)(nil)). // durable-tool wear (LLM-330)
-			AddRow(actA, "coat", 2, (*int)(nil), &wornLeft, []int{90}, &boughtFrom, &boughtAt))                // garment wear (LLM-422)
 
 	expectLoadAllContinuityEmpty(mock)
 	expectLoadAllSlice3Empty(mock)
@@ -552,26 +528,6 @@ func TestActorsRepo_LoadAll_HappyPath(t *testing.T) {
 	if len(a.Needs) != 2 || a.Needs["hunger"] != 4 || a.Needs["tiredness"] != 18 {
 		t.Errorf("Needs = %v", a.Needs)
 	}
-	if len(a.Inventory) != 4 || a.Inventory["ale"] != 3 || a.Inventory["skillet"] != 2 || a.Inventory["coat"] != 2 {
-		t.Errorf("Inventory = %v", a.Inventory)
-	}
-	// LLM-330: a non-NULL uses_left restores the in-use tool's wear; NULL rows
-	// leave no entry.
-	if len(a.ToolWear) != 1 || a.ToolWear["skillet"] != 5 {
-		t.Errorf("ToolWear = %v, want skillet:5", a.ToolWear)
-	}
-	// LLM-422: a non-NULL worn_minutes_left restores the in-use garment's wear;
-	// NULL rows leave no entry. The coat's worn_minutes_left (240) lands, the
-	// skillet's tool wear does not bleed into GarmentWear.
-	if len(a.GarmentWear) != 1 || a.GarmentWear["coat"] != 240 {
-		t.Errorf("GarmentWear = %v, want coat:240", a.GarmentWear)
-	}
-	if len(a.WornSpares) != 1 || !slices.Equal(a.WornSpares["coat"], []int{90}) {
-		t.Errorf("WornSpares = %v, want coat:[90] (LLM-1192)", a.WornSpares)
-	}
-	if want := (sim.Purchase{Seller: boughtFrom, At: boughtAt}); len(a.BoughtFrom) != 1 || a.BoughtFrom["coat"] != want {
-		t.Errorf("BoughtFrom = %v, want coat:%v only (LLM-1462)", a.BoughtFrom, want)
-	}
 
 	// Bare actor with all-NULL nullable fields.
 	b := got[actB]
@@ -624,8 +580,8 @@ func TestActorsRepo_LoadAll_HappyPath(t *testing.T) {
 	if b.SourceActivity != nil {
 		t.Errorf("actB SourceActivity = %+v, want nil (idle town-repair sentinel — LLM-737)", b.SourceActivity)
 	}
-	if len(b.Needs) != 0 || len(b.Inventory) != 0 {
-		t.Errorf("actB Needs=%v Inventory=%v", b.Needs, b.Inventory)
+	if len(b.Needs) != 0 || b.Goods.Len() != 0 {
+		t.Errorf("actB Needs=%v Inventory=%v", b.Needs, b.Goods.Counts())
 	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -655,30 +611,6 @@ func TestActorsRepo_LoadAll_OrphanNeed(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "orphan need row") {
 		t.Errorf("err = %v, want substring 'orphan need row'", err)
-	}
-}
-
-// TestActorsRepo_LoadAll_OrphanInventory — same shape but on inventory.
-func TestActorsRepo_LoadAll_OrphanInventory(t *testing.T) {
-	mock, repo := newMockPoolA(t)
-	mock.MatchExpectationsInOrder(false)
-
-	mock.ExpectQuery(`FROM actor\b`).
-		WillReturnRows(pgxmock.NewRows(actorParentColumns()))
-
-	mock.ExpectQuery(`FROM actor_need\b`).
-		WillReturnRows(emptyNeedRows())
-
-	mock.ExpectQuery(`FROM actor_inventory\b`).
-		WillReturnRows(pgxmock.NewRows([]string{"actor_id", "item_kind", "quantity", "uses_left", "worn_minutes_left", "worn_spares", "bought_from", "bought_at"}).
-			AddRow(actA, "ale", 3, (*int)(nil), (*int)(nil), []int(nil), (*string)(nil), (*time.Time)(nil)))
-
-	_, err := repo.LoadAll(context.Background())
-	if err == nil {
-		t.Fatal("LoadAll: want orphan-inventory error, got nil")
-	}
-	if !strings.Contains(err.Error(), "orphan inventory row") {
-		t.Errorf("err = %v, want substring 'orphan inventory row'", err)
 	}
 }
 
@@ -759,15 +691,6 @@ func TestActorsRepo_SaveSnapshot_FullActor(t *testing.T) {
 		WithArgs(int64(201)).
 		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
 
-	mock.ExpectQuery(`SELECT nextval\('actor_inventory_snapshot_gen_seq`).
-		WillReturnRows(pgxmock.NewRows([]string{"nextval"}).AddRow(int64(301)))
-	mock.ExpectExec(`INSERT INTO actor_inventory `).
-		WithArgs(actA, "ale", 3, nil, nil, []int(nil), int64(301), nil, nil).
-		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
-	mock.ExpectExec(`DELETE FROM actor_inventory .*WHERE snapshot_gen < \$1`).
-		WithArgs(int64(301)).
-		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
-
 	expectActorContinuityTailsEmpty(mock, 401, 501, 601)
 	expectActorSlice3TailsEmpty(mock, 4001, 6001, 7001)
 
@@ -800,7 +723,7 @@ func TestActorsRepo_SaveSnapshot_FullActor(t *testing.T) {
 			SpriteID:           "00000000-0000-0000-0000-5555eeeeeeee",
 			Facing:             "east",
 			Needs:              map[sim.NeedKey]int{"hunger": 4},
-			Inventory:          map[sim.ItemKind]int{"ale": 3},
+			Goods:              sim.GoodsOf(map[sim.ItemKind]int{"ale": 3}),
 			RoomSquare:         &roomlayout.Square{X: 2, Y: 5},
 			RoomChore:          "wipe_bar",
 		},
@@ -858,7 +781,7 @@ func TestActorsRepo_SaveSnapshot_BareActor(t *testing.T) {
 		WithArgs(int64(102)).
 		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
 
-	expectActorSaveSnapshotChildTails(mock, 202, 302)
+	expectActorSaveSnapshotChildTails(mock, 202)
 	expectActorContinuityTailsEmpty(mock, 402, 502, 602)
 	expectActorSlice3TailsEmpty(mock, 4002, 6002, 7002)
 
@@ -927,7 +850,7 @@ func TestActorsRepo_SaveSnapshot_WokenKeeperIsSavedAsleep(t *testing.T) {
 		WithArgs(int64(102)).
 		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
 
-	expectActorSaveSnapshotChildTails(mock, 202, 302)
+	expectActorSaveSnapshotChildTails(mock, 202)
 	expectActorContinuityTailsEmpty(mock, 402, 502, 602)
 	expectActorSlice3TailsEmpty(mock, 4002, 6002, 7002)
 
@@ -966,7 +889,7 @@ func TestActorsRepo_SaveSnapshot_VisitorFiltered(t *testing.T) {
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
 		WithArgs(int64(103)).
 		WillReturnResult(pgconn.NewCommandTag("DELETE 1"))
-	expectActorSaveSnapshotChildTails(mock, 203, 303)
+	expectActorSaveSnapshotChildTails(mock, 203)
 	expectActorContinuityTailsEmpty(mock, 403, 503, 603)
 	expectActorSlice3TailsEmpty(mock, 4003, 6003, 7003)
 
@@ -997,7 +920,7 @@ func TestActorsRepo_SaveSnapshot_FamiliarFiltered(t *testing.T) {
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
 		WithArgs(int64(103)).
 		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
-	expectActorSaveSnapshotChildTails(mock, 203, 303)
+	expectActorSaveSnapshotChildTails(mock, 203)
 	expectActorContinuityTailsEmpty(mock, 403, 503, 603)
 	expectActorSlice3TailsEmpty(mock, 4003, 6003, 7003)
 
@@ -1028,182 +951,11 @@ func TestActorsRepo_SaveSnapshot_EmptyMap(t *testing.T) {
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
 		WithArgs(int64(104)).
 		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
-	expectActorSaveSnapshotChildTails(mock, 204, 304)
+	expectActorSaveSnapshotChildTails(mock, 204)
 	expectActorContinuityTailsEmpty(mock, 404, 504, 604)
 	expectActorSlice3TailsEmpty(mock, 4004, 6004, 7004)
 
 	if err := repo.SaveSnapshot(context.Background(), fakeTx{mock: mock}, map[sim.ActorID]*sim.Actor{}); err != nil {
-		t.Fatalf("SaveSnapshot: %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Errorf("expectations: %v", err)
-	}
-}
-
-// TestActorsRepo_SaveSnapshot_ZeroQtyInventoryDropped — inventory
-// entries with quantity <= 0 are NOT UPSERTed. The trailing DELETE
-// sweep eventually prunes the row from the table; in this test we
-// just confirm no INSERT into actor_inventory fires for the zero
-// entry.
-func TestActorsRepo_SaveSnapshot_ZeroQtyInventoryDropped(t *testing.T) {
-	mock, repo := newMockPoolA(t)
-
-	expectActorSaveSnapshotPrelude(mock, 105)
-
-	mock.ExpectExec(`INSERT INTO actor `).
-		WithArgs(
-			actA, "Mira", 0, 0,
-			nil, nil, nil,
-			nil, nil,
-			20, nil, nil, nil,
-			nil, nil,
-			(*time.Time)(nil), (*time.Time)(nil), (*time.Time)(nil),
-			int64(0), "idle",
-			nil, "south",
-			int64(105),
-			nil,
-			"", 0, int64(0), // production_item / batch_qty / remaining_seconds — idle sentinel (LLM-319)
-			(*time.Time)(nil),                           // estate_rate_assessed_at — never assessed
-			"", 0, (*time.Time)(nil), (*time.Time)(nil), // town_repair_* — idle sentinel (LLM-737)
-			nil,               // livestock_yield — not an animal (LLM-797)
-			[]string{},        // wearing — nothing worn (LLM-800)
-			(*time.Time)(nil), // closed_until — not closed early (LLM-817)
-			0, "",             // standing / standing_rank_seen (LLM-892)
-			nil, 0, // lantern never lit, no stub (LLM-846)
-			nil, nil, // farm_tools_worn — no upkeep loss (LLM-1005)
-			nil, nil, nil, // estate_rate_paid — none (LLM-1016)
-			"", int64(0), // wright_job_kind / wright_job_order_id — no job (LLM-1092)
-			nil, nil, "", "", "", // room_square_x / _y / _room / room_chore / room_square_structure_id — no square (LLM-1250)
-			int64(0),       // production_total_seconds — no cycle (LLM-1256)
-			nil,            // production_inputs — no cycle (LLM-1538)
-			"here", nil, 0, // presence, away_since, away_coins (LLM-1542)
-			nil, nil, nil, nil, // guest_* (LLM-1544)
-			nil, nil, nil, nil, // guest_* of the visit (LLM-1547)
-			nil, // guest_session (LLM-1552)
-		).
-		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
-	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
-		WithArgs(int64(105)).
-		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
-
-	mock.ExpectQuery(`SELECT nextval\('actor_need_snapshot_gen_seq`).
-		WillReturnRows(pgxmock.NewRows([]string{"nextval"}).AddRow(int64(205)))
-	mock.ExpectExec(`DELETE FROM actor_need .*WHERE snapshot_gen < \$1`).
-		WithArgs(int64(205)).
-		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
-
-	// Inventory tier: ale gets UPSERTed (qty=3), bread is SKIPPED (qty=0).
-	mock.ExpectQuery(`SELECT nextval\('actor_inventory_snapshot_gen_seq`).
-		WillReturnRows(pgxmock.NewRows([]string{"nextval"}).AddRow(int64(305)))
-	mock.ExpectExec(`INSERT INTO actor_inventory `).
-		WithArgs(actA, "ale", 3, nil, nil, []int(nil), int64(305), nil, nil).
-		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
-	mock.ExpectExec(`DELETE FROM actor_inventory .*WHERE snapshot_gen < \$1`).
-		WithArgs(int64(305)).
-		WillReturnResult(pgconn.NewCommandTag("DELETE 1")) // bread row swept
-
-	expectActorContinuityTailsEmpty(mock, 405, 505, 605)
-	expectActorSlice3TailsEmpty(mock, 4005, 6005, 7005)
-
-	actors := map[sim.ActorID]*sim.Actor{
-		actA: {
-			ID:          actA,
-			DisplayName: "Mira",
-			Coins:       20,
-			State:       "idle",
-			Inventory: map[sim.ItemKind]int{
-				"ale":   3,
-				"bread": 0, // zero qty → skip UPSERT, swept by DELETE
-			},
-		},
-	}
-	if err := repo.SaveSnapshot(context.Background(), fakeTx{mock: mock}, actors); err != nil {
-		t.Fatalf("SaveSnapshot: %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Errorf("expectations: %v", err)
-	}
-}
-
-// TestActorsRepo_SaveSnapshot_ToolWearUsesLeft — LLM-330: a ToolWear entry
-// rides the kind's inventory row as uses_left; a wear entry whose kind has no
-// inventory row (the sold-every-unit corner) is dropped, not written.
-func TestActorsRepo_SaveSnapshot_ToolWearUsesLeft(t *testing.T) {
-	mock, repo := newMockPoolA(t)
-	boughtAt := time.Date(2026, 12, 18, 13, 16, 0, 0, time.UTC)
-
-	expectActorSaveSnapshotPrelude(mock, 106)
-
-	mock.ExpectExec(`INSERT INTO actor `).
-		WithArgs(
-			actA, "Mira", 0, 0,
-			nil, nil, nil,
-			nil, nil,
-			20, nil, nil, nil,
-			nil, nil,
-			(*time.Time)(nil), (*time.Time)(nil), (*time.Time)(nil),
-			int64(0), "idle",
-			nil, "south",
-			int64(106),
-			nil,
-			"", 0, int64(0), // production_item / batch_qty / remaining_seconds — idle sentinel (LLM-319)
-			(*time.Time)(nil),                           // estate_rate_assessed_at — never assessed
-			"", 0, (*time.Time)(nil), (*time.Time)(nil), // town_repair_* — idle sentinel (LLM-737)
-			nil,               // livestock_yield — not an animal (LLM-797)
-			[]string{},        // wearing — nothing worn (LLM-800)
-			(*time.Time)(nil), // closed_until — not closed early (LLM-817)
-			0, "",             // standing / standing_rank_seen (LLM-892)
-			nil, 0, // lantern never lit, no stub (LLM-846)
-			nil, nil, // farm_tools_worn — no upkeep loss (LLM-1005)
-			nil, nil, nil, // estate_rate_paid — none (LLM-1016)
-			"", int64(0), // wright_job_kind / wright_job_order_id — no job (LLM-1092)
-			nil, nil, "", "", "", // room_square_x / _y / _room / room_chore / room_square_structure_id — no square (LLM-1250)
-			int64(0),       // production_total_seconds — no cycle (LLM-1256)
-			nil,            // production_inputs — no cycle (LLM-1538)
-			"here", nil, 0, // presence, away_since, away_coins (LLM-1542)
-			nil, nil, nil, nil, // guest_* (LLM-1544)
-			nil, nil, nil, nil, // guest_* of the visit (LLM-1547)
-			nil, // guest_session (LLM-1552)
-		).
-		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
-	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
-		WithArgs(int64(106)).
-		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
-
-	mock.ExpectQuery(`SELECT nextval\('actor_need_snapshot_gen_seq`).
-		WillReturnRows(pgxmock.NewRows([]string{"nextval"}).AddRow(int64(206)))
-	mock.ExpectExec(`DELETE FROM actor_need .*WHERE snapshot_gen < \$1`).
-		WithArgs(int64(206)).
-		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
-
-	mock.ExpectQuery(`SELECT nextval\('actor_inventory_snapshot_gen_seq`).
-		WillReturnRows(pgxmock.NewRows([]string{"nextval"}).AddRow(int64(306)))
-	mock.ExpectExec(`INSERT INTO actor_inventory `).
-		WithArgs(actA, "skillet", 2, 5, nil, []int(nil), int64(306), "Ezekiel Crane", boughtAt).
-		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
-	mock.ExpectExec(`DELETE FROM actor_inventory .*WHERE snapshot_gen < \$1`).
-		WithArgs(int64(306)).
-		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
-
-	expectActorContinuityTailsEmpty(mock, 406, 506, 606)
-	expectActorSlice3TailsEmpty(mock, 4006, 6006, 7006)
-
-	actors := map[sim.ActorID]*sim.Actor{
-		actA: {
-			ID:          actA,
-			DisplayName: "Mira",
-			Coins:       20,
-			State:       "idle",
-			Inventory:   map[sim.ItemKind]int{"skillet": 2},
-			// LLM-1462: who it was bought of rides the same row.
-			BoughtFrom: map[sim.ItemKind]sim.Purchase{"skillet": {Seller: "Ezekiel Crane", At: boughtAt}},
-			ToolWear: map[sim.ItemKind]int{
-				"skillet": 5,
-				"mallet":  2, // no mallet inventory row — wear rides nothing, dropped
-			},
-		},
-	}
-	if err := repo.SaveSnapshot(context.Background(), fakeTx{mock: mock}, actors); err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -1358,51 +1110,6 @@ func TestActorsRepo_SaveSnapshot_EmptyNeedKey(t *testing.T) {
 	assertValidationOnly(t, mock, err, "empty need key")
 }
 
-// TestActorsRepo_SaveSnapshot_NegativeInventoryQuantity — negative
-// quantities are almost certainly command-handler bugs; reject rather
-// than silently treat as deletion.
-func TestActorsRepo_SaveSnapshot_NegativeInventoryQuantity(t *testing.T) {
-	mock, repo := newMockPoolA(t)
-	actors := map[sim.ActorID]*sim.Actor{
-		actA: {
-			ID: actA, DisplayName: "X", State: "idle",
-			Inventory: map[sim.ItemKind]int{"ale": -1},
-		},
-	}
-	err := repo.SaveSnapshot(context.Background(), fakeTx{mock: mock}, actors)
-	assertValidationOnly(t, mock, err, "quantity=-1")
-}
-
-// TestActorsRepo_SaveSnapshot_NonPositiveToolWear — LLM-330: applyToolWear
-// deletes a wear entry at zero, so a non-positive value is a mechanics bug;
-// reject rather than persist a broken counter.
-func TestActorsRepo_SaveSnapshot_NonPositiveToolWear(t *testing.T) {
-	mock, repo := newMockPoolA(t)
-	actors := map[sim.ActorID]*sim.Actor{
-		actA: {
-			ID: actA, DisplayName: "X", State: "idle",
-			Inventory: map[sim.ItemKind]int{"skillet": 1},
-			ToolWear:  map[sim.ItemKind]int{"skillet": 0},
-		},
-	}
-	err := repo.SaveSnapshot(context.Background(), fakeTx{mock: mock}, actors)
-	assertValidationOnly(t, mock, err, "uses_left=0")
-}
-
-// TestActorsRepo_SaveSnapshot_EmptyInventoryKind — guards whitespace /
-// empty item_kind keys.
-func TestActorsRepo_SaveSnapshot_EmptyInventoryKind(t *testing.T) {
-	mock, repo := newMockPoolA(t)
-	actors := map[sim.ActorID]*sim.Actor{
-		actA: {
-			ID: actA, DisplayName: "X", State: "idle",
-			Inventory: map[sim.ItemKind]int{"   ": 3},
-		},
-	}
-	err := repo.SaveSnapshot(context.Background(), fakeTx{mock: mock}, actors)
-	assertValidationOnly(t, mock, err, "empty inventory item kind")
-}
-
 // TestActorsRepo_SaveSnapshot_NilTx — defensive guard.
 func TestActorsRepo_SaveSnapshot_NilTx(t *testing.T) {
 	_, repo := newMockPoolA(t)
@@ -1506,7 +1213,6 @@ func TestActorsRepo_LoadAll_Continuity(t *testing.T) {
 				(*string)(nil), // guest_session (LLM-1552)
 			))
 	mock.ExpectQuery(`FROM actor_need\b`).WillReturnRows(emptyNeedRows())
-	mock.ExpectQuery(`FROM actor_inventory\b`).WillReturnRows(emptyInvRows())
 
 	factsJSON := []byte(`[{"at":"2026-05-19T14:30:00Z","kind":"spoke","text":"Good morrow"},` +
 		`{"at":"2026-05-19T15:00:00Z","kind":"paid","text":"bought ale"}]`)
@@ -1597,7 +1303,6 @@ func TestActorsRepo_LoadAll_OrphanRelationship(t *testing.T) {
 	mock.MatchExpectationsInOrder(false)
 	mock.ExpectQuery(`FROM actor\b`).WillReturnRows(pgxmock.NewRows(actorParentColumns()))
 	mock.ExpectQuery(`FROM actor_need\b`).WillReturnRows(emptyNeedRows())
-	mock.ExpectQuery(`FROM actor_inventory\b`).WillReturnRows(emptyInvRows())
 	mock.ExpectQuery(`FROM actor_relationship\b`).
 		WillReturnRows(pgxmock.NewRows(relationshipColumns()).
 			AddRow(actA, actB, "", []byte("[]"), 0, (*time.Time)(nil), (*time.Time)(nil), tsEntered, tsEntered, 0))
@@ -1613,7 +1318,6 @@ func TestActorsRepo_LoadAll_OrphanNarrative(t *testing.T) {
 	mock.MatchExpectationsInOrder(false)
 	mock.ExpectQuery(`FROM actor\b`).WillReturnRows(pgxmock.NewRows(actorParentColumns()))
 	mock.ExpectQuery(`FROM actor_need\b`).WillReturnRows(emptyNeedRows())
-	mock.ExpectQuery(`FROM actor_inventory\b`).WillReturnRows(emptyInvRows())
 	mock.ExpectQuery(`FROM actor_relationship\b`).WillReturnRows(emptyRelRows())
 	mock.ExpectQuery(`FROM actor_narrative_state\b`).
 		WillReturnRows(pgxmock.NewRows(narrativeColumns()).
@@ -1630,7 +1334,6 @@ func TestActorsRepo_LoadAll_OrphanAcquaintance(t *testing.T) {
 	mock.MatchExpectationsInOrder(false)
 	mock.ExpectQuery(`FROM actor\b`).WillReturnRows(pgxmock.NewRows(actorParentColumns()))
 	mock.ExpectQuery(`FROM actor_need\b`).WillReturnRows(emptyNeedRows())
-	mock.ExpectQuery(`FROM actor_inventory\b`).WillReturnRows(emptyInvRows())
 	mock.ExpectQuery(`FROM actor_relationship\b`).WillReturnRows(emptyRelRows())
 	mock.ExpectQuery(`FROM actor_narrative_state\b`).WillReturnRows(emptyNarrRows())
 	mock.ExpectQuery(`FROM npc_acquaintance\b`).
@@ -1652,7 +1355,6 @@ func TestActorsRepo_LoadAll_RelationshipSelfRejected(t *testing.T) {
 	mock.MatchExpectationsInOrder(false)
 	mock.ExpectQuery(`FROM actor\b`).WillReturnRows(oneBareActorRows())
 	mock.ExpectQuery(`FROM actor_need\b`).WillReturnRows(emptyNeedRows())
-	mock.ExpectQuery(`FROM actor_inventory\b`).WillReturnRows(emptyInvRows())
 	mock.ExpectQuery(`FROM actor_relationship\b`).
 		WillReturnRows(pgxmock.NewRows(relationshipColumns()).
 			AddRow(actA, actA, "", []byte("[]"), 0, (*time.Time)(nil), (*time.Time)(nil), tsEntered, tsEntered, 0))
@@ -1670,7 +1372,6 @@ func TestActorsRepo_LoadAll_RelationshipNegativeCount(t *testing.T) {
 	mock.MatchExpectationsInOrder(false)
 	mock.ExpectQuery(`FROM actor\b`).WillReturnRows(oneBareActorRows())
 	mock.ExpectQuery(`FROM actor_need\b`).WillReturnRows(emptyNeedRows())
-	mock.ExpectQuery(`FROM actor_inventory\b`).WillReturnRows(emptyInvRows())
 	mock.ExpectQuery(`FROM actor_relationship\b`).
 		WillReturnRows(pgxmock.NewRows(relationshipColumns()).
 			AddRow(actA, actB, "", []byte("[]"), -1, (*time.Time)(nil), (*time.Time)(nil), tsEntered, tsEntered, 0))
@@ -1725,7 +1426,7 @@ func TestActorsRepo_SaveSnapshot_Continuity(t *testing.T) {
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
 		WithArgs(int64(701)).
 		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
-	expectActorSaveSnapshotChildTails(mock, 801, 901)
+	expectActorSaveSnapshotChildTails(mock, 801)
 
 	// Relationship tier.
 	wantFacts := []sim.SalientFact{{At: tsTickedAt, Kind: "spoke", Text: "Good morrow"}}
@@ -1845,7 +1546,7 @@ func TestActorsRepo_SaveSnapshot_EmptySalientFacts(t *testing.T) {
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
 		WithArgs(int64(702)).
 		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
-	expectActorSaveSnapshotChildTails(mock, 802, 902)
+	expectActorSaveSnapshotChildTails(mock, 802)
 
 	mock.ExpectQuery(`SELECT nextval\('actor_relationship_snapshot_gen_seq`).
 		WillReturnRows(pgxmock.NewRows([]string{"nextval"}).AddRow(int64(1002)))
@@ -2037,7 +1738,7 @@ func TestActorsRepo_SaveSnapshot_AcquaintanceMultibyteWithinLimit(t *testing.T) 
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
 		WithArgs(int64(706)).
 		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
-	expectActorSaveSnapshotChildTails(mock, 806, 906)
+	expectActorSaveSnapshotChildTails(mock, 806)
 
 	// Relationship + narrative tiers empty.
 	mock.ExpectQuery(`SELECT nextval\('actor_relationship_snapshot_gen_seq`).
@@ -2105,7 +1806,6 @@ func TestActorsRepo_LoadAll_Slice3(t *testing.T) {
 
 	mock.ExpectQuery(`FROM actor\b`).WillReturnRows(oneBareActorRows())
 	mock.ExpectQuery(`FROM actor_need\b`).WillReturnRows(emptyNeedRows())
-	mock.ExpectQuery(`FROM actor_inventory\b`).WillReturnRows(emptyInvRows())
 	expectLoadAllContinuityEmpty(mock)
 
 	rem := 3
@@ -2122,9 +1822,10 @@ func TestActorsRepo_LoadAll_Slice3(t *testing.T) {
 			AddRow(actA, "businessowner", []byte(`{"flavor":"flamboyant"}`)))
 	mock.ExpectQuery(`FROM actor_known_place\b`).WillReturnRows(emptyKnownPlaceRows())
 
-	mock.ExpectQuery(`FROM actor_away_item\b`).WillReturnRows(emptyAwayItemRows())
 	mock.ExpectQuery(`FROM actor_visit\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "trip", "village_id", "village", "began_at", "ended_at", "told", "met", "let_in_at"}))
 	mock.ExpectQuery(`FROM actor_journey\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "trip", "village_id", "village", "nights", "carries", "heard_at"}))
+	mock.ExpectQuery(`FROM kept_good\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "on_journey", "good"}))
+	mock.ExpectQuery(`FROM actor_seen_ground\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "corner_x", "corner_y", "width", "height", "seen"}))
 
 	actors, err := repo.LoadAll(context.Background())
 	if err != nil {
@@ -2178,7 +1879,6 @@ func TestActorsRepo_LoadAll_OrphanDwellCredit(t *testing.T) {
 
 	mock.ExpectQuery(`FROM actor\b`).WillReturnRows(pgxmock.NewRows(actorParentColumns()))
 	mock.ExpectQuery(`FROM actor_need\b`).WillReturnRows(emptyNeedRows())
-	mock.ExpectQuery(`FROM actor_inventory\b`).WillReturnRows(emptyInvRows())
 	expectLoadAllContinuityEmpty(mock)
 	mock.ExpectQuery(`FROM actor_dwell_credit\b`).
 		WillReturnRows(pgxmock.NewRows(dwellCreditColumns()).
@@ -2198,7 +1898,6 @@ func TestActorsRepo_LoadAll_DwellCreditShapeRejected(t *testing.T) {
 
 	mock.ExpectQuery(`FROM actor\b`).WillReturnRows(oneBareActorRows())
 	mock.ExpectQuery(`FROM actor_need\b`).WillReturnRows(emptyNeedRows())
-	mock.ExpectQuery(`FROM actor_inventory\b`).WillReturnRows(emptyInvRows())
 	expectLoadAllContinuityEmpty(mock)
 	bad := 4
 	mock.ExpectQuery(`FROM actor_dwell_credit\b`).
@@ -2220,7 +1919,6 @@ func TestActorsRepo_LoadAll_RoomAccessNonPositiveLedger(t *testing.T) {
 
 	mock.ExpectQuery(`FROM actor\b`).WillReturnRows(oneBareActorRows())
 	mock.ExpectQuery(`FROM actor_need\b`).WillReturnRows(emptyNeedRows())
-	mock.ExpectQuery(`FROM actor_inventory\b`).WillReturnRows(emptyInvRows())
 	expectLoadAllContinuityEmpty(mock)
 	mock.ExpectQuery(`FROM actor_dwell_credit\b`).WillReturnRows(emptyDwellRows())
 	mock.ExpectQuery(`FROM room_access\b`).
@@ -2240,7 +1938,6 @@ func TestActorsRepo_LoadAll_AttributeInvalidJSON(t *testing.T) {
 
 	mock.ExpectQuery(`FROM actor\b`).WillReturnRows(oneBareActorRows())
 	mock.ExpectQuery(`FROM actor_need\b`).WillReturnRows(emptyNeedRows())
-	mock.ExpectQuery(`FROM actor_inventory\b`).WillReturnRows(emptyInvRows())
 	expectLoadAllContinuityEmpty(mock)
 	mock.ExpectQuery(`FROM actor_dwell_credit\b`).WillReturnRows(emptyDwellRows())
 	mock.ExpectQuery(`FROM room_access\b`).WillReturnRows(emptyRoomAccessRows())
@@ -2262,7 +1959,6 @@ func TestActorsRepo_LoadAll_OrphanAttribute(t *testing.T) {
 
 	mock.ExpectQuery(`FROM actor\b`).WillReturnRows(pgxmock.NewRows(actorParentColumns()))
 	mock.ExpectQuery(`FROM actor_need\b`).WillReturnRows(emptyNeedRows())
-	mock.ExpectQuery(`FROM actor_inventory\b`).WillReturnRows(emptyInvRows())
 	expectLoadAllContinuityEmpty(mock)
 	mock.ExpectQuery(`FROM actor_dwell_credit\b`).WillReturnRows(emptyDwellRows())
 	mock.ExpectQuery(`FROM room_access\b`).WillReturnRows(emptyRoomAccessRows())
@@ -2322,7 +2018,7 @@ func TestActorsRepo_SaveSnapshot_Slice3(t *testing.T) {
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
 		WithArgs(int64(710)).
 		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
-	expectActorSaveSnapshotChildTails(mock, 810, 910)
+	expectActorSaveSnapshotChildTails(mock, 810)
 	expectActorContinuityTailsEmpty(mock, 410, 510, 610)
 
 	// Dwell credit tier (one item-source credit).
@@ -2390,8 +2086,8 @@ func TestActorsRepo_SaveSnapshot_Slice3(t *testing.T) {
 		},
 	}
 
-	mock.ExpectExec(`DELETE FROM actor_away_item`).WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
 	mock.ExpectExec(`DELETE FROM actor_journey`).WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
+	mock.ExpectExec(`DELETE FROM kept_good`).WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
 	mock.ExpectExec(`DELETE FROM actor_visit`).WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
 
 	if err := repo.SaveSnapshot(context.Background(), fakeTx{mock: mock}, actors); err != nil {

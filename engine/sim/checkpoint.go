@@ -190,6 +190,7 @@ type MutableWorldSettings struct {
 // WorldEnvironment and Phase are value types — a plain assignment copies them.
 func (w *World) BuildCheckpointSnapshot() *CheckpointSnapshot {
 	w.Environment.SaveNumber++ // also for a save that fails: a number is never used twice
+	w.numberThings()
 	cp := &CheckpointSnapshot{
 		Actors:          make(map[ActorID]*Actor, len(w.Actors)),
 		AwayActors:      make(map[ActorID]*Actor, len(w.AwayActors)),

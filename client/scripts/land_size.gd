@@ -181,7 +181,7 @@ func _build_grow() -> void:
     row.add_theme_constant_override("separation", 4)
     _grow_box.add_child(row)
     for step in [-STEP, STEP]:
-        var button := _button(row, "−" if step < 0 else "+", func() -> void: _set_count(_count() + step))
+        var button := _button(row, "–" if step < 0 else "+", func() -> void: _set_count(_count() + step))
         button.size_flags_horizontal = Control.SIZE_FILL
         button.custom_minimum_size.x = 34
         _count_buttons.append(button)

@@ -513,7 +513,7 @@ func buildRestocking(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			continue // LLM-608: while worn, only what his own work consumes — not the shelves
 		}
 		cap := e.Cap()
-		current := actorSnap.Owned()[e.Item]
+		current := actorSnap.Owned().Count(e.Item)
 		if hasStore && loads.HandsFull(actorID, e.Item) {
 			continue // he is told to take it to his shop (buildHandsFull, LLM-1658)
 		}
@@ -975,18 +975,19 @@ func vendorsFromOffers(snap *sim.Snapshot, buyerID sim.ActorID, buyerSnap *sim.A
 		vendorID  sim.ActorID
 		structure *sim.Structure
 		// soldTo marks a representative the buyer remembers selling this item to
-		// (LLM-555). Carried on the pick rather than tested after the fact so a shop
-		// is judged by the keeper who would actually take the offer: a CLEAN keeper
-		// outranks a sold-to one, and the structure is dropped only when every
-		// candidate there is someone she sold to — which is exactly when the pay
-		// gate would refuse all of them too. Testing only the lowest-ActorID
+		// (LLM-555), the maker of it left out (soldToBarsBuyBack). Carried on the
+		// pick rather than tested after the fact so a shop is judged by the keeper
+		// who would actually take the offer: a CLEAN keeper outranks a sold-to one,
+		// and the structure is dropped only when every candidate there is someone
+		// she sold to. The pay gates would refuse those too, unless one of them has
+		// a quote out for her, which this list does not look at. Testing only the lowest-ActorID
 		// representative would hide a shop whose other keeper the gate permits,
 		// leaving cue and substrate disagreeing (code_review).
 		soldTo bool
 	}
 	best := map[sim.StructureID]pick{}
 	for _, o := range offers {
-		soldTo := peerRememberedSoldTo(snap, buyerSnap, o.VendorID, itemKind)
+		soldTo := soldToBarsBuyBack(snap, buyerSnap, o.VendorID, itemKind)
 		if cur, ok := best[o.StructureID]; ok {
 			if !cur.soldTo && soldTo {
 				continue // a keeper she has no such history with outranks one she does
@@ -1688,6 +1689,8 @@ func renderRestocking(b *strings.Builder, v *RestockingView) {
 			}
 			most := it.Load.most(wanted)
 			switch {
+			case v.Pay == PayAvailable && it.Block == copresentBuyToOrder && it.Load.byCart(wanted):
+				renderCoPresentLoadToOrder(b, it.CoPresentSeller, it.ItemLabel, it.kind, it.Load, wanted)
 			case v.Pay == PayAvailable && !it.Block.holdsOff() && it.Load.byCart(wanted):
 				renderCoPresentBuyLoad(b, it.CoPresentSeller, it.ItemLabel, it.kind, it.Load, wanted)
 			case most == 0 && wanted > 0 && !it.Block.holdsOff():
@@ -1698,6 +1701,9 @@ func renderRestocking(b *strings.Builder, v *RestockingView) {
 				// pressing the seller into another no (the live 11-round sage standoff).
 				renderCoPresentBuySoften(b, it.CoPresentSeller, it.ItemLabel, it.Block)
 			case it.Block == copresentBuyToOrder:
+				if v.Pay == PayAvailable && most < wanted {
+					fmt.Fprintf(b, "Order no more than %d at a time, for more cannot be carried. ", most)
+				}
 				renderCoPresentBuyToOrder(b, it.CoPresentSeller, it.ItemLabel, it.kind, v.Pay)
 			case it.SellerStock > 0 && it.SellerStock < headroom && it.SellerStock == most:
 				// He can't cover the whole headroom — cap the ask at what he holds so "qty up to

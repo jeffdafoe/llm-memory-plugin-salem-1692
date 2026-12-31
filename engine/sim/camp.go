@@ -318,7 +318,7 @@ func PitchTent(actorID ActorID, now time.Time) Command {
 			if err := campWorkGate(w, actor, now); err != nil {
 				return nil, err
 			}
-			if actor.Inventory[TentItemKind] < 1 {
+			if actor.Goods.Count(TentItemKind) < 1 {
 				return nil, ErrCampNoTent
 			}
 			if FindCamp(w.VillageObjects, actorID) != nil {
@@ -335,10 +335,7 @@ func PitchTent(actorID ActorID, now time.Time) Command {
 				return nil, err
 			}
 
-			actor.Inventory[TentItemKind]--
-			if actor.Inventory[TentItemKind] == 0 {
-				actor.removeStock(TentItemKind)
-			}
+			actor.Goods.Spend(TentItemKind, 1)
 			tent := newVillageObject(TentAssetID, tentAsset, campPiecePos(stand, campLayout[0]), "", "", TentStatePacked)
 			tent.OwnerActorID = actorID
 			tent.EntryPolicy = EntryPolicyOwner
@@ -552,7 +549,7 @@ func removeCampObject(w *World, id VillageObjectID, now time.Time) {
 
 // returnTentToPack puts the tent back in the player's pack.
 func returnTentToPack(actor *Actor) {
-	actor.putStock(TentItemKind, 1, nil)
+	actor.Goods.Add(TentItemKind, 1)
 }
 
 // checkCampGround is the pitch gate on the ground at stand: every tile of the

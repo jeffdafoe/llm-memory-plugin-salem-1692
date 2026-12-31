@@ -26,7 +26,7 @@ func guestWorld(t *testing.T) *sim.World {
 		_, err := w.Send(sim.Command{Fn: func(w *sim.World) (any, error) {
 			w.Settings.VillageName = "Beverly"
 			w.Actors[id] = &sim.Actor{ID: id, DisplayName: name, LoginUsername: login, Kind: kind, Guest: guest, State: sim.StateIdle,
-				InsideStructureID: "tavern", CurrentHuddleID: "talk", Needs: map[sim.NeedKey]int{}, Inventory: map[sim.ItemKind]int{}}
+				InsideStructureID: "tavern", CurrentHuddleID: "talk", Needs: map[sim.NeedKey]int{}}
 			w.Huddles["talk"] = &sim.Huddle{ID: "talk", StructureID: "tavern", Members: map[sim.ActorID]struct{}{"john": {}, "john-salem": {}, "npc": {}, jeffHere: {}}}
 			return nil, nil
 		}})

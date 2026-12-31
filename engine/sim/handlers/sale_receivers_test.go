@@ -54,12 +54,12 @@ func TestSettledPayContent_ForSomeoneElse(t *testing.T) {
 // the models do. Carol drinks, Alice pays, and Alice is told who has it.
 func TestPayWithItem_TreatEndToEnd(t *testing.T) {
 	w := buildPayResponseWorld(t)
-	w.Actors["bob"].Inventory["ale"] = 3
+	w.Actors["bob"].Goods.Set("ale", 3)
 	alice := w.Actors["alice"]
 	alice.Needs = map[sim.NeedKey]int{"thirst": 19}
 	carol := &sim.Actor{ID: "carol", DisplayName: "Carol", Kind: sim.KindPC, State: sim.StateIdle,
 		InsideStructureID: "tavern", Needs: map[sim.NeedKey]int{"thirst": 19},
-		Inventory: map[sim.ItemKind]int{}, RecentActions: sim.NewRingBuffer[sim.Action](4)}
+		RecentActions: sim.NewRingBuffer[sim.Action](4)}
 	w.Actors["carol"] = carol
 	// The three talk together: a conversation, and the scene it is in.
 	for _, id := range []sim.ActorID{"alice", "carol"} {
@@ -85,8 +85,8 @@ func TestPayWithItem_TreatEndToEnd(t *testing.T) {
 	if carol.Needs["thirst"] >= 19 || alice.Needs["thirst"] != 19 {
 		t.Errorf("thirst: Carol %d, Alice %d; want only Carol's to fall from 19", carol.Needs["thirst"], alice.Needs["thirst"])
 	}
-	if alice.Coins != coins-1 || alice.Inventory["ale"] != 0 || carol.Inventory["ale"] != 0 {
-		t.Errorf("Alice has %d coins and %d ale, Carol %d ale; want %d, 0 and 0", alice.Coins, alice.Inventory["ale"], carol.Inventory["ale"], coins-1)
+	if alice.Coins != coins-1 || alice.Goods.Count("ale") != 0 || carol.Goods.Count("ale") != 0 {
+		t.Errorf("Alice has %d coins and %d ale, Carol %d ale; want %d, 0 and 0", alice.Coins, alice.Goods.Count("ale"), carol.Goods.Count("ale"), coins-1)
 	}
 	if !strings.Contains(text, "Carol has it now, not you.") {
 		t.Errorf("Alice is told %q, want who has it", text)

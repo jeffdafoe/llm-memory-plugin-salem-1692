@@ -184,7 +184,6 @@ func EnterCourt(now time.Time) Command {
 			Facing:     "south",
 			Pos:        door,
 			Needs:      seedVisitorNeeds(),
-			Inventory:  map[ItemKind]int{},
 			Attributes: map[string][]byte{},
 			State:      StateIdle,
 		}

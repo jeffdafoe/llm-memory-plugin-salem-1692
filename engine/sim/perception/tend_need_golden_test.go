@@ -64,7 +64,7 @@ func thirstyWorkerAtInn() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		WorkStructureID:   inn,
 		InsideStructureID: inn,
 		CurrentHuddleID:   huddle,
-		Inventory:         map[sim.ItemKind]int{"porridge": 9, "water": 6},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"porridge": 9, "water": 6}),
 		Needs:             map[sim.NeedKey]int{},
 	}
 	kinds := innDishCatalog()

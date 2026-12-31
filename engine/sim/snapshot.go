@@ -28,10 +28,15 @@ type Snapshot struct {
 	// JourneysEnded is the journeys of our own people that ended in the last minutes
 	// (journey_ended.go). Shared: never changed in place.
 	JourneysEnded []EndedTrip
+	// GoodsKept: something is kept for somebody (KeptGood), so the journeys have work also in a
+	// village without roads.
+	GoodsKept bool
 	// JourneyEnds is how the last journey of a player ended, for an hour. GuestSessions is the
 	// sessions of the players from other villages, by hash (guest_door.go).
 	JourneyEnds   map[ActorID]JourneyEnd
 	GuestSessions map[string]GuestSession
+	// PlayerSight is how far a player sees, in tiles (WorldSettings.PlayerSight, LLM-1693).
+	PlayerSight int
 	// GuestDoors is the door codes that are open, by hash: a wrong one needs no command.
 	GuestDoors map[string]bool
 	// GuestFogs is the guests who were called home and are still here, and GuestsGone the players

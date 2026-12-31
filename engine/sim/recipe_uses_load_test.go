@@ -33,7 +33,7 @@ func loadRecipeUsesWorld(t *testing.T) *sim.World {
 			Inputs: []sim.RecipeInput{{Item: "meat", Qty: 2}}},
 	})
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
-		"josiah": {ID: "josiah", DisplayName: "Josiah", Inventory: map[sim.ItemKind]int{"meat": 3}},
+		"josiah": {ID: "josiah", DisplayName: "Josiah", Goods: sim.GoodsOf(map[sim.ItemKind]int{"meat": 3})},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {

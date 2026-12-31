@@ -293,7 +293,7 @@ func pcOmenEligible(w *World, a *Actor, kind OmenKind) bool {
 		camp := FindCamp(w.VillageObjects, a.ID)
 		return camp != nil && camp.Fire != nil
 	case OmenLanternGutters:
-		return a.Inventory[HornLanternKind] > 0
+		return a.Goods.Count(HornLanternKind) > 0
 	}
 	return false
 }

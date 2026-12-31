@@ -470,6 +470,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// smith knows a nail's worth away from the forge — so it is gated on company,
 	// not on AtOwnBusiness like the forge/restock cues.
 	p.TradeValue = buildTradeValue(snap, actorID, actorSnap, len(p.Surroundings.HuddleMembers) > 0)
+	p.UnsoldForeignGoods = buildUnsoldForeignGoods(snap, &p, actorSnap, warrants)
 	// LLM-171: the buyer-side producer-awareness sets — the goods the subject makes
 	// itself, and the goods it already holds at cap. Render strips the actionable
 	// take from a buy-quote whose every line falls in these sets (buying back your
@@ -1475,16 +1476,16 @@ func buildInFlightSourceActivity(snap *sim.Snapshot, actorID sim.ActorID, a *sim
 // map). Returns nil for an empty inventory so Render omits the line.
 // ZBBS-HOME-361.
 func buildInventoryView(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot) []InventoryItem {
-	if len(a.Inventory) == 0 {
+	if a.Goods.Len() == 0 {
 		return nil
 	}
-	out := make([]InventoryItem, 0, len(a.Inventory))
+	out := make([]InventoryItem, 0, a.Goods.Len())
 	// LLM-636: the goods this pack keeps to work with, the garment on its back,
 	// and the units a buyer is owed on an order — the same reservation the barter steers and the pay_with_item intake
 	// gate read, so the carry line names as "not for trade" exactly what the tool
 	// will refuse.
 	spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, actorID, a))
-	for kind, qty := range a.Inventory {
+	for kind, qty := range a.Goods.Kinds() {
 		if qty <= 0 {
 			continue
 		}
@@ -1511,11 +1512,11 @@ func buildInventoryView(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSna
 			// item so render can annotate the carry line and key the coinless
 			// barter cue on goods the resolver would actually accept.
 			EatHere:    def.EatHereOnly(),
-			Spare:      sim.SpareQty(a.Inventory, spokenFor, kind),
+			Spare:      sim.SpareQty(a.Goods, spokenFor, kind),
 			SpokenFor:  spokenFor[kind].Reason,
 			Owed:       spokenFor[kind].Owed,
 			BoughtOf:   carriedBoughtOf(snap, a, kind, spokenFor[kind].Reason),
-			Barterable: sim.KindBarterable(def) && sim.SpareQty(a.Inventory, spokenFor, kind) > 0,
+			Barterable: sim.KindBarterable(def) && sim.SpareQty(a.Goods, spokenFor, kind) > 0,
 			kind:       kind,
 		})
 	}
@@ -1578,7 +1579,7 @@ const candleUse = "for a lantern"
 // not the candle, so the for-sale listing does not carry it. use is the item's
 // resolved note: a recipe clause that won over the lantern note gets nothing.
 func candlePackNote(a *sim.ActorSnapshot, use string) string {
-	if use != candleUse || (a != nil && a.Inventory[sim.HornLanternKind] > 0) {
+	if use != candleUse || (a != nil && a.Goods.Count(sim.HornLanternKind) > 0) {
 		return ""
 	}
 	return "you have none"
@@ -1679,7 +1680,7 @@ func buildActiveDwellCredits(snap *sim.Snapshot, a *sim.ActorSnapshot) []DwellCr
 			LastCreditedAt: c.LastCreditedAt,
 		}
 		if c.Source == sim.DwellSourceItem && c.Kind != "" {
-			view.HeldQty = a.Inventory[c.Kind]
+			view.HeldQty = a.Goods.Count(c.Kind)
 		}
 		if c.RemainingTicks != nil {
 			rt := *c.RemainingTicks
@@ -4198,14 +4199,14 @@ func commissionableGoods(snap *sim.Snapshot, subject sim.ActorID, onShelf map[si
 		if !sim.CommissionableKind(snap.Recipes, snap.ItemKinds, actorSnap.RestockPolicy, e.Item) {
 			continue
 		}
-		if !sim.HasProduceInputs(snap.Recipes[e.Item], actorSnap.Inventory) {
+		if !sim.HasProduceInputs(snap.Recipes[e.Item], actorSnap.Goods) {
 			continue
 		}
 		label := itemDisplayLabel(snap, e.Item)
 		if label == "" {
 			continue
 		}
-		out = append(out, OfferableGood{Label: label, OnHand: 0, HeldBack: actorSnap.Inventory[e.Item] > 0, Commission: true, Making: makingPhrase(snap, actorSnap, e.Item), kind: e.Item})
+		out = append(out, OfferableGood{Label: label, OnHand: 0, HeldBack: actorSnap.Goods.Count(e.Item) > 0, Commission: true, Making: makingPhrase(snap, actorSnap, e.Item), kind: e.Item})
 	}
 	return out
 }
@@ -4992,7 +4993,7 @@ func buildPendingOrderViews(snap *sim.Snapshot, subject sim.ActorID) (fromMe, to
 			v.AwaitingMake = orderAwaitingMake(snap.Orders, seller, o)
 			if v.AwaitingMake && seller != nil {
 				// Free for THIS order: held less what the other Ready orders owe.
-				free := seller.Inventory[o.Item] - sim.ReadyOrderQtyReservedExcept(snap.Orders, subject, o.Item, o.ID)
+				free := seller.Goods.Count(o.Item) - sim.ReadyOrderQtyReservedExcept(snap.Orders, subject, o.Item, o.ID)
 				if free > 0 && free < v.TotalQty {
 					v.OnHand = free
 				}
@@ -5065,7 +5066,7 @@ func absentRecipientNames(snap *sim.Snapshot, seller *sim.ActorSnapshot, o *sim.
 // orderAwaitingMake reports whether a seller-side Ready order can't be handed
 // over yet but the seller could MAKE the good: one it PRODUCES, held below the
 // order's need — so DeliverOrder's gate-5 stock check would bounce a
-// deliver_order call. Mirrors that gate (seller.Inventory[Item] >= Qty *
+// deliver_order call. Mirrors that gate (seller.Goods.Count(Item) >= Qty *
 // len(ConsumerIDs)) so the cue and the substrate agree on "can this be handed
 // over now." In practice this is exactly a made-to-order commission (LLM-338): a
 // normal produced-good take-home is delivered at accept (never Ready here) and
@@ -5095,7 +5096,7 @@ func orderAwaitingMake(orders map[sim.OrderID]*sim.Order, seller *sim.ActorSnaps
 		return false
 	}
 	needed := o.Qty * consumers
-	return sim.StockFreeForOrder(orders, o, seller.Inventory[o.Item]) < needed
+	return sim.StockFreeForOrder(orders, o, seller.Goods.Count(o.Item)) < needed
 }
 
 // recentlyResolvedOfferWindow bounds how long a just-settled offer stays in the
@@ -5203,7 +5204,7 @@ func goodShortfall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Actor
 	if qty <= 0 || qty > math.MaxInt/consumers {
 		return StockShortfall{}, false // malformed shape; accept rejects it on its own terms
 	}
-	held := actorSnap.Inventory[kind] // 0 when the seller holds none
+	held := actorSnap.Goods.Count(kind) // 0 when the seller holds none
 	reserved := sim.ReadyOrderQtyReserved(snap.Orders, actorID, kind)
 	if reserved < 0 || reserved > held {
 		reserved = held // only held units can be spoken for; saturation reads as all of them
@@ -5460,8 +5461,8 @@ func nightPhrase(night, today time.Time) string {
 
 // shortGood is what a buyer may read of the seller's stock of kind.
 func shortGood(seller *sim.ActorSnapshot, spokenFor map[sim.ItemKind]sim.SpokenForClaim, kind sim.ItemKind) ShortGood {
-	spare := sim.SpareQty(seller.Inventory, spokenFor, kind)
-	return ShortGood{ItemKind: kind, Spare: spare, HoldsMore: seller.Inventory[kind] > spare}
+	spare := sim.SpareQty(seller.Goods, spokenFor, kind)
+	return ShortGood{ItemKind: kind, Spare: spare, HoldsMore: seller.Goods.Count(kind) > spare}
 }
 
 // counterResponseWindow bounds how long a seller's counter is surfaced to the
@@ -5557,7 +5558,7 @@ func buildCountersAwaitingMyResponse(snap *sim.Snapshot, subject sim.ActorID, su
 		var goodsShort []sim.ItemKindQty
 		spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, subject, subjectSnap))
 		for _, pi := range e.CounterPayItems {
-			if sim.SpareQty(subjectSnap.Inventory, spokenFor, pi.Kind) < pi.Qty {
+			if sim.SpareQty(subjectSnap.Goods, spokenFor, pi.Kind) < pi.Qty {
 				goodsShort = append(goodsShort, pi)
 			}
 		}
@@ -6138,7 +6139,7 @@ func offerIsCommissionShaped(snap *sim.Snapshot, sellerID sim.ActorID, e *sim.Pa
 		return false
 	}
 	spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, sellerID, seller))
-	return sim.SpareQty(seller.Inventory, spokenFor, e.ItemKind) < e.Qty*consumers
+	return sim.SpareQty(seller.Goods, spokenFor, e.ItemKind) < e.Qty*consumers
 }
 
 // buildLaborOffersForMe scans snap.LaborLedger for the still-pending labor
@@ -6192,7 +6193,7 @@ func buildLaborOffersForMe(snap *sim.Snapshot, subject sim.ActorID) []LaborOffer
 		var missing []sim.ItemKindQty
 		if subjectIsEmployer {
 			for _, ri := range o.RewardItems {
-				if sim.SpareQty(employer.Inventory, spokenFor, ri.Kind) < ri.Qty {
+				if sim.SpareQty(employer.Goods, spokenFor, ri.Kind) < ri.Qty {
 					missing = append(missing, ri)
 				}
 			}
@@ -7425,7 +7426,7 @@ func bringsGoodsTo(subj *sim.ActorSnapshot, memberID sim.ActorID) bool {
 	if t.Settled || t.Direction != sim.TradeDirectionSell || t.CarterBuying() {
 		return false
 	}
-	return t.Keeper != "" && t.Keeper == memberID && subj.Inventory[t.Good] > 0
+	return t.Keeper != "" && t.Keeper == memberID && subj.Goods.Count(t.Good) > 0
 }
 
 // campSightTiles is how far (king's move, in tiles) an outdoor actor sees a

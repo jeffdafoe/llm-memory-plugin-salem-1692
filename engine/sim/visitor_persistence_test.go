@@ -273,8 +273,8 @@ func TestFinalizeLoad_RestoresDayPlan(t *testing.T) {
 			Phase:             sim.VisitorPhaseMakingRounds,
 			VisitedBusinesses: []sim.StructureID{shop},
 		},
-		Inventory: map[sim.ItemKind]int{"cheese": 4, "iron": 2},
-		Coins:     37,
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"cheese": 4, "iron": 2}),
+		Coins: 37,
 		RoomAccess: map[sim.RoomAccessKey]*sim.RoomAccess{
 			{RoomID: 7, Source: sim.AccessSourceLedger}: {
 				RoomID: 7, Source: sim.AccessSourceLedger, LedgerID: 99, ExpiresAt: &roomExpiry, Active: true, CreatedAt: now,
@@ -291,8 +291,8 @@ func TestFinalizeLoad_RestoresDayPlan(t *testing.T) {
 	if !ok {
 		t.Fatal("day-plan visitor not rehydrated")
 	}
-	if a.Inventory["cheese"] != 4 || a.Inventory["iron"] != 2 {
-		t.Errorf("restored Inventory = %v; want cheese:4 iron:2", a.Inventory)
+	if a.Goods.Count("cheese") != 4 || a.Goods.Count("iron") != 2 {
+		t.Errorf("restored Inventory = %v; want cheese:4 iron:2", a.Goods.Counts())
 	}
 	if a.Coins != 37 {
 		t.Errorf("restored Coins = %d; want 37", a.Coins)

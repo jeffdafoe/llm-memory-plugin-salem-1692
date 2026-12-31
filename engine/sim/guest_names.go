@@ -123,6 +123,15 @@ func NamesSeenBy(snap *Snapshot, reader ActorID) *ReaderNames {
 			place(o.DisplayName)
 		}
 	}
+	// "Map of Salem" is no man of Salem with the name Map (LLM-1646).
+	for _, def := range snap.ItemKinds {
+		if def.villageInNames() == "" {
+			continue
+		}
+		if _, taken := r.seen[def.DisplayLabel]; !taken {
+			r.seen[def.DisplayLabel] = def.DisplayLabel
+		}
+	}
 	r.seenRE = anyOf(r.seen, "")
 	r.saidRE = anyOf(r.said, "(?i)")
 	return r

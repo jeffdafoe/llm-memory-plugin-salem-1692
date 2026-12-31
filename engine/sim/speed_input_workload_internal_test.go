@@ -29,7 +29,7 @@ func smithWorkloadFixture(inv, sold map[ItemKind]int) SpeedInputWorkload {
 			{Item: "whetstone", Source: RestockSourceProduce, Max: 4},
 			{Item: "horseshoe", Source: RestockSourceProduce, Max: 2},
 		}},
-		Inventory: inv,
+		Goods: GoodsOf(inv),
 		Recipes: map[ItemKind]*ItemRecipe{
 			"skillet":   {OutputItem: "skillet", OutputQty: 1, RateQty: 1, RatePerHours: 3, Inputs: water},
 			"nail":      {OutputItem: "nail", OutputQty: 1, RateQty: 4, RatePerHours: 1, Inputs: water},
@@ -163,9 +163,9 @@ func TestSpeedInputWorkload_WorldAndSnapshotAgree(t *testing.T) {
 	want := smithWorkloadFixture(map[ItemKind]int{"iron": 2}, map[ItemKind]int{"nail": 55}).owe("shovel", 1)
 	w := &World{Recipes: want.Recipes, Orders: want.Orders, PriceBook: want.PriceBook}
 	w.Settings.SpeedInputsByWorkload = true
-	live := speedInputWorkload(w, &Actor{ID: want.SellerID, RestockPolicy: want.Policy, Inventory: want.Inventory}, want.Now)
+	live := speedInputWorkload(w, &Actor{ID: want.SellerID, RestockPolicy: want.Policy, Goods: GoodsOf(want.Goods.Counts())}, want.Now)
 	snap := &Snapshot{SpeedInputsByWorkload: true, Recipes: want.Recipes, Orders: want.Orders, PriceBook: want.PriceBook, PublishedAt: want.Now}
-	published := snap.SpeedInputWorkload(want.SellerID, &ActorSnapshot{RestockPolicy: want.Policy, Inventory: want.Inventory})
+	published := snap.SpeedInputWorkload(want.SellerID, &ActorSnapshot{RestockPolicy: want.Policy, Goods: GoodsOf(want.Goods.Counts())})
 	if !reflect.DeepEqual(live, want) {
 		t.Errorf("off the world: %+v\nwant %+v", live, want)
 	}
@@ -220,8 +220,7 @@ func runSmith(byWorkload bool, shovelsAWeek int) smithRun {
 	perDay := map[ItemKind]float64{"nail": 9, "shovel": float64(shovelsAWeek) / 7, "whetstone": 8.0 / 7}
 	goods := []ItemKind{"shovel", "whetstone", "nail"}
 	limit := map[ItemKind]int{"nail": 20, "shovel": 3, "whetstone": 4}
-	inv := map[ItemKind]int{"iron": 6, "water": 1000}
-	v := smithWorkloadFixture(inv, nil)
+	v := smithWorkloadFixture(map[ItemKind]int{"iron": 6, "water": 1000}, nil)
 	v.ByWorkload = byWorkload
 	for _, item := range goods {
 		v.PriceBook[PriceBookKey{SellerID: "ezekiel", Item: item}] = NewRingBuffer[PriceObservation](PriceBookRingCapacity)
@@ -238,8 +237,8 @@ func runSmith(byWorkload bool, shovelsAWeek int) smithRun {
 			if minute%int(open/perDay[item]) != 30 {
 				continue
 			}
-			if UnreservedStock(v.Orders, "ezekiel", item, inv[item]) > 0 {
-				inv[item]--
+			if UnreservedStock(v.Orders, "ezekiel", item, v.Goods.Count(item)) > 0 {
+				v.Goods.Spend(item, 1)
 			} else if item == "shovel" {
 				nextOrder++
 				v.Orders[nextOrder] = &Order{ID: nextOrder, SellerID: "ezekiel", BuyerID: "moses", Item: item, Qty: 1, ConsumerIDs: []ActorID{"moses"}, State: OrderStateReady}
@@ -259,7 +258,7 @@ func runSmith(byWorkload bool, shovelsAWeek int) smithRun {
 		if making == "" {
 			best := math.MaxFloat64
 			for _, item := range goods {
-				free := UnreservedStock(v.Orders, "ezekiel", item, inv[item])
+				free := UnreservedStock(v.Orders, "ezekiel", item, v.Goods.Count(item))
 				cover := float64(free-ReadyOrderQtyReserved(v.Orders, "ezekiel", item)) / perDay[item]
 				if free < limit[item] && cover < best {
 					making, best = item, cover
@@ -277,12 +276,12 @@ func runSmith(byWorkload bool, shovelsAWeek int) smithRun {
 		if left--; left > 0 {
 			continue
 		}
-		inv[making]++
+		v.Goods.Add(making, 1)
 		run.made[making]++
 		making = ""
 		for id := range v.Orders {
-			if inv["shovel"] > 0 && id == oldestOrder(v.Orders) {
-				inv["shovel"]--
+			if v.Goods.Count("shovel") > 0 && id == oldestOrder(v.Orders) {
+				v.Goods.Spend("shovel", 1)
 				run.longestWait = max(run.longestWait, minute-ordered[id])
 				run.sold["shovel"]++
 				delete(v.Orders, id)

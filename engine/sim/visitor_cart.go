@@ -44,8 +44,8 @@ func visitorCartLoad(a *Actor) CartLoad {
 		good string
 		many int
 	}{
-		{"keg", a.Inventory[CiderKeg]},
-		{"basket", (a.Inventory[ciderApples] + visitorCartApples - 1) / visitorCartApples},
+		{"keg", a.Goods.Count(CiderKeg)},
+		{"basket", (a.Goods.Count(ciderApples) + visitorCartApples - 1) / visitorCartApples},
 	} {
 		if many := min(one.many, room); many > 0 {
 			load[one.good] = many

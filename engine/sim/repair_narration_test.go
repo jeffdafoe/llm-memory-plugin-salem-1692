@@ -61,7 +61,7 @@ func buildRepairNarrationWorld(t *testing.T, withPC, inBackRoom bool) (*sim.Worl
 			Pos:               sim.TilePos{X: 10, Y: 10},
 			InsideStructureID: "store",
 			InsideRoomID:      keeperRoom,
-			Inventory:         map[sim.ItemKind]int{sim.NailItemKind: sim.DefaultStallNailsPerRepair},
+			Goods:             sim.GoodsOf(map[sim.ItemKind]int{sim.NailItemKind: sim.DefaultStallNailsPerRepair}),
 			RecentActions:     sim.NewRingBuffer[sim.Action](4),
 		},
 	}

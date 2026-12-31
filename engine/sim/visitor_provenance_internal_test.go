@@ -9,10 +9,10 @@ import "testing"
 func TestRecordVisitorProvenance(t *testing.T) {
 	const wheat = ItemKind("wheat")
 	newFactor := func() *Actor {
-		return &Actor{ID: "vstr-1", Inventory: map[ItemKind]int{}, VisitorState: &VisitorState{}}
+		return &Actor{ID: "vstr-1", VisitorState: &VisitorState{}}
 	}
 	newResident := func(id ActorID, qty int) *Actor {
-		return &Actor{ID: id, Inventory: map[ItemKind]int{wheat: qty}}
+		return &Actor{ID: id, Goods: GoodsOf(map[ItemKind]int{wheat: qty})}
 	}
 	move := func(t *testing.T, from, to *Actor, qty int) {
 		t.Helper()
@@ -32,7 +32,7 @@ func TestRecordVisitorProvenance(t *testing.T) {
 
 	t.Run("visitor back to the same resident nets, delete-on-zero", func(t *testing.T) {
 		f, josiah := newFactor(), newResident("josiah", 5)
-		f.Inventory[wheat] = 10 // five of his own from Boston
+		f.Goods.Set(wheat, 10) // five of his own from Boston
 		move(t, josiah, f, 5)
 		move(t, f, josiah, 3)
 		if got := f.VisitorState.ReceivedFrom["josiah"][wheat]; got != 2 {
@@ -46,7 +46,7 @@ func TestRecordVisitorProvenance(t *testing.T) {
 
 	t.Run("goods he parts with elsewhere shrink the row to what he holds", func(t *testing.T) {
 		f, josiah, hannah := newFactor(), newResident("josiah", 5), newResident("hannah", 0)
-		f.Inventory[wheat] = 3 // Boston wheat
+		f.Goods.Set(wheat, 3) // Boston wheat
 		move(t, josiah, f, 5)
 		move(t, f, hannah, 6) // holds 2 now
 		if got := f.VisitorState.ReceivedFrom["josiah"][wheat]; got != 2 {
@@ -63,7 +63,7 @@ func TestRecordVisitorProvenance(t *testing.T) {
 		// worked up), then mary hands over wheat. Josiah's row must not claim it.
 		f, josiah, mary := newFactor(), newResident("josiah", 5), newResident("mary", 5)
 		move(t, josiah, f, 5)
-		delete(f.Inventory, wheat)
+		f.Goods.Set(wheat, 0)
 		move(t, mary, f, 5)
 		rows := f.VisitorState.ReceivedFrom
 		if rows["josiah"][wheat] != 0 || rows["mary"][wheat] != 5 {
@@ -72,8 +72,8 @@ func TestRecordVisitorProvenance(t *testing.T) {
 	})
 
 	t.Run("visitor to visitor and resident to resident credit nothing", func(t *testing.T) {
-		f, g := newFactor(), &Actor{ID: "vstr-2", Inventory: map[ItemKind]int{}, VisitorState: &VisitorState{}}
-		f.Inventory[wheat] = 4
+		f, g := newFactor(), &Actor{ID: "vstr-2", VisitorState: &VisitorState{}}
+		f.Goods.Set(wheat, 4)
 		josiah, hannah := newResident("josiah", 4), newResident("hannah", 0)
 		move(t, f, g, 4)
 		move(t, josiah, hannah, 4)

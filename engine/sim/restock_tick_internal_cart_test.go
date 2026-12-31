@@ -9,9 +9,9 @@ import (
 // would be woken every minute to buy it again.
 func TestRestockWakeCountsWhatTheCartBrings(t *testing.T) {
 	now := time.Now().UTC()
-	hannah := &Actor{ID: "hannah", Kind: KindNPCStateful, Coins: 50, CurrentHuddleID: "h1", Inventory: map[ItemKind]int{},
+	hannah := &Actor{ID: "hannah", Kind: KindNPCStateful, Coins: 50, CurrentHuddleID: "h1",
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{{Item: "firewood", Source: RestockSourceBuy, Max: 12}}}}
-	jotham := &Actor{ID: "jotham", Kind: KindNPCStateful, CurrentHuddleID: "h1", WorkStructureID: "mill", Inventory: map[ItemKind]int{"firewood": 20},
+	jotham := &Actor{ID: "jotham", Kind: KindNPCStateful, CurrentHuddleID: "h1", WorkStructureID: "mill", Goods: GoodsOf(map[ItemKind]int{"firewood": 20}),
 		RestockPolicy: &RestockPolicy{Restock: []RestockEntry{{Item: "firewood", Source: RestockSourceProduce, Max: 42}}}}
 	w := &World{Actors: map[ActorID]*Actor{"hannah": hannah, "jotham": jotham}, Structures: map[StructureID]*Structure{"mill": {ID: "mill"}},
 		VillageObjects: map[VillageObjectID]*VillageObject{}, Orders: map[OrderID]*Order{}}

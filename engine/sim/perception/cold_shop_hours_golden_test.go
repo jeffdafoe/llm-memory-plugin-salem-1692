@@ -173,7 +173,7 @@ func TestColdSelf_CloakSellerFollowsTheShop(t *testing.T) {
 			lewis.MoveDestKind = sim.MoveDestinationStructureVisit
 			lewis.MoveDestStructureID = "general_store"
 		}, "stays shut for the day — it opens at 9 in the morning"},
-		{"sells no cloak", 1200, func(_ *sim.Snapshot, _, josiah *sim.ActorSnapshot) { josiah.Inventory = nil }, "nowhere"},
+		{"sells no cloak", 1200, func(_ *sim.Snapshot, _, josiah *sim.ActorSnapshot) { josiah.Goods = sim.Goods{} }, "nowhere"},
 		{"another shop is open", 1320, func(s *sim.Snapshot, _, josiah *sim.ActorSnapshot) {
 			opens, shuts := 0, 1440
 			other := *josiah

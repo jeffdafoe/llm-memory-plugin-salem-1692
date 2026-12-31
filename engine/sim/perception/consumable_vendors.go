@@ -61,7 +61,7 @@ func eachVendorOffer(snap *sim.Snapshot, buyerID sim.ActorID, fn func(vendorOffe
 	eachVendor(snap, buyerID, func(vendorID sim.ActorID, vendor *sim.ActorSnapshot, st *sim.Structure, sellsTo func(sim.ItemKind) bool) {
 		vendor = vendor.WithShelf() // the shop has it, also while he is out
 		spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, vendorID, vendor))
-		for kind, qty := range vendor.Inventory {
+		for kind, qty := range vendor.Goods.Kinds() {
 			if qty <= 0 || !sellsTo(kind) {
 				continue
 			}
@@ -71,7 +71,7 @@ func eachVendorOffer(snap *sim.Snapshot, buyerID sim.ActorID, fn func(vendorOffe
 				StructureID: vendor.WorkStructureID,
 				Kind:        kind,
 
-				Spare:        sim.SpareQty(vendor.Inventory, spokenFor, kind),
+				Spare:        sim.SpareQty(vendor.Goods, spokenFor, kind),
 				MakesToOrder: sim.CommissionableKind(snap.Recipes, snap.ItemKinds, vendor.RestockPolicy, kind),
 			})
 		}
@@ -84,7 +84,7 @@ func eachVendorOffer(snap *sim.Snapshot, buyerID sim.ActorID, fn func(vendorOffe
 // no order either.
 func eachMakerOffer(snap *sim.Snapshot, buyerID sim.ActorID, kind sim.ItemKind, fn func(vendorOffer)) {
 	eachVendor(snap, buyerID, func(vendorID sim.ActorID, vendor *sim.ActorSnapshot, st *sim.Structure, sellsTo func(sim.ItemKind) bool) {
-		if vendor.Owned()[kind] > 0 || !sellsTo(kind) ||
+		if vendor.Owned().Count(kind) > 0 || !sellsTo(kind) ||
 			!sim.CommissionableKind(snap.Recipes, snap.ItemKinds, vendor.RestockPolicy, kind) {
 			return
 		}
@@ -298,7 +298,7 @@ func gatherOwnStock(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, need sim.N
 		return nil
 	}
 	var out []OwnStockItem
-	for kind, qty := range actorSnap.Inventory {
+	for kind, qty := range actorSnap.Goods.Kinds() {
 		if qty <= 0 {
 			continue
 		}
@@ -621,6 +621,17 @@ func peerRememberedSoldTo(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, peer
 		return false
 	}
 	return actorSnap.Observed.Active(sim.ObservedStateKey{PeerID: peerID, ItemKind: itemKind, Condition: sim.ObservedSoldToPeer}, snap.PublishedAt)
+}
+
+// soldToBarsBuyBack reports whether that memory takes the peer out of the buyer's
+// suppliers of itemKind: not when the peer is the maker of the good and the buyer is not
+// (sim.BuysFromMaker), the case in which the pay gates let the order through.
+func soldToBarsBuyBack(snap *sim.Snapshot, buyerSnap *sim.ActorSnapshot, peerID sim.ActorID, itemKind sim.ItemKind) bool {
+	if !peerRememberedSoldTo(snap, buyerSnap, peerID, itemKind) {
+		return false
+	}
+	peer := snap.Actors[peerID]
+	return peer == nil || !sim.BuysFromMaker(buyerSnap.RestockPolicy, peer.RestockPolicy, itemKind)
 }
 
 // walkingToStructure reports whether the actor's in-flight move targets

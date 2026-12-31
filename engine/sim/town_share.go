@@ -66,7 +66,7 @@ const (
 // ShareOf is the law. The command and the prompt both ask it.
 func ShareOf(town TownShare, rules HomeWoodRules, home *VillageObject, h House, now time.Time) ShareRight {
 	switch {
-	case home == nil || home.HomeWood == nil || !rules.AWeekOrLess(*home.HomeWood):
+	case home == nil || home.HomeWood == nil || !rules.For(h).AWeekOrLess(*home.HomeWood):
 		return ShareNoWant
 	case h.SellsWood:
 		return ShareSellsWood
@@ -144,7 +144,7 @@ func takeTownWood(w *World, actorID ActorID, now time.Time) (TakenWood, error) {
 	if !h.Home || home == nil || home.HomeWood == nil {
 		return TakenWood{}, errors.New("you have no house here with a woodpile of its own to carry it to.")
 	}
-	if !rules.InWant(*home.HomeWood) {
+	if !rules.For(h).InWant(*home.HomeWood) {
 		return TakenWood{}, errors.New("there is firewood enough at your house already.")
 	}
 	town := &w.Environment.TownShare

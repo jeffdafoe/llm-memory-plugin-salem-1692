@@ -60,7 +60,7 @@ func stockGeneralStore(snap *sim.Snapshot, item sim.ItemKind, qty int) {
 	snap.Actors["josiah"] = &sim.ActorSnapshot{
 		Kind: sim.KindNPCStateful, DisplayName: "Josiah Thorne", Role: "shopkeeper", State: sim.StateIdle,
 		Pos: sim.WorldPos{X: 4000, Y: 4000}.Tile(), WorkStructureID: "general_store", InsideStructureID: "general_store",
-		Needs: map[sim.NeedKey]int{}, Inventory: map[sim.ItemKind]int{item: qty},
+		Needs: map[sim.NeedKey]int{}, Goods: sim.GoodsOf(map[sim.ItemKind]int{item: qty}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: item, Source: sim.RestockSourceBuy, Max: 5}}},
 	}
 }
@@ -131,7 +131,7 @@ func TestFarmUpkeep_AwayFromSmith(t *testing.T) {
 		// An order takes coin alone, so goods in her pack do not help.
 		{"she knows a price she cannot pay", 0, 0, func(snap *sim.Snapshot, her *sim.ActorSnapshot) {
 			lastPaidSmith(snap, 96)
-			her.Inventory["milk"] = 20
+			her.Goods.Set("milk", 20)
 		}, needLine + " You have not the means to pay for them at the Blacksmith." + restLine, false},
 		{"she does not know him", 0, 0, func(_ *sim.Snapshot, her *sim.ActorSnapshot) { her.Acquaintances = nil },
 			strings.Replace(orderAwayLine, "Ezekiel Crane at the Blacksmith makes", "The Blacksmith makes", 1), true},
@@ -223,7 +223,7 @@ func TestFarmUpkeep_BesideSmith(t *testing.T) {
 func nailsForRepair(pos sim.WorldPos, inside sim.StructureID, huddle sim.HuddleID, held int) (*sim.Snapshot, sim.ActorID) {
 	snap, elizabeth, _ := ellisFarmWorn(pos, inside, huddle, 1)
 	snap.PublishedAt = spareStockNow
-	snap.Actors["ezekiel"].Inventory["nail"] = held
+	snap.Actors["ezekiel"].Goods.Set("nail", held)
 	snap.ItemKinds = map[sim.ItemKind]*sim.ItemKindDef{"nail": {Name: "nail", DisplayLabelSingular: "nail", DisplayLabelPlural: "nails"}}
 	snap.Recipes = map[sim.ItemKind]*sim.ItemRecipe{"nail": {OutputItem: "nail", OutputQty: 5, RateQty: 5, RatePerHours: 1, WholesalePrice: 1, RetailPrice: 2}}
 	return snap, elizabeth
@@ -316,7 +316,7 @@ func TestWorkClothes_OrderFromMaker(t *testing.T) {
 	const nothing = "You have nothing fit to work in — what you stand up in will not take another week of it. "
 	tailor := func(snap *sim.Snapshot, goods ...sim.ItemKind) *sim.ActorSnapshot {
 		josiah := snap.Actors["josiah"]
-		josiah.Inventory = map[sim.ItemKind]int{}
+		josiah.Goods = sim.Goods{}
 		josiah.RestockPolicy = &sim.RestockPolicy{}
 		for _, g := range goods {
 			josiah.RestockPolicy.Restock = append(josiah.RestockPolicy.Restock, sim.RestockEntry{Item: g, Source: sim.RestockSourceProduce, Max: 5})
@@ -335,7 +335,7 @@ func TestWorkClothes_OrderFromMaker(t *testing.T) {
 	}{
 		{"he holds none", func(snap *sim.Snapshot) { tailor(snap, "woolens") }, nothing + "A fresh set of woolens would set you right, and it has to be ordered. " +
 			walkToOrder + "  - The General Store makes them to order (destination: general_store)"},
-		{"one on the shelf comes before one to order", func(snap *sim.Snapshot) { tailor(snap, "linens", "woolens").Inventory["woolens"] = 2 },
+		{"one on the shelf comes before one to order", func(snap *sim.Snapshot) { tailor(snap, "linens", "woolens").Goods.Set("woolens", 2) },
 			"A fresh set of woolens would set you right. Use move_to to reach a seller, then pay_with_item once you arrive:\n  - buy from General Store"},
 		{"he is here", func(snap *sim.Snapshot) { tailor(snap, "woolens"); beside(snap) },
 			"Josiah Thorne is here with you and has no sets of woolens to spare just now, but makes more to order."},
@@ -349,13 +349,13 @@ func TestWorkClothes_OrderFromMaker(t *testing.T) {
 			snap.Orders = map[sim.OrderID]*sim.Order{7: paidOrder("josiah", "worker", "woolens", 1)}
 		}, ""},
 		{"her offer for woolens is with him, and he has linens", func(snap *sim.Snapshot) {
-			tailor(snap, "linens", "woolens").Inventory["linens"] = 3
+			tailor(snap, "linens", "woolens").Goods.Set("linens", 3)
 			beside(snap)
 			snap.PayLedger = map[sim.LedgerID]*sim.PayLedgerEntry{9: {ID: 9, BuyerID: "worker", SellerID: "josiah", ItemKind: "woolens", Qty: 1, Amount: 12,
 				HuddleID: "h", State: sim.PayLedgerStatePending, ExpiresAt: spareStockNow.Add(time.Hour)}}
 		}, "Josiah Thorne is here with you and your sets of woolens offer is still with them"},
 		{"he is here with one, his shop was shut", func(snap *sim.Snapshot) {
-			tailor(snap, "linens", "woolens").Inventory["woolens"] = 2 // he wears one of them
+			tailor(snap, "linens", "woolens").Goods.Set("woolens", 2) // he wears one of them
 			beside(snap)
 			remember(snap.Actors["worker"], sim.ObservedStateKey{StructureID: "general_store", Condition: sim.ObservedClosed})
 		}, "Josiah Thorne is here with you and sells sets of woolens. Buy it now"},
@@ -397,8 +397,8 @@ func TestOrderFromMaker_NotForStockOrFood(t *testing.T) {
 		snap := &sim.Snapshot{
 			PublishedAt: spareStockNow,
 			Actors: map[sim.ActorID]*sim.ActorSnapshot{
-				"john":  {Kind: sim.KindNPCStateful, DisplayName: "John Ellis", WorkStructureID: "tavern", Inventory: map[sim.ItemKind]int{}, RestockPolicy: producePolicy("stew", 10)},
-				"lewis": {Kind: sim.KindNPCStateful, DisplayName: "Lewis Walker", Coins: 20, Inventory: map[sim.ItemKind]int{}},
+				"john":  {Kind: sim.KindNPCStateful, DisplayName: "John Ellis", WorkStructureID: "tavern", RestockPolicy: producePolicy("stew", 10)},
+				"lewis": {Kind: sim.KindNPCStateful, DisplayName: "Lewis Walker", Coins: 20},
 			},
 			Structures: map[sim.StructureID]*sim.Structure{"tavern": plainStructure("tavern", "Tavern")},
 			ItemKinds: map[sim.ItemKind]*sim.ItemKindDef{

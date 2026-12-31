@@ -97,7 +97,7 @@ func TestDealWords_OnlyForWordsThatWentOut(t *testing.T) {
 	ale := sim.DealWords{Named: []string{"ale"}, Deal: "1 bread"}
 	setup := func(t *testing.T) *sim.World {
 		w := buildPayResponseWorld(t)
-		w.Actors["bob"].Inventory["ale"] = 3
+		w.Actors["bob"].Goods.Set("ale", 3)
 		w.Actors["carol"] = &sim.Actor{ID: "carol", DisplayName: "Carol", Kind: sim.KindNPCShared,
 			State: sim.StateIdle, RecentActions: sim.NewRingBuffer[sim.Action](4)}
 		return w
@@ -182,7 +182,7 @@ func TestSellResult_NamesTheOfferItReplaced(t *testing.T) {
 // or he would go on to answer an offer that is gone.
 func TestSellRefusedWords_StillNamesTheOfferItReplaced(t *testing.T) {
 	w := buildPayResponseWorld(t)
-	w.Actors["bob"].Inventory["ale"] = 3
+	w.Actors["bob"].Goods.Set("ale", 3)
 	w.Actors["carol"] = &sim.Actor{ID: "carol", DisplayName: "Carol", Kind: sim.KindNPCShared,
 		State: sim.StateIdle, RecentActions: sim.NewRingBuffer[sim.Action](4)}
 	ledgerID := placePendingBreadOffer(t, w, 2, time.Now().UTC())
@@ -258,7 +258,7 @@ func TestOfferWords_SellerReadsThemInTheFirstSnapshot(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := buildPayResponseWorld(t)
-			w.Actors["bob"].Inventory["ale"] = 3
+			w.Actors["bob"].Goods.Set("ale", 3)
 			w.Actors["carol"] = &sim.Actor{ID: "carol", DisplayName: "Carol", Kind: sim.KindNPCShared,
 				State: sim.StateIdle, RecentActions: sim.NewRingBuffer[sim.Action](4)}
 			RegisterPayWithItemHandlers(w)

@@ -105,7 +105,7 @@ func hungryAtInn(b innBuyer) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		Pos:               innPos.Tile(),
 		WorkStructureID:   inn,
 		InsideStructureID: inn,
-		Inventory:         map[sim.ItemKind]int{"porridge": 9, "fried_meat": 4},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"porridge": 9, "fried_meat": 4}),
 	}
 	snap := &sim.Snapshot{
 		PublishedAt:      published,
@@ -188,7 +188,7 @@ func TestSatiationShopLine_Dishes(t *testing.T) {
 			// The bigger meal is out of reach; the one he can pay for leads.
 			name: "a dish for coins comes before one for trade", buyer: innBuyer{coins: 7},
 			mutate: func(s *sim.Snapshot) {
-				s.Actors["malcolm"].Inventory = map[sim.ItemKind]int{"nail": 5}
+				s.Actors["malcolm"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 5})
 				s.PriceBook[sim.PriceBookKey{SellerID: "hannah", Item: "porridge"}] = price(9, 1)
 			},
 			want: "a fried meat (a hearty meal), ~7 coins, to eat there; or " + porridge +
@@ -196,7 +196,7 @@ func TestSatiationShopLine_Dishes(t *testing.T) {
 		},
 		{
 			name: "two dishes for trade say how only once", buyer: innBuyer{coins: 0},
-			mutate: func(s *sim.Snapshot) { s.Actors["malcolm"].Inventory = map[sim.ItemKind]int{"nail": 5} },
+			mutate: func(s *sim.Snapshot) { s.Actors["malcolm"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 5}) },
 			want: porridge + ", which your coins won't cover — offer goods you carry in trade instead (use pay_with_item with pay_items), to eat there; " +
 				"or a fried meat (a hearty meal), which your coins won't cover either, to eat there (destination: the_inn)",
 		},
@@ -215,8 +215,8 @@ func TestSatiationShopLine_Dishes(t *testing.T) {
 			// place is for a shop with something in stock.
 			name: "everything remembered out keeps the dish his coins cover", buyer: innBuyer{coins: 5},
 			mutate: func(s *sim.Snapshot) {
-				s.Actors["malcolm"].Inventory = map[sim.ItemKind]int{"nail": 5}
-				s.Actors["hannah"].Inventory = map[sim.ItemKind]int{"bread": 1, "fried_meat": 1}
+				s.Actors["malcolm"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 5})
+				s.Actors["hannah"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"bread": 1, "fried_meat": 1})
 				rememberOut(s, "bread", "fried_meat")
 			},
 			want: "a loaf of bread (a small bite), ask the seller (destination: the_inn)" + outOfStockAnnotation,
@@ -224,19 +224,21 @@ func TestSatiationShopLine_Dishes(t *testing.T) {
 		{
 			// LLM-318: ale eases hunger, but it is not food.
 			name: "a drink is not named as food beside real food", buyer: innBuyer{coins: 20},
-			mutate: func(s *sim.Snapshot) { s.Actors["hannah"].Inventory = map[sim.ItemKind]int{"ale": 9, "fried_meat": 1} },
-			want:   "a fried meat (a hearty meal), ~7 coins, to eat there (destination: the_inn)",
+			mutate: func(s *sim.Snapshot) {
+				s.Actors["hannah"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"ale": 9, "fried_meat": 1})
+			},
+			want: "a fried meat (a hearty meal), ~7 coins, to eat there (destination: the_inn)",
 		},
 		{
 			name: "a shop with only a drink still shows", buyer: innBuyer{coins: 20},
-			mutate: func(s *sim.Snapshot) { s.Actors["hannah"].Inventory = map[sim.ItemKind]int{"ale": 9} },
+			mutate: func(s *sim.Snapshot) { s.Actors["hannah"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"ale": 9}) },
 			want:   "a mug of ale (a nibble), ask the seller, to eat there (destination: the_inn)",
 		},
 		{
 			name: "dishes are capped, the least filling dropped", buyer: innBuyer{coins: 20},
 			mutate: func(s *sim.Snapshot) {
-				s.Actors["hannah"].Inventory["bread"] = 3
-				s.Actors["hannah"].Inventory["cheese"] = 3
+				s.Actors["hannah"].Goods.Set("bread", 3)
+				s.Actors["hannah"].Goods.Set("cheese", 3)
 			},
 			want: porridge + ", ~5 coins, to eat there; or a fried meat (a hearty meal), ~7 coins, to eat there; " +
 				"or a wedge of cheese (a good meal), ask the seller (destination: the_inn)",
@@ -245,12 +247,12 @@ func TestSatiationShopLine_Dishes(t *testing.T) {
 			// Three snacks his coins cover must not push the one meal off the line.
 			name: "the cap keeps a meal", buyer: innBuyer{coins: 1},
 			mutate: func(s *sim.Snapshot) {
-				s.Actors["malcolm"].Inventory = map[sim.ItemKind]int{"nail": 5}
+				s.Actors["malcolm"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 5})
 				s.ItemKinds["carrot"] = &sim.ItemKindDef{Name: "carrot", DisplayLabel: "carrots", Category: sim.ItemCategoryFood, Capabilities: []string{"portable"},
 					Satisfies: []sim.ItemSatisfaction{{Attribute: "hunger", Immediate: 3}}}
 				s.ItemKinds["berry"] = &sim.ItemKindDef{Name: "berry", DisplayLabel: "berries", Category: sim.ItemCategoryFood, Capabilities: []string{"portable"},
 					Satisfies: []sim.ItemSatisfaction{{Attribute: "hunger", Immediate: 2}}}
-				s.Actors["hannah"].Inventory = map[sim.ItemKind]int{"bread": 1, "carrot": 1, "berry": 1, "fried_meat": 1}
+				s.Actors["hannah"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"bread": 1, "carrot": 1, "berry": 1, "fried_meat": 1})
 				for _, snack := range []sim.ItemKind{"bread", "carrot", "berry"} {
 					s.PriceBook[sim.PriceBookKey{SellerID: "hannah", Item: snack}] = price(1, 1)
 				}
@@ -262,7 +264,7 @@ func TestSatiationShopLine_Dishes(t *testing.T) {
 			// Two keepers at the Inn with the same dish: one entry, the known price.
 			name: "the same dish from two keepers is named once", buyer: innBuyer{coins: 20},
 			mutate: func(s *sim.Snapshot) {
-				s.Actors["abel"] = &sim.ActorSnapshot{Kind: sim.KindNPCShared, WorkStructureID: "the_inn", Inventory: map[sim.ItemKind]int{"porridge": 2}}
+				s.Actors["abel"] = &sim.ActorSnapshot{Kind: sim.KindNPCShared, WorkStructureID: "the_inn", Goods: sim.GoodsOf(map[sim.ItemKind]int{"porridge": 2})}
 			},
 			want: porridge + ", ~5 coins, to eat there; or a fried meat (a hearty meal), ~7 coins, to eat there (destination: the_inn)",
 		},
@@ -309,7 +311,7 @@ func TestSatiation_ThirstNamesEachDrink(t *testing.T) {
 	snap.ItemKinds["ale"].Satisfies = []sim.ItemSatisfaction{{Attribute: "thirst", Immediate: 4, DwellAmount: 1, DwellPeriodMinutes: 2, DwellTotalTicks: 8}}
 	snap.ItemKinds["milk"] = &sim.ItemKindDef{Name: "milk", DisplayLabel: "milk", Category: sim.ItemCategoryDrink, Capabilities: []string{"portable"},
 		Satisfies: []sim.ItemSatisfaction{{Attribute: "thirst", Immediate: 6}}}
-	snap.Actors["hannah"].Inventory = map[sim.ItemKind]int{"ale": 3, "milk": 3}
+	snap.Actors["hannah"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"ale": 3, "milk": 3})
 	var out strings.Builder
 	renderSatiation(&out, buildSatiation(snap, id, snap.Actors[id]))
 	want := "- Hannah's Inn — buy a mug of ale (a sip, and it keeps easing your thirst if you stay to finish it), ask the seller, to eat there; " +
@@ -343,7 +345,7 @@ func TestBetterSellerOfDish(t *testing.T) {
 // the bigger meal.
 func TestSatiationPeerLines_GoodsForADearDish(t *testing.T) {
 	snap, id, _ := hungryAtInn(innBuyer{coins: 7, inside: true})
-	snap.Actors[id].Inventory = map[sim.ItemKind]int{"nail": 5}
+	snap.Actors[id].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 5})
 	snap.PriceBook[sim.PriceBookKey{SellerID: "hannah", Item: "porridge"}] = paidOnce(id, 9, 1, snap.PublishedAt.Add(-time.Hour))
 	var out strings.Builder
 	renderSatiation(&out, buildSatiation(snap, id, snap.Actors[id]))
@@ -367,8 +369,8 @@ func TestSatiationMealBridge_IgnoresAPeerDishOutOfReach(t *testing.T) {
 		// An eat-here snack in hand: food, but nothing to trade.
 		snap.ItemKinds["berry"] = &sim.ItemKindDef{Name: "berry", DisplayLabel: "berries", Category: sim.ItemCategoryFood,
 			Satisfies: []sim.ItemSatisfaction{{Attribute: "hunger", Immediate: 2}}}
-		snap.Actors[id].Inventory = map[sim.ItemKind]int{"berry": 2}
-		snap.Actors["hannah"].Inventory = map[sim.ItemKind]int{"fried_meat": 4}
+		snap.Actors[id].Goods = sim.GoodsOf(map[sim.ItemKind]int{"berry": 2})
+		snap.Actors["hannah"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"fried_meat": 4})
 		v := buildSatiation(snap, id, snap.Actors[id])
 		if v == nil || v.Needs[0].BridgeToMeal != tc.bridge {
 			t.Errorf("with %d coins for a 7-coin dish: view %+v, want BridgeToMeal %v", tc.coins, v, tc.bridge)

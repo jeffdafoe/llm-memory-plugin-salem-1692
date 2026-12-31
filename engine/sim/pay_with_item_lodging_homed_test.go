@@ -167,13 +167,13 @@ func TestGiveItems_TentRefused(t *testing.T) {
 	mustSend(t, w, func(world *sim.World) {
 		world.ItemKinds[sim.TentItemKind] = &sim.ItemKindDef{Name: sim.TentItemKind, DisplayLabel: "Tent",
 			Capabilities: []string{sim.CapabilityShelter}}
-		world.Actors["alice"].Inventory = map[sim.ItemKind]int{sim.TentItemKind: 1}
+		world.Actors["alice"].Goods = sim.GoodsOf(map[sim.ItemKind]int{sim.TentItemKind: 1})
 	})
 	_, err := w.Send(sim.GiveItems("alice", "Bob", []sim.PayItemInput{{Item: "tent", Qty: 1}}, "", time.Now().UTC()))
 	if err == nil || !strings.Contains(err.Error(), "shelter") {
 		t.Fatalf("want the shelter refusal, got %v", err)
 	}
-	if snap := w.Published(); snap.Actors["alice"].Inventory[sim.TentItemKind] != 1 {
+	if snap := w.Published(); snap.Actors["alice"].Goods.Count(sim.TentItemKind) != 1 {
 		t.Errorf("alice's tent moved on a refused gift")
 	}
 }

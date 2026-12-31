@@ -91,7 +91,7 @@ func AdjustActorHoldings(id ActorID, coinsDelta int, itemDeltas []ActorInventory
 			}
 			changes := make([]change, 0, len(itemDeltas))
 			for _, row := range itemDeltas {
-				kind, ok := resolveItemKind(w, row.ItemKind)
+				kind, ok := resolveAnyItemKind(w, row.ItemKind)
 				if !ok {
 					return nil, ErrUnknownItemKind
 				}
@@ -99,7 +99,7 @@ func AdjustActorHoldings(id ActorID, coinsDelta int, itemDeltas []ActorInventory
 					return nil, ErrInvalidInventory
 				}
 				seen[kind] = true
-				newQty, err := addChecked(a.Inventory[kind], row.Quantity)
+				newQty, err := addChecked(a.Goods.Count(kind), row.Quantity)
 				if err != nil {
 					return nil, err
 				}
@@ -126,20 +126,11 @@ func AdjustActorHoldings(id ActorID, coinsDelta int, itemDeltas []ActorInventory
 				}
 			}
 			for _, c := range changes {
-				if c.qty == 0 {
-					a.removeStock(c.kind) // delete-on-zero invariant
-					continue
-				}
-				switch more := c.qty - a.Inventory[c.kind]; {
-				case more < 0:
-					a.takeStock(c.kind, -more)
-				case more > 0:
-					a.putStock(c.kind, more, nil)
-				}
+				a.Goods.Set(c.kind, c.qty)
 			}
 
-			rows := make([]ActorInventoryRow, 0, len(a.Inventory))
-			for kind, qty := range a.Inventory {
+			rows := make([]ActorInventoryRow, 0, a.Goods.Len())
+			for kind, qty := range a.Goods.Kinds() {
 				rows = append(rows, ActorInventoryRow{ItemKind: string(kind), Quantity: qty})
 			}
 			sortInventoryRows(w, rows)

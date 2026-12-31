@@ -62,7 +62,7 @@ func PCForOutfit(loginUsername string, layers json.RawMessage) Command {
 			a := w.Actors[id]
 			var missing []string
 			for _, kind := range OutfitGoods(layers) {
-				if a.Inventory[kind] > 0 {
+				if a.Goods.Count(kind) > 0 {
 					continue
 				}
 				label := string(kind)
@@ -128,7 +128,7 @@ func SetPCOutfit(loginUsername string, sprite *Sprite) Command {
 // (VisibleOutfit), with chosen kept on it.
 func pcShownSprite(a *Actor, sprite *Sprite, chosen json.RawMessage) *Sprite {
 	shown := *sprite
-	shown.Layers = VisibleOutfit(chosen, func(kind ItemKind) bool { return a.Inventory[kind] > 0 })
+	shown.Layers = VisibleOutfit(chosen, func(kind ItemKind) bool { return a.Goods.Count(kind) > 0 })
 	shown.Chosen = chosen
 	return &shown
 }

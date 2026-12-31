@@ -219,15 +219,10 @@ func CourtPurse(name string) Command {
 		}
 		var goods []string
 		owned := Owned(w, a)
-		kinds := make([]ItemKind, 0, len(owned))
-		for k, q := range owned {
+		for k, q := range owned.Kinds() {
 			if q > 0 {
-				kinds = append(kinds, k)
+				goods = append(goods, inputCountPhrase(w, k, q))
 			}
-		}
-		sort.Slice(kinds, func(i, j int) bool { return kinds[i] < kinds[j] })
-		for _, k := range kinds {
-			goods = append(goods, inputCountPhrase(w, k, owned[k]))
 		}
 		var b strings.Builder
 		fmt.Fprintf(&b, "%s holds %s right now", a.DisplayName, coinCount(a.Coins))
@@ -251,7 +246,7 @@ func CourtGoodsLookup(name string) Command {
 		if name == "" {
 			return nil, ModelFacingError{Msg: "name the thing to look up."}
 		}
-		kind, ok := resolveItemKind(w, name)
+		kind, ok := resolveAnyItemKind(w, name)
 		def := w.ItemKinds[kind]
 		if !ok || def == nil {
 			return fmt.Sprintf("There is no such thing as %q among the village's goods. No one in the village has ever made, bought, sold, held or carried one — it does not exist here.", name), nil

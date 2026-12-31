@@ -129,9 +129,9 @@ func WrightMaterials(svc WrightService, settings WorldSettings) []ItemKindQty {
 
 // ShortMaterial is the first of materials that the pack has too few of; ok is false
 // when it has them all.
-func ShortMaterial(pack map[ItemKind]int, materials []ItemKindQty) (short ItemKindQty, ok bool) {
+func ShortMaterial(pack Goods, materials []ItemKindQty) (short ItemKindQty, ok bool) {
 	for _, m := range materials {
-		if pack[m.Kind] < m.Qty {
+		if pack.Count(m.Kind) < m.Qty {
 			return m, true
 		}
 	}
@@ -446,10 +446,10 @@ func startWrightJob(w *World, actor *Actor, o *Order, obj *VillageObject, svc Wr
 		return nil, ModelFacingError{Msg: fmt.Sprintf(
 			"%s no longer needs the work — the order is closed.", WithDefiniteArticle(name))}
 	}
-	if short, ok := ShortMaterial(actor.Inventory, WrightMaterials(svc, w.Settings)); ok {
+	if short, ok := ShortMaterial(actor.Goods, WrightMaterials(svc, w.Settings)); ok {
 		return nil, ModelFacingError{Msg: fmt.Sprintf(
 			"the work takes %s and you have %d — get them first, then come back.",
-			countGood(w.ItemKinds, short.Kind, short.Qty), actor.Inventory[short.Kind])}
+			countGood(w.ItemKinds, short.Kind, short.Qty), actor.Goods.Count(short.Kind))}
 	}
 	actor.SourceActivity = &SourceActivity{
 		Kind:      svc.Activity,
@@ -537,17 +537,14 @@ func landWrightJob(w *World, actor *Actor, act *SourceActivity, now time.Time) b
 		return false
 	}
 	materials := WrightMaterials(svc, w.Settings)
-	if short, ok := ShortMaterial(actor.Inventory, materials); ok {
+	if short, ok := ShortMaterial(actor.Goods, materials); ok {
 		log.Printf("sim/wright: %q finished the job on order %d without the %d %s it takes — nothing lands, the order stays open",
 			actor.ID, o.ID, short.Qty, short.Kind)
 		return false
 	}
 	// Draw the materials now that the work is done (delete-on-zero inventory).
 	for _, m := range materials {
-		actor.Inventory[m.Kind] -= m.Qty
-		if actor.Inventory[m.Kind] <= 0 {
-			actor.removeStock(m.Kind)
-		}
+		actor.Goods.Spend(m.Kind, m.Qty)
 	}
 	if svc.Capability == CapabilityEquipmentService {
 		obj.EquipmentUse = 0
@@ -829,7 +826,7 @@ func WrightJobTakenFor(w *World, sellerID ActorID, ledgerID LedgerID) (WrightJob
 		work = "service the equipment inside " + place
 	}
 	materials := WrightMaterials(svc, w.Settings)
-	first, short := ShortMaterial(seller.Inventory, materials)
+	first, short := ShortMaterial(seller.Goods, materials)
 	if !short {
 		first = materials[0]
 	}
@@ -845,7 +842,7 @@ func WrightJobTakenFor(w *World, sellerID ActorID, ledgerID LedgerID) (WrightJob
 		BalanceDue: orderBalanceDue(o),
 		Need:       first.Qty,
 		Noun:       goodNoun(w.ItemKinds, first.Kind, first.Qty),
-		Have:       seller.Inventory[first.Kind],
+		Have:       seller.Goods.Count(first.Kind),
 		Takes:      takes,
 	}, true
 }

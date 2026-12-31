@@ -77,7 +77,7 @@ func buildHomeWood(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot
 	if home == nil || home.HomeWood == nil || !house.Home {
 		return nil
 	}
-	rules, wood, minute := snap.HomeWood, *home.HomeWood, *snap.LocalMinuteOfDay
+	rules, wood, minute := snap.HomeWood.For(house), *home.HomeWood, *snap.LocalMinuteOfDay
 	v := &HomeWoodView{Worry: woodWorry(rules, wood), Saves: wood > 0 && rules.Saves(wood), Knows: buysForTheHouse(snap, actorID, a.HomeStructureID)}
 	evening := minute >= eveningAtHomeMinute || snap.Phase == sim.PhaseNight && minute >= 12*60
 	canGo := v.Knows && v.Worry >= WoodHalf && minute >= 6*60 && minute < 21*60 && !onShiftNow(snap, a, minute)
@@ -238,7 +238,7 @@ func buildTownPile(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot
 	}
 	home := snap.VillageObjects[sim.VillageObjectID(a.HomeStructureID)]
 	house := sim.HouseOf(snap.VillageObjects, a.HomeStructureID, snap.Household())
-	if !house.Home || home == nil || home.HomeWood == nil || !snap.HomeWood.InWant(*home.HomeWood) {
+	if !house.Home || home == nil || home.HomeWood == nil || !snap.HomeWood.For(house).InWant(*home.HomeWood) {
 		return nil
 	}
 	town := snap.Environment.TownShare

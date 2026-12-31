@@ -46,6 +46,7 @@ type connected struct {
 	diskFull atomic.Bool // no save succeeds
 	url      string      // of its routes. A bearer token is the login of the same name
 	days     *visitDays  // what its llm-memory-api has got of days in other villages
+	kinds    *pg.ItemKindsRepo
 }
 
 // anyLogin takes each token for the login of the same name.
@@ -99,8 +100,8 @@ func startVillageAt(t *testing.T, dsn string, way villagelink.Config, model llm.
 	e := &connected{
 		t: t, name: world.Settings.VillageName, id: world.Settings.VillageID, world: world,
 		link: newVillageLink(world, way),
-		days: &visitDays{},
-		got:  make(chan wire.Message, 100), began: make(chan struct{}, 1000), hold: make(chan struct{}),
+		days: &visitDays{}, kinds: pg.NewItemKindsRepo(pool),
+		got: make(chan wire.Message, 100), began: make(chan struct{}, 1000), hold: make(chan struct{}),
 	}
 	e.link.Handle("talk", func(_ context.Context, m wire.Message) { e.got <- m })
 	e.link.Handle("slow", func(ctx context.Context, _ wire.Message) {
@@ -118,7 +119,7 @@ func startVillageAt(t *testing.T, dsn string, way villagelink.Config, model llm.
 	stop, done := make(chan struct{}, 1), make(chan error, 1)
 	go func() {
 		done <- run(runtime{
-			HTTPListener: listener, Auth: anyLogin{}, SpriteWriter: pg.NewSpritesRepo(pool),
+			HTTPListener: listener, Auth: anyLogin{}, SpriteWriter: pg.NewSpritesRepo(pool), ItemKindWriter: e.kinds,
 			World: world, LLMClient: model, VillageLink: e.link,
 			ActionLog: actionLog, VisitLog: pg.NewSimPushStore(pool), VisitPush: e.days,
 			Save: func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
@@ -145,9 +146,13 @@ func startVillageAt(t *testing.T, dsn string, way villagelink.Config, model llm.
 	return e
 }
 
+// until waits until is says yes. It looks at each change of the link, so that no short state is
+// missed, and also in between: is may ask the world, which changes without the link (LLM-1667).
 func (e *connected) until(what string, is func(villagelink.Status) bool) {
 	e.t.Helper()
 	late := time.After(linkPatience)
+	again := time.NewTicker(20 * time.Millisecond)
+	defer again.Stop()
 	for {
 		s, changed := e.link.Status()
 		if is(s) {
@@ -155,6 +160,7 @@ func (e *connected) until(what string, is func(villagelink.Status) bool) {
 		}
 		select {
 		case <-changed:
+		case <-again.C:
 		case <-late:
 			e.t.Fatalf("%s: it did not happen: %s; %+v", e.name, what, s)
 		}

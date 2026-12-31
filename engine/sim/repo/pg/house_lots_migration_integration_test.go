@@ -344,7 +344,7 @@ func TestAVillagerAtTheHouseLots_Integration(t *testing.T) {
 		if _, err := sim.Gather(lotsWalker, 1, time.Now().UTC()).Fn(w); err != nil {
 			t.Fatalf("pick from bush %s at %+v: %v", bush, walker.Pos, err)
 		}
-		if n := walker.Inventory["raspberries"]; n != i+1 {
+		if n := walker.Goods.Count("raspberries"); n != i+1 {
 			t.Errorf("after bush %d: %d raspberries", i+1, n)
 		}
 	}

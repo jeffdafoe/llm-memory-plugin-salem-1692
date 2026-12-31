@@ -53,8 +53,8 @@ func buildDairyWorld(t *testing.T) *sim.World {
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		dairyID: {
 			ID: dairyID, DisplayName: "Elizabeth Ellis", Kind: sim.KindNPCShared, LLMAgent: "salem-vendor",
-			Pos:       base,
-			Inventory: map[sim.ItemKind]int{"sage": 1},
+			Pos:   base,
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"sage": 1}),
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 				{Item: "milk", Source: sim.RestockSourceForage, Max: 30},
 			}},
@@ -69,8 +69,8 @@ func buildDairyWorld(t *testing.T) *sim.World {
 		},
 		dairyPC: {
 			ID: dairyPC, DisplayName: "Jefferey", Kind: sim.KindPC,
-			Pos:       sim.Position{X: base.X + 10, Y: base.Y + 10},
-			Inventory: map[sim.ItemKind]int{"sage": 2},
+			Pos:   sim.Position{X: base.X + 10, Y: base.Y + 10},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"sage": 2}),
 		},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
@@ -146,11 +146,11 @@ func TestMilking_MilksTheCowAndFeedsHerSage(t *testing.T) {
 	finishWindow(t, w, dairyID)
 
 	e := dairyActor(t, w, dairyID)
-	if e.Inventory["milk"] != 4 {
-		t.Errorf("milk = %d, want 4", e.Inventory["milk"])
+	if e.Goods.Count("milk") != 4 {
+		t.Errorf("milk = %d, want 4", e.Goods.Count("milk"))
 	}
-	if e.Inventory["sage"] != 0 {
-		t.Errorf("sage = %d, want 0 (fed to the cow)", e.Inventory["sage"])
+	if e.Goods.Count("sage") != 0 {
+		t.Errorf("sage = %d, want 0 (fed to the cow)", e.Goods.Count("sage"))
 	}
 	cow := dairyActor(t, w, milkCow)
 	if got := *cow.Yield.Row.AvailableQuantity; got != 0 {
@@ -174,7 +174,7 @@ func TestMilking_MilksTheCowAndFeedsHerSage(t *testing.T) {
 func TestMilking_NoSageNoFeed(t *testing.T) {
 	w := buildDairyWorld(t)
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		delete(world.Actors[dairyID].Inventory, "sage")
+		world.Actors[dairyID].Goods.Set("sage", 0)
 		return nil, nil
 	}}); err != nil {
 		t.Fatal(err)
@@ -186,8 +186,8 @@ func TestMilking_NoSageNoFeed(t *testing.T) {
 	if cow := dairyActor(t, w, milkCow); cow.Yield.Fed() {
 		t.Error("cow fed with no sage held")
 	}
-	if e := dairyActor(t, w, dairyID); e.Inventory["milk"] != 4 {
-		t.Errorf("milk = %d, want 4", e.Inventory["milk"])
+	if e := dairyActor(t, w, dairyID); e.Goods.Count("milk") != 4 {
+		t.Errorf("milk = %d, want 4", e.Goods.Count("milk"))
 	}
 }
 
@@ -203,8 +203,8 @@ func TestMilking_AlreadyFedKeepsTheSage(t *testing.T) {
 		t.Fatalf("StartHarvest: %v", err)
 	}
 	finishWindow(t, w, dairyID)
-	if e := dairyActor(t, w, dairyID); e.Inventory["sage"] != 1 {
-		t.Errorf("sage = %d, want 1 kept", e.Inventory["sage"])
+	if e := dairyActor(t, w, dairyID); e.Goods.Count("sage") != 1 {
+		t.Errorf("sage = %d, want 1 kept", e.Goods.Count("sage"))
 	}
 }
 
@@ -261,8 +261,8 @@ func TestMilking_Gates(t *testing.T) {
 			t.Fatal(err)
 		}
 		finishWindow(t, w, dairyID)
-		if e := dairyActor(t, w, dairyID); e.Inventory["milk"] != 0 {
-			t.Errorf("milk = %d, want 0", e.Inventory["milk"])
+		if e := dairyActor(t, w, dairyID); e.Goods.Count("milk") != 0 {
+			t.Errorf("milk = %d, want 0", e.Goods.Count("milk"))
 		}
 	})
 }
@@ -294,12 +294,12 @@ func TestFeedLivestock(t *testing.T) {
 		t.Fatalf("second feed err = %v, want ErrAlreadyFed", err)
 	}
 	pc := dairyActor(t, w, dairyPC)
-	if pc.Inventory["sage"] != 1 {
-		t.Errorf("pc sage = %d, want 1 (one spent, the refused one kept)", pc.Inventory["sage"])
+	if pc.Goods.Count("sage") != 1 {
+		t.Errorf("pc sage = %d, want 1 (one spent, the refused one kept)", pc.Goods.Count("sage"))
 	}
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.Actors[milkCow].Yield.FedBonus = 0
-		delete(world.Actors[dairyPC].Inventory, "sage")
+		world.Actors[dairyPC].Goods.Set("sage", 0)
 		return nil, nil
 	}}); err != nil {
 		t.Fatal(err)

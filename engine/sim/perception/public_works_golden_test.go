@@ -181,7 +181,6 @@ func patienceMendsStore(snap *sim.Snapshot) {
 		ScheduleEndMin:            &end,
 		Coins:                     20,
 		Needs:                     map[sim.NeedKey]int{},
-		Inventory:                 map[sim.ItemKind]int{},
 		AttributeSlugs:            []string{sim.AttrWorker},
 		SourceActivityKind:        sim.SourceActivityRepair,
 		SourceActivityObjectID:    "store",
@@ -408,7 +407,6 @@ func damagedShopSnapshot(chest int, wellBroken, shopDamaged bool) *sim.Snapshot 
 		ScheduleEndMin:    &end,
 		Coins:             20,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{},
 	}
 	snap.Actors[pwJosiah] = josiah
 	snap.Structures["store"] = plainStructure("store", "General Store")
@@ -499,7 +497,6 @@ func publicWorksSnapshot(chest int) *sim.Snapshot {
 			ScheduleEndMin:    &end,
 			Coins:             20,
 			Needs:             map[sim.NeedKey]int{},
-			Inventory:         map[sim.ItemKind]int{},
 		}
 	}
 	anne := actor("Anne Walker", sim.WorldPos{X: 3000, Y: 600}, "walker_home")

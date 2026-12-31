@@ -39,7 +39,7 @@ func forestSQL(t *testing.T, way string) string {
 // left. Every look lies on its sheet, whole, and carries its stage; the sheet is as
 // wide as the sway or the still looks need.
 func TestIntegration_ForestCatalog(t *testing.T) {
-	f := newFixture(t)
+	f := beforeThings(t, newFixture(t))
 	dir, err := findMigrationsDir()
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +113,7 @@ func TestIntegration_ForestCatalog(t *testing.T) {
 // leaves a felled tree felled; a tree in the thick woods is refused; the down takes
 // all of it out, and refuses while somebody holds a log.
 func TestIntegration_ForestPlanting(t *testing.T) {
-	f := newFixture(t)
+	f := beforeThings(t, newFixture(t))
 	ctx := t.Context()
 	exec := func(sql string, args ...any) error {
 		_, err := f.Pool.Exec(ctx, sql, args...)
@@ -206,7 +206,7 @@ func TestIntegration_ForestPlanting(t *testing.T) {
 // something else is refused, and then none is planted; a rerun plants nothing and leaves
 // a felled tree felled; the down takes these 49 out and nothing else.
 func TestIntegration_ForestRest(t *testing.T) {
-	f := newFixture(t)
+	f := beforeThings(t, newFixture(t))
 	ctx := t.Context()
 	must := func(sql string, args ...any) {
 		t.Helper()

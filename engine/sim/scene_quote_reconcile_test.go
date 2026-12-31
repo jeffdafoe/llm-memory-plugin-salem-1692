@@ -64,7 +64,7 @@ func TestReconcileQuoteCoverage_SpentBelowRemaining_FlipsShortfall(t *testing.T)
 
 	// Aldous spends one ale out from under his own 2-ale offer.
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["aldous"].Inventory["ale"] = 1
+		world.Actors["aldous"].Goods.Set("ale", 1)
 	})
 
 	view := readLiveQuotes(t, w)

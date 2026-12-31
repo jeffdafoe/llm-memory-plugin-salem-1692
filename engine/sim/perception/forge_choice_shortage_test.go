@@ -64,7 +64,7 @@ func dairyShortageSnapshot(inventory map[sim.ItemKind]int, shortages []sim.Input
 		ScheduleEndMin:    &end,
 		Coins:             9,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         inventory,
+		Goods:             sim.GoodsOf(inventory),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "milk", Source: sim.RestockSourceProduce, Max: 40},
 			{Item: "cheese", Source: sim.RestockSourceProduce, Max: 20},
@@ -80,7 +80,6 @@ func dairyShortageSnapshot(inventory map[sim.ItemKind]int, shortages []sim.Input
 		InsideStructureID: shortageTavern,
 		HomeStructureID:   shortageTavern,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "stew", Source: sim.RestockSourceProduce, Max: 30},
 			{Item: "meat", Source: sim.RestockSourceBuy, Max: 12},
@@ -162,7 +161,7 @@ func smithChoosingWithWrightWhetstoneShortage() (*sim.Snapshot, sim.ActorID, []s
 		ScheduleEndMin:    &end,
 		Coins:             12,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"nail": 6},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"nail": 6}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "nail", Source: sim.RestockSourceProduce, Max: 20},
 			{Item: sim.WhetstoneKind, Source: sim.RestockSourceProduce, Max: 6},
@@ -175,7 +174,6 @@ func smithChoosingWithWrightWhetstoneShortage() (*sim.Snapshot, sim.ActorID, []s
 		State:           sim.StateIdle,
 		WorkStructureID: workshop,
 		Needs:           map[sim.NeedKey]int{},
-		Inventory:       map[sim.ItemKind]int{},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: sim.WhetstoneKind, Source: sim.RestockSourceBuy, Max: 4},
 		}},
@@ -337,7 +335,7 @@ func TestForgeChoiceLongestShortageLeads(t *testing.T) {
 	snap := dairyShortageSnapshot(map[sim.ItemKind]int{"milk": 14}, record) // no cheese on hand, or its entry is stale
 	snap.Structures["inn"] = plainStructure("inn", "The Inn")
 	snap.Actors[innID] = &sim.ActorSnapshot{Kind: sim.KindNPCStateful, DisplayName: "Hannah Ward", WorkStructureID: "inn",
-		Inventory: map[sim.ItemKind]int{}, Needs: map[sim.NeedKey]int{}}
+		Needs: map[sim.NeedKey]int{}}
 	view := buildForgeChoice(snap, shortageDairyID, snap.Actors[shortageDairyID])
 	if got, want := tradeOrder(view), []sim.ItemKind{"meat", "cheese", "milk"}; !sameOrder(got, want) {
 		t.Fatalf("trade order = %v, want %v (longest-standing shortage leads)", got, want)

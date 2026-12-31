@@ -66,13 +66,13 @@ func TestBuildRestocking_ShutSupplierDropped(t *testing.T) {
 	now := time.Date(2026, 5, 30, 12, 0, 0, 0, time.UTC)
 	subj := &sim.ActorSnapshot{
 		Coins:         20, // not broke; the brewery price is unknown, so only the shut-drop is in play
-		Inventory:     map[sim.ItemKind]int{"ale": 2},
+		Goods:         sim.GoodsOf(map[sim.ItemKind]int{"ale": 2}),
 		RestockPolicy: buyPolicy("ale", 20),
 		Observed: sim.NewObservedStates(map[sim.ObservedStateKey]time.Time{
 			{StructureID: "brewery", Condition: sim.ObservedClosed}: now.Add(-time.Hour),
 		}),
 	}
-	supplier := &sim.ActorSnapshot{WorkStructureID: "brewery", Inventory: map[sim.ItemKind]int{"ale": 40}, RestockPolicy: producePolicy("ale", 40)}
+	supplier := &sim.ActorSnapshot{WorkStructureID: "brewery", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}), RestockPolicy: producePolicy("ale", 40)}
 	snap := &sim.Snapshot{
 		PublishedAt:       now,
 		Actors:            map[sim.ActorID]*sim.ActorSnapshot{"merchant": subj, "brewer": supplier},
@@ -134,7 +134,7 @@ func TestRenderSatiation_ShutVendorDropped(t *testing.T) {
 			{StructureID: "tavern", Condition: sim.ObservedClosed}: now.Add(-time.Hour),
 		}),
 	}
-	cook := &sim.ActorSnapshot{WorkStructureID: "tavern", Inventory: map[sim.ItemKind]int{"stew": 5}}
+	cook := &sim.ActorSnapshot{WorkStructureID: "tavern", Goods: sim.GoodsOf(map[sim.ItemKind]int{"stew": 5})}
 	snap := &sim.Snapshot{
 		PublishedAt: now,
 		Actors:      map[sim.ActorID]*sim.ActorSnapshot{"diner": subj, "cook": cook},
@@ -165,7 +165,7 @@ func TestRenderSatiation_AsleepKeeperNoLongerOmniscient(t *testing.T) {
 	cook := &sim.ActorSnapshot{
 		State:           sim.StateSleeping,
 		WorkStructureID: "tavern",
-		Inventory:       map[sim.ItemKind]int{"stew": 5},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"stew": 5}),
 	}
 	snap := &sim.Snapshot{
 		PublishedAt: now,

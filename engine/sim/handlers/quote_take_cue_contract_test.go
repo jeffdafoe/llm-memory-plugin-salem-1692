@@ -77,7 +77,7 @@ func TestQuoteTakeCue_CallItNamesSettles(t *testing.T) {
 			w, stop := buildIntegrationWorld(t)
 			defer stop()
 			if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-				world.Actors["bob"].Inventory["water"] = 5
+				world.Actors["bob"].Goods.Set("water", 5)
 				return nil, nil
 			}}); err != nil {
 				t.Fatalf("stock bob: %v", err)

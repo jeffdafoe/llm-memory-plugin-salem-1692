@@ -39,8 +39,8 @@ func packEatWorld(t *testing.T, needs map[sim.NeedKey]int) *sim.World {
 		packEaterID: {
 			ID: packEaterID, DisplayName: "Jeff", Kind: sim.KindPC, LoginUsername: "jeff",
 			Pos: sim.Position{X: 50, Y: 50}, Facing: "south", State: sim.StateIdle,
-			Inventory: map[sim.ItemKind]int{"bread": 2, "ale": 1, "raw_meat": 1},
-			Needs:     needs,
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 2, "ale": 1, "raw_meat": 1}),
+			Needs: needs,
 		},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
@@ -86,8 +86,8 @@ func TestEatFromPack(t *testing.T) {
 	}
 	a := w.Actors[packEaterID]
 	hunger := a.Needs["hunger"]
-	if a.Inventory["bread"] != 1 || hunger >= 60 {
-		t.Errorf("after eating: bread %d hunger %d, want 1 and below 60", a.Inventory["bread"], hunger)
+	if a.Goods.Count("bread") != 1 || hunger >= 60 {
+		t.Errorf("after eating: bread %d hunger %d, want 1 and below 60", a.Goods.Count("bread"), hunger)
 	}
 	if len(consumed) != 1 || consumed[0].Qty != 1 || consumed[0].Kind != "bread" {
 		t.Errorf("ItemConsumed = %+v, want one bread", consumed)
@@ -104,8 +104,8 @@ func TestEatFromPack(t *testing.T) {
 	if _, err := sim.UseItem(packEaterID, "ale", sim.ItemActionDrink, now).Fn(w); err != nil {
 		t.Fatalf("drink ale: %v", err)
 	}
-	if _, held := a.Inventory["ale"]; held || a.Needs["thirst"] >= 40 {
-		t.Errorf("after drinking: ale held %v thirst %d, want gone and below 40", held, a.Needs["thirst"])
+	if a.Goods.Count("ale") != 0 || a.Needs["thirst"] >= 40 {
+		t.Errorf("after drinking: ale held %v thirst %d, want gone and below 40", a.Goods.Count("ale"), a.Needs["thirst"])
 	}
 }
 
@@ -115,21 +115,21 @@ func TestDrinkEasingTwoNeeds(t *testing.T) {
 	now := time.Now()
 	for _, need := range []sim.NeedKey{"hunger", "thirst"} {
 		w := packEatWorld(t, map[sim.NeedKey]int{need: 30})
-		w.Actors[packEaterID].Inventory["stout"] = 1
+		w.Actors[packEaterID].Goods.Set("stout", 1)
 		if _, err := sim.UseItem(packEaterID, "stout", sim.ItemActionDrink, now).Fn(w); err != nil {
 			t.Errorf("only %s felt: %v, want drunk", need, err)
 		}
-		if n := w.Actors[packEaterID].Inventory["stout"]; n != 0 {
+		if n := w.Actors[packEaterID].Goods.Count("stout"); n != 0 {
 			t.Errorf("only %s felt: %d stout left, want 0", need, n)
 		}
 	}
 	w := packEatWorld(t, nil)
-	w.Actors[packEaterID].Inventory["stout"] = 1
+	w.Actors[packEaterID].Goods.Set("stout", 1)
 	_, err := sim.UseItem(packEaterID, "stout", sim.ItemActionDrink, now).Fn(w)
 	if !errors.Is(err, sim.ErrItemAction) || err.Error() != "You are not thirsty." {
 		t.Errorf("neither felt: err = %v, want \"You are not thirsty.\"", err)
 	}
-	if n := w.Actors[packEaterID].Inventory["stout"]; n != 1 {
+	if n := w.Actors[packEaterID].Goods.Count("stout"); n != 1 {
 		t.Errorf("neither felt: %d stout left, want 1", n)
 	}
 }
@@ -157,12 +157,12 @@ func TestEatFromPackRefusals(t *testing.T) {
 		if c.walk {
 			a.MoveIntent = &sim.MoveIntent{}
 		}
-		before := maps.Clone(a.Inventory)
+		before := maps.Clone(a.Goods.Counts())
 		_, err := sim.UseItem(packEaterID, c.kind, c.action, now).Fn(w)
 		if !errors.Is(err, sim.ErrItemAction) || err.Error() != c.want {
 			t.Errorf("%s: err = %v, want ErrItemAction %q", c.name, err, c.want)
 		}
-		if got := a.Inventory; !maps.Equal(got, before) {
+		if got := a.Goods.Counts(); !maps.Equal(got, before) {
 			t.Errorf("%s: pack changed %v → %v", c.name, before, got)
 		}
 	}

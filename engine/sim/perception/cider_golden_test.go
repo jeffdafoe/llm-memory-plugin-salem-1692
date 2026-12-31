@@ -71,7 +71,7 @@ func ciderSnapshot(inv map[sim.ItemKind]int, custom bool) *sim.Snapshot {
 		return &sim.ActorSnapshot{
 			Kind: sim.KindNPCStateful, DisplayName: name, Role: role, State: sim.StateIdle,
 			WorkStructureID: at, InsideStructureID: at, ScheduleStartMin: &start, ScheduleEndMin: &end,
-			Coins: 30, Inventory: map[sim.ItemKind]int{}, Needs: map[sim.NeedKey]int{},
+			Coins: 30, Needs: map[sim.NeedKey]int{},
 			BusinessownerState: &sim.BusinessownerState{Flavor: "reserved"},
 			RestockPolicy:      &sim.RestockPolicy{Restock: policy},
 		}
@@ -80,9 +80,9 @@ func ciderSnapshot(inv map[sim.ItemKind]int, custom bool) *sim.Snapshot {
 		sim.RestockEntry{Item: "cider", Source: sim.RestockSourceProduce, Max: 30},
 		sim.RestockEntry{Item: "cider_keg", Source: sim.RestockSourceProduce, Max: 45},
 		sim.RestockEntry{Item: "apples", Source: sim.RestockSourceBuy, Max: 40})
-	reuben.Inventory = inv
+	reuben.Goods = sim.GoodsOf(inv)
 	prudence := keeper("Prudence Ward", "herbalist", "apothecary", sim.RestockEntry{Item: "apples", Source: sim.RestockSourceForage, Max: 40})
-	prudence.Inventory["apples"] = 31
+	prudence.Goods.Set("apples", 31)
 	hannah := keeper("Hannah Boggs", "innkeeper", "inn", sim.RestockEntry{Item: "cider", Source: sim.RestockSourceBuy, Max: 8})
 	lewis := keeper("Lewis Walker", "wright", "workshop")
 

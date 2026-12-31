@@ -88,6 +88,9 @@ type RoundsErrand struct {
 	// Settled — the errand trade is done (or proven impossible for the day); the cue turns to
 	// winding him down to the tavern instead of pressing his rounds.
 	Settled bool
+	// NoneLeft — a seller holds none of the good he brought. Settled does not say so: a
+	// quarter of the shipment may still be in his pack.
+	NoneLeft bool
 	// Carter (sim/carter.go): a route of legs rather than one errand. BuyLeg marks
 	// the mechanical buy leg, where the engine settles the bargain as he stands
 	// with the holder and he needs only to be there. HolderName is whose shelves
@@ -220,13 +223,14 @@ func buildTravelerRounds(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, membe
 			}
 		}
 		if e.Buy && e.Settled {
-			if qty := actorSnap.Inventory[vs.Trade.Good]; qty > 0 {
+			if qty := actorSnap.Goods.Count(vs.Trade.Good); qty > 0 {
 				if def := snap.ItemKinds[vs.Trade.Good]; def != nil {
 					e.PackGoodNoun = def.CountNoun(qty)
 				}
 				e.PackGoodPlural = qty > 1
 			}
 		}
+		e.NoneLeft = !e.Buy && actorSnap.Goods.Count(vs.Trade.Good) == 0
 		view.Errand = e
 	}
 
@@ -316,7 +320,7 @@ func travelerPackBoundHome(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot) boo
 	if trade == nil || trade.Direction != sim.TradeDirectionBuy || !trade.Settled {
 		return false
 	}
-	for kind, qty := range actorSnap.Inventory {
+	for kind, qty := range actorSnap.Goods.Kinds() {
 		if qty <= 0 {
 			continue
 		}
@@ -416,6 +420,14 @@ func renderRoundsErrand(b *strings.Builder, e *RoundsErrand, bedTime bool) {
 	// it — a scene arguing with itself in adjacent lines, which a weak model resolves by picking
 	// one at random. "Most" is also literally true at the settle boundary, where up to a quarter
 	// of the shipment may still be undelivered by design (sellErrandRemainderDivisor).
+	//
+	// With none left it says so. An empty pack has no "You are carrying" line, so "most of the
+	// salt" was all that a sold-out peddler read about salt, and he offered four measures of it
+	// to a man in the tavern (LLM-1690).
+	case e.Settled && e.NoneLeft && bedTime:
+		fmt.Fprintf(b, "You have none left to sell of the %s you brought, and your business here is done; the tavern's the place now, for your supper and a bed before the road.\n", good)
+	case e.Settled && e.NoneLeft:
+		fmt.Fprintf(b, "You have none left to sell of the %s you brought, and your business here is done; the rest of the day is yours to look in on the other shops and pass the news.\n", good)
 	case e.Settled && bedTime:
 		fmt.Fprintf(b, "The village has most of the %s you brought, and your business here is done; the tavern's the place now, for your supper and a bed before the road.\n", good)
 	case e.Settled:
@@ -828,7 +840,7 @@ func holdsGoodsHeBrought(snap *sim.Snapshot, seller *sim.ActorSnapshot) bool {
 	if snap == nil || seller == nil {
 		return false
 	}
-	for kind, qty := range seller.Inventory {
+	for kind, qty := range seller.Goods.Kinds() {
 		if def := snap.ItemKinds[kind]; def != nil && def.HasCapability("service") {
 			continue
 		}
@@ -864,7 +876,7 @@ func traderWithLeftover(snap *sim.Snapshot, keeperID sim.ActorID, keeper *sim.Ac
 		if !t.Settled || t.Carter || t.Direction != sim.TradeDirectionSell || t.Good != kind {
 			continue
 		}
-		if held := vs.Inventory[kind]; held > 0 {
+		if held := vs.Goods.Count(kind); held > 0 {
 			return m.DisplayName, held
 		}
 	}
@@ -932,7 +944,7 @@ func buildErrandVisit(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 			view.Carter = true
 			view.SourceLabel = carterLegHolderName(snap, t, leg)
 			view.ForLabel = keeperProductsUsing(snap, actorSnap, t.Good)
-			lot := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{t.Good: vs.Inventory[t.Good]}, VisitorState: vs.VisitorState}
+			lot := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{t.Good: vs.Goods.Count(t.Good)}), VisitorState: vs.VisitorState}
 			view.Pack = buildPackGoods(snap, actorID, lot)
 			view.PackKinds = packKinds(lot)
 			return view
@@ -983,7 +995,7 @@ func packKinds(seller *sim.ActorSnapshot) map[sim.ItemKind]bool {
 		return nil
 	}
 	var out map[sim.ItemKind]bool
-	for kind, qty := range seller.Inventory {
+	for kind, qty := range seller.Goods.Kinds() {
 		if qty <= 0 {
 			continue
 		}
@@ -1031,7 +1043,7 @@ func keeperProductsUsing(snap *sim.Snapshot, keeper *sim.ActorSnapshot, input si
 // stew") are for counted things; the peddler's cues speak of the good itself.
 func bulkGoodLabel(def *sim.ItemKindDef, kind string) string {
 	if def != nil && def.DisplayLabel != "" {
-		return strings.ToLower(def.DisplayLabel)
+		return def.InProse(def.DisplayLabel)
 	}
 	return kind
 }
@@ -1045,7 +1057,7 @@ func bulkGoodLabel(def *sim.ItemKindDef, kind string) string {
 // noun (then kind) so the render is deterministic. FromKeeper reads the keeper's
 // own row of the seller's ReceivedFrom (LLM-875).
 func buildPackGoods(snap *sim.Snapshot, keeperID sim.ActorID, seller *sim.ActorSnapshot) []PackGood {
-	if seller == nil || len(seller.Inventory) == 0 {
+	if seller == nil || seller.Goods.Len() == 0 {
 		return nil
 	}
 	var fromKeeper map[sim.ItemKind]int
@@ -1056,8 +1068,8 @@ func buildPackGoods(snap *sim.Snapshot, keeperID sim.ActorID, seller *sim.ActorS
 		kind sim.ItemKind
 		g    PackGood
 	}
-	entries := make([]entry, 0, len(seller.Inventory))
-	for kind, qty := range seller.Inventory {
+	entries := make([]entry, 0, seller.Goods.Len())
+	for kind, qty := range seller.Goods.Kinds() {
 		if qty <= 0 {
 			continue
 		}

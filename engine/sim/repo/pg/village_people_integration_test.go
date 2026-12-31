@@ -49,7 +49,7 @@ func everythingBut(t *testing.T, f *integrationFixture) string {
 	return strings.Join(queryStrings(t, f, `
 SELECT md5(string_agg((to_jsonb(a) - 'display_name' - 'sprite_id' - 'llm_memory_agent')::text, ';' ORDER BY a.id)) FROM actor a
 UNION ALL SELECT md5(string_agg(to_jsonb(x)::text, ';' ORDER BY x.actor_id, x.slug)) FROM actor_attribute x
-UNION ALL SELECT md5(string_agg(to_jsonb(x)::text, ';' ORDER BY x.actor_id, x.item_kind)) FROM actor_inventory x
+UNION ALL SELECT md5(string_agg(to_jsonb(x)::text, ';' ORDER BY x.id)) FROM thing x
 UNION ALL SELECT md5(string_agg((to_jsonb(x) - 'display_name')::text, ';' ORDER BY x.id)) FROM structure x
 UNION ALL SELECT md5(string_agg((to_jsonb(o) - 'display_name')::text, ';' ORDER BY o.id)) FROM village_object o`), " ")
 }

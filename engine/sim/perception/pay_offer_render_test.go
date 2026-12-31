@@ -154,7 +154,7 @@ func TestRender_PayOfferStockAnnotation(t *testing.T) {
 // that used to be skipped — and excludes a service kind (no inventory backing) and
 // a good the seller holds enough of.
 func TestBuildPayOfferShortfalls(t *testing.T) {
-	subject := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"meat": 20, "milk": 3}}
+	subject := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"meat": 20, "milk": 3})}
 	snap := &sim.Snapshot{
 		ItemKinds: map[sim.ItemKind]*sim.ItemKindDef{
 			"nail":        {Name: "nail", DisplayLabelSingular: "nail", DisplayLabelPlural: "nails"},

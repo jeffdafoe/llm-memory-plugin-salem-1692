@@ -59,8 +59,8 @@ func familiarWorld(t *testing.T, wearing []sim.ItemKind) *sim.World {
 		familiarOwnerID: {
 			ID: familiarOwnerID, DisplayName: "Jeff", Kind: sim.KindPC, LoginUsername: "jeff",
 			Pos: familiarOwnerPos, Facing: "south", State: sim.StateIdle,
-			Inventory: map[sim.ItemKind]int{sim.DuckPendantKind: 1, "bread": 1},
-			Wearing:   wearing,
+			Goods:   sim.GoodsOf(map[sim.ItemKind]int{sim.DuckPendantKind: 1, "bread": 1}),
+			Wearing: wearing,
 		},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
@@ -317,7 +317,7 @@ func TestPendantGoneTakesItOff(t *testing.T) {
 		t.Fatalf("familiars = %d, want 1", v.Count)
 	}
 	runOn(t, w, func(world *sim.World) (any, error) {
-		delete(world.Actors[familiarOwnerID].Inventory, sim.DuckPendantKind)
+		world.Actors[familiarOwnerID].Goods.Set(sim.DuckPendantKind, 0)
 		return nil, nil
 	})
 	v := familiarTick(t, w, now.Add(2*time.Second))

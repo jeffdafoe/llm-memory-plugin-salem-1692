@@ -618,7 +618,7 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		reserveReason := sim.SpokenForNone
 		mendClaimed := reserve != nil && item == sim.NailItemKind
 		claim := spokenFor[item]
-		held := actorSnap.Inventory[item] - claim.Owed
+		held := actorSnap.Goods.Count(item) - claim.Owed
 		if floor := floors[item]; floor > 0 && !mendClaimed {
 			if held > 0 {
 				reserveFloor, reserveHeld = floor, held
@@ -676,8 +676,9 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		// twenty empty lines would ride every turn he spends in company. Held
 		// ones are priced by the walk below. A factor's pack is priced in its own
 		// section (buildPackGoods), so this does not blind him at the bale.
-		// The note-writing goods (LLM-799) are player-only the same way.
-		if sim.IsWardrobeOnlyGood(e.Item) || sim.IsNoteWritingGood(e.Item) {
+		// The note-writing goods (LLM-799) and the map of the village (LLM-1646)
+		// are player-only the same way.
+		if sim.IsWardrobeOnlyGood(e.Item) || sim.IsNoteWritingGood(e.Item) || snap.ItemKinds[e.Item].IsOurMap() {
 			continue
 		}
 		// LLM-720: a good the keeper only uses (the wright's whetstone, mending
@@ -685,7 +686,7 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		// line, and with none held the bare price read as a good he sells. A
 		// recipe input keeps its line: units above its floor ARE wares (LLM-609).
 		// A stockholder's buy lines are his wares.
-		if !holder.Stockholder && actorSnap.Inventory[e.Item] <= 0 &&
+		if !holder.Stockholder && actorSnap.Goods.Count(e.Item) <= 0 &&
 			sim.MakingsLineOf(snap.ItemKinds, floors, e.Item) == sim.MakingsLineCap {
 			continue
 		}
@@ -715,7 +716,7 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 	// floor apply — the anchor follows the goods. Map iteration order is
 	// irrelevant: inclusion is total over held kinds and the sort below fixes
 	// the render order.
-	for item, qty := range actorSnap.Inventory {
+	for item, qty := range actorSnap.Goods.Kinds() {
 		if qty > 0 {
 			valueGood(item, true)
 		}
@@ -820,7 +821,7 @@ func buildRepairReserve(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.
 	if needed <= 0 {
 		return nil // a repair costs no nails (feature off / misconfig) — nothing to earmark
 	}
-	held := actorSnap.Inventory[sim.NailItemKind]
+	held := actorSnap.Goods.Count(sim.NailItemKind)
 	if held <= 0 {
 		return nil // carrying none — the buy-nails errand cues own this state
 	}

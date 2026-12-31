@@ -13,7 +13,7 @@ import (
 // database, where the rename and the distributor block both return early, so
 // without this they would ship untested. Each step runs the real file.
 func TestWardrobeGoodsMigration_Integration(t *testing.T) {
-	f := newFixture(t)
+	f := beforeThings(t, newFixture(t))
 	ctx := context.Background()
 	dir, err := findMigrationsDir()
 	if err != nil {

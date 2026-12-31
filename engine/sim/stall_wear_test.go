@@ -36,7 +36,7 @@ func buildStallTestWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	})
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"ezekiel": {ID: "ezekiel", DisplayName: "Ezekiel Crane", LLMAgent: "ezekiel",
-			Inventory: map[sim.ItemKind]int{"nail": 10}},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"nail": 10})},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {
@@ -76,7 +76,7 @@ func setStallWear(t *testing.T, w *sim.World, objID sim.VillageObjectID, wear in
 func setActorNails(t *testing.T, w *sim.World, actorID sim.ActorID, n int) {
 	t.Helper()
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		world.Actors[actorID].Inventory[sim.NailItemKind] = n
+		world.Actors[actorID].Goods.Set(sim.NailItemKind, n)
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("set nails: %v", err)
@@ -281,7 +281,7 @@ func TestDegradedStall_AllowsSlowAccept(t *testing.T) {
 	var stew int
 	mustSend(t, w, func(world *sim.World) {
 		msg = world.PayLedger[ledgerID].Message
-		stew = world.Actors["bob"].Inventory["stew"]
+		stew = world.Actors["bob"].Goods.Count("stew")
 	})
 	if strings.Contains(msg, "disrepair") {
 		t.Fatalf("accept message = %q, want no disrepair block (LLM-304: degrade no longer blocks selling)", msg)

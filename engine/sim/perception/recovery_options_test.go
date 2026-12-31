@@ -357,7 +357,7 @@ func plainStructure(id sim.StructureID, name string) *sim.Structure {
 
 func TestBuildRecoveryOptions_RemedyVendorSurfaced(t *testing.T) {
 	subj := &sim.ActorSnapshot{Needs: map[sim.NeedKey]int{"tiredness": sim.DefaultTirednessRedThreshold}, HomeStructureID: "cottage"}
-	prudence := &sim.ActorSnapshot{WorkStructureID: "apothecary", Inventory: map[sim.ItemKind]int{"coca_tea": 13}}
+	prudence := &sim.ActorSnapshot{WorkStructureID: "apothecary", Goods: sim.GoodsOf(map[sim.ItemKind]int{"coca_tea": 13})}
 	snap := &sim.Snapshot{
 		Actors:     map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj, "prudence": prudence},
 		Structures: map[sim.StructureID]*sim.Structure{"apothecary": plainStructure("apothecary", "PW Apothecary")},
@@ -382,7 +382,7 @@ func TestBuildRecoveryOptions_RemedyVendorSurfaced(t *testing.T) {
 // nondeterminism, so this is worth pinning down). (code_review)
 func TestBuildRecoveryOptions_RemedyDeterministicTieBreak(t *testing.T) {
 	subj := &sim.ActorSnapshot{Needs: map[sim.NeedKey]int{"tiredness": sim.DefaultTirednessRedThreshold}, HomeStructureID: "cottage"}
-	prudence := &sim.ActorSnapshot{WorkStructureID: "apothecary", Inventory: map[sim.ItemKind]int{"coca_tea": 5, "willow_bark": 3}}
+	prudence := &sim.ActorSnapshot{WorkStructureID: "apothecary", Goods: sim.GoodsOf(map[sim.ItemKind]int{"coca_tea": 5, "willow_bark": 3})}
 	cat := tirednessCatalog()
 	cat["willow_bark"] = &sim.ItemKindDef{Name: "willow_bark", DisplayLabel: "willow bark", Category: sim.ItemCategoryDrink,
 		Satisfies: []sim.ItemSatisfaction{{Attribute: "tiredness", Immediate: 6}}}
@@ -415,7 +415,7 @@ func TestBuildRecoveryOptions_RemedyDeterministicTieBreak(t *testing.T) {
 
 func TestBuildRecoveryOptions_RemedyPriceFromPriceBook(t *testing.T) {
 	subj := &sim.ActorSnapshot{Needs: map[sim.NeedKey]int{"tiredness": sim.DefaultTirednessRedThreshold}, HomeStructureID: "cottage"}
-	prudence := &sim.ActorSnapshot{WorkStructureID: "apothecary", Inventory: map[sim.ItemKind]int{"coca_tea": 13}}
+	prudence := &sim.ActorSnapshot{WorkStructureID: "apothecary", Goods: sim.GoodsOf(map[sim.ItemKind]int{"coca_tea": 13})}
 	pb := sim.NewRingBuffer[sim.PriceObservation](4)
 	pb.Push(sim.PriceObservation{BuyerID: "ezekiel", Amount: 2, Qty: 1, Consumers: 1, At: time.Now().UTC()})
 	snap := &sim.Snapshot{
@@ -439,7 +439,7 @@ func TestBuildRecoveryOptions_RemedyPriceFromPriceBook(t *testing.T) {
 // who is not yet tired sees shelter cues but NOT remedy-vendor prompts.
 func TestBuildRecoveryOptions_RemedyTirednessGatedOff(t *testing.T) {
 	subj := &sim.ActorSnapshot{Needs: map[sim.NeedKey]int{"tiredness": 1}, HomeStructureID: ""} // homeless → fires, but rested
-	prudence := &sim.ActorSnapshot{WorkStructureID: "apothecary", Inventory: map[sim.ItemKind]int{"coca_tea": 13}}
+	prudence := &sim.ActorSnapshot{WorkStructureID: "apothecary", Goods: sim.GoodsOf(map[sim.ItemKind]int{"coca_tea": 13})}
 	snap := &sim.Snapshot{
 		Actors:     map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj, "prudence": prudence},
 		Structures: map[sim.StructureID]*sim.Structure{"apothecary": plainStructure("apothecary", "PW Apothecary")},
@@ -454,7 +454,7 @@ func TestBuildRecoveryOptions_RemedyTirednessGatedOff(t *testing.T) {
 
 func TestBuildRecoveryOptions_RemedyExcludesPCVendor(t *testing.T) {
 	subj := &sim.ActorSnapshot{Needs: map[sim.NeedKey]int{"tiredness": sim.DefaultTirednessRedThreshold}, HomeStructureID: "cottage"}
-	pcHolder := &sim.ActorSnapshot{Kind: sim.KindPC, WorkStructureID: "apothecary", Inventory: map[sim.ItemKind]int{"coca_tea": 1}}
+	pcHolder := &sim.ActorSnapshot{Kind: sim.KindPC, WorkStructureID: "apothecary", Goods: sim.GoodsOf(map[sim.ItemKind]int{"coca_tea": 1})}
 	snap := &sim.Snapshot{
 		Actors:     map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj, "wendy": pcHolder},
 		Structures: map[sim.StructureID]*sim.Structure{"apothecary": plainStructure("apothecary", "PW Apothecary")},
@@ -467,8 +467,8 @@ func TestBuildRecoveryOptions_RemedyExcludesPCVendor(t *testing.T) {
 
 func TestBuildRecoveryOptions_RemedyExcludesNoWorkplaceAndUnresolvedStructure(t *testing.T) {
 	subj := &sim.ActorSnapshot{Needs: map[sim.NeedKey]int{"tiredness": sim.DefaultTirednessRedThreshold}, HomeStructureID: "cottage"}
-	noWork := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"coca_tea": 5}}                                // holds tea, no workplace
-	ghostWork := &sim.ActorSnapshot{WorkStructureID: "missing", Inventory: map[sim.ItemKind]int{"coca_tea": 5}} // workplace not in snapshot
+	noWork := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"coca_tea": 5})}                                // holds tea, no workplace
+	ghostWork := &sim.ActorSnapshot{WorkStructureID: "missing", Goods: sim.GoodsOf(map[sim.ItemKind]int{"coca_tea": 5})} // workplace not in snapshot
 	snap := &sim.Snapshot{
 		Actors:    map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj, "wanderer": noWork, "ghost": ghostWork},
 		ItemKinds: tirednessCatalog(),
@@ -481,7 +481,7 @@ func TestBuildRecoveryOptions_RemedyExcludesNoWorkplaceAndUnresolvedStructure(t 
 func TestBuildRecoveryOptions_RemedyIgnoresNonTirednessAndEmptyStock(t *testing.T) {
 	subj := &sim.ActorSnapshot{Needs: map[sim.NeedKey]int{"tiredness": sim.DefaultTirednessRedThreshold}, HomeStructureID: "cottage"}
 	// Holds bread (hunger, not tiredness) and zero-qty tea and an unknown kind.
-	baker := &sim.ActorSnapshot{WorkStructureID: "bakery", Inventory: map[sim.ItemKind]int{"bread": 9, "coca_tea": 0, "mystery": 3}}
+	baker := &sim.ActorSnapshot{WorkStructureID: "bakery", Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 9, "coca_tea": 0, "mystery": 3})}
 	snap := &sim.Snapshot{
 		Actors:     map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj, "baker": baker},
 		Structures: map[sim.StructureID]*sim.Structure{"bakery": plainStructure("bakery", "The Bakery")},
@@ -624,7 +624,7 @@ func TestBuildRecoveryOptions_TirednessOwnStock(t *testing.T) {
 	subj := &sim.ActorSnapshot{
 		Needs:           map[sim.NeedKey]int{"tiredness": sim.DefaultTirednessRedThreshold},
 		HomeStructureID: "cottage",
-		Inventory:       map[sim.ItemKind]int{"coca_tea": 2, "bread": 4}, // bread is hunger — must not appear
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"coca_tea": 2, "bread": 4}), // bread is hunger — must not appear
 	}
 	snap := &sim.Snapshot{
 		Actors:     map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj},
@@ -649,7 +649,7 @@ func TestBuildRecoveryOptions_OwnStockTirednessGatedOff(t *testing.T) {
 	subj := &sim.ActorSnapshot{
 		Needs:           map[sim.NeedKey]int{"tiredness": 1},
 		HomeStructureID: "", // homeless → section fires every tick
-		Inventory:       map[sim.ItemKind]int{"coca_tea": 2},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"coca_tea": 2}),
 	}
 	snap := &sim.Snapshot{
 		Actors:    map[sim.ActorID]*sim.ActorSnapshot{"ezekiel": subj},

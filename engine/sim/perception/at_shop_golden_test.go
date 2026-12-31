@@ -1,7 +1,6 @@
 package perception
 
 import (
-	"maps"
 	"strings"
 	"testing"
 
@@ -16,7 +15,8 @@ func millerOut() *sim.Snapshot {
 	snap := cornSnapshot(400)
 	joseph := snap.Actors["joseph"]
 	joseph.InsideStructureID, joseph.Pos = "", sim.TilePos{X: 200, Y: 200}
-	joseph.Inventory, joseph.Shelved = map[sim.ItemKind]int{}, map[sim.ItemKind]int{"cornmeal": 9, "corn": 20}
+	joseph.Shelved = sim.GoodsOf(map[sim.ItemKind]int{"cornmeal": 9, "corn": 20})
+	joseph.Goods = sim.Goods{}
 	return snap
 }
 
@@ -42,7 +42,7 @@ func TestAKeeperOutKnowsWhatIsInHisShop(t *testing.T) {
 	}
 	// A buyer is sent to the shop as when its keeper is in: what differs is only where he stands.
 	in, out := cornSnapshot(400), millerOut()
-	in.Actors["joseph"].Inventory = maps.Clone(out.Actors["joseph"].Shelved)
+	in.Actors["joseph"].Goods = out.Actors["joseph"].Shelved.Clone()
 	in.Actors["joseph"].InsideStructureID, in.Actors["joseph"].Pos = "", out.Actors["joseph"].Pos
 	for _, who := range []sim.ActorID{"josiah", "john", cornFarmerID} {
 		if a, b := read(in, who), read(out, who); a != b {

@@ -191,7 +191,7 @@ func ensureFamiliarState(w *World, id ActorID) *familiarState {
 }
 
 func ownerWantsFamiliar(a *Actor) bool {
-	return actorWears(a, DuckPendantKind) && a.Inventory[DuckPendantKind] > 0
+	return actorWears(a, DuckPendantKind) && a.Goods.Count(DuckPendantKind) > 0
 }
 
 // familiarFor returns owner's familiar, or nil.
@@ -276,7 +276,6 @@ func spawnFamiliar(w *World, owner *Actor, now time.Time, fromEdge bool) {
 		Facing:      "south",
 		Pos:         pos,
 		Needs:       seedVisitorNeeds(),
-		Inventory:   map[ItemKind]int{},
 		Attributes:  map[string][]byte{},
 		State:       StateIdle,
 		FamiliarOf:  owner.ID,

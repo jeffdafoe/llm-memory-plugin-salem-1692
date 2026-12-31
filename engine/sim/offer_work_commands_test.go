@@ -60,7 +60,7 @@ func TestOfferWork_SpokenForWageRejects(t *testing.T) {
 		if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 			a := world.Actors["prudence"]
 			a.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "wheat", Source: sim.RestockSourceBuy, Max: 6}}}
-			a.Inventory = map[sim.ItemKind]int{"wheat": qty}
+			a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"wheat": qty})
 			return nil, nil
 		}}); err != nil {
 			t.Fatalf("seed policy: %v", err)

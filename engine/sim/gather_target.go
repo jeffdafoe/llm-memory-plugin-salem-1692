@@ -324,13 +324,13 @@ func MayGatherSource(obj *VillageObject, row *ObjectRefresh, actorID ActorID, fo
 // currently below the reorder threshold on — the item bias the fallback resolution
 // uses to prefer the bush she's short on. Empty when the policy has no forage
 // entries, the feature is off (pct <= 0), or nothing is low.
-func LowForageItems(policy *RestockPolicy, inventory map[ItemKind]int, pct int) map[ItemKind]bool {
+func LowForageItems(policy *RestockPolicy, goods Goods, pct int) map[ItemKind]bool {
 	if policy == nil || pct <= 0 {
 		return nil
 	}
 	var low map[ItemKind]bool
 	for _, e := range policy.ForageEntries() {
-		if RestockReorderThresholdMet(inventory[e.Item], e.Cap(), pct, 0) { // forage stock is not a recipe input — cap fraction only
+		if RestockReorderThresholdMet(goods.Count(e.Item), e.Cap(), pct, 0) { // forage stock is not a recipe input — cap fraction only
 			if low == nil {
 				low = make(map[ItemKind]bool)
 			}

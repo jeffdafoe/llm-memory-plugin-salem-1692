@@ -131,7 +131,7 @@ func TestGiveToPlayer_Refused(t *testing.T) {
 		}, "held for a buyer's order"},
 		{"pack too full to count", 1, func(t *testing.T, w *sim.World) {
 			mustSend(t, w, func(world *sim.World) {
-				world.Actors["jeff"].Inventory = map[sim.ItemKind]int{"bread": math.MaxInt}
+				world.Actors["jeff"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"bread": math.MaxInt})
 			})
 		}, "nothing changed hands"},
 	} {
@@ -163,7 +163,7 @@ func TestGiveToPlayer_AllOrNothing(t *testing.T) {
 	w, told, stop := playerGiftWorld(t, at)
 	defer stop()
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["jeff"].Inventory = map[sim.ItemKind]int{"wheat": math.MaxInt}
+		world.Actors["jeff"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"wheat": math.MaxInt})
 	})
 	goods := []sim.PayItemInput{{Item: "bread", Qty: 1}, {Item: "wheat", Qty: 2}}
 	if _, err := w.Send(sim.GiveItems("alice", "Jefferey", goods, "", at)); err == nil {

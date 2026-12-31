@@ -985,8 +985,8 @@ func gatherCoPresentPeerOffers(snap *sim.Snapshot, actorID sim.ActorID, actorSna
 		// What he owes other buyers or keeps for his own work is not for her to buy
 		// (LLM-1424), as in the vendor scan.
 		spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, peerID, peer))
-		for kind := range peer.Inventory {
-			if sim.SpareQty(peer.Inventory, spokenFor, kind) <= 0 {
+		for kind := range peer.Goods.Kinds() {
+			if sim.SpareQty(peer.Goods, spokenFor, kind) <= 0 {
 				continue
 			}
 			if peerIsWholesale && !wholesale.Allows(kind) {
@@ -1004,7 +1004,7 @@ func gatherCoPresentPeerOffers(snap *sim.Snapshot, actorID sim.ActorID, actorSna
 			// blueberries" beats backed by no transaction. A subject with the item
 			// in hand has no reason to buy more of it from someone beside them; its
 			// own-stock "consume to eat" line already covers the need.
-			if actorSnap.Inventory[kind] > 0 {
+			if actorSnap.Goods.Count(kind) > 0 {
 				continue
 			}
 			// A purchase already in flight must not be re-urged: the cross-tick

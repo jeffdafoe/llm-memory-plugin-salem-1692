@@ -39,9 +39,6 @@ var _npc_selection_border: Node2D = null
 
 # When true, a popup overlay is open — skip all map input
 var popup_open: bool = false
-## The game menu's panel (LLM-1393), which can hang over the map while editing.
-## Set by main.gd.
-var menu_panel: Control = null
 
 # Set to true when the editor consumes a left-click (object hit, placement, etc.)
 # Camera checks this to decide whether left-click should pan.
@@ -168,15 +165,14 @@ func _ready() -> void:
     _confirm.opened.connect(func(): asking.emit(true))
     _confirm.closed.connect(func(): asking.emit(false))
 
-## Returns true if the screen position is over the editor UI panel area.
+## Returns true if the screen position is over the editor UI panel area, or over a window
+## that is registered with the camera: the menu, the pack, the talk panel (LLM-1676).
 func _is_over_ui(pos: Vector2) -> bool:
     if pos.y < TOP_BAR_HEIGHT:
         return true
     if pos.x < _panel_right_edge():
         return true
-    if menu_panel != null and menu_panel.is_visible_in_tree() and menu_panel.get_global_rect().has_point(pos):
-        return true
-    return false
+    return camera._is_over_ui(pos)
 
 ## All mouse input runs here — before GUI Controls can consume events.
 func _input(event: InputEvent) -> void:
@@ -328,6 +324,8 @@ func _input(event: InputEvent) -> void:
     if event is InputEventMouseButton:
         if _is_over_ui(event.position):
             return
+        if event.pressed and camera.ui_takes_press(event.position):
+            return
 
         if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
             left_click_used = false
@@ -361,12 +359,15 @@ func _input(event: InputEvent) -> void:
     # Keyboard shortcuts
     if event is InputEventKey and event.pressed:
         if event.keycode == KEY_DELETE:
-            # Don't fire the global Delete shortcut when a Control has
+            # Don't fire the global Delete shortcut when a text field has
             # keyboard focus — typing Delete in a LineEdit (e.g. the
-             # name input in the edit sidebar) would otherwise nuke
+            # name input in the edit sidebar) would otherwise nuke
             # the selected building. _input runs before GUI handling,
             # so the focused control hasn't had its chance yet; let it.
-            if get_viewport().gui_get_focus_owner() != null:
+            # A button keeps the focus after a press, and has no use for
+            # the key (LLM-1678).
+            var focused := get_viewport().gui_get_focus_owner()
+            if focused is LineEdit or focused is TextEdit:
                 return
             if selected_npc != null:
                 _delete_selected_npc()

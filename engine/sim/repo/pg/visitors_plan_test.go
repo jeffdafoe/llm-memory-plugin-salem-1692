@@ -21,12 +21,11 @@ func TestVisitorPlanRoundTrip(t *testing.T) {
 	roomExpiry := time.Now().UTC().Add(8 * time.Hour)
 	created := time.Now().UTC().Add(-time.Hour)
 	a := &sim.Actor{
-		ID:        "vstr-00001234",
-		Inventory: map[sim.ItemKind]int{"cheese": 3, "ale": 2},
-		Coins:     42,
+		ID: "vstr-00001234",
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"cheese": 3, "ale": 2, "coat": 1, "skillet": 1}).WithWear(map[sim.ItemKind]int{"coat": 240}).WithSpares(map[sim.ItemKind][]int{"skillet": {3}}).
+			WithBought(map[sim.ItemKind]sim.Purchase{"ale": {Seller: "John Ellis", At: roomExpiry}}),
+		Coins: 42,
 		// LLM-1192: a restart does not make worn goods new.
-		GarmentWear: map[sim.ItemKind]int{"coat": 240},
-		WornSpares:  map[sim.ItemKind][]int{"skillet": {3}},
 		RoomAccess: map[sim.RoomAccessKey]*sim.RoomAccess{
 			{RoomID: 5, Source: sim.AccessSourceLedger}: {
 				RoomID: 5, Source: sim.AccessSourceLedger, LedgerID: 12,
@@ -80,11 +79,14 @@ func TestVisitorPlanRoundTrip(t *testing.T) {
 		lv.VisitorState.Trade.Counterparty != "str-a" || !lv.VisitorState.Trade.Settled {
 		t.Errorf("Trade round-trip = %+v; want buy cheese @ str-a settled", lv.VisitorState.Trade)
 	}
-	if lv.Inventory["cheese"] != 3 || lv.Inventory["ale"] != 2 {
-		t.Errorf("Inventory = %v; want cheese:3 ale:2", lv.Inventory)
+	if lv.Goods.Count("cheese") != 3 || lv.Goods.Count("ale") != 2 {
+		t.Errorf("Inventory = %v; want cheese:3 ale:2", lv.Goods.Counts())
 	}
-	if lv.GarmentWear["coat"] != 240 || !slices.Equal(lv.WornSpares["skillet"], []int{3}) {
-		t.Errorf("wear = %v / %v; want coat:240 and skillet:[3]", lv.GarmentWear, lv.WornSpares)
+	if lv.Goods.Row("coat").Left != 240 || !slices.Equal(lv.Goods.Row("skillet").Spares, []int{3}) {
+		t.Errorf("wear = %v / %v; want coat:240 and skillet:[3]", lv.Goods.Row("coat"), lv.Goods.Row("skillet"))
+	}
+	if b := lv.Goods.Row("ale").Bought; b.Seller != "John Ellis" || !b.At.Equal(roomExpiry) {
+		t.Errorf("the ale was bought of %+v, want of John Ellis", b)
 	}
 	g := lv.RoomAccess[sim.RoomAccessKey{RoomID: 5, Source: sim.AccessSourceLedger}]
 	if g == nil || g.LedgerID != 12 || !g.Active || g.ExpiresAt == nil || !g.ExpiresAt.Equal(roomExpiry) {
@@ -98,9 +100,9 @@ func TestVisitorPlanRoundTrip(t *testing.T) {
 // bound to a building.
 func TestVisitorPlanPeddlerErrandRoundTrip(t *testing.T) {
 	a := &sim.Actor{
-		ID:        "vstr-ped",
-		Coins:     38,
-		Inventory: map[sim.ItemKind]int{"meat": 4},
+		ID:    "vstr-ped",
+		Coins: 38,
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"meat": 4}),
 		VisitorState: &sim.VisitorState{
 			Trade: &sim.TradeErrand{Direction: sim.TradeDirectionSell, Good: "meat", Counterparty: "tavern",
 				Keeper: "john", Peddler: true, ShipmentQty: 4, Delivered: 1},
@@ -244,10 +246,10 @@ func TestVisitorPlanEmpty(t *testing.T) {
 	if err := applyVisitorPlan([]byte("{}"), lv); err != nil {
 		t.Fatalf("applyVisitorPlan({}): %v", err)
 	}
-	if lv.Coins != 0 || lv.Inventory != nil || lv.RoomAccess != nil ||
+	if lv.Coins != 0 || lv.Goods.Len() != 0 || lv.RoomAccess != nil ||
 		lv.VisitorState.VisitedBusinesses != nil {
 		t.Errorf("empty plan mutated the visitor: coins=%d inv=%v room=%v visited=%v",
-			lv.Coins, lv.Inventory, lv.RoomAccess, lv.VisitorState.VisitedBusinesses)
+			lv.Coins, lv.Goods.Rows(), lv.RoomAccess, lv.VisitorState.VisitedBusinesses)
 	}
 
 	// An actor carrying nothing encodes to a minimal object that round-trips clean.
@@ -260,7 +262,7 @@ func TestVisitorPlanEmpty(t *testing.T) {
 	if err := applyVisitorPlan([]byte(js), lv2); err != nil {
 		t.Fatalf("applyVisitorPlan(empty): %v", err)
 	}
-	if lv2.Coins != 0 || len(lv2.Inventory) != 0 || len(lv2.RoomAccess) != 0 {
+	if lv2.Coins != 0 || lv2.Goods.Len() != 0 || len(lv2.RoomAccess) != 0 {
 		t.Errorf("empty actor did not round-trip clean: %+v", lv2)
 	}
 }
@@ -332,7 +334,7 @@ func TestVisitorPlanSpendBudgetDecode(t *testing.T) {
 // mid-visit redeploy resumes him on the same leg with the same stops ahead.
 func TestVisitorPlanCarterRouteRoundTrip(t *testing.T) {
 	a := &sim.Actor{
-		ID: "vstr-0000cart", Inventory: map[sim.ItemKind]int{"wheat": 25}, Coins: 20,
+		ID: "vstr-0000cart", Goods: sim.GoodsOf(map[sim.ItemKind]int{"wheat": 25}), Coins: 20,
 		VisitorState: &sim.VisitorState{
 			SpendBudget: 45,
 			Trade: &sim.TradeErrand{Direction: sim.TradeDirectionSell, Carter: true,
@@ -362,7 +364,7 @@ func TestVisitorPlanCarterRouteRoundTrip(t *testing.T) {
 		t.Errorf("current leg after the round-trip = %+v; want the sell at the mill", leg)
 	}
 	// A peddler's document carries no legs and decodes as it did.
-	p := &sim.Actor{ID: "vstr-0000ped0", Inventory: map[sim.ItemKind]int{}, VisitorState: &sim.VisitorState{
+	p := &sim.Actor{ID: "vstr-0000ped0", VisitorState: &sim.VisitorState{
 		Trade: &sim.TradeErrand{Direction: sim.TradeDirectionSell, Good: "meat", Counterparty: "tavern", Keeper: "john", Peddler: true}}}
 	js, err = encodeVisitorPlan(p)
 	if err != nil {

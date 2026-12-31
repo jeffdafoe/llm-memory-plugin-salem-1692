@@ -30,8 +30,8 @@ func readActorState(t *testing.T, w *sim.World, id sim.ActorID) giftState {
 		if a == nil {
 			return nil, fmt.Errorf("actor %q missing", id)
 		}
-		inv := make(map[sim.ItemKind]int, len(a.Inventory))
-		for k, v := range a.Inventory {
+		inv := make(map[sim.ItemKind]int, a.Goods.Len())
+		for k, v := range a.Goods.Kinds() {
 			inv[k] = v
 		}
 		return giftState{coins: a.Coins, inv: inv}, nil
@@ -224,7 +224,7 @@ func TestGiveItems_AcceptRevalidatesGiverHoldings(t *testing.T) {
 
 	// Drain the giver's bread between offer and accept.
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		delete(world.Actors["alice"].Inventory, "bread")
+		world.Actors["alice"].Goods.Set("bread", 0)
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("drain giver: %v", err)
@@ -336,7 +336,7 @@ func TestGift_PreGateEatHereEntry_StillSettles(t *testing.T) {
 	defer stop()
 	now := time.Now().UTC()
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["alice"].Inventory = map[sim.ItemKind]int{"stew": 2}
+		world.Actors["alice"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"stew": 2})
 	})
 	// Seeded directly below the resolver — the shape a pre-gate mint would have.
 	seedLedgerEntry(t, w, sim.PayLedgerEntry{

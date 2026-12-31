@@ -90,7 +90,7 @@ func plantPlayer(t *testing.T, f *integrationFixture) (villager string) {
 		`INSERT INTO actor_attribute (actor_id, slug) SELECT '{him}', slug FROM attribute_definition LIMIT 1`,
 		`INSERT INTO actor_contact (actor_id, peer_id, contact_at) VALUES ('{him}', '{npc}', ARRAY[now()]), ('{npc}', '{him}', ARRAY[now()])`,
 		`INSERT INTO actor_interaction_cooldown (speaker_id, listener_id, trigger, last_fired_at) VALUES ('{him}', '{npc}', 'x', now()), ('{npc}', '{him}', 'x', now())`,
-		`INSERT INTO actor_inventory (actor_id, item_kind, quantity) SELECT '{him}', name, 1 FROM item_kind LIMIT 1`,
+		`INSERT INTO thing (id, actor_id, kind, qty) SELECT 900001, '{him}', name, 1 FROM item_kind LIMIT 1`,
 		`INSERT INTO actor_journey (actor_id) VALUES ('{him}')`,
 		`INSERT INTO actor_narrative_state (actor_id, seed_text) VALUES ('{him}', 'x')`,
 		`INSERT INTO actor_narrative_state (actor_id, seed_text, evolving_summary) VALUES ('{npc}', 'x', 'I like {name}.') ON CONFLICT (actor_id) DO UPDATE SET evolving_summary = EXCLUDED.evolving_summary`,
@@ -120,7 +120,9 @@ func plantPlayer(t *testing.T, f *integrationFixture) (villager string) {
 		`UPDATE village_terrain SET updated_by = '{login}'`,
 		`UPDATE actor SET estate_rate_paid_by = '{him}' WHERE id = '{npc}'`,
 		`INSERT INTO village_terrain_growth (grown_by, corner_x, corner_y, width, height, data) VALUES ('{login}', 0, 0, 1, 1, '\x00')`,
-		`INSERT INTO actor_away_item (actor_id, item_kind, quantity) SELECT '{him}', name, 1 FROM item_kind LIMIT 1`,
+		`INSERT INTO kept_good (actor_id, on_journey, n, good) VALUES ('{him}', false, 0, '{}')`,
+		`INSERT INTO actor_seen_ground (actor_id, corner_x, corner_y, width, height, seen) VALUES ('{him}', 0, 0, 1, 1, '\x01')`,
+		`INSERT INTO thing (id, actor_id, kind, qty, place) SELECT 900002, '{him}', name, 1, 'journey' FROM item_kind LIMIT 1`,
 		`INSERT INTO actor_dwell_credit (actor_id, object_id, attribute, source, last_credited_at, dwell_delta, dwell_period_minutes) SELECT '{him}', id, (SELECT name FROM refresh_attribute LIMIT 1), 'object', now(), -1, 10 FROM village_object LIMIT 1`,
 		`INSERT INTO actor_known_place (actor_id, place_ref, place_kind) SELECT '{him}', id::uuid, 'structure' FROM structure LIMIT 1`,
 		`INSERT INTO room_access (room_id, actor_id, kind) SELECT id, '{him}', kind FROM structure_room LIMIT 1`,
@@ -147,8 +149,8 @@ func plantPlayer(t *testing.T, f *integrationFixture) (villager string) {
 // canHoldAPerson are the names of columns that have somebody's id or login.
 var canHoldAPerson = regexp.MustCompile(`(^|_)(actor_ids?|by|peer_id|seen_id|met|worker_id|employer_id|buyer_id|seller_id|listener_id|speaker_id|username)$`)
 
-// noPlayer has other things in it: a model, a day, a stranger whom the engine made.
-var noPlayer = []string{"narration_pool_expansion.generated_by", "pay_ledger.ready_by", "visitor.actor_id"}
+// noPlayer has other things in it: a village, a model, a day, a stranger whom the engine made.
+var noPlayer = []string{"item_kind.told_by", "narration_pool_expansion.generated_by", "pay_ledger.ready_by", "visitor.actor_id"}
 
 func TestDeletePlayer_Integration(t *testing.T) {
 	f := newInstall(t)

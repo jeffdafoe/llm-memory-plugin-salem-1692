@@ -31,7 +31,7 @@ func skilletStewRestock() []sim.RestockEntry {
 func toolWearOf(t *testing.T, w *sim.World, actorID sim.ActorID, kind sim.ItemKind) int {
 	t.Helper()
 	res, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		return world.Actors[actorID].ToolWear[kind], nil
+		return world.Actors[actorID].Goods.Row(kind).Left, nil
 	}})
 	if err != nil {
 		t.Fatalf("toolWearOf: %v", err)
@@ -93,7 +93,7 @@ func TestProduceSpendsToolAtLastUse(t *testing.T) {
 		map[sim.ItemKind]int{"sage": 8, "skillet": 2})
 	defer cancel()
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		world.Actors["cook"].ToolWear = map[sim.ItemKind]int{"skillet": 1}
+		world.Actors["cook"].Goods = world.Actors["cook"].Goods.WithWear(map[sim.ItemKind]int{"skillet": 1})
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("seed wear: %v", err)
@@ -131,7 +131,7 @@ func TestProduceSpendsLastToolNamesIt(t *testing.T) {
 		map[sim.ItemKind]int{"sage": 8, "skillet": 1})
 	defer cancel()
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		world.Actors["cook"].ToolWear = map[sim.ItemKind]int{"skillet": 1}
+		world.Actors["cook"].Goods = world.Actors["cook"].Goods.WithWear(map[sim.ItemKind]int{"skillet": 1})
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("seed wear: %v", err)
@@ -194,7 +194,7 @@ func TestProduceClampsRetunedWear(t *testing.T) {
 		map[sim.ItemKind]int{"sage": 4, "skillet": 1})
 	defer cancel()
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		world.Actors["cook"].ToolWear = map[sim.ItemKind]int{"skillet": 99}
+		world.Actors["cook"].Goods = world.Actors["cook"].Goods.WithWear(map[sim.ItemKind]int{"skillet": 99})
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("seed wear: %v", err)
@@ -227,7 +227,7 @@ func TestToolRunwayUses(t *testing.T) {
 		{"huge values do not overflow", math.MaxInt32, 0, math.MaxInt32, (int64(math.MaxInt32)-1)*int64(math.MaxInt32) + int64(math.MaxInt32)},
 	}
 	for _, c := range cases {
-		if got := sim.ToolRunwayUses(c.onHand, c.wear, nil, c.durability); got != c.want {
+		if got := sim.ToolRunwayUses(sim.GoodsOf(map[sim.ItemKind]int{"skillet": c.onHand}).WithWear(map[sim.ItemKind]int{"skillet": c.wear}), "skillet", c.onHand, c.durability); got != c.want {
 			t.Errorf("%s: ToolRunwayUses(%d, %d, %d) = %d, want %d", c.name, c.onHand, c.wear, c.durability, got, c.want)
 		}
 	}

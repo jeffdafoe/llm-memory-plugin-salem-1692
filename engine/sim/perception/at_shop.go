@@ -12,11 +12,11 @@ import (
 // (sim/store.go, LLM-1656): "At the Tavern you have bowls of stew (x27), tankards of ale
 // (x20)." Without it he would think that he has run out. "" when nothing is there.
 func buildAtShop(snap *sim.Snapshot, a *sim.ActorSnapshot) string {
-	if len(a.Shelved) == 0 {
+	if a.Shelved.Len() == 0 {
 		return ""
 	}
 	var goods []string
-	for kind, n := range a.Shelved {
+	for kind, n := range a.Shelved.Kinds() {
 		goods = append(goods, fmt.Sprintf("%s (x%d)", sanitizeInline(orderCountNoun(snap, kind, n)), n))
 	}
 	sort.Strings(goods)
@@ -41,7 +41,7 @@ func buildHandsFull(snap *sim.Snapshot, id sim.ActorID, a *sim.ActorSnapshot) st
 	var goods []string
 	for _, e := range sim.EffectiveBuyEntries(snap.Recipes, a.RestockPolicy) {
 		// Short of it, or he would not be sent for more anyway: the test of buildRestocking.
-		short := sim.RestockReorderThresholdMet(owned[e.Item]+loads.OnOrder(id, e.Item), e.Cap(), snap.RestockReorderPct, floors[e.Item])
+		short := sim.RestockReorderThresholdMet(owned.Count(e.Item)+loads.OnOrder(id, e.Item), e.Cap(), snap.RestockReorderPct, floors[e.Item])
 		if short && loads.HandsFull(id, e.Item) {
 			goods = append(goods, sanitizeInline(orderCountNoun(snap, e.Item, 2)))
 		}

@@ -59,7 +59,7 @@ func keeperPricesBaleLeftoverIron() (*sim.Snapshot, sim.ActorID, []sim.WarrantMe
 		CurrentHuddleID:   huddle,
 		Coins:             12,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"flour": 10, "iron": 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"flour": 10, "iron": 2}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "flour", Source: sim.RestockSourceBuy, Max: 20},
 		}},
@@ -146,7 +146,7 @@ func TestGoldensEveryHeldPricedGoodRendersAWaresLine(t *testing.T) {
 			for _, it := range v.Items {
 				byKind[it.itemKind] = true
 			}
-			for kind, qty := range actorSnap.Inventory {
+			for kind, qty := range actorSnap.Goods.Kinds() {
 				if qty <= 0 {
 					continue
 				}

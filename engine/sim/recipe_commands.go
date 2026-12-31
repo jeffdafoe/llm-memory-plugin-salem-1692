@@ -23,38 +23,50 @@ import (
 // reference items that already exist (no new-item creation via this path).
 // Returns a wrapped ErrUnknownItemKind naming the offending output/input.
 //
-// Numeric validation (positive qty/rate/output, non-negative prices) is the
-// caller's concern — this is purely the catalog-reference check.
+// It also refuses an item named twice in one list. The check is on the catalog
+// key, so "Milk" and "milk" count as the same item.
+//
+// Numeric validation of the output, the rates, the prices and the required
+// inputs is the caller's concern; the optional inputs are checked here (below).
 func ResolveRecipe(w *World, r ItemRecipe) (ItemRecipe, error) {
-	out, ok := resolveItemKind(w, string(r.OutputItem))
+	out, ok := resolveOwnItemKind(w, string(r.OutputItem))
 	if !ok {
 		return ItemRecipe{}, fmt.Errorf("%w: output %q", ErrUnknownItemKind, r.OutputItem)
 	}
 	r.OutputItem = out
 	canonical := make([]RecipeInput, 0, len(r.Inputs))
+	// required doubles as the seen-set for duplicates and as the overlap guard
+	// for the optional inputs below. HasProduceInputs checks each line against
+	// the whole pack, so two lines of 2 flour would start a batch with 3 flour
+	// (LLM-1688).
+	required := make(map[ItemKind]bool, len(r.Inputs))
 	for _, in := range r.Inputs {
-		k, ok := resolveItemKind(w, string(in.Item))
+		k, ok := resolveOwnItemKind(w, string(in.Item))
 		if !ok {
 			return ItemRecipe{}, fmt.Errorf("%w: input %q", ErrUnknownItemKind, in.Item)
 		}
+		if required[k] {
+			return ItemRecipe{}, fmt.Errorf("input %q listed more than once", k)
+		}
+		required[k] = true
 		canonical = append(canonical, RecipeInput{Item: k, Qty: in.Qty})
 	}
 	r.Inputs = canonical
 	// Booster references (LLM-248): same catalog check, plus the overlap guard —
 	// an item can't be both required and optional for the same recipe (the
 	// produce tick would double-consume it with ambiguous semantics).
-	required := make(map[ItemKind]bool, len(canonical))
-	for _, in := range canonical {
-		required[in.Item] = true
-	}
 	canonicalBoosts := make([]BoostInput, 0, len(r.BoostInputs))
+	boosted := make(map[ItemKind]bool, len(r.BoostInputs))
 	for _, bi := range r.BoostInputs {
-		k, ok := resolveItemKind(w, string(bi.Item))
+		k, ok := resolveOwnItemKind(w, string(bi.Item))
 		if !ok {
 			return ItemRecipe{}, fmt.Errorf("%w: boost input %q", ErrUnknownItemKind, bi.Item)
 		}
 		if required[k] {
 			return ItemRecipe{}, fmt.Errorf("boost input %q is already a required input", k)
+		}
+		if boosted[k] {
+			return ItemRecipe{}, fmt.Errorf("boost input %q listed more than once", k)
 		}
 		// Unlike required inputs (whose numeric validation is the HTTP handler's
 		// concern per the contract above), boosts ARE numerically validated here:
@@ -67,6 +79,7 @@ func ResolveRecipe(w *World, r ItemRecipe) (ItemRecipe, error) {
 		if bi.BonusQty <= 0 {
 			return ItemRecipe{}, fmt.Errorf("boost input %q bonus_qty must be positive (got %d)", k, bi.BonusQty)
 		}
+		boosted[k] = true
 		canonicalBoosts = append(canonicalBoosts, BoostInput{Item: k, Qty: bi.Qty, BonusQty: bi.BonusQty})
 	}
 	r.BoostInputs = canonicalBoosts
@@ -98,14 +111,10 @@ func ResolveRecipe(w *World, r ItemRecipe) (ItemRecipe, error) {
 	// A required overlap would double-consume at start; a boost overlap would
 	// charge the same item at start (speed) AND at landing (boost), an easy
 	// misconfiguration with no design use (code_review, LLM-511).
-	boosted := make(map[ItemKind]bool, len(canonicalBoosts))
-	for _, bi := range canonicalBoosts {
-		boosted[bi.Item] = true
-	}
 	canonicalSpeeds := make([]SpeedInput, 0, len(r.SpeedInputs))
 	seenSpeeds := make(map[ItemKind]bool, len(r.SpeedInputs))
 	for _, si := range r.SpeedInputs {
-		k, ok := resolveItemKind(w, string(si.Item))
+		k, ok := resolveOwnItemKind(w, string(si.Item))
 		if !ok {
 			return ItemRecipe{}, fmt.Errorf("%w: speed input %q", ErrUnknownItemKind, si.Item)
 		}

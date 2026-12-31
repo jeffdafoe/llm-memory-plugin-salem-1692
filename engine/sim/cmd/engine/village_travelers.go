@@ -54,8 +54,8 @@ func travelersIn(snap *sim.Snapshot) wire.Travelers {
 		switch p.Status {
 		case sim.AwayTraveling:
 			has := &wire.Purse{Coins: p.Coins}
-			for _, g := range p.Pack {
-				addGoods(has, g.Kind, g.Qty)
+			for kind, qty := range p.Pack.Kinds() {
+				addGoods(has, kind, qty)
 			}
 			who := wire.Traveler{Person: string(p.ID), Name: p.DisplayName, Player: p.Kind == sim.KindPC, Since: p.Since.UTC(), Took: purseForTheWire(p.Took), Has: has}
 			if p.Trip != nil {
@@ -68,7 +68,7 @@ func travelersIn(snap *sim.Snapshot) wire.Travelers {
 	}
 	for _, a := range snap.Actors {
 		if a.Guest != nil {
-			guest(a.Guest, a.BareName(), a.Kind, false, purseForTheWire(&sim.Purse{Coins: a.Coins, Goods: a.Inventory}))
+			guest(a.Guest, a.BareName(), a.Kind, false, purseForTheWire(&sim.Purse{Coins: a.Coins, Goods: a.Goods.Counts()}))
 		}
 	}
 	slices.SortFunc(t.Guests, func(a, b wire.Traveler) int {

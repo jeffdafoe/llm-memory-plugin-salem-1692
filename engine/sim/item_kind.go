@@ -67,10 +67,25 @@ type ItemKindDef struct {
 	// v1 read these via hasCapability(); v2 models the column on the def.
 	Capabilities []string
 
+	// OfVillage: this village has its own one of it, so another village must not take it for a
+	// good of theirs with the same key (LLM-1683, village_goods.go). True for a kind that an owner
+	// has made with item/set, and for one that each village has its own of. False for every kind
+	// that comes with the game. It is settled when the kind is made.
+	OfVillage bool
+
+	// Origin is set for a good of another village that somebody has brought here, and nil for
+	// every kind of our own.
+	Origin *GoodOrigin
+
+	// Ours is set for our own map (IsOurMap): then the names above have the village's name in them,
+	// "Map of Salem", and this is what they are without it. nil for every other kind. The engine
+	// fills it in (LLM-1646, village_goods.go), and the database has the names without the village.
+	Ours *OwnGoodNames
+
 	// DurabilityUses marks this kind a durable TOOL when > 0: how many produce
 	// executions one unit lasts (LLM-330). A recipe input of a durable kind is
 	// required on hand at produce start but NOT consumed; instead the actor's
-	// per-kind wear counter (Actor.ToolWear) decrements 1 per execution, and at
+	// per-kind wear counter (Goods.UseTool) decrements 1 per execution, and at
 	// 0 the unit is spent (inventory -1, next use takes up a fresh unit at full
 	// durability). 1 degenerates to the old consumed-per-execution behavior;
 	// 0 (the default) keeps plain consumed-input semantics. From
@@ -81,7 +96,7 @@ type ItemKindDef struct {
 	// WearMinutes marks this kind a wearable GARMENT when > 0: how many WORKED
 	// MINUTES one unit lasts (LLM-422). While its bearer is in a working posture
 	// (actorWearsGarments), the garment-wear sweep decrements the actor's in-use
-	// unit (Actor.GarmentWear) by the elapsed worked minutes; at 0 the unit is
+	// unit (Goods.WearGarment) by the elapsed worked minutes; at 0 the unit is
 	// spent (inventory -1, next use takes up a fresh unit at full budget) and the
 	// bearer must rebuy — the recurring clothing demand this ticket exists to
 	// create. 0 (the default) keeps a good durable-forever (the whole pre-422

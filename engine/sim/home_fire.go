@@ -27,6 +27,7 @@ type HouseholdMember struct {
 	// The rest is for the wood of a house (home_wood.go).
 	Thinks    bool // has turns of their own: a villager who is not only scenery. The others never sleep.
 	Asleep    bool
+	WorksOut  bool // has a workplace that is not the home
 	Coins     int
 	SellsWood bool // deals in firewood: makes it, gathers it or sells on
 }
@@ -37,6 +38,7 @@ type House struct {
 	Occupied  bool // a villager is in it, any villager and not only one who lives there
 	Asleep    bool // of the villagers in it, those who can sleep all do, and there is one
 	Thinks    bool // somebody who lives there has turns of their own
+	EmptyDays bool // everybody who lives there has a workplace elsewhere, so nobody is in by day
 	Coins     int  // in all the purses of those who live there
 	SellsWood bool // somebody who lives there deals in firewood
 }
@@ -54,6 +56,7 @@ func HouseOf(objects map[VillageObjectID]*VillageObject, structureID StructureID
 			continue
 		}
 		if m.Home == structureID {
+			h.EmptyDays = m.WorksOut && (h.EmptyDays || !h.Home)
 			h.Home = true
 			h.Thinks = h.Thinks || m.Thinks
 			h.SellsWood = h.SellsWood || m.SellsWood
@@ -111,6 +114,7 @@ func (w *World) household() iter.Seq[HouseholdMember] {
 			if !yield(HouseholdMember{
 				Villager: a.Kind != KindPC, Home: a.HomeStructureID, Inside: a.InsideStructureID,
 				Thinks: thinks, Asleep: thinks && actorAsleepAt(a, now), Coins: a.Coins,
+				WorksOut:  a.WorkStructureID != "" && a.WorkStructureID != a.HomeStructureID,
 				SellsWood: DealsInFirewood(w.VillageObjects, a.RestockPolicy, a.WorkStructureID),
 			}) {
 				return
@@ -130,6 +134,7 @@ func (s *Snapshot) Household() iter.Seq[HouseholdMember] {
 			if !yield(HouseholdMember{
 				Villager: a.Kind != KindPC, Home: a.HomeStructureID, Inside: a.InsideStructureID,
 				Thinks: thinks, Asleep: thinks && a.State == StateSleeping, Coins: a.Coins,
+				WorksOut:  a.WorkStructureID != "" && a.WorkStructureID != a.HomeStructureID,
 				SellsWood: DealsInFirewood(s.VillageObjects, a.RestockPolicy, a.WorkStructureID),
 			}) {
 				return

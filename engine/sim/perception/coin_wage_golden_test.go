@@ -106,7 +106,7 @@ func employerReadsTheWagesHePaid() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		BusinessownerState: &sim.BusinessownerState{},
 		Coins:              1,
 		Needs:              map[sim.NeedKey]int{},
-		Inventory:          map[sim.ItemKind]int{"flour": 12, "carrots": 4, "firewood": 2},
+		Goods:              sim.GoodsOf(map[sim.ItemKind]int{"flour": 12, "carrots": 4, "firewood": 2}),
 		Acquaintances:      map[string]sim.Acquaintance{"Lewis Walker": {}},
 		CurrentHuddleID:    huddle,
 	}
@@ -121,7 +121,6 @@ func employerReadsTheWagesHePaid() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		ScheduleEndMin:    &end,
 		Coins:             9,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{},
 		CurrentHuddleID:   huddle,
 	}
 	snap := &sim.Snapshot{

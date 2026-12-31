@@ -262,17 +262,17 @@ func TestOfferForSeveralGoods_ShortOfOne(t *testing.T) {
 		change func(*sim.World)
 		want   []string
 	}{
-		{"none of the second good", func(w *sim.World) { delete(w.Actors["josiah"].Inventory, "meat") }, []string{"you hold no meat"}},
-		{"too little of the first", func(w *sim.World) { w.Actors["josiah"].Inventory["flour"] = 3 }, []string{"enough flour (have 3, need 5)"}},
+		{"none of the second good", func(w *sim.World) { w.Actors["josiah"].Goods.Set("meat", 0) }, []string{"you hold no meat"}},
+		{"too little of the first", func(w *sim.World) { w.Actors["josiah"].Goods.Set("flour", 3) }, []string{"enough flour (have 3, need 5)"}},
 		{"both short", func(w *sim.World) {
-			w.Actors["josiah"].Inventory["flour"] = 3
-			delete(w.Actors["josiah"].Inventory, "meat")
+			w.Actors["josiah"].Goods.Set("flour", 3)
+			w.Actors["josiah"].Goods.Set("meat", 0)
 		}, []string{"enough flour", "you hold no meat"}},
 		{"the second good is owed on an order", func(w *sim.World) {
 			w.Orders[900] = &sim.Order{ID: 900, State: sim.OrderStateReady, SellerID: "josiah", BuyerID: "anne", Item: "meat", Qty: 5, ConsumerIDs: []sim.ActorID{"anne"}}
 		}, []string{"enough meat (have 6, 5 of them owed on orders, need 2)"}},
 		{"a good he makes is still not a commission", func(w *sim.World) {
-			delete(w.Actors["josiah"].Inventory, "meat")
+			w.Actors["josiah"].Goods.Set("meat", 0)
 			w.Actors["josiah"].RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "meat", Source: sim.RestockSourceProduce, Max: 9}}}
 			w.Recipes = map[sim.ItemKind]*sim.ItemRecipe{"meat": {OutputItem: "meat", OutputQty: 1, RateQty: 1, RatePerHours: 1}}
 		}, []string{"you hold no meat"}},
@@ -325,7 +325,7 @@ func TestOfferForSeveralGoods_CounterAtTheOfferedPrice(t *testing.T) {
 		w, stop := buildFlourAndMeatWorld(t)
 		defer stop()
 		id := placeFlourAndMeat(t, w)
-		mustSend(t, w, func(world *sim.World) { delete(world.Actors["josiah"].Inventory, "meat") })
+		mustSend(t, w, func(world *sim.World) { world.Actors["josiah"].Goods.Set("meat", 0) })
 		state, err := w.Send(sim.CounterPay("josiah", id, 50, nil, "", time.Now().UTC()))
 		wantState(t, "counter", state, err, sim.PayLedgerStateFailedInsufficientStock)
 		wantHoldings(t, w, "hannah", 80, goodsWant{"flour": 0, "meat": 0})
@@ -492,7 +492,7 @@ func TestOfferForSeveralGoods_GatesEveryGood(t *testing.T) {
 		w, stop, at := tagWholesaleWorld(t)
 		defer stop()
 		makeMillTransformer(t, w)
-		mustSend(t, w, func(world *sim.World) { world.Actors["moses"].Inventory["water"] = 10 })
+		mustSend(t, w, func(world *sim.World) { world.Actors["moses"].Goods.Set("water", 10) })
 		_, err := w.Send(sim.PayWithItem("hannah", "Moses James", "", 0, 6, false, nil, nil, 0, 0, "", at,
 			sim.PayWithItemOpts{Lines: []sim.QuoteLineInput{{ItemName: "bread", Qty: 1}, {ItemName: "water", Qty: 3}}}))
 		if err == nil || !strings.Contains(err.Error(), "buy your water") {
@@ -512,7 +512,7 @@ func TestOfferForSeveralGoods_GatesEveryGood(t *testing.T) {
 			w.Actors["hannah"].Observed.Observe(sim.ObservedStateKey{PeerID: "josiah", ItemKind: "meat", Condition: sim.ObservedSoldToPeer}, time.Now().UTC())
 		}, "you sold meat to"},
 		{"her own ware, which he cannot supply", func(w *sim.World) {
-			delete(w.Actors["josiah"].Inventory, "meat")
+			w.Actors["josiah"].Goods.Set("meat", 0)
 			w.Actors["hannah"].RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "meat", Source: sim.RestockSourceProduce, Max: 5}}}
 		}, "you sell meat"},
 	} {
@@ -559,11 +559,11 @@ func TestOfferForSeveralGoods_ForTwoPeople(t *testing.T) {
 	w, stop := buildFlourAndMeatWorld(t)
 	defer stop()
 	id := lotCall{lines: flourAndMeat, amount: 60, consumers: []string{"Hannah Boggs", "Anne Walker"}}.mustSend(t, w).LedgerID
-	mustSend(t, w, func(world *sim.World) { world.Actors["josiah"].Inventory["meat"] = 3 })
+	mustSend(t, w, func(world *sim.World) { world.Actors["josiah"].Goods.Set("meat", 3) })
 	if _, err := w.Send(sim.AcceptPay("josiah", id, time.Now().UTC())); err == nil || !strings.Contains(err.Error(), "have 3, need 4") {
 		t.Fatalf("err = %v, want 2 meat each counted for two people", err)
 	}
-	mustSend(t, w, func(world *sim.World) { world.Actors["josiah"].Inventory["meat"] = 4 })
+	mustSend(t, w, func(world *sim.World) { world.Actors["josiah"].Goods.Set("meat", 4) })
 	state, err := w.Send(sim.AcceptPay("josiah", id, time.Now().UTC()))
 	wantState(t, "accept", state, err, sim.PayLedgerStateAccepted)
 	wantHoldings(t, w, "hannah", 20, goodsWant{"flour": 5, "meat": 2})
@@ -574,7 +574,7 @@ func TestOfferForSeveralGoods_ForTwoPeople(t *testing.T) {
 func TestOfferForSeveralGoods_PaidInGoods(t *testing.T) {
 	w, stop := buildFlourAndMeatWorld(t)
 	defer stop()
-	mustSend(t, w, func(world *sim.World) { world.Actors["hannah"].Inventory = map[sim.ItemKind]int{"bread": 6} })
+	mustSend(t, w, func(world *sim.World) { world.Actors["hannah"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"bread": 6}) })
 	id := lotCall{lines: flourAndMeat, amount: 10, payItems: []sim.PayItemInput{{Item: "bread", Qty: 4}}}.mustSend(t, w).LedgerID
 	state, err := w.Send(sim.AcceptPay("josiah", id, time.Now().UTC()))
 	wantState(t, "accept", state, err, sim.PayLedgerStateAccepted)
@@ -792,7 +792,9 @@ func TestOfferForSeveralGoods_PackCannotHoldIt(t *testing.T) {
 			w, stop := buildFlourAndMeatWorld(t)
 			defer stop()
 			id := lotCall{lines: flourAndMeat, amount: 60, consumers: []string{"Hannah Boggs", "Anne Walker"}}.mustSend(t, w).LedgerID
-			mustSend(t, w, func(world *sim.World) { world.Actors["anne"].Inventory = map[sim.ItemKind]int{"meat": math.MaxInt} })
+			mustSend(t, w, func(world *sim.World) {
+				world.Actors["anne"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"meat": math.MaxInt})
+			})
 			if _, err := w.Send(yes(id)); err == nil {
 				t.Fatal("the sale went through")
 			}
@@ -828,7 +830,7 @@ func TestOfferForSeveralGoods_OtherDispositionIsAnotherDeal(t *testing.T) {
 		want    sim.PayLedgerState
 	}{{false, sim.PayLedgerStateAccepted}, {true, sim.PayLedgerStatePending}} {
 		w, stop := buildFlourAndMeatWorld(t)
-		mustSend(t, w, func(world *sim.World) { world.Actors["josiah"].Inventory["bread"] = 2 })
+		mustSend(t, w, func(world *sim.World) { world.Actors["josiah"].Goods.Set("bread", 2) })
 		seedQuote(t, w, sim.SceneQuote{ID: 9, SceneID: "sc1", SellerID: "josiah", Amount: 6, State: sim.SceneQuoteStateActive,
 			ExpiresAt: time.Now().UTC().Add(10 * time.Minute), Lines: []sim.QuoteLine{{ItemKind: "bread", Qty: 2}, {ItemKind: "nail", Qty: 1}}})
 		res, err := lotCall{lines: []sim.QuoteLineInput{{ItemName: "bread", Qty: 2}, {ItemName: "nail", Qty: 1}}, amount: 6, consume: tc.consume}.send(w)

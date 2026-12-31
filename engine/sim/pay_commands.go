@@ -567,7 +567,7 @@ func coinsPhrase(n int) string {
 // findAutoMatchQuote — the chosen quote's ID lands in the corrective steer, so
 // the pick must be deterministic across runs and not ride map-iteration order.
 func findCoinQuoteForPay(w *World, buyer *Actor, sellerID ActorID, forText string, at time.Time) *SceneQuote {
-	kind, ok := resolveItemKind(w, forText)
+	kind, ok := resolveAnyItemKind(w, forText)
 	if !ok {
 		return nil
 	}

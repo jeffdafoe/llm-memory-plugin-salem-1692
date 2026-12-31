@@ -56,7 +56,7 @@ type SpeedInputWorkload struct {
 
 	SellerID  ActorID
 	Policy    *RestockPolicy
-	Inventory map[ItemKind]int
+	Goods     Goods
 	Recipes   map[ItemKind]*ItemRecipe
 	Orders    map[OrderID]*Order
 	PriceBook map[PriceBookKey]*RingBuffer[PriceObservation]
@@ -73,7 +73,7 @@ func (s *Snapshot) SpeedInputWorkload(id ActorID, actor *ActorSnapshot) SpeedInp
 		ByWorkload: s.SpeedInputsByWorkload,
 		SellerID:   id,
 		Policy:     actor.RestockPolicy,
-		Inventory:  actor.Inventory,
+		Goods:      actor.Goods,
 		Recipes:    s.Recipes,
 		Orders:     s.Orders,
 		PriceBook:  s.PriceBook,
@@ -88,7 +88,7 @@ func speedInputWorkload(w *World, a *Actor, now time.Time) SpeedInputWorkload {
 		ByWorkload: w.Settings.SpeedInputsByWorkload,
 		SellerID:   a.ID,
 		Policy:     a.RestockPolicy,
-		Inventory:  a.Inventory,
+		Goods:      a.Goods,
 		Recipes:    w.Recipes,
 		Orders:     w.Orders,
 		PriceBook:  w.PriceBook,
@@ -102,7 +102,7 @@ func (v SpeedInputWorkload) Spends(kind ItemKind, si SpeedInput) bool {
 	if si.Qty <= 0 || si.RatePct <= 100 {
 		return false // not a speedup
 	}
-	held := v.Inventory[si.Item]
+	held := v.Goods.Count(si.Item)
 	if held < si.Qty {
 		return false
 	}
@@ -120,7 +120,7 @@ func (v SpeedInputWorkload) Wants(kind ItemKind) bool {
 
 // buyerWaits reports whether paid orders ask for more of kind than is on hand.
 func (v SpeedInputWorkload) buyerWaits(kind ItemKind) bool {
-	return ReadyOrderQtyReserved(v.Orders, v.SellerID, kind) > max(v.Inventory[kind], 0)
+	return ReadyOrderQtyReserved(v.Orders, v.SellerID, kind) > max(v.Goods.Count(kind), 0)
 }
 
 // behind reports whether a good he makes and sells has less than a day's custom free on
@@ -161,7 +161,7 @@ func (v SpeedInputWorkload) keptForOthers(item ItemKind) int {
 // dayUnits is what he would have to make of kind to meet a day of custom: all that paid
 // orders ask for beyond the stock, and a day's sales less what is free on the shelf.
 func (v SpeedInputWorkload) dayUnits(kind ItemKind) float64 {
-	onHand := max(v.Inventory[kind], 0)
+	onHand := max(v.Goods.Count(kind), 0)
 	owed := float64(max(ReadyOrderQtyReserved(v.Orders, v.SellerID, kind)-onHand, 0))
 	free := float64(UnreservedStock(v.Orders, v.SellerID, kind, onHand))
 	return owed + max(v.dailySales(kind)-free, 0)

@@ -111,8 +111,8 @@ func TestHarness_SelfStateRefreshLeavesStableContextAlone(t *testing.T) {
 	eatFn := func(in HandlerInput) (sim.Command, error) {
 		return sim.Command{Fn: func(world *sim.World) (any, error) {
 			a := world.Actors[in.ActorID]
-			if a.Inventory["bread"] > 0 {
-				a.Inventory["bread"]--
+			if a.Goods.Count("bread") > 0 {
+				a.Goods.Spend("bread", 1)
 			}
 			return sim.ConsumeResult{Kind: "bread", Requested: 1, Consumed: 1}, nil
 		}}, nil

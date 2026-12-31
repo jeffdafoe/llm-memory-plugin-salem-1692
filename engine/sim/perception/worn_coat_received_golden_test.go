@@ -12,8 +12,8 @@ func init() {
 		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 			snap, lewis, warrants := coldOutdoorsInStormThreadbareCoat()
 			a := snap.Actors[lewis]
-			a.WornSpares = map[sim.ItemKind][]int{"coat": {a.GarmentWear["coat"]}}
-			a.GarmentWear = nil
+			worn := a.Goods.Row("coat").Left
+			a.Goods = sim.GoodsOf(a.Goods.Counts()).WithSpares(map[sim.ItemKind][]int{"coat": {worn}})
 			return snap, lewis, warrants
 		},
 	})

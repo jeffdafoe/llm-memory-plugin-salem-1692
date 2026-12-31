@@ -66,7 +66,7 @@ func smithForgesShovelNoIronNoVendor() (*sim.Snapshot, sim.ActorID, []sim.Warran
 	)
 	now := 600 // 10:00 — on shift
 	smith := shovelSmith(0)
-	smith.Inventory["water"] = 4
+	smith.Goods.Set("water", 4)
 	snap := &sim.Snapshot{
 		LocalMinuteOfDay: &now,
 		NeedThresholds:   sim.NeedThresholds{},
@@ -166,7 +166,7 @@ func shovelSmith(ironOnHand int) *sim.ActorSnapshot {
 		ScheduleStartMin:  &start,
 		ScheduleEndMin:    &end,
 		Coins:             20,
-		Inventory:         inv,
+		Goods:             sim.GoodsOf(inv),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "shovel", Source: sim.RestockSourceProduce, Max: 20},
 			{Item: "iron", Source: sim.RestockSourceBuy, Max: 6},
@@ -186,7 +186,7 @@ func smithSpeedsShovelLowIron() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 	)
 	now := 600 // 10:00 — on shift
 	josiah := distributorKeeper(sim.TilePos{X: -59, Y: -96}, "")
-	josiah.Inventory = map[sim.ItemKind]int{"iron": 6}
+	josiah.Goods = sim.GoodsOf(map[sim.ItemKind]int{"iron": 6})
 	vobjs, structs := distributorObjects()
 	vobjs[sim.VillageObjectID(forge)] = &sim.VillageObject{ID: sim.VillageObjectID(forge), Pos: sim.WorldPos{X: 640, Y: 640}}
 	structs[forge] = plainStructure(forge, "Crane Forge")
@@ -222,10 +222,10 @@ func smithWorkload(onShelf, sold int) (*sim.Snapshot, sim.ActorID, []sim.Warrant
 	snap, smithID, warrants := smithSpeedsShovelLowIron()
 	snap.SpeedInputsByWorkload = true
 	snap.PublishedAt = time.Date(2026, 12, 30, 15, 0, 0, 0, time.UTC)
-	inv := snap.Actors[smithID].Inventory
-	delete(inv, "shovel")
+	smith := snap.Actors[smithID]
+	smith.Goods.Set("shovel", 0)
 	if onShelf > 0 {
-		inv["shovel"] = onShelf
+		smith.Goods.Set("shovel", onShelf)
 	}
 	sales := sim.NewRingBuffer[sim.PriceObservation](4)
 	sales.Push(sim.PriceObservation{BuyerID: "moses", Amount: 10 * sold, Qty: sold, Consumers: 1, At: snap.PublishedAt.Add(-24 * time.Hour)})
@@ -277,7 +277,7 @@ func TestMissingSpeedInputs(t *testing.T) {
 	}
 	for _, tc := range cases {
 		recipe := &sim.ItemRecipe{OutputItem: "shovel", OutputQty: 1, RateQty: 1, RatePerHours: 4, SpeedInputs: tc.speeds}
-		got := missingSpeedInputs(snap, recipe, tc.inv)
+		got := missingSpeedInputs(snap, recipe, sim.GoodsOf(tc.inv))
 		if strings.Join(got, "|") != strings.Join(tc.want, "|") {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}

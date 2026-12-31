@@ -92,7 +92,7 @@ func townWoodWanted(w *World, c *Cart, now time.Time) townWoodPurchase {
 	}
 	// All that he owns, on his shelf too: he may be out.
 	whole := withShelf(w, seller)
-	spare := SpareQty(whole.Inventory, SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, whole)), FirewoodItemKind)
+	spare := SpareQty(whole.Goods, SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, whole)), FirewoodItemKind)
 	// The reserve of the chest is for the town's repairs.
 	pays := (w.Environment.TownChest - max(w.Settings.PublicWorksChestReserve, 0) - CartLoadFee) / unit
 	qty := min(w.Settings.TownWoodFull-have, spare, pays)
@@ -124,11 +124,10 @@ func buyTownWood(w *World, c *Cart, driver *Actor, now time.Time) int {
 		return 0
 	}
 	drawStored(w, p.seller, FirewoodItemKind, p.qty)
-	if p.seller.Inventory[FirewoodItemKind] < p.qty {
-		log.Printf("sim/town_wood: %s owns %d bundles and has only %d at hand; nothing bought", p.seller.ID, p.qty, p.seller.Inventory[FirewoodItemKind])
+	if _, ok := p.seller.Goods.Take(FirewoodItemKind, p.qty); !ok {
+		log.Printf("sim/town_wood: %s owns %d bundles and has only %d at hand; nothing bought", p.seller.ID, p.qty, p.seller.Goods.Count(FirewoodItemKind))
 		return 0
 	}
-	p.seller.takeStock(FirewoodItemKind, p.qty)
 
 	goods := countGood(w.ItemKinds, FirewoodItemKind, p.qty)
 	place := WithDefiniteArticle(damageObjectName(w, townHearth(w)))
