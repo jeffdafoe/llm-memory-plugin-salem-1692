@@ -25,6 +25,7 @@ const TESTS := [
     "_test_a_building_opens_as_one",
     "_test_a_house_is_there_or_not",
     "_test_narrow_gaps",
+    "_test_a_house_that_comes_later",
     "_test_the_wide_picture",
     "_test_the_land_in_the_dark",
     "_test_nothing_is_named_in_the_dark",
@@ -149,7 +150,7 @@ func _thing(id: String, tile: Vector2i, w: int, h: int, building := true) -> Nod
     thing.add_child(sprite)
     _world.get_node("Objects").add_child(thing)
     _world.placed_objects[id] = thing
-    _dark.building_placed()
+    _dark.buildings_changed()
     return thing
 
 
@@ -344,7 +345,7 @@ func _test_a_building_opens_as_one() -> void:
     far.position = Vector2(0.5, 41.0) * TILE
     _world.placed_objects["house"].free()
     _world.placed_objects.erase("house")
-    _dark.building_moved()
+    _dark.buildings_changed()
     _dark.tick(0.016)
     _check("where they stood it is dark, but for the ground that he has seen", [_dark_at(60, 32), _dark_at(18, 15), _dark_at(60, 42), _dark_at(20, 21)], [true, true, false, false])
     _check("and the new house is still open", [_dark_at(60, 38), _dark._opening.size()], [false, 0])
@@ -404,6 +405,39 @@ func _test_narrow_gaps() -> void:
     _done("_test_narrow_gaps")
 
 
+## A house that is placed, or that a thing becomes, while he plays: as after a reload.
+func _test_a_house_that_comes_later() -> void:
+    var lit := []
+    for y in range(0, 20):
+        for x in range(0, 30):
+            if x < 6 or x > 9:
+                lit.append(Vector2i(x, y))
+    _dark.take_record(_answer(FIRST, W, H, lit, 1))
+    _dark.tick(0.016)
+    _check("the gap is open", _dark_at(8, 12), false)
+    _thing("shed", Vector2i(8, 12), 1, 1)
+    _dark.tick(0.016)
+    _check("a shed is placed in it", [_dark_at(8, 12), _dark_at(8, 8)], [true, false])
+    _check("and hidden", [_dark._hidden.get_pixel(8 - FIRST.x, 12 - FIRST.y).r8, _dark._hidden.get_pixel(8 - FIRST.x, 8 - FIRST.y).r8], [255, 0])
+    var barn := _thing("barn", Vector2i(8, 4), 1, 1, false)
+    _dark.tick(0.016)
+    _check("a thing is no house", _dark_at(8, 4), false)
+    var events: Node = load("res://scripts/event_client.gd").new()
+    events.world = _world
+    events._on_object_promoted_to_structure({"id": "barn"})
+    _check("harness — it is one now", barn.get_meta("has_interior"), true)
+    _dark.tick(0.016)
+    _check("until it is one", _dark_at(8, 4), true)
+    var before := [_dark._lit.duplicate(), _dark._open.duplicate(), _dark._light_in_cell.duplicate()]
+    _dark.take_record(_answer(FIRST, W, H, lit, 1))
+    _dark.tick(0.016)
+    _check("a reload gives the same", [_dark._lit, _dark._open, _dark._light_in_cell] == before, true)
+    _dark.look_from(Vector2i(8, 12))
+    _check("he comes to the shed", [_dark_at(8, 12), _dark._hidden.get_pixel(8 - FIRST.x, 12 - FIRST.y).r8], [false, 0])
+    events.free()
+    _done("_test_a_house_that_comes_later")
+
+
 ## The picture with a texel for 3 x 3 tiles, from which the shader makes the long fade.
 func _test_the_wide_picture() -> void:
     var land: Array = []
@@ -442,7 +476,7 @@ func _test_the_wide_picture() -> void:
 ## The shader of the dark draws the same land as terrain_renderer.gd.
 func _test_the_land_in_the_dark() -> void:
     _dark.tick(0.016)
-    _check("without a land there is only the colour", _dark.material.get_shader_parameter("land_light"), null)
+    _check("without a land there is only the colour", _dark.material.get_shader_parameter("land_light"), 0.0)
     var ground := Node2D.new()
     ground.set_script(load("res://scripts/terrain_renderer.gd"))
     ground.map_data = [[Terrain.DIRT, Terrain.LIGHT_GRASS]]
@@ -461,8 +495,14 @@ func _test_the_land_in_the_dark() -> void:
             var value = _dark.material.get_shader_parameter(parameter)
             _check("%s, %s" % [look, parameter], [value != null, value], [true, ground.material.get_shader_parameter(parameter)])
         _check("%s, how light" % look, _dark.material.get_shader_parameter("land_light"), 0.16 if look == "snowy" else 0.30)
+    _world.terrain_renderer = null
+    _dark.tick(0.016)
+    _check("the land is gone", _dark.material.get_shader_parameter("land_light"), 0.0)
+    _world.terrain_renderer = ground
+    _dark.tick(0.016)
+    _check("and there again", _dark.material.get_shader_parameter("land_light"), 0.16)
     var names: Array = DarkShader.get_shader_uniform_list().map(func(one: Dictionary) -> String: return one["name"])
-    for parameter in SeenGround.LAND_PARAMETERS + ["open", "wide", "grid", "first", "colour", "tint", "land_light", "glass"]:
+    for parameter in SeenGround.LAND_PARAMETERS + ["open", "hidden", "wide", "grid", "first", "colour", "tint", "land_light", "glass"]:
         _check("the shader has %s" % parameter, names.has(parameter), true)
     _done("_test_the_land_in_the_dark")
 

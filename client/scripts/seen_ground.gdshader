@@ -12,6 +12,8 @@ render_mode unshaded;
 
 // From seen_ground.gd. One texel a tile: 1 where he sees the village, 0 where not.
 uniform sampler2D open : filter_linear, repeat_disable;
+// One texel a tile: 1 where a building stands that he has not seen.
+uniform sampler2D hidden : filter_linear, repeat_disable;
 // One texel for CELL x CELL tiles. r: how much of them is open, g: how much is thick woods.
 uniform sampler2D wide : filter_linear, repeat_disable;
 uniform vec2 grid;
@@ -107,6 +109,8 @@ void fragment() {
     // wide is too coarse for a small dark place between open ones, or a dark corner, so
     // open has a say too. At the line between a seen tile and a dark one it has a half.
     float dark = 1.0 - min(smoothstep(NO_LIGHT, ALL_LIGHT, around.r), smoothstep(0.45, 0.9, open_at(at)));
+    // A half on the sides of the building's tiles and a quarter at their corners.
+    dark = max(dark, smoothstep(0.0, 0.25, texture(hidden, at / grid).r));
     vec3 shown = colour;
     float bare = (1.0 - smoothstep(0.3, 0.7, around.g)) * (1.0 - smoothstep(0.0, PAST, past));
     if (dark * bare * land_light > 0.0) {

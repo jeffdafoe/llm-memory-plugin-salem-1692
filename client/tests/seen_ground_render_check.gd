@@ -17,6 +17,8 @@ extends SceneTree
 ##   far                        the whole village from far off
 ##   holes                      two dark places in open ground, and no sign of a dark
 ##                              strip that is one tile wide (at the right)
+##   hidden                     two small houses in the light that he has not seen: dark
+##                              spots, and no sign of their pink (this one is checked)
 ##   opening-0 to opening-4     five moments of one step into the dark
 ## Exits 0 after writing them, 1 when one could not be written.
 
@@ -89,9 +91,47 @@ func _run() -> void:
                 dark_tiles.append(Vector2i(x, y))
     _all_but(dark_tiles)
     await _shot("holes", edge, 1.0, "summer", Color.WHITE)
+    await _hidden_house()
     _world.free()
     print("seen_ground_render_check: %s" % ("FAILED" if _failed else "done, %s" % _dir))
     quit(1 if _failed else 0)
+
+
+## A small pink house in a gap between lit ground, and one that lies on the edge of the light:
+## he has not seen them, and no pink may be in the picture.
+func _hidden_house() -> void:
+    var gap := []
+    for tile: Vector2i in [Vector2i(66, 37), Vector2i(74, 38)]:
+        var pink := Image.create(30, 30, false, Image.FORMAT_RGBA8)
+        pink.fill(Color(1.0, 0.0, 1.0))
+        var house := Node2D.new()
+        house.set_meta("has_interior", true)
+        # The picture lies in this one tile: without a catalog its anchor is 0.5, 0.85.
+        house.position = Vector2(tile) * TILE + Vector2(16.0, 1.0 + 0.85 * 30.0)
+        house.z_index = 10
+        var art := Sprite2D.new()
+        art.texture = ImageTexture.create_from_image(pink)
+        art.position.y = -0.35 * 30.0
+        house.add_child(art)
+        house.add_child(_lamp())
+        _world.get_node("Objects").add_child(house)
+        _world.placed_objects["pink %s" % tile] = house
+        var tiles: Rect2i = SeenGround._tiles_of(_world.compute_object_hit_rect(house, art))["whole"]
+        for y in range(tiles.position.y, tiles.end.y):
+            for x in range(tiles.position.x, tiles.end.x):
+                gap.append(Vector2i(x, y))
+    _all_but(gap)
+    await _shot("hidden", Vector2(68, 32), 1.0, "summer", Color.WHITE)
+    if DisplayServer.get_name() == "headless":
+        return
+    var picture := root.get_texture().get_image()
+    for y in picture.get_height():
+        for x in picture.get_width():
+            var c := picture.get_pixel(x, y)
+            if minf(c.r, c.b) - c.g > 0.05:
+                printerr("a hidden house shows through at %d, %d: %s" % [x, y, c])
+                _failed = true
+                return
 
 
 func _build() -> void:

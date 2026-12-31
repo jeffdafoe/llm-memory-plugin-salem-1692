@@ -3668,8 +3668,8 @@ func _place_object(data: Dictionary) -> void:
             _refresh_closed_roads()
 
     placed_objects[obj_id] = container
-    if seen_ground != null:
-        seen_ground.building_placed()
+    if seen_ground != null and container.get_meta("has_interior"):
+        seen_ground.buildings_changed()
     # An unread door note (LLM-19) pins a paper to the door; live changes ride
     # door_note_changed (apply_door_note_changed).
     container.set_meta("has_note", bool(data.get("has_note", false)))
@@ -4247,6 +4247,8 @@ func _promote_to_structure(object_id: String, node: Node2D) -> void:
             return
         if is_instance_valid(node):
             node.set_meta("has_interior", true)
+            if seen_ground != null:
+                seen_ground.buildings_changed()
             # A doorless structure promotes fine and is a valid workplace, but no
             # one can enter it or live there (LLM-344). Warn the admin so they
             # drag the door marker — the door lives on the asset, so setting it

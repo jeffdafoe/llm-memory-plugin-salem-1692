@@ -89,6 +89,11 @@ var _looked_from := NOWHERE
 ## ("part") and all that it touches ("whole").
 var _dark_buildings: Array[Dictionary] = []
 var _buildings_known := false
+var _buildings_changed := false
+## 255 for each tile of a building that is still dark. The soft edge of the dark would let
+## a small one shimmer through.
+var _hidden: Image = null
+var _hidden_texture: ImageTexture = null
 var _editing := false
 var _on := false
 var _image: Image = null
@@ -135,6 +140,8 @@ func _nearest(tile: Vector2i) -> int:
 func set_land(first: Vector2i, w: int, h: int, land: Array = []) -> void:
     if first == _first and w == _w and h == _h:
         _count_woods(land)
+        if not _open.is_empty():
+            _show_wide()
         return
     var was := {"first": _first, "w": _w, "h": _h, "seen": _seen}
     _first = first
@@ -165,8 +172,6 @@ func _count_woods(land: Array) -> void:
         for x in mini(row.size(), _w):
             if row[x] == Terrain.THICK_WOODS:
                 _woods_in_cell[_cell_of(y * _w + x)] += 1
-    if _wide != null and _light_in_cell.size() == _tiles_in_cell.size():
-        _show_wide()
 
 func _cell_of(i: int) -> int:
     @warning_ignore("integer_division")
@@ -280,18 +285,18 @@ func _block_of(i: int) -> int:
     @warning_ignore("integer_division")
     return (i / _w) / BLOCK * _blocks_w + (i % _w) / BLOCK
 
-## A building was placed: what is to open is looked up again.
-func building_placed() -> void:
-    _buildings_known = false
-
-## One was moved or is gone. Where it stood it is as dark as the ground there.
-func building_moved() -> void:
-    _begin_again()
+## A building was placed, moved or taken away. The light on the ground is worked out anew
+## from what he has seen: where one stood it is as dark as the ground there.
+func buildings_changed() -> void:
+    _buildings_changed = true
 
 ## Each frame, after the walks (world.gd).
 func tick(delta: float) -> void:
     if not _on or _open.is_empty():
         return
+    if _buildings_changed:
+        _buildings_changed = false
+        _begin_again()
     if not _buildings_known:
         _buildings_known = true
         _find_dark_buildings()
@@ -427,7 +432,7 @@ func _open_seen_buildings(at_once := false) -> void:
     var n := 0
     while n < seen.size():
         for other in dark_still.duplicate():
-            if other["part"].intersects(seen[n]["whole"]):
+            if other["whole"].intersects(seen[n]["whole"]):
                 dark_still.erase(other)
                 seen.append(other)
         n += 1
@@ -442,7 +447,25 @@ func _open_seen_buildings(at_once := false) -> void:
                         and not dark_near.any(func(other: Dictionary) -> bool: return other["whole"].has_point(tile)):
                     _light_tile(tile, at_once)
     _dark_buildings = dark_still
+    if at_once or not seen.is_empty():
+        _hide_dark_buildings()
     _open_gaps(at_once)
+
+func _hide_dark_buildings() -> void:
+    var hidden := PackedByteArray()
+    hidden.resize(_open.size())
+    for building in _dark_buildings:
+        var tiles: Rect2i = building["whole"].intersection(Rect2i(_first, Vector2i(_w, _h)))
+        for y in range(tiles.position.y, tiles.end.y):
+            var from := (y - _first.y) * _w + tiles.position.x - _first.x
+            for i in range(from, from + tiles.size.x):
+                hidden[i] = 255
+    _hidden = Image.create_from_data(_w, _h, false, Image.FORMAT_R8, hidden)
+    if _hidden_texture == null or Vector2i(_hidden_texture.get_size()) != _hidden.get_size():
+        _hidden_texture = ImageTexture.create_from_image(_hidden)
+        material.set_shader_parameter("hidden", _hidden_texture)
+    else:
+        _hidden_texture.update(_hidden)
 
 func _any_seen(tiles: Rect2i) -> bool:
     for y in range(tiles.position.y, tiles.end.y):
@@ -462,6 +485,7 @@ func _show_colour() -> void:
     _tell("tint", Vector3(tint.r, tint.g, tint.b))
     var ground: ShaderMaterial = world.terrain_renderer.material if world.terrain_renderer != null else null
     if ground == null or ground.get_shader_parameter("ranks") == null:
+        _tell("land_light", 0.0)
         return
     for parameter in LAND_PARAMETERS:
         _tell(parameter, ground.get_shader_parameter(parameter))
