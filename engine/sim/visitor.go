@@ -2199,6 +2199,10 @@ const (
 // fixed count; dearer and rarer than the smith's horseshoe.
 const factorWitchBottleUnits = 1
 
+// Two maps of the village ride every factor pack (LLM-1646). A player buys one and keeps it, so
+// the shelf empties slowly once each of them has his.
+const factorMapUnits = 2
+
 // factorImportKinds names the strategic imports whose SUPPLY is deliberately owned by the
 // wholesale factor errand, where the operator tuning levers live (visitor_sell_weight_permille,
 // visitor_factor_iron_units / _salt_units / _thread_units; the writing goods' and the
@@ -2208,7 +2212,7 @@ const factorWitchBottleUnits = 1
 // actors demanding it cannot buy (LLM-567). Spawn is the path it covers, and it is the only
 // one that needs covering: the pack switch in dispatchVisitorSpawn is exhaustive on errand
 // direction, so a no-errand visitor can only ever draw from visitorWareKinds.
-var factorImportKinds = []ItemKind{factorIronKind, factorSaltKind, factorThreadKind, NoteParchmentKind, NoteQuillKind, HornLanternKind, TallowCandleKind, WitchBottleKind}
+var factorImportKinds = []ItemKind{factorIronKind, factorSaltKind, factorThreadKind, NoteParchmentKind, NoteQuillKind, HornLanternKind, TallowCandleKind, WitchBottleKind, VillageMapKind}
 
 // factorCarries reports whether kind is one of the goods seedFactorPack draws a
 // factor's pack from.
@@ -2228,7 +2232,7 @@ func factorCarries(kind ItemKind) bool {
 // back-to-back factors don't carry identical bales, and the writing goods
 // (LLM-799: factorParchmentUnits..+2 sheets, factorQuillUnits quill and ink), the
 // lantern goods (LLM-846: factorLanternUnits lantern, factorCandleUnits..+2 candles),
-// factorWitchBottleUnits witch bottle (LLM-845);
+// factorWitchBottleUnits witch bottle (LLM-845), factorMapUnits maps of the village (LLM-1646);
 // purse a uniform pull from
 // [purseMin, purseMax]. r is non-nil; the caller clamps unitsPerKind >= 1,
 // ironUnits >= 1, saltUnits >= 1, threadUnits >= 1, and purseMin <= purseMax.
@@ -2248,6 +2252,7 @@ func seedFactorPack(r *rand.Rand, unitsPerKind, ironUnits, saltUnits, threadUnit
 	pack[HornLanternKind] = factorLanternUnits
 	pack[TallowCandleKind] = factorCandleUnits + r.Intn(3)
 	pack[WitchBottleKind] = factorWitchBottleUnits
+	pack[VillageMapKind] = factorMapUnits
 	purse := purseMin
 	if purseMax > purseMin {
 		purse = purseMin + r.Intn(purseMax-purseMin+1)

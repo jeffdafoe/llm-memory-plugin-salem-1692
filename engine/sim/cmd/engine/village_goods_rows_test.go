@@ -149,6 +149,51 @@ var villageGoodRows = []struct {
 			j.t.Errorf("at home again he has %d, and Salem knows %d goods", got, j.salem.learned())
 		}
 	}},
+	// LLM-1646. The game brings a map to each village, and each one is that village's own.
+	{"he takes a map of Salem along, buys one of Beverly, and comes home with both", func(j *journeyTest) {
+		label := func(v *roadside, kind sim.ItemKind) string {
+			if def := v.w.ItemKinds[kind]; def != nil {
+				return fmt.Sprint(def.DisplayLabel, " ", sim.ItemActions(def, sim.PackState{}, j.now))
+			}
+			return ""
+		}
+		if ours, theirs := label(j.salem, sim.VillageMapKind), label(j.beverly, sim.VillageMapKind); ours != "Map of Salem [open]" || theirs != "Map of Beverly [open]" {
+			j.t.Fatalf("the villages have %q and %q", ours, theirs)
+		}
+		j.salem.person(johnEllis).Goods.Add(sim.VillageMapKind, 1)
+		j.goesWith(sim.ActorInventoryRow{ItemKind: string(sim.VillageMapKind), Quantity: 1})
+		j.settle()
+		j.is("away", "here")
+		salems := j.beverly.knows("Map of Salem")
+		if got := j.pack(); !maps.Equal(got, map[sim.ItemKind]int{salems: 1}) || label(j.beverly, salems) != "Map of Salem []" {
+			j.t.Fatalf("in Beverly he has %v, and it is %q", got, label(j.beverly, salems))
+		}
+		if sim.CarriesOurMap(j.beverly.w.Actors[j.guest].Goods, j.beverly.w.ItemKinds) {
+			j.t.Error("the map of Salem opens the one of Beverly")
+		}
+
+		// He buys Beverly's from the keeper of its store, as anybody can.
+		j.beverly.w.Actors[j.guest].Goods.Add(sim.VillageMapKind, 1)
+		j.beverly.wantsSave = true
+		if !sim.CarriesOurMap(j.beverly.w.Actors[j.guest].Goods, j.beverly.w.ItemKinds) {
+			j.t.Error("he cannot open the map of Beverly in Beverly")
+		}
+		j.goesHome()
+		for _, when := range []string{"at once", "after a restart"} {
+			beverlys := j.salem.knows("Map of Beverly")
+			want := maps.Clone(journeyAll)
+			want[sim.VillageMapKind], want[beverlys] = 1, 1
+			j.has(60, want)
+			if got := label(j.salem, sim.VillageMapKind) + ", " + label(j.salem, beverlys); got != "Map of Salem [open], Map of Beverly []" || j.salem.learned() != 1 {
+				j.t.Errorf("%s: at home he has %s, and Salem knows %d goods", when, got, j.salem.learned())
+			}
+			if o := j.salem.w.ItemKinds[beverlys].Origin; o.Village != j.beverly.id || o.Key != sim.VillageMapKind {
+				j.t.Errorf("%s: whose map it is: %+v", when, o)
+			}
+			j.salem.save()
+			j.salem.crash()
+		}
+	}},
 	{"a third village has told of a pie of Beverly that is none", func(j *journeyTest) {
 		fake := sim.ItemKindDef{Name: "fake~beverly", Category: "food", Capabilities: []string{"portable"}, Origin: &sim.GoodOrigin{
 			Village: j.beverly.id, Key: "fake", VillageName: "Beverly", ToldBy: "99999999-9999-4999-8999-999999999999", Label: "Eel pie", One: "slice of eel pie", Many: "slices of eel pie"}}.NamedAfterVillage()

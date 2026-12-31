@@ -326,6 +326,7 @@ func (s *Server) handleUmbilicalItemSet(w http.ResponseWriter, r *http.Request) 
 		if like := sim.NamedLike(world.ItemKinds, def, true); like != "" {
 			clash = world.ItemKinds[like].DisplayLabel
 		}
+		def = def.WithoutOurVillage(world.Settings.VillageName)
 		return world.ItemKinds[def.Name], nil // nobody changes a def that is in the catalog
 	}})
 	if err != nil {

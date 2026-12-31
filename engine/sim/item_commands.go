@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -242,6 +243,11 @@ func resolveItemKindOf(w *World, name string, mayBeNamed func(learned ItemKind) 
 	}
 	for _, kind := range kinds {
 		if def := w.ItemKinds[kind]; def != nil && matches(def.DisplayLabelPlural) {
+			return kind, true
+		}
+	}
+	for _, kind := range kinds { // our own map without the village: "two maps"
+		if def := w.ItemKinds[kind]; def != nil && def.Ours != nil && slices.ContainsFunc([]string{def.Ours.Label, def.Ours.One, def.Ours.Many}, matches) {
 			return kind, true
 		}
 	}

@@ -62,6 +62,7 @@ func SetItemKind(def ItemKindDef) Command {
 				stored.OfVillage, stored.Origin = existing.OfVillage, existing.Origin
 			}
 			stored.Satisfies = append([]ItemSatisfaction(nil), base...)
+			stored = stored.namedAfterUs(VillageNameOr(w.Settings.VillageName))
 			w.ItemKinds = withItemKind(w.ItemKinds, own.Name, &stored)
 			return cloneItemKindDef(stored), nil
 		},

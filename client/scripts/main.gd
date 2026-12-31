@@ -2475,8 +2475,9 @@ func _on_story_seen(key: String) -> void:
 ## as it now stands and the panel redraws from it; /pc/me is refreshed too so the
 ## talk panel's copy catches up. A refusal's line goes under the list.
 func _on_item_action_requested(item_kind: String, action: String, panel: Control) -> void:
-    if item_kind == "village_map" and action == "open":
-        # Nothing for the engine to do. It gives the map itself only to who may have it.
+    if action == "open":
+        # A map of this village (LLM-1646), the only good with this button. Nothing for the
+        # engine to do. It gives the map itself only to who has one now.
         panel.action_finished()
         panel.close()
         village_map_layer.open()

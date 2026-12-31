@@ -1,7 +1,7 @@
 extends CanvasLayer
 ## The village's map (LLM-1615): a sheet of old paper over the game, with the picture that
-## the engine draws and what is on it (village_map_view.gd). It opens from Your Pack, where
-## an admin always has one. A press on it closes it and looks at that place.
+## the engine draws and what is on it (village_map_view.gd). It opens from Your Pack: an admin
+## always has one there, and a player can buy one (LLM-1646). A press on it closes it and looks at that place.
 ##
 ## Each time it opens it asks for the list of what is on the map, and for the picture only
 ## when the list has another version than the one it shows. So it also takes a village that
@@ -43,6 +43,8 @@ const LONGEST := 4096
 ## The village can change between the list and the picture. Then both are asked for again.
 const TRIES := 3
 const FAILED := "The map cannot be read just now. Try it again in a moment."
+## He has sold it, or given it away.
+const NONE := "You have no map of this village."
 
 signal opened()
 signal closed()
@@ -335,7 +337,7 @@ func _fail(code := 0) -> void:
         _drop_map()
         title.text = "Map of the village"
     if _version == "":
-        word.text = FAILED
+        word.text = NONE if code == 403 else FAILED
 
 
 static func scale_for(w: int, h: int) -> int:
