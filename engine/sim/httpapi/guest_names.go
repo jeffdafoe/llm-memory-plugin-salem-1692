@@ -31,7 +31,7 @@ import (
 var noNamesIn = map[string]bool{
 	"/api/village/terrain": true, "/api/village/assets": true, "/api/village/sprites": true, "/api/village/items": true,
 	"/api/village/npc-behaviors": true, "/api/village/refresh-attributes": true, "/api/village/object-tags": true,
-	"/api/assets/state-tags": true, villageMapRoute + ".png": true,
+	"/api/assets/state-tags": true, villageMapRoute + ".png": true, pcSeenPath: true,
 }
 
 // keepsWords reports whether a field has the words of a person, or a text that is painted on

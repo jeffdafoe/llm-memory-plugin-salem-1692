@@ -162,7 +162,7 @@ func TestAGuestWhoIsHeldReadsWhy(t *testing.T) {
 	if rec.Code != 200 || got.Exists || got.Guest == nil || !got.Guest.Held || got.Guest.HeldSince == nil || got.Guest.Village != "Salem" || !strings.Contains(got.Guest.Message, "thick fog") || got.LoginUsername != "jeff@salem" || got.Guest.Address == "" {
 		t.Errorf("he reads %d %s", rec.Code, rec.Body)
 	}
-	for _, path := range []string{"GET /api/village/agents", "GET /api/village/world", "GET /api/village/terrain", "POST /api/village/pc/speak", "POST /api/village/pc/journey/home"} {
+	for _, path := range []string{"GET /api/village/agents", "GET /api/village/world", "GET /api/village/terrain", "GET " + pcSeenPath, "POST /api/village/pc/speak", "POST /api/village/pc/journey/home"} {
 		method, path, _ := strings.Cut(path, " ")
 		if rec := guestRequest(h, method, path, `{"text":"hello"}`, nil, cookie); rec.Code != http.StatusForbidden || codeOf(rec) != "held" || strings.Contains(rec.Header().Get("Set-Cookie"), guestCookie) {
 			t.Errorf("%s: %d %s", path, rec.Code, rec.Body)

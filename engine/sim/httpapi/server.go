@@ -524,6 +524,7 @@ func (s *Server) Handler() http.Handler {
 	// The goods on a stall's shelf for the stall window (LLM-753) — pure
 	// snapshot read; see pc_stall.go.
 	mux.HandleFunc("GET /api/village/pc/stall", s.requireAuth(s.handlePCStall))
+	mux.HandleFunc("GET "+pcSeenPath, s.requireAuth(s.handlePCSeen)) // LLM-1693
 	// Write routes — the same requireAuth gate plus a per-player rate limit
 	// (pc_limits.go); the mutation runs through the world command channel (see
 	// write_handlers.go).
