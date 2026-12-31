@@ -357,20 +357,10 @@ func comesHomeAgain(t *testing.T, salem, beverly *connected, who, guest sim.Acto
 		}
 		return today != ""
 	})
-	// The last day that came can be one of somebody else: a host says a day again when the
-	// answer takes long, and the answer waits for a save.
 	salem.days.mu.Lock()
-	days := slices.Clone(salem.days.got)
+	got := salem.days.got[len(salem.days.got)-1]
 	salem.days.mu.Unlock()
-	got := ""
-	for _, day := range days {
-		if strings.HasPrefix(day, agent+"|"+name+"|Beverly|"+today+": ") {
-			got = day
-		}
-	}
-	if got == "" {
-		t.Errorf("llm-memory-api of Salem has no day of %s: %q", name, days)
-	} else if !strings.Contains(got, name+" spoke At home they call it the "+noteSaid+" well.") || strings.Contains(got, name+" of Salem") {
+	if !strings.HasPrefix(got, agent+"|"+name+"|Beverly|"+today+": ") || !strings.Contains(got, name+" spoke At home they call it the "+noteSaid+" well.") || strings.Contains(got, name+" of Salem") {
 		t.Errorf("llm-memory-api of Salem has %q", got)
 	}
 	snap := salem.world.Published()
