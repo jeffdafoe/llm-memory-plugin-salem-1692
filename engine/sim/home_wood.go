@@ -70,15 +70,16 @@ type HomeWoodRules struct {
 	Percent int
 	// DayNeed is what a house burns on a day like today, in hundredths of a minute.
 	DayNeed int
-	// Hours is the hours of fire a day that DayNeed and Line go by, and HoursEmptyDays those of a house
-	// that stands empty while they all work.
-	Hours, HoursEmptyDays int
+	// EmptyDayNeed is DayNeed for a house that stands empty while they all work.
+	EmptyDayNeed int
 	// DaysToSpring is how many days of winter are left, today too; 0 outside the winter.
 	DaysToSpring int
 	// Line is what a house should have by today: what it would have if it had laid in for the
 	// winter all year (homeWoodByNow), and at least two weeks of today's fire. In winter it is
 	// what lasts to the spring.
 	Line int
+	// EmptyLine is Line for a house that stands empty while they all work.
+	EmptyLine int
 	// Bundle is the hundredths of a minute in a bundle.
 	Bundle int
 	// SharePurse and ShareLoad are the town's (town_share.go).
@@ -87,12 +88,9 @@ type HomeWoodRules struct {
 
 // For returns the rules for one house. Rules that are for that house already stay as they are.
 func (r HomeWoodRules) For(h House) HomeWoodRules {
-	if !h.EmptyDays || r.Hours <= 0 {
-		return r
+	if h.EmptyDays {
+		r.DayNeed, r.Line = r.EmptyDayNeed, r.EmptyLine
 	}
-	r.DayNeed = r.DayNeed * r.HoursEmptyDays / r.Hours
-	r.Line = r.Line * r.HoursEmptyDays / r.Hours
-	r.Hours = r.HoursEmptyDays
 	return r
 }
 
@@ -112,21 +110,24 @@ func homeWoodRules(w *World, now time.Time) HomeWoodRules {
 	}
 	month, day := VillageMonthDay(w, now)
 	percent := homeFirePercent(s, month)
-	line := homeWoodByNow(s, s.HomeFireHoursPerDay, month, day)
-	if daysToSpring(month, day) == 0 {
-		line = max(line, 14*homeFireDay(s.HomeFireHoursPerDay, percent))
+	line := func(hours int) int {
+		wood := homeWoodByNow(s, hours, month, day)
+		if daysToSpring(month, day) == 0 {
+			wood = max(wood, 14*homeFireDay(hours, percent))
+		}
+		return wood
 	}
 	return HomeWoodRules{
-		On:             true,
-		Line:           line,
-		Percent:        percent,
-		DayNeed:        homeFireDay(s.HomeFireHoursPerDay, percent),
-		Hours:          min(max(s.HomeFireHoursPerDay, 0), 24),
-		HoursEmptyDays: min(max(s.HomeFireHoursEmptyDays, 0), 24),
-		DaysToSpring:   daysToSpring(month, day),
-		Bundle:         max(s.HomeWoodMinutesPerBundle, 1) * 100,
-		SharePurse:     s.TownSharePurse,
-		ShareLoad:      max(s.TownShareLoad, 1),
+		On:           true,
+		Percent:      percent,
+		DayNeed:      homeFireDay(s.HomeFireHoursPerDay, percent),
+		EmptyDayNeed: homeFireDay(s.HomeFireHoursEmptyDays, percent),
+		Line:         line(s.HomeFireHoursPerDay),
+		EmptyLine:    line(s.HomeFireHoursEmptyDays),
+		DaysToSpring: daysToSpring(month, day),
+		Bundle:       max(s.HomeWoodMinutesPerBundle, 1) * 100,
+		SharePurse:   s.TownSharePurse,
+		ShareLoad:    max(s.TownShareLoad, 1),
 	}
 }
 

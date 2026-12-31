@@ -339,6 +339,14 @@ func TestAYearOfLayingIn(t *testing.T) {
 				addHomeWood(w, id, n, at)
 			}
 		}
+		if at.Month() == time.December && at.Day() == 1 {
+			// Nobody is told to buy for less than a load, so that much can lack.
+			for _, id := range buyers {
+				if lacks := rules.For(house(id)).Lacks(woodOf(w, id)); lacks >= houseLoadLeast {
+					t.Errorf("on December 1 %s lacks %d bundles of a whole winter", id, lacks)
+				}
+			}
+		}
 		tendHomeWood(w, 13*60, at)
 		for _, a := range workers {
 			a.InsideStructureID = ""
@@ -353,11 +361,6 @@ func TestAYearOfLayingIn(t *testing.T) {
 			}
 		}
 		if at.Month() == time.November && at.Day() == 30 {
-			for _, id := range buyers {
-				if got, line := woodOf(w, id), rules.For(house(id)).Line; got < line*9/10 {
-					t.Errorf("at the end of November %s has %d bundles of %d", id, got/aBundle, line/aBundle)
-				}
-			}
 			// Two thirds of it: the yard is short of wood for all of them, the town buys last, and
 			// the poor houses have had some of it for the autumn already.
 			if want := 121 * (aDay + 3*anEmptyDay) / 2 / aBundle; w.Environment.TownShare.SetAside < want*2/3 {

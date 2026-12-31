@@ -115,6 +115,16 @@ func atTheYard(change func(*sim.Snapshot, *sim.ActorSnapshot)) func(*sim.Snapsho
 	}
 }
 
+// stillToMake: Jotham has so many bundles with him, three on his shelf, and makes more to order. In his own shop, which
+// has no use for firewood, Joseph can take all of what is there.
+func stillToMake(has int, inHisShop bool) func(*sim.Snapshot, *sim.ActorSnapshot) {
+	return func(s *sim.Snapshot, joseph *sim.ActorSnapshot) {
+		s.Actors["jotham"].Goods, s.Actors["jotham"].Shelved = sim.GoodsOf(map[sim.ItemKind]int{"firewood": has}), sim.GoodsOf(map[sim.ItemKind]int{"firewood": 3})
+		s.Recipes = map[sim.ItemKind]*sim.ItemRecipe{"firewood": {OutputItem: "firewood", OutputQty: 6, RateQty: 6, RatePerHours: 1}}
+		joseph.AtOwnShop = inHisShop
+	}
+}
+
 // layingIn puts the scene on a day outside the winter, on which a house should have so many days
 // of winter fire.
 func layingIn(month time.Month, line int, change func(*sim.Snapshot, *sim.ActorSnapshot)) func(*sim.Snapshot, *sim.ActorSnapshot) {
@@ -179,6 +189,14 @@ func TestHomeWood_LayingIn(t *testing.T) {
 		{"at the yard with one coin less", "joseph", 30, atTheYard(func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Coins = 7 }), []string{armful}, []string{load}},
 		{"at the yard, no ox cart", "joseph", 30, atTheYard(func(s *sim.Snapshot, _ *sim.ActorSnapshot) { s.Environment.Carts = nil }), []string{armful}, []string{load}},
 		{"at the yard, and it is paid for", "joseph", 30, atTheYard(loadForTheHouse), []string{"the ox cart brings it to the Scott Residence"}, []string{load, "## The wood at home"}},
+		{"he has none with him and makes it", "joseph", 30, atTheYard(stillToMake(0, false)), []string{"makes more to order", "brought to your house by the ox cart once it is made", "a qty from 6 to 20", armful}, []string{"your business"}},
+		{"the same, and no ox cart", "joseph", 30, atTheYard(func(s *sim.Snapshot, a *sim.ActorSnapshot) {
+			stillToMake(0, false)(s, a)
+			s.Environment.Carts = nil
+		}), []string{"makes more to order", "Order no more than 5 at a time"}, []string{"ox cart"}},
+		{"Jotham comes to his shop with none", "joseph", 30, atTheYard(stillToMake(0, true)), []string{"brought to your house by the ox cart once it is made", "a qty from 6 to 20", armful}, []string{"your business"}},
+		{"with some", "joseph", 30, atTheYard(stillToMake(4, true)), []string{"a qty up to 4"}, []string{"ox cart"}},
+		{"with plenty", "joseph", 30, atTheYard(stillToMake(30, true)), []string{"a qty up to 30"}, []string{"ox cart"}},
 		{"at the yard with wood enough", "joseph", 78, atTheYard(nil), nil, []string{"## The wood at home"}},
 		{"at the yard, starving", "joseph", 30, atTheYard(func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Needs["hunger"] = 24 }), nil, []string{"## The wood at home"}},
 	} {

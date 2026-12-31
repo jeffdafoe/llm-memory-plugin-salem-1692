@@ -36,6 +36,14 @@ func buildLoadLimit(loads sim.Loads, buyer, seller sim.ActorID, kind sim.ItemKin
 	return &LoadLimitView{Armful: armful, Left: left, Cart: loads.Reaches(buyer, seller, kind) && loads.OnOrder(buyer, kind) == 0, ToHouse: toHouse}
 }
 
+// place is where the load comes, as the buyer reads it.
+func (l *LoadLimitView) place() string {
+	if l.ToHouse {
+		return "house"
+	}
+	return "business"
+}
+
 // byCart reports whether wanted units can be ordered as one load.
 func (l *LoadLimitView) byCart(wanted int) bool { return l != nil && l.Cart && wanted > l.Armful }
 
@@ -58,11 +66,7 @@ func renderCoPresentBuyLoad(b *strings.Builder, seller, itemLabel string, kind s
 	if wanted == l.Armful+1 {
 		load = fmt.Sprintf("a qty of %d", wanted)
 	}
-	place := "business"
-	if l.ToHouse {
-		place = "house"
-	}
-	fmt.Fprintf(b, "To have a load brought to your %s by the ox cart: %s, %s, and coins alone (amount), %d of them for the cart. ", place, call, load, sim.CartLoadFee)
+	fmt.Fprintf(b, "To have a load brought to your %s by the ox cart: %s, %s, and coins alone (amount), %d of them for the cart. ", l.place(), call, load, sim.CartLoadFee)
 	if l.Left > 0 {
 		fmt.Fprintf(b, "Or, to carry it off yourself: the same call with a qty up to %d, and coins (amount), goods you carry (pay_items), or both. ", l.Left)
 	} else {
@@ -80,8 +84,8 @@ func renderCoPresentLoadToOrder(b *strings.Builder, seller, itemLabel string, ki
 		load = fmt.Sprintf("a qty of %d", wanted)
 	}
 	fmt.Fprintf(b, "%s is here with you and has no %s to spare just now, but makes more to order. ", s, sanitizeInline(itemLabel))
-	fmt.Fprintf(b, "To have a load brought to your business by the ox cart once it is made: call pay_with_item with seller \"%s\", item \"%s\", %s, and coins alone (amount), %d of them for the cart. ",
-		s, sanitizeInline(string(kind)), load, sim.CartLoadFee)
+	fmt.Fprintf(b, "To have a load brought to your %s by the ox cart once it is made: call pay_with_item with seller \"%s\", item \"%s\", %s, and coins alone (amount), %d of them for the cart. ",
+		l.place(), s, sanitizeInline(string(kind)), load, sim.CartLoadFee)
 	if l.Left > 0 {
 		fmt.Fprintf(b, "Or order less, without the cart: the same call with a qty up to %d, and coins alone; they hand it over once it is made. ", l.Left)
 	}

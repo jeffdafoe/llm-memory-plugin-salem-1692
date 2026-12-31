@@ -307,11 +307,16 @@ func renderHouseBuy(b *strings.Builder, v *HomeWoodView) {
 		renderCoPresentBuyPending(b, v.CoPresentSeller, label)
 	case v.Block.holdsOff():
 		renderCoPresentBuySoften(b, v.CoPresentSeller, label, v.Block)
+	case v.Pay == PayAvailable && v.Block == copresentBuyToOrder && v.Load.byCart(load):
+		renderCoPresentLoadToOrder(b, v.CoPresentSeller, label, sim.FirewoodItemKind, v.Load, load)
 	case v.Pay == PayAvailable && v.Load.byCart(load):
 		renderCoPresentBuyLoad(b, v.CoPresentSeller, label, sim.FirewoodItemKind, v.Load, load)
 	case most <= 0:
 		renderArmsFull(b, v.CoPresentSeller, label)
 	case v.Block == copresentBuyToOrder:
+		if v.Pay == PayAvailable && v.Load != nil {
+			fmt.Fprintf(b, "Order no more than %d at a time, for more cannot be carried. ", most)
+		}
 		renderCoPresentBuyToOrder(b, v.CoPresentSeller, label, sim.FirewoodItemKind, v.Pay)
 	default:
 		renderCoPresentBuy(b, v.CoPresentSeller, label, sim.FirewoodItemKind, most, v.Pay)

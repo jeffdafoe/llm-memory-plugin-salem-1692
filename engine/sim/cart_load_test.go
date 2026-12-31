@@ -1,6 +1,7 @@
 package sim_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -714,6 +715,44 @@ func TestCartLoad_OrderedFromHerOwnShop(t *testing.T) {
 			}
 			if len(orders) != 1 || orders[0].Qty != tc.qty || orders[0].CartFee != tc.fee {
 				t.Errorf("orders %+v, want one of %d with fee %d", orders, tc.qty, tc.fee)
+			}
+		})
+	}
+}
+
+// Joseph stands in his own shop, which has no use for firewood, and orders for his house
+// (LLM-1581). What Jotham has with him he can have at once; a load that is still to come goes to
+// the house by the cart, and not to the shop.
+func TestCartLoad_ForHisHouseFromHisOwnShop(t *testing.T) {
+	at := time.Now().UTC()
+	for has, byCart := range map[int]bool{0: true, 7: true, 12: false} {
+		t.Run(fmt.Sprintf("he has %d with him", has), func(t *testing.T) {
+			w, stop := buildYard(t, true)
+			defer stop()
+			mustSend(t, w, func(w *sim.World) {
+				zero, wood := 0, 0
+				w.Settings.HomeWoodEnabled = true
+				w.Structures["shop"], w.Structures["house"] = &sim.Structure{ID: "shop", DisplayName: "Workshop"}, &sim.Structure{ID: "house", DisplayName: "Ellis Residence"}
+				w.Assets["shop"] = &sim.Asset{ID: "shop"}
+				w.VillageObjects["shop"] = &sim.VillageObject{ID: "shop", AssetID: "shop", DisplayName: "Workshop", OwnerActorID: "joseph", LoiterOffsetX: &zero, LoiterOffsetY: &zero}
+				w.VillageObjects["house"] = &sim.VillageObject{ID: "house", DisplayName: "Ellis Residence", HomeWood: &wood}
+				joseph := w.Actors["joseph"]
+				joseph.HomeStructureID, joseph.WorkStructureID, joseph.InsideStructureID, joseph.Coins, joseph.Goods = "house", "shop", "shop", 40, sim.Goods{}
+				makesFirewood(w, has)
+			})
+			res, err := buyWood(w, "joseph", "Jotham", "firewood", 12, 16, at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := res.CartTo == "Ellis Residence" && res.CartFee == sim.CartLoadFee; got != byCart || !byCart && res.CartFee != 0 {
+				t.Errorf("fee %d to %q, want the cart to the house: %v", res.CartFee, res.CartTo, byCart)
+			}
+			if state, err := w.Send(sim.AcceptPay("jotham", res.LedgerID, at)); err != nil || state != sim.PayLedgerStateAccepted {
+				t.Fatalf("accept: %v, %v", state, err)
+			}
+			orders, inPack := openOrders(t, w), readBundleActorState(t, w, "joseph").inv["firewood"]
+			if byCart && (len(orders) != 1 || orders[0].CartFee != sim.CartLoadFee || inPack != 0) || !byCart && (len(orders) != 0 || inPack != 12) {
+				t.Errorf("orders %+v and %d in his pack, want by the cart: %v", orders, inPack, byCart)
 			}
 		})
 	}
