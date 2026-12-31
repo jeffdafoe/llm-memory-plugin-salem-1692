@@ -272,12 +272,24 @@ func TestFullBoardKeepsTheNewestRulings(t *testing.T) {
 	ruledOn(w, "case-c", "Third", now.Add(-21*time.Hour))
 	ruledOn(w, "case-d", "Newest", now.Add(-20*time.Hour))
 
-	// The crier reads out what this returns, so it stands for her part too.
-	posted := PostNoticeboardWithPinned(w, "board", TownNoticeLines(w, now), nil, now)
-	if len(posted) != 4 || !strings.Contains(posted[0], "concerning Newest") || !strings.Contains(posted[2], "concerning Third") {
-		t.Fatalf("posted = %q, want the newest ruling, then the third", posted)
+	ruling := func(party string) []string {
+		return []string{"The magistrates in Salem Town have ruled on the matter concerning " + party + ".", "They found no case. The matter is closed."}
 	}
-	if got := w.NoticeboardContent["board"]; got == nil || got.Text != strings.Join(posted, "\n") {
-		t.Fatalf("board = %+v, want the posted lines", got)
+	// The crier reads out what PostNoticeboardWithPinned returns, so it stands for her part too.
+	check := func(want []string) {
+		t.Helper()
+		posted := PostNoticeboardWithPinned(w, "board", TownNoticeLines(w, now), nil, now)
+		if !slices.Equal(posted, want) {
+			t.Fatalf("posted = %q, want %q", posted, want)
+		}
+		if got := w.NoticeboardContent["board"]; got == nil || got.Text != strings.Join(want, "\n") {
+			t.Fatalf("board = %+v, want the posted lines", got)
+		}
 	}
+	check(append(ruling("Newest"), ruling("Third")...))
+
+	// A hearing takes the first place, and the one ruling left is still the newest.
+	c := fileCase(t, w, "gideon", []string{"Anne Walker"}, now, false)
+	hearing := courtHearingNoticeLines(c, w.Settings.CourtSittingTime, courtHeardAt(w, c.FiledAt), false)
+	check(append(hearing, ruling("Newest")...))
 }
