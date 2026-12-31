@@ -45,11 +45,17 @@ for path in "${suites[@]}"; do
     name="${path##*/}"
     # A suite that left no status never ran to its end. It counts as failed.
     status="$(cat "$work/$name.status" 2>/dev/null || echo "no result")"
+    # grep ends with 0 for a match and 1 for none. Anything else means that it could
+    # not read the output, which must not pass as "no errors".
+    errors=0
+    grep -q "SCRIPT ERROR" "$work/$name.log" || errors=$?
     problem=""
     if [ "$status" != 0 ]; then
         problem="$name exited with: $status"
-    elif grep -q "SCRIPT ERROR" "$work/$name.log"; then
+    elif [ "$errors" -eq 0 ]; then
         problem="$name hit a GDScript runtime error, so a test was skipped, not passed"
+    elif [ "$errors" -ne 1 ]; then
+        problem="the output of $name could not be read (grep ended with $errors)"
     fi
     if [ -n "$problem" ]; then
         failed=$((failed + 1))

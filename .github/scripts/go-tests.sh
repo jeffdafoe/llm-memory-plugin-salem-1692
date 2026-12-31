@@ -33,7 +33,10 @@ build() {
     # A test program must run in the folder of its package, as `go test` does it.
     cd "$package"
     "$work/test" -test.list . >"$work/list"
-    grep -E '^(Test|Example|Fuzz)' "$work/list" >"$work/tests"
+    # Each name once: package x and package x_test can both have a test with one name,
+    # and -test.run then runs both.
+    awk '/^(Test|Example|Fuzz)/ && !seen[$0]++' "$work/list" >"$work/tests"
+    [ -s "$work/tests" ] # a package without tests has no business here
     echo "$package: $(wc -l <"$work/tests") tests"
 }
 
@@ -45,7 +48,9 @@ start() {
     (
         begin=$SECONDS
         status=0
-        "$work/test" -test.run "$tests" -test.parallel "$at_a_time" \
+        # -test.paniconexit0, as `go test` does it: a test that calls os.Exit(0) would
+        # end the process, and the tests after it would be left out with no sign of it.
+        "$work/test" -test.paniconexit0 -test.run "$tests" -test.parallel "$at_a_time" \
             -test.timeout "$limit" >"$work/$name.log" 2>&1 || status=$?
         echo "$name ended with $status after $((SECONDS - begin)) s"
         exit "$status"
@@ -85,7 +90,7 @@ finish() {
 case "${1:-}" in
     pg)
         build ./sim/repo/pg
-        deal 4 4
+        deal 6 4
         finish
         ;;
     engine)
@@ -96,11 +101,12 @@ case "${1:-}" in
         start journeys '^TestJourneys$' 12
         grep -vx TestJourneys "$work/tests" >"$work/others"
         mv "$work/others" "$work/tests"
-        deal 2 4
+        deal 3 4
         finish
         ;;
     rest)
-        packages="$(go list ./... | grep -vE '/sim/(repo/pg|cmd/engine)$')"
+        others="$(go list ./sim/repo/pg ./sim/cmd/engine)"
+        packages="$(go list ./... | grep -vxF "$others")"
         # Both without quotes: an empty RACE is no argument, and each package is one.
         # -vet=off: the job "Go checks" runs all of go vet.
         go test $RACE -vet=off -count=1 -timeout "$limit" $packages
