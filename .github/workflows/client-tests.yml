@@ -40,13 +40,38 @@ jobs:
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+                  # GitHub tests a pull request as a merge commit. With its first
+                  # parent, main, the next step sees what the pull request changes.
+                  fetch-depth: 2
+
+            - name: Can this change reach the client tests?
+              # If not, the steps below are left out, and the job is green at once. The
+              # job itself always runs, because the ruleset of main requires it. A push
+              # to main always runs the tests.
+              id: affected
+              env:
+                  EVENT: ${{ github.event_name }}
+              run: |
+                  client=yes
+                  if [ "$EVENT" = pull_request ]; then
+                      git diff --name-only --no-renames HEAD^1 HEAD >"$RUNNER_TEMP/changed"
+                      # The rule as it is on main, so that no change is judged by a rule of
+                      # its own. That rule says yes to every change of itself.
+                      if git show HEAD^1:.github/scripts/client-affected.sh >"$RUNNER_TEMP/affected.sh"; then
+                          client="$(bash "$RUNNER_TEMP/affected.sh" <"$RUNNER_TEMP/changed")"
+                      fi
+                  fi
+                  echo "client tests: $client"
+                  echo "client=$client" >>"$GITHUB_OUTPUT"
 
             - name: Install runtime dependencies
+              if: steps.affected.outputs.client != 'no'
               # Headless Godot loads a font (the activity marker), so make the
               # fontconfig dependency explicit rather than lean on the runner image.
               run: sudo apt-get update && sudo apt-get install -y libfontconfig1
 
             - name: Cache Godot download
+              if: steps.affected.outputs.client != 'no'
               # Without this the ~50MB release zip is re-fetched from
               # github.com/godotengine on every run, which makes an external
               # download a hard dependency for merging once this job is a
@@ -58,6 +83,7 @@ jobs:
                   key: godot-${{ runner.os }}-4.8-stable
 
             - name: Install Godot 4.8 (headless)
+              if: steps.affected.outputs.client != 'no'
               # Pin the release checksum — a downloaded binary is executed below.
               # The version and the checksum must match godot_version and
               # godot_sha512 in infrastructure/group_vars/all.yml: the
@@ -83,9 +109,11 @@ jobs:
                   godot --version
 
             - name: Import assets
+              if: steps.affected.outputs.client != 'no'
               run: godot --headless --path client --import
 
             - name: Run client tests
+              if: steps.affected.outputs.client != 'no'
               # Every client/tests/*_test.gd is picked up, so a new suite needs no
               # workflow change.
               run: bash .github/scripts/client-tests.sh
