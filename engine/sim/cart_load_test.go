@@ -635,6 +635,16 @@ func TestCartLoad_ToAHouse(t *testing.T) {
 	if got := purses(); got != [3]int{24, 10, 100} {
 		t.Errorf("purses after the sale: %v", got)
 	}
+	// It is the order that the rounds of cart_round_internal_test.go and
+	// town_lays_in_internal_test.go begin with (orderLoad there).
+	orders := openOrders(t, w)
+	if len(orders) != 1 {
+		t.Fatalf("orders %+v", orders)
+	}
+	if o := orders[0]; o.BuyerID != "joseph" || o.SellerID != "jotham" || o.Item != "firewood" || o.Qty != 12 || o.Amount != 16 || o.CartFee != 2 || o.GoodsReadyAt == nil ||
+		!slices.Equal(o.ConsumerIDs, []sim.ActorID{"joseph"}) || !o.ExpiresAt.Equal(at.Add(48*time.Hour)) {
+		t.Errorf("the order is %+v", o)
+	}
 	set(func(w *sim.World) { w.Settings.HomeWoodEnabled = false })
 	for _, tc := range []struct {
 		after time.Duration
