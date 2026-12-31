@@ -1009,7 +1009,7 @@ type Actor struct {
 
 	// Goods is his pack (goods.go), with the wear and the seller of what is in it.
 	// Checkpointed as actor_inventory, one row for each kind.
-	Goods
+	Goods Goods
 
 	// Wearing is the item kinds this actor has on (LLM-800) — a pendant put on
 	// with the Your Pack Wear button. Each kind at most once, and only a kind
@@ -2414,7 +2414,7 @@ type ActorSnapshot struct {
 	// Goods is a copy of the live Actor's pack at snapshot time (goods.go), so that the read
 	// surfaces (perception, httpapi pc/me) need no world-goroutine round trip. InventoryHash
 	// above stays the fast-compare digest.
-	Goods
+	Goods Goods
 
 	// Shelved is what lies on the shelf of his shop while he is out (store.go, LLM-1656).
 	// It is not in Goods. Owned adds the two.

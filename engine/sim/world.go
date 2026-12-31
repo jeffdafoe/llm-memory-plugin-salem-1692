@@ -3364,10 +3364,6 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 	if !degeneracyEnabled {
 		degenStage = DegeneracyNone
 	}
-	var hash uint64
-	for _, q := range a.Goods.Kinds() {
-		hash += uint64(q)
-	}
 	needsCopy := make(map[NeedKey]int, len(a.Needs))
 	for k, v := range a.Needs {
 		needsCopy[k] = v
@@ -3469,7 +3465,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		ScheduleStartMin:           copyIntPtr(a.ScheduleStartMin),
 		ScheduleEndMin:             copyIntPtr(a.ScheduleEndMin),
 		Needs:                      needsCopy,
-		InventoryHash:              hash,
+		InventoryHash:              uint64(a.Goods.Total()),
 		Goods:                      a.Goods.Clone(),
 		Wearing:                    append([]ItemKind(nil), a.Wearing...),
 		FamiliarOf:                 a.FamiliarOf,

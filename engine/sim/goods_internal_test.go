@@ -2,8 +2,13 @@ package sim
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"maps"
 	"math/rand/v2"
+	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -459,6 +464,39 @@ func sameGood(t *testing.T, seed uint64, did []string, whose string, kind ItemKi
 	}
 	if is.Qty != was.Qty || is.ToolLeft != was.ToolLeft || is.GarmentLeft != was.GarmentLeft || !slices.Equal(is.Spares, was.Spares) || is.Bought != was.Bought {
 		t.Fatalf("seed %d: %s of %s is %+v, and was %+v in the old code, after\n%q", seed, kind, whose, is, was, did)
+	}
+}
+
+// TestGoods_OneDoor holds that no file but goods.go names a field of Goods, in the engine or in
+// its tests. Other packages cannot, because the fields are not exported.
+func TestGoods_OneDoor(t *testing.T) {
+	fields := map[string]bool{}
+	for f := range reflect.TypeFor[Goods]().Fields() {
+		fields[f.Name] = true
+	}
+	files, err := filepath.Glob("*.go")
+	if err != nil || len(files) < 100 {
+		t.Fatalf("%d files, %v", len(files), err)
+	}
+	inGoods, fset := 0, token.NewFileSet()
+	for _, path := range files {
+		file, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && fields[id.Name] {
+				if path == "goods.go" {
+					inGoods++
+				} else {
+					t.Errorf("%s: %s is a field of Goods. Use a function of goods.go", fset.Position(id.Pos()), id.Name)
+				}
+			}
+			return true
+		})
+	}
+	if len(fields) == 0 || inGoods < len(fields) {
+		t.Errorf("%d fields, named %d times in goods.go: the test does not see them", len(fields), inGoods)
 	}
 }
 
