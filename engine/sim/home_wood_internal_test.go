@@ -160,14 +160,15 @@ func TestSeedHomeWood(t *testing.T) {
 	if got := woodOf(w, "scott"); got != full {
 		t.Errorf("the Scotts begin with %d, want %d", got, full)
 	}
-	if got := woodOf(w, "ellis"); got != full/2 {
-		t.Errorf("Elizabeth has little coin and begins with %d, want half, %d", got, full/2)
+	missing := full / 2 / aBundle
+	if got := woodOf(w, "ellis"); got != full-missing*aBundle {
+		t.Errorf("Elizabeth has little coin and begins with %d, want about half, %d", got, full-missing*aBundle)
 	}
 	if got := woodOf(w, "colby"); got != full {
 		t.Errorf("the Colbys can do nothing about it and begin with %d, want %d", got, full)
 	}
-	if got, want := w.Environment.TownShare.SetAside, full/2/aBundle; got != want {
-		t.Errorf("%d bundles are set aside, want the half that Elizabeth lacks, %d", got, want)
+	if got := w.Environment.TownShare.SetAside; got != missing {
+		t.Errorf("%d bundles are set aside, want the half that Elizabeth lacks, %d", got, missing)
 	}
 	if w.VillageObjects["inn"].HomeWood != nil || w.VillageObjects[VillageObjectID(hall)].HomeWood != nil {
 		t.Error("a building where nobody lives has wood")
@@ -181,6 +182,14 @@ func TestSeedHomeWood(t *testing.T) {
 	tendHomeWood(w, 0, wolfMoon)
 	if got := woodOf(w, "scott"); got != 0 {
 		t.Errorf("the Scotts were given %d more", got)
+	}
+
+	// No pile to put the other half on: she has all of it.
+	w = woodVillage(t)
+	delete(w.VillageObjects, "pile")
+	tendHomeWood(w, 0, wolfMoon)
+	if got := woodOf(w, "ellis"); got != full || w.Environment.TownShare.SetAside != 0 {
+		t.Errorf("without a town's pile Elizabeth begins with %d, and %d are set aside", got, w.Environment.TownShare.SetAside)
 	}
 
 	// Off: nothing is given out.
@@ -265,6 +274,16 @@ func TestAdjustCold_AHomeWithoutFire(t *testing.T) {
 	minutes(w, 60)
 	if a.SleptCold || a.Needs[ColdNeedKey] != 0 {
 		t.Errorf("an hour into the day: cold %d, slept cold %v", a.Needs[ColdNeedKey], a.SleptCold)
+	}
+
+	// A long step and a sharp setting stop there too, and leave nothing over.
+	w, a = night(0, red-2)
+	w.Settings.ColdHomePerMinuteX100, a.ColdCarryX100 = 250, 90
+	mustRun(t, w, AdjustCold(30))
+	now := time.Now().UTC()
+	_, wakes := actorActionableRedNeed(w, a, now, localMinuteOfDay(w, now))
+	if got := a.Needs[ColdNeedKey]; got != red-1 || a.ColdCarryX100 != 0 || wakes {
+		t.Errorf("with a sharp setting: cold %d, %d over, wakes her %v; want %d, nothing and no", got, a.ColdCarryX100, wakes, red-1)
 	}
 
 	// In from the frost, red: it eases, and no further than that.

@@ -203,7 +203,9 @@ func tendHomeWood(w *World, elapsedMinutes int, now time.Time) {
 		}
 		tellHomeFire(w, home, rules, now)
 	}
-	countTownPile(w, now)
+	if rules.On {
+		countTownPile(w, now)
+	}
 }
 
 // villagerHomes lists the buildings where villagers live, but for those over a hearth, by id.
@@ -220,17 +222,18 @@ func villagerHomes(w *World) []StructureID {
 }
 
 // seedHomeWood gives a house its first wood: what it would have by now. A poor one has laid
-// in half of that, and the other half lies on the town's pile, where it can be had. A house in
+// in half of that, and the other half lies on the town's pile, where it can be had; without
+// such a pile it has all of it. A house in
 // which nobody has turns of their own can neither buy nor ask, so it is not counted as poor.
 func seedHomeWood(w *World, home *VillageObject, rules HomeWoodRules, now time.Time) {
 	month, day := VillageMonthDay(w, now)
 	wood := homeWoodByNow(&w.Settings, month, day)
 	h := HouseOf(w.VillageObjects, StructureID(home.ID), w.household())
 	if h.Thinks && h.Coins < rules.SharePurse {
-		missing := wood / 2
-		wood -= missing
-		if townPile(w) != nil {
-			w.Environment.TownShare.SetAside += missing / rules.Bundle
+		if townPile(w) != nil { // in whole bundles, so that none of it is lost
+			missing := wood / 2 / rules.Bundle
+			wood -= missing * rules.Bundle
+			w.Environment.TownShare.SetAside += missing
 		}
 	}
 	home.HomeWood = &wood

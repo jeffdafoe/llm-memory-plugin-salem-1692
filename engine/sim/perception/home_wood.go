@@ -89,8 +89,10 @@ func buildHomeWood(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot
 		v.WeeksOfWood, v.WeeksOfWinter = (wood+week/2)/week, (rules.DaysToSpring+3)/7
 	}
 	if canGo {
-		all, _ := findItemVendors(snap, actorID, a, sim.FirewoodItemKind)
-		v.Sellers, v.ShutSellers = openSellers(snap, a, all)
+		if laysWoodAtHome(a) {
+			all, _ := findItemVendors(snap, actorID, a, sim.FirewoodItemKind)
+			v.Sellers, v.ShutSellers = openSellers(snap, a, all)
+		}
 		if pile := townPileOf(snap); pile != nil && v.Worry >= WoodWeek {
 			v.PileID, v.Right = pile.ID, sim.ShareOf(snap.Environment.TownShare, rules, home, house, snap.PublishedAt)
 		}
@@ -113,17 +115,24 @@ func onShiftNow(snap *sim.Snapshot, a *sim.ActorSnapshot, minute int) bool {
 	return minute >= start || minute < end
 }
 
-// buysForTheHouse reports whether the subject has the most coin of those in the house who
-// have turns of their own; the lower id when two have as much. So a house buys once.
+// laysWoodAtHome reports whether firewood that somebody carries home goes on the pile there
+// (sim.layPackWood): not that of somebody who keeps it for a trade or a furnace.
+func laysWoodAtHome(a *sim.ActorSnapshot) bool { return !a.RestockPolicy.Manages(sim.FirewoodItemKind) }
+
+// buysForTheHouse reports whether the subject is the one of the house who buys its wood and
+// knows how much there is: of those who have turns of their own the one with the most coin,
+// first among those whose firewood goes on the pile; the lower id when two have as much. So a
+// house buys once.
 func buysForTheHouse(snap *sim.Snapshot, actorID sim.ActorID, home sim.StructureID) bool {
 	var best sim.ActorID
-	most := -1
+	most, lays := -1, false
 	for id, m := range snap.Actors {
 		if m == nil || m.HomeStructureID != home || m.Kind != sim.KindNPCStateful && m.Kind != sim.KindNPCShared {
 			continue
 		}
-		if m.Coins > most || m.Coins == most && id < best {
-			best, most = id, m.Coins
+		l := laysWoodAtHome(m)
+		if best == "" || l && !lays || l == lays && (m.Coins > most || m.Coins == most && id < best) {
+			best, most, lays = id, m.Coins, l
 		}
 	}
 	return best == actorID

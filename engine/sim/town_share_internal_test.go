@@ -148,6 +148,21 @@ func TestTakeTownWood_Refusals(t *testing.T) {
 	}
 }
 
+// With the rule switched off again nothing of it goes on, and nothing of it is lost.
+func TestTownShare_SwitchedOff(t *testing.T) {
+	w := woodVillage(t)
+	w.Settings.HomeWoodEnabled, w.Environment.TownWood = false, 0
+	w.Environment.TownShare = TownShare{SetAside: 20, Missing: 10}
+	tendHomeWood(w, 1, time.Date(2027, 1, 13, 17, 0, 0, 0, time.UTC))
+	refreshObjectStockState(w, w.VillageObjects["pile"])
+	if got := notices(w); got != "" || w.Environment.TownShare.SetAside != 20 || w.Environment.TownShare.Missing != 10 {
+		t.Errorf("the constable reads %q; the share is %+v", got, w.Environment.TownShare)
+	}
+	if got := w.VillageObjects["pile"].CurrentState; got != "empty" {
+		t.Errorf("the town's pile looks %q", got)
+	}
+}
+
 // He finds what is missing late in the day, in the Meeting House, once, and not who took it.
 func TestCountTownPile(t *testing.T) {
 	w := woodVillage(t)

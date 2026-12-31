@@ -112,5 +112,10 @@ func TestHomeWoodMigration_Integration(t *testing.T) {
 	if got := piles(); strings.Contains(got, "Fox") || !strings.Contains(got, "Ellis") {
 		t.Errorf("with the Foxes' ground taken: %s", got)
 	}
+	// Something solid before the town's pile: it has its name, and no place of its own.
+	execAll(t, f, down, `INSERT INTO village_object (id, x, y, asset_id, display_name, snapshot_gen, placed_by) VALUES ('019d0000-0000-7000-8000-000000001584', 720, -1296, '`+basket+`', '', 7, 'home')`, up)
+	if n := buryingCount(t, f, `SELECT count(*) FROM village_object WHERE id = '`+town+`' AND display_name = 'Town Woodpile' AND loiter_offset_x IS NULL AND loiter_offset_y IS NULL`); n != 1 {
+		t.Error("the town's pile sends people to where something stands")
+	}
 	execAll(t, f, down, readMigrationsFile(t, "LLM-1581-home-wood_down.sql"), readMigrationsFile(t, "LLM-1581-home-wood_up.sql"))
 }

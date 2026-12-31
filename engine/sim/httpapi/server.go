@@ -1058,7 +1058,9 @@ func objectsFromSnapshot(s *sim.Snapshot, assets map[sim.AssetID]*sim.Asset) []O
 		if sim.IsHearth(o) {
 			dto.HearthLitUntil = lanternLitUntilWire(o.HearthLitUntil, s.PublishedAt)
 		}
-		dto.HomeFireOut = o.HomeFireOut
+		// Worked out from this snapshot, as the prompt does it, and not read from the world's
+		// own note of what it last told the clients (tendHomeWood), which a start has not made yet.
+		dto.HomeFireOut = o.HomeWood != nil && sim.HomeFireOut(s.VillageObjects, sim.StructureID(id), s.HomeWood, s.Household())
 		// Refresh policies for the editor panel (no standalone GET in v2).
 		// refreshRowsToWire returns a non-nil empty slice for no refreshes,
 		// which `omitempty` then drops from the wire.

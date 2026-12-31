@@ -228,7 +228,7 @@ func coldHomeRate(w *World, a *Actor, now time.Time) (rate int, holds bool) {
 		!HomeFireOut(w.VillageObjects, a.InsideStructureID, homeWoodRules(w, now), w.household()) {
 		return 0, false
 	}
-	switch most := w.Settings.NeedThresholds.Get(ColdNeedKey) - 1; {
+	switch most := coldHomeMost(w); {
 	case a.Needs[ColdNeedKey] < most:
 		return setting, true
 	case a.Needs[ColdNeedKey] == most:
@@ -236,6 +236,9 @@ func coldHomeRate(w *World, a *Actor, now time.Time) (rate int, holds bool) {
 	}
 	return 0, false // colder than that: it eases as under any roof
 }
+
+// coldHomeMost is the most that the cold of a home without fire comes to: one short of red.
+func coldHomeMost(w *World) int { return w.Settings.NeedThresholds.Get(ColdNeedKey) - 1 }
 
 // coldEligible mirrors the needs-tick eligibility filter: agent-backed or
 // login-backed actors feel the weather; decoratives are scenery. Same question
@@ -266,6 +269,7 @@ func AdjustCold(elapsedMinutes int) Command {
 					continue
 				}
 				rate := coldRatePerMinuteX100(w, a, now)
+				_, homeCold := coldHomeRate(w, a, now)
 				// LLM-1364: a player with no live client does not get colder, by the
 				// same presence test as the hourly needs (LLM-450). Only the rise is
 				// held: a chill may still fade while they are away. With a rate of 0
@@ -293,7 +297,13 @@ func AdjustCold(elapsedMinutes int) Command {
 						a.ColdCarryX100 += rate * elapsedMinutes
 						if units := a.ColdCarryX100 / 100; units != 0 {
 							a.ColdCarryX100 -= units * 100
-							a.Needs[ColdNeedKey] = ClampNeed(current + units)
+							next := ClampNeed(current + units)
+							// The cold of a home without fire stops short of red, whatever its
+							// setting and however long the step; what is over is dropped.
+							if most := coldHomeMost(w); homeCold && rate > 0 && next > most {
+								next, a.ColdCarryX100 = max(current, most), 0
+							}
+							a.Needs[ColdNeedKey] = next
 						}
 						touched++
 					} else {
@@ -301,7 +311,7 @@ func AdjustCold(elapsedMinutes int) Command {
 					}
 				}
 
-				if _, home := coldHomeRate(w, a, now); home && actorAsleepAt(a, now) && coldTier(w, a) != NeedSilent {
+				if homeCold && actorAsleepAt(a, now) && coldTier(w, a) != NeedSilent {
 					a.SleptCold = true
 				} else if coldTier(w, a) == NeedSilent {
 					a.SleptCold = false

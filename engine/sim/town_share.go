@@ -168,6 +168,7 @@ func takeTownWood(w *World, actorID ActorID, now time.Time) (TakenWood, error) {
 		town.Loads = make(map[StructureID]time.Time)
 	}
 	town.Loads[a.HomeStructureID] = now
+	tellHomeFire(w, home, rules, now) // it can burn again at once
 	recordTakenWood(w, a, taken, now)
 	if !taken.ByRight {
 		wrongTaking(w, pile, a, taken.Bundles, now)

@@ -132,6 +132,28 @@ func TestHomeWood_WhenItIsSaid(t *testing.T) {
 	}
 }
 
+// Who buys is one whose firewood goes on the pile, also with less coin. In a house where that
+// is nobody the one with the most coin knows the count, and is not told that it would.
+func TestHomeWood_WhoBuys(t *testing.T) {
+	furnace := &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "firewood", Source: sim.RestockSourceBuy, Max: 12}}}
+	reads := func(who sim.ActorID, change func(*sim.Snapshot, *sim.ActorSnapshot)) (counts, buys bool) {
+		snap, id, warrants := scottsWithWood(who, 10*60, 30, change)
+		text := combinedPrompt(Render(Build(snap, id, warrants), DefaultRenderConfig()))
+		return strings.Contains(text, "You have counted the bundles"), strings.Contains(text, "carry home goes on the pile")
+	}
+	hisFurnace := func(s *sim.Snapshot, _ *sim.ActorSnapshot) { s.Actors["joseph"].RestockPolicy = furnace }
+	if counts, buys := reads("joseph", hisFurnace); counts || buys {
+		t.Errorf("he keeps wood for his furnace, and she does not: he counts %v, buys %v", counts, buys)
+	}
+	if counts, buys := reads("constance", hisFurnace); !counts || !buys {
+		t.Errorf("then it is she: she counts %v, buys %v", counts, buys)
+	}
+	alone := func(s *sim.Snapshot, a *sim.ActorSnapshot) { hisFurnace(s, a); delete(s.Actors, "constance") }
+	if counts, buys := reads("joseph", alone); !counts || buys {
+		t.Errorf("alone he counts %v, and is told to buy for the pile %v", counts, buys)
+	}
+}
+
 // The scene and the command agree on when wood can be taken.
 func TestTownPile_WhenItIsOffered(t *testing.T) {
 	for _, tc := range []struct {

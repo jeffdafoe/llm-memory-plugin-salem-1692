@@ -230,7 +230,7 @@ func umbilicalObjectsFromSnapshot(snap *sim.Snapshot, filter objectsFilter) Umbi
 			DamagedAt:       ptrTimeIfSet(o.DamagedAt),
 			UseSinceRepair:  o.UseSinceRepair,
 			HearthLitUntil:  ptrTimeIfSet(o.HearthLitUntil),
-			HomeFireOut:     o.HomeFireOut,
+			HomeFireOut:     o.HomeWood != nil && sim.HomeFireOut(snap.VillageObjects, sim.StructureID(id), snap.HomeWood, snap.Household()),
 		}
 		if o.HomeWood != nil {
 			minutes := *o.HomeWood / 100

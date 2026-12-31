@@ -88,6 +88,7 @@ func meterHomeFires(w *World, elapsedMinutes int, now time.Time) {
 		m.homes[home] = &homeFireCount{ID: home, Name: structureLabel(w, home)}
 	}
 	for id, count := range m.homes {
+		// The zero rules: how long a fire is wanted, also where there is no wood for it.
 		if !HomeFireBurns(w.VillageObjects, id, HomeWoodRules{}, w.household()) {
 			continue
 		}
