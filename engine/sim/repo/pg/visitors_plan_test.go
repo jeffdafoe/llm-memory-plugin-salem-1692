@@ -22,7 +22,7 @@ func TestVisitorPlanRoundTrip(t *testing.T) {
 	created := time.Now().UTC().Add(-time.Hour)
 	a := &sim.Actor{
 		ID:    "vstr-00001234",
-		Goods: sim.GoodsOf(map[sim.ItemKind]int{"cheese": 3, "ale": 2}).WithGarmentWear(map[sim.ItemKind]int{"coat": 240}).WithSpares(map[sim.ItemKind][]int{"skillet": {3}}),
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"cheese": 3, "ale": 2, "coat": 1, "skillet": 1}).WithGarmentWear(map[sim.ItemKind]int{"coat": 240}).WithSpares(map[sim.ItemKind][]int{"skillet": {3}}),
 		Coins: 42,
 		// LLM-1192: a restart does not make worn goods new.
 		RoomAccess: map[sim.RoomAccessKey]*sim.RoomAccess{

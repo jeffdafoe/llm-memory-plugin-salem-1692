@@ -15,7 +15,7 @@ import (
 )
 
 // goods_internal_test.go — LLM-1681. The rules of goods.go, held against the code that they were
-// taken from. LLM-1682 puts something else behind the functions and runs the same test.
+// taken from.
 
 // oldPack is the pack as it was before LLM-1681, letter by letter: the maps of an Actor and the
 // functions that wrote into them. It is the reference and is not to be improved.
@@ -286,7 +286,8 @@ const (
 
 // TestGoods_RandomDealsAsBefore does the same random things with three people's packs and a
 // shelf, in the old code and through the functions, and compares all that is known of each good
-// after each one.
+// after each one. Now and then the engine saves and starts again, and no deal changes a copy that
+// was made before it.
 func TestGoods_RandomDealsAsBefore(t *testing.T) {
 	people := []string{"Hannah Boggs", "Josiah Thorne", "Ezekiel Crane"}
 	kinds := []ItemKind{testNail, testSkillet, testCoat}
@@ -314,6 +315,16 @@ func TestGoods_RandomDealsAsBefore(t *testing.T) {
 				step = fmt.Sprintf("%s: ", people[who]) + fmt.Sprintf(format, args...)
 			}
 			ok := true // what the function says
+			if r.IntN(20) == 0 {
+				for i := range is {
+					is[i] = savedAndLoaded(is[i])
+				}
+				isShelf = savedAndLoaded(isShelf)
+			}
+			copies, looked := append(is[:], isShelf), ""
+			if r.IntN(10) == 0 {
+				looked = whatTheyHave(copies)
+			}
 			switch r.IntN(12) {
 			case 0, 1:
 				say("makes %d %s", n, kind)
@@ -426,6 +437,9 @@ func TestGoods_RandomDealsAsBefore(t *testing.T) {
 					}
 				}
 			}
+			if looked != "" && whatTheyHave(copies) != looked {
+				t.Fatalf("seed %d: %s changes a copy: %s, and it was %s", seed, step, whatTheyHave(copies), looked)
+			}
 			did = append(did, step)
 			if len(did) > 12 {
 				did = did[1:]
@@ -450,6 +464,22 @@ func TestGoods_RandomDealsAsBefore(t *testing.T) {
 			}
 		}
 	}
+}
+
+// savedAndLoaded is a pack after a restart.
+func savedAndLoaded(g Goods) Goods {
+	var loaded Goods
+	for kind, row := range g.Rows() {
+		loaded.Restore(kind, row)
+	}
+	return loaded
+}
+
+func whatTheyHave(packs []Goods) (all string) {
+	for _, g := range packs {
+		all += fmt.Sprint(g.Rows())
+	}
+	return all
 }
 
 // sameGood compares all that is known of a good, and holds what must be true of it in any case.
@@ -576,8 +606,7 @@ func TestGoods_AllOrNothing(t *testing.T) {
 	}
 }
 
-// A copy shares nothing with the pack, also not the lists of worn spares, which are cut and
-// filled in place.
+// No change of a pack reaches a copy of it.
 func TestGoods_CloneSharesNothing(t *testing.T) {
 	g := aWornPack()
 	cp := g.Clone()
@@ -609,7 +638,8 @@ func TestGoods_ALotSharesNothing(t *testing.T) {
 	}
 }
 
-// The kinds come in one order, and a loop may use up what it finds.
+// The kinds come in one order. A loop may use up what it finds, and sees the pack as it was when
+// the loop began.
 func TestGoods_Kinds(t *testing.T) {
 	g := GoodsOf(map[ItemKind]int{"wheat": 1, "ale": 2, "bread": 3, "none": 0})
 	var got []ItemKind
@@ -618,7 +648,7 @@ func TestGoods_Kinds(t *testing.T) {
 		g.Spend(kind, n)
 		g.Spend("bread", 3)
 	}
-	if want := []ItemKind{"ale", "wheat"}; !slices.Equal(got, want) || g.Len() != 0 {
+	if want := []ItemKind{"ale", "bread", "wheat"}; !slices.Equal(got, want) || g.Len() != 0 {
 		t.Errorf("the loop saw %v, want %v; left are %v", got, want, g.Counts())
 	}
 }
@@ -634,5 +664,13 @@ func TestGoods_With(t *testing.T) {
 	all = g.With(GoodsOf(map[ItemKind]int{testCoat: 2, "ale": 3}))
 	if want := map[ItemKind]int{testCoat: 7, testNail: 4, "ale": 3}; !maps.Equal(all.Counts(), want) || g.Count(testCoat) != 5 {
 		t.Errorf("he owns %v, want %v; his pack has %d coats", all.Counts(), want, g.Count(testCoat))
+	}
+}
+
+// Wear below zero comes from nowhere in the engine. It counts as none, and costs nobody his coat.
+func TestGoods_WearBelowZeroIsNone(t *testing.T) {
+	g := GoodsOf(map[ItemKind]int{testCoat: 1}).WithGarmentWear(map[ItemKind]int{testCoat: -5})
+	if left, spent := g.WearGarment(testCoat, 10, 1); left != 9 || spent != 0 || g.Count(testCoat) != 1 {
+		t.Errorf("%d left, %d gone, he has %d", left, spent, g.Count(testCoat))
 	}
 }
