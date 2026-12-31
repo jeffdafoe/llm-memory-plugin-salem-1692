@@ -71,6 +71,10 @@ const (
 	// drinker walking up to the crank, hauling the bucket up and then drinking
 	// (world.gd, WellBucket.HAUL); a shorter window ends before the drinking.
 	WellDrinkDuration = 7 * time.Second
+	// WellMoreDuration is each further drink of the same visit (LLM-1694): two
+	// rounds of the client's kneel, a scoop each. They are at the bucket already,
+	// so there is no walk and no haul in it.
+	WellMoreDuration = 3800 * time.Millisecond
 )
 
 // refreshDuration is how long eating or drinking at obj takes.
@@ -114,6 +118,10 @@ type SourceActivity struct {
 	// right way. Empty Beat for every other kind.
 	Beat   string
 	Target WorldPos
+	// Repeat marks a refresh that goes on from the one before it, without a new
+	// arrival: a bush's next bite, a well's next drink. A visit to a well is one
+	// use of it however long the drinker stays (LLM-1694).
+	Repeat bool
 	// OrderID marks the wright's paid job (LLM-1092): the service order this
 	// window works on. Zero for every other window. The completion lands the job
 	// against this order (landWrightJob), and the checkpoint saves a window that
@@ -221,7 +229,7 @@ func (SourceActivityStarted) isSimEvent() {}
 // events. Item/Qty are the harvest yield (the forage-to-sell closing signal);
 // Attribute is the primary need a refresh eased (drives the eat/drink verb);
 // SourceName is the resolved object display name. Continues marks a non-terminal
-// auto-repeat bite (LLM-55): a finite refresh re-arms a fresh window after the
+// auto-repeat bite or drink (LLM-55, LLM-1694): it re-arms a fresh window after the
 // emit, so only the terminal (Continues=false) completion mints a perception
 // warrant — the repeat bites would otherwise stamp a redundant beat per bite
 // while the actor is still shelved mid-meal.
@@ -730,6 +738,9 @@ func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *
 			}
 		}
 		res := applyObjectRefreshEffect(w, actorID, objID, obj, now)
+		if len(res.Hits) > 0 && !act.Repeat {
+			accrueDamageUse(obj, 1)
+		}
 		// Compute the repeat decision BEFORE emitting so the completion event
 		// can flag a non-terminal bite (Continues): the perception subscriber
 		// only narrates the terminal completion, not each auto-repeat bite the
@@ -741,16 +752,19 @@ func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *
 		// behalf. An NPC HAS those tools, so it eats one bite and decides for
 		// itself whether to gather more — it is never auto-re-armed. Its
 		// completion beat (rendered from this event) surfaces the remaining stock
-		// so that choice is informed.
-		willRepeat := actor.Kind == KindPC && shouldRepeatRefresh(actor, obj)
+		// so that choice is informed. A well is for everybody (LLM-1694): there is
+		// no choice in it, they drink until the thirst is gone.
+		moreWater := len(res.Hits) > 0 && shouldDrinkOn(actor, obj)
+		willRepeat := moreWater || (actor.Kind == KindPC && shouldRepeatRefresh(actor, obj))
 		var refreshAttr NeedKey
 		if len(res.Hits) > 0 {
 			refreshAttr = res.Hits[0].Attribute
 		}
 		// LLM-843: the foul-well omen is a taste, nothing more — the drink above
-		// already eased the thirst, and water stays the free relief.
+		// already eased the thirst, and water stays the free relief. It waits for the
+		// last drink of the visit, whose completion is the one that is told.
 		var omen OmenKind
-		if obj.HasTag(TagWell) && takeArmedOmen(w, OmenFoulWell, actorID, now) {
+		if !willRepeat && obj.HasTag(TagWell) && takeArmedOmen(w, OmenFoulWell, actorID, now) {
 			omen = OmenFoulWell
 		}
 		w.emit(&SourceActivityCompleted{
@@ -770,16 +784,20 @@ func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *
 		// still in need and stock remains, so a bush is eaten berry-by-berry
 		// until full or picked clean — at which point applyObjectRefreshEffect
 		// above has already flipped it to its bare state. Re-arm a fresh window;
-		// the next completion sweep lands the next bite. Deliberately finite-only:
-		// an INFINITE source (the well) is never re-armed, so it keeps its
-		// arrival + dwell-drip behavior untouched (continuous drinking there is
-		// the dwell tick's job, not this loop).
+		// the next completion sweep lands the next bite. A well's drinker goes on
+		// the same way until the thirst is gone (LLM-1694). The client hears no end
+		// between two of them (translate.go), so the drinker stays at the bucket.
 		if willRepeat {
+			length := RefreshActivityDuration
+			if moreWater {
+				length = WellMoreDuration
+			}
 			actor.SourceActivity = &SourceActivity{
 				Kind:      SourceActivityRefresh,
 				ObjectID:  objID,
 				StartedAt: now,
-				Until:     now.Add(RefreshActivityDuration),
+				Until:     now.Add(length),
+				Repeat:    true,
 			}
 			w.emit(&SourceActivityStarted{
 				ActorID:  actorID,
@@ -997,8 +1015,8 @@ func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *
 // continue: the source carries a FINITE, need-bearing, in-stock row whose need
 // the actor still feels. This is the "keep eating until full or empty" loop
 // (LLM-55) — a bush is eaten berry-by-berry while the eater stays put. Finite by
-// design: an infinite source (a well) is never re-armed here, so it keeps its
-// arrival + dwell behavior; continuous drinking there is the dwell tick's job.
+// design: an infinite rest spot keeps its arrival + dwell behavior, and a well has
+// shouldDrinkOn.
 func shouldRepeatRefresh(actor *Actor, obj *VillageObject) bool {
 	if actor == nil || obj == nil {
 		return false
@@ -1012,8 +1030,7 @@ func shouldRepeatRefresh(actor *Actor, obj *VillageObject) bool {
 		}
 		// >= 0 skips need-increasing rows AND yield-only (Amount == 0); the
 		// schema forbids Amount > 0, but the predicate states the contract
-		// (need-bearing = Amount < 0) outright. Infinite rows (a well) never
-		// auto-repeat — continuous drinking there is the dwell tick's job.
+		// (need-bearing = Amount < 0) outright.
 		if r.Amount >= 0 || !r.IsFinite() {
 			continue
 		}
@@ -1028,6 +1045,15 @@ func shouldRepeatRefresh(actor *Actor, obj *VillageObject) bool {
 		}
 	}
 	return false
+}
+
+// shouldDrinkOn reports whether somebody who just drank at a well takes another
+// drink (LLM-1694): the well still gives (objectHasInStockBurstRowFor, false at a
+// broken one), and they are still thirsty. Every drink eases the thirst, so it ends
+// by itself; a walk ends it sooner (commands_move.go). Another need that the place
+// eases does not keep them there.
+func shouldDrinkOn(actor *Actor, obj *VillageObject) bool {
+	return actor != nil && obj.IsWell() && actor.Needs["thirst"] > 0 && objectHasInStockBurstRowFor(obj, "thirst")
 }
 
 // completeDueSourceActivities lands every activity whose Until has passed as of

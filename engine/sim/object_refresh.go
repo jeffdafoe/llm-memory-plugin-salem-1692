@@ -454,7 +454,11 @@ func ApplyObjectRefreshAtArrival(actorID ActorID) Command {
 			if obj.OwnedByOther(actorID) {
 				return ArrivalRefreshResult{}, nil
 			}
-			return applyObjectRefreshEffect(w, actorID, objID, obj, time.Now().UTC()), nil
+			res := applyObjectRefreshEffect(w, actorID, objID, obj, time.Now().UTC())
+			if len(res.Hits) > 0 {
+				accrueDamageUse(obj, 1)
+			}
+			return res, nil
 		},
 	}
 }
@@ -570,12 +574,7 @@ func applyObjectRefreshRows(w *World, actorID ActorID, objID VillageObjectID, ob
 				DwellDelta:         *r.DwellDelta,
 				DwellPeriodMinutes: *r.DwellPeriodMinutes,
 			}
-			w.emit(&SourceDwellStarted{ActorID: actorID, ObjectID: objID, Attribute: r.Attribute, At: now})
 		}
-	}
-	// A drink that landed is one unit toward the well's damage hazard (LLM-654).
-	if len(hits) > 0 {
-		accrueDamageUse(obj, 1)
 	}
 	// Eating in place may have drained a finite bush — recompute its
 	// berries/bare visual so a picked-clean bush goes bare.

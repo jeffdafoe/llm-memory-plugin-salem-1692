@@ -38,6 +38,8 @@ const THROW_HEIGHT := 14.0
 const STARS := ["", "two", "three"]
 const SHAKE_TIME := 0.6
 const ACORN_TIME := 0.8
+## Cells a second at which the feet of the dog do not slide (field.py, dog_run).
+const DOG_STEPS := 6.0
 
 ## One animal of a group thinks of corn, once it has been here for a bit (Jeff, 2026-12-29).
 const THINKS_AFTER := 1.3
@@ -94,6 +96,8 @@ class Flight:
 ## The watch has ended. Sent when the stage is done with that frame, so that whoever hears
 ## it may open the next one at once.
 signal over(won: bool)
+## Moses has paid for a wave.
+signal paid(acorns: int)
 
 var watch: Watch = null
 var season := "summer"
@@ -207,6 +211,8 @@ func _on_event(e: Dictionary) -> void:
             var p: Watch.Piece = watch.piece_at(watch.cell_at(e["pos"]))
             if p != null:
                 _boys[p.id] = {"at": clock, "facing": Art.facing(e["to"] - p.pos)}
+        "pay":
+            paid.emit(e["acorns"])
         "home":
             _acorns.append({"pos": e["pos"], "since": clock})
         "ate":
@@ -256,7 +262,8 @@ func _move_on(delta: float) -> void:
             var key := "r%d/%d" % [p.id, i]
             here[key] = true
             var actor := _actor(key, r.pos)
-            actor.seconds += stepping
+            # The dog's steps are drawn for its DOG_STEPS, and an improved dog is faster.
+            actor.seconds += stepping * (watch.stats(p)["speed"] / DOG_STEPS if p.kind == "dog" else 1.0)
             _turn(actor, r.pos - actor.was)
             actor.was = r.pos
     for key in _actors.keys():
@@ -575,7 +582,7 @@ func _add_runners(out: Array[Picture]) -> void:
             var foot := _ground(r.pos)
             var look: Art.Look = null
             if p.kind == "duck" and r.run == Watch.Run.SIT:
-                look = Art.look("duck", "sit", "east", Watch.SIT_TIME - r.left, false)
+                look = Art.look("duck", "sit", "west" if r.to_west else "east", Watch.SIT_TIME - r.left, false)
             elif p.kind == "duck" and r.run == Watch.Run.BACK:
                 look = Art.look("duck", "back", actor.facing, actor.seconds)
             else:

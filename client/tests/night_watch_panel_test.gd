@@ -570,9 +570,9 @@ func _test_refused() -> void:
         _tap(_at(23, 5))
         _check("beside the field, where the corn is", w.pieces.size(), 0)
         _take("duck")
-        w.acorns = 29
+        w.acorns = 24
         _tap(_at(5, 5))
-        _check("too dear", _panel.say_label.text, "Not enough acorns: a duck costs 30.")
+        _check("too dear", _panel.say_label.text, "Not enough acorns: a duck costs 25.")
         w.acorns = 500
         _take("fence")
         _press(_at(7, 1), true)
@@ -593,12 +593,12 @@ func _test_too_dear() -> void:
     for touch in [false, true]:
         await _start(Vector2i(1280, 720), touch)
         var w: Watch = _panel.watch()
-        w.acorns = 29
+        w.acorns = 24
         _panel._process(0.0)
         _check("only the duck is too dear", _panel.cards.keys().filter(func(k: String) -> bool: return _panel.cards[k].disabled), ["duck"])
         _tap_on(_panel.cards["duck"])
         _check("it cannot be taken", _panel.chosen, "fence")
-        w.acorns = 30
+        w.acorns = 25
         _panel._process(0.0)
         _tap_on(_panel.cards["duck"])
         _check("with the last acorn it can", _panel.chosen, "duck")
@@ -609,8 +609,8 @@ func _test_too_dear() -> void:
         _press(_at(12, 5), true)
         _check("nothing is shown in red", _panel._aiming(), false)
         _press(_at(12, 5), false)
-        _check("the tap says why", [w.pieces.size(), _panel.say_label.text], [1, "Not enough acorns: a duck costs 30."])
-        w.acorns = 30
+        _check("the tap says why", [w.pieces.size(), _panel.say_label.text], [1, "Not enough acorns: a duck costs 25."])
+        w.acorns = 25
         _panel._process(0.0)
         _check("still chosen when there are acorns", [_panel.chosen, _panel.cards["duck"].disabled], ["duck", false])
         _tap(_at(12, 5))
@@ -622,17 +622,17 @@ func _test_too_dear() -> void:
 func _test_acorns_come_and_go_under_a_resting_mouse() -> void:
     await _start()
     var w: Watch = _panel.watch()
-    w.acorns = 30
+    w.acorns = 25
     _panel._process(0.0)
     _take("duck")
-    w.acorns = 29
+    w.acorns = 24
     _move(_at(12, 5), false)
     _run(1.0)
     await _settle()
     _check("too dear, so nothing is shown", _panel._aiming(), false)
     var drawn := [0]
     _panel.aim.draw.connect(func() -> void: drawn[0] += 1)
-    w.acorns = 30
+    w.acorns = 25
     _run(0.4)
     await _settle()
     _check("paid for, it is drawn again", [_panel._aiming(), _panel.aim_why, drawn[0] > 0], [true, Why.OK, true])
@@ -743,7 +743,7 @@ func _test_a_piece_that_stands() -> void:
         _check("what he is", _panel.popup_label.text, "Boy with a sling, first level")
         _check("better, and what he brings", [_panel.better_button.text, _panel.sell_button.text], ["Better: 20", "Sell: 7"])
         _tap_on(_panel.better_button)
-        _check("he is better", [boy.level, w.acorns, _panel.popup_label.text], [1, 50, "Boy with a sling, second level"])
+        _check("he is better", [boy.level, w.acorns, _panel.popup_label.text], [1, Watch.START_ACORNS - 30, "Boy with a sling, second level"])
         w.acorns = 44
         _tick()
         _check("too dear to press", [_panel.better_button.text, _panel.better_button.disabled], ["Better: 45", true])
