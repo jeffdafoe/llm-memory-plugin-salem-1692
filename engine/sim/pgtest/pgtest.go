@@ -23,6 +23,9 @@ var (
 	server   *embeddedpostgres.EmbeddedPostgres
 	startErr error
 	count    atomic.Int64
+
+	filledMu sync.Mutex
+	filled   = map[string]bool{}
 )
 
 // Run runs the tests, and stops the server if one of them started it.
@@ -36,6 +39,39 @@ func Run(m *testing.M) int {
 
 // Database returns the address of a new, empty database. It skips the test in -short mode.
 func Database(t testing.TB) string {
+	t.Helper()
+	start(t)
+	return newDatabase(t, "")
+}
+
+// Copy returns the address of a new database that is a copy of the one called name. The first
+// test that asks for that name makes it with fill, and it stays until the server stops. So the
+// tests of a package share the work of a slow fill, and none sees what another one writes. Like
+// Database, it skips the test in -short mode.
+func Copy(t testing.TB, name string, fill func(dsn string)) string {
+	t.Helper()
+	start(t)
+	makeOnce(t, name, fill)
+	return newDatabase(t, " TEMPLATE "+name)
+}
+
+// makeOnce makes the database that Copy copies. A sync.Once would count a fill that failed as
+// done, and all later tests would get half a database. With this lock, the next test tries again.
+func makeOnce(t testing.TB, name string, fill func(dsn string)) {
+	t.Helper()
+	filledMu.Lock()
+	defer filledMu.Unlock() // also when fill ends the test with t.Fatal
+	if filled[name] {
+		return
+	}
+	Exec(t, server.ConnectionURL(), "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
+	Exec(t, server.ConnectionURL(), "CREATE DATABASE "+name)
+	fill(Address(t, name))
+	filled[name] = true
+}
+
+// start starts the server for the first test that needs it.
+func start(t testing.TB) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("needs PostgreSQL")
@@ -53,8 +89,13 @@ func Database(t testing.TB) string {
 	if startErr != nil {
 		t.Fatalf("start PostgreSQL: %v", startErr)
 	}
+}
+
+// newDatabase makes a database for one test. from is empty, or a TEMPLATE clause.
+func newDatabase(t testing.TB, from string) string {
+	t.Helper()
 	name := fmt.Sprintf("test_%d", count.Add(1))
-	Exec(t, server.ConnectionURL(), "CREATE DATABASE "+name)
+	Exec(t, server.ConnectionURL(), "CREATE DATABASE "+name+from)
 	t.Cleanup(func() { Exec(t, server.ConnectionURL(), "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)") })
 	return Address(t, name)
 }
