@@ -143,10 +143,11 @@ func (w *World) playersLookRound() {
 		a.lookout = now
 		a.Seen = a.Seen.lookedFrom(a.Pos, sight, land)
 	}
-	// Who is away sees nothing here, but his record goes along with the land.
+	// Who is away sees nothing here, but his record goes along with the land. When he comes back
+	// he looks round, also at the tile that he left from.
 	for _, a := range w.AwayActors {
 		if a != nil && a.Seen != nil {
-			a.Seen = a.Seen.onLand(land)
+			a.Seen, a.lookout = a.Seen.onLand(land), lookout{}
 		}
 	}
 }

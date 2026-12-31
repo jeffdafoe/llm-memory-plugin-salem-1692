@@ -174,4 +174,14 @@ func TestPlayersLookRound(t *testing.T) {
 	if g := w.AwayActors["pc"].Seen; g.Area() != land || g.Has(north.X, north.Y) || !g.Has(5, 5) {
 		t.Errorf("away: %+v, the new north %v, the old place %v", g.Area(), g.Has(north.X, north.Y), g.Has(5, 5))
 	}
+	// He comes back to the tile that he left from.
+	back := do(func() {
+		a := w.AwayActors["pc"]
+		delete(w.AwayActors, "pc")
+		a.Away = nil
+		w.Actors["pc"] = a
+	}).Actors["pc"].Seen
+	if !back.Has(north.X, north.Y) || back.Has(north.X+40, north.Y) {
+		t.Errorf("back again: his tile %v, far off %v", back.Has(north.X, north.Y), back.Has(north.X+40, north.Y))
+	}
 }
