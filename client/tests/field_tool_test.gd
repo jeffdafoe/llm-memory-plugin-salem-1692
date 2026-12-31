@@ -17,6 +17,7 @@ const TESTS := [
     "_test_a_part_with_another_crop",
     "_test_plants_in_no_field",
     "_test_change_a_field",
+    "_test_give_a_field",
     "_test_changed_meanwhile",
     "_test_undo_that_is_lost",
     "_test_problems",
@@ -57,6 +58,7 @@ const DELETE := "POST admin/field/delete"
 const MAKE := "POST admin/field/make"
 const LOOK := "POST admin/field/look"
 const CHANGE := "POST admin/field/change"
+const GIVE := "POST admin/field/give"
 const UNDO := "POST admin/field/undo"
 const FIELD := "f1"
 
@@ -526,6 +528,54 @@ func _test_change_a_field() -> void:
     _completed["_test_change_a_field"] = true
 
 
+## A field gets another farmer. Who can have it, and what comes with it, the engine says.
+func _test_give_a_field() -> void:
+    var stands: Dictionary = JSON.parse_string(_stands()[1])
+    stands.merge({"farmer": "Moses James", "takers": [{"id": "ann", "name": "Ann"}, {"id": "hannah", "name": "Hannah Boggs"}]})
+    var given := func(to: String, more := {}) -> Array:
+        var body := {"from": "Moses James", "to": to, "lines": [{"name": "Wheat", "max": 30}, {"name": "Carrots", "max": 20}], "crib": "", "baskets": 0}
+        body.merge(more, true)
+        return _plan({"parts": [], "given": body})
+    _tool.show_selected(["field:" + FIELD])
+    _check("offered", _tool._give.visible, true)
+    _answers = [_options(), [200, JSON.stringify(stands)], given.call("Ann")]
+    _tool._give.pressed.emit()
+    await _until("the look", func(): return not _tool._go.disabled)
+    _check("asked", _asked.slice(1), [[LOOK, {"field_id": FIELD}], [GIVE, {"field_id": FIELD, "key": "k12", "farmer": "ann", "dry_run": true}]])
+    _check("only the farmer is chosen", [_tool._choices.visible, _tool._fence_box.visible, _tool._farmer_box.visible, _tool._farmer_box.item_count, _tool.ground.handles, _tool.press(_at(5, 5))],
+        [false, false, true, 2, false, false])
+    _check("what Ann gets", [_tool._said.text, _tool._go.text], ["Ann will harvest it, and keep up to 30 wheat and up to 20 carrots in stock. Moses James will not go there any more.", "Give the field"])
+    _asked = []
+    _answers = [given.call("Hannah Boggs", {"crib": "goes", "baskets": 400})]
+    _tool._farmer_box.item_selected.emit(1)
+    await _until("asked for Hannah", func(): return _asked.size() == 1 and not _tool._go.disabled)
+    _check("Hannah", [_asked[0][1]["farmer"], _tool._said.text.ends_with("\nThe crib goes along, with 400 baskets of corn.")], ["hannah", true])
+    _check("a crib that stays, and a new one", _tool.given_words({"given": {"from": "Moses James", "to": "Ann", "lines": [{"name": "Corn", "max": 10}], "crib": "stays"}, "parts": [{"kind": "crib"}]}),
+        "Ann will harvest it, and keep up to 10 corn in stock. Moses James will not go there any more.\nThe crib stays with Moses James, for the other corn.\nA new crib comes beside the field.")
+
+    _asked = []
+    var done: Dictionary = JSON.parse_string(given.call("Hannah Boggs")[1])
+    done["undo"] = {"id": "s3", "what": "Field given away to Hannah Boggs (wheat and carrots)"}
+    _answers = [[200, JSON.stringify(done)]]
+    _tool._go.pressed.emit()
+    await _until("given", func(): return _tool._said.text == "The field is given to Hannah Boggs.")
+    _check("once", [_asked, _tool._go.disabled, _tool._farmer_part.visible, _tool._undo.visible], [[[GIVE, {"field_id": FIELD, "key": "k12", "farmer": "hannah", "dry_run": false}]], true, false, true])
+    _tool.close()
+
+    stands["takers"] = []
+    _answers = [_options(), [200, JSON.stringify(stands)]]
+    _tool.open_give(FIELD)
+    await _until("nobody", func(): return _tool._farmer_note.visible and _answers.is_empty())
+    await create_timer(0.1).timeout
+    _check("nobody can have it", [_tool._farmer_note.text.begins_with("There is nobody"), _tool._farmer_box.visible, _tool._go.disabled], [true, false, true])
+    # The form for a new field has its choices again.
+    _answers = [_options()]
+    _tool.open_lay()
+    await _until("the choices", func(): return _tool._said.text.begins_with("Draw the outline"))
+    _check("a new field", [_tool._choices.visible, _tool._farmer_part.visible, _tool._farmer_box.visible, _tool._farmer_note.visible, _tool._fence_box.visible], [true, true, true, false, true])
+    _completed["_test_give_a_field"] = true
+
+
 func _test_changed_meanwhile() -> void:
     _answers = [_options(), _stands()]
     _tool.open_change(FIELD)
@@ -830,10 +880,11 @@ func _test_many_things_in_one_frame() -> void:
     tell.call("objects_created", {"objects": things}) # told twice
     _check("they stand", [_world.placed_objects.size(), _world.placed_objects["w1"].get_meta("display_name")], [3, "Wheat"])
     tell.call("objects_changed", {"objects": [{"id": "w1", "state": "b", "tags": ["field:f1", "field:f2"]}, {"id": "gone", "state": "b", "tags": []},
-        {"id": "w2", "state": "a", "tags": [], "x": 96.0, "y": 32.0, "loiter_offset_x": 0, "loiter_offset_y": 1, "effective_loiter_offset_x": 0, "effective_loiter_offset_y": 1}]})
+        {"id": "w2", "state": "a", "tags": [], "owner": "ann", "x": 96.0, "y": 32.0, "loiter_offset_x": 0, "loiter_offset_y": 1, "effective_loiter_offset_x": 0, "effective_loiter_offset_y": 1}]})
     _check("where people stand at it", [_world.placed_objects["w1"].has_meta("loiter_offset_y"), _world.placed_objects["w2"].get_meta("loiter_offset_y"),
         _world.placed_objects["w2"].get_meta("effective_loiter_offset_y")], [false, 1.0, 1.0])
     _check("changed", [_world.placed_objects["w1"].get_meta("tags"), _world.placed_objects["w1"].get_meta("current_state")], [["field:f1", "field:f2"], "b"])
+    _check("whose it is", _world.placed_objects["w2"].get_meta("owner"), "ann")
     _check("where it stands", [_world.placed_objects["w1"].position, _world.placed_objects["w2"].position], [Vector2(32, 64), Vector2(96, 32)])
     tell.call("objects_deleted", {"ids": ["w0", "w1", "gone"]})
     _check("one is left", _world.placed_objects.keys(), ["w2"])

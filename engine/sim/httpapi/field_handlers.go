@@ -18,6 +18,7 @@ import (
 //	POST .../field/make    — one field of plants that stand together and are in none.
 //	POST .../field/look    — how a field stands: its outline, crops and fence.
 //	POST .../field/change  — make it larger or smaller, or move it.
+//	POST .../field/give    — give it to another farmer.
 //	POST .../field/fence   — a fence with a gate around a field that stands.
 //	POST .../field/delete  — remove a field, or only its fence.
 //	POST .../field/undo    — take the newest of these changes back.
@@ -89,6 +90,21 @@ type fieldPlanDTO struct {
 	New  int           `json:"new"`
 	Gone int           `json:"gone"`
 	Undo *fieldStepDTO `json:"undo,omitempty"`
+	// Given is what a field brings to another farmer.
+	Given *givenFieldDTO `json:"given,omitempty"`
+}
+
+type givenFieldDTO struct {
+	From    string         `json:"from"` // names
+	To      string         `json:"to"`
+	Lines   []givenLineDTO `json:"lines"` // how much of each crop the new farmer keeps at most
+	Crib    string         `json:"crib"`  // goes, stays or ""
+	Baskets int            `json:"baskets"`
+}
+
+type givenLineDTO struct {
+	Name string `json:"name"`
+	Max  int    `json:"max"`
 }
 
 // fieldStepDTO is the change that undo would take back next.
@@ -125,6 +141,12 @@ func fieldPlanToWire(p *sim.FieldPlan, dryRun bool) fieldPlanDTO {
 	add("crib", p.Crib)
 	for _, t := range p.Earth {
 		out.Earth = append(out.Earth, tileDTO(t))
+	}
+	if g := p.Given; g != nil {
+		out.Given = &givenFieldDTO{From: g.From, To: g.To, Lines: []givenLineDTO{}, Crib: g.Crib, Baskets: g.Baskets}
+		for _, line := range g.Lines {
+			out.Given.Lines = append(out.Given.Lines, givenLineDTO(line))
+		}
 	}
 	return out
 }
@@ -262,6 +284,8 @@ type fieldLookResponse struct {
 	Crops   []plantedCropDTO `json:"crops"`
 	Fence   string           `json:"fence"` // the asset; "" without one
 	Key     string           `json:"key"`   // stands for all that, and goes with a change
+	Farmer  string           `json:"farmer"`
+	Takers  []fieldChoiceDTO `json:"takers"` // to whom it can be given
 }
 
 func (s *Server) handleFieldLook(w http.ResponseWriter, r *http.Request) {
@@ -272,7 +296,37 @@ func (s *Server) handleFieldLook(w http.ResponseWriter, r *http.Request) {
 	}
 	if res, ok := s.fieldStep(w, r, user, sim.LookAtField(req.FieldID)); ok {
 		f := res.(sim.StandingField)
-		writeJSON(w, fieldLookResponse{FieldID: f.FieldID, Outline: areaToWire(f.Outline), Crops: plantedCropsToWire(f.Crops), Fence: string(f.Fence), Key: f.Key})
+		out := fieldLookResponse{FieldID: f.FieldID, Outline: areaToWire(f.Outline), Crops: plantedCropsToWire(f.Crops), Fence: string(f.Fence), Key: f.Key,
+			Farmer: f.Farmer, Takers: []fieldChoiceDTO{}}
+		for _, one := range f.Takers {
+			out.Takers = append(out.Takers, fieldChoiceDTO{ID: string(one.ID), Name: one.Name})
+		}
+		writeJSON(w, out)
+	}
+}
+
+type fieldGiveRequest struct {
+	FieldID string `json:"field_id"`
+	Key     string `json:"key"` // from look
+	Farmer  string `json:"farmer"`
+	DryRun  bool   `json:"dry_run"`
+}
+
+func (s *Server) handleFieldGive(w http.ResponseWriter, r *http.Request) {
+	var req fieldGiveRequest
+	user, ok := s.adminNPCRequest(w, r, &req)
+	if !ok {
+		return
+	}
+	step := sim.PlanGiveField(req.FieldID, req.Key, sim.ActorID(req.Farmer), user)
+	if !req.DryRun {
+		log.Printf("admin AUDIT: admin=%q action=\"field.give\" field=%q farmer=%q", user, req.FieldID, req.Farmer)
+		step = sim.GiveField(req.FieldID, req.Key, sim.ActorID(req.Farmer), user)
+	}
+	if p, ok := s.fieldStep(w, r, user, step); ok {
+		out := fieldPlanToWire(p.(*sim.FieldPlan), req.DryRun)
+		out.Undo = s.undoAfter(r, req.DryRun)
+		writeJSON(w, out)
 	}
 }
 
@@ -474,7 +528,7 @@ func (s *Server) fieldStep(w http.ResponseWriter, r *http.Request, user string, 
 		writeError(w, http.StatusForbidden, err.Error())
 	case errors.As(err, &refused):
 		writeCoded(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "refused", "problems": fieldProblemsToWire(refused.Plan)})
-	case errors.Is(err, sim.ErrFieldFarmer):
+	case errors.Is(err, sim.ErrFieldFarmer), errors.Is(err, sim.ErrFieldTaker):
 		writeCoded(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "farmer"})
 	case errors.Is(err, sim.ErrFieldChanged):
 		writeCoded(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "changed"})

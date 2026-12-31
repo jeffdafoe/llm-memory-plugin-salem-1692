@@ -36,6 +36,7 @@ type fieldStep struct {
 	// before has the objects that it removed or changed, as they were. after has those that it
 	// added or changed, as it left them.
 	before, after map[VillageObjectID]*VillageObject
+	lines         linesTaken // of a field that was given away
 }
 
 // FieldStep names the change that would be taken back next. ID is "" when there is none.
@@ -94,8 +95,9 @@ func fieldCommand(what, fieldID string, do func(w *World) (any, error)) Command 
 			crops = countCrops(sortedObjects(step.after))
 		}
 		if names := cropNames(crops); names != "" {
-			step.what += " (" + names + ")"
+			step.what += givenWords(out) + " (" + names + ")"
 		}
+		step.lines = linesOf(out)
 		w.fieldSteps = append(w.fieldSteps, step)
 		w.fieldSteps = slices.Clone(w.fieldSteps[max(0, len(w.fieldSteps)-MaxFieldSteps):])
 		return out, nil
@@ -244,13 +246,14 @@ func UndoField(id string) Command {
 				w.VillageObjects[obj.ID] = obj
 				back = append(back, obj)
 			} else {
-				obj.Pos, obj.OwnerActorID = old.Pos, old.OwnerActorID
+				obj.Pos = old.Pos
 				obj.Tags = append([]string{}, old.Tags...)
 				obj.LoiterOffsetX, obj.LoiterOffsetY = copyIntPtr(old.LoiterOffsetX), copyIntPtr(old.LoiterOffsetY)
 				news.add(obj)
 			}
-			seedOwnedSource(w.Actors[obj.OwnerActorID], obj.ID, obj, now)
+			setOwner(w, obj, old.OwnerActorID, now)
 		}
+		step.lines.takeBack(w)
 		for id, tiles := range fences {
 			refenceTiles(w, &news, w.Assets[id], fenceAssetTiles(w, id), tiles)
 		}

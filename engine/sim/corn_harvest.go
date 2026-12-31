@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"cmp"
 	"log"
 	"slices"
 	"time"
@@ -126,8 +127,7 @@ func bringInTheHarvest(w *World, now time.Time) {
 	}
 	inSeason := month != time.December
 	for owner, shocks := range ripe {
-		row := cribOf(w, owner)
-		if row == nil {
+		if cribOf(w, owner) == nil {
 			continue // nowhere to put it: it stands, and turns to stubble in December
 		}
 		slices.Sort(shocks) // row by row
@@ -147,6 +147,7 @@ func bringInTheHarvest(w *World, now time.Time) {
 			if husked == "" {
 				continue // without a look for afterwards it would give corn each minute
 			}
+			row := cribOf(w, owner) // with two cribs the next shock can go into the other one
 			room := *row.MaxQuantity - *row.AvailableQuantity
 			if inSeason && room < corn {
 				break // the crib is too full just now
@@ -161,19 +162,32 @@ func bringInTheHarvest(w *World, now time.Time) {
 }
 
 // cribOf is the corn in owner's store that shows how full it is, nil without one. With
-// several it is the one with the lowest id.
+// several it is the one with the most room. A farmer has two when he had one and is given a field
+// with its crib (field_give.go).
 func cribOf(w *World, owner ActorID) *ObjectRefresh {
-	var crib *VillageObject
-	for _, obj := range w.VillageObjects {
-		if obj != nil && obj.OwnerActorID == owner && w.Assets[obj.AssetID] != nil && ShowsItsStore(w.Assets[obj.AssetID]) && holdsCorn(obj) && (crib == nil || obj.ID < crib.ID) {
-			crib = obj
-		}
-	}
-	if crib == nil {
+	cribs := cribsOf(w, owner)
+	if len(cribs) == 0 {
 		return nil
 	}
-	row, _ := gatherableSupply(crib)
-	return row
+	room := func(row *ObjectRefresh) int { return *row.MaxQuantity - *row.AvailableQuantity }
+	return slices.MaxFunc(cribs, func(a, b *ObjectRefresh) int { return cmp.Compare(room(a), room(b)) })
+}
+
+// cribsOf is the corn in each such store of owner, by the id of the store.
+func cribsOf(w *World, owner ActorID) []*ObjectRefresh {
+	var cribs []*VillageObject
+	for _, obj := range w.VillageObjects {
+		if obj != nil && obj.OwnerActorID == owner && w.Assets[obj.AssetID] != nil && ShowsItsStore(w.Assets[obj.AssetID]) && holdsCorn(obj) {
+			cribs = append(cribs, obj)
+		}
+	}
+	slices.SortFunc(cribs, func(a, b *VillageObject) int { return cmp.Compare(a.ID, b.ID) })
+	var rows []*ObjectRefresh
+	for _, crib := range cribs {
+		row, _ := gatherableSupply(crib)
+		rows = append(rows, row)
+	}
+	return rows
 }
 
 // holdsCorn says if the first stock of obj is corn, and has a size.

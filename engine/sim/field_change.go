@@ -41,12 +41,15 @@ type StandingField struct {
 	FieldID string
 	Outline Area // the line of its fence, or without one the ground that its plants stand on
 	Crops   []PlantedCrop
-	Fence   AssetID // "" without one
-	Owner   ActorID // of its plants
-	Key     string  // stands for its parts and their places, and not for what grows on them
+	Fence   AssetID       // "" without one
+	Owner   ActorID       // of its plants
+	Key     string        // stands for its parts, their places and the owner, and not for what grows on them
+	Farmer  string        // the owner's name
+	Takers  []FieldFarmer // to whom it can be given (field_give.go)
 
 	plants  []*VillageObject
 	crib    *VillageObject
+	gate    *VillageObject
 	fenced  bool // a gate alone counts too
 	planted Area // the smallest rectangle around the plants
 	own     []VillageObjectID
@@ -69,7 +72,7 @@ func findField(w *World, fieldID string) (StandingField, error) {
 				f.own = append(f.own, id)
 			}
 		case isFenceGateAsset(asset):
-			f.fenced, f.own = true, append(f.own, id)
+			f.fenced, f.gate, f.own = true, obj, append(f.own, id)
 		case f.crib == nil && asset != nil && ShowsItsStore(asset) && holdsCorn(obj):
 			f.crib = obj
 		}
@@ -86,7 +89,7 @@ func findField(w *World, fieldID string) (StandingField, error) {
 	f.Crops = countCrops(f.plants)
 	key := fnv.New64a()
 	for _, id := range objectsTagged(w, FieldTagPrefix+fieldID) {
-		fmt.Fprintln(key, id, w.VillageObjects[id].Pos)
+		fmt.Fprintln(key, id, w.VillageObjects[id].Pos, w.VillageObjects[id].OwnerActorID)
 	}
 	f.Key = fmt.Sprintf("%016x", key.Sum64())
 	return f, nil
@@ -122,7 +125,14 @@ func countCrops(plants ...[]*VillageObject) []PlantedCrop {
 func LookAtField(fieldID string) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		f, err := findField(w, fieldID)
-		return StandingField{FieldID: f.FieldID, Outline: f.Outline, Crops: f.Crops, Fence: f.Fence, Owner: f.Owner, Key: f.Key}, err
+		if err != nil {
+			return nil, err
+		}
+		out := StandingField{FieldID: f.FieldID, Outline: f.Outline, Crops: f.Crops, Fence: f.Fence, Owner: f.Owner, Key: f.Key, Takers: fieldTakers(w, f)}
+		if farmer := w.Actors[f.Owner]; farmer != nil {
+			out.Farmer = farmer.DisplayName
+		}
+		return out, nil
 	}}
 }
 

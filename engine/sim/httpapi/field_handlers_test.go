@@ -135,13 +135,13 @@ func TestAdminField_Refused(t *testing.T) {
 	}
 
 	inWorld(t, srv.world, func(w *sim.World) { w.Actors["the-owner"].IsAdmin = false })
-	for _, path := range []string{"/lay", "/make", "/look", "/change", "/undo", "/fence", "/delete"} {
+	for _, path := range []string{"/lay", "/make", "/look", "/change", "/give", "/undo", "/fence", "/delete"} {
 		post(path, layBody(30, false), http.StatusForbidden)
 	}
 	if rec := req(t, srv.Handler(), fieldRoute+"/options", "tok"); rec.Code != http.StatusForbidden {
 		t.Errorf("the options for no admin: %d", rec.Code)
 	}
-	for _, path := range []string{"/lay", "/make", "/look", "/change", "/undo", "/fence", "/delete"} {
+	for _, path := range []string{"/lay", "/make", "/look", "/change", "/give", "/undo", "/fence", "/delete"} {
 		if rec := postReq(t, srv.Handler(), fieldRoute+path, "", layBody(30, false)); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s without a login: %d", path, rec.Code)
 		}
@@ -255,6 +255,35 @@ func TestAdminField_ChangeAndUndo(t *testing.T) {
 	}
 }
 
+func TestAdminField_Give(t *testing.T) {
+	srv, _, post := fieldServer(t)
+	laid := post("/lay", layBody(10, false), http.StatusOK)
+	inWorld(t, srv.world, func(w *sim.World) {
+		w.Actors["ann"] = &sim.Actor{ID: "ann", DisplayName: "Ann", Kind: sim.KindNPCShared, WorkStructureID: "somewhere", Attributes: map[string][]byte{"herbalist": []byte(`{}`)}}
+	})
+	stands := post("/look", fmt.Sprintf(`{"field_id":%q}`, laid["field_id"]), http.StatusOK)
+	if takers := fmt.Sprint(stands["takers"]); takers != "[map[id:ann name:Ann]]" || stands["farmer"] == "" {
+		t.Fatalf("it can be given to %s, it is of %v", takers, stands["farmer"])
+	}
+	body := func(to string, dry bool) string {
+		return fmt.Sprintf(`{"field_id":%q,"key":%q,"farmer":%q,"dry_run":%v}`, laid["field_id"], stands["key"], to, dry)
+	}
+	look := post("/give", body("ann", true), http.StatusOK)
+	given := look["given"].(map[string]any)
+	if given["to"] != "Ann" || fmt.Sprint(given["lines"]) != "[map[max:30 name:Wheat]]" || look["undo"] != nil {
+		t.Errorf("the look: %v", look)
+	}
+	if out := post("/give", body("the-owner", false), http.StatusConflict); out["code"] != "farmer" {
+		t.Errorf("to a player: %v", out)
+	}
+	if out := post("/give", body("ann", false), http.StatusOK); out["undo"] == nil || out["given"] == nil {
+		t.Errorf("given: %v", out)
+	}
+	if out := post("/give", body("ann", false), http.StatusConflict); out["code"] != "changed" {
+		t.Errorf("a second press: %v", out)
+	}
+}
+
 // Two editors, or two presses on the button, at one moment: one field.
 func TestAdminField_Twice(t *testing.T) {
 	srv, store, _ := fieldServer(t)
@@ -311,8 +340,8 @@ func TestFieldFrames(t *testing.T) {
 	if data, _ := json.Marshal(frame); !strings.Contains(string(data), `{"objects":[{"id":"a","state":"h","tags":[]}]}`) {
 		t.Errorf("changed: %s", data)
 	}
-	frame, _ = TranslateEvent(&sim.VillageObjectsChanged{Objects: []sim.ChangedObject{{ID: "a", State: "h", Place: &sim.ChangedPlace{Pos: sim.WorldPos{X: 5, Y: 6}, LoiterOffsetX: &x, LoiterOffsetY: &y, EffectiveY: 1}}}})
-	if data, _ := json.Marshal(frame); !strings.Contains(string(data), `"tags":[],"x":5,"y":6,"loiter_offset_x":0,"loiter_offset_y":1,"effective_loiter_offset_x":0,"effective_loiter_offset_y":1}`) {
+	frame, _ = TranslateEvent(&sim.VillageObjectsChanged{Objects: []sim.ChangedObject{{ID: "a", State: "h", Place: &sim.ChangedPlace{Owner: "hannah", Pos: sim.WorldPos{X: 5, Y: 6}, LoiterOffsetX: &x, LoiterOffsetY: &y, EffectiveY: 1}}}})
+	if data, _ := json.Marshal(frame); !strings.Contains(string(data), `"tags":[],"owner":"hannah","x":5,"y":6,"loiter_offset_x":0,"loiter_offset_y":1,"effective_loiter_offset_x":0,"effective_loiter_offset_y":1}`) {
 		t.Errorf("another place: %s", data)
 	}
 	frame, _ = TranslateEvent(&sim.VillageObjectsRemoved{ObjectIDs: []sim.VillageObjectID{"a", "b"}})

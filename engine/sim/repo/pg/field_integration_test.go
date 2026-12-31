@@ -2,6 +2,7 @@ package pg
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -119,9 +120,20 @@ func TestFields_Integration(t *testing.T) {
 		t.Fatal(err)
 	}
 	send(sim.UndoField(send(sim.LastFieldStep()).(sim.FieldStep).ID))
+	// The carrots go to Hannah Boggs, who has no line for them. That outlives the restart too.
+	stands := send(sim.LookAtField(laid[1].FieldID)).(sim.StandingField)
+	taker := slices.IndexFunc(stands.Takers, func(f sim.FieldFarmer) bool { return f.Name == "Hannah Boggs" })
+	if taker < 0 || slices.ContainsFunc(stands.Takers, func(f sim.FieldFarmer) bool { return f.Name == "Josiah Thorne" }) { // he buys carrots
+		t.Fatalf("the carrots can be given to %v", stands.Takers)
+	}
+	hannah := stands.Takers[taker].ID
+	send(sim.GiveField(laid[1].FieldID, stands.Key, hannah, "tester"))
 	was := w.Published()
 	restart()
 	snap := w.Published()
+	if !slices.ContainsFunc(snap.Actors[hannah].RestockPolicy.ForageEntries(), func(e sim.RestockEntry) bool { return e.Item == "carrots" && e.Max == 30 }) {
+		t.Errorf("after a restart Hannah Boggs gathers %+v", snap.Actors[hannah].RestockPolicy.ForageEntries())
+	}
 	for _, p := range append(laid, fence, around) {
 		for _, part := range p.Parts() {
 			// As it stood last: a later field can have changed a piece that it shares.
