@@ -261,6 +261,7 @@ type fieldLookResponse struct {
 	Outline areaDTO          `json:"outline"`
 	Crops   []plantedCropDTO `json:"crops"`
 	Fence   string           `json:"fence"` // the asset; "" without one
+	Key     string           `json:"key"`   // stands for all that, and goes with a change
 }
 
 func (s *Server) handleFieldLook(w http.ResponseWriter, r *http.Request) {
@@ -271,17 +272,17 @@ func (s *Server) handleFieldLook(w http.ResponseWriter, r *http.Request) {
 	}
 	if res, ok := s.fieldStep(w, r, user, sim.LookAtField(req.FieldID)); ok {
 		f := res.(sim.StandingField)
-		writeJSON(w, fieldLookResponse{FieldID: f.FieldID, Outline: areaToWire(f.Outline), Crops: plantedCropsToWire(f.Crops), Fence: string(f.Fence)})
+		writeJSON(w, fieldLookResponse{FieldID: f.FieldID, Outline: areaToWire(f.Outline), Crops: plantedCropsToWire(f.Crops), Fence: string(f.Fence), Key: f.Key})
 	}
 }
 
-// fieldChangeRequest is another outline for a field that stands. was is the outline that the
-// editor got from look; dx and dy say how far the whole field is moved, in tiles.
+// fieldChangeRequest is another outline for a field that stands. key is the one that the editor
+// got from look; dx and dy say how far the whole field is moved, in tiles.
 type fieldChangeRequest struct {
-	FieldID string   `json:"field_id"`
-	Was     *areaDTO `json:"was"`
-	DX      int      `json:"dx"`
-	DY      int      `json:"dy"`
+	FieldID string `json:"field_id"`
+	Key     string `json:"key"`
+	DX      int    `json:"dx"`
+	DY      int    `json:"dy"`
 	fieldCornersRequest
 	DryRun bool `json:"dry_run"`
 }
@@ -293,11 +294,11 @@ func (s *Server) handleFieldChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	from, to, ok := req.tiles()
-	if !ok || req.Was == nil {
-		writeError(w, http.StatusBadRequest, "was, x1, y1, x2 and y2 are required, in tiles")
+	if !ok {
+		writeError(w, http.StatusBadRequest, "x1, y1, x2 and y2 are required, in tiles")
 		return
 	}
-	change := sim.FieldChange{FieldID: req.FieldID, Was: sim.Area{X: req.Was.X, Y: req.Was.Y, W: req.Was.W, H: req.Was.H},
+	change := sim.FieldChange{FieldID: req.FieldID, Key: req.Key,
 		Shift: sim.TileOffset{DX: req.DX, DY: req.DY}, From: from, To: to}
 	if req.DryRun {
 		if p, ok := s.fieldStep(w, r, user, sim.PlanFieldChange(change, user)); ok {
@@ -305,7 +306,7 @@ func (s *Server) handleFieldChange(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	log.Printf("admin AUDIT: admin=%q action=\"field.change\" field=%q was=%v shift=%v from=%v to=%v", user, req.FieldID, change.Was, change.Shift, from, to)
+	log.Printf("admin AUDIT: admin=%q action=\"field.change\" field=%q shift=%v from=%v to=%v", user, req.FieldID, change.Shift, from, to)
 	s.terrainEditMu.Lock() // as in handleFieldLay
 	defer s.terrainEditMu.Unlock()
 	res, ok := s.fieldStep(w, r, user, sim.ChangeField(change, user))

@@ -423,7 +423,7 @@ func _test_plants_in_no_field() -> void:
 
 
 func _stands(x := 2, w := 12) -> Array:
-    return [200, JSON.stringify({"field_id": FIELD, "outline": {"x": x, "y": 3, "w": w, "h": 10}, "fence": "zigzag",
+    return [200, JSON.stringify({"field_id": FIELD, "outline": {"x": x, "y": 3, "w": w, "h": 10}, "fence": "zigzag", "key": "k%d" % w,
         "crops": [{"crop": "wheat", "name": "Wheat", "plants": 30}, {"crop": "carrots", "name": "Carrots", "plants": 15}]})]
 
 
@@ -467,8 +467,7 @@ func _test_change_a_field() -> void:
     _answers = [_plan({"outline": {"x": 2, "y": 3, "w": 16, "h": 10}, "plants": 60, "new": 15, "gone": 0})]
     _tool.release()
     await _until("the plan", func(): return not _tool._go.disabled)
-    var was := {"x": 2.0, "y": 3.0, "w": 12.0, "h": 10.0}
-    _check("larger", _asked, [[CHANGE, {"field_id": FIELD, "was": was, "dx": 0.0, "dy": 0.0, "x1": 2.0, "y1": 3.0, "x2": 17.0, "y2": 12.0, "dry_run": true}]])
+    _check("larger", _asked, [[CHANGE, {"field_id": FIELD, "key": "k12", "dx": 0.0, "dy": 0.0, "x1": 2.0, "y1": 3.0, "x2": 17.0, "y2": 12.0, "dry_run": true}]])
     _check("in words", _tool._said.text, "16 x 10 tiles, 60 plants. New: 15. The gate is at the top.")
     _check("what the plan shows is faint, the crib and the neighbor's are not", clear.call(), [0.3, 1.0, 0.3, 1.0, 1.0])
 
@@ -488,6 +487,14 @@ func _test_change_a_field() -> void:
     _check("moved and larger", [_asked[-1][1]["dx"], _asked[-1][1]["dy"], _asked[-1][1]["x1"], _asked[-1][1]["x2"]], [3.0, -1.0, 5.0, 20.0])
     _check("in words", _tool._said.text, "16 x 10 tiles, 58 plants. New: 15. Taken away: 2. The crib stands beside it.")
     _check("the crib goes along", clear.call(), [0.3, 0.3, 0.3, 1.0, 1.0])
+
+    # Pulled in again, so that the crib can stand where it is: it is clear again.
+    _tool.press(_tool.ground.handle_places()[Vector2i(1, 0)])
+    _tool.drag_to(_at(19, 7))
+    _answers = [_plan()]
+    _tool.release()
+    await _until("the plan", func(): return not _tool._go.disabled)
+    _check("the crib is clear again", clear.call(), [0.3, 1.0, 0.3, 1.0, 1.0])
 
     _asked = []
     _answers = [_plan({"dry_run": false, "undo": {"id": "s2", "what": "Field changed (wheat and carrots)"}}), _stands(5, 16)]

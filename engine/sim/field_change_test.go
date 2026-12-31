@@ -26,7 +26,7 @@ func (f *fieldWorld) standing(id string) sim.StandingField {
 // changeTo is a change of the field to the outline with these corners, after a move.
 func (f *fieldWorld) changeTo(id string, dx, dy, x1, y1, x2, y2 int) sim.FieldChange {
 	f.Helper()
-	return sim.FieldChange{FieldID: id, Was: f.standing(id).Outline, Shift: sim.TileOffset{DX: dx, DY: dy},
+	return sim.FieldChange{FieldID: id, Key: f.standing(id).Key, Shift: sim.TileOffset{DX: dx, DY: dy},
 		From: sim.TilePos{X: x1, Y: y1}, To: sim.TilePos{X: x2, Y: y2}}
 }
 
@@ -350,17 +350,17 @@ func TestFieldChangeRefused(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	// He saw another outline than there is.
-	c := f.changeTo(laid.FieldID, 2, 0, 22, 10, 35, 21)
-	c.Was.X--
-	if _, err := f.w.Send(sim.ChangeField(c, "tester")); !errors.Is(err, sim.ErrFieldChanged) {
-		t.Errorf("an outline of before: %v", err)
-	}
 	if _, err := f.w.Send(sim.LookAtField("nothing")); !errors.Is(err, sim.ErrFieldNotFound) {
 		t.Errorf("no such field: %v", err)
 	}
 	if !slices.Equal(before, f.all()) {
 		t.Error("something has changed")
+	}
+	// Two look at the field, and the first moves the plants inside of the same outline.
+	first, second := f.changeTo(laid.FieldID, 1, 0, 20, 10, 33, 21), f.changeTo(laid.FieldID, 1, 0, 20, 10, 33, 21)
+	f.change(first)
+	if _, err := f.w.Send(sim.ChangeField(second, "tester")); !errors.Is(err, sim.ErrFieldChanged) {
+		t.Errorf("a field that was changed meanwhile: %v", err)
 	}
 }
 
@@ -520,6 +520,27 @@ func TestUndoRefused(t *testing.T) {
 	}
 	if _, err := f.w.Send(sim.UndoField(f.last().ID)); !errors.Is(err, sim.ErrFieldStepLost) || f.last().ID != "" {
 		t.Errorf("changed by hand: %v, the newest is %+v", err, f.last())
+	}
+}
+
+// Something was hung on a part of the field since. The undo does not take it away.
+func TestUndoLeavesWhatWasPutOnIt(t *testing.T) {
+	f := buildFieldWorld(t)
+	laid := f.lay(wheatAt(20, 10, 33, 21))
+	r, err := f.w.Send(sim.CreateVillageObject("lamp", laid.Gate.Pos.X, laid.Gate.Pos.Y, laid.Gate.ID, "tester"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := f.all()
+	var refused sim.ErrFieldRefused
+	if _, err := f.w.Send(sim.UndoField(f.last().ID)); !errors.As(err, &refused) || !strings.Contains(refused.Plan.Problems[0].Text, "Lamp Post") || !slices.Equal(before, f.all()) {
+		t.Fatalf("with a lamp on the gate: %v", err)
+	}
+	if _, err := f.w.Send(sim.DeleteVillageObject(r.(sim.CreateObjectResult).Object.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.w.Send(sim.UndoField(f.last().ID)); err != nil {
+		t.Errorf("without it: %v", err)
 	}
 }
 

@@ -52,6 +52,7 @@ var _fence_chosen := false  # until then the engine's first fence is taken
 var _field_id := ""         # of the field that gets a fence or is changed
 var _undo_step := {}        # what the engine would undo next: "id" and "what", {} for nothing
 var _was := Rect2i()        # the outline of the field that is changed, as it stands
+var _key := ""              # the engine's word for how it stands
 var _shift := Vector2i.ZERO # how far that field is moved
 var _shift_before := Vector2i.ZERO
 var _shift_shown := Vector2i.ZERO # in the plan that is on the ground
@@ -288,6 +289,7 @@ func _look_at_field(said := "", warning := "") -> void:
     _undim()
     ground.clear_plan()
     _was = _rect(body["outline"])
+    _key = str(body.get("key", ""))
     _shift = Vector2i.ZERO
     _size_shown = Vector2i.ZERO
     ground.outline = _was
@@ -638,8 +640,7 @@ func _question(dry: bool) -> Array:
     var a := ground.outline.position
     var b := ground.outline.end - Vector2i.ONE
     if _form == "change":
-        return ["change", {"field_id": _field_id, "was": {"x": _was.position.x, "y": _was.position.y, "w": _was.size.x, "h": _was.size.y},
-            "dx": _shift.x, "dy": _shift.y, "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y, "dry_run": dry}]
+        return ["change", {"field_id": _field_id, "key": _key, "dx": _shift.x, "dy": _shift.y, "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y, "dry_run": dry}]
     var question := {"crop": _crop, "farmer": _farmer, "fence": _fence,
         "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y, "dry_run": dry}
     if not _beds.is_empty():
@@ -859,10 +860,11 @@ func _refuse_undo(answer: Dictionary) -> void:
 const FAINT := 0.3
 
 func _dim(parts: Array) -> void:
+    _undim() # the plan before it can have shown more
     var with_crib := parts.any(func(part): return part["kind"] == "crib")
     for id in world.placed_objects:
         var node = world.placed_objects[id]
-        if _dimmed.has(id) or not is_instance_valid(node) or fields_of(node.get_meta("tags", [])) != [_field_id]:
+        if not is_instance_valid(node) or fields_of(node.get_meta("tags", [])) != [_field_id]:
             continue # a piece of a neighbor's fence stays, and so stays clear
         if with_crib or _may_be_in_a_field(str(node.get_meta("asset_id", ""))) or node.get_meta("tags").has(FENCE_TAG + _field_id):
             _dimmed[id] = node.modulate.a

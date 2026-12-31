@@ -105,9 +105,10 @@ func TestFields_Integration(t *testing.T) {
 	// and comes back. All of it is saved again (LLM-1668).
 	change := func(p *sim.FieldPlan, dx, x2 int) {
 		t.Helper()
-		o := send(sim.LookAtField(p.FieldID)).(sim.StandingField).Outline
+		stands := send(sim.LookAtField(p.FieldID)).(sim.StandingField)
+		o := stands.Outline
 		begun := time.Now()
-		c := send(sim.ChangeField(sim.FieldChange{FieldID: p.FieldID, Was: o, Shift: sim.TileOffset{DX: dx}, From: sim.TilePos{X: o.X + dx, Y: o.Y}, To: sim.TilePos{X: o.X + o.W - 1 + dx + x2, Y: o.Y + o.H - 1}}, "tester")).(*sim.FieldPlan)
+		c := send(sim.ChangeField(sim.FieldChange{FieldID: p.FieldID, Key: stands.Key, Shift: sim.TileOffset{DX: dx}, From: sim.TilePos{X: o.X + dx, Y: o.Y}, To: sim.TilePos{X: o.X + o.W - 1 + dx + x2, Y: o.Y + o.H - 1}}, "tester")).(*sim.FieldPlan)
 		t.Logf("changed to %+v: %d kept, %d new, %d gone, %v", c.Outline, len(c.Kept), len(c.Plants), len(c.Gone), time.Since(begun))
 		p.Plants, p.Fence, p.Gate, p.Crib = append(c.Kept, c.Plants...), c.Fence, c.Gate, nil
 	}

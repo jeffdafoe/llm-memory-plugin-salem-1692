@@ -105,7 +105,9 @@ func fieldCommand(what, fieldID string, do func(w *World) (any, error)) Command 
 func sortedObjects(objects map[VillageObjectID]*VillageObject) []*VillageObject {
 	var out []*VillageObject
 	for _, obj := range objects {
-		out = append(out, obj)
+		if obj != nil {
+			out = append(out, obj)
+		}
 	}
 	slices.SortFunc(out, func(a, b *VillageObject) int { return cmp.Compare(a.ID, b.ID) })
 	return out
@@ -152,6 +154,16 @@ func planUndo(w *World, id string) (fieldStep, UndoneField, error) {
 		}
 	}
 	plan := &FieldPlan{}
+	for _, obj := range sortedObjects(w.VillageObjects) {
+		if step.after[obj.ID] == nil && step.after[obj.AttachedTo] != nil && step.before[obj.AttachedTo] == nil {
+			// It would go with the thing that it hangs on, and nobody was asked about it.
+			name := "Something"
+			if asset := w.Assets[obj.AssetID]; asset != nil {
+				name = obj.EffectiveDisplayName(asset.Name)
+			}
+			plan.problem(fieldThing, name+" was put onto a part of it since.", obj.Pos.Tile())
+		}
+	}
 	var err error
 	w.without(away, func() {
 		var site *fieldSite

@@ -212,21 +212,22 @@ func TestAdminField_ChangeAndUndo(t *testing.T) {
 	if string(was) != `{"h":12,"w":12,"x":10,"y":10}` || stands["fence"] != "fence" || len(stands["crops"].([]any)) != 1 {
 		t.Fatalf("it stands as %v", stands)
 	}
-	body := func(was string, dry bool) string {
-		return fmt.Sprintf(`{"field_id":%q,"was":%s,"dx":3,"dy":1,"x1":13,"y1":11,"x2":30,"y2":22,"dry_run":%v}`, id, was, dry)
+	key := fmt.Sprint(stands["key"])
+	body := func(key string, dry bool) string {
+		return fmt.Sprintf(`{"field_id":%q,"key":%q,"dx":3,"dy":1,"x1":13,"y1":11,"x2":30,"y2":22,"dry_run":%v}`, id, key, dry)
 	}
-	look := post("/change", body(string(was), true), http.StatusOK)
+	look := post("/change", body(key, true), http.StatusOK)
 	if len(store.writes) != 1 || look["undo"] != nil || look["new"].(float64) < 10 || look["gone"] != 0.0 || look["plants"].(float64) != laid["plants"].(float64)+look["new"].(float64) {
 		t.Errorf("the look: %v plants, %v new, %v gone, writes %v", look["plants"], look["new"], look["gone"], store.writes)
 	}
-	if out := post("/change", body(`{"x":1,"y":2,"w":3,"h":4}`, false), http.StatusConflict); out["code"] != "changed" {
-		t.Errorf("an outline that it has not: %v", out)
+	if out := post("/change", body("another", false), http.StatusConflict); out["code"] != "changed" {
+		t.Errorf("a field that was changed: %v", out)
 	}
-	for _, bad := range []string{strings.Replace(body(string(was), false), `"x1":13,`, "", 1), strings.Replace(body(string(was), false), `"was"`, `"were"`, 1)} {
+	for _, bad := range []string{strings.Replace(body(key, false), `"x1":13,`, "", 1)} {
 		post("/change", bad, http.StatusBadRequest)
 	}
-	post("/change", strings.Replace(body(string(was), false), id, "nothing", 1), http.StatusNotFound)
-	done := post("/change", body(string(was), false), http.StatusOK)
+	post("/change", strings.Replace(body(key, false), id, "nothing", 1), http.StatusNotFound)
+	done := post("/change", body(key, false), http.StatusOK)
 	if fmt.Sprint(done["parts"]) != fmt.Sprint(look["parts"]) || len(store.writes) != 2 || done["ground"] != nil {
 		t.Errorf("the look was not what happened, writes %v, ground %v", store.writes, done["ground"])
 	}

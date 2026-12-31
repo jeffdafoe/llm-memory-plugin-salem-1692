@@ -28,9 +28,9 @@ import (
 // FieldChange is what the owner of the village has drawn over a field that stands.
 type FieldChange struct {
 	FieldID string
-	// Was is the outline that he saw. When it is another one now, somebody has changed the field
-	// meanwhile, and Shift would move the plants to a wrong place.
-	Was Area
+	// Key is that of the field that he saw (StandingField). With another one now, somebody has
+	// changed the field meanwhile, and Shift would move the plants to a wrong place.
+	Key string
 	// Shift is how far the whole field is moved. The new outline is on the land after that.
 	Shift    TileOffset
 	From, To TilePos
@@ -43,6 +43,7 @@ type StandingField struct {
 	Crops   []PlantedCrop
 	Fence   AssetID // "" without one
 	Owner   ActorID // of its plants
+	Key     string  // stands for its parts and their places, and not for what grows on them
 
 	plants  []*VillageObject
 	crib    *VillageObject
@@ -83,6 +84,11 @@ func findField(w *World, fieldID string) (StandingField, error) {
 		f.Outline = around(append(pieces, TilePos{X: f.planted.X - 1, Y: f.planted.Y - 1}, TilePos{X: f.planted.X + f.planted.W, Y: f.planted.Y + f.planted.H}))
 	}
 	f.Crops = countCrops(f.plants)
+	key := fnv.New64a()
+	for _, id := range objectsTagged(w, FieldTagPrefix+fieldID) {
+		fmt.Fprintln(key, id, w.VillageObjects[id].Pos)
+	}
+	f.Key = fmt.Sprintf("%016x", key.Sum64())
 	return f, nil
 }
 
@@ -116,7 +122,7 @@ func countCrops(plants ...[]*VillageObject) []PlantedCrop {
 func LookAtField(fieldID string) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		f, err := findField(w, fieldID)
-		return StandingField{FieldID: f.FieldID, Outline: f.Outline, Crops: f.Crops, Fence: f.Fence, Owner: f.Owner}, err
+		return StandingField{FieldID: f.FieldID, Outline: f.Outline, Crops: f.Crops, Fence: f.Fence, Owner: f.Owner, Key: f.Key}, err
 	}}
 }
 
@@ -155,7 +161,7 @@ func planFieldChange(w *World, c FieldChange, placedBy string, now time.Time) (*
 	if err != nil {
 		return nil, err
 	}
-	if f.Outline != c.Was {
+	if f.Key != c.Key {
 		return nil, ErrFieldChanged
 	}
 	p := &FieldPlan{FieldID: c.FieldID, fenceAsset: w.Assets[f.Fence]}
