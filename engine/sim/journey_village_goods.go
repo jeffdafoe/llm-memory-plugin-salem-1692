@@ -188,7 +188,7 @@ func goodName(s string) (string, error) {
 	words := strings.FieldsFunc(s, func(r rune) bool { return r == ' ' }) // any other space is refused below
 	s = strings.ToLower(norm.NFC.String(strings.Join(words, " ")))
 	money := func(word string) bool { return IsCoinToken(word) || isLaborToken(word) }
-	if slices.ContainsFunc(wordsOf(s), money) || len(words) > maxGoodWords || !playerNameSpelled(s) || strings.ContainsAny(s, "0123456789.") || utf8.RuneCountInString(s) > maxGoodName {
+	if slices.ContainsFunc(wordsOf(s), money) || len(wordsOf(s)) > maxGoodWords || !playerNameSpelled(s) || strings.ContainsAny(s, "0123456789.") || utf8.RuneCountInString(s) > maxGoodName {
 		return "", errGoodName
 	}
 	return s, nil
@@ -381,11 +381,20 @@ func (l *lesson) add(def ItemKindDef, village string) {
 			if !other.Learned() || other.Origin.ToldBy == other.Origin.Village {
 				break
 			}
-			l.goods = append(l.goods, def) // so that the other one finds the name taken
+			l.put(def) // so that the other one finds the name taken
 			l.add(*other, village)
 		}
 	}
 	for try := 1; called(villageAgain(village, try)) != ""; try++ {
+	}
+	l.put(def)
+}
+
+// put has each good on the list once, as it was last.
+func (l *lesson) put(def ItemKindDef) {
+	if i := slices.IndexFunc(l.goods, func(g ItemKindDef) bool { return g.Name == def.Name }); i >= 0 {
+		l.goods[i] = def
+		return
 	}
 	l.goods = append(l.goods, def)
 }
@@ -398,18 +407,13 @@ func villageAgain(village string, try int) string {
 	case 2:
 		return "the other " + village
 	}
-	return village + " " + strings.Repeat("X", try/10) + []string{"", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"}[try%10]
+	return village + " " + strings.Repeat("C", try/100) + strings.Repeat("X", try%100/10) + []string{"", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"}[try%10]
 }
 
-// isVillageAgain reports whether called is village as add has it. There are never more tries than
-// goods of others.
+// isVillageAgain reports whether called is village as villageAgain has it.
 func isVillageAgain(called, village string) bool {
-	for try := 1; try <= DefaultForeignGoodsMax; try++ {
-		if called == villageAgain(village, try) {
-			return true
-		}
-	}
-	return false
+	number, ok := strings.CutPrefix(called, village+" ")
+	return called == village || called == "the other "+village || ok && strings.Trim(number, "CXVI") == ""
 }
 
 // nameOfOrigin is the name of a village whose good somebody has brought. For one that we do not

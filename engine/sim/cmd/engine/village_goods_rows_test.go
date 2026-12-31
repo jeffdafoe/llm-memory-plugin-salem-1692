@@ -149,6 +149,26 @@ var villageGoodRows = []struct {
 			j.t.Errorf("at home again he has %d, and Salem knows %d goods", got, j.salem.learned())
 		}
 	}},
+	{"a third village has told of a pie of Beverly that is none", func(j *journeyTest) {
+		fake := sim.ItemKindDef{Name: "fake~beverly", Category: "food", Capabilities: []string{"portable"}, Origin: &sim.GoodOrigin{
+			Village: j.beverly.id, Key: "fake", VillageName: "Beverly", ToldBy: "99999999-9999-4999-8999-999999999999", Label: "Eel pie", One: "slice of eel pie", Many: "slices of eel pie"}}.NamedAfterVillage()
+		j.salem.took(sim.JourneyStep{Learn: &sim.GoodsToLearn{Goods: []sim.ItemKindDef{fake}}})
+		j.salem.person("Hannah Boggs").Goods.Add(fake.Name, 4)
+		j.comes()
+		j.buysPies(2)
+		j.goesHome()
+		for _, when := range []string{"at once", "after a restart"} {
+			real, other := j.salem.knows("Eel pie of Beverly"), j.salem.knows("Eel pie of the other Beverly")
+			if real == "" || real == fake.Name || other != fake.Name || j.salem.learned() != 2 {
+				j.t.Fatalf("%s: %q and %q, %d goods", when, real, other, j.salem.learned())
+			}
+			if j.traveler().Goods.Count(real) != 2 || j.salem.person("Hannah Boggs").Goods.Count(other) != 4 {
+				j.t.Errorf("%s they have other goods", when)
+			}
+			j.salem.save()
+			j.salem.crash()
+		}
+	}},
 	{"he eats the last one", func(j *journeyTest) {
 		j.comes()
 		j.buysPies(1)
