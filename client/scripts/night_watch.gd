@@ -105,7 +105,9 @@ const ANIMALS := {
 ## that cost the same (night_watch_test checks it).
 ## cost is what that level costs, reach is in cells from the piece's middle, every is
 ## seconds between two goes, takes is how much wish a hit takes away. slows (smoke) is
-## the share of its speed an animal keeps.
+## the share of its speed an animal keeps. The pot is meant for crowds of rabbits: in the
+## middle of several boys it should hold more of them than one more boy (night_watch_test
+## checks one such maze).
 ## runs is how many seconds one chase lasts, runners is how many dogs or ducks live there,
 ## and around (duck) is how many cells from the chased animal the others take fright too.
 ## The dog has no reach: it goes anywhere on the field, and has the time for it. Only its
@@ -120,9 +122,9 @@ const PIECES := {
         {"cost": 45, "reach": 3.9, "every": 0.7, "takes": 20.0},
     ],
     "smoke": [
-        {"cost": 12, "reach": 1.8, "slows": 0.65},
-        {"cost": 15, "reach": 2.1, "slows": 0.55},
-        {"cost": 25, "reach": 2.5, "slows": 0.45},
+        {"cost": 12, "reach": 2.5, "slows": 0.4},
+        {"cost": 15, "reach": 2.8, "slows": 0.3},
+        {"cost": 25, "reach": 3.2, "slows": 0.25},
     ],
     "dog": [
         {"cost": 20, "reach": 0.0, "every": 1.5, "takes": 14.0, "speed": 7.0, "runs": 60.0, "runners": 1},
@@ -137,25 +139,27 @@ const PIECES := {
 }
 
 ## The watches: a list of waves, each a list of [animal, how many, seconds between two].
-## They come close together, which is what makes a maze worth building: a stream of single
-## animals is held just as well by a plain row of throwers.
+## The first come well apart and each wave comes quicker than the one before, because it is
+## the pace that makes a watch hard, more than the acorns at its start (Jeff, 2026-12-31).
+## They should still come close together at the end, for that is what makes a maze worth
+## building: a plain row of throwers holds a stream of single animals just as well.
 const WATCHES := {
     "short": [
-        [["rabbit", 5, 0.8]],
-        [["rabbit", 9, 0.5]],
-        [["crow", 5, 0.8]],
-        [["deer", 3, 0.8]],
-        [["rabbit", 14, 0.3]],
-        [["deer", 5, 0.7]],
-        [["crow", 9, 0.5]],
-        [["rabbit", 12, 0.3], ["deer", 3, 0.7]],
-        [["deer", 7, 0.6]],
-        [["rabbit", 20, 0.25]],
-        [["crow", 14, 0.4]],
-        [["deer", 7, 0.6], ["crow", 5, 0.5]],
-        [["rabbit", 25, 0.25]],
-        [["deer", 10, 0.6]],
-        [["deer", 6, 0.6], ["rabbit", 15, 0.25], ["crow", 8, 0.4]],
+        [["rabbit", 5, 1.2]],
+        [["rabbit", 9, 1.16]],
+        [["crow", 5, 1.11]],
+        [["deer", 3, 1.07]],
+        [["rabbit", 14, 1.03]],
+        [["deer", 5, 0.99]],
+        [["crow", 9, 0.94]],
+        [["rabbit", 12, 0.9], ["deer", 3, 0.9]],
+        [["deer", 7, 0.86]],
+        [["rabbit", 20, 0.81]],
+        [["crow", 14, 0.77]],
+        [["deer", 7, 0.73], ["crow", 5, 0.73]],
+        [["rabbit", 25, 0.69]],
+        [["deer", 10, 0.64]],
+        [["deer", 6, 0.6], ["rabbit", 15, 0.6], ["crow", 8, 0.6]],
     ],
 }
 

@@ -119,7 +119,7 @@ func _test_whole_watches_in_every_season() -> void:
         var unsorted := 0
         var coarse := 0
         s.watch.send_next()
-        for i in 1100:
+        for i in 1600:
             s.advance(1.0 / 30.0)
             if s.watch.may_send():
                 s.watch.send_next()
