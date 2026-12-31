@@ -317,6 +317,7 @@ func _test_a_building_opens_as_one() -> void:
     _dark.take_record(_answer(FIRST, W, H, [Vector2i(20, 21), Vector2i(40, 21)], 3))
     _dark.tick(0.016)
     _check("its whole picture", [_dark_at(18, 15), _dark_at(22, 15), _dark_at(22, 20)], [false, false, false])
+    _check("two tiles round it, without the corners", [_dark_at(25, 18), _dark_at(16, 12), _dark_at(15, 12)], [false, false, true])
     _check("not the ground further off", _dark_at(26, 18), true)
     _check("not the other house", _dark_at(60, 38), true)
     _check("a tree is no house", _dark_at(41, 16), true)

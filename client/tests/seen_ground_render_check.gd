@@ -80,7 +80,7 @@ func _run() -> void:
     for i in 5:
         _dark.tick(SeenGround.OPENING_SECONDS / 5.0)
         await _shot("opening-%d" % i, edge, 1.5, "summer", Color.WHITE)
-    _all_but([Vector2i(66, 34), Vector2i(70, 29), Vector2i(71, 29), Vector2i(72, 29)])
+    _all_but([Vector2i(66, 36), Vector2i(70, 38), Vector2i(71, 38), Vector2i(72, 38)])
     await _shot("holes", edge, 1.0, "summer", Color.WHITE)
     _world.free()
     print("seen_ground_render_check: %s" % ("FAILED" if _failed else "done, %s" % _dir))
@@ -156,6 +156,7 @@ func _build() -> void:
 
 
 func _all_but(tiles: Array) -> void:
+    _dark.begin() # or the ground where he has walked here would stay open
     var bits := PackedByteArray()
     bits.resize((W * H + 7) >> 3)
     bits.fill(255)

@@ -26,8 +26,8 @@ const PAST := 400
 ## How long a tile takes to open.
 const OPENING_SECONDS := 0.6
 ## Open tiles round the picture of a building, or the soft edge of the dark would lie
-## on it.
-const ROUND_A_BUILDING := 1
+## on it. Without the corners, or the house would stand in a square of light.
+const ROUND_A_BUILDING := 2
 const NOWHERE := Vector2i(1 << 30, 0)
 
 var world: Node2D = null
@@ -54,8 +54,8 @@ var _looking := false
 ## The tiles that he has seen since the engine was asked. Its answer can be from before.
 var _since_asked: Array[Vector2i] = []
 var _looked_from := NOWHERE
-## The buildings that are still dark: the tiles of the picture ("part") and the tiles
-## to open ("whole").
+## The buildings that are still dark: the tiles of which the picture covers the middle
+## ("part") and all that it touches ("whole").
 var _dark_buildings: Array[Dictionary] = []
 var _buildings_known := false
 var _editing := false
@@ -281,14 +281,14 @@ func _find_dark_buildings() -> void:
                     _dark_buildings.append(_tiles_of(picture))
                 break
 
-## The tiles of which a picture covers the middle, and those to open for it.
+## The tiles of which a picture covers the middle, and all that it touches.
 static func _tiles_of(picture: Rect2) -> Dictionary:
     var from := Vector2i((picture.position / TILE).round())
     var to := Vector2i((picture.end / TILE).round())
     var part := Rect2i(from, (to - from).max(Vector2i.ONE))
     var out := Vector2i((picture.position / TILE).floor())
     var whole := Rect2i(out, Vector2i((picture.end / TILE).ceil()) - out)
-    return {"part": part, "whole": whole.grow(ROUND_A_BUILDING)}
+    return {"part": part, "whole": whole}
 
 func _open_seen_buildings(at_once := false) -> void:
     var land := Rect2i(_first, Vector2i(_w, _h))
@@ -297,10 +297,13 @@ func _open_seen_buildings(at_once := false) -> void:
         if not _any_seen(building["part"].intersection(land)):
             dark_still.append(building)
             continue
-        var whole: Rect2i = building["whole"].intersection(land)
-        for y in range(whole.position.y, whole.end.y):
-            for x in range(whole.position.x, whole.end.x):
-                _open_tile((y - _first.y) * _w + x - _first.x, at_once)
+        var whole: Rect2i = building["whole"]
+        var open := whole.grow(ROUND_A_BUILDING).intersection(land)
+        for y in range(open.position.y, open.end.y):
+            for x in range(open.position.x, open.end.x):
+                var tile := Vector2i(x, y)
+                if in_sight(tile.clamp(whole.position, whole.end - Vector2i.ONE), tile, ROUND_A_BUILDING):
+                    _open_tile((y - _first.y) * _w + x - _first.x, at_once)
     _dark_buildings = dark_still
 
 func _any_seen(tiles: Rect2i) -> bool:
