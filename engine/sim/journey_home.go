@@ -160,15 +160,17 @@ func (w *World) homeHears(from, kind string, b JourneyBody, now time.Time, step 
 		if b.Reason == RefusedTooMuch {
 			delete(j.terms, from) // they are not what they were, so it is asked again
 		}
-		w.comeHome(a, EndRefused, a.Away.Coins, a.Away.Pack, a.Away.Kept, now)
+		w.comeHome(a, EndRefused, a.Away.Coins, a.Away.Pack, now)
 		if isAgentNPC(a) {
 			w.tellRefused(a, t.VillageName, knownRefusal(b.Reason), now)
 		}
 	case journeyBack:
-		coins, pack, kept, lost := w.whatComesHome(a, b, now)
-		w.journeyEnded(a, JourneyEnd{How: EndBack, Fog: b.Fog, LostCoins: max(b.Coins, 0) - coins, Lost: lost, Kept: len(kept)}, now)
+		coins, pack, strange, lost := w.whatComesHome(a, b, now)
+		kept, over := w.keep(a, strange, now)
+		lost = append(lost, over...)
+		w.journeyEnded(a, JourneyEnd{How: EndBack, Fog: b.Fog, LostCoins: max(b.Coins, 0) - coins, Lost: lost, Kept: kept}, now)
 		needsFromTheRoad(a, b.Needs)
-		w.comeHome(a, EndBack, coins, pack, kept, now)
+		w.comeHome(a, EndBack, coins, pack, now)
 		if b.Fog {
 			w.tellOfFog(a, t.VillageName, true, now)
 		}
@@ -184,7 +186,7 @@ func (w *World) whatComesHome(a *Actor, b JourneyBody, now time.Time) (int, Good
 	pack, strange, lost := w.goodsFromTheRoad(b.Pack, w.Settings.JourneyMaxGoods, now)
 	var kept []KeptGood
 	for _, g := range strange {
-		kept = append(kept, KeptGood{JourneyGoods: g, From: a.Away.Trip.VillageID})
+		kept = append(kept, w.toKeep(g, a.Away.Trip.VillageID, now))
 	}
 	over := goodsInWords(lost)
 	if coins != b.Coins {
@@ -199,19 +201,8 @@ func (w *World) whatComesHome(a *Actor, b JourneyBody, now time.Time) (int, Good
 
 // comeHome ends a journey. how is one of the End words. What he cannot hold is cut: the fresh ones
 // first, so that a worn one stays the one that he had.
-func (w *World) comeHome(a *Actor, how string, coins int, pack Goods, kept []KeptGood, now time.Time) {
+func (w *World) comeHome(a *Actor, how string, coins int, pack Goods, now time.Time) {
 	t, j := a.Away.Trip, w.journeysNow(now)
-	if len(kept) > 0 {
-		var over []ActorInventoryRow
-		a.Kept, over = withKept(a.Kept, kept)
-		log.Printf("sim/journey: %d kinds of goods are kept for %s, one of them because: %s", len(kept), a.DisplayName, w.whyStrange(t.VillageID, kept[0].Of))
-		if len(over) > 0 {
-			log.Printf("sim/journey: there is no room to keep %s", strings.Join(goodsInWords(over), ", "))
-		}
-		if isAgentNPC(a) {
-			RecordChangeNotice(w, a, GoodsKeptChange{Village: t.VillageName}, now)
-		}
-	}
 	coins = min(coins, max(0, math.MaxInt32-a.Coins))
 	for kind, qty := range pack.Kinds() {
 		pack.Spend(kind, qty-max(0, maxOfKind-a.Goods.Count(kind)))
@@ -254,8 +245,9 @@ func (w *World) endOverdue(a *Actor, now time.Time) {
 		w.journeys.overdue++
 	}
 	log.Printf("sim/journey: %s comes home from %s without a word from there. The last one was at %s", a.DisplayName, t.VillageName, t.HeardAt.Format(time.DateTime))
-	w.journeyEnded(a, JourneyEnd{How: EndSilent, Fog: there, Kept: len(a.Away.Kept)}, now)
-	w.comeHome(a, EndSilent, a.Away.Coins, a.Away.Pack, a.Away.Kept, now)
+	kept, over := w.keep(a, a.Away.Kept, now)
+	w.journeyEnded(a, JourneyEnd{How: EndSilent, Fog: there, Lost: over, Kept: kept}, now)
+	w.comeHome(a, EndSilent, a.Away.Coins, a.Away.Pack, now)
 	if never {
 		w.turnBack(a, fmt.Sprintf("You set out for %s, but the road could not be passed, and you came home again.", t.VillageName), now)
 	} else {

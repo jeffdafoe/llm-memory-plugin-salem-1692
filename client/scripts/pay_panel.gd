@@ -218,6 +218,7 @@ func _show_box() -> void:
     _open_gen += 1
     _keyboard_covers = 0.0
     _layout()
+    _asked_names.clear()
     _ensure_catalog()
     _set_status("")
     _show_page(Page.OFFERS)
@@ -1336,13 +1337,14 @@ func _ensure_catalog() -> void:
 
 
 ## A good that is not in the catalog has come since: somebody has brought it from another
-## village (LLM-1683). So the catalog is asked for again, once for each such good.
+## village (LLM-1683). So the catalog is asked for again, once for each such good while the box
+## is open.
 func _ask_for_name_of(item: String) -> void:
     var n := item.to_lower()
     if n == "" or catalog_labels.is_empty() or catalog_labels.has(n) or _asked_names.has(n):
         return
-    _asked_names[n] = true
-    _send("items")
+    if _send("items"): # not while another answer is on its way
+        _asked_names[n] = true
 
 
 ## The body as JSON, or null. A JSON instance parses quietly; the static

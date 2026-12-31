@@ -230,7 +230,7 @@ func (w *World) goodFromTheRoad(g JourneyGoods) (ItemKind, bool) {
 	}
 	if village == w.Settings.VillageID {
 		def := w.ItemKinds[key]
-		return key, def != nil && !def.Learned()
+		return key, def != nil && def.OfVillage // bread is nobody's, and is never sent as ours
 	}
 	if def := w.learnedGood(village, key); def != nil {
 		return def.Name, true
@@ -259,18 +259,23 @@ func (l *lesson) kindsWithThem() map[ItemKind]*ItemKindDef {
 	return all
 }
 
-// roomFor is how many more goods a village can make us learn.
-func (l *lesson) roomFor(village string) int {
-	all, his := 0, 0
+// count is how many goods of other villages are known, and how many of them a village has told of.
+func (l *lesson) count(village string) (all, told int) {
 	for _, def := range l.kindsWithThem() {
 		if def.Learned() {
 			all++
 			if def.Origin.ToldBy == village {
-				his++
+				told++
 			}
 		}
 	}
-	return max(0, min(l.w.Settings.ForeignGoodsMax-all, l.w.Settings.ForeignGoodsPerVillage-his))
+	return all, told
+}
+
+// roomFor is how many more goods a village can make us learn.
+func (l *lesson) roomFor(village string) int {
+	all, told := l.count(village)
+	return max(0, min(l.w.Settings.ForeignGoodsMax-all, l.w.Settings.ForeignGoodsPerVillage-told))
 }
 
 // learn adds the entry for a good that from has sent, unless it is there. The error says why it
@@ -299,6 +304,11 @@ func (l *lesson) learn(from string, g *VillageGood) error {
 	name, err := l.w.nameOfOrigin(village, g.VillageName)
 	if err != nil {
 		return err
+	}
+	// A better description counts for the village that sends it, and frees a place of the other
+	// one. Without a limit two villages could go on for ever like that.
+	if _, told := l.count(from); known != nil && told >= l.w.Settings.ForeignGoodsPerVillage {
+		return nil
 	}
 	if known == nil && l.roomFor(from) == 0 {
 		return fmt.Errorf("the village knows as many goods of others as it can (%d of one village, %d in all)", l.w.Settings.ForeignGoodsPerVillage, l.w.Settings.ForeignGoodsMax)
@@ -449,16 +459,17 @@ func (w *World) guestBringsNewGoods(from string, b JourneyBody, now time.Time) b
 	if w.guestOn(key) != nil || !w.Settings.ForeignGoods {
 		return false
 	}
-	l, known := &lesson{w: w}, b
-	known.Pack = nil
-	for _, g := range b.Pack {
-		if _, ok := w.goodFromTheRoad(g); ok || g.Of == nil {
-			known.Pack = append(known.Pack, g)
-		} else if l.learn(from, g.Of) != nil {
-			return false
+	l := &lesson{w: w}
+	for _, g := range b.Pack[:min(len(b.Pack), maxKindsCarried)] {
+		if g.Of != nil {
+			_ = l.learn(from, g.Of) // what cannot be learned makes arrivalFrom refuse him
 		}
 	}
-	in, err := w.arrivalFrom(key, known, now)
+	// The whole of the check that he must pass, in a village that knows them already.
+	before := w.ItemKinds
+	w.ItemKinds = l.kindsWithThem()
+	defer func() { w.ItemKinds = before }()
+	in, err := w.arrivalFrom(key, b, now)
 	if err != nil {
 		return false
 	}
@@ -542,6 +553,56 @@ type KeptGood struct {
 
 // maxKept is how many kinds of goods are kept for one person.
 const maxKept = 60
+
+// toKeep is a line from the road as it can be saved. It is there because something was wrong with
+// it, and a text that the database cannot hold would stop every save of the village. So only what
+// has been read and found good stays: which good it is, how many, and a description that is whole.
+func (w *World) toKeep(g JourneyGoods, from string, now time.Time) KeptGood {
+	village, key, _ := g.Of.identity()
+	of := &VillageGood{Village: village, Key: key}
+	if label, one, many, err := g.Of.names(); err == nil {
+		of.Label, of.One, of.Many = label, one, many
+		of.Eases, of.Capabilities = g.Of.Eases, g.Of.Capabilities
+		if c := g.Of.Category; slices.Contains([]ItemCategory{ItemCategoryFood, ItemCategoryDrink, ItemCategoryCraft, ItemCategoryMaterial}, c) {
+			of.Category = c
+		}
+	}
+	if name, err := ParseVillageName(g.Of.VillageName); err == nil {
+		of.VillageName = name
+	}
+	kept := KeptGood{JourneyGoods: JourneyGoods{Kind: roadKey(village, key), Of: of, Qty: g.Qty}, From: from}
+	if w.nameFromTheRoad(g.Seller) != "" {
+		kept.Seller = g.Seller
+		if ago := now.Sub(g.BoughtAt); ago >= 0 && ago < tenYears {
+			kept.BoughtAt = g.BoughtAt.UTC()
+		}
+	}
+	return kept
+}
+
+// keep puts goods away for one of our people who is coming home, and tells him if he is a
+// villager. It returns how many kinds, and what there is no room for.
+func (w *World) keep(a *Actor, goods []KeptGood, now time.Time) (kinds int, over []ActorInventoryRow) {
+	if len(goods) == 0 {
+		return 0, nil
+	}
+	t := a.Away.Trip
+	a.Kept, over = withKept(a.Kept, goods)
+	kinds = len(goods)
+	for _, no := range over {
+		if slices.ContainsFunc(goods, func(g KeptGood) bool { return string(g.Kind) == no.ItemKind && g.Qty == no.Quantity }) {
+			kinds-- // nothing of it is kept
+		}
+	}
+	log.Printf("sim/journey: %d kinds of goods are kept for %s, one of them because: %s", kinds, a.DisplayName, w.whyStrange(t.VillageID, goods[0].Of))
+	if len(over) > 0 {
+		log.Printf("sim/journey: there is no room to keep %s", strings.Join(goodsInWords(over), ", "))
+	}
+	if kinds > 0 && isAgentNPC(a) {
+		RecordChangeNotice(w, a, GoodsKeptChange{Village: t.VillageName}, now)
+	}
+	return kinds, over
+}
 
 // withKept adds goods to those that are kept for somebody, in a new list. over is what there is
 // no room for.

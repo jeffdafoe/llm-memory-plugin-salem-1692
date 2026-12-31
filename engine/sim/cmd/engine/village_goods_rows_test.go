@@ -378,6 +378,19 @@ var villageGoodRows = []struct {
 			j.t.Errorf("he has %d, kept %q", got, j.kept())
 		}
 	}},
+	{"Beverly writes what no database can hold", func(j *journeyTest) {
+		j.comes()
+		trip := j.traveler().Away.Trip.ID
+		j.salem.do(sim.HearJourney(j.beverly.id, "journey_carries", []byte(`{"goods":[{"trip":"`+trip+`","carries":99,"coins":7,"pack":[{"kind":"x","qty":3,"seller":"\u0000",
+			"bought_at":"0000-01-01T00:00:00+23:00","of":{"village":"`+j.beverly.id+`","key":"pie","village_name":"\u0000","label":"\u0000","one":"\ud800","category":"\u0000"}}]}]}`), j.now))
+		j.salem.person("Hannah Boggs").Coins = 77
+		j.salem.save()
+		j.salem.crash()
+		away := j.traveler().Away
+		if away == nil || len(away.Kept) != 1 || away.Kept[0].Qty != 3 || away.Coins != 7 || j.salem.person("Hannah Boggs").Coins != 77 {
+			j.t.Errorf("after a restart: %+v", away)
+		}
+	}},
 	{"the owner of Beverly lets no goods of others in", func(j *journeyTest) {
 		j.salem.adds(sim.ItemKindDef{Name: "almanac", DisplayLabel: "Almanac", Category: "craft"})
 		j.beverly.w.Settings.ForeignGoods = false

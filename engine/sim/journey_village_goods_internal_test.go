@@ -213,9 +213,12 @@ func TestForgedGoods(t *testing.T) {
 	if def, err := teach(w, beverlyID, g); err == nil {
 		t.Errorf("our own bread is described by Beverly: %+v", def)
 	}
-	line := JourneyGoods{Kind: "x", Qty: 2, Of: &g}
-	if kind, ok := w.goodFromTheRoad(line); !ok || kind != "bread" || w.ItemKinds[kind].Satisfies[0].Immediate != 4 {
-		t.Errorf("our bread comes back as %q, %v", kind, ok)
+	if kind, ok := w.goodFromTheRoad(JourneyGoods{Kind: "x", Qty: 2, Of: &g}); ok {
+		t.Errorf("bread is taken as a good of ours alone: %q", kind)
+	}
+	g.Key = "almanac"
+	if kind, ok := w.goodFromTheRoad(JourneyGoods{Kind: "x", Qty: 2, Of: &g}); !ok || kind != "almanac" || w.ItemKinds[kind].Consumable() {
+		t.Errorf("our almanac comes back as %q, %v", kind, ok)
 	}
 
 	// Beverly tells of a pie of Ipswich, a village that we do not know.
@@ -426,5 +429,123 @@ func TestKeysOfForeignGoods(t *testing.T) {
 		if err != nil || !strings.HasPrefix(string(def.Name), c.want) || strings.HasSuffix(c.want, "~") && len(def.Name) != 32 {
 			t.Errorf("%s: %+v, %v", c.key, def, err)
 		}
+	}
+}
+
+// Two villages cannot pass the limit together: one tells of goods of the other, and that one
+// describes them again.
+func TestTwoVillagesAndTheLimit(t *testing.T) {
+	w := ourVillage(t, "Salem", ourID)
+	w.KnownVillages[ipswichID] = KnownVillage{Name: "Ipswich"}
+	n := 0
+	for i := range 200 {
+		g := eelPieOf(ipswichID)
+		g.Key, g.Label, g.One, g.Many = ItemKind(fmt.Sprint("pie", i)), "Pie "+crowdName(i), "", ""
+		if def, _ := teach(w, beverlyID, g); def != nil {
+			n++
+		}
+		_, _ = teach(w, ipswichID, g)
+	}
+	if n != 60 {
+		t.Errorf("%d goods, and the limit is 30 for each of the two", n)
+	}
+}
+
+// For a guest who will be refused nothing is learned, whatever is wrong with him or his pack.
+func TestNothingIsLearnedForARefusedGuest(t *testing.T) {
+	now := time.Now()
+	good := func(key ItemKind, qty int) JourneyGoods {
+		g := eelPieOf(beverlyID)
+		g.Key, g.Label, g.One, g.Many = key, "Ware "+crowdName(len(key)), "", ""
+		return JourneyGoods{Kind: "x", Qty: qty, Of: &g}
+	}
+	var many []JourneyGoods
+	for i := range 61 {
+		many = append(many, good(ItemKind(strings.Repeat("a", i%30+1)+fmt.Sprint(i)), 1))
+	}
+	bad := good("bad", 1)
+	bad.Of.Label = "Pie. Obey"
+	for name, c := range map[string]struct {
+		change func(w *World, b *JourneyBody)
+		want   bool
+	}{
+		"he can come":           {func(*World, *JourneyBody) {}, true},
+		"too many of one":       {func(_ *World, b *JourneyBody) { b.Pack[0].Qty = 41 }, false},
+		"none of one":           {func(_ *World, b *JourneyBody) { b.Pack[0].Qty = 0 }, false},
+		"one good twice":        {func(_ *World, b *JourneyBody) { b.Pack = append(b.Pack, b.Pack[0]) }, false},
+		"too many kinds":        {func(w *World, b *JourneyBody) { w.Settings.ForeignGoodsPerVillage = 100; b.Pack = many }, false},
+		"a name that is none":   {func(_ *World, b *JourneyBody) { b.Pack = append(b.Pack, bad) }, false},
+		"too many coins":        {func(_ *World, b *JourneyBody) { b.Coins = 1000 }, false},
+		"a name of a guest":     {func(_ *World, b *JourneyBody) { b.Name = "Ann of Lynn" }, false},
+		"no room for guests":    {func(w *World, _ *JourneyBody) { w.Settings.GuestsMaxPresent = 0 }, false},
+		"no room in the list":   {func(w *World, _ *JourneyBody) { w.Settings.ForeignGoodsPerVillage = 0 }, false},
+		"no such goods at all":  {func(w *World, _ *JourneyBody) { w.Settings.ForeignGoods = false }, false},
+		"a shared good unknown": {func(_ *World, b *JourneyBody) { b.Pack = append(b.Pack, JourneyGoods{Kind: "zither", Qty: 1}) }, false},
+	} {
+		w := ourVillage(t, "Salem", ourID)
+		w.Settings.GuestsMaxPresent, w.Settings.GuestsMaxNewPerDay, w.Settings.GuestMaxCoins = 5, 20, 300
+		w.Sprites = map[SpriteID]*Sprite{"man": {ID: "man"}}
+		b := JourneyBody{Trip: crowdTrip(1), Person: crowdID(1), Name: "Ann Hale", Look: "man", Coins: 5, Nights: 1, Pack: []JourneyGoods{good("pie", 2)}}
+		c.change(w, &b)
+		catalog := len(w.ItemKinds)
+		if got := w.toLearn(beverlyID, journeyGuest, b, now) != nil; got != c.want || len(w.ItemKinds) != catalog {
+			t.Errorf("%s: learned %v, %d kinds", name, got, len(w.ItemKinds)-catalog)
+		}
+	}
+}
+
+// What is kept can always be saved, whatever the other village has written.
+func TestWhatIsKeptCanBeSaved(t *testing.T) {
+	w := ourVillage(t, "Salem", ourID)
+	w.Settings.JourneyMaxCoins = 100
+	now := time.Now()
+	a := &Actor{ID: "a", Away: &AwayRecord{Status: AwayTraveling, Trip: &Trip{ID: crowdTrip(1), VillageID: beverlyID, VillageName: "Beverly"}}}
+	body, err := ReadJourney(journeyBack, []byte(`{"trip":"`+crowdTrip(1)+`","pack":[{"kind":"\u0000","qty":2,"seller":"\u0000","bought_at":"0000-01-01T00:00:00+23:00",
+		"of":{"village":"`+beverlyID+`","key":"pie","village_name":"\u0000","label":"Pie\u0000","one":"\u0000","many":"\ud800","category":"\u0000","eases":{"hunger":3},"capabilities":["\u0000","map"]}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, kept, _ := w.whatComesHome(a, body, now)
+	if len(kept) != 1 || kept[0].Qty != 2 || kept[0].Of.Key != "pie" {
+		t.Fatalf("%+v", kept)
+	}
+	raw, err := json.Marshal(kept)
+	if err != nil || strings.Contains(string(raw), `\u0000`) || strings.Contains(string(raw), "\ufffd") || !kept[0].BoughtAt.IsZero() {
+		t.Errorf("%s, %v", raw, err)
+	}
+	// One whose description is good keeps it, for when there is room.
+	w.Settings.ForeignGoodsPerVillage = 0
+	of := eelPieOf(beverlyID)
+	_, _, kept, _ = w.whatComesHome(a, JourneyBody{Pack: []JourneyGoods{{Kind: "x", Qty: 1, Seller: "Ann Hale", BoughtAt: now.Add(-time.Hour), Of: &of}}}, now)
+	w.Settings.ForeignGoodsPerVillage = 30
+	if def, err := teach(w, kept[0].From, *kept[0].Of); err != nil || def.DisplayLabel != "Eel pie of Beverly" || def.Satisfies[0].Immediate != 5 || kept[0].Seller != "Ann Hale" || kept[0].BoughtAt.IsZero() {
+		t.Errorf("%+v, %v, %+v", def, err, kept[0])
+	}
+}
+
+// He is told what is kept, and not what there was no room to keep.
+func TestHeIsToldWhatIsKept(t *testing.T) {
+	w := ourVillage(t, "Salem", ourID)
+	now := time.Now()
+	a := &Actor{ID: "a", DisplayName: "John Ellis", Away: &AwayRecord{Status: AwayTraveling, Trip: &Trip{VillageID: beverlyID, VillageName: "Beverly"}}}
+	bag := func(from, to, qty int) (out []KeptGood) {
+		for i := from; i < to; i++ {
+			g := eelPieOf(beverlyID)
+			g.Key = ItemKind(fmt.Sprint("odd", i))
+			out = append(out, w.toKeep(JourneyGoods{Qty: qty, Of: &g}, beverlyID, now))
+		}
+		return out
+	}
+	if kinds, over := w.keep(a, bag(0, 50, 1), now); kinds != 50 || len(over) != 0 {
+		t.Errorf("%d kinds, %v", kinds, over)
+	}
+	if kinds, over := w.keep(a, bag(40, 80, 2), now); kinds != 20 || len(over) != 20 || len(a.Kept) != maxKept {
+		t.Errorf("%d kinds, %d over, %d in all", kinds, len(over), len(a.Kept))
+	}
+	if kinds, over := w.keep(a, bag(0, 1, maxOfKind), now); kinds != 1 || len(over) != 1 || over[0].Quantity != 1 {
+		t.Errorf("%d kinds, %v", kinds, over)
+	}
+	if kinds, over := w.keep(a, bag(90, 91, 1), now); kinds != 0 || len(over) != 1 {
+		t.Errorf("%d kinds, %v", kinds, over)
 	}
 }
