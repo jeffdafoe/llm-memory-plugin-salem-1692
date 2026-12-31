@@ -219,7 +219,18 @@ func DriftInRooms(now time.Time, rng *rand.Rand) Command {
 }
 
 func roomDriftIdle(a *Actor, sid StructureID) bool {
-	if a.Kind == KindPC || IsMagistrateActorID(a.ID) || a.State == StateSleeping || a.RoomSquare == nil || a.MoveIntent != nil || a.RoomChore != "" ||
+	return a.RoomChore == "" && roomFree(a, sid)
+}
+
+// danceFree is roomDriftIdle, but somebody who is dancing counts too.
+func danceFree(a *Actor, sid StructureID) bool {
+	return (a.RoomChore == "" || isDanceChore(a.RoomChore)) && roomFree(a, sid)
+}
+
+// roomFree is what the two have in common: a villager, not the room's keeper, who is
+// awake, here to stay and at no meal or task. Their chore is not looked at.
+func roomFree(a *Actor, sid StructureID) bool {
+	if a.Kind == KindPC || IsMagistrateActorID(a.ID) || a.State == StateSleeping || a.RoomSquare == nil || a.MoveIntent != nil ||
 		a.SourceActivity != nil || roomRole(a, sid) == roomlayout.RoleKeeper {
 		return false
 	}

@@ -29,6 +29,8 @@ type pcMoveInsideRequest struct {
 type pcMoveInsideResponse struct {
 	Square roomlayout.Square   `json:"square"`
 	Path   []roomlayout.Square `json:"path"`
+	// MayDance: ask them "Would you like to join?" when they get there (LLM-1355).
+	MayDance bool `json:"may_dance,omitempty"`
 }
 
 // handlePCMoveInside walks the caller's PC to a square of its room. 400 for a
@@ -70,7 +72,7 @@ func (s *Server) handlePCMoveInside(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "unexpected move result")
 		return
 	}
-	writeJSON(w, pcMoveInsideResponse{Square: out.Square, Path: out.Path})
+	writeJSON(w, pcMoveInsideResponse{Square: out.Square, Path: out.Path, MayDance: out.MayDance})
 }
 
 // pcGoRoomRequest: the room to go to through a door or the stairs of the room
@@ -169,7 +171,13 @@ func moveInsidePCCommand(username string, to roomlayout.Square) sim.Command {
 			if a.InsideRoomID != roomBefore {
 				return nil, sim.ErrRoomSquareRefused
 			}
-			return sim.MovePCInRoom(actorID, to).Fn(world)
+			now := time.Now().UTC()
+			res, err := sim.MovePCInRoom(actorID, to).Fn(world)
+			if out, ok := res.(sim.RoomMoveResult); ok && err == nil {
+				out.MayDance = sim.AskToDance(world, actorID, now)
+				return out, nil
+			}
+			return res, err
 		},
 	}
 }

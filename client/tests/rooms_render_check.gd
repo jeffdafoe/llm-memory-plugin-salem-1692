@@ -6,7 +6,7 @@ extends "res://tests/interior_panel_test.gd"
 ## Opens each room in SCENES with villagers at its stations and what they are
 ## served, and saves six frames of each as OUT_DIR/room-<scene>-<frame>.png.
 
-const ROWS := "C:/tmp/llm/llm1067/live_outfits.json"
+var ROWS := OS.get_environment("OUTFIT_ROWS") if OS.has_environment("OUTFIT_ROWS") else "C:/tmp/llm/llm1067/live_outfits.json"
 const OUT_DIR := "C:/tmp/llm/llm1067/client/"
 const TAVERN_ID := "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9"
 const INN_ID := "019d98af-ac9b-7833-8e03-5a7015bb5b0c"

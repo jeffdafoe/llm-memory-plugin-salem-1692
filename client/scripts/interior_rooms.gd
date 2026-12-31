@@ -592,6 +592,10 @@ const ROOMS := {
 
 ## One art square: the room art is drawn one 16 px tile per footprint tile.
 const SQUARE_PX := 16
+## The two sides of a couple who dance (LLM-1355), as the engine sends them in
+## `room_chore`, and the way each looks: at the other one. Not in a plan's chores,
+## as people dance on any floor.
+const DANCE_FACING := {"dance_west": "east", "dance_east": "west"}
 ## On a last row the room's picture cuts part way (middle, LLM-1356): the feet
 ## this far above the room's bottom edge, just over the near wall's beam.
 const CUT_ROW_FEET := 5
@@ -750,6 +754,10 @@ static func chore_spot(room: Dictionary, chore: String, square: Vector2i) -> Dic
     if spot.is_empty():
         return {}
     spot["pose"] = "stand"
+    if DANCE_FACING.has(chore):
+        spot["dance"] = chore
+        spot["facing"] = DANCE_FACING[chore]
+        return spot
     for c in room.get("chores", []):
         if str(c.get("id", "")) != chore:
             continue
@@ -828,7 +836,7 @@ static func square_at(room: Dictionary, art: Vector2, held := {}) -> Vector2i:
         if Rect2(at + STATION_BOX.position, STATION_BOX.size).has_point(art):
             return spot.get("square", Vector2i(-1, -1))
     var square := Vector2i(floori(art.x / SQUARE_PX), floori(art.y / SQUARE_PX))
-    if walkable(room, square) and not piece_only(room, square):
+    if walkable(room, square) and not piece_only(room, square) and not held.has(square):
         return square
     # Seats and standing places first (a tap on the table is a chair), plain
     # floor only when none is in reach.

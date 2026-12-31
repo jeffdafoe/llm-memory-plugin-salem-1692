@@ -78,6 +78,11 @@ signal room_tapped(to: String)
 signal bed_tapped
 ## A tap on the bed they lie asleep in (LLM-1226): main.gd wakes them.
 signal wake_tapped
+## The player's character has got to where may_dance was said for (ask_dance_at):
+## the time to ask (LLM-1355).
+signal dance_offered
+## The music has stopped here, or the window has closed: nothing to ask any more.
+signal dance_over
 
 const FONT_PATH := "res://assets/fonts/IMFellEnglish-Regular.ttf"
 const MAX_PIXEL_SCALE := 4
@@ -495,6 +500,14 @@ var _way_tap := Vector2.ZERO
 ## the building, "" to lie down), "left": seconds before it goes anyway}. {}
 ## for nothing waiting. A newer tap replaces it.
 var _after_walk: Dictionary = {}
+## Where the player is to be asked to dance once their walk has brought them there,
+## and the seconds that is waited for (LLM-1355); {} for nowhere. A newer tap drops it.
+var _dance_ask: Dictionary = {}
+## The open floor that the last tap asked for, or (-1, -1): the answer to an older walk
+## asks nothing.
+var _floor_asked := Vector2i(-1, -1)
+## The music was heard here in the last frame.
+var _music_here := false
 ## The player's character is asleep (set_asleep): a tap on their bed wakes
 ## them, a tap anywhere else wakes them and walks them there (LLM-1226).
 var asleep := false
@@ -1469,6 +1482,10 @@ func close() -> void:
     visible = false
     _shutting = false
     _after_walk = {}
+    _dance_ask = {}
+    _floor_asked = Vector2i(-1, -1)
+    _music_here = false
+    dance_over.emit()
     _press = {}
     hide_tag()
     _hide_wear()
@@ -1560,6 +1577,7 @@ func _process(delta: float) -> void:
     if not is_stall():
         _follow(delta)
         _walk_then(delta)
+        _ask_to_dance(delta)
         _shut_doors(delta)
         _carry_follow()
         _eat()
@@ -4182,6 +4200,8 @@ func _on_stage_input(event: InputEvent) -> void:
 ## tap on a person opens talk. In a room the player's character is drawn in,
 ## a tap on the floor or a free seat walks them there (floor_tapped).
 func _tap(local: Vector2) -> void:
+    _dance_ask = {}
+    _floor_asked = Vector2i(-1, -1)
     var thing := _other_than_me(thing_at(local))
     _show_tag(_hover_thing(local), TAG_SECONDS)
     if str(thing.get("kind", "")) == "person":
@@ -4207,6 +4227,7 @@ func _tap(local: Vector2) -> void:
         var square := InteriorRooms.square_at(room, art, _held_squares())
         if square != Vector2i(-1, -1):
             _after_walk = {}
+            _floor_asked = square
             floor_tapped.emit(square)
 
 
@@ -4260,6 +4281,25 @@ func _walk_then(delta: float) -> void:
         _go_now()
     elif float(_after_walk["left"]) <= 0.0:
         _walk_not_seen()
+
+
+## The engine says the player may dance on `square`, which they walk to now.
+func ask_dance_at(square: Vector2i) -> void:
+    if square == _floor_asked and _music_on():
+        _dance_ask = {"square": square, "left": AFTER_WALK_SECONDS}
+
+
+func _ask_to_dance(delta: float) -> void:
+    if not _music_on():
+        _dance_ask = {}
+    if _dance_ask.is_empty():
+        return
+    _dance_ask["left"] = float(_dance_ask["left"]) - delta
+    if _standing_on(_dance_ask["square"]):
+        _dance_ask = {}
+        dance_offered.emit()
+    elif float(_dance_ask["left"]) <= 0.0:
+        _dance_ask = {}
 
 
 ## The walk was not seen to reach the square in time (LLM-1395). When the
@@ -6029,16 +6069,17 @@ func _meal_motion(holder: Node2D, spr: AnimatedSprite2D, id: String, dish: Node2
     return anim if spr.sprite_frames.has_animation(anim) else ""
 
 
-## Whoever stands on the dance floor while the fiddle plays here dances; anyone
-## else who was dancing stands still (LLM-1217). Their places face each other, so
-## the couple's middle is ahead of them.
+## Whoever the engine has dancing dances while the fiddle plays here, once the other
+## one of the couple is beside them (LLM-1217, LLM-1355); anyone else who was dancing
+## stands still. The two face each other, so the couple's middle is ahead of them.
 func _dance() -> void:
-    var music := world != null and str(world.music_at) == structure_id and structure_id != ""
+    var music := _music_on()
+    if _music_here and not music:
+        dance_over.emit()
+    _music_here = music
     for holder in _people.get_children():
         var spot: Dictionary = _spot_of.get(str(holder.name), {})
-        var use = spot.get("use", [])
-        var busy := holder.has_meta("walking") or holder.has_meta("entering") or holder.has_meta("leaving")                 or holder.has_meta("eating") or holder.has_meta("piece")
-        if not music or busy or not (use is Array and (use as Array).has("dance")):
+        if not music or not spot.has("dance") or _dance_busy(holder) or not _partner_there(spot):
             if holder.has_meta("dancing"):
                 _stop_dancing(holder, spot)
             continue
@@ -6047,7 +6088,7 @@ func _dance() -> void:
             continue
         if not holder.has_meta("dancing"):
             holder.set_meta("dancing", spr.position.y)
-        var west := str(spot.get("facing", "east")) == "east"
+        var west := str(spot["dance"]) == "dance_west"
         var middle: Vector2 = (holder.get_meta("home") as Vector2) + Vector2(Dance.PLACE if west else -Dance.PLACE, 0)
         # Each couple is at its own point in the dance.
         var step := Dance.step(Time.get_unix_time_from_system() + middle.x, west)
@@ -6056,6 +6097,28 @@ func _dance() -> void:
         var anim := str(step["facing"]) + "_walk"
         if spr.sprite_frames.has_animation(anim) and (spr.animation != anim or not spr.is_playing()):
             spr.play(anim, Dance.WALK_SPEED)
+
+
+## The fiddle plays in this room.
+func _music_on() -> bool:
+    return world != null and structure_id != "" and str(world.music_at) == structure_id
+
+
+func _dance_busy(holder: Node2D) -> bool:
+    return holder.has_meta("walking") or holder.has_meta("entering") or holder.has_meta("leaving") \
+        or holder.has_meta("eating") or holder.has_meta("piece")
+
+
+## Whether the other one of the couple stands beside `spot`, ready to dance.
+func _partner_there(spot: Dictionary) -> bool:
+    var west := str(spot["dance"]) == "dance_west"
+    var beside: Vector2i = spot["square"] + (Vector2i(1, 0) if west else Vector2i(-1, 0))
+    for id in _spot_of:
+        var other: Dictionary = _spot_of[id]
+        if str(other.get("dance", "")) == ("dance_east" if west else "dance_west") and other.get("square") == beside:
+            var holder := _holder(id)
+            return holder != null and not _dance_busy(holder)
+    return false
 
 
 ## The hop ends at once. What they do next has its own place and pose: a walk starts

@@ -1795,6 +1795,10 @@ func buildSurroundings(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnap
 		PlayingFiddle:     snap.Music.ActorID != "" && snap.Music.ActorID == actorID,
 		Dancing:           a.Dancing,
 	}
+	if a.Dancing && a.DancingWith != "" && snap.Actors[a.DancingWith] != nil {
+		m := resolveCoPresentMember(snap, actorID, a, a.DancingWith)
+		s.DancingWith = descriptorLabel(m.DisplayName, m.Role, m.Acquainted)
+	}
 	// The village month, so a winter storm reads as snow (LLM-850), with the
 	// operator month override applied (LLM-889). A snapshot with no village
 	// date leaves it zero, and a storm there is rain.

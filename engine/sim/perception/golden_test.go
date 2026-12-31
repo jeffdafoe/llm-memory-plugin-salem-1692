@@ -2348,6 +2348,21 @@ var perceptionScenarios = []perceptionScenario{
 		build:   func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return danceInTheTavern("bishop") },
 	},
 	{
+		name: "villager_dances_with_a_player",
+		summary: "LLM-1355: a player said yes to a dance, and Goodwife Bishop came. Her own turn: the golden pins that she " +
+			"reads who she is dancing with, and '(dancing)' on the player's name.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			snap, id, warrants := danceInTheTavern("bishop")
+			bishop := snap.Actors["bishop"]
+			bishop.DancingWith = "jeff"
+			bishop.ColocatedAudienceIDs = append(bishop.ColocatedAudienceIDs, "jeff")
+			bishop.Acquaintances["Jefferey Cole"] = sim.Acquaintance{}
+			snap.Actors["jeff"] = &sim.ActorSnapshot{Kind: sim.KindPC, DisplayName: "Jefferey Cole", State: sim.StateIdle,
+				InsideStructureID: "tavern", Dancing: true, DancingWith: "bishop", Needs: map[sim.NeedKey]int{}}
+			return snap, id, warrants
+		},
+	},
+	{
 		name: "traveler_returner_self_preface",
 		summary: "LLM-372: a returning traveler (Elias Drum the peddler, back for his 3rd visit) perceives its OWN turn. " +
 			"The golden pins the returner continuity that closes the self-preface — 'You have come through Salem a few " +

@@ -49,6 +49,7 @@ const POPUPS := {
     "clothes": ["_step_clothes", "_step_clothes_new"],
     "mends": ["_step_mend_offer", "_step_mend_fence", "_step_mend_crate", "_step_mend_sign"],
     "mends2": ["_step_mend_post", "_step_mend_winch", "_step_mend_road", "_step_mend_shop"],
+    "dance": ["_step_dance_floor", "_step_dance", "_step_dance_yes"],
     "door": ["_step_door", "_step_door_unanswered", "_step_note", "_step_feed"],
     "fire": ["_step_fire", "_step_fire_game", "_step_candle", "_step_notice"],
     "notice": ["_step_notice", "_step_notice_last", "_step_notice_one", "_step_notice_bare"],
@@ -386,6 +387,32 @@ func _step_note_ready() -> void:
 
 func _step_feed() -> void:
     _popup(load("res://scripts/feed_prompt.gd").new()).open("cow", "Cow 2", "sage")
+
+
+# --- a dance in the Tavern (LLM-1355) ---
+
+## Lewis Walker plays, a couple dances by the stage, and the player has walked to
+## the open floor in front of the long table.
+func _step_dance_floor() -> void:
+    _open([TAVERN_ID, [["bar", 2, ""], ["stage", 3, ""], ["dance_1", 0, ""], ["dance_2", 6, ""], ["seat_east", 1, "stew"], ["bar_north", 7, "ale"]]])
+    _world.placed_npcs["p0"].set_meta("room_square", [6, 7])
+    _world.placed_npcs["p2"].set_meta("room_chore", "dance_west")
+    _world.placed_npcs["p3"].set_meta("room_chore", "dance_east")
+    _panel.open(TAVERN_ID)
+
+func _step_dance() -> void:
+    var box: CanvasLayer = load("res://scripts/confirm_box.gd").new()
+    _popup(box)
+    box.ask("Music is playing and people are dancing. Would you like to join?", "Dance", func(): pass, "Not now")
+
+## The one who sat at the round table has come.
+func _step_dance_yes() -> void:
+    _shown.close()
+    _world.placed_npcs["p0"].set_meta("room_chore", "dance_west")
+    _world.placed_npcs["p4"].set_meta("room_square", [7, 7])
+    _world.placed_npcs["p4"].set_meta("room_chore", "dance_east")
+    _world.meals = {}
+    _panel.open(TAVERN_ID)
 
 
 func _step_fire() -> void:

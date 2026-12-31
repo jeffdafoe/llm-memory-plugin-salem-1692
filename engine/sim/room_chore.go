@@ -56,7 +56,7 @@ func WorkInRooms(now time.Time, rng *rand.Rand) Command {
 				watched := playerInRoom(w, ids, now)
 				for _, id := range ids {
 					a := w.Actors[id]
-					if a == nil {
+					if a == nil || isDanceChore(a.RoomChore) {
 						continue
 					}
 					who := ""

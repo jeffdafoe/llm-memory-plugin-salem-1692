@@ -253,7 +253,11 @@ func (w *World) placeRoomSquaresOnLoad() {
 	ids := make([]ActorID, 0)
 	for id, a := range w.Actors {
 		if a.RoomSquare != nil {
-			saved[id] = savedSquare{copyRoomSquare(a.RoomSquare), a.RoomSquareRoom, a.RoomChore}
+			chore := a.RoomChore
+			if isDanceChore(chore) {
+				chore = "" // no dance outlives a restart; they keep the square
+			}
+			saved[id] = savedSquare{copyRoomSquare(a.RoomSquare), a.RoomSquareRoom, chore}
 		}
 		a.RoomSquare = nil
 		a.RoomChore = ""
@@ -364,6 +368,8 @@ var ErrRoomSquareRefused = errors.New("you cannot go there")
 type RoomMoveResult struct {
 	Square roomlayout.Square
 	Path   []roomlayout.Square
+	// MayDance: AskToDance's answer, filled in by the route (LLM-1355).
+	MayDance bool
 }
 
 // MovePCInRoom walks a player's character to another square of the room they

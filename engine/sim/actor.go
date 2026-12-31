@@ -2198,6 +2198,9 @@ type ActorSnapshot struct {
 
 	// Dancing: on the dance floor while the fiddle plays (dance.go, LLM-1217).
 	Dancing bool
+	// DancingWith: the player a villager dances with, or the villager a player does
+	// (LLM-1355). "" in a couple of villagers.
+	DancingWith ActorID
 
 	// ColocatedAudienceIDs are the conversational actors an UNHUDDLED actor would
 	// reach if it spoke from its current position — the non-mutating read mirror

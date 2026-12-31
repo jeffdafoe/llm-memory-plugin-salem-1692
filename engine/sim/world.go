@@ -1837,13 +1837,14 @@ type World struct {
 	cartRoundMoves     bool                  // the engine itself moves the man of a round just now
 	waterfowlTick      waterfowlTickerState
 	familiarTick       familiarTickerState
-	music              Music        // who is playing the fiddle (fiddle.go)
-	dance              danceTurn    // who has the dance floor (dance.go)
-	party              *tavernParty // the villagers are called to the Tavern (tavern_party.go)
-	courtCall          *courtCall   // the villagers are called to court (court_call.go)
-	courtRoom          *courtRoom   // the court sits in the Meeting House (court_room.go)
-	courtAfter         *courtAfter  // the Magistrate has left, and the people may stay (court_after.go)
-	courtQuestions     uint64       // the number of the court's last question (court_question.go)
+	music              Music                   // who is playing the fiddle (fiddle.go)
+	dance              danceTurn               // who has the dance floor (dance.go)
+	playerDances       map[ActorID]playerDance // the players who dance, and with whom (dance.go)
+	party              *tavernParty            // the villagers are called to the Tavern (tavern_party.go)
+	courtCall          *courtCall              // the villagers are called to court (court_call.go)
+	courtRoom          *courtRoom              // the court sits in the Meeting House (court_room.go)
+	courtAfter         *courtAfter             // the Magistrate has left, and the people may stay (court_after.go)
+	courtQuestions     uint64                  // the number of the court's last question (court_question.go)
 	sightingTick       sightingTickerState
 	pricingTick        pricingTickerState
 	grazerTick         grazerTickerState
@@ -3594,6 +3595,7 @@ func (w *World) publishedActorSnapshot(a *Actor, now time.Time, ledgerLoopHuddle
 	sa.CourtFloor = sa.AtCourt && w.courtRoom.floorOpen()
 	sa.CourtQuestion = courtQuestionFor(w, a)
 	sa.Dancing = dancing(w, a)
+	sa.DancingWith = dancingWith(w, a.ID)
 	// Co-presence for the unhuddled (ZBBS-WORK-407): precompute who an
 	// unhuddled conversational NPC would reach if it spoke now, so perception's
 	// "## Around you" line and the speak no-audience gate share one scope rule
