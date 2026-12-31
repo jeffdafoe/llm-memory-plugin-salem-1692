@@ -5,7 +5,7 @@ extends "res://scripts/brown_window.gd"
 ##   window.bring("night-watch", "The Night Watch", night_watch_layer.open)
 ##
 ## Once the art is here it stays until the page is left, and the game opens at once. Closing
-## the window stops the download.
+## the window gives it up.
 
 const Files := preload("res://scripts/subgame_files.gd")
 
@@ -35,6 +35,8 @@ var _act := Callable()
 var _opens_in := -1
 var _bytes := 0
 var _waited := 0.0
+## The last download in this page came to nothing.
+var _failed := false
 
 
 func _ready() -> void:
@@ -105,7 +107,10 @@ func _fetch() -> void:
     _http.body_size_limit = int(made[_game]["size"])
     _bytes = 0
     _waited = 0.0
-    if _http.request("%s/subgames/%s" % [from, made[_game]["file"]]) != OK:
+    # A browser joins a second request for a file to one that still runs, and the first may
+    # hang on a dead line. This makes it ask again.
+    var headers := PackedStringArray(["Cache-Control: no-cache"]) if _failed else PackedStringArray()
+    if _http.request("%s/subgames/%s" % [from, made[_game]["file"]], headers) != OK:
         _fail(FAILED)
         return
     set_process(true)
@@ -116,6 +121,7 @@ func _kept_at() -> String:
 
 
 func _fail(why: String) -> void:
+    _failed = true
     set_process(false)
     words.text = why
     bar.visible = false
@@ -134,6 +140,7 @@ func _on_fetched(result: int, code: int, _headers: PackedStringArray, _body: Pac
     if not ProjectSettings.load_resource_pack(_kept_at(), false):
         _fail(FAILED)
         return
+    _failed = false
     bar.value = 1.0
     _opens_in = 2
 

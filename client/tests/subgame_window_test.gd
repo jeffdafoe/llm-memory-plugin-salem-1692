@@ -37,6 +37,7 @@ var _status := 200
 var _body := PackedByteArray()
 var _holds := false
 var _asked: Array[String] = []
+var _fresh: Array[bool] = []  # whether it was asked past the browser's store
 var _window: CanvasLayer = null
 var _opened := 0
 var _games := 0
@@ -87,7 +88,9 @@ func _serve() -> void:
         caller.poll()
         if _holds or caller.get_available_bytes() == 0:
             continue
-        _asked.append(caller.get_utf8_string(caller.get_available_bytes()).get_slice(" ", 1))
+        var request: String = caller.get_utf8_string(caller.get_available_bytes())
+        _asked.append(request.get_slice(" ", 1))
+        _fresh.append(request.contains("Cache-Control: no-cache"))
         caller.put_data(("HTTP/1.1 %d X\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % [_status, _body.size()]).to_utf8_buffer())
         caller.put_data(_body)
         _callers.erase(caller)
@@ -100,6 +103,7 @@ func _start() -> void:
     _status = 200
     _holds = false
     _asked.clear()
+    _fresh.clear()
     _callers.clear()
     if not _server.is_listening():
         _check("the test's server listens", _server.listen(PORT, "127.0.0.1"), OK)
@@ -209,6 +213,7 @@ func _test_a_dead_line() -> void:
     _window.patience = 5.0
     _window.again.pressed.emit()
     await _wait(func() -> bool: return _opened > 0)
+    _check("trying again does not join the dead request", _fresh[-1], true)
     _done()
 
 
@@ -237,6 +242,7 @@ func _test_closed_meanwhile() -> void:
     _bring()
     await _wait(func() -> bool: return _opened > 0)
     _check("the next time it does", [_opened, _window.is_open()], [1, false])
+    _check("from the browser's store, if it is there", _fresh.has(true), false)
     _done()
 
 
