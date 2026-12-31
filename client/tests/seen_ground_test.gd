@@ -142,7 +142,7 @@ func _thing(id: String, tile: Vector2i, w: int, h: int, building := true) -> Nod
     thing.add_child(sprite)
     _world.get_node("Objects").add_child(thing)
     _world.placed_objects[id] = thing
-    _dark.buildings_changed()
+    _dark.building_placed()
     return thing
 
 
@@ -187,18 +187,21 @@ func _test_the_record() -> void:
     # The next one takes its place: another login, or a new connection.
     _dark.take_record(_answer(FIRST, W, H, [Vector2i(3, 3)]))
     _check("a new record", [_dark_at(3, 3), _dark_at(0, 0)], [false, true])
-    _dark.take_record({})
+    _dark.forget()
     _check("no character", _dark_at(3, 3), true)
     _done("_test_the_record")
 
 
 func _test_a_record_that_is_no_record() -> void:
-    var short := _answer(FIRST, W, H, [Vector2i(3, 3)])
-    short["map_h"] = H + 30
-    _dark.take_record(short)
-    _check("too few bits: all is dark", _dark_at(3, 3), true)
-    _dark.take_record({"map_w": "x", "seen": 4})
-    _check("nonsense", _dark_at(3, 3), true)
+    _check("a good one", _dark.take_record(_answer(FIRST, W, H, [Vector2i(3, 3)], 9)), true)
+    var good := _answer(FIRST, W, H, [])
+    for change in [{"map_h": H + 30}, {"map_w": 0}, {"map_w": -W, "map_h": -H}, {"map_w": "x"}, {"map_w": 1e9}, {"sight": 0},
+            {"sight": null}, {"first_x": "1"}, {"seen": ""}, {"seen": 4}, {"seen": null}]:
+        var bad := good.duplicate()
+        bad.merge(change, true)
+        _check("%s is refused" % change, _dark.take_record(bad), false)
+    _check("so is nothing at all", _dark.take_record({}), false)
+    _check("and all is as it was", [_dark_at(3, 3), _dark.sight], [false, 9])
     _done("_test_a_record_that_is_no_record")
 
 
@@ -297,6 +300,15 @@ func _test_a_building_opens_as_one() -> void:
     _thing("new", Vector2i(60, 47), 4, 12)
     _dark.tick(0.016)
     _check("a new house", _dark._dark_buildings.size(), 0)
+    # The far house is moved away, and the near one is taken down.
+    var far: Node2D = _world.placed_objects["far"]
+    far.position = Vector2(0.5, 41.0) * TILE
+    _world.placed_objects["house"].free()
+    _world.placed_objects.erase("house")
+    _dark.building_moved()
+    _dark.tick(0.016)
+    _check("where they stood it is dark, but for the ground that he has seen", [_dark_at(60, 34), _dark_at(18, 15), _dark_at(60, 42), _dark_at(20, 21)], [true, true, false, false])
+    _check("and the new house is still open", [_dark_at(60, 38), _dark._opening.size()], [false, 0])
     _done("_test_a_building_opens_as_one")
 
 
@@ -363,16 +375,27 @@ func _test_the_answers_of_the_engine() -> void:
         _world._on_seen_ground_loaded(result, code, PackedStringArray(), body.to_utf8_buffer(), from)
     tell.call(200, JSON.stringify(_answer(FIRST, W, H, [Vector2i(3, 3)])))
     _check("the record", [_dark_at(3, 3), _world.asked], [false, 0])
-    for bad in [[503, ""], [429, "{}"], [403, "{\"code\":\"held\"}"], [200, "[1]"]]:
+    for bad in [[503, ""], [429, "{}"], [403, "{\"code\":\"held\"}"], [200, "[1]"], [200, "{}"]]:
         tell.call(bad[0], bad[1])
     tell.call(0, "", http, HTTPRequest.RESULT_CANT_CONNECT)
-    _check("what is no answer is asked again, and nothing closes", [_world.asked, _dark_at(3, 3)], [5, false])
+    _check("what is no answer is asked again, and nothing closes", [_world.asked, _dark_at(3, 3)], [6, false])
     var old := HTTPRequest.new()
     _world.add_child(old)
     tell.call(404, "", old)
     _check("an old answer", _dark_at(3, 3), false)
     tell.call(404, "")
-    _check("no character here", [_dark_at(3, 3), _world.asked], [true, 5])
+    _world._ask_seen_ground_when_back()
+    _check("no character here", [_dark_at(3, 3), _world.asked], [true, 6])
+    _person("me", Vector2i(50, 50))
+    _world._ask_seen_ground_when_back()
+    _world._ask_seen_ground_when_back()
+    _check("he comes back from a journey: asked once", _world.asked, 7)
+    tell.call(200, JSON.stringify(_answer(FIRST, W, H, [Vector2i(3, 3)])))
+    _check("and sees what he saw before", _dark_at(3, 3), false)
+    _world.forget_seen_ground()
+    _check("the login is over", _dark_at(3, 3), true)
+    tell.call(200, JSON.stringify(_answer(FIRST, W, H, [Vector2i(3, 3)])))
+    _check("an answer for the player before", _dark_at(3, 3), true)
     _done("_test_the_answers_of_the_engine")
 
 
@@ -394,14 +417,12 @@ func _test_a_press_in_the_dark_walks() -> void:
     root.add_child(main)
     main.world = _world
     _thing("house", Vector2i(10, 10), 4, 4)
-    # main.gd asks where the pointer is, and without a screen that is always its corner.
-    # So the camera brings the house there.
-    var at: Vector2 = root.get_mouse_position()
+    # Where the house is on the screen. The pointer is somewhere else.
     var camera: Camera2D = main.get_node("Camera")
-    camera.anchor_mode = Camera2D.ANCHOR_MODE_FIXED_TOP_LEFT
-    camera.position = _middle(Vector2i(10, 9)) - at
+    camera.position = _middle(Vector2i(14, 12))
     camera.force_update_scroll()
     await process_frame
+    var at: Vector2 = root.get_canvas_transform() * _middle(Vector2i(10, 9))
 
     var dark: Dictionary = await _press(main, server, at)
     _check("a press in the dark walks to the ground there", dark.get("destination", {}), {"kind": "position", "position": {"x": 10.0, "y": 9.0}})

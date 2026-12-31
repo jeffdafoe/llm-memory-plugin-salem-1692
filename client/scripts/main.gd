@@ -1291,6 +1291,7 @@ func _show_login_screen(message: String) -> void:
     world.roaming_fish.editing = false
     world.village_edge.set_editing(false)
     world.seen_ground.set_editing(false)
+    world.forget_seen_ground()
     _put_out_loading_lamp()
     if login_screen != null:
         login_screen.modulate = Color(1, 1, 1, 1)
@@ -1805,7 +1806,7 @@ func _spend_cached_item(item_kind: String) -> void:
 ##   - Click landed on open ground → send {target_x, target_y}. Walk to
 ##     the tile, no inside flip. Same as before structure routing.
 ##
-## World coordinates come from world.get_global_mouse_position so camera
+## World coordinates come from the canvas transform so camera
 ## pan / zoom are baked in. Lazy-create the HTTPRequest so we don't
 ## allocate one until the player actually clicks.
 func _post_pc_move_to_screen(screen_pos: Vector2, repair_probed: bool = false) -> void:
@@ -1912,7 +1913,7 @@ func _post_pc_move_to_screen(screen_pos: Vector2, repair_probed: bool = false) -
             })
     else:
         # Empty-ground click → walk to that tile.
-        var world_pos: Vector2 = world.get_global_mouse_position()
+        var world_pos: Vector2 = world.get_viewport().get_canvas_transform().affine_inverse() * screen_pos
         var tile: Vector2i = VillageApi.world_to_tile(world_pos)
         if world.is_dark(world_pos):
             _pc_move_purpose = "dark"

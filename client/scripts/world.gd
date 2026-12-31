@@ -2496,6 +2496,7 @@ func _process(delta: float) -> void:
     building_doors.tick(delta)
     if seen_ground != null:
         seen_ground.tick(delta) # after the walks
+        _ask_seen_ground_when_back()
     outhouse_door.tick(delta)
     roaming_fish.tick(delta)
 
@@ -3378,6 +3379,8 @@ func is_dark(at: Vector2) -> bool:
 
 const SEEN_AGAIN_SECONDS := 3.0
 var _seen_http: HTTPRequest = null
+## The last answer was that he has no character in the village now.
+var _seen_without_character := false
 
 ## Ask the engine what ground the player has seen, after a login and after a lost
 ## connection. Until the answer comes there is only what is round his character.
@@ -3385,9 +3388,7 @@ func load_seen_ground() -> void:
     if seen_ground == null:
         return
     seen_ground.begin()
-    # An answer that is still on its way is an old one.
-    if _seen_http != null:
-        _seen_http.queue_free()
+    _drop_seen_request()
     var http := HTTPRequest.new()
     http.accept_gzip = false
     http.timeout = 15.0
@@ -3397,17 +3398,35 @@ func load_seen_ground() -> void:
     if http.request(api_base + "/api/village/pc/seen", Auth.auth_headers(false)) != OK:
         _ask_seen_ground_again(http)
 
+## An answer that is still on its way is an old one.
+func _drop_seen_request() -> void:
+    _seen_without_character = false
+    if _seen_http != null:
+        _seen_http.queue_free()
+    _seen_http = null
+
+## The login is over. The next player has not seen what this one has.
+func forget_seen_ground() -> void:
+    _drop_seen_request()
+    if seen_ground != null:
+        seen_ground.forget()
+
 func _on_seen_ground_loaded(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray, http: HTTPRequest) -> void:
     if http != _seen_http or not Auth.check_response(code):
         return
     if result == HTTPRequest.RESULT_SUCCESS and code == 404:
-        seen_ground.take_record({}) # no character here, or he is away
+        seen_ground.forget() # no character here, or he is away
+        _seen_without_character = true
         return
     var answer = JSON.parse_string(body.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else null
-    if answer is Dictionary:
-        seen_ground.take_record(answer)
-    else:
+    if not answer is Dictionary or not seen_ground.take_record(answer):
         _ask_seen_ground_again(http)
+
+## He is back from a journey, or new: now there is a record.
+func _ask_seen_ground_when_back() -> void:
+    if _seen_without_character and placed_npcs.has(pc_actor_id):
+        _seen_without_character = false
+        _ask_seen_ground_again(_seen_http)
 
 func _ask_seen_ground_again(http: HTTPRequest) -> void:
     get_tree().create_timer(SEEN_AGAIN_SECONDS).timeout.connect(func() -> void:
@@ -3650,7 +3669,7 @@ func _place_object(data: Dictionary) -> void:
 
     placed_objects[obj_id] = container
     if seen_ground != null:
-        seen_ground.buildings_changed()
+        seen_ground.building_placed()
     # An unread door note (LLM-19) pins a paper to the door; live changes ride
     # door_note_changed (apply_door_note_changed).
     container.set_meta("has_note", bool(data.get("has_note", false)))

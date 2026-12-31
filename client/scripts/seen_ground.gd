@@ -106,20 +106,30 @@ func set_land(first: Vector2i, w: int, h: int) -> void:
     _lay_record()
     _begin_again()
 
-## Take the engine's record: the answer of GET /api/village/pc/seen, or {} for a player
-## who has no character here. It takes the place of what was seen before.
-func take_record(answer: Dictionary) -> void:
-    _record = {}
-    var w := int(answer.get("map_w", 0))
-    var h := int(answer.get("map_h", 0))
-    var bits := Marshalls.base64_to_raw(str(answer.get("seen", ""))) if w > 0 and h > 0 else PackedByteArray()
-    if w > 0 and h > 0 and bits.size() == (w * h + 7) >> 3:
-        _record = {"first": Vector2i(int(answer.get("first_x", 0)), int(answer.get("first_y", 0))), "w": w, "h": h, "bits": bits}
-        sight = clampi(int(answer.get("sight", sight)), 1, 64)
-    elif not answer.is_empty():
-        push_warning("seen ground: %d bytes for %d x %d tiles" % [bits.size(), w, h])
+## Take the engine's record, the answer of GET /api/village/pc/seen, in the place of what
+## was seen before. False for an answer that is none; then nothing changes.
+func take_record(answer: Dictionary) -> bool:
+    for field in ["first_x", "first_y", "map_w", "map_h", "sight"]:
+        if not (answer.get(field) is float or answer.get(field) is int):
+            return false
+    var w := int(answer["map_w"])
+    var h := int(answer["map_h"])
+    if w < 1 or h < 1 or w > 4096 or h > 4096 or int(answer["sight"]) < 1 or not answer.get("seen") is String:
+        return false
+    var bits := Marshalls.base64_to_raw(answer["seen"])
+    if bits.size() != (w * h + 7) >> 3:
+        return false
+    _record = {"first": Vector2i(int(answer["first_x"]), int(answer["first_y"])), "w": w, "h": h, "bits": bits}
+    sight = mini(int(answer["sight"]), 64)
     _seen.fill(0)
     _lay_record()
+    _begin_again()
+    return true
+
+## Nobody has seen anything: a player without a character here, or another login.
+func forget() -> void:
+    _record = {}
+    _seen.fill(0)
     _begin_again()
 
 func _lay_record() -> void:
@@ -168,9 +178,13 @@ func _block_of(i: int) -> int:
     @warning_ignore("integer_division")
     return (i / _w) / BLOCK * _blocks_w + (i % _w) / BLOCK
 
-## A building was placed or moved: what is to open is looked up again.
-func buildings_changed() -> void:
+## A building was placed: what is to open is looked up again.
+func building_placed() -> void:
     _buildings_known = false
+
+## One was moved or is gone. Where it stood it is as dark as the ground there.
+func building_moved() -> void:
+    _begin_again()
 
 ## Each frame, after the walks (world.gd).
 func tick(delta: float) -> void:
@@ -179,7 +193,7 @@ func tick(delta: float) -> void:
     if not _buildings_known:
         _buildings_known = true
         _find_dark_buildings()
-        _open_seen_buildings()
+        _open_seen_buildings(true)
     var me: Node2D = world.placed_npcs.get(world.pc_actor_id, null)
     if me != null and is_instance_valid(me):
         var tile := Vector2i((me.position / TILE).floor())
@@ -204,10 +218,12 @@ func look_from(tile: Vector2i) -> void:
     if something_new:
         _open_seen_buildings()
 
-func _open_tile(i: int) -> void:
+func _open_tile(i: int, at_once := false) -> void:
     if _open[i] != 0:
         return
     _open[i] = 1
+    if at_once:
+        _shown[i] = 254 # and the rest in the next frame, with the others
     _opening[i] = true
     var block := _block_of(i)
     _dark_in_block[block] -= 1
@@ -252,7 +268,7 @@ static func _tiles_of(picture: Rect2) -> Dictionary:
     var whole := Rect2i(out, Vector2i((picture.end / TILE).ceil()) - out)
     return {"part": part, "whole": whole.grow(ROUND_A_BUILDING)}
 
-func _open_seen_buildings() -> void:
+func _open_seen_buildings(at_once := false) -> void:
     var land := Rect2i(_first, Vector2i(_w, _h))
     var dark_still: Array[Dictionary] = []
     for building in _dark_buildings:
@@ -262,7 +278,7 @@ func _open_seen_buildings() -> void:
         var whole: Rect2i = building["whole"].intersection(land)
         for y in range(whole.position.y, whole.end.y):
             for x in range(whole.position.x, whole.end.x):
-                _open_tile((y - _first.y) * _w + x - _first.x)
+                _open_tile((y - _first.y) * _w + x - _first.x, at_once)
     _dark_buildings = dark_still
 
 func _any_seen(tiles: Rect2i) -> bool:

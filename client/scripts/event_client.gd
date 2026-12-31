@@ -669,7 +669,13 @@ func _on_object_deleted(data: Dictionary) -> void:
     world.placed_objects.erase(obj_id)
     if LookSpots.is_sign(node):
         world.object_sign_changed.emit(str(obj_id))
+    _building_moved(node)
     node.queue_free()
+
+## The ground where a building stood is dark again for whoever has not seen it (LLM-1693).
+func _building_moved(node: Node2D) -> void:
+    if world.seen_ground != null and bool(node.get_meta("has_interior", false)):
+        world.seen_ground.building_moved()
 
 ## Many at once: the parts of a field (LLM-1635), the pieces of a fence (LLM-1662). Each is as
 ## in GET /objects, and nobody has drawn it beforehand.
@@ -712,8 +718,7 @@ func _on_object_moved(data: Dictionary) -> void:
     node.visible = true
     # A stall's inside retakes its sort point from the new tile (LLM-1118).
     world.sync_back_layer(node)
-    if world.seen_ground != null:
-        world.seen_ground.buildings_changed()
+    _building_moved(node)
 
 func _on_object_owner_changed(data: Dictionary) -> void:
     if world == null:

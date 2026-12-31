@@ -14,6 +14,7 @@ extends SceneTree
 ##   houses                     the near house whole; the far one not there at all;
 ##                              at night no light of the far one's lamp may show
 ##   far                        the whole village from far off
+##   holes                      one dark tile and three in a row, in open ground: full dark
 ##   opening-0 to opening-4     five moments of one step into the dark
 ## Exits 0 after writing them, 1 when one could not be written.
 
@@ -79,6 +80,8 @@ func _run() -> void:
     for i in 5:
         _dark.tick(SeenGround.OPENING_SECONDS / 5.0)
         await _shot("opening-%d" % i, edge, 1.5, "summer", Color.WHITE)
+    _all_but([Vector2i(66, 34), Vector2i(70, 29), Vector2i(71, 29), Vector2i(72, 29)])
+    await _shot("holes", edge, 1.0, "summer", Color.WHITE)
     _world.free()
     print("seen_ground_render_check: %s" % ("FAILED" if _failed else "done, %s" % _dir))
     quit(1 if _failed else 0)
@@ -150,6 +153,17 @@ func _build() -> void:
     _camera = Camera2D.new()
     _world.add_child(_camera)
     _camera.make_current()
+
+
+func _all_but(tiles: Array) -> void:
+    var bits := PackedByteArray()
+    bits.resize((W * H + 7) >> 3)
+    bits.fill(255)
+    for tile: Vector2i in tiles:
+        var i := (tile.y - FIRST.y) * W + tile.x - FIRST.x
+        bits[i >> 3] &= ~(1 << (i & 7))
+    if not _dark.take_record({"first_x": FIRST.x, "first_y": FIRST.y, "map_w": W, "map_h": H, "sight": 11, "seen": Marshalls.raw_to_base64(bits)}):
+        _failed = true
 
 
 func _lamp() -> PointLight2D:

@@ -29,5 +29,7 @@ void fragment() {
         + texture(open, at + vec2(off.x, -off.y)).r + texture(open, at + vec2(-off.x, off.y)).r);
     // At the line between a seen tile and a dark one lit is a half. The dark is full
     // there and fades on the seen side, so nothing of a dark tile shines through.
-    COLOR = vec4(colour.rgb, 1.0 - smoothstep(0.5, 1.0, lit));
+    // But one between open ones on three sides or more would: its own tile says it.
+    ivec2 tile = clamp(ivec2(floor(at * grid)), ivec2(0), ivec2(grid) - 1);
+    COLOR = vec4(colour.rgb, max(1.0 - smoothstep(0.5, 1.0, lit), 1.0 - texelFetch(open, tile, 0).r));
 }
