@@ -794,9 +794,11 @@ type WorldSettings struct {
 	GuestsMaxPresent int
 	// PlayerJourneysPerDay is how often one of our players can go to another village in 24 hours.
 	PlayerJourneysPerDay int
-	GuestsMaxNewPerDay   int
-	GuestMaxCoins        int
-	GuestMaxGoods        int
+	// PlayerSightTiles is how far a player sees (LLM-1693). Read it through PlayerSight.
+	PlayerSightTiles   int
+	GuestsMaxNewPerDay int
+	GuestMaxCoins      int
+	GuestMaxGoods      int
 	// JourneyMaxCoins and JourneyMaxGoods are what one of our own people may take on a
 	// journey, and what one journey may bring home (journey_home.go). What is over it is not
 	// taken: another village could send home a man with a million coins.
@@ -2694,6 +2696,7 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 		w.SeedMarketLog(events, seedSince)
 	}
 
+	w.playersLookRound() // LLM-1693: a page can read the first snapshot
 	w.republish()
 	w.loadJourneys() // LLM-1546: last, so that it is the village as it begins
 	return nil
@@ -2744,6 +2747,7 @@ func (w *World) Run(ctx context.Context) {
 			// snapshot's PublishedAt the beat window compares against.
 			w.reconcileStores() // LLM-1656: before the offers are checked, and before anybody reads
 			w.reconcileQuoteCoverage(time.Now())
+			w.playersLookRound() // LLM-1693
 			w.republish()
 			w.emitPostCommandDeltas(prevSnap)
 			if cmd.Reply != nil {
@@ -3026,6 +3030,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		SightingsSince:                w.Environment.SightingsSince,
 		VillageLocation:               w.Settings.Location,
 		VillageName:                   w.Settings.VillageName,
+		PlayerSight:                   w.Settings.PlayerSight(),
 		PrivacyPolicy:                 w.Settings.PrivacyPolicy,
 		CoinRecord:                    CloneCoinRecord(w.CoinRecord),
 		CoinRecordWindow:              w.CoinRecordWindow(),
@@ -3485,6 +3490,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		Acquaintances:              cloneAcquaintances(a.Acquaintances),
 		Relationships:              cloneRelationships(a.Relationships),
 		Visits:                     a.Visits,
+		Seen:                       a.Seen,
 		Narrative:                  cloneNarrativeState(a.Narrative),
 		RoadNews:                   cloneRoadNews(a.RoadNews),
 		Rumors:                     append([]KnownRumor(nil), a.Rumors...), // pure-value deep copy (LLM-387); see ActorSnapshot.Rumors

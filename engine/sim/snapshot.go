@@ -35,6 +35,8 @@ type Snapshot struct {
 	// sessions of the players from other villages, by hash (guest_door.go).
 	JourneyEnds   map[ActorID]JourneyEnd
 	GuestSessions map[string]GuestSession
+	// PlayerSight is how far a player sees, in tiles (WorldSettings.PlayerSight, LLM-1693).
+	PlayerSight int
 	// GuestDoors is the door codes that are open, by hash: a wrong one needs no command.
 	GuestDoors map[string]bool
 	// GuestFogs is the guests who were called home and are still here, and GuestsGone the players

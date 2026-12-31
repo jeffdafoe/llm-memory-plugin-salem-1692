@@ -1688,6 +1688,12 @@ type Actor struct {
 	// Visits are the stays in other villages of one of our own villagers, and for a guest his
 	// stays here, of the last days (LLM-1550, visit_days.go). Never changed in place either.
 	Visits []VillageVisit
+
+	// Seen is the ground of this village that a player has seen (LLM-1693, seen_ground.go). It
+	// stays with him while he is away, and with a guest who has gone home. nil for a villager.
+	// Never changed in place.
+	Seen    *SeenGround
+	lookout lookout
 }
 
 // PendingSummon is the target-side perception cue: a messenger delivered a
@@ -1990,6 +1996,9 @@ type ActorSnapshot struct {
 
 	// Visits mirrors Actor.Visits.
 	Visits []VillageVisit
+
+	// Seen mirrors Actor.Seen.
+	Seen *SeenGround
 
 	// IsAdmin mirrors the live Actor's admin flag, so the HTTP surface can turn
 	// a caller without it away before a command runs (httpapi requireAdmin).

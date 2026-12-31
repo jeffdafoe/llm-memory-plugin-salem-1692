@@ -335,6 +335,7 @@ func buildSettingRegistry() []SettingSpec {
 		intSetting("visitor_return_min_days", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorReturnMinDays }),
 		intSetting("visitor_return_max_days", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorReturnMaxDays }),
 		intSetting("guests_max_present", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.GuestsMaxPresent }),
+		intSetting("player_sight_tiles", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.PlayerSightTiles }),
 		intSetting("player_journeys_per_day", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.PlayerJourneysPerDay }),
 		intSetting("guests_max_new_per_day", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.GuestsMaxNewPerDay }),
 		intSetting("guest_max_coins", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.GuestMaxCoins }),
