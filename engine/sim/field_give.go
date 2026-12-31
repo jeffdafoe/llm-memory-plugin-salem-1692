@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"log"
 	"slices"
 	"strings"
@@ -34,6 +35,9 @@ type GivenField struct {
 	// farmer, who has other corn. "" when it has none. A new one is in FieldPlan.Crib.
 	Crib    string
 	Baskets int // of corn in a crib that goes
+	// Key stands for the field as it is and for all of this but the baskets. GiveField wants it back:
+	// what becomes of the crib hangs on other corn too, of which the field's own key knows nothing.
+	Key string
 
 	to    ActorID
 	fresh []ItemKind // the lines that the new farmer did not have
@@ -46,8 +50,8 @@ type GivenLine struct {
 }
 
 // canTake says if a could be the farmer of a field with these crops.
-func canTake(a *Actor, crops []PlantedCrop) bool {
-	if a == nil || !isAgentNPC(a) || a.VisitorState != nil || a.WorkStructureID == "" {
+func canTake(w *World, a *Actor, crops []PlantedCrop) bool {
+	if a == nil || !isAgentNPC(a) || a.VisitorState != nil || w.VillageObjects[VillageObjectID(a.WorkStructureID)] == nil {
 		return false
 	}
 	_, hasPlace := findRestockAddSlug(a)
@@ -66,7 +70,7 @@ func canTake(a *Actor, crops []PlantedCrop) bool {
 func fieldTakers(w *World, f StandingField) []FieldFarmer {
 	var out []FieldFarmer
 	for id, a := range w.Actors {
-		if id != f.Owner && canTake(a, f.Crops) {
+		if id != f.Owner && canTake(w, a, f.Crops) {
 			out = append(out, FieldFarmer{ID: id, Name: a.DisplayName})
 		}
 	}
@@ -86,7 +90,8 @@ func forageLimit(a *Actor, item ItemKind) int {
 	return 0
 }
 
-// planGiveField works out what the new farmer gets.
+// planGiveField works out what the new farmer gets. key is that of the field as it was seen, or of
+// an earlier plan (GivenField.Key).
 //
 // MUST be called from inside a Command.Fn (reads world maps, and gives the new farmer the crib for
 // the time of the look).
@@ -95,11 +100,11 @@ func planGiveField(w *World, fieldID, key string, to ActorID, placedBy string, n
 	if err != nil {
 		return nil, err
 	}
-	if f.Key != key {
-		return nil, ErrFieldChanged
-	}
 	taker, old := w.Actors[to], w.Actors[f.Owner]
-	if to == f.Owner || !canTake(taker, f.Crops) {
+	if to == f.Owner || !canTake(w, taker, f.Crops) {
+		if key != f.Key {
+			return nil, ErrFieldChanged // it may be his already
+		}
 		return nil, ErrFieldTaker
 	}
 	p := &FieldPlan{FieldID: fieldID, Outline: f.Outline, Crops: f.Crops, Given: &GivenField{To: taker.DisplayName, to: to}}
@@ -136,25 +141,38 @@ func planGiveField(w *World, fieldID, key string, to ActorID, placedBy string, n
 	}
 	if slices.ContainsFunc(f.Crops, func(c PlantedCrop) bool { return c.Crop == CornItem }) && canCome {
 		// The corn is asked for as if the field were given already.
-		for _, plant := range f.plants {
-			plant.OwnerActorID = to
-		}
+		given := f.plants
 		if p.Given.Crib == "goes" {
-			f.crib.OwnerActorID = to
+			given = append(slices.Clone(given), f.crib)
 		}
-		defer func() {
-			for _, plant := range f.plants {
-				plant.OwnerActorID = f.Owner
-			}
-			if f.crib != nil {
-				f.crib.OwnerActorID = f.Owner
-			}
-		}()
-		p.Gate = f.gate // the crib stands beside it
-		site.planCrib(p, taker, placedBy, now)
-		p.Gate = nil
+		w.asOwnedBy(to, given, func() {
+			p.Gate = f.gate // the crib stands beside it
+			site.planCrib(p, taker, placedBy, now)
+			p.Gate = nil
+		})
+	}
+	sum := fnv.New64a()
+	fmt.Fprint(sum, f.Key, to, p.Given.Crib, p.Crib != nil, p.Given.Lines, p.Given.fresh)
+	p.Given.Key = fmt.Sprintf("%016x", sum.Sum64())
+	if key != f.Key && key != p.Given.Key {
+		return nil, ErrFieldChanged
 	}
 	return p, nil
+}
+
+// asOwnedBy calls look with the objects as if they were somebody's, and gives each back to whom it
+// belongs. Nobody sees them in between: the world does one step at a time.
+func (w *World) asOwnedBy(owner ActorID, objects []*VillageObject, look func()) {
+	was := make([]ActorID, len(objects))
+	for i, obj := range objects {
+		was[i], obj.OwnerActorID = obj.OwnerActorID, owner
+	}
+	defer func() {
+		for i, obj := range objects {
+			obj.OwnerActorID = was[i]
+		}
+	}()
+	look()
 }
 
 // PlanGiveField is the plan of GiveField, for the preview. It changes nothing.
@@ -164,13 +182,16 @@ func PlanGiveField(fieldID, key string, to ActorID, placedBy string) Command {
 	}}
 }
 
-// GiveField gives a field to another farmer. key is that of the field as it was seen.
+// GiveField gives a field to another farmer. key is that of the plan (GivenField.Key).
 func GiveField(fieldID, key string, to ActorID, placedBy string) Command {
 	return fieldCommand("Field given away", fieldID, func(w *World) (any, error) {
 		now := time.Now().UTC()
 		p, err := planGiveField(w, fieldID, key, to, placedBy, now)
 		if err != nil {
 			return nil, err
+		}
+		if key != p.Given.Key {
+			return nil, ErrFieldChanged // the key of the field alone says nothing of what was shown
 		}
 		if len(p.Problems) > 0 {
 			return nil, ErrFieldRefused{Plan: p}
@@ -222,10 +243,15 @@ func setOwner(w *World, obj *VillageObject, to ActorID, now time.Time) {
 }
 
 // leaveCrib takes a crib out of a field that goes away without it. Its farmer has other corn, and
-// it is then part of that field. Beside corn that is in no field the crib is in none either.
+// it is then part of that field. Beside corn that is in no field the crib is in none either, and
+// also not in a field that has a crib already: a field has one at most (findField).
 func leaveCrib(w *World, crib *VillageObject, fieldID string) {
 	crib.Tags = slices.DeleteFunc(crib.Tags, func(t string) bool { return t == FieldTagPrefix+fieldID })
-	if tag, _ := otherCornField(w, crib.OwnerActorID, fieldID); tag != "" && !crib.HasTag(tag) {
+	tag, _ := otherCornField(w, crib.OwnerActorID, fieldID)
+	if tag == "" || crib.HasTag(tag) {
+		return
+	}
+	if other, err := findField(w, strings.TrimPrefix(tag, FieldTagPrefix)); err == nil && other.crib == nil {
 		crib.Tags = append(crib.Tags, tag)
 	}
 }
@@ -252,7 +278,7 @@ func linesOf(out any) linesTaken {
 
 // takeBack takes the lines away again, but for one that somebody has set otherwise since.
 func (l linesTaken) takeBack(w *World) {
-	a := w.Actors[l.actor]
+	a := cmp.Or(w.Actors[l.actor], w.AwayActors[l.actor])
 	for item, limit := range l.max {
 		if forageLimit(a, item) != limit {
 			continue

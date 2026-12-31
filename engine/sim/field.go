@@ -412,7 +412,7 @@ func CheckRemoveField(fieldID string) Command {
 
 // RemoveField takes a field away as one thing. A piece of the fence that another fence uses
 // too stays and joins that one. The crib stays when the farmer has another field of corn,
-// because it is the only place that corn goes to (cribOf); it is then part of that field. The
+// because it is the only place that corn goes to (corn_harvest.go); it is then part of that field. The
 // earth stays bare. What the villagers knew of the parts, they know no more.
 func RemoveField(fieldID string) Command {
 	return fieldCommand("Field removed", fieldID, func(w *World) (any, error) {

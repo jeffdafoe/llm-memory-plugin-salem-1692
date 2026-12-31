@@ -259,9 +259,16 @@ func TestAdminField_Give(t *testing.T) {
 	srv, _, post := fieldServer(t)
 	laid := post("/lay", layBody(10, false), http.StatusOK)
 	inWorld(t, srv.world, func(w *sim.World) {
-		w.Actors["ann"] = &sim.Actor{ID: "ann", DisplayName: "Ann", Kind: sim.KindNPCShared, WorkStructureID: "somewhere", Attributes: map[string][]byte{"herbalist": []byte(`{}`)}}
+		w.Actors["ann"] = &sim.Actor{ID: "ann", DisplayName: "Ann", Kind: sim.KindNPCShared, WorkStructureID: "her-shop", Attributes: map[string][]byte{"herbalist": []byte(`{}`)}}
 	})
 	stands := post("/look", fmt.Sprintf(`{"field_id":%q}`, laid["field_id"]), http.StatusOK)
+	if len(stands["takers"].([]any)) != 0 {
+		t.Errorf("without her place of work it is offered to %v", stands["takers"])
+	}
+	inWorld(t, srv.world, func(w *sim.World) {
+		w.VillageObjects["her-shop"] = &sim.VillageObject{ID: "her-shop", AssetID: "gone", Pos: sim.TilePos{X: 30, Y: 5}.Center()}
+	})
+	stands = post("/look", fmt.Sprintf(`{"field_id":%q}`, laid["field_id"]), http.StatusOK)
 	if takers := fmt.Sprint(stands["takers"]); takers != "[map[id:ann name:Ann]]" || stands["farmer"] == "" {
 		t.Fatalf("it can be given to %s, it is of %v", takers, stands["farmer"])
 	}
@@ -276,6 +283,10 @@ func TestAdminField_Give(t *testing.T) {
 	if out := post("/give", body("the-owner", false), http.StatusConflict); out["code"] != "farmer" {
 		t.Errorf("to a player: %v", out)
 	}
+	if out := post("/give", body("ann", false), http.StatusConflict); out["code"] != "changed" {
+		t.Errorf("without a look at what she gets: %v", out)
+	}
+	stands["key"] = given["key"]
 	if out := post("/give", body("ann", false), http.StatusOK); out["undo"] == nil || out["given"] == nil {
 		t.Errorf("given: %v", out)
 	}

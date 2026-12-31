@@ -127,7 +127,8 @@ func TestFields_Integration(t *testing.T) {
 		t.Fatalf("the carrots can be given to %v", stands.Takers)
 	}
 	hannah := stands.Takers[taker].ID
-	send(sim.GiveField(laid[1].FieldID, stands.Key, hannah, "tester"))
+	look1 := send(sim.PlanGiveField(laid[1].FieldID, stands.Key, hannah, "tester")).(*sim.FieldPlan)
+	send(sim.GiveField(laid[1].FieldID, look1.Given.Key, hannah, "tester"))
 	was := w.Published()
 	restart()
 	snap := w.Published()

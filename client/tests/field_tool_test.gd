@@ -533,7 +533,7 @@ func _test_give_a_field() -> void:
     var stands: Dictionary = JSON.parse_string(_stands()[1])
     stands.merge({"farmer": "Moses James", "takers": [{"id": "ann", "name": "Ann"}, {"id": "hannah", "name": "Hannah Boggs"}]})
     var given := func(to: String, more := {}) -> Array:
-        var body := {"from": "Moses James", "to": to, "lines": [{"name": "Wheat", "max": 30}, {"name": "Carrots", "max": 20}], "crib": "", "baskets": 0}
+        var body := {"from": "Moses James", "to": to, "lines": [{"name": "Wheat", "max": 30}, {"name": "Carrots", "max": 20}], "crib": "", "baskets": 0, "key": "g-" + to}
         body.merge(more, true)
         return _plan({"parts": [], "given": body})
     _tool.show_selected(["field:" + FIELD])
@@ -559,7 +559,7 @@ func _test_give_a_field() -> void:
     _answers = [[200, JSON.stringify(done)]]
     _tool._go.pressed.emit()
     await _until("given", func(): return _tool._said.text == "The field is given to Hannah Boggs.")
-    _check("once", [_asked, _tool._go.disabled, _tool._farmer_part.visible, _tool._undo.visible], [[[GIVE, {"field_id": FIELD, "key": "k12", "farmer": "hannah", "dry_run": false}]], true, false, true])
+    _check("once", [_asked, _tool._go.disabled, _tool._farmer_part.visible, _tool._undo.visible], [[[GIVE, {"field_id": FIELD, "key": "g-Hannah Boggs", "farmer": "hannah", "dry_run": false}]], true, false, true])
     _tool.close()
 
     stands["takers"] = []

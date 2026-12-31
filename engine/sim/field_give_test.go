@@ -38,7 +38,7 @@ func (f *fieldWorld) give(id string, to sim.ActorID) *sim.FieldPlan {
 		f.Fatal("the look has changed the village")
 	}
 	look := r.(*sim.FieldPlan)
-	r, err = f.w.Send(sim.GiveField(id, key, to, "tester"))
+	r, err = f.w.Send(sim.GiveField(id, look.Given.Key, to, "tester"))
 	if err != nil {
 		f.Fatalf("give: %v", err)
 	}
@@ -197,8 +197,12 @@ func TestGiveFieldThatCannotBeReached(t *testing.T) {
 			}
 		}
 	})
+	r, err := f.w.Send(sim.PlanGiveField(laid.FieldID, f.standing(laid.FieldID).Key, ann, "tester"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	var refused sim.ErrFieldRefused
-	if _, err := f.w.Send(sim.GiveField(laid.FieldID, f.standing(laid.FieldID).Key, ann, "tester")); !errors.As(err, &refused) || !slices.Contains(codes(refused.Plan), "no_way") {
+	if _, err := f.w.Send(sim.GiveField(laid.FieldID, r.(*sim.FieldPlan).Given.Key, ann, "tester")); !errors.As(err, &refused) || !slices.Contains(codes(refused.Plan), "no_way") {
 		t.Errorf("behind the water: %v", err)
 	}
 	if got := f.limits(ann); got["wheat"] != 0 {
@@ -242,6 +246,34 @@ func TestGiveFieldOfCorn(t *testing.T) {
 
 	second := f.lay(cornAt(30, 10, 44, 22))
 	before = f.all()
+	// The crib of somebody else on the field: a look does not make it his.
+	f.do(func(w *sim.World) { w.VillageObjects["crib"].OwnerActorID = cowID })
+	look := func() *sim.FieldPlan {
+		r, err := f.w.Send(sim.PlanGiveField(oldCorn, f.standing(oldCorn).Key, ann, "tester"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.(*sim.FieldPlan)
+	}
+	look()
+	f.do(func(w *sim.World) {
+		if o := w.VillageObjects["crib"]; o.OwnerActorID != cowID {
+			t.Errorf("after a look the crib is of %q", o.OwnerActorID)
+		}
+		w.VillageObjects["crib"].OwnerActorID = moses
+	})
+	// The other corn goes between the look and the giving: then the crib would go along, and
+	// nobody was told so.
+	shown := look().Given.Key
+	if _, err := f.w.Send(sim.RemoveField(second.FieldID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.w.Send(sim.GiveField(oldCorn, shown, ann, "tester")); !errors.Is(err, sim.ErrFieldChanged) {
+		t.Errorf("other terms than those shown: %v", err)
+	}
+	if _, err := f.w.Send(sim.UndoField(f.last().ID)); err != nil {
+		t.Fatal(err)
+	}
 	p = f.give(oldCorn, ann)
 	if p.Given.Crib != "stays" || p.Crib == nil || p.Gate != nil {
 		t.Errorf("given is %+v, a new crib %v", p.Given, p.Crib)
@@ -260,6 +292,53 @@ func TestGiveFieldOfCorn(t *testing.T) {
 	if got := f.all(); !slices.Equal(got, before) {
 		t.Errorf("after the undo\n%s\nwas\n%s", strings.Join(got, "\n"), strings.Join(before, "\n"))
 	}
+}
+
+// Two fields of corn with a crib each come to one farmer, and he gives one away. The crib that he
+// keeps is part of no field, because the other one has its own.
+func TestGiveOneOfTwoFieldsWithCribs(t *testing.T) {
+	f := buildFieldWorld(t)
+	f.annCanFarm()
+	f.placeOldCorn()
+	f.give(oldCorn, ann)
+	second := f.lay(cornAt(30, 10, 44, 22)) // Moses has no crib any more, so a new one comes with it
+	f.give(second.FieldID, ann)
+	if got := f.cribs(ann); !slices.Equal(got, []int{0, 400}) {
+		t.Fatalf("Ann's cribs hold %v", got)
+	}
+	f.give(oldCorn, moses)
+	tagged := map[string]int{}
+	f.do(func(w *sim.World) {
+		for _, o := range w.VillageObjects {
+			if o.AssetID == sim.AssetCornCrib {
+				for _, tag := range o.Tags {
+					tagged[tag]++
+				}
+			}
+		}
+	})
+	if tagged["field:"+second.FieldID] != 1 || !slices.Equal(f.cribs(ann), []int{0, 400}) || !slices.Equal(f.cribs(moses), []int{0}) {
+		t.Errorf("cribs by field %v; Ann has %v, Moses %v", tagged, f.cribs(ann), f.cribs(moses))
+	}
+}
+
+// She is away when it is undone: her lines go all the same.
+func TestUndoGiveWhileAway(t *testing.T) {
+	f := buildFieldWorld(t)
+	f.annCanFarm()
+	laid := f.lay(wheatAt(20, 10, 33, 21))
+	f.give(laid.FieldID, ann)
+	undo := sim.UndoField(f.last().ID)
+	f.do(func(w *sim.World) { // all in one step: somebody away needs more than this test has
+		a := w.Actors[ann]
+		w.AwayActors = map[sim.ActorID]*sim.Actor{ann: a}
+		delete(w.Actors, ann)
+		_, err := undo.Fn(w)
+		w.Actors[ann], w.AwayActors = a, nil
+		if err != nil || strings.Contains(string(a.Attributes["herbalist"]), "wheat") || a.KnownPlaces[sim.PlaceRef(laid.Plants[0].ID)] != nil {
+			t.Errorf("%v, she still has %s", err, a.Attributes["herbalist"])
+		}
+	})
 }
 
 // With two cribs the corn goes where there is more room.

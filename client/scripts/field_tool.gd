@@ -58,6 +58,7 @@ var _shift := Vector2i.ZERO # how far that field is moved
 var _shift_before := Vector2i.ZERO
 var _shift_shown := Vector2i.ZERO # in the plan that is on the ground
 var _size_shown := Vector2i.ZERO
+var _given_key := ""        # the engine's word for what the new farmer gets
 var _takers: Array = []     # to whom the field can be given: "id" and "name"
 var _dimmed := {}           # the things of the field that the plan shows elsewhere, and how clear they were
 var _selected_id := ""      # of the field that the selected thing belongs to
@@ -680,7 +681,7 @@ func _look() -> void:
 ## The route and the body for what is chosen now.
 func _question(dry: bool) -> Array:
     if _form == "give":
-        return ["give", {"field_id": _field_id, "key": _key, "farmer": _farmer, "dry_run": dry}]
+        return ["give", {"field_id": _field_id, "key": _key if dry else _given_key, "farmer": _farmer, "dry_run": dry}]
     if _form == "fence":
         return ["fence", {"field_id": _field_id, "fence": _fence, "dry_run": dry}]
     var a := ground.outline.position
@@ -698,6 +699,7 @@ func _question(dry: bool) -> Array:
 func _show_plan(plan: Dictionary) -> void:
     var problems: Array = plan.get("problems", [])
     ground.show_plan(plan.get("parts", []), _tiles(plan.get("earth", [])), _bad_tiles(problems), world._asset_render_scale)
+    _given_key = str(plan.get("given", {}).get("key", "")) if plan.get("given", null) is Dictionary else ""
     _shift_shown = _shift
     _size_shown = ground.outline.size
     if _form == "fence":

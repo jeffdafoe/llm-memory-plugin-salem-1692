@@ -100,6 +100,7 @@ type givenFieldDTO struct {
 	Lines   []givenLineDTO `json:"lines"` // how much of each crop the new farmer keeps at most
 	Crib    string         `json:"crib"`  // goes, stays or ""
 	Baskets int            `json:"baskets"`
+	Key     string         `json:"key"` // stands for all of this, and goes with the giving
 }
 
 type givenLineDTO struct {
@@ -143,7 +144,7 @@ func fieldPlanToWire(p *sim.FieldPlan, dryRun bool) fieldPlanDTO {
 		out.Earth = append(out.Earth, tileDTO(t))
 	}
 	if g := p.Given; g != nil {
-		out.Given = &givenFieldDTO{From: g.From, To: g.To, Lines: []givenLineDTO{}, Crib: g.Crib, Baskets: g.Baskets}
+		out.Given = &givenFieldDTO{From: g.From, To: g.To, Lines: []givenLineDTO{}, Crib: g.Crib, Baskets: g.Baskets, Key: g.Key}
 		for _, line := range g.Lines {
 			out.Given.Lines = append(out.Given.Lines, givenLineDTO(line))
 		}
@@ -307,7 +308,7 @@ func (s *Server) handleFieldLook(w http.ResponseWriter, r *http.Request) {
 
 type fieldGiveRequest struct {
 	FieldID string `json:"field_id"`
-	Key     string `json:"key"` // from look
+	Key     string `json:"key"` // for a dry run from look, and else from the dry run
 	Farmer  string `json:"farmer"`
 	DryRun  bool   `json:"dry_run"`
 }
