@@ -682,7 +682,7 @@ func _on_objects_created(data: Dictionary) -> void:
 
 ## New states and tags of many: the trees when the season or the snow changes, the pieces of a
 ## fence that a new one joins. With them comes where it stands and where people stand at it, when
-## that is new too: a field that was moved.
+## that is new too, and whose it is: a field that was moved or given away.
 func _on_objects_changed(data: Dictionary) -> void:
     if world == null:
         return
@@ -690,6 +690,7 @@ func _on_objects_changed(data: Dictionary) -> void:
         world.apply_object_tags_updated(one)
         if one.has("x"):
             _on_object_moved(one)
+            _on_object_owner_changed(one)
             world.apply_object_loiter_offset_changed(one)
         _on_object_state_changed(one)
 

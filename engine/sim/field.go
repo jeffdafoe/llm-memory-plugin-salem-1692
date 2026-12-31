@@ -173,7 +173,7 @@ func (p *FieldPlan) detached() *FieldPlan {
 	}
 	return &FieldPlan{FieldID: p.FieldID, Crops: p.Crops, Outline: p.Outline, Plants: clones(p.Plants), Fence: clones(p.Fence),
 		Gate: CloneVillageObject(p.Gate), Crib: CloneVillageObject(p.Crib), Earth: p.Earth, Problems: p.Problems, Warnings: p.Warnings,
-		Kept: clones(p.Kept), Gone: p.Gone, CribStands: p.CribStands}
+		Kept: clones(p.Kept), Gone: p.Gone, CribStands: p.CribStands, Given: p.Given}
 }
 
 // Parts is everything new that the plan lays.
@@ -412,7 +412,7 @@ func CheckRemoveField(fieldID string) Command {
 
 // RemoveField takes a field away as one thing. A piece of the fence that another fence uses
 // too stays and joins that one. The crib stays when the farmer has another field of corn,
-// because it is the only place that corn goes to (cribOf); it is then part of that field. The
+// because it is the only place that corn goes to (corn_harvest.go); it is then part of that field. The
 // earth stays bare. What the villagers knew of the parts, they know no more.
 func RemoveField(fieldID string) Command {
 	return fieldCommand("Field removed", fieldID, func(w *World) (any, error) {
@@ -422,11 +422,7 @@ func RemoveField(fieldID string) Command {
 			return nil, err
 		}
 		if crib != nil {
-			// Beside corn that is in no field the crib is in none either.
-			crib.Tags = slices.DeleteFunc(crib.Tags, func(t string) bool { return t == FieldTagPrefix+fieldID })
-			if tag, _ := otherCornField(w, crib.OwnerActorID, fieldID); tag != "" && !crib.HasTag(tag) {
-				crib.Tags = append(crib.Tags, tag)
-			}
+			leaveCrib(w, crib, fieldID)
 			w.emit(&VillageObjectTagsUpdated{ObjectID: crib.ID, Tags: append([]string{}, crib.Tags...), At: now})
 		}
 		var news objectNews

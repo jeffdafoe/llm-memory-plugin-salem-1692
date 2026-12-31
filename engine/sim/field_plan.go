@@ -82,13 +82,15 @@ type fieldCrop struct {
 	Between, Along float64
 	// Off is how far a plant may stand from its place, across and along.
 	OffBetween, OffAlong float64
+	// Carry is how much of it a farmer keeps at most, when nobody has said otherwise (field_give.go).
+	Carry int
 }
 
 // fieldCrops is all that can be laid, in the order of the editor's list.
 var fieldCrops = []fieldCrop{
-	{Item: "wheat", Name: "Wheat", Grows: "Wheat grows", Between: 49, Along: 46, OffBetween: 3, OffAlong: 6},
-	{Item: "carrots", Name: "Carrots", Grows: "Carrots grow", Between: 22, Along: 39, OffBetween: 5, OffAlong: 8},
-	{Item: CornItem, Name: "Corn", Grows: "Corn grows", Rows: true, Between: 64, Along: 30, OffBetween: 4, OffAlong: 0},
+	{Item: "wheat", Name: "Wheat", Grows: "Wheat grows", Between: 49, Along: 46, OffBetween: 3, OffAlong: 6, Carry: 30},
+	{Item: "carrots", Name: "Carrots", Grows: "Carrots grow", Between: 22, Along: 39, OffBetween: 5, OffAlong: 8, Carry: 30},
+	{Item: CornItem, Name: "Corn", Grows: "Corn grows", Rows: true, Between: 64, Along: 30, OffBetween: 4, OffAlong: 0, Carry: 10},
 }
 
 // cropOfPlant is the crop that a plant of asset is one of, false for anything else. Apple trees
@@ -194,6 +196,8 @@ type FieldPlan struct {
 	Kept       []*VillageObject
 	Gone       []VillageObjectID
 	CribStands bool
+
+	Given *GivenField // of a field that gets another farmer (field_give.go)
 
 	fenceAsset *Asset
 	occupied   map[TilePos]*VillageObject // the tiles of the fence, new and old
@@ -1094,16 +1098,18 @@ func (s *fieldSite) age(plant *VillageObject, asset *Asset, lot, age float64, pe
 }
 
 // planCrib puts a crib beside the gate when the farmer has none, and says when the corn is
-// more than his crib holds.
+// more than his cribs hold.
 func (s *fieldSite) planCrib(p *FieldPlan, farmer *Actor, placedBy string, now time.Time) {
-	room, baskets := cribSize, 0
-	row := cribOf(s.w, farmer.ID)
-	if row == nil && p.Crib != nil { // the field's own, which the plan has taken up
-		row, _ = gatherableSupply(p.Crib)
+	room, baskets := 0, 0
+	cribs := cribsOf(s.w, farmer.ID)
+	if p.Crib != nil { // the field's own, which the plan has taken up
+		row, _ := gatherableSupply(p.Crib)
+		cribs = append(cribs, row)
 	}
-	if row != nil {
-		room = *row.MaxQuantity
+	for _, row := range cribs {
+		room += *row.MaxQuantity
 	}
+	room = cmp.Or(room, cribSize)
 	for _, obj := range slices.Concat(slices.Collect(maps.Values(s.w.VillageObjects)), p.Kept, p.Plants) {
 		if obj != nil && obj.OwnerActorID == farmer.ID && s.w.Assets[obj.AssetID] != nil {
 			baskets += mostHarvest(s.w.Assets[obj.AssetID])
@@ -1113,7 +1119,7 @@ func (s *fieldSite) planCrib(p *FieldPlan, farmer *Actor, placedBy string, now t
 		p.Warnings = append(p.Warnings, fmt.Sprintf(
 			"%s's crib holds %d baskets, and all of the corn is %d. What does not fit by December 1 is lost.", farmer.DisplayName, room, baskets))
 	}
-	if row != nil {
+	if len(cribs) > 0 {
 		return
 	}
 	asset := s.w.Assets[AssetCornCrib]
