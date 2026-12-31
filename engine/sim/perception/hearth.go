@@ -421,7 +421,7 @@ func buildHearth(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSn
 	if needed <= 0 {
 		needed = sim.DefaultStokeWoodPerStoke
 	}
-	held := actorSnap.Inventory[sim.FirewoodItemKind]
+	held := actorSnap.Goods.Count(sim.FirewoodItemKind)
 	if town {
 		needed, held = 1, snap.Environment.TownWood
 	}

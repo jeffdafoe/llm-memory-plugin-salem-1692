@@ -64,10 +64,10 @@ type Loads struct {
 	recipes map[ItemKind]*ItemRecipe
 	worksAt func(ActorID) StructureID
 	policy  func(ActorID) *RestockPolicy
-	// carries is what somebody has on him, nil for a keeper whose shop is no store: his pack is
+	// carries is what somebody has on him, nothing for a keeper whose shop is no store: his pack is
 	// his whole stock, and says nothing of what he carries. atHome reports whether he is at the
 	// business that is his.
-	carries func(ActorID) map[ItemKind]int
+	carries func(ActorID) Goods
 	atHome  func(ActorID) bool
 }
 
@@ -75,11 +75,11 @@ func loadsOfWorld(w *World) Loads {
 	return Loads{
 		carts: w.Environment.Carts, kinds: w.ItemKinds, orders: w.Orders, recipes: w.Recipes,
 		atHome: func(id ActorID) bool { return atOwnShop(w, w.Actors[id]) },
-		carries: func(id ActorID) map[ItemKind]int {
+		carries: func(id ActorID) Goods {
 			if a := w.Actors[id]; a != nil && (ownShop(w, a) == nil || storeOf(w, a) != nil) {
-				return a.Inventory
+				return a.Goods
 			}
-			return nil
+			return Goods{}
 		},
 		worksAt: func(id ActorID) StructureID {
 			if a := w.Actors[id]; a != nil {
@@ -101,15 +101,15 @@ func LoadsOfSnapshot(snap *Snapshot) Loads {
 	return Loads{
 		carts: snap.Environment.Carts, kinds: snap.ItemKinds, orders: snap.Orders, recipes: snap.Recipes,
 		atHome: func(id ActorID) bool { a := snap.Actors[id]; return a != nil && a.AtOwnShop },
-		carries: func(id ActorID) map[ItemKind]int {
+		carries: func(id ActorID) Goods {
 			a := snap.Actors[id]
 			if a == nil {
-				return nil
+				return Goods{}
 			}
 			if shop := snap.VillageObjects[VillageObjectID(a.WorkStructureID)]; shop != nil && shop.OwnerActorID == id && a.Kind != KindPC && !shop.HasTag(TagStore) {
-				return nil
+				return Goods{}
 			}
-			return a.Inventory
+			return a.Goods
 		},
 		worksAt: func(id ActorID) StructureID {
 			if a := snap.Actors[id]; a != nil {
@@ -170,7 +170,7 @@ func (l Loads) ArmsLeft(id ActorID, kind ItemKind) (units int, ok bool) {
 	if !ok || l.atHome(id) || l.carts[visitorCartID(id)] != nil {
 		return 0, false
 	}
-	return max(units-l.carries(id)[kind], 0), true
+	return max(units-l.carries(id).Count(kind), 0), true
 }
 
 // GatherLoad is how much more of what a store gives somebody can carry off: MaxGatherPerTrip
@@ -318,9 +318,9 @@ func saleCartFee(w *World, buyer, seller *Actor, goods []QuoteLine, consumeNow b
 		case LoadArmsFull:
 			left, _ := loads.ArmsLeft(buyer.ID, good.ItemKind)
 			if left == 0 {
-				return 0, fmt.Errorf("you carry %s already, and that is all you can manage. Use them, sell them or take them to your own shop before you get more.", countGood(w.ItemKinds, good.ItemKind, buyer.Inventory[good.ItemKind]))
+				return 0, fmt.Errorf("you carry %s already, and that is all you can manage. Use them, sell them or take them to your own shop before you get more.", countGood(w.ItemKinds, good.ItemKind, buyer.Goods.Count(good.ItemKind)))
 			}
-			return 0, fmt.Errorf("with the %s that you carry already, you can take only %s more.", countGood(w.ItemKinds, good.ItemKind, buyer.Inventory[good.ItemKind]), countGood(w.ItemKinds, good.ItemKind, left))
+			return 0, fmt.Errorf("with the %s that you carry already, you can take only %s more.", countGood(w.ItemKinds, good.ItemKind, buyer.Goods.Count(good.ItemKind)), countGood(w.ItemKinds, good.ItemKind, left))
 		case LoadOnOrder:
 			onOrder := loads.OnOrder(buyer.ID, good.ItemKind)
 			return 0, fmt.Errorf("%s you have already paid for will come to you by the ox cart. Wait for that load before you order another.", countGood(w.ItemKinds, good.ItemKind, onOrder))

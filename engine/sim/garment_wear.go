@@ -344,7 +344,7 @@ func WearGarments(now time.Time, elapsedMinutes int) Command {
 				// Deleting the current key mid-range is legal in Go, and
 				// applyGarmentWear only ever deletes the kind it is passed, so
 				// this range is safe.
-				for kind, qty := range a.Inventory {
+				for kind, qty := range a.Goods.Kinds() {
 					if qty <= 0 {
 						continue
 					}

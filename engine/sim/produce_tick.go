@@ -241,7 +241,7 @@ func makeableProduceCount(w *World, entries []RestockEntry) int {
 // start-time consumption uses, keeping the cue and the tool in lockstep on
 // "can this be made right now" — the inputs axis makeableRecipe deliberately
 // omits (LLM-257).
-func HasProduceInputs(recipe *ItemRecipe, inventory map[ItemKind]int) bool {
+func HasProduceInputs(recipe *ItemRecipe, stock Stock) bool {
 	if recipe == nil {
 		return false
 	}
@@ -249,7 +249,7 @@ func HasProduceInputs(recipe *ItemRecipe, inventory map[ItemKind]int) bool {
 		if in.Qty <= 0 {
 			continue
 		}
-		if inventory[in.Item] < in.Qty {
+		if stock.Count(in.Item) < in.Qty {
 			return false
 		}
 	}
@@ -274,7 +274,7 @@ func craftableNow(w *World, a *Actor, entry RestockEntry) bool {
 	if !batchFitsCap(productionCapStock(w, a, entry.Item), entry.Cap(), recipeBatchQty(w.Recipes[entry.Item])) {
 		return false
 	}
-	return HasProduceInputs(w.Recipes[entry.Item], a.Inventory)
+	return HasProduceInputs(w.Recipes[entry.Item], a.Goods)
 }
 
 // productionCapStock is the stock of item that counts against a's carry cap

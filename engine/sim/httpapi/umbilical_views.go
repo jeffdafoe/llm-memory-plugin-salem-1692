@@ -282,9 +282,9 @@ func (s *Server) handleUmbilicalAgent(w http.ResponseWriter, r *http.Request) {
 				dto.Needs[string(k)] = v
 			}
 		}
-		if len(a.Inventory) > 0 {
-			dto.Inventory = make(map[string]int, len(a.Inventory))
-			for k, v := range a.Inventory {
+		if a.Goods.Len() > 0 {
+			dto.Inventory = make(map[string]int, a.Goods.Len())
+			for k, v := range a.Goods.Kinds() {
 				dto.Inventory[string(k)] = v
 			}
 		}

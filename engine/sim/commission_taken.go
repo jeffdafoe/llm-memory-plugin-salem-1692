@@ -82,7 +82,7 @@ func CommissionTakenFor(w *World, sellerID ActorID, ledgerID LedgerID) (Commissi
 	}
 	// Units on hand that no OTHER Ready order owes. This order is left out of the
 	// sum before it is taken, so a huge order cannot saturate it and hide free stock.
-	free := seller.Inventory[o.Item] - ReadyOrderQtyReservedExcept(w.Orders, sellerID, o.Item, o.ID)
+	free := seller.Goods.Count(o.Item) - ReadyOrderQtyReservedExcept(w.Orders, sellerID, o.Item, o.ID)
 	return CommissionTaken{
 		OrderID:      o.ID,
 		BuyerName:    buyer,

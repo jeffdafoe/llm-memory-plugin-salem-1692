@@ -297,7 +297,7 @@ func TestVillageMapWithoutLand(t *testing.T) {
 // name, also in the pack that an item action answers with. A player and a guest have none.
 func TestVillageMapInThePack(t *testing.T) {
 	catalog := map[sim.ItemKind]*sim.ItemKindDef{"bread": {Name: "bread", DisplayLabel: "Bread"}}
-	st := sim.PackState{Inventory: map[sim.ItemKind]int{"bread": 2}}
+	st := sim.PackState{Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 2})}
 	maps := func(mapOf string) (rows []pcInventoryEntry) {
 		for _, e := range pcPackEntries(st, mapOf, nil, catalog, nil, nil, "pc", time.Now()) {
 			if e.ItemKind == villageMapKind {

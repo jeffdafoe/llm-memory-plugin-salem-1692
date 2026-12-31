@@ -201,7 +201,7 @@ func TestGoldensBatchLineNamesReadyStock(t *testing.T) {
 			if a := snap.Actors[id]; a != nil && a.ProductionItem != "" && a.BusinessownerState != nil &&
 				a.WorkStructureID != "" && a.InsideStructureID == a.WorkStructureID {
 				claims := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, id, a))
-				spare = sim.SpareQty(a.Goods.Counts(), claims, a.ProductionItem)
+				spare = sim.SpareQty(a.Goods, claims, a.ProductionItem)
 			}
 			out := renderScenario(sc)
 			if spare == 0 {

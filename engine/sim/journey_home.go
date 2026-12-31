@@ -198,7 +198,7 @@ func (w *World) comeHome(a *Actor, how string, coins int, pack []AwayGoods, now 
 	coins = min(coins, max(0, math.MaxInt32-a.Coins))
 	fits := make([]AwayGoods, 0, len(pack))
 	for _, g := range pack {
-		if g.Qty = min(g.Qty, math.MaxInt16-a.Inventory[g.Kind]); g.Qty > 0 {
+		if g.Qty = min(g.Qty, math.MaxInt16-a.Goods.Count(g.Kind)); g.Qty > 0 {
 			g.Worn = g.Worn[:min(len(g.Worn), g.Qty)]
 			fits = append(fits, g)
 		}

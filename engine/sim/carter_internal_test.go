@@ -343,7 +343,7 @@ func TestSettleCarterBuyLegRejectsBadLeg(t *testing.T) {
 		tr := &TradeErrand{Direction: TradeDirectionSell, Carter: true, Legs: []CarterLeg{bad}}
 		carter := &Actor{ID: "vstr-cart", DisplayName: "Asa Larkin the carter", Kind: KindNPCShared, State: StateIdle,
 			InsideStructureID: "farm", Coins: 63, VisitorState: &VisitorState{Trade: tr, SpendBudget: 63}}
-		projectCarterLeg(tr, carter.Goods.Counts())
+		projectCarterLeg(tr, carter.Goods)
 		w.Actors[carter.ID] = carter
 		advanceCarter(w, carter, carterNow)
 		if carter.Goods.Count("wheat") != 0 || w.Actors["liz"].Goods.Count("wheat") != 25 || carter.Coins != 63 || w.Actors["liz"].Coins != 1 || len(w.ActionLog) != 0 {
@@ -361,14 +361,14 @@ func TestProjectCarterLegSkipsBadLegs(t *testing.T) {
 		{Good: "wheat", Qty: 25, Counterparty: "mill", Keeper: "joseph", Unit: 0},
 		{Buy: true, Good: "iron", Qty: 6, Counterparty: "farm", Keeper: "liz", Unit: 3},
 	}}
-	projectCarterLeg(tr, map[ItemKind]int{"wheat": 25})
+	projectCarterLeg(tr, GoodsOf(map[ItemKind]int{"wheat": 25}))
 	if !tr.Legs[0].Done || tr.Good != "iron" || tr.ShipmentQty != 0 || tr.Settled {
 		t.Errorf("after projection: legs=%+v good=%s shipment=%d settled=%v, want the zero-unit sell skipped and the iron buy current", tr.Legs, tr.Good, tr.ShipmentQty, tr.Settled)
 	}
 	tr = &TradeErrand{Direction: TradeDirectionSell, Carter: true, Legs: []CarterLeg{
 		{Good: "wheat", Qty: 0, Counterparty: "mill", Keeper: "joseph", Unit: 1},
 	}}
-	projectCarterLeg(tr, map[ItemKind]int{"wheat": 25})
+	projectCarterLeg(tr, GoodsOf(map[ItemKind]int{"wheat": 25}))
 	if !tr.Settled || tr.CarterLeg() != nil {
 		t.Errorf("a route of one bad leg: settled=%v leg=%+v, want settled with no leg", tr.Settled, tr.CarterLeg())
 	}
@@ -407,7 +407,7 @@ func carterOnRoute(w *World) (*Actor, *TradeErrand) {
 	tr := &TradeErrand{Direction: TradeDirectionSell, Carter: true, Legs: legs}
 	carter := &Actor{ID: "vstr-cart", DisplayName: "Asa Larkin the carter", Kind: KindNPCShared, State: StateIdle,
 		Coins: 63, VisitorState: &VisitorState{Trade: tr, SpendBudget: 63}}
-	projectCarterLeg(tr, carter.Goods.Counts())
+	projectCarterLeg(tr, carter.Goods)
 	w.Actors[carter.ID] = carter
 	return carter, tr
 }
@@ -622,7 +622,7 @@ func TestSettleCarterBuyLegTellsTheHolder(t *testing.T) {
 	}}
 	carter = &Actor{ID: "vstr-cart", DisplayName: "Asa Larkin the carter", Kind: KindNPCShared, State: StateIdle,
 		InsideStructureID: "farm", Coins: 63, VisitorState: &VisitorState{Trade: tr, SpendBudget: 63}}
-	projectCarterLeg(tr, carter.Goods.Counts())
+	projectCarterLeg(tr, carter.Goods)
 	w.Actors[carter.ID] = carter
 	advanceCarter(w, carter, carterNow)
 	advanceCarter(w, carter, carterNow)
@@ -722,7 +722,7 @@ func TestTwoCartersInOnePass(t *testing.T) {
 		}}
 		a := &Actor{ID: id, DisplayName: string(id), Kind: KindNPCShared, State: StateIdle, InsideStructureID: "farm",
 			Coins: 50, VisitorState: &VisitorState{Trade: tr, SpendBudget: 50}}
-		projectCarterLeg(tr, a.Goods.Counts())
+		projectCarterLeg(tr, a.Goods)
 		w.Actors[id] = a
 		return a
 	}
@@ -927,7 +927,7 @@ func TestAdvanceCarterThroughTwoSellsAtOneKeeper(t *testing.T) {
 		InsideStructureID: "smithy", Coins: 20, Goods: GoodsOf(map[ItemKind]int{"iron": 6, "wheat": 8}),
 		VisitorState: &VisitorState{Trade: tr, SpendBudget: 20}}
 	w.Actors[carter.ID] = carter
-	projectCarterLeg(tr, carter.Goods.Counts())
+	projectCarterLeg(tr, carter.Goods)
 	if tr.Good != "iron" || tr.ShipmentQty != 6 {
 		t.Fatalf("projection = %+v, want the iron sell", tr)
 	}

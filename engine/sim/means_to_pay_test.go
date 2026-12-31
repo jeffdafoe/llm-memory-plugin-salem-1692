@@ -45,7 +45,7 @@ func TestHoldsBarterableGoodsExcept_SkipsEatHereAndService(t *testing.T) {
 			Satisfies: []ItemSatisfaction{{Attribute: "hunger", Immediate: 8}}},
 	}
 
-	holder := func(inv map[ItemKind]int) BarterHolder { return BarterHolder{Inventory: inv} }
+	holder := func(inv map[ItemKind]int) BarterHolder { return BarterHolder{Goods: GoodsOf(inv)} }
 
 	// A pack of only eat-here food + a service token is NO means to barter —
 	// the live porridge-as-currency shape, now correctly a payment dead-end.
@@ -94,9 +94,9 @@ func spokenForFixture() (map[ItemKind]*ItemKindDef, map[ItemKind]*ItemRecipe, *R
 
 func TestSpokenFor_MakingsFloorCapAndGarment(t *testing.T) {
 	kinds, recipes, policy := spokenForFixture()
-	h := BarterHolder{Policy: policy, Inventory: map[ItemKind]int{
+	h := BarterHolder{Policy: policy, Goods: GoodsOf(map[ItemKind]int{
 		"flour": 6, "water": 12, "thread": 2, "homespun": 1, "journeycake": 5, "pelt": 1,
-	}}
+	})}
 	got := SpokenFor(kinds, recipes, h)
 	want := map[ItemKind]SpokenForClaim{
 		"flour":    {Qty: 4, Reason: SpokenForMakings},  // recipe input: LLM-609 floor 2×2, the 2 above it spare
@@ -113,7 +113,7 @@ func TestSpokenFor_MakingsFloorCapAndGarment(t *testing.T) {
 		}
 	}
 	for kind, spare := range map[ItemKind]int{"flour": 2, "water": 2, "thread": 0, "homespun": 0, "journeycake": 5, "pelt": 1} {
-		if s := SpareQty(h.Inventory, got, kind); s != spare {
+		if s := SpareQty(h.Goods, got, kind); s != spare {
 			t.Errorf("SpareQty(%s) = %d, want %d", kind, s, spare)
 		}
 	}
@@ -121,7 +121,7 @@ func TestSpokenFor_MakingsFloorCapAndGarment(t *testing.T) {
 
 func TestSpokenFor_StockholderReservesNothing(t *testing.T) {
 	kinds, recipes, policy := spokenForFixture()
-	h := BarterHolder{Policy: policy, Stockholder: true, Inventory: map[ItemKind]int{"thread": 2, "homespun": 1}}
+	h := BarterHolder{Policy: policy, Stockholder: true, Goods: GoodsOf(map[ItemKind]int{"thread": 2, "homespun": 1})}
 	if got := SpokenFor(kinds, recipes, h); got != nil {
 		t.Errorf("stockholder SpokenFor = %v, want nil", got)
 	}
@@ -129,12 +129,12 @@ func TestSpokenFor_StockholderReservesNothing(t *testing.T) {
 
 func TestSpokenFor_GarmentSpareUnitStaysTradeable(t *testing.T) {
 	kinds, recipes, _ := spokenForFixture()
-	h := BarterHolder{Inventory: map[ItemKind]int{"homespun": 2}}
+	h := BarterHolder{Goods: GoodsOf(map[ItemKind]int{"homespun": 2})}
 	got := SpokenFor(kinds, recipes, h)
 	if got["homespun"] != (SpokenForClaim{Qty: 1, Reason: SpokenForGarment}) {
 		t.Errorf("SpokenFor[homespun] = %+v, want 1 garment unit", got["homespun"])
 	}
-	if s := SpareQty(h.Inventory, got, "homespun"); s != 1 {
+	if s := SpareQty(h.Goods, got, "homespun"); s != 1 {
 		t.Errorf("SpareQty(homespun) = %d, want 1 (the fresh spare)", s)
 	}
 }
@@ -144,7 +144,7 @@ func TestSpokenFor_GarmentSpareUnitStaysTradeable(t *testing.T) {
 func TestSpokenFor_OwedUnits(t *testing.T) {
 	kinds, recipes, policy := spokenForFixture()
 	inv := map[ItemKind]int{"flour": 6, "thread": 2, "homespun": 3, "iron": 5}
-	h := BarterHolder{Policy: policy, Inventory: inv, Owed: map[ItemKind]int{
+	h := BarterHolder{Policy: policy, Goods: GoodsOf(inv), Owed: map[ItemKind]int{
 		"flour":    1, // beside a recipe floor of 4: one unit stays spare
 		"thread":   9, // more owed than held, so nothing is left to keep
 		"homespun": 2, // and the third is on her back
@@ -174,17 +174,17 @@ func TestHoldsBarterableGoodsExcept_HonorsSpokenFor(t *testing.T) {
 	kinds, recipes, policy := spokenForFixture()
 	// The live Hannah pack: only makings and the suit on her back — no means to
 	// barter, so the buy cue lands on the no-means scene instead of the treadmill.
-	h := BarterHolder{Policy: policy, Inventory: map[ItemKind]int{"thread": 2, "water": 6, "homespun": 1}}
+	h := BarterHolder{Policy: policy, Goods: GoodsOf(map[ItemKind]int{"thread": 2, "water": 6, "homespun": 1})}
 	if HoldsBarterableGoodsExcept(kinds, recipes, h, "salt") {
 		t.Error("a pack of makings + the worn garment counted as barterable")
 	}
 	// Her own produce is spare and flips it.
-	h.Inventory["journeycake"] = 1
+	h.Goods.Set("journeycake", 1)
 	if !HoldsBarterableGoodsExcept(kinds, recipes, h, "salt") {
 		t.Error("own produce not counted as barterable")
 	}
 	// The distributor's identical pack is all wares (LLM-406 stays whole).
-	d := BarterHolder{Policy: policy, Stockholder: true, Inventory: map[ItemKind]int{"thread": 2, "water": 6}}
+	d := BarterHolder{Policy: policy, Stockholder: true, Goods: GoodsOf(map[ItemKind]int{"thread": 2, "water": 6})}
 	if !HoldsBarterableGoodsExcept(kinds, recipes, d, "salt") {
 		t.Error("stockholder's buy-line stock not counted as barterable")
 	}
@@ -213,7 +213,7 @@ func TestMakingsLineOf_AgreesWithSpokenFor(t *testing.T) {
 		if got != want[e.Item] {
 			t.Errorf("MakingsLineOf(%s) = %d, want %d", e.Item, got, want[e.Item])
 		}
-		claim := SpokenFor(kinds, recipes, BarterHolder{Policy: policy, Inventory: map[ItemKind]int{e.Item: 1}})[e.Item]
+		claim := SpokenFor(kinds, recipes, BarterHolder{Policy: policy, Goods: GoodsOf(map[ItemKind]int{e.Item: 1})})[e.Item]
 		if reserved := claim.Reason == SpokenForMakings; reserved != (got != MakingsLineNone) {
 			t.Errorf("%s: SpokenFor reserved=%v but MakingsLineOf=%d", e.Item, reserved, got)
 		}
@@ -225,7 +225,7 @@ func TestMakingsLineOf_AgreesWithSpokenFor(t *testing.T) {
 		case MakingsLineCap:
 			wantQty = e.Cap()
 		}
-		big := SpokenFor(kinds, recipes, BarterHolder{Policy: policy, Inventory: map[ItemKind]int{e.Item: 50}})[e.Item]
+		big := SpokenFor(kinds, recipes, BarterHolder{Policy: policy, Goods: GoodsOf(map[ItemKind]int{e.Item: 50})})[e.Item]
 		if big.Qty != wantQty {
 			t.Errorf("%s: SpokenFor reserved %d of 50 held, want %d (MakingsLineOf=%d)", e.Item, big.Qty, wantQty, got)
 		}

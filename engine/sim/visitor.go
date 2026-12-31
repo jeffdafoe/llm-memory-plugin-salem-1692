@@ -905,7 +905,7 @@ func dispatchVisitorSpawn(w *World, inputs VisitorTickInputs, t *VisitorCascadeT
 		shortageErrand = &TradeErrand{Direction: TradeDirectionSell, Carter: true, Legs: carterLegs}
 		// The first leg is projected here, before the arrival target is picked
 		// off the errand's Counterparty below: he walks in to his first stop.
-		projectCarterLeg(shortageErrand, nil)
+		projectCarterLeg(shortageErrand, Goods{})
 		roll = visitorSpawnRoll{Class: visitorSpawnMerchant, Direction: TradeDirectionSell, Shortage: true}
 	}
 	if roll.Class == visitorSpawnNone {
@@ -1328,10 +1328,6 @@ func (w *World) rehydrateVisitorsOnLoad(ctx context.Context) error {
 		// here so a mid-stay deploy resumes the traveler with its wares to pay with
 		// and its room still booked. nil maps seed empty (a traveler that carried
 		// nothing, or a row written before the plan column existed).
-		inventory := lv.Inventory
-		if inventory == nil {
-			inventory = map[ItemKind]int{}
-		}
 		roomAccess := lv.RoomAccess
 		if roomAccess == nil {
 			roomAccess = map[RoomAccessKey]*RoomAccess{}
@@ -1354,7 +1350,7 @@ func (w *World) rehydrateVisitorsOnLoad(ctx context.Context) error {
 			SpriteID:          spriteID,
 			Facing:            "south",
 			Needs:             seedVisitorNeeds(),
-			Goods:             GoodsOf(inventory).WithGarmentWear(lv.GarmentWear).WithSpares(lv.WornSpares),
+			Goods:             lv.Goods,
 			Coins:             lv.Coins,
 			RoomAccess:        roomAccess,
 			VisitorState:      lv.VisitorState,
@@ -1428,7 +1424,7 @@ func dispatchVisitorPacing(w *World, inputs VisitorTickInputs, t *VisitorCascade
 		if tr := vs.Trade; tr != nil && tr.Carter {
 			advanceCarter(w, actor, now)
 		}
-		if tr := vs.Trade; tr != nil && tr.Direction == TradeDirectionBuy && !tr.Settled && actor.Inventory[tr.Good] > 0 {
+		if tr := vs.Trade; tr != nil && tr.Direction == TradeDirectionBuy && !tr.Settled && actor.Goods.Count(tr.Good) > 0 {
 			tr.Settled = true
 			followErrand(actor) // the cider mill's trader has his apples to offer yet
 		}
@@ -2006,7 +2002,7 @@ func bindBuyErrand(w *World, r *rand.Rand) (*TradeErrand, bool) {
 			if good == "" || !KindBarterable(w.ItemKinds[good]) {
 				continue // a service / eat-here-only good can't be carried off the map
 			}
-			if a.Inventory[good] <= 0 {
+			if a.Goods.Count(good) <= 0 {
 				continue // the keeper produces it but has none on hand right now — not a real trade (code_review)
 			}
 			cands = append(cands, candidate{structure: sid, good: good})

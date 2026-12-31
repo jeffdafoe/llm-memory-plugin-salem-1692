@@ -121,8 +121,8 @@ func (w *World) planJourney(login, villageID string, now time.Time) (*Actor, Jou
 		knows[kind] = true
 	}
 	most := max(0, min(terms.MaxGoods, w.Settings.JourneyMaxGoods))
-	for _, kind := range slices.Sorted(maps.Keys(a.Inventory)) {
-		has, takes := a.Inventory[kind], 0
+	for kind, has := range a.Goods.Kinds() {
+		takes := 0
 		if knows[kind] && w.ItemKinds[kind] != nil && !w.staysAtHome(kind) && len(plan.Goods) < maxKindsCarried {
 			takes = min(has, most)
 		}

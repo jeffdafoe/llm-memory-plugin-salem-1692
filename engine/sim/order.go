@@ -386,7 +386,7 @@ func commissionUnitsToForge(w *World, seller *Actor, item ItemKind) int {
 		// clamped total could undercount, so take the longest window instead.
 		return math.MaxInt
 	}
-	units := reserved - seller.Inventory[item]
+	units := reserved - seller.Goods.Count(item)
 	if units < 1 {
 		return 1
 	}
@@ -532,7 +532,7 @@ func sellerHoldsOrderGoods(w *World, o *Order) bool {
 	if consumers <= 0 || o.Qty <= 0 || o.Qty > math.MaxInt/consumers {
 		return false
 	}
-	return StockFreeForOrder(w.Orders, o, seller.Inventory[o.Item]) >= o.Qty*consumers
+	return StockFreeForOrder(w.Orders, o, seller.Goods.Count(o.Item)) >= o.Qty*consumers
 }
 
 // settleExpiredOrder settles an order that expired at Ready and reports whether
@@ -800,7 +800,7 @@ func sellerCoverableStock(w *World, seller *Actor, item ItemKind) (coverable, re
 		return 0, 0
 	}
 	reserved = outstandingReadyOrderQty(w, seller.ID, item)
-	return seller.Inventory[item] - reserved, reserved
+	return seller.Goods.Count(item) - reserved, reserved
 }
 
 // undeliveredLodgingOrderFor returns the Ready (accepted but not yet delivered)

@@ -103,7 +103,7 @@ func householdHoldsOrSeeksWard(snap *sim.Snapshot, members []sim.ActorID) bool {
 			continue
 		}
 		for _, k := range sim.VillagerWardKinds {
-			if m.Inventory[k] > 0 {
+			if m.Goods.Count(k) > 0 {
 				return true
 			}
 		}
@@ -168,7 +168,7 @@ func buildWardPlaceChoice(a *sim.ActorSnapshot, want *wardWant, snap *sim.Snapsh
 	}
 	var items []sim.ItemKind
 	for _, k := range sim.VillagerWardKinds {
-		if a.Inventory[k] > 0 && !house.HasTag(sim.HomeWardTag(k)) {
+		if a.Goods.Count(k) > 0 && !house.HasTag(sim.HomeWardTag(k)) {
 			items = append(items, k)
 		}
 	}

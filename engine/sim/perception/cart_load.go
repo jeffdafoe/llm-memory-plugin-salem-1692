@@ -150,7 +150,7 @@ func buildCartLoads(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.Ac
 		}
 		v.Loads = append(v.Loads, CartLoadView{
 			Goods: fmt.Sprintf("%d %s", o.Qty, orderCountNoun(snap, o.Item, o.Qty)), Buyer: buyer, To: workplaceLabel(snap, snap.Actors[o.BuyerID]),
-			Short: max(o.Qty-sim.StockFreeForOrder(snap.Orders, o, subjectSnap.Inventory[o.Item]), 0),
+			Short: max(o.Qty-sim.StockFreeForOrder(snap.Orders, o, subjectSnap.Goods.Count(o.Item)), 0),
 		})
 	}
 	if len(v.Explain) == 0 && len(v.Loads) == 0 {

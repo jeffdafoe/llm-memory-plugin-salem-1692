@@ -78,11 +78,11 @@ func TestVisitorPlanRoundTrip(t *testing.T) {
 		lv.VisitorState.Trade.Counterparty != "str-a" || !lv.VisitorState.Trade.Settled {
 		t.Errorf("Trade round-trip = %+v; want buy cheese @ str-a settled", lv.VisitorState.Trade)
 	}
-	if lv.Inventory["cheese"] != 3 || lv.Inventory["ale"] != 2 {
-		t.Errorf("Inventory = %v; want cheese:3 ale:2", lv.Inventory)
+	if lv.Goods.Count("cheese") != 3 || lv.Goods.Count("ale") != 2 {
+		t.Errorf("Inventory = %v; want cheese:3 ale:2", lv.Goods.Counts())
 	}
-	if lv.GarmentWear["coat"] != 240 || !slices.Equal(lv.WornSpares["skillet"], []int{3}) {
-		t.Errorf("wear = %v / %v; want coat:240 and skillet:[3]", lv.GarmentWear, lv.WornSpares)
+	if lv.Goods.Row("coat").GarmentLeft != 240 || !slices.Equal(lv.Goods.Row("skillet").Spares, []int{3}) {
+		t.Errorf("wear = %v / %v; want coat:240 and skillet:[3]", lv.Goods.Row("coat"), lv.Goods.Row("skillet"))
 	}
 	g := lv.RoomAccess[sim.RoomAccessKey{RoomID: 5, Source: sim.AccessSourceLedger}]
 	if g == nil || g.LedgerID != 12 || !g.Active || g.ExpiresAt == nil || !g.ExpiresAt.Equal(roomExpiry) {
@@ -242,10 +242,10 @@ func TestVisitorPlanEmpty(t *testing.T) {
 	if err := applyVisitorPlan([]byte("{}"), lv); err != nil {
 		t.Fatalf("applyVisitorPlan({}): %v", err)
 	}
-	if lv.Coins != 0 || lv.Inventory != nil || lv.RoomAccess != nil ||
+	if lv.Coins != 0 || lv.Goods.Len() != 0 || lv.RoomAccess != nil ||
 		lv.VisitorState.VisitedBusinesses != nil {
 		t.Errorf("empty plan mutated the visitor: coins=%d inv=%v room=%v visited=%v",
-			lv.Coins, lv.Inventory, lv.RoomAccess, lv.VisitorState.VisitedBusinesses)
+			lv.Coins, lv.Goods.Rows(), lv.RoomAccess, lv.VisitorState.VisitedBusinesses)
 	}
 
 	// An actor carrying nothing encodes to a minimal object that round-trips clean.
@@ -258,7 +258,7 @@ func TestVisitorPlanEmpty(t *testing.T) {
 	if err := applyVisitorPlan([]byte(js), lv2); err != nil {
 		t.Fatalf("applyVisitorPlan(empty): %v", err)
 	}
-	if lv2.Coins != 0 || len(lv2.Inventory) != 0 || len(lv2.RoomAccess) != 0 {
+	if lv2.Coins != 0 || lv2.Goods.Len() != 0 || len(lv2.RoomAccess) != 0 {
 		t.Errorf("empty actor did not round-trip clean: %+v", lv2)
 	}
 }

@@ -149,7 +149,7 @@ func wageGoodsToSpare(kinds map[ItemKind]*ItemKindDef, recipes map[ItemKind]*Ite
 	}
 	spokenFor := SpokenFor(kinds, recipes, h)
 	for _, g := range d.Goods {
-		if SpareQty(h.Inventory, spokenFor, g.Kind) > 0 {
+		if SpareQty(h.Goods, spokenFor, g.Kind) > 0 {
 			return true
 		}
 	}
@@ -237,7 +237,7 @@ func PayWage(employerID ActorID, laborID LaborID, coins int, goods []PayItemInpu
 				return nil, fmt.Errorf("pay_wage: %s cannot take more coins", name)
 			}
 			for _, it := range items {
-				if worker.Inventory[it.Kind] > math.MaxInt-it.Qty {
+				if worker.Goods.Count(it.Kind) > math.MaxInt-it.Qty {
 					return nil, fmt.Errorf("pay_wage: %s cannot take more goods", name)
 				}
 			}
