@@ -1223,7 +1223,11 @@ func offeredGoodRefusal(w *World, buyer, seller *Actor, kind ItemKind, sceneID S
 	// Josiah Thorne 3 flour at 18:54, he posted her a 4-flour quote at
 	// 19:11, and her ~20 exactly-matching pay_with_item calls were all
 	// refused until she gave up and went home.
-	if callerSellsItemTo(w, buyer.ID, seller.ID, kind, sceneID, buyer.CurrentHuddleID, at) &&
+	//
+	// It stands aside as well for a purchase from the MAKER of the good
+	// (freshPurchaseFromMaker), and so does the gate below.
+	fromMaker := freshPurchaseFromMaker(w, buyer, seller, kind, sceneID, at)
+	if !fromMaker && callerSellsItemTo(w, buyer.ID, seller.ID, kind, sceneID, buyer.CurrentHuddleID, at) &&
 		!activeTargetedQuoteOffers(w, seller.ID, buyer.ID, kind, sceneID, at) {
 		return fmt.Errorf(
 			"you're the one selling %s to %s here — you don't buy it back. %s",
@@ -1257,7 +1261,7 @@ func offeredGoodRefusal(w *World, buyer, seller *Actor, kind ItemKind, sceneID S
 	// for this kind is settling direction in the caller's favour — that is
 	// the counterparty saying "I do mean to sell you this", which is
 	// exactly what the steer tells the caller to go and ask for.
-	if ActorRecentlySoldTo(buyer, seller.ID, kind, at) &&
+	if !fromMaker && ActorRecentlySoldTo(buyer, seller.ID, kind, at) &&
 		!activeTargetedQuoteOffers(w, seller.ID, buyer.ID, kind, sceneID, at) {
 		return fmt.Errorf(
 			"you sold %s to %s a short while ago — you don't buy your own goods straight back. If they mean to sell it on to you, they must post the offer first.",
@@ -2870,6 +2874,23 @@ func activeTargetedQuoteOffers(
 	return false
 }
 
+// freshPurchaseFromMaker reports whether buyer's offer is an ordinary purchase from
+// the person who makes the good (BuysFromMaker), off his shelf or to order, with no
+// sale of buyer's own to that person still open. Then a sale that is over says
+// nothing about the direction of this one. Live: the cider maker drank one mug at the tavern, the tavernkeeper's
+// page told him to order more cider from the maker, and 15 orders were refused
+// because of that mug (LLM-1689).
+//
+// Two things still open take this exception away and leave the two gates to judge as
+// for anybody else, because then the buyer verb is most likely the seller's mistake
+// that LLM-189 is about: buyer's own quote to the maker, and an offer of the maker
+// that waits for buyer's answer.
+func freshPurchaseFromMaker(w *World, buyer, seller *Actor, kind ItemKind, sceneID SceneID, at time.Time) bool {
+	return BuysFromMaker(buyer.RestockPolicy, seller.RestockPolicy, kind) &&
+		!activeTargetedQuoteOffers(w, buyer.ID, seller.ID, kind, sceneID, at) &&
+		pendingOfferFor(w, buyer.ID, seller.ID, kind, buyer.CurrentHuddleID, sceneID, at) == nil
+}
+
 // reversePaySettleSteer builds the second sentence of the reverse-pay
 // rejection: what the caller should do INSTEAD of the buyer verb. It names
 // accept_pay only when there is genuinely an offer to accept — a pending
@@ -2885,14 +2906,6 @@ func activeTargetedQuoteOffers(
 // posted a quote yet — so the fallback states the situation and names the move
 // that opens the buy path (get the offer posted) rather than misdirecting her
 // to a tool she cannot use.
-// The entry must be one accept_pay could actually settle: pending, not past its
-// own ExpiresAt (the aging sweep flips a lapsed offer to expired, so between the
-// deadline and the sweep the map still reads pending), and raised in THIS
-// conversation — both the huddle and the scene it is anchored to. Huddle alone
-// is not quite enough: a scene can conclude while its huddle lives on, so an
-// entry from a prior scene could otherwise match on huddle id. Naming a stale or
-// far-off offer id would hand the model an accept_pay that rejects — the same
-// cue-versus-gate mismatch this gate's own steer exists to avoid.
 func reversePaySettleSteer(
 	w *World,
 	caller, counterparty ActorID,
@@ -2901,6 +2914,31 @@ func reversePaySettleSteer(
 	sceneID SceneID,
 	at time.Time,
 ) string {
+	if e := pendingOfferFor(w, caller, counterparty, kind, huddleID, sceneID, at); e != nil {
+		return fmt.Sprintf("Their offer is waiting on you — settle it with accept_pay, offer id %d.", e.ID)
+	}
+	return "Wait for them to pay you. If you mean to buy this from them instead, they must post the offer first — ask them for it, then take it with pay_with_item."
+}
+
+// pendingOfferFor returns an offer of counterparty to buy kind from caller that
+// waits for caller's answer, or nil.
+//
+// The entry must be one accept_pay could actually settle: pending, not past its
+// own ExpiresAt (the aging sweep flips a lapsed offer to expired, so between the
+// deadline and the sweep the map still reads pending), and raised in THIS
+// conversation — both the huddle and the scene it is anchored to. Huddle alone
+// is not quite enough: a scene can conclude while its huddle lives on, so an
+// entry from a prior scene could otherwise match on huddle id. Naming a stale or
+// far-off offer id would hand the model an accept_pay that rejects — the same
+// cue-versus-gate mismatch this gate's own steer exists to avoid.
+func pendingOfferFor(
+	w *World,
+	caller, counterparty ActorID,
+	kind ItemKind,
+	huddleID HuddleID,
+	sceneID SceneID,
+	at time.Time,
+) *PayLedgerEntry {
 	for _, e := range w.PayLedger {
 		if e == nil || e.State != PayLedgerStatePending {
 			continue
@@ -2914,9 +2952,9 @@ func reversePaySettleSteer(
 		if !e.ExpiresAt.IsZero() && !at.Before(e.ExpiresAt) {
 			continue
 		}
-		return fmt.Sprintf("Their offer is waiting on you — settle it with accept_pay, offer id %d.", e.ID)
+		return e
 	}
-	return "Wait for them to pay you. If you mean to buy this from them instead, they must post the offer first — ask them for it, then take it with pay_with_item."
+	return nil
 }
 
 // traderHasNone reports whether seller is a visiting trader who deals in kind and

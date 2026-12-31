@@ -88,6 +88,9 @@ type RoundsErrand struct {
 	// Settled — the errand trade is done (or proven impossible for the day); the cue turns to
 	// winding him down to the tavern instead of pressing his rounds.
 	Settled bool
+	// NoneLeft — a seller holds none of the good he brought. Settled does not say so: a
+	// quarter of the shipment may still be in his pack.
+	NoneLeft bool
 	// Carter (sim/carter.go): a route of legs rather than one errand. BuyLeg marks
 	// the mechanical buy leg, where the engine settles the bargain as he stands
 	// with the holder and he needs only to be there. HolderName is whose shelves
@@ -227,6 +230,7 @@ func buildTravelerRounds(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, membe
 				e.PackGoodPlural = qty > 1
 			}
 		}
+		e.NoneLeft = !e.Buy && actorSnap.Goods.Count(vs.Trade.Good) == 0
 		view.Errand = e
 	}
 
@@ -416,6 +420,14 @@ func renderRoundsErrand(b *strings.Builder, e *RoundsErrand, bedTime bool) {
 	// it — a scene arguing with itself in adjacent lines, which a weak model resolves by picking
 	// one at random. "Most" is also literally true at the settle boundary, where up to a quarter
 	// of the shipment may still be undelivered by design (sellErrandRemainderDivisor).
+	//
+	// With none left it says so. An empty pack has no "You are carrying" line, so "most of the
+	// salt" was all that a sold-out peddler read about salt, and he offered four measures of it
+	// to a man in the tavern (LLM-1690).
+	case e.Settled && e.NoneLeft && bedTime:
+		fmt.Fprintf(b, "You have none left to sell of the %s you brought, and your business here is done; the tavern's the place now, for your supper and a bed before the road.\n", good)
+	case e.Settled && e.NoneLeft:
+		fmt.Fprintf(b, "You have none left to sell of the %s you brought, and your business here is done; the rest of the day is yours to look in on the other shops and pass the news.\n", good)
 	case e.Settled && bedTime:
 		fmt.Fprintf(b, "The village has most of the %s you brought, and your business here is done; the tavern's the place now, for your supper and a bed before the road.\n", good)
 	case e.Settled:

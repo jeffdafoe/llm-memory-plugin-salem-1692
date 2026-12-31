@@ -975,18 +975,19 @@ func vendorsFromOffers(snap *sim.Snapshot, buyerID sim.ActorID, buyerSnap *sim.A
 		vendorID  sim.ActorID
 		structure *sim.Structure
 		// soldTo marks a representative the buyer remembers selling this item to
-		// (LLM-555). Carried on the pick rather than tested after the fact so a shop
-		// is judged by the keeper who would actually take the offer: a CLEAN keeper
-		// outranks a sold-to one, and the structure is dropped only when every
-		// candidate there is someone she sold to — which is exactly when the pay
-		// gate would refuse all of them too. Testing only the lowest-ActorID
+		// (LLM-555), the maker of it left out (soldToBarsBuyBack). Carried on the
+		// pick rather than tested after the fact so a shop is judged by the keeper
+		// who would actually take the offer: a CLEAN keeper outranks a sold-to one,
+		// and the structure is dropped only when every candidate there is someone
+		// she sold to. The pay gates would refuse those too, unless one of them has
+		// a quote out for her, which this list does not look at. Testing only the lowest-ActorID
 		// representative would hide a shop whose other keeper the gate permits,
 		// leaving cue and substrate disagreeing (code_review).
 		soldTo bool
 	}
 	best := map[sim.StructureID]pick{}
 	for _, o := range offers {
-		soldTo := peerRememberedSoldTo(snap, buyerSnap, o.VendorID, itemKind)
+		soldTo := soldToBarsBuyBack(snap, buyerSnap, o.VendorID, itemKind)
 		if cur, ok := best[o.StructureID]; ok {
 			if !cur.soldTo && soldTo {
 				continue // a keeper she has no such history with outranks one she does
