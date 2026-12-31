@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
 
@@ -145,8 +148,32 @@ func TestIntegration_ThingsMigration_OddRows(t *testing.T) {
 	him, kind := column(t, f, `SELECT min(id::text) FROM actor`)[0], column(t, f, `SELECT min(name) FROM item_kind`)[0]
 	execAll(t, f, `DELETE FROM actor_inventory`,
 		`INSERT INTO actor_inventory (actor_id, item_kind, quantity, uses_left, worn_spares) VALUES ('`+him+`', '`+kind+`', 2, 7, '{4,0,5}')`,
-		`UPDATE village_object SET store = '{"owner": "019d0000-0000-7000-8000-00000000dead", "goods": {"`+kind+`": {"qty": 3}}}' WHERE id = (SELECT id FROM village_object ORDER BY id LIMIT 1)`)
-	afterThings(t, f)
+		`UPDATE village_object SET store = '{"owner": "019d0000-0000-7000-8000-00000000dead", "goods": {"`+kind+`": {"qty": 3}}}' WHERE id = (SELECT id FROM village_object ORDER BY id LIMIT 1)`,
+		`INSERT INTO visitor (actor_id, display_name, archetype, origin, disposition, position_x, position_y, expires_at, phase, payload, plan) VALUES
+		 ('vstr-00000001', 'A Peddler', 'peddler', 'Boston', 'dour', 1, 1, now(), 'x', '', '{"inventory": {"coat": 2}, "garment_wear": {"coat": 9}, "worn_spares": {"coat": [3, 4]}}')`)
+	// A connection of its own, because a pool gives no warnings.
+	cfg := f.Pool.Config().ConnConfig.Copy()
+	var warned []string
+	cfg.OnNotice = func(_ *pgconn.PgConn, n *pgconn.Notice) {
+		if n.Severity == "WARNING" {
+			warned = append(warned, n.Message)
+		}
+	}
+	conn, err := pgx.ConnectConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.Background())
+	if _, err := conn.Exec(t.Context(), readMigrationsFile(t, "LLM-1682-things_up.sql")); err != nil {
+		t.Fatal(err)
+	}
+	if len(warned) != 1 || !strings.Contains(warned[0], "019d0000-0000-7000-8000-00000000dead, who is not there") ||
+		!strings.Contains(warned[0], him+" has 2 "+kind+" with the wear 7 {4,0,5}") || !strings.Contains(warned[0], "vstr-00000001 has 2 coat with the wear [3, 4]") {
+		t.Errorf("it warns of %q", warned)
+	}
+	if got := column(t, f, `SELECT plan->>'goods' FROM visitor`); len(got) != 1 || got[0] != `[{"qty": 1, "kind": "coat", "wear_left": 3}, {"qty": 1, "kind": "coat", "in_use": true, "wear_left": 9}]` {
+		t.Errorf("the traveler has %q", got)
+	}
 	if got := column(t, f, `SELECT concat_ws(' ', place, qty, wear_left, in_use) FROM thing ORDER BY id`); !slices.Equal(got, []string{"pack 1 4 f", "pack 1 7 t"}) {
 		t.Errorf("the goods are %q", got)
 	}

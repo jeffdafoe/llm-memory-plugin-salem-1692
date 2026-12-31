@@ -82,6 +82,10 @@ BEGIN
           FROM public.actor_inventory
          WHERE uses_left > 0 AND worn_minutes_left > 0 OR 0 >= ANY (worn_spares)
             OR quantity < COALESCE(cardinality(worn_spares), 0) + (COALESCE(uses_left, worn_minutes_left, 0) > 0)::integer
+        UNION ALL
+        SELECT 'the traveler ' || v.actor_id || ' has ' || COALESCE(v.plan->'inventory'->>w.key, '0') || ' ' || w.key || ' with the wear ' || w.value
+          FROM public.visitor v, jsonb_each(v.plan->'worn_spares') w
+         WHERE COALESCE((v.plan->'inventory'->>w.key)::integer, 0) < jsonb_array_length(w.value) + COALESCE(v.plan->'garment_wear' ? w.key, false)::integer
     ) odd;
     IF problem IS NOT NULL THEN
         RAISE WARNING E'LLM-1682: rows that are not kept as they are:\n%', problem;
