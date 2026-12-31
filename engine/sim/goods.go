@@ -463,6 +463,9 @@ func (g *Goods) WearGarment(kind ItemKind, budget, minutes int) (left, spent int
 		return left, 0
 	}
 	i := slices.IndexFunc(run, func(t thing) bool { return t.inUse })
+	if i >= 0 && run[i].left < 0 { // it cannot be, and is no wear
+		run[i].left, run[i].inUse, run[i].garment, i = 0, false, false, -1
+	}
 	if i < 0 {
 		run, i = takeUp(run, budget, true)
 	}
@@ -507,7 +510,7 @@ func takeUp(run []thing, full int, garment bool) ([]thing, int) {
 	return run, -1
 }
 
-// Mend makes every garment of kind like new, the one in use and the spares.
+// Mend makes every garment of kind like new, the one in use and the spares. A tool is not mended.
 func (g *Goods) Mend(kind ItemKind) {
 	run := slices.Clone(g.run(kind))
 	for i := range run {

@@ -666,3 +666,11 @@ func TestGoods_With(t *testing.T) {
 		t.Errorf("he owns %v, want %v; his pack has %d coats", all.Counts(), want, g.Count(testCoat))
 	}
 }
+
+// Wear below zero comes from nowhere in the engine. It counts as none, and costs nobody his coat.
+func TestGoods_WearBelowZeroIsNone(t *testing.T) {
+	g := GoodsOf(map[ItemKind]int{testCoat: 1}).WithGarmentWear(map[ItemKind]int{testCoat: -5})
+	if left, spent := g.WearGarment(testCoat, 10, 1); left != 9 || spent != 0 || g.Count(testCoat) != 1 {
+		t.Errorf("%d left, %d gone, he has %d", left, spent, g.Count(testCoat))
+	}
+}
