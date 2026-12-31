@@ -56,17 +56,17 @@ func meterLines(t *testing.T, f func()) []homeFireReport {
 	return out
 }
 
-func TestMeterHomeFires_AnHour(t *testing.T) {
+func TestMeterHomeFires_OneLine(t *testing.T) {
 	now := time.Now().UTC()
 	w := meterWorld(now)
 	lines := meterLines(t, func() {
 		for minute := range homeFireReportMinutes {
 			switch minute {
-			case 20: // the day begins, and Constance lies down
+			case 4: // the day begins, and Constance lies down
 				w.Phase = PhaseDay
 				until := now.Add(8 * time.Hour)
 				w.Actors["constance"].SleepingUntil = &until
-			case 50: // the Scotts' house is empty
+			case 8: // the Scotts' house is empty
 				w.Actors["joseph"].InsideStructureID = ""
 				w.Actors["constance"].InsideStructureID = ""
 			}
@@ -74,16 +74,16 @@ func TestMeterHomeFires_AnHour(t *testing.T) {
 		}
 	})
 	if len(lines) != 1 {
-		t.Fatalf("%d lines after an hour, want 1", len(lines))
+		t.Fatalf("%d lines after the first window, want 1", len(lines))
 	}
 	if lines[0].Watched != homeFireReportMinutes {
 		t.Errorf("watched = %d, want %d", lines[0].Watched, homeFireReportMinutes)
 	}
 	want := []homeFireCount{ // by id; the Tavern and the player's tent are not there
-		{ID: "colby", Name: "colby", Fire: 60, Asleep: 0, Night: 20},
+		{ID: "colby", Name: "colby", Fire: 10, Asleep: 0, Night: 4},
 		{ID: "cole", Name: "cole", Fire: 0, Asleep: 0, Night: 0},
-		{ID: "scott", Name: "Scott Residence", Fire: 50, Asleep: 30, Night: 20},
-		{ID: "ward", Name: "ward", Fire: 60, Asleep: 60, Night: 20},
+		{ID: "scott", Name: "Scott Residence", Fire: 8, Asleep: 4, Night: 4},
+		{ID: "ward", Name: "ward", Fire: 10, Asleep: 10, Night: 4},
 	}
 	if len(lines[0].Homes) != len(want) {
 		t.Fatalf("%d homes, want %d: %+v", len(lines[0].Homes), len(want), lines[0].Homes)
@@ -99,22 +99,22 @@ func TestMeterHomeFires_StartsAgainAfterALine(t *testing.T) {
 	now := time.Now().UTC()
 	w := meterWorld(now)
 	lines := meterLines(t, func() {
-		for range 2*homeFireReportMinutes + 59 {
+		for range 2*homeFireReportMinutes + 9 {
 			meterHomeFires(w, 1, now)
 		}
 	})
 	if len(lines) != 2 {
-		t.Fatalf("%d lines after 179 minutes, want 2", len(lines))
+		t.Fatalf("%d lines after 29 minutes, want 2", len(lines))
 	}
 	for i, line := range lines {
 		for _, home := range line.Homes {
 			if home.Fire > homeFireReportMinutes {
-				t.Errorf("line %d: %s burned %d minutes of one hour", i, home.ID, home.Fire)
+				t.Errorf("line %d: %s burned %d minutes in one line", i, home.ID, home.Fire)
 			}
 		}
 	}
-	if w.homeFires.watched != 59 {
-		t.Errorf("watched = %d after the second line, want 59", w.homeFires.watched)
+	if w.homeFires.watched != 9 {
+		t.Errorf("watched = %d after the second line, want 9", w.homeFires.watched)
 	}
 }
 

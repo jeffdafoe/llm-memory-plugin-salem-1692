@@ -12,16 +12,20 @@ import (
 // they are to burn firewood. It only counts and writes to the log: nothing in the village
 // reads it. When the fires do burn wood, it can go.
 //
-// About once an hour it writes one line of JSON:
+// Every ten minutes it writes one line of JSON:
 //
-//	sim/home_fire: {"watched":60,"homes":[{"id":"…","name":"Scott Residence","fire":41,"asleep":12,"night":30},…]}
+//	sim/home_fire: {"watched":10,"homes":[{"id":"…","name":"Scott Residence","fire":7,"asleep":2,"night":5},…]}
 //
-// The counts are in memory. A restart loses the part of an hour that was not written yet,
-// and "watched" says how many minutes a line is about, so hours of fire a day are
-// 24 × (sum of fire) / (sum of watched).
+// The counts are in memory, so a restart loses up to ten minutes. The restarts come in the
+// daytime, many on some days, and a sum over all lines would then have too much night in
+// it. So take the share of fire / watched for each hour of the day by itself, by the time
+// of the line, and add up the 24 shares: that is the hours of fire in a day.
+//
+// "watched" is one number for all homes. A home that gets its first villager, or loses its
+// last one, within the ten minutes is a little wrong in that one line.
 
 // homeFireReportMinutes is how many minutes one line in the log is about.
-const homeFireReportMinutes = 60
+const homeFireReportMinutes = 10
 
 // homeFireLogPrefix starts the line, for whoever looks for it.
 const homeFireLogPrefix = "sim/home_fire: "
@@ -53,7 +57,7 @@ type homeFireMeter struct {
 }
 
 // MeterHomeFires returns a Command that counts elapsedMinutes of fire for every home whose
-// fire burns now, and writes the line when an hour is full. Driven once a minute by
+// fire burns now, and writes the line when homeFireReportMinutes are full. Driven once a minute by
 // RunColdTicker.
 func MeterHomeFires(elapsedMinutes int) Command {
 	return Command{
@@ -75,7 +79,7 @@ func meterHomeFires(w *World, elapsedMinutes int, now time.Time) {
 	}
 	m.watched += elapsedMinutes
 	for member := range w.household() {
-		// Every villager's home gets a line, also one whose fire is out all hour. A home over
+		// Every villager's home gets a line, also one whose fire is out all the time. A home over
 		// a hearth is not under this rule: its fire is fed with wood already.
 		home := member.Home
 		if !member.Villager || home == "" || m.homes[home] != nil || IsHearth(w.VillageObjects[VillageObjectID(home)]) {
