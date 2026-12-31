@@ -485,6 +485,12 @@ func TestGoods_OneDoor(t *testing.T) {
 			t.Fatal(err)
 		}
 		ast.Inspect(file, func(n ast.Node) bool {
+			// Goods{a, b} names no field and fills them all the same.
+			if lit, ok := n.(*ast.CompositeLit); ok && len(lit.Elts) > 0 && path != "goods.go" {
+				if id, ok := lit.Type.(*ast.Ident); ok && id.Name == "Goods" {
+					t.Errorf("%s: a Goods filled by hand. Use GoodsOf", fset.Position(lit.Pos()))
+				}
+			}
 			if id, ok := n.(*ast.Ident); ok && fields[id.Name] {
 				if path == "goods.go" {
 					inGoods++
