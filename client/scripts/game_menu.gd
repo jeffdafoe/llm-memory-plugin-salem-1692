@@ -450,6 +450,7 @@ func set_clothes_visible(show: bool) -> void:
 
 func set_night_watch_visible(show: bool) -> void:
     night_watch_row.visible = show
+    _shrink.call_deferred()
 
 
 func set_tray_visible(show: bool) -> void:

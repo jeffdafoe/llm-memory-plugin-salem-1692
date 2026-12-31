@@ -229,6 +229,9 @@ func close() -> void:
     page.close()
     set_process(false)
     _keep()
+    # What a tray that is over said has been read.
+    if board.tray.state != Tray.State.ON:
+        _start(board.tray.level)
     super()
     _undress()
 
@@ -436,8 +439,8 @@ func _keep() -> void:
     file.load(kept_at)
     file.set_value(_whose, "told", _told)
     file.set_value(_whose, "dots", board.hints)
-    file.set_value(_whose, "seconds", _seconds)
     # One that is over is not taken up again, but the next one is of the same kind.
-    var tray := board.tray if board.tray.state == Tray.State.ON else Tray.new(board.tray.level)
-    file.set_value(_whose, "tray", tray.save())
+    var over := board.tray.state != Tray.State.ON
+    file.set_value(_whose, "seconds", 0.0 if over else _seconds)
+    file.set_value(_whose, "tray", (Tray.new(board.tray.level) if over else board.tray).save())
     file.save(kept_at)

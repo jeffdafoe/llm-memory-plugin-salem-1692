@@ -19,6 +19,7 @@ const TESTS := [
     "_test_a_line_goes",
     "_test_won_and_on_to_the_next",
     "_test_cracked_and_again",
+    "_test_one_that_is_over_does_not_come_back",
     "_test_another_tray",
     "_test_kept_for_each_player",
     "_test_an_old_file_does_no_harm",
@@ -238,6 +239,30 @@ func _test_cracked_and_again() -> void:
     _done()
 
 
+func _test_one_that_is_over_does_not_come_back() -> void:
+    for won: bool in [true, false]:
+        await _start("ann" if won else "ben")
+        _panel._start(2)
+        _panel._seconds = 95.0
+        if won:
+            _tray().bright.fill(1)
+            _tray().bright[41] = 0
+            _tray().next = Tray.BLANK
+            await _press_cell(41)
+        else:
+            _tray().crucible = 3
+            await _press_on(_panel.melt_button)
+        _check("over", _panel.end_card.visible, true)
+        # The page is loaded again before the window is closed.
+        var file := ConfigFile.new()
+        file.load(KEPT)
+        _check("kept: a new one, not played yet", [file.get_value(_panel._whose, "seconds"), int(file.get_value(_panel._whose, "tray")["used"])], [0.0, 0])
+        await _press_on(_panel.close_button)
+        _panel.open()
+        _check("opened again: a new one of the same kind", [_tray().level, _tray().used, _panel.end_card.visible, _panel._seconds], [2, 0, false, 0.0])
+    _done()
+
+
 func _test_another_tray() -> void:
     await _start()
     await _press_on(_panel.level_buttons[4])
@@ -260,7 +285,9 @@ func _test_kept_for_each_player() -> void:
     _check("ben has his own", [_tray().used, _panel.board.hints], [0, true])
     await _start("ann")
     _check("ann finds hers", [_tray().save(), _panel.board.hints], [left, false])
-    _panel.reset()
+    # As main.gd does at a logout, for each window over the village.
+    call_group("dialog_windows", "reset")
+    _check("a logout closes it", _panel.visible, false)
     root.get_node("Auth").username = "ben"
     _panel.open()
     _check("also in one page, after a logout", _tray().used, 0)
