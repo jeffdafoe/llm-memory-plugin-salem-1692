@@ -301,7 +301,8 @@ const (
 
 // TestGoods_RandomDealsAsBefore does the same random things with three people's packs and a
 // shelf, in the old code and through the functions, and compares all that is known of each good
-// after each one. Now and then the engine saves and starts again, and no deal changes a copy that
+// after each one. Only the seller differs, on purpose: the old pack forgot him for good when goods
+// of somebody else came in, and he is named again when those are gone. Now and then the engine saves and starts again, and no deal changes a copy that
 // was made before it.
 func TestGoods_RandomDealsAsBefore(t *testing.T) {
 	people := []string{"Hannah Boggs", "Josiah Thorne", "Ezekiel Crane"}
@@ -331,6 +332,7 @@ func TestGoods_RandomDealsAsBefore(t *testing.T) {
 				step = fmt.Sprintf("%s: ", people[who]) + fmt.Sprintf(format, args...)
 			}
 			ok := true // what the function says
+			arrives := incoming{to: -1}
 			if r.IntN(20) == 0 {
 				for i := range is {
 					is[i] = savedAndLoaded(is[i], &last)
@@ -338,6 +340,7 @@ func TestGoods_RandomDealsAsBefore(t *testing.T) {
 				isShelf = savedAndLoaded(isShelf, &last)
 			}
 			copies, looked := append(is[:], isShelf), ""
+			had := sellersOf(copies)
 			if r.IntN(10) == 0 {
 				looked = whatTheyHave(copies)
 			}
@@ -347,6 +350,7 @@ func TestGoods_RandomDealsAsBefore(t *testing.T) {
 				old.putStock(kind, n, nil)
 				now.Add(kind, n)
 				made[kind] += n
+				arrives = incoming{who, kind, "", n}
 				enough = true
 			case 2:
 				say("gives %d %s to %s", n, kind, people[to])
@@ -354,6 +358,7 @@ func TestGoods_RandomDealsAsBefore(t *testing.T) {
 				if lot, ok = now.Take(kind, n); ok {
 					is[to].Put(lot)
 				}
+				arrives = incoming{to, kind, "", n}
 				if enough {
 					was[to].putStock(kind, n, old.takeStock(kind, n))
 				}
@@ -367,6 +372,9 @@ func TestGoods_RandomDealsAsBefore(t *testing.T) {
 				if lot, ok = now.Take(kind, n); ok {
 					is[to].PutBought(lot, people[who], at)
 				}
+				if arrives = (incoming{to, kind, people[who], n}); at.IsZero() {
+					arrives.seller = ""
+				}
 				if enough {
 					was[to].putBought(kind, n, old.takeStock(kind, n), people[who], at)
 				}
@@ -376,6 +384,7 @@ func TestGoods_RandomDealsAsBefore(t *testing.T) {
 				if lot, ok = now.TakeNew(kind, n); ok {
 					is[to].PutBought(lot, people[who], day(1))
 				}
+				arrives = incoming{to, kind, people[who], n}
 				if enough {
 					was[to].putBought(kind, n, old.takeNewStock(kind, n), people[who], day(1))
 				}
@@ -418,9 +427,9 @@ func TestGoods_RandomDealsAsBefore(t *testing.T) {
 			case 10:
 				// He goes on a journey and comes back.
 				say("takes %d %s on a journey and brings it back", n, kind)
-				var lot Lot
-				if lot, ok = now.Take(kind, n); ok {
-					now.PutBack(lot)
+				var pack Goods
+				if ok = now.PackInto(&pack, kind, n); ok {
+					now.PutAllBack(pack)
 				}
 				if enough {
 					bought := old.BoughtFrom[kind]
@@ -457,6 +466,9 @@ func TestGoods_RandomDealsAsBefore(t *testing.T) {
 				t.Fatalf("seed %d: %s changes a copy: %s, and it was %s", seed, step, whatTheyHave(copies), looked)
 			}
 			did = append(did, step)
+			if wrong := sellersMoved(had, sellersOf(append(is[:], isShelf)), arrives, ok && enough); wrong != "" {
+				t.Fatalf("seed %d: %s, after\n%q", seed, wrong, did)
+			}
 			if len(did) > 12 {
 				did = did[1:]
 			}
@@ -480,6 +492,62 @@ func TestGoods_RandomDealsAsBefore(t *testing.T) {
 			}
 		}
 	}
+}
+
+// incoming says what a step brings into the pack to: n units of kind bought of seller, "" for goods
+// that he did not buy. to is -1 when nothing comes in from outside of the pack and the shelf.
+type incoming struct {
+	to     int
+	kind   ItemKind
+	seller string
+	n      int
+}
+
+// sellersOf is how many units of each kind each pack has of each seller.
+func sellersOf(packs []Goods) []map[string]int {
+	var all []map[string]int
+	for _, g := range packs {
+		of := map[string]int{}
+		for _, t := range g.Things() {
+			of[string(t.Kind)+" of "+t.Bought.Seller] += t.Qty
+		}
+		all = append(all, of)
+	}
+	return all
+}
+
+// sellersMoved holds that no unit gets another seller on the way: what a step brings has the right
+// one, what goes is some of what was there, and between a man's pack and his shelf nothing changes.
+func sellersMoved(was, is []map[string]int, in incoming, done bool) string {
+	// The first one and the shelf are the last of the four together.
+	was[0], is[0] = joined(was[0], was[3]), joined(is[0], is[3])
+	for i := range was[:3] {
+		want := maps.Clone(was[i])
+		if done && i == in.to {
+			want[string(in.kind)+" of "+in.seller] += in.n
+		}
+		for of, n := range is[i] {
+			if n > want[of] {
+				return fmt.Sprintf("%d has %d %s, and at most %d can be", i, n, of, want[of])
+			}
+		}
+		if done && i == in.to {
+			for of, n := range want {
+				if is[i][of] != n {
+					return fmt.Sprintf("%d has %d %s, want %d", i, is[i][of], of, n)
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func joined(x, y map[string]int) map[string]int {
+	all := maps.Clone(x)
+	for of, n := range y {
+		all[of] += n
+	}
+	return all
 }
 
 // savedAndLoaded is a pack after a restart: its things come in the order of their numbers.
@@ -511,7 +579,8 @@ func sameGood(t *testing.T, seed uint64, did []string, whose string, kind ItemKi
 	if is.Qty < 0 || inUse+len(is.Spares) > is.Qty || is.Qty == 0 && is.Bought != (Purchase{}) || slices.Min(append([]int{1}, is.Spares...)) < 1 {
 		t.Fatalf("seed %d: %s of %s cannot be %+v, after\n%q", seed, kind, whose, is, did)
 	}
-	if is.Qty != was.Qty || is.Left != was.Left || !slices.Equal(is.Spares, was.Spares) || is.Bought != was.Bought {
+	if is.Qty != was.Qty || is.Left != was.Left || !slices.Equal(is.Spares, was.Spares) ||
+		was.Bought.Seller != "" && is.Bought != was.Bought {
 		t.Fatalf("seed %d: %s of %s is %+v, and was %+v in the old code, after\n%q", seed, kind, whose, is, was, did)
 	}
 }
@@ -691,5 +760,44 @@ func TestGoods_WearBelowZeroIsNone(t *testing.T) {
 	g := GoodsOf(map[ItemKind]int{testCoat: 1}).WithWear(map[ItemKind]int{testCoat: -5})
 	if left, spent := g.WearGarment(testCoat, 10, 1); left != 9 || spent != 0 || g.Count(testCoat) != 1 {
 		t.Errorf("%d left, %d gone, he has %d", left, spent, g.Count(testCoat))
+	}
+}
+
+// Flour of nine people: the oldest seller is forgotten, and nobody's count changes. A worn one
+// keeps its seller, because it is a thing of its own anyway.
+func TestGoods_AtMostEightSellers(t *testing.T) {
+	var g Goods
+	g.PutBought(Lot{Kind: "axe", Qty: 1, Worn: []int{3}}, "Ezekiel Crane", time.Unix(1, 0))
+	for i := range 12 {
+		g.PutBought(Lot{Kind: "flour", Qty: 2}, fmt.Sprintf("Farmer %d", i), time.Unix(int64(i)*86400, 0))
+		g.PutBought(Lot{Kind: "axe", Qty: 1}, fmt.Sprintf("Smith %d", i), time.Unix(1, 0))
+	}
+	sellers := map[string]int{}
+	for _, t := range g.Things() {
+		sellers[string(t.Kind)+" "+t.Bought.Seller] += t.Qty
+	}
+	if g.Count("flour") != 24 || sellers["flour "] != 10 || sellers["flour Farmer 4"] != 0 || sellers["flour Farmer 5"] != 2 || len(g.run("flour")) != maxSellers {
+		t.Errorf("flour: %v", g.run("flour"))
+	}
+	if g.Count("axe") != 13 || sellers["axe Ezekiel Crane"] != 1 || len(g.run("axe")) != maxSellers+1 {
+		t.Errorf("axes: %v", g.run("axe"))
+	}
+}
+
+// He takes goods of two sellers to another village and brings them back. Each keeps his own.
+func TestGoods_AJourneyKeepsTheSellers(t *testing.T) {
+	var g, pack Goods
+	g.PutBought(Lot{Kind: "salt", Qty: 2}, "Prudence Ward", time.Unix(1, 0))
+	g.PutBought(Lot{Kind: "salt", Qty: 3}, "Josiah Thorne", time.Unix(2, 0))
+	if !g.PackInto(&pack, "salt", 4) || g.PackInto(&pack, "salt", 2) || pack.Count("salt") != 4 {
+		t.Fatalf("he takes %v", pack.Rows())
+	}
+	if of, _ := g.BoughtOf("salt"); of.Seller != "Josiah Thorne" {
+		t.Errorf("what stays is of %q", of.Seller)
+	}
+	g.PutAllBack(pack)
+	g.Spend("salt", 3) // the three of Josiah Thorne: the one that stayed is the oldest now
+	if of, known := g.BoughtOf("salt"); !known || of.Seller != "Prudence Ward" {
+		t.Errorf("the last two are of %q, %v", of.Seller, g.run("salt"))
 	}
 }

@@ -196,9 +196,7 @@ func packUp(a *Actor, coins int, take map[ItemKind]int, now time.Time) *AwayReco
 	r := &AwayRecord{Status: AwayTraveling, Since: now, Coins: coins}
 	a.Coins -= coins
 	for kind, qty := range take {
-		if lot, ok := a.Goods.Take(kind, qty); ok {
-			r.Pack.PutBack(lot)
-		}
+		a.Goods.PackInto(&r.Pack, kind, qty)
 	}
 	return r
 }

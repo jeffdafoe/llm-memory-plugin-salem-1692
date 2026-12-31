@@ -6,17 +6,16 @@ import "time"
 //
 // A villager's prompt names what he carries. Without the seller beside it, the model
 // made up where a good came from, said it aloud and saved it in his notes. A wrong
-// seller from the engine would be worse than none, so the record is kept only while it
-// must be true, and every doubt ends in silence:
+// seller from the engine would be worse than none, so every doubt ends in silence:
 //
-//   - units are not told apart, so an entry stands for every held unit of the kind;
-//   - Put, which every arrival goes through (goods.go), forgets the entry. A good that is
-//     made, picked, given, earned or taken as payment therefore clears it;
-//   - only PutBought, the arrival of a purchase, sets it again, and only when the pack
-//     held none of the kind, or held units that were all bought of the same seller.
-//     Bought of one seller at two times, it keeps the seller and drops the time: when
-//     one unit is gone, nobody can say which day the other is from;
-//   - it is forgotten with the last unit.
+//   - each thing in a pack has its seller (goods.go). Only PutBought, the arrival of a
+//     purchase, sets one. A good that is made, picked, given, earned or taken as payment
+//     has none;
+//   - BoughtOf names a seller only when all units of the kind that somebody has are his.
+//     So with some of his own among them, or some of a second seller, it is silent, and
+//     when those are gone it names him again;
+//   - bought of one seller at two times, it keeps the seller and drops the time: when
+//     one unit is gone, nobody can say which day the other is from.
 //
 // So a new way to get goods that nobody thought of here gives no seller, not a wrong
 // one.
