@@ -25,7 +25,8 @@ func TestDeliveryRoundMigration_Integration(t *testing.T) {
 	if n := buryingCount(t, f, carts); n != 0 {
 		t.Fatalf("%d carts at a mill without a sawyer", n)
 	}
-	execAll(t, f, readMigrationsFile(t, garricksUp),
+	runBeforeThings(t, f, garricksUp)
+	execAll(t, f,
 		// The Inn's keeper keeps 6 and gets 12; the store's keeps 20, which is not lowered.
 		`UPDATE actor_attribute SET params = '{"restock": [{"max": 9, "item": "firewood", "source": "forage"}, {"max": 6, "item": "firewood", "source": "buy"}, {"max": 3, "item": "nail", "source": "buy"}], "trade": "inn"}' WHERE actor_id = '`+garrickWright+`'`,
 		`UPDATE actor_attribute SET params = '{"restock": [{"max": 20, "item": "firewood", "source": "buy"}]}' WHERE actor_id = '`+garrickJoiner+`'`,

@@ -113,10 +113,10 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		// Settings: one of the engine's, one of this server's, and one nobody knows.
 		`INSERT INTO setting (key, value) VALUES ('road_stump_days', '4'), ('agent_ticks_paused', 'true'), ('court_request_mail_to', 'clerk'), ('night_watch_players', '` + starterSecret + `'), ('secret_token', '` + starterSecret + `')`,
 		`UPDATE world_state SET town_chest_coins = 123`,
-		`DELETE FROM actor_need`, `DELETE FROM actor_inventory`, `DELETE FROM object_refresh`,
+		`DELETE FROM actor_need`, `DELETE FROM thing`, `DELETE FROM object_refresh`,
 		`INSERT INTO actor_need (actor_id, key, value) SELECT id, 'hunger', 9 FROM actor`,
-		`INSERT INTO actor_inventory (actor_id, item_kind, quantity, bought_from)
-		 SELECT a.id, (SELECT min(name) FROM item_kind), 3, '` + starterSecret + `' FROM actor a`,
+		`INSERT INTO thing (id, actor_id, kind, qty, bought_from)
+		 SELECT row_number() OVER (ORDER BY a.id), a.id, (SELECT min(name) FROM item_kind), 3, '` + starterSecret + `' FROM actor a`,
 		`INSERT INTO actor_narrative_state (actor_id, seed_text, evolving_summary, about_me)
 		 SELECT id, '` + starterSecret + `', '` + starterSecret + `', '` + starterSecret + `' FROM actor`,
 		`INSERT INTO refresh_attribute (name, display_label, sort_order) VALUES ('hunger', 'Hunger', 1) ON CONFLICT DO NOTHING`,
@@ -239,7 +239,7 @@ func TestIntegration_StarterVillage(t *testing.T) {
 		{"water stays", `SELECT get_byte(data, ` + cell(-55, -12) + `) FROM village_terrain`, int(sim.TerrainShallowWater)},
 		{"looks of a villager and of the game", `SELECT count(*) FROM npc_sprite WHERE name IN ('Villagerlook', 'Stocklook', 'Unwornlook')`, 3},
 		{"needs above zero", `SELECT count(*) FROM actor_need WHERE value <> 0`, 0},
-		{"villagers with stock", `SELECT count(*) FROM actor_inventory WHERE quantity = 3 AND bought_from IS NULL`, actors},
+		{"villagers with stock", `SELECT count(*) FROM thing WHERE qty = 3 AND bought_from IS NULL`, actors},
 		{"sources not full", `SELECT count(*) FROM object_refresh WHERE available_quantity <> max_quantity`, 0},
 		{"the town chest", `SELECT town_chest_coins FROM world_state`, 123},
 		{"settings", `SELECT count(*) FROM setting`, 2},

@@ -2,6 +2,7 @@ package sim
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 )
@@ -79,13 +80,13 @@ func TestGoodsFromTheRoad(t *testing.T) {
 	if len(over) != 4 { // two loaves, the second bread, the gold, and the hammer below zero
 		t.Errorf("not taken: %v", over)
 	}
-	if len(pack) != 2 {
+	if pack.Len() != 2 {
 		t.Fatalf("%+v", pack)
 	}
-	if h := pack[0]; h.Qty != 2 || len(h.Worn) != 2 || h.Worn[0] != 40 || h.Worn[1] != 7 || h.Bought.Seller != "John Ellis of Salem" || !h.Bought.At.IsZero() {
+	if h := pack.Row("hammer"); h.Qty != 2 || !slices.Equal(h.Spares, []int{40, 7}) || h.Bought.Seller != "John Ellis of Salem" || !h.Bought.At.IsZero() {
 		t.Errorf("the hammers: %+v", h)
 	}
-	if b := pack[1]; b.Qty != 10 || b.Worn != nil || b.Bought.Seller != "John Ellis" || !b.Bought.At.Equal(now.Add(-time.Hour)) {
+	if b := pack.Row("bread"); b.Qty != 10 || b.Spares != nil || b.Bought.Seller != "John Ellis" || !b.Bought.At.Equal(now.Add(-time.Hour)) {
 		t.Errorf("the bread: %+v", b)
 	}
 	for _, at := range []string{`"0000-01-01T00:00:00+23:59"`, `"0001-01-01T00:00:00Z"`, `"9999-12-31T23:59:59-23:59"`} {
@@ -94,15 +95,15 @@ func TestGoodsFromTheRoad(t *testing.T) {
 			t.Fatal(err)
 		}
 		pack, _ := w.goodsFromTheRoad([]JourneyGoods{g}, 10, now)
-		if _, err := json.Marshal(w.goodsForTheRoad(pack, map[string]string{})); err != nil || !pack[0].Bought.At.IsZero() {
-			t.Errorf("bought at %s: %+v, %v", at, pack[0].Bought, err)
+		if _, err := json.Marshal(w.goodsForTheRoad(pack, map[string]string{})); err != nil || !pack.Row(g.Kind).Bought.At.IsZero() {
+			t.Errorf("bought at %s: %+v, %v", at, pack.Row(g.Kind).Bought, err)
 		}
 	}
 	long := append(make([]JourneyGoods, 100_000), JourneyGoods{Kind: "bread", Qty: 2})
-	if pack, over := w.goodsFromTheRoad(long, 10, now); len(over) != maxGoodsNotTaken+1 || len(pack) != 1 || len(goodsInWords(over)) != 10 {
+	if pack, over := w.goodsFromTheRoad(long, 10, now); len(over) != maxGoodsNotTaken+1 || pack.Len() != 1 || len(goodsInWords(over)) != 10 {
 		t.Errorf("of a very long list %+v is taken, with %d lines", pack, len(over))
 	}
-	if got := w.goodsForTheRoad([]AwayGoods{{Kind: "hammer", Qty: 5000, Worn: make([]int, 5000)}}, map[string]string{}); len(got[0].Worn) != maxWornCarried || got[0].Qty != 5000 {
+	if got := w.goodsForTheRoad(PackOf(Lot{Kind: "hammer", Qty: 5000, Worn: slices.Repeat([]int{1}, 5000)}), map[string]string{}); len(got[0].Worn) != maxWornCarried || got[0].Qty != 5000 {
 		t.Errorf("%d hammers with the wear of %d", got[0].Qty, len(got[0].Worn))
 	}
 }

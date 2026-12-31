@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -67,10 +68,11 @@ func TestAway_TheLifeStoryKeepsHim(t *testing.T) {
 
 // TestAwayRecord_CloneSharesNothing: the save reads the clone while the world goes on.
 func TestAwayRecord_CloneSharesNothing(t *testing.T) {
-	a := &Actor{ID: "a", Away: &AwayRecord{Coins: 5, Pack: []AwayGoods{{Kind: "coat", Qty: 1, Worn: []int{9}}}}}
+	a := &Actor{ID: "a", Away: &AwayRecord{Coins: 5, Pack: PackOf(Lot{Kind: "coat", Qty: 1, Worn: []int{9}})}}
 	cp := CloneActor(a)
-	a.Away.Coins, a.Away.Pack[0].Qty, a.Away.Pack[0].Worn[0] = 0, 0, 0
-	if got := cp.Away; got.Coins != 5 || got.Pack[0].Qty != 1 || got.Pack[0].Worn[0] != 9 {
+	a.Away.Coins = 0
+	a.Away.Pack.Spend("coat", 1)
+	if got := cp.Away; got.Coins != 5 || !slices.Equal(got.Pack.Row("coat").Spares, []int{9}) {
 		t.Errorf("the clone changed with the original: %+v", got)
 	}
 }

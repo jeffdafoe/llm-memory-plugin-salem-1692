@@ -13,7 +13,7 @@ import (
 // distributor block returns early, so without this the buy lines and starter
 // shelf would ship untested.
 func TestNoteWritingKitMigration_Integration(t *testing.T) {
-	f := newFixture(t)
+	f := beforeThings(t, newFixture(t))
 	ctx := context.Background()
 	dir, err := findMigrationsDir()
 	if err != nil {

@@ -179,7 +179,7 @@ func durableToolSnap(subj *sim.ActorSnapshot) *sim.Snapshot {
 // it backs 5 executions × 30 stew, and the line phrases wear, not stock burn.
 func TestBuildProductionInputs_DurableToolWearRunway(t *testing.T) {
 	subj := makesStewBuying("skillet", 2, 1)
-	subj.Goods = subj.Goods.WithToolWear(map[sim.ItemKind]int{"skillet": 5})
+	subj.Goods = subj.Goods.WithWear(map[sim.ItemKind]int{"skillet": 5})
 	snap := durableToolSnap(subj)
 
 	v := buildProductionInputs(snap, "john", subj)

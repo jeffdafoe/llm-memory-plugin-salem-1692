@@ -1341,6 +1341,9 @@ type World struct {
 	// maps. In every save, like Actors.
 	AwayActors map[ActorID]*Actor
 
+	// lastThing is the highest number that a thing has got (things.go).
+	lastThing ThingID
+
 	// atStore is who stood at his own store after the last command, and at which (store.go).
 	// In memory: Run fills it before the first command.
 	atStore map[ActorID]VillageObjectID

@@ -10,12 +10,12 @@ import (
 func TestWearUnits_FreshOneFirstThenTheWornSpare(t *testing.T) {
 	coat := &Actor{Goods: GoodsOf(map[ItemKind]int{"coat": 2}).WithSpares(map[ItemKind][]int{"coat": {7}})}
 	applyGarmentWear(coat, "coat", 100, 60)
-	if coat.Goods.Row("coat").GarmentLeft != 40 || !slices.Equal(coat.Goods.Row("coat").Spares, []int{7}) {
-		t.Fatalf("in use %d, spares %v; want the fresh coat at 40 and the spare still at 7", coat.Goods.Row("coat").GarmentLeft, coat.Goods.Row("coat").Spares)
+	if coat.Goods.Row("coat").Left != 40 || !slices.Equal(coat.Goods.Row("coat").Spares, []int{7}) {
+		t.Fatalf("in use %d, spares %v; want the fresh coat at 40 and the spare still at 7", coat.Goods.Row("coat").Left, coat.Goods.Row("coat").Spares)
 	}
 	applyGarmentWear(coat, "coat", 100, 42)
-	if coat.Goods.Count("coat") != 1 || coat.Goods.Row("coat").GarmentLeft != 5 || len(coat.Goods.Row("coat").Spares) != 0 {
-		t.Fatalf("held %d, in use %d, spares %v; want the old spare taken up with 5 left", coat.Goods.Count("coat"), coat.Goods.Row("coat").GarmentLeft, coat.Goods.Row("coat").Spares)
+	if coat.Goods.Count("coat") != 1 || coat.Goods.Row("coat").Left != 5 || len(coat.Goods.Row("coat").Spares) != 0 {
+		t.Fatalf("held %d, in use %d, spares %v; want the old spare taken up with 5 left", coat.Goods.Count("coat"), coat.Goods.Row("coat").Left, coat.Goods.Row("coat").Spares)
 	}
 	if applyGarmentWear(coat, "coat", 100, 5); coat.Goods.Count("coat") != 0 {
 		t.Errorf("held %d coats, want none left", coat.Goods.Count("coat"))
@@ -45,13 +45,13 @@ func TestWornSpares_CountInEveryReadOfWear(t *testing.T) {
 		{"threadbare in use, sound spare", 2, 60, []int{400}, WarmGarmentSound},
 		{"fresh in use, threadbare spare", 2, 0, []int{60}, WarmGarmentSound},
 	} {
-		got := ResolveWarmGarmentTier(kinds, GoodsOf(map[ItemKind]int{"coat": c.qty}).WithGarmentWear(map[ItemKind]int{"coat": c.inUse}).WithSpares(map[ItemKind][]int{"coat": c.spares}), frac)
+		got := ResolveWarmGarmentTier(kinds, GoodsOf(map[ItemKind]int{"coat": c.qty}).WithWear(map[ItemKind]int{"coat": c.inUse}).WithSpares(map[ItemKind][]int{"coat": c.spares}), frac)
 		if got != c.want {
 			t.Errorf("%s: tier = %d, want %d", c.name, got, c.want)
 		}
 	}
 
-	if got := ToolRunwayUses(GoodsOf(map[ItemKind]int{"skillet": 3}).WithToolWear(map[ItemKind]int{"skillet": 5}).WithSpares(map[ItemKind][]int{"skillet": {2}}), "skillet", 3, 20); got != 27 {
+	if got := ToolRunwayUses(GoodsOf(map[ItemKind]int{"skillet": 3}).WithWear(map[ItemKind]int{"skillet": 5}).WithSpares(map[ItemKind][]int{"skillet": {2}}), "skillet", 3, 20); got != 27 {
 		t.Errorf("ToolRunwayUses = %d, want 27 (5 in use, 2 on the spare, 20 on the fresh one)", got)
 	}
 

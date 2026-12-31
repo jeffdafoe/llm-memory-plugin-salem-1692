@@ -162,7 +162,7 @@ type GuestArrival struct {
 	Name   string // as at home, without the village
 	Sprite SpriteID
 	Coins  int
-	Pack   []AwayGoods
+	Pack   Goods
 	Nights int    // how many nights he means to stay, 1 to MaxGuestNights; 0 is one
 	Shop   string // the name of his shop at home, or "". A strange one is left out
 	Login  string // his login at home, for a player. "" is a villager
@@ -229,12 +229,10 @@ func (in GuestArrival) check(w *World) (GuestArrival, error) {
 	if in.Login != "" && !loginShape.MatchString(in.Login) {
 		return bad("his login %.60q", in.Login)
 	}
-	seen := map[ItemKind]bool{}
-	for _, g := range in.Pack {
-		if w.ItemKinds[g.Kind] == nil || g.Qty <= 0 || g.Qty > math.MaxInt16 || seen[g.Kind] {
-			return bad("%d of %.60q in his pack", g.Qty, g.Kind)
+	for kind, qty := range in.Pack.Kinds() {
+		if w.ItemKinds[kind] == nil || qty <= 0 || qty > maxOfKind {
+			return bad("%d of %.60q in his pack", qty, kind)
 		}
-		seen[g.Kind] = true
 	}
 	return in, nil
 }
@@ -328,11 +326,9 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 		clearStateOfBeingHere(a)
 		fillMissingNeeds(a)
 		a.Coins, a.Goods = in.Coins, Goods{}
-		for _, g := range in.Pack {
-			a.Goods.PutBack(g)
-		}
+		a.Goods.PutAllBack(in.Pack)
 		comeInByTheRoad(w, a, in.Mark.VillageID, now)
-		log.Printf("sim/guest: %s (%s) comes in with %d coins and %d kinds of goods", name, id, in.Coins, len(in.Pack))
+		log.Printf("sim/guest: %s (%s) comes in with %d coins and %d kinds of goods", name, id, in.Coins, in.Pack.Len())
 		return id, nil
 	}}
 }

@@ -14,13 +14,10 @@ type Purse struct {
 	Goods map[ItemKind]int
 }
 
-func purseOf(coins int, pack []AwayGoods) Purse {
+func purseOf(coins int, pack Goods) Purse {
 	p := Purse{Coins: coins}
-	for _, g := range pack {
-		if p.Goods == nil {
-			p.Goods = make(map[ItemKind]int, len(pack))
-		}
-		p.Goods[g.Kind] += g.Qty
+	if pack.Len() > 0 {
+		p.Goods = pack.Counts()
 	}
 	return p
 }

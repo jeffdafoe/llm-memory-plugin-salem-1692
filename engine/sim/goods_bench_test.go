@@ -19,7 +19,7 @@ func packedVillage() *World {
 			counts[ItemKind(fmt.Sprintf("good_%02d", k))] = 5 + k
 		}
 		a := &Actor{ID: ActorID(fmt.Sprint("a", i)), Kind: KindNPCShared, Goods: GoodsOf(counts).
-			WithGarmentWear(map[ItemKind]int{"coat": 90}).WithSpares(map[ItemKind][]int{"coat": {200}}).
+			WithWear(map[ItemKind]int{"coat": 90}).WithSpares(map[ItemKind][]int{"coat": {200}}).
 			WithBought(map[ItemKind]Purchase{"good_03": {Seller: "Hannah Boggs", At: time.Unix(1000, 0)}})}
 		w.Actors[a.ID] = a
 	}

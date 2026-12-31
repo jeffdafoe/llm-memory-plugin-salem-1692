@@ -156,7 +156,7 @@ func TestAGuestsVisit(t *testing.T) {
 			}
 			id, err := sim.GuestArrives(sim.GuestArrival{
 				Mark: sim.GuestMark{VillageID: salemOfTheGuest, VillageName: "Salem", HomeActorID: "33333333-3333-4333-8333-333333333333", Trip: "44444444-4444-4444-8444-444444444444"},
-				Name: "Josiah Thorne", Coins: 40, Nights: 1, Shop: "General Store", Pack: []sim.AwayGoods{{Kind: "flour", Qty: 4}},
+				Name: "Josiah Thorne", Coins: 40, Nights: 1, Shop: "General Store", Pack: sim.PackOf(sim.Lot{Kind: "flour", Qty: 4}),
 			}, time.Now().UTC()).Fn(w)
 			if err != nil {
 				return nil, err
@@ -195,9 +195,9 @@ func TestAGuestsVisit(t *testing.T) {
 				return true
 			}
 			coins, bread = a.Away.Coins, 0
-			for _, g := range a.Away.Pack {
-				if g.Kind == "bread" {
-					bread = g.Qty
+			for kind, qty := range a.Away.Pack.Kinds() {
+				if kind == "bread" {
+					bread = qty
 				}
 			}
 			return true

@@ -542,8 +542,8 @@ func (j *journeyTest) has(coins int, goods map[sim.ItemKind]int) {
 	got, gotGoods := a.Coins, maps.Clone(a.Goods.Counts())
 	if a.Away != nil {
 		got += a.Away.Coins
-		for _, g := range a.Away.Pack {
-			gotGoods[g.Kind] += g.Qty
+		for kind, qty := range a.Away.Pack.Kinds() {
+			gotGoods[kind] += qty
 		}
 	}
 	if got != coins || !maps.Equal(gotGoods, goods) {

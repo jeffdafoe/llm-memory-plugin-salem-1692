@@ -224,7 +224,7 @@ func coldOutdoorsInStormThreadbareCoat() (*sim.Snapshot, sim.ActorID, []sim.Warr
 		HomeStructureID: "walker_house",
 		Coins:           20,
 		Needs:           map[sim.NeedKey]int{sim.ColdNeedKey: 17}, // past the default red 16
-		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"coat": 1}).WithGarmentWear(map[sim.ItemKind]int{"coat": 60}),
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"coat": 1}).WithWear(map[sim.ItemKind]int{"coat": 60}),
 		// 60 of 600 → threadbare (< 20%)
 	}
 	// A coat seller of record, not co-present — the cue names the WORKPLACE.

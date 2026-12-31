@@ -47,9 +47,8 @@ func TestRecallKnows_WhoAGoodWasBoughtOf(t *testing.T) {
 
 func TestRecallKnows_SeveralUnitsBought(t *testing.T) {
 	snap := saltVillage()
-	salt := snap.Actors[silenceID].Goods.Row("salt")
-	salt.Qty = 2
-	snap.Actors[silenceID].Goods.Restore("salt", salt)
+	him := snap.Actors[silenceID]
+	him.Goods = him.Goods.With(sim.GoodsOf(map[sim.ItemKind]int{"salt": 1}))
 	want := "You know:\nThe 2 sacks of salt you carry: you bought them of Prudence Ward on Wednesday."
 	if out := recallOut(t, snap, silenceID, "salt", nil); out != want {
 		t.Errorf("got\n%s\nwant\n%s", out, want)

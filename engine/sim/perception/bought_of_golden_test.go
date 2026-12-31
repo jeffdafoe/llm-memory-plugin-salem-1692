@@ -54,7 +54,7 @@ func TestPackLine_NamesTheSellerOnlyWhenItMay(t *testing.T) {
 	}{
 		"bought": {func(*sim.ActorSnapshot, *sim.Snapshot) {}, "sack of salt (x1" + named + ")"},
 		"several, of one seller": {func(a *sim.ActorSnapshot, _ *sim.Snapshot) {
-			a.Goods.Restore("salt", sim.StoredGood{Qty: 3, Bought: a.Goods.Row("salt").Bought})
+			a.Goods = a.Goods.With(sim.GoodsOf(map[sim.ItemKind]int{"salt": 2}))
 		},
 			"sacks of salt (x3" + named + ")"},
 		"bought at two times": {func(a *sim.ActorSnapshot, _ *sim.Snapshot) {

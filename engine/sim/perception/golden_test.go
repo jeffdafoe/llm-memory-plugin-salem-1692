@@ -5837,7 +5837,7 @@ func keeperWornSkilletWearRunway() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		ScheduleStartMin:  &start,
 		ScheduleEndMin:    &end,
 		Coins:             30,
-		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"stew": 6, "skillet": 1}).WithToolWear(map[sim.ItemKind]int{"skillet": 5}),
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"stew": 6, "skillet": 1}).WithWear(map[sim.ItemKind]int{"skillet": 5}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "stew", Source: sim.RestockSourceProduce, Max: 30},
 			{Item: "skillet", Source: sim.RestockSourceBuy, Target: 2},
@@ -21626,7 +21626,7 @@ func workingClothesSnapshot(inv, wear map[sim.ItemKind]int) (*sim.Snapshot, sim.
 		ScheduleEndMin:    &end,
 		Coins:             40,
 		Needs:             map[sim.NeedKey]int{},
-		Goods:             sim.GoodsOf(inv).WithGarmentWear(wear),
+		Goods:             sim.GoodsOf(inv).WithWear(wear),
 	}
 	// No RestockPolicy on Josiah — he PRODUCES nothing, exactly as in the live
 	// world. His standing as a supplier comes entirely from the distributor tag on

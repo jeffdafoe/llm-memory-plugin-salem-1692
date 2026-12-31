@@ -61,7 +61,7 @@ type awayListResponse struct {
 func awayPersonToWire(p sim.AwayPerson) awayPersonDTO {
 	out := awayPersonDTO{
 		ActorID: string(p.ID), Name: p.DisplayName, Status: string(p.Status), Since: p.Since, Coins: p.Coins,
-		Items: make([]umbilicalGrantItem, 0, len(p.Pack)), // [] and not null on the wire
+		Items: make([]umbilicalGrantItem, 0, p.Pack.Len()), // [] and not null on the wire
 	}
 	out.Settled, out.CalledHome = p.Settled, p.CalledHome
 	switch {
@@ -70,8 +70,8 @@ func awayPersonToWire(p sim.AwayPerson) awayPersonDTO {
 	case p.Guest != nil:
 		out.Trip, out.VillageID, out.VillageName = p.Guest.Trip, p.Guest.VillageID, p.Guest.VillageName
 	}
-	for _, g := range p.Pack {
-		out.Items = append(out.Items, umbilicalGrantItem{ItemKind: string(g.Kind), Qty: g.Qty})
+	for kind, qty := range p.Pack.Kinds() {
+		out.Items = append(out.Items, umbilicalGrantItem{ItemKind: string(kind), Qty: qty})
 	}
 	return out
 }

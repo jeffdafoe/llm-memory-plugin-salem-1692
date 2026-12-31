@@ -1008,7 +1008,7 @@ type Actor struct {
 	Coins int
 
 	// Goods is his pack (goods.go), with the wear and the seller of what is in it.
-	// Checkpointed as actor_inventory, one row for each kind.
+	// Checkpointed in the table thing (things.go).
 	Goods Goods
 
 	// Wearing is the item kinds this actor has on (LLM-800) — a pendant put on

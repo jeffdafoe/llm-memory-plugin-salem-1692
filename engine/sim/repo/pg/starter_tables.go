@@ -203,13 +203,6 @@ var starterTables = []starterTable{
 		order: "t.actor_id, t.key",
 	},
 	{
-		name:  "actor_inventory",
-		copy:  "actor_id item_kind quantity",
-		leave: "snapshot_gen uses_left worn_minutes_left worn_spares bought_from bought_at",
-		where: "t.actor_id IN {actors} AND t.quantity > 0",
-		order: "t.actor_id, t.item_kind",
-	},
-	{
 		name: "village_object",
 		copy: "id x y attached_to loiter_offset_x loiter_offset_y entry_policy available_quantity owner_actor_id",
 		set: map[string]string{
@@ -225,8 +218,18 @@ var starterTables = []starterTable{
 			"tags": "array_remove(t.tags, 'minor-work')",
 		},
 		leave: "owner created_at content_generation snapshot_gen wear hearth_lit_until equipment_use damaged_at " +
-			"use_since_repair expires_at leads_to store",
+			"use_since_repair expires_at leads_to",
 		where: "t.id IN {objects}",
+		order: "t.id",
+	},
+	{
+		// What everybody has, like new and bought of nobody. The goods on a shelf go into the pack
+		// of whose they are, because a new village starts with everybody at his place.
+		name:  "thing",
+		copy:  "id kind qty actor_id",
+		set:   map[string]string{"place": "'pack'"},
+		leave: "wear_left in_use bought_from bought_at object_id",
+		where: "t.actor_id IN {actors} AND t.place IN ('pack', 'shelf')",
 		order: "t.id",
 	},
 	{
@@ -258,7 +261,7 @@ const starterLeftOut = `
 	user user_profile pc_story_mission client_event game_text
 	visitor recurring_visitor recurring_visitor_acquaintance
 	actor_relationship actor_narrative_state npc_acquaintance actor_known_place actor_contact actor_sighting
-	actor_dwell_credit actor_interaction_cooldown actor_away_item actor_journey actor_visit room_access change_notice door_note known_village
+	actor_dwell_credit actor_interaction_cooldown actor_journey actor_visit room_access change_notice door_note known_village
 	agent_action_log pay_ledger labor_contract wage_debt player_letter attention_seen court_case court_visibility_request
 	scene scenes scene_huddle scene_huddle_ref scene_quote huddle_member
 	narration_pool_expansion messenger_messages migrations_applied

@@ -20,7 +20,7 @@ import (
 func guestArrival(name string, home sim.ActorID, trip string, coins int) sim.GuestArrival {
 	return sim.GuestArrival{
 		Mark: sim.GuestMark{VillageID: "11111111-1111-4111-8111-111111111111", VillageName: "Andover", HomeActorID: home, Trip: trip},
-		Name: name, Coins: coins, Nights: 2, Shop: "Ellis's Tavern", Pack: []sim.AwayGoods{{Kind: "coat", Qty: 2, Worn: []int{30}}, {Kind: "salt", Qty: 3, Bought: sim.Purchase{Seller: "John Ellis of Andover", At: time.Unix(1_790_000_000, 0).UTC()}}},
+		Name: name, Coins: coins, Nights: 2, Shop: "Ellis's Tavern", Pack: sim.PackOf(sim.Lot{Kind: "coat", Qty: 2, Worn: []int{30}}, sim.Lot{Kind: "salt", Qty: 3, Bought: sim.Purchase{Seller: "John Ellis of Andover", At: time.Unix(1_790_000_000, 0).UTC()}}),
 	}
 }
 
@@ -88,7 +88,7 @@ func TestIntegration_Guest_ComesAgainAndIsKnown(t *testing.T) {
 	// After a restart nobody knows yet if his home still has him on this journey (LLM-1546).
 	a := v.w.AwayActors[id]
 	check("after a restart", a, firstTrip)
-	if a.Coins != 40 || a.Goods.Count("salt") != 3 || a.Goods.Count("coat") != 2 || a.Goods.Row("salt").Bought.Seller != "John Ellis of Andover" || a.Away.Status != sim.AwayHeld || a.Away.Coins != 0 || len(a.Away.Pack) != 0 {
+	if a.Coins != 40 || a.Goods.Count("salt") != 3 || a.Goods.Count("coat") != 2 || a.Goods.Row("salt").Bought.Seller != "John Ellis of Andover" || a.Away.Status != sim.AwayHeld || a.Away.Coins != 0 || a.Away.Pack.Len() != 0 {
 		t.Errorf("after a restart he has %d coins and %v", a.Coins, a.Goods.Counts())
 	}
 	if our := v.w.Actors[awayJohn]; our == nil || our.Guest != nil || our.DisplayName != "John Ellis" || our.Coins != 60 {
@@ -102,7 +102,7 @@ func TestIntegration_Guest_ComesAgainAndIsKnown(t *testing.T) {
 	}
 	gone := v.w.AwayActors[id]
 	check("gone home, after a restart", gone, firstTrip)
-	if gone.Away.Status != sim.AwayLeft || gone.Away.Coins != 40 || len(gone.Away.Pack) != 2 || gone.Coins != 0 || gone.Goods.Len() != 0 {
+	if gone.Away.Status != sim.AwayLeft || gone.Away.Coins != 40 || gone.Away.Pack.Len() != 2 || gone.Coins != 0 || gone.Goods.Len() != 0 {
 		t.Errorf("he left with %+v, and %d coins and %v are still here", gone.Away, gone.Coins, gone.Goods.Counts())
 	}
 	v.restart("once more")

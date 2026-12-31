@@ -53,6 +53,7 @@ func NewRepository(pool Pool) sim.Repository {
 		DoorNotes:            &DoorNotesRepo{pool: pool},
 		ChangeNotices:        &ChangeNoticesRepo{pool: pool},
 		WageDebts:            &WageDebtsRepo{pool: pool},
+		Things:               &ThingsRepo{pool: pool},
 		Attention:            &AttentionRepo{pool: pool},
 		KnownVillages:        &KnownVillagesRepo{pool: pool},
 		Story:                &StoryRepo{pool: pool},

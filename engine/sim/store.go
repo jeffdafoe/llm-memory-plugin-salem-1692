@@ -2,7 +2,6 @@ package sim
 
 import (
 	"cmp"
-	"encoding/json"
 	"log"
 	"slices"
 )
@@ -35,30 +34,6 @@ const storePurseWorth = 15
 type ObjectStore struct {
 	Owner ActorID
 	Goods Goods
-}
-
-// objectStoreJSON is the form of the column village_object.store.
-type objectStoreJSON struct {
-	Owner ActorID                 `json:"owner"`
-	Goods map[ItemKind]StoredGood `json:"goods"`
-}
-
-// MarshalJSON writes the shelf for its column.
-func (s ObjectStore) MarshalJSON() ([]byte, error) {
-	return json.Marshal(objectStoreJSON{Owner: s.Owner, Goods: s.Goods.Rows()})
-}
-
-// UnmarshalJSON reads what MarshalJSON wrote.
-func (s *ObjectStore) UnmarshalJSON(b []byte) error {
-	var row objectStoreJSON
-	if err := json.Unmarshal(b, &row); err != nil {
-		return err
-	}
-	*s = ObjectStore{Owner: row.Owner}
-	for kind, g := range row.Goods {
-		s.Goods.Restore(kind, g)
-	}
-	return nil
 }
 
 func (s *ObjectStore) clone() *ObjectStore {

@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -25,6 +26,20 @@ type oldPack struct {
 	GarmentWear map[ItemKind]int
 	WornSpares  map[ItemKind][]int
 	BoughtFrom  map[ItemKind]Purchase
+}
+
+// oldGood was a good on a shelf, and all that the old pack knew of one.
+type oldGood struct {
+	Qty         int
+	ToolLeft    int
+	GarmentLeft int
+	Spares      []int
+	Bought      Purchase
+}
+
+// asOne is the old good as Goods.Row says it: a kind is a tool or a garment and never both.
+func (g oldGood) asOne() GoodRow {
+	return GoodRow{Qty: g.Qty, Left: g.ToolLeft + g.GarmentLeft, Spares: g.Spares, Bought: g.Bought}
 }
 
 func (a *oldPack) removeStock(kind ItemKind) {
@@ -200,7 +215,7 @@ func (a *oldPack) mend(kind ItemKind) {
 }
 
 // shelve and unshelve are those of store.go, with the shelf as a map.
-func (a *oldPack) shelve(shelf map[ItemKind]StoredGood, kind ItemKind, n int) {
+func (a *oldPack) shelve(shelf map[ItemKind]oldGood, kind ItemKind, n int) {
 	n = min(n, a.Inventory[kind])
 	if n <= 0 {
 		return
@@ -234,7 +249,7 @@ func (a *oldPack) shelve(shelf map[ItemKind]StoredGood, kind ItemKind, n int) {
 	shelf[kind] = g
 }
 
-func (a *oldPack) unshelve(g StoredGood, kind ItemKind, n int) StoredGood {
+func (a *oldPack) unshelve(g oldGood, kind ItemKind, n int) oldGood {
 	if n <= 0 {
 		return g
 	}
@@ -272,8 +287,8 @@ func (a *oldPack) unshelve(g StoredGood, kind ItemKind, n int) StoredGood {
 	return g
 }
 
-func (a *oldPack) row(kind ItemKind) StoredGood {
-	return StoredGood{Qty: a.Inventory[kind], ToolLeft: a.ToolWear[kind], GarmentLeft: a.GarmentWear[kind], Spares: a.WornSpares[kind], Bought: a.BoughtFrom[kind]}
+func (a *oldPack) row(kind ItemKind) oldGood {
+	return oldGood{Qty: a.Inventory[kind], ToolLeft: a.ToolWear[kind], GarmentLeft: a.GarmentWear[kind], Spares: a.WornSpares[kind], Bought: a.BoughtFrom[kind]}
 }
 
 const (
@@ -296,7 +311,8 @@ func TestGoods_RandomDealsAsBefore(t *testing.T) {
 		r := rand.New(rand.NewPCG(seed, 1681))
 		var was [3]oldPack
 		var is [3]Goods
-		wasShelf, isShelf := map[ItemKind]StoredGood{}, Goods{} // the shelf of the first one
+		wasShelf, isShelf := map[ItemKind]oldGood{}, Goods{} // the shelf of the first one
+		var last ThingID
 		var did []string
 		made, gone := map[ItemKind]int{}, map[ItemKind]int{}
 
@@ -317,9 +333,9 @@ func TestGoods_RandomDealsAsBefore(t *testing.T) {
 			ok := true // what the function says
 			if r.IntN(20) == 0 {
 				for i := range is {
-					is[i] = savedAndLoaded(is[i])
+					is[i] = savedAndLoaded(is[i], &last)
 				}
-				isShelf = savedAndLoaded(isShelf)
+				isShelf = savedAndLoaded(isShelf, &last)
 			}
 			copies, looked := append(is[:], isShelf), ""
 			if r.IntN(10) == 0 {
@@ -449,11 +465,11 @@ func TestGoods_RandomDealsAsBefore(t *testing.T) {
 			}
 			for i := range was {
 				for _, k := range kinds {
-					sameGood(t, seed, did, people[i], k, is[i].Row(k), was[i].row(k))
+					sameGood(t, seed, did, people[i], k, is[i].Row(k), was[i].row(k).asOne())
 				}
 			}
 			for _, k := range kinds {
-				sameGood(t, seed, did, "the shelf", k, isShelf.Row(k), wasShelf[k])
+				sameGood(t, seed, did, "the shelf", k, isShelf.Row(k), wasShelf[k].asOne())
 				all := isShelf.Count(k)
 				for i := range is {
 					all += is[i].Count(k)
@@ -466,11 +482,14 @@ func TestGoods_RandomDealsAsBefore(t *testing.T) {
 	}
 }
 
-// savedAndLoaded is a pack after a restart.
-func savedAndLoaded(g Goods) Goods {
+// savedAndLoaded is a pack after a restart: its things come in the order of their numbers.
+func savedAndLoaded(g Goods, last *ThingID) Goods {
+	*last, _ = g.number(*last, map[ThingID]bool{})
+	things := g.Things()
+	slices.SortStableFunc(things, func(x, y Thing) int { return cmp.Compare(x.ID, y.ID) })
 	var loaded Goods
-	for kind, row := range g.Rows() {
-		loaded.Restore(kind, row)
+	for _, t := range things {
+		loaded.Load(t)
 	}
 	return loaded
 }
@@ -483,16 +502,16 @@ func whatTheyHave(packs []Goods) (all string) {
 }
 
 // sameGood compares all that is known of a good, and holds what must be true of it in any case.
-func sameGood(t *testing.T, seed uint64, did []string, whose string, kind ItemKind, is, was StoredGood) {
+func sameGood(t *testing.T, seed uint64, did []string, whose string, kind ItemKind, is, was GoodRow) {
 	t.Helper()
 	inUse := 0
-	if is.ToolLeft+is.GarmentLeft > 0 {
+	if is.Left > 0 {
 		inUse = 1
 	}
 	if is.Qty < 0 || inUse+len(is.Spares) > is.Qty || is.Qty == 0 && is.Bought != (Purchase{}) || slices.Min(append([]int{1}, is.Spares...)) < 1 {
 		t.Fatalf("seed %d: %s of %s cannot be %+v, after\n%q", seed, kind, whose, is, did)
 	}
-	if is.Qty != was.Qty || is.ToolLeft != was.ToolLeft || is.GarmentLeft != was.GarmentLeft || !slices.Equal(is.Spares, was.Spares) || is.Bought != was.Bought {
+	if is.Qty != was.Qty || is.Left != was.Left || !slices.Equal(is.Spares, was.Spares) || is.Bought != was.Bought {
 		t.Fatalf("seed %d: %s of %s is %+v, and was %+v in the old code, after\n%q", seed, kind, whose, is, was, did)
 	}
 }
@@ -538,7 +557,7 @@ func TestGoods_OneDoor(t *testing.T) {
 
 // aWornPack has five coats, one in use and two worn spares, and four nails bought of Hannah.
 func aWornPack() Goods {
-	return GoodsOf(map[ItemKind]int{testCoat: 5, testNail: 4}).WithGarmentWear(map[ItemKind]int{testCoat: 40}).
+	return GoodsOf(map[ItemKind]int{testCoat: 5, testNail: 4}).WithWear(map[ItemKind]int{testCoat: 40}).
 		WithSpares(map[ItemKind][]int{testCoat: {10, 20}}).WithBought(map[ItemKind]Purchase{testNail: {Seller: "Hannah Boggs"}})
 }
 
@@ -551,8 +570,8 @@ func TestGoods_WhichUnitsGo(t *testing.T) {
 		var shelf Goods
 		g.MoveTo(&shelf, testCoat, n)
 		row := shelf.Row(testCoat)
-		if row.GarmentLeft > 0 {
-			row.Spares = append(row.Spares, row.GarmentLeft)
+		if row.Left > 0 {
+			row.Spares = append(row.Spares, row.Left)
 		}
 		return row.Spares
 	}
@@ -561,20 +580,20 @@ func TestGoods_WhichUnitsGo(t *testing.T) {
 		out  func(*Goods, int) []int
 		n    int
 		goes []int // worn ones among those that go
-		stay StoredGood
+		stay GoodRow
 	}{
-		{"take one", take, 1, []int{20}, StoredGood{Qty: 4, GarmentLeft: 40, Spares: []int{10}}},
-		{"take three", take, 3, []int{10, 20}, StoredGood{Qty: 2, GarmentLeft: 40}},
-		{"take four", take, 4, []int{10, 20}, StoredGood{Qty: 1, GarmentLeft: 40}},
-		{"take all", take, 5, []int{10, 20, 40}, StoredGood{}},
-		{"made to order, two", takeNew, 2, nil, StoredGood{Qty: 3, GarmentLeft: 40, Spares: []int{10, 20}}},
-		{"made to order, three", takeNew, 3, nil, StoredGood{Qty: 2, GarmentLeft: 40, Spares: []int{10}}},
-		{"used up, two", spend, 2, nil, StoredGood{Qty: 3, GarmentLeft: 40, Spares: []int{10, 20}}},
-		{"used up, four", spend, 4, nil, StoredGood{Qty: 1, GarmentLeft: 40}},
-		{"used up, all", spend, 5, nil, StoredGood{}},
-		{"to the shelf, two", move, 2, nil, StoredGood{Qty: 3, GarmentLeft: 40, Spares: []int{10, 20}}},
-		{"to the shelf, three", move, 3, []int{20}, StoredGood{Qty: 2, GarmentLeft: 40, Spares: []int{10}}},
-		{"to the shelf, all", move, 5, []int{10, 20, 40}, StoredGood{}},
+		{"take one", take, 1, []int{20}, GoodRow{Qty: 4, Left: 40, Spares: []int{10}}},
+		{"take three", take, 3, []int{10, 20}, GoodRow{Qty: 2, Left: 40}},
+		{"take four", take, 4, []int{10, 20}, GoodRow{Qty: 1, Left: 40}},
+		{"take all", take, 5, []int{10, 20, 40}, GoodRow{}},
+		{"made to order, two", takeNew, 2, nil, GoodRow{Qty: 3, Left: 40, Spares: []int{10, 20}}},
+		{"made to order, three", takeNew, 3, nil, GoodRow{Qty: 2, Left: 40, Spares: []int{10}}},
+		{"used up, two", spend, 2, nil, GoodRow{Qty: 3, Left: 40, Spares: []int{10, 20}}},
+		{"used up, four", spend, 4, nil, GoodRow{Qty: 1, Left: 40}},
+		{"used up, all", spend, 5, nil, GoodRow{}},
+		{"to the shelf, two", move, 2, nil, GoodRow{Qty: 3, Left: 40, Spares: []int{10, 20}}},
+		{"to the shelf, three", move, 3, []int{20}, GoodRow{Qty: 2, Left: 40, Spares: []int{10}}},
+		{"to the shelf, all", move, 5, []int{10, 20, 40}, GoodRow{}},
 	} {
 		g := aWornPack()
 		if got := c.out(&g, c.n); !slices.Equal(got, c.goes) {
@@ -669,7 +688,7 @@ func TestGoods_With(t *testing.T) {
 
 // Wear below zero comes from nowhere in the engine. It counts as none, and costs nobody his coat.
 func TestGoods_WearBelowZeroIsNone(t *testing.T) {
-	g := GoodsOf(map[ItemKind]int{testCoat: 1}).WithGarmentWear(map[ItemKind]int{testCoat: -5})
+	g := GoodsOf(map[ItemKind]int{testCoat: 1}).WithWear(map[ItemKind]int{testCoat: -5})
 	if left, spent := g.WearGarment(testCoat, 10, 1); left != 9 || spent != 0 || g.Count(testCoat) != 1 {
 		t.Errorf("%d left, %d gone, he has %d", left, spent, g.Count(testCoat))
 	}

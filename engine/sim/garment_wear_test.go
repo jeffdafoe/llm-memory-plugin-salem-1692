@@ -50,8 +50,8 @@ func TestApplyGarmentWear(t *testing.T) {
 	if res.Spent || res.MinutesLeft != 70 || res.OnHand != 1 {
 		t.Errorf("partial wear: %+v, want {left:70 spent:false onhand:1}", res)
 	}
-	if a.Goods.Row("coat").GarmentLeft != 70 || a.Goods.Count("coat") != 1 {
-		t.Errorf("partial wear state: wear=%d inv=%d", a.Goods.Row("coat").GarmentLeft, a.Goods.Count("coat"))
+	if a.Goods.Row("coat").Left != 70 || a.Goods.Count("coat") != 1 {
+		t.Errorf("partial wear state: wear=%d inv=%d", a.Goods.Row("coat").Left, a.Goods.Count("coat"))
 	}
 
 	// Wear exactly through one unit with a spare behind it: spend 1, next unit
@@ -61,8 +61,8 @@ func TestApplyGarmentWear(t *testing.T) {
 	if !res.Spent || res.OnHand != 1 {
 		t.Errorf("spend-one: %+v, want {spent:true onhand:1}", res)
 	}
-	if a.Goods.Row("coat").GarmentLeft != 0 {
-		t.Errorf("spend-one left a wear entry on the fresh spare: %d", a.Goods.Row("coat").GarmentLeft)
+	if a.Goods.Row("coat").Left != 0 {
+		t.Errorf("spend-one left a wear entry on the fresh spare: %d", a.Goods.Row("coat").Left)
 	}
 
 	// Last unit worn out: inventory + wear both cleared, leftover wear lost.
@@ -74,7 +74,7 @@ func TestApplyGarmentWear(t *testing.T) {
 	if a.Goods.Len() != 0 {
 		t.Errorf("last-unit left an inventory row: %d", a.Goods.Count("coat"))
 	}
-	if a.Goods.Row("coat").GarmentLeft != 0 {
+	if a.Goods.Row("coat").Left != 0 {
 		t.Errorf("last-unit left a wear entry")
 	}
 
@@ -84,12 +84,12 @@ func TestApplyGarmentWear(t *testing.T) {
 	if !res.Spent || res.OnHand != 1 || res.MinutesLeft != 50 {
 		t.Errorf("multi-unit: %+v, want {spent:true onhand:1 left:50}", res)
 	}
-	if a.Goods.Count("coat") != 1 || a.Goods.Row("coat").GarmentLeft != 50 {
-		t.Errorf("multi-unit state: inv=%d wear=%d", a.Goods.Count("coat"), a.Goods.Row("coat").GarmentLeft)
+	if a.Goods.Count("coat") != 1 || a.Goods.Row("coat").Left != 50 {
+		t.Errorf("multi-unit state: inv=%d wear=%d", a.Goods.Count("coat"), a.Goods.Row("coat").Left)
 	}
 
 	// Clamp: a wear entry above the (retuned-down) budget is treated as fresh.
-	a = &Actor{Goods: GoodsOf(map[ItemKind]int{"coat": 1}).WithGarmentWear(map[ItemKind]int{"coat": 150})}
+	a = &Actor{Goods: GoodsOf(map[ItemKind]int{"coat": 1}).WithWear(map[ItemKind]int{"coat": 150})}
 	res = applyGarmentWear(a, "coat", budget, 30)
 	if res.MinutesLeft != 70 {
 		t.Errorf("clamp: left=%d, want 70 (150 clamped to fresh 100, then -30)", res.MinutesLeft)
@@ -127,7 +127,7 @@ func TestResolveWarmGarmentTier(t *testing.T) {
 		{"spent-qty coat ignored", map[ItemKind]int{"coat": 0}, nil, WarmGarmentNone},
 	}
 	for _, c := range cases {
-		if got := ResolveWarmGarmentTier(kinds, GoodsOf(c.inventory).WithGarmentWear(c.wear), frac); got != c.want {
+		if got := ResolveWarmGarmentTier(kinds, GoodsOf(c.inventory).WithWear(c.wear), frac); got != c.want {
 			t.Errorf("%s: tier = %d, want %d", c.name, got, c.want)
 		}
 	}
@@ -137,7 +137,7 @@ func TestResolveWarmGarmentTier(t *testing.T) {
 	kinds["cloak"] = &ItemKindDef{Name: "cloak", Category: "clothing", Capabilities: []string{CapabilityWarms}, WearMinutes: 600}
 	inv := map[ItemKind]int{"coat": 1, "cloak": 1}
 	wear := map[ItemKind]int{"coat": 60} // coat threadbare, cloak fresh
-	if got := ResolveWarmGarmentTier(kinds, GoodsOf(inv).WithGarmentWear(wear), frac); got != WarmGarmentSound {
+	if got := ResolveWarmGarmentTier(kinds, GoodsOf(inv).WithWear(wear), frac); got != WarmGarmentSound {
 		t.Errorf("threadbare coat + fresh cloak: tier = %d, want Sound", got)
 	}
 }
@@ -300,7 +300,7 @@ func TestWearGarments_WrapShift(t *testing.T) {
 		if _, err := WearGarments(now, 10).Fn(w); err != nil {
 			t.Fatalf("WearGarments at %02d:00: %v", hour, err)
 		}
-		return keeper.Goods.Row("coat").GarmentLeft
+		return keeper.Goods.Row("coat").Left
 	}
 	if wear := sweepAt(20); wear != 590 { // 600 - 10, evening side
 		t.Errorf("evening-side sweep: coat wear = %v, want 590", wear)
@@ -343,16 +343,16 @@ func TestWearGarments(t *testing.T) {
 	if _, err := WearGarments(now, 30).Fn(w); err != nil {
 		t.Fatalf("WearGarments: %v", err)
 	}
-	if worker.Goods.Row("coat").GarmentLeft != 570 { // 600 - 30
-		t.Errorf("worker coat wear = %d, want 570", worker.Goods.Row("coat").GarmentLeft)
+	if worker.Goods.Row("coat").Left != 570 { // 600 - 30
+		t.Errorf("worker coat wear = %d, want 570", worker.Goods.Row("coat").Left)
 	}
-	if worker.Goods.Row("bread").GarmentLeft != 0 {
+	if worker.Goods.Row("bread").Left != 0 {
 		t.Errorf("bread (non-garment) accrued wear")
 	}
-	if idler.Goods.Row("coat").GarmentLeft != 0 {
+	if idler.Goods.Row("coat").Left != 0 {
 		t.Errorf("idle actor's coat wore: %v", idler.Goods.Rows())
 	}
-	if distributor.Goods.Row("coat").GarmentLeft != 0 {
+	if distributor.Goods.Row("coat").Left != 0 {
 		t.Errorf("distributor's sale stock wore: %v", distributor.Goods.Rows())
 	}
 
@@ -361,7 +361,7 @@ func TestWearGarments(t *testing.T) {
 	if _, err := WearGarments(now, 30).Fn(w); err != nil {
 		t.Fatalf("WearGarments off: %v", err)
 	}
-	if worker.Goods.Row("coat").GarmentLeft != 0 {
+	if worker.Goods.Row("coat").Left != 0 {
 		t.Errorf("wear accrued with GarmentWearPerMinute=0: %v", worker.Goods.Rows())
 	}
 }
@@ -383,7 +383,7 @@ func TestColdRatePerMinuteX100_ThreadbareGarment(t *testing.T) {
 	}
 
 	// Threadbare coat (60 of 600 → under the 20% line): capped at the WORSE rate.
-	a.Goods = a.Goods.WithGarmentWear(map[ItemKind]int{"coat": 60})
+	a.Goods = a.Goods.WithWear(map[ItemKind]int{"coat": 60})
 	if got := coldRatePerMinuteX100(w, a, now); got != DefaultColdThreadbareGarmentPerMinuteX100 {
 		t.Errorf("threadbare coat outdoors = %d, want %d", got, DefaultColdThreadbareGarmentPerMinuteX100)
 	}
@@ -400,7 +400,7 @@ func TestColdRatePerMinuteX100_ThreadbareGarment(t *testing.T) {
 	w.Phase = PhaseDay
 
 	// Worn but above the line (200 of 600) → still sound.
-	a.Goods = a.Goods.WithGarmentWear(map[ItemKind]int{"coat": 200})
+	a.Goods = a.Goods.WithWear(map[ItemKind]int{"coat": 200})
 	if got := coldRatePerMinuteX100(w, a, now); got != DefaultColdWarmGarmentPerMinuteX100 {
 		t.Errorf("worn-but-sound coat outdoors = %d, want %d", got, DefaultColdWarmGarmentPerMinuteX100)
 	}
@@ -410,7 +410,7 @@ func TestColdRatePerMinuteX100_ThreadbareGarment(t *testing.T) {
 	// full outdoor accrual, exactly as the sibling sound-garment knob behaves
 	// (TestColdRatePerMinuteX100_WarmGarment). The house convention for every cold
 	// knob is runtime-guard, not load-clamp, so an out-of-range value is inert.
-	a.Goods = a.Goods.WithGarmentWear(map[ItemKind]int{"coat": 60}) // threadbare, so the threadbare rate is the one consulted
+	a.Goods = a.Goods.WithWear(map[ItemKind]int{"coat": 60}) // threadbare, so the threadbare rate is the one consulted
 	w.Settings.ColdThreadbareGarmentPerMinuteX100 = -10
 	if got := coldRatePerMinuteX100(w, a, now); got != DefaultColdStormOutdoorsPerMinuteX100 {
 		t.Errorf("negative threadbare rate = %d, want %d (ignored, never recovery)", got, DefaultColdStormOutdoorsPerMinuteX100)
@@ -658,7 +658,7 @@ func TestWearsGarments_OpenBatch(t *testing.T) {
 // forge loses no wear off his coat.
 func TestWearGarments_SleepWithOpenBatch(t *testing.T) {
 	smith := &Actor{ID: "smith", State: StateSleeping, WorkStructureID: "forge", InsideStructureID: "home",
-		Goods:              GoodsOf(map[ItemKind]int{"coat": 1}).WithGarmentWear(map[ItemKind]int{"coat": 500}),
+		Goods:              GoodsOf(map[ItemKind]int{"coat": 1}).WithWear(map[ItemKind]int{"coat": 500}),
 		ProductionActivity: &ProductionActivity{Item: "nail", BatchQty: 10, RemainingSeconds: 600}}
 	w := &World{
 		Settings:  WorldSettings{GarmentWearPerMinute: 1, GarmentThreadbareFractionX100: 20},
@@ -671,7 +671,7 @@ func TestWearGarments_SleepWithOpenBatch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := smith.Goods.Row("coat").GarmentLeft; got != 500 {
+	if got := smith.Goods.Row("coat").Left; got != 500 {
 		t.Errorf("coat has %d worked minutes left after a night's sleep, want 500", got)
 	}
 }
@@ -694,19 +694,19 @@ func TestResolveWorkGarmentTierFreshUnits(t *testing.T) {
 		t.Errorf("fresh breeches, nil wear map: tier = %d, want Sound", got)
 	}
 	// Same, with the map present but carrying no entry for this kind.
-	if got := ResolveWorkGarmentTier(kinds, GoodsOf(map[ItemKind]int{"woolens": 1}).WithGarmentWear(map[ItemKind]int{}), frac); got != WarmGarmentSound {
+	if got := ResolveWorkGarmentTier(kinds, GoodsOf(map[ItemKind]int{"woolens": 1}).WithWear(map[ItemKind]int{}), frac); got != WarmGarmentSound {
 		t.Errorf("fresh breeches, empty wear map: tier = %d, want Sound", got)
 	}
 	// A partially populated map: the coat's entry must not be read as the
 	// breeches' wear (and the coat, carrying warms, is not this cue's business).
 	partial := map[ItemKind]int{"coat": 30}
-	if got := ResolveWorkGarmentTier(kinds, GoodsOf(map[ItemKind]int{"woolens": 1, "coat": 1}).WithGarmentWear(partial), frac); got != WarmGarmentSound {
+	if got := ResolveWorkGarmentTier(kinds, GoodsOf(map[ItemKind]int{"woolens": 1, "coat": 1}).WithWear(partial), frac); got != WarmGarmentSound {
 		t.Errorf("fresh breeches beside a threadbare coat: tier = %d, want Sound", got)
 	}
 	// And the positive control, so the two rows above can't pass by the resolver
 	// simply never returning anything but Sound.
 	worn := map[ItemKind]int{"woolens": 50} // 50 of 480 left — inside the last 20%
-	if got := ResolveWorkGarmentTier(kinds, GoodsOf(map[ItemKind]int{"woolens": 1}).WithGarmentWear(worn), frac); got != WarmGarmentThreadbare {
+	if got := ResolveWorkGarmentTier(kinds, GoodsOf(map[ItemKind]int{"woolens": 1}).WithWear(worn), frac); got != WarmGarmentThreadbare {
 		t.Errorf("breeches with 50 of 480 minutes left: tier = %d, want Threadbare", got)
 	}
 }

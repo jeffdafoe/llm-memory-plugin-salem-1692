@@ -212,9 +212,10 @@ func TestSmithWorkInHand_SharedTool(t *testing.T) {
 		}
 	}
 	check("a fresh hammer", false)
-	smith.Goods = smith.Goods.WithToolWear(map[sim.ItemKind]int{"hammer": 1}) // uses left
+	smith.Goods = smith.Goods.WithWear(map[sim.ItemKind]int{"hammer": 1}) // uses left
 	check("one use left", true)
-	smith.Goods.Restore("hammer", sim.StoredGood{Qty: 2})
+	smith.Goods.Set("hammer", 0)
+	smith.Goods.Set("hammer", 2)
 	snap.Recipes["shovel"].Inputs[1].Qty = 2
 	check("a batch that needs two hammers", true)
 }

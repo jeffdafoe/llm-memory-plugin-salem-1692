@@ -40,13 +40,13 @@ func back(w *World, a *Actor) { a.InsideStructureID = "tavern"; w.reconcileStore
 func TestAKeepersGoodsStayInHisShop(t *testing.T) {
 	pack := map[ItemKind]int{"stew": 27, "ale": 20, "meat": 4, "coat": 3, "charm": 1}
 	w, john, tavern := storeVillage(100, pack)
-	john.Goods = john.Goods.WithGarmentWear(map[ItemKind]int{"coat": 90})
+	john.Goods = john.Goods.WithWear(map[ItemKind]int{"coat": 90})
 	john.Goods = john.Goods.WithSpares(map[ItemKind][]int{"coat": {200}})
 	john.Goods = john.Goods.WithBought(map[ItemKind]Purchase{"meat": {Seller: "Elizabeth Ellis", At: time.Unix(1000, 0)}})
 	before, _ := json.Marshal(john.Goods.Rows())
 	out(w, john)
-	if want := (map[ItemKind]int{"coat": 1, "charm": 1}); !maps.Equal(john.Goods.Counts(), want) || john.Goods.Row("coat").GarmentLeft != 90 {
-		t.Errorf("he carries %v (coat %d), want %v and the coat that he wears", john.Goods.Counts(), john.Goods.Row("coat").GarmentLeft, want)
+	if want := (map[ItemKind]int{"coat": 1, "charm": 1}); !maps.Equal(john.Goods.Counts(), want) || john.Goods.Row("coat").Left != 90 {
+		t.Errorf("he carries %v (coat %d), want %v and the coat that he wears", john.Goods.Counts(), john.Goods.Row("coat").Left, want)
 	}
 	if got, want := tavern.Store.Counts(), (map[ItemKind]int{"stew": 27, "ale": 20, "meat": 4, "coat": 2}); !maps.Equal(got, want) {
 		t.Errorf("on the shelf %v, want %v", got, want)
@@ -242,9 +242,10 @@ func TestAnotherShopIsNotLeft(t *testing.T) {
 func TestNoGoodIsLostOrDoubled(t *testing.T) {
 	kinds := []ItemKind{"stew", "ale", "iron", "meat", "coat", "charm"}
 	for seed := range uint64(300) {
+		var last ThingID
 		r := rand.New(rand.NewPCG(seed, 1))
 		w, john, tavern := storeVillage(r.IntN(20), map[ItemKind]int{"stew": 9, "ale": 9, "iron": 9, "meat": 9, "coat": 3, "charm": 2})
-		john.Goods = john.Goods.WithGarmentWear(map[ItemKind]int{"coat": 50})
+		john.Goods = john.Goods.WithWear(map[ItemKind]int{"coat": 50})
 		john.Goods = john.Goods.WithSpares(map[ItemKind][]int{"coat": {300, 200}})
 		have := maps.Clone(john.Goods.Counts())
 		worn := []int{50, 200, 300}
@@ -273,31 +274,24 @@ func TestNoGoodIsLostOrDoubled(t *testing.T) {
 			case 4:
 				drawStored(w, john, kind, r.IntN(6))
 				did = append(did, "draws "+string(kind))
-			case 5: // a restart: who was at his post is forgotten, and the shelf goes through JSON
+			case 5: // a restart: who was at his post is forgotten, and the shelf is read again
 				w.atStore = nil // and Run fills it from where they are
 				if tavern.Store != nil {
-					b, err := json.Marshal(tavern.Store)
-					if err != nil {
-						t.Fatal(err)
-					}
-					tavern.Store = nil
-					if err := json.Unmarshal(b, &tavern.Store); err != nil {
-						t.Fatal(err)
-					}
+					tavern.Store.Goods = savedAndLoaded(tavern.Store.Goods, &last)
 				}
 				w.reconcileStores()
 				did = append(did, "restart")
 			}
 			w.reconcileStores()
 			left := append([]int{}, john.Goods.Row("coat").Spares...)
-			if n := john.Goods.Row("coat").GarmentLeft; n > 0 {
+			if n := john.Goods.Row("coat").Left; n > 0 {
 				left = append(left, n)
 			}
 			if tavern.Store != nil {
 				g := tavern.Store.Goods.Row("coat")
 				left = append(left, g.Spares...)
-				if g.GarmentLeft > 0 {
-					left = append(left, g.GarmentLeft)
+				if g.Left > 0 {
+					left = append(left, g.Left)
 				}
 			}
 			slices.Sort(left)
