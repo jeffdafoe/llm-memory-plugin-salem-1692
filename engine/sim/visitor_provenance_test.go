@@ -1,6 +1,7 @@
 package sim_test
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -159,4 +160,132 @@ func TestPayWithItem_BundleEatHereBuyBackNetsEatenUnits(t *testing.T) {
 	if got["jeff"]["ale"] != 1 || got["jeff"]["bread"] != 1 {
 		t.Fatalf("ReceivedFrom = %v, want jeff{ale:1 bread:1} — two of each came back, one of each is still his", got)
 	}
+}
+
+// traderDeal settles one deal of a trader who holds five wheat that he had off Josiah,
+// and five stew to sell, and returns his record.
+func traderDeal(t *testing.T, entry sim.PayLedgerEntry) map[sim.ActorID]map[sim.ItemKind]int {
+	t.Helper()
+	w, stop := buildPayWithItemWorld(t, "h1", "sc1", []pwiActor{
+		{id: "josiah", displayName: "Josiah", kind: sim.KindNPCShared, huddleID: "h1", coins: 20, inventory: map[sim.ItemKind]int{"wheat": 10, "stew": 10}},
+		{id: "hannah", displayName: "Hannah", kind: sim.KindNPCShared, huddleID: "h1", coins: 20, inventory: map[sim.ItemKind]int{"wheat": 10, "stew": 10}},
+		{id: "vstr-0000fac0", displayName: "Tobias", kind: sim.KindNPCShared, huddleID: "h1", coins: 20, inventory: map[sim.ItemKind]int{"wheat": 5, "stew": 5}},
+	})
+	defer stop()
+	makeVisitorForTest(t, w, "vstr-0000fac0", map[sim.ActorID]map[sim.ItemKind]int{"josiah": {"wheat": 5}})
+	mustSend(t, w, func(world *sim.World) { world.Actors["vstr-0000fac0"].VisitorState.SpendBudget = 20 })
+	at := time.Now().UTC()
+	entry.ID = 1
+	entry.State = sim.PayLedgerStatePending
+	entry.CreatedAt, entry.ExpiresAt = at, at.Add(3*time.Minute)
+	entry.SceneID, entry.HuddleID = "sc1", "h1"
+	seedLedgerEntry(t, w, entry)
+	accept := sim.AcceptPay(entry.SellerID, 1, at)
+	if entry.IsGift {
+		accept = sim.AcceptGift(entry.SellerID, 1, at)
+	}
+	if _, err := w.Send(accept); err != nil {
+		t.Fatalf("the deal is not accepted: %v", err)
+	}
+	return visitorReceivedFromForTest(t, w, "vstr-0000fac0")
+}
+
+// TestAcceptPay_PaymentKeepsWhatHeHadOffOthers — LLM-1687. The payment reaches the
+// trader's pack at the very end of the deal, so the record of it has to wait as well.
+// Made before, it took the units of the payment off a count that did not have them yet,
+// and cut what he had off somebody else.
+func TestAcceptPay_PaymentKeepsWhatHeHadOffOthers(t *testing.T) {
+	const trader = "vstr-0000fac0"
+	wheat := func(n int) []sim.ItemKindQty { return []sim.ItemKindQty{{Kind: "wheat", Qty: n}} }
+	cases := []struct {
+		name  string
+		entry sim.PayLedgerEntry
+		want  map[sim.ActorID]map[sim.ItemKind]int
+	}{
+		{
+			name:  "Hannah pays 3 wheat, fewer than he has",
+			entry: sim.PayLedgerEntry{BuyerID: "hannah", SellerID: trader, ItemKind: "stew", Qty: 1, PayItems: wheat(3)},
+			want:  map[sim.ActorID]map[sim.ItemKind]int{"josiah": {"wheat": 5}, "hannah": {"wheat": 3}},
+		},
+		{
+			name:  "Hannah pays 7 wheat, more than he has",
+			entry: sim.PayLedgerEntry{BuyerID: "hannah", SellerID: trader, ItemKind: "stew", Qty: 1, PayItems: wheat(7)},
+			want:  map[sim.ActorID]map[sim.ItemKind]int{"josiah": {"wheat": 5}, "hannah": {"wheat": 7}},
+		},
+		{
+			name:  "Hannah gives him 3 wheat",
+			entry: sim.PayLedgerEntry{BuyerID: "hannah", SellerID: trader, IsGift: true, PayItems: wheat(3)},
+			want:  map[sim.ActorID]map[sim.ItemKind]int{"josiah": {"wheat": 5}, "hannah": {"wheat": 3}},
+		},
+		{
+			// Two of Josiah's five go back to him, and three of his come in: 5 - 2 + 3.
+			name:  "Josiah pays wheat for wheat",
+			entry: sim.PayLedgerEntry{BuyerID: "josiah", SellerID: trader, ItemKind: "wheat", Qty: 2, PayItems: wheat(3)},
+			want:  map[sim.ActorID]map[sim.ItemKind]int{"josiah": {"wheat": 6}},
+		},
+		{
+			// The payer's side must not wait: his wheat is gone before the new wheat comes
+			// in. 5 - 1 + 2. With the debit after the purchase it would be 5.
+			name:  "the trader pays wheat for wheat",
+			entry: sim.PayLedgerEntry{BuyerID: trader, SellerID: "josiah", ItemKind: "wheat", Qty: 2, PayItems: wheat(1)},
+			want:  map[sim.ActorID]map[sim.ItemKind]int{"josiah": {"wheat": 6}},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := traderDeal(t, c.entry); !reflect.DeepEqual(got, c.want) {
+				t.Errorf("ReceivedFrom = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// TestAcceptPay_PurchaseKeepsWhatHeHadOffOthers — the other ways in which goods reach a
+// trader's pack on top of the same goods of somebody else. There they are in the pack
+// when the record is made.
+func TestAcceptPay_PurchaseKeepsWhatHeHadOffOthers(t *testing.T) {
+	const trader = "vstr-0000fac0"
+	t.Run("taken home", func(t *testing.T) {
+		got := traderDeal(t, sim.PayLedgerEntry{BuyerID: trader, SellerID: "hannah", ItemKind: "wheat", Qty: 3, Amount: 3})
+		want := map[sim.ActorID]map[sim.ItemKind]int{"josiah": {"wheat": 5}, "hannah": {"wheat": 3}}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("ReceivedFrom = %v, want %v", got, want)
+		}
+	})
+	// He eats one of each good on the spot and keeps three: first stew of Josiah, then a
+	// bundle with stew of Hannah.
+	t.Run("eaten on the spot, the rest kept", func(t *testing.T) {
+		w, stop := buildPayWithItemWorld(t, "h1", "sc1", []pwiActor{
+			{id: "josiah", displayName: "Josiah", kind: sim.KindNPCShared, huddleID: "h1", inventory: map[sim.ItemKind]int{"stew": 4}},
+			{id: "hannah", displayName: "Hannah", kind: sim.KindNPCShared, huddleID: "h1", inventory: map[sim.ItemKind]int{"stew": 4, "bread": 4}},
+			{id: trader, displayName: "Tobias", kind: sim.KindNPCShared, huddleID: "h1", coins: 30},
+		})
+		defer stop()
+		makeVisitorForTest(t, w, trader, nil)
+		mustSend(t, w, func(world *sim.World) { world.Actors[trader].VisitorState.SpendBudget = 30 })
+		at := time.Now().UTC()
+		buy := func(id sim.LedgerID, seller sim.ActorID, lines []sim.QuoteLine) {
+			t.Helper()
+			seedLedgerEntry(t, w, sim.PayLedgerEntry{
+				ID: id, BuyerID: trader, SellerID: seller,
+				ItemKind: "stew", Qty: 4, Lines: lines, Amount: 4, ConsumeNow: true,
+				State: sim.PayLedgerStatePending, CreatedAt: at, ExpiresAt: at.Add(3 * time.Minute),
+				SceneID: "sc1", HuddleID: "h1",
+			})
+			if _, err := w.Send(sim.AcceptPay(seller, id, at)); err != nil {
+				t.Fatalf("%s's stew: %v", seller, err)
+			}
+		}
+		buy(1, "josiah", nil)
+		// Asked at once: the next purchase would cut a count that is too high.
+		if got := visitorReceivedFromForTest(t, w, trader); got["josiah"]["stew"] != 3 {
+			t.Fatalf("ReceivedFrom = %v after he ate one of Josiah's four stew, want josiah:stew=3", got)
+		}
+		buy(2, "hannah", []sim.QuoteLine{{ItemKind: "stew", Qty: 4}, {ItemKind: "bread", Qty: 4}})
+		got := visitorReceivedFromForTest(t, w, trader)
+		want := map[sim.ActorID]map[sim.ItemKind]int{"josiah": {"stew": 3}, "hannah": {"stew": 3, "bread": 3}}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("ReceivedFrom = %v, want %v", got, want)
+		}
+	})
 }

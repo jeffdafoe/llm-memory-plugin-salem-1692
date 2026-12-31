@@ -4282,9 +4282,14 @@ func commitPayTransfer(
 		lot, _ := buyer.Goods.Take(kind, qty)
 		// The seller gets the payment when this function returns, after the bought
 		// goods have left his pack. Otherwise a worn coat paid toward a coat would be
-		// the first one he hands back (LLM-1192).
-		defer seller.Goods.Put(lot)
-		recordVisitorProvenance(buyer, seller, kind, qty)
+		// the first one he hands back (LLM-1192). The record of what a trader got waits
+		// with it, because it reads his pack; the record of what a trader gave does not,
+		// because the bought goods may be of the same kind (LLM-1687).
+		defer func() {
+			seller.Goods.Put(lot)
+			recordVisitorGot(buyer, seller, kind, qty)
+		}()
+		recordVisitorGave(buyer, seller, kind, qty)
 		creditSellErrand(buyer, seller, kind, qty)
 	}
 
