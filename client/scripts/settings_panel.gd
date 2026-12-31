@@ -381,6 +381,9 @@ func _add_rows(keys: Array, by_key := false, headings := false) -> void:
         row.tap = _row_tap()
         rows_box.add_child(row)
         rows[key] = row
+        for typed_in in [row.field, row.long_field]:
+            if typed_in != null:
+                typed_in.focus_exited.connect(_follow_changed, CONNECT_DEFERRED)
         if _drafts.has(key) and row.long_field != null:
             row.long_field.text = _drafts[key]
             row.fill()

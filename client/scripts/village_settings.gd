@@ -267,6 +267,9 @@ func _ask(method: int, route: String, body: String, answer: Callable) -> void:
         if session != _session:
             return
         Auth.check_response(status)
+        # And after it: a 401 of now logs him out, and nothing of this is left.
+        if session != _session:
+            return
         var data = JSON.parse_string(text) if text != "" else null
         answer.call(status, data if data is Dictionary else {}))
 

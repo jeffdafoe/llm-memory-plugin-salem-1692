@@ -399,6 +399,13 @@ func _test_changed_only() -> void:
     _model.settings[WAGE] = _one(WAGE)
     _panel._on_read()
     _check("changed by somebody else: it is there", _panel.rows.has(WAGE), true)
+    _type(WAGE, "18")
+    _model.settings["eco_enabled"] = _one("eco_enabled", {"value": "true"})
+    _panel._on_read()
+    _check("not while he types", _panel.rows.has("eco_enabled"), true)
+    _escape()
+    await process_frame
+    _check("but when he has ended", [_panel.rows.has("eco_enabled"), _panel.rows.has(WAGE), _out.size()], [false, true, 0])
     for key in keys:
         _model.settings[key] = _one(key, {"value": _one(key)["default"]})
     _panel.turn_to(_panel.CHANGED)
@@ -453,9 +460,12 @@ func _test_a_late_401() -> void:
     _model.forget()
     _answer(401, {})
     _check("of the login before: the login of now stays", ended.size(), 0)
+    auth.session_expired.connect(_model.forget, CONNECT_ONE_SHOT)
+    var told := []
+    _model.changed.connect(func() -> void: told.append(true))
     _model.refresh()
     _answer(401, {})
-    _check("of the login of now", ended.size(), 1)
+    _check("of the login of now: it ends, and the answer goes no further", [ended.size(), told.size(), _model.failed], [1, 0, false])
     auth.session_expired.disconnect(hear)
     _done()
 

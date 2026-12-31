@@ -2,7 +2,7 @@ extends Control
 ## The game menu (LLM-1393): the panel that hangs from the top bar's Menu
 ## button. It holds the sound at the top, as players change it often (LLM-1643);
 ## what a player reads now and then (the date, their name, their Standing); and what they do seldom (clothes, credits, logout; Edit and
-## Config for an admin). The bar itself keeps only what is needed at a glance.
+## Village settings for an admin). The bar itself keeps only what is needed at a glance.
 ##
 ## top_bar.gd makes it, on a layer of its own; main.gd feeds it and listens to
 ## it directly. A press outside closes it.
