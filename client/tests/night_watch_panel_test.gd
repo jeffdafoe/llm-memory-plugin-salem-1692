@@ -277,6 +277,9 @@ func _test_everything_is_on_the_screen() -> void:
         var sorted := row.duplicate()
         sorted.sort()
         _check("%s: acorns, corn, wave, points" % s[0], row, sorted)
+        var beside: bool = is_equal_approx(_panel.counters.position.y, _panel.title.position.y) and _panel.title.visible
+        var from: float = _panel.title.position.x + (_panel.title.size.x + PanelScript.PAD if beside else 0.0)
+        _check("%s: from the title on" % s[0], absf(_panel.counters.position.x - from) <= 1.0, true)
         var w: Watch = _panel.watch()
         w.acorns = 7
         _panel._sync()
@@ -774,6 +777,7 @@ func _test_a_tablet_may_be_turned() -> void:
     _tap_on(_panel.send_button)
     _run(3.0)
     var upright: float = _panel.stage.stretch() * root.get_final_transform().get_scale().x
+    _check("upright only the number of sheaves", _panel.corn_label.text, "20 of 20")
     _take("apples")
     _press(_at(8, 5), true)
     root.size = Vector2i(1024, 768)
@@ -786,6 +790,9 @@ func _test_a_tablet_may_be_turned() -> void:
     _check("the same watch, not paused", [_panel.watch() == w, w.wave, _panel.paused], [true, 1, false])
     var sideways: float = _panel.stage.stretch() * root.get_final_transform().get_scale().x
     _check("sideways the field is at least a third larger", sideways / upright > 1.33, true)
+    _run(0.1)
+    await _settle()
+    _check("sideways the words too", _panel.corn_label.text, "Moses's corn: 20 of 20")
     _fits("sideways, in a wave")
     _panel.close()
     _check("shut: upright again", guard._may_turn, false)
