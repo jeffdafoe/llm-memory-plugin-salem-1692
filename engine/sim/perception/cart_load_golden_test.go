@@ -32,7 +32,7 @@ func init() {
 		hannah.InsideStructureID, hannah.AtOwnShop = "inn", true
 		jotham.InsideStructureID, jotham.Pos = "inn", hannah.Pos
 		jotham.Goods.Set("firewood", 0)
-		jotham.Shelved = map[sim.ItemKind]int{"firewood": 3}
+		jotham.Shelved = sim.GoodsOf(map[sim.ItemKind]int{"firewood": 3})
 		s.VillageObjects[sim.VillageObjectID(sawmillID)].Tags = append(s.VillageObjects[sim.VillageObjectID(sawmillID)].Tags, sim.TagStore)
 	}
 	scene("innkeeper_orders_a_load_from_her_own_shop", "LLM-1686: Jotham is at the Inn, with 3 bundles on his shelf at the mill and none on him, and makes more to order. She reads that 6 to 10 come by the ox cart, and that up to 5 come without it.", "hannah", atHome)
@@ -161,7 +161,7 @@ func TestHandsFullOnlyWhenShort(t *testing.T) {
 		s.VillageObjects["inn"] = &sim.VillageObject{ID: "inn", DisplayName: "Inn", OwnerActorID: "hannah", Tags: []string{sim.TagStore}}
 		h := s.Actors["hannah"]
 		h.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "firewood", Source: sim.RestockSourceBuy, Max: 30}}}
-		h.Shelved = map[sim.ItemKind]int{"firewood": tc.shelf}
+		h.Shelved = sim.GoodsOf(map[sim.ItemKind]int{"firewood": tc.shelf})
 		h.Goods = sim.GoodsOf(map[sim.ItemKind]int{"firewood": tc.pack})
 		page := renderScenario(perceptionScenario{name: "hands", build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return s, "hannah", nil }})
 		if got := strings.Contains(page, "You carry all the "); got != tc.want {

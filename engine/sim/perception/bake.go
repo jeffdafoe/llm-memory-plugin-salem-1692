@@ -95,7 +95,7 @@ func buildBakeChoice(snap *sim.Snapshot, a *sim.ActorSnapshot) *BakeChoiceView {
 		if hasRedNeed(a, snap) {
 			return nil
 		}
-		if a.Inventory[sim.BakeFlourItem] < sim.BakeFlourCost {
+		if a.Goods.Count(sim.BakeFlourItem) < sim.BakeFlourCost {
 			return nil // nothing going to join, and no flour to start
 		}
 	}

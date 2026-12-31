@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -328,10 +327,9 @@ func GuestArrives(in GuestArrival, now time.Time) Command {
 		}
 		clearStateOfBeingHere(a)
 		fillMissingNeeds(a)
-		a.Coins, a.Inventory = in.Coins, map[ItemKind]int{}
-		a.ToolWear, a.GarmentWear, a.WornSpares, a.BoughtFrom = nil, nil, nil, nil
+		a.Coins, a.Goods = in.Coins, Goods{}
 		for _, g := range in.Pack {
-			a.putBack(g.Kind, g.Qty, g.Worn, g.Bought)
+			a.Goods.PutBack(g)
 		}
 		comeInByTheRoad(w, a, in.Mark.VillageID, now)
 		log.Printf("sim/guest: %s (%s) comes in with %d coins and %d kinds of goods", name, id, in.Coins, len(in.Pack))
@@ -361,7 +359,7 @@ func GuestLeaves(id ActorID, now time.Time) Command {
 		}
 		closeGuestBusiness(w, a, now)
 		takeOutOfTheVillage(w, a, now)
-		a.Away = packUp(a, a.Coins, maps.Clone(a.Inventory), now)
+		a.Away = packUp(a, a.Coins, a.Goods.Counts(), now)
 		a.Away.Status = AwayLeft
 		a.GuestSession = ""
 		a.endVisit(a.Guest.Trip, ended)

@@ -1601,7 +1601,7 @@ func TestGoldensRoleNeedNeverRendersSilent(t *testing.T) {
 				}
 				// A load that the ox cart is to bring is no silence either: "## Orders
 				// you're waiting on" names it (LLM-1578).
-				if !sim.RestockReorderThresholdMet(subj.Owned()[e.Item]+sim.LoadsOfSnapshot(snap).OnOrder(actorID, e.Item), e.Cap(), snap.RestockReorderPct, floors[e.Item]) {
+				if !sim.RestockReorderThresholdMet(subj.Owned().Count(e.Item)+sim.LoadsOfSnapshot(snap).OnOrder(actorID, e.Item), e.Cap(), snap.RestockReorderPct, floors[e.Item]) {
 					continue // not low — no unmet obligation for this item
 				}
 				// Can the engine name ANYONE for this item — a destination, a seller in
@@ -1905,7 +1905,7 @@ func TestGoldensUnobtainableInputSurfacesNoDemand(t *testing.T) {
 					if id == actorID || a == nil || a.WorkStructureID == "" {
 						continue
 					}
-					if a.Owned()[e.Item] > 0 {
+					if a.Owned().Count(e.Item) > 0 {
 						held = true
 						break
 					}
@@ -8360,7 +8360,7 @@ func TestTradeCueOnlyForIdleProducerAtPost(t *testing.T) {
 					}
 					// Units held for Ready orders take no room under the cap (LLM-1252).
 					fitsCap := e.Cap() <= 0 || sim.UnreservedStock(snap.Orders, actorID, e.Item, a.Goods.Count(e.Item))+batchQty <= e.Cap()
-					if fitsCap && sim.HasProduceInputs(r, a.Goods.Counts()) {
+					if fitsCap && sim.HasProduceInputs(r, a.Goods) {
 						want = true // ≥1 craftable good — a producer with a real decision to grant (LLM-324)
 						break
 					}
@@ -8467,7 +8467,7 @@ func TestGoldensTradeCueOnlyCraftableGoods(t *testing.T) {
 				if fitsCap := cap <= 0 || sim.UnreservedStock(snap.Orders, actorID, it.itemKind, as.Goods.Count(it.itemKind))+batchQty <= cap; !fitsCap {
 					t.Errorf("scenario %q: trade cue lists %q but a whole batch overshoots the carry cap — the produce tool would reject it (LLM-324)", sc.name, it.itemKind)
 				}
-				if !sim.HasProduceInputs(r, as.Goods.Counts()) {
+				if !sim.HasProduceInputs(r, as.Goods) {
 					t.Errorf("scenario %q: trade cue lists %q with inputs short — the produce tool would reject it (LLM-324)", sc.name, it.itemKind)
 				}
 			}
@@ -9223,7 +9223,7 @@ func TestRestockBuyAnchorRendersWhenRateKnown(t *testing.T) {
 						t.Fatalf("scenario %q: two buy entries share display label %q with differing buy-rate expectations — disambiguate the fixture so the per-line check can attribute clauses (LLM-292/LLM-427)", sc.name, label)
 					}
 					expectByLabel[label] = exp
-					if !sim.RestockReorderThresholdMet(subj.Owned()[e.Item]+sim.LoadsOfSnapshot(snap).OnOrder(actorID, e.Item), e.Cap(), snap.RestockReorderPct, floors[e.Item]) {
+					if !sim.RestockReorderThresholdMet(subj.Owned().Count(e.Item)+sim.LoadsOfSnapshot(snap).OnOrder(actorID, e.Item), e.Cap(), snap.RestockReorderPct, floors[e.Item]) {
 						continue
 					}
 					if rate <= 0 {
@@ -22059,7 +22059,7 @@ func TestGoldensNeverOfferAGatherWithoutTheTrade(t *testing.T) {
 			}
 			_, obj, row := sim.ResolveGatherSource(
 				snap.VillageObjects, snap.Assets, a.Pos, actorID, a.GatherTargetObjectID,
-				sim.LowForageItems(a.RestockPolicy, a.Goods.Counts(), snap.RestockReorderPct),
+				sim.LowForageItems(a.RestockPolicy, a.Goods, snap.RestockReorderPct),
 				sim.ForageItems(a.RestockPolicy))
 			if row == nil {
 				// No object source: the only other gather is a milking animal

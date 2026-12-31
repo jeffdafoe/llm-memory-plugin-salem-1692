@@ -242,10 +242,8 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 	// Past this the hand has work for the whole of any hire, so no line can show.
 	longestHire := int64(sim.MaxLaborDurationMinutes) * 60
 
-	// Copy, because the running batch goes into the stores, and the snapshot's map
-	// is shared with every other reader.
-	stores := make(map[sim.ItemKind]int, len(actorSnap.Inventory))
-	maps.Copy(stores, actorSnap.Inventory)
+	// The running batch goes into the stores, so they are reckoned beside the pack.
+	stores := actorSnap.Goods.Counts()
 
 	var seconds int64
 	inHand := &WorkInHand{}
@@ -343,7 +341,7 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 // nothing else is made from them: while a batch fits under the cap and the
 // makings are held. A batch takes its inputs out as StartProductionCycle does
 // (spendInputs). It stops at maxProjectedBatches.
-func batchesAlone(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, stores map[sim.ItemKind]int, e sim.RestockEntry) int {
+func batchesAlone(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, stores sim.Counts, e sim.RestockEntry) int {
 	recipe := snap.Recipes[e.Item]
 	if sim.CycleDurationSeconds(recipe) <= 0 {
 		return 0 // not makeable

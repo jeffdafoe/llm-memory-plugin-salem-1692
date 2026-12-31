@@ -61,7 +61,7 @@ func eachVendorOffer(snap *sim.Snapshot, buyerID sim.ActorID, fn func(vendorOffe
 	eachVendor(snap, buyerID, func(vendorID sim.ActorID, vendor *sim.ActorSnapshot, st *sim.Structure, sellsTo func(sim.ItemKind) bool) {
 		vendor = vendor.WithShelf() // the shop has it, also while he is out
 		spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, vendorID, vendor))
-		for kind, qty := range vendor.Inventory {
+		for kind, qty := range vendor.Goods.Kinds() {
 			if qty <= 0 || !sellsTo(kind) {
 				continue
 			}
@@ -71,7 +71,7 @@ func eachVendorOffer(snap *sim.Snapshot, buyerID sim.ActorID, fn func(vendorOffe
 				StructureID: vendor.WorkStructureID,
 				Kind:        kind,
 
-				Spare:        sim.SpareQty(vendor.Inventory, spokenFor, kind),
+				Spare:        sim.SpareQty(vendor.Goods, spokenFor, kind),
 				MakesToOrder: sim.CommissionableKind(snap.Recipes, snap.ItemKinds, vendor.RestockPolicy, kind),
 			})
 		}
@@ -84,7 +84,7 @@ func eachVendorOffer(snap *sim.Snapshot, buyerID sim.ActorID, fn func(vendorOffe
 // no order either.
 func eachMakerOffer(snap *sim.Snapshot, buyerID sim.ActorID, kind sim.ItemKind, fn func(vendorOffer)) {
 	eachVendor(snap, buyerID, func(vendorID sim.ActorID, vendor *sim.ActorSnapshot, st *sim.Structure, sellsTo func(sim.ItemKind) bool) {
-		if vendor.Owned()[kind] > 0 || !sellsTo(kind) ||
+		if vendor.Owned().Count(kind) > 0 || !sellsTo(kind) ||
 			!sim.CommissionableKind(snap.Recipes, snap.ItemKinds, vendor.RestockPolicy, kind) {
 			return
 		}
@@ -298,7 +298,7 @@ func gatherOwnStock(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, need sim.N
 		return nil
 	}
 	var out []OwnStockItem
-	for kind, qty := range actorSnap.Inventory {
+	for kind, qty := range actorSnap.Goods.Kinds() {
 		if qty <= 0 {
 			continue
 		}

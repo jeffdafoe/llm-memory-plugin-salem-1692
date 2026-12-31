@@ -95,7 +95,7 @@ func TestPCInventoryEntries_Lantern(t *testing.T) {
 		return out
 	}
 
-	got := rows(sim.PackState{Inventory: inv, LanternCandleLeft: 90*time.Minute + 10*time.Second})
+	got := rows(sim.PackState{Goods: sim.GoodsOf(inv), LanternCandleLeft: 90*time.Minute + 10*time.Second})
 	lantern, candle := got[string(sim.HornLanternKind)], got[string(sim.TallowCandleKind)]
 	if !slices.Equal(lantern.Actions, []string{sim.ItemActionLight}) || lantern.CandleLeftMinutes != 91 {
 		t.Errorf("unlit lantern row = %+v, want Light and 91 minutes left", lantern)
@@ -104,7 +104,7 @@ func TestPCInventoryEntries_Lantern(t *testing.T) {
 		t.Errorf("candle row = %+v, want no actions and no stub", candle)
 	}
 
-	got = rows(sim.PackState{Inventory: inv, LanternLitUntil: lanternWireNow.Add(time.Hour)})
+	got = rows(sim.PackState{Goods: sim.GoodsOf(inv), LanternLitUntil: lanternWireNow.Add(time.Hour)})
 	if lantern := got[string(sim.HornLanternKind)]; !slices.Equal(lantern.Actions, []string{sim.ItemActionPutOut}) || lantern.CandleLeftMinutes != 0 {
 		t.Errorf("lit lantern row = %+v, want Put out and no stub", lantern)
 	}

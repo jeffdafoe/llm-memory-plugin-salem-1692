@@ -195,7 +195,7 @@ func TestGoldensForSaleWithinWhatSellAccepts(t *testing.T) {
 				}
 				label := itemDisplayLabel(snap, kind)
 				_, after, listed := strings.Cut(", "+m[1], ", "+label+" (")
-				spare := sim.SpareQty(a.Goods.Counts(), claims, kind)
+				spare := sim.SpareQty(a.Goods, claims, kind)
 				n := 0
 				if c := counted.FindStringSubmatch(after); listed && c != nil {
 					n, _ = strconv.Atoi(c[1])

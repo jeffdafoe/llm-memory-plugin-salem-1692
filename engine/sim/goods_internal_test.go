@@ -395,11 +395,11 @@ func TestGoods_RandomDealsAsBefore(t *testing.T) {
 					old.putBack(kind, n, old.takeStock(kind, n), bought)
 				}
 			case 11:
-				// The first one leaves his shop, sometimes draws from the shelf, and is back. A
-				// shelf is always empty when he leaves (putAway).
+				// The first one leaves his shop, draws from the shelf, puts some of it back when his
+				// journey comes to nothing (travel.go), and is back.
 				who, old, now = 0, &was[0], &is[0]
 				held = old.Inventory[kind]
-				if on := wasShelf[kind].Qty; on > 0 {
+				if on := wasShelf[kind].Qty; on > 0 && r.IntN(4) > 0 {
 					n = 1 + r.IntN(on)
 					say("takes %d %s of %d off the shelf", n, kind, on)
 					if wasShelf[kind] = old.unshelve(wasShelf[kind], kind, n); wasShelf[kind].Qty == 0 {
@@ -410,9 +410,15 @@ func TestGoods_RandomDealsAsBefore(t *testing.T) {
 					n = max(1, r.IntN(held+1))
 					enough = held >= n
 					say("puts %d %s on the shelf", n, kind)
-					delete(wasShelf, kind)
+					lay, had := wasShelf[kind], old.BoughtFrom[kind]
 					old.shelve(wasShelf, kind, n)
 					ok = now.MoveTo(&isShelf, kind, n)
+					// The one thing that is new: bought of one seller at two times, the shelf forgot
+					// him, and a pack kept him without the time. Now both keep him.
+					if g := wasShelf[kind]; lay.Qty > 0 && lay.Bought.Seller != "" && lay.Bought.Seller == had.Seller && lay.Bought != had {
+						g.Bought = Purchase{Seller: had.Seller}
+						wasShelf[kind] = g
+					}
 				}
 			}
 			did = append(did, step)

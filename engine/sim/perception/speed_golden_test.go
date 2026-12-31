@@ -277,7 +277,7 @@ func TestMissingSpeedInputs(t *testing.T) {
 	}
 	for _, tc := range cases {
 		recipe := &sim.ItemRecipe{OutputItem: "shovel", OutputQty: 1, RateQty: 1, RatePerHours: 4, SpeedInputs: tc.speeds}
-		got := missingSpeedInputs(snap, recipe, tc.inv)
+		got := missingSpeedInputs(snap, recipe, sim.GoodsOf(tc.inv))
 		if strings.Join(got, "|") != strings.Join(tc.want, "|") {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}

@@ -103,7 +103,7 @@ func (r *reckoner) forOffer(goods []lotGood) *ReadyTime {
 	}
 	toMake := false
 	for _, g := range goods {
-		if sim.UnreservedStock(r.snap.Orders, r.sellerID, g.kind, r.seller.Inventory[g.kind]) >= g.units {
+		if sim.UnreservedStock(r.snap.Orders, r.sellerID, g.kind, r.seller.Goods.Count(g.kind)) >= g.units {
 			continue
 		}
 		if !r.makes(g.kind) {
@@ -163,10 +163,10 @@ func (r *reckoner) lot(goods []lotGood, orderID sim.OrderID) *ReadyTime {
 type workSum struct {
 	snap     *sim.Snapshot
 	seller   *sim.ActorSnapshot
-	stock    map[sim.ItemKind]int   // what he would hold: goods, and the inputs left
+	stock    sim.Counts             // what he would hold: goods, and the inputs left
 	stockAt  map[sim.ItemKind]int64 // the work after which the last unit of a good came in
 	toolUses map[sim.ItemKind]int64 // see spendInputs
-	holds    map[sim.ItemKind]int   // stock before any order: what he has, and the batch in the works
+	holds    sim.Counts             // stock before any order: what he has, and the batch in the works
 	seconds  int64
 	batches  int
 	over     bool // there is no telling: too much work, or a good he cannot make
@@ -244,13 +244,10 @@ func (r *reckoner) workAhead(orderID sim.OrderID) *workSum {
 	s := &workSum{
 		snap:     r.snap,
 		seller:   r.seller,
-		stock:    make(map[sim.ItemKind]int, len(r.seller.Inventory)),
+		stock:    r.seller.Goods.Counts(),
 		stockAt:  map[sim.ItemKind]int64{},
 		toolUses: map[sim.ItemKind]int64{},
 		owed:     map[sim.ItemKind]int{},
-	}
-	for kind, n := range r.seller.Inventory {
-		s.stock[kind] = n
 	}
 	var open []*sim.Order
 	for id, o := range r.snap.Orders {
@@ -546,7 +543,7 @@ func makingPhrase(snap *sim.Snapshot, seller *sim.ActorSnapshot, kind sim.ItemKi
 		}
 		fast = sim.SpeededCycleSeconds(fast, sp.RatePct)
 		speeds = append(speeds, itemDisplayLabel(snap, sp.Item))
-		held = held && seller.Inventory[sp.Item] >= sp.Qty
+		held = held && seller.Goods.Count(sp.Item) >= sp.Qty
 	}
 	lot := " each"
 	if recipe.OutputQty > 1 {

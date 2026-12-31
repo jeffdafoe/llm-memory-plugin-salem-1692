@@ -196,7 +196,7 @@ func buildWorkClothes(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 	}
 	pickKind := func(ownedOnly, toOrder bool) bool {
 		for _, kind := range kinds {
-			if ownedOnly && actorSnap.Inventory[kind] <= 0 {
+			if ownedOnly && actorSnap.Goods.Count(kind) <= 0 {
 				continue
 			}
 			if buy, ok := found[kind]; !ok || buy.ToOrder != toOrder {
@@ -297,7 +297,7 @@ func fillMendArm(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSn
 		if mender == nil || menderID == actorID || mender.Kind == sim.KindPC {
 			continue
 		}
-		if mender.Inventory[sim.MendThreadKind] < sim.MendThreadPerMend {
+		if mender.Goods.Count(sim.MendThreadKind) < sim.MendThreadPerMend {
 			continue
 		}
 		if !sim.ActorIsMender(snap.VillageObjects, mender.WorkStructureID) {
@@ -362,7 +362,7 @@ func fillMendArm(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSn
 func classifyCoPresentMend(snap *sim.Snapshot, buyer sim.ActorID, buyerSnap *sim.ActorSnapshot, mender sim.ActorID, mendKind sim.ItemKind) copresentBuyBlock {
 	thread := 0
 	if m := snap.Actors[mender]; m != nil {
-		thread = m.Inventory[sim.MendThreadKind]
+		thread = m.Goods.Count(sim.MendThreadKind)
 	}
 	switch {
 	case thread < sim.MendThreadPerMend:

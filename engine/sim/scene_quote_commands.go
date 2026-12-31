@@ -311,12 +311,12 @@ func SceneQuoteCreate(
 					if coverable <= 0 {
 						return nil, fmt.Errorf(
 							"you have no %s free to sell (have %d, reserved %d) — you cannot offer it until you have some.",
-							ln.ItemKind, seller.Inventory[ln.ItemKind], reserved,
+							ln.ItemKind, seller.Goods.Count(ln.ItemKind), reserved,
 						)
 					}
 					return nil, fmt.Errorf(
 						"insufficient stock (have %s, reserved %d, need %d) — quote a smaller quantity before posting.",
-						countGood(w.ItemKinds, ln.ItemKind, seller.Inventory[ln.ItemKind]), reserved, needed,
+						countGood(w.ItemKinds, ln.ItemKind, seller.Goods.Count(ln.ItemKind)), reserved, needed,
 					)
 				}
 				// LLM-1255: enough held past the buyers' orders, but not past
@@ -328,7 +328,7 @@ func SceneQuoteCreate(
 						makeToOrder = true
 						continue
 					}
-					return nil, quoteKeptForUseError(w.ItemKinds, ln.ItemKind, seller.Inventory[ln.ItemKind], spare, reason)
+					return nil, quoteKeptForUseError(w.ItemKinds, ln.ItemKind, seller.Goods.Count(ln.ItemKind), spare, reason)
 				}
 			}
 
@@ -1068,7 +1068,7 @@ func sellerSpareStock(w *World, seller *Actor, kind ItemKind) (spare int, reason
 		return 0, SpokenForNone
 	}
 	spokenFor := SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, seller))
-	return SpareQty(seller.Inventory, spokenFor, kind), spokenFor[kind].Reason
+	return SpareQty(seller.Goods, spokenFor, kind), spokenFor[kind].Reason
 }
 
 // keptForUseWhy is the carry line's words for a reason units are held back

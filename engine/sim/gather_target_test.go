@@ -69,14 +69,14 @@ func TestLowForageItems(t *testing.T) {
 		{Item: "milk", Source: RestockSourceBuy, Max: 10},           // buy source → ignored
 	}}
 	inv := map[ItemKind]int{"raspberries": 1, "blueberries": 9, "milk": 0}
-	low := LowForageItems(policy, inv, 25)
+	low := LowForageItems(policy, GoodsOf(inv), 25)
 	if !low["raspberries"] || low["blueberries"] || low["milk"] {
 		t.Errorf("low = %v, want only raspberries", low)
 	}
-	if LowForageItems(policy, inv, 0) != nil {
+	if LowForageItems(policy, GoodsOf(inv), 0) != nil {
 		t.Error("pct 0 disables the feature → nil")
 	}
-	if LowForageItems(nil, inv, 25) != nil {
+	if LowForageItems(nil, GoodsOf(inv), 25) != nil {
 		t.Error("nil policy → nil")
 	}
 }
@@ -184,7 +184,7 @@ func TestForageItems_IgnoresStockLevel(t *testing.T) {
 		t.Errorf("buy/produce entries must NOT confer a gather right: %v", got)
 	}
 	// At cap, so LowForageItems drops it — the permission set must not.
-	low := LowForageItems(policy, map[ItemKind]int{"water": 20, "firewood": 10}, 50)
+	low := LowForageItems(policy, GoodsOf(map[ItemKind]int{"water": 20, "firewood": 10}), 50)
 	if low["water"] {
 		t.Fatal("fixture broken: water should not read as low at cap")
 	}

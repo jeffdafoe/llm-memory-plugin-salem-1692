@@ -89,7 +89,7 @@ func sellerMustMake(snap *sim.Snapshot, seller sim.ActorID, ln sim.QuoteLine, co
 	if s == nil || !sim.CommissionableOffer(snap.Recipes, snap.ItemKinds, s.RestockPolicy, ln.ItemKind, false, false, false) {
 		return false
 	}
-	spare := sim.SpareQty(s.Inventory, sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, seller, s)), ln.ItemKind)
+	spare := sim.SpareQty(s.Goods, sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, seller, s)), ln.ItemKind)
 	return spare < ln.Qty*max(len(consumers), 1)
 }
 
