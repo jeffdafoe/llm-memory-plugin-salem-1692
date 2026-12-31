@@ -21,6 +21,10 @@ name: "Go engine tests"
 # Pull requests and pushes run the suite plainly. Each night it runs once more on
 # main with Go's race detector, which takes much longer (LLM-1632). To run that on
 # a branch: gh workflow run go-tests.yml --ref <branch>
+#
+# The checks and the parts of the suite are jobs that run at the same time
+# (LLM-1696). The last job, "Go engine tests", is the one that the ruleset of main
+# requires, and it is green only when all the others are.
 
 on:
     schedule:
@@ -38,15 +42,71 @@ on:
 permissions:
     contents: read
 
+# A new push to a pull request stops the run of the old one: nobody waits for that
+# result any more. Every other run is a group of its own, so nothing stops it.
+concurrency:
+    group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+    cancel-in-progress: true
+
 defaults:
     run:
         working-directory: engine
 
 jobs:
-    go-tests:
-        name: Go engine tests
+    checks:
+        name: Go checks
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Set up Go
+              uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+              with:
+                  # Track the toolchain declared in go.mod rather than pinning a
+                  # second copy of the version here that can drift from it.
+                  go-version-file: engine/go.mod
+                  cache-dependency-path: engine/go.sum
+
+            - name: Check formatting
+              # `gofmt -l` lists offenders but still exits 0, so the exit status
+              # alone would never fail the step.
+              run: |
+                  unformatted="$(gofmt -l .)"
+                  if [ -n "${unformatted}" ]; then
+                      echo "::error::gofmt reports unformatted files; run 'gofmt -w' on them"
+                      echo "${unformatted}"
+                      exit 1
+                  fi
+
+            - name: Build
+              run: go build ./...
+
+            - name: Vet
+              run: go vet ./...
+
+            - name: Vulnerability check
+              # Known vulnerabilities in the toolchain go.mod pins and in the
+              # required modules, reported only where the engine reaches them.
+              # govulncheck is a `tool` in go.mod, so Dependabot's gomod
+              # updates bump it. A new Go security release turns this red,
+              # which is the signal to raise the toolchain line (and
+              # go_version in infrastructure/group_vars/all.yml with it).
+              run: go tool govulncheck ./...
+
+    parts:
+        name: Go tests (${{ matrix.part }})
         runs-on: ubuntu-latest
         timeout-minutes: 30
+        strategy:
+            # One red part must not stop the others: a push should show all that is wrong.
+            fail-fast: false
+            matrix:
+                # What is in each part is in .github/scripts/go-tests.sh.
+                part: [pg, engine, rest]
         steps:
             - name: Checkout repository
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,55 +137,39 @@ jobs:
                   restore-keys: |
                       embedded-postgres-v2-${{ runner.os }}-
 
-            - name: Check formatting
-              # `gofmt -l` lists offenders but still exits 0, so the exit status
-              # alone would never fail the step.
-              run: |
-                  unformatted="$(gofmt -l .)"
-                  if [ -n "${unformatted}" ]; then
-                      echo "::error::gofmt reports unformatted files; run 'gofmt -w' on them"
-                      echo "${unformatted}"
-                      exit 1
-                  fi
-
-            - name: Build
-              run: go build ./...
-
-            - name: Vet
-              run: go vet ./...
-
-            - name: Vulnerability check
-              # Known vulnerabilities in the toolchain go.mod pins and in the
-              # required modules, reported only where the engine reaches them.
-              # govulncheck is a `tool` in go.mod, so Dependabot's gomod
-              # updates bump it. A new Go security release turns this red,
-              # which is the signal to raise the toolchain line (and
-              # go_version in infrastructure/group_vars/all.yml with it).
-              run: go tool govulncheck ./...
-
             - name: Test
-              # -count=1 disables Go's test result cache. The cache keys on file
-              # and env inputs, which cannot see the embedded-postgres server the
-              # integration tier boots — a cached "ok" for sim/repo/pg would mean
-              # Postgres never actually started, so the tier would silently stop
-              # gating while still reporting green.
-              #
               # RACE is -race in the nightly run and in a run by hand. It turns on
               # Go's race detector: a test fails when two goroutines touch the
               # same data with no ordering between them. The world goroutine
               # publishes snapshots that other goroutines read, so a slice or map
               # still shared with the live world is a race (LLM-877, LLM-1046). It
               # sees only what a test really runs.
-              #
-              # -timeout is Go's limit for one package. Its default of 10 minutes
-              # is too close with -race: sim/villagegen has taken up to 525 s here.
-              # The job's own limit (timeout-minutes above) is 10 minutes longer.
-              # That gives Go time to print stack traces for a test that hangs, if
-              # its package starts within the first 10 minutes of the job.
               env:
                   RACE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '-race' || '' }}
-              # Without quotes, so that an empty RACE adds no argument.
-              run: go test $RACE -count=1 -timeout 20m ./...
+                  PART: ${{ matrix.part }}
+              # The script is at the top of the repository, not in engine/.
+              working-directory: .
+              run: bash .github/scripts/go-tests.sh "$PART"
+
+    go-tests:
+        # The ruleset of main requires a check with this name.
+        name: Go engine tests
+        needs: [checks, parts]
+        # Without always(), a red job above would skip this one, and GitHub takes a
+        # skipped check as passed.
+        if: always()
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        steps:
+            - name: All jobs are green
+              working-directory: .
+              env:
+                  CHECKS: ${{ needs.checks.result }}
+                  # The result of a matrix is success only when each of its jobs is.
+                  PARTS: ${{ needs.parts.result }}
+              run: |
+                  echo "checks: $CHECKS, tests: $PARTS"
+                  [ "$CHECKS" = success ] && [ "$PARTS" = success ]
 
     # Only for the nightly run: nobody watches it, so a red one opens an issue.
     report-nightly:

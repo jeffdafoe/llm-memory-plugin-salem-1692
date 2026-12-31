@@ -65,7 +65,7 @@ godot --headless --path client --script res://tests/actor_click_test.gd
 
 Read the output of the last two, not only the exit code. The check ends with exit code 0 even when it finds an error, and a test can too, so a line with `SCRIPT ERROR` is a failure.
 
-GitHub runs every `client/tests/*_test.gd` on each pull request (`.github/workflows/client-tests.yml`).
+GitHub runs every `client/tests/*_test.gd` on each pull request (`.github/workflows/client-tests.yml`). On Linux, `.github/scripts/client-tests.sh` runs them all in the same way, several at a time.
 
 If Godot hangs on Windows, `tools/godot-wsl.sh` does the import, the check and the tests with the Linux Godot in WSL. The top of the script says how to use it.
 

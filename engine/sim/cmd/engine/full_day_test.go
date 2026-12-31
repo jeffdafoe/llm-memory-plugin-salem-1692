@@ -168,13 +168,17 @@ func (c *promptReader) ListNotes(context.Context, string, string) ([]llm.NoteMet
 }
 func (c *promptReader) DeleteNote(context.Context, string, string) error { return nil }
 
-// newBeverly is the address of a database made as deploy.yml makes it for a new install.
-// (The integration tests of repo/pg have a helper for this, which a test in another
-// package cannot call.)
+// newBeverly is the address of a database of its own with the village of buildBeverly.
 func newBeverly(t *testing.T) string {
 	t.Helper()
-	dsn := pgtest.Database(t)
+	return pgtest.Copy(t, "beverly", func(dsn string) { buildBeverly(t, dsn) })
+}
 
+// buildBeverly fills an empty database as deploy.yml does for a new install.
+// (The integration tests of repo/pg have a helper for this, which a test in another
+// package cannot call.)
+func buildBeverly(t *testing.T, dsn string) {
+	t.Helper()
 	dir := filepath.Join("..", "..", "..", "..", "migrations")
 	read := func(name string) string {
 		data, err := os.ReadFile(filepath.Join(dir, name))
@@ -254,5 +258,4 @@ func newBeverly(t *testing.T) string {
 		  AND NOT EXISTS (SELECT 1 FROM structure s WHERE s.id = o.id::text)
 		  AND NOT EXISTS (SELECT 1 FROM object_refresh r WHERE r.object_id = o.id)
 		  AND NOT EXISTS (SELECT 1 FROM village_object p WHERE p.attached_to = o.id)`)
-	return dsn
 }
