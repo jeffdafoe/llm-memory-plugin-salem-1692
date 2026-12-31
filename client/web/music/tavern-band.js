@@ -595,7 +595,10 @@
 
     // ------------------------------------------------------------ the band
 
-    const AHEAD = 1.3;     // seconds of music handed to the browser before it is due
+    // Seconds of music handed to the browser before it is due. A frame of the game holds
+    // up this page, on a slow tablet for a second and more when a room opens. How loud
+    // the music is does not wait for this, only who plays.
+    const AHEAD = 3;
     const PLANNED = 7;     // seconds worked out before they are due
 
     class Band {
