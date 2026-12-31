@@ -21,6 +21,7 @@ func TestVillageGoodsMigration_Integration(t *testing.T) {
 	f := newInstall(t)
 	up, down := readMigrationsFile(t, "LLM-1683-goods-of-a-village_up.sql"), readMigrationsFile(t, "LLM-1683-goods-of-a-village_down.sql")
 	kinds := NewItemKindsRepo(f.Pool)
+	execAll(t, f, readMigrationsFile(t, "LLM-1683c-map-of-the-village_down.sql")) // a later migration
 	before, err := kinds.LoadAll(t.Context())
 	if err != nil {
 		t.Fatal(err)

@@ -31,6 +31,9 @@ const (
 	// offers the one its ConsumeVerb names.
 	ItemActionEat   = "eat"
 	ItemActionDrink = "drink"
+	// The map of the village (LLM-1646). The client opens it by itself and asks the routes of
+	// httpapi/village_map.go, which look into his pack each time. There is nothing to do here.
+	ItemActionOpen = "open"
 )
 
 // ErrItemAction is the base of every refused item action. The wrapped message
@@ -97,6 +100,9 @@ func ItemActions(def *ItemKindDef, st PackState, now time.Time) []string {
 		} else if st.LanternCandleLeft > 0 || st.Goods.Count(TallowCandleKind) > 0 {
 			actions = append(actions, ItemActionLight)
 		}
+	}
+	if def.IsOurMap() { // that of another village cannot be opened here
+		actions = append(actions, ItemActionOpen)
 	}
 	if act := wardAction(def, st); act != "" {
 		actions = append(actions, act)
@@ -182,6 +188,8 @@ func UseItem(actorID ActorID, kind ItemKind, action string, now time.Time) Comma
 				return nil, refuseItemAction("You cannot do that with it.")
 			}
 			switch action {
+			case ItemActionOpen:
+				return nil, nil
 			case ItemActionHang, ItemActionBury:
 				return nil, placeWard(w, a, kind, now)
 			case ItemActionEat, ItemActionDrink:

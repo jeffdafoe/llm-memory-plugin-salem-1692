@@ -43,11 +43,92 @@ func (def ItemKindDef) NamedAfterVillage() ItemKindDef {
 	return def
 }
 
+// VillageMapKind is the map that players buy at the distributor's store (LLM-1646).
+const VillageMapKind = ItemKind("map")
+
+// OwnGoodNames are the names of a good of our own without our village in them.
+type OwnGoodNames struct {
+	Village          string // whose name is in the good's names now
+	Label, One, Many string
+}
+
+// IsOurMap reports whether this is the map of our own village (LLM-1646). Each village has its own
+// one, so its names have the village in them here too: somebody can carry "Map of Salem" and "Map
+// of Beverly". An eel pie of our own is just an eel pie.
+func (def *ItemKindDef) IsOurMap() bool {
+	return def != nil && def.OfVillage && !def.Learned() && def.HasCapability(CapabilityMap)
+}
+
+// CarriesOurMap reports whether a map of our own village is among these goods.
+func CarriesOurMap(goods Goods, kinds map[ItemKind]*ItemKindDef) bool {
+	for kind, n := range goods.Kinds() {
+		if n > 0 && kinds[kind].IsOurMap() {
+			return true
+		}
+	}
+	return false
+}
+
+// namedAfterUs is the entry with our village's name in its names when it is our map, and as it is
+// when it is anything else.
+func (def ItemKindDef) namedAfterUs(village string) ItemKindDef {
+	if !def.IsOurMap() {
+		return def
+	}
+	bare := OwnGoodNames{Label: def.DisplayLabel, One: def.DisplayLabelSingular, Many: def.DisplayLabelPlural}
+	if def.Ours != nil {
+		bare = *def.Ours
+	}
+	bare.Village = village
+	of := ofVillage + village
+	def.Ours = &bare
+	def.DisplayLabel = bare.Label + of
+	def.DisplayLabelSingular = cmp.Or(bare.One, strings.ToLower(bare.Label)) + of
+	def.DisplayLabelPlural = cmp.Or(bare.Many, bare.One, strings.ToLower(bare.Label)) + of
+	return def
+}
+
+// nameOurMaps gives our own map the name of the village: after the start, and when the village
+// gets another name.
+func (w *World) nameOurMaps() {
+	village := VillageNameOr(w.Settings.VillageName)
+	for kind, def := range w.ItemKinds {
+		if def.IsOurMap() && (def.Ours == nil || def.Ours.Village != village) {
+			named := def.namedAfterUs(village)
+			w.ItemKinds = withItemKind(w.ItemKinds, kind, &named)
+		}
+	}
+}
+
+// WithoutOurVillage takes our village's name off the names of a map that an operator has written:
+// he reads "Map of Salem" in the catalog, and what is stored has no village in it.
+func (def ItemKindDef) WithoutOurVillage(village string) ItemKindDef {
+	if !def.HasCapability(CapabilityMap) {
+		return def
+	}
+	of := ofVillage + VillageNameOr(village)
+	for _, name := range []*string{&def.DisplayLabel, &def.DisplayLabelSingular, &def.DisplayLabelPlural} {
+		*name = strings.TrimSuffix(*name, of)
+	}
+	return def
+}
+
+// villageInNames is the village that the good's names end with, or "".
+func (def *ItemKindDef) villageInNames() string {
+	switch {
+	case def.Learned():
+		return def.Origin.VillageName
+	case def != nil && def.Ours != nil:
+		return def.Ours.Village
+	}
+	return ""
+}
+
 // InProse is one of the good's names in the middle of a sentence: small letters, but for the
-// name of the village that a learned good is from.
+// name of a village at its end.
 func (def *ItemKindDef) InProse(name string) string {
-	if def.Learned() {
-		of := ofVillage + def.Origin.VillageName
+	if village := def.villageInNames(); village != "" {
+		of := ofVillage + village
 		if bare, ok := strings.CutSuffix(name, of); ok {
 			return strings.ToLower(bare) + of
 		}
@@ -56,9 +137,10 @@ func (def *ItemKindDef) InProse(name string) string {
 }
 
 // endsWithVillage reports whether term, in the form of wordsOnly, ends with the name of the
-// village that a learned good is from.
+// village that is in the good's names.
 func (def *ItemKindDef) endsWithVillage(term string) bool {
-	return def.Learned() && strings.HasSuffix(term, " "+wordsOnly(ofVillage+def.Origin.VillageName))
+	village := def.villageInNames()
+	return village != "" && strings.HasSuffix(term, " "+wordsOnly(ofVillage+village))
 }
 
 // Learned reports whether this is a good of another village.

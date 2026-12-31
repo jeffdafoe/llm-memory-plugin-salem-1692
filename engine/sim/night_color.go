@@ -59,6 +59,9 @@ func nightColorSetting() SettingSpec {
 // after a generic settings write (umbilical /settings/set, or the settings window) has applied it. A
 // no-op for every key the client does not read live.
 func SettingWritten(w *World, key string) {
+	if key == VillageNameSettingKey {
+		w.nameOurMaps() // LLM-1646: "Map of Salem"
+	}
 	if key == NightColorSettingKey {
 		w.emit(&NightColorChanged{NightColor: w.Settings.NightColor})
 	}

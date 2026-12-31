@@ -163,6 +163,11 @@ func goodTerms(w *World, kind ItemKind) []string {
 				set[wordsOnly(s)] = true
 			}
 		}
+		if o := def.Ours; o != nil { // "the map"
+			for _, s := range []string{o.Label, o.One, o.Many} {
+				set[wordsOnly(s)] = true
+			}
+		}
 	}
 	delete(set, "")
 	out := make([]string, 0, len(set))

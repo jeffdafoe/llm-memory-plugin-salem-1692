@@ -68,7 +68,7 @@ const (
 	maxVillageWords = 3
 	maxGoodKey      = 32 // letters of a key, as the column has it
 
-	// CapabilityMap marks a map of a village.
+	// CapabilityMap marks a map of a village. Our own can be opened (ItemActionOpen).
 	CapabilityMap = "map"
 )
 
@@ -83,6 +83,9 @@ func (w *World) villageGood(def *ItemKindDef) *VillageGood {
 	g := &VillageGood{
 		Village: w.Settings.VillageID, Key: def.Name, VillageName: VillageNameOr(w.Settings.VillageName),
 		Label: def.DisplayLabel, One: def.DisplayLabelSingular, Many: def.DisplayLabelPlural, Category: def.Category,
+	}
+	if o := def.Ours; o != nil { // each village adds the name of ours by itself
+		g.Label, g.One, g.Many = o.Label, o.One, o.Many
 	}
 	if o := def.Origin; o != nil {
 		g.Village, g.Key, g.VillageName, g.Label, g.One, g.Many = o.Village, o.Key, o.VillageName, o.Label, o.One, o.Many
