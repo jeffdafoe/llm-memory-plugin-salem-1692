@@ -44,8 +44,8 @@ type dayKeeper struct {
 	do   func(context.Context, func(now time.Time) sim.Command) (any, error)
 	send func(to, kind string, body any) error
 	idle func() bool
-	// written waits until the rows that the world has given to the log are in the table, where
-	// log reads them. It is pg.ActionLogRepo.Written.
+	// written waits until the writer of the log is done with the rows that the world has given to
+	// it, so that log finds them in the table. It is pg.ActionLogRepo.Written.
 	written func(context.Context) error
 	log     visitLog
 	push    visitPush

@@ -121,6 +121,16 @@ func TestHeldRows_WhoDoesNotWait(t *testing.T) {
 	logHas(":1", "nobody:2")
 }
 
+// A world without a database holds nothing, also after a save.
+func TestHeldRows_NoDatabase(t *testing.T) {
+	w, does, saves, logHas := loggedVillage(t)
+	w.heldRows.saved = nil // as in a world that pg.LoadWorld did not make
+	saves(w.BuildCheckpointSnapshot())
+	aGuest(w, "john")
+	does("john")
+	logHas("john:1")
+}
+
 func TestHeldRows_NoSaveSucceeds(t *testing.T) {
 	w, does, saves, _ := loggedVillage(t)
 	aGuest(w, "john")

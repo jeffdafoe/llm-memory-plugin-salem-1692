@@ -71,6 +71,9 @@ func (w *World) holdRow(row DurableActionLogRow) bool {
 // anybody who is deleted (ON DELETE CASCADE).
 func (w *World) releaseRows(saved map[ActorID]struct{}) {
 	h := &w.heldRows
+	if h.saved == nil {
+		return // no database, and nothing waits
+	}
 	h.saved = saved
 	var wait []DurableActionLogRow
 	for _, row := range h.rows {

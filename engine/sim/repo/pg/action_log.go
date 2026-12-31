@@ -124,8 +124,9 @@ func (r *ActionLogRepo) Append(_ context.Context, row sim.DurableActionLogRow) e
 }
 
 // Written waits until the writer is done with every row that was appended before the call, so
-// that a reader of the table finds them (LLM-1697). A row that the database refused counts as
-// done. It needs a running Run, and ends with ctx. Never call it on the world goroutine.
+// that a reader of the table does not come too early (LLM-1697). It does not say that they are
+// all there: a row that the database refused, or that Append dropped, stays lost as always. It
+// needs a running Run, and ends with ctx. Never call it on the world goroutine.
 func (r *ActionLogRepo) Written(ctx context.Context) error {
 	mark := actionLogItem{written: make(chan struct{})}
 	select {
