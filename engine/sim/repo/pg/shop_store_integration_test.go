@@ -55,7 +55,7 @@ func TestShopStore_Integration(t *testing.T) {
 	do, stop = start()
 	do(func(w *sim.World) {
 		a, shelf := w.Actors[john], w.VillageObjects[tavern].Store
-		if shelf == nil || shelf.Owner != john || shelf.Goods["stew"].Qty != 27 || shelf.Goods["skillet"].Qty != 2 || shelf.Goods["skillet"].ToolLeft != 7 {
+		if shelf == nil || shelf.Owner != john || shelf.Goods.Count("stew") != 27 || shelf.Goods.Count("skillet") != 2 || shelf.Goods.Row("skillet").ToolLeft != 7 {
 			t.Errorf("after the start the shelf is %+v", shelf)
 		}
 		if a.Goods.Count("stew") != 0 || a.Goods.Count("whalebone_charm") != 1 {

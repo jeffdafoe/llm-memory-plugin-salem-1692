@@ -196,8 +196,9 @@ func packUp(a *Actor, coins int, take map[ItemKind]int, now time.Time) *AwayReco
 	r := &AwayRecord{Status: AwayTraveling, Since: now, Coins: coins}
 	a.Coins -= coins
 	for kind, qty := range take {
-		bought := a.BoughtFrom[kind] // before takeStock, which forgets it with the last one
-		r.Pack = append(r.Pack, AwayGoods{Kind: kind, Qty: qty, Worn: a.takeStock(kind, qty), Bought: bought})
+		if lot, ok := a.Goods.Take(kind, qty); ok {
+			r.Pack = append(r.Pack, lot)
+		}
 	}
 	// The order of a Go map is random. By kind, as the database gives them back.
 	slices.SortFunc(r.Pack, func(x, y AwayGoods) int { return cmp.Compare(x.Kind, y.Kind) })
@@ -255,7 +256,7 @@ func (w *World) putBackHome(a *Actor, coins int, pack []AwayGoods, villageID str
 	delete(w.AwayActors, a.ID)
 	a.Coins += coins
 	for _, g := range pack {
-		a.putBack(g.Kind, g.Qty, g.Worn, g.Bought)
+		a.Goods.PutBack(g)
 	}
 	a.Away = nil
 
@@ -328,7 +329,7 @@ func (w *World) awayPerson(a *Actor) AwayPerson {
 		}
 	}
 	if r.Status == AwayHeld {
-		own = &Purse{Coins: a.Coins, Goods: cloneInventory(a)}
+		own = &Purse{Coins: a.Coins, Goods: a.Goods.Counts()}
 	}
 	return AwayPerson{
 		Took: took, Own: own, BackBy: backBy,

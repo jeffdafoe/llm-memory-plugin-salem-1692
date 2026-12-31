@@ -41,7 +41,7 @@ func carriedBy(a *Actor) (coins int, pack []AwayGoods) {
 		return a.Away.Coins, a.Away.Pack
 	}
 	a = CloneActor(a) // packUp takes it out of his pack
-	r := packUp(a, a.Coins, cloneInventory(a), time.Time{})
+	r := packUp(a, a.Coins, a.Goods.Counts(), time.Time{})
 	return r.Coins, r.Pack
 }
 
@@ -62,16 +62,6 @@ func goodsInWords(goods []ActorInventoryRow) (words []string) {
 func (w *World) staysAtHome(kind ItemKind) bool {
 	def := w.ItemKinds[kind]
 	return kind == DuckPendantKind || def != nil && slices.Contains(def.Capabilities, CapabilityShelter)
-}
-
-func cloneInventory(a *Actor) map[ItemKind]int {
-	out := make(map[ItemKind]int, len(a.Inventory))
-	for kind, qty := range a.Inventory {
-		if qty > 0 {
-			out[kind] = qty
-		}
-	}
-	return out
 }
 
 // goodsForTheRoad writes a pack for another village. names has the names that were looked up

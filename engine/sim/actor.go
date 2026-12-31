@@ -2422,7 +2422,7 @@ type ActorSnapshot struct {
 
 	// Shelved is what lies on the shelf of his shop while he is out (store.go, LLM-1656).
 	// It is not in Goods. Owned adds the two.
-	Shelved map[ItemKind]int
+	Shelved Goods
 
 	// AtOwnShop is true while he is at the business that is his: then nothing limits what he
 	// can take in (LLM-1658).

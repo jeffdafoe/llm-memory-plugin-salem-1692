@@ -54,7 +54,7 @@ func parseStockTag(tag, state string) (stockLevel, bool) {
 // stockState is the state asset shows for what the owner holds, or "" when it is no
 // such asset. An object without an owner shows what an owner with nothing would. An asset
 // names either amounts or tiers, not both. tierOf judges an amount by the owner's limit.
-func stockState(asset *Asset, held map[ItemKind]int, tierOf func(ItemKind, int) StockTier) string {
+func stockState(asset *Asset, held Goods, tierOf func(ItemKind, int) StockTier) string {
 	best := stockLevel{least: -1}
 	for i := range asset.States {
 		for _, tag := range asset.States[i].Tags {
@@ -62,7 +62,7 @@ func stockState(asset *Asset, held map[ItemKind]int, tierOf func(ItemKind, int) 
 			if !ok {
 				continue
 			}
-			reached := held[level.item]
+			reached := held.Count(level.item)
 			if level.byTier {
 				reached = int(tierOf(level.item, reached))
 			}
@@ -106,13 +106,13 @@ func refreshObjectStockState(w *World, obj *VillageObject) {
 	if asset == nil {
 		return
 	}
-	var held map[ItemKind]int
+	var held Goods
 	owner := w.Actors[obj.OwnerActorID]
 	if owner != nil {
 		held = Owned(w, owner)
 	}
 	if obj.HasTag(TagTownWood) {
-		held = map[ItemKind]int{FirewoodItemKind: w.Environment.TownWood} // the town's own (LLM-1580)
+		held = GoodsOf(map[ItemKind]int{FirewoodItemKind: w.Environment.TownWood}) // the town's own (LLM-1580)
 	}
 	if state := stockState(asset, held, func(item ItemKind, n int) StockTier { return ownStockTier(w, owner, item, n) }); state != "" && state != obj.CurrentState {
 		setVillageObjectStateInline(w, obj, state)
@@ -132,7 +132,7 @@ func KegsKept(snap *Snapshot, structureID StructureID) int {
 	kegs := 0
 	for _, a := range snap.Actors {
 		if a != nil && a.Kind != KindPC && a.WorkStructureID == structureID {
-			kegs += max(a.Owned()[CiderKeg], 0)
+			kegs += max(a.Owned().Count(CiderKeg), 0)
 		}
 	}
 	return kegs

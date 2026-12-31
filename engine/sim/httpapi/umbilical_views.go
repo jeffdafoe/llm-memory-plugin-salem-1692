@@ -288,8 +288,8 @@ func (s *Server) handleUmbilicalAgent(w http.ResponseWriter, r *http.Request) {
 				dto.Inventory[string(k)] = v
 			}
 		}
-		for k, v := range sim.Owned(world, a) {
-			if n := v - a.Inventory[k]; n > 0 {
+		for k, v := range sim.Owned(world, a).Kinds() {
+			if n := v - a.Goods.Count(k); n > 0 {
 				if dto.Shelved == nil {
 					dto.Shelved = map[string]int{}
 				}

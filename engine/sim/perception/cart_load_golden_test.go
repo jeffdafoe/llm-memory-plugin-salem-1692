@@ -145,7 +145,7 @@ func TestHandsFullOnlyWhenShort(t *testing.T) {
 		s.VillageObjects["inn"] = &sim.VillageObject{ID: "inn", DisplayName: "Inn", OwnerActorID: "hannah", Tags: []string{sim.TagStore}}
 		h := s.Actors["hannah"]
 		h.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "firewood", Source: sim.RestockSourceBuy, Max: 30}}}
-		h.Shelved = map[sim.ItemKind]int{"firewood": tc.shelf}
+		h.Shelved = sim.GoodsOf(map[sim.ItemKind]int{"firewood": tc.shelf})
 		h.Goods = sim.GoodsOf(map[sim.ItemKind]int{"firewood": tc.pack})
 		page := renderScenario(perceptionScenario{name: "hands", build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return s, "hannah", nil }})
 		if got := strings.Contains(page, "You carry all the "); got != tc.want {

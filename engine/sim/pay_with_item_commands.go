@@ -4241,11 +4241,11 @@ func commitPayTransfer(
 		Charge:    charge - entry.CartFee,
 	}, at)
 	for kind, qty := range totals {
-		worn := buyer.takeStock(kind, qty)
+		lot, _ := buyer.Goods.Take(kind, qty)
 		// The seller gets the payment when this function returns, after the bought
 		// goods have left his pack. Otherwise a worn coat paid toward a coat would be
 		// the first one he hands back (LLM-1192).
-		defer seller.putStock(kind, qty, worn)
+		defer seller.Goods.Put(lot)
 		recordVisitorProvenance(buyer, seller, kind, qty)
 		creditSellErrand(buyer, seller, kind, qty)
 	}
@@ -4374,20 +4374,21 @@ func commitPayTransfer(
 			// nights_stay is the sole service kind today and is excluded from
 			// this branch by the lodging guard above (LLM-391), so this handles
 			// a hypothetical future non-lodging service kind.
-			var worn []int
+			lot := Lot{Kind: entry.ItemKind}
 			if !itemHasCapability(w, entry.ItemKind, "service") {
-				if seller.Inventory[entry.ItemKind] < entry.Qty {
+				var ok bool
+				if lot, ok = seller.Goods.Take(entry.ItemKind, entry.Qty); !ok {
 					// Defensive — gate 10 ensured `seller.Inventory[kind]
 					// >= Qty * effectiveConsumers`. If a subscriber fired
 					// mid-loop somehow drained inventory, abort transfer.
 					return payTransferOutcome{}, fmt.Errorf("commitPayTransfer: seller %q inventory drained mid-commit", seller.ID)
 				}
-				worn = seller.takeStock(entry.ItemKind, entry.Qty)
 			}
 			if kept > 0 {
 				// Preflighted above against totalKept; per-split adds can't
 				// overflow if the total didn't.
-				buyer.putBought(entry.ItemKind, kept, worn, seller.DisplayName, at)
+				lot.Qty = kept
+				buyer.Goods.PutBought(lot, seller.DisplayName, at)
 			}
 			recordConsumeNowProvenance(seller, buyer, consumer, entry.ItemKind, eat, kept)
 			applied := applyConsumeSatisfactions(consumer, def, eat)
@@ -4646,12 +4647,13 @@ func deliverBundleLines(w *World, buyer, seller *Actor, entry *PayLedgerEntry, c
 			}
 			out.keptToInventory += totalKept
 			for _, sp := range splits {
-				if seller.Inventory[ln.ItemKind] < ln.Qty {
+				lot, ok := seller.Goods.Take(ln.ItemKind, ln.Qty)
+				if !ok {
 					return payTransferOutcome{}, fmt.Errorf("deliverBundleLines: seller %q %s drained mid-commit", seller.ID, ln.ItemKind)
 				}
-				worn := seller.takeStock(ln.ItemKind, ln.Qty)
 				if sp.kept > 0 {
-					buyer.putBought(ln.ItemKind, sp.kept, worn, seller.DisplayName, at)
+					lot.Qty = sp.kept
+					buyer.Goods.PutBought(lot, seller.DisplayName, at)
 				}
 				recordConsumeNowProvenance(seller, buyer, sp.consumer, ln.ItemKind, sp.eat, sp.kept)
 				applied := applyConsumeSatisfactions(sp.consumer, def, sp.eat)
@@ -4711,7 +4713,7 @@ func deliverBundleLines(w *World, buyer, seller *Actor, entry *PayLedgerEntry, c
 			if !ok {
 				return payTransferOutcome{}, fmt.Errorf("deliverBundleLines: consumer %q vanished mid-commit", cid)
 			}
-			if err := transferUnits(seller, consumer, ln.ItemKind, ln.Qty, (*Actor).takeStock, purchaseTime(consumer, buyer.ID, at)); err != nil {
+			if err := transferUnits(seller, consumer, ln.ItemKind, ln.Qty, (*Goods).Take, purchaseTime(consumer, buyer.ID, at)); err != nil {
 				return payTransferOutcome{}, fmt.Errorf("deliverBundleLines: transfer %s to %q: %w", ln.ItemKind, cid, err)
 			}
 		}

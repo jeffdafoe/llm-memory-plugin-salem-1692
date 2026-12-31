@@ -246,7 +246,8 @@ func PayWage(employerID ActorID, laborID LaborID, coins int, goods []PayItemInpu
 			employer.Coins -= coins
 			worker.Coins += coins
 			for _, it := range items {
-				worker.putStock(it.Kind, it.Qty, employer.takeStock(it.Kind, it.Qty))
+				lot, _ := employer.Goods.Take(it.Kind, it.Qty)
+				worker.Goods.Put(lot)
 			}
 			d.take(coins, items)
 			left := ""

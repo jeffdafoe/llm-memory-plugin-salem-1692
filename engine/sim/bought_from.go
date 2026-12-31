@@ -31,14 +31,6 @@ type Purchase struct {
 	At     time.Time
 }
 
-func (a *Actor) putBought(kind ItemKind, qty int, worn []int, seller string, at time.Time) {
-	a.Goods.PutBought(Lot{Kind: kind, Qty: qty, Worn: worn}, seller, at)
-}
-
-func (a *Actor) putBack(kind ItemKind, qty int, worn []int, bought Purchase) {
-	a.Goods.PutBack(Lot{Kind: kind, Qty: qty, Worn: worn, Bought: bought})
-}
-
 // purchaseTime is at when receiver is the buyer, and the zero time when somebody else
 // bought the goods for him: to him they are a gift.
 func purchaseTime(receiver *Actor, buyer ActorID, at time.Time) time.Time {

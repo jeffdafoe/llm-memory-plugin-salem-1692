@@ -49,25 +49,6 @@ var (
 	ErrOwnProduceStock = errors.New("item is your wholesale stock, not food for you")
 )
 
-// The functions below are the old names of what goods.go does, for the callers that are not
-// moved yet (LLM-1681). Each caller has checked the quantity.
-
-func (a *Actor) removeStock(kind ItemKind) { a.Goods.forget(kind) }
-
-func (a *Actor) takeStock(kind ItemKind, qty int) []int {
-	lot, _ := a.Goods.Take(kind, qty)
-	return lot.Worn
-}
-
-func (a *Actor) takeNewStock(kind ItemKind, qty int) []int {
-	a.Goods.TakeNew(kind, qty)
-	return nil
-}
-
-func (a *Actor) putStock(kind ItemKind, qty int, worn []int) {
-	a.Goods.Put(Lot{Kind: kind, Qty: qty, Worn: worn})
-}
-
 // transferItem moves qty units of kind from `from` to `to`. Unexported —
 // called from inside Command Fns that already hold the world goroutine
 // (the upcoming PR S4 accept_pay commit path is the primary caller).
@@ -81,36 +62,27 @@ func (a *Actor) putStock(kind ItemKind, qty int, worn []int) {
 // machinery needed. Single-goroutine substrate = no observer can see a
 // partial state mid-call, so ordering is purely readability.
 //
-// Mutation behavior:
-//
-//   - Seller's Inventory[kind] decrements by qty. If the post-decrement
-//     value is 0, the entry is deleted (delete-on-zero invariant — keeps
-//     perception text clean of "ale: 0" entries, matches the v1 schema's
-//     CHECK (quantity > 0) constraint the pg-impl will enforce, and
-//     prevents every iteration-over-inventory site from needing a `> 0`
-//     filter).
-//   - Buyer's Inventory map lazy-inits if nil — Actor zero-value is
-//     usable, no per-constructor allocation required.
-//   - Buyer's Inventory[kind] += qty.
+// What moves, and what becomes of its wear and its seller, is in goods.go.
 //
 // Returns ErrInsufficientInventory on either "missing kind entirely" or
 // "have some but not enough." Other validation failures return
 // fmt.Errorf-wrapped descriptions.
 func transferItem(_ *World, from, to *Actor, kind ItemKind, qty int) error {
-	return transferUnits(from, to, kind, qty, (*Actor).takeStock, time.Time{})
+	return transferUnits(from, to, kind, qty, (*Goods).Take, time.Time{})
 }
 
-// transferUnits is transferItem with the choice of which units go (takeStock or
-// takeNewStock), and with boughtAt: when `to` bought the units of `from`, or the
+// transferUnits is transferItem with the choice of which units go (Take or
+// TakeNew), and with boughtAt: when `to` bought the units of `from`, or the
 // zero time when this is not his own purchase (LLM-1462).
-func transferUnits(from, to *Actor, kind ItemKind, qty int, take func(*Actor, ItemKind, int) []int, boughtAt time.Time) error {
+func transferUnits(from, to *Actor, kind ItemKind, qty int, take func(*Goods, ItemKind, int) (Lot, bool), boughtAt time.Time) error {
 	if qty <= 0 {
 		return fmt.Errorf("transferItem: qty must be positive (got %d)", qty)
 	}
-	if from.Goods.Count(kind) < qty {
+	lot, ok := take(&from.Goods, kind, qty)
+	if !ok {
 		return ErrInsufficientInventory
 	}
-	to.putBought(kind, qty, take(from, kind, qty), from.DisplayName, boughtAt)
+	to.Goods.PutBought(lot, from.DisplayName, boughtAt)
 	recordVisitorProvenance(from, to, kind, qty)
 	creditSellErrand(from, to, kind, qty)
 	return nil
