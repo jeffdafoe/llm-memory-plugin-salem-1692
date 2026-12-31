@@ -2243,7 +2243,10 @@ func renderSurroundings(b *strings.Builder, s SurroundingsView) {
 	if s.PlayingFiddle {
 		b.WriteString("You are playing your fiddle for the room.\n")
 	}
-	if s.Dancing {
+	switch {
+	case s.Dancing && s.DancingWith != "":
+		b.WriteString("You are dancing with " + sanitizeInline(s.DancingWith) + " to the fiddle.\n")
+	case s.Dancing:
 		b.WriteString("You are dancing to the fiddle.\n")
 	}
 

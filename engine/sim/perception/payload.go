@@ -2378,8 +2378,11 @@ type SurroundingsView struct {
 
 	// PlayingFiddle: the subject is the one playing (Snapshot.Music, LLM-1205).
 	PlayingFiddle bool
-	// Dancing: on the dance floor while the fiddle plays (LLM-1217).
+	// Dancing: the subject dances while the fiddle plays (LLM-1217).
 	Dancing bool
+	// DancingWith names the player they dance with (LLM-1355), as the company line
+	// would, or "" in a couple of villagers.
+	DancingWith string
 
 	// Month is the village month (Snapshot.LocalDateUTC), zero with no village
 	// date. weatherProse reads a storm in winter as snow (LLM-850).

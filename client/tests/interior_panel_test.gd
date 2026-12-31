@@ -116,6 +116,7 @@ const TESTS := [
     "_test_tavern_drink_at_the_bar",
     "_test_tavern_eating",
     "_test_tavern_dancing",
+    "_test_asked_to_dance",
     "_test_fiddler_on_the_way",
     "_test_seats_at_their_stations",
     "_test_keeper_path_as_the_engine_walks",
@@ -5626,14 +5627,29 @@ func _test_fiddler_on_the_way() -> void:
     _done()
 
 
-## LLM-1217: whoever stands on the dance floor dances while the fiddle plays there,
-## and stands at their place again when it stops.
+## Somebody the engine has dancing on `square`, on the west or the east side.
+func _dancer(id: String, square: Vector2i, chore: String) -> void:
+    var c: Node2D = _world.placed_npcs[id]
+    c.set_meta("room_square", [square.x, square.y])
+    c.set_meta("room_chore", chore)
+
+
+## LLM-1217, LLM-1355: a couple that the engine has dancing dances on any floor while
+## the fiddle plays there, and stands at its place again when it stops.
 func _test_tavern_dancing() -> void:
-    var place := -1
-    for i in _catalog().rooms[_sid]["stations"].size():
-        if str(_catalog().rooms[_sid]["stations"][i]["id"]) == "dance_1":
-            place = i
-    _tavern_with_guest(place, true, _salem())
+    _tavern_with_guest(0, true, _salem())
+    _person("partner", _salem(), _sid)
+    _dancer("guest", Vector2i(6, 7), "dance_west")
+    _dancer("partner", Vector2i(9, 7), "dance_east")
+    _world.music_at = _sid
+    # Opened again: nobody walks in.
+    _panel.close()
+    _panel.open(_sid)
+    _panel._dance()
+    _check("nobody beside them yet: they stand and wait", _anim(_panel._holder("guest")), &"east_idle")
+    _dancer("partner", Vector2i(7, 7), "dance_east")
+    _panel.close()
+    _panel.open(_sid)
     var guest: Node2D = _panel._holder("guest")
     var home: Vector2 = guest.position
     _world.music_at = ""
@@ -5642,6 +5658,7 @@ func _test_tavern_dancing() -> void:
     _world.music_at = _sid
     _panel._dance()
     _check("the fiddle plays: they step", str(_anim(guest)).ends_with("_walk"), true)
+    _check("the partner too", _panel._holder("partner").has_meta("dancing"), true)
     # A walk off the floor goes on from where they danced.
     var spr: AnimatedSprite2D = guest.get_child(0)
     var feet: float = guest.get_meta("dancing")
@@ -5656,6 +5673,14 @@ func _test_tavern_dancing() -> void:
     _world.music_at = ""
     _panel._dance()
     _check("it stops: they stand at their place", [_anim(guest), guest.position], [&"east_idle", home])
+    # On a dance place of the villagers and not dancing: they only stand there.
+    _world.music_at = _sid
+    _world.placed_npcs["guest"].remove_meta("room_chore")
+    _world.placed_npcs["guest"].set_meta("room_square", [0, 6])
+    _panel._signature = ""
+    _panel.refresh()
+    _panel._dance()
+    _check("a dance place alone makes nobody dance", _panel._holder("guest").has_meta("dancing"), false)
     # A couple starts a step either side of their middle, and each turns to face
     # the other.
     var left: Dictionary = Dance.step(0.0, true)
@@ -5663,6 +5688,84 @@ func _test_tavern_dancing() -> void:
     _check("a couple, facing each other", [left["at"], left["facing"], right["at"], right["facing"]],
         [Vector2(-Dance.HALF, 0), "east", Vector2(Dance.HALF, 0), "west"])
     _panel.close()
+    _done()
+
+
+## LLM-1355: the player is asked once, when they stand where the engine said, and a
+## newer tap, the end of the music and a closed window take the question back.
+func _test_asked_to_dance() -> void:
+    _tavern_with_guest(0, true, _salem())
+    var pc: String = _panel.pc_actor_id
+    var log := []
+    var asked := func(): log.append("ask")
+    var over := func(): log.append("over")
+    _panel.dance_offered.connect(asked)
+    _panel.dance_over.connect(over)
+    _panel.pc_actor_id = "guest"
+    _world.placed_npcs["guest"].set_meta("room_square", [6, 7])
+    _world.music_at = _sid
+    _panel._signature = ""
+    _panel.refresh()
+    _panel._dance()
+    _panel._floor_asked = Vector2i(8, 7)
+    _panel.ask_dance_at(Vector2i(8, 7))
+    _panel._ask_to_dance(0.1)
+    _check("not there yet: not asked", log, [])
+    _panel._ask_to_dance(100.0)
+    _check("the walk never came: given up", [log, _panel._dance_ask], [[], {}])
+    _panel._floor_asked = Vector2i(6, 7)
+    _panel.ask_dance_at(Vector2i(6, 7))
+    _panel._ask_to_dance(0.1)
+    _panel._ask_to_dance(0.1)
+    _check("there: asked once", log, ["ask"])
+    _panel.ask_dance_at(Vector2i(6, 7))
+    _panel._tap(Vector2(-500, -500))
+    _panel._ask_to_dance(0.1)
+    _panel.ask_dance_at(Vector2i(6, 7))
+    _panel._ask_to_dance(0.1)
+    _check("a newer tap: not asked, nor by the late answer to the older walk", log, ["ask"])
+    _panel._floor_asked = Vector2i(6, 7)
+    _panel.ask_dance_at(Vector2i(6, 7))
+    _world.music_at = ""
+    _panel._ask_to_dance(0.1)
+    _world.music_at = _sid
+    _panel._ask_to_dance(0.1)
+    _check("the music stopped on the way: not asked", log, ["ask"])
+    _world.music_at = ""
+    _panel._dance()
+    _panel._dance()
+    _check("the music stops: over, once", log, ["ask", "over"])
+    _panel.close()
+    _check("the window closes: over", log, ["ask", "over", "over"])
+    _world.music_at = _sid
+    _panel.open(_sid)
+    _panel.ask_dance_at(Vector2i(6, 7))
+    _check("opened again: the answer from before asks nothing", _panel._dance_ask, {})
+    _panel._floor_asked = Vector2i(6, 7)
+    _panel.dance_offered.disconnect(asked)
+    _panel.dance_over.disconnect(over)
+    _panel.pc_actor_id = pc
+    # main.gd passes on what the engine answered to the walk, but not for a while
+    # after a no.
+    var main: Node2D = load("res://scripts/main.gd").new()
+    main.world = _world
+    main.interior_panel_layer = _panel
+    main._on_walked_inside({"square": [6, 7], "path": []})
+    _check("the engine does not say so: no question", _panel._dance_ask, {})
+    main._dance_quiet_until = Time.get_ticks_msec() + 60000
+    main._on_walked_inside({"square": [6, 7], "may_dance": true})
+    _check("after a no: no question", _panel._dance_ask, {})
+    main._dance_quiet_until = 0
+    main._on_walked_inside({"square": [6, 7], "may_dance": true})
+    _check("the engine says so", _panel._dance_ask.get("square"), Vector2i(6, 7))
+    main._on_walked_inside(null)
+    main.free()
+    _panel._dance_ask = {}
+    # A tap on floor that somebody stands on is for the nearest free floor.
+    var room: Dictionary = _panel.room
+    _check("open floor", InteriorRooms.square_at(room, Vector2(104, 122)), Vector2i(6, 7))
+    var beside: Vector2i = InteriorRooms.square_at(room, Vector2(104, 122), {Vector2i(6, 7): true})
+    _check("held: another square close by", [beside != Vector2i(6, 7), beside != Vector2i(-1, -1)], [true, true])
     _done()
 
 

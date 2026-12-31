@@ -531,6 +531,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/village/pc/move", s.playerAction(s.handlePCMove))
 	mux.HandleFunc("POST /api/village/pc/move_inside", s.playerAction(s.handlePCMoveInside)) // LLM-768
 	mux.HandleFunc("POST /api/village/pc/go_room", s.playerAction(s.handlePCGoRoom))         // LLM-801
+	mux.HandleFunc("POST /api/village/pc/dance", s.playerAction(s.handlePCDance))            // LLM-1355
 	mux.HandleFunc("POST /api/village/pc/knock", s.playerAction(s.handlePCKnock))            // LLM-785
 	mux.HandleFunc("POST /api/village/pc/leave-note", s.playerAction(s.handlePCLeaveNote))   // LLM-19
 	mux.HandleFunc("POST /api/village/pc/item/use", s.playerAction(s.handlePCItemUse))       // LLM-800
