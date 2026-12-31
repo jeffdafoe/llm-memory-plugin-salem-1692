@@ -102,7 +102,7 @@ func TestQuoteForPeople_StockMustCoverAll(t *testing.T) {
 	// One command, because a quote that its seller cannot cover is closed between
 	// commands.
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["pru"].Inventory["blueberries"] = 3
+		world.Actors["pru"].Goods.Set("blueberries", 3)
 		_, err := sim.PayWithItem("bea", "", "blueberries", 2, 8, false, nil, nil, 7, 0, "", at).Fn(world)
 		if err == nil || !strings.Contains(err.Error(), "need 4") {
 			t.Errorf("err = %v, want a refusal that needs 4", err)

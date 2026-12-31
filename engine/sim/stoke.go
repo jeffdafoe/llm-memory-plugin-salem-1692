@@ -70,18 +70,15 @@ func StartStoke(actorID ActorID) Command {
 				if wood = townFireBundlesNow(w, actor, hearth, now); wood <= 0 {
 					return nil, errors.New("the town's woodpile by the door is bare. The fire must wait until wood is brought.")
 				}
-			} else if actor.Inventory[FirewoodItemKind] < wood {
+			} else if actor.Goods.Count(FirewoodItemKind) < wood {
 				return nil, fmt.Errorf(
 					"feeding the fire takes %d firewood but you have %d — you'll need more first.",
-					wood, actor.Inventory[FirewoodItemKind],
+					wood, actor.Goods.Count(FirewoodItemKind),
 				)
 			}
 			// Consume the firewood up front (delete-on-zero inventory invariant).
 			if tie != HearthTown {
-				actor.Inventory[FirewoodItemKind] -= wood
-				if actor.Inventory[FirewoodItemKind] == 0 {
-					actor.removeStock(FirewoodItemKind)
-				}
+				actor.Goods.Spend(FirewoodItemKind, wood)
 			}
 			duration := time.Duration(w.Settings.StokeDurationSeconds) * time.Second
 			if duration <= 0 {

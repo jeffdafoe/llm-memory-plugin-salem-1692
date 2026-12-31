@@ -62,8 +62,8 @@ func TestIntegration_OrderLapsedWhileDown_WritesDurableRowsAtBoot(t *testing.T) 
 	w := checkpointableWorld(repo)
 	acceptedAt := time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Microsecond)
 	w.Actors = map[sim.ActorID]*sim.Actor{
-		buyerID:  {ID: buyerID, DisplayName: "Alice Porter", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 10, Inventory: map[sim.ItemKind]int{}},
-		sellerID: {ID: sellerID, DisplayName: "John Smith", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 20, Inventory: map[sim.ItemKind]int{}},
+		buyerID:  {ID: buyerID, DisplayName: "Alice Porter", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 10},
+		sellerID: {ID: sellerID, DisplayName: "John Smith", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 20},
 	}
 	w.Orders = map[sim.OrderID]*sim.Order{
 		orderID: {

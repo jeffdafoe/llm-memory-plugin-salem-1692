@@ -49,7 +49,7 @@ func buildFailedAcceptWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 		"bob": {
 			ID: "bob", DisplayName: "Bob", Kind: sim.KindNPCStateful,
 			State: sim.StateIdle, InsideStructureID: "inn", WorkStructureID: "inn",
-			Inventory:     map[sim.ItemKind]int{"bread": 2},
+			Goods:         sim.GoodsOf(map[sim.ItemKind]int{"bread": 2}),
 			Acquaintances: map[string]sim.Acquaintance{"Alice": {}},
 			RecentActions: sim.NewRingBuffer[sim.Action](4),
 		},
@@ -120,7 +120,7 @@ func TestHarness_FailedAcceptThenDecline_RealHandlers(t *testing.T) {
 	// place the answered-offers set (WithResolvedPayOffers) reaches the prompt.
 	eatFn := func(in HandlerInput) (sim.Command, error) {
 		return sim.Command{Fn: func(world *sim.World) (any, error) {
-			world.Actors[in.ActorID].Inventory["bread"]--
+			world.Actors[in.ActorID].Goods.Spend("bread", 1)
 			return sim.ConsumeResult{Kind: "bread", Requested: 1, Consumed: 1}, nil
 		}}, nil
 	}

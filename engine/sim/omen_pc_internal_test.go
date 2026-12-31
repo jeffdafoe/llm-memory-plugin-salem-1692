@@ -145,7 +145,7 @@ func TestStoryHorseshoeBoughtAndHung(t *testing.T) {
 	if !w.StoryProgress[pc.ID]["signs-3"].Open() {
 		t.Fatal("signs-3 finished without a horseshoe")
 	}
-	pc.Inventory = map[ItemKind]int{HorseshoeKind: 1}
+	pc.Goods = GoodsOf(map[ItemKind]int{HorseshoeKind: 1})
 	w.emit(&PayWithItemResolved{BuyerID: pc.ID, SellerID: "npc", ItemKind: HorseshoeKind, TerminalState: PayTerminalStateDeclined, At: at})
 	if !w.StoryProgress[pc.ID]["signs-3"].Open() {
 		t.Fatal("a declined sale finished signs-3")
@@ -257,7 +257,7 @@ func TestRollDailyPCOmens(t *testing.T) {
 				"a-open":   {ID: "a-open", Kind: KindPC, LoginUsername: "a"},
 				"b-warded": {ID: "b-warded", Kind: KindPC, LoginUsername: "b", HomeStructureID: "tent-b"},
 				"c-new":    {ID: "c-new", Kind: KindPC, LoginUsername: "c"},
-				"d-camp":   {ID: "d-camp", Kind: KindPC, LoginUsername: "d", Inventory: map[ItemKind]int{HornLanternKind: 1}},
+				"d-camp":   {ID: "d-camp", Kind: KindPC, LoginUsername: "d", Goods: GoodsOf(map[ItemKind]int{HornLanternKind: 1})},
 			},
 			VillageObjects: map[VillageObjectID]*VillageObject{
 				"tent-b": {ID: "tent-b", AssetID: TentAssetID, OwnerActorID: "b-warded", CurrentState: TentStateClosed, Tags: []string{TagWardHorseshoe}},

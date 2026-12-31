@@ -67,8 +67,7 @@ func newAwayVillage(t *testing.T) *awayVillage {
 		awayJohn: {ID: awayJohn, DisplayName: "John Ellis", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle,
 			HomeStructureID: awayHouse, WorkStructureID: awayStore, Coins: 60,
 			Needs:         map[sim.NeedKey]int{"hunger": 5, "thirst": 3, "tiredness": 7, "cold": 0},
-			Inventory:     map[sim.ItemKind]int{"flour": 20, "hammer": 1},
-			BoughtFrom:    map[sim.ItemKind]sim.Purchase{"flour": {Seller: "Joseph Scott", At: last}},
+			Goods:         sim.GoodsOf(map[sim.ItemKind]int{"flour": 20, "hammer": 1}).WithBought(map[sim.ItemKind]sim.Purchase{"flour": {Seller: "Joseph Scott", At: last}}),
 			Attributes:    map[string][]byte{"businessowner": []byte(`{"flavor": "shop", "restock": [{"item": "flour", "source": "buy", "max": 30}]}`)},
 			Narrative:     &sim.NarrativeState{SeedText: "a careful man", AboutMe: "I keep the store.", CreatedAt: last, UpdatedAt: last},
 			Acquaintances: map[string]sim.Acquaintance{"Hannah Boggs": {FirstInteractedAt: last}},
@@ -76,9 +75,9 @@ func newAwayVillage(t *testing.T) *awayVillage {
 				SalientFacts: []sim.SalientFact{{At: last, Kind: "paid", Text: "Hannah paid 4 coins"}}}},
 		},
 		awayHannah: {ID: awayHannah, DisplayName: "Hannah Boggs", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 50,
-			HomeStructureID: awayHouse, Inventory: map[sim.ItemKind]int{},
-			Relationships: map[sim.ActorID]*sim.Relationship{awayJohn: {SummaryText: "An honest shopkeeper.", CreatedAt: last, UpdatedAt: last}}},
-		awayWendy: {ID: awayWendy, DisplayName: "Wendy", Kind: sim.KindPC, LoginUsername: "wendy", State: sim.StateIdle, Coins: 9, Inventory: map[sim.ItemKind]int{}},
+			HomeStructureID: awayHouse,
+			Relationships:   map[sim.ActorID]*sim.Relationship{awayJohn: {SummaryText: "An honest shopkeeper.", CreatedAt: last, UpdatedAt: last}}},
+		awayWendy: {ID: awayWendy, DisplayName: "Wendy", Kind: sim.KindPC, LoginUsername: "wendy", State: sim.StateIdle, Coins: 9},
 	}
 	v.w = w
 	v.save("the seed")
@@ -162,8 +161,7 @@ func TestIntegration_Away_IsInEverySave(t *testing.T) {
 		for what, pair := range map[string][2]any{
 			"away record":   {got.Away, want.Away},
 			"coins":         {got.Coins, want.Coins},
-			"stock":         {got.Inventory, want.Inventory},
-			"bought from":   {got.BoughtFrom, want.BoughtFrom},
+			"goods":         {got.Goods.Rows(), want.Goods.Rows()},
 			"needs":         {got.Needs, want.Needs},
 			"relationships": {got.Relationships, want.Relationships},
 			"acquaintances": {got.Acquaintances, want.Acquaintances},
@@ -506,7 +504,7 @@ func TestIntegration_Away_DownMigration(t *testing.T) {
 	run("LLM-1542-away_up.sql")
 	v.start()
 	john = v.w.Actors[awayJohn]
-	if john == nil || john.Coins != 75 || len(john.Inventory) != 4 {
+	if john == nil || john.Coins != 75 || john.Goods.Len() != 4 {
 		t.Errorf("after the down: %+v, want him here with 75 coins and four kinds of goods", john)
 	}
 	if v.w.Actors[awayWendy] != nil {

@@ -56,7 +56,7 @@ func keeperWithPotOn(bowls int) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 				BusinessownerState: &sim.BusinessownerState{},
 				Needs:              map[sim.NeedKey]int{},
 				Acquaintances:      map[string]sim.Acquaintance{"Jefferey": {}},
-				Inventory:          inventory,
+				Goods:              sim.GoodsOf(inventory),
 				ProductionItem:     "stew", ProductionBatchQty: 6, ProductionRemainingSeconds: 72 * 60,
 				RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 					{Item: "stew", Source: sim.RestockSourceProduce, Max: 30},
@@ -116,7 +116,7 @@ func TestBatchReadyStock_Rows(t *testing.T) {
 		{name: "all are paid for", bowls: 2, setup: func(s *sim.Snapshot, _ *sim.ActorSnapshot) { owe(s, 2) }},
 		{name: "one is kept for his own use", bowls: 3, setup: func(s *sim.Snapshot, _ *sim.ActorSnapshot) { wears(s) }, ready: "2 bowls of stew"},
 		{name: "the only one is kept for his own use", bowls: 1, setup: func(s *sim.Snapshot, _ *sim.ActorSnapshot) { wears(s) }},
-		{name: "stock of another good only", bowls: 0, setup: func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Inventory["ale"] = 5 }},
+		{name: "stock of another good only", bowls: 0, setup: func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Goods.Set("ale", 5) }},
 		{name: "away from his business", bowls: 24, setup: func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.InsideStructureID = "elsewhere" }},
 		{name: "not a business owner", bowls: 24, setup: func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.BusinessownerState = nil }},
 		// "## Custom at hand" lets him sell at his own business after hours too.
@@ -201,7 +201,7 @@ func TestGoldensBatchLineNamesReadyStock(t *testing.T) {
 			if a := snap.Actors[id]; a != nil && a.ProductionItem != "" && a.BusinessownerState != nil &&
 				a.WorkStructureID != "" && a.InsideStructureID == a.WorkStructureID {
 				claims := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, id, a))
-				spare = sim.SpareQty(a.Inventory, claims, a.ProductionItem)
+				spare = sim.SpareQty(a.Goods.Counts(), claims, a.ProductionItem)
 			}
 			out := renderScenario(sc)
 			if spare == 0 {

@@ -31,7 +31,7 @@ func TestStateClaims_RemovedGatesStayRemoved(t *testing.T) {
 	// catalog, which would let this pin pass vacuously.
 	w := &World{ItemKinds: gateCatalog(), Actors: map[ActorID]*Actor{}}
 	now := time.Now().UTC()
-	a := &Actor{ID: "hannah", Kind: KindNPCShared, Inventory: map[ItemKind]int{"stew": 5}}
+	a := &Actor{ID: "hannah", Kind: KindNPCShared, Goods: GoodsOf(map[ItemKind]int{"stew": 5})}
 
 	cases := []struct {
 		text string
@@ -182,8 +182,8 @@ func TestValidateStateClaims_Huddleless(t *testing.T) {
 // ZBBS-HOME-416) — the PC commits the same line untouched.
 func TestSpeak_PCExempt(t *testing.T) {
 	now := time.Now().UTC()
-	npc := &Actor{ID: "hannah", Kind: KindNPCShared, Inventory: map[ItemKind]int{}}
-	pc := &Actor{ID: "jeff", Kind: KindPC, Inventory: map[ItemKind]int{}}
+	npc := &Actor{ID: "hannah", Kind: KindNPCShared}
+	pc := &Actor{ID: "jeff", Kind: KindPC}
 	w := &World{Actors: map[ActorID]*Actor{"hannah": npc, "jeff": pc}, ItemKinds: gateCatalog()}
 
 	if _, err := Speak("hannah", "I have fresh bread", now).Fn(w); err == nil {

@@ -60,7 +60,7 @@ func fingerprintWorld() (*World, *Actor) {
 		Pos:               TilePos{X: 3, Y: -6},
 		State:             StateIdle,
 		Coins:             77,
-		Inventory:         map[ItemKind]int{"cheese": 9, "carrots": 1},
+		Goods:             GoodsOf(map[ItemKind]int{"cheese": 9, "carrots": 1}),
 		CurrentHuddleID:   "hud-1",
 		Needs:             map[NeedKey]int{"hunger": 5},
 	}
@@ -83,8 +83,8 @@ func TestActorSituationFingerprint_ChangesOnRealDevelopments(t *testing.T) {
 		mutate func(w *World, a *Actor)
 	}{
 		{"coins", func(_ *World, a *Actor) { a.Coins++ }},
-		{"inventory qty", func(_ *World, a *Actor) { a.Inventory["carrots"] = 5 }},
-		{"inventory new kind", func(_ *World, a *Actor) { a.Inventory["stew"] = 1 }},
+		{"inventory qty", func(_ *World, a *Actor) { a.Goods.Set("carrots", 5) }},
+		{"inventory new kind", func(_ *World, a *Actor) { a.Goods.Set("stew", 1) }},
 		{"position", func(_ *World, a *Actor) { a.Pos.X++ }},
 		{"structure", func(_ *World, a *Actor) { a.InsideStructureID = "inn" }},
 		{"state", func(_ *World, a *Actor) { a.State = StateLaboring }},

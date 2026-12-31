@@ -361,7 +361,7 @@ func PCWardrobe(loginUsername string) Command {
 			}
 			a := w.Actors[id]
 			for _, kind := range WardrobeGoods() {
-				if a.Inventory[kind] > 0 {
+				if a.Goods.Count(kind) > 0 {
 					wardrobe.Held = append(wardrobe.Held, kind)
 				}
 			}
@@ -403,7 +403,7 @@ func wardrobeSellers(w *World, pcID ActorID) map[ItemKind][]FarmerWardrobeSeller
 			continue
 		}
 		for _, kind := range WardrobeGoods() {
-			held := peer.Inventory[kind]
+			held := peer.Goods.Count(kind)
 			if held > 0 || peer.RestockPolicy.Manages(kind) {
 				out[kind] = append(out[kind], FarmerWardrobeSeller{Name: peer.DisplayName, Held: held})
 			}

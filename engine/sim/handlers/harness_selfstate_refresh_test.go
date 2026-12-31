@@ -32,7 +32,7 @@ import (
 func seedAliceInventory(t *testing.T, w *sim.World, inv map[sim.ItemKind]int) {
 	t.Helper()
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		world.Actors["alice"].Inventory = inv
+		world.Actors["alice"].Goods = sim.GoodsOf(inv)
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("seed inventory: %v", err)
@@ -48,8 +48,8 @@ func TestHarness_SelfStateRefresh_ReflectsStockChangeNextRound(t *testing.T) {
 	eatFn := func(in HandlerInput) (sim.Command, error) {
 		return sim.Command{Fn: func(world *sim.World) (any, error) {
 			a := world.Actors[in.ActorID]
-			if a.Inventory["bread"] > 0 {
-				a.Inventory["bread"]--
+			if a.Goods.Count("bread") > 0 {
+				a.Goods.Spend("bread", 1)
 			}
 			return sim.ConsumeResult{Kind: "bread", Requested: 1, Consumed: 1}, nil
 		}}, nil

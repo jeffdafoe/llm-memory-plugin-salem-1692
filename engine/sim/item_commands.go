@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -50,97 +49,23 @@ var (
 	ErrOwnProduceStock = errors.New("item is your wholesale stock, not food for you")
 )
 
-// removeStock takes the last of kind out of the actor's pack, together with the
-// wear on the unit in use, so the next one of that kind starts fresh (LLM-1190).
-// Every removal of a pack entry goes through here
-// (TestPackEntriesLeaveThroughRemoveStock).
-func (a *Actor) removeStock(kind ItemKind) {
-	delete(a.Inventory, kind)
-	delete(a.ToolWear, kind)
-	delete(a.GarmentWear, kind)
-	delete(a.WornSpares, kind)
-	delete(a.BoughtFrom, kind)
-}
+// The functions below are the old names of what goods.go does, for the callers that are not
+// moved yet (LLM-1681). Each caller has checked the quantity.
 
-// takeStock takes qty of kind out of the pack, which must hold that many, and
-// returns the wear left on each worn one among them, for putStock. Worn spares
-// go first and the one in use goes last, so a worn item that is given away and
-// given back is the same item (LLM-1192).
+func (a *Actor) removeStock(kind ItemKind) { a.Goods.forget(kind) }
+
 func (a *Actor) takeStock(kind ItemKind, qty int) []int {
-	var worn []int
-	if spares := a.WornSpares[kind]; len(spares) > 0 {
-		stay := max(len(spares)-qty, 0)
-		worn = slices.Clone(spares[stay:])
-		a.WornSpares[kind] = spares[:stay]
-	}
-	a.Inventory[kind] -= qty
-	if a.Inventory[kind] <= 0 {
-		// A kind is a tool or a garment, so at most one of the two is set.
-		if left := a.ToolWear[kind] + a.GarmentWear[kind]; left > 0 {
-			worn = append(worn, left)
-		}
-		a.removeStock(kind)
-	}
-	return worn
+	lot, _ := a.Goods.Take(kind, qty)
+	return lot.Worn
 }
 
-// takeNewStock is takeStock for goods made to order, which always arrive new. The
-// fresh ones go first. If a worn one has to go too, its maker has made it as new:
-// the order counts any unit he holds, so refusing it here would leave him stuck.
 func (a *Actor) takeNewStock(kind ItemKind, qty int) []int {
-	fresh := a.Inventory[kind] - len(a.WornSpares[kind])
-	if a.ToolWear[kind]+a.GarmentWear[kind] > 0 {
-		fresh-- // the one in use
-	}
-	fresh = min(max(fresh, 0), qty)
-	a.Inventory[kind] -= fresh
-	a.takeStock(kind, qty-fresh)
+	a.Goods.TakeNew(kind, qty)
 	return nil
 }
 
-// putStock puts qty of kind into the pack. worn is what takeStock returned; the
-// rest of qty is fresh. A worn one arrives as a spare: the one in use stays in use.
-//
-// Every arrival in a pack goes through here (TestPackEntriesArriveThroughPutStock),
-// and it forgets who the good was bought of, because units are not told apart. Only
-// putBought sets that again (bought_from.go).
 func (a *Actor) putStock(kind ItemKind, qty int, worn []int) {
-	if a.Inventory == nil {
-		a.Inventory = make(map[ItemKind]int)
-	}
-	a.Inventory[kind] += qty
-	delete(a.BoughtFrom, kind)
-	if len(worn) > 0 {
-		if a.WornSpares == nil {
-			a.WornSpares = make(map[ItemKind][]int)
-		}
-		a.WornSpares[kind] = append(a.WornSpares[kind], worn...)
-	}
-}
-
-// cloneWornSpares copies the lists too: takeStock and putStock write into them.
-func cloneWornSpares(src map[ItemKind][]int) map[ItemKind][]int {
-	if src == nil {
-		return nil
-	}
-	cp := make(map[ItemKind][]int, len(src))
-	for kind, spares := range src {
-		cp[kind] = slices.Clone(spares)
-	}
-	return cp
-}
-
-// takeUpUnit puts the next unit of a garment or tool in use and returns the wear
-// left on it. held is how many units there are and full the wear of a fresh one.
-// A worn spare is taken up only when no fresh unit is left.
-func (a *Actor) takeUpUnit(kind ItemKind, held, full int) int {
-	spares := a.WornSpares[kind]
-	if len(spares) == 0 || len(spares) < held {
-		return full
-	}
-	last := len(spares) - 1
-	a.WornSpares[kind] = spares[:last]
-	return min(spares[last], full)
+	a.Goods.Put(Lot{Kind: kind, Qty: qty, Worn: worn})
 }
 
 // transferItem moves qty units of kind from `from` to `to`. Unexported —
@@ -182,7 +107,7 @@ func transferUnits(from, to *Actor, kind ItemKind, qty int, take func(*Actor, It
 	if qty <= 0 {
 		return fmt.Errorf("transferItem: qty must be positive (got %d)", qty)
 	}
-	if from.Inventory[kind] < qty {
+	if from.Goods.Count(kind) < qty {
 		return ErrInsufficientInventory
 	}
 	to.putBought(kind, qty, take(from, kind, qty), from.DisplayName, boughtAt)
@@ -506,7 +431,7 @@ func Consume(actorID ActorID, itemName string, qty int, at time.Time) Command {
 			//     eat an axe" wins over a quantity quibble, even on a consume-2.
 			//   - holds some food but short: "you only have N".
 			label := consumeItemLabel(def, kind)
-			have := actor.Inventory[kind]
+			have := actor.Goods.Count(kind)
 			if have == 0 {
 				// LLM-1315: the actor is mid-meal on this very item — bought to eat
 				// on the spot, so it never entered the pack. A consume here is the
@@ -552,10 +477,7 @@ func Consume(actorID ActorID, itemName string, qty int, at time.Time) Command {
 			// invariant transferItem enforces — keeps inventory iteration
 			// sites (perception, S3 scene_quote, future inventory-render)
 			// free of `> 0` guards.
-			actor.Inventory[kind] -= eat
-			if actor.Inventory[kind] == 0 {
-				actor.removeStock(kind)
-			}
+			actor.Goods.Spend(kind, eat)
 
 			// Apply immediate satisfactions. Qty stacks linearly — eating 3
 			// bowls of stew applies Immediate*3 to hunger (then clamps at 0).

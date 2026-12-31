@@ -126,21 +126,21 @@ func TestColdRatePerMinuteX100_WarmGarment(t *testing.T) {
 	now := time.Now().UTC()
 	w, a, hearth := coldTestWorld(WeatherStorm, PhaseDay)
 	w.ItemKinds = warmGarmentCatalog()
-	a.Inventory = map[ItemKind]int{"coat": 1}
+	a.Goods = GoodsOf(map[ItemKind]int{"coat": 1})
 
 	// Storm, outdoors, coated: capped at the garment rate, not the full outdoor rate.
 	if got := coldRatePerMinuteX100(w, a, now); got != DefaultColdWarmGarmentPerMinuteX100 {
 		t.Errorf("coated storm outdoors = %d, want %d (the coat is your roof)", got, DefaultColdWarmGarmentPerMinuteX100)
 	}
 	// Same spot, uncoated: full outdoor accrual — the coat is doing the work.
-	a.Inventory = nil
+	a.Goods = Goods{}
 	if got := coldRatePerMinuteX100(w, a, now); got != DefaultColdStormOutdoorsPerMinuteX100 {
 		t.Errorf("uncoated storm outdoors = %d, want %d", got, DefaultColdStormOutdoorsPerMinuteX100)
 	}
 
 	// Coated, outdoors, night: the garment rate takes the night multiplier like any
 	// accrual (25 * 150 / 100 = 37) — still far below the uncoated night rate.
-	a.Inventory = map[ItemKind]int{"coat": 1}
+	a.Goods = GoodsOf(map[ItemKind]int{"coat": 1})
 	w.Phase = PhaseNight
 	wantNight := DefaultColdWarmGarmentPerMinuteX100 * DefaultColdNightMultiplierX100 / 100
 	if got := coldRatePerMinuteX100(w, a, now); got != wantNight {
@@ -201,7 +201,7 @@ func TestAdjustCold_CoatKeepsWorkerOutside(t *testing.T) {
 	w.ItemKinds = warmGarmentCatalog()
 	coated := &Actor{
 		ID: "coated", Kind: KindNPCStateful, LLMAgent: "coated",
-		Needs: map[NeedKey]int{ColdNeedKey: 0}, Inventory: map[ItemKind]int{"coat": 1},
+		Needs: map[NeedKey]int{ColdNeedKey: 0}, Goods: GoodsOf(map[ItemKind]int{"coat": 1}),
 	}
 	w.Actors[coated.ID] = coated
 

@@ -28,10 +28,10 @@ func TestWaitingJobDoesNotHoldUpOneThatFits(t *testing.T) {
 	snap := wrightPromisedAtTheInn(30 * time.Minute)
 	lewis := snap.Actors["lewis"]
 	lewis.Pos, lewis.InsideStructureID, lewis.Coins = sim.TilePos{X: -40, Y: -76}, "workshop", 20
-	delete(lewis.Inventory, sim.WhetstoneKind)
+	lewis.Goods.Set(sim.WhetstoneKind, 0)
 	// Ezekiel makes whetstones and has some to sell, so the shortage alone would send him there.
 	ezekiel := snap.Actors["ezekiel"]
-	ezekiel.Inventory[sim.WhetstoneKind] = 5
+	ezekiel.Goods.Set(sim.WhetstoneKind, 5)
 	ezekiel.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{
 		{Item: sim.WhetstoneKind, Source: sim.RestockSourceProduce, Max: 5},
 	}}

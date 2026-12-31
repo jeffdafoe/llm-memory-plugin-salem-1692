@@ -53,7 +53,7 @@ func buildSceneQuoteReactorWorld(t *testing.T, specs ...sceneQuoteReactorActor) 
 			DisplayName:     s.displayName,
 			Kind:            s.kind,
 			State:           sim.StateIdle,
-			Inventory:       s.inventory,
+			Goods:           sim.GoodsOf(s.inventory),
 			CurrentHuddleID: s.huddleID,
 			RecentActions:   sim.NewRingBuffer[sim.Action](4),
 		}

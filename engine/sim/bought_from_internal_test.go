@@ -46,9 +46,9 @@ func TestBoughtFrom_RulesOfTheRecord(t *testing.T) {
 			for _, s := range c.steps {
 				s(a)
 			}
-			got, ok := a.BoughtFrom[salt]
+			got, ok := a.Goods.BoughtOf(salt)
 			if ok != (c.want != nil) || ok && got != *c.want {
-				t.Errorf("BoughtFrom = %v, want %v", a.BoughtFrom, c.want)
+				t.Errorf("BoughtFrom = %v, want %v", got, c.want)
 			}
 		})
 	}
@@ -60,13 +60,13 @@ func TestBoughtFrom_TwoSellersOfOneName(t *testing.T) {
 	at := time.Unix(1, 0)
 	buyer := &Actor{}
 	for _, id := range []ActorID{"vstr-1", "vstr-2"} {
-		seller := &Actor{ID: id, DisplayName: "Asa Larkin the salt-peddler", Inventory: map[ItemKind]int{"salt": 1}}
+		seller := &Actor{ID: id, DisplayName: "Asa Larkin the salt-peddler", Goods: GoodsOf(map[ItemKind]int{"salt": 1})}
 		if err := transferUnits(seller, buyer, "salt", 1, (*Actor).takeStock, at); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if want := (Purchase{Seller: "Asa Larkin the salt-peddler", At: at}); buyer.BoughtFrom["salt"] != want {
-		t.Errorf("BoughtFrom = %v, want %v", buyer.BoughtFrom, want)
+	if want := (Purchase{Seller: "Asa Larkin the salt-peddler", At: at}); buyer.Goods.Row("salt").Bought != want {
+		t.Errorf("BoughtFrom = %v, want %v", buyer.Goods.Rows(), want)
 	}
 }
 
@@ -76,7 +76,7 @@ func TestBoughtFrom_CopiesDoNotShare(t *testing.T) {
 	a.putBought("salt", 1, nil, "Prudence Ward", time.Unix(1, 0))
 	cp := CloneActor(a)
 	a.takeStock("salt", 1)
-	if len(cp.BoughtFrom) != 1 {
-		t.Errorf("the copy lost its record with the live pack: %v", cp.BoughtFrom)
+	if _, known := cp.Goods.BoughtOf("salt"); !known {
+		t.Errorf("the copy lost its record with the live pack: %v", cp.Goods.Rows())
 	}
 }

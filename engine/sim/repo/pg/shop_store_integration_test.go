@@ -36,8 +36,8 @@ func TestShopStore_Integration(t *testing.T) {
 		}
 		w.VillageObjects[tavern].Tags = append(w.VillageObjects[tavern].Tags, sim.TagStore)
 		a.InsideStructureID, a.Coins = sim.StructureID(tavern), 100
-		a.Inventory = map[sim.ItemKind]int{"stew": 27, "skillet": 2, "whalebone_charm": 1}
-		a.ToolWear = map[sim.ItemKind]int{"skillet": 7}
+		a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"stew": 27, "skillet": 2, "whalebone_charm": 1})
+		a.Goods = a.Goods.WithToolWear(map[sim.ItemKind]int{"skillet": 7})
 	})
 	if !found {
 		t.Fatal("the new village has no John Ellis with a Tavern")
@@ -58,8 +58,8 @@ func TestShopStore_Integration(t *testing.T) {
 		if shelf == nil || shelf.Owner != john || shelf.Goods["stew"].Qty != 27 || shelf.Goods["skillet"].Qty != 2 || shelf.Goods["skillet"].ToolLeft != 7 {
 			t.Errorf("after the start the shelf is %+v", shelf)
 		}
-		if a.Inventory["stew"] != 0 || a.Inventory["whalebone_charm"] != 1 {
-			t.Errorf("after the start he carries %v", a.Inventory)
+		if a.Goods.Count("stew") != 0 || a.Goods.Count("whalebone_charm") != 1 {
+			t.Errorf("after the start he carries %v", a.Goods.Counts())
 		}
 	})
 	stop()

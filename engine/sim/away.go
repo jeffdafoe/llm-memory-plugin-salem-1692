@@ -69,12 +69,7 @@ type Trip struct {
 }
 
 // AwayGoods is one kind of good in the pack of a person who is away.
-type AwayGoods struct {
-	Kind   ItemKind
-	Qty    int
-	Worn   []int    // the wear left on each worn one among them, as takeStock returns it
-	Bought Purchase // who it was bought of; zero when not known (bought_from.go)
-}
+type AwayGoods = Lot
 
 // Clone copies the record with its goods. nil stays nil.
 func (r *AwayRecord) Clone() *AwayRecord {

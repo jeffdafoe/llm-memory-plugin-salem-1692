@@ -13,7 +13,7 @@ import (
 func idleHandFixture(inv map[sim.ItemKind]int) (*sim.Snapshot, *sim.ActorSnapshot) {
 	smith := &sim.ActorSnapshot{
 		DisplayName: "Ezekiel Crane",
-		Inventory:   inv,
+		Goods:       sim.GoodsOf(inv),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "nail", Source: sim.RestockSourceProduce, Max: 20},
 			{Item: "shovel", Source: sim.RestockSourceProduce, Max: 4},

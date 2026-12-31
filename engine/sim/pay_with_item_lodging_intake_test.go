@@ -271,7 +271,7 @@ func TestPayWithItem_Lodging_SameDayBarter_Allowed(t *testing.T) {
 	// alice carries 2 skillets to barter (no coins).
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.ItemKinds["skillet"] = &sim.ItemKindDef{Name: "skillet", DisplayLabel: "skillet"}
-		world.Actors["alice"].Inventory = map[sim.ItemKind]int{"skillet": 2}
+		world.Actors["alice"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"skillet": 2})
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("seed skillets: %v", err)
@@ -290,8 +290,8 @@ func TestPayWithItem_Lodging_SameDayBarter_Allowed(t *testing.T) {
 	var aliceRooms, aliceSkillets, bobSkillets int
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		aliceRooms = len(world.Actors["alice"].RoomAccess)
-		aliceSkillets = world.Actors["alice"].Inventory["skillet"]
-		bobSkillets = world.Actors["bob"].Inventory["skillet"]
+		aliceSkillets = world.Actors["alice"].Goods.Count("skillet")
+		bobSkillets = world.Actors["bob"].Goods.Count("skillet")
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("read world: %v", err)
@@ -318,7 +318,7 @@ func TestPayWithItem_Lodging_AdvanceBarter_Rejected(t *testing.T) {
 	})
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.ItemKinds["skillet"] = &sim.ItemKindDef{Name: "skillet", DisplayLabel: "skillet"}
-		world.Actors["alice"].Inventory = map[sim.ItemKind]int{"skillet": 2}
+		world.Actors["alice"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"skillet": 2})
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("seed skillets: %v", err)

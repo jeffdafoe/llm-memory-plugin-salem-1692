@@ -100,9 +100,9 @@ func smithOutOfWaterOwesNailsNoSeller() (*sim.Snapshot, sim.ActorID, []sim.Warra
 // water, past the degrade threshold, and the distributor's water at 0.
 func dryVillageSmith() (*sim.Snapshot, sim.ActorID) {
 	smith := wornForgeSmith(0)
-	smith.Inventory["nail"] = 1
+	smith.Goods.Set("nail", 1)
 	snap, smithID := wornForgeSnapshot(smith, 91) // past the degrade threshold
-	snap.Actors["josiah"].Inventory["water"] = 0  // the village's water is out — no buy path
+	snap.Actors["josiah"].Goods.Set("water", 0)   // the village's water is out — no buy path
 	return snap, smithID
 }
 

@@ -127,11 +127,11 @@ func newNoticeVillage(t *testing.T) *noticeVillage {
 	wake := v.now.Add(8 * time.Hour)
 	w.Actors = map[sim.ActorID]*sim.Actor{
 		noticeSleeper: {ID: noticeSleeper, DisplayName: "Prudence Ward", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName,
-			State: sim.StateSleeping, SleepingUntil: &wake, Inventory: map[sim.ItemKind]int{}},
+			State: sim.StateSleeping, SleepingUntil: &wake},
 		noticeAwake: {ID: noticeAwake, DisplayName: "John Ellis", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName,
-			State: sim.StateIdle, Coins: 30, Inventory: map[sim.ItemKind]int{}},
+			State: sim.StateIdle, Coins: 30},
 		noticeTraveler: {ID: noticeTraveler, DisplayName: "Silas Thorne", Kind: sim.KindNPCShared, LLMAgent: sim.VisitorAgentName,
-			State: sim.StateIdle, Inventory: map[sim.ItemKind]int{},
+			State: sim.StateIdle,
 			VisitorState: &sim.VisitorState{Archetype: "peddler", Origin: "Boston", Disposition: "weary",
 				ExpiresAt: v.now.Add(24 * time.Hour), Phase: sim.VisitorPhasePresent}},
 	}

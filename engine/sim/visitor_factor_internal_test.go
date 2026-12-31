@@ -323,10 +323,10 @@ func TestTransferItemCreditsSellerShipment(t *testing.T) {
 	errand := &TradeErrand{Direction: TradeDirectionSell, Good: iron, Counterparty: store, ShipmentQty: 10}
 	factor := &Actor{
 		ID: "vstr-1", Kind: KindNPCShared,
-		Inventory:    map[ItemKind]int{iron: 10},
+		Goods:        GoodsOf(map[ItemKind]int{iron: 10}),
 		VisitorState: &VisitorState{Trade: errand},
 	}
-	keeper := &Actor{ID: "josiah", Kind: KindNPCStateful, WorkStructureID: store, Inventory: map[ItemKind]int{}}
+	keeper := &Actor{ID: "josiah", Kind: KindNPCStateful, WorkStructureID: store}
 
 	if err := transferItem(nil, factor, keeper, iron, 10); err != nil {
 		t.Fatalf("factor sells his bale: %v", err)
@@ -341,8 +341,8 @@ func TestTransferItemCreditsSellerShipment(t *testing.T) {
 	if errand.Delivered != 10 {
 		t.Errorf("Delivered = %d after buying stock back, want it unchanged at 10 — a purchase must not un-deliver a sale", errand.Delivered)
 	}
-	if factor.Inventory[iron] != 3 {
-		t.Fatalf("factor holds %d iron, want 3 (the test's whole point is that holdings are ambiguous here)", factor.Inventory[iron])
+	if factor.Goods.Count(iron) != 3 {
+		t.Fatalf("factor holds %d iron, want 3 (the test's whole point is that holdings are ambiguous here)", factor.Goods.Count(iron))
 	}
 	if !sellErrandDelivered(errand.Delivered, errand.ShipmentQty) {
 		t.Error("a factor who landed his whole shipment is not settled once he buys a few bars back")
@@ -357,12 +357,12 @@ func TestTransferItemIgnoresNonSellers(t *testing.T) {
 		iron  = ItemKind("iron")
 		store = StructureID("general_store")
 	)
-	keeper := &Actor{ID: "josiah", Kind: KindNPCStateful, WorkStructureID: store, Inventory: map[ItemKind]int{}}
+	keeper := &Actor{ID: "josiah", Kind: KindNPCStateful, WorkStructureID: store}
 
 	buyErrand := &TradeErrand{Direction: TradeDirectionBuy, Good: iron, Counterparty: store}
 	buyer := &Actor{
 		ID: "vstr-2", Kind: KindNPCShared,
-		Inventory:    map[ItemKind]int{iron: 4},
+		Goods:        GoodsOf(map[ItemKind]int{iron: 4}),
 		VisitorState: &VisitorState{Trade: buyErrand},
 	}
 	if err := transferItem(nil, buyer, keeper, iron, 2); err != nil {
@@ -375,7 +375,7 @@ func TestTransferItemIgnoresNonSellers(t *testing.T) {
 	sellErrand := &TradeErrand{Direction: TradeDirectionSell, Good: iron, Counterparty: store, ShipmentQty: 10}
 	seller := &Actor{
 		ID: "vstr-3", Kind: KindNPCShared,
-		Inventory:    map[ItemKind]int{iron: 10, "cloak": 2},
+		Goods:        GoodsOf(map[ItemKind]int{iron: 10, "cloak": 2}),
 		VisitorState: &VisitorState{Trade: sellErrand},
 	}
 	if err := transferItem(nil, seller, keeper, "cloak", 2); err != nil {
@@ -385,7 +385,7 @@ func TestTransferItemIgnoresNonSellers(t *testing.T) {
 		t.Errorf("parting with a secondary-bale good accrued Delivered = %d, want 0 — the errand is the headline import", sellErrand.Delivered)
 	}
 
-	resident := &Actor{ID: "anne", Kind: KindNPCShared, Inventory: map[ItemKind]int{iron: 3}}
+	resident := &Actor{ID: "anne", Kind: KindNPCShared, Goods: GoodsOf(map[ItemKind]int{iron: 3})}
 	if err := transferItem(nil, resident, keeper, iron, 1); err != nil {
 		t.Fatalf("resident transfer: %v", err)
 	}
@@ -410,14 +410,14 @@ func TestTransferItemCreditsOnlyTheCounterparty(t *testing.T) {
 		errand := &TradeErrand{Direction: TradeDirectionSell, Good: iron, Counterparty: store, ShipmentQty: 10}
 		return &Actor{
 			ID: "vstr-1", Kind: KindNPCShared,
-			Inventory:    map[ItemKind]int{iron: 10},
+			Goods:        GoodsOf(map[ItemKind]int{iron: 10}),
 			VisitorState: &VisitorState{Trade: errand},
 		}, errand
 	}
 
 	t.Run("a passing villager credits nothing", func(t *testing.T) {
 		factor, errand := newFactor()
-		bystander := &Actor{ID: "anne", Kind: KindNPCShared, Inventory: map[ItemKind]int{}}
+		bystander := &Actor{ID: "anne", Kind: KindNPCShared}
 		if err := transferItem(nil, factor, bystander, iron, 10); err != nil {
 			t.Fatalf("transfer: %v", err)
 		}
@@ -431,7 +431,7 @@ func TestTransferItemCreditsOnlyTheCounterparty(t *testing.T) {
 
 	t.Run("a keeper of some other business credits nothing", func(t *testing.T) {
 		factor, errand := newFactor()
-		smith := &Actor{ID: "ezekiel", Kind: KindNPCStateful, WorkStructureID: forge, Inventory: map[ItemKind]int{}}
+		smith := &Actor{ID: "ezekiel", Kind: KindNPCStateful, WorkStructureID: forge}
 		if err := transferItem(nil, factor, smith, iron, 10); err != nil {
 			t.Fatalf("transfer: %v", err)
 		}
@@ -442,7 +442,7 @@ func TestTransferItemCreditsOnlyTheCounterparty(t *testing.T) {
 
 	t.Run("a hired hand at the counterparty credits in full", func(t *testing.T) {
 		factor, errand := newFactor()
-		hand := &Actor{ID: "hand", Kind: KindNPCShared, WorkStructureID: store, Inventory: map[ItemKind]int{}}
+		hand := &Actor{ID: "hand", Kind: KindNPCShared, WorkStructureID: store}
 		if err := transferItem(nil, factor, hand, iron, 10); err != nil {
 			t.Fatalf("transfer: %v", err)
 		}
@@ -454,7 +454,7 @@ func TestTransferItemCreditsOnlyTheCounterparty(t *testing.T) {
 	t.Run("an errand with no counterparty credits nothing", func(t *testing.T) {
 		factor, errand := newFactor()
 		errand.Counterparty = ""
-		anyone := &Actor{ID: "x", Kind: KindNPCStateful, Inventory: map[ItemKind]int{}}
+		anyone := &Actor{ID: "x", Kind: KindNPCStateful}
 		if err := transferItem(nil, factor, anyone, iron, 10); err != nil {
 			t.Fatalf("transfer: %v", err)
 		}
@@ -478,10 +478,10 @@ func TestTransferItemDeliveredSaturates(t *testing.T) {
 	}
 	factor := &Actor{
 		ID: "vstr-1", Kind: KindNPCShared,
-		Inventory:    map[ItemKind]int{iron: 5},
+		Goods:        GoodsOf(map[ItemKind]int{iron: 5}),
 		VisitorState: &VisitorState{Trade: errand},
 	}
-	keeper := &Actor{ID: "josiah", Kind: KindNPCStateful, WorkStructureID: store, Inventory: map[ItemKind]int{}}
+	keeper := &Actor{ID: "josiah", Kind: KindNPCStateful, WorkStructureID: store}
 
 	if err := transferItem(nil, factor, keeper, iron, 5); err != nil {
 		t.Fatalf("transfer: %v", err)
@@ -504,10 +504,10 @@ func TestTransferItemRejectsNonPositiveQty(t *testing.T) {
 	errand := &TradeErrand{Direction: TradeDirectionSell, Good: iron, Counterparty: store, ShipmentQty: 10, Delivered: 4}
 	factor := &Actor{
 		ID: "vstr-1", Kind: KindNPCShared,
-		Inventory:    map[ItemKind]int{iron: 10},
+		Goods:        GoodsOf(map[ItemKind]int{iron: 10}),
 		VisitorState: &VisitorState{Trade: errand},
 	}
-	keeper := &Actor{ID: "josiah", Kind: KindNPCStateful, WorkStructureID: store, Inventory: map[ItemKind]int{}}
+	keeper := &Actor{ID: "josiah", Kind: KindNPCStateful, WorkStructureID: store}
 
 	for _, qty := range []int{0, -5} {
 		if err := transferItem(nil, factor, keeper, iron, qty); err == nil {

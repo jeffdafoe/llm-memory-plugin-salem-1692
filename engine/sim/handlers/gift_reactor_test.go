@@ -43,7 +43,7 @@ func TestSubscriber_GiftResolved_WarrantCarriesTheGift(t *testing.T) {
 			send(t, w, sim.AcceptGift("bob", id, now.Add(time.Hour)))
 		}, true},
 		{"", sim.PayTerminalStateFailedInsufficientGoods, func(t *testing.T, w *sim.World, id sim.LedgerID) {
-			send(t, w, change(func(w *sim.World) { w.Actors["alice"].Inventory["bread"] = 0 }))
+			send(t, w, change(func(w *sim.World) { w.Actors["alice"].Goods.Set("bread", 0) }))
 			send(t, w, sim.AcceptGift("bob", id, now))
 		}, true},
 		{"", sim.PayTerminalStateFailedUnavailable, func(t *testing.T, w *sim.World, id sim.LedgerID) {

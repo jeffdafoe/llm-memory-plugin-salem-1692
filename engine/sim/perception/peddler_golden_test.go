@@ -49,7 +49,7 @@ func peddlerActor() *sim.ActorSnapshot {
 		InsideStructureID: peddlerScenarioTavern,
 		CurrentHuddleID:   peddlerScenarioHuddle,
 		Coins:             38,
-		Inventory:         map[sim.ItemKind]int{"meat": 4},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"meat": 4}),
 		Needs:             map[sim.NeedKey]int{},
 		VisitorState: &sim.VisitorState{
 			SpendBudget: 38,
@@ -75,7 +75,7 @@ func peddlerKeeper() *sim.ActorSnapshot {
 		HomeStructureID:    peddlerScenarioTavern,
 		CurrentHuddleID:    peddlerScenarioHuddle,
 		Coins:              5,
-		Inventory:          map[sim.ItemKind]int{"meat": 1, "water": 7, "milk": 4, "carrots": 6, "ale": 10},
+		Goods:              sim.GoodsOf(map[sim.ItemKind]int{"meat": 1, "water": 7, "milk": 4, "carrots": 6, "ale": 10}),
 		Needs:              map[sim.NeedKey]int{},
 		BusinessownerState: &sim.BusinessownerState{Flavor: "tavernkeeper"},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{

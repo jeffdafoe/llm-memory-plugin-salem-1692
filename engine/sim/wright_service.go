@@ -449,7 +449,7 @@ func startWrightJob(w *World, actor *Actor, o *Order, obj *VillageObject, svc Wr
 	if short, ok := ShortMaterial(actor.Inventory, WrightMaterials(svc, w.Settings)); ok {
 		return nil, ModelFacingError{Msg: fmt.Sprintf(
 			"the work takes %s and you have %d — get them first, then come back.",
-			countGood(w.ItemKinds, short.Kind, short.Qty), actor.Inventory[short.Kind])}
+			countGood(w.ItemKinds, short.Kind, short.Qty), actor.Goods.Count(short.Kind))}
 	}
 	actor.SourceActivity = &SourceActivity{
 		Kind:      svc.Activity,
@@ -544,10 +544,7 @@ func landWrightJob(w *World, actor *Actor, act *SourceActivity, now time.Time) b
 	}
 	// Draw the materials now that the work is done (delete-on-zero inventory).
 	for _, m := range materials {
-		actor.Inventory[m.Kind] -= m.Qty
-		if actor.Inventory[m.Kind] <= 0 {
-			actor.removeStock(m.Kind)
-		}
+		actor.Goods.Spend(m.Kind, m.Qty)
 	}
 	if svc.Capability == CapabilityEquipmentService {
 		obj.EquipmentUse = 0
@@ -845,7 +842,7 @@ func WrightJobTakenFor(w *World, sellerID ActorID, ledgerID LedgerID) (WrightJob
 		BalanceDue: orderBalanceDue(o),
 		Need:       first.Qty,
 		Noun:       goodNoun(w.ItemKinds, first.Kind, first.Qty),
-		Have:       seller.Inventory[first.Kind],
+		Have:       seller.Goods.Count(first.Kind),
 		Takes:      takes,
 	}, true
 }

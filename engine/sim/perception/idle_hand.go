@@ -322,7 +322,7 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			// A tool is worn, not used up, so its uses are the measure. They settle it
 			// only when a batch needs one tool: a batch that needs two at once can be
 			// stopped by the break of one, and which batch breaks it depends on the order.
-			runway := sim.ToolRunwayUses(stores[item], actorSnap.ToolWear[item], actorSnap.WornSpares[item], durability)
+			runway := sim.ToolRunwayUses(actorSnap.Goods, item, stores[item], durability)
 			short = users[item] > 1 && (mostAtOnce[item] > 1 || int64(qty) > runway)
 		}
 		inHand.MakingsShort = inHand.MakingsShort || short
@@ -431,7 +431,7 @@ func spendInputs(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, inv map[sim.I
 		if durability := sim.DurableToolUses(snap.ItemKinds, in.Item); durability > 0 {
 			uses, seen := toolUses[in.Item]
 			if !seen {
-				uses = sim.ToolRunwayUses(inv[in.Item], actorSnap.ToolWear[in.Item], actorSnap.WornSpares[in.Item], durability)
+				uses = sim.ToolRunwayUses(actorSnap.Goods, in.Item, inv[in.Item], durability)
 			}
 			uses = max(uses-int64(in.Qty), 0)
 			toolUses[in.Item] = uses

@@ -36,7 +36,7 @@ func bothJohns(t *testing.T) (w *sim.World, johnOfSalem, josiahOfSalem sim.Actor
 	handles.VillageObjects.Seed(map[sim.VillageObjectID]*sim.VillageObject{"inn": {ID: "inn", AssetID: "bldg-asset", Pos: sim.WorldPos{X: 160, Y: 160}}})
 	resident := func(id sim.ActorID, name string) *sim.Actor {
 		return &sim.Actor{ID: id, DisplayName: name, Kind: sim.KindNPCShared, LLMAgent: "test-" + string(id), State: sim.StateIdle, Coins: 50, InsideStructureID: "inn",
-			Inventory: map[sim.ItemKind]int{"bread": 4}, Acquaintances: map[string]sim.Acquaintance{"John Ellis": {}, "John Ellis of Salem": {}, "Josiah Thorne of Salem": {}, "Hannah Boggs": {}},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 4}), Acquaintances: map[string]sim.Acquaintance{"John Ellis": {}, "John Ellis of Salem": {}, "Josiah Thorne of Salem": {}, "Hannah Boggs": {}},
 			RecentActions: sim.NewRingBuffer[sim.Action](4)}
 	}
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{"john": resident("john", "John Ellis"), "hannah": resident("hannah", "Hannah Boggs")})
@@ -114,7 +114,7 @@ func holdings(t *testing.T, w *sim.World) string {
 	all, err := w.Send(sim.Command{Fn: func(w *sim.World) (any, error) {
 		have := map[sim.ActorID]string{}
 		for id, a := range w.Actors {
-			have[id] = fmt.Sprint(a.Coins, a.Inventory)
+			have[id] = fmt.Sprint(a.Coins, a.Goods.Counts())
 		}
 		return fmt.Sprint(have), nil // Go prints a map in the order of its keys
 	}})
@@ -189,7 +189,7 @@ func TestGuest_OffersReachTheRightJohn(t *testing.T) {
 func TestGuest_SecondPromptHasHisNames(t *testing.T) {
 	w, _, josiah := bothJohns(t)
 	eat := func(in HandlerInput) (sim.Command, error) {
-		return sim.Command{Fn: func(w *sim.World) (any, error) { w.Actors[in.ActorID].Inventory["bread"] = 1; return nil, nil }}, nil
+		return sim.Command{Fn: func(w *sim.World) (any, error) { w.Actors[in.ActorID].Goods.Set("bread", 1); return nil, nil }}, nil
 	}
 	client, _ := runGiftTurn(t, w, josiah, func(c *llm.FakeClient) llm.Client { return c }, eat, newToolCall("c1", 0, "eat", `{}`))
 	reqs := client.Requests()

@@ -46,13 +46,13 @@ func sellerWhoAcceptedLowerOfferForHisLastStock() (*sim.Snapshot, sim.ActorID, [
 	asa := &sim.ActorSnapshot{
 		Kind: sim.KindNPCShared, DisplayName: "Asa Larkin", Role: "salt-peddler", State: sim.StateIdle,
 		InsideStructureID: bargainInn, CurrentHuddleID: "h1", Coins: 24,
-		Needs: map[sim.NeedKey]int{}, Inventory: map[sim.ItemKind]int{},
+		Needs:         map[sim.NeedKey]int{},
 		Acquaintances: map[string]sim.Acquaintance{"Hannah Boggs": {}},
 	}
 	hannah := &sim.ActorSnapshot{
 		Kind: sim.KindNPCStateful, DisplayName: "Hannah Boggs", Role: "innkeeper", State: sim.StateIdle,
 		InsideStructureID: bargainInn, WorkStructureID: bargainInn, CurrentHuddleID: "h1",
-		Needs: map[sim.NeedKey]int{}, Inventory: map[sim.ItemKind]int{"salt": 2},
+		Needs: map[sim.NeedKey]int{}, Goods: sim.GoodsOf(map[sim.ItemKind]int{"salt": 2}),
 	}
 	snap := &sim.Snapshot{
 		PublishedAt:      published,
@@ -103,7 +103,7 @@ func TestAcceptedBid_NobodyReadsABrokenOffer(t *testing.T) {
 			handles.ItemKinds.Seed(bargainSalt())
 			person := func(id sim.ActorID, name string, coins, salt int) *sim.Actor {
 				return &sim.Actor{ID: id, DisplayName: name, Kind: sim.KindNPCShared, State: sim.StateIdle, Coins: coins,
-					Inventory: map[sim.ItemKind]int{"salt": salt}, CurrentHuddleID: "h1",
+					Goods: sim.GoodsOf(map[sim.ItemKind]int{"salt": salt}), CurrentHuddleID: "h1",
 					RecentActions: sim.NewRingBuffer[sim.Action](4)}
 			}
 			handles.Actors.Seed(map[sim.ActorID]*sim.Actor{

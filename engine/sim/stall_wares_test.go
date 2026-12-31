@@ -37,31 +37,31 @@ func stallWaresSnapshot() *Snapshot {
 					{Item: "mending", Source: RestockSourceProduce},
 					{Item: "iron", Source: RestockSourceBuy, Max: 10},
 				}},
-				Inventory: map[ItemKind]int{
+				Goods: GoodsOf(map[ItemKind]int{
 					"nail":    16, // made here: all spare
 					"water":   21, // gathered here, a nail input: 21 less the floor of 2
 					"iron":    4,  // bought in to work with: not a ware
 					"flour":   20, // carried, not his trade: not a ware
 					"mending": 3,  // a service: never on a shelf
-				},
+				}),
 			},
 			// A second hand at the smithy who also makes nails: the shelf sums both.
 			"apprentice": {
 				Kind: KindNPCShared, WorkStructureID: "smithy",
 				RestockPolicy: &RestockPolicy{Restock: []RestockEntry{{Item: "nail", Source: RestockSourceProduce}}},
-				Inventory:     map[ItemKind]int{"nail": 2},
+				Goods:         GoodsOf(map[ItemKind]int{"nail": 2}),
 			},
 			// A player who works there is not a keeper.
 			"player": {
 				Kind: KindPC, WorkStructureID: "smithy",
 				RestockPolicy: &RestockPolicy{Restock: []RestockEntry{{Item: "nail", Source: RestockSourceProduce}}},
-				Inventory:     map[ItemKind]int{"nail": 50},
+				Goods:         GoodsOf(map[ItemKind]int{"nail": 50}),
 			},
 			// The distributor sells everything he holds, with or without a line.
 			"shopkeeper": {
 				Kind: KindNPCStateful, WorkStructureID: "store",
 				RestockPolicy: &RestockPolicy{Restock: []RestockEntry{{Item: "cheese", Source: RestockSourceBuy, Max: 20}}},
-				Inventory:     map[ItemKind]int{"cheese": 6, "salt": 16, "vest": 1, "mending": 2},
+				Goods:         GoodsOf(map[ItemKind]int{"cheese": 6, "salt": 16, "vest": 1, "mending": 2}),
 			},
 		},
 	}
@@ -82,7 +82,7 @@ func TestStallWares_MakerSellsWhatHeMakesAndGathersAboveHisFloor(t *testing.T) {
 
 func TestStallWares_WaterAtTheFloorIsNotAWare(t *testing.T) {
 	snap := stallWaresSnapshot()
-	snap.Actors["smith"].Inventory["water"] = 2
+	snap.Actors["smith"].Goods.Set("water", 2)
 	for _, ware := range StallWares(snap, "smithy") {
 		if ware.Kind == "water" {
 			t.Fatalf("water at the reorder floor is on the shelf: %+v", ware)

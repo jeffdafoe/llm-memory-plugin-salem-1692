@@ -48,9 +48,9 @@ func TestBuildCheckpointSnapshot_FullFidelityAndIsolation(t *testing.T) {
 	repo, handles := mem.NewRepository()
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"hannah": {
-			ID:        "hannah",
-			Kind:      sim.KindNPCShared,
-			Inventory: map[sim.ItemKind]int{"bread": 2},
+			ID:    "hannah",
+			Kind:  sim.KindNPCShared,
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 2}),
 			Attributes: map[string][]byte{
 				"mood": []byte("calm"),
 			},
@@ -82,8 +82,8 @@ func TestBuildCheckpointSnapshot_FullFidelityAndIsolation(t *testing.T) {
 	if a == nil {
 		t.Fatal("checkpoint missing actor hannah")
 	}
-	if a.Inventory["bread"] != 2 {
-		t.Errorf("Inventory[bread] = %d, want 2 (full-fidelity actor lost inventory)", a.Inventory["bread"])
+	if a.Goods.Count("bread") != 2 {
+		t.Errorf("Inventory[bread] = %d, want 2 (full-fidelity actor lost inventory)", a.Goods.Count("bread"))
 	}
 	if string(a.Attributes["mood"]) != "calm" {
 		t.Errorf("Attributes[mood] = %q, want %q", a.Attributes["mood"], "calm")
@@ -114,7 +114,7 @@ func TestBuildCheckpointSnapshot_FullFidelityAndIsolation(t *testing.T) {
 	// whole map entry. wantDelivered captures the original time value before
 	// the mutation zeroes it through the (aliased) source pointer.
 	wantDelivered := deliveredAt
-	w.Actors["hannah"].Inventory["bread"] = 99
+	w.Actors["hannah"].Goods.Set("bread", 99)
 	w.Actors["hannah"].Attributes["mood"][0] = 'X'
 	w.VillageObjects["obj1"].EntryPolicy = sim.EntryPolicyClosed
 	w.Orders[1].ConsumerIDs[0] = "mutated"
@@ -124,8 +124,8 @@ func TestBuildCheckpointSnapshot_FullFidelityAndIsolation(t *testing.T) {
 	if cp.Actors["hannah"] == nil {
 		t.Fatal("snapshot actor vanished after deleting from the live world (map not cloned)")
 	}
-	if cp.Actors["hannah"].Inventory["bread"] != 2 {
-		t.Errorf("snapshot Inventory[bread] = %d after live mutation, want 2 (not isolated)", cp.Actors["hannah"].Inventory["bread"])
+	if cp.Actors["hannah"].Goods.Count("bread") != 2 {
+		t.Errorf("snapshot Inventory[bread] = %d after live mutation, want 2 (not isolated)", cp.Actors["hannah"].Goods.Count("bread"))
 	}
 	if string(cp.Actors["hannah"].Attributes["mood"]) != "calm" {
 		t.Errorf("snapshot Attributes[mood] = %q after live byte mutation, want %q (nested slice not cloned)", cp.Actors["hannah"].Attributes["mood"], "calm")

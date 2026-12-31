@@ -33,9 +33,9 @@ var smithShelves = []smithShelf{
 				CreatedAt: at, ExpiresAt: at.Add(24 * time.Hour)}
 		}
 	}, true, "makes them to order"},
-	{"empty", func(w *sim.World, _ time.Time) { w.Actors["ezekiel"].Inventory = map[sim.ItemKind]int{} }, false, "makes them to order"},
+	{"empty", func(w *sim.World, _ time.Time) { w.Actors["ezekiel"].Goods = sim.Goods{} }, false, "makes them to order"},
 	{"empty, and found shut", func(w *sim.World, at time.Time) {
-		w.Actors["ezekiel"].Inventory = map[sim.ItemKind]int{}
+		w.Actors["ezekiel"].Goods = sim.Goods{}
 		for _, id := range []sim.ActorID{"elizabeth", "josiah"} {
 			w.Actors[id].Observed.Observe(sim.ObservedStateKey{StructureID: "smithy", Condition: sim.ObservedClosed}, at)
 		}
@@ -110,7 +110,7 @@ func TestUpkeepCue_AfterEmptySmithy(t *testing.T) {
 	allDay := [2]int{0, 24 * 60}
 	mustSend(t, w, func(world *sim.World) {
 		her, smith := world.Actors["elizabeth"], world.Actors["ezekiel"]
-		smith.Inventory = map[sim.ItemKind]int{}
+		smith.Goods = sim.Goods{}
 		smith.InsideStructureID = "store" // he is out
 		her.ScheduleStartMin, her.ScheduleEndMin = &allDay[0], &allDay[1]
 		her.InsideStructureID, her.Pos = "", sim.WorldPos{X: 5000, Y: 5000}.Tile() // on the road
@@ -175,7 +175,7 @@ func upkeepVillage(t *testing.T) (*sim.World, func()) {
 	handles.VillageObjects.Seed(objects)
 	handles.Structures.Seed(structures)
 	person := func(id sim.ActorID, name string, at sim.StructureID, coins int, goods map[sim.ItemKind]int, trade ...sim.RestockEntry) *sim.Actor {
-		return &sim.Actor{ID: id, DisplayName: name, Kind: sim.KindNPCShared, LLMAgent: string(id), State: sim.StateIdle, Coins: coins, Inventory: goods,
+		return &sim.Actor{ID: id, DisplayName: name, Kind: sim.KindNPCShared, LLMAgent: string(id), State: sim.StateIdle, Coins: coins, Goods: sim.GoodsOf(goods),
 			WorkStructureID: at, InsideStructureID: at, RestockPolicy: &sim.RestockPolicy{Restock: trade}, RecentActions: sim.NewRingBuffer[sim.Action](4)}
 	}
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{

@@ -25,7 +25,7 @@ func TestStartRepair_HiredWorkerMendsEmployerStall(t *testing.T) {
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.Actors["lewis"] = &sim.Actor{
 			ID: "lewis", DisplayName: "Lewis Walker", LLMAgent: "lewis", Kind: sim.KindNPCShared,
-			Inventory: map[sim.ItemKind]int{"nail": 10},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"nail": 10}),
 		}
 		until := time.Now().UTC().Add(time.Hour)
 		world.LaborLedger[1] = &sim.LaborOffer{

@@ -356,13 +356,13 @@ func TestVisitorBoardCoins_OrderForGoods(t *testing.T) {
 		t.Errorf("after the deposit: %d for goods, %d kept; want 7 and 20", goods, kept)
 	}
 	// The balance is 10 and he has 7 for goods.
-	mustSend(t, w, func(world *sim.World) { world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 1} })
+	mustSend(t, w, func(world *sim.World) { world.Actors["smith"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 1}) })
 	if _, err := w.Send(sim.DeliverOrder("smith", 1, at)); err == nil || !strings.Contains(err.Error(), "has 7 coins to spend, needs 10") {
 		t.Errorf("the balance out of 7: err = %v", err)
 	}
 	// It lapses with nothing made, so the deposit comes back. He had the nail for a moment, and
 	// the order was given two days more for that.
-	mustSend(t, w, func(world *sim.World) { delete(world.Actors["smith"].Inventory, "nail") })
+	mustSend(t, w, func(world *sim.World) { world.Actors["smith"].Goods.Set("nail", 0) })
 	if _, err := w.Send(sim.EvaluateOrderSweep(at.Add(72 * time.Hour))); err != nil {
 		t.Fatalf("EvaluateOrderSweep: %v", err)
 	}

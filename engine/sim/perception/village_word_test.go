@@ -143,7 +143,6 @@ func TestVillageWordAppearsInRenderedTurn(t *testing.T) {
 		DisplayName: "Hannah Boggs",
 		Kind:        sim.KindNPCShared,
 		Needs:       map[sim.NeedKey]int{},
-		Inventory:   map[sim.ItemKind]int{},
 		Rumors:      []sim.KnownRumor{vwRumor("absent", "Ezekiel Crane", 0, now, true)},
 	}
 	snap := &sim.Snapshot{

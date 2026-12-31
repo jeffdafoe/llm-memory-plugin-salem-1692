@@ -46,7 +46,7 @@ func buildOrderTestWorld(t *testing.T) (*sim.World, func()) {
 			Kind:            sim.KindNPCShared,
 			State:           sim.StateIdle,
 			Coins:           100,
-			Inventory:       map[sim.ItemKind]int{"stew": 5},
+			Goods:           sim.GoodsOf(map[sim.ItemKind]int{"stew": 5}),
 			CurrentHuddleID: "h1",
 			RecentActions:   sim.NewRingBuffer[sim.Action](4),
 		},
@@ -56,7 +56,6 @@ func buildOrderTestWorld(t *testing.T) (*sim.World, func()) {
 			Kind:            sim.KindNPCStateful,
 			State:           sim.StateIdle,
 			Coins:           50,
-			Inventory:       map[sim.ItemKind]int{},
 			CurrentHuddleID: "h1",
 			RecentActions:   sim.NewRingBuffer[sim.Action](4),
 		},
@@ -66,7 +65,6 @@ func buildOrderTestWorld(t *testing.T) (*sim.World, func()) {
 			Kind:            sim.KindNPCStateful,
 			State:           sim.StateIdle,
 			Coins:           50,
-			Inventory:       map[sim.ItemKind]int{},
 			CurrentHuddleID: "h1",
 			RecentActions:   sim.NewRingBuffer[sim.Action](4),
 		},
@@ -147,10 +145,10 @@ func readInventory(t *testing.T, w *sim.World, actorID sim.ActorID, kind sim.Ite
 	t.Helper()
 	res, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		a, ok := world.Actors[actorID]
-		if !ok || a == nil || a.Inventory == nil {
+		if !ok || a == nil {
 			return 0, nil
 		}
-		return a.Inventory[kind], nil
+		return a.Goods.Count(kind), nil
 	}})
 	if err != nil {
 		t.Fatalf("readInventory %s[%s]: %v", actorID, kind, err)
@@ -403,7 +401,7 @@ func TestDeliverOrder_Gate5_SellerStockInsufficient(t *testing.T) {
 
 	// Drain hannah's inventory below required.
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		world.Actors["hannah"].Inventory["stew"] = 1
+		world.Actors["hannah"].Goods.Set("stew", 1)
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("drain inventory: %v", err)

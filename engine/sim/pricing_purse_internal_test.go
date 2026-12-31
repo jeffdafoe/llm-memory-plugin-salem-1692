@@ -52,7 +52,7 @@ func TestPurseLift(t *testing.T) {
 // not count.
 func innWorld(now time.Time, hannah int) *World {
 	who := func(id ActorID, kind ActorKind, coins int) *Actor {
-		return &Actor{ID: id, Kind: kind, Coins: coins, Inventory: map[ItemKind]int{}}
+		return &Actor{ID: id, Kind: kind, Coins: coins}
 	}
 	w := &World{
 		Actors: map[ActorID]*Actor{

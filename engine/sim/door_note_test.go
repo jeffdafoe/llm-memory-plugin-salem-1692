@@ -289,14 +289,11 @@ func giveWritingKit(t *testing.T, w *sim.World, sheets int) {
 	t.Helper()
 	mutate(t, w, func(world *sim.World) {
 		a := world.Actors["stranger"]
-		if a.Inventory == nil {
-			a.Inventory = map[sim.ItemKind]int{}
-		}
-		a.Inventory[sim.NoteQuillKind] = 1
+		a.Goods.Set(sim.NoteQuillKind, 1)
 		if sheets > 0 {
-			a.Inventory[sim.NoteParchmentKind] = sheets
+			a.Goods.Set(sim.NoteParchmentKind, sheets)
 		} else {
-			delete(a.Inventory, sim.NoteParchmentKind)
+			a.Goods.Set(sim.NoteParchmentKind, 0)
 		}
 	})
 }
@@ -305,7 +302,7 @@ func giveWritingKit(t *testing.T, w *sim.World, sheets int) {
 func strangerHolds(t *testing.T, w *sim.World, kind sim.ItemKind) int {
 	t.Helper()
 	var n int
-	mutate(t, w, func(world *sim.World) { n = world.Actors["stranger"].Inventory[kind] })
+	mutate(t, w, func(world *sim.World) { n = world.Actors["stranger"].Goods.Count(kind) })
 	return n
 }
 
@@ -368,7 +365,7 @@ func TestLeaveDoorNoteNeedsTheKitAndUsesASheet(t *testing.T) {
 		t.Fatalf("replacing note: %v", err)
 	}
 	var held bool
-	mutate(t, w, func(world *sim.World) { _, held = world.Actors["stranger"].Inventory[sim.NoteParchmentKind] })
+	mutate(t, w, func(world *sim.World) { held = world.Actors["stranger"].Goods.Count(sim.NoteParchmentKind) != 0 })
 	if held {
 		t.Error("the last sheet left a parchment entry in the pack, want it removed at zero")
 	}

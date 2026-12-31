@@ -523,7 +523,7 @@ func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *Productio
 			if bi.Qty <= 0 || bi.BonusQty <= 0 {
 				continue
 			}
-			if actor.Inventory[bi.Item] < bi.Qty {
+			if actor.Goods.Count(bi.Item) < bi.Qty {
 				continue
 			}
 			bonus := bi.BonusQty
@@ -535,10 +535,7 @@ func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *Productio
 			if bonus <= 0 {
 				continue
 			}
-			actor.Inventory[bi.Item] -= bi.Qty
-			if actor.Inventory[bi.Item] <= 0 {
-				actor.removeStock(bi.Item)
-			}
+			actor.Goods.Spend(bi.Item, bi.Qty)
 			total += bonus
 			boosters = append(boosters, ItemKindQty{Kind: bi.Item, Qty: bi.Qty})
 			bonuses = append(bonuses, BatchBonus{Item: bi.Item, Qty: bonus})
@@ -565,7 +562,7 @@ func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *Productio
 			bonuses = append(bonuses, BatchBonus{State: bs.State, Qty: bonus})
 		}
 	}
-	actor.putStock(act.Item, total, nil)
+	actor.Goods.Add(act.Item, total)
 	actor.ProductionActivity = nil
 	actor.ProductionNagAt = now
 	recordRecentProduce(actor, act.Item, total, now)
@@ -588,7 +585,7 @@ func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *Productio
 	return produceChange{
 		Item:   act.Item,
 		Added:  total,
-		NewQty: actor.Inventory[act.Item],
+		NewQty: actor.Goods.Count(act.Item),
 	}
 }
 

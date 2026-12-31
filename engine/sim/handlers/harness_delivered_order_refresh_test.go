@@ -23,7 +23,7 @@ const deliveredTestOrder sim.OrderID = 7
 func seedAliceOrder(t *testing.T, w *sim.World) {
 	t.Helper()
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		world.Actors["alice"].Inventory = map[sim.ItemKind]int{"shovel": 1}
+		world.Actors["alice"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"shovel": 1})
 		world.Orders[deliveredTestOrder] = &sim.Order{
 			ID:          deliveredTestOrder,
 			SellerID:    "alice",
@@ -51,7 +51,7 @@ func registerFakeDeliver(t *testing.T, r *Registry, moveGoods bool) {
 		id := sim.OrderID(in.Args.(DeliverOrderArgs).OrderID)
 		return sim.Command{Fn: func(world *sim.World) (any, error) {
 			if moveGoods {
-				world.Actors[in.ActorID].Inventory["shovel"]--
+				world.Actors[in.ActorID].Goods.Spend("shovel", 1)
 			}
 			world.Orders[id].State = sim.OrderStateDelivered
 			return sim.DeliverOrderResult{OrderID: id, BuyerName: "bob", Noun: "shovel", Total: 1, PaidAtAccept: 8}, nil
@@ -133,7 +133,7 @@ func TestHarness_FailedDeliveryKeepsOrderOnRefresh(t *testing.T) {
 	}
 	eatFn := func(in HandlerInput) (sim.Command, error) {
 		return sim.Command{Fn: func(world *sim.World) (any, error) {
-			world.Actors[in.ActorID].Inventory["bread"]--
+			world.Actors[in.ActorID].Goods.Spend("bread", 1)
 			return sim.ConsumeResult{Kind: "bread", Requested: 1, Consumed: 1}, nil
 		}}, nil
 	}
@@ -153,7 +153,7 @@ func TestHarness_FailedDeliveryKeepsOrderOnRefresh(t *testing.T) {
 
 	seedAliceOrder(t, f.world)
 	if _, err := f.world.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		world.Actors["alice"].Inventory["bread"] = 2
+		world.Actors["alice"].Goods.Set("bread", 2)
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("seed bread: %v", err)

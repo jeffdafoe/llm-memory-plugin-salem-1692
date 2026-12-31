@@ -34,8 +34,8 @@ func shovelWorld(t *testing.T, f *integrationFixture, repo sim.Repository, shove
 		inv["shovel"] = shovels
 	}
 	w.Actors = map[sim.ActorID]*sim.Actor{
-		readyBuyer:  {ID: readyBuyer, DisplayName: "Elizabeth Ellis", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 1, Inventory: map[sim.ItemKind]int{}},
-		readySeller: {ID: readySeller, DisplayName: "Ezekiel Crane", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 9, Inventory: inv},
+		readyBuyer:  {ID: readyBuyer, DisplayName: "Elizabeth Ellis", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 1},
+		readySeller: {ID: readySeller, DisplayName: "Ezekiel Crane", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 9, Goods: sim.GoodsOf(inv)},
 	}
 	w.Orders = map[sim.OrderID]*sim.Order{1: o}
 	return w
@@ -58,9 +58,9 @@ func restart(t *testing.T, repo sim.Repository, w *sim.World) *sim.World {
 func wantHeld(t *testing.T, w *sim.World, sellerShovels, sellerCoins, buyerCoins int) {
 	t.Helper()
 	seller, buyer := w.Actors[readySeller], w.Actors[readyBuyer]
-	if seller.Inventory["shovel"] != sellerShovels || seller.Coins != sellerCoins || buyer.Coins != buyerCoins || buyer.Inventory["shovel"] != 0 {
+	if seller.Goods.Count("shovel") != sellerShovels || seller.Coins != sellerCoins || buyer.Coins != buyerCoins || buyer.Goods.Count("shovel") != 0 {
 		t.Errorf("seller %d shovels %d coins, buyer %d shovels %d coins; want %d / %d, 0 / %d",
-			seller.Inventory["shovel"], seller.Coins, buyer.Inventory["shovel"], buyer.Coins, sellerShovels, sellerCoins, buyerCoins)
+			seller.Goods.Count("shovel"), seller.Coins, buyer.Goods.Count("shovel"), buyer.Coins, sellerShovels, sellerCoins, buyerCoins)
 	}
 }
 
@@ -136,14 +136,14 @@ func TestIntegration_OrderHandedOverByMessengerSurvivesRestarts(t *testing.T) {
 
 	handed := time.Now().UTC().Truncate(time.Microsecond)
 	w.Orders[1].State, w.Orders[1].DeliveredAt = sim.OrderStateDelivered, &handed
-	delete(w.Actors[readySeller].Inventory, "shovel")
-	w.Actors[readyBuyer].Inventory["shovel"] = 1
+	w.Actors[readySeller].Goods.Set("shovel", 0)
+	w.Actors[readyBuyer].Goods.Set("shovel", 1)
 	for boot := 1; boot <= 2; boot++ {
 		w = restart(t, repo, w)
 		if o := w.Orders[1]; o != nil {
 			t.Errorf("boot %d: order = %+v, want it closed", boot, o)
 		}
-		if his, hers := w.Actors[readySeller].Inventory["shovel"], w.Actors[readyBuyer].Inventory["shovel"]; his != 0 || hers != 1 {
+		if his, hers := w.Actors[readySeller].Goods.Count("shovel"), w.Actors[readyBuyer].Goods.Count("shovel"); his != 0 || hers != 1 {
 			t.Errorf("boot %d: he holds %d shovels and she %d, want 0 and 1", boot, his, hers)
 		}
 	}

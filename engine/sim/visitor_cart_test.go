@@ -92,8 +92,8 @@ func TestTheTraderComesAndGoesWithHisCart(t *testing.T) {
 
 	// Reuben sells him a keg and takes his apples: the cart shows it.
 	in(func(w *sim.World) {
-		w.Actors[id].Inventory[sim.CiderKeg] = 1
-		w.Actors[id].Inventory["apples"] = 0
+		w.Actors[id].Goods.Set(sim.CiderKeg, 1)
+		w.Actors[id].Goods.Set("apples", 0)
 	})
 	now = now.Add(time.Minute)
 	tick(now)

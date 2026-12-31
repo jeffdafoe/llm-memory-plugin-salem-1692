@@ -37,15 +37,6 @@ type ObjectStore struct {
 	Goods map[ItemKind]StoredGood `json:"goods"`
 }
 
-// StoredGood is one good on a shelf, with all that a pack knows of it.
-type StoredGood struct {
-	Qty         int      `json:"qty"`
-	ToolLeft    int      `json:"tool_left,omitempty"`    // Actor.ToolWear of the unit in use
-	GarmentLeft int      `json:"garment_left,omitempty"` // Actor.GarmentWear of the unit in use
-	Spares      []int    `json:"spares,omitempty"`       // Actor.WornSpares
-	Bought      Purchase `json:"bought,omitzero"`        // Actor.BoughtFrom
-}
-
 func (s *ObjectStore) clone() *ObjectStore {
 	if s == nil {
 		return nil

@@ -74,7 +74,7 @@ func newHandoverShop(t *testing.T, c handoverCase) *handoverShop {
 			inv["shovel"] = shovels
 		}
 		return &sim.Actor{ID: id, DisplayName: name, Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName,
-			State: sim.StateIdle, Coins: coins, Inventory: inv, InsideStructureID: handoverSmithy}
+			State: sim.StateIdle, Coins: coins, Goods: sim.GoodsOf(inv), InsideStructureID: handoverSmithy}
 	}
 	w.Actors = map[sim.ActorID]*sim.Actor{
 		readyBuyer:     person(readyBuyer, "Elizabeth Ellis", buyerPurse-c.paidAtOrder(), 0),
@@ -154,12 +154,12 @@ func (s *handoverShop) wantPacks(when string, handed bool) {
 		sellerShovels, sellerCoins, buyerCoins, each = 0, s.c.amount, buyerPurse-s.c.amount, 1
 	}
 	seller, buyer := s.w.Actors[readySeller], s.w.Actors[readyBuyer]
-	if seller.Inventory["shovel"] != sellerShovels || seller.Coins != sellerCoins || buyer.Coins != buyerCoins {
+	if seller.Goods.Count("shovel") != sellerShovels || seller.Coins != sellerCoins || buyer.Coins != buyerCoins {
 		s.t.Errorf("%s: seller has %d shovels and %d coins, buyer %d coins; want %d, %d, %d",
-			when, seller.Inventory["shovel"], seller.Coins, buyer.Coins, sellerShovels, sellerCoins, buyerCoins)
+			when, seller.Goods.Count("shovel"), seller.Coins, buyer.Coins, sellerShovels, sellerCoins, buyerCoins)
 	}
 	for _, id := range s.c.consumers {
-		if got := s.w.Actors[id].Inventory["shovel"]; got != each {
+		if got := s.w.Actors[id].Goods.Count("shovel"); got != each {
 			s.t.Errorf("%s: %s has %d shovels, want %d", when, s.w.Actors[id].DisplayName, got, each)
 		}
 	}
@@ -349,7 +349,7 @@ func TestIntegration_DeliveredOrderInTheWorldIsClosed(t *testing.T) {
 			}
 
 			// He has made more since. None of them are owed to anyone.
-			s.w.Actors[readySeller].Inventory["shovel"] = 2
+			s.w.Actors[readySeller].Goods.Set("shovel", 2)
 			if got := sim.UnreservedStock(s.w.Orders, readySeller, "shovel", 2); got != 2 {
 				t.Errorf("free stock = %d of 2", got)
 			}
@@ -379,7 +379,7 @@ func TestIntegration_DeliveredOrderInTheWorldIsClosed(t *testing.T) {
 				t.Error("the messenger was sent with an order already handed over")
 			}
 			s.refused("already delivered")
-			s.w.Actors[readySeller].Inventory["shovel"] = 0
+			s.w.Actors[readySeller].Goods.Set("shovel", 0)
 			s.wantPacks("after all of them", true)
 		})
 	}

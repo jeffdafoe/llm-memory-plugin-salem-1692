@@ -33,8 +33,8 @@ func TestClamp_CleanSnapshotIsUntouched(t *testing.T) {
 	a.Facing = "north"
 	a.ScheduleStartMin, a.ScheduleEndMin = &start, &end
 	a.Needs = map[sim.NeedKey]int{"hunger": 0, "thirst": 24}
-	a.Inventory = map[sim.ItemKind]int{"bread": 1}
-	a.ToolWear = map[sim.ItemKind]int{"axe": 1}
+	a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"bread": 1})
+	a.Goods = a.Goods.WithToolWear(map[sim.ItemKind]int{"axe": 1})
 
 	report := snapshotWith(a).ClampToPersistable()
 
@@ -87,33 +87,33 @@ func TestClamp_ProjectsEachRangedField(t *testing.T) {
 		},
 		{
 			name:   "negative inventory clamps to the no-row case",
-			mutate: func(a *sim.Actor) { a.Inventory = map[sim.ItemKind]int{"bread": -3} },
+			mutate: func(a *sim.Actor) { a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"bread": -3}) },
 			check: func(t *testing.T, a *sim.Actor) {
-				if a.Inventory["bread"] != 0 {
-					t.Errorf("bread = %d, want 0", a.Inventory["bread"])
+				if a.Goods.Count("bread") != 0 {
+					t.Errorf("bread = %d, want 0", a.Goods.Count("bread"))
 				}
 			},
 			wantTable: "actor_inventory", wantField: "quantity", wantFromTo: [2]string{"-3", "0"},
 		},
 		{
 			name:   "inventory above SMALLINT",
-			mutate: func(a *sim.Actor) { a.Inventory = map[sim.ItemKind]int{"bread": 40000} },
+			mutate: func(a *sim.Actor) { a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"bread": 40000}) },
 			check: func(t *testing.T, a *sim.Actor) {
-				if a.Inventory["bread"] != 32767 {
-					t.Errorf("bread = %d, want 32767 (the column is SMALLINT; pgx refuses to encode 40000)", a.Inventory["bread"])
+				if a.Goods.Count("bread") != 32767 {
+					t.Errorf("bread = %d, want 32767 (the column is SMALLINT; pgx refuses to encode 40000)", a.Goods.Count("bread"))
 				}
 			},
 			wantTable: "actor_inventory", wantField: "quantity", wantFromTo: [2]string{"40000", "32767"},
 		},
 		{
 			name:   "spent tool wear",
-			mutate: func(a *sim.Actor) { a.ToolWear = map[sim.ItemKind]int{"axe": 0} },
+			mutate: func(a *sim.Actor) { a.Goods = a.Goods.WithToolWear(map[sim.ItemKind]int{"axe": -1}) },
 			check: func(t *testing.T, a *sim.Actor) {
-				if a.ToolWear["axe"] != 1 {
-					t.Errorf("axe wear = %d, want 1", a.ToolWear["axe"])
+				if a.Goods.Row("axe").ToolLeft != 1 {
+					t.Errorf("axe wear = %d, want 1", a.Goods.Row("axe").ToolLeft)
 				}
 			},
-			wantTable: "actor_inventory", wantField: "uses_left", wantFromTo: [2]string{"0", "1"},
+			wantTable: "actor_inventory", wantField: "uses_left", wantFromTo: [2]string{"-1", "1"},
 		},
 		{
 			name: "negative interaction count",
@@ -349,7 +349,7 @@ func TestClamp_NeverTouchesTheLiveWorld(t *testing.T) {
 		ScheduleStartMin: &start,
 		ScheduleEndMin:   &end,
 		Needs:            map[sim.NeedKey]int{"hunger": 99},
-		Inventory:        map[sim.ItemKind]int{"bread": -3},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{"bread": -3}),
 		Relationships:    map[sim.ActorID]*sim.Relationship{"other": {InteractionCount: -7}},
 		ProductionActivity: &sim.ProductionActivity{
 			Item: "stew", BatchQty: 0, RemainingSeconds: -12,
@@ -392,8 +392,8 @@ func TestClamp_NeverTouchesTheLiveWorld(t *testing.T) {
 	if liveNow.Needs["hunger"] != 99 {
 		t.Errorf("live hunger = %d, want the original 99 — the clamp must not reach live state", liveNow.Needs["hunger"])
 	}
-	if liveNow.Inventory["bread"] != -3 {
-		t.Errorf("live bread = %d, want the original -3", liveNow.Inventory["bread"])
+	if liveNow.Goods.Count("bread") != -3 {
+		t.Errorf("live bread = %d, want the original -3", liveNow.Goods.Count("bread"))
 	}
 	if liveNow.Relationships["other"].InteractionCount != -7 {
 		t.Errorf("live InteractionCount = %d, want the original -7", liveNow.Relationships["other"].InteractionCount)

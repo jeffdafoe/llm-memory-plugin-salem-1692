@@ -143,7 +143,7 @@ func TestFreeSourceOnlyTheBushGatherPicksIsHere(t *testing.T) {
 	if got, _, _ := sim.ResolveGatherSource(snap.VillageObjects, snap.Assets, a.Pos, actorID, "", nil, nil); got != "a_rasp" {
 		t.Fatalf("fixture: without restock inputs gather resolves to %q, want a_rasp", got)
 	}
-	low := sim.LowForageItems(a.RestockPolicy, a.Inventory, snap.RestockReorderPct)
+	low := sim.LowForageItems(a.RestockPolicy, a.Goods.Counts(), snap.RestockReorderPct)
 	if got, _, _ := sim.ResolveGatherSource(snap.VillageObjects, snap.Assets, a.Pos, actorID, "", low, sim.ForageItems(a.RestockPolicy)); got != "blue_bush" {
 		t.Fatalf("fixture: with the actor's restock inputs gather resolves to %q, want blue_bush", got)
 	}

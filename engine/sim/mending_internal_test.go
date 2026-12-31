@@ -39,7 +39,7 @@ func TestWornGarmentKinds(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := len(WornGarmentKinds(kinds, tc.inventory, tc.wear, nil)); got != tc.want {
+			if got := len(WornGarmentKinds(kinds, GoodsOf(tc.inventory).WithGarmentWear(tc.wear))); got != tc.want {
 				t.Errorf("WornGarmentKinds = %d kinds, want %d", got, tc.want)
 			}
 		})
@@ -52,18 +52,17 @@ func TestWornGarmentKinds(t *testing.T) {
 func TestMendGarments(t *testing.T) {
 	kinds := mendingCatalog()
 	a := &Actor{
-		Inventory:   map[ItemKind]int{"linens": 1, "coat": 1},
-		GarmentWear: map[ItemKind]int{"linens": 1200, "coat": 900},
+		Goods: GoodsOf(map[ItemKind]int{"linens": 1, "coat": 1}).WithGarmentWear(map[ItemKind]int{"linens": 1200, "coat": 900}),
 	}
 	mended := MendGarments(kinds, a)
 	if len(mended) != 2 {
 		t.Fatalf("mended %d kinds, want 2 (linens and coat): %v", len(mended), mended)
 	}
-	if len(a.GarmentWear) != 0 {
-		t.Errorf("wear entries survived the mend: %v", a.GarmentWear)
+	if len(WornGarmentKinds(mendingCatalog(), a.Goods)) != 0 {
+		t.Errorf("wear entries survived the mend: %v", a.Goods.Rows())
 	}
-	if a.Inventory["linens"] != 1 || a.Inventory["coat"] != 1 {
-		t.Errorf("a mend must not touch inventory: %v", a.Inventory)
+	if a.Goods.Count("linens") != 1 || a.Goods.Count("coat") != 1 {
+		t.Errorf("a mend must not touch inventory: %v", a.Goods.Counts())
 	}
 	if again := MendGarments(kinds, a); len(again) != 0 {
 		t.Errorf("a second mend on a fresh wardrobe mended %v, want nothing", again)
@@ -79,15 +78,13 @@ func TestMendGarments(t *testing.T) {
 func mendingWorld(thread int) (*World, *Actor, *Actor) {
 	seller := &Actor{
 		ID: "hannah", DisplayName: "Hannah Boggs", WorkStructureID: "inn",
-		Inventory: map[ItemKind]int{},
 	}
 	if thread > 0 {
-		seller.Inventory[MendThreadKind] = thread
+		seller.Goods.Set(MendThreadKind, thread)
 	}
 	buyer := &Actor{
 		ID: "ezekiel", DisplayName: "Ezekiel Crane",
-		Inventory:   map[ItemKind]int{"linens": 1},
-		GarmentWear: map[ItemKind]int{"linens": 1200},
+		Goods: GoodsOf(map[ItemKind]int{"linens": 1}).WithGarmentWear(map[ItemKind]int{"linens": 1200}),
 	}
 	w := &World{
 		ItemKinds: mendingCatalog(),
@@ -114,13 +111,13 @@ func TestTransferOrderGoods_Mending(t *testing.T) {
 		if err := transferOrderGoods(w, mendingOrder(buyer.ID), seller, []*Actor{buyer}, at); err != nil {
 			t.Fatalf("transferOrderGoods: %v", err)
 		}
-		if len(buyer.GarmentWear) != 0 {
-			t.Errorf("wear survived the mend: %v", buyer.GarmentWear)
+		if len(WornGarmentKinds(w.ItemKinds, buyer.Goods)) != 0 {
+			t.Errorf("wear survived the mend: %v", buyer.Goods.Rows())
 		}
-		if got := seller.Inventory[MendThreadKind]; got != 2-MendThreadPerMend {
+		if got := seller.Goods.Count(MendThreadKind); got != 2-MendThreadPerMend {
 			t.Errorf("seller thread = %d, want %d", got, 2-MendThreadPerMend)
 		}
-		if buyer.Inventory["mending"] != 0 {
+		if buyer.Goods.Count("mending") != 0 {
 			t.Error("a mend must transfer no goods to the buyer")
 		}
 	})
@@ -130,8 +127,8 @@ func TestTransferOrderGoods_Mending(t *testing.T) {
 		if err := transferOrderGoods(w, mendingOrder(buyer.ID), seller, []*Actor{buyer}, at); err != nil {
 			t.Fatalf("transferOrderGoods: %v", err)
 		}
-		if _, held := seller.Inventory[MendThreadKind]; held {
-			t.Errorf("zeroed thread must be deleted from inventory (delete-on-zero): %v", seller.Inventory)
+		if seller.Goods.Count(MendThreadKind) != 0 {
+			t.Errorf("zeroed thread must be deleted from inventory (delete-on-zero): %v", seller.Goods.Counts())
 		}
 	})
 
@@ -142,7 +139,7 @@ func TestTransferOrderGoods_Mending(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "mending shop") {
 			t.Fatalf("want a mending-shop rejection, got %v", err)
 		}
-		if len(buyer.GarmentWear) == 0 {
+		if len(WornGarmentKinds(w.ItemKinds, buyer.Goods)) == 0 {
 			t.Error("a rejected mend must not touch the buyer's wear")
 		}
 	})
@@ -153,19 +150,19 @@ func TestTransferOrderGoods_Mending(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "thread") {
 			t.Fatalf("want a no-thread rejection, got %v", err)
 		}
-		if len(buyer.GarmentWear) == 0 {
+		if len(WornGarmentKinds(w.ItemKinds, buyer.Goods)) == 0 {
 			t.Error("a rejected mend must not touch the buyer's wear")
 		}
 	})
 
 	t.Run("an unworn buyer rejects without drawing thread", func(t *testing.T) {
 		w, seller, buyer := mendingWorld(2)
-		buyer.GarmentWear = nil
+		buyer.Goods = GoodsOf(buyer.Goods.Counts())
 		err := transferOrderGoods(w, mendingOrder(buyer.ID), seller, []*Actor{buyer}, at)
 		if err == nil || !strings.Contains(err.Error(), "nothing worn") {
 			t.Fatalf("want a nothing-to-mend rejection, got %v", err)
 		}
-		if got := seller.Inventory[MendThreadKind]; got != 2 {
+		if got := seller.Goods.Count(MendThreadKind); got != 2 {
 			t.Errorf("a rejected mend must not draw thread: %d", got)
 		}
 	})
@@ -191,14 +188,14 @@ func TestTransferOrderGoods_Mending(t *testing.T) {
 	t.Run("a resolved consumer other than the buyer rejects", func(t *testing.T) {
 		w, seller, buyer := mendingWorld(2)
 		other := &Actor{ID: "other", DisplayName: "Someone Else",
-			Inventory: map[ItemKind]int{"linens": 1}, GarmentWear: map[ItemKind]int{"linens": 500}}
+			Goods: GoodsOf(map[ItemKind]int{"linens": 1}).WithGarmentWear(map[ItemKind]int{"linens": 500})}
 		w.Actors[other.ID] = other
 		// ConsumerIDs pass the id check, but the resolved actor is someone else.
 		err := transferOrderGoods(w, mendingOrder(buyer.ID), seller, []*Actor{other}, at)
 		if err == nil || !strings.Contains(err.Error(), "other than buyer") {
 			t.Fatalf("want the resolved-consumer identity rejection, got %v", err)
 		}
-		if len(other.GarmentWear) == 0 {
+		if len(WornGarmentKinds(w.ItemKinds, other.Goods)) == 0 {
 			t.Error("the mismatched consumer must not be mended")
 		}
 	})
@@ -246,7 +243,7 @@ func TestPreflightMendingEntry(t *testing.T) {
 		if err := preflightMendingEntry(wDry, buyerDry, sellerDry, entry); err == nil || !strings.Contains(err.Error(), "thread") {
 			t.Fatalf("want the no-thread rejection, got %v", err)
 		}
-		if len(buyerDry.GarmentWear) == 0 {
+		if len(WornGarmentKinds(wDry.ItemKinds, buyerDry.Goods)) == 0 {
 			t.Error("the preflight must not mutate the buyer")
 		}
 	})

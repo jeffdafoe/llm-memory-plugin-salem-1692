@@ -15,7 +15,7 @@ import (
 func invSnap(inv map[sim.ItemKind]int, kinds map[sim.ItemKind]*sim.ItemKindDef) *sim.Snapshot {
 	return &sim.Snapshot{
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{
-			"josiah": {State: sim.StateIdle, Needs: map[sim.NeedKey]int{"hunger": 5}, Inventory: inv},
+			"josiah": {State: sim.StateIdle, Needs: map[sim.NeedKey]int{"hunger": 5}, Goods: sim.GoodsOf(inv)},
 		},
 		ItemKinds: kinds,
 	}

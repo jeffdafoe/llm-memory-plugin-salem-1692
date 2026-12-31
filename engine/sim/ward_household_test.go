@@ -48,7 +48,7 @@ func TestPlaceHomeWard_NailsTheHorseshoeOverTheDoor(t *testing.T) {
 	seedHouseholdOmen(t, w, now)
 	rec := &wardEventRecorder{}
 	mustSend(t, w, func(world *sim.World) {
-		world.Actors["alice"].Inventory[sim.HorseshoeKind] = 1
+		world.Actors["alice"].Goods.Set(sim.HorseshoeKind, 1)
 		world.Subscribe(sim.SubscriberFunc(rec.handle))
 	})
 
@@ -64,7 +64,7 @@ func TestPlaceHomeWard_NailsTheHorseshoeOverTheDoor(t *testing.T) {
 		t.Errorf("home tags = %v, want %s", tags, sim.TagWardHorseshoe)
 	}
 	mustSend(t, w, func(world *sim.World) {
-		if n, held := world.Actors["alice"].Inventory[sim.HorseshoeKind]; held {
+		if n := world.Actors["alice"].Goods.Count(sim.HorseshoeKind); n != 0 {
 			t.Errorf("horseshoe still in the pack (%d)", n)
 		}
 		if !sim.HomeWarded(world.VillageObjects["home"]) {
@@ -92,7 +92,7 @@ func TestPlaceHomeWard_Refusals(t *testing.T) {
 		model bool // a ModelFacingError, not an internal one
 	}{
 		{name: "not a villager ward", actor: "alice", item: sim.WitchBottleKind, model: true,
-			setup: func(w *sim.World) { w.Actors["alice"].Inventory[sim.WitchBottleKind] = 1 }},
+			setup: func(w *sim.World) { w.Actors["alice"].Goods.Set(sim.WitchBottleKind, 1) }},
 		{name: "away from home", actor: "alice", item: sim.HorseshoeKind, model: true,
 			setup: func(w *sim.World) { w.Actors["alice"].InsideStructureID = "" }},
 		{name: "walking", actor: "alice", item: sim.HorseshoeKind, model: true,
@@ -129,7 +129,7 @@ func TestPlaceHomeWard_Refusals(t *testing.T) {
 			w, cancel, now := buildBakeTestWorld(t)
 			defer cancel()
 			seedHouseholdOmen(t, w, now)
-			mustSend(t, w, func(world *sim.World) { world.Actors["alice"].Inventory[sim.HorseshoeKind] = 1 })
+			mustSend(t, w, func(world *sim.World) { world.Actors["alice"].Goods.Set(sim.HorseshoeKind, 1) })
 			before := len(homeTags(t, w))
 			if tc.name == "already up" || tc.name == "another ward is up" {
 				before++
@@ -146,7 +146,7 @@ func TestPlaceHomeWard_Refusals(t *testing.T) {
 				t.Errorf("home tags changed on a refusal: %d → %d", before, got)
 			}
 			mustSend(t, w, func(world *sim.World) {
-				if world.Actors["alice"].Inventory[sim.HorseshoeKind] != 1 {
+				if world.Actors["alice"].Goods.Count(sim.HorseshoeKind) != 1 {
 					t.Errorf("alice's horseshoe left the pack on a refusal")
 				}
 			})

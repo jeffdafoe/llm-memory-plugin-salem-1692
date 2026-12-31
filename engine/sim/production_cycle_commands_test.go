@@ -43,7 +43,7 @@ func buildCookWorld(t *testing.T, recipes map[sim.ItemKind]*sim.ItemRecipe, rest
 			Kind:              sim.KindNPCStateful,
 			InsideStructureID: "tavern",
 			WorkStructureID:   "tavern",
-			Inventory:         inv,
+			Goods:             sim.GoodsOf(inv),
 			RestockPolicy:     &sim.RestockPolicy{Restock: restock},
 		},
 	})
@@ -104,7 +104,7 @@ func TestStartProductionCycleOpensOneBatch(t *testing.T) {
 			item = a.ProductionActivity.Item
 			remaining = a.ProductionActivity.RemainingSeconds
 		}
-		return []any{item, remaining, a.Inventory["sage"], a.Inventory["stew"]}, nil
+		return []any{item, remaining, a.Goods.Count("sage"), a.Goods.Count("stew")}, nil
 	}})
 	got := state.([]any)
 	if got[0].(sim.ItemKind) != "stew" || got[1].(int64) != 3600 {

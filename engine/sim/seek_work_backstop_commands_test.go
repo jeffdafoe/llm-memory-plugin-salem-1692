@@ -316,7 +316,7 @@ func foodVendorWorld(subject *Actor) *World {
 		Kind:              KindNPCShared,
 		WorkStructureID:   "store",
 		InsideStructureID: "store",
-		Inventory:         map[ItemKind]int{"porridge": 5},
+		Goods:             GoodsOf(map[ItemKind]int{"porridge": 5}),
 	}
 	w := workerShiftWorld(subject, keeper)
 	w.Structures = map[StructureID]*Structure{"store": {}}
@@ -411,7 +411,7 @@ func TestSeekWorkBackstop_RedirectsViaOwnStock(t *testing.T) {
 	a := homedWorker("w")
 	a.Needs = map[NeedKey]int{"hunger": 15}
 	a.Coins = 0
-	a.Inventory = map[ItemKind]int{"bread": 1}
+	a.Goods = GoodsOf(map[ItemKind]int{"bread": 1})
 	w := workerShiftWorld(a)
 	w.ItemKinds = map[ItemKind]*ItemKindDef{
 		"bread": {Satisfies: []ItemSatisfaction{{Attribute: "hunger", Immediate: 4}}},
@@ -457,7 +457,7 @@ func TestSeekWorkBackstop_RespectsTunedNeedMargin(t *testing.T) {
 // thirst can both be resolved.
 func drinkVendorWorld(subject *Actor) *World {
 	w := foodVendorWorld(subject)
-	w.Actors["keeper"].Inventory["water"] = 5
+	w.Actors["keeper"].Goods.Set("water", 5)
 	w.ItemKinds["water"] = &ItemKindDef{Satisfies: []ItemSatisfaction{{Attribute: "thirst", Immediate: 8}}}
 	w.Recipes["water"] = &ItemRecipe{OutputItem: "water", RetailPrice: 1}
 	return w

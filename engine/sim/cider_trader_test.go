@@ -25,7 +25,7 @@ func (vw *visitorWorld) seedCiderMill(t *testing.T) {
 			ID: "reuben", DisplayName: "Reuben Winslade", Kind: sim.KindNPCStateful, State: sim.StateIdle,
 			WorkStructureID: "cider_mill", InsideStructureID: "cider_mill", Pos: sim.WorldPos{X: 480, Y: 480}.Tile(),
 			Needs: map[sim.NeedKey]int{}, Coins: 40,
-			Inventory:          map[sim.ItemKind]int{"cider_keg": 30, "cider": 12, "apples": 4},
+			Goods:              sim.GoodsOf(map[sim.ItemKind]int{"cider_keg": 30, "cider": 12, "apples": 4}),
 			BusinessownerState: &sim.BusinessownerState{Flavor: "reserved"},
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 				{Item: "cider", Source: sim.RestockSourceProduce, Max: 30},
@@ -35,7 +35,7 @@ func (vw *visitorWorld) seedCiderMill(t *testing.T) {
 		},
 		"prudence": {
 			ID: "prudence", DisplayName: "Prudence Ward", Kind: sim.KindNPCStateful, State: sim.StateIdle,
-			WorkStructureID: "tavern", Needs: map[sim.NeedKey]int{}, Inventory: map[sim.ItemKind]int{},
+			WorkStructureID: "tavern", Needs: map[sim.NeedKey]int{},
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "apples", Source: sim.RestockSourceForage, Max: 40}}},
 		},
 	})
@@ -116,8 +116,8 @@ func TestTheCiderTrader(t *testing.T) {
 		if th := tr.Then; th == nil || !th.Peddler || th.Good != "apples" || th.Keeper != "reuben" || th.ShipmentQty != 20 {
 			t.Fatalf("and then %+v, want 20 apples for Reuben", tr.Then)
 		}
-		if a.Inventory["apples"] != 20 || a.Inventory[sim.CiderKeg] != 0 || a.Coins != 70 || a.VisitorState.SpendBudget != 70 {
-			t.Errorf("he has %v and %d coins to spend of %d", a.Inventory, a.VisitorState.SpendBudget, a.Coins)
+		if a.Goods.Count("apples") != 20 || a.Goods.Count(sim.CiderKeg) != 0 || a.Coins != 70 || a.VisitorState.SpendBudget != 70 {
+			t.Errorf("he has %v and %d coins to spend of %d", a.Goods.Counts(), a.VisitorState.SpendBudget, a.Coins)
 		}
 		if a.VisitorState.Archetype != "cider-buyer" {
 			t.Errorf("he is called a %q", a.VisitorState.Archetype)
@@ -133,8 +133,8 @@ func TestTheCiderTrader(t *testing.T) {
 			t.Errorf("without a keg he is at %+v", tr)
 		}
 		a := theTrader(t, w)
-		a.Inventory[sim.CiderKeg]++ // Reuben has sold him one
-		a.Inventory["apples"] = 18  // and has had two apples off him already
+		a.Goods.Add(sim.CiderKeg, 1) // Reuben has sold him one
+		a.Goods.Set("apples", 18)    // and has had two apples off him already
 	})
 	tick(now.Add(2 * time.Minute))
 	in(func(w *sim.World) {
@@ -168,14 +168,14 @@ func TestTheCiderTraderComesOrNot(t *testing.T) {
 		comes  bool
 		apples int
 	}{
-		{"winter, and Prudence has some left", func(w *sim.World) { w.Actors["prudence"].Inventory["apples"] = 3 }, true, 0},
+		{"winter, and Prudence has some left", func(w *sim.World) { w.Actors["prudence"].Goods.Set("apples", 3) }, true, 0},
 		{"harvest, and Prudence has just sold out", func(w *sim.World) { w.Settings.VillageMonthOverride = 10 }, true, 0},
 		{"spring", func(w *sim.World) { w.Settings.VillageMonthOverride = 4 }, true, 0},
 		{"the end of winter", func(w *sim.World) { w.Settings.VillageMonthOverride = 3 }, true, 20},
 		{"a village whose trees bear in winter", func(w *sim.World) { w.Settings.WinterRegrowFactors = map[sim.ItemKind]int{"apples": 50} }, true, 0},
-		{"no room for a batch", func(w *sim.World) { w.Actors["reuben"].Inventory["apples"] = 31 }, true, 0},
-		{"room for a batch and a half", func(w *sim.World) { w.Actors["reuben"].Inventory["apples"] = 25 }, true, 15},
-		{"no keg to sell", func(w *sim.World) { w.Actors["reuben"].Inventory[sim.CiderKeg] = 0 }, false, 0},
+		{"no room for a batch", func(w *sim.World) { w.Actors["reuben"].Goods.Set("apples", 31) }, true, 0},
+		{"room for a batch and a half", func(w *sim.World) { w.Actors["reuben"].Goods.Set("apples", 25) }, true, 15},
+		{"no keg to sell", func(w *sim.World) { w.Actors["reuben"].Goods.Set(sim.CiderKeg, 0) }, false, 0},
 		{"the keeper is out", func(w *sim.World) { w.Actors["reuben"].InsideStructureID = "" }, false, 0},
 		{"the keeper is asleep", func(w *sim.World) { w.Actors["reuben"].State = sim.StateSleeping }, false, 0},
 		{"turned off", func(w *sim.World) { w.Settings.CiderTraderDays = 0 }, false, 0},
@@ -196,8 +196,8 @@ func TestTheCiderTraderComesOrNot(t *testing.T) {
 					return
 				}
 				a := theTrader(t, w)
-				if a.Inventory["apples"] != c.apples || (a.VisitorState.Trade.Then != nil) != (c.apples > 0) {
-					t.Errorf("he brings %d apples and then does %+v, want %d", a.Inventory["apples"], a.VisitorState.Trade.Then, c.apples)
+				if a.Goods.Count("apples") != c.apples || (a.VisitorState.Trade.Then != nil) != (c.apples > 0) {
+					t.Errorf("he brings %d apples and then does %+v, want %d", a.Goods.Count("apples"), a.VisitorState.Trade.Then, c.apples)
 				}
 			})
 		})
@@ -211,7 +211,7 @@ func TestTheCiderTraderWithNoApplesLeft(t *testing.T) {
 	tick(now)
 	in(func(w *sim.World) {
 		a := theTrader(t, w)
-		a.Inventory = map[sim.ItemKind]int{sim.CiderKeg: 1}
+		a.Goods = sim.GoodsOf(map[sim.ItemKind]int{sim.CiderKeg: 1})
 	})
 	tick(now.Add(time.Minute))
 	in(func(w *sim.World) {
@@ -244,7 +244,7 @@ func TestTheCiderTraderAndTheOthers(t *testing.T) {
 		p := w.Actors["prudence"]
 		p.BusinessownerState = &sim.BusinessownerState{Flavor: "reserved"}
 		p.InsideStructureID = "tavern"
-		p.Inventory["iron"] = 40
+		p.Goods.Set("iron", 40)
 	}
 	_, tick, _ = ciderTraderWorld(t, func(w *sim.World) { leftovers(w); w.Settings.CiderTraderDays = 0 })
 	if tm := tick(now); tm.SpawnedCarter != 1 {
@@ -304,8 +304,8 @@ func TestTheCiderTradersDeal(t *testing.T) {
 	deal("asa", "reuben", "Reuben Winslade", "cider_keg", 1, 40)
 	mustSend(t, w, func(world *sim.World) {
 		a, r := world.Actors["asa"], world.Actors["reuben"]
-		if a.Inventory[sim.CiderKeg] != 1 || a.Coins != 30 || r.Coins != 80 || r.Inventory[sim.CiderKeg] != 29 {
-			t.Errorf("after the keg: he has %v and %d coins, Reuben %v and %d", a.Inventory, a.Coins, r.Inventory, r.Coins)
+		if a.Goods.Count(sim.CiderKeg) != 1 || a.Coins != 30 || r.Coins != 80 || r.Goods.Count(sim.CiderKeg) != 29 {
+			t.Errorf("after the keg: he has %v and %d coins, Reuben %v and %d", a.Goods.Counts(), a.Coins, r.Goods.Counts(), r.Coins)
 		}
 		if tr := a.VisitorState.Trade; tr.Good != "apples" || !tr.Peddler || tr.Settled || tr.ShipmentQty != 20 {
 			t.Errorf("after the keg he is at %+v, want his 20 apples", tr)
@@ -318,8 +318,8 @@ func TestTheCiderTradersDeal(t *testing.T) {
 	deal("reuben", "asa", asa, "apples", 20, 24)
 	mustSend(t, w, func(world *sim.World) {
 		a, r := world.Actors["asa"], world.Actors["reuben"]
-		if r.Inventory["apples"] != 24 || r.Coins != 56 || a.Inventory["apples"] != 0 {
-			t.Errorf("after the apples: Reuben has %v and %d coins, the trader %v", r.Inventory, r.Coins, a.Inventory)
+		if r.Goods.Count("apples") != 24 || r.Coins != 56 || a.Goods.Count("apples") != 0 {
+			t.Errorf("after the apples: Reuben has %v and %d coins, the trader %v", r.Goods.Counts(), r.Coins, a.Goods.Counts())
 		}
 		if tr := a.VisitorState.Trade; !tr.Settled || tr.Delivered != 20 {
 			t.Errorf("he is at %+v, want done", tr)

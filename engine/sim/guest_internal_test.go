@@ -49,10 +49,10 @@ func guestTown(t *testing.T) *World {
 	w, _, _, _ := awayTown(t)
 	w.Settings.VillageName, w.Settings.VillageID = "Beverly", testBeverlyID
 	for id, name := range map[ActorID]string{"josiah": "Josiah Thorne", "elizabeth": "Elizabeth Ellis"} {
-		w.Actors[id] = &Actor{ID: id, DisplayName: name, Kind: KindNPCShared, LLMAgent: VendorAgentName, State: StateIdle, Coins: 50, Inventory: map[ItemKind]int{}}
+		w.Actors[id] = &Actor{ID: id, DisplayName: name, Kind: KindNPCShared, LLMAgent: VendorAgentName, State: StateIdle, Coins: 50}
 	}
 	w.Actors["vstr-00000001"] = &Actor{ID: "vstr-00000001", DisplayName: "Daniel Holcomb the carter", Kind: KindNPCShared, LLMAgent: VisitorAgentName,
-		State: StateIdle, Coins: 50, Inventory: map[ItemKind]int{}, VisitorState: &VisitorState{Archetype: "carter"}}
+		State: StateIdle, Coins: 50, VisitorState: &VisitorState{Archetype: "carter"}}
 	for _, id := range []ActorID{"josiah", "elizabeth", "vstr-00000001"} {
 		w.Actors[id].Pos = w.VillageObjects["inn"].Pos.Tile()
 		setActorInsideStructure(w, w.Actors[id], "inn")
@@ -109,8 +109,8 @@ func TestGuest_ComesLeavesAndComesBack(t *testing.T) {
 	if john.DisplayName != "John Ellis of Salem" || john.BareName() != "John Ellis" || john.Kind != KindNPCShared || john.LLMAgent != "" || !ActorIsDriven(john) || !john.FromElsewhere() {
 		t.Fatalf("he came in as %+v", john)
 	}
-	if john.Coins != 40 || john.Inventory["salt"] != 3 {
-		t.Errorf("he has %d coins and %v", john.Coins, john.Inventory)
+	if john.Coins != 40 || john.Goods.Count("salt") != 3 {
+		t.Errorf("he has %d coins and %v", john.Coins, john.Goods.Counts())
 	}
 	if _, err := GuestArrives(arrival("Salem", "John Ellis", homeJohn, 2), awayNow).Fn(w); !errors.Is(err, ErrGuestHere) {
 		t.Errorf("a second one of him: %v", err)
@@ -130,8 +130,8 @@ func TestGuest_ComesLeavesAndComesBack(t *testing.T) {
 	knows("while he is here")
 
 	gone := awayDo(t, w, GuestLeaves(john.ID, awayNow.Add(time.Hour))).(AwayPerson)
-	if w.Actors[john.ID] != nil || w.AwayActors[john.ID] != john || gone.Status != AwayLeft || gone.Coins != 40 || john.Coins != 0 || len(john.Inventory) != 0 {
-		t.Errorf("he left as %+v, and %d coins and %v stayed", gone, john.Coins, john.Inventory)
+	if w.Actors[john.ID] != nil || w.AwayActors[john.ID] != john || gone.Status != AwayLeft || gone.Coins != 40 || john.Coins != 0 || john.Goods.Len() != 0 {
+		t.Errorf("he left as %+v, and %d coins and %v stayed", gone, john.Coins, john.Goods.Counts())
 	}
 	knows("after he has gone")
 	if _, err := GuestLeaves(john.ID, awayNow).Fn(w); !errors.Is(err, ErrNotAGuest) {
@@ -361,13 +361,13 @@ func TestGuest_NothingMovesOnAGuess(t *testing.T) {
 					me.Kind, me.LoginUsername, me.LastPCSeenAt = KindPC, "josiah@salem", &seen
 				}
 			}
-			me.Inventory["salt"] = 3
+			me.Goods.Set("salt", 3)
 			talk(t, w, me.ID, c.there)
 			// All that everybody has: a refusal may move nothing.
 			holdings := func() (all map[ActorID]string) {
 				all = map[ActorID]string{}
 				for id, a := range w.Actors {
-					all[id] = fmt.Sprint(a.Coins, a.Inventory) // Go prints a map in the order of its keys
+					all[id] = fmt.Sprint(a.Coins, a.Goods.Counts()) // Go prints a map in the order of its keys
 				}
 				return all
 			}
@@ -578,9 +578,10 @@ func TestGuest_WhereTheVillageCountsHim(t *testing.T) {
 		"called by the court":         courtMayCall,
 		"supply for the market price": marketResident,
 		"supply against a shortage": func(a *Actor) bool {
-			a.Inventory["flour"], a.RestockPolicy = 5, &RestockPolicy{Restock: []RestockEntry{{Item: "flour", Source: RestockSourceProduce, Max: 5}}}
-			defer func() { delete(a.Inventory, "flour"); a.RestockPolicy = nil }()
-			w.Actors["john"].Inventory["flour"] = 0
+			a.RestockPolicy = &RestockPolicy{Restock: []RestockEntry{{Item: "flour", Source: RestockSourceProduce, Max: 5}}}
+			a.Goods.Set("flour", 5)
+			defer func() { a.Goods.Set("flour", 0); a.RestockPolicy = nil }()
+			w.Actors["john"].Goods.Set("flour", 0)
 			return villageSupplierHolds(w, "flour")
 		},
 		"an omen of the village roll": omenResident,
@@ -687,7 +688,7 @@ func TestPlayerName_NoVillageInIt(t *testing.T) {
 // from before, also for a name that has "of" in it.
 func TestGuest_NoneAndNothingChanges(t *testing.T) {
 	w := guestTown(t)
-	w.Actors["hannah"].Inventory["salt"] = 3
+	w.Actors["hannah"].Goods.Set("salt", 3)
 	talk(t, w, "hannah", "john", "vstr-00000001")
 	for _, name := range []string{"John Ellis of the Inn", "John Ellis of Beverly", "John Ellis of Salem", "Peter Quill"} {
 		if err := namesakeInHuddle(w, "hannah", w.Actors["hannah"].CurrentHuddleID, name); err != nil {

@@ -13,7 +13,7 @@ import (
 // Both his errands ride the plan: the keg he is after and the apples that follow it.
 func TestVisitorPlanCiderTraderRoundTrip(t *testing.T) {
 	then := &sim.TradeErrand{Direction: sim.TradeDirectionSell, Good: "apples", Counterparty: "mill", Keeper: "reuben", Peddler: true, ShipmentQty: 20}
-	a := &sim.Actor{ID: "vstr-0000c1de", Inventory: map[sim.ItemKind]int{"apples": 20}, Coins: 70, VisitorState: &sim.VisitorState{
+	a := &sim.Actor{ID: "vstr-0000c1de", Goods: sim.GoodsOf(map[sim.ItemKind]int{"apples": 20}), Coins: 70, VisitorState: &sim.VisitorState{
 		SpendBudget: 70,
 		Trade:       &sim.TradeErrand{Direction: sim.TradeDirectionBuy, Good: sim.CiderKeg, Counterparty: "mill", Keeper: "reuben", Then: then},
 	}}

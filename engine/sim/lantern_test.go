@@ -38,7 +38,7 @@ func newLanternRig(t *testing.T, inv map[sim.ItemKind]int, stub time.Duration, c
 		lanternPC: {
 			ID: lanternPC, DisplayName: "Jeff", Kind: sim.KindPC, LoginUsername: "jeff",
 			Pos: sim.Position{X: 10, Y: 10}, Facing: "south", State: sim.StateIdle,
-			Inventory:         inv,
+			Goods:             sim.GoodsOf(inv),
 			LanternCandleLeft: stub,
 		},
 	})
@@ -81,7 +81,7 @@ func (r *lanternRig) view(t *testing.T) lanternView {
 		return lanternView{
 			LitUntil:   a.LanternLitUntil,
 			CandleLeft: a.LanternCandleLeft,
-			Candles:    a.Inventory[sim.TallowCandleKind],
+			Candles:    a.Goods.Count(sim.TallowCandleKind),
 			Events:     append([]sim.LanternChanged(nil), r.events...),
 		}, nil
 	}).(lanternView)
@@ -127,7 +127,7 @@ func TestLanternLightLastCandle(t *testing.T) {
 		t.Fatalf("light: %v", err)
 	}
 	held := runOn(t, rig.w, func(world *sim.World) (any, error) {
-		_, ok := world.Actors[lanternPC].Inventory[sim.TallowCandleKind]
+		ok := world.Actors[lanternPC].Goods.Count(sim.TallowCandleKind) != 0
 		return ok, nil
 	}).(bool)
 	if held {
@@ -252,7 +252,7 @@ func TestLanternLeavingThePackPutsItOut(t *testing.T) {
 	}
 	gone := lanternNow.Add(time.Hour)
 	runOn(t, rig.w, func(world *sim.World) (any, error) {
-		delete(world.Actors[lanternPC].Inventory, sim.HornLanternKind)
+		world.Actors[lanternPC].Goods.Set(sim.HornLanternKind, 0)
 		return nil, nil
 	})
 	if _, err := rig.w.Send(sim.EvaluateFamiliarTick(gone)); err != nil {

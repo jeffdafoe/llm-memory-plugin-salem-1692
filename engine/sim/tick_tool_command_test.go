@@ -276,10 +276,7 @@ func TestRunTickToolCommandPostSnapshotKeepsTheWorkWindow(t *testing.T) {
 		a := world.Actors["anne"]
 		a.Pos = sim.WorldPos{X: 3000, Y: 3000}.Tile()
 		a.InsideStructureID = "shop"
-		if a.Inventory == nil {
-			a.Inventory = map[sim.ItemKind]int{}
-		}
-		a.Inventory["water"] = 2
+		a.Goods.Set("water", 2)
 		if a.Needs == nil {
 			a.Needs = map[sim.NeedKey]int{}
 		}

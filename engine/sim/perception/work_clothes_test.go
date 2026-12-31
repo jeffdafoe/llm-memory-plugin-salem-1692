@@ -39,8 +39,7 @@ func workClothesSnapshot(inv, wear map[sim.ItemKind]int, state sim.ActorState) (
 		ScheduleEndMin:   &end,
 		Coins:            40,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        inv,
-		GarmentWear:      wear,
+		Goods:            sim.GoodsOf(inv).WithGarmentWear(wear),
 	}
 	seller := &sim.ActorSnapshot{
 		Kind:             sim.KindNPCStateful,
@@ -51,7 +50,7 @@ func workClothesSnapshot(inv, wear map[sim.ItemKind]int, state sim.ActorState) (
 		ScheduleEndMin:   &end,
 		WorkStructureID:  "general_store",
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{"linens": 3, "woolens": 2},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{"linens": 3, "woolens": 2}),
 		RestockPolicy:    producePolicy("linens", 20),
 	}
 	snap := &sim.Snapshot{
@@ -201,7 +200,7 @@ func TestWorkClothes_SilentWithNoSupplier(t *testing.T) {
 	// with no action attached would ride every tick of every worker in the
 	// village — exactly the noise the scenes-not-stats register exists to avoid.
 	snap, id := workClothesSnapshot(map[sim.ItemKind]int{}, nil, sim.StateIdle)
-	snap.Actors["josiah"].Inventory = map[sim.ItemKind]int{}
+	snap.Actors["josiah"].Goods = sim.Goods{}
 	if v := buildWorkClothes(snap, id, snap.Actors[id]); v != nil {
 		t.Fatalf("no supplier anywhere should be silent, got %+v", v)
 	}
@@ -264,7 +263,7 @@ func TestWorkClothes_PrefersTheKindHeAlreadyWears(t *testing.T) {
 	)
 	// The seller holds shifts but no breeches — breeches is unpurchasable, which is
 	// what makes the two passes distinguishable.
-	snap.Actors["josiah"].Inventory = map[sim.ItemKind]int{"linens": 3}
+	snap.Actors["josiah"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"linens": 3})
 	v := buildWorkClothes(snap, id, snap.Actors[id])
 	if v == nil {
 		t.Fatal("a worker threadbare in every working garment should get the cue")
@@ -284,7 +283,7 @@ func TestWorkClothes_OwnedKindLosesToWhatIsActuallyForSale(t *testing.T) {
 		map[sim.ItemKind]int{"woolens": 600},
 		sim.StateIdle,
 	)
-	snap.Actors["josiah"].Inventory = map[sim.ItemKind]int{"linens": 3} // no breeches to be had
+	snap.Actors["josiah"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"linens": 3}) // no breeches to be had
 	v := buildWorkClothes(snap, id, snap.Actors[id])
 	if v == nil || v.Item != "linens" {
 		t.Fatalf("expected the fallback to the purchasable kind, got %+v", v)
@@ -296,7 +295,7 @@ func TestWorkClothes_NoneTierFallsBackToWhateverIsSold(t *testing.T) {
 	// match and the fallback is the ONLY path. Anything fit to work in beats
 	// nothing, so the cue takes what the shop has.
 	snap, id := workClothesSnapshot(map[sim.ItemKind]int{}, nil, sim.StateIdle)
-	snap.Actors["josiah"].Inventory = map[sim.ItemKind]int{"linens": 3}
+	snap.Actors["josiah"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"linens": 3})
 	v := buildWorkClothes(snap, id, snap.Actors[id])
 	if v == nil || v.Tier != sim.WarmGarmentNone || v.Item != "linens" {
 		t.Fatalf("expected the none tier steered to the only purchasable kind, got %+v", v)

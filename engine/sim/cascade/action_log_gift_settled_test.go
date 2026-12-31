@@ -19,7 +19,7 @@ import (
 func offerGift(t *testing.T, w *sim.World, to string, at time.Time) sim.PayWithItemResult {
 	t.Helper()
 	invokeOnWorld(t, w, func(world *sim.World) {
-		world.Actors["alice"].Inventory["nail"] = 1
+		world.Actors["alice"].Goods.Set("nail", 1)
 		world.Actors["jeff"].LastPCSeenAt = &at // a player takes a gift only while connected
 	})
 	res, err := w.Send(sim.GiveItems("alice", to, []sim.PayItemInput{{Item: "nail", Qty: 1}, {Item: "pebble", Qty: 2}}, "for your trouble", at))

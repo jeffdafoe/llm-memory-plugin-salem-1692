@@ -42,7 +42,7 @@ func producePolicy(item sim.ItemKind, cap int) *sim.RestockPolicy {
 }
 
 func TestBuildRestocking_NoPolicy_Nil(t *testing.T) {
-	subj := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"ale": 0}}
+	subj := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 0})}
 	snap := &sim.Snapshot{
 		Actors:            map[sim.ActorID]*sim.ActorSnapshot{"merchant": subj},
 		ItemKinds:         restockCatalog(),
@@ -54,7 +54,7 @@ func TestBuildRestocking_NoPolicy_Nil(t *testing.T) {
 }
 
 func TestBuildRestocking_DisabledPct_Nil(t *testing.T) {
-	subj := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"ale": 0}, RestockPolicy: buyPolicy("ale", 20)}
+	subj := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 0}), RestockPolicy: buyPolicy("ale", 20)}
 	snap := &sim.Snapshot{
 		Actors:            map[sim.ActorID]*sim.ActorSnapshot{"merchant": subj},
 		ItemKinds:         restockCatalog(),
@@ -66,7 +66,7 @@ func TestBuildRestocking_DisabledPct_Nil(t *testing.T) {
 }
 
 func TestBuildRestocking_AboveThreshold_Nil(t *testing.T) {
-	subj := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"ale": 10}, RestockPolicy: buyPolicy("ale", 20)} // 50%
+	subj := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 10}), RestockPolicy: buyPolicy("ale", 20)} // 50%
 	snap := &sim.Snapshot{
 		Actors:            map[sim.ActorID]*sim.ActorSnapshot{"merchant": subj},
 		ItemKinds:         restockCatalog(),
@@ -83,7 +83,7 @@ func TestBuildRestocking_AboveThreshold_Nil(t *testing.T) {
 // line the weak model would fixate on. With the only low item omitted, the whole
 // section is nil.
 func TestBuildRestocking_LowStockNoVendorOmitted(t *testing.T) {
-	subj := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"ale": 3}, RestockPolicy: buyPolicy("ale", 20)} // 15%
+	subj := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 3}), RestockPolicy: buyPolicy("ale", 20)} // 15%
 	snap := &sim.Snapshot{
 		Actors:            map[sim.ActorID]*sim.ActorSnapshot{"merchant": subj},
 		ItemKinds:         restockCatalog(),
@@ -95,8 +95,8 @@ func TestBuildRestocking_LowStockNoVendorOmitted(t *testing.T) {
 }
 
 func TestBuildRestocking_VendorResolved(t *testing.T) {
-	subj := &sim.ActorSnapshot{Coins: 20, Inventory: map[sim.ItemKind]int{"ale": 2}, RestockPolicy: buyPolicy("ale", 20)}
-	supplier := &sim.ActorSnapshot{WorkStructureID: "brewery", Inventory: map[sim.ItemKind]int{"ale": 40}, RestockPolicy: producePolicy("ale", 40)}
+	subj := &sim.ActorSnapshot{Coins: 20, Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 2}), RestockPolicy: buyPolicy("ale", 20)}
+	supplier := &sim.ActorSnapshot{WorkStructureID: "brewery", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}), RestockPolicy: producePolicy("ale", 40)}
 	snap := &sim.Snapshot{
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{"merchant": subj, "brewer": supplier},
 		Structures: map[sim.StructureID]*sim.Structure{
@@ -124,7 +124,7 @@ func TestBuildRestocking_VendorResolved(t *testing.T) {
 func TestBuildRestocking_CoPresentSeller(t *testing.T) {
 	subj := &sim.ActorSnapshot{
 		Coins:           20,
-		Inventory:       map[sim.ItemKind]int{"ale": 1},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"ale": 1}),
 		RestockPolicy:   buyPolicy("ale", 20),
 		CurrentHuddleID: "h1",
 	}
@@ -132,7 +132,7 @@ func TestBuildRestocking_CoPresentSeller(t *testing.T) {
 		DisplayName:     "Anders Brewer",
 		RestockPolicy:   producePolicy("ale", 40),
 		WorkStructureID: "brewery",
-		Inventory:       map[sim.ItemKind]int{"ale": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}),
 		CurrentHuddleID: "h1", // same huddle as the buyer → pay_with_item resolves now
 	}
 	snap := &sim.Snapshot{
@@ -156,7 +156,7 @@ func TestBuildRestocking_CoPresentSeller(t *testing.T) {
 func TestBuildRestocking_SellerNotCoPresent(t *testing.T) {
 	subj := &sim.ActorSnapshot{
 		Coins:           20,
-		Inventory:       map[sim.ItemKind]int{"ale": 1},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"ale": 1}),
 		RestockPolicy:   buyPolicy("ale", 20),
 		CurrentHuddleID: "h1",
 	}
@@ -164,7 +164,7 @@ func TestBuildRestocking_SellerNotCoPresent(t *testing.T) {
 		DisplayName:     "Anders Brewer",
 		RestockPolicy:   producePolicy("ale", 40),
 		WorkStructureID: "brewery",
-		Inventory:       map[sim.ItemKind]int{"ale": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}),
 		CurrentHuddleID: "h2", // different huddle → not co-present
 	}
 	snap := &sim.Snapshot{
@@ -194,7 +194,7 @@ func TestBuildRestocking_SellerNotCoPresent(t *testing.T) {
 // the moment the buy-here imperative was built for.
 func TestBuildRestocking_CoPresentSeller_SameStructureNoHuddle(t *testing.T) {
 	subj := &sim.ActorSnapshot{
-		Inventory:         map[sim.ItemKind]int{"ale": 1},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"ale": 1}),
 		RestockPolicy:     buyPolicy("ale", 20),
 		InsideStructureID: "brewery", // arrived inside; no huddle yet
 	}
@@ -203,7 +203,7 @@ func TestBuildRestocking_CoPresentSeller_SameStructureNoHuddle(t *testing.T) {
 		RestockPolicy:     producePolicy("ale", 40),
 		WorkStructureID:   "brewery",
 		InsideStructureID: "brewery", // working inside, same scope as the buyer
-		Inventory:         map[sim.ItemKind]int{"ale": 40},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}),
 	}
 	snap := &sim.Snapshot{
 		Actors:            map[sim.ActorID]*sim.ActorSnapshot{"merchant": subj, "brewer": supplier},
@@ -231,7 +231,7 @@ func TestBuildRestocking_CoPresentSeller_LoiterPinNoHuddle(t *testing.T) {
 	zero := 0
 	pin := sim.WorldPos{X: 100, Y: 100}
 	subj := &sim.ActorSnapshot{
-		Inventory:     map[sim.ItemKind]int{"ale": 1},
+		Goods:         sim.GoodsOf(map[sim.ItemKind]int{"ale": 1}),
 		RestockPolicy: buyPolicy("ale", 20),
 		Pos:           pin.Tile(), // loitering at the shop's pin, NOT inside it
 	}
@@ -240,7 +240,7 @@ func TestBuildRestocking_CoPresentSeller_LoiterPinNoHuddle(t *testing.T) {
 		RestockPolicy:     producePolicy("ale", 40),
 		WorkStructureID:   "brewery",
 		InsideStructureID: "brewery", // keeper works inside the owner-only shop
-		Inventory:         map[sim.ItemKind]int{"ale": 40},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}),
 	}
 	snap := &sim.Snapshot{
 		Actors:     map[sim.ActorID]*sim.ActorSnapshot{"merchant": subj, "brewer": supplier},
@@ -275,7 +275,7 @@ func TestBuildRestocking_LoiteringSellerNotCoPresent(t *testing.T) {
 	pin := sim.WorldPos{X: 100, Y: 100}
 	subj := &sim.ActorSnapshot{
 		Coins:         20,
-		Inventory:     map[sim.ItemKind]int{"ale": 1},
+		Goods:         sim.GoodsOf(map[sim.ItemKind]int{"ale": 1}),
 		RestockPolicy: buyPolicy("ale", 20),
 		Pos:           pin.Tile(),
 	}
@@ -284,7 +284,7 @@ func TestBuildRestocking_LoiteringSellerNotCoPresent(t *testing.T) {
 		RestockPolicy:   producePolicy("ale", 40),
 		WorkStructureID: "brewery",
 		Pos:             pin.Tile(), // also loitering at the pin, NOT inside
-		Inventory:       map[sim.ItemKind]int{"ale": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}),
 	}
 	snap := &sim.Snapshot{
 		Actors:     map[sim.ActorID]*sim.ActorSnapshot{"merchant": subj, "brewer": supplier},
@@ -360,7 +360,7 @@ func TestRenderRestocking_BuyHereImperative(t *testing.T) {
 func TestBuildRestocking_PendingOfferToCoPresentSeller(t *testing.T) {
 	subj := &sim.ActorSnapshot{
 		Coins:           20,
-		Inventory:       map[sim.ItemKind]int{"ale": 1},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"ale": 1}),
 		RestockPolicy:   buyPolicy("ale", 20),
 		CurrentHuddleID: "h1",
 	}
@@ -368,7 +368,7 @@ func TestBuildRestocking_PendingOfferToCoPresentSeller(t *testing.T) {
 		DisplayName:     "Anders Brewer",
 		RestockPolicy:   producePolicy("ale", 40),
 		WorkStructureID: "brewery",
-		Inventory:       map[sim.ItemKind]int{"ale": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}),
 		CurrentHuddleID: "h1",
 	}
 	snap := &sim.Snapshot{
@@ -396,7 +396,7 @@ func TestBuildRestocking_PendingOfferToCoPresentSeller(t *testing.T) {
 func TestBuildRestocking_PendingOfferToOtherSeller_FlagUnset(t *testing.T) {
 	subj := &sim.ActorSnapshot{
 		Coins:           20,
-		Inventory:       map[sim.ItemKind]int{"ale": 1},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"ale": 1}),
 		RestockPolicy:   buyPolicy("ale", 20),
 		CurrentHuddleID: "h1",
 	}
@@ -404,7 +404,7 @@ func TestBuildRestocking_PendingOfferToOtherSeller_FlagUnset(t *testing.T) {
 		DisplayName:     "Anders Brewer",
 		RestockPolicy:   producePolicy("ale", 40),
 		WorkStructureID: "brewery",
-		Inventory:       map[sim.ItemKind]int{"ale": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}),
 		CurrentHuddleID: "h1",
 	}
 	snap := &sim.Snapshot{
@@ -471,12 +471,12 @@ func TestRenderRestocking_PendingOfferWaitLine(t *testing.T) {
 func TestBuildRestocking_CoPresentSeller_Deterministic(t *testing.T) {
 	subj := &sim.ActorSnapshot{
 		Coins:           20,
-		Inventory:       map[sim.ItemKind]int{"ale": 1},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"ale": 1}),
 		RestockPolicy:   buyPolicy("ale", 20),
 		CurrentHuddleID: "h1",
 	}
-	ann := &sim.ActorSnapshot{DisplayName: "Ann", WorkStructureID: "brewery", Inventory: map[sim.ItemKind]int{"ale": 40}, CurrentHuddleID: "h1", RestockPolicy: producePolicy("ale", 40)}
-	zed := &sim.ActorSnapshot{DisplayName: "Zed", WorkStructureID: "brewery", Inventory: map[sim.ItemKind]int{"ale": 40}, CurrentHuddleID: "h1", RestockPolicy: producePolicy("ale", 40)}
+	ann := &sim.ActorSnapshot{DisplayName: "Ann", WorkStructureID: "brewery", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}), CurrentHuddleID: "h1", RestockPolicy: producePolicy("ale", 40)}
+	zed := &sim.ActorSnapshot{DisplayName: "Zed", WorkStructureID: "brewery", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}), CurrentHuddleID: "h1", RestockPolicy: producePolicy("ale", 40)}
 	snap := &sim.Snapshot{
 		Actors:            map[sim.ActorID]*sim.ActorSnapshot{"merchant": subj, "z_seller": zed, "a_seller": ann},
 		Structures:        map[sim.StructureID]*sim.Structure{"brewery": {ID: "brewery", DisplayName: "The Brewery"}},
@@ -501,16 +501,16 @@ func TestBuildRestocking_CoPresentSeller_Deterministic(t *testing.T) {
 // item (LLM-216: no actionable buy path), so the vendor-resolution result is what
 // this test is really about.
 func TestBuildRestocking_VendorExclusions(t *testing.T) {
-	subj := &sim.ActorSnapshot{Coins: 20, Inventory: map[sim.ItemKind]int{"ale": 1}, RestockPolicy: buyPolicy("ale", 20)}
+	subj := &sim.ActorSnapshot{Coins: 20, Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 1}), RestockPolicy: buyPolicy("ale", 20)}
 	// PC holding ale — excluded (PCs don't sell through the NPC commerce path).
 	// All three carry a produce policy so the ONLY reason they drop is the
 	// PC / no-workplace / ghost-structure rule under test, not the LLM-252
 	// first-hand-supplier gate.
-	pcSeller := &sim.ActorSnapshot{Kind: sim.KindPC, WorkStructureID: "brewery", Inventory: map[sim.ItemKind]int{"ale": 40}, RestockPolicy: producePolicy("ale", 40)}
+	pcSeller := &sim.ActorSnapshot{Kind: sim.KindPC, WorkStructureID: "brewery", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}), RestockPolicy: producePolicy("ale", 40)}
 	// No workplace — excluded.
-	noWork := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"ale": 40}, RestockPolicy: producePolicy("ale", 40)}
+	noWork := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}), RestockPolicy: producePolicy("ale", 40)}
 	// Workplace not in snapshot.Structures — excluded (unactionable destination).
-	ghost := &sim.ActorSnapshot{WorkStructureID: "nowhere", Inventory: map[sim.ItemKind]int{"ale": 40}, RestockPolicy: producePolicy("ale", 40)}
+	ghost := &sim.ActorSnapshot{WorkStructureID: "nowhere", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}), RestockPolicy: producePolicy("ale", 40)}
 	snap := &sim.Snapshot{
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{
 			"merchant": subj, "pc": pcSeller, "drifter": noWork, "ghost": ghost,
@@ -532,7 +532,7 @@ func TestBuildRestocking_VendorExclusions(t *testing.T) {
 // here (that's the produce side, not restock).
 func TestBuildRestocking_ProduceEntriesIgnored(t *testing.T) {
 	subj := &sim.ActorSnapshot{
-		Inventory: map[sim.ItemKind]int{"bread": 0},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 0}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "bread", Source: sim.RestockSourceProduce, Max: 20},
 		}},
@@ -552,10 +552,10 @@ func TestBuildRestocking_ProduceEntriesIgnored(t *testing.T) {
 // lowest VendorID (so the per-buyer price hint is stable). Runs many times to
 // catch map-order nondeterminism.
 func TestFindItemVendors_DedupeByStructure(t *testing.T) {
-	subj := &sim.ActorSnapshot{Coins: 20, Inventory: map[sim.ItemKind]int{"ale": 1}, RestockPolicy: buyPolicy("ale", 20)}
+	subj := &sim.ActorSnapshot{Coins: 20, Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 1}), RestockPolicy: buyPolicy("ale", 20)}
 	// Two brewers at the same structure; "anders" (< "bramble") is the rep.
-	anders := &sim.ActorSnapshot{WorkStructureID: "brewery", Inventory: map[sim.ItemKind]int{"ale": 40}, RestockPolicy: producePolicy("ale", 40)}
-	bramble := &sim.ActorSnapshot{WorkStructureID: "brewery", Inventory: map[sim.ItemKind]int{"ale": 40}, RestockPolicy: producePolicy("ale", 40)}
+	anders := &sim.ActorSnapshot{WorkStructureID: "brewery", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}), RestockPolicy: producePolicy("ale", 40)}
+	bramble := &sim.ActorSnapshot{WorkStructureID: "brewery", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}), RestockPolicy: producePolicy("ale", 40)}
 	pbAnders := sim.NewRingBuffer[sim.PriceObservation](4)
 	pbAnders.Push(sim.PriceObservation{BuyerID: "merchant", Amount: 2, Qty: 1, Consumers: 1, At: time.Now().UTC()})
 	pbBramble := sim.NewRingBuffer[sim.PriceObservation](4)
@@ -583,8 +583,8 @@ func TestFindItemVendors_DedupeByStructure(t *testing.T) {
 }
 
 func TestBuildRestocking_PriceFromPriceBook(t *testing.T) {
-	subj := &sim.ActorSnapshot{Coins: 20, Inventory: map[sim.ItemKind]int{"ale": 1}, RestockPolicy: buyPolicy("ale", 20)}
-	supplier := &sim.ActorSnapshot{WorkStructureID: "brewery", Inventory: map[sim.ItemKind]int{"ale": 40}, RestockPolicy: producePolicy("ale", 40)}
+	subj := &sim.ActorSnapshot{Coins: 20, Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 1}), RestockPolicy: buyPolicy("ale", 20)}
+	supplier := &sim.ActorSnapshot{WorkStructureID: "brewery", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}), RestockPolicy: producePolicy("ale", 40)}
 	pb := sim.NewRingBuffer[sim.PriceObservation](4)
 	pb.Push(sim.PriceObservation{BuyerID: "merchant", Amount: 2, Qty: 1, Consumers: 1, At: time.Now().UTC()})
 	snap := &sim.Snapshot{
@@ -610,8 +610,8 @@ func TestBuildRestocking_PriceFromPriceBook(t *testing.T) {
 // floored unit price. Last paid 5 coins for 2 ale; 9 coins covers 3 at that rate
 // — a floored unit price (5/2 = 2) would wrongly read 9/2 = 4 and over-promise.
 func TestBuildRestocking_AffordabilityFromBundleRatio(t *testing.T) {
-	subj := &sim.ActorSnapshot{Coins: 9, Inventory: map[sim.ItemKind]int{"ale": 1}, RestockPolicy: buyPolicy("ale", 20)}
-	supplier := &sim.ActorSnapshot{WorkStructureID: "brewery", Inventory: map[sim.ItemKind]int{"ale": 40}, RestockPolicy: producePolicy("ale", 40)}
+	subj := &sim.ActorSnapshot{Coins: 9, Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 1}), RestockPolicy: buyPolicy("ale", 20)}
+	supplier := &sim.ActorSnapshot{WorkStructureID: "brewery", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}), RestockPolicy: producePolicy("ale", 40)}
 	pb := sim.NewRingBuffer[sim.PriceObservation](4)
 	pb.Push(sim.PriceObservation{BuyerID: "merchant", Amount: 5, Qty: 2, Consumers: 1, At: time.Now().UTC()})
 	snap := &sim.Snapshot{
@@ -641,7 +641,7 @@ func TestBuildRestocking_AffordabilityFromBundleRatio(t *testing.T) {
 // two sellers, identical observation timestamp, different rates — the lowest
 // seller id must win deterministically rather than tracking map-iteration order.
 func TestBuildRestocking_AffordabilityDeterministicOnTimestampTie(t *testing.T) {
-	subj := &sim.ActorSnapshot{Coins: 100, Inventory: map[sim.ItemKind]int{"ale": 1}, RestockPolicy: buyPolicy("ale", 20)}
+	subj := &sim.ActorSnapshot{Coins: 100, Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 1}), RestockPolicy: buyPolicy("ale", 20)}
 	at := time.Now().UTC()
 	pbAnders := sim.NewRingBuffer[sim.PriceObservation](4)
 	pbAnders.Push(sim.PriceObservation{BuyerID: "merchant", Amount: 10, Qty: 1, Consumers: 1, At: at}) // 10/unit → 10 affordable
@@ -650,7 +650,7 @@ func TestBuildRestocking_AffordabilityDeterministicOnTimestampTie(t *testing.T) 
 	// One resolvable, affordable supplier (anders at 10/unit ≤ 100 coins) so the item
 	// has an actionable buy path and survives; AffordableQty reads the PriceBook, not
 	// the vendor list, so the timestamp-tie determinism is unaffected.
-	anders := &sim.ActorSnapshot{WorkStructureID: "abbey", Inventory: map[sim.ItemKind]int{"ale": 40}, RestockPolicy: producePolicy("ale", 40)}
+	anders := &sim.ActorSnapshot{WorkStructureID: "abbey", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}), RestockPolicy: producePolicy("ale", 40)}
 	snap := &sim.Snapshot{
 		Actors:     map[sim.ActorID]*sim.ActorSnapshot{"merchant": subj, "anders": anders},
 		Structures: map[sim.StructureID]*sim.Structure{"abbey": {ID: "abbey", DisplayName: "Abbey Brewhouse"}},
@@ -802,15 +802,15 @@ func TestBuildRestocking_DropsRememberedShutSupplier(t *testing.T) {
 	now := time.Date(2026, 5, 30, 12, 0, 0, 0, time.UTC)
 	subj := &sim.ActorSnapshot{
 		Coins:         20, // not broke; prices are unknown anyway, so affordability isn't in play
-		Inventory:     map[sim.ItemKind]int{"ale": 2},
+		Goods:         sim.GoodsOf(map[sim.ItemKind]int{"ale": 2}),
 		RestockPolicy: buyPolicy("ale", 20),
 		// He remembers the Abbey (alphabetically first) shut; the Brewery he does not.
 		Observed: sim.NewObservedStates(map[sim.ObservedStateKey]time.Time{
 			{StructureID: "abbey", Condition: sim.ObservedClosed}: now.Add(-time.Hour),
 		}),
 	}
-	amos := &sim.ActorSnapshot{WorkStructureID: "abbey", Inventory: map[sim.ItemKind]int{"ale": 40}, State: sim.StateIdle, RestockPolicy: producePolicy("ale", 40)}
-	bram := &sim.ActorSnapshot{WorkStructureID: "brewery", Inventory: map[sim.ItemKind]int{"ale": 40}, State: sim.StateIdle, RestockPolicy: producePolicy("ale", 40)}
+	amos := &sim.ActorSnapshot{WorkStructureID: "abbey", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}), State: sim.StateIdle, RestockPolicy: producePolicy("ale", 40)}
+	bram := &sim.ActorSnapshot{WorkStructureID: "brewery", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}), State: sim.StateIdle, RestockPolicy: producePolicy("ale", 40)}
 	snap := &sim.Snapshot{
 		PublishedAt: now,
 		Actors:      map[sim.ActorID]*sim.ActorSnapshot{"merchant": subj, "amos": amos, "bram": bram},
@@ -857,8 +857,8 @@ func TestBuildRestocking_MeansToPaySupplier(t *testing.T) {
 		if withGoods {
 			inv["skillet"] = 1 // something else in the pack, and so something to trade
 		}
-		subj := &sim.ActorSnapshot{Coins: coins, Inventory: inv, RestockPolicy: buyPolicy("ale", 20)}
-		supplier := &sim.ActorSnapshot{WorkStructureID: "brewery", Inventory: map[sim.ItemKind]int{"ale": 40}, RestockPolicy: producePolicy("ale", 40)}
+		subj := &sim.ActorSnapshot{Coins: coins, Goods: sim.GoodsOf(inv), RestockPolicy: buyPolicy("ale", 20)}
+		supplier := &sim.ActorSnapshot{WorkStructureID: "brewery", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}), RestockPolicy: producePolicy("ale", 40)}
 		snap := &sim.Snapshot{
 			PublishedAt:       time.Date(2026, 5, 30, 12, 0, 0, 0, time.UTC),
 			Actors:            map[sim.ActorID]*sim.ActorSnapshot{"merchant": subj, "brewer": supplier},
@@ -1064,7 +1064,7 @@ func TestRenderRestocking_HeaderNeutral(t *testing.T) {
 // no longer carried on the view (LLM-427: the phantom-loss source).
 func TestBuildRestocking_RecentSalesUnits(t *testing.T) {
 	now := time.Date(2026, 6, 23, 12, 0, 0, 0, time.UTC)
-	subj := &sim.ActorSnapshot{Coins: 20, Inventory: map[sim.ItemKind]int{"ale": 2}, RestockPolicy: buyPolicy("ale", 20)}
+	subj := &sim.ActorSnapshot{Coins: 20, Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 2}), RestockPolicy: buyPolicy("ale", 20)}
 	// merchant-as-SELLER ring for ale: a 2×3 = 6-unit sale (12 coins) and a solo
 	// 4-unit sale (8 coins) in window, plus a stale 99-unit sale 10 days back.
 	pb := sim.NewRingBuffer[sim.PriceObservation](20)
@@ -1079,7 +1079,7 @@ func TestBuildRestocking_RecentSalesUnits(t *testing.T) {
 	// That supplier as a resolvable, affordable vendor (last paid 7 ≤ 20 coins) so the
 	// low item has an actionable buy path and surfaces (LLM-216); the sell-through and
 	// cost figures under test read the price book, not the vendor list.
-	supplierActor := &sim.ActorSnapshot{WorkStructureID: "supplyDepot", Inventory: map[sim.ItemKind]int{"ale": 40}, RestockPolicy: producePolicy("ale", 40)}
+	supplierActor := &sim.ActorSnapshot{WorkStructureID: "supplyDepot", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}), RestockPolicy: producePolicy("ale", 40)}
 	snap := &sim.Snapshot{
 		PublishedAt: now,
 		Actors:      map[sim.ActorID]*sim.ActorSnapshot{"merchant": subj, "supplier": supplierActor},
@@ -1111,13 +1111,13 @@ func TestBuildRestocking_RecentSalesUnits(t *testing.T) {
 // stays silent rather than asserting a rate from someone else's book.
 func TestBuildRestocking_RecentSalesUnits_NoSellerHistory(t *testing.T) {
 	now := time.Date(2026, 6, 23, 12, 0, 0, 0, time.UTC)
-	subj := &sim.ActorSnapshot{Coins: 20, Inventory: map[sim.ItemKind]int{"ale": 2}, RestockPolicy: buyPolicy("ale", 20)}
+	subj := &sim.ActorSnapshot{Coins: 20, Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 2}), RestockPolicy: buyPolicy("ale", 20)}
 	pb := sim.NewRingBuffer[sim.PriceObservation](20)
 	pb.Push(sim.PriceObservation{BuyerID: "merchant", Amount: 4, Qty: 4, Consumers: 1, At: now.Add(-1 * time.Hour)})
 	// The other party as a resolvable, affordable vendor so the low item surfaces
 	// (LLM-216); RecentSalesUnits under test reads the merchant-as-SELLER ring, which
 	// has no entry here — the point of the test.
-	elseActor := &sim.ActorSnapshot{WorkStructureID: "elseStore", Inventory: map[sim.ItemKind]int{"ale": 40}, RestockPolicy: producePolicy("ale", 40)}
+	elseActor := &sim.ActorSnapshot{WorkStructureID: "elseStore", Goods: sim.GoodsOf(map[sim.ItemKind]int{"ale": 40}), RestockPolicy: producePolicy("ale", 40)}
 	snap := &sim.Snapshot{
 		PublishedAt: now,
 		Actors:      map[sim.ActorID]*sim.ActorSnapshot{"merchant": subj, "someone_else": elseActor},
@@ -1316,7 +1316,7 @@ func TestRestockMarginTierOf(t *testing.T) {
 // supplier isn't dropped as unaffordable.
 func TestBuildRestocking_ResaleUnitAndSelfUse(t *testing.T) {
 	now := time.Date(2026, 6, 23, 12, 0, 0, 0, time.UTC)
-	subj := &sim.ActorSnapshot{Coins: 100, Inventory: map[sim.ItemKind]int{"milk": 4}, RestockPolicy: buyPolicy("milk", 20)}
+	subj := &sim.ActorSnapshot{Coins: 100, Goods: sim.GoodsOf(map[sim.ItemKind]int{"milk": 4}), RestockPolicy: buyPolicy("milk", 20)}
 	// merchant-as-SELLER ring for milk (resale rate): 9 units for 12 coins → 1.3 → 1.
 	sellPB := sim.NewRingBuffer[sim.PriceObservation](20)
 	sellPB.Push(sim.PriceObservation{BuyerID: "cust", Amount: 12, Qty: 9, Consumers: 1, At: now.Add(-2 * 24 * time.Hour)})
@@ -1324,7 +1324,7 @@ func TestBuildRestocking_ResaleUnitAndSelfUse(t *testing.T) {
 	// (bundle price 40 ≤ 100 coins, so the supplier survives the affordability drop).
 	buyPB := sim.NewRingBuffer[sim.PriceObservation](20)
 	buyPB.Push(sim.PriceObservation{BuyerID: "merchant", Amount: 40, Qty: 35, Consumers: 1, At: now.Add(-1 * 24 * time.Hour)})
-	supplierActor := &sim.ActorSnapshot{WorkStructureID: "farm", Inventory: map[sim.ItemKind]int{"milk": 40}, RestockPolicy: producePolicy("milk", 40)}
+	supplierActor := &sim.ActorSnapshot{WorkStructureID: "farm", Goods: sim.GoodsOf(map[sim.ItemKind]int{"milk": 40}), RestockPolicy: producePolicy("milk", 40)}
 	snap := &sim.Snapshot{
 		PublishedAt: now,
 		Actors:      map[sim.ActorID]*sim.ActorSnapshot{"merchant": subj, "supplier": supplierActor},
@@ -1353,12 +1353,12 @@ func TestBuildRestocking_ResaleUnitAndSelfUse(t *testing.T) {
 
 	// Boundary: bought 10 against 8 SOLD is NOT over-buying (10 < 2×8+1 = 17) — a
 	// healthy shop restocking about what it moves. ResaleUnit rounds its 16/8 = 2.
-	subj2 := &sim.ActorSnapshot{Coins: 100, Inventory: map[sim.ItemKind]int{"milk": 4}, RestockPolicy: buyPolicy("milk", 20)}
+	subj2 := &sim.ActorSnapshot{Coins: 100, Goods: sim.GoodsOf(map[sim.ItemKind]int{"milk": 4}), RestockPolicy: buyPolicy("milk", 20)}
 	sellPB2 := sim.NewRingBuffer[sim.PriceObservation](20)
 	sellPB2.Push(sim.PriceObservation{BuyerID: "cust", Amount: 16, Qty: 8, Consumers: 1, At: now.Add(-2 * 24 * time.Hour)})
 	buyPB2 := sim.NewRingBuffer[sim.PriceObservation](20)
 	buyPB2.Push(sim.PriceObservation{BuyerID: "merchant", Amount: 10, Qty: 10, Consumers: 1, At: now.Add(-1 * 24 * time.Hour)})
-	supplier2 := &sim.ActorSnapshot{WorkStructureID: "farm", Inventory: map[sim.ItemKind]int{"milk": 40}, RestockPolicy: producePolicy("milk", 40)}
+	supplier2 := &sim.ActorSnapshot{WorkStructureID: "farm", Goods: sim.GoodsOf(map[sim.ItemKind]int{"milk": 40}), RestockPolicy: producePolicy("milk", 40)}
 	snap2 := &sim.Snapshot{
 		PublishedAt: now,
 		Actors:      map[sim.ActorID]*sim.ActorSnapshot{"merchant": subj2, "supplier": supplier2},
@@ -1437,9 +1437,9 @@ func carrotSupplyChainSnap(subj *sim.ActorSnapshot, coPresent bool) *sim.Snapsho
 		huddle = "h1"
 		subj.CurrentHuddleID = huddle
 	}
-	moses := &sim.ActorSnapshot{DisplayName: "Moses", WorkStructureID: "farm", Inventory: map[sim.ItemKind]int{"carrots": 40}, RestockPolicy: producePolicy("carrots", 40), CurrentHuddleID: huddle}
-	john := &sim.ActorSnapshot{DisplayName: "John Ellis", WorkStructureID: "tavern", Inventory: map[sim.ItemKind]int{"carrots": 12}, RestockPolicy: buyPolicy("carrots", 12), CurrentHuddleID: huddle}
-	josiah := &sim.ActorSnapshot{DisplayName: "Josiah Thorne", WorkStructureID: "store", Inventory: map[sim.ItemKind]int{"carrots": 20}, RestockPolicy: buyPolicy("carrots", 6), CurrentHuddleID: huddle}
+	moses := &sim.ActorSnapshot{DisplayName: "Moses", WorkStructureID: "farm", Goods: sim.GoodsOf(map[sim.ItemKind]int{"carrots": 40}), RestockPolicy: producePolicy("carrots", 40), CurrentHuddleID: huddle}
+	john := &sim.ActorSnapshot{DisplayName: "John Ellis", WorkStructureID: "tavern", Goods: sim.GoodsOf(map[sim.ItemKind]int{"carrots": 12}), RestockPolicy: buyPolicy("carrots", 12), CurrentHuddleID: huddle}
+	josiah := &sim.ActorSnapshot{DisplayName: "Josiah Thorne", WorkStructureID: "store", Goods: sim.GoodsOf(map[sim.ItemKind]int{"carrots": 20}), RestockPolicy: buyPolicy("carrots", 6), CurrentHuddleID: huddle}
 	return &sim.Snapshot{
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{"subj": subj, "moses": moses, "john": john, "josiah": josiah},
 		Structures: map[sim.StructureID]*sim.Structure{
@@ -1461,7 +1461,7 @@ func carrotSupplyChainSnap(subj *sim.ActorSnapshot, coPresent bool) *sim.Snapsho
 // carrot buy-back. The buyer here is a non-distributor, so its suppliers collapse to
 // the producing farm and the distributor store; the tavern (a reseller) is gone.
 func TestFindItemVendors_ExcludesResellerHoldingBoughtStock(t *testing.T) {
-	subj := &sim.ActorSnapshot{Coins: 50, Inventory: map[sim.ItemKind]int{"carrots": 1}, RestockPolicy: buyPolicy("carrots", 12)}
+	subj := &sim.ActorSnapshot{Coins: 50, Goods: sim.GoodsOf(map[sim.ItemKind]int{"carrots": 1}), RestockPolicy: buyPolicy("carrots", 12)}
 	snap := carrotSupplyChainSnap(subj, false)
 	got := map[sim.StructureID]bool{}
 	vendors, _ := findItemVendors(snap, "subj", subj, "carrots")
@@ -1488,7 +1488,7 @@ func TestFindItemVendors_ExcludesResellerHoldingBoughtStock(t *testing.T) {
 // is surfaced; with the producing Moses also co-present, HE is the one named.
 func TestCoPresentSellerForItem_ExcludesReseller(t *testing.T) {
 	// Only the reseller (John) is co-present → no co-present restock seller.
-	subjA := &sim.ActorSnapshot{Coins: 50, Inventory: map[sim.ItemKind]int{"carrots": 1}, RestockPolicy: buyPolicy("carrots", 12)}
+	subjA := &sim.ActorSnapshot{Coins: 50, Goods: sim.GoodsOf(map[sim.ItemKind]int{"carrots": 1}), RestockPolicy: buyPolicy("carrots", 12)}
 	snapA := carrotSupplyChainSnap(subjA, true)
 	// Take Moses and Josiah out of the huddle so ONLY the reseller John is co-present.
 	snapA.Actors["moses"].CurrentHuddleID = "elsewhere"
@@ -1498,7 +1498,7 @@ func TestCoPresentSellerForItem_ExcludesReseller(t *testing.T) {
 	}
 
 	// Producer Moses is co-present → HE is the named co-present seller.
-	subjB := &sim.ActorSnapshot{Coins: 50, Inventory: map[sim.ItemKind]int{"carrots": 1}, RestockPolicy: buyPolicy("carrots", 12)}
+	subjB := &sim.ActorSnapshot{Coins: 50, Goods: sim.GoodsOf(map[sim.ItemKind]int{"carrots": 1}), RestockPolicy: buyPolicy("carrots", 12)}
 	snapB := carrotSupplyChainSnap(subjB, true)
 	snapB.Actors["josiah"].CurrentHuddleID = "elsewhere"
 	if name, id := coPresentSellerForItem(snapB, "subj", subjB, "carrots"); id != "moses" || name != "Moses" {
@@ -1524,7 +1524,7 @@ func degradeMosesFarm(snap *sim.Snapshot) {
 // shelf hits zero. Guards against a future re-add of the dropped degrade-based seller
 // exclusion (fix #2), which would starve the recovery loop.
 func TestFindItemVendors_DegradedSellerStillListedWhileStocked(t *testing.T) {
-	subj := &sim.ActorSnapshot{Coins: 50, Inventory: map[sim.ItemKind]int{"carrots": 1}, RestockPolicy: buyPolicy("carrots", 12)}
+	subj := &sim.ActorSnapshot{Coins: 50, Goods: sim.GoodsOf(map[sim.ItemKind]int{"carrots": 1}), RestockPolicy: buyPolicy("carrots", 12)}
 	snap := carrotSupplyChainSnap(subj, false)
 	degradeMosesFarm(snap)
 	listed := func() map[sim.StructureID]bool {
@@ -1540,7 +1540,7 @@ func TestFindItemVendors_DegradedSellerStillListedWhileStocked(t *testing.T) {
 		t.Errorf("a degraded seller that still holds stock must remain a restock supplier (LLM-304 recovery loop), got %v", got)
 	}
 	// Sold down to empty → drops out via the qty>0 gate, no degrade check needed.
-	snap.Actors["moses"].Inventory["carrots"] = 0
+	snap.Actors["moses"].Goods.Set("carrots", 0)
 	if got := listed(); got["farm"] {
 		t.Errorf("a seller sold down to 0 must drop out via the qty>0 gate, got %v", got)
 	}
@@ -1553,7 +1553,7 @@ func TestFindItemVendors_DegradedSellerStillListedWhileStocked(t *testing.T) {
 // seller (naming him is exactly what lets a buyer clear his shelves — his recovery
 // path). The helper keys on stock, never on wear; sold empty, he drops out via qty>0.
 func TestCoPresentSellerForItem_NamesDegradedSellerWhileStocked(t *testing.T) {
-	subj := &sim.ActorSnapshot{Coins: 50, Inventory: map[sim.ItemKind]int{"carrots": 1}, RestockPolicy: buyPolicy("carrots", 12)}
+	subj := &sim.ActorSnapshot{Coins: 50, Goods: sim.GoodsOf(map[sim.ItemKind]int{"carrots": 1}), RestockPolicy: buyPolicy("carrots", 12)}
 	snap := carrotSupplyChainSnap(subj, true)
 	// Only the producer Moses co-present (drop the reseller + distributor from the huddle).
 	snap.Actors["john"].CurrentHuddleID = "elsewhere"
@@ -1564,7 +1564,7 @@ func TestCoPresentSellerForItem_NamesDegradedSellerWhileStocked(t *testing.T) {
 		t.Errorf("a degraded seller that still holds stock must still be named co-present (LLM-304 recovery), got %q/%q", name, id)
 	}
 	// Sold down to empty → drops out via the qty>0 gate.
-	snap.Actors["moses"].Inventory["carrots"] = 0
+	snap.Actors["moses"].Goods.Set("carrots", 0)
 	if name, id := coPresentSellerForItem(snap, "subj", subj, "carrots"); name != "" || id != "" {
 		t.Errorf("a co-present seller sold down to 0 must drop out via qty>0, got %q/%q", name, id)
 	}
@@ -1738,9 +1738,9 @@ func TestRestocking_AHandOfHisOwnPlace(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			sawyer := &sim.ActorSnapshot{DisplayName: "Jotham Garrick", Coins: 40, WorkStructureID: "mill", InsideStructureID: c.sawyerIn, CurrentHuddleID: c.sawyerTalk,
-				Inventory: map[sim.ItemKind]int{}, RestockPolicy: buyPolicy("log", 24), Acquaintances: map[string]sim.Acquaintance{"Enos Garrick": {}}}
+				RestockPolicy: buyPolicy("log", 24), Acquaintances: map[string]sim.Acquaintance{"Enos Garrick": {}}}
 			son := &sim.ActorSnapshot{DisplayName: "Enos Garrick", WorkStructureID: "mill", InsideStructureID: c.sonIn,
-				Inventory: map[sim.ItemKind]int{"log": 12}, RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "log", Source: sim.RestockSourceForage, Max: 48}}}}
+				Goods: sim.GoodsOf(map[sim.ItemKind]int{"log": 12}), RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "log", Source: sim.RestockSourceForage, Max: 48}}}}
 			snap := &sim.Snapshot{
 				PublishedAt:       time.Date(2026, 5, 30, 12, 0, 0, 0, time.UTC),
 				Actors:            map[sim.ActorID]*sim.ActorSnapshot{"sawyer": sawyer, "son": son},

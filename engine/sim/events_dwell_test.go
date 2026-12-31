@@ -37,12 +37,12 @@ func buildConsumeDwellWorld(t *testing.T) (*sim.World, *capturedDwellEvents, con
 	})
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"hannah": {
-			ID:        "hannah",
-			LLMAgent:  "hannah-innkeeper",
-			Kind:      sim.KindNPCStateful,
-			Pos:       sim.TilePos{X: 105, Y: 100},
-			Needs:     map[sim.NeedKey]int{"hunger": 20, "thirst": 5, "tiredness": 5},
-			Inventory: map[sim.ItemKind]int{"stew": 2, "water": 1},
+			ID:       "hannah",
+			LLMAgent: "hannah-innkeeper",
+			Kind:     sim.KindNPCStateful,
+			Pos:      sim.TilePos{X: 105, Y: 100},
+			Needs:    map[sim.NeedKey]int{"hunger": 20, "thirst": 5, "tiredness": 5},
+			Goods:    sim.GoodsOf(map[sim.ItemKind]int{"stew": 2, "water": 1}),
 		},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)

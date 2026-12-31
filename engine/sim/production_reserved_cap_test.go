@@ -65,7 +65,7 @@ func buildSmithWorldWith(t *testing.T, recipe *sim.ItemRecipe, hearthLit bool, s
 			Kind:              sim.KindNPCStateful,
 			InsideStructureID: "forge",
 			WorkStructureID:   "forge",
-			Inventory:         inv,
+			Goods:             sim.GoodsOf(inv),
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 				{Item: "shovel", Source: sim.RestockSourceProduce, Max: shovelCap},
 			}},

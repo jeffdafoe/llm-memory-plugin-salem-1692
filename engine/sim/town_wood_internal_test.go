@@ -21,7 +21,8 @@ func townVillage(t *testing.T) *World {
 	gideon.Attributes = map[string][]byte{AttrConstable: nil}
 	gideon.WorkStructureID, gideon.InsideStructureID = hall, hall
 	gideon.ScheduleStartMin, gideon.ScheduleEndMin = &start, &end
-	gideon.Inventory, gideon.RecentActions = map[ItemKind]int{}, NewRingBuffer[Action](4)
+	gideon.RecentActions = NewRingBuffer[Action](4)
+	gideon.Goods = Goods{}
 	w.Actors[gideon.ID] = gideon
 	w.Structures[hall] = &Structure{ID: hall, DisplayName: "Meeting House"}
 	dx, dy := 1, 1
@@ -69,14 +70,14 @@ func TestTownWood_ComesWithTheCart(t *testing.T) {
 	if mostOnCart != 20 || w.Environment.TownWood != 20 || c.TownWood != 0 || !c.atHome() || len(c.Load) != 0 {
 		t.Errorf("%d lay on the cart, %d are on the pile, the cart is %+v", mostOnCart, w.Environment.TownWood, c)
 	}
-	if inn.State != OrderStateDelivered || w.Actors["hannah"].Inventory["firewood"] != 10 || jotham.Inventory["firewood"] != 10 {
-		t.Errorf("the Inn's load is %s; the Inn has %d, the yard %d", inn.State, w.Actors["hannah"].Inventory["firewood"], jotham.Inventory["firewood"])
+	if inn.State != OrderStateDelivered || w.Actors["hannah"].Goods.Count("firewood") != 10 || jotham.Goods.Count("firewood") != 10 {
+		t.Errorf("the Inn's load is %s; the Inn has %d, the yard %d", inn.State, w.Actors["hannah"].Goods.Count("firewood"), jotham.Goods.Count("firewood"))
 	}
 	// 1.39 is 2 whole coins: 40 for the wood. The load of the Inn: 6 and the fee.
 	if jotham.Coins != 5+40+6 || enos.Coins != 1+2+2 || w.Environment.TownChest != 500-42 {
 		t.Errorf("Jotham has %d coins, Enos %d, the chest %d", jotham.Coins, enos.Coins, w.Environment.TownChest)
 	}
-	if w.Actors["gideon"].Inventory["firewood"] != 0 {
+	if w.Actors["gideon"].Goods.Count("firewood") != 0 {
 		t.Error("the constable has the town's wood in his pack")
 	}
 	if got := w.VillageObjects["pile"].CurrentState; got != "default" {
@@ -116,9 +117,9 @@ func TestTownWoodWanted(t *testing.T) {
 		{"November", func(w *World) { w.Settings.VillageMonthOverride = 11 }, 0},
 		{"no fireplace", func(w *World) { w.VillageObjects["hall"].Tags = []string{TagMeetingHouse} }, 0},
 		{"somebody's own house", func(w *World) { w.VillageObjects["hall"].OwnerActorID = "john" }, 0},
-		{"the yard has little", func(w *World) { w.Actors["jotham"].Inventory["firewood"] = 7 }, 7},
-		{"the yard has little enough", func(w *World) { w.Actors["jotham"].Inventory["firewood"] = 3 }, 3},
-		{"the yard has none", func(w *World) { w.Actors["jotham"].Inventory["firewood"] = 0 }, 0},
+		{"the yard has little", func(w *World) { w.Actors["jotham"].Goods.Set("firewood", 7) }, 7},
+		{"the yard has little enough", func(w *World) { w.Actors["jotham"].Goods.Set("firewood", 3) }, 3},
+		{"the yard has none", func(w *World) { w.Actors["jotham"].Goods.Set("firewood", 0) }, 0},
 		{"most is owed to somebody", func(w *World) { orderLoad(w, 1, "john", "firewood", 34, fourOClock) }, 6},
 		{"the sawyer is in another village", func(w *World) { delete(w.Actors, "jotham") }, 0},
 		{"a poor chest: the fee and the reserve count", func(w *World) { w.Environment.TownChest = 50 + 2 + 2*5 + 1 }, 5},
@@ -150,11 +151,11 @@ func TestTownWoodWanted(t *testing.T) {
 func TestTownWood_ALittle(t *testing.T) {
 	for _, load := range []bool{false, true} {
 		w := townVillage(t)
-		w.Actors["jotham"].Inventory["firewood"] = 13
+		w.Actors["jotham"].Goods.Set("firewood", 13)
 		if load {
 			orderLoad(w, 1, "hannah", "firewood", 10, fourOClock.Add(-time.Hour))
 		} else {
-			w.Actors["jotham"].Inventory["firewood"] = 3
+			w.Actors["jotham"].Goods.Set("firewood", 3)
 		}
 		liveOn(t, w, fourOClock, 10*time.Minute, nil)
 		if want := map[bool]int{false: 0, true: 3}[load]; w.Environment.TownWood != want {
@@ -169,8 +170,8 @@ func TestTownWood_OffTheShelf(t *testing.T) {
 	jotham, mill := w.Actors["jotham"], w.VillageObjects["mill"]
 	mill.OwnerActorID, mill.Tags = "jotham", []string{TagStore, TagBusiness}
 	shelve(jotham, mill, FirewoodItemKind, 40)
-	if got := buyTownWood(w, w.Environment.Carts[ox], w.Actors["enos"], fourOClock); got != 20 || OwnedQty(w, jotham, FirewoodItemKind) != 20 || jotham.Inventory[FirewoodItemKind] != 0 {
-		t.Errorf("it bought %d; he owns %d, %d of them in his pack", got, OwnedQty(w, jotham, FirewoodItemKind), jotham.Inventory[FirewoodItemKind])
+	if got := buyTownWood(w, w.Environment.Carts[ox], w.Actors["enos"], fourOClock); got != 20 || OwnedQty(w, jotham, FirewoodItemKind) != 20 || jotham.Goods.Count(FirewoodItemKind) != 0 {
+		t.Errorf("it bought %d; he owns %d, %d of them in his pack", got, OwnedQty(w, jotham, FirewoodItemKind), jotham.Goods.Count(FirewoodItemKind))
 	}
 }
 
@@ -285,7 +286,7 @@ func TestTownFire_Feeding(t *testing.T) {
 	w := townVillage(t)
 	w.Environment.TownWood = 10
 	gideon, hearth := w.Actors["gideon"], w.VillageObjects["hall"]
-	gideon.Inventory[FirewoodItemKind] = 3 // his own, which stays his
+	gideon.Goods.Set(FirewoodItemKind, 3) // his own, which stays his
 	all := 0
 	gideon.ScheduleStartMin, gideon.ScheduleEndMin = &all, &all // set below: the test runs at any hour
 	minute := localMinuteOfDay(w, time.Now().UTC())
@@ -310,8 +311,8 @@ func TestTownFire_Feeding(t *testing.T) {
 		t.Fatal(err)
 	}
 	left := HearthRemaining(hearth, time.Now().UTC())
-	if w.Environment.TownWood != 6 || gideon.Inventory[FirewoodItemKind] != 3 || left < 11*time.Hour || left > 12*time.Hour {
-		t.Errorf("fed: %d on the pile, %d his own, %v to burn", w.Environment.TownWood, gideon.Inventory[FirewoodItemKind], left)
+	if w.Environment.TownWood != 6 || gideon.Goods.Count(FirewoodItemKind) != 3 || left < 11*time.Hour || left > 12*time.Hour {
+		t.Errorf("fed: %d on the pile, %d his own, %v to burn", w.Environment.TownWood, gideon.Goods.Count(FirewoodItemKind), left)
 	}
 	if err := feed(t, w); err == nil || !strings.Contains(err.Error(), "burning well") {
 		t.Errorf("fed again at once: %v", err)

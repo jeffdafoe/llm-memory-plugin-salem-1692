@@ -98,7 +98,7 @@ func ironmaster(inv map[sim.ItemKind]int) *sim.ActorSnapshot {
 		ScheduleStartMin:   &start,
 		ScheduleEndMin:     &end,
 		Coins:              20,
-		Inventory:          inv,
+		Goods:              sim.GoodsOf(inv),
 		Needs:              map[sim.NeedKey]int{},
 		BusinessownerState: &sim.BusinessownerState{Flavor: "reserved"},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -117,7 +117,7 @@ func bloomerySnapshot(malcolm *sim.ActorSnapshot) *sim.Snapshot {
 	now := 600
 	zero := 0
 	josiah := distributorKeeper(sim.TilePos{X: -59, Y: -96}, "")
-	josiah.Inventory = map[sim.ItemKind]int{"firewood": 12}
+	josiah.Goods = sim.GoodsOf(map[sim.ItemKind]int{"firewood": 12})
 	vobjs, structs := distributorObjects()
 	vobjs[sim.VillageObjectID(bloomeryScenarioID)] = &sim.VillageObject{
 		ID:           sim.VillageObjectID(bloomeryScenarioID),

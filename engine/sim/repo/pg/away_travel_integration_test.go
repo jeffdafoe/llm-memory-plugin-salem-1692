@@ -22,7 +22,7 @@ func johnsWealth(w *sim.World) (coins int, goods map[sim.ItemKind]int, away bool
 	if a == nil {
 		return 0, nil, false
 	}
-	coins, goods = a.Coins, maps.Clone(a.Inventory)
+	coins, goods = a.Coins, maps.Clone(a.Goods.Counts())
 	if a.Away != nil {
 		coins += a.Away.Coins
 		for _, g := range a.Away.Pack {
@@ -79,8 +79,8 @@ func TestIntegration_AwayTravel_CrashTable(t *testing.T) {
 				for _, g := range john.Away.Pack {
 					pack[g.Kind] = g.Qty
 				}
-				if john.Coins != 45 || john.Away.Coins != 15 || !maps.Equal(john.Inventory, map[sim.ItemKind]int{"flour": 15}) || !maps.Equal(pack, map[sim.ItemKind]int{"flour": 5, "hammer": 1}) {
-					t.Errorf("at home %d coins and %v, on the road %d and %v", john.Coins, john.Inventory, john.Away.Coins, pack)
+				if john.Coins != 45 || john.Away.Coins != 15 || !maps.Equal(john.Goods.Counts(), map[sim.ItemKind]int{"flour": 15}) || !maps.Equal(pack, map[sim.ItemKind]int{"flour": 5, "hammer": 1}) {
+					t.Errorf("at home %d coins and %v, on the road %d and %v", john.Coins, john.Goods.Counts(), john.Away.Coins, pack)
 				}
 			} else if john.Away != nil || v.w.AwayActors[awayJohn] != nil {
 				t.Errorf("he is here, with the away record %+v", john.Away)

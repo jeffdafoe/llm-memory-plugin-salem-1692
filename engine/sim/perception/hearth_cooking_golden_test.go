@@ -58,13 +58,14 @@ func cookAtHearth(litUntil time.Duration, hearthTagged bool, wood int, batchOn b
 		ScheduleEndMin:    &end,
 		Coins:             25,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         inventory,
+		Goods:             sim.GoodsOf(inventory),
 		RestockPolicy:     producePolicy("porridge", 20),
 	}
 	if !batchOn {
 		// The makings for a batch: with an empty pot the cooking line speaks only
 		// of dishes she could start now (LLM-1219).
-		inventory["flour"], inventory["water"] = 2, 5
+		hannah.Goods.Set("flour", 2)
+		hannah.Goods.Set("water", 5)
 	}
 	if batchOn {
 		hannah.ProductionItem = "porridge"
@@ -145,7 +146,7 @@ func cookAtColdHearthNothingOn() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)
 // could not fill, ate bowl after bowl of stew instead.
 func cookAtColdHearthShelvesFull() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, id, warrants := cookAtHearth(-time.Hour, true, 6, false)
-	snap.Actors[id].Inventory["porridge"] = 18 // cap 20, and a batch makes 10
+	snap.Actors[id].Goods.Set("porridge", 18) // cap 20, and a batch makes 10
 	return snap, id, warrants
 }
 

@@ -128,7 +128,7 @@ func TestProducedRecord(t *testing.T) {
 			handles.Structures.Seed(map[sim.StructureID]*sim.Structure{"inn": {ID: "inn", DisplayName: "Inn"}})
 			handles.Actors.Seed(map[sim.ActorID]*sim.Actor{"hannah": {
 				ID: "hannah", DisplayName: "Hannah Boggs", LLMAgent: "hannah", Kind: sim.KindNPCStateful,
-				InsideStructureID: "inn", WorkStructureID: "inn", CurrentHuddleID: "h1", Inventory: pack,
+				InsideStructureID: "inn", WorkStructureID: "inn", CurrentHuddleID: "h1", Goods: sim.GoodsOf(pack),
 				RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "porridge", Source: sim.RestockSourceProduce, Max: limit}}},
 			}})
 			w, err := sim.LoadWorld(t.Context(), repo)

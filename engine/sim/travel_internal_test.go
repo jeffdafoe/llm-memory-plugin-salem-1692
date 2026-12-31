@@ -49,7 +49,7 @@ func travelVillage(t *testing.T) (*World, *Actor) {
 func travelMan(w *World, id ActorID, name string) *Actor {
 	a := &Actor{ID: id, DisplayName: name, Kind: KindNPCShared, LLMAgent: VendorAgentName, State: StateIdle, Coins: 60,
 		Attributes: map[string][]byte{AttrWorker: nil}, Needs: map[NeedKey]int{},
-		Inventory: map[ItemKind]int{"bread": 3, "cheese": 1, "stew": 2, "cloak": 2, "vest": 1, "nail": 50}}
+		Goods: GoodsOf(map[ItemKind]int{"bread": 3, "cheese": 1, "stew": 2, "cloak": 2, "vest": 1, "nail": 50})}
 	w.Actors[id] = a
 	w.outdoorActors[id] = struct{}{}
 	return a
@@ -397,8 +397,8 @@ func TestTheWayToTheSign(t *testing.T) {
 				if (lewis.Away != nil) != c.away {
 					t.Errorf("away: %+v", lewis.Away)
 				}
-				if c.away && (lewis.Away.Trip.VillageID != beverlyID || lewis.Inventory["nail"] != 50 || lewis.Away.Coins < 25) {
-					t.Errorf("he went with %+v and left %v", lewis.Away, lewis.Inventory)
+				if c.away && (lewis.Away.Trip.VillageID != beverlyID || lewis.Goods.Count("nail") != 50 || lewis.Away.Coins < 25) {
+					t.Errorf("he went with %+v and left %v", lewis.Away, lewis.Goods.Counts())
 				}
 				if lewis.TravelPlan != nil && c.told != "" {
 					t.Errorf("he still means to go: %+v", lewis.TravelPlan)

@@ -35,10 +35,10 @@ func buildHearthTestWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"hannah": {ID: "hannah", DisplayName: "Hannah Boggs", LLMAgent: "hannah",
 			InsideStructureID: "tavern",
-			Inventory:         map[sim.ItemKind]int{sim.FirewoodItemKind: 3}},
+			Goods:             sim.GoodsOf(map[sim.ItemKind]int{sim.FirewoodItemKind: 3})},
 		"anne": {ID: "anne", DisplayName: "Anne Walker", LLMAgent: "anne",
 			InsideStructureID: "tavern",
-			Inventory:         map[sim.ItemKind]int{sim.FirewoodItemKind: 1}},
+			Goods:             sim.GoodsOf(map[sim.ItemKind]int{sim.FirewoodItemKind: 1})},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {
@@ -208,7 +208,7 @@ func TestStartStoke_Rejects(t *testing.T) {
 
 	// Not enough firewood.
 	mustSend(t, w, func(world *sim.World) {
-		delete(world.Actors["hannah"].Inventory, sim.FirewoodItemKind)
+		world.Actors["hannah"].Goods.Set(sim.FirewoodItemKind, 0)
 	})
 	if _, err := w.Send(sim.StartStoke("hannah")); err == nil {
 		t.Errorf("wood-less owner stoked anyway")

@@ -110,7 +110,7 @@ func wrightJobFinished() *sim.Snapshot {
 	done := snap.PublishedAt.Add(-10 * time.Second)
 	snap.Actors["hannah"].Coins -= 8
 	snap.Actors["lewis"].Coins += 8
-	delete(snap.Actors["lewis"].Inventory, sim.WhetstoneKind)
+	snap.Actors["lewis"].Goods.Set(sim.WhetstoneKind, 0)
 	snap.VillageObjects["inn"].EquipmentUse = 0
 	rest := sim.CoinPayment{At: done, Amount: 8, Kind: sim.CoinPaymentForService, Service: sim.ServiceWrightWork}
 	hers, his := snap.CoinRecord["hannah"]["lewis"], snap.CoinRecord["lewis"]["hannah"]
@@ -137,14 +137,13 @@ func wrightWithInnkeeper() *sim.Snapshot {
 		CurrentHuddleID:   "h1",
 		Coins:             40,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{},
 		Acquaintances:     map[string]sim.Acquaintance{"Lewis Walker": {}},
 	}
 	lewis := snap.Actors["lewis"]
 	lewis.Pos = sim.TilePos{X: -80, Y: -125}
 	lewis.InsideStructureID = "inn"
 	lewis.CurrentHuddleID = "h1"
-	lewis.Inventory[sim.WhetstoneKind] = 1
+	lewis.Goods.Set(sim.WhetstoneKind, 1)
 	lewis.Acquaintances = map[string]sim.Acquaintance{"Hannah Boggs": {}}
 	snap.Huddles = map[sim.HuddleID]*sim.Huddle{
 		"h1": {ID: "h1", Members: map[sim.ActorID]struct{}{"lewis": {}, "hannah": {}}},

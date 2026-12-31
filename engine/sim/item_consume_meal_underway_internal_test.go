@@ -16,7 +16,7 @@ import (
 func TestConsume_MealUnderwayIsTerminalNoOp(t *testing.T) {
 	ticks := func(n int) *int { return &n }
 	newWorld := func(credit *DwellCredit, inside StructureID) *World {
-		actor := &Actor{ID: "elizabeth", InsideStructureID: inside, Inventory: map[ItemKind]int{}}
+		actor := &Actor{ID: "elizabeth", InsideStructureID: inside}
 		if credit != nil {
 			actor.DwellCredits = map[DwellCreditKey]*DwellCredit{
 				{ObjectID: credit.ObjectID, Attribute: credit.Attribute, Source: credit.Source}: credit,

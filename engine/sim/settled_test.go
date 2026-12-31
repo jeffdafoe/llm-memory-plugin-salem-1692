@@ -297,7 +297,7 @@ func TestRecordPassiveSettlement_ReachesOnlyThePartysConsolidation(t *testing.T)
 func TestSettleCarterBuyLeg_NothingSettledWritesNoSettledRow(t *testing.T) {
 	for name, setup := range map[string]func(w *World, carter *Actor){
 		"empty purse": func(_ *World, carter *Actor) { carter.Coins, carter.VisitorState.SpendBudget = 0, 0 },
-		"no stock":    func(w *World, _ *Actor) { w.Actors["liz"].Inventory["wheat"] = 0 },
+		"no stock":    func(w *World, _ *Actor) { w.Actors["liz"].Goods.Set("wheat", 0) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := carterWorld()

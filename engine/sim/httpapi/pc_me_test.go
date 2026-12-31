@@ -38,9 +38,9 @@ func pcMeWorld(t *testing.T, insideRoomID sim.RoomID) *sim.World {
 			Pos: sim.TilePos{X: 10, Y: 10}, Coins: 42,
 			InsideStructureID: "inn", InsideRoomID: insideRoomID,
 			HomeStructureID: "cottage", CurrentHuddleID: "h1",
-			SpriteID:  "sprite-1",
-			Needs:     map[sim.NeedKey]int{"hunger": 5, "thirst": 3},
-			Inventory: map[sim.ItemKind]int{"bread": 2, "ale": 1, "mystery": 1},
+			SpriteID: "sprite-1",
+			Needs:    map[sim.NeedKey]int{"hunger": 5, "thirst": 3},
+			Goods:    sim.GoodsOf(map[sim.ItemKind]int{"bread": 2, "ale": 1, "mystery": 1}),
 			DwellCredits: map[sim.DwellCreditKey]*sim.DwellCredit{
 				{ObjectID: "inn", Attribute: "hunger", Source: sim.DwellSourceObject}: {
 					ObjectID: "inn", Attribute: "hunger", Source: sim.DwellSourceObject,
