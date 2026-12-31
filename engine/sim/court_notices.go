@@ -28,7 +28,9 @@ func TownNoticeLines(w *World, now time.Time) []string {
 }
 
 // CourtNoticeLines returns two lines per pending case (oldest filing first),
-// then two per ruling still inside its notice window (oldest ruling first).
+// then two per ruling still inside its notice window (newest ruling first: a full
+// board drops from the end, and the ruling to lose is the one the village has had
+// longest to hear). The ticker keeps its own order (courtDocketForSnapshot).
 func CourtNoticeLines(w *World, now time.Time) []string {
 	var pending, ruled []*CourtCase
 	for _, c := range w.CourtCases {
@@ -48,7 +50,7 @@ func CourtNoticeLines(w *World, now time.Time) []string {
 	})
 	sort.Slice(ruled, func(i, j int) bool {
 		if !ruled[i].RuledAt.Equal(ruled[j].RuledAt) {
-			return ruled[i].RuledAt.Before(ruled[j].RuledAt)
+			return ruled[i].RuledAt.After(ruled[j].RuledAt)
 		}
 		return ruled[i].ID < ruled[j].ID
 	})

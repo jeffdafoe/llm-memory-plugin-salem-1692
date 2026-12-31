@@ -215,3 +215,81 @@ func TestCourtNoticeLines_PendingFirstThenRulings(t *testing.T) {
 		t.Fatalf("lines = %q, want Anne's hearing then Lewis's ruling", lines)
 	}
 }
+
+// ruledOn puts a ruled case straight into the world, so a test can choose its ID and
+// its time (FileCourtCase makes the ID itself and allows only so many cases a day).
+func ruledOn(w *World, id CourtCaseID, party string, at time.Time) {
+	w.CourtCases[id] = &CourtCase{
+		ID: id, Status: CourtCaseStatusRuled, Result: CourtResultNoCase,
+		FiledAt: at.Add(-3 * time.Hour), RuledAt: at,
+		Parties: []CourtParty{{Name: party}},
+	}
+}
+
+// TestCourtNoticeLines_NewestRulingFirst — LLM-1685: a hearing still comes before every
+// ruling, the newest ruling comes next, and two rulings of the same moment stand in the
+// order of their IDs. World.CourtCases is a map, which Go walks in a random order, so
+// without that tie-break the boards could change from one minute to the next.
+func TestCourtNoticeLines_NewestRulingFirst(t *testing.T) {
+	w, _ := courtWorld()
+	now := courtMorning.Add(48 * time.Hour)
+	ruledOn(w, "case-1", "Oldest", now.Add(-40*time.Hour))
+	ruledOn(w, "case-3", "Same B", now.Add(-20*time.Hour))
+	ruledOn(w, "case-2", "Same A", now.Add(-20*time.Hour))
+	ruledOn(w, "case-0", "Newest", now.Add(-time.Hour))
+	fileCase(t, w, "gideon", []string{"Anne Walker"}, now, false)
+
+	want := []string{"Anne Walker", "Newest", "Same A", "Same B", "Oldest"}
+	for range 20 { // enough walks of the map to catch an order that is only luck
+		lines := CourtNoticeLines(w, now)
+		if len(lines) != 2*len(want) {
+			t.Fatalf("lines = %q, want two for each of %q", lines, want)
+		}
+		for i, name := range want {
+			if !strings.Contains(lines[2*i], "concerning "+name) {
+				t.Fatalf("notice %d = %q, want the one concerning %s", i+1, lines[2*i], name)
+			}
+		}
+	}
+}
+
+// TestFullBoardKeepsTheNewestRulings — LLM-1685: four rulings on a board of five slips,
+// as in the village on 2026-12-31. Two whole notices fit: the two newest.
+func TestFullBoardKeepsTheNewestRulings(t *testing.T) {
+	w, _ := courtWorld()
+	var states []AssetState
+	for i, c := range []int{0, 2, 3, 4, 5} { // the frames of the live board
+		states = append(states, AssetState{ID: AssetStateID(i + 1), State: fmt.Sprintf("cap%d", c),
+			Tags: []string{TagNoticeBoard, TagRotatable, fmt.Sprintf("content-capacity-%d", c)}})
+	}
+	w.Assets = map[AssetID]*Asset{"b": {ID: "b", States: states}}
+	w.VillageObjects = map[VillageObjectID]*VillageObject{"board": {ID: "board", AssetID: "b", CurrentState: "cap0"}}
+	w.NoticeboardContent = map[VillageObjectID]*NoticeboardContent{}
+
+	now := courtMorning.Add(72 * time.Hour)
+	ruledOn(w, "case-a", "Oldest", now.Add(-69*time.Hour))
+	ruledOn(w, "case-b", "Second", now.Add(-45*time.Hour))
+	ruledOn(w, "case-c", "Third", now.Add(-21*time.Hour))
+	ruledOn(w, "case-d", "Newest", now.Add(-20*time.Hour))
+
+	ruling := func(party string) []string {
+		return []string{"The magistrates in Salem Town have ruled on the matter concerning " + party + ".", "They found no case. The matter is closed."}
+	}
+	// The crier reads out what PostNoticeboardWithPinned returns, so it stands for her part too.
+	check := func(want []string) {
+		t.Helper()
+		posted := PostNoticeboardWithPinned(w, "board", TownNoticeLines(w, now), nil, now)
+		if !slices.Equal(posted, want) {
+			t.Fatalf("posted = %q, want %q", posted, want)
+		}
+		if got := w.NoticeboardContent["board"]; got == nil || got.Text != strings.Join(want, "\n") {
+			t.Fatalf("board = %+v, want the posted lines", got)
+		}
+	}
+	check(append(ruling("Newest"), ruling("Third")...))
+
+	// A hearing takes the first place, and the one ruling left is still the newest.
+	c := fileCase(t, w, "gideon", []string{"Anne Walker"}, now, false)
+	hearing := courtHearingNoticeLines(c, w.Settings.CourtSittingTime, courtHeardAt(w, c.FiledAt), false)
+	check(append(hearing, ruling("Newest")...))
+}
