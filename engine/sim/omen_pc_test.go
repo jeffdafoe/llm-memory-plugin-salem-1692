@@ -160,7 +160,7 @@ func TestPCOmen_FoulWellWhenDrinking(t *testing.T) {
 	setActorKind(t, w, "hannah", sim.KindPC)
 	mustSend(t, w, func(world *sim.World) {
 		world.Actors["hannah"].LoginUsername = "hannah"
-		world.Actors["hannah"].Needs = map[sim.NeedKey]int{"thirst": 20}
+		world.Actors["hannah"].Needs = map[sim.NeedKey]int{"thirst": 8}
 		world.VillageObjects["well"].Tags = append(world.VillageObjects["well"].Tags, sim.TagWell)
 	})
 	placeAt(t, w, "hannah", "well")
@@ -174,8 +174,8 @@ func TestPCOmen_FoulWellWhenDrinking(t *testing.T) {
 	thirst := runOn(t, w, func(world *sim.World) (any, error) {
 		return world.Actors["hannah"].Needs["thirst"], nil
 	}).(int)
-	if thirst >= 20 {
-		t.Errorf("thirst = %d, want eased: the foul well takes nothing away", thirst)
+	if thirst != 0 {
+		t.Errorf("thirst = %d, want 0: the foul well takes nothing away", thirst)
 	}
 	assertPCOmenSeen(t, w, rec, sim.OmenFoulWell, "hannah")
 }
