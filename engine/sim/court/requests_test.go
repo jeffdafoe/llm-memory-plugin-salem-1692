@@ -278,7 +278,10 @@ func TestRequestInTheRoom(t *testing.T) {
 	snap := &published
 	ruled := d.courtCase(c.ID)
 	snap.CourtRecentRulings = []sim.CourtRecentRuling{{Case: ruled, Day: ruled.RuledAt.Format("2 January")}}
-	village["the ticker"] = fmt.Sprintf("%+v", sim.CourtTickerLines(snap))
+	// The ticker drops a ruling a day after it, by the snapshot's own clock (LLM-1671).
+	courtDay := *snap
+	courtDay.PublishedAt = ruled.RuledAt
+	village["the ticker"] = fmt.Sprintf("%+v", sim.CourtTickerLines(&courtDay))
 	prompts := ""
 	d.change(func(w *sim.World) {
 		for id, a := range w.Actors {
