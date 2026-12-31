@@ -462,9 +462,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.Restocking = buildRestocking(snap, actorID, actorSnap)
 	p.CartLoads = buildCartLoads(snap, actorID, actorSnap, len(p.Surroundings.HuddleMembers) > 0)
 	p.QuoteLoads = buildQuoteLoads(snap, actorID, actorSnap)
-	if len(p.QuoteLoads) > 0 {
-		_, p.LoadsToHouse = sim.LoadsOfSnapshot(snap).Place(actorID, sim.FirewoodItemKind)
-	}
+	p.LoadsToHouse = buildLoadsToHouse(snap, actorID, p.QuoteLoads)
 	p.QuoteShorts = buildQuoteShorts(snap, actorID, actorSnap, warrants)
 	p.ProductionInputs = buildProductionInputs(snap, actorID, actorSnap)
 	p.ForgeChoice = buildForgeChoice(snap, actorID, actorSnap)

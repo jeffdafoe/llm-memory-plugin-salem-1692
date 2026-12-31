@@ -4261,9 +4261,9 @@ type quoteTakeAbility struct {
 	buyFor []string
 	// loads holds the lots she could not simply carry off (Payload.QuoteLoads).
 	loads map[sim.QuoteID]sim.LoadVerdict
-	// loadsToHouse: what the cart would bring them is firewood for their house (LLM-1581). Its
-	// other goods go to businesses only, and nobody has firewood brought to both.
-	loadsToHouse bool
+	// loadsToHouse holds those of them that the cart would bring to her house and not to a
+	// business (Payload.LoadsToHouse).
+	loadsToHouse map[sim.QuoteID]bool
 	// shorts holds the lots whose price she cannot pay (Payload.QuoteShorts).
 	shorts map[sim.QuoteID]QuoteShort
 }

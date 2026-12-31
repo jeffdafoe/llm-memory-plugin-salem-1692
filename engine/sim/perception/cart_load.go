@@ -82,7 +82,7 @@ func (a quoteTakeAbility) withLoad(id sim.QuoteID, disposition, take string) (st
 	case sim.LoadCarried:
 		return disposition, take
 	case sim.LoadByCart:
-		if a.loadsToHouse {
+		if a.loadsToHouse[id] {
 			return disposition + ", which the ox cart brings to your house", take
 		}
 		return disposition + ", which the ox cart brings to your business", take
@@ -122,6 +122,23 @@ func buildQuoteLoads(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.A
 			out = map[sim.QuoteID]sim.LoadVerdict{}
 		}
 		out[id] = verdict
+	}
+	return out
+}
+
+// buildLoadsToHouse picks from the lots that the ox cart would bring those that it would bring to
+// the subject's house. Such a lot is of one good (sim.Loads.JudgeLot).
+func buildLoadsToHouse(snap *sim.Snapshot, subject sim.ActorID, verdicts map[sim.QuoteID]sim.LoadVerdict) map[sim.QuoteID]bool {
+	var out map[sim.QuoteID]bool
+	for id, verdict := range verdicts {
+		if q := snap.Quotes[id]; verdict == sim.LoadByCart && len(q.Lines) == 1 {
+			if _, toHouse := sim.LoadsOfSnapshot(snap).Place(subject, q.Lines[0].ItemKind); toHouse {
+				if out == nil {
+					out = map[sim.QuoteID]bool{}
+				}
+				out[id] = true
+			}
+		}
 	}
 	return out
 }

@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -107,6 +108,78 @@ func TestCartRound_ToTheHouses(t *testing.T) {
 	}
 	if len(news) != 1 || news[0] != "enos brought 10 bundles of firewood to your house with the ox cart: the load you ordered from jotham. It lies on the woodpile there now, and you owe nothing more." {
 		t.Errorf("she reads %q", news)
+	}
+}
+
+// The engine stops at every tenth look of a round with all three on the cart: Elizabeth's load, the
+// Colbys' from the town, and wood for the pile. The rest is brought each time, and every bundle
+// and every coin is where it belongs.
+func TestCartRound_HousesAfterARestart(t *testing.T) {
+	build := func() *World {
+		w := houseStreet(t)
+		putWood(w, "ellis", 0)
+		putWood(w, "colby", 0)
+		orderLoad(w, 1, "elizabeth", "firewood", 10, fourOClock.Add(-time.Hour))
+		c := *w.Environment.Carts[ox]
+		c.ShareWood = 4 // left over from an earlier round
+		w.Environment.Carts = map[CartID]*Cart{ox: &c}
+		return w
+	}
+	for looks := 1; looks < 200; looks += 10 {
+		w := build()
+		all := allWood(w)
+		_, coins := woodAndCoins(w)
+		now := liveOn(t, w, fourOClock, time.Duration(looks)*CartRoundTickInterval, nil)
+		stopAndStart(t, w, now)
+		if got := allWood(w); got != all {
+			t.Fatalf("stopped after %d looks: %d bundles, there were %d", looks, got, all)
+		}
+		liveOn(t, w, now, 14*time.Minute, nil)
+		if _, got := woodAndCoins(w); allWood(w) != all || got != coins {
+			t.Errorf("stopped after %d looks: %d bundles and %d coins, there were %d and %d", looks, allWood(w), got, all, coins)
+		}
+		// 8 coins for her load, 2 of them the driver's; 2 for each of the Colbys' ten and the fee.
+		if woodOf(w, "ellis") != 10*aBundle || woodOf(w, "colby") != 10*aBundle || w.Environment.TownShare.SetAside != 4 || w.Environment.TownWood != 15 ||
+			w.Actors["jotham"].Coins != 5+6+20 || w.Actors["enos"].Coins != 1+2+2 || w.Environment.TownChest != 500-22 {
+			t.Errorf("stopped after %d looks: Elizabeth %d, the Colbys %d, the pile %d and %d; coins: Jotham %d, Enos %d, the chest %d", looks, woodOf(w, "ellis")/aBundle, woodOf(w, "colby")/aBundle,
+				w.Environment.TownShare.SetAside, w.Environment.TownWood, w.Actors["jotham"].Coins, w.Actors["enos"].Coins, w.Environment.TownChest)
+		}
+	}
+}
+
+// What the town bought for a house that takes it no more goes on the town's pile.
+func TestCartRound_TheTownsWoodForAHouseNoMore(t *testing.T) {
+	for name, change := range map[string]func(*World){
+		"the house is gone":          func(w *World) { delete(w.VillageObjects, "colby") },
+		"it has no wood of its own":  func(w *World) { w.VillageObjects["colby"].HomeWood = nil },
+		"the rule is switched off":   func(w *World) { w.Settings.HomeWoodEnabled = false },
+		"off, and the house is gone": func(w *World) { w.Settings.HomeWoodEnabled = false; delete(w.VillageObjects, "colby") },
+	} {
+		w := houseStreet(t)
+		c := *w.Environment.Carts[ox]
+		c.HouseWood = map[StructureID]int{"colby": 10}
+		w.Environment.Carts = map[CartID]*Cart{ox: &c}
+		delete(w.Actors, "ruth")
+		change(w)
+		all := allWood(w)
+		liveOn(t, w, fourOClock, 14*time.Minute, nil)
+		if got := w.Environment.Carts[ox]; got.TownsWood() != 0 || !got.atHome() || allWood(w) != all || w.Environment.TownShare.SetAside != 10 {
+			t.Errorf("%s: %d on the cart, %d set aside, %d bundles of %d", name, got.TownsWood(), w.Environment.TownShare.SetAside, allWood(w), all)
+		}
+		if o := w.VillageObjects["colby"]; o != nil && name == "it has no wood of its own" && o.HomeWood != nil {
+			t.Errorf("%s: it was given some", name)
+		}
+	}
+}
+
+// A notice from before the town bought for others has no "use", and reads as it did.
+func TestTownBoughtWoodChange_AnOldOne(t *testing.T) {
+	var old TownBoughtWoodChange
+	if err := json.Unmarshal([]byte(`{"goods":"20 bundles of firewood","place":"the Meeting House","coins":40}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := old.Line(), "The town has bought 20 bundles of firewood from you for the fire in the Meeting House and paid you 40 coins out of the town chest. That sale is settled."; got != want {
+		t.Errorf("reads %q, want %q", got, want)
 	}
 }
 

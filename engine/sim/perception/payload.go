@@ -797,8 +797,9 @@ type Payload struct {
 	// QuoteLoads says, for each lot the subject could take now that they could not
 	// simply carry off, how it would get to them (LLM-1578).
 	QuoteLoads map[sim.QuoteID]sim.LoadVerdict
-	// LoadsToHouse: the ox cart brings the subject firewood to their house, not to a business.
-	LoadsToHouse bool
+	// LoadsToHouse has those of them that the ox cart would bring to the subject's house, and not
+	// to a business (LLM-1581).
+	LoadsToHouse map[sim.QuoteID]bool
 
 	// QuoteShorts says, for each lot whose price the subject cannot pay, what is still open
 	// to them (LLM-1598). A lot that they can pay for has no entry.

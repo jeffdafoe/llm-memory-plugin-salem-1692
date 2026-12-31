@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"log"
 	"slices"
 	"time"
 )
@@ -109,16 +110,35 @@ func (c *Cart) TownsWood() int {
 	return n
 }
 
+// takesWood reports whether a house still takes what the town has bought for it: it stands, it
+// has wood of its own, and the rule is on. What was bought for another goes on the town's pile.
+func takesWood(w *World, home StructureID) bool {
+	o := w.VillageObjects[VillageObjectID(home)]
+	return w.Settings.HomeWoodEnabled && o != nil && o.HomeWood != nil
+}
+
+// forThePile is what of the town's wood on the cart goes to the Meeting House beside the wood for
+// its fire: that for the houses in want, and that of houses which take none any more.
+func (c *Cart) forThePile(w *World) int {
+	n := c.ShareWood
+	for home, bundles := range c.HouseWood {
+		if !takesWood(w, home) {
+			n += bundles
+		}
+	}
+	return n
+}
+
 // townStops lists where the town's wood on the cart goes: the Meeting House, for its fire and
 // for the pile beside it, and the houses, by id.
 func townStops(w *World, c *Cart) []VillageObjectID {
 	var out []VillageObjectID
-	if hearth := townHearth(w); hearth != nil && c.TownWood+c.ShareWood > 0 {
+	if hearth := townHearth(w); hearth != nil && c.TownWood+c.forThePile(w) > 0 {
 		out = append(out, hearth.ID)
 	}
 	for home, n := range c.HouseWood {
-		if at := VillageObjectID(home); n > 0 && w.VillageObjects[at] != nil {
-			out = append(out, at)
+		if n > 0 && takesWood(w, home) {
+			out = append(out, VillageObjectID(home))
 		}
 	}
 	slices.Sort(out)
@@ -128,40 +148,41 @@ func townStops(w *World, c *Cart) []VillageObjectID {
 // bringTownsWood sets down what of the town's is for this place, and returns how much it was.
 // The cart is a copy that the caller puts in place of the old one.
 func bringTownsWood(w *World, c *Cart, place VillageObjectID, now time.Time) int {
-	n := 0
+	n, pile := 0, false
 	if hearth := townHearth(w); hearth != nil && hearth.ID == place {
-		n = c.TownWood + c.ShareWood
-		w.Environment.TownShare.SetAside += c.ShareWood
+		pile, n = true, c.TownWood+c.forThePile(w)
+		w.Environment.TownShare.SetAside += c.forThePile(w)
 		addTownWood(w, c.TownWood) // draws the pile, for both
 		c.TownWood, c.ShareWood = 0, 0
 	}
-	if bundles := c.HouseWood[StructureID(place)]; bundles > 0 {
-		n += bundles
-		left := map[StructureID]int{} // replaced whole, as all of a cart is
-		for home, other := range c.HouseWood {
-			if home != StructureID(place) {
-				left[home] = other
+	var left map[StructureID]int // replaced whole, as all of a cart is
+	for home, bundles := range c.HouseWood {
+		switch takes := takesWood(w, home); {
+		case pile && !takes: // counted above
+		case takes && home == StructureID(place):
+			n += bundles
+			addHomeWood(w, place, bundles, now)
+		default:
+			if left == nil {
+				left = map[StructureID]int{}
 			}
+			left[home] = bundles
 		}
-		c.HouseWood = left
-		addHomeWood(w, place, bundles, now)
 	}
+	c.HouseWood = left
 	return n
 }
 
-// addHomeWood puts bundles on the pile of a house.
+// addHomeWood puts bundles on the pile of a house that has one (takesWood, Loads.Place).
 func addHomeWood(w *World, house VillageObjectID, bundles int, now time.Time) {
 	home := w.VillageObjects[house]
-	if home == nil || bundles <= 0 {
+	if home == nil || home.HomeWood == nil || bundles <= 0 {
+		log.Printf("sim/town_lays_in: %s has no pile for %d bundles", house, bundles)
 		return
 	}
 	rules := homeWoodRules(w, now)
 	tellHomeFire(w, home, rules, now) // as it was, so that the clients hear of the change
-	wood := bundles * max(w.Settings.HomeWoodMinutesPerBundle, 1) * 100
-	if home.HomeWood != nil {
-		wood += *home.HomeWood
-	}
-	home.HomeWood = &wood
+	*home.HomeWood += bundles * max(w.Settings.HomeWoodMinutesPerBundle, 1) * 100
 	tellHomeFire(w, home, rules, now)
 }
 

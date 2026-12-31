@@ -597,3 +597,57 @@ func TestCartLoad_CounterAndLot(t *testing.T) {
 		check(t, w, 92)
 	})
 }
+
+// Firewood for a house (LLM-1581), through the real purchase: Joseph has no business
+// here, and his house lays in for the winter. The order holds his coins. When the rule is
+// switched off no cart comes, and after two days he has all of them back, the cart's part too.
+func TestCartLoad_ToAHouse(t *testing.T) {
+	w, stop := buildYard(t, true)
+	defer stop()
+	at := time.Now().UTC()
+	set := func(f func(*sim.World)) {
+		t.Helper()
+		if _, err := w.Send(sim.Command{Fn: func(w *sim.World) (any, error) { f(w); return nil, nil }}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(func(w *sim.World) {
+		wood := 0
+		w.Settings.HomeWoodEnabled = true
+		w.Structures["house"] = &sim.Structure{ID: "house", DisplayName: "Ellis Residence"}
+		w.VillageObjects["house"] = &sim.VillageObject{ID: "house", DisplayName: "Ellis Residence", HomeWood: &wood}
+		joseph := w.Actors["joseph"]
+		joseph.HomeStructureID, joseph.Coins, joseph.Inventory = "house", 40, map[sim.ItemKind]int{}
+	})
+	placed, err := buyWood(w, "joseph", "Jotham", "firewood", 12, 16, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if placed.CartFee != sim.CartLoadFee || placed.CartTo != "Ellis Residence" {
+		t.Errorf("the offer says fee %d to %q", placed.CartFee, placed.CartTo)
+	}
+	if state, err := w.Send(sim.AcceptPay("jotham", placed.LedgerID, at)); err != nil || state != sim.PayLedgerStateAccepted {
+		t.Fatalf("accept: %v, %v", state, err)
+	}
+	purses := func() [3]int {
+		return [3]int{readBundleActorState(t, w, "joseph").coins, readBundleActorState(t, w, "jotham").coins, readBundleActorState(t, w, "enos").coins}
+	}
+	if got := purses(); got != [3]int{24, 10, 100} {
+		t.Errorf("purses after the sale: %v", got)
+	}
+	set(func(w *sim.World) { w.Settings.HomeWoodEnabled = false })
+	for _, tc := range []struct {
+		after time.Duration
+		want  [3]int
+	}{{47 * time.Hour, [3]int{24, 10, 100}}, {48 * time.Hour, [3]int{40, 10, 100}}} {
+		if _, err := w.Send(sim.EvaluateOrderSweep(at.Add(tc.after))); err != nil {
+			t.Fatal(err)
+		}
+		if got := purses(); got != tc.want {
+			t.Errorf("after %v the purses are %v, want %v", tc.after, got, tc.want)
+		}
+	}
+	if got := readBundleActorState(t, w, "jotham").inv["firewood"]; got != 30 {
+		t.Errorf("the yard has %d bundles, want its 30", got)
+	}
+}
