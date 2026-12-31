@@ -26,14 +26,14 @@ import (
 // Numeric validation (positive qty/rate/output, non-negative prices) is the
 // caller's concern — this is purely the catalog-reference check.
 func ResolveRecipe(w *World, r ItemRecipe) (ItemRecipe, error) {
-	out, ok := resolveItemKind(w, string(r.OutputItem))
+	out, ok := resolveOwnItemKind(w, string(r.OutputItem))
 	if !ok {
 		return ItemRecipe{}, fmt.Errorf("%w: output %q", ErrUnknownItemKind, r.OutputItem)
 	}
 	r.OutputItem = out
 	canonical := make([]RecipeInput, 0, len(r.Inputs))
 	for _, in := range r.Inputs {
-		k, ok := resolveItemKind(w, string(in.Item))
+		k, ok := resolveOwnItemKind(w, string(in.Item))
 		if !ok {
 			return ItemRecipe{}, fmt.Errorf("%w: input %q", ErrUnknownItemKind, in.Item)
 		}
@@ -49,7 +49,7 @@ func ResolveRecipe(w *World, r ItemRecipe) (ItemRecipe, error) {
 	}
 	canonicalBoosts := make([]BoostInput, 0, len(r.BoostInputs))
 	for _, bi := range r.BoostInputs {
-		k, ok := resolveItemKind(w, string(bi.Item))
+		k, ok := resolveOwnItemKind(w, string(bi.Item))
 		if !ok {
 			return ItemRecipe{}, fmt.Errorf("%w: boost input %q", ErrUnknownItemKind, bi.Item)
 		}
@@ -105,7 +105,7 @@ func ResolveRecipe(w *World, r ItemRecipe) (ItemRecipe, error) {
 	canonicalSpeeds := make([]SpeedInput, 0, len(r.SpeedInputs))
 	seenSpeeds := make(map[ItemKind]bool, len(r.SpeedInputs))
 	for _, si := range r.SpeedInputs {
-		k, ok := resolveItemKind(w, string(si.Item))
+		k, ok := resolveOwnItemKind(w, string(si.Item))
 		if !ok {
 			return ItemRecipe{}, fmt.Errorf("%w: speed input %q", ErrUnknownItemKind, si.Item)
 		}

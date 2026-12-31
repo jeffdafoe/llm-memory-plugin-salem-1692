@@ -67,6 +67,16 @@ type ItemKindDef struct {
 	// v1 read these via hasCapability(); v2 models the column on the def.
 	Capabilities []string
 
+	// OfVillage: this village has its own one of it, so another village must not take it for a
+	// good of theirs with the same key (LLM-1683, village_goods.go). True for a kind that an owner
+	// has made with item/set, and for one that each village has its own of. False for every kind
+	// that comes with the game. It is settled when the kind is made.
+	OfVillage bool
+
+	// Origin is set for a good of another village that somebody has brought here, and nil for
+	// every kind of our own.
+	Origin *GoodOrigin
+
 	// DurabilityUses marks this kind a durable TOOL when > 0: how many produce
 	// executions one unit lasts (LLM-330). A recipe input of a durable kind is
 	// required on hand at produce start but NOT consumed; instead the actor's

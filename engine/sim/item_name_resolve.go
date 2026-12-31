@@ -70,6 +70,13 @@ func resolveToolItemKind(w *World, actorID ActorID, tool, name string) (ItemKind
 			return ItemKind(key), true
 		}
 	}
+	// The key of a learned good is never typed, so its names are compared once more without what
+	// stands before them: "a slice of eel pie of Beverly".
+	bare := strings.TrimSpace(itemNameLeadingFillerRe.ReplaceAllString(strings.ToLower(strings.TrimSpace(name)), ""))
+	same := func(form string) bool { return bare != "" && strings.EqualFold(form, bare) }
+	if kind, ok := resolveLearnedGood(w, same, w.mayBeNamed); ok {
+		return kind, true
+	}
 	logUnknownItemName(actorID, tool, name)
 	return "", false
 }

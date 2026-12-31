@@ -86,7 +86,8 @@ func DealWordsFor(w *World, ledgerID LedgerID, say string) DealWords {
 	for kind := range inDeal {
 		for _, term := range goodTerms(w, kind) {
 			phrases = append(phrases, phrase{kind, term, true})
-			if i := strings.LastIndexByte(term, ' '); i >= 0 {
+			// The last word of "eel pie of Beverly" is no word for a good.
+			if i := strings.LastIndexByte(term, ' '); i >= 0 && !w.ItemKinds[kind].endsWithVillage(term) {
 				phrases = append(phrases, phrase{kind, term[i+1:], true})
 			}
 		}
@@ -156,6 +157,11 @@ func goodTerms(w *World, kind ItemKind) []string {
 	if def := w.ItemKinds[kind]; def != nil {
 		for _, s := range []string{def.DisplayLabel, def.Singular(), def.Plural()} {
 			set[wordsOnly(s)] = true
+		}
+		if o := def.Origin; o != nil { // the village may be left out: "the eel pie"
+			for _, s := range []string{o.Label, o.One, o.Many} {
+				set[wordsOnly(s)] = true
+			}
 		}
 	}
 	delete(set, "")

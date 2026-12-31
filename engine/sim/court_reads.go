@@ -246,7 +246,7 @@ func CourtGoodsLookup(name string) Command {
 		if name == "" {
 			return nil, ModelFacingError{Msg: "name the thing to look up."}
 		}
-		kind, ok := resolveItemKind(w, name)
+		kind, ok := resolveAnyItemKind(w, name)
 		def := w.ItemKinds[kind]
 		if !ok || def == nil {
 			return fmt.Sprintf("There is no such thing as %q among the village's goods. No one in the village has ever made, bought, sold, held or carried one — it does not exist here.", name), nil

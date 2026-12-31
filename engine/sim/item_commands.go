@@ -173,7 +173,26 @@ func sellErrandCredit(from, to *Actor, kind ItemKind) *TradeErrand {
 //
 // Linear scan over ~10 catalog entries per call. No precomputed lookup
 // map needed at this scale.
+//
+// A good of another village (LLM-1683) is found after all of our own, and only while there is
+// one here (mayBeNamed): this is the function for naming a good for something new. What a deal
+// or a record names already is looked for with resolveAnyItemKind, and what the village works
+// with (recipes, restock lines, what a good does for hunger) with resolveOwnItemKind.
 func resolveItemKind(w *World, name string) (ItemKind, bool) {
+	return resolveItemKindOf(w, name, w.mayBeNamed)
+}
+
+// resolveAnyItemKind also finds a good of another village of which nobody here has one any more.
+func resolveAnyItemKind(w *World, name string) (ItemKind, bool) {
+	return resolveItemKindOf(w, name, func(ItemKind) bool { return true })
+}
+
+// resolveOwnItemKind finds no good of another village.
+func resolveOwnItemKind(w *World, name string) (ItemKind, bool) {
+	return resolveItemKindOf(w, name, func(ItemKind) bool { return false })
+}
+
+func resolveItemKindOf(w *World, name string, mayBeNamed func(learned ItemKind) bool) (ItemKind, bool) {
 	// Normalize both sides identically — trim + lowercase. The label passes in
 	// particular must trim the catalog labels too: a seeded/admin-edited label
 	// with stray surrounding whitespace should still match (code_review).
@@ -199,8 +218,10 @@ func resolveItemKind(w *World, name string) (ItemKind, bool) {
 	// unique across kinds, so a within-pass collision means an admin edit — and
 	// lowest-id-wins is then the least-surprising stable resolution.
 	kinds := make([]ItemKind, 0, len(w.ItemKinds))
-	for kind := range w.ItemKinds {
-		kinds = append(kinds, kind)
+	for kind, def := range w.ItemKinds {
+		if !def.Learned() {
+			kinds = append(kinds, kind)
+		}
 	}
 	sort.Slice(kinds, func(i, j int) bool { return kinds[i] < kinds[j] })
 
@@ -224,7 +245,7 @@ func resolveItemKind(w *World, name string) (ItemKind, bool) {
 			return kind, true
 		}
 	}
-	return "", false
+	return resolveLearnedGood(w, matches, mayBeNamed)
 }
 
 // IsCoinToken reports whether an item-name argument is really coins/currency

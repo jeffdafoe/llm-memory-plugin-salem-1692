@@ -125,3 +125,34 @@ func TestItemDispositionClass_ServiceBeatsEatHere(t *testing.T) {
 		t.Errorf("itemDispositionClass(service+consumable) = %q, want tonight", got)
 	}
 }
+
+// A good of another village is on the list while somebody here has one (LLM-1683).
+func TestHandleItems_AGoodOfAnotherVillage(t *testing.T) {
+	w := seededWorld(t)
+	pie := sim.ItemKindDef{Name: "eel_pie~1", Category: "food", Capabilities: []string{"portable"},
+		Origin: &sim.GoodOrigin{VillageName: "Beverly", Label: "Eel pie", One: "slice of eel pie", Many: "slices of eel pie"}}.NamedAfterVillage()
+	setItemKinds(t, w, map[sim.ItemKind]*sim.ItemKindDef{"bread": {Name: "bread", DisplayLabel: "Bread", Category: "food"}, pie.Name: &pie})
+	srv := NewServer(w, okAuth{})
+	list := func() (items []itemKindDTO) {
+		t.Helper()
+		if err := json.Unmarshal(get(t, srv, "/api/village/items").Body.Bytes(), &items); err != nil {
+			t.Fatal(err)
+		}
+		return items
+	}
+	if got := list(); len(got) != 1 || got[0].Name != "bread" {
+		t.Errorf("nobody has one: %+v", got)
+	}
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		for _, a := range world.Actors {
+			a.Goods.Add(pie.Name, 1)
+			break
+		}
+		return nil, nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(); len(got) != 2 || got[1].DisplayLabel != "Eel pie of Beverly" || got[1].One != "slice of eel pie of Beverly" {
+		t.Errorf("somebody has one: %+v", got)
+	}
+}

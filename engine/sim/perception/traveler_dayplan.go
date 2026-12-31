@@ -1043,7 +1043,7 @@ func keeperProductsUsing(snap *sim.Snapshot, keeper *sim.ActorSnapshot, input si
 // stew") are for counted things; the peddler's cues speak of the good itself.
 func bulkGoodLabel(def *sim.ItemKindDef, kind string) string {
 	if def != nil && def.DisplayLabel != "" {
-		return strings.ToLower(def.DisplayLabel)
+		return def.InProse(def.DisplayLabel)
 	}
 	return kind
 }

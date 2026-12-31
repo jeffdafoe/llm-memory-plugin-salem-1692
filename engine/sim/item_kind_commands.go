@@ -55,10 +55,12 @@ func SetItemKind(def ItemKindDef) Command {
 			// pass some). Copied either way so the stored def owns its slice (no
 			// alias into the prior live entry). An empty slice is stored as nil.
 			base := own.Satisfies
+			stored := own
 			if existing := w.ItemKinds[own.Name]; existing != nil {
 				base = existing.Satisfies
+				// Whose good it is was settled when it was made.
+				stored.OfVillage, stored.Origin = existing.OfVillage, existing.Origin
 			}
-			stored := own
 			stored.Satisfies = append([]ItemSatisfaction(nil), base...)
 			w.ItemKinds = withItemKind(w.ItemKinds, own.Name, &stored)
 			return cloneItemKindDef(stored), nil
