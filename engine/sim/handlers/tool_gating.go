@@ -257,6 +257,7 @@ var walkIncompatibleTools = map[string]struct{}{
 	"repair":            {}, // LLM-118: StartRepair rejects on MoveIntent != nil (mend at the stall)
 	"service_equipment": {}, // LLM-1092: StartEquipmentService rejects on MoveIntent != nil (work inside the business)
 	"stoke":             {}, // LLM-412: StartStoke rejects on MoveIntent != nil (tend the fire on site)
+	"take_wood":         {}, // LLM-1581: TakeTownWood rejects on MoveIntent != nil (arrive at the pile first)
 	"solicit_work":      {}, // LLM-26: SolicitWork rejects on MoveIntent != nil (offer when stationary)
 	"offer_work":        {}, // LLM-346: OfferWork rejects on MoveIntent != nil (hire when stationary)
 	"turn_in":           {}, // LLM-447: TurnIn rejects on MoveIntent != nil (arrive before going to bed)
@@ -561,6 +562,7 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 	// him for the equipment work, stone in hand — the rounds cue's start line.
 	offerServiceEquipment := payload.WrightRounds.StartsEquipment()
 	offerStoke := payload.Hearth.OffersStoke()
+	offerTakeWood := payload.TownPile.OffersWood()
 	offerBake := payload.BakeChoice != nil
 	offerPlaceWard := payload.WardPlace != nil
 	offerTurnIn := payload.TurnInChoice != nil
@@ -757,6 +759,11 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 			if payload.Hearth.Town {
 				spec.Description = townStokeDescription // spec is a copy
 			}
+		}
+		// take_wood consumer (LLM-1581): advertise only at the town's woodpile, with the
+		// section that says what is the house's by right.
+		if spec.Name == takeWoodToolName && !offerTakeWood {
+			continue
 		}
 		// bake consumer (LLM-454): advertise only in the evening-at-home bake
 		// situation (payload.BakeChoice non-nil), the same signal the bake cue renders

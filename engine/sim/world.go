@@ -37,6 +37,7 @@ type WorldEnvironment struct {
 	LastNeedsTickAt         time.Time       // last hourly needs increment (UTC, hour-truncated). Durable — persisted in world_state.last_needs_tick_at.
 	TownChest               int             // coin the estate rate (LLM-652) has taken out of purses and not yet spent back. Durable — persisted in world_state.town_chest_coins: the coin has left the purses, so losing it on restart would destroy it.
 	TownWood                int             // bundles of firewood on the town's pile by the Meeting House (LLM-1580, town_wood.go). Durable — persisted in world_state.town_wood: the chest has paid for them.
+	TownShare               TownShare       // the town's firewood for the houses in want (LLM-1581, town_share.go). Durable — persisted in world_state.town_share.
 	InputShortages          []InputShortage // standing input shortages the daily sweep found (LLM-656), sorted by (keeper, item). Durable — persisted in world_state.input_shortages: the peddler threshold is counted in game-days and the village restarts several times a day, so an in-memory count would rarely reach it.
 	LastWellRepairAt        time.Time       // when a broken well was last mended (damage.go), the min-gap anchor for the next well break; zero = none yet. Transient — restart-lossy by design: losing it only lets the next break come a little sooner.
 	LastBusinessRepairAt    time.Time       // the same anchor for business damage (LLM-675), kept apart so a well repair never holds off a shop break or the reverse. Transient.
@@ -296,6 +297,22 @@ type WorldSettings struct {
 	// the town buys up to TownWoodFull. 0 for the second: it buys none.
 	TownWoodLow  int
 	TownWoodFull int
+
+	// The wood of the homes (LLM-1581; home_wood.go). Off, every home has its fire for
+	// nothing. The four percents are how fast a fire takes wood in each season.
+	HomeWoodEnabled          bool
+	HomeWoodMinutesPerBundle int
+	HomeFireHoursPerDay      int
+	HomeFireWinterPercent    int
+	HomeFireSpringPercent    int
+	HomeFireSummerPercent    int
+	HomeFireAutumnPercent    int
+	// ColdHomePerMinuteX100 is what a frost night adds in a home whose fire is out. 0: nothing.
+	ColdHomePerMinuteX100 int
+	// A house with less than TownSharePurse coins may have TownShareLoad bundles of the
+	// town's a week (town_share.go).
+	TownSharePurse int
+	TownShareLoad  int
 
 	// LanternCandleMinutes is how long one tallow candle burns in a lit horn
 	// lantern (LLM-846; lantern.go). 0 or less keeps the default.
@@ -3051,8 +3068,10 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		HearthLowMinutes:              w.Settings.HearthLowMinutes,
 		StokeWoodPerStoke:             w.Settings.StokeWoodPerStoke,
 		TownHearth:                    townHearthID(w),
+		HomeWood:                      homeWoodRules(w, now),
 		GarmentThreadbareFractionX100: w.Settings.GarmentThreadbareFractionX100,
 		ColdFrostPerMinuteX100:        w.Settings.ColdFrostPerMinuteX100,
+		ColdHomePerMinuteX100:         w.Settings.ColdHomePerMinuteX100,
 		ColdStormIndoorsPerMinuteX100: w.Settings.ColdStormIndoorsPerMinuteX100,
 		ColdNightMultiplierX100:       w.Settings.ColdNightMultiplierX100,
 		ColdProduceSapPct:             w.Settings.ColdProduceSapPct,
@@ -3119,6 +3138,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 	// reads its own copy.
 	snap.Environment.InputShortages = slices.Clone(w.Environment.InputShortages)
 	snap.Environment.Omens = w.Environment.Omens.Clone()
+	snap.Environment.TownShare = w.Environment.TownShare.Clone()
 	// LLM-309: the huddles in a silent transactional-futility loop, computed once
 	// per publish (a single O(ledger) pass) so the per-actor steer below is a map
 	// lookup rather than a per-member ledger walk in this hot, per-command path.
@@ -3481,6 +3501,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		ScheduleStartMin:           copyIntPtr(a.ScheduleStartMin),
 		ScheduleEndMin:             copyIntPtr(a.ScheduleEndMin),
 		Needs:                      needsCopy,
+		SleptCold:                  a.SleptCold,
 		InventoryHash:              hash,
 		Inventory:                  inventoryCopy,
 		ToolWear:                   toolWearCopy,

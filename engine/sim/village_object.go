@@ -138,6 +138,14 @@ type VillageObject struct {
 	// not tagged TagHearth, so it warms nothing and no hearth rule reads it.
 	HearthLitUntil time.Time
 
+	// HomeWood is the firewood of a villager's home, in hundredths of a minute of full fire
+	// (home_wood.go, LLM-1581). nil: it was never given any, as every other object. Durable
+	// (checkpointed). Changed in place on the world goroutine; a clone has its own.
+	HomeWood *int
+	// HomeFireOut: the home's fire is out for want of wood, or to save it. Worked out every
+	// minute and kept to tell the clients of a change. Not checkpointed.
+	HomeFireOut bool
+
 	// LeadsTo makes a signpost a road sign (LLM-1545, road_signs.go): the ids of the
 	// villages that its road leads to, in the order of the owner. Ids and not names,
 	// because a village can get another name. nil for every other object. Never changed
@@ -399,6 +407,10 @@ func CloneVillageObject(v *VillageObject) *VillageObject {
 	// empty source, matching the repo's "tags is always non-nil" invariant.
 	cp.Tags = append(make([]string, 0, len(v.Tags)), v.Tags...)
 	cp.Store = v.Store.clone()
+	if v.HomeWood != nil {
+		wood := *v.HomeWood
+		cp.HomeWood = &wood
+	}
 	if v.Refreshes != nil {
 		cp.Refreshes = make([]*ObjectRefresh, len(v.Refreshes))
 		for i, r := range v.Refreshes {

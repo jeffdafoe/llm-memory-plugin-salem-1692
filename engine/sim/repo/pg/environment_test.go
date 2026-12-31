@@ -39,7 +39,7 @@ var worldStateColumns = []string{
 	"weather", "atmosphere", "last_needs_tick_at",
 	"town_chest_coins", "input_shortages", "last_carter_at", "omens",
 	"snow_cover_x100", "sightings_since", "durable_log_seq", "market_prices", "carts",
-	"last_cider_trader_at", "save_number", "town_wood",
+	"last_cider_trader_at", "save_number", "town_wood", "town_share",
 }
 
 // programWorldStateRow programs a single world_state row scan with
@@ -129,7 +129,7 @@ func programWorldStateRowWithPrices(mock pgxmock.PgxPoolIface, phase sim.Phase,
 	mock.ExpectQuery(`SELECT[\s\S]+FROM world_state[\s\S]+WHERE id = 1`).
 		WillReturnRows(pgxmock.NewRows(worldStateColumns).
 			AddRow(string(phase), lastTransitionAt, lastRotationAt,
-				weather, atmosphere, lastNeedsTickAt, townChest, inputShortages, lastCarterAt, omens, snowCoverX100, nil /*sightings_since*/, int64(77) /*durable_log_seq*/, marketPrices, nil /*carts*/, nil /*last_cider_trader_at*/, int64(41) /*save_number*/, 9 /*town_wood*/))
+				weather, atmosphere, lastNeedsTickAt, townChest, inputShortages, lastCarterAt, omens, snowCoverX100, nil /*sightings_since*/, int64(77) /*durable_log_seq*/, marketPrices, nil /*carts*/, nil /*last_cider_trader_at*/, int64(41) /*save_number*/, 9 /*town_wood*/, []byte(`{"set_aside":230}`)))
 }
 
 // programSettingsRows programs the setting kv query returning the
@@ -433,6 +433,7 @@ func TestEnvironmentRepo_SaveSnapshot_HappyPath(t *testing.T) {
 		DurableLogSeq:    812,
 		SaveNumber:       42,
 		TownWood:         17,
+		TownShare:        sim.TownShare{SetAside: 230, Missing: 10},
 		// A standing shortage (LLM-656) rides the same upsert as a jsonb document.
 		InputShortages: []sim.InputShortage{{KeeperID: "john", Item: "meat", Days: 2, LastSeenAt: rotation}},
 	}
@@ -442,7 +443,7 @@ func TestEnvironmentRepo_SaveSnapshot_HappyPath(t *testing.T) {
 	}
 
 	mock.ExpectExec(`INSERT INTO world_state`).
-		WithArgs(string(sim.PhaseDay), at, rotation, "clear", "morning fog", needs, 69, string(shortagesJSON), nil /*no carter yet*/, "{}" /*no omens*/, 4500 /*snow cover*/, nil /*no sighting sweep yet*/, int64(812) /*durable_log_seq*/, "{}" /*no market prices*/, nil /*no ox cart*/, nil /*no cider trader yet*/, int64(42) /*save_number*/, 17 /*town_wood*/).
+		WithArgs(string(sim.PhaseDay), at, rotation, "clear", "morning fog", needs, 69, string(shortagesJSON), nil /*no carter yet*/, "{}" /*no omens*/, 4500 /*snow cover*/, nil /*no sighting sweep yet*/, int64(812) /*durable_log_seq*/, "{}" /*no market prices*/, nil /*no ox cart*/, nil /*no cider trader yet*/, int64(42) /*save_number*/, 17 /*town_wood*/, `{"set_aside":230,"missing":10}`).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 
 	if err := repo.SaveSnapshot(context.Background(), tx, env, sim.PhaseDay); err != nil {
@@ -543,7 +544,7 @@ func TestEnvironmentRepo_SaveSnapshot_ZeroLastNeedsTick_NULL(t *testing.T) {
 	}
 
 	mock.ExpectExec(`INSERT INTO world_state`).
-		WithArgs(string(sim.PhaseDay), at, at, "", "", nil /*last_needs_tick_at NULL*/, 0, "[]" /*no shortages*/, nil /*no carter yet*/, "{}" /*no omens*/, 0 /*no snow*/, nil /*no sighting sweep yet*/, int64(0) /*no numbered row yet*/, "{}" /*no market prices*/, nil /*no ox cart*/, nil /*no cider trader yet*/, int64(0) /*save_number*/, 0 /*town_wood*/).
+		WithArgs(string(sim.PhaseDay), at, at, "", "", nil /*last_needs_tick_at NULL*/, 0, "[]" /*no shortages*/, nil /*no carter yet*/, "{}" /*no omens*/, 0 /*no snow*/, nil /*no sighting sweep yet*/, int64(0) /*no numbered row yet*/, "{}" /*no market prices*/, nil /*no ox cart*/, nil /*no cider trader yet*/, int64(0) /*save_number*/, 0 /*town_wood*/, "{}").
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 
 	if err := repo.SaveSnapshot(context.Background(), tx, env, sim.PhaseDay); err != nil {
@@ -988,7 +989,7 @@ func TestEnvironmentRepo_CarterAnchorRoundTrip(t *testing.T) {
 	mock, repo = newMockPoolE(t)
 	tx := fakeTx{mock: mock}
 	mock.ExpectExec(`INSERT INTO world_state`).
-		WithArgs(string(sim.PhaseDay), at, at, "", "", nil, 0, "[]", came, "{}", 0, nil, int64(0), "{}", nil, came.Add(time.Hour), int64(0), 0).
+		WithArgs(string(sim.PhaseDay), at, at, "", "", nil, 0, "[]", came, "{}", 0, nil, int64(0), "{}", nil, came.Add(time.Hour), int64(0), 0, "{}").
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	if err := repo.SaveSnapshot(context.Background(), tx, sim.WorldEnvironment{LastTransitionAt: at, LastRotationAt: at, LastCarterAt: came, LastCiderTraderAt: came.Add(time.Hour)}, sim.PhaseDay); err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)
@@ -1191,7 +1192,7 @@ func TestEnvironmentRepo_MarketPricesRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	mock.ExpectExec(`INSERT INTO world_state`).
-		WithArgs(string(sim.PhaseDay), at, at, "", "", nil, 0, "[]", nil, "{}", 0, nil, int64(0), string(doc), nil, nil, int64(0), 0).
+		WithArgs(string(sim.PhaseDay), at, at, "", "", nil, 0, "[]", nil, "{}", 0, nil, int64(0), string(doc), nil, nil, int64(0), 0, "{}").
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	env := sim.WorldEnvironment{LastTransitionAt: at, LastRotationAt: at, MarketPrices: prices}
 	if err := repo.SaveSnapshot(context.Background(), tx, env, sim.PhaseDay); err != nil {

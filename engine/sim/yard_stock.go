@@ -112,7 +112,10 @@ func refreshObjectStockState(w *World, obj *VillageObject) {
 		held = Owned(w, owner)
 	}
 	if obj.HasTag(TagTownWood) {
-		held = map[ItemKind]int{FirewoodItemKind: w.Environment.TownWood} // the town's own (LLM-1580)
+		held = map[ItemKind]int{FirewoodItemKind: w.Environment.TownWood + w.Environment.TownShare.SetAside} // the town's own (LLM-1580, LLM-1581)
+	}
+	if obj.HasTag(TagHomeWood) {
+		held = map[ItemKind]int{FirewoodItemKind: homePileShows(w, homeOfOwner(w, owner))} // a house's (LLM-1581)
 	}
 	if state := stockState(asset, held, func(item ItemKind, n int) StockTier { return ownStockTier(w, owner, item, n) }); state != "" && state != obj.CurrentState {
 		setVillageObjectStateInline(w, obj, state)

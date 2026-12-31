@@ -277,6 +277,8 @@ func _handle_message(data: String) -> void:
             _on_object_condition_changed(event_data)
         "object_hearth_changed":
             _on_object_hearth_changed(event_data)
+        "home_fire_changed":
+            _on_home_fire_changed(event_data)
         "terrain_updated":
             _on_terrain_updated(event_data)
         "world_phase_changed":
@@ -807,6 +809,16 @@ func _on_object_hearth_changed(data: Dictionary) -> void:
         return
     node.set_meta("hearth_lit_until", world._iso_to_unix(str(data.get("lit_until", ""))))
     world.sync_hearth_smoke(node)
+
+## A home's fire is out for want of wood, or to save it, or can burn again (LLM-1581).
+func _on_home_fire_changed(data: Dictionary) -> void:
+    if world == null:
+        return
+    var node = world.placed_objects.get(data.get("id", ""), null)
+    if node == null or not is_instance_valid(node):
+        return
+    node.set_meta("home_fire_out", bool(data.get("out", false)))
+    world.sync_home_smoke(node)
 
 ## Draw a placed object's sprite again, from its state and condition metas. A
 ## stall whose keeper is on the way out stays open until they are.

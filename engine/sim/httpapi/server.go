@@ -1058,6 +1058,7 @@ func objectsFromSnapshot(s *sim.Snapshot, assets map[sim.AssetID]*sim.Asset) []O
 		if sim.IsHearth(o) {
 			dto.HearthLitUntil = lanternLitUntilWire(o.HearthLitUntil, s.PublishedAt)
 		}
+		dto.HomeFireOut = o.HomeFireOut
 		// Refresh policies for the editor panel (no standalone GET in v2).
 		// refreshRowsToWire returns a non-nil empty slice for no refreshes,
 		// which `omitempty` then drops from the wire.

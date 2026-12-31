@@ -133,7 +133,7 @@ var starterTables = []starterTable{
 		// start. With the column's default, now(), it would wait for the next one.
 		set: map[string]string{"phase": "'day'", "last_transition_at": "'1970-01-01 00:00:00+00'"},
 		leave: "last_rotation_at weather atmosphere last_needs_tick_at input_shortages " +
-			"last_carter_at omens snow_cover_x100 sightings_since durable_log_seq market_prices carts last_cider_trader_at save_number town_wood",
+			"last_carter_at omens snow_cover_x100 sightings_since durable_log_seq market_prices carts last_cider_trader_at save_number town_wood town_share",
 		order: "t.id",
 	},
 	{
@@ -225,7 +225,7 @@ var starterTables = []starterTable{
 			"tags": "array_remove(t.tags, 'minor-work')",
 		},
 		leave: "owner created_at content_generation snapshot_gen wear hearth_lit_until equipment_use damaged_at " +
-			"use_since_repair expires_at leads_to store",
+			"use_since_repair expires_at leads_to store home_wood",
 		where: "t.id IN {objects}",
 		order: "t.id",
 	},

@@ -57,10 +57,14 @@ type UmbilicalTelemetryDTO struct {
 	Records         []TelemetryRecordDTO `json:"records"`
 }
 
-// TownWoodDTO is the town's firewood (LLM-1580): bundles on its pile, and on carts.
+// TownWoodDTO is the town's firewood (LLM-1580): bundles on its pile, and on carts; those on
+// the pile that are for the houses in want, and those taken beyond the share that the
+// constable has not noticed yet (LLM-1581).
 type TownWoodDTO struct {
-	Pile    int `json:"pile"`
-	OnCarts int `json:"on_carts"`
+	Pile     int `json:"pile"`
+	OnCarts  int `json:"on_carts"`
+	SetAside int `json:"set_aside"`
+	Missing  int `json:"missing"`
 }
 
 // UmbilicalStateDTO is the GET /api/village/umbilical/state response: a coarse
@@ -191,6 +195,7 @@ func umbilicalStateFromSnapshot(s *sim.Snapshot, st telemetry.Stats) UmbilicalSt
 	}
 	out.CoinSupply = sim.ComputeCoinSupply(s)
 	out.TownWood.Pile = s.Environment.TownWood
+	out.TownWood.SetAside, out.TownWood.Missing = s.Environment.TownShare.SetAside, s.Environment.TownShare.Missing
 	for _, c := range s.Environment.Carts {
 		out.TownWood.OnCarts += c.TownWood
 	}

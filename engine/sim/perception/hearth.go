@@ -21,15 +21,17 @@ import (
 // decides which relief the line points at. Nil when cold is below the
 // awareness floor (the common case — nothing renders).
 type ColdSelfView struct {
-	Tier     sim.NeedTier // Mild ("chilled") / Red ("cold") / Peak ("perished with cold")
-	Storm    bool         // a storm is overhead
-	Snow     bool         // the storm is a winter one: snow falls, not rain
-	Frost    bool         // a frost night (sim.FrostAbroad): it bites outdoors, any roof stops it
-	Indoors  bool         // inside any structure
-	Warm     bool         // inside a structure with a fire burning (sim.FireWarms) — recovering
-	HomeID   sim.StructureID
-	HomeName string // resolved display name; "" drops the home destination clause
-	HomeFire bool   // a fire will warm the subject there, not only a roof
+	Tier      sim.NeedTier // Mild ("chilled") / Red ("cold") / Peak ("perished with cold")
+	Storm     bool         // a storm is overhead
+	Snow      bool         // the storm is a winter one: snow falls, not rain
+	Frost     bool         // a frost night (sim.FrostAbroad): it bites outdoors, any roof stops it
+	Indoors   bool         // inside any structure
+	Warm      bool         // inside a structure with a fire burning (sim.FireWarms) — recovering
+	ColdHome  bool         // in a home whose fire is out on a frost night (sim.HomeFireOut): it grows, and not to red
+	SleptCold bool         // awake after a night in such a home, and still feeling it
+	HomeID    sim.StructureID
+	HomeName  string // resolved display name; "" drops the home destination clause
+	HomeFire  bool   // a fire will warm the subject there, not only a roof
 
 	// RoofLeaksCold: a storm's cold still grows under a roof with no lit fire
 	// (sim.StormRateX100 of the indoor rate). False when the settings make that 0.
@@ -96,10 +98,13 @@ func buildColdSelf(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot
 		Snow:    sim.Snowing(snap.Environment.Weather, month),
 		Frost:   sim.FrostAbroad(snap.Environment.Weather, snap.Phase, month, snap.ColdFrostPerMinuteX100),
 		Indoors: a.InsideStructureID != "",
-		Warm:    sim.FireWarms(snap.VillageObjects, a.InsideStructureID, snap.PublishedAt, snap.Household()),
+		Warm:    sim.FireWarms(snap.VillageObjects, a.InsideStructureID, snap.PublishedAt, snap.HomeWood, snap.Household()),
 
 		RoofLeaksCold: sim.StormRateX100(snap.ColdStormIndoorsPerMinuteX100, snap.Phase, snap.ColdNightMultiplierX100) > 0,
 	}
+	view.ColdHome = view.Frost && view.Indoors && a.Kind != sim.KindPC && snap.ColdHomePerMinuteX100 > 0 && tier < sim.NeedRed &&
+		sim.HomeFireOut(snap.VillageObjects, a.InsideStructureID, snap.HomeWood, snap.Household())
+	view.SleptCold = a.SleptCold && a.State != sim.StateSleeping
 	view.WorkSlowedPct = coldSlowsBatch(snap, actorID, a, tier)
 	// The concrete free-relief destination for an actor caught in the open: their
 	// own home, rendered as a move_to target (the LLM-274 lesson — a steer with no
@@ -117,7 +122,8 @@ func buildColdSelf(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot
 				view.HomeFire = sim.HearthLit(hearth, snap.PublishedAt) &&
 					!sim.HearthNeedsStoking(hearth, snap.PublishedAt, snap.HearthLowMinutes)
 			} else {
-				view.HomeFire = a.Kind != sim.KindPC
+				// A house without wood has none, and nobody is promised one (LLM-1581).
+				view.HomeFire = a.Kind != sim.KindPC && !sim.HomeFireOut(snap.VillageObjects, a.HomeStructureID, snap.HomeWood, snap.Household())
 			}
 		}
 	}
@@ -169,9 +175,14 @@ func coldSlowsBatch(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 // a wasted walk costs them little; here it is made in a storm or a frost.
 // The shut list is returned only when there is no open shop.
 func coatSellersFor(snap *sim.Snapshot, a *sim.ActorSnapshot) ([]RestockVendor, []ShutCoatShop) {
+	return openSellers(snap, a, findWarmGarmentVendors(snap))
+}
+
+// openSellers is that split for any sellers; those of firewood use it too (home_wood.go).
+func openSellers(snap *sim.Snapshot, a *sim.ActorSnapshot, vendors []RestockVendor) ([]RestockVendor, []ShutCoatShop) {
 	var open []RestockVendor
 	var shut []ShutCoatShop
-	for _, vendor := range findWarmGarmentVendors(snap) {
+	for _, vendor := range vendors {
 		hours := ""
 		if snap.LocalMinuteOfDay != nil {
 			hours = sim.ShutHoursPhrase(snapshotKeeperShiftWindows(snap, vendor.StructureID, snap.PublishedAt), *snap.LocalMinuteOfDay)
@@ -234,6 +245,9 @@ func renderColdLine(b *strings.Builder, v *ColdSelfView) {
 	default:
 		return
 	}
+	if v.SleptCold {
+		b.WriteString("You slept cold. ")
+	}
 	switch {
 	case v.Warm:
 		fmt.Fprintf(b, "%s, but the fire here is working the chill out of you — stay by it and it will pass.\n", lead)
@@ -263,6 +277,8 @@ func renderColdLine(b *strings.Builder, v *ColdSelfView) {
 			b.WriteString(", and you grow no colder under it.")
 		}
 		b.WriteString(" You do best under it until the storm has passed and the chill can ease; only a lit fire would warm you through before then.\n")
+	case v.ColdHome:
+		fmt.Fprintf(b, "%s. No fire burns in the house, and the frost has found its way in. The roof keeps the worst of it out, so it goes no further than a chill, and the day will ease it.\n", lead)
 	case v.Frost && v.Indoors:
 		// Said apart from the clear sky below: the chill eases because of the roof,
 		// and "the sky is clear" would read as a reason to step out again.

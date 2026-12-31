@@ -40,28 +40,31 @@ const stokeDescription = "Feed the hearth fire here with firewood from your pack
 const townStokeDescription = "Feed the hearth fire here with the town's firewood from the pile by the door. This is a short job: " +
 	"you tend the fire for a moment (stay put until it's done). A burning fire warms the room and everyone in it."
 
-// DecodeStokeArgs parses the raw tool-call arguments. stoke takes no args, so
-// this accepts an empty payload or a bare "{}" and rejects anything else.
-func DecodeStokeArgs(raw json.RawMessage) (any, error) {
+// DecodeStokeArgs parses the raw tool-call arguments. stoke takes no args.
+func DecodeStokeArgs(raw json.RawMessage) (any, error) { return decodeNoArgs("stoke", raw) }
+
+// decodeNoArgs is the decoder of a tool without arguments: it accepts an empty payload or a
+// bare "{}" and rejects anything else.
+func decodeNoArgs(tool string, raw json.RawMessage) (any, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
 		return struct{}{}, nil
 	}
 	if trimmed[0] != '{' {
-		return nil, modelSafef("stoke: arguments must be a JSON object")
+		return nil, modelSafef("%s: arguments must be a JSON object", tool)
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	var args struct{}
 	if err := dec.Decode(&args); err != nil {
-		return nil, fmt.Errorf("stoke: malformed arguments: %w", err)
+		return nil, fmt.Errorf("%s: malformed arguments: %w", tool, err)
 	}
 	var extra any
 	if err := dec.Decode(&extra); err != io.EOF {
 		if err == nil {
-			return nil, modelSafef("stoke: trailing data after JSON object")
+			return nil, modelSafef("%s: trailing data after JSON object", tool)
 		}
-		return nil, fmt.Errorf("stoke: malformed trailing data: %w", err)
+		return nil, fmt.Errorf("%s: malformed trailing data: %w", tool, err)
 	}
 	return args, nil
 }

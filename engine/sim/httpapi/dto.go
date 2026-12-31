@@ -364,6 +364,10 @@ type ObjectDTO struct {
 	// compares the time on the engine clock.
 	HearthLitUntil string `json:"hearth_lit_until,omitempty"`
 
+	// HomeFireOut: this is a villager's home whose fire is out for want of wood, or to
+	// save it (LLM-1581). Omitted while it can burn. Live changes ride home_fire_changed.
+	HomeFireOut bool `json:"home_fire_out,omitempty"`
+
 	// Noticeboard content (ZBBS-HOME-291) — the cascade-authored prose for a
 	// notice board, surfaced for the editor's content modal. Both omitempty so a
 	// non-noticeboard (or a board with no authored content yet) carries neither.

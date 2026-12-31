@@ -32,6 +32,8 @@ const (
 	NoticeKindOrderBrought        NoticeKind = "order_brought"         // a messenger handed a paid order over (LLM-1362)
 	NoticeKindCartLoadBrought     NoticeKind = "cart_load_brought"     // the ox cart brought a load that was paid for (LLM-1578)
 	NoticeKindTownBoughtWood      NoticeKind = "town_bought_wood"      // the town bought firewood off the yard (LLM-1580)
+	NoticeKindTownWoodTaken       NoticeKind = "town_wood_taken"       // the constable saw somebody take more of the town's firewood than the share (LLM-1581)
+	NoticeKindTownWoodMissing     NoticeKind = "town_wood_missing"     // the constable found firewood of the town's gone (LLM-1581)
 	NoticeKindSignGone            NoticeKind = "sign_gone"             // the sign that he was walking to was taken away (LLM-1545)
 	NoticeKindJourneyOff          NoticeKind = "journey_off"           // his journey to another village did not come about (LLM-1551)
 	NoticeKindJourneyFog          NoticeKind = "journey_fog"           // he was called home from another village, and came in a fog (LLM-1638)
@@ -53,6 +55,8 @@ var noticeKinds = []NoticeData{
 	OrderBroughtChange{},
 	CartLoadBroughtChange{},
 	TownBoughtWoodChange{},
+	TownWoodTakenChange{},
+	TownWoodMissingChange{},
 	SignGoneChange{},
 	JourneyOffChange{},
 	JourneyFogChange{},

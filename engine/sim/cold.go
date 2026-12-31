@@ -25,6 +25,8 @@ import (
 //   - clear winter night, outdoors                   → accrue slowly (frost,
 //     LLM-1361). ANY roof is full relief, lit fire or not. A sound warm garment
 //     stops the frost, a threadbare one halves it.
+//   - the same night in a home whose fire is out     → accrue more slowly
+//     still, and never to red (LLM-1581, coldHomeRate)
 //   - clear sky otherwise, not warm                  → recover slowly (the
 //     chill fades once the weather passes; faster by a fire)
 //
@@ -104,7 +106,7 @@ const (
 // posture. The free relief (a roof alone) is the storm-indoors branch of the
 // rate, not this.
 func actorIsWarm(w *World, a *Actor, now time.Time) bool {
-	return FireWarms(w.VillageObjects, a.InsideStructureID, now, w.household())
+	return FireWarms(w.VillageObjects, a.InsideStructureID, now, homeWoodRules(w, now), w.household())
 }
 
 // FrostAbroad reports whether there is frost in the village: a clear sky on a
@@ -206,9 +208,33 @@ func coldRatePerMinuteX100(w *World, a *Actor, now time.Time) int {
 			}
 		}
 	}
+	if rate, held := coldHomeRate(w, a, now); held {
+		return rate
+	}
 	// max(0, …): the clear-sky recovery twin of the warm-branch floor above — a
 	// negative setting must not flip clear-sky recovery into accrual (LLM-439).
 	return -max(0, w.Settings.ColdClearRecoveryPerMinuteX100)
+}
+
+// coldHomeRate is what a frost night does to a villager in a home whose fire is out
+// (LLM-1581), and false where that rule does not hold. The cold rises slowly and stops one
+// short of red, where it neither wakes nor slows anybody; somebody who comes in colder than
+// that eases down to it. Any other roof keeps the frost out as ever.
+func coldHomeRate(w *World, a *Actor, now time.Time) (rate int, holds bool) {
+	setting := w.Settings.ColdHomePerMinuteX100
+	month, _ := VillageMonthDay(w, now)
+	if setting <= 0 || a.Kind == KindPC || a.InsideStructureID == "" ||
+		!FrostAbroad(w.Environment.Weather, w.Phase, month, w.Settings.ColdFrostPerMinuteX100) ||
+		!HomeFireOut(w.VillageObjects, a.InsideStructureID, homeWoodRules(w, now), w.household()) {
+		return 0, false
+	}
+	switch most := w.Settings.NeedThresholds.Get(ColdNeedKey) - 1; {
+	case a.Needs[ColdNeedKey] < most:
+		return setting, true
+	case a.Needs[ColdNeedKey] == most:
+		return 0, true
+	}
+	return 0, false // colder than that: it eases as under any roof
 }
 
 // coldEligible mirrors the needs-tick eligibility filter: agent-backed or
@@ -275,6 +301,12 @@ func AdjustCold(elapsedMinutes int) Command {
 					}
 				}
 
+				if _, home := coldHomeRate(w, a, now); home && actorAsleepAt(a, now) && coldTier(w, a) != NeedSilent {
+					a.SleptCold = true
+				} else if coldTier(w, a) == NeedSilent {
+					a.SleptCold = false
+				}
+
 				// LLM-1503: the cold wears a player out, and they are told.
 				asleep := a.SleepingUntil != nil && a.SleepingUntil.After(now)
 				if a.Kind == KindPC {
@@ -322,8 +354,9 @@ const ColdTickerInterval = time.Minute
 // and applies exactly one minute of exposure — no catch-up across a stall
 // (the sweep resumes rather than shock-applying a backlog, the same posture
 // as the needs ticker's LLM-393 gap rule). The snow cover (snow.go) moves on
-// the same minute: it is the other per-minute weather exposure. So does the meter of
-// the home fires (home_fire_meter.go), which changes nothing.
+// the same minute: it is the other per-minute weather exposure. So do the wood of
+// the homes (home_wood.go) and the meter of their fires (home_fire_meter.go), which changes
+// nothing.
 func RunColdTicker(ctx context.Context, w *World) {
 	t := time.NewTicker(ColdTickerInterval)
 	defer t.Stop()
@@ -338,6 +371,9 @@ func RunColdTicker(ctx context.Context, w *World) {
 			}
 			if _, err := w.SendContext(ctx, AdjustSnow(1)); err != nil && ctx.Err() == nil {
 				log.Printf("sim/cold: snow tick failed: %v", err)
+			}
+			if _, err := w.SendContext(ctx, TendHomeWood(1)); err != nil && ctx.Err() == nil {
+				log.Printf("sim/cold: home wood tick failed: %v", err)
 			}
 			if _, err := w.SendContext(ctx, MeterHomeFires(1)); err != nil && ctx.Err() == nil {
 				log.Printf("sim/cold: home fire tick failed: %v", err)

@@ -1984,6 +1984,11 @@ func commitResultContent(vc *ValidatedCall, cmdResult any) string {
 			return fmt.Sprintf("[ok] You start gathering%s. It finishes on its own in a few seconds; the harvest lands in your pack next turn.", at)
 		}
 	}
+	if vc.Name == takeWoodToolName {
+		if r, ok := cmdResult.(sim.TakenWood); ok {
+			return fmt.Sprintf("[ok] You take %d of the town's bundles, and they go on the woodpile of your own house.", r.Bundles)
+		}
+	}
 	// produce: StartProductionCycle opened a batch; the yield lands when the
 	// cycle's work is done, so a bare "[ok]" would read as "nothing happened,
 	// try again" (the LLM-120 re-craft loop). Confirm what was begun — size,

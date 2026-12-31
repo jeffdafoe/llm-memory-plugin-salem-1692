@@ -60,7 +60,7 @@ func NewEnvironmentRepo(pool Pool) *EnvironmentRepo {
 const loadWorldStateSQL = `
 SELECT phase, last_transition_at, last_rotation_at, weather, atmosphere, last_needs_tick_at,
        town_chest_coins, input_shortages, last_carter_at, omens, snow_cover_x100, sightings_since,
-       durable_log_seq, market_prices, carts, last_cider_trader_at, save_number, town_wood
+       durable_log_seq, market_prices, carts, last_cider_trader_at, save_number, town_wood, town_share
   FROM world_state
  WHERE id = 1`
 
@@ -82,9 +82,9 @@ const upsertWorldStateSQL = `
 INSERT INTO world_state (
     id, phase, last_transition_at, last_rotation_at,
     weather, atmosphere, last_needs_tick_at, town_chest_coins, input_shortages, last_carter_at, omens,
-    snow_cover_x100, sightings_since, durable_log_seq, market_prices, carts, last_cider_trader_at, save_number, town_wood
+    snow_cover_x100, sightings_since, durable_log_seq, market_prices, carts, last_cider_trader_at, save_number, town_wood, town_share
 ) VALUES (
-    1, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, $13, $14::jsonb, $15::jsonb, $16, $17, $18
+    1, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, $13, $14::jsonb, $15::jsonb, $16, $17, $18, $19::jsonb
 )
 ON CONFLICT (id) DO UPDATE SET
     phase              = EXCLUDED.phase,
@@ -104,7 +104,8 @@ ON CONFLICT (id) DO UPDATE SET
     carts              = EXCLUDED.carts,
     last_cider_trader_at = EXCLUDED.last_cider_trader_at,
     save_number        = EXCLUDED.save_number,
-    town_wood          = EXCLUDED.town_wood`
+    town_wood          = EXCLUDED.town_wood,
+    town_share         = EXCLUDED.town_share`
 
 // Load reads the world_state singleton + every setting row, returning
 // a fully populated (env, phase, settings) triple. Missing setting rows
@@ -150,12 +151,13 @@ func (r *EnvironmentRepo) loadWorldState(ctx context.Context) (sim.WorldEnvironm
 		lastCiderTraderAt   *time.Time
 		saveNumber          int64
 		townWood            int
+		townShare           []byte
 	)
 	err := r.pool.QueryRow(ctx, loadWorldStateSQL).Scan(
 		&phase, &lastTransitionAt, &lastRotationAt,
 		&weather, &atmosphere, &lastNeedsTickAt,
 		&townChest, &inputShortages, &lastCarterAt, &omens, &snowCoverX100, &sightingsSince,
-		&durableLogSeq, &marketPrices, &carts, &lastCiderTraderAt, &saveNumber, &townWood,
+		&durableLogSeq, &marketPrices, &carts, &lastCiderTraderAt, &saveNumber, &townWood, &townShare,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -233,6 +235,16 @@ func (r *EnvironmentRepo) loadWorldState(ctx context.Context) (sim.WorldEnvironm
 			log.Printf("pg environment Load: world_state.omens unreadable (%v); starting with none", err)
 		} else {
 			env.Omens = record
+		}
+	}
+	// The town's firewood for the houses in want (LLM-1581): a jsonb object, '{}' when none.
+	// An unreadable one is logged and read as none: some wood is lost, never a boot.
+	if len(townShare) > 0 {
+		var share sim.TownShare
+		if err := json.Unmarshal(townShare, &share); err != nil {
+			log.Printf("pg environment Load: world_state.town_share unreadable (%v); starting with none", err)
+		} else {
+			env.TownShare = share
 		}
 	}
 	// Now and LastAtmosphereRefreshAt are restart-lossy / live-clock —
@@ -432,6 +444,16 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	s.HearthLowMinutes = parseIntSetting(values, "hearth_low_minutes", sim.DefaultHearthLowMinutes)
 	s.TownWoodLow = parseIntSetting(values, "town_wood_low", sim.DefaultTownWoodLow)
 	s.TownWoodFull = parseIntSetting(values, "town_wood_full", sim.DefaultTownWoodFull)
+	s.HomeWoodEnabled = parseBoolSetting(values, "home_wood_enabled", false)
+	s.HomeWoodMinutesPerBundle = clampNonNegSetting(values, "home_wood_minutes_per_bundle", sim.DefaultHomeWoodMinutesPerBundle, &s.SettingWarnings)
+	s.HomeFireHoursPerDay = clampNonNegSetting(values, "home_fire_hours_per_day", sim.DefaultHomeFireHoursPerDay, &s.SettingWarnings)
+	s.HomeFireWinterPercent = clampNonNegSetting(values, "home_fire_winter_percent", sim.DefaultHomeFireWinterPercent, &s.SettingWarnings)
+	s.HomeFireSpringPercent = clampNonNegSetting(values, "home_fire_spring_percent", sim.DefaultHomeFireSpringPercent, &s.SettingWarnings)
+	s.HomeFireSummerPercent = clampNonNegSetting(values, "home_fire_summer_percent", sim.DefaultHomeFireSummerPercent, &s.SettingWarnings)
+	s.HomeFireAutumnPercent = clampNonNegSetting(values, "home_fire_autumn_percent", sim.DefaultHomeFireAutumnPercent, &s.SettingWarnings)
+	s.ColdHomePerMinuteX100 = clampNonNegSetting(values, "cold_home_per_minute_x100", sim.DefaultColdHomePerMinuteX100, &s.SettingWarnings)
+	s.TownSharePurse = clampNonNegSetting(values, "town_share_purse", sim.DefaultTownSharePurse, &s.SettingWarnings)
+	s.TownShareLoad = clampNonNegSetting(values, "town_share_load", sim.DefaultTownShareLoad, &s.SettingWarnings)
 	s.StokeWoodPerStoke = parseIntSetting(values, "stoke_wood_per_stoke", sim.DefaultStokeWoodPerStoke)
 	s.StokeDurationSeconds = parseIntSetting(values, "stoke_duration_seconds", sim.DefaultStokeDurationSeconds)
 	s.LanternCandleMinutes = parseIntSetting(values, "lantern_candle_minutes", sim.DefaultLanternCandleMinutes)
@@ -1018,6 +1040,10 @@ func (r *EnvironmentRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, env sim.W
 	if err != nil {
 		return fmt.Errorf("pg environment SaveSnapshot: encode omens: %w", err)
 	}
+	shareJSON, err := json.Marshal(env.TownShare)
+	if err != nil {
+		return fmt.Errorf("pg environment SaveSnapshot: encode town_share: %w", err)
+	}
 	// Carter cooldown anchor (carter.go): zero = never, stored NULL.
 	var lastCarterArg any
 	if !env.LastCarterAt.IsZero() {
@@ -1055,6 +1081,7 @@ func (r *EnvironmentRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, env sim.W
 		lastCiderTraderArg,    // $16 last_cider_trader_at (LLM-1561, nullable)
 		env.SaveNumber,        // $17 save_number (LLM-1546)
 		env.TownWood,          // $18 town_wood (LLM-1580)
+		string(shareJSON),     // $19 town_share (LLM-1581)
 	); err != nil {
 		return fmt.Errorf("pg environment SaveSnapshot: upsert: %w", err)
 	}

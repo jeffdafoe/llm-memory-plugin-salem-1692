@@ -20858,7 +20858,7 @@ func TestSeekWorkSuppressedByRedNeed(t *testing.T) {
 var terminalToolNames = []string{
 	"accept_pay", "accept_work", "bake", "call_off_work", "counter_pay", "decline_pay", "decline_work",
 	"gather", "move_to", "offer_trade", "offer_work", "pay_wage", "pay_with_item", "repair",
-	"sell", "service_equipment", "solicit_work", "speak", "stoke", "stop", "summon", "travel", "turn_in",
+	"sell", "service_equipment", "solicit_work", "speak", "stoke", "stop", "summon", "take_wood", "travel", "turn_in",
 	"withdraw_pay",
 }
 

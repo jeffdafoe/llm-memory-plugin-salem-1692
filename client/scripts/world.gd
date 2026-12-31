@@ -3580,6 +3580,9 @@ func _place_object(data: Dictionary) -> void:
         # A hearth's fire (LLM-1224), kept current by object_hearth_changed.
         container.set_meta("hearth_lit_until", _iso_to_unix(str(data.get("hearth_lit_until", ""))))
         sync_hearth_smoke(container)
+        # A home whose fire is out for want of wood (LLM-1581), kept current by
+        # home_fire_changed.
+        container.set_meta("home_fire_out", bool(data.get("home_fire_out", false)))
         sync_inside_smoke(container)
         building_doors.placed(container)
         roaming_fish.placed(container)
@@ -3847,9 +3850,15 @@ func villager_home(id: String) -> bool:
             return true
     return false
 
-## A painted home's chimney (ChimneySmoke.HOME_FLUES) always smokes (LLM-1277):
-## wood smoke while a villager is home, a thin wisp off the banked fire while
-## nobody is. Kept current from both sides, as the Bloomery's: the home's
+## Whether the engine says that this home's fire is out, for want of wood or to
+## save it (LLM-1581): then nobody's being home lights it.
+func home_fire_out(id: String) -> bool:
+    var node = placed_objects.get(id, null)
+    return node != null and is_instance_valid(node) and bool(node.get_meta("home_fire_out", false))
+
+## A painted home's chimney (ChimneySmoke.HOME_FLUES) smokes (LLM-1277): wood
+## smoke while a villager is home, a thin wisp off the banked fire while nobody
+## is, and nothing at all while its fire is out (home_fire_out). Kept current from both sides, as the Bloomery's: the home's
 ## placement and every villager's coming in or going out. A null container or
 ## any other building is a no-op.
 func sync_home_smoke(container) -> void:
@@ -3866,7 +3875,9 @@ func sync_home_smoke(container) -> void:
         smoke.flue = flue
         smoke.clock = engine_now_unix       # the village's wind is read on it
         container.add_child(smoke)
-    smoke.wood_fire(villager_home(str(container.get_meta("object_id", ""))))
+    var out: bool = container.get_meta("home_fire_out", false)
+    smoke.banked = not out
+    smoke.wood_fire(not out and villager_home(str(container.get_meta("object_id", ""))))
 
 const HOME_SMOKE := "HomeSmoke"
 

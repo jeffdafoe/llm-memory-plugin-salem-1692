@@ -250,6 +250,9 @@ func renderEvent(e sim.SimDayEvent, kinds map[sim.ItemKind]*sim.ItemKindDef) str
 		if s := str(p, "source"); s != "" {
 			line += " from " + s
 		}
+		if beyond, _ := p["beyond_share"].(bool); beyond { // sim/town_share.go
+			line += ", beyond the share that a house in want may have"
+		}
 		return line
 	case sim.ActionTypeProduced:
 		return producedLine(who, p, kinds)
