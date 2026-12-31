@@ -14,8 +14,9 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/villagemap"
 )
 
-// village_map.go — LLM-1613, the village's map of itself. The same two answers for the
-// village's admins (/api/village/map) and for operators and agents (/umbilical/map):
+// village_map.go — LLM-1613, the village's map of itself. The same two answers for whoever has
+// a map of the village (/api/village/map, requireMap) and for operators and agents
+// (/umbilical/map):
 //
 //	.../map.png — the picture.
 //	.../map     — what is where on it: the names with their tiles, and how a pixel of the
@@ -30,10 +31,49 @@ import (
 //	            routes). All four, or none for the whole map.
 //	scale       pixels for the side of a tile. Left out: 4, or less for a very large map.
 //	numbers=1   tile numbers at the edge with a dotted line at each, and a cross at world (0,0).
-//	people=1    a dot for each person. Off unless asked for.
+//	people=1    a dot for each person. Off unless asked for, and not for a player.
 //
 // Everything is read from the published snapshot, and the drawing is done here, by the
 // request. No command goes to the world, so the world does not wait for a map.
+
+const villageMapRoute = "/api/village/map"
+
+// requireMap lets in who has a map of this village now (LLM-1646): one of its admins, who always
+// has one, and a player who carries one, also a guest from another village. His pack is looked at
+// for each request, so an open map is over when he has sold it. A map of another village opens
+// nothing here. The map of a player shows no people, or it would tell him where everybody is.
+func (s *Server) requireMap(next http.HandlerFunc) http.HandlerFunc {
+	return s.requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		user := userFromContext(r.Context())
+		if user == nil {
+			writeAuthError(w, "invalid")
+			return
+		}
+		snap := s.world.Published()
+		if publishedAdmin(snap, user.Username) {
+			next(w, r)
+			return
+		}
+		if !carriesMap(snap, user.Username) {
+			writeError(w, http.StatusForbidden, "you have no map of this village")
+			return
+		}
+		if _, people, err := villageMapOptions(r.URL.Query()); err == nil && people { // a bad choice is refused later
+			writeError(w, http.StatusForbidden, "your map shows no people")
+			return
+		}
+		next(w, r)
+	})
+}
+
+// carriesMap reports whether a player who is in the village has a map of it in his pack.
+func carriesMap(snap *sim.Snapshot, login string) bool {
+	if snap == nil || login == "" {
+		return false
+	}
+	_, pc, ok := findPCSnapshotByLogin(snap, login)
+	return ok && sim.CarriesOurMap(pc.Goods, snap.ItemKinds)
+}
 
 // VillageMapDTO is the answer of .../map.
 type VillageMapDTO struct {

@@ -77,6 +77,11 @@ type ItemKindDef struct {
 	// every kind of our own.
 	Origin *GoodOrigin
 
+	// Ours is set for our own map (IsOurMap): then the names above have the village's name in them,
+	// "Map of Salem", and this is what they are without it. nil for every other kind. The engine
+	// fills it in (LLM-1646, village_goods.go), and the database has the names without the village.
+	Ours *OwnGoodNames
+
 	// DurabilityUses marks this kind a durable TOOL when > 0: how many produce
 	// executions one unit lasts (LLM-330). A recipe input of a durable kind is
 	// required on hand at produce start but NOT consumed; instead the actor's

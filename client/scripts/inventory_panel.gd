@@ -62,6 +62,7 @@ const COLOR_TILE_BORDER := Color(0.33, 0.27, 0.18)
 const COLOR_TILE_OPEN := Color(0.33, 0.24, 0.13)
 
 const ICON_PATH := "res://assets/ui/pack/%s.png"
+const ICON_MAP := "village_map"
 ## For a good with no icon of its own: a new kind can be made while the game runs.
 const ICON_UNKNOWN := "unknown"
 const ROOM_KEY := "room_key"
@@ -384,9 +385,16 @@ static func icon_of(item_kind: String) -> Texture2D:
     return load(path if ResourceLoader.exists(path) else ICON_PATH % ICON_UNKNOWN)
 
 
+## A map of any village (LLM-1646). The kind of each village's map is another one, such as
+## "map~beverly", and their names tell them apart.
+static func _is_map(entry: Dictionary) -> bool:
+    var can = entry.get("capabilities")
+    return can is Array and can.has("map")
+
+
 func _icon(entry: Dictionary) -> TextureRect:
     var icon := TextureRect.new()
-    icon.texture = icon_of(str(entry.get("item_kind", "")))
+    icon.texture = icon_of(ICON_MAP if _is_map(entry) else str(entry.get("item_kind", "")))
     icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
     icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
     icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED

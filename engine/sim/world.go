@@ -2372,6 +2372,10 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	// the sequence so every pass below sees the real index.
 	w.recipeUses = buildRecipeUses(w.Recipes)
 
+	// LLM-1646: the catalog has "Map", and here it is "Map of Salem". Before every pass that
+	// writes the name of a good.
+	w.nameOurMaps()
+
 	// Boot-init the non-persisted real-flip stamp from the durable apply
 	// stamp (LLM-578) — see the LastPhaseFlipAt field doc for why they
 	// differ. Lives HERE, not in either LoadWorld, because sim.LoadWorld
