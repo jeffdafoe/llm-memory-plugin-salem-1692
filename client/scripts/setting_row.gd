@@ -33,7 +33,7 @@ var note_label: Label = null
 var problem_label: Label = null
 
 var _unit_label: Label = null
-## The value that the field was last filled with.
+## The value that the field was last filled with; for a long text the one that is saved.
 var _filled := ""
 
 
@@ -173,9 +173,11 @@ func fill() -> void:
             _filled = shown
         field.editable = not busy
     elif long_field != null:
-        if not is_typing():
-            long_field.text = shown
-            _filled = shown
+        # What he wrote stays until it is saved, also when it was refused.
+        var clean := not is_typing()
+        _filled = VillageSettings.shown(one, model.value_of(key))
+        if (clean or not is_typing()) and long_field.text != _filled:
+            long_field.text = _filled
         long_field.editable = not busy
         _fill_save()
     var note := _note(one, busy, fixed)
@@ -216,7 +218,7 @@ func _changed(one: Dictionary) -> String:
 
 
 func _fill_save() -> void:
-    save_button.disabled = long_field.text == _filled or not long_field.editable
+    save_button.disabled = not is_typing() or not long_field.editable
 
 
 # --- changing it ---
@@ -225,20 +227,25 @@ func _fill_save() -> void:
 func is_typing() -> bool:
     if field != null:
         return field.editable and field.text != _filled
-    return long_field != null and long_field.editable and long_field.text != _filled
+    # The engine takes the spaces round a text away.
+    return long_field != null and long_field.text.strip_edges() != _filled.strip_edges()
 
 
 func commit() -> void:
     if not is_typing():
         return
-    var typed := field.text if field != null else long_field.text
-    _filled = typed
-    model.save(key, VillageSettings.stored(model.setting(key), typed))
+    if long_field != null:
+        model.save(key, long_field.text)
+        return
+    _filled = field.text
+    model.save(key, VillageSettings.stored(model.setting(key), field.text))
 
 
-## What was typed goes, and the value stays.
+## What was typed goes, and the value stays: that of now, which can be another one than
+## when he began to type.
 func take_back() -> void:
     if field != null:
+        _filled = VillageSettings.shown(model.setting(key), model.value_of(key))
         field.text = _filled
         field.release_focus()
     elif long_field != null:

@@ -263,8 +263,10 @@ static func _per(one: Dictionary) -> int:
 func _ask(method: int, route: String, body: String, answer: Callable) -> void:
     var session := _session
     send.call(method, route, body, func(status: int, text: String) -> void:
+        # Before the check of the login too: a late 401 is not about the login of now.
         if session != _session:
             return
+        Auth.check_response(status)
         var data = JSON.parse_string(text) if text != "" else null
         answer.call(status, data if data is Dictionary else {}))
 
@@ -276,7 +278,6 @@ func _send(method: int, route: String, body: String, answer: Callable) -> void:
     add_child(http)
     http.request_completed.connect(func(result: int, status: int, _headers: PackedStringArray, bytes: PackedByteArray) -> void:
         http.queue_free()
-        Auth.check_response(status)
         answer.call(status if result == HTTPRequest.RESULT_SUCCESS else 0, bytes.get_string_from_utf8()))
     if http.request(Auth.api_base + route, Auth.auth_headers(), method, body) != OK:
         http.queue_free()

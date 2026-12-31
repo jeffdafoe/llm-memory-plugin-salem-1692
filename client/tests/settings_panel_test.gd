@@ -24,14 +24,17 @@ const TESTS := [
     "_test_when_a_change_works",
     "_test_fixed",
     "_test_a_long_text",
+    "_test_a_long_text_that_is_not_saved",
     "_test_changed_only",
     "_test_search",
     "_test_logout",
+    "_test_a_late_401",
     "_test_it_cannot_be_read",
     "_test_read_while_he_types",
     "_test_an_old_answer",
     "_test_day_and_night",
     "_test_upright",
+    "_test_turned",
     "_test_main",
 ]
 
@@ -259,6 +262,12 @@ func _test_escape_takes_back() -> void:
     _type(WAGE, "99")
     _escape()
     _check("the old value, and the window is open", [_row(WAGE).field.text, _panel.is_open(), _out.size()], ["16", true, 0])
+    _type(WAGE, "18")
+    _model.settings[WAGE] = _one(WAGE, {"value": "17"})
+    _panel._on_read()
+    _check("another admin changed it: what he types stays", _row(WAGE).field.text, "18")
+    _escape()
+    _check("and Escape gives the value of now", [_row(WAGE).field.text, _out.size()], ["17", 0])
     _escape()
     _check("then it closes", [_panel.is_open(), _out.size()], [false, 0])
     _done()
@@ -356,11 +365,40 @@ func _test_a_long_text() -> void:
     _done()
 
 
+func _test_a_long_text_that_is_not_saved() -> void:
+    _open(1)
+    var key := "privacy_policy"
+    var words := "# Privacy\n"
+    _row(key).long_field.text = words
+    _row(key).save_button.disabled = false
+    _row(key).save_button.pressed.emit()
+    _check("on its way", [_row(key).long_field.editable, _row(key).long_field.text], [false, words])
+    _panel.turn_to(0)
+    _answer(400, {"error": "privacy_policy is too long"})
+    _panel.turn_to(1)
+    _check("refused: his words stay, and it says why", [_row(key).long_field.text, _row(key).save_button.disabled, _row(key).problem_label.text],
+        [words, false, "Privacy policy is too long."])
+    _row(key).save_button.pressed.emit()
+    _answer(0, {})
+    _answer(200, _told)
+    _check("no answer, and not saved: they stay", [_row(key).long_field.text, _row(key).save_button.disabled], [words, false])
+    _row(key).save_button.pressed.emit()
+    _answer(200, _one(key, {"value": "# Privacy"}))
+    _check("saved, without the spaces at the end", [_row(key).long_field.text, _row(key).save_button.disabled], ["# Privacy", true])
+    _done()
+
+
 func _test_changed_only() -> void:
     _open(_panel.CHANGED)
     var keys: Array = _panel.rows.keys()
     keys.sort()
     _check("those that are not at their default", keys, [WAGE, "eco_enabled", "well_damage_chance_permille"])
+    _row(WAGE).undo_button.pressed.emit()
+    _answer(200, _one(WAGE, {"value": "12"}))
+    _check("Undo takes it off the page", [_panel.rows.has(WAGE), _panel.rows.size(), _panel.page_buttons[_panel.CHANGED].text], [false, 2, "Changed (2)"])
+    _model.settings[WAGE] = _one(WAGE)
+    _panel._on_read()
+    _check("changed by somebody else: it is there", _panel.rows.has(WAGE), true)
     for key in keys:
         _model.settings[key] = _one(key, {"value": _one(key)["default"]})
     _panel.turn_to(_panel.CHANGED)
@@ -404,6 +442,24 @@ func _test_logout() -> void:
     _done()
 
 
+func _test_a_late_401() -> void:
+    var auth: Node = root.get_node("Auth")
+    var ended := []
+    var hear := func() -> void: ended.append(true)
+    auth.session_expired.connect(hear)
+    auth._token = "of now"
+    auth.authenticated = true
+    _model.refresh()
+    _model.forget()
+    _answer(401, {})
+    _check("of the login before: the login of now stays", ended.size(), 0)
+    _model.refresh()
+    _answer(401, {})
+    _check("of the login of now", ended.size(), 1)
+    auth.session_expired.disconnect(hear)
+    _done()
+
+
 func _test_it_cannot_be_read() -> void:
     _panel.open()
     _answer(403, {"error": "no"})
@@ -437,6 +493,13 @@ func _test_an_old_answer() -> void:
     _check("while the change is on its way it is not taken", [_out.size(), _model.saving.has(WAGE)], [1, true])
     _answer(200, _one(WAGE, {"value": "18"}))
     _check("the change stays, and they are read again", [_model.value_of(WAGE), _out[0][0]], ["18", HTTPClient.METHOD_GET])
+    _answer(200, _told)
+    _model.refresh()
+    _model.save(WAGE, "19")
+    _out[1][3].call(200, JSON.stringify(_one(WAGE, {"value": "19"})))
+    _out.remove_at(1)
+    _answer(200, _told)
+    _check("nor when the change is done first", [_model.value_of(WAGE), _out.size()], ["19", 1])
     _done()
 
 
@@ -473,6 +536,25 @@ func _test_upright() -> void:
     _check("and away", _panel.is_open(), false)
     guard._touch_text = false
     guard._upright = false
+    root.size = Vector2i(1280, 720)
+    _done()
+
+
+func _test_turned() -> void:
+    for which in [_panel.PAGES, 2]:
+        root.size = Vector2i(720, 1558)
+        _panel.open()
+        _answer(200, _told)
+        if which != _panel.PAGES:
+            _panel.turn_to(which)
+        root.size = Vector2i(1280, 720)
+        await process_frame
+        _check("wide, from %d: both parts" % which, [_panel._pages_scroll.visible, _panel._right.visible, _panel.page], [true, true, maxi(0, which)])
+        _check("wide, from %d: with its lines" % which, _panel.rows.is_empty(), false)
+        root.size = Vector2i(720, 1558)
+        await process_frame
+        _check("narrow again: the settings", [_panel._pages_scroll.visible, _panel._right.visible], [false, true])
+        _panel.close()
     root.size = Vector2i(1280, 720)
     _done()
 

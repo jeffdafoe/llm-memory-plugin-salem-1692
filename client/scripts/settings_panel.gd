@@ -52,6 +52,8 @@ var _pages_scroll: ScrollContainer = null
 var _right: VBoxContainer = null
 var _clock_label: Label = null
 var _phase_problem: Label = null
+## The form that it has now.
+var _narrow := false
 ## The page before a search.
 var _page_before := 0
 
@@ -225,6 +227,7 @@ func _on_read() -> void:
     _mark_pages()
     for key in rows:
         rows[key].fill()
+    _follow_changed()
     if model.failed:
         about_label.text = "The settings could not be read again, so these may be old."
 
@@ -233,6 +236,20 @@ func _on_setting_changed(key: String) -> void:
     if rows.has(key):
         rows[key].fill()
     _fill_changed_button()
+    _follow_changed()
+
+
+## The page "Changed" has what is changed now, but does not take a field away in which he
+## types.
+func _follow_changed() -> void:
+    if page != CHANGED or not model.saving.is_empty() or not model.problems.is_empty():
+        return
+    var now: Array = model.changed_keys()
+    if now.size() == rows.size() and rows.has_all(now):
+        return
+    var typing_in := get_viewport().gui_get_focus_owner()
+    if typing_in == null or not rows_box.is_ancestor_of(typing_in):
+        _build_rows()
 
 
 func _build_pages() -> void:
@@ -273,6 +290,7 @@ func _fill_changed_button() -> void:
 
 func _show() -> void:
     var narrow := _is_narrow()
+    _narrow = narrow
     _pages_scroll.visible = not narrow or page == PAGES
     _right.visible = not narrow or page != PAGES
     back_button.visible = narrow and page != PAGES
@@ -451,7 +469,7 @@ func _is_narrow() -> bool:
 
 func _on_resized() -> void:
     # It was turned: the other form.
-    if visible and page_buttons.size() > 0 and _pages_scroll.visible != (not _is_narrow() or page == PAGES):
+    if visible and _narrow != _is_narrow():
         if page == PAGES:
             page = 0
         _leave_rows()
@@ -464,6 +482,8 @@ func _fit() -> void:
     var narrow := _is_narrow()
     var room: float = get_viewport().get_visible_rect().size.x - 2.0 * SCREEN_MARGIN
     sheet.custom_minimum_size.x = room if narrow else minf(_px(int(WIDTH)), room)
+    # The height that it had as the low part of the other form.
+    (scroll if page == PAGES else _pages_scroll).custom_minimum_size.y = 0.0
     _pages_scroll.custom_minimum_size.x = 0.0 if narrow else _px(int(PAGES_WIDTH))
     _pages_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL if narrow else Control.SIZE_FILL
     super()
