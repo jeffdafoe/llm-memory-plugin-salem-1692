@@ -14,7 +14,8 @@ import (
 //
 //	pay_with_item, or a take of a seller's lot
 //	   up to an armful     ──▶ an ordinary sale, handed over at once
-//	   more than an armful ──▶ from the yard, by a business that buys the good in:
+//	   more than an armful ──▶ from the yard, by a business that buys the good in, or
+//	                             firewood for a house that lays it in (LLM-1581):
 //	                             a cart load. The accept mints a Ready order with
 //	                             CartFee, paid in full. The goods stay in the yard and
 //	                             the coins stay with the order, in nobody's purse.
@@ -69,10 +70,20 @@ type Loads struct {
 	// business that is his.
 	carries func(ActorID) map[ItemKind]int
 	atHome  func(ActorID) bool
+	// house is where somebody's firewood is laid in for the winter, "" for nobody's: a home that
+	// has wood of its own, and he keeps none for a trade (laysWoodAtHome).
+	house func(ActorID) StructureID
 }
 
 func loadsOfWorld(w *World) Loads {
 	return Loads{
+		house: func(id ActorID) StructureID {
+			a := w.Actors[id]
+			if a == nil || a.Kind == KindPC || !w.Settings.HomeWoodEnabled {
+				return ""
+			}
+			return woodHouse(w.VillageObjects, a.HomeStructureID, a.RestockPolicy)
+		},
 		carts: w.Environment.Carts, kinds: w.ItemKinds, orders: w.Orders, recipes: w.Recipes,
 		atHome: func(id ActorID) bool { return atOwnShop(w, w.Actors[id]) },
 		carries: func(id ActorID) map[ItemKind]int {
@@ -99,6 +110,13 @@ func loadsOfWorld(w *World) Loads {
 // LoadsOfSnapshot is the same for perception.
 func LoadsOfSnapshot(snap *Snapshot) Loads {
 	return Loads{
+		house: func(id ActorID) StructureID {
+			a := snap.Actors[id]
+			if a == nil || a.Kind == KindPC || !snap.HomeWood.On {
+				return ""
+			}
+			return woodHouse(snap.VillageObjects, a.HomeStructureID, a.RestockPolicy)
+		},
 		carts: snap.Environment.Carts, kinds: snap.ItemKinds, orders: snap.Orders, recipes: snap.Recipes,
 		atHome: func(id ActorID) bool { a := snap.Actors[id]; return a != nil && a.AtOwnShop },
 		carries: func(id ActorID) map[ItemKind]int {
@@ -147,19 +165,47 @@ func (l Loads) HasOxCart(seller ActorID) bool {
 	return false
 }
 
-// Reaches reports whether the seller's ox cart would bring kind to this buyer: somebody
-// who buys it in for a business of their own, not the yard's.
-func (l Loads) Reaches(buyer, seller ActorID, kind ItemKind) bool {
-	at := l.worksAt(buyer)
-	if at == "" || at == l.worksAt(seller) || !l.HasOxCart(seller) {
-		return false
+// woodHouse is the home if it has wood of its own that this resident adds to.
+func woodHouse(objects map[VillageObjectID]*VillageObject, home StructureID, policy *RestockPolicy) StructureID {
+	if o := objects[VillageObjectID(home)]; home == "" || o == nil || o.HomeWood == nil || policy.Manages(FirewoodItemKind) {
+		return ""
 	}
-	for _, e := range EffectiveBuyEntries(l.recipes, l.policy(buyer)) {
-		if e.Item == kind {
-			return true
+	return home
+}
+
+// Place is where a load of kind would be brought for this buyer, whoever sells it: to the
+// business of somebody who buys it in there, else firewood to the house that lays it in
+// (LLM-1581). "" for nowhere. toHouse is true for the second.
+func (l Loads) Place(buyer ActorID, kind ItemKind) (place StructureID, toHouse bool) {
+	if at := l.worksAt(buyer); at != "" {
+		for _, e := range EffectiveBuyEntries(l.recipes, l.policy(buyer)) {
+			if e.Item == kind {
+				return at, false
+			}
 		}
 	}
-	return false
+	if kind == FirewoodItemKind {
+		if home := l.house(buyer); home != "" {
+			return home, true
+		}
+	}
+	return "", false
+}
+
+// BoundFor is where the cart takes a load that is ordered already: its Place, or, when the
+// buyer has none for it any more, the place where they work. "" for nowhere: it lapses.
+func (l Loads) BoundFor(o *Order) (place StructureID, toHouse bool) {
+	if place, toHouse = l.Place(o.BuyerID, o.Item); place == "" {
+		place = l.worksAt(o.BuyerID)
+	}
+	return place, toHouse
+}
+
+// Reaches reports whether the seller's ox cart would bring kind to this buyer: to a business
+// of theirs that is not the yard's, or to their house.
+func (l Loads) Reaches(buyer, seller ActorID, kind ItemKind) bool {
+	place, _ := l.Place(buyer, kind)
+	return place != "" && place != l.worksAt(seller) && l.HasOxCart(seller)
 }
 
 // ArmsLeft is how many more units of kind somebody can carry with what is in his pack; ok is
@@ -259,7 +305,7 @@ func cartOrderRefusal(goods int, buyer ActorID, consumerIDs []ActorID, amount in
 	case goods != 1:
 		return "the cart takes an order for one good at a time, on its own."
 	case len(consumerIDs) > 1 || len(consumerIDs) == 1 && consumerIDs[0] != buyer:
-		return "it goes only to the buyer's own business, for the buyer alone."
+		return "it goes only to the buyer's own business or house, for the buyer alone."
 	case amount <= CartLoadFee:
 		return fmt.Sprintf("%s of the price are for the cart, so it must be more than that.", coinCount(CartLoadFee))
 	}
@@ -404,9 +450,9 @@ func quoteLoadRefusal(w *World, sellerID, target ActorID, lines []QuoteLine, con
 		case !loads.HasOxCart(sellerID):
 			return fmt.Errorf("nobody can carry off more than %s at a time — offer that or less.", most)
 		case target == "":
-			return fmt.Errorf("nobody can carry off more than %s at a time. The ox cart takes a bigger load to a business that uses it: name that buyer in target_buyer, or offer that or less.", most)
+			return fmt.Errorf("nobody can carry off more than %s at a time. The ox cart takes a bigger load to a business or a house that uses it: name that buyer in target_buyer, or offer that or less.", most)
 		case !loads.Reaches(target, sellerID, line.ItemKind):
-			return fmt.Errorf("%s cannot carry off more than %s at a time, and the ox cart takes a bigger load only to a business that uses it — offer that or less.", actorDisplayName(w, target), most)
+			return fmt.Errorf("%s cannot carry off more than %s at a time, and the ox cart takes a bigger load only to a business or a house that uses it — offer that or less.", actorDisplayName(w, target), most)
 		case loads.OnOrder(target, line.ItemKind) > 0:
 			return fmt.Errorf("the ox cart is already to bring %s a load they have paid for — offer %s or less until it is there.", actorDisplayName(w, target), most)
 		}
@@ -448,7 +494,7 @@ type CartLoadTaken struct {
 	Goods     string // "12 firewood"
 	Charged   int
 	Fee       int
-	Place     string // the buyer's business, "" when it has no name
+	Place     string // the buyer's business or house, "" when it has no name
 }
 
 // CartLoadTakenFor is CommissionTakenFor for a cart load: it must run in the same Command
@@ -460,17 +506,15 @@ func CartLoadTakenFor(w *World, sellerID ActorID, ledgerID LedgerID) (CartLoadTa
 	}
 	return CartLoadTaken{
 		OrderID: o.ID, BuyerName: actorDisplayName(w, o.BuyerID), Goods: countGood(w.ItemKinds, o.Item, o.Qty),
-		Charged: orderAmountPaidAtAccept(o), Fee: o.CartFee, Place: workplaceName(w, o.BuyerID),
+		Charged: orderAmountPaidAtAccept(o), Fee: o.CartFee, Place: loadPlaceName(w, o.BuyerID, o.Item),
 	}, true
 }
 
-// workplaceName is the name of the place where somebody works, "" for none.
-func workplaceName(w *World, id ActorID) string {
-	a := w.Actors[id]
-	if a == nil {
-		return ""
-	}
-	if s := w.Structures[a.WorkStructureID]; s != nil {
+// loadPlaceName is the name of the place where a load of kind is brought for a buyer (Loads.Place),
+// "" for none.
+func loadPlaceName(w *World, buyer ActorID, kind ItemKind) string {
+	place, _ := loadsOfWorld(w).BoundFor(&Order{BuyerID: buyer, Item: kind})
+	if s := w.Structures[place]; s != nil {
 		return s.DisplayName
 	}
 	return ""

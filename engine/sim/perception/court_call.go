@@ -130,6 +130,7 @@ func applyCourtCall(p *Payload, snap *sim.Snapshot, a *sim.ActorSnapshot) {
 	p.Forage = nil
 	p.WorkClothes = nil
 	p.WardWant = nil
+	p.HomeWood = p.HomeWood.WorryOnly()
 	p.SeekWorkPlaces = nil
 	p.WrightRounds = nil
 	p.PublicWorks = nil

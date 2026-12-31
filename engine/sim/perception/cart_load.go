@@ -17,6 +17,8 @@ type LoadLimitView struct {
 	Armful int  // the most at once
 	Left   int  // what is left of it with what they carry already
 	Cart   bool // more than an armful comes by that seller's ox cart
+	// ToHouse: it comes to the buyer's house and not to a business (sim.Loads.Place).
+	ToHouse bool
 }
 
 // buildLoadLimit returns nil for a good without a limit, or with no seller here.
@@ -29,7 +31,8 @@ func buildLoadLimit(loads sim.Loads, buyer, seller sim.ActorID, kind sim.ItemKin
 		return nil
 	}
 	armful, _ := loads.Armful(kind)
-	return &LoadLimitView{Armful: armful, Left: left, Cart: loads.Reaches(buyer, seller, kind) && loads.OnOrder(buyer, kind) == 0}
+	_, toHouse := loads.Place(buyer, kind)
+	return &LoadLimitView{Armful: armful, Left: left, Cart: loads.Reaches(buyer, seller, kind) && loads.OnOrder(buyer, kind) == 0, ToHouse: toHouse}
 }
 
 // byCart reports whether wanted units can be ordered as one load.
@@ -54,7 +57,11 @@ func renderCoPresentBuyLoad(b *strings.Builder, seller, itemLabel string, kind s
 	if wanted == l.Armful+1 {
 		load = fmt.Sprintf("a qty of %d", wanted)
 	}
-	fmt.Fprintf(b, "To have a load brought to your business by the ox cart: %s, %s, and coins alone (amount), %d of them for the cart. ", call, load, sim.CartLoadFee)
+	place := "business"
+	if l.ToHouse {
+		place = "house"
+	}
+	fmt.Fprintf(b, "To have a load brought to your %s by the ox cart: %s, %s, and coins alone (amount), %d of them for the cart. ", place, call, load, sim.CartLoadFee)
 	if l.Left > 0 {
 		fmt.Fprintf(b, "Or, to carry it off yourself: the same call with a qty up to %d, and coins (amount), goods you carry (pay_items), or both. ", l.Left)
 	} else {
@@ -75,10 +82,25 @@ func (a quoteTakeAbility) withLoad(id sim.QuoteID, disposition, take string) (st
 	case sim.LoadCarried:
 		return disposition, take
 	case sim.LoadByCart:
+		if a.loadsToHouse {
+			return disposition + ", which the ox cart brings to your house", take
+		}
 		return disposition + ", which the ox cart brings to your business", take
 	default:
 		return disposition, " But that is more than you can carry just now — let it pass."
 	}
+}
+
+// loadPlaceLabel names the place where a load is brought for this buyer (sim.Loads.Place).
+func loadPlaceLabel(snap *sim.Snapshot, buyer sim.ActorID, kind sim.ItemKind) string {
+	place, toHouse := sim.LoadsOfSnapshot(snap).BoundFor(&sim.Order{BuyerID: buyer, Item: kind})
+	if label, ok := sim.ResolveStructureLabel(snap, place); ok && label != "" {
+		return sim.WithDefiniteArticle(sanitizeInline(label))
+	}
+	if toHouse {
+		return "the house"
+	}
+	return unnamedWorkplace
 }
 
 // buildQuoteLoads judges the standing lots of the people the subject is talking with.
@@ -108,6 +130,7 @@ func buildQuoteLoads(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.A
 // for, said while there is somebody to sell to, and the loads that wait for it.
 type CartLoadsView struct {
 	Explain []string // the goods with a limit that they sell, each as "5 firewood"
+	Houses  bool     // houses have their firewood brought too (LLM-1581)
 	Loads   []CartLoadView
 }
 
@@ -115,7 +138,7 @@ type CartLoadsView struct {
 type CartLoadView struct {
 	Goods string // "12 firewood"
 	Buyer string
-	To    string // the buyer's business, "the Inn"
+	To    string // the buyer's business or house, "the Inn"
 	Short int    // how many of them are still to be made
 }
 
@@ -126,7 +149,7 @@ func buildCartLoads(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.Ac
 		return nil
 	}
 	loads := sim.LoadsOfSnapshot(snap)
-	v := &CartLoadsView{}
+	v := &CartLoadsView{Houses: snap.HomeWood.On}
 	// A load that is paid for is listed also when he has no cart any more: it is still
 	// owed, and its goods are set aside.
 	if inCompany && subjectSnap.RestockPolicy != nil && loads.HasOxCart(subject) {
@@ -149,7 +172,7 @@ func buildCartLoads(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.Ac
 			buyer = a.DisplayName
 		}
 		v.Loads = append(v.Loads, CartLoadView{
-			Goods: fmt.Sprintf("%d %s", o.Qty, orderCountNoun(snap, o.Item, o.Qty)), Buyer: buyer, To: workplaceLabel(snap, snap.Actors[o.BuyerID]),
+			Goods: fmt.Sprintf("%d %s", o.Qty, orderCountNoun(snap, o.Item, o.Qty)), Buyer: buyer, To: loadPlaceLabel(snap, o.BuyerID, o.Item),
 			Short: max(o.Qty-sim.StockFreeForOrder(snap.Orders, o, subjectSnap.Inventory[o.Item]), 0),
 		})
 	}
@@ -165,8 +188,12 @@ func renderCartLoads(b *strings.Builder, v *CartLoadsView) {
 	}
 	b.WriteString("## The ox cart\n")
 	if len(v.Explain) > 0 {
-		fmt.Fprintf(b, "Nobody carries off more than %s at a time. A business that wants more has it brought by your ox cart, which goes out at 4 in the afternoon: %s of the price are for the cart, so ask that much more.\n",
-			strings.Join(v.Explain, " or "), coinsPhrase(sim.CartLoadFee))
+		who := "A business that wants more has it"
+		if v.Houses {
+			who = "A business that wants more, or a house that lays in firewood for the winter, has it"
+		}
+		fmt.Fprintf(b, "Nobody carries off more than %s at a time. %s brought by your ox cart, which goes out at 4 in the afternoon: %s of the price are for the cart, so ask that much more.\n",
+			strings.Join(v.Explain, " or "), who, coinsPhrase(sim.CartLoadFee))
 	}
 	for _, l := range v.Loads {
 		fmt.Fprintf(b, "- %s for %s, paid for: the cart takes it to %s, and then you have your coins for it", sanitizeInline(l.Goods), sanitizeInline(l.Buyer), l.To)

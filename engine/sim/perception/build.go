@@ -462,6 +462,9 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.Restocking = buildRestocking(snap, actorID, actorSnap)
 	p.CartLoads = buildCartLoads(snap, actorID, actorSnap, len(p.Surroundings.HuddleMembers) > 0)
 	p.QuoteLoads = buildQuoteLoads(snap, actorID, actorSnap)
+	if len(p.QuoteLoads) > 0 {
+		_, p.LoadsToHouse = sim.LoadsOfSnapshot(snap).Place(actorID, sim.FirewoodItemKind)
+	}
 	p.QuoteShorts = buildQuoteShorts(snap, actorID, actorSnap, warrants)
 	p.ProductionInputs = buildProductionInputs(snap, actorID, actorSnap)
 	p.ForgeChoice = buildForgeChoice(snap, actorID, actorSnap)
@@ -652,6 +655,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		p.Forage = nil
 		p.WorkClothes = nil
 		p.WardWant = nil
+		p.HomeWood = p.HomeWood.WorryOnly()
 	}
 	// LLM-414: a live summons also silences the walk-away work-errand cues,
 	// the same subtractive treatment the settled-evening block above applies —
@@ -668,6 +672,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		p.Forage = nil
 		p.WorkClothes = nil
 		p.WardWant = nil
+		p.HomeWood = p.HomeWood.WorryOnly()
 	}
 	// LLM-1578: out with the ox cart he goes where the round goes, and nothing here may
 	// name another place. Restocking is left out by sim.RestockCuesWithheld's rule too.
@@ -677,6 +682,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		p.StallRepairBuy = nil
 		p.WorkClothes = nil
 		p.WardWant = nil
+		p.HomeWood = p.HomeWood.WorryOnly()
 		p.SeekWorkPlaces = nil
 		p.EveningLeisure = nil
 		if p.Anchors != nil {
@@ -932,8 +938,10 @@ func thinDegenerateSteer(p *Payload) {
 	// flagged actor, so it goes too.
 	p.EveningLeisure = nil
 	p.BakeChoice = nil
-	// The ward buy errand names a shop to walk to — the same movement-steer class.
+	// The ward buy errand names a shop to walk to — the same movement-steer class. So does the
+	// firewood for the house.
 	p.WardWant = nil
+	p.HomeWood = p.HomeWood.WorryOnly()
 	holdCollectWalks(p)
 	if p.DutySteer == nil {
 		return
@@ -5023,7 +5031,7 @@ func buildPendingOrderViews(snap *sim.Snapshot, subject sim.ActorID) (fromMe, to
 			v.ServiceWork = serviceOrderWork(snap, o)
 			v.ServiceAtWork = wrightAtWork(snap, o)
 			if o.CartFee > 0 {
-				v.ByCart, v.CartTo = true, workplaceLabel(snap, snap.Actors[o.BuyerID])
+				v.ByCart, v.CartTo = true, loadPlaceLabel(snap, o.BuyerID, o.Item)
 			} else {
 				v.Collect = buildCollect(snap, subject, snap.Actors[subject], o)
 			}
@@ -5425,7 +5433,7 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 			ConsumeNow:      e.ConsumeNow,
 			DeliveryPending: accepted && pendingByLedger[e.ID],
 			ByCart:          e.CartFee > 0,
-			CartTo:          workplaceLabel(snap, snap.Actors[e.BuyerID]),
+			CartTo:          loadPlaceLabel(snap, e.BuyerID, e.ItemKind),
 			BalanceDue:      balanceByLedger[e.ID],
 			Work:            work,
 			Service:         service,
@@ -7503,6 +7511,9 @@ func markPay(p *Payload, pay PayAvailability) {
 	}
 	if p.WardWant != nil {
 		p.WardWant.Pay = pay
+	}
+	if p.HomeWood != nil {
+		p.HomeWood.Pay = pay
 	}
 	if p.WrightRounds != nil {
 		p.WrightRounds.Pay = pay

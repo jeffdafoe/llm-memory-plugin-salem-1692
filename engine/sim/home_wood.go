@@ -15,7 +15,8 @@ import (
 //	a house that is short ──▶ lets the fire go out when everybody in it is asleep
 //	no wood               ──▶ no fire, and the cold comes in (cold.go)
 //	firewood in the pack  ──▶ goes on the pile when somebody of the house brings it home
-//	the town's pile       ──▶ town_share.go
+//	a load to the house   ──▶ ordered at the yard, brought by the ox cart (cart_load.go)
+//	the town's pile       ──▶ town_share.go, and what the town buys for it: town_lays_in.go
 //
 // Wood is counted in hundredths of a minute of full fire: a bundle is 360 minutes, and in
 // spring a minute of fire takes a quarter of a minute's wood.
@@ -63,6 +64,10 @@ type HomeWoodRules struct {
 	DayNeed int
 	// DaysToSpring is how many days of winter are left, today too; 0 outside the winter.
 	DaysToSpring int
+	// Line is what a house should have by today: what it would have if it had laid in for the
+	// winter all year (homeWoodByNow), and at least two weeks of today's fire. In winter it is
+	// what lasts to the spring.
+	Line int
 	// Bundle is the hundredths of a minute in a bundle.
 	Bundle int
 	// SharePurse and ShareLoad are the town's (town_share.go).
@@ -77,8 +82,13 @@ func homeWoodRules(w *World, now time.Time) HomeWoodRules {
 	}
 	month, day := VillageMonthDay(w, now)
 	percent := homeFirePercent(s, month)
+	line := homeWoodByNow(s, month, day)
+	if daysToSpring(month, day) == 0 {
+		line = max(line, 14*homeFireDay(s, percent))
+	}
 	return HomeWoodRules{
 		On:           true,
+		Line:         line,
 		Percent:      percent,
 		DayNeed:      homeFireDay(s, percent),
 		DaysToSpring: daysToSpring(month, day),
@@ -194,11 +204,11 @@ func tendHomeWood(w *World, elapsedMinutes int, now time.Time) {
 			if h.Occupied && !rules.fireOut(home, h) {
 				*home.HomeWood = max(*home.HomeWood-rules.Percent*max(elapsedMinutes, 0), 0)
 			}
-			if !h.Thinks {
-				// Nobody there can buy or ask, so their wood is never less than a house has
-				// that laid in all year: it goes down with the winter, and does not run out.
-				month, day := VillageMonthDay(w, now)
-				*home.HomeWood = max(*home.HomeWood, homeWoodByNow(&w.Settings, month, day))
+			if !h.Thinks && len(yardCarts(w)) == 0 {
+				// Nobody there can buy or ask, and in a village without a yard's ox cart the
+				// town cannot have it brought either (town_lays_in.go). So their wood is never
+				// less than a house should have.
+				*home.HomeWood = max(*home.HomeWood, rules.Line)
 			}
 		}
 		tellHomeFire(w, home, rules, now)

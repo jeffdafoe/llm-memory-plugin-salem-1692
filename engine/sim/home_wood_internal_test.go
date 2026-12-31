@@ -201,10 +201,12 @@ func TestSeedHomeWood(t *testing.T) {
 	}
 }
 
-// Nobody in the Colbys' house can buy or ask: their pile goes down with the winter, and
-// never faster, however long the fire burns.
+// Nobody in the Colbys' house can buy or ask. In a village without an ox cart the town cannot
+// have wood brought to them: their pile goes down with the winter, and never faster, however
+// long the fire burns.
 func TestTendHomeWood_AHouseOfScenery(t *testing.T) {
 	w := woodVillage(t)
+	w.Environment.Carts = nil
 	tendHomeWood(w, 0, wolfMoon)
 	for d := range 78 {
 		at := wolfMoon.AddDate(0, 0, d)

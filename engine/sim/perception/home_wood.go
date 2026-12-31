@@ -26,11 +26,14 @@ const (
 	WoodHalf             // under half of what is needed: the fire goes out at bedtime (HomeWoodRules.Saves)
 	WoodWeek             // a week of it or less
 	WoodBare             // none
+	WoodBehind           // no winter, and two weeks or more behind with the laying in (sim.HomeWoodRules.HouseBehind)
 )
 
 // HomeWoodView is what somebody reads at home of the wood of the house.
 type HomeWoodView struct {
-	Worry WoodWorry
+	// AtHome: read at home, and not beside a seller of firewood.
+	AtHome bool
+	Worry  WoodWorry
 	// Knows: they are the one who buys for the house, and know how much there is.
 	Knows bool
 	// Saves: the fire goes out when the house is asleep (sim.HomeWoodRules.Saves).
@@ -38,19 +41,61 @@ type HomeWoodView struct {
 	// WeeksOfWood and WeeksOfWinter are the count, for the one who knows.
 	WeeksOfWood, WeeksOfWinter int
 
+	// Autumn picks the words of WoodBehind.
+	Autumn bool
+
 	// The ways out, for the one who knows, from WoodHalf on and at an hour to go.
 	Sellers     []RestockVendor
 	ShutSellers []ShutCoatShop
+	// Wanted is how many bundles would do, no more than a load and no more than the purse
+	// pays for at the village price.
+	Wanted int
+	// Armful is how many bundles somebody carries at once.
+	Armful int
+	// ByCart: so many come to the house by the seller's ox cart, also when it is a walk away.
+	ByCart bool
 	// PileID is the town's woodpile, "" when it is no way out now. Right is what the law says.
 	PileID sim.VillageObjectID
 	Right  sim.ShareRight
+
+	// The seller who is here with them, "" for none, and how the buy stands
+	// (copresent_buy.go). Load is what of it they can carry, and what the cart brings.
+	Pay             PayAvailability
+	CoPresentSeller string
+	PendingOffer    bool
+	SellerStock     int
+	Block           copresentBuyBlock
+	Load            *LoadLimitView
+}
+
+// houseLoadMost is the biggest load that a house is told to order at once.
+const houseLoadMost = 20
+
+// wayOut reports whether this is bad enough to do something about.
+func (w WoodWorry) wayOut() bool { return w >= WoodHalf }
+
+// WorryOnly is the view without its errands, for a turn in which nothing may name another
+// place to be; nil when nothing is left. Nil-safe.
+func (v *HomeWoodView) WorryOnly() *HomeWoodView {
+	if v == nil || v.Worry == WoodBehind || !v.AtHome {
+		return nil
+	}
+	return &HomeWoodView{AtHome: true, Worry: v.Worry, Saves: v.Saves, Knows: v.Knows, WeeksOfWood: v.WeeksOfWood, WeeksOfWinter: v.WeeksOfWinter}
+}
+
+// buysHere reports whether the view tells them to buy from somebody who is here.
+func (v *HomeWoodView) buysHere() bool {
+	return v != nil && coPresentBuyActionable(v.CoPresentSeller, v.PendingOffer, v.Block) && (v.Load.byCart(v.Wanted) || v.Load.most(v.Wanted) > 0)
 }
 
 // woodWorry grades a house's wood in winter. Shared by the view and its test.
 func woodWorry(rules sim.HomeWoodRules, wood int) WoodWorry {
 	switch need := rules.Need(); {
-	case need <= 0:
-		return WoodEnough // no winter, or no fire that takes wood
+	case need <= 0: // no winter, or no fire that takes wood in it
+		if rules.DaysToSpring == 0 && rules.HouseBehind(wood) > 0 {
+			return WoodBehind
+		}
+		return WoodEnough
 	case wood <= 0:
 		return WoodBare
 	case wood >= need*9/10:
@@ -63,13 +108,18 @@ func woodWorry(rules sim.HomeWoodRules, wood int) WoodWorry {
 	return WoodShort
 }
 
-// buildHomeWood returns the worry of the subject's house, or nil: only at home and awake, and
-// in the evening. From WoodHalf on the one who knows reads it at any hour, because by day
-// something can be done about it.
+// buildHomeWood returns the worry of the subject's house, or nil.
+//
+//   - At home and awake, in the evening. From WoodHalf on the one who knows reads it at any hour
+//     to go out, because then something can be done about it. Behind with the laying in is no
+//     worry of the evening: only the one who buys reads of it, by day.
+//   - Beside somebody who sells firewood, the one who buys for the house: how to buy it.
+//
+// While a load that somebody of the house has paid for is on its way, nobody is told to buy more.
 func buildHomeWood(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot) *HomeWoodView {
 	if snap == nil || a == nil || !snap.HomeWood.On || snap.LocalMinuteOfDay == nil ||
 		(a.Kind != sim.KindNPCStateful && a.Kind != sim.KindNPCShared) || a.State == sim.StateSleeping ||
-		a.HomeStructureID == "" || a.InsideStructureID != a.HomeStructureID || actorMidSourceActivity(a) {
+		a.HomeStructureID == "" || actorMidSourceActivity(a) {
 		return nil
 	}
 	home := snap.VillageObjects[sim.VillageObjectID(a.HomeStructureID)]
@@ -78,42 +128,87 @@ func buildHomeWood(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot
 		return nil
 	}
 	rules, wood, minute := snap.HomeWood, *home.HomeWood, *snap.LocalMinuteOfDay
-	v := &HomeWoodView{Worry: woodWorry(rules, wood), Saves: wood > 0 && rules.Saves(wood), Knows: buysForTheHouse(snap, actorID, a.HomeStructureID)}
-	evening := minute >= eveningAtHomeMinute || snap.Phase == sim.PhaseNight && minute >= 12*60
-	canGo := v.Knows && v.Worry >= WoodHalf && minute >= 6*60 && minute < 21*60 && !onShiftNow(snap, a, minute)
-	if v.Worry == WoodEnough || !evening && !canGo {
+	month, _ := snap.VillageMonthDay()
+	loads := sim.LoadsOfSnapshot(snap)
+	paidFor := loadComing(snap, loads, a.HomeStructureID)
+	v := &HomeWoodView{
+		AtHome: a.InsideStructureID == a.HomeStructureID, Worry: woodWorry(rules, wood), Saves: wood > 0 && rules.Saves(wood),
+		Knows: buysForTheHouse(snap, actorID, a.HomeStructureID), Autumn: sim.SeasonOf(month) == sim.SeasonAutumn,
+	}
+	if v.Knows && !paidFor && laysWoodAtHome(a) && v.Worry.wayOut() && !subjectOnShift(snap, a) && !hasRedNeed(a, snap) {
+		v.Wanted = min(rules.Lacks(wood), houseLoadMost, bundlesInPurse(snap, a, v.Worry == WoodBehind))
+		if name, id := coPresentSellerForItem(snap, actorID, a, sim.FirewoodItemKind); id != "" && v.Wanted > 0 {
+			v.CoPresentSeller, v.Load = name, buildLoadLimit(loads, actorID, id, sim.FirewoodItemKind)
+			if v.PendingOffer = hasPendingOfferTo(snap, actorID, id, sim.FirewoodItemKind); !v.PendingOffer {
+				v.SellerStock, v.Block = classifyCoPresentBuy(snap, actorID, a, id, sim.FirewoodItemKind)
+			}
+		}
+	}
+	evening := v.Worry != WoodBehind && (minute >= eveningAtHomeMinute || snap.Phase == sim.PhaseNight && minute >= 12*60)
+	canGo := v.Knows && v.Worry.wayOut() && minute >= 6*60 && minute < 21*60 && !subjectOnShift(snap, a)
+	if v.CoPresentSeller == "" && (!v.AtHome || v.Worry == WoodEnough || !evening && !canGo) {
 		return nil
 	}
-	if v.Knows {
+	if v.Knows && rules.Need() > 0 {
 		week := 7 * rules.DayNeed
 		v.WeeksOfWood, v.WeeksOfWinter = (wood+week/2)/week, (rules.DaysToSpring+3)/7
 	}
-	if canGo {
-		if laysWoodAtHome(a) {
+	if canGo && v.AtHome && v.CoPresentSeller == "" {
+		if v.Wanted > 0 {
 			all, _ := findItemVendors(snap, actorID, a, sim.FirewoodItemKind)
 			v.Sellers, v.ShutSellers = openSellers(snap, a, all)
+			v.ByCart = slices.ContainsFunc(v.Sellers, func(vd RestockVendor) bool {
+				l := buildLoadLimit(loads, actorID, vd.VendorID, sim.FirewoodItemKind)
+				if l != nil {
+					v.Armful = l.Armful
+				}
+				return l.byCart(v.Wanted)
+			})
 		}
-		if pile := townPileOf(snap); pile != nil && v.Worry >= WoodWeek {
+		if pile := townPileOf(snap); pile != nil && rules.AWeekOrLess(wood) {
 			v.PileID, v.Right = pile.ID, sim.ShareOf(snap.Environment.TownShare, rules, home, house, snap.PublishedAt)
+		}
+		if v.Worry == WoodBehind && len(v.Sellers) == 0 && len(v.ShutSellers) == 0 && v.PileID == "" {
+			return nil // nothing to be done about it today
 		}
 	}
 	return v
 }
 
+// loadComing reports whether the ox cart is still to bring firewood to this house, whoever of it
+// has paid: once he has, another may have the most coin.
+func loadComing(snap *sim.Snapshot, loads sim.Loads, home sim.StructureID) bool {
+	for id, m := range snap.Actors {
+		if m == nil || m.HomeStructureID != home || loads.OnOrder(id, sim.FirewoodItemKind) == 0 {
+			continue
+		}
+		if place, _ := loads.Place(id, sim.FirewoodItemKind); place == home {
+			return true
+		}
+	}
+	return false
+}
+
+// bundlesInPurse is how many bundles the subject's coins pay for at the village price, with the
+// cart's part kept back when they reach for a load. Laying in is no emergency: that takes half
+// of the purse at the most, and the rest is for bread.
+func bundlesInPurse(snap *sim.Snapshot, a *sim.ActorSnapshot, layingIn bool) int {
+	unit := catalogBulkRate(snap, sim.FirewoodItemKind)
+	if vp, live := liveVillagePrice(snap, sim.FirewoodItemKind); live {
+		unit = vp.Unit
+	}
+	coins, unit := a.SpendableCoins(sim.CoinForGoods), max(unit, 1)
+	if layingIn {
+		coins /= 2
+	}
+	if load := (coins - sim.CartLoadFee) / unit; load > 0 {
+		return load
+	}
+	return max(coins/unit, 0)
+}
+
 // eveningAtHomeMinute is when a family sits at home of an evening.
 const eveningAtHomeMinute = 17 * 60
-
-// onShiftNow reports whether the subject is inside their hours: then they have a post to be at.
-func onShiftNow(snap *sim.Snapshot, a *sim.ActorSnapshot, minute int) bool {
-	if a.ScheduleStartMin == nil || a.ScheduleEndMin == nil {
-		return false
-	}
-	start, end := *a.ScheduleStartMin, *a.ScheduleEndMin
-	if start <= end {
-		return minute >= start && minute < end
-	}
-	return minute >= start || minute < end
-}
 
 // laysWoodAtHome reports whether firewood that somebody carries home goes on the pile there
 // (sim.layPackWood): not that of somebody who keeps it for a trade or a furnace.
@@ -157,6 +252,10 @@ func renderHomeWood(b *strings.Builder, v *HomeWoodView) {
 	}
 	b.WriteString("## The wood at home\n")
 	switch {
+	case v.Worry == WoodBehind && v.Autumn:
+		b.WriteString("The nights are drawing in, and there is not firewood enough laid by to see the house to spring.")
+	case v.Worry == WoodBehind:
+		b.WriteString("The woodpile of the house is lower than it should be by this time of the year, if it is to last through the next winter.")
 	case v.Worry == WoodBare:
 		b.WriteString("There is no firewood in the house. The hearth is black and smells of old ash.")
 	case v.Worry == WoodWeek && v.Knows:
@@ -172,8 +271,16 @@ func renderHomeWood(b *strings.Builder, v *HomeWoodView) {
 		b.WriteString(" The fire is let die at bedtime now, to make the wood last.")
 	}
 	b.WriteString("\n")
+	if v.CoPresentSeller != "" {
+		renderHouseBuy(b, v)
+		return
+	}
 	if len(v.Sellers) > 0 {
-		b.WriteString("Firewood that you buy and carry home goes on the pile by the wall:\n")
+		if v.ByCart {
+			fmt.Fprintf(b, "A load of firewood, more than %d bundles, comes to your house by the ox cart; less than that you carry home yourself, and it goes on the pile by the wall:\n", v.Armful)
+		} else {
+			b.WriteString("Firewood that you buy and carry home goes on the pile by the wall:\n")
+		}
 		renderWalkToVendors(b, v.Sellers)
 	}
 	for _, shop := range v.ShutSellers {
@@ -186,6 +293,31 @@ func renderHomeWood(b *strings.Builder, v *HomeWoodView) {
 	}
 	fmt.Fprintf(b, "The town keeps a woodpile by the Meeting House (destination: %s) for houses in want: one load a week. ", v.PileID)
 	b.WriteString(shareAtHome(v.Right) + "\n")
+}
+
+// renderHouseBuy writes how to buy firewood for the house from the seller who is here, by the
+// rules of every buy at hand (renderRestocking).
+func renderHouseBuy(b *strings.Builder, v *HomeWoodView) {
+	const label = "firewood"
+	wanted := v.Wanted
+	if v.SellerStock > 0 {
+		wanted = min(wanted, v.SellerStock)
+	}
+	most := v.Load.most(wanted)
+	switch {
+	case v.PendingOffer:
+		renderCoPresentBuyPending(b, v.CoPresentSeller, label)
+	case v.Block.holdsOff():
+		renderCoPresentBuySoften(b, v.CoPresentSeller, label, v.Block)
+	case v.Pay == PayAvailable && v.Load.byCart(wanted):
+		renderCoPresentBuyLoad(b, v.CoPresentSeller, label, sim.FirewoodItemKind, v.Load, wanted)
+	case most <= 0:
+		renderArmsFull(b, v.CoPresentSeller, label)
+	case v.Block == copresentBuyToOrder:
+		renderCoPresentBuyToOrder(b, v.CoPresentSeller, label, sim.FirewoodItemKind, v.Pay)
+	default:
+		renderCoPresentBuy(b, v.CoPresentSeller, label, sim.FirewoodItemKind, most, v.Pay)
+	}
 }
 
 // shareAtHome is the law as it stands for the subject's house, said at home.

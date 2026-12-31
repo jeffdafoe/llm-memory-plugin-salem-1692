@@ -4232,6 +4232,9 @@ func NamesCoPresentSeller(p Payload) bool {
 	if v := p.WardWant; v != nil && coPresentBuyActionable(v.CoPresentSeller, false, v.Block) {
 		return true
 	}
+	if p.HomeWood.buysHere() {
+		return true
+	}
 	// The wright's RestockingBuysHere arm names the seller but leaves the buy to
 	// "## Restocking", which answers for itself above.
 	if v := p.WrightRounds; v != nil && v.Start == nil && v.Short != nil && !v.Short.RestockingBuysHere &&
@@ -4258,6 +4261,9 @@ type quoteTakeAbility struct {
 	buyFor []string
 	// loads holds the lots she could not simply carry off (Payload.QuoteLoads).
 	loads map[sim.QuoteID]sim.LoadVerdict
+	// loadsToHouse: what the cart would bring them is firewood for their house (LLM-1581). Its
+	// other goods go to businesses only, and nobody has firewood brought to both.
+	loadsToHouse bool
 	// shorts holds the lots whose price she cannot pay (Payload.QuoteShorts).
 	shorts map[sim.QuoteID]QuoteShort
 }
@@ -4271,7 +4277,7 @@ func quoteAbility(p Payload) quoteTakeAbility {
 			peerNames[m.ID] = m.DisplayName
 		}
 	}
-	return quoteTakeAbility{self: p.ActorID, canBarter: CanOfferTrade(p), pay: payAvailabilityOf(p), peers: peers, peerNames: peerNames, loads: p.QuoteLoads, shorts: p.QuoteShorts}
+	return quoteTakeAbility{self: p.ActorID, canBarter: CanOfferTrade(p), pay: payAvailabilityOf(p), peers: peers, peerNames: peerNames, loads: p.QuoteLoads, loadsToHouse: p.LoadsToHouse, shorts: p.QuoteShorts}
 }
 
 // forSeller narrows the ability to one quote's seller (code_review, LLM-1007): the

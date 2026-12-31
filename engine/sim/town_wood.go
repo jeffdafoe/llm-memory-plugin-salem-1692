@@ -3,6 +3,7 @@ package sim
 import (
 	"fmt"
 	"log"
+	"maps"
 	"math"
 	"time"
 )
@@ -67,39 +68,59 @@ func townWoodOnCarts(w *World) int {
 	return n
 }
 
-// townWoodPurchase is what the town would buy now.
+// townWoodPurchase is what the town would buy now: for the fire here, for the houses in want, and
+// for houses that cannot do it themselves (town_lays_in.go).
 type townWoodPurchase struct {
 	seller *Actor
-	qty    int
+	qty    int // all of it
 	unit   int // coins for a bundle
+
+	fire, share int
+	houses      map[StructureID]int
 }
 
 // price is what the seller gets. The cart's fee comes on top.
 func (p townWoodPurchase) price() int { return p.qty * p.unit }
 
+// use is what the wood is for, in words for the yard and the record.
+func (p townWoodPurchase) use(w *World) string {
+	if p.qty == p.fire {
+		return "the fire in " + WithDefiniteArticle(damageObjectName(w, townHearth(w)))
+	}
+	if p.fire == 0 {
+		return "houses that cannot lay in their own"
+	}
+	return "the fire in " + WithDefiniteArticle(damageObjectName(w, townHearth(w))) + " and houses that cannot lay in their own"
+}
+
 // townWoodWanted is what the town buys when this cart loads now; qty is 0 for nothing. It
 // changes nothing.
 func townWoodWanted(w *World, c *Cart, now time.Time) townWoodPurchase {
-	month, _ := VillageMonthDay(w, now)
-	have := w.Environment.TownWood + townWoodOnCarts(w)
 	seller := w.Actors[c.Owner] // nil too while he is in another village
-	if seller == nil || SeasonOf(month) != SeasonWinter || have > w.Settings.TownWoodLow || townHearth(w) == nil {
-		return townWoodPurchase{}
-	}
 	unit := townWoodPrice(w)
-	if unit <= 0 {
+	if seller == nil || townHearth(w) == nil || unit <= 0 {
 		return townWoodPurchase{}
 	}
 	// All that he owns, on his shelf too: he may be out.
 	whole := withShelf(w, seller)
 	spare := SpareQty(whole.Inventory, SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, whole)), FirewoodItemKind)
 	// The reserve of the chest is for the town's repairs.
-	pays := (w.Environment.TownChest - max(w.Settings.PublicWorksChestReserve, 0) - CartLoadFee) / unit
-	qty := min(w.Settings.TownWoodFull-have, spare, pays)
-	if qty <= 0 {
+	coins := w.Environment.TownChest - max(w.Settings.PublicWorksChestReserve, 0) - CartLoadFee
+	p := townWoodPurchase{seller: seller, unit: unit}
+	month, _ := VillageMonthDay(w, now)
+	if have := w.Environment.TownWood + townWoodOnCarts(w); SeasonOf(month) == SeasonWinter && have <= w.Settings.TownWoodLow {
+		p.fire = max(min(w.Settings.TownWoodFull-have, spare, coins/unit), 0)
+	}
+	most := min(townLaysInMost, spare-p.fire-townLeavesAtYard, (coins-townKeepsCoins)/unit-p.fire)
+	p.houses, p.share = townLaysIn(w, homeWoodRules(w, now), most, now)
+	p.qty = p.fire + p.share
+	for _, n := range p.houses {
+		p.qty += n
+	}
+	if p.qty == 0 {
 		return townWoodPurchase{}
 	}
-	return townWoodPurchase{seller: seller, qty: qty, unit: unit}
+	return p
 }
 
 // townWoodPrice is what the town pays for a bundle: the village price in whole coins,
@@ -114,12 +135,12 @@ func townWoodPrice(w *World) int {
 	return 0
 }
 
-// buyTownWood makes the purchase and returns how many bundles the driver is to load. The
-// caller puts them on the cart in the same command.
+// buyTownWood makes the purchase and puts it on laden, the cart as it will set out. The caller
+// puts that in place of the cart in the same command. It returns how many bundles it is.
 //
 // MUST run inside a Command.Fn.
-func buyTownWood(w *World, c *Cart, driver *Actor, now time.Time) int {
-	p := townWoodWanted(w, c, now)
+func buyTownWood(w *World, laden *Cart, driver *Actor, now time.Time) int {
+	p := townWoodWanted(w, laden, now)
 	if p.qty == 0 {
 		return 0
 	}
@@ -129,16 +150,25 @@ func buyTownWood(w *World, c *Cart, driver *Actor, now time.Time) int {
 		return 0
 	}
 	p.seller.takeStock(FirewoodItemKind, p.qty)
+	laden.TownWood += p.fire
+	laden.ShareWood += p.share
+	if len(p.houses) > 0 {
+		all := maps.Clone(p.houses) // replaced whole: the snapshot has the old one
+		for home, n := range laden.HouseWood {
+			all[home] += n
+		}
+		laden.HouseWood = all
+	}
 
 	goods := countGood(w.ItemKinds, FirewoodItemKind, p.qty)
-	place := WithDefiniteArticle(damageObjectName(w, townHearth(w)))
-	townPays(w, p.seller, p.price(), fmt.Sprintf("%s for %s", goods, place), map[string]any{
+	use := p.use(w)
+	townPays(w, p.seller, p.price(), fmt.Sprintf("%s for %s", goods, use), map[string]any{
 		"town_purchase": true, "item": string(FirewoodItemKind), "qty": p.qty, "unit_price": p.unit,
 	}, now)
-	townPays(w, driver, CartLoadFee, fmt.Sprintf("bringing %s to %s", goods, place), map[string]any{"town_purchase": true}, now)
+	townPays(w, driver, CartLoadFee, fmt.Sprintf("bringing %s for %s", goods, use), map[string]any{"town_purchase": true}, now)
 	syncPublicWorksNews(w, now) // the posted bounties read the chest
 
-	news := TownBoughtWoodChange{Goods: goods, Place: place, Coins: p.price()}
+	news := TownBoughtWoodChange{Goods: goods, Use: use, Coins: p.price()}
 	if driver.ID != p.seller.ID {
 		news.DriverName = driver.DisplayName
 	}
@@ -279,7 +309,8 @@ func wakeForTownFire(w *World, a *Actor, storm bool, now time.Time) {
 // happens without a turn of his, and he may be out.
 type TownBoughtWoodChange struct {
 	Goods      string `json:"goods"`
-	Place      string `json:"place"`
+	Place      string `json:"place,omitempty"` // as it was saved before Use: the place of the fire
+	Use        string `json:"use,omitempty"`   // what it is for, "the fire in the Meeting House"
 	Coins      int    `json:"coins"`
 	DriverName string `json:"driver_name,omitempty"` // "" when he drives himself
 }
@@ -288,7 +319,11 @@ func (TownBoughtWoodChange) isNoticeData()    {}
 func (TownBoughtWoodChange) Kind() NoticeKind { return NoticeKindTownBoughtWood }
 
 func (c TownBoughtWoodChange) Line() string {
-	line := fmt.Sprintf("The town has bought %s from you for the fire in %s and paid you %s out of the town chest.", c.Goods, c.Place, coinCount(c.Coins))
+	use := c.Use
+	if use == "" {
+		use = "the fire in " + c.Place
+	}
+	line := fmt.Sprintf("The town has bought %s from you for %s and paid you %s out of the town chest.", c.Goods, use, coinCount(c.Coins))
 	if c.DriverName != "" {
 		line += fmt.Sprintf(" %s took it with the ox cart.", c.DriverName)
 	}
