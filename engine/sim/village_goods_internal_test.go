@@ -91,6 +91,10 @@ func TestWhenALearnedNameCounts(t *testing.T) {
 		}, "eel pie of Beverly", beverlys},
 		{"of two villages, which one is said", both, "eel pie of Ipswich", ipswichs},
 		{"of two villages, which one is not said", both, "eel pie", ""},
+		{"two villages of one name", func(w *World) {
+			both(w)
+			w.ItemKinds[ipswichs] = learnedPie(ipswichs, ipswichID, "Beverly")
+		}, "eel pie of Beverly", ""},
 		{"we have one of our own", ours, "eel pie", "eel_pie"},
 		{"we have one of our own, and the other one is said", ours, "eel pie of Beverly", beverlys},
 		{"a shared good", nobody, "loaf of bread", "bread"},
@@ -152,5 +156,45 @@ func TestAnEditKeepsWhoseAGoodIs(t *testing.T) {
 	}
 	if w.ItemKinds["bread"].OfVillage {
 		t.Error("a shared good is the village's own after an edit")
+	}
+}
+
+// Two spellings of one good are one line of an offer, also while the catalog remembers a pie of a
+// third village that nobody has any more. In a quote the plain name means the good of the quote.
+func TestOffersForALearnedGood(t *testing.T) {
+	w := &World{
+		Actors: map[ActorID]*Actor{"ann": {ID: "ann", Goods: GoodsOf(map[ItemKind]int{"pie~1": 5})}, "bob": {ID: "bob", CurrentHuddleID: "h"}},
+		ItemKinds: map[ItemKind]*ItemKindDef{
+			"pie~1": learnedPie("pie~1", beverlyID, "Beverly"), "pie~2": learnedPie("pie~2", ipswichID, "Ipswich"),
+		},
+	}
+	item, qty, lots, err := readOfferLines(w, "", 0, []QuoteLineInput{{ItemName: "eel pie", Qty: 1}, {ItemName: "eel pie of Beverly", Qty: 2}})
+	if err != nil || qty != 3 || len(lots) != 0 {
+		t.Errorf("%q, %d, %v, %v", item, qty, lots, err)
+	}
+	w.Actors["ann"].Goods.Add("pie~2", 5)
+	if _, _, lots, _ = readOfferLines(w, "", 0, []QuoteLineInput{{ItemName: "eel pie", Qty: 1}, {ItemName: "eel pie of Beverly", Qty: 2}}); len(lots) != 2 {
+		t.Errorf("now it could be either of the two: %v", lots)
+	}
+}
+
+func TestNamedLike(t *testing.T) {
+	if got := NamedLike(map[ItemKind]*ItemKindDef{"bread": {Name: "bread", DisplayLabel: "Bread"}}, ItemKindDef{Name: "loaf", DisplayLabel: "Bread"}, true); got != "" {
+		t.Errorf("%q is no good of another village", got)
+	}
+	kinds := map[ItemKind]*ItemKindDef{"pie~1": learnedPie("pie~1", beverlyID, "Beverly"), "bread": {Name: "bread", DisplayLabel: "Bread"}}
+	for _, c := range []struct {
+		def  ItemKindDef
+		want ItemKind
+	}{
+		{ItemKindDef{Name: "x", DisplayLabel: "eel pie of Beverly"}, "pie~1"},
+		{ItemKindDef{Name: "x", DisplayLabel: "Pasty", DisplayLabelPlural: "slices of eel pie of Beverly"}, "pie~1"},
+		{ItemKindDef{Name: "x", DisplayLabel: "Eel pie"}, ""},
+		{*kinds["bread"], ""},
+		{*learnedPie("pie~2", ipswichID, "Beverly"), "pie~1"},
+	} {
+		if got := NamedLike(kinds, c.def, false); got != c.want {
+			t.Errorf("%+v is like %q, want %q", c.def, got, c.want)
+		}
 	}
 }

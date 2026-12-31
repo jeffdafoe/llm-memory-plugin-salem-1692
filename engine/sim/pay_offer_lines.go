@@ -79,7 +79,7 @@ func readOfferLines(w *World, itemName string, qty int, lines []QuoteLineInput) 
 	// The same good under two spellings must merge, so compare catalog kinds. A
 	// name with no kind keeps its own text; it is refused later, with a steer.
 	key := func(name string) string {
-		if kind, ok := resolveAnyItemKind(w, name); ok {
+		if kind, ok := resolveItemKind(w, name); ok {
 			return "kind:" + string(kind)
 		}
 		return "name:" + strings.ToLower(strings.TrimSpace(name))
@@ -134,7 +134,10 @@ func quoteTakeLinesRefusal(w *World, buyer *Actor, quoteID QuoteID, lines []Quot
 	}
 	named := make([]QuoteLine, 0, len(lines))
 	for _, ln := range lines {
-		kind, _ := resolveAnyItemKind(w, ln.ItemName)
+		// Of the goods of other villages only those of the quote can be meant.
+		kind, _ := resolveItemKindOf(w, ln.ItemName, func(learned ItemKind) bool {
+			return slices.ContainsFunc(quote.Lines, func(l QuoteLine) bool { return l.ItemKind == learned })
+		})
 		named = append(named, QuoteLine{ItemKind: kind, Qty: ln.Qty})
 	}
 	if quoteLinesEqual(named, quote.Lines) {

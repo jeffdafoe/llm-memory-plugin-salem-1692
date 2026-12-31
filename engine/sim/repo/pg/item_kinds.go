@@ -245,7 +245,8 @@ ON CONFLICT (name) DO UPDATE SET
     durability_uses         = EXCLUDED.durability_uses,
     description             = EXCLUDED.description,
     wear_minutes            = EXCLUDED.wear_minutes,
-    carry_max               = EXCLUDED.carry_max`
+    carry_max               = EXCLUDED.carry_max
+WHERE item_kind.origin IS NULL`
 
 // UpsertItemKind inserts or updates one item_kind definition — the durable half
 // of the umbilical /item/set route (LLM-200). The catalog has no checkpoint path

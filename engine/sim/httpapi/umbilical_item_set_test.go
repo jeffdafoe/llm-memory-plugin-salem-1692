@@ -231,10 +231,17 @@ func TestUmbilicalItemSet_AppearsInManifest(t *testing.T) {
 // (LLM-1683). Nobody makes or edits a good of another village here.
 func TestUmbilicalItemSet_WhoseGoodItIs(t *testing.T) {
 	fake := &fakeItemKindWriter{}
-	_, h := itemSetServer(t, fake)
+	srv, h := itemSetServer(t, fake)
+	pie := sim.ItemKindDef{Name: "eel_pie~3f9a1c20b7d4", Origin: &sim.GoodOrigin{VillageName: "Beverly", Label: "Eel pie"}}.NamedAfterVillage()
+	odd := pie
+	odd.Name = "odd" // no such entry can be, and it is not edited either
+	odd.Origin = &sim.GoodOrigin{VillageName: "Ipswich", Label: "Odd"}
+	odd = odd.NamedAfterVillage()
+	setItemKinds(t, srv.world, map[sim.ItemKind]*sim.ItemKindDef{"stew": {Name: "stew", DisplayLabel: "Stew"}, pie.Name: &pie, odd.Name: &odd})
+	label := "Pie"
 	set := func(name string) (int, umbilicalItemDTO) {
 		t.Helper()
-		rec := postReq(t, h, "/api/village/umbilical/item/set", "tok", `{"name":"`+name+`","display_label":"Pie","category":"food"}`)
+		rec := postReq(t, h, "/api/village/umbilical/item/set", "tok", `{"name":"`+name+`","display_label":"`+label+`","category":"food"}`)
 		var out umbilicalItemDTO
 		if rec.Code == http.StatusOK {
 			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
@@ -255,5 +262,12 @@ func TestUmbilicalItemSet_WhoseGoodItIs(t *testing.T) {
 	calls := fake.calls
 	if code, _ := set("eel_pie~3f9a1c20b7d4"); code != http.StatusBadRequest || fake.calls != calls {
 		t.Errorf("the key of a learned good: %d", code)
+	}
+	if code, _ := set("odd"); code != http.StatusUnprocessableEntity || fake.calls != calls {
+		t.Errorf("a learned good: %d", code)
+	}
+	label = "Eel pie of Beverly"
+	if code, _ := set("pasty"); code != http.StatusUnprocessableEntity || fake.calls != calls {
+		t.Errorf("the name of a learned good: %d", code)
 	}
 }

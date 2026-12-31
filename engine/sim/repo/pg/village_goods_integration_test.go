@@ -47,7 +47,13 @@ func TestVillageGoodsMigration_Integration(t *testing.T) {
 	if n := count(t, f, `SELECT count(*) FROM item_kind`); n != len(before) {
 		t.Errorf("%d kinds after the down, %d before the up", n, len(before))
 	}
-	execAll(t, f, up)
+
+	// A village whose owner has added a good before the upgrade, and the game one after it.
+	execAll(t, f, `INSERT INTO item_kind (name, display_label, category) VALUES ('samp', 'Samp', 'food')`,
+		up, `INSERT INTO item_kind (name, display_label, category) VALUES ('new_ware', 'New ware', 'craft')`, up)
+	if got := column(t, f, `SELECT name FROM item_kind WHERE of_village`); len(got) != 1 || got[0] != "samp" {
+		t.Errorf("the owner's own goods are %v", got)
+	}
 }
 
 // What the database itself refuses.
@@ -55,9 +61,10 @@ func TestVillageGoodsRules_Integration(t *testing.T) {
 	f := newInstall(t)
 	execAll(t, f, learnedPieRow)
 	for what, sql := range map[string]string{
-		"the same good twice":            strings.Replace(learnedPieRow, "eel_pie~3f9a1c20b7d4", "eel_pie~000000000000", 1),
-		"a village and no key":           `UPDATE item_kind SET origin = gen_random_uuid() WHERE name = 'bread'`,
-		"a learned good that is our own": `UPDATE item_kind SET of_village = true WHERE origin IS NOT NULL`,
+		"the same good twice":                       strings.Replace(learnedPieRow, "eel_pie~3f9a1c20b7d4", "eel_pie~000000000000", 1),
+		"a village and no key":                      `UPDATE item_kind SET origin = gen_random_uuid() WHERE name = 'bread'`,
+		"a learned good with the key of an own one": `UPDATE item_kind SET name = 'eel_pie' WHERE origin IS NOT NULL`,
+		"a learned good that is our own":            `UPDATE item_kind SET of_village = true WHERE origin IS NOT NULL`,
 	} {
 		if _, err := f.Pool.Exec(t.Context(), sql); err == nil {
 			t.Errorf("%s: no error", what)

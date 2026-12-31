@@ -109,32 +109,50 @@ func (w *World) mayBeNamed(kind ItemKind) bool {
 	return false
 }
 
-// resolveLearnedGood finds a good of another village by what somebody calls it. forms are the
-// words to compare, and may says which entries count. "Eel pie of Beverly" always finds it. A
-// plain "eel pie" does when it can mean one of them only.
-func resolveLearnedGood(w *World, matches func(form string) bool, may func(ItemKind) bool) (ItemKind, bool) {
-	var plain []ItemKind
-	var learned []ItemKind
-	for kind, def := range w.ItemKinds {
-		if def.Learned() {
-			learned = append(learned, kind)
-		}
+// NamedLike finds a kind other than def that has one of def's names, so that nobody could say which
+// of the two he means. "" if there is none. learnedOnly leaves our own goods out.
+func NamedLike(kinds map[ItemKind]*ItemKindDef, def ItemKindDef, learnedOnly bool) ItemKind {
+	names := func(d *ItemKindDef) []string {
+		return []string{d.DisplayLabel, d.DisplayLabelSingular, d.DisplayLabelPlural}
 	}
-	slices.Sort(learned)
-	for _, kind := range learned {
-		def := w.ItemKinds[kind]
-		if slices.ContainsFunc([]string{string(kind), def.DisplayLabel, def.DisplayLabelSingular, def.DisplayLabelPlural}, matches) {
-			if may(kind) {
-				return kind, true
-			}
+	for kind, other := range kinds {
+		if kind == def.Name || other == nil || learnedOnly && !other.Learned() {
 			continue
 		}
-		if slices.ContainsFunc([]string{def.Origin.Label, def.Origin.One, def.Origin.Many}, matches) && may(kind) {
-			plain = append(plain, kind)
+		for _, name := range names(&def) {
+			if name != "" && slices.ContainsFunc(names(other), func(n string) bool { return strings.EqualFold(n, name) }) {
+				return kind
+			}
 		}
 	}
-	if len(plain) == 1 {
-		return plain[0], true
+	return ""
+}
+
+// resolveLearnedGood finds a good of another village by what somebody calls it. matches compares
+// the words, and may says which entries count. A plain "eel pie" will do instead of "eel pie of
+// Beverly" when it can mean one of them only.
+func resolveLearnedGood(w *World, matches func(form string) bool, may func(ItemKind) bool) (ItemKind, bool) {
+	var full, plain []ItemKind
+	for kind, def := range w.ItemKinds {
+		switch {
+		case !def.Learned():
+		case slices.ContainsFunc([]string{string(kind), def.DisplayLabel, def.DisplayLabelSingular, def.DisplayLabelPlural}, matches):
+			if may(kind) {
+				full = append(full, kind)
+			}
+		case slices.ContainsFunc([]string{def.Origin.Label, def.Origin.One, def.Origin.Many}, matches):
+			if may(kind) {
+				plain = append(plain, kind)
+			}
+		}
+	}
+	for _, found := range [][]ItemKind{full, plain} {
+		if len(found) == 1 {
+			return found[0], true
+		}
+		if len(found) > 1 {
+			return "", false // it could be another one than he means
+		}
 	}
 	return "", false
 }
