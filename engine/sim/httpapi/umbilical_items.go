@@ -321,17 +321,22 @@ func (s *Server) handleUmbilicalItemSet(w http.ResponseWriter, r *http.Request) 
 		DurabilityUses:        req.DurabilityUses,
 		WearMinutes:           req.WearMinutes,
 	}
+	clash := "" // the good of another village that has one of these names
 	was, err := s.world.SendContext(r.Context(), sim.Command{Fn: func(world *sim.World) (any, error) {
 		if like := sim.NamedLike(world.ItemKinds, def, true); like != "" {
-			return nil, fmt.Errorf("%q is a good of another village, and has one of these names", world.ItemKinds[like].DisplayLabel)
+			clash = world.ItemKinds[like].DisplayLabel
 		}
 		return world.ItemKinds[def.Name], nil // nobody changes a def that is in the catalog
 	}})
 	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	existing := was.(*sim.ItemKindDef)
+	if clash != "" {
+		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("%q is a good of another village, and has one of these names", clash))
+		return
+	}
 	if existing.Learned() {
 		writeError(w, http.StatusUnprocessableEntity, "this is a good of another village")
 		return

@@ -1,6 +1,9 @@
 package sim
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // learnedPie is a pie of another village, as the catalog has it.
 func learnedPie(key ItemKind, village, name string) *ItemKindDef {
@@ -175,6 +178,18 @@ func TestOffersForALearnedGood(t *testing.T) {
 	w.Actors["ann"].Goods.Add("pie~2", 5)
 	if _, _, lots, _ = readOfferLines(w, "", 0, []QuoteLineInput{{ItemName: "eel pie", Qty: 1}, {ItemName: "eel pie of Beverly", Qty: 2}}); len(lots) != 2 {
 		t.Errorf("now it could be either of the two: %v", lots)
+	}
+
+	w.Actors["ann"].CurrentHuddleID = "h"
+	w.Scenes = map[SceneID]*Scene{"s": {ID: "s", Huddles: map[HuddleID]struct{}{"h": {}}}}
+	w.Quotes = map[QuoteID]*SceneQuote{7: {ID: 7, State: SceneQuoteStateActive, SellerID: "ann", SceneID: "s", Amount: 4, Lines: []QuoteLine{{ItemKind: "pie~1", Qty: 1}}}}
+	take := func(name string) error {
+		return quoteTakeLinesRefusal(w, w.Actors["bob"], 7, []QuoteLineInput{{ItemName: name, Qty: 1}}, time.Now())
+	}
+	for name, ok := range map[string]bool{"eel pie": true, "eel pie of Beverly": true, "eel pie of Ipswich": false} {
+		if err := take(name); (err == nil) != ok {
+			t.Errorf("%q beside the number of the quote: %v", name, err)
+		}
 	}
 }
 

@@ -290,7 +290,7 @@ func (r *ItemKindsRepo) UpsertItemKind(ctx context.Context, def sim.ItemKindDef)
 	if caps == nil {
 		caps = []string{}
 	}
-	if _, err := r.pool.Exec(ctx, upsertItemKindSQL,
+	done, err := r.pool.Exec(ctx, upsertItemKindSQL,
 		string(def.Name),
 		def.DisplayLabel,
 		singularArg,
@@ -304,8 +304,12 @@ func (r *ItemKindsRepo) UpsertItemKind(ctx context.Context, def sim.ItemKindDef)
 		def.WearMinutes,
 		def.CarryMax,
 		def.OfVillage,
-	); err != nil {
+	)
+	if err != nil {
 		return fmt.Errorf("pg item_kinds UpsertItemKind: exec: %w", err)
+	}
+	if done.RowsAffected() == 0 {
+		return fmt.Errorf("pg item_kinds UpsertItemKind: %s is a good of another village", def.Name)
 	}
 	return nil
 }

@@ -85,9 +85,16 @@ func TestVillageGoodsUpsert_Integration(t *testing.T) {
 	put(sim.ItemKindDef{Name: "eel_pie", DisplayLabel: "Eel pie", Category: "food", OfVillage: true})
 	put(sim.ItemKindDef{Name: "eel_pie", DisplayLabel: "Eel pasty", Category: "food"})
 	put(sim.ItemKindDef{Name: "bread", DisplayLabel: "Bread", Category: "food", OfVillage: true})
+	execAll(t, f, learnedPieRow)
+	if err := kinds.UpsertItemKind(t.Context(), sim.ItemKindDef{Name: "eel_pie~3f9a1c20b7d4", DisplayLabel: "Ours now", Category: "food"}); err == nil {
+		t.Error("a good of another village is edited")
+	}
 	all, err := kinds.LoadAll(t.Context())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if pie := all["eel_pie~3f9a1c20b7d4"]; pie.DisplayLabel != "Eel pie of Beverly" {
+		t.Errorf("%+v", pie)
 	}
 	if pie := all["eel_pie"]; !pie.OfVillage || pie.DisplayLabel != "Eel pasty" {
 		t.Errorf("%+v", pie)
